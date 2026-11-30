@@ -399,6 +399,20 @@ UI: API Wrapper page (/api-wrapper)
   Klien: lib/apiFetcher.ts classifyWriteError — 4xx + sent:false = rejected (tidak terkirim), bukan TIDAK PASTI; Konsol berhenti
   di tahap yang ditolak dan menampilkan pesan server.
 
+DOME (DMS Heinz, dome651.sites.lcalink.com) — ROBOT HEINZ MODE BACA (jalur penuh: docs/ROBOT_HEINZ_DOME.md):
+  Semua request lewat lib/dome651 bacaDome(): GET ke daftar halaman BACA saja; alamat lain (confirmPickList yang menulis lewat GET,
+     approveSO, allocateSO, creditCheckUpdate, pickReleaseLP, despatchLP, invoiceExport) ditolak sebelum request.
+  Akun: /principal-order/robot-heinz -> POST /api/principal-order/dome/robot {aksi:"akun"} (order.create) -> simpanAkunDome(): uji
+     GET /home, lalu data/dome-robot/akun.json (password AES-256-GCM, kunci = enkripsi token Accurate); cadangan env DOME651_USER/PASS.
+  Pantau: cron VPS /api/cron/dome-pantau (CRON_SECRET; saklar DOME_ROBOT=mati) | POST {aksi:"baca"} -> pantauDome(): 8 layar
+     (kredit, alokasi, approve, load plan, pick list, pick slip, konfirmasi pick list, despatch) -> jumlah menunggu ->
+     data/dome-robot/terakhir.json + riwayat.jsonl + contoh/<langkah>_<waktu>.html (maks 3, saat ada antrean). GET (order.view) = layar.
+  GET /api/principal-order/dome?dari=&sampai= (order.view) -> tarikLaporan(SLS0026, semua halaman reportListAjaxPager, jumlah baris
+     wajib = total_records) -> ringkasSo() -> JSON per SO.
+  lib/heinz-dome-invoice: baris ekspor DDIF_HH_CSV -> baris faktur Accurate (aturan Power Query Heinz.xlsx; 137/137 baris cocok
+     30 Nov 2026), belum dipanggil siapa pun.
+  Tidak menulis ke Dome, DB, maupun Accurate.
+
 Antrean Faktur / outbox sales-invoice (S6-0d, DRAFT — zona tulis Accurate):
   antre: POST /api/principal-order/queue | /api/orders/{id}/invoice -> lib/invoice-outbox-actions antrekan()
      -> invoice_outbox(queued) + invoice_outbox_event `antre` (satu transaksi); kunci PERNAH dibuang -> cariFaktur dulu

@@ -1,0 +1,324 @@
+/*
+ * Tujuan: Robot Heinz mode BACA untuk DOME (DMS Heinz, dome651.sites.lcalink.com) lewat HTTP Basic Auth: laporan SLS0026,
+ *   akun robot yang diisi admin di web, dan pemantau antrean 8 langkah (kredit → despatch) — lihat docs/ROBOT_HEINZ_DOME.md.
+ * Caller: app/api/principal-order/dome (laporan), app/api/principal-order/dome/robot (akun + pantau manual),
+ *   app/api/cron/dome-pantau (pantau terjadwal).
+ * Dependensi: fetch bawaan, node:fs, lib/accurate-session (enkripsi AES-256-GCM yang sama dengan token Accurate);
+ *   env DOME651_USER/DOME651_PASS (cadangan bila akun web belum diisi), DOME651_BASE_URL (opsional).
+ * Main Functions: bacaDome, akunDome, infoAkunDome, simpanAkunDome, pantauDome, bacaPantauan, bacaTabelLaporan, tarikLaporan, ringkasSo.
+ * Side Effects: GET ke Dome saja (alamat di luar daftar BACA ditolak sebelum request). Menulis data/dome-robot/ (akun terenkripsi,
+ *   potret antrean, halaman contoh). Tidak menulis ke Dome, DB, maupun Accurate.
+ *
+ * Bentuk halamannya dibaca langsung dari Dome 27 Nov 2026 (versi 0.6.11), bukan dikarang:
+ *   - laporan = GET /reports/reportView?...&id=<n>&category=<k>&display_result=1
+ *   - hasil = <tr class="column-title"> (judul, td>h3) lalu <tr class="even-row|odd-row">, 15 baris per halaman
+ *   - halaman berikutnya = GET /reports/reportListAjaxPager/<kunci>/<nilai>/.../total_records/<N>/ajax/1/page/<p>
+ *   - TANPA data, Dome tidak mengirim tabel sama sekali — hanya form laporannya (id="reportList").
+ */
+
+import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { decryptSecret, encryptSecret } from "@/lib/accurate-session";
+
+export type BarisDome = Record<string, string>;
+export type TabelDome = { kolom: string[]; baris: BarisDome[]; total: number | null };
+
+/** Galat yang kalimatnya aman ditampilkan ke petugas (tidak memuat rahasia maupun isi halaman). */
+export class GalatDome extends Error {
+    constructor(message: string, readonly status = 502) { super(message); }
+}
+
+const ENTITAS: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+
+const teks = (html: string) => html.replace(/<[^>]*>/g, "")
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (utuh, kode: string) => {
+        if (kode[0] !== "#") return ENTITAS[kode.toLowerCase()] ?? utuh;
+        const titik = kode[1].toLowerCase() === "x" ? parseInt(kode.slice(2), 16) : Number(kode.slice(1));
+        return Number.isInteger(titik) && titik > 0 && titik <= 0x10ffff ? String.fromCodePoint(titik) : utuh;
+    })
+    .replace(/\s+/g, " ").trim();
+
+const sel = (tr: string) => [...tr.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map((cocok) => teks(cocok[1]));
+
+/**
+ * ponytail: tabelnya dibaca dengan regex, bukan pengurai HTML — strukturnya datar (tr > td, tanpa tabel
+ * bersarang) dan menambah dependensi demi satu tabel tidak sepadan. Batasnya: sel yang memuat tabel lagi
+ * akan salah terbaca. Penjaganya ada di bawah: jumlah sel tiap baris WAJIB sama dengan jumlah judul, jadi
+ * perubahan tata letak berhenti sebagai galat, bukan jadi angka di kolom yang salah.
+ */
+export function bacaTabelLaporan(html: string): TabelDome {
+    const judul = /<tr\b[^>]*class="[^"]*\bcolumn-title\b[^"]*"[^>]*>([\s\S]*?)<\/tr>/i.exec(html);
+    const total = /total_records\/(\d+)/.exec(html);
+    if (!judul) return { kolom: [], baris: [], total: total ? Number(total[1]) : null };
+    const kolom = sel(judul[1]);
+    if (!kolom.length || new Set(kolom).size !== kolom.length || kolom.some((nama) => !nama)) {
+        throw new GalatDome("Judul kolom laporan Dome kosong atau kembar; tata letaknya berubah, penarikan dihentikan.");
+    }
+    const baris: BarisDome[] = [];
+    for (const cocok of html.matchAll(/<tr\b[^>]*class="[^"]*\b(?:even|odd)-row\b[^"]*"[^>]*>([\s\S]*?)<\/tr>/gi)) {
+        const isi = sel(cocok[1]);
+        if (isi.length !== kolom.length) {
+            throw new GalatDome(`Baris laporan Dome berisi ${isi.length} sel, judulnya ${kolom.length}; tata letaknya berubah, penarikan dihentikan.`);
+        }
+        baris.push(Object.fromEntries(kolom.map((nama, index) => [nama, isi[index]])));
+    }
+    return { kolom, baris, total: total ? Number(total[1]) : null };
+}
+
+export type PermintaanLaporan = { id: number; kategori: string; dari: string; sampai: string };
+/** `user`/`pass` diisi = pakai itu (uji login, tes); tidak diisi = akun robot tersimpan, lalu env. */
+type Opsi = { fetch?: typeof fetch; baseUrl?: string; user?: string; pass?: string; maksHalaman?: number };
+
+const DIR = path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "dome-robot");
+const bacaJson = async <T>(nama: string): Promise<T | null> => {
+    try { return JSON.parse(await readFile(path.join(DIR, nama), "utf8")) as T; } catch { return null; }
+};
+type AkunBerkas = { user: string; sandi: string; diperbarui: string; oleh: string };
+
+/** Akun robot: yang diisi admin di web (terenkripsi) lebih dulu, lalu env DOME651_USER/PASS. */
+export async function akunDome(): Promise<{ user: string; pass: string } | null> {
+    const isi = await bacaJson<AkunBerkas>("akun.json");
+    if (isi?.user && isi.sandi) {
+        try { return { user: isi.user, pass: decryptSecret(isi.sandi) }; } catch {
+            throw new GalatDome("Akun Dome tersimpan tidak bisa dibuka (kunci server berubah); isi ulang di halaman Robot Heinz", 503);
+        }
+    }
+    const user = process.env.DOME651_USER ?? "", pass = process.env.DOME651_PASS ?? "";
+    return user && pass ? { user, pass } : null;
+}
+
+/** Untuk layar: siapa akunnya, tanpa password. */
+export async function infoAkunDome() {
+    const isi = await bacaJson<AkunBerkas>("akun.json");
+    if (isi?.user) return { user: isi.user, diperbarui: isi.diperbarui, oleh: isi.oleh, sumber: "web" as const };
+    return process.env.DOME651_USER && process.env.DOME651_PASS ? { user: process.env.DOME651_USER, sumber: "env" as const } : null;
+}
+
+/** Login diuji dulu ke Dome (GET /home); hanya akun yang diterima Dome yang disimpan. Password tidak pernah dikembalikan. */
+export async function simpanAkunDome(user: string, pass: string, oleh: string, opsi: Opsi = {}) {
+    const nama = user.trim();
+    if (!nama || !pass) throw new GalatDome("User dan password Dome wajib diisi", 400);
+    await bacaDome("/home", { ...opsi, user: nama, pass });
+    await mkdir(DIR, { recursive: true });
+    const isi: AkunBerkas = { user: nama, sandi: encryptSecret(pass), diperbarui: new Date().toISOString(), oleh };
+    await writeFile(path.join(DIR, "akun.json"), JSON.stringify(isi), { mode: 0o600 });
+}
+
+/**
+ * Satu-satunya pintu ke Dome: GET ke halaman di daftar ini saja. Alamat lain ditolak SEBELUM request — termasuk
+ * confirmPickList/confirmPickSlip yang di Dome menulis lewat GET, dan semua tujuan form tulis (creditCheckUpdate, allocateSO,
+ * approveSO, pickReleaseLP, despatchLP, invoiceExport). Langkah tulis nanti punya pintunya sendiri, bukan pelonggaran daftar ini.
+ */
+const BACA = /^\/(home|reports\/(reportView|reportListAjaxPager\/[\w%/-]*)|administrationSales\/(soAllocate|soApprove|soList|soView\/id\/\d+|invoiceExportForm)|accountsApproval\/creditCheckView|warehouseOutbound\/(outLoadplan|outPickrelease|outPicking|outPickingConfirm|outDespatch|outList|lpView\/id\/\d+))$/;
+
+export async function bacaDome(jalur: string, opsi: Opsi = {}): Promise<string> {
+    const alamat = jalur.split("?")[0];
+    if (!BACA.test(alamat)) throw new GalatDome(`Alamat Dome ${alamat.slice(0, 60)} bukan halaman baca; robot mode baca menolaknya.`, 400);
+    const akun = "user" in opsi ? { user: opsi.user ?? "", pass: opsi.pass ?? "" } : await akunDome();
+    if (!akun?.user || !akun.pass) throw new GalatDome("Akun Dome robot belum diatur; isi di Order Principal › Robot Heinz", 503);
+    const base = (opsi.baseUrl ?? process.env.DOME651_BASE_URL ?? "https://dome651.sites.lcalink.com/dome651.php").replace(/\/+$/, "");
+    let jawab: Response;
+    try {
+        jawab = await (opsi.fetch ?? fetch)(base + jalur, {
+            headers: { Authorization: `Basic ${Buffer.from(`${akun.user}:${akun.pass}`).toString("base64")}` },
+            redirect: "manual", signal: AbortSignal.timeout(30_000),
+        });
+    } catch {
+        throw new GalatDome("Dome tidak dapat dihubungi atau terlalu lama menjawab");
+    }
+    if (jawab.status === 401) throw new GalatDome("Dome menolak login akun robot; periksa user dan password di halaman Robot Heinz");
+    if (!jawab.ok) throw new GalatDome(`Dome menjawab HTTP ${jawab.status}`);
+    return jawab.text();
+}
+
+const TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Seluruh baris satu laporan untuk rentang tanggal SO, semua halaman.
+ *
+ * Gagal tertutup di tiga tempat, karena baris yang hilang diam-diam berarti SO yang kurang isi:
+ *   - halaman yang bukan halaman laporan (login, galat server) ditolak, tidak dibaca sebagai "kosong";
+ *   - jumlah baris terkumpul WAJIB sama dengan `total_records` yang disebut Dome;
+ *   - laporan yang lebih panjang dari `maksHalaman` ditolak utuh, tidak dipotong.
+ *
+ * ponytail: halaman diambil berurutan, 15 baris per permintaan (satu hari Heinz ±550 baris = 37 permintaan).
+ * Ukuran halaman Dome tidak terbukti bisa diubah. Naikkan ke paralel terbatas hanya kalau terbukti terlalu lambat.
+ */
+export async function tarikLaporan(minta: PermintaanLaporan, opsi: Opsi = {}): Promise<TabelDome> {
+    if (!TANGGAL.test(minta.dari) || !TANGGAL.test(minta.sampai) || minta.dari > minta.sampai) {
+        throw new GalatDome("Rentang tanggal tidak valid (YYYY-MM-DD, dari ≤ sampai)", 400);
+    }
+    const kunci: [string, string][] = [
+        ["sales_start_date", minta.dari], ["sales_end_date", minta.sampai], ["principal_id", "All"],
+        ["id", String(minta.id)], ["category", minta.kategori], ["display_result", "1"],
+    ];
+    const pertama = await bacaDome(`/reports/reportView?${new URLSearchParams([...kunci, ["execute", "View"]])}`, opsi);
+    if (!/id="reportList"/.test(pertama)) throw new GalatDome("Jawaban Dome bukan halaman laporan; penarikan dihentikan.");
+    const hasil = bacaTabelLaporan(pertama);
+    if (hasil.total === null || hasil.baris.length >= hasil.total) return hasil;
+    if (!hasil.baris.length) throw new GalatDome(`Dome menyebut ${hasil.total} baris tetapi halaman pertama kosong; penarikan dihentikan.`);
+
+    const halaman = Math.ceil(hasil.total / hasil.baris.length);
+    const maks = opsi.maksHalaman ?? 400;
+    if (halaman > maks) {
+        throw new GalatDome(`Laporan Dome ${hasil.total} baris (${halaman} halaman), melebihi batas ${maks} halaman; persempit rentang tanggal.`, 413);
+    }
+    const jalur = kunci.map(([nama, nilai]) => `${nama}/${encodeURIComponent(nilai)}`).join("/");
+    for (let nomor = 2; nomor <= halaman; nomor += 1) {
+        const lanjut = bacaTabelLaporan(await bacaDome(`/reports/reportListAjaxPager/${jalur}/total_records/${hasil.total}/ajax/1/page/${nomor}`, opsi));
+        if (lanjut.kolom.join("|") !== hasil.kolom.join("|")) throw new GalatDome(`Kolom halaman ${nomor} laporan Dome berbeda dari halaman 1; penarikan dihentikan.`);
+        hasil.baris.push(...lanjut.baris);
+    }
+    if (hasil.baris.length !== hasil.total) {
+        throw new GalatDome(`Dome menyebut ${hasil.total} baris, terkumpul ${hasil.baris.length}; data berubah saat ditarik, ulangi penarikan.`);
+    }
+    return hasil;
+}
+
+/** SLS0026 — SALES AMOUNT (SLS ORD ONLY) WITH DETAILED TRANSACTION: satu baris per barang per SO. */
+export const LAPORAN_SO = { id: 8, kategori: "sales" } as const;
+
+export type BarisSoDome = { kodeProduk: string; namaProduk: string; qtyOrder: number; nilaiOrder: number; qtyKonfirmasi: number; nilaiKonfirmasi: number };
+export type SoDome = {
+    soNo: string; tanggal: string; status: string;
+    kodeOutlet: string; namaOutlet: string; kodeSales: string; namaSales: string;
+    nilaiOrder: number; baris: BarisSoDome[];
+};
+
+const KOLOM_SO = ["So date", "So number", "So status", "Retailer code", "Business name", "Sr code", "Sr name",
+    "Principal stock keeping unit", "Description", "Order quantity", "Order amt", "Confirmed quantity", "Confirmed amt"] as const;
+
+/** Dome menulis angka dengan titik desimal tanpa pemisah ribuan ("343456.533"). Selain itu = galat, bukan nol. */
+function angka(nilai: string, kolom: string, soNo: string): number {
+    const hasil = nilai === "" ? 0 : Number(nilai);
+    if (!Number.isFinite(hasil)) throw new GalatDome(`SO ${soNo}: kolom ${kolom} berisi "${nilai.slice(0, 20)}", bukan angka; penarikan dihentikan.`);
+    return hasil;
+}
+
+/**
+ * Baris laporan SLS0026 -> daftar SO. Angkanya APA ADANYA dari Dome (nilai sudah termasuk pajak, satuan
+ * terkecil); belum ada aturan satuan/harga/diskon di sini, jadi hasilnya belum boleh dijadikan faktur.
+ */
+export function ringkasSo(tabel: TabelDome): SoDome[] {
+    if (!tabel.baris.length) return [];
+    const hilang = KOLOM_SO.filter((nama) => !tabel.kolom.includes(nama));
+    if (hilang.length) throw new GalatDome(`Kolom ${hilang.join(", ")} tidak ada di laporan Dome; tata letaknya berubah, penarikan dihentikan.`);
+    const so = new Map<string, SoDome>();
+    for (const baris of tabel.baris) {
+        const soNo = baris["So number"];
+        if (!soNo) throw new GalatDome("Ada baris laporan Dome tanpa nomor SO; penarikan dihentikan.");
+        let satu = so.get(soNo);
+        if (!satu) {
+            satu = {
+                soNo, tanggal: baris["So date"], status: baris["So status"],
+                kodeOutlet: baris["Retailer code"], namaOutlet: baris["Business name"],
+                kodeSales: baris["Sr code"], namaSales: baris["Sr name"], nilaiOrder: 0, baris: [],
+            };
+            so.set(soNo, satu);
+        }
+        const nilaiOrder = angka(baris["Order amt"], "Order amt", soNo);
+        satu.nilaiOrder += nilaiOrder;
+        satu.baris.push({
+            kodeProduk: baris["Principal stock keeping unit"], namaProduk: baris.Description,
+            qtyOrder: angka(baris["Order quantity"], "Order quantity", soNo), nilaiOrder,
+            qtyKonfirmasi: angka(baris["Confirmed quantity"], "Confirmed quantity", soNo),
+            nilaiKonfirmasi: angka(baris["Confirmed amt"], "Confirmed amt", soNo),
+        });
+    }
+    return [...so.values()];
+}
+
+const setuju = (form: string) => (form.match(/<input\b[^>]*\bclass=["']approve["'][^>]*>/gi) ?? []).length;
+const unik = (pola: RegExp) => (form: string) => new Set([...form.matchAll(pola)].map((cocok) => cocok[0])).size;
+/** Baris tabel ber-<td>. Layar gudang yang kosong hanya punya baris judul (<th>), dibaca 30 Nov 2026. */
+const barisData = (_form: string, html: string) => (html.match(/<tr\b[^>]*>(?:(?!<\/tr>)[\s\S])*?<td\b/gi) ?? []).length;
+
+/**
+ * Delapan layar antrean, urut alur admin (docs/ROBOT_HEINZ_DOME.md). `form` = tujuan form TULIS di layar itu — hanya untuk
+ * menemukan form-nya dan menghitung isinya, tidak pernah dikirim.
+ * ponytail: hitungan dari pola atribut yang terlihat di kode JS Dome; tiga layar gudang (pick slip, pick list, despatch) memakai
+ * jumlah baris tabel karena bentuk barisnya belum pernah terlihat. Halaman contoh yang disimpan saat ada antrean = bahan
+ * mengganti hitungan kasar ini dengan yang pasti sebelum langkah tulis dinyalakan.
+ */
+const LANGKAH = [
+    { kode: "kredit", judul: "Cek kredit", form: "creditCheckUpdate", hitung: setuju,
+        jalur: "/accountsApproval/creditCheckView?company_principal=1_1&filter_option=-1&sales_representative=-1&Refresh=Refresh" },
+    { kode: "alokasi", judul: "Alokasi SO", form: "allocateSO", hitung: unik(/id=["'](?:sales|transfer)_order_items_\d+_quantities_/g),
+        jalur: "/administrationSales/soAllocate?company_principal=1_1&gotprinc=Refresh" },
+    { kode: "approve", judul: "Approve SO", form: "approveSO", hitung: setuju,
+        jalur: "/administrationSales/soApprove?company_principal=1_1&sales_representative=-1&transaction_type=-1&retailer_status=&refresh=Refresh" },
+    { kode: "loadplan", judul: "Buat load plan", form: "outLoadplan", hitung: unik(/id=["'](?:sales|transfer)OrderDeliveryMethods_\d+/g),
+        jalur: "/warehouseOutbound/outLoadplan" },
+    { kode: "picklist", judul: "Buat pick list", form: "pickReleaseLP", hitung: unik(/name=["']loadPlans\[\d+\]/g),
+        jalur: "/warehouseOutbound/outPickrelease" },
+    { kode: "pickslip", judul: "Konfirmasi pick slip", form: "confirmPickSlip", hitung: barisData, jalur: "/warehouseOutbound/outPicking" },
+    { kode: "picklist-ok", judul: "Konfirmasi pick list", form: "confirmPickList", hitung: barisData, jalur: "/warehouseOutbound/outPickingConfirm" },
+    { kode: "despatch", judul: "Despatch load plan", form: "despatchLP", hitung: barisData,
+        jalur: "/warehouseOutbound/outDespatch?principal_id=1&refresh=Refresh" },
+] as const;
+
+export type LangkahDome = { kode: string; judul: string; menunggu: number | null; contoh?: string; galat?: string };
+export type PantauanDome = { waktu: string; langkah: LangkahDome[] };
+const MAKS_CONTOH = 3;
+
+/** Halaman utuh disimpan saat ada antrean, paling banyak MAKS_CONTOH per langkah — bahan membangun langkah tulisnya. */
+async function simpanContoh(kode: string, waktu: string, html: string) {
+    const folder = path.join(DIR, "contoh");
+    await mkdir(folder, { recursive: true });
+    if ((await readdir(folder)).filter((nama) => nama.startsWith(`${kode}_`)).length >= MAKS_CONTOH) return undefined;
+    const nama = `${kode}_${waktu.replace(/[:.]/g, "")}.html`;
+    await writeFile(path.join(folder, nama), html.slice(0, 5_000_000));
+    return nama;
+}
+
+/**
+ * Satu putaran mode baca: buka delapan layar, hitung yang menunggu, simpan potretnya. Tidak menekan apa pun di Dome.
+ * Login ditolak / Dome tak terjangkau menghentikan putaran (tujuh layar sisanya pasti gagal sama), layar yang tata letaknya
+ * berubah dicatat galat tanpa menghentikan yang lain.
+ */
+export async function pantauDome(opsi: Opsi & { simpan?: boolean } = {}): Promise<PantauanDome> {
+    const waktu = new Date().toISOString();
+    const simpan = opsi.simpan !== false;
+    const langkah: LangkahDome[] = [];
+    for (const satu of LANGKAH) {
+        const dasar = { kode: satu.kode, judul: satu.judul };
+        try {
+            const html = await bacaDome(satu.jalur, opsi);
+            const form = new RegExp(String.raw`<form\b[^>]*action=["'][^"']*/${satu.form}["'][^>]*>[\s\S]*?</form>`, "i").exec(html)?.[0];
+            if (!form) {
+                langkah.push({ ...dasar, menunggu: null, galat: `Form ${satu.form} tidak ada di layar; tata letak Dome berubah atau bukan halaman Dome` });
+                continue;
+            }
+            const menunggu = satu.hitung(form, html);
+            const contoh = menunggu > 0 && simpan ? await simpanContoh(satu.kode, waktu, html) : undefined;
+            langkah.push({ ...dasar, menunggu, ...(contoh ? { contoh } : {}) });
+        } catch (galat) {
+            if (!(galat instanceof GalatDome)) throw galat;
+            langkah.push({ ...dasar, menunggu: null, galat: galat.message });
+            if (galat.status === 503 || /menolak login|tidak dapat dihubungi/.test(galat.message)) break;
+        }
+    }
+    const hasil = { waktu, langkah };
+    if (simpan) {
+        await mkdir(DIR, { recursive: true });
+        await writeFile(path.join(DIR, "terakhir.json"), JSON.stringify(hasil));
+        // ponytail: satu baris per putaran tanpa rotasi (±90 baris/hari ≈ 10 MB/tahun); rotasi bulanan bila dipakai bertahun-tahun.
+        const ringkas = Object.fromEntries(langkah.map((satu) => [satu.kode, satu.menunggu]));
+        await appendFile(path.join(DIR, "riwayat.jsonl"), `${JSON.stringify({ waktu, ...ringkas })}\n`);
+    }
+    return hasil;
+}
+
+/** Untuk layar Robot Heinz: akun (tanpa password), potret terakhir, 30 putaran terakhir, halaman contoh yang sudah tertangkap. */
+export async function bacaPantauan() {
+    const riwayat = (await readFile(path.join(DIR, "riwayat.jsonl"), "utf8").catch(() => "")).trim().split("\n").filter(Boolean)
+        .slice(-30).reverse().map((baris) => { try { return JSON.parse(baris) as Record<string, string | number | null>; } catch { return null; } })
+        .filter(Boolean);
+    return {
+        akun: await infoAkunDome(),
+        terakhir: await bacaJson<PantauanDome>("terakhir.json"),
+        riwayat,
+        contoh: (await readdir(path.join(DIR, "contoh")).catch(() => [] as string[])).sort(),
+        langkah: LANGKAH.map(({ kode, judul }) => ({ kode, judul })),
+    };
+}

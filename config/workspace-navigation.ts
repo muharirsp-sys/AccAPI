@@ -7,7 +7,7 @@
  */
 import {
     FileSpreadsheet, Home, TrendingUp, Tags, PackageCheck, Wallet, Users, Settings2, ReceiptText, History, CalendarCheck2, Percent, ClipboardCheck, DollarSign, FileText, GitCompareArrows, Trophy, Send, Database, Shield, ShieldCheck, Smartphone, MapPinned, PackageSearch, HandCoins, Banknote, ChartColumn,
-    Inbox, FileCheck2, ChartPie, Store, BadgePercent, ListChecks, MessageSquareText, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, type LucideIcon } from "lucide-react";
+    Bot, Inbox, FileCheck2, ChartPie, Store, BadgePercent, ListChecks, MessageSquareText, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, type LucideIcon } from "lucide-react";
 
 /** `short` = label navigasi bawah ponsel (≤ 10 huruf, unik di katalog); bawaan kata pertama `name`. */
 export type WorkspaceItem = { name: string; href: string; icon: LucideIcon; short?: string };
@@ -17,6 +17,8 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
     { id: "sales", name: "Penjualan", description: "Telusuri faktur dan riwayat transaksi pelanggan.", icon: TrendingUp, items: [
         { name: "Order Masuk", href: "/orders", icon: Inbox, short: "Ord. Masuk" },
         { name: "Order Principal", href: "/principal-order", icon: FileSpreadsheet },
+        // Robot Heinz (owner 30 Nov 2026): akun Dome robot + antrean Dome yang dibaca robot; prefix /principal-order = order.view.
+        { name: "Robot Heinz", href: "/principal-order/robot-heinz", icon: Bot, short: "Robot" },
         // Halaman sales di lapangan; hanya tampil untuk akun berizin `websales.create`.
         { name: "Order Sales", href: "/sales", icon: Smartphone, short: "Sales" },
         { name: "Faktur Penjualan", href: "/faktur", icon: ReceiptText },

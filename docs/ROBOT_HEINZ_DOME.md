@@ -1,0 +1,77 @@
+# Robot Heinz: Dome651 → Accurate
+
+Keputusan owner (30 Nov 2026): **semua langkah dikerjakan robot**, berjalan di **server web-super.online** (bukan PC,
+bukan lewat Claude). Dokumen ini = jalur yang harus dibangun. Semua isi di bawah dibaca langsung dari Dome 0.6.11
+(baca-saja) dan dari Accurate, kecuali yang ditandai **BELUM TERLIHAT**.
+
+Dome = `https://dome651.sites.lcalink.com/dome651.php`, HTTP Basic Auth, form biasa tanpa token CSRF dan tanpa captcha
+→ cukup HTTP dari server. Prinsipal Heinz: `company_principal=1_1` / `principal_id=1`.
+
+## Satu putaran robot
+
+Admin hari ini membuat 4–5 putaran per hari. Satu putaran = satu load plan = satu ekspor = satu impor Accurate
+(contoh 30 Nov: LP-21260 = 17 SO = IN-217880…217896 = INV/2611/HZ02762…02778).
+
+| # | Langkah | Layar (GET, baca) | Simpan (TULIS) | Aturan owner |
+|---|---|---|---|---|
+| 1 | Cek kredit | `accountsApproval/creditCheckView?company_principal=1_1&filter_option=-1&sales_representative=-1&Refresh=Refresh` | POST `accountsApproval/creditCheckUpdate` tombol `process`="Proses"; radio per SO kelas `approve`/`reject`/`nothing` (tolak membuka select alasan) | **Setujui semua** |
+| 2 | Alokasi | `administrationSales/soAllocate?company_principal=1_1&gotprinc=Refresh` | POST `administrationSales/allocateSO`; isian per baris `<type>_<lineId>_quantities_<uomId>_quantity` | **Auto Allocate** = hitung di robot persis `js/administrationSales/soAllocateSuccess.js`: per produk, SO urut tampil dapat stok dulu, eaches dipecah ke UOM terbesar→terkecil memakai JSON `#unit_of_measurement_raw_quantities` |
+| 3 | Approve | `administrationSales/soApprove?company_principal=1_1&sales_representative=-1&transaction_type=-1&retailer_status=&refresh=Refresh` | POST `administrationSales/approveSO` tombol `process`="Proses"; radio `sales_orders_<id>_*` nilai `approve`/`reject`/`nothing` | **Nilai < Rp75.000 → tolak**, sisanya **setujui semua** |
+| 4 | Buat load plan | `warehouseOutbound/outLoadplan` | POST `warehouseOutbound/outLoadplan` tombol `create`="Buat load plan"; centang SO `salesOrderDeliveryMethods_<soId>_…`, `lpdate`, `truck`, `driver_code`, `driver`, `loading_bay` | Contoh admin: truk `dd1234`, supir D001 "rijal" |
+| 5 | Buat pick list | `warehouseOutbound/outPickrelease` | POST `warehouseOutbound/pickReleaseLP`; `loadPlans[<lpId>]`, `type` (9 Tagihan / 8 LP masing-masing / 10 LP konsolidasi), tombol `pickStrategyInvoicePicks`="Pick per tagihan" atau `pickStrategyConsolidatedPicks` | Pilihan admin **BELUM TERLIHAT** |
+| 6 | Konfirmasi pick slip | `warehouseOutbound/outPicking` | `warehouseOutbound/confirmPickSlip` (form GET) | |
+| 7 | Konfirmasi pick list | `warehouseOutbound/outPickingConfirm` | **GET** `warehouseOutbound/confirmPickList` dengan `create_date` + `confirm` — GET YANG MENULIS, jangan pernah dipanggil saat "membaca" | |
+| 8 | Despatch | `warehouseOutbound/outDespatch?principal_id=1&refresh=Refresh` | POST `warehouseOutbound/despatchLP` tombol `despatch`="Despatch" | Owner: robot juga |
+| 9 | Ekspor invoice | `administrationSales/invoiceExportForm` | POST `administrationSales/invoiceExport`: `system_type=master_DDIF_params_invoice.yml` (DDIF_HH_CSV), `date_type=invoice`, `start_invoice_number`/`end_invoice_number` = nomor IN load plan itu, `principal_id=1`, `ignore_unfulfilled_sales_order_items=1`, `unit_of_measurements=1` → zip 2 CSV | |
+| 10 | Faktur Accurate | — | `/api/principal-order/queue` → outbox → `cron/post-invoices` (verifikasi balik) | Lihat bagian Accurate |
+
+Status SO (bitmask `soList`): 1 Draft, 2 Credit checked, 4 Approved, 8 Sent, 512 Rejected, 1024 Closed.
+Status LP (`outList`): 1 Draft, 2 Released, 4 Picked, 8 Packed, 16 Despatched, 32 Cancelled.
+
+## Faktur Accurate (TERBUKTI 137/137 baris, 30 Nov 2026)
+
+Sama persis dengan Power Query `ToAccurateNew` di `Integrasi\Heinz\Heinz.xlsx` yang dipakai admin.
+
+| Accurate | Sumber |
+|---|---|
+| `customerNo` | Mapping Kode Cust[`retailer_code`] + `-HZ` |
+| cabang / `typeAutoNumber` | HEINZ (401) / "Faktur Penjualan Heinz" (302) → `INV/yymm/HZnnnnn` |
+| `transDate` | `invoice_date` |
+| `description` | `invoice_number` (IN-…), juga kunci anti-ganda |
+| `taxable` / `inclusiveTax` | true / false |
+| termin | tidak dikirim — bawaan pelanggan ("net 10") |
+| `itemNo`, `quantity`, satuan | `lib/heinz-dome-invoice.ts` (FixB Kode/Qty/Sat Win) |
+| `unitPrice` | FixB Harga **dibulatkan 1 desimal, menjauhi nol** (`satuDesimal`) |
+| `itemDiscPercent` | token "a+b+c" yang > 0 dan ≤ 100, digabung "+" ("0+5+0" → "5") |
+| `itemCashDiscount` | jumlah token > 100 (belum pernah muncul) |
+| gudang | GD01 |
+| sales per baris | Mapping Sales[`sales_representative_code`] (HEINZ6 → M-FDD, dst.) |
+
+Total Accurate vs `net_value` Dome berselisih ≤ Rp1,28 per faktur karena pembulatan harga — sama dengan selama ini.
+
+## Mode baca (terpasang)
+
+- Akun robot diisi admin di **Penjualan › Robot Heinz** (`/principal-order/robot-heinz`): login diuji ke Dome dulu, lalu
+  disimpan terenkripsi di `data/dome-robot/akun.json`. Password tidak pernah ditampilkan balik; Claude tidak pernah melihatnya.
+- Cron VPS memanggil `/api/cron/dome-pantau` (usul tiap 10 menit 07–21 WITA): delapan layar di atas dibuka, jumlah yang menunggu
+  dicatat, dan saat ada antrean halamannya disimpan utuh (maks 3 per langkah) di `data/dome-robot/contoh/` — bahan nama isian
+  persis untuk langkah tulis. Saklar darurat: env `DOME_ROBOT=mati`.
+- Semua request lewat `bacaDome()`: hanya GET ke daftar halaman baca; alamat tulis ditolak sebelum request.
+- Server menjangkau Dome: dicek 30 Nov 2026 dari VPS dan dari kontainer frontend → 401 (minta login), tidak diblokir.
+
+## Yang harus disiapkan / diputuskan sebelum robot menulis
+
+1. **Akun Dome khusus robot** — diisi admin di layar Robot Heinz.
+2. ~~Server bisa menjangkau Dome~~ — terbukti 30 Nov 2026.
+3. **Jadwal putaran** (mis. tiap 30 menit jam kerja) dan **alasan tolak** yang dipilih untuk SO < Rp75.000; nilai yang
+   dibandingkan = kolom "Value" layar Approve (BELUM dipastikan termasuk PPN atau tidak).
+4. **Load plan**: satu LP per putaran untuk semua SO siap? truk/supir bawaan?
+5. **Pick list**: "Pick per tagihan" atau "Pick konsolidasi" (tanya admin).
+6. Peralihan: begitu robot mengekspor (langkah 9), admin berhenti mengekspor manual — ekspor robot menandai invoice
+   "sudah diekspor" sehingga ekspor admin tanpa centang "termasuk yang diekspor sebelumnya" melewatinya.
+
+## BELUM TERLIHAT (antrean kosong saat dibaca)
+
+Nama isian persis untuk langkah 1, 2, 3, 4, 6, 8 hanya muncul bila ada baris menunggu — itulah yang ditangkap mode baca
+(`data/dome-robot/contoh/`). Sesudah tertangkap, tiap langkah tulis dinyalakan satu per satu dengan uji 1 dokumen + baca ulang,
+atas izin owner per langkah.

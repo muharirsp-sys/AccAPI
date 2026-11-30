@@ -33,7 +33,8 @@ function encryptionKey() {
     return createHash("sha256").update(secret).digest();
 }
 
-function encryptSecret(value: string) {
+/** Juga dipakai lib/dome651 untuk password akun robot Dome (kunci yang sama). */
+export function encryptSecret(value: string) {
     const iv = randomBytes(12);
     const cipher = createCipheriv(ALGORITHM, encryptionKey(), iv);
     const encrypted = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
@@ -41,7 +42,7 @@ function encryptSecret(value: string) {
     return `${iv.toString("base64")}.${tag.toString("base64")}.${encrypted.toString("base64")}`;
 }
 
-function decryptSecret(value: string) {
+export function decryptSecret(value: string) {
     const [ivText, tagText, encryptedText] = value.split(".");
     if (!ivText || !tagText || !encryptedText) {
         throw new Error("Stored Accurate credential is invalid.");
