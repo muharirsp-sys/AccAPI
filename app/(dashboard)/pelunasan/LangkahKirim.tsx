@@ -20,7 +20,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeft, Download, ExternalLink, RefreshCw, Search, Send, ShieldCheck, ShieldOff } from "lucide-react";
 import { Button, FooterToolbar, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column } from "@/components/fiori/core";
-import { ConfirmDialog, type Load } from "@/components/fiori/interactive";
+import { ConfirmDialog, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { accurateFetch } from "@/lib/apiFetcher";
 import { GalatKirim, JEDA_ULANG_MS, bagiPaket, kirimPelunasan, type BarisHasil } from "@/lib/pelunasan/kirim";
 import { bacaSisaFaktur, type FakturAccurate } from "@/lib/pelunasan/cari-faktur";
@@ -61,6 +61,8 @@ type Izin = { kirim: boolean; izinkan: boolean; selesaikan: boolean };
 // semua; paket 32–48 selalu terjawab. 30 Nov 2026 (pemilik: "tidak apa lama, yang penting lengkap"): paket 40 dokumen NKA (ratusan RJN)
 // pun timeout pukul 10.30 → 20, lebih banyak kiriman tetapi masing-masing jauh di bawah 30 dtk.
 const UKURAN_PAKET = 20;
+/** Jeda sebelum membaca ulang faktur yang gagal dibaca saat pencocokan akhir (biasanya Accurate sibuk sesaat). */
+const JEDA_BACA_ULANG_MS = [20_000, 40_000, 60_000];
 
 /**
  * ponytail: penyegaran kasir (cron :00/:15/:30/:45, ±45–70 dtk) memakai token Accurate yang sama dan membuat Accurate lambat (bukti 28 Nov,
@@ -153,7 +155,8 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
     const [alasanIzin, setAlasanIzin] = useState("");
     const [pilih, setPilih] = useState<Set<string>>(new Set());
     const [dialog, setDialog] = useState<"izinkan" | "kirim" | null>(null);
-    const [progres, setProgres] = useState<string | null>(null);
+    /** Pemilik 30 Nov 2026: "kasih pemberitahuan proses berapa persen" — persen = baris yang sudah lewat dari seluruh baris kirim. */
+    const [progres, setProgres] = useState<{ teks: string; persen: number } | null>(null);
     const [basi, setBasi] = useState<string | null>(null);
 
     const rencana = useMemo(() => rencanaKirim(t.payload, t.review, diizinkan), [t, diizinkan]);
@@ -201,14 +204,17 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
         try {
             const out = await kirimPelunasan(rencana.kirim, {
                 postJson, expectedDatabaseId: t.databaseId, ukuranPaket: UKURAN_PAKET, jedaUlang: JEDA_ULANG_MS,
-                tungguSepi: () => tungguSepi((detik) => setProgres(`Menunggu menit sibuk Accurate lewat (penyegaran kasir), ±${detik} dtk…`)),
+                tungguSepi: () => tungguSepi((detik) => setProgres((p) => ({ persen: p?.persen ?? 0, teks: `Menunggu menit sibuk Accurate lewat (penyegaran kasir), ±${detik} dtk…` }))),
                 override: rencana.perluAlasan ? { ...rencana.override, overrideReason: alasanIzin } : undefined,
                 cariRiwayat: (rows) => pratinjauRiwayatAccurate(rows, accurateFetch),
                 lapor: (p) => {
                     if (p.tahap === "paket") terkirim = true;
-                    setProgres(p.tahap === "lock" ? "Mengunci baris…"
-                        : p.tahap === "ulang" ? `Server tidak menjawab paket ${p.paket} (${p.sebab}); dikirim ulang dalam ${p.detik} dtk. Jangan tutup halaman ini.`
-                            : `Mengirim paket ${p.paket} dari ${p.totalPaket} (baris ${p.dari}–${p.sampai})…`);
+                    setProgres((lama) => ({
+                        persen: p.tahap === "paket" ? Math.round((((p.dari ?? 1) - 1) / Math.max(1, nKirim)) * 100) : lama?.persen ?? 0,
+                        teks: p.tahap === "lock" ? "Mengunci baris…"
+                            : p.tahap === "ulang" ? `Server tidak menjawab paket ${p.paket} (${p.sebab}); dikirim ulang dalam ${p.detik} dtk. Jangan tutup halaman ini.`
+                                : `Mengirim paket ${p.paket} dari ${p.totalPaket} (baris ${p.dari}–${p.sampai})…`,
+                    }));
                 },
             });
             if (out.rows.some((r) => r.code && KODE_SESI.has(r.code))) muatSesi();
@@ -431,7 +437,12 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
                 <MessageStrip tone="warn" title="Setiap baris dikunci sebelum dikirim.">
                     Pelunasan yang terposting tidak bisa ditarik dari aplikasi ini. Baris yang hasilnya tidak pasti hanya bisa diselesaikan Finance.
                 </MessageStrip>
-                {progres && <p className="fi-small" role="status">{progres}</p>}
+                {progres && (
+                    <div role="status">
+                        <progress className="fi-progress" max={100} value={progres.persen} aria-label="Kemajuan kirim" />
+                        <p className="fi-small">Langkah 1 dari 2 · Mengirim {progres.persen}% · {progres.teks} Sesudah ini hasilnya dicocokkan dengan Accurate (langkah 2).</p>
+                    </div>
+                )}
             </ConfirmDialog>
         </>
     );
@@ -449,16 +460,30 @@ export function LangkahHasil({ tinjauan: t, hasil, izin, onBaru }: { tinjauan: T
     const [selesai, setSelesai] = useState<ReadonlyMap<string, Penyelesaian>>(new Map());
     const [pesan, setPesan] = useState<string | null>(null);
     // Rekonsiliasi akhir (pemilik 30 Nov 2026): sisa faktur dibaca ULANG dari Accurate begitu Hasil tampil; boleh lama, hasilnya lengkap.
-    const [acc, setAcc] = useState<Load<Map<string, FakturAccurate>> & { dibaca?: number; total?: number }>({ status: "memuat" });
+    const [acc, setAcc] = useState<Load<Map<string, FakturAccurate>> & { dibaca?: number; total?: number; tahap?: string }>({ status: "memuat" });
     const [versiCek, setVersiCek] = useState(0);
     // Pola useLoad (components/fiori/interactive): setState hanya dari callback promise; bacaan usang (Periksa ulang ditekan) diabaikan.
+    // Pemilik 30 Nov 2026: "loading hanya selesai jika semuanya benar-benar lolos": faktur yang gagal dibaca (429/sibuk) dibaca ulang otomatis
+    // sampai 3 kali dengan jeda sebelum hasil dianggap final.
     useEffect(() => {
         let hidup = true;
-        void bacaSisaFaktur(t.jejak.baris.map((b) => b.faktur), accurateFetch, (dibaca, total) => { if (hidup) setAcc({ status: "memuat", dibaca, total }); })
-            .then((data) => { if (hidup) setAcc({ status: "siap", data }); },
-                (e: unknown) => { if (hidup) setAcc({ status: "galat", error: e instanceof Error ? e.message : "Accurate tidak terbaca." }); });
+        const nota = [...new Set(t.jejak.baris.map((b) => b.faktur).filter(Boolean))];
+        const lapor = (tahap: string) => (dibaca: number, total: number) => { if (hidup) setAcc({ status: "memuat", dibaca, total, tahap }); };
+        void (async () => {
+            let data = await bacaSisaFaktur(nota, accurateFetch, lapor("Membaca sisa faktur di Accurate"));
+            for (let k = 0; k < JEDA_BACA_ULANG_MS.length && hidup; k++) {
+                const gagal = [...data].filter(([, v]) => v.sisa === null && !v.tidakAda).map(([n]) => n);
+                if (!gagal.length) break;
+                setAcc({ status: "memuat", dibaca: 0, total: gagal.length, tahap: `${gagal.length} faktur gagal dibaca; membaca ulang (percobaan ${k + 1} dari ${JEDA_BACA_ULANG_MS.length}) dalam ${JEDA_BACA_ULANG_MS[k] / 1000} dtk` });
+                await new Promise((r) => setTimeout(r, JEDA_BACA_ULANG_MS[k]));
+                if (!hidup) return;
+                data = new Map([...data, ...await bacaSisaFaktur(gagal, accurateFetch, lapor(`Membaca ulang faktur yang gagal (percobaan ${k + 1})`))]);
+            }
+            if (hidup) setAcc({ status: "siap", data });
+        })().catch((e: unknown) => { if (hidup) setAcc({ status: "galat", error: e instanceof Error ? e.message : "Accurate tidak terbaca." }); });
         return () => { hidup = false; };
     }, [t, versiCek]);
+    useUnsavedGuard(acc.status === "memuat");
     const periksa = () => { setAcc({ status: "memuat" }); setVersiCek((v) => v + 1); };
     const per = useMemo(() => new Map(hasil.rows.filter(Boolean).map((r) => [r.index, r])), [hasil.rows]);
     const baris: BarisTampil[] = hasil.kirim.map((row, i) => {
@@ -482,6 +507,8 @@ export function LangkahHasil({ tinjauan: t, hasil, izin, onBaru }: { tinjauan: T
         dilewati: t.dilewati, manual: t.manualRows, kurang: new Map(t.returIkutAccurate.map((r) => [r.row, r.kurang])),
     }) : null;
     const cocok = rekon?.filter((r) => r.status === "Cocok") ?? [];
+    const persenCek = acc.total ? Math.round(((acc.dibaca ?? 0) / acc.total) * 100) : 0;
+    const semuaCocok = Boolean(rekon && rekon.length > 0 && cocok.length === rekon.length);
     // Sebelum/tanpa bacaan Accurate: daftar menurut status kiriman (belum dicocokkan).
     const belum: BarisSisa[] = rekon ? rekon.filter((r) => r.status !== "Cocok") : daftarBelumSelesai(sesudah, t.dilewati, t.manualRows);
     const tanggalBeda = daftarTanggalBeda(t.tanggalBeda, t.jejak.baris, t.tanggal);
@@ -501,6 +528,18 @@ export function LangkahHasil({ tinjauan: t, hasil, izin, onBaru }: { tinjauan: T
     return (
         <>
             {pesan && <MessageStrip tone="pos" title="Status baris diperbarui." onClose={() => setPesan(null)}>{pesan}</MessageStrip>}
+            {acc.status === "memuat" && (
+                <MessageStrip tone="info" title={`Langkah 2 dari 2 · Mencocokkan dengan Accurate ${persenCek}% — belum selesai.`}>
+                    <progress className="fi-progress" max={100} value={persenCek} aria-label="Kemajuan pencocokan dengan Accurate" />
+                    {acc.tahap ?? "Menyiapkan"}: {acc.dibaca ?? 0} dari {acc.total ?? "…"} faktur. Hasil baru final sesudah semua faktur terbaca; jangan tutup halaman.
+                </MessageStrip>
+            )}
+            {semuaCocok && <MessageStrip tone="pos" title={`Selesai: semua ${rekon?.length} baris berkas cocok dengan Accurate.`}>Sisa piutang setiap faktur di Accurate sesuai berkas.</MessageStrip>}
+            {rekon && !semuaCocok && (
+                <MessageStrip tone="warn" title={`Belum selesai: ${belum.length} dari ${rekon.length} baris berkas belum cocok dengan Accurate.`}>
+                    {cocok.length} baris cocok. Alasan tiap baris yang belum ada di daftar Belum selesai di bawah dan di Excel (sheet Belum Selesai).
+                </MessageStrip>
+            )}
             {hasil.terputus && <MessageStrip tone="warn" title="Hasil kiriman belum pasti.">{PESAN_TERPUTUS}</MessageStrip>}
             {kodeSesi === "database_changed" && (
                 <MessageStrip tone="warn" title="Database Accurate berubah saat mengirim.">
@@ -563,7 +602,8 @@ export function LangkahHasil({ tinjauan: t, hasil, izin, onBaru }: { tinjauan: T
                 {!izin.selesaikan && nRagu > 0 && <p className="fi-small fi-why" style={{ padding: "8px 16px" }}>Selesaikan nonaktif: {ALASAN.selesaikan}</p>}
             </Section>
 
-            <FooterToolbar message={`Selesai ${waktuWita(hasil.selesai)} WITA · ${hasil.paket} paket · ${namaDatabase(t)}`}>
+            <FooterToolbar message={`${acc.status === "memuat" ? `Mencocokkan dengan Accurate ${persenCek}%` : semuaCocok ? "Selesai, semua cocok" : rekon ? `Belum selesai: ${belum.length} baris` : "Pencocokan gagal"}`
+                + ` · dikirim ${waktuWita(hasil.selesai)} WITA · ${hasil.paket} paket · ${namaDatabase(t)}`}>
                 <Button icon={<Download className="fi-icon" aria-hidden />} onClick={() => void unduhExcel([
                     ...barisLaporanHasil(hasil.kirim, efektif, hasil.ditahan),
                     ...barisLaporanTakTerkirim(t.dilewati, t.manualRows),
