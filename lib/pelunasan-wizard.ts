@@ -418,7 +418,8 @@ const KET_COCOK: Partial<Record<StatusUnggah, string>> = {
 export function rekonsiliasi(baris: BarisUnggah[], acc: Map<string, FakturAccurate>, ctx: { dilewati: Lewat[]; manual: Bebas[]; kurang?: Map<number, number> }): BarisRekon[] {
     const lewat = new Map(ctx.dilewati.map((d) => [d.row, d]));
     const retur = new Map(ctx.manual.map((m) => [String(m["Invoice No"] ?? ""), m]));
-    const isi = baris.filter((b) => lewat.get(b.baris)?.reason !== "TANPA_NOMINAL" && (b.total > 0 || b.faktur));
+    // Baris tanpa nominal (total 0) tidak punya apa pun untuk dilunasi — tidak dinilai (gate-verifier 30 Nov).
+    const isi = baris.filter((b) => lewat.get(b.baris)?.reason !== "TANPA_NOMINAL" && b.total !== 0);
     const grup = new Map<string, BarisUnggah[]>();
     for (const b of isi) if (b.faktur) grup.set(b.faktur, [...(grup.get(b.faktur) ?? []), b]);
     return isi.map((b) => {
@@ -440,12 +441,18 @@ export function rekonsiliasi(baris: BarisUnggah[], acc: Map<string, FakturAccura
         if (!a || a.sisa === null) return jadi("Tidak terbaca", `Sisa faktur gagal dibaca dari Accurate (${a?.galat || "tanpa jawaban"}); tekan Periksa ulang.`);
         if (seharusnya === null || awal === null) return jadi("Tidak bisa dicek", `Berkas tanpa kolom Saldo, jadi tidak bisa dibandingkan. ${alasan ? kenapa : `Status: ${b.status}.`}`);
         const sisa = a.sisa;
+        // Bayar ≤ ±Rp100 (mis. biaya transfer saja): sisa cocok dengan "sudah" DAN "belum" sekaligus — angka tidak bisa membedakan; bila
+        // status kiriman belum selesai, jangan dinyatakan Cocok (gate-verifier 30 Nov).
+        const bayar = g.reduce((s, x) => s + x.total, 0);
+        if (Math.abs(sisa - seharusnya) <= TOLERANSI_REKON && Math.abs(sisa - awal) <= TOLERANSI_REKON && alasan !== null) {
+            return jadi("Tidak bisa dicek", `Bayar ${rp(bayar)} terlalu kecil untuk dibedakan dari pembulatan (toleransi ${rp(TOLERANSI_REKON)}). ${kenapa}`);
+        }
         if (Math.abs(sisa - seharusnya) <= TOLERANSI_REKON) {
             const catat = [KET_COCOK[b.status] ?? "Sisa faktur di Accurate sudah sesuai berkas",
                 kurang > TOLERANSI_REKON ? `sisa ${rp(kurang)} = retur berkas lebih besar dari RJN di Accurate (dilunasi sesuai Accurate)` : ""];
             return jadi("Cocok", catat.filter(Boolean).join("; ") + ".");
         }
-        const angka = `Sisa Accurate ${rp(sisa)}; seharusnya ${rp(seharusnya)} (saldo ${rp(awal)} − bayar ${rp(g.reduce((s, x) => s + x.total, 0))})`;
+        const angka = `Sisa Accurate ${rp(sisa)}; seharusnya ${rp(seharusnya)} (saldo ${rp(awal)} − bayar ${rp(bayar)})`;
         if (Math.abs(sisa - awal) <= TOLERANSI_REKON) {
             return jadi("Belum masuk", b.status === "tidak_pasti"
                 ? "Kiriman tidak pasti dan sisa faktur di Accurate belum berubah: pelunasan TIDAK masuk. Finance: Selesaikan → tidak ada di Accurate, lalu kirim ulang."

@@ -209,3 +209,16 @@ test("ulang sesudah 502 tanpa jawaban ditolak lock (409 sent:false: sudah diteru
     assert.equal(t.log.proxy.length, 1);
     assert.deepEqual(hitung(r3.rows), { tidak_pasti: 2 });
 });
+
+test("gate-verifier 30 Nov: ulang sesudah 502 ditolak 401/403/400 = TIDAK PASTI (percobaan pertama mungkin terkirim), paket sesudahnya berhenti", async () => {
+    const s = server((b, ke) => (ke === 0 ? { status: 502, data: null } : ke === 1 ? { status: 401, data: { error: "Sesi login berakhir" } } : sukses(b)));
+    const r = await kirimPelunasan(banyak(4), { postJson: s.postJson, expectedDatabaseId: "DB-1", ukuranPaket: 2, jedaUlang: [1], tidur: async () => {} });
+    assert.deepEqual(r.rows.map((x) => [x.paket, x.outcome]), [[1, "tidak_pasti"], [1, "tidak_pasti"], [2, "gagal"], [2, "gagal"]]);
+    assert.match(r.rows[0].message, /kiriman ulang ditolak \(Sesi login berakhir\)/);
+    assert.equal(s.log.proxy.length, 2, "paket 2 tidak dicoba sesudah sesi hilang");
+    assert.deepEqual(statusComplete(s.log), { UNKNOWN: 2, FAILED: 2 });
+
+    const t = server((b, ke) => (ke === 0 ? { status: 503, data: null } : { status: 400, data: { code: "DATABASE_REQUIRED", sent: false, error: "expectedDatabaseId wajib" } }));
+    const r2 = await kirimPelunasan(banyak(2), { postJson: t.postJson, expectedDatabaseId: "DB-1", ukuranPaket: 2, jedaUlang: [1], tidur: async () => {} });
+    assert.deepEqual(hitung(r2.rows), { tidak_pasti: 2 });
+});

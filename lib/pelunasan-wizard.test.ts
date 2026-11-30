@@ -281,6 +281,17 @@ test("30 Nov 2026 rekonsiliasi akhir: kebenaran dari sisa faktur di Accurate, bu
     assert.equal(r[0].sisaAccurate, 0);
 });
 
+test("gate-verifier 30 Nov: bayar kecil yang gagal tidak dinyatakan Cocok; baris bertotal 0 tidak dinilai", async () => {
+    const { rekonsiliasi } = await import("./pelunasan-wizard.ts");
+    const b = (baris: number, faktur: string, status: string, saldo: number, total: number) => ({
+        baris, outlet: "C-X", faktur, pelanggan: "", tunai: 0, trf: 0, bg: 0, potongan: total, retur: 0, ppn: 0, total, saldo, rekening: [], cara: [], status,
+    }) as unknown as Parameters<typeof rekonsiliasi>[0][number];
+    const r = rekonsiliasi([b(1, "INV/X", "gagal", 500, 50), b(2, "INV/Y", "diproses", 300, 0), b(3, "INV/Z", "terposting", 500, 50)],
+        new Map([["INV/X", { sisa: 500, tanggal: "" }], ["INV/Y", { sisa: 300, tanggal: "" }], ["INV/Z", { sisa: 450, tanggal: "" }]]), { dilewati: [], manual: [] });
+    assert.deepEqual(r.map((x) => [x.baris, x.status]), [[1, "Tidak bisa dicek"], [3, "Cocok"]]);
+    assert.match(r[0].keterangan, /terlalu kecil untuk dibedakan/);
+});
+
 test("laporan penyesuaian: hanya uang yang masuk rekening di luar berkas; retur, ayat silang, potongan, dan belum diinput tidak masuk", async () => {
     const { bandingkanCaraBayar } = await import("./pelunasan-wizard.ts");
     const b = (faktur: string, cara: Array<{ jenis: "tunai" | "trf" | "bg" | "ppn"; rekening: string; nilai: number }>, retur = 0) => ({

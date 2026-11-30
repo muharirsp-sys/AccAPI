@@ -192,12 +192,19 @@ export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ 
                 coba--;
                 continue;
             }
-            // Kiriman ulang sesudah percobaan tanpa jawaban ditolak lock (409 sent:false) = percobaan sebelumnya SUDAH diteruskan ke Accurate
-            // (SENDING/UNKNOWN): hasilnya tetap TIDAK PASTI, bukan gagal — rekonsiliasi akhir membaca Accurate.
-            if (ulang > 0 && jawab?.status === 409 && code === "SALES_RECEIPT_LOCK_REQUIRED") {
-                set(idx, paket, "tidak_pasti", `Tanpa jawaban server aplikasi (${sebabAwal}); kiriman ulang ditolak karena baris sudah pernah diteruskan ke Accurate. `
-                    + "Status tidak pasti: cek rekonsiliasi akhir / Accurate sebelum kirim ulang.", { code });
+            // Kiriman ulang sesudah percobaan tanpa jawaban DITOLAK (4xx sent:false, 401/403) = kiriman ULANG tidak terkirim, tetapi percobaan
+            // sebelumnya mungkin sudah diteruskan (409 lock = baris sudah SENDING/UNKNOWN; 401/403/400 = sesi/izin hilang sesudah deploy): tetap
+            // TIDAK PASTI, bukan gagal (gate-verifier 30 Nov). Penolakan sesi/izin tetap menghentikan paket berikutnya (memang tidak terkirim).
+            // 409 ACCURATE_HISTORY ber-rows = baris masih PROCESSING (belum pernah diteruskan) → ditangani seperti biasa di bawah.
+            const ditolakUlang = ulang > 0 && jawab !== null && (jawab.status === 401 || jawab.status === 403
+                || (jawab.status >= 400 && jawab.status < 500 && d?.sent === false && !(code === "ACCURATE_HISTORY" && Array.isArray(d?.rows))));
+            if (ditolakUlang && jawab) {
+                const msg = teks(d?.error) || `HTTP ${jawab.status}`;
+                set(idx, paket, "tidak_pasti", `Tanpa jawaban server aplikasi (${sebabAwal}); kiriman ulang ditolak (${msg})`
+                    + `${code === "SALES_RECEIPT_LOCK_REQUIRED" ? " karena baris sudah pernah diteruskan ke Accurate" : ""}. `
+                    + "Status tidak pasti: cek rekonsiliasi akhir / Accurate sebelum kirim ulang.", code ? { code } : {});
                 await lapor(idx, "UNKNOWN");
+                if (BERHENTI.has(code) || jawab.status === 401 || jawab.status === 403) berhenti = { code: code || `HTTP_${jawab.status}`, message: msg };
                 idx = [];
                 break;
             }
