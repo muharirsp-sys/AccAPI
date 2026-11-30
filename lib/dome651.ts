@@ -74,7 +74,7 @@ export type PermintaanLaporan = { id: number; kategori: string; dari: string; sa
 export type AkunDome = { user: string; pass: string; userServer?: string; passServer?: string };
 type Toples = { kunci: string; cookie: Map<string, string> };
 /** `akun` diisi = pakai itu (uji login, tes); kosong = akun robot tersimpan, lalu env. `toples` = wadah cookie (bawaan: satu per proses). */
-type Opsi = { fetch?: typeof fetch; baseUrl?: string; akun?: AkunDome; toples?: Toples; maksHalaman?: number; jedaUlang?: number };
+type Opsi = { fetch?: typeof fetch; baseUrl?: string; akun?: AkunDome; toples?: Toples; maksHalaman?: number };
 
 const DIR = path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "dome-robot");
 const bacaJson = async <T>(nama: string): Promise<T | null> => {
@@ -145,30 +145,30 @@ async function mintaDome(jalur: string, akun: AkunDome, toples: Toples, opsi: Op
     if (toples.cookie.size) headers.Cookie = [...toples.cookie].map(([nama, nilai]) => `${nama}=${nilai}`).join("; ");
     if (body) headers["Content-Type"] = "application/x-www-form-urlencoded";
     let jawab: Response;
-    // Pintu server Dome biasa menolak percobaan pertama walau isiannya benar (owner 30 Nov 2026: di peramban pun "harus 2x baru
-    // tembus"; jawabannya 401 tanpa cookie, satu server). Jadi 401 diulang SEKALI dengan isian yang sama sesudah jeda singkat.
-    for (let coba = 1; ; coba += 1) {
-        try {
-            jawab = await (opsi.fetch ?? fetch)(base + jalur, {
-                method: body ? "POST" : "GET", headers, body, redirect: "manual", signal: AbortSignal.timeout(30_000),
-            });
-        } catch {
-            throw new GalatDome("Dome tidak dapat dihubungi atau terlalu lama menjawab");
-        }
-        for (const baris of jawab.headers.getSetCookie?.() ?? []) {
-            const [pasangan] = baris.split(";");
-            const sama = pasangan.indexOf("=");
-            if (sama > 0) toples.cookie.set(pasangan.slice(0, sama).trim(), pasangan.slice(sama + 1).trim());
-        }
-        if (jawab.status !== 401 || coba === 2) break;
-        await new Promise((selesai) => setTimeout(selesai, opsi.jedaUlang ?? 1500));
+    try {
+        jawab = await (opsi.fetch ?? fetch)(base + jalur, {
+            method: body ? "POST" : "GET", headers, body, redirect: "manual", signal: AbortSignal.timeout(30_000),
+        });
+    } catch {
+        throw new GalatDome("Dome tidak dapat dihubungi atau terlalu lama menjawab");
     }
-    if (jawab.status === 401) {
-        throw new GalatDome(`Dome menolak login pintu server untuk user "${akun.userServer || akun.user}" (sudah dicoba dua kali). Periksa user dan password pintu server.`);
+    for (const baris of jawab.headers.getSetCookie?.() ?? []) {
+        const [pasangan] = baris.split(";");
+        const sama = pasangan.indexOf("=");
+        if (sama > 0) toples.cookie.set(pasangan.slice(0, sama).trim(), pasangan.slice(sama + 1).trim());
+    }
+    const teks = await jawab.text();
+    // DUA macam 401 (terbukti 30 Nov 2026, kredensial pintu yang sama: /js/sidebar.js = 200, /dome651.php/home = 401):
+    //   - pintu server Apache menolak: halaman 401 standar (±470 byte), TANPA form login;
+    //   - aplikasi (symfony sfGuard) belum login: form login aplikasi DIKIRIM DENGAN STATUS 401 (±2,7 KB). Ini sebab popup peramban
+    //     muncul "2x": peramban membaca 401 kedua itu sebagai pintu yang menolak.
+    // Hanya yang pertama = pintu menolak; yang kedua diteruskan ke bacaDome supaya login aplikasi dijalankan.
+    if (jawab.status === 401 && !FORM_MASUK.test(teks)) {
+        throw new GalatDome(`Dome menolak login pintu server untuk user "${akun.userServer || akun.user}". Periksa user dan password pintu server.`);
     }
     // Login aplikasi menjawab redirect ke halaman tujuan; GET halaman baca yang dialihkan = bukan halaman yang diminta.
-    if (!(jawab.ok || (body && jawab.status >= 300 && jawab.status < 400))) throw new GalatDome(`Dome menjawab HTTP ${jawab.status}`);
-    return jawab.text();
+    if (!(jawab.ok || jawab.status === 401 || (body && jawab.status >= 300 && jawab.status < 400))) throw new GalatDome(`Dome menjawab HTTP ${jawab.status}`);
+    return teks;
 }
 
 /** Nilai atribut `value` sebuah <input> menurut `name`-nya (urutan atribut bebas). */
