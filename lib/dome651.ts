@@ -74,7 +74,7 @@ export type PermintaanLaporan = { id: number; kategori: string; dari: string; sa
 export type AkunDome = { user: string; pass: string; userServer?: string; passServer?: string };
 type Toples = { kunci: string; cookie: Map<string, string> };
 /** `akun` diisi = pakai itu (uji login, tes); kosong = akun robot tersimpan, lalu env. `toples` = wadah cookie (bawaan: satu per proses). */
-type Opsi = { fetch?: typeof fetch; baseUrl?: string; akun?: AkunDome; toples?: Toples; maksHalaman?: number };
+type Opsi = { fetch?: typeof fetch; baseUrl?: string; akun?: AkunDome; toples?: Toples; maksHalaman?: number; jedaUlang?: number };
 
 const DIR = path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "dome-robot");
 const bacaJson = async <T>(nama: string): Promise<T | null> => {
@@ -145,19 +145,27 @@ async function mintaDome(jalur: string, akun: AkunDome, toples: Toples, opsi: Op
     if (toples.cookie.size) headers.Cookie = [...toples.cookie].map(([nama, nilai]) => `${nama}=${nilai}`).join("; ");
     if (body) headers["Content-Type"] = "application/x-www-form-urlencoded";
     let jawab: Response;
-    try {
-        jawab = await (opsi.fetch ?? fetch)(base + jalur, {
-            method: body ? "POST" : "GET", headers, body, redirect: "manual", signal: AbortSignal.timeout(30_000),
-        });
-    } catch {
-        throw new GalatDome("Dome tidak dapat dihubungi atau terlalu lama menjawab");
+    // Pintu server Dome biasa menolak percobaan pertama walau isiannya benar (owner 30 Nov 2026: di peramban pun "harus 2x baru
+    // tembus"; jawabannya 401 tanpa cookie, satu server). Jadi 401 diulang SEKALI dengan isian yang sama sesudah jeda singkat.
+    for (let coba = 1; ; coba += 1) {
+        try {
+            jawab = await (opsi.fetch ?? fetch)(base + jalur, {
+                method: body ? "POST" : "GET", headers, body, redirect: "manual", signal: AbortSignal.timeout(30_000),
+            });
+        } catch {
+            throw new GalatDome("Dome tidak dapat dihubungi atau terlalu lama menjawab");
+        }
+        for (const baris of jawab.headers.getSetCookie?.() ?? []) {
+            const [pasangan] = baris.split(";");
+            const sama = pasangan.indexOf("=");
+            if (sama > 0) toples.cookie.set(pasangan.slice(0, sama).trim(), pasangan.slice(sama + 1).trim());
+        }
+        if (jawab.status !== 401 || coba === 2) break;
+        await new Promise((selesai) => setTimeout(selesai, opsi.jedaUlang ?? 1500));
     }
-    for (const baris of jawab.headers.getSetCookie?.() ?? []) {
-        const [pasangan] = baris.split(";");
-        const sama = pasangan.indexOf("=");
-        if (sama > 0) toples.cookie.set(pasangan.slice(0, sama).trim(), pasangan.slice(sama + 1).trim());
+    if (jawab.status === 401) {
+        throw new GalatDome(`Dome menolak login pintu server untuk user "${akun.userServer || akun.user}" (sudah dicoba dua kali). Periksa user dan password pintu server.`);
     }
-    if (jawab.status === 401) throw new GalatDome("Dome menolak login pintu server (popup peramban); periksa login pintu server di halaman Robot Heinz");
     // Login aplikasi menjawab redirect ke halaman tujuan; GET halaman baca yang dialihkan = bukan halaman yang diminta.
     if (!(jawab.ok || (body && jawab.status >= 300 && jawab.status < 400))) throw new GalatDome(`Dome menjawab HTTP ${jawab.status}`);
     return jawab.text();
@@ -173,7 +181,7 @@ export async function bacaDome(jalur: string, opsi: Opsi = {}): Promise<string> 
     const alamat = jalur.split("?")[0];
     if (!BACA.test(alamat)) throw new GalatDome(`Alamat Dome ${alamat.slice(0, 60)} bukan halaman baca; robot mode baca menolaknya.`, 400);
     const akun = opsi.akun ?? await akunDome();
-    if (!akun?.user || !akun.pass) throw new GalatDome("Akun Dome robot belum diatur; isi di Order Principal › Robot Heinz", 503);
+    if (!akun?.user || !akun.pass) throw new GalatDome("Akun Dome robot belum diisi.", 503);
     const toples = opsi.toples ?? TOPLES;
     if (toples.kunci !== akun.user) { toples.kunci = akun.user; toples.cookie.clear(); }
     const pertama = await mintaDome(jalur, akun, toples, opsi);
@@ -182,7 +190,7 @@ export async function bacaDome(jalur: string, opsi: Opsi = {}): Promise<string> 
     for (const nama of ["dest_module", "dest_action", "base_url"]) isian.set(nama, isianTersembunyi(pertama, nama));
     await mintaDome("/login", akun, toples, opsi, isian);
     const kedua = await mintaDome(jalur, akun, toples, opsi);
-    if (FORM_MASUK.test(kedua)) throw new GalatDome("Dome menolak login aplikasi akun robot; periksa user dan password Dome di halaman Robot Heinz");
+    if (FORM_MASUK.test(kedua)) throw new GalatDome(`Dome menolak login aplikasi untuk user "${akun.user}". Periksa user dan password Dome.`);
     return kedua;
 }
 
@@ -313,7 +321,8 @@ const LANGKAH = [
 ] as const;
 
 export type LangkahDome = { kode: string; judul: string; menunggu: number | null; contoh?: string; galat?: string };
-export type PantauanDome = { waktu: string; langkah: LangkahDome[] };
+/** `berhenti` = sebab putaran berhenti sebelum langkah terakhir (akun, login, Dome tak terjangkau); langkah sesudahnya TIDAK dijalankan. */
+export type PantauanDome = { waktu: string; langkah: LangkahDome[]; berhenti?: string };
 const MAKS_CONTOH = 3;
 
 /** Halaman utuh disimpan saat ada antrean, paling banyak MAKS_CONTOH per langkah — bahan membangun langkah tulisnya. */
@@ -335,6 +344,7 @@ export async function pantauDome(opsi: Opsi & { simpan?: boolean } = {}): Promis
     const waktu = new Date().toISOString();
     const simpan = opsi.simpan !== false;
     const langkah: LangkahDome[] = [];
+    let berhenti: string | undefined;
     for (const satu of LANGKAH) {
         const dasar = { kode: satu.kode, judul: satu.judul };
         try {
@@ -350,16 +360,16 @@ export async function pantauDome(opsi: Opsi & { simpan?: boolean } = {}): Promis
         } catch (galat) {
             if (!(galat instanceof GalatDome)) throw galat;
             langkah.push({ ...dasar, menunggu: null, galat: galat.message });
-            if (galat.status === 503 || /menolak login|tidak dapat dihubungi/.test(galat.message)) break;
+            if (galat.status === 503 || /menolak login|tidak dapat dihubungi/.test(galat.message)) { berhenti = galat.message; break; }
         }
     }
-    const hasil = { waktu, langkah };
+    const hasil: PantauanDome = { waktu, langkah, ...(berhenti ? { berhenti } : {}) };
     if (simpan) {
         await mkdir(DIR, { recursive: true });
         await writeFile(path.join(DIR, "terakhir.json"), JSON.stringify(hasil));
         // ponytail: satu baris per putaran tanpa rotasi (±90 baris/hari ≈ 10 MB/tahun); rotasi bulanan bila dipakai bertahun-tahun.
         const ringkas = Object.fromEntries(langkah.map((satu) => [satu.kode, satu.menunggu]));
-        await appendFile(path.join(DIR, "riwayat.jsonl"), `${JSON.stringify({ waktu, ...ringkas })}\n`);
+        await appendFile(path.join(DIR, "riwayat.jsonl"), `${JSON.stringify({ waktu, ...ringkas, ...(berhenti ? { berhenti } : {}) })}\n`);
     }
     return hasil;
 }

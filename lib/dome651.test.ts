@@ -17,7 +17,7 @@ const halaman = (isi: string) => `<html><form name="form" id="reportList" method
 
 const SEMUA = [baris("SO-1", "7001", 49, 343456.533), baris("SO-1", "7002", 3, 85006.575), baris("SO-2", "7001", 1, 7536.9, "C-HAS107")];
 const MINTA = { ...LAPORAN_SO, dari: "2026-11-27", sampai: "2026-11-27" };
-const LOGIN = { akun: { user: "u", pass: "p" }, baseUrl: "https://dome.test/dome651.php" };
+const LOGIN = { akun: { user: "u", pass: "p" }, baseUrl: "https://dome.test/dome651.php", jedaUlang: 0 };
 
 function palsu(jawaban: (url: string) => Response) {
     const panggilan: { url: string; auth: string | null; metode: string; cookie: string | null; isi: string }[] = [];
@@ -79,7 +79,7 @@ test("tarik: gagal tertutup — login ditolak, bukan halaman laporan, baris kura
     await gagal(() => new Response("Unauthorized", { status: 401 }), /menolak login/);
     await gagal(() => new Response("<html>Server error</html>"), /bukan halaman laporan/);
     await gagal((url) => new Response(url.includes("/page/2") ? tabel([], 3) : halaman(tabel(SEMUA.slice(0, 2), 3))), /terkumpul 2/);
-    await gagal(() => new Response(halaman("")), /belum diatur/, { ...LOGIN, akun: { user: "u", pass: "" } });
+    await gagal(() => new Response(halaman("")), /belum diisi/, { ...LOGIN, akun: { user: "u", pass: "" } });
     await assert.rejects(tarikLaporan({ ...MINTA, dari: "27-11-2026" }, LOGIN), /Rentang tanggal/);
 });
 
@@ -134,9 +134,11 @@ test("robot: hitung antrean per langkah dari bentuk form Dome; tidak ada request
 test("robot: login ditolak menghentikan putaran, tujuh layar sisanya tidak dibuka", async () => {
     const { panggilan, fetchPalsu } = palsu(() => new Response("Unauthorized", { status: 401 }));
     const hasil = await pantauDome({ ...LOGIN, fetch: fetchPalsu, simpan: false });
-    assert.equal(panggilan.length, 1);
+    // Pintu server diulang sekali (2 request), lalu putaran berhenti dan sebabnya dicatat.
+    assert.equal(panggilan.length, 2);
     assert.deepEqual(hasil.langkah.map((satu) => [satu.kode, satu.menunggu]), [["kredit", null]]);
-    assert.match(hasil.langkah[0].galat ?? "", /menolak login/);
+    assert.match(hasil.langkah[0].galat ?? "", /menolak login pintu server untuk user "u"/);
+    assert.equal(hasil.berhenti, hasil.langkah[0].galat);
 });
 
 /* Dua lapis login (30 Nov 2026): Basic Auth pintu server, lalu form sfGuard `signin[username]` di dalam halaman yang diminta. */
@@ -173,4 +175,12 @@ test("robot: login aplikasi ditolak = galat tanpa password, tidak berulang", asy
         return true;
     });
     assert.deepEqual(panggilan.map((satu) => satu.metode), ["GET", "POST", "GET"]);
+});
+
+test("robot: pintu server menolak percobaan pertama -> diulang sekali dengan isian sama, lalu tembus", async () => {
+    let urutan = 0;
+    const { panggilan, fetchPalsu } = palsu(() => urutan++ === 0 ? new Response("Unauthorized", { status: 401 }) : new Response("<p>ok</p>"));
+    assert.equal(await bacaDome("/home", { ...LOGIN, fetch: fetchPalsu, toples: { kunci: "", cookie: new Map() } }), "<p>ok</p>");
+    assert.equal(panggilan.length, 2);
+    assert.equal(panggilan[0].auth, panggilan[1].auth);
 });
