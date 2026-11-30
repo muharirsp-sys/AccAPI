@@ -373,22 +373,28 @@ UI: API Wrapper page (/api-wrapper)
          datar payload (flattenPayload): SEMUA id + SEMUA customerNo/no/number (juga di samping id). id -> detail.do; kode ->
          salinan customer / list.do; kode yang tidak ada = pelanggan baru, boleh. Tidak terbaca (gagal, jawaban tanpa objek
          pelanggan, payload teks) = 503 PELANGGAN_TAK_TERBACA {sent:false}.)
-  Pengamat + pemulih limit pelanggan Hendra (lib/pelanggan-hendra, owner 17 Nov 2026):
-  - Pengamat di upsertPage customer (lib/sync; dipakai webhook upsertMasterById DAN sync list.do, field kini memuat `notes`):
+  Pengamat + pemulih limit pelanggan (lib/pelanggan-hendra; aturan pemulih owner 30 Nov 2026 MENGGANTI 17 Nov):
+  - Pengamat di upsertPage customer (lib/sync; dipakai webhook upsertMasterById DAN sync list.do, field memuat `notes`):
     salinan dibaca sebelum upsert; tiap simpanan baru (lastUpdate berubah) menambah limit_menit_simpan[menit]; perubahan Limit
-    Piutang/Hari pelanggan Hendra dicatat di limit_hendra_ubah (lama, baru). Simpanan pemulih sendiri (berbalik persis baru ->
-    dipulihkan_ke dari pemulihan `diproses` atau `dipulihkan` 2 hari terakhir) = `sistem`, tidak dihitung. Gagal = log saja.
-  - Pemulih: GET /api/cron/pulih-limit-hendra (Bearer CRON_SECRET, usul tiap 15 menit; ?coba=1 = laporan saja) dan otomatis di
-    akhir /api/cron/sync-accurate (modul customer sukses); ditunda selama sync pelanggan berjalan. Peristiwa satu pelanggan = satu
-    kesatuan: semuanya >= 15 menit sejak disimpan DAN sejak teramati -> SEMUA peristiwa terbuka pelanggan diklaim bersama
-    (`diproses`, basi 30 menit) -> tiap peristiwa: menit ramai (hitungan pengamat >= 20 di menit itu atau sebelahnya) = impor,
-    selain itu edit satuan; target impor = `lama` (impor beruntun: `lama` impor pertama; edit satuan memutus rantai) -> SATU
-    detail.do untuk kelompok: Accurate = `baru` peristiwa terakhir -> terakhir impor: catat dipulihkan_ke -> customer/save.do
-    id + 4 kolom limit -> status akhir seluruh kelompok (impor lain `dilewati`, edit `dibiarkan`); terakhir edit satuan: tanpa tulis.
-    Sudah bernilai sebelum impor = `dipulihkan` tanpa tulis; catatan Hendra hilang / 8 toko 13 Nov (tidak pernah diberi batas) =
-    `dilewati`. Tulis gagal, tak terbaca, atau Accurate berubah tanpa peristiwa teramati = seluruh kelompok kembali `baru`
-    (diulang utuh, paling lama 2 hari). Kolom lain tidak pernah dikembalikan. Env PULIH_LIMIT_HENDRA=mati = saklar darurat.
-    Plafon: impor saat pengamat mati/belum terpasang tidak dipulihkan (mis. impor 13 Nov 2026 — 15 toko dipulihkan manual 17 Nov).
+    Piutang/Hari pelanggan MANA PUN (kecuali toko terlindungi 13 Nov dan motoris pengecualian owner C-IBR007-HZ, C-KRI007*) dicatat
+    di limit_hendra_ubah (lama, baru). Simpanan pemulih sendiri (berbalik persis baru -> dipulihkan_ke dari pemulihan `diproses`
+    atau `dipulihkan` 2 hari terakhir) = `sistem`, tidak dihitung. Gagal = log saja.
+  - Penanda Konsol: /api/proxy sesudah customer save.do/bulk-save.do sukses -> tandaiSimpananKonsol: detail.do tiap pelanggan
+    payload -> baris limit_hendra_ubah `sistem` "simpanan Konsol AccAPI" (ON CONFLICT customer_id,last_update: `baru` -> `sistem`).
+    Simpanan lewat Konsol = keputusan sah, tidak dikembalikan. Gagal = log saja.
+  - Pemulih: GET /api/cron/pulih-limit-hendra (Bearer CRON_SECRET; cron VPS tiap 15 menit 07-21 WITA; ?coba=1 = laporan saja) dan
+    otomatis di akhir /api/cron/sync-accurate (modul customer sukses); ditunda selama sync pelanggan berjalan. Peristiwa satu
+    pelanggan = satu kesatuan, semuanya >= 15 menit sejak disimpan DAN sejak teramati. (1) Tanpa Accurate: menit ramai (hitungan
+    pengamat >= 20 di menit itu atau sebelahnya) = impor massal -> DIPERTAHANKAN; acuan = keadaan sebelum rangkaian edit satuan
+    terakhir sesudah impor terakhir (celah lama != baru sebelumnya = rangkaian baru) -> tidak melonggar terhadap acuan (pengetatan,
+    hold 1/1, dilepas lalu dicentang ulang tutup.mjs) = `dibiarkan`. Lebih dari MAKS_TULIS (50) pelanggan perlu ditulis = tidak ada
+    yang ditulis (gagal "BERHENTI"). (2) Melonggar: klaim -> SATU detail.do: catatan memuat Hendra = `dibiarkan`; sudah ketat lagi =
+    `dibiarkan` tanpa tulis; selain itu catat dipulihkan_ke -> customer/save.do id + 4 kolom limit (+ defaultWarehouseId yang sudah
+    ada) dengan HANYA pasangan kolom yang melonggar (piutang: centang+nilai; hari: centang+hari, dicentang 0 hari = terbuka) kembali
+    ke acuan. Tulis gagal, tak terbaca, atau Accurate berubah tanpa peristiwa teramati = seluruh kelompok kembali `baru` (diulang
+    utuh, paling lama 2 hari). Kolom lain tidak pernah dikembalikan. Env PULIH_LIMIT_HENDRA=mati = saklar darurat.
+    Penutup otomatis lain di VPS (di luar git): /app/data/limit-umur/tutup.mjs (cron */15 7-21) mencentang ulang limit yang dilepas
+    pada pelanggan non-Hendra dan mengembalikan hold OD60 ke baseline — selalu mengetatkan, jadi tidak bersilang dengan pemulih.
      <- JSON response
   Klien: lib/apiFetcher.ts classifyWriteError — 4xx + sent:false = rejected (tidak terkirim), bukan TIDAK PASTI; Konsol berhenti
   di tahap yang ditolak dan menampilkan pesan server.
@@ -1175,8 +1181,8 @@ AccAPI/_github_clean/
 | File | Fungsi Utama | Peran |
 |---|---|---|
 | `lib/sync.ts` | `AccuratePaginator`, `syncModule` | Sync paginated data Accurate ke SQLite lokal (item/customer) dengan checkpoint |
-| `app/api/proxy/route.ts` | `POST` | Forward request ke Accurate API (autentikasi + payload flattening via `lib/accurate-forward.ts`); tolak tulis purchase-payment & sales-invoice; sales-receipt = `pelunasan.kirim`; tulis lain = `api_wrapper.execute` + katalog Konsol (S7-1b); tulis `customer/(bulk-)save.do` yang menonaktifkan atau memasang batas piutang / batas umur piutang pada 8 toko NKA/DC (`lib/pelanggan-terlindungi.ts`, owner 13 Nov 2026) = 403 `PELANGGAN_TERLINDUNGI` (id dicari via `customer/detail.do`; tak terbaca = tolak); tulis apa pun ke pelanggan bercatatan "Hendra" (`lib/pelanggan-hendra.ts`, owner 17 Nov 2026; id/customerNo/no/number) = 403 `PELANGGAN_HENDRA`, pelanggan tak terbaca = 503 `PELANGGAN_TAK_TERBACA` |
-| `app/api/cron/pulih-limit-hendra/route.ts` | `GET` | Bearer CRON_SECRET. Memutuskan peristiwa `limit_hendra_ubah` (0045): perubahan Limit Piutang/Hari pelanggan bercatatan "Hendra" dari impor massal (menit ramai di `limit_menit_simpan`) dikembalikan ke nilai sebelum impor (save.do id + 4 kolom limit); edit satuan dibiarkan; `?coba=1` laporan saja; env `PULIH_LIMIT_HENDRA=mati` mematikan. Juga dijalankan di akhir `sync-accurate` (modul customer sukses) |
+| `app/api/proxy/route.ts` | `POST` | Forward request ke Accurate API (autentikasi + payload flattening via `lib/accurate-forward.ts`); tolak tulis purchase-payment & sales-invoice; sales-receipt = `pelunasan.kirim`; tulis lain = `api_wrapper.execute` + katalog Konsol (S7-1b); tulis `customer/(bulk-)save.do` yang menonaktifkan atau memasang batas piutang / batas umur piutang pada 8 toko NKA/DC (`lib/pelanggan-terlindungi.ts`, owner 13 Nov 2026) = 403 `PELANGGAN_TERLINDUNGI` (id dicari via `customer/detail.do`; tak terbaca = tolak); tulis apa pun ke pelanggan bercatatan "Hendra" (`lib/pelanggan-hendra.ts`, owner 17 Nov 2026; id/customerNo/no/number) = 403 `PELANGGAN_HENDRA`, pelanggan tak terbaca = 503 `PELANGGAN_TAK_TERBACA`; customer save sukses = penanda `tandaiSimpananKonsol` (simpanan Konsol `sistem`, tidak dikembalikan pemulih limit, owner 30 Nov 2026) |
+| `app/api/cron/pulih-limit-hendra/route.ts` | `GET` | Bearer CRON_SECRET. Memutuskan peristiwa `limit_hendra_ubah` (0045; owner 30 Nov 2026): impor massal (menit ramai di `limit_menit_simpan`) dipertahankan; edit satuan + catatan Hendra dibiarkan; edit satuan tanpa Hendra yang MELONGGARKAN Limit Piutang/Hari dikembalikan (save.do id + 4 kolom limit, hanya pasangan yang melonggar); simpanan Konsol = `sistem`; `?coba=1` laporan saja; env `PULIH_LIMIT_HENDRA=mati` mematikan. Juga dijalankan di akhir `sync-accurate` (modul customer sukses) |
 | `app/api/finance/purchase-payment/route.ts` | `POST` | Command posting purchase-payment Finance (`finance.update` ∧ `finance.post_accurate`, S7-1c): database sesi wajib = `expectedDatabaseId` (409 `database_changed`), klaim `accurate_write_attempt` sebelum kirim, 409 bila attempt hidup |
 | `app/api/finance/purchase-payment/resolve/route.ts` | `POST` | Atestasi manual attempt purchase-payment tidak pasti (alasan + sumber pemeriksaan) |
 | `app/api/finance/purchase-payment/attempts/route.ts` | `GET` | Baca-saja status attempt terbaru per kelompok faktur (S6-0e; kontrak `docs/handover/S6-0e-KONTRAK-API.md`) |

@@ -262,8 +262,8 @@ export const MAKS_NOTA_BELUM_LUNAS = 30;
 
 /**
  * Jeda antar-pelepasan: 1 pelepasan (+1 pemulihan) per 7 dtk ~ 17 simpanan pelanggan/menit, di bawah ambang impor massal pengamat
- * Hendra (20/menit, lib/pelanggan-hendra) — simpanan ini tidak boleh membuat edit tangan pelanggan Hendra di menit yang sama
- * dikira impor lalu dikembalikan.
+ * pengamat limit (20/menit, lib/pelanggan-hendra) — simpanan ini tidak boleh membuat edit tangan di menit yang sama tampak impor
+ * massal (sejak owner 30 Nov 2026 impor dipertahankan, jadi edit tangan yang melonggarkan lolos tanpa dikembalikan).
  * ponytail: dicatat per proses Node; beberapa instans aplikasi masing-masing berjeda sendiri.
  */
 export const JEDA_LEPAS_MS = 7_000;

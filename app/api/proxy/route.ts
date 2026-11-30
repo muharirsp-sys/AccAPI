@@ -4,7 +4,7 @@ import { getAccurateSession } from "@/lib/accurate-session";
 import { redactAccurateSecrets } from "@/lib/accurate-redact";
 import { accurateTimeoutMessage, bacaAccurate, forwardAccurate, forwardAccurateBaca, isAccurateRead, jawaban401, isCatalogWrite, isCustomerWrite, isGuardedAccurateWrite, isSalesInvoiceWrite, isSalesReceiptWrite } from "@/lib/accurate-forward";
 import { periksaPenutupanPelanggan } from "@/lib/pelanggan-terlindungi";
-import { cariPelangganAccurate, periksaTulisPelangganHendra } from "@/lib/pelanggan-hendra";
+import { cariPelangganAccurate, periksaTulisPelangganHendra, tandaiSimpananKonsol } from "@/lib/pelanggan-hendra";
 import { authorizeSalesReceiptWrite, checkSalesReceiptWrite, databaseLockBerbeda, sendSalesReceipt, type SalesReceiptDispatch } from "@/lib/sales-receipt-guard";
 import { db } from "@/lib/db";
 import { memuatPlaceholderAkun } from "@/lib/sales-receipt-upload";
@@ -127,7 +127,8 @@ export async function POST(req: NextRequest) {
         if (isCustomerWrite(endpointPath)) {
             const cari = cariPelangganAccurate({ sessionHost, sessionId, accessToken: apiKey });
             // Owner 17 Nov 2026: pelanggan bercatatan "Hendra" = keputusan manual — sistem tidak boleh mengubah APA PUN di sana
-            // (lib/pelanggan-hendra). Hanya pemulih limit (server, bukan proxy) yang boleh mengembalikan Limit Piutang/Hari.
+            // (lib/pelanggan-hendra). Hanya pemulih limit (server, bukan proxy) yang boleh mengembalikan Limit Piutang/Hari
+            // (owner 30 Nov 2026: pemulih tidak lagi menyentuh pelanggan Hendra; edit satuan tanpa Hendra yang melonggarkan dikembalikan).
             const hendra = await periksaTulisPelangganHendra(payload, cari.cariId, cari.cariNo);
             if (hendra.kode.length > 0) {
                 console.warn(`[PROXY TOLAK] pelanggan Hendra ${String(method).toUpperCase()} ${endpointPath} user=${write.userId}`);
@@ -209,6 +210,10 @@ export async function POST(req: NextRequest) {
         const accurateResult = data as { s?: boolean };
         if (status < 200 || status >= 300 || !accurateResult.s) {
             console.error("[ACCURATE API ERROR FORMAT JSON]", redactAccurateSecrets(JSON.stringify(data, null, 2)));
+        } else if (isCustomerWrite(endpointPath)) {
+            // Owner 30 Nov 2026 (lib/pelanggan-hendra): simpanan pelanggan lewat Konsol = keputusan sah, bukan edit satuan yang
+            // dikembalikan pemulih limit. Tidak pernah melempar; gagal hanya dicatat log.
+            await tandaiSimpananKonsol({ sessionHost, sessionId, accessToken: apiKey }, endpointPath, payload);
         }
 
         return NextResponse.json(data);
