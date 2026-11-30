@@ -32,6 +32,23 @@ test("sudah di Accurate: hanya baris yang belum diinput yang dikirim; sisanya di
     assert.deepEqual(e.detailDiscount, [{ amount: 16061.07 - 16062.4, accountNo: "600136" }]);
 });
 
+test("tanggal tidak sesuai: baris yang sudah diinput sales/admin bertanggal lain dari berkas dicatat, yang sama/kosong/belum diinput tidak", () => {
+    // Bentuk nyata list.do (30 Nov 2026): INV/2610/HZ02233 lastPaymentDate "28/11/2026" untuk berkas P.27-11-2026.
+    const rows = [
+        { "Code Outlet": "C-X0001", "No. Nota": "INV/G", "Saldo": 700000, "Tunai": 700000 },   // sudah, 28/11 → beda
+        { "Code Outlet": "C-X0001", "No. Nota": "INV/H", "Saldo": 500000, "Tunai": 500000 },   // sudah, 27/11 → sesuai
+        { "Code Outlet": "C-X0001", "No. Nota": "INV/I", "Saldo": 400000, "Tunai": 400000 },   // sudah, tanpa tanggal → tidak dinilai
+        { "Code Outlet": "C-X0001", "No. Nota": "INV/J", "Saldo": 300000, "Tunai": 300000 },   // belum diinput (bayar terakhir lama) → dikirim
+    ];
+    const tgl = (no: string, sisa: number, lastPaymentDate: string) => [no, { ...faktur(no, sisa)[1], lastPaymentDate }] as const;
+    const invoiceBranchMap = new Map<string, Record<string, unknown>>([
+        tgl("INV/G", 0, "28/11/2026"), tgl("INV/H", 0, "27/11/2026"), tgl("INV/I", 0, ""), tgl("INV/J", 300000, "01/11/2026"),
+    ]);
+    const out = alokasikan(rows, { trxDate: "2026-11-27", peta: PETA, returMap: new Map(), invoiceBranchMap, invoiceLookupDebugMap: new Map() });
+    assert.deepEqual(out.tanggalBeda, [{ row: 1, invoiceNo: "INV/G", tanggalAccurate: "28/11/2026", hanyaRetur: false }]);
+    assert.deepEqual([...out.groupedMap.values()].flatMap((s) => s.detailInvoice.map((d: { invoiceNo: string }) => d.invoiceNo)), ["INV/J"], "laporan saja: kiriman tidak berubah");
+});
+
 test("NKA: sisa RJN di Accurate lebih kecil dari retur di berkas → dilunasi sesuai Accurate, kekurangan dicatat (aturan pemilik 28 Nov), bukan retur manual", () => {
     // Faktur Rp33.982.123 = TF Rp8.356.714 + retur Rp25.625.409, tetapi RJN di daftar berkas hanya bersisa Rp57.043 (pelanggan/divisi lain).
     const rows = [{ "Code Outlet": "C-AL0063", "No. Nota": "INV/2608/M101032", "Trf": 8356714, "Ket. Trf": "TF MAYBANK (1) 23/10", "Pot. RT Gt": 25625409, "No.RJS RT Gt": "RJN/2609/M100201,M200073" }];

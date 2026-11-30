@@ -8,11 +8,11 @@
  *   lib/sales-receipt-upload (override, penanda akun).
  * Main Functions: bersihkanHeader, cariBarisHeader, tanggalLaporan, isiBerkas, periksaAkun, petaDari, ringkasKelompok, rencanaKirim,
  *   LABEL_ALASAN, LABEL_DILEWATI, LABEL_HASIL, hitungHasil, paketDari, LABEL_STATUS_SERVER, terapkanPenyelesaian, nomorTerposting, nilaiUang,
- *   barisLaporanHasil, barisLaporanTakTerkirim.
+ *   barisLaporanHasil, barisLaporanTakTerkirim, daftarBelumSelesai, daftarTanggalBeda.
  * Side Effects: tidak ada (murni).
  */
 import { getTextVal, getVal, type Bebas } from "./pelunasan/sel.ts";
-import type { PetaAkun } from "./pelunasan/alokasi.ts";
+import type { PetaAkun, TanggalBeda } from "./pelunasan/alokasi.ts";
 import { AKUN_BAWAAN, LABEL_AKUN, bankTransfer, jenisPotLain, namaRekening, type AkunPelunasan } from "./pelunasan/akun.ts";
 import type { DuplicateConflictReason, DuplicateReviewEntry } from "./pelunasan/pratinjau-ganda.ts";
 import type { BarisHasil, HasilKirim } from "./pelunasan/kirim.ts";
@@ -337,14 +337,74 @@ export function barisLaporanTakTerkirim(dilewati: Array<{ row: number; reason: s
             const label = LABEL_DILEWATI[d.reason] ?? d.reason;
             return baris("", d.invoiceNo || `baris berkas ${d.row}`, "Dilewati saat dibaca", `Baris berkas ${d.row}: ${d.detail && d.detail !== label ? `${label}. ${d.detail}` : label}`);
         }),
-        ...manual.map((m) => {
-            const belum = [["SRB", m["Nominal SRB Belum Diproses"]], ["RJS", m["Nominal RJS Belum Diproses"]]]
-                .filter(([, n]) => Number(n) > 0).map(([k, n]) => `${k} belum diproses ${rp(Number(n))}`);
-            return baris(String(m["Code Outlet"] ?? ""), String(m["Invoice No"] ?? ""), "Retur manual",
-                [m["Aksi Manual"], m["Referensi Retur/Pot.Lain"] && `referensi ${m["Referensi Retur/Pot.Lain"]}`, ...belum].filter(Boolean).join("; "));
-        }),
+        ...manual.map((m) => baris(String(m["Code Outlet"] ?? ""), String(m["Invoice No"] ?? ""), "Retur manual", ketManual(m))),
     ];
 }
+
+/** Keterangan baris retur manual: aksi, referensi, dan nominal SRB/RJS yang belum diproses. */
+function ketManual(m: Bebas) {
+    const belum = [["SRB", m["Nominal SRB Belum Diproses"]], ["RJS", m["Nominal RJS Belum Diproses"]]]
+        .filter(([, n]) => Number(n) > 0).map(([k, n]) => `${k} belum diproses ${rp(Number(n))}`);
+    return [m["Aksi Manual"], m["Referensi Retur/Pot.Lain"] && `referensi ${m["Referensi Retur/Pot.Lain"]}`, ...belum].filter(Boolean).join("; ");
+}
+
+// ── Laporan sesudah Kirim: belum selesai & tanggal tidak sesuai (pemilik 30 Nov 2026) ───────────────────────────────────────────
+
+/** Satu baris berkas di laporan "Belum selesai" (layar Hasil + sheet Excel). `outlet` = Code Outlet berkas, `nilai` = total bayar berkas. */
+export type BarisBelum = { baris: number; faktur: string; outlet: string; nilai: number; status: string; keterangan: string };
+
+const KET_BELUM: Partial<Record<StatusUnggah, [string, string]>> = {
+    gagal: ["Gagal · tidak terkirim", "Tidak terkirim ke Accurate; boleh dikirim ulang lewat Pelunasan baru."],
+    tidak_pasti: ["Tidak pasti", "Hasil kiriman belum pasti; jangan unggah ulang. Finance mencocokkan di Accurate lalu Selesaikan."],
+    ditahan: ["Ditahan · potensi ganda", "Mirip pelunasan yang sudah ada; tidak dikirim sampai Finance mengizinkan dengan alasan."],
+    // Baris diproses tanpa pelunasan apa pun (mis. retur di berkas sudah habis terpakai di Accurate, sisanya dilunasi sesuai Accurate).
+    diproses: ["Tanpa pelunasan terkirim", "Tidak ada pelunasan yang terkirim untuk faktur ini; cek sisa piutangnya di Accurate."],
+};
+
+/**
+ * Baris berkas yang BELUM tercatat di Accurate sesudah Kirim (pemilik 30 Nov 2026): gagal, tidak pasti, ditahan, perlu cek / faktur tak
+ * terbaca, retur manual, dilewati. Selesai = terposting atau sudah diinput sales/admin; baris tanpa nominal (kosong) tidak dihitung.
+ * `baris` = jejak sesudah terapkanHasilUnggah (status per faktur, termasuk hasil Selesaikan).
+ */
+export function daftarBelumSelesai(baris: BarisUnggah[], dilewati: Array<{ row: number; reason: string; detail?: string }>, manual: Bebas[]): BarisBelum[] {
+    const lewat = new Map(dilewati.map((d) => [d.row, d]));
+    const retur = new Map(manual.map((m) => [String(m["Invoice No"] ?? ""), m]));
+    return baris.flatMap((b) => {
+        const d = lewat.get(b.baris);
+        if (b.status === "terposting" || b.status === "sudah_di_accurate" || d?.reason === "TANPA_NOMINAL") return [];
+        const isi = (status: string, keterangan: string) => [{ baris: b.baris, faktur: b.faktur, outlet: b.outlet, nilai: b.total, status, keterangan }];
+        if (b.status === "retur_manual") {
+            const m = retur.get(b.faktur);
+            return isi("Retur manual", (m && ketManual(m)) || "Retur/potongan belum ditemukan di Accurate; input manual.");
+        }
+        if (d) return isi(d.reason === "PERLU_CEK" ? "Perlu cek" : d.reason === "FAKTUR_TAK_TERBACA" ? "Faktur tak terbaca" : "Dilewati", d.detail ?? LABEL_DILEWATI[d.reason] ?? d.reason);
+        const [status, ket] = KET_BELUM[b.status] ?? [b.status, ""];
+        return isi(status, ket);
+    });
+}
+
+/** Baris "Tanggal tidak sesuai": tanggal berkas (seharusnya) vs tanggal pelunasan terakhir faktur di Accurate, keduanya dd/mm/yyyy. */
+export type BarisTanggal = { baris: number; faktur: string; outlet: string; nilai: number; seharusnya: string; diAccurate: string; keterangan: string };
+
+/** `tanggal` = tanggal berkas YYYY-MM-DD; `beda` = parsePelunasan counts.tanggalBeda; `baris` = jejak (outlet + nilai per baris berkas). */
+export function daftarTanggalBeda(beda: TanggalBeda[], baris: BarisUnggah[], tanggal: string): BarisTanggal[] {
+    const per = new Map(baris.map((b) => [b.baris, b]));
+    const seharusnya = tanggal.split("-").reverse().join("/");
+    return beda.map((x) => ({
+        baris: x.row, faktur: x.invoiceNo, outlet: per.get(x.row)?.outlet ?? "", nilai: per.get(x.row)?.total ?? 0, seharusnya, diAccurate: x.tanggalAccurate,
+        keterangan: x.hanyaRetur ? "Uang/potongan sudah diinput sales/admin bertanggal lain; bagian retur dari menu ini bertanggal berkas."
+            : "Sudah diinput sales/admin, tetapi tanggal pelunasannya di Accurate berbeda dari tanggal berkas.",
+    }));
+}
+
+/** Sheet Excel kedua laporan (kolom berbahasa pengguna). */
+export const excelBelumSelesai = (rows: BarisBelum[]) => rows.map((r) => ({
+    "Baris berkas": r.baris, "No. Nota": r.faktur, "Code Outlet": r.outlet, "Nilai berkas": r.nilai, "Status": r.status, "Keterangan": r.keterangan,
+}));
+export const excelTanggalBeda = (rows: BarisTanggal[]) => rows.map((r) => ({
+    "Baris berkas": r.baris, "No. Nota": r.faktur, "Code Outlet": r.outlet, "Nilai berkas": r.nilai,
+    "Tanggal seharusnya": r.seharusnya, "Tanggal di Accurate": r.diAccurate, "Keterangan": r.keterangan,
+}));
 
 // ── Jejak unggahan untuk Hermes (25 Nov 2026) ───────────────────────────────────────────────────────────────────────────────
 // Satu objek per baris berkas: nominal per jenis + rekening yang diharapkan + status. Disimpan POST/PATCH /api/pelunasan/unggah

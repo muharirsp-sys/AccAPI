@@ -11,11 +11,11 @@ import { readFileSync } from "node:fs";
 import { buatEmulator } from "./uji/emulator-accurate.ts";
 import { fakturAntrean } from "./uji/fixture.ts";
 import { jalankanLib } from "./uji/jalankan.ts";
+import { FIELDS_FAKTUR } from "./cari-faktur.ts";
 import { buildReturSearchVariants, cariRetur, parseReturReference, returDocumentMatches, scoreReturCandidate } from "./retur.ts";
 
 const golden = JSON.parse(readFileSync("lib/pelunasan/uji/golden.json", "utf8")) as Record<string, { payload: unknown; manualRows: unknown }>;
 const json = (v: unknown) => JSON.stringify(v, null, 2);
-const FIELDS_FAKTUR = "number,branch,primeOwing,customer,charField1";
 
 test("urutan: semua pencarian retur selesai sebelum pencarian faktur pertama (expectedCharField1 tak mungkin terisi)", async () => {
     const fx = fakturAntrean("PRINCIPAL-A:SO-0001")();
