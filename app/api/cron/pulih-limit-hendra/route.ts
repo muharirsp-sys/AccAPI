@@ -1,11 +1,13 @@
 /*
- * Tujuan: Pemulih Limit Piutang + Limit Hari pelanggan bercatatan "Hendra" (owner 17 Nov 2026, lib/pelanggan-hendra): limit
- *         yang diubah IMPOR MASSAL dikembalikan ke acuan; edit satuan menjadi acuan baru; kolom lain tidak pernah disentuh.
- * Caller: cron VPS (/etc/cron.d/accapi → accapi-cron.sh) dengan Bearer CRON_SECRET — usul tiap 15 menit. Tanpa baris cron baru pun
- *         pemulih tetap jalan di akhir /api/cron/sync-accurate (4x sehari). `?coba=1` = hanya melaporkan, tidak menulis.
+ * Tujuan: Pemulih Limit Piutang + Limit Hari pelanggan (lib/pelanggan-hendra; aturan owner 30 Nov 2026 mengganti 17 Nov): impor
+ *         massal dipertahankan; edit satuan + catatan Hendra dibiarkan; edit satuan tanpa Hendra yang MELONGGARKAN dikembalikan
+ *         (hanya pasangan kolom yang melonggar); kolom lain tidak pernah disentuh.
+ * Caller: cron VPS (/etc/cron.d/accapi → accapi-cron.sh) dengan Bearer CRON_SECRET — tiap 15 menit 07–21 WITA (owner 30 Nov 2026).
+ *         Pemulih juga jalan di akhir /api/cron/sync-accurate (4x sehari). `?coba=1` = hanya melaporkan, tidak menulis.
  *         Env PULIH_LIMIT_HENDRA=mati = saklar darurat (pemulih berhenti; pengamat & penjaga tetap jalan).
  * Dependensi: lib/api-security (gate), lib/accurate-session (sesi sync), lib/pelanggan-hendra.
- * Side Effects: customer/save.do (id + 4 kolom limit) untuk pelanggan yang limitnya diubah impor; tabel limit_hendra_acuan.
+ * Side Effects: customer/save.do (id + 4 kolom limit + gudang default yang sudah ada) untuk edit satuan yang melonggarkan; tabel
+ *         limit_hendra_ubah.
  */
 import { NextResponse } from "next/server";
 import { requireCronSecret } from "@/lib/api-security";

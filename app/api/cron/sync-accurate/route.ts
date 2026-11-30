@@ -3,7 +3,7 @@
  * Caller: Scheduler eksternal (Coolify scheduled task / cron) dengan Bearer CRON_SECRET.
  * Kredensial Accurate: userId dari env ACCURATE_SYNC_USER_ID, fallback sesi OAuth terbaru milik admin.
  * Side Effects: tulis tabel item/customer/sales_invoice/sales_return + sync_state. Sesudah modul customer sukses: pemulih limit
- *   pelanggan "Hendra" (lib/pelanggan-hendra) — customer/save.do 4 kolom limit untuk yang diubah impor massal + limit_hendra_acuan.
+ *   pelanggan (lib/pelanggan-hendra, owner 30 Nov 2026) — customer/save.do 4 kolom limit untuk edit satuan tanpa Hendra yang melonggarkan.
  */
 import { NextResponse } from "next/server";
 import { requireCronSecret } from "@/lib/api-security";
@@ -39,8 +39,8 @@ export async function GET(req: Request) {
         results[mod] = await syncModule(mod, creds);
     }
     const ok = Object.values(results).every((r) => (r as { success: boolean }).success);
-    // Owner 17 Nov 2026: sesudah salinan pelanggan segar penuh, pemulih limit pelanggan "Hendra" jalan (lib/pelanggan-hendra) —
-    // tanpa baris cron baru. Galatnya dilaporkan terpisah dan TIDAK mengubah `ok` sync.
+    // Owner 17 Nov 2026 (aturan 30 Nov 2026): sesudah salinan pelanggan segar penuh, pemulih limit pelanggan jalan (lib/pelanggan-hendra)
+    // — cadangan cron 15 menit. Galatnya dilaporkan terpisah dan TIDAK mengubah `ok` sync.
     let pulihLimitHendra: unknown;
     if ((results.customer as { success?: boolean } | undefined)?.success) {
         try {

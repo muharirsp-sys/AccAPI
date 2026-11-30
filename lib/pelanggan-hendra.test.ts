@@ -1,9 +1,10 @@
-/* Owner 17 Nov 2026: pelanggan bercatatan "Hendra" — sistem tidak boleh mengubah apa pun; yang boleh dikembalikan hanya Limit Piutang
- * dan Limit Hari yang diubah IMPOR MASSAL (edit satuan dibiarkan). Uji murni lib/pelanggan-hendra (tanpa jaringan/DB). */
+/* Owner 17 Nov 2026: tulis Konsol ke pelanggan bercatatan "Hendra" ditolak. Owner 30 Nov 2026: impor massal dipertahankan; edit satuan
+ * + Hendra dibiarkan; edit satuan TANPA Hendra yang melonggarkan dikembalikan. Uji murni lib/pelanggan-hendra (tanpa jaringan/DB). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-    AMBANG_MASSAL, TUNGGU_MS, amatiSimpanan, identitasTulis, isCatatanHendra, payloadPulih, periksaTulisPelangganHendra, pulihkanLimitHendra,
+    AMBANG_MASSAL, MAKS_TULIS, TUNGGU_MS, amatiSimpanan, balikLonggar, dikecualikanOwner, identitasTulis, isCatatanHendra, longgarPiutang, payloadPulih,
+    periksaTulisPelangganHendra, pulihkanLimitHendra,
     type DepsPulih, type DetailLimit, type Limit, type PelangganAccurate, type Peristiwa, type SimpananLama,
 } from "./pelanggan-hendra.ts";
 import { parseAccurateDateTime } from "./accurate-invoice.ts";
@@ -75,7 +76,7 @@ const baris = (id: number, lastUpdate: string, l: Limit, notes = "Hendra", custo
     id, customerNo, notes, lastUpdate, customerLimitAmount: l.aktif, customerLimitAmountValue: l.nilai, customerLimitAge: l.hariAktif, customerLimitAgeValue: l.hari,
 });
 
-test("pengamat: simpanan baru dihitung per menit; jawaban ulang tidak; peristiwa hanya untuk limit pelanggan Hendra yang berubah", () => {
+test("pengamat: simpanan baru dihitung per menit; jawaban ulang tidak; peristiwa untuk limit pelanggan MANA PUN yang berubah (30 Nov)", () => {
     const lama = new Map<number, SimpananLama>([
         [1, { lastUpdate: "10/11/2026 09:00:00", limit: L(true, 445000, true, 28) }],
         [2, { lastUpdate: "10/11/2026 09:00:00", limit: L(true, 1000, false, 28) }],
@@ -84,20 +85,33 @@ test("pengamat: simpanan baru dihitung per menit; jawaban ulang tidak; peristiwa
     ]);
     const { menit, ubah } = amatiSimpanan([
         baris(1, "13/11/2026 10:22:36", L(true, 200000, true, 28)),             // Hendra, limit turun -> peristiwa
-        baris(2, "13/11/2026 10:22:50", L(true, 200000, false, 28), ""),        // bukan Hendra -> dihitung saja
+        baris(2, "13/11/2026 10:22:50", L(true, 200000, false, 28), ""),        // bukan Hendra, limit naik -> peristiwa juga
         baris(3, "13/11/2026 10:23:01", L(true, 5000, false, 28)),              // Hendra, ganti alamat (limit sama) -> dihitung saja
         baris(4, "13/11/2026 10:22:40", L(true, 200000, true, 28)),             // jawaban ulang -> tidak dihitung
         baris(5, "13/11/2026 10:22:59", L(false, 0, false, 0)),                 // pelanggan baru -> dihitung
         baris(6, "2026-11-13T03:22:00.000Z", L(true, 1, true, 1)),              // lastUpdate ISO (cadangan sync) -> dilewati
     ], lama, new Map());
     assert.deepEqual([...menit], [["13/11/2026 10:22", 3], ["13/11/2026 10:23", 1]]);
-    assert.deepEqual(ubah, [{ customerId: 1, customerNo: "C-1", lastUpdate: "13/11/2026 10:22:36", lama: L(true, 445000, true, 28), baru: L(true, 200000, true, 28), status: "baru" }]);
+    assert.deepEqual(ubah, [
+        { customerId: 1, customerNo: "C-1", lastUpdate: "13/11/2026 10:22:36", lama: L(true, 445000, true, 28), baru: L(true, 200000, true, 28), status: "baru" },
+        { customerId: 2, customerNo: "C-2", lastUpdate: "13/11/2026 10:22:50", lama: L(true, 1000, false, 28), baru: L(true, 200000, false, 28), status: "baru" },
+    ]);
 });
 
 test("pengamat: simpanan toko terlindungi (alat luar + pelepas AccAPI, 19 Nov) tidak dihitung ke menit ramai", () => {
     const rows = Array.from({ length: 24 }, (_, i) => baris(100 + i, "19/11/2026 09:18:" + String(10 + i), L(true, 1000, true, 28), "", i < 12 ? `C-IN0087-D${i}` : `C-IN0087-E${i}`));
     const { menit } = amatiSimpanan([...rows, baris(1, "19/11/2026 09:18:40", L(true, 5000, true, 28), "", "C-BIASA-KN")], new Map(), new Map());
     assert.equal(menit.get("19/11/2026 09:18"), 1);
+});
+
+test("pengamat: limit toko terlindungi dan motoris pengecualian owner berubah -> bukan peristiwa (diatur aturan lain)", () => {
+    const lama = new Map<number, SimpananLama>([1, 2, 3].map((id) => [id, { lastUpdate: "29/11/2026 09:00:00", limit: L(true, 1000, true, 28) }]));
+    const { ubah } = amatiSimpanan([
+        baris(1, "30/11/2026 09:18:10", L(false, 1000, false, 28), "", "C-IN0087-KN"),
+        baris(2, "30/11/2026 09:18:20", L(true, 1000, false, 28), "", "C-KRI007-HZ"),
+        baris(3, "30/11/2026 09:18:30", L(true, 5000, true, 28), "", "C-BIASA-KN"),
+    ], lama, new Map());
+    assert.deepEqual(ubah.map((u) => u.customerNo), ["C-BIASA-KN"]);
 });
 
 test("pengamat: simpanan pemulih sendiri (berbalik persis dari pemulihan MANA PUN) = `sistem`, tidak dihitung ke menit ramai", () => {
@@ -123,16 +137,19 @@ test("SQL: setiap ANY(...) memakai satu parameter array (sql.param), bukan array
     for (const isi of any) assert.match(isi, /^sql\.param\(/, `ANY(\${${isi}}) harus sql.param(...)`);
 });
 
-// ---------------- (3) pemulih ----------------
+// ---------------- (3) pemulih (aturan owner 30 Nov 2026) ----------------
 
 const SEKARANG = t("17/11/2026 13:00:00");
 const LAMA_TERAMATI = t("13/11/2026 12:00:00");
-/** Masih < 2 hari sesudah impor: tulis gagal diulang (sesudahnya berhenti, review 5). */
+/** Masih < 2 hari sesudah simpanan: tak terbaca / tulis gagal diulang (sesudahnya berhenti, review 5). */
 const MASIH_DIULANG = t("14/11/2026 09:00:00");
 const P = (id: number, lastUpdate: string, lama: Limit, baru: Limit, customerId = 22001, customerNo = "C-PEL017-FR", dicatatPada = LAMA_TERAMATI): Peristiwa =>
     ({ id, customerId, customerNo, lastUpdate, lama, baru, dicatatPada });
-const IMPOR = P(1, "13/11/2026 10:22:36", L(true, 445000, true, 28), L(true, 200000, true, 28));
-const DET = (l: Limit, notes = "Hendra"): DetailLimit => ({ customerNo: "C-PEL017-FR", notes, lastUpdate: "13/11/2026 10:22:36", ...l });
+const KETAT = L(true, 445000, true, 28);
+const LONGGAR = L(true, 900000, true, 28);
+/** Edit tangan 13 Nov 10:22 (menit sepi): limit dinaikkan 445rb -> 900rb tanpa Hendra. */
+const NAIK = P(1, "13/11/2026 10:22:36", KETAT, LONGGAR);
+const DET = (l: Limit, notes = "", gudang?: unknown): DetailLimit => ({ customerNo: "C-PEL017-FR", notes, lastUpdate: "13/11/2026 10:22:36", gudang, ...l });
 
 type Detail = DetailLimit | null | ((ke: number) => DetailLimit | null);
 function palsu(o: { daftar: Peristiwa[]; menit?: Record<string, number>; detail?: Detail; klaim?: boolean; tulisGagal?: boolean }) {
@@ -146,158 +163,209 @@ function palsu(o: { daftar: Peristiwa[]; menit?: Record<string, number>; detail?
         selesai: async (id, status) => { jejak.push(`selesai ${id} ${status}`); },
         bacaDetail: async () => {
             baca++;
-            if (o.detail === undefined) return DET(L(true, 200000, true, 28));
+            jejak.push("baca");
+            if (o.detail === undefined) return DET(LONGGAR);
             return typeof o.detail === "function" ? o.detail(baca) : o.detail;
         },
-        tulisLimit: async (id, l) => { if (o.tulisGagal) throw new Error("save.do HTTP 504"); jejak.push(`tulis ${id} ${l.nilai}/${l.hari}`); },
+        tulisLimit: async (id, l, gudang) => {
+            if (o.tulisGagal) throw new Error("save.do HTTP 504");
+            jejak.push(`tulis ${id} ${l.aktif ? l.nilai : "-"}/${l.hariAktif ? l.hari : "-"}${gudang ? ` gudang ${gudang}` : ""}`);
+        },
     };
     return { deps, jejak };
 }
 
-test("pemulih: C-PEL017-FR diturunkan impor 13 Nov (339 simpanan/menit) -> dikembalikan ke 445.000; target dicatat SEBELUM ditulis", async () => {
-    const { deps, jejak } = palsu({ daftar: [IMPOR], menit: { "13/11/2026 10:22": 339 } });
+test("balikLonggar: hanya pasangan kolom yang melonggar kembali ke acuan; pengetatan tetap; hari dicentang 0 = tidak bekerja", () => {
+    assert.equal(balikLonggar(KETAT, L(true, 200000, true, 28)), null, "limit diturunkan = pengetatan");
+    assert.equal(balikLonggar(L(false, 0, false, 0), L(true, 1, true, 1)), null, "hold 1/1 = pengetatan");
+    assert.equal(balikLonggar(KETAT, KETAT), null);
+    assert.deepEqual(balikLonggar(KETAT, L(false, 445000, true, 28)), KETAT, "centang piutang dilepas");
+    assert.deepEqual(balikLonggar(KETAT, L(true, 445000, true, 45)), KETAT, "hari dinaikkan");
+    assert.deepEqual(balikLonggar(KETAT, L(true, 445000, true, 0)), KETAT, "hari dicentang 0 = terbuka");
+    assert.deepEqual(balikLonggar(L(true, 445000, false, 28), L(true, 900000, true, 14)), L(true, 445000, true, 14),
+        "piutang naik dikembalikan, hari yang baru dicentang tetap");
+    assert.equal(balikLonggar(L(false, 445000, false, 0), L(false, 900000, false, 0)), null, "sudah terbuka, nilai di balik centang mati");
+    assert.equal(longgarPiutang(KETAT, L(true, 445000.4, true, 28)), false, "selisih pembulatan");
+});
+
+test("pemulih: edit tangan tanpa Hendra menaikkan limit -> dikembalikan 445.000; target dicatat SEBELUM ditulis; gudang default ikut", async () => {
+    const { deps, jejak } = palsu({ daftar: [NAIK], detail: DET(LONGGAR, "", 77) });
     const h = await pulihkanLimitHendra(deps, { sekarang: SEKARANG });
     assert.deepEqual(h.dipulihkan, ["C-PEL017-FR (13/11/2026 10:22:36)"]);
-    assert.deepEqual(jejak, ["klaim 1", "tandai 1 445000/28", "tulis 22001 445000/28", "selesai 1 dipulihkan"]);
+    assert.deepEqual(jejak, ["klaim 1", "baca", "tandai 1 445000/28", "tulis 22001 445000/28 gudang 77", "selesai 1 dipulihkan"]);
 });
 
-test("pemulih: menit sebelah ramai (juga lewat pergantian jam) = impor; menit sepi -> dibiarkan tanpa tulis", async () => {
-    for (const [menit, harap] of [
-        [{ "13/11/2026 10:21": AMBANG_MASSAL }, "dipulihkan"],
-        [{ "13/11/2026 10:23": 58 }, "dipulihkan"],
-        [{ "13/11/2026 10:24": 300 }, "dibiarkan"],
-        [{ "13/11/2026 10:22": AMBANG_MASSAL - 1 }, "dibiarkan"],
-    ] as const) {
-        const { deps, jejak } = palsu({ daftar: [IMPOR], menit });
+test("pemulih: catatan Hendra (dibaca dari Accurate saat memutuskan) -> edit satuan dibiarkan, tanpa tulis", async () => {
+    for (const notes of ["Hendra", "hendra", "Hendra via Wa"]) {
+        const { deps, jejak } = palsu({ daftar: [NAIK], detail: DET(LONGGAR, notes) });
         await pulihkanLimitHendra(deps, { sekarang: SEKARANG });
-        assert.ok(jejak.includes(`selesai 1 ${harap}`), JSON.stringify(menit));
-        assert.equal(jejak.some((j) => j.startsWith("tulis")), harap === "dipulihkan");
+        assert.deepEqual(jejak, ["klaim 1", "baca", "selesai 1 dibiarkan"], notes);
     }
-    const jam = palsu({ daftar: [P(2, "13/11/2026 10:59:30", L(true, 1, true, 1), L(true, 2, true, 1))], menit: { "13/11/2026 11:00": 40 },
-        detail: DET(L(true, 2, true, 1)) });
-    await pulihkanLimitHendra(jam.deps, { sekarang: SEKARANG });
-    assert.ok(jam.jejak.includes("selesai 2 dipulihkan"), "10:59 bersebelahan dengan 11:00");
 });
 
-test("pemulih: dua impor beruntun (A->B, B->C) diklaim & diputuskan BERSAMA -> kembali ke A; edit satuan memutus rantai", async () => {
-    const e1 = P(1, "13/11/2026 10:22:36", L(true, 445000, true, 28), L(true, 200000, true, 28));
-    const e2 = P(2, "13/11/2026 11:05:10", L(true, 200000, true, 28), L(true, 300000, true, 28));
-    const { deps, jejak } = palsu({ daftar: [e1, e2], menit: { "13/11/2026 10:22": 339, "13/11/2026 11:05": 120 }, detail: DET(L(true, 300000, true, 28)) });
-    await pulihkanLimitHendra(deps, { sekarang: SEKARANG });
-    assert.deepEqual(jejak, ["klaim 1,2", "tandai 2 445000/28", "tulis 22001 445000/28", "selesai 1 dilewati", "selesai 2 dipulihkan"]);
-    // Tulis rantai gagal (Accurate masih C): SELURUH kelompok kembali `baru` — peristiwa pertama tidak difinalkan sendirian,
-    // jadi jalan berikutnya membangun rantai utuh lagi dan tetap menulis A (review 4 F1).
-    const gagal = palsu({ daftar: [e1, e2], menit: { "13/11/2026 10:22": 339, "13/11/2026 11:05": 120 }, detail: DET(L(true, 300000, true, 28)), tulisGagal: true });
-    await pulihkanLimitHendra(gagal.deps, { sekarang: MASIH_DIULANG });
-    assert.deepEqual(gagal.jejak, ["klaim 1,2", "tandai 2 445000/28", "selesai 1 baru", "selesai 2 baru"]);
-    const edit = P(2, "13/11/2026 11:00:10", L(true, 200000, true, 28), L(true, 600000, true, 28));
-    const e3 = P(3, "13/11/2026 11:05:10", L(true, 600000, true, 28), L(true, 300000, true, 28));
-    const b = palsu({ daftar: [e1, edit, e3], menit: { "13/11/2026 10:22": 339, "13/11/2026 11:05": 120 }, detail: DET(L(true, 300000, true, 28)) });
+test("pemulih: impor massal (menit itu atau sebelahnya ramai) DIPERTAHANKAN — juga di pelanggan Hendra; tanpa baca Accurate", async () => {
+    for (const menit of [{ "13/11/2026 10:22": 339 }, { "13/11/2026 10:21": AMBANG_MASSAL }, { "13/11/2026 10:23": 58 }]) {
+        const { deps, jejak } = palsu({ daftar: [NAIK], menit });
+        await pulihkanLimitHendra(deps, { sekarang: SEKARANG });
+        assert.deepEqual(jejak, ["klaim 1", "selesai 1 dibiarkan"], JSON.stringify(menit));
+    }
+    // Menit tetangga yang jauh / di bawah ambang = edit satuan.
+    for (const menit of [{ "13/11/2026 10:24": 300 }, { "13/11/2026 10:22": AMBANG_MASSAL - 1 }]) {
+        const { deps, jejak } = palsu({ daftar: [NAIK], menit });
+        await pulihkanLimitHendra(deps, { sekarang: SEKARANG });
+        assert.ok(jejak.includes("selesai 1 dipulihkan"), JSON.stringify(menit));
+    }
+    const jam = palsu({ daftar: [P(2, "13/11/2026 10:59:30", KETAT, LONGGAR)], menit: { "13/11/2026 11:00": 40 } });
+    await pulihkanLimitHendra(jam.deps, { sekarang: SEKARANG });
+    assert.deepEqual(jam.jejak, ["klaim 2", "selesai 2 dibiarkan"], "10:59 bersebelahan dengan 11:00");
+});
+
+test("pemulih: pengetatan (limit turun, hold 1/1, centang dipasang) dibiarkan TANPA baca Accurate", async () => {
+    for (const baru of [L(true, 200000, true, 28), L(true, 1, true, 1), L(true, 445000, true, 14)]) {
+        const { deps, jejak } = palsu({ daftar: [P(1, "13/11/2026 10:22:36", KETAT, baru)] });
+        await pulihkanLimitHendra(deps, { sekarang: SEKARANG });
+        assert.deepEqual(jejak, ["klaim 1", "selesai 1 dibiarkan"], JSON.stringify(baru));
+    }
+    const centang = palsu({ daftar: [P(1, "13/11/2026 10:22:36", L(false, 445000, false, 28), KETAT)] });
+    await pulihkanLimitHendra(centang.deps, { sekarang: SEKARANG });
+    assert.deepEqual(centang.jejak, ["klaim 1", "selesai 1 dibiarkan"]);
+});
+
+test("pemulih: rangkaian — dilepas orang lalu dicentang ulang tutup.mjs = tidak ada yang melonggar; impor memutus rangkaian", async () => {
+    const lepas = P(1, "13/11/2026 10:22:36", KETAT, L(false, 445000, false, 28));
+    const centang = P(2, "13/11/2026 10:33:10", L(false, 445000, false, 28), KETAT);
+    const a = palsu({ daftar: [lepas, centang] });
+    await pulihkanLimitHendra(a.deps, { sekarang: SEKARANG });
+    assert.deepEqual(a.jejak, ["klaim 1,2", "selesai 1 dibiarkan", "selesai 2 dibiarkan"]);
+    // Dua edit melonggar beruntun: kembali ke keadaan sebelum yang PERTAMA.
+    const naik2 = P(2, "13/11/2026 11:05:10", LONGGAR, L(true, 1500000, true, 45));
+    const b = palsu({ daftar: [NAIK, naik2], detail: DET(L(true, 1500000, true, 45)) });
     await pulihkanLimitHendra(b.deps, { sekarang: SEKARANG });
-    assert.ok(b.jejak.includes("tulis 22001 600000/28"));
+    assert.deepEqual(b.jejak, ["klaim 1,2", "baca", "tandai 2 445000/28", "tulis 22001 445000/28", "selesai 1 dilewati", "selesai 2 dipulihkan"]);
+    // Impor menetapkan acuan baru: edit sesudahnya kembali ke nilai IMPOR, bukan ke sebelum impor.
+    const impor = P(1, "13/11/2026 10:22:36", KETAT, L(true, 600000, true, 28));
+    const edit = P(2, "13/11/2026 11:05:10", L(true, 600000, true, 28), LONGGAR);
+    const c = palsu({ daftar: [impor, edit], menit: { "13/11/2026 10:22": 339 } });
+    await pulihkanLimitHendra(c.deps, { sekarang: SEKARANG });
+    assert.deepEqual(c.jejak, ["klaim 1,2", "baca", "tandai 2 600000/28", "tulis 22001 600000/28", "selesai 1 dibiarkan", "selesai 2 dipulihkan"]);
+    // Edit lalu impor: impor terakhir = sah, tidak ada yang dikembalikan.
+    const imporAkhir = P(2, "13/11/2026 11:05:10", LONGGAR, L(true, 300000, true, 28));
+    const d = palsu({ daftar: [NAIK, imporAkhir], menit: { "13/11/2026 11:05": 120 } });
+    await pulihkanLimitHendra(d.deps, { sekarang: SEKARANG });
+    assert.deepEqual(d.jejak, ["klaim 1,2", "selesai 1 dibiarkan", "selesai 2 dibiarkan"]);
+});
+
+test("pemulih: pengetatan di tengah rangkaian = acuan sah baru; pelonggaran sesudahnya kembali ke situ (review 30 Nov #3)", async () => {
+    for (const [langkah, harap] of [
+        [[5000000, 1000000, 4000000], "tulis 22001 1000000/28"],   // diketatkan lalu dilonggarkan -> ke 1 jt, bukan dibiarkan
+        [[10000000, 20000000, 15000000], "tulis 22001 10000000/28"], // dilonggarkan lalu sedikit diturunkan -> tetap ke 10 jt
+    ] as const) {
+        const [a, b, c] = langkah;
+        const e1 = P(1, "13/11/2026 10:22:36", L(true, a, true, 28), L(true, b, true, 28));
+        const e2 = P(2, "13/11/2026 11:05:10", L(true, b, true, 28), L(true, c, true, 28));
+        const { deps, jejak } = palsu({ daftar: [e1, e2], detail: DET(L(true, c, true, 28)) });
+        await pulihkanLimitHendra(deps, { sekarang: SEKARANG });
+        assert.ok(jejak.includes(harap), `${langkah.join(" -> ")}: ${jejak.join(" | ")}`);
+    }
+    // Hanya diketatkan dua kali -> dibiarkan tanpa baca.
+    const t1 = P(1, "13/11/2026 10:22:36", L(true, 5000000, true, 28), L(true, 3000000, true, 28));
+    const t2 = P(2, "13/11/2026 11:05:10", L(true, 3000000, true, 28), L(true, 1000000, true, 14));
+    const b = palsu({ daftar: [t1, t2] });
+    await pulihkanLimitHendra(b.deps, { sekarang: SEKARANG });
+    assert.deepEqual(b.jejak, ["klaim 1,2", "selesai 1 dibiarkan", "selesai 2 dibiarkan"]);
+});
+
+test("pemulih: celah (simpanan Konsol/sistem di antara peristiwa) memulai rangkaian baru — acuan = sesudah simpanan sah", async () => {
+    // NAIK 445rb -> 900rb, lalu Konsol (sistem, tidak di daftar) 900rb -> 2jt, lalu edit tangan 2jt -> 3jt.
+    const sesudahKonsol = P(2, "13/11/2026 11:05:10", L(true, 2000000, true, 28), L(true, 3000000, true, 28));
+    const { deps, jejak } = palsu({ daftar: [NAIK, sesudahKonsol], detail: DET(L(true, 3000000, true, 28)) });
+    await pulihkanLimitHendra(deps, { sekarang: SEKARANG });
+    assert.ok(jejak.includes("tulis 22001 2000000/28"), jejak.join(" | "));
 });
 
 test("pemulih: satu peristiwa pelanggan belum matang (simpan < 15 menit ATAU baru teramati) -> SEMUA peristiwa pelanggan itu ditunda", async () => {
-    const segar = P(2, "17/11/2026 12:50:00", L(true, 200000, true, 28), L(true, 300000, true, 28));
+    const segar = P(2, "17/11/2026 12:50:00", LONGGAR, L(true, 1500000, true, 28));
     assert.ok(t(segar.lastUpdate).getTime() > SEKARANG.getTime() - TUNGGU_MS);
-    const a = palsu({ daftar: [IMPOR, segar], menit: { "13/11/2026 10:22": 339, "17/11/2026 12:50": 400 } });
+    const a = palsu({ daftar: [NAIK, segar] });
     assert.equal((await pulihkanLimitHendra(a.deps, { sekarang: SEKARANG })).ditunda, 2);
     assert.deepEqual(a.jejak, [], "peristiwa lama tidak difinalkan sendirian (rantai antar-jalan, review 3 A)");
-    // Impor lama yang baru teramati sync: lastUpdate sudah lewat 15 menit, tapi pengamatannya baru -> hitungan mungkin belum lengkap.
-    const baruTeramati = P(1, "13/11/2026 10:22:36", L(true, 445000, true, 28), L(true, 200000, true, 28), 22001, "C-PEL017-FR", t("17/11/2026 12:55:00"));
-    const b = palsu({ daftar: [baruTeramati], menit: { "13/11/2026 10:22": 3 } });
+    // Simpanan lama yang baru teramati sync: hitungan menitnya mungkin belum lengkap (bisa ternyata impor).
+    const baruTeramati = P(1, "13/11/2026 10:22:36", KETAT, LONGGAR, 22001, "C-PEL017-FR", t("17/11/2026 12:55:00"));
+    const b = palsu({ daftar: [baruTeramati] });
     assert.equal((await pulihkanLimitHendra(b.deps, { sekarang: SEKARANG })).ditunda, 1);
     assert.deepEqual(b.jejak, [], "tidak menyimpulkan 'edit satuan' dari hitungan yang belum lengkap (review 3 B)");
 });
 
-test("pemulih: catatan dihapus -> dilewati; sudah bernilai sebelum impor -> dipulihkan TANPA tulis; tanpa tulis apa pun", async () => {
-    for (const [detail, harap] of [
-        [DET(L(true, 200000, true, 28), ""), "selesai 1 dilewati"],
-        [DET(L(true, 445000, true, 28)), "selesai 1 dipulihkan"],
-    ] as const) {
-        const { deps, jejak } = palsu({ daftar: [IMPOR], menit: { "13/11/2026 10:22": 339 }, detail });
-        await pulihkanLimitHendra(deps, { sekarang: SEKARANG });
-        assert.deepEqual(jejak, ["klaim 1", harap], JSON.stringify(detail));
-    }
-});
-
-test("pemulih: impor kedua mengembalikan nilai (A->B, B->A) -> sudah sesuai, TANPA save.do; tulis ditolak terus > 2 hari -> berhenti", async () => {
-    const e1 = P(1, "13/11/2026 10:22:36", L(true, 445000, true, 28), L(true, 200000, true, 28));
-    const balik = P(2, "13/11/2026 11:05:10", L(true, 200000, true, 28), L(true, 445000, true, 28));
-    const a = palsu({ daftar: [e1, balik], menit: { "13/11/2026 10:22": 339, "13/11/2026 11:05": 120 }, detail: DET(L(true, 445000, true, 28)) });
-    await pulihkanLimitHendra(a.deps, { sekarang: SEKARANG });
-    assert.deepEqual(a.jejak, ["klaim 1,2", "selesai 1 dilewati", "selesai 2 dipulihkan"]);
-    const ditolak = palsu({ daftar: [IMPOR], menit: { "13/11/2026 10:22": 339 }, tulisGagal: true });
-    await pulihkanLimitHendra(ditolak.deps, { sekarang: SEKARANG }); // SEKARANG = 4 hari sesudah impor
-    assert.deepEqual(ditolak.jejak, ["klaim 1", "tandai 1 445000/28", "selesai 1 dilewati"]);
-});
-
-test("pemulih: tak terbaca / berubah lagi tanpa peristiwa teramati -> diulang utuh (`baru`) selama < 2 hari, sesudahnya dilewati", async () => {
+test("pemulih: Accurate sudah diketatkan lagi -> dibiarkan tanpa tulis; berubah lain / tak terbaca -> diulang < 2 hari, lalu dilewati", async () => {
+    const sudah = palsu({ daftar: [NAIK], detail: DET(KETAT) });
+    await pulihkanLimitHendra(sudah.deps, { sekarang: SEKARANG });
+    assert.deepEqual(sudah.jejak, ["klaim 1", "baca", "selesai 1 dibiarkan"]);
     const SEGAR = t("13/11/2026 12:00:00");
-    const impor = P(1, "13/11/2026 10:22:36", L(true, 445000, true, 28), L(true, 200000, true, 28), 22001, "C-PEL017-FR", t("13/11/2026 10:30:00"));
+    const naik = P(1, "13/11/2026 10:22:36", KETAT, LONGGAR, 22001, "C-PEL017-FR", t("13/11/2026 10:30:00"));
     for (const [detail, sekarang, harap] of [
         [null, SEGAR, "selesai 1 baru"],
-        [DET(L(true, 900000, true, 28)), SEGAR, "selesai 1 baru"],
+        [DET(L(true, 1200000, true, 28)), SEGAR, "selesai 1 baru"],
         [null, SEKARANG, "selesai 1 dilewati"],
-        [DET(L(true, 900000, true, 28)), SEKARANG, "selesai 1 dilewati"],
+        [DET(L(true, 1200000, true, 28)), SEKARANG, "selesai 1 dilewati"],
     ] as const) {
-        const { deps, jejak } = palsu({ daftar: [impor], menit: { "13/11/2026 10:22": 339 }, detail });
+        const { deps, jejak } = palsu({ daftar: [naik], detail });
         await pulihkanLimitHendra(deps, { sekarang });
-        assert.deepEqual(jejak, ["klaim 1", harap], `${JSON.stringify(detail)} ${sekarang.toISOString()}`);
+        assert.deepEqual(jejak, ["klaim 1", "baca", harap], `${JSON.stringify(detail)} ${sekarang.toISOString()}`);
     }
 });
 
-test("pemulih: impor lalu edit tangan pada pelanggan sama -> impor dilewati, edit dibiarkan (keputusan terakhir menang)", async () => {
-    const edit = P(2, "15/11/2026 08:00:10", L(true, 200000, true, 28), L(true, 900000, true, 28));
-    const { deps, jejak } = palsu({ daftar: [IMPOR, edit], menit: { "13/11/2026 10:22": 339, "15/11/2026 08:00": 1 }, detail: DET(L(true, 900000, true, 28)) });
-    await pulihkanLimitHendra(deps, { sekarang: SEKARANG });
-    assert.deepEqual(jejak, ["klaim 1,2", "selesai 1 dilewati", "selesai 2 dibiarkan"]);
-});
-
-test("pemulih: klaim pelanggan direbut jalan lain = dilompati; tulis tak pasti dicek ke Accurate", async () => {
-    const b = palsu({ daftar: [IMPOR], menit: { "13/11/2026 10:22": 339 }, klaim: false });
+test("pemulih: klaim direbut jalan lain = dilompati; tulis tak pasti dicek ke Accurate; ditolak terus > 2 hari -> berhenti", async () => {
+    const b = palsu({ daftar: [NAIK], klaim: false });
     await pulihkanLimitHendra(b.deps, { sekarang: SEKARANG });
     assert.deepEqual(b.jejak, ["klaim 1"]);
-    const masuk = palsu({ daftar: [IMPOR], menit: { "13/11/2026 10:22": 339 }, tulisGagal: true, detail: (n) => DET(L(true, n === 1 ? 200000 : 445000, true, 28)) });
+    const masuk = palsu({ daftar: [NAIK], tulisGagal: true, detail: (n) => DET(n === 1 ? LONGGAR : KETAT) });
     const h1 = await pulihkanLimitHendra(masuk.deps, { sekarang: SEKARANG });
     assert.deepEqual([h1.dipulihkan.length, h1.gagal.length], [1, 0]);
-    assert.deepEqual(masuk.jejak, ["klaim 1", "tandai 1 445000/28", "selesai 1 dipulihkan"]);
-    const belum = palsu({ daftar: [IMPOR], menit: { "13/11/2026 10:22": 339 }, tulisGagal: true });
+    assert.deepEqual(masuk.jejak, ["klaim 1", "baca", "tandai 1 445000/28", "baca", "selesai 1 dipulihkan"]);
+    const belum = palsu({ daftar: [NAIK], tulisGagal: true });
     assert.equal((await pulihkanLimitHendra(belum.deps, { sekarang: MASIH_DIULANG })).gagal.length, 1);
-    assert.deepEqual(belum.jejak, ["klaim 1", "tandai 1 445000/28", "selesai 1 baru"]);
-    const gelap = palsu({ daftar: [IMPOR], menit: { "13/11/2026 10:22": 339 }, tulisGagal: true, detail: (n) => (n === 1 ? DET(L(true, 200000, true, 28)) : null) });
+    assert.deepEqual(belum.jejak, ["klaim 1", "baca", "tandai 1 445000/28", "baca", "selesai 1 baru"]);
+    const ditolak = palsu({ daftar: [NAIK], tulisGagal: true });
+    await pulihkanLimitHendra(ditolak.deps, { sekarang: SEKARANG }); // SEKARANG = 4 hari sesudah simpanan
+    assert.deepEqual(ditolak.jejak, ["klaim 1", "baca", "tandai 1 445000/28", "baca", "selesai 1 dilewati"]);
+    const gelap = palsu({ daftar: [NAIK], tulisGagal: true, detail: (n) => (n === 1 ? DET(LONGGAR) : null) });
     await pulihkanLimitHendra(gelap.deps, { sekarang: SEKARANG });
-    assert.deepEqual(gelap.jejak, ["klaim 1", "tandai 1 445000/28"], "tetap diproses, diklaim ulang setelah basi");
+    assert.deepEqual(gelap.jejak, ["klaim 1", "baca", "tandai 1 445000/28", "baca"], "tetap diproses, diklaim ulang setelah basi");
 });
 
-test("pemulih: coba=1 tidak mengklaim/menandai/menulis; batas maks per jalan menunda pelanggan berikutnya utuh", async () => {
-    const a = palsu({ daftar: [IMPOR], menit: { "13/11/2026 10:22": 339 } });
+test("pemulih: coba=1 tidak mengklaim/menandai/menulis; lebih dari MAKS_TULIS perlu ditulis -> tidak ada yang ditulis", async () => {
+    const a = palsu({ daftar: [NAIK] });
     const h = await pulihkanLimitHendra(a.deps, { sekarang: SEKARANG, coba: true });
     assert.deepEqual([h.coba, h.dipulihkan.length], [true, 1]);
-    assert.deepEqual(a.jejak, []);
-    const tiga = [1, 2, 3].map((i) => P(i, "13/11/2026 10:22:36", L(true, 445000, true, 28), L(true, 200000, true, 28), 100 + i, `C-${i}`));
-    const b = palsu({ daftar: tiga, menit: { "13/11/2026 10:22": 339 } });
-    const hb = await pulihkanLimitHendra(b.deps, { sekarang: SEKARANG, maks: 2 });
-    assert.deepEqual([hb.dipulihkan.length, hb.ditunda], [2, 1]);
-    assert.equal(b.jejak.some((j) => j.endsWith(" 3")), false, "pelanggan ke-3 tidak diklaim");
+    assert.deepEqual(a.jejak, ["baca"]);
+    const banyak = Array.from({ length: MAKS_TULIS + 1 }, (_, i) => P(i + 1, "13/11/2026 10:22:36", KETAT, LONGGAR, 100 + i, `C-${i}`));
+    const ketat = P(999, "13/11/2026 10:22:36", KETAT, L(true, 1, true, 1), 999, "C-HOLD");
+    const b = palsu({ daftar: [...banyak, ketat] });
+    const hb = await pulihkanLimitHendra(b.deps, { sekarang: SEKARANG });
+    assert.equal(hb.gagal.length, 1);
+    assert.match(hb.gagal[0], /^BERHENTI: 51 pelanggan/);
+    assert.equal(hb.ditunda, MAKS_TULIS + 1);
+    assert.deepEqual(b.jejak, ["klaim 999", "selesai 999 dibiarkan"], "hanya yang tanpa tulis yang diputuskan");
 });
 
-test("pemulih: 8 toko NKA/DC (aturan 13 Nov) tidak pernah diberi batas kembali, walau bercatatan Hendra dan diubah impor", async () => {
-    const dc = P(9, "13/11/2026 10:22:36", L(true, 737575000, false, 28), L(false, 737575000, false, 28), 34996, "C-AL0063-KN");
-    const { deps, jejak } = palsu({ daftar: [dc], menit: { "13/11/2026 10:22": 339 } });
-    const h = await pulihkanLimitHendra(deps, { sekarang: SEKARANG });
-    assert.equal(h.dilewati.length, 1);
-    assert.deepEqual(jejak, ["klaim 9", "selesai 9 dilewati"]);
-    // Mematikan batas (lama = mati) tetap boleh dipulihkan untuk toko itu.
-    const mati = P(10, "13/11/2026 10:22:36", L(false, 1, false, 28), L(true, 200000, true, 28), 34996, "C-AL0063-KN");
-    const b = palsu({ daftar: [mati], menit: { "13/11/2026 10:22": 339 }, detail: { ...DET(L(true, 200000, true, 28)), customerNo: "C-AL0063-KN" } });
-    await pulihkanLimitHendra(b.deps, { sekarang: SEKARANG });
-    assert.ok(b.jejak.includes("tulis 34996 1/28"));
+test("pemulih: toko terlindungi 13 Nov dan motoris pengecualian owner -> dilewati tanpa baca/tulis", async () => {
+    for (const [id, no] of [[34996, "C-AL0063-KN"], [5001, "C-IBR007-HZ"], [5002, "C-KRI007-HZ"]] as const) {
+        const e = P(9, "13/11/2026 10:22:36", KETAT, LONGGAR, id, no);
+        const { deps, jejak } = palsu({ daftar: [e] });
+        const h = await pulihkanLimitHendra(deps, { sekarang: SEKARANG });
+        assert.equal(h.dilewati.length, 1, no);
+        assert.deepEqual(jejak, ["klaim 9", "selesai 9 dilewati"], no);
+    }
+    assert.equal(dikecualikanOwner("C-IBR007-MSM"), false, "hanya divisi HZ untuk C-IBR007");
+    assert.equal(dikecualikanOwner("c-kri007-mts"), true, "C-KRI007 semua divisi");
 });
 
-test("payloadPulih: id + 4 kolom limit, tidak ada kolom lain", () => {
+test("payloadPulih: id + 4 kolom limit (+ gudang default yang sudah ada), tidak ada kolom lain", () => {
     assert.deepEqual(payloadPulih(22001, L(true, 445000, true, 28)),
         { id: 22001, customerLimitAmount: true, customerLimitAmountValue: 445000, customerLimitAge: true, customerLimitAgeValue: 28 });
+    assert.deepEqual(payloadPulih(22001, L(false, 0, true, 14), 77),
+        { id: 22001, customerLimitAmount: false, customerLimitAmountValue: 0, customerLimitAge: true, customerLimitAgeValue: 14, defaultWarehouseId: 77 });
+    assert.equal("defaultWarehouseId" in payloadPulih(1, KETAT, null), false);
 });
 
 test("cron pulih-limit-hendra: tanpa / salah Bearer CRON_SECRET -> 401 (tidak menyentuh Accurate)", async () => {
