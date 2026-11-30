@@ -4,8 +4,10 @@ Keputusan owner (30 Nov 2026): **semua langkah dikerjakan robot**, berjalan di *
 bukan lewat Claude). Dokumen ini = jalur yang harus dibangun. Semua isi di bawah dibaca langsung dari Dome 0.6.11
 (baca-saja) dan dari Accurate, kecuali yang ditandai **BELUM TERLIHAT**.
 
-Dome = `https://dome651.sites.lcalink.com/dome651.php`, HTTP Basic Auth, form biasa tanpa token CSRF dan tanpa captcha
-→ cukup HTTP dari server. Prinsipal Heinz: `company_principal=1_1` / `principal_id=1`.
+Dome = `https://dome651.sites.lcalink.com/dome651.php`, **dua lapis login**: pintu server (HTTP Basic Auth, popup peramban)
+lalu form login aplikasi sfGuard (`POST /login`, `signin[username]`/`signin[password]` + tersembunyi `dest_module`/`dest_action`/
+`base_url`, sesi cookie `dome651_session`; sesi habis = halaman apa pun berganti form login dengan HTTP 200). Form biasa tanpa token
+CSRF dan tanpa captcha → cukup HTTP dari server. Prinsipal Heinz: `company_principal=1_1` / `principal_id=1`.
 
 ## Satu putaran robot
 
@@ -51,7 +53,8 @@ Total Accurate vs `net_value` Dome berselisih ≤ Rp1,28 per faktur karena pembu
 
 ## Mode baca (terpasang)
 
-- Akun robot diisi admin di **Penjualan › Robot Heinz** (`/principal-order/robot-heinz`): login diuji ke Dome dulu, lalu
+- Akun robot diisi admin di **Penjualan › Robot Heinz** (`/principal-order/robot-heinz`): user/password Dome + (opsional) user/password
+  pintu server bila berbeda; kedua lapis diuji ke Dome dulu (GET /home harus memuat tautan Log out), lalu
   disimpan terenkripsi di `data/dome-robot/akun.json`. Password tidak pernah ditampilkan balik; Claude tidak pernah melihatnya.
 - Cron VPS memanggil `/api/cron/dome-pantau` (usul tiap 10 menit 07–21 WITA): delapan layar di atas dibuka, jumlah yang menunggu
   dicatat, dan saat ada antrean halamannya disimpan utuh (maks 3 per langkah) di `data/dome-robot/contoh/` — bahan nama isian

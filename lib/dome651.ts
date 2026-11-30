@@ -66,20 +66,32 @@ export function bacaTabelLaporan(html: string): TabelDome {
 }
 
 export type PermintaanLaporan = { id: number; kategori: string; dari: string; sampai: string };
-/** `user`/`pass` diisi = pakai itu (uji login, tes); tidak diisi = akun robot tersimpan, lalu env. */
-type Opsi = { fetch?: typeof fetch; baseUrl?: string; user?: string; pass?: string; maksHalaman?: number };
+/**
+ * Dome punya DUA lapis login (terbukti 30 Nov 2026): pintu server (HTTP Basic Auth, popup peramban) lalu form login aplikasi
+ * (sfGuard `POST /login` `signin[username]`/`signin[password]`, sesi cookie `dome651_session`). `userServer`/`passServer` kosong =
+ * pintu server memakai user/password yang sama.
+ */
+export type AkunDome = { user: string; pass: string; userServer?: string; passServer?: string };
+type Toples = { kunci: string; cookie: Map<string, string> };
+/** `akun` diisi = pakai itu (uji login, tes); kosong = akun robot tersimpan, lalu env. `toples` = wadah cookie (bawaan: satu per proses). */
+type Opsi = { fetch?: typeof fetch; baseUrl?: string; akun?: AkunDome; toples?: Toples; maksHalaman?: number };
 
 const DIR = path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "dome-robot");
 const bacaJson = async <T>(nama: string): Promise<T | null> => {
     try { return JSON.parse(await readFile(path.join(DIR, nama), "utf8")) as T; } catch { return null; }
 };
-type AkunBerkas = { user: string; sandi: string; diperbarui: string; oleh: string };
+type AkunBerkas = { user: string; sandi: string; userServer?: string; sandiServer?: string; diperbarui: string; oleh: string };
+// ponytail: sesi aplikasi Dome disimpan di memori proses (satu server Next.js); restart = login ulang sekali di putaran berikutnya.
+const TOPLES: Toples = { kunci: "", cookie: new Map() };
 
-/** Akun robot: yang diisi admin di web (terenkripsi) lebih dulu, lalu env DOME651_USER/PASS. */
-export async function akunDome(): Promise<{ user: string; pass: string } | null> {
+/** Akun robot: yang diisi admin di web (terenkripsi) lebih dulu, lalu env DOME651_USER/PASS (dua lapis sama). */
+export async function akunDome(): Promise<AkunDome | null> {
     const isi = await bacaJson<AkunBerkas>("akun.json");
     if (isi?.user && isi.sandi) {
-        try { return { user: isi.user, pass: decryptSecret(isi.sandi) }; } catch {
+        try {
+            return { user: isi.user, pass: decryptSecret(isi.sandi),
+                ...(isi.userServer && isi.sandiServer ? { userServer: isi.userServer, passServer: decryptSecret(isi.sandiServer) } : {}) };
+        } catch {
             throw new GalatDome("Akun Dome tersimpan tidak bisa dibuka (kunci server berubah); isi ulang di halaman Robot Heinz", 503);
         }
     }
@@ -90,18 +102,30 @@ export async function akunDome(): Promise<{ user: string; pass: string } | null>
 /** Untuk layar: siapa akunnya, tanpa password. */
 export async function infoAkunDome() {
     const isi = await bacaJson<AkunBerkas>("akun.json");
-    if (isi?.user) return { user: isi.user, diperbarui: isi.diperbarui, oleh: isi.oleh, sumber: "web" as const };
-    return process.env.DOME651_USER && process.env.DOME651_PASS ? { user: process.env.DOME651_USER, sumber: "env" as const } : null;
+    if (isi?.user) return { user: isi.user, userServer: isi.userServer || null, diperbarui: isi.diperbarui, oleh: isi.oleh, sumber: "web" as const };
+    return process.env.DOME651_USER && process.env.DOME651_PASS ? { user: process.env.DOME651_USER, userServer: null, sumber: "env" as const } : null;
 }
 
-/** Login diuji dulu ke Dome (GET /home); hanya akun yang diterima Dome yang disimpan. Password tidak pernah dikembalikan. */
-export async function simpanAkunDome(user: string, pass: string, oleh: string, opsi: Opsi = {}) {
-    const nama = user.trim();
-    if (!nama || !pass) throw new GalatDome("User dan password Dome wajib diisi", 400);
-    await bacaDome("/home", { ...opsi, user: nama, pass });
+/** Tanda halaman Dome yang sudah login aplikasi: tautan "Log out" di kepala setiap halaman. */
+const SUDAH_MASUK = /href=["'][^"']*\/logout["']/i;
+const FORM_MASUK = /name=["']signin\[username\]["']/i;
+
+/**
+ * Kedua lapis login diuji ke Dome dulu dengan wadah cookie baru (GET /home harus berisi "Log out"); hanya akun yang diterima Dome
+ * yang disimpan. Password tidak pernah dikembalikan.
+ */
+export async function simpanAkunDome(akun: AkunDome, oleh: string, opsi: Opsi = {}) {
+    const bersih: AkunDome = { user: akun.user.trim(), pass: akun.pass,
+        ...(akun.userServer?.trim() && akun.passServer ? { userServer: akun.userServer.trim(), passServer: akun.passServer } : {}) };
+    if (!bersih.user || !bersih.pass) throw new GalatDome("User dan password Dome wajib diisi", 400);
+    if (Boolean(akun.userServer?.trim()) !== Boolean(akun.passServer)) throw new GalatDome("Login pintu server diisi lengkap (user dan password) atau dikosongkan", 400);
+    const halaman = await bacaDome("/home", { ...opsi, akun: bersih, toples: { kunci: "", cookie: new Map() } });
+    if (!SUDAH_MASUK.test(halaman)) throw new GalatDome("Dome tidak menampilkan halaman sesudah login; akun tidak disimpan", 502);
     await mkdir(DIR, { recursive: true });
-    const isi: AkunBerkas = { user: nama, sandi: encryptSecret(pass), diperbarui: new Date().toISOString(), oleh };
+    const isi: AkunBerkas = { user: bersih.user, sandi: encryptSecret(bersih.pass), diperbarui: new Date().toISOString(), oleh,
+        ...(bersih.userServer && bersih.passServer ? { userServer: bersih.userServer, sandiServer: encryptSecret(bersih.passServer) } : {}) };
     await writeFile(path.join(DIR, "akun.json"), JSON.stringify(isi), { mode: 0o600 });
+    TOPLES.kunci = "";
 }
 
 /**
@@ -109,27 +133,57 @@ export async function simpanAkunDome(user: string, pass: string, oleh: string, o
  * confirmPickList/confirmPickSlip yang di Dome menulis lewat GET, dan semua tujuan form tulis (creditCheckUpdate, allocateSO,
  * approveSO, pickReleaseLP, despatchLP, invoiceExport). Langkah tulis nanti punya pintunya sendiri, bukan pelonggaran daftar ini.
  * Tanpa `%` dan `.` di jalur pager: `%2e%2e` dibaca URL sebagai `..` dan akan melompat ke confirmPickList (temuan tinjauan 30 Nov).
+ * Satu-satunya POST: form login aplikasi di dalam bacaDome, ke `/login` saja.
  */
 const BACA = /^\/(home|reports\/(reportView|reportListAjaxPager\/[\w/-]*)|administrationSales\/(soAllocate|soApprove|soList|soView\/id\/\d+|invoiceExportForm)|accountsApproval\/creditCheckView|warehouseOutbound\/(outLoadplan|outPickrelease|outPicking|outPickingConfirm|outDespatch|outList|lpView\/id\/\d+))$/;
 
-export async function bacaDome(jalur: string, opsi: Opsi = {}): Promise<string> {
-    const alamat = jalur.split("?")[0];
-    if (!BACA.test(alamat)) throw new GalatDome(`Alamat Dome ${alamat.slice(0, 60)} bukan halaman baca; robot mode baca menolaknya.`, 400);
-    const akun = "user" in opsi ? { user: opsi.user ?? "", pass: opsi.pass ?? "" } : await akunDome();
-    if (!akun?.user || !akun.pass) throw new GalatDome("Akun Dome robot belum diatur; isi di Order Principal › Robot Heinz", 503);
+/** Satu request ke Dome: Basic Auth pintu server + cookie sesi; cookie baru dari jawaban disimpan ke wadah. */
+async function mintaDome(jalur: string, akun: AkunDome, toples: Toples, opsi: Opsi, body?: URLSearchParams) {
     const base = (opsi.baseUrl ?? process.env.DOME651_BASE_URL ?? "https://dome651.sites.lcalink.com/dome651.php").replace(/\/+$/, "");
+    const pintu = `${akun.userServer || akun.user}:${akun.passServer || akun.pass}`;
+    const headers: Record<string, string> = { Authorization: `Basic ${Buffer.from(pintu).toString("base64")}` };
+    if (toples.cookie.size) headers.Cookie = [...toples.cookie].map(([nama, nilai]) => `${nama}=${nilai}`).join("; ");
+    if (body) headers["Content-Type"] = "application/x-www-form-urlencoded";
     let jawab: Response;
     try {
         jawab = await (opsi.fetch ?? fetch)(base + jalur, {
-            headers: { Authorization: `Basic ${Buffer.from(`${akun.user}:${akun.pass}`).toString("base64")}` },
-            redirect: "manual", signal: AbortSignal.timeout(30_000),
+            method: body ? "POST" : "GET", headers, body, redirect: "manual", signal: AbortSignal.timeout(30_000),
         });
     } catch {
         throw new GalatDome("Dome tidak dapat dihubungi atau terlalu lama menjawab");
     }
-    if (jawab.status === 401) throw new GalatDome("Dome menolak login akun robot; periksa user dan password di halaman Robot Heinz");
-    if (!jawab.ok) throw new GalatDome(`Dome menjawab HTTP ${jawab.status}`);
+    for (const baris of jawab.headers.getSetCookie?.() ?? []) {
+        const [pasangan] = baris.split(";");
+        const sama = pasangan.indexOf("=");
+        if (sama > 0) toples.cookie.set(pasangan.slice(0, sama).trim(), pasangan.slice(sama + 1).trim());
+    }
+    if (jawab.status === 401) throw new GalatDome("Dome menolak login pintu server (popup peramban); periksa login pintu server di halaman Robot Heinz");
+    // Login aplikasi menjawab redirect ke halaman tujuan; GET halaman baca yang dialihkan = bukan halaman yang diminta.
+    if (!(jawab.ok || (body && jawab.status >= 300 && jawab.status < 400))) throw new GalatDome(`Dome menjawab HTTP ${jawab.status}`);
     return jawab.text();
+}
+
+/** Nilai atribut `value` sebuah <input> menurut `name`-nya (urutan atribut bebas). */
+const isianTersembunyi = (html: string, nama: string) => {
+    const tag = [...html.matchAll(/<input\b[^>]*>/gi)].map((cocok) => cocok[0]).find((satu) => satu.includes(`name="${nama}"`) || satu.includes(`name='${nama}'`));
+    return tag ? (/value=["']([^"']*)["']/i.exec(tag)?.[1] ?? "") : "";
+};
+
+export async function bacaDome(jalur: string, opsi: Opsi = {}): Promise<string> {
+    const alamat = jalur.split("?")[0];
+    if (!BACA.test(alamat)) throw new GalatDome(`Alamat Dome ${alamat.slice(0, 60)} bukan halaman baca; robot mode baca menolaknya.`, 400);
+    const akun = opsi.akun ?? await akunDome();
+    if (!akun?.user || !akun.pass) throw new GalatDome("Akun Dome robot belum diatur; isi di Order Principal › Robot Heinz", 503);
+    const toples = opsi.toples ?? TOPLES;
+    if (toples.kunci !== akun.user) { toples.kunci = akun.user; toples.cookie.clear(); }
+    const pertama = await mintaDome(jalur, akun, toples, opsi);
+    if (!FORM_MASUK.test(pertama)) return pertama;
+    const isian = new URLSearchParams({ "signin[username]": akun.user, "signin[password]": akun.pass });
+    for (const nama of ["dest_module", "dest_action", "base_url"]) isian.set(nama, isianTersembunyi(pertama, nama));
+    await mintaDome("/login", akun, toples, opsi, isian);
+    const kedua = await mintaDome(jalur, akun, toples, opsi);
+    if (FORM_MASUK.test(kedua)) throw new GalatDome("Dome menolak login aplikasi akun robot; periksa user dan password Dome di halaman Robot Heinz");
+    return kedua;
 }
 
 const TANGGAL = /^\d{4}-\d{2}-\d{2}$/;

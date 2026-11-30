@@ -17,12 +17,13 @@ const halaman = (isi: string) => `<html><form name="form" id="reportList" method
 
 const SEMUA = [baris("SO-1", "7001", 49, 343456.533), baris("SO-1", "7002", 3, 85006.575), baris("SO-2", "7001", 1, 7536.9, "C-HAS107")];
 const MINTA = { ...LAPORAN_SO, dari: "2026-11-27", sampai: "2026-11-27" };
-const LOGIN = { user: "u", pass: "p", baseUrl: "https://dome.test/dome651.php" };
+const LOGIN = { akun: { user: "u", pass: "p" }, baseUrl: "https://dome.test/dome651.php" };
 
 function palsu(jawaban: (url: string) => Response) {
-    const panggilan: { url: string; auth: string | null }[] = [];
+    const panggilan: { url: string; auth: string | null; metode: string; cookie: string | null; isi: string }[] = [];
     const fetchPalsu = (async (url: string | URL, init?: RequestInit) => {
-        panggilan.push({ url: String(url), auth: new Headers(init?.headers).get("Authorization") });
+        const kepala = new Headers(init?.headers);
+        panggilan.push({ url: String(url), auth: kepala.get("Authorization"), metode: init?.method ?? "GET", cookie: kepala.get("Cookie"), isi: String(init?.body ?? "") });
         return jawaban(String(url));
     }) as typeof fetch;
     return { panggilan, fetchPalsu };
@@ -78,7 +79,7 @@ test("tarik: gagal tertutup — login ditolak, bukan halaman laporan, baris kura
     await gagal(() => new Response("Unauthorized", { status: 401 }), /menolak login/);
     await gagal(() => new Response("<html>Server error</html>"), /bukan halaman laporan/);
     await gagal((url) => new Response(url.includes("/page/2") ? tabel([], 3) : halaman(tabel(SEMUA.slice(0, 2), 3))), /terkumpul 2/);
-    await gagal(() => new Response(halaman("")), /belum diatur/, { ...LOGIN, pass: "" });
+    await gagal(() => new Response(halaman("")), /belum diatur/, { ...LOGIN, akun: { user: "u", pass: "" } });
     await assert.rejects(tarikLaporan({ ...MINTA, dari: "27-11-2026" }, LOGIN), /Rentang tanggal/);
 });
 
@@ -136,4 +137,40 @@ test("robot: login ditolak menghentikan putaran, tujuh layar sisanya tidak dibuk
     assert.equal(panggilan.length, 1);
     assert.deepEqual(hasil.langkah.map((satu) => [satu.kode, satu.menunggu]), [["kredit", null]]);
     assert.match(hasil.langkah[0].galat ?? "", /menolak login/);
+});
+
+/* Dua lapis login (30 Nov 2026): Basic Auth pintu server, lalu form sfGuard `signin[username]` di dalam halaman yang diminta. */
+const FORM_LOGIN = `<form action="/dome651.php/login" method="post"><input type="text" name="signin[username]" id="signin_username">
+<input type="password" name="signin[password]"><input type="hidden" name="dest_module" id="dest_module" value="warehouseOutbound">
+<input type="hidden" value="outLoadplan" name="dest_action"><input type="hidden" name="base_url" value="https://dome.test/dome651.php"></form>`;
+const dengan = (isi: string, cookie?: string, status = 200) => new Response(isi, { status, headers: cookie ? { "Set-Cookie": `${cookie}; path=/` } : {} });
+
+test("robot: halaman login aplikasi -> satu POST /login dengan cookie sesi, lalu halaman diminta ulang dengan cookie baru", async () => {
+    let urutan = 0;
+    const { panggilan, fetchPalsu } = palsu(() => [dengan(FORM_LOGIN, "dome651_session=a"), dengan("", "dome651_session=b", 302),
+        dengan('<a href="/dome651.php/logout">Log out</a>LP')][urutan++]);
+    const akun = { user: "robot", pass: "rahasia", userServer: "pintu", passServer: "kunci" };
+    const html = await bacaDome("/warehouseOutbound/outLoadplan", { baseUrl: LOGIN.baseUrl, akun, fetch: fetchPalsu, toples: { kunci: "", cookie: new Map() } });
+    assert.match(html, /LP$/);
+    assert.deepEqual(panggilan.map((satu) => [satu.metode, new URL(satu.url).pathname, satu.cookie]), [
+        ["GET", "/dome651.php/warehouseOutbound/outLoadplan", null],
+        ["POST", "/dome651.php/login", "dome651_session=a"],
+        ["GET", "/dome651.php/warehouseOutbound/outLoadplan", "dome651_session=b"],
+    ]);
+    const isi = new URLSearchParams(panggilan[1].isi);
+    assert.deepEqual([...isi.keys()].sort(), ["base_url", "dest_action", "dest_module", "signin[password]", "signin[username]"]);
+    assert.deepEqual([isi.get("signin[username]"), isi.get("dest_module"), isi.get("dest_action")], ["robot", "warehouseOutbound", "outLoadplan"]);
+    // Pintu server memakai pasangannya sendiri, login aplikasi memakai user Dome.
+    assert.ok(panggilan.every((satu) => satu.auth === `Basic ${Buffer.from("pintu:kunci").toString("base64")}`));
+});
+
+test("robot: login aplikasi ditolak = galat tanpa password, tidak berulang", async () => {
+    const { panggilan, fetchPalsu } = palsu(() => dengan(FORM_LOGIN));
+    await assert.rejects(bacaDome("/home", { baseUrl: LOGIN.baseUrl, akun: { user: "u", pass: "rahasia-123" }, fetch: fetchPalsu, toples: { kunci: "", cookie: new Map() } }), (galat: unknown) => {
+        assert.ok(galat instanceof GalatDome);
+        assert.match(galat.message, /menolak login aplikasi/);
+        assert.ok(!galat.message.includes("rahasia-123"));
+        return true;
+    });
+    assert.deepEqual(panggilan.map((satu) => satu.metode), ["GET", "POST", "GET"]);
 });
