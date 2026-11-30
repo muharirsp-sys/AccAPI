@@ -255,6 +255,26 @@ test("pemulih: rangkaian — dilepas orang lalu dicentang ulang tutup.mjs = tida
     assert.deepEqual(d.jejak, ["klaim 1,2", "selesai 1 dibiarkan", "selesai 2 dibiarkan"]);
 });
 
+test("pemulih: pengetatan di tengah rangkaian = acuan sah baru; pelonggaran sesudahnya kembali ke situ (review 30 Nov #3)", async () => {
+    for (const [langkah, harap] of [
+        [[5000000, 1000000, 4000000], "tulis 22001 1000000/28"],   // diketatkan lalu dilonggarkan -> ke 1 jt, bukan dibiarkan
+        [[10000000, 20000000, 15000000], "tulis 22001 10000000/28"], // dilonggarkan lalu sedikit diturunkan -> tetap ke 10 jt
+    ] as const) {
+        const [a, b, c] = langkah;
+        const e1 = P(1, "13/11/2026 10:22:36", L(true, a, true, 28), L(true, b, true, 28));
+        const e2 = P(2, "13/11/2026 11:05:10", L(true, b, true, 28), L(true, c, true, 28));
+        const { deps, jejak } = palsu({ daftar: [e1, e2], detail: DET(L(true, c, true, 28)) });
+        await pulihkanLimitHendra(deps, { sekarang: SEKARANG });
+        assert.ok(jejak.includes(harap), `${langkah.join(" -> ")}: ${jejak.join(" | ")}`);
+    }
+    // Hanya diketatkan dua kali -> dibiarkan tanpa baca.
+    const t1 = P(1, "13/11/2026 10:22:36", L(true, 5000000, true, 28), L(true, 3000000, true, 28));
+    const t2 = P(2, "13/11/2026 11:05:10", L(true, 3000000, true, 28), L(true, 1000000, true, 14));
+    const b = palsu({ daftar: [t1, t2] });
+    await pulihkanLimitHendra(b.deps, { sekarang: SEKARANG });
+    assert.deepEqual(b.jejak, ["klaim 1,2", "selesai 1 dibiarkan", "selesai 2 dibiarkan"]);
+});
+
 test("pemulih: celah (simpanan Konsol/sistem di antara peristiwa) memulai rangkaian baru — acuan = sesudah simpanan sah", async () => {
     // NAIK 445rb -> 900rb, lalu Konsol (sistem, tidak di daftar) 900rb -> 2jt, lalu edit tangan 2jt -> 3jt.
     const sesudahKonsol = P(2, "13/11/2026 11:05:10", L(true, 2000000, true, 28), L(true, 3000000, true, 28));

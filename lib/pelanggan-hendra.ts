@@ -251,7 +251,9 @@ export async function amatiHalamanPelanggan(rows: Rec[], lama: Map<number, Simpa
  * Yang ditandai = simpanan TERAKHIR pelanggan menurut detail.do, jadi hanya bila lastUpdate-nya <= KONSOL_SEGAR_MS lalu (simpanan
  * Konsol yang tidak tercatat Accurate tidak boleh menandai edit tangan sebelumnya), dan hanya customer/(bulk-)save.do biasa
  * (pos/customer = entitas lain, id-nya bukan id pelanggan).
- * ponytail: simpanan lain di detik-detik sesudah Konsol ikut tertandai (lastUpdate berresolusi detik); jarang, diterima.
+ * ponytail: simpanan lain di detik-detik sesudah Konsol ikut tertandai (lastUpdate berresolusi detik); jarang, diterima. Plafon
+ * (review 30 Nov #2, gagal ke arah aman — tidak ada tulis salah): edit tangan yang webhook-nya hilang lalu disusul simpanan Konsol
+ * sebelum sync tidak pernah tercatat (pengamat melihat satu perubahan di lastUpdate Konsol yang sudah `sistem`), jadi tidak dikembalikan.
  */
 export const KONSOL_SEGAR_MS = 3 * 60_000;
 export async function tandaiSimpananKonsol(target: AccurateTarget, endpointPath: string, payload: unknown, sekarang = new Date()) {
@@ -265,24 +267,30 @@ export async function tandaiSimpananKonsol(target: AccurateTarget, endpointPath:
             for (const r of salin) ids.add(Number(r.id));
         }
         const baca = bacaAccurate(target);
-        for (const id of ids) {
+        const tandai = async (id: number) => {
             const r = await baca("/api/customer/detail.do", "GET", { id }).catch(() => null);
             const d = r?.s && isRec(r.d) ? r.d as Rec : null;
             const lu = teks(d?.lastUpdate);
             const t = FORMAT_ACCURATE.test(lu) ? parseAccurateDateTime(lu) : null;
             if (!d || !t) {
                 console.error(`[pelanggan-hendra] simpanan Konsol id ${id} tidak tertandai: detail tak terbaca`);
-                continue;
+                return;
             }
             if (Math.abs(sekarang.getTime() - t.getTime()) > KONSOL_SEGAR_MS) {
                 console.error(`[pelanggan-hendra] simpanan Konsol id ${id} tidak tertandai: simpanan terakhir Accurate ${lu} bukan simpanan ini`);
-                continue;
+                return;
             }
             const l = JSON.stringify(limitDariAccurate(d));
             await db.execute(sql`INSERT INTO ${limitHendraUbah} (customer_id, customer_no, last_update, lama, baru, status, alasan, diputuskan_pada)
                 VALUES (${id}, ${teks(d.customerNo)}, ${lu}, ${l}::jsonb, ${l}::jsonb, 'sistem', 'simpanan Konsol AccAPI', now())
                 ON CONFLICT (customer_id, last_update) DO UPDATE SET status = 'sistem', alasan = 'simpanan Konsol AccAPI', diputuskan_pada = now()
                 WHERE ${limitHendraUbah}.status = 'baru'`);
+        };
+        // 4 bersamaan, seperti penjaga sebelum tulis: bulk-save besar tidak memperlama jawaban proxy berlipat (review 30 Nov #1).
+        const semua = [...ids];
+        for (let i = 0; i < semua.length; i += 4) {
+            await Promise.all(semua.slice(i, i + 4).map((id) => tandai(id).catch((e) =>
+                console.error(`[pelanggan-hendra] simpanan Konsol id ${id} tidak tertandai: ${e instanceof Error ? e.message : e}`))));
         }
     } catch (e) {
         console.error(`[pelanggan-hendra] penanda simpanan Konsol gagal: ${e instanceof Error ? e.message : e}`);
@@ -363,16 +371,24 @@ export function balikLonggar(acuan: Limit, kini: Limit): Limit | null {
 }
 
 /**
- * Acuan rangkaian edit satuan TERAKHIR satu pelanggan: keadaan sebelum edit satuan pertama sesudah impor massal terakhir (impor =
- * keadaan sah, tidak dikembalikan). Celah (lama peristiwa != baru peristiwa sebelumnya — simpanan sistem/Konsol atau simpanan yang
- * tak teramati) memulai rangkaian baru. undefined = peristiwa terakhir impor: tidak ada yang dikembalikan.
+ * Acuan (keadaan sah terakhir) rangkaian edit satuan TERAKHIR satu pelanggan. Impor massal = keadaan sah, tidak dikembalikan:
+ * undefined bila peristiwa terakhir impor. Rangkaian dimulai dari `lama` edit satuan pertama sesudah impor; celah (lama peristiwa !=
+ * baru peristiwa sebelumnya — simpanan sistem/Konsol atau simpanan tak teramati) memulai rangkaian baru. Di dalam rangkaian, per
+ * pasangan kolom: edit yang TIDAK melonggarkan terhadap acuan (pengetatan/sama) menjadi acuan baru; edit yang melonggarkan tidak
+ * menggesernya. Jadi 5 jt -> 1 jt -> 4 jt kembali ke 1 jt, dan 10 jt -> 20 jt -> 15 jt kembali ke 10 jt (review 30 Nov #3).
  */
 export function acuanRangkaian(kelompok: Peristiwa[], impor: (e: Peristiwa) => boolean): Limit | undefined {
     let acuan: Limit | undefined;
     let sebelumnya: Limit | undefined;
     for (const e of kelompok) {
         if (impor(e)) acuan = undefined;
-        else if (!acuan || !sebelumnya || !samaLimit(sebelumnya, e.lama)) acuan = e.lama;
+        else {
+            const a = !acuan || !sebelumnya || !samaLimit(sebelumnya, e.lama) ? e.lama : acuan;
+            const p = !longgarPiutang(a, e.baru);
+            const h = !longgarHari(a, e.baru);
+            acuan = { aktif: p ? e.baru.aktif : a.aktif, nilai: p ? e.baru.nilai : a.nilai,
+                hariAktif: h ? e.baru.hariAktif : a.hariAktif, hari: h ? e.baru.hari : a.hari };
+        }
         sebelumnya = e.baru;
     }
     return acuan;
