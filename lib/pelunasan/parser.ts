@@ -11,7 +11,7 @@
 import { getTextVal, getVal, type Bebas } from "./sel.ts";
 import { buildReturLookupKey, cariRetur, isAyatSilangReference, type AccurateFetch, type KueriRetur } from "./retur.ts";
 import { cariFaktur } from "./cari-faktur.ts";
-import { alokasikan, type BarisDilewati, type PetaAkun, type TanggalBeda } from "./alokasi.ts";
+import { alokasikan, type BarisDilewati, type PetaAkun, type ReturIkutAccurate, type TanggalBeda } from "./alokasi.ts";
 import { finalisasiPayload, pesanPeringatanRetur, susunBarisManual } from "./payload.ts";
 
 export type JenisLapor = "loading" | "success" | "warning" | "error";
@@ -147,9 +147,10 @@ export type OpsiPelunasan = {
  * `manualRows` = baris laporan retur/pot.lain yang belum ketemu (null bila tidak ada) — pemanggil yang mengunduh.
  * `counts` (S6e-2 butir 9) = baris data dibaca + yang dilewati beserta alasannya (langkah Tinjau); payload/manualRows tidak berubah.
  * `counts.tanggalBeda` = baris yang sudah diinput sales/admin dengan tanggal pelunasan Accurate ≠ tanggal berkas (laporan, tidak dikirim).
+ * `counts.returIkutAccurate` = baris yang returnya dilunasi sesuai Accurate (kekurangan tetap sisa faktur; dipakai rekonsiliasi akhir).
  */
 export async function parsePelunasan(rows: Bebas[], opsi: OpsiPelunasan): Promise<{
-    payload: Bebas[]; manualRows: Bebas[] | null; counts: { read: number; skipped: BarisDilewati[]; tanggalBeda: TanggalBeda[] };
+    payload: Bebas[]; manualRows: Bebas[] | null; counts: { read: number; skipped: BarisDilewati[]; tanggalBeda: TanggalBeda[]; returIkutAccurate: ReturIkutAccurate[] };
 }> {
     const { trxDate, isKeySaved, accurateFetch } = opsi;
     const lapor: Lapor = opsi.lapor ?? (() => {});
@@ -223,5 +224,5 @@ export async function parsePelunasan(rows: Bebas[], opsi: OpsiPelunasan): Promis
     }
 
     lapor("success", `Format Pelunasan dikonversi menjadi ${payload.length} Sales Receipt.`, { id: "parse" });
-    return { payload, manualRows, counts: { read: cleanedData.length, skipped: dilewati, tanggalBeda } };
+    return { payload, manualRows, counts: { read: cleanedData.length, skipped: dilewati, tanggalBeda, returIkutAccurate } };
 }

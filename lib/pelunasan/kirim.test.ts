@@ -159,3 +159,53 @@ test("UI S6e-2b: baris tidak_pasti membawa code server bila ada (409 database_ch
     const s = server(() => ({ status: 200, data: { s: false, d: ["ditolak"] } }));
     assert.equal((await kirimPelunasan(banyak(1), { postJson: s.postJson, expectedDatabaseId: "DB-1" })).rows[0].code, undefined);
 });
+
+/* 30 Nov 2026: kiriman NKA 27/11 jatuh saat deploy — paket 2 HTTP 502, paket 3–4 HTTP 503 tanpa jawaban aplikasi; pasangan ayat silang
+ * terbelah di batas paket 2/3 sehingga 110120 timpang Rp1.876.176. */
+const ayat = (n: number, i: number) => [
+    { customerNo: `C-KN-${i}`, bankNo: "110120", chequeAmount: n, transDate: "27/11/2026", detailInvoice: [{ invoiceNo: `INV-${i}`, paymentAmount: n }] },
+    { customerNo: `C-AB-${i}`, bankNo: "110120", chequeAmount: -n, transDate: "27/11/2026", detailInvoice: [{ invoiceNo: `RJN-${i}`, paymentAmount: -n }] },
+];
+
+test("pasangan ayat silang 110120 tidak pernah terbelah di batas paket; paket tetap ≤ ukuran", async () => {
+    const { bagiPaket } = await import("./kirim.ts");
+    const rows = [...banyak(3), ...ayat(1876176, 1), ...ayat(120405, 2)]; // pasangan pertama di indeks 3–4: batas paket 4 jatuh di tengahnya
+    const p = bagiPaket(rows, 4);
+    assert.deepEqual(p, [[0, 1, 2], [3, 4, 5, 6]]);
+    assert.ok(p.every((idx) => idx.length <= 4));
+    assert.deepEqual(bagiPaket(banyak(5), 2), [[0, 1], [2, 3], [4]], "tanpa ayat silang = potongan biasa");
+    const s = server(sukses);
+    const r = await kirimPelunasan(rows, { postJson: s.postJson, expectedDatabaseId: "DB-1", ukuranPaket: 4 });
+    assert.deepEqual(s.log.proxy.map((b) => b.payload.length), [3, 4]);
+    assert.deepEqual(r.rows.map((x) => x.paket), [1, 1, 1, 2, 2, 2, 2]);
+});
+
+test("server aplikasi tak menjawab (gateway 503 / putus): paket diulang dengan lock yang SAMA sampai terjawab; tanpa jeda ulang = perilaku lama", async () => {
+    const tidurLog: number[] = [];
+    const s = server((b, ke) => (ke === 1 ? { status: 503, data: null } : ke === 2 ? (() => { throw new Error("Failed to fetch"); })() : sukses(b)));
+    const r = await kirimPelunasan(banyak(6), { postJson: s.postJson, expectedDatabaseId: "DB-1", ukuranPaket: 3, jedaUlang: [5, 7, 9],
+        tidur: async (ms) => { tidurLog.push(ms); } });
+    assert.deepEqual(hitung(r.rows), { terposting: 6 }, "paket 2 terkirim pada percobaan ke-3");
+    assert.deepEqual(tidurLog, [5, 7]);
+    assert.ok(s.log.proxy.every((b) => b.idempotencyLockId === "L1"));
+    assert.deepEqual(statusComplete(s.log), { SUCCESS: 6 }, "tidak ada laporan UNKNOWN untuk percobaan yang diulang");
+
+    const lama = server((b, ke) => (ke === 1 ? { status: 503, data: null } : sukses(b)));
+    const r2 = await kirimPelunasan(banyak(6), { postJson: lama.postJson, expectedDatabaseId: "DB-1", ukuranPaket: 3 });
+    assert.deepEqual(hitung(r2.rows), { terposting: 3, tidak_pasti: 3 }, "bawaan tanpa ulang (Konsol api-wrapper)");
+});
+
+test("ulang sesudah 502 tanpa jawaban ditolak lock (409 sent:false: sudah diteruskan) = TIDAK PASTI, bukan gagal; 5xx ber-JSON aplikasi tidak diulang", async () => {
+    const s = server((b, ke) => (ke === 0 ? { status: 502, data: null }
+        : ke === 1 ? { status: 409, data: { code: "SALES_RECEIPT_LOCK_REQUIRED", sent: false, error: "Baris tidak tercakup lock" } } : sukses(b)));
+    const r = await kirimPelunasan(banyak(2), { postJson: s.postJson, expectedDatabaseId: "DB-1", ukuranPaket: 2, jedaUlang: [1], tidur: async () => {} });
+    assert.deepEqual(hitung(r.rows), { tidak_pasti: 2 });
+    assert.match(r.rows[0].message, /sudah pernah diteruskan ke Accurate/);
+    assert.deepEqual(statusComplete(s.log), { UNKNOWN: 2 }, "tidak pernah FAILED untuk baris yang mungkin sudah diteruskan");
+
+    // 504 dari proxy (timeout, BER-JSON aplikasi) = sudah diteruskan: tidak diulang, tetap tidak pasti.
+    const t = server(() => ({ status: 504, data: { error: "Accurate tidak merespons dalam 30 detik (timeout)." } }));
+    const r3 = await kirimPelunasan(banyak(2), { postJson: t.postJson, expectedDatabaseId: "DB-1", ukuranPaket: 2, jedaUlang: [1], tidur: async () => {} });
+    assert.equal(t.log.proxy.length, 1);
+    assert.deepEqual(hitung(r3.rows), { tidak_pasti: 2 });
+});

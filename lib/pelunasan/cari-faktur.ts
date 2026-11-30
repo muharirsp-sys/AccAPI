@@ -141,3 +141,33 @@ export async function cariFaktur(invoiceNos: Set<string>, accurateFetch: Accurat
     }
     return { invoiceBranchMap, invoiceLookupDebugMap };
 }
+
+/** Bacaan ulang satu faktur: `sisa` = primeOwing (null = tak terbaca / tak ada), `tanggal` = lastPaymentDate dd/mm/yyyy. */
+export type FakturAccurate = { sisa: number | null; tanggal: string; tidakAda?: boolean; galat?: string };
+
+/**
+ * Rekonsiliasi akhir (pemilik 30 Nov 2026): baca ULANG sisa piutang + tanggal bayar terakhir tiap No. Nota sesudah Kirim, dengan pencarian
+ * yang sama dengan Tinjau (kolam 4, baca proxy ≤ 5/dtk per sesi). Lambat untuk berkas besar (±700 faktur ±2–3 menit) — disengaja: hasil
+ * lengkap lebih penting. `lapor(selesai, total)` per faktur. Baca-saja.
+ */
+export async function bacaSisaFaktur(nota: string[], accurateFetch: AccurateFetch, lapor?: (selesai: number, total: number) => void) {
+    const unik = [...new Set(nota.map((n) => n.trim()).filter(Boolean))];
+    let selesai = 0;
+    const hitung: AccurateFetch = async (path, method, payload) => {
+        try { return await accurateFetch(path, method, payload); } finally {
+            if ((payload as Record<string, unknown> | undefined)?.["filter.number.op"] === "EQUAL") lapor?.(++selesai, unik.length);
+        }
+    };
+    const { invoiceBranchMap, invoiceLookupDebugMap } = await cariFaktur(new Set(unik), hitung);
+    const hasil = new Map<string, FakturAccurate>();
+    for (const no of unik) {
+        const m = invoiceBranchMap.get(no);
+        const dbg = invoiceLookupDebugMap.get(no);
+        if (m) {
+            const sisa = m.outstanding == null || Number.isNaN(Number(m.outstanding)) ? null : Number(m.outstanding);
+            hasil.set(no, { sisa, tanggal: String(m.lastPaymentDate ?? ""), ...(sisa === null ? { galat: "sisa piutang kosong" } : {}) });
+        } else if (dbg && dbg.found === false && dbg.lookupSource !== "ERROR") hasil.set(no, { sisa: null, tanggal: "", tidakAda: true });
+        else hasil.set(no, { sisa: null, tanggal: "", galat: String(dbg?.error ?? "tanpa jawaban") });
+    }
+    return hasil;
+}

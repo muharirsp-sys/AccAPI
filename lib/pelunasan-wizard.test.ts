@@ -245,6 +245,42 @@ test("30 Nov 2026: laporan Belum selesai = baris berkas yang belum tercatat di A
         "Tanggal seharusnya": "27/11/2026", "Tanggal di Accurate": "28/11/2026", "Keterangan": t[0].keterangan }]);
 });
 
+test("30 Nov 2026 rekonsiliasi akhir: kebenaran dari sisa faktur di Accurate, bukan status kiriman; yang belum selesai beralasan", async () => {
+    const { rekonsiliasi } = await import("./pelunasan-wizard.ts");
+    const b = (baris: number, faktur: string, status: string, saldo: number | null, total: number) => ({
+        baris, outlet: `C-${baris}`, faktur, pelanggan: "", tunai: total, trf: 0, bg: 0, potongan: 0, retur: 0, ppn: 0, total, saldo, rekening: [], cara: [], status,
+        ...(status === "terposting" ? { nomor: [`110102.${baris}`] } : {}),
+    }) as unknown as Parameters<typeof rekonsiliasi>[0][number];
+    const jejak = [
+        b(1, "INV/A", "terposting", 1000, 1000), b(2, "INV/B", "tidak_pasti", 500, 500), b(3, "INV/C", "tidak_pasti", 800, 800),
+        b(4, "INV/D", "gagal", 900, 900), b(5, "INV/E", "sudah_di_accurate", 700, 300), b(6, "INV/F", "retur_manual", 400, 400),
+        b(7, "INV/G", "terposting", 300, 300), b(8, "INV/H", "diproses", null, 200), b(9, "INV/I", "dilewati", 100, 100), b(10, "", "dilewati", null, 0),
+        b(11, "INV/K", "terposting", 1000, 400), b(12, "INV/K", "terposting", 600, 600), b(13, "INV/L", "terposting", 50000, 50000),
+    ];
+    const acc = new Map([
+        ["INV/A", { sisa: 0, tanggal: "27/11/2026" }], ["INV/B", { sisa: 0, tanggal: "27/11/2026" }], ["INV/C", { sisa: 800, tanggal: "01/11/2026" }],
+        ["INV/D", { sisa: 400, tanggal: "" }], ["INV/E", { sisa: 0, tanggal: "28/11/2026" }], ["INV/F", { sisa: 400, tanggal: "" }],
+        ["INV/G", { sisa: null, tanggal: "", galat: "HTTP 429" }], ["INV/H", { sisa: 0, tanggal: "" }], ["INV/I", { sisa: null, tanggal: "", tidakAda: true }],
+        ["INV/K", { sisa: 0, tanggal: "27/11/2026" }], ["INV/L", { sisa: 5000, tanggal: "27/11/2026" }],
+    ]);
+    const r = rekonsiliasi(jejak, acc, {
+        dilewati: [{ row: 9, reason: "FAKTUR_TIDAK_DITEMUKAN" }, { row: 10, reason: "TANPA_NOMINAL" }],
+        manual: [{ "Invoice No": "INV/F", "Aksi Manual": "Retur/Pot.Lain perlu diproses manual di Accurate" }],
+        kurang: new Map([[13, 5000]]),
+    });
+    assert.deepEqual(r.map((x) => [x.baris, x.status]), [[1, "Cocok"], [2, "Cocok"], [3, "Belum masuk"], [4, "Sebagian"], [5, "Lebih"], [6, "Belum masuk"],
+        [7, "Tidak terbaca"], [8, "Tidak bisa dicek"], [9, "Belum masuk"], [11, "Cocok"], [12, "Cocok"], [13, "Cocok"]], "baris kosong (10) tidak dinilai");
+    const ket = new Map(r.map((x) => [x.baris, x.keterangan]));
+    assert.match(ket.get(2)!, /tidak pasti, tetapi sisa faktur di Accurate sudah sesuai/i, "kasus 30 Nov: tidak pasti padahal masuk");
+    assert.match(ket.get(3)!, /TIDAK masuk/);
+    assert.match(ket.get(4)!, /Sisa Accurate Rp400; seharusnya Rp0 \(saldo Rp900 − bayar Rp900\); kurang Rp400 belum masuk\. Gagal/);
+    assert.match(ket.get(5)!, /lebih Rp400 — dugaan input dobel/);
+    assert.match(ket.get(6)!, /^Retur manual: Retur\/Pot\.Lain perlu diproses manual/);
+    assert.match(ket.get(13)!, /sisa Rp5\.000 = retur berkas lebih besar dari RJN/);
+    assert.deepEqual(r[0].nomor, ["110102.1"]);
+    assert.equal(r[0].sisaAccurate, 0);
+});
+
 test("laporan penyesuaian: hanya uang yang masuk rekening di luar berkas; retur, ayat silang, potongan, dan belum diinput tidak masuk", async () => {
     const { bandingkanCaraBayar } = await import("./pelunasan-wizard.ts");
     const b = (faktur: string, cara: Array<{ jenis: "tunai" | "trf" | "bg" | "ppn"; rekening: string; nilai: number }>, retur = 0) => ({
