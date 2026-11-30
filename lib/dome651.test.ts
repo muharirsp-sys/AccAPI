@@ -1,0 +1,139 @@
+/* Bentuk HTML di bawah meniru halaman Dome 0.6.11 yang dibaca 27 Nov 2026: tr.column-title (td>h3), tr.even-row|odd-row,
+   pager lewat reportListAjaxPager/.../total_records/<N>/ajax/1/page/<p>, dan TANPA tabel sama sekali bila tidak ada data. */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { GalatDome, LAPORAN_SO, bacaDome, bacaTabelLaporan, pantauDome, ringkasSo, tarikLaporan } from "./dome651.ts";
+
+const KOLOM = ["So date", "So number", "Retailer code", "Business name", "Sr code", "Sr name", "Principal stock keeping unit",
+    "Description", "Order quantity", "Order amt", "Confirmed quantity", "Confirmed amt", "So status"];
+const baris = (so: string, produk: string, qty: number, nilai: number, outlet = "C-IDO001") =>
+    ["2026-11-27", so, outlet, "IDOLA TOKO &amp; SON", "HEINZ11", "AKBAR ILAHI", produk, "ABC KCPMNS PET", qty, nilai, qty, nilai, "Closed"];
+const tabel = (isi: (string | number)[][], total?: number) => `<table><tbody id="ajax_pager"><tr><td></td></tr>
+<tr class="column-title">${KOLOM.map((nama) => `<td><h3>${nama}</h3></td>`).join("")}</tr>
+${isi.map((sel, index) => `<tr class="${index % 2 ? "odd" : "even"}-row">${sel.map((nilai) => `<td>\n ${nilai} </td>`).join("")}</tr>`).join("\n")}
+${total ? `<tr><td colspan="3"><a href="#" onclick="new Ajax.Updater('ajax_pager', '/dome651.php/reports/reportListAjaxPager/id/8/total_records/${total}/ajax/1/page/2')">2</a></td></tr>` : ""}
+</tbody></table>`;
+const halaman = (isi: string) => `<html><form name="form" id="reportList" method="get"></form>${isi}</html>`;
+
+const SEMUA = [baris("SO-1", "7001", 49, 343456.533), baris("SO-1", "7002", 3, 85006.575), baris("SO-2", "7001", 1, 7536.9, "C-HAS107")];
+const MINTA = { ...LAPORAN_SO, dari: "2026-11-27", sampai: "2026-11-27" };
+const LOGIN = { user: "u", pass: "p", baseUrl: "https://dome.test/dome651.php" };
+
+function palsu(jawaban: (url: string) => Response) {
+    const panggilan: { url: string; auth: string | null }[] = [];
+    const fetchPalsu = (async (url: string | URL, init?: RequestInit) => {
+        panggilan.push({ url: String(url), auth: new Headers(init?.headers).get("Authorization") });
+        return jawaban(String(url));
+    }) as typeof fetch;
+    return { panggilan, fetchPalsu };
+}
+
+test("tabel: judul + baris terbaca, entitas diurai, total dari pager", () => {
+    const hasil = bacaTabelLaporan(tabel(SEMUA.slice(0, 2), 3));
+    assert.deepEqual(hasil.kolom, KOLOM);
+    assert.equal(hasil.total, 3);
+    assert.equal(hasil.baris.length, 2);
+    assert.equal(hasil.baris[0]["Business name"], "IDOLA TOKO & SON");
+    assert.equal(hasil.baris[1]["Order amt"], "85006.575");
+});
+
+test("tabel: tanpa tabel = kosong; jumlah sel tidak cocok = galat, bukan geser kolom", () => {
+    assert.deepEqual(bacaTabelLaporan(halaman("")), { kolom: [], baris: [], total: null });
+    const rusak = tabel([baris("SO-1", "7001", 1, 10).slice(1)]);
+    assert.throws(() => bacaTabelLaporan(rusak), GalatDome);
+});
+
+test("tarik: semua halaman dikumpulkan lewat pager, dengan Basic Auth, lalu diringkas per SO", async () => {
+    const { panggilan, fetchPalsu } = palsu((url) => new Response(url.includes("/page/2")
+        ? tabel(SEMUA.slice(2), 3) : halaman(tabel(SEMUA.slice(0, 2), 3))));
+    const hasil = await tarikLaporan(MINTA, { ...LOGIN, fetch: fetchPalsu });
+    assert.equal(hasil.baris.length, 3);
+    assert.equal(panggilan.length, 2);
+    assert.match(panggilan[0].url, /\/reports\/reportView\?sales_start_date=2026-11-27&sales_end_date=2026-11-27&principal_id=All&id=8&category=sales&display_result=1&execute=View$/);
+    assert.match(panggilan[1].url, /\/reports\/reportListAjaxPager\/sales_start_date\/2026-11-27\/sales_end_date\/2026-11-27\/principal_id\/All\/id\/8\/category\/sales\/display_result\/1\/total_records\/3\/ajax\/1\/page\/2$/);
+    assert.ok(panggilan.every((satu) => satu.auth === `Basic ${Buffer.from("u:p").toString("base64")}`));
+
+    const so = ringkasSo(hasil);
+    assert.deepEqual(so.map((satu) => [satu.soNo, satu.kodeOutlet, satu.baris.length]), [["SO-1", "C-IDO001", 2], ["SO-2", "C-HAS107", 1]]);
+    assert.ok(Math.abs(so[0].nilaiOrder - 428463.108) < 1e-6);
+    assert.equal(so[0].baris[0].qtyOrder, 49);
+});
+
+test("tarik: hari tanpa order = kosong, bukan galat", async () => {
+    const { fetchPalsu } = palsu(() => new Response(halaman("")));
+    const hasil = await tarikLaporan(MINTA, { ...LOGIN, fetch: fetchPalsu });
+    assert.deepEqual(ringkasSo(hasil), []);
+});
+
+test("tarik: gagal tertutup — login ditolak, bukan halaman laporan, baris kurang, tanpa kredensial", async () => {
+    const gagal = async (jawaban: (url: string) => Response, pola: RegExp, opsi = LOGIN) => {
+        const { fetchPalsu } = palsu(jawaban);
+        await assert.rejects(tarikLaporan(MINTA, { ...opsi, fetch: fetchPalsu }), (galat: unknown) => {
+            assert.ok(galat instanceof GalatDome);
+            assert.match(galat.message, pola);
+            assert.ok(!galat.message.includes("u:p") && !galat.message.includes(Buffer.from("u:p").toString("base64")));
+            return true;
+        });
+    };
+    await gagal(() => new Response("Unauthorized", { status: 401 }), /menolak login/);
+    await gagal(() => new Response("<html>Server error</html>"), /bukan halaman laporan/);
+    await gagal((url) => new Response(url.includes("/page/2") ? tabel([], 3) : halaman(tabel(SEMUA.slice(0, 2), 3))), /terkumpul 2/);
+    await gagal(() => new Response(halaman("")), /belum diatur/, { ...LOGIN, pass: "" });
+    await assert.rejects(tarikLaporan({ ...MINTA, dari: "27-11-2026" }, LOGIN), /Rentang tanggal/);
+});
+
+test("ringkas: kolom wajib hilang atau angka rusak menghentikan, bukan jadi nol", () => {
+    const hasil = bacaTabelLaporan(tabel(SEMUA));
+    assert.throws(() => ringkasSo({ ...hasil, kolom: hasil.kolom.filter((nama) => nama !== "Order amt") }), /Order amt/);
+    hasil.baris[0]["Order quantity"] = "1.234,5";
+    assert.throws(() => ringkasSo(hasil), /bukan angka/);
+});
+
+/* Robot mode baca (30 Nov 2026). Bentuk form meniru layar & JS Dome yang dibaca hari itu: radio kelas approve/reject/nothing,
+   input `<type>_<lineId>_quantities_<uomId>_quantity`, centang `salesOrderDeliveryMethods_<soId>_…`, `loadPlans[<lpId>]`. */
+test("robot: alamat tulis ditolak SEBELUM request — termasuk confirmPickList yang menulis lewat GET", async () => {
+    const { panggilan, fetchPalsu } = palsu(() => new Response("ok"));
+    for (const jalur of ["/warehouseOutbound/confirmPickList?create_date=x&confirm=1", "/warehouseOutbound/confirmPickSlip",
+        "/administrationSales/approveSO", "/administrationSales/allocateSO", "/accountsApproval/creditCheckUpdate",
+        "/warehouseOutbound/despatchLP", "/warehouseOutbound/pickReleaseLP", "/administrationSales/invoiceExport",
+        "/reports/reportListAjaxPager/../../administrationSales/approveSO", "/home/../administrationSales/approveSO",
+        "/reports/reportListAjaxPager/%2e%2e/%2e%2e/warehouseOutbound/confirmPickList",
+        "/reports/reportListAjaxPager/%2E%2E/%2E%2E/warehouseOutbound/confirmPickList/id/1"]) {
+        await assert.rejects(bacaDome(jalur, { ...LOGIN, fetch: fetchPalsu }), /bukan halaman baca/);
+    }
+    assert.equal(panggilan.length, 0);
+    assert.equal(await bacaDome("/warehouseOutbound/outDespatch?principal_id=1", { ...LOGIN, fetch: fetchPalsu }), "ok");
+});
+
+const form = (aksi: string, isi = "") => `<form method="post" action="/dome651.php/${aksi}">${isi}<input type="submit" name="process" value="Proses"></form>`;
+const radio = (so: number) => ["approve", "reject", "nothing"].map((k) => `<input type="radio" name="sales_orders_${so}" class="${k}" value="${k}">`).join("");
+const LAYAR: Record<string, string> = {
+    creditCheckView: form("accountsApproval/creditCheckUpdate", radio(240661) + radio(240662)),
+    soAllocate: form("administrationSales/allocateSO", ["77_quantities_3", "77_quantities_4", "78_quantities_3"]
+        .map((k) => `<input id="sales_order_items_${k}_quantity" name="x">`).join("")),
+    soApprove: form("administrationSales/approveSO"),
+    outLoadplan: form("warehouseOutbound/outLoadplan", `<input type="checkbox" class="checkbox" id="salesOrderDeliveryMethods_240661_1">`),
+    outPickrelease: form("warehouseOutbound/pickReleaseLP", `<input type="checkbox" name="loadPlans[21261]" value="21261">`),
+    outPicking: `${form("warehouseOutbound/confirmPickSlip")}<table><tr><th>Pick list #</th></tr></table>`,
+    outPickingConfirm: `${form("warehouseOutbound/confirmPickList")}<table><tr><th>Pick list #</th></tr><tr class="dataRowOdd"><td>PL-1</td></tr></table>`,
+    outDespatch: "<html>tata letak lain</html>",
+};
+
+test("robot: hitung antrean per langkah dari bentuk form Dome; tidak ada request di luar halaman baca", async () => {
+    const { panggilan, fetchPalsu } = palsu((url) => new Response(LAYAR[new URL(url).pathname.split("/").pop() ?? ""] ?? ""));
+    const hasil = await pantauDome({ ...LOGIN, fetch: fetchPalsu, simpan: false });
+    assert.deepEqual(hasil.langkah.map((satu) => [satu.kode, satu.menunggu]), [
+        ["kredit", 2], ["alokasi", 2], ["approve", 0], ["loadplan", 1], ["picklist", 1], ["pickslip", 0], ["picklist-ok", 1], ["despatch", null],
+    ]);
+    assert.match(hasil.langkah[7].galat ?? "", /despatchLP tidak ada/);
+    assert.equal(panggilan.length, 8);
+    assert.ok(panggilan.every((satu) => !/approveSO|allocateSO|creditCheckUpdate|confirmPick|despatchLP|pickReleaseLP|invoiceExport/.test(satu.url)));
+});
+
+test("robot: login ditolak menghentikan putaran, tujuh layar sisanya tidak dibuka", async () => {
+    const { panggilan, fetchPalsu } = palsu(() => new Response("Unauthorized", { status: 401 }));
+    const hasil = await pantauDome({ ...LOGIN, fetch: fetchPalsu, simpan: false });
+    assert.equal(panggilan.length, 1);
+    assert.deepEqual(hasil.langkah.map((satu) => [satu.kode, satu.menunggu]), [["kredit", null]]);
+    assert.match(hasil.langkah[0].galat ?? "", /menolak login/);
+});

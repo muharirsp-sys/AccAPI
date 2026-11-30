@@ -146,6 +146,8 @@ data/enigma/
 
 # Laporan Puratos: arsip 5 CSV per tanggal, log, dan config.json berisi password server Puratos (volume produksi)
 data/puratos/
+# Robot Heinz: akun Dome terenkripsi, potret antrean, dan halaman Dome contoh berisi data bisnis (volume produksi)
+data/dome-robot/
 # Bahan uji laporan Puratos (5 CSV contoh 02.11.2026) — *.gz di atas membuangnya
 !lib/puratos/contoh-*.json.gz
 

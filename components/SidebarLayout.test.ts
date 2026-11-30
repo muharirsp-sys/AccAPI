@@ -44,7 +44,8 @@ test("all existing modules appear exactly once across six groups", () => {
     // 32 sejak Laporan Sales (20 Okt 2026): 6 laporan padanan EskaLink, tiap tab dijaga kunci lamanya sendiri.
     // 33 sejak Pantau Pengajuan (3 Nov 2026): salesman melihat progres pengajuan OPC principalnya (off_program_control.pantau_sales).
     // 34 sejak Tagihan Kunjungan (16 Nov 2026): Incaso melihat toko dikunjungi tetapi tidak tertagih / tidak order.
-    assert.equal(items.length, 34);
+    // 35 sejak Robot Heinz (30 Nov 2026): akun Dome robot + antrean Dome yang dibaca robot (prefix /principal-order = order.view).
+    assert.equal(items.length, 35);
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "settings")?.items.find(item => item.href === "/data-principal")?.name, "Data Principal");
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "operations")?.items.find(item => item.href === "/supervisor-review")?.name, "Supervisor Review");
     assert.ok(items.some(item => item.href === "/pelunasan"));
