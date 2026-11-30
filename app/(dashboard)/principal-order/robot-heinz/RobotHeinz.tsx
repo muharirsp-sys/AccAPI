@@ -13,7 +13,7 @@ import { FormField, useLoad, type Load } from "@/components/fiori/interactive";
 
 type Langkah = { kode: string; judul: string; menunggu?: number | null; contoh?: string; galat?: string };
 type Data = {
-    akun: { user: string; diperbarui?: string; oleh?: string; sumber: "web" | "env" } | null;
+    akun: { user: string; userServer?: string | null; diperbarui?: string; oleh?: string; sumber: "web" | "env" } | null;
     terakhir: { waktu: string; langkah: Langkah[] } | null;
     riwayat: Array<Record<string, string | number | null>>;
     contoh: string[];
@@ -36,6 +36,8 @@ export default function RobotHeinz({ bolehUbah }: { bolehUbah: boolean }) {
     const [data, muatUlang] = useLoad(useCallback(muat, []));
     const [user, setUser] = useState("");
     const [pass, setPass] = useState("");
+    const [userServer, setUserServer] = useState("");
+    const [passServer, setPassServer] = useState("");
     const [sibuk, setSibuk] = useState<"akun" | "baca" | null>(null);
     const [pesan, setPesan] = useState<{ tone: "pos" | "neg"; teks: string } | null>(null);
 
@@ -45,11 +47,11 @@ export default function RobotHeinz({ bolehUbah }: { bolehUbah: boolean }) {
         try {
             const r = await fetch("/api/principal-order/dome/robot", {
                 method: "POST", headers: { "content-type": "application/json" },
-                body: JSON.stringify(aksi === "akun" ? { aksi, user, pass } : { aksi }),
+                body: JSON.stringify(aksi === "akun" ? { aksi, user, pass, userServer, passServer } : { aksi }),
             });
             const j = await r.json().catch(() => ({}));
             if (!r.ok || !j.ok) { setPesan({ tone: "neg", teks: j.error || `HTTP ${r.status}` }); return; }
-            if (aksi === "akun") { setPass(""); setUser(""); }
+            if (aksi === "akun") { setPass(""); setUser(""); setUserServer(""); setPassServer(""); }
             setPesan({ tone: "pos", teks: aksi === "akun" ? "Login Dome diterima dan disimpan terenkripsi." : "Antrean Dome sudah dibaca ulang." });
             muatUlang();
         } catch {
@@ -88,13 +90,22 @@ export default function RobotHeinz({ bolehUbah }: { bolehUbah: boolean }) {
                 <div className="fi-sect-in">
                     <KeyValues items={d?.akun ? [
                         ["User", <b key="u">{d.akun.user}</b>],
+                        ["Pintu server", d.akun.userServer ? <b key="s">{d.akun.userServer}</b> : "sama dengan user Dome"],
                         ["Disimpan", d.akun.sumber === "web" ? `${jam(d.akun.diperbarui)}${d.akun.oleh ? ` oleh ${d.akun.oleh}` : ""}` : "dari pengaturan server"],
                     ] : [["User", <span key="u" className="fi-subtle">belum diisi</span>]]} />
                     {bolehUbah && (
                         <form className="fi-kcards" style={{ marginTop: 12, alignItems: "end" }} onSubmit={(e) => { e.preventDefault(); void kirim("akun"); }}>
-                            <FormField label="User Dome" required>{(a) => <input {...a} className="fi-input" autoComplete="off" value={user} onChange={(e) => setUser(e.target.value)} />}</FormField>
+                            <FormField label="User Dome" required help="Login di halaman Dome (Username). Pakai akun khusus robot, bukan akun admin yang sedang dipakai.">
+                                {(a) => <input {...a} className="fi-input" autoComplete="off" value={user} onChange={(e) => setUser(e.target.value)} />}
+                            </FormField>
                             <FormField label="Password Dome" required help="Diuji ke Dome dulu; hanya login yang diterima Dome yang disimpan.">
                                 {(a) => <input {...a} className="fi-input" type="password" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} />}
+                            </FormField>
+                            <FormField label="User pintu server" help="Kotak login yang muncul dari peramban sebelum halaman Dome. Kosongkan bila sama dengan login Dome.">
+                                {(a) => <input {...a} className="fi-input" autoComplete="off" value={userServer} onChange={(e) => setUserServer(e.target.value)} />}
+                            </FormField>
+                            <FormField label="Password pintu server" help="Kosongkan bila sama dengan password Dome.">
+                                {(a) => <input {...a} className="fi-input" type="password" autoComplete="new-password" value={passServer} onChange={(e) => setPassServer(e.target.value)} />}
                             </FormField>
                             <Button type="submit" variant="primary" icon={<KeyRound className="fi-icon" aria-hidden />} busy={sibuk === "akun"}
                                 disabled={sibuk !== null || !user.trim() || !pass}>Simpan &amp; uji login</Button>

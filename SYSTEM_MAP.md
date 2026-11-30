@@ -402,8 +402,10 @@ UI: API Wrapper page (/api-wrapper)
 DOME (DMS Heinz, dome651.sites.lcalink.com) — ROBOT HEINZ MODE BACA (jalur penuh: docs/ROBOT_HEINZ_DOME.md):
   Semua request lewat lib/dome651 bacaDome(): GET ke daftar halaman BACA saja; alamat lain (confirmPickList yang menulis lewat GET,
      approveSO, allocateSO, creditCheckUpdate, pickReleaseLP, despatchLP, invoiceExport) ditolak sebelum request.
+  Dua lapis login: Basic Auth pintu server + form sfGuard POST /login (satu-satunya POST, di dalam bacaDome) -> cookie dome651_session
+     di memori proses.
   Akun: /principal-order/robot-heinz -> POST /api/principal-order/dome/robot {aksi:"akun"} (order.create) -> simpanAkunDome(): uji
-     GET /home, lalu data/dome-robot/akun.json (password AES-256-GCM, kunci = enkripsi token Accurate); cadangan env DOME651_USER/PASS.
+     GET /home harus memuat tautan logout, lalu data/dome-robot/akun.json (password AES-256-GCM, kunci = enkripsi token Accurate); cadangan env DOME651_USER/PASS.
   Pantau: cron VPS /api/cron/dome-pantau (CRON_SECRET; saklar DOME_ROBOT=mati) | POST {aksi:"baca"} -> pantauDome(): 8 layar
      (kredit, alokasi, approve, load plan, pick list, pick slip, konfirmasi pick list, despatch) -> jumlah menunggu ->
      data/dome-robot/terakhir.json + riwayat.jsonl + contoh/<langkah>_<waktu>.html (maks 3, saat ada antrean). GET (order.view) = layar.
