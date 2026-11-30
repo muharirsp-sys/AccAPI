@@ -108,8 +108,9 @@ export async function simpanAkunDome(user: string, pass: string, oleh: string, o
  * Satu-satunya pintu ke Dome: GET ke halaman di daftar ini saja. Alamat lain ditolak SEBELUM request — termasuk
  * confirmPickList/confirmPickSlip yang di Dome menulis lewat GET, dan semua tujuan form tulis (creditCheckUpdate, allocateSO,
  * approveSO, pickReleaseLP, despatchLP, invoiceExport). Langkah tulis nanti punya pintunya sendiri, bukan pelonggaran daftar ini.
+ * Tanpa `%` dan `.` di jalur pager: `%2e%2e` dibaca URL sebagai `..` dan akan melompat ke confirmPickList (temuan tinjauan 30 Nov).
  */
-const BACA = /^\/(home|reports\/(reportView|reportListAjaxPager\/[\w%/-]*)|administrationSales\/(soAllocate|soApprove|soList|soView\/id\/\d+|invoiceExportForm)|accountsApproval\/creditCheckView|warehouseOutbound\/(outLoadplan|outPickrelease|outPicking|outPickingConfirm|outDespatch|outList|lpView\/id\/\d+))$/;
+const BACA = /^\/(home|reports\/(reportView|reportListAjaxPager\/[\w/-]*)|administrationSales\/(soAllocate|soApprove|soList|soView\/id\/\d+|invoiceExportForm)|accountsApproval\/creditCheckView|warehouseOutbound\/(outLoadplan|outPickrelease|outPicking|outPickingConfirm|outDespatch|outList|lpView\/id\/\d+))$/;
 
 export async function bacaDome(jalur: string, opsi: Opsi = {}): Promise<string> {
     const alamat = jalur.split("?")[0];

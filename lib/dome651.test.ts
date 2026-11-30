@@ -96,7 +96,9 @@ test("robot: alamat tulis ditolak SEBELUM request — termasuk confirmPickList y
     for (const jalur of ["/warehouseOutbound/confirmPickList?create_date=x&confirm=1", "/warehouseOutbound/confirmPickSlip",
         "/administrationSales/approveSO", "/administrationSales/allocateSO", "/accountsApproval/creditCheckUpdate",
         "/warehouseOutbound/despatchLP", "/warehouseOutbound/pickReleaseLP", "/administrationSales/invoiceExport",
-        "/reports/reportListAjaxPager/../../administrationSales/approveSO", "/home/../administrationSales/approveSO"]) {
+        "/reports/reportListAjaxPager/../../administrationSales/approveSO", "/home/../administrationSales/approveSO",
+        "/reports/reportListAjaxPager/%2e%2e/%2e%2e/warehouseOutbound/confirmPickList",
+        "/reports/reportListAjaxPager/%2E%2E/%2E%2E/warehouseOutbound/confirmPickList/id/1"]) {
         await assert.rejects(bacaDome(jalur, { ...LOGIN, fetch: fetchPalsu }), /bukan halaman baca/);
     }
     assert.equal(panggilan.length, 0);
