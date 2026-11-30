@@ -3,7 +3,9 @@
  *   Retur manual / Dilewati, izin baris ganda/mirip (hanya Finance, dialog alasan ≥ 15, tercatat per baris di server saat kunci), dialog
  *   Kirim (database, jenis, baris & paket, nilai, ditahan, retur manual), kunci tulis saat sesi/database tidak cocok; galat lock dipetakan
  *   menurut `GalatKirim.code`. Hasil: per baris (dengan paket) Terposting / Gagal / Tidak pasti / Ditahan / Dilewati, Excel atas permintaan,
- *   Selesaikan (./Selesaikan: pencarian server dulu, lalu keputusan tercatat) memperbarui baris.
+ *   Selesaikan (./Selesaikan: pencarian server dulu, lalu keputusan tercatat) memperbarui baris. Laporan (pemilik 30 Nov 2026): Hasil memuat
+ *   daftar Belum selesai (baris berkas belum tercatat di Accurate) dan Tanggal tidak sesuai (diinput sales/admin bertanggal lain dari berkas;
+ *   juga di Tinjau), keduanya ikut sheet Excel laporan.
  * Caller: Pelunasan.tsx.
  * Dependensi: lib/pelunasan/kirim (orkestrasi lock → paket 40 → laporan → complete, S6e-2a), lib/pelunasan/pratinjau-ganda (petunjuk riwayat),
  *   lib/pelunasan-wizard, ./bersama, ./Selesaikan, components/fiori, lib/tampil (KOSONG). Kontrak: docs/handover/S6e2-KONTRAK-API.md.
@@ -24,9 +26,11 @@ import { buildSalesReceiptIdempotencyPayload } from "@/lib/sales-receipt-fingerp
 import { memuatPlaceholderAkun } from "@/lib/sales-receipt-upload";
 import { rupiah } from "@/lib/promo-ui";
 import {
-    KODE_DISELESAIKAN, LABEL_ALASAN, LABEL_DILEWATI, LABEL_HASIL, barisLaporanHasil, barisLaporanTakTerkirim, butuhTakeover, fakturDari, hitungHasil, nilaiUang, nomorTerposting, paketDari, rencanaKirim,
-    ringkasKelompok, terapkanPenyelesaian, type BarisKelompok, type BarisUnggah, type Penyelesaian,
+    KODE_DISELESAIKAN, LABEL_ALASAN, LABEL_DILEWATI, LABEL_HASIL, barisLaporanHasil, barisLaporanTakTerkirim, butuhTakeover, daftarBelumSelesai, daftarTanggalBeda,
+    excelBelumSelesai, excelTanggalBeda, fakturDari, hitungHasil, nilaiUang, nomorTerposting, paketDari, rencanaKirim, ringkasKelompok, terapkanHasilUnggah,
+    terapkanPenyelesaian, type BarisBelum, type BarisKelompok, type BarisTanggal, type BarisUnggah, type Penyelesaian,
 } from "@/lib/pelunasan-wizard";
+import type { TanggalBeda } from "@/lib/pelunasan/alokasi";
 import { waktuWita } from "@/app/(dashboard)/principal-order/bersama";
 import { ALASAN, bacaSesi, namaDatabase, postJson, tanggalTampil, unduhExcel, type Sesi } from "./bersama";
 import { SelesaikanDialog } from "./Selesaikan";
@@ -35,6 +39,8 @@ import { KOSONG } from "@/lib/tampil";
 export type Tinjauan = {
     payload: Bebas[]; manualRows: Bebas[]; review: DuplicateReviewEntry[]; peringatan: string[];
     dibaca: number; dilewati: Array<{ row: number; reason: string; invoiceNo?: string; detail?: string }>;
+    /** Baris yang sudah diinput sales/admin dengan tanggal pelunasan Accurate ≠ tanggal berkas (laporan saja). */
+    tanggalBeda: TanggalBeda[];
     /** Database yang dipakai pratinjau = database yang ditampilkan di dialog dan dikirim sebagai expectedDatabaseId. */
     databaseId: string; databaseAlias: string | null; tanggal: string; namaBerkas: string;
     /** Penanda pratinjau (Date.now()): pratinjau ulang = pilihan izin lama dibuang. */
@@ -81,6 +87,34 @@ function galatKunci(e: GalatKirim): { pesan: string; sesi?: boolean; basi?: stri
     }
 }
 
+/** Laporan "Tanggal tidak sesuai" (Tinjau + Hasil): sudah diinput sales/admin, tanggal pelunasan di Accurate ≠ tanggal berkas. */
+function TabelTanggal({ rows }: { rows: BarisTanggal[] }) {
+    const kolom: Column<BarisTanggal>[] = [
+        { key: "faktur", header: "Faktur / outlet", cell: (r) => <><b className="fi-mono">{r.faktur}</b><span className="fi-codes">{r.outlet} · baris {r.baris}</span></> },
+        { key: "seharusnya", header: "Seharusnya", cell: (r) => <span className="fi-tnum">{r.seharusnya}</span> },
+        { key: "accurate", header: "Di Accurate", cell: (r) => <StatusBadge tone="warn">{r.diAccurate}</StatusBadge> },
+        { key: "nilai", header: "Nilai berkas", align: "end", secondary: true, cell: (r) => <span className="fi-tnum">{rupiah(r.nilai)}</span> },
+        { key: "ket", header: "Keterangan", secondary: true, cell: (r) => <span className="fi-small">{r.keterangan}</span> },
+    ];
+    return <ResponsiveTable<BarisTanggal> title="Tanggal tidak sesuai" count={rows.length} columns={kolom} rows={rows} rowKey={(r) => String(r.baris)}
+        empty={{ title: "Semua tanggal sesuai", message: "Pelunasan yang diinput sales/admin bertanggal sama dengan berkas." }}
+        mobileItem={(r) => <ListItem doc={r.faktur} amount={rupiah(r.nilai)} title={`${r.outlet} · baris ${r.baris}`} meta={`Seharusnya ${r.seharusnya} · di Accurate ${r.diAccurate}`} />} />;
+}
+
+/** Laporan "Belum selesai" (Hasil): baris berkas yang belum tercatat di Accurate sesudah Kirim. */
+function TabelBelum({ rows }: { rows: BarisBelum[] }) {
+    const kolom: Column<BarisBelum>[] = [
+        { key: "faktur", header: "Faktur / outlet", cell: (r) => <><b className="fi-mono">{r.faktur || KOSONG}</b><span className="fi-codes">{r.outlet || KOSONG} · baris {r.baris}</span></> },
+        { key: "status", header: "Status", cell: (r) => <StatusBadge tone="warn">{r.status}</StatusBadge> },
+        { key: "nilai", header: "Nilai berkas", align: "end", secondary: true, cell: (r) => <span className="fi-tnum">{rupiah(r.nilai)}</span> },
+        { key: "ket", header: "Keterangan", secondary: true, cell: (r) => <span className="fi-small">{r.keterangan}</span> },
+    ];
+    return <ResponsiveTable<BarisBelum> title="Belum selesai" count={rows.length} columns={kolom} rows={rows} rowKey={(r) => String(r.baris)}
+        empty={{ title: "Semua baris selesai", message: "Setiap baris berkas sudah terposting atau sudah diinput sales/admin di Accurate." }}
+        mobileItem={(r) => <ListItem doc={r.faktur || KOSONG} amount={rupiah(r.nilai)} title={`${r.outlet || KOSONG} · baris ${r.baris}`} meta={r.keterangan}
+            badge={<StatusBadge tone="warn">{r.status}</StatusBadge>} />} />;
+}
+
 /** Halaman Sesi Accurate (S7-sesi) terbuka bagi pemegang pelunasan.kirim — gerbang halaman ini. */
 function SesiLink() {
     return <a href="/sesi-accurate?returnTo=/pelunasan" target="_blank" rel="noopener">Masuk ke Accurate di halaman Sesi Accurate <ExternalLink className="fi-icon" aria-hidden style={{ display: "inline", verticalAlign: "-3px" }} /></a>;
@@ -109,6 +143,7 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
     // Baris tanpa Saldo (Format Pelunasan lama) dikirim TANPA cek "sudah di Accurate" (lib/pelunasan/alokasi.ts 1a): tandai, jangan diam.
     const tanpaSaldo = t.jejak.baris.filter((b) => b.faktur && b.saldo === null && b.status === "diproses");
     const ganda = t.review.filter((r) => !r.recommended);
+    const tanggalBeda = useMemo(() => daftarTanggalBeda(t.tanggalBeda, t.jejak.baris, t.tanggal), [t]);
     const nKirim = rencana.kirim.length;
     const nPaket = Math.ceil(nKirim / UKURAN_PAKET);
     const uang = nilaiUang(rencana.kirim);
@@ -244,7 +279,8 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
                 <div className="fi-kc"><span>Dibaca</span><b>{t.dibaca}</b><small>baris berkas</small></div>
                 <div className="fi-kc" data-tone="pos"><span>Siap kirim</span><b>{nKirim}</b><small>{rupiah(uang)}</small></div>
                 <div className="fi-kc" data-tone={rencana.ditahan.length ? "warn" : undefined}><span>Potensi ganda</span><b>{ganda.length}</b><small>{rencana.ditahan.length} ditahan{rencana.izin.length ? ` · ${rencana.izin.length} diizinkan` : ""}</small></div>
-                <div className="fi-kc"><span>Sudah di Accurate</span><b>{sudahDiAccurate.length}</b><small>diinput sales/admin, tidak dikirim</small></div>
+                <div className="fi-kc" data-tone={tanggalBeda.length ? "warn" : undefined}><span>Sudah di Accurate</span><b>{sudahDiAccurate.length}</b>
+                    <small>diinput sales/admin, tidak dikirim{tanggalBeda.length ? ` · ${tanggalBeda.length} tanggal tidak sesuai` : ""}</small></div>
                 <div className="fi-kc" data-tone={perluCek.length ? "warn" : undefined}><span>Perlu cek</span><b>{perluCek.length}</b><small>sisa piutang berbeda</small></div>
                 <div className="fi-kc"><span>Retur manual</span><b>{t.manualRows.length}</b><small>dipisah ke Excel</small></div>
                 <div className="fi-kc" data-tone={dilewatiLain.length ? "warn" : undefined}><span>Dilewati</span><b>{dilewatiLain.length}</b><small>saat dibaca</small></div>
@@ -262,6 +298,17 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
                         <Button icon={<Download className="fi-icon" aria-hidden />}
                             onClick={() => void unduhExcel(perluCek.map((d) => ({ "Baris": d.row, "No. Nota": d.invoiceNo ?? "", "Keterangan": d.detail ?? "" })), "Perlu Cek", "Pelunasan_Perlu_Cek")}>
                             {perluCek.length} baris perlu cek (Excel)
+                        </Button>
+                    </div>
+                </Section>
+            )}
+
+            {tanggalBeda.length > 0 && (
+                <Section title="Tanggal pelunasan tidak sesuai" subtitle={`sudah diinput sales/admin, tetapi bertanggal lain dari berkas (${tanggalTampil(t.tanggal)}) · tidak dikirim, tidak diubah`}>
+                    <TabelTanggal rows={tanggalBeda} />
+                    <div className="fi-sect-in">
+                        <Button icon={<Download className="fi-icon" aria-hidden />} onClick={() => void unduhExcel(excelTanggalBeda(tanggalBeda), "Tanggal Tidak Sesuai", "Pelunasan_Tanggal_Tidak_Sesuai")}>
+                            {tanggalBeda.length} baris tanggal tidak sesuai (Excel)
                         </Button>
                     </div>
                 </Section>
@@ -389,6 +436,10 @@ export function LangkahHasil({ tinjauan: t, hasil, izin, onBaru }: { tinjauan: T
     const kodeSesi = ditolakSesi[0]?.code;
     const raguDb = efektif.filter((r) => r.outcome === "tidak_pasti" && r.code === "database_changed");
     const paketRagu = paketDari(efektif, "tidak_pasti");
+    // Laporan sesudah Kirim (pemilik 30 Nov 2026). Baris tanpa hasil server = Tidak pasti (sama dengan tabel hasil), bukan "tanpa pelunasan".
+    const sesudah = terapkanHasilUnggah(t.jejak.baris, baris.map((b) => b.h ?? { index: b.i, outcome: "tidak_pasti" as const }), hasil.kirim, hasil.ditahan);
+    const belum = daftarBelumSelesai(sesudah, t.dilewati, t.manualRows);
+    const tanggalBeda = daftarTanggalBeda(t.tanggalBeda, t.jejak.baris, t.tanggal);
 
     const tombol = (b: BarisTampil) => perluSelesai(b.h)
         ? <Button variant="tertiary" icon={<Search className="fi-icon" aria-hidden />} aria-label={`Selesaikan ${faktur(b.row)}…`} disabled={!izin.selesaikan}
@@ -435,7 +486,17 @@ export function LangkahHasil({ tinjauan: t, hasil, izin, onBaru }: { tinjauan: T
                 <div className="fi-kc" data-tone={n.tidak_pasti ? "warn" : undefined}><span>Tidak pasti</span><b>{n.tidak_pasti}</b><small>diselesaikan Finance</small></div>
                 <div className="fi-kc" data-tone={n.ditahan ? "warn" : undefined}><span>Ditahan</span><b>{n.ditahan}</b><small>mirip riwayat · menunggu Finance</small></div>
                 <div className="fi-kc"><span>Dilewati</span><b>{hasil.ditahan.length + t.dilewati.length}</b><small>{hasil.ditahan.length} ganda · {t.dilewati.length} saat dibaca · {t.manualRows.length} retur manual</small></div>
+                <div className="fi-kc" data-tone={belum.length ? "warn" : "pos"}><span>Belum selesai</span><b>{belum.length}</b><small>baris berkas belum tercatat di Accurate</small></div>
+                <div className="fi-kc" data-tone={tanggalBeda.length ? "warn" : undefined}><span>Tanggal tidak sesuai</span><b>{tanggalBeda.length}</b><small>diinput sales/admin</small></div>
             </div>
+
+            <Section title="Belum selesai" subtitle="baris berkas yang belum tercatat di Accurate · ikut di Laporan (Excel), sheet Belum Selesai">
+                <TabelBelum rows={belum} />
+            </Section>
+
+            <Section title="Tanggal pelunasan tidak sesuai" subtitle={`sudah diinput sales/admin, bertanggal lain dari berkas (${tanggalTampil(t.tanggal)}) · sheet Tanggal Tidak Sesuai`}>
+                <TabelTanggal rows={tanggalBeda} />
+            </Section>
 
             <Section title="Hasil per baris" subtitle="yang perlu perhatian di atas">
                 <ResponsiveTable<BarisTampil> title="Hasil per baris" count={urut.length} columns={kolom} rows={urut} rowKey={(b) => String(b.i)}
@@ -449,7 +510,9 @@ export function LangkahHasil({ tinjauan: t, hasil, izin, onBaru }: { tinjauan: T
                 <Button icon={<Download className="fi-icon" aria-hidden />} onClick={() => void unduhExcel([
                     ...barisLaporanHasil(hasil.kirim, efektif, hasil.ditahan),
                     ...barisLaporanTakTerkirim(t.dilewati, t.manualRows),
-                ], "Hasil Pelunasan", "Hasil_Pelunasan")}>Laporan per baris (Excel)</Button>
+                ], "Hasil Pelunasan", "Hasil_Pelunasan", [["Belum Selesai", excelBelumSelesai(belum)], ["Tanggal Tidak Sesuai", excelTanggalBeda(tanggalBeda)]])}>
+                    Laporan per baris (Excel)
+                </Button>
                 <Button variant="primary" onClick={onBaru}>Mulai pelunasan baru</Button>
             </FooterToolbar>
 

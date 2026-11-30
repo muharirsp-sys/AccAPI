@@ -11,7 +11,7 @@
 import { getTextVal, getVal, type Bebas } from "./sel.ts";
 import { buildReturLookupKey, cariRetur, isAyatSilangReference, type AccurateFetch, type KueriRetur } from "./retur.ts";
 import { cariFaktur } from "./cari-faktur.ts";
-import { alokasikan, type BarisDilewati, type PetaAkun } from "./alokasi.ts";
+import { alokasikan, type BarisDilewati, type PetaAkun, type TanggalBeda } from "./alokasi.ts";
 import { finalisasiPayload, pesanPeringatanRetur, susunBarisManual } from "./payload.ts";
 
 export type JenisLapor = "loading" | "success" | "warning" | "error";
@@ -146,8 +146,11 @@ export type OpsiPelunasan = {
  * Pemanggil memastikan `deteksiFormatPelunasan(rows)` true. Baris masukan disalin dangkal (tidak dimutasi).
  * `manualRows` = baris laporan retur/pot.lain yang belum ketemu (null bila tidak ada) — pemanggil yang mengunduh.
  * `counts` (S6e-2 butir 9) = baris data dibaca + yang dilewati beserta alasannya (langkah Tinjau); payload/manualRows tidak berubah.
+ * `counts.tanggalBeda` = baris yang sudah diinput sales/admin dengan tanggal pelunasan Accurate ≠ tanggal berkas (laporan, tidak dikirim).
  */
-export async function parsePelunasan(rows: Bebas[], opsi: OpsiPelunasan): Promise<{ payload: Bebas[]; manualRows: Bebas[] | null; counts: { read: number; skipped: BarisDilewati[] } }> {
+export async function parsePelunasan(rows: Bebas[], opsi: OpsiPelunasan): Promise<{
+    payload: Bebas[]; manualRows: Bebas[] | null; counts: { read: number; skipped: BarisDilewati[]; tanggalBeda: TanggalBeda[] };
+}> {
     const { trxDate, isKeySaved, accurateFetch } = opsi;
     const lapor: Lapor = opsi.lapor ?? (() => {});
     const cleanedData = rows.map((r) => ({ ...r }));
@@ -187,7 +190,7 @@ export async function parsePelunasan(rows: Bebas[], opsi: OpsiPelunasan): Promis
         ({ invoiceBranchMap, invoiceLookupDebugMap } = await cariFaktur(invoiceNos, accurateFetch));
     }
 
-    const { groupedMap, ayatSilangDocs, unresolvedReturWarnings, dilewati, trxTakCocok, hanyaReturBaris, returIkutAccurate } = alokasikan(cleanedData, {
+    const { groupedMap, ayatSilangDocs, unresolvedReturWarnings, dilewati, trxTakCocok, hanyaReturBaris, returIkutAccurate, tanggalBeda } = alokasikan(cleanedData, {
         trxDate, peta: opsi.peta, returMap, invoiceBranchMap, invoiceLookupDebugMap,
     });
     const perluCek = dilewati.filter((d) => d.reason === "PERLU_CEK" && d.invoiceNo);
@@ -220,5 +223,5 @@ export async function parsePelunasan(rows: Bebas[], opsi: OpsiPelunasan): Promis
     }
 
     lapor("success", `Format Pelunasan dikonversi menjadi ${payload.length} Sales Receipt.`, { id: "parse" });
-    return { payload, manualRows, counts: { read: cleanedData.length, skipped: dilewati } };
+    return { payload, manualRows, counts: { read: cleanedData.length, skipped: dilewati, tanggalBeda } };
 }
