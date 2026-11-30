@@ -6,6 +6,7 @@
  * Caller: app/(dashboard)/antrean-faktur/page.tsx (permKeys dari server).
  * Dependensi: GET /api/invoice-outbox; ./Dialog (semua aksi tulis), ./VerifikasiBalik, ./bersama; components/fiori/*;
  *   lib/rekapan-nota/ui (ambil); lib/tampil (KOSONG, tanggalWita, waktuWita).
+ *   Kolom Overdue NPL: GET /api/invoice-outbox/overdue-npl per pelanggan -KN yang Ditolak batas piutang (baca saja, satu per satu).
  * Main Functions: AntreanFaktur.
  * Side Effects: HTTP baca; aksi tulis hanya lewat dialog di ./Dialog.
  *
@@ -15,7 +16,7 @@
  */
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { History, RefreshCw, Send, Trash2 } from "lucide-react";
 import {
@@ -37,6 +38,25 @@ type DialogAktif = { jenis: "kirim" } | { jenis: "selesai" | "antreUlang" | "bua
 type Kiriman = { hasil: HasilKirim; urutan: OrderPratinjau[]; tanggal: string; jam: string };
 
 const MAKS_KIRIM = 50;
+
+/** Jawaban /api/invoice-outbox/overdue-npl: nota yang sudah mencapai batas hari, dipilah menurut isinya. */
+type JenisNota = "npl" | "campur" | "biasa";
+type OverdueNpl = {
+    outletHitlist: boolean; batasHari: number | null; ringkas: JenisNota | "tidak_lewat";
+    nota: { nomor: string; umur: number; sisa: number; jenis: JenisNota; bukan: string[] }[];
+};
+const RINGKAS_NPL: Record<OverdueNpl["ringkas"], { tone: Tone; label: string }> = {
+    npl: { tone: "pos", label: "Overdue NPL murni" },
+    campur: { tone: "warn", label: "Overdue NPL + item di luar NPL" },
+    biasa: { tone: "neg", label: "Overdue bukan NPL" },
+    tidak_lewat: { tone: "neu", label: "Tidak ada nota lewat batas hari" },
+};
+const JENIS_NOTA: Record<JenisNota, string> = { npl: "NPL", campur: "NPL + di luar NPL", biasa: "bukan NPL" };
+/** Baris yang diperiksa: pelanggan Kino yang Ditolak Accurate karena batas piutang (hari dan/atau nominal). */
+const perluCekNpl = (r: Row) => r.state === "rejected" && /-KN$/i.test(r.customerNo) && /melewati batas piutang/i.test(r.lastError ?? "");
+/** Diperiksa ulang bila barisnya berubah (Antre ulang + Kirim lagi = updatedAt baru). */
+const kunciNpl = (r: Row) => `${r.customerNo}|${r.updatedAt}`;
+const rp = (n: number) => `Rp${Math.round(n).toLocaleString("id-ID")}`;
 /** "2 jam" / "90 menit" dari ambang eskalasi server; sebelum antrean terbaca: "batas". */
 const ambang = (menit: number | undefined) => (menit === undefined ? "batas" : menit % 60 === 0 ? `${menit / 60} jam` : `${menit} menit`);
 
@@ -132,6 +152,43 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
     const muatSemua = () => { muatUlang(); muatVerif(); };
 
     const data = list.data;
+    const [cekNpl, setCekNpl] = useState<Record<string, Load<OverdueNpl>>>({});
+    const dimulaiNpl = useRef(new Set<string>());
+    // ponytail: satu pelanggan per permintaan, berurutan, sekali per kunci per kunjungan halaman (~5 baca Accurate per pelanggan,
+    // dijeda pembaca server). Ratusan baris Ditolak = sapuan panjang; bila itu terjadi, batasi ke baris yang terlihat.
+    useEffect(() => {
+        const antri = [...new Map((data?.rows ?? []).filter(perluCekNpl).map((r) => [kunciNpl(r), r.customerNo])).entries()];
+        let batal = false;
+        void (async () => {
+            for (const [kunci, no] of antri) {
+                if (batal) return;
+                if (dimulaiNpl.current.has(kunci)) continue;
+                dimulaiNpl.current.add(kunci);
+                setCekNpl((x) => ({ ...x, [kunci]: { status: "memuat" } }));
+                const hasil = await ambil<OverdueNpl>(`/api/invoice-outbox/overdue-npl?customerNo=${encodeURIComponent(no)}`, undefined, 90_000);
+                if (hasil.status === "galat") dimulaiNpl.current.delete(kunci); // Muat ulang mencoba lagi yang gagal
+                setCekNpl((x) => ({ ...x, [kunci]: hasil }));
+            }
+        })();
+        return () => { batal = true; };
+    }, [data]);
+    const selNpl = (r: Row) => {
+        if (!perluCekNpl(r)) return KOSONG;
+        const c = cekNpl[kunciNpl(r)];
+        if (!c || c.status === "memuat") return <span className="fi-small fi-subtle">{c ? "Memeriksa nota…" : "Menunggu giliran…"}</span>;
+        if (c.status === "galat" || !c.data) return <span className="fi-small fi-why">Tidak terbaca: {c.error}</span>;
+        const d = c.data;
+        return <>
+            <StatusBadge tone={RINGKAS_NPL[d.ringkas].tone}>{RINGKAS_NPL[d.ringkas].label}</StatusBadge>
+            {d.nota.map((n) => (
+                <span key={n.nomor} className="fi-sub">
+                    {n.nomor} · {n.umur} hr · {rp(n.sisa)} · {JENIS_NOTA[n.jenis]}{n.bukan.length ? `: ${n.bukan.join(", ")}` : ""}
+                </span>
+            ))}
+            {d.ringkas === "tidak_lewat" && <span className="fi-sub">{d.batasHari === null ? "batas hari tidak tercentang" : `batas ${d.batasHari} hari`}; tolakan dari limit nominal</span>}
+            {!d.outletHitlist && <span className="fi-sub fi-why">outlet bukan hit list: pengecualian NPL tidak berlaku</span>}
+        </>;
+    };
     const terkunci = kunci !== null && (list.status !== "siap" || data === kunci.data);
     const segar = list.status === "siap" && !terkunci;
     const ringkas = data?.summary ?? {};
@@ -196,6 +253,7 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
             {r.attempts > 0 && <span className="fi-sub">dicoba {r.attempts}×</span>}
         </> },
         { key: "jawaban", header: "Jawaban Accurate", secondary: true, cell: (r) => <span className="fi-small">{kalimatAccurate(r.lastError) || KOSONG}</span> },
+        { key: "npl", header: "Overdue NPL", secondary: true, cell: selNpl },
         { key: "aksi", header: "Tindakan", align: "end", cell: aksiBaris },
     ];
     const kolomBatch: Column<Batch>[] = [
@@ -302,6 +360,7 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
                         <ListItem doc={nomorSo(r)} amount={r.state === "posted" ? undefined : usia(r.ageMinutes)} title={r.outlet || r.customerNo}
                             meta={`${principalDari(r.orderId)} · ${tanggalWita(r.orderDate)}${r.overdue ? ` · ${lewat}` : ""}${r.lastError ? ` · ${kalimatAccurate(r.lastError)}` : ""}`}
                             badge={badge(r)} />
+                        {perluCekNpl(r) && <div style={{ padding: "0 14px 6px" }}>{selNpl(r)}</div>}
                         <div style={{ padding: "0 14px 10px" }}>{aksiBaris(r)}</div>
                     </div>
                 )} />

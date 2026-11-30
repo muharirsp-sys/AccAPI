@@ -8,7 +8,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 import { db } from "./db.ts";
 import {
-    GT_HITLIST_OUTLET, GT_HITLIST_SKU, MAKS_PERIKSA_PER_KIRIM, isiHitlist, lolosBatasPiutang, notaGtHitlist, pelangganHitlist, putuskan,
+    GT_HITLIST_OUTLET, GT_HITLIST_SKU, MAKS_PERIKSA_PER_KIRIM, isiHitlist, lolosBatasPiutang, notaGtHitlist, overdueNpl, pelangganHitlist, putuskan,
     tolakBatas, type Beban, type DepsLolos, type NotaBelumLunas, type PelangganBatas, type TolakBatas,
 } from "./gt-hitlist-npl.ts";
 import { jawabanCron, sendQueuedInvoices, type SenderDeps } from "./invoice-sender.ts";
@@ -462,4 +462,21 @@ test("kirim: saklar GT_HITLIST_LOLOS=mati -> perilaku lama", async (t) => {
     assert.equal(a.fakturDikirim.length, 1);
     assert.equal(a.simpanPelanggan.length, 0);
     assert.equal(hasil.rejected, 1);
+});
+
+test("overdueNpl: nota overdue dipilah NPL / campur / biasa (kasus 30 Nov 2026: pasta gigi B&B di nota NPL)", () => {
+    const r = (nomor: string, tanggal: string, npl: number, bukan: string[]) => ({ nomor, tanggal, sisa: 50_000, hitlist: npl > 0 && !bukan.length, npl, bukan });
+    const nota = [
+        r("INV/2610/KN01184", "2026-10-26", 4, ["KNF B&B TOOTH PASTE WONDER SMILE 45GR X 48 TUBE"]), // MAMA BABY SHOP: campur
+        r("INV/NPL", "2026-10-01", 3, []),
+        r("INV/BARU", "2026-11-25", 0, ["ELLIPS"]), // belum 28 hari: bukan overdue
+    ];
+    const hasil = overdueNpl({ umurAktif: true, umur: 28 }, nota, "2026-11-30");
+    assert.equal(hasil.ringkas, "campur");
+    assert.deepEqual(hasil.nota.map((n) => [n.nomor, n.umur, n.jenis]), [["INV/2610/KN01184", 35, "campur"], ["INV/NPL", 60, "npl"]]);
+    assert.equal(overdueNpl({ umurAktif: true, umur: 28 }, [...nota, r("INV/LAMA", "2026-10-02", 0, ["X"])], "2026-11-30").ringkas, "biasa");
+    assert.equal(overdueNpl({ umurAktif: true, umur: 28 }, [nota[1]], "2026-11-30").ringkas, "npl");
+    // 28 hari tepat = sudah overdue (ukuran putuskan); batas hari tidak tercentang = tidak ada yang overdue.
+    assert.equal(overdueNpl({ umurAktif: true, umur: 28 }, [r("INV/T", "2026-11-02", 0, ["X"])], "2026-11-30").ringkas, "biasa");
+    assert.equal(overdueNpl({ umurAktif: false, umur: 28 }, nota, "2026-11-30").ringkas, "tidak_lewat");
 });

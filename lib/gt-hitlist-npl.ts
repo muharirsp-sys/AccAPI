@@ -282,13 +282,15 @@ export type PelangganBatas = {
 };
 /** Nota belum lunas pelanggan: tanggal yyyy-MM-dd, sisa = primeOwing (termasuk PPN), hitlist = semua barisnya SKU hit list. */
 export type NotaBelumLunas = { nomor: string; tanggal: string; sisa: number; hitlist: boolean };
+/** Nota belum lunas + isinya (pembaca Accurate): `npl` = banyak baris SKU hit list, `bukan` = nama barang baris di luar SKU hit list. */
+export type NotaRinci = NotaBelumLunas & { npl: number; bukan: string[] };
 /** Beban piutang pelanggan: nota belum lunas + total pesanan penjualan Accurate yang belum ditutup (dihitung penuh, semuanya bukan hit list). */
 export type Beban = { nota: NotaBelumLunas[]; pesanan: number };
 export type Order = { customerNo: string; hitlist: boolean; total: number };
 export type Keputusan = { boleh: boolean; alasan: string; lepas: TolakBatas };
 
 const rupiah = (n: number) => `Rp ${Math.round(n).toLocaleString("id-ID")}`;
-const umurHari = (tanggal: string, hariIni: string) => Math.floor((Date.parse(`${hariIni}T00:00:00Z`) - Date.parse(`${tanggal}T00:00:00Z`)) / 86_400_000);
+export const umurHari = (tanggal: string, hariIni: string) => Math.floor((Date.parse(`${hariIni}T00:00:00Z`) - Date.parse(`${tanggal}T00:00:00Z`)) / 86_400_000);
 
 /**
  * Toko hold OD (limit Rp 1 / 1 hari + catatan baku "Hold - Toko Ini Sementara Di Tutup ..."): tetap ditahan, order NPL juga.
@@ -333,6 +335,23 @@ export function putuskan(p: PelangganBatas, beban: Beban, order: Order, tolak: T
         + ` (nota bukan hit list; ${hl.length} nota hit list belum lunas ${rupiah(hl.reduce((s, n) => s + n.sisa, 0))} tidak dihitung)` };
 }
 
+/** Isi nota: semua baris SKU hit list / ada baris hit list dan baris lain / tanpa baris hit list. */
+export type JenisNota = "npl" | "campur" | "biasa";
+export const jenisNota = (n: Pick<NotaRinci, "npl" | "bukan">): JenisNota => (n.npl === 0 ? "biasa" : n.bukan.length ? "campur" : "npl");
+
+/**
+ * Kolom "Overdue NPL" Antrean Faktur (owner 30 Nov 2026: "Overdue NPL atau tidak, atau yang overdue ada item tidak sesuai kategori NPL").
+ * Overdue = sudah mencapai batas hari (>= N, ukuran yang SAMA dengan `putuskan`); batas hari tidak tercentang = tidak ada yang overdue.
+ * `ringkas` = jenis terburuk: satu nota biasa sudah cukup menahan order biasa; campur juga menahan (nota hit list = SEMUA baris SKU hit list).
+ */
+export function overdueNpl(p: Pick<PelangganBatas, "umurAktif" | "umur">, nota: readonly NotaRinci[], hariIni: string) {
+    const lewat = p.umurAktif ? nota.filter((n) => !(umurHari(n.tanggal, hariIni) < (p.umur ?? 0))) : [];
+    const rinci = lewat.map((n) => ({ nomor: n.nomor, tanggal: n.tanggal, umur: umurHari(n.tanggal, hariIni), sisa: n.sisa, jenis: jenisNota(n), bukan: n.bukan }));
+    const ada = (j: JenisNota) => rinci.some((n) => n.jenis === j);
+    const ringkas: JenisNota | "tidak_lewat" = !rinci.length ? "tidak_lewat" : ada("biasa") ? "biasa" : ada("campur") ? "campur" : "npl";
+    return { ringkas, nota: rinci };
+}
+
 export type DepsLolos<T> = {
     /** Pelanggan dengan customerNo PERSIS; null = tidak ada atau lebih dari satu. Melempar = tidak terbaca. */
     baca(customerNo: string): Promise<PelangganBatas | null>;
@@ -355,7 +374,7 @@ export type HasilLolos<T> = {
 };
 
 const pesan = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const hariIniWita = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date());
+export const hariIniWita = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date());
 
 /**
  * Baca pelanggan + nota belum lunas -> putuskan -> lepas batas yang disebut Accurate -> kirim ulang SEKALI -> pulihkan. Pemulihan
@@ -468,7 +487,9 @@ export async function sesiSistemBatas(targetDb: string): Promise<AccurateTarget 
 }
 
 /** Pembaca + penulis Accurate dengan sesi yang diberikan (pelanggan: list.do kode persis -> detail.do; nota & pesanan: list.do + detail.do). */
-export function pelangganAccurate(target: AccurateTarget): Pick<DepsLolos<unknown>, "baca" | "beban" | "tulis"> {
+export function pelangganAccurate(target: AccurateTarget): Pick<DepsLolos<unknown>, "baca" | "tulis"> & {
+    beban(customerId: number): Promise<{ nota: NotaRinci[]; pesanan: number } | null>;
+} {
     const bacaLangsung = bacaAccurate(target);
     const baca: typeof bacaLangsung = async (...arg) => {
         const giliran = Math.max(Date.now(), bacaTerakhir + JEDA_BACA_MS);
@@ -527,12 +548,14 @@ export function pelangganAccurate(target: AccurateTarget): Pick<DepsLolos<unknow
                 return sisa > 0.5;
             });
             if (baris.length > MAKS_NOTA_BELUM_LUNAS) return null;
-            const nota: NotaBelumLunas[] = [];
+            const nota: NotaRinci[] = [];
             for (const x of baris) {
                 const det = await baca("/api/sales-invoice/detail.do", "GET", { id: x.id });
                 const items = det?.d?.detailItem;
                 if (det?.s !== true || !Array.isArray(items)) throw new Error(`sales-invoice/detail.do ${String(x.number)} gagal`);
-                nota.push({ nomor: String(x.number ?? x.id), tanggal: tanggalIso(x.transDate), sisa: Number(x.primeOwing), hitlist: isiHitlist(items) });
+                const luar = (items as { itemNo?: unknown; item?: { no?: unknown; name?: unknown } | null }[]).filter((b) => !GT_HITLIST_SKU.has(kodeBarang(b)));
+                nota.push({ nomor: String(x.number ?? x.id), tanggal: tanggalIso(x.transDate), sisa: Number(x.primeOwing), hitlist: isiHitlist(items),
+                    npl: items.length - luar.length, bukan: [...new Set(luar.map((b) => String(b.item?.name ?? "").trim() || kodeBarang(b) || "(tanpa kode)"))] });
             }
             // Pesanan penjualan Accurate yang belum ditutup ikut "Total piutang dan pesanan"; dihitung PENUH (yang sudah sebagian
             // difakturkan ikut terhitung dua kali = lebih ketat). Status selain CLOSED dianggap terbuka.

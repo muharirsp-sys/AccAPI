@@ -426,6 +426,10 @@ Antrean Faktur / outbox sales-invoice (S6-0d, DRAFT — zona tulis Accurate):
   riwayat: invoice_outbox_event append-only (migrate-pg; trigger/REVOKE + E5 data lama = docs/handover/DDL_OUTBOX_EVENT.sql)
      baca: GET /api/invoice-outbox/riwayat?orderId= (order.view) -> bacaRiwayat: 200 TERBARU urut lama→baru + `terpotong`,
        tanpa salinan payload event `buang`
+  overdue NPL (owner 30 Nov 2026): GET /api/invoice-outbox/overdue-npl?customerNo=C-XXX-KN (order.view, BACA SAJA, sesi Accurate
+     pembaca pada ACCURATE_INVOICE_DB_ID) -> lib/gt-hitlist-npl pelangganAccurate baca+beban -> overdueNpl: nota >= batas hari
+     dipilah npl / campur (nama barang di luar SKU hit list) / biasa; kolom "Overdue NPL" mengisinya otomatis, satu pelanggan
+     per permintaan berurutan, hanya baris Ditolak "melewati batas piutang" pelanggan -KN
   UI (S6c Fiori): /antrean-faktur -> AntreanFaktur.tsx (kartu status = GET /api/invoice-outbox ?state= | ?overdue=1)
      Kirim = Dialog.KirimDialog: GET send/preview -> POST send { orderIds HASIL PRATINJAU, invoiceDate } -> hasil per order
      (Kirim memeriksa ulang pratinjau tepat sebelum POST; berubah = batal + dialog diperbarui; pilihan = baris yang terlihat)
