@@ -60,9 +60,10 @@ Total Accurate vs `net_value` Dome berselisih ≤ Rp1,28 per faktur karena pembu
   dicatat, dan saat ada antrean halamannya disimpan utuh (maks 3 per langkah) di `data/dome-robot/contoh/` — bahan nama isian
   persis untuk langkah tulis. Saklar darurat: env `DOME_ROBOT=mati`.
 - Semua request lewat `bacaDome()`: hanya GET ke daftar halaman baca; alamat tulis ditolak sebelum request.
-- Pintu server Dome biasa menolak percobaan pertama walau isiannya benar (di peramban pun "harus 2x baru tembus"; 401 tanpa
-  cookie, satu server). Robot mengulang 401 SEKALI dengan isian yang sama sesudah jeda 1,5 detik; tolakan kedua = galat yang
-  menyebut user yang ditolak, putaran berhenti dan sebabnya dicatat (`berhenti`).
+- "Harus 2x" di peramban terjawab (30 Nov 2026): pintu server menerima heinz (`/js/sidebar.js` = 200), lalu APLIKASI
+  menjawab form login dengan status 401 (±2,7 KB, bukan halaman 401 Apache ±470 byte), sehingga peramban memunculkan popup lagi.
+  Robot: 401 berisi form `signin[username]` = lanjut login aplikasi; 401 tanpa form = pintu menolak (galat menyebut user).
+  Putaran yang berhenti mencatat sebabnya (`berhenti`).
 - Server menjangkau Dome: dicek 30 Nov 2026 dari VPS dan dari kontainer frontend → 401 (minta login), tidak diblokir.
 
 ## Yang harus disiapkan / diputuskan sebelum robot menulis

@@ -17,7 +17,7 @@ const halaman = (isi: string) => `<html><form name="form" id="reportList" method
 
 const SEMUA = [baris("SO-1", "7001", 49, 343456.533), baris("SO-1", "7002", 3, 85006.575), baris("SO-2", "7001", 1, 7536.9, "C-HAS107")];
 const MINTA = { ...LAPORAN_SO, dari: "2026-11-27", sampai: "2026-11-27" };
-const LOGIN = { akun: { user: "u", pass: "p" }, baseUrl: "https://dome.test/dome651.php", jedaUlang: 0 };
+const LOGIN = { akun: { user: "u", pass: "p" }, baseUrl: "https://dome.test/dome651.php" };
 
 function palsu(jawaban: (url: string) => Response) {
     const panggilan: { url: string; auth: string | null; metode: string; cookie: string | null; isi: string }[] = [];
@@ -134,8 +134,8 @@ test("robot: hitung antrean per langkah dari bentuk form Dome; tidak ada request
 test("robot: login ditolak menghentikan putaran, tujuh layar sisanya tidak dibuka", async () => {
     const { panggilan, fetchPalsu } = palsu(() => new Response("Unauthorized", { status: 401 }));
     const hasil = await pantauDome({ ...LOGIN, fetch: fetchPalsu, simpan: false });
-    // Pintu server diulang sekali (2 request), lalu putaran berhenti dan sebabnya dicatat.
-    assert.equal(panggilan.length, 2);
+    // Pintu server menolak (401 standar, tanpa form login): putaran berhenti di request pertama dan sebabnya dicatat.
+    assert.equal(panggilan.length, 1);
     assert.deepEqual(hasil.langkah.map((satu) => [satu.kode, satu.menunggu]), [["kredit", null]]);
     assert.match(hasil.langkah[0].galat ?? "", /menolak login pintu server untuk user "u"/);
     assert.equal(hasil.berhenti, hasil.langkah[0].galat);
@@ -177,10 +177,19 @@ test("robot: login aplikasi ditolak = galat tanpa password, tidak berulang", asy
     assert.deepEqual(panggilan.map((satu) => satu.metode), ["GET", "POST", "GET"]);
 });
 
-test("robot: pintu server menolak percobaan pertama -> diulang sekali dengan isian sama, lalu tembus", async () => {
+test("robot: 401 berisi form login aplikasi = pintu sudah tembus, lanjut login aplikasi (bukan penolakan pintu)", async () => {
     let urutan = 0;
-    const { panggilan, fetchPalsu } = palsu(() => urutan++ === 0 ? new Response("Unauthorized", { status: 401 }) : new Response("<p>ok</p>"));
-    assert.equal(await bacaDome("/home", { ...LOGIN, fetch: fetchPalsu, toples: { kunci: "", cookie: new Map() } }), "<p>ok</p>");
-    assert.equal(panggilan.length, 2);
-    assert.equal(panggilan[0].auth, panggilan[1].auth);
+    const { panggilan, fetchPalsu } = palsu(() => [dengan(FORM_LOGIN, "dome651_session=a", 401), dengan("", "dome651_session=b", 302),
+        dengan('<a href="/dome651.php/logout">Log out</a>ok')][urutan++]);
+    const html = await bacaDome("/home", { ...LOGIN, fetch: fetchPalsu, toples: { kunci: "", cookie: new Map() } });
+    assert.match(html, /ok$/);
+    assert.deepEqual(panggilan.map((satu) => [satu.metode, new URL(satu.url).pathname]), [
+        ["GET", "/dome651.php/home"], ["POST", "/dome651.php/login"], ["GET", "/dome651.php/home"],
+    ]);
+});
+
+test("robot: 401 standar tanpa form login = pintu server menolak, satu request saja", async () => {
+    const { panggilan, fetchPalsu } = palsu(() => new Response("<h1>Unauthorized</h1>", { status: 401 }));
+    await assert.rejects(bacaDome("/home", { ...LOGIN, fetch: fetchPalsu, toples: { kunci: "", cookie: new Map() } }), /menolak login pintu server untuk user "u"/);
+    assert.equal(panggilan.length, 1);
 });
