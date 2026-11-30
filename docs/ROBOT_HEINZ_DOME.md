@@ -60,6 +60,12 @@ Total Accurate vs `net_value` Dome berselisih ≤ Rp1,28 per faktur karena pembu
   dicatat, dan saat ada antrean halamannya disimpan utuh (maks 3 per langkah) di `data/dome-robot/contoh/` — bahan nama isian
   persis untuk langkah tulis. Saklar darurat: env `DOME_ROBOT=mati`.
 - Semua request lewat `bacaDome()`: hanya GET ke daftar halaman baca; alamat tulis ditolak sebelum request.
+- **Satu sesi per user** (30 Nov 2026, `js/sfGuardAuth/signinSuccess.js`): login kedua dengan user yang sama ditolak
+  `simultaneous_log_in_error` ("Another user with this username is currently logged onto the system"). Robot menutup sesinya
+  (GET `/logout`) sesudah uji login, sesudah setiap putaran, dan sesudah tarikan laporan; galat itu dilaporkan sebagai "akun
+  sedang dipakai di tempat lain". Robot TIDAK memakai `utility/resetUserLogin` (menendang sesi orang). Tetap disarankan akun
+  Dome khusus robot. Uji login memakai Daftar SO, bukan `/home` (akun ARI dijawab 403 di `/home`); 403 dilaporkan sebagai
+  "akun tidak punya akses ke halaman X".
 - "Harus 2x" di peramban terjawab (30 Nov 2026): pintu server menerima heinz (`/js/sidebar.js` = 200), lalu APLIKASI
   menjawab form login dengan status 401 (±2,7 KB, bukan halaman 401 Apache ±470 byte), sehingga peramban memunculkan popup lagi.
   Robot: 401 berisi form `signin[username]` = lanjut login aplikasi; 401 tanpa form = pintu menolak (galat menyebut user).

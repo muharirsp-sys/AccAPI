@@ -193,3 +193,35 @@ test("robot: 401 standar tanpa form login = pintu server menolak, satu request s
     await assert.rejects(bacaDome("/home", { ...LOGIN, fetch: fetchPalsu, toples: { kunci: "", cookie: new Map() } }), /menolak login pintu server untuk user "u"/);
     assert.equal(panggilan.length, 1);
 });
+
+/* Satu sesi per user (30 Nov 2026): robot wajib menutup sesinya sendiri, dan mengenali penolakan "akun sedang dipakai". */
+test("robot: putaran ditutup dengan GET /logout; wadah cookie kosong sesudahnya", async () => {
+    const jejak: string[] = [];
+    const fetchPalsu = (async (url: string | URL, init?: RequestInit) => {
+        const jalur = new URL(String(url)).pathname.replace("/dome651.php", "");
+        const masuk = (new Headers(init?.headers).get("Cookie") ?? "").includes("dome651_session=b");
+        jejak.push(`${init?.method ?? "GET"} ${jalur}`);
+        if (jalur === "/login") return dengan("", "dome651_session=b", 302);
+        if (jalur === "/logout") return dengan("", undefined, 302);
+        if (!masuk) return dengan(FORM_LOGIN, "dome651_session=a", 401);
+        return new Response(LAYAR[jalur.split("/").pop() ?? ""] ?? "");
+    }) as typeof fetch;
+    const toples = { kunci: "", cookie: new Map<string, string>() };
+    const hasil = await pantauDome({ ...LOGIN, fetch: fetchPalsu, toples, simpan: false });
+    assert.equal(hasil.langkah.length, 8);
+    assert.equal(jejak.filter((satu) => satu === "POST /login").length, 1);
+    assert.equal(jejak.at(-1), "GET /logout");
+    assert.equal(toples.cookie.size, 0);
+});
+
+test("robot: akun sedang dipakai di tempat lain dikenali, bukan 'password salah'", async () => {
+    let urutan = 0;
+    const ganda = FORM_LOGIN.replace("</form>", '<div class="global-error">simultaneous_log_in_error</div></form>');
+    const { fetchPalsu } = palsu(() => [dengan(FORM_LOGIN, "dome651_session=a", 401), dengan(ganda), dengan(FORM_LOGIN, undefined, 401)][urutan++]);
+    await assert.rejects(bacaDome("/home", { ...LOGIN, fetch: fetchPalsu, toples: { kunci: "", cookie: new Map() } }), /"u" sedang dipakai di tempat lain/);
+});
+
+test("robot: 403 = akun tidak punya akses ke halaman itu", async () => {
+    const { fetchPalsu } = palsu(() => new Response("Forbidden", { status: 403 }));
+    await assert.rejects(bacaDome("/home", { ...LOGIN, fetch: fetchPalsu, toples: { kunci: "", cookie: new Map() } }), /tidak punya akses ke halaman \/home \(HTTP 403\)/);
+});

@@ -109,17 +109,27 @@ export async function infoAkunDome() {
 /** Tanda halaman Dome yang sudah login aplikasi: tautan "Log out" di kepala setiap halaman. */
 const SUDAH_MASUK = /href=["'][^"']*\/logout["']/i;
 const FORM_MASUK = /name=["']signin\[username\]["']/i;
+/** Dome hanya mengizinkan SATU sesi per user (js/sfGuardAuth/signinSuccess.js, dibaca 30 Nov 2026). */
+const SESI_GANDA = /simultaneous_log_in_error/;
+/** Halaman uji login = layar Administration yang memang dipakai robot. Bukan /home: akun ARI dijawab 403 di sana (30 Nov 2026). */
+const HALAMAN_UJI = "/administrationSales/soList";
 
 /**
- * Kedua lapis login diuji ke Dome dulu dengan wadah cookie baru (GET /home harus berisi "Log out"); hanya akun yang diterima Dome
- * yang disimpan. Password tidak pernah dikembalikan.
+ * Kedua lapis login diuji ke Dome dulu dengan wadah cookie baru (Daftar SO harus berisi "Log out"), lalu sesinya DITUTUP supaya
+ * akun itu tidak tertahan (satu sesi per user). Hanya akun yang diterima Dome yang disimpan. Password tidak pernah dikembalikan.
  */
 export async function simpanAkunDome(akun: AkunDome, oleh: string, opsi: Opsi = {}) {
     const bersih: AkunDome = { user: akun.user.trim(), pass: akun.pass,
         ...(akun.userServer?.trim() && akun.passServer ? { userServer: akun.userServer.trim(), passServer: akun.passServer } : {}) };
     if (!bersih.user || !bersih.pass) throw new GalatDome("User dan password Dome wajib diisi", 400);
     if (Boolean(akun.userServer?.trim()) !== Boolean(akun.passServer)) throw new GalatDome("Login pintu server diisi lengkap (user dan password) atau dikosongkan", 400);
-    const halaman = await bacaDome("/home", { ...opsi, akun: bersih, toples: { kunci: "", cookie: new Map() } });
+    const toplesUji: Toples = { kunci: "", cookie: new Map() };
+    let halaman: string;
+    try {
+        halaman = await bacaDome(HALAMAN_UJI, { ...opsi, akun: bersih, toples: toplesUji });
+    } finally {
+        await keluarDome(bersih, toplesUji, opsi);
+    }
     if (!SUDAH_MASUK.test(halaman)) throw new GalatDome("Dome tidak menampilkan halaman sesudah login; akun tidak disimpan", 502);
     await mkdir(DIR, { recursive: true });
     const isi: AkunBerkas = { user: bersih.user, sandi: encryptSecret(bersih.pass), diperbarui: new Date().toISOString(), oleh,
@@ -133,7 +143,8 @@ export async function simpanAkunDome(akun: AkunDome, oleh: string, opsi: Opsi = 
  * confirmPickList/confirmPickSlip yang di Dome menulis lewat GET, dan semua tujuan form tulis (creditCheckUpdate, allocateSO,
  * approveSO, pickReleaseLP, despatchLP, invoiceExport). Langkah tulis nanti punya pintunya sendiri, bukan pelonggaran daftar ini.
  * Tanpa `%` dan `.` di jalur pager: `%2e%2e` dibaca URL sebagai `..` dan akan melompat ke confirmPickList (temuan tinjauan 30 Nov).
- * Satu-satunya POST: form login aplikasi di dalam bacaDome, ke `/login` saja.
+ * Satu-satunya POST: form login aplikasi di dalam bacaDome, ke `/login` saja. Satu-satunya GET di luar daftar ini: `/logout`
+ * di keluarDome (menutup sesi robot sendiri).
  */
 const BACA = /^\/(home|reports\/(reportView|reportListAjaxPager\/[\w/-]*)|administrationSales\/(soAllocate|soApprove|soList|soView\/id\/\d+|invoiceExportForm)|accountsApproval\/creditCheckView|warehouseOutbound\/(outLoadplan|outPickrelease|outPicking|outPickingConfirm|outDespatch|outList|lpView\/id\/\d+))$/;
 
@@ -166,6 +177,9 @@ async function mintaDome(jalur: string, akun: AkunDome, toples: Toples, opsi: Op
     if (jawab.status === 401 && !FORM_MASUK.test(teks)) {
         throw new GalatDome(`Dome menolak login pintu server untuk user "${akun.userServer || akun.user}". Periksa user dan password pintu server.`);
     }
+    if (jawab.status === 403) {
+        throw new GalatDome(`Akun Dome "${akun.user}" tidak punya akses ke halaman ${jalur.split("?")[0]} (HTTP 403). Minta admin Dome membuka akses itu.`, 403);
+    }
     // Login aplikasi menjawab redirect ke halaman tujuan; GET halaman baca yang dialihkan = bukan halaman yang diminta.
     if (!(jawab.ok || jawab.status === 401 || (body && jawab.status >= 300 && jawab.status < 400))) throw new GalatDome(`Dome menjawab HTTP ${jawab.status}`);
     return teks;
@@ -188,10 +202,40 @@ export async function bacaDome(jalur: string, opsi: Opsi = {}): Promise<string> 
     if (!FORM_MASUK.test(pertama)) return pertama;
     const isian = new URLSearchParams({ "signin[username]": akun.user, "signin[password]": akun.pass });
     for (const nama of ["dest_module", "dest_action", "base_url"]) isian.set(nama, isianTersembunyi(pertama, nama));
-    await mintaDome("/login", akun, toples, opsi, isian);
+    const jawabMasuk = await mintaDome("/login", akun, toples, opsi, isian);
     const kedua = await mintaDome(jalur, akun, toples, opsi);
+    if (SESI_GANDA.test(jawabMasuk) || SESI_GANDA.test(kedua)) {
+        throw new GalatDome(`Akun Dome "${akun.user}" sedang dipakai di tempat lain (Dome hanya mengizinkan satu sesi per user). Log out dulu dari Dome di peramban, atau pakai akun khusus robot.`, 409);
+    }
     if (FORM_MASUK.test(kedua)) throw new GalatDome(`Dome menolak login aplikasi untuk user "${akun.user}". Periksa user dan password Dome.`);
     return kedua;
+}
+
+/**
+ * Menutup sesi aplikasi robot (GET /logout, alamat tetap di luar daftar baca). Dome hanya mengizinkan SATU sesi per user: sesi yang
+ * ditinggal terbuka membuat login berikutnya, oleh robot sendiri atau oleh orang, ditolak "Another user ... logged onto the system".
+ * Galat diabaikan; wadah cookie tetap dikosongkan dan putaran berikutnya login ulang.
+ * ponytail: putaran terjadwal dan "Baca sekarang" berbagi satu wadah; bila keduanya tumpang tindih, yang satu login ulang sekali.
+ */
+async function keluarDome(akun: AkunDome, toples: Toples, opsi: Opsi) {
+    if (!toples.cookie.size) return;
+    try {
+        await mintaDome("/logout", akun, toples, opsi);
+    } catch {
+        // Logout menjawab redirect (dianggap galat oleh mintaDome) atau Dome tak terjangkau: wadah tetap dikosongkan di bawah.
+    } finally {
+        toples.cookie.clear();
+    }
+}
+
+/** Jalankan `kerja` lalu selalu tutup sesi robot, berhasil atau gagal. */
+async function laluKeluar<T>(opsi: Opsi, kerja: () => Promise<T>): Promise<T> {
+    try {
+        return await kerja();
+    } finally {
+        const akun = opsi.akun ?? await akunDome().catch(() => null);
+        if (akun) await keluarDome(akun, opsi.toples ?? TOPLES, opsi);
+    }
 }
 
 const TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
@@ -208,6 +252,10 @@ const TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
  * Ukuran halaman Dome tidak terbukti bisa diubah. Naikkan ke paralel terbatas hanya kalau terbukti terlalu lambat.
  */
 export async function tarikLaporan(minta: PermintaanLaporan, opsi: Opsi = {}): Promise<TabelDome> {
+    return laluKeluar(opsi, () => tarikSemuaHalaman(minta, opsi));
+}
+
+async function tarikSemuaHalaman(minta: PermintaanLaporan, opsi: Opsi): Promise<TabelDome> {
     if (!TANGGAL.test(minta.dari) || !TANGGAL.test(minta.sampai) || minta.dari > minta.sampai) {
         throw new GalatDome("Rentang tanggal tidak valid (YYYY-MM-DD, dari ≤ sampai)", 400);
     }
@@ -345,24 +393,26 @@ export async function pantauDome(opsi: Opsi & { simpan?: boolean } = {}): Promis
     const simpan = opsi.simpan !== false;
     const langkah: LangkahDome[] = [];
     let berhenti: string | undefined;
-    for (const satu of LANGKAH) {
-        const dasar = { kode: satu.kode, judul: satu.judul };
-        try {
-            const html = await bacaDome(satu.jalur, opsi);
-            const form = new RegExp(String.raw`<form\b[^>]*action=["'][^"']*/${satu.form}["'][^>]*>[\s\S]*?</form>`, "i").exec(html)?.[0];
-            if (!form) {
-                langkah.push({ ...dasar, menunggu: null, galat: `Form ${satu.form} tidak ada di layar; tata letak Dome berubah atau bukan halaman Dome` });
-                continue;
+    await laluKeluar(opsi, async () => {
+        for (const satu of LANGKAH) {
+            const dasar = { kode: satu.kode, judul: satu.judul };
+            try {
+                const html = await bacaDome(satu.jalur, opsi);
+                const form = new RegExp(String.raw`<form\b[^>]*action=["'][^"']*/${satu.form}["'][^>]*>[\s\S]*?</form>`, "i").exec(html)?.[0];
+                if (!form) {
+                    langkah.push({ ...dasar, menunggu: null, galat: `Form ${satu.form} tidak ada di layar; tata letak Dome berubah atau bukan halaman Dome` });
+                    continue;
+                }
+                const menunggu = satu.hitung(form, html);
+                const contoh = menunggu > 0 && simpan ? await simpanContoh(satu.kode, waktu, html) : undefined;
+                langkah.push({ ...dasar, menunggu, ...(contoh ? { contoh } : {}) });
+            } catch (galat) {
+                if (!(galat instanceof GalatDome)) throw galat;
+                langkah.push({ ...dasar, menunggu: null, galat: galat.message });
+                if (galat.status === 503 || /menolak login|tidak dapat dihubungi|sedang dipakai/.test(galat.message)) { berhenti = galat.message; break; }
             }
-            const menunggu = satu.hitung(form, html);
-            const contoh = menunggu > 0 && simpan ? await simpanContoh(satu.kode, waktu, html) : undefined;
-            langkah.push({ ...dasar, menunggu, ...(contoh ? { contoh } : {}) });
-        } catch (galat) {
-            if (!(galat instanceof GalatDome)) throw galat;
-            langkah.push({ ...dasar, menunggu: null, galat: galat.message });
-            if (galat.status === 503 || /menolak login|tidak dapat dihubungi/.test(galat.message)) { berhenti = galat.message; break; }
         }
-    }
+    });
     const hasil: PantauanDome = { waktu, langkah, ...(berhenti ? { berhenti } : {}) };
     if (simpan) {
         await mkdir(DIR, { recursive: true });
