@@ -166,6 +166,7 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
                 dimulaiNpl.current.add(kunci);
                 setCekNpl((x) => ({ ...x, [kunci]: { status: "memuat" } }));
                 const hasil = await ambil<OverdueNpl>(`/api/invoice-outbox/overdue-npl?customerNo=${encodeURIComponent(no)}`, undefined, 90_000);
+                if (hasil.status === "galat") dimulaiNpl.current.delete(kunci); // Muat ulang mencoba lagi yang gagal
                 setCekNpl((x) => ({ ...x, [kunci]: hasil }));
             }
         })();
