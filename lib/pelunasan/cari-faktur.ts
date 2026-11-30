@@ -12,6 +12,12 @@ import type { Bebas } from "./sel.ts";
 import type { AccurateFetch } from "./retur.ts";
 
 export const KONKURENSI_CARI_FAKTUR = 4;
+/**
+ * `lastPaymentDate` (dd/mm/yyyy) = tanggal transaksi pelunasan terakhir faktur (bukan tanggal input: bukti 30 Nov 2026, 110102.2026.11.16400
+ * diposting 28/11 bertanggal 27/11 → INV/2609/HZ01331 27/11/2026). Ikut list.do yang sama, tanpa panggilan tambahan; dipakai laporan
+ * "tanggal tidak sesuai" untuk baris yang sudah diinput sales/admin.
+ */
+export const FIELDS_FAKTUR = "number,branch,primeOwing,customer,charField1,lastPaymentDate";
 
 /** Jalankan `kerja` atas tiap butir, paling banyak `n` berjalan bersamaan. `kerja` tidak boleh melempar (cariSatu menangkap sendiri). */
 async function kolam<T>(items: T[], n: number, kerja: (item: T) => Promise<void>) {
@@ -41,7 +47,7 @@ export async function cariFaktur(invoiceNos: Set<string>, accurateFetch: Accurat
                 const invTailToken = cleanInvNo.split('/').pop()?.trim() || cleanInvNo;
 
                 const exactRes = await accurateFetch('/api/sales-invoice/list.do', 'GET', {
-                    fields: "number,branch,primeOwing,customer,charField1",
+                    fields: FIELDS_FAKTUR,
                     "filter.number.op": "EQUAL",
                     "filter.number.val": cleanInvNo
                 });
@@ -53,7 +59,7 @@ export async function cariFaktur(invoiceNos: Set<string>, accurateFetch: Accurat
 
                 if (!invObj) {
                     const res = await accurateFetch('/api/sales-invoice/list.do', 'GET', {
-                        fields: "number,branch,primeOwing,customer,charField1",
+                        fields: FIELDS_FAKTUR,
                         "keyword": cleanInvNo
                     });
 
@@ -67,7 +73,7 @@ export async function cariFaktur(invoiceNos: Set<string>, accurateFetch: Accurat
                 // FALLBACK: Jika global keyword menyerah akibat slashes (/), tembak spesifik dengan CONTAIN
                 if (!invObj) {
                     const fbRes = await accurateFetch('/api/sales-invoice/list.do', 'GET', {
-                        fields: "number,branch,primeOwing,customer,charField1",
+                        fields: FIELDS_FAKTUR,
                         "filter.number.op": "CONTAIN",
                         "filter.number.val": cleanInvNo
                     });
@@ -79,7 +85,7 @@ export async function cariFaktur(invoiceNos: Set<string>, accurateFetch: Accurat
 
                 if (!invObj && invTailToken && invTailToken !== cleanInvNo) {
                     const tailRes = await accurateFetch('/api/sales-invoice/list.do', 'GET', {
-                        fields: "number,branch,primeOwing,customer,charField1",
+                        fields: FIELDS_FAKTUR,
                         "filter.number.op": "CONTAIN",
                         "filter.number.val": invTailToken
                     });
@@ -98,6 +104,7 @@ export async function cariFaktur(invoiceNos: Set<string>, accurateFetch: Accurat
                         // Pelanggan faktur di Accurate (bersufiks divisi, mis. C-DEL015-SZ): pelunasan wajib atas pelanggan ini.
                         customerNo: invObj.customer?.customerNo || invObj.customer?.no || "",
                         outstanding: invObj.primeOwing,
+                        lastPaymentDate: String(invObj.lastPaymentDate ?? "").trim(),
                         // Tidak dibaca di mana pun: pencarian retur (satu-satunya pembaca, W:683-691) jalan SEBELUM peta ini diisi.
                         charField1: invObj.charField1 || invObj.customer?.charField1 || "",
                         lookupSource

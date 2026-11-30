@@ -16,6 +16,7 @@
  *   27 Nov 2026: sisa RJN Belum Lunas di Accurate bernilai NEGATIF (sisaDok) — dulu dibaca "sudah terpakai" sehingga RJN tak pernah dipakai;
  *   baris yang uangnya sudah diinput tetapi returnya belum (sisa Accurate = retur yang belum terpakai) dikirim bagian returnya saja.
  *   Baris ber-Saldo yang sisa piutang fakturnya tak terbaca (galat/429) ditahan FAKTUR_TAK_TERBACA, bukan dikirim tanpa cek.
+ *   30 Nov 2026: baris yang sudah diinput sales/admin dengan tanggal pelunasan Accurate ≠ tanggal berkas dicatat (`tanggalBeda`), tidak diubah.
  *   Urutan alokasi per baris tetap: Potongan → Retur → Uang; batas atas = Total.Trx (atau jumlah kolom) dan sisa piutang Accurate.
  * Caller: lib/pelunasan/parser.ts (parsePelunasan).
  * Main Functions: alokasikan.
@@ -85,6 +86,14 @@ const ringkasRef = (s: string) => (s.length > 120 ? `${s.slice(0, 117)}…` : s)
 export type ReturIkutAccurate = { row: number; invoiceNo: string; refs: string[]; kurang: number };
 
 /**
+ * Baris yang sudah diinput sales/admin di Accurate (SUDAH_DI_ACCURATE, atau uangnya saja: `hanyaRetur`) tetapi tanggal pelunasan terakhir
+ * fakturnya (`lastPaymentDate`) ≠ tanggal berkas (pemilik 30 Nov 2026: laporan "tidak sesuai tanggal pelunasan seharusnya").
+ * ponytail: hanya tanggal pelunasan TERAKHIR; bila satu baris dipecah di dua tanggal, yang terlihat tanggal yang lebih akhir. Faktur tanpa
+ * lastPaymentDate (sisa turun tanpa pelunasan, mis. retur langsung ke faktur) tidak dinilai.
+ */
+export type TanggalBeda = { row: number; invoiceNo: string; tanggalAccurate: string; hanyaRetur: boolean };
+
+/**
  * Kapasitas retur dari peta retur (dulu W:300-365): nominal yang bisa dipakai, nomor Accurate, `unresolved` = dokumen TIDAK ketemu
  * (retur manual), `kurang` = dokumen ketemu tetapi sisanya < nilai berkas. Aturan pemilik 28 Nov 2026: berkas > Accurate → lunaskan
  * sesuai Accurate; berkas < Accurate dengan selisih ≤ Rp 100 → RJN dihabiskan (kompensasi); selisih > Rp 100 → sesuai berkas.
@@ -144,6 +153,7 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
     const trxTakCocok: number[] = [];
     // Baris (mulai 1) yang uangnya sudah diinput di Accurate sehingga hanya bagian retur yang dikirim (1a); dilaporkan di Tinjau.
     const hanyaReturBaris: number[] = [];
+    const tanggalBeda: TanggalBeda[] = [];
 
     cleanedData.forEach((row: Bebas, indeks: number) => {
         const nilai = (kolom: string) => Number(getVal(row, kolom)) || 0;
@@ -239,6 +249,10 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
                     + "belum bisa dipastikan sudah diinput atau belum, jadi tidak dikirim. Ulangi pratinjau." });
             return;
         }
+        const cekTanggal = (hanyaRetur: boolean) => {
+            const t = String(fakturMeta?.lastPaymentDate ?? "").trim();
+            if (t && t !== tanggal) tanggalBeda.push({ row: indeks + 1, invoiceNo: invNo, tanggalAccurate: t, hanyaRetur });
+        };
         if (invNo && accuratePrimeOwing !== undefined && hasMeaningfulCellValue(row, "Saldo") && totalBerkas > 0) {
             const saldo = nilai("Saldo");
             const sesudah = Math.max(0, saldo - totalBerkas);
@@ -246,6 +260,7 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
             const jarakSudah = accuratePrimeOwing <= 1 && sesudah <= TOLERANSI_SELISIH ? 0 : Math.abs(accuratePrimeOwing - sesudah);
             if (jarakSudah < jarakBelum && jarakSudah <= TOLERANSI_SELISIH) {
                 dilewati.push({ row: indeks + 1, reason: "SUDAH_DI_ACCURATE", invoiceNo: invNo });
+                cekTanggal(false);
                 return;
             }
             if (!(jarakBelum <= TOLERANSI_SELISIH && jarakBelum <= jarakSudah)) {
@@ -261,6 +276,7 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
                     tunaiAmt = trfAmt = bgAmt = ppnAmt = klaimAmt = pot1 = pot2 = pot3 = potTB = biayaBg = 0;
                     srbAmt = srbAda; rjsAmt = rjsAda;
                     hanyaReturBaris.push(indeks + 1);
+                    cekTanggal(true); // tanggal uang yang diinput admin, dibaca SEBELUM retur menu terkirim
                 } else {
                     dilewati.push({ row: indeks + 1, reason: "PERLU_CEK", invoiceNo: invNo,
                         detail: `Sisa piutang Accurate ${rp(accuratePrimeOwing)}; berkas: saldo ${rp(saldo)}, bayar ${rp(totalBerkas)}, sisa ${rp(sesudah)}. `
@@ -521,5 +537,5 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
         if (invNo && invoiceBranchMap.has(invNo.trim())) invoiceBranchMap.get(invNo.trim())!.outstanding -= terlunasi;
     });
 
-    return { groupedMap, ayatSilangDocs, unresolvedReturWarnings, dilewati, trxTakCocok, hanyaReturBaris, returIkutAccurate };
+    return { groupedMap, ayatSilangDocs, unresolvedReturWarnings, dilewati, trxTakCocok, hanyaReturBaris, returIkutAccurate, tanggalBeda };
 }

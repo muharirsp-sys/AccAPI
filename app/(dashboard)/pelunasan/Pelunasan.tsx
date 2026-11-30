@@ -173,7 +173,7 @@ export default function Pelunasan({ permKeys }: { permKeys: string[] }) {
             if (galatJejak) peringatan.push(`Jejak unggahan untuk Hermes tidak tersimpan (${galatJejak}); pengecekan otomatis Hermes untuk berkas ini tidak jalan.`);
             setTinjauan({
                 payload: out.payload, manualRows: out.manualRows ?? [], review: cek?.reviewRows ?? [], peringatan,
-                dibaca: out.counts.read, dilewati: out.counts.skipped,
+                dibaca: out.counts.read, dilewati: out.counts.skipped, tanggalBeda: out.counts.tanggalBeda,
                 databaseId: s.databaseId as string, databaseAlias: s.databaseAlias, tanggal, namaBerkas: berkas.nama, dibuat: Date.now(), jejak,
             });
             setLangkah(3);

@@ -512,6 +512,11 @@ Idempotency guard (bulk sales receipt, API Wrapper; gerbang = endpoint routeConf
      pelunasan_unggah terbaru per berkas + kasir_pelunasan(_faktur) tanggal itu -> bandingkanCaraBayar: uang faktur di Accurate masuk
      rekening di luar cara bayar berkas (BarisUnggah.cara; retur ber-RJN negatif, ayat silang 110120, potongan tidak dihitung) -> tabel
      + Excel. Hermes jaga-pelunasan memakai aturan yang sama (judul "Laporan penyesuaian").
+     Laporan sesudah Kirim (30 Nov): cariFaktur ikut membaca lastPaymentDate (list.do yang sama, tanpa panggilan tambahan) ->
+     alokasi.tanggalBeda = baris SUDAH_DI_ACCURATE / uang-sudah-retur-belum yang tanggal pelunasan terakhir fakturnya ≠ tanggal berkas
+     (parsePelunasan counts.tanggalBeda; laporan saja, kiriman tidak berubah) -> Tinjau + Hasil "Tanggal pelunasan tidak sesuai".
+     Hasil juga "Belum selesai" (daftarBelumSelesai atas terapkanHasilUnggah: gagal/tidak pasti/ditahan/perlu cek/retur manual/
+     dilewati; terposting & sudah diinput = selesai) -> sheet "Belum Selesai" + "Tanggal Tidak Sesuai" di Excel laporan.
   UI (S6e-2b): /pelunasan wizard Jenis -> Unggah -> Akun -> Tinjau -> Hasil (app/(dashboard)/pelunasan/*); pratinjau membaca ulang sesi
      di akhir (database berganti selama pratinjau = dibuang); nomor Hasil = nomor terposting (item r.number / keputusan Selesaikan),
      nomor mirip di kolom Excel terpisah; galat lock dipetakan menurut

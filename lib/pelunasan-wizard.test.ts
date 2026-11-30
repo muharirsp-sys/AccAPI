@@ -217,6 +217,34 @@ test("jejak Hermes: ringkasan per baris berkas (rekening yang diharapkan, status
     assert.equal(bersihkanBarisUnggah({}), null);
 });
 
+test("30 Nov 2026: laporan Belum selesai = baris berkas yang belum tercatat di Accurate; Tanggal tidak sesuai = tanggal berkas vs Accurate", async () => {
+    const { daftarBelumSelesai, daftarTanggalBeda, excelTanggalBeda } = await import("./pelunasan-wizard.ts");
+    const b = (baris: number, faktur: string, status: string) => ({
+        baris, outlet: `C-${baris}`, faktur, pelanggan: "", tunai: 0, trf: 0, bg: 0, potongan: 0, retur: 0, ppn: 0, total: baris * 1000, saldo: null,
+        rekening: [], cara: [], status,
+    }) as unknown as Parameters<typeof daftarBelumSelesai>[0][number];
+    const jejak = [
+        b(1, "INV/OK", "terposting"), b(2, "INV/SUDAH", "sudah_di_accurate"), b(3, "INV/GAGAL", "gagal"), b(4, "INV/RAGU", "tidak_pasti"),
+        b(5, "INV/TAHAN", "ditahan"), b(6, "INV/CEK", "perlu_cek"), b(7, "INV/RT", "retur_manual"), b(8, "", "dilewati"), b(9, "INV/X", "dilewati"),
+        b(10, "INV/BACA", "perlu_cek"), b(11, "INV/HABIS", "diproses"),
+    ];
+    const dilewati = [
+        { row: 2, reason: "SUDAH_DI_ACCURATE" }, { row: 6, reason: "PERLU_CEK", detail: "DUGAAN INPUT DOBEL: 110102.2026.11.16019" },
+        { row: 8, reason: "TANPA_NOMINAL" }, { row: 9, reason: "FAKTUR_TIDAK_DITEMUKAN" }, { row: 10, reason: "FAKTUR_TAK_TERBACA", detail: "Accurate sibuk" },
+    ];
+    const r = daftarBelumSelesai(jejak, dilewati, [{ "Invoice No": "INV/RT", "Aksi Manual": "Retur GAGAL DIBACA", "Referensi Retur/Pot.Lain": "SRB1" }]);
+    assert.deepEqual(r.map((x) => [x.baris, x.status]), [[3, "Gagal · tidak terkirim"], [4, "Tidak pasti"], [5, "Ditahan · potensi ganda"], [6, "Perlu cek"],
+        [7, "Retur manual"], [9, "Dilewati"], [10, "Faktur tak terbaca"], [11, "Tanpa pelunasan terkirim"]], "terposting, sudah, dan baris kosong tidak masuk");
+    assert.equal(r[3].keterangan, "DUGAAN INPUT DOBEL: 110102.2026.11.16019", "bukti perlu cek ikut");
+    assert.equal(r[4].keterangan, "Retur GAGAL DIBACA; referensi SRB1");
+    assert.equal(r[5].keterangan, "No. Nota tidak ditemukan di Accurate (pasti ditolak bila dikirim)");
+    assert.equal(r[0].nilai, 3000);
+
+    const t = daftarTanggalBeda([{ row: 2, invoiceNo: "INV/SUDAH", tanggalAccurate: "28/11/2026", hanyaRetur: false }], jejak, "2026-11-27");
+    assert.deepEqual(excelTanggalBeda(t), [{ "Baris berkas": 2, "No. Nota": "INV/SUDAH", "Code Outlet": "C-2", "Nilai berkas": 2000,
+        "Tanggal seharusnya": "27/11/2026", "Tanggal di Accurate": "28/11/2026", "Keterangan": t[0].keterangan }]);
+});
+
 test("laporan penyesuaian: hanya uang yang masuk rekening di luar berkas; retur, ayat silang, potongan, dan belum diinput tidak masuk", async () => {
     const { bandingkanCaraBayar } = await import("./pelunasan-wizard.ts");
     const b = (faktur: string, cara: Array<{ jenis: "tunai" | "trf" | "bg" | "ppn"; rekening: string; nilai: number }>, retur = 0) => ({

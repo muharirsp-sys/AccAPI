@@ -154,11 +154,12 @@ export async function muatRingkasan(database?: string): Promise<Load<Ringkasan>>
 export const labelDatabase = (id: string | null, sesi: Sesi | undefined) => id === null ? "tidak tercatat (kiriman sebelum pembaruan)"
     : sesi?.databaseId === id ? `${namaDatabase(sesi)} · database aktif` : `database id ${id}`;
 
-/** Unduh Excel atas permintaan pengguna (tidak pernah otomatis). Nama berkas memakai waktu WITA. */
-export async function unduhExcel(rows: Record<string, unknown>[], sheet: string, awalan: string) {
+/** Unduh Excel atas permintaan pengguna (tidak pernah otomatis). Nama berkas memakai waktu WITA. `lain` = sheet tambahan (yang kosong dilewati). */
+export async function unduhExcel(rows: Record<string, unknown>[], sheet: string, awalan: string, lain: Array<[string, Record<string, unknown>[]]> = []) {
     const XLSX = await import("xlsx");
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), sheet);
+    for (const [nama, isi] of lain) if (isi.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(isi), nama);
     const cap = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Makassar", dateStyle: "short", timeStyle: "short" }).format(new Date()).replace(/[: ]/g, "-");
     XLSX.writeFile(wb, `${awalan}_${cap}_WITA.xlsx`);
 }
