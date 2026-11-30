@@ -8,11 +8,12 @@
  *   lib/sales-receipt-upload (override, penanda akun).
  * Main Functions: bersihkanHeader, cariBarisHeader, tanggalLaporan, isiBerkas, periksaAkun, petaDari, ringkasKelompok, rencanaKirim,
  *   LABEL_ALASAN, LABEL_DILEWATI, LABEL_HASIL, hitungHasil, paketDari, LABEL_STATUS_SERVER, terapkanPenyelesaian, nomorTerposting, nilaiUang,
- *   barisLaporanHasil, barisLaporanTakTerkirim, daftarBelumSelesai, daftarTanggalBeda.
+ *   barisLaporanHasil, barisLaporanTakTerkirim, daftarBelumSelesai, daftarTanggalBeda, rekonsiliasi (berkas vs Accurate sesudah Kirim).
  * Side Effects: tidak ada (murni).
  */
 import { getTextVal, getVal, type Bebas } from "./pelunasan/sel.ts";
 import type { PetaAkun, TanggalBeda } from "./pelunasan/alokasi.ts";
+import type { FakturAccurate } from "./pelunasan/cari-faktur.ts";
 import { AKUN_BAWAAN, LABEL_AKUN, bankTransfer, jenisPotLain, namaRekening, type AkunPelunasan } from "./pelunasan/akun.ts";
 import type { DuplicateConflictReason, DuplicateReviewEntry } from "./pelunasan/pratinjau-ganda.ts";
 import type { BarisHasil, HasilKirim } from "./pelunasan/kirim.ts";
@@ -366,22 +367,108 @@ const KET_BELUM: Partial<Record<StatusUnggah, [string, string]>> = {
  * terbaca, retur manual, dilewati. Selesai = terposting atau sudah diinput sales/admin; baris tanpa nominal (kosong) tidak dihitung.
  * `baris` = jejak sesudah terapkanHasilUnggah (status per faktur, termasuk hasil Selesaikan).
  */
-export function daftarBelumSelesai(baris: BarisUnggah[], dilewati: Array<{ row: number; reason: string; detail?: string }>, manual: Bebas[]): BarisBelum[] {
+type Lewat = { row: number; reason: string; detail?: string };
+
+/** Alasan baris belum selesai menurut status aplikasi; null = selesai (terposting / sudah diinput) atau baris kosong. */
+function alasanBelum(b: BarisUnggah, d: Lewat | undefined, retur: Map<string, Bebas>): [string, string] | null {
+    if (b.status === "terposting" || b.status === "sudah_di_accurate" || d?.reason === "TANPA_NOMINAL") return null;
+    if (b.status === "retur_manual") {
+        const m = retur.get(b.faktur);
+        return ["Retur manual", (m && ketManual(m)) || "Retur/potongan belum ditemukan di Accurate; input manual."];
+    }
+    if (d) return [d.reason === "PERLU_CEK" ? "Perlu cek" : d.reason === "FAKTUR_TAK_TERBACA" ? "Faktur tak terbaca" : "Dilewati", d.detail ?? LABEL_DILEWATI[d.reason] ?? d.reason];
+    return KET_BELUM[b.status] ?? [b.status, ""];
+}
+
+export function daftarBelumSelesai(baris: BarisUnggah[], dilewati: Lewat[], manual: Bebas[]): BarisBelum[] {
     const lewat = new Map(dilewati.map((d) => [d.row, d]));
     const retur = new Map(manual.map((m) => [String(m["Invoice No"] ?? ""), m]));
     return baris.flatMap((b) => {
-        const d = lewat.get(b.baris);
-        if (b.status === "terposting" || b.status === "sudah_di_accurate" || d?.reason === "TANPA_NOMINAL") return [];
-        const isi = (status: string, keterangan: string) => [{ baris: b.baris, faktur: b.faktur, outlet: b.outlet, nilai: b.total, status, keterangan }];
-        if (b.status === "retur_manual") {
-            const m = retur.get(b.faktur);
-            return isi("Retur manual", (m && ketManual(m)) || "Retur/potongan belum ditemukan di Accurate; input manual.");
-        }
-        if (d) return isi(d.reason === "PERLU_CEK" ? "Perlu cek" : d.reason === "FAKTUR_TAK_TERBACA" ? "Faktur tak terbaca" : "Dilewati", d.detail ?? LABEL_DILEWATI[d.reason] ?? d.reason);
-        const [status, ket] = KET_BELUM[b.status] ?? [b.status, ""];
-        return isi(status, ket);
+        const a = alasanBelum(b, lewat.get(b.baris), retur);
+        return a ? [{ baris: b.baris, faktur: b.faktur, outlet: b.outlet, nilai: b.total, status: a[0], keterangan: a[1] }] : [];
     });
 }
+
+// ── Rekonsiliasi akhir: berkas vs Accurate (pemilik 30 Nov 2026) ─────────────────────────────────────────────────────────────
+// "Ending-nya saya mau tahu apa yang berhasil dan benar-benar sudah cocok dengan file Excel dengan Accurate, lalu yang belum selesai
+// alasannya apa." Sesudah Kirim, sisa piutang tiap faktur dibaca ULANG dari Accurate dan dibandingkan dengan berkas — kebenarannya dari
+// Accurate, bukan dari status kiriman (yang bisa "Tidak pasti" walau tersimpan, bukti kiriman NKA 27/11 pukul 10.30).
+
+export const STATUS_REKON = ["Cocok", "Belum masuk", "Sebagian", "Lebih", "Tidak terbaca", "Tidak bisa dicek"] as const;
+export type StatusRekon = (typeof STATUS_REKON)[number];
+export type BarisRekon = {
+    baris: number; faktur: string; outlet: string; nilai: number; saldo: number | null; seharusnya: number | null; sisaAccurate: number | null;
+    tanggalAccurate: string; status: StatusRekon; keterangan: string; nomor: string[];
+};
+
+const TOLERANSI_REKON = 100;
+const KET_COCOK: Partial<Record<StatusUnggah, string>> = {
+    terposting: "Terposting dari menu ini",
+    sudah_di_accurate: "Sudah diinput sales/admin",
+    tidak_pasti: "Kiriman tidak pasti, tetapi sisa faktur di Accurate sudah sesuai berkas: pelunasan masuk. Status kiriman diselesaikan Finance (Selesaikan)",
+    ditahan: "Tidak dikirim menu (potensi ganda), tetapi sisa faktur di Accurate sudah sesuai berkas: sudah dilunasi pelunasan lain",
+};
+
+/**
+ * Per baris berkas (`baris` = jejak sesudah terapkanHasilUnggah). Faktur yang muncul di beberapa baris dinilai bersama: awal = Saldo baris
+ * pertama, seharusnya = sisa baris terakhir (Saldo − bayar, ≥ 0) + `kurang` retur yang dilunasi sesuai Accurate (aturan pemilik 28 Nov).
+ * Sisa Accurate ≈ seharusnya → Cocok; ≈ awal → Belum masuk; di antaranya → Sebagian; di bawahnya → Lebih (dugaan dobel/pelunasan lain).
+ * Baris tanpa kolom Saldo tidak bisa dinilai; baris kosong (tanpa nominal) dilewati.
+ */
+export function rekonsiliasi(baris: BarisUnggah[], acc: Map<string, FakturAccurate>, ctx: { dilewati: Lewat[]; manual: Bebas[]; kurang?: Map<number, number> }): BarisRekon[] {
+    const lewat = new Map(ctx.dilewati.map((d) => [d.row, d]));
+    const retur = new Map(ctx.manual.map((m) => [String(m["Invoice No"] ?? ""), m]));
+    // Baris tanpa nominal (total 0) tidak punya apa pun untuk dilunasi — tidak dinilai (gate-verifier 30 Nov).
+    const isi = baris.filter((b) => lewat.get(b.baris)?.reason !== "TANPA_NOMINAL" && b.total !== 0);
+    const grup = new Map<string, BarisUnggah[]>();
+    for (const b of isi) if (b.faktur) grup.set(b.faktur, [...(grup.get(b.faktur) ?? []), b]);
+    return isi.map((b) => {
+        const a = acc.get(b.faktur);
+        const g = grup.get(b.faktur) ?? [b];
+        const kurang = g.reduce((s, x) => s + (ctx.kurang?.get(x.baris) ?? 0), 0);
+        const akhir = g[g.length - 1];
+        const seharusnya = akhir.saldo === null ? null : Math.max(0, akhir.saldo - akhir.total) + kurang;
+        const awal = g[0].saldo;
+        const alasan = alasanBelum(b, lewat.get(b.baris), retur);
+        const dasar = { baris: b.baris, faktur: b.faktur, outlet: b.outlet, nilai: b.total, saldo: b.saldo, seharusnya, sisaAccurate: a?.sisa ?? null,
+            tanggalAccurate: a?.tanggal ?? "", nomor: b.nomor ?? [] };
+        const jadi = (status: StatusRekon, keterangan: string): BarisRekon => ({ ...dasar, status, keterangan });
+        const kenapa = alasan ? `${alasan[0]}: ${alasan[1]}` : b.status === "terposting"
+            ? "Jawaban Accurate terposting, tetapi sisa faktur belum sesuai berkas; cek pelunasan faktur ini di Accurate."
+            : "Saat Tinjau sudah sesuai berkas, kini sisa faktur berbeda: ada perubahan lain di Accurate.";
+        if (!b.faktur) return jadi("Belum masuk", kenapa);
+        if (a?.tidakAda) return jadi("Belum masuk", `No. Nota tidak ditemukan di Accurate. ${kenapa}`);
+        if (!a || a.sisa === null) return jadi("Tidak terbaca", `Sisa faktur gagal dibaca dari Accurate (${a?.galat || "tanpa jawaban"}); tekan Periksa ulang.`);
+        if (seharusnya === null || awal === null) return jadi("Tidak bisa dicek", `Berkas tanpa kolom Saldo, jadi tidak bisa dibandingkan. ${alasan ? kenapa : `Status: ${b.status}.`}`);
+        const sisa = a.sisa;
+        // Bayar ≤ ±Rp100 (mis. biaya transfer saja): sisa cocok dengan "sudah" DAN "belum" sekaligus — angka tidak bisa membedakan; bila
+        // status kiriman belum selesai, jangan dinyatakan Cocok (gate-verifier 30 Nov).
+        const bayar = g.reduce((s, x) => s + x.total, 0);
+        if (Math.abs(sisa - seharusnya) <= TOLERANSI_REKON && Math.abs(sisa - awal) <= TOLERANSI_REKON && alasan !== null) {
+            return jadi("Tidak bisa dicek", `Bayar ${rp(bayar)} terlalu kecil untuk dibedakan dari pembulatan (toleransi ${rp(TOLERANSI_REKON)}). ${kenapa}`);
+        }
+        if (Math.abs(sisa - seharusnya) <= TOLERANSI_REKON) {
+            const catat = [KET_COCOK[b.status] ?? "Sisa faktur di Accurate sudah sesuai berkas",
+                kurang > TOLERANSI_REKON ? `sisa ${rp(kurang)} = retur berkas lebih besar dari RJN di Accurate (dilunasi sesuai Accurate)` : ""];
+            return jadi("Cocok", catat.filter(Boolean).join("; ") + ".");
+        }
+        const angka = `Sisa Accurate ${rp(sisa)}; seharusnya ${rp(seharusnya)} (saldo ${rp(awal)} − bayar ${rp(bayar)})`;
+        if (Math.abs(sisa - awal) <= TOLERANSI_REKON) {
+            return jadi("Belum masuk", b.status === "tidak_pasti"
+                ? "Kiriman tidak pasti dan sisa faktur di Accurate belum berubah: pelunasan TIDAK masuk. Finance: Selesaikan → tidak ada di Accurate, lalu kirim ulang."
+                : kenapa);
+        }
+        return sisa > seharusnya
+            ? jadi("Sebagian", `${angka}; kurang ${rp(sisa - seharusnya)} belum masuk. ${kenapa}`)
+            : jadi("Lebih", `${angka}; lebih ${rp(seharusnya - sisa)} — dugaan input dobel atau pelunasan lain. Cek pelunasan faktur ini di Accurate.`);
+    });
+}
+
+export const excelRekonsiliasi = (rows: BarisRekon[]) => rows.map((r) => ({
+    "Baris berkas": r.baris, "No. Nota": r.faktur, "Code Outlet": r.outlet, "Nilai berkas": r.nilai, "Saldo berkas": r.saldo ?? "",
+    "Sisa seharusnya": r.seharusnya ?? "", "Sisa di Accurate": r.sisaAccurate ?? "", "Tanggal bayar terakhir di Accurate": r.tanggalAccurate,
+    "Status": r.status, "Nomor pelunasan (menu ini)": r.nomor.join(", "), "Keterangan": r.keterangan,
+}));
 
 /** Baris "Tanggal tidak sesuai": tanggal berkas (seharusnya) vs tanggal pelunasan terakhir faktur di Accurate, keduanya dd/mm/yyyy. */
 export type BarisTanggal = { baris: number; faktur: string; outlet: string; nilai: number; seharusnya: string; diAccurate: string; keterangan: string };

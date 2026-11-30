@@ -1,10 +1,11 @@
 /**
  * Tujuan: orkestrasi KIRIM Pelunasan (sales-receipt bulk-save) sebagai fungsi murni — dipindah dari cabang sales-receipt
- *   `executeBulkPayload` (`app/(dashboard)/api-wrapper/page.tsx` basis 95859d59, S6e-2 butir 7): lock idempotency → paket 100
- *   lewat /api/proxy → laporan per baris → /api/idempotency/complete. Hasil per baris: terposting | gagal (pasti tidak terkirim)
+ *   `executeBulkPayload` (`app/(dashboard)/api-wrapper/page.tsx` basis 95859d59, S6e-2 butir 7): lock idempotency → paket (bagiPaket:
+ *   pasangan ayat silang tidak dipisah) lewat /api/proxy (tanpa jawaban server = diulang dengan lock yang sama, opsional) → laporan per
+ *   baris → /api/idempotency/complete. Hasil per baris: terposting | gagal (pasti tidak terkirim)
  *   | tidak_pasti (C11) | ditahan (mirip riwayat Accurate, butuh izin Finance).
  * Caller: app/(dashboard)/api-wrapper/page.tsx (executeBulkPayload); S6e-2b (wizard Pelunasan).
- * Main Functions: kirimPelunasan.
+ * Main Functions: kirimPelunasan, bagiPaket, JEDA_ULANG_MS.
  * Side Effects: HTTP lewat `postJson` DIINJEKSI (lock, proxy, complete); pencarian riwayat (petunjuk) lewat `cariRiwayat` DIINJEKSI.
  *   Tidak ada toast/Excel — pemanggil yang menampilkan.
  */
@@ -37,9 +38,42 @@ export type DepsKirim = {
     override?: OverrideKirim;
     /** Petunjuk untuk baris tidak pasti (pratinjauRiwayatAccurate): kunci → nomor mirip. Tidak pernah menaikkan ke terposting. */
     cariRiwayat?: (rows: Bebas[]) => Promise<Map<string, string[]>>;
-    lapor?: (p: { tahap: "lock" | "paket"; paket?: number; totalPaket?: number; dari?: number; sampai?: number }) => void;
+    lapor?: (p: { tahap: "lock" | "paket" | "ulang" | "sepi"; paket?: number; totalPaket?: number; dari?: number; sampai?: number; detik?: number; sebab?: string }) => void;
     ukuranPaket?: number;
+    /** Jeda (ms) sebelum kirim ulang paket yang tidak dijawab server aplikasi; bawaan [] (tanpa ulang). Wizard Pelunasan: JEDA_ULANG_MS. */
+    jedaUlang?: number[];
+    /** Tidur yang bisa diganti uji. */
+    tidur?: (ms: number) => Promise<void>;
+    /** Dipanggil sebelum tiap paket (mis. menunggu lewat menit sibuk penyegaran kasir). */
+    tungguSepi?: () => Promise<void>;
 };
+
+/**
+ * 30 Nov 2026: kiriman NKA 27/11 jatuh tepat saat kontainer aplikasi diganti (deploy) — paket 2 HTTP 502, paket 3–4 HTTP 503 dari
+ * gateway, tanpa jawaban aplikasi. Paket diulang dengan lock yang SAMA sampai ±5 menit: server hanya meneruskan baris lock yang belum
+ * pernah diteruskan (PROCESSING), menolak 409 sent:false baris yang sudah diteruskan (SENDING/UNKNOWN), dan menahan baris yang identik
+ * dengan riwayat Accurate — jadi kirim ulang tidak bisa menggandakan pelunasan.
+ */
+export const JEDA_ULANG_MS = [10_000, 20_000, 30_000, 60_000, 60_000, 60_000, 60_000];
+
+/**
+ * Pembagian paket (indeks baris). Pasangan ayat silang 110120 (dokumen + diikuti dokumen − pasangannya, susunan alokasi.ts) TIDAK
+ * dipisah ke dua paket: 30 Nov 2026 sisi + (C-AL0064-KN Rp1.876.176) terposting di akhir paket 2, sisi − di awal paket 3 tidak,
+ * sehingga 110120 timpang. Paket bisa satu baris lebih pendek dari `size` demi menjaga pasangan.
+ */
+export function bagiPaket(rows: Bebas[], size: number): number[][] {
+    const ayat = (i: number, tanda: 1 | -1) => String(rows[i]?.bankNo ?? "") === "110120" && Math.sign(Number(rows[i]?.chequeAmount) || 0) === tanda;
+    const out: number[][] = [];
+    let kini: number[] = [];
+    for (let i = 0; i < rows.length; i++) {
+        const pasang = ayat(i, 1) && ayat(i + 1, -1);
+        if (kini.length && kini.length + (pasang ? 2 : 1) > Math.max(size, 2)) { out.push(kini); kini = []; }
+        kini.push(i);
+        if (pasang) kini.push(++i);
+    }
+    if (kini.length) out.push(kini);
+    return out;
+}
 
 /**
  * Galat SEBELUM ada yang dikirim (lock ditolak / terblokir / tak terbit / jaringan saat lock): membawa `code` server agar UI
@@ -71,14 +105,17 @@ const teks = (v: unknown) => (typeof v === "string" ? v : "");
  */
 export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ lockId: string | null; rows: BarisHasil[] }> {
     const n = rows.length;
-    const size = deps.ukuranPaket ?? 100;
     const hasil: BarisHasil[] = new Array(n);
     if (n === 0) return { lockId: null, rows: [] };
     const kunci = rows.map((r) => buildSalesReceiptIdempotencyPayload(r));
+    const paketList = bagiPaket(rows, deps.ukuranPaket ?? 100);
+    const tidur = deps.tidur ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    const jedaUlang = deps.jedaUlang ?? []; // bawaan TANPA ulang (Konsol api-wrapper & uji lama); wizard Pelunasan memberi JEDA_ULANG_MS
 
     // Butir 8 (pra-cek klien; server juga menolak): akun potongan belum dipilih -> tidak ada yang dikunci/dikirim.
     if (memuatPlaceholderAkun(rows)) {
-        return { lockId: null, rows: rows.map((_, index) => ({ index, paket: Math.floor(index / size) + 1, outcome: "gagal", code: "PLACEHOLDER_AKUN",
+        const paketDari = new Map(paketList.flatMap((idx, p) => idx.map((i) => [i, p + 1] as const)));
+        return { lockId: null, rows: rows.map((_, index) => ({ index, paket: paketDari.get(index) ?? 1, outcome: "gagal", code: "PLACEHOLDER_AKUN",
             message: "Akun potongan belum dipilih (ISI_KODE_AKUN_…). Pilih akun di langkah Akun. Tidak ada yang dikirim." })) };
     }
 
@@ -115,20 +152,24 @@ export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ 
     const set = (idx: number[], paket: number, outcome: HasilKirim, message: string, extra: Partial<BarisHasil> = {}) =>
         idx.forEach((index) => { hasil[index] = { index, paket, outcome, message, ...extra }; });
 
-    const totalPaket = Math.ceil(n / size);
+    const totalPaket = paketList.length;
     let berhenti: { code: string; message: string } | null = null;
 
     for (let p = 0; p < totalPaket; p++) {
         const paket = p + 1;
-        let idx = Array.from({ length: Math.min(size, n - p * size) }, (_, k) => p * size + k);
+        let idx = paketList[p];
         if (berhenti) {
             set(idx, paket, "gagal", `Tidak dikirim: ${berhenti.message}`, { code: berhenti.code });
             await lapor(idx, "FAILED");
             continue;
         }
+        await deps.tungguSepi?.();
         deps.lapor?.({ tahap: "paket", paket, totalPaket, dari: idx[0] + 1, sampai: idx[idx.length - 1] + 1 });
 
-        // Paling banyak dua kali per paket: kirim ulang SEKALI sisa paket setelah baris mirip riwayat ditahan server.
+        // Paling banyak dua kali per paket: kirim ulang SEKALI sisa paket setelah baris mirip riwayat ditahan server. Tanpa jawaban server
+        // aplikasi (gateway/putus) = diulang dengan jeda, tidak menghabiskan `coba` (lihat JEDA_ULANG_MS).
+        let ulang = 0;
+        let sebabAwal = "";
         for (let coba = 0; coba < 2 && idx.length; coba++) {
             let jawab: JawabanHttp | null = null;
             let galat = "";
@@ -141,6 +182,32 @@ export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ 
             }
             const d = (jawab?.data ?? null) as Data;
             const code = teks(d?.code);
+
+            // Server aplikasi tidak menjawab dengan JSON-nya sendiri (putus jaringan, 5xx gateway saat deploy/restart): belum tentu diteruskan.
+            const tanpaJawaban = !jawab || (jawab.status >= 500 && d === null);
+            if (tanpaJawaban && ulang < jedaUlang.length) {
+                sebabAwal ||= galat || `HTTP ${jawab?.status}`;
+                deps.lapor?.({ tahap: "ulang", paket, totalPaket, detik: Math.round(jedaUlang[ulang] / 1000), sebab: galat || `HTTP ${jawab?.status}` });
+                await tidur(jedaUlang[ulang++]);
+                coba--;
+                continue;
+            }
+            // Kiriman ulang sesudah percobaan tanpa jawaban DITOLAK (4xx sent:false, 401/403) = kiriman ULANG tidak terkirim, tetapi percobaan
+            // sebelumnya mungkin sudah diteruskan (409 lock = baris sudah SENDING/UNKNOWN; 401/403/400 = sesi/izin hilang sesudah deploy): tetap
+            // TIDAK PASTI, bukan gagal (gate-verifier 30 Nov). Penolakan sesi/izin tetap menghentikan paket berikutnya (memang tidak terkirim).
+            // 409 ACCURATE_HISTORY ber-rows = baris masih PROCESSING (belum pernah diteruskan) → ditangani seperti biasa di bawah.
+            const ditolakUlang = ulang > 0 && jawab !== null && (jawab.status === 401 || jawab.status === 403
+                || (jawab.status >= 400 && jawab.status < 500 && d?.sent === false && !(code === "ACCURATE_HISTORY" && Array.isArray(d?.rows))));
+            if (ditolakUlang && jawab) {
+                const msg = teks(d?.error) || `HTTP ${jawab.status}`;
+                set(idx, paket, "tidak_pasti", `Tanpa jawaban server aplikasi (${sebabAwal}); kiriman ulang ditolak (${msg})`
+                    + `${code === "SALES_RECEIPT_LOCK_REQUIRED" ? " karena baris sudah pernah diteruskan ke Accurate" : ""}. `
+                    + "Status tidak pasti: cek rekonsiliasi akhir / Accurate sebelum kirim ulang.", code ? { code } : {});
+                await lapor(idx, "UNKNOWN");
+                if (BERHENTI.has(code) || jawab.status === 401 || jawab.status === 403) berhenti = { code: code || `HTTP_${jawab.status}`, message: msg };
+                idx = [];
+                break;
+            }
 
             if (jawab && jawab.status === 409 && code === "ACCURATE_HISTORY" && Array.isArray(d?.rows)) {
                 const ditahan = new Set<number>();

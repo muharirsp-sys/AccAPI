@@ -471,7 +471,7 @@ Posting purchase-payment Finance (AM-014 / C.12, DRAFT):
   Pemilih tujuan (S6b): /api/proxy method GET vendor/list.do & glaccount/list.do (Kas/Bank) — baca-saja, master Accurate sesi.
 
 Idempotency guard (bulk sales receipt, API Wrapper; gerbang = endpoint routeConfig.path, bukan URL halaman):
-  Orkestrasi klien = lib/pelunasan/kirim.ts kirimPelunasan (S6e-2): lock -> paket 100 -> hasil per baris
+  Orkestrasi klien = lib/pelunasan/kirim.ts kirimPelunasan (S6e-2): lock -> paket (bawaan 100; wizard 20) -> hasil per baris
      {terposting | gagal (sent:false) | tidak_pasti | ditahan} -> complete. Kontrak: docs/handover/S6e2-KONTRAK-API.md.
   -> POST /api/idempotency/lock — preview + kunci fingerprint (lib/sales-receipt-fingerprint.ts) di idempotency_log
      (pemilik lockId/lockedBy; non-preview butuh pelunasan.kirim; override hanya finance.override_duplicate + alasan ->
@@ -515,8 +515,13 @@ Idempotency guard (bulk sales receipt, API Wrapper; gerbang = endpoint routeConf
      Laporan sesudah Kirim (30 Nov): cariFaktur ikut membaca lastPaymentDate (list.do yang sama, tanpa panggilan tambahan) ->
      alokasi.tanggalBeda = baris SUDAH_DI_ACCURATE / uang-sudah-retur-belum yang tanggal pelunasan terakhir fakturnya ≠ tanggal berkas
      (parsePelunasan counts.tanggalBeda; laporan saja, kiriman tidak berubah) -> Tinjau + Hasil "Tanggal pelunasan tidak sesuai".
-     Hasil juga "Belum selesai" (daftarBelumSelesai atas terapkanHasilUnggah: gagal/tidak pasti/ditahan/perlu cek/retur manual/
-     dilewati; terposting & sudah diinput = selesai) -> sheet "Belum Selesai" + "Tanggal Tidak Sesuai" di Excel laporan.
+     Rekonsiliasi akhir (30 Nov, sesudah kiriman NKA 27/11 terputus deploy): Hasil membaca ULANG sisa tiap faktur berkas
+     (cari-faktur.bacaSisaFaktur, ≤ 5 baca/dtk, berkas besar ±2–3 mnt) -> pelunasan-wizard.rekonsiliasi: sisa Accurate vs seharusnya
+     (Saldo − bayar per faktur + kekurangan retur yang dilunasi sesuai Accurate) = Cocok / Belum masuk / Sebagian / Lebih / Tidak
+     terbaca / Tidak bisa dicek (tanpa Saldo), alasan dari status kiriman (alasanBelum) -> sheet "Cocok", "Belum Selesai",
+     "Tanggal Tidak Sesuai", "Hasil Pelunasan". Kirim wizard: paket 20 (bagiPaket: pasangan ayat silang 110120 tidak dipisah),
+     tungguSepi menit :00–:01/:15–:16/:30–:31/:45–:46, paket tanpa jawaban server aplikasi (5xx non-JSON / putus) diulang dengan lock
+     yang sama (JEDA_ULANG_MS ±5 mnt; server hanya meneruskan baris PROCESSING, 409 sent:false sesudahnya = tetap tidak pasti).
   UI (S6e-2b): /pelunasan wizard Jenis -> Unggah -> Akun -> Tinjau -> Hasil (app/(dashboard)/pelunasan/*); pratinjau membaca ulang sesi
      di akhir (database berganti selama pratinjau = dibuang); nomor Hasil = nomor terposting (item r.number / keputusan Selesaikan),
      nomor mirip di kolom Excel terpisah; galat lock dipetakan menurut
