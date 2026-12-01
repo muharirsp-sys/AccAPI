@@ -2,7 +2,7 @@
    pager lewat reportListAjaxPager/.../total_records/<N>/ajax/1/page/<p>, dan TANPA tabel sama sekali bila tidak ada data. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GalatDome, LAPORAN_SO, bacaDome, bacaTabelLaporan, pantauDome, ringkasSo, tarikLaporan } from "./dome651.ts";
+import { GalatDome, LAPORAN_SO, bacaDome, bacaTabelLaporan, eksporInvoiceDome, pantauDome, ringkasSo, tarikLaporan } from "./dome651.ts";
 
 const KOLOM = ["So date", "So number", "Retailer code", "Business name", "Sr code", "Sr name", "Principal stock keeping unit",
     "Description", "Order quantity", "Order amt", "Confirmed quantity", "Confirmed amt", "So status"];
@@ -224,4 +224,23 @@ test("robot: akun sedang dipakai di tempat lain dikenali, bukan 'password salah'
 test("robot: 403 = akun tidak punya akses ke halaman itu", async () => {
     const { fetchPalsu } = palsu(() => new Response("Forbidden", { status: 403 }));
     await assert.rejects(bacaDome("/home", { ...LOGIN, fetch: fetchPalsu, toples: { kunci: "", cookie: new Map() } }), /tidak punya akses ke halaman \/home \(HTTP 403\)/);
+});
+
+/* Ekspor invoice (1 Des 2026): satu-satunya tulis robot di Dome. Zip = berkas; "No invoice found" = tidak ada yang baru; lainnya galat. */
+test("robot: ekspor invoice -> POST invoiceExport isian peramban, zip/kosong/asing dibedakan, sesi ditutup", async () => {
+    const MASUK = '<a href="/dome651.php/logout">Log out</a><form action="/dome651.php/administrationSales/invoiceExport"></form>';
+    const coba = async (jawab: Response) => {
+        const { panggilan, fetchPalsu } = palsu((url) => url.endsWith("/invoiceExport") ? jawab : dengan(MASUK, "dome651_session=a"));
+        const hasil = await eksporInvoiceDome("2026-12-01", "2026-12-01", { ...LOGIN, fetch: fetchPalsu, toples: { kunci: "", cookie: new Map([["dome651_session", "a"]]) } })
+            .catch((galat: Error) => galat);
+        return { hasil, panggilan };
+    };
+    const zip = await coba(new Response(new Uint8Array([80, 75, 3, 4]), { headers: { "content-type": "application/force-download" } }));
+    assert.deepEqual([...(zip.hasil as Uint8Array)], [80, 75, 3, 4]);
+    const kirim = new URLSearchParams(zip.panggilan.find((p) => p.metode === "POST")!.isi);
+    assert.deepEqual([kirim.get("system_type"), kirim.get("date_type"), kirim.get("date_type_start_date"), kirim.get("include_previously_exported_documents")],
+        ["master_DDIF_params_invoice.yml", "invoice", "01.12.2026", null]);
+    assert.equal(new URL(zip.panggilan.at(-1)!.url).pathname, "/dome651.php/logout");
+    assert.equal((await coba(dengan(`${MASUK}<div class="error">No invoice found</div>`))).hasil, null);
+    assert.match(String((await coba(dengan(`${MASUK}<p>lain</p>`))).hasil), /tidak memberi berkas/);
 });

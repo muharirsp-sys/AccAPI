@@ -3,14 +3,16 @@
  * Tujuan: Layar Robot Heinz (mode baca). Dua pekerjaan, satu fokus per keadaan: sebelum akun Dome ada, layar = form
  *   menghubungkan akun; sesudahnya, layar = antrean Dome per langkah (fokus), riwayat putaran, dan akun satu baris.
  *   Robot belum menekan apa pun di Dome (docs/ROBOT_HEINZ_DOME.md). Audit anti-slop 001 (30 Nov 2026) no. 1–12.
+ *   Di bawahnya: FakturHeinz (Ekspor invoice Dome -> Antrean Faktur).
  * Caller: app/(dashboard)/principal-order/robot-heinz/page.tsx.
- * Dependensi: /api/principal-order/dome/robot, components/fiori.
+ * Dependensi: /api/principal-order/dome/robot, components/fiori, ./FakturHeinz.
  * Main Functions: RobotHeinz. Side Effects: POST akun (uji login Dome) dan POST baca (satu putaran pantau).
  */
 import { useState } from "react";
 import { KeyRound, RefreshCw } from "lucide-react";
 import { Button, EmptyState, ErrorState, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, Skeleton, StatusBadge } from "@/components/fiori/core";
 import { FormField, useLoad, type Load } from "@/components/fiori/interactive";
+import FakturHeinz from "./FakturHeinz";
 
 type Langkah = { kode: string; judul: string; menunggu?: number | null; contoh?: string; galat?: string };
 type Riwayat = Record<string, string | number | null> & { waktu: string; berhenti?: string };
@@ -113,7 +115,7 @@ function FormAkun({ onTersimpan, onBatal }: { onTersimpan: () => void; onBatal?:
     );
 }
 
-export default function RobotHeinz({ bolehUbah }: { bolehUbah: boolean }) {
+export default function RobotHeinz({ bolehUbah, bolehAntre }: { bolehUbah: boolean; bolehAntre: boolean }) {
     // `muat` fungsi tingkat modul = sudah stabil, jadi tidak perlu useCallback.
     const [data, muatUlang] = useLoad(muat);
     const [gantiAkun, setGantiAkun] = useState(false);
@@ -214,9 +216,10 @@ export default function RobotHeinz({ bolehUbah }: { bolehUbah: boolean }) {
                             onClick={() => void bacaSekarang()}>Baca sekarang</Button>
                     )}
                 </div>
-                <p>Membaca antrean Dome dari cek kredit sampai despatch. Mode baca: robot belum menekan apa pun di Dome dan belum mengirim apa pun ke Accurate.</p>
+                <p>Membaca antrean Dome dari cek kredit sampai despatch (mode baca: robot belum menekan apa pun di Dome), dan menyiapkan faktur Accurate dari Ekspor invoice Dome lewat Antrean Faktur.</p>
             </header>
             {isi()}
+            <FakturHeinz bolehAntre={bolehAntre} />
         </div>
     );
 }

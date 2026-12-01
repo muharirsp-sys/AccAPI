@@ -10,5 +10,5 @@ import RobotHeinz from "./RobotHeinz";
 
 export default async function RobotHeinzPage() {
     const { perms } = await resolveRequestPermissionsH();
-    return <FioriScope><RobotHeinz bolehUbah={Boolean(perms?.has("order.create"))} /></FioriScope>;
+    return <FioriScope><RobotHeinz bolehUbah={Boolean(perms?.has("order.create"))} bolehAntre={Boolean(perms?.has("order.edit"))} /></FioriScope>;
 }
