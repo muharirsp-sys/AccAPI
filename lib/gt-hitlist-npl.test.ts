@@ -25,6 +25,9 @@ test("data: 31 SKU (29 berkategori + 2 pasta gigi B&B) dan 1.467 kode outlet Sur
     // Owner 1 Des 2026: daftar 31 produk file = NPL, termasuk pasta gigi B&B tanpa kategori; varian di luar daftar tetap bukan.
     assert.ok(GT_HITLIST_SKU.has("K1048009004520") && GT_HITLIST_SKU.has("K1048010004520"), "pasta gigi B&B Wonder/Giggly Smile");
     assert.ok(!GT_HITLIST_SKU.has("K1090003005010"), "Ellips Hair Mist 50ML tidak ada di daftar");
+    // SO FAISAL 1 Des 2026: nota KN00951 = SKU berkategori + pasta gigi Giggly Smile -> nota NPL; DINAR (Hair Mist 50ML) tetap bukan.
+    assert.equal(isiHitlist([{ item: { no: HL } }, { item: { no: "K1048010004520" } }]), true);
+    assert.equal(isiHitlist([{ item: { no: HL } }, { item: { no: "K1048009004520" } }, { item: { no: "K1090003005010" } }]), false);
 });
 
 test("pelanggan/nota hit list: -KN outlet hit list; nota = SEMUA baris SKU hit list (payload itemNo atau detail.do item.no)", () => {
