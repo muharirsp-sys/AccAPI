@@ -57,8 +57,8 @@ Pengguna cukup login; robot mengerjakan ekspor → Accurate (`lib/heinz-robot`, 
 1. Sekali: pemetaan dari Heinz.xlsx admin (layar Robot Heinz › Faktur ke Accurate; perbarui bila admin mengubah mapping), dan
    **Hubungkan akun Accurate saya** sesudah masuk Accurate di /sesi-accurate (database faktur). Sesi diuji baca-saja dulu.
 2. Tiap putaran: sesi Accurate robot diperiksa DULU (ekspor menandai invoice di Dome), lalu Ekspor invoice DDIF_HH_CSV untuk
-   invoice yang belum pernah diekspor sejak **1 Des 2026**; zip disimpan, semua zip ≤ 14 hari diolah ulang (idempoten).
-3. Faktur → Antrean Faktur (kunci `HEINZ:<nomor SO>`) → bila **kirim otomatis** aktif: dikirim dengan sesi akun robot lewat jalur
+   invoice yang belum pernah diekspor sejak **1 Des 2026**; zip disimpan dan diolah ulang tiap putaran sampai semua invoice-nya masuk antrean (idempoten, tanpa batas umur).
+3. Faktur → Antrean Faktur (kunci `HEINZ:<nomor invoice>`; satu SO bisa punya beberapa invoice) → bila **kirim otomatis** aktif: dikirim dengan sesi akun robot lewat jalur
    kirim Kino (hanya baris HEINZ). Uji pertama: tombol **Kirim 1 faktur (uji)**.
 4. Galat seperti Kino: ditolak / tidak pasti di Antrean Faktur (tidak dikirim ulang otomatis); invoice yang ditahan (mapping, angka
    tidak konsisten, dsb.) + galat ekspor di layar Robot Heinz.

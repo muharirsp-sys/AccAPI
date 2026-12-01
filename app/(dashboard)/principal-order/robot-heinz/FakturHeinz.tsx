@@ -127,7 +127,7 @@ export default function FakturHeinz({ bolehAntre }: { bolehAntre: boolean }) {
                     <ResponsiveTable<NonNullable<Putaran["faktur"]>[number]>
                         title={`Faktur putaran ${jam(t.waktu)}`} count={t.faktur.length}
                         columns={[
-                            { key: "so", header: "SO", cell: (r) => <span className="fi-mono">{r.orderId.replace(/^HEINZ:/, "")}</span> },
+                            { key: "invoice", header: "Invoice Dome", cell: (r) => <span className="fi-mono">{r.orderId.replace(/^HEINZ:/, "")}</span> },
                             { key: "status", header: "Status", cell: (r) => r.state },
                             { key: "nomor", header: "Faktur / sebab", cell: (r) => r.number || <span className="fi-small">{r.error}</span> },
                         ]}

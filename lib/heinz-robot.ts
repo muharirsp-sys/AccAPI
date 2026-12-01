@@ -13,10 +13,12 @@
  *   kirim otomatis diaktifkan, atau uji satu faktur dari layar).
  *
  * Aturan yang menentukan bentuk berkas ini:
- * - Zip ekspor DISIMPAN sebelum diolah, dan SEMUA zip ≤ 14 hari diolah ulang tiap putaran. Dome tidak memberi invoice yang sama dua
- *   kali; tanpa simpanan, invoice yang gagal diantrekan (mapping belum ada, server mati di tengah) hilang dari robot. Mengolah ulang
- *   aman: kunci antrean HEINZ:<SO> menolak antre ganda; yang pernah DIBUANG manusia di Antrean Faktur tidak diantrekan lagi.
- * - Invoice sebelum MULAI_ROBOT diurus admin (impor Heinz.xlsx) dan tidak pernah disentuh robot.
+ * - Zip ekspor DISIMPAN sebelum diolah, dan diolah ulang tiap putaran sampai SEMUA invoice-nya punya baris antrean (atau pernah
+ *   dibuang manusia) — baru dipindah ke ekspor/selesai/. Dome tidak memberi invoice yang sama dua kali; tanpa simpanan, invoice yang
+ *   gagal diantrekan (mapping belum ada, server mati di tengah) hilang dari robot. Tanpa batas umur: invoice yang ditahan tetap
+ *   tampil sampai dibereskan. Mengolah ulang aman: kunci antrean HEINZ:<nomor invoice> menolak antre ganda.
+ * - Invoice sebelum MULAI_ROBOT diurus admin (impor Heinz.xlsx) dan tidak pernah disentuh robot; ekspor selalu mulai dari tanggal
+ *   itu, jadi robot yang berhenti berhari-hari tetap menyusul semua invoice yang belum diekspor.
  * - Pengiriman memakai sendQueuedInvoices — jalur yang sama dengan tombol Kirim Kino (klaim, tidak pasti tidak dikirim ulang, satu
  *   tidak pasti menghentikan sisa) — dibatasi orderIds HEINZ:%, jadi antrean Kino tidak pernah ikut terkirim.
  */
@@ -38,9 +40,9 @@ import { cekSesiBacaSaja, sendQueuedInvoices } from "@/lib/invoice-sender";
 
 const DIR = path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "heinz");
 const DIR_EKSPOR = path.join(DIR, "ekspor");
+const DIR_SELESAI = path.join(DIR_EKSPOR, "selesai");
 /** Tanggal peralihan: invoice Dome sebelum ini sudah diurus admin lewat impor Heinz.xlsx. */
 export const MULAI_ROBOT = "2026-12-01";
-const SIMPAN_HARI = 14;
 /** Batas faktur per putaran (sama dengan batas cron post-invoices). */
 const BATAS_KIRIM = 20;
 
@@ -59,7 +61,7 @@ async function tulisJson(nama: string, isi: unknown) {
     await rename(path.join(DIR, `${nama}.tmp`), path.join(DIR, nama));
 }
 const pesanGalat = (error: unknown) => error instanceof Error ? error.message : String(error);
-const hariWita = (geser = 0) => new Date(Date.now() + 8 * 3_600_000 + geser * 86_400_000).toISOString().slice(0, 10);
+const hariWita = () => new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10);
 
 export async function bacaFakturRobot() {
     const peta = await bacaJson<PetaSimpan>("peta.json");
@@ -108,21 +110,26 @@ export async function aturOtomatis(aktif: boolean, oleh: string) {
     await tulisJson("akun-accurate.json", { ...akun, aktif, oleh, diperbarui: new Date().toISOString() });
 }
 
-/** Satu zip -> antrean. Yang sudah di antrean dilewati diam-diam (zip diolah ulang tiap putaran); sisanya ditahan BERALASAN. */
+/**
+ * Satu zip -> antrean. Yang sudah di antrean dilewati diam-diam (zip diolah ulang tiap putaran); sisanya ditahan BERALASAN.
+ * `selesai` = setiap invoice di zip sudah punya baris antrean atau pernah dibuang manusia: zip boleh dipindah ke selesai/.
+ */
 async function antrekanZip(nama: string, peta: PetaBerkas, akun: AkunAccurate) {
     const ekspor = bacaEksporZip(await readFile(path.join(DIR_EKSPOR, nama)));
     const { calon: semua, ditahan } = susunFakturHeinz(ekspor, peta);
     const calon = semua.filter((c) => c.orderDate >= MULAI_ROBOT);
-    if (!calon.length) return { queued: 0, ditahan };
     const tahan = (c: { invoiceNo: string; soNo: string }, reason: string) => ditahan.push({ invoiceNo: c.invoiceNo, soNo: c.soNo, reason });
-
-    const ada = new Set((await db.select({ orderId: invoiceOutbox.orderId }).from(invoiceOutbox)
-        .where(inArray(invoiceOutbox.orderId, calon.map((c) => c.key)))).map((row) => row.orderId));
+    const bacaAda = async () => new Set((calon.length ? await db.select({ orderId: invoiceOutbox.orderId }).from(invoiceOutbox)
+        .where(inArray(invoiceOutbox.orderId, calon.map((c) => c.key))) : []).map((row) => row.orderId));
     const dibuang = await pernahDibuang(db, calon.map((c) => c.key));
-    const baru = calon.filter((c) => !ada.has(c.key));
-    if (!baru.length) return { queued: 0, ditahan };
+    const tuntas = (ada: Set<string>) => ditahan.length === 0 && calon.every((c) => ada.has(c.key) || dibuang.has(c.key));
 
-    // Faktur buatan tangan admin (keterangan = IN-…, tanpa charField1) dikenali dari cache faktur pelanggan yang sama.
+    const ada = await bacaAda();
+    const baru = calon.filter((c) => !ada.has(c.key));
+    if (!baru.length) return { queued: 0, ditahan, selesai: tuntas(ada) };
+
+    // Faktur buatan tangan admin (keterangan = IN-…, tanpa charField1) dikenali dari cache faktur pelanggan yang sama. Hanya nomor
+    // INVOICE: keterangan admin memuat IN-…, bukan nomor SO, dan satu SO bisa punya beberapa invoice.
     // ponytail: cache hanya membawa keterangan untuk baris dari webhook (detail.do) — batas yang sama dengan jalur laporan principal.
     // Penjaga utama: invoice sebelum MULAI_ROBOT tidak pernah disentuh, dan invoice yang diekspor robot tidak ikut ekspor admin.
     const tgl = sql`substr(${salesInvoiceCache.transDate}, 7, 4) || substr(${salesInvoiceCache.transDate}, 4, 2) || substr(${salesInvoiceCache.transDate}, 1, 2)`;
@@ -130,7 +137,7 @@ async function antrekanZip(nama: string, peta: PetaBerkas, akun: AkunAccurate) {
         .from(salesInvoiceCache).where(and(
             inArray(salesInvoiceCache.customerNo, [...new Set(baru.map((c) => c.customerNo))]),
             sql`${tgl} >= ${baru.map((c) => c.orderDate.replace(/-/g, "")).sort()[0]}`,
-            sql`${salesInvoiceCache.rawData}::text ~ ${baru.flatMap((c) => [lolosRegex(c.invoiceNo), lolosRegex(c.soNo)]).join("|")}`,
+            sql`${salesInvoiceCache.rawData}::text ~ ${baru.map((c) => lolosRegex(c.invoiceNo)).join("|")}`,
         ));
     const master = await accurateUnits();
     if (!master.units) throw new Error(master.error);
@@ -141,8 +148,8 @@ async function antrekanZip(nama: string, peta: PetaBerkas, akun: AkunAccurate) {
     const entries = [];
     for (const c of baru) {
         if (dibuang.has(c.key)) { tahan(c, "pernah dibuang dari Antrean Faktur; robot tidak mengantrekannya lagi"); continue; }
-        const luar = faktur.filter((row) => row.customerNo === c.customerNo
-            && (fakturLuarAntrean(row.raw, c.invoiceNo, c.key) || fakturLuarAntrean(row.raw, c.soNo, c.key))).map((row) => row.number || "(tanpa nomor)");
+        const luar = faktur.filter((row) => row.customerNo === c.customerNo && fakturLuarAntrean(row.raw, c.invoiceNo, c.key))
+            .map((row) => row.number || "(tanpa nomor)");
         if (luar.length) { tahan(c, `sudah difakturkan di Accurate di luar antrean: ${luar.join(", ")}`); continue; }
         const cabang = await resolveOrderBranch(c.customerNo);
         if (!cabang.branch) { tahan(c, cabang.error); continue; }
@@ -154,14 +161,14 @@ async function antrekanZip(nama: string, peta: PetaBerkas, akun: AkunAccurate) {
             tahan(c, pesanGalat(error));
         }
     }
-    if (!entries.length) return { queued: 0, ditahan };
+    if (!entries.length) return { queued: 0, ditahan, selesai: false };
     const pencari = await pencariPenekan(db, akun.userId);
     const hasil = await antrekan(db, { entries, actor: `robot-heinz:${akun.nama}`, targetDb: pencari.targetDb, cari: pencari.cari, detail: { sumber: "robot-heinz", berkas: nama } });
     for (const b of hasil.blocked) {
         const c = baru.find((satu) => satu.key === b.orderId);
         if (c) tahan(c, b.reason);
     }
-    return { queued: hasil.queued.length, ditahan };
+    return { queued: hasil.queued.length, ditahan, selesai: tuntas(await bacaAda()) };
 }
 
 let berjalan: Promise<HasilPutaran> | null = null;
@@ -188,29 +195,38 @@ async function jalankan(opsi: { kirimSatu?: boolean }): Promise<HasilPutaran> {
     const { sesi, targetDb, galat } = await sesiRobot(akun.userId);
     if (!sesi) return selesai(galat);
 
-    // 1. Ekspor invoice baru. Zip disimpan DULU; gagal di tahap mana pun sesudahnya tidak menghilangkan invoice.
-    const sampai = hariWita();
-    const dari = [MULAI_ROBOT, hariWita(-6)].sort().at(-1)!;
+    // 1. Ekspor invoice baru (selalu sejak MULAI_ROBOT: Dome hanya memberi yang belum diekspor). Zip disimpan DULU; gagal di tahap
+    //    mana pun sesudahnya tidak menghilangkan invoice.
+    let zip: Uint8Array | null = null;
     try {
-        const zip = await eksporInvoiceDome(dari, sampai);
-        if (zip) {
-            await mkdir(DIR_EKSPOR, { recursive: true });
-            // Nama = waktu UTC tanpa pemisah (20261201T040000123Z.zip): 8 huruf pertama = tanggal, dipakai batas simpan di bawah.
-            await writeFile(path.join(DIR_EKSPOR, `${hasil.waktu.replace(/[-:.]/g, "")}.zip`), zip);
-            hasil.diekspor = bacaEksporZip(zip).invoices.length;
-        }
+        zip = await eksporInvoiceDome(MULAI_ROBOT, hariWita());
     } catch (error) {
         hasil.galat.push(`Ekspor invoice Dome: ${pesanGalat(error)}`);
     }
+    if (zip) {
+        try {
+            await mkdir(DIR_EKSPOR, { recursive: true });
+            await writeFile(path.join(DIR_EKSPOR, `${hasil.waktu.replace(/[-:.]/g, "")}.zip`), zip);
+            hasil.diekspor = bacaEksporZip(zip).invoices.length;
+        } catch (error) {
+            // Dome SUDAH menandai invoice-nya diekspor; tanpa zip robot tidak akan melihatnya lagi. Sebut nomornya agar bisa diekspor ulang.
+            const nomor = (() => { try { return bacaEksporZip(zip).invoices.map((i) => i.invoice_number).join(", "); } catch { return "(zip tidak terbaca)"; } })();
+            hasil.galat.push(`Zip ekspor tidak tersimpan (${pesanGalat(error)}). Invoice ${nomor} sudah ditandai diekspor di Dome: ekspor ulang `
+                + "dengan centang \"Termasuk dokumen-dokumen yang di-ekspor sebelumnya\" lalu serahkan ke admin TI");
+        }
+    }
 
-    // 2. Semua zip ≤ 14 hari -> antrean (idempoten).
-    const batas = hariWita(-SIMPAN_HARI).replace(/-/g, "");
-    const zipList = (await readdir(DIR_EKSPOR).catch(() => [] as string[])).filter((nama) => nama.endsWith(".zip") && nama.slice(0, 8) >= batas).sort();
+    // 2. Zip yang belum tuntas -> antrean (idempoten); yang tuntas dipindah ke selesai/.
+    const zipList = (await readdir(DIR_EKSPOR).catch(() => [] as string[])).filter((nama) => nama.endsWith(".zip")).sort();
     for (const nama of zipList) {
         try {
             const r = await antrekanZip(nama, peta, akun);
             hasil.diantrekan += r.queued;
             hasil.ditahan.push(...r.ditahan);
+            if (r.selesai) {
+                await mkdir(DIR_SELESAI, { recursive: true });
+                await rename(path.join(DIR_EKSPOR, nama), path.join(DIR_SELESAI, nama));
+            }
         } catch (error) {
             hasil.galat.push(`${nama}: ${pesanGalat(error)}`);
         }

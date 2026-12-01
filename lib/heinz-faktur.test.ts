@@ -37,7 +37,8 @@ test("zip ekspor -> faktur bentuk impor admin: pelanggan -HZ, keterangan IN, kar
     const p = payloadHeinz(hasil.calon[0], { unitIds: UNIT, branchId: 401, typeAutoNumber: 302, masterSalesmanId: 1711 });
     assert.equal(p.customerNo, "C-SU0237-HZ");
     assert.equal(p.description, "IN-217913");
-    assert.equal(p.charField1, "HEINZ:SO-240398-HH");
+    assert.equal(p.charField1, "HEINZ:IN-217913");
+    assert.equal(p.charField2, "SO-240398-HH");
     assert.equal(p.transDate, "01/12/2026");
     assert.deepEqual(p.detailItem.map((d) => [d.itemNo, d.quantity, d.unitPrice, d.itemUnitId, d.itemDiscPercent, d.warehouseName, d.salesmanListNumber?.[0]]), [
         ["A1011000006210", 30, 69189.1, 100, "4", "GD01", "M-ANH"], // 1440 PC / 48 = 30 KRT, harga 48 × 1441,44 dibulatkan 1 desimal

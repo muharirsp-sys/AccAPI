@@ -122,7 +122,9 @@ export function susunFakturHeinz(ekspor: { invoices: Baris[]; items: Baris[] }, 
         if (!(Math.abs(netHitung - netDome) <= TOLERANCE)) {
             tahan(`net Dome ${netDome} tidak sama dengan bruto × diskon + PPN (${netHitung.toFixed(2)})`); continue;
         }
-        calon.push({ key: invoiceKey(PRINCIPAL_HEINZ, soNo), soNo, invoiceNo, customerNo: `${win}-HZ`, outlet: teks(inv.retailer_name),
+        // Kunci = nomor INVOICE, bukan SO: satu SO yang dikirim bertahap punya beberapa invoice, dan kunci per SO akan membuang
+        // invoice kedua diam-diam (temuan gate-verifier 1 Des 2026) padahal Dome sudah menandainya "diekspor".
+        calon.push({ key: invoiceKey(PRINCIPAL_HEINZ, invoiceNo), soNo, invoiceNo, customerNo: `${win}-HZ`, outlet: teks(inv.retailer_name),
             salesman, orderDate: teks(inv.invoice_date), lines, netDome });
     }
     return { calon, ditahan, unmappedProducts: hasil.unmappedProducts };

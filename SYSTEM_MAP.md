@@ -418,10 +418,10 @@ DOME (DMS Heinz, dome651.sites.lcalink.com) — ROBOT HEINZ MODE BACA (jalur pen
      seperti kino"): cron /api/cron/dome-pantau (sesudah pantauDome) | layar Robot Heinz "Jalankan sekarang" / "Kirim 1 faktur (uji)"
      -> lib/heinz-robot putaranFakturHeinz(): sesi Accurate akun robot (data/heinz/akun-accurate.json, dihubungkan dari layar oleh
      pemilik sesi; database = ACCURATE_INVOICE_DB_ID; cekSesiBacaSaja) DIPERIKSA DULU -> lib/dome651 eksporInvoiceDome (POST
-     invoiceExport DDIF_HH_CSV, tanggal invoice max(MULAI_ROBOT 2026-12-01, hari ini−6)..hari ini; satu-satunya tulis Dome; Dome
-     menandai invoice) -> zip disimpan data/heinz/ekspor/ -> SEMUA zip ≤14 hari diolah ulang: lib/heinz-faktur susunFakturHeinz
+     invoiceExport DDIF_HH_CSV, tanggal invoice MULAI_ROBOT 2026-12-01..hari ini (Dome hanya memberi yang belum diekspor); satu-satunya tulis Dome; Dome
+     menandai invoice) -> zip disimpan data/heinz/ekspor/ -> tiap zip diolah ulang sampai semua invoice-nya di antrean (lalu ke ekspor/selesai/): lib/heinz-faktur susunFakturHeinz
      (pemetaan data/heinz/peta.json dari Heinz.xlsx admin yang diunggah di layar; gagal tertutup per invoice: mapping, jumlah baris,
-     CS/SD, konversi satuan, gross × diskon × 1,11 = net Dome) -> lewati yang sudah di invoice_outbox (kunci HEINZ:<SO>) / pernah
+     CS/SD, konversi satuan, gross × diskon × 1,11 = net Dome) -> lewati yang sudah di invoice_outbox (kunci HEINZ:<nomor invoice IN-…>) / pernah
      dibuang / sudah ada di cache faktur (nomor IN/SO di keterangan) -> resolveOrderBranch -> payloadHeinz (keterangan = IN-…, GD01,
      diskon tanpa nol, sales per baris, charField1 = kunci, detailNotes "<IN> baris N") -> antrekan() -> bila kirim otomatis aktif:
      sendQueuedInvoices(sesi akun robot, orderIds HEINZ:% saja, maks 20) — jalur kirim Kino (klaim, tidak pasti tidak diulang).
