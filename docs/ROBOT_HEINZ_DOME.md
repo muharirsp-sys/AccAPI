@@ -51,6 +51,14 @@ Sama persis dengan Power Query `ToAccurateNew` di `Integrasi\Heinz\Heinz.xlsx` y
 
 Total Accurate vs `net_value` Dome berselisih ≤ Rp1,28 per faktur karena pembulatan harga — sama dengan selama ini.
 
+### Jalur Antrean Faktur (1 Des 2026)
+
+Layar Robot Heinz › **Faktur ke Accurate**: muat pemetaan dari Heinz.xlsx admin (sekali, perbarui bila admin mengubah mapping),
+lalu unggah zip Ekspor invoice → pratinjau → **Antrekan** → kirim dari **Antrean Faktur** dengan sesi Accurate penekan (sama dengan
+Kino; Konsol `/api/proxy` sengaja menolak faktur penjualan). Kunci antrean `HEINZ:<nomor SO>`; zip yang sama diunggah ulang =
+dilewati. Tambahan dibanding impor admin: `charField1` = kunci dan `detailNotes` "<IN> baris N" (pencarian faktur tidak pasti +
+verifikasi balik). Bukti: `lib/heinz-faktur` atas ekspor 30 Nov = 17/17 faktur, 137/137 baris sama dengan HZ02762–02778.
+
 ## Mode baca (terpasang)
 
 - Akun robot diisi admin di **Penjualan › Robot Heinz** (`/principal-order/robot-heinz`): user/password Dome + (opsional) user/password

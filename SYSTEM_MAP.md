@@ -412,8 +412,17 @@ DOME (DMS Heinz, dome651.sites.lcalink.com) — ROBOT HEINZ MODE BACA (jalur pen
   GET /api/principal-order/dome?dari=&sampai= (order.view) -> tarikLaporan(SLS0026, semua halaman reportListAjaxPager, jumlah baris
      wajib = total_records) -> ringkasSo() -> JSON per SO.
   lib/heinz-dome-invoice: baris ekspor DDIF_HH_CSV -> baris faktur Accurate (aturan Power Query Heinz.xlsx; 137/137 baris cocok
-     30 Nov 2026), belum dipanggil siapa pun.
-  Tidak menulis ke Dome, DB, maupun Accurate.
+     30 Nov 2026), dipanggil lib/heinz-faktur.
+  Robot baca tidak menulis ke Dome, DB, maupun Accurate.
+  FAKTUR HEINZ -> ANTREAN FAKTUR (owner 1 Des 2026, "Bangun jalur Heinz"): layar Robot Heinz bagian "Faktur ke Accurate" ->
+     /api/principal-order/heinz (order.edit). `jenis=peta` + Heinz.xlsx admin -> bacaPetaXlsx (sheet Mapping Satuan / Mapping Kode
+     Cust / Mapping Sales, urutan baris dijaga) -> data/heinz/peta.json. `jenis=ekspor` + zip Ekspor invoice (DDIF_HH_CSV) ->
+     bacaEksporZip (CFB bawaan xlsx) -> susunFakturHeinz (gagal tertutup per invoice: mapping, jumlah baris, CS/SD, konversi satuan,
+     gross × diskon × 1,11 = net Dome) -> cek ganda (invoice_outbox kunci HEINZ:<SO>; cache sales_invoice: nomor IN/SO di
+     keterangan pelanggan yang sama) -> resolveOrderBranch -> payloadHeinz (keterangan = IN-…, GD01, diskon tanpa nol, sales per
+     baris, charField1 = kunci, detailNotes "<IN> baris N") -> pratinjau; `antrekan=true` -> antrekan(). Kirim = Antrean Faktur
+     (sesi Accurate penekan), verifikasi balik seperti Kino. Bukti: ekspor 30 Nov -> 17/17 faktur + 137/137 baris sama dengan
+     HZ02762–02778 di Accurate.
 
 Antrean Faktur / outbox sales-invoice (S6-0d, DRAFT — zona tulis Accurate):
   antre: POST /api/principal-order/queue | /api/orders/{id}/invoice -> lib/invoice-outbox-actions antrekan()

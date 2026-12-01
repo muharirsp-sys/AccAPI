@@ -124,7 +124,8 @@ export async function GET(request: NextRequest) {
                 ...row,
                 soNo,
                 source: soNo ? "laporan principal" : "order internal",
-                salesman: soNo ? context.get(soNo)?.salesman ?? "" : row.salesmanPayload ?? "",
+                // Jalur Heinz (Ekspor invoice Dome) tidak punya baris batch: salesnya dari payload, seperti order internal.
+                salesman: (soNo ? context.get(soNo)?.salesman : undefined) ?? row.salesmanPayload ?? "",
                 outlet: soNo ? context.get(soNo)?.outlet ?? "" : "",
                 overdue: row.state !== "posted" && row.ageMinutes >= ESCALATE_AFTER_MINUTES,
             };

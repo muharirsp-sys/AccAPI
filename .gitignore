@@ -148,6 +148,7 @@ data/enigma/
 data/puratos/
 # Robot Heinz: akun Dome terenkripsi, potret antrean, dan halaman Dome contoh berisi data bisnis (volume produksi)
 data/dome-robot/
+data/heinz/
 # Bahan uji laporan Puratos (5 CSV contoh 02.11.2026) — *.gz di atas membuangnya
 !lib/puratos/contoh-*.json.gz
 

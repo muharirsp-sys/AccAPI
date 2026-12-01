@@ -74,6 +74,8 @@ export type InvoiceLinePayload = {
     charField1: string;
     /** Sales per baris (nomor pegawai Accurate). Lihat `salesmanNumber` di buildInvoicePayload. */
     salesmanListNumber?: string[];
+    /** Gudang baris (nama gudang Accurate). Hanya jalur Heinz (lib/heinz-faktur) yang mengisinya: GD01, seperti impor admin. */
+    warehouseName?: string;
 };
 
 export type InvoicePayload = {
