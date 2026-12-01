@@ -18,11 +18,13 @@ const UMUR = "Pelanggan \"FITRIA {C-FIT025}\" melewati batas piutang. Ada faktur
 const NOMINAL = "Pelanggan \"FITRIA {C-FIT025}\" melewati batas piutang. Total piutang dan pesanan menjadi lebih dari Rp 1,000,000";
 const nota = (customerNo: string, ...itemNo: string[]) => ({ customerNo, detailItem: itemNo.map((i) => ({ itemNo: i })) });
 
-test("data: 29 SKU berkategori dan 1.467 kode outlet Surya Perkasa", () => {
-    assert.equal(GT_HITLIST_SKU.size, 29);
+test("data: 31 SKU (29 berkategori + 2 pasta gigi B&B) dan 1.467 kode outlet Surya Perkasa", () => {
+    assert.equal(GT_HITLIST_SKU.size, 31);
     assert.equal(GT_HITLIST_OUTLET.size, 1467);
     assert.ok(GT_HITLIST_OUTLET.has("C-FIT025") && GT_HITLIST_OUTLET.has("C-R S001"));
-    assert.ok(!GT_HITLIST_SKU.has("K1048009004520"), "pasta gigi B&B tanpa kategori bukan hit list");
+    // Owner 1 Des 2026: daftar 31 produk file = NPL, termasuk pasta gigi B&B tanpa kategori; varian di luar daftar tetap bukan.
+    assert.ok(GT_HITLIST_SKU.has("K1048009004520") && GT_HITLIST_SKU.has("K1048010004520"), "pasta gigi B&B Wonder/Giggly Smile");
+    assert.ok(!GT_HITLIST_SKU.has("K1090003005010"), "Ellips Hair Mist 50ML tidak ada di daftar");
 });
 
 test("pelanggan/nota hit list: -KN outlet hit list; nota = SEMUA baris SKU hit list (payload itemNo atau detail.do item.no)", () => {

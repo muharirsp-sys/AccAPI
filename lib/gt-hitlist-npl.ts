@@ -20,7 +20,8 @@
  * terlindungi tidak disentuh.
  * Data: "GT - HITLIST MASSIVE DISTRIBUSI NPL.xlsx" sheet Master, distributor 1201671 (Surya Perkasa): 1.498 outlet -> 1.467 kode
  *   Accurate (Mapping Principal pelanggan KINO NON FOOD; sisanya kode di nama toko; 14 outlet tanpa kode tidak ikut). Sheet Mapping
- *   Fatah: 29 SKU berkategori -> kode barang Accurate lewat Mapping Principal barang (pasta gigi B&B tanpa kategori = bukan hit list).
+ *   Fatah: 31 produk -> kode barang Accurate lewat Mapping Principal barang. Owner 1 Des 2026 ("item NPL itu ini", menempelkan daftar
+ *   31 produk): pasta gigi B&B Wonder/Giggly Smile 36+9G yang kolom kategorinya kosong IKUT NPL; barang di luar daftar = bukan NPL.
  * Saklar darurat: env GT_HITLIST_LOLOS=mati.
  * ponytail: daftar ditanam di kode (tanpa tabel/unggahan) — hit list berganti = berkas ini diganti; bila sering berganti, pindah ke tabel.
  */
@@ -45,6 +46,7 @@ export const GT_HITLIST_SKU: ReadonlyMap<string, string> = new Map([
     ["K1540003010010", "Resik v daily gentel fress"],
     ["K2521003004010", "Theory"], ["K3521004004010", "Theory"],
     ["K1090001010010", "Ellips Hair mist"], ["K1090002010010", "Ellips Hair mist"],
+    ["K1048009004520", "B&B Tooth Paste"], ["K1048010004520", "B&B Tooth Paste"], // 103168/103169, tanpa kategori di file (owner 1 Des 2026)
 ]);
 
 /** Kode dasar outlet hit list (tanpa sufiks divisi). */
