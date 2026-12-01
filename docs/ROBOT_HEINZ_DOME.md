@@ -51,13 +51,21 @@ Sama persis dengan Power Query `ToAccurateNew` di `Integrasi\Heinz\Heinz.xlsx` y
 
 Total Accurate vs `net_value` Dome berselisih ≤ Rp1,28 per faktur karena pembulatan harga — sama dengan selama ini.
 
-### Jalur Antrean Faktur (1 Des 2026)
+### Robot faktur (1 Des 2026)
 
-Layar Robot Heinz › **Faktur ke Accurate**: muat pemetaan dari Heinz.xlsx admin (sekali, perbarui bila admin mengubah mapping),
-lalu unggah zip Ekspor invoice → pratinjau → **Antrekan** → kirim dari **Antrean Faktur** dengan sesi Accurate penekan (sama dengan
-Kino; Konsol `/api/proxy` sengaja menolak faktur penjualan). Kunci antrean `HEINZ:<nomor SO>`; zip yang sama diunggah ulang =
-dilewati. Tambahan dibanding impor admin: `charField1` = kunci dan `detailNotes` "<IN> baris N" (pencarian faktur tidak pasti +
-verifikasi balik). Bukti: `lib/heinz-faktur` atas ekspor 30 Nov = 17/17 faktur, 137/137 baris sama dengan HZ02762–02778.
+Pengguna cukup login; robot mengerjakan ekspor → Accurate (`lib/heinz-robot`, tiap 10 menit bersama pantau):
+1. Sekali: pemetaan dari Heinz.xlsx admin (layar Robot Heinz › Faktur ke Accurate; perbarui bila admin mengubah mapping), dan
+   **Hubungkan akun Accurate saya** sesudah masuk Accurate di /sesi-accurate (database faktur). Sesi diuji baca-saja dulu.
+2. Tiap putaran: sesi Accurate robot diperiksa DULU (ekspor menandai invoice di Dome), lalu Ekspor invoice DDIF_HH_CSV untuk
+   invoice yang belum pernah diekspor sejak **1 Des 2026**; zip disimpan, semua zip ≤ 14 hari diolah ulang (idempoten).
+3. Faktur → Antrean Faktur (kunci `HEINZ:<nomor SO>`) → bila **kirim otomatis** aktif: dikirim dengan sesi akun robot lewat jalur
+   kirim Kino (hanya baris HEINZ). Uji pertama: tombol **Kirim 1 faktur (uji)**.
+4. Galat seperti Kino: ditolak / tidak pasti di Antrean Faktur (tidak dikirim ulang otomatis); invoice yang ditahan (mapping, angka
+   tidak konsisten, dsb.) + galat ekspor di layar Robot Heinz.
+
+Tambahan dibanding impor admin: `charField1` = kunci dan `detailNotes` "<IN> baris N" (pencarian faktur tidak pasti + verifikasi
+balik). Peralihan: sejak robot aktif admin BERHENTI mengekspor/mengimpor Heinz manual. Bukti aturan: ekspor 30 Nov = 17/17
+faktur, 137/137 baris sama dengan HZ02762–02778.
 
 ## Mode baca (terpasang)
 

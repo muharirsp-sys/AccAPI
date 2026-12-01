@@ -5,9 +5,11 @@
  *   app/api/cron/dome-pantau (pantau terjadwal).
  * Dependensi: fetch bawaan, node:fs, lib/accurate-session (enkripsi AES-256-GCM yang sama dengan token Accurate);
  *   env DOME651_USER/DOME651_PASS (cadangan bila akun web belum diisi), DOME651_BASE_URL (opsional).
- * Main Functions: bacaDome, akunDome, infoAkunDome, simpanAkunDome, pantauDome, bacaPantauan, bacaTabelLaporan, tarikLaporan, ringkasSo.
- * Side Effects: GET ke Dome saja (alamat di luar daftar BACA ditolak sebelum request). Menulis data/dome-robot/ (akun terenkripsi,
- *   potret antrean, halaman contoh). Tidak menulis ke Dome, DB, maupun Accurate.
+ * Main Functions: bacaDome, akunDome, infoAkunDome, simpanAkunDome, pantauDome, bacaPantauan, bacaTabelLaporan, tarikLaporan, ringkasSo,
+ *   eksporInvoiceDome.
+ * Side Effects: GET ke Dome lewat bacaDome (alamat di luar daftar BACA ditolak sebelum request). SATU tulis: eksporInvoiceDome
+ *   (POST invoiceExport; Dome menandai invoice "sudah diekspor"), dipanggil robot faktur lib/heinz-robot. Menulis data/dome-robot/
+ *   (akun terenkripsi, potret antrean, halaman contoh). Tidak menulis ke DB maupun Accurate.
  *
  * Bentuk halamannya dibaca langsung dari Dome 27 Nov 2026 (versi 0.6.11), bukan dikarang:
  *   - laporan = GET /reports/reportView?...&id=<n>&category=<k>&display_result=1
@@ -150,6 +152,11 @@ const BACA = /^\/(home|reports\/(reportView|reportListAjaxPager\/[\w/-]*)|admini
 
 /** Satu request ke Dome: Basic Auth pintu server + cookie sesi; cookie baru dari jawaban disimpan ke wadah. */
 async function mintaDome(jalur: string, akun: AkunDome, toples: Toples, opsi: Opsi, body?: URLSearchParams) {
+    return (await mintaDomeMentah(jalur, akun, toples, opsi, body)).teks;
+}
+
+/** Sama dengan mintaDome, ditambah byte + jenis isi jawaban (berkas zip Ekspor invoice). */
+async function mintaDomeMentah(jalur: string, akun: AkunDome, toples: Toples, opsi: Opsi, body?: URLSearchParams) {
     const base = (opsi.baseUrl ?? process.env.DOME651_BASE_URL ?? "https://dome651.sites.lcalink.com/dome651.php").replace(/\/+$/, "");
     const pintu = `${akun.userServer || akun.user}:${akun.passServer || akun.pass}`;
     const headers: Record<string, string> = { Authorization: `Basic ${Buffer.from(pintu).toString("base64")}` };
@@ -168,7 +175,8 @@ async function mintaDome(jalur: string, akun: AkunDome, toples: Toples, opsi: Op
         const sama = pasangan.indexOf("=");
         if (sama > 0) toples.cookie.set(pasangan.slice(0, sama).trim(), pasangan.slice(sama + 1).trim());
     }
-    const teks = await jawab.text();
+    const isi = new Uint8Array(await jawab.arrayBuffer());
+    const teks = new TextDecoder().decode(isi);
     // DUA macam 401 (terbukti 30 Nov 2026, kredensial pintu yang sama: /js/sidebar.js = 200, /dome651.php/home = 401):
     //   - pintu server Apache menolak: halaman 401 standar (±470 byte), TANPA form login;
     //   - aplikasi (symfony sfGuard) belum login: form login aplikasi DIKIRIM DENGAN STATUS 401 (±2,7 KB). Ini sebab popup peramban
@@ -182,7 +190,7 @@ async function mintaDome(jalur: string, akun: AkunDome, toples: Toples, opsi: Op
     }
     // Login aplikasi menjawab redirect ke halaman tujuan; GET halaman baca yang dialihkan = bukan halaman yang diminta.
     if (!(jawab.ok || jawab.status === 401 || (body && jawab.status >= 300 && jawab.status < 400))) throw new GalatDome(`Dome menjawab HTTP ${jawab.status}`);
-    return teks;
+    return { teks, isi, jenis: jawab.headers.get("content-type") ?? "" };
 }
 
 /** Nilai atribut `value` sebuah <input> menurut `name`-nya (urutan atribut bebas). */
@@ -236,6 +244,35 @@ async function laluKeluar<T>(opsi: Opsi, kerja: () => Promise<T>): Promise<T> {
         const akun = opsi.akun ?? await akunDome().catch(() => null);
         if (akun) await keluarDome(akun, opsi.toples ?? TOPLES, opsi);
     }
+}
+
+const tglDome = (ymd: string) => `${ymd.slice(8, 10)}.${ymd.slice(5, 7)}.${ymd.slice(0, 4)}`;
+
+/**
+ * SATU-SATUNYA langkah tulis robot di Dome (owner 1 Des 2026: "robot yang kerjakan semuanya … sampai masuk ke accurate"): Ekspor
+ * invoice DDIF_HH_CSV, Data type Tagihan, untuk tanggal invoice `dari`..`sampai` (YYYY-MM-DD), TANPA centang "termasuk dokumen yang
+ * diekspor sebelumnya". Dome menandai invoice hasil ekspor, jadi ekspor berikutnya (robot maupun admin) melewatinya — zip ini wajib
+ * disimpan pemanggil SEBELUM diolah. Isian = isian peramban (ditangkap 1 Des 2026). Jawaban: byte zip, atau null bila Dome menjawab
+ * "No invoice found" (tidak ada invoice baru).
+ */
+export async function eksporInvoiceDome(dari: string, sampai: string, opsi: Opsi = {}): Promise<Uint8Array | null> {
+    if (!TANGGAL.test(dari) || !TANGGAL.test(sampai)) throw new GalatDome("Tanggal ekspor harus YYYY-MM-DD", 400);
+    return laluKeluar(opsi, async () => {
+        await bacaDome("/administrationSales/invoiceExportForm", opsi); // login + sesi siap
+        const akun = (opsi.akun ?? await akunDome())!;
+        const isian = new URLSearchParams([
+            ["system_type", "master_DDIF_params_invoice.yml"], ["date_type", "invoice"],
+            ["date_type_start_date", tglDome(dari)], ["date_type_end_date", tglDome(sampai)],
+            ["start_invoice_number", ""], ["end_invoice_number", ""], ["start_new_period_month", "1"],
+            ["start_new_period_year", sampai.slice(0, 4)], ["principal_id", "1"], ["ignore_unfulfilled_sales_order_items", "1"],
+            ["unit_of_measurements", "1"], ["option", "1"], ["generate_both_export", "Export Invoices and Invoice Items"],
+        ]);
+        const jawab = await mintaDomeMentah("/administrationSales/invoiceExport", akun, opsi.toples ?? TOPLES, opsi, isian);
+        if (/zip|force-download|octet-stream/i.test(jawab.jenis)) return jawab.isi;
+        if (/No invoice found/i.test(jawab.teks)) return null;
+        if (FORM_MASUK.test(jawab.teks)) throw new GalatDome("Sesi Dome habis di tengah ekspor invoice; dicoba lagi putaran berikutnya");
+        throw new GalatDome(`Dome tidak memberi berkas Ekspor invoice (jawaban ${jawab.jenis || "tanpa jenis"}, ${jawab.isi.length} byte)`);
+    });
 }
 
 const TANGGAL = /^\d{4}-\d{2}-\d{2}$/;

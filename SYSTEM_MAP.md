@@ -414,15 +414,19 @@ DOME (DMS Heinz, dome651.sites.lcalink.com) — ROBOT HEINZ MODE BACA (jalur pen
   lib/heinz-dome-invoice: baris ekspor DDIF_HH_CSV -> baris faktur Accurate (aturan Power Query Heinz.xlsx; 137/137 baris cocok
      30 Nov 2026), dipanggil lib/heinz-faktur.
   Robot baca tidak menulis ke Dome, DB, maupun Accurate.
-  FAKTUR HEINZ -> ANTREAN FAKTUR (owner 1 Des 2026, "Bangun jalur Heinz"): layar Robot Heinz bagian "Faktur ke Accurate" ->
-     /api/principal-order/heinz (order.edit). `jenis=peta` + Heinz.xlsx admin -> bacaPetaXlsx (sheet Mapping Satuan / Mapping Kode
-     Cust / Mapping Sales, urutan baris dijaga) -> data/heinz/peta.json. `jenis=ekspor` + zip Ekspor invoice (DDIF_HH_CSV) ->
-     bacaEksporZip (CFB bawaan xlsx) -> susunFakturHeinz (gagal tertutup per invoice: mapping, jumlah baris, CS/SD, konversi satuan,
-     gross × diskon × 1,11 = net Dome) -> cek ganda (invoice_outbox kunci HEINZ:<SO>; cache sales_invoice: nomor IN/SO di
-     keterangan pelanggan yang sama) -> resolveOrderBranch -> payloadHeinz (keterangan = IN-…, GD01, diskon tanpa nol, sales per
-     baris, charField1 = kunci, detailNotes "<IN> baris N") -> pratinjau; `antrekan=true` -> antrekan(). Kirim = Antrean Faktur
-     (sesi Accurate penekan), verifikasi balik seperti Kino. Bukti: ekspor 30 Nov -> 17/17 faktur + 137/137 baris sama dengan
-     HZ02762–02778 di Accurate.
+  ROBOT FAKTUR HEINZ (owner 1 Des 2026: "user cuma login, robot yang kerjakan semuanya sampai masuk ke accurate, kembalikan error
+     seperti kino"): cron /api/cron/dome-pantau (sesudah pantauDome) | layar Robot Heinz "Jalankan sekarang" / "Kirim 1 faktur (uji)"
+     -> lib/heinz-robot putaranFakturHeinz(): sesi Accurate akun robot (data/heinz/akun-accurate.json, dihubungkan dari layar oleh
+     pemilik sesi; database = ACCURATE_INVOICE_DB_ID; cekSesiBacaSaja) DIPERIKSA DULU -> lib/dome651 eksporInvoiceDome (POST
+     invoiceExport DDIF_HH_CSV, tanggal invoice max(MULAI_ROBOT 2026-12-01, hari ini−6)..hari ini; satu-satunya tulis Dome; Dome
+     menandai invoice) -> zip disimpan data/heinz/ekspor/ -> SEMUA zip ≤14 hari diolah ulang: lib/heinz-faktur susunFakturHeinz
+     (pemetaan data/heinz/peta.json dari Heinz.xlsx admin yang diunggah di layar; gagal tertutup per invoice: mapping, jumlah baris,
+     CS/SD, konversi satuan, gross × diskon × 1,11 = net Dome) -> lewati yang sudah di invoice_outbox (kunci HEINZ:<SO>) / pernah
+     dibuang / sudah ada di cache faktur (nomor IN/SO di keterangan) -> resolveOrderBranch -> payloadHeinz (keterangan = IN-…, GD01,
+     diskon tanpa nol, sales per baris, charField1 = kunci, detailNotes "<IN> baris N") -> antrekan() -> bila kirim otomatis aktif:
+     sendQueuedInvoices(sesi akun robot, orderIds HEINZ:% saja, maks 20) — jalur kirim Kino (klaim, tidak pasti tidak diulang).
+     Galat: data/heinz/terakhir.json + riwayat.jsonl (ditahan + alasan, galat ekspor/kirim) di layar; ditolak/tidak pasti di
+     Antrean Faktur. Bukti aturan: ekspor 30 Nov -> 17/17 faktur + 137/137 baris sama dengan HZ02762–02778 di Accurate.
 
 Antrean Faktur / outbox sales-invoice (S6-0d, DRAFT — zona tulis Accurate):
   antre: POST /api/principal-order/queue | /api/orders/{id}/invoice -> lib/invoice-outbox-actions antrekan()
