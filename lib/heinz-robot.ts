@@ -114,15 +114,16 @@ export async function aturOtomatis(aktif: boolean, oleh: string) {
  * Satu zip -> antrean. Yang sudah di antrean dilewati diam-diam (zip diolah ulang tiap putaran); sisanya ditahan BERALASAN.
  * `selesai` = setiap invoice di zip sudah punya baris antrean atau pernah dibuang manusia: zip boleh dipindah ke selesai/.
  */
-async function antrekanZip(nama: string, peta: PetaBerkas, akun: AkunAccurate) {
-    const ekspor = bacaEksporZip(await readFile(path.join(DIR_EKSPOR, nama)));
+async function antrekanZip(nama: string, ekspor: ReturnType<typeof bacaEksporZip>, peta: PetaBerkas, akun: AkunAccurate) {
     const { calon: semua, ditahan } = susunFakturHeinz(ekspor, peta);
+    // Tahanan tingkat susun (mapping, angka, jenis dokumen) menahan zip tetap aktif; tahanan tahap antre tercermin di cek baris antrean.
+    const tahananSusun = ditahan.length;
     const calon = semua.filter((c) => c.orderDate >= MULAI_ROBOT);
     const tahan = (c: { invoiceNo: string; soNo: string }, reason: string) => ditahan.push({ invoiceNo: c.invoiceNo, soNo: c.soNo, reason });
     const bacaAda = async () => new Set((calon.length ? await db.select({ orderId: invoiceOutbox.orderId }).from(invoiceOutbox)
         .where(inArray(invoiceOutbox.orderId, calon.map((c) => c.key))) : []).map((row) => row.orderId));
     const dibuang = await pernahDibuang(db, calon.map((c) => c.key));
-    const tuntas = (ada: Set<string>) => ditahan.length === 0 && calon.every((c) => ada.has(c.key) || dibuang.has(c.key));
+    const tuntas = (ada: Set<string>) => tahananSusun === 0 && calon.every((c) => ada.has(c.key) || dibuang.has(c.key));
 
     const ada = await bacaAda();
     const baru = calon.filter((c) => !ada.has(c.key));
@@ -204,29 +205,37 @@ async function jalankan(opsi: { kirimSatu?: boolean }): Promise<HasilPutaran> {
         hasil.galat.push(`Ekspor invoice Dome: ${pesanGalat(error)}`);
     }
     if (zip) {
+        const isi = zip;
         try {
             await mkdir(DIR_EKSPOR, { recursive: true });
-            await writeFile(path.join(DIR_EKSPOR, `${hasil.waktu.replace(/[-:.]/g, "")}.zip`), zip);
-            hasil.diekspor = bacaEksporZip(zip).invoices.length;
+            await writeFile(path.join(DIR_EKSPOR, `${hasil.waktu.replace(/[-:.]/g, "")}.zip`), isi);
         } catch (error) {
             // Dome SUDAH menandai invoice-nya diekspor; tanpa zip robot tidak akan melihatnya lagi. Sebut nomornya agar bisa diekspor ulang.
-            const nomor = (() => { try { return bacaEksporZip(zip).invoices.map((i) => i.invoice_number).join(", "); } catch { return "(zip tidak terbaca)"; } })();
+            const nomor = (() => { try { return bacaEksporZip(isi).invoices.map((i) => i.invoice_number).join(", "); } catch { return "(zip tidak terbaca)"; } })();
             hasil.galat.push(`Zip ekspor tidak tersimpan (${pesanGalat(error)}). Invoice ${nomor} sudah ditandai diekspor di Dome: ekspor ulang `
                 + "dengan centang \"Termasuk dokumen-dokumen yang di-ekspor sebelumnya\" lalu serahkan ke admin TI");
         }
     }
 
-    // 2. Zip yang belum tuntas -> antrean (idempoten); yang tuntas dipindah ke selesai/.
+    // 2. Zip yang belum tuntas -> antrean (idempoten); yang tuntas dipindah ke selesai/, yang tidak terbaca ke rusak/ (disimpan,
+    //    dilaporkan sekali; bukan galat tiap putaran).
+    const pindah = async (nama: string, ke: string) => { await mkdir(ke, { recursive: true }); await rename(path.join(DIR_EKSPOR, nama), path.join(ke, nama)); };
     const zipList = (await readdir(DIR_EKSPOR).catch(() => [] as string[])).filter((nama) => nama.endsWith(".zip")).sort();
     for (const nama of zipList) {
+        let ekspor: ReturnType<typeof bacaEksporZip>;
         try {
-            const r = await antrekanZip(nama, peta, akun);
+            ekspor = bacaEksporZip(await readFile(path.join(DIR_EKSPOR, nama)));
+            if (nama.startsWith(hasil.waktu.replace(/[-:.]/g, ""))) hasil.diekspor = ekspor.invoices.length;
+        } catch (error) {
+            hasil.galat.push(`${nama} tidak terbaca (${pesanGalat(error)}); dipindah ke data/heinz/ekspor/rusak/ untuk diperiksa admin TI`);
+            await pindah(nama, path.join(DIR_EKSPOR, "rusak")).catch(() => undefined);
+            continue;
+        }
+        try {
+            const r = await antrekanZip(nama, ekspor, peta, akun);
             hasil.diantrekan += r.queued;
             hasil.ditahan.push(...r.ditahan);
-            if (r.selesai) {
-                await mkdir(DIR_SELESAI, { recursive: true });
-                await rename(path.join(DIR_EKSPOR, nama), path.join(DIR_SELESAI, nama));
-            }
+            if (r.selesai) await pindah(nama, DIR_SELESAI);
         } catch (error) {
             hasil.galat.push(`${nama}: ${pesanGalat(error)}`);
         }
