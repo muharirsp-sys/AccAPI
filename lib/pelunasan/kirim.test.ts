@@ -222,3 +222,62 @@ test("gate-verifier 30 Nov: ulang sesudah 502 ditolak 401/403/400 = TIDAK PASTI 
     const r2 = await kirimPelunasan(banyak(2), { postJson: t.postJson, expectedDatabaseId: "DB-1", ukuranPaket: 2, jedaUlang: [1], tidur: async () => {} });
     assert.deepEqual(hitung(r2.rows), { tidak_pasti: 2 });
 });
+
+test("2 Des 2026 INV/2610/M100150: pecahan lebih bayar ≤ Rp100 dipotong dari dokumen terakhir faktur itu, uang/cek tetap (pasangan 110120 seimbang)", async () => {
+    const { rapikanLebihBayar } = await import("./kirim.ts");
+    const pos = (n: number) => ({ customerNo: "C-AL0064-M1", bankNo: "110120", chequeAmount: n, transDate: "27/11/2026", detailInvoice: [{ invoiceNo: "INV/2610/M100150", paymentAmount: n }] });
+    const neg = (n: number) => ({ customerNo: "C-AL0064-KN", bankNo: "110120", chequeAmount: -n, transDate: "27/11/2026", detailInvoice: [{ invoiceNo: "RJN/2611/KN00177", paymentAmount: -n }] });
+    // Bentuk nyata: sisa Accurate 4.793.512,9978 sebelum dokumen terakhir 4.793.513 (ditolak "melebihi nilai piutang fakturnya").
+    const r = rapikanLebihBayar([pos(4793513), neg(4793513)], new Map([["INV/2610/M100150", 4793512.9978]]), "600136");
+    assert.deepEqual(r.ubah.map((u) => [u.index, u.faktur, u.lebih]), [[0, "INV/2610/M100150", 0.0022]]);
+    assert.deepEqual(r.rows[0].detailInvoice, [{ invoiceNo: "INV/2610/M100150", paymentAmount: 4793512.9978, detailDiscount: [{ amount: -0.0022, accountNo: "600136" }] }],
+        "sama dengan 110120.2026.11.01154 yang diterima Accurate");
+    assert.equal(r.rows[0].chequeAmount, 4793513, "uang/cek tetap");
+    assert.deepEqual(r.rows[1], neg(4793513), "sisi − tidak disentuh");
+    // Dua dokumen faktur sama: hanya yang terakhir yang dikurangi; potongan selisih yang sudah ada ditambahkan, bukan diganti.
+    const tf = { customerNo: "C-AL0064-M1", bankNo: "110105", chequeAmount: 100, detailInvoice: [{ invoiceNo: "INV/F", paymentAmount: 100.48, detailDiscount: [{ amount: 0.48, accountNo: "600136" }] }] };
+    const r2 = rapikanLebihBayar([pos(50), tf], new Map([["INV/F", 0]]), "600136");
+    assert.equal(r2.ubah.length, 0, "faktur lain tidak disentuh");
+    const r3 = rapikanLebihBayar([{ ...pos(50), detailInvoice: [{ invoiceNo: "INV/F", paymentAmount: 50 }] }, tf], new Map([["INV/F", 150.47]]), "600136");
+    assert.deepEqual(r3.rows[1].detailInvoice[0], { invoiceNo: "INV/F", paymentAmount: 100.47, detailDiscount: [{ amount: 0.47, accountNo: "600136" }] });
+    assert.equal(r3.rows[0].detailInvoice[0].paymentAmount, 50);
+    // > Rp100 = salah alokasi sungguhan: tidak dirapikan diam-diam.
+    assert.equal(rapikanLebihBayar([pos(1000)], new Map([["INV/2610/M100150", 800]]), "600136").ubah.length, 0);
+});
+
+test("kirim: faktur yang dibayar beberapa dokumen dibaca ulang sisanya sebelum paket; dokumen dirapikan, kunci lock tetap, Hasil mencatat", async () => {
+    const pos = (n: number, f = "INV/F") => ({ customerNo: "C-M1", bankNo: "110120", chequeAmount: n, transDate: "27/11/2026", detailInvoice: [{ invoiceNo: f, paymentAmount: n }] });
+    const neg = (n: number) => ({ customerNo: "C-KN", bankNo: "110120", chequeAmount: -n, transDate: "27/11/2026", detailInvoice: [{ invoiceNo: "RJN/1", paymentAmount: -n }] });
+    const rows = [pos(30), neg(30), pos(20), neg(20), pos(5, "INV/TUNGGAL"), neg(5)];
+    const dibaca: string[][] = [];
+    const s = server(sukses);
+    const r = await kirimPelunasan(rows, { postJson: s.postJson, expectedDatabaseId: "DB-1", ukuranPaket: 20, akunSelisih: "600999",
+        sisaFaktur: async (f) => { dibaca.push(f); return new Map([["INV/F", 49.9978]]); } });
+    assert.deepEqual(dibaca, [["INV/F"]], "faktur satu dokumen (INV/TUNGGAL) tidak dibaca ulang");
+    const terkirim = s.log.proxy[0].payload as typeof rows;
+    assert.deepEqual(terkirim[2].detailInvoice, [{ invoiceNo: "INV/F", paymentAmount: 19.9978, detailDiscount: [{ amount: -0.0022, accountNo: "600999" }] }]);
+    assert.equal(terkirim[2].chequeAmount, 20);
+    assert.deepEqual(terkirim[0], rows[0], "dokumen pertama faktur itu tidak berubah");
+    assert.deepEqual((s.log.lock[0] as { keys: Array<{ key: string }> }).keys.map((k) => k.key), rows.map((x) => buildSalesReceiptIdempotencyPayload(x).key), "kunci lock = rencana Tinjau");
+    assert.match(r.rows[2].message, /dikurangi Rp0,0022.*akun selisih/);
+    assert.deepEqual(hitung(r.rows), { terposting: 6 });
+    const gagalBaca = server(sukses);
+    await kirimPelunasan(rows, { postJson: gagalBaca.postJson, expectedDatabaseId: "DB-1", sisaFaktur: async () => { throw new Error("429"); } });
+    assert.deepEqual(gagalBaca.log.proxy[0].payload, rows, "sisa tak terbaca = kirim apa adanya");
+});
+
+test("server menerima dokumen yang dirapikan: 18 dokumen beridentitas sama, yang terakhir nominalnya berubah → tanpa override, berjangkar ke kuncinya sendiri", async () => {
+    const { planSalesReceiptRows } = await import("../idempotency-lock.ts");
+    const { salesReceiptBaseIdentity } = await import("../sales-receipt-fingerprint.ts");
+    const { rapikanLebihBayar } = await import("./kirim.ts");
+    const pos = (n: number) => ({ customerNo: "C-AL0064-M1", bankNo: "110120", chequeAmount: n, transDate: "27/11/2026", paymentMethod: "OTHERS",
+        detailInvoice: [{ invoiceNo: "INV/2610/M100150", paymentAmount: n }] });
+    const rencana = [7837.84, 15174, 17894, 18204, 21490, 45505, 52298, 107426, 110003, 181704, 268366, 443801, 705629, 2132772, 2383213, 4031328, 4158231, 4793513].map(pos);
+    const kunci = rencana.map((r) => buildSalesReceiptIdempotencyPayload(r));
+    const owned = kunci.map((k) => ({ key: k.key, customerNo: k.customerNo, transDate: k.transDate, invoiceNo: k.invoiceNo }));
+    const dirapikan = rapikanLebihBayar(rencana, new Map([["INV/2610/M100150", 19494388.8378]]), "600136").rows;
+    assert.notEqual(buildSalesReceiptIdempotencyPayload(dirapikan[17]).key, kunci[17].key, "nominal berubah = sidik jari baru");
+    const plan = planSalesReceiptRows(dirapikan, owned, new Set(kunci.map((k) => k.key)), buildSalesReceiptIdempotencyPayload, salesReceiptBaseIdentity);
+    assert.deepEqual(plan.need, [], "tidak butuh override Finance");
+    assert.deepEqual(plan.anchors, kunci.map((k) => [k.key]), "tiap dokumen berjangkar ke kuncinya sendiri — hasil tercatat di baris lock yang benar");
+});

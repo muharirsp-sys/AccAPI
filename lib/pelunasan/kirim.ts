@@ -5,7 +5,7 @@
  *   baris → /api/idempotency/complete. Hasil per baris: terposting | gagal (pasti tidak terkirim)
  *   | tidak_pasti (C11) | ditahan (mirip riwayat Accurate, butuh izin Finance).
  * Caller: app/(dashboard)/api-wrapper/page.tsx (executeBulkPayload); S6e-2b (wizard Pelunasan).
- * Main Functions: kirimPelunasan, bagiPaket, JEDA_ULANG_MS.
+ * Main Functions: kirimPelunasan, bagiPaket, rapikanLebihBayar, JEDA_ULANG_MS.
  * Side Effects: HTTP lewat `postJson` DIINJEKSI (lock, proxy, complete); pencarian riwayat (petunjuk) lewat `cariRiwayat` DIINJEKSI.
  *   Tidak ada toast/Excel — pemanggil yang menampilkan.
  */
@@ -46,7 +46,51 @@ export type DepsKirim = {
     tidur?: (ms: number) => Promise<void>;
     /** Dipanggil sebelum tiap paket (mis. menunggu lewat menit sibuk penyegaran kasir). */
     tungguSepi?: () => Promise<void>;
+    /**
+     * Sisa piutang Accurate TERKINI per No. Nota (dibaca sebelum paket); faktur tak terbaca boleh tidak ada di peta. Tanpa ini =
+     * perilaku lama (tidak dirapikan). Lihat rapikanLebihBayar.
+     */
+    sisaFaktur?: (faktur: string[]) => Promise<Map<string, number>>;
+    /** Akun potongan Selisih Pembulatan (langkah Akun; bawaan 600136). */
+    akunSelisih?: string;
 };
+
+const fakturBayar = (row: Bebas): string[] => (Array.isArray(row?.detailInvoice) ? row.detailInvoice : [])
+    .filter((l: Bebas) => Number(l?.paymentAmount) > 0).map((l: Bebas) => String(l.invoiceNo ?? "").trim()).filter(Boolean);
+
+/**
+ * 2 Des 2026 (pemulihan NKA 27/11): INV/2610/M100150 dibayar TF + Kas + 18 dokumen ayat silang; sesudah dokumen sebelumnya masuk, sisa
+ * Accurate 4.793.512,9978 sedangkan dokumen terakhir membayar 4.793.513 → Accurate menolak "Pembayaran faktur … melebihi nilai piutang
+ * fakturnya", padahal sisi − pasangannya masuk: 110120 timpang Rp4.793.513. Sisa Accurate berdesimal 4–6, jadi pecahan rupiah dari dokumen
+ * yang lebih dulu masuk tidak terlihat saat pratinjau. Bila baris-baris faktur dalam `rows` membayar lebih dari `sisa` (≤ Rp100), baris
+ * faktur dokumen TERAKHIR dikurangi kelebihannya dan selisihnya dicatat sebagai potongan akun selisih bernilai NEGATIF: uang/cek dokumen
+ * tetap (pasangan 110120 tetap seimbang), faktur terbayar persis sisanya. Bentuk ini diterima Accurate (110120.2026.11.01154). Server
+ * meneruskan koreksi nominal ini karena identitas lock = pelanggan + tanggal + himpunan faktur tanpa nominal (planSalesReceiptRows).
+ */
+export function rapikanLebihBayar(rows: Bebas[], sisa: Map<string, number>, akunSelisih: string) {
+    const out = [...rows];
+    const ubah: Array<{ index: number; faktur: string; lebih: number }> = [];
+    const letak = new Map<string, Array<[number, number]>>();
+    rows.forEach((r, i) => (Array.isArray(r?.detailInvoice) ? r.detailInvoice : []).forEach((l: Bebas, j: number) => {
+        const f = String(l?.invoiceNo ?? "").trim();
+        if (sisa.has(f) && Number(l.paymentAmount) > 0) letak.set(f, [...(letak.get(f) ?? []), [i, j]]);
+    }));
+    for (const [f, ls] of letak) {
+        const lebih = Number((ls.reduce((s, [i, j]) => s + Number(rows[i].detailInvoice[j].paymentAmount), 0) - sisa.get(f)!).toFixed(6));
+        if (!(lebih > 0 && lebih <= 100)) continue; // ponytail: > Rp100 = salah alokasi sungguhan, dibiarkan ditolak Accurate (terlihat di Hasil)
+        const [i, j] = ls[ls.length - 1];
+        const baris = out[i].detailInvoice[j];
+        if (!(Number(baris.paymentAmount) > lebih)) continue;
+        const diskon = (Array.isArray(baris.detailDiscount) ? baris.detailDiscount : []).map((d: Bebas) => ({ ...d }));
+        const k = diskon.findIndex((d: Bebas) => d.accountNo === akunSelisih);
+        if (k >= 0) diskon[k].amount = Number((Number(diskon[k].amount) - lebih).toFixed(6));
+        else diskon.push({ amount: -lebih, accountNo: akunSelisih });
+        out[i] = { ...out[i], detailInvoice: out[i].detailInvoice.map((l: Bebas, jj: number) => (jj === j
+            ? { ...l, paymentAmount: Number((Number(l.paymentAmount) - lebih).toFixed(6)), detailDiscount: diskon } : l)) };
+        ubah.push({ index: i, faktur: f, lebih });
+    }
+    return { rows: out, ubah };
+}
 
 /**
  * 30 Nov 2026: kiriman NKA 27/11 jatuh tepat saat kontainer aplikasi diganti (deploy) — paket 2 HTTP 502, paket 3–4 HTTP 503 dari
@@ -154,6 +198,11 @@ export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ 
 
     const totalPaket = paketList.length;
     let berhenti: { code: string; message: string } | null = null;
+    // Faktur yang dibayar LEBIH DARI SATU dokumen (Tunai/TF + Kas retur + ayat silang): hanya ini yang bisa melebihi sisa Accurate karena
+    // pecahan dari dokumen yang lebih dulu masuk; faktur satu dokumen tidak perlu dibaca ulang (kiriman biasa tidak melambat).
+    const hitungFaktur = new Map<string, number>();
+    for (const r of rows) for (const f of new Set(fakturBayar(r))) hitungFaktur.set(f, (hitungFaktur.get(f) ?? 0) + 1);
+    const catatan = new Map<number, string>();
 
     for (let p = 0; p < totalPaket; p++) {
         const paket = p + 1;
@@ -164,6 +213,17 @@ export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ 
             continue;
         }
         await deps.tungguSepi?.();
+        const isiPaket = new Map(idx.map((i) => [i, rows[i]] as const));
+        const cek = [...new Set(idx.flatMap((i) => fakturBayar(rows[i])))].filter((f) => (hitungFaktur.get(f) ?? 0) > 1);
+        if (cek.length && deps.sisaFaktur) {
+            try {
+                const r = rapikanLebihBayar(idx.map((i) => rows[i]), await deps.sisaFaktur(cek), deps.akunSelisih || "600136");
+                for (const u of r.ubah) {
+                    isiPaket.set(idx[u.index], r.rows[u.index]);
+                    catatan.set(idx[u.index], `Bayar ${u.faktur} dikurangi Rp${u.lebih.toLocaleString("id-ID", { maximumFractionDigits: 6 })} (pecahan, ke akun selisih) agar tidak melebihi sisa Accurate.`);
+                }
+            } catch { /* sisa tak terbaca = kirim apa adanya (perilaku lama) */ }
+        }
         deps.lapor?.({ tahap: "paket", paket, totalPaket, dari: idx[0] + 1, sampai: idx[idx.length - 1] + 1 });
 
         // Paling banyak dua kali per paket: kirim ulang SEKALI sisa paket setelah baris mirip riwayat ditahan server. Tanpa jawaban server
@@ -175,7 +235,7 @@ export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ 
             let galat = "";
             try {
                 jawab = await deps.postJson("/api/proxy", {
-                    endpointPath: PATH, method: "POST", payload: idx.map((i) => rows[i]), idempotencyLockId: lockId, expectedDatabaseId: deps.expectedDatabaseId,
+                    endpointPath: PATH, method: "POST", payload: idx.map((i) => isiPaket.get(i) ?? rows[i]), idempotencyLockId: lockId, expectedDatabaseId: deps.expectedDatabaseId,
                 });
             } catch (e) {
                 galat = e instanceof Error ? e.message : String(e) || "galat jaringan";
@@ -267,6 +327,7 @@ export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ 
             }
             break;
         }
+        for (const i of paketList[p]) if (catatan.has(i) && hasil[i]) hasil[i] = { ...hasil[i], message: [hasil[i].message, catatan.get(i)].filter(Boolean).join(" ") };
         // Kirim ulang sisa paket juga ditahan -> sisanya tidak dikirim lagi (tetap aman: tidak ada yang diteruskan).
         const sisa = idx.filter((i) => !hasil[i]);
         if (sisa.length) {

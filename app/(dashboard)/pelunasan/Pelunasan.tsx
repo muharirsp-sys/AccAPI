@@ -25,7 +25,7 @@ import type { Bebas } from "@/lib/pelunasan/sel";
 import {
     AKUN_AWAL, barisUnggah, isiBerkas, lembarPelunasan, periksaAkun, petaDari, tanggalDariNama, terapkanHasilUnggah, type Akun, type IsiBerkas,
 } from "@/lib/pelunasan-wizard";
-import { LABEL_AKUN, namaRekening } from "@/lib/pelunasan/akun";
+import { AKUN_BAWAAN, LABEL_AKUN, namaRekening } from "@/lib/pelunasan/akun";
 import { rupiah } from "@/lib/promo-ui";
 import { ALASAN, bacaSesi, namaDatabase, pratinjauKunci, simpanJejak, type Sesi } from "./bersama";
 import { LangkahHasil, LangkahTinjau, type Hasil, type Tinjauan } from "./LangkahKirim";
@@ -174,6 +174,7 @@ export default function Pelunasan({ permKeys }: { permKeys: string[] }) {
             setTinjauan({
                 payload: out.payload, manualRows: out.manualRows ?? [], review: cek?.reviewRows ?? [], peringatan,
                 dibaca: out.counts.read, dilewati: out.counts.skipped, tanggalBeda: out.counts.tanggalBeda, returIkutAccurate: out.counts.returIkutAccurate,
+                akunSelisih: akun.selisih.trim() || AKUN_BAWAAN.selisih,
                 databaseId: s.databaseId as string, databaseAlias: s.databaseAlias, tanggal, namaBerkas: berkas.nama, dibuat: Date.now(), jejak,
             });
             setLangkah(3);
