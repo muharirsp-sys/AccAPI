@@ -62,11 +62,17 @@ const fakturBayar = (row: Bebas): string[] => (Array.isArray(row?.detailInvoice)
  * 2 Des 2026 (pemulihan NKA 27/11): INV/2610/M100150 dibayar TF + Kas + 18 dokumen ayat silang; sesudah dokumen sebelumnya masuk, sisa
  * Accurate 4.793.512,9978 sedangkan dokumen terakhir membayar 4.793.513 → Accurate menolak "Pembayaran faktur … melebihi nilai piutang
  * fakturnya", padahal sisi − pasangannya masuk: 110120 timpang Rp4.793.513. Sisa Accurate berdesimal 4–6, jadi pecahan rupiah dari dokumen
- * yang lebih dulu masuk tidak terlihat saat pratinjau. Bila baris-baris faktur dalam `rows` membayar lebih dari `sisa` (≤ Rp100), baris
- * faktur dokumen TERAKHIR dikurangi kelebihannya dan selisihnya dicatat sebagai potongan akun selisih bernilai NEGATIF: uang/cek dokumen
- * tetap (pasangan 110120 tetap seimbang), faktur terbayar persis sisanya. Bentuk ini diterima Accurate (110120.2026.11.01154). Server
- * meneruskan koreksi nominal ini karena identitas lock = pelanggan + tanggal + himpunan faktur tanpa nominal (planSalesReceiptRows).
+ * yang lebih dulu masuk tidak terlihat saat pratinjau. Bila baris-baris faktur dalam `rows` membayar lebih dari `sisa` sebesar PECAHAN
+ * SEN (< BATAS_PECAHAN), baris faktur dokumen TERAKHIR dikurangi kelebihannya dan selisihnya dicatat sebagai potongan akun selisih bernilai
+ * NEGATIF: uang/cek dokumen tetap (pasangan 110120 tetap seimbang), faktur terbayar persis sisanya. Bentuk ini diterima Accurate
+ * (110120.2026.11.01154). Server meneruskan koreksi nominal ini karena identitas lock = pelanggan + tanggal + himpunan faktur tanpa nominal
+ * (planSalesReceiptRows).
+ * ponytail (gate-verifier 2 Des): hanya pecahan sen — kelebihan ≥ Rp0,01 = salah alokasi/dobel sungguhan, dibiarkan ditolak Accurate agar
+ * terlihat; batas ini juga menjaga penjaga riwayat server (nominal dibulatkan 2 desimal) tetap melihat nominal yang sama. Batas yang
+ * diketahui: izin Finance ACCURATE_HISTORY tercatat atas kunci asli, jadi baris yang dirapikan DAN ditahan riwayat tetap ditahan (gagal aman).
  */
+export const BATAS_PECAHAN = 0.01;
+
 export function rapikanLebihBayar(rows: Bebas[], sisa: Map<string, number>, akunSelisih: string) {
     const out = [...rows];
     const ubah: Array<{ index: number; faktur: string; lebih: number }> = [];
@@ -77,7 +83,7 @@ export function rapikanLebihBayar(rows: Bebas[], sisa: Map<string, number>, akun
     }));
     for (const [f, ls] of letak) {
         const lebih = Number((ls.reduce((s, [i, j]) => s + Number(rows[i].detailInvoice[j].paymentAmount), 0) - sisa.get(f)!).toFixed(6));
-        if (!(lebih > 0 && lebih <= 100)) continue; // ponytail: > Rp100 = salah alokasi sungguhan, dibiarkan ditolak Accurate (terlihat di Hasil)
+        if (!(lebih > 0 && lebih < BATAS_PECAHAN)) continue;
         const [i, j] = ls[ls.length - 1];
         const baris = out[i].detailInvoice[j];
         if (!(Number(baris.paymentAmount) > lebih)) continue;
@@ -213,17 +219,21 @@ export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ 
             continue;
         }
         await deps.tungguSepi?.();
-        const isiPaket = new Map(idx.map((i) => [i, rows[i]] as const));
+        // Sisa dibaca SEKALI per paket; perapian dihitung ulang untuk baris yang benar-benar dikirim tiap percobaan (sesudah sebagian
+        // ditahan riwayat, baris tersisa tidak memakai perapian paket penuh).
         const cek = [...new Set(idx.flatMap((i) => fakturBayar(rows[i])))].filter((f) => (hitungFaktur.get(f) ?? 0) > 1);
+        let sisaPaket: Map<string, number> | null = null;
         if (cek.length && deps.sisaFaktur) {
-            try {
-                const r = rapikanLebihBayar(idx.map((i) => rows[i]), await deps.sisaFaktur(cek), deps.akunSelisih || "600136");
-                for (const u of r.ubah) {
-                    isiPaket.set(idx[u.index], r.rows[u.index]);
-                    catatan.set(idx[u.index], `Bayar ${u.faktur} dikurangi Rp${u.lebih.toLocaleString("id-ID", { maximumFractionDigits: 6 })} (pecahan, ke akun selisih) agar tidak melebihi sisa Accurate.`);
-                }
-            } catch { /* sisa tak terbaca = kirim apa adanya (perilaku lama) */ }
+            try { sisaPaket = await deps.sisaFaktur(cek); } catch { /* sisa tak terbaca = kirim apa adanya (perilaku lama) */ }
         }
+        const bentuk = (kirimIdx: number[]) => {
+            const asli = kirimIdx.map((i) => rows[i]);
+            if (!sisaPaket) return asli;
+            const r = rapikanLebihBayar(asli, sisaPaket, deps.akunSelisih || "600136");
+            for (const i of kirimIdx) catatan.delete(i);
+            for (const u of r.ubah) catatan.set(kirimIdx[u.index], `Bayar ${u.faktur} dikurangi Rp${u.lebih.toLocaleString("id-ID", { maximumFractionDigits: 6 })} (pecahan sen, ke akun selisih) agar tidak melebihi sisa Accurate.`);
+            return r.rows;
+        };
         deps.lapor?.({ tahap: "paket", paket, totalPaket, dari: idx[0] + 1, sampai: idx[idx.length - 1] + 1 });
 
         // Paling banyak dua kali per paket: kirim ulang SEKALI sisa paket setelah baris mirip riwayat ditahan server. Tanpa jawaban server
@@ -235,7 +245,7 @@ export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ 
             let galat = "";
             try {
                 jawab = await deps.postJson("/api/proxy", {
-                    endpointPath: PATH, method: "POST", payload: idx.map((i) => isiPaket.get(i) ?? rows[i]), idempotencyLockId: lockId, expectedDatabaseId: deps.expectedDatabaseId,
+                    endpointPath: PATH, method: "POST", payload: bentuk(idx), idempotencyLockId: lockId, expectedDatabaseId: deps.expectedDatabaseId,
                 });
             } catch (e) {
                 galat = e instanceof Error ? e.message : String(e) || "galat jaringan";
@@ -327,7 +337,12 @@ export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ 
             }
             break;
         }
-        for (const i of paketList[p]) if (catatan.has(i) && hasil[i]) hasil[i] = { ...hasil[i], message: [hasil[i].message, catatan.get(i)].filter(Boolean).join(" ") };
+        // Catatan hanya untuk baris yang benar-benar dikirim (terposting / tidak pasti), bukan yang ditahan atau gagal sebelum diteruskan.
+        for (const i of paketList[p]) {
+            if (catatan.has(i) && (hasil[i]?.outcome === "terposting" || hasil[i]?.outcome === "tidak_pasti")) {
+                hasil[i] = { ...hasil[i], message: [hasil[i].message, catatan.get(i)].filter(Boolean).join(" ") };
+            }
+        }
         // Kirim ulang sisa paket juga ditahan -> sisanya tidak dikirim lagi (tetap aman: tidak ada yang diteruskan).
         const sisa = idx.filter((i) => !hasil[i]);
         if (sisa.length) {

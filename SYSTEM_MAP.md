@@ -558,7 +558,7 @@ Idempotency guard (bulk sales receipt, API Wrapper; gerbang = endpoint routeConf
      tungguSepi menit :00–:01/:15–:16/:30–:31/:45–:46, paket tanpa jawaban server aplikasi (5xx non-JSON / putus) diulang dengan lock
      yang sama (JEDA_ULANG_MS ±5 mnt; server hanya meneruskan baris PROCESSING, 409 sent:false sesudahnya = tetap tidak pasti).
      Sebelum tiap paket (2 Des): faktur yang dibayar >1 dokumen dibaca ulang sisanya (LangkahKirim.bacaSisaTerkini) -> kirim.rapikanLebihBayar:
-     lebih bayar pecahan ≤ Rp100 dipotong dari baris faktur dokumen terakhir sebagai potongan akun Selisih negatif (uang/cek tetap,
+     lebih bayar PECAHAN SEN (< Rp0,01, BATAS_PECAHAN) dipotong dari baris faktur dokumen terakhir sebagai potongan akun Selisih negatif (uang/cek tetap,
      pasangan 110120 seimbang); server menerima lewat identitas lock tanpa nominal (planSalesReceiptRows).
   UI (S6e-2b): /pelunasan wizard Jenis -> Unggah -> Akun -> Tinjau -> Hasil (app/(dashboard)/pelunasan/*); pratinjau membaca ulang sesi
      di akhir (database berganti selama pratinjau = dibuang); nomor Hasil = nomor terposting (item r.number / keputusan Selesaikan),

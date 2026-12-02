@@ -238,11 +238,13 @@ test("2 Des 2026 INV/2610/M100150: pecahan lebih bayar ≤ Rp100 dipotong dari d
     const tf = { customerNo: "C-AL0064-M1", bankNo: "110105", chequeAmount: 100, detailInvoice: [{ invoiceNo: "INV/F", paymentAmount: 100.48, detailDiscount: [{ amount: 0.48, accountNo: "600136" }] }] };
     const r2 = rapikanLebihBayar([pos(50), tf], new Map([["INV/F", 0]]), "600136");
     assert.equal(r2.ubah.length, 0, "faktur lain tidak disentuh");
-    const r3 = rapikanLebihBayar([{ ...pos(50), detailInvoice: [{ invoiceNo: "INV/F", paymentAmount: 50 }] }, tf], new Map([["INV/F", 150.47]]), "600136");
-    assert.deepEqual(r3.rows[1].detailInvoice[0], { invoiceNo: "INV/F", paymentAmount: 100.47, detailDiscount: [{ amount: 0.47, accountNo: "600136" }] });
+    const r3 = rapikanLebihBayar([{ ...pos(50), detailInvoice: [{ invoiceNo: "INV/F", paymentAmount: 50 }] }, tf], new Map([["INV/F", 150.4778]]), "600136");
+    assert.deepEqual(r3.rows[1].detailInvoice[0], { invoiceNo: "INV/F", paymentAmount: 100.4778, detailDiscount: [{ amount: 0.4778, accountNo: "600136" }] });
     assert.equal(r3.rows[0].detailInvoice[0].paymentAmount, 50);
-    // > Rp100 = salah alokasi sungguhan: tidak dirapikan diam-diam.
+    // Hanya pecahan sen (gate-verifier 2 Des): ≥ Rp0,01 = salah alokasi/dobel sungguhan, tidak dirapikan diam-diam.
     assert.equal(rapikanLebihBayar([pos(1000)], new Map([["INV/2610/M100150", 800]]), "600136").ubah.length, 0);
+    assert.equal(rapikanLebihBayar([pos(1000)], new Map([["INV/2610/M100150", 999.99]]), "600136").ubah.length, 0, "tepat Rp0,01 tidak");
+    assert.equal(rapikanLebihBayar([pos(1000)], new Map([["INV/2610/M100150", 999.9901]]), "600136").ubah.length, 1, "di bawah Rp0,01 dirapikan");
 });
 
 test("kirim: faktur yang dibayar beberapa dokumen dibaca ulang sisanya sebelum paket; dokumen dirapikan, kunci lock tetap, Hasil mencatat", async () => {
@@ -280,4 +282,20 @@ test("server menerima dokumen yang dirapikan: 18 dokumen beridentitas sama, yang
     const plan = planSalesReceiptRows(dirapikan, owned, new Set(kunci.map((k) => k.key)), buildSalesReceiptIdempotencyPayload, salesReceiptBaseIdentity);
     assert.deepEqual(plan.need, [], "tidak butuh override Finance");
     assert.deepEqual(plan.anchors, kunci.map((k) => [k.key]), "tiap dokumen berjangkar ke kuncinya sendiri — hasil tercatat di baris lock yang benar");
+});
+
+test("gate-verifier 2 Des: sesudah sebagian paket ditahan riwayat, perapian dihitung ulang untuk baris yang dikirim; catatan hanya di baris terkirim", async () => {
+    const pos = (n: number) => ({ customerNo: "C-M1", bankNo: "110120", chequeAmount: n, transDate: "27/11/2026", detailInvoice: [{ invoiceNo: "INV/F", paymentAmount: n }] });
+    const rows = [pos(30), pos(20)];
+    const s = server((b, ke) => (ke === 0
+        ? { status: 409, data: { code: "ACCURATE_HISTORY", sent: false, error: "mirip", rows: [{ index: 0, reason: "ACCURATE_HISTORY", receiptNumbers: ["110120.X"] }] } }
+        : sukses(b)));
+    const r = await kirimPelunasan(rows, { postJson: s.postJson, expectedDatabaseId: "DB-1", sisaFaktur: async () => new Map([["INV/F", 49.9978]]) });
+    const p0 = s.log.proxy[0].payload as typeof rows;
+    assert.equal(p0[1].detailInvoice[0].paymentAmount, 19.9978, "percobaan 1: paket penuh 50 > sisa 49,9978 → dokumen terakhir dirapikan");
+    assert.deepEqual(s.log.proxy[1].payload, [rows[1]], "kirim ulang tanpa baris yang ditahan: 20 ≤ sisa → TIDAK dirapikan");
+    assert.equal(r.rows[0].outcome, "ditahan");
+    assert.doesNotMatch(r.rows[0].message, /dikurangi/, "baris ditahan tanpa catatan perapian");
+    assert.equal(r.rows[1].outcome, "terposting");
+    assert.doesNotMatch(r.rows[1].message, /dikurangi/);
 });
