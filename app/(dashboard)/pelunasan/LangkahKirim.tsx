@@ -47,6 +47,8 @@ export type Tinjauan = {
     tanggalBeda: TanggalBeda[];
     /** Retur yang dilunasi sesuai Accurate (kekurangan tetap sisa faktur): rekonsiliasi akhir menghitungnya sebagai sisa yang wajar. */
     returIkutAccurate: ReturIkutAccurate[];
+    /** Akun Selisih Pembulatan dari langkah Akun: tempat pecahan lebih bayar dirapikan saat kirim (kirim.rapikanLebihBayar). */
+    akunSelisih: string;
     /** Database yang dipakai pratinjau = database yang ditampilkan di dialog dan dikirim sebagai expectedDatabaseId. */
     databaseId: string; databaseAlias: string | null; tanggal: string; namaBerkas: string;
     /** Penanda pratinjau (Date.now()): pratinjau ulang = pilihan izin lama dibuang. */
@@ -140,6 +142,22 @@ function TabelBelum({ rows }: { rows: BarisSisa[] }) {
             badge={<StatusBadge tone="warn">{r.status}</StatusBadge>} />} />;
 }
 
+/**
+ * Sisa piutang TERKINI faktur yang dibayar beberapa dokumen, dibaca tepat sebelum paket (kirim.rapikanLebihBayar). Satu faktur gagal dibaca
+ * = dilewati (dokumennya dikirim apa adanya), bukan menghentikan kiriman.
+ */
+async function bacaSisaTerkini(faktur: string[]) {
+    const sisa = new Map<string, number>();
+    for (const f of faktur) {
+        try {
+            const j = await accurateFetch("/api/sales-invoice/list.do", "GET", { fields: "number,primeOwing", "filter.number.op": "EQUAL", "filter.number.val": f });
+            const x = (Array.isArray(j?.d) ? j.d : []).find((d: Bebas) => String(d?.number ?? "").trim().toUpperCase() === f.toUpperCase());
+            if (x && x.primeOwing != null && Number.isFinite(Number(x.primeOwing))) sisa.set(f, Number(x.primeOwing));
+        } catch { /* lewati faktur ini */ }
+    }
+    return sisa;
+}
+
 /** Halaman Sesi Accurate (S7-sesi) terbuka bagi pemegang pelunasan.kirim — gerbang halaman ini. */
 function SesiLink() {
     return <a href="/sesi-accurate?returnTo=/pelunasan" target="_blank" rel="noopener">Masuk ke Accurate di halaman Sesi Accurate <ExternalLink className="fi-icon" aria-hidden style={{ display: "inline", verticalAlign: "-3px" }} /></a>;
@@ -204,6 +222,7 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
         try {
             const out = await kirimPelunasan(rencana.kirim, {
                 postJson, expectedDatabaseId: t.databaseId, ukuranPaket: UKURAN_PAKET, jedaUlang: JEDA_ULANG_MS,
+                akunSelisih: t.akunSelisih, sisaFaktur: bacaSisaTerkini,
                 tungguSepi: () => tungguSepi((detik) => setProgres((p) => ({ persen: p?.persen ?? 0, teks: `Menunggu menit sibuk Accurate lewat (penyegaran kasir), ±${detik} dtk…` }))),
                 override: rencana.perluAlasan ? { ...rencana.override, overrideReason: alasanIzin } : undefined,
                 cariRiwayat: (rows) => pratinjauRiwayatAccurate(rows, accurateFetch),
