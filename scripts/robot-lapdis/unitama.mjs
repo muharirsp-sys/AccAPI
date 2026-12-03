@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /*
- * Tujuan: Robot laptop owner — unggah laporan penjualan Unitama Sari Mas (bulan berjalan s.d. kemarin) ke lapdis.unitamasarimas.com.
+ * Tujuan: Robot laptop owner — unggah laporan penjualan Unitama Sari Mas (bulan berjalan s.d. hari ini; putaran sebelum 19.00 =
+ *   s.d. kemarin) ke lapdis.unitamasarimas.com.
  *   Lapdis menolak unggahan tanpa sertifikat klien TLS (CA "USM Distributor Client CA"); sertifikat itu terpasang di Windows laptop
  *   owner (kunci tidak bisa diekspor), jadi langkah unggah dijalankan di sini lewat curl.exe Windows, data disusun server dari Accurate.
- * Caller: Penjadwal Tugas Windows "AccAPI\Lapdis Unitama" (07.00/09.00/11.00 WITA) dan "Kirim Unitama manual.cmd".
+ * Caller: Penjadwal Tugas Windows "AccAPI\Lapdis Unitama" (19.30/20.30/21.30 WITA) dan "Kirim Unitama manual.cmd".
  * Dependensi: Node 22 (tanpa paket), curl.exe Windows (Schannel), GET/POST https://web-super.online/api/laporan-harian/unitama
  *   (Bearer tokenRobot). Konfigurasi: config.json di folder ini
  *   { server, tokenRobot, lapdis: { email, password }, sertifikat: { windows: "CurrentUser\MY\<thumbprint>" } }.
@@ -25,7 +26,12 @@ const arg = (n) => { const i = process.argv.indexOf(n); return i < 0 ? null : pr
 const ada = (n) => process.argv.includes(n);
 const KIRIM = ada("--kirim"), PAKSA = ada("--paksa");
 const hariWita = (geser = 0) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date(Date.now() + geser * 86_400_000));
-const tanggal = arg("--tanggal") || hariWita(-1);
+// h23 + % 24: sebagian ICU mencetak tengah malam sebagai "24" dengan hour12:false, yang akan terbaca "sudah malam" (hari ini).
+const jamWita = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Makassar", hour: "2-digit", hourCycle: "h23" }).format(new Date())) % 24;
+// Owner 3 Des 2026: kirim malam seperti ABCPI/Marketama — jadwal 19.30 (ulang 20.30/21.30) membawa data 1 s.d. HARI INI. Putaran
+// sebelum 19.00 = mengejar jadwal malam yang terlewat (laptop mati; Penjadwal Tugas StartWhenAvailable) -> laporan KEMARIN, bukan
+// data separuh hari yang akan menandai hari ini "terkirim" dan membuat kiriman malamnya dilewati.
+const tanggal = arg("--tanggal") || hariWita(jamWita >= 19 ? 0 : -1);
 if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) { console.error(`Tanggal tidak sah: ${tanggal} (pakai YYYY-MM-DD)`); process.exit(1); }
 const log = (pesan) => { const baris = `${new Date().toISOString()} ${tanggal} ${pesan}`; console.log(baris); appendFileSync(path.join(DIR, "robot.log"), `${baris}\n`); };
 

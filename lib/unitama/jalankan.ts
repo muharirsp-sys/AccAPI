@@ -101,7 +101,7 @@ async function kirimEmail(hasil: HasilUnitama) {
             hasil.baris && `Baris: ${hasil.baris.sales}`, hasil.dpp !== undefined && `Total Omset (DPP): Rp ${hasil.dpp.toLocaleString("id-ID")}`,
             hasil.portal && `Portal: ${hasil.portal}`, ...hasil.galat.map((g) => `Galat: ${g}`), ...hasil.peringatan.map((p) => `Peringatan: ${p}`),
             hasil.status === "ditahan" && "Closing akhir bulan tidak diunggah otomatis. Periksa pratinjau di web-super.online/laporan-harian (bagian Laporan Unitama), lalu jalankan \"Kirim Unitama manual\" di laptop owner.",
-            hasil.status === "gagal" && "Robot laptop mengulang pada jadwal berikutnya hari ini (07.00/09.00/11.00); bila tetap gagal, jalankan \"Kirim Unitama manual\" di laptop owner.",
+            hasil.status === "gagal" && "Robot laptop mengulang pada jadwal berikutnya malam ini (19.30/20.30/21.30); bila tetap gagal, jalankan \"Kirim Unitama manual\" di laptop owner.",
             hasil.status === "revisi" && "USM meminta revisi: buka lapdis menu Laporan > Detail laporan itu untuk komentar lengkap dan unggah revisi.",
             hasil.status === "tidak-jalan" && "Laptop owner mungkin mati/tidur atau robot berhenti sebelum melapor. Nyalakan laptop (robot jalan sendiri begitu laptop menyala) atau jalankan \"Kirim Unitama manual\".",
         ].filter(Boolean).join("\n") }).catch(() => undefined);
@@ -109,7 +109,7 @@ async function kirimEmail(hasil: HasilUnitama) {
 
 /**
  * Hasil satu putaran robot laptop → jejak data/unitama/log.jsonl + email admin. Owner 3 Des 2026: "apa pun hasilnya tetap
- * dilaporkan" — semua status diemail kecuali "uji" dan "dilewati" tanpa peringatan (ulangan 09.00/11.00 untuk tanggal yang sudah
+ * dilaporkan" — semua status diemail kecuali "uji" dan "dilewati" tanpa peringatan (ulangan 20.30/21.30 untuk tanggal yang sudah
  * terkirim); "dilewati" karena belum ada data tetap diemail.
  */
 export async function catatUnitama(masuk: Partial<HasilUnitama>) {
@@ -129,7 +129,10 @@ export async function catatUnitama(masuk: Partial<HasilUnitama>) {
     return hasil;
 }
 
-/** Penjaga harian (cron VPS 12.30 WITA): robot laptop wajib sudah melapor hasil final untuk kemarin; bila tidak, admin diemail. */
+/**
+ * Penjaga harian (cron VPS 12.30 WITA): robot laptop wajib sudah melapor hasil final untuk kemarin — kiriman malam 19.30, atau
+ * kejaran pagi bila laptop mati semalam (robot sebelum 19.00 mengirim laporan kemarin); bila tidak, admin diemail.
+ */
 export async function pantauRobotUnitama() {
     const tanggal = kemarinDari(hariIniWita());
     const cek = cekPutaranRobot(await riwayatUnitama(200), tanggal);
