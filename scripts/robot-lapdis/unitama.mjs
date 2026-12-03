@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 /*
  * Tujuan: Robot laptop owner — unggah laporan penjualan Unitama Sari Mas (bulan berjalan s.d. kemarin) ke lapdis.unitamasarimas.com.
- *   Lapdis menolak unggahan tanpa sertifikat klien TLS (CA "USM Distributor Client CA"); sertifikat .p12 itu sementara hanya ada di
- *   laptop owner, jadi langkah unggah dijalankan di sini, sedangkan data disusun server dari Accurate.
+ *   Lapdis menolak unggahan tanpa sertifikat klien TLS (CA "USM Distributor Client CA"); sertifikat itu terpasang di Windows laptop
+ *   owner (kunci tidak bisa diekspor), jadi langkah unggah dijalankan di sini lewat curl.exe Windows, data disusun server dari Accurate.
  * Caller: Penjadwal Tugas Windows "AccAPI\Lapdis Unitama" (07.00/09.00/11.00 WITA) dan "Kirim Unitama manual.cmd".
- * Dependensi: Node 22 (tanpa paket), GET/POST https://web-super.online/api/laporan-harian/unitama (Bearer tokenRobot).
- *   Konfigurasi: config.json di folder ini { server, tokenRobot, lapdis: { email, password }, sertifikat: { berkas, password } }.
+ * Dependensi: Node 22 (tanpa paket), curl.exe Windows (Schannel), GET/POST https://web-super.online/api/laporan-harian/unitama
+ *   (Bearer tokenRobot). Konfigurasi: config.json di folder ini
+ *   { server, tokenRobot, lapdis: { email, password }, sertifikat: { windows: "CurrentUser\MY\<thumbprint>" } }.
  * Pakai: node unitama.mjs [--kirim] [--tanggal YYYY-MM-DD] [--paksa]
  *   tanpa --kirim = uji kering: ambil Excel, login lapdis, cek header, TIDAK mengunggah.
  *   --paksa = unggah walau closing akhir bulan / tanggal itu sudah pernah terkirim.
  * Side Effects: unggah laporan ke lapdis (hanya dengan --kirim); tulis arsip/, status/, robot.log di folder ini; lapor ke server.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import https from "node:https";
+import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -47,27 +48,34 @@ async function ambilExcel() {
         galat: galat ? galat.split(" | ") : [] };
 }
 
-// ---------- lapdis (HTTPS + sertifikat klien + cookie Laravel) ----------
-let agen = null, tokenMasuk = "", kunci = null; // agen dibuat saat dipakai: berkas .p12 hilang = galat yang dilaporkan, bukan crash diam
-const kue = new Map();
+// ---------- lapdis (curl.exe Windows + sertifikat klien dari penyimpanan Windows + cookie Laravel) ----------
+// Sertifikat USM terpasang di Windows (Personal) dengan kunci TIDAK bisa diekspor, jadi Node tidak bisa memakainya; curl.exe bawaan
+// Windows (Schannel) memakainya langsung lewat --cert "CurrentUser\MY\<thumbprint>", sama seperti Chrome. Tanpa kata sandi .p12.
+const CURL = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "curl.exe");
+let tokenMasuk = "", kunci = null, toples = null; // toples = berkas cookie sesi lapdis, dihapus di akhir putaran
 
 function minta(metode, jalur, { tubuh, jenis, ajax } = {}) {
-    agen ??= new https.Agent({ pfx: readFileSync(cfg.sertifikat.berkas), passphrase: cfg.sertifikat.password, keepAlive: true });
+    toples ??= path.join(DIR, "status", `kue-${process.pid}.txt`);
+    const argumen = ["-sS", "--max-time", "180", "--cert", cfg.sertifikat.windows, "-b", toples, "-c", toples, "-X", metode,
+        "-A", "AccAPI-robot-lapdis/1", "-H", `Accept: ${ajax ? "application/json" : "text/html"}`,
+        ...(ajax ? ["-H", "X-Requested-With: XMLHttpRequest"] : []),
+        // Isi (termasuk kata sandi login) lewat stdin, bukan argumen/berkas sementara.
+        ...(tubuh ? ["-H", `Content-Type: ${jenis}`, "--data-binary", "@-"] : []),
+        "-w", "%{stderr}\n@@%{http_code} %{redirect_url}", `${LAPDIS}${jalur}`];
     return new Promise((selesai, gagal) => {
-        const req = https.request(`${LAPDIS}${jalur}`, { method: metode, agent: agen, timeout: 180_000, headers: {
-            Cookie: [...kue].map(([k, v]) => `${k}=${v}`).join("; "), "User-Agent": "AccAPI-robot-lapdis/1",
-            Accept: ajax ? "application/json" : "text/html", ...(ajax ? { "X-Requested-With": "XMLHttpRequest" } : {}),
-            ...(tubuh ? { "Content-Type": jenis, "Content-Length": tubuh.length } : {}),
-        } }, (res) => {
-            for (const c of res.headers["set-cookie"] ?? []) { const [kv] = c.split(";"); const i = kv.indexOf("="); kue.set(kv.slice(0, i), kv.slice(i + 1)); }
-            const potong = [];
-            res.on("data", (d) => potong.push(d));
-            res.on("end", () => selesai({ status: res.statusCode, lokasi: res.headers.location ?? "", isi: Buffer.concat(potong).toString("utf8") }));
+        const p = spawn(CURL, argumen, { windowsHide: true });
+        const keluar = [], salah = [];
+        p.stdout.on("data", (d) => keluar.push(d));
+        p.stderr.on("data", (d) => salah.push(d));
+        p.on("error", gagal);
+        p.on("close", (kode) => {
+            const err = Buffer.concat(salah).toString("utf8");
+            const m = err.match(/@@(\d{3}) ?(\S*)\s*$/);
+            if (kode === 58) return gagal(new Error(`Sertifikat USM tidak ditemukan/terpakai di Windows (${cfg.sertifikat.windows})`));
+            if (kode !== 0 || !m) return gagal(new Error(`lapdis ${jalur}: ${err.replace(/@@[\s\S]*$/, "").trim() || `curl keluar ${kode}`}`.slice(0, 300)));
+            selesai({ status: Number(m[1]), lokasi: m[2], isi: Buffer.concat(keluar).toString("utf8") });
         });
-        req.on("timeout", () => req.destroy(new Error(`lapdis ${jalur}: tidak menjawab 3 menit`)));
-        req.on("error", (e) => gagal(/mac verify|bad decrypt|PKCS12/i.test(e.message) ? new Error("Kata sandi sertifikat .p12 salah atau berkas rusak") : e));
-        if (tubuh) req.write(tubuh);
-        req.end();
+        p.stdin.end(tubuh ?? undefined);
     });
 }
 const json = (r) => { try { return JSON.parse(r.isi); } catch { return null; } };
@@ -180,7 +188,7 @@ try {
     if (tokenMasuk) await minta("POST", "/logout", { tubuh: Buffer.from(`_token=${encodeURIComponent(tokenMasuk)}`), jenis: "application/x-www-form-urlencoded" }).catch(() => undefined);
     log(`${hasil.status} ${hasil.portal ?? ""} ${hasil.galat.join(" | ")} ${hasil.peringatan.join(" | ")}`.trim());
     await lapor();
-    agen?.destroy();
+    if (toples) rmSync(toples, { force: true });
     if (kunci) rmSync(kunci, { force: true });
 }
 process.exitCode = hasil.status === "gagal" ? 1 : 0;
