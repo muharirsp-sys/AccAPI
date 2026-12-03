@@ -2,7 +2,7 @@
    pager lewat reportListAjaxPager/.../total_records/<N>/ajax/1/page/<p>, dan TANPA tabel sama sekali bila tidak ada data. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GalatDome, LAPORAN_SO, bacaDome, bacaTabelLaporan, eksporInvoiceDome, pantauDome, ringkasSo, tarikLaporan } from "./dome651.ts";
+import { GalatDome, LAPORAN_SO, bacaDome, bacaTabelLaporan, eksporInvoiceDome, pantauDome, ringkasSo, tarikLaporan, tulisDome } from "./dome651.ts";
 
 const KOLOM = ["So date", "So number", "Retailer code", "Business name", "Sr code", "Sr name", "Principal stock keeping unit",
     "Description", "Order quantity", "Order amt", "Confirmed quantity", "Confirmed amt", "So status"];
@@ -90,8 +90,8 @@ test("ringkas: kolom wajib hilang atau angka rusak menghentikan, bukan jadi nol"
     assert.throws(() => ringkasSo(hasil), /bukan angka/);
 });
 
-/* Robot mode baca (30 Nov 2026). Bentuk form meniru layar & JS Dome yang dibaca hari itu: radio kelas approve/reject/nothing,
-   input `<type>_<lineId>_quantities_<uomId>_quantity`, centang `salesOrderDeliveryMethods_<soId>_…`, `loadPlans[<lpId>]`. */
+/* Robot mode baca. Bentuk form meniru layar Dome yang dibaca 1 Des 2026: `sales_orders[<idx>]` (kredit, approve), baris alokasi
+   `<td> SO-…`, `salesOrderDeliveryMethods[<soId>][1]` (sesudah POST Refresh), `loadPlans[<lpId>]`, `pickSlipIds[]`, `pickListId[]`, `loadPlans[]`. */
 test("robot: alamat tulis ditolak SEBELUM request — termasuk confirmPickList yang menulis lewat GET", async () => {
     const { panggilan, fetchPalsu } = palsu(() => new Response("ok"));
     for (const jalur of ["/warehouseOutbound/confirmPickList?create_date=x&confirm=1", "/warehouseOutbound/confirmPickSlip",
@@ -107,20 +107,18 @@ test("robot: alamat tulis ditolak SEBELUM request — termasuk confirmPickList y
 });
 
 const form = (aksi: string, isi = "") => `<form method="post" action="/dome651.php/${aksi}">${isi}<input type="submit" name="process" value="Proses"></form>`;
-const radio = (so: number) => ["approve", "reject", "nothing"].map((k) => `<input type="radio" name="sales_orders_${so}" class="${k}" value="${k}">`).join("");
 const LAYAR: Record<string, string> = {
-    creditCheckView: form("accountsApproval/creditCheckUpdate", radio(240661) + radio(240662)),
-    soAllocate: form("administrationSales/allocateSO", ["77_quantities_3", "77_quantities_4", "78_quantities_3"]
-        .map((k) => `<input id="sales_order_items_${k}_quantity" name="x">`).join("")),
+    creditCheckView: form("accountsApproval/creditCheckUpdate", ["18_1-0", "19_1-0"].map((i, n) => `<input type="hidden" name="sales_orders[${i}]" value="24066${n}">`).join("")),
+    soAllocate: form("administrationSales/allocateSO", `<tr><td> SO-1-HH <input type="hidden"></td></tr><tr><td> SO-1-HH <input></td></tr><tr><td> SO-2-HH <input></td></tr>`),
     soApprove: form("administrationSales/approveSO"),
-    outLoadplan: form("warehouseOutbound/outLoadplan", `<input type="checkbox" class="checkbox" id="salesOrderDeliveryMethods_240661_1">`),
+    outLoadplan: form("warehouseOutbound/outLoadplan", `<input type="checkbox" name="salesOrderDeliveryMethods[240661][1]" id="salesOrderDeliveryMethods_240661_1" value="1" class="checkbox" />`),
     outPickrelease: form("warehouseOutbound/pickReleaseLP", `<input type="checkbox" name="loadPlans[21261]" value="21261">`),
     outPicking: `${form("warehouseOutbound/confirmPickSlip")}<table><tr><th>Pick list #</th></tr></table>`,
-    outPickingConfirm: `${form("warehouseOutbound/confirmPickList")}<table><tr><th>Pick list #</th></tr><tr class="dataRowOdd"><td>PL-1</td></tr></table>`,
+    outPickingConfirm: form("warehouseOutbound/confirmPickList", `<tr class="dataRowOdd"><td>PL-1</td><td><input type="checkbox" name="pickListId[]" id="pickListId_1" value="1" /></td></tr>`),
     outDespatch: "<html>tata letak lain</html>",
 };
 
-test("robot: hitung antrean per langkah dari bentuk form Dome; tidak ada request di luar halaman baca", async () => {
+test("robot: hitung antrean per langkah = dokumen unik; load plan dibaca lewat POST Refresh; tidak ada request tulis", async () => {
     const { panggilan, fetchPalsu } = palsu((url) => new Response(LAYAR[new URL(url).pathname.split("/").pop() ?? ""] ?? ""));
     const hasil = await pantauDome({ ...LOGIN, fetch: fetchPalsu, simpan: false });
     assert.deepEqual(hasil.langkah.map((satu) => [satu.kode, satu.menunggu]), [
@@ -128,7 +126,40 @@ test("robot: hitung antrean per langkah dari bentuk form Dome; tidak ada request
     ]);
     assert.match(hasil.langkah[7].galat ?? "", /despatchLP tidak ada/);
     assert.equal(panggilan.length, 8);
+    const loadplan = panggilan.find((satu) => satu.url.endsWith("/outLoadplan"))!;
+    assert.equal(loadplan.metode, "POST");
+    assert.deepEqual([new URLSearchParams(loadplan.isi).get("refresh"), new URLSearchParams(loadplan.isi).has("create")], ["Refresh", false]);
     assert.ok(panggilan.every((satu) => !/approveSO|allocateSO|creditCheckUpdate|confirmPick|despatchLP|pickReleaseLP|invoiceExport/.test(satu.url)));
+});
+
+test("robot: POST baca hanya tombol Refresh layar load plan; pintu tulis menolak alamat lain dan sesi yang belum dibuka", async () => {
+    const { panggilan, fetchPalsu } = palsu(() => new Response("ok"));
+    const opsi = { ...LOGIN, fetch: fetchPalsu, toples: { kunci: "", cookie: new Map<string, string>() } };
+    await assert.rejects(bacaDome("/administrationSales/soApprove", opsi, new URLSearchParams({ refresh: "Refresh" })), /Hanya tombol Refresh/);
+    await assert.rejects(bacaDome("/warehouseOutbound/outLoadplan", opsi, new URLSearchParams({ refresh: "Refresh", create: "Buat load plan" })), /Hanya tombol Refresh/);
+    for (const jalur of ["/administrationSales/invoiceExport", "/login", "/warehouseOutbound/outLoadplan/../despatchLP", "/administrationSales/soApprove"]) {
+        await assert.rejects(tulisDome(jalur, [["x", "1"]], opsi), /bukan pintu tulis/);
+    }
+    await assert.rejects(tulisDome("/administrationSales/approveSO", [["x", "1"]], opsi), /Sesi Dome belum dibuka/);
+    assert.equal(panggilan.length, 0);
+});
+
+test("robot: tulis = POST (atau GET untuk confirmPick*), redirect diterima, halaman login = sesi habis tanpa login ulang", async () => {
+    const coba = async (jalur: string, jawab: Response) => {
+        const { panggilan, fetchPalsu } = palsu(() => jawab);
+        const hasil = await tulisDome(jalur, [["pickSlipIds[]", "18010"], ["confirm", "Konfirm Pick Slip"]],
+            { ...LOGIN, fetch: fetchPalsu, toples: { kunci: "u", cookie: new Map([["dome651_session", "a"]]) } }).catch((galat: Error) => galat);
+        return { hasil, panggilan };
+    };
+    const get = await coba("/warehouseOutbound/confirmPickSlip", dengan("", undefined, 302));
+    assert.deepEqual([get.panggilan[0].metode, get.panggilan[0].url.split("?")[1], get.panggilan[0].cookie],
+        ["GET", "pickSlipIds%5B%5D=18010&confirm=Konfirm+Pick+Slip", "dome651_session=a"]);
+    assert.equal((get.hasil as { status: number }).status, 302);
+    const post = await coba("/administrationSales/approveSO", dengan("", undefined, 302));
+    assert.deepEqual([post.panggilan[0].metode, post.panggilan[0].isi], ["POST", "pickSlipIds%5B%5D=18010&confirm=Konfirm+Pick+Slip"]);
+    const habis = await coba("/administrationSales/approveSO", dengan(FORM_LOGIN, undefined, 401));
+    assert.match(String(habis.hasil), /Sesi Dome habis sebelum approveSO tersimpan/);
+    assert.equal(habis.panggilan.length, 1);
 });
 
 test("robot: login ditolak menghentikan putaran, tujuh layar sisanya tidak dibuka", async () => {

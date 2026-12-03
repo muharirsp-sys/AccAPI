@@ -171,6 +171,9 @@ PERMISSION_ACTIONS = [
     "email",
     "sync",
     "manage",
+    # order.robot_dome (3 Des 2026): kunci kapabilitas robot Heinz yang menulis di Dome; ditegakkan Next.js, tidak dicek FastAPI.
+    # Didaftarkan supaya normalize_permissions tidak membuangnya diam-diam (test_rbac_parity).
+    "robot_dome",
     # S7-1b: lima aksi users granular dipensiunkan (KUNCI_PENSIUN lib/rbac/registry.ts, diganti users.manage) — tidak pernah
     # dicek FastAPI; kini dibuang normalize_permissions bersama kunci tak dikenal lain.
 ]

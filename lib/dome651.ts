@@ -1,15 +1,17 @@
 /*
- * Tujuan: Robot Heinz mode BACA untuk DOME (DMS Heinz, dome651.sites.lcalink.com) lewat HTTP Basic Auth: laporan SLS0026,
- *   akun robot yang diisi admin di web, dan pemantau antrean 8 langkah (kredit → despatch) — lihat docs/ROBOT_HEINZ_DOME.md.
+ * Tujuan: Pintu Robot Heinz ke DOME (DMS Heinz, dome651.sites.lcalink.com) lewat HTTP Basic Auth: laporan SLS0026, akun robot
+ *   yang diisi admin di web, pemantau antrean 8 langkah (kredit → despatch), dan pintu tulis untuk lib/dome651-proses —
+ *   lihat docs/ROBOT_HEINZ_DOME.md.
  * Caller: app/api/principal-order/dome (laporan), app/api/principal-order/dome/robot (akun + pantau manual),
- *   app/api/cron/dome-pantau (pantau terjadwal).
+ *   app/api/cron/dome-pantau (pantau terjadwal), lib/dome651-proses (tulis), lib/heinz-robot (ekspor invoice).
  * Dependensi: fetch bawaan, node:fs, lib/accurate-session (enkripsi AES-256-GCM yang sama dengan token Accurate);
  *   env DOME651_USER/DOME651_PASS (cadangan bila akun web belum diisi), DOME651_BASE_URL (opsional).
- * Main Functions: bacaDome, akunDome, infoAkunDome, simpanAkunDome, pantauDome, bacaPantauan, bacaTabelLaporan, tarikLaporan, ringkasSo,
- *   eksporInvoiceDome.
- * Side Effects: GET ke Dome lewat bacaDome (alamat di luar daftar BACA ditolak sebelum request). SATU tulis: eksporInvoiceDome
- *   (POST invoiceExport; Dome menandai invoice "sudah diekspor"), dipanggil robot faktur lib/heinz-robot. Menulis data/dome-robot/
- *   (akun terenkripsi, potret antrean, halaman contoh). Tidak menulis ke DB maupun Accurate.
+ * Main Functions: bacaDome, tulisDome, laluKeluar, akunDome, infoAkunDome, simpanAkunDome, pantauDome, bacaPantauan, bacaTabelLaporan,
+ *   tarikLaporan, ringkasSo, eksporInvoiceDome, cariForm.
+ * Side Effects: GET ke Dome lewat bacaDome (alamat di luar daftar BACA ditolak sebelum request; satu POST baca = Refresh layar load
+ *   plan). TULIS: eksporInvoiceDome (POST invoiceExport; Dome menandai invoice "sudah diekspor") dan tulisDome (hanya daftar TULIS:
+ *   kredit, alokasi, approve, load plan, pick list, pick slip, pick list, despatch) yang dipanggil lib/dome651-proses. Menulis
+ *   data/dome-robot/ (akun terenkripsi, potret antrean, halaman contoh). Tidak menulis ke DB maupun Accurate.
  *
  * Bentuk halamannya dibaca langsung dari Dome 27 Nov 2026 (versi 0.6.11), bukan dikarang:
  *   - laporan = GET /reports/reportView?...&id=<n>&category=<k>&display_result=1
@@ -32,7 +34,8 @@ export class GalatDome extends Error {
 
 const ENTITAS: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
-const teks = (html: string) => html.replace(/<[^>]*>/g, "")
+/** HTML -> teks polos: tag dibuang, entitas diurai, spasi dirapatkan. */
+export const teks = (html: string) => html.replace(/<[^>]*>/g, "")
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (utuh, kode: string) => {
         if (kode[0] !== "#") return ENTITAS[kode.toLowerCase()] ?? utuh;
         const titik = kode[1].toLowerCase() === "x" ? parseInt(kode.slice(2), 16) : Number(kode.slice(1));
@@ -126,12 +129,14 @@ export async function simpanAkunDome(akun: AkunDome, oleh: string, opsi: Opsi = 
     if (!bersih.user || !bersih.pass) throw new GalatDome("User dan password Dome wajib diisi", 400);
     if (Boolean(akun.userServer?.trim()) !== Boolean(akun.passServer)) throw new GalatDome("Login pintu server diisi lengkap (user dan password) atau dikosongkan", 400);
     const toplesUji: Toples = { kunci: "", cookie: new Map() };
-    let halaman: string;
-    try {
-        halaman = await bacaDome(HALAMAN_UJI, { ...opsi, akun: bersih, toples: toplesUji });
-    } finally {
-        await keluarDome(bersih, toplesUji, opsi);
-    }
+    // Bergiliran: uji login dengan user yang sama di tengah putaran robot akan menendang sesi putaran itu.
+    const halaman = await bergiliran(async () => {
+        try {
+            return await bacaDome(HALAMAN_UJI, { ...opsi, akun: bersih, toples: toplesUji });
+        } finally {
+            await keluarDome(bersih, toplesUji, opsi);
+        }
+    });
     if (!SUDAH_MASUK.test(halaman)) throw new GalatDome("Dome tidak menampilkan halaman sesudah login; akun tidak disimpan", 502);
     await mkdir(DIR, { recursive: true });
     const isi: AkunBerkas = { user: bersih.user, sandi: encryptSecret(bersih.pass), diperbarui: new Date().toISOString(), oleh,
@@ -141,22 +146,30 @@ export async function simpanAkunDome(akun: AkunDome, oleh: string, opsi: Opsi = 
 }
 
 /**
- * Satu-satunya pintu ke Dome: GET ke halaman di daftar ini saja. Alamat lain ditolak SEBELUM request — termasuk
+ * Pintu BACA ke Dome: GET ke halaman di daftar ini saja. Alamat lain ditolak SEBELUM request — termasuk
  * confirmPickList/confirmPickSlip yang di Dome menulis lewat GET, dan semua tujuan form tulis (creditCheckUpdate, allocateSO,
- * approveSO, pickReleaseLP, despatchLP, invoiceExport). Langkah tulis nanti punya pintunya sendiri, bukan pelonggaran daftar ini.
+ * approveSO, pickReleaseLP, despatchLP, invoiceExport). Langkah tulis punya pintunya sendiri (TULIS / tulisDome), bukan pelonggaran daftar ini.
  * Tanpa `%` dan `.` di jalur pager: `%2e%2e` dibaca URL sebagai `..` dan akan melompat ke confirmPickList (temuan tinjauan 30 Nov).
  * Satu-satunya POST: form login aplikasi di dalam bacaDome, ke `/login` saja. Satu-satunya GET di luar daftar ini: `/logout`
  * di keluarDome (menutup sesi robot sendiri).
  */
 const BACA = /^\/(home|reports\/(reportView|reportListAjaxPager\/[\w/-]*)|administrationSales\/(soAllocate|soApprove|soList|soView\/id\/\d+|invoiceExportForm)|accountsApproval\/creditCheckView|warehouseOutbound\/(outLoadplan|outPickrelease|outPicking|outPickingConfirm|outDespatch|outList|lpView\/id\/\d+))$/;
+/** Layar Buat load plan baru berisi SO sesudah tombol Refresh (POST, dibaca 1 Des 2026): satu-satunya POST baca, tanpa `create`. */
+const BACA_POST = "/warehouseOutbound/outLoadplan";
+/**
+ * Pintu TULIS (owner 1 Des 2026: robot mengerjakan kredit sampai despatch) — hanya lewat tulisDome, terpisah dari daftar baca.
+ * confirmPickSlip/confirmPickList = form GET di Dome yang menulis; sisanya POST.
+ */
+const TULIS = /^\/(accountsApproval\/creditCheckUpdate|administrationSales\/(allocateSO|approveSO)|warehouseOutbound\/(outLoadplan|pickReleaseLP|despatchLP|confirmPickSlip|confirmPickList))$/;
+const TULIS_GET = /\/(confirmPickSlip|confirmPickList)$/;
 
 /** Satu request ke Dome: Basic Auth pintu server + cookie sesi; cookie baru dari jawaban disimpan ke wadah. */
 async function mintaDome(jalur: string, akun: AkunDome, toples: Toples, opsi: Opsi, body?: URLSearchParams) {
     return (await mintaDomeMentah(jalur, akun, toples, opsi, body)).teks;
 }
 
-/** Sama dengan mintaDome, ditambah byte + jenis isi jawaban (berkas zip Ekspor invoice). */
-async function mintaDomeMentah(jalur: string, akun: AkunDome, toples: Toples, opsi: Opsi, body?: URLSearchParams) {
+/** Sama dengan mintaDome, ditambah byte + jenis isi jawaban (berkas zip Ekspor invoice). `alihkanBoleh` = GET tulis yang menjawab redirect. */
+async function mintaDomeMentah(jalur: string, akun: AkunDome, toples: Toples, opsi: Opsi, body?: URLSearchParams, alihkanBoleh = false) {
     const base = (opsi.baseUrl ?? process.env.DOME651_BASE_URL ?? "https://dome651.sites.lcalink.com/dome651.php").replace(/\/+$/, "");
     const pintu = `${akun.userServer || akun.user}:${akun.passServer || akun.pass}`;
     const headers: Record<string, string> = { Authorization: `Basic ${Buffer.from(pintu).toString("base64")}` };
@@ -165,7 +178,8 @@ async function mintaDomeMentah(jalur: string, akun: AkunDome, toples: Toples, op
     let jawab: Response;
     try {
         jawab = await (opsi.fetch ?? fetch)(base + jalur, {
-            method: body ? "POST" : "GET", headers, body, redirect: "manual", signal: AbortSignal.timeout(30_000),
+            // Layar kredit/approve ±200 KB dan simpanannya diproses Dome per SO: 30 detik terlalu pendek untuk 50 SO (1 Des 2026).
+            method: body ? "POST" : "GET", headers, body, redirect: "manual", signal: AbortSignal.timeout(body || alihkanBoleh ? 180_000 : 60_000),
         });
     } catch {
         throw new GalatDome("Dome tidak dapat dihubungi atau terlalu lama menjawab");
@@ -189,8 +203,8 @@ async function mintaDomeMentah(jalur: string, akun: AkunDome, toples: Toples, op
         throw new GalatDome(`Akun Dome "${akun.user}" tidak punya akses ke halaman ${jalur.split("?")[0]} (HTTP 403). Minta admin Dome membuka akses itu.`, 403);
     }
     // Login aplikasi menjawab redirect ke halaman tujuan; GET halaman baca yang dialihkan = bukan halaman yang diminta.
-    if (!(jawab.ok || jawab.status === 401 || (body && jawab.status >= 300 && jawab.status < 400))) throw new GalatDome(`Dome menjawab HTTP ${jawab.status}`);
-    return { teks, isi, jenis: jawab.headers.get("content-type") ?? "" };
+    if (!(jawab.ok || jawab.status === 401 || ((body || alihkanBoleh) && jawab.status >= 300 && jawab.status < 400))) throw new GalatDome(`Dome menjawab HTTP ${jawab.status}`);
+    return { teks, isi, jenis: jawab.headers.get("content-type") ?? "", status: jawab.status };
 }
 
 /** Nilai atribut `value` sebuah <input> menurut `name`-nya (urutan atribut bebas). */
@@ -199,19 +213,23 @@ const isianTersembunyi = (html: string, nama: string) => {
     return tag ? (/value=["']([^"']*)["']/i.exec(tag)?.[1] ?? "") : "";
 };
 
-export async function bacaDome(jalur: string, opsi: Opsi = {}): Promise<string> {
+/** `refresh` = isian tombol Refresh layar Buat load plan (satu-satunya layar baca yang hanya terisi lewat POST). */
+export async function bacaDome(jalur: string, opsi: Opsi = {}, refresh?: URLSearchParams): Promise<string> {
     const alamat = jalur.split("?")[0];
     if (!BACA.test(alamat)) throw new GalatDome(`Alamat Dome ${alamat.slice(0, 60)} bukan halaman baca; robot mode baca menolaknya.`, 400);
+    if (refresh && (jalur !== BACA_POST || !refresh.has("refresh") || refresh.has("create"))) {
+        throw new GalatDome("Hanya tombol Refresh layar Buat load plan yang boleh dibaca lewat POST.", 400);
+    }
     const akun = opsi.akun ?? await akunDome();
     if (!akun?.user || !akun.pass) throw new GalatDome("Akun Dome robot belum diisi.", 503);
     const toples = opsi.toples ?? TOPLES;
     if (toples.kunci !== akun.user) { toples.kunci = akun.user; toples.cookie.clear(); }
-    const pertama = await mintaDome(jalur, akun, toples, opsi);
+    const pertama = await mintaDome(jalur, akun, toples, opsi, refresh);
     if (!FORM_MASUK.test(pertama)) return pertama;
     const isian = new URLSearchParams({ "signin[username]": akun.user, "signin[password]": akun.pass });
     for (const nama of ["dest_module", "dest_action", "base_url"]) isian.set(nama, isianTersembunyi(pertama, nama));
     const jawabMasuk = await mintaDome("/login", akun, toples, opsi, isian);
-    const kedua = await mintaDome(jalur, akun, toples, opsi);
+    const kedua = await mintaDome(jalur, akun, toples, opsi, refresh);
     if (SESI_GANDA.test(jawabMasuk) || SESI_GANDA.test(kedua)) {
         throw new GalatDome(`Akun Dome "${akun.user}" sedang dipakai di tempat lain (Dome hanya mengizinkan satu sesi per user). Log out dulu dari Dome di peramban, atau pakai akun khusus robot.`, 409);
     }
@@ -236,14 +254,60 @@ async function keluarDome(akun: AkunDome, toples: Toples, opsi: Opsi) {
     }
 }
 
-/** Jalankan `kerja` lalu selalu tutup sesi robot, berhasil atau gagal. */
-async function laluKeluar<T>(opsi: Opsi, kerja: () => Promise<T>): Promise<T> {
+let giliran: Promise<unknown> = Promise.resolve();
+
+/**
+ * Satu sesi Dome pada satu waktu di proses ini (pantau, ekspor, proses tulis, tarik laporan, simpan akun, tombol layar): Dome hanya
+ * mengizinkan satu sesi per user, dan logout pekerjaan lain di tengah proses tulis membuat simpanan berikutnya mendarat di halaman
+ * login. Jangan memanggil bergiliran/laluKeluar di dalam `kerja` (antrean menunggu dirinya sendiri).
+ * ponytail: antrean per proses Node (satu server Next.js, sama dengan wadah cookie TOPLES); dua instans perlu kunci bersama.
+ */
+function bergiliran<T>(kerja: () => Promise<T>): Promise<T> {
+    const jalan = giliran.then(kerja);
+    giliran = jalan.catch(() => undefined);
+    return jalan;
+}
+
+/** Jalankan `kerja` (bergiliran) lalu selalu tutup sesi robot, berhasil atau gagal. */
+export function laluKeluar<T>(opsi: Opsi, kerja: () => Promise<T>): Promise<T> {
+    return bergiliran(async () => {
+        try {
+            return await kerja();
+        } finally {
+            const akun = opsi.akun ?? await akunDome().catch(() => null);
+            if (akun) await keluarDome(akun, opsi.toples ?? TOPLES, opsi);
+        }
+    });
+}
+
+/** Status GalatDome untuk simpanan yang SUDAH dikirim tetapi hasilnya tidak diketahui (waktu habis, galat server). */
+export const TIDAK_PASTI = 504;
+
+/**
+ * Satu simpanan form ke Dome (pintu TULIS), di dalam sesi yang sudah dibuka bacaDome — form selalu dibaca dulu, jadi login sudah
+ * terjadi. Tidak pernah login ulang di sini: jawaban berisi form login = sesi habis SEBELUM simpanan diproses (tidak ada yang
+ * tersimpan), dilaporkan sebagai galat; mengulang simpanan diserahkan ke putaran berikutnya yang membaca layar dari awal.
+ * Galat sesudah request dikirim (waktu habis, HTTP galat, pintu menolak) = TIDAK_PASTI: Dome mungkin sudah memprosesnya.
+ * Berhasil atau tidaknya TIDAK dinilai dari kode HTTP; pemanggil wajib membaca ulang layarnya.
+ */
+export async function tulisDome(jalur: string, isian: [string, string][], opsi: Opsi = {}) {
+    if (!TULIS.test(jalur)) throw new GalatDome(`Alamat Dome ${jalur.slice(0, 60)} bukan pintu tulis robot.`, 400);
+    const akun = opsi.akun ?? await akunDome();
+    if (!akun?.user || !akun.pass) throw new GalatDome("Akun Dome robot belum diisi.", 503);
+    const toples = opsi.toples ?? TOPLES;
+    if (toples.kunci !== akun.user || !toples.cookie.size) throw new GalatDome("Sesi Dome belum dibuka; layar harus dibaca dulu sebelum disimpan.", 500);
+    const isi = new URLSearchParams(isian);
+    const nama = jalur.split("/").pop();
+    let jawab: Awaited<ReturnType<typeof mintaDomeMentah>>;
     try {
-        return await kerja();
-    } finally {
-        const akun = opsi.akun ?? await akunDome().catch(() => null);
-        if (akun) await keluarDome(akun, opsi.toples ?? TOPLES, opsi);
+        jawab = TULIS_GET.test(jalur)
+            ? await mintaDomeMentah(`${jalur}?${isi}`, akun, toples, opsi, undefined, true)
+            : await mintaDomeMentah(jalur, akun, toples, opsi, isi);
+    } catch (galat) {
+        throw new GalatDome(`Simpanan ${nama} tidak pasti (${galat instanceof Error ? galat.message : String(galat)}).`, TIDAK_PASTI);
     }
+    if (FORM_MASUK.test(jawab.teks)) throw new GalatDome(`Sesi Dome habis sebelum ${nama} tersimpan; diulang putaran berikutnya.`);
+    return { status: jawab.status, teks: jawab.teks };
 }
 
 const tglDome = (ymd: string) => `${ymd.slice(8, 10)}.${ymd.slice(5, 7)}.${ymd.slice(0, 4)}`;
@@ -376,34 +440,39 @@ export function ringkasSo(tabel: TabelDome): SoDome[] {
     return [...so.values()];
 }
 
-const setuju = (form: string) => (form.match(/<input\b[^>]*\bclass=["']approve["'][^>]*>/gi) ?? []).length;
-const unik = (pola: RegExp) => (form: string) => new Set([...form.matchAll(pola)].map((cocok) => cocok[0])).size;
-/** Baris tabel ber-<td>. Layar gudang yang kosong hanya punya baris judul (<th>), dibaca 30 Nov 2026. */
-const barisData = (_form: string, html: string) => (html.match(/<tr\b[^>]*>(?:(?!<\/tr>)[\s\S])*?<td\b/gi) ?? []).length;
+const unik = (pola: RegExp) => (form: string) => new Set([...form.matchAll(pola)].map((cocok) => cocok[1])).size;
+
+/** Isian tombol Refresh layar Buat load plan (peramban, 1 Des 2026). Tanpa POST ini layarnya selalu kosong. */
+export const REFRESH_LOADPLAN = () => new URLSearchParams({ principal_id: "1", sales_representative: "-1", transaction_type: "-1",
+    base_url: "https://dome651.sites.lcalink.com/dome651.php/", refresh: "Refresh" });
 
 /**
- * Delapan layar antrean, urut alur admin (docs/ROBOT_HEINZ_DOME.md). `form` = tujuan form TULIS di layar itu — hanya untuk
- * menemukan form-nya dan menghitung isinya, tidak pernah dikirim.
- * ponytail: hitungan dari pola atribut yang terlihat di kode JS Dome; tiga layar gudang (pick slip, pick list, despatch) memakai
- * jumlah baris tabel karena bentuk barisnya belum pernah terlihat. Halaman contoh yang disimpan saat ada antrean = bahan
- * mengganti hitungan kasar ini dengan yang pasti sebelum langkah tulis dinyalakan.
+ * Delapan layar antrean, urut alur admin (docs/ROBOT_HEINZ_DOME.md). `form` = tujuan form TULIS di layar itu — untuk menemukan
+ * form-nya dan menghitung isinya. Hitungan = jumlah dokumen (SO/LP/pick slip/pick list) unik yang menunggu, menurut nama isian
+ * yang dibaca dari layar sungguhan 1 Des 2026; satu sumber dengan lib/dome651-proses yang mengerjakannya.
  */
-const LANGKAH = [
-    { kode: "kredit", judul: "Cek kredit", form: "creditCheckUpdate", hitung: setuju,
+export const LANGKAH = [
+    { kode: "kredit", judul: "Cek kredit", form: "creditCheckUpdate", hitung: unik(/name=["']sales_orders\[([^\]]+)\]["']/g),
         jalur: "/accountsApproval/creditCheckView?company_principal=1_1&filter_option=-1&sales_representative=-1&Refresh=Refresh" },
-    { kode: "alokasi", judul: "Alokasi SO", form: "allocateSO", hitung: unik(/id=["'](?:sales|transfer)_order_items_\d+_quantities_/g),
+    { kode: "alokasi", judul: "Alokasi SO", form: "allocateSO", hitung: unik(/<td>\s*([A-Z]{2}-\d+-[A-Z]+)\b/g),
         jalur: "/administrationSales/soAllocate?company_principal=1_1&gotprinc=Refresh" },
-    { kode: "approve", judul: "Approve SO", form: "approveSO", hitung: setuju,
+    { kode: "approve", judul: "Approve SO", form: "approveSO", hitung: unik(/name=["']sales_orders\[(\d+)\]["']/g),
         jalur: "/administrationSales/soApprove?company_principal=1_1&sales_representative=-1&transaction_type=-1&retailer_status=&refresh=Refresh" },
-    { kode: "loadplan", judul: "Buat load plan", form: "outLoadplan", hitung: unik(/id=["'](?:sales|transfer)OrderDeliveryMethods_\d+/g),
-        jalur: "/warehouseOutbound/outLoadplan" },
-    { kode: "picklist", judul: "Buat pick list", form: "pickReleaseLP", hitung: unik(/name=["']loadPlans\[\d+\]/g),
-        jalur: "/warehouseOutbound/outPickrelease" },
-    { kode: "pickslip", judul: "Konfirmasi pick slip", form: "confirmPickSlip", hitung: barisData, jalur: "/warehouseOutbound/outPicking" },
-    { kode: "picklist-ok", judul: "Konfirmasi pick list", form: "confirmPickList", hitung: barisData, jalur: "/warehouseOutbound/outPickingConfirm" },
-    { kode: "despatch", judul: "Despatch load plan", form: "despatchLP", hitung: barisData,
+    { kode: "loadplan", judul: "Buat load plan", form: "outLoadplan", hitung: unik(/name=["']salesOrderDeliveryMethods\[(\d+)\]/g),
+        jalur: BACA_POST, refresh: true },
+    { kode: "picklist", judul: "Buat pick list", form: "pickReleaseLP", hitung: unik(/name=["']loadPlans\[(\d+)\]["']/g),
+        jalur: "/warehouseOutbound/outPickrelease?principal_id=1&Refresh=Refresh" },
+    { kode: "pickslip", judul: "Konfirmasi pick slip", form: "confirmPickSlip", hitung: unik(/name=["']pickSlipIds\[\]["'][^>]*value=["'](\d+)/g),
+        jalur: "/warehouseOutbound/outPicking" },
+    { kode: "picklist-ok", judul: "Konfirmasi pick list", form: "confirmPickList", hitung: unik(/name=["']pickListId\[\]["'][^>]*value=["'](\d+)/g),
+        jalur: "/warehouseOutbound/outPickingConfirm" },
+    { kode: "despatch", judul: "Despatch load plan", form: "despatchLP", hitung: unik(/name=["']loadPlans\[\]["'][^>]*value=["'](\d+)/g),
         jalur: "/warehouseOutbound/outDespatch?principal_id=1&refresh=Refresh" },
 ] as const;
+
+/** Form yang `action`-nya berakhir di `tujuan` (mis. "approveSO"), utuh sampai </form>; null bila tidak ada di halaman. */
+export const cariForm = (html: string, tujuan: string) =>
+    new RegExp(String.raw`<form\b[^>]*action=["'][^"']*/${tujuan}["'][^>]*>[\s\S]*?</form>`, "i").exec(html)?.[0] ?? null;
 
 export type LangkahDome = { kode: string; judul: string; menunggu: number | null; contoh?: string; galat?: string };
 /** `berhenti` = sebab putaran berhenti sebelum langkah terakhir (akun, login, Dome tak terjangkau); langkah sesudahnya TIDAK dijalankan. */
@@ -434,13 +503,13 @@ export async function pantauDome(opsi: Opsi & { simpan?: boolean } = {}): Promis
         for (const satu of LANGKAH) {
             const dasar = { kode: satu.kode, judul: satu.judul };
             try {
-                const html = await bacaDome(satu.jalur, opsi);
-                const form = new RegExp(String.raw`<form\b[^>]*action=["'][^"']*/${satu.form}["'][^>]*>[\s\S]*?</form>`, "i").exec(html)?.[0];
+                const html = await bacaDome(satu.jalur, opsi, "refresh" in satu ? REFRESH_LOADPLAN() : undefined);
+                const form = cariForm(html, satu.form);
                 if (!form) {
                     langkah.push({ ...dasar, menunggu: null, galat: `Form ${satu.form} tidak ada di layar; tata letak Dome berubah atau bukan halaman Dome` });
                     continue;
                 }
-                const menunggu = satu.hitung(form, html);
+                const menunggu = satu.hitung(form);
                 const contoh = menunggu > 0 && simpan ? await simpanContoh(satu.kode, waktu, html) : undefined;
                 langkah.push({ ...dasar, menunggu, ...(contoh ? { contoh } : {}) });
             } catch (galat) {

@@ -67,14 +67,53 @@ Tambahan dibanding impor admin: `charField1` = kunci dan `detailNotes` "<IN> bar
 balik). Peralihan: sejak robot aktif admin BERHENTI mengekspor/mengimpor Heinz manual. Bukti aturan: ekspor 30 Nov = 17/17
 faktur, 137/137 baris sama dengan HZ02762–02778.
 
+## Robot Dome: kredit → despatch (3 Des 2026)
+
+Owner 1 Des: "robot yang kerjakan semuanya dari awal sampai masuk ke accurate"; 3 Des: "Pastikan bisa jalan ya". Kode:
+`lib/dome651-proses.ts` (isian + putaran), pintu tulis `tulisDome` di `lib/dome651.ts` (daftar TULIS sendiri), layar Robot Heinz ›
+Kerjakan Dome, cron `dome-pantau` (urutan: proses → faktur → pantau).
+
+- **Saklar** di layar (bawaan MATI). Aktif = tiap putaran cron (10 menit, 07–21 WITA) menuntaskan gudang 5–8; langkah 1–4 hanya
+  pada **jam putaran penuh** (bawaan 10:30, 13:30, 17:00, 20:00 WITA meniru jam admin 28–30 Nov; bisa diubah di layar). Menyalakan /
+  mengubah jam TIDAK menjalankan jam yang sudah lewat hari ini (slot itu ditandai tuntas). Slot ditandai tuntas bila langkah 1–4 tidak
+  bergalat; galat baca = dicoba lagi 10 menit kemudian. Gudang tetap jalan walau 1–4 gagal baca. Saklar dibaca ulang sebelum tiap langkah.
+- **Jalankan sekarang** = 1–8 sekali, walau mati/di luar jam (dialog konfirmasi). **Uji tanpa menyimpan** = baca semua layar + susun
+  isian, tidak ada simpanan (hasilnya "Akan dikerjakan"; boleh juga saat macet).
+- **Izin**: saklar, jam, Jalankan sekarang, Lanjutkan = kunci kapabilitas `order.robot_dome` (admin memegangnya; grup lain dicentang
+  satu-satu di Akses Grup). Uji tanpa menyimpan, akun, baca = `order.create`.
+- **MACET** = simpanan yang sudah DIKIRIM tetapi tidak terbukti (Dome menjawab tidak pasti/waktu habis, layar tidak bisa dibaca ulang,
+  atau dokumennya masih tampil). Robot berhenti TOTAL (gudang juga), dicatat di `data/dome-robot/proses.json` (`macet`), cron diam,
+  Jalankan sekarang ditolak, sampai manusia memeriksa layar Dome itu lalu menekan **Lanjutkan** — supaya tindakan yang tidak bisa
+  dibatalkan (load plan, invoice) tidak pernah diulang otomatis. Penanda tulis-dulu `data/dome-robot/proses-kirim.json` dipasang
+  sebelum tiap simpanan dan dilepas sesudah terbukti; yang tertinggal (server mati/deploy di tengah simpanan) = macet pada pemeriksaan
+  berikutnya (di dalam antrean sesi, sebelum tiap langkah dan tiap dokumen gudang). Selama macet, tiap putaran cron dilaporkan gagal.
+  Lanjutkan tidak memicu putaran penuh untuk jam yang sudah lewat.
+- Isian = isian peramban, termasuk yang diubah JS layar: Setujui Semua kredit (jumlah berjalan + saldo diskresi `toCurrencyFormat`),
+  Auto Allocate (FIFO per produk, UOM terbesar dulu, `previous_quantity` + `stock_quantity_on_hand` ikut), approve (Value < Rp75.000
+  → tolak 906, Value 0 → 907; Value = nilai faktur sesudah barang kosong dipotong, 10/10 SO "Kurang" 1 Des cocok ±Rp1,11), load plan
+  semua SO satu LP (truk dd1234, supir D001 "rijal", total berat/volume = jumlah float seperti JS), pick list type 8 + Pick
+  konsolidasi, konfirmasi pick slip & pick list (GET; invoice terbit), despatch. Dicocokkan dengan halaman NYATA 1 Des: isian sama
+  dengan yang diterima Dome hari itu (42 kredit, 10 alokasi, 49 approve, LP-21263 251,8706 kg, gudang).
+- **Bukti = layar dibaca ulang**: sesudah tiap simpanan, dokumen yang dikirim harus hilang dari layar itu; masih tampil = MACET
+  (di atas). Galat SEBELUM simpanan terkirim (layar berubah, angka tak terbaca, sesi habis) = putaran berhenti di bagian itu dan
+  dicoba lagi putaran berikutnya; galat tampil di layar (seperti Kino).
+- Gudang mengerjakan SEMUA dokumen berprinsipal "PT Heinz ABC Indonesia" di layarnya (juga yang dimulai admin), satu dokumen per
+  simpanan, maks 20 per langkah per putaran. Baris tanpa prinsipal (LP-21261 kosong, rute NONE) tidak disentuh dan dicatat.
+  Transfer order di layar load plan tidak dicentang (belum pernah terlihat; dicatat).
+- Satu sesi Dome pada satu waktu (`laluKeluar` menggilirkan pantau/ekspor/proses/laporan); tulis tidak pernah login ulang (form
+  login di jawaban = sesi habis, tidak ada yang tersimpan).
+- **BELUM TERLIHAT**: baris LP Heinz di layar Buat pick list (hanya LP-21261 kosong yang pernah tertangkap). Bila kolom prinsipalnya
+  ternyata kosong, robot melewatinya dengan catatan "Tidak disentuh" — terlihat di uji pertama.
+- Peralihan: begitu diaktifkan, admin berhenti memproses Dome **dan** mengekspor/mengimpor Heinz manual.
+
 ## Mode baca (terpasang)
 
 - Akun robot diisi admin di **Penjualan › Robot Heinz** (`/principal-order/robot-heinz`): user/password Dome + (opsional) user/password
   pintu server bila berbeda; kedua lapis diuji ke Dome dulu (GET /home harus memuat tautan Log out), lalu
   disimpan terenkripsi di `data/dome-robot/akun.json`. Password tidak pernah ditampilkan balik; Claude tidak pernah melihatnya.
-- Cron VPS memanggil `/api/cron/dome-pantau` (usul tiap 10 menit 07–21 WITA): delapan layar di atas dibuka, jumlah yang menunggu
-  dicatat, dan saat ada antrean halamannya disimpan utuh (maks 3 per langkah) di `data/dome-robot/contoh/` — bahan nama isian
-  persis untuk langkah tulis. Saklar darurat: env `DOME_ROBOT=mati`.
+- Cron VPS memanggil `/api/cron/dome-pantau` (tiap 10 menit 07–21 WITA): delapan layar di atas dibuka, jumlah dokumen yang menunggu
+  dicatat (SO/LP/pick slip/pick list unik; load plan lewat POST Refresh — tanpa itu layarnya selalu kosong), dan saat ada antrean
+  halamannya disimpan utuh (maks 3 per langkah) di `data/dome-robot/contoh/`. Saklar darurat: env `DOME_ROBOT=mati`.
 - Semua request lewat `bacaDome()`: hanya GET ke daftar halaman baca; alamat tulis ditolak sebelum request.
 - **Satu sesi per user** (30 Nov 2026, `js/sfGuardAuth/signinSuccess.js`): login kedua dengan user yang sama ditolak
   `simultaneous_log_in_error` ("Another user with this username is currently logged onto the system"). Robot menutup sesinya
