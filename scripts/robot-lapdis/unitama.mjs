@@ -11,7 +11,7 @@
  *   --paksa = unggah walau closing akhir bulan / tanggal itu sudah pernah terkirim.
  * Side Effects: unggah laporan ke lapdis (hanya dengan --kirim); tulis arsip/, status/, robot.log di folder ini; lapor ke server.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import https from "node:https";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,9 +23,12 @@ const ada = (n) => process.argv.includes(n);
 const KIRIM = ada("--kirim"), PAKSA = ada("--paksa");
 const hariWita = (geser = 0) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date(Date.now() + geser * 86_400_000));
 const tanggal = arg("--tanggal") || hariWita(-1);
+if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) { console.error(`Tanggal tidak sah: ${tanggal} (pakai YYYY-MM-DD)`); process.exit(1); }
 const log = (pesan) => { const baris = `${new Date().toISOString()} ${tanggal} ${pesan}`; console.log(baris); appendFileSync(path.join(DIR, "robot.log"), `${baris}\n`); };
 
-const cfg = JSON.parse(readFileSync(path.join(DIR, "config.json"), "utf8"));
+// Pesan JSON.parse memuat potongan isi berkas (kata sandi) — jangan dicetak.
+let cfg;
+try { cfg = JSON.parse(readFileSync(path.join(DIR, "config.json"), "utf8")); } catch { log("config.json tidak terbaca atau bukan JSON sah (cek tanda kutip/koma)"); process.exit(1); }
 const hasil = { tanggal, sumber: KIRIM ? (PAKSA ? "laptop-manual" : "laptop") : "laptop-uji", status: "gagal", galat: [], peringatan: [] };
 
 // ---------- server AccAPI ----------
@@ -45,7 +48,7 @@ async function ambilExcel() {
 }
 
 // ---------- lapdis (HTTPS + sertifikat klien + cookie Laravel) ----------
-let agen = null, tokenMasuk = ""; // agen dibuat saat dipakai: berkas .p12 hilang = galat yang dilaporkan, bukan crash diam
+let agen = null, tokenMasuk = "", kunci = null; // agen dibuat saat dipakai: berkas .p12 hilang = galat yang dilaporkan, bukan crash diam
 const kue = new Map();
 
 function minta(metode, jalur, { tubuh, jenis, ajax } = {}) {
@@ -102,6 +105,11 @@ async function laporanTerakhir() {
 // ---------- satu putaran ----------
 async function putaran() {
     mkdirSync(path.join(DIR, "status"), { recursive: true });
+    // Satu putaran per tanggal (jadwal vs "Kirim manual" bersamaan); kunci basi > 40 menit dianggap sisa putaran yang mati.
+    // Status dibaca SESUDAH kunci didapat, agar "terkirim" dari putaran lain pasti terlihat.
+    kunci = path.join(DIR, "status", `${tanggal}.lock`);
+    if (existsSync(kunci) && Date.now() - statSync(kunci).mtimeMs < 40 * 60_000) { kunci = null; hasil.status = "dilewati"; hasil.portal = "putaran lain untuk tanggal ini sedang berjalan"; return; }
+    writeFileSync(kunci, String(process.pid));
     const berkasStatus = path.join(DIR, "status", `${tanggal}.json`);
     const status = existsSync(berkasStatus) ? JSON.parse(readFileSync(berkasStatus, "utf8")) : {};
     const simpan = () => writeFileSync(berkasStatus, JSON.stringify(status, null, 1));
@@ -132,6 +140,17 @@ async function putaran() {
     if (!KIRIM) { hasil.status = "uji"; hasil.portal = "uji kering: login + cek header lapdis lulus, tidak diunggah"; return; }
 
     const sebelum = await laporanTerakhir();
+    // Unggahan lalu tidak pasti (jawaban hilang/putus): jangan unggah lagi kecuali laporan memang belum muncul dan admin memaksa.
+    if (status.mencoba && !status.terkirim && !PAKSA) {
+        const waktu = sebelum?.report_histories?.[0]?.created_at ?? sebelum?.updated_at ?? "";
+        if (waktu >= status.mencoba) {
+            status.terkirim = waktu; simpan();
+            hasil.status = "terkirim"; hasil.portal = `unggahan ${status.mencoba} ternyata sudah masuk: laporan #${sebelum.id} ${sebelum.status}`;
+            return;
+        }
+        throw new Error(`Unggahan ${status.mencoba} tidak pasti dan belum tampil di lapdis. Cek menu Laporan; bila memang belum masuk, kirim ulang lewat "Kirim Unitama manual"`);
+    }
+    status.mencoba = new Date().toISOString(); simpan();
     const naik = await minta("POST", "/admin/laporan", { tubuh, jenis, ajax: true });
     if (naik.status !== 200) throw new Error(`Unggah lapdis ditolak: ${pesanLapdis(naik)}`);
     status.terkirim = new Date().toISOString(); simpan();
@@ -162,5 +181,6 @@ try {
     log(`${hasil.status} ${hasil.portal ?? ""} ${hasil.galat.join(" | ")} ${hasil.peringatan.join(" | ")}`.trim());
     await lapor();
     agen?.destroy();
+    if (kunci) rmSync(kunci, { force: true });
 }
 process.exitCode = hasil.status === "gagal" ? 1 : 0;

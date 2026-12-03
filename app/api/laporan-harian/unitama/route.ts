@@ -24,7 +24,8 @@ async function excel(tanggal: string, awalan: string) {
             "Content-Disposition": `attachment; filename="${awalan}Laporan Unitama Sari Mas ${tanggal.split("-").reverse().join("-")}.xlsx"`,
             "X-Unitama-Baris": String(h.baris), "X-Unitama-Dpp": String(h.dpp),
             "X-Unitama-Dokumen": `${h.dokumen.faktur}/${h.dokumen.retur}`,
-            "X-Unitama-Galat": encodeURIComponent(h.galat.join(" | ")).slice(0, 2000),
+            // potong SEBELUM dikodekan: memotong "%XX" membuat decodeURIComponent robot gagal
+            "X-Unitama-Galat": encodeURIComponent(h.galat.join(" | ").slice(0, 600)),
         } });
     } catch (e) {
         return NextResponse.json({ status: "gagal", galat: [(e as Error).message] }, { status: 409 });

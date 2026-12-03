@@ -47,7 +47,8 @@ export async function susunUnitama(tanggal: string) {
         const creds = accurate.creds;
         const periode = { "filter.branchId": CABANG_MIX_NON_FOOD, "filter.transDate.op": "BETWEEN",
             "filter.transDate.val[0]": keAccurate(`${tanggal.slice(0, 8)}01`), "filter.transDate.val[1]": keAccurate(tanggal) };
-        // Faktur bernomor RJN = pasangan retur bernilai 0; RSJ = retur bonus (tidak ikut, sama dengan ABCPI/Enigma).
+        // Daftar faktur: hanya INV/ (faktur bernomor RJN = pasangan retur bernilai 0). Daftar retur: semua kecuali RSJ (retur bonus,
+        // tidak ikut, sama dengan ABCPI/Enigma).
         const fakturList = (await daftar(creds, "/sales-invoice/list.do", { fields: "id,number", ...periode })).filter((r) => String(r.number).startsWith("INV/"));
         const returList = (await daftar(creds, "/sales-return/list.do", { fields: "id,number", ...periode })).filter((r) => !String(r.number).toUpperCase().startsWith("RSJ"));
         // Detail retur tidak membawa nama kategori pelanggan (JENISMARKET), hanya categoryId.
