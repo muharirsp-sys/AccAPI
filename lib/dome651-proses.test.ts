@@ -3,7 +3,7 @@
    diterima Dome (42 kredit, 10 alokasi, 49 approve, LP-21263 251,8706 kg, pick list/slip/konfirmasi/despatch). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { aturProses, bacaProses, formatUang, isiAlokasi, isiApprove, isiKredit, isiLoadPlan, isianForm, prosesDome, putaranBerikut, putaranProsesDome, slotJatuhTempo } from "./dome651-proses.ts";
@@ -291,7 +291,7 @@ test("saklar dimatikan di tengah putaran: langkah sesudahnya tidak dijalankan", 
     let sisa = 2;
     const hasil = await prosesDome({ ...opsi, semua: true, boleh: async () => sisa-- > 0 });
     assert.deepEqual(hasil.langkah.map((l) => l.kode), ["kredit", "alokasi"]);
-    assert.match(hasil.berhenti ?? "", /dimatikan di tengah putaran/);
+    assert.match(hasil.berhenti ?? "", /dimatikan atau berhenti total di tengah putaran/);
     assert.deepEqual(tulis.map((t) => t.jalur), ["/accountsApproval/creditCheckUpdate", "/administrationSales/allocateSO"]);
 });
 
@@ -328,6 +328,21 @@ test("macet tersimpan: cron diam, Jalankan sekarang ditolak, uji tetap boleh; La
         assert.equal(putaranBerikut({ jam: ["10:30", "13:30"], slotSelesai: "2026-12-03 10:30" }, new Date("2026-12-03T03:00:00Z")), "13:30");
         assert.equal(putaranBerikut({ jam: ["10:30", "13:30"], slotSelesai: "2026-12-03 13:30" }, new Date("2026-12-03T07:00:00Z")), "besok 10:30");
         await assert.rejects(aturProses({ jam: ["06:00"] }, "uji"), /antara 07:00 dan 21:59/);
+
+        // Server mati sesudah simpanan terkirim: penanda tulis-dulu tertinggal -> putaran berikutnya macet, tidak mengirim ulang.
+        await writeFile(path.join(tmp, "data", "dome-robot", "proses-kirim.json"), JSON.stringify({ waktu: "2026-12-03T05:00:00.000Z", langkah: "Despatch load plan" }));
+        const sesudahMati = domePalsu();
+        const r = await putaranProsesDome({ ...sesudahMati.opsi, paksa: true });
+        assert.equal(sesudahMati.tulis.length, 0);
+        assert.match(r?.berhenti ?? "", /berhenti total/);
+        assert.match((await bacaProses()).atur.macet?.pesan ?? "", /^Despatch load plan: simpanan sudah dikirim tetapi putarannya terputus/);
+        await aturProses({ lanjut: true }, "uji");
+        // Putaran yang berhasil tidak meninggalkan penanda.
+        const bersih = domePalsu();
+        const ok = await putaranProsesDome({ ...bersih.opsi, paksa: true });
+        assert.equal(ok?.berhenti, undefined);
+        assert.ok(bersih.tulis.length > 0);
+        await assert.rejects(readFile(path.join(tmp, "data", "dome-robot", "proses-kirim.json")), /ENOENT/);
     } finally {
         process.chdir(asal);
         await rm(tmp, { recursive: true, force: true });

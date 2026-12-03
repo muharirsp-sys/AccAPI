@@ -84,7 +84,10 @@ Kerjakan Dome, cron `dome-pantau` (urutan: proses → faktur → pantau).
 - **MACET** = simpanan yang sudah DIKIRIM tetapi tidak terbukti (Dome menjawab tidak pasti/waktu habis, layar tidak bisa dibaca ulang,
   atau dokumennya masih tampil). Robot berhenti TOTAL (gudang juga), dicatat di `data/dome-robot/proses.json` (`macet`), cron diam,
   Jalankan sekarang ditolak, sampai manusia memeriksa layar Dome itu lalu menekan **Lanjutkan** — supaya tindakan yang tidak bisa
-  dibatalkan (load plan, invoice) tidak pernah diulang otomatis.
+  dibatalkan (load plan, invoice) tidak pernah diulang otomatis. Penanda tulis-dulu `data/dome-robot/proses-kirim.json` dipasang
+  sebelum tiap simpanan dan dilepas sesudah terbukti; yang tertinggal (server mati/deploy di tengah simpanan) = macet pada pemeriksaan
+  berikutnya (di dalam antrean sesi, sebelum tiap langkah dan tiap dokumen gudang). Selama macet, tiap putaran cron dilaporkan gagal.
+  Lanjutkan tidak memicu putaran penuh untuk jam yang sudah lewat.
 - Isian = isian peramban, termasuk yang diubah JS layar: Setujui Semua kredit (jumlah berjalan + saldo diskresi `toCurrencyFormat`),
   Auto Allocate (FIFO per produk, UOM terbesar dulu, `previous_quantity` + `stock_quantity_on_hand` ikut), approve (Value < Rp75.000
   → tolak 906, Value 0 → 907; Value = nilai faktur sesudah barang kosong dipotong, 10/10 SO "Kurang" 1 Des cocok ±Rp1,11), load plan

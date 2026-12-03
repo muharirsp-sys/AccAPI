@@ -20,7 +20,7 @@
  * - Gudang (langkah 5–8) mengerjakan SEMUA dokumen prinsipal Heinz di layarnya, termasuk yang dimulai admin: sesudah robot aktif,
  *   admin berhenti memproses Dome manual. Baris tanpa prinsipal Heinz (LP-21261 kosong, rute NONE) tidak disentuh.
  */
-import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { GalatDome, REFRESH_LOADPLAN, TIDAK_PASTI, bacaDome, cariForm, laluKeluar, teks, tulisDome } from "@/lib/dome651";
 
@@ -355,13 +355,20 @@ class GalatMacet extends GalatDome {}
 
 /**
  * Satu putaran tulis. `semua` = langkah 1–4 ikut (jam terjadwal / tombol layar); gudang 5–8 selalu (menuntaskan LP yang sudah ada),
- * juga bila 1–4 gagal membaca. `kering` = baca dan susun isian saja, tidak ada yang dikirim (uji dari layar). `boleh` = dibaca sebelum
- * tiap langkah (cron): saklar yang dimatikan di tengah putaran menghentikan langkah sesudahnya.
+ * juga bila 1–4 gagal membaca. `kering` = baca dan susun isian saja, tidak ada yang dikirim (uji dari layar). `boleh` = dibaca di dalam
+ * antrean sesi sebelum tiap langkah dan tiap dokumen gudang: saklar dimatikan / robot macet (juga oleh putaran lain) = berhenti.
+ * `penanda` = catatan tulis-dulu: dipasang SEBELUM simpanan dikirim, dilepas sesudah terbukti; yang tertinggal (server mati di tengah)
+ * dibaca `boleh` putaran berikutnya sebagai macet.
  */
-export async function prosesDome(opsi: { semua: boolean; kering?: boolean; slot?: string | null; boleh?: () => Promise<boolean> } & OpsiDome): Promise<HasilProses> {
+export async function prosesDome(opsi: { semua: boolean; kering?: boolean; slot?: string | null; boleh?: () => Promise<boolean>;
+    penanda?: (langkah: string | null) => Promise<void> } & OpsiDome): Promise<HasilProses> {
     const kering = Boolean(opsi.kering);
     const hasil: HasilProses = { waktu: new Date().toISOString(), slot: opsi.slot ?? null, semua: opsi.semua, kering, langkah: [] };
     const berhenti: string[] = [];
+    let langkahKini = "";
+    const masihBoleh = async () => {
+        if (opsi.boleh && !(await opsi.boleh())) throw new GalatDome("Robot Dome dimatikan atau berhenti total di tengah putaran; sisanya tidak dijalankan.");
+    };
     const bacaForm = async (jalur: string, tujuan: string, refresh?: URLSearchParams) => {
         const html = await bacaDome(jalur, opsi, refresh);
         const form = cariForm(html, tujuan);
@@ -371,10 +378,12 @@ export async function prosesDome(opsi: { semua: boolean; kering?: boolean; slot?
     /** Kirim lalu baca ulang. Semua yang terjadi SESUDAH request dikirim dan tidak terbukti = GalatMacet. */
     const simpan = async (form: string, isian: Isian, bacaLagi: () => Promise<string>, masihAda: (formBaru: string) => string[]) => {
         if (kering) return;
+        await opsi.penanda?.(langkahKini);
         try {
             await tulisDome(aksiForm(form), isian, opsi);
         } catch (galat) {
             if (galat instanceof GalatDome && galat.status === TIDAK_PASTI) throw new GalatMacet(galat.message);
+            await opsi.penanda?.(null);
             throw galat; // ditolak sebelum diproses (sesi habis, alamat/sesi tidak sah): tidak ada yang tersimpan
         }
         let sisa: string[];
@@ -384,10 +393,12 @@ export async function prosesDome(opsi: { semua: boolean; kering?: boolean; slot?
             throw new GalatMacet(`Sudah dikirim, tetapi layar tidak bisa dibaca ulang untuk membuktikannya: ${pesanGalat(galat)}`);
         }
         if (sisa.length) throw new GalatMacet(`Sudah disimpan tetapi masih tampil di layar Dome: ${sisa.slice(0, 10).join(", ")}${sisa.length > 10 ? ` (+${sisa.length - 10})` : ""}.`);
+        await opsi.penanda?.(null);
     };
     const langkah = async (kode: string, judul: string, kerja: (catat: LangkahProses) => Promise<void>) => {
         if (hasil.macet) throw new GalatMacet(hasil.macet);
-        if (opsi.boleh && !(await opsi.boleh())) throw new GalatDome("Robot Dome dimatikan di tengah putaran; langkah sisanya tidak dijalankan.");
+        await masihBoleh();
+        langkahKini = judul;
         const catat: LangkahProses = { kode, judul, dokumen: [] };
         hasil.langkah.push(catat);
         try {
@@ -449,6 +460,7 @@ export async function prosesDome(opsi: { semua: boolean; kering?: boolean; slot?
                 await langkah(satu.kode, satu.judul, async (catat) => {
                     const lewati: string[] = [];
                     for (let ke = 0; ke < MAKS_PER_LANGKAH; ke += 1) {
+                        if (ke) await masihBoleh(); // saklar dimatikan = berhenti di antara dokumen, bukan sesudah 20
                         const { form } = await bacaForm(satu.jalur, satu.tujuan);
                         const dok = dokumenGudang(form, satu.centang);
                         const lain = dok.filter((d) => !d.heinz).map((d) => d.label);
@@ -527,16 +539,41 @@ export async function aturProses(ubah: { aktif?: boolean; jam?: string[]; lanjut
     }
     const aktif = ubah.aktif ?? lama.aktif;
     const baru: Atur = { ...lama, aktif, jam, oleh, diperbarui: new Date().toISOString() };
-    if (aktif && (!lama.aktif || ubah.jam)) baru.slotSelesai = slotJatuhTempo(jam, new Date()) ?? lama.slotSelesai;
+    // Lanjutkan sesudah macet juga tidak langsung memicu putaran penuh: manusia baru saja membereskan layar Dome.
+    if (aktif && (!lama.aktif || ubah.jam || ubah.lanjut)) baru.slotSelesai = slotJatuhTempo(jam, new Date()) ?? lama.slotSelesai;
     if (ubah.lanjut) delete baru.macet;
     await tulisJson("proses.json", baru);
 }
 
+/** Catatan tulis-dulu satu simpanan yang sedang dikirim (lihat prosesDome `penanda`). */
+const PENANDA = "proses-kirim.json";
+type Penanda = { waktu: string; langkah: string };
+const pasangPenanda = async (langkah: string | null) => langkah
+    ? tulisJson(PENANDA, { waktu: new Date().toISOString(), langkah } satisfies Penanda)
+    : rm(path.join(dir(), PENANDA), { force: true });
+
+/**
+ * Boleh lanjut ke langkah/dokumen berikutnya? Dibaca DI DALAM antrean sesi Dome (prosesDome), jadi putaran lain tidak sedang di tengah
+ * simpanan: penanda yang masih ada = putaran terdahulu terputus sesudah mengirim (server mati/deploy) -> dicatat macet.
+ */
+async function bolehLanjut(paksa: boolean) {
+    const kini = await bacaAtur();
+    const tertinggal = await bacaJson<Penanda>(PENANDA);
+    if (tertinggal) {
+        kini.macet = { waktu: tertinggal.waktu, pesan: `${tertinggal.langkah}: simpanan sudah dikirim tetapi putarannya terputus sebelum terbukti (server berhenti di tengah).` };
+        await tulisJson("proses.json", kini);
+        await pasangPenanda(null);
+        return false;
+    }
+    return !kini.macet && (paksa || kini.aktif);
+}
+
 /**
  * Satu putaran dari cron (`paksa` kosong) atau layar (`paksa` = jalankan 1–8 sekarang walau mati / di luar jam). Cron: mati atau
- * macet = tidak apa-apa; aktif = gudang 5–8 tiap putaran, 1–4 bila slot jam jatuh tempo. Slot ditandai tuntas bila langkah 1–4
- * tidak bergalat (galat baca = dicoba lagi 10 menit kemudian; aman karena layar Dome dibaca ulang dari awal). Macet = dicatat di
- * proses.json dan robot diam sampai Lanjutkan; `kering` tetap boleh (tidak menulis).
+ * macet = tidak apa-apa; aktif = gudang 5–8 tiap putaran, 1–4 bila slot jam jatuh tempo. Slot ditandai tuntas bila keempat langkah
+ * 1–4 berjalan tanpa galat (galat baca = dicoba lagi 10 menit kemudian; aman karena layar Dome dibaca ulang dari awal). Macet =
+ * dicatat di proses.json dan robot diam sampai Lanjutkan; `kering` tetap boleh (tidak menulis). Pemeriksaan di sini hanya jalan
+ * pintas: penentunya `bolehLanjut` di dalam antrean sesi (putaran yang menunggu giliran ikut berhenti bila yang di depannya macet).
  */
 export async function putaranProsesDome(opsi: { paksa?: boolean; kering?: boolean } & OpsiDome = {}): Promise<HasilProses | null> {
     const atur = await bacaAtur();
@@ -546,13 +583,14 @@ export async function putaranProsesDome(opsi: { paksa?: boolean; kering?: boolea
     }
     if (!opsi.paksa && !opsi.kering && !atur.aktif) return null;
     const slot = opsi.paksa || opsi.kering ? null : slotJatuhTempo(atur.jam, new Date(), atur.slotSelesai);
-    const boleh = opsi.paksa || opsi.kering ? undefined : async () => { const kini = await bacaAtur(); return kini.aktif && !kini.macet; };
-    const hasil = await prosesDome({ ...opsi, semua: Boolean(opsi.paksa || opsi.kering || slot), slot, boleh });
+    const hasil = await prosesDome({ ...opsi, semua: Boolean(opsi.paksa || opsi.kering || slot), slot,
+        ...(opsi.kering ? {} : { boleh: () => bolehLanjut(Boolean(opsi.paksa)), penanda: pasangPenanda }) });
     if (!hasil.kering) {
         const kini = await bacaAtur();
         if (hasil.macet) kini.macet = { waktu: hasil.waktu, pesan: hasil.macet };
-        else if (slot && !hasil.langkah.some((satu) => AWAL.has(satu.kode) && satu.galat)) kini.slotSelesai = slot;
+        else if (slot && [...AWAL].every((kode) => hasil.langkah.some((satu) => satu.kode === kode && !satu.galat))) kini.slotSelesai = slot;
         if (hasil.macet || slot) await tulisJson("proses.json", kini);
+        if (hasil.macet) await pasangPenanda(null);
     }
     // Putaran gudang tanpa pekerjaan tidak dicatat (±80 putaran/hari); yang bekerja, gagal, terjadwal, atau dari layar dicatat.
     if (hasil.semua || hasil.berhenti || hasil.langkah.some((satu) => satu.dokumen.length)) {

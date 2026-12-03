@@ -11,7 +11,7 @@
 import { NextResponse } from "next/server";
 import { requireCronSecret } from "@/lib/api-security";
 import { pantauDome } from "@/lib/dome651";
-import { putaranProsesDome } from "@/lib/dome651-proses";
+import { bacaProses, putaranProsesDome } from "@/lib/dome651-proses";
 import { putaranFakturHeinz } from "@/lib/heinz-robot";
 
 export const runtime = "nodejs";
@@ -39,6 +39,9 @@ export async function GET(request: Request) {
         console.log(`[HEINZ FAKTUR] ekspor=${faktur.diekspor} antre=${faktur.diantrekan} kirim=${faktur.terkirim} tidakpasti=${faktur.tidakPasti} `
             + `tolak=${faktur.ditolak} tahan=${faktur.ditahan.length}${faktur.berhenti ? ` berhenti=${faktur.berhenti}` : ""}`);
     }
-    const ok = !galatPantau && !faktur.galat.length && !proses?.berhenti;
-    return NextResponse.json({ ok, proses, faktur, pantau }, { status: ok ? 200 : 502 });
+    // Robot macet diam (tidak menyentuh Dome) tetapi TIAP putaran tetap dilaporkan gagal, supaya log cron tidak tampak sehat.
+    const macet = (await bacaProses().catch(() => null))?.atur.macet;
+    if (macet) console.log(`[DOME PROSES] MACET sejak ${macet.waktu}: ${macet.pesan} (menunggu Lanjutkan di layar Robot Heinz)`);
+    const ok = !galatPantau && !faktur.galat.length && !proses?.berhenti && !macet;
+    return NextResponse.json({ ok, proses, macet, faktur, pantau }, { status: ok ? 200 : 502 });
 }

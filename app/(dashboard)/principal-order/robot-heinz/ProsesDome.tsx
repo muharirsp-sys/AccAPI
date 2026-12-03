@@ -156,7 +156,8 @@ export default function ProsesDome({ data, bolehUbah, bolehRobot, onBerubah }: {
             <ConfirmDialog open={dialog === "lanjut"} onClose={() => setDialog(null)} tag="Robot Dome" title="Lanjutkan robot Dome?"
                 confirmLabel="Sudah diperiksa, lanjutkan" factsAlign="start"
                 description="Lanjutkan hanya bila layar Dome untuk simpanan yang tidak terbukti sudah diperiksa (dan dibereskan manual bila perlu)."
-                facts={[["Simpanan", atur.macet?.pesan ?? "-"], ["Sejak", jam(atur.macet?.waktu)]]}
+                facts={[["Simpanan", atur.macet?.pesan ?? "-"], ["Sejak", jam(atur.macet?.waktu)],
+                    ["Sesudahnya", "gudang lanjut 10 menit lagi bila robot aktif; putaran penuh di jam berikutnya (Jalankan sekarang bila perlu segera)"]]}
                 onConfirm={() => konfirmasi({ aksi: "proses-lanjut" })} />
         </Section>
     );
