@@ -93,6 +93,7 @@ function minta(metode, jalur, { tubuh, jenis, ajax } = {}) {
     });
 }
 const json = (r) => { try { return JSON.parse(r.isi); } catch { return null; } };
+const teksPolos = (v) => String(v ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(); // status datatable lapdis berupa HTML
 const csrf = (html) => html.match(/name="csrf-token" content="([^"]+)"/)?.[1] ?? "";
 function multipart(token, nama, buku) {
     const batas = `----accapi${Date.now().toString(16)}`;
@@ -167,7 +168,7 @@ async function putaran() {
         const waktu = sebelum?.report_histories?.[0]?.created_at ?? sebelum?.updated_at ?? "";
         if (waktu >= status.mencoba) {
             status.terkirim = waktu; simpan();
-            hasil.status = "terkirim"; hasil.portal = `unggahan ${status.mencoba} ternyata sudah masuk: laporan #${sebelum.id} ${sebelum.status}`;
+            hasil.status = "terkirim"; hasil.portal = `unggahan ${status.mencoba} ternyata sudah masuk: laporan #${sebelum.id} ${teksPolos(sebelum.status)}`;
             return;
         }
         throw new Error(`Unggahan ${status.mencoba} tidak pasti dan belum tampil di lapdis. Cek menu Laporan; bila memang belum masuk, kirim ulang lewat "Kirim Unitama manual"`);
@@ -185,7 +186,7 @@ async function putaran() {
         const h = baru?.report_histories?.[0];
         if (baru && baru.id !== sebelum?.id && h?.sum_dpp) {
             const selisih = Math.round(Number(h.sum_dpp)) - lap.dpp;
-            hasil.portal += ` · laporan #${baru.id} ${baru.status}, ${h.total_row} baris, omset Rp ${Math.round(Number(h.sum_dpp)).toLocaleString("id-ID")}`;
+            hasil.portal += ` · laporan #${baru.id} ${teksPolos(baru.status)}, ${h.total_row} baris, omset Rp ${Math.round(Number(h.sum_dpp)).toLocaleString("id-ID")}`;
             if (Math.abs(selisih) > 1) hasil.peringatan.push(`Omset lapdis beda Rp ${selisih.toLocaleString("id-ID")} dari susunan server`);
             return;
         }
