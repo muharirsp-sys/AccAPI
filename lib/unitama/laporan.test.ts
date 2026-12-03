@@ -2,7 +2,7 @@
  * barang principal lain dilewati, penanda AO/EC/Item Aktif/Jumlah Nota Retur hanya di baris pertama kombinasinya. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { barisDokumen, KOLOM_UNITAMA, lengkapi, totalDpp } from "./laporan.ts";
+import { barisDokumen, cekPutaranRobot, kemarinDari, KOLOM_UNITAMA, lengkapi, totalDpp } from "./laporan.ts";
 
 const kategori = new Map([[150, "TT"], [151, "MT"], [152, "NKA"]]);
 const barang = (no: string, principal = "UNITAMA SARI MAS, PT") => ({ no, charField1: principal, unit1: { name: "PCS" } });
@@ -84,4 +84,22 @@ test("penanda hanya di baris pertama kombinasi; Total Omset = jumlah DPP bersih 
     assert.deepEqual(jual.map((r) => [r.AO, r.EC, r["Item Aktif"]]), [[1, 1, 1], [0, 0, 1]]);
     assert.deepEqual(ret.map((r) => [r.AO, r["Jumlah Nota Retur"], r["@ Toko Retur"]]), [[0, 1, 1], [0, 0, 0]]);
     assert.equal(totalDpp(b), Math.round(2293242.961337 + 27780 - 12085.7116 - 24171.4232));
+});
+
+test("penjaga: tuntas bila terkirim/ditahan/kosong-berperingatan; selain itu admin diperingatkan sekali", () => {
+    assert.equal(kemarinDari("2026-12-01"), "2026-11-30");
+    assert.equal(kemarinDari("2027-01-01"), "2026-12-31");
+    const t = "2026-12-03";
+    const r = (sumber: string, status: string, x: Partial<{ galat: string[]; peringatan: string[]; tanggal: string }> = {}) =>
+        ({ waktu: "2026-12-04T03:00:00Z", tanggal: t, sumber, status, galat: [], peringatan: [], ...x });
+    assert.equal(cekPutaranRobot([r("laptop", "terkirim")], t).ok, true);
+    assert.equal(cekPutaranRobot([r("laptop", "ditahan")], t).ok, true);
+    assert.equal(cekPutaranRobot([r("laptop", "dilewati", { peringatan: ["Belum ada faktur"] })], t).ok, true);
+    assert.equal(cekPutaranRobot([r("laptop-uji", "uji"), r("laptop-pantau", "diterima")], t).ok, false, "uji/pantau bukan kiriman");
+    assert.equal(cekPutaranRobot([r("laptop", "terkirim", { tanggal: "2026-12-02" })], t).ok, false, "tanggal lain tidak dihitung");
+    const gagal = cekPutaranRobot([r("laptop", "gagal", { galat: ["Login lapdis ditolak"] })], t);
+    assert.equal(gagal.ok, false);
+    assert.match(gagal.pesan, /gagal: Login lapdis ditolak/);
+    assert.match(cekPutaranRobot([], t).pesan, /Belum ada satu pun putaran/);
+    assert.equal(cekPutaranRobot([r("server-penjaga", "tidak-jalan")], t).ok, true, "tidak diemail dua kali");
 });

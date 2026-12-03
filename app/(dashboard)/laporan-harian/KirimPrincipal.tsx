@@ -20,7 +20,9 @@ type Hasil = {
     waktu?: string; tanggal: string; sumber: string; status: string; baris?: { sales: number; stok?: number };
     ftp?: string; email?: string; portal?: string; galat: string[]; peringatan: string[];
 };
-const NADA: Record<string, "pos" | "neg" | "warn" | "info"> = { terkirim: "pos", ditahan: "info", sebagian: "warn", gagal: "neg", validation_error: "neg" };
+const NADA: Record<string, "pos" | "neg" | "warn" | "info"> = { terkirim: "pos", ditahan: "info", sebagian: "warn", gagal: "neg", validation_error: "neg",
+    // Unitama: status lapdis sesudah unggah + penjaga server
+    diterima: "pos", revisi: "neg", diperiksa: "info", "tidak-jalan": "neg" };
 const ringkas = (r: Hasil) => [r.portal, r.ftp && `FTP ${r.ftp}`, r.email && `email ${r.email}`, ...r.galat, ...r.peringatan].filter(Boolean).join(" · ");
 
 const kolom: Column<Hasil>[] = [

@@ -1882,9 +1882,10 @@ UI /laporan-harian bagian "Laporan Enigma" (KirimPrincipal.tsx kode "enigma") ->
 Laporan Unitama Sari Mas — lapdis (portal lapdis.unitamasarimas.com "Backoffice USM", 3 Des 2026; pengganti Excel admin + unggah tangan):
 ```
 Penjadwal Tugas Windows laptop owner "AccAPI\Lapdis Unitama" 07.00/09.00/11.00 WITA -> scripts/robot-lapdis/unitama.mjs --kirim
-  (dipasang di %LOCALAPPDATA%\accapi-robot\lapdis; config.json {server, tokenRobot, lapdis{email,password}, sertifikat{berkas,password}})
-  — unggah WAJIB sertifikat klien TLS (CA "USM Distributor Client CA", berkas .p12 dari USM) yang sementara hanya ada di laptop,
-    jadi server menyusun data dan laptop mengunggah. Tanggal laporan = kemarin WITA; closing akhir bulan DITAHAN (email admin,
+  (dipasang di %LOCALAPPDATA%\accapi-robot\lapdis; config.json {server, tokenRobot, lapdis{email,password}, sertifikat{windows}})
+  — unggah WAJIB sertifikat klien TLS (CA "USM Distributor Client CA") yang terpasang di Windows laptop owner (Personal, kunci tidak
+    bisa diekspor): permintaan lapdis lewat curl.exe Windows (Schannel) --cert "CurrentUser\MY\<thumbprint>", tanpa sandi .p12;
+    server menyusun data dan laptop mengunggah. Tanggal laporan = kemarin WITA; closing akhir bulan DITAHAN (email admin,
     kirim manual: unitama.mjs --kirim --paksa --tanggal YYYY-MM-DD); tanggal yang sudah terkirim dilewati (status/<tanggal>.json).
   -> GET /api/laporan-harian/unitama?tanggal= (Bearer tokenRobot data/unitama/config.json) -> Excel + X-Unitama-Baris/Dpp/Galat
   -> lapdis: GET /login (csrf + cookie Laravel) -> POST /login (ajax) -> POST /admin/laporan/check-headers (multipart file+_token;
@@ -1892,6 +1893,11 @@ Penjadwal Tugas Windows laptop owner "AccAPI\Lapdis Unitama" 07.00/09.00/11.00 W
      galat code client_cert_required) -> GET /admin/laporan/distributor (datatable) cocokkan laporan baru: report_histories[0].sum_dpp
      = jumlah DPP server ("Total Omset" lapdis = jumlah DPP, retur negatif) -> POST /logout
   -> POST /api/laporan-harian/unitama (Bearer) {tanggal,status,baris,dpp,portal,galat,peringatan} -> data/unitama/log.jsonl + email admin
+     (owner 3 Des 2026 "apa pun hasilnya tetap dilaporkan": semua status diemail kecuali uji dan dilewati-tanpa-peringatan)
+  -> tiap putaran --kirim: robot membandingkan status laporan kirimannya di datatable lapdis dengan status/lapdis.json dan melaporkan
+     perubahan (diterima = Accepted, revisi = Need Revise + komentar USM, diperiksa = lainnya; dipantau s.d. Accepted / 45 hari)
+cron VPS 12.30 WITA -> GET /api/cron/unitama-pantau (CRON_SECRET) -> lib/unitama/jalankan.pantauRobotUnitama: kemarin belum
+  terkirim/ditahan/kosong-berperingatan oleh robot laptop (laptop mati, gagal, tak melapor) -> catat "tidak-jalan" + email admin (sekali)
 UI /laporan-harian bagian "Laporan Unitama" (KirimPrincipal.tsx kode "unitama", tanpa tombol kirim) -> GET ?pratinjau= / riwayat
   -> lib/unitama/jalankan.ts: Accurate cabang MIX NON FOOD (250) 1..tanggal; faktur INV + retur tanpa RSJ via detail.do per 200;
      customer-category/list.do untuk JENISMARKET retur
