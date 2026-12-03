@@ -26,7 +26,8 @@ const arg = (n) => { const i = process.argv.indexOf(n); return i < 0 ? null : pr
 const ada = (n) => process.argv.includes(n);
 const KIRIM = ada("--kirim"), PAKSA = ada("--paksa");
 const hariWita = (geser = 0) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date(Date.now() + geser * 86_400_000));
-const jamWita = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Makassar", hour: "2-digit", hour12: false }).format(new Date()));
+// h23 + % 24: sebagian ICU mencetak tengah malam sebagai "24" dengan hour12:false, yang akan terbaca "sudah malam" (hari ini).
+const jamWita = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Makassar", hour: "2-digit", hourCycle: "h23" }).format(new Date())) % 24;
 // Owner 3 Des 2026: kirim malam seperti ABCPI/Marketama — jadwal 19.30 (ulang 20.30/21.30) membawa data 1 s.d. HARI INI. Putaran
 // sebelum 19.00 = mengejar jadwal malam yang terlewat (laptop mati; Penjadwal Tugas StartWhenAvailable) -> laporan KEMARIN, bukan
 // data separuh hari yang akan menandai hari ini "terkirim" dan membuat kiriman malamnya dilewati.
