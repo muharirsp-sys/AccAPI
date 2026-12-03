@@ -159,6 +159,8 @@ const teksSpan = (form: string, id: string) => {
 
 /** Isian "Setujui Semua" layar Cek kredit (selectAll('approve') soCreditCheckSuccess.js). `so` = id SO yang disetujui. */
 export function isiKredit(form: string) {
+    // Antrean kosong: Dome bisa menghilangkan tombol simpannya (terlihat di Alokasi, uji 3 Des) — kosong = tidak ada kerja, bukan galat.
+    if (!/name=["']credit_check_/.test(form)) return { isian: [] as Isian, so: [] as string[] };
     const isian = isianForm(form, { tombol: "process", radio: (nama) => nama.startsWith("credit_check_") ? "approve" : undefined });
     const { ambil, ubah } = penyunting(isian);
     const so: string[] = [];
@@ -191,6 +193,9 @@ export function isiKredit(form: string) {
  * memperbarui previous_quantity dan stock_quantity_on_hand seperti di layar. `kurang` = baris yang dapat kurang dari pesanannya.
  */
 export function isiAlokasi(html: string, form: string) {
+    const so = [...new Set([...form.matchAll(/<td>\s*([A-Z]{2}-\d+-[A-Z]+)\b/g)].map((cocok) => cocok[1]))];
+    // Antrean kosong: layar Alokasi tanpa baris juga TANPA tombol "Alokasi" (uji tanpa menyimpan 3 Des 2026) = tidak ada kerja.
+    if (!so.length && !/_ordered_quantity_/.test(form)) return { isian: [] as Isian, so, kurang: 0 };
     const json = /id=["']unit_of_measurement_raw_quantities["'][^>]*>([\s\S]*?)</.exec(html)?.[1];
     let uom: Record<string, Record<string, number>[]>;
     try { uom = JSON.parse(json ?? ""); } catch { throw new GalatDome("Data konfigurasi packing (unit_of_measurement_raw_quantities) tidak terbaca; tata letak Dome berubah."); }
@@ -254,7 +259,6 @@ export function isiAlokasi(html: string, form: string) {
         const sisa = alokasiProduk(produk, bulat(atribut(satu, "value") ?? ""), "sales_order_items");
         alokasiProduk(produk, sisa, "transfer_order_items");
     }
-    const so = [...new Set([...form.matchAll(/<td>\s*([A-Z]{2}-\d+-[A-Z]+)\b/g)].map((cocok) => cocok[1]))];
     return { isian, so, kurang };
 }
 
@@ -264,6 +268,7 @@ export type KeputusanSo = { id: string; so: string; nilai: number; alasan?: stri
 
 /** Isian layar Approve: SO bernilai < BATAS_TOLAK ditolak (alasan 906, atau 907 bila nilainya 0), selain itu disetujui. */
 export function isiApprove(form: string, batas = BATAS_TOLAK) {
+    if (!/name=["']sales_orders\[\d+\]["']/.test(form)) return { isian: [] as Isian, setuju: [] as KeputusanSo[], tolak: [] as KeputusanSo[] }; // antrean kosong
     const judul = [...form.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)].map((cocok) => teks(cocok[1]));
     const kolomNilai = judul.indexOf("Value"), kolomSo = judul.indexOf("SO #");
     if (kolomNilai < 0 || kolomSo < 0) throw new GalatDome("Kolom Value / SO # tidak ada di layar Approve; tata letak Dome berubah.");
@@ -293,6 +298,8 @@ export function isiApprove(form: string, batas = BATAS_TOLAK) {
 
 /** Isian Buat load plan untuk SEMUA SO di layar (kebiasaan admin). Transfer order tidak dicentang (belum pernah terlihat). */
 export function isiLoadPlan(form: string) {
+    const to = new Set([...form.matchAll(/name=["']transferOrderDeliveryMethods\[(\d+)\]/g)].map((cocok) => cocok[1])).size;
+    if (!/name=["']salesOrderDeliveryMethods\[/.test(form)) return { isian: [] as Isian, so: [] as string[], id: [] as string[], to }; // antrean kosong
     const isian = isianForm(form, { tombol: "create", centang: (nama) => nama.startsWith("salesOrderDeliveryMethods[") ? true : nama.startsWith("transferOrderDeliveryMethods[") ? false : undefined });
     const { ambil, ubah } = penyunting(isian);
     const nomor = new Map([...form.matchAll(/soView\/id\/(\d+)["'][^>]*>\s*([A-Z]{2}-\d+-[A-Z]+)/g)].map((cocok) => [cocok[1], cocok[2]]));
@@ -307,7 +314,6 @@ export function isiLoadPlan(form: string) {
     ubah("driver", SUPIR);
     ubah("totalWeight", String(Math.max(berat, 0)));
     ubah("totalVolume", String(Math.max(volume, 0)));
-    const to = new Set([...form.matchAll(/name=["']transferOrderDeliveryMethods\[(\d+)\]/g)].map((cocok) => cocok[1])).size;
     return { isian, so: id.map((satu) => nomor.get(satu) ?? `SO id ${satu}`), id, to };
 }
 

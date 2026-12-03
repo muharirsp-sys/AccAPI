@@ -37,11 +37,12 @@ ${[["1", "1"], ["2", "0"]].map(([uom, urutan]) => `<td><input type="text" name="
 <input type="hidden" name="sales_order_items[${line}][quantities][${uom}][previous_quantity]" id="sales_order_items_${line}_quantities_${uom}_previous_quantity" value="0" />
 <input type="hidden" name="sales_order_items[${line}][quantities][${uom}][unit_of_measurement_id]" id="sales_order_items_${line}_quantities_${uom}_unit_of_measurement_id" value="${uom}" />
 <input type="hidden" name="sales_order_items[${line}][quantities][${uom}][unit_of_measurement_index_key]" id="sales_order_items_${line}_quantities_${uom}_unit_of_measurement_index_key" value="${urutan}" /></td>`).join("")}</tr>`;
+/** Antrean kosong = seperti layar nyata 3 Des 2026: tanpa baris, tanpa stok, dan TANPA tombol "Alokasi". */
 const layarAlokasi = (stok: number, baris: string[]) => `${UOM}<form method="post" action="/dome651.php/administrationSales/allocateSO"><table>
 <input type="button" name="auto_allocate" id="auto_allocate" value="Auto Allocate" class="button-s" />
-<input type="hidden" name="original_stock_quantity_on_hand[11]" id="original_stock_quantity_on_hand_11" value="${stok}" class="original_stock_quantity_elements" />
-<input type="hidden" name="stock_quantity_on_hand[11]" id="stock_quantity_on_hand_11" value="${stok}" />
-${baris.join("\n")}</table><input type="submit" name="allocate" value="Alokasi" /><input type="hidden" name="company_principal" value="1_1" /></form>`;
+${baris.length ? `<input type="hidden" name="original_stock_quantity_on_hand[11]" id="original_stock_quantity_on_hand_11" value="${stok}" class="original_stock_quantity_elements" />
+<input type="hidden" name="stock_quantity_on_hand[11]" id="stock_quantity_on_hand_11" value="${stok}" />` : ""}
+${baris.join("\n")}</table><div align="center">${baris.length ? `<input type="submit" name="allocate" value="Alokasi" />` : " "}</div><input type="hidden" name="company_principal" value="1_1" /></form>`;
 
 const layarApprove = (daftar: So[]) => `<form method="post" action="/dome651.php/administrationSales/approveSO"><input type="hidden" name="principal_id" id="principal_id" value="-1" />
 <table><tr><th>No.</th><th>Perusahaan</th><th>Prinsipal</th><th>SO #</th><th>Sales representative</th><th>Tanggal SO Tgl delivery</th><th>Retailer/Outlet</th><th>Updated</th><th>Value</th><th>Alasan</th></tr>
@@ -153,6 +154,18 @@ test("load plan: semua SO dicentang, transfer order tidak; truk/supir kebiasaan 
     assert.deepEqual([p.truck, p.driver, p.driver_code, p.lpdate, p.principal_id, p.sales_representative, p.create, "refresh" in p],
         ["dd1234", "rijal", "D001", "03.12.2026", "1", "-1", "Buat load plan", false]);
     assert.deepEqual([p.totalWeight, p.totalVolume], [String(0.1 + 0.2), "1"]);
+});
+
+test("antrean kosong = tidak ada kerja, bukan galat — layar kosong Dome tanpa tombol simpan (Alokasi 3 Des 2026)", () => {
+    const kosongAlokasi = layarAlokasi(0, []);
+    assert.ok(!kosongAlokasi.includes('name="allocate"'));
+    assert.deepEqual(isiAlokasi(kosongAlokasi.replace(UOM, ""), /<form[\s\S]*<\/form>/.exec(kosongAlokasi)![0]), { isian: [], so: [], kurang: 0 });
+    const tanpaTombol = (html: string, tombol: string) => html.replace(new RegExp(`<input type="submit" name="${tombol}"[^>]*>`), "");
+    assert.deepEqual(isiKredit(tanpaTombol(layarKredit([]), "process")), { isian: [], so: [] });
+    assert.deepEqual(isiApprove(tanpaTombol(layarApprove([]), "process")), { isian: [], setuju: [], tolak: [] });
+    assert.deepEqual(isiLoadPlan(tanpaTombol(layarLoadPlan([]), "create")), { isian: [], so: [], id: [], to: 0 });
+    // Ada dokumen tetapi tombolnya hilang = tetap galat (tata letak berubah), bukan dianggap kosong.
+    assert.throws(() => isiApprove(tanpaTombol(layarApprove([{ id: 1, so: "SO-1-HH", idx: "", nilai: 90_000 }]), "process")), /Tombol process tidak ada/);
 });
 
 test("jadwal: slot terakhir yang sudah lewat hari ini (WITA), sekali per slot", () => {
