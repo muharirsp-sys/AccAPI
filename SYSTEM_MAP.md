@@ -1874,6 +1874,26 @@ UI /laporan-harian bagian "Laporan Enigma" (KirimPrincipal.tsx kode "enigma") ->
   Cron hanya mengulang gagal teknis; validation_error tidak diunggah ulang otomatis.
 ```
 
+Laporan Unitama Sari Mas — lapdis (portal lapdis.unitamasarimas.com "Backoffice USM", 3 Des 2026; pengganti Excel admin + unggah tangan):
+```
+Penjadwal Tugas Windows laptop owner "AccAPI\Lapdis Unitama" 07.00/09.00/11.00 WITA -> scripts/robot-lapdis/unitama.mjs --kirim
+  (dipasang di %LOCALAPPDATA%\accapi-robot\lapdis; config.json {server, tokenRobot, lapdis{email,password}, sertifikat{berkas,password}})
+  — unggah WAJIB sertifikat klien TLS (CA "USM Distributor Client CA", berkas .p12 dari USM) yang sementara hanya ada di laptop,
+    jadi server menyusun data dan laptop mengunggah. Tanggal laporan = kemarin WITA; closing akhir bulan DITAHAN (email admin,
+    kirim manual: unitama.mjs --kirim --paksa --tanggal YYYY-MM-DD); tanggal yang sudah terkirim dilewati (status/<tanggal>.json).
+  -> GET /api/laporan-harian/unitama?tanggal= (Bearer tokenRobot data/unitama/config.json) -> Excel + X-Unitama-Baris/Dpp/Galat
+  -> lapdis: GET /login (csrf + cookie Laravel) -> POST /login (ajax) -> POST /admin/laporan/check-headers (multipart file+_token;
+     data.match/missing, data.locked = bulan dikunci SDA, data.multi_month = harus satu bulan) -> POST /admin/laporan (multipart;
+     galat code client_cert_required) -> GET /admin/laporan/distributor (datatable) cocokkan laporan baru: report_histories[0].sum_dpp
+     = jumlah DPP server ("Total Omset" lapdis = jumlah DPP, retur negatif) -> POST /logout
+  -> POST /api/laporan-harian/unitama (Bearer) {tanggal,status,baris,dpp,portal,galat,peringatan} -> data/unitama/log.jsonl + email admin
+UI /laporan-harian bagian "Laporan Unitama" (KirimPrincipal.tsx kode "unitama", tanpa tombol kirim) -> GET ?pratinjau= / riwayat
+  -> lib/unitama/jalankan.ts: Accurate cabang MIX NON FOOD (250) 1..tanggal; faktur INV + retur tanpa RSJ via detail.do per 200;
+     customer-category/list.do untuk JENISMARKET retur
+  -> lib/unitama/laporan.ts: barang item.charField1 "UNITAMA SARI MAS, PT", 50 kolom berkas admin (Laporan Harian 2.3);
+     TANGGAL/TGL_JT tanggal Excel numFmt 14 (Short Date); GOLONGAN STANLEY / NAMA SM IRMAN (konstanta, berkas admin Nov 2026)
+```
+
 Laporan Puratos — SalesSync (server puratos-eu.spot2d.com, 6 Nov 2026; pengganti sales_sync.exe + penyusunan manual di laptop):
 ```
 cron VPS 10.00/11.00/12.00 WITA -> GET /api/cron/puratos-harian (CRON_SECRET; tanggal laporan D = H-1; ?tanggal= · ?pratinjau=1 tanpa kirim · ?ulang=1)
