@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 /*
  * Tujuan: Robot laptop owner — unggah laporan penjualan Unitama Sari Mas (bulan berjalan s.d. kemarin) ke lapdis.unitamasarimas.com.
- *   Lapdis menolak unggahan tanpa sertifikat klien TLS (CA "USM Distributor Client CA"); sertifikat .p12 itu sementara hanya ada di
- *   laptop owner, jadi langkah unggah dijalankan di sini, sedangkan data disusun server dari Accurate.
+ *   Lapdis menolak unggahan tanpa sertifikat klien TLS (CA "USM Distributor Client CA"); sertifikat itu terpasang di Windows laptop
+ *   owner (kunci tidak bisa diekspor), jadi langkah unggah dijalankan di sini lewat curl.exe Windows, data disusun server dari Accurate.
  * Caller: Penjadwal Tugas Windows "AccAPI\Lapdis Unitama" (07.00/09.00/11.00 WITA) dan "Kirim Unitama manual.cmd".
- * Dependensi: Node 22 (tanpa paket), GET/POST https://web-super.online/api/laporan-harian/unitama (Bearer tokenRobot).
- *   Konfigurasi: config.json di folder ini { server, tokenRobot, lapdis: { email, password }, sertifikat: { berkas, password } }.
+ * Dependensi: Node 22 (tanpa paket), curl.exe Windows (Schannel), GET/POST https://web-super.online/api/laporan-harian/unitama
+ *   (Bearer tokenRobot). Konfigurasi: config.json di folder ini
+ *   { server, tokenRobot, lapdis: { email, password }, sertifikat: { windows: "CurrentUser\MY\<thumbprint>" } }.
  * Pakai: node unitama.mjs [--kirim] [--tanggal YYYY-MM-DD] [--paksa]
  *   tanpa --kirim = uji kering: ambil Excel, login lapdis, cek header, TIDAK mengunggah.
  *   --paksa = unggah walau closing akhir bulan / tanggal itu sudah pernah terkirim.
- * Side Effects: unggah laporan ke lapdis (hanya dengan --kirim); tulis arsip/, status/, robot.log di folder ini; lapor ke server.
+ * Side Effects: unggah laporan ke lapdis (hanya dengan --kirim); tulis arsip/, status/, robot.log di folder ini; lapor ke server, termasuk
+ *   perubahan status laporan kiriman robot di lapdis (On Checking -> Accepted / Need Revise; status/lapdis.json).
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import https from "node:https";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,45 +35,70 @@ try { cfg = JSON.parse(readFileSync(path.join(DIR, "config.json"), "utf8")); } c
 const hasil = { tanggal, sumber: KIRIM ? (PAKSA ? "laptop-manual" : "laptop") : "laptop-uji", status: "gagal", galat: [], peringatan: [] };
 
 // ---------- server AccAPI ----------
-async function lapor() {
-    const res = await fetch(`${cfg.server}/api/laporan-harian/unitama`, { method: "POST", signal: AbortSignal.timeout(60_000),
-        headers: { Authorization: `Bearer ${cfg.tokenRobot}`, "Content-Type": "application/json" }, body: JSON.stringify(hasil) }).catch((e) => e);
-    if (res instanceof Error || !res.ok) log(`lapor ke server gagal: ${res instanceof Error ? res.message : `HTTP ${res.status}`}`);
+// node:https, bukan fetch: fetch (undici) memutus bila header jawaban belum datang dalam 5 menit, padahal menyusun akhir bulan
+// (±1.400 detail.do pada 4 req/dtk) butuh ±6–10 menit sebelum server mulai menjawab (terbukti 3 Des 2026).
+function keServer(metode, jalur, tubuh, batasMs) {
+    return new Promise((selesai, gagal) => {
+        const req = https.request(`${cfg.server}${jalur}`, { method: metode, timeout: batasMs, headers: { Authorization: `Bearer ${cfg.tokenRobot}`,
+            ...(tubuh ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(tubuh) } : {}) } }, (res) => {
+            const potong = [];
+            res.on("data", (d) => potong.push(d));
+            res.on("end", () => selesai({ status: res.statusCode, header: res.headers, isi: Buffer.concat(potong) }));
+        });
+        req.on("timeout", () => req.destroy(new Error(`server ${jalur.split("?")[0]}: tidak menjawab ${Math.round(batasMs / 60_000)} menit`)));
+        req.on("error", gagal);
+        req.end(tubuh);
+    });
+}
+
+async function lapor(isi) {
+    const res = await keServer("POST", "/api/laporan-harian/unitama", JSON.stringify(isi), 60_000).catch((e) => e);
+    if (res instanceof Error || res.status !== 200) { log(`lapor ke server gagal: ${res instanceof Error ? res.message : `HTTP ${res.status}`}`); return false; }
+    return true;
 }
 
 async function ambilExcel() {
-    const res = await fetch(`${cfg.server}/api/laporan-harian/unitama?tanggal=${tanggal}`, { headers: { Authorization: `Bearer ${cfg.tokenRobot}` },
-        signal: AbortSignal.timeout(25 * 60_000) });
-    if (!res.ok) throw new Error(`Server menolak menyusun laporan (HTTP ${res.status}): ${(await res.text()).slice(0, 300)}`);
-    const galat = decodeURIComponent(res.headers.get("x-unitama-galat") ?? "");
-    return { buku: Buffer.from(await res.arrayBuffer()), baris: Number(res.headers.get("x-unitama-baris")), dpp: Number(res.headers.get("x-unitama-dpp")),
-        galat: galat ? galat.split(" | ") : [] };
+    const res = await keServer("GET", `/api/laporan-harian/unitama?tanggal=${tanggal}`, undefined, 25 * 60_000);
+    if (res.status !== 200) throw new Error(`Server menolak menyusun laporan (HTTP ${res.status}): ${res.isi.toString("utf8").slice(0, 300)}`);
+    const galat = decodeURIComponent(String(res.header["x-unitama-galat"] ?? ""));
+    return { buku: res.isi, baris: Number(res.header["x-unitama-baris"]), dpp: Number(res.header["x-unitama-dpp"]), galat: galat ? galat.split(" | ") : [] };
 }
 
-// ---------- lapdis (HTTPS + sertifikat klien + cookie Laravel) ----------
-let agen = null, tokenMasuk = "", kunci = null; // agen dibuat saat dipakai: berkas .p12 hilang = galat yang dilaporkan, bukan crash diam
-const kue = new Map();
+// ---------- lapdis (curl.exe Windows + sertifikat klien dari penyimpanan Windows + cookie Laravel) ----------
+// Sertifikat USM terpasang di Windows (Personal) dengan kunci TIDAK bisa diekspor, jadi Node tidak bisa memakainya; curl.exe bawaan
+// Windows (Schannel) memakainya langsung lewat --cert "CurrentUser\MY\<thumbprint>", sama seperti Chrome. Tanpa kata sandi .p12.
+const CURL = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "curl.exe");
+let tokenMasuk = "", kunci = null, toples = null; // toples = berkas cookie sesi lapdis, dihapus di akhir putaran
 
 function minta(metode, jalur, { tubuh, jenis, ajax } = {}) {
-    agen ??= new https.Agent({ pfx: readFileSync(cfg.sertifikat.berkas), passphrase: cfg.sertifikat.password, keepAlive: true });
+    toples ??= path.join(DIR, "status", `kue-${process.pid}.txt`);
+    const argumen = ["-sS", "--max-time", "180", "--cert", cfg.sertifikat.windows, "-b", toples, "-c", toples, "-X", metode,
+        "-A", "AccAPI-robot-lapdis/1", "-H", `Accept: ${ajax ? "application/json" : "text/html"}`,
+        ...(ajax ? ["-H", "X-Requested-With: XMLHttpRequest"] : []),
+        // Isi (termasuk kata sandi login) lewat stdin, bukan argumen/berkas sementara.
+        ...(tubuh ? ["-H", `Content-Type: ${jenis}`, "--data-binary", "@-"] : []),
+        "-w", "%{stderr}\n@@%{http_code} %{redirect_url}", `${LAPDIS}${jalur}`];
     return new Promise((selesai, gagal) => {
-        const req = https.request(`${LAPDIS}${jalur}`, { method: metode, agent: agen, timeout: 180_000, headers: {
-            Cookie: [...kue].map(([k, v]) => `${k}=${v}`).join("; "), "User-Agent": "AccAPI-robot-lapdis/1",
-            Accept: ajax ? "application/json" : "text/html", ...(ajax ? { "X-Requested-With": "XMLHttpRequest" } : {}),
-            ...(tubuh ? { "Content-Type": jenis, "Content-Length": tubuh.length } : {}),
-        } }, (res) => {
-            for (const c of res.headers["set-cookie"] ?? []) { const [kv] = c.split(";"); const i = kv.indexOf("="); kue.set(kv.slice(0, i), kv.slice(i + 1)); }
-            const potong = [];
-            res.on("data", (d) => potong.push(d));
-            res.on("end", () => selesai({ status: res.statusCode, lokasi: res.headers.location ?? "", isi: Buffer.concat(potong).toString("utf8") }));
+        const p = spawn(CURL, argumen, { windowsHide: true });
+        const keluar = [], salah = [];
+        p.stdout.on("data", (d) => keluar.push(d));
+        p.stderr.on("data", (d) => salah.push(d));
+        p.on("error", gagal);
+        p.on("close", (kode) => {
+            const err = Buffer.concat(salah).toString("utf8");
+            const m = err.match(/@@(\d{3}) ?(\S*)\s*$/);
+            if (kode === 58) return gagal(new Error(`Sertifikat USM tidak ditemukan/terpakai di Windows (${cfg.sertifikat.windows})`));
+            if (kode !== 0 || !m) return gagal(new Error(`lapdis ${jalur}: ${err.replace(/@@[\s\S]*$/, "").trim() || `curl keluar ${kode}`}`.slice(0, 300)));
+            selesai({ status: Number(m[1]), lokasi: m[2], isi: Buffer.concat(keluar).toString("utf8") });
         });
-        req.on("timeout", () => req.destroy(new Error(`lapdis ${jalur}: tidak menjawab 3 menit`)));
-        req.on("error", (e) => gagal(/mac verify|bad decrypt|PKCS12/i.test(e.message) ? new Error("Kata sandi sertifikat .p12 salah atau berkas rusak") : e));
-        if (tubuh) req.write(tubuh);
-        req.end();
+        // curl bisa keluar sebelum stdin habis dibaca (koneksi/TLS putus saat unggah): EPIPE di sini tanpa penangan mematikan robot
+        // sebelum sempat melapor. Galatnya diabaikan; kegagalan curl sendiri dilaporkan lewat "close" di atas.
+        p.stdin.on("error", () => undefined);
+        p.stdin.end(tubuh ?? undefined);
     });
 }
 const json = (r) => { try { return JSON.parse(r.isi); } catch { return null; } };
+const teksPolos = (v) => String(v ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(); // status datatable lapdis berupa HTML
 const csrf = (html) => html.match(/name="csrf-token" content="([^"]+)"/)?.[1] ?? "";
 function multipart(token, nama, buku) {
     const batas = `----accapi${Date.now().toString(16)}`;
@@ -94,12 +122,52 @@ async function masukLapdis() {
     return tokenMasuk;
 }
 
-/** Laporan terakhir akun ini di daftar lapdis (urutan bawaan: lama → baru). */
-async function laporanTerakhir() {
+/** n laporan terakhir akun ini di daftar lapdis (urutan bawaan datatable: lama → baru). */
+async function daftarLapdis(n) {
     const awal = json(await minta("GET", "/admin/laporan/distributor?draw=1&start=0&length=1&status=", { ajax: true }));
     const total = Number(awal?.recordsTotal ?? 0);
-    const j = json(await minta("GET", `/admin/laporan/distributor?draw=2&start=${Math.max(0, total - 5)}&length=5&status=`, { ajax: true }));
-    return (j?.data ?? []).reduce((a, b) => (!a || b.id > a.id ? b : a), null);
+    const j = json(await minta("GET", `/admin/laporan/distributor?draw=2&start=${Math.max(0, total - n)}&length=${n}&status=`, { ajax: true }));
+    return j?.data ?? [];
+}
+const laporanTerakhir = async () => (await daftarLapdis(5)).reduce((a, b) => (!a || b.id > a.id ? b : a), null);
+
+// ---------- pantau status laporan sesudah unggah ----------
+// USM memeriksa laporan sesudah diunggah: On Checking -> Accepted / Need Revise, bisa berjam-jam/berhari kemudian. Owner (3 Des 2026):
+// "apa pun hasilnya tetap dilaporkan" -> tiap putaran --kirim membandingkan status laporan kiriman robot dengan catatan terakhir
+// (status/lapdis.json) dan melaporkan setiap perubahan; dipantau sampai Accepted atau 45 hari.
+const berkasPantau = path.join(DIR, "status", "lapdis.json");
+const bacaPantau = () => (existsSync(berkasPantau) ? JSON.parse(readFileSync(berkasPantau, "utf8")) : {});
+/** Ubah satu catatan pantau; galat berkas tidak boleh membatalkan putaran yang sudah berhasil mengunggah (cukup peringatan). */
+function simpanPantau(id, isi) {
+    try {
+        const pantau = bacaPantau();
+        pantau[id] = { ...pantau[id], ...isi };
+        writeFileSync(berkasPantau, JSON.stringify(pantau, null, 1));
+    } catch (e) {
+        hasil.peringatan.push(`Catatan pantau status/lapdis.json gagal ditulis (laporan #${id} tidak dipantau): ${e instanceof Error ? e.message : e}`);
+    }
+}
+const catatPantau = (laporan, tgl) => simpanPantau(laporan.id, { tanggal: tgl, status: teksPolos(laporan.status), sejak: new Date().toISOString() });
+const JENIS_STATUS = { Accepted: "diterima", "Need Revise": "revisi" }; // selain itu (On Checking, dst.) = "diperiksa"
+async function pantauStatus() {
+    const pantau = bacaPantau(), batas = new Date(Date.now() - 45 * 86_400_000).toISOString();
+    const terbuka = Object.entries(pantau).filter(([, v]) => v.status !== "Accepted" && v.sejak >= batas);
+    if (!terbuka.length) return [];
+    if (!tokenMasuk) await masukLapdis();
+    const daftar = await daftarLapdis(30), perubahan = [];
+    for (const [id, v] of terbuka) {
+        const r = daftar.find((x) => String(x.id) === id);
+        const sekarang = r ? teksPolos(r.status) : "";
+        if (!r || sekarang === v.status) continue;
+        // Komentar pemeriksa USM: riwayat terbaru yang berkomentar.
+        const h = [...(r.report_histories ?? [])].sort((a, b) => b.id - a.id);
+        const komentar = h.find((x) => x.comment)?.comment;
+        // Catatan baru diperbarui SESUDAH server menerima laporannya (lihat penutup): lapor gagal = diulang putaran berikutnya.
+        perubahan.push({ id, statusBaru: sekarang, isi: { tanggal: v.tanggal, sumber: "laptop-pantau", status: JENIS_STATUS[sekarang] ?? "diperiksa",
+            galat: [], peringatan: [], dpp: h[0]?.sum_dpp ? Math.round(Number(h[0].sum_dpp)) : undefined,
+            portal: `laporan #${id}: ${v.status} -> ${sekarang}${komentar ? ` · komentar USM: ${komentar}` : ""}${r.report_histories_count ? ` · revisi ke-${r.report_histories_count}` : ""}` } });
+    }
+    return perubahan;
 }
 
 // ---------- satu putaran ----------
@@ -143,9 +211,12 @@ async function putaran() {
     // Unggahan lalu tidak pasti (jawaban hilang/putus): jangan unggah lagi kecuali laporan memang belum muncul dan admin memaksa.
     if (status.mencoba && !status.terkirim && !PAKSA) {
         const waktu = sebelum?.report_histories?.[0]?.created_at ?? sebelum?.updated_at ?? "";
-        if (waktu >= status.mencoba) {
+        // Diakui hanya bila sesudah percobaan DAN omsetnya sama dengan susunan ini (bukan unggahan manual orang lain di sela itu).
+        const omsetSama = Math.abs(Math.round(Number(sebelum?.report_histories?.[0]?.sum_dpp)) - lap.dpp) <= 1;
+        if (waktu >= status.mencoba && omsetSama) {
             status.terkirim = waktu; simpan();
-            hasil.status = "terkirim"; hasil.portal = `unggahan ${status.mencoba} ternyata sudah masuk: laporan #${sebelum.id} ${sebelum.status}`;
+            hasil.status = "terkirim"; hasil.portal = `unggahan ${status.mencoba} ternyata sudah masuk: laporan #${sebelum.id} ${teksPolos(sebelum.status)}`;
+            catatPantau(sebelum, tanggal);
             return;
         }
         throw new Error(`Unggahan ${status.mencoba} tidak pasti dan belum tampil di lapdis. Cek menu Laporan; bila memang belum masuk, kirim ulang lewat "Kirim Unitama manual"`);
@@ -163,24 +234,31 @@ async function putaran() {
         const h = baru?.report_histories?.[0];
         if (baru && baru.id !== sebelum?.id && h?.sum_dpp) {
             const selisih = Math.round(Number(h.sum_dpp)) - lap.dpp;
-            hasil.portal += ` · laporan #${baru.id} ${baru.status}, ${h.total_row} baris, omset Rp ${Math.round(Number(h.sum_dpp)).toLocaleString("id-ID")}`;
+            hasil.portal += ` · laporan #${baru.id} ${teksPolos(baru.status)}, ${h.total_row} baris, omset Rp ${Math.round(Number(h.sum_dpp)).toLocaleString("id-ID")}`;
             if (Math.abs(selisih) > 1) hasil.peringatan.push(`Omset lapdis beda Rp ${selisih.toLocaleString("id-ID")} dari susunan server`);
+            catatPantau(baru, tanggal);
             return;
         }
     }
     hasil.peringatan.push("Laporan belum tampil di daftar lapdis sesudah 2 menit; cek manual di menu Laporan");
 }
 
+let perubahan = [];
 try {
     await putaran();
 } catch (e) {
     hasil.status = "gagal";
     hasil.galat.push(e instanceof Error ? e.message : String(e));
 } finally {
+    if (KIRIM) perubahan = await pantauStatus().catch((e) => { hasil.peringatan.push(`Pantau status lapdis gagal: ${e instanceof Error ? e.message : e}`); return []; });
     if (tokenMasuk) await minta("POST", "/logout", { tubuh: Buffer.from(`_token=${encodeURIComponent(tokenMasuk)}`), jenis: "application/x-www-form-urlencoded" }).catch(() => undefined);
     log(`${hasil.status} ${hasil.portal ?? ""} ${hasil.galat.join(" | ")} ${hasil.peringatan.join(" | ")}`.trim());
-    await lapor();
-    agen?.destroy();
+    await lapor(hasil);
+    for (const p of perubahan) {
+        log(`${p.isi.status} (tanggal ${p.isi.tanggal}) ${p.isi.portal}`);
+        if (await lapor(p.isi)) simpanPantau(p.id, { status: p.statusBaru });
+    }
+    if (toples) rmSync(toples, { force: true });
     if (kunci) rmSync(kunci, { force: true });
 }
 process.exitCode = hasil.status === "gagal" ? 1 : 0;
