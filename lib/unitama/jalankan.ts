@@ -6,7 +6,7 @@
  * Caller: app/api/laporan-harian/unitama/route.ts.
  * Dependensi: lib/accurate-baca (jatah laju bersama ABCPI/Enigma), lib/unitama/laporan, resolveSyncCredentials, lib/email, xlsx.
  *   Konfigurasi di volume: data/unitama/config.json { "tokenRobot", "adminEmail" }.
- * Main Functions: susunUnitama, catatUnitama, riwayatUnitama, tokenRobotSah.
+ * Main Functions: susunUnitama, catatUnitama, pantauRobotUnitama, riwayatUnitama, tokenRobotSah.
  * Side Effects: HTTP baca Accurate; tulis data/unitama/log.jsonl; kirim email admin.
  */
 import { appendFile, mkdir, readFile } from "node:fs/promises";
@@ -16,7 +16,7 @@ import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { daftar, hariIniWita, keAccurate, rincian } from "@/lib/accurate-baca";
 import { samaRahasia } from "@/lib/api-security";
 import { sendEmail } from "@/lib/email";
-import { barisDokumen, KOLOM_UNITAMA, lengkapi, totalDpp, type Baris } from "./laporan";
+import { barisDokumen, cekPutaranRobot, kemarinDari, KOLOM_UNITAMA, lengkapi, STATUS_UNITAMA, totalDpp, type Baris, type StatusUnitama } from "./laporan";
 
 const CABANG_MIX_NON_FOOD = "250"; // seri INV/RJN …/M2; semua faktur Unitama Nov 2026 (322) ada di cabang ini
 const DIR = path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "unitama");
@@ -85,16 +85,38 @@ function buku(baris: Baris[]) {
 }
 
 export type HasilUnitama = {
-    tanggal: string; sumber: string; status: "terkirim" | "ditahan" | "dilewati" | "gagal" | "uji";
+    tanggal: string; sumber: string; status: StatusUnitama;
     baris?: { sales: number }; dpp?: number; portal?: string; galat: string[]; peringatan: string[];
 };
 
-/** Hasil satu putaran robot laptop → jejak data/unitama/log.jsonl + email admin (kecuali "dilewati"/"uji"). */
+const JUDUL: Record<StatusUnitama, string> = { terkirim: "TERKIRIM", ditahan: "DITAHAN", dilewati: "DILEWATI", gagal: "GAGAL", uji: "UJI",
+    diterima: "DITERIMA (Accepted)", revisi: "PERLU REVISI (Need Revise)", diperiksa: "DIPERIKSA USM", "tidak-jalan": "ROBOT TIDAK MELAPOR" };
+
+async function kirimEmail(hasil: HasilUnitama) {
+    const { adminEmail } = await konfigurasi();
+    if (!adminEmail) return;
+    const tgl = hasil.tanggal.split("-").reverse().join("/");
+    await sendEmail({ to: adminEmail, subject: `[Lapdis Unitama] ${JUDUL[hasil.status]} ${tgl} (${hasil.sumber})`,
+        text: [`Laporan penjualan Unitama Sari Mas 01–${tgl} ke lapdis.unitamasarimas.com`, `Status: ${hasil.status}`,
+            hasil.baris && `Baris: ${hasil.baris.sales}`, hasil.dpp !== undefined && `Total Omset (DPP): Rp ${hasil.dpp.toLocaleString("id-ID")}`,
+            hasil.portal && `Portal: ${hasil.portal}`, ...hasil.galat.map((g) => `Galat: ${g}`), ...hasil.peringatan.map((p) => `Peringatan: ${p}`),
+            hasil.status === "ditahan" && "Closing akhir bulan tidak diunggah otomatis. Periksa pratinjau di web-super.online/laporan-harian (bagian Laporan Unitama), lalu jalankan \"Kirim Unitama manual\" di laptop owner.",
+            hasil.status === "gagal" && "Robot laptop mengulang pada jadwal berikutnya hari ini (07.00/09.00/11.00); bila tetap gagal, jalankan \"Kirim Unitama manual\" di laptop owner.",
+            hasil.status === "revisi" && "USM meminta revisi: buka lapdis menu Laporan > Detail laporan itu untuk komentar lengkap dan unggah revisi.",
+            hasil.status === "tidak-jalan" && "Laptop owner mungkin mati/tidur atau robot berhenti sebelum melapor. Nyalakan laptop (robot jalan sendiri begitu laptop menyala) atau jalankan \"Kirim Unitama manual\".",
+        ].filter(Boolean).join("\n") }).catch(() => undefined);
+}
+
+/**
+ * Hasil satu putaran robot laptop → jejak data/unitama/log.jsonl + email admin. Owner 3 Des 2026: "apa pun hasilnya tetap
+ * dilaporkan" — semua status diemail kecuali "uji" dan "dilewati" tanpa peringatan (ulangan 09.00/11.00 untuk tanggal yang sudah
+ * terkirim); "dilewati" karena belum ada data tetap diemail.
+ */
 export async function catatUnitama(masuk: Partial<HasilUnitama>) {
     const daftarTeks = (v: unknown) => (Array.isArray(v) ? v.map((x) => String(x).slice(0, 500)).slice(0, 20) : []);
     const hasil: HasilUnitama = {
-        tanggal: String(masuk.tanggal ?? "").slice(0, 10), sumber: String(masuk.sumber ?? "laptop").slice(0, 40),
-        status: (["terkirim", "ditahan", "dilewati", "gagal", "uji"] as const).find((s) => s === masuk.status) ?? "gagal",
+        tanggal: String(masuk.tanggal ?? "").slice(0, 10), sumber: String(masuk.sumber ?? "laptop").replace(/[^\w.-]/g, "").slice(0, 40),
+        status: STATUS_UNITAMA.find((s) => s === masuk.status && s !== "tidak-jalan") ?? "gagal",
         baris: masuk.baris && Number.isFinite(Number(masuk.baris.sales)) ? { sales: Number(masuk.baris.sales) } : undefined,
         dpp: Number.isFinite(Number(masuk.dpp)) ? Number(masuk.dpp) : undefined, portal: masuk.portal ? String(masuk.portal).slice(0, 500) : undefined,
         galat: daftarTeks(masuk.galat), peringatan: daftarTeks(masuk.peringatan),
@@ -102,22 +124,25 @@ export async function catatUnitama(masuk: Partial<HasilUnitama>) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(hasil.tanggal)) throw new Error("tanggal wajib YYYY-MM-DD");
     await mkdir(DIR, { recursive: true });
     await appendFile(path.join(DIR, "log.jsonl"), `${JSON.stringify({ waktu: new Date().toISOString(), ...hasil })}\n`);
-    const { adminEmail } = await konfigurasi();
-    if (!adminEmail || hasil.status === "dilewati" || hasil.status === "uji") return hasil;
-    const tgl = hasil.tanggal.split("-").reverse().join("/");
-    await sendEmail({ to: adminEmail, subject: `[Lapdis Unitama] ${hasil.status.toUpperCase()} ${tgl} (${hasil.sumber})`,
-        text: [`Laporan penjualan Unitama Sari Mas 01–${tgl} ke lapdis.unitamasarimas.com`, `Status: ${hasil.status}`,
-            hasil.baris && `Baris: ${hasil.baris.sales}`, hasil.dpp !== undefined && `Total Omset (DPP): Rp ${hasil.dpp.toLocaleString("id-ID")}`,
-            hasil.portal && `Portal: ${hasil.portal}`, ...hasil.galat.map((g) => `Galat: ${g}`), ...hasil.peringatan.map((p) => `Peringatan: ${p}`),
-            hasil.status === "ditahan" && "Closing akhir bulan tidak diunggah otomatis. Periksa pratinjau di web-super.online/laporan-harian (bagian Laporan Unitama), lalu jalankan \"Kirim Unitama manual\" di laptop owner.",
-            hasil.status === "gagal" && "Robot laptop mengulang pada jadwal berikutnya hari ini; bila tetap gagal, jalankan \"Kirim Unitama manual\" di laptop owner.",
-        ].filter(Boolean).join("\n") }).catch(() => undefined);
+    if (hasil.status !== "uji" && (hasil.status !== "dilewati" || hasil.peringatan.length)) await kirimEmail(hasil);
     return hasil;
 }
 
-/** 20 putaran terakhir untuk riwayat di layar. */
-export async function riwayatUnitama() {
+/** Penjaga harian (cron VPS 12.30 WITA): robot laptop wajib sudah melapor hasil final untuk kemarin; bila tidak, admin diemail. */
+export async function pantauRobotUnitama() {
+    const tanggal = kemarinDari(hariIniWita());
+    const cek = cekPutaranRobot(await riwayatUnitama(200), tanggal);
+    if (cek.ok) return { tanggal, ok: true };
+    const hasil: HasilUnitama = { tanggal, sumber: "server-penjaga", status: "tidak-jalan", galat: [cek.pesan], peringatan: [] };
+    await mkdir(DIR, { recursive: true });
+    await appendFile(path.join(DIR, "log.jsonl"), `${JSON.stringify({ waktu: new Date().toISOString(), ...hasil })}\n`);
+    await kirimEmail(hasil);
+    return { tanggal, ok: false, pesan: cek.pesan };
+}
+
+/** n putaran terakhir (bawaan 20, untuk riwayat di layar), terbaru dulu. */
+export async function riwayatUnitama(n = 20) {
     const isi = await readFile(path.join(DIR, "log.jsonl"), "utf8").catch(() => "");
-    return isi.trim().split("\n").filter(Boolean).slice(-20).reverse()
+    return isi.trim().split("\n").filter(Boolean).slice(-n).reverse()
         .map((l) => urai<(HasilUnitama & { waktu: string }) | null>(l, null)).filter((r) => r !== null);
 }

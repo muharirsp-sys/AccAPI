@@ -95,3 +95,30 @@ export function lengkapi(baris: Baris[]): Baris[] {
 
 /** "Total Omset" versi lapdis (jumlah DPP, retur sudah negatif), dibulatkan rupiah. */
 export const totalDpp = (baris: Baris[]) => Math.round(baris.reduce((t, r) => t + angka(r.DPP), 0));
+
+// ---------- status putaran robot (riwayat data/unitama/log.jsonl) ----------
+/** diterima/revisi/diperiksa = perubahan status laporan di lapdis sesudah unggah; tidak-jalan = penjaga server (robot tak melapor). */
+export const STATUS_UNITAMA = ["terkirim", "ditahan", "dilewati", "gagal", "uji", "diterima", "revisi", "diperiksa", "tidak-jalan"] as const;
+export type StatusUnitama = (typeof STATUS_UNITAMA)[number];
+type Putaran = { waktu?: string; tanggal: string; sumber: string; status: string; galat?: string[]; peringatan?: string[] };
+
+export const kemarinDari = (iso: string) => {
+    const t = new Date(`${iso}T00:00:00Z`);
+    t.setUTCDate(t.getUTCDate() - 1);
+    return t.toISOString().slice(0, 10);
+};
+
+/**
+ * Sudahkah robot laptop menuntaskan tanggal itu? Tuntas = terkirim, closing ditahan, atau dilewati karena belum ada data (berperingatan).
+ * Peringatan penjaga yang sudah tercatat untuk tanggal itu juga dianggap tuntas agar admin tidak diemail dua kali.
+ */
+export function cekPutaranRobot(riwayat: Putaran[], tanggal: string): { ok: boolean; pesan: string } {
+    const milik = riwayat.filter((r) => r.tanggal === tanggal);
+    if (milik.some((r) => r.sumber === "server-penjaga")) return { ok: true, pesan: "sudah diperingatkan" };
+    const robot = milik.filter((r) => r.sumber.startsWith("laptop") && r.sumber !== "laptop-uji" && r.sumber !== "laptop-pantau");
+    if (robot.some((r) => r.status === "terkirim" || r.status === "ditahan" || (r.status === "dilewati" && r.peringatan?.length))) return { ok: true, pesan: "" };
+    const akhir = robot[0]; // riwayat terbaru dulu
+    return { ok: false, pesan: akhir
+        ? `Putaran robot terakhir (${akhir.waktu ?? "-"}) berstatus ${akhir.status}${akhir.galat?.length ? `: ${akhir.galat.join(" | ")}` : ""}; laporan belum terkirim`
+        : "Belum ada satu pun putaran robot laptop untuk tanggal ini sampai pukul 12.30 WITA; laporan belum terkirim" };
+}

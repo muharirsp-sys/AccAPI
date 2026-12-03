@@ -10,7 +10,8 @@
  * Pakai: node unitama.mjs [--kirim] [--tanggal YYYY-MM-DD] [--paksa]
  *   tanpa --kirim = uji kering: ambil Excel, login lapdis, cek header, TIDAK mengunggah.
  *   --paksa = unggah walau closing akhir bulan / tanggal itu sudah pernah terkirim.
- * Side Effects: unggah laporan ke lapdis (hanya dengan --kirim); tulis arsip/, status/, robot.log di folder ini; lapor ke server.
+ * Side Effects: unggah laporan ke lapdis (hanya dengan --kirim); tulis arsip/, status/, robot.log di folder ini; lapor ke server, termasuk
+ *   perubahan status laporan kiriman robot di lapdis (On Checking -> Accepted / Need Revise; status/lapdis.json).
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
@@ -50,8 +51,8 @@ function keServer(metode, jalur, tubuh, batasMs) {
     });
 }
 
-async function lapor() {
-    const res = await keServer("POST", "/api/laporan-harian/unitama", JSON.stringify(hasil), 60_000).catch((e) => e);
+async function lapor(isi) {
+    const res = await keServer("POST", "/api/laporan-harian/unitama", JSON.stringify(isi), 60_000).catch((e) => e);
     if (res instanceof Error || res.status !== 200) log(`lapor ke server gagal: ${res instanceof Error ? res.message : `HTTP ${res.status}`}`);
 }
 
@@ -117,12 +118,47 @@ async function masukLapdis() {
     return tokenMasuk;
 }
 
-/** Laporan terakhir akun ini di daftar lapdis (urutan bawaan: lama → baru). */
-async function laporanTerakhir() {
+/** n laporan terakhir akun ini di daftar lapdis (urutan bawaan datatable: lama → baru). */
+async function daftarLapdis(n) {
     const awal = json(await minta("GET", "/admin/laporan/distributor?draw=1&start=0&length=1&status=", { ajax: true }));
     const total = Number(awal?.recordsTotal ?? 0);
-    const j = json(await minta("GET", `/admin/laporan/distributor?draw=2&start=${Math.max(0, total - 5)}&length=5&status=`, { ajax: true }));
-    return (j?.data ?? []).reduce((a, b) => (!a || b.id > a.id ? b : a), null);
+    const j = json(await minta("GET", `/admin/laporan/distributor?draw=2&start=${Math.max(0, total - n)}&length=${n}&status=`, { ajax: true }));
+    return j?.data ?? [];
+}
+const laporanTerakhir = async () => (await daftarLapdis(5)).reduce((a, b) => (!a || b.id > a.id ? b : a), null);
+
+// ---------- pantau status laporan sesudah unggah ----------
+// USM memeriksa laporan sesudah diunggah: On Checking -> Accepted / Need Revise, bisa berjam-jam/berhari kemudian. Owner (3 Des 2026):
+// "apa pun hasilnya tetap dilaporkan" -> tiap putaran --kirim membandingkan status laporan kiriman robot dengan catatan terakhir
+// (status/lapdis.json) dan melaporkan setiap perubahan; dipantau sampai Accepted atau 45 hari.
+const berkasPantau = path.join(DIR, "status", "lapdis.json");
+const bacaPantau = () => (existsSync(berkasPantau) ? JSON.parse(readFileSync(berkasPantau, "utf8")) : {});
+function catatPantau(laporan, tgl) {
+    const pantau = bacaPantau();
+    pantau[laporan.id] = { tanggal: tgl, status: teksPolos(laporan.status), sejak: new Date().toISOString() };
+    writeFileSync(berkasPantau, JSON.stringify(pantau, null, 1));
+}
+const JENIS_STATUS = { Accepted: "diterima", "Need Revise": "revisi" }; // selain itu (On Checking, dst.) = "diperiksa"
+async function pantauStatus() {
+    const pantau = bacaPantau(), batas = new Date(Date.now() - 45 * 86_400_000).toISOString();
+    const terbuka = Object.entries(pantau).filter(([, v]) => v.status !== "Accepted" && v.sejak >= batas);
+    if (!terbuka.length) return [];
+    if (!tokenMasuk) await masukLapdis();
+    const daftar = await daftarLapdis(30), perubahan = [];
+    for (const [id, v] of terbuka) {
+        const r = daftar.find((x) => String(x.id) === id);
+        const sekarang = r ? teksPolos(r.status) : "";
+        if (!r || sekarang === v.status) continue;
+        // Komentar pemeriksa USM: riwayat terbaru yang berkomentar.
+        const h = [...(r.report_histories ?? [])].sort((a, b) => b.id - a.id);
+        const komentar = h.find((x) => x.comment)?.comment;
+        perubahan.push({ tanggal: v.tanggal, sumber: "laptop-pantau", status: JENIS_STATUS[sekarang] ?? "diperiksa", galat: [], peringatan: [],
+            dpp: h[0]?.sum_dpp ? Math.round(Number(h[0].sum_dpp)) : undefined,
+            portal: `laporan #${id}: ${v.status} -> ${sekarang}${komentar ? ` · komentar USM: ${komentar}` : ""}${r.report_histories_count ? ` · revisi ke-${r.report_histories_count}` : ""}` });
+        v.status = sekarang;
+    }
+    writeFileSync(berkasPantau, JSON.stringify(pantau, null, 1));
+    return perubahan;
 }
 
 // ---------- satu putaran ----------
@@ -169,6 +205,7 @@ async function putaran() {
         if (waktu >= status.mencoba) {
             status.terkirim = waktu; simpan();
             hasil.status = "terkirim"; hasil.portal = `unggahan ${status.mencoba} ternyata sudah masuk: laporan #${sebelum.id} ${teksPolos(sebelum.status)}`;
+            catatPantau(sebelum, tanggal);
             return;
         }
         throw new Error(`Unggahan ${status.mencoba} tidak pasti dan belum tampil di lapdis. Cek menu Laporan; bila memang belum masuk, kirim ulang lewat "Kirim Unitama manual"`);
@@ -188,21 +225,25 @@ async function putaran() {
             const selisih = Math.round(Number(h.sum_dpp)) - lap.dpp;
             hasil.portal += ` · laporan #${baru.id} ${teksPolos(baru.status)}, ${h.total_row} baris, omset Rp ${Math.round(Number(h.sum_dpp)).toLocaleString("id-ID")}`;
             if (Math.abs(selisih) > 1) hasil.peringatan.push(`Omset lapdis beda Rp ${selisih.toLocaleString("id-ID")} dari susunan server`);
+            catatPantau(baru, tanggal);
             return;
         }
     }
     hasil.peringatan.push("Laporan belum tampil di daftar lapdis sesudah 2 menit; cek manual di menu Laporan");
 }
 
+let perubahan = [];
 try {
     await putaran();
 } catch (e) {
     hasil.status = "gagal";
     hasil.galat.push(e instanceof Error ? e.message : String(e));
 } finally {
+    if (KIRIM) perubahan = await pantauStatus().catch((e) => { hasil.peringatan.push(`Pantau status lapdis gagal: ${e instanceof Error ? e.message : e}`); return []; });
     if (tokenMasuk) await minta("POST", "/logout", { tubuh: Buffer.from(`_token=${encodeURIComponent(tokenMasuk)}`), jenis: "application/x-www-form-urlencoded" }).catch(() => undefined);
     log(`${hasil.status} ${hasil.portal ?? ""} ${hasil.galat.join(" | ")} ${hasil.peringatan.join(" | ")}`.trim());
-    await lapor();
+    await lapor(hasil);
+    for (const p of perubahan) { log(`${p.status} (tanggal ${p.tanggal}) ${p.portal}`); await lapor(p); }
     if (toples) rmSync(toples, { force: true });
     if (kunci) rmSync(kunci, { force: true });
 }
