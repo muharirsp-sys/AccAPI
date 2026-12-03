@@ -158,6 +158,7 @@ const DAFTAR_PUTIH: Record<string, string> = {
     "claim-workflow/[id]/submissions/[submissionId]/items/route.ts": "peran admin/claim (manager = admin lewat requireClaimSession, owner 12 Okt) — pindah ke kunci menyusul",
     "claim-workflow/[id]/submissions/[submissionId]/payments/[paymentId]/void/route.ts": "peran admin/claim (manager = admin lewat requireClaimSession, owner 12 Okt) — pindah ke kunci menyusul",
     "idempotency/complete/route.ts": "hanya pemilik lock (lockId + user yang sama, AM-050); izin kirim ditegakkan di /lock & /api/proxy",
+    "laporan-harian/unitama/route.ts": "POST hanya dari robot laptop owner: Bearer tokenRobot data/unitama/config.json (konstan-waktu, fail-closed); mencatat hasil unggah lapdis + email admin, tidak menulis Accurate",
     "webhook/accurate/route.ts": "webhook Accurate: allowlist IP + verifikasi, bukan sesi pengguna",
 };
 const IZIN = /requirePermission(?:H)?\s*\(|perms[!?]*\.has\s*\(|resolveRequestPermissions(?:H)?\s*\(|requireCronSecret\s*\(/;
