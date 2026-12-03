@@ -442,6 +442,9 @@ export function ringkasSo(tabel: TabelDome): SoDome[] {
 
 const unik = (pola: RegExp) => (form: string) => new Set([...form.matchAll(pola)].map((cocok) => cocok[1])).size;
 
+/** Nomor dokumen Dome: "SO-240406-HH" (handheld) DAN "SO-240559" tanpa akhiran (ditemukan uji 3 Des 2026); TO-… sama bentuknya. */
+export const NO_SO = String.raw`[A-Z]{2}-\d+(?:-[A-Z]+)?`;
+
 /** Isian tombol Refresh layar Buat load plan (peramban, 1 Des 2026). Tanpa POST ini layarnya selalu kosong. */
 export const REFRESH_LOADPLAN = () => new URLSearchParams({ principal_id: "1", sales_representative: "-1", transaction_type: "-1",
     base_url: "https://dome651.sites.lcalink.com/dome651.php/", refresh: "Refresh" });
@@ -454,7 +457,7 @@ export const REFRESH_LOADPLAN = () => new URLSearchParams({ principal_id: "1", s
 export const LANGKAH = [
     { kode: "kredit", judul: "Cek kredit", form: "creditCheckUpdate", hitung: unik(/name=["']sales_orders\[([^\]]+)\]["']/g),
         jalur: "/accountsApproval/creditCheckView?company_principal=1_1&filter_option=-1&sales_representative=-1&Refresh=Refresh" },
-    { kode: "alokasi", judul: "Alokasi SO", form: "allocateSO", hitung: unik(/<td>\s*([A-Z]{2}-\d+-[A-Z]+)\b/g),
+    { kode: "alokasi", judul: "Alokasi SO", form: "allocateSO", hitung: unik(new RegExp(String.raw`<td>\s*(${NO_SO})\b`, "g")),
         jalur: "/administrationSales/soAllocate?company_principal=1_1&gotprinc=Refresh" },
     { kode: "approve", judul: "Approve SO", form: "approveSO", hitung: unik(/name=["']sales_orders\[(\d+)\]["']/g),
         jalur: "/administrationSales/soApprove?company_principal=1_1&sales_representative=-1&transaction_type=-1&retailer_status=&refresh=Refresh" },

@@ -7,7 +7,7 @@
  *   jalankan sekarang / uji satu faktur, saklar otomatis).
  * Dependensi: lib/dome651 (eksporInvoiceDome), lib/heinz-faktur (aturan), lib/order-branch, lib/accurate-units, lib/accurate-session,
  *   lib/invoice-outbox-actions (antrekan), lib/invoice-outbox-event (pernahDibuang), lib/invoice-search, lib/invoice-sender, db.
- * Main Functions: bacaFakturRobot, simpanPetaHeinz, hubungkanAkunAccurate, aturOtomatis, putaranFakturHeinz.
+ * Main Functions: bacaFakturRobot, simpanPetaHeinz, hubungkanAkunAccurate, aturOtomatis, putaranFakturHeinz, namaBarangHeinz.
  * Side Effects: POST Ekspor invoice ke Dome (menandai invoice "sudah diekspor"); menulis data/heinz/ (pemetaan, akun Accurate robot,
  *   zip ekspor, hasil putaran); invoice_outbox + event (antrekan); MENULIS FAKTUR DI ACCURATE lewat lib/invoice-sender (hanya bila
  *   kirim otomatis diaktifkan, atau uji satu faktur dari layar).
@@ -26,7 +26,7 @@ import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs
 import path from "node:path";
 import { and, asc, eq, inArray, like, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { accurateEmployee, invoiceOutbox, salesInvoiceCache } from "@/db/schema";
+import { accurateEmployee, invoiceOutbox, item, salesInvoiceCache } from "@/db/schema";
 import { bacaEksporZip, bacaPetaXlsx, payloadHeinz, susunFakturHeinz, type DitahanHeinz, type PetaBerkas } from "@/lib/heinz-faktur";
 import { eksporInvoiceDome } from "@/lib/dome651";
 import { accurateUnits } from "@/lib/accurate-units";
@@ -74,6 +74,20 @@ export async function bacaFakturRobot() {
         riwayat,
         mulai: MULAI_ROBOT,
     };
+}
+
+/**
+ * SKU principal Heinz (kolom SKU di tooltip "Kurang" layar Approve Dome = kodePcpl Heinz.xlsx) -> nama barang Accurate, untuk pesan WA
+ * SO ditahan. SKU tanpa pemetaan / tanpa barang Accurate tidak ada di peta (pesan menampilkan SKU saja).
+ */
+export async function namaBarangHeinz(sku: string[]): Promise<Map<string, string>> {
+    if (!sku.length) return new Map();
+    const peta = await bacaJson<PetaSimpan>("peta.json");
+    const keWin = new Map((peta?.satuan ?? []).filter((s) => sku.includes(s.kodePcpl)).map((s) => [s.kodePcpl, s.kdWin || s.kodeBarangWin]));
+    if (!keWin.size) return new Map();
+    const nama = new Map((await db.select({ no: item.no, name: item.name }).from(item).where(inArray(item.no, [...new Set(keWin.values())])))
+        .map((row) => [row.no, row.name]));
+    return new Map([...keWin].flatMap(([kode, win]) => nama.has(win) ? [[kode, nama.get(win)!] as [string, string]] : []));
 }
 
 export async function simpanPetaHeinz(bytes: Uint8Array, berkas: string, oleh: string) {

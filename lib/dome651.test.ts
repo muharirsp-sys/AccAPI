@@ -109,7 +109,7 @@ test("robot: alamat tulis ditolak SEBELUM request — termasuk confirmPickList y
 const form = (aksi: string, isi = "") => `<form method="post" action="/dome651.php/${aksi}">${isi}<input type="submit" name="process" value="Proses"></form>`;
 const LAYAR: Record<string, string> = {
     creditCheckView: form("accountsApproval/creditCheckUpdate", ["18_1-0", "19_1-0"].map((i, n) => `<input type="hidden" name="sales_orders[${i}]" value="24066${n}">`).join("")),
-    soAllocate: form("administrationSales/allocateSO", `<tr><td> SO-1-HH <input type="hidden"></td></tr><tr><td> SO-1-HH <input></td></tr><tr><td> SO-2-HH <input></td></tr>`),
+    soAllocate: form("administrationSales/allocateSO", `<tr><td> SO-1-HH <input type="hidden"></td></tr><tr><td> SO-1-HH <input></td></tr><tr><td> SO-2-HH <input></td></tr><tr><td> SO-240559 <input></td></tr>`),
     soApprove: form("administrationSales/approveSO"),
     outLoadplan: form("warehouseOutbound/outLoadplan", `<input type="checkbox" name="salesOrderDeliveryMethods[240661][1]" id="salesOrderDeliveryMethods_240661_1" value="1" class="checkbox" />`),
     outPickrelease: form("warehouseOutbound/pickReleaseLP", `<input type="checkbox" name="loadPlans[21261]" value="21261">`),
@@ -122,7 +122,7 @@ test("robot: hitung antrean per langkah = dokumen unik; load plan dibaca lewat P
     const { panggilan, fetchPalsu } = palsu((url) => new Response(LAYAR[new URL(url).pathname.split("/").pop() ?? ""] ?? ""));
     const hasil = await pantauDome({ ...LOGIN, fetch: fetchPalsu, simpan: false });
     assert.deepEqual(hasil.langkah.map((satu) => [satu.kode, satu.menunggu]), [
-        ["kredit", 2], ["alokasi", 2], ["approve", 0], ["loadplan", 1], ["picklist", 1], ["pickslip", 0], ["picklist-ok", 1], ["despatch", null],
+        ["kredit", 2], ["alokasi", 3], ["approve", 0], ["loadplan", 1], ["picklist", 1], ["pickslip", 0], ["picklist-ok", 1], ["despatch", null],
     ]);
     assert.match(hasil.langkah[7].galat ?? "", /despatchLP tidak ada/);
     assert.equal(panggilan.length, 8);

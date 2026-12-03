@@ -5,7 +5,7 @@
  *   riwayat putaran pantau, dan akun satu baris. Audit anti-slop 001 (30 Nov 2026) no. 1–12.
  *   Di bawahnya: FakturHeinz (Ekspor invoice Dome -> Antrean Faktur).
  * Caller: app/(dashboard)/principal-order/robot-heinz/page.tsx.
- * Dependensi: /api/principal-order/dome/robot, components/fiori, ./ProsesDome, ./FakturHeinz.
+ * Dependensi: /api/principal-order/dome/robot, components/fiori, ./ProsesDome, ./SoDitahan, ./FakturHeinz.
  * Main Functions: RobotHeinz. Side Effects: POST akun (uji login Dome), POST baca (satu putaran pantau); tombol ProsesDome.
  */
 import { useState } from "react";
@@ -14,6 +14,7 @@ import { Button, EmptyState, ErrorState, KeyValues, ListItem, MessageStrip, Resp
 import { FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import FakturHeinz from "./FakturHeinz";
 import ProsesDome, { type DataProses } from "./ProsesDome";
+import SoDitahan, { type KelompokDitahan } from "./SoDitahan";
 
 type Langkah = { kode: string; judul: string; menunggu?: number | null; contoh?: string; galat?: string };
 type Riwayat = Record<string, string | number | null> & { waktu: string; berhenti?: string };
@@ -25,6 +26,8 @@ type Data = {
     langkah: Array<{ kode: string; judul: string }>;
     proses: DataProses;
     bolehRobot: boolean;
+    ditahan: KelompokDitahan[];
+    ditahanDibaca: string;
 };
 
 const API = "/api/principal-order/dome/robot";
@@ -169,6 +172,7 @@ export default function RobotHeinz({ bolehUbah, bolehAntre }: { bolehUbah: boole
                 )}
                 {galatBaca && <MessageStrip tone="neg" title="Antrean belum terbaca." onClose={() => setGalatBaca(null)}>{galatBaca}</MessageStrip>}
                 <ProsesDome data={d.proses} bolehUbah={bolehUbah} bolehRobot={d.bolehRobot} onBerubah={muatUlang} />
+                <SoDitahan kelompok={d.ditahan} dibaca={d.ditahanDibaca} bolehRobot={d.bolehRobot} onBerubah={muatUlang} />
                 <ResponsiveTable<Langkah>
                     title={d.terakhir ? `Antrean Dome · dibaca ${jam(d.terakhir.waktu)}` : "Antrean Dome"}
                     status={data.status} error={data.error} onRetry={muatUlang}

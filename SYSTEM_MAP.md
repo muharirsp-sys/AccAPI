@@ -413,6 +413,11 @@ DOME (DMS Heinz, dome651.sites.lcalink.com) — ROBOT HEINZ (jalur penuh: docs/R
      dokumen per simpanan. Tiap simpanan dibuktikan dengan membaca ulang layar (dokumen hilang); simpanan terkirim yang tidak
      terbukti = MACET (proses.json `macet`, robot diam sampai Lanjutkan); galat sebelum kirim = bagian itu berhenti, gudang tetap.
      Izin saklar/jalankan/lanjut = kunci kapabilitas order.robot_dome. -> data/dome-robot/proses-terakhir.json + proses-riwayat.jsonl -> layar.
+  SO DITAHAN (owner 3 Des 2026): langkah 1–3 tiap putaran; SO di layar Cek kredit dan SO ber-"Kurang" di layar Approve TIDAK
+     diproses -> data/dome-robot/tertahan.json -> layar Robot Heinz › SO ditahan (per sales, tombol Kirim WA berisi pesanWaSales +
+     No HP sales-hp.json, nama barang lewat lib/heinz-robot namaBarangHeinz) -> admin {aksi:"tahan-putus", putusan:"lanjut"|"batal"|
+     "urung"} (order.robot_dome) -> keputusan/<jenis>-<soId>.json -> putaran berikutnya: kredit approve / tolak 803, stok aturan biasa /
+     tolak 907 -> keputusan-riwayat.jsonl.
   Akun: /principal-order/robot-heinz -> POST /api/principal-order/dome/robot {aksi:"akun"} (order.create) -> simpanAkunDome(): uji
      GET /home harus memuat tautan logout, lalu data/dome-robot/akun.json (password AES-256-GCM, kunci = enkripsi token Accurate); cadangan env DOME651_USER/PASS.
   Pantau: cron VPS /api/cron/dome-pantau (CRON_SECRET; saklar DOME_ROBOT=mati) | POST {aksi:"baca"} -> pantauDome(): 8 layar
