@@ -115,7 +115,8 @@ async function kirimEmail(hasil: HasilUnitama) {
 export async function catatUnitama(masuk: Partial<HasilUnitama>) {
     const daftarTeks = (v: unknown) => (Array.isArray(v) ? v.map((x) => String(x).slice(0, 500)).slice(0, 20) : []);
     const hasil: HasilUnitama = {
-        tanggal: String(masuk.tanggal ?? "").slice(0, 10), sumber: String(masuk.sumber ?? "laptop").replace(/[^\w.-]/g, "").slice(0, 40),
+        // "server-…" hanya ditulis server sendiri (penjaga): sumber itu dari robot akan membungkam penjaga, jadi diganti.
+        tanggal: String(masuk.tanggal ?? "").slice(0, 10), sumber: String(masuk.sumber ?? "laptop").replace(/[^\w.-]/g, "").replace(/^server/i, "laptop").slice(0, 40) || "laptop",
         status: STATUS_UNITAMA.find((s) => s === masuk.status && s !== "tidak-jalan") ?? "gagal",
         baris: masuk.baris && Number.isFinite(Number(masuk.baris.sales)) ? { sales: Number(masuk.baris.sales) } : undefined,
         dpp: Number.isFinite(Number(masuk.dpp)) ? Number(masuk.dpp) : undefined, portal: masuk.portal ? String(masuk.portal).slice(0, 500) : undefined,

@@ -53,7 +53,8 @@ function keServer(metode, jalur, tubuh, batasMs) {
 
 async function lapor(isi) {
     const res = await keServer("POST", "/api/laporan-harian/unitama", JSON.stringify(isi), 60_000).catch((e) => e);
-    if (res instanceof Error || res.status !== 200) log(`lapor ke server gagal: ${res instanceof Error ? res.message : `HTTP ${res.status}`}`);
+    if (res instanceof Error || res.status !== 200) { log(`lapor ke server gagal: ${res instanceof Error ? res.message : `HTTP ${res.status}`}`); return false; }
+    return true;
 }
 
 async function ambilExcel() {
@@ -90,6 +91,9 @@ function minta(metode, jalur, { tubuh, jenis, ajax } = {}) {
             if (kode !== 0 || !m) return gagal(new Error(`lapdis ${jalur}: ${err.replace(/@@[\s\S]*$/, "").trim() || `curl keluar ${kode}`}`.slice(0, 300)));
             selesai({ status: Number(m[1]), lokasi: m[2], isi: Buffer.concat(keluar).toString("utf8") });
         });
+        // curl bisa keluar sebelum stdin habis dibaca (koneksi/TLS putus saat unggah): EPIPE di sini tanpa penangan mematikan robot
+        // sebelum sempat melapor. Galatnya diabaikan; kegagalan curl sendiri dilaporkan lewat "close" di atas.
+        p.stdin.on("error", () => undefined);
         p.stdin.end(tubuh ?? undefined);
     });
 }
@@ -133,11 +137,17 @@ const laporanTerakhir = async () => (await daftarLapdis(5)).reduce((a, b) => (!a
 // (status/lapdis.json) dan melaporkan setiap perubahan; dipantau sampai Accepted atau 45 hari.
 const berkasPantau = path.join(DIR, "status", "lapdis.json");
 const bacaPantau = () => (existsSync(berkasPantau) ? JSON.parse(readFileSync(berkasPantau, "utf8")) : {});
-function catatPantau(laporan, tgl) {
-    const pantau = bacaPantau();
-    pantau[laporan.id] = { tanggal: tgl, status: teksPolos(laporan.status), sejak: new Date().toISOString() };
-    writeFileSync(berkasPantau, JSON.stringify(pantau, null, 1));
+/** Ubah satu catatan pantau; galat berkas tidak boleh membatalkan putaran yang sudah berhasil mengunggah (cukup peringatan). */
+function simpanPantau(id, isi) {
+    try {
+        const pantau = bacaPantau();
+        pantau[id] = { ...pantau[id], ...isi };
+        writeFileSync(berkasPantau, JSON.stringify(pantau, null, 1));
+    } catch (e) {
+        hasil.peringatan.push(`Catatan pantau status/lapdis.json gagal ditulis (laporan #${id} tidak dipantau): ${e instanceof Error ? e.message : e}`);
+    }
 }
+const catatPantau = (laporan, tgl) => simpanPantau(laporan.id, { tanggal: tgl, status: teksPolos(laporan.status), sejak: new Date().toISOString() });
 const JENIS_STATUS = { Accepted: "diterima", "Need Revise": "revisi" }; // selain itu (On Checking, dst.) = "diperiksa"
 async function pantauStatus() {
     const pantau = bacaPantau(), batas = new Date(Date.now() - 45 * 86_400_000).toISOString();
@@ -152,12 +162,11 @@ async function pantauStatus() {
         // Komentar pemeriksa USM: riwayat terbaru yang berkomentar.
         const h = [...(r.report_histories ?? [])].sort((a, b) => b.id - a.id);
         const komentar = h.find((x) => x.comment)?.comment;
-        perubahan.push({ tanggal: v.tanggal, sumber: "laptop-pantau", status: JENIS_STATUS[sekarang] ?? "diperiksa", galat: [], peringatan: [],
-            dpp: h[0]?.sum_dpp ? Math.round(Number(h[0].sum_dpp)) : undefined,
-            portal: `laporan #${id}: ${v.status} -> ${sekarang}${komentar ? ` · komentar USM: ${komentar}` : ""}${r.report_histories_count ? ` · revisi ke-${r.report_histories_count}` : ""}` });
-        v.status = sekarang;
+        // Catatan baru diperbarui SESUDAH server menerima laporannya (lihat penutup): lapor gagal = diulang putaran berikutnya.
+        perubahan.push({ id, statusBaru: sekarang, isi: { tanggal: v.tanggal, sumber: "laptop-pantau", status: JENIS_STATUS[sekarang] ?? "diperiksa",
+            galat: [], peringatan: [], dpp: h[0]?.sum_dpp ? Math.round(Number(h[0].sum_dpp)) : undefined,
+            portal: `laporan #${id}: ${v.status} -> ${sekarang}${komentar ? ` · komentar USM: ${komentar}` : ""}${r.report_histories_count ? ` · revisi ke-${r.report_histories_count}` : ""}` } });
     }
-    writeFileSync(berkasPantau, JSON.stringify(pantau, null, 1));
     return perubahan;
 }
 
@@ -202,7 +211,9 @@ async function putaran() {
     // Unggahan lalu tidak pasti (jawaban hilang/putus): jangan unggah lagi kecuali laporan memang belum muncul dan admin memaksa.
     if (status.mencoba && !status.terkirim && !PAKSA) {
         const waktu = sebelum?.report_histories?.[0]?.created_at ?? sebelum?.updated_at ?? "";
-        if (waktu >= status.mencoba) {
+        // Diakui hanya bila sesudah percobaan DAN omsetnya sama dengan susunan ini (bukan unggahan manual orang lain di sela itu).
+        const omsetSama = Math.abs(Math.round(Number(sebelum?.report_histories?.[0]?.sum_dpp)) - lap.dpp) <= 1;
+        if (waktu >= status.mencoba && omsetSama) {
             status.terkirim = waktu; simpan();
             hasil.status = "terkirim"; hasil.portal = `unggahan ${status.mencoba} ternyata sudah masuk: laporan #${sebelum.id} ${teksPolos(sebelum.status)}`;
             catatPantau(sebelum, tanggal);
@@ -243,7 +254,10 @@ try {
     if (tokenMasuk) await minta("POST", "/logout", { tubuh: Buffer.from(`_token=${encodeURIComponent(tokenMasuk)}`), jenis: "application/x-www-form-urlencoded" }).catch(() => undefined);
     log(`${hasil.status} ${hasil.portal ?? ""} ${hasil.galat.join(" | ")} ${hasil.peringatan.join(" | ")}`.trim());
     await lapor(hasil);
-    for (const p of perubahan) { log(`${p.status} (tanggal ${p.tanggal}) ${p.portal}`); await lapor(p); }
+    for (const p of perubahan) {
+        log(`${p.isi.status} (tanggal ${p.isi.tanggal}) ${p.isi.portal}`);
+        if (await lapor(p.isi)) simpanPantau(p.id, { status: p.statusBaru });
+    }
     if (toples) rmSync(toples, { force: true });
     if (kunci) rmSync(kunci, { force: true });
 }
