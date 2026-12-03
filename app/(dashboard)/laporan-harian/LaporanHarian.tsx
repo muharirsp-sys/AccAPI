@@ -288,6 +288,8 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
                 keterangan="Faktur INV + retur cabang MIX FOOD (tanpa RSJ) untuk barang berpemasok PT Marketama Indah, bulan berjalan sampai tanggal laporan. Harga = Tabel1 BARANG (KRT: harga karton, selain itu harga pcs), bruto = harga × qty, netto = bruto − potongan."
                 tombol="Unggah ke Enigma" konfirmasi="Unggah laporan Enigma"
                 fakta={[["Tujuan", "Portal enigma.enesis.com (ID distributor 1000718) sebagai template_enigma.xlsx"], ["Hasil", "Status success/validation_error dibaca dari Riwayat Upload dan dikirim ke email admin"]]} />}
+            {bolehKirim && <KirimPrincipal kode="unitama" judul="Laporan Unitama Sari Mas (lapdis)" subjudul="diunggah robot di laptop owner tiap pagi (data s.d. kemarin) · akhir bulan ditahan · hasil dikirim ke email admin"
+                keterangan="Faktur INV + retur cabang MIX NON FOOD (tanpa RSJ) untuk barang principal UNITAMA SARI MAS, bulan berjalan sampai tanggal laporan, 50 kolom seperti berkas admin; TANGGAL dan TGL_JT bertipe tanggal pendek. Unggah ke lapdis.unitamasarimas.com butuh sertifikat komputer, jadi hanya bisa dari laptop owner." />}
 
             <Section id="riwayat" title="Riwayat kirim" subtitle={`run per unggahan · run macet lebih dari ${MACET_MENIT} menit bisa dikirim ulang; yang sudah terkirim dilewati`}>
                 <ResponsiveTable<Run> title="Riwayat kirim" columns={kolomRun} rows={riwayat.data ?? []} rowKey={(r) => r.id}

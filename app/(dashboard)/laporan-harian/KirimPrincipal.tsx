@@ -1,8 +1,9 @@
 /*
  * Tujuan: Bagian laporan principal otomatis di Laporan Harian (ABCPI: FTP + email 20.00 WITA, closing ditahan; Enigma: unggah portal
- *   Enesis 20.30 WITA, closing ditahan) — kirim/unggah manual per tanggal, unduh pratinjau, riwayat putaran sebagai bukti.
+ *   Enesis 20.30 WITA, closing ditahan; Unitama: diunggah robot laptop owner, tanpa tombol kirim) — kirim/unggah manual per tanggal,
+ *   unduh pratinjau, riwayat putaran sebagai bukti.
  * Caller: app/(dashboard)/laporan-harian/LaporanHarian.tsx (hanya bila punya laporan_harian.send).
- * Dependensi: GET/POST /api/laporan-harian/{abcpi,enigma}, components/fiori/{core,interactive}.
+ * Dependensi: GET/POST /api/laporan-harian/{abcpi,enigma,unitama}, components/fiori/{core,interactive}.
  * Main Functions: KirimPrincipal.
  * Side Effects: POST mengirim laporan ke principal (FTP/email ABCPI atau portal Enigma).
  */
@@ -31,9 +32,10 @@ const kolom: Column<Hasil>[] = [
     { key: "ket", header: "Keterangan", secondary: true, cell: ringkas },
 ];
 
-type Props = { kode: "abcpi" | "enigma"; judul: string; subjudul: string; keterangan: string; tombol: string; konfirmasi: string; fakta: Array<[string, string]> };
+// tombol kosong = tidak ada kirim dari web (Unitama: sertifikat lapdis hanya ada di laptop owner).
+type Props = { kode: "abcpi" | "enigma" | "unitama"; judul: string; subjudul: string; keterangan: string; tombol?: string; konfirmasi?: string; fakta?: Array<[string, string]> };
 
-export default function KirimPrincipal({ kode, judul, subjudul, keterangan, tombol, konfirmasi, fakta }: Props) {
+export default function KirimPrincipal({ kode, judul, subjudul, keterangan, tombol, konfirmasi, fakta = [] }: Props) {
     const api = `/api/laporan-harian/${kode}`;
     const [tanggal, setTanggal] = useState(hariIniWita());
     const [dialog, setDialog] = useState(false);
@@ -55,7 +57,7 @@ export default function KirimPrincipal({ kode, judul, subjudul, keterangan, tomb
                 <div className="fi-page-bar">
                     <FormField label="Tanggal laporan">{(a11y) => <input {...a11y} type="date" className="fi-input" value={tanggal} max={hariIniWita()} onChange={(e) => setTanggal(e.target.value)} />}</FormField>
                     <a className="fi-btn fi-btn--secondary" href={`${api}?pratinjau=${tanggal}`}><Download className="fi-icon" aria-hidden />Unduh pratinjau</a>
-                    <Button variant="primary" icon={<Send className="fi-icon" aria-hidden />} disabled={!tanggal} onClick={() => setDialog(true)}>{tombol}…</Button>
+                    {tombol && <Button variant="primary" icon={<Send className="fi-icon" aria-hidden />} disabled={!tanggal} onClick={() => setDialog(true)}>{tombol}…</Button>}
                 </div>
                 {hasil && <MessageStrip tone={NADA[hasil.status] === "pos" ? "pos" : NADA[hasil.status] === "neg" ? "neg" : "warn"} title={`Laporan ${tanggalPendek(hasil.tanggal)}: ${hasil.status}.`} onClose={() => setHasil(null)}>
                     {ringkas(hasil)}
@@ -64,8 +66,8 @@ export default function KirimPrincipal({ kode, judul, subjudul, keterangan, tomb
             <ResponsiveTable<Hasil> title={`Riwayat ${judul}`} columns={kolom} rows={riwayat.data ?? []} rowKey={(r) => `${r.waktu}-${r.tanggal}`}
                 status={riwayat.status} error={riwayat.error} onRetry={muat} empty={{ title: "Belum ada kiriman", message: "Riwayat terisi setelah kiriman pertama." }}
                 mobileItem={(r) => <ListItem doc={tanggalPendek(r.tanggal)} title={`${r.waktu ? waktuWita(r.waktu) : ""} · ${r.sumber}`} meta={r.galat.join(" · ")} badge={<StatusBadge tone={NADA[r.status] ?? "neu"}>{r.status}</StatusBadge>} />} />
-            <ConfirmDialog open={dialog} onClose={() => setDialog(false)} title={`${konfirmasi} ${tanggalPendek(tanggal)}?`} tag="Kirim" confirmLabel={tombol}
-                onConfirm={kirim} facts={[["Data", `Bulan berjalan s.d. ${tanggalPendek(tanggal)}, ditarik ulang dari Accurate sekarang (±1–5 menit)`], ...fakta]} />
+            {tombol && <ConfirmDialog open={dialog} onClose={() => setDialog(false)} title={`${konfirmasi} ${tanggalPendek(tanggal)}?`} tag="Kirim" confirmLabel={tombol}
+                onConfirm={kirim} facts={[["Data", `Bulan berjalan s.d. ${tanggalPendek(tanggal)}, ditarik ulang dari Accurate sekarang (±1–5 menit)`], ...fakta]} />}
         </Section>
     );
 }
