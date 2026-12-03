@@ -14,6 +14,7 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
+import https from "node:https";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,19 +34,32 @@ try { cfg = JSON.parse(readFileSync(path.join(DIR, "config.json"), "utf8")); } c
 const hasil = { tanggal, sumber: KIRIM ? (PAKSA ? "laptop-manual" : "laptop") : "laptop-uji", status: "gagal", galat: [], peringatan: [] };
 
 // ---------- server AccAPI ----------
+// node:https, bukan fetch: fetch (undici) memutus bila header jawaban belum datang dalam 5 menit, padahal menyusun akhir bulan
+// (±1.400 detail.do pada 4 req/dtk) butuh ±6–10 menit sebelum server mulai menjawab (terbukti 3 Des 2026).
+function keServer(metode, jalur, tubuh, batasMs) {
+    return new Promise((selesai, gagal) => {
+        const req = https.request(`${cfg.server}${jalur}`, { method: metode, timeout: batasMs, headers: { Authorization: `Bearer ${cfg.tokenRobot}`,
+            ...(tubuh ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(tubuh) } : {}) } }, (res) => {
+            const potong = [];
+            res.on("data", (d) => potong.push(d));
+            res.on("end", () => selesai({ status: res.statusCode, header: res.headers, isi: Buffer.concat(potong) }));
+        });
+        req.on("timeout", () => req.destroy(new Error(`server ${jalur.split("?")[0]}: tidak menjawab ${Math.round(batasMs / 60_000)} menit`)));
+        req.on("error", gagal);
+        req.end(tubuh);
+    });
+}
+
 async function lapor() {
-    const res = await fetch(`${cfg.server}/api/laporan-harian/unitama`, { method: "POST", signal: AbortSignal.timeout(60_000),
-        headers: { Authorization: `Bearer ${cfg.tokenRobot}`, "Content-Type": "application/json" }, body: JSON.stringify(hasil) }).catch((e) => e);
-    if (res instanceof Error || !res.ok) log(`lapor ke server gagal: ${res instanceof Error ? res.message : `HTTP ${res.status}`}`);
+    const res = await keServer("POST", "/api/laporan-harian/unitama", JSON.stringify(hasil), 60_000).catch((e) => e);
+    if (res instanceof Error || res.status !== 200) log(`lapor ke server gagal: ${res instanceof Error ? res.message : `HTTP ${res.status}`}`);
 }
 
 async function ambilExcel() {
-    const res = await fetch(`${cfg.server}/api/laporan-harian/unitama?tanggal=${tanggal}`, { headers: { Authorization: `Bearer ${cfg.tokenRobot}` },
-        signal: AbortSignal.timeout(25 * 60_000) });
-    if (!res.ok) throw new Error(`Server menolak menyusun laporan (HTTP ${res.status}): ${(await res.text()).slice(0, 300)}`);
-    const galat = decodeURIComponent(res.headers.get("x-unitama-galat") ?? "");
-    return { buku: Buffer.from(await res.arrayBuffer()), baris: Number(res.headers.get("x-unitama-baris")), dpp: Number(res.headers.get("x-unitama-dpp")),
-        galat: galat ? galat.split(" | ") : [] };
+    const res = await keServer("GET", `/api/laporan-harian/unitama?tanggal=${tanggal}`, undefined, 25 * 60_000);
+    if (res.status !== 200) throw new Error(`Server menolak menyusun laporan (HTTP ${res.status}): ${res.isi.toString("utf8").slice(0, 300)}`);
+    const galat = decodeURIComponent(String(res.header["x-unitama-galat"] ?? ""));
+    return { buku: res.isi, baris: Number(res.header["x-unitama-baris"]), dpp: Number(res.header["x-unitama-dpp"]), galat: galat ? galat.split(" | ") : [] };
 }
 
 // ---------- lapdis (curl.exe Windows + sertifikat klien dari penyimpanan Windows + cookie Laravel) ----------
