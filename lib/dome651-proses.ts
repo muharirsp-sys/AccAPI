@@ -496,8 +496,9 @@ type Atur = { aktif: boolean; jam: string[]; oleh: string; diperbarui: string; s
 const bacaJson = async <T>(nama: string): Promise<T | null> => JSON.parse(await readFile(path.join(dir(), nama), "utf8").catch(() => "null"));
 async function tulisJson(nama: string, isi: unknown) {
     await mkdir(dir(), { recursive: true });
-    await writeFile(path.join(dir(), `${nama}.tmp`), JSON.stringify(isi));
-    await rename(path.join(dir(), `${nama}.tmp`), path.join(dir(), nama));
+    const sementara = path.join(dir(), `${nama}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`); // unik: dua penulis tidak saling rebut
+    await writeFile(sementara, JSON.stringify(isi));
+    await rename(sementara, path.join(dir(), nama));
 }
 const bacaAtur = async (): Promise<Atur> => (await bacaJson<Atur>("proses.json")) ?? { aktif: false, jam: JAM_BAWAAN, oleh: "", diperbarui: "" };
 const witaKini = (kini: Date) => new Date(kini.getTime() + 8 * 3_600_000).toISOString();
@@ -543,6 +544,7 @@ export async function aturProses(ubah: { aktif?: boolean; jam?: string[]; lanjut
     if (aktif && (!lama.aktif || ubah.jam || ubah.lanjut)) baru.slotSelesai = slotJatuhTempo(jam, new Date()) ?? lama.slotSelesai;
     if (ubah.lanjut) delete baru.macet;
     await tulisJson("proses.json", baru);
+    if (ubah.lanjut) await pasangPenanda(null); // manusia sudah memeriksa; penanda lama tidak memacetkan lagi
 }
 
 /** Catatan tulis-dulu satu simpanan yang sedang dikirim (lihat prosesDome `penanda`). */
