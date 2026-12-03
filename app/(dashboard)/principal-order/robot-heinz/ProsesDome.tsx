@@ -2,21 +2,22 @@
 /*
  * Tujuan: Bagian "Kerjakan Dome" di layar Robot Heinz: robot mengerjakan kredit -> alokasi -> approve -> load plan -> pick list ->
  *   pick slip -> konfirmasi pick list -> despatch (lib/dome651-proses). Layar hanya menampilkan hasil + galatnya (seperti Kino) dan
- *   pengaturan: saklar, jam putaran penuh, jalankan sekarang, uji tanpa menyimpan.
- * Caller: RobotHeinz.tsx (data dari /api/principal-order/dome/robot, kunci `proses`).
+ *   pengaturan: saklar, jam putaran penuh, jalankan sekarang, uji tanpa menyimpan, lanjutkan sesudah macet.
+ * Caller: RobotHeinz.tsx (data dari /api/principal-order/dome/robot, kunci `proses` + `bolehRobot`).
  * Dependensi: /api/principal-order/dome/robot, components/fiori.
- * Main Functions: ProsesDome. Side Effects: POST proses-atur; "Jalankan sekarang" MENULIS DI DOME (satu putaran 1–8).
+ * Main Functions: ProsesDome. Side Effects: POST proses-uji (baca saja); proses-atur / proses-jalankan / proses-lanjut (izin
+ *   order.robot_dome, lewat dialog konfirmasi) MENULIS DI DOME atau mengizinkan robot menulis.
  */
 import { useState } from "react";
 import { FlaskConical, Play, Power } from "lucide-react";
 import { Button, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge } from "@/components/fiori/core";
-import { FormField } from "@/components/fiori/interactive";
+import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
 
 type Langkah = { kode: string; judul: string; dokumen: string[]; tolak?: string[]; catatan?: string; galat?: string };
-type Putaran = { waktu: string; slot: string | null; semua: boolean; kering: boolean; langkah: Langkah[]; berhenti?: string };
+type Putaran = { waktu: string; slot: string | null; semua: boolean; kering: boolean; langkah: Langkah[]; berhenti?: string; macet?: string };
 export type DataProses = {
-    atur: { aktif: boolean; jam: string[]; oleh: string; diperbarui: string; slotSelesai?: string };
-    terakhir: Putaran | null; riwayat: Putaran[];
+    atur: { aktif: boolean; jam: string[]; oleh: string; diperbarui: string; slotSelesai?: string; macet?: { waktu: string; pesan: string } };
+    berikut: string | null; terakhir: Putaran | null; riwayat: Putaran[];
 };
 
 const API = "/api/principal-order/dome/robot";
@@ -26,67 +27,89 @@ const jenis = (p: Putaran) => p.kering ? "uji tanpa menyimpan" : p.slot ? `jadwa
 const ringkas = (p: Putaran) => {
     const kerja = p.langkah.filter((l) => l.dokumen.length || l.tolak?.length)
         .map((l) => `${l.judul} ${l.dokumen.length}${l.tolak?.length ? ` (tolak ${l.tolak.length})` : ""}`);
-    return [p.berhenti ? `Berhenti di ${p.langkah.at(-1)?.judul ?? "awal"}: ${p.berhenti}` : "", ...kerja].filter(Boolean).join(" · ") || "Tidak ada yang menunggu";
+    return [p.macet ? `MACET: ${p.macet}` : p.berhenti ? `Berhenti: ${p.berhenti}` : "", ...kerja].filter(Boolean).join(" · ") || "Tidak ada yang menunggu";
 };
 
-async function kirim(body: Record<string, unknown>): Promise<string | null> {
+/** POST; galat dilempar (dialog konfirmasi menampilkannya) atau dikembalikan sebagai teks (tombol biasa). */
+async function kirim(body: Record<string, unknown>): Promise<void> {
+    let r: Response;
     try {
-        const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-        const j = await r.json().catch(() => ({}));
-        return r.ok && j.ok ? null : (j.error || `HTTP ${r.status}`);
+        r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     } catch {
-        return "Server tidak dapat dihubungi";
+        throw new Error("Server tidak dapat dihubungi");
     }
+    const j = await r.json().catch(() => ({}));
+    if (!(r.ok && j.ok)) throw new Error(j.error || `HTTP ${r.status}`);
 }
 
-export default function ProsesDome({ data, bolehUbah, onBerubah }: { data: DataProses; bolehUbah: boolean; onBerubah: () => void }) {
+type Dialog = "aktif" | "jalankan" | "lanjut" | null;
+
+export default function ProsesDome({ data, bolehUbah, bolehRobot, onBerubah }: { data: DataProses; bolehUbah: boolean; bolehRobot: boolean; onBerubah: () => void }) {
     const [sibuk, setSibuk] = useState<string | null>(null);
     const [galat, setGalat] = useState<string | null>(null);
     const [ubahJam, setUbahJam] = useState<string | null>(null);
+    const [dialog, setDialog] = useState<Dialog>(null);
     const { atur, terakhir: t } = data;
 
     const aksi = async (nama: string, body: Record<string, unknown>) => {
         setSibuk(nama); setGalat(null);
-        const pesan = await kirim(body);
+        try {
+            await kirim(body);
+            if (nama === "jam") setUbahJam(null);
+        } catch (e) {
+            setGalat(e instanceof Error ? e.message : String(e));
+        }
         setSibuk(null);
-        if (pesan) setGalat(pesan); else if (nama === "jam") setUbahJam(null);
         onBerubah();
     };
-    const tunggu = sibuk ? "Robot sedang bekerja" : undefined;
+    /** Dari dialog: galat tampil di dialog (dilempar), berhasil = dialog ditutup. */
+    const konfirmasi = async (body: Record<string, unknown>) => {
+        try { await kirim(body); setDialog(null); } finally { onBerubah(); }
+    };
+    const tunggu = sibuk ? "Robot sedang bekerja" : atur.macet ? "Robot Dome berhenti total; periksa lalu tekan Lanjutkan" : undefined;
 
     return (
         <Section title="Kerjakan Dome" subtitle="cek kredit sampai despatch, lalu invoice-nya diambil robot faktur di bawah"
-            actions={<StatusBadge tone={atur.aktif ? "pos" : "neu"}>{atur.aktif ? "Aktif" : "Mati"}</StatusBadge>}>
+            actions={<StatusBadge tone={atur.macet ? "neg" : atur.aktif ? "pos" : "neu"}>{atur.macet ? "Berhenti total" : atur.aktif ? "Aktif" : "Mati"}</StatusBadge>}>
             <div className="fi-sect-in" style={{ display: "grid", gap: "var(--stack)" }}>
                 {galat && <MessageStrip tone="neg" title="Belum berhasil." onClose={() => setGalat(null)}>{galat}</MessageStrip>}
-                {t?.berhenti && (
-                    <MessageStrip tone="neg" title={`Putaran ${jam(t.waktu)} berhenti di ${t.langkah.at(-1)?.judul ?? "awal"}.`}>
-                        {t.berhenti} Langkah sesudahnya belum dikerjakan; robot mencoba lagi putaran berikutnya.
+                {atur.macet && (
+                    <MessageStrip tone="neg" title={`Robot Dome berhenti total sejak ${jam(atur.macet.waktu)}.`}>
+                        {atur.macet.pesan} Simpanan ini sudah dikirim ke Dome tetapi tidak terbukti, jadi robot tidak mengulangnya sendiri. Periksa layar itu di Dome
+                        (selesaikan manual bila perlu), lalu tekan Lanjutkan.
+                    </MessageStrip>
+                )}
+                {!atur.macet && t?.berhenti && (
+                    <MessageStrip tone="neg" title={`Putaran ${jam(t.waktu)} berhenti sebelum selesai.`}>
+                        {t.berhenti} Langkah yang tidak jalan dicoba lagi putaran berikutnya (layar Dome dibaca ulang dari awal).
                     </MessageStrip>
                 )}
                 <KeyValues align="start" items={[
-                    ["Status", atur.aktif ? `Aktif${atur.oleh ? ` (diatur ${atur.oleh}, ${jam(atur.diperbarui)})` : ""}` : "Mati: robot tidak menekan apa pun di Dome"],
-                    ["Putaran penuh", `${atur.jam.join(", ")} WITA: cek kredit, alokasi, approve (di bawah Rp75.000 ditolak), satu load plan untuk semua SO`],
+                    ["Status", atur.macet ? "Berhenti total menunggu pemeriksaan" : atur.aktif ? `Aktif${atur.oleh ? ` (diatur ${atur.oleh}, ${jam(atur.diperbarui)})` : ""}` : "Mati: robot tidak menekan apa pun di Dome"],
+                    ["Putaran penuh", `${atur.jam.join(", ")} WITA${data.berikut ? ` · berikutnya ${data.berikut}` : ""}: cek kredit, alokasi, approve (di bawah Rp75.000 ditolak), satu load plan untuk semua SO`],
                     ["Gudang", "tiap 10 menit saat aktif: pick list konsolidasi, konfirmasi pick slip & pick list (invoice terbit), despatch"],
                     ["Putaran terakhir", t ? `${jam(t.waktu)} · ${jenis(t)} · ${ringkas(t)}` : "belum pernah"],
                 ]} />
-                {bolehUbah && (
+                {(bolehUbah || bolehRobot) && (
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-                        <Button variant={atur.aktif ? "secondary" : "primary"} icon={<Power className="fi-icon" aria-hidden />} busy={sibuk === "aktif"} disabledReason={tunggu}
-                            onClick={() => void aksi("aktif", { aksi: "proses-atur", aktif: !atur.aktif })}>{atur.aktif ? "Hentikan robot Dome" : "Aktifkan robot Dome"}</Button>
-                        <Button icon={<Play className="fi-icon" aria-hidden />} busy={sibuk === "jalankan"} disabledReason={tunggu}
-                            onClick={() => void aksi("jalankan", { aksi: "proses-jalankan" })}>Jalankan sekarang</Button>
-                        <Button variant="tertiary" icon={<FlaskConical className="fi-icon" aria-hidden />} busy={sibuk === "uji"} disabledReason={tunggu}
-                            onClick={() => void aksi("uji", { aksi: "proses-jalankan", kering: true })}>Uji tanpa menyimpan</Button>
-                        {ubahJam === null && <Button variant="tertiary" disabledReason={tunggu} onClick={() => setUbahJam(atur.jam.join(", "))}>Ubah jam</Button>}
+                        {bolehRobot && atur.macet && <Button variant="primary" onClick={() => setDialog("lanjut")} disabledReason={sibuk ? "Robot sedang bekerja" : undefined}>Lanjutkan robot</Button>}
+                        {bolehRobot && (atur.aktif
+                            ? <Button icon={<Power className="fi-icon" aria-hidden />} busy={sibuk === "mati"} disabledReason={sibuk ? "Robot sedang bekerja" : undefined}
+                                onClick={() => void aksi("mati", { aksi: "proses-atur", aktif: false })}>Hentikan robot Dome</Button>
+                            : <Button variant={atur.macet ? "secondary" : "primary"} icon={<Power className="fi-icon" aria-hidden />} disabledReason={tunggu}
+                                onClick={() => setDialog("aktif")}>Aktifkan robot Dome</Button>)}
+                        {bolehRobot && <Button icon={<Play className="fi-icon" aria-hidden />} disabledReason={tunggu} onClick={() => setDialog("jalankan")}>Jalankan sekarang</Button>}
+                        {bolehUbah && <Button variant="tertiary" icon={<FlaskConical className="fi-icon" aria-hidden />} busy={sibuk === "uji"} disabledReason={sibuk ? "Robot sedang bekerja" : undefined}
+                            onClick={() => void aksi("uji", { aksi: "proses-uji" })}>Uji tanpa menyimpan</Button>}
+                        {bolehRobot && ubahJam === null && <Button variant="tertiary" disabledReason={sibuk ? "Robot sedang bekerja" : undefined} onClick={() => setUbahJam(atur.jam.join(", "))}>Ubah jam</Button>}
                     </div>
                 )}
-                {bolehUbah && ubahJam !== null && (
+                {bolehRobot && ubahJam !== null && (
                     <form onSubmit={(e) => { e.preventDefault(); void aksi("jam", { aksi: "proses-atur", jam: ubahJam }); }} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>
-                        <FormField label="Jam putaran penuh (WITA)" help="HH:MM antara 07:00 dan 21:59, pisahkan dengan koma">
+                        <FormField label="Jam putaran penuh (WITA)" help="HH:MM antara 07:00 dan 21:59, pisahkan dengan koma. Jam yang sudah lewat hari ini tidak dijalankan.">
                             {(a) => <input {...a} className="fi-input" value={ubahJam} onChange={(e) => setUbahJam(e.target.value)} />}
                         </FormField>
-                        <Button type="submit" variant="primary" busy={sibuk === "jam"} disabledReason={tunggu}>Simpan jam</Button>
+                        <Button type="submit" variant="primary" busy={sibuk === "jam"} disabledReason={sibuk ? "Robot sedang bekerja" : undefined}>Simpan jam</Button>
                         <Button variant="tertiary" onClick={() => setUbahJam(null)} disabled={Boolean(sibuk)}>Batal</Button>
                     </form>
                 )}
@@ -116,6 +139,25 @@ export default function ProsesDome({ data, bolehUbah, onBerubah }: { data: DataP
                     empty={{ title: "Robot Dome belum pernah berjalan", message: "Tekan Uji tanpa menyimpan untuk melihat apa yang akan dikerjakan, lalu Aktifkan." }}
                 />
             </div>
+            <ConfirmDialog open={dialog === "aktif"} onClose={() => setDialog(null)} tag="Robot Dome" title="Aktifkan robot yang menulis di Dome?"
+                confirmLabel="Aktifkan robot" factsAlign="start"
+                facts={[
+                    ["Putaran penuh", `${atur.jam.join(", ")} WITA (jam yang sudah lewat hari ini tidak dijalankan)`],
+                    ["Yang dikerjakan", "setujui semua kredit, Auto Allocate, approve (di bawah Rp75.000 ditolak), satu load plan, lalu pick list sampai despatch"],
+                    ["Gudang", "tiap 10 menit, juga LP yang dimulai admin"],
+                    ["Peralihan", "admin berhenti memproses Dome dan mengimpor Heinz manual"],
+                ]}
+                onConfirm={() => konfirmasi({ aksi: "proses-atur", aktif: true })} />
+            <ConfirmDialog open={dialog === "jalankan"} onClose={() => setDialog(null)} tag="Robot Dome" title="Jalankan satu putaran penuh di Dome sekarang?"
+                confirmLabel="Jalankan sekarang" factsAlign="start"
+                description="Semua SO yang menunggu diproses dari cek kredit sampai despatch, dan invoice-nya terbit. Tidak bisa dibatalkan dari sini."
+                facts={[["Saran", "tekan Uji tanpa menyimpan dulu untuk melihat daftarnya"], ["Lama", "beberapa menit; jangan tutup halaman"]]}
+                onConfirm={() => konfirmasi({ aksi: "proses-jalankan" })} />
+            <ConfirmDialog open={dialog === "lanjut"} onClose={() => setDialog(null)} tag="Robot Dome" title="Lanjutkan robot Dome?"
+                confirmLabel="Sudah diperiksa, lanjutkan" factsAlign="start"
+                description="Lanjutkan hanya bila layar Dome untuk simpanan yang tidak terbukti sudah diperiksa (dan dibereskan manual bila perlu)."
+                facts={[["Simpanan", atur.macet?.pesan ?? "-"], ["Sejak", jam(atur.macet?.waktu)]]}
+                onConfirm={() => konfirmasi({ aksi: "proses-lanjut" })} />
         </Section>
     );
 }

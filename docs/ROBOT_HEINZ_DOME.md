@@ -74,18 +74,26 @@ Owner 1 Des: "robot yang kerjakan semuanya dari awal sampai masuk ke accurate"; 
 Kerjakan Dome, cron `dome-pantau` (urutan: proses → faktur → pantau).
 
 - **Saklar** di layar (bawaan MATI). Aktif = tiap putaran cron (10 menit, 07–21 WITA) menuntaskan gudang 5–8; langkah 1–4 hanya
-  pada **jam putaran penuh** (bawaan 10:30, 13:30, 17:00, 20:00 WITA meniru jam admin 28–30 Nov; bisa diubah di layar). Slot ditandai
-  tuntas hanya bila putarannya tidak berhenti; gagal = dicoba lagi 10 menit kemudian.
-- **Jalankan sekarang** = 1–8 sekali, walau mati/di luar jam. **Uji tanpa menyimpan** = baca semua layar + susun isian, tidak ada
-  simpanan (hasilnya "Akan dikerjakan").
+  pada **jam putaran penuh** (bawaan 10:30, 13:30, 17:00, 20:00 WITA meniru jam admin 28–30 Nov; bisa diubah di layar). Menyalakan /
+  mengubah jam TIDAK menjalankan jam yang sudah lewat hari ini (slot itu ditandai tuntas). Slot ditandai tuntas bila langkah 1–4 tidak
+  bergalat; galat baca = dicoba lagi 10 menit kemudian. Gudang tetap jalan walau 1–4 gagal baca. Saklar dibaca ulang sebelum tiap langkah.
+- **Jalankan sekarang** = 1–8 sekali, walau mati/di luar jam (dialog konfirmasi). **Uji tanpa menyimpan** = baca semua layar + susun
+  isian, tidak ada simpanan (hasilnya "Akan dikerjakan"; boleh juga saat macet).
+- **Izin**: saklar, jam, Jalankan sekarang, Lanjutkan = kunci kapabilitas `order.robot_dome` (admin memegangnya; grup lain dicentang
+  satu-satu di Akses Grup). Uji tanpa menyimpan, akun, baca = `order.create`.
+- **MACET** = simpanan yang sudah DIKIRIM tetapi tidak terbukti (Dome menjawab tidak pasti/waktu habis, layar tidak bisa dibaca ulang,
+  atau dokumennya masih tampil). Robot berhenti TOTAL (gudang juga), dicatat di `data/dome-robot/proses.json` (`macet`), cron diam,
+  Jalankan sekarang ditolak, sampai manusia memeriksa layar Dome itu lalu menekan **Lanjutkan** — supaya tindakan yang tidak bisa
+  dibatalkan (load plan, invoice) tidak pernah diulang otomatis.
 - Isian = isian peramban, termasuk yang diubah JS layar: Setujui Semua kredit (jumlah berjalan + saldo diskresi `toCurrencyFormat`),
   Auto Allocate (FIFO per produk, UOM terbesar dulu, `previous_quantity` + `stock_quantity_on_hand` ikut), approve (Value < Rp75.000
   → tolak 906, Value 0 → 907; Value = nilai faktur sesudah barang kosong dipotong, 10/10 SO "Kurang" 1 Des cocok ±Rp1,11), load plan
   semua SO satu LP (truk dd1234, supir D001 "rijal", total berat/volume = jumlah float seperti JS), pick list type 8 + Pick
   konsolidasi, konfirmasi pick slip & pick list (GET; invoice terbit), despatch. Dicocokkan dengan halaman NYATA 1 Des: isian sama
   dengan yang diterima Dome hari itu (42 kredit, 10 alokasi, 49 approve, LP-21263 251,8706 kg, gudang).
-- **Bukti = layar dibaca ulang**: sesudah tiap simpanan, dokumen yang dikirim harus hilang dari layar itu; masih tampil = galat,
-  putaran berhenti, langkah sesudahnya tidak dijalankan, galat tampil di layar (seperti Kino). Dome sendiri menolak ganda.
+- **Bukti = layar dibaca ulang**: sesudah tiap simpanan, dokumen yang dikirim harus hilang dari layar itu; masih tampil = MACET
+  (di atas). Galat SEBELUM simpanan terkirim (layar berubah, angka tak terbaca, sesi habis) = putaran berhenti di bagian itu dan
+  dicoba lagi putaran berikutnya; galat tampil di layar (seperti Kino).
 - Gudang mengerjakan SEMUA dokumen berprinsipal "PT Heinz ABC Indonesia" di layarnya (juga yang dimulai admin), satu dokumen per
   simpanan, maks 20 per langkah per putaran. Baris tanpa prinsipal (LP-21261 kosong, rute NONE) tidak disentuh dan dicatat.
   Transfer order di layar load plan tidak dicentang (belum pernah terlihat; dicatat).

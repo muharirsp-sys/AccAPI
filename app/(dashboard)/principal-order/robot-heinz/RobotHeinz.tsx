@@ -24,6 +24,7 @@ type Data = {
     contoh: string[];
     langkah: Array<{ kode: string; judul: string }>;
     proses: DataProses;
+    bolehRobot: boolean;
 };
 
 const API = "/api/principal-order/dome/robot";
@@ -167,7 +168,7 @@ export default function RobotHeinz({ bolehUbah, bolehAntre }: { bolehUbah: boole
                     </MessageStrip>
                 )}
                 {galatBaca && <MessageStrip tone="neg" title="Antrean belum terbaca." onClose={() => setGalatBaca(null)}>{galatBaca}</MessageStrip>}
-                <ProsesDome data={d.proses} bolehUbah={bolehUbah} onBerubah={muatUlang} />
+                <ProsesDome data={d.proses} bolehUbah={bolehUbah} bolehRobot={d.bolehRobot} onBerubah={muatUlang} />
                 <ResponsiveTable<Langkah>
                     title={d.terakhir ? `Antrean Dome · dibaca ${jam(d.terakhir.waktu)}` : "Antrean Dome"}
                     status={data.status} error={data.error} onRetry={muatUlang}

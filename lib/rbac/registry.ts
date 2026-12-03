@@ -19,7 +19,9 @@ export const PERMISSION_REGISTRY = {
     // resolve_unknown (S6-0d E6/D-17, owner 9 Okt 2026) = selesaikan faktur antrean TIDAK PASTI
     //   (Tetapkan terposting / tidak terposting, wajib hasil pencarian + alasan). Kunci kapabilitas:
     //   order.edit TIDAK memberinya dan centang modul tidak menyalakannya; IT Support menambahkan ke grup.
-    order: ["view", "create", "edit", "export", "resolve_unknown"],
+    // robot_dome (owner 3 Des 2026) = saklar/jam/"Jalankan sekarang" robot Heinz yang MENULIS di Dome (setujui kredit, approve, load
+    //   plan, terbitkan invoice). Kunci kapabilitas: order.create/edit tidak memberinya; admin memegangnya, grup lain dicentang satu-satu.
+    order: ["view", "create", "edit", "export", "resolve_unknown", "robot_dome"],
     // Order Sales (Web Sales). SENGAJA terpisah dari `order`: `order.create` membuka
     // POST /orders internal yang menerima harga dari klien, sedangkan sales hanya boleh
     // mengirim kode/satuan/jumlah. Akun sales cukup `websales.view` + `websales.create`.
@@ -126,7 +128,7 @@ export const KUNCI_PENSIUN: ReadonlySet<string> = new Set([
  * UI grup tidak menyalakannya lewat centang modul — harus dicentang satu per satu (AM-057). UI bukan otoritas;
  * backend tetap menegakkan. */
 export const CAPABILITY_KEYS: ReadonlySet<string> = new Set([
-    "finance.resolve_unknown", "finance.override_duplicate", "finance.repost_payment", "order.resolve_unknown",
+    "finance.resolve_unknown", "finance.override_duplicate", "finance.repost_payment", "order.resolve_unknown", "order.robot_dome",
     "kasir.buka", "form_kontrol.noo_ktp", "form_kontrol.noo_tautkan",
 ]);
 

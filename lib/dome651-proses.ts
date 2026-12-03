@@ -22,7 +22,7 @@
  */
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { GalatDome, REFRESH_LOADPLAN, bacaDome, cariForm, laluKeluar, teks, tulisDome } from "@/lib/dome651";
+import { GalatDome, REFRESH_LOADPLAN, TIDAK_PASTI, bacaDome, cariForm, laluKeluar, teks, tulisDome } from "@/lib/dome651";
 
 type Isian = [string, string][];
 type OpsiDome = Parameters<typeof bacaDome>[1];
@@ -164,7 +164,7 @@ export function isiKredit(form: string) {
     const so: string[] = [];
     for (const tag of tagInput(form)) {
         const nama = atribut(tag, "name") ?? "";
-        if (!nama.startsWith("credit_check_") || !kelas(tag).includes("approve")) continue;
+        if (!nama.startsWith("credit_check_") || atribut(tag, "class") !== "approve") continue; // jQuery [class='approve'] = persis
         const bagian = nama.split("_");
         const index = `${bagian[2]}_${bagian[3]}`;
         const baris = index.split("-")[0];
@@ -175,6 +175,7 @@ export function isiKredit(form: string) {
         const piutang = angka(teksSpan(form, `${baris}_receivables`), `Piutang ${baris}`);
         const berjalan = Math.abs(Number(ambil(`${baris}_retailer_receivables_sum`))) + nilaiSo;
         const presisi = Math.abs(Number(nilaiById(form, `${baris}_sell_precision`)));
+        if (!Number.isFinite(berjalan) || !Number.isInteger(presisi)) throw new GalatDome(`Isian kredit toko ${baris} bukan angka; tata letak Dome berubah.`);
         ubah(`${index}_line_receivables`, String(nilaiSo));
         ubah(`${baris}_retailer_receivables_sum`, String(berjalan));
         ubah(`${baris}_retailer_discretionary_credit_balance`, formatUang(limit - (piutang + berjalan), presisi));
@@ -196,7 +197,8 @@ export function isiAlokasi(html: string, form: string) {
     const isian = isianForm(form, { tombol: "allocate" });
     const { ambil, ubah } = penyunting(isian);
     const tag = tagInput(form);
-    const namaId = new Map(tag.map((satu) => [atribut(satu, "id") ?? "", atribut(satu, "name") ?? ""]));
+    const namaId = new Map<string, string>(); // id kembar = yang PERTAMA, seperti $('id') di JS layar
+    for (const satu of tag) { const id = atribut(satu, "id") ?? ""; if (!namaId.has(id)) namaId.set(id, atribut(satu, "name") ?? ""); }
     const lewatId = (id: string) => { const nama = namaId.get(id); if (!nama) throw new GalatDome(`Isian #${id} tidak ada di form alokasi; tata letak Dome berubah.`); return nama; };
     const nilai = (id: string) => ambil(lewatId(id));
     const isi = (id: string, baru: string) => ubah(lewatId(id), baru);
@@ -294,7 +296,10 @@ export function isiLoadPlan(form: string) {
     const isian = isianForm(form, { tombol: "create", centang: (nama) => nama.startsWith("salesOrderDeliveryMethods[") ? true : nama.startsWith("transferOrderDeliveryMethods[") ? false : undefined });
     const { ambil, ubah } = penyunting(isian);
     const nomor = new Map([...form.matchAll(/soView\/id\/(\d+)["'][^>]*>\s*([A-Z]{2}-\d+-[A-Z]+)/g)].map((cocok) => [cocok[1], cocok[2]]));
-    const id = [...new Set(isian.flatMap(([nama]) => /^salesOrderDeliveryMethods\[(\d+)\]/.exec(nama)?.[1] ?? []))];
+    const semuaMetode = isian.flatMap(([nama]) => /^salesOrderDeliveryMethods\[(\d+)\]/.exec(nama)?.[1] ?? []);
+    const id = [...new Set(semuaMetode)];
+    // Selalu satu cara kirim per SO ([id][1]) sampai 1 Des; lebih dari satu = admin harus memilih, robot tidak menebak.
+    if (semuaMetode.length !== id.length) throw new GalatDome("Ada SO dengan lebih dari satu cara kirim di layar load plan; robot berhenti, pilih manual di Dome.");
     let berat = 0, volume = 0;
     for (const satu of id) { berat += Number.parseFloat(ambil(`soWeight[${satu}]`)); volume += Number.parseFloat(ambil(`soVolume[${satu}]`)); }
     if (!Number.isFinite(berat) || !Number.isFinite(volume)) throw new GalatDome("Berat/volume SO di layar load plan bukan angka; tata letak Dome berubah.");
@@ -328,88 +333,118 @@ const GUDANG: Gudang[] = [
     { kode: "despatch", judul: "Despatch load plan", tujuan: "despatchLP", jalur: "/warehouseOutbound/outDespatch?principal_id=1&refresh=Refresh", centang: /^loadPlans\[\]$/, tombol: "despatch" },
 ];
 
+
 // ---------- Putaran ----------
 
 export type LangkahProses = { kode: string; judul: string; dokumen: string[]; tolak?: string[]; catatan?: string; galat?: string };
-export type HasilProses = { waktu: string; slot: string | null; semua: boolean; kering: boolean; langkah: LangkahProses[]; berhenti?: string };
+/** `macet` = simpanan yang tidak terbukti (lihat GalatMacet): robot berhenti total sampai manusia menekan Lanjutkan. */
+export type HasilProses = { waktu: string; slot: string | null; semua: boolean; kering: boolean; langkah: LangkahProses[]; berhenti?: string; macet?: string };
 
+const AWAL = new Set(["kredit", "alokasi", "approve", "loadplan"]);
 const aksiForm = (form: string) => (atribut(/^<form\b[^>]*>/i.exec(form)?.[0] ?? "", "action") ?? "").replace(/^\/dome651\.php/, "");
 const pesanGalat = (galat: unknown) => galat instanceof Error ? galat.message : String(galat);
+/** Nama isian di form (kutip tunggal/ganda), untuk membuktikan dokumen sudah hilang dari layar. */
+const adaIsian = (form: string, nama: string) => new RegExp(String.raw`name=["']${nama.replace(/[[\]]/g, "\\$&")}`).test(form);
 
 /**
- * Satu putaran tulis. `semua` = langkah 1–4 ikut (jam terjadwal / tombol layar); tanpa itu hanya gudang 5–8 (menuntaskan LP yang
- * sudah ada). `kering` = baca dan susun isian saja, tidak ada yang dikirim (uji dari layar).
+ * Simpanan yang SUDAH dikirim tetapi tidak terbukti: Dome menjawab tidak pasti (waktu habis/galat server), layar tidak bisa dibaca
+ * ulang, atau dokumennya masih tampil. Mengulangnya bisa menggandakan tindakan yang tidak bisa dibatalkan (load plan, invoice), jadi
+ * robot berhenti TOTAL dan tidak berjalan lagi sampai manusia memeriksa layar Dome lalu menekan Lanjutkan.
  */
-export async function prosesDome(opsi: { semua: boolean; kering?: boolean; slot?: string | null } & OpsiDome): Promise<HasilProses> {
+class GalatMacet extends GalatDome {}
+
+/**
+ * Satu putaran tulis. `semua` = langkah 1–4 ikut (jam terjadwal / tombol layar); gudang 5–8 selalu (menuntaskan LP yang sudah ada),
+ * juga bila 1–4 gagal membaca. `kering` = baca dan susun isian saja, tidak ada yang dikirim (uji dari layar). `boleh` = dibaca sebelum
+ * tiap langkah (cron): saklar yang dimatikan di tengah putaran menghentikan langkah sesudahnya.
+ */
+export async function prosesDome(opsi: { semua: boolean; kering?: boolean; slot?: string | null; boleh?: () => Promise<boolean> } & OpsiDome): Promise<HasilProses> {
     const kering = Boolean(opsi.kering);
     const hasil: HasilProses = { waktu: new Date().toISOString(), slot: opsi.slot ?? null, semua: opsi.semua, kering, langkah: [] };
+    const berhenti: string[] = [];
     const bacaForm = async (jalur: string, tujuan: string, refresh?: URLSearchParams) => {
         const html = await bacaDome(jalur, opsi, refresh);
         const form = cariForm(html, tujuan);
         if (!form) throw new GalatDome(`Form ${tujuan} tidak ada di layar ${jalur.split("?")[0]}; tata letak Dome berubah atau bukan halaman Dome.`);
         return { html, form };
     };
-    /** Kirim lalu baca ulang; `sisa` = dokumen yang dikirim tetapi masih tampil = galat (putaran berhenti). */
+    /** Kirim lalu baca ulang. Semua yang terjadi SESUDAH request dikirim dan tidak terbukti = GalatMacet. */
     const simpan = async (form: string, isian: Isian, bacaLagi: () => Promise<string>, masihAda: (formBaru: string) => string[]) => {
         if (kering) return;
-        await tulisDome(aksiForm(form), isian, opsi);
-        const sisa = masihAda(await bacaLagi());
-        if (sisa.length) throw new GalatDome(`Sudah disimpan tetapi masih tampil di layar Dome: ${sisa.slice(0, 10).join(", ")}${sisa.length > 10 ? ` (+${sisa.length - 10})` : ""}. Periksa layar itu di Dome.`);
+        try {
+            await tulisDome(aksiForm(form), isian, opsi);
+        } catch (galat) {
+            if (galat instanceof GalatDome && galat.status === TIDAK_PASTI) throw new GalatMacet(galat.message);
+            throw galat; // ditolak sebelum diproses (sesi habis, alamat/sesi tidak sah): tidak ada yang tersimpan
+        }
+        let sisa: string[];
+        try {
+            sisa = masihAda(await bacaLagi());
+        } catch (galat) {
+            throw new GalatMacet(`Sudah dikirim, tetapi layar tidak bisa dibaca ulang untuk membuktikannya: ${pesanGalat(galat)}`);
+        }
+        if (sisa.length) throw new GalatMacet(`Sudah disimpan tetapi masih tampil di layar Dome: ${sisa.slice(0, 10).join(", ")}${sisa.length > 10 ? ` (+${sisa.length - 10})` : ""}.`);
     };
     const langkah = async (kode: string, judul: string, kerja: (catat: LangkahProses) => Promise<void>) => {
+        if (hasil.macet) throw new GalatMacet(hasil.macet);
+        if (opsi.boleh && !(await opsi.boleh())) throw new GalatDome("Robot Dome dimatikan di tengah putaran; langkah sisanya tidak dijalankan.");
         const catat: LangkahProses = { kode, judul, dokumen: [] };
         hasil.langkah.push(catat);
         try {
             await kerja(catat);
         } catch (galat) {
             catat.galat = pesanGalat(galat);
+            if (galat instanceof GalatMacet) hasil.macet = `${judul}: ${catat.galat}`;
             throw galat;
         }
     };
+    /** Langkah berurutan; galat menghentikan bagian ini saja (bagian gudang tetap jalan kecuali robot macet). */
+    const bagian = async (kerja: () => Promise<void>) => {
+        try { await kerja(); } catch (galat) { berhenti.push(pesanGalat(galat)); }
+    };
 
     await laluKeluar(opsi, async () => {
-        try {
-            if (opsi.semua) {
-                const KREDIT = "/accountsApproval/creditCheckView?company_principal=1_1&filter_option=-1&sales_representative=-1&Refresh=Refresh";
-                await langkah("kredit", "Cek kredit", async (catat) => {
-                    const { form } = await bacaForm(KREDIT, "creditCheckUpdate");
-                    const { isian, so } = isiKredit(form);
-                    if (!so.length) return;
-                    catat.dokumen = [...new Set([...form.matchAll(/\b(SO-\d+-[A-Z]+)\b/g)].map((cocok) => cocok[1]))];
-                    await simpan(form, isian, async () => (await bacaForm(KREDIT, "creditCheckUpdate")).form,
-                        (baru) => so.filter((id) => new RegExp(String.raw`name=["']sales_orders\[[^\]]+\]["'][^>]*value=["']${id}["']`).test(baru)));
-                });
-                const ALOKASI = "/administrationSales/soAllocate?company_principal=1_1&gotprinc=Refresh";
-                await langkah("alokasi", "Alokasi SO", async (catat) => {
-                    const { html, form } = await bacaForm(ALOKASI, "allocateSO");
-                    const { isian, so, kurang } = isiAlokasi(html, form);
-                    if (!so.length) return;
-                    catat.dokumen = so;
-                    if (kurang) catat.catatan = `${kurang} baris barang tidak cukup stok (dikirim sebagian atau tidak sama sekali)`;
-                    await simpan(form, isian, async () => (await bacaForm(ALOKASI, "allocateSO")).form,
-                        (baru) => so.filter((nomor) => new RegExp(String.raw`<td>\s*${nomor}\b`).test(baru)));
-                });
-                const APPROVE = "/administrationSales/soApprove?company_principal=1_1&sales_representative=-1&transaction_type=-1&retailer_status=&refresh=Refresh";
-                await langkah("approve", "Approve SO", async (catat) => {
-                    const { form } = await bacaForm(APPROVE, "approveSO");
-                    const { isian, setuju, tolak } = isiApprove(form);
-                    if (!setuju.length && !tolak.length) return;
-                    catat.dokumen = setuju.map((k) => k.so);
-                    catat.tolak = tolak.map((k) => `${k.so} (Rp${Math.round(k.nilai).toLocaleString("id-ID")})`);
-                    const id = [...setuju, ...tolak].map((k) => k.id);
-                    await simpan(form, isian, async () => (await bacaForm(APPROVE, "approveSO")).form,
-                        (baru) => id.filter((satu) => baru.includes(`name="sales_orders[${satu}]"`)));
-                });
-                await langkah("loadplan", "Buat load plan", async (catat) => {
-                    const { form } = await bacaForm("/warehouseOutbound/outLoadplan", "outLoadplan", REFRESH_LOADPLAN());
-                    const { isian, so, id, to } = isiLoadPlan(form);
-                    if (to) catat.catatan = `${to} transfer order tidak disentuh robot (belum pernah dikerjakan; tangani manual)`;
-                    if (!id.length) return;
-                    catat.dokumen = so;
-                    await simpan(form, isian, async () => (await bacaForm("/warehouseOutbound/outLoadplan", "outLoadplan", REFRESH_LOADPLAN())).form,
-                        (baru) => id.filter((satu) => baru.includes(`name="salesOrderDeliveryMethods[${satu}]`)));
-                });
-            }
+        if (opsi.semua) await bagian(async () => {
+            const KREDIT = "/accountsApproval/creditCheckView?company_principal=1_1&filter_option=-1&sales_representative=-1&Refresh=Refresh";
+            await langkah("kredit", "Cek kredit", async (catat) => {
+                const { form } = await bacaForm(KREDIT, "creditCheckUpdate");
+                const { isian, so } = isiKredit(form);
+                if (!so.length) return;
+                catat.dokumen = [...new Set([...form.matchAll(/\b(SO-\d+-[A-Z]+)\b/g)].map((cocok) => cocok[1]))];
+                await simpan(form, isian, async () => (await bacaForm(KREDIT, "creditCheckUpdate")).form,
+                    (baru) => so.filter((id) => new RegExp(String.raw`name=["']sales_orders\[[^\]]+\]["'][^>]*value=["']${id}["']`).test(baru)).map((id) => `SO id ${id}`));
+            });
+            const ALOKASI = "/administrationSales/soAllocate?company_principal=1_1&gotprinc=Refresh";
+            await langkah("alokasi", "Alokasi SO", async (catat) => {
+                const { html, form } = await bacaForm(ALOKASI, "allocateSO");
+                const { isian, so, kurang } = isiAlokasi(html, form);
+                if (!so.length) return;
+                catat.dokumen = so;
+                if (kurang) catat.catatan = `${kurang} baris barang tidak cukup stok (dikirim sebagian atau tidak sama sekali)`;
+                await simpan(form, isian, async () => (await bacaForm(ALOKASI, "allocateSO")).form,
+                    (baru) => so.filter((nomor) => new RegExp(String.raw`<td>\s*${nomor}\b`).test(baru)));
+            });
+            const APPROVE = "/administrationSales/soApprove?company_principal=1_1&sales_representative=-1&transaction_type=-1&retailer_status=&refresh=Refresh";
+            await langkah("approve", "Approve SO", async (catat) => {
+                const { form } = await bacaForm(APPROVE, "approveSO");
+                const { isian, setuju, tolak } = isiApprove(form);
+                if (!setuju.length && !tolak.length) return;
+                catat.dokumen = setuju.map((k) => k.so);
+                catat.tolak = tolak.map((k) => `${k.so} (Rp${Math.round(k.nilai).toLocaleString("id-ID")})`);
+                await simpan(form, isian, async () => (await bacaForm(APPROVE, "approveSO")).form,
+                    (baru) => [...setuju, ...tolak].filter((k) => adaIsian(baru, `sales_orders[${k.id}]`)).map((k) => k.so));
+            });
+            await langkah("loadplan", "Buat load plan", async (catat) => {
+                const { form } = await bacaForm("/warehouseOutbound/outLoadplan", "outLoadplan", REFRESH_LOADPLAN());
+                const { isian, so, id, to } = isiLoadPlan(form);
+                if (to) catat.catatan = `${to} transfer order tidak disentuh robot (belum pernah dikerjakan; tangani manual)`;
+                if (!id.length) return;
+                catat.dokumen = so;
+                await simpan(form, isian, async () => (await bacaForm("/warehouseOutbound/outLoadplan", "outLoadplan", REFRESH_LOADPLAN())).form,
+                    (baru) => id.flatMap((satu, ke) => adaIsian(baru, `salesOrderDeliveryMethods[${satu}]`) ? [so[ke]] : []));
+            });
+        });
+        if (!hasil.macet) await bagian(async () => {
             for (const satu of GUDANG) {
                 await langkah(satu.kode, satu.judul, async (catat) => {
                     const lewati: string[] = [];
@@ -418,14 +453,13 @@ export async function prosesDome(opsi: { semua: boolean; kering?: boolean; slot?
                         const dok = dokumenGudang(form, satu.centang);
                         const lain = dok.filter((d) => !d.heinz).map((d) => d.label);
                         if (lain.length) catat.catatan = `Tidak disentuh (bukan prinsipal Heinz): ${[...new Set(lain)].join(", ")}`;
-                        // Uji kering tidak mengubah layar: cukup daftar sekali.
                         const tunggu = dok.filter((d) => d.heinz && !lewati.includes(d.nilai));
                         if (!tunggu.length) return;
-                        if (kering) { catat.dokumen = tunggu.map((d) => d.label); return; }
+                        const isianUntuk = (target: { nilai: string }) => isianForm(form, { tombol: satu.tombol,
+                            centang: (nama, nilai) => satu.centang.test(nama) ? nilai === target.nilai : undefined, pilih: (nama) => satu.pilih?.[nama] });
+                        if (kering) { tunggu.forEach(isianUntuk); catat.dokumen = tunggu.map((d) => d.label); return; } // layar tidak berubah: sekali daftar
                         const target = tunggu[0];
-                        const isian = isianForm(form, { tombol: satu.tombol, centang: (nama, nilai) => satu.centang.test(nama) ? nilai === target.nilai : undefined,
-                            pilih: (nama) => satu.pilih?.[nama] });
-                        await simpan(form, isian, async () => (await bacaForm(satu.jalur, satu.tujuan)).form,
+                        await simpan(form, isianUntuk(target), async () => (await bacaForm(satu.jalur, satu.tujuan)).form,
                             (baru) => dokumenGudang(baru, satu.centang).some((d) => d.nilai === target.nilai) ? [target.label] : []);
                         catat.dokumen.push(target.label);
                         lewati.push(target.nilai);
@@ -433,67 +467,97 @@ export async function prosesDome(opsi: { semua: boolean; kering?: boolean; slot?
                     catat.catatan = `Berhenti di ${MAKS_PER_LANGKAH} dokumen per putaran; sisanya putaran berikutnya`;
                 });
             }
-        } catch (galat) {
-            hasil.berhenti = pesanGalat(galat);
-        }
+        });
     });
+    if (berhenti.length) hasil.berhenti = [...new Set(berhenti)].join(" | ");
     return hasil;
 }
 
 // ---------- Jadwal, pengaturan, catatan ----------
 
-const DIR = path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "dome-robot");
+/** Dibaca saat dipakai (bukan saat modul dimuat): tes menjalankan putaran di folder sementara. */
+const dir = () => path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "dome-robot");
 /** Jam putaran penuh (1–8) WITA, meniru jam admin (pick list 28–30 Nov: ±10.15–10.40, 13.15–14.40, 17.50, 20.15–20.30). */
 export const JAM_BAWAAN = ["10:30", "13:30", "17:00", "20:00"];
-type Atur = { aktif: boolean; jam: string[]; oleh: string; diperbarui: string; slotSelesai?: string };
+type Atur = { aktif: boolean; jam: string[]; oleh: string; diperbarui: string; slotSelesai?: string; macet?: { waktu: string; pesan: string } };
 
-const bacaJson = async <T>(nama: string): Promise<T | null> => JSON.parse(await readFile(path.join(DIR, nama), "utf8").catch(() => "null"));
+const bacaJson = async <T>(nama: string): Promise<T | null> => JSON.parse(await readFile(path.join(dir(), nama), "utf8").catch(() => "null"));
 async function tulisJson(nama: string, isi: unknown) {
-    await mkdir(DIR, { recursive: true });
-    await writeFile(path.join(DIR, `${nama}.tmp`), JSON.stringify(isi));
-    await rename(path.join(DIR, `${nama}.tmp`), path.join(DIR, nama));
+    await mkdir(dir(), { recursive: true });
+    await writeFile(path.join(dir(), `${nama}.tmp`), JSON.stringify(isi));
+    await rename(path.join(dir(), `${nama}.tmp`), path.join(dir(), nama));
 }
+const bacaAtur = async (): Promise<Atur> => (await bacaJson<Atur>("proses.json")) ?? { aktif: false, jam: JAM_BAWAAN, oleh: "", diperbarui: "" };
+const witaKini = (kini: Date) => new Date(kini.getTime() + 8 * 3_600_000).toISOString();
 
 /** Slot jam terakhir yang sudah lewat hari ini (WITA) dan belum tuntas, "YYYY-MM-DD HH:MM"; null = tidak ada yang jatuh tempo. */
 export function slotJatuhTempo(jam: string[], kini: Date, selesai?: string) {
-    const wita = new Date(kini.getTime() + 8 * 3_600_000).toISOString();
+    const wita = witaKini(kini);
     const lewat = jam.filter((satu) => satu <= wita.slice(11, 16)).sort().at(-1);
     const slot = lewat ? `${wita.slice(0, 10)} ${lewat}` : null;
     return slot && slot !== selesai ? slot : null;
 }
 
-export async function bacaProses() {
-    const riwayat = (await readFile(path.join(DIR, "proses-riwayat.jsonl"), "utf8").catch(() => "")).trim().split("\n").filter(Boolean)
-        .slice(-30).reverse().flatMap((baris) => { try { return [JSON.parse(baris) as HasilProses]; } catch { return []; } });
-    const atur = await bacaJson<Atur>("proses.json");
-    return { atur: atur ?? { aktif: false, jam: JAM_BAWAAN, oleh: "", diperbarui: "" }, terakhir: await bacaJson<HasilProses>("proses-terakhir.json"), riwayat };
+/** Untuk layar: kapan putaran penuh berikutnya ("segera", "13:30", "besok 10:30"). */
+export function putaranBerikut(atur: Pick<Atur, "jam" | "slotSelesai">, kini: Date) {
+    if (slotJatuhTempo(atur.jam, kini, atur.slotSelesai)) return "segera (putaran 10 menit berikutnya)";
+    const sekarang = witaKini(kini).slice(11, 16);
+    const nanti = [...atur.jam].sort().find((satu) => satu > sekarang);
+    return nanti ?? `besok ${[...atur.jam].sort()[0]}`;
 }
 
-/** Saklar + jam putaran dari layar. Jam "HH:MM" 07:00–21:59 (jendela cron), 1–12 jam, unik. */
-export async function aturProses(ubah: { aktif?: boolean; jam?: string[] }, oleh: string) {
-    const lama = (await bacaProses()).atur;
+export async function bacaProses() {
+    const riwayat = (await readFile(path.join(dir(), "proses-riwayat.jsonl"), "utf8").catch(() => "")).trim().split("\n").filter(Boolean)
+        .slice(-30).reverse().flatMap((baris) => { try { return [JSON.parse(baris) as HasilProses]; } catch { return []; } });
+    const atur = await bacaAtur();
+    return { atur, berikut: atur.aktif && !atur.macet ? putaranBerikut(atur, new Date()) : null,
+        terakhir: await bacaJson<HasilProses>("proses-terakhir.json"), riwayat };
+}
+
+/**
+ * Saklar, jam putaran, dan Lanjutkan (sesudah macet) dari layar. Jam "HH:MM" 07:00–21:59 (jendela cron), 1–12, unik. Menyalakan
+ * atau mengubah jam TIDAK memicu putaran penuh untuk jam yang sudah lewat hari ini (slot itu ditandai tuntas); yang ingin segera
+ * memakai "Jalankan sekarang".
+ */
+export async function aturProses(ubah: { aktif?: boolean; jam?: string[]; lanjut?: boolean }, oleh: string) {
+    const lama = await bacaAtur();
     const jam = ubah.jam ? [...new Set(ubah.jam.map((satu) => satu.trim()))].sort() : lama.jam;
     if (!jam.length || jam.length > 12 || jam.some((satu) => !/^(0[7-9]|1\d|2[01]):[0-5]\d$/.test(satu))) {
         throw new GalatDome("Jam putaran ditulis HH:MM antara 07:00 dan 21:59, dipisah koma (paling banyak 12)", 400);
     }
-    await tulisJson("proses.json", { ...lama, aktif: ubah.aktif ?? lama.aktif, jam, oleh, diperbarui: new Date().toISOString() } satisfies Atur);
+    const aktif = ubah.aktif ?? lama.aktif;
+    const baru: Atur = { ...lama, aktif, jam, oleh, diperbarui: new Date().toISOString() };
+    if (aktif && (!lama.aktif || ubah.jam)) baru.slotSelesai = slotJatuhTempo(jam, new Date()) ?? lama.slotSelesai;
+    if (ubah.lanjut) delete baru.macet;
+    await tulisJson("proses.json", baru);
 }
 
 /**
- * Satu putaran dari cron (`paksa` kosong) atau layar (`paksa` = jalankan 1–8 sekarang walau mati / di luar jam). Cron: mati = tidak
- * apa-apa; aktif = gudang 5–8 tiap putaran, 1–4 bila slot jam jatuh tempo. Slot ditandai tuntas hanya bila putarannya tidak berhenti
- * (galat = dicoba lagi 10 menit kemudian; aman karena layar Dome dibaca ulang dari awal).
+ * Satu putaran dari cron (`paksa` kosong) atau layar (`paksa` = jalankan 1–8 sekarang walau mati / di luar jam). Cron: mati atau
+ * macet = tidak apa-apa; aktif = gudang 5–8 tiap putaran, 1–4 bila slot jam jatuh tempo. Slot ditandai tuntas bila langkah 1–4
+ * tidak bergalat (galat baca = dicoba lagi 10 menit kemudian; aman karena layar Dome dibaca ulang dari awal). Macet = dicatat di
+ * proses.json dan robot diam sampai Lanjutkan; `kering` tetap boleh (tidak menulis).
  */
 export async function putaranProsesDome(opsi: { paksa?: boolean; kering?: boolean } & OpsiDome = {}): Promise<HasilProses | null> {
-    const { atur } = await bacaProses();
-    if (!opsi.paksa && !atur.aktif) return null;
-    const slot = opsi.paksa ? null : slotJatuhTempo(atur.jam, new Date(), atur.slotSelesai);
-    const hasil = await prosesDome({ ...opsi, semua: Boolean(opsi.paksa || slot), slot });
-    if (slot && !hasil.berhenti && !hasil.kering) await tulisJson("proses.json", { ...(await bacaProses()).atur, slotSelesai: slot });
+    const atur = await bacaAtur();
+    if (atur.macet && !opsi.kering) {
+        if (!opsi.paksa) return null;
+        throw new GalatDome(`Robot Dome berhenti sejak ${atur.macet.waktu}: ${atur.macet.pesan} Periksa layar itu di Dome, lalu tekan Lanjutkan.`, 409);
+    }
+    if (!opsi.paksa && !opsi.kering && !atur.aktif) return null;
+    const slot = opsi.paksa || opsi.kering ? null : slotJatuhTempo(atur.jam, new Date(), atur.slotSelesai);
+    const boleh = opsi.paksa || opsi.kering ? undefined : async () => { const kini = await bacaAtur(); return kini.aktif && !kini.macet; };
+    const hasil = await prosesDome({ ...opsi, semua: Boolean(opsi.paksa || opsi.kering || slot), slot, boleh });
+    if (!hasil.kering) {
+        const kini = await bacaAtur();
+        if (hasil.macet) kini.macet = { waktu: hasil.waktu, pesan: hasil.macet };
+        else if (slot && !hasil.langkah.some((satu) => AWAL.has(satu.kode) && satu.galat)) kini.slotSelesai = slot;
+        if (hasil.macet || slot) await tulisJson("proses.json", kini);
+    }
     // Putaran gudang tanpa pekerjaan tidak dicatat (±80 putaran/hari); yang bekerja, gagal, terjadwal, atau dari layar dicatat.
     if (hasil.semua || hasil.berhenti || hasil.langkah.some((satu) => satu.dokumen.length)) {
         await tulisJson("proses-terakhir.json", hasil);
-        await appendFile(path.join(DIR, "proses-riwayat.jsonl"), `${JSON.stringify(hasil)}\n`);
+        await appendFile(path.join(dir(), "proses-riwayat.jsonl"), `${JSON.stringify(hasil)}\n`);
     }
     return hasil;
 }

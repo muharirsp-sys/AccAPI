@@ -3,7 +3,10 @@
    diterima Dome (42 kredit, 10 alokasi, 49 approve, LP-21263 251,8706 kg, pick list/slip/konfirmasi/despatch). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatUang, isiAlokasi, isiApprove, isiKredit, isiLoadPlan, isianForm, prosesDome, slotJatuhTempo } from "./dome651-proses.ts";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { aturProses, bacaProses, formatUang, isiAlokasi, isiApprove, isiKredit, isiLoadPlan, isianForm, prosesDome, putaranBerikut, putaranProsesDome, slotJatuhTempo } from "./dome651-proses.ts";
 
 const peta = (isian: [string, string][]) => Object.fromEntries(isian);
 
@@ -162,7 +165,8 @@ test("jadwal: slot terakhir yang sudah lewat hari ini (WITA), sekali per slot", 
 
 // ---------- satu putaran terhadap Dome palsu yang berubah keadaannya ----------
 
-function domePalsu(opsi: { abaikan?: string } = {}) {
+/** `abaikan` = simpanan diterima tetapi layar tidak berubah; `putus` = simpanan terkirim lalu koneksi putus; `rusak` = layar tanpa form. */
+function domePalsu(opsi: { abaikan?: string; putus?: string; rusak?: string } = {}) {
     const s = {
         kredit: [{ id: 1, so: "SO-1-HH", idx: "18_1-0", nilai: 200_000, alokasi: true }, { id: 2, so: "SO-2-HH", idx: "19_1-0", nilai: 120_000 }] as So[],
         alokasi: [] as So[], approve: [{ id: 3, so: "SO-3-HH", idx: "20_1-0", nilai: 50_000 }] as So[], loadplan: [] as So[],
@@ -178,6 +182,8 @@ function domePalsu(opsi: { abaikan?: string } = {}) {
         const post = init?.method === "POST";
         semua.push(`${init?.method ?? "GET"} ${jalur}`);
         const catat = () => { tulis.push({ jalur, isi: String(isi) }); return jalur.endsWith(opsi.abaikan ?? "-"); };
+        if (opsi.putus && jalur.endsWith(opsi.putus)) { tulis.push({ jalur, isi: String(isi) }); throw new TypeError("fetch failed"); }
+        if (opsi.rusak && jalur.endsWith(opsi.rusak)) return dengan("<html>tata letak lain</html>");
         switch (jalur) {
             case "/logout": return dengan("", 302);
             case "/accountsApproval/creditCheckView": return dengan(layarKredit(s.kredit));
@@ -255,12 +261,38 @@ test("uji tanpa menyimpan: semua layar dibaca, tidak ada satu pun simpanan", asy
     assert.deepEqual(hasil.langkah.find((l) => l.kode === "approve")!.tolak, ["SO-3-HH (Rp50.000)"]);
 });
 
-test("simpanan yang tidak mengubah layar = galat; putaran berhenti, langkah sesudahnya tidak dijalankan", async () => {
+test("simpanan yang tidak mengubah layar = MACET: berhenti total, gudang pun tidak dijalankan", async () => {
     const { tulis, opsi } = domePalsu({ abaikan: "approveSO" });
     const hasil = await prosesDome({ ...opsi, semua: true });
-    assert.match(hasil.berhenti ?? "", /masih tampil di layar Dome: SO-3-HH|masih tampil/);
+    assert.match(hasil.macet ?? "", /^Approve SO: Sudah disimpan tetapi masih tampil di layar Dome: SO-/);
     assert.deepEqual(hasil.langkah.map((l) => [l.kode, Boolean(l.galat)]), [["kredit", false], ["alokasi", false], ["approve", true]]);
     assert.equal(tulis.at(-1)!.jalur, "/administrationSales/approveSO");
+});
+
+test("simpanan terkirim lalu koneksi putus = tidak pasti = MACET (tidak diulang)", async () => {
+    const { tulis, opsi } = domePalsu({ putus: "despatchLP" });
+    const hasil = await prosesDome({ ...opsi, semua: true });
+    assert.match(hasil.macet ?? "", /^Despatch load plan: Simpanan despatchLP tidak pasti/);
+    assert.equal(tulis.filter((t) => t.jalur.endsWith("despatchLP")).length, 1);
+});
+
+test("layar 1–4 rusak (galat baca) tidak menghentikan gudang; bukan macet", async () => {
+    const { s, tulis, opsi } = domePalsu({ rusak: "creditCheckView" });
+    s.despatch.push(777);
+    const hasil = await prosesDome({ ...opsi, semua: true });
+    assert.equal(hasil.macet, undefined);
+    assert.match(hasil.berhenti ?? "", /Form creditCheckUpdate tidak ada/);
+    assert.deepEqual(hasil.langkah.map((l) => l.kode), ["kredit", "picklist", "pickslip", "picklist-ok", "despatch"]);
+    assert.deepEqual(tulis.map((t) => t.jalur), ["/warehouseOutbound/despatchLP"]);
+});
+
+test("saklar dimatikan di tengah putaran: langkah sesudahnya tidak dijalankan", async () => {
+    const { tulis, opsi } = domePalsu();
+    let sisa = 2;
+    const hasil = await prosesDome({ ...opsi, semua: true, boleh: async () => sisa-- > 0 });
+    assert.deepEqual(hasil.langkah.map((l) => l.kode), ["kredit", "alokasi"]);
+    assert.match(hasil.berhenti ?? "", /dimatikan di tengah putaran/);
+    assert.deepEqual(tulis.map((t) => t.jalur), ["/accountsApproval/creditCheckUpdate", "/administrationSales/allocateSO"]);
 });
 
 test("di luar jam putaran: hanya gudang 5–8 yang dijalankan", async () => {
@@ -270,4 +302,34 @@ test("di luar jam putaran: hanya gudang 5–8 yang dijalankan", async () => {
     assert.deepEqual(hasil.langkah.map((l) => l.kode), ["picklist", "pickslip", "picklist-ok", "despatch"]);
     assert.deepEqual(tulis.map((t) => t.jalur), ["/warehouseOutbound/despatchLP"]);
     assert.deepEqual(s.kredit.length, 2);
+});
+
+test("macet tersimpan: cron diam, Jalankan sekarang ditolak, uji tetap boleh; Lanjutkan membuka; menyalakan tidak memicu jam yang sudah lewat", async () => {
+    const asal = process.cwd();
+    const tmp = await mkdtemp(path.join(tmpdir(), "dome-proses-"));
+    process.chdir(tmp);
+    try {
+        await aturProses({ aktif: true, jam: ["07:00"] }, "uji"); // 07:00 sudah lewat (cron 07–21) -> ditandai tuntas, bukan dijalankan
+        const { atur } = await bacaProses();
+        assert.equal(atur.slotSelesai, slotJatuhTempo(["07:00"], new Date()) ?? undefined);
+        const macet = domePalsu({ abaikan: "approveSO" });
+        const hasil = await putaranProsesDome({ ...macet.opsi, paksa: true });
+        assert.match(hasil?.macet ?? "", /Approve SO/);
+        assert.match((await bacaProses()).atur.macet?.pesan ?? "", /Approve SO/);
+        const lagi = domePalsu();
+        assert.equal(await putaranProsesDome(lagi.opsi), null);
+        await assert.rejects(putaranProsesDome({ ...lagi.opsi, paksa: true }), /berhenti sejak .*Lanjutkan/);
+        assert.equal(lagi.semua.length, 0);
+        const uji = await putaranProsesDome({ ...lagi.opsi, kering: true });
+        assert.equal(uji?.kering, true);
+        assert.equal(lagi.tulis.length, 0);
+        await aturProses({ lanjut: true }, "uji");
+        assert.equal((await bacaProses()).atur.macet, undefined);
+        assert.equal(putaranBerikut({ jam: ["10:30", "13:30"], slotSelesai: "2026-12-03 10:30" }, new Date("2026-12-03T03:00:00Z")), "13:30");
+        assert.equal(putaranBerikut({ jam: ["10:30", "13:30"], slotSelesai: "2026-12-03 13:30" }, new Date("2026-12-03T07:00:00Z")), "besok 10:30");
+        await assert.rejects(aturProses({ jam: ["06:00"] }, "uji"), /antara 07:00 dan 21:59/);
+    } finally {
+        process.chdir(asal);
+        await rm(tmp, { recursive: true, force: true });
+    }
 });

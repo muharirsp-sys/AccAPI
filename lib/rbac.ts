@@ -116,6 +116,8 @@ export const permissionActions = [
     "manage_payment",
     "manage_hierarchy",
     "kirim",
+    // Robot Heinz menulis di Dome (owner 3 Des 2026) — kunci kapabilitas registry order; label saja, preset role lama tidak berubah.
+    "robot_dome",
     // NOO toko baru (owner 13 Okt 2026) — label saja (registry form_kontrol; form_kontrol bukan AppModule, preset role lama tidak berubah).
     "noo_setujui", "noo_ktp", "noo_tautkan",
     // Aksi OPC granular (registry off_program_control, alur SPV→SM→Claim→OM→Finance). Hanya untuk LABEL (S7-1): moduleActions
@@ -166,6 +168,7 @@ export const actionLabels: Record<PermissionAction, string> = {
     sync: "Sinkronkan",
     manage: "Kelola",
     kirim: "Kirim ke Accurate",
+    robot_dome: "Jalankan Robot Dome (menulis di Dome)",
     noo_setujui: "Setujui/Tolak NOO",
     noo_ktp: "Lihat KTP NOO",
     noo_tautkan: "Tautkan NOO ke Pelanggan",

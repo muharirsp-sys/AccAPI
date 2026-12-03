@@ -129,12 +129,14 @@ export async function simpanAkunDome(akun: AkunDome, oleh: string, opsi: Opsi = 
     if (!bersih.user || !bersih.pass) throw new GalatDome("User dan password Dome wajib diisi", 400);
     if (Boolean(akun.userServer?.trim()) !== Boolean(akun.passServer)) throw new GalatDome("Login pintu server diisi lengkap (user dan password) atau dikosongkan", 400);
     const toplesUji: Toples = { kunci: "", cookie: new Map() };
-    let halaman: string;
-    try {
-        halaman = await bacaDome(HALAMAN_UJI, { ...opsi, akun: bersih, toples: toplesUji });
-    } finally {
-        await keluarDome(bersih, toplesUji, opsi);
-    }
+    // Bergiliran: uji login dengan user yang sama di tengah putaran robot akan menendang sesi putaran itu.
+    const halaman = await bergiliran(async () => {
+        try {
+            return await bacaDome(HALAMAN_UJI, { ...opsi, akun: bersih, toples: toplesUji });
+        } finally {
+            await keluarDome(bersih, toplesUji, opsi);
+        }
+    });
     if (!SUDAH_MASUK.test(halaman)) throw new GalatDome("Dome tidak menampilkan halaman sesudah login; akun tidak disimpan", 502);
     await mkdir(DIR, { recursive: true });
     const isi: AkunBerkas = { user: bersih.user, sandi: encryptSecret(bersih.pass), diperbarui: new Date().toISOString(), oleh,
@@ -255,12 +257,20 @@ async function keluarDome(akun: AkunDome, toples: Toples, opsi: Opsi) {
 let giliran: Promise<unknown> = Promise.resolve();
 
 /**
- * Jalankan `kerja` lalu selalu tutup sesi robot, berhasil atau gagal. Satu sesi Dome pada satu waktu di proses ini (pantau, ekspor,
- * proses tulis, tarik laporan, tombol layar): Dome hanya mengizinkan satu sesi per user, dan logout pekerjaan lain di tengah proses
- * tulis membuat simpanan berikutnya mendarat di halaman login.
+ * Satu sesi Dome pada satu waktu di proses ini (pantau, ekspor, proses tulis, tarik laporan, simpan akun, tombol layar): Dome hanya
+ * mengizinkan satu sesi per user, dan logout pekerjaan lain di tengah proses tulis membuat simpanan berikutnya mendarat di halaman
+ * login. Jangan memanggil bergiliran/laluKeluar di dalam `kerja` (antrean menunggu dirinya sendiri).
+ * ponytail: antrean per proses Node (satu server Next.js, sama dengan wadah cookie TOPLES); dua instans perlu kunci bersama.
  */
+function bergiliran<T>(kerja: () => Promise<T>): Promise<T> {
+    const jalan = giliran.then(kerja);
+    giliran = jalan.catch(() => undefined);
+    return jalan;
+}
+
+/** Jalankan `kerja` (bergiliran) lalu selalu tutup sesi robot, berhasil atau gagal. */
 export function laluKeluar<T>(opsi: Opsi, kerja: () => Promise<T>): Promise<T> {
-    const jalan = giliran.then(async () => {
+    return bergiliran(async () => {
         try {
             return await kerja();
         } finally {
@@ -268,14 +278,16 @@ export function laluKeluar<T>(opsi: Opsi, kerja: () => Promise<T>): Promise<T> {
             if (akun) await keluarDome(akun, opsi.toples ?? TOPLES, opsi);
         }
     });
-    giliran = jalan.catch(() => undefined);
-    return jalan;
 }
+
+/** Status GalatDome untuk simpanan yang SUDAH dikirim tetapi hasilnya tidak diketahui (waktu habis, galat server). */
+export const TIDAK_PASTI = 504;
 
 /**
  * Satu simpanan form ke Dome (pintu TULIS), di dalam sesi yang sudah dibuka bacaDome — form selalu dibaca dulu, jadi login sudah
  * terjadi. Tidak pernah login ulang di sini: jawaban berisi form login = sesi habis SEBELUM simpanan diproses (tidak ada yang
  * tersimpan), dilaporkan sebagai galat; mengulang simpanan diserahkan ke putaran berikutnya yang membaca layar dari awal.
+ * Galat sesudah request dikirim (waktu habis, HTTP galat, pintu menolak) = TIDAK_PASTI: Dome mungkin sudah memprosesnya.
  * Berhasil atau tidaknya TIDAK dinilai dari kode HTTP; pemanggil wajib membaca ulang layarnya.
  */
 export async function tulisDome(jalur: string, isian: [string, string][], opsi: Opsi = {}) {
@@ -285,10 +297,16 @@ export async function tulisDome(jalur: string, isian: [string, string][], opsi: 
     const toples = opsi.toples ?? TOPLES;
     if (toples.kunci !== akun.user || !toples.cookie.size) throw new GalatDome("Sesi Dome belum dibuka; layar harus dibaca dulu sebelum disimpan.", 500);
     const isi = new URLSearchParams(isian);
-    const jawab = TULIS_GET.test(jalur)
-        ? await mintaDomeMentah(`${jalur}?${isi}`, akun, toples, opsi, undefined, true)
-        : await mintaDomeMentah(jalur, akun, toples, opsi, isi);
-    if (FORM_MASUK.test(jawab.teks)) throw new GalatDome(`Sesi Dome habis sebelum ${jalur.split("/").pop()} tersimpan; diulang putaran berikutnya.`);
+    const nama = jalur.split("/").pop();
+    let jawab: Awaited<ReturnType<typeof mintaDomeMentah>>;
+    try {
+        jawab = TULIS_GET.test(jalur)
+            ? await mintaDomeMentah(`${jalur}?${isi}`, akun, toples, opsi, undefined, true)
+            : await mintaDomeMentah(jalur, akun, toples, opsi, isi);
+    } catch (galat) {
+        throw new GalatDome(`Simpanan ${nama} tidak pasti (${galat instanceof Error ? galat.message : String(galat)}).`, TIDAK_PASTI);
+    }
+    if (FORM_MASUK.test(jawab.teks)) throw new GalatDome(`Sesi Dome habis sebelum ${nama} tersimpan; diulang putaran berikutnya.`);
     return { status: jawab.status, teks: jawab.teks };
 }
 

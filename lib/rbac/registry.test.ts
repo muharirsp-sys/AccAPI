@@ -34,7 +34,7 @@ for (const action of ["resolve_unknown", "override_duplicate", "repost_payment"]
 // AM-057: centang modul di UI grup TIDAK menyalakan kunci kapabilitas Finance (harus satu per satu);
 // mematikan modul mencabut semuanya, termasuk kapabilitas.
 // Kunci ditulis literal (re-review b955f836 #1): iterasi CAPABILITY_KEYS sendiri lulus walau satu kunci dibuang.
-assert.equal(CAPABILITY_KEYS.size, 7);
+assert.equal(CAPABILITY_KEYS.size, 8); // + order.robot_dome (3 Des 2026)
 const moduleOn = toggleModuleKeys(new Set(), "finance");
 assert.ok(moduleOn.has("finance.view") && moduleOn.has("finance.post_accurate"), "centang modul menyalakan kunci biasa");
 for (const k of ["finance.resolve_unknown", "finance.override_duplicate", "finance.repost_payment"]) {
@@ -54,6 +54,11 @@ assert.ok(orderOn.has("order.edit") && !orderOn.has("order.resolve_unknown"), "c
 assert.ok(moduleAllOn(orderOn, "order"), "status centang modul order harus aktif walau kapabilitas mati");
 for (const role of ["manager", "staff", "viewer", "finance"] as const) {
     assert.ok(!rolePermissionPresets[role].order?.includes("resolve_unknown"), `preset ${role} memuat order.resolve_unknown`);
+}
+// Owner 3 Des 2026: order.robot_dome (robot Heinz menulis di Dome) = kunci kapabilitas; centang modul order tidak menyalakannya.
+assert.ok(isValidPermissionKey("order.robot_dome") && CAPABILITY_KEYS.has("order.robot_dome") && !orderOn.has("order.robot_dome"));
+for (const role of ["manager", "staff", "viewer", "finance"] as const) {
+    assert.ok(!rolePermissionPresets[role].order?.includes("robot_dome" as never), `preset ${role} memuat order.robot_dome`);
 }
 // S6e-2 (owner #5, 10 Okt): pelunasan.kirim terdaftar; preset non-admin TIDAK memuatnya (IT Support menambah ke grup, D-17).
 assert.ok(isValidPermissionKey("pelunasan.kirim"), "pelunasan.kirim wajib terdaftar");
