@@ -193,6 +193,14 @@ test("approve: SO dengan barang kurang DITAHAN sampai diputus; lanjut = aturan b
     assert.deepEqual([diam.isian, diam.tahan.length], [[], 1]);
 });
 
+test("approve gagal tertutup: kolom Kurang terisi tanpa rincian yang terbaca = berhenti, bukan dianggap SO tanpa masalah", () => {
+    const berubah = layarApprove([{ id: 14, so: "SO-14", idx: "", nilai: 120_000, kurang: true }]).replace("<th>Confirm</th>", "<th class=\"x\">Konfirmasi</th>");
+    assert.throws(() => isiApprove(berubah), /Kolom Kurang SO-14 berisi "X" yang tidak terbaca/);
+    // Sel Kurang kosong (SO tanpa masalah) tetap jalan; judul Confirm dengan atribut tetap dikenali.
+    const atribut = layarApprove([{ id: 14, so: "SO-14", idx: "", nilai: 120_000, kurang: true }]).replace("<th>Confirm</th>", "<th align=\"center\">Confirm</th>");
+    assert.equal(isiApprove(atribut).tahan.length, 1);
+});
+
 test("pesan WA sales: capture kredit + barang kurang (nama barang, SKU bila tak dikenal), minta jawaban per SO", () => {
     const kredit = isiKredit(layarKredit(TIGA_KREDIT.slice(0, 1))).tahan;
     const stok = isiApprove(layarApprove([{ id: 14, so: "SO-14", idx: "", nilai: 120_000, kurang: true }])).tahan;
@@ -219,7 +227,7 @@ test("antrean kosong = tidak ada kerja, bukan galat — layar kosong Dome tanpa 
     assert.deepEqual(isiAlokasi(kosongAlokasi.replace(UOM, ""), /<form[\s\S]*<\/form>/.exec(kosongAlokasi)![0]), { isian: [], so: [], kurang: 0 });
     const tanpaTombol = (html: string, tombol: string) => html.replace(new RegExp(`<input type="submit" name="${tombol}"[^>]*>`), "");
     assert.deepEqual(isiKredit(tanpaTombol(layarKredit([]), "process")), { isian: [], lanjut: [], batal: [], tahan: [] });
-    assert.deepEqual(isiApprove(tanpaTombol(layarApprove([]), "process")), { isian: [], setuju: [], tolak: [], tahan: [], diputus: [] });
+    assert.deepEqual(isiApprove(tanpaTombol(layarApprove([]), "process")), { isian: [], setuju: [], tolak: [], tahan: [], tahanDiputus: [], diputus: [] });
     assert.deepEqual(isiLoadPlan(tanpaTombol(layarLoadPlan([]), "create")), { isian: [], so: [], id: [], to: 0 });
     // Ada dokumen tetapi tombolnya hilang = tetap galat (tata letak berubah), bukan dianggap kosong.
     assert.throws(() => isiApprove(tanpaTombol(layarApprove([{ id: 1, so: "SO-1-HH", idx: "", nilai: 90_000 }]), "process")), /Tombol process tidak ada/);
@@ -469,6 +477,22 @@ test("SO ditahan -> admin memutus -> robot mengerjakan di putaran berikutnya -> 
         await putuskanTahanan({ soId: "2", jenis: "kredit", aksi: "batal" }, "admin");
         await putuskanTahanan({ soId: "2", jenis: "kredit", aksi: "urung" }, "admin");
         assert.deepEqual((await bacaProses()).putusan, []);
+
+        // Uji kering tidak mengerjakan keputusan: SO yang sudah diputus tetap di daftar ditahan; keputusan tidak dihapus.
+        await putuskanTahanan({ soId: "2", jenis: "kredit", aksi: "lanjut" }, "admin");
+        await putaranProsesDome({ ...dome.opsi, kering: true });
+        assert.deepEqual([(await bacaProses()).tahanan.daftar.map((t) => t.so), (await bacaProses()).putusan.map((k) => [k.so, k.toko, k.nilai])],
+            [["SO-2-HH"], [["SO-2-HH", "TOKO 2_C-T2", 120000]]]);
+        // SO hilang dari layar tanpa dikerjakan robot (diurus manual): keputusan TIDAK dihapus (layar "kosong" bisa karena tata letak
+        // berubah), baru kedaluwarsa sesudah 2 hari dan dicatat dikerjakan:false.
+        dome.s.kredit = [];
+        await putaranProsesDome({ ...dome.opsi, paksa: true });
+        assert.equal((await bacaProses()).putusan.length, 1);
+        const berkas = path.join(tmp, "data", "dome-robot", "keputusan", "kredit-2.json");
+        await writeFile(berkas, JSON.stringify({ ...JSON.parse(await readFile(berkas, "utf8")), waktu: "2026-11-01T00:00:00.000Z" }));
+        await putaranProsesDome({ ...dome.opsi, paksa: true });
+        assert.deepEqual((await bacaProses()).putusan, []);
+        assert.match(await readFile(path.join(tmp, "data", "dome-robot", "keputusan-riwayat.jsonl"), "utf8"), /"soId":"2".*"dikerjakan":false/);
 
         const normal = (hp: string) => /^08\d{8,12}$/.test(hp.replace(/\D/g, "")) ? hp.replace(/\D/g, "") : null;
         await simpanHpSales("LILIS KARLINA", "0812-3456-7890", normal);

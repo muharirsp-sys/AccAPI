@@ -46,7 +46,8 @@ const ALASAN_MINIMUM = "9", ALASAN_STOK_KOSONG = "10", ALASAN_KREDIT = "3";
 export type JenisTahan = "kredit" | "stok";
 export type BarisKurang = { sku: string; asli: number; pesan: number; dapat: number; nama?: string };
 export type Tahanan = { soId: string; so: string; jenis: JenisTahan; toko: string; sales: string; nilai: number; rincian: string[]; kurang?: BarisKurang[]; sejak?: string };
-export type Keputusan = { soId: string; so: string; jenis: JenisTahan; aksi: "lanjut" | "batal"; oleh: string; waktu: string };
+/** `toko`/`sales`/`nilai` = potret SO saat diputus, supaya layar tetap menampilkannya ("menunggu robot") walau daftar ditahan berubah. */
+export type Keputusan = { soId: string; so: string; jenis: JenisTahan; aksi: "lanjut" | "batal"; oleh: string; waktu: string; toko?: string; sales?: string; nilai?: number };
 /** Kunci keputusan: jenis + id SO Dome (satu SO bisa ditahan kredit lalu ditahan stok). */
 export const kunciTahan = (jenis: JenisTahan, soId: string) => `${jenis}:${soId}`;
 type PetaPutusan = ReadonlyMap<string, Keputusan>;
@@ -326,37 +327,46 @@ export type KeputusanSo = { id: string; so: string; nilai: number; alasan?: stri
  * yang kurang — kecuali admin sudah memutus: "lanjut" = aturan biasa (tetap ditolak bila < BATAS_TOLAK), "batal" = tolak 907.
  */
 export function isiApprove(form: string, batas = BATAS_TOLAK, putusan: PetaPutusan = new Map()) {
-    const kosong = { isian: [] as Isian, setuju: [] as KeputusanSo[], tolak: [] as KeputusanSo[], tahan: [] as Tahanan[], diputus: [] as string[] };
+    const kosong = { isian: [] as Isian, setuju: [] as KeputusanSo[], tolak: [] as KeputusanSo[], tahan: [] as Tahanan[], tahanDiputus: [] as Tahanan[], diputus: [] as string[] };
     if (!/name=["']sales_orders\[\d+\]["']/.test(form)) return kosong; // antrean kosong
     const judul = [...form.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)].map((cocok) => teks(cocok[1]));
     const kolomNilai = judul.indexOf("Value"), kolomSo = judul.indexOf("SO #");
     const kolomSales = judul.indexOf("Sales representative"), kolomToko = judul.indexOf("Retailer/Outlet");
     if (kolomNilai < 0 || kolomSo < 0 || kolomSales < 0 || kolomToko < 0) throw new GalatDome("Kolom Value / SO # / Sales representative / Retailer/Outlet tidak ada di layar Approve; tata letak Dome berubah.");
     const keputusan = new Map<string, KeputusanSo>();
-    const tahan: Tahanan[] = [], diputus: string[] = [];
+    const tahan: Tahanan[] = [], tahanDiputus: Tahanan[] = [], diputus: string[] = [];
+    const TOOLTIP = /<table\b[^>]*class=["']hide["'][^>]*>([\s\S]*?)<\/table>/gi;
+    const KURANG = /<th\b[^>]*>\s*Confirm\s*<\/th>/i;
     for (const baris of form.split(/<tr\b[^>]*class=["']dataRow/i).slice(1)) {
         const id = /name=["']sales_orders\[(\d+)\]["']/.exec(baris)?.[1];
         if (!id) continue; // baris alasan tolak (tersembunyi) atau SO tanpa pilihan
-        const tooltip = [...baris.matchAll(/<table\b[^>]*class=["']hide["'][^>]*>([\s\S]*?)<\/table>/gi)].map((cocok) => cocok[1]);
-        const sel = [...baris.replace(/<table\b[^>]*class=["']hide["'][^>]*>[\s\S]*?<\/table>/gi, "").matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map((cocok) => teks(cocok[1]));
+        const tooltip = [...baris.matchAll(TOOLTIP)].map((cocok) => cocok[1]);
+        // Tooltip dibuang supaya sel lurus dengan judul; tooltip "Kurang" diganti penanda supaya kolomnya bisa diperiksa.
+        const selMentah = [...baris.replace(TOOLTIP, (_utuh, isi: string) => KURANG.test(isi) ? " §KURANG§ " : "").matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map((cocok) => cocok[1]);
+        const sel = selMentah.map((isi) => teks(isi));
         const so = sel[kolomSo] ?? "";
         if (!new RegExp(`^${NO_SO}$`).test(so)) throw new GalatDome(`Kolom SO # baris ${id} berisi "${so.slice(0, 20)}"; tata letak Dome berubah.`);
         const nilai = angka(sel[kolomNilai] ?? "", `Value ${so}`);
         const aturan = nilai < batas ? { alasan: nilai === 0 ? ALASAN_STOK_KOSONG : ALASAN_MINIMUM } : {};
-        // Kolom "Kurang" = tooltip bertabel SKU | Asli | Order | Confirm (dibaca 1 Des 2026); tabel tooltip lain (alamat) tanpa judul itu.
-        const tabelKurang = tooltip.find((isi) => /<th>\s*Confirm\s*<\/th>/i.test(isi));
-        if (!tabelKurang) { keputusan.set(`sales_orders[${id}]`, { id, so, nilai, ...aturan }); continue; }
-        const putus = putusan.get(kunciTahan("stok", id))?.aksi;
-        if (putus) {
-            diputus.push(kunciTahan("stok", id));
-            keputusan.set(`sales_orders[${id}]`, { id, so, nilai, ...(putus === "batal" ? { alasan: ALASAN_STOK_KOSONG } : aturan) });
-            continue;
+        // Kolom "Kurang" = sel tepat sebelum radio Setuju (dibaca 1 Des 2026): tooltip bertabel SKU | Asli | Order | Confirm + "X", atau
+        // kosong. Terisi tanpa tabel yang terbaca = tata letak berubah -> berhenti (gagal tertutup: SO kurang tidak boleh lolos tanpa keputusan).
+        const kolomKurang = selMentah.findIndex((isi) => /name=["']sales_orders\[\d+\]["'][^>]*value=["']approve["']/.test(isi)) - 1;
+        if (kolomKurang < 0) throw new GalatDome(`Pilihan Setuju ${so} tidak ada di layar Approve; tata letak Dome berubah.`);
+        const tabelKurang = tooltip.find((isi) => KURANG.test(isi));
+        if (Boolean(tabelKurang) !== selMentah[kolomKurang].includes("§KURANG§") || (!tabelKurang && sel[kolomKurang] !== "")) {
+            throw new GalatDome(`Kolom Kurang ${so} berisi "${sel[kolomKurang].slice(0, 20)}" yang tidak terbaca; tata letak Dome berubah, robot berhenti.`);
         }
+        if (!tabelKurang) { keputusan.set(`sales_orders[${id}]`, { id, so, nilai, ...aturan }); continue; }
         const kurang = [...tabelKurang.matchAll(/<tr>\s*<td>([\s\S]*?)<\/td>\s*<td>([\s\S]*?)<\/td>\s*<td>([\s\S]*?)<\/td>\s*<td>([\s\S]*?)<\/td>\s*<\/tr>/gi)]
             .map((cocok) => ({ sku: teks(cocok[1]), asli: angka(teks(cocok[2]), `Asli ${so}`), pesan: angka(teks(cocok[3]), `Order ${so}`), dapat: angka(teks(cocok[4]), `Confirm ${so}`) }));
         if (!kurang.length) throw new GalatDome(`Rincian barang kurang ${so} tidak terbaca; tata letak Dome berubah.`);
-        tahan.push({ soId: id, so, jenis: "stok", toko: sel[kolomToko] ?? "", sales: sel[kolomSales] ?? "", nilai, kurang,
-            rincian: [`Nilai sesudah barang kurang ${rp(nilai)}${nilai < batas ? " (di bawah Rp75.000: bila dilanjutkan tetap ditolak)" : ""}`] });
+        const satu: Tahanan = { soId: id, so, jenis: "stok", toko: sel[kolomToko] ?? "", sales: sel[kolomSales] ?? "", nilai, kurang,
+            rincian: [`Nilai sesudah barang kurang ${rp(nilai)}${nilai < batas ? " (di bawah Rp75.000: bila dilanjutkan tetap ditolak)" : ""}`] };
+        const putus = putusan.get(kunciTahan("stok", id))?.aksi;
+        if (!putus) { tahan.push(satu); continue; }
+        tahanDiputus.push(satu);
+        diputus.push(kunciTahan("stok", id));
+        keputusan.set(`sales_orders[${id}]`, { id, so, nilai, ...(putus === "batal" ? { alasan: ALASAN_STOK_KOSONG } : aturan) });
     }
     if (!keputusan.size) return { ...kosong, tahan };
     const isian = isianForm(form, {
@@ -368,7 +378,7 @@ export function isiApprove(form: string, batas = BATAS_TOLAK, putusan: PetaPutus
     for (const k of semua.filter((satu) => satu.alasan)) {
         if (!isian.some(([nama]) => nama === `rejection_reasons[sales_order][${k.id}]`)) throw new GalatDome(`Pilihan alasan tolak ${k.so} tidak ada di layar; tata letak Dome berubah.`);
     }
-    return { isian, setuju: semua.filter((k) => !k.alasan), tolak: semua.filter((k) => k.alasan), tahan, diputus };
+    return { isian, setuju: semua.filter((k) => !k.alasan), tolak: semua.filter((k) => k.alasan), tahan, tahanDiputus, diputus };
 }
 
 // ---------- 4. Buat load plan: semua SO, satu LP ----------
@@ -451,9 +461,11 @@ class GalatMacet extends GalatDome {}
  * `boleh` putaran berikutnya sebagai macet.
  */
 export async function prosesDome(opsi: { semua: boolean; kering?: boolean; slot?: string | null; boleh?: () => Promise<boolean>;
-    penanda?: (langkah: string | null) => Promise<void>; putusan?: PetaPutusan } & OpsiDome): Promise<HasilProses> {
+    penanda?: (langkah: string | null) => Promise<void>; putusan?: PetaPutusan | (() => Promise<PetaPutusan>) } & OpsiDome): Promise<HasilProses> {
     const kering = Boolean(opsi.kering);
-    const putusan = opsi.putusan ?? new Map<string, Keputusan>();
+    // Keputusan dibaca DI DALAM antrean sesi, tepat sebelum layar kredit/approve disusun: Urungkan yang ditekan selama putaran menunggu
+    // giliran tetap dihormati (temuan tinjauan 3 Des).
+    const bacaPutusanKini = async (): Promise<PetaPutusan> => typeof opsi.putusan === "function" ? opsi.putusan() : opsi.putusan ?? new Map();
     const hasil: HasilProses = { waktu: new Date().toISOString(), slot: opsi.slot ?? null, semua: opsi.semua, kering, langkah: [], tahan: [], diputus: [] };
     const berhenti: string[] = [];
     let langkahKini = "";
@@ -510,8 +522,9 @@ export async function prosesDome(opsi: { semua: boolean; kering?: boolean; slot?
             const KREDIT = "/accountsApproval/creditCheckView?company_principal=1_1&filter_option=-1&sales_representative=-1&Refresh=Refresh";
             await langkah("kredit", "Cek kredit", async (catat) => {
                 const { form } = await bacaForm(KREDIT, "creditCheckUpdate");
-                const { isian, lanjut, batal, tahan } = isiKredit(form, putusan);
-                hasil.tahan!.push(...tahan);
+                const { isian, lanjut, batal, tahan } = isiKredit(form, await bacaPutusanKini());
+                // Uji kering tidak mengerjakan keputusan: SO yang sudah diputus tetap di daftar ditahan (status "menunggu robot").
+                hasil.tahan!.push(...tahan, ...(kering ? [...lanjut, ...batal] : []));
                 if (tahan.length) catat.catatan = `${tahan.length} SO ditahan menunggu jawaban sales (masalah kredit)`;
                 if (!lanjut.length && !batal.length) return;
                 catat.dokumen = lanjut.map((s) => s.so);
@@ -534,8 +547,8 @@ export async function prosesDome(opsi: { semua: boolean; kering?: boolean; slot?
             const APPROVE = "/administrationSales/soApprove?company_principal=1_1&sales_representative=-1&transaction_type=-1&retailer_status=&refresh=Refresh";
             await langkah("approve", "Approve SO", async (catat) => {
                 const { form } = await bacaForm(APPROVE, "approveSO");
-                const { isian, setuju, tolak, tahan, diputus } = isiApprove(form, BATAS_TOLAK, putusan);
-                hasil.tahan!.push(...tahan);
+                const { isian, setuju, tolak, tahan, tahanDiputus, diputus } = isiApprove(form, BATAS_TOLAK, await bacaPutusanKini());
+                hasil.tahan!.push(...tahan, ...(kering ? tahanDiputus : []));
                 if (tahan.length) catat.catatan = `${tahan.length} SO ditahan menunggu jawaban sales (barang kurang/kosong)`;
                 if (!setuju.length && !tolak.length) return;
                 catat.dokumen = setuju.map((k) => k.so);
@@ -594,10 +607,10 @@ export const JAM_BAWAAN = ["10:30", "13:30", "17:00", "20:00"];
 type Atur = { aktif: boolean; jam: string[]; oleh: string; diperbarui: string; slotSelesai?: string; macet?: { waktu: string; pesan: string } };
 
 const bacaJson = async <T>(nama: string): Promise<T | null> => JSON.parse(await readFile(path.join(dir(), nama), "utf8").catch(() => "null"));
-async function tulisJson(nama: string, isi: unknown) {
+async function tulisJson(nama: string, isi: unknown, mode?: number) {
     await mkdir(dir(), { recursive: true });
     const sementara = path.join(dir(), `${nama}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`); // unik: dua penulis tidak saling rebut
-    await writeFile(sementara, JSON.stringify(isi));
+    await writeFile(sementara, JSON.stringify(isi), mode ? { mode } : undefined);
     await rename(sementara, path.join(dir(), nama));
 }
 const bacaAtur = async (): Promise<Atur> => (await bacaJson<Atur>("proses.json")) ?? { aktif: false, jam: JAM_BAWAAN, oleh: "", diperbarui: "" };
@@ -638,6 +651,18 @@ async function simpanTahanan(baru: Tahanan[]) {
     await tulisJson("tertahan.json", { waktu: kini, daftar: baru.map((t) => ({ ...t, sejak: lama.get(kunciTahan(t.jenis, t.soId)) ?? kini })) });
 }
 
+/** Keputusan yang SO-nya tidak pernah tampil lagi dibuang sesudah 2 hari (dicatat dikerjakan:false). */
+const KEPUTUSAN_KEDALUWARSA = 48 * 3_600_000;
+const berkasPutusan = (k: Pick<Keputusan, "jenis" | "soId">) => path.join(dir(), "keputusan", `${k.jenis}-${k.soId}.json`);
+
+/** Hapus berkas keputusan HANYA bila isinya masih keputusan `k` itu (waktu + aksi sama); diputus ulang sementara = dibiarkan. */
+async function hapusPutusanBila(k: Keputusan) {
+    const kini = await readFile(berkasPutusan(k), "utf8").then((isi) => JSON.parse(isi) as Keputusan).catch(() => null);
+    if (!kini || kini.waktu !== k.waktu || kini.aksi !== k.aksi) return false;
+    await rm(berkasPutusan(k), { force: true });
+    return true;
+}
+
 /** Keputusan yang menunggu dikerjakan robot: satu berkas per SO (data/dome-robot/keputusan/<jenis>-<soId>.json), tanpa saling timpa. */
 async function bacaPutusan(): Promise<Keputusan[]> {
     const folder = path.join(dir(), "keputusan");
@@ -653,14 +678,15 @@ async function bacaPutusan(): Promise<Keputusan[]> {
  */
 export async function putuskanTahanan(minta: { soId: string; jenis: string; aksi: string }, oleh: string) {
     if (!/^\d+$/.test(minta.soId) || (minta.jenis !== "kredit" && minta.jenis !== "stok")) throw new GalatDome("SO atau jenis tahanan tidak sah", 400);
-    const berkas = path.join(dir(), "keputusan", `${minta.jenis}-${minta.soId}.json`);
+    const berkas = berkasPutusan({ jenis: minta.jenis, soId: minta.soId });
     if (minta.aksi === "urung") { await rm(berkas, { force: true }); return; }
     if (minta.aksi !== "lanjut" && minta.aksi !== "batal") throw new GalatDome("Pilih Lanjutkan atau Batalkan", 400);
     const t = ((await bacaJson<{ daftar: Tahanan[] }>("tertahan.json"))?.daftar ?? []).find((satu) => satu.soId === minta.soId && satu.jenis === minta.jenis);
     if (!t) throw new GalatDome("SO ini tidak ada lagi di daftar ditahan (sudah diproses atau dibaca ulang). Muat ulang halaman.", 409);
     await mkdir(path.dirname(berkas), { recursive: true });
     const sementara = `${berkas}.${process.pid}.${Date.now()}.tmp`;
-    await writeFile(sementara, JSON.stringify({ soId: t.soId, so: t.so, jenis: t.jenis, aksi: minta.aksi, oleh, waktu: new Date().toISOString() } satisfies Keputusan));
+    await writeFile(sementara, JSON.stringify({ soId: t.soId, so: t.so, jenis: t.jenis, aksi: minta.aksi, oleh, waktu: new Date().toISOString(),
+        toko: t.toko, sales: t.sales, nilai: t.nilai } satisfies Keputusan));
     await rename(sementara, berkas);
 }
 
@@ -675,7 +701,7 @@ export async function simpanHpSales(sales: string, hp: string, normal: (hp: stri
         if (!sah) throw new GalatDome("No HP ditulis 08… (10–14 angka)", 400);
         peta[nama] = sah;
     }
-    await tulisJson("sales-hp.json", peta);
+    await tulisJson("sales-hp.json", peta, 0o600); // data pribadi: hanya pemilik berkas
 }
 
 /**
@@ -751,8 +777,13 @@ export async function putaranProsesDome(opsi: { paksa?: boolean; kering?: boolea
     }
     if (!opsi.paksa && !opsi.kering && !atur.aktif) return null;
     const slot = opsi.paksa || opsi.kering ? null : slotJatuhTempo(atur.jam, new Date(), atur.slotSelesai);
-    const dibaca = await bacaPutusan();
-    const hasil = await prosesDome({ ...opsi, semua: Boolean(opsi.paksa || opsi.kering || slot), slot, putusan: new Map(dibaca.map((k) => [kunciTahan(k.jenis, k.soId), k])),
+    const dipakai = new Map<string, Keputusan>(); // keputusan terakhir yang dibaca robot per SO (untuk menghapus yang tepat itu saja)
+    const putusan = async () => {
+        const kini = new Map((await bacaPutusan()).map((k) => [kunciTahan(k.jenis, k.soId), k]));
+        for (const [kunci, k] of kini) dipakai.set(kunci, k);
+        return kini;
+    };
+    const hasil = await prosesDome({ ...opsi, semua: Boolean(opsi.paksa || opsi.kering || slot), slot, putusan,
         ...(opsi.kering ? {} : { boleh: () => bolehLanjut(Boolean(opsi.paksa)), penanda: pasangPenanda }) });
     // Daftar SO ditahan hanya diganti bila kedua layarnya (Cek kredit, Approve) terbaca utuh pada putaran ini.
     const terbaca = ["kredit", "approve"].every((kode) => hasil.langkah.some((satu) => satu.kode === kode && !satu.galat));
@@ -763,13 +794,18 @@ export async function putaranProsesDome(opsi: { paksa?: boolean; kering?: boolea
         else if (slot && [...AWAL].every((kode) => hasil.langkah.some((satu) => satu.kode === kode && !satu.galat))) kini.slotSelesai = slot;
         if (hasil.macet || slot) await tulisJson("proses.json", kini);
         if (hasil.macet) await pasangPenanda(null);
-        // Keputusan yang dibaca di awal putaran selesai bila kedua layar terbaca tanpa galat: yang SO-nya tampil sudah dikerjakan
-        // (terbukti hilang), yang tidak tampil lagi = sudah diurus di luar robot. Gagal/macet = disimpan untuk putaran berikutnya.
-        if (terbaca && !hasil.macet) {
-            for (const k of dibaca) await rm(path.join(dir(), "keputusan", `${k.jenis}-${k.soId}.json`), { force: true });
-            if (dibaca.length) await appendFile(path.join(dir(), "keputusan-riwayat.jsonl"), dibaca.map((k) => `${JSON.stringify({ ...k,
-                selesai: hasil.waktu, dikerjakan: (hasil.diputus ?? []).includes(kunciTahan(k.jenis, k.soId)) })}\n`).join(""));
+        // Keputusan selesai HANYA bila dikerjakan dan terbukti di layar (`diputus`), dan berkasnya masih keputusan yang sama yang dipakai
+        // (admin bisa memutus ulang selama putaran berjalan). Yang SO-nya tidak tampil lagi TIDAK dihapus di sini — layar yang "kosong"
+        // karena tata letak berubah tidak boleh membuang jawaban admin; keputusan basi kedaluwarsa sesudah KEPUTUSAN_KEDALUWARSA.
+        const selesai: (Keputusan & { selesai: string; dikerjakan: boolean })[] = [];
+        for (const kunci of hasil.diputus ?? []) {
+            const k = dipakai.get(kunci);
+            if (k && await hapusPutusanBila(k)) selesai.push({ ...k, selesai: hasil.waktu, dikerjakan: true });
         }
+        for (const k of await bacaPutusan()) {
+            if (Date.parse(hasil.waktu) - Date.parse(k.waktu) > KEPUTUSAN_KEDALUWARSA && await hapusPutusanBila(k)) selesai.push({ ...k, selesai: hasil.waktu, dikerjakan: false });
+        }
+        if (selesai.length) await appendFile(path.join(dir(), "keputusan-riwayat.jsonl"), selesai.map((k) => `${JSON.stringify(k)}\n`).join(""));
     }
     // Putaran gudang tanpa pekerjaan tidak dicatat (±80 putaran/hari); yang bekerja, gagal, terjadwal, atau dari layar dicatat.
     if (hasil.semua || hasil.berhenti || hasil.langkah.some((satu) => satu.dokumen.length)) {

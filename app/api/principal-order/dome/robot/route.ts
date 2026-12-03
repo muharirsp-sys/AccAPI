@@ -38,9 +38,13 @@ async function gateOf(perlu: "order.view" | "order.create" | typeof ROBOT) {
  * dan (pemegang order.robot_dome saja) No HP + tautan wa.me berisi pesan siap kirim.
  */
 async function kelompokDitahan(proses: Awaited<ReturnType<typeof bacaProses>>, bolehRobot: boolean) {
-    const daftar = proses.tahanan.daftar;
-    const nama = await namaBarangHeinz([...new Set(daftar.flatMap((t) => (t.kurang ?? []).map((k) => k.sku)))]).catch(() => new Map<string, string>());
     const putusan = new Map(proses.putusan.map((k) => [kunciTahan(k.jenis, k.soId), k]));
+    // Keputusan yang SO-nya sudah tidak di daftar ditahan terakhir (mis. dibaca ulang sesudah diputus) tetap tampil "menunggu robot"
+    // dari potret saat diputus, sampai robot mengerjakannya atau kedaluwarsa.
+    const ada = new Set(proses.tahanan.daftar.map((t) => kunciTahan(t.jenis, t.soId)));
+    const daftar: Tahanan[] = [...proses.tahanan.daftar, ...proses.putusan.filter((k) => !ada.has(kunciTahan(k.jenis, k.soId)))
+        .map((k) => ({ soId: k.soId, so: k.so, jenis: k.jenis, toko: k.toko ?? "", sales: k.sales ?? "", nilai: k.nilai ?? 0, rincian: ["(sudah diputus; menunggu robot)"] }))];
+    const nama = await namaBarangHeinz([...new Set(daftar.flatMap((t) => (t.kurang ?? []).map((k) => k.sku)))]).catch(() => new Map<string, string>());
     const perSales = new Map<string, Tahanan[]>();
     for (const t of daftar) perSales.set(t.sales, [...(perSales.get(t.sales) ?? []), { ...t, kurang: t.kurang?.map((k) => ({ ...k, nama: nama.get(k.sku) })) }]);
     return [...perSales].sort(([a], [b]) => a.localeCompare(b)).map(([sales, isi]) => {
