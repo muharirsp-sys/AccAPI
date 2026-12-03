@@ -399,26 +399,34 @@ UI: API Wrapper page (/api-wrapper)
   Klien: lib/apiFetcher.ts classifyWriteError — 4xx + sent:false = rejected (tidak terkirim), bukan TIDAK PASTI; Konsol berhenti
   di tahap yang ditolak dan menampilkan pesan server.
 
-DOME (DMS Heinz, dome651.sites.lcalink.com) — ROBOT HEINZ MODE BACA (jalur penuh: docs/ROBOT_HEINZ_DOME.md):
-  Semua request lewat lib/dome651 bacaDome(): GET ke daftar halaman BACA saja; alamat lain (confirmPickList yang menulis lewat GET,
-     approveSO, allocateSO, creditCheckUpdate, pickReleaseLP, despatchLP, invoiceExport) ditolak sebelum request.
-  Dua lapis login: Basic Auth pintu server + form sfGuard POST /login (satu-satunya POST, di dalam bacaDome) -> cookie dome651_session
-     di memori proses.
+DOME (DMS Heinz, dome651.sites.lcalink.com) — ROBOT HEINZ (jalur penuh: docs/ROBOT_HEINZ_DOME.md):
+  Baca lewat lib/dome651 bacaDome(): GET ke daftar halaman BACA saja (+ satu POST baca: Refresh layar load plan); alamat tulis
+     ditolak sebelum request. Tulis HANYA lewat tulisDome() (daftar TULIS sendiri, sesi yang sudah dibuka, tidak login ulang).
+     laluKeluar() menggilirkan semua sesi Dome di proses (satu sesi per user) lalu GET /logout.
+  Dua lapis login: Basic Auth pintu server + form sfGuard POST /login (di dalam bacaDome) -> cookie dome651_session di memori proses.
+  ROBOT DOME (3 Des 2026, owner "Pastikan bisa jalan ya"): cron /api/cron/dome-pantau (urutan proses -> faktur -> pantau) | layar
+     Robot Heinz › Kerjakan Dome POST /api/principal-order/dome/robot {aksi:"proses-atur"|"proses-jalankan", kering?} (order.create)
+     -> lib/dome651-proses putaranProsesDome(): saklar + jam di data/dome-robot/proses.json (bawaan mati; 10:30/13:30/17:00/20:00
+     WITA) -> prosesDome(): [jam penuh] 1 kredit isiKredit (Setujui Semua) -> 2 alokasi isiAlokasi (Auto Allocate FIFO) -> 3 approve
+     isiApprove (Value < Rp75.000 tolak 906, 0 = 907) -> 4 load plan isiLoadPlan (semua SO, satu LP) -> [tiap putaran] 5 pick list
+     (type 8, konsolidasi) -> 6 pick slip -> 7 pick list (invoice terbit) -> 8 despatch; gudang hanya baris prinsipal Heinz, satu
+     dokumen per simpanan. Tiap simpanan dibuktikan dengan membaca ulang layar (dokumen hilang), selain itu putaran berhenti +
+     galat. -> data/dome-robot/proses-terakhir.json + proses-riwayat.jsonl -> layar.
   Akun: /principal-order/robot-heinz -> POST /api/principal-order/dome/robot {aksi:"akun"} (order.create) -> simpanAkunDome(): uji
      GET /home harus memuat tautan logout, lalu data/dome-robot/akun.json (password AES-256-GCM, kunci = enkripsi token Accurate); cadangan env DOME651_USER/PASS.
   Pantau: cron VPS /api/cron/dome-pantau (CRON_SECRET; saklar DOME_ROBOT=mati) | POST {aksi:"baca"} -> pantauDome(): 8 layar
-     (kredit, alokasi, approve, load plan, pick list, pick slip, konfirmasi pick list, despatch) -> jumlah menunggu ->
+     (kredit, alokasi, approve, load plan, pick list, pick slip, konfirmasi pick list, despatch) -> jumlah dokumen unik menunggu ->
      data/dome-robot/terakhir.json + riwayat.jsonl + contoh/<langkah>_<waktu>.html (maks 3, saat ada antrean). GET (order.view) = layar.
   GET /api/principal-order/dome?dari=&sampai= (order.view) -> tarikLaporan(SLS0026, semua halaman reportListAjaxPager, jumlah baris
      wajib = total_records) -> ringkasSo() -> JSON per SO.
   lib/heinz-dome-invoice: baris ekspor DDIF_HH_CSV -> baris faktur Accurate (aturan Power Query Heinz.xlsx; 137/137 baris cocok
      30 Nov 2026), dipanggil lib/heinz-faktur.
-  Robot baca tidak menulis ke Dome, DB, maupun Accurate.
+  Pantau dan laporan tidak menulis ke Dome, DB, maupun Accurate.
   ROBOT FAKTUR HEINZ (owner 1 Des 2026: "user cuma login, robot yang kerjakan semuanya sampai masuk ke accurate, kembalikan error
-     seperti kino"): cron /api/cron/dome-pantau (sesudah pantauDome) | layar Robot Heinz "Jalankan sekarang" / "Kirim 1 faktur (uji)"
+     seperti kino"): cron /api/cron/dome-pantau (sesudah robot Dome) | layar Robot Heinz "Jalankan sekarang" / "Kirim 1 faktur (uji)"
      -> lib/heinz-robot putaranFakturHeinz(): sesi Accurate akun robot (data/heinz/akun-accurate.json, dihubungkan dari layar oleh
      pemilik sesi; database = ACCURATE_INVOICE_DB_ID; cekSesiBacaSaja) DIPERIKSA DULU -> lib/dome651 eksporInvoiceDome (POST
-     invoiceExport DDIF_HH_CSV, tanggal invoice MULAI_ROBOT 2026-12-01..hari ini (Dome hanya memberi yang belum diekspor); satu-satunya tulis Dome; Dome
+     invoiceExport DDIF_HH_CSV, tanggal invoice MULAI_ROBOT 2026-12-01..hari ini (Dome hanya memberi yang belum diekspor); Dome
      menandai invoice) -> zip disimpan data/heinz/ekspor/ -> tiap zip diolah ulang sampai semua invoice-nya di antrean (lalu ke ekspor/selesai/): lib/heinz-faktur susunFakturHeinz
      (pemetaan data/heinz/peta.json dari Heinz.xlsx admin yang diunggah di layar; gagal tertutup per invoice: mapping, jumlah baris,
      CS/SD, konversi satuan, gross × diskon × 1,11 = net Dome) -> lewati yang sudah di invoice_outbox (kunci HEINZ:<nomor invoice IN-…>) / pernah

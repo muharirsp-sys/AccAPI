@@ -1,18 +1,19 @@
 "use client";
 /*
- * Tujuan: Layar Robot Heinz (mode baca). Dua pekerjaan, satu fokus per keadaan: sebelum akun Dome ada, layar = form
- *   menghubungkan akun; sesudahnya, layar = antrean Dome per langkah (fokus), riwayat putaran, dan akun satu baris.
- *   Robot belum menekan apa pun di Dome (docs/ROBOT_HEINZ_DOME.md). Audit anti-slop 001 (30 Nov 2026) no. 1–12.
+ * Tujuan: Layar Robot Heinz. Dua pekerjaan, satu fokus per keadaan: sebelum akun Dome ada, layar = form menghubungkan akun;
+ *   sesudahnya, layar = ProsesDome (robot mengerjakan kredit -> despatch, docs/ROBOT_HEINZ_DOME.md), antrean Dome per langkah,
+ *   riwayat putaran pantau, dan akun satu baris. Audit anti-slop 001 (30 Nov 2026) no. 1–12.
  *   Di bawahnya: FakturHeinz (Ekspor invoice Dome -> Antrean Faktur).
  * Caller: app/(dashboard)/principal-order/robot-heinz/page.tsx.
- * Dependensi: /api/principal-order/dome/robot, components/fiori, ./FakturHeinz.
- * Main Functions: RobotHeinz. Side Effects: POST akun (uji login Dome) dan POST baca (satu putaran pantau).
+ * Dependensi: /api/principal-order/dome/robot, components/fiori, ./ProsesDome, ./FakturHeinz.
+ * Main Functions: RobotHeinz. Side Effects: POST akun (uji login Dome), POST baca (satu putaran pantau); tombol ProsesDome.
  */
 import { useState } from "react";
 import { KeyRound, RefreshCw } from "lucide-react";
 import { Button, EmptyState, ErrorState, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, Skeleton, StatusBadge } from "@/components/fiori/core";
 import { FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import FakturHeinz from "./FakturHeinz";
+import ProsesDome, { type DataProses } from "./ProsesDome";
 
 type Langkah = { kode: string; judul: string; menunggu?: number | null; contoh?: string; galat?: string };
 type Riwayat = Record<string, string | number | null> & { waktu: string; berhenti?: string };
@@ -22,6 +23,7 @@ type Data = {
     riwayat: Riwayat[];
     contoh: string[];
     langkah: Array<{ kode: string; judul: string }>;
+    proses: DataProses;
 };
 
 const API = "/api/principal-order/dome/robot";
@@ -165,6 +167,7 @@ export default function RobotHeinz({ bolehUbah, bolehAntre }: { bolehUbah: boole
                     </MessageStrip>
                 )}
                 {galatBaca && <MessageStrip tone="neg" title="Antrean belum terbaca." onClose={() => setGalatBaca(null)}>{galatBaca}</MessageStrip>}
+                <ProsesDome data={d.proses} bolehUbah={bolehUbah} onBerubah={muatUlang} />
                 <ResponsiveTable<Langkah>
                     title={d.terakhir ? `Antrean Dome · dibaca ${jam(d.terakhir.waktu)}` : "Antrean Dome"}
                     status={data.status} error={data.error} onRetry={muatUlang}
@@ -209,14 +212,14 @@ export default function RobotHeinz({ bolehUbah, bolehAntre }: { bolehUbah: boole
                 <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Penjualan</span></li><li><span aria-current="page">Robot Heinz</span></li></ol></nav>
                 <div className="fi-page-bar">
                     <h1>Robot Heinz</h1>
-                    <StatusBadge tone="info">Mode baca</StatusBadge>
+                    <StatusBadge tone={d?.proses.atur.aktif ? "pos" : "info"}>{d?.proses.atur.aktif ? "Robot Dome aktif" : "Mode baca"}</StatusBadge>
                     <span className="fi-spacer" />
                     {bolehUbah && d?.akun && (
                         <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={membaca} disabledReason={membaca ? "Sedang membaca Dome" : undefined}
                             onClick={() => void bacaSekarang()}>Baca sekarang</Button>
                     )}
                 </div>
-                <p>Membaca antrean Dome dari cek kredit sampai despatch (mode baca: robot belum menekan apa pun di Dome), dan menyiapkan faktur Accurate dari Ekspor invoice Dome lewat Antrean Faktur.</p>
+                <p>Robot mengerjakan Dome dari cek kredit sampai despatch, lalu mengirim invoice-nya ke Accurate lewat Antrean Faktur. Pengguna cukup login; galat tampil di sini.</p>
             </header>
             {isi()}
             <FakturHeinz bolehAntre={bolehAntre} />
