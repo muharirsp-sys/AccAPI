@@ -1876,11 +1876,12 @@ UI /laporan-harian bagian "Laporan Enigma" (KirimPrincipal.tsx kode "enigma") ->
 
 Laporan Unitama Sari Mas — lapdis (portal lapdis.unitamasarimas.com "Backoffice USM", 3 Des 2026; pengganti Excel admin + unggah tangan):
 ```
-Penjadwal Tugas Windows laptop owner "AccAPI\Lapdis Unitama" 07.00/09.00/11.00 WITA -> scripts/robot-lapdis/unitama.mjs --kirim
+Penjadwal Tugas Windows laptop owner "AccAPI\Lapdis Unitama" 19.30/20.30/21.30 WITA (owner 3 Des 2026: malam seperti ABCPI/Marketama) -> scripts/robot-lapdis/unitama.mjs --kirim
   (dipasang di %LOCALAPPDATA%\accapi-robot\lapdis; config.json {server, tokenRobot, lapdis{email,password}, sertifikat{windows}})
   — unggah WAJIB sertifikat klien TLS (CA "USM Distributor Client CA") yang terpasang di Windows laptop owner (Personal, kunci tidak
     bisa diekspor): permintaan lapdis lewat curl.exe Windows (Schannel) --cert "CurrentUser\MY\<thumbprint>", tanpa sandi .p12;
-    server menyusun data dan laptop mengunggah. Tanggal laporan = kemarin WITA; closing akhir bulan DITAHAN (email admin,
+    server menyusun data dan laptop mengunggah. Tanggal laporan = hari ini WITA (putaran sebelum 19.00 = kejaran
+    laptop mati semalam -> kemarin); closing akhir bulan DITAHAN (email admin,
     kirim manual: unitama.mjs --kirim --paksa --tanggal YYYY-MM-DD); tanggal yang sudah terkirim dilewati (status/<tanggal>.json).
   -> GET /api/laporan-harian/unitama?tanggal= (Bearer tokenRobot data/unitama/config.json) -> Excel + X-Unitama-Baris/Dpp/Galat
   -> lapdis: GET /login (csrf + cookie Laravel) -> POST /login (ajax) -> POST /admin/laporan/check-headers (multipart file+_token;
