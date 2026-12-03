@@ -106,6 +106,28 @@ Kerjakan Dome, cron `dome-pantau` (urutan: proses → faktur → pantau).
   ternyata kosong, robot melewatinya dengan catatan "Tidak disentuh" — terlihat di uji pertama.
 - Peralihan: begitu diaktifkan, admin berhenti memproses Dome **dan** mengekspor/mengimpor Heinz manual.
 
+### SO ditahan menunggu jawaban sales (owner 3 Des 2026)
+
+"Kalau yang tidak ada masalah kredit dan alokasi, itu langsung bisa diproses, namun kalau yang ada, tetap harus di capture ke sales
+dulu dan pada saat alokasi, jika ada stoknya 0, harus diinfo juga ke sales." Pilihan owner: SO kredit DITAHAN sampai sales menjawab;
+SO barang kurang/kosong JUGA ditahan; sales Heinz belum punya akun aplikasi, jadi capture dikirim lewat tombol WA di layar Robot
+Heinz dan ADMIN menekan Lanjutkan / Batalkan sesudah sales membalas; No HP sales diisi di layar itu.
+
+- Langkah 1–3 jalan TIAP putaran saat aktif (SO tanpa masalah langsung diproses, keputusan dikerjakan ≤ 10 menit); load plan tetap
+  di jam putaran penuh.
+- **Kredit**: semua SO di layar Cek kredit = bermasalah kredit (Dome hanya menampilkan yang lewat batas/terlambat) -> Biarkan +
+  masuk `data/dome-robot/tertahan.json` dengan toko, sales (nama di Dome), nilai, batas kredit, piutang, terlambat, saldo. Lanjutkan =
+  setujui (JS layar persis seperti Setujui Semua untuk SO itu saja); Batalkan = tolak 803 (Outstanding Invoice).
+- **Barang kurang**: Alokasi tetap Auto Allocate semua (stok dibagi FIFO); SO yang di layar Approve punya kolom "Kurang" (tooltip
+  SKU/Asli/Order/Confirm) -> Biarkan + masuk daftar dengan barang yang kurang (SKU principal -> nama lewat Heinz.xlsx + master
+  barang). Lanjutkan = aturan biasa (tetap ditolak bila < Rp75.000); Batalkan = tolak 907 (Out of stock).
+- Keputusan = satu berkas per SO `data/dome-robot/keputusan/<kredit|stok>-<soId>.json` (siapa, kapan). Hanya SO yang ada di daftar
+  ditahan terakhir yang bisa diputus; Urungkan selama belum dikerjakan. Sesudah putaran yang membaca kedua layar tanpa galat, keputusan
+  yang dibaca di awal dihapus (dikerjakan, atau SO-nya sudah tidak tampil) dan dicatat di `keputusan-riwayat.jsonl`.
+- Pesan WA per sales: daftar SO ditahan yang belum diputus + rincian, minta balasan LANJUT/BATAL per nomor SO (`pesanWaSales`).
+  No HP + tautan WA hanya untuk pemegang `order.robot_dome`.
+- Nomor SO Dome bisa tanpa akhiran ("SO-240559", ditemukan uji 3 Des) — semua pengenal memakai `NO_SO`.
+
 ## Mode baca (terpasang)
 
 - Akun robot diisi admin di **Penjualan › Robot Heinz** (`/principal-order/robot-heinz`): user/password Dome + (opsional) user/password

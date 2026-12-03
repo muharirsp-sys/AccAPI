@@ -6,28 +6,36 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { aturProses, bacaProses, formatUang, isiAlokasi, isiApprove, isiKredit, isiLoadPlan, isianForm, prosesDome, putaranBerikut, putaranProsesDome, slotJatuhTempo } from "./dome651-proses.ts";
+import { aturProses, bacaProses, formatUang, isiAlokasi, isiApprove, isiKredit, isiLoadPlan, isianForm, pesanWaSales, prosesDome, putaranBerikut, putaranProsesDome, putuskanTahanan, simpanHpSales, slotJatuhTempo } from "./dome651-proses.ts";
 
 const peta = (isian: [string, string][]) => Object.fromEntries(isian);
 
 // ---------- pembentuk layar ----------
-type So = { id: number; so: string; idx: string; nilai: number; alokasi?: boolean };
+/** `kurang` = SO punya barang kurang/kosong (kolom "Kurang" layar Approve). */
+type So = { id: number; so: string; idx: string; nilai: number; alokasi?: boolean; kurang?: boolean };
 const rupiah = (n: number) => n.toLocaleString("en-US");
 
+/** Bentuk baris layar Cek kredit 1 Des 2026: tr `<n>_first` (toko, SO, sales, nilai, radio), baris alasan tolak, tr `<toko>_second` (kredit). */
 const layarKredit = (daftar: So[]) => `<form name="form" method="post" id="credit_check_list" action="/dome651.php/accountsApproval/creditCheckUpdate"><table>
-${daftar.map((s) => { const lc = s.idx.split("-")[0]; return `<tr><td>${s.so}</td>
+<thead><tr><th>No.</th><th>Retailer/Outlet</th><th>Sales Order</th><th>Sales representatif</th></tr></thead><tbody id="table_list">
+${daftar.map((s, n) => { const lc = s.idx.split("-")[0]; return `<tr id="${n + 1}_first" class="dataRowOdd"> <td>${n + 1}</td> <td>TOKO ${s.id}_C-T${s.id} (<a href="/dome651.php/maintenanceRetailer/retailerView/id/9">A${s.id}</a>)</td> <div class="so_list"> <td>SUPER</td> <td>PT Heinz ABC Indonesia</td>
+<td><div id="so_number_${s.idx}"><a href="/dome651.php/administrationSales/soView/id/${s.id}">${s.so}</a></div></td> <td>SALES ${s.id}_M-S${s.id}</td> <td>03.12.2026</td> <td> <span id="so_list_${s.idx}_amount">${rupiah(s.nilai)}</span></td>
 <td><input type="radio" class="approve" name="credit_check_${s.idx}" id="credit_check_${s.idx}_approve" value="approve" /></td>
 <td><input type="radio" class="reject" name="credit_check_${s.idx}" value="reject" /></td>
 <td><input type="radio" class="nothing" name="credit_check_${s.idx}" value="nothing" checked="checked" /></td></tr>
-<tr style="display:none"><td><select name="rejection_reasons[sales_order][${s.id}]" disabled="disabled"><option value="4">901</option></select></td></tr>
-<tr><td><input type="hidden" id="so_amount_${s.idx}" name="so_amount_${s.idx}" value="${rupiah(s.nilai)}">
+<tr class="dataRowOdd" style="display: none;"><td colspan="100%"><select name="rejection_reasons[sales_order][${s.id}]" disabled="disabled"><option value="3">803 (Outstanding Invoice)</option><option value="11">908 (AR Issue)</option></select></td></tr>
+<input type="hidden" id="so_amount_${s.idx}" name="so_amount_${s.idx}" value="${rupiah(s.nilai)}">
 <input type="hidden" id="${s.idx}_line_receivables" name="${s.idx}_line_receivables" value="0.00">
 <input type="hidden" name="sales_orders[${s.idx}]" value="${s.id}">
+<tr id="${lc}_second" class="dataRowOdd"><td colspan="9"><fieldset><span id="${lc}_credit_limit"> 2,000,000 </span>&nbsp;<span id="${lc}_overdue_amount"> 300,000&nbsp;&nbsp; </span>
+<span id="${lc}_receivables"> 1,500,000 </span><span id="${lc}_credit_balance"> 500,000 </span></fieldset>
 <input type="hidden" id="${lc}_retailer_receivables_sum" name="${lc}_retailer_receivables_sum" value="0">
 <input type="hidden" id="${lc}_retailer_discretionary_credit_balance" name="${lc}_retailer_discretionary_credit_balance" value="-1,000">
-<input type="hidden" id="${lc}_sell_precision" value="0">
-<span id="${lc}_credit_limit"> 2,000,000 </span>&nbsp;<span id="${lc}_receivables"> 1,500,000 </span></td></tr>`; }).join("\n")}
-</table><input type="submit" name="process" value="Proses" /></form>`;
+<input type="hidden" id="${lc}_sell_precision" value="0"></td></tr>`; }).join("\n")}
+</tbody></table><input type="submit" name="process" value="Proses" /></form>`;
+const putus = (aksi: "lanjut" | "batal", jenis: "kredit" | "stok", ...id: number[]) =>
+    id.map((satu) => [`${jenis}:${satu}`, { soId: String(satu), so: `SO-${satu}-HH`, jenis, aksi, oleh: "uji", waktu: "" }] as const);
+const peta2 = (...isi: ReturnType<typeof putus>[]) => new Map(isi.flat());
 
 const UOM = `<span id="unit_of_measurement_raw_quantities" class="hide">{"7":[{"2":1},{"1":12}]}</span>`;
 const barisAlokasi = (line: number, so: string, pesan: number) => `<tr><td> ${so} <input type="hidden" name="sales_order_items[${line}][product_id]" id="sales_order_items_${line}_product_id" value="11" />
@@ -48,7 +56,7 @@ const layarApprove = (daftar: So[]) => `<form method="post" action="/dome651.php
 <table><tr><th>No.</th><th>Perusahaan</th><th>Prinsipal</th><th>SO #</th><th>Sales representative</th><th>Tanggal SO Tgl delivery</th><th>Retailer/Outlet</th><th>Updated</th><th>Value</th><th>Alasan</th></tr>
 ${daftar.map((s, n) => `<tr class="dataRow${n % 2 ? "Odd" : "Even"}"><td>${n + 1}</td><td>SUPER</td><td>PT Heinz ABC Indonesia</td><td><a href="/dome651.php/administrationSales/soView/id/${s.id}">${s.so}</a></td><td>LILIS</td><td>03.12.2026<br>03.12.2026</td>
 <td><div class="ToolText"><table class="hide"><tr><td>JL. CONTOH 1</td></tr></table> TOKO ${n}</div></td><td align="center">0</td><td align="right">${rupiah(s.nilai)} </td><td align="center">Active</td>
-<td><div class="ToolText"><table class="hide"><thead><tr><th>SKU</th><th>Asli</th><th>Order</th><th>Confirm</th></tr></thead><tbody><tr><td>1</td><td>2</td><td>2</td><td>0</td></tr></tbody></table> X</div></td>
+<td align="center">${s.kurang ? `<div class="ToolText"><table class="hide"><thead><tr><th>SKU</th><th>Asli</th><th>Order</th><th>Confirm</th></tr></thead><tbody><tr><td>612159</td><td>2</td><td>2</td><td>0</td></tr><tr><td>150350</td><td>3</td><td>3</td><td>1</td></tr></tbody></table> X</div>` : " "}</td>
 <td><input type="radio" name="sales_orders[${s.id}]" id="sales_orders_${s.id}_approve" value="approve" class="approve" /></td>
 <td><input type="radio" name="sales_orders[${s.id}]" id="sales_orders_${s.id}_reject" value="reject" class="reject" /></td>
 <td><input type="radio" name="sales_orders[${s.id}]" id="sales_orders_${s.id}_do_nothing" value="do_nothing" class="nothing" checked="checked" /></td></tr>
@@ -98,13 +106,33 @@ test("isianForm: urutan DOM, radio/centang/select menurut aturan, disabled & tan
     assert.throws(() => isianForm(form, { tombol: "simpan", pilih: (n) => n === "s" ? "zz" : undefined }), /Pilihan "zz" tidak ada di s/);
 });
 
-test("kredit: Setujui Semua = semua approve + jumlah berjalan per toko + saldo diskresi tanpa pemisah ribuan", () => {
-    const { isian, so } = isiKredit(layarKredit([
-        { id: 1, so: "SO-1-HH", idx: "18_1-0", nilai: 300_000 }, { id: 2, so: "SO-2-HH", idx: "18_1-1", nilai: 400_000 },
-        { id: 3, so: "SO-3-HH", idx: "70_1-0", nilai: 100_000 },
-    ]));
+const TIGA_KREDIT: So[] = [{ id: 1, so: "SO-1-HH", idx: "18_1-0", nilai: 300_000 }, { id: 2, so: "SO-2-HH", idx: "18_1-1", nilai: 400_000 },
+    { id: 3, so: "SO-3", idx: "70_1-0", nilai: 100_000 }];
+
+test("kredit tanpa keputusan: semua DITAHAN dengan rincian untuk capture ke sales, tidak ada yang dikirim", () => {
+    const { isian, lanjut, batal, tahan } = isiKredit(layarKredit(TIGA_KREDIT));
+    assert.deepEqual([isian, lanjut, batal], [[], [], []]);
+    assert.deepEqual(tahan.map((t) => [t.soId, t.so, t.jenis, t.toko, t.sales, t.nilai]), [
+        ["1", "SO-1-HH", "kredit", "TOKO 1_C-T1", "SALES 1_M-S1", 300000], ["2", "SO-2-HH", "kredit", "TOKO 2_C-T2", "SALES 2_M-S2", 400000],
+        ["3", "SO-3", "kredit", "TOKO 3_C-T3", "SALES 3_M-S3", 100000], // nomor SO tanpa akhiran -HH (uji 3 Des)
+    ]);
+    assert.deepEqual(tahan[0].rincian, ["Batas kredit Rp2.000.000", "Piutang Rp1.500.000", "Terlambat Rp300.000", "Saldo kredit Rp500.000"]);
+});
+
+test("kredit diputus: lanjut = approve (JS layar), batal = tolak 803, sisanya tetap Biarkan", () => {
+    const { isian, lanjut, batal, tahan } = isiKredit(layarKredit(TIGA_KREDIT), peta2(putus("lanjut", "kredit", 1), putus("batal", "kredit", 2)));
     const p = peta(isian);
-    assert.deepEqual(so, ["1", "2", "3"]);
+    assert.deepEqual([lanjut.map((t) => t.so), batal.map((t) => t.so), tahan.map((t) => t.so)], [["SO-1-HH"], ["SO-2-HH"], ["SO-3"]]);
+    assert.deepEqual([p["credit_check_18_1-0"], p["credit_check_18_1-1"], p["credit_check_70_1-0"], p["rejection_reasons[sales_order][2]"]], ["approve", "reject", "nothing", "3"]);
+    assert.ok(!("rejection_reasons[sales_order][1]" in p) && !("rejection_reasons[sales_order][3]" in p));
+    assert.deepEqual([p["18_1-0_line_receivables"], p["18_1-1_line_receivables"], p["70_1-0_line_receivables"]], ["300000", "0.00", "0.00"]);
+    assert.equal(isian.find(([n]) => n === "18_1_retailer_discretionary_credit_balance")![1], "200000"); // 2jt − (1,5jt + 300rb)
+});
+
+test("kredit semua lanjut = Setujui Semua: jumlah berjalan per toko + saldo diskresi tanpa pemisah ribuan", () => {
+    const { isian, lanjut } = isiKredit(layarKredit(TIGA_KREDIT), new Map(TIGA_KREDIT.map((s) => [`kredit:${s.id}`, { soId: String(s.id), so: s.so, jenis: "kredit" as const, aksi: "lanjut" as const, oleh: "uji", waktu: "" }])));
+    const p = peta(isian);
+    assert.deepEqual(lanjut.map((t) => t.soId), ["1", "2", "3"]);
     assert.deepEqual([p["credit_check_18_1-0"], p["credit_check_18_1-1"], p["credit_check_70_1-0"], p.process], ["approve", "approve", "approve", "Proses"]);
     assert.deepEqual([p["18_1-0_line_receivables"], p["18_1-1_line_receivables"], p["70_1-0_line_receivables"]], ["300000", "400000", "100000"]);
     // Nama kembar (satu blok per SO): jQuery('#id') menulis yang PERTAMA — jumlah berjalan 300rb lalu 700rb di isian pertama.
@@ -146,6 +174,43 @@ test("approve: kolom Value dibaca lurus melewati tabel tooltip; < Rp75.000 ditol
     assert.throws(() => isiApprove(layarApprove([{ id: 1, so: "SO-1-HH", idx: "", nilai: 1 }]).replace("<th>Value</th>", "<th>Nilai</th>")), /Kolom Value/);
 });
 
+test("approve: SO dengan barang kurang DITAHAN sampai diputus; lanjut = aturan biasa (< Rp75.000 tetap ditolak), batal = 907", () => {
+    const layar = layarApprove([
+        { id: 14, so: "SO-14", idx: "", nilai: 120_000, kurang: true }, { id: 15, so: "SO-15-HH", idx: "", nilai: 90_000, kurang: true },
+        { id: 16, so: "SO-16-HH", idx: "", nilai: 50_000, kurang: true }, { id: 17, so: "SO-17-HH", idx: "", nilai: 90_000, kurang: true },
+        { id: 18, so: "SO-18-HH", idx: "", nilai: 80_000 },
+    ]);
+    const hasil = isiApprove(layar, 75_000, peta2(putus("lanjut", "stok", 15, 16), putus("batal", "stok", 17)));
+    assert.deepEqual(hasil.tahan.map((t) => [t.so, t.jenis, t.toko, t.sales, t.nilai]), [["SO-14", "stok", "TOKO 0", "LILIS", 120000]]);
+    assert.deepEqual(hasil.tahan[0].kurang, [{ sku: "612159", asli: 2, pesan: 2, dapat: 0 }, { sku: "150350", asli: 3, pesan: 3, dapat: 1 }]);
+    assert.deepEqual(hasil.setuju.map((k) => k.so), ["SO-15-HH", "SO-18-HH"]);
+    assert.deepEqual(hasil.tolak.map((k) => [k.so, k.alasan]), [["SO-16-HH", "9"], ["SO-17-HH", "10"]]);
+    assert.deepEqual(hasil.diputus, ["stok:15", "stok:16", "stok:17"]);
+    const p = peta(hasil.isian);
+    assert.deepEqual([p["sales_orders[14]"], p["sales_orders[15]"], p["sales_orders[16]"], p["sales_orders[17]"], p["sales_orders[18]"]], ["do_nothing", "approve", "reject", "reject", "approve"]);
+    // Semua SO bermasalah dan belum ada keputusan = tidak ada yang dikirim.
+    const diam = isiApprove(layarApprove([{ id: 14, so: "SO-14", idx: "", nilai: 120_000, kurang: true }]));
+    assert.deepEqual([diam.isian, diam.tahan.length], [[], 1]);
+});
+
+test("approve gagal tertutup: kolom Kurang terisi tanpa rincian yang terbaca = berhenti, bukan dianggap SO tanpa masalah", () => {
+    const berubah = layarApprove([{ id: 14, so: "SO-14", idx: "", nilai: 120_000, kurang: true }]).replace("<th>Confirm</th>", "<th class=\"x\">Konfirmasi</th>");
+    assert.throws(() => isiApprove(berubah), /Kolom Kurang SO-14 berisi "X" yang tidak terbaca/);
+    // Sel Kurang kosong (SO tanpa masalah) tetap jalan; judul Confirm dengan atribut tetap dikenali.
+    const atribut = layarApprove([{ id: 14, so: "SO-14", idx: "", nilai: 120_000, kurang: true }]).replace("<th>Confirm</th>", "<th align=\"center\">Confirm</th>");
+    assert.equal(isiApprove(atribut).tahan.length, 1);
+});
+
+test("pesan WA sales: capture kredit + barang kurang (nama barang, SKU bila tak dikenal), minta jawaban per SO", () => {
+    const kredit = isiKredit(layarKredit(TIGA_KREDIT.slice(0, 1))).tahan;
+    const stok = isiApprove(layarApprove([{ id: 14, so: "SO-14", idx: "", nilai: 120_000, kurang: true }])).tahan;
+    const teksWa = pesanWaSales("LILIS", [...kredit, ...stok], new Map([["612159", "ABC SAUS SAMBAL 24X135ML"]]));
+    assert.match(teksWa, /^Halo LILIS, order Heinz berikut DITAHAN dulu:/);
+    assert.match(teksWa, /1\. SO-1-HH · TOKO 1_C-T1 · Rp300\.000\n {3}MASALAH KREDIT: Batas kredit Rp2\.000\.000, Piutang Rp1\.500\.000, Terlambat Rp300\.000/);
+    assert.match(teksWa, /2\. SO-14 · TOKO 0 · Rp120\.000\n {3}BARANG KURANG\/KOSONG:\n {3}- ABC SAUS SAMBAL 24X135ML: pesan 2, STOK KOSONG\n {3}- SKU 150350: pesan 3, hanya ada 1/);
+    assert.match(teksWa, /LANJUT atau BATAL/);
+});
+
 test("load plan: semua SO dicentang, transfer order tidak; truk/supir kebiasaan admin; total = jumlah float seperti JS layar", () => {
     const { isian, so, id, to } = isiLoadPlan(layarLoadPlan([{ id: 21, so: "SO-21-HH", idx: "", nilai: 0 }, { id: 22, so: "SO-22-HH", idx: "", nilai: 0 }], true));
     const p = peta(isian);
@@ -161,8 +226,8 @@ test("antrean kosong = tidak ada kerja, bukan galat — layar kosong Dome tanpa 
     assert.ok(!kosongAlokasi.includes('name="allocate"'));
     assert.deepEqual(isiAlokasi(kosongAlokasi.replace(UOM, ""), /<form[\s\S]*<\/form>/.exec(kosongAlokasi)![0]), { isian: [], so: [], kurang: 0 });
     const tanpaTombol = (html: string, tombol: string) => html.replace(new RegExp(`<input type="submit" name="${tombol}"[^>]*>`), "");
-    assert.deepEqual(isiKredit(tanpaTombol(layarKredit([]), "process")), { isian: [], so: [] });
-    assert.deepEqual(isiApprove(tanpaTombol(layarApprove([]), "process")), { isian: [], setuju: [], tolak: [] });
+    assert.deepEqual(isiKredit(tanpaTombol(layarKredit([]), "process")), { isian: [], lanjut: [], batal: [], tahan: [] });
+    assert.deepEqual(isiApprove(tanpaTombol(layarApprove([]), "process")), { isian: [], setuju: [], tolak: [], tahan: [], tahanDiputus: [], diputus: [] });
     assert.deepEqual(isiLoadPlan(tanpaTombol(layarLoadPlan([]), "create")), { isian: [], so: [], id: [], to: 0 });
     // Ada dokumen tetapi tombolnya hilang = tetap galat (tata letak berubah), bukan dianggap kosong.
     assert.throws(() => isiApprove(tanpaTombol(layarApprove([{ id: 1, so: "SO-1-HH", idx: "", nilai: 90_000 }]), "process")), /Tombol process tidak ada/);
@@ -201,14 +266,20 @@ function domePalsu(opsi: { abaikan?: string; putus?: string; rusak?: string } = 
             case "/logout": return dengan("", 302);
             case "/accountsApproval/creditCheckView": return dengan(layarKredit(s.kredit));
             case "/accountsApproval/creditCheckUpdate":
-                if (!catat()) for (const so of s.kredit.splice(0)) (so.alokasi ? s.alokasi : s.approve).push(so);
+                if (!catat()) {
+                    for (const so of s.kredit.filter((x) => isi.get(`credit_check_${x.idx}`) === "approve")) (so.alokasi ? s.alokasi : s.approve).push(so);
+                    s.kredit = s.kredit.filter((x) => !["approve", "reject"].includes(isi.get(`credit_check_${x.idx}`) ?? ""));
+                }
                 return dengan("", 302);
             case "/administrationSales/soAllocate":
                 return dengan(layarAlokasi(100, s.alokasi.map((so, n) => barisAlokasi(500 + n, so.so, 12))));
             case "/administrationSales/allocateSO": if (!catat()) s.approve.push(...s.alokasi.splice(0)); return dengan("", 302);
             case "/administrationSales/soApprove": return dengan(layarApprove(s.approve));
             case "/administrationSales/approveSO":
-                if (!catat()) { s.loadplan.push(...s.approve.filter((so) => isi.get(`sales_orders[${so.id}]`) === "approve")); s.approve = s.approve.filter((so) => !isi.has(`sales_orders[${so.id}]`)); }
+                if (!catat()) {
+                    s.loadplan.push(...s.approve.filter((so) => isi.get(`sales_orders[${so.id}]`) === "approve"));
+                    s.approve = s.approve.filter((so) => !["approve", "reject"].includes(isi.get(`sales_orders[${so.id}]`) ?? ""));
+                }
                 return dengan("", 302);
             case "/warehouseOutbound/outLoadplan":
                 if (post && isi.has("create")) {
@@ -243,10 +314,14 @@ function domePalsu(opsi: { abaikan?: string; putus?: string; rusak?: string } = 
     return { s, tulis, semua, opsi: { akun: { user: "u", pass: "p" }, baseUrl: "https://dome.test/dome651.php", fetch: fetchPalsu, toples: { kunci: "", cookie: new Map<string, string>() } } };
 }
 
-test("putaran penuh: kredit -> despatch berurutan, tiap simpanan dibuktikan dari layar, LP tanpa prinsipal Heinz tidak disentuh", async () => {
+/** Kedua SO kredit di Dome palsu sudah diputus Lanjutkan oleh admin. */
+const LANJUT_KREDIT = () => peta2(putus("lanjut", "kredit", 1, 2));
+
+test("putaran penuh: kredit (diputus) -> despatch berurutan, tiap simpanan dibuktikan dari layar, LP tanpa prinsipal Heinz tidak disentuh", async () => {
     const { s, tulis, semua, opsi } = domePalsu();
-    const hasil = await prosesDome({ ...opsi, semua: true });
+    const hasil = await prosesDome({ ...opsi, semua: true, putusan: LANJUT_KREDIT() });
     assert.equal(hasil.berhenti, undefined);
+    assert.deepEqual([hasil.tahan, hasil.diputus], [[], ["kredit:1", "kredit:2"]]);
     assert.deepEqual(tulis.map((t) => t.jalur), ["/accountsApproval/creditCheckUpdate", "/administrationSales/allocateSO", "/administrationSales/approveSO",
         "/warehouseOutbound/outLoadplan", "/warehouseOutbound/pickReleaseLP", "/warehouseOutbound/confirmPickSlip", "/warehouseOutbound/confirmPickList", "/warehouseOutbound/despatchLP"]);
     assert.deepEqual(Object.fromEntries(hasil.langkah.map((l) => [l.kode, l.dokumen])), {
@@ -265,11 +340,22 @@ test("putaran penuh: kredit -> despatch berurutan, tiap simpanan dibuktikan dari
     assert.ok(semua.filter((x) => x.includes("confirmPick")).every((x) => x.startsWith("GET ")));
 });
 
+test("tanpa keputusan: SO kredit DITAHAN (tidak ada simpanan kredit), SO tanpa masalah tetap jalan", async () => {
+    const { s, tulis, opsi } = domePalsu();
+    const hasil = await prosesDome({ ...opsi, semua: true });
+    assert.equal(hasil.berhenti, undefined);
+    assert.deepEqual(hasil.tahan!.map((t) => [t.so, t.jenis]), [["SO-1-HH", "kredit"], ["SO-2-HH", "kredit"]]);
+    assert.deepEqual(tulis.map((t) => t.jalur), ["/administrationSales/approveSO"]); // SO-3 Rp50.000 ditolak
+    assert.equal(s.kredit.length, 2);
+    assert.match(hasil.langkah.find((l) => l.kode === "kredit")!.catatan ?? "", /2 SO ditahan menunggu jawaban sales/);
+});
+
 test("uji tanpa menyimpan: semua layar dibaca, tidak ada satu pun simpanan", async () => {
     const { tulis, opsi } = domePalsu();
-    const hasil = await prosesDome({ ...opsi, semua: true, kering: true });
+    const hasil = await prosesDome({ ...opsi, semua: true, kering: true, putusan: LANJUT_KREDIT() });
     assert.equal(tulis.length, 0);
     assert.equal(hasil.kering, true);
+    assert.deepEqual(hasil.diputus, []); // kering tidak pernah menandai keputusan selesai
     assert.deepEqual(hasil.langkah.find((l) => l.kode === "kredit")!.dokumen, ["SO-1-HH", "SO-2-HH"]);
     assert.deepEqual(hasil.langkah.find((l) => l.kode === "approve")!.tolak, ["SO-3-HH (Rp50.000)"]);
 });
@@ -284,7 +370,7 @@ test("simpanan yang tidak mengubah layar = MACET: berhenti total, gudang pun tid
 
 test("simpanan terkirim lalu koneksi putus = tidak pasti = MACET (tidak diulang)", async () => {
     const { tulis, opsi } = domePalsu({ putus: "despatchLP" });
-    const hasil = await prosesDome({ ...opsi, semua: true });
+    const hasil = await prosesDome({ ...opsi, semua: true, putusan: LANJUT_KREDIT() });
     assert.match(hasil.macet ?? "", /^Despatch load plan: Simpanan despatchLP tidak pasti/);
     assert.equal(tulis.filter((t) => t.jalur.endsWith("despatchLP")).length, 1);
 });
@@ -302,19 +388,19 @@ test("layar 1–4 rusak (galat baca) tidak menghentikan gudang; bukan macet", as
 test("saklar dimatikan di tengah putaran: langkah sesudahnya tidak dijalankan", async () => {
     const { tulis, opsi } = domePalsu();
     let sisa = 2;
-    const hasil = await prosesDome({ ...opsi, semua: true, boleh: async () => sisa-- > 0 });
+    const hasil = await prosesDome({ ...opsi, semua: true, putusan: LANJUT_KREDIT(), boleh: async () => sisa-- > 0 });
     assert.deepEqual(hasil.langkah.map((l) => l.kode), ["kredit", "alokasi"]);
     assert.match(hasil.berhenti ?? "", /dimatikan atau berhenti total di tengah putaran/);
     assert.deepEqual(tulis.map((t) => t.jalur), ["/accountsApproval/creditCheckUpdate", "/administrationSales/allocateSO"]);
 });
 
-test("di luar jam putaran: hanya gudang 5–8 yang dijalankan", async () => {
+test("di luar jam putaran: kredit/alokasi/approve + gudang jalan, load plan TIDAK", async () => {
     const { s, tulis, opsi } = domePalsu();
     s.despatch.push(777);
-    const hasil = await prosesDome({ ...opsi, semua: false });
-    assert.deepEqual(hasil.langkah.map((l) => l.kode), ["picklist", "pickslip", "picklist-ok", "despatch"]);
-    assert.deepEqual(tulis.map((t) => t.jalur), ["/warehouseOutbound/despatchLP"]);
-    assert.deepEqual(s.kredit.length, 2);
+    const hasil = await prosesDome({ ...opsi, semua: false, putusan: LANJUT_KREDIT() });
+    assert.deepEqual(hasil.langkah.map((l) => l.kode), ["kredit", "alokasi", "approve", "picklist", "pickslip", "picklist-ok", "despatch"]);
+    assert.deepEqual(tulis.map((t) => t.jalur), ["/accountsApproval/creditCheckUpdate", "/administrationSales/allocateSO", "/administrationSales/approveSO", "/warehouseOutbound/despatchLP"]);
+    assert.deepEqual([s.kredit.length, s.loadplan.map((so) => so.so)], [0, ["SO-2-HH", "SO-1-HH"]]); // menunggu jam load plan
 });
 
 test("macet tersimpan: cron diam, Jalankan sekarang ditolak, uji tetap boleh; Lanjutkan membuka; menyalakan tidak memicu jam yang sudah lewat", async () => {
@@ -356,6 +442,64 @@ test("macet tersimpan: cron diam, Jalankan sekarang ditolak, uji tetap boleh; La
         assert.equal(ok?.berhenti, undefined);
         assert.ok(bersih.tulis.length > 0);
         await assert.rejects(readFile(path.join(tmp, "data", "dome-robot", "proses-kirim.json")), /ENOENT/);
+    } finally {
+        process.chdir(asal);
+        await rm(tmp, { recursive: true, force: true });
+    }
+});
+
+test("SO ditahan -> admin memutus -> robot mengerjakan di putaran berikutnya -> keputusan selesai; No HP sales", async () => {
+    const asal = process.cwd();
+    const tmp = await mkdtemp(path.join(tmpdir(), "dome-tahan-"));
+    process.chdir(tmp);
+    try {
+        const dome = domePalsu();
+        await putaranProsesDome({ ...dome.opsi, kering: true }); // membaca layar: dua SO kredit ditahan
+        const awal = await bacaProses();
+        assert.deepEqual(awal.tahanan.daftar.map((t) => [t.so, t.jenis, Boolean(t.sejak)]), [["SO-1-HH", "kredit", true], ["SO-2-HH", "kredit", true]]);
+        await assert.rejects(putuskanTahanan({ soId: "99", jenis: "kredit", aksi: "lanjut" }, "admin"), /tidak ada lagi di daftar ditahan/);
+        await assert.rejects(putuskanTahanan({ soId: "1", jenis: "kredit", aksi: "setujui" }, "admin"), /Lanjutkan atau Batalkan/);
+        await putuskanTahanan({ soId: "1", jenis: "kredit", aksi: "lanjut" }, "admin");
+        assert.deepEqual((await bacaProses()).putusan.map((k) => [k.so, k.aksi, k.oleh]), [["SO-1-HH", "lanjut", "admin"]]);
+
+        const hasil = await putaranProsesDome({ ...dome.opsi, paksa: true });
+        assert.deepEqual(hasil?.diputus, ["kredit:1"]);
+        const kredit = new URLSearchParams(dome.tulis.find((t) => t.jalur.endsWith("creditCheckUpdate"))!.isi);
+        assert.deepEqual([kredit.get("credit_check_18_1-0"), kredit.get("credit_check_19_1-0")], ["approve", "nothing"]);
+        const sesudah = await bacaProses();
+        assert.deepEqual(sesudah.putusan, []);
+        assert.deepEqual(sesudah.tahanan.daftar.map((t) => t.so), ["SO-2-HH"]);
+        assert.equal(sesudah.tahanan.daftar[0].sejak, awal.tahanan.daftar[1].sejak); // "ditahan sejak" tidak bergeser antarputaran
+        const riwayat = await readFile(path.join(tmp, "data", "dome-robot", "keputusan-riwayat.jsonl"), "utf8");
+        assert.match(riwayat, /"soId":"1".*"dikerjakan":true/);
+
+        // Urungkan keputusan yang belum dikerjakan.
+        await putuskanTahanan({ soId: "2", jenis: "kredit", aksi: "batal" }, "admin");
+        await putuskanTahanan({ soId: "2", jenis: "kredit", aksi: "urung" }, "admin");
+        assert.deepEqual((await bacaProses()).putusan, []);
+
+        // Uji kering tidak mengerjakan keputusan: SO yang sudah diputus tetap di daftar ditahan; keputusan tidak dihapus.
+        await putuskanTahanan({ soId: "2", jenis: "kredit", aksi: "lanjut" }, "admin");
+        await putaranProsesDome({ ...dome.opsi, kering: true });
+        assert.deepEqual([(await bacaProses()).tahanan.daftar.map((t) => t.so), (await bacaProses()).putusan.map((k) => [k.so, k.toko, k.nilai])],
+            [["SO-2-HH"], [["SO-2-HH", "TOKO 2_C-T2", 120000]]]);
+        // SO hilang dari layar tanpa dikerjakan robot (diurus manual): keputusan TIDAK dihapus (layar "kosong" bisa karena tata letak
+        // berubah), baru kedaluwarsa sesudah 2 hari dan dicatat dikerjakan:false.
+        dome.s.kredit = [];
+        await putaranProsesDome({ ...dome.opsi, paksa: true });
+        assert.equal((await bacaProses()).putusan.length, 1);
+        const berkas = path.join(tmp, "data", "dome-robot", "keputusan", "kredit-2.json");
+        await writeFile(berkas, JSON.stringify({ ...JSON.parse(await readFile(berkas, "utf8")), waktu: "2026-11-01T00:00:00.000Z" }));
+        await putaranProsesDome({ ...dome.opsi, paksa: true });
+        assert.deepEqual((await bacaProses()).putusan, []);
+        assert.match(await readFile(path.join(tmp, "data", "dome-robot", "keputusan-riwayat.jsonl"), "utf8"), /"soId":"2".*"dikerjakan":false/);
+
+        const normal = (hp: string) => /^08\d{8,12}$/.test(hp.replace(/\D/g, "")) ? hp.replace(/\D/g, "") : null;
+        await simpanHpSales("LILIS KARLINA", "0812-3456-7890", normal);
+        assert.deepEqual((await bacaProses()).salesHp, { "LILIS KARLINA": "081234567890" });
+        await assert.rejects(simpanHpSales("LILIS KARLINA", "12345", normal), /No HP ditulis 08/);
+        await simpanHpSales("LILIS KARLINA", "", normal);
+        assert.deepEqual((await bacaProses()).salesHp, {});
     } finally {
         process.chdir(asal);
         await rm(tmp, { recursive: true, force: true });
