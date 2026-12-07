@@ -574,6 +574,13 @@ Idempotency guard (bulk sales receipt, API Wrapper; gerbang = endpoint routeConf
      Sebelum tiap paket (2 Des): faktur yang dibayar >1 dokumen dibaca ulang sisanya (LangkahKirim.bacaSisaTerkini) -> kirim.rapikanLebihBayar:
      lebih bayar PECAHAN SEN (< Rp0,01, BATAS_PECAHAN) dipotong dari baris faktur dokumen terakhir sebagai potongan akun Selisih negatif (uang/cek tetap,
      pasangan 110120 seimbang); server menerima lewat identitas lock tanpa nominal (planSalesReceiptRows).
+     Deteksi ganda per faktur (5 Des 2026): cari-faktur.bacaFakturSekaligus = list.do filter.number EQUAL val[0..99] (IN, ≤100 per
+     panggilan; paket galat -> satu per satu); pelanggan pelunasan = pelanggan faktur Accurate bila Code Outlet ATAU CUSTOMER {kode}
+     cocok (spasi diabaikan), lainnya PERLU_CEK "Pelanggan berbeda"; No. Cek > 50 huruf -> nomor cek saja (alokasi.nomorCek).
+     lib/pelunasan/riwayat-faktur: sales-invoice/detail.do?number= receiptHistory (tak terdokumentasi resmi; bentuk tak dikenal =
+     tidak terbaca; BG bertanggal jatuh tempo) -> bukti PERLU_CEK (Tinjau) + baris belum cocok di Hasil (layar & Excel), DUGAAN INPUT
+     DOBEL = tanggal & nilai sama. parsePelunasan.sisaAwal (sisa saat Tinjau) -> kirim.sisaBerubah sebelum tiap paket: sisa faktur turun
+     lebih dari kiriman menu sendiri = DITAHAN SISA_BERUBAH (+ pasangan ayat silang). Penjaga riwayat server pelanggan+tanggal tetap.
   UI (S6e-2b): /pelunasan wizard Jenis -> Unggah -> Akun -> Tinjau -> Hasil (app/(dashboard)/pelunasan/*); pratinjau membaca ulang sesi
      di akhir (database berganti selama pratinjau = dibuang); nomor Hasil = nomor terposting (item r.number / keputusan Selesaikan),
      nomor mirip di kolom Excel terpisah; galat lock dipetakan menurut
