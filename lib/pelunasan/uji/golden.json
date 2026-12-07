@@ -142,12 +142,7 @@
       ]
     ],
     "panggilan": [
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00001\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00002\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00003\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00004\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00005\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00006\"}"
+      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"sp.pageSize\":100,\"filter.number.val[0]\":\"INV/2610/XX00001\",\"filter.number.val[1]\":\"INV/2610/XX00002\",\"filter.number.val[2]\":\"INV/2610/XX00003\",\"filter.number.val[3]\":\"INV/2610/XX00004\",\"filter.number.val[4]\":\"INV/2610/XX00005\",\"filter.number.val[5]\":\"INV/2610/XX00006\"}"
     ]
   },
   "f02-transfer-tanpa-total-trx": {
@@ -376,15 +371,7 @@
       "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"CONTAIN\",\"filter.number.val\":\"INV/2610/XX00099\"}",
       "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"CONTAIN\",\"filter.number.val\":\"XX00016\"}",
       "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"CONTAIN\",\"filter.number.val\":\"XX00099\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"FJ/2610/XX00016\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00011\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00012\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00013\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00017\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00018\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00019\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00099\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"XX00015\"}",
+      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"sp.pageSize\":100,\"filter.number.val[0]\":\"INV/2610/XX00011\",\"filter.number.val[1]\":\"INV/2610/XX00012\",\"filter.number.val[2]\":\"INV/2610/XX00013\",\"filter.number.val[3]\":\"INV/2610/XX00099\",\"filter.number.val[4]\":\"XX00015\",\"filter.number.val[5]\":\"FJ/2610/XX00016\",\"filter.number.val[6]\":\"INV/2610/XX00017\",\"filter.number.val[7]\":\"INV/2610/XX00018\",\"filter.number.val[8]\":\"INV/2610/XX00019\"}",
       "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"keyword\":\"FJ/2610/XX00016\"}",
       "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"keyword\":\"INV/2610/XX00017\"}",
       "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"keyword\":\"INV/2610/XX00099\"}",
@@ -610,9 +597,7 @@
       ]
     ],
     "panggilan": [
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00021\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00022\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00023\"}"
+      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"sp.pageSize\":100,\"filter.number.val[0]\":\"INV/2610/XX00021\",\"filter.number.val[1]\":\"INV/2610/XX00022\",\"filter.number.val[2]\":\"INV/2610/XX00023\"}"
     ]
   },
   "f04-potongan-kwitansi": {
@@ -819,10 +804,7 @@
       ]
     ],
     "panggilan": [
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00031\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00032\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00033\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00034\"}"
+      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"sp.pageSize\":100,\"filter.number.val[0]\":\"INV/2610/XX00031\",\"filter.number.val[1]\":\"INV/2610/XX00032\",\"filter.number.val[2]\":\"INV/2610/XX00033\",\"filter.number.val[3]\":\"INV/2610/XX00034\"}"
     ]
   },
   "f05-retur-srb-rjs": {
@@ -1057,11 +1039,7 @@
       ]
     ],
     "panggilan": [
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00041\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00042\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00043\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00044\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00045\"}",
+      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"sp.pageSize\":100,\"filter.number.val[0]\":\"INV/2610/XX00041\",\"filter.number.val[1]\":\"INV/2610/XX00042\",\"filter.number.val[2]\":\"INV/2610/XX00043\",\"filter.number.val[3]\":\"INV/2610/XX00044\",\"filter.number.val[4]\":\"INV/2610/XX00045\"}",
       "GET /api/sales-return/list.do {\"fields\":\"number,customer,branch,description,primeOwing,keywords,returnDocumentNumber,documentCode,charField1\",\"filter.keywords.op\":\"CONTAIN\",\"filter.keywords.val\":\"SRB 2610.0001\",\"sp.pageSize\":100}",
       "GET /api/sales-return/list.do {\"fields\":\"number,customer,branch,description,primeOwing,keywords,returnDocumentNumber,documentCode,charField1\",\"filter.keywords.op\":\"CONTAIN\",\"filter.keywords.val\":\"SRB 2610.0003\",\"sp.pageSize\":100}",
       "GET /api/sales-return/list.do {\"fields\":\"number,customer,branch,description,primeOwing,keywords,returnDocumentNumber,documentCode,charField1\",\"filter.keywords.op\":\"CONTAIN\",\"filter.keywords.val\":\"SRB 2610.0005\",\"sp.pageSize\":100}",
@@ -1240,9 +1218,7 @@
       "GET /api/sales-invoice/detail.do {\"number\":\"RJN/2610/XX0001\"}",
       "GET /api/sales-invoice/detail.do {\"number\":\"RJN/2610/XX0002\"}",
       "GET /api/sales-invoice/detail.do {\"number\":\"SRT.2610.0009\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00051\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00052\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00053\"}",
+      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"sp.pageSize\":100,\"filter.number.val[0]\":\"INV/2610/XX00051\",\"filter.number.val[1]\":\"INV/2610/XX00052\",\"filter.number.val[2]\":\"INV/2610/XX00053\"}",
       "GET /api/sales-invoice/list.do {\"fields\":\"number,customer,branch,description,primeOwing,keywords,charField1\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"RJN/2610/XX0001\"}",
       "GET /api/sales-invoice/list.do {\"fields\":\"number,customer,branch,description,primeOwing,keywords,charField1\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"RJN/2610/XX0002\"}",
       "GET /api/sales-invoice/list.do {\"fields\":\"number,customer,branch,description,primeOwing,keywords,charField1\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"SRT.2610.0009\"}"
@@ -1451,10 +1427,7 @@
       ]
     ],
     "panggilan": [
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00061\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00063\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00064\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00065\"}",
+      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"sp.pageSize\":100,\"filter.number.val[0]\":\"INV/2610/XX00061\",\"filter.number.val[1]\":\"INV/2610/XX00063\",\"filter.number.val[2]\":\"INV/2610/XX00064\",\"filter.number.val[3]\":\"INV/2610/XX00065\"}",
       "GET /api/sales-return/list.do {\"fields\":\"number,customer,branch,description,primeOwing,keywords,returnDocumentNumber,documentCode,charField1\",\"filter.keywords.op\":\"CONTAIN\",\"filter.keywords.val\":\"RB-0005\",\"sp.pageSize\":100}",
       "GET /api/sales-return/list.do {\"fields\":\"number,customer,branch,description,primeOwing,keywords,returnDocumentNumber,documentCode,charField1\",\"filter.keywords.op\":\"CONTAIN\",\"filter.keywords.val\":\"RB-0006\",\"sp.pageSize\":100}",
       "GET /api/sales-return/list.do {\"fields\":\"number,customer,branch,description,primeOwing,keywords,returnDocumentNumber,documentCode,charField1\",\"filter.keywords.op\":\"CONTAIN\",\"filter.keywords.val\":\"RB-0007\",\"sp.pageSize\":100}",
@@ -1649,10 +1622,7 @@
     "panggilan": [
       "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"CONTAIN\",\"filter.number.val\":\"INV/2610/XX00075\"}",
       "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"CONTAIN\",\"filter.number.val\":\"XX00075\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00071\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00072\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00073\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00075\"}",
+      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"sp.pageSize\":100,\"filter.number.val[0]\":\"INV/2610/XX00071\",\"filter.number.val[1]\":\"INV/2610/XX00072\",\"filter.number.val[2]\":\"INV/2610/XX00073\",\"filter.number.val[3]\":\"INV/2610/XX00075\"}",
       "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"keyword\":\"INV/2610/XX00075\"}"
     ]
   },
@@ -1852,8 +1822,7 @@
       ]
     ],
     "panggilan": [
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00091\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00092\"}",
+      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"sp.pageSize\":100,\"filter.number.val[0]\":\"INV/2610/XX00091\",\"filter.number.val[1]\":\"INV/2610/XX00092\"}",
       "GET /api/sales-return/list.do {\"fields\":\"number,customer,branch,description,primeOwing,keywords,returnDocumentNumber,documentCode,charField1\",\"filter.keywords.op\":\"CONTAIN\",\"filter.keywords.val\":\"SRB 2610.0091\",\"sp.pageSize\":100}",
       "GET /api/sales-return/list.do {\"fields\":\"number,customer,branch,description,primeOwing,keywords,returnDocumentNumber,documentCode,charField1\",\"filter.keywords.op\":\"CONTAIN\",\"filter.keywords.val\":\"SRB 2610.0092\",\"sp.pageSize\":100}",
       "GET /api/sales-return/list.do {\"fields\":\"number,customer,branch,description,primeOwing,keywords,returnDocumentNumber,documentCode,charField1\",\"filter.keywords.op\":\"CONTAIN\",\"filter.keywords.val\":\"SRB2610.0092\",\"sp.pageSize\":100}",
@@ -1952,8 +1921,7 @@
       ]
     ],
     "panggilan": [
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00091\"}",
-      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"filter.number.val\":\"INV/2610/XX00092\"}",
+      "GET /api/sales-invoice/list.do {\"fields\":\"number,branch,primeOwing,customer,charField1,lastPaymentDate\",\"filter.number.op\":\"EQUAL\",\"sp.pageSize\":100,\"filter.number.val[0]\":\"INV/2610/XX00091\",\"filter.number.val[1]\":\"INV/2610/XX00092\"}",
       "GET /api/sales-return/list.do {\"fields\":\"number,customer,branch,description,primeOwing,keywords,returnDocumentNumber,documentCode,charField1\",\"filter.keywords.op\":\"CONTAIN\",\"filter.keywords.val\":\"SRB 2610.0091\",\"sp.pageSize\":100}",
       "GET /api/sales-return/list.do {\"fields\":\"number,customer,branch,description,primeOwing,keywords,returnDocumentNumber,documentCode,charField1\",\"filter.keywords.op\":\"CONTAIN\",\"filter.keywords.val\":\"SRB 2610.0092\",\"sp.pageSize\":100}",
       "GET /api/sales-return/list.do {\"fields\":\"number,customer,branch,description,primeOwing,keywords,returnDocumentNumber,documentCode,charField1\",\"filter.keywords.op\":\"CONTAIN\",\"filter.keywords.val\":\"SRB2610.0092\",\"sp.pageSize\":100}",
