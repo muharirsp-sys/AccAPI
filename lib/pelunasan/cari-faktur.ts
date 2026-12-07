@@ -1,9 +1,9 @@
 /**
  * Tujuan: mencari faktur penjualan (cabang + sisa piutang) per No. Nota untuk Pelunasan — dipindah dari W:928-1036
- *   `app/(dashboard)/api-wrapper/page.tsx` basis 5d6cc936 (S6e-1). Urutan per faktur tetap: list.do EQUAL → keyword →
- *   CONTAIN nomor penuh → CONTAIN ekor. Perilaku dikunci golden lib/pelunasan/uji/golden.json.
- * Caller: lib/pelunasan/parser.ts (parsePelunasan).
- * Main Functions: cariFaktur.
+ *   `app/(dashboard)/api-wrapper/page.tsx` basis 5d6cc936 (S6e-1). Urutan: list.do EQUAL PER_PANGGILAN nomor sekaligus (5 Des 2026) →
+ *   untuk yang tak persis sama, per faktur: keyword → CONTAIN nomor penuh → CONTAIN ekor. Perilaku dikunci golden lib/pelunasan/uji/golden.json.
+ * Caller: lib/pelunasan/parser.ts (parsePelunasan), app/(dashboard)/pelunasan/LangkahKirim.tsx (sisa sebelum paket, rekonsiliasi akhir).
+ * Main Functions: cariFaktur, bacaFakturSekaligus, bacaSisaFaktur.
  * Side Effects: GET Accurate `sales-invoice/list.do` lewat `accurateFetch` DIINJEKSI. S6e-1: dulu `Promise.all` tanpa
  *   batas (N No. Nota = N pencarian serentak → risiko 429 Accurate); kini kolam `konkurensi` (bawaan 4).
  *   Hasil tidak bergantung urutan selesai: kedua peta hanya dibaca per kunci (get), tidak pernah diiterasi.
@@ -19,6 +19,13 @@ export const KONKURENSI_CARI_FAKTUR = 4;
  */
 export const FIELDS_FAKTUR = "number,branch,primeOwing,customer,charField1,lastPaymentDate";
 
+/**
+ * Nomor per panggilan list.do. `filter.number.op=EQUAL` + `filter.number.val[0..n]` = IN (OpenAPI Accurate: EQUAL menerima banyak `val[n]`;
+ * bukti 5 Des 2026: 100 faktur dalam satu panggilan, 0,4 dtk). Dulu satu panggilan per faktur: ±1.000 panggilan per berkas, Tinjau ±4 menit
+ * dan sering kena batas 8 panggilan/dtk Accurate.
+ */
+export const PER_PANGGILAN = 100;
+
 /** Jalankan `kerja` atas tiap butir, paling banyak `n` berjalan bersamaan. `kerja` tidak boleh melempar (cariSatu menangkap sendiri). */
 async function kolam<T>(items: T[], n: number, kerja: (item: T) => Promise<void>) {
     let berikut = 0;
@@ -28,13 +35,60 @@ async function kolam<T>(items: T[], n: number, kerja: (item: T) => Promise<void>
     await Promise.all(pekerja);
 }
 
+/**
+ * Baca banyak No. Nota sekaligus (PER_PANGGILAN per list.do, berurutan). `ketemu` = nomor masukan (dipangkas) → objek faktur yang nomornya
+ * SAMA (tanpa peka huruf); nomor yang tidak ada di jawaban tidak ada di kedua peta (bukan galat). `galat` = nomor yang paketnya gagal dibaca
+ * (melempar / bukan s:true / jawaban lebih dari satu halaman) → pemanggil tidak boleh menganggapnya "tidak ada".
+ */
+export async function bacaFakturSekaligus(nota: string[], accurateFetch: AccurateFetch, fields = FIELDS_FAKTUR) {
+    const ketemu = new Map<string, Bebas>();
+    const galat = new Map<string, string>();
+    const unik = [...new Set(nota.map((n) => n.trim()).filter(Boolean))];
+    for (let i = 0; i < unik.length; i += PER_PANGGILAN) {
+        const paket = unik.slice(i, i + PER_PANGGILAN);
+        const q: Record<string, unknown> = { fields, "filter.number.op": "EQUAL", "sp.pageSize": PER_PANGGILAN };
+        paket.forEach((n, k) => { q[`filter.number.val[${k}]`] = n; });
+        try {
+            const res = await accurateFetch("/api/sales-invoice/list.do", "GET", q);
+            if (res?.s !== true || !Array.isArray(res.d)) throw new Error(Array.isArray(res?.d) ? res.d.join("; ") : String(res?.error ?? "jawaban tidak terbaca"));
+            if (Number(res.sp?.pageCount) > 1) throw new Error("jawaban lebih dari satu halaman");
+            const per = new Map((res.d as Bebas[]).map((x) => [String(x?.number ?? "").trim().toUpperCase(), x]));
+            for (const n of paket) { const x = per.get(n.toUpperCase()); if (x) ketemu.set(n, x); }
+        } catch (e) {
+            for (const n of paket) galat.set(n, e instanceof Error ? e.message : String(e));
+        }
+    }
+    return { ketemu, galat };
+}
+
+const simpanFaktur = (peta: Map<string, Bebas>, debug: Map<string, Bebas>, no: string, invObj: Bebas, lookupSource: string) => {
+    peta.set(no, {
+        invoiceNo: invObj.number || no,
+        branchId: invObj.branch?.id,
+        branchName: invObj.branch?.name,
+        // Pelanggan faktur di Accurate (bersufiks divisi, mis. C-DEL015-SZ): pelunasan wajib atas pelanggan ini.
+        customerNo: invObj.customer?.customerNo || invObj.customer?.no || "",
+        customerName: invObj.customer?.name || "",
+        outstanding: invObj.primeOwing,
+        lastPaymentDate: String(invObj.lastPaymentDate ?? "").trim(),
+        // Tidak dibaca di mana pun: pencarian retur (satu-satunya pembaca, W:683-691) jalan SEBELUM peta ini diisi.
+        charField1: invObj.charField1 || invObj.customer?.charField1 || "",
+        lookupSource
+    });
+    debug.set(no, { found: true, lookupSource, matchedInvoiceNo: invObj.number || no, branchName: invObj.branch?.name || "", primeOwing: invObj.primeOwing });
+};
+
 export async function cariFaktur(invoiceNos: Set<string>, accurateFetch: AccurateFetch, konkurensi = KONKURENSI_CARI_FAKTUR) {
     const invoiceBranchMap = new Map<string, Bebas>();
     const invoiceLookupDebugMap = new Map<string, Bebas>();
     try {
-        const invArray = Array.from(invoiceNos);
-        // Pencarian individual per nama invoice, dibatasi kolam `konkurensi`.
-        await kolam(invArray, konkurensi, async (invNo) => {
+        // Tahap 1: nomor persis, PER_PANGGILAN sekaligus.
+        const { ketemu, galat } = await bacaFakturSekaligus([...invoiceNos], accurateFetch);
+        for (const [no, x] of ketemu) simpanFaktur(invoiceBranchMap, invoiceLookupDebugMap, no, x, "NUMBER_EQUAL");
+        // Tahap 2, per faktur dibatasi kolam `konkurensi`: nomor yang tidak persis sama (mis. salah ketik) → pencarian longgar lama; nomor dari
+        // paket yang GAGAL dibaca → nomor persis satu per satu dulu (perilaku lama), agar satu galat tidak menahan PER_PANGGILAN baris sekaligus.
+        const sisa = [...new Set([...invoiceNos].map((n) => n.trim()).filter(Boolean))].filter((n) => !ketemu.has(n));
+        await kolam(sisa, konkurensi, async (invNo) => {
             const cleanInvNo = invNo.trim();
             try {
                 let invObj: Bebas | null | undefined = null;
@@ -46,15 +100,16 @@ export async function cariFaktur(invoiceNos: Set<string>, accurateFetch: Accurat
                 };
                 const invTailToken = cleanInvNo.split('/').pop()?.trim() || cleanInvNo;
 
-                const exactRes = await accurateFetch('/api/sales-invoice/list.do', 'GET', {
-                    fields: FIELDS_FAKTUR,
-                    "filter.number.op": "EQUAL",
-                    "filter.number.val": cleanInvNo
-                });
-
-                if (exactRes && exactRes.d && exactRes.d.length > 0) {
-                    invObj = exactRes.d.find((item: Bebas) => String(item.number || "").trim().toUpperCase() === cleanInvNo.toUpperCase()) || exactRes.d[0];
-                    if (invObj) lookupSource = "NUMBER_EQUAL";
+                if (galat.has(cleanInvNo)) {
+                    const exactRes = await accurateFetch('/api/sales-invoice/list.do', 'GET', {
+                        fields: FIELDS_FAKTUR,
+                        "filter.number.op": "EQUAL",
+                        "filter.number.val": cleanInvNo
+                    });
+                    if (exactRes && exactRes.d && exactRes.d.length > 0) {
+                        invObj = exactRes.d.find((item: Bebas) => String(item.number || "").trim().toUpperCase() === cleanInvNo.toUpperCase()) || exactRes.d[0];
+                        if (invObj) lookupSource = "NUMBER_EQUAL";
+                    }
                 }
 
                 if (!invObj) {
@@ -97,25 +152,7 @@ export async function cariFaktur(invoiceNos: Set<string>, accurateFetch: Accurat
                 }
 
                 if (invObj) {
-                    invoiceBranchMap.set(cleanInvNo, {
-                        invoiceNo: invObj.number || cleanInvNo,
-                        branchId: invObj.branch?.id,
-                        branchName: invObj.branch?.name,
-                        // Pelanggan faktur di Accurate (bersufiks divisi, mis. C-DEL015-SZ): pelunasan wajib atas pelanggan ini.
-                        customerNo: invObj.customer?.customerNo || invObj.customer?.no || "",
-                        outstanding: invObj.primeOwing,
-                        lastPaymentDate: String(invObj.lastPaymentDate ?? "").trim(),
-                        // Tidak dibaca di mana pun: pencarian retur (satu-satunya pembaca, W:683-691) jalan SEBELUM peta ini diisi.
-                        charField1: invObj.charField1 || invObj.customer?.charField1 || "",
-                        lookupSource
-                    });
-                    invoiceLookupDebugMap.set(cleanInvNo, {
-                        found: true,
-                        lookupSource,
-                        matchedInvoiceNo: invObj.number || cleanInvNo,
-                        branchName: invObj.branch?.name || "",
-                        primeOwing: invObj.primeOwing
-                    });
+                    simpanFaktur(invoiceBranchMap, invoiceLookupDebugMap, cleanInvNo, invObj, lookupSource);
                 } else {
                     invoiceLookupDebugMap.set(cleanInvNo, {
                         found: false,
@@ -147,15 +184,17 @@ export type FakturAccurate = { sisa: number | null; tanggal: string; tidakAda?: 
 
 /**
  * Rekonsiliasi akhir (pemilik 30 Nov 2026): baca ULANG sisa piutang + tanggal bayar terakhir tiap No. Nota sesudah Kirim, dengan pencarian
- * yang sama dengan Tinjau (kolam 4, baca proxy ≤ 5/dtk per sesi). Lambat untuk berkas besar (±700 faktur ±2–3 menit) — disengaja: hasil
- * lengkap lebih penting. `lapor(selesai, total)` per faktur. Baca-saja.
+ * yang sama dengan Tinjau (PER_PANGGILAN nomor sekaligus, lalu pencarian longgar untuk yang tak persis sama). `lapor(selesai, total)` per
+ * paket nomor persis. Baca-saja.
  */
 export async function bacaSisaFaktur(nota: string[], accurateFetch: AccurateFetch, lapor?: (selesai: number, total: number) => void) {
     const unik = [...new Set(nota.map((n) => n.trim()).filter(Boolean))];
     let selesai = 0;
     const hitung: AccurateFetch = async (path, method, payload) => {
         try { return await accurateFetch(path, method, payload); } finally {
-            if ((payload as Record<string, unknown> | undefined)?.["filter.number.op"] === "EQUAL") lapor?.(++selesai, unik.length);
+            const q = (payload ?? {}) as Record<string, unknown>;
+            const n = Object.keys(q).filter((k) => k.startsWith("filter.number.val[")).length; // paket nomor persis (ulang satu-satu tidak dihitung)
+            if (n) lapor?.(selesai += n, unik.length);
         }
     };
     const { invoiceBranchMap, invoiceLookupDebugMap } = await cariFaktur(new Set(unik), hitung);
