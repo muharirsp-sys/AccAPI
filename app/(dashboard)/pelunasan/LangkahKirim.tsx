@@ -23,8 +23,9 @@ import { Button, FooterToolbar, ListItem, MessageStrip, ResponsiveTable, Section
 import { ConfirmDialog, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { accurateFetch } from "@/lib/apiFetcher";
 import { GalatKirim, JEDA_ULANG_MS, bagiPaket, kirimPelunasan, type BarisHasil } from "@/lib/pelunasan/kirim";
-import { bacaSisaFaktur, type FakturAccurate } from "@/lib/pelunasan/cari-faktur";
+import { bacaFakturSekaligus, bacaSisaFaktur, type FakturAccurate } from "@/lib/pelunasan/cari-faktur";
 import { pratinjauRiwayatAccurate, type DuplicateReviewEntry } from "@/lib/pelunasan/pratinjau-ganda";
+import { bacaRiwayatFaktur, uraikanRiwayat } from "@/lib/pelunasan/riwayat-faktur";
 import type { Bebas } from "@/lib/pelunasan/sel";
 import { buildSalesReceiptIdempotencyPayload } from "@/lib/sales-receipt-fingerprint";
 import { memuatPlaceholderAkun } from "@/lib/sales-receipt-upload";
@@ -49,6 +50,8 @@ export type Tinjauan = {
     returIkutAccurate: ReturIkutAccurate[];
     /** Akun Selisih Pembulatan dari langkah Akun: tempat pecahan lebih bayar dirapikan saat kirim (kirim.rapikanLebihBayar). */
     akunSelisih: string;
+    /** Sisa piutang Accurate per No. Nota saat pratinjau: kirim menahan faktur yang sisanya berubah sejak itu (kirim.sisaBerubah). */
+    sisaAwal: Map<string, number>;
     /** Database yang dipakai pratinjau = database yang ditampilkan di dialog dan dikirim sebagai expectedDatabaseId. */
     databaseId: string; databaseAlias: string | null; tanggal: string; namaBerkas: string;
     /** Penanda pratinjau (Date.now()): pratinjau ulang = pilihan izin lama dibuang. */
@@ -143,19 +146,12 @@ function TabelBelum({ rows }: { rows: BarisSisa[] }) {
 }
 
 /**
- * Sisa piutang TERKINI faktur yang dibayar beberapa dokumen, dibaca tepat sebelum paket (kirim.rapikanLebihBayar). Satu faktur gagal dibaca
- * = dilewati (dokumennya dikirim apa adanya), bukan menghentikan kiriman.
+ * Sisa piutang TERKINI faktur paket, dibaca tepat sebelum paket (kirim: perapian pecahan + tahan bila sisa berubah sejak Tinjau), satu
+ * panggilan per ≤ 100 faktur. Faktur yang gagal dibaca = tidak ada di peta (dokumennya dikirim apa adanya), bukan menghentikan kiriman.
  */
 async function bacaSisaTerkini(faktur: string[]) {
-    const sisa = new Map<string, number>();
-    for (const f of faktur) {
-        try {
-            const j = await accurateFetch("/api/sales-invoice/list.do", "GET", { fields: "number,primeOwing", "filter.number.op": "EQUAL", "filter.number.val": f });
-            const x = (Array.isArray(j?.d) ? j.d : []).find((d: Bebas) => String(d?.number ?? "").trim().toUpperCase() === f.toUpperCase());
-            if (x && x.primeOwing != null && Number.isFinite(Number(x.primeOwing))) sisa.set(f, Number(x.primeOwing));
-        } catch { /* lewati faktur ini */ }
-    }
-    return sisa;
+    const { ketemu } = await bacaFakturSekaligus(faktur, accurateFetch, "number,primeOwing");
+    return new Map([...ketemu].filter(([, x]) => x.primeOwing != null && Number.isFinite(Number(x.primeOwing))).map(([f, x]) => [f, Number(x.primeOwing)] as [string, number]));
 }
 
 /** Halaman Sesi Accurate (S7-sesi) terbuka bagi pemegang pelunasan.kirim — gerbang halaman ini. */
@@ -222,7 +218,7 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
         try {
             const out = await kirimPelunasan(rencana.kirim, {
                 postJson, expectedDatabaseId: t.databaseId, ukuranPaket: UKURAN_PAKET, jedaUlang: JEDA_ULANG_MS,
-                akunSelisih: t.akunSelisih, sisaFaktur: bacaSisaTerkini,
+                akunSelisih: t.akunSelisih, sisaFaktur: bacaSisaTerkini, sisaAwal: t.sisaAwal,
                 tungguSepi: () => tungguSepi((detik) => setProgres((p) => ({ persen: p?.persen ?? 0, teks: `Menunggu menit sibuk Accurate lewat (penyegaran kasir), ±${detik} dtk…` }))),
                 override: rencana.perluAlasan ? { ...rencana.override, overrideReason: alasanIzin } : undefined,
                 cariRiwayat: (rows) => pratinjauRiwayatAccurate(rows, accurateFetch),
@@ -525,11 +521,27 @@ export function LangkahHasil({ tinjauan: t, hasil, izin, onBaru }: { tinjauan: T
     const rekon = acc.status === "siap" && acc.data ? rekonsiliasi(sesudah, acc.data, {
         dilewati: t.dilewati, manual: t.manualRows, kurang: new Map(t.returIkutAccurate.map((r) => [r.row, r.kurang])),
     }) : null;
+    // 5 Des 2026: baris yang belum cocok diberi riwayat pelunasan FAKTURNYA di Accurate (semua tanggal, siapa pun yang menginput): "Lebih"
+    // jadi terbaca — dobel (tanggal & nilai sama) atau dibayar dengan cara lain — tanpa menelusuri Accurate. Dibaca sesudah rekonsiliasi.
+    const perluBukti = rekon ? `${versiCek}:${[...new Set(rekon.filter((r) => r.status !== "Cocok" && r.faktur).map((r) => r.faktur))].sort().join("|")}` : "";
+    const [bukti, setBukti] = useState<{ kunci: string; peta: Map<string, string> } | null>(null);
+    useEffect(() => {
+        const nota = perluBukti.split(":").slice(1).join(":").split("|").filter(Boolean);
+        if (!nota.length) return;
+        let hidup = true;
+        void bacaRiwayatFaktur(nota, accurateFetch).then((r) => {
+            if (hidup) setBukti({ kunci: perluBukti, peta: new Map(nota.map((f) => [f, uraikanRiwayat(r.get(f))])) });
+        });
+        return () => { hidup = false; };
+    }, [perluBukti]);
+    const buktiSiap = bukti?.kunci === perluBukti ? bukti.peta : null;
+    const rekonTampil = rekon?.map((r) => (r.status !== "Cocok" && buktiSiap?.has(r.faktur) ? { ...r, keterangan: `${r.keterangan} ${buktiSiap.get(r.faktur)}` } : r)) ?? null;
+    const membacaBukti = Boolean(rekon && perluBukti.split(":")[1] && !buktiSiap);
     const cocok = rekon?.filter((r) => r.status === "Cocok") ?? [];
     const persenCek = acc.total ? Math.round(((acc.dibaca ?? 0) / acc.total) * 100) : 0;
     const semuaCocok = Boolean(rekon && rekon.length > 0 && cocok.length === rekon.length);
     // Sebelum/tanpa bacaan Accurate: daftar menurut status kiriman (belum dicocokkan).
-    const belum: BarisSisa[] = rekon ? rekon.filter((r) => r.status !== "Cocok") : daftarBelumSelesai(sesudah, t.dilewati, t.manualRows);
+    const belum: BarisSisa[] = rekonTampil ? rekonTampil.filter((r) => r.status !== "Cocok") : daftarBelumSelesai(sesudah, t.dilewati, t.manualRows);
     const tanggalBeda = daftarTanggalBeda(t.tanggalBeda, t.jejak.baris, t.tanggal);
 
     const tombol = (b: BarisTampil) => perluSelesai(b.h)
@@ -557,6 +569,7 @@ export function LangkahHasil({ tinjauan: t, hasil, izin, onBaru }: { tinjauan: T
             {rekon && !semuaCocok && (
                 <MessageStrip tone="warn" title={`Belum selesai: ${belum.length} dari ${rekon.length} baris berkas belum cocok dengan Accurate.`}>
                     {cocok.length} baris cocok. Alasan tiap baris yang belum ada di daftar Belum selesai di bawah dan di Excel (sheet Belum Selesai).
+                    {membacaBukti ? " Riwayat pelunasan faktur-faktur itu sedang dibaca dari Accurate; keterangannya bertambah sebentar lagi." : ""}
                 </MessageStrip>
             )}
             {hasil.terputus && <MessageStrip tone="warn" title="Hasil kiriman belum pasti.">{PESAN_TERPUTUS}</MessageStrip>}
@@ -628,7 +641,7 @@ export function LangkahHasil({ tinjauan: t, hasil, izin, onBaru }: { tinjauan: T
                     ...barisLaporanTakTerkirim(t.dilewati, t.manualRows),
                 ], "Hasil Pelunasan", "Hasil_Pelunasan", [
                     ["Cocok", rekon ? excelRekonsiliasi(cocok) : []],
-                    ["Belum Selesai", rekon ? excelRekonsiliasi(rekon.filter((r) => r.status !== "Cocok")) : excelBelumSelesai(belum)],
+                    ["Belum Selesai", rekonTampil ? excelRekonsiliasi(rekonTampil.filter((r) => r.status !== "Cocok")) : excelBelumSelesai(belum)],
                     ["Tanggal Tidak Sesuai", excelTanggalBeda(tanggalBeda)],
                 ])} disabled={acc.status === "memuat"} disabledReason="Tunggu pencocokan dengan Accurate selesai.">
                     Laporan per baris (Excel)

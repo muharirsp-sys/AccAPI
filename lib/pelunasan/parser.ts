@@ -117,6 +117,8 @@ export type OpsiPelunasan = {
  */
 export async function parsePelunasan(rows: Bebas[], opsi: OpsiPelunasan): Promise<{
     payload: Bebas[]; manualRows: Bebas[] | null; counts: { read: number; skipped: BarisDilewati[]; tanggalBeda: TanggalBeda[]; returIkutAccurate: ReturIkutAccurate[] };
+    /** Sisa piutang Accurate per No. Nota SAAT TINJAU (dibaca sebelum alokasi memotongnya) — kirim.ts menahan faktur yang sisanya berubah. */
+    sisaAwal: Map<string, number>;
 }> {
     const { trxDate, isKeySaved, accurateFetch } = opsi;
     const lapor: Lapor = opsi.lapor ?? (() => {});
@@ -157,6 +159,9 @@ export async function parsePelunasan(rows: Bebas[], opsi: OpsiPelunasan): Promis
         ({ invoiceBranchMap, invoiceLookupDebugMap } = await cariFaktur(invoiceNos, accurateFetch));
     }
 
+    // Sebelum alokasi: alokasikan memotong `outstanding` di peta ini saat mengalokasikan.
+    const sisaAwal = new Map([...invoiceBranchMap].filter(([, m]) => m.outstanding != null && Number.isFinite(Number(m.outstanding)))
+        .map(([no, m]) => [no, Number(m.outstanding)] as [string, number]));
     const { groupedMap, ayatSilangDocs, unresolvedReturWarnings, dilewati, trxTakCocok, hanyaReturBaris, returIkutAccurate, tanggalBeda } = alokasikan(cleanedData, {
         trxDate, peta: opsi.peta, returMap, invoiceBranchMap, invoiceLookupDebugMap,
     });
@@ -190,5 +195,5 @@ export async function parsePelunasan(rows: Bebas[], opsi: OpsiPelunasan): Promis
     }
 
     lapor("success", `Format Pelunasan dikonversi menjadi ${payload.length} Sales Receipt.`, { id: "parse" });
-    return { payload, manualRows, counts: { read: cleanedData.length, skipped: dilewati, tanggalBeda, returIkutAccurate } };
+    return { payload, manualRows, counts: { read: cleanedData.length, skipped: dilewati, tanggalBeda, returIkutAccurate }, sisaAwal };
 }
