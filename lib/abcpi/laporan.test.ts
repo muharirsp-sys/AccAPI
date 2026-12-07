@@ -15,7 +15,8 @@ const faktur = {
         baris(2, { itemDiscPercent: "1+1.25", itemCashDiscount: 3329.95, dppAmount: 144868.25, tax1Amount: 15935.51 }),
         baris(1, {}),
         baris(3, { unitPrice: 0, grossAmount: 0, totalPrice: 0, dppAmount: 0, tax1Amount: 0, quantity: 2, unitRatio: 1 }),
-        baris(5, { totalPrice: 148198.2, dppAmount: 0, tax1Amount: 0 }), // faktur tanpa pajak: tetap F, DPP = totalPrice
+        // faktur tanpa pajak: tetap F, DPP = totalPrice (barang lain, supaya tidak tergabung dengan seq 1)
+        baris(5, { item: { ...item, no: "26032020330030", name: "NU MTEA T.TARIK 24BTL X 330ML" }, totalPrice: 148198.2, dppAmount: 0, tax1Amount: 0 }),
         { seq: 4, item: { no: "99", name: "LAIN", charField1: "KINO" }, quantity: 1, unitPrice: 10, dppAmount: 10 },
     ],
 };
@@ -55,6 +56,24 @@ test("faktur: urut seq, EC hanya baris pertama, bonus = B bernilai 0, barang pri
     assert.ok(Number(dua.Disc2_ext) > 0);
     assert.equal(bonus.Qty, 2);
     assert.equal(bonus.NET, 0);
+});
+
+test("barang sama tanpa diskon digabung; ada diskon baris/faktur tetap terpisah dan kembar persisnya dilaporkan", () => {
+    const dok = (number: string, detailItem: unknown[], q = {}) => ({ ...faktur, number, detailItem, ...q });
+    const diskon = { itemDiscPercent: "1+1.25", itemCashDiscount: 3329.95, dppAmount: 144868.25, tax1Amount: 15935.51 };
+    const { baris: b, kembar } = barisSales([
+        dok("INV/2611/AB00533", [baris(1, {}), baris(2, {}), baris(3, { quantity: 2, grossAmount: 296396.4, dppAmount: 296396.4, tax1Amount: 32603.6 })]),
+        dok("INV/2611/AB00534", [baris(1, diskon), baris(2, diskon)]),
+        dok("INV/2611/AB00535", [baris(1, {}), baris(2, {})], { cashDiscount: 5000 }),
+    ], []);
+    assert.deepEqual(b.map((r) => [r.NoInv, r.Qty, r.EC]), [
+        ["INV/2611/AB00533", 96, "1"],
+        ["INV/2611/AB00534", 24, "1"], ["INV/2611/AB00534", 24, "0"],
+        ["INV/2611/AB00535", 24, "1"], ["INV/2611/AB00535", 24, "0"],
+    ]);
+    assert.ok(Math.abs(Number(b[0].DPP) - 592792.8) < 1e-6);
+    assert.ok(Math.abs(Number(b[0].NET) - 658000) < 1e-6);
+    assert.deepEqual(kembar, ["INV/2611/AB00534", "INV/2611/AB00535"].map((n) => `${n} ${item.no} (${item.name})`));
 });
 
 test("retur: nilai dan qty negatif, tanpa jatuh tempo, EC 0; RSJ dan faktur non-INV dibuang", () => {

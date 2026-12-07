@@ -7,6 +7,9 @@
  * Side Effects: tidak ada (murni).
  * Aturan pemilik (26 Okt 2026): diskon bertingkat dipecah per tingkat ke Disc1..5_Ext (Internal 0); EC = 1 di baris barang
  *   pertama tiap faktur; retur RSJ tidak ikut; isi bulan berjalan s.d. tanggal laporan.
+ * Aturan pemilik (7 Des 2026): barang sama dalam satu dokumen (semua kolom selain jumlah sama) TANPA diskon digabung jadi satu
+ *   baris (Qty dan nilai dijumlah). Portal ABC menolak baris kembar ("Duplikat identik", closing Nov: INV/2611/AB00533,
+ *   AB00616, AB00907). Ada diskon (baris atau faktur) → tetap terpisah; bila kembar persis, dilaporkan di `kembar`.
  */
 import petaBarang from "./peta-barang.json";
 
@@ -78,11 +81,19 @@ export function petaDari(kode: string, item: Obj): Peta | undefined {
 }
 export const barangAbc = (kode: string, item: Obj) => kode in PETA ||/ABC PRESIDENT/i.test(String(item.charField1 ?? ""));
 
+/** Kolom yang dijumlah saat baris digabung; kolom lain (selain EC) wajib sama seperti tertulis di CSV. */
+const KOLOM_JUMLAH = ["Qty", "JumJ", "DPP", "PPN", "NET"];
+const TANPA_EC = KOLOM_SO.filter((k) => k !== "EC");
+const IDENTITAS = TANPA_EC.filter((k) => !KOLOM_JUMLAH.includes(k));
+const sidik = (r: Baris, kolom: readonly string[]) => kolom.map((k) => sel(r[k])).join("|");
+const berdiskon = (persen: unknown, nominal: unknown) => /[1-9]/.test(String(persen ?? "")) || Math.abs(angka(nominal)) >= 0.005;
+
 /** Faktur dan retur (jawaban detail.do) → baris "Template SO". Retur bernomor RSJ dan faktur non-INV dibuang di sini juga. */
 export function barisSales(faktur: unknown[], retur: unknown[]) {
     const baris: Baris[] = [];
     const galat = new Set<string>();
-    const dok = [...faktur.map((f) => ({ f: o(f), retur: false })), ...retur.map((f) => ({ f: o(f), retur: true }))];
+    const polos = new Map<string, Baris>(); // baris tanpa diskon per sidik IDENTITAS (memuat NoInv) → tujuan gabung
+    const dok =[...faktur.map((f) => ({ f: o(f), retur: false })), ...retur.map((f) => ({ f: o(f), retur: true }))];
     for (const { f, retur: isRetur } of dok) {
         const nomor = teks(f.number);
         if (isRetur ? nomor.toUpperCase().startsWith("RSJ") : !nomor.toUpperCase().startsWith("INV/")) continue;
@@ -93,6 +104,7 @@ export function barisSales(faktur: unknown[], retur: unknown[]) {
         const custId = /\{([^}]+)\}\s*$/.exec(String(cust.name ?? ""))?.[1].trim() ?? teks(cust.customerNo).replace(/-[A-Z0-9]{2,4}$/, "");
         const rinci = (Array.isArray(f.detailItem) ? f.detailItem as unknown[] : []).map(o).sort((a, b) => angka(a.seq) - angka(b.seq));
         let ec = isRetur ? 0 : 1;
+        const diskonFaktur = berdiskon(f.cashDiscPercent, f.cashDiscount);
         for (const d of rinci) {
             const item = o(d.item);
             const kode = teks(item.no ?? d.itemNo);
@@ -125,11 +137,22 @@ export function barisSales(faktur: unknown[], retur: unknown[]) {
                 JumJ: bonus ? 0 : bruto * tanda, DPP: bonus ? 0 : dpp * tanda, PPN: bonus ? 0 : ppn * tanda, NET: bonus ? 0 : (dpp + ppn) * tanda,
                 Pkn: String(mingguExcel(tgl)).padStart(2, "0"), Bln: tgl.slice(5, 7), Thn: tgl.slice(0, 4),
             };
+            const tanpaDiskon = !diskonFaktur && !berdiskon(d.itemDiscPercent, d.itemCashDiscount);
+            const tujuan = tanpaDiskon ? polos.get(sidik(r, IDENTITAS)) : undefined;
+            if (tujuan) { for (const k of KOLOM_JUMLAH) tujuan[k] = Number(tujuan[k]) + Number(r[k]); continue; }
+            if (tanpaDiskon) polos.set(sidik(r, IDENTITAS), r);
             ec = 0;
             baris.push(r);
         }
     }
-    return { baris, galat: [...galat] };
+    // Sisa kembar persis = baris berdiskon (sengaja tidak digabung): dilaporkan agar admin tahu sebelum portal ABC menolaknya.
+    const dilihat = new Set<string>(), kembar = new Set<string>();
+    for (const r of baris) {
+        const s = sidik(r, TANPA_EC);
+        if (dilihat.has(s)) kembar.add(`${r.NoInv} ${r.PcDist} (${r.NmProduk})`);
+        dilihat.add(s);
+    }
+    return { baris, galat: [...galat], kembar: [...kembar] };
 }
 
 /** Stok per barang (satuan terkecil): Baik = semua gudang − GD0BS, BS = GD0BS, Exp = 0 (aturan otomasi lama). */
@@ -149,7 +172,9 @@ export function barisStok(tanggal: string, stok: Array<{ no: string; nama: strin
 const angkaCsv = (x: number) => (Number.isInteger(x) ? String(x) : String(Number(x.toFixed(3))));
 
 /** CSV pipe + CRLF, tanpa tanda kutip (format yang diterima FTP ABC sejak Juni 2026). */
+function sel(v: string | number | undefined) {
+    return typeof v === "number" ? angkaCsv(Object.is(v, -0) ? 0 : v) : teks(v);
+}
 export function keCsv(kolom: readonly string[], baris: Baris[]) {
-    const sel = (v: string | number | undefined) => (typeof v === "number" ? angkaCsv(Object.is(v, -0) ? 0 : v) : teks(v));
     return [kolom.join("|"), ...baris.map((r) => kolom.map((k) => sel(r[k])).join("|"))].join("\r\n") + "\r\n";
 }
