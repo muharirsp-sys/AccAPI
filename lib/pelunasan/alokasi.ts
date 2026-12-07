@@ -63,6 +63,18 @@ export type PeringatanRetur = {
 };
 
 const TOLERANSI_SELISIH = 100;
+
+/**
+ * No. Cek pelunasan Accurate paling panjang 50 huruf. Bukti 5 Des 2026: Ket.BG INV/2611/MS00468 berisi dua BG (87 huruf) → Accurate menolak
+ * "Data No. Cek … terlalu besar. Maksimal 50 karakter" (Rp 56,8 jt diinput manual). Teks ≤ 50 tetap apa adanya (praktik lama); lebih panjang →
+ * nomor-nomornya saja (kata ≥ 5 huruf/angka yang memuat angka, mis. "BAG564697, BAG564696"; nominal "28,400,000" & tanggal tidak ikut),
+ * tetap dipotong 50. Pengelompokan pelunasan memakai teks asli. Sel angka (nomor cek diketik sebagai angka) diteruskan apa adanya.
+ */
+export const nomorCek = <T>(t: T): T | string => {
+    if (typeof t !== "string" || t.length <= 50) return t;
+    const nomor = [...new Set(t.toUpperCase().match(/\b(?=[A-Z]*\d)[A-Z0-9]{5,}\b/g) ?? [])].join(", ");
+    return (nomor || t).slice(0, 50);
+};
 const SANGAT_KECIL = 0.000001;
 
 type Bayar = { type: "TUNAI" | "TRF" | "BG" | "PPN" | "RETUR_ONLY"; amt: number; bank: string; code: string; cNo: string; pMeth: string; used: number };
@@ -190,8 +202,23 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
             dilewati.push({ row: indeks + 1, reason: "FAKTUR_TIDAK_DITEMUKAN" });
             return;
         }
+        // Pelanggan pelunasan = pelanggan FAKTUR di Accurate bila berkas menunjuk pelanggan yang sama: Code Outlet (dengan/tanpa sufiks divisi)
+        // atau kode di kolom CUSTOMER ("ANDIEKA … {C-AND070}"); spasi diabaikan. Bukti 5 Des 2026: INV/2612/HZ00077 Code Outlet C-KRI007 (salah
+        // tulis) tetapi CUSTOMER {C-AND070} = Accurate C-AND070-HZ; INV/2611/KN00737 Accurate "C-R S001-KN" (berspasi). Dulu keduanya dikirim
+        // atas "C-KRI007"/"C-RS001" polos → riwayat Accurate pelanggan itu galat → ditahan berlabel "potensi ganda". Berkas menunjuk pelanggan
+        // LAIN dari faktur → PERLU_CEK di bawah (sesudah cek "sudah di Accurate"), bukan dikirim ke pelanggan yang salah.
         const fakturCust = String(fakturMeta?.customerNo || "").trim();
-        const custReceipt = fakturCust && fakturCust.toUpperCase().startsWith(`${customerNo.trim().toUpperCase()}-`) ? fakturCust : customerNo;
+        const kodeNama = /\{([^{}]+)\}\s*$/.exec(getTextVal(row, "CUSTOMER"))?.[1] ?? "";
+        const polos = (k: string) => k.replace(/\s+/g, "").toUpperCase();
+        const milikFaktur = (k: string) => Boolean(k.trim()) && (polos(fakturCust) === polos(k) || polos(fakturCust).startsWith(`${polos(k)}-`));
+        const pelangganBeda = Boolean(fakturCust) && !milikFaktur(customerNo) && !milikFaktur(kodeNama);
+        const custReceipt = fakturCust && !pelangganBeda ? fakturCust : customerNo;
+        const tolakPelanggan = () => {
+            const nama = String(fakturMeta?.customerName || "").trim();
+            dilewati.push({ row: indeks + 1, reason: "PERLU_CEK", invoiceNo: invNo,
+                detail: `Pelanggan berbeda: berkas Code Outlet ${customerNo}${kodeNama ? `, CUSTOMER {${kodeNama}}` : ""}; faktur di Accurate milik `
+                    + `${fakturCust}${nama ? ` (${nama})` : ""}. No. Nota atau Code Outlet salah tulis; tidak dikirim.` });
+        };
 
         // 1. Nominal pembayaran & potongan
         let tunaiAmt = nilai("Tunai");
@@ -263,6 +290,8 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
                 cekTanggal(false);
                 return;
             }
+            // Sebelum cabang "hanya retur" (gate-verifier 7 Des): baris pelanggan berbeda tidak boleh sempat tercatat di hanyaReturBaris/tanggalBeda.
+            if (pelangganBeda) { tolakPelanggan(); return; }
             if (!(jarakBelum <= TOLERANSI_SELISIH && jarakBelum <= jarakSudah)) {
                 const sisaRetur = accuratePrimeOwing - sesudah;
                 const srbAda = Math.min(srbAmt, sisaReturHidup(returMap, customerNo, srbDesc));
@@ -285,6 +314,8 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
                 }
             }
         }
+
+        if (pelangganBeda) { tolakPelanggan(); return; }
 
         // 2. Potongan di baris faktur (urutan = urutan kolom berkas)
         const potongan: Bebas[] = [];
@@ -397,7 +428,7 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
                     transDate: tanggal,
                     branchName: branchName || "",
                     chequeDate: tanggal,
-                    chequeNo: pmt.cNo || "",
+                    chequeNo: nomorCek(pmt.cNo || ""),
                     // Praktik Accurate: pelunasan tanpa uang berketerangan teks kwitansi/klaim (mis. "RAFAKSI JULI", "019/SUPER-PR/08/2026").
                     description: pmt.type === "PPN" ? (ketPotRaw || "PPN RETUR")
                         : hanyaRetur ? `Retur ${ringkasRef([srbAmt > 0 ? srbDesc : "", rjsAmt > 0 ? rjsDesc : ""].filter(Boolean).join(", "))}`

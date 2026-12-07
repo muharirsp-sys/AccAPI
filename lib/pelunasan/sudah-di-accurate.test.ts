@@ -236,19 +236,19 @@ test("4D: akun Accurate tanpa hak Lihat Retur Penjualan → peringatan jelas di 
     assert.ok(!lain.some((p) => /hak Lihat Retur/.test(p)));
 });
 
-test("PERLU_CEK: keterangan memuat pelunasan Accurate faktur itu + tanda dugaan input dobel (P.27-11-2026 INV/2610/HZ02233)", async () => {
+test("PERLU_CEK: keterangan memuat riwayat pelunasan FAKTUR itu (tanggal berapa pun, tanpa kode pelanggan) + tanda dugaan input dobel (P.27-11-2026 INV/2610/HZ02233)", async () => {
     const { parsePelunasan } = await import("./parser.ts");
-    const struk: Record<number, { number: string; transDate: string; detailInvoice: unknown[] }> = {
-        1: { number: "110102.2026.11.16019", transDate: "28/11/2026", detailInvoice: [{ invoice: { number: "INV/2610/HZ02233" }, paymentAmount: 700000 }] },
-        2: { number: "110102.2026.11.16020", transDate: "28/11/2026", detailInvoice: [{ invoice: { number: "INV/2610/HZ02233" }, paymentAmount: 700000 }] },
-        3: { number: "110102.2026.11.15105", transDate: "25/11/2026", detailInvoice: [{ invoice: { number: "INV/2610/HZ09999" }, paymentAmount: 800000 }] },
-    };
-    const kueri: Record<string, unknown>[] = [];
+    // Bentuk nyata sales-invoice/detail.do (5 Des 2026): receiptHistory per faktur. 15105 = cicilan nilai lain (bukan dobel); 16019/16020 = dobel.
+    const h = (historyNumber: string, historyDate: string, historyAmount: number, batal = false) => ({ historyNumber, historyDate, historyAmount,
+        historyPaymentName: "Tunai", historyPaymentId: "CASH_OTHER", historyIsVoidReceipt: batal, approvalStatus: "APPROVED", id: 1 });
+    const riwayat = [h("110102.2026.07.00001", "01/07/2026", 800000), h("110102.2026.11.15105", "25/11/2026", 800000),
+        h("110102.2026.11.16019", "28/11/2026", 700000), h("110102.2026.11.16020", "28/11/2026", 700000), h("110102.2026.11.16021", "28/11/2026", 700000, true)];
+    const kueri: string[] = [];
     const fetch = async (path: string, _m: string, q?: unknown) => {
         const p = (q ?? {}) as Record<string, unknown>;
-        if (path === "/api/sales-receipt/list.do") { kueri.push(p); return { s: true, d: [{ id: 1 }, { id: 2 }, { id: 3 }] }; }
-        if (path === "/api/sales-receipt/detail.do") return { s: true, d: struk[Number(p.id)] };
-        if (p["filter.number.val"] === "INV/2610/HZ02233") return { s: true, d: [{ number: "INV/2610/HZ02233", primeOwing: 6396469.83, customer: { customerNo: "C-SI0054-HZ" }, branch: { id: 1, name: "B" } }] };
+        kueri.push(path);
+        if (path === "/api/sales-invoice/detail.do") return p.number === "INV/2610/HZ02233" ? { s: true, d: { number: p.number, receiptHistory: riwayat } } : { s: false, d: ["Faktur Penjualan tidak tepat"] };
+        if (p["filter.number.val[0]"] === "INV/2610/HZ02233") return { s: true, d: [{ number: "INV/2610/HZ02233", primeOwing: 6396469.83, customer: { customerNo: "C-SI0054-HZ" }, branch: { id: 1, name: "B" } }] };
         return { s: true, d: [] };
     };
     const rows = [{ "Code Outlet": "C-SI0054", "No. Nota": "INV/2610/HZ02233", "Saldo": 7796470.06, "Tunai": 700000 }];
@@ -256,11 +256,42 @@ test("PERLU_CEK: keterangan memuat pelunasan Accurate faktur itu + tanda dugaan 
     assert.equal(out.payload.length, 0, "tetap tidak dikirim");
     const d = out.counts.skipped[0];
     assert.equal(d.reason, "PERLU_CEK");
-    assert.match(d.detail ?? "", /Pelunasan di Accurate sejak 28\/09\/2026: 110102\.2026\.11\.16019 \(28\/11\/2026\) Rp 700\.000; 110102\.2026\.11\.16020 \(28\/11\/2026\) Rp 700\.000\. DUGAAN INPUT DOBEL: 110102\.2026\.11\.16019, 110102\.2026\.11\.16020/);
-    assert.doesNotMatch(d.detail ?? "", /15105/, "pelunasan faktur lain tidak ikut");
-    assert.equal(kueri[0]["filter.customerNo"], "C-SI0054-HZ");
+    assert.match(d.detail ?? "", /Riwayat pelunasan faktur di Accurate: 110102\.2026\.07\.00001 \(01\/07\/2026, Tunai\) Rp 800\.000; .*110102\.2026\.11\.16019 \(28\/11\/2026, Tunai\) Rp 700\.000; 110102\.2026\.11\.16020 \(28\/11\/2026, Tunai\) Rp 700\.000\. DUGAAN INPUT DOBEL: 110102\.2026\.11\.16019, 110102\.2026\.11\.16020 \(tanggal & nilai sama\)\./,
+        "dulu hanya 60 hari: pelunasan Juli tidak tampak");
+    assert.doesNotMatch(d.detail ?? "", /16021/, "pelunasan batal tidak ditulis");
+    assert.doesNotMatch((d.detail ?? "").split("DOBEL:")[1] ?? "", /15105|00001/, "nilai sama beda tanggal (cicilan) bukan dobel");
+    assert.ok(!kueri.includes("/api/sales-receipt/list.do"), "tidak lagi mencari lewat pelanggan");
     // Galat baca riwayat: Tinjau tetap jalan, keterangan menyebutnya.
     const galat = await parsePelunasan(rows, { trxDate: "2026-11-27", isKeySaved: true, peta: PETA,
-        accurateFetch: (async (path: string, m: string, q?: unknown) => (path.startsWith("/api/sales-receipt/") ? Promise.reject(new Error("429")) : fetch(path, m, q))) as never });
-    assert.match(galat.counts.skipped[0].detail ?? "", /Pelunasan di Accurate: tidak terbaca/);
+        accurateFetch: (async (path: string, m: string, q?: unknown) => (path.endsWith("/detail.do") ? Promise.reject(new Error("429")) : fetch(path, m, q))) as never });
+    assert.match(galat.counts.skipped[0].detail ?? "", /Riwayat pelunasan faktur tidak terbaca \(429\)/);
+    // Bentuk tak dikenal (receiptHistory hilang — field tidak terdokumentasi resmi) = tidak terbaca, BUKAN "belum ada".
+    const tanpa = await parsePelunasan(rows, { trxDate: "2026-11-27", isKeySaved: true, peta: PETA,
+        accurateFetch: (async (path: string, m: string, q?: unknown) => (path.endsWith("/detail.do") ? { s: true, d: { number: "INV/2610/HZ02233" } } : fetch(path, m, q))) as never });
+    assert.match(tanpa.counts.skipped[0].detail ?? "", /tidak terbaca \(bentuk riwayat pelunasan tidak dikenali\)/);
+});
+
+test("pelanggan dari faktur (5 Des 2026): Code Outlet salah tulis tetapi CUSTOMER {kode} cocok → pelanggan faktur; berspasi di Accurate → cocok; pelanggan lain → PERLU_CEK", async () => {
+    const { nomorCek } = await import("./alokasi.ts");
+    const f = (no: string, customerNo: string, customerName = "") => [no, { invoiceNo: no, customerNo, customerName, branchId: 1, branchName: "B", outstanding: 4412510 }] as const;
+    const rows = [
+        { "Code Outlet": "C-KRI007", "CUSTOMER": 'ANDIEKA ANUGRAH HASAL "MTR" {C-AND070}', "No. Nota": "INV/2612/HZ00077", "Saldo": 4412510, "Tunai": 2450000 },
+        { "Code Outlet": "C-RS001", "CUSTOMER": "R SHOP KOSMETIK {C-RS001}", "No. Nota": "INV/2611/KN00737", "Saldo": 4412510, "Trf": 179900, "Ket.Trf": "TF MAYBANK (179,900) 3/12" },
+        { "Code Outlet": "C-KRI007", "CUSTOMER": 'KRISTIANUS BAHARI "MTRS" {C-KRI007}', "No. Nota": "INV/2612/HZ00099", "Saldo": 4412510, "Tunai": 100000 },
+        { "Code Outlet": "C-FIT017", "No. Nota": "INV/2611/MS00468", "Saldo": 4412510, "BG": 4400000,
+            "Ket.BG": "BG CIMB NIAGA BAG564697 (28,400,000) 19/12 , BG CIMB NIAGA BAG564696 (28,400,000) 17/12" },
+    ];
+    const invoiceBranchMap = new Map<string, Record<string, unknown>>([f("INV/2612/HZ00077", "C-AND070-HZ"), f("INV/2611/KN00737", "C-R S001-KN"),
+        f("INV/2612/HZ00099", "C-AND070-HZ", 'ANDIEKA ANUGRAH HASAL "MTR" {C-AND070}'), f("INV/2611/MS00468", "C-FIT017-MS")]);
+    const { groupedMap, dilewati } = alokasikan(rows, { trxDate: "2026-12-04", peta: PETA, returMap: new Map(), invoiceBranchMap, invoiceLookupDebugMap: new Map() });
+    const sr = [...groupedMap.values()];
+    assert.deepEqual(sr.map((s) => [s.customerNo, s.detailInvoice[0].invoiceNo]),
+        [["C-AND070-HZ", "INV/2612/HZ00077"], ["C-R S001-KN", "INV/2611/KN00737"], ["C-FIT017-MS", "INV/2611/MS00468"]],
+        "dulu: C-KRI007 / C-RS001 polos → riwayat galat → 'potensi ganda'");
+    assert.deepEqual(dilewati.map((d) => [d.invoiceNo, d.reason]), [["INV/2612/HZ00099", "PERLU_CEK"]]);
+    assert.match(dilewati[0].detail ?? "", /Pelanggan berbeda: berkas Code Outlet C-KRI007, CUSTOMER \{C-KRI007\}; faktur di Accurate milik C-AND070-HZ \(ANDIEKA/);
+    // No. Cek ≤ 50 huruf (Accurate menolak lebih): dua BG → nomornya saja.
+    assert.equal(sr[2].chequeNo, "BAG564697, BAG564696");
+    assert.equal(nomorCek("BG BCA EE 510434 (65,744,627) 4/12"), "BG BCA EE 510434 (65,744,627) 4/12", "≤ 50 huruf tetap apa adanya");
+    assert.equal(nomorCek("x".repeat(80)).length, 50, "tanpa nomor: dipotong 50");
 });

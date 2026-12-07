@@ -5,7 +5,8 @@
  * Side Effects: tidak ada; tiap jawaban adalah salinan dalam (kode pelunasan memutasi primeOwing seperti JSON
  *   segar dari Accurate sungguhan).
  * Semantik tiruan (sengaja sederhana, didokumentasikan supaya golden bisa dibaca):
- *   - filter.<field>.op EQUAL = sama persis (peka huruf); CONTAIN = substring tanpa peka huruf.
+ *   - filter.<field>.op EQUAL = sama persis (peka huruf); CONTAIN = substring tanpa peka huruf; banyak val[n] = salah satu;
+ *     operator lain (BETWEEN …) tidak menyaring.
  *   - keyword = substring tanpa peka huruf di number/description/keywords/returnDocumentNumber/documentCode/
  *     customer.customerNo/customer.name; keyword BERGARIS MIRING tidak menemukan apa pun (perilaku yang dikeluhkan
  *     komentar kode lama "global keyword menyerah akibat slashes").
@@ -39,12 +40,14 @@ function saring(data: Rekaman[], q: Rekaman): Rekaman[] {
     let hasil = data;
     for (const [kunci, nilai] of Object.entries(q)) {
         const m = /^filter\.([A-Za-z0-9]+)\.op$/.exec(kunci);
-        if (!m) continue;
+        if (!m || (nilai !== "EQUAL" && nilai !== "CONTAIN")) continue; // operator lain (BETWEEN …) tidak menyaring
         const field = m[1];
-        const val = teks(q[`filter.${field}.val`]);
+        // Banyak nilai `filter.x.val[n]` = salah satu (IN), seperti Accurate untuk EQUAL.
+        const vals = q[`filter.${field}.val`] !== undefined ? [teks(q[`filter.${field}.val`])]
+            : Object.keys(q).filter((k) => k.startsWith(`filter.${field}.val[`)).map((k) => teks(q[k]));
         hasil = hasil.filter((r) => {
             const isi = field === "customerNo" ? teks((r.customer as Rekaman | undefined)?.customerNo) : teks(r[field]);
-            return nilai === "EQUAL" ? isi === val : isi.toUpperCase().includes(val.toUpperCase());
+            return vals.some((val) => (nilai === "EQUAL" ? isi === val : isi.toUpperCase().includes(val.toUpperCase())));
         });
     }
     if (q["filter.customerNo"] !== undefined) {

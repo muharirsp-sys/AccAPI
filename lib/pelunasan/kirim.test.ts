@@ -299,3 +299,38 @@ test("gate-verifier 2 Des: sesudah sebagian paket ditahan riwayat, perapian dihi
     assert.equal(r.rows[1].outcome, "terposting");
     assert.doesNotMatch(r.rows[1].message, /dikurangi/);
 });
+
+test("5 Des 2026: sisa faktur turun sejak Tinjau oleh pelunasan LAIN → baris (dan pasangan ayat silangnya) DITAHAN SISA_BERUBAH; penurunan oleh kiriman menu sendiri tidak", async () => {
+    // Paket (bagiPaket, ukuran ≥ 2): [A1, C] [A2] [B+, B−].
+    const rows = [
+        { customerNo: "C1", transDate: "04/12/2026", bankNo: "110102", detailInvoice: [{ invoiceNo: "INV-A", paymentAmount: 100 }] },          // paket 1
+        { customerNo: "C4", transDate: "04/12/2026", bankNo: "110102", detailInvoice: [{ invoiceNo: "INV-C", paymentAmount: 70 }] },           // C tak terbaca → tetap dikirim
+        { customerNo: "C1", transDate: "04/12/2026", bankNo: "110105", detailInvoice: [{ invoiceNo: "INV-A", paymentAmount: 200 }] },          // paket 2: A turun 100 oleh paket 1 = wajar
+        { customerNo: "C2", transDate: "04/12/2026", bankNo: "110120", chequeAmount: 50, detailInvoice: [{ invoiceNo: "INV-B", paymentAmount: 50 }] },   // B dibayar sales sesudah Tinjau
+        { customerNo: "C3", transDate: "04/12/2026", bankNo: "110120", chequeAmount: -50, detailInvoice: [{ invoiceNo: "RJN-1", paymentAmount: -50 }] }, // pasangannya
+    ];
+    const awal = new Map([["INV-A", 1000], ["INV-B", 500], ["INV-C", 70]]);
+    // Accurate tiruan: kiriman terposting mengurangi sisa (+ pecahan sen); B sudah dibayar sales Rp200 sesudah Tinjau; C tak terbaca.
+    const kini = new Map([["INV-A", 1000], ["INV-B", 300]]);
+    const baca: string[][] = [];
+    const s = server((b) => {
+        for (const x of b.payload as { detailInvoice: { invoiceNo: string; paymentAmount: number }[] }[]) {
+            for (const l of x.detailInvoice) if (kini.has(l.invoiceNo)) kini.set(l.invoiceNo, kini.get(l.invoiceNo)! - l.paymentAmount + 0.00004);
+        }
+        return sukses(b);
+    });
+    const r = await kirimPelunasan(rows, { postJson: s.postJson, expectedDatabaseId: "DB-1", ukuranPaket: 1, sisaAwal: awal,
+        sisaFaktur: async (f) => { baca.push(f); return new Map([...kini].filter(([k]) => f.includes(k))); } });
+    assert.deepEqual(r.rows.map((x) => [x.outcome, x.code ?? ""]), [["terposting", ""], ["terposting", ""], ["terposting", ""], ["ditahan", "SISA_BERUBAH"], ["ditahan", "SISA_BERUBAH"]]);
+    assert.match(r.rows[3].message, /sisa INV-B di Accurate turun dari Rp500 \(saat Tinjau\) menjadi Rp300 oleh pelunasan lain/);
+    assert.match(r.rows[4].message, /pasangan ayat silangnya/);
+    assert.deepEqual(s.log.proxy.map((b) => (b.payload as { detailInvoice: { invoiceNo: string }[] }[]).map((x) => x.detailInvoice[0].invoiceNo)), [["INV-A", "INV-C"], ["INV-A"]]);
+    assert.deepEqual(statusComplete(s.log), { SUCCESS: 3, FAILED: 2 }, "ditahan = FAILED (tidak pernah diteruskan)");
+    assert.deepEqual(baca, [["INV-A", "INV-C"], ["INV-A"], ["INV-B"]], "satu bacaan per paket, hanya faktur paket itu");
+    // Tanpa sisaAwal (Konsol / perilaku lama): tidak ada bacaan untuk faktur satu-dokumen, tidak ada yang ditahan.
+    const lama: string[][] = [];
+    const r2 = await kirimPelunasan(rows, { postJson: server(sukses).postJson, expectedDatabaseId: "DB-1", ukuranPaket: 1,
+        sisaFaktur: async (f) => { lama.push(f); return kini; } });
+    assert.deepEqual(hitung(r2.rows), { terposting: 5 });
+    assert.deepEqual(lama, [["INV-A"], ["INV-A"]], "hanya faktur ber-dokumen ganda (perapian pecahan, perilaku lama)");
+});

@@ -11,6 +11,7 @@
 import { getTextVal, getVal, type Bebas } from "./sel.ts";
 import { buildReturLookupKey, cariRetur, isAyatSilangReference, type AccurateFetch, type KueriRetur } from "./retur.ts";
 import { cariFaktur } from "./cari-faktur.ts";
+import { bacaRiwayatFaktur, uraikanRiwayat } from "./riwayat-faktur.ts";
 import { alokasikan, type BarisDilewati, type PetaAkun, type ReturIkutAccurate, type TanggalBeda } from "./alokasi.ts";
 import { finalisasiPayload, pesanPeringatanRetur, susunBarisManual } from "./payload.ts";
 
@@ -83,52 +84,17 @@ function kumpulkanKueri(cleanedData: Bebas[]) {
 }
 
 const rp = (n: number) => `Rp ${n.toLocaleString("id-ID", { maximumFractionDigits: 2 })}`;
-const tglAccurate = (d: Date) => `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${d.getUTCFullYear()}`;
 
 /**
- * Laporan PERLU_CEK (pemilik 28 Nov 2026 "masukkan ke laporan saja"): keterangan tiap baris ditambah pelunasan Accurate yang menyentuh
- * fakturnya (nomor, tanggal, nilai) dan tanda dugaan input dobel (tanggal + nilai sama), supaya admin/Finance bisa menyelesaikannya
- * tanpa menelusuri Accurate. Bukti P.27-11-2026: INV/2610/HZ02233 dilunasi 2× Rp 700.000 pada 28/11 (110102.2026.11.16019 & 16020).
- * ponytail: jendela 60 hari sebelum tanggal berkas s.d. hari ini, ≤ 30 pelunasan per pelanggan (detail.do satu per satu); pelunasan
- * lebih lama tidak tampak. Galat baca = catatan "tidak terbaca", Tinjau tetap jalan. Baca-saja.
+ * Laporan PERLU_CEK (pemilik 28 Nov 2026 "masukkan ke laporan saja"): keterangan tiap baris ditambah SEMUA pelunasan Accurate yang menyentuh
+ * fakturnya (nomor, tanggal, cara, nilai) dan tanda dugaan input dobel (tanggal + nilai sama), supaya admin/Finance bisa menyelesaikannya
+ * tanpa menelusuri Accurate. Sejak 5 Des 2026 dibaca dari riwayat pelunasan FAKTUR itu sendiri (lib/pelunasan/riwayat-faktur) — tanggal
+ * berapa pun, tidak bergantung kode pelanggan. Dulu: pelunasan pelanggan 60 hari terakhir (≤ 30, detail.do satu per satu). Bukti P.27-11-2026:
+ * INV/2610/HZ02233 dilunasi 2× Rp 700.000 pada 28/11 (110102.2026.11.16019 & 16020). Galat baca = catatan, Tinjau tetap jalan. Baca-saja.
  */
-async function buktiPerluCek(baris: BarisDilewati[], invoiceBranchMap: Map<string, Bebas>, trxDate: string, accurateFetch: AccurateFetch) {
-    const awal = new Date(`${trxDate}T00:00:00Z`);
-    awal.setUTCDate(awal.getUTCDate() - 60);
-    const akhir = new Date(Date.now() + 8 * 3600_000 + 24 * 3600_000); // besok WITA: pelunasan hari ini ikut
-    const perPelanggan = new Map<string, BarisDilewati[]>();
-    for (const b of baris) {
-        const cust = String(invoiceBranchMap.get(String(b.invoiceNo).trim())?.customerNo ?? "").trim();
-        if (!cust) { b.detail = `${b.detail ?? ""} Pelunasan di Accurate: pelanggan faktur tidak terbaca.`; continue; }
-        perPelanggan.set(cust, [...(perPelanggan.get(cust) ?? []), b]);
-    }
-    for (const [cust, daftar] of perPelanggan) {
-        const temuan = new Map<string, Array<{ nomor: string; tanggal: string; nilai: number }>>();
-        try {
-            const list = await accurateFetch("/api/sales-receipt/list.do", "GET", {
-                fields: "id,number,transDate", "filter.customerNo": cust, "filter.transDate.op": "BETWEEN",
-                "filter.transDate.val[0]": tglAccurate(awal), "filter.transDate.val[1]": tglAccurate(akhir), "sp.pageSize": 30,
-            });
-            for (const c of (Array.isArray(list?.d) ? list.d : []).slice(0, 30)) {
-                const d = (await accurateFetch("/api/sales-receipt/detail.do", "GET", { id: c.id }))?.d;
-                for (const x of (Array.isArray(d?.detailInvoice) ? d.detailInvoice : [])) {
-                    const no = String(x?.invoice?.number ?? x?.invoiceNo ?? "").trim();
-                    if (!daftar.some((b) => String(b.invoiceNo).trim() === no)) continue;
-                    temuan.set(no, [...(temuan.get(no) ?? []), { nomor: String(d.number ?? c.number), tanggal: String(d.transDate ?? c.transDate ?? ""), nilai: Number(x.paymentAmount) || 0 }]);
-                }
-            }
-        } catch {
-            for (const b of daftar) b.detail = `${b.detail ?? ""} Pelunasan di Accurate: tidak terbaca (ulangi pratinjau untuk melihatnya).`;
-            continue;
-        }
-        for (const b of daftar) {
-            const t = temuan.get(String(b.invoiceNo).trim()) ?? [];
-            const kembar = t.filter((x, i) => t.some((y, j) => j !== i && y.tanggal === x.tanggal && Math.abs(y.nilai - x.nilai) < 0.01));
-            b.detail = `${b.detail ?? ""} Pelunasan di Accurate sejak ${tglAccurate(awal)}: `
-                + (t.length ? t.map((x) => `${x.nomor} (${x.tanggal}) ${rp(x.nilai)}`).join("; ") : "tidak ada")
-                + (kembar.length ? `. DUGAAN INPUT DOBEL: ${kembar.map((x) => x.nomor).join(", ")} (tanggal & nilai sama).` : ".");
-        }
-    }
+async function buktiPerluCek(baris: BarisDilewati[], accurateFetch: AccurateFetch) {
+    const riwayat = await bacaRiwayatFaktur(baris.map((b) => String(b.invoiceNo)), accurateFetch);
+    for (const b of baris) b.detail = `${b.detail ?? ""} ${uraikanRiwayat(riwayat.get(String(b.invoiceNo).trim()))}`;
 }
 
 export type OpsiPelunasan = {
@@ -151,6 +117,8 @@ export type OpsiPelunasan = {
  */
 export async function parsePelunasan(rows: Bebas[], opsi: OpsiPelunasan): Promise<{
     payload: Bebas[]; manualRows: Bebas[] | null; counts: { read: number; skipped: BarisDilewati[]; tanggalBeda: TanggalBeda[]; returIkutAccurate: ReturIkutAccurate[] };
+    /** Sisa piutang Accurate per No. Nota SAAT TINJAU (dibaca sebelum alokasi memotongnya) — kirim.ts menahan faktur yang sisanya berubah. */
+    sisaAwal: Map<string, number>;
 }> {
     const { trxDate, isKeySaved, accurateFetch } = opsi;
     const lapor: Lapor = opsi.lapor ?? (() => {});
@@ -191,13 +159,16 @@ export async function parsePelunasan(rows: Bebas[], opsi: OpsiPelunasan): Promis
         ({ invoiceBranchMap, invoiceLookupDebugMap } = await cariFaktur(invoiceNos, accurateFetch));
     }
 
+    // Sebelum alokasi: alokasikan memotong `outstanding` di peta ini saat mengalokasikan.
+    const sisaAwal = new Map([...invoiceBranchMap].filter(([, m]) => m.outstanding != null && Number.isFinite(Number(m.outstanding)))
+        .map(([no, m]) => [no, Number(m.outstanding)] as [string, number]));
     const { groupedMap, ayatSilangDocs, unresolvedReturWarnings, dilewati, trxTakCocok, hanyaReturBaris, returIkutAccurate, tanggalBeda } = alokasikan(cleanedData, {
         trxDate, peta: opsi.peta, returMap, invoiceBranchMap, invoiceLookupDebugMap,
     });
     const perluCek = dilewati.filter((d) => d.reason === "PERLU_CEK" && d.invoiceNo);
     if (perluCek.length > 0 && isKeySaved) {
         lapor("loading", `Mencari pelunasan di Accurate untuk ${perluCek.length} baris perlu cek...`, { id: "parse" });
-        await buktiPerluCek(perluCek, invoiceBranchMap, trxDate, accurateFetch);
+        await buktiPerluCek(perluCek, accurateFetch);
     }
 
     const payload = finalisasiPayload(Array.from(groupedMap.values()), ayatSilangDocs);
@@ -224,5 +195,5 @@ export async function parsePelunasan(rows: Bebas[], opsi: OpsiPelunasan): Promis
     }
 
     lapor("success", `Format Pelunasan dikonversi menjadi ${payload.length} Sales Receipt.`, { id: "parse" });
-    return { payload, manualRows, counts: { read: cleanedData.length, skipped: dilewati, tanggalBeda, returIkutAccurate } };
+    return { payload, manualRows, counts: { read: cleanedData.length, skipped: dilewati, tanggalBeda, returIkutAccurate }, sisaAwal };
 }

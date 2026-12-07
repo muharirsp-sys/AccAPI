@@ -154,10 +154,12 @@ test("SRB: sisa dibaca dari dokumen RJN; retur pelanggan lain ditolak; salah tul
             const cari = String(p["filter.keywords.val"] ?? "").replace(/\s+/g, "").toUpperCase();
             return { s: true, d: cari ? dataRetur.filter((r) => r.description.replace(/\s+/g, "").toUpperCase().includes(cari)).map((r) => ({ ...r })) : [] };
         }
-        const no = String(p["filter.number.val"] ?? "");
-        if (p["filter.number.op"] === "EQUAL" && sisaRjn[no] != null) return { s: true, d: [{ number: no, primeOwing: sisaRjn[no], customer: dataRetur.find((r) => r.number === no)!.customer }] };
-        if (p["filter.number.op"] === "EQUAL" && faktur[no]) return { s: true, d: [{ number: no, primeOwing: faktur[no][1], customer: { customerNo: faktur[no][0] }, branch: { id: 5, name: "ABC" } }] };
-        return { s: true, d: [] };
+        // EQUAL satu nomor (`val`) atau banyak (`val[n]`, baca faktur sekaligus).
+        const nos = p["filter.number.val"] !== undefined ? [String(p["filter.number.val"])]
+            : Object.keys(p).filter((k) => k.startsWith("filter.number.val[")).map((k) => String(p[k]));
+        if (p["filter.number.op"] !== "EQUAL") return { s: true, d: [] };
+        return { s: true, d: nos.flatMap((no) => sisaRjn[no] != null ? [{ number: no, primeOwing: sisaRjn[no], customer: dataRetur.find((r) => r.number === no)!.customer }]
+            : faktur[no] ? [{ number: no, primeOwing: faktur[no][1], customer: { customerNo: faktur[no][0] }, branch: { id: 5, name: "ABC" } }] : []) };
     };
     const PETA0 = { mapTunaiAutoNum: "", mapTunaiBank: "", mapTrfAutoNum: "", mapTrfBank: "", mapBgAutoNum: "", mapBgBank: "", mapPot1Account: "", mapPot2Account: "", mapPot3Account: "" };
     const rows = [ // AB00896 sengaja DULUAN: dulu retur H.MAMING (AB00216) habis untuk SINAR ABADI

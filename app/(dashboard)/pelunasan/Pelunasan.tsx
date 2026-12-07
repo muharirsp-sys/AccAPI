@@ -174,7 +174,7 @@ export default function Pelunasan({ permKeys }: { permKeys: string[] }) {
             setTinjauan({
                 payload: out.payload, manualRows: out.manualRows ?? [], review: cek?.reviewRows ?? [], peringatan,
                 dibaca: out.counts.read, dilewati: out.counts.skipped, tanggalBeda: out.counts.tanggalBeda, returIkutAccurate: out.counts.returIkutAccurate,
-                akunSelisih: akun.selisih.trim() || AKUN_BAWAAN.selisih,
+                akunSelisih: akun.selisih.trim() || AKUN_BAWAAN.selisih, sisaAwal: out.sisaAwal,
                 databaseId: s.databaseId as string, databaseAlias: s.databaseAlias, tanggal, namaBerkas: berkas.nama, dibuat: Date.now(), jejak,
             });
             setLangkah(3);
