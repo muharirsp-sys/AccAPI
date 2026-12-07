@@ -213,6 +213,12 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
         const milikFaktur = (k: string) => Boolean(k.trim()) && (polos(fakturCust) === polos(k) || polos(fakturCust).startsWith(`${polos(k)}-`));
         const pelangganBeda = Boolean(fakturCust) && !milikFaktur(customerNo) && !milikFaktur(kodeNama);
         const custReceipt = fakturCust && !pelangganBeda ? fakturCust : customerNo;
+        const tolakPelanggan = () => {
+            const nama = String(fakturMeta?.customerName || "").trim();
+            dilewati.push({ row: indeks + 1, reason: "PERLU_CEK", invoiceNo: invNo,
+                detail: `Pelanggan berbeda: berkas Code Outlet ${customerNo}${kodeNama ? `, CUSTOMER {${kodeNama}}` : ""}; faktur di Accurate milik `
+                    + `${fakturCust}${nama ? ` (${nama})` : ""}. No. Nota atau Code Outlet salah tulis; tidak dikirim.` });
+        };
 
         // 1. Nominal pembayaran & potongan
         let tunaiAmt = nilai("Tunai");
@@ -284,6 +290,8 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
                 cekTanggal(false);
                 return;
             }
+            // Sebelum cabang "hanya retur" (gate-verifier 7 Des): baris pelanggan berbeda tidak boleh sempat tercatat di hanyaReturBaris/tanggalBeda.
+            if (pelangganBeda) { tolakPelanggan(); return; }
             if (!(jarakBelum <= TOLERANSI_SELISIH && jarakBelum <= jarakSudah)) {
                 const sisaRetur = accuratePrimeOwing - sesudah;
                 const srbAda = Math.min(srbAmt, sisaReturHidup(returMap, customerNo, srbDesc));
@@ -307,13 +315,7 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
             }
         }
 
-        if (pelangganBeda) {
-            const nama = String(fakturMeta?.customerName || "").trim();
-            dilewati.push({ row: indeks + 1, reason: "PERLU_CEK", invoiceNo: invNo,
-                detail: `Pelanggan berbeda: berkas Code Outlet ${customerNo}${kodeNama ? `, CUSTOMER {${kodeNama}}` : ""}; faktur di Accurate milik `
-                    + `${fakturCust}${nama ? ` (${nama})` : ""}. No. Nota atau Code Outlet salah tulis; tidak dikirim.` });
-            return;
-        }
+        if (pelangganBeda) { tolakPelanggan(); return; }
 
         // 2. Potongan di baris faktur (urutan = urutan kolom berkas)
         const potongan: Bebas[] = [];
