@@ -123,6 +123,7 @@ export async function jalankanAbcpi({ tanggal, kirim, sumber }: { tanggal: strin
         const { sales, stok, dokumen } = await susun(tanggal);
         hasil.baris = { sales: sales.baris.length, stok: stok.baris.length, ...dokumen };
         hasil.galat = sales.galat;
+        if (sales.kembar.length) hasil.peringatan.push(`Baris kembar berdiskon tidak digabung (aturan owner), portal ABC bisa menolaknya sebagai duplikat: ${sales.kembar.join(", ")}`);
         if (stok.lewat.length) hasil.peringatan.push(`Stok tanpa kode principle tidak dilaporkan: ${stok.lewat.join(", ")}`);
         if (!sales.baris.length) hasil.peringatan.push("Tidak ada faktur/retur ABC bulan ini sampai tanggal laporan");
         const csvSales = Buffer.from(keCsv(KOLOM_SO, sales.baris));
