@@ -168,6 +168,7 @@ def get_bank_data(request: Request):
             "rekening": info["rekening"],
             "penerima": info["penerima"],
             "has_rekening": bool(info["rekening"].strip()),
+            "va_per_transaksi": bool(info.get("va_per_transaksi")),
         })
     return {"ok": True, "items": items, "total": len(items), "source": BANK_DATA_PATH}
 
@@ -306,6 +307,7 @@ def lookup_bank_data(request: Request):
                 "rekening": info["rekening"],
                 "penerima": info["penerima"],
                 "has_rekening": bool(info["rekening"].strip()),
+                "va_per_transaksi": bool(info.get("va_per_transaksi")),
             },
         }
     return {"ok": True, "status": status, "data": None, "message": f"Tidak ditemukan rekening untuk '{principle_name}'."}

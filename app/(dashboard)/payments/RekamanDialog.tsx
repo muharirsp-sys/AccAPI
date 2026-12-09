@@ -14,7 +14,7 @@
  */
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Lock, Trash2, X } from "lucide-react";
 import { Button, KeyValues, MessageStrip, StatusBadge } from "@/components/fiori/core";
 import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
@@ -235,6 +235,7 @@ export function RincianRekaman({ baris, onClose, draf, galat, izinUbah, izinHapu
                             ["Nilai WIN", r.nilai_win_display ? `Rp ${r.nilai_win_display}` : KOSONG],
                             ["Terima barang", tanggalTampil(r.tgl_terima_barang)],
                             ["Pengajuan · SPPD", [r.submission_id, r.sppd_no].filter(Boolean).join(" · ") || KOSONG],
+                            ...(r.nomor_va ? [["No. VA tujuan", <span key="va" className="fi-mono">{r.nomor_va}</span>] as [string, ReactNode]] : []),
                             ["Purchase Payment", r.accurate_purchase_payment_number || KOSONG],
                         ]} />
                         <div className="fi-formgrid">

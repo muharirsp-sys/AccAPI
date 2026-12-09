@@ -2,7 +2,8 @@
  * Tujuan: Wizard keranjang pengajuan (Fiori S6a, it08): langkah 2 Tinjau (rute, nomor SPPD berikutnya, tanggal bayar Finance WITA,
  *   potongan/jenis/keterangan per principal, rekening tiap principal dicek SEBELUM Ajukan, pendamping 1-klik, pratinjau surat SPPD A4)
  *   dan langkah 3 Diajukan (berkas + Unduh Word SPPD + alur dokumen). TRF dengan rekening kosong = Ajukan dikunci (server juga menolak);
- *   DF/VA dengan rekening kosong = wajib dicentang sadar di dialog.
+ *   DF dengan rekening kosong = wajib dicentang sadar di dialog. Jenis VA: No. VA diisi per invoice (tujuan transfer di SPPD = VA,
+ *   satu blok per invoice, tanpa potongan); principal bertanda "VA PER TRANSAKSI" di master (Forisa MT) wajib jenis VA.
  *   Pengganti cart/[draftId]/page.tsx lama (toast, parseIdr longgar, tanggal UTC).
  * Caller: app/(dashboard)/payments/cart/[draftId]/page.tsx (props draftId, permKeys).
  * Dependensi: ../../bersama (baca, tulis, unduhUrl, Pendamping, LembarSppd), components/fiori/*, components/ui/Dialog, lib/payments-ui,
@@ -36,10 +37,13 @@ type Item = {
     potongan?: number; nilai_pembayaran?: number; jenis_pembayaran?: string; keterangan?: string;
     /** Selisih WIN − invoice rekaman kelompok ini (cart-info); negatif = WIN lebih kecil (retur/potongan). */
     gap_nilai?: number;
+    /** Rekaman kelompok ini (urutan draf) — No. VA per invoice untuk jenis VA. */
+    rekaman?: RekamanKeranjang[];
 };
+type RekamanKeranjang = { record_id: string; no_lpb: string; invoice_no: string; nilai_invoice: number; nomor_va: string };
 type Cart = { items: Item[]; method: string; method_label: string; target_payment_date: string };
 type Isi = { potongan: string; jenis: string; keterangan: string };
-type Rekening = { status: string; data: { principle: string; bank: string; rekening: string; penerima: string; has_rekening: boolean } | null };
+type Rekening = { status: string; data: { principle: string; bank: string; rekening: string; penerima: string; has_rekening: boolean; va_per_transaksi?: boolean } | null };
 type Berkas = { label: string; url: string };
 type Nomor = { preview: string; terakhir: number; jaminan: string; jatuhTempo: number; perHalaman: number };
 
@@ -88,10 +92,11 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
 
     const [isi, setIsi] = useState<Record<string, Isi>>({});
     const [tanggal, setTanggal] = useState<string | null>(null);
+    const [va, setVa] = useState<Record<string, string>>({});
     const nilai = (it: Item) => isi[it.group_key] ?? isiAwal(it);
     const ubah = (it: Item, p: Partial<Isi>) => setIsi((prev) => ({ ...prev, [it.group_key]: { ...nilai(it), ...p } }));
     const tgl = tanggal ?? c?.target_payment_date ?? "";
-    const berubah = Object.keys(isi).length > 0 || tanggal !== null;
+    const berubah = Object.keys(isi).length > 0 || tanggal !== null || Object.keys(va).length > 0;
 
     const [dialog, setDialog] = useState(false);
     const [lihatSurat, setLihatSurat] = useState(false);
@@ -126,15 +131,31 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
         ? principals.filter((p) => { const r = rek.data?.[p]; return !r || r.status !== "matched" || !r.data; }) : [];
     const rekeningOf = (p: string): RekeningPrincipal => {
         const r = rek.status === "siap" ? rek.data?.[p] : undefined;
-        return r ? { cocok: r.status === "matched" && Boolean(r.data), kosong: Boolean(r.data) && !r.data!.has_rekening } : undefined;
+        return r ? { cocok: r.status === "matched" && Boolean(r.data), kosong: Boolean(r.data) && !r.data!.has_rekening, vaPerTransaksi: Boolean(r.data?.va_per_transaksi) } : undefined;
     };
-    // Rekening kosong: TRF = surat bolong (server menolak) -> Ajukan dikunci; DF/VA = memang tanpa rekening -> wajib dicentang sadar.
+    // Rekening kosong: TRF = surat bolong (server menolak) -> Ajukan dikunci; DF = memang tanpa rekening -> wajib dicentang sadar.
     const trfKosong = panin ? baris.filter((b) => b.v.jenis === "TRF" && rekeningOf(b.it.principle)?.kosong).map((b) => b.it.principle) : [];
-    const dfvaKosong = panin ? baris.filter((b) => (b.v.jenis === "DF" || b.v.jenis === "VA") && rekeningOf(b.it.principle)?.kosong).map((b) => b.it.principle) : [];
+    const dfvaKosong = panin ? baris.filter((b) => b.v.jenis === "DF" && rekeningOf(b.it.principle)?.kosong).map((b) => b.it.principle) : [];
+    // No. VA per invoice (jenis VA): isian layar menimpa yang tersimpan; dibersihkan seperti server (spasi, titik, strip dibuang).
+    // Wajib untuk SPPD (rute Panin); tidak boleh kembar di satu keranjang (server juga menolak VA milik rekaman lain).
+    const bersihVa = (x: string) => x.replace(/[ .-]/g, "");
+    const vaRekaman = (r: RekamanKeranjang) => va[r.record_id] ?? r.nomor_va ?? "";
+    const galatVa: Record<string, string | undefined> = {};
+    const vaDipakai = new Map<string, string>();
+    for (const b of baris) if (b.v.jenis === "VA") for (const r of b.it.rekaman ?? []) {
+        const x = bersihVa(vaRekaman(r));
+        if (!x) galatVa[r.record_id] = panin ? "Wajib diisi untuk SPPD." : undefined;
+        else if (!/^[0-9]{8,30}$/.test(x)) galatVa[r.record_id] = "No. VA harus 8–30 digit angka.";
+        else if (vaDipakai.has(x)) galatVa[r.record_id] = `Sama dengan invoice ${vaDipakai.get(x)}.`;
+        else vaDipakai.set(x, r.invoice_no || r.no_lpb || r.record_id);
+    }
+    const vaKurang = (b: (typeof baris)[number]) => (b.v.jenis === "VA" ? (b.it.rekaman ?? []).filter((r) => galatVa[r.record_id]).length : 0);
+    const vaPt = panin ? baris.filter((b) => rekeningOf(b.it.principle)?.vaPerTransaksi && b.v.jenis !== "VA").map((b) => b.it.principle) : [];
+    const vaPotongan = panin ? baris.filter((b) => b.v.jenis === "VA" && b.pot > 0).map((b) => b.it.principle) : [];
     const hariIni = hariIniWita();
     // Aturan murni O(principal), dihitung tiap render (tanpa memo: lebih murah dari daftar dependensinya).
     const saran = saranKeranjang({
-        baris: baris.map((b) => ({ group_key: b.it.group_key, principle: b.it.principle, total: b.it.total, gap: b.it.gap_nilai, potongan: b.pot, jenis: b.v.jenis })),
+        baris: baris.map((b) => ({ group_key: b.it.group_key, principle: b.it.principle, total: b.it.total, gap: b.it.gap_nilai, potongan: b.pot, jenis: b.v.jenis, vaKurang: vaKurang(b) })),
         tanggal: tgl, hariIni, panin, rekening: Object.fromEntries(principals.map((p) => [p, rekeningOf(p)])),
     });
     const onAksi = (a: Aksi) => {
@@ -146,9 +167,12 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
     const surat = panin && nomor.data ? suratSppd({
         tanggal: hariIni, nomor: `${nomor.data.preview} (perkiraan)`, jaminan: nomor.data.jaminan, jatuhTempoBulan: nomor.data.jatuhTempo,
         perHalaman: nomor.data.perHalaman,
-        penerima: baris.map((b) => {
+        penerima: baris.flatMap((b) => {
             const d = rek.data?.[b.it.principle]?.data;
-            return { bank: d?.bank ?? "", rekening: d?.rekening ?? "", penerima: d?.penerima ?? (izin.lihatSppd ? "(dicek server saat Ajukan)" : ""), jumlah: Number.isNaN(b.bayar) ? 0 : b.bayar };
+            const atasNama = d?.penerima ?? (izin.lihatSppd ? "(dicek server saat Ajukan)" : "");
+            // Jenis VA: satu blok per invoice, tujuan = No. VA invoice itu (cermin _sppd_rows_for_groups).
+            if (b.v.jenis === "VA") return (b.it.rekaman ?? []).map((r) => ({ bank: d?.bank ?? "", rekening: bersihVa(vaRekaman(r)), penerima: atasNama, jumlah: r.nilai_invoice }));
+            return [{ bank: d?.bank ?? "", rekening: d?.rekening ?? "", penerima: atasNama, jumlah: Number.isNaN(b.bayar) ? 0 : b.bayar }];
         }),
     }) : null;
 
@@ -162,15 +186,20 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
         ?? (panin && !izin.lihatSppd && rek.status === "memuat" ? "Rekening sedang dicek." : undefined)
         ?? (panin && !izin.lihatSppd && rek.status === "galat" ? "Rekening belum bisa dicek; coba lagi sebelum mengajukan." : undefined)
         ?? (rekeningGagal.length ? `Rekening ${rekeningGagal.join(", ")} belum ditemukan di master rekening.` : undefined)
-        ?? (trfKosong.length ? `Nomor rekening ${trfKosong.join(", ")} kosong di master; jenis TRF akan mencetak SPPD tanpa rekening.` : undefined);
-    const alasanDialog = alasan ?? (dfvaKosong.length && !sadarKosong ? "Centang dulu bahwa SPPD memuat rekening kosong untuk DF/VA." : undefined);
+        ?? (trfKosong.length ? `Nomor rekening ${trfKosong.join(", ")} kosong di master; jenis TRF akan mencetak SPPD tanpa rekening.` : undefined)
+        ?? (vaPt.length ? `${vaPt.join(", ")} dibayar ke virtual account per transaksi: pilih jenis VA.` : undefined)
+        ?? (vaPotongan.length ? `Kosongkan potongan ${vaPotongan.join(", ")}: VA menagih nominal persis tiap invoice.` : undefined)
+        ?? (Object.values(galatVa).some(Boolean) ? "Isi No. VA yang sah untuk setiap invoice berjenis VA." : undefined);
+    const alasanDialog = alasan ?? (dfvaKosong.length && !sadarKosong ? "Centang dulu bahwa SPPD memuat rekening kosong untuk DF." : undefined);
 
     async function ajukan() {
         const rows = baris.map(({ it, v }) => ({
             group_key: it.group_key, principle: it.principle, tipe_pengajuan: it.tipe_pengajuan, jenis_pembayaran: v.jenis,
             potongan: angka(v.potongan), nilai_pembayaran: Math.max(it.total - angka(v.potongan), 0), keterangan: v.keterangan,
         }));
-        const res = await tulis("/payments/cart/submit", { draft_id: draftId, target_payment_date: tgl, items: rows });
+        const nomorVa = Object.fromEntries(baris.filter((b) => b.v.jenis === "VA").flatMap((b) => (b.it.rekaman ?? [])
+            .map((r) => [r.record_id, bersihVa(vaRekaman(r))] as const)).filter(([, x]) => x));
+        const res = await tulis("/payments/cart/submit", { draft_id: draftId, target_payment_date: tgl, items: rows, ...(Object.keys(nomorVa).length ? { nomor_va: nomorVa } : {}) });
         if (res.ok) {
             setHasil({ id: String(res.data.submission_id ?? ""), files: Array.isArray(res.data.files) ? (res.data.files as Berkas[]) : [], tanggal: tgl, tampil: totalBayar });
             setDialog(false);
@@ -321,6 +350,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                                         <b>{it.principle}</b><span className="fi-small fi-subtle">{it.tipe_pengajuan}</span><span className="fi-spacer" />
                                         {panin && !izin.lihatSppd && (rek.status === "memuat" ? <StatusBadge tone="neu" busy>Mengecek rekening</StatusBadge>
                                             : rek.status === "galat" ? <StatusBadge tone="warn">Rekening belum dicek</StatusBadge>
+                                                : r?.status === "matched" && r.data?.va_per_transaksi ? <StatusBadge tone="info">VA per transaksi</StatusBadge>
                                                 : r?.status === "matched" && r.data ? <StatusBadge tone={r.data.has_rekening ? "pos" : "warn"}>{r.data.has_rekening ? "Rekening cocok" : "Rekening kosong"}</StatusBadge>
                                                     : <StatusBadge tone="neg">Rekening tidak ditemukan</StatusBadge>)}
                                     </div>
@@ -341,6 +371,17 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                                             {(a) => <input {...a} className="fi-input" value={v.keterangan} onChange={(e) => ubah(it, { keterangan: e.target.value })} />}
                                         </FormField>
                                     </div>
+                                    {v.jenis === "VA" && (it.rekaman?.length ?? 0) > 0 && (
+                                        <div className="fi-formgrid" role="group" aria-label={`No. VA per invoice ${it.principle}`}>
+                                            {it.rekaman!.map((rr) => (
+                                                <FormField key={rr.record_id} label={`No. VA ${rr.invoice_no || rr.no_lpb || rr.record_id}`} required={panin} error={galatVa[rr.record_id]}
+                                                    help={`${rr.no_lpb || rr.record_id} · ${rupiah(rr.nilai_invoice)} · dari tagihan principal`}>
+                                                    {(a) => <input {...a} className="fi-input fi-mono" inputMode="numeric" autoComplete="off" value={vaRekaman(rr)}
+                                                        onChange={(e) => setVa((p) => ({ ...p, [rr.record_id]: e.target.value }))} />}
+                                                </FormField>
+                                            ))}
+                                        </div>
+                                    )}
                                 </article>
                             );
                         })}
@@ -377,7 +418,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                 {dfvaKosong.length > 0 && (
                     <label className="fi-check">
                         <input type="checkbox" checked={sadarKosong} onChange={(e) => setSadarKosong(e.target.checked)} />
-                        <span>Saya sadar baris Nomor Rekening di SPPD kosong untuk {dfvaKosong.join(", ")} (jenis DF/VA, tanpa rekening).</span>
+                        <span>Saya sadar baris Nomor Rekening di SPPD kosong untuk {dfvaKosong.join(", ")} (jenis DF, tanpa rekening).</span>
                     </label>
                 )}
             </ConfirmDialog>

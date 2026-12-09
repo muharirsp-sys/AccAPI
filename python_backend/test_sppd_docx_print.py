@@ -7,7 +7,9 @@ Main Functions: main; assert (1) render 1/3/15 penerima (nama PT sangat panjang,
   memakai sppd_no ASLI tanpa menaikkan urutan, tanggal terbit asli, rekening master terkini; (4) unduhan .docx bernama nomor SPPD,
   Content-Type Word, Cache-Control no-store; (5) SPPD TRF dengan rekening kosong ditolak sebelum nomor terpakai, DF lolos;
   (6) pencocok rekening: master berformat "PT." (Des 2026) cocok persis tanpa tanda baca, GT/MT tetap beda, baris master yang
-  hanya beda tanda baca = ambigu (bukan "matched" tanpa data).
+  hanya beda tanda baca = ambigu (bukan "matched" tanpa data); (7) VA per transaksi (Forisa MT, KETERANGAN "VA PER TRANSAKSI"):
+  TRF ditolak, No. VA wajib/angka/tidak kembar/tidak bentrok, potongan ditolak, SPPD satu blok per VA tanpa nomor master,
+  No. VA tersimpan, buat ulang memuat VA yang sama.
 Side Effects: file sementara di direktori temp saja.
 Geometri cetak (posisi titik dua/nilai di Word) diperiksa manual lewat Word 16 + PDF; uji ini mengunci XML yang menghasilkannya.
 """
@@ -300,6 +302,94 @@ def check_matcher():
         assert cek(nama) == (None, "ambiguous"), (nama, cek(nama))
 
 
+def check_va_per_transaksi():
+    allow = {"payments.view", "payments.edit", "payments.create", "payments.submit", "sppd.generate", "sppd.download"}
+    payments.get_current_user = lambda request: "betterauth|admin|adm@x.test"
+    payments.user_has_permission = lambda user, module, action: f"{module}.{action}" in allow
+    payments.validate_csrf_request = lambda request, token: True
+    client = TestClient(_app(payments.router))
+    fmt = "PT. FORISA NUSAPERSADA (MT)"
+    seed_bank([
+        {"PRINCIPLE": fmt, "NAMA BANK": "BANK PERMATA", "NOMOR REKENING": "0000000009", "NAMA PENERIMA": "PT FORISA NUSAPERSADA", "KETERANGAN": "VA PER TRANSAKSI"},
+        {"PRINCIPLE": "PT UJI", "NAMA BANK": "BCA", "NOMOR REKENING": "0000000001", "NAMA PENERIMA": "PT UJI", "KETERANGAN": "SESUAI"},
+    ])
+    f1, f2 = {**lpb("FRMT1", fmt), "nilai_invoice": 1000000}, {**lpb("FRMT2", fmt), "nilai_invoice": 2500000}
+    write_db({"lpb": {"FRMT1": f1, "FRMT2": f2, "X": {**lpb("X"), "nomor_va": "8888000011112222"}},
+              "sppd_settings": {"last_sequence": 20, "fixed_jaminan_date": "2026-02-19", "maturity_months": 6, "items_per_page": 7}})
+    draft = client.post("/payments/cart/create", json={"method": "BANK_PANIN", "record_ids": ["FRMT1", "FRMT2"], "target_payment_date": "2026-12-10"}).json()["draft_id"]
+    gk = f"{fmt}||LPB"
+
+    def ajukan(jenis="VA", potongan=0, va=None):
+        return client.post("/payments/cart/submit", json={"draft_id": draft, "items": [{"group_key": gk, "jenis_pembayaran": jenis, "potongan": potongan}],
+                                                           **({"nomor_va": va} if va is not None else {})})
+    for kasus, r, kode, kata in (
+        ("TRF", ajukan("TRF"), 400, "virtual account"),
+        ("VA kosong", ajukan(), 400, "No. VA wajib"),
+        ("bukan angka", ajukan(va={"FRMT1": "12ab3456", "FRMT2": "80010000"}), 400, "digit"),
+        ("potongan", ajukan(potongan=100, va={"FRMT1": "80010000", "FRMT2": "80020000"}), 400, "Potongan untuk jenis VA"),
+        ("kembar", ajukan(va={"FRMT1": "80010000", "FRMT2": "8001 0000"}), 400, "dua invoice"),
+        ("bentrok", ajukan(va={"FRMT1": "8888000011112222", "FRMT2": "80020000"}), 409, "sudah dipakai rekaman X"),
+    ):
+        assert r.status_code == kode and kata in r.json().get("error", ""), (kasus, r.status_code, r.text[:200])
+    assert shared.load_payments_db()["sppd_settings"]["last_sequence"] == 20, "pengajuan VA yang ditolak memakai nomor SPPD"
+
+    r = ajukan(va={"FRMT1": "8001 0000 0000 0001", "FRMT2": "8001-0000-0000-0002"})
+    assert r.status_code == 200, r.text[:300]
+    sid = r.json()["submission_id"]
+    db = shared.load_payments_db()
+    assert db["sppd_settings"]["last_sequence"] == 21
+    assert db["lpb"]["FRMT1"]["nomor_va"] == "8001000000000001" and db["lpb"]["FRMT2"]["nomor_va"] == "8001000000000002"
+    assert [(i["rekening"], i["amount"]) for i in db["submissions"][sid]["sppd_items"]] == [("8001000000000001", 1000000.0), ("8001000000000002", 2500000.0)]
+
+    def isi():
+        with zipfile.ZipFile(os.path.join(FILES, f"sppd_{sid}.docx")) as z:
+            return z.read("word/document.xml").decode("utf-8")
+    xml = isi()
+    assert ": 8001000000000001" in xml and ": 8001000000000002" in xml and ": Rp 1.000.000" in xml and ": Rp 2.500.000" in xml
+    assert "0000000009" not in xml, "nomor rekening master Forisa MT tidak boleh menjadi tujuan"
+    assert xml.count(": BANK PERMATA") == 2 and xml.count(": PT FORISA NUSAPERSADA") == 2
+
+    os.remove(os.path.join(FILES, f"sppd_{sid}.docx"))
+    r = client.post(f"/payments/submissions/{sid}/regenerate-sppd")
+    assert r.status_code == 200 and r.json()["changes"] == [] and r.json()["items"] == 2, r.text[:300]
+    assert ": 8001000000000001" in isi() and ": 8001000000000002" in isi()
+    assert shared.load_payments_db()["sppd_settings"]["last_sequence"] == 21
+    # VA yang terkirim untuk kelompok TRF tidak disimpan (VA basi akan memblok invoice lain).
+    db = shared.load_payments_db()
+    db["lpb"]["U1"] = lpb("U1")
+    shared.save_payments_db(db)
+    d2 = client.post("/payments/cart/create", json={"method": "BANK_PANIN", "record_ids": ["U1"], "target_payment_date": "2026-12-10"}).json()["draft_id"]
+    r = client.post("/payments/cart/submit", json={"draft_id": d2, "items": [{"group_key": "PT UJI||LPB", "jenis_pembayaran": "TRF", "potongan": 0}], "nomor_va": {"U1": "80030000"}})
+    assert r.status_code == 200 and "nomor_va" not in shared.load_payments_db()["lpb"]["U1"], r.text[:200]
+    # Pulihkan cadangan memakai aturan VA yang sama: sel angka Excel ditolak, teks sah disimpan.
+    for nilai, lolos in (("8001000000000009", True), (8001000000000009, False)):
+        buf = io.BytesIO()
+        pd.DataFrame([{"Record ID": "R9", "Tipe Pengajuan": "LPB", "No LPB": "R9", "Principle": fmt, "Nilai Invoice": 1000, "Status Pembayaran": "", "No VA": nilai}]).to_excel(buf, index=False)
+        try:
+            hasil = shared.parse_payments_backup_upload(buf.getvalue())
+            assert lolos and hasil[0][1]["nomor_va"] == "8001000000000009", hasil
+        except ValueError as ve:
+            assert not lolos and "No. VA" in str(ve), ve
+    # Bank master: penanda dari KETERANGAN, "SESUAI" bukan VA.
+    shared.BANK_DATA_PATH = os.environ["BANK_DATA_PATH"]
+    m = shared.load_bank_map()
+    assert m[fmt.upper()]["va_per_transaksi"] is True and m["PT UJI"]["va_per_transaksi"] is False
+    for nilai, harap in (("8001 0000-0000.0001", "8001000000000001"), ("", ""), (None, "")):
+        assert shared.nomor_va_bersih(nilai) == harap
+    for buruk in (8001000000000001, 8.001e15, "1234567", "12ab3456"):
+        try:
+            shared.nomor_va_bersih(buruk)
+        except ValueError:
+            continue
+        raise AssertionError(f"No. VA {buruk!r} lolos")
+
+
+def _app(router):
+    app = FastAPI()
+    app.include_router(router)
+    return app
+
+
 def main():
     check_matcher()
     for n in (1, 3, 15):
@@ -310,6 +400,7 @@ def main():
         assert ("PT " + "Sangat Panjang " * 12 + "Tbk") in z.read("word/document.xml").decode("utf-8")
     check_preview_endpoint()
     check_submit_and_regenerate()
+    check_va_per_transaksi()
     print("OK test_sppd_docx_print")
 
 
