@@ -147,7 +147,7 @@ export function galatIsian(k: Isian, v: string): string | undefined {
 // ── Izin (BL-31): tombol tulis mengikuti izin endpoint-nya; tanpa izin = nonaktif dengan alasan terlihat ──
 export type AksiPembayaran =
     | "lihat" | "ubah" | "hapus" | "unggah" | "manual" | "keranjang"
-    | "lihatSppd" | "setelan" | "restore" | "excelSppd" | "gantiNama" | "unduhSppd" | "ekspor";
+    | "lihatSppd" | "setelan" | "restore" | "excelSppd" | "gantiNama" | "unduhSppd" | "buatUlangSppd" | "ekspor";
 
 /** Kunci izin per aksi = yang ditegakkan FastAPI (routers/payments.py, routers/sppd.py, main.py); daftar = SEMUA wajib (S7-1c: lama ∧ baru). */
 const KUNCI: Record<AksiPembayaran, [string | string[], string]> = {
@@ -163,6 +163,7 @@ const KUNCI: Record<AksiPembayaran, [string | string[], string]> = {
     excelSppd: ["sppd.upload_excel", "mengunggah Excel data SPPD"],
     gantiNama: ["payments.edit", "mengganti nama principal di rekaman"],
     unduhSppd: ["sppd.download", "mengunduh dokumen SPPD"],
+    buatUlangSppd: [["payments.edit", "sppd.download"], "membuat ulang Word SPPD"],
     ekspor: [["payments.view", "payments.export"], "mengunduh cadangan pembayaran"],
 };
 

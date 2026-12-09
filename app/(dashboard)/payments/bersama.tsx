@@ -1,10 +1,11 @@
 /*
  * Tujuan: Bagian bersama layar Pembayaran & SPPD (Fiori S6a, it08): satu pintu HTTP ke FastAPI (CSRF dari /api/me, kode status
  *   diterjemahkan, jawaban tidak pasti dibedakan dari penolakan), kerangka halaman + subnavigasi (Rekaman · Pengajuan & SPPD · Format SPPD),
- *   dan tautan unduh berkas FastAPI.
+ *   tautan unduh berkas FastAPI, Pendamping (saran deterministik + aksi 1-klik, lib/payments-supervisor), dan LembarSppd (pratinjau
+ *   surat SPPD per lembar A4).
  * Caller: app/(dashboard)/payments/{Rekaman,RekamanDialog,FormatSppd}.tsx, cart/[draftId]/Keranjang.tsx, pengajuan/*.tsx.
- * Dependensi: lib/apiBase (dev = localhost:8000), components/fiori/interactive (tipe Load), next/link.
- * Main Functions: baca, tulis, sebab, unduhUrl, RangkaPembayaran, BELUM_PASTI.
+ * Dependensi: lib/apiBase (dev = localhost:8000), components/fiori/{core,interactive}, lib/payments-supervisor, next/link.
+ * Main Functions: baca, tulis, sebab, unduhUrl, RangkaPembayaran, BELUM_PASTI, Pendamping, LembarSppd.
  * Side Effects: fetch ke FastAPI (credentials include); GET /api/me untuk token CSRF (disimpan di modul).
  *
  * Kode status, bukan teks: sebagian pesan lama FastAPI berbahasa Inggris ("Forbidden", "CSRF token invalid"), jadi 401/403 selalu
@@ -15,12 +16,13 @@
  */
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { MessageStrip } from "@/components/fiori/core";
+import { Button, MessageStrip } from "@/components/fiori/core";
 import type { Load } from "@/components/fiori/interactive";
 import { resolveApiBase } from "@/lib/apiBase";
 import { hariIniWita, tanggalTampil } from "@/lib/payments-ui";
+import { NADA, type Aksi, type Saran, type Surat } from "@/lib/payments-supervisor";
 
 export const API_BASE = resolveApiBase();
 // ponytail: tanpa timeout, backend yang menggantung membuat spinner abadi. Angka tetap dari halaman lama: unggah/ajukan ikut
@@ -150,5 +152,88 @@ export function PeringatanTanggalLampau({ tanggal }: { tanggal: string }) {
             Halaman Finance membuka tanggal hari ini ({tanggalTampil(hariIni)} WITA) dan hanya menampilkan pengajuan bertanggal sama. Pengajuan ini
             tidak muncul di antrean Finance kecuali Finance memilih tanggal itu; pakai hari ini atau tanggal sesudahnya.
         </MessageStrip>
+    );
+}
+
+/**
+ * Pendamping kerja: saran deterministik (lib/payments-supervisor) sebagai MessageStrip Fiori, masing-masing dengan SATU aksi.
+ * Aksi tautan = Link; aksi lain diteruskan ke `onAksi` milik layar. Maks 3 terlihat, sisanya di balik "Tampilkan n saran lain".
+ * Saran yang ditutup disembunyikan sampai isinya berubah (id + judul).
+ */
+export function Pendamping({ saran, onAksi, label = "Pendamping pemeriksaan" }: { saran: Saran[]; onAksi: (a: Aksi) => void; label?: string }) {
+    const [tutup, setTutup] = useState<ReadonlySet<string>>(new Set());
+    const [semua, setSemua] = useState(false);
+    const kunci = (s: Saran) => `${s.id}|${s.judul}`;
+    const tampil = saran.filter((s) => !tutup.has(kunci(s)));
+    if (tampil.length === 0) return null;
+    const terlihat = semua ? tampil : tampil.slice(0, 3);
+    return (
+        <section className="grid gap-2" aria-label={label}>
+            {terlihat.map((s) => (
+                <MessageStrip key={kunci(s)} tone={NADA[s.tingkat]} title={s.judul} onClose={s.tingkat === "blokir" ? undefined : () => setTutup((x) => new Set(x).add(kunci(s)))}>
+                    {s.isi}{" "}
+                    {s.aksi && (s.aksi.jenis === "tautan"
+                        ? <Link className="fi-btn fi-btn--tertiary" href={s.aksi.href}>{s.aksi.label}</Link>
+                        : <Button variant="tertiary" onClick={() => onAksi(s.aksi!)}>{s.aksi.label}</Button>)}
+                </MessageStrip>
+            ))}
+            {tampil.length > 3 && <div><Button variant="tertiary" onClick={() => setSemua((v) => !v)} aria-expanded={semua}>{semua ? "Tampilkan lebih sedikit" : `Tampilkan ${tampil.length - 3} saran lain`}</Button></div>}
+        </section>
+    );
+}
+
+/**
+ * Pratinjau surat SPPD per lembar A4 (210 × 297, skala mengikuti lebar), isi = suratSppd(): tanggal Makassar, nomor, jaminan, jatuh
+ * tempo, daftar penerima berurut dengan pindah lembar yang sama dengan perkiraan Word. Kertas selalu putih/hitam (meniru cetakan).
+ * Teks tetap templat (kop, paragraf pembuka, penutup) diringkas; dokumen final = berkas Word dari server.
+ */
+export function LembarSppd({ surat }: { surat: Surat }) {
+    const lembar = Array.from({ length: surat.halaman }, (_, i) => i + 1);
+    const terakhir = surat.halaman;
+    return (
+        <div className="fi-a4wrap" role="document" aria-label={`Pratinjau SPPD ${surat.nomor}, ${surat.halaman} lembar`}>
+            {lembar.map((h) => {
+                const isi = surat.penerima.map((p, i) => ({ ...p, no: i + 1 })).filter((p) => p.halaman === h);
+                return (
+                    <article key={h} className="fi-a4" aria-label={`Lembar ${h} dari ${terakhir}`}>
+                        <p className="fi-a4-kop">Kop surat CV. Surya Perkasa (dari templat)</p>
+                        {h === 1 && (
+                            <>
+                                <p className="fi-a4-kanan">{surat.tanggal}</p>
+                                <dl className="fi-a4-kv">
+                                    <dt>Nomor</dt><dd>: <span className="fi-tnum">{surat.nomor}</span></dd>
+                                    <dt>Kepada</dt><dd>: PT Bank Panin Dubai Syariah Tbk, berkedudukan di Jakarta</dd>
+                                    <dt>Perihal</dt><dd>: <b>Surat Perintah Penarikan Dana</b></dd>
+                                </dl>
+                                <p className="fi-a4-tetap">Menunjuk fasilitas pembiayaan modal kerja … berdasarkan Surat Pernyataan dan Jaminan tertanggal <b>{surat.jaminan}</b> … dipindahbukukan/transfer ke tujuan:</p>
+                            </>
+                        )}
+                        {isi.length > 0 && (
+                            <ol className="fi-a4-daftar" start={isi[0].no}>
+                                {isi.map((p) => (
+                                    <li key={p.no}>
+                                        <dl className="fi-a4-kv fi-tnum">
+                                            <dt>Bank</dt><dd>: {p.bank || "(kosong)"}</dd>
+                                            <dt>Nomor Rekening</dt><dd data-kosong={p.rekening ? undefined : "true"}>: {p.rekening || "(kosong)"}</dd>
+                                            <dt>Atas Nama</dt><dd>: {p.penerima || "(kosong)"}</dd>
+                                            <dt>Sejumlah</dt><dd>: {p.jumlahTeks}</dd>
+                                        </dl>
+                                    </li>
+                                ))}
+                            </ol>
+                        )}
+                        {h === terakhir && (
+                            <>
+                                <p className="fi-a4-tetap">Kami menyatakan dan menyanggupi … dibayarkan kembali kepada Bank maksimal tanggal jatuh tempo pada Bank yaitu tanggal <b>{surat.jatuhTempo}</b></p>
+                                <p className="fi-a4-tetap">Biaya … · Surat Instruksi ini tidak dapat dicabut … (teks tetap templat)</p>
+                                <p>Hormat kami,<br /><b>CV. Surya Perkasa</b></p>
+                                <p className="fi-a4-ttd">Yonri Tjanlisan</p>
+                            </>
+                        )}
+                        <span className="fi-a4-hal" aria-hidden>{h}/{terakhir}</span>
+                    </article>
+                );
+            })}
+        </div>
     );
 }

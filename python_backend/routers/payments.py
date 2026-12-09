@@ -22,6 +22,8 @@ from shared import (
     Tuple,
     UploadFile,
     _PAYMENTS_DB_LOCK,
+    DOCX_MIME,
+    XLSX_MIME,
     _can_access_draft,
     _excel_download_response,
     _normalize_yyyy_mm_dd,
@@ -33,6 +35,7 @@ from shared import (
     find_lpb_duplicate_key,
     format_idr,
     get_current_user,
+    get_sppd_settings,
     has_submitted_duplicate_payment,
     io,
     is_admin_user,
@@ -65,6 +68,7 @@ from shared import (
     save_payments_db,
     server_time_to_wita,
     slugify,
+    sppd_nama_berkas,
     user_has_permission,
     uuid,
     validate_csrf_request,
@@ -78,6 +82,24 @@ router = APIRouter()
 def _already_submitted(rec: Dict[str, Any]) -> bool:
     """Record sudah punya pengajuan aktif (bukan 'Ajukan Ulang') — satu aturan untuk create & submit."""
     return bool(s(rec.get("submission_id", ""))) and s(rec.get("status_pembayaran", "")).lower() != "ajukan ulang"
+
+
+def _sppd_transfer_items(rows: List[Tuple[str, str, float]]) -> Tuple[List[Dict[str, Any]], str]:
+    """Penerima transfer SPPD dari (principal, jenis pembayaran, nilai) — satu aturan untuk Ajukan dan Buat ulang Word.
+    Ditolak: principal tanpa rekening / ambigu di master, dan jenis TRF dengan nomor rekening kosong (surat bolong: Bank Panin
+    tidak bisa mentransfer). DF/VA memang tanpa nomor rekening, jadi lolos (layar meminta konfirmasi sadar)."""
+    bank_map, norm_keys = load_bank_map_with_normalized_keys()
+    items: List[Dict[str, Any]] = []
+    for principle, jenis, amount in rows:
+        info, match_status = find_best_match(principle, bank_map, norm_keys)
+        if not info or match_status == "ambiguous":
+            return [], f"Data rekening untuk principle '{principle}' tidak ditemukan. Status: {match_status}"
+        if s(jenis).upper() == "TRF" and not s(info.get("rekening", "")):
+            return [], (f"Nomor rekening {principle} kosong di master rekening; SPPD transfer (TRF) akan tercetak tanpa nomor "
+                        "rekening. Lengkapi di Format SPPD › Data rekening, atau pilih DF/VA bila memang tanpa rekening.")
+        items.append({"principle": info["principle"], "bank": info["bank"], "rekening": info["rekening"],
+                      "penerima": info["penerima"], "amount": float(amount or 0.0), "jenis_pembayaran": s(jenis).upper()})
+    return items, ""
 
 @router.get("/payments/data")
 def payments_data(request: Request):
@@ -732,6 +754,16 @@ def payments_cart_data(request: Request):
         print(f"[payments/cart-info] draft tidak ditemukan/ditolak: draft={draft_id!r} user={user!r} "
               f"ada={bool(draft)} jumlah_draft={len(drafts)}", flush=True)
         return JSONResponse(status_code=404, content={"ok": False, "error": "Draft tidak ditemukan."})
+    # Selisih WIN per kelompok (nilai WIN − nilai invoice, hanya rekaman yang punya WIN) dari rekaman TERKINI: pendamping keranjang
+    # memperingatkan potongan 0 padahal WIN lebih kecil (retur/potongan principal). Baca saja.
+    gap_by_group: Dict[str, float] = {}
+    for row_id in draft.get("record_ids", draft.get("lpb", [])) or []:
+        rec = db.get("lpb", {}).get(resolve_payment_record_key(db, s(row_id))) or {}
+        win = parse_number_id(rec.get("nilai_win", 0))
+        inv = parse_number_id(rec.get("nilai_invoice", rec.get("nilai_principle", 0)))
+        if win > 0 and inv > 0:
+            gk = f"{s(rec.get('principle', ''))}||{normalize_pengajuan_type(rec.get('tipe_pengajuan', 'LPB'))}"
+            gap_by_group[gk] = gap_by_group.get(gk, 0.0) + (win - inv)
     items = []
     for it in draft.get("items", []):
         total = float(it.get("total", 0) or 0.0)
@@ -758,6 +790,7 @@ def payments_cart_data(request: Request):
             "nilai_pembayaran_display": format_idr(nilai_pembayaran),
             "jenis_pembayaran": it.get("jenis_pembayaran", ""),
             "keterangan": it.get("keterangan", ""),
+            "gap_nilai": gap_by_group.get(s(it.get("group_key", "")), 0.0),
         })
     method = s(draft.get("method", ""))
     method_label = "Bank Panin" if method == "BANK_PANIN" else ("Non Panin" if method == "NON_PANIN" else "")
@@ -907,27 +940,14 @@ async def payments_cart_submit(request: Request):
 
     sppd_file = None
     sppd_no = None
+    sppd_record: Dict[str, Any] = {}
     if method == "BANK_PANIN":
-        bank_map, norm_keys = load_bank_map_with_normalized_keys()
-        transfer_items = []
-        total_all = 0.0
-        for group_key, recs in groups.items():
-            principle = s(recs[0].get("principle", ""))
-            info, match_status = find_best_match(principle, bank_map, norm_keys)
-            if not info or match_status == "ambiguous":
-                return JSONResponse(status_code=400, content={"ok": False, "error": f"Data rekening untuk principle '{principle}' tidak ditemukan. Status: {match_status}"})
-            cart_info = item_map.get(group_key, {})
-            amount = float(cart_info.get("nilai_pembayaran", 0.0) or 0.0)
-            total_all += amount
-            transfer_items.append(
-                {
-                    "principle": info["principle"],
-                    "bank": info["bank"],
-                    "rekening": info["rekening"],
-                    "penerima": info["penerima"],
-                    "amount": amount,
-                }
-            )
+        transfer_items, rek_error = _sppd_transfer_items([
+            (s(recs[0].get("principle", "")), s(item_map.get(gk, {}).get("jenis_pembayaran", "")),
+             float(item_map.get(gk, {}).get("nilai_pembayaran", 0.0) or 0.0))
+            for gk, recs in groups.items()])
+        if rek_error:
+            return JSONResponse(status_code=400, content={"ok": False, "error": rek_error})
         # Nomor SPPD & dokumennya dibuat di dalam write lock di bawah (AM-012).
 
     payment_alloc_by_lpb: Dict[str, float] = {}
@@ -969,6 +989,12 @@ async def payments_cart_submit(request: Request):
             # berbagi objek cache; render gagal kini tidak menghabiskan nomor.
             _, sppd_no, sppd_settings = next_sppd_number(db, submit_dt)
             sppd_file = f"sppd_{submission_id}.docx"
+            # Isi surat dicatat supaya "Buat ulang Word SPPD" menghasilkan surat yang sama (tanggal & setelan saat terbit).
+            sppd_record = {
+                "sppd_date": submit_dt.strftime("%Y-%m-%d"),
+                "sppd_settings_used": {k: sppd_settings.get(k) for k in ("fixed_jaminan_date", "maturity_months", "items_per_page")},
+                "sppd_items": transfer_items,
+            }
             await asyncio.to_thread(render_sppd_docx, SPPD_TEMPLATE_PATH, os.path.join(PAYMENTS_FILES_DIR, sppd_file),
                                     submit_dt, sppd_no, transfer_items, sppd_settings)
             files.append({"label": "SPPD Bank Panin", "url": f"/payments/files/{sppd_file}"})
@@ -1005,6 +1031,7 @@ async def payments_cart_submit(request: Request):
             "sppd_file": sppd_file,
             "sppd_no": sppd_no,
             "cart_items": item_map,
+            **sppd_record,
         }
         if draft_id in db.get("drafts", {}):
             del db["drafts"][draft_id]
@@ -1173,7 +1200,15 @@ def payments_files(request: Request, file_name: str):
     path = os.path.join(PAYMENTS_FILES_DIR, safe_name)
     if not os.path.isfile(path):  # tinjauan B (c): direktori ("..", subfolder) dulu lolos exists() lalu 500
         return JSONResponse(status_code=404, content={"ok": False, "error": "Berkas tidak ditemukan."})
-    return FileResponse(path, filename=safe_name)
+    download_name = safe_name
+    if _is_sppd_file(safe_name) and safe_name.lower().endswith(".docx"):
+        # Nama unduhan memuat nomor SPPD (bulan & tahun), mis. SPPD_032-SPA-PDSB-XII-2026.docx; berkas di disk tetap sppd_<id>.docx.
+        sub = (load_payments_db().get("submissions") or {}).get(safe_name[len("sppd_"):-len(".docx")])
+        if isinstance(sub, dict) and s(sub.get("sppd_no", "")):
+            download_name = sppd_nama_berkas(s(sub.get("sppd_no", "")))
+    media = DOCX_MIME if safe_name.lower().endswith(".docx") else XLSX_MIME if safe_name.lower().endswith(".xlsx") else None
+    # no-store: berkas yang dibuat ulang (nama sama) tidak boleh tertahan cache peramban.
+    return FileResponse(path, filename=download_name, media_type=media, headers={"Cache-Control": "no-store"})
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1342,3 +1377,93 @@ def payments_submission_detail(request: Request, submission_id: str):
     can_sppd = user_has_permission(user, "sppd", "download")
     return JSONResponse({"ok": True, "data": {**_submission_summary(s(submission_id), sub, recs, can_sppd), "files": _submission_files(sub, can_sppd),
                                              "records": records, "cart_items": cart_items}})
+
+
+def _sppd_rows_from_submission(sub: Dict[str, Any], recs: List[Tuple[str, Dict[str, Any]]]) -> List[Tuple[str, str, float]]:
+    """(principal, jenis, nilai bayar) per kelompok principal||tipe seperti saat diajukan: cart_items (urutan = urutan surat).
+    Data lama tanpa cart_items: dijumlah dari rekaman pengajuan (urutan record_ids)."""
+    cart = sub.get("cart_items") if isinstance(sub.get("cart_items"), dict) else {}
+    if cart:
+        return [(s(it.get("principle", "")) or s(gk).split("||")[0], s(it.get("jenis_pembayaran", "")),
+                 parse_number_id(it.get("nilai_pembayaran", 0))) for gk, it in cart.items() if isinstance(it, dict)]
+    urutan = [s(x) for x in (sub.get("record_ids") or [])]
+    rank = {k: i for i, k in enumerate(urutan)}
+    groups: Dict[str, List[Any]] = {}
+    for key, r in sorted(recs, key=lambda kv: (rank.get(kv[0], len(rank)), kv[0])):
+        principle = s(r.get("principle", ""))
+        gk = f"{principle}||{normalize_pengajuan_type(r.get('tipe_pengajuan', 'LPB'))}"
+        row = groups.setdefault(gk, [principle, s(r.get("jenis_pembayaran", "")), 0.0])
+        row[2] += parse_number_id(r.get("nilai_pembayaran", 0))
+    return [tuple(v) for v in groups.values()]
+
+
+@router.post("/payments/submissions/{submission_id}/regenerate-sppd")
+async def payments_submission_regenerate_sppd(request: Request, submission_id: str):
+    """Buat ulang Word SPPD pengajuan Bank Panin yang SUDAH bernomor, dengan nomor yang SAMA: urutan tidak naik (D-05/C10),
+    next_sppd_number tidak dipanggil. Untuk berkas yang hilang dari disk, atau sesudah typo bank/penerima di master rekening
+    diperbaiki. Isi: nilai bayar per principal seperti saat diajukan, rekening dari master SAAT INI, tanggal & setelan surat saat
+    terbit (data lama: tanggal pengajuan WITA + setelan sekarang). Rekaman, status, dan nilai tidak berubah. payments.edit ∧
+    sppd.download + CSRF, satu lock dengan penulis ledger lain (AM-012); berkas ditulis atomik."""
+    user = get_current_user(request)
+    if not user:
+        return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
+    if not user_has_permission(user, "payments", "edit") or not user_has_permission(user, "sppd", "download"):
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission payments.edit dan sppd.download"})
+    csrf_token = request.headers.get("X-CSRF-Token", "")
+    if not validate_csrf_request(request, csrf_token):
+        return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
+    sid = s(submission_id)
+    async with _PAYMENTS_DB_LOCK:
+        db = await asyncio.to_thread(load_payments_db)
+        found = _submissions_index(db).get(sid)
+        if not found:
+            return JSONResponse(status_code=404, content={"ok": False, "error": "Pengajuan tidak ditemukan."})
+        sub, recs = found
+        sppd_no = s(sub.get("sppd_no", "")) or next((s(r.get("sppd_no", "")) for _, r in recs if s(r.get("sppd_no", ""))), "")
+        if s(sub.get("method", "")) != "BANK_PANIN" or not sppd_no:
+            return JSONResponse(status_code=409, content={"ok": False, "error": "Hanya pengajuan Bank Panin yang sudah bernomor SPPD yang bisa dibuat ulang."})
+        rows = _sppd_rows_from_submission(sub, recs)
+        if not rows:
+            return JSONResponse(status_code=409, content={"ok": False, "error": "Rincian transfer pengajuan ini tidak tersimpan; SPPD tidak bisa dibuat ulang."})
+        items, rek_error = _sppd_transfer_items(rows)
+        if rek_error:
+            return JSONResponse(status_code=400, content={"ok": False, "error": rek_error})
+        tanggal = _normalize_yyyy_mm_dd(s(sub.get("sppd_date", ""))) or _normalize_yyyy_mm_dd(server_time_to_wita(s(sub.get("created_at", "")))[:10])
+        if not tanggal:
+            return JSONResponse(status_code=409, content={"ok": False, "error": "Tanggal terbit SPPD pengajuan ini tidak terbaca; SPPD tidak bisa dibuat ulang."})
+        used = sub.get("sppd_settings_used") if isinstance(sub.get("sppd_settings_used"), dict) else {}
+        settings = {**get_sppd_settings(db), **used}
+        sppd_file = os.path.basename(s(sub.get("sppd_file", ""))) or f"sppd_{sid}.docx"
+        if not _is_sppd_file(sppd_file) or not sppd_file.lower().endswith(".docx"):
+            sppd_file = f"sppd_{sid}.docx"
+        try:
+            await asyncio.to_thread(render_sppd_docx, SPPD_TEMPLATE_PATH, os.path.join(PAYMENTS_FILES_DIR, sppd_file),
+                                    pd.Timestamp(tanggal), sppd_no, items, settings)
+        except Exception as e:
+            append_error_log("payments_regenerate_sppd", e, {"user": user, "submission_id": sid})
+            return JSONResponse(status_code=500, content={"ok": False, "error": "Gagal membuat ulang Word SPPD; berkas lama tidak berubah."})
+        lama = sub.get("sppd_items") if isinstance(sub.get("sppd_items"), list) else []
+        kunci = ("bank", "rekening", "penerima", "amount")
+        berubah = [{"principle": baru["principle"], "field": k, "old": lama[i].get(k), "new": baru.get(k)}
+                   for i, baru in enumerate(items) if i < len(lama) and isinstance(lama[i], dict)
+                   for k in kunci if s(lama[i].get(k, "")) != s(baru.get(k, ""))]
+        entry = db.setdefault("submissions", {}).setdefault(sid, {**sub, "id": sid, "record_ids": [k for k, _ in recs]})
+        files = [f for f in (entry.get("files") or []) if isinstance(f, dict) and os.path.basename(s(f.get("url", ""))) != sppd_file]
+        entry.update({
+            "sppd_no": sppd_no, "sppd_file": sppd_file, "sppd_date": tanggal, "sppd_items": items,
+            "files": files + [{"label": "SPPD Bank Panin", "url": f"/payments/files/{sppd_file}"}],
+            "sppd_regenerated_at": pd.Timestamp.now().strftime("%Y-%m-%d %H:%M:%S"), "sppd_regenerated_by": user,
+        })
+        await asyncio.to_thread(save_payments_db, db)
+    # Data lama tanpa cart_items: rincian dibangun dari rekaman yang MASIH tercatat di pengajuan ini (rekaman yang dikembalikan
+    # lalu diajukan ulang di pengajuan lain tidak ikut) — layar memperingatkannya, bukan diam-diam.
+    rincian_tercatat = isinstance(sub.get("cart_items"), dict) and bool(sub.get("cart_items"))
+    append_audit_log(user, "payments_sppd_regenerate", "submission", {
+        "submission_id": sid, "sppd_no": sppd_no, "items": len(items), "changes": berubah, "settings_tercatat": bool(used),
+        "rincian_tercatat": rincian_tercatat,
+    })
+    return JSONResponse({
+        "ok": True, "submission_id": sid, "sppd_no": sppd_no, "sppd_date": tanggal, "items": len(items), "changes": berubah,
+        "settings_tercatat": bool(used), "rincian_tercatat": rincian_tercatat,
+        "file": {"label": "SPPD Bank Panin", "name": sppd_file, "url": f"/payments/files/{sppd_file}"},
+    })

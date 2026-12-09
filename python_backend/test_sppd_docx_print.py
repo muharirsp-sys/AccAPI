@@ -1,0 +1,317 @@
+"""Tujuan: Self-check cetak Word SPPD Bank Panin siap print A4 tanpa sunting + Tes unduh contoh + Buat ulang Word SPPD.
+Caller: `python test_sppd_docx_print.py` via run_checks.py. Dependensi: shared (render_sppd_docx), routers.sppd, routers.payments.
+Main Functions: main; assert (1) render 1/3/15 penerima (nama PT sangat panjang, rekening berawalan 00): ZIP & semua XML utuh,
+  0 highlight, 0 proofErr, 0 tab ekor sesudah nilai, paraId unik, urutan w:pPr sah, keepNext/keepLines per penerima dan pada blok
+  tanda tangan, pindah halaman manual hanya tiap items_per_page dan hanya bila masih ada penerima, A4 + kop utuh, tanggal/huruf
+  sesuai templat; (2) GET /payments/sppd/preview-docx tidak mengubah last_sequence maupun payments.json; (3) Buat ulang Word SPPD
+  memakai sppd_no ASLI tanpa menaikkan urutan, tanggal terbit asli, rekening master terkini; (4) unduhan .docx bernama nomor SPPD,
+  Content-Type Word, Cache-Control no-store; (5) SPPD TRF dengan rekening kosong ditolak sebelum nomor terpakai, DF lolos;
+  (6) pencocok rekening: master berformat "PT." (Des 2026) cocok persis tanpa tanda baca, GT/MT tetap beda, baris master yang
+  hanya beda tanda baca = ambigu (bukan "matched" tanpa data).
+Side Effects: file sementara di direktori temp saja.
+Geometri cetak (posisi titik dua/nilai di Word) diperiksa manual lewat Word 16 + PDF; uji ini mengunci XML yang menghasilkannya.
+"""
+import io
+import json
+import os
+import re
+import tempfile
+import zipfile
+import xml.etree.ElementTree as ET
+
+TMP = tempfile.mkdtemp(prefix="sppd-docx-")
+DB_PATH = os.path.join(TMP, "payments.json")
+FILES = os.path.join(TMP, "files")
+os.environ["PAYMENTS_DB_PATH"] = DB_PATH
+os.environ["PAYMENTS_FILES_DIR"] = FILES
+os.environ["BANK_DATA_PATH"] = os.path.join(TMP, "rekening.xlsx")
+os.environ["AUDIT_LOG_PATH"] = os.path.join(TMP, "audit.jsonl")
+os.environ["ERROR_LOG_PATH"] = os.path.join(TMP, "error.jsonl")
+
+from fastapi import FastAPI  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+import shared  # noqa: E402
+from routers import payments, sppd  # noqa: E402
+
+pd = shared.pd
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+W14 = "{http://schemas.microsoft.com/office/word/2010/wordml}"
+SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+NO = "032/SPA/PDSB/VIII/2026"
+
+
+def local(el):
+    return el.tag.rsplit("}", 1)[-1]
+
+
+def text(p):
+    return "".join(t.text or "" for t in p.iter(f"{W}t"))
+
+
+def ppr_names(p):
+    ppr = p.find(f"{W}pPr")
+    return [local(c) for c in ppr] if ppr is not None else []
+
+
+def render(n, ipp=7, no=NO, items=None):
+    out = os.path.join(TMP, f"r{n}_{ipp}.docx")
+    shared.render_sppd_docx(shared.SPPD_TEMPLATE_PATH, out, pd.Timestamp("2026-08-31"), no,
+                            items if items is not None else shared.sppd_contoh_items(n), {"items_per_page": ipp})
+    return out
+
+
+def check_render(n, ipp=7):
+    path = render(n, ipp)
+    with zipfile.ZipFile(path) as z, zipfile.ZipFile(shared.SPPD_TEMPLATE_PATH) as tpl:
+        assert z.testzip() is None, "ZIP rusak"
+        assert sorted(z.namelist()) == sorted(tpl.namelist()), "bagian paket berubah"
+        for name in z.namelist():
+            if name.endswith(".xml") or name.endswith(".rels"):
+                ET.fromstring(z.read(name))  # XML sah
+            if name != "word/document.xml":
+                assert z.read(name) == tpl.read(name), f"{name} ikut berubah (kop/styles/numbering harus utuh)"
+        xml = z.read("word/document.xml")
+        ids = re.findall(rb'w14:paraId="([0-9A-F]{8})"', xml)
+        for name in z.namelist():
+            if name.startswith("word/") and name != "word/document.xml":
+                ids += re.findall(rb'w14:paraId="([0-9A-Fa-f]{8})"', z.read(name))
+    assert len(ids) == len(set(ids)), "w14:paraId ganda"
+    assert all(int(i, 16) < 0x80000000 for i in ids), "paraId di luar rentang sah"
+    assert b"<w:highlight" not in xml and b"w:highlight" not in xml, "sisa highlight kuning"
+    assert b"proofErr" not in xml, "proofErr tersisa"
+    assert set(re.findall(rb'<w:color w:val="([0-9A-Fa-f]+)"', xml)) <= {b"000000"}, "warna selain hitam"
+    assert set(re.findall(rb'<w:sz w:val="(\d+)"', xml)) == {b"22"}, "ukuran huruf bukan 11 pt"
+    assert set(re.findall(rb'w:ascii="([^"]+)"', xml)) == {b"Calibri"}, "huruf bukan Calibri"
+    assert b'<w:pgSz w:w="11906" w:h="16838"' in xml, "kertas bukan A4"
+    assert b"headerReference" in xml, "kop surat lepas"
+    assert b'w:type="page"' not in xml, "paragraf page break manual (baris kosong di atas halaman)"
+
+    root = ET.fromstring(xml)
+    body = root.find(f"{W}body")
+    paras = body.findall(f"{W}p")
+    texts = [text(p) for p in paras]
+    order = shared._PPR_ORDER
+    for p in paras:
+        names = [x for x in ppr_names(p) if x in order]
+        assert names == sorted(names, key=order.index), f"urutan w:pPr tidak sah: {names}"
+
+    assert "Makassar, 31 Agustus 2026" in texts, "tanggal surat / spasi sesudah koma hilang"
+    makassar = paras[texts.index("Makassar, 31 Agustus 2026")]
+    assert all(t.get(SPACE) == "preserve" for t in makassar.iter(f"{W}t") if (t.text or "").endswith(" ")), "spasi ekor tanpa preserve"
+    assert f"Nomor : {NO}" in [t.replace("\t", "") for t in texts] or any(t.endswith(f": {NO}") for t in texts), "nomor SPPD"
+    assert any("Jaminan tertanggal 19 Februari 2026" in t for t in texts), "tanggal jaminan"
+    assert any(t.rstrip().endswith("yaitu tanggal 28 FEBRUARI 2027") for t in texts), "jatuh tempo: 31 Agu + 6 bln, huruf besar seperti templat"
+    for label in ("Nomor", "Kepada", "Perihal"):
+        p = next(p for p, t in zip(paras, texts) if t.startswith(label))
+        assert p.find(f"{W}pPr/{W}jc").get(f"{W}val") == "left", f"{label} masih rata kiri-kanan"
+    kami = next(p for p, t in zip(paras, texts) if t.startswith("Kami menyatakan"))
+    assert kami.find(f"{W}pPr/{W}jc").get(f"{W}val") == "both", "narasi surat harus tetap rata kiri-kanan"
+
+    banks = [i for i, p in enumerate(paras) if p.find(f"{W}pPr/{W}numPr") is not None]
+    assert len(banks) == n, f"{len(banks)} baris Bank bernomor untuk {n} penerima"
+    assert all(paras[i].find(f"{W}pPr/{W}numPr/{W}numId").get(f"{W}val") == "17" for i in banks), "numId templat hilang (nomor tidak berlanjut)"
+    items = shared.sppd_contoh_items(n)
+    breaks = []
+    for k, i in enumerate(banks):
+        group = paras[i:i + 4]
+        gt = [text(p) for p in group]
+        assert [g.split(":")[0].strip() for g in gt] ==["Bank", "Nomor Rekening", "Atas Nama", "Sejumlah"], gt
+        expected = (items[k]["bank"], items[k]["rekening"], items[k]["penerima"], f"Rp {shared.format_idr(items[k]['amount'])}")
+        for g, val in zip(gt, expected):
+            assert g.endswith(f": {val}"), (g, val)
+        assert items[k]["rekening"].startswith("00") and gt[1].endswith(": " + items[k]["rekening"]), "nol depan rekening hilang"
+        for j, p in enumerate(group):
+            names = ppr_names(p)
+            assert "keepLines" in names, f"penerima {k + 1} baris {j} tanpa keepLines"
+            assert ("keepNext" in names) == (j < 3), f"penerima {k + 1} baris {j} keepNext salah"
+            assert p.find(f"{W}pPr/{W}jc").get(f"{W}val") == "left", "baris rekening masih rata kiri-kanan"
+            runs = [c for c in p if local(c) == "r"]
+            colon_run = max(idx for idx, r in enumerate(runs) if ":" in text(r))
+            assert not any(r.find(f"{W}tab") is not None for r in runs[colon_run + 1:]), f"tab ekor sesudah nilai: {gt[j]!r}"
+            assert any(r.find(f"{W}tab") is not None for r in runs[:colon_run]), "tab pemisah sebelum titik dua hilang"
+            if j > 0:
+                ind = p.find(f"{W}pPr/{W}ind")
+                assert ind.get(f"{W}left") == "2988" and ind.get(f"{W}hanging") == "2268", "baris terlipat tidak sejajar nilai"
+                assert [t.get(f"{W}pos") for t in p.find(f"{W}pPr/{W}tabs")] == ["2160", "2880"], "tab eksplisit titik dua"
+        if "pageBreakBefore" in ppr_names(group[0]):
+            breaks.append(k)
+    assert breaks == [k for k in range(1, n) if k % ipp == 0], f"pindah halaman manual di {breaks} (per halaman {ipp})"
+
+    hormat = next(i for i, t in enumerate(texts) if t.startswith("Hormat kami"))
+    closing = max(i for i in range(hormat) if texts[i].strip())
+    last = max(i for i, t in enumerate(texts) if t.strip())
+    assert texts[closing].startswith("Surat Instruksi ini"), texts[closing]
+    assert texts[last].replace(" ", "") == "YonriTjanlisan", texts[last]
+    for i in range(closing, last + 1):
+        names = ppr_names(paras[i])
+        assert "keepLines" in names and (("keepNext" in names) == (i < last)), f"rantai tanda tangan putus di {texts[i]!r}"
+    assert local(list(body)[-2]) == "p" and list(body)[-2] is paras[last], "ada paragraf sesudah tanda tangan (halaman kosong)"
+    assert not texts[banks[-1] + 4].strip() and texts[banks[-1] + 5].startswith("Kami menyatakan"), "jarak sebelum 'Kami menyatakan' hilang"
+    # Deterministik: render ulang input yang sama = XML sama (Buat ulang Word tidak mengacak isi).
+    with zipfile.ZipFile(render(n, ipp)) as z2:
+        assert z2.read("word/document.xml") == xml, "render tidak deterministik"
+
+
+def seed_bank(rows):
+    buf = io.BytesIO()
+    pd.DataFrame(rows).to_excel(buf, index=False)
+    with open(shared.BANK_DATA_PATH, "wb") as f:
+        f.write(buf.getvalue())
+
+
+def write_db(obj):
+    with open(DB_PATH, "w", encoding="utf-8") as f:
+        json.dump(obj, f)
+
+
+def check_preview_endpoint():
+    allow = {"sppd.view"}
+    sppd.get_current_user = lambda request: "betterauth|admin|adm@x.test"
+    sppd.user_has_permission = lambda user, module, action: f"{module}.{action}" in allow
+    app = FastAPI()
+    app.include_router(sppd.router)
+    client = TestClient(app)
+    write_db({"lpb": {}, "sppd_settings": {"last_sequence": 31, "sequence_year": 2026, "items_per_page": 7}})
+    before = open(DB_PATH, "rb").read()
+    for halaman, ipp, n in (("1", "4", 3), ("multi", "4", 9)):
+        r = client.get(f"/payments/sppd/preview-docx?halaman={halaman}&date=2026-12-09&items_per_page={ipp}&fixed_jaminan_date=2026-11-01"
+                       "&maturity_months=3&number_template=%7Bseq%3A03d%7D%2FSPA%2FPDSB%2F%7Broman_month%7D%2F%7Byear%7D")
+        assert r.status_code == 200, r.text[:200]
+        assert r.headers["content-type"].startswith(shared.DOCX_MIME), r.headers["content-type"]
+        assert r.headers["cache-control"] == "no-store"
+        assert "CONTOH_SPPD" in r.headers["content-disposition"] and "032-SPA-PDSB-XII-2026" in r.headers["content-disposition"], r.headers
+        assert r.headers["x-sppd-items"] == str(n), r.headers["x-sppd-items"]
+        with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+            xml = z.read("word/document.xml").decode("utf-8")
+        assert "CONTOH-032/SPA/PDSB/XII/2026" in xml, "nomor contoh harus bertanda CONTOH dan memakai nomor berikutnya"
+        assert "1 November 2026" in xml and "9 MARET 2027" in xml, "setelan di layar (jaminan, jatuh tempo) tidak dipakai"
+        assert len(re.findall(r"<w:pageBreakBefore\s*/>", xml)) == (n - 1) // int(ipp)
+    assert open(DB_PATH, "rb").read() == before, "pratinjau menulis payments.json"
+    assert shared.load_payments_db()["sppd_settings"]["last_sequence"] == 31, "pratinjau menaikkan last_sequence"
+    assert client.get("/payments/sppd/preview-docx?halaman=99").status_code == 400
+    assert client.get("/payments/sppd/preview-docx?date=bukan-tanggal").status_code == 400
+    allow.clear()
+    assert client.get("/payments/sppd/preview-docx").status_code == 403
+
+
+def lpb(no, principle="PT UJI"):
+    return {"principle": principle, "tipe_pengajuan": "LPB", "no_lpb": no, "tgl_invoice": "2026-09-01",
+            "jt_invoice": "2026-09-30", "invoice_no": f"INV-{no}", "nilai_invoice": 222019003}
+
+
+def check_submit_and_regenerate():
+    allow = {"payments.view", "payments.edit", "payments.create", "payments.submit", "sppd.generate", "sppd.download"}
+    payments.get_current_user = lambda request: "betterauth|admin|adm@x.test"
+    payments.user_has_permission = lambda user, module, action: f"{module}.{action}" in allow
+    payments.validate_csrf_request = lambda request, token: True
+    app = FastAPI()
+    app.include_router(payments.router)
+    client = TestClient(app)
+    seed_bank([
+        {"PRINCIPLE": "PT UJI", "NAMA BANK": "Bank Central Asia", "NOMOR REKENING": "0012345678", "NAMA PENERIMA": "PT Uji Typo"},
+        {"PRINCIPLE": "PT KOSONG", "NAMA BANK": "BCA", "NOMOR REKENING": "", "NAMA PENERIMA": "PT Kosong"},
+    ])
+    write_db({"lpb": {"L1": lpb("L1"), "K1": lpb("K1", "PT KOSONG"), "K2": lpb("K2", "PT KOSONG"), "N1": lpb("N1")},
+              "sppd_settings": {"last_sequence": 10, "fixed_jaminan_date": "2026-02-19", "maturity_months": 6, "items_per_page": 7}})
+
+    def submit(rid, jenis, method="BANK_PANIN"):
+        r = client.post("/payments/cart/create", json={"method": method, "record_ids": [rid], "target_payment_date": "2026-12-10"})
+        assert r.status_code == 200, r.text[:300]
+        group = f"{'PT KOSONG' if rid.startswith('K') else 'PT UJI'}||LPB"
+        return client.post("/payments/cart/submit", json={"draft_id": r.json()["draft_id"], "items": [{"group_key": group, "jenis_pembayaran": jenis, "potongan": 0}]})
+
+    # Surat bolong: TRF dengan nomor rekening kosong ditolak SEBELUM nomor terpakai.
+    r = submit("K1", "TRF")
+    assert r.status_code == 400 and "kosong" in r.json()["error"], r.text[:300]
+    assert shared.load_payments_db()["sppd_settings"]["last_sequence"] == 10, "nomor SPPD terpakai oleh pengajuan yang ditolak"
+    assert submit("K2", "DF").status_code == 200, "DF memang tanpa nomor rekening; harus lolos"
+
+    r = submit("L1", "TRF")
+    assert r.status_code == 200, r.text[:300]
+    sid = r.json()["submission_id"]
+    db = shared.load_payments_db()
+    sub = db["submissions"][sid]
+    no = sub["sppd_no"]
+    assert no.startswith("012/") and db["sppd_settings"]["last_sequence"] == 12, (no, db["sppd_settings"])
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", sub["sppd_date"]) and sub["sppd_items"][0]["penerima"] == "PT Uji Typo", sub
+    assert sub["sppd_settings_used"] == {"fixed_jaminan_date": "2026-02-19", "maturity_months": 6, "items_per_page": 7}
+
+    # Unduhan: nama bernomor SPPD, Content-Type Word, no-store.
+    r = client.get(f"/payments/files/sppd_{sid}.docx")
+    assert r.status_code == 200 and r.headers["content-type"].startswith(shared.DOCX_MIME), r.headers
+    assert shared.sppd_nama_berkas(no) in r.headers["content-disposition"] and r.headers["cache-control"] == "no-store", r.headers
+    assert shared.sppd_nama_berkas("032/SPA/PDSB/XII/2026") == "SPPD_032-SPA-PDSB-XII-2026.docx"
+
+    # Berkas hilang + typo penerima diperbaiki di master -> Buat ulang dengan nomor SAMA, urutan tidak naik.
+    os.remove(os.path.join(FILES, f"sppd_{sid}.docx"))
+    seed_bank([{"PRINCIPLE": "PT UJI", "NAMA BANK": "Bank Central Asia", "NOMOR REKENING": "0012345678", "NAMA PENERIMA": "PT Uji Sejahtera"}])
+    r = client.post(f"/payments/submissions/{sid}/regenerate-sppd")
+    assert r.status_code == 200, r.text[:300]
+    body = r.json()
+    assert body["sppd_no"] == no and body["sppd_date"] == sub["sppd_date"] and body["rincian_tercatat"] is True, body
+    assert body["changes"] == [{"principle": "PT UJI", "field": "penerima", "old": "PT Uji Typo", "new": "PT Uji Sejahtera"}], body["changes"]
+    db2 = shared.load_payments_db()
+    assert db2["sppd_settings"]["last_sequence"] == 12, "Buat ulang menaikkan urutan SPPD"
+    assert db2["submissions"][sid]["sppd_no"] == no and db2["lpb"]["L1"]["sppd_no"] == no
+    assert db2["lpb"]["L1"]["status_pembayaran"] == "Belum Transfer" and db2["lpb"]["L1"]["nilai_pembayaran"] == 222019003
+    with zipfile.ZipFile(os.path.join(FILES, f"sppd_{sid}.docx")) as z:
+        xml = z.read("word/document.xml").decode("utf-8")
+    assert f": {no}" in xml and "PT Uji Sejahtera" in xml and "PT Uji Typo" not in xml and "Rp 222.019.003" in xml
+    tanggal = shared.format_id_date(pd.Timestamp(sub["sppd_date"]))
+    assert "Makassar, </w:t>" in xml and tanggal in xml, "tanggal surat bukan tanggal terbit asli"
+    names = [f["url"] for f in db2["submissions"][sid]["files"]]
+    assert names.count(f"/payments/files/sppd_{sid}.docx") == 1, names
+
+    # Data lama (hasil restore: tanpa cart_items/sppd_date/sppd_items) tetap bisa dibuat ulang dari rekamannya.
+    db2["submissions"]["OLD1"] = {"id": "OLD1", "created_at": "2026-10-09 10:00:00", "method": "BANK_PANIN", "record_ids": ["N1"],
+                                  "files": [], "sppd_file": "", "sppd_no": "005/SPA/PDSB/X/2026", "cart_items": {}}
+    db2["lpb"]["N1"].update({"submission_id": "OLD1", "sppd_no": "005/SPA/PDSB/X/2026", "status_pembayaran": "Belum Transfer",
+                             "jenis_pembayaran": "TRF", "nilai_pembayaran": 1000000})
+    shared.save_payments_db(db2)
+    r = client.post("/payments/submissions/OLD1/regenerate-sppd")
+    assert r.status_code == 200 and r.json()["settings_tercatat"] is False and r.json()["sppd_date"] == "2026-10-09", r.text[:300]
+    assert r.json()["rincian_tercatat"] is False, "data lama tanpa cart_items harus ditandai (rincian dari rekaman)"
+    assert shared.load_payments_db()["sppd_settings"]["last_sequence"] == 12
+    assert client.get("/payments/submissions/OLD1").json()["data"]["files"][0]["name"] == "sppd_OLD1.docx"
+
+    # Non Panin / tak ada / tanpa izin.
+    db3 = shared.load_payments_db()
+    db3["submissions"]["NP1"] = {"id": "NP1", "method": "NON_PANIN", "record_ids": [], "files": [], "sppd_no": "", "cart_items": {}}
+    shared.save_payments_db(db3)
+    assert client.post("/payments/submissions/NP1/regenerate-sppd").status_code == 409
+    assert client.post("/payments/submissions/TIDAK-ADA/regenerate-sppd").status_code == 404
+    allow.discard("sppd.download")
+    assert client.post(f"/payments/submissions/{sid}/regenerate-sppd").status_code == 403
+    assert shared.load_payments_db()["sppd_settings"]["last_sequence"] == 12
+
+
+def check_matcher():
+    from principle_matcher import build_normalized_key_map, find_best_match
+    rows = {k.upper(): {"principle": k, "bank": "B", "rekening": r, "penerima": k} for k, r in (
+        ("PT. FORISA NUSAPERSADA (GT)", ""), ("PT. FORISA NUSAPERSADA (MT)", "0000000002"), ("PT. KINO INDONESIA. Tbk", "001"),
+        ("PT . MEGASURYA MAS", "0000000003"), ("PT. MEGASURYA MAS", "0000000004"), ("PT. URC INDONESIA (GT)", "0000000005"), ("PT. URC INDONESIA (MT)", ""))}
+    nk = build_normalized_key_map(rows)
+    cek = lambda n: (lambda i, st: ((i or {}).get("rekening"), st))(*find_best_match(n, rows, nk))
+    assert cek("PT FORISA NUSAPERSADA (GT)") == ("", "matched"), cek("PT FORISA NUSAPERSADA (GT)")
+    assert cek("PT FORISA NUSAPERSADA (MT)") == ("0000000002", "matched")
+    assert cek("PT KINO INDONESIA .TBK") == ("001", "matched")
+    for nama in ("PT MEGASURYA MAS", "MEGASURYA MAS", "PT URC INDONESIA", "URC INDONESIA", "PT FORISA NUSAPERSADA"):
+        assert cek(nama) == (None, "ambiguous"), (nama, cek(nama))
+
+
+def main():
+    check_matcher()
+    for n in (1, 3, 15):
+        check_render(n)
+    check_render(15, ipp=1)  # tiap penerima satu halaman: 14 pindah halaman, tidak ada halaman kosong di akhir
+    long_name = [{"bank": "Bank Central Asia", "rekening": "0000000001", "penerima": "PT " + "Sangat Panjang " * 12 + "Tbk", "amount": 1}]
+    with zipfile.ZipFile(render(1, items=long_name)) as z:
+        assert ("PT " + "Sangat Panjang " * 12 + "Tbk") in z.read("word/document.xml").decode("utf-8")
+    check_preview_endpoint()
+    check_submit_and_regenerate()
+    print("OK test_sppd_docx_print")
+
+
+if __name__ == "__main__":
+    main()

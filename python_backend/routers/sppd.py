@@ -1,13 +1,19 @@
 # routers/sppd.py — Endpoint SPPD: /payments/sppd/* (upload excel + settings).
 # Dipindahkan mekanis dari main.py tanpa perubahan logic; hanya @app.* diganti @router.*.
+# Tambahan: GET /payments/sppd/preview-docx (Tes unduh contoh Word, baca-saja).
+import os
+import tempfile
+
 from fastapi import APIRouter
 
 from shared import (
     _PAYMENTS_DB_LOCK,
+    DOCX_MIME,
     File,
     JSONResponse,
     MAX_EXCEL_UPLOAD_BYTES,
     Request,
+    Response,
     SPPD_TEMPLATE_PATH,
     UploadFile,
     _normalize_yyyy_mm_dd,
@@ -31,9 +37,12 @@ from shared import (
     parse_sppd_excel_rows,
     pd,
     read_upload_file_limited,
+    render_sppd_docx,
     s,
     save_payments_db,
+    sppd_contoh_items,
     sppd_last_sequence_for_year,
+    sppd_nama_berkas,
     user_has_permission,
     validate_csrf_request,
     wita_now,
@@ -204,6 +213,51 @@ async def payments_sppd_settings_save(request: Request):
             "effective_last_sequence": next_seq - 1,
             "preview_number": format_sppd_number_with_template(next_seq, preview_dt, s(settings.get("number_template", ""))),
         })
+
+
+@router.get("/payments/sppd/preview-docx")
+def payments_sppd_preview_docx(request: Request):
+    """Tes unduh contoh Word SPPD (sppd.view): templat asli + setelan DI LAYAR (boleh belum disimpan: format nomor, tanggal jaminan,
+    jatuh tempo, transfer per halaman) + penerima contoh. BACA-SAJA: nomor bertanda CONTOH-, last_sequence tidak naik, payments.json
+    tidak disimpan. `halaman=1` = 3 penerima (satu lembar), `halaman=multi` = 2 x transfer per halaman + 1 (pindah halaman manual)."""
+    user = get_current_user(request)
+    if not user:
+        return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
+    if not user_has_permission(user, "sppd", "view"):
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden"})
+    q = request.query_params
+    halaman = s(q.get("halaman", "1"))
+    if halaman not in ("1", "multi"):
+        return JSONResponse(status_code=400, content={"ok": False, "error": "halaman harus 1 atau multi."})
+    raw_date = s(q.get("date", ""))
+    preview_date = _normalize_yyyy_mm_dd(raw_date) if raw_date else wita_now().strftime("%Y-%m-%d")
+    if not preview_date:
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Tanggal contoh harus YYYY-MM-DD."})
+    db = load_payments_db()
+    # Salinan: setelan tersimpan tidak disentuh; isian layar hanya untuk berkas ini.
+    current = dict(get_sppd_settings(db))
+    layar = {k: q.get(k) for k in ("number_template", "fixed_jaminan_date", "maturity_months", "items_per_page") if s(q.get(k, ""))}
+    settings = normalize_sppd_settings({**current, **layar}, db)
+    preview_dt = pd.to_datetime(preview_date)
+    seq = sppd_last_sequence_for_year(settings, int(preview_dt.year)) + 1
+    nomor_asli = format_sppd_number_with_template(seq, preview_dt, s(settings.get("number_template", "")))
+    nomor = f"CONTOH-{nomor_asli}"
+    per_halaman = int(settings["items_per_page"])
+    items = sppd_contoh_items(min(3, per_halaman) if halaman == "1" else per_halaman * 2 + 1)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "contoh.docx")
+            render_sppd_docx(SPPD_TEMPLATE_PATH, out, preview_dt, nomor, items, settings)
+            with open(out, "rb") as f:
+                blob = f.read()
+    except Exception as e:
+        append_error_log("payments_sppd_preview_docx", e, {"user": user})
+        return JSONResponse(status_code=500, content={"ok": False, "error": "Gagal membuat contoh Word SPPD."})
+    name = sppd_nama_berkas(nomor_asli, "CONTOH_SPPD" if halaman == "1" else "CONTOH_SPPD_MULTI")
+    return Response(content=blob, media_type=DOCX_MIME, headers={
+        "Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store",
+        "X-SPPD-Items": str(len(items)),
+    })
 
 
 @router.post("/payments/sppd/restore-backup")

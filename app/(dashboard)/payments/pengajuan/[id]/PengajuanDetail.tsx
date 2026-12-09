@@ -1,25 +1,27 @@
 /*
  * Tujuan: Object Page satu pengajuan (Fiori S6a, it08, BL-50): nomor SPPD, rute, tanggal bayar Finance, status per baris Finance
- *   (transfer/posting/kunci), berkas yang benar-benar ada di server, alur dokumen (BL-35), dan ringkasan keranjang. Baca-saja; aksi
- *   transfer/posting/Ajukan Ulang tetap di halaman Finance.
+ *   (transfer/posting/kunci), berkas yang benar-benar ada di server, alur dokumen (BL-35), dan ringkasan keranjang. Satu aksi tulis:
+ *   Buat ulang Word SPPD (nomor SAMA, urutan tidak naik) untuk berkas hilang / typo master rekening; aksi transfer/posting/Ajukan
+ *   Ulang tetap di halaman Finance.
  * Caller: app/(dashboard)/payments/pengajuan/[id]/page.tsx (props id, permKeys).
  * Dependensi: ../../bersama (baca, unduhUrl), ../Pengajuan (RingkasPengajuan, STATUS_PENGAJUAN, jamTampil), components/fiori/*,
  *   lib/payments-ui, lib/promo-ui (rupiah), lib/tampil (KOSONG).
  * Main Functions: PengajuanDetail (default).
- * Side Effects: GET /payments/submissions/{id} (payments.view; dokumen SPPD hanya tercantum dengan sppd.download).
+ * Side Effects: GET /payments/submissions/{id} (payments.view; dokumen SPPD hanya tercantum dengan sppd.download); POST
+ *   /payments/submissions/{id}/regenerate-sppd (payments.edit ∧ sppd.download, CSRF) — menulis ulang sppd_<id>.docx.
  */
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, FileText, Lock } from "lucide-react";
+import { ArrowLeft, Download, FileText, Lock, RefreshCw } from "lucide-react";
 import {
-    AnchorBar, EmptyState, ErrorState, KeyValues, ListItem, MessageStrip, ObjectPageHeader, ResponsiveTable, Section, Skeleton, StatusBadge, VariantNote, type Column,
+    AnchorBar, Button, EmptyState, ErrorState, KeyValues, ListItem, MessageStrip, ObjectPageHeader, ResponsiveTable, Section, Skeleton, StatusBadge, VariantNote, type Column,
 } from "@/components/fiori/core";
-import { useLoad } from "@/components/fiori/interactive";
+import { ConfirmDialog, useLoad } from "@/components/fiori/interactive";
 import { izinPembayaran, namaAkun, statusFinance, tanggalTampil } from "@/lib/payments-ui";
 import { rupiah } from "@/lib/promo-ui";
-import { baca, unduhUrl } from "../../bersama";
+import { baca, tulis, unduhUrl } from "../../bersama";
 import { STATUS_PENGAJUAN, jamTampil, type RingkasPengajuan } from "../Pengajuan";
 import { KOSONG } from "@/lib/tampil";
 
@@ -32,10 +34,37 @@ type ItemKeranjang = { principle?: string; tipe_pengajuan?: string; jenis_pembay
 type Detail = RingkasPengajuan & { files: Array<{ label: string; name: string; url: string }>; records: BarisFinance[]; cart_items: Record<string, ItemKeranjang> };
 
 const nama = (r: BarisFinance) => r.no_lpb || r.record_id;
+type Perubahan = { principle: string; field: string; old: unknown; new: unknown };
+const LABEL_UBAH: Record<string, string> = { bank: "bank", rekening: "rekening", penerima: "atas nama", amount: "jumlah" };
 
 export default function PengajuanDetail({ id, permKeys }: { id: string; permKeys: string[] }) {
     const izin = izinPembayaran(permKeys);
     const [load, muat] = useLoad(useCallback(() => baca(`/payments/submissions/${encodeURIComponent(id)}`, (d) => (d.data && typeof d.data === "object" && Array.isArray((d.data as Detail).records) ? d.data as Detail : undefined), { nihil404: true }), [id]));
+    const [dialog, setDialog] = useState(false);
+    const [hasilUlang, setHasilUlang] = useState<{ tone: "pos" | "warn"; judul: string; isi: string } | null>(null);
+
+    async function buatUlang() {
+        const res = await tulis(`/payments/submissions/${encodeURIComponent(id)}/regenerate-sppd`, {});
+        if (res.ok) {
+            const ubah = Array.isArray(res.data.changes) ? (res.data.changes as Perubahan[]) : [];
+            const lama = res.data.rincian_tercatat === false;
+            setHasilUlang({
+                tone: lama ? "warn" : "pos", judul: `Word SPPD ${String(res.data.sppd_no ?? "")} dibuat ulang dengan nomor yang sama.`,
+                isi: `${ubah.length ? `Berubah dari master rekening: ${ubah.map((u) => `${u.principle} ${LABEL_UBAH[u.field] ?? u.field} ${String(u.old ?? "")} → ${String(u.new ?? "")}`).join("; ")}.` : "Isi rekening sama dengan surat sebelumnya."}${res.data.settings_tercatat === false ? " Data lama: tanggal jaminan dan jatuh tempo memakai setelan Format SPPD sekarang." : ""} Urutan nomor SPPD tidak berubah.${lama ? " Data lama tanpa rincian keranjang: penerima dan nilai disusun dari rekaman yang masih tercatat di pengajuan ini (rekaman yang dikembalikan lalu diajukan ulang tidak ikut). Cocokkan dengan surat yang dikirim ke bank sebelum dicetak." : ""}`,
+            });
+            setDialog(false);
+            muat();
+            return;
+        }
+        if (res.tidakPasti) {
+            // Buat ulang aman diulang (nomor & isi sama); muat ulang supaya berkas yang mungkin sudah tertulis terlihat.
+            setDialog(false);
+            setHasilUlang({ tone: "warn", judul: "Hasil buat ulang belum pasti.", isi: "Detail dimuat ulang; periksa berkas SPPD lalu ulangi bila perlu (nomor tetap sama)." });
+            muat();
+            return;
+        }
+        throw new Error(res.error);
+    }
     const kembali = <Link className="fi-btn fi-btn--secondary" href="/payments/pengajuan"><ArrowLeft className="fi-icon" aria-hidden />Pengajuan & SPPD</Link>;
     const jejak = [{ label: "Pengajuan & SPPD", href: "/payments/pengajuan" }, { label: "Pengajuan" }];
 
@@ -76,6 +105,9 @@ export default function PengajuanDetail({ id, permKeys }: { id: string; permKeys
     ];
     const keranjang = Object.entries(d.cart_items ?? {});
     const berkasHilang = Math.max(0, d.file_count - d.files.length);
+    const word = d.files.find((f) => /^sppd_.*\.docx$/i.test(f.name));
+    const bisaUlang = d.method === "BANK_PANIN" && Boolean(d.sppd_no);
+    const alasanUlang = izin.buatUlangSppd ?? (load.status !== "siap" ? "Detail sedang dimuat ulang." : undefined);
 
     return (
         <div className="fi-page">
@@ -93,6 +125,7 @@ export default function PengajuanDetail({ id, permKeys }: { id: string; permKeys
             {d.status === "terposting" && <MessageStrip tone="pos" title="Semua baris terposting.">Pengajuan selesai; rekamannya terkunci.</MessageStrip>}
             {d.status === "tidak_pasti" && <MessageStrip tone="warn" title="Ada posting Accurate yang TIDAK PASTI.">Finance menyelesaikannya di halaman Finance sebelum baris itu bisa dikembalikan atau diposting ulang.</MessageStrip>}
             {dikembalikan > 0 && <MessageStrip tone="warn" title={`${dikembalikan} rekaman dikembalikan Finance (Ajukan Ulang).`}>Rekaman itu bisa diubah lagi di Rekaman pembayaran dan diajukan di keranjang baru (SPPD baru untuk rute Panin).</MessageStrip>}
+            {hasilUlang && <MessageStrip tone={hasilUlang.tone} title={hasilUlang.judul} onClose={() => setHasilUlang(null)}>{hasilUlang.isi}</MessageStrip>}
 
             <Section id="baris" title="Baris Finance" subtitle={`${d.record_count} rekaman → Finance → Purchase Payment (${posted} terposting)`}>
                 <ResponsiveTable<BarisFinance> title="Baris Finance" columns={kolom} rows={d.records} rowKey={(r) => r.record_id}
@@ -110,6 +143,13 @@ export default function PengajuanDetail({ id, permKeys }: { id: string; permKeys
 
             <Section id="berkas" title="Berkas" subtitle={d.method === "BANK_PANIN" ? "SPPD Bank Panin dan invoice per principal" : "invoice per principal"}>
                 <div className="fi-sect-in">
+                    {bisaUlang && (
+                        <div className="fi-btnrow">
+                            {word && <a className="fi-btn fi-btn--primary" href={unduhUrl(word.url)} target="_blank" rel="noopener noreferrer"><Download className="fi-icon" aria-hidden />Unduh Word SPPD (A4)</a>}
+                            <Button icon={<RefreshCw className="fi-icon" aria-hidden />} disabled={Boolean(alasanUlang)} disabledReason={alasanUlang} onClick={() => setDialog(true)}>Buat ulang Word SPPD…</Button>
+                            {!word && !izin.unduhSppd && <span className="fi-small fi-why">Berkas Word SPPD tidak ada di server; buat ulang dengan nomor yang sama.</span>}
+                        </div>
+                    )}
                     {d.files.length === 0
                         ? <p className="fi-small fi-subtle">Tidak ada berkas tersimpan untuk pengajuan ini{d.file_count === 0 ? " (mis. hasil restore backup atau data lama)" : ""}.</p>
                         : <ul className="fi-docs" aria-label="Berkas pengajuan">{d.files.map((f) => (
@@ -154,6 +194,17 @@ export default function PengajuanDetail({ id, permKeys }: { id: string; permKeys
                 </div>
             </Section>
             <div>{kembali}</div>
+            <ConfirmDialog alasanTerlihat open={dialog} onClose={() => setDialog(false)} title={`Buat ulang Word SPPD ${d.sppd_no}?`} tag="SPPD"
+                confirmLabel="Buat ulang" confirmDisabled={alasanUlang} onConfirm={buatUlang} factsAlign="start"
+                facts={[
+                    ["Nomor SPPD", <span key="n" className="fi-mono">{d.sppd_no} (tetap; urutan tidak naik)</span>],
+                    ["Tanggal surat", "tanggal terbit asli pengajuan ini"],
+                    ["Nilai per principal", "seperti saat diajukan"],
+                    ["Bank · rekening · atas nama", "dari master rekening SAAT INI"],
+                    ["Berkas", word ? "Word lama ditimpa" : "dibuat lagi (berkas lama tidak ada)"],
+                ]}>
+                <MessageStrip tone="info" title="Rekaman, status, dan nilai pembayaran tidak berubah.">Bila surat lama sudah dikirim ke bank, kirim surat baru hanya bila isinya memang memperbaiki typo.</MessageStrip>
+            </ConfirmDialog>
         </div>
     );
 }

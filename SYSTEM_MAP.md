@@ -603,11 +603,22 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
      -> BL-05 shared.payment_lock_reason: Sudah Transfer / posted / unknown TERKUNCI di update, delete, clear,
         Excel SPPD (apply_sppd_excel_rows, ?dry_run=1), replace-principle-name (?dry_run=1) & auto-fix (dilewati)
      -> /payments/submissions (+/{id}) — baca Pengajuan & SPPD, berkas yang benar-benar ada (BL-50)
+     -> /payments/submissions/{id}/regenerate-sppd — Buat ulang Word SPPD Bank Panin dengan sppd_no SAMA (urutan tidak naik),
+        nilai per principal saat diajukan (cart_items), rekening master terkini, tanggal & setelan saat terbit (sppd_date,
+        sppd_settings_used; data lama: jam pengajuan WITA + setelan sekarang). payments.edit ∧ sppd.download + CSRF + lock
+     -> /payments/sppd/preview-docx — Tes unduh contoh Word (sppd.view, BACA-SAJA): setelan di layar + penerima contoh,
+        nomor CONTOH-, last_sequence & payments.json tidak berubah
+     -> /payments/files/{nama} — .docx SPPD diunduh bernama nomor SPPD (SPPD_032-SPA-PDSB-XII-2026.docx), MIME Word, no-store
+     -> cart/submit Bank Panin: TRF dengan nomor rekening kosong DITOLAK sebelum nomor terpakai (DF/VA lolos)
+     -> principle_matcher.find_best_match: persis → persis tanpa tanda baca/spasi (GT/MT tetap beda; master "PT." Des 2026)
+        → normalized key; penanda ganda = "ambiguous" (dulu "matched" tanpa data). Master rekening (*.xlsx) TIDAK di git
      -> /payments/finance/data — data finance approval
      -> /payments/finance/proof — upload bukti transfer
      -> /validator/upload — upload data penjualan/channel
      -> /validator/run — validator_engine.py [compare expected vs actual]
-     -> /sppd/generate — render_sppd_docx() — buat DOCX SPPD
+     -> /sppd/generate — render_sppd_docx() — buat DOCX SPPD siap cetak A4: tab ekor & proofErr dibuang, baris field rata
+        kiri (nama terlipat sejajar nilai), 4 baris per penerima keepNext/keepLines, penutup terikat tanda tangan, pindah halaman
+        manual = pageBreakBefore tiap items_per_page (halaman 1 muat ±6), paraId unik, tulis atomik; dikunci test_sppd_docx_print.py
      -> nomor SPPD (shared.next_sppd_number): {seq:03d}/SPA/PDSB/{romawi}/{tahun}, tanggal terbit WITA; tahun baru
         mulai 001; di dalam satu tahun tidak pernah turun (setelan 409, restore backup hanya menaikkan) — D-05/C10
      -> auth.py — rate limiter login + security headers; izin = effectivePermissions dari Next /api/auth/verify (shared.user_has_permission)
@@ -938,8 +949,8 @@ AccAPI/_github_clean/
 │   │   │   └── reports/page.tsx        # Laporan outstanding/paid
 │   │   ├── payments/                   # Fiori S6a (it08): server tipis (izin + FioriScope) → klien
 │   │   │   ├── page.tsx                # → Rekaman.tsx (+ RekamanDialog.tsx): List Report, simpan per rekaman, dialog unggah/manual/keranjang/hapus
-│   │   │   ├── bersama.tsx             # HTTP FastAPI (CSRF /api/me, kode status, "belum pasti"), RangkaPembayaran + subnavigasi
-│   │   │   ├── cart/[draftId]/         # page.tsx → Keranjang.tsx: Tinjau (rekening, nomor SPPD, tanggal WITA) → Diajukan
+│   │   │   ├── bersama.tsx             # HTTP FastAPI (CSRF /api/me, kode status, "belum pasti"), RangkaPembayaran + subnavigasi, Pendamping, LembarSppd (A4)
+│   │   │   ├── cart/[draftId]/         # page.tsx → Keranjang.tsx: Tinjau (rekening, nomor SPPD, tanggal WITA, pendamping, pratinjau A4) → Diajukan (Unduh Word)
 │   │   │   ├── pengajuan/              # BL-50: page.tsx → Pengajuan.tsx (daftar); [id]/ → PengajuanDetail.tsx (Object Page)
 │   │   │   └── sppd/page.tsx           # → ../FormatSppd.tsx (+ FormatSppdDialog.tsx): setelan, rekening, operasi Pratinjau → Terapkan
 │   │   ├── api-wrapper/
@@ -1204,9 +1215,11 @@ AccAPI/_github_clean/
 |---|---|---|
 | `app/(dashboard)/payments/Rekaman.tsx` | `simpanDraf`, tile/saringan, pilihan layar | Kunci baris dari `locked_reason` server; draf isian disimpan SATU `/payments/update` per rekaman (hasil per baris); pilihan tidak dikirim sebagai `ajukan`; keranjang butuh draf kosong; jawaban tidak pasti = muat ulang + kunci tulis |
 | `app/(dashboard)/payments/bersama.tsx` | `baca`, `tulis`, `sebab` | 401/403 diterjemahkan menurut kode status; 403 diulang sekali dengan token CSRF baru; putus/≥502/bukan JSON = "belum pasti" |
-| `app/(dashboard)/payments/cart/[draftId]/Keranjang.tsx` | `ajukan` | Rekening (lookup) + nomor SPPD sebelum Ajukan; potongan angka ketat; submit tidak pasti → muat ulang; 404 = draf terpakai, terkunci |
+| `app/(dashboard)/payments/cart/[draftId]/Keranjang.tsx` | `ajukan` | Rekening (lookup) + nomor SPPD sebelum Ajukan; potongan angka ketat; submit tidak pasti → muat ulang; 404 = draf terpakai, terkunci; TRF + rekening kosong = Ajukan dikunci, DF/VA + rekening kosong = centang sadar; pratinjau surat A4 |
+| `app/(dashboard)/payments/pengajuan/[id]/PengajuanDetail.tsx` | `buatUlang` | Unduh Word SPPD + Buat ulang Word SPPD (nomor sama) lewat ConfirmDialog; jawaban tidak pasti = muat ulang (aman diulang) |
 | `app/(dashboard)/payments/FormatSppd.tsx` | `simpan` | Simpan terkunci saat setelan gagal/sedang dimuat (AM-019); nomor terakhir hanya dikirim bila diubah + `expected_last_sequence`; nomor tidak boleh turun dalam setahun (D-05) |
 | `lib/payments-ui.ts` | `statusRekaman`, `kurangLengkap`, `izinPembayaran`, `pratinjauNomor` | Helper murni (cermin validasi cart/create, izin → alasan nonaktif, templat nomor SPPD); diuji `payments-ui.test.ts` |
+| `lib/payments-supervisor.ts` | `saranRekaman`, `saranKeranjang`, `saranFormatSppd`, `suratSppd`, `perkiraanHalaman` | Pendamping deterministik (tanpa pustaka, O(n)): saran + aksi 1-klik di Rekaman/Keranjang/Format SPPD, isi surat SPPD A4 + perkiraan lembar (ukuran Word 16); diuji `payments-supervisor.test.ts` |
 
 ### Claim Workflow
 

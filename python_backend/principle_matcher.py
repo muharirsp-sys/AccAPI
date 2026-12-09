@@ -188,8 +188,22 @@ def find_best_match(
     if upper_key in bank_map:
         return bank_map[upper_key], "matched"
 
-    # Kedua: coba normalized matching
+    # Kedua: persis tanpa tanda baca/spasi ("PT FORISA NUSAPERSADA (GT)" = "PT. FORISA NUSAPERSADA (GT)"). Beda dengan
+    # normalized key di bawah, isi kurung (GT/MT) TIDAK dibuang, jadi master berformat "PT." (Des 2026) tetap cocok tanpa
+    # ambigu. Dua baris master yang hanya beda tanda baca (mis. "PT . MEGASURYA MAS" + "PT. MEGASURYA MAS") = ambigu.
+    rapat = re.sub(r"[^a-z0-9]", "", upper_key.lower())
+    if rapat:
+        sama = [k for k in bank_map if re.sub(r"[^a-z0-9]", "", k.lower()) == rapat]
+        if len(sama) == 1:
+            return bank_map[sama[0]], "matched"
+        if len(sama) > 1:
+            return None, "ambiguous"
+
+    # Ketiga: coba normalized matching
     matched_key, status = match_principle_by_normalized_name(target_name, normalized_keys)
+    if matched_key == "__AMBIGUOUS__":
+        # Kecocokan longgar menunjuk penanda ganda (mis. "MEGASURYA MAS" -> dua baris master): dulu "matched" tanpa data.
+        return None, "ambiguous"
     if matched_key and matched_key in bank_map:
         return bank_map[matched_key], status
 
