@@ -248,8 +248,12 @@ async def upload_bank_data(request: Request, file: UploadFile = File(None)):
         if valid_count == 0:
             return JSONResponse(status_code=400, content={"ok": False, "error": "Tidak ada baris dengan data Principle valid."})
         # Simpan file (overwrite)
-        with open(BANK_DATA_PATH, "wb") as f:
+        # Atomik: unggahan yang terputus tidak meninggalkan master setengah tertulis.
+        os.makedirs(os.path.dirname(BANK_DATA_PATH) or ".", exist_ok=True)
+        tmp_path = f"{BANK_DATA_PATH}.{uuid.uuid4().hex[:8]}.tmp"
+        with open(tmp_path, "wb") as f:
             f.write(content)
+        os.replace(tmp_path, BANK_DATA_PATH)
         # Generate report
         new_bank_map = load_bank_map()
         db = load_payments_db()

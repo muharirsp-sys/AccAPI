@@ -115,7 +115,13 @@ ERROR_LOG_PATH = str(os.getenv("ERROR_LOG_PATH", os.path.join(BASE_DIR, "data", 
 PAYMENTS_DB_PATH = str(os.getenv("PAYMENTS_DB_PATH", os.path.join(BASE_DIR, "data", "payments.json"))).strip()
 PAYMENTS_FILES_DIR = str(os.getenv("PAYMENTS_FILES_DIR", os.path.join(BASE_DIR, "output", "payments"))).strip()
 PAYMENTS_PROOFS_DIR = str(os.getenv("PAYMENTS_PROOFS_DIR", os.path.join(PAYMENTS_FILES_DIR, "proofs"))).strip()
-BANK_DATA_PATH = str(os.getenv("BANK_DATA_PATH", os.path.join(BASE_DIR, "Data No Rekening Principle.xlsx"))).strip()
+# Master rekening principal tinggal di volume data (sama dengan payments.json), bukan lapisan image: *.xlsx tidak ikut image CI
+# (gitignore, repo publik), jadi master di BASE_DIR hilang tiap deploy — 9 Des 2026 produksi memuat 0 principal dan semua SPPD
+# Bank Panin ditolak. Lokasi lama hanya dipakai bila yang baru belum ada (salinan lokal pengembang).
+_BANK_DATA_BARU = os.path.join(BASE_DIR, "data", "Data No Rekening Principle.xlsx")
+_BANK_DATA_LAMA = os.path.join(BASE_DIR, "Data No Rekening Principle.xlsx")
+BANK_DATA_PATH = str(os.getenv("BANK_DATA_PATH") or (
+    _BANK_DATA_LAMA if os.path.exists(_BANK_DATA_LAMA) and not os.path.exists(_BANK_DATA_BARU) else _BANK_DATA_BARU)).strip()
 SPPD_TEMPLATE_PATH = str(os.getenv("SPPD_TEMPLATE_PATH", os.path.join(BASE_DIR, "SPPD TGL 24 FEBRUARI 2026.docx"))).strip()
 MAX_EXCEL_UPLOAD_BYTES = int(os.getenv("MAX_EXCEL_UPLOAD_BYTES", str(15 * 1024 * 1024)))
 MAX_PROOF_UPLOAD_BYTES = int(os.getenv("MAX_PROOF_UPLOAD_BYTES", str(8 * 1024 * 1024)))
