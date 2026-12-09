@@ -4,10 +4,11 @@
  *   tabel 8 kolom dengan kunci per baris dari server (`locked_reason`), pilihan HANYA di layar (tidak disimpan, tidak menyeberangi
  *   saringan, hanya baris Siap diajukan), draf isian per rekaman yang disimpan SATU PERMINTAAN PER REKAMAN (hasil per baris; kaki
  *   menyebut nilai lama → baru, audit desain 001 No 64 pola Draf), lalu Buat keranjang. Pengganti grid 18 kolom + "Hapus Ceklis" +
- *   "Clear Semua" di page.tsx lama.
+ *   "Clear Semua" di page.tsx lama. Pendamping (lib/payments-supervisor): kelompok principal + jatuh tempo siap → 1-klik pilih,
+ *   kurang 1 isian → buka rincian, selisih WIN dan invoice kembar → sorot barisnya (saringan "Saran", bisa dihapus).
  * Caller: app/(dashboard)/payments/page.tsx (prop permKeys).
- * Dependensi: ./bersama (baca, tulis, RangkaPembayaran), ./RekamanDialog (dialog unggah/manual/keranjang/rincian/hapus),
- *   components/fiori/*, lib/payments-ui, lib/promo-ui (rupiah), lib/tampil (KOSONG), next/navigation.
+ * Dependensi: ./bersama (baca, tulis, RangkaPembayaran, Pendamping), ./RekamanDialog (dialog unggah/manual/keranjang/rincian/hapus),
+ *   components/fiori/*, lib/payments-ui, lib/payments-supervisor, lib/promo-ui (rupiah), lib/tampil (KOSONG), next/navigation.
  * Main Functions: Rekaman (default), simpanDraf.
  * Side Effects: GET /payments/data; POST /payments/update per rekaman berubah (izin payments.update). Dialog: upload, manual/add,
  *   cart/create, delete (lihat RekamanDialog). beforeunload selama ada draf.
@@ -27,9 +28,10 @@ import {
     ISIAN, STATUS_REKAMAN, angka, bisaDiajukan, dalamRentang, galatIsian, izinPembayaran, kurangLengkap, nilaiAwal, statusRekaman, tanggalTampil, tipeRekaman,
     type Draf, type Isian, type Rekaman as Baris, type StatusRekaman,
 } from "@/lib/payments-ui";
+import { saranRekaman, type Aksi } from "@/lib/payments-supervisor";
 import { rupiah } from "@/lib/promo-ui";
 import { KOSONG as NILAI_KOSONG } from "@/lib/tampil";
-import { BELUM_PASTI, RangkaPembayaran, baca, tulis, unduhUrl } from "./bersama";
+import { BELUM_PASTI, Pendamping, RangkaPembayaran, baca, tulis, unduhUrl } from "./bersama";
 import { DialogHapus, DialogKeranjang, DialogManual, DialogUnggah, RincianRekaman } from "./RekamanDialog";
 
 const KOSONG: ReadonlySet<string> = new Set();
@@ -59,13 +61,15 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
     const [actual, setActual] = useState<Rentang>(TANPA_RENTANG);
     const [bayar, setBayar] = useState<Rentang>(TANPA_RENTANG);
     const [hal, setHal] = useState(1);
+    // Saringan dari Pendamping: tepat baris yang disarankan (menggantikan saringan lain sampai chip-nya dihapus).
+    const [fokus, setFokus] = useState<ReadonlySet<string> | null>(null);
     const principals = useMemo(() => [...new Set(rows.map((r) => (r.principle ?? "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "id")), [rows]);
     const q = cari.trim().toLowerCase();
-    const tersaring = useMemo(() => rows.filter((r) =>
+    const tersaring = useMemo(() => rows.filter((r) => (fokus ? fokus.has(r.record_id) : true) &&
         (!q || [r.no_lpb, r.record_id, r.invoice_no, r.nomor_dokumen, r.principle].some((v) => String(v ?? "").toLowerCase().includes(q)))
         && (!principal || (r.principle ?? "").trim() === principal)
         && (!tipe || tipeRekaman(r) === tipe)
-        && dalamRentang(r.actual_date, actual) && dalamRentang(r.tgl_pembayaran, bayar)), [rows, q, principal, tipe, actual, bayar]);
+        && dalamRentang(r.actual_date, actual) && dalamRentang(r.tgl_pembayaran, bayar)), [rows, q, principal, tipe, actual, bayar, fokus]);
     const jumlahTile = useMemo(() => {
         const n: Record<StatusRekaman, number> = { draf: 0, siap: 0, diajukan: 0, ulang: 0, transfer: 0 };
         for (const r of tersaring) n[statusRekaman(r)] += 1;
@@ -76,7 +80,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
     const halAktif = Math.min(hal, nHal);
     const barisHal = terlihat.slice((halAktif - 1) * PAGE, halAktif * PAGE);
     const ubahSaring = (f: () => void) => { f(); setHal(1); };
-    const hapusSaringan = () => ubahSaring(() => { setTile(null); setCari(""); setPrincipal(""); setTipe(""); setActual(TANPA_RENTANG); setBayar(TANPA_RENTANG); });
+    const hapusSaringan = () => ubahSaring(() => { setTile(null); setCari(""); setPrincipal(""); setTipe(""); setActual(TANPA_RENTANG); setBayar(TANPA_RENTANG); setFokus(null); });
 
     // Draf isian (per rekaman) + hasil simpan per baris
     const [draf, setDraf] = useState<Draf>({});
@@ -116,6 +120,16 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
 
     const [dialog, setDialog] = useState<null | "unggah" | "manual" | "keranjang">(null);
     const [rincian, setRincian] = useState<string | null>(null);
+
+    const saran = useMemo(() => (load.status === "siap" ? saranRekaman(rows, pilihan) : []), [load.status, rows, pilihan]);
+    /** 1-klik: sorot/pilih = saringan "Saran" tepat ke baris itu (saringan lain dilepas supaya tidak ada yang tersembunyi). */
+    const onAksi = (a: Aksi) => {
+        if (a.jenis === "buka") { setRincian(a.id); return; }
+        if (a.jenis !== "pilih" && a.jenis !== "sorot") return;
+        hapusSaringan();
+        setFokus(new Set(a.ids));
+        if (a.jenis === "pilih") setPilihan(new Set(a.ids.filter((id) => { const r = byId.get(id); return r ? bolehPilih(r) : false; })));
+    };
     const [hapus, setHapus] = useState<string | null>(null);
 
     function setelahTulis(p: { pesan?: string; tandaiBaru?: boolean; tidakPasti?: boolean }) {
@@ -232,8 +246,9 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
     );
 
     const status = load.status;
-    const disaring = Boolean(tile || q || principal || tipe || aktif(actual) || aktif(bayar));
+    const disaring = Boolean(tile || q || principal || tipe || aktif(actual) || aktif(bayar) || fokus);
     const chips = [
+        ...(fokus ? [{ label: `Saran pendamping: ${fokus.size} rekaman`, onRemove: () => ubahSaring(() => setFokus(null)) }] : []),
         ...(tile ? [{ label: `Status: ${STATUS_REKAMAN[tile].label}`, onRemove: () => ubahSaring(() => setTile(null)) }] : []),
         ...(principal ? [{ label: `Principal: ${principal}`, onRemove: () => ubahSaring(() => setPrincipal("")) }] : []),
         ...(tipe ? [{ label: `Tipe: ${tipe}`, onRemove: () => ubahSaring(() => setTipe("")) }] : []),
@@ -283,6 +298,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
                     ))}
                 </div>
             ) : null}
+            <Pendamping saran={saran} onAksi={onAksi} label="Pendamping rekaman" />
             {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
             {ringkasSimpan && <MessageStrip tone={ringkasSimpan.tone} title={ringkasSimpan.judul} onClose={() => setRingkasSimpan(null)}>{ringkasSimpan.isi}</MessageStrip>}
             <FilterBar title="Rekaman" activeCount={chips.length} chips={chips} onReset={hapusSaringan}

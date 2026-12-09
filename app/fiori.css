@@ -641,3 +641,18 @@ dialog.fi-drawer .fi-sidenav { border-right:0; }
 .fi-progress::-webkit-progress-bar { background:var(--surface-3); }
 .fi-progress::-webkit-progress-value { background:var(--primary); }
 .fi-progress::-moz-progress-bar { background:var(--primary); }
+/* Pratinjau surat SPPD per lembar A4 (payments/bersama.tsx LembarSppd): kertas putih-hitam meniru cetakan di mode gelap juga;
+   ukuran huruf mengikuti lebar lembar (cqw) supaya proporsi 11 pt pada 210 mm tetap di layar sempit. */
+.fi-a4wrap { container-type:inline-size; display:grid; gap:12px; }
+.fi-a4 { position:relative; aspect-ratio:210 / 297; background:#fff; color:#000; box-shadow:var(--shadow-2); padding:6cqw 9cqw 8cqw; font:1.85cqw/1.4 Calibri, Carlito, "Segoe UI", sans-serif; display:flex; flex-direction:column; gap:1.6cqw; overflow-wrap:anywhere; }
+.fi-a4 p { margin:0; }
+.fi-a4-kop { text-align:center; color:#6b7280; border-bottom:.4cqw double #9ca3af; padding-bottom:1.2cqw; }
+.fi-a4-kanan { text-align:right; }
+.fi-a4-tetap { color:#374151; }
+.fi-a4-kv { display:grid; grid-template-columns:17cqw minmax(0,1fr); margin:0; }
+.fi-a4-kv dd { margin:0; padding-left:2cqw; text-indent:-1cqw; }
+.fi-a4-kv dd[data-kosong="true"] { color:#b91c1c; font-weight:700; }
+.fi-a4-daftar { margin:0; padding-left:5cqw; display:grid; gap:1.6cqw; list-style:decimal; }
+.fi-a4-ttd { margin-top:7cqw !important; text-decoration:underline; }
+.fi-a4-hal { position:absolute; right:3cqw; bottom:2cqw; color:#9ca3af; }
+dialog.fi-dialog.fi-dialog--a4 { width:min(720px, calc(100vw - 32px)); }

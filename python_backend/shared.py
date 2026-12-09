@@ -11,7 +11,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 import pandas as pd
 import asyncio
-import io, os, re, uuid, json, math, base64, hashlib, hmac, time, zipfile, copy, mimetypes
+import io, os, re, uuid, json, math, base64, hashlib, hmac, time, zipfile, copy, mimetypes, random
 from dotenv import load_dotenv
 load_dotenv(override=False)
 import traceback
@@ -2200,6 +2200,7 @@ def _docx_set_paragraph_text(p: ET.Element, text: str, ns: Dict[str, str]) -> No
     if not t_nodes:
         return
     t_nodes[0].text = text
+    t_nodes[0].set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
     for t in t_nodes[1:]:
         t.text = ""
 
@@ -2213,6 +2214,9 @@ def _docx_set_prefix_value(p: ET.Element, prefix: str, value: str, ns: Dict[str,
     t_nodes = p.findall(".//w:t", ns)
     if not t_nodes:
         return
+    # xml:space="preserve": tanpa itu Word membuang spasi ekor "Makassar, " -> tercetak "Makassar,24 Februari 2026".
+    for node in t_nodes[:2]:
+        node.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
     if len(t_nodes) == 1:
         t_nodes[0].text = f"{prefix}{value}"
         return
@@ -2221,7 +2225,64 @@ def _docx_set_prefix_value(p: ET.Element, prefix: str, value: str, ns: Dict[str,
     for t in t_nodes[2:]:
         t.text = ""
 
+_W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_W14_NS = "http://schemas.microsoft.com/office/word/2010/wordml"
+_XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+# Urutan anak w:pPr menurut skema OOXML (CT_PPrBase). Elemen di luar urutan = Word menawarkan "perbaiki dokumen".
+_PPR_ORDER = (
+    "pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl", "numPr", "suppressLineNumbers", "pBdr", "shd",
+    "tabs", "suppressAutoHyphens", "kinsoku", "wordWrap", "overflowPunct", "topLinePunct", "autoSpaceDE", "autoSpaceDN", "bidi",
+    "adjustRightInd", "snapToGrid", "spacing", "ind", "contextualSpacing", "mirrorIndents", "suppressOverlap", "jc", "textDirection",
+    "textAlignment", "textboxTightWrap", "outlineLvl", "divId", "cnfStyle", "rPr", "sectPr", "pPrChange",
+)
+
+
+def _docx_local(el: ET.Element) -> str:
+    return el.tag.rsplit("}", 1)[-1]
+
+
+def _docx_ppr_set(p: ET.Element, name: str, val: Optional[str] = None) -> ET.Element:
+    """Pasang/ganti satu properti paragraf (keepNext, keepLines, pageBreakBefore, jc) di posisi yang sah menurut skema."""
+    ppr = p.find(f"{{{_W_NS}}}pPr")
+    if ppr is None:
+        ppr = ET.Element(f"{{{_W_NS}}}pPr")
+        p.insert(0, ppr)
+    el = ppr.find(f"{{{_W_NS}}}{name}")
+    if el is None:
+        rank = _PPR_ORDER.index(name)
+        pos = next((i for i, c in enumerate(ppr) if _docx_local(c) in _PPR_ORDER and _PPR_ORDER.index(_docx_local(c)) > rank), len(ppr))
+        el = ET.Element(f"{{{_W_NS}}}{name}")
+        ppr.insert(pos, el)
+    if val is not None:
+        el.set(f"{{{_W_NS}}}val", val)
+    return el
+
+
+def _docx_remove_tags(root: ET.Element, name: str) -> None:
+    """Buang semua elemen w:<name> (mis. proofErr: tanda periksa ejaan, tidak tercetak)."""
+    tag = f"{{{_W_NS}}}{name}"
+    for parent in list(root.iter()):
+        for child in [c for c in parent if c.tag == tag]:
+            parent.remove(child)
+
+
+def _docx_strip_trailing_tabs(p: ET.Element) -> None:
+    """Buang run ekor yang isinya hanya tab/kosong: di paragraf rata kiri-kanan, tab ekor membuat baris pecah lalu teks merenggang."""
+    for child in reversed(list(p)):
+        if _docx_local(child) == "proofErr":
+            p.remove(child)
+            continue
+        if _docx_local(child) != "r":
+            break
+        isi = [c for c in child if _docx_local(c) != "rPr"]
+        if any(_docx_local(c) != "tab" and not (_docx_local(c) == "t" and not (c.text or "").strip()) for c in isi):
+            break
+        p.remove(child)
+
+
 def _docx_set_field_value(p: ET.Element, value: str, ns: Dict[str, str], fallback_text: str) -> None:
+    """Baris "Label<TAB>: nilai": tab SEBELUM titik dua dipertahankan (titik dua sejajar), semua run SESUDAH nilai dibuang
+    (tab ekor), dan paragraf dibuat rata kiri supaya nama PT/bank panjang tidak merenggang saat dicetak."""
     _docx_clear_highlights(p, ns)
     t_nodes = p.findall(".//w:t", ns)
     if not t_nodes:
@@ -2232,12 +2293,18 @@ def _docx_set_field_value(p: ET.Element, value: str, ns: Dict[str, str], fallbac
             colon_idx = idx
     if colon_idx is None:
         _docx_set_paragraph_text(p, fallback_text, ns)
-        return
-    node = t_nodes[colon_idx]
-    before = (node.text or "").split(":", 1)[0]
-    node.text = f"{before}: {value}"
-    for trailing in t_nodes[colon_idx + 1:]:
-        trailing.text = ""
+    else:
+        node = t_nodes[colon_idx]
+        before = (node.text or "").split(":", 1)[0]
+        node.text = f"{before}: {value}"
+        node.set(_XML_SPACE, "preserve")
+        children = list(p)
+        run_idx = next(i for i, c in enumerate(children) if node in c.iter())
+        for trailing in children[run_idx + 1:]:
+            if _docx_local(trailing) in ("r", "proofErr"):
+                p.remove(trailing)
+    _docx_strip_trailing_tabs(p)
+    _docx_ppr_set(p, "jc", "left")
 
 def _docx_replace_date_after_keyword(p: ET.Element, keyword: str, date_text: str, ns: Dict[str, str]) -> bool:
     _docx_clear_highlights(p, ns)
@@ -2256,9 +2323,12 @@ def _docx_replace_date_after_keyword(p: ET.Element, keyword: str, date_text: str
     keyword_idx = full.lower().find(keyword.lower())
     if keyword_idx < 0:
         return False
-    match = re.search(r"\d{1,2}\s+[A-Za-zÀ-ÿ]+\s+\d{4}", full[keyword_idx:])
+    match = re.search(r"\d{1,2}\s+([A-Za-zÀ-ÿ]+)\s+\d{4}", full[keyword_idx:])
     if not match:
         return False
+    if match.group(1).isupper():
+        # Huruf mengikuti templat Bank Panin: jatuh tempo ditulis "24 JUNI 2026", jaminan "19 Februari 2026".
+        date_text = date_text.upper()
     start = keyword_idx + match.start()
     end = keyword_idx + match.end()
     first_node: Optional[ET.Element] = None
@@ -2269,6 +2339,7 @@ def _docx_replace_date_after_keyword(p: ET.Element, keyword: str, date_text: str
         after = (node.text or "")[max(0, end - node_start):] if node_start < end <= node_end else ""
         if first_node is None:
             node.text = f"{before}{date_text}{after}"
+            node.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
             first_node = node
         else:
             node.text = after
@@ -2314,18 +2385,62 @@ def _docx_preserve_namespace_declarations(xml_bytes: bytes, namespace_map: Dict[
         return xml_bytes
     return (text[:root_end] + "".join(additions) + text[root_end:]).encode("utf-8")
 
-def _docx_page_break_paragraph(ns: Dict[str, str]) -> ET.Element:
-    w_ns = ns["w"]
-    p = ET.Element(f"{{{w_ns}}}p")
-    r = ET.SubElement(p, f"{{{w_ns}}}r")
-    br = ET.SubElement(r, f"{{{w_ns}}}br")
-    br.set(f"{{{w_ns}}}type", "page")
-    return p
-
 def _label_prefix(text: str, default: str) -> str:
     if ":" in text:
         return text.split(":", 1)[0].strip()
     return default
+
+
+def _docx_unique_para_ids(root: ET.Element, taken: Set[str], seed: str) -> None:
+    """w14:paraId wajib unik di seluruh paket (< 0x80000000); paragraf hasil deepcopy membawa id templat -> diganti.
+    Acak ber-seed nomor SPPD: render ulang dokumen yang sama menghasilkan id yang sama."""
+    rng = random.Random(seed)
+    para_id, text_id = f"{{{_W14_NS}}}paraId", f"{{{_W14_NS}}}textId"
+    for p in root.iter(f"{{{_W_NS}}}p"):
+        pid = (p.get(para_id) or "").upper()
+        if not pid:
+            continue
+        while pid in taken:
+            pid = f"{rng.randrange(1, 0x80000000):08X}"
+            p.set(para_id, pid)
+            if p.get(text_id) is not None:
+                p.set(text_id, f"{rng.randrange(1, 0x80000000):08X}")
+        taken.add(pid)
+
+
+# Geometri daftar transfer templat Bank Panin (24 Feb 2026), twip dari margin kiri: label mulai di 720 (ind 360 + firstLine
+# 360); titik dua di tab bawaan ke-4 = 2880; nilai mulai 2880 + lebar ": " Calibri 11 = 2988. Diukur dari PDF ekspor Word 16
+# (titik dua x=144,0 pt, nilai x=149,4 pt). ponytail: konstanta milik templat ini — templat baru dengan tab lain = ukur ulang
+# lewat test_sppd_docx_print.py (cek geometri) lalu ganti angka ini.
+_SPPD_AWAL_LABEL = 720
+_SPPD_TAB_LABEL = (2160, 2880)
+_SPPD_KOLOM_NILAI = 2988
+
+
+def sppd_contoh_items(n: int) -> List[Dict[str, Any]]:
+    """Penerima contoh untuk Tes unduh Word (tanpa data asli): nama PT sangat panjang, rekening berawalan 00, nominal besar."""
+    nama = [
+        "PT Contoh Principal Nusantara Sejahtera Abadi Makmur Indonesia Timur Tbk",
+        "PT Contoh Dua",
+        "CV Contoh Tiga Bersaudara",
+    ]
+    return [{
+        "principle": f"CONTOH {i + 1}",
+        "bank": ["Bank Central Asia", "Bank Rakyat Indonesia (Persero) Tbk", "Bank Mandiri"][i % 3],
+        "rekening": f"00{1234567 + i * 1111:08d}",
+        "penerima": nama[i % 3] + ("" if i < 3 else f" {i + 1}"),
+        "amount": 222_019_003 + i * 1_000_000,
+    } for i in range(n)]
+
+
+DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def sppd_nama_berkas(sppd_no: str, awalan: str = "SPPD") -> str:
+    """Nama unduhan bersih: "032/SPA/PDSB/XII/2026" -> "SPPD_032-SPA-PDSB-XII-2026.docx" (bulan & tahun ada di nomor)."""
+    return f"{awalan}_{re.sub(r'[^A-Za-z0-9]+', '-', s(sppd_no)).strip('-') or 'tanpa-nomor'}.docx"
+
 
 def render_sppd_docx(
     template_path: str,
@@ -2335,6 +2450,10 @@ def render_sppd_docx(
     transfer_items: List[Dict[str, Any]],
     settings: Optional[Dict[str, Any]] = None,
 ) -> None:
+    """SPPD Bank Panin dari templat DOCX, siap cetak A4 tanpa sunting: tanggal/nomor/jaminan/jatuh tempo diisi, daftar transfer
+    (4 baris per penerima, bernomor otomatis numId templat) tidak pernah terbelah halaman (keepNext/keepLines), penutup terikat
+    ke tanda tangan, pindah halaman manual tiap `items_per_page` penerima hanya bila masih ada penerima berikutnya. Ditulis atomik
+    (berkas lama utuh bila render gagal)."""
     if not os.path.exists(template_path):
         raise FileNotFoundError("Template SPPD tidak ditemukan.")
     with zipfile.ZipFile(template_path) as z:
@@ -2343,13 +2462,14 @@ def render_sppd_docx(
         raise ValueError("Template SPPD tidak valid.")
 
     namespace_map = _docx_register_namespaces(data["word/document.xml"])
-    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    ns = {"w": _W_NS}
     root = ET.fromstring(data["word/document.xml"])
     body = root.find(".//w:body", ns)
     if body is None:
         raise ValueError("Template SPPD tidak valid.")
     settings = normalize_sppd_settings(settings or {})
     _docx_clear_highlights(root, ns)
+    _docx_remove_tags(root, "proofErr")
 
     paras = list(body.findall("w:p", ns))
     texts = [_docx_paragraph_text(p, ns) for p in paras]
@@ -2361,11 +2481,15 @@ def render_sppd_docx(
             _docx_set_prefix_value(p, "Makassar, ", tanggal_surat, ns)
             break
 
-    # Update nomor surat
+    # Kepala surat (Nomor, Kepada, Perihal) sebelum daftar transfer: rata kiri, tanpa tab ekor; nomor diisi.
     for p, t in zip(paras, texts):
+        if "Kami menyatakan dan menyanggupi" in t or t.strip().startswith("Bank"):
+            break
         if t.strip().startswith("Nomor") and "/SPA/PDSB/" in t:
             _docx_set_field_value(p, sppd_no, ns, f"Nomor : {sppd_no}")
-            break
+        elif t.strip().startswith(("Kepada", "Perihal")):
+            _docx_strip_trailing_tabs(p)
+            _docx_ppr_set(p, "jc", "left")
 
     # Update tanggal dokumen Jaminan dari konfigurasi SPPD.
     jaminan_date = format_id_date(pd.to_datetime(settings.get("fixed_jaminan_date", "2026-02-19")))
@@ -2383,76 +2507,89 @@ def render_sppd_docx(
             break
 
     # Replace daftar bank
-    start_idx = None
-    end_idx = None
-    for i, t in enumerate(texts):
-        if t.strip().startswith("Bank"):
-            start_idx = i
-            break
-    for i, t in enumerate(texts):
-        if "Kami menyatakan dan menyanggupi" in t:
-            end_idx = i - 1
-            break
+    start_idx = next((i for i, t in enumerate(texts) if t.strip().startswith("Bank")), None)
+    end_idx = next((i - 1 for i, t in enumerate(texts) if "Kami menyatakan dan menyanggupi" in t), None)
 
-    if start_idx is not None and end_idx is not None and end_idx >= start_idx:
-        bank_tpl = paras[start_idx]
-        norek_tpl = paras[start_idx + 1] if start_idx + 1 < len(paras) else bank_tpl
-        atas_tpl = paras[start_idx + 2] if start_idx + 2 < len(paras) else bank_tpl
-        jumlah_tpl = paras[start_idx + 3] if start_idx + 3 < len(paras) else bank_tpl
-
-        sep_tpl = None
-        for i in range(start_idx, min(start_idx + 8, len(paras))):
-            if not texts[i].strip():
-                sep_tpl = paras[i]
-                break
-
-        bank_label = _label_prefix(texts[start_idx], "Bank")
-        norek_label = _label_prefix(texts[start_idx + 1], "Nomor Rekening")
-        atas_label = _label_prefix(texts[start_idx + 2], "Atas Nama")
-        jumlah_label = _label_prefix(texts[start_idx + 3], "Sejumlah")
+    if start_idx is not None and end_idx is not None and end_idx >= start_idx + 3:
+        bank_tpl, norek_tpl, atas_tpl, jumlah_tpl = paras[start_idx:start_idx + 4]
+        sep_tpl = next((paras[i] for i in range(start_idx, min(start_idx + 8, end_idx + 1)) if not texts[i].strip()), None)
+        labels = [_label_prefix(texts[start_idx + k], d) for k, d in enumerate(("Bank", "Nomor Rekening", "Atas Nama", "Sejumlah"))]
 
         new_paras: List[ET.Element] = []
         items_per_page = max(1, int(settings.get("items_per_page", 7) or 7))
         for idx, item in enumerate(transfer_items):
-            p_bank = copy.deepcopy(bank_tpl)
-            bank_value = s(item.get("bank", ""))
-            _docx_set_field_value(p_bank, bank_value, ns, f"{bank_label}: {bank_value}")
-            new_paras.append(p_bank)
+            values = (s(item.get("bank", "")), s(item.get("rekening", "")), s(item.get("penerima", "")),
+                      f"Rp {format_idr(float(item.get('amount', 0) or 0.0))}")
+            group = []
+            for tpl, label, value in zip((bank_tpl, norek_tpl, atas_tpl, jumlah_tpl), labels, values):
+                p_new = copy.deepcopy(tpl)
+                _docx_set_field_value(p_new, value, ns, f"{label}: {value}")
+                group.append(p_new)
+            # Satu penerima = 4 baris yang tidak pernah terbelah ke dua halaman.
+            for k, p_new in enumerate(group):
+                if k < 3:
+                    _docx_ppr_set(p_new, "keepNext")
+                _docx_ppr_set(p_new, "keepLines")
+                if k > 0:
+                    # Nama PT panjang yang terlipat mulai tepat di bawah nilai, bukan di tepi kiri (baris Bank bernomor: inden
+                    # milik numbering, tidak disentuh; nama bank tidak sepanjang itu).
+                    ind = _docx_ppr_set(p_new, "ind")
+                    ind.attrib.pop(f"{{{_W_NS}}}firstLine", None)
+                    ind.set(f"{{{_W_NS}}}left", str(_SPPD_KOLOM_NILAI))
+                    ind.set(f"{{{_W_NS}}}hanging", str(_SPPD_KOLOM_NILAI - _SPPD_AWAL_LABEL))
+                    # Inden gantung mematikan tab bawaan di kiri inden: tab eksplisit = posisi tab bawaan yang dipakai templat,
+                    # jadi titik dua tetap di 2880 seperti baris Bank.
+                    tabs = _docx_ppr_set(p_new, "tabs")
+                    for c in list(tabs):
+                        tabs.remove(c)
+                    for pos in _SPPD_TAB_LABEL:
+                        ET.SubElement(tabs, f"{{{_W_NS}}}tab", {f"{{{_W_NS}}}val": "left", f"{{{_W_NS}}}pos": str(pos)})
+            if idx > 0 and idx % items_per_page == 0:
+                _docx_ppr_set(group[0], "pageBreakBefore")  # batas halaman manual, hanya bila masih ada penerima ini
+            elif idx > 0 and sep_tpl is not None:
+                new_paras.append(copy.deepcopy(sep_tpl))
+            new_paras.extend(group)
+        if transfer_items and sep_tpl is not None:
+            new_paras.append(copy.deepcopy(sep_tpl))  # jarak sebelum "Kami menyatakan..." seperti templat
 
-            p_norek = copy.deepcopy(norek_tpl)
-            norek_value = s(item.get("rekening", ""))
-            _docx_set_field_value(p_norek, norek_value, ns, f"{norek_label}: {norek_value}")
-            new_paras.append(p_norek)
-
-            p_atas = copy.deepcopy(atas_tpl)
-            atas_value = s(item.get("penerima", ""))
-            _docx_set_field_value(p_atas, atas_value, ns, f"{atas_label}: {atas_value}")
-            new_paras.append(p_atas)
-
-            p_jumlah = copy.deepcopy(jumlah_tpl)
-            amount = float(item.get("amount", 0) or 0.0)
-            jumlah_value = f"Rp {format_idr(amount)}"
-            _docx_set_field_value(p_jumlah, jumlah_value, ns, f"{jumlah_label}: {jumlah_value}")
-            new_paras.append(p_jumlah)
-
-            if idx < len(transfer_items) - 1:
-                if (idx + 1) % items_per_page == 0:
-                    new_paras.append(_docx_page_break_paragraph(ns))
-                elif sep_tpl is not None:
-                    new_paras.append(copy.deepcopy(sep_tpl))
-
+        insert_at = list(body).index(paras[start_idx])
         for p in paras[start_idx:end_idx + 1]:
             body.remove(p)
         for offset, p in enumerate(new_paras):
-            body.insert(start_idx + offset, p)
+            body.insert(insert_at + offset, p)
+
+    # Paragraf penutup terakhir -> "Hormat kami," -> perusahaan -> ruang tanda tangan -> nama: satu blok, tanda tangan tidak
+    # pernah terlempar sendirian ke halaman baru.
+    paras = list(body.findall("w:p", ns))
+    texts = [_docx_paragraph_text(p, ns).strip() for p in paras]
+    hormat = next((i for i, t in enumerate(texts) if t.lower().startswith("hormat kami")), None)
+    if hormat is not None:
+        closing = next((i for i in range(hormat - 1, -1, -1) if texts[i]), hormat)
+        last = max(i for i, t in enumerate(texts) if t)
+        for i in range(closing, last + 1):
+            if i < last:
+                _docx_ppr_set(paras[i], "keepNext")
+            _docx_ppr_set(paras[i], "keepLines")
+
+    taken: Set[str] = set()
+    for name, content in data.items():
+        if name.startswith("word/") and name.endswith(".xml") and name != "word/document.xml":
+            taken.update(m.decode().upper() for m in re.findall(rb'w14:paraId="([0-9A-Fa-f]{8})"', content))
+    _docx_unique_para_ids(root, taken, sppd_no)
 
     new_xml = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     new_xml = _docx_preserve_namespace_declarations(new_xml, namespace_map)
     data["word/document.xml"] = new_xml
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as z:
-        for name, content in data.items():
-            z.writestr(name, content)
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
+    tmp_path = f"{out_path}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as z:
+            for name, content in data.items():
+                z.writestr(name, content)
+        os.replace(tmp_path, out_path)
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
 
 def load_bank_map() -> Dict[str, Dict[str, str]]:
     """

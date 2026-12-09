@@ -2,9 +2,12 @@
  * Tujuan: Object Page "Format SPPD Bank Panin" (Fiori S6a, it08): nomor berikutnya, setelan surat (validasi di layar: nomor tidak turun
  *   dalam setahun D-05, jatuh tempo 1–24, transfer per halaman 1–20, templat bernomor urut), data rekening principal (laporan cocok,
  *   Samakan nama), dan operasi data yang selalu Pratinjau → Terapkan (Excel data SPPD, ganti nama, perbaiki nama otomatis, pulihkan cadangan).
+ *   Pendamping di atas: kesehatan kecocokan rekening (tidak cocok/ambigu/kosong) dengan 1-klik Samakan nama; Tes unduh contoh Word
+ *   (1 lembar / multi-halaman) dari isian DI LAYAR tanpa menaikkan nomor (GET /payments/sppd/preview-docx).
  *   Pengganti payments/sppd/page.tsx lama (toast, Replace All langsung menulis, Simpan dari nilai bawaan saat gagal muat).
  * Caller: app/(dashboard)/payments/sppd/page.tsx (prop permKeys).
- * Dependensi: ./bersama (baca, tulis, RangkaPembayaran, unduhUrl), ./FormatSppdDialog, components/fiori/*, lib/payments-ui, lib/tampil (KOSONG).
+ * Dependensi: ./bersama (baca, tulis, RangkaPembayaran, unduhUrl, Pendamping), ./FormatSppdDialog, components/fiori/*, lib/payments-ui,
+ *   lib/payments-supervisor (saranFormatSppd), lib/tampil (KOSONG).
  * Main Functions: FormatSppd (default), simpan.
  * Side Effects: GET /payments/sppd/settings, /api/bank-data, /api/bank-data/match-report (sppd.view); POST /payments/sppd/settings
  *   (sppd.edit_settings, CSRF). Dialog operasi data: lihat FormatSppdDialog.
@@ -17,13 +20,14 @@
 "use client";
 
 import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { Database, Download, History, PencilLine, RefreshCw, RotateCcw, Upload, Wand2 } from "lucide-react";
+import { Database, Download, FileText, History, PencilLine, RefreshCw, RotateCcw, Upload, Wand2 } from "lucide-react";
 import {
     AnchorBar, Button, EmptyState, ErrorState, FooterToolbar, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, Skeleton, VariantNote,
 } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard } from "@/components/fiori/interactive";
 import { galatTemplat, hariIniWita, izinPembayaran, namaAkun, pratinjauNomor, tanggalTampil } from "@/lib/payments-ui";
-import { RangkaPembayaran, baca, tulis, unduhUrl } from "./bersama";
+import { saranFormatSppd, type Aksi } from "@/lib/payments-supervisor";
+import { Pendamping, RangkaPembayaran, baca, tulis, unduhUrl } from "./bersama";
 import { KOSONG } from "@/lib/tampil";
 import { DialogAutoFix, DialogExcel, DialogGantiNama, DialogRestore } from "./FormatSppdDialog";
 
@@ -140,6 +144,20 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
         muatLap(); if (nomor) muatSet();
     };
 
+    // Pendamping: kesehatan master rekening + daya muat halaman 1. Aksi Samakan nama hanya bila izin & tidak terkunci.
+    const saran = lap.data ? saranFormatSppd(lap.data, bulat(nilai("perHalaman")) || undefined)
+        .map((x) => (x.aksi?.jenis === "samakan" && (izin.gantiNama || opTerkunci)) || (x.aksi?.jenis === "perHalaman" && !bisaIsi) ? { ...x, aksi: undefined } : x) : [];
+    const onAksi = (a: Aksi) => {
+        if (a.jenis === "samakan") { setNamaLama(a.nama); setDialog("ganti"); }
+        else if (a.jenis === "perHalaman") isi("perHalaman")(String(a.nilai));
+    };
+    // Tes unduh contoh Word: setelan di layar (boleh belum disimpan) -> server merender contoh bernomor CONTOH-, tanpa menulis apa pun.
+    const galatContoh = galat.template ?? galat.jaminan ?? galat.jatuhTempo ?? galat.perHalaman;
+    const urlContoh = (halaman: "1" | "multi") => unduhUrl(`/payments/sppd/preview-docx?${new URLSearchParams({
+        halaman, date: hariIniWita(), number_template: nilai("template").trim(), fixed_jaminan_date: nilai("jaminan"),
+        maturity_months: nilai("jatuhTempo"), items_per_page: nilai("perHalaman"),
+    })}`);
+
     const namaWeb = useMemo(() => [...new Set([...(lap.data?.matched ?? []).map((m) => m.web_name), ...(lap.data?.unmatched ?? []), ...(lap.data?.ambiguous ?? [])])].sort(), [lap.data]);
     const namaMaster = useMemo(() => [...new Set((bank.data ?? []).map((b) => b.principle))].sort(), [bank.data]);
     const [lihatDaftar, setLihatDaftar] = useState(false);
@@ -162,9 +180,23 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
                 {bidang("template", { mono: true, type: "text", help: "Isian: {seq:03d} nomor urut, {roman_month} bulan Romawi, {year} tahun." })}
                 {bidang("jaminan", { type: "date" })}
                 {bidang("jatuhTempo", { help: "1–24" })}
-                {bidang("perHalaman", { help: "1–20" })}
+                {bidang("perHalaman", { help: "1–20 penerima, lalu pindah halaman manual. Halaman 1 (bersama kepala surat) muat ±6." })}
             </div>
             <KeyValues items={[["Pratinjau nomor berikutnya", <b key="p" className="fi-mono">{pratinjau || KOSONG}</b>], ["Penandatangan dan kop", "mengikuti templat DOCX Bank Panin; tidak diubah dari sini"]]} />
+            <div className="fi-btnrow" role="group" aria-label="Tes unduh contoh Word">
+                {galatContoh ? (
+                    <>
+                        <Button icon={<FileText className="fi-icon" aria-hidden />} disabled disabledReason={`Perbaiki isian yang ditandai dulu (${galatContoh})`}>Tes unduh contoh Word (1 lembar)</Button>
+                        <Button icon={<FileText className="fi-icon" aria-hidden />} disabled disabledReason={`Perbaiki isian yang ditandai dulu (${galatContoh})`}>Tes unduh contoh Word (multi-halaman)</Button>
+                    </>
+                ) : (
+                    <>
+                        <a className="fi-btn fi-btn--secondary" href={urlContoh("1")} target="_blank" rel="noopener noreferrer"><FileText className="fi-icon" aria-hidden />Tes unduh contoh Word (1 lembar)</a>
+                        <a className="fi-btn fi-btn--secondary" href={urlContoh("multi")} target="_blank" rel="noopener noreferrer"><FileText className="fi-icon" aria-hidden />Tes unduh contoh Word (multi-halaman)</a>
+                    </>
+                )}
+                <span className="fi-small fi-subtle">Penerima contoh, nomor bertanda CONTOH-; nomor urut tidak terpakai. Isian yang belum disimpan ikut dipakai.</span>
+            </div>
             {izin.setelan && <MessageStrip tone="info" title="Baca saja.">{izin.setelan}</MessageStrip>}
         </div>
     );
@@ -230,6 +262,9 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
             </dl>
             <AnchorBar anchors={[{ id: "nomor", label: "Nomor & surat" }, { id: "rekening", label: "Data rekening" }, { id: "operasi", label: "Operasi data" }, { id: "riwayat", label: "Riwayat" }]} />
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.judul} onClose={() => setPesan(null)}>{pesan.isi}</MessageStrip>}
+            {saran.length > 0
+                ? <Pendamping saran={saran} onAksi={onAksi} label="Kesehatan data rekening SPPD" />
+                : lap.status === "siap" && lap.data && bank.data?.length ? <MessageStrip tone="pos" title={`${lap.data.matched.length} principal di rekaman cocok dengan master rekening.`}>Pengajuan Bank Panin siap dibuat.</MessageStrip> : null}
 
             <Section id="nomor" title="Nomor & surat">{setelan}</Section>
             <Section id="rekening" title="Data rekening principal" subtitle="master Excel “Data No Rekening Principle”" actions={<Database className="fi-icon" aria-hidden />}>{rekening}</Section>

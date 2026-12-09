@@ -1,9 +1,12 @@
 /*
  * Tujuan: Wizard keranjang pengajuan (Fiori S6a, it08): langkah 2 Tinjau (rute, nomor SPPD berikutnya, tanggal bayar Finance WITA,
- *   potongan/jenis/keterangan per principal, rekening tiap principal dicek SEBELUM Ajukan) dan langkah 3 Diajukan (berkas + alur dokumen).
+ *   potongan/jenis/keterangan per principal, rekening tiap principal dicek SEBELUM Ajukan, pendamping 1-klik, pratinjau surat SPPD A4)
+ *   dan langkah 3 Diajukan (berkas + Unduh Word SPPD + alur dokumen). TRF dengan rekening kosong = Ajukan dikunci (server juga menolak);
+ *   DF/VA dengan rekening kosong = wajib dicentang sadar di dialog.
  *   Pengganti cart/[draftId]/page.tsx lama (toast, parseIdr longgar, tanggal UTC).
  * Caller: app/(dashboard)/payments/cart/[draftId]/page.tsx (props draftId, permKeys).
- * Dependensi: ../../bersama (baca, tulis, unduhUrl), components/fiori/*, lib/payments-ui, lib/promo-ui, lib/tampil (KOSONG), next/link.
+ * Dependensi: ../../bersama (baca, tulis, unduhUrl, Pendamping, LembarSppd), components/fiori/*, components/ui/Dialog, lib/payments-ui,
+ *   lib/payments-supervisor, lib/promo-ui, lib/tampil (KOSONG), next/link.
  * Main Functions: Keranjang (default), ajukan.
  * Side Effects: GET /payments/cart-info, /api/bank-data/lookup per principal (rute Bank Panin, izin sppd.view), /payments/sppd/settings
  *   (nomor berikutnya), /payments/submissions/{id} sesudah Ajukan (nilai bayar tercatat); POST /payments/cart/submit (payments.edit) — menerbitkan nomor SPPD, berkas invoice/SPPD, status Belum Transfer.
@@ -14,26 +17,31 @@
  */
 "use client";
 
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeft, FileText, Send } from "lucide-react";
+import { ArrowLeft, Download, FileText, Send, X } from "lucide-react";
+import Dialog from "@/components/ui/Dialog";
 import {
     Button, EmptyState, ErrorState, Flow, FooterToolbar, KeyValues, MessageStrip, ObjectPageHeader, Section, Skeleton, StatusBadge, type FlowStep,
 } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { angka, angkaJawaban, hariIniWita, izinPembayaran, tanggalTampil } from "@/lib/payments-ui";
+import { saranKeranjang, suratSppd, type Aksi, type RekeningPrincipal } from "@/lib/payments-supervisor";
 import { rupiah } from "@/lib/promo-ui";
-import { BELUM_PASTI, PeringatanTanggalLampau, baca, tulis, unduhUrl } from "../../bersama";
+import { BELUM_PASTI, LembarSppd, Pendamping, baca, tulis, unduhUrl } from "../../bersama";
 import { KOSONG } from "@/lib/tampil";
 
 type Item = {
     no?: number | string; group_key: string; principle: string; tipe_pengajuan: string; total: number; invoice_concat?: string;
     potongan?: number; nilai_pembayaran?: number; jenis_pembayaran?: string; keterangan?: string;
+    /** Selisih WIN − invoice rekaman kelompok ini (cart-info); negatif = WIN lebih kecil (retur/potongan). */
+    gap_nilai?: number;
 };
 type Cart = { items: Item[]; method: string; method_label: string; target_payment_date: string };
 type Isi = { potongan: string; jenis: string; keterangan: string };
 type Rekening = { status: string; data: { principle: string; bank: string; rekening: string; penerima: string; has_rekening: boolean } | null };
 type Berkas = { label: string; url: string };
+type Nomor = { preview: string; terakhir: number; jaminan: string; jatuhTempo: number; perHalaman: number };
 
 const JENIS = [["TRF", "TRF: transfer"], ["DF", "DF: Distributor Financing (DIFI)"], ["VA", "VA: virtual account"]] as const;
 const isiAwal = (it: Item): Isi => ({ potongan: it.potongan ? String(it.potongan) : "", jenis: it.jenis_pembayaran ?? "", keterangan: it.keterangan ?? "" });
@@ -70,7 +78,11 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
         ? baca("/payments/sppd/settings", (d) => {
             // Urutan tidak terbaca = galat ("Nomor belum bisa dibaca"), bukan "terakhir 000".
             const terakhir = angkaJawaban(d.effective_last_sequence);
-            return terakhir === undefined ? undefined : { preview: String(d.preview_number ?? ""), terakhir };
+            const st = (d.settings ?? {}) as { fixed_jaminan_date?: unknown; maturity_months?: unknown; items_per_page?: unknown };
+            return terakhir === undefined ? undefined : {
+                preview: String(d.preview_number ?? ""), terakhir, jaminan: String(st.fixed_jaminan_date ?? ""),
+                jatuhTempo: angkaJawaban(st.maturity_months) ?? 6, perHalaman: angkaJawaban(st.items_per_page) ?? 7,
+            } as Nomor;
         })
         : { status: "siap" as const, data: null }), [panin, izin.lihatSppd]));
 
@@ -82,6 +94,8 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
     const berubah = Object.keys(isi).length > 0 || tanggal !== null;
 
     const [dialog, setDialog] = useState(false);
+    const [lihatSurat, setLihatSurat] = useState(false);
+    const [sadarKosong, setSadarKosong] = useState(false);
     // "Wajib dipilih." baru tampil sesudah isian jenis disentuh (No 123); tanda wajib + alasan di kaki sudah ada sejak awal.
     const [disentuh, setDisentuh] = useState<ReadonlySet<string>>(new Set());
     const [hasil, setHasil] = useState<{ id: string; files: Berkas[]; tanggal: string; tampil: number } | null>(null);
@@ -110,7 +124,33 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
     const totalPotongan = baris.reduce((a, b) => a + (Number.isNaN(b.pot) ? 0 : b.pot), 0);
     const rekeningGagal = panin && !izin.lihatSppd && rek.status === "siap"
         ? principals.filter((p) => { const r = rek.data?.[p]; return !r || r.status !== "matched" || !r.data; }) : [];
-    const kosongRek = panin && rek.status === "siap" ? principals.filter((p) => rek.data?.[p]?.data && !rek.data[p].data!.has_rekening) : [];
+    const rekeningOf = (p: string): RekeningPrincipal => {
+        const r = rek.status === "siap" ? rek.data?.[p] : undefined;
+        return r ? { cocok: r.status === "matched" && Boolean(r.data), kosong: Boolean(r.data) && !r.data!.has_rekening } : undefined;
+    };
+    // Rekening kosong: TRF = surat bolong (server menolak) -> Ajukan dikunci; DF/VA = memang tanpa rekening -> wajib dicentang sadar.
+    const trfKosong = panin ? baris.filter((b) => b.v.jenis === "TRF" && rekeningOf(b.it.principle)?.kosong).map((b) => b.it.principle) : [];
+    const dfvaKosong = panin ? baris.filter((b) => (b.v.jenis === "DF" || b.v.jenis === "VA") && rekeningOf(b.it.principle)?.kosong).map((b) => b.it.principle) : [];
+    const hariIni = hariIniWita();
+    // Aturan murni O(principal), dihitung tiap render (tanpa memo: lebih murah dari daftar dependensinya).
+    const saran = saranKeranjang({
+        baris: baris.map((b) => ({ group_key: b.it.group_key, principle: b.it.principle, total: b.it.total, gap: b.it.gap_nilai, potongan: b.pot, jenis: b.v.jenis })),
+        tanggal: tgl, hariIni, panin, rekening: Object.fromEntries(principals.map((p) => [p, rekeningOf(p)])),
+    });
+    const onAksi = (a: Aksi) => {
+        const it = "group" in a ? items.find((x) => x.group_key === a.group) : undefined;
+        if (a.jenis === "tanggal") setTanggal(a.nilai === c?.target_payment_date ? null : a.nilai);
+        else if (a.jenis === "potongan" && it) ubah(it, { potongan: String(Math.round(a.nilai)) });
+        else if (a.jenis === "jenisBayar" && it) ubah(it, { jenis: a.nilai });
+    };
+    const surat = panin && nomor.data ? suratSppd({
+        tanggal: hariIni, nomor: `${nomor.data.preview} (perkiraan)`, jaminan: nomor.data.jaminan, jatuhTempoBulan: nomor.data.jatuhTempo,
+        perHalaman: nomor.data.perHalaman,
+        penerima: baris.map((b) => {
+            const d = rek.data?.[b.it.principle]?.data;
+            return { bank: d?.bank ?? "", rekening: d?.rekening ?? "", penerima: d?.penerima ?? (izin.lihatSppd ? "(dicek server saat Ajukan)" : ""), jumlah: Number.isNaN(b.bayar) ? 0 : b.bayar };
+        }),
+    }) : null;
 
     const alasan = izin.keranjang
         ?? (cart.status !== "siap" ? (cart.status === "galat" ? "Keranjang gagal dimuat ulang; muat ulang dulu." : "Keranjang sedang dimuat.") : undefined)
@@ -121,7 +161,9 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
         ?? (!/^\d{4}-\d{2}-\d{2}$/.test(tgl) ? "Isi tanggal bayar Finance." : undefined)
         ?? (panin && !izin.lihatSppd && rek.status === "memuat" ? "Rekening sedang dicek." : undefined)
         ?? (panin && !izin.lihatSppd && rek.status === "galat" ? "Rekening belum bisa dicek; coba lagi sebelum mengajukan." : undefined)
-        ?? (rekeningGagal.length ? `Rekening ${rekeningGagal.join(", ")} belum ditemukan di master rekening.` : undefined);
+        ?? (rekeningGagal.length ? `Rekening ${rekeningGagal.join(", ")} belum ditemukan di master rekening.` : undefined)
+        ?? (trfKosong.length ? `Nomor rekening ${trfKosong.join(", ")} kosong di master; jenis TRF akan mencetak SPPD tanpa rekening.` : undefined);
+    const alasanDialog = alasan ?? (dfvaKosong.length && !sadarKosong ? "Centang dulu bahwa SPPD memuat rekening kosong untuk DF/VA." : undefined);
 
     async function ajukan() {
         const rows = baris.map(({ it, v }) => ({
@@ -170,6 +212,15 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                 )}
                 <Section title="Berkas" subtitle="tersimpan dan bisa dibuka lagi dari Pengajuan & SPPD">
                     <div className="fi-sect-in">
+                        {(() => {
+                            const word = hasil.files.find((f) => /\/sppd_[^/]*\.docx$/.test(f.url));
+                            return word && !izin.unduhSppd ? (
+                                <div className="fi-btnrow">
+                                    <a className="fi-btn fi-btn--primary" href={unduhUrl(word.url)} target="_blank" rel="noopener noreferrer"><Download className="fi-icon" aria-hidden />Unduh Word SPPD (A4)</a>
+                                    <span className="fi-small fi-subtle">Buka di Microsoft Word lalu cetak di kertas A4; tidak perlu disunting.</span>
+                                </div>
+                            ) : null;
+                        })()}
                         <ul className="fi-docs" aria-label="Berkas pengajuan">
                             {hasil.files.map((f) => {
                                 const sppd = /\/sppd_[^/]*$/.test(f.url);
@@ -251,9 +302,15 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                         <FormField label="Tanggal bayar Finance" required help={`Finance melihat pengajuan ini di halaman Finance pada tanggal ini (Finance membuka tanggal hari ini ${tanggalTampil(hariIniWita())} WITA).`}>
                             {(a) => <input {...a} className="fi-input" style={{ maxWidth: 220 }} type="date" value={tgl} onChange={(e) => setTanggal(e.target.value === c2.target_payment_date ? null : e.target.value)} />}
                         </FormField>
-                        <PeringatanTanggalLampau tanggal={tgl} />
+                        {panin && (
+                            <div className="fi-btnrow">
+                                <Button icon={<FileText className="fi-icon" aria-hidden />} disabled={!surat} disabledReason={izin.lihatSppd ?? "Nomor dan setelan SPPD belum terbaca."} onClick={() => setLihatSurat(true)}>Pratinjau surat SPPD (A4)…</Button>
+                                {surat && <span className="fi-small fi-subtle fi-tnum">±{surat.halaman} lembar A4 · {items.length} penerima · {nomor.data?.perHalaman} per halaman</span>}
+                            </div>
+                        )}
                     </div>
                 </Section>
+                <Pendamping saran={saran} onAksi={onAksi} label="Pendamping keranjang" />
                 <Section title="Rincian" subtitle={`${items.length} principal · ${rupiah(totalInvoice)}`}>
                     <div className="fi-sect-in">
                         {baris.map(({ it, v, galat, bayar }) => {
@@ -288,7 +345,6 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                             );
                         })}
                         <KeyValues items={[["Total invoice", rupiah(totalInvoice)], ["Potongan", rupiah(totalPotongan)], ["Nilai pembayaran", <b key="b">{rupiah(totalBayar)}</b>]]} />
-                        {kosongRek.length > 0 && <MessageStrip tone="warn" title={`Nomor rekening ${kosongRek.join(", ")} kosong di master.`}>Server tetap menerima pengajuan; SPPD akan memuat rekening kosong untuk principal itu.</MessageStrip>}
                         {panin && izin.lihatSppd && <MessageStrip tone="info" title="Rekening tidak bisa dicek dari akun ini.">{izin.lihatSppd} Server tetap memeriksa rekening saat Ajukan.</MessageStrip>}
                     </div>
                 </Section>
@@ -304,20 +360,54 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
             {siap && (
                 <FooterToolbar message={alasan ? <span className="fi-why">{alasan}</span> : <span className="fi-sum">{rupiah(totalBayar)}{panin && nomor.data ? ` · SPPD ${nomor.data.preview}` : ""}</span>}>
                     <Link className="fi-btn fi-btn--tertiary" href="/payments"><ArrowLeft className="fi-icon" aria-hidden />Kembali</Link>
-                    <Button variant="primary" icon={<Send className="fi-icon" aria-hidden />} disabled={Boolean(alasan)} disabledReason={alasan} onClick={() => setDialog(true)}>Ajukan ke Finance…</Button>
+                    <Button variant="primary" icon={<Send className="fi-icon" aria-hidden />} disabled={Boolean(alasan)} disabledReason={alasan} onClick={() => { setSadarKosong(false); setDialog(true); }}>Ajukan ke Finance…</Button>
                 </FooterToolbar>
             )}
             <ConfirmDialog alasanTerlihat open={dialog} onClose={() => setDialog(false)} title={`Ajukan ${items.length} principal ke Finance?`} tag={panin ? "SPPD" : "Non Panin"}
-                confirmLabel="Ajukan ke Finance" confirmDisabled={alasan} onConfirm={ajukan}
+                confirmLabel="Ajukan ke Finance" confirmDisabled={alasanDialog} onConfirm={ajukan}
                 facts={[
                     ["Rute", panin ? `Bank Panin · 1 SPPD untuk ${items.length} principal` : "Non Panin · tanpa SPPD"],
                     ...(panin ? [["Nomor SPPD", nomor.data ? <span key="n" className="fi-mono">{nomor.data.preview} (perkiraan)</span> : "dibaca saat diajukan"] as [string, ReactNode]] : []),
                     ["Nilai pembayaran", <span key="v"><b>{rupiah(totalBayar)}</b> (potongan {rupiah(totalPotongan)})</span>],
                     ["Tanggal bayar Finance", `${tanggalTampil(tgl)} (WITA)`],
                     ...(panin && !izin.lihatSppd ? [["Rekening", `${principals.length - rekeningGagal.length} dari ${principals.length} cocok di master`] as [string, string]] : []),
+                    ...(surat ? [["Cetak", `±${surat.halaman} lembar A4`] as [string, string]] : []),
                 ]}>
                 {panin && <MessageStrip tone="info" title="Nomor SPPD terpakai saat diajukan dan tidak kembali bila pengajuan dibatalkan." />}
+                {dfvaKosong.length > 0 && (
+                    <label className="fi-check">
+                        <input type="checkbox" checked={sadarKosong} onChange={(e) => setSadarKosong(e.target.checked)} />
+                        <span>Saya sadar baris Nomor Rekening di SPPD kosong untuk {dfvaKosong.join(", ")} (jenis DF/VA, tanpa rekening).</span>
+                    </label>
+                )}
             </ConfirmDialog>
+            {surat && <DialogSurat open={lihatSurat} onClose={() => setLihatSurat(false)} surat={surat} />}
         </div>
+    );
+}
+
+/** Pratinjau surat SPPD per lembar A4 (baca saja): isi = yang akan dicetak render_sppd_docx; nomor final ditetapkan saat Ajukan. */
+function DialogSurat({ open, onClose, surat }: { open: boolean; onClose: () => void; surat: NonNullable<ReturnType<typeof suratSppd>> }) {
+    const titleId = useId();
+    return (
+        <Dialog open={open} onClose={onClose} labelledBy={titleId} className="fi-dialog fi-dialog--a4" closeOnBackdrop>
+            {open && (
+                <>
+                    <header>
+                        <div><span className="fi-tag" data-tone="info">A4</span><h2 id={titleId}>Pratinjau surat SPPD</h2></div>
+                        <button type="button" className="fi-btn fi-btn--icon" aria-label="Tutup" onClick={onClose}><X className="fi-icon" aria-hidden /></button>
+                    </header>
+                    <div className="fi-dialog-body">
+                        <KeyValues items={[
+                            ["Tanggal surat", surat.tanggal], ["Nomor", <span key="n" className="fi-mono">{surat.nomor}</span>],
+                            ["Jaminan tertanggal", surat.jaminan || KOSONG], ["Jatuh tempo bank", surat.jatuhTempo || KOSONG],
+                            ["Perkiraan cetak", `${surat.halaman} lembar A4 · ${surat.penerima.length} penerima`],
+                        ]} />
+                        {surat.penerima.some((p) => !p.rekening) && <MessageStrip tone="warn" title="Ada penerima tanpa nomor rekening.">Ditandai merah di lembar; jenis TRF ditolak server, DF/VA wajib dikonfirmasi.</MessageStrip>}
+                        <LembarSppd surat={surat} />
+                    </div>
+                </>
+            )}
+        </Dialog>
     );
 }

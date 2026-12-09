@@ -1,0 +1,231 @@
+/*
+ * Tujuan: Pendamping kerja Pembayaran & SPPD (ala supervisor Jernih): aturan deterministik murni yang membaca data di layar admin dan
+ *   mengembalikan saran tenang + satu aksi 1-klik (pilih kelompok, sorot baris, isi potongan, pakai hari ini, ubah jenis, samakan nama),
+ *   plus isi surat SPPD persis seperti tercetak (pratinjau A4) dan perkiraan jumlah halaman. Tidak ada keputusan baru: server tetap
+ *   penentu (cart/create, cart/submit menolak TRF tanpa rekening, nomor SPPD final).
+ * Caller: app/(dashboard)/payments/{Rekaman,FormatSppd}.tsx, cart/[draftId]/Keranjang.tsx, lib/payments-supervisor.test.ts.
+ * Dependensi: lib/payments-ui (angka, statusRekaman, kurangLengkap, bisaDiajukan, keYmd, tanggalTampil). Tanpa pustaka luar; O(n).
+ * Main Functions: saranRekaman, saranKeranjang, saranFormatSppd, suratSppd, perkiraanHalaman, tanggalSurat, tambahBulan, NADA.
+ * Side Effects: Tidak ada.
+ */
+import { angka, bisaDiajukan, keYmd, kurangLengkap, statusRekaman, tanggalTampil, tipeRekaman, type Rekaman } from "@/lib/payments-ui";
+
+export type Tingkat = "blokir" | "periksa" | "cepat";
+/** Nada MessageStrip Fiori per tingkat. */
+export const NADA: Record<Tingkat, "neg" | "warn" | "info"> = { blokir: "neg", periksa: "warn", cepat: "info" };
+
+export type Aksi =
+    | { jenis: "pilih"; ids: string[]; label: string }
+    | { jenis: "sorot"; ids: string[]; label: string }
+    | { jenis: "buka"; id: string; label: string }
+    | { jenis: "potongan"; group: string; nilai: number; label: string }
+    | { jenis: "tanggal"; nilai: string; label: string }
+    | { jenis: "jenisBayar"; group: string; nilai: "TRF" | "DF" | "VA"; label: string }
+    | { jenis: "tautan"; href: string; label: string }
+    | { jenis: "samakan"; nama: string; label: string }
+    | { jenis: "perHalaman"; nilai: number; label: string };
+export type Saran = { id: string; tingkat: Tingkat; judul: string; isi: string; aksi?: Aksi };
+
+/** Selisih di bawah ini = pembulatan, bukan beda tagihan. ponytail: ambang rupiah tetap; bila perlu per principal, jadikan setelan. */
+export const SELISIH_MIN = 1_000;
+const URUT: Record<Tingkat, number> = { blokir: 0, periksa: 1, cepat: 2 };
+const urut = (x: Saran[]) => x.sort((a, b) => URUT[a.tingkat] - URUT[b.tingkat]);
+const t = (v: unknown) => String(v ?? "").trim();
+const nama = (r: Rekaman) => r.no_lpb || r.record_id;
+const rp = (n: number) => `${n < 0 ? "−" : ""}Rp ${Math.abs(Math.round(n)).toLocaleString("id-ID")}`;
+const daftar = (xs: string[], maks = 3) => xs.slice(0, maks).join(", ") + (xs.length > maks ? `, +${xs.length - maks} lainnya` : "");
+
+/** Nilai WIN − nilai invoice (sama dengan kolom Selisih WIN); undefined bila WIN belum ada (bukan selisih 100%). */
+export function selisihWin(r: Rekaman): number | undefined {
+    const win = typeof r.nilai_win === "number" ? r.nilai_win : angka(r.nilai_win_display ?? r.nilai_win);
+    const inv = angka(r.nilai_invoice);
+    return win > 0 && inv > 0 ? win - inv : undefined;
+}
+
+// ── Rekaman pembayaran ──
+/**
+ * Saran di layar Rekaman: kelompok principal + jatuh tempo yang siap (1-klik pilih), rekaman yang hanya kurang 1 isian, selisih WIN
+ * signifikan sebelum masuk keranjang, dan invoice kembar. `dipilih` = pilihan layar (kelompok yang sudah terpilih utuh tidak ditawarkan).
+ */
+export function saranRekaman(rows: Rekaman[], dipilih: ReadonlySet<string> = new Set()): Saran[] {
+    const out: Saran[] = [];
+    const siap = rows.filter(bisaDiajukan);
+
+    const kembar = new Map<string, Rekaman[]>();
+    for (const r of rows) {
+        const inv = t(r.invoice_no || r.nomor_dokumen).toUpperCase().replace(/\s+/g, "");
+        if (!inv) continue;
+        const k = `${t(r.principle).toUpperCase()}|${inv}`;
+        kembar.set(k, [...(kembar.get(k) ?? []), r]);
+    }
+    for (const [k, rs] of kembar) {
+        const terbuka = rs.filter((r) => ["draf", "siap", "ulang"].includes(statusRekaman(r)));
+        if (rs.length < 2 || terbuka.length === 0) continue;
+        out.push({
+            id: `kembar:${k}`, tingkat: "periksa", judul: `Invoice ${t(rs[0].invoice_no || rs[0].nomor_dokumen)} ${t(rs[0].principle)} tercatat ${rs.length}×.`,
+            isi: `${daftar(rs.map(nama))}. Pastikan bukan tagihan yang sama sebelum diajukan; bila kembar, hapus salah satunya supaya tidak dibayar dua kali.`,
+            aksi: { jenis: "sorot", ids: rs.map((r) => r.record_id), label: `Tampilkan ${rs.length} rekaman` },
+        });
+    }
+
+    const beda = siap.filter((r) => Math.abs(selisihWin(r) ?? 0) >= SELISIH_MIN);
+    if (beda.length) out.push({
+        id: "selisih", tingkat: "periksa", judul: `${beda.length} rekaman siap punya selisih WIN ≥ ${rp(SELISIH_MIN)}.`,
+        isi: `${daftar(beda.map((r) => `${nama(r)} (${rp(selisihWin(r)!)})`))}. Cek retur/potongan sebelum masuk keranjang; potongan diisi di keranjang.`,
+        aksi: { jenis: "sorot", ids: beda.map((r) => r.record_id), label: "Tampilkan yang berselisih" },
+    });
+
+    const hampir = rows.filter((r) => statusRekaman(r) === "draf" && !t(r.locked_reason) && kurangLengkap(r).length === 1);
+    if (hampir.length) out.push({
+        id: "hampir", tingkat: "cepat", judul: `${hampir.length} rekaman hanya kurang 1 isian untuk siap diajukan.`,
+        isi: daftar(hampir.map((r) => `${nama(r)} (${kurangLengkap(r)[0]})`)),
+        aksi: hampir.length === 1 ? { jenis: "buka", id: hampir[0].record_id, label: `Lengkapi ${nama(hampir[0])}` }
+            : { jenis: "sorot", ids: hampir.map((r) => r.record_id), label: `Tampilkan ${hampir.length} rekaman` },
+    });
+
+    const kelompok = new Map<string, Rekaman[]>();
+    for (const r of siap) {
+        const jt = keYmd(r.jt_invoice);
+        if (!t(r.principle) || !jt) continue;
+        const k = `${t(r.principle)}|${jt}`;
+        kelompok.set(k, [...(kelompok.get(k) ?? []), r]);
+    }
+    const total = (rs: Rekaman[]) => rs.reduce((a, r) => a + (angka(r.nilai_invoice) || 0), 0);
+    [...kelompok.values()]
+        .filter((rs) => rs.length >= 2 && !rs.every((r) => dipilih.has(r.record_id)))
+        .sort((a, b) => b.length - a.length || total(b) - total(a))
+        .slice(0, 2)
+        .forEach((rs) => out.push({
+            id: `kelompok:${t(rs[0].principle)}|${keYmd(rs[0].jt_invoice)}`, tingkat: "cepat",
+            judul: `${rs.length} rekaman ${t(rs[0].principle)} jatuh tempo ${tanggalTampil(rs[0].jt_invoice)} siap diajukan bersama.`,
+            isi: `${rp(total(rs))} · ${[...new Set(rs.map(tipeRekaman))].join("/")}. Satu keranjang = satu rute (satu SPPD bila Bank Panin).`,
+            aksi: { jenis: "pilih", ids: rs.map((r) => r.record_id), label: "Pilih kelompok ini" },
+        }));
+    return urut(out);
+}
+
+// ── Keranjang pengajuan ──
+export type BarisKeranjang = { group_key: string; principle: string; total: number; gap?: number; potongan: number; jenis: string };
+/** Rekening master per principal (rute Panin): undefined = belum/tidak bisa dicek; `kosong` = cocok tetapi nomor rekening kosong. */
+export type RekeningPrincipal = { cocok: boolean; kosong: boolean } | undefined;
+
+export function saranKeranjang({ baris, tanggal, hariIni, panin, rekening }: {
+    baris: BarisKeranjang[]; tanggal: string; hariIni: string; panin: boolean; rekening: Record<string, RekeningPrincipal>;
+}): Saran[] {
+    const out: Saran[] = [];
+    if (/^\d{4}-\d{2}-\d{2}$/.test(tanggal) && tanggal < hariIni) out.push({
+        id: "tanggal", tingkat: "periksa", judul: `Tanggal bayar sudah lewat (${tanggalTampil(tanggal)}).`,
+        isi: `Finance membuka tanggal hari ini (${tanggalTampil(hariIni)} WITA) dan hanya melihat pengajuan bertanggal sama; pengajuan ini tidak muncul di antrean hari ini.`,
+        aksi: { jenis: "tanggal", nilai: hariIni, label: "Pakai hari ini (WITA)" },
+    });
+    for (const b of baris) {
+        if ((b.gap ?? 0) <= -SELISIH_MIN && b.potongan === 0) out.push({
+            id: `potongan:${b.group_key}`, tingkat: "periksa", judul: `${b.principle}: potongan Rp 0 padahal nilai WIN lebih kecil ${rp(-(b.gap ?? 0))} dari invoice.`,
+            isi: "Selisih negatif biasanya retur atau potongan principal. Isi potongan bila memang dipotong; biarkan 0 bila sudah dibereskan di invoice.",
+            aksi: { jenis: "potongan", group: b.group_key, nilai: Math.min(-(b.gap ?? 0), b.total), label: `Isi potongan ${rp(Math.min(-(b.gap ?? 0), b.total))}` },
+        });
+        const rek = rekening[b.principle];
+        if (!panin || !rek?.cocok) continue;
+        if (rek.kosong && b.jenis === "TRF") out.push({
+            id: `trf:${b.group_key}`, tingkat: "blokir", judul: `${b.principle}: nomor rekening kosong di master, jenis TRF.`,
+            isi: "SPPD akan tercetak tanpa nomor rekening dan Bank Panin tidak bisa mentransfer; server menolak pengajuan ini. Lengkapi rekening di Format SPPD, atau pilih DF/VA bila memang tanpa rekening.",
+            aksi: { jenis: "tautan", href: "/payments/sppd#rekening", label: "Buka data rekening" },
+        });
+        else if (rek.kosong && (b.jenis === "DF" || b.jenis === "VA")) out.push({
+            id: `dfva:${b.group_key}`, tingkat: "periksa", judul: `${b.principle}: ${b.jenis} tanpa nomor rekening.`,
+            isi: "Baris Nomor Rekening di SPPD kosong untuk principal ini. Wajib dikonfirmasi saat mengajukan.",
+        });
+        else if (!rek.kosong && (b.jenis === "DF" || b.jenis === "VA")) out.push({
+            id: `jenis:${b.group_key}`, tingkat: "periksa", judul: `${b.principle}: jenis ${b.jenis}, padahal master punya nomor rekening.`,
+            isi: "DF/VA biasanya tanpa nomor rekening. Pastikan jenisnya bukan transfer biasa.",
+            aksi: { jenis: "jenisBayar", group: b.group_key, nilai: "TRF", label: "Ubah ke TRF" },
+        });
+    }
+    return urut(out);
+}
+
+// ── Format SPPD ──
+export type LaporanCocok = { matched: unknown[]; unmatched: string[]; ambiguous: string[]; empty_rekening: Array<{ principle: string; reason?: string }> };
+
+/** Kesehatan master rekening untuk halaman Format SPPD (blokir = pengajuan Bank Panin principal itu pasti ditolak server). */
+export function saranFormatSppd(lap: LaporanCocok, perHalaman?: number): Saran[] {
+    const out: Saran[] = [];
+    if (lap.unmatched.length) out.push({
+        id: "unmatched", tingkat: "blokir", judul: `${lap.unmatched.length} principal di rekaman tidak cocok dengan master rekening.`,
+        isi: `${daftar(lap.unmatched)}. Pengajuan Bank Panin untuk principal ini ditolak sampai namanya disamakan.`,
+        aksi: { jenis: "samakan", nama: lap.unmatched[0], label: `Samakan nama ${lap.unmatched[0]}` },
+    });
+    if (lap.ambiguous.length) out.push({
+        id: "ambiguous", tingkat: "periksa", judul: `${lap.ambiguous.length} principal cocok dengan lebih dari satu rekening.`,
+        isi: `${daftar(lap.ambiguous)}. Samakan nama persis dengan master supaya rekeningnya pasti.`,
+        aksi: { jenis: "samakan", nama: lap.ambiguous[0], label: `Samakan nama ${lap.ambiguous[0]}` },
+    });
+    if (lap.empty_rekening.length) out.push({
+        id: "kosong", tingkat: "periksa", judul: `${lap.empty_rekening.length} principal tanpa nomor rekening di master.`,
+        isi: `${daftar(lap.empty_rekening.map((e) => e.principle))}. Hanya bisa diajukan dengan jenis DF/VA; TRF ditolak.`,
+        aksi: { jenis: "tautan", href: "#rekening", label: "Lihat data rekening" },
+    });
+    if (perHalaman !== undefined && perHalaman > MUAT_HALAMAN_PERTAMA) out.push({
+        id: "perHalaman", tingkat: "cepat", judul: `Halaman 1 hanya muat ±${MUAT_HALAMAN_PERTAMA} penerima bersama kepala surat.`,
+        isi: `Dengan ${perHalaman} per halaman, penerima ke-${MUAT_HALAMAN_PERTAMA + 1} pindah sendiri ke halaman 2 sebelum batas manual, lalu halaman 3 mulai dari penerima ke-${perHalaman + 1}.`,
+        aksi: { jenis: "perHalaman", nilai: MUAT_HALAMAN_PERTAMA, label: `Pakai ${MUAT_HALAMAN_PERTAMA} per halaman` },
+    });
+    return urut(out);
+}
+
+// ── Surat SPPD (pratinjau A4) ──
+const BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+
+/** "2026-12-09" → "9 Desember 2026" (cermin format_id_date python_backend/shared.py). "" bila tidak terbaca. */
+export function tanggalSurat(ymd: string): string {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+    return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${Number(m[3])} ${BULAN[Number(m[2]) - 1]} ${m[1]}` : "";
+}
+
+/** Tambah bulan seperti pandas DateOffset(months): tanggal dijepit ke akhir bulan (31 Agu + 6 = 28 Feb). */
+export function tambahBulan(ymd: string, bulan: number): string {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+    if (!m) return "";
+    const total = Number(m[1]) * 12 + Number(m[2]) - 1 + bulan;
+    const y = Math.floor(total / 12), mo = total % 12;
+    const akhir = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+    return `${y}-${String(mo + 1).padStart(2, "0")}-${String(Math.min(Number(m[3]), akhir)).padStart(2, "0")}`;
+}
+
+// ponytail: daya muat halaman diukur dari PDF ekspor Word 16 untuk templat 24 Feb 2026 (Calibri 11, nama 1 baris): halaman 1 = 6
+// penerima, halaman lanjutan ±10, blok penutup + tanda tangan ±3 penerima. Perkiraan, bukan tata letak; templat baru = ukur ulang.
+export const MUAT_HALAMAN_PERTAMA = 6;
+const MUAT_LANJUTAN = 10;
+const PENUTUP = 3;
+
+/** Perkiraan jumlah halaman cetak: alur Word (penerima tidak terbelah) + pindah halaman manual tiap `perHalaman` penerima. */
+export function perkiraanHalaman(n: number, perHalaman: number): number {
+    let halaman = 1, isi = 0, muat = MUAT_HALAMAN_PERTAMA;
+    for (let i = 0; i < n; i++) {
+        if ((i > 0 && i % perHalaman === 0) || isi >= muat) { halaman++; isi = 0; muat = MUAT_LANJUTAN; }
+        isi++;
+    }
+    return isi + PENUTUP > muat ? halaman + 1 : halaman;
+}
+
+export type Penerima = { bank: string; rekening: string; penerima: string; jumlah: number };
+export type Surat = {
+    tanggal: string; nomor: string; jaminan: string; jatuhTempo: string; halaman: number;
+    penerima: Array<Penerima & { jumlahTeks: string; halaman: number }>;
+};
+
+/** Isi surat SPPD seperti tercetak (render_sppd_docx): tanggal Makassar, nomor, jaminan, jatuh tempo (huruf besar seperti templat). */
+export function suratSppd({ tanggal, nomor, jaminan, jatuhTempoBulan, perHalaman, penerima }: {
+    tanggal: string; nomor: string; jaminan: string; jatuhTempoBulan: number; perHalaman: number; penerima: Penerima[];
+}): Surat {
+    let halaman = 1, isi = 0, muat = MUAT_HALAMAN_PERTAMA;
+    const baris = penerima.map((p, i) => {
+        if ((i > 0 && i % perHalaman === 0) || isi >= muat) { halaman++; isi = 0; muat = MUAT_LANJUTAN; }
+        isi++;
+        return { ...p, jumlahTeks: rp(p.jumlah), halaman };
+    });
+    return {
+        tanggal: `Makassar, ${tanggalSurat(tanggal)}`, nomor, jaminan: tanggalSurat(jaminan),
+        jatuhTempo: tanggalSurat(tambahBulan(tanggal, jatuhTempoBulan)).toUpperCase(), halaman: perkiraanHalaman(penerima.length, perHalaman), penerima: baris,
+    };
+}
