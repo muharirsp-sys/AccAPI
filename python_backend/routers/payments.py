@@ -4,6 +4,7 @@ from fastapi import APIRouter
 import asyncio
 import copy
 import hmac
+import re
 
 from shared import (
     Any,
@@ -79,7 +80,10 @@ from shared import (
     wita_now,
     write_invoice_excel,
     StatusAccurateTidakPasti,
+    baca_rincian_faktur,
     baca_status_faktur,
+    buat_lpb_dari_accurate,
+    lengkapi_dari_unggahan,
     calon_nomor_pembayaran,
     nomor_lpb_rekaman,
     terapkan_status_faktur,
@@ -322,8 +326,12 @@ async def payments_upload(request: Request, file: UploadFile = File(None)):
                 return JSONResponse({"ok": True, "dry_run": True, "can_apply": not error, **report, **({"error": error} if error else {})})
             if error:
                 return JSONResponse(status_code=400, content={"ok": False, "error": error, **report})
+            lengkapi = {normalize_lpb_no(n) for n in report["dilengkapi"]}
             for r in rows:
                 key = normalize_lpb_no(r["no_lpb"])
+                if key in lengkapi:
+                    lengkapi_dari_unggahan(db["lpb"][key], r, now, user)
+                    continue
                 nilai_invoice = parse_number_id(r.get("nilai_invoice", 0))
                 gap_nilai = parse_number_id(r.get("gap_nilai", 0))
                 db["lpb"][key] = {
@@ -353,8 +361,9 @@ async def payments_upload(request: Request, file: UploadFile = File(None)):
                     "created_by": user,
                 }
             await asyncio.to_thread(save_payments_db, db)
-        append_audit_log(user, "payments_upload", "lpb", {"added": len(rows)})
-        return JSONResponse({"ok": True, "dry_run": False, "added": len(rows), **report})
+        baru = len(rows) - len(report["dilengkapi"])
+        append_audit_log(user, "payments_upload", "lpb", {"added": baru, "dilengkapi": report["dilengkapi"][:200]})
+        return JSONResponse({"ok": True, "dry_run": False, "added": baru, **report})
     except ValueError as e:
         return JSONResponse(status_code=400, content={"ok": False, "error": str(e)})
     except Exception as e:
@@ -517,6 +526,13 @@ async def payments_update(request: Request):
             if "tgl_pembayaran" in item:
                 rec["tgl_pembayaran"] = s(item.get("tgl_pembayaran", ""))
                 changed = True
+            if "tgl_setor" in item:
+                # Tahap 2: konfirmasi "sudah disetor" (kosong = belum disetor -> tidak bisa diajukan).
+                tgl_setor = s(item.get("tgl_setor", ""))
+                if tgl_setor and not _tanggal_sah(tgl_setor):
+                    return JSONResponse(status_code=400, content={"ok": False, "error": f"Tanggal setor {key} harus tanggal YYYY-MM-DD yang sah (2020 s.d. besok)."})
+                rec["tgl_setor"] = tgl_setor
+                changed = True
             if "actual_date" in item:
                 rec["actual_date"] = s(item.get("actual_date", ""))
                 changed = True
@@ -589,6 +605,9 @@ async def payments_delete(request: Request):
         deleted = 0
         for key in keys:
             if key in db["lpb"]:
+                if s(db["lpb"][key].get("sumber", "")) == "accurate":
+                    # Tahap 2: dihapus admin = tidak dibuat lagi oleh sinkron Accurate (unggah manual tetap bisa).
+                    db.setdefault("lpb_diabaikan", {})[key] = {"at": pd.Timestamp.now().strftime("%Y-%m-%d %H:%M:%S"), "by": user}
                 del db["lpb"][key]
                 deleted += 1
         await asyncio.to_thread(save_payments_db, db)
@@ -652,6 +671,17 @@ async def payments_clear(request: Request):
     except Exception as e:
         append_error_log("payments_clear", e, {"user": user, "backup": backup_name})
         return JSONResponse(status_code=500, content={"ok": False, "error": "Gagal clear data payments."})
+
+def _tanggal_sah(v: str) -> bool:
+    """YYYY-MM-DD kalender sah, 2020-01-01 s.d. besok WITA (setor tidak mungkin di masa depan; salah ketik tahun ditolak)."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+        return False
+    try:
+        tgl = pd.Timestamp(v)
+    except ValueError:
+        return False
+    return pd.Timestamp("2020-01-01") <= tgl <= (wita_now() + pd.Timedelta(days=1)).normalize()
+
 
 def _waktu_wita() -> str:
     return wita_now().strftime("%Y-%m-%d %H:%M:%S")
@@ -731,12 +761,39 @@ async def payments_lpb_status_accurate(request: Request):
         async with _PAYMENTS_DB_LOCK:
             db = await asyncio.to_thread(load_payments_db)
             laporan = terapkan_status_faktur(db, data["faktur"], waktu, lengkap=True, pembayaran=pembayaran, tutup=True)
+            # Tahap 2: Faktur Pembelian LPB/ belum lunas yang belum ada -> rekaman baru (menunggu konfirmasi disetor admin).
+            dibuat = buat_lpb_dari_accurate(db, data["faktur"], waktu)
             ringkas = {k: laporan[k] for k in ("lunas", "belum_lunas", "draf", "tidak_ada", "nomor_terisi")}
-            db["lpb_status_accurate"] = {"at": waktu, "by": user, "faktur": len(data["faktur"]), "ditutup": len(laporan["ditutup"]), **ringkas}
+            db["lpb_status_accurate"] = {"at": waktu, "by": user, "faktur": len(data["faktur"]), "ditutup": len(laporan["ditutup"]),
+                                         "dibuat": len(dibuat), **ringkas}
             await asyncio.to_thread(save_payments_db, db)
-    append_audit_log(user, "payments_lpb_status_accurate", "lpb", {"faktur": len(data["faktur"]), "ditutup": laporan["ditutup"][:200], **ringkas})
-    return JSONResponse({"ok": True, "at": waktu, "faktur": len(data["faktur"]), "ditutup": len(laporan["ditutup"]),
-                         "contoh_ditutup": laporan["ditutup"][:10], "catatan": catatan, **ringkas})
+    append_audit_log(user, "payments_lpb_status_accurate", "lpb", {"faktur": len(data["faktur"]), "ditutup": laporan["ditutup"][:200],
+                                                                  "dibuat": dibuat[:300], **ringkas})
+    return JSONResponse({"ok": True, "at": waktu, "faktur": len(data["faktur"]), "ditutup": len(laporan["ditutup"]), "dibuat": len(dibuat),
+                         "contoh_ditutup": laporan["ditutup"][:10], "contoh_dibuat": dibuat[:10], "catatan": catatan, **ringkas})
+
+
+@router.get("/payments/lpb/rincian-accurate")
+async def payments_lpb_rincian_accurate(request: Request, record_id: str = ""):
+    """Rincian Faktur Pembelian Accurate untuk satu rekaman LPB (barang, jumlah, harga, diskon, gudang) — baca saja, langsung dari
+    Accurate setiap dibuka (tidak disimpan)."""
+    user = get_current_user(request)
+    if not user:
+        return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
+    if not user_has_permission(user, "payments", "view"):
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden"})
+    db = await asyncio.to_thread(load_payments_db)
+    key = resolve_payment_record_key(db, s(record_id))
+    rec = db.get("lpb", {}).get(key) if key else None
+    if not isinstance(rec, dict):
+        return JSONResponse(status_code=404, content={"ok": False, "error": "Rekaman tidak ditemukan."})
+    if normalize_pengajuan_type(rec.get("tipe_pengajuan", "LPB")) != "LPB":
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Hanya LPB yang punya Faktur Pembelian di Accurate."})
+    try:
+        data = await asyncio.to_thread(baca_rincian_faktur, nomor_lpb_rekaman(key, rec))
+    except StatusAccurateTidakPasti as e:
+        return JSONResponse(status_code=424, content={"ok": False, "error": f"Rincian dari Accurate belum bisa dibaca. {e}"})
+    return JSONResponse({"ok": True, "rincian": data.get("rincian")})
 
 
 @router.post("/payments/cart/create")
@@ -795,6 +852,8 @@ async def payments_cart_create(request: Request):
             return JSONResponse(status_code=400, content={"ok": False, "error": "Principle wajib diisi sebelum diajukan."})
         if tipe == "LPB" and not no_lpb:
             return JSONResponse(status_code=400, content={"ok": False, "error": f"Tipe LPB wajib isi No. LPB (record {rec.get('record_id','')})."})
+        if tipe == "LPB" and not s(rec.get("tgl_setor", "")):
+            return JSONResponse(status_code=400, content={"ok": False, "error": f"LPB {no_lpb} belum dikonfirmasi disetor; isi Tanggal setor dulu."})
         if tipe == "LPB" and (not tgl_invoice or not jt_invoice):
             return JSONResponse(status_code=400, content={"ok": False, "error": f"Lengkapi tanggal invoice & jatuh tempo invoice untuk LPB {no_lpb or rec.get('record_id','')}."})
         if tipe == "LPB" and not invoice_no:
@@ -1039,6 +1098,11 @@ async def payments_cart_submit(request: Request):
 
     # Owner 10 Des 2026: dicek LAGI langsung ke Accurate saat Ajukan (bisa saja dilunasi di Accurate sejak keranjang dibuat). Sebelum
     # nomor SPPD diambil dan sebelum berkas apa pun dibuat.
+    belum_setor = [s(r.get("no_lpb", "")) or s(r.get("record_id", "")) for r in selected
+                   if normalize_pengajuan_type(r.get("tipe_pengajuan", "LPB")) == "LPB" and not s(r.get("tgl_setor", ""))]
+    if belum_setor:
+        return JSONResponse(status_code=400, content={"ok": False, "error": f"Ajukan ditolak: LPB belum dikonfirmasi disetor: {', '.join(belum_setor[:10])}."})
+
     tolak = await _cek_lunas_langsung(selected, "Ajukan")
     if tolak:
         return tolak
@@ -1156,6 +1220,11 @@ async def payments_cart_submit(request: Request):
                   if k in db.get("lpb", {}) and (why := payment_lock_reason(db["lpb"][k]))]
         if locked:
             return JSONResponse(status_code=409, content={"ok": False, "error": payment_lock_message("Ajukan", locked), "locked": locked})
+        # Tahap 2: Tanggal setor bisa dikosongkan selama Accurate dibaca / berkas dibuat — cek lagi di lock yang sama dengan tulis.
+        belum_setor = [k for k in (s(r.get("record_id", "")) for r in selected) if isinstance(db.get("lpb", {}).get(k), dict)
+                       and normalize_pengajuan_type(db["lpb"][k].get("tipe_pengajuan", "LPB")) == "LPB" and not s(db["lpb"][k].get("tgl_setor", ""))]
+        if belum_setor:
+            return JSONResponse(status_code=409, content={"ok": False, "error": f"Ajukan ditolak: LPB belum dikonfirmasi disetor: {', '.join(belum_setor[:10])}."})
         sel_keys = {s(r.get("record_id", "")) for r in selected}
         for rid in sel_keys:
             lain = nomor_va_bentrok(db, va_of.get(rid, ""), sel_keys)

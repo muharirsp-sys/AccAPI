@@ -26,7 +26,7 @@ import { BadgeCheck, Download, Lock, Plus, RefreshCw, ShoppingCart, Upload } fro
 import { Button, FooterToolbar, ListItem, MessageStrip, ResponsiveTable, StatusBadge, type Column } from "@/components/fiori/core";
 import { FilterBar, FormField, useLoad, useUnsavedGuard } from "@/components/fiori/interactive";
 import {
-    ISIAN, STATUS_REKAMAN, angka, bisaDiajukan, dalamRentang, galatIsian, izinPembayaran, kurangLengkap, nilaiAwal, statusRekaman, tanggalTampil, tipeRekaman,
+    ISIAN, STATUS_REKAMAN, angka, bisaDiajukan, dalamRentang, galatIsian, hariIniWita, izinPembayaran, kurangLengkap, nilaiAwal, statusRekaman, tanggalTampil, tipeRekaman,
     type Draf, type Isian, type Rekaman as Baris, type SinkronAccurate, type StatusRekaman,
 } from "@/lib/payments-ui";
 import { saranRekaman, type Aksi } from "@/lib/payments-supervisor";
@@ -37,7 +37,7 @@ import { DialogHapus, DialogKeranjang, DialogManual, DialogUnggah, RincianRekama
 
 const KOSONG: ReadonlySet<string> = new Set();
 const PAGE = 50;
-const urutStatus: StatusRekaman[] = ["draf", "siap", "diajukan", "ulang", "transfer", "lunas"];
+const urutStatus: StatusRekaman[] = ["setor", "draf", "siap", "diajukan", "ulang", "transfer", "lunas"];
 const nama = (r: Baris) => r.no_lpb || r.record_id;
 const TANPA_RENTANG = { dari: "", sampai: "" };
 type Rentang = typeof TANPA_RENTANG;
@@ -75,7 +75,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
         && (!tipe || tipeRekaman(r) === tipe)
         && dalamRentang(r.actual_date, actual) && dalamRentang(r.tgl_pembayaran, bayar)), [rows, q, principal, tipe, actual, bayar, fokus]);
     const jumlahTile = useMemo(() => {
-        const n: Record<StatusRekaman, number> = { draf: 0, siap: 0, diajukan: 0, ulang: 0, transfer: 0, lunas: 0 };
+        const n: Record<StatusRekaman, number> = { setor: 0, draf: 0, siap: 0, diajukan: 0, ulang: 0, transfer: 0, lunas: 0 };
         for (const r of tersaring) n[statusRekaman(r)] += 1;
         return n;
     }, [tersaring]);
@@ -147,7 +147,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
             const d = res.data as Record<string, unknown>;
             const n = (k: string) => Number(d[k] ?? 0).toLocaleString("id-ID");
             setSegar({ jalan: false, hasil: { tone: "pos", judul: `Status Accurate disegarkan: ${n("faktur")} faktur pembelian, ${n("lunas")} lunas.`,
-                isi: `${n("ditutup")} rekaman yang sudah diajukan tetapi lunas di Accurate ditutup menjadi Sudah transfer.${d.catatan ? ` ${String(d.catatan)}` : ""}` } });
+                isi: `${n("dibuat")} LPB baru dari Accurate menunggu konfirmasi disetor. ${n("ditutup")} rekaman yang sudah diajukan tetapi lunas di Accurate ditutup menjadi Sudah transfer.${d.catatan ? ` ${String(d.catatan)}` : ""}` } });
         } else {
             setSegar({ jalan: false, hasil: res.tidakPasti
                 ? { tone: "warn", judul: "Penyegaran status Accurate belum pasti selesai.", isi: "Data dimuat ulang; segarkan lagi bila jumlahnya belum berubah (aman diulang)." }
@@ -156,6 +156,18 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
         muat();
     }
     const alasanSegar = izin.segarkanAccurate ?? (segar.jalan ? "Penyegaran sedang berjalan." : undefined);
+
+    // Tahap 2: konfirmasi dokumen LPB sudah disetor = Tanggal setor hari ini (WITA); tanggal lain lewat rincian rekaman.
+    const [menyetor, setMenyetor] = useState<string | null>(null);
+    async function konfirmasiSetor(r: Baris) {
+        setMenyetor(r.record_id);
+        const res = await tulis("/payments/update", { items: [{ record_id: r.record_id, source_updated_at: r.updated_at ?? "", tgl_setor: hariIniWita() }] });
+        setMenyetor(null);
+        if (res.ok) { setGalatBaris((g) => { const n = { ...g }; delete n[r.record_id]; return n; }); setPesan(`${nama(r)} dikonfirmasi disetor ${tanggalTampil(hariIniWita())}.`); muat(); return; }
+        if (res.tidakPasti) { setKunciPada(load.data ?? null); muat(); }
+        setGalatBaris((g) => ({ ...g, [r.record_id]: res.error }));
+    }
+    const alasanSetor = izin.ubah ?? kunciTulis;
 
     function setelahTulis(p: { pesan?: string; tandaiBaru?: boolean; tidakPasti?: boolean }) {
         if (p.tandaiBaru) setSebelum(new Set(rows.map((r) => r.record_id)));
@@ -209,6 +221,10 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
                 {draf[r.record_id] && <span className="fi-draft">Diubah, belum disimpan</span>}
                 {(r.sppd_no || r.accurate_purchase_payment_number) && <span className="fi-codes">{[r.sppd_no, r.accurate_purchase_payment_number].filter(Boolean).join(" · ")}</span>}
                 {kurang.length > 0 && <span className="fi-small fi-subtle">Kurang: {kurang.join(", ")}</span>}
+                {statusRekaman(r) === "setor" && !draf[r.record_id] && (
+                    <Button variant="tertiary" busy={menyetor === r.record_id} disabled={Boolean(alasanSetor) || menyetor !== null} disabledReason={alasanSetor}
+                        aria-label={`Konfirmasi ${nama(r)} sudah disetor`} onClick={() => konfirmasiSetor(r)}>Konfirmasi disetor</Button>
+                )}
                 {r.locked_reason && <span className="fi-small fi-subtle"><Lock className="fi-icon" aria-hidden /> Terkunci: {r.locked_reason}</span>}
                 {galatBaris[r.record_id] && <span className="fi-msg" role="alert">Ditolak: {galatBaris[r.record_id]}</span>}
             </span>
@@ -247,7 +263,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
         { key: "rekaman", header: "Rekaman", cell: (r) => (
             <span className="grid">
                 <button type="button" className="fi-btn fi-btn--tertiary fi-mono" style={{ justifySelf: "start", paddingInline: 0 }} onClick={() => setRincian(r.record_id)} aria-label={`Buka rincian ${nama(r)}`}>{nama(r)}</button>
-                <span className="fi-small fi-subtle">{tipeRekaman(r)}</span>
+                <span className="fi-small fi-subtle">{tipeRekaman(r)}{r.sumber === "accurate" ? " · dari Accurate" : ""}</span>
             </span>
         ) },
         { key: "principal", header: "Principal", cell: (r) => tampil(r, "principle") || NILAI_KOSONG },

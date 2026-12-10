@@ -5,14 +5,15 @@
  *   saat keranjang dibuat dan saat Ajukan.
  * Dependensi: lib/api-security (requireCronSecret), lib/accurate-session (resolveSyncCredentials: kredensial sistem), lib/pembayaran/
  *   faktur-pembelian, lib/accurate-401.
- * Main Functions: POST {semua?: true} | {nomor: string[] ≤ 500} [+ bayarUntuk: string[] ≤ 150] -> {ok, faktur: FakturStatus[], pembayaran}.
+ * Main Functions: POST {semua?: true} | {nomor: string[] ≤ 500} [+ bayarUntuk: string[] ≤ 150] -> {ok, faktur: FakturStatus[], pembayaran};
+ *   POST {rincian: string} -> {ok, rincian: RincianFaktur | null} (barang satu faktur, tahap 2: layar rincian rekaman).
  * Side Effects: HTTP GET ke Accurate (baca saja). Tidak menulis apa pun.
  */
 import { NextResponse } from "next/server";
 import { requireCronSecret } from "@/lib/api-security";
 import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { SesiAccurateHabis, TokenAccurateMati } from "@/lib/accurate-401";
-import { bacaPembayaranTerakhir, bacaStatusFaktur } from "@/lib/pembayaran/faktur-pembelian";
+import { bacaPembayaranTerakhir, bacaRincianFaktur, bacaStatusFaktur } from "@/lib/pembayaran/faktur-pembelian";
 
 export const runtime = "nodejs";
 export const maxDuration = 180;
@@ -30,18 +31,20 @@ const daftarTeks = (v: unknown, maks: number): string[] | null => {
 export async function POST(request: Request) {
     const gate = requireCronSecret(request);
     if (gate.response) return gate.response;
-    const body = await request.json().catch(() => null) as { semua?: unknown; nomor?: unknown; bayarUntuk?: unknown } | null;
+    const body = await request.json().catch(() => null) as { semua?: unknown; nomor?: unknown; bayarUntuk?: unknown; rincian?: unknown } | null;
+    const satu = typeof body?.rincian === "string" ? body.rincian.trim().slice(0, 64) : "";
     const semua = body?.semua === true;
     const nomor = daftarTeks(body?.nomor, MAKS_NOMOR);
     const bayarUntuk = daftarTeks(body?.bayarUntuk, MAKS_BAYAR);
     if (nomor === null || bayarUntuk === null) {
         return NextResponse.json({ ok: false, error: `nomor (≤ ${MAKS_NOMOR}) dan bayarUntuk (≤ ${MAKS_BAYAR}) wajib daftar teks` }, { status: 400 });
     }
-    if (!semua && !nomor.length && !bayarUntuk.length) return NextResponse.json({ ok: true, faktur: [], pembayaran: {} });
+    if (!satu && !semua && !nomor.length && !bayarUntuk.length) return NextResponse.json({ ok: true, faktur: [], pembayaran: {} });
 
     const akses = await resolveSyncCredentials();
     if (!akses.creds) return NextResponse.json({ ok: false, error: akses.error }, { status: 503 });
     try {
+        if (satu) return NextResponse.json({ ok: true, rincian: await bacaRincianFaktur(akses.creds, satu) });
         const faktur = semua || nomor.length ? await bacaStatusFaktur(akses.creds, { semua, nomor }) : [];
         let pembayaran = {};
         if (bayarUntuk.length) {

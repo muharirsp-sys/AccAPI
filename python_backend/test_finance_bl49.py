@@ -35,7 +35,7 @@ client = TestClient(app)
 
 
 def rec(no, status, post, error="", principle="PT ABC", sub="S1"):
-    return {"record_id": no, "tipe_pengajuan": "LPB", "no_lpb": no, "principle": principle, "invoice_no": f"INV-{no}",
+    return {"record_id": no, "tipe_pengajuan": "LPB", "no_lpb": no, "tgl_setor": "2026-09-02", "principle": principle, "invoice_no": f"INV-{no}",
             "tgl_invoice": "2026-10-01", "jt_invoice": "2026-10-30", "nilai_invoice": 1000.0, "status_pembayaran": status,
             "accurate_post_status": post, "accurate_post_error": error, "submission_id": sub, "draft_id": "D1",
             "submitted_at": "2026-10-09 10:00:00", "target_payment_date": "2026-10-10",

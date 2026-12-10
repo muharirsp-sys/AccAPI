@@ -314,7 +314,7 @@ test("Pengajuan: Buat ulang Word SPPD — berkas hilang, nomor sama, perubahan m
     await page.screenshot({ path: "test-results/sppd-buat-ulang-hasil.png", fullPage: true });
 });
 
-const SIAP = { tipe_pengajuan: "LPB", tgl_invoice: "2026-11-01", status_pembayaran: "", locked_reason: "", nilai_invoice: "10.000.000", nilai_win: 10_000_000 };
+const SIAP = { tipe_pengajuan: "LPB", tgl_setor: "2026-11-02", tgl_invoice: "2026-11-01", status_pembayaran: "", locked_reason: "", nilai_invoice: "10.000.000", nilai_win: 10_000_000 };
 const REKAMAN_P = [
     { ...SIAP, record_id: "LPB-A-1", no_lpb: "LPB-A-1", principle: "PRINCIPLE A", invoice_no: "INV-A-1", jt_invoice: "2026-12-01" },
     { ...SIAP, record_id: "LPB-A-2", no_lpb: "LPB-A-2", principle: "PRINCIPLE A", invoice_no: "INV-A-2", jt_invoice: "2026-12-01", nilai_win: 9_250_000 },

@@ -199,7 +199,7 @@ def check_preview_endpoint():
 
 
 def lpb(no, principle="PT UJI"):
-    return {"principle": principle, "tipe_pengajuan": "LPB", "no_lpb": no, "tgl_invoice": "2026-09-01",
+    return {"principle": principle, "tipe_pengajuan": "LPB", "no_lpb": no, "tgl_setor": "2026-09-02", "tgl_invoice": "2026-09-01",
             "jt_invoice": "2026-09-30", "invoice_no": f"INV-{no}", "nilai_invoice": 222019003}
 
 

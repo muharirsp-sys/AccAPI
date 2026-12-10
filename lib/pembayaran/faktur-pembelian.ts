@@ -4,7 +4,7 @@
  *   Pembayaran, nomor pembayaran terakhirnya (purchase-invoice/detail.do lastPaymentId -> purchase-payment/detail.do).
  * Caller: app/api/internal/faktur-pembelian/route.ts, lib/pembayaran/faktur-pembelian.test.ts.
  * Dependensi: lib/accurate-baca (ambil, daftar, rincian: jatah laju bersama ≤4/detik), lib/sync (AccurateCredentials).
- * Main Functions: barisStatus, bacaStatusFaktur, bacaPembayaranTerakhir, FIELDS.
+ * Main Functions: barisStatus, bacaStatusFaktur, bacaPembayaranTerakhir, bacaRincianFaktur, petaRincian, FIELDS.
  * Side Effects: HTTP GET ke Accurate (baca saja).
  */
 import { ambil, daftar, rincian, type Obj } from "@/lib/accurate-baca";
@@ -85,4 +85,36 @@ export async function bacaPembayaranTerakhir(creds: AccurateCredentials, faktur:
         for (const no of idBayar.get(ids[i]) ?? []) out[no] = info;
     });
     return out;
+}
+
+// ── Tahap 2: rincian barang satu faktur untuk layar Pembayaran (dibaca langsung tiap dibuka, tidak disimpan) ──
+export type BarisBarang = { kode: string; nama: string; jumlah: number; satuan: string; harga: number; diskonPersen: string; diskon: number; total: number; gudang: string };
+export type RincianFaktur = {
+    number: string; vendorNo: string; vendorName: string; tanggal: string; jatuhTempo: string; total: number; sisa: number; status: StatusFaktur;
+    noPemasok: string; keterangan: string; barang: BarisBarang[];
+};
+const angkaAtau0 = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0);
+const teks = (v: unknown) => String(v ?? "").trim();
+const sub = (o: unknown, k: string) => (o && typeof o === "object" ? (o as Obj)[k] : undefined);
+
+/** detail.do purchase-invoice -> RincianFaktur (status dari baris list yang sama supaya aturan lunas tetap satu: barisStatus). */
+export function petaRincian(d: Obj, status: FakturStatus): RincianFaktur {
+    const items = Array.isArray(d.detailItem) ? (d.detailItem as Obj[]) : [];
+    return {
+        number: status.number, vendorNo: status.vendorNo, vendorName: status.vendorName, tanggal: status.tanggal, jatuhTempo: status.jatuhTempo,
+        total: status.total, sisa: status.sisa, status: status.status, noPemasok: teks(d.billNumber), keterangan: teks(d.description),
+        barang: items.map((x) => ({
+            kode: teks(sub(x.item, "no")), nama: teks(sub(x.item, "name")) || teks(x.detailName), jumlah: angkaAtau0(x.quantity),
+            satuan: teks(sub(x.itemUnit, "name")), harga: angkaAtau0(x.unitPrice), diskonPersen: teks(x.itemDiscPercent),
+            diskon: angkaAtau0(x.itemCashDiscount), total: angkaAtau0(x.totalPrice), gudang: teks(sub(x.warehouse, "name")),
+        })),
+    };
+}
+
+/** Satu nomor -> rincian; tidak ada di Accurate = null. */
+export async function bacaRincianFaktur(creds: AccurateCredentials, nomor: string): Promise<RincianFaktur | null> {
+    const status = (await bacaStatusFaktur(creds, { nomor: [nomor] })).find((f) => f.number.toUpperCase() === nomor.trim().toUpperCase());
+    if (!status?.id) return null;
+    const [d] = (await rincian(creds, "/purchase-invoice/detail.do", [status.id])) as Obj[];
+    return d ? petaRincian(d, status) : null;
 }

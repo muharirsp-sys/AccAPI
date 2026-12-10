@@ -11,7 +11,7 @@ import { perkiraanHalaman, saranFormatSppd, saranKeranjang, saranRekaman, suratS
 import type { Rekaman } from "@/lib/payments-ui";
 
 const R = (id: string, p: Partial<Rekaman> = {}): Rekaman => ({
-    record_id: id, tipe_pengajuan: "LPB", no_lpb: id, principle: "PT A", tgl_invoice: "2026-11-01", jt_invoice: "2026-12-01",
+    record_id: id, tipe_pengajuan: "LPB", no_lpb: id, tgl_setor: "2026-11-02", principle: "PT A", tgl_invoice: "2026-11-01", jt_invoice: "2026-12-01",
     invoice_no: `INV-${id}`, nilai_invoice: "1.000.000", locked_reason: "", ...p,
 });
 

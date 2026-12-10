@@ -624,6 +624,13 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
         -> payment_lock_reason: accurate_status lunas = "sudah lunas di Accurate (dd/mm/yyyy)"
         -> cart/create + cart/submit: cek LANGSUNG ke Accurate (LPB saja): lunas = 409 LUNAS_DI_ACCURATE (dicatat),
            tak terjawab = 424 STATUS_ACCURATE_TIDAK_PASTI, ledger tidak berubah
+     -> LPB DARI ACCURATE (tahap 2, owner 10 Des 2026): sinkron yang sama -> shared.buat_lpb_dari_accurate: Faktur Pembelian
+        LPB/ belum lunas yang belum ada -> rekaman baru (sumber accurate; Tgl/JT/Nilai WIN dari Accurate; principal = riwayat admin
+        per kode nomor + vendor, lalu per vendor, lalu nama vendor Accurate; RBL/, RI., PRT., lunas, draf dilewati); tgl_setor
+        kosong = "Belum disetor" -> tombol "Konfirmasi disetor" (/payments/update tgl_setor) atau unggah Excel yang MELENGKAPI
+        (plan_lpb_upload "dilengkapi"; Nilai/Tgl WIN tetap Accurate); cart/create + cart/submit menolak LPB tanpa tgl_setor
+        -> GET /payments/lpb/rincian-accurate?record_id= (payments.view) -> shared.baca_rincian_faktur -> Next internal
+           {rincian: nomor} -> purchase-invoice/detail.do detailItem: barang, jumlah, satuan, harga, diskon, total, gudang
      -> principle_matcher.find_best_match: persis → persis tanpa tanda baca/spasi (GT/MT tetap beda; master "PT." Des 2026)
         → normalized key; penanda ganda = "ambiguous" (dulu "matched" tanpa data). Master rekening (*.xlsx) TIDAK di git
      -> /payments/finance/data — data finance approval

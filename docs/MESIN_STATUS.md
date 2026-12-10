@@ -128,6 +128,12 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
    `/api/cron/sync-lpb-accurate`) menutup rekaman diajukan yang sudah lunas menjadi Sudah Transfer + nomor pembayaran
    Accurate; rekaman yang belum pernah diajukan tidak diubah statusnya, hanya terkunci. Uji:
    `python_backend/test_lpb_lunas_accurate.py`, `lib/pembayaran/faktur-pembelian.test.ts`.
+10. **Pembayaran — LPB tanpa Tanggal setor tidak bisa diajukan (tahap 2, owner 10 Des 2026).** Sinkron yang sama membuat
+   rekaman dari Faktur Pembelian `LPB/` yang belum lunas dan belum ada (`shared.py` `buat_lpb_dari_accurate`, `sumber` =
+   accurate, `tgl_setor` kosong). cart/create 400 dan cart/submit 400 bila LPB belum punya `tgl_setor`; admin mengonfirmasi
+   lewat "Konfirmasi disetor" (`/payments/update` `tgl_setor`, YYYY-MM-DD, kunci BL-05 tetap) atau unggahan Excel yang
+   MELENGKAPI rekaman itu (`bisa_dilengkapi_unggahan`; sesudah disetor = duplikat seperti biasa). Layar: `statusRekaman` →
+   "Belum disetor" (setelah lunas/transfer/diajukan/ulang). Uji: `python_backend/test_lpb_dari_accurate.py`.
 
 Belum terbukti dengan dijalankan (tidak ada Postgres lokal, tidak diuji di peramban): gerbang server butir 1, 3, 4, 5
 dan layar butir 4, 7 dibuktikan lewat baca kode, tsc, dan tes fungsi pure (`lib/mesin-status.test.ts`); butir 2
