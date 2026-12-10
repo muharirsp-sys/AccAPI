@@ -53,6 +53,8 @@ type Opsi = {
     update?: Jawab[];
     /** Kiriman command hilang SEBELUM sampai server (tidak ada klaim attempt); jawabannya tetap "putus" bagi peramban. */
     commandTakSampai?: boolean;
+    /** Tahap 3: rekening Kas/Bank tambahan di master Accurate (mis. Panin Dubai untuk rute SPPD). */
+    rekeningTambahan?: Array<{ no: string; name: string }>;
 };
 
 /** Semua jawaban dimock; keadaan berubah setelah tulis (catatan FastAPI dan attempt server) supaya muat ulang memperlihatkannya. */
@@ -66,6 +68,8 @@ async function siapkan(target: Page | BrowserContext, opsi: Opsi = {}) {
     const m = { urutan: [] as string[], command: [] as Array<{ clientRef: string; expectedDatabaseId: string; payload: Array<Record<string, unknown>> }>, update: [] as Array<Record<string, unknown>>,
         resolve: [] as Array<Record<string, unknown>>, mapping: [] as Array<Record<string, unknown>>, proxy: [] as Array<Record<string, unknown>>, dataDates: [] as string[],
         dataGagal: opsi.dataGagal, attemptsGagal: opsi.attemptsGagal, attempts, rows,
+        /** Tahap 3: sisa tagihan Faktur Pembelian di Accurate per nomor; bawaan = bayar + potongan faktur itu (lunas pas). */
+        sisa: {} as Record<string, number>,
         /** Database sesi Accurate SEKARANG (bisa diganti di tengah tes = tab lain membuka database lain). */
         sesiDb: { id: "DB-1", alias: "PT CONTOH A" } };
     const jawab = (r: Route, j: Jawab, cors = false) => j === "putus" ? r.abort("connectionreset")
@@ -168,7 +172,21 @@ async function siapkan(target: Page | BrowserContext, opsi: Opsi = {}) {
         if (b.endpointPath === "/api/vendor/list.do") return jawab(r, { status: 200, body: { s: true, d: [{ id: 1, vendorNo: "V-0012", name: "PRINCIPLE A" }, { id: 2, vendorNo: "V-0031", name: "PRINCIPLE B" }], sp: { pageCount: 1 } } });
         if (b.endpointPath === "/api/glaccount/list.do") return jawab(r, { status: 200, body: { s: true, d: [
             { id: 1, no: "1102-03", name: "BANK A OPERASIONAL", accountType: "CASH_BANK" }, { id: 2, no: "1101-01", name: "KAS BESAR", accountType: "CASH_BANK" },
+            ...(opsi.rekeningTambahan ?? []).map((x, i) => ({ id: 10 + i, ...x, accountType: "CASH_BANK" })),
             { id: 3, no: "4100", name: "PENJUALAN", accountType: "REVENUE" }], sp: { pageCount: 1 } } });
+        if (b.endpointPath === "/api/purchase-invoice/list.do") {
+            // Tahap 3: sisa tagihan + pemasok faktur (baca-saja), dicari dari pengajuan yang memuat nomor itu.
+            const q = (b.payload ?? {}) as Record<string, unknown>;
+            const nomor = Object.keys(q).filter((k) => k.startsWith("filter.number.val[")).map((k) => String(q[k]));
+            const d = nomor.flatMap((n) => {
+                const row = rows.find((x) => x.detail_invoices.some((di) => di.invoiceNo === n));
+                const di = row?.detail_invoices.find((x) => x.invoiceNo === n) as (Baris["detail_invoices"][number] & { potongan?: number }) | undefined;
+                if (!row || !di) return [];
+                const vendorNo = String(row.vendor_accurate || (row.mapping as { vendorNo?: string } | undefined)?.vendorNo || "");
+                return [{ id: 1, number: n, primeOwing: m.sisa[n] ?? di.paymentAmount + Number(di.potongan || 0), vendor: { vendorNo } }];
+            });
+            return jawab(r, { status: 200, body: { s: true, d, sp: { pageCount: 1 } } });
+        }
         return jawab(r, { status: 404, body: { error: "tidak dimock" } });
     });
     return m;
@@ -316,7 +334,8 @@ test("A-2/B-2: terposting lalu catatan Finance gagal → belum pasti + nomor PP;
     await catat.click();
     await page.getByRole("dialog", { name: "Catat hasil posting yang sudah ada?" }).getByRole("button", { name: "Catat hasil posting" }).click();
     await expect(main.getByRole("status").filter({ hasText: "Terposting PP/2610/0031" })).toContainText("Hasil posting sebelumnya dicatat", NAV);
-    expect(m.command).toHaveLength(2); // kiriman kedua dijawab 409 posted oleh server — bukan purchase-payment kedua
+    // Tinjauan tahap 3: "Catat hasil posting" tidak memanggil kiriman sama sekali — hanya membaca percobaan terposting (attempts) lalu mencatat.
+    expect(m.command).toHaveLength(1);
     expect(m.update.at(-1)).toMatchObject({ accurate_post_status: "posted", accurate_purchase_payment_number: "PP/2610/0031" });
     await expect(detail.getByRole("button", { name: "Transfer & posting…" })).toBeDisabled(NAV);
 });
@@ -752,4 +771,71 @@ test("Kembalikan ke Pembayaran lewat dialog: tolakan 409 (BL-49) tampil di dialo
     expect(m.update).toHaveLength(2);
     expect(m.update[1]).toEqual({ principle: "PRINCIPLE A", tipe_pengajuan: "LPB", submission_id: "", draft_id: "DRAFT-0418", date: HARI_INI, status_pembayaran: "Ajukan Ulang" });
     expect(m.command).toHaveLength(0);
+});
+
+// ── Tahap 3 (owner 10 Des 2026): pelunasan otomatis di Accurate lengkap dengan potongan ─────────────────────────────────────────────
+const TAHAP3 = () => [pengajuan("DRAFT-0500", "PRINCIPLE A", [], {
+    payment_method: "Bank Panin", vendor_accurate: "V-0012", total_nilai: 13_999_500,
+    mapping: { principle: "PRINCIPLE A", vendorNo: "", vendorName: "", bankNo: "", bankName: "" },
+    invoice_concat: "INV-PA-1, INV-PA-2",
+    detail_invoices: [
+        { record_id: "R1", invoiceNo: "LPB/2612/PA0001", invoicePrincipal: "INV-PA-1", paymentAmount: 9_000_000, potongan: 1_000_000, jenisPotongan: "klaim", catatan: "Klaim display Nov" },
+        { record_id: "R2", invoiceNo: "LPB/2612/PA0002", invoicePrincipal: "INV-PA-2", paymentAmount: 4_999_500 },
+    ],
+}), pengajuan("DRAFT-0501", "PRINCIPLE C", [["INV-CBD-9", 2_000_000]], { tipe_pengajuan: "CBD", payment_method: "Non Panin" })];
+
+test("Tahap 3: rencana pelunasan — pemasok dari Accurate, rekening Panin bawaan rute SPPD, potongan klaim + selisih pembulatan masuk detailDiscount; faktur lunas penuh", async ({ page }) => {
+    const m = await siapkan(page, { rows: TAHAP3, rekeningTambahan: [{ no: "110109", name: "Bank Panin Dubai No.Acc 0000000000" }] });
+    m.sisa["LPB/2612/PA0002"] = 5_000_000; // invoice principal 500 rupiah lebih kecil dari faktur Accurate
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const { detail } = await bukaPengajuan(page, "DRAFT-0500");
+    await expect(detail.getByLabel("Pemasok")).toHaveValue("V-0012", NAV);
+    await expect(detail.getByLabel("Rekening bank")).toHaveValue("110109", NAV);
+    await expect(detail.getByText("Invoice INV-PA-1")).toBeVisible();
+    await expect(detail.getByText("potongan Rp 1.000.000 · klaim principal")).toBeVisible();
+    await detail.getByLabel("Bukti transfer").setInputFiles(PDF);
+    await detail.getByRole("button", { name: "Transfer & posting…" }).click();
+    const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
+    await expect(dlg).toContainText("2 faktur lunas penuh · potongan Rp 1.000.000 · selisih pembulatan Rp 500 (600136)", NAV);
+    const per = dlg.getByRole("list", { name: "Potongan per faktur" });
+    await expect(per).toContainText("LPB/2612/PA0001 · sisa Rp 10.000.000 = bayar Rp 9.000.000 + potongan Rp 1.000.000 (110507)");
+    await expect(per).toContainText("LPB/2612/PA0002 · sisa Rp 5.000.000 = bayar Rp 4.999.500 + pembulatan Rp 500 (600136)");
+    await page.screenshot({ path: "test-results/fiori-finance-tahap3-rencana.png" });
+    await dlg.getByRole("button", { name: "Posting Rp 13.999.500" }).click();
+    await expect(page.locator("main").getByRole("status").filter({ hasText: "Terposting PP/2610/0031" })).toBeVisible(NAV);
+    expect(m.command).toHaveLength(1);
+    const kirim = m.command[0].payload[0];
+    expect(kirim).toMatchObject({ bankNo: "110109", vendorNo: "V-0012", chequeAmount: 13_999_500, detailInvoice: [
+        { invoiceNo: "LPB/2612/PA0001", paymentAmount: 10_000_000, detailDiscount: [{ accountNo: "110507", amount: 1_000_000, discountNotes: "Klaim display Nov" }] },
+        { invoiceNo: "LPB/2612/PA0002", paymentAmount: 5_000_000, detailDiscount: [{ accountNo: "600136", amount: 500, discountNotes: "Selisih Pembulatan" }] },
+    ] });
+    expect(String(kirim.description)).toMatch(/^PRINCIPLE A \(INV INV-PA-1, INV-PA-2\) \| POT\. \(Rp 1\.000\.000\) \| SPPD: /);
+    // Tujuan ikut tersimpan (langkah 1) dengan pemasok Accurate + rekening Panin.
+    expect(m.mapping[0]).toMatchObject({ principle: "PRINCIPLE A", vendorNo: "V-0012", bankNo: "110109" });
+});
+
+test("Tahap 3: sisa Accurate berubah setelah dialog dibuka = tanpa kiriman; sisa belum terjelaskan = posting nonaktif berlasan; CBD tidak dilunasi otomatis", async ({ page }) => {
+    const m = await siapkan(page, { rows: TAHAP3, rekeningTambahan: [{ no: "110109", name: "Bank Panin Dubai No.Acc 0000000000" }] });
+    const { main, detail } = await bukaPengajuan(page, "DRAFT-0500");
+    await expect(detail.getByLabel("Pemasok")).toHaveValue("V-0012", NAV);
+    await detail.getByLabel("Bukti transfer").setInputFiles(PDF);
+    await detail.getByRole("button", { name: "Transfer & posting…" }).click();
+    const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
+    await expect(dlg).toContainText("2 faktur lunas penuh", NAV);
+    m.sisa["LPB/2612/PA0002"] = 4_999_000; // dibayar sebagian di Accurate oleh orang lain
+    await dlg.getByRole("button", { name: "Posting Rp 13.999.500" }).click();
+    await expect(dlg.getByText(/Bayar \+ potongan LPB\/2612\/PA0002 .* melebihi sisa tagihan di Accurate .* Tidak ada yang dikirim\./)).toBeVisible(NAV);
+    expect(m.command).toHaveLength(0);
+    expect(m.urutan).toEqual([]); // tujuan, bukti, catatan: belum ada yang ditulis
+    await dlg.getByRole("button", { name: "Batal" }).click();
+    // Sisa jauh lebih besar dari bayar tanpa potongan: tidak ditebak sebagai pembulatan.
+    m.sisa["LPB/2612/PA0002"] = 6_000_000;
+    await detail.getByRole("button", { name: "Transfer & posting…" }).click();
+    await expect(dlg.getByText(/kurang Rp 1\.000\.500 belum dijelaskan/)).toBeVisible(NAV);
+    await expect(dlg.getByRole("button", { name: "Posting Rp 13.999.500" })).toBeDisabled();
+    await dlg.getByRole("button", { name: "Batal" }).click();
+    // CBD: tidak punya Faktur Pembelian untuk dilunasi.
+    await main.getByRole("list", { name: "Daftar pengajuan" }).getByRole("button", { name: /DRAFT-0501/ }).click();
+    await expect(detail.getByText("CBD tidak punya Faktur Pembelian di Accurate; pelunasannya dicatat manual di Accurate.")).toBeVisible(NAV);
+    await expect(detail.getByRole("button", { name: "Transfer & posting…" })).toBeDisabled();
 });

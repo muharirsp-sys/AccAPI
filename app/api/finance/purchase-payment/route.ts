@@ -17,12 +17,30 @@ import { db } from "@/lib/db";
 import { requirePermission } from "@/lib/rbac/resolve";
 import { getAccurateSession } from "@/lib/accurate-session";
 import { isAllowedAccurateHost } from "@/lib/api-security";
-import { forwardAccurate } from "@/lib/accurate-forward";
+import { bacaAccurate, forwardAccurate } from "@/lib/accurate-forward";
 import {
-    normalizePurchasePaymentPayload, PURCHASE_PAYMENT_OPERATION, purchasePaymentSubject, runGuardedWrite,
+    attemptStatus, latestAttemptsBySubject, normalizePurchasePaymentPayload, periksaTerhadapSisa, PURCHASE_PAYMENT_OPERATION, purchasePaymentSubject, runGuardedWrite,
 } from "@/lib/accurate-write-attempt";
 
 const ENDPOINT = "/api/purchase-payment/bulk-save.do";
+
+/** Sisa tagihan + pemasok Faktur Pembelian (purchase-invoice/list.do bersaring nomor, 50 per permintaan; baca-saja, sesi Finance). */
+async function bacaSisaFaktur(target: Parameters<typeof bacaAccurate>[0], nomor: string[]) {
+    const baca = bacaAccurate(target);
+    const out: Array<{ number: string; sisa: number; vendorNo: string }> = [];
+    for (let i = 0; i < nomor.length; i += 50) {
+        const payload: Record<string, unknown> = { fields: "id,number,primeOwing,vendor", "sp.pageSize": 100, "filter.number.op": "EQUAL" };
+        nomor.slice(i, i + 50).forEach((n, k) => { payload[`filter.number.val[${k}]`] = n; });
+        const j = await baca("/api/purchase-invoice/list.do", "GET", payload);
+        if (!j?.s || !Array.isArray(j.d)) throw new Error("jawaban list.do tidak sah");
+        for (const x of j.d as Array<Record<string, unknown>>) {
+            const sisa = typeof x.primeOwing === "number" ? x.primeOwing : Number.NaN;
+            if (!Number.isFinite(sisa)) throw new Error(`sisa ${String(x.number)} tak terbaca`);
+            out.push({ number: String(x.number ?? ""), sisa, vendorNo: String((x.vendor as { vendorNo?: unknown } | undefined)?.vendorNo ?? "") });
+        }
+    }
+    return out;
+}
 
 export async function POST(request: Request) {
     // S7-1c (PK-2 owner 12 Okt): posting = finance.update ∧ post_accurate, DAN kunci SELURUH alur dicek SEBELUM Accurate (tinjauan A):
@@ -74,6 +92,30 @@ export async function POST(request: Request) {
         }, { status: 409 });
     }
     const target = { sessionHost: session.sessionHost, sessionId: session.sessionId, accessToken: session.accessToken };
+    // Tahap 3 (tinjauan): sisa tagihan dibaca SERVER sebelum klaim; kiriman yang melebihi sisa / beda pemasok / pembulatan besar
+    // ditolak di sini (pasti tidak terkirim), tidak bergantung pada pemeriksaan peramban. Pengecualian: bila himpunan faktur ini
+    // sudah punya percobaan yang MENAHAN (terposting / tidak pasti / sedang dikirim) — faktur yang sudah terposting tentu "sudah
+    // lunas" — runGuardedWrite di bawah menjawab 409 seperti biasa tanpa mengirim, supaya rekonsiliasi hasil lama tetap jalan.
+    let tolak: { status: number; error: string } | null = null;
+    try {
+        const faktur = await bacaSisaFaktur(target, normalized.item.detailInvoice.map((d) => d.invoiceNo));
+        const salah = periksaTerhadapSisa(normalized.item, faktur);
+        if (salah) tolak = { status: 400, error: `${salah}. Tidak ada yang dikirim ke Accurate.` };
+    } catch (err) {
+        console.error("[finance/purchase-payment] baca sisa faktur gagal:", err);
+        tolak = { status: 503, error: "Sisa tagihan faktur di Accurate tidak terbaca. Tidak ada yang dikirim ke Accurate." };
+    }
+    if (tolak) {
+        let menahan = false;
+        try {
+            const sub = purchasePaymentSubject(payload[0]);
+            const lama = (await latestAttemptsBySubject(db, PURCHASE_PAYMENT_OPERATION, [sub])).get(sub);
+            menahan = Boolean(lama && attemptStatus(lama.state, lama.stale) !== "failed");
+        } catch (err) {
+            console.error("[finance/purchase-payment] baca attempt gagal:", err); // ragu = tolak (tidak ada yang dikirim)
+        }
+        if (!menahan) return NextResponse.json({ code: "sisa_tidak_cocok", error: tolak.error, claimed: false }, { status: tolak.status });
+    }
 
     let result;
     try {

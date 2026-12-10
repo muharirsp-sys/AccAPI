@@ -15,6 +15,7 @@ import { and, desc, eq, getTableColumns, inArray, lt, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { accurateWriteAttempt, accurateWriteAttemptReopen, user } from "@/db/schema";
 import { classifyBulkSaveResponse } from "@/lib/apiFetcher";
+import { AKUN_DISKON_SAH, AKUN_PEMBULATAN, BATAS_PEMBULATAN } from "@/lib/finance-ui";
 
 export const PURCHASE_PAYMENT_OPERATION = "purchase-payment/bulk-save";
 
@@ -37,7 +38,8 @@ export type PurchasePaymentItem = {
     chequeDate: string;
     paymentMethod: string;
     description: string;
-    detailInvoice: { invoiceNo: string; paymentAmount: number }[];
+    /** paymentAmount = yang MELUNASI faktur (bayar + diskon); detailDiscount hanya ke akun AKUN_DISKON_SAH (tahap 3, owner 10 Des 2026). */
+    detailInvoice: { invoiceNo: string; paymentAmount: number; detailDiscount?: { accountNo: string; amount: number; discountNotes: string }[] }[];
 };
 
 const isPositive = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0;
@@ -61,14 +63,37 @@ export function normalizePurchasePaymentPayload(payload: unknown): { item: Purch
     if (typeof p.description !== "string") return { error: "description wajib teks" };
     if (!Array.isArray(p.detailInvoice) || !p.detailInvoice.length) return { error: "detailInvoice wajib diisi" };
     const detailInvoice: PurchasePaymentItem["detailInvoice"] = [];
+    let tunai = 0;
+    const dilihat = new Set<string>();
     for (const raw of p.detailInvoice as Record<string, unknown>[]) {
         const invoiceNo = raw?.invoiceNo;
         if (typeof invoiceNo !== "string" || !invoiceNo.trim() || invoiceNo.trim().toUpperCase() === "BELUM ADA") {
             return { error: "invoiceNo wajib teks, bukan kosong/BELUM ADA" };
         }
+        if (dilihat.has(invoiceNo.trim().toUpperCase())) return { error: `invoiceNo ${invoiceNo.trim()} ganda dalam satu pembayaran` };
+        dilihat.add(invoiceNo.trim().toUpperCase());
         if (!isPositive(raw.paymentAmount)) return { error: `paymentAmount ${invoiceNo} wajib angka > 0` };
-        detailInvoice.push({ invoiceNo: invoiceNo.trim(), paymentAmount: raw.paymentAmount as number });
+        const baris: PurchasePaymentItem["detailInvoice"][number] = { invoiceNo: invoiceNo.trim(), paymentAmount: raw.paymentAmount as number };
+        // Tahap 3: diskon pelunasan (potongan pengajuan + selisih pembulatan) — akun dibatasi di batas kepercayaan, bukan dari peramban.
+        let diskon = 0;
+        if (raw.detailDiscount !== undefined) {
+            if (!Array.isArray(raw.detailDiscount) || raw.detailDiscount.length > 5) return { error: `detailDiscount ${invoiceNo} wajib array ≤ 5` };
+            baris.detailDiscount = [];
+            for (const d of raw.detailDiscount as Record<string, unknown>[]) {
+                if (typeof d?.accountNo !== "string" || !AKUN_DISKON_SAH.includes(d.accountNo)) return { error: `akun diskon ${invoiceNo} hanya ${AKUN_DISKON_SAH.join("/")}` };
+                if (!isPositive(d.amount)) return { error: `diskon ${invoiceNo} wajib angka > 0` };
+                const notes = typeof d.discountNotes === "string" ? d.discountNotes.trim().slice(0, 50) : "";
+                baris.detailDiscount.push({ accountNo: d.accountNo, amount: d.amount as number, discountNotes: notes });
+                diskon += d.amount as number;
+            }
+            if (!baris.detailDiscount.length) delete baris.detailDiscount;
+        }
+        if (!(baris.paymentAmount - diskon > 0)) return { error: `diskon ${invoiceNo} wajib lebih kecil dari paymentAmount` };
+        tunai += baris.paymentAmount - diskon;
+        detailInvoice.push(baris);
     }
+    // Nilai cek = uang yang benar-benar ditransfer = Σ (paymentAmount − diskon); beda > 1 sen = kiriman tidak konsisten.
+    if (Math.abs((p.chequeAmount as number) - tunai) > 0.01) return { error: `chequeAmount ${p.chequeAmount} ≠ Σ(paymentAmount − diskon) ${Math.round(tunai * 100) / 100}` };
     return {
         item: {
             bankNo: (p.bankNo as string).trim(),
@@ -81,6 +106,27 @@ export function normalizePurchasePaymentPayload(payload: unknown): { item: Purch
             detailInvoice,
         },
     };
+}
+
+/**
+ * Tahap 3 (tinjauan): kiriman dibandingkan dengan SISA TAGIHAN yang dibaca server sendiri dari Accurate (bukan angka peramban):
+ * tiap faktur ada, milik pemasok kiriman, paymentAmount (yang dilunasi) ≤ sisa, dan selisih pembulatan ≤ BATAS_PEMBULATAN.
+ * undefined = sah. ponytail: potongan 110507/710005 dibatasi peramban (rencana = potongan pengajuan) dan oleh paymentAmount ≤ sisa;
+ * pencocokan dengan potongan pengajuan di server menunggu jalur Next → FastAPI untuk data pengajuan.
+ */
+export function periksaTerhadapSisa(item: PurchasePaymentItem, faktur: Array<{ number: string; sisa: number; vendorNo: string }>): string | undefined {
+    const peta = new Map(faktur.map((f) => [f.number.trim().toUpperCase(), f]));
+    for (const d of item.detailInvoice) {
+        const no = d.invoiceNo.trim();
+        const f = peta.get(no.toUpperCase());
+        if (!f) return `Faktur ${no} tidak ditemukan di Accurate`;
+        if (f.vendorNo !== item.vendorNo) return `Faktur ${no} milik pemasok ${f.vendorNo || "(tak terbaca)"}, bukan ${item.vendorNo}`;
+        if (!(f.sisa > 0.5)) return `Faktur ${no} sudah lunas di Accurate`;
+        if (d.paymentAmount > f.sisa + 0.01) return `Pelunasan ${no} (${d.paymentAmount}) melebihi sisa tagihan di Accurate (${f.sisa})`;
+        const bulat = (d.detailDiscount ?? []).filter((x) => x.accountNo === AKUN_PEMBULATAN.no).reduce((a, x) => a + x.amount, 0);
+        if (bulat > BATAS_PEMBULATAN) return `Selisih pembulatan ${no} melebihi Rp ${BATAS_PEMBULATAN.toLocaleString("id-ID")}`;
+    }
+    return undefined;
 }
 
 /**

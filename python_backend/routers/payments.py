@@ -683,6 +683,10 @@ def _tanggal_sah(v: str) -> bool:
     return pd.Timestamp("2020-01-01") <= tgl <= (wita_now() + pd.Timedelta(days=1)).normalize()
 
 
+# Tahap 3: jenis potongan -> akun diskon pelunasan Accurate (cermin lib/finance-ui.ts AKUN_POTONGAN).
+JENIS_POTONGAN = {"klaim": "110507", "pembelian": "710005"}
+
+
 def _waktu_wita() -> str:
     return wita_now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -1052,7 +1056,11 @@ async def payments_cart_submit(request: Request):
             return JSONResponse(status_code=400, content={"ok": False, "error": f"Jenis pembayaran wajib diisi untuk {pr or group_key}."})
         if potongan < 0:
             return JSONResponse(status_code=400, content={"ok": False, "error": f"Potongan tidak boleh minus untuk {pr or group_key}."})
-        item_input_map[group_key] = {"jenis_pembayaran": jenis, "keterangan": ket, "potongan": potongan}
+        # Tahap 3 (owner 10 Des 2026): potongan LPB menjadi diskon pelunasan Accurate berakun — jenisnya wajib dipilih saat diajukan.
+        jenis_potongan = s(it.get("jenis_potongan", "")).lower() if potongan > 0 else ""
+        if potongan > 0 and group_key.endswith("||LPB") and jenis != "VA" and jenis_potongan not in JENIS_POTONGAN:  # VA: potongan ditolak sendiri
+            return JSONResponse(status_code=400, content={"ok": False, "error": f"Jenis potongan {pr or group_key} wajib dipilih (klaim principal / potongan pembelian)."})
+        item_input_map[group_key] = {"jenis_pembayaran": jenis, "keterangan": ket, "potongan": potongan, "jenis_potongan": jenis_potongan}
     # No. VA per rekaman (jenis VA): diisi di keranjang, disimpan ke rekaman saat diajukan.
     va_input: Dict[str, str] = {}
     raw_va = payload.get("nomor_va", {})
@@ -1263,6 +1271,7 @@ async def payments_cart_submit(request: Request):
                 db["lpb"][key]["keterangan"] = cart_info.get("keterangan", "")
                 db["lpb"][key]["potongan"] = float(potongan_alloc_by_lpb.get(key, 0.0) or 0.0)
                 db["lpb"][key]["nilai_pembayaran"] = float(payment_alloc_by_lpb.get(key, 0.0) or 0.0)
+                db["lpb"][key]["jenis_potongan"] = cart_info.get("jenis_potongan", "") if db["lpb"][key]["potongan"] > 0 else ""
                 if va_input.get(key) and va_of.get(key) == va_input[key]:  # hanya kelompok berjenis VA
                     db["lpb"][key]["nomor_va"] = va_input[key]
                 if sppd_no:
