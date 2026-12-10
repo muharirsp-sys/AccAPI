@@ -35,11 +35,71 @@ const nama = (r: Rekaman) => r.no_lpb || r.record_id;
 const rp = (n: number) => `${n < 0 ? "−" : ""}Rp ${Math.abs(Math.round(n)).toLocaleString("id-ID")}`;
 const daftar = (xs: string[], maks = 3) => xs.slice(0, maks).join(", ") + (xs.length > maks ? `, +${xs.length - maks} lainnya` : "");
 
+const nilaiWin = (r: Rekaman) => { const w = typeof r.nilai_win === "number" ? r.nilai_win : angka(r.nilai_win_display ?? r.nilai_win); return w > 0 ? w : 0; };
+const nilaiInv = (r: Rekaman) => { const v = angka(r.nilai_invoice); return v > 0 ? v : 0; };
+
 /** Nilai WIN − nilai invoice (sama dengan kolom Selisih WIN); undefined bila WIN belum ada (bukan selisih 100%). */
 export function selisihWin(r: Rekaman): number | undefined {
-    const win = typeof r.nilai_win === "number" ? r.nilai_win : angka(r.nilai_win_display ?? r.nilai_win);
-    const inv = angka(r.nilai_invoice);
+    const win = nilaiWin(r);
+    const inv = nilaiInv(r);
     return win > 0 && inv > 0 ? win - inv : undefined;
+}
+
+/** Nilai invoice cocok dengan WIN-nya sendiri: beda ≤ SELISIH_MIN atau ≤ 0,5% (pembulatan/harga, bukan tagihan lain). */
+const cocok = (a: number, b: number) => a > 0 && b > 0 && Math.abs(a - b) <= Math.max(SELISIH_MIN, b * 0.005);
+const STATUS_BUKA = ["draf", "siap", "ulang"];
+
+/**
+ * Invoice principal yang sama di ≥ 2 rekaman (owner 10 Des 2026: 24 dari 29 peringatan lama adalah alarm palsu). Tidak diributkan:
+ * teks tanpa angka ("BELUM ADA", "BARANG TAD", "SUBDIST" = bukan nomor invoice), dan satu invoice untuk beberapa LPB yang nilai
+ * invoicenya masing-masing cocok dengan WIN-nya sendiri (pengiriman bertahap; tiap LPB = faktur Accurate sendiri). Yang tersisa diberi
+ * sebab spesifik: WIN sama persis (kemungkinan faktur ganda di Accurate; merah bila kembarannya sudah lunas/dibayar), nilai invoice =
+ * total beberapa LPB, atau nilai invoice jauh dari WIN-nya; WIN belum ada = pesan umum.
+ */
+function saranKembar(k: string, rs: Rekaman[]): Saran | null {
+    const inv = t(rs[0].invoice_no || rs[0].nomor_dokumen);
+    const pr = t(rs[0].principle);
+    if (rs.length < 2 || !/\d/.test(inv) || !rs.some((r) => STATUS_BUKA.includes(statusRekaman(r)))) return null;
+    const sorot = (xs: Rekaman[], label: string): Aksi => ({ jenis: "sorot", ids: xs.map((r) => r.record_id), label });
+    // 1) WIN sama persis di dua faktur Accurate berbeda = penerimaan yang sama terinput dua kali (bayar dobel).
+    for (const r of rs) {
+        const kembaran = rs.filter((x) => nilaiWin(r) > 0 && Math.abs(nilaiWin(x) - nilaiWin(r)) <= 1);
+        if (kembaran.length < 2) continue;
+        const dibayar = kembaran.find((x) => ["lunas", "transfer"].includes(statusRekaman(x)));
+        return {
+            id: `kembar:${k}`, tingkat: dibayar ? "blokir" : "periksa",
+            judul: `Invoice ${inv} ${pr}: ${kembaran.length} LPB bernilai WIN sama persis (${rp(nilaiWin(r))}).`,
+            isi: `${daftar(kembaran.map(nama))}${dibayar ? `; ${nama(dibayar)} sudah ${statusRekaman(dibayar) === "lunas" ? "lunas di Accurate" : "dibayar"}` : ""}. Kemungkinan faktur ganda di Accurate (penerimaan terinput dua kali). Cek dokumen fisik sebelum diajukan; bila ganda, hapus faktur kembarnya di Accurate lalu hapus rekamannya di sini.`,
+            aksi: sorot(kembaran, `Tampilkan ${kembaran.length} rekaman`),
+        };
+    }
+    // 2) Tiap LPB bernilai sesuai WIN-nya sendiri = satu invoice dipecah ke beberapa LPB (wajar).
+    if (rs.every((r) => cocok(nilaiInv(r), nilaiWin(r)))) return null;
+    // 3) Rekaman terbuka yang nilai invoicenya tidak cocok dengan WIN-nya sendiri (WIN diketahui).
+    const salah = rs.find((r) => STATUS_BUKA.includes(statusRekaman(r)) && nilaiWin(r) > 0 && nilaiInv(r) > 0 && !cocok(nilaiInv(r), nilaiWin(r)));
+    if (salah) {
+        const lain = rs.filter((r) => r !== salah);
+        const total = rs.reduce((a, r) => a + nilaiWin(r), 0);
+        const buka: Aksi = { jenis: "buka", id: salah.record_id, label: `Buka ${nama(salah)}` };
+        if (rs.every((r) => nilaiWin(r) > 0) && cocok(nilaiInv(salah), total)) {
+            return {
+                id: `kembar:${k}`, tingkat: "periksa", judul: `Nilai invoice ${nama(salah)} = total invoice ${inv} untuk ${rs.length} LPB.`,
+                isi: `Terisi ${rp(nilaiInv(salah))} padahal WIN LPB ini ${rp(nilaiWin(salah))}; ${rp(nilaiInv(salah) - nilaiWin(salah))} adalah bagian ${daftar(lain.map(nama))}. Isi nilai bagian LPB ini saja supaya tidak lebih bayar.`,
+                aksi: buka,
+            };
+        }
+        return {
+            id: `kembar:${k}`, tingkat: "periksa", judul: `Nilai invoice ${nama(salah)} jauh dari WIN-nya (invoice ${inv} ${pr}).`,
+            isi: `Nilai invoice ${rp(nilaiInv(salah))} vs WIN ${rp(nilaiWin(salah))}; invoice ${inv} juga dipakai ${daftar(lain.map(nama))}. Cek nomor atau nilai invoicenya.`,
+            aksi: buka,
+        };
+    }
+    // 4) WIN belum diketahui: pesan umum lama.
+    return {
+        id: `kembar:${k}`, tingkat: "periksa", judul: `Invoice ${inv} ${pr} tercatat ${rs.length}×.`,
+        isi: `${daftar(rs.map(nama))}. Pastikan bukan tagihan yang sama sebelum diajukan; bila kembar, hapus salah satunya supaya tidak dibayar dua kali.`,
+        aksi: sorot(rs, `Tampilkan ${rs.length} rekaman`),
+    };
 }
 
 // ── Rekaman pembayaran ──
@@ -59,13 +119,8 @@ export function saranRekaman(rows: Rekaman[], dipilih: ReadonlySet<string> = new
         kembar.set(k, [...(kembar.get(k) ?? []), r]);
     }
     for (const [k, rs] of kembar) {
-        const terbuka = rs.filter((r) => ["draf", "siap", "ulang"].includes(statusRekaman(r)));
-        if (rs.length < 2 || terbuka.length === 0) continue;
-        out.push({
-            id: `kembar:${k}`, tingkat: "periksa", judul: `Invoice ${t(rs[0].invoice_no || rs[0].nomor_dokumen)} ${t(rs[0].principle)} tercatat ${rs.length}×.`,
-            isi: `${daftar(rs.map(nama))}. Pastikan bukan tagihan yang sama sebelum diajukan; bila kembar, hapus salah satunya supaya tidak dibayar dua kali.`,
-            aksi: { jenis: "sorot", ids: rs.map((r) => r.record_id), label: `Tampilkan ${rs.length} rekaman` },
-        });
+        const saran = saranKembar(k, rs);
+        if (saran) out.push(saran);
     }
 
     const beda = siap.filter((r) => Math.abs(selisihWin(r) ?? 0) >= SELISIH_MIN);
