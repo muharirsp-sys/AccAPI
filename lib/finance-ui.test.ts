@@ -2,7 +2,7 @@
  * penyaring catatan lama. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LABEL_POSTING, alasanFaktur, bedaPengajuan, potongKelompok, alasanTidakAda, catatanPosting, izinFinance, kodeTampil, kunciBaris, lepasKunciLokal, saringCatatan, statusPosting, statusTransfer, tandaSelesai, type AttemptFinance } from "./finance-ui.ts";
+import { AKUN_DISKON_SAH, LABEL_POSTING, alasanFaktur, bedaPengajuan, potongKelompok, alasanTidakAda, catatanPosting, izinFinance, kodeTampil, kunciBaris, lepasKunciLokal, saringCatatan, rencanaPelunasan, ruteBankPanin, statusPosting, statusTransfer, tandaSelesai, type AttemptFinance } from "./finance-ui.ts";
 
 const attempt = (over: Partial<AttemptFinance>): AttemptFinance => ({
     attemptId: "a1", state: "unknown", status: "unknown", stale: false, accurateNumber: "", actorName: "Finance A", clientRef: "K1", targetDbId: "DB-1",
@@ -210,4 +210,49 @@ test("Putaran 2 B-4: kunci lokal lepas hanya bila muat ulang menunjukkan status 
     assert.equal(lepasKunciLokal(selesai, st("gagal"), tanda), true, "diselesaikan orang lain sebagai tidak ada");
     assert.equal(lepasKunciLokal(selesai, st("gagal"), tandaSelesai(selesai)), false, "penyelesaian LAMA (sudah ada saat dikunci) bukan bukti");
     assert.equal(lepasKunciLokal(selesai, st("tidak_pasti"), tanda), false, "masih tidak pasti");
+});
+
+test("tahap 3: rencana pelunasan = faktur lunas penuh (bayar + potongan berakun + selisih pembulatan), nilai cek = uang transfer", () => {
+    // Pola Accurate nyata (nilai rekaan): sisa 6 desimal, transfer bulat sen -> sisanya diskon 600136 berdesimal sama.
+    const r = rencanaPelunasan([{ invoiceNo: "LPB/2610/UJI0063", paymentAmount: 12_345_641.88 }], [{ number: "lpb/2610/uji0063", sisa: 12_345_678.626724, vendorNo: "S-UJI" }]);
+    assert.ok(r.ok);
+    assert.equal(r.vendorNo, "S-UJI");
+    assert.equal(r.chequeAmount, 12_345_641.88);
+    assert.deepEqual(r.detailInvoice, [{ invoiceNo: "LPB/2610/UJI0063", paymentAmount: 12_345_678.626724, detailDiscount: [{ accountNo: "600136", amount: 36.746724, discountNotes: "Selisih Pembulatan" }] }]);
+    // Potongan klaim (akun 110507, catatan dari keterangan) + faktur kedua tanpa selisih: tanpa detailDiscount sama sekali.
+    const k = rencanaPelunasan([
+        { invoiceNo: "LPB/A1", paymentAmount: 9_000_000, potongan: 1_000_000, jenisPotongan: "klaim", catatan: "Klaim display Okt" },
+        { invoiceNo: "LPB/A2", paymentAmount: 500_000 },
+    ], [{ number: "LPB/A1", sisa: 10_000_000, vendorNo: "S-X" }, { number: "LPB/A2", sisa: 500_000, vendorNo: "S-X" }]);
+    assert.ok(k.ok);
+    assert.equal(k.chequeAmount, 9_500_000);
+    assert.deepEqual(k.detailInvoice, [
+        { invoiceNo: "LPB/A1", paymentAmount: 10_000_000, detailDiscount: [{ accountNo: "110507", amount: 1_000_000, discountNotes: "Klaim display Okt" }] },
+        { invoiceNo: "LPB/A2", paymentAmount: 500_000 },
+    ]);
+    const pembelian = rencanaPelunasan([{ invoiceNo: "B", paymentAmount: 90, potongan: 10, jenisPotongan: "pembelian" }], [{ number: "B", sisa: 100, vendorNo: "S" }]);
+    assert.ok(pembelian.ok && pembelian.detailInvoice[0].detailDiscount?.[0].accountNo === "710005");
+    // Lebih bayar ≤ 1 sen: bayar disesuaikan ke sisa (sisa Accurate 6 desimal).
+    const lebih = rencanaPelunasan([{ invoiceNo: "C", paymentAmount: 1_000_001 }], [{ number: "C", sisa: 1_000_000.998, vendorNo: "S" }]);
+    assert.ok(lebih.ok && lebih.detailInvoice[0].paymentAmount === 1_000_000.998 && !lebih.detailInvoice[0].detailDiscount && lebih.chequeAmount === 1_000_001);
+});
+
+test("tahap 3: rencana pelunasan DITOLAK (tidak ada yang dikirim) bila tidak bisa dibuktikan lunas dengan benar", () => {
+    const acc = (number: string, sisa: number, vendorNo = "S") => ({ number, sisa, vendorNo });
+    const alasan = (f: Parameters<typeof rencanaPelunasan>[0], a: Parameters<typeof rencanaPelunasan>[1]) => { const r = rencanaPelunasan(f, a); return r.ok ? "" : r.alasan; };
+    assert.match(alasan([{ invoiceNo: "X", paymentAmount: 1 }], []), /tidak ditemukan di Accurate/);
+    assert.match(alasan([{ invoiceNo: "X", paymentAmount: 1 }], [acc("X", 0)]), /sudah lunas/);
+    assert.match(alasan([{ invoiceNo: "X", paymentAmount: 101 }], [acc("X", 100)]), /melebihi sisa tagihan/);
+    assert.match(alasan([{ invoiceNo: "X", paymentAmount: 90_000 }], [acc("X", 100_000)]), /kurang Rp 10\.000 belum dijelaskan/);
+    assert.match(alasan([{ invoiceNo: "X", paymentAmount: 90, potongan: 10 }], [acc("X", 100)]), /Jenis potongan X belum diisi/);
+    assert.match(alasan([{ invoiceNo: "X", paymentAmount: 90, potongan: 10, jenisPotongan: "lainnya" }], [acc("X", 100)]), /Jenis potongan/);
+    assert.match(alasan([{ invoiceNo: "X", paymentAmount: 1 }, { invoiceNo: "Y", paymentAmount: 1 }], [acc("X", 1, "S-A"), acc("Y", 1, "S-B")]), /2 pemasok Accurate berbeda/);
+    assert.match(alasan([{ invoiceNo: "X", paymentAmount: 0 }], [acc("X", 1)]), /Nilai bayar X kosong/);
+    // Tinjauan: faktur sama dua kali = dua pelunasan penuh; jenis potongan aneh (kunci prototipe) bukan akun.
+    assert.match(alasan([{ invoiceNo: "X", paymentAmount: 1 }, { invoiceNo: "x ", paymentAmount: 1 }], [acc("X", 1)]), /muncul dua kali/);
+    assert.match(alasan([{ invoiceNo: "X", paymentAmount: 90, potongan: 10, jenisPotongan: "constructor" }], [acc("X", 100)]), /Jenis potongan/);
+    assert.equal(ruteBankPanin("Bank Panin"), true);
+    assert.equal(ruteBankPanin("BANK_PANIN"), true);
+    assert.equal(ruteBankPanin("Non Panin"), false);
+    assert.deepEqual(AKUN_DISKON_SAH, ["110507", "710005", "600136"]);
 });

@@ -129,12 +129,20 @@ def payments_finance_data(request: Request):
             inv_no = s(r.get("no_lpb", ""))
         if inv_no:
             g["invoice_list"].append(inv_no)
+        # Tahap 3 (owner 10 Des 2026): yang dilunasi di Accurate = Faktur Pembelian bernomor LPB (bukan No. invoice principal).
+        no_faktur = (s(r.get("no_lpb", "")) or s(rec_key)) if tipe_pengajuan == "LPB" else inv_no
         g["detail_invoices"].append({
             "record_id": s(rec_key),
-            "invoiceNo": inv_no,
+            "invoiceNo": no_faktur,
+            "invoicePrincipal": inv_no,
             "paymentAmount": amount,
             "paymentAmountDisplay": format_idr(amount),
+            "potongan": potongan,
+            "jenisPotongan": s(r.get("jenis_potongan", "")),
+            "catatan": s(r.get("keterangan", "")),
         })
+        vendor_acc = s(r.get("accurate_vendor_no", ""))
+        g.setdefault("vendor_accurate", set()).add(vendor_acc)
         if not g["jenis_pembayaran"]:
             g["jenis_pembayaran"] = s(r.get("jenis_pembayaran", ""))
         if not g["keterangan"]:
@@ -209,6 +217,8 @@ def payments_finance_data(request: Request):
             "total_potongan_display": format_idr(g["total_potongan"]),
             "invoice_concat": ", ".join(g.get("invoice_list", [])),
             "detail_invoices": g.get("detail_invoices", []),
+            # Pemasok Faktur Pembelian di Accurate (satu-satunya, dari sinkron); "" bila belum tersinkron / campur.
+            "vendor_accurate": next(iter(g["vendor_accurate"])) if len(g.get("vendor_accurate") or ()) == 1 else "",
             "jenis_pembayaran": g.get("jenis_pembayaran", ""),
             "keterangan": g.get("keterangan", ""),
             "sppd_no": g.get("sppd_no", ""),

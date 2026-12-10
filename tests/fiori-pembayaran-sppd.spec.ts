@@ -239,9 +239,10 @@ test("Keranjang: pendamping 1-klik (hari ini, potongan), TRF tanpa rekening dibl
     await expect(pendamping.getByText("Tanggal bayar sudah lewat", { exact: false })).toHaveCount(0);
     await expect(pendamping.getByText("PRINCIPLE A: potongan Rp 0 padahal nilai WIN lebih kecil Rp 900.000 dari invoice.")).toBeVisible();
     await pendamping.getByRole("button", { name: "Isi potongan Rp 900.000" }).click();
-    await expect(main.getByLabel("Potongan PRINCIPLE A")).toHaveValue("900000");
+    await expect(main.getByLabel("Potongan PRINCIPLE A", { exact: true })).toHaveValue("900000");
 
     await main.getByLabel("Jenis pembayaran PRINCIPLE A").selectOption("TRF");
+    await main.getByLabel("Jenis potongan PRINCIPLE A").selectOption("pembelian");
     await main.getByLabel("Jenis pembayaran PRINCIPLE K").selectOption("TRF");
     await expect(pendamping.getByText("PRINCIPLE K: nomor rekening kosong di master, jenis TRF.")).toBeVisible();
     await expect(pendamping.getByRole("link", { name: "Buka data rekening" })).toHaveAttribute("href", "/payments/sppd#rekening");
@@ -275,7 +276,7 @@ test("Keranjang: pendamping 1-klik (hari ini, potongan), TRF tanpa rekening dibl
     await dlg.getByRole("button", { name: "Ajukan ke Finance" }).click();
     await expect(main.getByText("Pengajuan c41e0d27 dibuat.")).toBeVisible();
     expect(kirim.find((k) => k.path === "/payments/cart/submit")?.body).toMatchObject({ target_payment_date: hariIni(), items: [
-        { group_key: "PRINCIPLE A||LPB", jenis_pembayaran: "TRF", potongan: 900000, nilai_pembayaran: 30450000 },
+        { group_key: "PRINCIPLE A||LPB", jenis_pembayaran: "TRF", potongan: 900000, nilai_pembayaran: 30450000, jenis_potongan: "pembelian" },
         { group_key: "PRINCIPLE K||LPB", jenis_pembayaran: "DF", potongan: 0, nilai_pembayaran: 5000000 },
     ] });
     await expect(main.getByRole("link", { name: "Unduh Word SPPD (A4)" })).toHaveAttribute("href", "http://localhost:8000/payments/files/sppd_c41e0d27.docx");

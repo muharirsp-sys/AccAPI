@@ -134,6 +134,7 @@ test("Keranjang: sesudah Ajukan, nilai bayar dibaca ulang dari server dan beda d
     const main = page.locator("main");
     await main.getByLabel("Jenis pembayaran PRINCIPLE A").selectOption("TRF", NAV);
     await main.getByLabel("Potongan PRINCIPLE A").fill("900.000");
+    await main.getByLabel("Jenis potongan PRINCIPLE A").selectOption("klaim");
     await main.getByRole("button", { name: "Ajukan ke Finance…" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Ajukan ke Finance" }).click();
     await expect(main.getByText("Pengajuan c41e0d27 dibuat.")).toBeVisible();

@@ -23,8 +23,11 @@ function enkripsi(value: string) {
 /**
  * Jalankan POST sebagai user berizin `keys` dengan sesi Accurate di database `dbId`. `klaim` = berapa kali klaim attempt dicoba.
  * `reopened` = subjek sudah dibuka ulang (ADR-004): INSERT klaim tidak menyisipkan apa pun, generasi terkini 1.
+ * Tahap 3: satu-satunya jaringan yang boleh = GET purchase-invoice/list.do (sisa tagihan, `sisa` per nomor; `bacaGagal` = 500);
+ * `attempt` = percobaan terbaru subjek (state) untuk latestAttemptsBySubject. Kiriman bulk-save tetap dihitung `jaringan` dan dilarang.
  */
-async function kirim(keys: string[], dbId: string, body: Record<string, unknown>, opsi: { reopened?: boolean } = {}) {
+async function kirim(keys: string[], dbId: string, body: Record<string, unknown>,
+    opsi: { reopened?: boolean; sisa?: Record<string, number>; bacaGagal?: boolean; attempt?: string } = {}) {
     const saved = [
         [auth.api, "getSession", Object.getOwnPropertyDescriptor(auth.api, "getSession")],
         [db, "select", Object.getOwnPropertyDescriptor(db, "select")],
@@ -36,25 +39,38 @@ async function kirim(keys: string[], dbId: string, body: Record<string, unknown>
     process.env.ACCURATE_TOKEN_ENCRYPTION_KEY = KUNCI;
     let klaim = 0;
     let jaringan = 0;
+    let baca = 0;
     const perms = keys.map((key) => ({ groupId: "g1", key }));
     const sesi = { userId: "u-fin", accessToken: enkripsi("tok"), sessionHost: "https://zeus.accurate.id", sessionId: enkripsi("sid"),
         databaseId: dbId, databaseAlias: `PT CONTOH ${dbId}`, createdAt: new Date(), updatedAt: new Date() };
     Object.defineProperty(auth.api, "getSession", { configurable: true, value: async () => ({ user: { id: "u-fin", role: "staff" }, session: { id: "s1" } }) });
     // getUserPermissions = select().from().leftJoin().where(); getAccurateSession = select().from().where().limit(1).
     // currentGeneration (lib/accurate-write-attempt) = select().from().where() yang di-await langsung → [{ g }].
-    Object.defineProperty(db, "select", { configurable: true, value: () => ({ from: () => ({ leftJoin: () => ({ where: async () => perms }),
+    // latestAttemptsBySubject = select().from().leftJoin().where().orderBy() -> baris attempt.
+    const attemptRows = opsi.attempt ? [{ subjectKey: "LPB-A/0918", state: opsi.attempt, stale: false }] : [];
+    Object.defineProperty(db, "select", { configurable: true, value: () => ({ from: () => ({ leftJoin: () => ({ where: () => Object.assign(Promise.resolve(perms), { orderBy: async () => attemptRows }) }),
         where: () => Object.assign(Promise.resolve([{ g: opsi.reopened ? 1 : 0 }]), { limit: async () => [sesi] }) }) }) });
     Object.defineProperty(db, "execute", { configurable: true, value: async () => {
         klaim += 1;
         if (opsi.reopened) return { rows: [] };
         throw new Error("uji: klaim attempt dihentikan di sini");
     } });
-    Object.defineProperty(globalThis, "fetch", { configurable: true, value: () => { jaringan += 1; throw new Error("TIDAK BOLEH ke jaringan"); } });
+    Object.defineProperty(globalThis, "fetch", { configurable: true, value: async (url: unknown) => {
+        if (String(url).includes("/api/purchase-invoice/list.do")) {
+            baca += 1;
+            if (opsi.bacaGagal) return new Response("galat", { status: 500 });
+            const sisa = opsi.sisa ?? { "LPB-A/0918": 1000 };
+            const d = Object.entries(sisa).map(([number, primeOwing]) => ({ number, primeOwing, vendor: { vendorNo: "V-0012" } }));
+            return new Response(JSON.stringify({ s: true, d }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        jaringan += 1;
+        throw new Error("TIDAK BOLEH ke jaringan");
+    } });
     try {
         const res = await postPurchasePayment(new NextRequest("http://app.test/api/finance/purchase-payment", {
             method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
         }));
-        return { status: res.status, body: await res.json() as Record<string, unknown>, klaim, jaringan };
+        return { status: res.status, body: await res.json() as Record<string, unknown>, klaim, jaringan, baca };
     } finally {
         for (const [obj, k, d] of saved) {
             if (d) Object.defineProperty(obj, k, d);
@@ -110,6 +126,23 @@ test("A-1: kontrol positif — database sama (angka vs teks) lolos ke klaim atte
     assert.equal(r.klaim, 1, "database sama harus sampai klaim");
     assert.equal(r.status, 503); // klaim dihentikan uji = galat sebelum kirim
     assert.equal(r.body.claimed, false);
+});
+
+test("Tahap 3 (tinjauan): sisa tagihan dibaca SERVER sebelum klaim — melebihi sisa / sudah lunas / tak terbaca = claimed:false tanpa klaim; attempt yang menahan = biarkan klaim menjawab", async () => {
+    const lebih = await kirim(ALUR, "1001", { ...BODY, expectedDatabaseId: "1001" }, { sisa: { "LPB-A/0918": 999 } });
+    assert.deepEqual([lebih.status, lebih.body.claimed, lebih.body.code, lebih.klaim, lebih.jaringan, lebih.baca], [400, false, "sisa_tidak_cocok", 0, 0, 1]);
+    assert.match(String(lebih.body.error), /melebihi sisa tagihan.*Tidak ada yang dikirim/);
+    const hilang = await kirim(ALUR, "1001", { ...BODY, expectedDatabaseId: "1001" }, { sisa: {} });
+    assert.match(String(hilang.body.error), /tidak ditemukan di Accurate/);
+    assert.equal(hilang.klaim, 0);
+    const gagal = await kirim(ALUR, "1001", { ...BODY, expectedDatabaseId: "1001" }, { bacaGagal: true });
+    assert.deepEqual([gagal.status, gagal.body.claimed, gagal.klaim, gagal.jaringan], [503, false, 0, 0]);
+    // Faktur sudah terposting oleh percobaan sebelumnya ("sudah lunas"): jawaban tetap dari kunci attempt (409 dsb.), bukan 400.
+    const posted = await kirim(ALUR, "1001", { ...BODY, expectedDatabaseId: "1001" }, { sisa: { "LPB-A/0918": 0 }, attempt: "posted" });
+    assert.equal(posted.klaim, 1, "attempt yang menahan: diteruskan ke klaim (yang menolak tanpa kirim)");
+    assert.equal(posted.jaringan, 0);
+    const gagalLama = await kirim(ALUR, "1001", { ...BODY, expectedDatabaseId: "1001" }, { sisa: { "LPB-A/0918": 0 }, attempt: "rejected" });
+    assert.deepEqual([gagalLama.status, gagalLama.klaim], [400, 0], "attempt gagal tidak menahan: sudah lunas = tolak");
 });
 
 test("A-1: tanpa expectedDatabaseId (klien lama / kiriman buatan) -> 400 claimed:false, tanpa klaim", async () => {

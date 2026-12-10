@@ -21,15 +21,15 @@ import {
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { fuzzyMatch } from "@/lib/fuzzySearch";
 import {
-    LABEL_POSTING, alasanFaktur, alasanTidakAda, catatanPosting, izinFinance, kodeTampil, kunciBaris, lepasKunciLokal, saringCatatan, statusPosting, statusTransfer, tandaSelesai,
-    type AttemptFinance, type StatusPosting,
+    AKUN_PEMBULATAN, LABEL_POSTING, alasanFaktur, alasanTidakAda, catatanPosting, izinFinance, kodeTampil, kunciBaris, lepasKunciLokal, ruteBankPanin, saringCatatan, statusPosting,
+    statusTransfer, tandaSelesai, type AttemptFinance, type Rencana, type StatusPosting,
 } from "@/lib/finance-ui";
 import { rupiah, tgl } from "@/lib/promo-ui";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { KOSONG } from "@/lib/tampil";
 import { useHariBeku } from "../form-kontrol/lapangan";
 import {
-    SeparuhJalan, TidakPasti, bacaSesi, muatFinance, muatMaster, postingPurchasePayment, recordKey, selesaikanTidakPasti, simpanTujuan, ubahStatusTransfer, urlBerkas,
+    SeparuhJalan, TidakPasti, bacaRencana, bacaSesi, muatFinance, muatMaster, postingPurchasePayment, recordKey, selesaikanTidakPasti, simpanTujuan, ubahStatusTransfer, urlBerkas,
     type DataFinance, type FinanceMapping, type FinanceRecord, type MasterAccurate, type SesiAccurate,
 } from "./posting";
 
@@ -90,7 +90,19 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
         : data?.attemptsGalat ? "Status posting dari server tidak terbaca; muat ulang dulu."
         : undefined;
 
-    const tujuanDari = (b: Baris) => drafTujuan[b.key] ?? b.r.mapping ?? KOSONG_MAP;
+    // Tahap 3: bawaan tujuan = pemasok Faktur Pembelian di Accurate (sinkron Pembayaran) + rekening menurut rute — Bank Panin (SPPD) =
+    // rekening Panin Dubai di master (satu-satunya bernama "Panin"), Non Panin = rekening tersimpan principal ini (bukan rekening Panin).
+    const rekeningPanin = useMemo(() => { const x = (master.data?.rekening ?? []).filter((o) => /panin/i.test(o.nama)); return x.length === 1 ? x[0] : undefined; }, [master.data]);
+    const saranTujuan = (b: Baris): FinanceMapping => {
+        const m = b.r.mapping ?? KOSONG_MAP;
+        const vendorNo = b.r.vendor_accurate || m.vendorNo || "";
+        const vendorName = vendorNo === m.vendorNo ? m.vendorName : master.data?.pemasok.find((o) => o.no === vendorNo)?.nama ?? "";
+        const bank = ruteBankPanin(b.r.payment_method)
+            ? (rekeningPanin ? { bankNo: rekeningPanin.no, bankName: rekeningPanin.nama } : { bankNo: m.bankNo, bankName: m.bankName })
+            : (m.bankNo && m.bankNo !== rekeningPanin?.no ? { bankNo: m.bankNo, bankName: m.bankName } : { bankNo: "", bankName: "" });
+        return vendorNo || bank.bankNo ? { ...m, vendorNo, vendorName, ...bank } : m;
+    };
+    const tujuanDari = (b: Baris) => drafTujuan[b.key] ?? saranTujuan(b);
     const tujuanBerubah = (b: Baris) => {
         const d = drafTujuan[b.key];
         const m = b.r.mapping ?? KOSONG_MAP;
@@ -139,6 +151,7 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
         if (!sesi.tersambung) return "Login dan buka database Accurate dulu.";
         const faktur = alasanFaktur(b.r.detail_invoices);
         if (faktur) return faktur;
+        if (b.r.tipe_pengajuan !== "LPB" && !b.posting.catatanTertinggal) return `${b.r.tipe_pengajuan} tidak punya Faktur Pembelian di Accurate; pelunasannya dicatat manual di Accurate.`;
         if (!(Number(b.r.total_nilai) > 0)) return "Nilai dibayar 0; tidak ada yang bisa diposting.";
         const t = tujuanDari(b);
         if (!t.vendorNo || !t.bankNo) return "Pilih pemasok dan rekening bank Accurate dulu.";
@@ -160,16 +173,17 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
     };
 
     /** `tujuanDb` = database yang ditampilkan dialog posting (BL-03) dari bacaan SEGAR (dikirim sebagai expectedDatabaseId). */
-    async function jalankanPosting(tujuanDb: SesiAccurate) {
+    async function jalankanPosting(tujuanDb: SesiAccurate, jejakRencana: string) {
         const b = dialogBaris;
         if (!b || !data) throw new Error("Pengajuan tidak ada lagi di daftar; muat ulang.");
         if (postingRef.current.has(b.key)) return;
+        if (!jejakRencana && !b.posting.catatanTertinggal) throw new Error("Rencana pelunasan belum terbaca; tidak ada yang dikirim. Tutup lalu buka lagi dialog.");
         postingRef.current.add(b.key);
         try {
             const total = rupiah(b.r.total_nilai);
             const h = await postingPurchasePayment({
                 record: b.r, mapping: tujuanDari(b), transferDate: tanggalTransfer(b), proofFile: bukti[b.key] ?? null, date: data.date,
-                kunciLokal: () => setKunciLokal((s) => new Map(s).set(b.key, tandaSelesai(b.r))), expectedDatabaseId: tujuanDb.id,
+                kunciLokal: () => setKunciLokal((s) => new Map(s).set(b.key, tandaSelesai(b.r))), expectedDatabaseId: tujuanDb.id, jejakRencana,
             });
             // Belum ada yang ditulis ke mana pun: dialog tetap terbuka dengan pesannya.
             if (h.jenis === "tidak_terkirim" && !h.tercatat) throw new Error(`${h.pesan} Tidak ada yang dikirim ke Accurate.`);
@@ -523,7 +537,14 @@ function Detail(p: DetailProps) {
                     <ul className="fi-list" style={{ display: "block" }} aria-label="Faktur dibayar">
                         {(r.detail_invoices || []).map((d, i) => (
                             <li key={`${d.record_id}-${i}`} className="fi-li" style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                                <span className="fi-mono">{d.invoiceNo || "(kosong)"}</span><b className="fi-tnum">{rupiah(d.paymentAmount)}</b>
+                                <span className="grid">
+                                    <span className="fi-mono">{d.invoiceNo || "(kosong)"}</span>
+                                    {d.invoicePrincipal && d.invoicePrincipal !== d.invoiceNo && <span className="fi-small fi-subtle">Invoice {d.invoicePrincipal}</span>}
+                                </span>
+                                <span className="grid" style={{ justifyItems: "end" }}>
+                                    <b className="fi-tnum">{rupiah(d.paymentAmount)}</b>
+                                    {Number(d.potongan) > 0 && <span className="fi-small fi-subtle fi-tnum">potongan {rupiah(Number(d.potongan))}{d.jenisPotongan ? ` · ${d.jenisPotongan === "klaim" ? "klaim principal" : "potongan pembelian"}` : " · jenis belum diisi"}</span>}
+                                </span>
                             </li>
                         ))}
                     </ul>
@@ -592,11 +613,32 @@ function Detail(p: DetailProps) {
  */
 function DialogPosting(p: {
     open: boolean; onClose: () => void; b: Baris; dbDimuat: string; tujuan: FinanceMapping; tanggalTransfer: string; bukti: File | null;
-    blokir?: string; onConfirm: (tujuanDb: SesiAccurate) => Promise<void>;
+    blokir?: string; onConfirm: (tujuanDb: SesiAccurate, jejakRencana: string) => Promise<void>;
 }) {
     const r = p.b.r;
     const faktur = (r.detail_invoices || []).map((d) => d.invoiceNo);
     const catatHasil = p.b.posting.catatanTertinggal;
+    // Tahap 3: rencana pelunasan dari sisa tagihan Accurate SEKARANG — inilah yang dikirim (dibaca ulang & dibandingkan saat kirim).
+    const [rencana] = useLoad(useCallback(async (): Promise<Load<Rencana>> => {
+        if (!p.open || catatHasil) return { status: "memuat" };
+        try {
+            return { status: "siap", data: await bacaRencana(r) };
+        } catch (e) {
+            return { status: "galat", error: e instanceof Error ? e.message : "Sisa tagihan di Accurate tidak terbaca." };
+        }
+    }, [p.open, catatHasil, r]));
+    const rc = rencana.status === "siap" ? rencana.data : undefined;
+    const alasanRencana = (): string | undefined => {
+        if (catatHasil) return undefined;
+        if (rencana.status === "memuat") return "Membaca sisa tagihan faktur di Accurate…";
+        if (!rc) return rencana.error;
+        if (!rc.ok) return rc.alasan;
+        if (p.tujuan.vendorNo && rc.vendorNo !== p.tujuan.vendorNo) return `Pemasok tujuan (${p.tujuan.vendorNo}) berbeda dengan pemasok faktur di Accurate (${rc.vendorNo}); pilih ${rc.vendorNo}.`;
+        return undefined;
+    };
+    const ok = rc?.ok ? rc : undefined;
+    const totalPotongan = ok ? ok.baris.reduce((t, x) => t + x.potongan, 0) : 0;
+    const totalPembulatan = ok ? ok.baris.reduce((t, x) => t + x.pembulatan, 0) : 0;
     const [segar] = useLoad(useCallback(async (): Promise<Load<SesiAccurate>> => {
         if (!p.open) return { status: "memuat" };
         const s = await bacaSesi();
@@ -611,9 +653,9 @@ function DialogPosting(p: {
         if (db.id !== p.dbDimuat) return `Database Accurate berganti sejak daftar dimuat (sekarang ${namaDb}); pemasok dan rekening belum diperiksa di database ini. Tutup lalu muat ulang.`;
         return undefined;
     };
-    const blokir = p.blokir ?? alasanDb();
+    const blokir = p.blokir ?? alasanDb() ?? alasanRencana();
     return (
-        <ConfirmDialog open={p.open} onClose={p.onClose} tag="Tulis ke Accurate" confirmDisabled={blokir} onConfirm={() => p.onConfirm(db!)}
+        <ConfirmDialog open={p.open} onClose={p.onClose} tag="Tulis ke Accurate" confirmDisabled={blokir} onConfirm={() => p.onConfirm(db!, ok?.jejak ?? "")}
             title={catatHasil ? "Catat hasil posting yang sudah ada?" : "Posting Purchase Payment ke Accurate?"}
             confirmLabel={catatHasil ? "Catat hasil posting" : `Posting ${rupiah(r.total_nilai)}`}
             facts={[
@@ -622,12 +664,26 @@ function DialogPosting(p: {
                 ["Rekening bank", `${p.tujuan.bankNo || KOSONG} · ${p.tujuan.bankName || ""}`],
                 ["Faktur dibayar", `${faktur.length} · ${faktur.slice(0, 4).join(", ")}${faktur.length > 4 ? ` dan ${faktur.length - 4} lain` : ""}`],
                 ["Nilai", <b key="n" className="fi-tnum">{rupiah(r.total_nilai)}</b>],
+                ...(catatHasil ? [] : [["Pelunasan di Accurate", ok
+                    ? `${ok.baris.length} faktur lunas penuh${totalPotongan > 0 ? ` · potongan ${rupiah(totalPotongan)}` : ""}${totalPembulatan > 0 ? ` · selisih pembulatan ${rupiah(totalPembulatan)} (${AKUN_PEMBULATAN.no})` : ""}`
+                    : rencana.status === "memuat" ? "Membaca sisa tagihan…" : "Tidak bisa dilunasi otomatis"] as [string, ReactNode]]),
                 ["Tanggal transfer", p.tanggalTransfer ? tanggalPanjang(p.tanggalTransfer) : KOSONG],
                 ["Bukti", r.transfer_proof?.proof_id ? `${r.transfer_proof.original_filename || r.transfer_proof.stored_filename} (tersimpan)` : p.bukti?.name || KOSONG],
             ]}>
             {catatHasil
                 ? <MessageStrip tone="info" title={`Server sudah mencatat posting ${p.b.posting.nomor}.`}>Tombol ini hanya mencatat hasilnya ke Finance; server menolak kiriman kedua.</MessageStrip>
                 : <MessageStrip tone="warn" title="Purchase Payment yang terposting tidak bisa ditarik dari aplikasi ini.">Bila Accurate tidak menjawab, pengajuan dikunci sebagai Tidak pasti sampai Finance mencocokkannya.</MessageStrip>}
+            {ok && ok.baris.some((x) => x.potongan > 0 || x.pembulatan > 0) && (
+                <ul className="fi-small" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 4 }} aria-label="Potongan per faktur">
+                    {ok.baris.filter((x) => x.potongan > 0 || x.pembulatan > 0).map((x) => (
+                        <li key={x.invoiceNo}>
+                            <span className="fi-mono">{x.invoiceNo}</span> · sisa {rupiah(x.sisa)} = bayar {rupiah(x.bayar)}
+                            {x.potongan > 0 && ` + potongan ${rupiah(x.potongan)} (${x.akunPotongan})`}
+                            {x.pembulatan > 0 && ` + pembulatan ${rupiah(x.pembulatan)} (${AKUN_PEMBULATAN.no})`}
+                        </li>
+                    ))}
+                </ul>
+            )}
             {blokir && <p className="fi-small fi-why">{blokir}</p>}
         </ConfirmDialog>
     );

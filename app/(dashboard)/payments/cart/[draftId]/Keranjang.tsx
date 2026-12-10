@@ -42,13 +42,17 @@ type Item = {
 };
 type RekamanKeranjang = { record_id: string; no_lpb: string; invoice_no: string; nilai_invoice: number; nomor_va: string };
 type Cart = { items: Item[]; method: string; method_label: string; target_payment_date: string };
-type Isi = { potongan: string; jenis: string; keterangan: string };
+/** jenisPotongan: tahap 3 (owner 10 Des 2026) — potongan LPB menjadi diskon pelunasan Accurate berakun (klaim 110507 / pembelian 710005). */
+type Isi = { potongan: string; jenis: string; keterangan: string; jenisPotongan: string };
 type Rekening = { status: string; data: { principle: string; bank: string; rekening: string; penerima: string; has_rekening: boolean; va_per_transaksi?: boolean } | null };
 type Berkas = { label: string; url: string };
 type Nomor = { preview: string; terakhir: number; jaminan: string; jatuhTempo: number; perHalaman: number };
 
 const JENIS = [["TRF", "TRF: transfer"], ["DF", "DF: Distributor Financing (DIFI)"], ["VA", "VA: virtual account"]] as const;
-const isiAwal = (it: Item): Isi => ({ potongan: it.potongan ? String(it.potongan) : "", jenis: it.jenis_pembayaran ?? "", keterangan: it.keterangan ?? "" });
+const JENIS_POTONGAN = [["klaim", "Klaim principal (110507)"], ["pembelian", "Potongan pembelian (710005)"]] as const;
+const isiAwal = (it: Item): Isi => ({ potongan: it.potongan ? String(it.potongan) : "", jenis: it.jenis_pembayaran ?? "", keterangan: it.keterangan ?? "", jenisPotongan: "" });
+/** Potongan kelompok LPB wajib berjenis (server menolak tanpa itu: cart/submit). CBD/NON_LPB tidak dilunasi otomatis. */
+const butuhJenisPotongan = (it: { tipe_pengajuan?: string }, pot: number) => pot > 0 && (it.tipe_pengajuan ?? "LPB") === "LPB";
 
 function galatPotongan(v: string, total: number): string | undefined {
     const n = angka(v);
@@ -189,6 +193,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
         ?? (trfKosong.length ? `Nomor rekening ${trfKosong.join(", ")} kosong di master; jenis TRF akan mencetak SPPD tanpa rekening.` : undefined)
         ?? (vaPt.length ? `${vaPt.join(", ")} dibayar ke virtual account per transaksi: pilih jenis VA.` : undefined)
         ?? (vaPotongan.length ? `Kosongkan potongan ${vaPotongan.join(", ")}: VA menagih nominal persis tiap invoice.` : undefined)
+        ?? (baris.some((b) => butuhJenisPotongan(b.it, b.pot) && !b.v.jenisPotongan) ? "Pilih jenis potongan untuk setiap principal LPB yang berpotongan (dipakai saat pelunasan di Accurate)." : undefined)
         ?? (Object.values(galatVa).some(Boolean) ? "Isi No. VA yang sah untuk setiap invoice berjenis VA." : undefined);
     const alasanDialog = alasan ?? (dfvaKosong.length && !sadarKosong ? "Centang dulu bahwa SPPD memuat rekening kosong untuk DF." : undefined);
 
@@ -196,6 +201,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
         const rows = baris.map(({ it, v }) => ({
             group_key: it.group_key, principle: it.principle, tipe_pengajuan: it.tipe_pengajuan, jenis_pembayaran: v.jenis,
             potongan: angka(v.potongan), nilai_pembayaran: Math.max(it.total - angka(v.potongan), 0), keterangan: v.keterangan,
+            ...(butuhJenisPotongan(it, angka(v.potongan)) ? { jenis_potongan: v.jenisPotongan } : {}),
         }));
         const nomorVa = Object.fromEntries(baris.filter((b) => b.v.jenis === "VA").flatMap((b) => (b.it.rekaman ?? [])
             .map((r) => [r.record_id, bersihVa(vaRekaman(r))] as const)).filter(([, x]) => x));
@@ -342,7 +348,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                 <Pendamping saran={saran} onAksi={onAksi} label="Pendamping keranjang" />
                 <Section title="Rincian" subtitle={`${items.length} principal · ${rupiah(totalInvoice)}`}>
                     <div className="fi-sect-in">
-                        {baris.map(({ it, v, galat, bayar }) => {
+                        {baris.map(({ it, v, galat, bayar, pot }) => {
                             const r = rek.data?.[it.principle];
                             return (
                                 <article key={it.group_key} className="fi-panel" aria-label={`${it.principle} ${it.tipe_pengajuan}`}>
@@ -367,6 +373,13 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                                                 <option value="">Pilih…</option>{JENIS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                                             </select>}
                                         </FormField>
+                                        {butuhJenisPotongan(it, Number.isNaN(pot) ? 0 : pot) && (
+                                            <FormField label={`Jenis potongan ${it.principle}`} required help="Menentukan akun potongan saat Finance melunasi faktur di Accurate.">
+                                                {(a) => <select {...a} className="fi-input" value={v.jenisPotongan} onChange={(e) => ubah(it, { jenisPotongan: e.target.value })}>
+                                                    <option value="">Pilih…</option>{JENIS_POTONGAN.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                                                </select>}
+                                            </FormField>
+                                        )}
                                         <FormField label={`Keterangan ${it.principle}`}>
                                             {(a) => <input {...a} className="fi-input" value={v.keterangan} onChange={(e) => ubah(it, { keterangan: e.target.value })} />}
                                         </FormField>

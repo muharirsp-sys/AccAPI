@@ -12,7 +12,7 @@ import { eq } from "drizzle-orm";
 import { Pool } from "pg";
 import { accurateWriteAttempt } from "../db/schema.ts";
 import {
-    classifyProviderReply, normalizePurchasePaymentPayload, purchasePaymentSubject, resolveAttempt, runGuardedWrite,
+    classifyProviderReply, normalizePurchasePaymentPayload, periksaTerhadapSisa, purchasePaymentSubject, resolveAttempt, runGuardedWrite,
     type PurchasePaymentItem,
 } from "./accurate-write-attempt.ts";
 
@@ -64,11 +64,33 @@ test("payload dibangun ulang dari allowlist di batas kepercayaan + subjek dituru
     assert.match(err([item({ detailInvoice: [{ invoiceNo: "A", paymentAmount: 0 }] })]), /paymentAmount/);
     // Review M2: invoiceNo bukan teks ditolak; kunci tambahan TIDAK ikut ke objek yang dikirim.
     assert.match(err([item({ detailInvoice: [{ invoiceNo: { x: 1 } as unknown as string, paymentAmount: 1 }] })]), /invoiceNo/);
-    const sneaky = normalizePurchasePaymentPayload([{ ...item(), id: "999", number: "PP-OLD", "detailInvoice[5].invoiceNo": "INV-X",
+    const sneaky = normalizePurchasePaymentPayload([{ ...item(), chequeAmount: 5, id: "999", number: "PP-OLD", "detailInvoice[5].invoiceNo": "INV-X",
         detailInvoice: [{ invoiceNo: "INV-1", paymentAmount: 5, id: "7" }] }]);
     assert.ok("item" in sneaky);
     assert.deepEqual(Object.keys(sneaky.item).sort(), ["bankNo", "chequeAmount", "chequeDate", "description", "detailInvoice", "paymentMethod", "transDate", "vendorNo"]);
     assert.deepEqual(sneaky.item.detailInvoice, [{ invoiceNo: "INV-1", paymentAmount: 5 }]);
+    // Tahap 3: diskon hanya ke akun sah, nilai cek = Σ (bayar − diskon), diskon < bayar; kunci tambahan diskon dibuang, catatan ≤ 50.
+    const pot = (d: unknown, cheque = 140_000) => normalizePurchasePaymentPayload([item({ chequeAmount: cheque,
+        detailInvoice: [{ invoiceNo: "INV-2", paymentAmount: 100_000, detailDiscount: d } as never, { invoiceNo: "INV-1", paymentAmount: 50_000 }] })]);
+    const sah = pot([{ accountNo: "110507", amount: 10_000, discountNotes: "x".repeat(80), id: 9 }]);
+    assert.ok("item" in sah);
+    assert.deepEqual(sah.item.detailInvoice[0].detailDiscount, [{ accountNo: "110507", amount: 10_000, discountNotes: "x".repeat(50) }]);
+    assert.match(("error" in pot([{ accountNo: "110101", amount: 10_000 }]) && pot([{ accountNo: "110101", amount: 10_000 }]).error) || "", /akun diskon/);
+    assert.match(String((pot([{ accountNo: "600136", amount: 10_000 }], 150_000) as { error?: string }).error), /chequeAmount/);
+    assert.match(String((pot([{ accountNo: "600136", amount: 100_000 }], 50_000) as { error?: string }).error), /lebih kecil/);
+    assert.match(String((pot("110507") as { error?: string }).error), /array/);
+    assert.match(err([item({ chequeAmount: 149_000 })]), /chequeAmount/);
+    assert.match(err([item({ detailInvoice: [{ invoiceNo: "INV-1", paymentAmount: 75_000 }, { invoiceNo: " inv-1", paymentAmount: 75_000 }] })]), /ganda/);
+    // Server membandingkan kiriman dengan sisa Accurate yang ia baca sendiri.
+    const pp = (over: Partial<PurchasePaymentItem> = {}) => ({ ...item(), ...over });
+    const sisa = [{ number: "INV-2", sisa: 100_000, vendorNo: "V-01" }, { number: "INV-1", sisa: 50_000.4, vendorNo: "V-01" }];
+    assert.equal(periksaTerhadapSisa(pp(), sisa), undefined);
+    assert.match(String(periksaTerhadapSisa(pp(), sisa.slice(0, 1))), /inv-1 tidak ditemukan/i);
+    assert.match(String(periksaTerhadapSisa(pp({ vendorNo: "V-99" }), sisa)), /milik pemasok V-01, bukan V-99/);
+    assert.match(String(periksaTerhadapSisa(pp(), [{ ...sisa[0], sisa: 99_000 }, sisa[1]])), /melebihi sisa tagihan/);
+    assert.match(String(periksaTerhadapSisa(pp(), [{ ...sisa[0], sisa: 0 }, sisa[1]])), /sudah lunas/);
+    const bulatBesar = pp({ chequeAmount: 148_000, detailInvoice: [{ invoiceNo: "INV-2", paymentAmount: 100_000, detailDiscount: [{ accountNo: "600136", amount: 2_000, discountNotes: "" }] }, { invoiceNo: "INV-1", paymentAmount: 50_000 }] });
+    assert.match(String(periksaTerhadapSisa(bulatBesar, sisa)), /pembulatan INV-2 melebihi/);
     const many = Array.from({ length: 200 }, (_, i) => ({ invoiceNo: `PI/2026/09/${String(i).padStart(5, "0")}`, paymentAmount: 1 }));
     assert.match(purchasePaymentSubject({ detailInvoice: many }), /^sha256:[0-9a-f]{64}$/, "subjek panjang melewati batas index btree");
     // Urutan faktur, spasi dan huruf tidak mengubah identitas; ganti vendor TIDAK membuka subjek baru.

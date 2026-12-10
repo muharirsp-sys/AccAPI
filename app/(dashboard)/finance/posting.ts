@@ -6,7 +6,9 @@
  * Caller: app/(dashboard)/finance/Finance.tsx.
  * Dependensi: lib/apiBase (FastAPI), lib/finance-post-status (certainlyNotSent, conflictNotSent, purchasePaymentConflict), lib/finance-ui,
  *   lib/tampil (sebabHttp, KOSONG: hanya untuk kalimat yang tampil, tidak untuk catatan yang ditulis ke server).
- * Main Functions: recordKey, bacaSesi, muatFinance, muatMaster, simpanTujuan, postingPurchasePayment, selesaikanTidakPasti, ubahStatusTransfer.
+ * Main Functions: recordKey, bacaSesi, muatFinance, muatMaster, simpanTujuan, bacaRencana, postingPurchasePayment, selesaikanTidakPasti, ubahStatusTransfer.
+ *   Tahap 3 (owner 10 Des 2026): yang dikirim = rencana pelunasan dari SISA TAGIHAN Accurate yang dibaca langsung (lib/finance-ui
+ *   rencanaPelunasan: faktur lunas penuh + potongan berakun + selisih pembulatan); harus sama dengan rencana yang dilihat di dialog.
  * Side Effects: FastAPI /payments/finance/{data,mapping,proof,update} (payments.json); Next /api/finance/purchase-payment
  *   (klaim attempt lalu purchase-payment/bulk-save.do ke Accurate), /attempts, /resolve; /api/auth/accurate-session;
  *   /api/proxy GET vendor/list.do & glaccount/list.do (baca-saja).
@@ -14,12 +16,13 @@
 import type { Load } from "@/components/fiori/interactive";
 import { resolveApiBase } from "@/lib/apiBase";
 import { certainlyNotSent, conflictNotSent, purchasePaymentConflict } from "@/lib/finance-post-status";
-import { alasanFaktur, bedaPengajuan, potongKelompok, saringCatatan, type AttemptFinance } from "@/lib/finance-ui";
+import { alasanFaktur, bedaPengajuan, potongKelompok, rencanaPelunasan, saringCatatan, type AttemptFinance, type FakturAccurate, type Rencana } from "@/lib/finance-ui";
 import { KOSONG, sebabHttp } from "@/lib/tampil";
 
 export type FinanceMapping = { principle?: string; vendorNo?: string; vendorName?: string; bankNo?: string; bankName?: string };
 export type ProofMeta = { proof_id?: string; original_filename?: string; stored_filename?: string; sha256?: string; url?: string };
-export type DetailInvoice = { record_id: string; invoiceNo: string; paymentAmount: number };
+/** invoiceNo = Faktur Pembelian Accurate (LPB); paymentAmount = uang transfer untuk faktur ini; potongan/jenis dari pengajuan. */
+export type DetailInvoice = { record_id: string; invoiceNo: string; paymentAmount: number; invoicePrincipal?: string; potongan?: number; jenisPotongan?: string; catatan?: string };
 export type Resolusi = { from?: string; to?: string; source?: string; by?: string; at?: string; note?: string } | null;
 
 export type FinanceRecord = {
@@ -51,6 +54,8 @@ export type FinanceRecord = {
     accurate_posted_at?: string;
     accurate_post_resolution?: Resolusi;
     mapping?: FinanceMapping;
+    /** Pemasok Faktur Pembelian Accurate (sinkron Pembayaran); "" = belum tersinkron / campur. */
+    vendor_accurate?: string;
 };
 
 export type SesiAccurate = { tersambung: boolean; alias: string; id: string };
@@ -312,36 +317,68 @@ async function uploadProof(file: File | null, existing?: ProofMeta) {
 
 type PurchasePaymentPayload = {
     bankNo: string; vendorNo: string; chequeAmount: number; transDate: string; chequeDate: string; paymentMethod: string; description: string;
-    detailInvoice: Array<{ invoiceNo: string; paymentAmount: number }>;
+    detailInvoice: Extract<Rencana, { ok: true }>["detailInvoice"];
 };
 
-function buildPurchasePaymentPayload(record: FinanceRecord, mapping: FinanceMapping, proof: ProofMeta, transferDate: string): PurchasePaymentPayload[] {
-    const invalidInvoices = (record.detail_invoices || []).filter((item) => {
-        const invoice = String(item.invoiceNo || "").trim().toUpperCase();
-        return !invoice || invoice === "BELUM ADA";
-    });
-    if (invalidInvoices.length > 0 || !record.detail_invoices?.length) {
-        throw new Error("No Invoice wajib diisi sebelum posting Pembayaran ke Accurate. Invoice kosong atau BELUM ADA tidak bisa diposting.");
+/** Sisa tagihan + pemasok Faktur Pembelian langsung dari Accurate (GET list.do bersaring nomor, 50 per permintaan; baca-saja). */
+async function bacaFakturAccurate(nomor: string[]): Promise<FakturAccurate[]> {
+    const out: FakturAccurate[] = [];
+    for (let i = 0; i < nomor.length; i += 50) {
+        const bagian = nomor.slice(i, i + 50);
+        const payload: Record<string, unknown> = { fields: "id,number,primeOwing,vendor", "sp.pageSize": 100, "filter.number.op": "EQUAL" };
+        bagian.forEach((n, k) => { payload[`filter.number.val[${k}]`] = n; });
+        let res: Response;
+        try {
+            res = await fetch("/api/proxy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpointPath: "/api/purchase-invoice/list.do", method: "GET", payload }) });
+        } catch {
+            throw new Error("Sisa tagihan faktur di Accurate tidak terbaca (koneksi putus). Tidak ada yang dikirim.");
+        }
+        const d = (await bacaTeks(res)) as { s?: boolean; d?: unknown; error?: string } | null;
+        if (!res.ok || !d?.s || !Array.isArray(d.d)) throw new Error(`Sisa tagihan faktur di Accurate tidak terbaca${saringCatatan(typeof d?.error === "string" ? d.error : "") ? `: ${saringCatatan(String(d?.error))}` : ""}. Tidak ada yang dikirim.`);
+        for (const x of d.d as Record<string, unknown>[]) {
+            const sisa = typeof x.primeOwing === "number" ? x.primeOwing : Number.NaN;
+            const vendorNo = String((x.vendor as { vendorNo?: unknown } | undefined)?.vendorNo ?? "");
+            if (!Number.isFinite(sisa)) throw new Error(`Sisa tagihan ${String(x.number)} di Accurate tidak terbaca. Tidak ada yang dikirim.`);
+            out.push({ number: String(x.number ?? ""), sisa, vendorNo });
+        }
     }
+    return out;
+}
+
+/**
+ * Rencana pelunasan satu pengajuan dari Accurate SEKARANG (dipakai dialog untuk ditampilkan, dan diulang tepat sebelum kirim). Hanya
+ * LPB: CBD/NON_LPB tidak punya Faktur Pembelian untuk dilunasi (dicatat manual di Accurate).
+ */
+export async function bacaRencana(record: FinanceRecord): Promise<Rencana> {
+    if (record.tipe_pengajuan !== "LPB") return { ok: false, alasan: `${record.tipe_pengajuan} tidak punya Faktur Pembelian di Accurate; pelunasannya dicatat manual di Accurate.` };
+    const salah = alasanFaktur(record.detail_invoices);
+    if (salah) return { ok: false, alasan: salah };
+    const faktur = record.detail_invoices.map((d) => ({ invoiceNo: d.invoiceNo, paymentAmount: Number(d.paymentAmount || 0), potongan: Number(d.potongan || 0), jenisPotongan: d.jenisPotongan, catatan: d.catatan }));
+    return rencanaPelunasan(faktur, await bacaFakturAccurate([...new Set(faktur.map((f) => f.invoiceNo.trim()))]));
+}
+
+function buildPurchasePaymentPayload(record: FinanceRecord, mapping: FinanceMapping, proof: ProofMeta, transferDate: string, rencana: Extract<Rencana, { ok: true }>): PurchasePaymentPayload[] {
     const accDate = toAccurateDate(transferDate);
+    const principal = [...new Set(record.detail_invoices.map((d) => (d.invoicePrincipal || d.invoiceNo).trim()).filter(Boolean))];
+    const potongan = rencana.baris.reduce((t, b) => t + b.potongan, 0);
     return [{
         bankNo: mapping.bankNo || "",
-        vendorNo: mapping.vendorNo || "",
-        chequeAmount: Number(record.total_nilai || 0),
+        vendorNo: rencana.vendorNo,
+        chequeAmount: rencana.chequeAmount,
         transDate: accDate,
         chequeDate: accDate,
         paymentMethod: "BANK_TRANSFER",
+        // Pola keterangan Finance di Accurate: "PT X (INV a, b) / POT. CLAIM (Rp ..)", lalu jejak pengajuan & bukti.
         description: [
+            `${record.principle} (INV ${principal.join(", ")})`.slice(0, 160),
+            ...(potongan > 0 ? [`POT. (Rp ${Math.round(potongan).toLocaleString("id-ID")})`] : []),
             `SPPD: ${record.sppd_no || "-"}`,
             `Draft: ${record.draft_label || record.draft_id || "-"}`,
             `Submission: ${record.submission_id || "-"}`,
             `Bukti: ${proof.stored_filename || proof.original_filename || "-"}`,
             `SHA256: ${(proof.sha256 || "").slice(0, 16)}`,
         ].join(" | "),
-        detailInvoice: record.detail_invoices.map((item) => ({
-            invoiceNo: item.invoiceNo,
-            paymentAmount: Number(item.paymentAmount || 0),
-        })),
+        detailInvoice: rencana.detailInvoice,
     }];
 }
 
@@ -374,6 +411,10 @@ export async function postingPurchasePayment(p: {
     record: FinanceRecord; mapping: FinanceMapping; transferDate: string; proofFile: File | null; date: string; kunciLokal: () => void;
     /** Database yang DITAMPILKAN di dialog BL-03 (bacaan segar). Server menolak 409 bila sesi saat POST berbeda (tinjauan A-1). */
     expectedDatabaseId: string;
+    /** Rencana pelunasan yang DILIHAT Finance di dialog (Rencana.jejak); dibaca ulang dari Accurate tepat sebelum kirim dan harus sama.
+     *  "" HANYA untuk "Catat hasil posting" (server sudah mencatat terposting; fakturnya sudah lunas): tanpa rencana — server menjawab
+     *  409 posted untuk himpunan faktur yang sama, bukan kiriman kedua. */
+    jejakRencana: string;
 }): Promise<HasilPosting> {
     const { record, mapping, transferDate, date } = p;
     const key = recordKey(record);
@@ -397,6 +438,13 @@ export async function postingPurchasePayment(p: {
     if (segar.status !== "siap" || !segar.data) throw new Error("Data pengajuan terbaru tidak terbaca; tidak ada yang dikirim. Muat ulang lalu ulangi.");
     const beda = bedaPengajuan(record, segar.data.rows.find((r) => recordKey(r) === key));
     if (beda) throw new Error(`Pengajuan berubah sejak dimuat (${beda}); tidak ada yang dikirim. Tutup dialog, muat ulang, lalu periksa lagi.`);
+    // Tinjauan tahap 3: "Catat hasil posting" TIDAK PERNAH mengirim ke Accurate — hanya mencatat percobaan server yang sudah terposting.
+    if (!p.jejakRencana) return catatHasilTerposting(p);
+    // Tahap 3: sisa tagihan dibaca ulang dari Accurate SEBELUM langkah tulis pertama; rencana harus sama dengan yang ditampilkan.
+    const rencana = await bacaRencana(record);
+    if (!rencana.ok) throw new Error(`${rencana.alasan} Tidak ada yang dikirim.`);
+    if (rencana.jejak !== p.jejakRencana) throw new Error("Sisa tagihan di Accurate berubah sejak dialog dibuka; tidak ada yang dikirim. Tutup lalu buka lagi dialog untuk melihat rencana terbaru.");
+    if (rencana.vendorNo !== mapping.vendorNo) throw new Error(`Pemasok tujuan (${mapping.vendorNo}) berbeda dengan pemasok faktur di Accurate (${rencana.vendorNo}); pilih ${rencana.vendorNo}. Tidak ada yang dikirim.`);
 
     let proof: ProofMeta | undefined;
     let payload: PurchasePaymentPayload[] = [];
@@ -429,7 +477,7 @@ export async function postingPurchasePayment(p: {
     try {
         await simpanTujuan(record, mapping);
         proof = await uploadProof(p.proofFile, record.transfer_proof);
-        payload = buildPurchasePaymentPayload(record, mapping, proof, transferDate);
+        payload = buildPurchasePaymentPayload(record, mapping, proof, transferDate, rencana);
         sent = true;
         // AM-014 / C.12: server mengklaim attempt SEBELUM kirim, jadi reload / tab lain / user lain untuk himpunan faktur yang
         // sama mendapat 409, bukan purchase-payment kedua.
@@ -502,6 +550,31 @@ export async function postingPurchasePayment(p: {
         await recordNotPosted("unknown", message, accurateRes);
         return { jenis: "tidak_pasti", pesan, ...(posted?.number ? { nomor: posted.number } : {}) };
     }
+}
+
+/**
+ * "Catat hasil posting": percobaan server untuk himpunan faktur pengajuan INI sudah terposting (mis. peramban ditutup sebelum mencatat).
+ * Dibaca ulang dari /attempts lalu dicatat ke FastAPI; tidak ada kiriman ke Accurate apa pun keadaannya (tinjauan tahap 3).
+ */
+async function catatHasilTerposting(p: { record: FinanceRecord; transferDate: string; proofFile: File | null; date: string }): Promise<HasilPosting> {
+    const { record } = p;
+    const { map, galat } = await bacaAttempts([record]);
+    const a = map.get(recordKey(record));
+    if (galat || !a || a.state !== "posted" || !a.accurateNumber || a.clientRef !== recordKey(record)) {
+        throw new Error(`Server belum mencatat posting terposting untuk pengajuan ini${galat ? ` (${galat})` : ""}; muat ulang lalu periksa statusnya. Tidak ada yang dikirim.`);
+    }
+    const proof = await uploadProof(p.proofFile, record.transfer_proof);
+    const catatan = `Percobaan server ${a.attemptId} sudah terposting: ${a.accurateNumber}`;
+    try {
+        await updateFinanceStatus(record, p.date, {
+            status_pembayaran: "Sudah Transfer", transfer_date: p.transferDate, proof_id: proof.proof_id, accurate_post_status: "posted",
+            accurate_purchase_payment_number: a.accurateNumber, accurate_purchase_payment_id: a.accurateId ?? "", resolution_note: catatan,
+        });
+    } catch (e) {
+        if (e instanceof TidakPasti) return { jenis: "tidak_pasti", pesan: e.message, nomor: a.accurateNumber };
+        throw e;
+    }
+    return { jenis: "terposting", nomor: a.accurateNumber, catatan };
 }
 
 const PESAN_RESOLVE: Record<string, string> = {

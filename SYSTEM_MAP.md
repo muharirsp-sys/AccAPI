@@ -633,7 +633,12 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
            {rincian: nomor} -> purchase-invoice/detail.do detailItem: barang, jumlah, satuan, harga, diskon, total, gudang
      -> principle_matcher.find_best_match: persis → persis tanpa tanda baca/spasi (GT/MT tetap beda; master "PT." Des 2026)
         → normalized key; penanda ganda = "ambiguous" (dulu "matched" tanpa data). Master rekening (*.xlsx) TIDAK di git
-     -> /payments/finance/data — data finance approval
+     -> /payments/finance/data — data finance approval; tahap 3 (owner 10 Des 2026): detail_invoices.invoiceNo = Faktur Pembelian
+        Accurate (No. LPB) + invoicePrincipal, potongan, jenisPotongan (klaim/pembelian, wajib di cart/submit bila LPB berpotongan),
+        catatan; vendor_accurate = pemasok faktur (sinkron) -> Finance "Transfer & posting": posting.ts bacaRencana (GET
+        purchase-invoice/list.do sisa + pemasok) -> lib/finance-ui rencanaPelunasan (lunas penuh: paymentAmount = sisa, detailDiscount
+        110507/710005 potongan + 600136 pembulatan ≤ Rp 1.000, cek = Σ transfer) -> /api/finance/purchase-payment (allowlist akun
+        diskon + cek konsisten) -> purchase-payment/bulk-save.do; rekening bawaan rute Panin = rekening "Panin" di master
      -> /payments/finance/proof — upload bukti transfer
      -> /validator/upload — upload data penjualan/channel
      -> /validator/run — validator_engine.py [compare expected vs actual]

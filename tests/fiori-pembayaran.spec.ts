@@ -468,6 +468,10 @@ test("Keranjang: potongan ketat, Ajukan lewat dialog dengan nomor SPPD, langkah 
     await expect(main.getByRole("button", { name: "Ajukan ke Finance…" })).toBeDisabled();
     await main.getByLabel("Potongan PRINCIPLE A").fill("900.000");
     await expect(main.getByText("nilai bayar Rp 30.450.000", { exact: false })).toBeVisible();
+    // Tahap 3: potongan LPB wajib berjenis (akun diskon pelunasan Accurate).
+    await expect(main.getByRole("button", { name: "Ajukan ke Finance…" })).toBeDisabled();
+    await expect(main.locator(".fi-ftb")).toContainText("Pilih jenis potongan untuk setiap principal LPB yang berpotongan");
+    await main.getByLabel("Jenis potongan PRINCIPLE A").selectOption("klaim");
     await main.getByRole("button", { name: "Ajukan ke Finance…" }).click();
     const dlg = page.getByRole("dialog");
     await expect(dlg.getByText("032/SPA/PDSB/X/2026 (perkiraan)")).toBeVisible();
@@ -475,7 +479,7 @@ test("Keranjang: potongan ketat, Ajukan lewat dialog dengan nomor SPPD, langkah 
     await dlg.getByRole("button", { name: "Ajukan ke Finance" }).click();
     await expect(main.getByText("Pengajuan c41e0d27 dibuat.")).toBeVisible();
     const sub = kirim.find((k) => k.path === "/payments/cart/submit")?.body;
-    expect(sub).toEqual({ draft_id: "7f3c91ab", target_payment_date: "2026-10-12", items: [{ group_key: "PRINCIPLE A||LPB", principle: "PRINCIPLE A", tipe_pengajuan: "LPB", jenis_pembayaran: "DF", potongan: 900000, nilai_pembayaran: 30450000, keterangan: "" }] });
+    expect(sub).toEqual({ draft_id: "7f3c91ab", target_payment_date: "2026-10-12", items: [{ group_key: "PRINCIPLE A||LPB", principle: "PRINCIPLE A", tipe_pengajuan: "LPB", jenis_pembayaran: "DF", potongan: 900000, nilai_pembayaran: 30450000, keterangan: "", jenis_potongan: "klaim" }] });
     await expect(main.getByRole("link", { name: "Buka pengajuan" })).toHaveAttribute("href", "/payments/pengajuan/c41e0d27");
     await expect(main.getByRole("list", { name: "Berkas pengajuan" }).getByRole("link", { name: "Unduh" })).toHaveCount(2);
     await page.screenshot({ path: "test-results/s6a-keranjang-sukses.png", fullPage: true });
