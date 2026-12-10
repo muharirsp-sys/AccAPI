@@ -1516,9 +1516,14 @@ def plan_lpb_upload(db: Dict[str, Any], rows: List[Dict[str, Any]], invalid: Lis
     }
 
 
+# Kolom No. VA dibaca MENTAH: tanpa ini pandas mengubah sel teks "0012345678" menjadi angka 12345678 (nol depan hilang) dan sel
+# angka tidak bisa dibedakan dari teks. Kunci yang tidak ada di berkas diabaikan pandas.
+_VA_KOLOM_MENTAH = {k: (lambda v: v) for k in ("No VA", "NO VA", "No. VA", "NO. VA", "Nomor VA", "NOMOR VA")}
+
+
 def parse_lpb_upload_collect(content: bytes) -> Tuple[List[Dict[str, Any]], List[str], List[str]]:
     """Baca Excel LPB tanpa melempar galat per sel: (baris, galat angka, galat tanggal). Kolom wajib hilang tetap ValueError."""
-    df = pd.read_excel(io.BytesIO(content))
+    df = pd.read_excel(io.BytesIO(content), converters=_VA_KOLOM_MENTAH)
     cols = {c.strip().upper(): c for c in df.columns}
     required = ["TGL. SETOR", "NO. LPB", "TGL. WIN", "TGL. J. TEMPO WIN", "PRINCIPLE", "NILAI WIN", "TGL TERIMA BARANG"]
     missing = [c for c in required if c not in cols]
@@ -1562,6 +1567,11 @@ def parse_lpb_upload_collect(content: bytes) -> Tuple[List[Dict[str, Any]], List
         jt_invoice = parse_lpb_upload_date(r, excel_row, "J.T Invoice", "J.T INVOICE", "JT INVOICE", "JATUH TEMPO INVOICE")
         actual_date = parse_lpb_upload_date(r, excel_row, "Actual Date", "ACTUAL DATE")
         tgl_pembayaran = parse_lpb_upload_date(r, excel_row, "Tgl Pembayaran", "TGL PEMBAYARAN")
+        try:
+            nomor_va = nomor_va_bersih(_row_value(r, cols, "No VA", "NO VA", "NO. VA", "NOMOR VA", default=None))
+        except ValueError as ve:
+            number_errors.append(f"baris {excel_row}: {ve}")
+            nomor_va = ""
         out.append({
             "no_lpb": no_lpb,
             "tgl_setor": tgl_setor,
@@ -1580,6 +1590,7 @@ def parse_lpb_upload_collect(content: bytes) -> Tuple[List[Dict[str, Any]], List
             "jenis_dokumen": s(_row_value(r, cols, "Jenis Dokumen", "JENIS DOKUMEN")),
             "nomor_dokumen": s(_row_value(r, cols, "Nomor Dokumen", "NOMOR DOKUMEN")),
             "keterangan": s(_row_value(r, cols, "Keterangan", "KETERANGAN")),
+            **({"nomor_va": nomor_va} if nomor_va else {}),
         })
     return out, number_errors, date_errors
 
@@ -1619,7 +1630,7 @@ def looks_like_payments_backup(cols: Dict[str, Any]) -> bool:
 def parse_payments_backup_upload(content: bytes) -> List[Tuple[str, Dict[str, Any]]]:
     xl = pd.ExcelFile(io.BytesIO(content))
     sheet_name = "PAYMENTS" if "PAYMENTS" in xl.sheet_names else xl.sheet_names[0]
-    df = xl.parse(sheet_name)
+    df = xl.parse(sheet_name, converters=_VA_KOLOM_MENTAH)
     cols = {str(c).strip().upper(): c for c in df.columns}
     if not looks_like_payments_backup(cols):
         raise ValueError("Format backup PAYMENTS tidak valid.")
@@ -1699,6 +1710,13 @@ def parse_payments_backup_upload(content: bytes) -> List[Tuple[str, Dict[str, An
             "created_at": to_datetime_str(_row_value(r, cols, "Created At")),
             "created_by": s(_row_value(r, cols, "Created By")),
         }
+        try:  # aturan No. VA yang sama dengan keranjang: sel angka Excel / bukan 8–30 digit = restore dibatalkan
+            va = nomor_va_bersih(_row_value(r, cols, "No VA", default=None))
+        except ValueError as ve:
+            number_errors.append(f"baris {excel_row}: {ve}")
+            va = ""
+        if va:
+            rec["nomor_va"] = va
         rows.append((key, rec))
     if date_errors:
         shown = "; ".join(date_errors[:5])
@@ -2443,6 +2461,33 @@ DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.docu
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
+def nomor_va_bersih(value: Any) -> str:
+    """Nomor VA tujuan: spasi/titik/strip dibuang, wajib 8–30 digit. Kosong = "". Sel Excel ANGKA (int/float) ditolak: 16 digit
+    lebih tidak muat di presisi angka Excel (digit akhir jadi 0) dan nol depan hilang — VA wajib diketik sebagai teks."""
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return ""
+    import numbers  # numpy int64/float64 dari pandas juga terdaftar sebagai numbers.Real
+    if isinstance(value, numbers.Real) and not isinstance(value, bool):
+        raise ValueError(f"No. VA {value} tersimpan sebagai angka di Excel; ketik sebagai teks (awali dengan ') supaya digit tidak berubah.")
+    raw = s(value)
+    va = re.sub(r"[\s.\-]", "", raw)
+    if not va:
+        return ""
+    if not re.fullmatch(r"\d{8,30}", va):
+        raise ValueError(f"No. VA \"{raw}\" harus 8–30 digit angka.")
+    return va
+
+
+def nomor_va_bentrok(db: Dict[str, Any], va: str, kecuali: Set[str]) -> Optional[str]:
+    """Rekaman lain (bukan `kecuali`) yang sudah memakai nomor VA ini — VA yang sama di dua invoice = salah salin, uang salah alamat."""
+    if not va:
+        return None
+    for key, rec in (db.get("lpb") or {}).items():
+        if s(key) not in kecuali and isinstance(rec, dict) and s(rec.get("nomor_va", "")) == va:
+            return s(rec.get("no_lpb", "")) or s(key)
+    return None
+
+
 def sppd_nama_berkas(sppd_no: str, awalan: str = "SPPD") -> str:
     """Nama unduhan bersih: "032/SPA/PDSB/XII/2026" -> "SPPD_032-SPA-PDSB-XII-2026.docx" (bulan & tahun ada di nomor)."""
     return f"{awalan}_{re.sub(r'[^A-Za-z0-9]+', '-', s(sppd_no)).strip('-') or 'tanpa-nomor'}.docx"
@@ -2642,6 +2687,8 @@ def load_bank_map() -> Dict[str, Dict[str, str]]:
         bank_val = s(raw_bank) if raw_bank is not None and not pd.isna(raw_bank) else ""
         raw_pen = r.get(cols.get("NAMA PENERIMA", ""), None)
         penerima_val = s(raw_pen) if raw_pen is not None and not pd.isna(raw_pen) else ""
+        raw_ket = r.get(cols.get("KETERANGAN", ""), None) if "KETERANGAN" in cols else None
+        keterangan_val = s(raw_ket) if raw_ket is not None and not pd.isna(raw_ket) else ""
 
         # Jika bank = DF/VA dan rekening kosong, jangan mengarang
         # Simpan apa adanya
@@ -2650,6 +2697,9 @@ def load_bank_map() -> Dict[str, Dict[str, str]]:
             "bank": bank_val,
             "rekening": rek_str,
             "penerima": penerima_val,
+            # KETERANGAN "VA PER TRANSAKSI" (owner 9 Des 2026, Forisa MT): tujuan transfer = nomor VA tiap invoice, bukan nomor
+            # rekening master. SPPD wajib jenis VA + nomor VA per rekaman; TRF/DF ditolak (nomor master tidak boleh dipakai).
+            "va_per_transaksi": bool(re.search(r"\bVA\b", keterangan_val.upper())),
         }
     return mp
 

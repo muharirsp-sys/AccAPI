@@ -36,6 +36,8 @@ from shared import (
     format_idr,
     get_current_user,
     get_sppd_settings,
+    nomor_va_bentrok,
+    nomor_va_bersih,
     has_submitted_duplicate_payment,
     io,
     is_admin_user,
@@ -84,22 +86,56 @@ def _already_submitted(rec: Dict[str, Any]) -> bool:
     return bool(s(rec.get("submission_id", ""))) and s(rec.get("status_pembayaran", "")).lower() != "ajukan ulang"
 
 
-def _sppd_transfer_items(rows: List[Tuple[str, str, float]]) -> Tuple[List[Dict[str, Any]], str]:
-    """Penerima transfer SPPD dari (principal, jenis pembayaran, nilai) — satu aturan untuk Ajukan dan Buat ulang Word.
-    Ditolak: principal tanpa rekening / ambigu di master, dan jenis TRF dengan nomor rekening kosong (surat bolong: Bank Panin
-    tidak bisa mentransfer). DF/VA memang tanpa nomor rekening, jadi lolos (layar meminta konfirmasi sadar)."""
+def _sppd_transfer_items(rows: List[Tuple[str, str, float, str]]) -> Tuple[List[Dict[str, Any]], str]:
+    """Penerima transfer SPPD dari (principal, jenis pembayaran, nilai, nomor VA) — satu aturan untuk Ajukan dan Buat ulang Word.
+    Ditolak: principal tanpa rekening / ambigu di master; TRF dengan nomor rekening kosong (surat bolong); principal bertanda
+    "VA PER TRANSAKSI" di master (Forisa MT, owner 9 Des 2026) tanpa jenis VA + nomor VA per rekaman — nomor master tidak boleh
+    menjadi tujuan. Nomor VA terisi = tujuan transfer baris itu (Bank & Atas Nama tetap dari master)."""
     bank_map, norm_keys = load_bank_map_with_normalized_keys()
     items: List[Dict[str, Any]] = []
-    for principle, jenis, amount in rows:
+    for principle, jenis, amount, va in rows:
         info, match_status = find_best_match(principle, bank_map, norm_keys)
         if not info or match_status == "ambiguous":
             return [], f"Data rekening untuk principle '{principle}' tidak ditemukan. Status: {match_status}"
-        if s(jenis).upper() == "TRF" and not s(info.get("rekening", "")):
+        jenis_u = s(jenis).upper()
+        if info.get("va_per_transaksi") and (jenis_u != "VA" or not s(va)):
+            return [], (f"{principle} dibayar ke virtual account yang berbeda tiap transaksi: pilih jenis VA dan isi No. VA "
+                        "setiap invoice. Nomor rekening master tidak dipakai sebagai tujuan.")
+        if jenis_u == "TRF" and not s(info.get("rekening", "")):
             return [], (f"Nomor rekening {principle} kosong di master rekening; SPPD transfer (TRF) akan tercetak tanpa nomor "
                         "rekening. Lengkapi di Format SPPD › Data rekening, atau pilih DF/VA bila memang tanpa rekening.")
-        items.append({"principle": info["principle"], "bank": info["bank"], "rekening": info["rekening"],
-                      "penerima": info["penerima"], "amount": float(amount or 0.0), "jenis_pembayaran": s(jenis).upper()})
+        items.append({"principle": info["principle"], "bank": info["bank"], "rekening": s(va) or info["rekening"],
+                      "penerima": info["penerima"], "amount": float(amount or 0.0), "jenis_pembayaran": jenis_u,
+                      **({"nomor_va": s(va)} if s(va) else {})})
     return items, ""
+
+
+def _sppd_rows_for_groups(groups: Dict[str, List[Dict[str, Any]]], jenis_of: Dict[str, str], bayar_group: Dict[str, float],
+                          bayar_rec: Dict[str, float], va_of: Dict[str, str]) -> Tuple[List[Tuple[str, str, float, str]], str]:
+    """Baris SPPD: satu per kelompok principal||tipe, KECUALI jenis VA: satu per rekaman (tiap invoice punya VA dan nominal
+    sendiri). VA wajib per rekaman dan tidak boleh kembar di satu surat."""
+    rows: List[Tuple[str, str, float, str]] = []
+    dipakai: Dict[str, str] = {}
+    for gk, recs in groups.items():
+        principle = s(recs[0].get("principle", ""))
+        jenis = s(jenis_of.get(gk, "")).upper()
+        if jenis != "VA":
+            rows.append((principle, jenis, float(bayar_group.get(gk, 0.0) or 0.0), ""))
+            continue
+        kosong = [s(r.get("no_lpb", "")) or s(r.get("record_id", "")) for r in recs if not va_of.get(s(r.get("record_id", "")))]
+        if kosong:
+            return [], f"No. VA wajib diisi untuk setiap invoice {principle} (jenis VA): {', '.join(kosong[:5])}."
+        for r in recs:
+            rid = s(r.get("record_id", ""))
+            va = va_of[rid]
+            if va in dipakai:
+                return [], f"No. VA {va} dipakai dua invoice ({dipakai[va]} dan {s(r.get('no_lpb', '')) or rid}); periksa salinannya."
+            dipakai[va] = s(r.get("no_lpb", "")) or rid
+            jumlah = float(bayar_rec.get(rid, 0.0) or 0.0)
+            if jumlah <= 0:
+                return [], f"Nilai invoice {s(r.get('no_lpb', '')) or rid} kosong; blok VA tanpa nominal tidak bisa dicetak."
+            rows.append((principle, "VA", jumlah, va))
+    return rows, ""
 
 @router.get("/payments/data")
 def payments_data(request: Request):
@@ -210,6 +246,7 @@ def payments_export(request: Request):
                 "Draft ID": s(r.get("draft_id", "")),
                 "Submission ID": s(r.get("submission_id", "")),
                 "SPPD No": s(r.get("sppd_no", "")),
+                "No VA": s(r.get("nomor_va", "")),
                 "Submitted At": s(r.get("submitted_at", "")),
                 "Submitted By": s(r.get("submitted_by", "")),
                 "Created At": s(r.get("created_at", "")),
@@ -757,13 +794,22 @@ def payments_cart_data(request: Request):
     # Selisih WIN per kelompok (nilai WIN − nilai invoice, hanya rekaman yang punya WIN) dari rekaman TERKINI: pendamping keranjang
     # memperingatkan potongan 0 padahal WIN lebih kecil (retur/potongan principal). Baca saja.
     gap_by_group: Dict[str, float] = {}
+    # Rekaman per kelompok (urutan draf): keranjang mengisi No. VA per invoice untuk jenis VA.
+    rekaman_by_group: Dict[str, List[Dict[str, Any]]] = {}
     for row_id in draft.get("record_ids", draft.get("lpb", [])) or []:
-        rec = db.get("lpb", {}).get(resolve_payment_record_key(db, s(row_id))) or {}
+        key = resolve_payment_record_key(db, s(row_id))
+        rec = db.get("lpb", {}).get(key) or {}
+        if not rec:
+            continue
+        gk = f"{s(rec.get('principle', ''))}||{normalize_pengajuan_type(rec.get('tipe_pengajuan', 'LPB'))}"
         win = parse_number_id(rec.get("nilai_win", 0))
         inv = parse_number_id(rec.get("nilai_invoice", rec.get("nilai_principle", 0)))
         if win > 0 and inv > 0:
-            gk = f"{s(rec.get('principle', ''))}||{normalize_pengajuan_type(rec.get('tipe_pengajuan', 'LPB'))}"
             gap_by_group[gk] = gap_by_group.get(gk, 0.0) + (win - inv)
+        rekaman_by_group.setdefault(gk, []).append({
+            "record_id": key, "no_lpb": s(rec.get("no_lpb", "")), "invoice_no": s(rec.get("invoice_no", "")) or s(rec.get("nomor_dokumen", "")),
+            "nilai_invoice": inv, "nomor_va": s(rec.get("nomor_va", "")),
+        })
     items = []
     for it in draft.get("items", []):
         total = float(it.get("total", 0) or 0.0)
@@ -791,6 +837,7 @@ def payments_cart_data(request: Request):
             "jenis_pembayaran": it.get("jenis_pembayaran", ""),
             "keterangan": it.get("keterangan", ""),
             "gap_nilai": gap_by_group.get(s(it.get("group_key", "")), 0.0),
+            "rekaman": rekaman_by_group.get(s(it.get("group_key", "")), []),
         })
     method = s(draft.get("method", ""))
     method_label = "Bank Panin" if method == "BANK_PANIN" else ("Non Panin" if method == "NON_PANIN" else "")
@@ -850,6 +897,18 @@ async def payments_cart_submit(request: Request):
         if potongan < 0:
             return JSONResponse(status_code=400, content={"ok": False, "error": f"Potongan tidak boleh minus untuk {pr or group_key}."})
         item_input_map[group_key] = {"jenis_pembayaran": jenis, "keterangan": ket, "potongan": potongan}
+    # No. VA per rekaman (jenis VA): diisi di keranjang, disimpan ke rekaman saat diajukan.
+    va_input: Dict[str, str] = {}
+    raw_va = payload.get("nomor_va", {})
+    if not isinstance(raw_va, dict):
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Format No. VA tidak valid."})
+    for rid, val in raw_va.items():
+        try:
+            va = nomor_va_bersih(s(val))
+        except ValueError as ve:
+            return JSONResponse(status_code=400, content={"ok": False, "error": str(ve)})
+        if va:
+            va_input[s(rid)] = va
 
     # Lock mulai dari sini — semua read-modify-write dilindungi satu lock
     async with _PAYMENTS_DB_LOCK:
@@ -941,11 +1000,22 @@ async def payments_cart_submit(request: Request):
     sppd_file = None
     sppd_no = None
     sppd_record: Dict[str, Any] = {}
+    # No. VA hanya milik kelompok berjenis VA: VA yang terkirim untuk TRF/DF tidak disimpan (VA basi akan memblok invoice lain).
+    jenis_va = {gk for gk in groups if s(item_map[gk].get("jenis_pembayaran", "")).upper() == "VA"}
+    va_of = {s(r.get("record_id", "")): va_input.get(s(r.get("record_id", ""))) or s(r.get("nomor_va", ""))
+             for gk in jenis_va for r in groups[gk]}
     if method == "BANK_PANIN":
-        transfer_items, rek_error = _sppd_transfer_items([
-            (s(recs[0].get("principle", "")), s(item_map.get(gk, {}).get("jenis_pembayaran", "")),
-             float(item_map.get(gk, {}).get("nilai_pembayaran", 0.0) or 0.0))
-            for gk, recs in groups.items()])
+        va_potongan = [item_map[gk]["principle"] for gk in groups
+                       if s(item_map[gk].get("jenis_pembayaran", "")).upper() == "VA" and float(item_map[gk].get("potongan", 0) or 0) > 0]
+        if va_potongan:
+            # VA menagih nominal persis per invoice; potongan kelompok dibagi proporsional -> nominal VA tidak cocok.
+            return JSONResponse(status_code=400, content={"ok": False, "error": f"Potongan untuk jenis VA belum didukung ({', '.join(va_potongan)}): VA menagih nominal persis tiap invoice. Kosongkan potongan."})
+        sppd_rows, rek_error = _sppd_rows_for_groups(
+            groups, {gk: item_map[gk].get("jenis_pembayaran", "") for gk in groups},
+            {gk: item_map[gk].get("nilai_pembayaran", 0.0) for gk in groups},
+            {s(r.get("record_id", "")): parse_number_id(r.get("nilai_invoice", r.get("nilai_principle", 0))) for r in selected}, va_of)
+        if not rek_error:
+            transfer_items, rek_error = _sppd_transfer_items(sppd_rows)
         if rek_error:
             return JSONResponse(status_code=400, content={"ok": False, "error": rek_error})
         # Nomor SPPD & dokumennya dibuat di dalam write lock di bawah (AM-012).
@@ -983,6 +1053,11 @@ async def payments_cart_submit(request: Request):
                   if k in db.get("lpb", {}) and (why := payment_lock_reason(db["lpb"][k]))]
         if locked:
             return JSONResponse(status_code=409, content={"ok": False, "error": payment_lock_message("Ajukan", locked), "locked": locked})
+        sel_keys = {s(r.get("record_id", "")) for r in selected}
+        for rid in sel_keys:
+            lain = nomor_va_bentrok(db, va_of.get(rid, ""), sel_keys)
+            if lain:
+                return JSONResponse(status_code=409, content={"ok": False, "error": f"No. VA {va_of[rid]} sudah dipakai rekaman {lain}; satu VA hanya untuk satu invoice."})
         if method == "BANK_PANIN":
             # AM-012: nomor diambil dari ledger yang AKAN disimpan, di dalam lock yang sama.
             # Dulu diambil dari objek bagian lock pertama dan hanya bertahan karena load
@@ -1016,6 +1091,8 @@ async def payments_cart_submit(request: Request):
                 db["lpb"][key]["keterangan"] = cart_info.get("keterangan", "")
                 db["lpb"][key]["potongan"] = float(potongan_alloc_by_lpb.get(key, 0.0) or 0.0)
                 db["lpb"][key]["nilai_pembayaran"] = float(payment_alloc_by_lpb.get(key, 0.0) or 0.0)
+                if va_input.get(key) and va_of.get(key) == va_input[key]:  # hanya kelompok berjenis VA
+                    db["lpb"][key]["nomor_va"] = va_input[key]
                 if sppd_no:
                     db["lpb"][key]["sppd_no"] = sppd_no
 
@@ -1379,22 +1456,29 @@ def payments_submission_detail(request: Request, submission_id: str):
                                              "records": records, "cart_items": cart_items}})
 
 
-def _sppd_rows_from_submission(sub: Dict[str, Any], recs: List[Tuple[str, Dict[str, Any]]]) -> List[Tuple[str, str, float]]:
-    """(principal, jenis, nilai bayar) per kelompok principal||tipe seperti saat diajukan: cart_items (urutan = urutan surat).
-    Data lama tanpa cart_items: dijumlah dari rekaman pengajuan (urutan record_ids)."""
-    cart = sub.get("cart_items") if isinstance(sub.get("cart_items"), dict) else {}
-    if cart:
-        return [(s(it.get("principle", "")) or s(gk).split("||")[0], s(it.get("jenis_pembayaran", "")),
-                 parse_number_id(it.get("nilai_pembayaran", 0))) for gk, it in cart.items() if isinstance(it, dict)]
+def _sppd_rows_from_submission(sub: Dict[str, Any], recs: List[Tuple[str, Dict[str, Any]]]) -> Tuple[List[Tuple[str, str, float, str]], str]:
+    """Baris SPPD seperti saat diajukan: kelompok & jenis dari cart_items (urutan = urutan surat); jenis VA dipecah lagi per
+    rekaman (No. VA + nilai bayar tercatat). Data lama tanpa cart_items: dibangun dari rekaman pengajuan (urutan record_ids)."""
     urutan = [s(x) for x in (sub.get("record_ids") or [])]
     rank = {k: i for i, k in enumerate(urutan)}
-    groups: Dict[str, List[Any]] = {}
+    groups: Dict[str, List[Dict[str, Any]]] = {}
     for key, r in sorted(recs, key=lambda kv: (rank.get(kv[0], len(rank)), kv[0])):
-        principle = s(r.get("principle", ""))
-        gk = f"{principle}||{normalize_pengajuan_type(r.get('tipe_pengajuan', 'LPB'))}"
-        row = groups.setdefault(gk, [principle, s(r.get("jenis_pembayaran", "")), 0.0])
-        row[2] += parse_number_id(r.get("nilai_pembayaran", 0))
-    return [tuple(v) for v in groups.values()]
+        gk = f"{s(r.get('principle', ''))}||{normalize_pengajuan_type(r.get('tipe_pengajuan', 'LPB'))}"
+        groups.setdefault(gk, []).append({**r, "record_id": key})
+    cart = sub.get("cart_items") if isinstance(sub.get("cart_items"), dict) else {}
+    if cart:
+        urut = {gk: groups.get(gk) or [{"principle": s(it.get("principle", "")) or s(gk).split("||")[0], "record_id": ""}]
+                for gk, it in cart.items() if isinstance(it, dict)}
+        jenis_of = {gk: s(it.get("jenis_pembayaran", "")) for gk, it in cart.items() if isinstance(it, dict)}
+        bayar_group = {gk: parse_number_id(it.get("nilai_pembayaran", 0)) for gk, it in cart.items() if isinstance(it, dict)}
+    else:
+        urut = groups
+        jenis_of = {gk: s(rs[0].get("jenis_pembayaran", "")) for gk, rs in groups.items()}
+        bayar_group = {gk: sum(parse_number_id(r.get("nilai_pembayaran", 0)) for r in rs) for gk, rs in groups.items()}
+    flat = [r for rs in groups.values() for r in rs]
+    return _sppd_rows_for_groups(urut, jenis_of, bayar_group,
+                                 {r["record_id"]: parse_number_id(r.get("nilai_pembayaran", 0)) for r in flat},
+                                 {r["record_id"]: s(r.get("nomor_va", "")) for r in flat})
 
 
 @router.post("/payments/submissions/{submission_id}/regenerate-sppd")
@@ -1422,7 +1506,9 @@ async def payments_submission_regenerate_sppd(request: Request, submission_id: s
         sppd_no = s(sub.get("sppd_no", "")) or next((s(r.get("sppd_no", "")) for _, r in recs if s(r.get("sppd_no", ""))), "")
         if s(sub.get("method", "")) != "BANK_PANIN" or not sppd_no:
             return JSONResponse(status_code=409, content={"ok": False, "error": "Hanya pengajuan Bank Panin yang sudah bernomor SPPD yang bisa dibuat ulang."})
-        rows = _sppd_rows_from_submission(sub, recs)
+        rows, rek_error = _sppd_rows_from_submission(sub, recs)
+        if rek_error:
+            return JSONResponse(status_code=400, content={"ok": False, "error": rek_error})
         if not rows:
             return JSONResponse(status_code=409, content={"ok": False, "error": "Rincian transfer pengajuan ini tidak tersimpan; SPPD tidak bisa dibuat ulang."})
         items, rek_error = _sppd_transfer_items(rows)

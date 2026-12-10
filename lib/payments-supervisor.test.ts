@@ -45,7 +45,7 @@ test("Keranjang: tanggal lampau → 1-klik hari ini; potongan 0 + selisih negati
         baris: [
             { group_key: "PT A||LPB", principle: "PT A", total: 500_000, gap: -750_000, potongan: 0, jenis: "TRF" },
             { group_key: "PT B||LPB", principle: "PT B", total: 100, gap: -500, potongan: 0, jenis: "DF" },
-            { group_key: "PT C||LPB", principle: "PT C", total: 100, potongan: 0, jenis: "VA" },
+            { group_key: "PT C||LPB", principle: "PT C", total: 100, potongan: 0, jenis: "DF" },
         ],
         rekening: { "PT A": { cocok: true, kosong: true }, "PT B": { cocok: true, kosong: true }, "PT C": { cocok: true, kosong: false } },
     });
@@ -60,6 +60,18 @@ test("Keranjang: tanggal lampau → 1-klik hari ini; potongan 0 + selisih negati
     assert.deepEqual(s.find((x) => x.id === "jenis:PT C||LPB")?.aksi, { jenis: "jenisBayar", group: "PT C||LPB", nilai: "TRF", label: "Ubah ke TRF" });
     // Non Panin / rekening belum dicek: tanpa saran rekening.
     assert.equal(saranKeranjang({ tanggal: "2026-12-09", hariIni: "2026-12-09", panin: false, baris: [{ group_key: "g", principle: "PT A", total: 1, potongan: 0, jenis: "TRF" }], rekening: { "PT A": { cocok: true, kosong: true } } }).length, 0);
+});
+
+test("Keranjang VA per transaksi: jenis selain VA = blokir + Ubah ke VA; VA tanpa nomor / berpotongan = blokir; VA lengkap = tenang", () => {
+    const rek = { "PT F": { cocok: true, kosong: false, vaPerTransaksi: true } };
+    const dasar = { tanggal: "2026-12-09", hariIni: "2026-12-09", panin: true, rekening: rek };
+    const trf = saranKeranjang({ ...dasar, baris: [{ group_key: "F", principle: "PT F", total: 100, potongan: 0, jenis: "TRF" }] });
+    assert.deepEqual(trf.map((x) => [x.id, x.tingkat]), [["vapt:F", "blokir"]]);
+    assert.deepEqual(trf[0].aksi, { jenis: "jenisBayar", group: "F", nilai: "VA", label: "Ubah ke VA" });
+    const kurang = saranKeranjang({ ...dasar, baris: [{ group_key: "F", principle: "PT F", total: 100, potongan: 5, jenis: "VA", vaKurang: 2 }] });
+    assert.deepEqual(kurang.map((x) => x.id).sort(), ["va:F", "vapot:F"]);
+    assert.deepEqual(kurang.find((x) => x.id === "vapot:F")?.aksi, { jenis: "potongan", group: "F", nilai: 0, label: "Kosongkan potongan" });
+    assert.equal(saranKeranjang({ ...dasar, baris: [{ group_key: "F", principle: "PT F", total: 100, potongan: 0, jenis: "VA", vaKurang: 0 }] }).length, 0);
 });
 
 test("Format SPPD: tidak cocok = blokir + samakan nama; per halaman > daya muat halaman 1 = saran 6", () => {

@@ -270,7 +270,7 @@ test("Keranjang: pendamping 1-klik (hari ini, potongan), TRF tanpa rekening dibl
     await main.getByRole("button", { name: "Ajukan ke Finance…" }).click();
     const dlg = page.getByRole("dialog");
     await expect(dlg.getByRole("button", { name: "Ajukan ke Finance" })).toBeDisabled();
-    await expect(dlg.getByText("Centang dulu bahwa SPPD memuat rekening kosong untuk DF/VA.")).toBeVisible();
+    await expect(dlg.getByText("Centang dulu bahwa SPPD memuat rekening kosong untuk DF.")).toBeVisible();
     await dlg.getByRole("checkbox", { name: /Saya sadar baris Nomor Rekening di SPPD kosong untuk PRINCIPLE K/ }).check();
     await dlg.getByRole("button", { name: "Ajukan ke Finance" }).click();
     await expect(main.getByText("Pengajuan c41e0d27 dibuat.")).toBeVisible();
@@ -350,4 +350,65 @@ test("Rekaman: pendamping — 1-klik pilih kelompok principal + JT, sorot selisi
     await page.setViewportSize({ width: 390, height: 844 });
     await page.keyboard.press("Escape");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+const FMT = "PT. FORISA NUSAPERSADA (MT)";
+const CART_VA = { ok: true, method: "BANK_PANIN", method_label: "Bank Panin", target_payment_date: "2099-01-05", items: [
+    { no: 1, group_key: `${FMT}||LPB`, principle: FMT, tipe_pengajuan: "LPB", total: 3_500_000, invoice_concat: "INV-F1, INV-F2", potongan: 0, nilai_pembayaran: 3_500_000, jenis_pembayaran: "", keterangan: "", gap_nilai: 0,
+        rekaman: [
+            { record_id: "LPB/2612/FRMT0001", no_lpb: "LPB/2612/FRMT0001", invoice_no: "INV-F1", nilai_invoice: 1_000_000, nomor_va: "" },
+            { record_id: "LPB/2612/FRMT0002", no_lpb: "LPB/2612/FRMT0002", invoice_no: "INV-F2", nilai_invoice: 2_500_000, nomor_va: "" },
+        ] },
+] };
+
+test("Keranjang VA per transaksi (Forisa MT): wajib VA, No. VA per invoice (wajib, angka, tidak kembar), tanpa potongan, SPPD per VA", async ({ page }) => {
+    const kirim = await mock(page, (p, r) => {
+        if (p === "/payments/cart-info") return json(r, CART_VA);
+        if (p === "/api/bank-data/lookup") return json(r, { ok: true, status: "matched", data: { principle: FMT, bank: "BANK PERMATA", rekening: "0000000009", penerima: "PT FORISA NUSAPERSADA", has_rekening: true, va_per_transaksi: true } });
+        if (p === "/payments/sppd/settings") return json(r, { ok: true, settings: SETELAN, effective_last_sequence: 31, preview_number: "032/SPA/PDSB/XII/2026" });
+        if (p === "/payments/cart/submit") return json(r, { ok: true, submission_id: "va000001", files: [{ label: "SPPD Bank Panin", url: "/payments/files/sppd_va000001.docx" }] });
+        if (p === "/payments/submissions/va000001") return json(r, { ok: true, data: { total_pembayaran: 3_500_000 } });
+        return "lewat";
+    });
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto("/payments/cart/7f3c91ab", NAV);
+    const main = page.locator("main");
+    const pendamping = main.getByRole("region", { name: "Pendamping keranjang" });
+    await expect(main.getByText("VA per transaksi", { exact: true })).toBeVisible(NAV);
+    await expect(pendamping.getByText(`${FMT} dibayar ke virtual account yang berbeda tiap transaksi.`)).toBeVisible();
+    await pendamping.getByRole("button", { name: "Ubah ke VA" }).click();
+    await expect(main.getByLabel(`Jenis pembayaran ${FMT}`)).toHaveValue("VA");
+    const va1 = main.getByLabel("No. VA INV-F1"), va2 = main.getByLabel("No. VA INV-F2");
+    await expect(pendamping.getByText(`${FMT}: 2 invoice belum punya No. VA yang sah.`)).toBeVisible();
+    await expect(main.locator(".fi-ftb")).toContainText("Isi No. VA yang sah untuk setiap invoice berjenis VA.");
+    await va1.fill("8001 0000 0000 0001");
+    await va2.fill("8001000000000001");
+    await expect(main.getByText("Sama dengan invoice INV-F1.")).toBeVisible();
+    await va2.fill("12ab");
+    await expect(main.getByText("No. VA harus 8–30 digit angka.")).toBeVisible();
+    await va2.fill("8001-0000-0000-0002");
+    await main.getByLabel(`Potongan ${FMT}`).fill("100");
+    await expect(pendamping.getByText(`${FMT}: potongan tidak bisa dipakai untuk VA.`)).toBeVisible();
+    await expect(main.locator(".fi-ftb")).toContainText("VA menagih nominal persis tiap invoice.");
+    await pendamping.getByRole("button", { name: "Kosongkan potongan" }).click();
+    await expect(main.getByLabel(`Potongan ${FMT}`)).toHaveValue("0");
+
+    await main.getByRole("button", { name: "Pratinjau surat SPPD (A4)…" }).click();
+    const lembar = page.getByRole("dialog").getByRole("document");
+    await expect(lembar.getByText(": 8001000000000001")).toBeVisible();
+    await expect(lembar.getByText(": 8001000000000002")).toBeVisible();
+    await expect(lembar.getByText(": Rp 1.000.000")).toBeVisible();
+    await expect(lembar.getByText(": Rp 2.500.000")).toBeVisible();
+    await expect(lembar.getByText("0000000009")).toHaveCount(0);
+    await page.waitForTimeout(400);
+    await lembar.screenshot({ path: "test-results/sppd-va-a4.png" });
+    await page.getByRole("dialog").getByRole("button", { name: "Tutup" }).click();
+
+    await main.getByRole("button", { name: "Ajukan ke Finance…" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Ajukan ke Finance" }).click();
+    await expect(main.getByText("Pengajuan va000001 dibuat.")).toBeVisible();
+    expect(kirim.find((k) => k.path === "/payments/cart/submit")?.body).toMatchObject({
+        items: [{ group_key: `${FMT}||LPB`, jenis_pembayaran: "VA", potongan: 0 }],
+        nomor_va: { "LPB/2612/FRMT0001": "8001000000000001", "LPB/2612/FRMT0002": "8001000000000002" },
+    });
 });

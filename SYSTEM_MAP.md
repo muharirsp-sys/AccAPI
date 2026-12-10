@@ -610,6 +610,9 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
         nomor CONTOH-, last_sequence & payments.json tidak berubah
      -> /payments/files/{nama} — .docx SPPD diunduh bernama nomor SPPD (SPPD_032-SPA-PDSB-XII-2026.docx), MIME Word, no-store
      -> cart/submit Bank Panin: TRF dengan nomor rekening kosong DITOLAK sebelum nomor terpakai (DF/VA lolos)
+     -> VA per transaksi (Forisa MT, owner 9 Des 2026): master KETERANGAN "VA PER TRANSAKSI" -> wajib jenis VA; jenis VA =
+        No. VA per rekaman (payload nomor_va, disimpan ke lpb.nomor_va, 8–30 digit, unik antar-rekaman), SPPD satu blok per
+        invoice (tujuan = VA, nominal invoice), potongan ditolak; buat ulang memakai VA tersimpan; ekspor/cadangan kolom "No VA"
      -> principle_matcher.find_best_match: persis → persis tanpa tanda baca/spasi (GT/MT tetap beda; master "PT." Des 2026)
         → normalized key; penanda ganda = "ambiguous" (dulu "matched" tanpa data). Master rekening (*.xlsx) TIDAK di git
      -> /payments/finance/data — data finance approval

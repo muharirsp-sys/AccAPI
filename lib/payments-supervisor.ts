@@ -105,9 +105,14 @@ export function saranRekaman(rows: Rekaman[], dipilih: ReadonlySet<string> = new
 }
 
 // ── Keranjang pengajuan ──
-export type BarisKeranjang = { group_key: string; principle: string; total: number; gap?: number; potongan: number; jenis: string };
-/** Rekening master per principal (rute Panin): undefined = belum/tidak bisa dicek; `kosong` = cocok tetapi nomor rekening kosong. */
-export type RekeningPrincipal = { cocok: boolean; kosong: boolean } | undefined;
+export type BarisKeranjang = {
+    group_key: string; principle: string; total: number; gap?: number; potongan: number; jenis: string;
+    /** Jenis VA: invoice yang No. VA-nya kosong/tidak sah (diisi per invoice di keranjang). */
+    vaKurang?: number;
+};
+/** Rekening master per principal (rute Panin): undefined = belum/tidak bisa dicek; `kosong` = cocok tetapi nomor rekening kosong;
+ *  `vaPerTransaksi` = master KETERANGAN "VA PER TRANSAKSI" (tujuan = No. VA tiap invoice, nomor master tidak dipakai). */
+export type RekeningPrincipal = { cocok: boolean; kosong: boolean; vaPerTransaksi?: boolean } | undefined;
 
 export function saranKeranjang({ baris, tanggal, hariIni, panin, rekening }: {
     baris: BarisKeranjang[]; tanggal: string; hariIni: string; panin: boolean; rekening: Record<string, RekeningPrincipal>;
@@ -125,19 +130,41 @@ export function saranKeranjang({ baris, tanggal, hariIni, panin, rekening }: {
             aksi: { jenis: "potongan", group: b.group_key, nilai: Math.min(-(b.gap ?? 0), b.total), label: `Isi potongan ${rp(Math.min(-(b.gap ?? 0), b.total))}` },
         });
         const rek = rekening[b.principle];
-        if (!panin || !rek?.cocok) continue;
+        if (!panin) continue;
+        if (b.jenis === "VA") {
+            // VA: tujuan = No. VA tiap invoice (bukan nomor master); nominal persis per invoice.
+            if ((b.vaKurang ?? 0) > 0) out.push({
+                id: `va:${b.group_key}`, tingkat: "blokir", judul: `${b.principle}: ${b.vaKurang} invoice belum punya No. VA yang sah.`,
+                isi: "Isi No. VA tiap invoice (8–30 digit, dari tagihan principal) di rincian di bawah. Server menolak SPPD VA tanpa nomor.",
+            });
+            if (b.potongan > 0) out.push({
+                id: `vapot:${b.group_key}`, tingkat: "blokir", judul: `${b.principle}: potongan tidak bisa dipakai untuk VA.`,
+                isi: "Virtual account menagih nominal persis tiap invoice; potongan dibagi rata ke invoice sehingga nominal VA tidak cocok.",
+                aksi: { jenis: "potongan", group: b.group_key, nilai: 0, label: "Kosongkan potongan" },
+            });
+            continue;
+        }
+        if (!rek?.cocok) continue;
+        if (rek.vaPerTransaksi) {
+            out.push({
+                id: `vapt:${b.group_key}`, tingkat: "blokir", judul: `${b.principle} dibayar ke virtual account yang berbeda tiap transaksi.`,
+                isi: `Jenis ${b.jenis || "kosong"} akan memakai nomor rekening master sebagai tujuan; server menolaknya. Pilih VA lalu isi No. VA setiap invoice.`,
+                aksi: { jenis: "jenisBayar", group: b.group_key, nilai: "VA", label: "Ubah ke VA" },
+            });
+            continue;
+        }
         if (rek.kosong && b.jenis === "TRF") out.push({
             id: `trf:${b.group_key}`, tingkat: "blokir", judul: `${b.principle}: nomor rekening kosong di master, jenis TRF.`,
             isi: "SPPD akan tercetak tanpa nomor rekening dan Bank Panin tidak bisa mentransfer; server menolak pengajuan ini. Lengkapi rekening di Format SPPD, atau pilih DF/VA bila memang tanpa rekening.",
             aksi: { jenis: "tautan", href: "/payments/sppd#rekening", label: "Buka data rekening" },
         });
-        else if (rek.kosong && (b.jenis === "DF" || b.jenis === "VA")) out.push({
+        else if (rek.kosong && b.jenis === "DF") out.push({
             id: `dfva:${b.group_key}`, tingkat: "periksa", judul: `${b.principle}: ${b.jenis} tanpa nomor rekening.`,
             isi: "Baris Nomor Rekening di SPPD kosong untuk principal ini. Wajib dikonfirmasi saat mengajukan.",
         });
-        else if (!rek.kosong && (b.jenis === "DF" || b.jenis === "VA")) out.push({
+        else if (!rek.kosong && b.jenis === "DF") out.push({
             id: `jenis:${b.group_key}`, tingkat: "periksa", judul: `${b.principle}: jenis ${b.jenis}, padahal master punya nomor rekening.`,
-            isi: "DF/VA biasanya tanpa nomor rekening. Pastikan jenisnya bukan transfer biasa.",
+            isi: "DF biasanya tanpa nomor rekening. Pastikan jenisnya bukan transfer biasa.",
             aksi: { jenis: "jenisBayar", group: b.group_key, nilai: "TRF", label: "Ubah ke TRF" },
         });
     }

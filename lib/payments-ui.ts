@@ -27,6 +27,8 @@ export type Rekaman = {
     /** "" = boleh diubah/dihapus; selain itu alasan kunci dari server (BL-05/BL-49). UI tidak menebak dari status. */
     locked_reason?: string;
     updated_at?: string; created_by?: string;
+    /** No. VA tujuan (jenis VA, diisi di keranjang saat diajukan). */
+    nomor_va?: string;
 };
 
 export type StatusRekaman = "draf" | "siap" | "diajukan" | "ulang" | "transfer";
