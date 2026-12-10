@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import shared  # noqa: E402
 from routers import finance, payments  # noqa: E402
+payments.baca_status_faktur = lambda **k: {"faktur": [], "pembayaran": {}}  # tanpa Next: tidak ada LPB lunas
 
 for mod in (finance, payments):
     mod.get_current_user = lambda request: "betterauth|finance|fin@x.test"

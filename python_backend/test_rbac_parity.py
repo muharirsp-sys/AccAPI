@@ -177,6 +177,7 @@ def check_mutation_routes():
 
     # Review F2: clear seluruh payments butuh key eksplisit, bukan sekadar role admin.
     from routers import payments
+    payments.baca_status_faktur = lambda **k: {"faktur": [], "pembayaran": {}}  # tanpa Next: tidak ada LPB lunas
     payments.get_current_user = lambda request: identity("adm3", role="admin", permissions="{}", effectivePermissions=["payments.view"])
     r = client.post("/payments/clear", json={"confirm": "CLEAR PAYMENTS"})
     assert r.status_code == 403, f"role admin dengan group terbatas bisa clear payments: {r.status_code} {r.text[:120]}"
@@ -279,6 +280,7 @@ def check_sppd_download():
     """Tinjauan B (a): dokumen SPPD (sppd_*.docx) butuh sppd.download lewat izin efektif NYATA; invoice cukup payments.view."""
     import main
     from routers import payments
+    payments.baca_status_faktur = lambda **k: {"faktur": [], "pembayaran": {}}  # tanpa Next: tidak ada LPB lunas
 
     client = TestClient(main.app)
     os.makedirs(shared.PAYMENTS_FILES_DIR, exist_ok=True)
@@ -310,6 +312,7 @@ def check_s7_1c():
     import json
     import main
     from routers import finance, payments, summary, summary_library
+    payments.baca_status_faktur = lambda **k: {"faktur": [], "pembayaran": {}}  # tanpa Next: tidak ada LPB lunas
 
     client = TestClient(main.app)
     urut = itertools.count()

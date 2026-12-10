@@ -78,8 +78,9 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
 |---|---|---|---|---|
-| Status transfer pembayaran | `payments.json` → `status_pembayaran` | "", Belum Transfer, Sudah Transfer, Ajukan Ulang | tersebar | `routers/payments.py`, `routers/finance.py`, `shared.py`; disalin di `lib/payments-ui.ts`, `lib/finance-ui.ts`. |
-| Status posting di buku | `payments.json` → `accurate_post_status` | "", posted, failed, skipped, unknown | sebagian | `routers/finance.py`, `shared.py` (`effective_post_status`). Diselaraskan dengan `accurate_write_attempt` hanya oleh peramban. |
+| Status transfer pembayaran | `payments.json` → `status_pembayaran` | "", Belum Transfer, Sudah Transfer, Ajukan Ulang | tersebar | `routers/payments.py`, `routers/finance.py`, `shared.py`; disalin di `lib/payments-ui.ts`, `lib/finance-ui.ts`. Penulis ketiga (10 Des 2026): sinkron lunas Accurate menutup Belum Transfer/Ajukan Ulang yang sudah diajukan tetapi lunas di Accurate → Sudah Transfer (`shared.py` `terapkan_status_faktur`). |
+| Status posting di buku | `payments.json` → `accurate_post_status` | "", posted, failed, skipped, unknown | sebagian | `routers/finance.py`, `shared.py` (`effective_post_status`). Diselaraskan dengan `accurate_write_attempt` hanya oleh peramban. Penutupan lunas Accurate menulis posted + `accurate_post_source` = `lunas_di_accurate`. |
+| Status faktur pembelian (LPB) di Accurate | `payments.json` → `accurate_status` | "", lunas, belum_lunas, draf, tidak_ada | satu | `shared.py` `terapkan_status_faktur` (satu-satunya penulis; dari `POST /payments/lpb/status-accurate` dan pemeriksaan langsung cart/create + cart/submit). lunas = kunci di `payment_lock_reason`; mengikuti Accurate (bisa kembali belum_lunas bila pembayarannya dihapus di Accurate). Layar: `lib/payments-ui.ts` `statusRekaman` → "Lunas di Accurate". |
 | Draf summary promo | `summary_draft.status` | draft, published, withdrawn | sebagian | `summary_library.py`, `summary_store.py`, `summary_review_publish.py`. |
 | Order Web Sales | `order_request.status` | pending, pulled, rejected | sebagian | `websales_store.py`. |
 | Sambungan Web Sales | `summary_kv` "websales_connection" | on/off | tersebar | `routers/orders.py`. |
@@ -120,6 +121,13 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
    Kirim, pilihan endpoint, dan unggah nonaktif. Dialog konfirmasi menyimpan isi dan endpoint; bila salah satunya
    berubah sebelum dikonfirmasi, tidak ada yang dikirim.
 8. **Ringkasan `GET /api/form-kontrol/ao-control` tanpa salesman** tidak lagi menghitung "belum dikunjungi" dua kali.
+9. **Pembayaran — LPB yang sudah lunas di Accurate tidak bisa diajukan lagi (owner 10 Des 2026).** `payment_lock_reason`
+   mengunci rekaman `accurate_status` = lunas; cart/create dan cart/submit juga bertanya LANGSUNG ke Accurate
+   (`/api/internal/faktur-pembelian`, Bearer `CRON_SECRET`): lunas = 409 `LUNAS_DI_ACCURATE`, tak terjawab = 424 tanpa
+   menulis (fail-closed). Sinkron (`POST /payments/lpb/status-accurate`, tombol "Segarkan status Accurate" atau penjadwal
+   `/api/cron/sync-lpb-accurate`) menutup rekaman diajukan yang sudah lunas menjadi Sudah Transfer + nomor pembayaran
+   Accurate; rekaman yang belum pernah diajukan tidak diubah statusnya, hanya terkunci. Uji:
+   `python_backend/test_lpb_lunas_accurate.py`, `lib/pembayaran/faktur-pembelian.test.ts`.
 
 Belum terbukti dengan dijalankan (tidak ada Postgres lokal, tidak diuji di peramban): gerbang server butir 1, 3, 4, 5
 dan layar butir 4, 7 dibuktikan lewat baca kode, tsc, dan tes fungsi pure (`lib/mesin-status.test.ts`); butir 2

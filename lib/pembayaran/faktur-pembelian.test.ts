@@ -1,0 +1,36 @@
+/*
+ * Tujuan: Self-check pembaca status Faktur Pembelian Accurate: lunas ditentukan dari angka sisa tagihan (≤ Rp 0,5), draf dari statusName,
+ *         tanggal dd/mm/yyyy -> ISO, tanggal lunas hanya untuk yang lunas, sisa tak terbaca jatuh ke statusName, tanpa nomor dilewati.
+ * Caller: npm test
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { barisStatus, keIso } from "@/lib/pembayaran/faktur-pembelian";
+
+const VENDOR = { vendorNo: "S-FKS", name: "Fks Food Sejahtera Tbk P", id: 11653 };
+
+test("status: sisa 0 = lunas (+ tanggal lunas), sisa > 0 = belum lunas, draf dari statusName", () => {
+    assert.deepEqual(barisStatus({ id: 7004, number: "LPB/2601/MT0035", statusName: "Lunas", totalAmount: 169168848.12, primeOwing: 0, lastPaymentDate: "23/02/2026", transDate: "07/01/2026", dueDate: "21/02/2026", vendor: VENDOR }), {
+        number: "LPB/2601/MT0035", id: "7004", status: "lunas", total: 169168848.12, sisa: 0, tanggal: "2026-01-07", jatuhTempo: "2026-02-21",
+        lunasTanggal: "2026-02-23", vendorNo: "S-FKS", vendorName: "Fks Food Sejahtera Tbk P",
+    });
+    const belum = barisStatus({ id: 1, number: "LPB/2612/CL00003", statusName: "Belum Lunas", totalAmount: 38843357.1, primeOwing: 38843357.1, lastPaymentDate: null });
+    assert.equal(belum?.status, "belum_lunas");
+    assert.equal(belum?.lunasTanggal, "");
+    // Sisa receh (pembulatan Accurate) tetap lunas; sisa Rp 1 tidak.
+    assert.equal(barisStatus({ number: "X", primeOwing: 0.4 })?.status, "lunas");
+    assert.equal(barisStatus({ number: "X", primeOwing: 1 })?.status, "belum_lunas");
+    // Teks bisa menipu: "Lunas" dengan sisa > 0 = belum lunas (angka menang).
+    assert.equal(barisStatus({ number: "X", statusName: "Lunas", primeOwing: 5000 })?.status, "belum_lunas");
+    assert.equal(barisStatus({ number: "X", statusName: "Draf", primeOwing: 0 })?.status, "draf");
+    // Sisa tidak terbaca: statusName "Lunas" persis = lunas, selain itu belum lunas (fail-closed ke "boleh diperiksa", kunci di server).
+    assert.equal(barisStatus({ number: "X", statusName: "Lunas" })?.status, "lunas");
+    assert.equal(barisStatus({ number: "X", statusName: "Belum Lunas" })?.status, "belum_lunas");
+    assert.equal(barisStatus({ number: " ", primeOwing: 0 }), null);
+});
+
+test("tanggal Accurate dd/mm/yyyy -> yyyy-mm-dd; selain itu kosong", () => {
+    assert.equal(keIso("09/12/2026"), "2026-12-09");
+    assert.equal(keIso(null), "");
+    assert.equal(keIso("2026-12-09"), "");
+});

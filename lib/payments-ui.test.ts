@@ -21,6 +21,17 @@ test("status: lengkap = siap; kurang = draf; diajukan butuh nomor pengajuan; tra
     assert.equal(statusRekaman({ ...LENGKAP, status_pembayaran: "Ajukan Ulang", accurate_post_status: "posted" }), "transfer");
 });
 
+test("owner 10 Des 2026: lunas di Accurate = tile sendiri, tidak bisa dipilih; transfer tetap menang; belum lunas tetap siap", () => {
+    const lunas = { ...LENGKAP, accurate_status: "lunas" as const, accurate_lunas_tanggal: "2026-02-23", locked_reason: "sudah lunas di Accurate (23/02/2026)" };
+    assert.equal(statusRekaman(lunas), "lunas");
+    assert.equal(bisaDiajukan(lunas), false);
+    // Bahkan tanpa kunci server (data lama di layar), status lunas sendiri sudah menahan pilihan.
+    assert.equal(bisaDiajukan({ ...lunas, locked_reason: "" }), false);
+    assert.equal(statusRekaman({ ...lunas, status_pembayaran: "Sudah Transfer", accurate_post_status: "posted" }), "transfer");
+    assert.equal(statusRekaman({ ...LENGKAP, accurate_status: "belum_lunas" }), "siap");
+    assert.equal(statusRekaman({ ...LENGKAP, accurate_status: "tidak_ada" }), "siap");
+});
+
 test("isian kurang = cermin cart/create per tipe; nilai 0/tak terbaca = kurang", () => {
     assert.deepEqual(kurangLengkap(LENGKAP), []);
     assert.deepEqual(kurangLengkap({ record_id: "C", tipe_pengajuan: "CBD", principle: "P", nilai_invoice: 1000 }), ["No. invoice"]);

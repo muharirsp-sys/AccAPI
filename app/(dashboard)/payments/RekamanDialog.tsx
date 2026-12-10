@@ -161,8 +161,10 @@ export function DialogManual({ open, onClose, izin, kunci, onSelesai, onTidakPas
 }
 
 /** Langkah 1 → 2: rute + tanggal bayar Finance (bawaan besok WITA, dikirim eksplisit) → draf keranjang. Draf tidak me-reserve rekaman. */
-export function DialogKeranjang({ open, onClose, dipilih, total, alasan, onSelesai, onTidakPasti }: {
+export function DialogKeranjang({ open, onClose, dipilih, total, alasan, onSelesai, onTidakPasti, onDitolak }: {
     open: boolean; onClose: () => void; dipilih: Baris[]; total: number; alasan?: string; onSelesai: (draftId: string) => void; onTidakPasti: () => void;
+    /** Ditolak karena ada LPB yang ternyata lunas di Accurate: data dimuat ulang supaya baris itu langsung tampil terkunci. */
+    onDitolak?: () => void;
 }) {
     const [rute, setRute] = useState<"" | "BANK_PANIN" | "NON_PANIN">("");
     const [tanggal, setTanggal] = useState(() => besokWita());
@@ -179,6 +181,7 @@ export function DialogKeranjang({ open, onClose, dipilih, total, alasan, onSeles
         const res = await tulis("/payments/cart/create", { method: rute, record_ids: dipilih.map((r) => r.record_id), target_payment_date: tanggal });
         if (res.ok && res.data.draft_id) { setDibuat(true); onSelesai(String(res.data.draft_id)); return; }
         if (!res.ok && res.tidakPasti) { setBelumPasti(true); onTidakPasti(); }
+        if (!res.ok && res.data?.kode === "LUNAS_DI_ACCURATE") onDitolak?.();
         throw new Error(res.ok ? "Server tidak mengirim nomor draf." : res.error);
     }
 

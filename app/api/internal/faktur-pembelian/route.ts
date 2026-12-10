@@ -1,0 +1,62 @@
+/*
+ * Tujuan: Pembaca status Faktur Pembelian (LPB) Accurate untuk server Pembayaran (FastAPI) — owner 10 Des 2026: LPB yang sudah lunas di
+ *   Accurate tidak boleh diajukan lagi. FastAPI tidak memegang kredensial Accurate; ia bertanya ke sini (layanan ke layanan).
+ * Caller: python_backend/shared.py baca_status_faktur (Bearer CRON_SECRET): Segarkan status / sinkron terjadwal, pemeriksaan langsung
+ *   saat keranjang dibuat dan saat Ajukan.
+ * Dependensi: lib/api-security (requireCronSecret), lib/accurate-session (resolveSyncCredentials: kredensial sistem), lib/pembayaran/
+ *   faktur-pembelian, lib/accurate-401.
+ * Main Functions: POST {semua?: true} | {nomor: string[] ≤ 500} [+ bayarUntuk: string[] ≤ 150] -> {ok, faktur: FakturStatus[], pembayaran}.
+ * Side Effects: HTTP GET ke Accurate (baca saja). Tidak menulis apa pun.
+ */
+import { NextResponse } from "next/server";
+import { requireCronSecret } from "@/lib/api-security";
+import { resolveSyncCredentials } from "@/lib/accurate-session";
+import { SesiAccurateHabis, TokenAccurateMati } from "@/lib/accurate-401";
+import { bacaPembayaranTerakhir, bacaStatusFaktur } from "@/lib/pembayaran/faktur-pembelian";
+
+export const runtime = "nodejs";
+export const maxDuration = 180;
+
+const MAKS_NOMOR = 500;
+/** Nomor pembayaran dibaca lewat 2 detail.do per faktur: dibatasi per panggilan supaya selesai < 2 menit; sisanya pada sinkron berikut. */
+const MAKS_BAYAR = 150;
+
+const daftarTeks = (v: unknown, maks: number): string[] | null => {
+    if (v === undefined) return [];
+    if (!Array.isArray(v) || v.length > maks || !v.every((x) => typeof x === "string")) return null;
+    return [...new Set(v.map((x) => x.trim()).filter(Boolean))];
+};
+
+export async function POST(request: Request) {
+    const gate = requireCronSecret(request);
+    if (gate.response) return gate.response;
+    const body = await request.json().catch(() => null) as { semua?: unknown; nomor?: unknown; bayarUntuk?: unknown } | null;
+    const semua = body?.semua === true;
+    const nomor = daftarTeks(body?.nomor, MAKS_NOMOR);
+    const bayarUntuk = daftarTeks(body?.bayarUntuk, MAKS_BAYAR);
+    if (nomor === null || bayarUntuk === null) {
+        return NextResponse.json({ ok: false, error: `nomor (≤ ${MAKS_NOMOR}) dan bayarUntuk (≤ ${MAKS_BAYAR}) wajib daftar teks` }, { status: 400 });
+    }
+    if (!semua && !nomor.length && !bayarUntuk.length) return NextResponse.json({ ok: true, faktur: [], pembayaran: {} });
+
+    const akses = await resolveSyncCredentials();
+    if (!akses.creds) return NextResponse.json({ ok: false, error: akses.error }, { status: 503 });
+    try {
+        const faktur = semua || nomor.length ? await bacaStatusFaktur(akses.creds, { semua, nomor }) : [];
+        let pembayaran = {};
+        if (bayarUntuk.length) {
+            // Id faktur dibutuhkan detail.do: dari hasil di atas bila ada, selain itu dibaca dulu (nomor yang tak ada dilewati).
+            const kenal = new Map(faktur.map((f) => [f.number.toUpperCase(), f]));
+            const kurang = bayarUntuk.filter((n) => !kenal.has(n.toUpperCase()));
+            for (const f of kurang.length ? await bacaStatusFaktur(akses.creds, { nomor: kurang }) : []) kenal.set(f.number.toUpperCase(), f);
+            const sasaran = bayarUntuk.map((n) => kenal.get(n.toUpperCase())).filter((f): f is NonNullable<typeof f> => Boolean(f && f.status === "lunas"));
+            pembayaran = await bacaPembayaranTerakhir(akses.creds, sasaran.map((f) => ({ number: f.number, id: f.id })));
+        }
+        return NextResponse.json({ ok: true, faktur, pembayaran });
+    } catch (e) {
+        const pesan = e instanceof TokenAccurateMati || e instanceof SesiAccurateHabis
+            ? "Token/sesi Accurate sistem habis; masuk ulang Accurate di /sesi-accurate." : (e as Error).message;
+        console.error("[internal/faktur-pembelian]", pesan);
+        return NextResponse.json({ ok: false, error: `Status faktur pembelian Accurate tidak terbaca: ${pesan}` }, { status: 503 });
+    }
+}

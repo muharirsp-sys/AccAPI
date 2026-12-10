@@ -3,10 +3,12 @@
 from fastapi import APIRouter
 import asyncio
 import copy
+import hmac
 
 from shared import (
     Any,
     Dict,
+    Optional,
     File,
     FileResponse,
     HTMLResponse,
@@ -76,6 +78,11 @@ from shared import (
     validate_csrf_request,
     wita_now,
     write_invoice_excel,
+    StatusAccurateTidakPasti,
+    baca_status_faktur,
+    calon_nomor_pembayaran,
+    nomor_lpb_rekaman,
+    terapkan_status_faktur,
 )
 
 router = APIRouter()
@@ -188,7 +195,7 @@ def payments_data(request: Request):
         # S6-0e: alasan kunci dari server (BL-05/BL-49; failed ambigu = unknown) — UI tidak menebak dari status.
         row["locked_reason"] = payment_lock_reason(r)
         rows.append(row)
-    return ORJSONResponse({"ok": True, "data": rows})
+    return ORJSONResponse({"ok": True, "data": rows, "status_accurate": db.get("lpb_status_accurate") or None})
 
 @router.get("/payments/export")
 def payments_export(request: Request):
@@ -646,6 +653,92 @@ async def payments_clear(request: Request):
         append_error_log("payments_clear", e, {"user": user, "backup": backup_name})
         return JSONResponse(status_code=500, content={"ok": False, "error": "Gagal clear data payments."})
 
+def _waktu_wita() -> str:
+    return wita_now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+async def _cek_lunas_langsung(selected: List[Dict[str, Any]], aksi: str) -> Optional[JSONResponse]:
+    """Owner 10 Des 2026: LPB yang sudah lunas di Accurate tidak bisa diajukan lagi. Diperiksa LANGSUNG ke Accurate (bukan hanya
+    status sinkron terakhir) saat keranjang dibuat dan saat Ajukan. Tidak bisa dicek = tolak 503 (fail-closed). Lunas = statusnya
+    dicatat (rekaman langsung terkunci di layar) lalu tolak 409 LUNAS_DI_ACCURATE. CBD/NON_LPB tidak punya faktur pembelian."""
+    nomor = sorted({nomor_lpb_rekaman(s(r.get("record_id", "")), r) for r in selected
+                    if normalize_pengajuan_type(r.get("tipe_pengajuan", "LPB")) == "LPB"})
+    if not nomor:
+        return None
+    data: Dict[str, Any] = {"faktur": []}
+    try:
+        for i in range(0, len(nomor), 500):  # batas per panggilan /api/internal/faktur-pembelian
+            data["faktur"] += (await asyncio.to_thread(baca_status_faktur, nomor=nomor[i:i + 500], timeout=60))["faktur"]
+    except StatusAccurateTidakPasti as e:
+        # 424, bukan 5xx: penolakan PASTI (tidak ada yang ditulis) — layar menampilkan alasannya, bukan "hasil belum pasti".
+        return JSONResponse(status_code=424, content={"ok": False, "kode": "STATUS_ACCURATE_TIDAK_PASTI",
+                                                      "error": f"{aksi} ditolak: status lunas di Accurate belum bisa dicek. {e} Tidak ada yang diubah."})
+    lunas = sorted(s(f.get("number", "")) for f in data["faktur"] if isinstance(f, dict) and s(f.get("status", "")) == "lunas")
+    if lunas:
+        # Hanya yang lunas dicatat di sini (layar langsung mengunci rekamannya); "belum lunas" cukup diperbarui sinkron — pemeriksaan
+        # yang lolos tidak menulis ledger.
+        async with _PAYMENTS_DB_LOCK:
+            db = await asyncio.to_thread(load_payments_db)
+            terapkan_status_faktur(db, [f for f in data["faktur"] if s(f.get("status", "")) == "lunas"], _waktu_wita())
+            await asyncio.to_thread(save_payments_db, db)
+        contoh = ", ".join(lunas[:5]) + (f" dan {len(lunas) - 5} lainnya" if len(lunas) > 5 else "")
+        return JSONResponse(status_code=409, content={"ok": False, "kode": "LUNAS_DI_ACCURATE", "lunas": lunas[:100],
+                                                      "error": f"{aksi} ditolak: {len(lunas)} LPB sudah lunas di Accurate ({contoh}). LPB yang sudah lunas tidak bisa diajukan lagi."})
+    return None
+
+
+_LPB_SINKRON = asyncio.Lock()
+
+
+@router.post("/payments/lpb/status-accurate")
+async def payments_lpb_status_accurate(request: Request):
+    """Segarkan status lunas SEMUA Faktur Pembelian Accurate ke rekaman LPB, lalu tutup rekaman yang sudah DIAJUKAN tetapi lunas di
+    Accurate (Sudah Transfer, nomor pembayaran Accurate bila terbaca — dibaca ≤60 per jalan, sisanya menyusul). Dua pintu: penjadwal
+    (header X-Cron-Secret, konstan-waktu) atau pengguna (payments.edit + CSRF). Satu jalan pada satu waktu."""
+    if "x-cron-secret" in request.headers:
+        secret = s(os.getenv("CRON_SECRET", ""))
+        if not secret:
+            return JSONResponse(status_code=503, content={"ok": False, "error": "CRON_SECRET belum dikonfigurasi di server"})
+        if not hmac.compare_digest(s(request.headers.get("X-Cron-Secret", "")), secret):
+            return JSONResponse(status_code=403, content={"ok": False, "error": "Secret penjadwal tidak cocok"})
+        user = "penjadwal"
+    else:
+        user = get_current_user(request)
+        if not user:
+            return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
+        if not user_has_permission(user, "payments", "edit"):
+            return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission payments.edit"})
+        if not validate_csrf_request(request, request.headers.get("X-CSRF-Token", "")):
+            return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
+    if _LPB_SINKRON.locked():
+        return JSONResponse(status_code=409, content={"ok": False, "error": "Penyegaran status Accurate sedang berjalan; tunggu sampai selesai."})
+    async with _LPB_SINKRON:
+        try:
+            data = await asyncio.to_thread(baca_status_faktur, semua=True)
+        except StatusAccurateTidakPasti as e:
+            return JSONResponse(status_code=424, content={"ok": False, "error": f"Status Accurate belum bisa disegarkan. {e} Tidak ada yang diubah."})
+        async with _PAYMENTS_DB_LOCK:
+            calon = calon_nomor_pembayaran(await asyncio.to_thread(load_payments_db), data["faktur"])
+        pembayaran: Dict[str, Any] = {}
+        catatan = ""
+        if calon:
+            try:
+                pembayaran = (await asyncio.to_thread(baca_status_faktur, nomor=[], bayar_untuk=calon)).get("pembayaran", {})
+            except StatusAccurateTidakPasti as e:
+                # Penutupan tetap jalan (status lunas sudah pasti); nomor pembayaran menyusul pada penyegaran berikut.
+                catatan = f"Nomor pembayaran Accurate belum terbaca ({e}); menyusul pada penyegaran berikut."
+        waktu = _waktu_wita()
+        async with _PAYMENTS_DB_LOCK:
+            db = await asyncio.to_thread(load_payments_db)
+            laporan = terapkan_status_faktur(db, data["faktur"], waktu, lengkap=True, pembayaran=pembayaran, tutup=True)
+            ringkas = {k: laporan[k] for k in ("lunas", "belum_lunas", "draf", "tidak_ada", "nomor_terisi")}
+            db["lpb_status_accurate"] = {"at": waktu, "by": user, "faktur": len(data["faktur"]), "ditutup": len(laporan["ditutup"]), **ringkas}
+            await asyncio.to_thread(save_payments_db, db)
+    append_audit_log(user, "payments_lpb_status_accurate", "lpb", {"faktur": len(data["faktur"]), "ditutup": laporan["ditutup"][:200], **ringkas})
+    return JSONResponse({"ok": True, "at": waktu, "faktur": len(data["faktur"]), "ditutup": len(laporan["ditutup"]),
+                         "contoh_ditutup": laporan["ditutup"][:10], "catatan": catatan, **ringkas})
+
+
 @router.post("/payments/cart/create")
 async def payments_cart_create(request: Request):
     user = get_current_user(request)
@@ -683,6 +776,10 @@ async def payments_cart_create(request: Request):
               selected.append({**rec, "record_id": key})
       if not selected:
           return JSONResponse(status_code=400, content={"ok": False, "error": "Data pengajuan tidak ditemukan."})
+
+    tolak = await _cek_lunas_langsung(selected, "Buat keranjang")
+    if tolak:
+        return tolak
 
     for rec in selected:
         tipe = normalize_pengajuan_type(rec.get("tipe_pengajuan", "LPB"))
@@ -939,6 +1036,12 @@ async def payments_cart_submit(request: Request):
         taken = [s(r.get("no_lpb", "")) or r["record_id"] for r in selected if _already_submitted(r)]
         if taken:
             return JSONResponse(status_code=409, content={"ok": False, "error": f"Sudah diajukan lewat pengajuan lain: {', '.join(taken)}. Buat draft baru."})
+
+    # Owner 10 Des 2026: dicek LAGI langsung ke Accurate saat Ajukan (bisa saja dilunasi di Accurate sejak keranjang dibuat). Sebelum
+    # nomor SPPD diambil dan sebelum berkas apa pun dibuat.
+    tolak = await _cek_lunas_langsung(selected, "Ajukan")
+    if tolak:
+        return tolak
 
     submission_id = str(uuid.uuid4())[:8]
     # Tanggal terbit SPPD (nomor + dokumen) = WITA (D-05/C10); jejak waktu ledger tetap jam server seperti sebelumnya.

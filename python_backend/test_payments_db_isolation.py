@@ -76,6 +76,7 @@ def payments_client():
     payments.user_has_permission = lambda user, module, action: True
     payments.validate_csrf_request = lambda request, token: True
     payments.append_audit_log = lambda *a, **k: None
+    payments.baca_status_faktur = lambda **k: {"faktur": [], "pembayaran": {}}  # tanpa Next: tidak ada LPB lunas
     app = FastAPI()
     app.include_router(payments.router)
     return TestClient(app)
