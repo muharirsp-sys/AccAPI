@@ -1,6 +1,6 @@
 /*
  * Tujuan: Self-check pendamping Pembayaran & SPPD: kelompok principal+JT ditawarkan (bukan yang sudah terpilih), kurang 1 isian,
- *         selisih WIN (tanpa WIN = bukan selisih), invoice kembar, keranjang (tanggal lampau → hari ini, potongan 0 padahal selisih
+ *         selisih WIN (tanpa WIN = bukan selisih), invoice kembar (teks bukan nomor & invoice dipecah = diam; WIN sama/total/jauh = sebab), keranjang (tanggal lampau → hari ini, potongan 0 padahal selisih
  *         negatif, TRF tanpa rekening = blokir, DF/VA), Format SPPD (unmatched = blokir), surat A4 (tanggal Indonesia, jatuh tempo
  *         huruf besar dijepit akhir bulan) dan perkiraan halaman = hasil Word 16 (1/3 penerima = 1 lembar, 15 @7 = 4 lembar).
  * Caller: npm test
@@ -37,6 +37,40 @@ test("Rekaman: kelompok principal+JT, kurang 1 isian, selisih WIN, invoice kemba
     assert.equal(saranRekaman(rows, new Set(["L1", "L2", "L5", "L6", "L7"])).some((x) => x.id === "kelompok:PT A|2026-12-01"), false);
     // Terkunci/diajukan tidak ikut kelompok; kembar yang semuanya sudah ditransfer tidak diributkan.
     assert.equal(saranRekaman([R("A", { status_pembayaran: "Sudah Transfer" }), R("B", { status_pembayaran: "Sudah Transfer", invoice_no: "INV-A" })]).length, 0);
+});
+
+test("Invoice kembar (owner 10 Des 2026): teks bukan nomor & invoice dipecah ke beberapa LPB = diam; WIN sama / nilai = total / jauh = sebab spesifik", () => {
+    const kembar = (rows: Rekaman[]) => saranRekaman(rows).filter((x) => x.id.startsWith("kembar:"));
+    // Teks pengganti tanpa angka bukan nomor invoice.
+    assert.deepEqual(kembar([R("A", { invoice_no: "BELUM ADA" }), R("B", { invoice_no: "belum  ada" }), R("C", { invoice_no: "BARANG TAD" }), R("D", { invoice_no: "BARANG TAD" })]), []);
+    // Satu invoice, tiga LPB, tiap nilai invoice cocok dengan WIN-nya sendiri (beda pembulatan ≤ Rp 1.000 / 0,5%).
+    assert.deepEqual(kembar([
+        R("U1", { invoice_no: "1000273274", nilai_win: 159_635_423, nilai_invoice: 159_635_423 }),
+        R("U2", { invoice_no: "1000273274", nilai_win: 1_228_051, nilai_invoice: 1_228_069 }),
+        R("U3", { invoice_no: "1000273274", nilai_win: 13_266_152, nilai_invoice: 13_268_924 }),
+    ]), []);
+    // WIN sama persis di dua faktur; kembarannya sudah lunas di Accurate = merah.
+    const ganda = kembar([R("P2", { invoice_no: "26/10/X/1", nilai_win: 244_674_006, nilai_invoice: 244_674_000 }),
+        R("P7", { invoice_no: "26/10/X/1", nilai_win: 244_674_006, nilai_invoice: 244_674_000, accurate_status: "lunas" })]);
+    assert.equal(ganda.length, 1);
+    assert.equal(ganda[0].tingkat, "blokir");
+    assert.match(ganda[0].judul, /2 LPB bernilai WIN sama persis \(Rp 244\.674\.006\)/);
+    assert.match(ganda[0].isi, /P7 sudah lunas di Accurate\. Kemungkinan faktur ganda/);
+    assert.deepEqual(ganda[0].aksi?.jenis === "sorot" && ganda[0].aksi.ids, ["P2", "P7"]);
+    const gandaBuka = kembar([R("V1", { invoice_no: "111", nilai_win: 283_548_986, nilai_invoice: 283_549_668 }), R("V2", { invoice_no: "111", nilai_win: 283_548_986, nilai_invoice: 283_549_668 })]);
+    assert.equal(gandaBuka[0].tingkat, "periksa");
+    // Nilai invoice = total dua LPB (bagian LPB lain ikut terketik).
+    const total = kembar([R("G30", { invoice_no: "9991624", nilai_win: 258_875_791, nilai_invoice: 266_146_560 }), R("G34", { invoice_no: "9991624", nilai_win: 7_269_517, nilai_invoice: 7_270_769 })]);
+    assert.equal(total.length, 1);
+    assert.match(total[0].judul, /Nilai invoice G30 = total invoice 9991624 untuk 2 LPB/);
+    assert.match(total[0].isi, /Rp 7\.270\.769 adalah bagian G34/);
+    assert.deepEqual(total[0].aksi, { jenis: "buka", id: "G30", label: "Buka G30" });
+    // Nilai invoice jauh dari WIN-nya sendiri, bukan total.
+    const jauh = kembar([R("F4", { invoice_no: "10008439", nilai_win: 1_850_148_394, nilai_invoice: 1_850_148_394 }), R("F18", { invoice_no: "10008439", nilai_win: 12_047_604, nilai_invoice: 32_405_234 })]);
+    assert.match(jauh[0].judul, /Nilai invoice F18 jauh dari WIN-nya/);
+    assert.equal(jauh[0].aksi?.jenis, "buka");
+    // Semuanya sudah lunas/dibayar: tidak ada yang bisa dikerjakan, tidak diributkan.
+    assert.deepEqual(kembar([R("Z1", { invoice_no: "5", nilai_win: 9, accurate_status: "lunas" }), R("Z2", { invoice_no: "5", nilai_win: 9, accurate_status: "lunas" })]), []);
 });
 
 test("Keranjang: tanggal lampau → 1-klik hari ini; potongan 0 + selisih negatif; TRF tanpa rekening = blokir; DF/VA diperiksa", () => {

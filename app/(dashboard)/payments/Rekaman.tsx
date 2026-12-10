@@ -5,7 +5,7 @@
  *   saringan, hanya baris Siap diajukan), draf isian per rekaman yang disimpan SATU PERMINTAAN PER REKAMAN (hasil per baris; kaki
  *   menyebut nilai lama → baru, audit desain 001 No 64 pola Draf), lalu Buat keranjang. Pengganti grid 18 kolom + "Hapus Ceklis" +
  *   "Clear Semua" di page.tsx lama. Pendamping (lib/payments-supervisor): kelompok principal + jatuh tempo siap → 1-klik pilih,
- *   kurang 1 isian → buka rincian, selisih WIN dan invoice kembar → sorot barisnya (saringan "Saran", bisa dihapus).
+ *   kurang 1 isian → buka rincian, selisih WIN → sorot, invoice kembar berisiko (faktur ganda → sorot; nilai invoice = total / jauh dari WIN → buka rincian; teks bukan nomor dan invoice dipecah ke beberapa LPB diam) (saringan "Saran", bisa dihapus).
  * Caller: app/(dashboard)/payments/page.tsx (prop permKeys).
  * Dependensi: ./bersama (baca, tulis, RangkaPembayaran, Pendamping), ./RekamanDialog (dialog unggah/manual/keranjang/rincian/hapus),
  *   components/fiori/*, lib/payments-ui, lib/payments-supervisor, lib/promo-ui (rupiah), lib/tampil (KOSONG), next/navigation.
