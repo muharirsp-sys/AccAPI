@@ -618,7 +618,9 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
         resolveSyncCredentials; lib/pembayaran/faktur-pembelian.ts: purchase-invoice/list.do primeOwing ≤ 0,5 = lunas, nomor
         pembayaran = detail.do lastPaymentId -> purchase-payment/detail.do, ≤150 per panggilan)
         -> POST /payments/lpb/status-accurate (tombol "Segarkan status Accurate" payments.edit + CSRF, atau X-Cron-Secret dari
-           GET /api/cron/sync-lpb-accurate): accurate_status semua LPB (lunas/belum_lunas/draf/tidak_ada), rekaman DIAJUKAN yang
+           GET /api/cron/sync-lpb-accurate) = routers/payments jalankan_sinkron_lpb; JADWAL (owner 10 Des 2026) = penjadwal internal
+           FastAPI (main.py startup -> jadwal_sinkron_lpb, tiap :00/:30 WITA 07–21, satu proses uvicorn; env LPB_SINKRON_OTOMATIS=0
+           mematikan): accurate_status semua LPB (lunas/belum_lunas/draf/tidak_ada), rekaman DIAJUKAN yang
            lunas -> Sudah Transfer + posted (sumber lunas_di_accurate, nomor pembayaran Accurate menyusul bila belum terbaca);
            ringkasan di payments.json lpb_status_accurate -> GET /payments/data status_accurate
         -> payment_lock_reason: accurate_status lunas = "sudah lunas di Accurate (dd/mm/yyyy)"
@@ -631,6 +633,9 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
         (plan_lpb_upload "dilengkapi"; Nilai/Tgl WIN tetap Accurate); cart/create + cart/submit menolak LPB tanpa tgl_setor
         -> GET /payments/lpb/rincian-accurate?record_id= (payments.view) -> shared.baca_rincian_faktur -> Next internal
            {rincian: nomor} -> purchase-invoice/detail.do detailItem: barang, jumlah, satuan, harga, diskon, total, gudang
+     -> PENDAMPING Rekaman (lib/payments-supervisor saranRekaman): invoice kembar berisiko + LPB terbuka yang fakturnya tidak ada di
+        Accurate bisa "Tandai sudah dicek" -> POST /payments/saran/dicek (payments.update + CSRF) -> payments.json saran_dicek[kunci] =
+        {sidik, by, at, catatan}; GET /payments/data saran_dicek {kunci: sidik}; tampil lagi bila sidik (rekaman + nilai) berubah
      -> principle_matcher.find_best_match: persis → persis tanpa tanda baca/spasi (GT/MT tetap beda; master "PT." Des 2026)
         → normalized key; penanda ganda = "ambiguous" (dulu "matched" tanpa data). Master rekening (*.xlsx) TIDAK di git
      -> /payments/finance/data — data finance approval; tahap 3 (owner 10 Des 2026): detail_invoices.invoiceNo = Faktur Pembelian

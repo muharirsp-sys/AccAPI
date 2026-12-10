@@ -24,7 +24,8 @@ export type Aksi =
     | { jenis: "tautan"; href: string; label: string }
     | { jenis: "samakan"; nama: string; label: string }
     | { jenis: "perHalaman"; nilai: number; label: string };
-export type Saran = { id: string; tingkat: Tingkat; judul: string; isi: string; aksi?: Aksi };
+/** `dicek`: peringatan yang bisa ditandai "sudah dicek" admin (POST /payments/saran/dicek); tersembunyi selama sidik datanya sama. */
+export type Saran = { id: string; tingkat: Tingkat; judul: string; isi: string; aksi?: Aksi; dicek?: { kunci: string; sidik: string } };
 
 /** Selisih di bawah ini = pembulatan, bukan beda tagihan. ponytail: ambang rupiah tetap; bila perlu per principal, jadikan setelan. */
 export const SELISIH_MIN = 1_000;
@@ -57,6 +58,13 @@ const STATUS_BUKA = ["draf", "siap", "ulang"];
  * total beberapa LPB, atau nilai invoice jauh dari WIN-nya; WIN belum ada = pesan umum.
  */
 function saranKembar(k: string, rs: Rekaman[]): Saran | null {
+    const s = saranKembarIsi(k, rs);
+    // Sidik = rekaman + nilai WIN/invoice-nya: berubah (diperbaiki, rekaman baru/terhapus) -> peringatan tampil lagi walau pernah dicek.
+    const sidik = rs.map((r) => `${r.record_id}=${Math.round(nilaiWin(r))}/${Math.round(nilaiInv(r))}`).sort().join(";"); // urutan kode, sama di semua peramban
+    return s && { ...s, dicek: { kunci: s.id, sidik } };
+}
+
+function saranKembarIsi(k: string, rs: Rekaman[]): Saran | null {
     const inv = t(rs[0].invoice_no || rs[0].nomor_dokumen);
     const pr = t(rs[0].principle);
     if (rs.length < 2 || !/\d/.test(inv) || !rs.some((r) => STATUS_BUKA.includes(statusRekaman(r)))) return null;
@@ -105,14 +113,25 @@ function saranKembar(k: string, rs: Rekaman[]): Saran | null {
 // ── Rekaman pembayaran ──
 /**
  * Saran di layar Rekaman: kelompok principal + jatuh tempo yang siap (1-klik pilih), rekaman yang hanya kurang 1 isian, selisih WIN
- * signifikan sebelum masuk keranjang, dan invoice kembar. `dipilih` = pilihan layar (kelompok yang sudah terpilih utuh tidak ditawarkan).
+ * signifikan sebelum masuk keranjang, invoice kembar, dan LPB terbuka yang fakturnya tidak ada di Accurate. `dipilih` = pilihan layar
+ * (kelompok yang sudah terpilih utuh tidak ditawarkan); `dicek` = kunci -> sidik yang sudah ditandai dicek (GET /payments/data).
  */
-export function saranRekaman(rows: Rekaman[], dipilih: ReadonlySet<string> = new Set()): Saran[] {
+export function saranRekaman(rows: Rekaman[], dipilih: ReadonlySet<string> = new Set(), dicek: Readonly<Record<string, string>> = {}): Saran[] {
     const out: Saran[] = [];
     const siap = rows.filter(bisaDiajukan);
 
+    // LPB terbuka yang fakturnya TIDAK ADA di Accurate (dihapus, mis. faktur ganda, atau salah nomor): tidak bisa dilunasi otomatis.
+    const hilang = rows.filter((r) => tipeRekaman(r) === "LPB" && t(r.accurate_status) === "tidak_ada" && STATUS_BUKA.includes(statusRekaman(r)));
+    if (hilang.length) out.push({
+        id: "tidak-ada", tingkat: "periksa", judul: `${hilang.length} LPB terbuka tidak ditemukan di Accurate.`,
+        isi: `${daftar(hilang.map(nama))}. Faktur Pembeliannya tidak ada di Accurate (dihapus, mis. faktur ganda, atau salah nomor) sehingga tidak bisa dilunasi otomatis. Hapus rekamannya bila memang tidak ditagih, atau perbaiki nomornya.`,
+        aksi: { jenis: "sorot", ids: hilang.map((r) => r.record_id), label: `Tampilkan ${hilang.length} rekaman` },
+        dicek: { kunci: "tidak-ada", sidik: hilang.map((r) => r.record_id).sort().join(";") },
+    });
+
     const kembar = new Map<string, Rekaman[]>();
     for (const r of rows) {
+        if (t(r.accurate_status) === "tidak_ada") continue; // faktur sudah tidak ada di Accurate: bukan kembaran (lihat "tidak-ada")
         const inv = t(r.invoice_no || r.nomor_dokumen).toUpperCase().replace(/\s+/g, "");
         if (!inv) continue;
         const k = `${t(r.principle).toUpperCase()}|${inv}`;
@@ -156,7 +175,8 @@ export function saranRekaman(rows: Rekaman[], dipilih: ReadonlySet<string> = new
             isi: `${rp(total(rs))} · ${[...new Set(rs.map(tipeRekaman))].join("/")}. Satu keranjang = satu rute (satu SPPD bila Bank Panin).`,
             aksi: { jenis: "pilih", ids: rs.map((r) => r.record_id), label: "Pilih kelompok ini" },
         }));
-    return urut(out);
+    // Sudah dicek admin dengan data yang sama persis = tidak ditampilkan lagi.
+    return urut(out.filter((x) => !(x.dicek && dicek[x.dicek.kunci] === x.dicek.sidik)));
 }
 
 // ── Keranjang pengajuan ──
