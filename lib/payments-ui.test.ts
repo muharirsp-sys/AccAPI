@@ -6,9 +6,9 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ISIAN, angka, angkaJawaban, besokWita, bisaDiajukan, dalamRentang, galatTemplat, izinPembayaran, keYmd, kurangLengkap, namaAkun, pratinjauNomor, statusRekaman, tanggalTampil, type Rekaman } from "@/lib/payments-ui";
+import { ISIAN, angka, angkaJawaban, besokWita, bisaDiajukan, dalamRentang, galatTemplat, izinPembayaran, keYmd, kurangLengkap, namaAkun, nilaiAwal, pratinjauNomor, statusRekaman, tanggalTampil, type Rekaman } from "@/lib/payments-ui";
 
-const LENGKAP: Rekaman = { record_id: "LPB-1", tipe_pengajuan: "LPB", no_lpb: "LPB-1", principle: "PRINCIPLE A", tgl_invoice: "2026-10-06", jt_invoice: "2026-11-05", invoice_no: "INV-1", nilai_invoice: "12.500.000", locked_reason: "" };
+const LENGKAP: Rekaman = { record_id: "LPB-1", tipe_pengajuan: "LPB", no_lpb: "LPB-1", tgl_setor: "2026-10-07", principle: "PRINCIPLE A", tgl_invoice: "2026-10-06", jt_invoice: "2026-11-05", invoice_no: "INV-1", nilai_invoice: "12.500.000", locked_reason: "" };
 
 test("status: lengkap = siap; kurang = draf; diajukan butuh nomor pengajuan; transfer/posted menang", () => {
     assert.equal(statusRekaman(LENGKAP), "siap");
@@ -30,6 +30,18 @@ test("owner 10 Des 2026: lunas di Accurate = tile sendiri, tidak bisa dipilih; t
     assert.equal(statusRekaman({ ...lunas, status_pembayaran: "Sudah Transfer", accurate_post_status: "posted" }), "transfer");
     assert.equal(statusRekaman({ ...LENGKAP, accurate_status: "belum_lunas" }), "siap");
     assert.equal(statusRekaman({ ...LENGKAP, accurate_status: "tidak_ada" }), "siap");
+});
+
+test("tahap 2: LPB tanpa Tanggal setor = Belum disetor (tidak bisa dipilih, Kurang ikut menyebutnya); CBD/NON_LPB tidak butuh setor", () => {
+    const dariAccurate = { ...LENGKAP, tgl_setor: "", sumber: "accurate" };
+    assert.equal(statusRekaman(dariAccurate), "setor");
+    assert.equal(bisaDiajukan(dariAccurate), false);
+    assert.deepEqual(kurangLengkap(dariAccurate), ["Tanggal setor"]);
+    // Lunas/diajukan/transfer tetap menang atas "belum disetor".
+    assert.equal(statusRekaman({ ...dariAccurate, accurate_status: "lunas" }), "lunas");
+    assert.equal(statusRekaman({ ...dariAccurate, status_pembayaran: "Sudah Transfer" }), "transfer");
+    assert.equal(statusRekaman({ record_id: "C", tipe_pengajuan: "CBD", principle: "P", invoice_no: "I", nilai_invoice: 1000 }), "siap");
+    assert.equal(nilaiAwal({ ...LENGKAP, tgl_setor: "07/10/2026" }, "tgl_setor"), "2026-10-07");
 });
 
 test("isian kurang = cermin cart/create per tipe; nilai 0/tak terbaca = kurang", () => {

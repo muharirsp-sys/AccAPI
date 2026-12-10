@@ -32,14 +32,17 @@ export type Rekaman = {
     /** Status Faktur Pembelian (LPB) di Accurate dari sinkron/pemeriksaan terakhir (owner 10 Des 2026): lunas = tidak bisa diajukan. */
     accurate_status?: "lunas" | "belum_lunas" | "draf" | "tidak_ada" | "";
     accurate_lunas_tanggal?: string; accurate_status_at?: string; accurate_post_source?: string;
+    /** "accurate" = dibuat sinkron dari Faktur Pembelian Accurate (tahap 2); menunggu admin mengonfirmasi disetor. */
+    sumber?: string; dilengkapi_at?: string;
 };
 
 /** Ringkasan sinkron status Accurate terakhir (GET /payments/data `status_accurate`). */
-export type SinkronAccurate = { at?: string; by?: string; faktur?: number; lunas?: number; belum_lunas?: number; ditutup?: number; tidak_ada?: number };
+export type SinkronAccurate = { at?: string; by?: string; faktur?: number; lunas?: number; belum_lunas?: number; ditutup?: number; tidak_ada?: number; dibuat?: number };
 
-export type StatusRekaman = "draf" | "siap" | "diajukan" | "ulang" | "transfer" | "lunas";
+export type StatusRekaman = "setor" | "draf" | "siap" | "diajukan" | "ulang" | "transfer" | "lunas";
 
 export const STATUS_REKAMAN: Record<StatusRekaman, { label: string; tone: Tone; catatan: string }> = {
+    setor: { label: "Belum disetor", tone: "neu", catatan: "konfirmasi dokumen LPB" },
     draf: { label: "Draf · belum lengkap", tone: "neu", catatan: "isian invoice kurang" },
     siap: { label: "Siap diajukan", tone: "info", catatan: "bisa dipilih" },
     diajukan: { label: "Diajukan · belum transfer", tone: "warn", catatan: "menunggu Finance" },
@@ -65,6 +68,8 @@ export function statusRekaman(r: Rekaman): StatusRekaman {
     if (t(r.accurate_status) === "lunas") return "lunas";
     if (st === "belum transfer" && t(r.submission_id)) return "diajukan";
     if (st === "ajukan ulang") return "ulang";
+    // Tahap 2: LPB (terutama yang dibuat dari Accurate) baru bisa diajukan setelah admin mengonfirmasi dokumennya disetor.
+    if (tipeRekaman(r) === "LPB" && !t(r.tgl_setor)) return "setor";
     return kurangLengkap(r).length ? "draf" : "siap";
 }
 
@@ -93,6 +98,7 @@ export function kurangLengkap(r: Rekaman): string[] {
     if (!t(r.principle)) kurang.push("Principal");
     if (tipe === "LPB") {
         if (!t(r.no_lpb)) kurang.push("No. LPB");
+        if (!t(r.tgl_setor)) kurang.push("Tanggal setor");
         if (!t(r.tgl_invoice)) kurang.push("Tanggal invoice");
         if (!t(r.jt_invoice)) kurang.push("Jatuh tempo invoice");
         if (!t(r.invoice_no)) kurang.push("No. invoice");
@@ -126,9 +132,11 @@ export function statusFinance(statusPembayaran: string, posting: string): { labe
 }
 
 // ── Isian yang boleh diubah dari layar Rekaman ──
-export type Isian = "principle" | "invoice_no" | "tgl_invoice" | "jt_invoice" | "jenis_dokumen" | "nomor_dokumen" | "nilai_invoice" | "actual_date" | "tgl_pembayaran";
+export type Isian = "tgl_setor" | "principle" | "invoice_no" | "tgl_invoice" | "jt_invoice" | "jenis_dokumen" | "nomor_dokumen" | "nilai_invoice" | "actual_date" | "tgl_pembayaran";
 /** Isian yang boleh diubah di jalur Pembayaran (sama dengan grid lama; No. LPB dan tipe tidak pernah bisa diubah dari layar). */
 export const ISIAN: Array<{ key: Isian; label: string; jenis: "teks" | "tanggal" | "angka" }> = [
+    // Tahap 2: kosong = belum disetor (LPB tidak bisa diajukan). Hanya LPB.
+    { key: "tgl_setor", label: "Tanggal setor", jenis: "tanggal" },
     { key: "principle", label: "Principal", jenis: "teks" },
     { key: "invoice_no", label: "No. invoice", jenis: "teks" },
     { key: "tgl_invoice", label: "Tanggal invoice", jenis: "tanggal" },

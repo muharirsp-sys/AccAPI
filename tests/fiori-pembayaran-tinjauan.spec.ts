@@ -22,7 +22,7 @@ const namaBerkas = (r: Route) => r.request().postDataBuffer()?.toString("latin1"
 const hariIni = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date());
 const tahun = hariIni().slice(0, 4);
 
-const LENGKAP = { tipe_pengajuan: "LPB", tgl_invoice: "2026-10-06", jt_invoice: "2026-11-05", status_pembayaran: "", locked_reason: "" };
+const LENGKAP = { tipe_pengajuan: "LPB", tgl_setor: "2026-10-07", tgl_invoice: "2026-10-06", jt_invoice: "2026-11-05", status_pembayaran: "", locked_reason: "" };
 const REKAMAN = [{ ...LENGKAP, record_id: "LPB-A-001", no_lpb: "LPB-A-001", principle: "PRINCIPLE A", invoice_no: "INV-A-1", nilai_invoice: "12.400.000", nilai_win: 12_400_000, updated_at: "u1" }];
 const SETELAN = { last_sequence: 31, sequence_year: Number(tahun), number_template: "{seq:03d}/SPA/PDSB/{roman_month}/{year}", fixed_jaminan_date: "2026-02-19", maturity_months: 6, items_per_page: 7 };
 const CART = { ok: true, method: "NON_PANIN", method_label: "Non Panin", target_payment_date: "2026-10-12", items: [

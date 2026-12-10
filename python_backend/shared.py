@@ -45,6 +45,7 @@ _EXCLUDED_KELOMPOKS = {
     for _k in _rule.get("exclude_kelompok", [])
 }
 from typing import List, Dict, Tuple, Optional, Set, Any
+from collections import Counter
 from urllib.parse import urlparse, unquote
 from auth import (
     LoginRateLimiter,
@@ -1495,10 +1496,15 @@ def plan_lpb_upload(db: Dict[str, Any], rows: List[Dict[str, Any]], invalid: Lis
     sistem dan DI BERKAS (dulu baris kedua diam-diam menimpa yang pertama), angka/tanggal invalid."""
     duplicates: List[str] = []
     in_file: List[str] = []
+    dilengkapi: List[str] = []
     seen: Set[str] = set()
     for r in rows:
         no_lpb = s(r.get("no_lpb", ""))
         key = normalize_lpb_no(no_lpb)
+        if key not in seen and isinstance(db.get("lpb", {}).get(key), dict) and bisa_dilengkapi_unggahan(db["lpb"][key]):
+            dilengkapi.append(no_lpb)  # tahap 2: LPB dari Accurate menunggu dilengkapi admin
+            seen.add(key)
+            continue
         # Eksekusi menulis db["lpb"][normalize_lpb_no(no_lpb)]: KUNCI yang sudah dipakai rekaman lain (no_lpb-nya sudah
         # diganti) juga duplikat — dulu lolos lalu menimpa rekaman itu (putaran 2 butir 1; pola validate_backup_restore_conflicts).
         if find_lpb_duplicate_key(db, no_lpb) or key in db.get("lpb", {}):
@@ -1512,6 +1518,7 @@ def plan_lpb_upload(db: Dict[str, Any], rows: List[Dict[str, Any]], invalid: Lis
         "total_nilai_invoice": sum(parse_number_id(r.get("nilai_invoice", 0)) for r in rows),
         "duplicates": duplicates,
         "duplicates_in_file": in_file,
+        "dilengkapi": dilengkapi,
         "invalid": invalid,
     }
 
@@ -1978,12 +1985,31 @@ def baca_status_faktur(nomor: Optional[List[str]] = None, semua: bool = False, b
     """Tanya Next POST /api/internal/faktur-pembelian (Bearer CRON_SECRET; FastAPI tidak memegang kredensial Accurate) ->
     {"faktur": [{number, id, status, total, sisa, tanggal, jatuhTempo, lunasTanggal, vendorNo, vendorName}], "pembayaran":
     {nomor: {nomor, tanggal, id}}}. Gagal apa pun = StatusAccurateTidakPasti."""
-    secret = s(os.getenv("CRON_SECRET", ""))
-    if not secret:
-        raise StatusAccurateTidakPasti("CRON_SECRET belum di-set di server pembayaran; status lunas di Accurate tidak bisa dicek.")
     badan: Dict[str, Any] = {"semua": True} if semua else {"nomor": list(nomor or [])}
     if bayar_untuk:
         badan["bayarUntuk"] = list(bayar_untuk)
+    data = _tanya_faktur(badan, timeout)
+    if not isinstance(data.get("faktur"), list):
+        raise StatusAccurateTidakPasti("Status faktur pembelian Accurate tidak terbaca (jawaban tanpa daftar faktur).")
+    if not isinstance(data.get("pembayaran"), dict):
+        data["pembayaran"] = {}
+    return data
+
+
+def baca_rincian_faktur(nomor: str, timeout: int = 60) -> Dict[str, Any]:
+    """Rincian satu Faktur Pembelian (LPB) dari Accurate untuk layar: vendor, tanggal, nilai, keterangan, daftar barang
+    ({kode, nama, jumlah, satuan, harga, diskonPersen, diskon, total, gudang}). Tidak ada di Accurate = rincian None."""
+    data = _tanya_faktur({"rincian": s(nomor)}, timeout)
+    if "rincian" not in data or not (data["rincian"] is None or isinstance(data["rincian"], dict)):
+        raise StatusAccurateTidakPasti("Rincian faktur pembelian Accurate tidak terbaca.")
+    return data
+
+
+def _tanya_faktur(badan: Dict[str, Any], timeout: int) -> Dict[str, Any]:
+    """POST Next /api/internal/faktur-pembelian (Bearer CRON_SECRET). Gagal apa pun = StatusAccurateTidakPasti."""
+    secret = s(os.getenv("CRON_SECRET", ""))
+    if not secret:
+        raise StatusAccurateTidakPasti("CRON_SECRET belum di-set di server pembayaran; Accurate tidak bisa dibaca.")
     try:
         import requests
         from outlet_channel import _base_url
@@ -1997,11 +2023,9 @@ def baca_status_faktur(nomor: Optional[List[str]] = None, semua: bool = False, b
         data = None
     if jawab.status_code in (401, 403):
         raise StatusAccurateTidakPasti("Kunci layanan (CRON_SECRET) server pembayaran ditolak aplikasi; samakan CRON_SECRET frontend dan backend.")
-    if jawab.status_code != 200 or not isinstance(data, dict) or not data.get("ok") or not isinstance(data.get("faktur"), list):
+    if jawab.status_code != 200 or not isinstance(data, dict) or not data.get("ok"):
         pesan = s((data or {}).get("error", "")) if isinstance(data, dict) else ""
-        raise StatusAccurateTidakPasti(pesan or f"Status faktur pembelian Accurate tidak terbaca (HTTP {jawab.status_code}).")
-    if not isinstance(data.get("pembayaran"), dict):
-        data["pembayaran"] = {}
+        raise StatusAccurateTidakPasti(pesan or f"Faktur pembelian Accurate tidak terbaca (HTTP {jawab.status_code}).")
     return data
 
 
@@ -2035,11 +2059,7 @@ def terapkan_status_faktur(db: Dict[str, Any], faktur: List[Dict[str, Any]], wak
             continue
         status = s(f.get("status", ""))
         laporan[status] += 1
-        rec.update(
-            accurate_status=status, accurate_status_at=waktu, accurate_invoice_id=s(f.get("id", "")),
-            accurate_total=float(f.get("total") or 0.0), accurate_sisa=float(f.get("sisa") or 0.0),
-            accurate_lunas_tanggal=s(f.get("lunasTanggal", "")), accurate_vendor_no=s(f.get("vendorNo", "")),
-        )
+        _catat_status_faktur(rec, f, waktu)
         bayar = pembayaran.get(s(f.get("number", ""))) or pembayaran.get(no) or {}
         if not tutup or status != "lunas":
             continue
@@ -2059,6 +2079,100 @@ def terapkan_status_faktur(db: Dict[str, Any], faktur: List[Dict[str, Any]], wak
             rec.update(accurate_purchase_payment_number=s(bayar.get("nomor", "")), accurate_purchase_payment_id=s(bayar.get("id", "")))
             laporan["nomor_terisi"] += 1
     return laporan
+
+
+def _catat_status_faktur(rec: Dict[str, Any], f: Dict[str, Any], waktu: str) -> None:
+    rec.update(
+        accurate_status=s(f.get("status", "")), accurate_status_at=waktu, accurate_invoice_id=s(f.get("id", "")),
+        accurate_total=float(f.get("total") or 0.0), accurate_sisa=float(f.get("sisa") or 0.0),
+        accurate_lunas_tanggal=s(f.get("lunasTanggal", "")), accurate_vendor_no=s(f.get("vendorNo", "")),
+    )
+
+
+# ── Tahap 2 (owner 10 Des 2026): LPB dibuat dari Faktur Pembelian Accurate, admin cukup mengonfirmasi "sudah disetor" ──
+_KODE_LPB = re.compile(r"^LPB/\d{4}/([A-Z0-9]*?[A-Z])\d")
+
+
+def kode_lpb(no: str) -> str:
+    """Kode cabang/principal di nomor LPB: LPB/2612/FRMT00008 -> FRMT, LPB/2601/MT0035 -> MT ("" bila bukan pola LPB)."""
+    m = _KODE_LPB.match(normalize_lpb_no(no))
+    return m.group(1) if m else ""
+
+
+def principal_dari_riwayat(db: Dict[str, Any]) -> Tuple[Dict[Tuple[str, str], str], Dict[str, str]]:
+    """Principal yang dipakai admin selama ini per (kode nomor LPB, vendor Accurate) dan per vendor saja — terbanyak menang.
+    Kode ikut menentukan: satu vendor bisa dua principal (Forisa: FRMT = MT, lainnya GT). ponytail: suara terbanyak; seri =
+    yang lebih dulu tercatat; salah ketik minoritas kalah. Hasilnya tetap bisa diubah admin di layar."""
+    per_kode: Dict[Tuple[str, str], Counter] = {}
+    per_vendor: Dict[str, Counter] = {}
+    for key, rec in (db.get("lpb") or {}).items():
+        if not isinstance(rec, dict) or s(rec.get("sumber", "")) == "accurate":
+            continue  # hanya pilihan admin, bukan tebakan sinkron sebelumnya
+        vendor, pr = s(rec.get("accurate_vendor_no", "")), s(rec.get("principle", ""))
+        if not vendor or not pr:
+            continue
+        per_kode.setdefault((kode_lpb(nomor_lpb_rekaman(key, rec)), vendor), Counter())[pr] += 1
+        per_vendor.setdefault(vendor, Counter())[pr] += 1
+    terbanyak = lambda c: c.most_common(1)[0][0]  # noqa: E731
+    return {k: terbanyak(c) for k, c in per_kode.items()}, {k: terbanyak(c) for k, c in per_vendor.items()}
+
+
+def buat_lpb_dari_accurate(db: Dict[str, Any], faktur: List[Dict[str, Any]], waktu: str) -> List[Dict[str, str]]:
+    """Faktur Pembelian Accurate bernomor LPB/ yang BELUM lunas dan belum ada di Pembayaran -> rekaman LPB baru (sumber
+    "accurate"). Dari Accurate: No. LPB, Tgl WIN (transDate), J. Tempo WIN (dueDate), Nilai WIN (totalAmount), principal (riwayat
+    admin per kode+vendor, lalu per vendor, lalu nama vendor Accurate). Isian invoice principal dan Tanggal setor tetap dari admin;
+    tanpa Tanggal setor rekaman tidak bisa diajukan (cart/create). Faktur lunas/draf, nomor non-LPB (RBL/, RI., PRT.) dan nomor
+    yang pernah DIHAPUS admin (db["lpb_diabaikan"], diisi /payments/delete) dilewati. Pemanggil memegang _PAYMENTS_DB_LOCK dan
+    menyimpan."""
+    lpb = db.setdefault("lpb", {})
+    ada = set(lpb.keys()) | {nomor_lpb_rekaman(k, r) for k, r in lpb.items() if isinstance(r, dict)} | set(db.get("lpb_diabaikan") or {})
+    per_kode, per_vendor = principal_dari_riwayat(db)
+    dibuat: List[Dict[str, str]] = []
+    for f in faktur:
+        if not isinstance(f, dict) or s(f.get("status", "")) != "belum_lunas":
+            continue
+        no = s(f.get("number", ""))
+        key = normalize_lpb_no(no)
+        if not key.startswith("LPB/") or key in ada:
+            continue
+        vendor = s(f.get("vendorNo", ""))
+        principle = per_kode.get((kode_lpb(key), vendor)) or per_vendor.get(vendor) or s(f.get("vendorName", ""))
+        lpb[key] = {
+            "record_id": key, "no_lpb": no, "tipe_pengajuan": "LPB", "principle": principle,
+            "tgl_setor": "", "tgl_win": s(f.get("tanggal", "")), "tgl_jtempo_win": s(f.get("jatuhTempo", "")),
+            "nilai_win": round(float(f.get("total") or 0.0), 2), "tgl_terima_barang": "",
+            "tgl_invoice": "", "invoice_no": "", "nilai_invoice": "", "jt_invoice": "", "actual_date": "", "tgl_pembayaran": "",
+            "gap_nilai": 0.0, "status_pembayaran": "", "payment_method": "", "submitted_at": "", "submitted_by": "",
+            "submission_id": "", "draft_id": "", "potongan": 0.0, "nilai_pembayaran": 0.0, "target_payment_date": "",
+            "jenis_dokumen": "", "nomor_dokumen": "", "keterangan": "",
+            "sumber": "accurate", "created_at": waktu, "created_by": "sinkron Accurate",
+        }
+        _catat_status_faktur(lpb[key], f, waktu)
+        ada.add(key)
+        dibuat.append({"no_lpb": no, "principle": principle})
+    return dibuat
+
+
+# Isian admin yang diambil dari unggahan Excel saat MELENGKAPI LPB dari Accurate (Tgl/Nilai WIN tetap dari Accurate).
+_ISIAN_UNGGAH_LENGKAPI = ("tgl_setor", "tgl_terima_barang", "tgl_invoice", "invoice_no", "nilai_invoice", "jt_invoice", "actual_date",
+                          "tgl_pembayaran", "jenis_dokumen", "nomor_dokumen", "keterangan", "nomor_va")
+
+
+def bisa_dilengkapi_unggahan(rec: Dict[str, Any]) -> bool:
+    """LPB buatan sinkron Accurate yang belum disetor dan tidak terkunci: baris unggahan Excel bernomor sama MELENGKAPINYA
+    (bukan "sudah ada di sistem"), supaya kebiasaan unggah admin tetap jalan."""
+    return s(rec.get("sumber", "")) == "accurate" and not s(rec.get("tgl_setor", "")) and not payment_lock_reason(rec)
+
+
+def lengkapi_dari_unggahan(rec: Dict[str, Any], row: Dict[str, Any], waktu: str, user: str) -> None:
+    for k in _ISIAN_UNGGAH_LENGKAPI:
+        if k in row:
+            rec[k] = row[k]
+    if s(row.get("principle", "")):
+        rec["principle"] = s(row["principle"])
+    nilai_invoice = parse_number_id(rec.get("nilai_invoice", 0) or 0)
+    rec["gap_nilai"] = float(rec.get("nilai_win", 0) or 0.0) - nilai_invoice if nilai_invoice > 0 else 0.0
+    rec.update(dilengkapi_at=waktu, dilengkapi_by=user)
 
 
 def calon_nomor_pembayaran(db: Dict[str, Any], faktur: List[Dict[str, Any]], batas: int = 60) -> List[str]:

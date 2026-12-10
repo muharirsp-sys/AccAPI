@@ -32,7 +32,7 @@ client = TestClient(app)
 
 
 def main_check():
-    rec = {"record_id": "A", "tipe_pengajuan": "LPB", "no_lpb": "A", "principle": "PT ABC", "invoice_no": "INV-A",
+    rec = {"record_id": "A", "tipe_pengajuan": "LPB", "no_lpb": "A", "tgl_setor": "2026-09-02", "principle": "PT ABC", "invoice_no": "INV-A",
            "tgl_invoice": "2026-10-01", "jt_invoice": "2026-10-30", "nilai_invoice": 1000.0, "status_pembayaran": ""}
     with open(DB_PATH, "w", encoding="utf-8") as f:
         json.dump({"lpb": {"A": rec}, "drafts": {"rahasia1": {"id": "rahasia1", "created_by": "lain", "items": []}}}, f)

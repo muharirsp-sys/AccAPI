@@ -19,7 +19,7 @@ const json = (r: Route, body: unknown, status = 200) => r.fulfill({ status, head
 const html = (r: Route, status = 502) => r.fulfill({ status, headers: { ...CORS(), "content-type": "text/html" }, body: "<html><body>Bad Gateway</body></html>" });
 const besokWita = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date(Date.now() + 864e5));
 
-const LENGKAP = { tipe_pengajuan: "LPB", tgl_invoice: "2026-10-06", jt_invoice: "2026-11-05", status_pembayaran: "", locked_reason: "" };
+const LENGKAP = { tipe_pengajuan: "LPB", tgl_setor: "2026-10-07", tgl_invoice: "2026-10-06", jt_invoice: "2026-11-05", status_pembayaran: "", locked_reason: "" };
 const REKAMAN = [
     { ...LENGKAP, record_id: "LPB-A-001", no_lpb: "LPB-A-001", principle: "PRINCIPLE A", invoice_no: "INV-A-1", nilai_invoice: "12.400.000", nilai_win: 12_400_000, nilai_win_display: "12.400.000", updated_at: "u1" },
     { ...LENGKAP, record_id: "LPB-A-002", no_lpb: "LPB-A-002", principle: "PRINCIPLE A", invoice_no: "INV-A-2", nilai_invoice: "18.950.000", nilai_win: 18_900_000, nilai_win_display: "18.900.000" },
@@ -218,6 +218,58 @@ test("Rekaman: LPB lunas di Accurate = tile sendiri & terkunci; Segarkan status 
     await expect(tabel.getByRole("checkbox", { name: "Pilih LPB-A-002" })).toBeDisabled();
     await expect(tabel.getByRole("checkbox", { name: "Pilih LPB-A-002" })).not.toBeChecked();
     await page.screenshot({ path: "test-results/lpb-lunas-accurate.png", fullPage: true });
+});
+
+test("Rekaman tahap 2: LPB dari Accurate = Belum disetor, tidak bisa dipilih; Konfirmasi disetor (hari ini WITA); rincian menampilkan barang Accurate", async ({ page }) => {
+    const hariIni = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date());
+    const DARI_ACC = { ...LENGKAP, record_id: "LPB/2612/HZ00007", no_lpb: "LPB/2612/HZ00007", principle: "PT Heinz Abc Indonesia", tgl_setor: "", sumber: "accurate",
+        invoice_no: "", tgl_invoice: "", jt_invoice: "", nilai_invoice: "", nilai_win: 1_250_000, nilai_win_display: "1.250.000", tgl_win: "2026-12-01", tgl_jtempo_win: "2026-12-31", updated_at: "u9" };
+    let rows: Array<Record<string, unknown>> = [...REKAMAN, DARI_ACC];
+    const kirim = await mockFastapi(page, (p, r) => {
+        if (p === "/payments/data") return json(r, { ok: true, data: rows, status_accurate: { at: "2026-12-10 11:00:00", by: "penjadwal", dibuat: 1 } });
+        if (p === "/payments/update") {
+            rows = rows.map((x) => (x.record_id === DARI_ACC.record_id ? { ...x, tgl_setor: hariIni } : x));
+            return json(r, { ok: true, updated: 1, updated_ids: [DARI_ACC.record_id], skipped: 0 });
+        }
+        if (p === "/payments/lpb/rincian-accurate") return json(r, { ok: true, rincian: {
+            number: DARI_ACC.no_lpb, vendorNo: "S-HNZ", vendorName: "PT Heinz Abc Indonesia", tanggal: "2026-12-01", jatuhTempo: "2026-12-31", total: 1_250_000, sisa: 1_250_000,
+            status: "belum_lunas", noPemasok: "DO-1234", keterangan: "PO.2026.12.00001",
+            barang: [{ kode: "HZ-001", nama: "ABC KECAP MANIS 135ML", jumlah: 100, satuan: "KRT", harga: 12_500, diskonPersen: "", diskon: 0, total: 1_250_000, gudang: "GD01" }],
+        } });
+        return "lewat";
+    });
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto("/payments", NAV);
+    const main = page.locator("main");
+    const tabel = main.getByRole("table", { name: "Rekaman" });
+    await expect(tabel.getByText("LPB/2612/HZ00007")).toBeVisible(NAV);
+    const tiles = main.getByRole("group", { name: "Saring menurut status" });
+    await expect(tiles.getByRole("button", { name: /Belum disetor\s*1\s*konfirmasi dokumen LPB/ })).toBeVisible();
+    await tiles.getByRole("button", { name: /Belum disetor/ }).click();
+    await expect(tabel.getByRole("row")).toHaveCount(2);
+    await expect(tabel.getByText("LPB · dari Accurate")).toBeVisible();
+    await expect(tabel.getByRole("checkbox", { name: "Pilih LPB/2612/HZ00007" })).toBeDisabled();
+
+    // Rincian: barang dibaca langsung dari Accurate; Tanggal setor kosong bisa diisi seperti isian lain.
+    await tabel.getByRole("button", { name: "Buka rincian LPB/2612/HZ00007" }).click();
+    const dlg = page.getByRole("dialog");
+    await expect(dlg.getByText("Dibuat otomatis dari Faktur Pembelian Accurate", { exact: false })).toBeVisible();
+    await expect(dlg.getByLabel("Tanggal setor")).toHaveValue("");
+    // Dialog sempit = daftar (ResponsiveTable versi ponsel), bukan tabel.
+    const barang = dlg.getByRole("list", { name: "Barang di Accurate" });
+    await expect(barang.getByText("ABC KECAP MANIS 135ML")).toBeVisible();
+    await expect(barang.getByText("100 KRT × Rp 12.500 · GD01")).toBeVisible();
+    await expect(dlg.getByText("DO-1234")).toBeVisible();
+    await page.screenshot({ path: "test-results/lpb-dari-accurate-rincian.png", fullPage: true });
+    await dlg.getByRole("button", { name: "Tutup" }).click();
+
+    await tabel.getByRole("button", { name: "Konfirmasi LPB/2612/HZ00007 sudah disetor" }).click();
+    await expect(main.getByText(/LPB\/2612\/HZ00007 dikonfirmasi disetor/)).toBeVisible();
+    const upd = kirim.filter((k) => k.path === "/payments/update").map((k) => (k.body as { items: Array<Record<string, unknown>> }).items[0]);
+    expect(upd).toEqual([{ record_id: "LPB/2612/HZ00007", source_updated_at: "u9", tgl_setor: hariIni }]);
+    // Sudah disetor: pindah ke Draf (isian invoice masih kurang), bukan lagi Belum disetor.
+    await expect(tiles.getByRole("button", { name: /Belum disetor\s*0/ })).toBeVisible();
+    await expect(tiles.getByRole("button", { name: /Draf · belum lengkap\s*2/ })).toBeVisible();
 });
 
 test("Rekaman: unggah LPB = pratinjau dulu (tanpa tulis), lalu simpan; baris baru ditandai", async ({ page }) => {

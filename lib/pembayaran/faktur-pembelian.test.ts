@@ -5,7 +5,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { barisStatus, keIso } from "@/lib/pembayaran/faktur-pembelian";
+import { barisStatus, keIso, petaRincian } from "@/lib/pembayaran/faktur-pembelian";
 
 const VENDOR = { vendorNo: "S-FKS", name: "Fks Food Sejahtera Tbk P", id: 11653 };
 
@@ -33,4 +33,22 @@ test("tanggal Accurate dd/mm/yyyy -> yyyy-mm-dd; selain itu kosong", () => {
     assert.equal(keIso("09/12/2026"), "2026-12-09");
     assert.equal(keIso(null), "");
     assert.equal(keIso("2026-12-09"), "");
+});
+
+test("tahap 2: rincian barang dari detail.do (bentuk Accurate, nilai rekaan): item.no/name, itemUnit.name, warehouse.name", () => {
+    const status = barisStatus({ id: 7, number: "LPB/2612/XX0001", statusName: "Belum Lunas", totalAmount: 1234567.5, primeOwing: 1000, transDate: "22/12/2025", dueDate: "21/01/2026", vendor: { vendorNo: "S-UJI", name: "PT Pemasok Uji" } })!;
+    const r = petaRincian({
+        billNumber: "DO-000001", description: "PO.2026.01.00001 /DO-000001",
+        detailItem: [
+            { item: { no: "BRG-001", name: "BARANG UJI 500GR X 20 PCS" }, quantity: 100, itemUnit: { name: "KRT" }, unitPrice: 12345.678,
+              itemDiscPercent: "1.5", itemCashDiscount: 18518.517, totalPrice: 1216049.283, warehouse: { name: "GD01" } },
+            { detailName: "Ongkos bongkar", quantity: "2", unitPrice: null },
+        ],
+    }, status);
+    assert.equal(r.noPemasok, "DO-000001");
+    assert.equal(r.vendorName, "PT Pemasok Uji");
+    assert.equal(r.tanggal, "2025-12-22");
+    assert.deepEqual(r.barang[0], { kode: "BRG-001", nama: "BARANG UJI 500GR X 20 PCS", jumlah: 100, satuan: "KRT", harga: 12345.678, diskonPersen: "1.5", diskon: 18518.517, total: 1216049.283, gudang: "GD01" });
+    // Baris tanpa barang terdaftar: nama dari detailName, angka tak terbaca = 0 (tampilan saja), bukan galat.
+    assert.deepEqual([r.barang[1].nama, r.barang[1].jumlah, r.barang[1].harga, r.barang[1].kode], ["Ongkos bongkar", 2, 0, ""]);
 });

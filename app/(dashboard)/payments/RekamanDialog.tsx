@@ -14,24 +14,24 @@
  */
 "use client";
 
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 import { Lock, Trash2, X } from "lucide-react";
-import { Button, KeyValues, MessageStrip, StatusBadge } from "@/components/fiori/core";
-import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
+import { Button, KeyValues, ListItem, MessageStrip, ResponsiveTable, Skeleton, StatusBadge } from "@/components/fiori/core";
+import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import Dialog from "@/components/ui/Dialog";
 import {
     ISIAN, STATUS_REKAMAN, angka, besokWita, galatIsian, hariIniWita, nilaiAwal, statusRekaman, tanggalTampil, tipeRekaman,
     type Isian, type Rekaman as Baris,
 } from "@/lib/payments-ui";
 import { rupiah } from "@/lib/promo-ui";
-import { PeringatanTanggalLampau, tulis, unduhUrl } from "./bersama";
+import { PeringatanTanggalLampau, baca, tulis, unduhUrl } from "./bersama";
 import { KOSONG } from "@/lib/tampil";
 
 type Selesai = (p: { pesan: string }) => void;
 const nama = (r: Baris) => r.no_lpb || r.record_id;
 const KUNCI_PASTI = "Hasil sebelumnya belum pasti; tutup dialog dan periksa daftar dulu sebelum mengulang.";
 
-type LaporanLpb = { rows?: number; total_nilai_win?: number; total_nilai_invoice?: number; duplicates?: string[]; duplicates_in_file?: string[]; invalid?: string[]; error?: string; can_apply?: boolean; added?: number };
+type LaporanLpb = { rows?: number; total_nilai_win?: number; total_nilai_invoice?: number; duplicates?: string[]; duplicates_in_file?: string[]; dilengkapi?: string[]; invalid?: string[]; error?: string; can_apply?: boolean; added?: number };
 /** Pratinjau selalu terikat ke berkasnya (`untuk`): laporan berkas lain tidak pernah dipasangkan dengan Simpan. */
 type Pratinjau = { untuk: File } & ({ status: "memuat" } | { status: "siap"; data: LaporanLpb } | { status: "galat"; error: string });
 
@@ -77,9 +77,10 @@ export function DialogUnggah({ open, onClose, izin, kunci, onSelesai, onTidakPas
         const res = await tulis("/payments/upload?dry_run=0", fd);
         if (res.ok) {
             const n = Number(res.data.added ?? 0);
+            const lengkap = Array.isArray(res.data.dilengkapi) ? res.data.dilengkapi.length : 0;
             const nama = berkas.name;
             tutup();
-            onSelesai({ pesan: `${n} LPB dari ${nama} tersimpan. Baris baru ditandai “Baru”: yang invoicenya lengkap ada di tile Siap diajukan, selebihnya di Draf.` });
+            onSelesai({ pesan: `${n} LPB dari ${nama} tersimpan${lengkap ? `, ${lengkap} LPB dari Accurate dilengkapi` : ""}. Baris baru ditandai “Baru”: yang invoicenya lengkap ada di tile Siap diajukan, selebihnya di Draf.` });
             return;
         }
         if (res.tidakPasti) { setBelumPasti(true); onTidakPasti(); }
@@ -94,6 +95,7 @@ export function DialogUnggah({ open, onClose, izin, kunci, onSelesai, onTidakPas
                 ["Baris", `${lap.rows ?? 0} LPB`],
                 ["Total nilai WIN", rupiah(lap.total_nilai_win ?? 0)],
                 ["Total nilai invoice", rupiah(lap.total_nilai_invoice ?? 0)],
+                ...(lap.dilengkapi?.length ? [["Melengkapi LPB dari Accurate", daftar(lap.dilengkapi)] as [string, ReactNode]] : []),
                 ["No. LPB sudah ada di sistem", daftar(lap.duplicates)],
                 ["Ganda di berkas", daftar(lap.duplicates_in_file)],
                 ["Baris tidak valid", daftar(lap.invalid, 3)],
@@ -232,8 +234,8 @@ export function RincianRekaman({ baris, onClose, draf, galat, izinUbah, izinHapu
                         {terkunci && <MessageStrip tone="warn" title={terkunci}>Isian tidak bisa diubah atau dihapus dari Pembayaran. Status, bukti, dan tanggal transfer milik Finance.</MessageStrip>}
                         {!terkunci && izinUbah && <MessageStrip tone="info" title="Baca saja.">{izinUbah}</MessageStrip>}
                         {galat && <MessageStrip tone="neg" title="Simpan terakhir ditolak.">{galat}</MessageStrip>}
+                        {r.sumber === "accurate" && <p className="fi-small fi-subtle">Dibuat otomatis dari Faktur Pembelian Accurate{r.dilengkapi_at ? "; isian invoice dilengkapi dari unggahan" : ""}. Tanggal setor kosong = dokumen LPB belum disetor (belum bisa diajukan).</p>}
                         <KeyValues items={[
-                            ["Tanggal setor", tanggalTampil(r.tgl_setor)],
                             ["Tanggal WIN · JT", `${tanggalTampil(r.tgl_win)} · ${tanggalTampil(r.tgl_jtempo_win || r.jt_win)}`],
                             ["Nilai WIN", r.nilai_win_display ? `Rp ${r.nilai_win_display}` : KOSONG],
                             ["Terima barang", tanggalTampil(r.tgl_terima_barang)],
@@ -242,7 +244,7 @@ export function RincianRekaman({ baris, onClose, draf, galat, izinUbah, izinHapu
                             ["Purchase Payment", r.accurate_purchase_payment_number || KOSONG],
                         ]} />
                         <div className="fi-formgrid">
-                            {ISIAN.filter((i) => tipe === "NON_LPB" || (i.key !== "jenis_dokumen" && i.key !== "nomor_dokumen") || nilaiAwal(r, i.key)).map((i) => {
+                            {ISIAN.filter((i) => (i.key !== "tgl_setor" || tipe === "LPB") && (tipe === "NON_LPB" || (i.key !== "jenis_dokumen" && i.key !== "nomor_dokumen") || nilaiAwal(r, i.key))).map((i) => {
                                 const v = draf[i.key] ?? nilaiAwal(r, i.key);
                                 const berubah = draf[i.key] !== undefined;
                                 return (
@@ -254,6 +256,7 @@ export function RincianRekaman({ baris, onClose, draf, galat, izinUbah, izinHapu
                             })}
                         </div>
                         {bisaUbah && <p className="fi-small fi-subtle">Perubahan langsung menjadi draf di halaman ini; simpan lewat tombol Simpan perubahan di bawah daftar.</p>}
+                        {tipe === "LPB" && <BarangAccurate recordId={r.record_id} />}
                     </div>
                     <footer>
                         <Button variant="negative" icon={terkunci ? <Lock className="fi-icon" aria-hidden /> : <Trash2 className="fi-icon" aria-hidden />}
@@ -265,6 +268,42 @@ export function RincianRekaman({ baris, onClose, draf, galat, izinUbah, izinHapu
                 </>
             )}
         </Dialog>
+    );
+}
+
+type BarisBarang = { kode: string; nama: string; jumlah: number; satuan: string; harga: number; diskonPersen: string; diskon: number; total: number; gudang: string };
+type RincianAcc = { vendorName: string; noPemasok: string; keterangan: string; total: number; sisa: number; status: string; barang: BarisBarang[] };
+const jumlahId = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 2 });
+
+/** Tahap 2: barang Faktur Pembelian di Accurate, dibaca langsung saat rincian dibuka (GET /payments/lpb/rincian-accurate). */
+function BarangAccurate({ recordId }: { recordId: string }) {
+    const [load, muat] = useLoad(useCallback(() => baca(`/payments/lpb/rincian-accurate?record_id=${encodeURIComponent(recordId)}`,
+        (d) => ("rincian" in d ? (d.rincian as RincianAcc | null) : undefined)), [recordId]));
+    if (load.status === "memuat") return <Skeleton rows={3} label="Memuat barang dari Accurate" />;
+    if (load.status === "galat") return <MessageStrip tone="neg" title="Barang dari Accurate belum bisa dibaca.">{load.error} <Button variant="tertiary" onClick={muat}>Coba lagi</Button></MessageStrip>;
+    const d = load.data;
+    if (!d) return <MessageStrip tone="warn" title="Faktur Pembelian ini tidak ditemukan di Accurate.">Periksa No. LPB; rincian barang hanya tersedia untuk LPB yang ada di Accurate.</MessageStrip>;
+    return (
+        <section aria-label="Faktur Pembelian di Accurate" className="grid gap-2">
+            <KeyValues items={[
+                ["Vendor Accurate", d.vendorName || KOSONG],
+                ["No. pemasok", d.noPemasok || KOSONG],
+                ["Status Accurate", d.status === "lunas" ? "Lunas" : `Belum lunas · sisa ${rupiah(d.sisa)}`],
+                ...(d.keterangan ? [["Keterangan", d.keterangan] as [string, ReactNode]] : []),
+            ]} />
+            <ResponsiveTable<BarisBarang & { no: number }> title="Barang di Accurate" count={d.barang.length} rows={d.barang.map((b, i) => ({ ...b, no: i + 1 }))} rowKey={(b) => String(b.no)}
+                columns={[
+                    { key: "barang", header: "Barang", cell: (b) => <span className="grid"><span>{b.nama || KOSONG}</span><span className="fi-small fi-subtle fi-mono">{b.kode}</span></span> },
+                    { key: "jumlah", header: "Jumlah", align: "end", cell: (b) => <span className="fi-tnum">{jumlahId(b.jumlah)} {b.satuan}</span> },
+                    { key: "harga", header: "Harga", align: "end", secondary: true, cell: (b) => <span className="fi-tnum">{rupiah(b.harga)}</span> },
+                    { key: "diskon", header: "Diskon", align: "end", secondary: true, cell: (b) => <span className="fi-tnum">{[b.diskonPersen && `${b.diskonPersen}%`, b.diskon ? rupiah(b.diskon) : ""].filter(Boolean).join(" · ") || KOSONG}</span> },
+                    { key: "total", header: "Total", align: "end", cell: (b) => <span className="fi-tnum">{rupiah(b.total)}</span> },
+                    { key: "gudang", header: "Gudang", secondary: true, cell: (b) => b.gudang || KOSONG },
+                ]}
+                empty={{ title: "Tanpa barang", message: "Faktur ini tidak punya baris barang di Accurate." }}
+                mobileItem={(b) => <ListItem doc={b.kode || String(b.no)} amount={rupiah(b.total)} title={b.nama || KOSONG} meta={`${jumlahId(b.jumlah)} ${b.satuan} × ${rupiah(b.harga)}${b.gudang ? ` · ${b.gudang}` : ""}`} />}
+                foot={{ label: "Total faktur (dibaca langsung dari Accurate)", cells: { total: <span className="fi-tnum">{rupiah(d.total)}</span> } }} />
+        </section>
     );
 }
 

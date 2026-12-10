@@ -64,7 +64,7 @@ def check_corrupt_is_not_empty():
 
 
 def lpb(no):
-    return {"principle": "PT UJI", "tipe_pengajuan": "LPB", "no_lpb": no, "tgl_invoice": "2026-09-01",
+    return {"principle": "PT UJI", "tipe_pengajuan": "LPB", "no_lpb": no, "tgl_setor": "2026-09-02", "tgl_invoice": "2026-09-01",
             "jt_invoice": "2026-09-30", "invoice_no": f"INV-{no}", "nilai_invoice": 1000000}
 
 
