@@ -24,6 +24,7 @@ from routers import payments  # noqa: E402
 payments.get_current_user = lambda request: "betterauth|admin|adm@x.test"
 payments.user_has_permission = lambda user, module, action: True
 payments.validate_csrf_request = lambda request, token: True
+payments.baca_status_faktur = lambda **k: {"faktur": [], "pembayaran": {}}  # tanpa Next: tidak ada LPB lunas
 payments.is_admin_user = lambda user: True
 app = FastAPI()
 app.include_router(payments.router)

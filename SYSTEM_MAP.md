@@ -613,6 +613,17 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
      -> VA per transaksi (Forisa MT, owner 9 Des 2026): master KETERANGAN "VA PER TRANSAKSI" -> wajib jenis VA; jenis VA =
         No. VA per rekaman (payload nomor_va, disimpan ke lpb.nomor_va, 8–30 digit, unik antar-rekaman), SPPD satu blok per
         invoice (tujuan = VA, nominal invoice), potongan ditolak; buat ulang memakai VA tersimpan; ekspor/cadangan kolom "No VA"
+     -> LPB LUNAS DI ACCURATE (owner 10 Des 2026: tidak bisa diajukan lagi; LPB = Faktur Pembelian Accurate, nomor sama):
+        shared.baca_status_faktur -> Next POST /api/internal/faktur-pembelian (Bearer CRON_SECRET; kredensial sistem
+        resolveSyncCredentials; lib/pembayaran/faktur-pembelian.ts: purchase-invoice/list.do primeOwing ≤ 0,5 = lunas, nomor
+        pembayaran = detail.do lastPaymentId -> purchase-payment/detail.do, ≤150 per panggilan)
+        -> POST /payments/lpb/status-accurate (tombol "Segarkan status Accurate" payments.edit + CSRF, atau X-Cron-Secret dari
+           GET /api/cron/sync-lpb-accurate): accurate_status semua LPB (lunas/belum_lunas/draf/tidak_ada), rekaman DIAJUKAN yang
+           lunas -> Sudah Transfer + posted (sumber lunas_di_accurate, nomor pembayaran Accurate menyusul bila belum terbaca);
+           ringkasan di payments.json lpb_status_accurate -> GET /payments/data status_accurate
+        -> payment_lock_reason: accurate_status lunas = "sudah lunas di Accurate (dd/mm/yyyy)"
+        -> cart/create + cart/submit: cek LANGSUNG ke Accurate (LPB saja): lunas = 409 LUNAS_DI_ACCURATE (dicatat),
+           tak terjawab = 424 STATUS_ACCURATE_TIDAK_PASTI, ledger tidak berubah
      -> principle_matcher.find_best_match: persis → persis tanpa tanda baca/spasi (GT/MT tetap beda; master "PT." Des 2026)
         → normalized key; penanda ganda = "ambiguous" (dulu "matched" tanpa data). Master rekening (*.xlsx) TIDAK di git
      -> /payments/finance/data — data finance approval

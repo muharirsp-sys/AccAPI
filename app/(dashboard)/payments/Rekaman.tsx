@@ -10,7 +10,8 @@
  * Dependensi: ./bersama (baca, tulis, RangkaPembayaran, Pendamping), ./RekamanDialog (dialog unggah/manual/keranjang/rincian/hapus),
  *   components/fiori/*, lib/payments-ui, lib/payments-supervisor, lib/promo-ui (rupiah), lib/tampil (KOSONG), next/navigation.
  * Main Functions: Rekaman (default), simpanDraf.
- * Side Effects: GET /payments/data; POST /payments/update per rekaman berubah (izin payments.update). Dialog: upload, manual/add,
+ * Side Effects: GET /payments/data; POST /payments/update per rekaman berubah (izin payments.update); POST /payments/lpb/status-accurate
+ *   (Segarkan status Accurate, payments.edit: LPB lunas di Accurate terkunci, yang sudah diajukan ditutup). Dialog: upload, manual/add,
  *   cart/create, delete (lihat RekamanDialog). beforeunload selama ada draf.
  *
  * Kenapa per rekaman: /payments/update menolak SEMUA item bila satu saja salah (angka AM-044, kunci BL-05 409). Spesifikasi it08
@@ -21,12 +22,12 @@
 
 import { useCallback, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Download, Lock, Plus, RefreshCw, ShoppingCart, Upload } from "lucide-react";
+import { BadgeCheck, Download, Lock, Plus, RefreshCw, ShoppingCart, Upload } from "lucide-react";
 import { Button, FooterToolbar, ListItem, MessageStrip, ResponsiveTable, StatusBadge, type Column } from "@/components/fiori/core";
 import { FilterBar, FormField, useLoad, useUnsavedGuard } from "@/components/fiori/interactive";
 import {
     ISIAN, STATUS_REKAMAN, angka, bisaDiajukan, dalamRentang, galatIsian, izinPembayaran, kurangLengkap, nilaiAwal, statusRekaman, tanggalTampil, tipeRekaman,
-    type Draf, type Isian, type Rekaman as Baris, type StatusRekaman,
+    type Draf, type Isian, type Rekaman as Baris, type SinkronAccurate, type StatusRekaman,
 } from "@/lib/payments-ui";
 import { saranRekaman, type Aksi } from "@/lib/payments-supervisor";
 import { rupiah } from "@/lib/promo-ui";
@@ -36,7 +37,7 @@ import { DialogHapus, DialogKeranjang, DialogManual, DialogUnggah, RincianRekama
 
 const KOSONG: ReadonlySet<string> = new Set();
 const PAGE = 50;
-const urutStatus: StatusRekaman[] = ["draf", "siap", "diajukan", "ulang", "transfer"];
+const urutStatus: StatusRekaman[] = ["draf", "siap", "diajukan", "ulang", "transfer", "lunas"];
 const nama = (r: Baris) => r.no_lpb || r.record_id;
 const TANPA_RENTANG = { dari: "", sampai: "" };
 type Rentang = typeof TANPA_RENTANG;
@@ -48,8 +49,11 @@ const dokumen = (r: Baris) => (tipeRekaman(r) === "NON_LPB" ? [r.nomor_dokumen, 
 export default function Rekaman({ permKeys }: { permKeys: string[] }) {
     const router = useRouter();
     const izin = izinPembayaran(permKeys);
-    const [load, muat] = useLoad(useCallback(() => baca("/payments/data", (d) => (Array.isArray(d.data) ? (d.data as Baris[]) : undefined)), []));
-    const rows = useMemo(() => load.data ?? [], [load.data]);
+    const [load, muat] = useLoad(useCallback(() => baca("/payments/data", (d) => (Array.isArray(d.data)
+        ? { rows: d.data as Baris[], sinkron: (d.status_accurate && typeof d.status_accurate === "object" ? d.status_accurate : null) as SinkronAccurate | null }
+        : undefined)), []));
+    const rows = useMemo(() => load.data?.rows ?? [], [load.data]);
+    const sinkron = load.data?.sinkron ?? null;
     const byId = useMemo(() => new Map(rows.map((r) => [r.record_id, r])), [rows]);
 
     // Saringan
@@ -71,7 +75,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
         && (!tipe || tipeRekaman(r) === tipe)
         && dalamRentang(r.actual_date, actual) && dalamRentang(r.tgl_pembayaran, bayar)), [rows, q, principal, tipe, actual, bayar, fokus]);
     const jumlahTile = useMemo(() => {
-        const n: Record<StatusRekaman, number> = { draf: 0, siap: 0, diajukan: 0, ulang: 0, transfer: 0 };
+        const n: Record<StatusRekaman, number> = { draf: 0, siap: 0, diajukan: 0, ulang: 0, transfer: 0, lunas: 0 };
         for (const r of tersaring) n[statusRekaman(r)] += 1;
         return n;
     }, [tersaring]);
@@ -88,7 +92,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
     const [ringkasSimpan, setRingkasSimpan] = useState<{ tone: "pos" | "neg" | "warn"; judul: string; isi?: string } | null>(null);
     const [menyimpan, setMenyimpan] = useState(false);
     // Jawaban tidak pasti → tulis dikunci sampai data selesai dimuat ulang (versi data berubah).
-    const [kunciPada, setKunciPada] = useState<Baris[] | null>(null);
+    const [kunciPada, setKunciPada] = useState<typeof load.data | null>(null);
     const nIsian = Object.values(draf).reduce((a, d) => a + Object.keys(d).length, 0);
     const idDraf = Object.keys(draf).filter((id) => Object.keys(draf[id]).length > 0);
     useUnsavedGuard(nIsian > 0);
@@ -106,6 +110,8 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
     const [pilihan, setPilihan] = useState<ReadonlySet<string>>(KOSONG);
     const bolehPilih = (r: Baris) => bisaDiajukan(r) && !draf[r.record_id];
     const dipilih = terlihat.filter((r) => pilihan.has(r.record_id) && bolehPilih(r));
+    // Baris yang terkunci sesudah dipilih (mis. ternyata lunas di Accurate) tidak tampil tercentang.
+    const pilihanSah: ReadonlySet<string> = new Set([...pilihan].filter((id) => { const r = byId.get(id); return r ? bolehPilih(r) : false; }));
     const total = dipilih.reduce((a, r) => a + (angka(r.nilai_invoice) || 0), 0);
 
     // Penanda baris baru setelah unggah/tambah manual: id yang belum ada sebelum aksi.
@@ -131,6 +137,25 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
         if (a.jenis === "pilih") setPilihan(new Set(a.ids.filter((id) => { const r = byId.get(id); return r ? bolehPilih(r) : false; })));
     };
     const [hapus, setHapus] = useState<string | null>(null);
+
+    // Segarkan status lunas Accurate (semua faktur pembelian; bisa ±1–2 menit). Aman diulang: penutupan hanya sekali per rekaman.
+    const [segar, setSegar] = useState<{ jalan: boolean; hasil?: { tone: "pos" | "neg" | "warn"; judul: string; isi?: string } }>({ jalan: false });
+    async function segarkanAccurate() {
+        setSegar({ jalan: true });
+        const res = await tulis("/payments/lpb/status-accurate", {});
+        if (res.ok) {
+            const d = res.data as Record<string, unknown>;
+            const n = (k: string) => Number(d[k] ?? 0).toLocaleString("id-ID");
+            setSegar({ jalan: false, hasil: { tone: "pos", judul: `Status Accurate disegarkan: ${n("faktur")} faktur pembelian, ${n("lunas")} lunas.`,
+                isi: `${n("ditutup")} rekaman yang sudah diajukan tetapi lunas di Accurate ditutup menjadi Sudah transfer.${d.catatan ? ` ${String(d.catatan)}` : ""}` } });
+        } else {
+            setSegar({ jalan: false, hasil: res.tidakPasti
+                ? { tone: "warn", judul: "Penyegaran status Accurate belum pasti selesai.", isi: "Data dimuat ulang; segarkan lagi bila jumlahnya belum berubah (aman diulang)." }
+                : { tone: "neg", judul: "Status Accurate belum bisa disegarkan.", isi: res.error } });
+        }
+        muat();
+    }
+    const alasanSegar = izin.segarkanAccurate ?? (segar.jalan ? "Penyegaran sedang berjalan." : undefined);
 
     function setelahTulis(p: { pesan?: string; tandaiBaru?: boolean; tidakPasti?: boolean }) {
         if (p.tandaiBaru) setSebelum(new Set(rows.map((r) => r.record_id)));
@@ -277,6 +302,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
                     <Button icon={<Upload className="fi-icon" aria-hidden />} disabled={Boolean(izin.unggah)} disabledReason={izin.unggah} onClick={() => setDialog("unggah")}>Unggah LPB</Button>
                     <Button icon={<Plus className="fi-icon" aria-hidden />} disabled={Boolean(izin.manual)} disabledReason={izin.manual} onClick={() => setDialog("manual")}>Tambah manual</Button>
                     {!izin.ekspor && <a className="fi-btn fi-btn--tertiary" href={unduhUrl("/payments/export")} target="_blank" rel="noopener noreferrer"><Download className="fi-icon" aria-hidden />Unduh cadangan</a>}
+                    <Button icon={<BadgeCheck className="fi-icon" aria-hidden />} busy={segar.jalan} disabled={Boolean(alasanSegar)} disabledReason={alasanSegar} onClick={segarkanAccurate}>Segarkan status Accurate</Button>
                     <Button variant="icon" aria-label="Muat ulang" icon={<RefreshCw className="fi-icon" aria-hidden />} busy={load.status === "memuat" && rows.length > 0} onClick={muat} />
                 </>
             }
@@ -298,6 +324,14 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
                     ))}
                 </div>
             ) : null}
+            {load.data !== undefined && (
+                <p className="fi-small fi-subtle">
+                    {sinkron?.at
+                        ? `Status lunas Accurate terakhir disegarkan ${tanggalTampil(sinkron.at.slice(0, 10))} ${sinkron.at.slice(11, 16)} WITA${sinkron.by === "penjadwal" ? " (otomatis)" : ""}. LPB yang lunas di Accurate tidak bisa diajukan; tetap diperiksa langsung saat keranjang dibuat dan saat Ajukan.`
+                        : "Status lunas Accurate belum pernah disegarkan. LPB tetap diperiksa langsung ke Accurate saat keranjang dibuat dan saat Ajukan."}
+                </p>
+            )}
+            {segar.hasil && <MessageStrip tone={segar.hasil.tone} title={segar.hasil.judul} onClose={() => setSegar({ jalan: false })}>{segar.hasil.isi}</MessageStrip>}
             <Pendamping saran={saran} onAksi={onAksi} label="Pendamping rekaman" />
             {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
             {ringkasSimpan && <MessageStrip tone={ringkasSimpan.tone} title={ringkasSimpan.judul} onClose={() => setRingkasSimpan(null)}>{ringkasSimpan.isi}</MessageStrip>}
@@ -333,7 +367,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
             <ResponsiveTable<Baris>
                 title="Rekaman" count={terlihat.length} columns={kolom} rows={barisHal} rowKey={(r) => r.record_id} rowLabel={(r) => `Pilih ${nama(r)}`}
                 status={status} error={load.error} onRetry={muat}
-                selected={pilihan} onSelectedChange={setPilihan} selectableRow={bolehPilih}
+                selected={pilihanSah} onSelectedChange={setPilihan} selectableRow={bolehPilih}
                 actions={nHal > 1 ? (
                     <div className="fi-btnrow" role="group" aria-label="Halaman tabel">
                         <span className="fi-small fi-subtle fi-tnum">{(halAktif - 1) * PAGE + 1}–{Math.min(halAktif * PAGE, terlihat.length)} dari {terlihat.length}</span>
@@ -379,7 +413,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
             <DialogManual open={dialog === "manual"} onClose={() => setDialog(null)} izin={izin.manual} kunci={kunciTulis}
                 onSelesai={(p) => { setDialog(null); setelahTulis({ ...p, tandaiBaru: true }); }} onTidakPasti={() => setelahTulis({ tidakPasti: true })} />
             <DialogKeranjang open={dialog === "keranjang"} onClose={() => setDialog(null)} dipilih={dipilih} total={total} alasan={alasanKeranjang}
-                onSelesai={(draftId) => router.push(`/payments/cart/${encodeURIComponent(draftId)}`)} onTidakPasti={() => setelahTulis({ tidakPasti: true })} />
+                onSelesai={(draftId) => router.push(`/payments/cart/${encodeURIComponent(draftId)}`)} onTidakPasti={() => setelahTulis({ tidakPasti: true })} onDitolak={muat} />
             <RincianRekaman baris={rincian ? byId.get(rincian) ?? null : null} onClose={() => setRincian(null)} draf={rincian ? draf[rincian] ?? {} : {}}
                 galat={rincian ? galatBaris[rincian] : undefined} izinUbah={izin.ubah ?? kunciTulis} izinHapus={izin.hapus ?? kunciTulis}
                 onUbah={(k, v) => rincian && ubahIsian(rincian, k, v)} onHapus={() => { setHapus(rincian); setRincian(null); }} />

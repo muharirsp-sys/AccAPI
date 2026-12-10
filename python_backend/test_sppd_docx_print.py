@@ -35,6 +35,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import shared  # noqa: E402
 from routers import payments, sppd  # noqa: E402
+payments.baca_status_faktur = lambda **k: {"faktur": [], "pembayaran": {}}  # tanpa Next: tidak ada LPB lunas
 
 pd = shared.pd
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"

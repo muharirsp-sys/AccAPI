@@ -168,6 +168,58 @@ test("Rekaman: simpan PER REKAMAN — satu rekaman ditolak server (409 terkunci)
     await page.screenshot({ path: "test-results/s6a-rekaman-simpan-sebagian.png", fullPage: true });
 });
 
+test("Rekaman: LPB lunas di Accurate = tile sendiri & terkunci; Segarkan status Accurate; keranjang ditolak 409 lunas → baris langsung terkunci", async ({ page }) => {
+    const LUNAS = { accurate_status: "lunas", accurate_lunas_tanggal: "2026-02-23", locked_reason: "sudah lunas di Accurate (23/02/2026)" };
+    let data: { rows: Array<Record<string, unknown>>; meta: Record<string, unknown> | null } = {
+        rows: [...REKAMAN, { ...LENGKAP, record_id: "LPB-A-009", no_lpb: "LPB-A-009", principle: "PRINCIPLE A", invoice_no: "INV-A-9", nilai_invoice: "3.000.000", nilai_win: 3_000_000, ...LUNAS }],
+        meta: null,
+    };
+    const kirim = await mockFastapi(page, (p, r) => {
+        if (p === "/payments/data") return json(r, { ok: true, data: data.rows, status_accurate: data.meta });
+        if (p === "/payments/lpb/status-accurate") {
+            data = { rows: data.rows, meta: { at: "2026-12-10 09:00:12", by: "betterauth|admin|uji@x.test", faktur: 3712, lunas: 2, ditutup: 0 } };
+            return json(r, { ok: true, faktur: 3712, lunas: 2, belum_lunas: 3700, ditutup: 0, catatan: "" });
+        }
+        if (p === "/payments/cart/create") {
+            data = { ...data, rows: data.rows.map((x) => (x.record_id === "LPB-A-002" ? { ...x, ...LUNAS, accurate_lunas_tanggal: "2026-12-09", locked_reason: "sudah lunas di Accurate (09/12/2026)" } : x)) };
+            return json(r, { ok: false, kode: "LUNAS_DI_ACCURATE", lunas: ["LPB-A-002"], error: "Buat keranjang ditolak: 1 LPB sudah lunas di Accurate (LPB-A-002). LPB yang sudah lunas tidak bisa diajukan lagi." }, 409);
+        }
+        return "lewat";
+    });
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto("/payments", NAV);
+    const main = page.locator("main");
+    const tabel = main.getByRole("table", { name: "Rekaman" });
+    await expect(tabel.getByText("LPB-A-001")).toBeVisible(NAV);
+    await expect(main.getByText(/Status lunas Accurate belum pernah disegarkan/)).toBeVisible();
+    const tiles = main.getByRole("group", { name: "Saring menurut status" });
+    await expect(tiles.getByRole("button", { name: /Lunas di Accurate\s*1\s*tidak bisa diajukan/ })).toBeVisible();
+    await tiles.getByRole("button", { name: /Lunas di Accurate/ }).click();
+    await expect(tabel.getByRole("row")).toHaveCount(2);
+    await expect(tabel.getByText("Terkunci: sudah lunas di Accurate (23/02/2026)")).toBeVisible();
+    await expect(tabel.getByRole("checkbox", { name: "Pilih LPB-A-009" })).toBeDisabled();
+    await tiles.getByRole("button", { name: /Lunas di Accurate/ }).click();
+
+    await main.getByRole("button", { name: "Segarkan status Accurate" }).click();
+    await expect(main.getByText("Status Accurate disegarkan: 3.712 faktur pembelian, 2 lunas.")).toBeVisible();
+    await expect(main.getByText(/terakhir disegarkan 10\/12\/2026 09:00 WITA/)).toBeVisible();
+    expect(kirim.filter((k) => k.path === "/payments/lpb/status-accurate")).toHaveLength(1);
+
+    // Dilunasi di Accurate setelah layar dimuat: keranjang ditolak, alasan terlihat, baris langsung terkunci tanpa muat ulang manual.
+    await tabel.getByRole("checkbox", { name: "Pilih LPB-A-002" }).check();
+    await main.getByRole("button", { name: "Buat keranjang…" }).click();
+    const dlg = page.getByRole("dialog");
+    await dlg.getByRole("radio", { name: /Non Panin/ }).check();
+    await dlg.getByRole("button", { name: "Buat keranjang" }).click();
+    await expect(dlg.getByText(/1 LPB sudah lunas di Accurate \(LPB-A-002\)/)).toBeVisible();
+    await expect(tiles.getByRole("button", { name: /Lunas di Accurate\s*2/ })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(tabel.getByText("Terkunci: sudah lunas di Accurate (09/12/2026)")).toBeVisible();
+    await expect(tabel.getByRole("checkbox", { name: "Pilih LPB-A-002" })).toBeDisabled();
+    await expect(tabel.getByRole("checkbox", { name: "Pilih LPB-A-002" })).not.toBeChecked();
+    await page.screenshot({ path: "test-results/lpb-lunas-accurate.png", fullPage: true });
+});
+
 test("Rekaman: unggah LPB = pratinjau dulu (tanpa tulis), lalu simpan; baris baru ditandai", async ({ page }) => {
     let sesudah = false;
     const kirim = await mockFastapi(page, (p, r) => {

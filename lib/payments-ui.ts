@@ -29,9 +29,15 @@ export type Rekaman = {
     updated_at?: string; created_by?: string;
     /** No. VA tujuan (jenis VA, diisi di keranjang saat diajukan). */
     nomor_va?: string;
+    /** Status Faktur Pembelian (LPB) di Accurate dari sinkron/pemeriksaan terakhir (owner 10 Des 2026): lunas = tidak bisa diajukan. */
+    accurate_status?: "lunas" | "belum_lunas" | "draf" | "tidak_ada" | "";
+    accurate_lunas_tanggal?: string; accurate_status_at?: string; accurate_post_source?: string;
 };
 
-export type StatusRekaman = "draf" | "siap" | "diajukan" | "ulang" | "transfer";
+/** Ringkasan sinkron status Accurate terakhir (GET /payments/data `status_accurate`). */
+export type SinkronAccurate = { at?: string; by?: string; faktur?: number; lunas?: number; belum_lunas?: number; ditutup?: number; tidak_ada?: number };
+
+export type StatusRekaman = "draf" | "siap" | "diajukan" | "ulang" | "transfer" | "lunas";
 
 export const STATUS_REKAMAN: Record<StatusRekaman, { label: string; tone: Tone; catatan: string }> = {
     draf: { label: "Draf · belum lengkap", tone: "neu", catatan: "isian invoice kurang" },
@@ -39,6 +45,7 @@ export const STATUS_REKAMAN: Record<StatusRekaman, { label: string; tone: Tone; 
     diajukan: { label: "Diajukan · belum transfer", tone: "warn", catatan: "menunggu Finance" },
     ulang: { label: "Ajukan ulang", tone: "warn", catatan: "dikembalikan Finance" },
     transfer: { label: "Sudah transfer", tone: "pos", catatan: "terkunci" },
+    lunas: { label: "Lunas di Accurate", tone: "pos", catatan: "tidak bisa diajukan" },
 };
 
 const t = (v: unknown) => String(v ?? "").trim();
@@ -47,10 +54,15 @@ export const tipeRekaman = (r: Rekaman) => {
     return x === "CBD" || x === "NON_LPB" ? x : "LPB";
 };
 
-/** Status untuk tile dan badge. "Diajukan" = Belum Transfer + nomor pengajuan (sama dengan `_already_submitted` server). */
+/**
+ * Status untuk tile dan badge. "Diajukan" = Belum Transfer + nomor pengajuan (sama dengan `_already_submitted` server). "Lunas di
+ * Accurate" = belum dibayar lewat Pembayaran tetapi fakturnya sudah lunas di Accurate (server menguncinya; yang sudah diajukan ditutup
+ * sinkron menjadi Sudah transfer).
+ */
 export function statusRekaman(r: Rekaman): StatusRekaman {
     const st = t(r.status_pembayaran).toLowerCase();
     if (st === "sudah transfer" || t(r.accurate_post_status) === "posted") return "transfer";
+    if (t(r.accurate_status) === "lunas") return "lunas";
     if (st === "belum transfer" && t(r.submission_id)) return "diajukan";
     if (st === "ajukan ulang") return "ulang";
     return kurangLengkap(r).length ? "draf" : "siap";
@@ -149,7 +161,7 @@ export function galatIsian(k: Isian, v: string): string | undefined {
 // ── Izin (BL-31): tombol tulis mengikuti izin endpoint-nya; tanpa izin = nonaktif dengan alasan terlihat ──
 export type AksiPembayaran =
     | "lihat" | "ubah" | "hapus" | "unggah" | "manual" | "keranjang"
-    | "lihatSppd" | "setelan" | "restore" | "excelSppd" | "gantiNama" | "unduhSppd" | "buatUlangSppd" | "ekspor";
+    | "lihatSppd" | "setelan" | "restore" | "excelSppd" | "gantiNama" | "unduhSppd" | "buatUlangSppd" | "ekspor" | "segarkanAccurate";
 
 /** Kunci izin per aksi = yang ditegakkan FastAPI (routers/payments.py, routers/sppd.py, main.py); daftar = SEMUA wajib (S7-1c: lama ∧ baru). */
 const KUNCI: Record<AksiPembayaran, [string | string[], string]> = {
@@ -167,6 +179,7 @@ const KUNCI: Record<AksiPembayaran, [string | string[], string]> = {
     unduhSppd: ["sppd.download", "mengunduh dokumen SPPD"],
     buatUlangSppd: [["payments.edit", "sppd.download"], "membuat ulang Word SPPD"],
     ekspor: [["payments.view", "payments.export"], "mengunduh cadangan pembayaran"],
+    segarkanAccurate: ["payments.edit", "menyegarkan status lunas dari Accurate"],
 };
 
 /** Alasan nonaktif per aksi (undefined = boleh). Kalimat tugas, tanpa nama kunci mentah. */

@@ -1947,6 +1947,12 @@ def payment_lock_reason(rec: Dict[str, Any]) -> str:
         return f"sudah terposting di Accurate ({no})" if no else "sudah terposting di Accurate"
     if post == "unknown":
         return "posting Accurate tidak pasti (menunggu penyelesaian Finance)"
+    # Owner 10 Des 2026: Faktur Pembelian (LPB) yang sudah lunas di Accurate tidak bisa diajukan lagi — status terakhir dari sinkron /
+    # pemeriksaan langsung (terapkan_status_faktur); lunas dibatalkan di Accurate -> sinkron berikut membuka kuncinya lagi.
+    if s(rec.get("accurate_status", "")) == "lunas":
+        tgl = s(rec.get("accurate_lunas_tanggal", ""))
+        tgl = "/".join(reversed(tgl.split("-"))) if len(tgl) == 10 and tgl[4] == "-" else tgl
+        return f"sudah lunas di Accurate ({tgl})" if tgl else "sudah lunas di Accurate"
     status = s(rec.get("status_pembayaran", "")).lower()
     if status == "sudah transfer":
         return "sudah ditransfer"
@@ -1956,6 +1962,124 @@ def payment_lock_reason(rec: Dict[str, Any]) -> str:
     if status == "belum transfer" and s(rec.get("submission_id", "")):
         return "sudah diajukan; minta Finance mengembalikan (Ajukan Ulang)"
     return ""
+
+
+# ── Status Faktur Pembelian (LPB) di Accurate — owner 10 Des 2026: yang sudah lunas tidak bisa diajukan lagi ──
+STATUS_FAKTUR_ACCURATE = ("lunas", "belum_lunas", "draf", "tidak_ada")
+
+
+class StatusAccurateTidakPasti(Exception):
+    """Status lunas Accurate tidak bisa dibaca (Next/Accurate/konfigurasi). Pemanggil MENOLAK pengajuan (fail-closed): tanpa jawaban
+    Accurate, LPB yang sudah lunas tidak bisa dibedakan dari yang belum."""
+
+
+def baca_status_faktur(nomor: Optional[List[str]] = None, semua: bool = False, bayar_untuk: Optional[List[str]] = None,
+                       timeout: int = 170) -> Dict[str, Any]:
+    """Tanya Next POST /api/internal/faktur-pembelian (Bearer CRON_SECRET; FastAPI tidak memegang kredensial Accurate) ->
+    {"faktur": [{number, id, status, total, sisa, tanggal, jatuhTempo, lunasTanggal, vendorNo, vendorName}], "pembayaran":
+    {nomor: {nomor, tanggal, id}}}. Gagal apa pun = StatusAccurateTidakPasti."""
+    secret = s(os.getenv("CRON_SECRET", ""))
+    if not secret:
+        raise StatusAccurateTidakPasti("CRON_SECRET belum di-set di server pembayaran; status lunas di Accurate tidak bisa dicek.")
+    badan: Dict[str, Any] = {"semua": True} if semua else {"nomor": list(nomor or [])}
+    if bayar_untuk:
+        badan["bayarUntuk"] = list(bayar_untuk)
+    try:
+        import requests
+        from outlet_channel import _base_url
+        jawab = requests.post(f"{_base_url()}/api/internal/faktur-pembelian", json=badan,
+                              headers={"Authorization": f"Bearer {secret}"}, timeout=timeout)
+    except Exception as e:  # jaringan, DNS, timeout
+        raise StatusAccurateTidakPasti(f"Server aplikasi tidak bisa dihubungi untuk mengecek status Accurate ({type(e).__name__}).") from None
+    try:
+        data = jawab.json()
+    except ValueError:
+        data = None
+    if jawab.status_code in (401, 403):
+        raise StatusAccurateTidakPasti("Kunci layanan (CRON_SECRET) server pembayaran ditolak aplikasi; samakan CRON_SECRET frontend dan backend.")
+    if jawab.status_code != 200 or not isinstance(data, dict) or not data.get("ok") or not isinstance(data.get("faktur"), list):
+        pesan = s((data or {}).get("error", "")) if isinstance(data, dict) else ""
+        raise StatusAccurateTidakPasti(pesan or f"Status faktur pembelian Accurate tidak terbaca (HTTP {jawab.status_code}).")
+    if not isinstance(data.get("pembayaran"), dict):
+        data["pembayaran"] = {}
+    return data
+
+
+def nomor_lpb_rekaman(key: str, rec: Dict[str, Any]) -> str:
+    """Nomor Faktur Pembelian Accurate milik rekaman LPB (= No. LPB; dinormalisasi sama dengan kunci ledger)."""
+    return normalize_lpb_no(s(rec.get("no_lpb", "")) or s(key))
+
+
+def terapkan_status_faktur(db: Dict[str, Any], faktur: List[Dict[str, Any]], waktu: str, lengkap: bool = False,
+                           pembayaran: Optional[Dict[str, Dict[str, Any]]] = None, tutup: bool = False) -> Dict[str, Any]:
+    """Catat status Accurate ke rekaman LPB (pemanggil memegang _PAYMENTS_DB_LOCK dan menyimpan). `lengkap` = `faktur` berisi SEMUA
+    faktur pembelian: LPB yang tidak ada di sana = "tidak_ada". `tutup` = rekaman yang sudah DIAJUKAN (Belum Transfer / Ajukan Ulang)
+    tetapi lunas di Accurate ditutup: Sudah Transfer pada tanggal lunas, terposting (nomor pembayaran Accurate bila terbaca), asal
+    `lunas_di_accurate` — Finance tidak memprosesnya lagi. Rekaman yang belum pernah diajukan tidak diubah statusnya; kuncinya dari
+    payment_lock_reason. Hanya tipe LPB (CBD/NON_LPB tidak punya faktur pembelian)."""
+    pembayaran = pembayaran or {}
+    peta: Dict[str, Dict[str, Any]] = {}
+    for f in faktur:
+        if isinstance(f, dict) and s(f.get("number", "")) and s(f.get("status", "")) in STATUS_FAKTUR_ACCURATE[:3]:
+            peta[normalize_lpb_no(s(f.get("number", "")))] = f
+    laporan: Dict[str, Any] = {"lunas": 0, "belum_lunas": 0, "draf": 0, "tidak_ada": 0, "ditutup": [], "nomor_terisi": 0}
+    for key, rec in (db.get("lpb") or {}).items():
+        if not isinstance(rec, dict) or normalize_pengajuan_type(rec.get("tipe_pengajuan", "LPB")) != "LPB":
+            continue
+        no = nomor_lpb_rekaman(key, rec)
+        f = peta.get(no)
+        if f is None:
+            if lengkap:
+                rec.update(accurate_status="tidak_ada", accurate_status_at=waktu)
+                laporan["tidak_ada"] += 1
+            continue
+        status = s(f.get("status", ""))
+        laporan[status] += 1
+        rec.update(
+            accurate_status=status, accurate_status_at=waktu, accurate_invoice_id=s(f.get("id", "")),
+            accurate_total=float(f.get("total") or 0.0), accurate_sisa=float(f.get("sisa") or 0.0),
+            accurate_lunas_tanggal=s(f.get("lunasTanggal", "")), accurate_vendor_no=s(f.get("vendorNo", "")),
+        )
+        bayar = pembayaran.get(s(f.get("number", ""))) or pembayaran.get(no) or {}
+        if not tutup or status != "lunas":
+            continue
+        diajukan = s(rec.get("submission_id", "")) and s(rec.get("status_pembayaran", "")).lower() in ("belum transfer", "ajukan ulang")
+        if diajukan and effective_post_status(rec) not in ("posted", "unknown"):
+            rec.update(
+                status_pembayaran="Sudah Transfer", transfer_date=s(f.get("lunasTanggal", "")) or s(bayar.get("tanggal", "")),
+                accurate_post_status="posted", accurate_post_error="", accurate_post_source="lunas_di_accurate",
+                accurate_purchase_payment_number=s(bayar.get("nomor", "")), accurate_purchase_payment_id=s(bayar.get("id", "")),
+                accurate_posted_at=waktu, accurate_posted_by="sinkron lunas Accurate",
+            )
+            laporan["ditutup"].append({"record_id": s(key), "no_lpb": s(rec.get("no_lpb", "")) or s(key),
+                                       "pembayaran": s(bayar.get("nomor", "")), "tanggal": s(rec.get("transfer_date", ""))})
+        elif (s(rec.get("accurate_post_source", "")) == "lunas_di_accurate" and not s(rec.get("accurate_purchase_payment_number", ""))
+              and s(bayar.get("nomor", ""))):
+            # Ditutup lebih dulu tanpa nomor (batas bacaan per sinkron): nomor menyusul pada sinkron berikut.
+            rec.update(accurate_purchase_payment_number=s(bayar.get("nomor", "")), accurate_purchase_payment_id=s(bayar.get("id", "")))
+            laporan["nomor_terisi"] += 1
+    return laporan
+
+
+def calon_nomor_pembayaran(db: Dict[str, Any], faktur: List[Dict[str, Any]], batas: int = 60) -> List[str]:
+    """Nomor faktur yang perlu nomor pembayaran Accurate: akan ditutup sekarang, atau sudah ditutup sinkron tanpa nomor (≤ batas).
+    ponytail: 2 detail.do per faktur pada jatah ≤4/detik -> 60 ≈ 30 dtk, supaya tombol Segarkan selesai < 1 menit; penutupan
+    tidak menunggu nomor (nomor menyusul tiap penyegaran/penjadwal). Naikkan bila penyegaran dijadikan tugas latar."""
+    lunas = {normalize_lpb_no(s(f.get("number", ""))): s(f.get("number", "")) for f in faktur
+             if isinstance(f, dict) and s(f.get("status", "")) == "lunas"}
+    out: List[str] = []
+    for key, rec in (db.get("lpb") or {}).items():
+        if not isinstance(rec, dict) or normalize_pengajuan_type(rec.get("tipe_pengajuan", "LPB")) != "LPB":
+            continue
+        asli = lunas.get(nomor_lpb_rekaman(key, rec))
+        if not asli:
+            continue
+        akan_ditutup = (s(rec.get("submission_id", "")) and s(rec.get("status_pembayaran", "")).lower() in ("belum transfer", "ajukan ulang")
+                        and effective_post_status(rec) not in ("posted", "unknown"))
+        tanpa_nomor = s(rec.get("accurate_post_source", "")) == "lunas_di_accurate" and not s(rec.get("accurate_purchase_payment_number", ""))
+        if akan_ditutup or tanpa_nomor:
+            out.append(asli)
+    return sorted(set(out))[:batas]
 
 
 def payment_field_changed(field: str, old: Any, new: Any) -> bool:
