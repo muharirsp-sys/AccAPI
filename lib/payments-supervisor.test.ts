@@ -73,6 +73,26 @@ test("Invoice kembar (owner 10 Des 2026): teks bukan nomor & invoice dipecah ke 
     assert.deepEqual(kembar([R("Z1", { invoice_no: "5", nilai_win: 9, accurate_status: "lunas" }), R("Z2", { invoice_no: "5", nilai_win: 9, accurate_status: "lunas" })]), []);
 });
 
+test("Pendamping: peringatan bisa ditandai sudah dicek (sidik data) & faktur yang hilang dari Accurate (owner 10 Des 2026)", () => {
+    const kembar = [R("V1", { invoice_no: "111", nilai_win: 283_548_986, nilai_invoice: 283_549_668 }), R("V2", { invoice_no: "111", nilai_win: 283_548_986, nilai_invoice: 283_549_668 })];
+    const s = saranRekaman(kembar).find((x) => x.id === "kembar:PT A|111")!;
+    assert.deepEqual(s.dicek, { kunci: "kembar:PT A|111", sidik: "V1=283548986/283549668;V2=283548986/283549668" });
+    // Sudah dicek dengan data sama = tidak tampil; nilai berubah (sidik beda) = tampil lagi.
+    assert.equal(saranRekaman(kembar, new Set(), { [s.dicek!.kunci]: s.dicek!.sidik }).some((x) => x.id === s.id), false);
+    const berubah = [kembar[0], { ...kembar[1], nilai_invoice: 283_549_000 }];
+    assert.equal(saranRekaman(berubah, new Set(), { [s.dicek!.kunci]: s.dicek!.sidik }).some((x) => x.id === s.id), true);
+    // Faktur yang dihapus di Accurate (tidak_ada) bukan kembaran lagi; gantinya saran "tidak ditemukan di Accurate" (bisa dicek juga).
+    const hapus = [kembar[0], { ...kembar[1], accurate_status: "tidak_ada" as const }];
+    const h = saranRekaman(hapus);
+    assert.equal(h.some((x) => x.id.startsWith("kembar:")), false);
+    const tidak = h.find((x) => x.id === "tidak-ada")!;
+    assert.match(tidak.judul, /1 LPB terbuka tidak ditemukan di Accurate/);
+    assert.deepEqual(tidak.dicek, { kunci: "tidak-ada", sidik: "V2" });
+    assert.equal(saranRekaman(hapus, new Set(), { "tidak-ada": "V2" }).some((x) => x.id === "tidak-ada"), false);
+    // Saran kerja biasa (selisih, kurang isian, kelompok) tidak punya "sudah dicek": selesai saat datanya dibereskan.
+    assert.equal(saranRekaman([R("Z", { nilai_win: 900_000 })]).find((x) => x.id === "selisih")?.dicek, undefined);
+});
+
 test("Keranjang: tanggal lampau → 1-klik hari ini; potongan 0 + selisih negatif; TRF tanpa rekening = blokir; DF/VA diperiksa", () => {
     const s = saranKeranjang({
         tanggal: "2026-12-01", hariIni: "2026-12-09", panin: true,

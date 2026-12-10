@@ -1,7 +1,8 @@
 /*
  * Tujuan: Penjadwal sinkron status lunas Faktur Pembelian (LPB) Accurate ke Pembayaran (owner 10 Des 2026: LPB yang sudah lunas di
  *   Accurate tidak bisa diajukan lagi; rekaman diajukan yang sudah lunas ditutup).
- * Caller: cron VPS (/etc/cron.d/accapi → accapi-cron.sh) dengan Bearer CRON_SECRET — usul tiap 30 menit 07–21 WITA.
+ * Caller: opsional — cron VPS (/etc/cron.d/accapi → accapi-cron.sh, Bearer CRON_SECRET). Jadwal utama sejak 10 Des 2026 = penjadwal
+ *   internal FastAPI (routers/payments jadwal_sinkron_lpb); keduanya aman bersamaan (satu penyegaran pada satu waktu).
  * Dependensi: lib/api-security (requireCronSecret), FastAPI POST /payments/lpb/status-accurate (X-Cron-Secret), yang membaca Accurate
  *   lewat /api/internal/faktur-pembelian.
  * Main Functions: GET.

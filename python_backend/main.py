@@ -601,6 +601,7 @@ from routers.master_barang import router as master_barang_router
 from routers.wajah import router as wajah_router
 
 app.include_router(payments_router)
+
 app.include_router(sppd_router)
 app.include_router(finance_router)
 app.include_router(summary_router)
@@ -610,3 +611,11 @@ app.include_router(websales_router)
 app.include_router(laporan_harian_router)
 app.include_router(master_barang_router)
 app.include_router(wajah_router)
+
+
+@app.on_event("startup")
+async def _mulai_jadwal_sinkron_lpb():
+    # Owner 10 Des 2026 ("kamu buatkan jadwal"): penyegaran status Faktur Pembelian Accurate tiap :00/:30 WITA 07–21 (routers/payments).
+    import asyncio
+    from routers.payments import jadwal_sinkron_lpb
+    app.state.jadwal_sinkron_lpb = asyncio.create_task(jadwal_sinkron_lpb())  # referensi disimpan (tugas tidak lepas dari pengawasan)

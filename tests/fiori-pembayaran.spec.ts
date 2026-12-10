@@ -272,6 +272,36 @@ test("Rekaman tahap 2: LPB dari Accurate = Belum disetor, tidak bisa dipilih; Ko
     await expect(tiles.getByRole("button", { name: /Draf · belum lengkap\s*2/ })).toBeVisible();
 });
 
+test("Pendamping: peringatan invoice kembar bisa ditandai sudah dicek (tersimpan di server) dan hilang selama datanya sama", async ({ page }) => {
+    const KEMBAR = [
+        { ...LENGKAP, record_id: "LPB-V-1", no_lpb: "LPB-V-1", principle: "PRINCIPLE V", invoice_no: "1110001509", nilai_invoice: "283.549.668", nilai_win: 283_548_986 },
+        { ...LENGKAP, record_id: "LPB-V-2", no_lpb: "LPB-V-2", principle: "PRINCIPLE V", invoice_no: "1110001509", nilai_invoice: "283.549.668", nilai_win: 283_548_986 },
+    ];
+    let dicek: Record<string, string> = {};
+    const kirim = await mockFastapi(page, (p, r) => {
+        if (p === "/payments/data") return json(r, { ok: true, data: [...REKAMAN, ...KEMBAR], saran_dicek: dicek });
+        if (p === "/payments/saran/dicek") {
+            const b = r.request().postDataJSON() as { kunci: string; sidik: string };
+            dicek = { [b.kunci]: b.sidik };
+            return json(r, { ok: true });
+        }
+        return "lewat";
+    });
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto("/payments", NAV);
+    const pend = page.locator("main").getByRole("region", { name: "Pendamping rekaman" });
+    const strip = pend.getByText(/Invoice 1110001509 PRINCIPLE V: 2 LPB bernilai WIN sama persis/);
+    await expect(strip).toBeVisible(NAV);
+    await pend.getByRole("button", { name: "Tandai sudah dicek" }).first().click();
+    const dlg = page.getByRole("dialog", { name: "Tandai peringatan ini sudah dicek?" });
+    await dlg.getByLabel("Hasil pemeriksaan (catatan)").fill("Dua pengiriman berbeda, dokumen fisik dicek.");
+    await dlg.getByRole("button", { name: "Tandai sudah dicek" }).click();
+    await expect(page.locator("main").getByText("Peringatan ditandai sudah dicek; muncul lagi bila datanya berubah.")).toBeVisible(NAV);
+    expect(kirim.filter((k) => k.path === "/payments/saran/dicek").map((k) => k.body)).toEqual([{ kunci: "kembar:PRINCIPLE V|1110001509",
+        sidik: "LPB-V-1=283548986/283549668;LPB-V-2=283548986/283549668", catatan: "Dua pengiriman berbeda, dokumen fisik dicek." }]);
+    await expect(strip).toHaveCount(0);
+});
+
 test("Rekaman: unggah LPB = pratinjau dulu (tanpa tulis), lalu simpan; baris baru ditandai", async ({ page }) => {
     let sesudah = false;
     const kirim = await mockFastapi(page, (p, r) => {

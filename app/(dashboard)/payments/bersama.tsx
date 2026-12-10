@@ -160,7 +160,11 @@ export function PeringatanTanggalLampau({ tanggal }: { tanggal: string }) {
  * Aksi tautan = Link; aksi lain diteruskan ke `onAksi` milik layar. Maks 3 terlihat, sisanya di balik "Tampilkan n saran lain".
  * Saran yang ditutup disembunyikan sampai isinya berubah (id + judul).
  */
-export function Pendamping({ saran, onAksi, label = "Pendamping pemeriksaan" }: { saran: Saran[]; onAksi: (a: Aksi) => void; label?: string }) {
+export function Pendamping({ saran, onAksi, label = "Pendamping pemeriksaan", onDicek, alasanDicek }: {
+    saran: Saran[]; onAksi: (a: Aksi) => void; label?: string;
+    /** Saran ber-`dicek` mendapat tombol "Tandai sudah dicek" (tersimpan di server, bukan hanya tutup sementara). */
+    onDicek?: (s: Saran) => void; alasanDicek?: string;
+}) {
     const [tutup, setTutup] = useState<ReadonlySet<string>>(new Set());
     const [semua, setSemua] = useState(false);
     const kunci = (s: Saran) => `${s.id}|${s.judul}`;
@@ -175,6 +179,7 @@ export function Pendamping({ saran, onAksi, label = "Pendamping pemeriksaan" }: 
                     {s.aksi && (s.aksi.jenis === "tautan"
                         ? <Link className="fi-btn fi-btn--tertiary" href={s.aksi.href}>{s.aksi.label}</Link>
                         : <Button variant="tertiary" onClick={() => onAksi(s.aksi!)}>{s.aksi.label}</Button>)}
+                    {s.dicek && onDicek && <Button variant="tertiary" disabled={Boolean(alasanDicek)} disabledReason={alasanDicek} onClick={() => onDicek(s)}>Tandai sudah dicek</Button>}
                 </MessageStrip>
             ))}
             {tampil.length > 3 && <div><Button variant="tertiary" onClick={() => setSemua((v) => !v)} aria-expanded={semua}>{semua ? "Tampilkan lebih sedikit" : `Tampilkan ${tampil.length - 3} saran lain`}</Button></div>}

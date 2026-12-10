@@ -24,12 +24,12 @@ import { useCallback, useMemo, useState, type CSSProperties, type ReactNode } fr
 import { useRouter } from "next/navigation";
 import { BadgeCheck, Download, Lock, Plus, RefreshCw, ShoppingCart, Upload } from "lucide-react";
 import { Button, FooterToolbar, ListItem, MessageStrip, ResponsiveTable, StatusBadge, type Column } from "@/components/fiori/core";
-import { FilterBar, FormField, useLoad, useUnsavedGuard } from "@/components/fiori/interactive";
+import { ConfirmDialog, FilterBar, FormField, useLoad, useUnsavedGuard } from "@/components/fiori/interactive";
 import {
     ISIAN, STATUS_REKAMAN, angka, bisaDiajukan, dalamRentang, galatIsian, hariIniWita, izinPembayaran, kurangLengkap, nilaiAwal, statusRekaman, tanggalTampil, tipeRekaman,
     type Draf, type Isian, type Rekaman as Baris, type SinkronAccurate, type StatusRekaman,
 } from "@/lib/payments-ui";
-import { saranRekaman, type Aksi } from "@/lib/payments-supervisor";
+import { saranRekaman, type Aksi, type Saran } from "@/lib/payments-supervisor";
 import { rupiah } from "@/lib/promo-ui";
 import { KOSONG as NILAI_KOSONG } from "@/lib/tampil";
 import { BELUM_PASTI, Pendamping, RangkaPembayaran, baca, tulis, unduhUrl } from "./bersama";
@@ -50,7 +50,8 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
     const router = useRouter();
     const izin = izinPembayaran(permKeys);
     const [load, muat] = useLoad(useCallback(() => baca("/payments/data", (d) => (Array.isArray(d.data)
-        ? { rows: d.data as Baris[], sinkron: (d.status_accurate && typeof d.status_accurate === "object" ? d.status_accurate : null) as SinkronAccurate | null }
+        ? { rows: d.data as Baris[], sinkron: (d.status_accurate && typeof d.status_accurate === "object" ? d.status_accurate : null) as SinkronAccurate | null,
+            dicek: (d.saran_dicek && typeof d.saran_dicek === "object" ? d.saran_dicek : {}) as Record<string, string> }
         : undefined)), []));
     const rows = useMemo(() => load.data?.rows ?? [], [load.data]);
     const sinkron = load.data?.sinkron ?? null;
@@ -127,7 +128,20 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
     const [dialog, setDialog] = useState<null | "unggah" | "manual" | "keranjang">(null);
     const [rincian, setRincian] = useState<string | null>(null);
 
-    const saran = useMemo(() => (load.status === "siap" ? saranRekaman(rows, pilihan) : []), [load.status, rows, pilihan]);
+    const dicek = load.data?.dicek;
+    const saran = useMemo(() => (load.status === "siap" ? saranRekaman(rows, pilihan, dicek) : []), [load.status, rows, pilihan, dicek]);
+    // Peringatan yang sudah diperiksa admin (mis. invoice kembar yang ternyata bukan ganda): disimpan di server dengan sidik datanya.
+    const [tandai, setTandai] = useState<Saran | null>(null);
+    const [catatanDicek, setCatatanDicek] = useState("");
+    async function simpanDicek() {
+        if (!tandai?.dicek) return;
+        const res = await tulis("/payments/saran/dicek", { ...tandai.dicek, catatan: catatanDicek.trim() });
+        if (!res.ok) throw new Error(res.error);
+        setTandai(null);
+        setCatatanDicek("");
+        setPesan("Peringatan ditandai sudah dicek; muncul lagi bila datanya berubah.");
+        muat();
+    }
     /** 1-klik: sorot/pilih = saringan "Saran" tepat ke baris itu (saringan lain dilepas supaya tidak ada yang tersembunyi). */
     const onAksi = (a: Aksi) => {
         if (a.jenis === "buka") { setRincian(a.id); return; }
@@ -348,7 +362,14 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
                 </p>
             )}
             {segar.hasil && <MessageStrip tone={segar.hasil.tone} title={segar.hasil.judul} onClose={() => setSegar({ jalan: false })}>{segar.hasil.isi}</MessageStrip>}
-            <Pendamping saran={saran} onAksi={onAksi} label="Pendamping rekaman" />
+            <Pendamping saran={saran} onAksi={onAksi} label="Pendamping rekaman" onDicek={(s) => { setCatatanDicek(""); setTandai(s); }} alasanDicek={izin.ubah ?? kunciTulis} />
+            <ConfirmDialog open={tandai !== null} onClose={() => setTandai(null)} tag="Pendamping" title="Tandai peringatan ini sudah dicek?"
+                confirmLabel="Tandai sudah dicek" onConfirm={simpanDicek} confirmDisabled={izin.ubah ?? kunciTulis}
+                facts={tandai ? [["Peringatan", tandai.judul], ["Berlaku", "Sampai rekaman atau nilainya berubah; dicatat atas nama Anda."]] : undefined}>
+                <FormField label="Hasil pemeriksaan (catatan)" help="Mis. sudah dicek dokumen fisik: dua pengiriman berbeda, bukan faktur ganda.">
+                    {(a) => <input {...a} className="fi-input" maxLength={300} value={catatanDicek} onChange={(e) => setCatatanDicek(e.target.value)} />}
+                </FormField>
+            </ConfirmDialog>
             {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
             {ringkasSimpan && <MessageStrip tone={ringkasSimpan.tone} title={ringkasSimpan.judul} onClose={() => setRingkasSimpan(null)}>{ringkasSimpan.isi}</MessageStrip>}
             <FilterBar title="Rekaman" activeCount={chips.length} chips={chips} onReset={hapusSaringan}

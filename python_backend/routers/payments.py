@@ -199,7 +199,8 @@ def payments_data(request: Request):
         # S6-0e: alasan kunci dari server (BL-05/BL-49; failed ambigu = unknown) — UI tidak menebak dari status.
         row["locked_reason"] = payment_lock_reason(r)
         rows.append(row)
-    return ORJSONResponse({"ok": True, "data": rows, "status_accurate": db.get("lpb_status_accurate") or None})
+    return ORJSONResponse({"ok": True, "data": rows, "status_accurate": db.get("lpb_status_accurate") or None,
+                           "saran_dicek": {k: s(v.get("sidik", "")) for k, v in (db.get("saran_dicek") or {}).items() if isinstance(v, dict)}})
 
 @router.get("/payments/export")
 def payments_export(request: Request):
@@ -744,13 +745,19 @@ async def payments_lpb_status_accurate(request: Request):
             return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission payments.edit"})
         if not validate_csrf_request(request, request.headers.get("X-CSRF-Token", "")):
             return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
+    kode, isi = await jalankan_sinkron_lpb(user)
+    return JSONResponse(status_code=kode, content=isi)
+
+
+async def jalankan_sinkron_lpb(user: str) -> Tuple[int, Dict[str, Any]]:
+    """Inti penyegaran (tombol, penjadwal VPS lewat X-Cron-Secret, penjadwal internal jadwal_sinkron_lpb): (status HTTP, isi jawaban)."""
     if _LPB_SINKRON.locked():
-        return JSONResponse(status_code=409, content={"ok": False, "error": "Penyegaran status Accurate sedang berjalan; tunggu sampai selesai."})
+        return 409, {"ok": False, "error": "Penyegaran status Accurate sedang berjalan; tunggu sampai selesai."}
     async with _LPB_SINKRON:
         try:
             data = await asyncio.to_thread(baca_status_faktur, semua=True)
         except StatusAccurateTidakPasti as e:
-            return JSONResponse(status_code=424, content={"ok": False, "error": f"Status Accurate belum bisa disegarkan. {e} Tidak ada yang diubah."})
+            return 424, {"ok": False, "error": f"Status Accurate belum bisa disegarkan. {e} Tidak ada yang diubah."}
         async with _PAYMENTS_DB_LOCK:
             calon = calon_nomor_pembayaran(await asyncio.to_thread(load_payments_db), data["faktur"])
         pembayaran: Dict[str, Any] = {}
@@ -773,8 +780,74 @@ async def payments_lpb_status_accurate(request: Request):
             await asyncio.to_thread(save_payments_db, db)
     append_audit_log(user, "payments_lpb_status_accurate", "lpb", {"faktur": len(data["faktur"]), "ditutup": laporan["ditutup"][:200],
                                                                   "dibuat": dibuat[:300], **ringkas})
-    return JSONResponse({"ok": True, "at": waktu, "faktur": len(data["faktur"]), "ditutup": len(laporan["ditutup"]), "dibuat": len(dibuat),
-                         "contoh_ditutup": laporan["ditutup"][:10], "contoh_dibuat": dibuat[:10], "catatan": catatan, **ringkas})
+    return 200, {"ok": True, "at": waktu, "faktur": len(data["faktur"]), "ditutup": len(laporan["ditutup"]), "dibuat": len(dibuat),
+                 "contoh_ditutup": laporan["ditutup"][:10], "contoh_dibuat": dibuat[:10], "catatan": catatan, **ringkas}
+
+
+def slot_sinkron_berikut(kini: pd.Timestamp) -> pd.Timestamp:
+    """Jadwal penyegaran otomatis (owner 10 Des 2026): tiap :00 dan :30 WITA, 07:00–21:00. `kini` = waktu WITA naif."""
+    t = (kini + pd.Timedelta(minutes=30)).floor("30min")
+    if t.hour < 7:
+        return t.normalize() + pd.Timedelta(hours=7)
+    if t.hour > 21 or (t.hour == 21 and t.minute > 0):
+        return t.normalize() + pd.Timedelta(days=1, hours=7)
+    return t
+
+
+async def jadwal_sinkron_lpb() -> None:
+    """Penjadwal internal (satu proses uvicorn di produksi -> satu putaran): menunggu slot berikut lalu menyegarkan. Galat dicatat, putaran
+    berikut tetap jalan. Mati bila env LPB_SINKRON_OTOMATIS = "0". ponytail: bila backend dijalankan > 1 worker, pindahkan ke cron VPS
+    (/api/cron/sync-lpb-accurate) — _LPB_SINKRON hanya mengunci satu proses."""
+    if s(os.getenv("LPB_SINKRON_OTOMATIS", "1")) == "0":
+        return
+    slot: Optional[pd.Timestamp] = None
+    while True:
+        kini = wita_now()
+        # Slot yang sudah dijalankan diingat: bangun beberapa milidetik lebih awal tidak menjalankan slot yang sama dua kali.
+        target = slot_sinkron_berikut(kini if slot is None or kini > slot else slot)
+        await asyncio.sleep(max(1.0, (target - kini).total_seconds()))
+        slot = target
+        try:
+            kode, isi = await jalankan_sinkron_lpb("penjadwal")
+            if kode not in (200, 409):  # 409 = penyegaran lain (tombol / cron VPS) sedang berjalan: bukan galat
+                append_error_log("jadwal_sinkron_lpb", RuntimeError(s(isi.get("error", ""))), {"status": kode})
+        except Exception as e:  # putaran berikut tetap jalan
+            append_error_log("jadwal_sinkron_lpb", e, {})
+
+
+@router.post("/payments/saran/dicek")
+async def payments_saran_dicek(request: Request):
+    """Pendamping Rekaman (owner 10 Des 2026): peringatan yang sudah dicek admin (mis. invoice kembar yang ternyata bukan ganda) disimpan
+    dengan sidik datanya; tidak tampil lagi sampai datanya berubah (sidik beda). {kunci, sidik, catatan?} atau {kunci, batal: true}."""
+    user = get_current_user(request)
+    if not user:
+        return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
+    if not user_has_permission(user, "payments", "update"):
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission payments.update"})
+    if not validate_csrf_request(request, request.headers.get("X-CSRF-Token", "")):
+        return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    kunci = s((payload or {}).get("kunci", ""))
+    sidik = s((payload or {}).get("sidik", ""))
+    catatan = s((payload or {}).get("catatan", ""))[:300]
+    batal = (payload or {}).get("batal") is True
+    if not kunci or len(kunci) > 300 or (not batal and (not sidik or len(sidik) > 4000)):
+        return JSONResponse(status_code=400, content={"ok": False, "error": "kunci (≤ 300) dan sidik (≤ 4000) wajib diisi."})
+    if not (kunci.startswith("kembar:") or kunci == "tidak-ada"):  # hanya peringatan yang memang boleh ditandai (lib/payments-supervisor)
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Peringatan ini tidak bisa ditandai sudah dicek."})
+    async with _PAYMENTS_DB_LOCK:
+        db = await asyncio.to_thread(load_payments_db)
+        dicek = db.setdefault("saran_dicek", {})
+        if batal:
+            dicek.pop(kunci, None)
+        else:
+            dicek[kunci] = {"sidik": sidik, "by": user, "at": _waktu_wita(), "catatan": catatan}
+        await asyncio.to_thread(save_payments_db, db)
+    append_audit_log(user, "payments_saran_dicek", "saran", {"kunci": kunci, "batal": batal, "catatan": catatan})
+    return JSONResponse({"ok": True})
 
 
 @router.get("/payments/lpb/rincian-accurate")
