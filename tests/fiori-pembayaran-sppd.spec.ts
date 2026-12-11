@@ -317,21 +317,21 @@ test("Pengajuan: Buat ulang Word SPPD — berkas hilang, nomor sama, perubahan m
 
 const SIAP = { tipe_pengajuan: "LPB", tgl_setor: "2026-11-02", tgl_invoice: "2026-11-01", status_pembayaran: "", locked_reason: "", nilai_invoice: "10.000.000", nilai_win: 10_000_000 };
 const REKAMAN_P = [
-    { ...SIAP, record_id: "LPB-A-1", no_lpb: "LPB-A-1", principle: "PRINCIPLE A", invoice_no: "INV-A-1", jt_invoice: "2026-12-01" },
-    { ...SIAP, record_id: "LPB-A-2", no_lpb: "LPB-A-2", principle: "PRINCIPLE A", invoice_no: "INV-A-2", jt_invoice: "2026-12-01", nilai_win: 9_250_000 },
-    { ...SIAP, record_id: "LPB-A-3", no_lpb: "LPB-A-3", principle: "PRINCIPLE A", invoice_no: "INV-A-3", jt_invoice: "2026-12-01" },
-    { ...SIAP, record_id: "LPB-B-1", no_lpb: "LPB-B-1", principle: "PRINCIPLE B", invoice_no: "INV-B-1", jt_invoice: "2026-12-20" },
-    { ...SIAP, record_id: "LPB-B-2", no_lpb: "LPB-B-2", principle: "PRINCIPLE B", invoice_no: "", jt_invoice: "2026-12-20" },
+    { ...SIAP, record_id: "LPB-A-1", no_lpb: "LPB-A-1", principle: "PRINCIPLE A", invoice_no: "INV-A-1", jt_invoice: "2026-11-20", tgl_pembayaran: "2026-12-01" },
+    { ...SIAP, record_id: "LPB-A-2", no_lpb: "LPB-A-2", principle: "PRINCIPLE A", invoice_no: "INV-A-2", jt_invoice: "2026-11-25", tgl_pembayaran: "2026-12-01", nilai_win: 9_250_000 },
+    { ...SIAP, record_id: "LPB-A-3", no_lpb: "LPB-A-3", principle: "PRINCIPLE A", invoice_no: "INV-A-3", jt_invoice: "2026-12-01", tgl_pembayaran: "2026-12-01" },
+    { ...SIAP, record_id: "LPB-B-1", no_lpb: "LPB-B-1", principle: "PRINCIPLE B", invoice_no: "INV-B-1", jt_invoice: "2026-12-20", tgl_pembayaran: "2026-12-20" },
+    { ...SIAP, record_id: "LPB-B-2", no_lpb: "LPB-B-2", principle: "PRINCIPLE B", invoice_no: "", jt_invoice: "2026-12-20", tgl_pembayaran: "2026-12-20" },
 ];
 
-test("Rekaman: pendamping — 1-klik pilih kelompok principal + JT, sorot selisih WIN, lengkapi rekaman kurang 1 isian", async ({ page }) => {
+test("Rekaman: pendamping — 1-klik pilih kelompok principal + tanggal bayar pabrik, sorot selisih WIN, lengkapi rekaman kurang 1 isian", async ({ page }) => {
     await mock(page, (p, r) => (p === "/payments/data" ? json(r, { ok: true, data: REKAMAN_P }) : "lewat"));
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/payments", NAV);
     const main = page.locator("main");
     const pendamping = main.getByRole("region", { name: "Pendamping rekaman" });
     await expect(pendamping.getByText("1 rekaman siap punya selisih WIN ≥ Rp 1.000.")).toBeVisible(NAV);
-    await expect(pendamping.getByText("3 rekaman PRINCIPLE A jatuh tempo 01/12/2026 siap diajukan bersama.")).toBeVisible();
+    await expect(pendamping.getByText("3 rekaman PRINCIPLE A tanggal bayar pabrik 01/12/2026 siap diajukan bersama.")).toBeVisible();
     await page.screenshot({ path: "test-results/sppd-rekaman-pendamping.png", fullPage: true });
 
     await pendamping.getByRole("button", { name: "Pilih kelompok ini" }).click();
@@ -339,7 +339,7 @@ test("Rekaman: pendamping — 1-klik pilih kelompok principal + JT, sorot selisi
     await expect(main.getByText("3 dipilih")).toBeVisible();
     await expect(main.getByRole("table", { name: "Rekaman" }).getByText("LPB-B-1")).toHaveCount(0);
     await expect(main.getByRole("button", { name: "Buat keranjang…" })).toBeEnabled();
-    await expect(pendamping.getByText("3 rekaman PRINCIPLE A jatuh tempo", { exact: false })).toHaveCount(0); // sudah terpilih utuh
+    await expect(pendamping.getByText("3 rekaman PRINCIPLE A tanggal bayar pabrik", { exact: false })).toHaveCount(0); // sudah terpilih utuh
 
     await pendamping.getByRole("button", { name: "Tampilkan yang berselisih" }).click();
     await expect(main.getByText("Saran pendamping: 1 rekaman")).toBeVisible();
