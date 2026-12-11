@@ -124,8 +124,12 @@ jobs:
             NEXT_PUBLIC_ACCURATE_CLIENT_ID=${{ secrets.NEXT_PUBLIC_ACCURATE_CLIENT_ID }}
             NEXT_PUBLIC_ACCURATE_REDIRECT_URI=${{ secrets.NEXT_PUBLIC_ACCURATE_REDIRECT_URI }}
             BETTER_AUTH_URL=${{ secrets.BETTER_AUTH_URL }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+            GIT_SHA=${{ github.sha }}
+          # `scope` PER IMAGE: tanpa itu kedua build berbagi satu cache GHA dan saling menimpa, sehingga
+          # apt/pip backend dibangun ulang tiap commit -> digest layer berubah -> VPS menarik ulang ~470 MB
+          # dari GHCR setiap deploy (11 Des 2026: penarikan itu yang macet melewati batas 600 dtk Coolify).
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
 
       - name: Build and push Backend image
         uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
@@ -136,18 +140,17 @@ jobs:
           tags: |
             ${{ env.BACKEND_IMAGE }}:${{ github.sha }}
             ${{ env.BACKEND_IMAGE }}:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
 
-      - name: Trigger Coolify redeploy
+      # Webhook Coolify membalas "started" SEBELUM kerja sebenarnya selesai, dan job Coolify (`CoolifyTask`, batas
+      # 600 dtk) bisa mati diam-diam. Jadi langkah ini memicu deploy lalu MENUNGGU sampai /api/version produksi
+      # menampilkan SHA commit ini; bila macet ia memicu ulang sekali, lalu gagal keras (CI merah) bila tetap tidak berganti.
+      - name: Trigger Coolify redeploy and wait until this commit is live
+        timeout-minutes: 35
         env:
           COOLIFY_WEBHOOK_URL: ${{ secrets.COOLIFY_WEBHOOK_URL }}
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
-        run: |
-          curl --silent --fail --show-error \
-            --connect-timeout 10 \
-            --max-time 30 \
-            --request POST \
-            --url "$COOLIFY_WEBHOOK_URL" \
-            --header "Authorization: Bearer $COOLIFY_TOKEN" \
-            --header "Content-Type: application/json"
+          DEPLOY_URL: ${{ secrets.NEXT_PUBLIC_APP_URL }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: node scripts/wait-for-deploy.mjs
