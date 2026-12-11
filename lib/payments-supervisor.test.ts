@@ -1,5 +1,5 @@
 /*
- * Tujuan: Self-check pendamping Pembayaran & SPPD: kelompok principal+JT ditawarkan (bukan yang sudah terpilih), kurang 1 isian,
+ * Tujuan: Self-check pendamping Pembayaran & SPPD: kelompok principal+tanggal bayar pabrik ditawarkan (bukan yang sudah terpilih), kurang 1 isian,
  *         selisih WIN (tanpa WIN = bukan selisih), invoice kembar (teks bukan nomor & invoice dipecah = diam; WIN sama/total/jauh = sebab), keranjang (tanggal lampau → hari ini, potongan 0 padahal selisih
  *         negatif, TRF tanpa rekening = blokir, DF/VA), Format SPPD (unmatched = blokir), surat A4 (tanggal Indonesia, jatuh tempo
  *         huruf besar dijepit akhir bulan) dan perkiraan halaman = hasil Word 16 (1/3 penerima = 1 lembar, 15 @7 = 4 lembar).
@@ -11,13 +11,15 @@ import { perkiraanHalaman, saranFormatSppd, saranKeranjang, saranRekaman, suratS
 import type { Rekaman } from "@/lib/payments-ui";
 
 const R = (id: string, p: Partial<Rekaman> = {}): Rekaman => ({
-    record_id: id, tipe_pengajuan: "LPB", no_lpb: id, tgl_setor: "2026-11-02", principle: "PT A", tgl_invoice: "2026-11-01", jt_invoice: "2026-12-01",
+    record_id: id, tipe_pengajuan: "LPB", no_lpb: id, tgl_setor: "2026-11-02", principle: "PT A", tgl_invoice: "2026-11-01", jt_invoice: "2026-12-01", tgl_pembayaran: "2026-12-01",
     invoice_no: `INV-${id}`, nilai_invoice: "1.000.000", locked_reason: "", ...p,
 });
 
-test("Rekaman: kelompok principal+JT, kurang 1 isian, selisih WIN, invoice kembar; urut blokir → periksa → cepat", () => {
+test("Rekaman: kelompok principal+tanggal bayar pabrik, kurang 1 isian, selisih WIN, invoice kembar; urut blokir → periksa → cepat", () => {
     const rows = [
-        R("L1"), R("L2"), R("L3", { jt_invoice: "2026-12-15" }),
+        R("L1"), R("L2"), R("L3", { tgl_pembayaran: "2026-12-15" }),
+        R("L8", { jt_invoice: "2026-12-15" }), // JT invoice beda tidak memecah kelompok; yang menentukan tanggal bayar pabrik
+        R("L9", { tgl_pembayaran: "" }), // tanpa tanggal bayar pabrik: tidak ikut kelompok
         R("L4", { invoice_no: "" }), // kurang 1: No. invoice
         R("L5", { nilai_win: 900_000 }), // selisih −100.000
         R("L6", { nilai_win: 0 }), // WIN belum ada: bukan selisih
@@ -28,13 +30,13 @@ test("Rekaman: kelompok principal+JT, kurang 1 isian, selisih WIN, invoice kemba
     assert.deepEqual(ids.slice(0, 2).sort(), ["kembar:PT A|INV-L1", "selisih"]);
     const kelompok = s.find((x) => x.id === "kelompok:PT A|2026-12-01");
     assert.ok(kelompok?.aksi?.jenis === "pilih");
-    assert.deepEqual(kelompok.aksi.jenis === "pilih" && kelompok.aksi.ids.sort(), ["L1", "L2", "L5", "L6", "L7"]);
+    assert.deepEqual(kelompok.aksi.jenis === "pilih" && kelompok.aksi.ids.sort(), ["L1", "L2", "L5", "L6", "L7", "L8"]);
     const selisih = s.find((x) => x.id === "selisih");
     assert.deepEqual(selisih?.aksi?.jenis === "sorot" && selisih.aksi.ids, ["L5"]);
     assert.match(s.find((x) => x.id === "hampir")!.isi, /L4 \(No\. invoice\)/);
     assert.equal(s.find((x) => x.id === "hampir")!.aksi?.jenis, "buka");
     // Kelompok yang sudah terpilih utuh tidak ditawarkan lagi.
-    assert.equal(saranRekaman(rows, new Set(["L1", "L2", "L5", "L6", "L7"])).some((x) => x.id === "kelompok:PT A|2026-12-01"), false);
+    assert.equal(saranRekaman(rows, new Set(["L1", "L2", "L5", "L6", "L7", "L8"])).some((x) => x.id === "kelompok:PT A|2026-12-01"), false);
     // Terkunci/diajukan tidak ikut kelompok; kembar yang semuanya sudah ditransfer tidak diributkan.
     assert.equal(saranRekaman([R("A", { status_pembayaran: "Sudah Transfer" }), R("B", { status_pembayaran: "Sudah Transfer", invoice_no: "INV-A" })]).length, 0);
 });

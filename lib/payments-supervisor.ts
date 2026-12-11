@@ -112,7 +112,7 @@ function saranKembarIsi(k: string, rs: Rekaman[]): Saran | null {
 
 // ── Rekaman pembayaran ──
 /**
- * Saran di layar Rekaman: kelompok principal + jatuh tempo yang siap (1-klik pilih), rekaman yang hanya kurang 1 isian, selisih WIN
+ * Saran di layar Rekaman: kelompok principal + tanggal bayar pabrik yang siap (1-klik pilih), rekaman yang hanya kurang 1 isian, selisih WIN
  * signifikan sebelum masuk keranjang, invoice kembar, dan LPB terbuka yang fakturnya tidak ada di Accurate. `dipilih` = pilihan layar
  * (kelompok yang sudah terpilih utuh tidak ditawarkan); `dicek` = kunci -> sidik yang sudah ditandai dicek (GET /payments/data).
  */
@@ -157,11 +157,13 @@ export function saranRekaman(rows: Rekaman[], dipilih: ReadonlySet<string> = new
             : { jenis: "sorot", ids: hampir.map((r) => r.record_id), label: `Tampilkan ${hampir.length} rekaman` },
     });
 
+    // Kelompok = principal + TANGGAL BAYAR PABRIK (tgl_pembayaran; owner 11 Des 2026), bukan jatuh tempo invoice: yang diajukan bersama adalah
+    // yang dibayar pabrik di hari yang sama. Rekaman tanpa tanggal bayar pabrik tidak ditawarkan (tidak ditebak dari jatuh tempo invoice).
     const kelompok = new Map<string, Rekaman[]>();
     for (const r of siap) {
-        const jt = keYmd(r.jt_invoice);
-        if (!t(r.principle) || !jt) continue;
-        const k = `${t(r.principle)}|${jt}`;
+        const bayar = keYmd(r.tgl_pembayaran);
+        if (!t(r.principle) || !bayar) continue;
+        const k = `${t(r.principle)}|${bayar}`;
         kelompok.set(k, [...(kelompok.get(k) ?? []), r]);
     }
     const total = (rs: Rekaman[]) => rs.reduce((a, r) => a + (angka(r.nilai_invoice) || 0), 0);
@@ -170,8 +172,8 @@ export function saranRekaman(rows: Rekaman[], dipilih: ReadonlySet<string> = new
         .sort((a, b) => b.length - a.length || total(b) - total(a))
         .slice(0, 2)
         .forEach((rs) => out.push({
-            id: `kelompok:${t(rs[0].principle)}|${keYmd(rs[0].jt_invoice)}`, tingkat: "cepat",
-            judul: `${rs.length} rekaman ${t(rs[0].principle)} jatuh tempo ${tanggalTampil(rs[0].jt_invoice)} siap diajukan bersama.`,
+            id: `kelompok:${t(rs[0].principle)}|${keYmd(rs[0].tgl_pembayaran)}`, tingkat: "cepat",
+            judul: `${rs.length} rekaman ${t(rs[0].principle)} tanggal bayar pabrik ${tanggalTampil(rs[0].tgl_pembayaran)} siap diajukan bersama.`,
             isi: `${rp(total(rs))} · ${[...new Set(rs.map(tipeRekaman))].join("/")}. Satu keranjang = satu rute (satu SPPD bila Bank Panin).`,
             aksi: { jenis: "pilih", ids: rs.map((r) => r.record_id), label: "Pilih kelompok ini" },
         }));
