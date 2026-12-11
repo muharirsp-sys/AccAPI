@@ -42,7 +42,7 @@ async function mockFk(page: Page, k: K) {
         if (p === "my-scope") return route.fulfill(json(SCOPE));
         if (p === "reasons") return route.fulfill(json({ rows: [{ id: "R01", reasonCode: "R01", label: "Stok masih cukup", category: "stok" },
             { id: "R15", reasonCode: "R15", label: "Toko tutup", category: "kunjungan" }] }));
-        if (p === "nota") return route.fulfill(json({ ok: true, nota: k.nota }));
+        if (p === "nota") return route.fulfill(json({ ok: true, nota: k.nota, diForm: [11] }));
         if (p === "checkin") { k.checkin = true; return route.fulfill(json({ success: true, id: "a1", diajukanKeIt: false, wajah: k.wajah ?? { status: "cocok", skor: 0.8 } })); }
         if (p === "ao-control" && req.method() === "POST") { k.status = String(req.postDataJSON().status); return route.fulfill(json({ success: true, id: "a1" })); }
         if (p === "visit") {
@@ -105,7 +105,7 @@ test("Nota belum lunas tampil; tidak order + tidak tertagih wajib dicatat; langs
     expect(postKe(tulis, "/merchandising")).toHaveLength(0);
 });
 
-test("Tertagih wajib bernominal; toko tutup bernota otomatis tidak tertagih; toko tanpa nota tidak ditanya", async ({ page }) => {
+test("Tertagih per nota: centang + nominal + cara bayar + foto wajib; toko tutup bernota otomatis tidak tertagih; toko tanpa nota tidak ditanya", async ({ page }) => {
     const k: K = { status: "not_visited", checkin: true, nota: NOTA };
     const tulis = await mockFk(page, k);
     await page.goto(URL_KUNJUNGAN, NAV);
@@ -114,9 +114,22 @@ test("Tertagih wajib bernominal; toko tutup bernota otomatis tidak tertagih; tok
     await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
     await main.getByLabel("Alasan tidak order").selectOption("R01");
     await main.getByRole("radiogroup", { name: "Hasil tagih nota" }).getByText("Tertagih", { exact: true }).click();
-    await expect(page.getByText("Isi nominal tertagih").first()).toBeVisible();
-    await main.getByLabel("Nominal tertagih (Rp)").fill("750.000");
-    await expect(main.getByLabel("Nominal tertagih (Rp)")).toHaveValue("750000");
+    // Owner 11 Des 2026: per nota (awal = sisa), nota di Form Tagihan bertanda, satu cara bayar, foto bukti wajib semua cara.
+    await expect(page.getByText("Centang nota yang dibayar").first()).toBeVisible();
+    await main.getByLabel("Nota INV/2610/KN0001 dibayar").check();
+    await expect(main.getByText("Di form tagihan").filter({ visible: true })).toHaveCount(1);
+    const nominal = main.getByLabel(/Nominal dibayar INV\/2610\/KN0001/);
+    await expect(nominal).toHaveValue("1500000");
+    await nominal.fill("750.000");
+    await expect(nominal).toHaveValue("750000");
+    await expect(page.getByText("Pilih cara bayar").first()).toBeVisible();
+    await main.getByRole("radiogroup", { name: "Cara bayar" }).getByText("Tunai", { exact: true }).click();
+    await expect(main.getByRole("button", { name: "Simpan & lanjut" })).toHaveAttribute("aria-disabled", "true");
+    await main.getByRole("button", { name: "Ambil foto bukti bayar" }).click();
+    const kamera = page.getByRole("dialog", { name: "Foto Bukti Kunjungan" });
+    await kamera.locator('input[type="file"]').setInputFiles({ name: "kwitansi.png", mimeType: "image/png", buffer: PNG });
+    await kamera.getByRole("button", { name: /Gunakan/ }).click();
+    await expect(main.getByRole("button", { name: "Ganti foto" })).toBeVisible(NAV);
     // Toko tutup: pertanyaan tagih diganti catatan otomatis.
     await main.getByLabel("Alasan tidak order").selectOption("R15");
     await expect(main.getByRole("radiogroup", { name: "Hasil tagih nota" })).toHaveCount(0);
@@ -124,7 +137,8 @@ test("Tertagih wajib bernominal; toko tutup bernota otomatis tidak tertagih; tok
     await main.getByLabel("Alasan tidak order").selectOption("R01");
     await main.getByRole("button", { name: "Simpan & lanjut" }).click();
     await expect(main.getByText("Langkah 4 dari 4 · Check-out")).toBeVisible(NAV);
-    expect(postKe(tulis, "/ao-control")[0].tagihan).toEqual({ status: "tertagih", nominal: 750_000, catatan: null });
+    expect(postKe(tulis, "/ao-control")[0].tagihan).toEqual({ status: "tertagih", nominal: 750_000, nota: [{ fakturId: 11, nominal: 750_000, nomor: "INV/2610/KN0001" }],
+        cara: "tunai", fotoUrl: "/api/uploads/form-kontrol/selfie.jpg", giroNomor: null, giroJatuhTempo: null, catatan: null });
 
     // Toko tanpa nota: tidak ada pertanyaan tagih, payload tanpa kunci tagihan.
     const k2: K = { status: "not_visited", checkin: true, nota: TANPA_NOTA };

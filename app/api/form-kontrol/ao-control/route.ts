@@ -3,8 +3,11 @@ import { tolakOrderNoo } from "@/lib/form-kontrol/noo";
 import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { getTodayRoute, upsertAoControl, getAoForDate, writeKontrolAudit, resolveScope, canAccessSales, getReasons, validateNoOrderReason, galatTanggalSalesman } from "@/lib/form-kontrol";
-import { periksaTagihan } from "@/lib/form-kontrol/nota";
-import { ringkasNotaRute } from "@/lib/form-kontrol/nota-db";
+import { cocokNotaToko, periksaTagihan } from "@/lib/form-kontrol/nota";
+import { bacaNotaToko, pastikanFormTagihan, ringkasNotaRute, tagihanHariIni, tertagihLainHari } from "@/lib/form-kontrol/nota-db";
+import { UPLOAD_DIR } from "@/lib/form-kontrol/uploads";
+import { access } from "node:fs/promises";
+import path from "node:path";
 import type { AoStatus } from "@/lib/form-kontrol";
 import { jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
@@ -44,7 +47,10 @@ export async function GET(req: Request) {
             return NextResponse.json({ rows, summary });
         }
 
-        const rute = await getTodayRoute(salesCode, principle, dateStr);
+        // Form Tagihan (owner 11 Des 2026): disusun otomatis saat pertama dibuka hari itu; gagal menyusun tidak menahan rute.
+        if (dateStr === witaToday()) await pastikanFormTagihan(dateStr, { perlu: salesCode }).catch((e) => console.error("[form-tagihan] gagal menyusun", e));
+        const [rute, tagihan] = await Promise.all([getTodayRoute(salesCode, principle, dateStr),
+            tagihanHariIni(salesCode, principle, dateStr).catch(() => null)]);
         // Nota belum lunas per toko (owner 16 Nov 2026): ringkasan dari cache (satu kueri); kunjungan membaca Accurate langsung. null = tidak tampil.
         const nota = await ringkasNotaRute(rute.map((r) => r.custCode), principle, witaToday());
         const route = rute.map((r) => ({ ...r, nota: nota(r.custCode) }));
@@ -55,7 +61,7 @@ export async function GET(req: Request) {
             else if (r.aoStatus === "not_order") summary.notOrder++;
             else if (r.aoStatus === "priority") summary.priority++;
         }
-        return NextResponse.json({ rows: route, summary, date: dateStr });
+        return NextResponse.json({ rows: route, summary, date: dateStr, tagihan });
     } catch {
         return NextResponse.json({ error: "Internal server error" }, { status: 500 });
     }
@@ -87,6 +93,23 @@ export async function POST(req: Request) {
 
         const reasonCode = typeof noOrderReasonCode === "string" && noOrderReasonCode.trim() ? noOrderReasonCode.trim() : null;
         const existing = (await getAoForDate(salesCode, principle, date)).find((r) => r.custCode === custCode);
+        // Tagih per nota (owner 11 Des 2026): nota yang dibayar harus nota belum lunas toko ini menurut server (Accurate langsung, cadangan cache).
+        if (tagih.tagihan?.status === "tertagih") {
+            let milik: Awaited<ReturnType<typeof bacaNotaToko>>;
+            try { milik = await bacaNotaToko(custCode, principle, witaToday()); } catch {
+                return jawabGalat({ status: 503, kode: "NOTA_TIDAK_TERBACA", error: "Nota toko tidak terbaca dari Accurate maupun data sinkron. Coba lagi sebentar." });
+            }
+            const tersimpan = existing?.tagihNota ?? [];
+            const salah = milik ? cocokNotaToko(tagih.tagihan.nota, milik.nota, tersimpan, await tertagihLainHari({ salesCode, custCode, principle, date }))
+                : "Toko ini tidak punya pelanggan di cabang principal ini.";
+            if (salah) return jawabGalat({ status: 409, kode: "NOTA_TIDAK_COCOK", error: salah });
+            // Nomor nota disimpan dari bacaan server (Accurate/cache) atau yang sudah tersimpan, bukan teks kiriman layar.
+            for (const x of tagih.tagihan.nota) x.nomor = milik?.nota.find((n) => n.id === x.fakturId)?.nomor ?? tersimpan.find((n) => n.fakturId === x.fakturId)?.nomor ?? x.nomor;
+            // Foto bukti wajib (owner 11 Des 2026): berkasnya harus benar-benar ada di folder unggahan Form Kontrol, bukan sekadar nama berbentuk sah.
+            if (!(await access(path.join(UPLOAD_DIR, path.basename(tagih.tagihan.fotoUrl))).then(() => true, () => false))) {
+                return jawabGalat({ status: 400, kode: "FOTO_TIDAK_ADA", error: "Foto bukti bayar tidak ditemukan di server. Ambil ulang foto." });
+            }
+        }
         const reasonError = validateNoOrderReason(status, reasonCode, (await getReasons()).map((r) => r.reasonCode), existing);
         if (reasonError) return NextResponse.json({ error: reasonError }, { status: 400 });
         // FK-MSM3: hanya toko di rute tanggal itu (JKS atau luar rute belum batal) → selain itu 409 berkode, tanpa baris AO yatim.

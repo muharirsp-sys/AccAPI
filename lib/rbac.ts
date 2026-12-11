@@ -388,6 +388,8 @@ export const SESI_ACCURATE_KEYS = ["api_wrapper.view", "order.edit", "pelunasan.
  * kelak perlu dipisah, tambah kunci baru di registry + preset grup.
  */
 export const IZIN_TAGIHAN_KUNJUNGAN = ["pelunasan.kirim", "kasir.view", "form_kontrol.manage"] as const;
+/** Mengubah Form Tagihan (owner 11 Des 2026: buang/tambah nota, nota kembali): Admin Incaso + Manager/Admin Sales; Kasir hanya melihat. */
+export const IZIN_UBAH_FORM_TAGIHAN = ["pelunasan.kirim", "form_kontrol.manage"] as const;
 
 /** `anyOf` = kunci alternatif: halaman terbuka bila `module.action` ATAU salah satu kunci ini dipegang. */
 export const pagePermissions: Array<{ prefix: string; module: AppModule; action: PermissionAction; anyOf?: readonly string[] }> = [

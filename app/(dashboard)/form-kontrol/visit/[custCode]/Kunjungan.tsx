@@ -38,7 +38,7 @@ import {
 import { FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { MERCHANDISING_AKTIF, TOKO_TUTUP_CODE, labelAlasanTagih } from "@/lib/form-kontrol/constants";
-import { tagihanTokoTutup, type Tagihan } from "@/lib/form-kontrol/nota";
+import { tagihanTokoTutup, type CaraBayar, type Nota, type NotaDibayar, type Tagihan } from "@/lib/form-kontrol/nota";
 import { rupiah } from "@/lib/promo-ui";
 import type { GeoCoords } from "@/lib/form-kontrol/location";
 import { nomorDariRef, type LimitToko } from "@/lib/form-kontrol/order-kunjungan";
@@ -50,7 +50,7 @@ import { alasanIzinFk, hariIniWita, rentangWita } from "../../shared";
 import FotoBukti from "./FotoBukti";
 import { ItemSuperBlok, ambilSaran, isianTawaran, jawabanAwal, jumlahBelum, ringkasItemSuper, ubahJawabanDi, type ItemSuperInfo, type Jawaban } from "./ItemSuper";
 import { L, LANGKAH, TeksLimit, bacaLimit, urlOrderKunjungan } from "./langkah";
-import { IsianTagihan, PanelNota, kurangTagih, tagihanDariIsian, useNota, type IsiTagih } from "./Nota";
+import { ISI_TAGIH_KOSONG, IsianTagihan, PanelNota, kunciTagihan, kurangTagih, tagihanDariIsian, useNota, type IsiTagih } from "./Nota";
 
 interface StoreInfo {
     id: string; salesCode: string; salesName: string;
@@ -77,6 +77,12 @@ interface AoInfo {
     tagihNominal?: number | string | null;
     tagihAlasan?: string | null;
     tagihCatatan?: string | null;
+    /** Tagih per nota (0047). */
+    tagihNota?: NotaDibayar[] | null;
+    tagihCara?: CaraBayar | null;
+    tagihFotoUrl?: string | null;
+    tagihGiroNomor?: string | null;
+    tagihGiroJatuhTempo?: string | null;
 }
 
 /** Hasil validasi wajah check-in dari server (POST check-in). */
@@ -88,12 +94,16 @@ const PESAN_WAJAH: Record<string, { tone: "pos" | "warn" | "info"; judul: string
     acuan_baru: { tone: "info", judul: "Selfie ini menjadi foto acuan wajah Anda.", isi: "Check-in berikutnya dicocokkan dengan foto ini." },
 };
 const isiTagihAwal = (ao: AoInfo | null): IsiTagih => ({
-    status: ao?.tagihStatus ?? null, nominal: ao?.tagihNominal != null ? String(Math.round(Number(ao.tagihNominal))) : "",
+    ...ISI_TAGIH_KOSONG, status: ao?.tagihStatus ?? null,
+    pilih: Object.fromEntries((ao?.tagihNota ?? []).map((x) => [x.fakturId, String(Math.round(Number(x.nominal)))])),
+    cara: ao?.tagihCara ?? "", fotoUrl: ao?.tagihFotoUrl ?? null, giroNomor: ao?.tagihGiroNomor ?? "", giroJatuhTempo: ao?.tagihGiroJatuhTempo ?? "",
     alasan: ao?.tagihAlasan && ao.tagihAlasan !== "TOKO_TUTUP" ? ao.tagihAlasan : "", catatan: ao?.tagihCatatan ?? "",
 });
-const samaTagihan = (a: Tagihan | null | undefined, b: Tagihan | null | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const samaTagihan = (a: Tagihan | null | undefined, b: Tagihan | null | undefined) => kunciTagihan(a) === kunciTagihan(b);
+/** Tagihan tersimpan (bentuk kirim) untuk dibandingkan dengan isian; baris tertagih lama tanpa rincian nota = selalu dianggap berubah. */
 const tagihanTersimpan = (ao: AoInfo | null): Tagihan | null => ao?.tagihStatus === "tertagih"
-    ? { status: "tertagih", nominal: Number(ao.tagihNominal), catatan: ao.tagihCatatan ?? null }
+    ? { status: "tertagih", nominal: Number(ao.tagihNominal), nota: ao.tagihNota ?? [], cara: ao.tagihCara ?? "tunai", fotoUrl: ao.tagihFotoUrl ?? "",
+        giroNomor: ao.tagihGiroNomor ?? null, giroJatuhTempo: ao.tagihGiroJatuhTempo ?? null, catatan: ao.tagihCatatan ?? null }
     : ao?.tagihStatus === "tidak_tertagih" ? { status: "tidak_tertagih", alasan: ao.tagihAlasan ?? "", catatan: ao.tagihCatatan ?? null } : null;
 const teksTagihan = (t: Tagihan | null) => !t ? KOSONG : t.status === "tertagih" ? `Tertagih ${rupiah(t.nominal)}` : `Tidak tertagih · ${labelAlasanTagih(t.alasan)}`;
 interface MerchInfo {
@@ -291,6 +301,12 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const tersimpanStatus = { status: (ao?.status && ao.status !== "not_visited") ? awalDari(ao.status) : null, code: ao?.noOrderReasonCode ?? "", note: ao?.noOrderNote ?? "" };
     // Tagihan: ditanya bila toko bernota (Accurate langsung), nota tak terbaca (boleh dilewati), atau sudah pernah dicatat. NOO tanpa nota.
     const notaAda = nota.status === "siap" && (nota.nota?.ringkas.jumlah ?? 0) > 0;
+    // Nota yang SUDAH dicatat dibayar pada kunjungan ini tetap bisa dipilih walau kini lunas di Accurate (Incaso sudah menginput): nomornya dari
+    // simpanan, sisa 0 — supaya kunjungan tersimpan tidak buntu di langkah Status (server menerima nota tersimpan dengan nominal sama).
+    const belumLunas = nota.status === "siap" ? nota.nota?.nota ?? [] : [];
+    const daftarNota: Nota[] = [...belumLunas, ...(ao?.tagihNota ?? []).filter((x) => !belumLunas.some((n) => n.id === Number(x.fakturId)))
+        .map((x) => ({ id: Number(x.fakturId), nomor: x.nomor, tanggal: "", jatuhTempo: null, nilai: Number(x.nominal), tertagih: Number(x.nominal), sisa: 0,
+            umur: 0, lewatTempo: null }))];
     const tanyaTagih = !noo && (notaAda || nota.status === "galat" || Boolean(ao?.tagihStatus));
     const tutupPilih = orderStatus === "not_order" && reasonCode === TOKO_TUTUP_CODE;
     const wajibTagih = notaAda && !tutupPilih;
@@ -298,7 +314,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     // Toko tutup otomatis hanya bila notanya diketahui ada (nota tak terbaca + tutup = tidak dicatat, bukan "tidak tertagih" karangan).
     const tutupBernota = tutupPilih && (notaAda || Boolean(ao?.tagihStatus));
     const tagihanKirim: Tagihan | null | undefined = !tanyaTagih ? undefined
-        : tutupPilih ? (tutupBernota ? tagihanTokoTutup(TOKO_TUTUP_CODE) : undefined) : (tagihanDariIsian(isiTagih) ?? undefined);
+        : tutupPilih ? (tutupBernota ? tagihanTokoTutup(TOKO_TUTUP_CODE) : undefined) : (tagihanDariIsian(isiTagih, daftarNota) ?? undefined);
     const drafTagih = tagihanKirim !== undefined && !samaTagihan(tagihanKirim, tagihanTersimpan(ao));
     const drafStatus = orderStatus !== tersimpanStatus.status || drafTagih
         || (orderStatus === "not_order" && (reasonCode !== tersimpanStatus.code || reasonNote !== tersimpanStatus.note));
@@ -350,12 +366,13 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                 status: orderStatus,
                 noOrderReasonCode: orderStatus === "not_order" ? reasonCode : null,
                 noOrderNote: orderStatus === "not_order" ? reasonNote : null,
-                ...(tagihanKirim !== undefined ? {
-                    tagihStatus: tagihanKirim?.status ?? null,
-                    tagihNominal: tagihanKirim?.status === "tertagih" ? tagihanKirim.nominal : null,
-                    tagihAlasan: tagihanKirim?.status === "tidak_tertagih" ? tagihanKirim.alasan : null,
-                    tagihCatatan: tagihanKirim?.catatan ?? null,
-                } : {}),
+                ...(tagihanKirim !== undefined ? (() => {
+                    const b = tagihanKirim?.status === "tertagih" ? tagihanKirim : null;
+                    return { tagihStatus: tagihanKirim?.status ?? null, tagihNominal: b?.nominal ?? null,
+                        tagihAlasan: tagihanKirim?.status === "tidak_tertagih" ? tagihanKirim.alasan : null, tagihCatatan: tagihanKirim?.catatan ?? null,
+                        tagihNota: b?.nota ?? null, tagihCara: b?.cara ?? null, tagihFotoUrl: b?.fotoUrl ?? null, tagihGiroNomor: b?.giroNomor ?? null,
+                        tagihGiroJatuhTempo: b?.giroJatuhTempo ?? null };
+                })() : {}),
             }));
             setStatusConfirmed(true);
             // ORDER yang ordernya belum tercatat = halaman order dibuka OTOMATIS (owner 14 Nov 2026). Toko tutup langsung ke foto bukti;
@@ -469,7 +486,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     } else if (step === L.status) {
         const kurang = !orderStatus ? "Pilih hasil kunjungan" : orderStatus === "not_order" && !reasonCode ? "Pilih alasan tidak order"
             : !noo && nota.status === "memuat" ? "Tunggu nota belum lunas termuat"
-            : wajibTagih || (tanyaTagih && !tutupPilih && isiTagih.status) ? kurangTagih(isiTagih) ?? tanpaIzin : tanpaIzin;
+            : wajibTagih || (tanyaTagih && !tutupPilih && isiTagih.status) ? kurangTagih(isiTagih, daftarNota) ?? tanpaIzin : tanpaIzin;
         isi = (
             <div className="grid gap-4">
                 <div className="fi-panel">{kartuCheckin}</div>
@@ -528,7 +545,8 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                 </div>
                 {tanyaTagih && orderStatus && (tutupPilih
                     ? tutupBernota && <MessageStrip tone="info" title="Tagihan nota:">dicatat tidak tertagih karena toko tutup.</MessageStrip>
-                    : <IsianTagihan t={isiTagih} wajib={wajibTagih} sisa={notaAda && nota.status === "siap" ? nota.nota?.ringkas.sisa ?? null : null}
+                    : <IsianTagihan t={isiTagih} wajib={wajibTagih} nota={daftarNota.length > 0 ? daftarNota : null} diForm={nota.status === "siap" ? nota.diForm : []}
+                        salesName={store.salesName} custName={store.custName}
                         ubah={(p) => { setGalat(""); setIsiTagih((x) => ({ ...x, ...p })); }} />)}
                 {galat && <MessageStrip tone="neg" title="Gagal menyimpan.">{galat}</MessageStrip>}
             </div>

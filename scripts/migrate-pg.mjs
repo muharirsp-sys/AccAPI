@@ -1327,6 +1327,73 @@ export const migrations = [
       RESET lock_timeout;
     `,
   },
+  {
+    // 2026-12-11 (tagih per nota + Form Tagihan, owner; zona §3 skema — butuh review manusia). EXPAND: 5 kolom nullable ao_control_daily
+    // (tagih_nota/cara/foto_url/giro_nomor/giro_jatuh_tempo) + CHECK NOT VALID, tabel baru form_tagihan + form_tagihan_nota.
+    // SQL = db/migrations/0047. Tanpa DATABASE_MIGRATION_URL jalankan berkas itu sebagai owner SEBELUM image.
+    nama: "tagihan per nota",
+    sudahAda: `SELECT 1 WHERE (SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('ao_control_daily') AND NOT attisdropped
+                 AND attname IN ('tagih_nota', 'tagih_cara', 'tagih_foto_url', 'tagih_giro_nomor', 'tagih_giro_jatuh_tempo')) = 5
+               AND EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ao_control_daily_tagih_bayar')
+               AND to_regclass('form_tagihan') IS NOT NULL AND to_regclass('form_tagihan_nota') IS NOT NULL`,
+    sql: `
+      SET lock_timeout = '5s';
+      ALTER TABLE IF EXISTS ao_control_daily
+          ADD COLUMN IF NOT EXISTS tagih_nota jsonb,
+          ADD COLUMN IF NOT EXISTS tagih_cara text,
+          ADD COLUMN IF NOT EXISTS tagih_foto_url text,
+          ADD COLUMN IF NOT EXISTS tagih_giro_nomor text,
+          ADD COLUMN IF NOT EXISTS tagih_giro_jatuh_tempo date;
+      DO $tpn$ BEGIN
+        IF to_regclass('ao_control_daily') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ao_control_daily_tagih_bayar') THEN
+          ALTER TABLE ao_control_daily ADD CONSTRAINT ao_control_daily_tagih_bayar CHECK (
+            (tagih_cara IS NULL AND tagih_nota IS NULL AND tagih_foto_url IS NULL AND tagih_giro_nomor IS NULL AND tagih_giro_jatuh_tempo IS NULL)
+            OR (tagih_status = 'tertagih' AND tagih_cara IN ('tunai', 'transfer', 'giro') AND coalesce(jsonb_typeof(tagih_nota), '') = 'array'
+                AND btrim(coalesce(tagih_foto_url, '')) <> ''
+                AND (tagih_cara = 'giro') = (tagih_giro_nomor IS NOT NULL AND tagih_giro_jatuh_tempo IS NOT NULL))
+          ) NOT VALID;
+        END IF;
+      END $tpn$;
+      CREATE TABLE IF NOT EXISTS form_tagihan (
+          id           bigserial PRIMARY KEY,
+          tanggal      date NOT NULL,
+          sales_code   text NOT NULL,
+          dibuat_pada  timestamptz NOT NULL DEFAULT now(),
+          dibuat_oleh  text NOT NULL,
+          CONSTRAINT uq_form_tagihan UNIQUE (tanggal, sales_code)
+      );
+      CREATE TABLE IF NOT EXISTS form_tagihan_nota (
+          form_id         bigint NOT NULL,
+          faktur_id       bigint NOT NULL,
+          nomor           text NOT NULL,
+          cust_code       text NOT NULL,
+          cust_name       text,
+          principle       text NOT NULL,
+          customer_no     text NOT NULL,
+          tanggal_faktur  date,
+          jatuh_tempo     date,
+          nilai           numeric(18,2) NOT NULL,
+          sisa            numeric(18,2) NOT NULL,
+          sumber          text NOT NULL,
+          ditambah_oleh   text,
+          dibuang_pada    timestamptz,
+          dibuang_oleh    text,
+          kembali_pada    timestamptz,
+          kembali_oleh    text,
+          CONSTRAINT form_tagihan_nota_pkey PRIMARY KEY (form_id, faktur_id),
+          CONSTRAINT form_tagihan_nota_form_id_form_tagihan_id_fk FOREIGN KEY (form_id) REFERENCES form_tagihan (id),
+          CONSTRAINT form_tagihan_nota_sumber CHECK (sumber IN ('otomatis', 'tambahan'))
+      );
+      DO $ftg$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'accapi_app') THEN
+          REVOKE DELETE, TRUNCATE ON form_tagihan, form_tagihan_nota FROM accapi_app;
+          GRANT SELECT, INSERT, UPDATE ON form_tagihan, form_tagihan_nota TO accapi_app;
+          GRANT USAGE, SELECT ON SEQUENCE form_tagihan_id_seq TO accapi_app;
+        END IF;
+      END $ftg$;
+      RESET lock_timeout;
+    `,
+  },
 ];
 
 async function main() {
