@@ -59,6 +59,7 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 | Titik toko | `toko_koordinat.status` | fix, validasi | tersebar | 4 penulis, yang terakhir menang. |
 | Kunjungan luar rute | `kunjungan_luar_rute.konfirmasi` | menunggu, jks, tidak (+ batal) | sebagian | `lib/form-kontrol/luar-rute.ts` + CHECK. |
 | Laporan harian salesman | `salesman_daily_report.submitted_at`, `spv_ack` | belum → terkirim → diketahui SPV | tersebar | `lib/form-kontrol/db.ts`. |
+| Nota Form Tagihan | `form_tagihan_nota.dibuang_pada`, `kembali_pada` | aktif ↔ dibuang; belum kembali ↔ kembali (hasil tagih dihitung, tidak disimpan) | satu | `lib/form-kontrol/nota-db.ts` (`AKSI_NOTA_FORM`, `ubahNotaForm`); hasil per nota `hasilNotaForm` (`lib/form-kontrol/nota.ts`). |
 
 ### Order, faktur, kasir, insentif
 

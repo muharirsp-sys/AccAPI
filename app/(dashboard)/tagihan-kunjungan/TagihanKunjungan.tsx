@@ -6,7 +6,7 @@
  * Caller: ./page.tsx.
  * Dependensi: GET /api/form-kontrol/tagihan, components/fiori/{core,interactive}, lib/form-kontrol/constants (labelAlasanTagih), lib/promo-ui
  *   (rupiah), lib/tampil (KOSONG, sebabHttp, waktuWita), lib/rekapan-nota/ui (tanggalPanjang).
- * Main Functions: TagihanKunjungan.
+ * Main Functions: TagihanKunjungan. Owner 11 Des 2026: bagian Form Tagihan (./FormTagihan) + Cocok Kasir (./CocokKasir); rincian bayar per nota.
  * Side Effects: HTTP baca saja.
  */
 "use client";
@@ -16,6 +16,9 @@ import { RefreshCw } from "lucide-react";
 import { Button, ListItem, MessageStrip, ResponsiveTable, StatusBadge, type Column } from "@/components/fiori/core";
 import { FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import { labelAlasanTagih } from "@/lib/form-kontrol/constants";
+import { CARA_BAYAR } from "@/lib/form-kontrol/nota";
+import FormTagihan from "./FormTagihan";
+import CocokKasir from "./CocokKasir";
 import { rupiah } from "@/lib/promo-ui";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { KOSONG, sebabHttp, waktuWita } from "@/lib/tampil";
@@ -25,7 +28,11 @@ type Baris = {
     salesCode: string; salesName: string; custCode: string; custName: string; principle: string; status: string; noOrderReasonCode: string | null;
     checkinAt: string | null; checkoutAt: string | null; tagihStatus: "tertagih" | "tidak_tertagih"; tagihNominal: number | null;
     tagihAlasan: string | null; tagihCatatan: string | null; nota: Ringkas | null;
+    /** Tagih per nota (owner 11 Des 2026); null = baris lama / tidak tertagih. */
+    tagihNota: { fakturId: number; nomor: string; nominal: number }[] | null; tagihCara: string | null; tagihFotoUrl: string | null;
+    tagihGiroNomor: string | null; tagihGiroJatuhTempo: string | null;
 };
+type Bagian = "hasil" | "form" | "kasir";
 type Saring = "tanpa_hasil" | "tidak" | "tertagih" | "semua";
 
 const order = (b: Baris) => b.status === "ordered" || b.status === "active";
@@ -39,6 +46,7 @@ const COCOK: Record<Saring, (b: Baris) => boolean> = {
 export default function TagihanKunjungan({ hariIni }: { hariIni: string }) {
     const [tanggal, setTanggal] = useState(hariIni);
     const [saring, setSaring] = useState<Saring>("tanpa_hasil");
+    const [bagian, setBagian] = useState<Bagian>("hasil");
     const loader = useCallback(async (): Promise<Load<Baris[]>> => {
         try {
             const r = await fetch(`/api/form-kontrol/tagihan?${new URLSearchParams({ tanggal })}`, { credentials: "include", cache: "no-store" });
@@ -58,13 +66,22 @@ export default function TagihanKunjungan({ hariIni }: { hariIni: string }) {
     const hasil = (b: Baris) => b.tagihStatus === "tertagih"
         ? <StatusBadge tone="pos">Tertagih {rupiah(b.tagihNominal ?? 0)}</StatusBadge>
         : <StatusBadge tone="neg" wrap>Tidak tertagih · {labelAlasanTagih(b.tagihAlasan)}</StatusBadge>;
+    // Rincian bayar per nota (owner 11 Des 2026): cara, nota + nominal, giro, foto bukti.
+    const bayar = (b: Baris) => b.tagihStatus !== "tertagih" || !b.tagihCara ? null : (
+        <div className="fi-small">
+            {CARA_BAYAR.find((c) => c.kode === b.tagihCara)?.label ?? b.tagihCara}
+            {b.tagihGiroNomor ? ` ${b.tagihGiroNomor}${b.tagihGiroJatuhTempo ? `, jatuh tempo ${b.tagihGiroJatuhTempo}` : ""}` : ""}
+            {" · "}{(b.tagihNota ?? []).map((x) => `${x.nomor} ${rupiah(Number(x.nominal))}`).join(", ")}
+            {b.tagihFotoUrl && <> · <a href={b.tagihFotoUrl} target="_blank" rel="noreferrer">Foto bukti</a></>}
+        </div>
+    );
     const teksNota = (x: Ringkas | null) => !x ? KOSONG : x.jumlah === 0 ? "Lunas sekarang"
         : `${x.jumlah} nota · sisa ${rupiah(x.sisa)} · tertua ${x.umurMaks} hari${x.lewatTempo ? ` · ${x.lewatTempo} lewat tempo` : ""}`;
     const kolom: Column<Baris>[] = [
         { key: "toko", header: "Toko", cell: (b) => <><b>{b.custName}</b><div className="fi-small fi-subtle"><span className="fi-mono">{b.custCode}</span> · {b.principle}</div></> },
         { key: "sales", header: "Salesman", cell: (b) => <>{b.salesName}<div className="fi-small fi-subtle fi-mono">{b.salesCode}</div></> },
         { key: "jam", header: "Kunjungan", secondary: true, cell: (b) => b.checkinAt ? `${waktuWita(b.checkinAt)}${b.checkoutAt ? `–${waktuWita(b.checkoutAt)}` : ""} WITA` : KOSONG },
-        { key: "tagih", header: "Hasil tagih", cell: (b) => <>{hasil(b)}{b.tagihCatatan && <div className="fi-small">{b.tagihCatatan}</div>}</> },
+        { key: "tagih", header: "Hasil tagih", cell: (b) => <>{hasil(b)}{bayar(b)}{b.tagihCatatan && <div className="fi-small">{b.tagihCatatan}</div>}</> },
         { key: "order", header: "Order", cell: (b) => order(b) ? <StatusBadge tone="pos">Order</StatusBadge> : <StatusBadge tone="neu">Tidak order</StatusBadge> },
         { key: "nota", header: "Nota belum lunas sekarang", secondary: true, cell: (b) => teksNota(b.nota) },
     ];
@@ -81,8 +98,9 @@ export default function TagihanKunjungan({ hariIni }: { hariIni: string }) {
                     <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={load.status === "memuat" && Boolean(load.data)} onClick={muatUlang}>Muat ulang</Button>
                 </div>
                 <p>
-                    Toko bernota belum lunas yang dikunjungi salesman pada {tanggalPanjang(tanggal)}, dengan hasil tagih yang dicatat salesman di Form Kontrol.
-                    Kolom nota menunjukkan sisa saat ini, jadi berkurang sesudah pelunasan diinput.
+                    {bagian === "form" ? `Nota belum lunas yang dibawa tiap salesman pada ${tanggalPanjang(tanggal)}, disusun otomatis dari toko rute pagi itu.`
+                        : bagian === "kasir" ? `Tertagih lapangan dibanding setoran Kasir pada ${tanggalPanjang(tanggal)}.`
+                        : `Toko bernota belum lunas yang dikunjungi salesman pada ${tanggalPanjang(tanggal)}, dengan hasil tagih yang dicatat salesman di Form Kontrol. Kolom nota menunjukkan sisa saat ini, jadi berkurang sesudah pelunasan diinput.`}
                 </p>
             </header>
             <div className="grid gap-3">
@@ -90,12 +108,20 @@ export default function TagihanKunjungan({ hariIni }: { hariIni: string }) {
                     <FormField label="Tanggal kunjungan">
                         {(a) => <input {...a} type="date" className="fi-input" value={tanggal} max={hariIni} onChange={(e) => e.target.value && setTanggal(e.target.value)} />}
                     </FormField>
-                    {rows.length > 0 && (
+                    <div className="fi-segs" role="group" aria-label="Bagian tagihan" style={{ flexWrap: "nowrap", overflowX: "auto", maxWidth: "100%" }}>
+                        {([["hasil", "Hasil kunjungan"], ["form", "Form Tagihan"], ["kasir", "Cocok Kasir"]] as const).map(([k, label]) => (
+                            <button key={k} type="button" aria-pressed={bagian === k} onClick={() => setBagian(k)} style={{ flex: "none", whiteSpace: "nowrap" }}>{label}</button>
+                        ))}
+                    </div>
+                    {bagian === "hasil" && rows.length > 0 && (
                         <p className="fi-small" role="status">
                             {rows.length} kunjungan bernota · {n("tertagih")} tertagih {rupiah(totalTertagih)} · {n("tidak")} tidak tertagih
                         </p>
                     )}
                 </div>
+                {bagian === "form" && <FormTagihan tanggal={tanggal} />}
+                {bagian === "kasir" && <CocokKasir tanggal={tanggal} />}
+                {bagian === "hasil" && <>
                 <div className="fi-segs" role="group" aria-label="Saring kunjungan" style={{ justifySelf: "start", flexWrap: "nowrap", overflowX: "auto", maxWidth: "100%" }}>
                     {([["tanpa_hasil", "Tidak tertagih & tidak order"], ["tidak", "Tidak tertagih"], ["tertagih", "Tertagih"], ["semua", "Semua"]] as const).map(([k, label]) => (
                         <button key={k} type="button" aria-pressed={saring === k} onClick={() => setSaring(k)} style={{ flex: "none", whiteSpace: "nowrap" }}>
@@ -118,6 +144,7 @@ export default function TagihanKunjungan({ hariIni }: { hariIni: string }) {
                     empty={rows.length === 0
                         ? { title: "Belum ada kunjungan bernota", message: `Belum ada salesman yang mencatat hasil tagih pada ${tanggalPanjang(tanggal)}.` }
                         : { title: "Tidak ada yang cocok", message: "Pilih saringan lain di atas.", action: <Button onClick={() => setSaring("semua")}>Tampilkan semua</Button> }} />
+                </>}
             </div>
         </div>
     );

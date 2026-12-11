@@ -84,6 +84,8 @@ function badgeNoo(r: AoRow): ReactNode {
 /** Nama bulan tanggal rute ("November"); tanggal tak sah = "bulan ini". */
 const namaBulan = (ymd: string) => { const t = new Date(`${ymd}T00:00:00`); return Number.isNaN(t.getTime()) ? "bulan ini" : new Intl.DateTimeFormat("id-ID", { month: "long" }).format(t); };
 
+/** Ringkasan Form Tagihan dari GET ao-control (lib/form-kontrol/nota-db tagihanHariIni). */
+type TagihanHariIni = { nota: number; toko: number; sisa: number; lewatTempo: number; notaTertagih: number; tertagih: number };
 const ringkas = (n: number) => new Intl.NumberFormat("id-ID", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 
 /**
@@ -192,12 +194,17 @@ export default function TabAo({ scope }: { scope: Scope }) {
         : "Hanya salesman pemilik rute yang mengirim status rute; tampilan ini baca-saja.";
 
     const [draf, setDraf] = useState<DrafBintang>(bacaDrafBintang);
+    // Form Tagihan hari ini (owner 11 Des 2026): ringkasan dari jawaban rute yang sama; null = belum ada form / server lama.
+    const [tagihan, setTagihan] = useState<TagihanHariIni | null>(null);
     const loader = useCallback(async (): Promise<Load<AoRow[]>> => {
         // Tanpa salesman/principal terpilih tidak ada permintaan: server menjawab baris AO lintas salesman (admin) atau kosong — bukan rute.
         if (!salesCode || !principle) return { status: "siap", data: [] };
         const p = new URLSearchParams({ date: tanggal, principle });
         p.set("salesCode", salesCode);
-        const hasil = await bacaFk(`/api/form-kontrol/ao-control?${p}`, (d) => keBarisRute(d.rows, principle));
+        const hasil = await bacaFk(`/api/form-kontrol/ao-control?${p}`, (d) => {
+            setTagihan(d.tagihan && typeof d.tagihan === "object" ? d.tagihan as TagihanHariIni : null);
+            return keBarisRute(d.rows, principle);
+        });
         if (hasil.status === "siap" && tanggal === hariIniWita()) {
             simpanRute(tanggal, salesCode, hasil.data!.filter((r) => !isKodeNoo(r.custCode)).map((r) => ({ kode: r.custCode, nama: r.custName })));
         }
@@ -392,6 +399,24 @@ export default function TabAo({ scope }: { scope: Scope }) {
                             </dl>
                             <p className="fi-caption fi-tnum" style={{ margin: 0 }}>
                                 {real.faktur} faktur di {real.toko} dari {rows.length} toko. Faktur Accurate semua salesman di cabang {principle}, termasuk PPN, belum dikurangi retur.
+                            </p>
+                        </div>
+                    )}
+                    {tagihan && tagihan.nota > 0 && (
+                        <div className="grid gap-1" style={{ borderTop: "1px solid var(--line)", paddingTop: 12 }}>
+                            <dl className="grid grid-cols-2 gap-3" style={{ margin: 0 }}>
+                                <div className="grid">
+                                    <dt className="fi-caption">Tagihan hari ini</dt>
+                                    <dd className="fi-tnum" style={{ margin: 0 }}><b>{rp(tagihan.sisa)}</b></dd>
+                                </div>
+                                <div className="grid">
+                                    <dt className="fi-caption">Sudah tertagih</dt>
+                                    <dd className="fi-tnum" style={{ margin: 0 }}><b>{rp(tagihan.tertagih)}</b> ({tagihan.notaTertagih} nota)</dd>
+                                </div>
+                            </dl>
+                            <p className="fi-caption fi-tnum" style={{ margin: 0 }}>
+                                {tagihan.nota} nota di {tagihan.toko} toko{tagihan.lewatTempo > 0 ? <>, <b style={{ color: "var(--neg)" }}>{tagihan.lewatTempo} lewat jatuh tempo</b></> : ""}.
+                                {" "}Dari Form Tagihan {principle} yang disusun pagi ini; nota ini ditandai &quot;Di form tagihan&quot; saat kunjungan.
                             </p>
                         </div>
                     )}

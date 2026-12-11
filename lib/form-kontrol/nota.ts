@@ -12,7 +12,7 @@
  * Accurate (sisa piutang sesudah pelunasan yang diinput Incaso, retur, potongan); tertagih = keluar − sisa. Umur = hari sejak tanggal faktur
  * (WITA). Hanya faktur dengan sisa > Rp 0,50 (pembulatan Accurate) yang dihitung; faktur retur bernilai negatif tidak ikut.
  */
-import { ALASAN_TIDAK_TERTAGIH, TOKO_TUTUP_CODE } from "./constants";
+import { ALASAN_TIDAK_TERTAGIH, TOKO_TUTUP_CODE, kodeJksUntuk } from "./constants";
 
 export type Nota = {
     id: number;
@@ -84,17 +84,36 @@ export function ringkasNota(nota: readonly Nota[]): RingkasanNota {
         umurMaks: nota.reduce((m, n) => Math.max(m, n.umur), 0), lewatTempo: nota.filter((n) => n.lewatTempo !== null).length };
 }
 
-/** Hasil tagih satu kunjungan (ao_control_daily.tagih_*). */
+export const CARA_BAYAR = [
+    { kode: "tunai", label: "Tunai" },
+    { kode: "transfer", label: "Transfer" },
+    { kode: "giro", label: "Giro / BG" },
+] as const;
+export type CaraBayar = (typeof CARA_BAYAR)[number]["kode"];
+export type NotaDibayar = { fakturId: number; nomor: string; nominal: number };
+
+/**
+ * Hasil tagih satu kunjungan (ao_control_daily.tagih_*). Tertagih (owner 11 Des 2026) = per nota yang dibayar + satu cara bayar + foto bukti
+ * (wajib semua cara) + nomor BG dan jatuh tempo bila giro; `nominal` = Σ nominal nota (dihitung di sini, bukan dipercaya dari layar).
+ * ponytail: cara bayar SATU per kunjungan; toko yang membayar sebagian tunai sebagian giro dicatat dengan cara utamanya + catatan. Bila itu
+ * sering, pindahkan `cara` ke tiap NotaDibayar (cocokSetoran sudah menjumlah per cara).
+ */
 export type Tagihan =
-    | { status: "tertagih"; nominal: number; catatan: string | null }
+    | { status: "tertagih"; nominal: number; nota: NotaDibayar[]; cara: CaraBayar; fotoUrl: string; giroNomor: string | null;
+        giroJatuhTempo: string | null; catatan: string | null }
     | { status: "tidak_tertagih"; alasan: string; catatan: string | null };
 
 const NOMINAL_MAKS = 10_000_000_000;
+const NOTA_MAKS = 50;
+/** Url hasil POST /api/upload/form-kontrol — satu-satunya bentuk foto yang diterima (bukan tautan luar). */
+const FOTO_SAH = /^\/api\/uploads\/form-kontrol\/[0-9a-f-]{36}\.jpg$/;
+const keSen = (v: unknown) => Math.round(angka(v) * 100) / 100;
 
 /**
  * Isian `tagihan` dari layar: undefined = tidak dikirim (kolom tidak diubah), null = dikosongkan (toko tanpa nota), selain itu harus sah:
- * tertagih + nominal rupiah > 0 (≤ 10 miliar, 2 desimal) | tidak_tertagih + kode ALASAN_TIDAK_TERTAGIH. Catatan ≤ 300 huruf; "LAINNYA" wajib
- * bercatatan. Kelengkapan (wajib bila toko punya nota) dijaga layar — nota dibaca langsung dari Accurate, cache server bisa tertinggal.
+ * tertagih = 1–50 nota berbeda (nominal > Rp 0, dibulatkan ke sen) + cara bayar + foto unggahan + nomor BG/jatuh tempo bila giro |
+ * tidak_tertagih + kode ALASAN_TIDAK_TERTAGIH. Catatan ≤ 300 huruf; "LAINNYA" wajib bercatatan. Nota milik toko + nominal ≤ sisa diperiksa
+ * cocokNotaToko terhadap nota yang dibaca server. Kelengkapan (wajib bila toko punya nota) dijaga layar.
  */
 export function periksaTagihan(v: unknown): { tagihan: Tagihan | null | undefined } | { error: string } {
     if (v === undefined) return { tagihan: undefined };
@@ -103,10 +122,30 @@ export function periksaTagihan(v: unknown): { tagihan: Tagihan | null | undefine
     const o = v as Record<string, unknown>;
     const catatan = typeof o.catatan === "string" && o.catatan.trim() ? o.catatan.trim().slice(0, 300) : null;
     if (o.status === "tertagih") {
-        // Dinilai SESUDAH dibulatkan ke sen: 0,004 = Rp 0,00 akan ditolak CHECK DB (tagih_nominal > 0) sebagai 500, bukan 400.
-        const n = Math.round(angka(o.nominal) * 100) / 100;
-        if (!Number.isFinite(n) || n <= 0 || n > NOMINAL_MAKS) return { error: "Nominal tertagih harus lebih dari Rp 0." };
-        return { tagihan: { status: "tertagih", nominal: n, catatan } };
+        // Bentuk lama (satu nominal tanpa nota) = layar versi lama: ditolak dengan arahan memuat ulang, bukan disimpan tanpa bukti.
+        if (!Array.isArray(o.nota) || o.nota.length === 0) return { error: "Pilih nota yang dibayar. Bila pilihan nota tidak tampil, muat ulang halaman." };
+        if (o.nota.length > NOTA_MAKS) return { error: `Paling banyak ${NOTA_MAKS} nota per kunjungan.` };
+        const nota: NotaDibayar[] = [];
+        for (const x of o.nota as unknown[]) {
+            const r = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+            const fakturId = angka(r.fakturId), nomor = typeof r.nomor === "string" ? r.nomor.trim().slice(0, 60) : "";
+            // Dinilai SESUDAH dibulatkan ke sen: 0,004 = Rp 0,00 akan ditolak CHECK DB (tagih_nominal > 0) sebagai 500, bukan 400.
+            const n = keSen(r.nominal);
+            if (!Number.isSafeInteger(fakturId) || fakturId <= 0 || !nomor) return { error: "Nota yang dibayar tidak terbaca." };
+            if (!Number.isFinite(n) || n <= 0 || n > NOMINAL_MAKS) return { error: `Nominal nota ${nomor} harus lebih dari Rp 0.` };
+            if (nota.some((y) => y.fakturId === fakturId)) return { error: `Nota ${nomor} tercatat dua kali.` };
+            nota.push({ fakturId, nomor, nominal: n });
+        }
+        const cara = CARA_BAYAR.find((c) => c.kode === o.cara)?.kode;
+        if (!cara) return { error: "Pilih cara bayar." };
+        const fotoUrl = typeof o.fotoUrl === "string" ? o.fotoUrl.trim() : "";
+        if (!FOTO_SAH.test(fotoUrl)) return { error: "Foto bukti bayar wajib." };
+        const giroNomor = cara === "giro" && typeof o.giroNomor === "string" ? o.giroNomor.trim().slice(0, 40) : "";
+        const giroJatuhTempo = cara === "giro" ? tanggalIso(o.giroJatuhTempo) : null;
+        if (cara === "giro" && (!giroNomor || !giroJatuhTempo)) return { error: "Giro wajib nomor BG dan tanggal jatuh tempo." };
+        const nominal = Math.round(nota.reduce((s, y) => s + y.nominal * 100, 0)) / 100;
+        if (nominal > NOMINAL_MAKS) return { error: "Jumlah tertagih terlalu besar." };
+        return { tagihan: { status: "tertagih", nominal, nota, cara, fotoUrl, giroNomor: giroNomor || null, giroJatuhTempo, catatan } };
     }
     if (o.status === "tidak_tertagih") {
         const alasan = typeof o.alasan === "string" ? o.alasan.trim() : "";
@@ -117,6 +156,74 @@ export function periksaTagihan(v: unknown): { tagihan: Tagihan | null | undefine
     return { error: "Pilih Tertagih atau Tidak tertagih." };
 }
 
+/** Selisih yang dimaafkan antara nominal dan sisa (pembulatan Accurate, sama dengan SISA_MIN). */
+const TOLERANSI_SISA = 0.5;
+
+/**
+ * Nota yang dibayar harus nota belum lunas TOKO INI (dibaca server: Accurate langsung atau cache) dan nominalnya ≤ sisa (+ Rp 0,50 pembulatan).
+ * Kembali = kalimat penolakan atau null (sah). Nota yang sudah dicatat pada kunjungan ini (`tersimpan`) boleh tetap ada walau sudah lunas di
+ * Accurate (Incaso sudah menginput pelunasannya), dengan nominal yang sama.
+ */
+export function cocokNotaToko(nota: readonly NotaDibayar[], milikToko: readonly Nota[], tersimpan: readonly NotaDibayar[] = []): string | null {
+    for (const x of nota) {
+        const lama = tersimpan.find((y) => y.fakturId === x.fakturId);
+        if (lama && lama.nominal === x.nominal) continue;
+        const n = milikToko.find((y) => y.id === x.fakturId);
+        if (!n) return `Nota ${x.nomor} bukan nota belum lunas toko ini. Muat ulang nota lalu pilih lagi.`;
+        if (x.nominal > n.sisa + TOLERANSI_SISA) return `Nominal nota ${x.nomor} melebihi sisanya (${n.sisa.toLocaleString("id-ID")}).`;
+    }
+    return null;
+}
+
 /** Toko tutup (R15): tidak ditanya — nota otomatis tidak tertagih beralasan toko tutup. */
 export const tagihanTokoTutup = (reasonCode: string | null | undefined): Tagihan | null =>
     reasonCode === TOKO_TUTUP_CODE ? { status: "tidak_tertagih", alasan: "TOKO_TUTUP", catatan: null } : null;
+
+// ── Form Tagihan + cocok Kasir (owner 11 Des 2026) ─────────────────────────────────────────────────────────────────────────────────────
+
+/** Kunjungan salesman satu tanggal, cukup untuk menilai nota di Form Tagihan (ao_control_daily). */
+export type KunjunganTagih = {
+    custCode: string; principle: string; checkinAt: string | Date | null;
+    tagihStatus: string | null; tagihAlasan: string | null; tagihNota: NotaDibayar[] | null;
+};
+export type HasilNotaForm =
+    | { hasil: "tertagih"; nominal: number }
+    | { hasil: "tidak_tertagih"; alasan: string }
+    | { hasil: "tidak_dibayar" | "tidak_dicatat" | "tidak_dikunjungi" };
+
+/**
+ * Hasil satu nota Form Tagihan dari kunjungan hari itu: toko sama (kode sama, atau salah satunya kode pelanggan berakhiran cabang dari yang
+ * lain, mis. JKS C-1 vs nota tambahan C-1-HZ) dan principal sama. tertagih = nota ini ada di rincian bayar; tidak_dibayar = toko membayar nota lain; tidak_dicatat = dikunjungi
+ * tanpa hasil tagih; tidak_dikunjungi = tanpa check-in.
+ */
+export function hasilNotaForm(n: { fakturId: number; custCode: string; principle: string }, kunjungan: readonly KunjunganTagih[]): HasilNotaForm {
+    const kode = n.custCode.trim().toUpperCase(), turunan = kodeJksUntuk(kode);
+    const k = kunjungan.find((x) => x.principle === n.principle && x.checkinAt
+        && (kodeJksUntuk(x.custCode).includes(kode) || turunan.includes(x.custCode.trim().toUpperCase())));
+    if (!k) return { hasil: "tidak_dikunjungi" };
+    if (k.tagihStatus === "tertagih") {
+        const p = (k.tagihNota ?? []).find((x) => Number(x.fakturId) === n.fakturId);
+        return p ? { hasil: "tertagih", nominal: Number(p.nominal) } : { hasil: "tidak_dibayar" };
+    }
+    if (k.tagihStatus === "tidak_tertagih") return { hasil: "tidak_tertagih", alasan: k.tagihAlasan ?? "" };
+    return { hasil: "tidak_dicatat" };
+}
+
+export type PerCara = { tunai: number; transfer: number; giro: number };
+export type StatusCocok = "cocok" | "kurang" | "lebih" | "belum_setor";
+
+/**
+ * Tertagih lapangan (Σ hasil tagih Form Kontrol per cara) vs setoran Kasir (revisi terakhir) satu orang satu hari. Dihitung dalam SEN.
+ * Cocok = total sama, atau setoran = tertagih dibulatkan ke atas ke Rp 100 (aturan klop Kasir); selisih per cara tetap ditampilkan.
+ */
+export function cocokSetoran(tertagih: PerCara, setoran: PerCara | null): { selisih: PerCara & { total: number }; status: StatusCocok } {
+    const s = (x: number) => Math.round(x * 100);
+    const t = { tunai: s(tertagih.tunai), transfer: s(tertagih.transfer), giro: s(tertagih.giro) };
+    const st = setoran ? { tunai: s(setoran.tunai), transfer: s(setoran.transfer), giro: s(setoran.giro) } : { tunai: 0, transfer: 0, giro: 0 };
+    const totT = t.tunai + t.transfer + t.giro, totS = st.tunai + st.transfer + st.giro;
+    const selisih = { tunai: (st.tunai - t.tunai) / 100, transfer: (st.transfer - t.transfer) / 100, giro: (st.giro - t.giro) / 100,
+        total: (totS - totT) / 100 };
+    const status: StatusCocok = !setoran ? "belum_setor"
+        : totS === totT || totS === Math.ceil(totT / 10_000) * 10_000 ? "cocok" : totS < totT ? "kurang" : "lebih";
+    return { selisih, status };
+}

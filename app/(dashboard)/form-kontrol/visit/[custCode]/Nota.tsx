@@ -5,7 +5,8 @@
  * Caller: ./Kunjungan.tsx.
  * Dependensi: GET /api/form-kontrol/nota, lib/form-kontrol/nota (tipe), lib/form-kontrol/constants (ALASAN_TIDAK_TERTAGIH), components/fiori/*,
  *   lib/promo-ui (rupiah), lib/tampil (tanggalWita, waktuWita), ../../lapangan (ambilJson, sebabGagal, PESAN_SINYAL).
- * Main Functions: useNota, PanelNota, IsianTagihan, tagihanDariIsian.
+ * Main Functions: useNota, PanelNota, IsianTagihan, tagihanDariIsian, kunciTagihan, kurangTagih.
+ * Owner 11 Des 2026: tertagih per nota (centang + nominal), cara bayar, foto bukti wajib, giro + nomor BG; nota di Form Tagihan diberi penanda.
  * Side Effects: HTTP baca saja.
  */
 "use client";
@@ -15,12 +16,13 @@ import { ReceiptText, RefreshCw } from "lucide-react";
 import { Button, MessageStrip, StatusBadge } from "@/components/fiori/core";
 import { FormField } from "@/components/fiori/interactive";
 import { ALASAN_TIDAK_TERTAGIH } from "@/lib/form-kontrol/constants";
-import type { BayarNota, NotaToko, Tagihan } from "@/lib/form-kontrol/nota";
+import { CARA_BAYAR, type BayarNota, type CaraBayar, type Nota, type NotaToko, type Tagihan } from "@/lib/form-kontrol/nota";
 import { rupiah } from "@/lib/promo-ui";
 import { tanggalWita, waktuWita } from "@/lib/tampil";
 import { PESAN_SINYAL, ambilJson, sebabGagal } from "../../lapangan";
+import FotoBukti from "./FotoBukti";
 
-export type MuatNota = { status: "memuat" } | { status: "galat"; error: string } | { status: "siap"; nota: NotaToko | null };
+export type MuatNota = { status: "memuat" } | { status: "galat"; error: string } | { status: "siap"; nota: NotaToko | null; diForm: number[] };
 
 /** Nota toko kunjungan; dimuat terpisah dari data kunjungan supaya wizard tetap terbuka cepat bila Accurate lambat. */
 export function useNota(k: { salesCode: string; custCode: string; principle: string }): [MuatNota, () => void] {
@@ -30,7 +32,8 @@ export function useNota(k: { salesCode: string; custCode: string; principle: str
         let batal = false;
         void ambilJson(`/api/form-kontrol/nota?${new URLSearchParams(k)}`).then((r) => {
             if (batal) return;
-            if (r.status >= 200 && r.status < 300 && r.data) setM({ status: "siap", nota: (r.data.nota as NotaToko | null) ?? null });
+            if (r.status >= 200 && r.status < 300 && r.data) setM({ status: "siap", nota: (r.data.nota as NotaToko | null) ?? null,
+                diForm: Array.isArray(r.data.diForm) ? (r.data.diForm as unknown[]).map(Number) : [] });
             else setM({ status: "galat", error: r.status === 0 ? PESAN_SINYAL : (typeof r.data?.error === "string" ? r.data.error : sebabGagal(r.status)) });
         });
         return () => { batal = true; };
@@ -75,7 +78,7 @@ export function PanelNota({ m, onUlang }: { m: MuatNota; onUlang: () => void }) 
                 {n.nota.map((x) => (
                     <li key={x.id} style={{ borderTop: "1px solid var(--line)", padding: "8px 0" }}>
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="fi-mono">{x.nomor}</span>
+                            <span><span className="fi-mono">{x.nomor}</span>{m.diForm.includes(x.id) && <> <StatusBadge tone="info">Di form tagihan</StatusBadge></>}</span>
                             <StatusBadge tone={x.lewatTempo ? "neg" : x.umur > 30 ? "warn" : "neu"}>{x.umur} hari{x.lewatTempo ? ` · lewat tempo ${x.lewatTempo} hari` : ""}</StatusBadge>
                         </div>
                         <div className="fi-small fi-tnum">
@@ -95,49 +98,139 @@ export function PanelNota({ m, onUlang }: { m: MuatNota; onUlang: () => void }) 
     );
 }
 
-/** Isian hasil tagih di layar (teks mentah) -> Tagihan yang dikirim ke server; null = belum lengkap. */
-export type IsiTagih = { status: "tertagih" | "tidak_tertagih" | null; nominal: string; alasan: string; catatan: string };
-export function tagihanDariIsian(t: IsiTagih): Tagihan | null {
+/**
+ * Isian hasil tagih di layar (teks mentah). Tertagih (owner 11 Des 2026) = nota yang dicentang + nominal per nota (awal = sisa), satu cara bayar,
+ * foto bukti (wajib semua cara), nomor BG + jatuh tempo bila giro. `pilih` = fakturId -> nominal (teks angka).
+ */
+export type IsiTagih = {
+    status: "tertagih" | "tidak_tertagih" | null; pilih: Record<number, string>; cara: CaraBayar | ""; fotoUrl: string | null;
+    giroNomor: string; giroJatuhTempo: string; alasan: string; catatan: string;
+};
+export const ISI_TAGIH_KOSONG: IsiTagih = { status: null, pilih: {}, cara: "", fotoUrl: null, giroNomor: "", giroJatuhTempo: "", alasan: "", catatan: "" };
+
+/** Isian -> Tagihan yang dikirim ke server; null = belum lengkap. `nota` = nota toko yang terbaca (nomor nota diambil dari sini). */
+export function tagihanDariIsian(t: IsiTagih, nota: readonly Nota[]): Tagihan | null {
     const catatan = t.catatan.trim() || null;
     if (t.status === "tertagih") {
-        const n = Number(t.nominal.replace(/[^\d]/g, ""));
-        return n > 0 ? { status: "tertagih", nominal: n, catatan } : null;
+        const dipilih = Object.entries(t.pilih).map(([id, n]) => ({ fakturId: Number(id), nominal: Number(n.replace(/[^\d]/g, "")),
+            nomor: nota.find((x) => x.id === Number(id))?.nomor ?? "" }));
+        if (dipilih.length === 0 || dipilih.some((x) => !(x.nominal > 0) || !x.nomor) || !t.cara || !t.fotoUrl) return null;
+        if (t.cara === "giro" && (!t.giroNomor.trim() || !t.giroJatuhTempo)) return null;
+        return { status: "tertagih", nominal: dipilih.reduce((a, x) => a + x.nominal, 0), nota: dipilih, cara: t.cara, fotoUrl: t.fotoUrl,
+            giroNomor: t.cara === "giro" ? t.giroNomor.trim() : null, giroJatuhTempo: t.cara === "giro" ? t.giroJatuhTempo : null, catatan };
     }
     if (t.status === "tidak_tertagih") return t.alasan && (t.alasan !== "LAINNYA" || catatan) ? { status: "tidak_tertagih", alasan: t.alasan, catatan } : null;
     return null;
 }
-export function kurangTagih(t: IsiTagih): string | undefined {
+/** Kunci pembanding tagihan tersimpan vs isian (urutan kolom tetap; nota urut fakturId). */
+export function kunciTagihan(t: Tagihan | null | undefined): string {
+    if (!t) return "null";
+    if (t.status === "tidak_tertagih") return JSON.stringify([t.status, t.alasan, t.catatan]);
+    return JSON.stringify([t.status, [...t.nota].sort((a, b) => a.fakturId - b.fakturId).map((x) => [x.fakturId, Number(x.nominal)]), t.cara, t.fotoUrl,
+        t.giroNomor, t.giroJatuhTempo, t.catatan]);
+}
+export function kurangTagih(t: IsiTagih, nota: readonly Nota[]): string | undefined {
     if (!t.status) return "Pilih hasil tagih nota";
-    if (t.status === "tertagih" && !tagihanDariIsian(t)) return "Isi nominal tertagih";
-    if (t.status === "tidak_tertagih" && !t.alasan) return "Pilih alasan tidak tertagih";
-    if (t.status === "tidak_tertagih" && !tagihanDariIsian(t)) return "Tulis catatan untuk alasan Lainnya";
+    if (t.status === "tertagih") {
+        const pilih = Object.entries(t.pilih);
+        if (pilih.length === 0) return "Centang nota yang dibayar";
+        const nol = pilih.find(([, n]) => !(Number(n.replace(/[^\d]/g, "")) > 0));
+        if (nol) return `Isi nominal nota ${nota.find((x) => x.id === Number(nol[0]))?.nomor ?? ""}`.trim();
+        if (!t.cara) return "Pilih cara bayar";
+        if (t.cara === "giro" && (!t.giroNomor.trim() || !t.giroJatuhTempo)) return "Isi nomor BG dan jatuh tempo giro";
+        if (!t.fotoUrl) return "Ambil foto bukti bayar";
+        return tagihanDariIsian(t, nota) ? undefined : "Muat ulang nota toko lalu pilih lagi";
+    }
+    if (!t.alasan) return "Pilih alasan tidak tertagih";
+    if (!tagihanDariIsian(t, nota)) return "Tulis catatan untuk alasan Lainnya";
     return undefined;
 }
 
-/** Pertanyaan hasil tagih (langkah Status). `wajib` false = Accurate tidak terbaca: boleh dilewati. */
-export function IsianTagihan({ t, ubah, sisa, wajib }: { t: IsiTagih; ubah: (p: Partial<IsiTagih>) => void; sisa: number | null; wajib: boolean }) {
+const tombolPilih = (aktif: boolean, tone: "pos" | "neg" | "neu") => ({ height: "auto", minHeight: 52, gap: 8, whiteSpace: "normal" as const,
+    ...(aktif ? { background: `var(--${tone}-bg)`, borderColor: `var(--${tone === "neu" ? "primary" : tone})`, color: `var(--${tone === "neu" ? "primary" : tone})` } : {}) });
+const radio = { width: 20, height: 20, minHeight: 0, minWidth: 0, margin: 0, accentColor: "var(--primary)" };
+
+/**
+ * Pertanyaan hasil tagih (langkah Status). `wajib` false = nota tidak terbaca: boleh dilewati. `nota` null = daftar nota tidak terbaca (tertagih
+ * tidak bisa dicatat per nota; hanya tidak tertagih). `diForm` = faktur di Form Tagihan hari ini (dibawa salesman).
+ */
+export function IsianTagihan({ t, ubah, nota, diForm, wajib, salesName, custName }: {
+    t: IsiTagih; ubah: (p: Partial<IsiTagih>) => void; nota: readonly Nota[] | null; diForm: readonly number[]; wajib: boolean; salesName: string; custName: string;
+}) {
+    const total = Object.values(t.pilih).reduce((a, n) => a + (Number(n.replace(/[^\d]/g, "")) || 0), 0);
+    const centang = (x: Nota, on: boolean) => {
+        const p = { ...t.pilih };
+        if (on) p[x.id] = String(Math.floor(x.sisa)); else delete p[x.id];
+        ubah({ pilih: p });
+    };
     return (
         <div className="fi-panel">
             <h2 className="fi-title-3">Tagihan nota</h2>
             <p className="fi-small fi-muted">
-                {sisa !== null ? `Toko ini punya nota belum lunas, sisa ${rupiah(sisa)}. ` : "Nota toko ini tidak terbaca; isi bila Anda menagih. "}
+                {nota ? `Toko ini punya ${nota.length} nota belum lunas, sisa ${rupiah(nota.reduce((a, x) => a + x.sisa, 0))}. ` : "Nota toko ini tidak terbaca. "}
                 Hasilnya langsung terlihat oleh Incaso.
             </p>
             <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Hasil tagih nota">
                 {(["tertagih", "tidak_tertagih"] as const).map((s) => (
-                    <label key={s} className="fi-btn fi-btn--secondary" style={{ height: "auto", minHeight: 52, gap: 8, whiteSpace: "normal",
-                        ...(t.status === s ? { background: s === "tertagih" ? "var(--pos-bg)" : "var(--neg-bg)", borderColor: s === "tertagih" ? "var(--pos)" : "var(--neg)", color: s === "tertagih" ? "var(--pos)" : "var(--neg)" } : {}) }}>
-                        <input type="radio" name="hasil-tagih" value={s} checked={t.status === s} onChange={() => ubah({ status: s })}
-                            style={{ width: 20, height: 20, minHeight: 0, minWidth: 0, margin: 0, accentColor: "var(--primary)" }} />
+                    <label key={s} className="fi-btn fi-btn--secondary" style={tombolPilih(t.status === s, s === "tertagih" ? "pos" : "neg")}>
+                        <input type="radio" name="hasil-tagih" value={s} checked={t.status === s} onChange={() => ubah({ status: s })} style={radio} />
                         {s === "tertagih" ? "Tertagih" : "Tidak tertagih"}
                     </label>
                 ))}
             </div>
-            {t.status === "tertagih" && (
-                <FormField label="Nominal tertagih (Rp)" required={wajib}>
-                    {(a) => <input {...a} className="fi-input fi-tnum" inputMode="numeric" value={t.nominal} placeholder="Contoh: 1500000"
-                        onChange={(e) => ubah({ nominal: e.target.value.replace(/[^\d]/g, "") })} />}
-                </FormField>
+            {t.status === "tertagih" && !nota && (
+                <MessageStrip tone="warn" title="Nota yang dibayar tidak bisa dipilih.">Muat ulang nota di atas; tertagih dicatat per nota.</MessageStrip>
+            )}
+            {t.status === "tertagih" && nota && (
+                <>
+                    <fieldset className="grid gap-2" style={{ border: 0, padding: 0, margin: 0 }}>
+                        <legend className="fi-small" style={{ fontWeight: 600 }}>Nota yang dibayar{wajib ? " *" : ""}</legend>
+                        {nota.map((x) => {
+                            const on = t.pilih[x.id] !== undefined;
+                            return (
+                                <div key={x.id} style={{ borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+                                    <label className="flex items-center gap-2" style={{ minHeight: 44 }}>
+                                        <input type="checkbox" aria-label={`Nota ${x.nomor} dibayar`} checked={on} onChange={(e) => centang(x, e.target.checked)} style={radio} />
+                                        <span><span className="fi-mono">{x.nomor}</span> · sisa {rupiah(x.sisa)}
+                                            {diForm.includes(x.id) && <> <StatusBadge tone="info">Di form tagihan</StatusBadge></>}
+                                            {x.lewatTempo ? <> <StatusBadge tone="neg">lewat tempo {x.lewatTempo} hari</StatusBadge></> : null}</span>
+                                    </label>
+                                    {on && (
+                                        <FormField label={`Nominal dibayar ${x.nomor} (Rp)`} required>
+                                            {(a) => <input {...a} className="fi-input fi-tnum" inputMode="numeric" value={t.pilih[x.id]}
+                                                onChange={(e) => ubah({ pilih: { ...t.pilih, [x.id]: e.target.value.replace(/[^\d]/g, "") } })} />}
+                                        </FormField>
+                                    )}
+                                </div>
+                            );
+                        })}
+                        {total > 0 && <p className="fi-small fi-tnum" role="status">Total tertagih <b>{rupiah(total)}</b></p>}
+                    </fieldset>
+                    <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Cara bayar">
+                        {CARA_BAYAR.map((c) => (
+                            <label key={c.kode} className="fi-btn fi-btn--secondary" style={tombolPilih(t.cara === c.kode, "neu")}>
+                                <input type="radio" name="cara-bayar" value={c.kode} checked={t.cara === c.kode} onChange={() => ubah({ cara: c.kode })} style={radio} />
+                                {c.label}
+                            </label>
+                        ))}
+                    </div>
+                    {t.cara === "giro" && (
+                        <div className="grid grid-cols-2 gap-3">
+                            <FormField label="Nomor BG" required>
+                                {(a) => <input {...a} className="fi-input" value={t.giroNomor} maxLength={40} onChange={(e) => ubah({ giroNomor: e.target.value })} />}
+                            </FormField>
+                            <FormField label="Jatuh tempo giro" required>
+                                {(a) => <input {...a} type="date" className="fi-input" value={t.giroJatuhTempo} onChange={(e) => ubah({ giroJatuhTempo: e.target.value })} />}
+                            </FormField>
+                        </div>
+                    )}
+                    <div className="grid gap-2">
+                        <p className="fi-small" style={{ fontWeight: 600 }}>Foto bukti bayar *</p>
+                        <p className="fi-small fi-subtle">Kwitansi/nota bertanda tangan, bukti transfer, atau lembar giro.</p>
+                        <FotoBukti label="Ambil foto bukti bayar" judulGagal="Foto bukti bayar belum terkirim." akibat="Hasil tagih belum bisa disimpan."
+                            existingUrl={t.fotoUrl} salesName={salesName} custName={custName} onPersist={async (url) => ubah({ fotoUrl: url })} />
+                    </div>
+                </>
             )}
             {t.status === "tidak_tertagih" && (
                 <FormField label="Alasan tidak tertagih" required={wajib}>
@@ -151,11 +244,11 @@ export function IsianTagihan({ t, ubah, sisa, wajib }: { t: IsiTagih; ubah: (p: 
             )}
             {t.status && (
                 <FormField label="Catatan tagih" required={t.status === "tidak_tertagih" && t.alasan === "LAINNYA"}>
-                    {(a) => <input {...a} className="fi-input" value={t.catatan} maxLength={300} placeholder={t.status === "tertagih" ? "Mis. tunai, transfer, giro" : "Mis. janji bayar Kamis"}
+                    {(a) => <input {...a} className="fi-input" value={t.catatan} maxLength={300} placeholder={t.status === "tertagih" ? "Mis. dua nota lunas" : "Mis. janji bayar Kamis"}
                         onChange={(e) => ubah({ catatan: e.target.value })} />}
                 </FormField>
             )}
-            {!wajib && t.status && <Button variant="tertiary" onClick={() => ubah({ status: null, nominal: "", alasan: "", catatan: "" })}>Kosongkan</Button>}
+            {!wajib && t.status && <Button variant="tertiary" onClick={() => ubah(ISI_TAGIH_KOSONG)}>Kosongkan</Button>}
         </div>
     );
 }

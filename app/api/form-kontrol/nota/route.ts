@@ -1,5 +1,5 @@
 /*
- * Tujuan: Nota belum lunas toko kunjungan (owner 16 Nov 2026) — GET ?salesCode=&custCode=&principle= -> { ok, nota: NotaToko | null }.
+ * Tujuan: Nota belum lunas toko kunjungan (owner 16 Nov 2026) — GET ?salesCode=&custCode=&principle= -> { ok, nota: NotaToko | null, diForm: fakturId[] }.
  *   Dibaca LANGSUNG dari Accurate (sisa sesudah pelunasan Incaso), cadangan cache bila Accurate tidak terbaca (sumber "sinkron").
  * Caller: app/(dashboard)/form-kontrol/visit/[custCode]/Nota.tsx (panel kunjungan + pertanyaan tagihan di langkah Status).
  * Dependensi: lib/rbac/resolve (form_kontrol.view), lib/form-kontrol (resolveScope, canAccessSales), lib/form-kontrol/nota-db, lib/beranda witaToday.
@@ -8,7 +8,7 @@
 import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { canAccessSales, resolveScope } from "@/lib/form-kontrol";
-import { bacaNotaToko } from "@/lib/form-kontrol/nota-db";
+import { bacaNotaToko, fakturDiForm } from "@/lib/form-kontrol/nota-db";
 import { witaToday } from "@/lib/beranda";
 
 export async function GET(req: Request) {
@@ -21,7 +21,9 @@ export async function GET(req: Request) {
             return NextResponse.json({ ok: false, kode: "INPUT_TIDAK_VALID", error: "salesCode, custCode, dan principle wajib." }, { status: 400 });
         }
         if (!canAccessSales(await resolveScope(gate.session), salesCode)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-        return NextResponse.json({ ok: true, nota: await bacaNotaToko(custCode, principle, witaToday()) });
+        // diForm (owner 11 Des 2026): faktur di Form Tagihan salesman hari ini = nota yang dibawa; gagal dibaca = tanpa penanda.
+        const [nota, diForm] = await Promise.all([bacaNotaToko(custCode, principle, witaToday()), fakturDiForm(witaToday(), salesCode).catch(() => [])]);
+        return NextResponse.json({ ok: true, nota, diForm });
     } catch {
         return NextResponse.json({ ok: false, kode: "NOTA_TIDAK_TERBACA", error: "Nota belum lunas tidak terbaca dari Accurate maupun data sinkron." }, { status: 503 });
     }

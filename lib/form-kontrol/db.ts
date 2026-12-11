@@ -367,6 +367,17 @@ export async function getTodayRoute(salesCode: string, principle: string, dateSt
 }
 
 /**
+ * Toko JKS aktif terjadwal pada tanggal itu untuk SEMUA salesman (aturan hari + pola minggu sama dengan getTodayRoute) — bahan Form Tagihan.
+ * Kunjungan luar rute tidak ikut (ditambah sesudah form disusun).
+ */
+export async function ruteSemuaSalesman(dateStr: string) {
+    const dayName = DAY_TO_HARI[parseDateString(dateStr).getDay()];
+    if (!dayName) return [];
+    return db.selectDistinct({ salesCode: jksMaster.salesCode, principle: jksMaster.principle, custCode: jksMaster.custCode, custName: jksMaster.custName })
+        .from(jksMaster).where(and(eq(jksMaster.isActive, true), hariIni(dayName), polaMinggu(dateStr)));
+}
+
+/**
  * Titik toko (toko_koordinat) untuk tombol Google Maps rute/kunjungan (owner 14 Nov 2026): SATU query IN atas kode + kode tanpa akhiran cabang
  * (kodeJksUntuk: pelanggan luar rute "C-1-CBA" memakai titik JKS "C-1"). Kembali = pencari kode -> titik | undefined.
  */
@@ -587,11 +598,18 @@ export async function upsertAoControl(data: KunciKunjungan & {
         const order = data.status === "ordered" || data.status === "active";
         const nomor = !order ? null : data.nomorOrderPrincipal === undefined ? undefined : (data.nomorOrderPrincipal?.trim() || null);
         const t = data.tagihan;
+        const bayar = t?.status === "tertagih" ? t : null;
         const tagih = t === undefined ? {} : {
             tagihStatus: t?.status ?? null,
-            tagihNominal: t?.status === "tertagih" ? t.nominal : null,
+            tagihNominal: bayar?.nominal ?? null,
             tagihAlasan: t?.status === "tidak_tertagih" ? t.alasan : null,
             tagihCatatan: t?.catatan ?? null,
+            // Tagih per nota (0047): semua NULL bila bukan tertagih (CHECK ao_control_daily_tagih_bayar).
+            tagihNota: bayar?.nota ?? null,
+            tagihCara: bayar?.cara ?? null,
+            tagihFotoUrl: bayar?.fotoUrl ?? null,
+            tagihGiroNomor: bayar?.giroNomor ?? null,
+            tagihGiroJatuhTempo: bayar?.giroJatuhTempo ?? null,
         };
         const [row] = await tx.insert(aoControlDaily).values({
             id: randomUUID(), salesCode: data.salesCode, custCode: data.custCode,

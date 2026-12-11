@@ -1925,6 +1925,13 @@ export const aoControlDaily = pgTable("ao_control_daily", {
     tagihNominal: numeric("tagih_nominal", { precision: 18, scale: 2, mode: "number" }),
     tagihAlasan: text("tagih_alasan"),
     tagihCatatan: text("tagih_catatan"),
+    // Tagih per nota (owner 11 Des 2026; db/migrations/0047): nota yang dibayar [{ fakturId, nomor, nominal }] (Σ nominal = tagih_nominal), cara
+    // bayar satu per kunjungan, foto bukti WAJIB untuk semua cara, giro + nomor BG + jatuh tempo. NULL semua = baris lama / tidak tertagih.
+    tagihNota: jsonb("tagih_nota").$type<{ fakturId: number; nomor: string; nominal: number }[]>(),
+    tagihCara: text("tagih_cara").$type<"tunai" | "transfer" | "giro">(),
+    tagihFotoUrl: text("tagih_foto_url"),
+    tagihGiroNomor: text("tagih_giro_nomor"),
+    tagihGiroJatuhTempo: date("tagih_giro_jatuh_tempo"),
     // Validasi wajah check-in (owner 16 Nov 2026; 0044): selfie check-in vs wajah_acuan salesman (lib/form-kontrol/wajah.ts STATUS_WAJAH).
     // Tidak pernah menolak kunjungan; 'beda' / 'tanpa_wajah' = ditinjau SPV. wajah_skor = kemiripan kosinus (null bila tidak dibandingkan).
     wajahStatus: text("wajah_status"),
@@ -1944,7 +1951,50 @@ export const aoControlDaily = pgTable("ao_control_daily", {
         OR (${t.tagihStatus} = 'tertagih' AND ${t.tagihNominal} > 0 AND ${t.tagihAlasan} IS NULL)
         OR (${t.tagihStatus} = 'tidak_tertagih' AND ${t.tagihNominal} IS NULL AND btrim(coalesce(${t.tagihAlasan}, '')) <> '')`),
     wajahCek: check("ao_control_daily_wajah", sql`${t.wajahStatus} IS NULL OR ${t.wajahStatus} IN ('cocok', 'beda', 'tanpa_wajah', 'acuan_baru', 'tidak_terbaca')`),
+    // 0047 (NOT VALID di DB): rincian bayar hanya pada 'tertagih', lengkap, dan giro bernomor + jatuh tempo.
+    tagihBayarCek: check("ao_control_daily_tagih_bayar", sql`(${t.tagihCara} IS NULL AND ${t.tagihNota} IS NULL AND ${t.tagihFotoUrl} IS NULL
+            AND ${t.tagihGiroNomor} IS NULL AND ${t.tagihGiroJatuhTempo} IS NULL)
+        OR (${t.tagihStatus} = 'tertagih' AND ${t.tagihCara} IN ('tunai', 'transfer', 'giro') AND jsonb_typeof(${t.tagihNota}) = 'array'
+            AND btrim(coalesce(${t.tagihFotoUrl}, '')) <> ''
+            AND (${t.tagihCara} = 'giro') = (${t.tagihGiroNomor} IS NOT NULL AND ${t.tagihGiroJatuhTempo} IS NOT NULL))`),
 }));
+
+/**
+ * Form Tagihan (owner 11 Des 2026; 0047): daftar nota belum lunas yang dibawa salesman pada satu tanggal, disusun OTOMATIS sekali per hari
+ * (lib/form-kontrol/nota-db pastikanFormTagihan) dari toko JKS rute hari itu; Incaso membuang/menambah nota dan menandai nota fisik kembali.
+ * Hasil per nota (tertagih / tidak / tidak dikunjungi) DIHITUNG dari ao_control_daily, tidak disimpan. Tanpa DELETE (buang = dibuang_pada).
+ */
+export const formTagihan = pgTable("form_tagihan", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    tanggal: date("tanggal").notNull(),
+    salesCode: text("sales_code").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
+    dibuatOleh: text("dibuat_oleh").notNull(),
+}, (t) => [unique("uq_form_tagihan").on(t.tanggal, t.salesCode)]);
+
+export const formTagihanNota = pgTable("form_tagihan_nota", {
+    formId: bigint("form_id", { mode: "number" }).notNull().references(() => formTagihan.id),
+    fakturId: bigint("faktur_id", { mode: "number" }).notNull(),
+    nomor: text("nomor").notNull(),
+    custCode: text("cust_code").notNull(),
+    custName: text("cust_name"),
+    principle: text("principle").notNull(),
+    customerNo: text("customer_no").notNull(),
+    tanggalFaktur: date("tanggal_faktur"),
+    jatuhTempo: date("jatuh_tempo"),
+    nilai: numeric("nilai", { precision: 18, scale: 2, mode: "number" }).notNull(),
+    /** Sisa saat disusun/ditambah (sisa sekarang dibaca dari cache sales_invoice). */
+    sisa: numeric("sisa", { precision: 18, scale: 2, mode: "number" }).notNull(),
+    sumber: text("sumber").$type<"otomatis" | "tambahan">().notNull(),
+    ditambahOleh: text("ditambah_oleh"),
+    dibuangPada: timestamp("dibuang_pada", { withTimezone: true }),
+    dibuangOleh: text("dibuang_oleh"),
+    kembaliPada: timestamp("kembali_pada", { withTimezone: true }),
+    kembaliOleh: text("kembali_oleh"),
+}, (t) => [
+    primaryKey({ name: "form_tagihan_nota_pkey", columns: [t.formId, t.fakturId] }),
+    check("form_tagihan_nota_sumber", sql`${t.sumber} IN ('otomatis', 'tambahan')`),
+]);
 
 /**
  * Wajah acuan salesman (owner 16 Nov 2026; 0044): satu sidik wajah (128 angka SFace, FastAPI /wajah/sidik) per salesman, diambil dari check-in
