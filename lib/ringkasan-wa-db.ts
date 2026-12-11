@@ -131,10 +131,13 @@ export async function jalankanRingkasan(tanggal: string, o: { hanya?: string[]; 
         if (o.hanya && !o.hanya.includes(kunci)) continue;
         const teks = pesanUntuk(kunci, tanggal, baris);
         if (!teks) { hasil.lewati.push(kunci); continue; }
+        // ponytail: jeda 2 dtk antar-grup (nomor bot tidak resmi; kiriman beruntun mudah dianggap spam). 15 grup = ±30 dtk.
+        if (hasil.terkirim.length + hasil.gagal.length > 0) await new Promise((r) => setTimeout(r, 2_000));
         try { await kirimWa(g.chatId, teks); hasil.terkirim.push(kunci); }
         catch (e) { hasil.gagal.push({ kunci, pesan: e instanceof Error ? e.message : String(e) }); }
     }
-    await tulis(K_HASIL, hasil, null);
+    // Pesan sudah terkirim: gagal mencatat hasil tidak boleh membuat pemanggil mengira kiriman gagal (lalu mengulang = pesan dobel).
+    await tulis(K_HASIL, hasil, null).catch((e) => console.error("[ringkasan-wa] hasil tidak tercatat", e));
     return hasil;
 }
 
@@ -153,7 +156,9 @@ export function mulaiJadwalRingkasanWa() {
     g.__jadwalRingkasanWa = setInterval(() => {
         const t = waktunyaKirim(new Date());
         if (!t || t === sudah) return;
-        void klaimHari(t).then(async (menang) => {
+        // Belum ada grup terpetakan = hari TIDAK diklaim (grup yang dipilih sore itu tetap dikirimi pada menit berikutnya).
+        void bacaSetelanWa().then(({ grup }) => (Object.keys(grup).length === 0 ? null : klaimHari(t))).then(async (menang) => {
+            if (menang === null) return;
             sudah = t;
             if (!menang) return;
             const h = await jalankanRingkasan(t, { pemicu: "jadwal 16.30" });
