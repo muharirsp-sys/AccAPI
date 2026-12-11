@@ -60,6 +60,7 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 | Kunjungan luar rute | `kunjungan_luar_rute.konfirmasi` | menunggu, jks, tidak (+ batal) | sebagian | `lib/form-kontrol/luar-rute.ts` + CHECK. |
 | Laporan harian salesman | `salesman_daily_report.submitted_at`, `spv_ack` | belum → terkirim → diketahui SPV | tersebar | `lib/form-kontrol/db.ts`. |
 | Nota Form Tagihan | `form_tagihan_nota.dibuang_pada`, `kembali_pada` | aktif ↔ dibuang; belum kembali ↔ kembali (hasil tagih dihitung, tidak disimpan) | satu | `lib/form-kontrol/nota-db.ts` (`AKSI_NOTA_FORM`, `ubahNotaForm`); hasil per nota `hasilNotaForm` (`lib/form-kontrol/nota.ts`). |
+| Antrean luring kunjungan (ponsel) | IndexedDB `fk-luring` (`ItemLuring.gagal`) | antre → terkirim (dihapus) · antre → gagal (ditolak server; kiriman sesudahnya kunjungan itu ditahan) → dibuang salesman | satu (pengirim berurutan, `navigator.locks`) | `app/(dashboard)/form-kontrol/luring.ts` (`jalankanAntrean`, `buangAntreanKunjungan`); keadaan layar `terapkanAntrean` (`lib/form-kontrol/luring.ts`). Bukan di server: kunjungan yang belum terkirim hanya ada di ponsel itu. |
 
 ### Order, faktur, kasir, insentif
 

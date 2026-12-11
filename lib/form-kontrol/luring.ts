@@ -1,0 +1,83 @@
+/*
+ * Tujuan: Mode luring kunjungan Form Kontrol (owner 12 Des 2026: "mode offline", cakupan KUNJUNGAN saja — check-in, status + tagih per nota,
+ *   check-out + foto/GPS — terkirim otomatis saat ada sinyal; order tetap butuh sinyal; kiriman WAJIB di hari yang sama) — bagian MURNI yang
+ *   dipakai server dan peramban: waktu perangkat yang sah, penanda foto yang belum terunggah, antrean -> keadaan kunjungan di layar.
+ * Caller: app/api/form-kontrol/{checkin,checkout}/route.ts + app/api/upload/form-kontrol/route.ts (waktuLuring);
+ *   app/(dashboard)/form-kontrol/luring.ts (antrean IndexedDB), visit/[custCode]/{Kunjungan,FotoBukti}.tsx. Uji: ./luring.test.ts.
+ * Dependensi: tidak ada.
+ * Main Functions: waktuLuring, fotoLuring, idFotoLuring, gantiFotoLuring, kunciKunjungan, terapkanAntrean.
+ * Side Effects: tidak ada.
+ */
+
+const ZONA = "Asia/Makassar";
+const tanggalWita = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: ZONA }).format(d);
+
+/**
+ * Waktu perangkat kiriman luring (ISO) yang dipercaya server: tanggal WITA-nya = tanggal kunjungan dan tidak di masa depan (toleransi jam
+ * ponsel 2 menit). Selain itu null -> server memakai jam server (kunjungan tetap tercatat dan tetap ditandai luring).
+ */
+export function waktuLuring(v: unknown, tanggal: string, kini: Date): Date | null {
+    if (typeof v !== "string" || !v) return null;
+    const t = new Date(v);
+    if (Number.isNaN(t.getTime()) || t.getTime() > kini.getTime() + 2 * 60_000) return null;
+    return tanggalWita(t) === tanggal ? t : null;
+}
+
+/** Foto yang belum terunggah (tersimpan di ponsel) ditulis sebagai "luring:<id>" di isian; diganti url unggahan saat antrean dikirim. */
+const AWALAN = "luring:";
+export const fotoLuring = (id: string) => `${AWALAN}${id}`;
+export const adalahFotoLuring = (v: unknown): v is string => typeof v === "string" && v.startsWith(AWALAN);
+/** Semua id foto luring di dalam isian (urut, tanpa kembar). */
+export function idFotoLuring(isi: unknown): string[] {
+    const keluar: string[] = [];
+    const jalan = (v: unknown) => {
+        if (adalahFotoLuring(v)) { const id = v.slice(AWALAN.length); if (!keluar.includes(id)) keluar.push(id); }
+        else if (Array.isArray(v)) v.forEach(jalan);
+        else if (v && typeof v === "object") Object.values(v).forEach(jalan);
+    };
+    jalan(isi);
+    return keluar;
+}
+/** Salinan isian dengan setiap "luring:<id>" diganti `url[id]`. */
+export function gantiFotoLuring<T>(isi: T, url: Record<string, string>): T {
+    const ganti = (v: unknown): unknown => adalahFotoLuring(v) ? url[v.slice(AWALAN.length)] ?? v
+        : Array.isArray(v) ? v.map(ganti) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, ganti(x)])) : v;
+    return ganti(isi) as T;
+}
+
+export type KunciKunjungan = { salesCode: string; custCode: string; principle: string; date: string };
+export const kunciKunjungan = (k: KunciKunjungan) => [k.salesCode, k.custCode, k.principle, k.date].join("|");
+
+/** Satu kiriman yang menunggu sinyal. `gagal` = ditolak server (bukan sinyal): tidak diulang otomatis, kiriman sesudahnya untuk kunjungan itu ditahan. */
+export type ItemLuring = {
+    id: string; kunci: string; jalur: "checkin" | "ao-control" | "checkout"; body: Record<string, unknown>; dibuatPada: string;
+    namaToko?: string; gagal?: { pesan: string; kode?: string };
+};
+
+const TAGIH_KOSONG = { tagihStatus: null, tagihNominal: null, tagihAlasan: null, tagihCatatan: null, tagihNota: null, tagihCara: null, tagihFotoUrl: null,
+    tagihGiroNomor: null, tagihGiroJatuhTempo: null };
+
+/**
+ * Keadaan kunjungan dari server (bisa dari cache luring) + antrean kunjungan itu (urut), supaya layar yang dibuka ulang tanpa sinyal
+ * menampilkan langkah yang sudah diisi. Tidak mengubah `ao` masukan.
+ */
+export function terapkanAntrean<T extends { status: string }>(ao: T | null, antrean: readonly ItemLuring[]): T | null {
+    type Ao = Record<string, unknown>;
+    let x: Ao | null = ao ? { ...ao } : null;
+    const dasar = (): Ao => x ?? { id: "", status: "not_visited", noOrderReasonCode: null, noOrderNote: null, checkinAt: null, checkinPhotoUrl: null,
+        checkoutAt: null, checkoutPhotoUrl: null };
+    for (const it of antrean) {
+        const b = it.body;
+        if (it.jalur === "checkin") x = { ...dasar(), checkinAt: b.waktuPerangkat ?? it.dibuatPada, checkinPhotoUrl: b.photoUrl ?? null };
+        else if (it.jalur === "checkout") x = { ...dasar(), checkoutAt: b.waktuPerangkat ?? it.dibuatPada, checkoutPhotoUrl: b.photoUrl ?? null };
+        else {
+            const t = b.tagihan as Record<string, unknown> | null | undefined;
+            const tagih = t === undefined ? {} : !t ? TAGIH_KOSONG : t.status === "tertagih"
+                ? { ...TAGIH_KOSONG, tagihStatus: "tertagih", tagihNominal: t.nominal, tagihNota: t.nota, tagihCara: t.cara, tagihFotoUrl: t.fotoUrl,
+                    tagihGiroNomor: t.giroNomor ?? null, tagihGiroJatuhTempo: t.giroJatuhTempo ?? null, tagihCatatan: t.catatan ?? null }
+                : { ...TAGIH_KOSONG, tagihStatus: "tidak_tertagih", tagihAlasan: t.alasan, tagihCatatan: t.catatan ?? null };
+            x = { ...dasar(), status: String(b.status), noOrderReasonCode: b.noOrderReasonCode ?? null, noOrderNote: b.noOrderNote ?? null, ...tagih };
+        }
+    }
+    return x as unknown as T | null;
+}

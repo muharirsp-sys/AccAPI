@@ -63,6 +63,12 @@ export default function SidebarLayout({ children, localAuthRole, permKeys, prima
     const keluarSesi = async () => {
         if (keluar === "sibuk") return;
         setKeluar("sibuk");
+        // Mode luring Form Kontrol (owner 12 Des 2026, public/sw.js): data rute/kunjungan yang disimpan service worker dibuang saat keluar;
+        // antrean kunjungan yang belum terkirim (IndexedDB) TIDAK dibuang.
+        try {
+            navigator.serviceWorker?.controller?.postMessage({ tipe: "bersihkan" });
+            for (const k of Object.keys(localStorage)) if (k.startsWith("fk-luring-siap-")) localStorage.removeItem(k);
+        } catch { /* tanpa service worker / penyimpanan */ }
         const hasil = await authClient.signOut().catch((galat: unknown) => ({ error: galat }));
         if (hasil?.error) { setKeluar("gagal"); return; }
         window.location.href = "/login";

@@ -1394,6 +1394,19 @@ export const migrations = [
       RESET lock_timeout;
     `,
   },
+  {
+    // 2026-12-12 (mode luring kunjungan, owner; zona §3 skema — butuh review manusia). EXPAND: 2 kolom nullable ao_control_daily
+    // (checkin_terkirim_at, checkout_terkirim_at) = jam server saat kiriman luring tiba. SQL = db/migrations/0048.
+    nama: "kunjungan luring",
+    sudahAda: `SELECT 1 WHERE (SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('ao_control_daily') AND NOT attisdropped
+                 AND attname IN ('checkin_terkirim_at', 'checkout_terkirim_at')) = 2`,
+    sql: `
+      SET lock_timeout = '5s';
+      ALTER TABLE ao_control_daily ADD COLUMN IF NOT EXISTS checkin_terkirim_at timestamp;
+      ALTER TABLE ao_control_daily ADD COLUMN IF NOT EXISTS checkout_terkirim_at timestamp;
+      RESET lock_timeout;
+    `,
+  },
 ];
 
 async function main() {

@@ -1907,6 +1907,9 @@ export const aoControlDaily = pgTable("ao_control_daily", {
     checkinPhotoUrl: text("checkin_photo_url"),
     checkoutAt: timestamp("checkout_at"),
     checkoutPhotoUrl: text("checkout_photo_url"),
+    /** Mode luring (0048, owner 12 Des 2026): jam server saat check-in/check-out yang diisi tanpa sinyal tiba; NULL = terkirim langsung. */
+    checkinTerkirimAt: timestamp("checkin_terkirim_at"),
+    checkoutTerkirimAt: timestamp("checkout_terkirim_at"),
     checkinLat: doublePrecision("checkin_lat"),
     checkinLng: doublePrecision("checkin_lng"),
     checkinAccuracy: doublePrecision("checkin_accuracy"),

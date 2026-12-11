@@ -1,5 +1,5 @@
 /*
- * Tujuan: Nota belum lunas toko kunjungan (owner 16 Nov 2026) — GET ?salesCode=&custCode=&principle= -> { ok, nota: NotaToko | null, diForm: fakturId[] }.
+ * Tujuan: Nota belum lunas toko kunjungan (owner 16 Nov 2026) — GET ?salesCode=&custCode=&principle=[&sumber=sinkron] -> { ok, nota: NotaToko | null, diForm: fakturId[] }.
  *   Dibaca LANGSUNG dari Accurate (sisa sesudah pelunasan Incaso), cadangan cache bila Accurate tidak terbaca (sumber "sinkron").
  * Caller: app/(dashboard)/form-kontrol/visit/[custCode]/Nota.tsx (panel kunjungan + pertanyaan tagihan di langkah Status).
  * Dependensi: lib/rbac/resolve (form_kontrol.view), lib/form-kontrol (resolveScope, canAccessSales), lib/form-kontrol/nota-db, lib/beranda witaToday.
@@ -22,7 +22,10 @@ export async function GET(req: Request) {
         }
         if (!canAccessSales(await resolveScope(gate.session), salesCode)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         // diForm (owner 11 Des 2026): faktur di Form Tagihan salesman hari ini = nota yang dibawa; gagal dibaca = tanpa penanda.
-        const [nota, diForm] = await Promise.all([bacaNotaToko(custCode, principle, witaToday()), fakturDiForm(witaToday(), salesCode).catch(() => [])]);
+        // Mode luring (owner 12 Des 2026): ?sumber=sinkron = data sinkron saja (tanpa Accurate) untuk disiapkan di ponsel sebelum berangkat;
+        // tagih yang dikirim tetap dicocokkan server dengan nota terbaru (ao-control cocokNotaToko).
+        const sinkron = q.get("sumber") === "sinkron";
+        const [nota, diForm] = await Promise.all([bacaNotaToko(custCode, principle, witaToday(), { sinkron }), fakturDiForm(witaToday(), salesCode).catch(() => [])]);
         return NextResponse.json({ ok: true, nota, diForm });
     } catch {
         return NextResponse.json({ ok: false, kode: "NOTA_TIDAK_TERBACA", error: "Nota belum lunas tidak terbaca dari Accurate maupun data sinkron." }, { status: 503 });

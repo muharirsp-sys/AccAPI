@@ -34,6 +34,8 @@ interface VisitRow {
     gpsFlag: string | null; durFlag: string | null;
     /** Owner 16 Nov 2026: wajah_beda | wajah_tanpa | null. */
     wajahFlag?: string | null;
+    /** Owner 12 Des 2026: "luring" = diisi tanpa sinyal, terkirim tertunda | null. */
+    luringFlag?: string | null;
     checkinPhotoUrl: string | null; checkoutPhotoUrl: string | null;
     merchDone: number; merchTotal: number;
     /** FK-MSM2: kunjungan luar rute (toko tidak di JKS hari itu). */
@@ -59,6 +61,7 @@ const FLAG_LABEL: Record<string, string> = {
     durasi_lama: "Kunjungan > 2 jam",
     wajah_beda: "Wajah tidak cocok",
     wajah_tanpa: "Wajah tidak terlihat",
+    luring: "Diisi tanpa sinyal (terkirim tertunda)",
 };
 
 const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 100) : 0);
@@ -68,7 +71,7 @@ function lamaLapangan(min?: number) {
     return h > 0 ? `${h} j ${m} mnt` : `${m} mnt`;
 }
 /** gpsFlag/durFlag bisa berisi beberapa kode dipisah koma. */
-const flagsOf = (v: VisitRow) => [v.gpsFlag, v.durFlag, v.wajahFlag].filter(Boolean).join(",").split(",").filter(Boolean);
+const flagsOf = (v: VisitRow) => [v.gpsFlag, v.durFlag, v.wajahFlag, v.luringFlag].filter(Boolean).join(",").split(",").filter(Boolean);
 
 function statusLaporan(r: SalesmanRow): { tone: Tone; label: string } {
     if (!r.submittedAt) return { tone: "neg", label: "Belum kirim laporan" };

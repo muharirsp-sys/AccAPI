@@ -22,6 +22,10 @@
  *   toko bernota = langkah Status menanyakan hasil tagih (tertagih + nominal / tidak tertagih + alasan; toko tutup otomatis) — terkirim bersama
  *   status, terlihat Incaso di Tagihan Kunjungan. (3) Check-in = selfie kamera depan; server mencocokkan wajah dengan acuan salesman, hasilnya
  *   tampil di sini tetapi tidak pernah menahan kunjungan (beda = ditinjau SPV).
+ * Owner 12 Des 2026 (mode luring, ../../luring): check-in, status + tagih, check-out yang gagal karena sinyal (atau kunjungan yang masih punya
+ *   antrean / foto di ponsel) DIANTREKAN di ponsel dan langkah tetap maju; antrean terkirim otomatis berurutan saat ada sinyal (hari yang sama).
+ *   Layar dibuka ulang = keadaan server (bisa dari cache service worker) + antrean (terapkanAntrean). Order tetap butuh sinyal. Kiriman yang
+ *   ditolak server tampil di sini dengan Buang antrean kunjungan ini.
  */
 "use client";
 
@@ -45,6 +49,8 @@ import { nomorDariRef, type LimitToko } from "@/lib/form-kontrol/order-kunjungan
 import { alamatRingkas, punyaTitik, teksRealisasi, urlPeta } from "@/lib/form-kontrol/peta";
 import { LABEL_STATUS_TITIK, RADIUS_M, statusTitik, type StatusTitik } from "@/lib/form-kontrol/radius";
 import { GagalKirim, PESAN_SINYAL, ambilJson, ditolakBukanRute, kirimFk, sebabGagal } from "../../lapangan";
+import { adalahFotoLuring, idFotoLuring, kunciKunjungan, terapkanAntrean, type ItemLuring } from "@/lib/form-kontrol/luring";
+import { antreLuring, buangAntreanKunjungan, daftarLuring, useAntreanLuring, useSrcFoto } from "../../luring";
 import { KOSONG, waktuWita } from "@/lib/tampil";
 import { alasanIzinFk, hariIniWita, rentangWita } from "../../shared";
 import FotoBukti from "./FotoBukti";
@@ -148,7 +154,8 @@ export default function Kunjungan(props: Props) {
     const router = useRouter();
     const loader = useCallback(async (): Promise<Load<Data>> => {
         const p = new URLSearchParams({ salesCode, custCode, principle, date });
-        const [v, r, s] = await Promise.all([ambilJson(`/api/form-kontrol/visit?${p}`), ambilJson("/api/form-kontrol/reasons"), ambilSaran(p)]);
+        const [v, r, s, antrean] = await Promise.all([ambilJson(`/api/form-kontrol/visit?${p}`), ambilJson("/api/form-kontrol/reasons"), ambilSaran(p),
+            daftarLuring(kunciKunjungan({ salesCode, custCode, principle, date })).catch(() => [] as ItemLuring[])]);
         const tanpaSinyal = `${PESAN_SINYAL} Ini bukan toko kosong; coba lagi saat ada sinyal.`;
         // 404 = toko tidak ada di JKS salesman/principal ini → Kosong, bukan Galat.
         if (v.status === 404) return { status: "siap", data: { store: null, ao: null, merch: null, reasons: [], bukanRute: null, sumberOrder: "accapi", itemSuper: null, saranGalat: null, titik: null, realisasi: null, limit: null } };
@@ -158,7 +165,8 @@ export default function Kunjungan(props: Props) {
         return {
             status: "siap",
             data: {
-                store: (v.data.store as StoreInfo) ?? null, ao: (v.data.ao as AoInfo) ?? null, merch: (v.data.merch as MerchInfo) ?? null,
+                // Mode luring: langkah yang masih di antrean ponsel ditampilkan di atas keadaan server.
+                store: (v.data.store as StoreInfo) ?? null, ao: terapkanAntrean((v.data.ao as AoInfo) ?? null, antrean), merch: (v.data.merch as MerchInfo) ?? null,
                 reasons: (Array.isArray(r.data.rows) ? r.data.rows : []) as Reason[],
                 bukanRute: luarRuteAwal(v.data.bukanRute),
                 sumberOrder: v.data.sumberOrder === "principal" ? "principal" : "accapi",
@@ -252,6 +260,10 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const [nota, muatNota] = useNota({ salesCode, custCode, principle });
     const [isiTagih, setIsiTagih] = useState<IsiTagih>(() => isiTagihAwal(data.ao));
     const [wajah, setWajah] = useState<HasilWajah | null>(null);
+    const kunci = kunciKunjungan({ salesCode, custCode, principle, date });
+    const antrean = useAntreanLuring(kunci);
+    const gagalLuring = antrean.find((x) => x.gagal);
+    const srcCheckin = useSrcFoto(checkinPhoto);
     // Dua tipe sales (owner 13 + 14 Nov 2026): input order di AccAPI atau di sistem principal; keduanya lewat halaman order kunjungan.
     const principalSales = data.sumberOrder === "principal";
     const router = useRouter();
@@ -329,15 +341,29 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const radiusTeks = data.titik ? `Check-in dan check-out harus dalam ${RADIUS_M[data.titik.status]} m dari titik toko (${LABEL_STATUS_TITIK[data.titik.status].toLowerCase()}).`
         : "Toko belum punya titik: lokasi check-in Anda dicatat sebagai bahan titik toko.";
 
+    /**
+     * Mode luring: kirim langsung; tanpa sinyal / jawaban tidak pasti — atau kunjungan ini masih punya antrean / foto di ponsel (urutan) —
+     * = diantrekan (jam perangkat ikut untuk check-in/check-out) dan kembali null. Penolakan server tetap dilempar.
+     */
+    async function kirimAtauAntre(jalur: ItemLuring["jalur"], body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+        const harusAntre = idFotoLuring(body).length > 0 || (await daftarLuring(kunci).catch(() => [])).length > 0;
+        if (!harusAntre) {
+            try { return await kirimFk(`/api/form-kontrol/${jalur}`, body, { ulangAman: true }); }
+            catch (e) { if (!(e instanceof GagalKirim && e.tidakPasti)) throw e; }
+        }
+        await antreLuring({ kunci, jalur, namaToko: store.custName, body: jalur === "ao-control" ? body : { ...body, waktuPerangkat: new Date().toISOString() } });
+        return null;
+    }
+
     async function doCheckin(url: string, coords: GeoCoords | null, alasan?: string) {
         try {
-            const d = await kirimFk("/api/form-kontrol/checkin", {
+            const d = await kirimAtauAntre("checkin", {
                 salesCode, custCode, principle, date, photoUrl: url,
                 lat: coords?.lat ?? null, lng: coords?.lng ?? null, accuracy: coords?.accuracy ?? null,
                 ...(alasan ? { alasanLuarRadius: alasan } : {}),
-            }, { ulangAman: true });
-            if (d.diajukanKeIt === true) setAjuanIt((x) => [...x.filter((t) => t !== "check-in"), "check-in"]);
-            const w = d.wajah as { status?: unknown; skor?: unknown } | null | undefined;
+            });
+            if (d?.diajukanKeIt === true || (!d && alasan)) setAjuanIt((x) => [...x.filter((t) => t !== "check-in"), "check-in"]);
+            const w = d?.wajah as { status?: unknown; skor?: unknown } | null | undefined;
             if (w && typeof w.status === "string") setWajah({ status: w.status, skor: typeof w.skor === "number" ? w.skor : null });
         } catch (e) {
             if (ditolakBukanRute(e)) onBukanRute({ kode: e.kode ?? "", pesan: e.message, tahap: "checkin" });
@@ -354,13 +380,13 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
         setGalat("");
         try {
             // Nomor order principal tidak dikirim dari sini lagi (pindah ke halaman order; kunci absen = tidak diubah server).
-            await kirimFk("/api/form-kontrol/ao-control", {
+            const terkirim = await kirimAtauAntre("ao-control", {
                 salesCode, custCode, principle, date, status: orderStatus,
                 noOrderReasonCode: orderStatus === "not_order" ? reasonCode : null,
                 noOrderNote: orderStatus === "not_order" ? reasonNote : null,
                 // Owner 16 Nov 2026: hasil tagih nota belum lunas (kunci absen = tidak diubah server).
                 ...(tagihanKirim !== undefined ? { tagihan: tagihanKirim } : {}),
-            }, { ulangAman: true });
+            });
             setAo((current) => ({
                 ...(current ?? { id: "", checkinAt: null, checkinPhotoUrl: null, checkoutAt: null, checkoutPhotoUrl: null }),
                 status: orderStatus,
@@ -377,7 +403,8 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
             setStatusConfirmed(true);
             // ORDER yang ordernya belum tercatat = halaman order dibuka OTOMATIS (owner 14 Nov 2026). Toko tutup langsung ke foto bukti;
             // TIDAK ORDER lain ke Merchandising (bila aktif) atau langsung check-out.
-            if (orderStatus === "ordered" && !ao?.orderDicatatPada) { router.push(urlOrder); return; }
+            // Status diantrekan (tanpa sinyal): halaman order butuh sinyal dan status ORDER di server — tetap di langkah Order.
+            if (orderStatus === "ordered" && !ao?.orderDicatatPada) { if (terkirim) router.push(urlOrder); else pindah(null); return; }
             pindah(lihat === null || !MERCHANDISING_AKTIF || (orderStatus === "not_order" && reasonCode === TOKO_TUTUP_CODE) ? null : L.merch);
         } catch (e) {
             if (ditolakBukanRute(e)) return onBukanRute({ kode: e.kode ?? "", pesan: e.message, tahap: "lanjut" });
@@ -416,9 +443,9 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     }
 
     async function doCheckout(url: string, coords: GeoCoords | null, alasan?: string) {
-        const d = await kirimFk("/api/form-kontrol/checkout", { salesCode, custCode, principle, date, photoUrl: url,
-            lat: coords?.lat ?? null, lng: coords?.lng ?? null, accuracy: coords?.accuracy ?? null, ...(alasan ? { alasanLuarRadius: alasan } : {}) }, { ulangAman: true });
-        if (d.diajukanKeIt === true) setAjuanIt((x) => [...x.filter((t) => t !== "check-out"), "check-out"]);
+        const d = await kirimAtauAntre("checkout", { salesCode, custCode, principle, date, photoUrl: url,
+            lat: coords?.lat ?? null, lng: coords?.lng ?? null, accuracy: coords?.accuracy ?? null, ...(alasan ? { alasanLuarRadius: alasan } : {}) });
+        if (d?.diajukanKeIt === true || (!d && alasan)) setAjuanIt((x) => [...x.filter((t) => t !== "check-out"), "check-out"]);
         setCheckoutPhoto(url);
         setCheckoutAt(new Date().toISOString());
     }
@@ -447,7 +474,8 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const kartuCheckin = (
         <KeyValues items={[
             ["Check-in", checkinAt ? `${waktuWita(checkinAt)} WITA` : "Tercatat"],
-            ...(checkinPhoto ? [["Foto", "tersimpan · lokasi dan waktu dicap server"] as [string, ReactNode]] : []),
+            ...(checkinPhoto ? [["Foto", adalahFotoLuring(checkinPhoto) ? "tersimpan di ponsel · terkirim saat ada sinyal"
+                : "tersimpan · lokasi dan waktu dicap server"] as [string, ReactNode]] : []),
         ]} />
     );
     const tombolKembali = (s: number) => (
@@ -462,9 +490,9 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
         isi = checkinDone ? (
             <div className="fi-panel">
                 <MessageStrip tone="pos" title="Check-in sudah tercatat.">Lanjutkan ke status kunjungan.</MessageStrip>
-                {checkinPhoto && (
+                {srcCheckin && (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={checkinPhoto} alt="Foto check-in" style={{ width: "100%", maxHeight: "12rem", objectFit: "cover", borderRadius: "var(--r-md)" }} />
+                    <img src={srcCheckin} alt="Foto check-in" style={{ width: "100%", maxHeight: "12rem", objectFit: "cover", borderRadius: "var(--r-md)" }} />
                 )}
                 {kartuCheckin}
             </div>
@@ -475,7 +503,8 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                     Selfie di depan toko sebagai bukti check-in (wajib): wajah Anda terlihat jelas dan toko di belakang. Wajah dicocokkan dengan foto
                     acuan Anda. GPS ponsel wajib menyala: titik Anda dicatat untuk analisa kunjungan. {radiusTeks}
                 </p>
-                <FotoBukti wajibLokasi selfie label="Ambil selfie check-in" judulGagal="Foto check-in belum terkirim." akibat="Langkah ini belum maju; check-in belum dipastikan tercatat."
+                <FotoBukti wajibLokasi selfie luring titik={data.titik} tahap="check-in" label="Ambil selfie check-in" judulGagal="Foto check-in belum terkirim."
+                    akibat="Langkah ini belum maju; check-in belum dipastikan tercatat."
                     salesName={store.salesName} custName={store.custName} disabledReason={tanpaIzin} onPersist={doCheckin} />
             </div>
         );
@@ -580,8 +609,15 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                                 : `Di halaman order: isi stok toko, tawarkan item super, lalu input dan kirim order. Sesudah order terkirim Anda kembali ke sini untuk ${MERCHANDISING_AKTIF ? "Merchandising" : "check-out"}.`}
                         </p>
                     )}
-                    <div><Link className={`fi-btn ${orderDone ? "fi-btn--secondary" : "fi-btn--primary"}`} href={urlOrder}>
-                        <ShoppingCart className="fi-icon" aria-hidden />{orderDone ? "Buka lagi halaman order" : "Buka halaman order"}</Link></div>
+                    {antrean.length > 0 ? (
+                        // Mode luring: status ORDER belum sampai di server — halaman order (stok, harga, kirim) butuh sinyal.
+                        <MessageStrip tone="warn" title="Order butuh sinyal.">
+                            Status ORDER masih tersimpan di ponsel. Halaman order terbuka setelah antrean terkirim; cari sinyal, lalu input order.
+                        </MessageStrip>
+                    ) : (
+                        <div><Link className={`fi-btn ${orderDone ? "fi-btn--secondary" : "fi-btn--primary"}`} href={urlOrder}>
+                            <ShoppingCart className="fi-icon" aria-hidden />{orderDone ? "Buka lagi halaman order" : "Buka halaman order"}</Link></div>
+                    )}
                 </div>
             </div>
         );
@@ -665,7 +701,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                     </p>
                     <FotoBukti label={tutup ? "Ambil foto bukti toko tutup" : "Ambil foto check-out"} judulGagal={tutup ? "Foto bukti toko tutup belum terkirim." : "Foto check-out belum terkirim."}
                         akibat="Langkah ini belum maju; check-out belum dipastikan tercatat."
-                        wajibLokasi salesName={store.salesName} custName={store.custName} disabledReason={terkunci} onPersist={doCheckout} />
+                        wajibLokasi luring titik={data.titik} tahap="check-out" salesName={store.salesName} custName={store.custName} disabledReason={terkunci} onPersist={doCheckout} />
                 </div>
                 <VariantNote bl="BL-28">Server belum menolak check-out tanpa check-in; layar ini yang menjaganya. Cap foto dibakar server dalam WIB (Asia/Jakarta). Usulan: tanggal dan cap WITA dari server, check-in ulang tersimpan sebagai riwayat.</VariantNote>
             </div>
@@ -675,7 +711,9 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
         const durasi = checkinAt && checkoutAt ? Math.max(0, Math.round((new Date(checkoutAt).getTime() - new Date(checkinAt).getTime()) / 60000)) : null;
         isi = (
             <div className="grid gap-4">
-                <MessageStrip tone="pos" title="Kunjungan selesai.">Tersimpan di server; SPV melihatnya di dashboard.</MessageStrip>
+                {antrean.length > 0
+                    ? <MessageStrip tone="warn" title="Kunjungan selesai di ponsel.">Terkirim otomatis saat ada sinyal; SPV melihatnya setelah terkirim.</MessageStrip>
+                    : <MessageStrip tone="pos" title="Kunjungan selesai.">Tersimpan di server; SPV melihatnya di dashboard.</MessageStrip>}
                 <div className="fi-panel">
                     <KeyValues items={[
                         ["Waktu", checkinAt && checkoutAt ? `${rentangWita(checkinAt, checkoutAt)} WITA (${durasi} menit)` : "Tercatat"],
@@ -723,6 +761,16 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
             />
             <div className="fi-page" style={{ maxWidth: "46rem" }}>
                 {tanpaIzin && <MessageStrip tone="warn" title="Hanya lihat.">{tanpaIzin}</MessageStrip>}
+                {gagalLuring ? (
+                    <MessageStrip tone="neg" title="Kiriman tanpa sinyal ditolak server.">
+                        {gagalLuring.gagal?.pesan} Langkah sesudahnya untuk toko ini ikut tertahan.{" "}
+                        <Button variant="tertiary" onClick={() => void buangAntreanKunjungan(kunci).then(() => window.location.reload())}>Buang antrean kunjungan ini</Button>
+                    </MessageStrip>
+                ) : antrean.length > 0 && (
+                    <MessageStrip tone="warn" title={`${antrean.length} langkah tersimpan di ponsel, menunggu sinyal.`}>
+                        Terkirim otomatis saat ada sinyal. Pastikan terkirim sebelum 24.00 WITA hari ini: kiriman lewat hari ditolak server.
+                    </MessageStrip>
+                )}
                 {ajuanIt.length > 0 && (
                     <MessageStrip tone="info" title="Diajukan ke IT.">
                         Lokasi {ajuanIt.join(" dan ")} Anda di luar radius titik toko. Kunjungan tetap tersimpan dan menunggu persetujuan IT.

@@ -1,0 +1,190 @@
+/*
+ * Tujuan: Antrean luring kunjungan di ponsel (owner 12 Des 2026: "mode offline" — kunjungan saja, terkirim otomatis saat ada sinyal, WAJIB di
+ *   hari yang sama): IndexedDB (kiriman + foto), pengirim berurutan, hook layar, pratinjau foto luring, siapkan rute di service worker.
+ * Caller: visit/[custCode]/{Kunjungan,FotoBukti}.tsx, tabs/TabAo.tsx. Keluar akun membuang cache service worker: components/SidebarLayout.tsx.
+ * Dependensi: lib/form-kontrol/luring (murni), ./lapangan (kirimFk, GagalKirim), ./shared (hariIniWita), public/sw.js (pesan hangatkan/bersihkan).
+ * Main Functions: simpanFotoLuring, antreLuring, daftarLuring, jalankanAntrean, buangAntreanKunjungan, useAntreanLuring, useSrcFoto,
+ *   siapkanLuring.
+ * Side Effects: IndexedDB "fk-luring"; POST /api/upload/form-kontrol + /api/form-kontrol/{checkin,ao-control,checkout} saat antrean dikirim;
+ *   localStorage (URL yang sudah disiapkan hari itu); postMessage ke service worker.
+ *
+ * Urutan: kiriman dikirim satu per satu menurut waktu antre. Tanpa sinyal / jawaban tidak pasti / sesi berakhir (401) / 429 = berhenti, dicoba
+ * lagi (30 dtk, saat online, saat layar dibuka). Ditolak server (mis. lewat hari = TANGGAL_BUKAN_HARI_INI, di luar radius) = ditandai gagal
+ * dan kiriman berikutnya untuk kunjungan itu ditahan; salesman memilih Buang antrean lalu mengulang langkahnya. Semua tulis = upsert per
+ * kunjungan (lapangan.ts), jadi mengirim ulang sesudah jawaban tidak pasti tidak membuat baris dobel; foto yang sudah terunggah tidak diunggah lagi.
+ * ponytail: tanpa Background Sync (tidak ada di iOS) — antrean hanya terkirim saat aplikasi terbuka; navigator.locks (bila ada) mencegah dua
+ *   tab mengirim bersamaan.
+ */
+import { useEffect, useState } from "react";
+import { adalahFotoLuring, fotoLuring, gantiFotoLuring, idFotoLuring, type ItemLuring } from "@/lib/form-kontrol/luring";
+import { GagalKirim, kirimFk } from "./lapangan";
+import { hariIniWita } from "./shared";
+
+const NAMA_DB = "fk-luring", ANTREAN = "antrean", FOTO = "foto";
+/** Event window: antrean berubah (tambah, terkirim, gagal, dibuang). */
+export const LURING_BERUBAH = "fk:luring-berubah";
+type Foto = { id: string; blob: Blob; isian: Record<string, string>; dibuat: number; url?: string };
+
+function buka(): Promise<IDBDatabase> {
+    return new Promise((ok, gagal) => {
+        const r = indexedDB.open(NAMA_DB, 1);
+        r.onupgradeneeded = () => { r.result.createObjectStore(ANTREAN, { keyPath: "id" }); r.result.createObjectStore(FOTO, { keyPath: "id" }); };
+        r.onsuccess = () => ok(r.result);
+        r.onerror = () => gagal(r.error);
+    });
+}
+async function jalan<T>(nama: string, mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {
+    const db = await buka();
+    try {
+        return await new Promise<T | undefined>((ok, gagal) => {
+            const t = db.transaction(nama, mode);
+            const req = f(t.objectStore(nama));
+            t.oncomplete = () => ok(req ? req.result : undefined);
+            t.onerror = () => gagal(t.error);
+            t.onabort = () => gagal(t.error);
+        });
+    } finally { db.close(); }
+}
+const kabari = () => window.dispatchEvent(new Event(LURING_BERUBAH));
+/** id = waktu (urut) + acak. */
+const idBaru = () => `${Date.now().toString(36).padStart(10, "0")}-${crypto.randomUUID()}`;
+
+/** Simpan foto yang belum terunggah; kembali "luring:<id>" untuk ditulis di isian. `isian` = kolom FormData unggahan (salesName, lat, …). */
+export async function simpanFotoLuring(blob: Blob, isian: Record<string, string>): Promise<string> {
+    const id = crypto.randomUUID();
+    await jalan(FOTO, "readwrite", (s) => s.put({ id, blob, isian, dibuat: Date.now() } satisfies Foto));
+    return fotoLuring(id);
+}
+
+export async function antreLuring(it: Omit<ItemLuring, "id" | "dibuatPada">) {
+    await jalan(ANTREAN, "readwrite", (s) => s.put({ ...it, id: idBaru(), dibuatPada: new Date().toISOString() } satisfies ItemLuring));
+    kabari();
+    void jalankanAntrean();
+}
+
+export async function daftarLuring(kunci?: string): Promise<ItemLuring[]> {
+    if (typeof indexedDB === "undefined") return [];
+    const semua = (await jalan<ItemLuring[]>(ANTREAN, "readonly", (s) => s.getAll())) ?? [];
+    return semua.filter((x) => !kunci || x.kunci === kunci).sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** Buang semua kiriman satu kunjungan (setelah ditolak server): layar kembali ke keadaan di server, salesman mengulang langkahnya. */
+export async function buangAntreanKunjungan(kunci: string) {
+    for (const it of await daftarLuring(kunci)) await jalan(ANTREAN, "readwrite", (s) => s.delete(it.id));
+    await bersihkanFoto();
+    kabari();
+}
+
+async function unggah(id: string): Promise<string> {
+    const f = await jalan<Foto>(FOTO, "readonly", (s) => s.get(id));
+    if (!f) throw new GagalKirim("Foto kunjungan ini tidak ada lagi di ponsel. Buang antrean lalu ulangi langkahnya.", false, 0, "FOTO_HILANG");
+    if (f.url) return f.url;
+    const fd = new FormData();
+    fd.append("file", new File([f.blob], "kunjungan.jpg", { type: f.blob.type || "image/jpeg" }));
+    for (const [k, v] of Object.entries(f.isian)) fd.append(k, v);
+    const d = await kirimFk("/api/upload/form-kontrol", fd);
+    const url = typeof d.url === "string" ? d.url : "";
+    if (!url) throw new GagalKirim("Server tidak mengembalikan alamat foto.", true);
+    await jalan(FOTO, "readwrite", (s) => s.put({ ...f, url }));
+    return url;
+}
+
+/** Foto tanpa kiriman: dibuang bila sudah terunggah, atau tersimpan > 1 hari (foto yang baru diambil untuk isian yang belum disimpan tetap). */
+async function bersihkanFoto() {
+    const dipakai = new Set((await daftarLuring()).flatMap((x) => idFotoLuring(x.body)));
+    const semua = (await jalan<Foto[]>(FOTO, "readonly", (s) => s.getAll())) ?? [];
+    for (const f of semua) {
+        if (!dipakai.has(f.id) && (f.url || Date.now() - f.dibuat > 86_400_000)) await jalan(FOTO, "readwrite", (s) => s.delete(f.id));
+    }
+}
+
+async function proses() {
+    const tahan = new Set<string>();
+    for (const it of await daftarLuring()) {
+        if (it.gagal) { tahan.add(it.kunci); continue; }
+        if (tahan.has(it.kunci)) continue;
+        try {
+            const url: Record<string, string> = {};
+            for (const id of idFotoLuring(it.body)) url[id] = await unggah(id);
+            await kirimFk(`/api/form-kontrol/${it.jalur}`, gantiFotoLuring(it.body, url), { ulangAman: true });
+            await jalan(ANTREAN, "readwrite", (s) => s.delete(it.id));
+            await bersihkanFoto();
+        } catch (e) {
+            // Sinyal, jawaban tidak pasti, sesi berakhir, terlalu sering, IndexedDB galat: berhenti; urutan tetap untuk percobaan berikutnya.
+            if (!(e instanceof GagalKirim) || e.tidakPasti || e.status === 401 || e.status === 429) return;
+            await jalan(ANTREAN, "readwrite", (s) => s.put({ ...it, gagal: { pesan: e.message, kode: e.kode } } satisfies ItemLuring));
+            tahan.add(it.kunci);
+        } finally { kabari(); }
+    }
+}
+
+let berjalan: Promise<void> | null = null;
+/** Kirim antrean (sekali jalan per tab; antar-tab dijaga navigator.locks bila ada). Tidak pernah melempar. */
+export function jalankanAntrean(): Promise<void> {
+    if (typeof window === "undefined" || typeof indexedDB === "undefined") return Promise.resolve();
+    berjalan ??= (async () => {
+        try {
+            const kunci = navigator.locks;
+            await (kunci ? kunci.request("fk-luring", { ifAvailable: true }, (l) => (l ? proses() : undefined)) : proses());
+        } catch { /* IndexedDB tidak tersedia / galat: dicoba lagi nanti */ }
+        finally { berjalan = null; }
+    })();
+    return berjalan;
+}
+
+/** Antrean (semua, atau satu kunjungan) + menjalankan pengirim: saat dipasang, saat online, tiap 30 dtk. */
+export function useAntreanLuring(kunci?: string): ItemLuring[] {
+    const [items, setItems] = useState<ItemLuring[]>([]);
+    useEffect(() => {
+        let hidup = true;
+        const muat = () => void daftarLuring(kunci).then((x) => { if (hidup) setItems(x); }).catch(() => {});
+        const coba = () => void jalankanAntrean();
+        muat();
+        coba();
+        window.addEventListener(LURING_BERUBAH, muat);
+        window.addEventListener("online", coba);
+        const t = setInterval(coba, 30_000);
+        return () => { hidup = false; window.removeEventListener(LURING_BERUBAH, muat); window.removeEventListener("online", coba); clearInterval(t); };
+    }, [kunci]);
+    return items;
+}
+
+/** src gambar untuk url foto: "luring:<id>" -> object URL dari ponsel (dicabut saat berganti); lainnya apa adanya. */
+export function useSrcFoto(url: string | null | undefined): string | null {
+    const [src, setSrc] = useState<{ url: string; src: string } | null>(null);
+    useEffect(() => {
+        if (!adalahFotoLuring(url)) return;
+        let hidup = true, u: string | null = null;
+        void jalan<Foto>(FOTO, "readonly", (s) => s.get(url.slice("luring:".length))).then((f) => {
+            if (!hidup || !f) return;
+            u = URL.createObjectURL(f.blob);
+            setSrc({ url, src: u });
+        }).catch(() => {});
+        return () => { hidup = false; if (u) URL.revokeObjectURL(u); };
+    }, [url]);
+    return adalahFotoLuring(url) ? (src?.url === url ? src.src : null) : url ?? null;
+}
+
+/**
+ * Siapkan rute hari ini di ponsel (owner 12 Des 2026): service worker menyimpan halaman kunjungan + data tiap toko supaya bisa dibuka tanpa
+ * sinyal. Hanya URL yang belum disiapkan hari ini; yang berhasil dicatat di localStorage (dibalas service worker).
+ */
+export function siapkanLuring(urls: string[]) {
+    const sw = typeof navigator !== "undefined" ? navigator.serviceWorker?.controller : null;
+    if (!sw || !navigator.onLine) return;
+    const kunci = `fk-luring-siap-${hariIniWita()}`;
+    let sudah: string[] = [];
+    try { sudah = JSON.parse(localStorage.getItem(kunci) ?? "[]") as string[]; } catch { /* rusak = mulai lagi */ }
+    const baru = [...new Set(urls)].filter((u) => !sudah.includes(u));
+    if (baru.length === 0) return;
+    const ch = new MessageChannel();
+    ch.port1.onmessage = (e: MessageEvent<{ ok?: string[] }>) => {
+        try {
+            for (const k of Object.keys(localStorage)) if (k.startsWith("fk-luring-siap-") && k !== kunci) localStorage.removeItem(k);
+            const kini = JSON.parse(localStorage.getItem(kunci) ?? "[]") as string[];
+            localStorage.setItem(kunci, JSON.stringify([...new Set([...kini, ...(e.data.ok ?? [])])]));
+        } catch { /* penyimpanan penuh: disiapkan ulang lain kali */ }
+    };
+    sw.postMessage({ tipe: "hangatkan", urls: baru }, [ch.port2]);
+}
+

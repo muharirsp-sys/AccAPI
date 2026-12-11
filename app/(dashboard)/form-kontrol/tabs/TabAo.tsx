@@ -46,6 +46,9 @@ import { sisaLimit } from "@/lib/form-kontrol/order-kunjungan";
 import { alamatRingkas, htmlRute, punyaTitik, teksRute, urlPeta } from "@/lib/form-kontrol/peta";
 import { bacaFk, ditolakBukanRute, keBarisRute, kirimFk, simpanRute, useHariBeku } from "../lapangan";
 import { BatalkanLuarRute, TambahLuarRute } from "./LuarRute";
+import { kunciKunjungan } from "@/lib/form-kontrol/luring";
+import { siapkanLuring, useAntreanLuring } from "../luring";
+import { urlKunjungan } from "../visit/[custCode]/langkah";
 
 type Saring = "semua" | "belum" | "tidak" | "perhatian";
 /**
@@ -222,6 +225,18 @@ export default function TabAo({ scope }: { scope: Scope }) {
         return hasil;
     }, [tanggal, principle, salesCode]);
     const [load, muatUlang] = useLoad(loader);
+    // Mode luring (owner 12 Des 2026): antrean kunjungan di ponsel + rute hari ini disiapkan untuk dibuka tanpa sinyal (hanya salesman pemilik).
+    const antreanLuring = useAntreanLuring();
+    const kunciToko = (custCode: string) => kunciKunjungan({ salesCode, custCode, principle, date: tanggal });
+    const siapRute = salesman && salesCode === scope.salesCode && tanggal === hariIniWita() && load.status === "siap" ? load.data : undefined;
+    useEffect(() => {
+        if (!siapRute?.length) return;
+        siapkanLuring(["/api/form-kontrol/reasons", ...siapRute.flatMap((r) => {
+            const p = new URLSearchParams({ salesCode, custCode: r.custCode, principle, date: tanggal });
+            return [urlKunjungan({ salesCode, custCode: r.custCode, principle, date: tanggal }), `/api/form-kontrol/visit?${p}`,
+                `/api/form-kontrol/item-super/saran?${p}`, `/api/form-kontrol/nota?${new URLSearchParams({ salesCode, custCode: r.custCode, principle })}&sumber=sinkron`];
+        })]);
+    }, [siapRute, salesCode, principle, tanggal]);
 
     const asal = load.data;
     // Tanda prioritas yang belum dikirim = keinginan per toko (prioritas ya/tidak) untuk rute salesman|principal|tanggal ini.
@@ -436,7 +451,9 @@ export default function TabAo({ scope }: { scope: Scope }) {
                         </p>
                         <ul aria-label="Toko di rute" style={{ listStyle: "none", padding: 0 }}>
                             {shown.map((r) => {
-                                const b = badgeToko(r);
+                                const b = antreanLuring.some((x) => x.kunci === kunciToko(r.custCode))
+                                    ? { tone: "warn" as Tone, label: antreanLuring.some((x) => x.kunci === kunciToko(r.custCode) && x.gagal) ? "Kiriman ditolak" : "Menunggu sinyal" }
+                                    : badgeToko(r);
                                 const q = new URLSearchParams({ salesCode: r.salesCode, principle, date: tanggal });
                                 const alasanBintang = bukanPemilik ?? (adaHasilKunjungan(r.status) ? "Toko ini sudah punya hasil kunjungan" : undefined);
                                 // Owner 13 Okt: kunjungan luar rute salah tambah boleh dibatalkan pemiliknya hari itu, selama belum ada check-in/status
@@ -566,6 +583,15 @@ export default function TabAo({ scope }: { scope: Scope }) {
                 </MessageStrip>
             )}
             {sukses && <MessageStrip tone="pos" title="Terkirim.">{sukses}</MessageStrip>}
+            {antreanLuring.length > 0 && (() => {
+                const toko = (xs: typeof antreanLuring) => [...new Set(xs.map((x) => x.namaToko ?? x.kunci.split("|")[1]))];
+                const gagal = antreanLuring.filter((x) => x.gagal);
+                return gagal.length > 0
+                    ? <MessageStrip tone="neg" title={`Kiriman tanpa sinyal ditolak server: ${toko(gagal).join(", ")}.`}>
+                        Buka kunjungan toko itu untuk melihat sebabnya, lalu buang antreannya dan ulangi langkahnya.</MessageStrip>
+                    : <MessageStrip tone="warn" title={`${antreanLuring.length} langkah kunjungan menunggu sinyal (${toko(antreanLuring).length} toko).`}>
+                        Terkirim otomatis saat ada sinyal selama aplikasi terbuka. Pastikan terkirim sebelum 24.00 WITA hari ini: lewat hari ditolak server.</MessageStrip>;
+            })()}
             {infoBagi && <MessageStrip tone="warn" title="Jendela diblokir peramban." onClose={() => setInfoBagi("")}>{infoBagi}</MessageStrip>}
             {batalTakPasti && (
                 <MessageStrip tone="warn" title="Hasil pembatalan terakhir belum pasti.">

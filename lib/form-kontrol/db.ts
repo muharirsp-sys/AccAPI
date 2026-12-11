@@ -1096,8 +1096,11 @@ export async function saveCheckin(data: KunciKunjungan & {
     lat?: number | null; lng?: number | null; accuracy?: number | null;
     /** Di luar radius titik toko (owner 14 Nov 2026): pengajuan ke IT ditulis di transaksi yang sama. */
     ajuan?: AjuanLokasi;
+    /** Mode luring (owner 12 Des 2026): kiriman tertunda. `waktu` = jam perangkat yang sah (lib/form-kontrol/luring waktuLuring) atau null. */
+    luring?: { waktu: Date | null };
 }): Promise<HasilTulisKunjungan> {
     const now = new Date();
+    const checkinAt = data.luring?.waktu ?? now, checkinTerkirimAt = data.luring ? now : null;
     const periodYear = parseInt(data.date.split("-")[0], 10);
     const periodMonth = parseInt(data.date.split("-")[1], 10);
     const lat = data.lat ?? null, lng = data.lng ?? null, accuracy = data.accuracy ?? null;
@@ -1112,14 +1115,14 @@ export async function saveCheckin(data: KunciKunjungan & {
             principle: data.principle, date: data.date,
             periodMonth, periodYear,
             status: "not_visited", isVisited: true,
-            checkinAt: now, checkinPhotoUrl: data.photoUrl,
+            checkinAt, checkinTerkirimAt, checkinPhotoUrl: data.photoUrl,
             checkinLat: lat, checkinLng: lng, checkinAccuracy: accuracy, gpsFlag,
             noOrderReasonCode: null, noOrderNote: null,
             checkoutAt: null, checkoutPhotoUrl: null,
             autoMatched: false, source: "manual",
             createdBy: data.createdBy ?? null, createdAt: now, updatedAt: now,
         }).onConflictDoUpdate({ target: KUNCI_AO, set: {
-            checkinAt: now, checkinPhotoUrl: data.photoUrl,
+            checkinAt, checkinTerkirimAt, checkinPhotoUrl: data.photoUrl,
             checkinLat: lat, checkinLng: lng, checkinAccuracy: accuracy, gpsFlag,
             isVisited: true, updatedAt: now,
         } }).returning({ id: aoControlDaily.id });
@@ -1138,13 +1141,17 @@ export async function saveCheckout(data: {
     lat: number; lng: number; accuracy: number;
     /** Di luar radius titik toko: pengajuan ke IT ditulis di transaksi yang sama. */
     ajuan?: AjuanLokasi;
+    /** Mode luring (owner 12 Des 2026): seperti saveCheckin; jam perangkat check-out tidak pernah sebelum check-in tersimpan. */
+    luring?: { waktu: Date | null };
 }): Promise<{ galat: GalatOrder } | null> {
     const now = new Date();
+    const w = data.luring?.waktu;
     return db.transaction(async (tx) => {
         // BL-28 (owner 17 Nov 2026): check-out hanya untuk kunjungan yang SUDAH check-in. Dulu UPDATE tanpa syarat —
         // tanpa baris AO tidak ada yang berubah tetapi jawabannya tetap sukses, dan pengajuan lokasi tetap tertulis.
         const kena = await tx.update(aoControlDaily).set({
-            checkoutAt: now, checkoutPhotoUrl: data.photoUrl, updatedAt: now,
+            checkoutAt: w ? sql`GREATEST(${w.toISOString()}::timestamp, ${aoControlDaily.checkinAt})` : now, checkoutTerkirimAt: data.luring ? now : null,
+            checkoutPhotoUrl: data.photoUrl, updatedAt: now,
             checkoutLat: data.lat, checkoutLng: data.lng, checkoutAccuracy: data.accuracy,
         }).where(and(
             eq(aoControlDaily.salesCode, data.salesCode),
@@ -1248,6 +1255,8 @@ export async function getSpvDashboard(spvName: string, dateStr: string) {
             checkoutAt: aoControlDaily.checkoutAt,
             gpsFlag: aoControlDaily.gpsFlag,
             wajahStatus: aoControlDaily.wajahStatus,
+            checkinTerkirimAt: aoControlDaily.checkinTerkirimAt,
+            checkoutTerkirimAt: aoControlDaily.checkoutTerkirimAt,
             checkinPhotoUrl: aoControlDaily.checkinPhotoUrl,
             checkoutPhotoUrl: aoControlDaily.checkoutPhotoUrl,
         }).from(aoControlDaily).where(
@@ -1320,6 +1329,8 @@ export async function getSpvDashboard(spvName: string, dateStr: string) {
                     durFlag,
                     // Owner 16 Nov 2026: selfie check-in tidak cocok / tanpa wajah = tanda SPV (lib/form-kontrol/wajah.ts).
                     wajahFlag: benderaWajah(r.wajahStatus),
+                    // Mode luring (owner 12 Des 2026): check-in/out diisi tanpa sinyal, terkirim tertunda (jam = jam ponsel; cap foto memuat jam tiba).
+                    luringFlag: r.checkinTerkirimAt || r.checkoutTerkirimAt ? "luring" : null,
                     checkinPhotoUrl: r.checkinPhotoUrl ?? null,
                     checkoutPhotoUrl: r.checkoutPhotoUrl ?? null,
                     merchDone,
