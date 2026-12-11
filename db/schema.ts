@@ -1954,7 +1954,7 @@ export const aoControlDaily = pgTable("ao_control_daily", {
     // 0047 (NOT VALID di DB): rincian bayar hanya pada 'tertagih', lengkap, dan giro bernomor + jatuh tempo.
     tagihBayarCek: check("ao_control_daily_tagih_bayar", sql`(${t.tagihCara} IS NULL AND ${t.tagihNota} IS NULL AND ${t.tagihFotoUrl} IS NULL
             AND ${t.tagihGiroNomor} IS NULL AND ${t.tagihGiroJatuhTempo} IS NULL)
-        OR (${t.tagihStatus} = 'tertagih' AND ${t.tagihCara} IN ('tunai', 'transfer', 'giro') AND jsonb_typeof(${t.tagihNota}) = 'array'
+        OR (${t.tagihStatus} = 'tertagih' AND ${t.tagihCara} IN ('tunai', 'transfer', 'giro') AND coalesce(jsonb_typeof(${t.tagihNota}), '') = 'array'
             AND btrim(coalesce(${t.tagihFotoUrl}, '')) <> ''
             AND (${t.tagihCara} = 'giro') = (${t.tagihGiroNomor} IS NOT NULL AND ${t.tagihGiroJatuhTempo} IS NOT NULL))`),
 }));

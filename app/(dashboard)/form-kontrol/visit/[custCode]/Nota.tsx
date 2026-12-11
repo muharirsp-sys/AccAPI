@@ -167,7 +167,7 @@ export function IsianTagihan({ t, ubah, nota, diForm, wajib, salesName, custName
         <div className="fi-panel">
             <h2 className="fi-title-3">Tagihan nota</h2>
             <p className="fi-small fi-muted">
-                {nota ? `Toko ini punya ${nota.length} nota belum lunas, sisa ${rupiah(nota.reduce((a, x) => a + x.sisa, 0))}. ` : "Nota toko ini tidak terbaca. "}
+                {nota ? `Toko ini punya ${nota.filter((x) => x.sisa > 0).length} nota belum lunas, sisa ${rupiah(nota.reduce((a, x) => a + x.sisa, 0))}. ` : "Nota toko ini tidak terbaca. "}
                 Hasilnya langsung terlihat oleh Incaso.
             </p>
             <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Hasil tagih nota">
@@ -191,7 +191,7 @@ export function IsianTagihan({ t, ubah, nota, diForm, wajib, salesName, custName
                                 <div key={x.id} style={{ borderTop: "1px solid var(--line)", paddingTop: 8 }}>
                                     <label className="flex items-center gap-2" style={{ minHeight: 44 }}>
                                         <input type="checkbox" aria-label={`Nota ${x.nomor} dibayar`} checked={on} onChange={(e) => centang(x, e.target.checked)} style={radio} />
-                                        <span><span className="fi-mono">{x.nomor}</span> · sisa {rupiah(x.sisa)}
+                                        <span><span className="fi-mono">{x.nomor}</span> · {x.sisa > 0 ? `sisa ${rupiah(x.sisa)}` : "sudah dicatat, kini lunas di Accurate"}
                                             {diForm.includes(x.id) && <> <StatusBadge tone="info">Di form tagihan</StatusBadge></>}
                                             {x.lewatTempo ? <> <StatusBadge tone="neg">lewat tempo {x.lewatTempo} hari</StatusBadge></> : null}</span>
                                     </label>

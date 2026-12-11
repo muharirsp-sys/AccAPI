@@ -1348,7 +1348,7 @@ export const migrations = [
         IF to_regclass('ao_control_daily') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ao_control_daily_tagih_bayar') THEN
           ALTER TABLE ao_control_daily ADD CONSTRAINT ao_control_daily_tagih_bayar CHECK (
             (tagih_cara IS NULL AND tagih_nota IS NULL AND tagih_foto_url IS NULL AND tagih_giro_nomor IS NULL AND tagih_giro_jatuh_tempo IS NULL)
-            OR (tagih_status = 'tertagih' AND tagih_cara IN ('tunai', 'transfer', 'giro') AND jsonb_typeof(tagih_nota) = 'array'
+            OR (tagih_status = 'tertagih' AND tagih_cara IN ('tunai', 'transfer', 'giro') AND coalesce(jsonb_typeof(tagih_nota), '') = 'array'
                 AND btrim(coalesce(tagih_foto_url, '')) <> ''
                 AND (tagih_cara = 'giro') = (tagih_giro_nomor IS NOT NULL AND tagih_giro_jatuh_tempo IS NOT NULL))
           ) NOT VALID;

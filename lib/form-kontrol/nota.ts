@@ -141,7 +141,9 @@ export function periksaTagihan(v: unknown): { tagihan: Tagihan | null | undefine
         const fotoUrl = typeof o.fotoUrl === "string" ? o.fotoUrl.trim() : "";
         if (!FOTO_SAH.test(fotoUrl)) return { error: "Foto bukti bayar wajib." };
         const giroNomor = cara === "giro" && typeof o.giroNomor === "string" ? o.giroNomor.trim().slice(0, 40) : "";
-        const giroJatuhTempo = cara === "giro" ? tanggalIso(o.giroJatuhTempo) : null;
+        // Tanggal NYATA (bukan hanya bentuk): 2026-13-45 = 400 di sini, bukan 500 dari kolom date.
+        const jt = cara === "giro" ? tanggalIso(o.giroJatuhTempo) : null;
+        const giroJatuhTempo = jt && !Number.isNaN(Date.parse(`${jt}T00:00:00Z`)) && new Date(`${jt}T00:00:00Z`).toISOString().startsWith(jt) ? jt : null;
         if (cara === "giro" && (!giroNomor || !giroJatuhTempo)) return { error: "Giro wajib nomor BG dan tanggal jatuh tempo." };
         const nominal = Math.round(nota.reduce((s, y) => s + y.nominal * 100, 0)) / 100;
         if (nominal > NOMINAL_MAKS) return { error: "Jumlah tertagih terlalu besar." };
@@ -160,17 +162,25 @@ export function periksaTagihan(v: unknown): { tagihan: Tagihan | null | undefine
 const TOLERANSI_SISA = 0.5;
 
 /**
- * Nota yang dibayar harus nota belum lunas TOKO INI (dibaca server: Accurate langsung atau cache) dan nominalnya ≤ sisa (+ Rp 0,50 pembulatan).
- * Kembali = kalimat penolakan atau null (sah). Nota yang sudah dicatat pada kunjungan ini (`tersimpan`) boleh tetap ada walau sudah lunas di
- * Accurate (Incaso sudah menginput pelunasannya), dengan nominal yang sama.
+ * Nota yang dibayar harus nota belum lunas TOKO INI (dibaca server: Accurate langsung atau cache) dan nominalnya + yang sudah dicatat
+ * kunjungan LAIN hari ini untuk nota itu (`lain`) ≤ sisa (+ Rp 0,50 pembulatan). Nota yang sudah dicatat pada kunjungan ini (`tersimpan`)
+ * boleh tetap ada walau sudah lunas di Accurate (Incaso sudah menginput pelunasannya), dengan nominal yang sama.
+ * ponytail: `lain` hanya kunjungan HARI YANG SAMA — tagihan lapangan hari sebelumnya yang belum diinput Incaso tidak ikut dijumlah (tidak
+ *   ada tanda "sudah diinput" per kunjungan); Incaso melihatnya di Tagihan Kunjungan. Upgrade: tautkan tagih_nota ke pelunasan Kasir.
  */
-export function cocokNotaToko(nota: readonly NotaDibayar[], milikToko: readonly Nota[], tersimpan: readonly NotaDibayar[] = []): string | null {
+export function cocokNotaToko(nota: readonly NotaDibayar[], milikToko: readonly Nota[], tersimpan: readonly NotaDibayar[] = [],
+    lain: ReadonlyMap<number, number> = new Map()): string | null {
     for (const x of nota) {
         const lama = tersimpan.find((y) => y.fakturId === x.fakturId);
-        if (lama && lama.nominal === x.nominal) continue;
+        if (lama && Number(lama.nominal) === x.nominal) continue;
         const n = milikToko.find((y) => y.id === x.fakturId);
         if (!n) return `Nota ${x.nomor} bukan nota belum lunas toko ini. Muat ulang nota lalu pilih lagi.`;
-        if (x.nominal > n.sisa + TOLERANSI_SISA) return `Nominal nota ${x.nomor} melebihi sisanya (${n.sisa.toLocaleString("id-ID")}).`;
+        const sudah = lain.get(x.fakturId) ?? 0;
+        if (x.nominal + sudah > n.sisa + TOLERANSI_SISA) {
+            return sudah > 0
+                ? `Nota ${n.nomor} sudah dicatat tertagih ${sudah.toLocaleString("id-ID")} oleh kunjungan lain hari ini; sisanya ${n.sisa.toLocaleString("id-ID")}.`
+                : `Nominal nota ${n.nomor} melebihi sisanya (${n.sisa.toLocaleString("id-ID")}).`;
+        }
     }
     return null;
 }
@@ -197,8 +207,8 @@ export type HasilNotaForm =
  * tanpa hasil tagih; tidak_dikunjungi = tanpa check-in.
  */
 export function hasilNotaForm(n: { fakturId: number; custCode: string; principle: string }, kunjungan: readonly KunjunganTagih[]): HasilNotaForm {
-    const kode = n.custCode.trim().toUpperCase(), turunan = kodeJksUntuk(kode);
-    const k = kunjungan.find((x) => x.principle === n.principle && x.checkinAt
+    const kode = n.custCode.trim().toUpperCase(), turunan = kodeJksUntuk(kode), p = n.principle.trim().toUpperCase();
+    const k = kunjungan.find((x) => x.principle.trim().toUpperCase() === p && x.checkinAt
         && (kodeJksUntuk(x.custCode).includes(kode) || turunan.includes(x.custCode.trim().toUpperCase())));
     if (!k) return { hasil: "tidak_dikunjungi" };
     if (k.tagihStatus === "tertagih") {

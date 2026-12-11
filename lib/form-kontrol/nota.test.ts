@@ -47,6 +47,7 @@ test("periksaTagihan: undefined = tidak diubah, null = kosong, tertagih per nota
     assert.ok("error" in periksaTagihan({ ...sah, fotoUrl: "" }), "foto wajib untuk semua cara (owner 11 Des)");
     assert.ok("error" in periksaTagihan({ ...sah, fotoUrl: "https://contoh.com/a.jpg" }), "hanya unggahan Form Kontrol");
     assert.ok("error" in periksaTagihan({ ...sah, cara: "giro" }), "giro wajib nomor + jatuh tempo");
+    assert.ok("error" in periksaTagihan({ ...sah, cara: "giro", giroNomor: "BG 1", giroJatuhTempo: "2026-13-45" }), "tanggal tidak nyata = 400, bukan 500 DB");
     const giro = periksaTagihan({ ...sah, cara: "giro", giroNomor: " BG 123 ", giroJatuhTempo: "20/12/2026" });
     assert.ok("tagihan" in giro && giro.tagihan?.status === "tertagih" && giro.tagihan.giroNomor === "BG 123" && giro.tagihan.giroJatuhTempo === "2026-12-20");
     const tunaiGiro = periksaTagihan({ ...sah, giroNomor: "BG 9", giroJatuhTempo: "2026-12-20" });
@@ -70,6 +71,9 @@ test("cocokNotaToko: nota harus milik toko dan ≤ sisa (+0,50); yang sudah ters
     const lama = [{ fakturId: 99, nomor: "INV/9", nominal: 5 }];
     assert.equal(cocokNotaToko(lama, toko, lama), null, "simpan ulang sesudah Incaso melunasi");
     assert.ok(cocokNotaToko([{ fakturId: 99, nomor: "INV/9", nominal: 6 }], toko, lama), "nominal diubah = diperiksa lagi");
+    assert.match(cocokNotaToko([{ fakturId: 11, nomor: "INV/1", nominal: 60_000 }], toko, [], new Map([[11, 50_000]])) ?? "", /kunjungan lain hari ini/,
+        "dua kunjungan sehari pada nota sama tidak boleh melebihi sisa");
+    assert.equal(cocokNotaToko([{ fakturId: 11, nomor: "INV/1", nominal: 50_000 }], toko, [], new Map([[11, 50_000]])), null);
 });
 
 test("hasilNotaForm: tertagih per nota, nota lain dibayar, tidak tertagih, tanpa hasil, tidak dikunjungi; kode berakhiran cabang cocok", () => {
@@ -86,6 +90,7 @@ test("hasilNotaForm: tertagih per nota, nota lain dibayar, tidak tertagih, tanpa
     assert.deepEqual(hasilNotaForm(n, [k({})]), { hasil: "tidak_dicatat" });
     assert.deepEqual(hasilNotaForm(n, [k({ checkinAt: null })]), { hasil: "tidak_dikunjungi" });
     assert.deepEqual(hasilNotaForm(n, [k({ principle: "KINO NON FOOD" })]), { hasil: "tidak_dikunjungi" }, "principal lain");
+    assert.deepEqual(hasilNotaForm({ ...n, principle: "Heinz " }, [k({})]), { hasil: "tidak_dicatat" }, "principal beda huruf/spasi tetap cocok");
 });
 
 test("cocokSetoran: dalam sen; cocok persis atau dibulatkan ke atas Rp 100; kurang, lebih, belum setor", () => {

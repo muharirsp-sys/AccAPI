@@ -1,7 +1,7 @@
 /*
  * Tujuan: Form Tagihan (owner 11 Des 2026) di layar Incaso: per salesman, nota belum lunas yang dibawa hari itu (disusun otomatis dari toko rute
  *   pagi itu), hasil tiap nota dari kunjungan (tertagih / tidak / tidak dikunjungi), sisa sekarang, tandai nota fisik kembali, buang/pulihkan,
- *   tambah nota lewat nomornya, dan cetak form per salesman.
+ *   tambah nota lewat nomornya, lengkapi dari rute (nota baru hari ini; yang dibuang tetap dibuang), dan cetak form per salesman.
  * Caller: ./TagihanKunjungan.tsx (bagian "Form Tagihan").
  * Dependensi: GET/POST /api/form-kontrol/tagihan/form, components/fiori/{core,interactive}, lib/form-kontrol/constants (labelAlasanTagih),
  *   lib/promo-ui (rupiah), lib/tampil (KOSONG, sebabHttp, tanggalWita, waktuWita), lib/rekapan-nota/ui (tanggalPanjang).
@@ -131,6 +131,8 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
                         rowKey={(n) => String(n.fakturId)}
                         actions={<div className="flex flex-wrap items-end gap-2">
                             <span className="fi-small fi-tnum">Sisa {rupiah(total(a, (n) => Number(n.sisa)))} · tertagih {rupiah(total(a, tertagih))}</span>
+                            {data.bolehUbah && hariIni && <Button variant="tertiary" busy={sibuk === `l${f.formId}`}
+                                onClick={() => void kirim(`l${f.formId}`, { formId: f.formId, aksi: "lengkapi" })}>Lengkapi dari rute</Button>}
                             <Button icon={<Printer className="fi-icon" aria-hidden />} disabled={a.length === 0} onClick={() => setCetak(f)}>Cetak</Button>
                         </div>}
                         mobileItem={(n) => <ListItem title={n.custName ?? n.custCode} doc={n.nomor} amount={rupiah(Number(n.sisa))}

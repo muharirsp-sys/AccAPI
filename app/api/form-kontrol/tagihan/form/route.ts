@@ -1,7 +1,7 @@
 /*
  * Tujuan: Form Tagihan (owner 11 Des 2026) untuk layar Incaso. GET ?tanggal -> { ok, tanggal, bolehUbah, form: FormTagihanSales[] } (hari ini:
  *   form disusun otomatis lebih dulu bila belum ada). POST { tanggal, formId, aksi: buang|pulihkan|kembali|batal_kembali, fakturId } atau
- *   { tanggal, formId, aksi: "tambah", nomor } -> { ok }.
+ *   { tanggal, formId, aksi: "tambah", nomor } -> { ok } | { tanggal, formId, aksi: "lengkapi" } -> { ok, ditambah } (hari ini saja).
  * Caller: app/(dashboard)/tagihan-kunjungan/FormTagihan.tsx.
  * Dependensi: lib/rbac/resolve, lib/rbac (IZIN_TAGIHAN_KUNJUNGAN baca, IZIN_UBAH_FORM_TAGIHAN ubah), lib/form-kontrol/nota-db, lib/beranda witaToday.
  * Side Effects: SELECT; tulis form_tagihan(+_nota) saja (tanpa DELETE). Tidak menulis ke Accurate.
@@ -9,7 +9,7 @@
 import { NextResponse } from "next/server";
 import { resolveRequestPermissions } from "@/lib/rbac/resolve";
 import { IZIN_TAGIHAN_KUNJUNGAN, IZIN_UBAH_FORM_TAGIHAN } from "@/lib/rbac";
-import { AKSI_NOTA_FORM, muatFormTagihan, pastikanFormTagihan, tambahNotaForm, ubahNotaForm, type AksiNotaForm } from "@/lib/form-kontrol/nota-db";
+import { AKSI_NOTA_FORM, lengkapiFormTagihan, muatFormTagihan, pastikanFormTagihan, tambahNotaForm, ubahNotaForm, type AksiNotaForm } from "@/lib/form-kontrol/nota-db";
 import { witaToday } from "@/lib/beranda";
 
 const galat = (status: number, kode: string, error: string) => NextResponse.json({ ok: false, kode, error }, { status });
@@ -41,6 +41,12 @@ export async function POST(req: Request) {
     if (!b || !tanggalSah(b.tanggal) || !Number.isSafeInteger(formId) || formId <= 0) return galat(400, "INPUT_TIDAK_VALID", "Isian form tagihan tidak lengkap.");
     const oleh = gate.session!.user.name || gate.session!.user.id;
     try {
+        if (aksi === "lengkapi") {
+            // Nota rute yang belum ada di form (cache belum segar saat disusun / nota baru hari ini); hanya form hari ini.
+            if (b.tanggal !== witaToday()) return galat(409, "BUKAN_HARI_INI", "Form hanya bisa dilengkapi pada hari itu.");
+            const n = await lengkapiFormTagihan(formId, b.tanggal);
+            return n === null ? galat(404, "FORM_TIDAK_ADA", "Form tagihan tidak ditemukan.") : NextResponse.json({ ok: true, ditambah: n });
+        }
         if (aksi === "tambah") {
             // Nota tambahan dibaca dari cache = keadaan SEKARANG, jadi hanya untuk form hari ini.
             if (b.tanggal !== witaToday()) return galat(409, "BUKAN_HARI_INI", "Nota hanya bisa ditambah ke form hari ini.");

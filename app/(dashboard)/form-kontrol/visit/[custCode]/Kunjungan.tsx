@@ -38,7 +38,7 @@ import {
 import { FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { MERCHANDISING_AKTIF, TOKO_TUTUP_CODE, labelAlasanTagih } from "@/lib/form-kontrol/constants";
-import { tagihanTokoTutup, type CaraBayar, type NotaDibayar, type Tagihan } from "@/lib/form-kontrol/nota";
+import { tagihanTokoTutup, type CaraBayar, type Nota, type NotaDibayar, type Tagihan } from "@/lib/form-kontrol/nota";
 import { rupiah } from "@/lib/promo-ui";
 import type { GeoCoords } from "@/lib/form-kontrol/location";
 import { nomorDariRef, type LimitToko } from "@/lib/form-kontrol/order-kunjungan";
@@ -301,7 +301,12 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const tersimpanStatus = { status: (ao?.status && ao.status !== "not_visited") ? awalDari(ao.status) : null, code: ao?.noOrderReasonCode ?? "", note: ao?.noOrderNote ?? "" };
     // Tagihan: ditanya bila toko bernota (Accurate langsung), nota tak terbaca (boleh dilewati), atau sudah pernah dicatat. NOO tanpa nota.
     const notaAda = nota.status === "siap" && (nota.nota?.ringkas.jumlah ?? 0) > 0;
-    const daftarNota = nota.status === "siap" ? nota.nota?.nota ?? [] : [];
+    // Nota yang SUDAH dicatat dibayar pada kunjungan ini tetap bisa dipilih walau kini lunas di Accurate (Incaso sudah menginput): nomornya dari
+    // simpanan, sisa 0 — supaya kunjungan tersimpan tidak buntu di langkah Status (server menerima nota tersimpan dengan nominal sama).
+    const belumLunas = nota.status === "siap" ? nota.nota?.nota ?? [] : [];
+    const daftarNota: Nota[] = [...belumLunas, ...(ao?.tagihNota ?? []).filter((x) => !belumLunas.some((n) => n.id === Number(x.fakturId)))
+        .map((x) => ({ id: Number(x.fakturId), nomor: x.nomor, tanggal: "", jatuhTempo: null, nilai: Number(x.nominal), tertagih: Number(x.nominal), sisa: 0,
+            umur: 0, lewatTempo: null }))];
     const tanyaTagih = !noo && (notaAda || nota.status === "galat" || Boolean(ao?.tagihStatus));
     const tutupPilih = orderStatus === "not_order" && reasonCode === TOKO_TUTUP_CODE;
     const wajibTagih = notaAda && !tutupPilih;
@@ -540,7 +545,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                 </div>
                 {tanyaTagih && orderStatus && (tutupPilih
                     ? tutupBernota && <MessageStrip tone="info" title="Tagihan nota:">dicatat tidak tertagih karena toko tutup.</MessageStrip>
-                    : <IsianTagihan t={isiTagih} wajib={wajibTagih} nota={notaAda ? daftarNota : null} diForm={nota.status === "siap" ? nota.diForm : []}
+                    : <IsianTagihan t={isiTagih} wajib={wajibTagih} nota={daftarNota.length > 0 ? daftarNota : null} diForm={nota.status === "siap" ? nota.diForm : []}
                         salesName={store.salesName} custName={store.custName}
                         ubah={(p) => { setGalat(""); setIsiTagih((x) => ({ ...x, ...p })); }} />)}
                 {galat && <MessageStrip tone="neg" title="Gagal menyimpan.">{galat}</MessageStrip>}

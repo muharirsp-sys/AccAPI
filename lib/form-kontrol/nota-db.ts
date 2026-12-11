@@ -5,8 +5,8 @@
  * Caller: app/api/form-kontrol/nota (kunjungan), lib/form-kontrol/db.ts getTodayRoute (ringkasNotaRute), app/api/form-kontrol/tagihan (Incaso).
  * Dependensi: lib/accurate-session (resolveSyncCredentials — identitas sinkron, sama dengan cron/Kasir), lib/sync (accurateHeaders),
  *   ./db (pelangganCabang), ./nota (murni), db sales_invoice + kasir_pelunasan(_faktur).
- * Main Functions: bacaNotaToko, ringkasNotaRute, daftarTagihanKunjungan, pastikanFormTagihan, muatFormTagihan, tagihanHariIni, fakturDiForm,
- *   ubahNotaForm, tambahNotaForm, cocokKasirHari (owner 11 Des 2026).
+ * Main Functions: bacaNotaToko, ringkasNotaRute, daftarTagihanKunjungan, pastikanFormTagihan, lengkapiFormTagihan, muatFormTagihan, tagihanHariIni,
+ *   fakturDiForm, ubahNotaForm, tambahNotaForm, tertagihLainHari, cocokKasirHari (owner 11 Des 2026).
  * Side Effects: GET Accurate sales-invoice/list.do (BACA-SAJA, ≤ 3 halaman, 8 dtk per panggilan); SELECT cache + ao_control_daily + kasir_setoran.
  *   Tulis HANYA form_tagihan(+_nota) (Form Tagihan); tidak pernah menulis ke Accurate.
  *
@@ -159,24 +159,14 @@ export async function ringkasNotaRute(kode: string[], principle: string, hariIni
 
 // ── Form Tagihan (owner 11 Des 2026) ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-/**
- * Susun Form Tagihan tanggal itu untuk setiap salesman yang punya rute JKS dan belum punya form: SEMUA nota belum lunas (cache sales_invoice)
- * toko rutenya di cabang principal rute. Sekali per salesman per hari (uq_form_tagihan; permintaan serentak = satu pemenang), jadi buang/tambah
- * Incaso tidak tertimpa. Hanya untuk HARI INI (pemanggil memastikan): cache = keadaan sekarang, bukan keadaan tanggal lampau.
- * ponytail: dipicu saat Rute hari ini / layar Incaso pertama dibuka (bukan cron) — tanpa jadwal server baru; form terbentuk paling lambat saat
- *   orang pertama membutuhkannya. Nota yang jadi belum lunas sesudah form disusun ditambah Incaso lewat nomornya.
- */
-export async function pastikanFormTagihan(tanggal: string, oleh = "sistem"): Promise<number> {
-    const rute = await ruteSemuaSalesman(tanggal);
-    const sales = [...new Set(rute.map((r) => r.salesCode))];
-    if (sales.length === 0) return 0;
-    const ada = new Set((await db.select({ s: formTagihan.salesCode }).from(formTagihan)
-        .where(and(eq(formTagihan.tanggal, tanggal), inArray(formTagihan.salesCode, sales)))).map((r) => r.s));
-    const baru = rute.filter((r) => !ada.has(r.salesCode));
-    if (baru.length === 0) return 0;
-    const isi = new Map<string, Map<number, typeof formTagihanNota.$inferInsert>>();
-    for (const principle of new Set(baru.map((r) => r.principle))) {
-        const rs = baru.filter((r) => r.principle === principle);
+type BarisRute = Awaited<ReturnType<typeof ruteSemuaSalesman>>[number];
+type IsiNota = typeof formTagihanNota.$inferInsert;
+
+/** SEMUA nota belum lunas (cache) toko rute, per salesman: kode rute -> pelanggan cabang principal (sama dengan panel nota) -> faktur bersisa. */
+async function notaRute(rute: readonly BarisRute[], tanggal: string): Promise<Map<string, Map<number, IsiNota>>> {
+    const isi = new Map<string, Map<number, IsiNota>>();
+    for (const principle of new Set(rute.map((r) => r.principle))) {
+        const rs = rute.filter((r) => r.principle === principle);
         const cari = await pelangganCabang([...new Set(rs.map((r) => r.custCode))], principle);
         const nomor = [...new Set(rs.flatMap((r) => { const p = cari(r.custCode); return p ? [p.customerNo] : []; }))];
         const inv = nomor.length === 0 ? [] : await db.select({ customerNo: salesInvoiceCache.customerNo, id: salesInvoiceCache.id,
@@ -186,7 +176,7 @@ export async function pastikanFormTagihan(tanggal: string, oleh = "sistem"): Pro
         for (const r of rs) {
             const p = cari(r.custCode);
             if (!p) continue;
-            const per = isi.get(r.salesCode) ?? new Map();
+            const per = isi.get(r.salesCode) ?? new Map<number, IsiNota>();
             for (const n of notaDariBaris(inv.filter((x) => x.customerNo === p.customerNo), tanggal)) {
                 per.set(n.id, { formId: 0, fakturId: n.id, nomor: n.nomor, custCode: r.custCode, custName: r.custName, principle, customerNo: p.customerNo,
                     tanggalFaktur: n.tanggal, jatuhTempo: n.jatuhTempo, nilai: n.nilai, sisa: n.sisa, sumber: "otomatis" });
@@ -194,18 +184,63 @@ export async function pastikanFormTagihan(tanggal: string, oleh = "sistem"): Pro
             isi.set(r.salesCode, per);
         }
     }
+    return isi;
+}
+
+/** Sisip nota form per 500 baris (17 kolom × 500 jauh di bawah batas 65.535 parameter Postgres); nota yang sudah ada dilewati. */
+async function sisipNota(tx: Pick<typeof db, "insert">, formId: number, rows: Iterable<IsiNota>): Promise<number> {
+    const semua = [...rows].map((x) => ({ ...x, formId }));
+    let n = 0;
+    for (let i = 0; i < semua.length; i += 500) {
+        n += (await tx.insert(formTagihanNota).values(semua.slice(i, i + 500)).onConflictDoNothing().returning({ id: formTagihanNota.fakturId })).length;
+    }
+    return n;
+}
+
+/**
+ * Susun Form Tagihan tanggal itu untuk setiap salesman yang punya rute JKS dan belum punya form: SEMUA nota belum lunas (cache sales_invoice)
+ * toko rutenya di cabang principal rute. Sekali per salesman per hari (uq_form_tagihan; permintaan serentak = satu pemenang), jadi buang/tambah
+ * Incaso tidak tertimpa. Hanya untuk HARI INI (pemanggil memastikan): cache = keadaan sekarang, bukan keadaan tanggal lampau.
+ * `perlu` = kode salesman pemanggil: form-nya sudah ada -> selesai tanpa membaca rute semua salesman (Rute hari ini dimuat berkali-kali).
+ * ponytail: dipicu saat Rute hari ini / layar Incaso pertama dibuka (bukan cron) — tanpa jadwal server baru; form terbentuk paling lambat saat
+ *   orang pertama membutuhkannya. Nota yang jadi belum lunas sesudahnya (atau cache yang belum segar pagi itu) masuk lewat lengkapiFormTagihan.
+ */
+export async function pastikanFormTagihan(tanggal: string, o: { oleh?: string; perlu?: string } = {}): Promise<number> {
+    if (o.perlu) {
+        const [ada] = await db.select({ id: formTagihan.id }).from(formTagihan)
+            .where(and(eq(formTagihan.tanggal, tanggal), eq(formTagihan.salesCode, o.perlu))).limit(1);
+        if (ada) return 0;
+    }
+    const rute = await ruteSemuaSalesman(tanggal);
+    const sales = [...new Set(rute.map((r) => r.salesCode))];
+    if (sales.length === 0) return 0;
+    const ada = new Set((await db.select({ s: formTagihan.salesCode }).from(formTagihan)
+        .where(and(eq(formTagihan.tanggal, tanggal), inArray(formTagihan.salesCode, sales)))).map((r) => r.s));
+    const baru = rute.filter((r) => !ada.has(r.salesCode));
+    if (baru.length === 0) return 0;
+    const isi = await notaRute(baru, tanggal);
     let dibuat = 0;
     await db.transaction(async (tx) => {
         for (const s of new Set(baru.map((r) => r.salesCode))) {
-            const [h] = await tx.insert(formTagihan).values({ tanggal, salesCode: s, dibuatOleh: oleh }).onConflictDoNothing()
+            const [h] = await tx.insert(formTagihan).values({ tanggal, salesCode: s, dibuatOleh: o.oleh ?? "sistem" }).onConflictDoNothing()
                 .returning({ id: formTagihan.id });
             if (!h) continue; // disusun permintaan lain pada saat yang sama
             dibuat++;
-            const rows = [...(isi.get(s)?.values() ?? [])].map((x) => ({ ...x, formId: h.id }));
-            if (rows.length > 0) await tx.insert(formTagihanNota).values(rows);
+            await sisipNota(tx, h.id, isi.get(s)?.values() ?? []);
         }
     });
     return dibuat;
+}
+
+/**
+ * Lengkapi form HARI INI dari rute salesman-nya: nota belum lunas yang belum ada di form ditambah (sumber otomatis); yang dibuang Incaso tetap
+ * dibuang, yang sudah ada tidak diubah. Kembali = jumlah nota baru, atau null bila form tidak ada pada tanggal itu.
+ */
+export async function lengkapiFormTagihan(formId: number, tanggal: string): Promise<number | null> {
+    const [f] = await db.select({ salesCode: formTagihan.salesCode }).from(formTagihan).where(and(eq(formTagihan.id, formId), eq(formTagihan.tanggal, tanggal)));
+    if (!f) return null;
+    const rute = (await ruteSemuaSalesman(tanggal)).filter((r) => r.salesCode === f.salesCode);
+    return sisipNota(db, formId, (await notaRute(rute, tanggal)).get(f.salesCode)?.values() ?? []);
 }
 
 export type NotaForm = typeof formTagihanNota.$inferSelect & { hasil: HasilNotaForm; sisaSekarang: number | null };
@@ -346,4 +381,19 @@ export async function cocokKasirHari(tanggal: string) {
             kode: [...b.kode], kunjungan: b.kunjungan, tertagih: { ...b.tertagih, total: total(b.tertagih) },
             setoran: b.setoran ? { ...b.setoran, total: total(b.setoran) } : null, selisih: c.selisih, status: c.status };
     }).sort((a, b) => a.nama.localeCompare(b.nama));
+}
+
+/**
+ * Nominal tertagih per faktur dari kunjungan LAIN pada tanggal itu (semua salesman, kecuali kunjungan `k` sendiri) — penjaga nota yang sama
+ * ditagih dua kali dalam sehari (cocokNotaToko `lain`).
+ */
+export async function tertagihLainHari(k: { salesCode: string; custCode: string; principle: string; date: string }): Promise<Map<number, number>> {
+    const rows = await db.select({ s: aoControlDaily.salesCode, c: aoControlDaily.custCode, p: aoControlDaily.principle, nota: aoControlDaily.tagihNota })
+        .from(aoControlDaily).where(and(eq(aoControlDaily.date, k.date), eq(aoControlDaily.tagihStatus, "tertagih"), isNotNull(aoControlDaily.tagihNota)));
+    const per = new Map<number, number>();
+    for (const r of rows) {
+        if (r.s === k.salesCode && r.c === k.custCode && r.p === k.principle) continue;
+        for (const x of r.nota ?? []) per.set(Number(x.fakturId), Math.round(((per.get(Number(x.fakturId)) ?? 0) + Number(x.nominal)) * 100) / 100);
+    }
+    return per;
 }
