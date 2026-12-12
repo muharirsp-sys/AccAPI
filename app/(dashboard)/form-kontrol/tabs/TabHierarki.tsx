@@ -12,6 +12,7 @@
  *   dengan kalimat berkode yang tampil di dialog).
  * Owner 16 Nov 2026: per salesman tampil acuan wajah (foto + tanggal; diambil otomatis dari selfie check-in berwajah pertama) dan tombol
  *   Kosongkan acuan (POST /api/form-kontrol/wajah-acuan) bila acuannya keliru — check-in berikutnya menjadi acuan baru.
+ * Owner 12 Des 2026: panel Ringkasan WA 16.30 (./RingkasanWa) di bawah daftar — grup WhatsApp per SPV/SM.
  */
 "use client";
 
@@ -23,6 +24,7 @@ import { kunciNama } from "@/lib/form-kontrol/constants";
 import { normalHp } from "@/lib/form-kontrol/noo-aturan";
 import { KOSONG, tanggalWita } from "@/lib/tampil";
 import { ambilFk, tulisFk, useIzinFk, type Scope } from "../shared";
+import RingkasanWa from "./RingkasanWa";
 
 interface Profile { salesCode: string; salesName: string; principle: string; branch: string; spvName: string | null; smName: string | null; noHp?: string | null;
     sumberOrder?: SumberOrder;
@@ -169,6 +171,7 @@ export default function TabHierarki({ scope }: { scope: Scope }) {
             {kunci && <p className="fi-small fi-why">{kunci}</p>}
             {sukses && <MessageStrip tone="pos" title={sukses} onClose={() => setSukses("")} />}
             {isi}
+            <RingkasanWa />
             <ConfirmDialog
                 open={resetWajah !== null}
                 onClose={() => setResetWajah(null)}

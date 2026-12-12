@@ -50,5 +50,10 @@ COPY --from=builder /app/scripts/seed-insentif-sales.mjs ./scripts/seed-insentif
 
 RUN mkdir -p /app/data
 
+# Commit yang dibake ke image; dibaca /api/version agar CI bisa memastikan deploy benar-benar berganti.
+# SENGAJA di akhir stage runner: ARG di stage builder akan membatalkan cache npm ci + next build tiap commit.
+ARG GIT_SHA=unknown
+ENV APP_COMMIT_SHA=$GIT_SHA
+
 EXPOSE 3000
 CMD ["sh", "-c", "case \"${DATABASE_URL:-}\" in postgres://*|postgresql://*) ;; *) echo 'DATABASE_URL must be an injected PostgreSQL URL' >&2; exit 1;; esac; node scripts/init-db.mjs && node scripts/migrate-pg.mjs && node server.js"]
