@@ -1,6 +1,6 @@
 // Tujuan: Setelah webhook Coolify dipicu, TUNGGU sampai container produksi benar-benar menjalankan commit ini; picu ulang sekali bila macet; gagal keras bila tetap tidak berganti.
-// Caller: .github/workflows/deploy.yml (langkah "Trigger Coolify redeploy" dan "Verify").
-// Dependensi: Node >= 18 (fetch), env DEPLOY_URL, EXPECTED_SHA, COOLIFY_WEBHOOK_URL, COOLIFY_TOKEN; endpoint GET <DEPLOY_URL>/api/version.
+// Caller: .github/workflows/deploy.yml (langkah "Verify this commit is live", setelah langkah curl webhook).
+// Dependensi: Node >= 18 (fetch), env DEPLOY_URL, EXPECTED_SHA, COOLIFY_WEBHOOK_URL, COOLIFY_TOKEN, SKIP_FIRST_TRIGGER=1; endpoint GET <DEPLOY_URL>/api/version.
 // Main Functions: trigger(), runningSha(), main().
 // Side Effects: POST ke webhook Coolify (1x awal + paling banyak 1x ulang). Tidak menulis apa pun lainnya.
 //
@@ -16,6 +16,7 @@ const token = env('COOLIFY_TOKEN');
 const WAIT_MS = Number(env('WAIT_MINUTES') || 13) * 60_000; // > batas 600 dtk CoolifyTask
 const POLL_MS = Number(env('POLL_SECONDS') || 20) * 1000;
 const RETRIES = Number(env('RETRIGGERS') || 1);
+const SKIP_FIRST = env('SKIP_FIRST_TRIGGER') === '1'; // webhook awal sudah dipicu langkah curl sebelumnya
 
 if (!base || !expected) {
   console.error('::error::DEPLOY_URL dan EXPECTED_SHA wajib diisi');
@@ -66,9 +67,9 @@ async function main() {
     console.log(`Commit ${expected.slice(0, 8)} sudah berjalan; tidak perlu memicu deploy.`);
     return;
   }
-  console.log(`Sekarang berjalan: ${current}. Memicu deploy ${expected.slice(0, 8)}.`);
+  console.log(`Sekarang berjalan: ${current}. ${SKIP_FIRST ? 'Menunggu' : 'Memicu'} deploy ${expected.slice(0, 8)}.`);
   for (let attempt = 0; attempt <= RETRIES; attempt++) {
-    await trigger();
+    if (!(attempt === 0 && SKIP_FIRST)) await trigger();
     if (await waitFor(Date.now() + WAIT_MS)) {
       console.log(`Deploy terverifikasi: ${expected.slice(0, 8)} berjalan di ${base}`);
       return;

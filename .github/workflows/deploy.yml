@@ -143,14 +143,28 @@ jobs:
           cache-from: type=gha,scope=backend
           cache-to: type=gha,scope=backend,mode=max
 
-      # Webhook Coolify membalas "started" SEBELUM kerja sebenarnya selesai, dan job Coolify (`CoolifyTask`, batas
-      # 600 dtk) bisa mati diam-diam. Jadi langkah ini memicu deploy lalu MENUNGGU sampai /api/version produksi
-      # menampilkan SHA commit ini; bila macet ia memicu ulang sekali, lalu gagal keras (CI merah) bila tetap tidak berganti.
-      - name: Trigger Coolify redeploy and wait until this commit is live
+      - name: Trigger Coolify redeploy
+        env:
+          COOLIFY_WEBHOOK_URL: ${{ secrets.COOLIFY_WEBHOOK_URL }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: |
+          curl --silent --fail --show-error \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --request POST \
+            --url "$COOLIFY_WEBHOOK_URL" \
+            --header "Authorization: Bearer $COOLIFY_TOKEN" \
+            --header "Content-Type: application/json"
+
+      # Webhook di atas membalas "started" SEBELUM kerja sebenarnya selesai, dan job Coolify (`CoolifyTask`, batas
+      # 600 dtk) bisa mati diam-diam (11 Des 2026). Langkah ini MENUNGGU sampai /api/version produksi menampilkan
+      # SHA commit ini; bila macet ia memicu ulang webhook sekali, lalu gagal keras (CI merah) bila tetap tidak berganti.
+      - name: Verify this commit is live (retrigger once, fail loudly)
         timeout-minutes: 35
         env:
           COOLIFY_WEBHOOK_URL: ${{ secrets.COOLIFY_WEBHOOK_URL }}
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
           DEPLOY_URL: ${{ secrets.NEXT_PUBLIC_APP_URL }}
           EXPECTED_SHA: ${{ github.sha }}
+          SKIP_FIRST_TRIGGER: '1'
         run: node scripts/wait-for-deploy.mjs
