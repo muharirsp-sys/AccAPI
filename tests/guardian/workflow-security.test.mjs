@@ -46,8 +46,14 @@ test("deploy has explicit read baseline, serialized cancellation, and no auth se
   assert.match(workflow, /FRONTEND_IMAGE \}\}:\$\{\{ github\.sha \}\}/);
   assert.match(workflow, /BACKEND_IMAGE \}\}:\$\{\{ github\.sha \}\}/);
   assert.match(workflow, /timeout-minutes: 60/);
-  assert.match(workflow, /--connect-timeout 10/);
-  assert.match(workflow, /--max-time 30/);
+  // Pemicu Coolify kini skrip Node yang MENUNGGU hasil (bukan curl sekali jalan); batasnya harus tetap eksplisit.
+  assert.match(workflow, /run: node scripts\/wait-for-deploy\.mjs/);
+  assert.match(workflow, /Trigger Coolify redeploy[^\n]*\n\s+timeout-minutes: \d+/);
+  assert.match(workflow, /COOLIFY_TOKEN: \$\{\{ secrets\.COOLIFY_TOKEN \}\}/);
+  const waiter = readFileSync("scripts/wait-for-deploy.mjs", "utf8");
+  assert.match(waiter, /AbortSignal\.timeout\(30_000\)/);
+  assert.match(waiter, /AbortSignal\.timeout\(10_000\)/);
+  assert.match(waiter, /process\.exit\(1\)/);
   assert.doesNotMatch(workflow, /uses:\s*[^\s]+@v\d/);
   assert.doesNotMatch(workflow, /--header "Authorization: Bearer \$\{\{/);
 });
