@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { saveCheckin, resolveScope, canAccessSales, galatTanggalSalesman } from "@/lib/form-kontrol";
 import { jawabGalat } from "@/lib/order-cabang";
-import { periksaGps } from "@/lib/form-kontrol/gps";
+import { IZIN_LOKASI_BEBAS, periksaGps } from "@/lib/form-kontrol/gps";
 import { periksaLokasiKunjungan } from "@/lib/form-kontrol/lokasi-db";
 import { witaToday } from "@/lib/beranda";
 import { adalahFotoLuring, waktuLuring } from "@/lib/form-kontrol/luring";
@@ -23,8 +23,10 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
         }
         // Owner 14 Nov 2026: GPS wajib saat check-in (titik salesman = bahan analisa kunjungan + briefing); tanpa titik = 400 berkode.
-        const gps = periksaGps({ lat, lng, accuracy }, "check-in");
-        if ("galat" in gps) return jawabGalat(gps.galat);
+        // Owner 12 Des 2026: izin Admin lokasi_bebas = GPS tidak wajib, radius tidak diperiksa, koordinat tidak disimpan (lib/form-kontrol/gps.ts).
+        const lokasiBebas = gate.perms?.has(IZIN_LOKASI_BEBAS) === true;
+        const gps = lokasiBebas ? null : periksaGps({ lat, lng, accuracy }, "check-in");
+        if (gps && "galat" in gps) return jawabGalat(gps.galat);
         const scope = await resolveScope(session);
         if (!canAccessSales(scope, salesCode)) {
             return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -33,13 +35,13 @@ export async function POST(req: Request) {
         const mundur = galatTanggalSalesman(scope, date, witaToday());
         if (mundur) return jawabGalat(mundur);
         // Owner 14 Nov 2026: radius titik toko (fix 20 m / validasi 100 m); di luar radius = 409 DI_LUAR_RADIUS, atau ajuan ke IT bila beralasan.
-        const lokasi = await periksaLokasiKunjungan(custCode, gps.titik, alasanLuarRadius, "checkin", session.user.id);
+        const lokasi = gps ? await periksaLokasiKunjungan(custCode, gps.titik, alasanLuarRadius, "checkin", session.user.id) : {};
         if ("galat" in lokasi) return jawabGalat(lokasi.galat);
         // FK-MSM3: toko di luar rute tanggal itu (mis. kunjungan luar rute yang sudah dibatalkan) → 409 berkode, tanpa baris AO.
         const hasil = await saveCheckin({
             salesCode, custCode, principle, date, photoUrl, createdBy: session.user.id,
             penulis: { pemilik: scope.salesCode === salesCode, hariIni: witaToday() },
-            lat: gps.titik.lat, lng: gps.titik.lng, accuracy: gps.titik.accuracy, ajuan: lokasi.ajuan, luring,
+            lat: gps?.titik.lat ?? null, lng: gps?.titik.lng ?? null, accuracy: gps?.titik.accuracy ?? null, ajuan: lokasi.ajuan, luring, lokasiBebas,
         });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         // Owner 16 Nov 2026: selfie check-in dicocokkan dengan wajah acuan salesman SESUDAH check-in tersimpan; hasil apa pun (beda, tanpa

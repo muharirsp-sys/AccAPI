@@ -27,11 +27,19 @@ const KET_STATUS: Record<string, string> = {
     FAILED: "Sesi WA gagal; mulai ulang sesi di dasbor server WA.",
     STOPPED: "Sesi WA berhenti; mulai sesi di dasbor server WA.",
 };
+/** Jawaban GET apa pun bentuknya (server lama / galat proxy) tidak boleh merusak tab Hierarki: bagian yang tidak dikenal = kosong. */
+function bacaData(j: Record<string, unknown>): Data {
+    const h = j.hasil as Hasil | null;
+    return { siap: j.siap === true, status: typeof j.status === "string" ? j.status : "TIDAK DIKENAL", galat: typeof j.galat === "string" ? j.galat : null,
+        grupWa: Array.isArray(j.grupWa) ? (j.grupWa as Grup[]) : [], penerima: Array.isArray(j.penerima) ? (j.penerima as Penerima[]) : [],
+        grup: j.grup && typeof j.grup === "object" && !Array.isArray(j.grup) ? (j.grup as Data["grup"]) : {},
+        hasil: h && Array.isArray(h.terkirim) && Array.isArray(h.gagal) && Array.isArray(h.lewati) ? h : null };
+}
 const jam = (iso: string) => new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Makassar", dateStyle: "medium", timeStyle: "short" });
 
 export default function RingkasanWa() {
     const izin = useIzinFk("manage");
-    const [load, muatUlang] = useLoad(useCallback((): Promise<Load<Data>> => ambilFk("/api/form-kontrol/ringkasan-wa", (j) => j as unknown as Data,
+    const [load, muatUlang] = useLoad(useCallback((): Promise<Load<Data>> => ambilFk("/api/form-kontrol/ringkasan-wa", bacaData,
         "Setelan Ringkasan WA belum berhasil dimuat."), []));
     const [draf, setDraf] = useState<Record<string, string> | null>(null);
     const [pesan, setPesan] = useState<{ kunci: string; teks: string | null }[] | null>(null);

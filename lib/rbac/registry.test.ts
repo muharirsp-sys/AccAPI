@@ -34,7 +34,7 @@ for (const action of ["resolve_unknown", "override_duplicate", "repost_payment"]
 // AM-057: centang modul di UI grup TIDAK menyalakan kunci kapabilitas Finance (harus satu per satu);
 // mematikan modul mencabut semuanya, termasuk kapabilitas.
 // Kunci ditulis literal (re-review b955f836 #1): iterasi CAPABILITY_KEYS sendiri lulus walau satu kunci dibuang.
-assert.equal(CAPABILITY_KEYS.size, 8); // + order.robot_dome (3 Des 2026)
+assert.equal(CAPABILITY_KEYS.size, 9); // + order.robot_dome (3 Des 2026), + form_kontrol.lokasi_bebas (12 Des 2026)
 const moduleOn = toggleModuleKeys(new Set(), "finance");
 assert.ok(moduleOn.has("finance.view") && moduleOn.has("finance.post_accurate"), "centang modul menyalakan kunci biasa");
 for (const k of ["finance.resolve_unknown", "finance.override_duplicate", "finance.repost_payment"]) {
@@ -134,6 +134,10 @@ const fkOn = toggleModuleKeys(new Set(), "form_kontrol");
 assert.ok(fkOn.has("form_kontrol.noo_setujui") && !fkOn.has("form_kontrol.noo_ktp") && !fkOn.has("form_kontrol.noo_tautkan"),
     "centang modul Form Kontrol tanpa noo_ktp/noo_tautkan");
 assert.equal(permissionKeyLabel("form_kontrol.noo_ktp"), "Form Kontrol · Lihat KTP NOO");
+// Owner 12 Des 2026: check-in/out di luar lokasi toko = kapabilitas grup Admin (centang modul Form Kontrol tidak menyalakannya).
+assert.ok(isValidPermissionKey("form_kontrol.lokasi_bebas") && CAPABILITY_KEYS.has("form_kontrol.lokasi_bebas"), "lokasi_bebas wajib kunci kapabilitas");
+assert.ok(!fkOn.has("form_kontrol.lokasi_bebas"), "centang modul Form Kontrol tanpa lokasi_bebas");
+assert.equal(permissionKeyLabel("form_kontrol.lokasi_bebas"), "Form Kontrol · Check-in/out di Luar Lokasi Toko");
 assert.ok(canAccessPathWithKeys("/kasir/2026-10-05", ["kasir.view"]));
 assert.ok(!canAccessPathWithKeys("/kasir", ["dashboard.view", "pelunasan.kirim"]));
 // S7a: /admin/users = users.view ATAU users.manage (anyOf); /admin/groups tetap users.manage saja (GET grup hanya menerima users.manage).

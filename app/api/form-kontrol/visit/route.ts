@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
+import { IZIN_LOKASI_BEBAS } from "@/lib/form-kontrol/gps";
 import { getVisitDetail, resolveScope, canAccessSales, cekRuteKunjungan } from "@/lib/form-kontrol";
 import { witaToday } from "@/lib/beranda";
 
@@ -26,7 +27,9 @@ export async function GET(req: Request) {
         if (!detail) return NextResponse.json({ error: "Store not found" }, { status: 404 });
         // FK-MSM3: toko tidak di rute tanggal ini (dan belum punya baris AO) → layar menampilkan penjelasan, bukan wizard check-in.
         const galat = await cekRuteKunjungan({ salesCode, custCode, principle, date, penulis: { pemilik: scope.salesCode === salesCode, hariIni: witaToday() } });
-        return NextResponse.json({ ...detail, bukanRute: galat ? { kode: galat.kode, error: galat.error } : null });
+        // Owner 12 Des 2026: akun berizin lokasi_bebas (grup Admin) — layar tidak meminta GPS / radius; server check-in/out yang menegakkan.
+        return NextResponse.json({ ...detail, bukanRute: galat ? { kode: galat.kode, error: galat.error } : null,
+            lokasiBebas: gate.perms?.has(IZIN_LOKASI_BEBAS) === true });
     } catch {
         return NextResponse.json({ error: "Internal server error" }, { status: 500 });
     }
