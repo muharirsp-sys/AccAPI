@@ -1098,13 +1098,15 @@ export async function saveCheckin(data: KunciKunjungan & {
     ajuan?: AjuanLokasi;
     /** Mode luring (owner 12 Des 2026): kiriman tertunda. `waktu` = jam perangkat yang sah (lib/form-kontrol/luring waktuLuring) atau null. */
     luring?: { waktu: Date | null };
+    /** Izin Admin lokasi_bebas (owner 12 Des 2026): tanpa koordinat, gps_flag `lokasi_bebas` (bukan "tanpa_lokasi"). */
+    lokasiBebas?: boolean;
 }): Promise<HasilTulisKunjungan> {
     const now = new Date();
     const checkinAt = data.luring?.waktu ?? now, checkinTerkirimAt = data.luring ? now : null;
     const periodYear = parseInt(data.date.split("-")[0], 10);
     const periodMonth = parseInt(data.date.split("-")[1], 10);
     const lat = data.lat ?? null, lng = data.lng ?? null, accuracy = data.accuracy ?? null;
-    const gpsFlag = computeGpsFlag(lat, lng, accuracy);
+    const gpsFlag = data.lokasiBebas ? "lokasi_bebas" : computeGpsFlag(lat, lng, accuracy);
 
     return db.transaction(async (tx) => {
         const galat = await galatBukanRute(tx, data);
@@ -1137,8 +1139,8 @@ export const BELUM_CHECKIN: GalatOrder = { status: 409, kode: "BELUM_CHECKIN", e
 export async function saveCheckout(data: {
     salesCode: string; custCode: string; principle: string; date: string;
     photoUrl: string;
-    /** Owner 14 Nov 2026: GPS wajib saat check-out (route memeriksa lewat lib/form-kontrol/gps.ts periksaGps). */
-    lat: number; lng: number; accuracy: number;
+    /** Owner 14 Nov 2026: GPS wajib saat check-out (route memeriksa lewat lib/form-kontrol/gps.ts periksaGps); null = izin Admin lokasi_bebas. */
+    lat: number | null; lng: number | null; accuracy: number | null;
     /** Di luar radius titik toko: pengajuan ke IT ditulis di transaksi yang sama. */
     ajuan?: AjuanLokasi;
     /** Mode luring (owner 12 Des 2026): seperti saveCheckin; jam perangkat check-out tidak pernah sebelum check-in tersimpan. */

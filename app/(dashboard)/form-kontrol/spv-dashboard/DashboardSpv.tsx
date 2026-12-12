@@ -58,6 +58,7 @@ const GAGAL_DASHBOARD = "Dashboard gagal dimuat.";
 const FLAG_LABEL: Record<string, string> = {
     akurasi_rendah: "Akurasi GPS rendah",
     tanpa_lokasi: "Tanpa lokasi",
+    lokasi_bebas: "Di luar lokasi toko (izin Admin)",
     durasi_singkat: "Kunjungan < 5 menit",
     durasi_lama: "Kunjungan > 2 jam",
     wajah_beda: "Wajah tidak cocok",

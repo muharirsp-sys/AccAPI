@@ -3,8 +3,13 @@
  *   check-out juga dipakai sebagai data analisa kunjungan tiap toko dan bahan briefing"). Dulu GPS check-in opsional (null + tanda
  *   `tanpa_lokasi`); sekarang server menolak tulis tanpa titik dengan kode berkalimat, layar meminta GPS dinyalakan lalu Coba lagi.
  * Caller: app/api/form-kontrol/checkin/route.ts, app/api/form-kontrol/checkout/route.ts; uji ./peta.test.ts.
- * Main Functions: periksaGps. Side Effects: tidak ada (murni).
+ * Main Functions: periksaGps, IZIN_LOKASI_BEBAS. Side Effects: tidak ada (murni).
+ * Owner 12 Des 2026: akun berizin IZIN_LOKASI_BEBAS (kapabilitas grup Admin) check-in/check-out di luar lokasi toko — GPS tidak wajib, radius
+ *   tidak diperiksa (tanpa ajuan IT), koordinat TIDAK disimpan (lokasi kantor tidak boleh jadi bahan titik toko, lokasi-db antreanLokasi), dan
+ *   kunjungan bertanda gps_flag `lokasi_bebas` untuk SPV.
  */
+
+export const IZIN_LOKASI_BEBAS = "form_kontrol.lokasi_bebas";
 
 export type TitikGps = { lat: number; lng: number; accuracy: number };
 export type GalatGps = { status: 400; kode: "GPS_WAJIB" | "GPS_TIDAK_SAH"; error: string };

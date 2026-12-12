@@ -60,7 +60,9 @@ export const PERMISSION_REGISTRY = {
     //   bawahannya, grup Admin); SPV/SM pemegangnya juga melihat KTP lengkap NOO timnya. noo_ktp = lihat KTP lengkap semua NOO (grup Admin;
     //   KAPABILITAS, tiap buka dicatat kontrol_audit_log). noo_tautkan = tautkan NOO ke pelanggan Accurate (HANYA grup Admin; KAPABILITAS —
     //   form_kontrol.manage milik Manager/Admin Sales tidak cukup). Ke grup lewat docs/handover/RBAC_PRESET_NOO.sql.
-    form_kontrol: ["view", "submit", "manage", "noo_setujui", "noo_ktp", "noo_tautkan"],
+    // lokasi_bebas (owner 12 Des 2026) = check-in/check-out kunjungan di luar lokasi toko: GPS tidak wajib, radius tidak diperiksa, koordinat
+    //   tidak disimpan (lib/form-kontrol/gps.ts IZIN_LOKASI_BEBAS). KAPABILITAS, hanya grup Admin.
+    form_kontrol: ["view", "submit", "manage", "noo_setujui", "noo_ktp", "noo_tautkan", "lokasi_bebas"],
     // view          = boleh membuka halaman & membaca angkanya (dipakai semua GET modul ini)
     // view_dashboard= tab Dashboard SM. Terpisah dari `view` supaya Finance yang cuma
     //                 memverifikasi pembayaran tidak ikut melihat layar performa tim.
@@ -124,12 +126,13 @@ export const KUNCI_PENSIUN: ReadonlySet<string> = new Set([
 
 /** Kunci kapabilitas yang membuka kiriman ulang ke Accurate (D-14/D-15/D-18), menetapkan nasib faktur
  * tidak pasti (order.resolve_unknown, S6-0d E6), membuka kembali hari Kasir yang terkunci (kasir.buka, K1a), atau membuka DATA PRIBADI
- * KTP semua NOO (form_kontrol.noo_ktp, owner 13 Okt 2026), atau menautkan NOO ke pelanggan Accurate (form_kontrol.noo_tautkan, hanya grup Admin).
+ * KTP semua NOO (form_kontrol.noo_ktp, owner 13 Okt 2026), atau menautkan NOO ke pelanggan Accurate (form_kontrol.noo_tautkan, hanya grup Admin),
+ * atau check-in/check-out di luar lokasi toko (form_kontrol.lokasi_bebas, owner 12 Des 2026, hanya grup Admin).
  * UI grup tidak menyalakannya lewat centang modul — harus dicentang satu per satu (AM-057). UI bukan otoritas;
  * backend tetap menegakkan. */
 export const CAPABILITY_KEYS: ReadonlySet<string> = new Set([
     "finance.resolve_unknown", "finance.override_duplicate", "finance.repost_payment", "order.resolve_unknown", "order.robot_dome",
-    "kasir.buka", "form_kontrol.noo_ktp", "form_kontrol.noo_tautkan",
+    "kasir.buka", "form_kontrol.noo_ktp", "form_kontrol.noo_tautkan", "form_kontrol.lokasi_bebas",
 ]);
 
 const moduleKeys = (mod: PermissionModule) => PERMISSION_REGISTRY[mod].map((a) => `${mod}.${a}`);

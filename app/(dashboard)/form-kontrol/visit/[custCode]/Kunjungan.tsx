@@ -130,7 +130,9 @@ type Data = { store: StoreInfo | null; ao: AoInfo | null; merch: MerchInfo | nul
     /** Realisasi faktur Accurate bulan berjalan (owner 14 Nov 2026); null = server lama. */
     realisasi: { total: number; faktur: number } | null;
     /** Limit kredit toko (owner 14 Nov 2026); null = tidak diketahui (tidak tampil). */
-    limit: LimitToko | null };
+    limit: LimitToko | null;
+    /** Owner 12 Des 2026: akun berizin check-in/out di luar lokasi toko (GET visit `lokasiBebas`; server lama = false). */
+    lokasiBebas: boolean };
 
 /** `bukanRute` dari GET visit (FK-MSM3) → BukanRute tahap awal; bentuk lain = tidak ada penolakan. */
 function luarRuteAwal(v: unknown): BukanRute | null {
@@ -158,7 +160,7 @@ export default function Kunjungan(props: Props) {
             daftarLuring(kunciKunjungan({ salesCode, custCode, principle, date })).catch(() => [] as ItemLuring[])]);
         const tanpaSinyal = `${PESAN_SINYAL} Ini bukan toko kosong; coba lagi saat ada sinyal.`;
         // 404 = toko tidak ada di JKS salesman/principal ini → Kosong, bukan Galat.
-        if (v.status === 404) return { status: "siap", data: { store: null, ao: null, merch: null, reasons: [], bukanRute: null, sumberOrder: "accapi", itemSuper: null, saranGalat: null, titik: null, realisasi: null, limit: null } };
+        if (v.status === 404) return { status: "siap", data: { store: null, ao: null, merch: null, reasons: [], bukanRute: null, sumberOrder: "accapi", itemSuper: null, saranGalat: null, titik: null, realisasi: null, limit: null, lokasiBebas: false } };
         if (v.status === 400) return { status: "galat", error: "Kode salesman atau principal tidak terbawa. Buka kunjungan dari Rute hari ini." };
         if (v.status < 200 || v.status >= 300 || !v.data) return { status: "galat", error: v.status === 0 ? tanpaSinyal : sebabGagal(v.status) };
         if (r.status < 200 || r.status >= 300 || !r.data) return { status: "galat", error: `Daftar alasan tidak order gagal dimuat. ${r.status === 0 ? tanpaSinyal : sebabGagal(r.status)}` };
@@ -176,6 +178,7 @@ export default function Kunjungan(props: Props) {
                 realisasi: v.data.realisasi && typeof (v.data.realisasi as { total?: unknown }).total === "number"
                     ? v.data.realisasi as { total: number; faktur: number } : null,
                 limit: bacaLimit(v.data.limit),
+                lokasiBebas: v.data.lokasiBebas === true,
             },
         };
     }, [salesCode, custCode, principle, date]);
@@ -338,7 +341,11 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const pindah = (s: number | null) => { setGalat(""); setLihat(s); };
     /** Tahap yang diajukan ke IT di sesi ini (lokasi di luar radius titik toko). */
     const [ajuanIt, setAjuanIt] = useState<string[]>([]);
-    const radiusTeks = data.titik ? `Check-in dan check-out harus dalam ${RADIUS_M[data.titik.status]} m dari titik toko (${LABEL_STATUS_TITIK[data.titik.status].toLowerCase()}).`
+    // Owner 12 Des 2026: izin Admin form_kontrol.lokasi_bebas = check-in/check-out di luar lokasi toko (GPS tidak wajib, radius tidak diperiksa,
+    // lokasi tidak dicatat) — server yang menegakkan (lib/form-kontrol/gps.ts); layar hanya tidak meminta GPS (GET visit `lokasiBebas`).
+    const lokasiBebas = data.lokasiBebas;
+    const radiusTeks = lokasiBebas ? "Akun Anda berizin check-in dan check-out di luar lokasi toko (izin Admin): GPS tidak wajib dan lokasi tidak dicatat."
+        : data.titik ? `Check-in dan check-out harus dalam ${RADIUS_M[data.titik.status]} m dari titik toko (${LABEL_STATUS_TITIK[data.titik.status].toLowerCase()}).`
         : "Toko belum punya titik: lokasi check-in Anda dicatat sebagai bahan titik toko.";
 
     /**
@@ -501,9 +508,9 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                 <h2 className="fi-title-3">Mulai kunjungan</h2>
                 <p className="fi-small fi-muted">
                     Selfie di depan toko sebagai bukti check-in (wajib): wajah Anda terlihat jelas dan toko di belakang. Wajah dicocokkan dengan foto
-                    acuan Anda. GPS ponsel wajib menyala: titik Anda dicatat untuk analisa kunjungan. {radiusTeks}
+                    acuan Anda. {lokasiBebas ? "" : "GPS ponsel wajib menyala: titik Anda dicatat untuk analisa kunjungan. "}{radiusTeks}
                 </p>
-                <FotoBukti wajibLokasi selfie luring titik={data.titik} tahap="check-in" label="Ambil selfie check-in" judulGagal="Foto check-in belum terkirim."
+                <FotoBukti wajibLokasi={!lokasiBebas} selfie luring titik={lokasiBebas ? null : data.titik} tahap="check-in" label="Ambil selfie check-in" judulGagal="Foto check-in belum terkirim."
                     akibat="Langkah ini belum maju; check-in belum dipastikan tercatat."
                     salesName={store.salesName} custName={store.custName} disabledReason={tanpaIzin} onPersist={doCheckin} />
             </div>
@@ -701,7 +708,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                     </p>
                     <FotoBukti label={tutup ? "Ambil foto bukti toko tutup" : "Ambil foto check-out"} judulGagal={tutup ? "Foto bukti toko tutup belum terkirim." : "Foto check-out belum terkirim."}
                         akibat="Langkah ini belum maju; check-out belum dipastikan tercatat."
-                        wajibLokasi luring titik={data.titik} tahap="check-out" salesName={store.salesName} custName={store.custName} disabledReason={terkunci} onPersist={doCheckout} />
+                        wajibLokasi={!lokasiBebas} luring titik={lokasiBebas ? null : data.titik} tahap="check-out" salesName={store.salesName} custName={store.custName} disabledReason={terkunci} onPersist={doCheckout} />
                 </div>
                 <VariantNote bl="BL-28">Server belum menolak check-out tanpa check-in; layar ini yang menjaganya. Cap foto dibakar server dalam WIB (Asia/Jakarta). Usulan: tanggal dan cap WITA dari server, check-in ulang tersimpan sebagai riwayat.</VariantNote>
             </div>

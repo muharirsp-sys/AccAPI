@@ -42,7 +42,7 @@ type Pembanding = { kode: string; namaToko: string; status: StatusNoo; salesCode
 type Daftar = { rows: NooRingkas[]; selesaiTerpotong: boolean; batasSelesai: number };
 
 /** Bendera GPS dari server (kode) dalam bahasa tugas; kode di luar daftar tidak ditampilkan mentah. */
-const BENDERA_GPS: Record<string, string> = { akurasi_rendah: "akurasi rendah (> 1 km)", tanpa_lokasi: "tanpa lokasi" };
+const BENDERA_GPS: Record<string, string> = { akurasi_rendah: "akurasi rendah (> 1 km)", tanpa_lokasi: "tanpa lokasi", lokasi_bebas: "di luar lokasi toko (izin Admin)" };
 const NADA: Record<StatusNoo, Tone> = { menunggu_spv: "warn", disetujui: "info", ditolak: "neg", terdaftar: "pos" };
 const badge = (s: StatusNoo) => <StatusBadge tone={NADA[s]}>{LABEL_STATUS_NOO[s]}</StatusBadge>;
 
