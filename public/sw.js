@@ -70,6 +70,9 @@ function dataLuring(req) {
       if (res.ok) {
         const clone = res.clone();
         caches.open(DATA_CACHE).then((c) => c.put(req, clone)).catch(() => {});
+      } else if (res.status === 401) {
+        // Sesi berakhir (keluar lewat jalur apa pun / akun lain di ponsel ini): salinan data + halaman dibuang.
+        Promise.all([caches.delete(DATA_CACHE), caches.delete(PAGE_CACHE)]).catch(() => {});
       }
       return res;
     })
@@ -89,7 +92,9 @@ async function hangatkan(urls) {
       } else {
         const html = await res.clone().text();
         await page.put(u, res);
-        for (const a of new Set(html.match(/\/_next\/static\/[^"'\s)\\]+/g) || [])) {
+        // Aset di tag <script>/<link> ("/_next/static/…") DAN di data RSC halaman ("static/chunks/…" tanpa awalan — chunk komponen halaman).
+        const aset = (html.match(/(?:\/_next\/)?static\/(?:chunks|css|media)\/[^"'\s\\]+/g) || []).map((x) => (x.startsWith("/_next/") ? x : `/_next/${x}`));
+        for (const a of new Set(aset)) {
           if (await statik.match(a)) continue;
           const r = await fetch(a).catch(() => null);
           if (r && r.ok) await statik.put(a, r);
@@ -115,7 +120,9 @@ self.addEventListener("message", (event) => {
   if (d.tipe === "bersihkan") {
     event.waitUntil(Promise.all([caches.delete(DATA_CACHE), caches.delete(PAGE_CACHE)]));
   } else if (d.tipe === "hangatkan" && Array.isArray(d.urls)) {
-    const urls = d.urls.filter((u) => typeof u === "string" && u.startsWith("/") && !u.startsWith("//")).slice(0, 400);
+    // Hanya URL situs ini (bentuk "/\\host" pun diurai lalu dibandingkan asalnya).
+    const sah = (u) => { try { return typeof u === "string" && new URL(u, self.location.origin).origin === self.location.origin; } catch { return false; } };
+    const urls = d.urls.filter(sah).slice(0, 400);
     const port = event.ports && event.ports[0];
     event.waitUntil(hangatkan(urls).then((ok) => port && port.postMessage({ ok }), () => port && port.postMessage({ ok: [] })));
   }

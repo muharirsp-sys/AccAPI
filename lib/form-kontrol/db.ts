@@ -1330,7 +1330,10 @@ export async function getSpvDashboard(spvName: string, dateStr: string) {
                     // Owner 16 Nov 2026: selfie check-in tidak cocok / tanpa wajah = tanda SPV (lib/form-kontrol/wajah.ts).
                     wajahFlag: benderaWajah(r.wajahStatus),
                     // Mode luring (owner 12 Des 2026): check-in/out diisi tanpa sinyal, terkirim tertunda (jam = jam ponsel; cap foto memuat jam tiba).
+                    // Tunda = jam tiba − jam ponsel (menit, terbesar dari check-in/out): jam ponsel yang dimundurkan terlihat SPV.
                     luringFlag: r.checkinTerkirimAt || r.checkoutTerkirimAt ? "luring" : null,
+                    luringTundaMenit: r.checkinTerkirimAt || r.checkoutTerkirimAt ? Math.max(0, ...[[r.checkinAt, r.checkinTerkirimAt], [r.checkoutAt, r.checkoutTerkirimAt]]
+                        .map(([at, tiba]) => (at && tiba ? Math.round((tiba.getTime() - at.getTime()) / 60000) : 0))) : null,
                     checkinPhotoUrl: r.checkinPhotoUrl ?? null,
                     checkoutPhotoUrl: r.checkoutPhotoUrl ?? null,
                     merchDone,

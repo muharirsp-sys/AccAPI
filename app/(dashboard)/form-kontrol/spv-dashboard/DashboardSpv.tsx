@@ -34,8 +34,9 @@ interface VisitRow {
     gpsFlag: string | null; durFlag: string | null;
     /** Owner 16 Nov 2026: wajah_beda | wajah_tanpa | null. */
     wajahFlag?: string | null;
-    /** Owner 12 Des 2026: "luring" = diisi tanpa sinyal, terkirim tertunda | null. */
+    /** Owner 12 Des 2026: "luring" = diisi tanpa sinyal, terkirim tertunda | null; tunda = jam tiba − jam ponsel (menit). */
     luringFlag?: string | null;
+    luringTundaMenit?: number | null;
     checkinPhotoUrl: string | null; checkoutPhotoUrl: string | null;
     merchDone: number; merchTotal: number;
     /** FK-MSM2: kunjungan luar rute (toko tidak di JKS hari itu). */
@@ -383,7 +384,8 @@ function KartuSalesman({ r, kunci, onTandai, onBatal }: { r: SalesmanRow; kunci?
                                         <b>{v.custName}</b>{v.luarRute && <> <StatusBadge tone="info">{isKodeNoo(v.custCode) ? "Toko baru (NOO)" : "Luar rute"}</StatusBadge></>}
                                         <span className="fi-sub">
                                             {rentangWita(v.checkinAt, v.checkoutAt)} WITA · {v.durationMinutes !== null ? `${v.durationMinutes} mnt` : KOSONG}{MERCHANDISING_AKTIF ? ` · Merch ${v.merchDone}/${v.merchTotal}` : ""}
-                                            {" · "}{flags.length === 0 ? "tanpa tanda" : flags.map((f) => FLAG_LABEL[f] ?? f).join(", ")}
+                                            {" · "}{flags.length === 0 ? "tanpa tanda" : flags.map((f) => (f === "luring" && v.luringTundaMenit != null
+                                                ? `Diisi tanpa sinyal, terkirim ${lamaLapangan(v.luringTundaMenit)} kemudian` : FLAG_LABEL[f] ?? f)).join(", ")}
                                         </span>
                                     </span>
                                 </li>
