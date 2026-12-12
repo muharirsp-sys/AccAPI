@@ -8,7 +8,10 @@
  * Side Effects: kamera + izin lokasi; POST /api/upload/form-kontrol (FormData sama dengan kode lama: file, salesName, custName, lat, lng);
  *   object URL pratinjau (dicabut setelah tersimpan); beforeunload selama foto belum tersimpan.
  *
- * Mode luring tidak dibuat (P1): foto hanya bertahan selama layar ini terbuka.
+ * Mode luring (owner 12 Des 2026) bila `luring`: unggahan gagal karena sinyal -> foto (+ jam ambil, GPS) disimpan di ponsel (IndexedDB,
+ *   ../../luring) dan onPersist menerima "luring:<id>"; pemanggil mengantrekan kirimannya. Titik toko (`titik`) diketahui = radius diperiksa
+ *   di ponsel dulu (lib/form-kontrol/radius, sama dengan server) supaya alasan ajuan IT ditanya sekarang, bukan ditolak saat antrean terkirim.
+ *   Tanpa `luring` (merchandising): foto hanya bertahan selama layar ini terbuka.
  * Owner 14 Nov 2026: `wajibLokasi` (check-in & check-out) — lokasi dibaca SEBELUM unggah lewat ambilLokasi; GPS mati/ditolak = foto tetap di
  *   layar dengan kalimat cara menyalakan GPS (PESAN_GPS_KUNJUNGAN) + Coba lagi (membaca lokasi ulang), tidak ada unggahan/tulis tanpa titik.
  *   Radius titik toko (fix 20 m / validasi 100 m): server menjawab 409 DI_LUAR_RADIUS (kalimat berisi jarak) -> Coba lagi membaca GPS ulang, atau
@@ -20,13 +23,15 @@ import { useState } from "react";
 import { Camera, RefreshCw, Send } from "lucide-react";
 import { Button, MessageStrip, StatusBadge } from "@/components/fiori/core";
 import { FormField, useUnsavedGuard } from "@/components/fiori/interactive";
-import { MAKS_ALASAN, MIN_ALASAN } from "@/lib/form-kontrol/radius";
+import { MAKS_ALASAN, MIN_ALASAN, kalimatLuarRadius, periksaRadius, type TitikToko } from "@/lib/form-kontrol/radius";
+import { adalahFotoLuring } from "@/lib/form-kontrol/luring";
+import { simpanFotoLuring, useSrcFoto } from "../../luring";
 import CameraCapture from "@/components/form-kontrol/camera-capture";
 import { PESAN_GPS_KUNJUNGAN, ambilLokasiKunjungan, getCurrentCoords, type GeoCoords } from "@/lib/form-kontrol/location";
 import { GagalKirim, PESAN_SINYAL, kirimFk } from "../../lapangan";
 
 /** `alasan` = alasan ajuan IT yang belum dipastikan terkirim (jaringan putus) — Coba lagi mengirimnya lagi. */
-type Tunda = { blob: Blob; preview: string; coords?: GeoCoords | null; url?: string; alasan?: string };
+type Tunda = { blob: Blob; preview: string; diambil: string; coords?: GeoCoords | null; url?: string; alasan?: string };
 
 type Props = {
     /** Label tombol ambil foto, mis. "Ambil foto check-in". */
@@ -51,6 +56,11 @@ type Props = {
     wajibLokasi?: boolean;
     /** Owner 16 Nov 2026: check-in = selfie (kamera depan) untuk validasi wajah. */
     selfie?: boolean;
+    /** Mode luring (owner 12 Des 2026): tanpa sinyal = foto disimpan di ponsel, onPersist menerima "luring:<id>". */
+    luring?: boolean;
+    /** Titik toko untuk memeriksa radius di ponsel saat tanpa sinyal; null = tidak diperiksa (server memeriksa saat terkirim). */
+    titik?: TitikToko | null;
+    tahap?: "check-in" | "check-out";
 };
 
 /** Lokasi wajib belum terbaca: kalimatnya sudah memuat cara menyalakan GPS + Coba lagi. */
@@ -65,7 +75,9 @@ function pesanGagal(e: unknown): string {
     return e instanceof Error ? e.message : "Foto belum tersimpan.";
 }
 
-export default function FotoBukti({ label, judulGagal, akibat, existingUrl, butir, salesName, custName, onPersist, disabledReason, kecil, wajibLokasi, selfie }: Props) {
+export default function FotoBukti({ label, judulGagal, akibat, existingUrl, butir, salesName, custName, onPersist, disabledReason, kecil, wajibLokasi, selfie,
+    luring, titik, tahap = "check-in" }: Props) {
+    const srcTersimpan = useSrcFoto(existingUrl);
     const [kamera, setKamera] = useState(false);
     const [tunda, setTunda] = useState<Tunda | null>(null);
     const [status, setStatus] = useState<"kirim" | "galat" | null>(null);
@@ -92,17 +104,26 @@ export default function FotoBukti({ label, judulGagal, akibat, existingUrl, buti
                 } else coords = await getCurrentCoords();
             }
             if (!url) {
+                const isian: Record<string, string> = {};
+                if (salesName) isian.salesName = salesName;
+                if (custName) isian.custName = custName;
+                if (coords) { isian.lat = String(coords.lat); isian.lng = String(coords.lng); }
                 const fd = new FormData();
                 fd.append("file", new File([t.blob], "kunjungan.jpg", { type: "image/jpeg" }));
-                if (salesName) fd.append("salesName", salesName);
-                if (custName) fd.append("custName", custName);
-                if (coords) {
-                    fd.append("lat", String(coords.lat));
-                    fd.append("lng", String(coords.lng));
+                for (const [k, v] of Object.entries(isian)) fd.append(k, v);
+                try {
+                    const d = await kirimFk("/api/upload/form-kontrol", fd);
+                    url = typeof d.url === "string" ? d.url : "";
+                    if (!url) throw new GagalKirim("Server tidak mengembalikan alamat foto.", true);
+                } catch (e) {
+                    if (!(luring && e instanceof GagalKirim && e.tidakPasti)) throw e;
+                    // Tanpa sinyal: radius diperiksa di ponsel (aturan server sama), lalu foto + jam ambil disimpan di ponsel.
+                    if (wajibLokasi && titik && coords && !ajuan) {
+                        const h = periksaRadius(coords, titik);
+                        if (!h.dalam) throw new GagalKirim(`${kalimatLuarRadius(h, coords.accuracy, tahap)} (Diperiksa di ponsel, tanpa sinyal.)`, false, 409, "DI_LUAR_RADIUS");
+                    }
+                    url = await simpanFotoLuring(t.blob, { ...isian, waktuPerangkat: t.diambil });
                 }
-                const d = await kirimFk("/api/upload/form-kontrol", fd);
-                url = typeof d.url === "string" ? d.url : "";
-                if (!url) throw new GagalKirim("Server tidak mengembalikan alamat foto.", true);
             }
             await onPersist(url, coords, ajuan);
             URL.revokeObjectURL(t.preview);
@@ -126,14 +147,14 @@ export default function FotoBukti({ label, judulGagal, akibat, existingUrl, buti
 
     function ambil(blob: Blob) {
         if (tunda) URL.revokeObjectURL(tunda.preview);
-        const t: Tunda = { blob, preview: URL.createObjectURL(blob) };
+        const t: Tunda = { blob, preview: URL.createObjectURL(blob), diambil: new Date().toISOString() };
         setTunda(t);
         setKamera(false);
         void kirim(t);
     }
 
     const sibuk = status === "kirim";
-    const gambar = tunda?.preview ?? existingUrl ?? null;
+    const gambar = tunda?.preview ?? srcTersimpan ?? null;
     const tombolAmbil = (
         <Button variant={existingUrl || tunda ? (kecil ? "secondary" : "tertiary") : kecil ? "secondary" : "primary"} icon={<Camera className="fi-icon" aria-hidden />}
             disabled={Boolean(disabledReason) || sibuk} disabledReason={disabledReason} onClick={() => setKamera(true)}
@@ -152,6 +173,7 @@ export default function FotoBukti({ label, judulGagal, akibat, existingUrl, buti
                         : { width: "100%", maxHeight: "12rem", objectFit: "cover", borderRadius: "var(--r-md)", boxShadow: "var(--shadow-1)" }} />
             )}
             {sibuk && <StatusBadge tone="info" busy>Mengunggah foto…</StatusBadge>}
+            {!tunda && adalahFotoLuring(existingUrl) && <StatusBadge tone="warn">Tersimpan di ponsel · terkirim saat ada sinyal</StatusBadge>}
             {status === "galat" && (
                 <MessageStrip tone="neg" title={judulGagal}>
                     {pesan} {sebabLokasi ? "Foto tetap di layar ini." : "Foto tetap di layar ini; tekan Coba lagi saat ada sinyal."} {akibat}

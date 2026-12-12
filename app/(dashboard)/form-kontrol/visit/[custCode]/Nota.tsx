@@ -30,7 +30,9 @@ export function useNota(k: { salesCode: string; custCode: string; principle: str
     const [ke, setKe] = useState(0);
     useEffect(() => {
         let batal = false;
-        void ambilJson(`/api/form-kontrol/nota?${new URLSearchParams(k)}`).then((r) => {
+        const url = `/api/form-kontrol/nota?${new URLSearchParams(k)}`;
+        // Mode luring (owner 12 Des 2026): tanpa sinyal = salinan data sinkron yang disiapkan di ponsel (siapkanLuring, Rute hari ini).
+        void ambilJson(url).then((r) => (r.status === 0 ? ambilJson(`${url}&sumber=sinkron`) : r)).then((r) => {
             if (batal) return;
             if (r.status >= 200 && r.status < 300 && r.data) setM({ status: "siap", nota: (r.data.nota as NotaToko | null) ?? null,
                 diForm: Array.isArray(r.data.diForm) ? (r.data.diForm as unknown[]).map(Number) : [] });
@@ -57,7 +59,7 @@ export function PanelNota({ m, onUlang }: { m: MuatNota; onUlang: () => void }) 
     const n = m.nota;
     if (!n) return null; // toko tanpa pelanggan cabang principal (NOO / principal gabungan): tidak ada nota yang bisa dibaca
     const sumber = n.sumber === "accurate" ? `Langsung dari Accurate, ${waktuWita(n.dibacaPada)} WITA.`
-        : "Accurate tidak terbaca; ini data sinkron terakhir (bisa tertinggal ± 1 jam).";
+        : "Accurate tidak terbaca (atau tanpa sinyal); ini data sinkron yang tersimpan (bisa tertinggal). Nominal tagih diperiksa ulang server saat terkirim.";
     if (n.ringkas.jumlah === 0) {
         return <p className="fi-small"><ReceiptText className="fi-icon" aria-hidden style={{ verticalAlign: "-3px" }} /> Tidak ada nota belum lunas. <span className="fi-subtle">{sumber}</span></p>;
     }
@@ -228,7 +230,7 @@ export function IsianTagihan({ t, ubah, nota, diForm, wajib, salesName, custName
                         <p className="fi-small" style={{ fontWeight: 600 }}>Foto bukti bayar *</p>
                         <p className="fi-small fi-subtle">Kwitansi/nota bertanda tangan, bukti transfer, atau lembar giro.</p>
                         <FotoBukti label="Ambil foto bukti bayar" judulGagal="Foto bukti bayar belum terkirim." akibat="Hasil tagih belum bisa disimpan."
-                            existingUrl={t.fotoUrl} salesName={salesName} custName={custName} onPersist={async (url) => ubah({ fotoUrl: url })} />
+                            luring existingUrl={t.fotoUrl} salesName={salesName} custName={custName} onPersist={async (url) => ubah({ fotoUrl: url })} />
                     </div>
                 </>
             )}

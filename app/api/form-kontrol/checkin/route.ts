@@ -5,6 +5,7 @@ import { jawabGalat } from "@/lib/order-cabang";
 import { periksaGps } from "@/lib/form-kontrol/gps";
 import { periksaLokasiKunjungan } from "@/lib/form-kontrol/lokasi-db";
 import { witaToday } from "@/lib/beranda";
+import { adalahFotoLuring, waktuLuring } from "@/lib/form-kontrol/luring";
 import { periksaWajahCheckin } from "@/lib/form-kontrol/wajah-db";
 
 export async function POST(req: Request) {
@@ -15,6 +16,9 @@ export async function POST(req: Request) {
     try {
         const body = await req.json();
         const { salesCode, custCode, principle, date, photoUrl, lat, lng, accuracy, alasanLuarRadius } = body;
+        // Mode luring (owner 12 Des 2026): foto harus sudah terunggah; waktuPerangkat = kiriman tertunda (jam perangkat sah dipakai, jam tiba dicatat).
+        if (adalahFotoLuring(photoUrl)) return jawabGalat({ status: 400, kode: "FOTO_BELUM_TERUNGGAH", error: "Foto belum terunggah; kirim ulang saat ada sinyal." });
+        const luring = typeof body.waktuPerangkat === "string" ? { waktu: waktuLuring(body.waktuPerangkat, date, new Date()) } : undefined;
         if (!salesCode || !custCode || !principle || !date || !photoUrl) {
             return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
         }
@@ -35,7 +39,7 @@ export async function POST(req: Request) {
         const hasil = await saveCheckin({
             salesCode, custCode, principle, date, photoUrl, createdBy: session.user.id,
             penulis: { pemilik: scope.salesCode === salesCode, hariIni: witaToday() },
-            lat: gps.titik.lat, lng: gps.titik.lng, accuracy: gps.titik.accuracy, ajuan: lokasi.ajuan,
+            lat: gps.titik.lat, lng: gps.titik.lng, accuracy: gps.titik.accuracy, ajuan: lokasi.ajuan, luring,
         });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         // Owner 16 Nov 2026: selfie check-in dicocokkan dengan wajah acuan salesman SESUDAH check-in tersimpan; hasil apa pun (beda, tanpa

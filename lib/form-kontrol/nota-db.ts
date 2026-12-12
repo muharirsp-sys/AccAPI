@@ -83,11 +83,13 @@ async function bacaBayar(nota: readonly Nota[], databaseId: string): Promise<Bay
  * "sinkron"). null = toko tanpa pelanggan di cabang principal (mis. NOO, principal bukan nama cabang Accurate) — layar tidak menampilkan panel.
  * Melempar hanya bila cache juga tidak terbaca.
  */
-export async function bacaNotaToko(custCode: string, principle: string, hariIni: string): Promise<NotaToko | null> {
+export async function bacaNotaToko(custCode: string, principle: string, hariIni: string, o: { sinkron?: boolean } = {}): Promise<NotaToko | null> {
     const pel = (await pelangganCabang([custCode], principle))(custCode);
     if (!pel) return null;
     let sumber: NotaToko["sumber"] = "accurate", terpotong = false, databaseId = "", rows: Record<string, unknown>[];
     try {
+        // `sinkron` (mode luring, owner 12 Des 2026): langsung data sinkron, tanpa membebani Accurate saat ponsel menyiapkan rute.
+        if (o.sinkron) throw new Error("sinkron");
         ({ rows, terpotong, databaseId } = await bacaAccurate(pel.id));
     } catch {
         sumber = "sinkron";

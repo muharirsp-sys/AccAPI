@@ -1,8 +1,13 @@
-// Service Worker AccAPI — VERSION-based cache invalidation, no API caching.
+// Service Worker AccAPI — VERSION-based cache invalidation.
 // Increment VERSION on every deploy to auto-purge stale caches.
-const VERSION = "accapi-v4";
+// Mode luring kunjungan (owner 12 Des 2026): GET /api/form-kontrol/* = jaringan dulu, cadangan DATA_CACHE bila tanpa sinyal; pesan
+// "hangatkan" (app/(dashboard)/form-kontrol/luring.ts siapkanLuring) menyimpan halaman kunjungan + data rute hari ini; "bersihkan" saat keluar.
+// Kiriman (POST) tidak pernah lewat sini: antrean di IndexedDB halaman.
+const VERSION = "accapi-v5";
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
+const DATA_CACHE = `${VERSION}-data`;
+const DATA_MAKS_UMUR_MS = 2 * 24 * 60 * 60 * 1000;
 
 const PRECACHE = ["/offline.html", "/icons/icon-192x192.png", "/icons/icon-512x512.png"];
 
@@ -53,12 +58,87 @@ function offlineResponse() {
   return new Response("Offline", { status: 503, statusText: "Offline" });
 }
 
+// Data lapangan Form Kontrol yang boleh dibaca tanpa sinyal (GET saja; tulis lewat antrean halaman).
+function isDataLuring(url) {
+  return url.pathname.startsWith("/api/form-kontrol/");
+}
+
+// Jaringan dulu; berhasil = salinan disimpan. Tanpa sinyal = salinan terakhir, atau galat jaringan asli (halaman menyebutnya "tanpa sinyal").
+function dataLuring(req) {
+  return fetch(req)
+    .then((res) => {
+      if (res.ok) {
+        const clone = res.clone();
+        caches.open(DATA_CACHE).then((c) => c.put(req, clone)).catch(() => {});
+      } else if (res.status === 401) {
+        // Sesi berakhir (keluar lewat jalur apa pun / akun lain di ponsel ini): salinan data + halaman dibuang.
+        Promise.all([caches.delete(DATA_CACHE), caches.delete(PAGE_CACHE)]).catch(() => {});
+      }
+      return res;
+    })
+    .catch(async () => (await caches.match(req, { cacheName: DATA_CACHE, ignoreVary: true })) || Response.error());
+}
+
+// Siapkan URL satu per satu (tidak membanjiri server); halaman = HTML + aset /_next/static yang dirujuknya. Berhenti saat sinyal putus.
+async function hangatkan(urls) {
+  const ok = [];
+  const [data, page, statik] = await Promise.all([caches.open(DATA_CACHE), caches.open(PAGE_CACHE), caches.open(STATIC_CACHE)]);
+  for (const u of urls) {
+    try {
+      const res = await fetch(u, { credentials: "same-origin", cache: "no-store" });
+      if (!res.ok || res.redirected) continue;
+      if (new URL(u, self.location.origin).pathname.startsWith("/api/")) {
+        await data.put(u, res);
+      } else {
+        const html = await res.clone().text();
+        await page.put(u, res);
+        // Aset di tag <script>/<link> ("/_next/static/…") DAN di data RSC halaman ("static/chunks/…" tanpa awalan — chunk komponen halaman).
+        const aset = (html.match(/(?:\/_next\/)?static\/(?:chunks|css|media)\/[^"'\s\\]+/g) || []).map((x) => (x.startsWith("/_next/") ? x : `/_next/${x}`));
+        for (const a of new Set(aset)) {
+          if (await statik.match(a)) continue;
+          const r = await fetch(a).catch(() => null);
+          if (r && r.ok) await statik.put(a, r);
+        }
+      }
+      ok.push(u);
+    } catch {
+      break;
+    }
+  }
+  // Data lebih dari 2 hari dibuang (header Date dari server).
+  for (const req of await data.keys()) {
+    const r = await data.match(req);
+    const t = Date.parse((r && r.headers.get("date")) || "");
+    if (!t || Date.now() - t > DATA_MAKS_UMUR_MS) await data.delete(req);
+  }
+  return ok;
+}
+
+self.addEventListener("message", (event) => {
+  const d = event.data || {};
+  if (event.origin && event.origin !== self.location.origin) return;
+  if (d.tipe === "bersihkan") {
+    event.waitUntil(Promise.all([caches.delete(DATA_CACHE), caches.delete(PAGE_CACHE)]));
+  } else if (d.tipe === "hangatkan" && Array.isArray(d.urls)) {
+    // Hanya URL situs ini (bentuk "/\\host" pun diurai lalu dibandingkan asalnya).
+    const sah = (u) => { try { return typeof u === "string" && new URL(u, self.location.origin).origin === self.location.origin; } catch { return false; } };
+    const urls = d.urls.filter(sah).slice(0, 400);
+    const port = event.ports && event.ports[0];
+    event.waitUntil(hangatkan(urls).then((ok) => port && port.postMessage({ ok }), () => port && port.postMessage({ ok: [] })));
+  }
+});
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   if (!req.url.startsWith("http")) return;
 
   const url = new URL(req.url);
+
+  if (url.origin === self.location.origin && isDataLuring(url)) {
+    event.respondWith(dataLuring(req));
+    return;
+  }
 
   // Bypass: let API / dynamic routes go straight to the network, no caching.
   if (url.origin === self.location.origin && isBypass(url)) return;
@@ -97,7 +177,7 @@ self.addEventListener("fetch", (event) => {
         })
         .catch(
           async () =>
-            (await caches.match(req)) ||
+            (await caches.match(req, { ignoreVary: true })) ||
             (await caches.match("/offline.html")) ||
             offlineResponse(),
         ),
