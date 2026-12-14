@@ -534,6 +534,13 @@ async def payments_update(request: Request):
                     return JSONResponse(status_code=400, content={"ok": False, "error": f"Tanggal setor {key} harus tanggal YYYY-MM-DD yang sah (2020 s.d. besok)."})
                 rec["tgl_setor"] = tgl_setor
                 changed = True
+            if "tgl_terima_barang" in item:
+                # Owner 14 Des 2026: kolom "Terima barang" di Rekaman; diisi admin (LPB dari Accurate tidak membawanya).
+                tgl_terima = s(item.get("tgl_terima_barang", ""))
+                if tgl_terima and not _tanggal_sah(tgl_terima):
+                    return JSONResponse(status_code=400, content={"ok": False, "error": f"Tanggal terima barang {key} harus tanggal YYYY-MM-DD yang sah (2020 s.d. besok)."})
+                rec["tgl_terima_barang"] = tgl_terima
+                changed = True
             if "actual_date" in item:
                 rec["actual_date"] = s(item.get("actual_date", ""))
                 changed = True

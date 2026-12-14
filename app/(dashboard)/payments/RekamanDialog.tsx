@@ -238,13 +238,12 @@ export function RincianRekaman({ baris, onClose, draf, galat, izinUbah, izinHapu
                         <KeyValues items={[
                             ["Tanggal WIN · JT", `${tanggalTampil(r.tgl_win)} · ${tanggalTampil(r.tgl_jtempo_win || r.jt_win)}`],
                             ["Nilai WIN", r.nilai_win_display ? `Rp ${r.nilai_win_display}` : KOSONG],
-                            ["Terima barang", tanggalTampil(r.tgl_terima_barang)],
                             ["Pengajuan · SPPD", [r.submission_id, r.sppd_no].filter(Boolean).join(" · ") || KOSONG],
                             ...(r.nomor_va ? [["No. VA tujuan", <span key="va" className="fi-mono">{r.nomor_va}</span>] as [string, ReactNode]] : []),
                             ["Purchase Payment", r.accurate_purchase_payment_number || KOSONG],
                         ]} />
                         <div className="fi-formgrid">
-                            {ISIAN.filter((i) => (i.key !== "tgl_setor" || tipe === "LPB") && (tipe === "NON_LPB" || (i.key !== "jenis_dokumen" && i.key !== "nomor_dokumen") || nilaiAwal(r, i.key))).map((i) => {
+                            {ISIAN.filter((i) => ((i.key !== "tgl_setor" && i.key !== "tgl_terima_barang") || tipe === "LPB") && (tipe === "NON_LPB" || (i.key !== "jenis_dokumen" && i.key !== "nomor_dokumen") || nilaiAwal(r, i.key))).map((i) => {
                                 const v = draf[i.key] ?? nilaiAwal(r, i.key);
                                 const berubah = draf[i.key] !== undefined;
                                 return (
