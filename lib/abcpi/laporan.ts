@@ -1,6 +1,6 @@
 /*
  * Tujuan: Faktur (INV) + retur (RJN) Accurate cabang ABC dan stok → baris laporan harian ABCPI sesuai template ABCPI.xlsx
- *   (sheet "Template SO" 41 kolom dan "Template Stok"), plus CSV pipe untuk FTP ABC (pengganti otomasi Excel lokal).
+ *   (sheet "Template SO" 41 kolom dan "Template Stok"), plus CSV pipe untuk SIAPI ABC (dulu FTP; pengganti otomasi Excel lokal).
  * Caller: lib/abcpi/jalankan.ts; uji lib/abcpi/laporan.test.ts.
  * Dependensi: peta-barang.json (kode barang → [kode principle, isi]; daftar harga sheet "ABC PI" Okt 2026, null = non-produk).
  * Main Functions: barisSales, barisStok, keCsv, rincianDiskon, mingguExcel, akhirBulan.

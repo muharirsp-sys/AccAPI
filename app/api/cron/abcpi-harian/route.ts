@@ -1,7 +1,7 @@
 /*
- * Tujuan: Laporan harian ABCPI terjadwal — 20.00 WITA (ulang 21.00/22.00 untuk kanal yang gagal), FTP + email; akhir bulan ditahan.
+ * Tujuan: Laporan harian ABCPI terjadwal — 20.00 WITA (ulang 21.00/22.00 untuk kanal yang gagal), SIAPI + email; akhir bulan ditahan.
  * Caller: cron VPS /etc/cron.d/accapi → accapi-cron.sh dengan Bearer CRON_SECRET. ?tanggal=YYYY-MM-DD untuk mengulang hari lain.
- * Dependensi: lib/abcpi/jalankan. Side Effects: lihat jalankanAbcpi (baca Accurate, FTP, email, arsip data/abcpi).
+ * Dependensi: lib/abcpi/jalankan. Side Effects: lihat jalankanAbcpi (baca Accurate, SIAPI, email, arsip data/abcpi).
  */
 import { NextResponse } from "next/server";
 import { requireCronSecret } from "@/lib/api-security";
