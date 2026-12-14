@@ -21,7 +21,7 @@ const besokWita = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makas
 
 const LENGKAP = { tipe_pengajuan: "LPB", tgl_setor: "2026-10-07", tgl_invoice: "2026-10-06", jt_invoice: "2026-11-05", status_pembayaran: "", locked_reason: "" };
 const REKAMAN = [
-    { ...LENGKAP, record_id: "LPB-A-001", no_lpb: "LPB-A-001", principle: "PRINCIPLE A", invoice_no: "INV-A-1", nilai_invoice: "12.400.000", nilai_win: 12_400_000, nilai_win_display: "12.400.000", updated_at: "u1" },
+    { ...LENGKAP, record_id: "LPB-A-001", no_lpb: "LPB-A-001", principle: "PRINCIPLE A", invoice_no: "INV-A-1", nilai_invoice: "12.400.000", nilai_win: 12_400_000, nilai_win_display: "12.400.000", updated_at: "u1", tgl_terima_barang: "2026-10-05" },
     { ...LENGKAP, record_id: "LPB-A-002", no_lpb: "LPB-A-002", principle: "PRINCIPLE A", invoice_no: "INV-A-2", nilai_invoice: "18.950.000", nilai_win: 18_900_000, nilai_win_display: "18.900.000" },
     { ...LENGKAP, record_id: "CBD_1A2B3C4D", tipe_pengajuan: "CBD", no_lpb: "", principle: "PRINCIPLE B", invoice_no: "INV-B-9", nilai_invoice: "12.500.000", nilai_win: 12_500_000, tgl_invoice: "", jt_invoice: "" },
     { ...LENGKAP, record_id: "LPB-A-003", no_lpb: "LPB-A-003", principle: "PRINCIPLE A", invoice_no: "", nilai_invoice: "17.750.000", nilai_win: 17_750_000 },
@@ -82,6 +82,10 @@ test("Rekaman: galat bukan kosong, tile menyaring, baris terkunci tidak bisa diu
     await expect(tiles.getByRole("button", { name: /Siap diajukan\s*3/ })).toBeVisible();
     await expect(tiles.getByRole("button", { name: /Draf · belum lengkap\s*1/ })).toBeVisible();
     await expect(main.getByText("Kurang: No. invoice")).toBeVisible();
+    // Owner 14 Des 2026: kolom Terima barang (tanggal terima LPB; kosong = belum diisi).
+    await expect(tabel.getByRole("columnheader", { name: "Terima barang" })).toBeVisible();
+    await expect(tabel.getByRole("row", { name: /LPB-A-001/ }).getByText("05/10/2026", { exact: true }).first()).toBeVisible();
+    await tabel.screenshot({ path: "test-results/rekaman-kolom-terima-barang.png" });
 
     await tiles.getByRole("button", { name: /Sudah transfer/ }).click();
     await expect(tiles.getByRole("button", { name: /Sudah transfer/ })).toHaveAttribute("aria-pressed", "true");
@@ -255,6 +259,7 @@ test("Rekaman tahap 2: LPB dari Accurate = Belum disetor, tidak bisa dipilih; Ko
     const dlg = page.getByRole("dialog");
     await expect(dlg.getByText("Dibuat otomatis dari Faktur Pembelian Accurate", { exact: false })).toBeVisible();
     await expect(dlg.getByLabel("Tanggal setor")).toHaveValue("");
+    await expect(dlg.getByLabel("Tanggal terima barang")).toHaveValue(""); // Accurate tidak membawa tanggal terima: diisi admin
     // Dialog sempit = daftar (ResponsiveTable versi ponsel), bukan tabel.
     const barang = dlg.getByRole("list", { name: "Barang di Accurate" });
     await expect(barang.getByText("ABC KECAP MANIS 135ML")).toBeVisible();

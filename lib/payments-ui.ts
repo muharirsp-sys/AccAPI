@@ -132,11 +132,13 @@ export function statusFinance(statusPembayaran: string, posting: string): { labe
 }
 
 // ── Isian yang boleh diubah dari layar Rekaman ──
-export type Isian = "tgl_setor" | "principle" | "invoice_no" | "tgl_invoice" | "jt_invoice" | "jenis_dokumen" | "nomor_dokumen" | "nilai_invoice" | "actual_date" | "tgl_pembayaran";
+export type Isian = "tgl_setor" | "tgl_terima_barang" | "principle" | "invoice_no" | "tgl_invoice" | "jt_invoice" | "jenis_dokumen" | "nomor_dokumen" | "nilai_invoice" | "actual_date" | "tgl_pembayaran";
 /** Isian yang boleh diubah di jalur Pembayaran (sama dengan grid lama; No. LPB dan tipe tidak pernah bisa diubah dari layar). */
 export const ISIAN: Array<{ key: Isian; label: string; jenis: "teks" | "tanggal" | "angka" }> = [
     // Tahap 2: kosong = belum disetor (LPB tidak bisa diajukan). Hanya LPB.
     { key: "tgl_setor", label: "Tanggal setor", jenis: "tanggal" },
+    // Owner 14 Des 2026: tampil sebagai kolom di Rekaman; LPB dari Accurate tidak membawanya (Accurate tidak menyimpan tanggal terima).
+    { key: "tgl_terima_barang", label: "Tanggal terima barang", jenis: "tanggal" },
     { key: "principle", label: "Principal", jenis: "teks" },
     { key: "invoice_no", label: "No. invoice", jenis: "teks" },
     { key: "tgl_invoice", label: "Tanggal invoice", jenis: "tanggal" },

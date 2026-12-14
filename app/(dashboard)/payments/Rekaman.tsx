@@ -287,6 +287,8 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
             `${tanggalTampil(tampil(r, "tgl_invoice"))} · JT ${tanggalTampil(tampil(r, "jt_invoice"))}`,
             aktif(actual) && `Actual date ${tanggalTampil(r.actual_date)}`, aktif(bayar) && `Tanggal bayar pabrik ${tanggalTampil(r.tgl_pembayaran)}`,
         ].filter(Boolean).join(" · ") },
+        // Owner 14 Des 2026: tanggal terima barang sebagai kolom sendiri (hanya LPB; isian di rincian rekaman).
+        { key: "terima", header: "Terima barang", secondary: true, cell: (r) => (tipeRekaman(r) === "LPB" ? tanggalTampil(tampil(r, "tgl_terima_barang")) : NILAI_KOSONG) },
         { key: "nilai", header: "Nilai invoice", align: "end", cell: (r) => <span className="fi-tnum">{nilaiTampil(r)}</span> },
         { key: "selisih", header: "Selisih WIN", align: "end", secondary: true, cell: (r) => <span className="fi-tnum">{selisih(r)}</span> },
         { key: "status", header: "Status", cell: statusSel },

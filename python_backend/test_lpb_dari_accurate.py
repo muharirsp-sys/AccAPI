@@ -118,6 +118,10 @@ def check_sinkron_dan_ajukan():
         r = client.post("/payments/update", json={"items": [{"record_id": "LPB/2612/MT00010", "tgl_setor": salah}]})
         assert r.status_code == 400, (salah, r.text[:200])
     assert client.post("/payments/update", json={"items": [{"record_id": "LPB/2612/MT00010", "tgl_setor": "2026-12-10"}]}).status_code == 200
+    # Owner 14 Des 2026: tanggal terima barang (kolom Rekaman) diisi admin; format & rentang sama ketatnya dengan tanggal setor.
+    assert client.post("/payments/update", json={"items": [{"record_id": "LPB/2612/MT00010", "tgl_terima_barang": "2026-13-01"}]}).status_code == 400
+    assert client.post("/payments/update", json={"items": [{"record_id": "LPB/2612/MT00010", "tgl_terima_barang": "2026-12-03"}]}).status_code == 200
+    assert shared.load_payments_db()["lpb"]["LPB/2612/MT00010"]["tgl_terima_barang"] == "2026-12-03"
     r = client.post("/payments/cart/create", json={"method": "NON_PANIN", "record_ids": ["LPB/2612/MT00010"], "target_payment_date": "2026-12-11"})
     assert r.status_code == 200, r.text[:300]
     draft = r.json()["draft_id"]
