@@ -12,7 +12,7 @@
  * Side Effects: HTTP baca Accurate (list.do/detail.do/list-stock.do, tanpa tulis); tulis data/abcpi/<YYYY-MM>/*,
  *   data/abcpi/log.jsonl, data/abcpi/siapi-akun.json; hapus + simpan data periode di SIAPI; kirim email.
  */
-import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import * as XLSX from "xlsx";
@@ -67,6 +67,7 @@ export async function simpanAkunSiapi(akun: AkunSiapi, oleh: string) {
     await mkdir(DIR, { recursive: true });
     const isi: AkunBerkas = { username: bersih.username, sandi: encryptSecret(bersih.password), ...dist, diperbarui: new Date().toISOString(), oleh };
     await writeFile(BERKAS_AKUN, JSON.stringify(isi, null, 1), { mode: 0o600 });
+    await chmod(BERKAS_AKUN, 0o600); // mode di atas hanya berlaku saat berkas baru dibuat
     return { username: isi.username, ...dist, diperbarui: isi.diperbarui, oleh };
 }
 

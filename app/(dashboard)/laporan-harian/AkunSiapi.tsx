@@ -24,7 +24,7 @@ export default function AkunSiapi() {
     const [sibuk, setSibuk] = useState(false);
     const [galat, setGalat] = useState<string | null>(null);
     const a = akun.data;
-    const tampilForm = ganti || (akun.status === "siap" && !a);
+    const tampilForm = ganti || (akun.status !== "memuat" && !a); // muat gagal pun admin tetap bisa mengisi akun
 
     const simpan = async () => {
         setSibuk(true);

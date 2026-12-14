@@ -52,8 +52,9 @@ type Minta = ReturnType<typeof sesi>;
 async function masuk(minta: Minta, akun: AkunSiapi) {
     await minta("/api/v1/login", { method: "POST", json: { username: akun.username, password: akun.password } });
     const rows = ((await minta(`/api/v1/aplikasi/v_accurate?srcidsap=dist&srctipe=${APP_ID}`)).rows ?? []) as Obj[];
-    if (rows.length !== 1) throw new Error(`SIAPI: akun ${akun.username} terdaftar di ${rows.length} distributor aplikasi Accurate (012); robot butuh tepat satu`);
-    return { idsap: String(rows[0].idsap ?? "").trim(), distnm: String(rows[0].distnm ?? "").trim() };
+    const idsap = String(rows[0]?.idsap ?? "").trim();
+    if (rows.length !== 1 || !idsap) throw new Error(`SIAPI: akun ${akun.username} terdaftar di ${rows.length} distributor aplikasi Accurate (012)${idsap ? "" : " tanpa idsap"}; robot butuh tepat satu`);
+    return { idsap, distnm: String(rows[0].distnm ?? "").trim() };
 }
 
 /** Untuk form akun: login diterima dan distributornya terbaca, lalu keluar. */
@@ -93,16 +94,17 @@ export async function unggahSiapi(akun: AkunSiapi, berkas: Array<{ nama: string;
         if (warn.length) await minta(`${UPLOAD}?mode=save_warnings`, { method: "POST", form: form({ upload_token: token }) });
 
         let dihapus = 0;
+        const sudahDihapus = (e: Error) => new Error(`${e.message}. Data periode ${thnprd} di SIAPI SUDAH DIHAPUS (${dihapus} baris) tetapi data baru belum tersimpan: kirim ulang`);
         if (angka(pv.valid_rows) > 0) { // berkas tanpa sales (stok saja): layar langsung Simpan tanpa hapus periode
-            for (let i = 0; i < 100; i++) {
-                const n = angka((await minta(`${UPLOAD}?mode=delete_period`, { method: "POST", form: form({ appid: APP_ID, thnprd, idsap, upload_token: token }) })).deleted_rows);
+            for (let i = 0; ; i++) {
+                if (i === 100) throw sudahDihapus(new Error("SIAPI: hapus periode belum selesai sesudah 100 batch"));
+                const n = angka((await minta(`${UPLOAD}?mode=delete_period`, { method: "POST", form: form({ appid: APP_ID, thnprd, idsap, upload_token: token }) })
+                    .catch((e: Error) => { throw dihapus ? sudahDihapus(e) : e; })).deleted_rows);
                 dihapus += n;
                 if (n < BATCH_HAPUS) break;
             }
         }
-        const simpan = await minta(`${UPLOAD}?mode=commit`, { method: "POST", form: form({ upload_token: token, skip_delete: "true" }) }).catch((e: Error) => {
-            throw new Error(`${e.message}. Data periode ${thnprd} di SIAPI SUDAH DIHAPUS (${dihapus} baris) tetapi data baru belum tersimpan: kirim ulang`);
-        });
+        const simpan = await minta(`${UPLOAD}?mode=commit`, { method: "POST", form: form({ upload_token: token, skip_delete: "true" }) }).catch((e: Error) => { throw sudahDihapus(e); });
         const sales = angka(simpan.inserted), stok = angka(simpan.stock_inserted);
         if (sales !== angka(pv.valid_rows)) peringatan.push(`SIAPI menyimpan ${sales} baris sales, validasi ${angka(pv.valid_rows)}`);
         if (stok !== angka(pv.stock_valid_rows)) peringatan.push(`SIAPI menyimpan ${stok} baris stok, validasi ${angka(pv.stock_valid_rows)}`);
