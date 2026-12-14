@@ -15,10 +15,11 @@ alat ukur dan laporannya di tmp/ukur_mistral/, ukur_router.py):
   "minimal" TIDAK dipakai: ia mengarang isi (tautan logo yang tidak ada di surat).
 - Batas keluaran 65.536 token TERMASUK penalaran; Vinda/Gondowangi/Dahlia hampir menyentuhnya -> pemanggil membaca ulang
   per halaman bila jawaban terpotong (summary_program.baca).
-- Paket Ariaseta pemilik (100 jt token) hanya menanggung model DeepSeek (usage.cost 0); model lain (Gemini, MiMo, GLM, ...)
-  memakai saldo kredit terpisah yang kosong -> HTTP 402 (dicoba 14 Des 2026). Maka pemeriksa = deepseek-v4-flash (versi lain
-  dari pembaca utama, seperti Large 4 + Large latest dulu); SUMMARY_PEMERIKSA_MODEL menggantinya (mis. gemini/gemini-3.8-flash)
-  bila saldo kredit diisi.
+- Pemeriksa = SATU Gemini 3.8 Flash + gambar. Diukur 14 Des 2026 tanpa API (pembaca utama DeepSeek run produksi, penjaga
+  produksi, hasil pemeriksa yang sudah ada): kesalahan lolos tanpa tanda Gemini 9 / 1.749 fakta; Mistral Large latest
+  teks + gambar 58; Gemini + Mistral teks 26; deepseek-v4-flash x2 143 (Dahlia 117: keluarga model sama mengiyakan kesalahan
+  yang sama). Paket Ariaseta (100 jt token) hanya menanggung DeepSeek (usage.cost 0); Gemini memakai SALDO KREDIT Ariaseta
+  (kosong -> HTTP 402). SUMMARY_PEMERIKSA_MODEL=deepseek-v4-flash = tanpa saldo, penjaga jauh lebih lemah.
 - json_schema strict tidak dipakai di router (DeepSeek/Gemini tidak menjaminnya): skema diperiksa kode (skema_salah),
   gagal -> kirim ulang sekali dengan pesan errornya, sama seperti prompt §3.
 """
@@ -39,7 +40,7 @@ from summary_store import JsonStore
 PENYEDIA = {
     "ariaseta": {"api": "https://router.ariaseta.com/v1/", "env": "ARIASETA_API_KEY", "label": "Ariaseta",
                  "ocr": "deepseek-v4.1-flash-1017",
-                 "pembaca": (("deepseek-v4.1-flash-1017", True), ("deepseek-v4-flash", False), ("deepseek-v4-flash", True)),
+                 "pembaca": (("deepseek-v4.1-flash-1017", True), ("gemini/gemini-3.8-flash", True)),
                  "maks_keluaran": 65536},
     "mistral": {"api": "https://api.mistral.ai/v1/", "env": "MISTRAL_API_KEY", "label": "Mistral",
                 "ocr": "mistral-ocr-4-1",
@@ -66,7 +67,7 @@ def nama():
 
 def model(peran):
     """peran: api / env / label / ocr / pembaca / maks_keluaran, untuk penyedia aktif. SUMMARY_PEMERIKSA_MODEL mengganti
-    model dua pemeriksa router (pembaca utama tetap)."""
+    model pemeriksa router (pembaca utama tetap)."""
     nilai = PENYEDIA[nama()][peran]
     if peran == "pembaca" and nama() != "mistral" and (lain := os.getenv("SUMMARY_PEMERIKSA_MODEL", "").strip()):
         nilai = (nilai[0],) + tuple((lain, g) for _, g in nilai[1:])
@@ -103,6 +104,9 @@ async def post(http, path, payload, coba=4):
         else:
             if r.status_code == 200:
                 return r.json()
+            if r.status_code == 402:  # router: model di luar paket memakai saldo kredit
+                raise ValueError(f"{label} menolak {payload.get('model')}: saldo kredit tidak cukup (HTTP 402). Isi saldo kredit "
+                                 f"{label}, atau set SUMMARY_PEMERIKSA_MODEL=deepseek-v4-flash (ditanggung paket, penjaga lebih lemah)")
             if r.status_code not in (429, 500, 502, 503, 504) or i == coba - 1:
                 raise ValueError(f"{label} menolak permintaan (HTTP {r.status_code}); periksa kuota/konfigurasi")
         await asyncio.sleep(10 * (i + 1))

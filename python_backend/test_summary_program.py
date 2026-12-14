@@ -167,6 +167,18 @@ try:
 except ValueError as e:
     assert "ARIASETA_API_KEY belum dikonfigurasi" in str(e), e
 os.environ["ARIASETA_API_KEY"] = "uji-router"
+summary_ai._gerbang = None
+
+
+async def saldo_habis():  # model di luar paket tanpa saldo kredit: pesan menyebut model dan jalan keluarnya
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(402, json={"error": "insufficient_credits"}))) as c:
+        await summary_ai.chat(c, "gemini/gemini-3.8-flash", [{"role": "user", "content": "x"}])
+try:
+    asyncio.run(saldo_habis())
+    raise AssertionError("402 harus ditolak")
+except ValueError as e:
+    assert "gemini/gemini-3.8-flash" in str(e) and "saldo kredit" in str(e) and "SUMMARY_PEMERIKSA_MODEL" in str(e), e
+os.environ["ARIASETA_API_KEY"] = "uji-router"
 router = []
 
 
@@ -192,7 +204,8 @@ def tiruan_router(req):
             return httpx.Response(200, json={"choices": [{"message": {"content": "{\"programs\": ["}, "finish_reason": "length"}]})
         if len(body["messages"]) == 2 and "FILE 1: kecil.pdf" in teks:
             del d["flags"]  # jawaban pertama tidak lolos skema -> kirim ulang sekali dengan errornya
-    elif len(gambar) == 0:
+    else:  # pemeriksa (model lain, juga membawa gambar) membungkus JSON dengan pagar ```json
+        assert gambar, "pemeriksa membawa gambar halaman"
         return httpx.Response(200, json={"choices": [{"message": {"content": "```json\n" + json.dumps(d) + "\n```"}, "finish_reason": "stop"}]})
     return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(d), "reasoning_content": "..."}, "finish_reason": "stop"}]})
 
@@ -210,15 +223,15 @@ utama = [x for x in router if x[0] == "deepseek-v4.1-flash-1017"]
 assert sorted(utama, key=str) == sorted([("deepseek-v4.1-flash-1017", None, 2), ("deepseek-v4.1-flash-1017", "HALAMAN 1", 2),
                                          ("deepseek-v4.1-flash-1017", "HALAMAN 1", 4), ("deepseek-v4.1-flash-1017", "HALAMAN 1", 2),
                                          ("deepseek-v4.1-flash-1017", "HALAMAN 2", 2)], key=str), utama
-assert [x for x in router if x[0] == "deepseek-v4-flash"] == [("deepseek-v4-flash", None, 2)] * 2, router
+assert [x for x in router if x[0] == "gemini/gemini-3.8-flash"] == [("gemini/gemini-3.8-flash", None, 2)], router
 assert [r["rule_id"] for r in hasil["item_rules"]] == ["R1", "R2", "R3"], [r["rule_id"] for r in hasil["item_rules"]]
 assert not [f for f in hasil["flags"] if f["tingkat"] != "info"], hasil["flags"]  # pemeriksa (model lain) sepakat
 n = len(router)
 summary_ai._gerbang = None
 asyncio.run(jalan_router())
 assert len(router) == n, "unggah ulang: OCR, jawaban terpotong, dan per halaman dari cache; tidak membayar lagi"
-os.environ["SUMMARY_PEMERIKSA_MODEL"] = "gemini/gemini-3.8-flash"
-assert summary_ai.model("pembaca") == (("deepseek-v4.1-flash-1017", True), ("gemini/gemini-3.8-flash", False), ("gemini/gemini-3.8-flash", True))
+os.environ["SUMMARY_PEMERIKSA_MODEL"] = "deepseek-v4-flash"
+assert summary_ai.model("pembaca") == (("deepseek-v4.1-flash-1017", True), ("deepseek-v4-flash", True))
 os.environ["SUMMARY_AI_PROVIDER"] = "mistral"
 assert summary_ai.model("pembaca")[1][0] == "mistral-large-latest", "pengganti pemeriksa hanya untuk router"
 os.environ.pop("SUMMARY_PEMERIKSA_MODEL")

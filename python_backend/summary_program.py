@@ -19,7 +19,7 @@ alat ukur dan laporannya di tmp/ukur_mistral/):
 - Pemeriksa WAJIB model berbeda: Large 4 dua kali saling mengiyakan kesalahan yang sama (193 lolos).
 - Semua aturan di sini lintas principal. Kekhususan principal hidup di referensi (teks) dan master barang (data).
 - 14 Des 2026: pembaca utama DeepSeek v4.1 Flash lewat router Ariaseta 90,7% cocok / 93,8% tepat (Mistral Large 4 83,6 / 87,0);
-  pemeriksa deepseek-v4-flash (versi lain, ditanggung paket yang sama). Model dan alasannya di summary_ai.
+  pemeriksa satu Gemini 3.8 Flash + gambar (lolos tanpa tanda 9; deepseek-v4-flash 143). Model dan alasannya di summary_ai.
 """
 import asyncio
 import base64
