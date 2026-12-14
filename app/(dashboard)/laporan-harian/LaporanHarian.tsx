@@ -20,6 +20,7 @@ import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactiv
 import { ambil, tanggalPanjang, tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { KOSONG, sebabHttp, waktuWita } from "@/lib/tampil";
 import { MACET_MENIT, modeDariNote, rupiah, statusRun } from "@/lib/laporan-harian/ui";
+import AkunSiapi from "./AkunSiapi";
 import KirimPrincipal from "./KirimPrincipal";
 
 type Summary = { spv: string; rows: number; dpp: number; ao: number; ec: number; ia: number };
@@ -280,10 +281,11 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
                 </>
             )}
 
-            {bolehKirim && <KirimPrincipal kode="abcpi" judul="Laporan ABCPI (FTP + email)" subjudul="otomatis tiap hari 20.00 WITA · akhir bulan ditahan, kirim di sini"
-                keterangan="Faktur INV + retur RJN cabang ABC (tanpa RSJ) bulan berjalan sampai tanggal laporan dan stok per tanggal itu, ditarik langsung dari Accurate. FTP ABC menerima CSV; penerima keyword ABCPI menerima Excel (template ABCPI) + CSV."
-                tombol="Kirim ke FTP dan email" konfirmasi="Kirim laporan ABCPI"
-                fakta={[["Tujuan", "FTP ABC (SP_…_SALES.csv & SP_…_STOCK.csv) dan email penerima keyword ABCPI"], ["Kirim ulang", "Berkas FTP bernama sama ditimpa; email terkirim lagi"]]} />}
+            {bolehKirim && <KirimPrincipal kode="abcpi" judul="Laporan ABCPI (SIAPI + email)" subjudul="otomatis tiap hari 20.00 WITA · akhir bulan ditahan, kirim di sini"
+                keterangan="Faktur INV + retur RJN cabang ABC (tanpa RSJ) bulan berjalan sampai tanggal laporan dan stok per tanggal itu, ditarik langsung dari Accurate. SIAPI (siapi.id › Aplikasi Distributor › Accurate) menerima kedua CSV lewat Validasi, Hapus Data Periode, Simpan ke Temporary; penerima keyword ABCPI menerima Excel (template ABCPI) + CSV."
+                tombol="Kirim ke SIAPI dan email" konfirmasi="Kirim laporan ABCPI"
+                fakta={[["Tujuan", "SIAPI periode bulan itu (SP_…_SALES.csv & SP_…_STOCK.csv) dan email penerima keyword ABCPI"], ["Kirim ulang", "Data periode di SIAPI dihapus lalu diganti utuh; email terkirim lagi"]]} />}
+            {bolehKirim && <AkunSiapi />}
             {bolehKirim && <KirimPrincipal kode="enigma" judul="Laporan Enigma (Marketama Indah)" subjudul="otomatis tiap hari 20.30 WITA ke portal Enesis · akhir bulan ditahan, unggah di sini · validation_error dilaporkan ke email admin"
                 keterangan="Faktur INV + retur cabang MIX FOOD (tanpa RSJ) untuk barang berpemasok PT Marketama Indah, bulan berjalan sampai tanggal laporan. Harga = Tabel1 BARANG (KRT: harga karton, selain itu harga pcs), bruto = harga × qty, netto = bruto − potongan."
                 tombol="Unggah ke Enigma" konfirmasi="Unggah laporan Enigma"

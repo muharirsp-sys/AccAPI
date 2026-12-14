@@ -1,11 +1,11 @@
 /*
- * Tujuan: Bagian laporan principal otomatis di Laporan Harian (ABCPI: FTP + email 20.00 WITA, closing ditahan; Enigma: unggah portal
+ * Tujuan: Bagian laporan principal otomatis di Laporan Harian (ABCPI: SIAPI + email 20.00 WITA, closing ditahan; Enigma: unggah portal
  *   Enesis 20.30 WITA, closing ditahan; Unitama: diunggah robot laptop owner, tanpa tombol kirim) — kirim/unggah manual per tanggal,
  *   unduh pratinjau, riwayat putaran sebagai bukti.
  * Caller: app/(dashboard)/laporan-harian/LaporanHarian.tsx (hanya bila punya laporan_harian.send).
  * Dependensi: GET/POST /api/laporan-harian/{abcpi,enigma,unitama}, components/fiori/{core,interactive}.
  * Main Functions: KirimPrincipal.
- * Side Effects: POST mengirim laporan ke principal (FTP/email ABCPI atau portal Enigma).
+ * Side Effects: POST mengirim laporan ke principal (SIAPI/email ABCPI atau portal Enigma).
  */
 "use client";
 

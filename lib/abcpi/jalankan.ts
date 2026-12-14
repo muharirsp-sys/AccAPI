@@ -1,14 +1,16 @@
 /*
  * Tujuan: Satu putaran laporan harian ABCPI — tarik faktur INV + retur RJN cabang ABC (bulan berjalan s.d. tanggal) dan stok
- *   dari API Accurate, susun format template ABCPI, simpan arsip, unggah FTP ABC, email penerima "ABCPI" (Laporan Harian),
- *   kabari admin. Akhir bulan dari cron = DITAHAN (owner 26 Okt 2026): admin dikirimi berkasnya, kirim manual dari web.
- * Caller: app/api/cron/abcpi-harian (20.00 WITA, cron VPS), app/api/laporan-harian/abcpi (pratinjau/kirim manual).
- * Dependensi: lib/abcpi/{laporan,ftp}, lib/accurate-baca (jatah laju bersama), resolveSyncCredentials, lib/email, report_recipient, item, xlsx.
- *   Konfigurasi di volume data (bukan env Coolify, tertimpa tiap deploy): data/abcpi/config.json
- *   { "ftp": { "host", "port", "user", "password", "dir" }, "adminEmail" }.
- * Main Functions: jalankanAbcpi, riwayatAbcpi (hariIniWita diekspor ulang dari lib/accurate-baca).
+ *   dari API Accurate, susun format template ABCPI, simpan arsip, unggah ke SIAPI ABC (pengganti FTP sejak 14 Des 2026), email
+ *   penerima "ABCPI" (Laporan Harian), kabari admin. Akhir bulan dari cron = DITAHAN (owner 26 Okt 2026): admin dikirimi berkasnya,
+ *   kirim manual dari web.
+ * Caller: app/api/cron/abcpi-harian (20.00 WITA, cron VPS), app/api/laporan-harian/abcpi (pratinjau/kirim manual/akun SIAPI).
+ * Dependensi: lib/abcpi/{laporan,siapi}, lib/accurate-baca (jatah laju bersama), resolveSyncCredentials, lib/accurate-session
+ *   (enkripsi password SIAPI, kunci yang sama dengan token Accurate), lib/email, report_recipient, item, xlsx.
+ *   Konfigurasi di volume data (bukan env Coolify, tertimpa tiap deploy): data/abcpi/config.json { "adminEmail" };
+ *   akun SIAPI diisi admin di web → data/abcpi/siapi-akun.json (password terenkripsi).
+ * Main Functions: jalankanAbcpi, riwayatAbcpi, simpanAkunSiapi, infoAkunSiapi (hariIniWita diekspor ulang dari lib/accurate-baca).
  * Side Effects: HTTP baca Accurate (list.do/detail.do/list-stock.do, tanpa tulis); tulis data/abcpi/<YYYY-MM>/*,
- *   data/abcpi/log.jsonl; unggah FTP; kirim email.
+ *   data/abcpi/log.jsonl, data/abcpi/siapi-akun.json; hapus + simpan data periode di SIAPI; kirim email.
  */
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -16,10 +18,10 @@ import { and, eq, sql } from "drizzle-orm";
 import * as XLSX from "xlsx";
 import { db } from "@/lib/db";
 import { item, reportRecipient } from "@/db/schema";
-import { resolveSyncCredentials } from "@/lib/accurate-session";
+import { decryptSecret, encryptSecret, resolveSyncCredentials } from "@/lib/accurate-session";
 import { daftar, hariIniWita, keAccurate, rincian } from "@/lib/accurate-baca";
 import { sendEmail } from "@/lib/email";
-import { unggahFtp, type FtpConfig } from "./ftp";
+import { ujiLoginSiapi, unggahSiapi, type AkunSiapi } from "./siapi";
 import { akhirBulan, barangAbc, barisSales, barisStok, keCsv, KOLOM_SO, KOLOM_STOK, petaDari, type Baris } from "./laporan";
 
 const CABANG_ABC = "550"; // branch "ABC" di Accurate (probe 26 Okt 2026); faktur INV/…/AB & retur RJN/…/AB
@@ -33,11 +35,39 @@ type Obj = Record<string, unknown>;
 /** JSON.parse yang tidak menjatuhkan fitur karena satu berkas/baris rusak (mis. tulisan terpotong saat deploy). */
 const urai = <T>(teks: string, cadangan: T): T => { try { return JSON.parse(teks) as T; } catch { return cadangan; } };
 
-async function konfigurasi(): Promise<{ ftp: FtpConfig; adminEmail: string }> {
-    // Pesan JSON.parse memuat potongan isi berkas (bisa kata sandi FTP) — jangan diteruskan ke log/email.
-    const c = urai<{ ftp?: FtpConfig; adminEmail?: string }>(await readFile(path.join(DIR, "config.json"), "utf8").catch(() => ""), {});
-    if (!c.ftp?.host || !c.ftp.user || !c.ftp.password || !c.adminEmail) throw new Error("data/abcpi/config.json belum lengkap (ftp.host/user/password, adminEmail)");
-    return { ftp: c.ftp, adminEmail: c.adminEmail };
+async function konfigurasi(): Promise<{ adminEmail: string }> {
+    // Pesan JSON.parse memuat potongan isi berkas — jangan diteruskan ke log/email. Bagian "ftp" lama diabaikan (FTP diganti SIAPI).
+    const c = urai<{ adminEmail?: string }>(await readFile(path.join(DIR, "config.json"), "utf8").catch(() => ""), {});
+    if (!c.adminEmail) throw new Error("data/abcpi/config.json belum lengkap (adminEmail)");
+    return { adminEmail: c.adminEmail };
+}
+
+const BERKAS_AKUN = path.join(DIR, "siapi-akun.json");
+type AkunBerkas = { username: string; sandi: string; idsap: string; distnm: string; diperbarui: string; oleh: string };
+
+async function akunSiapi(): Promise<AkunSiapi> {
+    const a = urai<AkunBerkas | null>(await readFile(BERKAS_AKUN, "utf8").catch(() => ""), null);
+    if (!a?.username || !a.sandi) throw new Error(`Akun SIAPI belum diisi (${WEB} › Laporan ABCPI › Akun SIAPI)`);
+    try { return { username: a.username, password: decryptSecret(a.sandi) }; } catch {
+        throw new Error(`Akun SIAPI tersimpan tidak bisa dibuka (kunci server berubah); isi ulang di ${WEB}`);
+    }
+}
+
+/** Untuk layar: akun tanpa password. */
+export async function infoAkunSiapi() {
+    const a = urai<AkunBerkas | null>(await readFile(BERKAS_AKUN, "utf8").catch(() => ""), null);
+    return a?.username ? { username: a.username, idsap: a.idsap, distnm: a.distnm, diperbarui: a.diperbarui, oleh: a.oleh } : null;
+}
+
+/** Login diuji ke SIAPI dulu (distributor harus terbaca); hanya akun yang diterima yang disimpan. Password tidak pernah dikembalikan. */
+export async function simpanAkunSiapi(akun: AkunSiapi, oleh: string) {
+    const bersih = { username: akun.username.trim(), password: akun.password };
+    if (!bersih.username || !bersih.password) throw new Error("Username dan password SIAPI wajib diisi");
+    const dist = await ujiLoginSiapi(bersih);
+    await mkdir(DIR, { recursive: true });
+    const isi: AkunBerkas = { username: bersih.username, sandi: encryptSecret(bersih.password), ...dist, diperbarui: new Date().toISOString(), oleh };
+    await writeFile(BERKAS_AKUN, JSON.stringify(isi, null, 1), { mode: 0o600 });
+    return { username: isi.username, ...dist, diperbarui: isi.diperbarui, oleh };
 }
 
 async function penerimaAbcpi() {
@@ -83,19 +113,20 @@ function xlsx(sales: Baris[], stok: Baris[]) {
     return XLSX.write(wb, { type: "buffer", bookType: "xlsx", compression: true }) as Buffer;
 }
 
-type Status = { ftp?: { waktu: string; berkas: Array<{ nama: string; bytes: number }> }; email?: { waktu: string; ke: number }; ditahan?: string };
+type Status = { siapi?: { waktu: string; periode: string; sales: number; stok: number; dihapus: number }; email?: { waktu: string; ke: number }; ditahan?: string };
 export type HasilAbcpi = {
     tanggal: string; sumber: "cron" | "manual"; status: "terkirim" | "sebagian" | "ditahan" | "dilewati" | "gagal" | "pratinjau";
-    baris?: { sales: number; stok: number; faktur: number; retur: number }; ftp?: string; email?: string; galat: string[]; peringatan: string[];
+    baris?: { sales: number; stok: number; faktur: number; retur: number }; portal?: string; email?: string; galat: string[]; peringatan: string[];
 };
 
 let berjalan = false; // satu proses Node per container: cron dan tombol web tidak boleh menumpuk
 
 /**
  * kirim=false → hanya susun (pratinjau, kembalikan xlsx). Cron: kanal yang sudah sukses untuk tanggal itu dilewati (aman diulang
- * 21.00/22.00); akhir bulan ditahan. Manual: selalu kirim kedua kanal (tombol web, dengan konfirmasi).
+ * 21.00/22.00); akhir bulan ditahan. Manual: selalu kirim kedua kanal (tombol web, dengan konfirmasi); hanyaSiapi = email ABC
+ * tidak dikirim lagi (mis. unggah susulan closing yang emailnya sudah diterima ABC).
  */
-export async function jalankanAbcpi({ tanggal, kirim, sumber }: { tanggal: string; kirim: boolean; sumber: "cron" | "manual" }): Promise<HasilAbcpi & { xlsx?: Buffer }> {
+export async function jalankanAbcpi({ tanggal, kirim, sumber, hanyaSiapi = false }: { tanggal: string; kirim: boolean; sumber: "cron" | "manual"; hanyaSiapi?: boolean }): Promise<HasilAbcpi & { xlsx?: Buffer }> {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal) || tanggal > hariIniWita()) throw new Error(`Tanggal tidak sah: ${tanggal}`);
     if (berjalan) throw new Error("Laporan ABCPI sedang diproses; coba lagi beberapa menit lagi.");
     berjalan = true;
@@ -112,7 +143,7 @@ export async function jalankanAbcpi({ tanggal, kirim, sumber }: { tanggal: strin
         // membekukan laporan malam itu, tetapi perbaikan manual sesudah 20.00 tidak dikirim ulang oleh putaran 21.00/22.00.
         const sesudahJadwal = (w?: string) => Boolean(w && w >= `${tanggal}T12:00:00.000Z`);
         const tahan = kirim && ulang && akhirBulan(tanggal);
-        if (kirim && ulang && (tahan ? status.ditahan : sesudahJadwal(status.ftp?.waktu) && sesudahJadwal(status.email?.waktu))) {
+        if (kirim && ulang && (tahan ? status.ditahan : sesudahJadwal(status.siapi?.waktu) && sesudahJadwal(status.email?.waktu))) {
             hasil.status = "dilewati";
             return hasil;
         }
@@ -130,12 +161,12 @@ export async function jalankanAbcpi({ tanggal, kirim, sumber }: { tanggal: strin
         const csvStok = Buffer.from(keCsv(KOLOM_STOK, stok.baris));
         const buku = xlsx(sales.baris, stok.baris);
         if (!cfg) { hasil.status = "pratinjau"; return { ...hasil, xlsx: buku }; }
-        if (sales.galat.length) throw new Error("Validasi gagal. Tidak dikirim ke FTP maupun email ABCPI");
+        if (sales.galat.length) throw new Error("Validasi gagal. Tidak dikirim ke SIAPI maupun email ABCPI");
         if (!stok.baris.length) throw new Error("Stok barang ABC kosong. Sesi Accurate membuka database yang salah? Tidak dikirim");
 
         await Promise.all([writeFile(path.join(folder, nama.sales), csvSales), writeFile(path.join(folder, nama.stok), csvStok), writeFile(path.join(folder, nama.xlsx), buku)]);
         const simpanStatus = () => writeFile(berkasStatus, JSON.stringify(status, null, 1));
-        // Owner 26 Okt: email ABCPI membawa Excel (template) + kedua CSV; FTP tetap CSV saja (yang dibaca sistem ABC).
+        // Owner 26 Okt: email ABCPI membawa Excel (template) + kedua CSV; SIAPI menerima kedua CSV (yang dibaca sistem ABC).
         const lampiran = [{ filename: nama.xlsx, content: buku, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
             { filename: nama.sales, content: csvSales, contentType: "text/csv" }, { filename: nama.stok, content: csvStok, contentType: "text/csv" }];
         const tgl = tanggal.split("-").reverse().join("/");
@@ -143,7 +174,7 @@ export async function jalankanAbcpi({ tanggal, kirim, sumber }: { tanggal: strin
 
         if (tahan) {
             const ok = await sendEmail({ to: cfg.adminEmail, subject: `[ABCPI] Closing ${tgl} DITAHAN: kirim manual`, attachments: lampiran,
-                text: [`Laporan closing ABCPI ${periode} (${hasil.baris.sales} baris penjualan, ${hasil.baris.stok} baris stok) sudah disusun tetapi BELUM dikirim ke FTP maupun email ABCPI.`,
+                text: [`Laporan closing ABCPI ${periode} (${hasil.baris.sales} baris penjualan, ${hasil.baris.stok} baris stok) sudah disusun tetapi BELUM dikirim ke SIAPI maupun email ABCPI.`,
                     `Periksa lampiran, lalu kirim dari ${WEB} (bagian "Laporan ABCPI", tanggal ${tgl}, tombol Kirim). Data ditarik ulang dari Accurate saat tombol ditekan (stok tetap posisi per ${tgl}).`,
                     ...hasil.peringatan.map((p) => `Peringatan: ${p}`)].join("\n\n") });
             if (!ok) throw new Error("Email pemberitahuan closing ke admin gagal (cek SMTP)");
@@ -154,29 +185,32 @@ export async function jalankanAbcpi({ tanggal, kirim, sumber }: { tanggal: strin
         }
 
         // Status disimpan segera sesudah tiap kanal sukses: putaran yang terputus (deploy) tidak mengirim ulang kanal itu.
-        let ftpOk = ulang && sesudahJadwal(status.ftp?.waktu), emailOk = ulang && sesudahJadwal(status.email?.waktu);
-        if (!ftpOk) {
+        let siapiOk = ulang && sesudahJadwal(status.siapi?.waktu), emailOk = hanyaSiapi || (ulang && sesudahJadwal(status.email?.waktu));
+        if (!siapiOk) {
             try {
-                status.ftp = { waktu: new Date().toISOString(), berkas: await unggahFtp(cfg.ftp, [{ nama: nama.sales, isi: csvSales }, { nama: nama.stok, isi: csvStok }]) };
-                ftpOk = true;
+                const s = await unggahSiapi(await akunSiapi(), [{ nama: nama.sales, isi: csvSales }, { nama: nama.stok, isi: csvStok }], ymd.slice(0, 6));
+                status.siapi = { waktu: new Date().toISOString(), periode: s.periode, sales: s.sales, stok: s.stok, dihapus: s.dihapus };
+                hasil.peringatan.push(...s.peringatan.map((p) => `SIAPI: ${p}`));
+                siapiOk = true;
                 await simpanStatus();
-            } catch (e) { hasil.galat.push(`FTP: ${(e as Error).message}`); }
+            } catch (e) { hasil.galat.push(`SIAPI: ${(e as Error).message}`); }
         }
         if (!emailOk) {
             const ke = await penerimaAbcpi().catch((e: Error) => { hasil.galat.push(`Email: penerima tidak terbaca (${e.message})`); return null; });
             if (ke && !ke.length) hasil.galat.push("Email: penerima keyword ABCPI (Laporan Harian › Penerima laporan) kosong/nonaktif");
             else if (ke && await sendEmail({ to: ke, subject: `Laporan Harian ABCPI - CV Surya Perkasa - ${tgl}`, attachments: lampiran,
                 text: [`Yth. Tim ABC President Indonesia,`,
-                    `Terlampir laporan penjualan (faktur dan retur) periode ${periode} serta stok per ${tgl} dari CV Surya Perkasa dalam format Excel (template ABCPI) dan CSV.\nBerkas CSV yang sama telah diunggah ke FTP: ${nama.sales}, ${nama.stok}.`,
+                    `Terlampir laporan penjualan (faktur dan retur) periode ${periode} serta stok per ${tgl} dari CV Surya Perkasa dalam format Excel (template ABCPI) dan CSV.\nData CSV yang sama (${nama.sales}, ${nama.stok}) diunggah ke SIAPI (Aplikasi Distributor › Accurate).`,
                     `Dikirim otomatis oleh sistem AccAPI.`, `Terima kasih.`].join("\n\n") })) {
                 status.email = { waktu: new Date().toISOString(), ke: ke.length };
                 emailOk = true;
                 await simpanStatus();
             } else if (ke) hasil.galat.push("Email ke ABCPI gagal terkirim (cek SMTP)");
         }
-        hasil.ftp = ftpOk && status.ftp ? `${status.ftp.berkas.map((b) => `${b.nama} ${b.bytes} byte`).join(", ")} (${status.ftp.waktu})` : "gagal";
-        hasil.email = emailOk && status.email ? `${status.email.ke} alamat (${status.email.waktu})` : "gagal";
-        hasil.status = ftpOk && emailOk ? "terkirim" : ftpOk || emailOk ? "sebagian" : "gagal";
+        const s = status.siapi;
+        hasil.portal = siapiOk && s ? `SIAPI ${s.periode}: ${s.sales} baris sales + ${s.stok} stok tersimpan, ${s.dihapus} baris lama dihapus (${s.waktu})` : "SIAPI gagal";
+        if (!hanyaSiapi) hasil.email = emailOk && status.email ? `${status.email.ke} alamat (${status.email.waktu})` : "gagal";
+        hasil.status = siapiOk && emailOk ? "terkirim" : siapiOk || (emailOk && !hanyaSiapi) ? "sebagian" : "gagal";
         return hasil;
     } catch (e) {
         hasil.galat.push((e as Error).message);
@@ -193,11 +227,11 @@ async function catat(hasil: HasilAbcpi, adminEmail: string) {
     await appendFile(path.join(DIR, "log.jsonl"), `${JSON.stringify({ waktu: new Date().toISOString(), ...hasil })}\n`).catch(() => undefined);
     const admin = adminEmail || await konfigurasi().then((c) => c.adminEmail, () => "");
     if (!admin || hasil.status === "ditahan") return;
-    const kanal = (v?: string) => (v ? (v === "gagal" ? "gagal" : "ok") : "-");
-    await sendEmail({ to: admin, subject: `[ABCPI] ${hasil.status.toUpperCase()} ${hasil.tanggal} (${hasil.sumber}): FTP ${kanal(hasil.ftp)}, email ${kanal(hasil.email)}`,
+    const kanal = (v?: string) => (v ? (/gagal$/.test(v) ? "gagal" : "ok") : "-");
+    await sendEmail({ to: admin, subject: `[ABCPI] ${hasil.status.toUpperCase()} ${hasil.tanggal} (${hasil.sumber}): SIAPI ${kanal(hasil.portal)}, email ${kanal(hasil.email)}`,
         text: [`Tanggal laporan: ${hasil.tanggal} (bulan berjalan s.d. tanggal ini)`, `Sumber: ${hasil.sumber}`, `Status: ${hasil.status}`,
             hasil.baris && `Baris: ${hasil.baris.sales} penjualan (${hasil.baris.faktur} faktur, ${hasil.baris.retur} retur), ${hasil.baris.stok} stok`,
-            hasil.ftp && `FTP: ${hasil.ftp}`, hasil.email && `Email ABCPI: ${hasil.email}`,
+            hasil.portal, hasil.email && `Email ABCPI: ${hasil.email}`,
             ...hasil.galat.map((g) => `Galat: ${g}`), ...hasil.peringatan.map((p) => `Peringatan: ${p}`),
             hasil.status !== "terkirim" && `Cron mengulang pukul 21.00 dan 22.00 WITA untuk kanal yang gagal, atau kirim manual dari ${WEB}.`,
         ].filter(Boolean).join("\n") }).catch(() => undefined);
