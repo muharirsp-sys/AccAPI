@@ -11,7 +11,8 @@ def rule(rid, sid, kid, teks, beban="principal", kode=("A1",)):
     return {"rule_id": rid, "program_id": sid.split("-")[0], "section_id": sid, "kolom_id": kid,
             "barang": {"nama_di_surat": "Anlene Sachet", "kode_barang": list(kode), "kelompok_barang": "ANLENE - SACHET", "variant": "Coklat",
                        "gramasi": "25gr"},
-            "benefit": {"teks_tampilan": teks, "komponen": [{"beban": beban}]}}
+            "benefit": {"teks_tampilan": teks, "komponen": [{"nama": "Diskon", "nilai": float(teks.rstrip("%")) if teks.endswith("%") else 0,
+                                                             "satuan": "%", "beban": beban}]}}
 
 
 def doc(n_program=1, beban="principal"):
@@ -47,10 +48,10 @@ assert "Operational Manager" in hal[0] and "Operational Manager" not in hal[-1] 
 
 # Pemilik 10 Nov 2026: principal + dana marketing / SDS / Selmar (tanpa beban distributor) -> HIJAU, disetujui Operational Manager.
 hijau = doc()
-hijau["item_rules"][0]["benefit"]["komponen"].append({"beban": "dana_marketing"})
+hijau["item_rules"][0]["benefit"]["komponen"].append({"nama": "Bgt DB", "nilai": 5, "satuan": "%", "beban": "dana_marketing"})
 assert f.jenis_beban(hijau) == ("BEBAN PRINCIPLE & DANA MARKETING / SDS / SELMAR", "HIJAU")
 campur = doc(beban="distributor")
-campur["item_rules"][0]["benefit"]["komponen"].append({"beban": "dana_marketing"})
+campur["item_rules"][0]["benefit"]["komponen"].append({"nama": "Bgt DB", "nilai": 5, "satuan": "%", "beban": "dana_marketing"})
 assert f.jenis_beban(campur)[1] == "PINK"                                                # ada beban distributor tetap PINK
 with fitz.open(stream=f.form_pdf([(hijau, {})], date(2026, 11, 10)), filetype="pdf") as d:
     t = " ".join(d[0].get_text().split())
@@ -107,7 +108,31 @@ def test_form_hanya_isi_surat():
     assert "Hanya list" in t and "Hanya list (2 toko)" in t, t
 
 
+def test_kolom_per_penanggung():
+    """Pemilik 14 Des 2026: Form yang memuat beban distributor / dana tactical memecah benefit per penanggung, kolom sendiri
+    (disc distributor, sell-in, beban principal, dana tactical); urutan potongan di faktur pindah ke Update keterangan.
+    Form COKLAT (semua beban principal) tidak berubah."""
+    amago = {"program_id": "P1", "benefit": {"teks_tampilan": "8% + 5.75% + 0.75%", "nominal_per": None, "bonus": None, "komponen": [
+        {"nama": "TPR", "nilai": 8, "satuan": "%", "beban": "principal"}, {"nama": "Add Disc", "nilai": 5.75, "satuan": "%", "beban": "principal"},
+        {"nama": "Add Disc", "nilai": 0.75, "satuan": "%", "beban": "distributor"}]}}
+    assert f.per_beban(amago, False) == {"principal": "8% + 5.75%", "distributor": "0.75%"}
+    assert f.urutan_potongan(amago, False) == "Urutan potongan di faktur: TPR (principal) → Add Disc (principal) → Add Disc (distributor)"
+    rp = {"benefit": {"teks_tampilan": "Rp1.000/PCS", "komponen": [{"nama": "Potongan", "nilai": 1000, "satuan": "RP", "beban": "distributor"}]}}
+    assert f.per_beban(rp, False) == {"distributor": "Rp1.000/PCS"} and f.urutan_potongan(rp, False) is None
+    assert f.per_beban(rule("X", "P1-S1", "P1-S1-K1", "2%"), True) == {"sell_in": "2%"}       # principal di program sell-in
+    assert f.per_beban({"benefit": {"teks_tampilan": "30+1 PCS", "komponen": []}}, False) == {"principal": "30+1 PCS"}  # bonus
+
+    d = doc(beban="distributor")
+    d["item_rules"][0]["benefit"] = dict(amago["benefit"])
+    with fitz.open(stream=f.form_pdf([(d, {}), (doc(), {})], date(2026, 12, 14)), filetype="pdf") as pdf:
+        pink, coklat = (" ".join(p.get_text().split()) for p in pdf)
+    assert "(PINK)" in pink and "Disc distributor" in pink and "Beban principal" in pink, pink[:600]
+    assert "8% + 5,75%" in pink and "0,75%" in pink and "Urutan potongan di faktur" in pink, pink[:900]
+    assert "Beban principal" not in coklat and "Disc distributor" not in coklat and "2,5%" in coklat, coklat[:600]
+
+
 if __name__ == "__main__":
     test_daftar_panjang_tidak_jadi_all_variant()
     test_form_hanya_isi_surat()
+    test_kolom_per_penanggung()
     print("summary_program_form ok")
