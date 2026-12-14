@@ -13,7 +13,9 @@ punya browser, jadi tata letaknya digambar ulang dengan ReportLab:
 - catatan seksi dan legenda CR masuk kolom Update keterangan (bukan baris di bawah seksi);
 - hanya isi surat: Form dicetak setelah semuanya jelas, jadi flag kritis/perlu_cek tidak dicetak (tetap di JSON/editor) dan
   daftar outlet tanpa status unggah (pengguna 20 Nov 2026);
-- teks kiri/kanan yang lebih tinggi meregangkan baris barang (tanpa ruang kosong di bawah blok).
+- teks kiri/kanan yang lebih tinggi meregangkan baris barang (tanpa ruang kosong di bawah blok);
+- PINK/MERAH/HIJAU: tiap kolom ketentuan dipecah per penanggung (disc distributor, sell-in, beban principal, dana tactical),
+  penanggung bernilai sama di semua kolom jadi satu kolom "Semua ketentuan", urutan potongan ke Update keterangan (pemilik 14 Des 2026).
 """
 import io
 import os
@@ -32,14 +34,19 @@ from reportlab.platypus import BaseDocTemplate, Frame, KeepTogether, PageTemplat
 
 BULAN = "JAN FEB MAR APR MEI JUN JUL AGT SEP OKT NOV DES".split()
 BULAN_PANJANG = "JANUARI FEBRUARI MARET APRIL MEI JUNI JULI AGUSTUS SEPTEMBER OKTOBER NOVEMBER DESEMBER".split()
-SUB = 60  # area benefit = 60 sub-kolom, habis dibagi 1..6 kolom ketentuan
+SUB = 120  # area benefit = 120 sub-kolom: habis dibagi 1..6 kolom ketentuan, cukup halus untuk dipecah per penanggung
 WARNA = {"COKLAT": "#d2b48c", "PINK": "#f4b8c8", "MERAH": "#e88080", "HIJAU": "#a9d4a0"}
+# Pemilik 14 Des 2026: Form yang memuat beban distributor / dana tactical memecah tiap ketentuan per penanggung, masing-masing kolom
+# sendiri (disc distributor, sell-in, beban principal, dana tactical). Urutan = urutan permintaan pemilik; warna = muda dari warna Form.
+KATEGORI = [("distributor", "Disc distributor", "#f6d2d2"), ("sell_in", "Sell-in principal", "#d6e4f2"),
+            ("principal", "Beban principal", "#eee0c8"), ("dana_marketing", "Dana tactical", "#d8ecd2")]
+SEBUT = {"distributor": "distributor", "sell_in": "sell-in", "principal": "principal", "dana_marketing": "dana tactical"}
 W_KIRI, W_BEN, W_KANAN = [2.4, 6.4, 6.4, 3.2, 5.4, 4.6, 7.0, 8.0, 4.2], 32.4, [10.0, 10.0]  # % lebar, TEMPLATE hal. 14
 HAL = landscape(A4)
 KIRI, KANAN, ATAS, BAWAH = 7 * mm, 7 * mm, 5 * mm, 7 * mm
 LEBAR = HAL[0] - KIRI - KANAN
 LEBAR_KOLOM = [LEBAR * w / 100 for w in W_KIRI] + [LEBAR * W_BEN / 100 / SUB] * SUB + [LEBAR * w / 100 for w in W_KANAN]
-NK = len(LEBAR_KOLOM)  # 71
+NK = len(LEBAR_KOLOM)  # 9 + SUB + 2
 B0, B1 = len(W_KIRI), len(W_KIRI) + SUB  # kolom benefit = B0..B1-1
 GRID, ABU = colors.HexColor("#808080"), colors.HexColor("#e6e6e6")
 PAD = 2.0
@@ -327,6 +334,44 @@ def jenis_beban(doc):
     return "BEBAN PRINCIPLE", "COKLAT"
 
 
+def kategori(komponen, sell_in):
+    """Penanggung satu komponen. Beban tak tercantum dan bonus barang (tanpa komponen) = principal, sama dengan jenis_beban;
+    beban principal pada program sell-in = sell-in (diterima saat distributor membeli, tidak diklaim)."""
+    k = (komponen or {}).get("beban") or "principal"
+    k = "principal" if k == "tidak_tercantum" else k
+    return "sell_in" if k == "principal" and sell_in else k
+
+
+def _nilai(x, b):
+    if str(x.get("satuan", "%")).upper() == "%":
+        return f"{float(x['nilai']):g}%"
+    return f"Rp{float(x['nilai']):,.0f}".replace(",", ".") + (f"/{b['nominal_per']}" if b.get("nominal_per") else "")
+
+
+def per_beban(r, sell_in):
+    """Teks benefit satu rule -> {penanggung: teks}. Satu penanggung: teks tampilan apa adanya ('Rp1.000/PCS', '30+1 PCS').
+    Campuran: nilai komponen per penanggung, urutan potongan dipertahankan di dalam kolomnya; bonus barang ikut principal."""
+    b = r["benefit"]
+    ks = b.get("komponen") or []
+    kat = list(dict.fromkeys(kategori(x, sell_in) for x in ks)) or [kategori(None, sell_in)]
+    if len(kat) == 1:
+        return {kat[0]: b["teks_tampilan"]}
+    out = {}
+    for x in ks:
+        out.setdefault(kategori(x, sell_in), []).append(_nilai(x, b))
+    if b.get("bonus"):
+        out.setdefault(kategori(None, sell_in), []).append(f"bonus {b['bonus'].get('qty')} {b['bonus'].get('satuan') or ''}".strip())
+    return {k: " + ".join(v) for k, v in out.items()}
+
+
+def urutan_potongan(r, sell_in):
+    """'TPR (principal) → Add Disc (distributor)': posisi potongan di faktur, hilang begitu nilai dipecah ke kolom penanggung."""
+    ks = r["benefit"].get("komponen") or []
+    if len({kategori(x, sell_in) for x in ks}) < 2:
+        return None
+    return "Urutan potongan di faktur: " + " → ".join(f"{x.get('nama') or 'Diskon'} ({SEBUT[kategori(x, sell_in)]})" for x in ks)
+
+
 # ---------------------------------------------------------------- gambar
 
 def P(teks, **kw):
@@ -341,27 +386,75 @@ def _tinggi(sel, c0, c1):
     return (sel.wrap(_lebar(c0, c1) - 2 * PAD, 10000)[1] if isinstance(sel, Paragraph) else 0) + 2 * PAD
 
 
-def _blok_tabel(progs, unit, urut_master, nomor):
-    """Satu blok program -> Table 71 kolom. Sel kiri (surat..periode) dan kanan (syarat, keterangan) merentang seluruh baris blok."""
+def _blok_tabel(progs, unit, urut_master, nomor, pecah=False):
+    """Satu blok program -> Table (9 + SUB + 2 kolom); pecah = sel benefit dibagi per penanggung (kolom KATEGORI). Sel kiri (surat..periode) dan kanan (syarat, keterangan) merentang seluruh baris blok."""
     rows, span, gaya_t, item = [], [], [], []
     catatan = []
+    sell_in = {p["program_id"]: p.get("mekanisme") == "sell_in" for p in progs}
+    beban_rule = lambda r: per_beban(r, sell_in.get(r["program_id"], False))  # noqa: E731
+
+    def isi_kolom(row, key):
+        """{penanggung: teks} satu sel ketentuan; lapis / barang gabungan bertekst sama digabung tanpa kembar."""
+        isi = {}
+        for r, k in row["rules"]:
+            for c, t in (beban_rule(r).items() if k == key else ()):
+                if t not in isi.setdefault(c, []):
+                    isi[c].append(t)
+        return {c: " + ".join(v) for c, v in isi.items()}
+
     for ds in unit:
         n = len(ds["kolom"])
         if not 1 <= n <= 6:
             raise ValueError(f"{ds['id']}: {n} kolom ketentuan (maks. 6)")
-        w = SUB // n
+        rs = [r for r, _, _ in ds["rules"]] + (ds["semua"][1] if ds.get("semua") else [])
+        data = baris_seksi(ds, urut_master)
+        # pecah: tiap kolom ketentuan dibagi lagi per penanggung yang ada di seksi ini
+        kat = [k for k, _, _ in KATEGORI if any(k in beban_rule(r) for r in rs)] if pecah else []
+        nilai = [[isi_kolom(row, key) for key, _ in ds["kolom"]] for row in data] if kat else []
+        # penanggung yang nilainya sama di semua kolom ketentuan pada tiap baris (Bgt DB Vinda 5% di 6 strata) -> satu kolom di ujung,
+        # supaya 6 strata x 2 penanggung tidak jadi 12 sel sempit; bila semua penanggung tetap, kolom ketentuan biasa saja
+        ubah = [c for c in kat if not (n > 1 and all(len({v.get(c) for v in vs}) == 1 for vs in nilai))] or kat
+        tetap = [c for c in kat if c not in ubah]
+        mu = max(len(ubah), 1)
+        bd = [B0 + round(i * SUB / (n * mu + len(tetap))) for i in range(n * mu + len(tetap) + 1)]
+
+        def letak(j, c):
+            i = n * mu + tetap.index(c) if c in tetap else j * mu + ubah.index(c)
+            return bd[i], bd[i + 1] - 1
+
         r0 = len(rows)
         baris = [""] * NK
         baris[6] = P(e(ds["label"]) + ' <font name="Symbol">→</font>'
                      + (f'<br/><font size="6">Outlet: {e(ds["outlet"])}</font>' if ds.get("outlet") else ""), tebal=True)
-        span.append(((6, r0), (8, r0)))
-        for j, (_, lab) in enumerate(ds["kolom"]):
-            baris[B0 + j * w] = P(e(lab), tebal=True, rata="CENTER")
-            span.append(((B0 + j * w, r0), (B0 + (j + 1) * w - 1, r0)))
+        for j, lab in enumerate([lab for _, lab in ds["kolom"]] + (["Semua ketentuan"] if tetap else [])):
+            a, b = bd[j * mu], (bd[(j + 1) * mu] if j < n else bd[-1]) - 1
+            baris[a] = P(e(lab), tebal=True, rata="CENTER")
+            span.append(((a, r0), (b, r0)))
         gaya_t += [("BACKGROUND", (0, r0), (0, r0), ABU), ("BACKGROUND", (6, r0), (B1 - 1, r0), ABU)]
         rows.append(baris)
+        if kat:  # baris kedua kepala seksi: nama penanggung di bawah tiap kolom ketentuan
+            r1, baris = len(rows), [""] * NK
+            for j, c in [(j, c) for j in range(n) for c in ubah] + [(None, c) for c in tetap]:
+                _, lab, warna = next(x for x in KATEGORI if x[0] == c)
+                a, b = letak(j, c)
+                baris[a] = P(e(lab), tebal=True, rata="CENTER", ukuran=5.6)
+                span.append(((a, r1), (b, r1)))
+                gaya_t.append(("BACKGROUND", (a, r1), (b, r1), colors.HexColor(warna)))
+            rows.append(baris)
+            span += [((0, r0), (0, r1)), ((6, r0), (8, r1))]
+            catatan += [u for u in dict.fromkeys(urutan_potongan(r, sell_in.get(r["program_id"], False)) for r in rs) if u]
+        else:
+            span.append(((6, r0), (8, r0)))
         cr = {}
-        data = baris_seksi(ds, urut_master)
+
+        def sel(baris, ri, a, b, teks, uk):
+            mc = CR.match(teks or "")
+            if mc:
+                cr.setdefault(mc[1], mc[2])
+            baris[a] = P(e(mc[1] if mc else (teks if teks is not None else "-")), rata="CENTER", ukuran=uk)
+            span.append(((a, ri), (b, ri)))
+
+        uk = 6.5 if len(bd) <= 5 else 6.1 if len(bd) <= 10 else 5.8  # len(bd) - 1 = jumlah sel benefit
         for i, row in enumerate(data):
             nomor += 1
             ri = len(rows)
@@ -374,20 +467,14 @@ def _blok_tabel(progs, unit, urut_master, nomor):
                 if lagi > 1:
                     span.append(((6, ri), (6, ri + lagi - 1)))
             baris[7], baris[8] = P(e(row["variant"])), P(e(row["gramasi"]), rata="CENTER")
-            vec = []
-            for v in row["vec"]:
-                m = CR.match(v or "")
-                if m:
-                    cr.setdefault(m[1], m[2])
-                vec.append(m[1] if m else v)
-            uk = 6.1 if n >= 5 else 6.5
-            if n > 1 and vec[0] is not None and len(set(vec)) == 1:  # benefit sama di semua kolom -> satu sel
-                baris[B0] = P(e(vec[0]), rata="CENTER", ukuran=uk)
-                span.append(((B0, ri), (B1 - 1, ri)))
+            if kat:  # per kolom ketentuan x penanggung
+                for j, c in [(j, c) for j in range(n) for c in ubah] + [(0, c) for c in tetap]:
+                    sel(baris, ri, *letak(j, c), nilai[i][j].get(c), uk)
+            elif n > 1 and row["vec"][0] is not None and len(set(row["vec"])) == 1:  # benefit sama di semua kolom -> satu sel
+                sel(baris, ri, B0, B1 - 1, row["vec"][0], uk)
             else:
-                for j, v in enumerate(vec):
-                    baris[B0 + j * w] = P(e(v if v is not None else "-"), rata="CENTER", ukuran=uk)
-                    span.append(((B0 + j * w, ri), (B0 + (j + 1) * w - 1, ri)))
+                for j, v in enumerate(row["vec"]):
+                    sel(baris, ri, bd[j], bd[j + 1] - 1, v, uk)
             rows.append(baris)
         if ds.get("semua"):  # seksi ikutan bertekst seragam -> satu baris lintas kolom (lock volume Vinda)
             teks, rs = ds["semua"]
@@ -397,7 +484,9 @@ def _blok_tabel(progs, unit, urut_master, nomor):
             baris = [""] * NK
             baris[0], baris[6] = P(str(nomor), rata="CENTER"), P("SEMUA SKU DI ATAS")
             baris[7], baris[8] = P(e(gabung(nama_variant(r["barang"]) for r in rs))), P("Semua gramasi", rata="CENTER")
-            baris[B0] = P(e(teks), rata="CENTER")
+            siapa = list(dict.fromkeys(c for r in rs for c in beban_rule(r))) if len(kat) > 1 else []
+            label = " & ".join(next(x[1] for x in KATEGORI if x[0] == c) for c in siapa)
+            baris[B0] = P(e(f"{label}: {teks}" if label else teks), rata="CENTER")
             span.append(((B0, ri), (B1 - 1, ri)))
             rows.append(baris)
         # pemilik 29 Okt: catatan seksi, legenda CR -> kolom Update keterangan, bukan baris di bawah seksi
@@ -430,14 +519,14 @@ def _blok_tabel(progs, unit, urut_master, nomor):
     return t, nomor
 
 
-def _kepala_kolom(warna):
+def _kepala_kolom(warna, pecah=False):
     h = [""] * NK
     h[0], h[1], h[2], h[3], h[5], h[6], h[B0], h[B1], h[B1 + 1] = (P(x, tebal=True, rata="CENTER") for x in (
         "No.", "Surat program", "Nama program", "Channel outlet", "Periode", "Barang",
         'Ketentuan pengambilan <font name="Symbol">→</font> benefit', "Syarat claim", "Update keterangan"))
     h2 = [""] * NK
     h2[3], h2[4], h2[6], h2[7], h2[8] = (P(x, tebal=True, rata="CENTER") for x in ("GT / MT", "Daftar outlet", "Kelompok barang", "Variant barang", "Gramasi barang"))
-    h2[B0] = P("<i>Judul kolom ada di baris abu-abu tiap program</i>", rata="CENTER", ukuran=6)
+    h2[B0] = P("<i>Judul kolom" + (" & penanggung diskon" if pecah else "") + " ada di baris abu-abu tiap program</i>", rata="CENTER", ukuran=6)
     t = Table([h, h2], colWidths=LEBAR_KOLOM)
     t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, GRID), ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(WARNA[warna])),
                            ("LINEBELOW", (0, 1), (-1, 1), 1.6, colors.black), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
@@ -471,7 +560,7 @@ def _principal_pdf(doc, urut_master, dibuat):
     beban, warna = jenis_beban(doc)
     tabel, nomor = [], 0
     for progs, unit in susun(doc):  # doc["flags"] sengaja tidak dibaca: flag dibahas di editor, bukan dicetak (20 Nov 2026)
-        t, nomor = _blok_tabel(progs, unit, urut_master, nomor)
+        t, nomor = _blok_tabel(progs, unit, urut_master, nomor, pecah=warna != "COKLAT")
         tabel.append(t)
     # Pemilik 2 Nov 2026: ada beban distributor (PINK/MERAH) -> yang menyetujui Direktur, bukan Operational Manager.
     # ponytail: HIJAU (dana marketing, bukan beban distributor) ikut Operational Manager; ubah di sini bila pemilik memutuskan lain.
@@ -484,7 +573,7 @@ def _principal_pdf(doc, urut_master, dibuat):
     akhir = tabel.pop() if tabel else Spacer(1, 1)
     isi = tabel + [KeepTogether([akhir, Spacer(1, 1.5 * mm), tt])]  # tanda tangan tak pernah sendirian di halaman
     ps = doc["periode_summary"]
-    kepala_t = _kepala_kolom(warna)
+    kepala_t = _kepala_kolom(warna, pecah=warna != "COKLAT")
     tinggi_kepala = kepala_t.wrap(LEBAR, 1000)[1]
     tinggi_judul = 46
 
