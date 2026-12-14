@@ -226,15 +226,15 @@ assert sorted(utama, key=str) == sorted([("deepseek-v4.1-flash-1017", None, 2), 
                                          ("deepseek-v4.1-flash-1017", "HALAMAN 1", 4), ("deepseek-v4.1-flash-1017", "HALAMAN 1", 2),
                                          ("deepseek-v4.1-flash-1017", "HALAMAN 2", 2), ("deepseek-v4.1-flash-1017", "HALAMAN 2", 2, "low")],
               key=str), utama
-assert [x for x in router if x[0] == "gemini/gemini-3.8-flash"] == [("gemini/gemini-3.8-flash", None, 2)], router
+assert [x for x in router if x[0] == "deepseek-v4-flash"] == [("deepseek-v4-flash", None, 2)], router
 assert [r["rule_id"] for r in hasil["item_rules"]] == ["R1", "R2", "R3"], [r["rule_id"] for r in hasil["item_rules"]]
 assert not [f for f in hasil["flags"] if f["tingkat"] != "info"], hasil["flags"]  # pemeriksa (model lain) sepakat
 n = len(router)
 summary_ai._gerbang = None
 asyncio.run(jalan_router())
 assert len(router) == n, "unggah ulang: OCR, jawaban terpotong, dan per halaman dari cache; tidak membayar lagi"
-os.environ["SUMMARY_PEMERIKSA_MODEL"] = "deepseek-v4-flash"
-assert summary_ai.model("pembaca") == (("deepseek-v4.1-flash-1017", True), ("deepseek-v4-flash", True))
+os.environ["SUMMARY_PEMERIKSA_MODEL"] = "gemini/gemini-3.8-flash"
+assert summary_ai.model("pembaca") == (("deepseek-v4.1-flash-1017", True), ("gemini/gemini-3.8-flash", True))
 os.environ["SUMMARY_AI_PROVIDER"] = "mistral"
 assert summary_ai.model("pembaca")[1][0] == "mistral-large-latest", "pengganti pemeriksa hanya untuk router"
 os.environ.pop("SUMMARY_PEMERIKSA_MODEL")
