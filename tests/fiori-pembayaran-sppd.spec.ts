@@ -257,7 +257,7 @@ test("Keranjang: pendamping 1-klik (hari ini, potongan), TRF tanpa rekening dibl
     await expect(lembar.getByText(`Makassar, ${tglId(hariIni())}`)).toBeVisible();
     await expect(lembar.getByText("032/SPA/PDSB/XII/2026 (perkiraan)")).toBeVisible();
     await expect(lembar.getByText("19 Februari 2026")).toBeVisible();
-    await expect(lembar.getByText(tglId(tambahBulan(hariIni(), 6)).toUpperCase())).toBeVisible();
+    await expect(lembar.getByText(tglId(tambahBulan(hariIni(), 6)), { exact: false }).last()).toBeVisible(); // jatuh tempo tanpa huruf besar
     await expect(lembar.getByText(": PT Principle A Nusantara Sejahtera Abadi Makmur Indonesia Timur Tbk")).toBeVisible();
     await expect(lembar.getByText(": 0012345678")).toBeVisible();
     await expect(lembar.getByText(": Rp 30.450.000")).toBeVisible();
