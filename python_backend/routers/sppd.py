@@ -41,7 +41,7 @@ from shared import (
     s,
     save_payments_db,
     sppd_contoh_items,
-    sppd_last_sequence_for_year,
+    sppd_last_sequence_for,
     sppd_nama_berkas,
     user_has_permission,
     validate_csrf_request,
@@ -125,12 +125,12 @@ def payments_sppd_settings_get(request: Request):
     settings = get_sppd_settings(db)
     preview_date = _normalize_yyyy_mm_dd(s(request.query_params.get("date", ""))) or wita_now().strftime("%Y-%m-%d")
     preview_dt = pd.to_datetime(preview_date)
-    next_seq = sppd_last_sequence_for_year(settings, int(preview_dt.year)) + 1
+    next_seq = sppd_last_sequence_for(settings, int(preview_dt.year), int(preview_dt.month)) + 1
     return JSONResponse({
         "ok": True,
         "settings": settings,
         "next_sequence": next_seq,
-        # Urutan terakhir yang BERLAKU untuk tahun pratinjau (0 di tahun baru) — dipakai pratinjau halaman.
+        # Urutan terakhir yang BERLAKU untuk bulan pratinjau (0 di bulan baru) — dipakai pratinjau halaman.
         "effective_last_sequence": next_seq - 1,
         "preview_number": format_sppd_number_with_template(next_seq, preview_dt, s(settings.get("number_template", ""))),
         "preview_date": preview_date,
@@ -156,8 +156,9 @@ async def payments_sppd_settings_save(request: Request):
         db = load_payments_db()
         current = get_sppd_settings(db)
         payload = payload if isinstance(payload, dict) else {}
-        # Tahun urutan dikelola sistem (nomor terbit / setelan / restore), bukan klien.
+        # Periode urutan (tahun + bulan) dikelola sistem (nomor terbit / setelan / restore), bukan klien.
         payload.pop("sequence_year", None)
+        payload.pop("sequence_month", None)
         # AM-019 (H08): urutan SPPD hanya boleh diubah oleh halaman yang MELIHAT nilai sekarang.
         # Halaman basi (submit BANK_PANIN sudah menaikkan urutan) atau yang gagal memuat (default 0)
         # dulu memundurkan urutan diam-diam -> nomor SPPD ganda.
@@ -179,17 +180,18 @@ async def payments_sppd_settings_save(request: Request):
             if requested == int(current.get("last_sequence", 0)):
                 payload.pop("last_sequence")  # halaman mengirim ulang nilai yang sama: bukan perubahan urutan
             else:
-                # D-05/C10 (owner 8 Okt 2026): di dalam satu tahun terbit (WITA) nomor urut TIDAK BOLEH turun —
-                # nomor yang sudah terbit akan terbit lagi. Tahun baru mulai dari 0, jadi angka berapa pun = naik.
-                year = int(wita_now().year)
-                effective = sppd_last_sequence_for_year(current, year)
+                # Owner 14 Des 2026: urutan PER BULAN terbit (WITA); di dalam satu bulan nomor TIDAK BOLEH turun — nomor yang
+                # sudah terbit akan terbit lagi. Bulan baru mulai dari 0, jadi angka berapa pun = naik.
+                kini = wita_now()
+                year, month = int(kini.year), int(kini.month)
+                effective = sppd_last_sequence_for(current, year, month)
                 if requested < effective:
                     return JSONResponse(status_code=409, content={
                         "ok": False, "current_last_sequence": current.get("last_sequence"),
-                        "error": f"Nomor urut SPPD tidak boleh turun di dalam satu tahun: nomor terakhir {year} adalah {effective}.",
+                        "error": f"Nomor urut SPPD tidak boleh turun di dalam satu bulan: nomor terakhir {kini.strftime('%m/%Y')} adalah {effective}.",
                     })
                 payload["last_sequence"] = requested
-                payload["sequence_year"] = year
+                payload["sequence_year"], payload["sequence_month"] = year, month
         previous_sequence = current.get("last_sequence")
         settings = normalize_sppd_settings({**current, **payload}, db)
         settings["updated_at"] = pd.Timestamp.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -201,11 +203,12 @@ async def payments_sppd_settings_save(request: Request):
             "previous_last_sequence": previous_sequence,
             "last_sequence": settings.get("last_sequence"),
             "sequence_year": settings.get("sequence_year"),
+            "sequence_month": settings.get("sequence_month"),
             "fixed_jaminan_date": settings.get("fixed_jaminan_date"),
             "maturity_months": settings.get("maturity_months"),
         })
         preview_dt = wita_now()
-        next_seq = sppd_last_sequence_for_year(settings, int(preview_dt.year)) + 1
+        next_seq = sppd_last_sequence_for(settings, int(preview_dt.year), int(preview_dt.month)) + 1
         return JSONResponse({
             "ok": True,
             "settings": settings,
@@ -239,7 +242,7 @@ def payments_sppd_preview_docx(request: Request):
     layar = {k: q.get(k) for k in ("number_template", "fixed_jaminan_date", "maturity_months", "items_per_page") if s(q.get(k, ""))}
     settings = normalize_sppd_settings({**current, **layar}, db)
     preview_dt = pd.to_datetime(preview_date)
-    seq = sppd_last_sequence_for_year(settings, int(preview_dt.year)) + 1
+    seq = sppd_last_sequence_for(settings, int(preview_dt.year), int(preview_dt.month)) + 1
     nomor_asli = format_sppd_number_with_template(seq, preview_dt, s(settings.get("number_template", "")))
     nomor = f"CONTOH-{nomor_asli}"
     per_halaman = int(settings["items_per_page"])

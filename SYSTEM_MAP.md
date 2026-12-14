@@ -650,8 +650,9 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
      -> /sppd/generate — render_sppd_docx() — buat DOCX SPPD siap cetak A4: tab ekor & proofErr dibuang, baris field rata
         kiri (nama terlipat sejajar nilai), 4 baris per penerima keepNext/keepLines, penutup terikat tanda tangan, pindah halaman
         manual = pageBreakBefore tiap items_per_page (halaman 1 muat ±6), paraId unik, tulis atomik; dikunci test_sppd_docx_print.py
-     -> nomor SPPD (shared.next_sppd_number): {seq:03d}/SPA/PDSB/{romawi}/{tahun}, tanggal terbit WITA; tahun baru
-        mulai 001; di dalam satu tahun tidak pernah turun (setelan 409, restore backup hanya menaikkan) — D-05/C10
+     -> nomor SPPD (shared.next_sppd_number): {seq:03d}/SPA/PDSB/{romawi}/{tahun}, tanggal terbit WITA; urutan PER BULAN (owner
+        14 Des 2026; dulu per tahun, D-05/C10): bulan baru mulai 001; di dalam satu bulan tidak pernah turun (setelan 409, restore
+        backup hanya menaikkan); periode = sppd_settings.sequence_year + sequence_month (data lama: bulan dari nomor terbit)
      -> auth.py — rate limiter login + security headers; izin = effectivePermissions dari Next /api/auth/verify (shared.user_has_permission)
 ```
 
@@ -1252,7 +1253,7 @@ AccAPI/_github_clean/
 | `app/(dashboard)/payments/bersama.tsx` | `baca`, `tulis`, `sebab` | 401/403 diterjemahkan menurut kode status; 403 diulang sekali dengan token CSRF baru; putus/≥502/bukan JSON = "belum pasti" |
 | `app/(dashboard)/payments/cart/[draftId]/Keranjang.tsx` | `ajukan` | Rekening (lookup) + nomor SPPD sebelum Ajukan; potongan angka ketat; submit tidak pasti → muat ulang; 404 = draf terpakai, terkunci; TRF + rekening kosong = Ajukan dikunci, DF/VA + rekening kosong = centang sadar; pratinjau surat A4 |
 | `app/(dashboard)/payments/pengajuan/[id]/PengajuanDetail.tsx` | `buatUlang` | Unduh Word SPPD + Buat ulang Word SPPD (nomor sama) lewat ConfirmDialog; jawaban tidak pasti = muat ulang (aman diulang) |
-| `app/(dashboard)/payments/FormatSppd.tsx` | `simpan` | Simpan terkunci saat setelan gagal/sedang dimuat (AM-019); nomor terakhir hanya dikirim bila diubah + `expected_last_sequence`; nomor tidak boleh turun dalam setahun (D-05) |
+| `app/(dashboard)/payments/FormatSppd.tsx` | `simpan` | Simpan terkunci saat setelan gagal/sedang dimuat (AM-019); nomor terakhir hanya dikirim bila diubah + `expected_last_sequence`; nomor tidak boleh turun dalam sebulan (D-05, per bulan sejak 14 Des 2026) |
 | `lib/payments-ui.ts` | `statusRekaman`, `kurangLengkap`, `izinPembayaran`, `pratinjauNomor` | Helper murni (cermin validasi cart/create, izin → alasan nonaktif, templat nomor SPPD); diuji `payments-ui.test.ts` |
 | `lib/payments-supervisor.ts` | `saranRekaman`, `saranKeranjang`, `saranFormatSppd`, `suratSppd`, `perkiraanHalaman` | Pendamping deterministik (tanpa pustaka, O(n)): saran + aksi 1-klik di Rekaman/Keranjang/Format SPPD, isi surat SPPD A4 + perkiraan lembar (ukuran Word 16); diuji `payments-supervisor.test.ts` |
 

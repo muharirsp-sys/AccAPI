@@ -14,7 +14,7 @@
  *
  * AM-019: urutan hanya boleh diubah oleh halaman yang MELIHAT nilai sekarang — Simpan dikunci saat setelan gagal/sedang dimuat, dan
  * `expected_last_sequence` = nilai yang dimuat. Nomor terakhir HANYA dikirim bila diubah (dulu seluruh objek setelan selalu dikirim).
- * D-05/C10: nomor tidak pernah turun dalam satu tahun terbit; layar menolak lebih dulu, server menolak 409 (dialog "turunkan nomor"
+ * D-05/C10 (diubah owner 14 Des 2026: per BULAN): nomor tidak pernah turun dalam satu bulan terbit; layar menolak lebih dulu, server menolak 409 (dialog "turunkan nomor"
  * it08 diganti validasi).
  */
 "use client";
@@ -31,7 +31,7 @@ import { Pendamping, RangkaPembayaran, baca, tulis, unduhUrl } from "./bersama";
 import { KOSONG } from "@/lib/tampil";
 import { DialogAutoFix, DialogExcel, DialogGantiNama, DialogRestore } from "./FormatSppdDialog";
 
-type Setelan = { last_sequence: number; sequence_year?: number | null; number_template: string; fixed_jaminan_date: string; maturity_months: number; items_per_page: number; updated_by?: string };
+type Setelan = { last_sequence: number; sequence_year?: number | null; sequence_month?: number | null; number_template: string; fixed_jaminan_date: string; maturity_months: number; items_per_page: number; updated_by?: string };
 type DataSetelan = { settings: Setelan; efektif: number; preview: string };
 type BarisRekening = { principle: string; bank: string; rekening: string; penerima: string; has_rekening: boolean };
 type Laporan = { matched: Array<{ web_name: string; excel_name: string }>; unmatched: string[]; ambiguous: string[]; empty_rekening: Array<{ principle: string; reason: string }> };
@@ -39,7 +39,7 @@ type Kunci = "nomor" | "template" | "jaminan" | "jatuhTempo" | "perHalaman";
 
 const LABEL: Record<Kunci, string> = { nomor: "Nomor surat terakhir", template: "Format nomor", jaminan: "Tanggal jaminan", jatuhTempo: "Jatuh tempo bank (bulan)", perHalaman: "Transfer per halaman" };
 const bulat = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
-/** Lompatan nomor sebesar ini wajib diketik ulang: nomor tidak bisa diturunkan lagi tahun ini (D-05), jadi salah ketik 310 untuk 31 permanen. */
+/** Lompatan nomor sebesar ini wajib diketik ulang: nomor tidak bisa diturunkan lagi bulan ini (D-05), jadi salah ketik 310 untuk 31 permanen. */
 const LOMPAT_KETIK_ULANG = 50;
 const KUNCI_OP = "Hasil operasi terakhir belum pasti; tunggu data dimuat ulang sebelum mengulang atau menyimpan.";
 
@@ -51,7 +51,11 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
     const [bank, muatBank] = useLoad(useCallback(() => baca("/api/bank-data", (d) => (Array.isArray(d.items) ? (d.items as BarisRekening[]) : undefined)), []));
     const [lap, muatLap] = useLoad(useCallback(() => baca("/api/bank-data/match-report", (d) => (d.report && typeof d.report === "object" ? d.report as Laporan : undefined)), []));
     const s = set.data ?? undefined;
-    const tahun = hariIniWita().slice(0, 4);
+    // Owner 14 Des 2026: nomor urut SPPD PER BULAN terbit (WITA) — "bulan ini" = bulan & tahun hari ini.
+    const BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+    const periode = (y: number | string, m: number | string) => `${BULAN[Number(m) - 1] ?? ""} ${y}`.trim();
+    const bulanIni = periode(hariIniWita().slice(0, 4), hariIniWita().slice(5, 7));
+    const periodeTersimpan = (x: DataSetelan) => (x.settings.sequence_year ? periode(x.settings.sequence_year, x.settings.sequence_month ?? "") : "sebelumnya");
 
     const awal: Record<Kunci, string> | null = s ? {
         nomor: String(s.efektif), template: s.settings.number_template, jaminan: s.settings.fixed_jaminan_date,
@@ -67,11 +71,11 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
     if (s) {
         const no = bulat(nilai("nomor"));
         if (Number.isNaN(no)) galat.nomor = "Nomor surat terakhir harus bilangan bulat.";
-        else if (no < s.efektif) galat.nomor = `Nomor urut SPPD tidak boleh turun di dalam satu tahun: nomor terakhir ${tahun} adalah ${String(s.efektif).padStart(3, "0")}. Nomor yang sudah terbit tidak boleh terbit ulang.`;
-        // Tahun baru: urutan tersimpan masih milik tahun lalu (efektif ≠ tersimpan). Server membuang nomor yang SAMA dengan urutan
+        else if (no < s.efektif) galat.nomor = `Nomor urut SPPD tidak boleh turun di dalam satu bulan: nomor terakhir ${bulanIni} adalah ${String(s.efektif).padStart(3, "0")}. Nomor yang sudah terbit tidak boleh terbit ulang.`;
+        // Bulan baru: urutan tersimpan masih milik bulan lalu (efektif ≠ tersimpan). Server membuang nomor yang SAMA dengan urutan
         // tersimpan sebagai "tidak berubah" (sppd.py), jadi isian itu tidak akan pernah berlaku — tolak sebelum Simpan.
-        // ponytail: perbaikan tuntas = server membandingkan dengan urutan BERLAKU tahun ini (lintas slice).
-        else if (no === s.settings.last_sequence && no !== s.efektif) galat.nomor = `Nomor ${String(no).padStart(3, "0")} sama dengan nomor terakhir tahun ${s.settings.sequence_year ?? "lalu"}; server membacanya sebagai “tidak berubah”, jadi nomor terakhir ${tahun} tetap ${String(s.efektif).padStart(3, "0")}. Isi nomor lain, atau kembalikan ke ${s.efektif} bila hanya ingin menyimpan isian lain.`;
+        // ponytail: perbaikan tuntas = server membandingkan dengan urutan BERLAKU bulan ini (lintas slice).
+        else if (no === s.settings.last_sequence && no !== s.efektif) galat.nomor = `Nomor ${String(no).padStart(3, "0")} sama dengan nomor terakhir ${periodeTersimpan(s)}; server membacanya sebagai “tidak berubah”, jadi nomor terakhir ${bulanIni} tetap ${String(s.efektif).padStart(3, "0")}. Isi nomor lain, atau kembalikan ke ${s.efektif} bila hanya ingin menyimpan isian lain.`;
         galat.template = galatTemplat(nilai("template"));
         if (!/^\d{4}-\d{2}-\d{2}$/.test(nilai("jaminan"))) galat.jaminan = "Isi tanggal jaminan yang valid.";
         const jt = bulat(nilai("jatuhTempo"));
@@ -114,7 +118,7 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
         if (berubah.includes("nomor")) { body.last_sequence = nomorBaru; body.expected_last_sequence = s.settings.last_sequence; }
         const res = await tulis("/payments/sppd/settings", body);
         if (res.ok) {
-            // Nomor sesudah simpan = urutan BERLAKU dari jawaban POST, bukan isian: tahun baru, isian sama dengan urutan tersimpan tahun
+            // Nomor sesudah simpan = urutan BERLAKU dari jawaban POST, bukan isian: bulan baru, isian sama dengan urutan tersimpan bulan
             // lalu (mis. 46) tidak diubah server — effective tetap 0, jadi "0 → 46" akan bohong.
             const efPost = Number(res.data.effective_last_sequence);
             const nomorBeda = berubah.includes("nomor") && efPost !== nomorBaru;
@@ -123,7 +127,7 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
             setDialog(null);
             setPesan({
                 tone: nomorBeda ? "warn" : "pos", judul: nomorBeda ? "Format SPPD tersimpan, tetapi nomor surat terakhir tidak seperti yang diisi." : "Format SPPD tersimpan.",
-                isi: `${riwayat}.${nomorBeda ? ` Server mencatat nomor terakhir ${tahun} = ${Number.isFinite(efPost) ? String(efPost).padStart(3, "0") : "(tidak terbaca)"}, bukan ${String(nomorBaru).padStart(3, "0")}. Periksa nilainya sebelum mengajukan SPPD.` : ""} Nomor berikutnya ${String(res.data.preview_number ?? "")}.`,
+                isi: `${riwayat}.${nomorBeda ? ` Server mencatat nomor terakhir ${bulanIni} = ${Number.isFinite(efPost) ? String(efPost).padStart(3, "0") : "(tidak terbaca)"}, bukan ${String(nomorBaru).padStart(3, "0")}. Periksa nilainya sebelum mengajukan SPPD.` : ""} Nomor berikutnya ${String(res.data.preview_number ?? "")}.`,
             });
             muatSet();
             return;
@@ -176,7 +180,7 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
         <div className={set.status === "memuat" ? "fi-sect-in fi-busy" : "fi-sect-in"}>
             {set.status === "galat" && <MessageStrip tone="neg" title="Setelan gagal dimuat ulang.">{set.error} Yang tampil hasil sebelumnya; Simpan dikunci. <Button variant="tertiary" onClick={muatSet}>Coba lagi</Button></MessageStrip>}
             <div className="fi-formgrid">
-                {bidang("nomor", { help: `Nomor tertinggi yang sudah terbit tahun ${tahun}: ${String(s.efektif).padStart(3, "0")}. Hanya boleh naik; nomor di antaranya tidak akan terbit.${s.settings.sequence_year && String(s.settings.sequence_year) !== tahun ? ` Urutan ${s.settings.sequence_year} berakhir di ${s.settings.last_sequence}; tahun ini mulai 001.` : ""}` })}
+                {bidang("nomor", { help: `Nomor tertinggi yang sudah terbit ${bulanIni}: ${String(s.efektif).padStart(3, "0")}. Urutan diulang tiap bulan (bulan baru mulai 001); di bulan yang sama hanya boleh naik, dan nomor di antaranya tidak akan terbit.${s.efektif !== s.settings.last_sequence ? ` Urutan ${periodeTersimpan(s)} berakhir di ${s.settings.last_sequence}.` : ""}` })}
                 {bidang("template", { mono: true, type: "text", help: "Isian: {seq:03d} nomor urut, {roman_month} bulan Romawi, {year} tahun." })}
                 {bidang("jaminan", { type: "date" })}
                 {bidang("jatuhTempo", { help: "1–24" })}
@@ -296,10 +300,10 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
                     ...berubah.map((k): [string, ReactNode] => [LABEL[k], `${k === "jaminan" ? tanggalTampil(awal?.[k]) : awal?.[k]} → ${k === "jaminan" ? tanggalTampil(nilai(k)) : nilai(k)}`]),
                     ["Nomor berikutnya", <span key="n" className="fi-mono">{pratinjau || KOSONG}</span>],
                 ]}>
-                {berubah.includes("nomor") && <MessageStrip tone="warn" title={`Nomor ${String((s?.efektif ?? 0) + 1).padStart(3, "0")}–${String(nomorBaru).padStart(3, "0")} tidak akan terbit.`}>Urutan dinaikkan; nomor yang dilewati tidak bisa dipakai lagi tahun ini.</MessageStrip>}
+                {berubah.includes("nomor") && <MessageStrip tone="warn" title={`Nomor ${String((s?.efektif ?? 0) + 1).padStart(3, "0")}–${String(nomorBaru).padStart(3, "0")} tidak akan terbit.`}>Urutan dinaikkan; nomor yang dilewati tidak bisa dipakai lagi bulan ini.</MessageStrip>}
                 {perluKetik && (
                     <>
-                        <MessageStrip tone="neg" title={`Nomor naik ${lompat} sekaligus (${s?.efektif} → ${nomorBaru}).`}>Nomor tidak bisa diturunkan lagi tahun ini; pastikan ini bukan salah ketik.</MessageStrip>
+                        <MessageStrip tone="neg" title={`Nomor naik ${lompat} sekaligus (${s?.efektif} → ${nomorBaru}).`}>Nomor tidak bisa diturunkan lagi bulan ini; pastikan ini bukan salah ketik.</MessageStrip>
                         <FormField label="Ketik ulang nomor surat terakhir" required help={`Ketik ulang nomor ${nomorBaru} untuk melanjutkan.`}>
                             {(a) => <input {...a} className="fi-input fi-tnum" inputMode="numeric" autoComplete="off" value={ketikUlang} onChange={(e) => setKetikUlang(e.target.value)} />}
                         </FormField>
