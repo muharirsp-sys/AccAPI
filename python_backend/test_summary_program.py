@@ -188,7 +188,7 @@ def tiruan_router(req):
     body = json.loads(req.content)
     gambar = [x for m in body["messages"] if isinstance(m["content"], list) for x in m["content"] if x["type"] == "image_url"]
     assert all(isinstance(x["image_url"], dict) and x["image_url"]["url"].startswith("data:image/png") for x in gambar), gambar
-    if "reasoning_effort" in body:  # OCR: low habis token tanpa jawaban -> ulang none
+    if len(body["messages"]) == 1:  # OCR: low habis token tanpa jawaban -> ulang none
         router.append(("ocr", body["reasoning_effort"]))
         if body["reasoning_effort"] == "low":
             return httpx.Response(200, json={"choices": [{"message": {"content": ""}, "finish_reason": "length"}]})
@@ -196,7 +196,7 @@ def tiruan_router(req):
     assert body["response_format"] == {"type": "json_object"} and body["max_tokens"] == 65536 and "top_p" not in body, body
     teks = json.dumps(body["messages"][1]["content"])
     halaman = next((h for h in ("HALAMAN 1", "HALAMAN 2") if f"HANYA {h}" in teks), None)
-    router.append((body["model"], halaman, len(body["messages"])))
+    router.append((body["model"], halaman, len(body["messages"])) + ((body["reasoning_effort"],) if "reasoning_effort" in body else ()))
     d = penuh(doc(rule()))
     if body["model"] == "deepseek-v4.1-flash-1017":
         assert gambar, "pembaca utama membawa gambar halaman"
@@ -204,6 +204,8 @@ def tiruan_router(req):
             return httpx.Response(200, json={"choices": [{"message": {"content": "{\"programs\": ["}, "finish_reason": "length"}]})
         if len(body["messages"]) == 2 and "FILE 1: kecil.pdf" in teks:
             del d["flags"]  # jawaban pertama tidak lolos skema -> kirim ulang sekali dengan errornya
+        if halaman == "HALAMAN 2" and "reasoning_effort" not in body:  # satu halaman pun terpotong -> ulang dengan penalaran low
+            return httpx.Response(200, json={"choices": [{"message": {"content": ""}, "finish_reason": "length"}]})
     else:  # pemeriksa (model lain, juga membawa gambar) membungkus JSON dengan pagar ```json
         assert gambar, "pemeriksa membawa gambar halaman"
         return httpx.Response(200, json={"choices": [{"message": {"content": "```json\n" + json.dumps(d) + "\n```"}, "finish_reason": "stop"}]})
@@ -222,7 +224,8 @@ assert router.count(("ocr", "low")) == 3 and router.count(("ocr", "none")) == 3,
 utama = [x for x in router if x[0] == "deepseek-v4.1-flash-1017"]
 assert sorted(utama, key=str) == sorted([("deepseek-v4.1-flash-1017", None, 2), ("deepseek-v4.1-flash-1017", "HALAMAN 1", 2),
                                          ("deepseek-v4.1-flash-1017", "HALAMAN 1", 4), ("deepseek-v4.1-flash-1017", "HALAMAN 1", 2),
-                                         ("deepseek-v4.1-flash-1017", "HALAMAN 2", 2)], key=str), utama
+                                         ("deepseek-v4.1-flash-1017", "HALAMAN 2", 2), ("deepseek-v4.1-flash-1017", "HALAMAN 2", 2, "low")],
+              key=str), utama
 assert [x for x in router if x[0] == "gemini/gemini-3.8-flash"] == [("gemini/gemini-3.8-flash", None, 2)], router
 assert [r["rule_id"] for r in hasil["item_rules"]] == ["R1", "R2", "R3"], [r["rule_id"] for r in hasil["item_rules"]]
 assert not [f for f in hasil["flags"] if f["tingkat"] != "info"], hasil["flags"]  # pemeriksa (model lain) sepakat

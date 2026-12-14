@@ -127,13 +127,13 @@ def pesan(principal, master, tanggal, surat, gambar=(), halaman=None):
         [summary_ai.gambar(g) for g in gambar]
 
 
-async def _panggil(http, model, sistem, isi, kode):
+async def _panggil(http, model, sistem, isi, kode, effort=None):
     """Satu jawaban pembaca yang lolos skema. Jawaban terpotong di batas token -> {"terpotong": True} (ikut di-cache, jadi
     unggah ulang langsung membaca per halaman tanpa membayar percobaan sekaligus lagi)."""
     msgs = [{"role": "system", "content": sistem}, {"role": "user", "content": isi}]
     d, salah = None, ["belum ada jawaban"]
     for _ in range(2):  # prompt §3: gagal validasi -> kirim ulang sekali dengan errornya
-        teks, alasan = await summary_ai.chat(http, model, msgs, summary_ai.format_json(SKEMA, "summary_program"))
+        teks, alasan = await summary_ai.chat(http, model, msgs, summary_ai.format_json(SKEMA, "summary_program"), effort)
         if alasan == "length":
             return {"terpotong": True}
         teks = summary_ai.ambil_json(teks)
@@ -156,7 +156,8 @@ async def _panggil(http, model, sistem, isi, kode):
 
 async def baca(http, model, gambar, principal, master, tanggal, berkas):
     """Satu pembaca atas semua berkas. Surat kecil sekaligus; surat >= PER_HALAMAN halaman per halaman (surat utuh sebagai konteks).
-    Jawaban sekaligus yang terpotong di batas token (DeepSeek 65.536 termasuk penalaran) dibaca ulang per halaman."""
+    Jawaban sekaligus yang terpotong di batas token (DeepSeek 65.536 termasuk penalaran) dibaca ulang per halaman; satu halaman
+    yang masih terpotong (router) diulang sekali dengan reasoning_effort low (Priskila hal 3, 14 Des 2026)."""
     kode = {x["kode_barang"] for x in master}
     kecil = [b for b in berkas if len(b["teks"]) < PER_HALAMAN]
     tugas = ([(kecil, None)] if kecil else []) + [([b], n) for b in berkas if len(b["teks"]) >= PER_HALAMAN for n in range(1, len(b["teks"]) + 1)]
@@ -165,9 +166,12 @@ async def baca(http, model, gambar, principal, master, tanggal, berkas):
         gb = [g for b in bs for i, g in enumerate(b["gambar"], 1) if not n or i == n] if gambar else []
         sistem, isi = pesan(principal, master, tanggal, [(b["nama"], b["teks"]) for b in bs], gb, n)
         d = await _simpan(_kunci("baca", model, sistem, isi), lambda: _panggil(http, model, sistem, isi, kode))
+        satu_halaman = n or sum(len(b["teks"]) for b in bs) == 1
+        if d.get("terpotong") and satu_halaman and summary_ai.nama() != "mistral":  # penalaran menghabiskan batas keluaran
+            d = await _simpan(_kunci("baca", model, sistem, isi, "low"), lambda: _panggil(http, model, sistem, isi, kode, "low"))
         if not d.get("terpotong"):
             return [d]
-        if n or sum(len(b["teks"]) for b in bs) == 1:
+        if satu_halaman:
             raise ValueError(f"{model}: jawaban {'halaman ' + str(n) if n else 'surat'} melebihi batas keluaran model "
                              f"({summary_ai.model('maks_keluaran')} token)")
         return [x for bag in await asyncio.gather(*(satu([b], k) for b in bs for k in range(1, len(b["teks"]) + 1))) for x in bag]
