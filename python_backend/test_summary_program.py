@@ -1,4 +1,5 @@
-"""Self-check summary_program: aturan umum, penjaga, gabung, dan jalur ekstrak utuh dengan Mistral tiruan (tanpa jaringan).
+"""Self-check summary_program: aturan umum, penjaga, gabung, dan jalur ekstrak utuh dengan penyedia tiruan (tanpa jaringan):
+Mistral (cadangan, SUMMARY_AI_PROVIDER=mistral) dan router Ariaseta (bawaan).
 Pakai: python test_summary_program.py (ikut run_checks.py). SQLite sementara lewat SUMMARY_STORE_PATH."""
 import asyncio
 import copy
@@ -13,6 +14,8 @@ import httpx
 tmp = tempfile.mkdtemp()
 os.environ["SUMMARY_STORE_PATH"] = str(Path(tmp) / "t.sqlite3")
 os.environ["MISTRAL_API_KEY"] = "uji"
+os.environ["SUMMARY_AI_PROVIDER"] = "mistral"
+import summary_ai  # noqa: E402
 import summary_program as sp  # noqa: E402
 
 MASTER = [{"kode_barang": k, "nama_barang": n, "kelompok_barang": "ANLENE", "variant": "", "gramasi": g} for k, n, g in
@@ -40,11 +43,13 @@ def doc(*rules):
 d = sp.umum(doc(rule(kode=("A1", "A1B")),
                 rule("R2", mn=None, komponen=[("CR", 22.2, "%")], bonus=(8, "PCS"), kutipan="Anlene Sachet | 28+8 | 22.2%"),
                 rule("R3", tipe="voucher", komponen=[("Voucher", 3000, "RP")], bonus=None),
-                rule("R4", tipe="sewa_display", komponen=[("Hanger", 25000, "RP")], bonus=None)), M)
+                rule("R4", tipe="sewa_display", komponen=[("Hanger", 25000, "RP")], bonus=None),
+                rule("R5", komponen=[("Cost Ratio Promo", 25, "%"), ("Disc", 2, "%")])), M)
 r1, r2 = d["item_rules"][0], d["item_rules"][1]
 assert r1["barang"]["kode_barang"] == ["A1"] and r1["benefit"]["bonus"]["kode_barang"] == ["A1"], r1
 assert r2["ketentuan"]["min"] == 28 and r2["benefit"]["komponen"] == [] and r2["ketentuan"]["kelipatan"] is True, r2
-assert [r["rule_id"] for r in d["item_rules"]] == ["R1", "R2", "R4"] and d["flags"][-1]["jenis"] == "di_luar_cakupan", d["flags"]
+assert [r["rule_id"] for r in d["item_rules"]] == ["R1", "R2", "R4", "R5"] and d["flags"][-1]["jenis"] == "di_luar_cakupan", d["flags"]
+assert [x["nama"] for x in d["item_rules"][3]["benefit"]["komponen"]] == ["Disc"], "CR bernama panjang (Gemini) juga bukan potongan"
 
 # penjaga
 assert [sp.ada_di_teks(x, "Disc 15.0% / Rp 3.000 / 2,5%") for x in (15, 3000, 2.5, 1, 150)] == [True, True, True, False, False]
@@ -115,4 +120,106 @@ assert [r["rule_id"] for r in hasil["item_rules"]] == ["R1", "R2", "R3", "R4", "
 assert not [f for f in hasil["flags"] if f["tingkat"] != "info"], hasil["flags"]  # satu pemeriksa sepakat di semua halaman
 asyncio.run(jalan())
 assert len(panggilan) == 15, "unggah ulang surat yang sama memakai cache, tidak membayar lagi"
+
+# ---------------------------------------------------------------- router Ariaseta (penyedia bawaan)
+SK = {"type": "object", "additionalProperties": False, "required": ["a", "t"], "properties": {
+    "a": {"type": "array", "maxItems": 1, "items": {"enum": ["x"]}}, "t": {"type": ["string", "null"], "format": "date"}, "n": {"type": "integer"}}}
+assert summary_ai.skema_salah({"a": ["x"], "t": None}, SK) == []
+assert len(summary_ai.skema_salah({"a": ["y", "x"], "t": "31-12-2026", "n": True, "z": 1}, SK)) == 5  # enum, maxItems, tanggal, tipe, kunci asing
+assert summary_ai.skema_salah({"t": "2026-12-31"}, SK) == ["$: kunci wajib 'a' tidak ada"]
+assert summary_ai.ambil_json('```json\n{"a": 1}\n```') == '{"a": 1}' and summary_ai.ambil_json('pikir dulu {"a": {"b": 1}}') == '{"a": {"b": 1}}'
+
+def penuh(d):
+    """Lengkapi doc() tiruan sampai lolos skema: router tidak punya json_schema strict, jadi skema diperiksa kode."""
+    d["periode_summary"] = {"mulai": "2026-10-01", "selesai": "2026-10-31"}
+    for p in d["programs"]:
+        p.update(tanggal_surat=None, nama_program="Promo", channel="GT", outlet={"tipe": "tanpa_list", "keterangan": None, "kode_outlet": []},
+                 periode={"mulai": None, "selesai": None, "catatan": None}, mekanisme="on_faktur", keterangan=[])
+        p["syarat_claim"].update(ada_klaim=True, dasar_nilai=[], dokumen=[], batas_klaim_aturan=None)
+        for s in p["sections"]:
+            s.update(label="Strata", outlet_khusus=None, catatan=[])
+            for k in s["kolom"]:
+                k["label"] = "Min 4 CTN"
+    for r in d["item_rules"]:
+        r["barang"].update(kode_di_surat=None, variant=None, status_match="tepat")
+        r.update(segmen={"channel": None, "tipe_outlet": None, "kode_outlet": []}, berlaku={"mulai": None, "selesai": None}, keyakinan="tinggi")
+        r["ketentuan"].update(basis="qty", lingkup_mix="per_sku", dihitung_per="faktur", syarat_tambahan=[])
+        r["benefit"]["bertingkat"] = False
+        if r["benefit"]["bonus"]:
+            r["benefit"]["bonus"].update(nama="ANLENE", maks_qty=None, pilihan_bebas=False)
+    return d
+
+
+assert summary_ai.skema_salah(penuh(doc(rule())), sp.SKEMA) == []
+assert summary_ai.skema_salah(doc(rule()), sp.SKEMA), "doc() mentah belum lengkap: pemeriksa skema harus menolaknya"
+
+os.environ["SUMMARY_AI_PROVIDER"] = "ariaseta"
+os.environ.pop("ARIASETA_API_KEY", None)
+summary_ai._gerbang = None  # semaphore milik event loop sebelumnya
+
+
+async def tanpa_kunci():
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(500))) as c:
+        await sp.ekstrak("UJI", [("a.pdf", pdf(1))], MASTER, "2026-10-28", client=c)
+try:
+    asyncio.run(tanpa_kunci())
+    raise AssertionError("tanpa ARIASETA_API_KEY harus ditolak")
+except ValueError as e:
+    assert "ARIASETA_API_KEY belum dikonfigurasi" in str(e), e
+os.environ["ARIASETA_API_KEY"] = "uji-router"
+router = []
+
+
+def tiruan_router(req):
+    assert req.url.host == "router.ariaseta.com" and req.url.path == "/v1/chat/completions", req.url
+    assert req.headers["authorization"] == "Bearer uji-router"
+    body = json.loads(req.content)
+    gambar = [x for m in body["messages"] if isinstance(m["content"], list) for x in m["content"] if x["type"] == "image_url"]
+    assert all(isinstance(x["image_url"], dict) and x["image_url"]["url"].startswith("data:image/png") for x in gambar), gambar
+    if "reasoning_effort" in body:  # OCR: low habis token tanpa jawaban -> ulang none
+        router.append(("ocr", body["reasoning_effort"]))
+        if body["reasoning_effort"] == "low":
+            return httpx.Response(200, json={"choices": [{"message": {"content": ""}, "finish_reason": "length"}]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "BUY 4 CS FREE 1 RENCENG"}, "finish_reason": "stop"}]})
+    assert body["response_format"] == {"type": "json_object"} and body["max_tokens"] == 65536 and "top_p" not in body, body
+    teks = json.dumps(body["messages"][1]["content"])
+    halaman = next((h for h in ("HALAMAN 1", "HALAMAN 2") if f"HANYA {h}" in teks), None)
+    router.append((body["model"], halaman, len(body["messages"])))
+    d = penuh(doc(rule()))
+    if body["model"] == "deepseek-v4.1-flash-1017":
+        assert gambar, "pembaca utama membawa gambar halaman"
+        if not halaman:  # dua surat sekaligus terpotong di batas token -> dibaca per halaman
+            return httpx.Response(200, json={"choices": [{"message": {"content": "{\"programs\": ["}, "finish_reason": "length"}]})
+        if len(body["messages"]) == 2 and "FILE 1: kecil.pdf" in teks:
+            del d["flags"]  # jawaban pertama tidak lolos skema -> kirim ulang sekali dengan errornya
+    elif len(gambar) == 0:
+        return httpx.Response(200, json={"choices": [{"message": {"content": "```json\n" + json.dumps(d) + "\n```"}, "finish_reason": "stop"}]})
+    return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(d), "reasoning_content": "..."}, "finish_reason": "stop"}]})
+
+
+SURAT = [("kecil.pdf", pdf(1)), ("dua.pdf", pdf(2))]  # byte tetap: cache OCR berkunci hash isi berkas
+
+
+async def jalan_router():
+    async with httpx.AsyncClient(transport=httpx.MockTransport(tiruan_router)) as c:
+        return await sp.ekstrak("UJI", SURAT, MASTER, "2026-10-28", client=c)
+
+hasil = asyncio.run(jalan_router())
+assert router.count(("ocr", "low")) == 3 and router.count(("ocr", "none")) == 3, router  # 3 halaman, tanpa OCR tabel kedua
+utama = [x for x in router if x[0] == "deepseek-v4.1-flash-1017"]
+assert sorted(utama, key=str) == sorted([("deepseek-v4.1-flash-1017", None, 2), ("deepseek-v4.1-flash-1017", "HALAMAN 1", 2),
+                                         ("deepseek-v4.1-flash-1017", "HALAMAN 1", 4), ("deepseek-v4.1-flash-1017", "HALAMAN 1", 2),
+                                         ("deepseek-v4.1-flash-1017", "HALAMAN 2", 2)], key=str), utama
+assert [x for x in router if x[0] == "deepseek-v4-flash"] == [("deepseek-v4-flash", None, 2)] * 2, router
+assert [r["rule_id"] for r in hasil["item_rules"]] == ["R1", "R2", "R3"], [r["rule_id"] for r in hasil["item_rules"]]
+assert not [f for f in hasil["flags"] if f["tingkat"] != "info"], hasil["flags"]  # pemeriksa (model lain) sepakat
+n = len(router)
+summary_ai._gerbang = None
+asyncio.run(jalan_router())
+assert len(router) == n, "unggah ulang: OCR, jawaban terpotong, dan per halaman dari cache; tidak membayar lagi"
+os.environ["SUMMARY_PEMERIKSA_MODEL"] = "gemini/gemini-3.8-flash"
+assert summary_ai.model("pembaca") == (("deepseek-v4.1-flash-1017", True), ("gemini/gemini-3.8-flash", False), ("gemini/gemini-3.8-flash", True))
+os.environ["SUMMARY_AI_PROVIDER"] = "mistral"
+assert summary_ai.model("pembaca")[1][0] == "mistral-large-latest", "pengganti pemeriksa hanya untuk router"
+os.environ.pop("SUMMARY_PEMERIKSA_MODEL")
 print("summary_program ok")

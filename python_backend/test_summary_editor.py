@@ -1,11 +1,14 @@
 """Tujuan: Mengunci sambungan editor QA (self_correction) di summary_mistral.extract, tanpa jaringan.
 Mistral dipalsukan lewat httpx.MockTransport, MiMo lewat mimo_post palsu. Dijalankan run_checks.py.
 Yang dikunci: tanpa MIMO_API_KEY editor tidak dipanggil; dengan kunci, tambalan diterapkan dan
-tampil sebagai peringatan; hasil terkoreksi dibekukan di cache; editor gagal -> baris utuh + peringatan."""
+tampil sebagai peringatan; hasil terkoreksi dibekukan di cache; editor gagal -> baris utuh + peringatan.
+Router Ariaseta (penyedia bawaan): OCR chat + anotasi json_object per halaman (gagal skema -> kirim ulang sekali);
+editor QA tetap MiMo langsung, jadi tanpa MIMO_API_KEY tidak dipanggil."""
 import asyncio, json, os, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ["SUMMARY_STORE_PATH"] = os.path.join(tempfile.mkdtemp(), "s.sqlite3")
 os.environ["MISTRAL_API_KEY"] = "dummy"
+os.environ["SUMMARY_AI_PROVIDER"] = "mistral"
 import fitz, httpx, self_correction, summary_mistral, surat_struktur
 
 
@@ -56,7 +59,41 @@ def main():
         raise AssertionError("berkas palsu lolos sebagai foto")
     except ValueError:
         pass
+    router(raw, row, master)
     print("smoke editor PASSED")
+
+
+def router(raw, row, master):
+    """Penyedia bawaan: OCR chat (low -> none bila kosong), anotasi pembaca utama + gambar; tanpa MIMO_API_KEY tanpa editor."""
+    os.environ.update(SUMMARY_AI_PROVIDER="ariaseta", ARIASETA_API_KEY="uji-router")
+    os.environ.pop("MIMO_API_KEY", None)
+    summary_mistral.summary_ai._gerbang = None
+    calls = []
+
+    def tiruan(request):
+        body = json.loads(request.content)
+        assert request.url.host == "router.ariaseta.com", request.url
+        jawab = lambda isi: httpx.Response(200, json={"choices": [{"message": {"content": isi}, "finish_reason": "stop"}]})
+        if "reasoning_effort" in body:
+            calls.append("ocr-" + body["reasoning_effort"])
+            return jawab("" if body["reasoning_effort"] == "low" else "| Bellagio EDT 100ml | 7+1 |")
+        calls.append("anotasi-" + body["model"])
+        assert body["response_format"] == {"type": "json_object"} and body["messages"][1]["content"][1]["image_url"]["url"].startswith("data:image/png")
+        assert "| Bellagio EDT 100ml | 7+1 |" in body["messages"][1]["content"][0]["text"], "teks OCR ikut dikirim"
+        baris = dict(row) if len(body["messages"]) > 2 else {k: v for k, v in row.items() if k != "paket"}  # pertama: kurang satu kolom
+        return jawab("```json\n" + json.dumps({"rows": [baris], "warnings": []}) + "\n```")
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(tiruan)) as client:
+            return await summary_mistral.extract(raw, master, "u|r", "PRISKILA", client=client)
+
+    out = asyncio.run(run())
+    assert calls == ["ocr-low", "ocr-none", "anotasi-deepseek-v4.1-flash-1017", "anotasi-deepseek-v4.1-flash-1017"], calls
+    assert out["rows"][0]["paket"] == "4+1" and out["rows"][0]["source_page"] == 1 and out["model"] == "deepseek-v4.1-flash-1017", out
+    assert out["pages"][0]["text"] == "| Bellagio EDT 100ml | 7+1 |" and out["self_correction"] is None
+    assert summary_mistral.status()["provider"] == "ariaseta" and summary_mistral.status()["configured"]
+    summary_mistral.summary_ai._gerbang = None
+    assert asyncio.run(run()).get("cached") and len(calls) == 4, "hasil router dibekukan di cache"
 
 
 if __name__ == "__main__":

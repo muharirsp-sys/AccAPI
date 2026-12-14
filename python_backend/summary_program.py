@@ -1,11 +1,14 @@
-"""Tujuan: Surat program -> summary_program JSON (aturan promo per item + metadata Form ringkas) lewat Mistral, tanpa aturan per principal di kode.
+"""Tujuan: Surat program -> summary_program JSON (aturan promo per item + metadata Form ringkas) lewat AI (router Ariaseta,
+        cadangan Mistral), tanpa aturan per principal di kode.
 Caller: router Summary (/summary/program/*).
-Dependensi: httpx, PyMuPDF, summary_mistral (OCR per halaman, foto -> PDF), summary_store (cache),
-            prompts/prompt_summary_program.md, prompts/summary_program.schema.json, prompts/summary_program_referensi.md.
+Dependensi: httpx, PyMuPDF, summary_ai (penyedia, OCR halaman, skema), summary_mistral (halaman PDF, foto -> PDF),
+            summary_store (cache), prompts/prompt_summary_program.md, prompts/summary_program.schema.json,
+            prompts/summary_program_referensi.md.
 Main Functions: ekstrak (OCR -> tiga pembaca -> aturan umum -> penjaga), umum, jaga, fakta, gabung, rapikan.
-Side Effects: HTTPS berbayar ke api.mistral.ai: OCR dua kali per halaman (biasa + tabel 300 dpi) dan chat tiga pembaca
-              (surat >= 4 halaman dibaca per halaman). Hasil OCR dan pembaca di-cache di summary_kv "summary-program-v1".
-              Tidak menulis ke Accurate; tidak me-log isi surat atau kunci API.
+Side Effects: HTTPS berbayar ke penyedia summary_ai (bawaan router.ariaseta.com; SUMMARY_AI_PROVIDER=mistral -> api.mistral.ai):
+              OCR per halaman (Mistral: dua kali, biasa + tabel 300 dpi) dan chat tiga pembaca (surat >= 4 halaman, atau
+              jawaban yang terpotong di batas token, dibaca per halaman). Hasil OCR dan pembaca di-cache di summary_kv
+              "summary-program-v1". Tidak menulis ke Accurate; tidak me-log isi surat atau kunci API.
 
 KENAPA SUSUNANNYA BEGINI (diukur 30 Okt 2026 terhadap Form Oktober yang disetujui pemilik, 9 principal, 1.749 fakta;
 alat ukur dan laporannya di tmp/ukur_mistral/):
@@ -15,6 +18,8 @@ alat ukur dan laporannya di tmp/ukur_mistral/):
   (gerbang 0 flag, pemilik 28 Okt). Dengan penjaga + dua pembaca pemeriksa, kesalahan yang lolos tanpa tanda 27/1.749.
 - Pemeriksa WAJIB model berbeda: Large 4 dua kali saling mengiyakan kesalahan yang sama (193 lolos).
 - Semua aturan di sini lintas principal. Kekhususan principal hidup di referensi (teks) dan master barang (data).
+- 14 Des 2026: pembaca utama DeepSeek v4.1 Flash lewat router Ariaseta 90,7% cocok / 93,8% tepat (Mistral Large 4 83,6 / 87,0);
+  pemeriksa deepseek-v4-flash (versi lain, ditanggung paket yang sama). Model dan alasannya di summary_ai.
 """
 import asyncio
 import base64
@@ -28,45 +33,22 @@ from pathlib import Path
 import fitz
 import httpx
 
+import summary_ai
 import summary_mistral
 from summary_store import JsonStore
 
 PROMPTS = Path(__file__).resolve().parent / "prompts"
-API = "https://api.mistral.ai/v1/"
-# (model, kirim gambar halaman). Pembaca pertama = utama; dua sisanya pemeriksa dari model lain.
-PEMBACA = (("mistral-large-4", True), ("mistral-large-latest", False), ("mistral-large-latest", True))
 PER_HALAMAN = 4  # surat >= 4 halaman dibaca per halaman: Priskila 9 halaman sekaligus = 504 / koneksi diputus
+CR = re.compile(r"^\s*(CR|COST\s*RATIO)\b", re.I)  # Gemini menamai kolom CR "Cost Ratio Promo" (Priskila 1 Nov 2026)
 LUAR_CAKUPAN = ("voucher", "gimmick", "sewa_display")  # pemilik 19 Jul 2026, L14; hanger permanent dikecualikan (29 Okt)
 KOLOM = ("kode_barang", "nama_barang", "kelompok_barang", "variant", "gramasi", "satuan_kecil", "isi_per_karton")
 SATUAN = {"RENCENG": "RTG", "RTG": "RTG", "CS": "CTN", "CTN": "CTN", "KARTON": "CTN", "KRT": "CTN", "CASE": "CTN", "DUS": "DUS",
           "PCS": "PCS", "PC": "PCS", "PIECE": "PCS", "PACK": "PAK", "PAK": "PAK", "BOX": "BOX"}
 KEMASAN = [{"SACHET", "SCH", "SACH"}, {"BOX", "BX"}, {"BTL", "BOTOL", "BOTTLE"}, {"POUCH", "PCH"}, {"KALENG", "KLG", "CAN"},
            {"POLYBAG"}, {"PAIL"}, {"JAR"}, {"TUBE"}]
-_gerbang = None
 
 
-# ---------------------------------------------------------------- Mistral
-
-async def _post(http, path, payload, coba=4):
-    global _gerbang
-    _gerbang = _gerbang or asyncio.Semaphore(int(os.getenv("SUMMARY_PROGRAM_CONCURRENCY", "4")))
-    kunci = os.getenv("MISTRAL_API_KEY", "").strip()
-    if not kunci or any(c.isspace() for c in kunci):
-        raise ValueError("MISTRAL_API_KEY belum dikonfigurasi di server")
-    for i in range(coba):
-        try:
-            async with _gerbang:
-                r = await http.post(API + path, headers={"Authorization": f"Bearer {kunci}"}, json=payload)
-        except httpx.TransportError as e:  # koneksi diputus / SSL EOF pada jawaban panjang
-            if i == coba - 1:
-                raise ValueError(f"Mistral tidak terjangkau ({type(e).__name__}); coba lagi") from None
-        else:
-            if r.status_code == 200:
-                return r.json()
-            if r.status_code not in (429, 500, 502, 503, 504) or i == coba - 1:
-                raise ValueError(f"Mistral menolak permintaan (HTTP {r.status_code}); periksa kuota/konfigurasi")
-        await asyncio.sleep(10 * (i + 1))
-
+# ---------------------------------------------------------------- penyedia AI (summary_ai)
 
 def _kunci(*bagian):
     return hashlib.sha256(json.dumps(bagian, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()
@@ -83,7 +65,10 @@ async def _simpan(kunci, buat):
 
 
 async def ocr(http, raw, tabel=False):
-    """Teks per halaman. tabel=True: gambar 300 dpi + tabel HTML (isi tabel padat Vinda terbaca); dipakai penjaga angka."""
+    """Teks per halaman. Router: OCR chat gambar 200 dpi yang sudah menulis tabel HTML, jadi tidak ada OCR tabel kedua.
+    Mistral: tabel=True = gambar 300 dpi + tabel HTML (isi tabel padat Vinda terbaca); dipakai penjaga angka."""
+    if summary_ai.nama() != "mistral":
+        return [] if tabel else await summary_ai.ocr_teks(http, raw)
     with fitz.open(stream=raw, filetype="pdf") as doc:
         n = doc.page_count
 
@@ -94,7 +79,7 @@ async def ocr(http, raw, tabel=False):
             dok = {"type": "image_url", "image_url": "data:image/png;base64," + base64.b64encode(png).decode()}
         else:
             dok = {"type": "document_url", "document_url": "data:application/pdf;base64," + base64.b64encode(summary_mistral.page_pdf(raw, i)).decode()}
-        out = await _post(http, "ocr", {"model": summary_mistral.MODEL, "document": dok, "table_format": "html" if tabel else "markdown"})
+        out = await summary_ai.post(http, "ocr", {"model": summary_mistral.MODEL, "document": dok, "table_format": "html" if tabel else "markdown"})
         return "\n".join(summary_mistral.page_text(p) for p in out["pages"])
 
     async def semua():
@@ -117,8 +102,7 @@ def referensi(principal):
     return t[t.index("## Lintas principal"):t.index("## Per principal")] + bag
 
 
-FORMAT = {"type": "json_schema", "json_schema": {"name": "summary_program", "strict": True,
-          "schema": json.loads((PROMPTS / "summary_program.schema.json").read_text(encoding="utf-8"))}}
+SKEMA = json.loads((PROMPTS / "summary_program.schema.json").read_text(encoding="utf-8"))
 
 
 def pesan(principal, master, tanggal, surat, gambar=(), halaman=None):
@@ -126,7 +110,7 @@ def pesan(principal, master, tanggal, surat, gambar=(), halaman=None):
     md = (PROMPTS / "prompt_summary_program.md").read_text(encoding="utf-8")
     sistem = (_blok(md, "1. SYSTEM PROMPT").replace("{{NAMA_DISTRIBUTOR}}", os.getenv("SUMMARY_NAMA_DISTRIBUTOR", "CV. Surya Perkasa"))
               + "\n\nKeluarkan SATU objek JSON yang lolos JSON Schema berikut (tanpa teks lain):\n"
-              + json.dumps(FORMAT["json_schema"]["schema"], ensure_ascii=False))
+              + json.dumps(SKEMA, ensure_ascii=False))
     csv = "\n".join(";".join(str(x.get(k) or "") for k in KOLOM) for x in master)
     user = (_blok(md, "2. USER MESSAGE TEMPLATE").replace("{{TANGGAL_PROSES}}", tanggal).replace("{{NAMA_PRINCIPAL}}", principal)
             .replace("{{MASTER_BARANG_CSV}}", csv).replace("{{SUMMARY_LAMA_ATAU_KOSONG}}", "(kosong)")
@@ -140,34 +124,38 @@ def pesan(principal, master, tanggal, surat, gambar=(), halaman=None):
     if not gambar:
         return sistem, user
     return sistem, [{"type": "text", "text": user + "\nGambar halaman surat terlampir berurutan; bila teks OCR dan gambar berbeda, ikuti gambar."}] + \
-        [{"type": "image_url", "image_url": "data:image/png;base64," + g} for g in gambar]
+        [summary_ai.gambar(g) for g in gambar]
 
 
 async def _panggil(http, model, sistem, isi, kode):
+    """Satu jawaban pembaca yang lolos skema. Jawaban terpotong di batas token -> {"terpotong": True} (ikut di-cache, jadi
+    unggah ulang langsung membaca per halaman tanpa membayar percobaan sekaligus lagi)."""
     msgs = [{"role": "system", "content": sistem}, {"role": "user", "content": isi}]
-    d = None
+    d, salah = None, ["belum ada jawaban"]
     for _ in range(2):  # prompt §3: gagal validasi -> kirim ulang sekali dengan errornya
-        r = await _post(http, "chat/completions", {"model": model, "messages": msgs, "temperature": 0, "top_p": 1,
-                                                   "max_tokens": 120000, "response_format": FORMAT})
-        teks = r["choices"][0]["message"]["content"]
-        if isinstance(teks, list):  # model penalar: potongan thinking + text
-            teks = "".join(c.get("text", "") for c in teks if c.get("type") == "text")
+        teks, alasan = await summary_ai.chat(http, model, msgs, summary_ai.format_json(SKEMA, "summary_program"))
+        if alasan == "length":
+            return {"terpotong": True}
+        teks = summary_ai.ambil_json(teks)
         try:
-            d, err = json.loads(teks), None
-            err = validasi(d, kode)
+            d = json.loads(teks)
+            # Mistral: json_schema strict ditegakkan server. Router: json_object, skema diperiksa di sini.
+            salah = [] if summary_ai.nama() == "mistral" else summary_ai.skema_salah(d, SKEMA)
+            err = salah or validasi(d, kode)
         except (json.JSONDecodeError, KeyError, TypeError) as e:
-            err = [f"JSON tidak sesuai: {e}"]
+            err = salah = [f"JSON tidak sesuai: {e}"]
         if not err:
             return d
         msgs += [{"role": "assistant", "content": teks},
                  {"role": "user", "content": "Output gagal validasi:\n" + "\n".join(err[:40]) + "\nKirim ulang JSON lengkap yang sudah diperbaiki."}]
-    if not isinstance(d, dict) or not isinstance(d.get("item_rules"), list):
-        raise ValueError(f"{model} tidak menghasilkan summary yang bisa dibaca")
+    if salah or not isinstance(d, dict) or not isinstance(d.get("item_rules"), list):
+        raise ValueError(f"{model} tidak menghasilkan summary yang bisa dibaca" + (f": {salah[0][:160]}" if salah else ""))
     return d  # sisa error referensi dibereskan rapikan() dan dilaporkan sebagai flag
 
 
 async def baca(http, model, gambar, principal, master, tanggal, berkas):
-    """Satu pembaca atas semua berkas. Surat kecil sekaligus; surat >= PER_HALAMAN halaman per halaman (surat utuh sebagai konteks)."""
+    """Satu pembaca atas semua berkas. Surat kecil sekaligus; surat >= PER_HALAMAN halaman per halaman (surat utuh sebagai konteks).
+    Jawaban sekaligus yang terpotong di batas token (DeepSeek 65.536 termasuk penalaran) dibaca ulang per halaman."""
     kode = {x["kode_barang"] for x in master}
     kecil = [b for b in berkas if len(b["teks"]) < PER_HALAMAN]
     tugas = ([(kecil, None)] if kecil else []) + [([b], n) for b in berkas if len(b["teks"]) >= PER_HALAMAN for n in range(1, len(b["teks"]) + 1)]
@@ -175,8 +163,14 @@ async def baca(http, model, gambar, principal, master, tanggal, berkas):
     async def satu(bs, n):
         gb = [g for b in bs for i, g in enumerate(b["gambar"], 1) if not n or i == n] if gambar else []
         sistem, isi = pesan(principal, master, tanggal, [(b["nama"], b["teks"]) for b in bs], gb, n)
-        return await _simpan(_kunci("baca", model, sistem, isi), lambda: _panggil(http, model, sistem, isi, kode))
-    return gabung(list(await asyncio.gather(*(satu(bs, n) for bs, n in tugas))))
+        d = await _simpan(_kunci("baca", model, sistem, isi), lambda: _panggil(http, model, sistem, isi, kode))
+        if not d.get("terpotong"):
+            return [d]
+        if n or sum(len(b["teks"]) for b in bs) == 1:
+            raise ValueError(f"{model}: jawaban {'halaman ' + str(n) if n else 'surat'} melebihi batas keluaran model "
+                             f"({summary_ai.model('maks_keluaran')} token)")
+        return [x for bag in await asyncio.gather(*(satu([b], k) for b in bs for k in range(1, len(b["teks"]) + 1))) for x in bag]
+    return gabung([d for bag in await asyncio.gather(*(satu(bs, n) for bs, n in tugas)) for d in bag])
 
 
 # ---------------------------------------------------------------- bentuk data
@@ -297,7 +291,7 @@ def umum(d, m):
     for r in d["item_rules"]:
         b, k = r["benefit"], r["ketentuan"]
         if b["tipe"] == "bonus_barang":  # kolom CR (cost ratio) = persen setara bonus, bukan potongan tambahan (Priskila "3+1 | 25%")
-            b["komponen"] = [x for x in b["komponen"] if x["nama"].strip().upper() != "CR"]
+            b["komponen"] = [x for x in b["komponen"] if not CR.match(x["nama"])]
         n = re.search(r"(?<![\d.,])(\d+)\s*\+\s*(\d+)(?![\d.,%])", r["sumber"]["kutipan"])  # "28+8" = beli 28 gratis 8
         if b["bonus"] and not k["min"] and n and float(n.group(2)) == b["bonus"]["qty"]:
             k["min"] = int(n.group(1))
@@ -427,7 +421,7 @@ async def ekstrak(principal, berkas_raw, master, tanggal, dikonfirmasi=frozenset
     try:
         for b in berkas:
             b["teks"], b["tabel"] = await asyncio.gather(ocr(http, b["raw"]), ocr(http, b["raw"], tabel=True))
-        hasil = await asyncio.gather(*(baca(http, model, g, principal, master, tanggal, berkas) for model, g in PEMBACA))
+        hasil = await asyncio.gather(*(baca(http, model, g, principal, master, tanggal, berkas) for model, g in summary_ai.model("pembaca")))
     finally:
         if client is None:
             await http.aclose()
