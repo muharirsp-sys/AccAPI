@@ -2605,6 +2605,25 @@ def _docx_set_field_value(p: ET.Element, value: str, ns: Dict[str, str], fallbac
     _docx_strip_trailing_tabs(p)
     _docx_ppr_set(p, "jc", "left")
 
+# Owner 14 Des 2026: di surat SPPD nama bank & penerima ditulis seperti contoh ("Bank Permata", "PT Forisa Nusapersada"), bukan
+# HURUF BESAR master rekening. Singkatan resmi tetap huruf besar; nama di master yang sudah berhuruf campuran dipakai apa adanya.
+_SINGKATAN_SURAT = {s_: s_ for s_ in ("PT", "CV", "UD", "URC", "PZ", "FKS", "HSBC", "CTBC", "CIMB", "BCA", "BNI", "BRI", "BTN", "BSI",
+                                      "OCBC", "NISP", "UOB", "DBS", "MUFG", "VA", "DF", "ABC", "GT", "MT")}
+_SINGKATAN_SURAT.update({"TBK": "Tbk", "JPMORGAN": "JPMorgan"})
+
+
+def nama_surat(teks: Any) -> str:
+    """"BANK PERMATA" -> "Bank Permata", "PT KINO INDONESIA TBK" -> "PT Kino Indonesia Tbk"; teks berhuruf kecil = apa adanya."""
+    t = s(teks)
+    if not t or any(c.islower() for c in t):
+        return t
+    def kata(m: "re.Match[str]") -> str:
+        w = m.group(0)
+        inti, titik = w.rstrip("."), w[len(w.rstrip(".")):]  # "PT." tetap singkatan
+        return _SINGKATAN_SURAT[inti] + titik if inti in _SINGKATAN_SURAT else w[:1] + w[1:].lower()
+    return re.sub(r"[A-Z0-9][A-Z0-9'.]*", kata, t)
+
+
 def _docx_replace_date_after_keyword(p: ET.Element, keyword: str, date_text: str, ns: Dict[str, str]) -> bool:
     _docx_clear_highlights(p, ns)
     t_nodes = p.findall(".//w:t", ns)
@@ -2625,9 +2644,7 @@ def _docx_replace_date_after_keyword(p: ET.Element, keyword: str, date_text: str
     match = re.search(r"\d{1,2}\s+([A-Za-zÀ-ÿ]+)\s+\d{4}", full[keyword_idx:])
     if not match:
         return False
-    if match.group(1).isupper():
-        # Huruf mengikuti templat Bank Panin: jatuh tempo ditulis "24 JUNI 2026", jaminan "19 Februari 2026".
-        date_text = date_text.upper()
+    # Owner 14 Des 2026: tanggal (termasuk jatuh tempo) ditulis "14 April 2027", bukan huruf besar templat lama ("24 JUNI 2026").
     start = keyword_idx + match.start()
     end = keyword_idx + match.end()
     first_node: Optional[ET.Element] = None
@@ -2844,7 +2861,7 @@ def render_sppd_docx(
         new_paras: List[ET.Element] = []
         items_per_page = max(1, int(settings.get("items_per_page", 7) or 7))
         for idx, item in enumerate(transfer_items):
-            values = (s(item.get("bank", "")), s(item.get("rekening", "")), s(item.get("penerima", "")),
+            values = (nama_surat(item.get("bank", "")), s(item.get("rekening", "")), nama_surat(item.get("penerima", "")),
                       f"Rp {format_idr(float(item.get('amount', 0) or 0.0))}")
             group = []
             for tpl, label, value in zip((bank_tpl, norek_tpl, atas_tpl, jumlah_tpl), labels, values):

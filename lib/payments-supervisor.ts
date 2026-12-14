@@ -313,12 +313,26 @@ export function perkiraanHalaman(n: number, perHalaman: number): number {
 }
 
 export type Penerima = { bank: string; rekening: string; penerima: string; jumlah: number };
+
+const SINGKATAN_SURAT: Record<string, string> = Object.fromEntries([
+    ...["PT", "CV", "UD", "URC", "PZ", "FKS", "HSBC", "CTBC", "CIMB", "BCA", "BNI", "BRI", "BTN", "BSI", "OCBC", "NISP", "UOB", "DBS", "MUFG", "VA", "DF", "ABC", "GT", "MT"].map((x) => [x, x]),
+    ["TBK", "Tbk"], ["JPMORGAN", "JPMorgan"],
+]);
+/** Cermin nama_surat (python_backend/shared.py, owner 14 Des 2026): "BANK PERMATA" -> "Bank Permata"; huruf campuran = apa adanya. */
+export function namaSurat(teks: string): string {
+    const t = (teks ?? "").trim();
+    if (!t || /[a-z]/.test(t)) return t;
+    return t.replace(/[A-Z0-9][A-Z0-9'.]*/g, (w) => {
+        const inti = w.replace(/\.+$/, ""); // "PT." tetap singkatan
+        return SINGKATAN_SURAT[inti] ? SINGKATAN_SURAT[inti] + w.slice(inti.length) : w[0] + w.slice(1).toLowerCase();
+    });
+}
 export type Surat = {
     tanggal: string; nomor: string; jaminan: string; jatuhTempo: string; halaman: number;
     penerima: Array<Penerima & { jumlahTeks: string; halaman: number }>;
 };
 
-/** Isi surat SPPD seperti tercetak (render_sppd_docx): tanggal Makassar, nomor, jaminan, jatuh tempo (huruf besar seperti templat). */
+/** Isi surat SPPD seperti tercetak (render_sppd_docx): tanggal Makassar, nomor, jaminan, jatuh tempo ("14 April 2027"), nama bank & penerima (namaSurat). */
 export function suratSppd({ tanggal, nomor, jaminan, jatuhTempoBulan, perHalaman, penerima }: {
     tanggal: string; nomor: string; jaminan: string; jatuhTempoBulan: number; perHalaman: number; penerima: Penerima[];
 }): Surat {
@@ -326,10 +340,10 @@ export function suratSppd({ tanggal, nomor, jaminan, jatuhTempoBulan, perHalaman
     const baris = penerima.map((p, i) => {
         if ((i > 0 && i % perHalaman === 0) || isi >= muat) { halaman++; isi = 0; muat = MUAT_LANJUTAN; }
         isi++;
-        return { ...p, jumlahTeks: rp(p.jumlah), halaman };
+        return { ...p, bank: namaSurat(p.bank), penerima: namaSurat(p.penerima), jumlahTeks: rp(p.jumlah), halaman };
     });
     return {
         tanggal: `Makassar, ${tanggalSurat(tanggal)}`, nomor, jaminan: tanggalSurat(jaminan),
-        jatuhTempo: tanggalSurat(tambahBulan(tanggal, jatuhTempoBulan)).toUpperCase(), halaman: perkiraanHalaman(penerima.length, perHalaman), penerima: baris,
+        jatuhTempo: tanggalSurat(tambahBulan(tanggal, jatuhTempoBulan)), halaman: perkiraanHalaman(penerima.length, perHalaman), penerima: baris,
     };
 }

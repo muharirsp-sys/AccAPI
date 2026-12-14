@@ -104,7 +104,7 @@ def check_render(n, ipp=7):
     assert all(t.get(SPACE) == "preserve" for t in makassar.iter(f"{W}t") if (t.text or "").endswith(" ")), "spasi ekor tanpa preserve"
     assert f"Nomor : {NO}" in [t.replace("\t", "") for t in texts] or any(t.endswith(f": {NO}") for t in texts), "nomor SPPD"
     assert any("Jaminan tertanggal 19 Februari 2026" in t for t in texts), "tanggal jaminan"
-    assert any(t.rstrip().endswith("yaitu tanggal 28 FEBRUARI 2027") for t in texts), "jatuh tempo: 31 Agu + 6 bln, huruf besar seperti templat"
+    assert any(t.rstrip().endswith("yaitu tanggal 28 Februari 2027") for t in texts), "jatuh tempo: 31 Agu + 6 bln, tanpa huruf besar (owner 14 Des 2026)"
     for label in ("Nomor", "Kepada", "Perihal"):
         p = next(p for p, t in zip(paras, texts) if t.startswith(label))
         assert p.find(f"{W}pPr/{W}jc").get(f"{W}val") == "left", f"{label} masih rata kiri-kanan"
@@ -188,7 +188,7 @@ def check_preview_endpoint():
         with zipfile.ZipFile(io.BytesIO(r.content)) as z:
             xml = z.read("word/document.xml").decode("utf-8")
         assert "CONTOH-032/SPA/PDSB/XII/2026" in xml, "nomor contoh harus bertanda CONTOH dan memakai nomor berikutnya"
-        assert "1 November 2026" in xml and "9 MARET 2027" in xml, "setelan di layar (jaminan, jatuh tempo) tidak dipakai"
+        assert "1 November 2026" in xml and "9 Maret 2027" in xml, "setelan di layar (jaminan, jatuh tempo) tidak dipakai"
         assert len(re.findall(r"<w:pageBreakBefore\s*/>", xml)) == (n - 1) // int(ipp)
     assert open(DB_PATH, "rb").read() == before, "pratinjau menulis payments.json"
     assert shared.load_payments_db()["sppd_settings"]["last_sequence"] == 31, "pratinjau menaikkan last_sequence"
@@ -348,7 +348,8 @@ def check_va_per_transaksi():
     xml = isi()
     assert ": 8001000000000001" in xml and ": 8001000000000002" in xml and ": Rp 1.000.000" in xml and ": Rp 2.500.000" in xml
     assert "0000000009" not in xml, "nomor rekening master Forisa MT tidak boleh menjadi tujuan"
-    assert xml.count(": BANK PERMATA") == 2 and xml.count(": PT FORISA NUSAPERSADA") == 2
+    # Owner 14 Des 2026: master HURUF BESAR ditulis seperti contoh surat ("Bank Permata", "PT Forisa Nusapersada").
+    assert xml.count(": Bank Permata") == 2 and xml.count(": PT Forisa Nusapersada") == 2 and "BANK PERMATA" not in xml
 
     os.remove(os.path.join(FILES, f"sppd_{sid}.docx"))
     r = client.post(f"/payments/submissions/{sid}/regenerate-sppd")
