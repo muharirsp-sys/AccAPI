@@ -149,7 +149,8 @@ async def _panggil(http, model, sistem, isi, kode):
         msgs += [{"role": "assistant", "content": teks},
                  {"role": "user", "content": "Output gagal validasi:\n" + "\n".join(err[:40]) + "\nKirim ulang JSON lengkap yang sudah diperbaiki."}]
     if salah or not isinstance(d, dict) or not isinstance(d.get("item_rules"), list):
-        raise ValueError(f"{model} tidak menghasilkan summary yang bisa dibaca" + (f": {salah[0][:160]}" if salah else ""))
+        # hanya jalur field (bukan nilai) di pesan: nilai berasal dari isi surat
+        raise ValueError(f"{model} tidak menghasilkan summary yang bisa dibaca" + (f" ({salah[0].split(':')[0][:120]})" if salah else ""))
     return d  # sisa error referensi dibereskan rapikan() dan dilaporkan sebagai flag
 
 
