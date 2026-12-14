@@ -1904,11 +1904,12 @@ UI: review file opsional -> GET /api/laporan-harian/[runId]/preview?file=...
         UI otomatis menyediakan tombol screenshot dan unduhan Excel Pak Fahdhar sesudah generate
 ```
 
-Laporan ABCPI otomatis (FTP + email, 26 Okt 2026; pengganti otomasi Excel/FTP-ABC.exe di laptop):
+Laporan ABCPI otomatis (SIAPI + email; FTP 26 Okt 2026 diganti SIAPI 14 Des 2026; pengganti otomasi Excel/FTP-ABC.exe di laptop):
 ```
 cron VPS 20.00/21.00/22.00 WITA -> GET /api/cron/abcpi-harian (CRON_SECRET; ?tanggal= opsional)
-UI /laporan-harian bagian "Laporan ABCPI" (AbcpiKirim.tsx) -> GET/POST /api/laporan-harian/abcpi
-     (view: riwayat + ?pratinjau=YYYY-MM-DD xlsx tanpa kirim; send: {tanggal, confirm:true})
+UI /laporan-harian bagian "Laporan ABCPI" (KirimPrincipal.tsx kode "abcpi" + AkunSiapi.tsx) -> GET/POST /api/laporan-harian/abcpi
+     (view: riwayat + akun SIAPI tanpa password + ?pratinjau=YYYY-MM-DD xlsx tanpa kirim; send: {tanggal, confirm:true, hanyaSiapi?};
+     send {aksi:"akun", username, password} = uji login SIAPI lalu simpan data/abcpi/siapi-akun.json, password encryptSecret)
   -> lib/abcpi/jalankan.ts jalankanAbcpi: API Accurate BACA-SAJA (sesi sinkron) cabang ABC (branchId 550),
      transDate 1..tanggal: sales-invoice list+detail (INV/ saja), sales-return list+detail (tanpa RSJ),
      item/list-stock.do semua gudang + GD0BS
@@ -1918,9 +1919,12 @@ UI /laporan-harian bagian "Laporan ABCPI" (AbcpiKirim.tsx) -> GET/POST /api/lapo
      barang sama dalam satu dokumen tanpa diskon (baris/faktur) = satu baris (Qty & nilai dijumlah; portal ABC menolak
      "Duplikat identik"), berdiskon tetap terpisah + peringatan bila kembar persis (owner 7 Des 2026)
   -> arsip data/abcpi/<YYYY-MM>/SP_<tgl>_{SALES,STOCK}.csv + ABCPI_SP_<tgl>.xlsx, status per tanggal, log.jsonl
-  -> lib/abcpi/ftp.ts unggah CSV pipe ke FTP ABC (dicek SIZE) + email xlsx + CSV ke report_recipient keyword ABCPI; stok pakai asOfDate = tanggal laporan
+  -> lib/abcpi/siapi.ts unggah kedua CSV ke siapi.id (Aplikasi Distributor › Accurate, App 012) seperti layar Upload Data:
+     POST /api/v1/login -> upload?mode=preview (galat/periode ≠ YYYYMM/idsap ≠ akun = berhenti, SIAPI tak tersentuh)
+     -> mode=save_warnings bila ada warning (owner: lanjut + lapor) -> mode=delete_period (ulang selama batch ≥10000)
+     -> mode=commit skip_delete -> logout; + email xlsx + CSV ke report_recipient keyword ABCPI; stok pakai asOfDate = tanggal laporan
   -> email ringkasan/galat ke admin. Akhir bulan dari cron = DITAHAN (berkas ke admin), kirim dari UI.
-  Konfigurasi: data/abcpi/config.json {ftp:{host,port,user,password,dir}, adminEmail} di volume data (bukan env).
+  Konfigurasi: data/abcpi/config.json {adminEmail} di volume data (bukan env); akun SIAPI dari form web (siapi-akun.json).
 ```
 
 Laporan Enigma / Enesis — PT Marketama Indah (portal enigma.enesis.com, 26 Okt 2026; pengganti workbook "Format Report Enigma Enesis.xlsx"):
