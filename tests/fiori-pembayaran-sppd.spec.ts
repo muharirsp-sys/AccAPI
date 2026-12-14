@@ -21,6 +21,8 @@ const CORS = () => ({
 const json = (r: Route, body: unknown, status = 200) => r.fulfill({ status, headers: { ...CORS(), "content-type": "application/json" }, body: JSON.stringify(body) });
 const html = (r: Route, status = 500) => r.fulfill({ status, headers: { ...CORS(), "content-type": "text/html" }, body: "<html>Internal Server Error</html>" });
 const tahun = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date()).slice(0, 4);
+// Owner 14 Des 2026: nomor SPPD per bulan — teks layar menyebut bulan & tahun WITA hari ini.
+const bulanIni = `${["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"][Number(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar", month: "2-digit" }).format(new Date())) - 1]} ${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar", year: "numeric" }).format(new Date())}`;
 
 const SETELAN = { last_sequence: 31, sequence_year: Number(tahun), number_template: "{seq:03d}/SPA/PDSB/{roman_month}/{year}", fixed_jaminan_date: "2026-02-19", maturity_months: 6, items_per_page: 7, updated_by: "betterauth|admin|admin.a@contoh.test" };
 const BANK = [{ principle: "PT PRINCIPLE A", bank: "BANK A", rekening: "0213000000", penerima: "PT PRINCIPLE A", has_rekening: true }];
@@ -72,7 +74,7 @@ test("Format SPPD: gagal muat = Simpan terkunci; nomor tidak boleh turun; Simpan
     await expect(main.locator(".fi-attrs")).toContainText("032/SPA/PDSB/X/2026");
 
     await nomor.fill("28");
-    await expect(main.getByText(`Nomor urut SPPD tidak boleh turun di dalam satu tahun: nomor terakhir ${tahun} adalah 031.`, { exact: false })).toBeVisible();
+    await expect(main.getByText(`Nomor urut SPPD tidak boleh turun di dalam satu bulan: nomor terakhir ${bulanIni} adalah 031.`, { exact: false })).toBeVisible();
     await expect(main.locator(".fi-ftb")).toContainText("Perbaiki isian yang ditandai dulu.");
     await expect(main.getByRole("button", { name: "Simpan…" })).toBeDisabled();
     await page.screenshot({ path: "test-results/s6a-format-turun.png", fullPage: true });
