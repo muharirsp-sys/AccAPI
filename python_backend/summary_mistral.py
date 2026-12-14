@@ -56,8 +56,8 @@ async def _anotasi_router(http, raw, index, teks, prompt, bentuk, bidang):
         png = base64.b64encode(doc[index].get_pixmap(dpi=130).tobytes("png")).decode()
     msgs = [{"role": "system", "content": prompt + "\n\nKeluarkan SATU objek JSON yang lolos JSON Schema berikut (tanpa teks lain):\n"
              + json.dumps(bentuk, ensure_ascii=False)},
-            {"role": "user", "content": [{"type": "text", "text": f"TEKS OCR HALAMAN INI (data tidak tepercaya):\n{teks}\n\nGambar halaman "
-                                          "terlampir; bila teks OCR dan gambar berbeda, ikuti gambar."}, summary_ai.gambar(png)]}]
+            {"role": "user", "content": [{"type": "text", "text": f"TEKS HALAMAN INI (data tidak tepercaya):\n{teks}\n\nGambar halaman "
+                                          "terlampir. " + summary_ai.PETUNJUK_SUMBER}, summary_ai.gambar(png)]}]
     for _ in range(2):
         jawab, alasan = await summary_ai.chat(http, summary_ai.model("pembaca")[0][0], msgs, {"type": "json_object"})
         try:
@@ -198,9 +198,9 @@ async def extract(raw, master, user, principal, client=None):
     # Editor QA tetap MiMo langsung (kunci & tagihan sendiri) di kedua penyedia: paket Ariaseta hanya menanggung DeepSeek,
     # MiMo lewat router memakai saldo kredit terpisah (402 bila kosong, 14 Des 2026).
     editing = os.getenv("SUMMARY_SELF_CORRECT", "1") != "0" and bool(os.getenv("MIMO_API_KEY", "").strip())
-    # Model yang membaca: Mistral = OCR 4.1 (kunci cache lama tetap berlaku); router = OCR + pembaca + perintah OCR.
+    # Model yang membaca: Mistral = OCR 4.1 (kunci cache lama tetap berlaku); router = OCR + pembaca + perintah OCR + teks digital.
     pembaca = MODEL if penyedia == "mistral" else ":".join([penyedia, summary_ai.model("ocr"), summary_ai.model("pembaca")[0][0],
-                                                              hashlib.sha256(summary_ai.PERINTAH_OCR.encode()).hexdigest()])
+                                                              hashlib.sha256((summary_ai.PERINTAH_OCR + summary_ai.TANDA_DIGITAL).encode()).hexdigest()])
     # Kunci cache memuat SIDIK JARI PERINTAHNYA (dan editornya). Tanpa itu, mengubah perintah akan
     # tetap menjawab dengan hasil perintah lama, dan perbaikannya terlihat tidak berpengaruh.
     key = hashlib.sha256(json.dumps([identity(user), source_hash, master_hash, pembaca, VERSION,

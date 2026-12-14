@@ -4,7 +4,8 @@ Caller: router Summary (/summary/program/*).
 Dependensi: httpx, PyMuPDF, summary_ai (penyedia, OCR halaman, skema), summary_mistral (halaman PDF, foto -> PDF),
             summary_store (cache), prompts/prompt_summary_program.md, prompts/summary_program.schema.json,
             prompts/summary_program_referensi.md.
-Main Functions: ekstrak (OCR -> tiga pembaca -> aturan umum -> penjaga), umum, jaga, fakta, gabung, rapikan.
+Main Functions: ekstrak (teks/OCR -> beberapa bacaan -> sepakat per bagian -> aturan umum -> penjaga), sepakat, umum, jaga,
+                fakta, gabung, rapikan.
 Side Effects: HTTPS berbayar ke penyedia summary_ai (bawaan router.ariaseta.com; SUMMARY_AI_PROVIDER=mistral -> api.mistral.ai):
               OCR per halaman (Mistral: dua kali, biasa + tabel 300 dpi) dan chat tiga pembaca (surat >= 4 halaman, atau
               jawaban yang terpotong di batas token, dibaca per halaman). Hasil OCR dan pembaca di-cache di summary_kv
@@ -18,9 +19,14 @@ alat ukur dan laporannya di tmp/ukur_mistral/):
   (gerbang 0 flag, pemilik 28 Okt). Dengan penjaga + dua pembaca pemeriksa, kesalahan yang lolos tanpa tanda 27/1.749.
 - Pemeriksa WAJIB model berbeda: Large 4 dua kali saling mengiyakan kesalahan yang sama (193 lolos).
 - Semua aturan di sini lintas principal. Kekhususan principal hidup di referensi (teks) dan master barang (data).
-- 14 Des 2026: pembaca utama DeepSeek v4.1 Flash lewat router Ariaseta 90,7% cocok / 93,8% tepat (Mistral Large 4 83,6 / 87,0);
-  pemeriksa satu deepseek-v4-flash + gambar (paket, pemilik 14 Des; lolos tanpa tanda 135 vs Gemini 9). Model dan alasannya
-  di summary_ai.
+- 14 Des 2026: pembaca utama DeepSeek v4.1 Flash lewat router Ariaseta; satu bacaan 87-91% cocok / 89-94% tepat dan tidak stabil
+  antar-jalan (Mistral Large 4 83,6 / 87,0). Pemilik: DeepSeek saja, maksimalkan hasilnya, jangan ganti model. Yang dipasang
+  (diukur 14 Des, alat scratch/ukur_produksi): halaman PDF digital tanpa OCR (summary_ai.teks_digital), surat kecil dibaca
+  per surat (PER_BERKAS), pembaca utama dibaca SAMPEL_UTAMA kali + pemeriksa lalu sepakat() per bagian, aturan pasti dari Form
+  disetujui pindah ke kode (umum: diskon % + bonus = diskon_persen, satuan bonus sinonim, L09 strata potongan yang benefitnya
+  naik), penjaga G9 periode lewat (L06, hanya tanya: Form MSM Okt yang disetujui tetap memuat 223 berakhir 30 Sep) dan G10
+  satuan PAK (L23). Hasil susunan akhir: 97,3% cocok; lolos tanpa tanda 143 -> 19 dari 1.749 (Priskila 16, Vinda 3).
+  Dahlia per surat 86-100% (sekaligus pernah 40%). Model dan alasannya di summary_ai.
 """
 import asyncio
 import base64
@@ -28,6 +34,7 @@ import hashlib
 import json
 import os
 import re
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
@@ -40,11 +47,20 @@ from summary_store import JsonStore
 
 PROMPTS = Path(__file__).resolve().parent / "prompts"
 PER_HALAMAN = 4  # surat >= 4 halaman dibaca per halaman: Priskila 9 halaman sekaligus = 504 / koneksi diputus
+# Router: pembaca utama membaca tiap bagian SAMPEL_UTAMA kali (+ pemeriksa); per bagian dipakai bacaan yang paling disepakati
+# (sepakat), sisanya jadi pemeriksa penjaga G7. Paket Ariaseta menanggung DeepSeek, jadi bacaan ulang tidak menambah tagihan.
+SAMPEL_UTAMA = max(1, int(os.getenv("SUMMARY_SAMPEL_UTAMA", "2")))
+# Beberapa surat kecil: satu panggilan per surat (surat lain tetap konteks). Dibaca sekaligus, DeepSeek kadang melewatkan satu surat
+# utuh (Dahlia MT, 14 Des 2026); per surat juga membuat sepakat() memilih bacaan terbaik untuk tiap surat.
+PER_BERKAS = os.getenv("SUMMARY_PER_BERKAS", "1") != "0"
 CR = re.compile(r"^\s*(CR|COST\s*RATIO)\b", re.I)  # Gemini menamai kolom CR "Cost Ratio Promo" (Priskila 1 Nov 2026)
 LUAR_CAKUPAN = ("voucher", "gimmick", "sewa_display")  # pemilik 19 Jul 2026, L14; hanger permanent dikecualikan (29 Okt)
 KOLOM = ("kode_barang", "nama_barang", "kelompok_barang", "variant", "gramasi", "satuan_kecil", "isi_per_karton")
 SATUAN = {"RENCENG": "RTG", "RTG": "RTG", "CS": "CTN", "CTN": "CTN", "KARTON": "CTN", "KRT": "CTN", "CASE": "CTN", "DUS": "DUS",
           "PCS": "PCS", "PC": "PCS", "PIECE": "PCS", "PACK": "PAK", "PAK": "PAK", "BOX": "BOX"}
+# satuan bonus sinonim -> nama di Form yang disetujui ("FREE 1 CS" URC = 1 CTN); satuan ketentuan sudah enum skema
+SINONIM_SATUAN = {"CS": "CTN", "CASE": "CTN", "KARTON": "CTN", "KRT": "CTN", "RENCENG": "RTG", "PC": "PCS", "PIECE": "PCS"}
+POTONGAN = ("diskon_persen", "potongan_nominal", "cut_price")
 KEMASAN = [{"SACHET", "SCH", "SACH"}, {"BOX", "BX"}, {"BTL", "BOTOL", "BOTTLE"}, {"POUCH", "PCH"}, {"KALENG", "KLG", "CAN"},
            {"POLYBAG"}, {"PAIL"}, {"JAR"}, {"TUBE"}]
 
@@ -106,8 +122,9 @@ def referensi(principal):
 SKEMA = json.loads((PROMPTS / "summary_program.schema.json").read_text(encoding="utf-8"))
 
 
-def pesan(principal, master, tanggal, surat, gambar=(), halaman=None):
-    """surat = [(nama_berkas, [teks per halaman])]; gambar = PNG base64 yang ikut dikirim (kosong = pembaca teks)."""
+def pesan(principal, master, tanggal, surat, gambar=(), halaman=None, fokus=None):
+    """surat = [(nama_berkas, [teks per halaman])]; gambar = PNG base64 yang ikut dikirim (kosong = pembaca teks);
+    halaman = mode per halaman; fokus = nomor FILE (1..) yang dibaca, file lain hanya konteks."""
     md = (PROMPTS / "prompt_summary_program.md").read_text(encoding="utf-8")
     sistem = (_blok(md, "1. SYSTEM PROMPT").replace("{{NAMA_DISTRIBUTOR}}", os.getenv("SUMMARY_NAMA_DISTRIBUTOR", "CV. Surya Perkasa"))
               + "\n\nKeluarkan SATU objek JSON yang lolos JSON Schema berikut (tanpa teks lain):\n"
@@ -116,15 +133,19 @@ def pesan(principal, master, tanggal, surat, gambar=(), halaman=None):
     user = (_blok(md, "2. USER MESSAGE TEMPLATE").replace("{{TANGGAL_PROSES}}", tanggal).replace("{{NAMA_PRINCIPAL}}", principal)
             .replace("{{MASTER_BARANG_CSV}}", csv).replace("{{SUMMARY_LAMA_ATAU_KOSONG}}", "(kosong)")
             .replace("{{REFERENSI_KEPUTUSAN}}", referensi(principal)).replace("{{JUMLAH_FILE}}", str(len(surat))))
-    user += "\nTeks surat (hasil OCR per halaman):\n" + "".join(
+    user += "\nTeks surat per halaman (teks digital PDF atau hasil OCR):\n" + "".join(
         f"\n=== FILE {i}: {nama} ===\n" + "".join(f"\n--- halaman {n} ---\n{h}" for n, h in enumerate(hal, 1)) for i, (nama, hal) in enumerate(surat, 1))
     if halaman:
         user += (f"\n\nBAGIAN INI HANYA HALAMAN {halaman}: buat item_rules HANYA untuk baris produk/benefit yang tercetak di halaman "
                  f"{halaman}. Halaman lain hanya konteks. Program dan seksi tetap ditulis lengkap untuk rule halaman ini. Bila halaman "
                  f"{halaman} tidak memuat baris program, keluarkan programs, item_rules dan flags kosong.")
+    if fokus:
+        user += (f"\n\nBAGIAN INI HANYA FILE {fokus} ({surat[fokus - 1][0]}): buat programs, item_rules dan flags HANYA untuk program "
+                 f"di file {fokus}, lengkap sampai tabel rinci per toko/outlet. File lain hanya konteks; jangan buat rule-nya. Bila file "
+                 f"{fokus} tidak memuat program, keluarkan programs, item_rules dan flags kosong.")
     if not gambar:
         return sistem, user
-    return sistem, [{"type": "text", "text": user + "\nGambar halaman surat terlampir berurutan; bila teks OCR dan gambar berbeda, ikuti gambar."}] + \
+    return sistem, [{"type": "text", "text": user + "\nGambar halaman surat terlampir berurutan. " + summary_ai.PETUNJUK_SUMBER}] + \
         [summary_ai.gambar(g) for g in gambar]
 
 
@@ -155,28 +176,53 @@ async def _panggil(http, model, sistem, isi, kode, effort=None):
     return d  # sisa error referensi dibereskan rapikan() dan dilaporkan sebagai flag
 
 
-async def baca(http, model, gambar, principal, master, tanggal, berkas):
+async def baca(http, model, gambar, principal, master, tanggal, berkas, sampel=0):
     """Satu pembaca atas semua berkas. Surat kecil sekaligus; surat >= PER_HALAMAN halaman per halaman (surat utuh sebagai konteks).
     Jawaban sekaligus yang terpotong di batas token (DeepSeek 65.536 termasuk penalaran) dibaca ulang per halaman; satu halaman
-    yang masih terpotong (router) diulang sekali dengan reasoning_effort low (Priskila hal 3, 14 Des 2026)."""
+    yang masih terpotong (router) diulang sekali dengan reasoning_effort low (Priskila hal 3, 14 Des 2026).
+    -> daftar BAGIAN dengan urutan tetap untuk semua pembaca (tiap surat kecil (PER_BERKAS; mati = sekaligus), lalu tiap halaman
+    surat besar); satu bagian =
+    daftar jawaban (lebih dari satu bila jawaban sekaligus terpotong lalu dibaca per halaman). sampel > 0 = bacaan ulang model
+    yang sama dengan kunci cache sendiri (sepakat())."""
+    ulang = ("sampel", sampel) if sampel else ()
     kode = {x["kode_barang"] for x in master}
     kecil = [b for b in berkas if len(b["teks"]) < PER_HALAMAN]
-    tugas = ([(kecil, None)] if kecil else []) + [([b], n) for b in berkas if len(b["teks"]) >= PER_HALAMAN for n in range(1, len(b["teks"]) + 1)]
+    sendiri = PER_BERKAS and len(kecil) > 1
+    tugas = ([(kecil, None, j) for j in range(1, len(kecil) + 1)] if sendiri else [(kecil, None, None)] if kecil else []) + \
+        [([b], n, None) for b in berkas if len(b["teks"]) >= PER_HALAMAN for n in range(1, len(b["teks"]) + 1)]
 
-    async def satu(bs, n):
-        gb = [g for b in bs for i, g in enumerate(b["gambar"], 1) if not n or i == n] if gambar else []
-        sistem, isi = pesan(principal, master, tanggal, [(b["nama"], b["teks"]) for b in bs], gb, n)
-        d = await _simpan(_kunci("baca", model, sistem, isi), lambda: _panggil(http, model, sistem, isi, kode))
-        satu_halaman = n or sum(len(b["teks"]) for b in bs) == 1
+    async def satu(bs, n, fokus=None):
+        dibaca = [bs[fokus - 1]] if fokus else bs
+        gb = [g for b in dibaca for i, g in enumerate(b["gambar"], 1) if not n or i == n] if gambar else []
+        sistem, isi = pesan(principal, master, tanggal, [(b["nama"], b["teks"]) for b in bs], gb, n, fokus)
+        d = await _simpan(_kunci("baca", model, sistem, isi, *ulang), lambda: _panggil(http, model, sistem, isi, kode))
+        satu_halaman = n or sum(len(b["teks"]) for b in dibaca) == 1
         if d.get("terpotong") and satu_halaman and summary_ai.nama() != "mistral":  # penalaran menghabiskan batas keluaran
-            d = await _simpan(_kunci("baca", model, sistem, isi, "low"), lambda: _panggil(http, model, sistem, isi, kode, "low"))
+            d = await _simpan(_kunci("baca", model, sistem, isi, "low", *ulang), lambda: _panggil(http, model, sistem, isi, kode, "low"))
         if not d.get("terpotong"):
             return [d]
         if satu_halaman:
             raise ValueError(f"{model}: jawaban {'halaman ' + str(n) if n else 'surat'} melebihi batas keluaran model "
                              f"({summary_ai.model('maks_keluaran')} token)")
-        return [x for bag in await asyncio.gather(*(satu([b], k) for b in bs for k in range(1, len(b["teks"]) + 1))) for x in bag]
-    return gabung([d for bag in await asyncio.gather(*(satu(bs, n) for bs, n in tugas)) for d in bag])
+        return [x for bag in await asyncio.gather(*(satu([b], k) for b in dibaca for k in range(1, len(b["teks"]) + 1))) for x in bag]
+    return list(await asyncio.gather(*(satu(bs, n, j) for bs, n, j in tugas)))
+
+
+def sepakat(calon):
+    """Indeks calon (hasil satu bagian dari beberapa pembaca, sudah umum()) dengan fakta() TERBANYAK yang juga dibaca calon lain;
+    seri -> urutan terkecil (pembaca utama). DeepSeek tidak stabil antar-jalan (Dahlia 80 -> 23,6 dengan alat dan OCR sama,
+    14 Des 2026); fakta yang hanya dibaca satu calon ditandai penjaga G7, jadi yang dikejar di sini kelengkapan yang terbukti.
+    Diukur 14 Des 2026 (15 principal-jalan, 3 calon): cocok/tepat utama saja 90,1/92,5; Jaccard-medoid 94,3/95,3; aturan ini
+    96,2/94,9; batas atas (selalu calon terbaik) 96,4/95,7."""
+    fs = [Counter(fakta(c)) for c in calon]
+
+    def didukung(i):
+        lain = Counter()
+        for j, g in enumerate(fs):
+            if j != i:
+                lain |= g
+        return sum((fs[i] & lain).values())
+    return max(range(len(fs)), key=lambda i: (didukung(i), -i))
 
 
 # ---------------------------------------------------------------- bentuk data
@@ -264,8 +310,38 @@ def _segarkan(barang, buang, m):
             barang[f] = ", ".join(t for t in tk if t.strip().upper() not in basi)
 
 
+def _batas_strata(d):
+    """L09 batas atas strata = minimum strata berikutnya - 1, HANYA strata potongan murni (diskon/potongan/cut price tanpa bonus) dalam
+    satu seksi dengan barang, satuan, basis, channel dan daftar outlet sama (nama tipe outlet boleh beda: "Grosir Bintang 1/2/3").
+    Benefit wajib naik (tidak turun) seiring minimum dan satuannya sama: ">= 4 renceng Rp50.000 (tambahan)" + ">= 12 renceng
+    Rp25.000" Fonterra = dua program hanger berdampingan, bukan strata. Strata bonus kelipatan (Dahlia Nov 2026) dan hanger dibiarkan:
+    Form yang disetujui menulisnya tanpa batas atas. Diuji 14 Des 2026 pada 35 Form disetujui (Okt-Des 2026): tidak ada yang berubah;
+    DeepSeek melupakannya di Fonterra Grosir."""
+    grup = {}
+    for r in d["item_rules"]:
+        k, sg = r["ketentuan"], r.get("segmen") or {}
+        if isinstance(k["min"], (int, float)) and not isinstance(k["min"], bool) and float(k["min"]).is_integer() and r["barang"]["kode_barang"]:
+            kunci = (r["section_id"], tuple(sorted(r["barang"]["kode_barang"])), k["satuan"], k.get("basis"), sg.get("channel"),
+                     tuple(sg.get("kode_outlet") or ()))
+            grup.setdefault(kunci, []).append(r)
+    for rs in grup.values():
+        if any(r["benefit"]["tipe"] not in POTONGAN or r["benefit"]["bonus"] for r in rs):
+            continue
+        if len({x["satuan"] for r in rs for x in r["benefit"]["komponen"]}) != 1:
+            continue
+        nilai = [sum(float(x["nilai"]) for x in r["benefit"]["komponen"]) for r in sorted(rs, key=lambda r: r["ketentuan"]["min"])]
+        if any(b < a for a, b in zip(nilai, nilai[1:])):
+            continue
+        batas = sorted({int(r["ketentuan"]["min"]) for r in rs})
+        for r in rs:
+            k = r["ketentuan"]
+            if k["max"] is None and (atas := [x for x in batas if x > k["min"]]):
+                k["max"] = atas[0] - 1
+
+
 def umum(d, m):
-    """L01/L02 kode B/P keluar, L14 luar cakupan (hanger tetap), kolom CR bukan potongan, 'N+M' = beli N gratis M, L08 kelipatan."""
+    """L01/L02 kode B/P keluar, L14 luar cakupan (hanger tetap), kolom CR bukan potongan, 'N+M' = beli N gratis M, L08 kelipatan,
+    bonus + diskon % = diskon_persen, satuan bonus sinonim, L09 batas atas strata potongan."""
     for r in d["item_rules"]:
         for wadah in (r["barang"], r["benefit"]["bonus"] or {}):
             ks = wadah.get("kode_barang") or []
@@ -304,6 +380,11 @@ def umum(d, m):
         paket = b["tipe"] == "bonus_barang" or b["bonus"] or (b["tipe"] == "potongan_nominal" and b["nominal_per"] == "paket")
         if paket and k["kelipatan"] is None:  # L08: paket tanpa sebutan kelipatan -> berlaku kelipatan
             k["kelipatan"] = True
+        if b["tipe"] == "bonus_barang" and any(x["satuan"] == "%" for x in b["komponen"]):
+            b["tipe"] = "diskon_persen"  # Form disetujui Okt-Des 2026: diskon % + bonus selalu diskon_persen (70 dari 70 baris)
+        if b["bonus"] and (nama := SINONIM_SATUAN.get(str(b["bonus"].get("satuan") or "").upper())):
+            b["bonus"]["satuan"] = nama
+    _batas_strata(d)
     return d
 
 
@@ -362,6 +443,11 @@ def jaga(d, teks, m, tanggal, lain=(), dikonfirmasi=frozenset()):
         # G3 bonus barang tanpa minimum = bonus di setiap pembelian; hampir pasti 'beli N' hilang
         if (b["bonus"] or b["tipe"] == "bonus_barang") and not k["min"]:
             out.append(_flag("anomali_angka", "kritis", r, "bonus barang tanpa minimum pembelian; isi 'beli N' dari surat"))
+        # G10 L23: satuan PAK belum pernah ada di 35 Form yang disetujui (Okt-Des 2026); paket isi beberapa SKU ditulis per SKU
+        # dalam PCS (DeepSeek menulis Priskila NPD "1 PAK", 14 Des 2026)
+        if k["satuan"] == "PAK":
+            out.append(_flag("tidak_konsisten", "perlu_cek", r, "ketentuan dalam PAK; paket isi beberapa SKU ditulis per SKU dalam PCS "
+                             "(L23), PAK hanya bila barangnya memang dijual per pak"))
         # G4 kata kemasan di surat (SACHET/BOX/BTL/...) harus ada di nama master setiap kode terpilih (Fonterra BOX di program sachet)
         nama = r["barang"]["nama_di_surat"]
         for syn in KEMASAN:
@@ -376,6 +462,19 @@ def jaga(d, teks, m, tanggal, lain=(), dikonfirmasi=frozenset()):
     for nm, rs in grup.items():
         if len({frozenset(r["barang"]["kode_barang"]) for r in rs if r["barang"]["kode_barang"]}) > 1:
             out += [_flag("tidak_konsisten", "perlu_cek", r, f"'{nm[:40]}' dipetakan ke kode berbeda antar baris") for r in rs if r["rule_id"] not in sah]
+    # G9 L06: program yang periodenya selesai sebelum bulan proses (mis. Q3 di Summary Oktober) -> tanya; tanpa surat perpanjangan
+    # dikeluarkan (URC 029/030 Okt 2026, pemilik 28 Okt). DeepSeek kadang memasukkannya walau referensi menyebutnya keluar.
+    awal = date.fromisoformat(tanggal).replace(day=1)
+    for pr in d["programs"]:
+        try:
+            selesai = date.fromisoformat((pr.get("periode") or {}).get("selesai") or "")
+        except (TypeError, ValueError):
+            continue
+        punya = [r for r in d["item_rules"] if r["program_id"] == pr["program_id"]]
+        if selesai < awal and any(r["rule_id"] not in sah for r in punya):
+            out.append({"jenis": "periode_lewat", "tingkat": "perlu_cek", "program_id": pr["program_id"], "rule_id": None,
+                        "pesan": f"Penjaga: periode {pr['no_surat']} berakhir {selesai.isoformat()}, sebelum bulan proses; L06: tanpa surat "
+                                 "perpanjangan keluarkan dari Summary bulan ini"})
     # G6 tenggat klaim dihitung kode, bukan model (model salah hitung hari)
     d["flags"] = [f for f in d["flags"] if f["jenis"] != "tenggat_dekat"]
     for pr in d["programs"]:
@@ -427,12 +526,30 @@ async def ekstrak(principal, berkas_raw, master, tanggal, dikonfirmasi=frozenset
     try:
         for b in berkas:
             b["teks"], b["tabel"] = await asyncio.gather(ocr(http, b["raw"]), ocr(http, b["raw"], tabel=True))
-        hasil = await asyncio.gather(*(baca(http, model, g, principal, master, tanggal, berkas) for model, g in summary_ai.model("pembaca")))
+        pembaca = list(summary_ai.model("pembaca"))
+        router = summary_ai.nama() != "mistral"
+        calon = [(model, g, 0) for model, g in pembaca] + [(*pembaca[0], s) for s in range(1, SAMPEL_UTAMA if router else 1)]
+        hasil = await asyncio.gather(*(baca(http, model, g, principal, master, tanggal, berkas, s) for model, g, s in calon),
+                                     return_exceptions=True)
     finally:
         if client is None:
             await http.aclose()
+    gagal = [h for h in hasil if isinstance(h, BaseException)]
+    if gagal and (not router or len(hasil) - len(gagal) < 2):  # Mistral: semua pembaca wajib; router: cukup dua bacaan berhasil
+        raise gagal[0]
+    hasil = [h for h in hasil if not isinstance(h, BaseException)]
     m, kode = indeks_master(master), {x["kode_barang"] for x in master}
-    hasil = [umum(rapikan(json.loads(json.dumps(d)), kode), m) for d in hasil]  # salinan: hasil cache tidak ikut berubah
+    salin = lambda d: json.loads(json.dumps(d))  # salinan: hasil cache tidak ikut berubah
+    if router and len(hasil) > 1:  # per bagian: bacaan paling disepakati jadi utama, sisanya pemeriksa
+        susun = []
+        for bagian in zip(*hasil):
+            ds = [gabung(salin(jawab)) for jawab in bagian]
+            i = sepakat([umum(rapikan(salin(d), kode), m) for d in ds])
+            susun.append([ds[i]] + ds[:i] + ds[i + 1:])
+        hasil = [gabung([b[k] for b in susun]) for k in range(len(hasil))]
+    else:
+        hasil = [gabung([d for bag in salin(h) for d in bag]) for h in hasil]
+    hasil = [umum(rapikan(d, kode), m) for d in hasil]
     utama = hasil[0]
     teks = "\n".join(h for b in berkas for h in b["teks"] + b["tabel"])  # dua OCR: biasa + tabel 300 dpi
     baru = jaga(utama, teks, m, tanggal, hasil[1:], dikonfirmasi)  # jaga mengganti utama["flags"]; jangan `+=` langsung

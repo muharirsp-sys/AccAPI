@@ -51,6 +51,18 @@ assert r2["ketentuan"]["min"] == 28 and r2["benefit"]["komponen"] == [] and r2["
 assert [r["rule_id"] for r in d["item_rules"]] == ["R1", "R2", "R4", "R5"] and d["flags"][-1]["jenis"] == "di_luar_cakupan", d["flags"]
 assert [x["nama"] for x in d["item_rules"][3]["benefit"]["komponen"]] == ["Disc"], "CR bernama panjang (Gemini) juga bukan potongan"
 
+# bonus + diskon % = diskon_persen, satuan bonus CS -> CTN, L09 batas atas hanya strata potongan murni (strata bonus dibiarkan)
+d = sp.umum(doc(rule(komponen=[("Add disc", 2, "%")], bonus=(1, "CS")), rule("R2", mn=12, komponen=[("Add disc", 3, "%")]),
+                rule("R3", kode=("A3",), mn=800000, tipe="diskon_persen", komponen=[("Disc", 2.5, "%")], bonus=None),
+                rule("R4", kode=("A3",), mn=3000000, tipe="diskon_persen", komponen=[("Disc", 3, "%")], bonus=None)), M)
+r1, r2, r3, r4 = d["item_rules"]
+assert r1["benefit"]["tipe"] == "diskon_persen" and r1["benefit"]["bonus"]["satuan"] == "CTN", r1["benefit"]
+assert r1["ketentuan"]["max"] is None and r2["ketentuan"]["max"] is None, "strata bonus kelipatan tanpa batas atas (Dahlia Nov 2026)"
+assert (r3["ketentuan"]["max"], r4["ketentuan"]["max"]) == (2999999, None), (r3["ketentuan"], r4["ketentuan"])
+d = sp.umum(doc(rule(kode=("A3",), mn=4, tipe="potongan_nominal", komponen=[("Pot harga tambahan", 50000, "RP")], bonus=None),
+                rule("R2", kode=("A3",), mn=12, tipe="potongan_nominal", komponen=[("Pot hanger", 25000, "RP")], bonus=None)), M)
+assert d["item_rules"][0]["ketentuan"]["max"] is None, "benefit turun = dua program berdampingan (hanger Fonterra), bukan strata"
+
 # penjaga
 assert [sp.ada_di_teks(x, "Disc 15.0% / Rp 3.000 / 2,5%") for x in (15, 3000, 2.5, 1, 150)] == [True, True, True, False, False]
 d = doc(rule(bonus=(1, "PCS"), kode=("A1", "A3")), rule("R2", nama="ANLENE SACHET", kode=("A1",), mn=None, bonus=(1, "RTG")))
@@ -77,11 +89,48 @@ assert sp.validasi(g, {"A1", "A2"}) == ["R2: kode A9 tidak ada di master", "R2: 
 sp.rapikan(g, {"A1", "A2"})
 assert g["item_rules"][1]["barang"]["kode_barang"] == [] and g["validasi"]["jumlah_rule_tanpa_kode"] == 1 and g["flags"][0]["rule_id"] == "R2"
 
+# sepakat: fakta terbanyak yang juga dibaca calon lain; bacaan menyimpang sendirian kalah; seri -> pembaca utama
+satu, dua = doc(rule()), doc(rule(), rule("R2", kode=("A3",), bonus=(2, "RTG")))
+salah = doc(rule(bonus=(2, "RTG")))
+assert sp.sepakat([salah, copy.deepcopy(satu), copy.deepcopy(satu)]) == 1, "dua bacaan sama mengalahkan satu yang menyimpang"
+assert sp.sepakat([satu, dua]) == 0 and sp.sepakat([doc(), doc()]) == 0, "seri -> pembaca utama"
+assert sp.sepakat([satu, copy.deepcopy(dua), copy.deepcopy(dua)]) == 1, "bacaan yang lebih lengkap dan didukung menang"
+
+# G9 L06: program yang periodenya selesai sebelum bulan proses ditanya (tingkat program)
+d = doc(rule())
+d["programs"][0]["periode"] = {"mulai": "2026-07-01", "selesai": "2026-09-30"}
+assert [f["jenis"] for f in sp.jaga(d, "BUY 4 CS FREE 1 RENCENG", M, "2026-10-28")] == ["periode_lewat"]
+d["programs"][0]["periode"]["selesai"] = "2026-10-31"
+assert not sp.jaga(d, "BUY 4 CS FREE 1 RENCENG", M, "2026-10-28")
+d["item_rules"][0]["ketentuan"]["satuan"] = "PAK"  # G10 L23: paket isi beberapa SKU ditulis per SKU dalam PCS
+assert [f["pesan"].split(";")[0] for f in sp.jaga(d, "BUY 4 CS FREE 1 RENCENG", M, "2026-10-28")] == ["Penjaga: ketentuan dalam PAK"]
+
+# teks digital: lapisan teks PDF dipakai apa adanya (kolom tabel sejajar), halaman pindaian/foto tetap OCR
+with fitz.open() as x:
+    pg = x.new_page()
+    for i, (nama, a, b) in enumerate([("Produk", "Disc-1", "Bgt DB"), ("VINDA DELUXE 96x150PLY", "15.0%", "5.0%"),
+                                      ("VINDA CLASSIC 32x400PLY", "10.0%", "5.0%")]):
+        pg.insert_text((72, 100 + 14 * i), nama, fontsize=9)
+        pg.insert_text((300, 100 + 14 * i), a, fontsize=9)
+        pg.insert_text((400, 100 + 14 * i), b, fontsize=9)
+    t = summary_ai.teks_digital(pg)
+    baris = t.splitlines()
+    assert baris[0] == summary_ai.TANDA_DIGITAL.strip() and len(baris) == 4, t
+    assert baris[2].startswith("VINDA DELUXE 96x150PLY") and baris[2].index("15.0%") == baris[3].index("10.0%"), t  # kolom sejajar
+    assert baris[2].rindex("5.0%") == baris[3].rindex("5.0%") > baris[2].index("15.0%") + 5, t
+    foto = x.new_page()
+    foto.insert_text((72, 72), "teks lapisan OCR pemindai yang menutupi gambar halaman penuh " * 2, fontsize=6)
+    foto.insert_image(foto.rect, stream=fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 8, 8), False).tobytes("png"))
+    assert summary_ai.teks_digital(foto) is None, "gambar menutup halaman -> OCR"
+    assert summary_ai.teks_digital(x.new_page()) is None, "halaman kosong -> OCR"
+
 # perintah: referensi lintas + bagian principal, blok prompt terbaca, mode per halaman hanya membawa gambar halamannya
 ref = sp.referensi("ABCPI")
 assert "## Lintas principal" in ref and "### ABC PI" in ref and "### DAHLIA" not in ref
 s, isi = sp.pesan("ABCPI", MASTER, "2026-10-28", [("a.pdf", ["hal 1", "hal 2"])], ["g1"], 2)
 assert "{{" not in s + isi[0]["text"] and "HANYA HALAMAN 2" in isi[0]["text"] and len(isi) == 2
+s, isi = sp.pesan("ABCPI", MASTER, "2026-10-28", [("a.pdf", ["hal 1"]), ("b.pdf", ["hal 1"])], ["g2"], None, 2)
+assert "HANYA FILE 2 (b.pdf)" in isi[0]["text"] and "=== FILE 1: a.pdf ===" in isi[0]["text"], "surat lain tetap jadi konteks"
 
 
 # jalur utuh dengan Mistral tiruan: 1 surat kecil (sekaligus) + 1 surat 4 halaman (per halaman) x 3 pembaca
@@ -200,9 +249,9 @@ def tiruan_router(req):
     d = penuh(doc(rule()))
     if body["model"] == "deepseek-v4.1-flash-1017":
         assert gambar, "pembaca utama membawa gambar halaman"
-        if not halaman:  # dua surat sekaligus terpotong di batas token -> dibaca per halaman
+        if not halaman and "HANYA FILE 2" in teks:  # surat 2 halaman terpotong di batas token -> dibaca per halaman
             return httpx.Response(200, json={"choices": [{"message": {"content": "{\"programs\": ["}, "finish_reason": "length"}]})
-        if len(body["messages"]) == 2 and "FILE 1: kecil.pdf" in teks:
+        if len(body["messages"]) == 2 and "HANYA FILE 1" in teks:
             del d["flags"]  # jawaban pertama tidak lolos skema -> kirim ulang sekali dengan errornya
         if halaman == "HALAMAN 2" and "reasoning_effort" not in body:  # satu halaman pun terpotong -> ulang dengan penalaran low
             return httpx.Response(200, json={"choices": [{"message": {"content": ""}, "finish_reason": "length"}]})
@@ -222,17 +271,45 @@ async def jalan_router():
 hasil = asyncio.run(jalan_router())
 assert router.count(("ocr", "low")) == 3 and router.count(("ocr", "none")) == 3, router  # 3 halaman, tanpa OCR tabel kedua
 utama = [x for x in router if x[0] == "deepseek-v4.1-flash-1017"]
-assert sorted(utama, key=str) == sorted([("deepseek-v4.1-flash-1017", None, 2), ("deepseek-v4.1-flash-1017", "HALAMAN 1", 2),
-                                         ("deepseek-v4.1-flash-1017", "HALAMAN 1", 4), ("deepseek-v4.1-flash-1017", "HALAMAN 1", 2),
-                                         ("deepseek-v4.1-flash-1017", "HALAMAN 2", 2), ("deepseek-v4.1-flash-1017", "HALAMAN 2", 2, "low")],
-              key=str), utama
-assert [x for x in router if x[0] == "deepseek-v4-flash"] == [("deepseek-v4-flash", None, 2)], router
+# per surat (PER_BERKAS): surat 1 gagal skema lalu dikirim ulang; surat 2 terpotong -> per halaman, halaman 2 terpotong -> low
+assert sorted(utama, key=str) == sorted([("deepseek-v4.1-flash-1017", None, 2), ("deepseek-v4.1-flash-1017", None, 4),
+                                         ("deepseek-v4.1-flash-1017", None, 2), ("deepseek-v4.1-flash-1017", "HALAMAN 1", 2),
+                                         ("deepseek-v4.1-flash-1017", "HALAMAN 2", 2), ("deepseek-v4.1-flash-1017", "HALAMAN 2", 2, "low")]
+                                        * sp.SAMPEL_UTAMA, key=str), utama  # pembaca utama dibaca SAMPEL_UTAMA (2) kali
+assert [x for x in router if x[0] == "deepseek-v4-flash"] == [("deepseek-v4-flash", None, 2)] * 2, router  # satu per surat
 assert [r["rule_id"] for r in hasil["item_rules"]] == ["R1", "R2", "R3"], [r["rule_id"] for r in hasil["item_rules"]]
 assert not [f for f in hasil["flags"] if f["tingkat"] != "info"], hasil["flags"]  # pemeriksa (model lain) sepakat
 n = len(router)
 summary_ai._gerbang = None
 asyncio.run(jalan_router())
 assert len(router) == n, "unggah ulang: OCR, jawaban terpotong, dan per halaman dari cache; tidak membayar lagi"
+
+# bacaan utama yang menyimpang (bonus 2) kalah suara dari bacaan ulangnya + pemeriksa (bonus 1): utama = bacaan yang disepakati
+sudah = []
+
+
+def tiruan_goyah(req):
+    body = json.loads(req.content)
+    if len(body["messages"]) == 1:
+        return httpx.Response(200, json={"choices": [{"message": {"content": "BUY 4 CS FREE 1 RENCENG"}, "finish_reason": "stop"}]})
+    sudah.append(body["model"])
+    menyimpang = body["model"] == "deepseek-v4.1-flash-1017" and sudah.count(body["model"]) == 1
+    d = penuh(doc(rule(bonus=(2 if menyimpang else 1, "RTG"))))
+    return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(d)}, "finish_reason": "stop"}]})
+
+
+async def jalan_goyah():
+    with fitz.open() as x:
+        x.new_page().insert_text((72, 72), "surat goyah")
+        raw = x.tobytes()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(tiruan_goyah)) as c:
+        return await sp.ekstrak("UJI", [("goyah.pdf", raw)], MASTER, "2026-10-28", client=c)
+
+summary_ai._gerbang = None
+hasil = asyncio.run(jalan_goyah())
+assert sorted(sudah) == ["deepseek-v4-flash"] + ["deepseek-v4.1-flash-1017"] * sp.SAMPEL_UTAMA, sudah
+assert hasil["item_rules"][0]["benefit"]["bonus"]["qty"] == 1, hasil["item_rules"][0]["benefit"]
+assert not [f for f in hasil["flags"] if f["tingkat"] != "info"], hasil["flags"]
 os.environ["SUMMARY_PEMERIKSA_MODEL"] = "gemini/gemini-3.8-flash"
 assert summary_ai.model("pembaca") == (("deepseek-v4.1-flash-1017", True), ("gemini/gemini-3.8-flash", True))
 os.environ["SUMMARY_AI_PROVIDER"] = "mistral"

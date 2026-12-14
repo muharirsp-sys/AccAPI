@@ -43,6 +43,7 @@ Cara pakai:
 | L20 | Mesin on faktur menilai strata **per order/faktur**. ABC PI: surat menulis kumulatif sebulan, tetap dihitung per order, selisih lewat klaim. Principal lain yang suratnya menyebut akumulasi: flag perlu_cek, tanyakan dulu. | Pemilik 19 Okt 2026 (ABC PI) |
 | L21 | Teks sisa surat lama (bulan/tahun lain di badan surat) tidak mengubah periode; periode mengikuti kop/tabel periode. | Konvensi pembacaan (flag info) |
 | L22 | Bila label master bertentangan dengan nama barang di Accurate untuk kode yang sama, **nama Accurate yang menang**. | Bukti tabel item Accurate 28 Okt 2026 |
+| L23 | **Paket tetap berisi beberapa SKU** ("beli 10 Prestige + 1 Extrait", paket 2+2+3 PCS): ketentuan ditulis **per SKU dalam PCS** = qty SKU itu dalam satu paket (min), **bukan** 1 PAK / 1 paket. Max hanya bila surat membatasi paket per transaksi/faktur: max = qty per paket x maks paket (Gondowangi maks 3 paket: 2-6 PCS); batas per toko per periode masuk syarat_tambahan. | Form Okt 2026 disetujui pemilik (Gondowangi 013, Priskila NPD) |
 
 ## Per principal
 
@@ -60,6 +61,8 @@ Cara pakai:
 - Strata "≥ 144 pcs / 6 krt": ambang **144 PCS**; "6 krt" hanya catatan kemasan isi 24 (pemilik 28 Okt 2026).
 - Strata **Rejuve** ditahan (rule tanpa kode) sampai Dahlia mengirim daftar SKU Rejuve (pemilik 28 Okt 2026).
 - "Add. Discount 0.05" = **5%** (pemilik 28 Okt 2026). Surat GT mengecualikan banded; surat MT diam, jadi banded juga keluar (L03).
+- "AF Refill Matic - Heritage" = `DH AEROSOL MTC HER` (F607, isi ulang pengharum otomatis), **bukan** reed diffuser
+  `DH AIR F RD DIFSR` (F610/F611) (Form Okt 2026 disetujui pemilik; Nov 2026 menulisnya "F607 Heritage").
 
 ### FONTERRA
 - Apotik "ALL PRODUK POWDER (BIB)" = semua susu bubuk **box** kecuali sachet (bukan UHT, keju, Anlene Total 10 kaleng, polybag);
@@ -77,6 +80,7 @@ Cara pakai:
 - NATUR HAIR VIT ARGAN 80ML = 19014020080000N. AZALEA Zaitun Oil 135ML = kode kemasan baru isi 24 (berakhiran N).
 - Existing Outlet "24+1 / 10+1 / 12+1" = **bonus barang** yang sama walau mekanisme menulis "diskon on invoice" (pemilik 28 Okt 2026).
 - Surat menyebut banded ikut (L03); paket 013 = rantai Disc Distributor 7% + Disc Gondowangi 12,1372% (L04).
+- Paket 013 (L23): Rosehip 2-6 PCS, Habbats 2-6 PCS, Foot Cream 3-9 PCS (maks 3 paket per transaksi), **bukan** 1-3 PAK.
 
 ### GUMINDO (ADNA)
 - "All Variant HET 1000" (L13) = 17011010013000, 17011020013000, 17011030013000, 17011060013000, 17011040010000.
@@ -92,6 +96,8 @@ Cara pakai:
   REGAZZA SPORT COLOGNE adalah cologne, bukan EDT.
 - Casablanca Spray Cologne Series = WHITE SR + BLACK SR (SR = Series); GLASS dikecualikan (pemilik 15 Jul 2026).
 - Paket N+M: L11 + L08. Kode BND keluar kecuali surat menyebut banded (L03).
+- Promo NPD "Beli: 10 Prestige + 1 Extrait = free 1 Extrait" (L23): Prestige min 10 PCS dan Extrait min 1 PCS, bonus 1 Extrait;
+  "maks. 10 paket per brand category per toko" = syarat_tambahan, bukan max.
 
 ### PURATOS
 - **Ditahan** (pemilik 28 Okt 2026): tidak dirilis sampai surat utuh diterima; lampiran 1/2/4 terpotong dan tabel Diskon Launching tanpa kop.

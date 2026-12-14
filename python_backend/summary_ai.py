@@ -3,15 +3,17 @@
           dari jawaban chat, dan pemeriksa skema JSON untuk json_object.
 Caller: summary_program (OCR + tiga pembaca), summary_mistral.extract (OCR + anotasi per halaman).
 Dependensi: httpx, PyMuPDF, summary_store (cache OCR per halaman).
-Main Functions: nama, model, kunci, post, chat, ocr_teks, ambil_json, gambar, format_json, skema_salah.
+Main Functions: nama, model, kunci, post, chat, ocr_teks, teks_digital, tata_letak, ambil_json, gambar, format_json, skema_salah.
 Side Effects: HTTPS berbayar ke router.ariaseta.com (bawaan) atau api.mistral.ai. Cache OCR di summary_kv "summary-program-v1".
               Tidak me-log isi surat maupun kunci API.
 
 KENAPA ARIASETA (diukur 14 Des 2026 terhadap Form Oktober yang disetujui pemilik, 9 principal, 1.749 fakta;
 alat ukur dan laporannya di tmp/ukur_mistral/, ukur_router.py):
 - Pembaca DeepSeek v4.1 Flash + gambar halaman + json_object: 90,7% cocok / 93,8% tepat; Mistral Large 4 83,6 / 87,0.
-- OCR = chat dengan gambar halaman 200 dpi + perintah salin apa adanya (tabel HTML). DeepSeek wajib reasoning_effort "low"
-  (tanpa batas: 25 rb token penalaran per halaman dan pernah habis tanpa jawaban); jawaban kosong -> ulang "none".
+- Halaman PDF digital (lapisan teks, gambar < 10% halaman) TIDAK di-OCR: teks aslinya dipakai dengan kolom disejajarkan
+  (teks_digital). OCR DeepSeek mengarang isi tabel padat Vinda; dengan teks digital Vinda 50-82 -> 95% cocok (14 Des 2026).
+- OCR (halaman pindaian/foto) = chat dengan gambar halaman 200 dpi + perintah salin apa adanya (tabel HTML). DeepSeek wajib
+  reasoning_effort "low" (tanpa batas: 25 rb token penalaran per halaman dan pernah habis tanpa jawaban); jawaban kosong -> ulang "none".
   "minimal" TIDAK dipakai: ia mengarang isi (tautan logo yang tidak ada di surat).
 - Batas keluaran 65.536 token TERMASUK penalaran; Vinda/Gondowangi/Dahlia hampir menyentuhnya -> pemanggil membaca ulang
   per halaman bila jawaban terpotong (summary_program.baca).
@@ -52,6 +54,12 @@ OCR_DPI = 200
 PERINTAH_OCR = ("Salin isi halaman surat program promo ini APA ADANYA ke Markdown. Tabel WAJIB ditulis sebagai tabel HTML <table> "
                 "lengkap (pakai rowspan/colspan bila sel digabung). Jangan meringkas, jangan menambah, jangan menerjemahkan, jangan "
                 "menafsirkan. Angka, persen, kode barang, dan tanda (>, >=, +) persis seperti tercetak. Hanya isi halaman, tanpa komentar.")
+# Halaman PDF digital tidak di-OCR (teks_digital): OCR DeepSeek mengarang isi tabel padat Vinda (nama produk sama di 5 baris,
+# angka diskon & harga salah, 14 Des 2026), padahal lapisan teks PDF-nya memuat angka persis. Penanda ini memberi tahu pembaca.
+TANDA_DIGITAL = "[TEKS DIGITAL PDF: salinan persis isi halaman, bukan OCR; kolom tabel disejajarkan dengan spasi]\n"
+PETUNJUK_SUMBER = ("Halaman bertanda [TEKS DIGITAL PDF] = teks asli surat: angka, kode, dan kata di situ pasti benar; pakai gambar "
+                   "hanya untuk memahami susunan tabel (baris/kolom mana milik siapa). Halaman lain = hasil OCR: bila teks OCR dan "
+                   "gambar berbeda, ikuti gambar.")
 _gerbang = None
 
 
@@ -175,22 +183,67 @@ async def _ocr_halaman(http, raw, i):
     raise ValueError(f"OCR halaman {i + 1} tidak menghasilkan teks ({alasan}); coba lagi")
 
 
+def tata_letak(pg):
+    """Teks lapisan digital halaman dengan kolom tabel disejajarkan spasi (seperti pdftotext -layout): kata sebaris digabung
+    menurut tinggi tengahnya; jarak lebar antar kata (> 1,5 huruf) = batas kolom, diganti spasi sampai posisi x-nya."""
+    kata = [(fitz.Rect(w[:4]) * pg.rotation_matrix, w[4]) for w in pg.get_text("words")]
+    if not kata:
+        return ""
+    huruf = sorted(r.width / len(t) for r, t in kata)[len(kata) // 2] or 1  # lebar satu huruf (median)
+    baris = []
+    for r, t in sorted(kata, key=lambda a: ((a[0].y0 + a[0].y1) / 2, a[0].x0)):
+        tengah = (r.y0 + r.y1) / 2
+        if baris and abs(baris[-1][0] - tengah) <= max(2.0, r.height * 0.35):
+            baris[-1][1].append((r, t))
+        else:
+            baris.append([tengah, [(r, t)]])
+    out = []
+    for _, isi in baris:
+        s, ujung = "", None
+        for r, t in sorted(isi, key=lambda a: a[0].x0):
+            kolom = int(round(r.x0 / huruf))
+            if ujung is not None and r.x0 - ujung > 1.5 * huruf and kolom > len(s) + 1:
+                s += " " * (kolom - len(s))
+            elif s:
+                s += " "
+            s, ujung = s + t, r.x1
+        out.append(s.rstrip())
+    return "\n".join(out)
+
+
+def teks_digital(pg):
+    """Halaman PDF digital -> teks aslinya (TANDA_DIGITAL + tata_letak); None = halaman gambar/pindaian -> OCR.
+    Digital = >= 50 huruf teks, gambar menutup < 10% halaman (logo; gambar besar bisa berisi tabel yang tak ada di lapisan
+    teks), dan teks bukan sampah font (U+FFFD / area pribadi)."""
+    mentah = pg.get_text().strip()
+    if len(mentah) < 50:
+        return None
+    if sum(abs(fitz.Rect(g["bbox"]) & pg.rect) for g in pg.get_image_info()) >= 0.10 * abs(pg.rect):
+        return None
+    if sum(1 for c in mentah if c == "\ufffd" or "\ue000" <= c <= "\uf8ff") > 0.02 * len(mentah):
+        return None
+    return TANDA_DIGITAL + tata_letak(pg)
+
+
 async def ocr_teks(http, raw):
-    """Teks per halaman lewat chat (penyedia router). Cache PER HALAMAN: halaman yang sudah terbaca tidak dibayar lagi
-    walau halaman lain gagal; jalur Summary lama dan Summary Program berbagi cache yang sama."""
+    """Teks per halaman (penyedia router). Halaman PDF digital memakai teks aslinya (tanpa model, angka pasti benar);
+    halaman gambar/pindaian lewat OCR chat. Cache OCR PER HALAMAN: halaman yang sudah terbaca tidak dibayar lagi walau
+    halaman lain gagal; jalur Summary lama dan Summary Program berbagi cache yang sama."""
     with fitz.open(stream=raw, filetype="pdf") as doc:
-        n = doc.page_count
+        digital = [teks_digital(pg) for pg in doc]
     sidik = [model("ocr"), OCR_DPI, hashlib.sha256(PERINTAH_OCR.encode()).hexdigest(), hashlib.sha256(raw).hexdigest()]
     store = JsonStore("summary-program-v1")
 
     async def satu(i):
+        if digital[i] is not None:
+            return digital[i]
         k = hashlib.sha256(json.dumps(["ocr-halaman", *sidik, i]).encode()).hexdigest()
         if (ada := store.get(k)) is not None:
             return ada
         teks = await _ocr_halaman(http, raw, i)
         store[k] = teks
         return teks
-    return list(await asyncio.gather(*(satu(i) for i in range(n))))
+    return list(await asyncio.gather(*(satu(i) for i in range(len(digital)))))
 
 
 # ---------------------------------------------------------------- pemeriksa skema (json_object tidak ditegakkan server)
