@@ -517,7 +517,7 @@ Posting purchase-payment Finance (AM-014 / C.12, DRAFT):
   Ledger: pemegang finance.resolve_unknown tanpa finance.update menuntaskan /payments/finance/update HANYA untuk
     unknown -> posted/failed + catatan (S6-0e). Belum Transfer/Ajukan Ulang ditolak 409 bila posted/unknown (BL-49).
   Baca status: GET /api/finance/purchase-payment/attempts?invoices=… (finance.view, latestAttemptsBySubject; S6-0e).
-  Pemilih tujuan (S6b): /api/proxy method GET vendor/list.do & glaccount/list.do (Kas/Bank) — baca-saja, master Accurate sesi.
+  Pemilih tujuan (S6b): /api/proxy method GET vendor/list.do & purchase-payment/list.do (rekening bank = yang dipakai ≤ 1.000 pelunasan terakhir; glaccount/list.do ditolak insufficient_scope) — baca-saja, database Accurate sesi.
 
 Idempotency guard (bulk sales receipt, API Wrapper; gerbang = endpoint routeConfig.path, bukan URL halaman):
   Orkestrasi klien = lib/pelunasan/kirim.ts kirimPelunasan (S6e-2): lock -> paket (bawaan 100; wizard 20) -> hasil per baris
@@ -639,7 +639,7 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
      -> principle_matcher.find_best_match: persis → persis tanpa tanda baca/spasi (GT/MT tetap beda; master "PT." Des 2026)
         → normalized key; penanda ganda = "ambiguous" (dulu "matched" tanpa data). Master rekening (*.xlsx) TIDAK di git
      -> /payments/finance/data — data finance approval; tahap 3 (owner 10 Des 2026): detail_invoices.invoiceNo = Faktur Pembelian
-        Accurate (No. LPB) + invoicePrincipal, potongan, jenisPotongan (klaim/pembelian, wajib di cart/submit bila LPB berpotongan),
+        Accurate (No. LPB) + invoicePrincipal, potongan, potonganRinci {klaim, pembelian} (boleh keduanya; jumlahnya = potongan, wajib di cart/submit `potongan_rinci` bila LPB berpotongan),
         catatan; vendor_accurate = pemasok faktur (sinkron) -> Finance "Transfer & posting": posting.ts bacaRencana (GET
         purchase-invoice/list.do sisa + pemasok) -> lib/finance-ui rencanaPelunasan (lunas penuh: paymentAmount = sisa, detailDiscount
         110507/710005 potongan + 600136 pembulatan ≤ Rp 1.000, cek = Σ transfer) -> /api/finance/purchase-payment (allowlist akun

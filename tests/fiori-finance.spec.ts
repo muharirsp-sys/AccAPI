@@ -170,10 +170,12 @@ async function siapkan(target: Page | BrowserContext, opsi: Opsi = {}) {
         m.proxy.push(b);
         if (b.method !== "GET") return jawab(r, { status: 403, body: { error: "uji: tulis lewat proxy dilarang" } });
         if (b.endpointPath === "/api/vendor/list.do") return jawab(r, { status: 200, body: { s: true, d: [{ id: 1, vendorNo: "V-0012", name: "PRINCIPLE A" }, { id: 2, vendorNo: "V-0031", name: "PRINCIPLE B" }], sp: { pageCount: 1 } } });
-        if (b.endpointPath === "/api/glaccount/list.do") return jawab(r, { status: 200, body: { s: true, d: [
-            { id: 1, no: "1102-03", name: "BANK A OPERASIONAL", accountType: "CASH_BANK" }, { id: 2, no: "1101-01", name: "KAS BESAR", accountType: "CASH_BANK" },
-            ...(opsi.rekeningTambahan ?? []).map((x, i) => ({ id: 10 + i, ...x, accountType: "CASH_BANK" })),
-            { id: 3, no: "4100", name: "PENJUALAN", accountType: "REVENUE" }], sp: { pageCount: 1 } } });
+        // Seperti Accurate nyata (15 Des 2026): aplikasi tanpa izin glaccount_view; rekening dibaca dari pelunasan pembelian (berulang per baris).
+        if (b.endpointPath === "/api/glaccount/list.do") return jawab(r, { status: 200, body: { error: "insufficient_scope", scope: "glaccount_view" } });
+        if (b.endpointPath === "/api/purchase-payment/list.do") return jawab(r, { status: 200, body: { s: true, d: [
+            { id: 1, bank: { no: "1102-03", name: "BANK A OPERASIONAL" } }, { id: 2, bank: { no: "1101-01", name: "KAS BESAR" } }, { id: 3, bank: { no: "1102-03", name: "BANK A OPERASIONAL" } },
+            ...(opsi.rekeningTambahan ?? []).map((x, i) => ({ id: 10 + i, bank: x })),
+            { id: 4, bank: { no: "1102-99", name: "BANK LAMA", suspended: true } }], sp: { pageCount: 1 } } });
         if (b.endpointPath === "/api/purchase-invoice/list.do") {
             // Tahap 3: sisa tagihan + pemasok faktur (baca-saja), dicari dari pengajuan yang memuat nomor itu.
             const q = (b.payload ?? {}) as Record<string, unknown>;
@@ -779,7 +781,7 @@ const TAHAP3 = () => [pengajuan("DRAFT-0500", "PRINCIPLE A", [], {
     mapping: { principle: "PRINCIPLE A", vendorNo: "", vendorName: "", bankNo: "", bankName: "" },
     invoice_concat: "INV-PA-1, INV-PA-2",
     detail_invoices: [
-        { record_id: "R1", invoiceNo: "LPB/2612/PA0001", invoicePrincipal: "INV-PA-1", paymentAmount: 9_000_000, potongan: 1_000_000, jenisPotongan: "klaim", catatan: "Klaim display Nov" },
+        { record_id: "R1", invoiceNo: "LPB/2612/PA0001", invoicePrincipal: "INV-PA-1", paymentAmount: 9_000_000, potongan: 1_000_000, potonganRinci: { klaim: 700_000, pembelian: 300_000 }, catatan: "Klaim display Nov" },
         { record_id: "R2", invoiceNo: "LPB/2612/PA0002", invoicePrincipal: "INV-PA-2", paymentAmount: 4_999_500 },
     ],
 }), pengajuan("DRAFT-0501", "PRINCIPLE C", [["INV-CBD-9", 2_000_000]], { tipe_pengajuan: "CBD", payment_method: "Non Panin" })];
@@ -792,13 +794,16 @@ test("Tahap 3: rencana pelunasan — pemasok dari Accurate, rekening Panin bawaa
     await expect(detail.getByLabel("Pemasok")).toHaveValue("V-0012", NAV);
     await expect(detail.getByLabel("Rekening bank")).toHaveValue("110109", NAV);
     await expect(detail.getByText("Invoice INV-PA-1")).toBeVisible();
-    await expect(detail.getByText("potongan Rp 1.000.000 · klaim principal")).toBeVisible();
+    await expect(detail.getByText("potongan Rp 1.000.000", { exact: true })).toBeVisible();
+    await expect(detail.getByText("Piutang Claim Principal Rp 700.000")).toBeVisible();
+    await expect(detail.getByText("Potongan Pembelian Rp 300.000")).toBeVisible();
+    await expect(detail.getByLabel("Rekening bank").locator("option")).toHaveText(["Pilih dari Accurate…", "1102-03 · BANK A OPERASIONAL", "110109 · Bank Panin Dubai No.Acc 0000000000", "1101-01 · KAS BESAR"]);
     await detail.getByLabel("Bukti transfer").setInputFiles(PDF);
     await detail.getByRole("button", { name: "Transfer & posting…" }).click();
     const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
     await expect(dlg).toContainText("2 faktur lunas penuh · potongan Rp 1.000.000 · selisih pembulatan Rp 500 (600136)", NAV);
     const per = dlg.getByRole("list", { name: "Potongan per faktur" });
-    await expect(per).toContainText("LPB/2612/PA0001 · sisa Rp 10.000.000 = bayar Rp 9.000.000 + potongan Rp 1.000.000 (110507)");
+    await expect(per).toContainText("LPB/2612/PA0001 · sisa Rp 10.000.000 = bayar Rp 9.000.000 + Piutang Claim Principal Rp 700.000 (110507) + Potongan Pembelian Rp 300.000 (710005)");
     await expect(per).toContainText("LPB/2612/PA0002 · sisa Rp 5.000.000 = bayar Rp 4.999.500 + pembulatan Rp 500 (600136)");
     await page.screenshot({ path: "test-results/fiori-finance-tahap3-rencana.png" });
     await dlg.getByRole("button", { name: "Posting Rp 13.999.500" }).click();
@@ -806,7 +811,8 @@ test("Tahap 3: rencana pelunasan — pemasok dari Accurate, rekening Panin bawaa
     expect(m.command).toHaveLength(1);
     const kirim = m.command[0].payload[0];
     expect(kirim).toMatchObject({ bankNo: "110109", vendorNo: "V-0012", chequeAmount: 13_999_500, detailInvoice: [
-        { invoiceNo: "LPB/2612/PA0001", paymentAmount: 10_000_000, detailDiscount: [{ accountNo: "110507", amount: 1_000_000, discountNotes: "Klaim display Nov" }] },
+        { invoiceNo: "LPB/2612/PA0001", paymentAmount: 10_000_000, detailDiscount: [
+            { accountNo: "110507", amount: 700_000, discountNotes: "Piutang Claim Principal: Klaim display Nov" }, { accountNo: "710005", amount: 300_000, discountNotes: "Potongan Pembelian: Klaim display Nov" }] },
         { invoiceNo: "LPB/2612/PA0002", paymentAmount: 5_000_000, detailDiscount: [{ accountNo: "600136", amount: 500, discountNotes: "Selisih Pembulatan" }] },
     ] });
     expect(String(kirim.description)).toMatch(/^PRINCIPLE A \(INV INV-PA-1, INV-PA-2\) \| POT\. \(Rp 1\.000\.000\) \| SPPD: /);

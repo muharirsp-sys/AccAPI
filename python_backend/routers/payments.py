@@ -695,6 +695,44 @@ def _tanggal_sah(v: str) -> bool:
 JENIS_POTONGAN = {"klaim": "110507", "pembelian": "710005"}
 
 
+def _baca_rinci_potongan(it: Dict[str, Any], potongan: float, nama: str) -> Dict[str, float]:
+    """Rincian potongan LPB per jenis dari keranjang (owner 15 Des 2026: satu pengajuan boleh klaim + pembelian sekaligus).
+    `potongan_rinci` {klaim, pembelian} harus berjumlah `potongan`; kiriman lama `jenis_potongan` = satu jenis untuk seluruhnya."""
+    raw = it.get("potongan_rinci")
+    if raw is None:
+        jenis = s(it.get("jenis_potongan", "")).lower()
+        raw = {jenis: potongan} if jenis else {}
+    if not isinstance(raw, dict) or any(k not in JENIS_POTONGAN for k in raw):
+        raise ValueError(f"Jenis potongan {nama} hanya klaim principal / potongan pembelian.")
+    rinci = {k: parse_number_strict(raw.get(k, 0), f"Potongan {k} {nama}") for k in JENIS_POTONGAN}
+    if any(v < 0 for v in rinci.values()):
+        raise ValueError(f"Potongan tidak boleh minus untuk {nama}.")
+    if abs(sum(rinci.values()) - potongan) > 0.005:
+        raise ValueError(f"Jenis potongan {nama} wajib diisi (klaim principal / potongan pembelian) dan jumlahnya sama dengan potongan.")
+    return {k: v for k, v in rinci.items() if v > 0}
+
+
+def _bagi_rinci_potongan(rinci: Dict[str, float], potongan: List[float]) -> List[Dict[str, float]]:
+    """Bagi rincian jenis ke tiap faktur sebanding potongannya (sen; faktur terakhir menerima sisa jenis itu). Jenis terakhir tiap
+    faktur = potongan faktur itu − jenis lain, jadi jumlah per faktur selalu tepat sama dengan potongannya."""
+    total = sum(potongan)
+    jenis = list(rinci)
+    sisa = dict(rinci)
+    out: List[Dict[str, float]] = []
+    for i, pot in enumerate(potongan):
+        bagian: Dict[str, float] = {}
+        belum = pot
+        for k in jenis[:-1]:
+            jatah = sisa[k] if i == len(potongan) - 1 else round(rinci[k] * pot / total, 2) if total > 0 else 0.0
+            bagian[k] = max(0.0, min(jatah, belum))
+            sisa[k] -= bagian[k]
+            belum -= bagian[k]
+        if jenis:
+            bagian[jenis[-1]] = belum
+        out.append({k: v for k, v in bagian.items() if v >= 0.005})
+    return out
+
+
 def _waktu_wita() -> str:
     return wita_now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -1136,11 +1174,14 @@ async def payments_cart_submit(request: Request):
             return JSONResponse(status_code=400, content={"ok": False, "error": f"Jenis pembayaran wajib diisi untuk {pr or group_key}."})
         if potongan < 0:
             return JSONResponse(status_code=400, content={"ok": False, "error": f"Potongan tidak boleh minus untuk {pr or group_key}."})
-        # Tahap 3 (owner 10 Des 2026): potongan LPB menjadi diskon pelunasan Accurate berakun — jenisnya wajib dipilih saat diajukan.
-        jenis_potongan = s(it.get("jenis_potongan", "")).lower() if potongan > 0 else ""
-        if potongan > 0 and group_key.endswith("||LPB") and jenis != "VA" and jenis_potongan not in JENIS_POTONGAN:  # VA: potongan ditolak sendiri
-            return JSONResponse(status_code=400, content={"ok": False, "error": f"Jenis potongan {pr or group_key} wajib dipilih (klaim principal / potongan pembelian)."})
-        item_input_map[group_key] = {"jenis_pembayaran": jenis, "keterangan": ket, "potongan": potongan, "jenis_potongan": jenis_potongan}
+        # Tahap 3 (owner 10 Des 2026): potongan LPB menjadi diskon pelunasan Accurate berakun — jenisnya wajib diisi saat diajukan.
+        potongan_rinci: Dict[str, float] = {}
+        if potongan > 0 and group_key.endswith("||LPB") and jenis != "VA":  # VA: potongan ditolak sendiri
+            try:
+                potongan_rinci = _baca_rinci_potongan(it, potongan, pr or group_key)
+            except ValueError as ne:
+                return JSONResponse(status_code=400, content={"ok": False, "error": str(ne)})
+        item_input_map[group_key] = {"jenis_pembayaran": jenis, "keterangan": ket, "potongan": potongan, "potongan_rinci": potongan_rinci}
     # No. VA per rekaman (jenis VA): diisi di keranjang, disimpan ke rekaman saat diajukan.
     va_input: Dict[str, str] = {}
     raw_va = payload.get("nomor_va", {})
@@ -1277,6 +1318,7 @@ async def payments_cart_submit(request: Request):
 
     payment_alloc_by_lpb: Dict[str, float] = {}
     potongan_alloc_by_lpb: Dict[str, float] = {}
+    rinci_alloc_by_lpb: Dict[str, Dict[str, float]] = {}
     for group_key, recs in groups.items():
         cart_info = item_map.get(group_key, {})
         total_invoice = float(cart_info.get("total_invoice", 0.0) or 0.0)
@@ -1295,6 +1337,8 @@ async def payments_cart_submit(request: Request):
             nilai_bayar = max(0.0, min(float(nilai_invoice or 0.0), float(nilai_bayar or 0.0)))
             payment_alloc_by_lpb[key] = nilai_bayar
             potongan_alloc_by_lpb[key] = max(float(nilai_invoice or 0.0) - nilai_bayar, 0.0)
+        kunci = [s(rec.get("record_id", "")) for rec in recs]
+        rinci_alloc_by_lpb.update(zip(kunci, _bagi_rinci_potongan(cart_info.get("potongan_rinci", {}), [potongan_alloc_by_lpb[k] for k in kunci])))
 
     # Tulis semua perubahan ke DB di dalam lock
     async with _PAYMENTS_DB_LOCK:
@@ -1351,7 +1395,8 @@ async def payments_cart_submit(request: Request):
                 db["lpb"][key]["keterangan"] = cart_info.get("keterangan", "")
                 db["lpb"][key]["potongan"] = float(potongan_alloc_by_lpb.get(key, 0.0) or 0.0)
                 db["lpb"][key]["nilai_pembayaran"] = float(payment_alloc_by_lpb.get(key, 0.0) or 0.0)
-                db["lpb"][key]["jenis_potongan"] = cart_info.get("jenis_potongan", "") if db["lpb"][key]["potongan"] > 0 else ""
+                db["lpb"][key]["potongan_rinci"] = rinci_alloc_by_lpb.get(key, {})
+                db["lpb"][key].pop("jenis_potongan", None)  # bentuk sebelum 15 Des 2026 (satu jenis per principal)
                 if va_input.get(key) and va_of.get(key) == va_input[key]:  # hanya kelompok berjenis VA
                     db["lpb"][key]["nomor_va"] = va_input[key]
                 if sppd_no:

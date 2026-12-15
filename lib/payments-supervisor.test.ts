@@ -110,7 +110,11 @@ test("Keranjang: tanggal lampau → 1-klik hari ini; potongan 0 + selisih negati
     assert.deepEqual(s.find((x) => x.id === "tanggal")?.aksi, { jenis: "tanggal", nilai: "2026-12-09", label: "Pakai hari ini (WITA)" });
     // Potongan diusulkan = selisih, dijepit ke nilai invoice; selisih < Rp 1.000 = pembulatan.
     const pot = s.find((x) => x.id === "potongan:PT A||LPB")?.aksi;
-    assert.ok(pot?.jenis === "potongan" && pot.nilai === 500_000);
+    // LPB: jenis potongan dipilih admin lewat dua tombol (akun Accurate berbeda), bukan ditebak.
+    assert.deepEqual(pot, { jenis: "potongan", group: "PT A||LPB", nilai: 500_000, ke: "klaim", label: "Isi potongan klaim Rp 500.000" });
+    assert.deepEqual(s.find((x) => x.id === "potongan:PT A||LPB")?.aksiLain, { jenis: "potongan", group: "PT A||LPB", nilai: 500_000, ke: "pembelian", label: "Isi potongan pembelian Rp 500.000" });
+    const cbd = saranKeranjang({ tanggal: "2026-12-09", hariIni: "2026-12-09", panin: false, rekening: {}, baris: [{ group_key: "PT A||CBD", principle: "PT A", total: 10_000, gap: -2_000, potongan: 0, jenis: "TRF" }] })[0];
+    assert.deepEqual([cbd.aksi, cbd.aksiLain], [{ jenis: "potongan", group: "PT A||CBD", nilai: 2_000, label: "Isi potongan Rp 2.000" }, undefined]);
     assert.equal(s.some((x) => x.id === "potongan:PT B||LPB"), false);
     assert.ok(s.some((x) => x.id === "dfva:PT B||LPB" && x.tingkat === "periksa"));
     assert.deepEqual(s.find((x) => x.id === "jenis:PT C||LPB")?.aksi, { jenis: "jenisBayar", group: "PT C||LPB", nilai: "TRF", label: "Ubah ke TRF" });

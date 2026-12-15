@@ -138,9 +138,9 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
    "Belum disetor" (setelah lunas/transfer/diajukan/ulang). Uji: `python_backend/test_lpb_dari_accurate.py`.
 11. **Finance — Purchase Payment hanya dikirim bila faktur bisa dilunasi PENUH dengan benar (tahap 3, owner 10 Des 2026).**
    Dialog "Transfer & posting" membaca sisa tagihan Faktur Pembelian di Accurate (`posting.ts` `bacaRencana` →
-   `lib/finance-ui.ts` `rencanaPelunasan`): tiap faktur = bayar + potongan pengajuan (akun 110507 klaim / 710005 pembelian,
-   jenisnya wajib di keranjang) + selisih pembulatan ≤ Rp 1.000 (600136). Ditolak tanpa kiriman: faktur tidak ada / sudah lunas,
-   pemasok campur atau beda dengan tujuan, jenis potongan kosong, lebih bayar > 1 sen, sisa tak terjelaskan > Rp 1.000, CBD/NON_LPB,
+   `lib/finance-ui.ts` `rencanaPelunasan`): tiap faktur = bayar + potongan pengajuan (akun 110507 klaim dan/atau 710005
+   pembelian, boleh sekaligus; nilainya diisi per jenis di keranjang) + selisih pembulatan ≤ Rp 1.000 (600136). Ditolak tanpa kiriman: faktur tidak ada / sudah lunas,
+   pemasok campur atau beda dengan tujuan, jenis potongan kosong atau rinciannya tidak berjumlah sama dengan potongan, lebih bayar > 1 sen, sisa tak terjelaskan > Rp 1.000, CBD/NON_LPB,
    dan sisa yang berubah sejak dialog dibuka (rencana dibaca ulang sebelum langkah tulis pertama). Server
    (`normalizePurchasePaymentPayload`) hanya menerima diskon ke tiga akun itu, nomor faktur tanpa ganda, dan nilai cek =
    Σ(bayar − diskon); rute posting membaca SENDIRI sisa tagihan Accurate sebelum klaim (`periksaTerhadapSisa`: faktur ada, pemasok

@@ -11,7 +11,7 @@
  *   rencanaPelunasan: faktur lunas penuh + potongan berakun + selisih pembulatan); harus sama dengan rencana yang dilihat di dialog.
  * Side Effects: FastAPI /payments/finance/{data,mapping,proof,update} (payments.json); Next /api/finance/purchase-payment
  *   (klaim attempt lalu purchase-payment/bulk-save.do ke Accurate), /attempts, /resolve; /api/auth/accurate-session;
- *   /api/proxy GET vendor/list.do & glaccount/list.do (baca-saja).
+ *   /api/proxy GET vendor/list.do & purchase-payment/list.do (baca-saja).
  */
 import type { Load } from "@/components/fiori/interactive";
 import { resolveApiBase } from "@/lib/apiBase";
@@ -21,8 +21,8 @@ import { KOSONG, sebabHttp } from "@/lib/tampil";
 
 export type FinanceMapping = { principle?: string; vendorNo?: string; vendorName?: string; bankNo?: string; bankName?: string };
 export type ProofMeta = { proof_id?: string; original_filename?: string; stored_filename?: string; sha256?: string; url?: string };
-/** invoiceNo = Faktur Pembelian Accurate (LPB); paymentAmount = uang transfer untuk faktur ini; potongan/jenis dari pengajuan. */
-export type DetailInvoice = { record_id: string; invoiceNo: string; paymentAmount: number; invoicePrincipal?: string; potongan?: number; jenisPotongan?: string; catatan?: string };
+/** invoiceNo = Faktur Pembelian Accurate (LPB); paymentAmount = uang transfer untuk faktur ini; potongan + rinciannya per jenis dari pengajuan. */
+export type DetailInvoice = { record_id: string; invoiceNo: string; paymentAmount: number; invoicePrincipal?: string; potongan?: number; potonganRinci?: Record<string, number>; catatan?: string };
 export type Resolusi = { from?: string; to?: string; source?: string; by?: string; at?: string; note?: string } | null;
 
 export type FinanceRecord = {
@@ -232,8 +232,8 @@ export async function muatFinance(date: string): Promise<Load<DataFinance>> {
 export type OpsiMaster = { no: string; nama: string };
 export type MasterAccurate = { pemasok: OpsiMaster[]; rekening: OpsiMaster[]; terpotong: boolean };
 
-/** list.do lewat /api/proxy method GET (baca-saja; pola api-wrapper). Maks. 10 halaman × 1000. */
-async function daftarAccurate(endpointPath: string, fields: string, pick: (x: Record<string, unknown>) => OpsiMaster | null) {
+/** list.do lewat /api/proxy method GET (baca-saja; pola api-wrapper). Maks. 10 halaman; Accurate memberi 100 baris per halaman. */
+async function daftarAccurate(endpointPath: string, fields: string, pick: (x: Record<string, unknown>) => OpsiMaster | null, sort?: string) {
     const semua: OpsiMaster[] = [];
     let page = 1;
     let pageCount = 1;
@@ -241,7 +241,7 @@ async function daftarAccurate(endpointPath: string, fields: string, pick: (x: Re
         const res = await fetch("/api/proxy", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ endpointPath, method: "GET", payload: { fields, "sp.pageSize": 1000, "sp.page": page } }),
+            body: JSON.stringify({ endpointPath, method: "GET", payload: { fields, "sp.pageSize": 100, "sp.page": page, ...(sort ? { "sp.sort": sort } : {}) } }),
         });
         const d = (await bacaTeks(res)) as { s?: boolean; d?: unknown; sp?: { pageCount?: number }; error?: string } | null;
         if (!res.ok || !d?.s || !Array.isArray(d.d)) throw new Error(saringCatatan(typeof d?.error === "string" ? d.error : "") || `HTTP ${res.status}`);
@@ -252,22 +252,28 @@ async function daftarAccurate(endpointPath: string, fields: string, pick: (x: Re
     return { semua: semua.sort((a, b) => a.nama.localeCompare(b.nama, "id")), terpotong: pageCount > 10 };
 }
 
-/** Master pemasok dan rekening Kas/Bank dari database Accurate sesi ini (it02 #13). Tidak menulis apa pun. */
+/**
+ * Master pemasok dan rekening bank dari database Accurate sesi ini (it02 #13). Tidak menulis apa pun.
+ * Rekening = yang dipakai pelunasan pembelian terakhir (≤ 1.000), bukan glaccount/list.do: izin OAuth aplikasi (ACCURATE_SCOPE) tanpa
+ * glaccount_view, jadi Accurate menjawab insufficient_scope dan semua posting terkunci (kejadian 15 Des 2026).
+ * ponytail: rekening yang belum pernah dipakai membayar tidak muncul sampai satu pelunasannya dibuat manual di Accurate; bila
+ * mengganggu, tambah glaccount_view ke ACCURATE_SCOPE (izin owner + masuk ulang Accurate).
+ */
 export async function muatMaster(): Promise<Load<MasterAccurate>> {
     try {
         const [pemasok, rekening] = await Promise.all([
-            // ponytail: nama field vendor/glaccount belum diuji di Accurate nyata (D-16: tanpa panggilan Accurate) — vendorNo|no dibaca keduanya.
             daftarAccurate("/api/vendor/list.do", "id,vendorNo,name,suspended", (x) => {
                 const no = String(x.vendorNo ?? x.no ?? "").trim();
                 return no && x.suspended !== true ? { no, nama: String(x.name ?? "") } : null;
             }),
-            daftarAccurate("/api/glaccount/list.do", "id,no,name,accountType,suspended", (x) => {
-                const no = String(x.no ?? "").trim();
-                const kasBank = x.accountType == null || x.accountType === "CASH_BANK";
-                return no && kasBank && x.suspended !== true ? { no, nama: String(x.name ?? "") } : null;
-            }),
+            daftarAccurate("/api/purchase-payment/list.do", "id,bank", (x) => {
+                const b = (x.bank ?? {}) as Record<string, unknown>;
+                const no = String(b.no ?? "").trim();
+                return no && b.suspended !== true ? { no, nama: String(b.name ?? "") } : null;
+            }, "transDate|desc"),
         ]);
-        return { status: "siap", data: { pemasok: pemasok.semua, rekening: rekening.semua, terpotong: pemasok.terpotong || rekening.terpotong } };
+        const unik = [...new Map(rekening.semua.map((o) => [o.no, o])).values()];
+        return { status: "siap", data: { pemasok: pemasok.semua, rekening: unik, terpotong: pemasok.terpotong } };
     } catch (e) {
         const pesan = e instanceof Error ? e.message : "";
         return { status: "galat", error: `Daftar pemasok/rekening Accurate gagal dimuat${pesan && !/^HTTP/.test(pesan) ? `: ${pesan}` : "."}` };
@@ -353,7 +359,7 @@ export async function bacaRencana(record: FinanceRecord): Promise<Rencana> {
     if (record.tipe_pengajuan !== "LPB") return { ok: false, alasan: `${record.tipe_pengajuan} tidak punya Faktur Pembelian di Accurate; pelunasannya dicatat manual di Accurate.` };
     const salah = alasanFaktur(record.detail_invoices);
     if (salah) return { ok: false, alasan: salah };
-    const faktur = record.detail_invoices.map((d) => ({ invoiceNo: d.invoiceNo, paymentAmount: Number(d.paymentAmount || 0), potongan: Number(d.potongan || 0), jenisPotongan: d.jenisPotongan, catatan: d.catatan }));
+    const faktur = record.detail_invoices.map((d) => ({ invoiceNo: d.invoiceNo, paymentAmount: Number(d.paymentAmount || 0), potongan: Number(d.potongan || 0), potonganRinci: d.potonganRinci, catatan: d.catatan }));
     return rencanaPelunasan(faktur, await bacaFakturAccurate([...new Set(faktur.map((f) => f.invoiceNo.trim()))]));
 }
 

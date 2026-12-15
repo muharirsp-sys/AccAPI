@@ -156,7 +156,8 @@ export function PeringatanTanggalLampau({ tanggal }: { tanggal: string }) {
 }
 
 /**
- * Pendamping kerja: saran deterministik (lib/payments-supervisor) sebagai MessageStrip Fiori, masing-masing dengan SATU aksi.
+ * Pendamping kerja: saran deterministik (lib/payments-supervisor) sebagai MessageStrip Fiori, masing-masing dengan SATU aksi
+ * (`aksiLain` hanya bila user harus memilih salah satu dari dua, mis. jenis potongan).
  * Aksi tautan = Link; aksi lain diteruskan ke `onAksi` milik layar. Maks 3 terlihat, sisanya di balik "Tampilkan n saran lain".
  * Saran yang ditutup disembunyikan sampai isinya berubah (id + judul).
  */
@@ -179,6 +180,7 @@ export function Pendamping({ saran, onAksi, label = "Pendamping pemeriksaan", on
                     {s.aksi && (s.aksi.jenis === "tautan"
                         ? <Link className="fi-btn fi-btn--tertiary" href={s.aksi.href}>{s.aksi.label}</Link>
                         : <Button variant="tertiary" onClick={() => onAksi(s.aksi!)}>{s.aksi.label}</Button>)}
+                    {s.aksiLain && <Button variant="tertiary" onClick={() => onAksi(s.aksiLain!)}>{s.aksiLain.label}</Button>}
                     {s.dicek && onDicek && <Button variant="tertiary" disabled={Boolean(alasanDicek)} disabledReason={alasanDicek} onClick={() => onDicek(s)}>Tandai sudah dicek</Button>}
                 </MessageStrip>
             ))}
