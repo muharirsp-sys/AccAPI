@@ -4,7 +4,7 @@
  *   s.d. kemarin) ke lapdis.unitamasarimas.com.
  *   Lapdis menolak unggahan tanpa sertifikat klien TLS (CA "USM Distributor Client CA"); sertifikat itu terpasang di Windows laptop
  *   owner (kunci tidak bisa diekspor), jadi langkah unggah dijalankan di sini lewat curl.exe Windows, data disusun server dari Accurate.
- * Caller: Penjadwal Tugas Windows "AccAPI\Lapdis Unitama" (19.30/20.30/21.30 WITA) dan "Kirim Unitama manual.cmd".
+ * Caller: Penjadwal Tugas Windows "AccAPI\Lapdis Unitama" (19.30/20.30/21.30 WITA; 08.00/10.00 untuk laporan semalam yang gagal) dan "Kirim Unitama manual.cmd".
  * Dependensi: Node 22 (tanpa paket), curl.exe Windows (Schannel), GET/POST https://web-super.online/api/laporan-harian/unitama
  *   (Bearer tokenRobot). Konfigurasi: config.json di folder ini
  *   { server, tokenRobot, lapdis: { email, password }, sertifikat: { windows: "CurrentUser\MY\<thumbprint>" } }.

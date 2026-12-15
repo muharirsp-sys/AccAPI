@@ -101,7 +101,7 @@ async function kirimEmail(hasil: HasilUnitama) {
             hasil.baris && `Baris: ${hasil.baris.sales}`, hasil.dpp !== undefined && `Total Omset (DPP): Rp ${hasil.dpp.toLocaleString("id-ID")}`,
             hasil.portal && `Portal: ${hasil.portal}`, ...hasil.galat.map((g) => `Galat: ${g}`), ...hasil.peringatan.map((p) => `Peringatan: ${p}`),
             hasil.status === "ditahan" && "Closing akhir bulan tidak diunggah otomatis. Periksa pratinjau di web-super.online/laporan-harian (bagian Laporan Unitama), lalu jalankan \"Kirim Unitama manual\" di laptop owner.",
-            hasil.status === "gagal" && "Robot laptop mengulang pada jadwal berikutnya malam ini (19.30/20.30/21.30); bila tetap gagal, jalankan \"Kirim Unitama manual\" di laptop owner.",
+            hasil.status === "gagal" && "Percobaan otomatis untuk laporan ini: 19.30, 20.30, 21.30, lalu 08.00 dan 10.00 besok paginya. Bila percobaan 10.00 juga gagal, jalankan \"Kirim Unitama manual\" di laptop owner.",
             hasil.status === "revisi" && "USM meminta revisi: buka lapdis menu Laporan > Detail laporan itu untuk komentar lengkap dan unggah revisi.",
             hasil.status === "tidak-jalan" && "Laptop owner mungkin mati/tidur atau robot berhenti sebelum melapor. Nyalakan laptop (robot jalan sendiri begitu laptop menyala) atau jalankan \"Kirim Unitama manual\".",
         ].filter(Boolean).join("\n") }).catch(() => undefined);
@@ -109,7 +109,7 @@ async function kirimEmail(hasil: HasilUnitama) {
 
 /**
  * Hasil satu putaran robot laptop → jejak data/unitama/log.jsonl + email admin. Owner 3 Des 2026: "apa pun hasilnya tetap
- * dilaporkan" — semua status diemail kecuali "uji" dan "dilewati" tanpa peringatan (ulangan 20.30/21.30 untuk tanggal yang sudah
+ * dilaporkan" — semua status diemail kecuali "uji" dan "dilewati" tanpa peringatan (ulangan malam/pagi untuk tanggal yang sudah
  * terkirim); "dilewati" karena belum ada data tetap diemail.
  */
 export async function catatUnitama(masuk: Partial<HasilUnitama>) {

@@ -1943,8 +1943,8 @@ UI /laporan-harian bagian "Laporan Enigma" (KirimPrincipal.tsx kode "enigma") ->
 
 Laporan Unitama Sari Mas — lapdis (portal lapdis.unitamasarimas.com "Backoffice USM", 3 Des 2026; pengganti Excel admin + unggah tangan):
 ```
-Penjadwal Tugas Windows laptop owner "AccAPI\Lapdis Unitama" 19.30/20.30/21.30 WITA (owner 3 Des 2026: malam seperti ABCPI/Marketama) -> scripts/robot-lapdis/unitama.mjs --kirim
-  (dipasang di %LOCALAPPDATA%\accapi-robot\lapdis; config.json {server, tokenRobot, lapdis{email,password}, sertifikat{windows}})
+Penjadwal Tugas Windows laptop owner "AccAPI\Lapdis Unitama" 19.30/20.30/21.30 WITA (owner 3 Des 2026: malam seperti ABCPI/Marketama) + 08.00/10.00 untuk laporan semalam yang gagal (owner 15 Des) -> scripts/robot-lapdis/unitama.mjs --kirim
+  (dipasang di %USERPROFILE%\accapi-robot\lapdis, BUKAN %LOCALAPPDATA% yang dibelokkan aplikasi MSIX; config.json {server, tokenRobot, lapdis{email,password}, sertifikat{windows}})
   — unggah WAJIB sertifikat klien TLS (CA "USM Distributor Client CA") yang terpasang di Windows laptop owner (Personal, kunci tidak
     bisa diekspor): permintaan lapdis lewat curl.exe Windows (Schannel) --cert "CurrentUser\MY\<thumbprint>", tanpa sandi .p12;
     server menyusun data dan laptop mengunggah. Tanggal laporan = hari ini WITA (putaran sebelum 19.00 = kejaran
