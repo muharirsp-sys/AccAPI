@@ -498,15 +498,18 @@ test("Keranjang: potongan ketat, Ajukan lewat dialog dengan nomor SPPD, langkah 
     const main = page.locator("main");
     await expect(main.getByRole("heading", { level: 1, name: "Keranjang pengajuan" })).toBeVisible(NAV);
     await main.getByLabel("Jenis pembayaran PRINCIPLE A").selectOption("DF");
-    await main.getByLabel("Potongan PRINCIPLE A").fill("9OO.000");
+    await main.getByLabel("Potongan klaim PRINCIPLE A").fill("9OO.000");
     await expect(main.getByText("“9OO.000” bukan angka rupiah.")).toBeVisible();
     await expect(main.getByRole("button", { name: "Ajukan ke Finance…" })).toBeDisabled();
-    await main.getByLabel("Potongan PRINCIPLE A").fill("900.000");
-    await expect(main.getByText("nilai bayar Rp 30.450.000", { exact: false })).toBeVisible();
-    // Tahap 3: potongan LPB wajib berjenis (akun diskon pelunasan Accurate).
+    // Owner 15 Des 2026: klaim dan potongan pembelian boleh sekaligus; jumlahnya tidak boleh melebihi nilai invoice.
+    await main.getByLabel("Potongan klaim PRINCIPLE A").fill("31.000.000");
+    await main.getByLabel("Potongan pembelian PRINCIPLE A").fill("1.000.000");
+    await expect(main.getByText("Potongan klaim + pembelian melebihi nilai invoice.")).toBeVisible();
     await expect(main.getByRole("button", { name: "Ajukan ke Finance…" })).toBeDisabled();
-    await expect(main.locator(".fi-ftb")).toContainText("Pilih jenis potongan untuk setiap principal LPB yang berpotongan");
-    await main.getByLabel("Jenis potongan PRINCIPLE A").selectOption("klaim");
+    await main.getByLabel("Potongan klaim PRINCIPLE A").fill("600.000");
+    await main.getByLabel("Potongan pembelian PRINCIPLE A").fill("300.000");
+    await expect(main.getByText("− potongan Rp 900.000 · nilai bayar Rp 30.450.000", { exact: false })).toBeVisible();
+    await main.getByRole("article", { name: "PRINCIPLE A LPB" }).screenshot({ path: "test-results/keranjang-dua-potongan.png" });
     await main.getByRole("button", { name: "Ajukan ke Finance…" }).click();
     const dlg = page.getByRole("dialog");
     await expect(dlg.getByText("032/SPA/PDSB/X/2026 (perkiraan)")).toBeVisible();
@@ -514,7 +517,7 @@ test("Keranjang: potongan ketat, Ajukan lewat dialog dengan nomor SPPD, langkah 
     await dlg.getByRole("button", { name: "Ajukan ke Finance" }).click();
     await expect(main.getByText("Pengajuan c41e0d27 dibuat.")).toBeVisible();
     const sub = kirim.find((k) => k.path === "/payments/cart/submit")?.body;
-    expect(sub).toEqual({ draft_id: "7f3c91ab", target_payment_date: "2026-10-12", items: [{ group_key: "PRINCIPLE A||LPB", principle: "PRINCIPLE A", tipe_pengajuan: "LPB", jenis_pembayaran: "DF", potongan: 900000, nilai_pembayaran: 30450000, keterangan: "", jenis_potongan: "klaim" }] });
+    expect(sub).toEqual({ draft_id: "7f3c91ab", target_payment_date: "2026-10-12", items: [{ group_key: "PRINCIPLE A||LPB", principle: "PRINCIPLE A", tipe_pengajuan: "LPB", jenis_pembayaran: "DF", potongan: 900000, nilai_pembayaran: 30450000, keterangan: "", potongan_rinci: { klaim: 600000, pembelian: 300000 } }] });
     await expect(main.getByRole("link", { name: "Buka pengajuan" })).toHaveAttribute("href", "/payments/pengajuan/c41e0d27");
     await expect(main.getByRole("list", { name: "Berkas pengajuan" }).getByRole("link", { name: "Unduh" })).toHaveCount(2);
     await page.screenshot({ path: "test-results/s6a-keranjang-sukses.png", fullPage: true });

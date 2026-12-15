@@ -21,7 +21,7 @@ import {
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { fuzzyMatch } from "@/lib/fuzzySearch";
 import {
-    AKUN_PEMBULATAN, LABEL_POSTING, alasanFaktur, alasanTidakAda, catatanPosting, izinFinance, kodeTampil, kunciBaris, lepasKunciLokal, ruteBankPanin, saringCatatan, statusPosting,
+    AKUN_PEMBULATAN, AKUN_POTONGAN, LABEL_POSTING, alasanFaktur, alasanTidakAda, catatanPosting, izinFinance, kodeTampil, kunciBaris, lepasKunciLokal, ruteBankPanin, saringCatatan, statusPosting,
     statusTransfer, tandaSelesai, type AttemptFinance, type Rencana, type StatusPosting,
 } from "@/lib/finance-ui";
 import { rupiah, tgl } from "@/lib/promo-ui";
@@ -475,12 +475,12 @@ function Detail(p: DetailProps) {
                         onChange={(e) => p.onTujuan({ vendorNo: e.target.value, vendorName: m.pemasok.find((o) => o.no === e.target.value)?.nama || "" })}>
                         {opsi(m.pemasok, p.tujuan.vendorNo, p.tujuan.vendorName)}</select>}
                 </FormField>
-                <FormField label="Rekening bank" required error={bankAsing && !m.terpotong ? "Rekening ini tidak ada di master Kas/Bank Accurate." : !p.tujuan.bankNo ? "Rekening wajib sebelum posting." : undefined}>
+                <FormField label="Rekening bank" required help="Rekening yang pernah dipakai pelunasan pembelian di Accurate." error={bankAsing && !m.terpotong ? "Rekening ini belum pernah dipakai pelunasan pembelian di database Accurate ini." : !p.tujuan.bankNo ? "Rekening wajib sebelum posting." : undefined}>
                     {(a11y) => <select {...a11y} className="fi-input" value={p.tujuan.bankNo || ""} disabled={Boolean(tujuanTerkunci)}
                         onChange={(e) => p.onTujuan({ bankNo: e.target.value, bankName: m.rekening.find((o) => o.no === e.target.value)?.nama || "" })}>
                         {opsi(m.rekening, p.tujuan.bankNo, p.tujuan.bankName)}</select>}
                 </FormField>
-                {m.terpotong && <p className="fi-small fi-subtle">Daftar Accurate dipotong pada 10.000 baris; pilihan di luar daftar tidak diperiksa.</p>}
+                {m.terpotong && <p className="fi-small fi-subtle">Daftar pemasok Accurate dipotong pada 1.000 baris; pilihan di luar daftar tidak diperiksa.</p>}
                 {p.galatTujuan && <MessageStrip tone="neg" title={saringCatatan(p.galatTujuan) || "Tujuan gagal disimpan."} />}
                 <div className="fi-btnrow">
                     <Button icon={<Save className="fi-icon" aria-hidden />} busy={p.menyimpan} disabled={Boolean(alasanSimpan)} disabledReason={alasanSimpan} onClick={() => setKonfirmTujuan(true)}>Simpan tujuan…</Button>
@@ -543,7 +543,8 @@ function Detail(p: DetailProps) {
                                 </span>
                                 <span className="grid" style={{ justifyItems: "end" }}>
                                     <b className="fi-tnum">{rupiah(d.paymentAmount)}</b>
-                                    {Number(d.potongan) > 0 && <span className="fi-small fi-subtle fi-tnum">potongan {rupiah(Number(d.potongan))}{d.jenisPotongan ? ` · ${d.jenisPotongan === "klaim" ? "klaim principal" : "potongan pembelian"}` : " · jenis belum diisi"}</span>}
+                                    {Number(d.potongan) > 0 && <span className="fi-small fi-subtle fi-tnum">potongan {rupiah(Number(d.potongan))}{Object.keys(d.potonganRinci ?? {}).length ? "" : " · jenis belum diisi"}</span>}
+                                    {Object.entries(d.potonganRinci ?? {}).map(([k, n]) => <span key={k} className="fi-small fi-subtle fi-tnum">{AKUN_POTONGAN[k]?.nama ?? k} {rupiah(n)}</span>)}
                                 </span>
                             </li>
                         ))}
@@ -678,7 +679,7 @@ function DialogPosting(p: {
                     {ok.baris.filter((x) => x.potongan > 0 || x.pembulatan > 0).map((x) => (
                         <li key={x.invoiceNo}>
                             <span className="fi-mono">{x.invoiceNo}</span> · sisa {rupiah(x.sisa)} = bayar {rupiah(x.bayar)}
-                            {x.potongan > 0 && ` + potongan ${rupiah(x.potongan)} (${x.akunPotongan})`}
+                            {x.rincian.map((r) => ` + ${r.nama} ${rupiah(r.jumlah)} (${r.no})`).join("")}
                             {x.pembulatan > 0 && ` + pembulatan ${rupiah(x.pembulatan)} (${AKUN_PEMBULATAN.no})`}
                         </li>
                     ))}

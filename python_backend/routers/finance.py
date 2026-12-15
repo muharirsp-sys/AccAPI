@@ -44,6 +44,20 @@ from shared import (
 
 router = APIRouter()
 
+
+def _rinci_potongan(r: Dict[str, Any], potongan: float) -> Dict[str, float]:
+    """Potongan rekaman per jenis (klaim / pembelian) untuk akun diskon pelunasan. Kosong = jenis belum diisi atau jumlahnya tidak lagi
+    sama dengan potongan (mis. potongan diubah lewat Excel): layar Finance menolak posting, tidak menebak. Bentuk lama (sebelum
+    15 Des 2026) = satu `jenis_potongan` untuk seluruh potongan."""
+    if not potongan > 0:
+        return {}
+    raw = r.get("potongan_rinci")
+    if not isinstance(raw, dict):
+        jenis = s(r.get("jenis_potongan", ""))
+        return {jenis: potongan} if jenis else {}
+    rinci = {s(k): parse_number_id(v) for k, v in raw.items() if parse_number_id(v) > 0}
+    return rinci if abs(sum(rinci.values()) - potongan) <= 0.01 else {}
+
 @router.get("/payments/finance/data")
 def payments_finance_data(request: Request):
     user = get_current_user(request)
@@ -138,7 +152,7 @@ def payments_finance_data(request: Request):
             "paymentAmount": amount,
             "paymentAmountDisplay": format_idr(amount),
             "potongan": potongan,
-            "jenisPotongan": s(r.get("jenis_potongan", "")),
+            "potonganRinci": _rinci_potongan(r, potongan),
             "catatan": s(r.get("keterangan", "")),
         })
         vendor_acc = s(r.get("accurate_vendor_no", ""))
