@@ -40,7 +40,7 @@ def doc(*rules):
 
 
 # aturan umum: kode B keluar, CR bukan potongan, "28+8" mengisi minimum, voucher keluar tapi hanger tetap, kelipatan L08
-d = sp.umum(doc(rule(kode=("A1", "A1B")),
+d = sp.umum(doc(rule(nama="ANLENE COKLAT", kode=("A1", "A1B")),
                 rule("R2", mn=None, komponen=[("CR", 22.2, "%")], bonus=(8, "PCS"), kutipan="Anlene Sachet | 28+8 | 22.2%"),
                 rule("R3", tipe="voucher", komponen=[("Voucher", 3000, "RP")], bonus=None),
                 rule("R4", tipe="sewa_display", komponen=[("Hanger", 25000, "RP")], bonus=None),
@@ -62,6 +62,18 @@ assert (r3["ketentuan"]["max"], r4["ketentuan"]["max"]) == (2999999, None), (r3[
 d = sp.umum(doc(rule(kode=("A3",), mn=4, tipe="potongan_nominal", komponen=[("Pot harga tambahan", 50000, "RP")], bonus=None),
                 rule("R2", kode=("A3",), mn=12, tipe="potongan_nominal", komponen=[("Pot hanger", 25000, "RP")], bonus=None)), M)
 assert d["item_rules"][0]["ketentuan"]["max"] is None, "benefit turun = dua program berdampingan (hanger Fonterra), bukan strata"
+
+# nama + varian sama di satu surat = kode sama: sebagian dilengkapi bila mayoritas baris lain sepakat, dan tetap ditandai (Priskila MTI)
+d = sp.umum(doc(rule(kode=("A1", "A2")), rule("R2", kode=("A2", "A1")), rule("R3", kode=("A1",))), M)
+r3 = d["item_rules"][2]
+assert set(r3["barang"]["kode_barang"]) == {"A1", "A2"} == set(r3["benefit"]["bonus"]["kode_barang"]), r3
+assert [(f["rule_id"], f["tingkat"]) for f in d["flags"]] == [("R3", "perlu_cek")], d["flags"]
+d = sp.umum(doc(rule(kode=("A1", "A2")), rule("R2", kode=("A1",))), M)
+assert d["item_rules"][1]["barang"]["kode_barang"] == ["A1"] and not d["flags"], "satu lawan satu tidak ditebak, biar penjaga G8 bertanya"
+d = doc(rule(kode=("A1", "A2")), rule("R2", kode=("A1", "A2")), rule("R3", kode=("A1",)), rule("R4", kode=()))
+d["item_rules"][2]["barang"]["variant"] = "Vanilla"
+d = sp.umum(d, M)
+assert [len(r["barang"]["kode_barang"]) for r in d["item_rules"]] == [2, 2, 1, 0], "varian berbeda atau tanpa kode tidak disamakan"
 
 # keterangan Form hanya isi surat: rujukan aturan internal tidak tercetak
 assert sp._isi_surat_saja(["Berlaku kelipatan (L08).", "Hanya baris area Sulawesi yang dicetak sesuai L24; baris lain tidak dibuat rule.", "NO RETURN"]) \

@@ -33,7 +33,8 @@ alat ukur dan laporannya di tmp/ukur_mistral/):
   digital di-OCR (summary_ai.gambar_tertempel), foto berukuran halaman piksel di-render setara A4 (HTTP 413), dan gaya tulis Form
   meniru Summary terakhir yang disetujui dengan angka disamarkan (gaya).
   Hasil: Form Desember 228/228 fakta sama dengan manual; Form Okt satu jalan penuh 8 principal (tanpa Priskila) 923/925, lolos tanpa
-  tanda 1. Priskila belum diukur ulang dengan prompt ini.
+  tanda 1. Priskila satu jalan baru: 779/824 tanpa fakta salah, sesudah _samakan_kode 812/824. Sisa 12: 6 = Deo Body Mist yang memang
+  dikeluarkan pemilik 8 Nov (Form Okt lebih lama dari keputusan itu), 6 = Body Mist 50ml MTI yang ditandai G8. Tanpa tanda: 0.
 """
 import asyncio
 import base64
@@ -403,6 +404,33 @@ def _batas_strata(d):
 STATUS = r"(?:tidak|belum)\s+(?:tersedia|diunggah|dilampirkan|disertakan|dikirim)"
 
 
+def _samakan_kode(d):
+    """Nama barang + varian yang sama dalam satu surat = kode yang sama. Baris yang kodenya hanya sebagian dilengkapi dari baris lain bila
+    daftar yang lengkap dipakai lebih banyak baris (minimal dua); tetap ditandai karena menambah barang. DeepSeek mengisi tabel MTI
+    Priskila hanya dengan FM, padahal Retail/Grosir/SO di surat yang sama FM + HM (39 fakta, 15 Des 2026). 35 Form disetujui: tanpa kecuali."""
+    surat = {pr["program_id"]: pr["no_surat"] for pr in d["programs"]}
+    rapat = lambda t: " ".join(re.findall(r"[a-z0-9]+", (t or "").lower()))
+    grup = {}
+    for r in d["item_rules"]:
+        b = r["barang"]
+        if b["kode_barang"]:  # tanpa kode = memang belum ada di master, bukan terlewat
+            grup.setdefault((surat.get(r["program_id"]), rapat(b["nama_di_surat"]), rapat(b.get("variant")), rapat(b["gramasi"])), []).append(r)
+    for rs in grup.values():
+        n = Counter(frozenset(r["barang"]["kode_barang"]) for r in rs)
+        penuh = max(n, key=lambda s: (n[s], len(s)))
+        contoh = next(r for r in rs if frozenset(r["barang"]["kode_barang"]) == penuh)
+        for r in rs:
+            lama = frozenset(r["barang"]["kode_barang"])
+            if lama < penuh and n[penuh] > max(1, n[lama]):
+                bonus = r["benefit"]["bonus"]
+                if bonus and frozenset(bonus.get("kode_barang") or []) == lama:  # bonus barang yang sama ikut lengkap
+                    bonus["kode_barang"] = list(contoh["barang"]["kode_barang"])
+                r["barang"]["kode_barang"] = list(contoh["barang"]["kode_barang"])
+                r["barang"]["kelompok_barang"] = contoh["barang"]["kelompok_barang"]
+                d["flags"].append(_flag("tidak_konsisten", "perlu_cek", r, f"{len(penuh - lama)} kode ditambahkan supaya sama dengan "
+                                        f"{n[penuh]} baris lain bernama sama di surat ini; pastikan baris ini memang tidak dibatasi"))
+
+
 def _isi_surat_saja(daftar):
     """Form hanya memuat isi surat (pemilik 20 Nov 2026): rujukan aturan internal "(L08)" dan status berkas ("list excel tidak tersedia")
     dibuang, kalimat yang membahas aturan ("dicetak sesuai L24; ...") dibuang utuh. Catatannya tetap ada di flag."""
@@ -416,7 +444,8 @@ def _isi_surat_saja(daftar):
 
 def umum(d, m):
     """L01/L02 kode B/P keluar, L14 luar cakupan (hanger tetap), kolom CR bukan potongan, 'N+M' = beli N gratis M, L08 kelipatan,
-    "Rp per N satuan" = per paket, bonus + diskon % = diskon_persen, satuan bonus sinonim, L09 batas atas strata potongan."""
+    "Rp per N satuan" = per paket, bonus + diskon % = diskon_persen, satuan bonus sinonim, L09 batas atas strata potongan,
+    nama barang sama di satu surat = kode sama."""
     for r in d["item_rules"]:
         for wadah in (r["barang"], r["benefit"]["bonus"] or {}):
             ks = wadah.get("kode_barang") or []
@@ -464,6 +493,7 @@ def umum(d, m):
             b["tipe"] = "diskon_persen"  # Form disetujui Okt-Des 2026: diskon % + bonus selalu diskon_persen (70 dari 70 baris)
         if b["bonus"] and (nama := SINONIM_SATUAN.get(str(b["bonus"].get("satuan") or "").upper())):
             b["bonus"]["satuan"] = nama
+    _samakan_kode(d)
     _batas_strata(d)
     for pr in d["programs"]:
         if "keterangan" in pr:
