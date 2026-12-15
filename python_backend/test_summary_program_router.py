@@ -45,8 +45,8 @@ assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF"), pdf.text[:200
 terima = {}
 
 
-async def palsu(principal, berkas, master, tanggal, dikonfirmasi=frozenset(), client=None):
-    terima.update(principal=principal, berkas=[n for n, _ in berkas], master=master, dikonfirmasi=dikonfirmasi)
+async def palsu(principal, berkas, master, tanggal, dikonfirmasi=frozenset(), client=None, contoh=None):
+    terima.update(contoh=contoh, principal=principal, berkas=[n for n, _ in berkas], master=master, dikonfirmasi=dikonfirmasi)
     return bersih
 
 sp.ekstrak = palsu
@@ -54,6 +54,7 @@ j = c.post("/summary/program/ekstrak", data={"token": "tok", "principal": "UJI",
            files=[("surat", ("a.pdf", b"%PDF-1.4 uji", "application/pdf"))]).json()
 assert j["ok"] and j["pembanding"]["pada"], j
 assert terima["dikonfirmasi"] == frozenset(sp.fakta(bersih)), "Summary yang disetujui jadi ingatan ekstraksi berikutnya"
+assert terima["contoh"]["programs"] == bersih["programs"] and sp.gaya(terima["contoh"]), "Summary yang disetujui jadi contoh gaya tulis"
 assert terima["master"][0]["kelompok_barang"] == "ANLENE", terima["master"]
 assert c.post("/summary/program/ekstrak", data={"token": "lain", "principal": "UJI"},
               files=[("surat", ("a.pdf", b"%PDF-1.4", "application/pdf"))]).status_code == 422, "master milik orang lain / tidak ada"
