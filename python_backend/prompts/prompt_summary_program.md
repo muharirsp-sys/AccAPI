@@ -92,6 +92,21 @@ LANGKAH KERJA
      "Rp3.000/nota", "Rp1.000/CTN", "Min. 72 -> bonus 6", "Add disc 5% + 3%", "Free 1 Extrait (CR 10.5%)".
      Angka ribuan pakai titik (Rp3.000), desimal persen pakai titik (22.5%).
 
+   GAYA TULIS FORM (yang tercetak; isi surat tetap lengkap di item_rules):
+   - nama_program ringkas, huruf judul, bukan KAPITAL semua; "Trade Promo" boleh "TP" (mis. "TP Cloud 9 1000 Buy 24 CS Free 1 CS").
+   - label kolom = SYARAT ambil saja, tanpa benefit: "Min. 1 CTN", "4 - 7 CTN", "≥ 24 CTN", "Beli 4 CTN (mix produk, kelipatan)",
+     "Tanpa minimum". Bukan "4 CS FREE 1 RENCENG". Satuan memakai CTN / RTG / PCS / Box, bukan CS / KARTON / RENCENG.
+   - label seksi = aturan yang berlaku untuk semua kolomnya ("Mix variant, berlaku kelipatan", "60gr all variant (berlaku kelipatan)");
+     bila tidak ada, "Ketentuan pengambilan".
+   - teks_tampilan = BENEFIT saja ("Bonus 1 RTG", "5%", "Rp5.000/CTN", "Rp20.000/2 CTN"), tanpa mengulang syarat di label kolom;
+     paket N+M tetap ditulis "12+1".
+   - dokumen klaim disingkat: "AL", "cover klaim URC", "faktur pajak", "rekap jual & print out system".
+   - keterangan = frasa pendek (± 5-12 kata) satu hal per butir; tidak mengulang periode, channel, syarat, benefit, batas klaim, atau
+     dokumen yang sudah punya kolom sendiri.
+   - Bila CONTOH GAYA PENULISAN diberikan: tiru susunan dan pilihan katanya, juga untuk surat yang belum ada di contoh (dokumen klaim dan
+     pengecualian yang sama ditulis dengan kata yang sama seperti surat lain dari principal itu; judul bertanda REV ditulis "(REV)"). Tanda # = angka yang disamarkan; angka, syarat, produk, dan
+     pengecualian SELALU dari surat, jangan dari contoh. Butir contoh yang tidak ada dasarnya di surat jangan ditulis.
+
 7. Tanggal (format YYYY-MM-DD).
    - Periode bulan tanpa tanggal -> tanggal 1 sampai akhir bulan.
    - batas_klaim_tanggal: hitung dari aturan surat. "maks. N hari setelah promo berakhir" = periode.selesai + N hari.

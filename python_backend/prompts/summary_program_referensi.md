@@ -85,6 +85,8 @@ Cara pakai:
 
 ### GUMINDO (ADNA)
 - "All Variant HET 1000" (L13) = 17011010013000, 17011020013000, 17011030013000, 17011060013000, 17011040010000.
+- Dokumen klaim ditulis: "Surat program TTD Gumindo", "cover letter bernomor klaim", "invoice", "tembusan faktur jual terverifikasi",
+  "rekap jual", "softcopy rekap ke marketingsupport01/02@gumindo.com" (hanya yang disebut surat).
 - Gramasi baru, kode lama (label master belum diganti; nama di Accurate yang dipakai, L22), tulis gramasi sesuai surat:
   - **60gr** = kode 70GR: 17011010070000, 17011020070000, 17011030070000, 17011060070000 (Accurate: "48 PCS X 60GR/70GR").
   - **120gr** = kode 150GR/140GR: 17011010150000, 17011020150000, 17011030150000, 17011060150000, 17011040150000, 17011080140000,
@@ -111,6 +113,7 @@ Cara pakai:
 - Kode Accurate Puratos memuat SKU principal di nama (`"4029255"`): cocokkan lewat SKU surat lebih dulu.
 
 ### URC
+- Dokumen klaim ditulis: "AL", "cover klaim URC", "faktur pajak", "rekap jual & print out system".
 - 029/030 (periode Q3, Jul-Sep 2026) **dikeluarkan** dari Summary Oktober; tanpa surat perpanjangan tidak disetting (L06, pemilik 28 Okt 2026).
 - Kelas harga (L13), tanpa P>/B:
   - Piattos 2000 = 76020010015000, 76020040015000, 76020070050002, 76020010018000, 76020020018000, 76020020018001, 76020040018000,

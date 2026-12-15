@@ -3,7 +3,8 @@
           dari jawaban chat, dan pemeriksa skema JSON untuk json_object.
 Caller: summary_program (OCR + tiga pembaca), summary_mistral.extract (OCR + anotasi per halaman).
 Dependensi: httpx, PyMuPDF, summary_store (cache OCR per halaman).
-Main Functions: nama, model, kunci, post, chat, ocr_teks, teks_digital, tata_letak, ambil_json, gambar, format_json, skema_salah.
+Main Functions: nama, model, kunci, post, chat, ocr_teks, teks_digital, tata_letak, gambar_tertempel,
+                png_halaman, ambil_json, gambar, format_json, skema_salah.
 Side Effects: HTTPS berbayar ke router.ariaseta.com (bawaan) atau api.mistral.ai. Cache OCR di summary_kv "summary-program-v1".
               Tidak me-log isi surat maupun kunci API.
 
@@ -121,6 +122,15 @@ async def post(http, path, payload, coba=4):
         await asyncio.sleep(10 * (i + 1))
 
 
+def png_halaman(pg, dpi, kotak=None):
+    """Halaman -> PNG base64. Foto/pindaian yang menyimpan ukuran halaman dalam piksel (Gumindo 120gr Des: 2080 x 3066 pt) di-render
+    setara A4: 200 dpi apa adanya = PNG 34 MB dan router menolaknya (HTTP 413). Halaman sampai A3 tidak diubah."""
+    sisi = max(pg.rect.width, pg.rect.height)
+    if sisi > 1300:
+        dpi = max(36, round(dpi * 842 / sisi))
+    return base64.b64encode(pg.get_pixmap(dpi=dpi, **({"clip": fitz.Rect(kotak)} if kotak else {})).tobytes("png")).decode()
+
+
 def gambar(png_b64):
     """Bagian pesan gambar: Mistral menerima string data URL, router OpenAI-compatible menuntut {"url": ...}."""
     url = "data:image/png;base64," + png_b64
@@ -171,9 +181,10 @@ def ambil_json(teks):
     return teks
 
 
-async def _ocr_halaman(http, raw, i):
+async def _ocr_halaman(http, raw, i, kotak=None):
+    """kotak = (x0, y0, x1, y1) potongan halaman: gambar kecil yang tertempel di halaman digital, dibaca 300 dpi."""
     with fitz.open(stream=raw, filetype="pdf") as doc:
-        png = base64.b64encode(doc[i].get_pixmap(dpi=OCR_DPI).tobytes("png")).decode()
+        png = png_halaman(doc[i], 300 if kotak else OCR_DPI, kotak)
     isi = [{"role": "user", "content": [{"type": "text", "text": PERINTAH_OCR}, gambar(png)]}]
     alasan = None
     for effort in ("low", "none"):  # low dulu; habis token tanpa jawaban (Gondowangi 14 Des 2026) -> tanpa penalaran
@@ -225,24 +236,45 @@ def teks_digital(pg):
     return TANDA_DIGITAL + tata_letak(pg)
 
 
+def gambar_tertempel(pg):
+    """Gambar di badan halaman digital yang bisa berisi tabel -> [(kotak, baris teks tepat di atasnya)]. Tabel diskon per grade JRM
+    URC 026 adalah gambar 31% x 8% halaman: tidak ada di lapisan teks, jadi hilang dari teks_digital. Logo kop (di 12% teratas) dan
+    tanda tangan/stempel (lebar < 25% halaman) dilewati."""
+    w, h = pg.rect.width, pg.rect.height
+    out = []
+    for g in pg.get_image_info():
+        r = fitz.Rect(g["bbox"]) & pg.rect
+        if r.is_empty or r.y0 < 0.12 * h or r.width < 0.25 * w or r.height < 0.03 * h:
+            continue
+        atas = [(b[3], b[4]) for b in pg.get_text("blocks") if b[6] == 0 and b[3] <= r.y0 + 5 and b[4].strip()]
+        out.append(((r.x0, r.y0, r.x1, r.y1), max(atas)[1].strip().splitlines()[-1][:120] if atas else ""))
+    return out
+
+
 async def ocr_teks(http, raw):
     """Teks per halaman (penyedia router). Halaman PDF digital memakai teks aslinya (tanpa model, angka pasti benar);
     halaman gambar/pindaian lewat OCR chat. Cache OCR PER HALAMAN: halaman yang sudah terbaca tidak dibayar lagi walau
     halaman lain gagal; jalur Summary lama dan Summary Program berbagi cache yang sama."""
     with fitz.open(stream=raw, filetype="pdf") as doc:
         digital = [teks_digital(pg) for pg in doc]
+        tempel = [gambar_tertempel(pg) if t is not None else [] for pg, t in zip(doc, digital)]
     sidik = [model("ocr"), OCR_DPI, hashlib.sha256(PERINTAH_OCR.encode()).hexdigest(), hashlib.sha256(raw).hexdigest()]
     store = JsonStore("summary-program-v1")
 
-    async def satu(i):
-        if digital[i] is not None:
-            return digital[i]
-        k = hashlib.sha256(json.dumps(["ocr-halaman", *sidik, i]).encode()).hexdigest()
+    async def baca(i, kotak=None):
+        k = hashlib.sha256(json.dumps(["ocr-halaman", *sidik, i, *([list(kotak)] if kotak else [])]).encode()).hexdigest()
         if (ada := store.get(k)) is not None:
             return ada
-        teks = await _ocr_halaman(http, raw, i)
+        teks = await _ocr_halaman(http, raw, i, kotak)
         store[k] = teks
         return teks
+
+    async def satu(i):
+        if digital[i] is None:
+            return await baca(i)
+        isi = await asyncio.gather(*(baca(i, kotak) for kotak, _ in tempel[i]))
+        return digital[i] + "".join(f"\n[GAMBAR TERTEMPEL di halaman ini, hasil OCR; letaknya tepat di bawah teks \"{atas}\"]\n{t}\n"
+                                    for (_, atas), t in zip(tempel[i], isi))
     return list(await asyncio.gather(*(satu(i) for i in range(len(digital)))))
 
 

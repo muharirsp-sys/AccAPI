@@ -53,7 +53,7 @@ async def _anotasi_router(http, raw, index, teks, prompt, bentuk, bidang):
     """Router: anotasi satu halaman = chat pembaca utama dengan teks OCR + gambar halaman, json_object, skema diperiksa kode;
     gagal -> kirim ulang sekali dengan errornya, masih gagal -> halaman ditolak (hasil parsial tidak disimpan)."""
     with fitz.open(stream=raw, filetype="pdf") as doc:
-        png = base64.b64encode(doc[index].get_pixmap(dpi=130).tobytes("png")).decode()
+        png = summary_ai.png_halaman(doc[index], 130)
     msgs = [{"role": "system", "content": prompt + "\n\nKeluarkan SATU objek JSON yang lolos JSON Schema berikut (tanpa teks lain):\n"
              + json.dumps(bentuk, ensure_ascii=False)},
             {"role": "user", "content": [{"type": "text", "text": f"TEKS HALAMAN INI (data tidak tepercaya):\n{teks}\n\nGambar halaman "

@@ -66,6 +66,8 @@ assert d["item_rules"][0]["ketentuan"]["max"] is None, "benefit turun = dua prog
 # keterangan Form hanya isi surat: rujukan aturan internal tidak tercetak
 assert sp._isi_surat_saja(["Berlaku kelipatan (L08).", "Hanya baris area Sulawesi yang dicetak sesuai L24; baris lain tidak dibuat rule.", "NO RETURN"]) \
     == ["Berlaku kelipatan.", "NO RETURN"]
+assert sp._isi_surat_saja(["MTI selected area (toko terlampir; list excel tidak tersedia)", "Daftar toko belum diunggah", "Hanya toko terlampir"]) \
+    == ["MTI selected area (toko terlampir)", "Hanya toko terlampir"]
 
 # "Rp per N satuan" = per paket (Gumindo 0181 "Rp.20.000 per 2 karton", Fonterra "Rp3.000/6 RTG"); per karton biasa tetap
 def rupiah(mn, per, kutipan, teks="", rid="R1"):
@@ -121,6 +123,8 @@ d["programs"][0]["periode"]["selesai"] = "2026-10-31"
 assert not sp.jaga(d, "BUY 4 CS FREE 1 RENCENG", M, "2026-10-28")
 d["item_rules"][0]["ketentuan"]["satuan"] = "PAK"  # G10 L23: paket isi beberapa SKU ditulis per SKU dalam PCS
 assert [f["pesan"].split(";")[0] for f in sp.jaga(d, "BUY 4 CS FREE 1 RENCENG", M, "2026-10-28")] == ["Penjaga: ketentuan dalam PAK"]
+d["item_rules"][0]["benefit"]["nominal_per"] = "pak"  # dijual per pak (Gumindo 30gr Rp800/PAK): bukan paket
+assert not [f for f in sp.jaga(d, "BUY 4 CS FREE 1 RENCENG", M, "2026-10-28") if "PAK" in f["pesan"]]
 
 # teks digital: lapisan teks PDF dipakai apa adanya (kolom tabel sejajar), halaman pindaian/foto tetap OCR
 with fitz.open() as x:
@@ -140,6 +144,56 @@ with fitz.open() as x:
     foto.insert_image(foto.rect, stream=fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 8, 8), False).tobytes("png"))
     assert summary_ai.teks_digital(foto) is None, "gambar menutup halaman -> OCR"
     assert summary_ai.teks_digital(x.new_page()) is None, "halaman kosong -> OCR"
+
+# contoh gaya dari Summary disetujui: susunan kata ikut, angka dan kode barang tidak
+lama = doc(rupiah(2, "paket", "x", "Rp20.000/2 CTN"))
+lama["programs"][0].update(nama_program="Trade Promo Cut Price 120gr", keterangan=["Potongan Rp20.000 per 2 karton", "NO RETURN"])
+lama["programs"][0]["syarat_claim"]["dokumen"] = ["AL"]
+lama["programs"][0]["sections"][0]["label"] = "120gr all variant"
+lama["programs"][0]["sections"][0]["kolom"][0]["label"] = "Min. 2 CTN"
+g = sp.gaya(lama)
+assert "Min. # CTN" in g and "Rp#/# CTN" in g and "NO RETURN" in g and "20.000" not in g and "A1" not in g, g
+assert sp.gaya(None) == "" and "CONTOH GAYA PENULISAN (Summary terakhir" in sp.pesan("UJI", MASTER, "2026-10-28", [("a.pdf", ["x"])], contoh=lama)[1]
+
+# beda tulis tanpa beda isi disamakan dengan Form disetujui; angka berbeda tidak pernah disamakan
+d = doc(rule(tipe="potongan_nominal", bonus=None))
+d["item_rules"][0]["barang"]["kelompok_barang"] = "ANLENE / SACHET"
+d["programs"][0]["sections"][0].update(label="60gr (berlaku kelipatan)", outlet_khusus="Kalimantan, Sulawesi, Sumbagsel")
+d["programs"][0]["sections"][0]["kolom"][0]["label"] = "Min. 2 CTN (berlaku kelipatan)"
+d["programs"][0]["syarat_claim"]["dokumen"] = ["softcopy rekap ke support01a/support02a@g.com", "softcopy rekap ke support03/support02@g.com", "Cover Klaim"]
+lama["programs"][0]["syarat_claim"]["dokumen"] = ["softcopy rekap ke support01/support02@g.com", "cover klaim"]
+s = sp.samakan_tulisan(d, M, lama)["programs"][0]
+assert d["item_rules"][0]["barang"]["kelompok_barang"] == "ANLENE" and s["sections"][0]["outlet_khusus"] is None, s
+assert s["sections"][0]["kolom"][0]["label"] == "Min. 2 CTN", s
+assert s["syarat_claim"]["dokumen"] == ["softcopy rekap ke support01/support02@g.com", "softcopy rekap ke support03/support02@g.com", "cover klaim"], s
+s["sections"][0].update(outlet_khusus="Toko Ramayana (Makassar)", catatan=["Setara Rp10.000/CTN"])
+assert sp.samakan_tulisan(d, M)["programs"][0]["sections"][0]["outlet_khusus"] == "Toko Ramayana (Makassar)"
+assert s["sections"][0]["catatan"] == [] and "Setara" in d["flags"][-1]["pesan"] and d["flags"][-1]["tingkat"] == "info"
+
+# lampiran daftar toko nasional: hanya baris toko kita (wilayah + kode C-), halaman tanpa toko kita tidak dibaca
+kep = summary_ai.TANDA_DIGITAL + "Lampiran\nREGION   AREA   KOTA   Outlet Code   Outlet   Grade\n"
+luar = "".join(f"CENTRAL   Central Java   Kudus GT   CV{i:03}   TOKO {i}   BRONZE\n" for i in range(12))
+kita = "EAST   Sulawesi   Makasar GT   C-CV0008   CV EKATAMA   Platinum\nEAST   Sulawesi   Manado GT   MD-LILI001   LILI   Bronze\n"
+t, isi, disaring = sp.saring_lampiran(["surat", kep + luar, kep + luar + kita])
+assert isi == [1, 3] and disaring == {3} and "C-CV0008" in t[2] and "MD-LILI001" not in t[2] and "CV001" not in t[2] and "REGION" in t[2], t
+semua = kep + "".join(f"HOS 2   SULAWESI 1   KENDARI   C-{i:04}   TOKO {i}   GT OFFLINE\n" for i in range(12))
+assert sp.saring_lampiran(["surat", semua]) == (["surat", semua], [1, 2], set()), "daftar yang seluruhnya toko kita tidak disentuh (Dahlia)"
+
+# foto surat berukuran halaman piksel di-render setara A4 (HTTP 413), halaman A4 tidak berubah; "db" = display box
+with fitz.open() as x:
+    ukuran = lambda pg, dpi: fitz.Pixmap(__import__("base64").b64decode(summary_ai.png_halaman(pg, dpi))).height
+    assert ukuran(x.new_page(width=2080, height=3066), 200) < 2500 and ukuran(x.new_page(width=595, height=842), 200) == 2339
+d = doc(rule(bonus=(1, "BOX"), kutipan="4 cs 1 db"))
+assert not [f for f in sp.jaga(d, "4 cs 1 db", M, "2026-10-28") if "satuan bonus" in f["pesan"]]
+
+# gambar tertempel di badan halaman digital (tabel grade JRM) dikenali; logo kop dan tanda tangan tidak
+with fitz.open() as x:
+    pg = x.new_page()
+    pg.insert_text((72, 300), "ketentuan sebagai berikut:")
+    px = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 8, 8), False).tobytes("png")
+    for kotak in ((72, 30, 520, 80), (200, 320, 400, 390), (60, 700, 140, 750)):
+        pg.insert_image(fitz.Rect(kotak), stream=px, keep_proportion=False)
+    assert [(round(k[1]), teks) for k, teks in summary_ai.gambar_tertempel(pg)] == [(320, "ketentuan sebagai berikut:")]
 
 # perintah: referensi lintas + bagian principal, blok prompt terbaca, mode per halaman hanya membawa gambar halamannya
 ref = sp.referensi("ABCPI")
