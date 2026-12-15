@@ -271,11 +271,12 @@ export const ruteBankPanin = (paymentMethod: string | undefined) => /panin/i.tes
 
 /** potonganRinci = potongan per jenis (kunci AKUN_POTONGAN), berjumlah `potongan`. */
 export type FakturBayar = { invoiceNo: string; paymentAmount: number; potongan?: number; potonganRinci?: Record<string, number>; catatan?: string };
-export type FakturAccurate = { number: string; sisa: number; vendorNo: string };
+/** branchId 0 = cabang tidak terbaca. */
+export type FakturAccurate = { number: string; sisa: number; vendorNo: string; branchId: number; branchName: string };
 export type BarisRencana = { invoiceNo: string; sisa: number; bayar: number; potongan: number; rincian: Array<{ no: string; nama: string; jumlah: number }>; pembulatan: number };
 export type DetailPelunasan = { invoiceNo: string; paymentAmount: number; detailDiscount?: Array<{ accountNo: string; amount: number; discountNotes: string }> };
 export type Rencana =
-    | { ok: true; vendorNo: string; chequeAmount: number; detailInvoice: DetailPelunasan[]; baris: BarisRencana[]; jejak: string }
+    | { ok: true; vendorNo: string; branchId: number; branchName: string; chequeAmount: number; detailInvoice: DetailPelunasan[]; baris: BarisRencana[]; jejak: string }
     | { ok: false; alasan: string };
 
 const sen = (x: number) => Math.round(x * 100) / 100;
@@ -297,7 +298,8 @@ function rinciAkun(potongan: number, rinci: Record<string, number> | undefined):
 /**
  * Rencana pelunasan satu pengajuan dari SISA TAGIHAN Accurate yang dibaca langsung: tiap faktur dilunasi penuh = bayar (transfer) +
  * potongan pengajuan (satu baris diskon per jenis) + selisih pembulatan (≤ BATAS_PEMBULATAN, akun 600136). Ditolak (tidak ada yang dikirim):
- * faktur tidak ada / sudah lunas di Accurate, pemasok faktur berbeda-beda, jenis potongan belum diisi, bayar + potongan melebihi sisa
+ * faktur tidak ada / sudah lunas di Accurate, pemasok atau CABANG faktur berbeda-beda (Accurate mewajibkan cabang; 100/100 pelunasan
+ * terakhir bercabang sama dengan fakturnya, 15 Des 2026), jenis potongan belum diisi, bayar + potongan melebihi sisa
  * (lebih dari 1 sen), atau sisa belum terjelaskan > BATAS_PEMBULATAN. Lebih bayar ≤ 1 sen = bayar disesuaikan ke sisa.
  */
 export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate[]): Rencana {
@@ -306,6 +308,7 @@ export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate
     const baris: BarisRencana[] = [];
     const detailInvoice: DetailPelunasan[] = [];
     const vendor = new Set<string>();
+    const cabang = new Map<number, string>();
     let cek = 0;
     const dilihat = new Set<string>();
     for (const f of faktur) {
@@ -316,6 +319,8 @@ export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate
         const acc = peta.get(no.toUpperCase());
         if (!acc) return { ok: false, alasan: `Faktur ${no} tidak ditemukan di Accurate.` };
         vendor.add(acc.vendorNo);
+        if (!(acc.branchId > 0)) return { ok: false, alasan: `Cabang faktur ${no} di Accurate tidak terbaca.` };
+        cabang.set(acc.branchId, acc.branchName);
         if (!(acc.sisa > 0.5)) return { ok: false, alasan: `Faktur ${no} sudah lunas di Accurate; tidak ada yang perlu dibayar.` };
         let bayar = sen(Number(f.paymentAmount) || 0);
         const potongan = sen(Number(f.potongan) || 0);
@@ -337,7 +342,9 @@ export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate
         cek += bayar;
     }
     if (vendor.size !== 1) return { ok: false, alasan: `Faktur pengajuan ini milik ${vendor.size} pemasok Accurate berbeda (${[...vendor].join(", ")}); satu pelunasan hanya untuk satu pemasok.` };
+    if (cabang.size !== 1) return { ok: false, alasan: `Faktur pengajuan ini milik ${cabang.size} cabang Accurate berbeda (${[...cabang.values()].join(", ")}); satu pelunasan hanya untuk satu cabang. Kembalikan ke Pembayaran (Ajukan Ulang) lalu pisahkan per cabang.` };
     const vendorNo = [...vendor][0];
+    const [branchId, branchName] = [...cabang][0];
     const chequeAmount = sen(cek);
-    return { ok: true, vendorNo, chequeAmount, detailInvoice, baris, jejak: JSON.stringify({ vendorNo, chequeAmount, detailInvoice }) };
+    return { ok: true, vendorNo, branchId, branchName, chequeAmount, detailInvoice, baris, jejak: JSON.stringify({ vendorNo, branchId, chequeAmount, detailInvoice }) };
 }

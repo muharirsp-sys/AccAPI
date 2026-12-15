@@ -33,6 +33,8 @@ export type Classified = { state: "posted" | "rejected" | "unknown" | "not_sent"
 export type PurchasePaymentItem = {
     bankNo: string;
     vendorNo: string;
+    /** Cabang Faktur Pembelian: Accurate menolak tulis tanpa cabang bila pengguna punya akses ke lebih dari satu cabang. */
+    branchId: number;
     chequeAmount: number;
     transDate: string;
     chequeDate: string;
@@ -55,6 +57,7 @@ export function normalizePurchasePaymentPayload(payload: unknown): { item: Purch
     if (!Array.isArray(payload) || payload.length !== 1) return { error: "payload wajib array berisi tepat 1 purchase-payment" };
     const p = (payload[0] ?? {}) as Record<string, unknown>;
     if (!isText(p.bankNo) || !isText(p.vendorNo)) return { error: "bankNo dan vendorNo wajib teks" };
+    if (!isPositive(p.branchId) || !Number.isInteger(p.branchId)) return { error: "branchId (cabang faktur) wajib ada; muat ulang halaman Finance" };
     if (!isPositive(p.chequeAmount)) return { error: "chequeAmount wajib angka > 0" };
     if (typeof p.transDate !== "string" || !DMY.test(p.transDate) || typeof p.chequeDate !== "string" || !DMY.test(p.chequeDate)) {
         return { error: "transDate/chequeDate wajib dd/mm/yyyy" };
@@ -98,6 +101,7 @@ export function normalizePurchasePaymentPayload(payload: unknown): { item: Purch
         item: {
             bankNo: (p.bankNo as string).trim(),
             vendorNo: (p.vendorNo as string).trim(),
+            branchId: p.branchId as number,
             chequeAmount: p.chequeAmount as number,
             transDate: p.transDate,
             chequeDate: p.chequeDate,
@@ -110,17 +114,18 @@ export function normalizePurchasePaymentPayload(payload: unknown): { item: Purch
 
 /**
  * Tahap 3 (tinjauan): kiriman dibandingkan dengan SISA TAGIHAN yang dibaca server sendiri dari Accurate (bukan angka peramban):
- * tiap faktur ada, milik pemasok kiriman, paymentAmount (yang dilunasi) ≤ sisa, dan selisih pembulatan ≤ BATAS_PEMBULATAN.
+ * tiap faktur ada, milik pemasok dan cabang kiriman, paymentAmount (yang dilunasi) ≤ sisa, dan selisih pembulatan ≤ BATAS_PEMBULATAN.
  * undefined = sah. ponytail: potongan 110507/710005 dibatasi peramban (rencana = potongan pengajuan) dan oleh paymentAmount ≤ sisa;
  * pencocokan dengan potongan pengajuan di server menunggu jalur Next → FastAPI untuk data pengajuan.
  */
-export function periksaTerhadapSisa(item: PurchasePaymentItem, faktur: Array<{ number: string; sisa: number; vendorNo: string }>): string | undefined {
+export function periksaTerhadapSisa(item: PurchasePaymentItem, faktur: Array<{ number: string; sisa: number; vendorNo: string; branchId: number }>): string | undefined {
     const peta = new Map(faktur.map((f) => [f.number.trim().toUpperCase(), f]));
     for (const d of item.detailInvoice) {
         const no = d.invoiceNo.trim();
         const f = peta.get(no.toUpperCase());
         if (!f) return `Faktur ${no} tidak ditemukan di Accurate`;
         if (f.vendorNo !== item.vendorNo) return `Faktur ${no} milik pemasok ${f.vendorNo || "(tak terbaca)"}, bukan ${item.vendorNo}`;
+        if (f.branchId !== item.branchId) return `Faktur ${no} milik cabang ID ${f.branchId || "(tak terbaca)"}, bukan ${item.branchId}`;
         if (!(f.sisa > 0.5)) return `Faktur ${no} sudah lunas di Accurate`;
         if (d.paymentAmount > f.sisa + 0.01) return `Pelunasan ${no} (${d.paymentAmount}) melebihi sisa tagihan di Accurate (${f.sisa})`;
         const bulat = (d.detailDiscount ?? []).filter((x) => x.accountNo === AKUN_PEMBULATAN.no).reduce((a, x) => a + x.amount, 0);

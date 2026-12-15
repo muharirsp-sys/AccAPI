@@ -185,7 +185,7 @@ async function siapkan(target: Page | BrowserContext, opsi: Opsi = {}) {
                 const di = row?.detail_invoices.find((x) => x.invoiceNo === n) as (Baris["detail_invoices"][number] & { potongan?: number }) | undefined;
                 if (!row || !di) return [];
                 const vendorNo = String(row.vendor_accurate || (row.mapping as { vendorNo?: string } | undefined)?.vendorNo || "");
-                return [{ id: 1, number: n, primeOwing: m.sisa[n] ?? di.paymentAmount + Number(di.potongan || 0), vendor: { vendorNo } }];
+                return [{ id: 1, number: n, primeOwing: m.sisa[n] ?? di.paymentAmount + Number(di.potongan || 0), vendor: { vendorNo }, branch: { id: 850, name: "CABANG A" } }];
             });
             return jawab(r, { status: 200, body: { s: true, d, sp: { pageCount: 1 } } });
         }
@@ -260,7 +260,7 @@ test("Default → Transfer & posting: dialog menyebut isi kiriman, urutan 5 lang
     expect(m.command).toHaveLength(1);
     expect(m.command[0].clientRef).toBe("DRAFT-0418|-|PRINCIPLE A|LPB");
     expect(m.command[0].expectedDatabaseId).toBe("DB-1"); // database yang tampil di dialog (A-1)
-    expect(m.command[0].payload[0]).toMatchObject({ bankNo: "1102-03", vendorNo: "V-0012", chequeAmount: 48_200_000, paymentMethod: "BANK_TRANSFER",
+    expect(m.command[0].payload[0]).toMatchObject({ bankNo: "1102-03", vendorNo: "V-0012", branchId: 850, chequeAmount: 48_200_000, paymentMethod: "BANK_TRANSFER",
         transDate: HARI_INI.split("-").reverse().join("/"), detailInvoice: FAKTUR_A.map(([invoiceNo, paymentAmount]) => ({ invoiceNo, paymentAmount })) });
     expect(String(m.command[0].payload[0].description)).toContain("Bukti: proof_20261010_pf-1.pdf");
     expect(m.update[0]).toMatchObject({ status_pembayaran: "Sudah Transfer", accurate_post_status: "posted", accurate_purchase_payment_number: "PP/2610/0031", proof_id: "pf-1", date: HARI_INI });
@@ -802,6 +802,7 @@ test("Tahap 3: rencana pelunasan — pemasok dari Accurate, rekening Panin bawaa
     await detail.getByRole("button", { name: "Transfer & posting…" }).click();
     const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
     await expect(dlg).toContainText("2 faktur lunas penuh · potongan Rp 1.000.000 · selisih pembulatan Rp 500 (600136)", NAV);
+    await expect(dlg).toContainText("CABANG A");
     const per = dlg.getByRole("list", { name: "Potongan per faktur" });
     await expect(per).toContainText("LPB/2612/PA0001 · sisa Rp 10.000.000 = bayar Rp 9.000.000 + Piutang Claim Principal Rp 700.000 (110507) + Potongan Pembelian Rp 300.000 (710005)");
     await expect(per).toContainText("LPB/2612/PA0002 · sisa Rp 5.000.000 = bayar Rp 4.999.500 + pembulatan Rp 500 (600136)");
@@ -810,7 +811,7 @@ test("Tahap 3: rencana pelunasan — pemasok dari Accurate, rekening Panin bawaa
     await expect(page.locator("main").getByRole("status").filter({ hasText: "Terposting PP/2610/0031" })).toBeVisible(NAV);
     expect(m.command).toHaveLength(1);
     const kirim = m.command[0].payload[0];
-    expect(kirim).toMatchObject({ bankNo: "110109", vendorNo: "V-0012", chequeAmount: 13_999_500, detailInvoice: [
+    expect(kirim).toMatchObject({ bankNo: "110109", vendorNo: "V-0012", branchId: 850, chequeAmount: 13_999_500, detailInvoice: [
         { invoiceNo: "LPB/2612/PA0001", paymentAmount: 10_000_000, detailDiscount: [
             { accountNo: "110507", amount: 700_000, discountNotes: "Piutang Claim Principal: Klaim display Nov" }, { accountNo: "710005", amount: 300_000, discountNotes: "Potongan Pembelian: Klaim display Nov" }] },
         { invoiceNo: "LPB/2612/PA0002", paymentAmount: 5_000_000, detailDiscount: [{ accountNo: "600136", amount: 500, discountNotes: "Selisih Pembulatan" }] },

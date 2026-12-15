@@ -641,8 +641,8 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
      -> /payments/finance/data — data finance approval; tahap 3 (owner 10 Des 2026): detail_invoices.invoiceNo = Faktur Pembelian
         Accurate (No. LPB) + invoicePrincipal, potongan, potonganRinci {klaim, pembelian} (boleh keduanya; jumlahnya = potongan, wajib di cart/submit `potongan_rinci` bila LPB berpotongan),
         catatan; vendor_accurate = pemasok faktur (sinkron) -> Finance "Transfer & posting": posting.ts bacaRencana (GET
-        purchase-invoice/list.do sisa + pemasok) -> lib/finance-ui rencanaPelunasan (lunas penuh: paymentAmount = sisa, detailDiscount
-        110507/710005 potongan + 600136 pembulatan ≤ Rp 1.000, cek = Σ transfer) -> /api/finance/purchase-payment (allowlist akun
+        purchase-invoice/list.do sisa + pemasok + cabang) -> lib/finance-ui rencanaPelunasan (lunas penuh: paymentAmount = sisa, detailDiscount
+        110507/710005 potongan + 600136 pembulatan ≤ Rp 1.000, cek = Σ transfer, branchId = cabang faktur) -> /api/finance/purchase-payment (allowlist akun
         diskon + cek konsisten) -> purchase-payment/bulk-save.do; rekening bawaan rute Panin = rekening "Panin" di master
      -> /payments/finance/proof — upload bukti transfer
      -> /validator/upload — upload data penjualan/channel

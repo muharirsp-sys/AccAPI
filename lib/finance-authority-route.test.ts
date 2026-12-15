@@ -54,7 +54,7 @@ const financeAllBut = (except: string) => ["finance.view", "finance.update", "fi
     "finance.post_accurate", "finance.upload_proof", "finance.transfer",
     "finance.override_duplicate", "finance.repost_payment", "api_wrapper.view", "api_wrapper.execute", "pelunasan.kirim"].filter((k) => k !== except);
 
-const PP_PAYLOAD = [{ bankNo: "1101", vendorNo: "V-01", chequeAmount: 1000, transDate: "29/09/2026", chequeDate: "29/09/2026",
+const PP_PAYLOAD = [{ bankNo: "1101", vendorNo: "V-01", branchId: 850, chequeAmount: 1000, transDate: "29/09/2026", chequeDate: "29/09/2026",
     paymentMethod: "BANK_TRANSFER", description: "SPPD: 001", detailInvoice: [{ invoiceNo: "INV-1", paymentAmount: 1000 }] }];
 
 test("tinjauan S6-0a: POST /api/finance/purchase-payment tanpa finance.update -> 403 sebelum sesi/DB/jaringan", async () => {

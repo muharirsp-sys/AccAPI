@@ -60,7 +60,7 @@ async function kirim(keys: string[], dbId: string, body: Record<string, unknown>
             baca += 1;
             if (opsi.bacaGagal) return new Response("galat", { status: 500 });
             const sisa = opsi.sisa ?? { "LPB-A/0918": 1000 };
-            const d = Object.entries(sisa).map(([number, primeOwing]) => ({ number, primeOwing, vendor: { vendorNo: "V-0012" } }));
+            const d = Object.entries(sisa).map(([number, primeOwing]) => ({ number, primeOwing, vendor: { vendorNo: "V-0012" }, branch: { id: 850, name: "CABANG A" } }));
             return new Response(JSON.stringify({ s: true, d }), { status: 200, headers: { "content-type": "application/json" } });
         }
         jaringan += 1;
@@ -81,7 +81,7 @@ async function kirim(keys: string[], dbId: string, body: Record<string, unknown>
     }
 }
 
-const PAYLOAD = [{ bankNo: "1102-03", vendorNo: "V-0012", chequeAmount: 1000, transDate: "10/10/2026", chequeDate: "10/10/2026",
+const PAYLOAD = [{ bankNo: "1102-03", vendorNo: "V-0012", branchId: 850, chequeAmount: 1000, transDate: "10/10/2026", chequeDate: "10/10/2026",
     paymentMethod: "BANK_TRANSFER", description: "SPPD: 031", detailInvoice: [{ invoiceNo: "LPB-A/0918", paymentAmount: 1000 }] }];
 const BODY = { clientRef: "DRAFT-0418|-|PRINCIPLE A|LPB", payload: PAYLOAD };
 /** Kunci SELURUH alur posting (S7-1c, tinjauan A #2): bukti + Accurate + catatan ledger sesudahnya. */
@@ -119,6 +119,14 @@ test("A-1: database sesi saat POST berbeda dari yang dilihat Finance -> 409 data
     assert.match(String(r.body.error), /database Accurate berganti/i);
     assert.match(String(r.body.error), /tidak ada yang dikirim/i);
     assert.equal(r.klaim, 0, "tidak boleh sampai klaim attempt");
+});
+
+test("cabang (kejadian 15 Des 2026): tanpa branchId / beda dengan cabang faktur di Accurate -> 400 claimed:false, tanpa klaim, tanpa kiriman", async () => {
+    for (const [branchId, pola] of [[undefined, /branchId/], [350, /milik cabang ID 850, bukan 350/]] as const) {
+        const r = await kirim(ALUR, "1001", { ...BODY, payload: [{ ...PAYLOAD[0], branchId }], expectedDatabaseId: "1001" });
+        assert.deepEqual([r.status, r.klaim, r.jaringan, r.body.claimed], [400, 0, 0, false], String(branchId));
+        assert.match(String(r.body.error), pola);
+    }
 });
 
 test("A-1: kontrol positif — database sama (angka vs teks) lolos ke klaim attempt", async () => {

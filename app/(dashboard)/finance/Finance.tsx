@@ -663,6 +663,7 @@ function DialogPosting(p: {
                 ["Database", namaDb],
                 ["Pemasok", `${p.tujuan.vendorNo || KOSONG} · ${p.tujuan.vendorName || ""}`],
                 ["Rekening bank", `${p.tujuan.bankNo || KOSONG} · ${p.tujuan.bankName || ""}`],
+                ...(ok ? [["Cabang", ok.branchName || `ID ${ok.branchId}`] as [string, ReactNode]] : []),
                 ["Faktur dibayar", `${faktur.length} · ${faktur.slice(0, 4).join(", ")}${faktur.length > 4 ? ` dan ${faktur.length - 4} lain` : ""}`],
                 ["Nilai", <b key="n" className="fi-tnum">{rupiah(r.total_nilai)}</b>],
                 ...(catatHasil ? [] : [["Pelunasan di Accurate", ok
