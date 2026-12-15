@@ -96,6 +96,12 @@ Cara pakai:
 ### MSM
 - Amago "TPR x% + Add disc y%" = **bertingkat**; beban TPR principal (pemilik 28 Okt 2026). Porsi add disc distributor masuk rantai (L04).
 
+### PRIMARASA (COLLINS)
+- Program Collins berlaku **hanya** untuk kode **P>** (berakhiran P); kode Collins biasa **tidak** ikut (pemilik 20 Nov 2026: budget principal
+  hanya untuk item P>). Ini pengecualian L02.
+- Beban **distributor**, tanpa klaim: discount sudah diberikan principal di awal (pemilik 20 Nov 2026).
+- "Dip Glaze" tidak termasuk Choco Crunchy dan Choco Filling; itu produk lain di nama Accurate.
+
 ### PRISKILA
 - Casablanca Deo Body Spray 150ml = **hanya** kelompok `P DEO B.SPRAY` (FM Purple Glaze, Twinkle Blue; HM Blue Air, Brown Legend,
   Infinity Black, Red Hyped). `P DEO B. MIST` (Pink Crush, White Cloud) **bukan** bagian program: Priskila tidak punya program

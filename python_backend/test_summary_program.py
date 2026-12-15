@@ -51,6 +51,13 @@ assert r2["ketentuan"]["min"] == 28 and r2["benefit"]["komponen"] == [] and r2["
 assert [r["rule_id"] for r in d["item_rules"]] == ["R1", "R2", "R4", "R5"] and d["flags"][-1]["jenis"] == "di_luar_cakupan", d["flags"]
 assert [x["nama"] for x in d["item_rules"][3]["benefit"]["komponen"]] == ["Disc"], "CR bernama panjang (Gemini) juga bukan potongan"
 
+# kode P> keluar (L02 URC), kecuali Primarasa/Collins yang programnya justru hanya kode P> (pemilik 20 Nov 2026)
+MP = sp.indeks_master(MASTER + [{"kode_barang": "C1P", "nama_barang": "P> COLLINS DIP GLAZE 1KG", "kelompok_barang": "P> COLLINS", "variant": "", "gramasi": "1KG"}])
+for principal, isi in (("PRIMARASA", ["C1P"]), ("URC", [])):
+    d = doc(rule(kode=("C1P", "A1B"), tipe="diskon_persen", komponen=[("Disc", 6, "%")], bonus=None)) | {"principal": principal}
+    assert sp.umum(d, MP)["item_rules"][0]["barang"]["kode_barang"] == isi, principal
+assert "### PRIMARASA" in sp.referensi("PRIMARASA") and "HANYA" in sp.referensi("PRIMARASA").upper()
+
 # bonus + diskon % = diskon_persen, satuan bonus CS -> CTN, L09 batas atas hanya strata potongan murni (strata bonus dibiarkan)
 d = sp.umum(doc(rule(komponen=[("Add disc", 2, "%")], bonus=(1, "CS")), rule("R2", mn=12, komponen=[("Add disc", 3, "%")]),
                 rule("R3", kode=("A3",), mn=800000, tipe="diskon_persen", komponen=[("Disc", 2.5, "%")], bonus=None),
@@ -178,18 +185,64 @@ s = sp.samakan_tulisan(d, M, lama)["programs"][0]
 assert d["item_rules"][0]["barang"]["kelompok_barang"] == "ANLENE" and s["sections"][0]["outlet_khusus"] is None, s
 assert s["sections"][0]["kolom"][0]["label"] == "Min. 2 CTN", s
 assert s["syarat_claim"]["dokumen"] == ["softcopy rekap ke support01/support02@g.com", "softcopy rekap ke support03/support02@g.com", "cover klaim"], s
-s["sections"][0].update(outlet_khusus="Toko Ramayana (Makassar)", catatan=["Setara Rp10.000/CTN"])
-assert sp.samakan_tulisan(d, M)["programs"][0]["sections"][0]["outlet_khusus"] == "Toko Ramayana (Makassar)"
-assert s["sections"][0]["catatan"] == [] and "Setara" in d["flags"][-1]["pesan"] and d["flags"][-1]["tingkat"] == "info"
+assert [f["tingkat"] for f in d["flags"] if "a@" in f["pesan"]] == ["info"], "salah baca '@' -> 'a@' dibetulkan dan dilaporkan"
+assert [f for f in d["flags"] if f["tingkat"] == "perlu_cek" and "support03@g.com" in f["pesan"] and "support01a" not in f["pesan"]], "email lain dari Summary lalu: ditanya, tidak diganti"
+
+assert sp._email(["ke marketing01/02@g.com dan a.b@h.co.id."]) == {"marketing01@g.com", "marketing02@g.com", "a.b@h.co.id"}
+
+# tidak ada isi surat yang diganti/dibuang diam-diam (pemeriksa independen, 15 Des 2026)
+def samakan(dokumen=(), lalu=(), outlet=None, catatan=(), *rules):
+    x, c = doc(*(rules or [rule(tipe="potongan_nominal", bonus=None)])), copy.deepcopy(lama)
+    x["programs"][0]["syarat_claim"]["dokumen"], c["programs"][0]["syarat_claim"]["dokumen"] = list(dokumen), list(lalu)
+    x["programs"][0]["sections"][0].update(label="Strata", outlet_khusus=outlet, catatan=list(catatan))
+    x["programs"][0]["sections"][0]["kolom"][0]["label"] = "Min. 4 CTN"
+    x = sp.samakan_tulisan(sp.umum(x, M), M, c)
+    return x["programs"][0]["syarat_claim"]["dokumen"], x["programs"][0]["sections"][0], x["flags"]
+dok, _, fl = samakan(["Kirim klaim ke claim.gt@priskila.com", "Rekap klaim hardcopy"], ["Kirim klaim ke claim.mt@priskila.com", "Rekap klaim softcopy"])
+assert dok == ["Kirim klaim ke claim.gt@priskila.com", "Rekap klaim hardcopy"] and [f["tingkat"] for f in fl] == ["perlu_cek"], (dok, fl)
+assert samakan(["SKP lengkap signed Toko & Pihak URC"], ["SKP lengkap dengan signed Toko & Pihak URC"])[0] == ["SKP lengkap dengan signed Toko & Pihak URC"]
+for ok in ("Makassar - Alfamidi", "Area Makassar khusus Hypermart", "Kendari", "Toko Ramayana (Makassar)", "Sulawesi (MTI kelas A)"):
+    assert samakan(outlet=ok)[1]["outlet_khusus"] == ok, ok
+assert [samakan(outlet=x)[1]["outlet_khusus"] for x in ("Sulawesi", "Area Sulawesi", "Kalimantan, Sulawesi, Sumbagsel")] == [None] * 3
+_, s, fl = samakan(catatan=["C-TOP005 min. 36 PCS", "Berlaku kelipatan", "Min. 4 CTN"])
+assert s["catatan"] == ["C-TOP005 min. 36 PCS", "Berlaku kelipatan"], "syarat yang belum tertulis di tempat lain tetap tercetak"
+assert [f["tingkat"] for f in fl] == ["info"] and "Min. 4 CTN" in fl[0]["pesan"], fl
+assert samakan((), (), None, ["Berlaku kelipatan"], rule())[1]["catatan"] == [], "paket sudah berkelipatan: catatan hanya mengulang"
+tetap = ["Klaim yang belum dikirim melewati tenggat tidak akan dibayar", "Barang tidak tersedia di toko tidak diganti", "Berlaku untuk produk L10 dan L12",
+         "Promo berlaku; stok tidak tersedia tidak dikompensasi", "Maks. 2 bulan (klaim belum dikirim hangus)", "Daftar toko yang tidak dilampirkan akan ditolak"]
+assert sp._isi_surat_saja(tetap) == tetap, sp._isi_surat_saja(tetap)
+buang = []
+assert sp._isi_surat_saja(["Daftar toko belum dilampirkan pada file surat", "Strata per faktur (SELESAI L20/L08)."], buang) == ["Strata per faktur."]
+assert buang == ["Daftar toko belum dilampirkan pada file surat"], "status berkas yang tidak dicetak dilaporkan"
+buang = []
+asli = ["Kode B / BND tidak ikut program.", "Strata 2 - 24 CTN dan 25 - 100 CTN digabung karena benefit sama", "Termasuk stock kemasan banded alokasi Gondowangi (barcode sama)"]
+assert sp._isi_surat_saja(asli, buang) == asli[2:] and buang == asli[:2], "cara mengisi Form dilaporkan, syarat surat tetap"
+def strata(a, b):
+    x = [rule(r, kode=("A3",), mn=mn, tipe="diskon_persen", komponen=[("Disc", v, "%")], bonus=None) for r, mn, v in (("R1", 5, 2), ("R2", 10, 3))]
+    for r, tipe in zip(x, (a, b)):
+        r["segmen"] = {"channel": "GT", "tipe_outlet": tipe, "kode_outlet": []}
+    return [r["ketentuan"]["max"] for r in sp.umum(doc(*x), M)["item_rules"]]
+assert strata("Retail", "Grosir") == [None, None], "Retail beli 12 tidak boleh kehilangan diskon karena ada baris Grosir min 10"
+assert strata("Grosir Bintang 1", "Grosir Bintang 2") == [9, None] == strata("Retail", "Retail")
+assert not sp.PER_N.findall("Diskon Rp500/pcs min 6 pcs periode 1/6 pcs") and sp.PER_N.findall("Rp3.000/6 RTG") == ["6"]
+d = sp.umum(doc(rule(nama="", kode=("A1", "A2")), rule("R2", nama="", kode=("A1", "A2")), rule("R3", nama="", kode=("A1",))), M)
+assert d["item_rules"][2]["barang"]["kode_barang"] == ["A1"], "baris tanpa nama bukan barang yang sama"
 
 # lampiran daftar toko nasional: hanya baris toko kita (wilayah + kode C-), halaman tanpa toko kita tidak dibaca
 kep = summary_ai.TANDA_DIGITAL + "Lampiran\nREGION   AREA   KOTA   Outlet Code   Outlet   Grade\n"
 luar = "".join(f"CENTRAL   Central Java   Kudus GT   CV{i:03}   TOKO {i}   BRONZE\n" for i in range(12))
 kita = "EAST   Sulawesi   Makasar GT   C-CV0008   CV EKATAMA   Platinum\nEAST   Sulawesi   Manado GT   MD-LILI001   LILI   Bronze\n"
-t, isi, disaring = sp.saring_lampiran(["surat", kep + luar, kep + luar + kita])
+t, isi, disaring, lap = sp.saring_lampiran(["surat", kep + luar, kep + luar + kita])
+assert (lap["dipakai"], len(lap["wilayah"]), lap["lain"]) == (1, 1, 24), lap
+f = sp._flag_lampiran("026.pdf", lap)
+assert f["tingkat"] == "perlu_cek" and "MD-LILI001" in f["pesan"], "baris di wilayah kita yang dilewati selalu ditanya"
+t2, isi2, _, lap = sp.saring_lampiran(["surat", kep + luar])
+assert isi2 == [1] and sp._flag_lampiran("x.pdf", lap)["tingkat"] == "perlu_cek", "tidak ada toko kita: peninjau diberi tahu"
+gowa = "".join(f"EAST   SULSEL   Gowa   {i:04}   Toko Maju {i}   Gold\n" for i in range(12))
+assert "Toko Maju 3" in sp.saring_lampiran(["surat", kep + gowa + luar])[0][1], "Sulsel/Gowa tanpa kode C- tetap wilayah kita"
 assert isi == [1, 3] and disaring == {3} and "C-CV0008" in t[2] and "MD-LILI001" not in t[2] and "CV001" not in t[2] and "REGION" in t[2], t
 semua = kep + "".join(f"HOS 2   SULAWESI 1   KENDARI   C-{i:04}   TOKO {i}   GT OFFLINE\n" for i in range(12))
-assert sp.saring_lampiran(["surat", semua]) == (["surat", semua], [1, 2], set()), "daftar yang seluruhnya toko kita tidak disentuh (Dahlia)"
+assert sp.saring_lampiran(["surat", semua]) == (["surat", semua], [1, 2], set(), None), "daftar yang seluruhnya toko kita tidak disentuh (Dahlia)"
 
 # foto surat berukuran halaman piksel di-render setara A4 (HTTP 413), halaman A4 tidak berubah; "db" = display box
 with fitz.open() as x:
@@ -393,6 +446,28 @@ hasil = asyncio.run(jalan_goyah())
 assert sorted(sudah) == ["deepseek-v4-flash"] + ["deepseek-v4.1-flash-1017"] * sp.SAMPEL_UTAMA, sudah
 assert hasil["item_rules"][0]["benefit"]["bonus"]["qty"] == 1, hasil["item_rules"][0]["benefit"]
 assert not [f for f in hasil["flags"] if f["tingkat"] != "info"], hasil["flags"]
+
+
+# pemeriksa gagal: hasil tetap keluar, tetapi peninjau tahu hanya satu model yang membaca
+def tiruan_pincang(req):
+    body = json.loads(req.content)
+    if len(body["messages"]) > 1 and body["model"] == "deepseek-v4-flash":
+        return httpx.Response(400)
+    isi = "BUY 4 CS FREE 1 RENCENG" if len(body["messages"]) == 1 else json.dumps(penuh(doc(rule())))
+    return httpx.Response(200, json={"choices": [{"message": {"content": isi}, "finish_reason": "stop"}]})
+
+
+async def jalan_pincang():
+    with fitz.open() as x:
+        x.new_page().insert_text((72, 72), "surat pincang")
+        raw = x.tobytes()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(tiruan_pincang)) as c:
+        return await sp.ekstrak("UJI", [("pincang.pdf", raw)], MASTER, "2026-10-28", client=c)
+
+summary_ai._gerbang = None
+hasil = asyncio.run(jalan_pincang())
+f = [x["pesan"] for x in hasil["flags"] if x["tingkat"] == "perlu_cek"]
+assert len(f) == 1 and "1 dari 3 bacaan gagal (deepseek-v4-flash)" in f[0] and "model yang sama" in f[0], hasil["flags"]
 os.environ["SUMMARY_PEMERIKSA_MODEL"] = "gemini/gemini-3.8-flash"
 assert summary_ai.model("pembaca") == (("deepseek-v4.1-flash-1017", True), ("gemini/gemini-3.8-flash", True))
 os.environ["SUMMARY_AI_PROVIDER"] = "mistral"
