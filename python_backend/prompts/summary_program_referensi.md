@@ -44,6 +44,7 @@ Cara pakai:
 | L21 | Teks sisa surat lama (bulan/tahun lain di badan surat) tidak mengubah periode; periode mengikuti kop/tabel periode. | Konvensi pembacaan (flag info) |
 | L22 | Bila label master bertentangan dengan nama barang di Accurate untuk kode yang sama, **nama Accurate yang menang**. | Bukti tabel item Accurate 28 Okt 2026 |
 | L23 | **Paket tetap berisi beberapa SKU** ("beli 10 Prestige + 1 Extrait", paket 2+2+3 PCS): ketentuan ditulis **per SKU dalam PCS** = qty SKU itu dalam satu paket (min), **bukan** 1 PAK / 1 paket. Max hanya bila surat membatasi paket per transaksi/faktur: max = qty per paket x maks paket (Gondowangi maks 3 paket: 2-6 PCS); batas per toko per periode masuk syarat_tambahan. | Form Okt 2026 disetujui pemilik (Gondowangi 013, Priskila NPD) |
+| L24 | **Distributor ini berada di Sulawesi.** Bila satu surat memuat baris/tabel berbeda per area, buat rule HANYA untuk baris yang areanya mencakup Sulawesi (atau Nasional / Outer Island / All Area). Baris khusus area lain (mis. Sumbagut, Jabodetabek, Jawa, Bali Nusra) **tidak** dibuat rule maupun seksi; cukup satu flag info. | Pemilik 20 Nov 2026 (wilayah distributor lain tidak dicetak); Form Gumindo Nov-Des 2026 |
 
 ## Per principal
 
@@ -84,6 +85,11 @@ Cara pakai:
 
 ### GUMINDO (ADNA)
 - "All Variant HET 1000" (L13) = 17011010013000, 17011020013000, 17011030013000, 17011060013000, 17011040010000.
+- Gramasi baru, kode lama (label master belum diganti; nama di Accurate yang dipakai, L22), tulis gramasi sesuai surat:
+  - **60gr** = kode 70GR: 17011010070000, 17011020070000, 17011030070000, 17011060070000 (Accurate: "48 PCS X 60GR/70GR").
+  - **120gr** = kode 150GR/140GR: 17011010150000, 17011020150000, 17011030150000, 17011060150000, 17011040150000, 17011080140000,
+    17011090140000 (Accurate: "48 PCS X 120GR/140GR"; Form Nov-Des 2026).
+- "diskon Rp.X per 2 karton": `nominal_per` = paket, min 2 CTN, kelipatan (bukan Rp X per karton).
 
 ### MSM
 - Amago "TPR x% + Add disc y%" = **bertingkat**; beban TPR principal (pemilik 28 Okt 2026). Porsi add disc distributor masuk rantai (L04).
@@ -113,6 +119,8 @@ Cara pakai:
   - KING 2000 = 76240010015000, 76240010015000N, 76250010015000, 76261010015000 (tanpa CHIZ KING).
   - Cloud 9 1000 = 76093010014000, 76093010015003, 76093030015003, 76093040015003.
   - Piattos Big Pack 65/68/75GR = kode 68/70/75GR isi 30 PCS (26 kode, lihat Summary Okt 2026); Piattos DUO 50GR tidak ikut.
+- Bonus "1 renceng boleh memilih Piattos/Poppins variant apa saja" = `kode_barang` bonus berisi semua kode Piattos 2000 + Poppins 2000,
+  `pilihan_bebas` true, teks "Bonus 1 RTG" (Form Okt-Des 2026).
 - "Buy 4 CS free 1 renceng" berlaku kelipatan (L08); Cloud9 bonus satuan "db" = display box (L10 untuk judul vs tabel).
 
 ### VINDA

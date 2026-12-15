@@ -63,6 +63,23 @@ d = sp.umum(doc(rule(kode=("A3",), mn=4, tipe="potongan_nominal", komponen=[("Po
                 rule("R2", kode=("A3",), mn=12, tipe="potongan_nominal", komponen=[("Pot hanger", 25000, "RP")], bonus=None)), M)
 assert d["item_rules"][0]["ketentuan"]["max"] is None, "benefit turun = dua program berdampingan (hanger Fonterra), bukan strata"
 
+# keterangan Form hanya isi surat: rujukan aturan internal tidak tercetak
+assert sp._isi_surat_saja(["Berlaku kelipatan (L08).", "Hanya baris area Sulawesi yang dicetak sesuai L24; baris lain tidak dibuat rule.", "NO RETURN"]) \
+    == ["Berlaku kelipatan.", "NO RETURN"]
+
+# "Rp per N satuan" = per paket (Gumindo 0181 "Rp.20.000 per 2 karton", Fonterra "Rp3.000/6 RTG"); per karton biasa tetap
+def rupiah(mn, per, kutipan, teks="", rid="R1"):
+    r = rule(rid, mn=mn, tipe="potongan_nominal", komponen=[("Diskon", 20000, "RP")], bonus=None, kutipan=kutipan)
+    r["benefit"].update(nominal_per=per, teks_tampilan=teks)
+    return r
+d = sp.umum(doc(rupiah(2, "ctn", "Minimal pembelian 2 Karton diskon Rp.20.000 per 2 karton (berlaku kelipatan)"),
+                rupiah(6, "rtg", "BELI 6 RENCENG DISCOUNT RP. 3.000", "Rp3.000/6 RTG", "R2"),
+                rupiah(3, "ctn", "3 - 10 ctn | Rp. 1.000/karton", "Rp1.000/CTN", "R3")), M)
+assert [r["benefit"]["nominal_per"] for r in d["item_rules"]] == ["paket", "paket", "ctn"], d["item_rules"]
+assert d["item_rules"][0]["ketentuan"]["kelipatan"] is True
+assert set(sp.fakta(doc(rupiah(2, "ctn", "x")))).isdisjoint(sp.fakta(doc(rupiah(2, "paket", "x")))), "per karton != per 2 karton"
+assert sp.ada_di_teks(20000, "diskon Rp.20.000 per 2 karton") and not sp.ada_di_teks(20, "Rp.1.20.000") and not sp.ada_di_teks(0.5, "10.5%")
+
 # penjaga
 assert [sp.ada_di_teks(x, "Disc 15.0% / Rp 3.000 / 2,5%") for x in (15, 3000, 2.5, 1, 150)] == [True, True, True, False, False]
 d = doc(rule(bonus=(1, "PCS"), kode=("A1", "A3")), rule("R2", nama="ANLENE SACHET", kode=("A1",), mn=None, bonus=(1, "RTG")))

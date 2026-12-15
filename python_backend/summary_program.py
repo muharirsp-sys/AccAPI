@@ -61,6 +61,8 @@ SATUAN = {"RENCENG": "RTG", "RTG": "RTG", "CS": "CTN", "CTN": "CTN", "KARTON": "
 # satuan bonus sinonim -> nama di Form yang disetujui ("FREE 1 CS" URC = 1 CTN); satuan ketentuan sudah enum skema
 SINONIM_SATUAN = {"CS": "CTN", "CASE": "CTN", "KARTON": "CTN", "KRT": "CTN", "RENCENG": "RTG", "PC": "PCS", "PIECE": "PCS"}
 POTONGAN = ("diskon_persen", "potongan_nominal", "cut_price")
+# "Rp20.000 per 2 karton" / "Rp3.000/6 RTG": potongan untuk N satuan sekaligus, bukan per satuan
+PER_N = re.compile(r"(?:\bper|\bsetiap|\btiap|/)\s*(\d+)\s*(?:KARTON|CTN|KRT|CS|RENCENG|RTG|PCS|PAK|PACK|BOX|DUS)\b", re.I)
 KEMASAN = [{"SACHET", "SCH", "SACH"}, {"BOX", "BX"}, {"BTL", "BOTOL", "BOTTLE"}, {"POUCH", "PCH"}, {"KALENG", "KLG", "CAN"},
            {"POLYBAG"}, {"PAIL"}, {"JAR"}, {"TUBE"}]
 
@@ -339,9 +341,16 @@ def _batas_strata(d):
                 k["max"] = atas[0] - 1
 
 
+def _isi_surat_saja(daftar):
+    """Form hanya memuat isi surat (pemilik 20 Nov 2026): rujukan aturan internal "(L08)" dibuang, kalimat yang membahas aturan
+    ("dicetak sesuai L24; baris area lain tidak dibuat rule") dibuang utuh. Catatannya tetap ada di flag info."""
+    bersih = [re.sub(r"\s*\([^()]*\bL\d{2}\b[^()]*\)", "", t).strip() for t in daftar or []]
+    return [t for t in bersih if t and not re.search(r"\bL\d{2}\b", t)]
+
+
 def umum(d, m):
     """L01/L02 kode B/P keluar, L14 luar cakupan (hanger tetap), kolom CR bukan potongan, 'N+M' = beli N gratis M, L08 kelipatan,
-    bonus + diskon % = diskon_persen, satuan bonus sinonim, L09 batas atas strata potongan."""
+    "Rp per N satuan" = per paket, bonus + diskon % = diskon_persen, satuan bonus sinonim, L09 batas atas strata potongan."""
     for r in d["item_rules"]:
         for wadah in (r["barang"], r["benefit"]["bonus"] or {}):
             ks = wadah.get("kode_barang") or []
@@ -377,6 +386,11 @@ def umum(d, m):
         n = re.search(r"(?<![\d.,])(\d+)\s*\+\s*(\d+)(?![\d.,%])", r["sumber"]["kutipan"])  # "28+8" = beli 28 gratis 8
         if b["bonus"] and not k["min"] and n and float(n.group(2)) == b["bonus"]["qty"]:
             k["min"] = int(n.group(1))
+        # "beli 6 renceng diskon Rp3.000", "Rp20.000 per 2 karton": nominal_per per satuan = potongan terhitung N kali lipat.
+        # DeepSeek menulis "rtg"/"ctn" di Fonterra (3 dari 4 jalan) dan Gumindo 0181 (15 Des 2026); Form disetujui = paket.
+        if b["tipe"] == "potongan_nominal" and b["nominal_per"] in ("pcs", "ctn", "box", "pak", "rtg") and (k["min"] or 0) > 1 and \
+                any(int(n) == k["min"] for t in (b["teks_tampilan"], r["sumber"]["kutipan"]) for n in PER_N.findall(t or "")):
+            b["nominal_per"] = "paket"
         paket = b["tipe"] == "bonus_barang" or b["bonus"] or (b["tipe"] == "potongan_nominal" and b["nominal_per"] == "paket")
         if paket and k["kelipatan"] is None:  # L08: paket tanpa sebutan kelipatan -> berlaku kelipatan
             k["kelipatan"] = True
@@ -385,17 +399,25 @@ def umum(d, m):
         if b["bonus"] and (nama := SINONIM_SATUAN.get(str(b["bonus"].get("satuan") or "").upper())):
             b["bonus"]["satuan"] = nama
     _batas_strata(d)
+    for pr in d["programs"]:
+        if "keterangan" in pr:
+            pr["keterangan"] = _isi_surat_saja(pr["keterangan"])
+        for s in pr["sections"]:
+            if "catatan" in s:
+                s["catatan"] = _isi_surat_saja(s["catatan"])
     return d
 
 
 # ---------------------------------------------------------------- penjaga
 
 def fakta(d):
-    """Fakta per kode untuk dibandingkan antar pembaca/bulan: (kode, min, max, satuan, tipe, komponen(nilai, satuan, beban), bonus)."""
+    """Fakta per kode untuk dibandingkan antar pembaca/bulan: (kode, min, max, satuan, tipe, komponen(nilai, satuan, beban), bonus).
+    Komponen Rupiah membawa nominal_per ("RP/ctn"): Rp20.000 per karton dan per 2 karton adalah fakta berbeda."""
     hasil = []
     for r in d["item_rules"]:
         k, b = r["ketentuan"], r["benefit"]
-        kom = tuple(sorted((round(float(x["nilai"]), 4), x["satuan"].upper(), x["beban"].replace("tidak_tercantum", "principal")) for x in b["komponen"]))
+        per = f"/{b['nominal_per']}" if b.get("nominal_per") else ""
+        kom = tuple(sorted((round(float(x["nilai"]), 4), x["satuan"].upper() + (per if x["satuan"].upper() == "RP" else ""), x["beban"].replace("tidak_tercantum", "principal")) for x in b["komponen"]))
         bon = b["bonus"] and (b["bonus"]["qty"], SATUAN.get(b["bonus"]["satuan"].upper(), b["bonus"]["satuan"].upper()))
         mn, sat = k["min"], SATUAN.get(k["satuan"] or "", k["satuan"])
         if (mn or 0) <= 1 and k["max"] is None:  # "min 1 pcs" = tanpa minimum
@@ -414,10 +436,11 @@ def _kata(t, n=3):
 
 
 def ada_di_teks(x, teks):
-    """Angka x tertulis di surat? 3000 -> 3000/3.000/3,000; 2.5 -> 2,5/2.5; 15 -> 15.0%. Batas digit: 30 tidak cocok di 300."""
+    """Angka x tertulis di surat? 3000 -> 3000/3.000/3,000; 2.5 -> 2,5/2.5; 15 -> 15.0%. Batas digit: 30 tidak cocok di 300;
+    titik sesudah huruf bukan bagian angka ("Rp.20.000")."""
     n = round(float(x), 4)
     bentuk = {f"{n:,.0f}".replace(",", "."), f"{n:,.0f}", f"{n:.0f}"} if n == int(n) else {f"{n:g}", f"{n:g}".replace(".", ",")}
-    return any(re.search(rf"(?<![\d.,]){re.escape(b)}(?:[.,]0+)?(?![\d]|[.,]\d)", teks) for b in bentuk)
+    return any(re.search(rf"(?<!\d)(?<!\d[.,]){re.escape(b)}(?:[.,]0+)?(?![\d]|[.,]\d)", teks) for b in bentuk)
 
 
 def jaga(d, teks, m, tanggal, lain=(), dikonfirmasi=frozenset()):
