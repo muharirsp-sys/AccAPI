@@ -1748,9 +1748,20 @@ def sppd_no_year(sppd_no: str) -> Optional[int]:
     return year if year is not None and 2000 <= year <= 9999 else None
 
 
-def max_sppd_sequence_from_records(records: List[Dict[str, Any]], year: Optional[int] = None) -> int:
-    """Nomor urut SPPD tertinggi di records. `year`: hanya nomor bertahun itu (tahun = 4 digit terakhir nomor);
-    nomor tanpa tahun ikut dihitung (fail-closed: lebih baik urutan naik daripada nomor ganda)."""
+_BULAN_ROMAWI = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6, "VII": 7, "VIII": 8, "IX": 9, "X": 10, "XI": 11, "XII": 12}
+
+
+def sppd_no_period(sppd_no: str) -> Optional[Tuple[int, int]]:
+    """(tahun, bulan) nomor SPPD standar ".../{bulan romawi}/{tahun}" (owner 14 Des 2026: urutan per bulan); None bila tak terbaca."""
+    m = re.search(r"/\s*([IVX]+)\s*/\s*(\d{4})\s*$", s(sppd_no).upper())
+    if not m or m.group(1) not in _BULAN_ROMAWI or not 2000 <= int(m.group(2)) <= 9999:
+        return None
+    return int(m.group(2)), _BULAN_ROMAWI[m.group(1)]
+
+
+def max_sppd_sequence_from_records(records: List[Dict[str, Any]], year: Optional[int] = None, month: Optional[int] = None) -> int:
+    """Nomor urut SPPD tertinggi di records. `year` (+ `month`): hanya nomor bertahun (dan berbulan) itu; nomor yang tahun/bulannya
+    tak terbaca ikut dihitung (fail-closed: lebih baik urutan naik daripada nomor ganda)."""
     max_seq = 0
     for rec in records:
         sppd_no = s(rec.get("sppd_no", ""))
@@ -1760,6 +1771,9 @@ def max_sppd_sequence_from_records(records: List[Dict[str, Any]], year: Optional
         if year is not None:
             y = sppd_no_year(sppd_no)
             if y is not None and y != int(year):
+                continue
+            per = sppd_no_period(sppd_no)
+            if month is not None and per is not None and per != (int(year), int(month)):
                 continue
         try:
             max_seq = max(max_seq, int(m.group(1)))
@@ -1772,12 +1786,12 @@ def raise_sppd_sequence_from_records(db: Dict[str, Any], records: List[Dict[str,
     """Restore backup (D-05/C10): urutan SPPD tahun berjalan (WITA) dinaikkan ke nomor tertinggi yang dipulihkan
     untuk tahun itu — TIDAK PERNAH diturunkan. Tanpa ini nomor yang dipulihkan bisa terbit ulang (nomor ganda)."""
     settings = get_sppd_settings(db)
-    year = int(now.year)
-    current = sppd_last_sequence_for_year(settings, year)
-    restored = max_sppd_sequence_from_records(records, year)
+    year, month = int(now.year), int(now.month)
+    current = sppd_last_sequence_for(settings, year, month)
+    restored = max_sppd_sequence_from_records(records, year, month)
     if restored > current:
         settings["last_sequence"] = restored
-        settings["sequence_year"] = year
+        settings["sequence_year"], settings["sequence_month"] = year, month
         db["sppd_seq"] = restored
     return restored
 
@@ -1789,8 +1803,8 @@ def plan_backup_restore(db: Dict[str, Any], rows: List[Tuple[str, Dict[str, Any]
     existing = db.get("submissions", {}) if isinstance(db.get("submissions"), dict) else {}
     settings = get_sppd_settings(copy.deepcopy(db))  # get_sppd_settings menulis balik ke db -> salinan
     year = int(now.year)
-    before = sppd_last_sequence_for_year(settings, year)
-    restored = max_sppd_sequence_from_records(recs, year)
+    before = sppd_last_sequence_for(settings, year, int(now.month))
+    restored = max_sppd_sequence_from_records(recs, year, int(now.month))
     after = max(before, restored)
     return {
         "records": len(recs),
@@ -2361,14 +2375,16 @@ def server_time_to_wita(value: Any) -> str:
     return moment.astimezone(_dt.timezone(_dt.timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def sppd_last_sequence_for_year(settings: Dict[str, Any], year: int) -> int:
-    """Nomor urut terakhir yang berlaku untuk tahun terbit `year` (D-05/C10): tahun yang lebih baru dari tahun
-    urutan tersimpan mulai dari 0 (nomor pertama 001). `sequence_year` kosong (data sebelum aturan ini) diisi
-    get_sppd_settings dari nomor SPPD yang sudah terbit; tanpa nomor terbit sama sekali = dianggap tahun berjalan
-    (urutan diteruskan, tidak pernah turun). ponytail: tahun terbit lebih tua dari tahun urutan
-    (jam server mundur melewati tahun) ikut meneruskan urutan — naik terus, tanpa urutan per tahun."""
-    stored_year = settings.get("sequence_year")
+def sppd_last_sequence_for(settings: Dict[str, Any], year: int, month: int) -> int:
+    """Nomor urut terakhir yang berlaku untuk bulan terbit (year, month) WITA. Owner 14 Des 2026: penomoran SPPD PER BULAN
+    (sebelumnya per tahun, D-05/C10 8 Okt 2026) — bulan yang lebih baru dari periode urutan tersimpan mulai dari 0 (nomor
+    pertama 001); di dalam satu bulan urutan tidak pernah turun. Periode kosong (data lama) diisi get_sppd_settings dari nomor
+    yang sudah terbit; tanpa bulan sama sekali = dibandingkan per tahun saja (diteruskan, tidak turun). ponytail: bulan terbit
+    lebih tua dari periode tersimpan (jam mundur) ikut meneruskan urutan."""
+    stored_year, stored_month = settings.get("sequence_year"), settings.get("sequence_month")
     if stored_year and int(year) > int(stored_year):
+        return 0
+    if stored_year and stored_month and int(year) == int(stored_year) and int(month) > int(stored_month):
         return 0
     return int(settings.get("last_sequence", 0))
 
@@ -2386,8 +2402,9 @@ def default_sppd_settings(db: Optional[Dict[str, Any]] = None) -> Dict[str, Any]
             pass
     return {
         "last_sequence": max(0, legacy_last),
-        # Tahun terbit (WITA) pemilik last_sequence; diisi sistem saat nomor terbit / setelan / restore.
+        # Tahun + bulan terbit (WITA) pemilik last_sequence; diisi sistem saat nomor terbit / setelan / restore.
         "sequence_year": None,
+        "sequence_month": None,
         "number_template": "{seq:03d}/SPA/PDSB/{roman_month}/{year}",
         "fixed_jaminan_date": "2026-02-19",
         "maturity_months": 6,
@@ -2407,6 +2424,11 @@ def normalize_sppd_settings(raw: Dict[str, Any], db: Optional[Dict[str, Any]] = 
         settings["sequence_year"] = int(year) if year not in (None, "") and 2000 <= int(year) <= 9999 else None
     except (TypeError, ValueError):
         settings["sequence_year"] = None
+    try:
+        month = settings.get("sequence_month")
+        settings["sequence_month"] = int(month) if month not in (None, "") and 1 <= int(month) <= 12 else None
+    except (TypeError, ValueError):
+        settings["sequence_month"] = None
     settings["number_template"] = s(settings.get("number_template", defaults["number_template"])) or defaults["number_template"]
     fixed_date = _normalize_yyyy_mm_dd(s(settings.get("fixed_jaminan_date", defaults["fixed_jaminan_date"])))
     settings["fixed_jaminan_date"] = fixed_date or defaults["fixed_jaminan_date"]
@@ -2435,19 +2457,34 @@ def infer_sppd_sequence_year(db: Dict[str, Any]) -> Optional[int]:
     return max(years) if years else None
 
 
+def infer_sppd_sequence_month(db: Dict[str, Any], year: int) -> Optional[int]:
+    """Bulan terbit terbaru tahun `year` dari nomor SPPD yang sudah terbit (data sebelum urutan per bulan, 14 Des 2026)."""
+    months = []
+    for section in ("lpb", "submissions"):
+        records = db.get(section) if isinstance(db.get(section), dict) else {}
+        for rec in records.values():
+            per = sppd_no_period(s(rec.get("sppd_no", ""))) if isinstance(rec, dict) else None
+            if per is not None and per[0] == int(year):
+                months.append(per[1])
+    return max(months) if months else None
+
+
 def get_sppd_settings(db: Dict[str, Any]) -> Dict[str, Any]:
     settings = normalize_sppd_settings(db.get("sppd_settings", {}), db)
     if settings.get("sequence_year") is None:
         settings["sequence_year"] = infer_sppd_sequence_year(db)
+    if settings.get("sequence_month") is None and settings.get("sequence_year"):
+        settings["sequence_month"] = infer_sppd_sequence_month(db, int(settings["sequence_year"]))
     db["sppd_settings"] = settings
     return settings
 
 def next_sppd_number(db: Dict[str, Any], dt: pd.Timestamp) -> Tuple[int, str, Dict[str, Any]]:
-    """Nomor SPPD berikutnya untuk tanggal terbit `dt` (WITA): tahun baru otomatis mulai 001 (D-05/C10)."""
+    """Nomor SPPD berikutnya untuk tanggal terbit `dt` (WITA): bulan baru otomatis mulai 001 (owner 14 Des 2026)."""
     settings = get_sppd_settings(db)
-    next_seq = sppd_last_sequence_for_year(settings, int(dt.year)) + 1
+    next_seq = sppd_last_sequence_for(settings, int(dt.year), int(dt.month)) + 1
     settings["last_sequence"] = next_seq
-    settings["sequence_year"] = max(int(dt.year), int(settings.get("sequence_year") or 0))
+    periode = max((int(dt.year), int(dt.month)), (int(settings.get("sequence_year") or 0), int(settings.get("sequence_month") or 0)))
+    settings["sequence_year"], settings["sequence_month"] = periode
     db["sppd_seq"] = next_seq
     return next_seq, format_sppd_number_with_template(next_seq, dt, s(settings.get("number_template", ""))), settings
 
@@ -2568,6 +2605,25 @@ def _docx_set_field_value(p: ET.Element, value: str, ns: Dict[str, str], fallbac
     _docx_strip_trailing_tabs(p)
     _docx_ppr_set(p, "jc", "left")
 
+# Owner 14 Des 2026: di surat SPPD nama bank & penerima ditulis seperti contoh ("Bank Permata", "PT Forisa Nusapersada"), bukan
+# HURUF BESAR master rekening. Singkatan resmi tetap huruf besar; nama di master yang sudah berhuruf campuran dipakai apa adanya.
+_SINGKATAN_SURAT = {s_: s_ for s_ in ("PT", "CV", "UD", "URC", "PZ", "FKS", "HSBC", "CTBC", "CIMB", "BCA", "BNI", "BRI", "BTN", "BSI",
+                                      "OCBC", "NISP", "UOB", "DBS", "MUFG", "VA", "DF", "ABC", "GT", "MT")}
+_SINGKATAN_SURAT.update({"TBK": "Tbk", "JPMORGAN": "JPMorgan"})
+
+
+def nama_surat(teks: Any) -> str:
+    """"BANK PERMATA" -> "Bank Permata", "PT KINO INDONESIA TBK" -> "PT Kino Indonesia Tbk"; teks berhuruf kecil = apa adanya."""
+    t = s(teks)
+    if not t or any(c.islower() for c in t):
+        return t
+    def kata(m: "re.Match[str]") -> str:
+        w = m.group(0)
+        inti, titik = w.rstrip("."), w[len(w.rstrip(".")):]  # "PT." tetap singkatan
+        return _SINGKATAN_SURAT[inti] + titik if inti in _SINGKATAN_SURAT else w[:1] + w[1:].lower()
+    return re.sub(r"[A-Z0-9][A-Z0-9'.]*", kata, t)
+
+
 def _docx_replace_date_after_keyword(p: ET.Element, keyword: str, date_text: str, ns: Dict[str, str]) -> bool:
     _docx_clear_highlights(p, ns)
     t_nodes = p.findall(".//w:t", ns)
@@ -2588,9 +2644,7 @@ def _docx_replace_date_after_keyword(p: ET.Element, keyword: str, date_text: str
     match = re.search(r"\d{1,2}\s+([A-Za-zÀ-ÿ]+)\s+\d{4}", full[keyword_idx:])
     if not match:
         return False
-    if match.group(1).isupper():
-        # Huruf mengikuti templat Bank Panin: jatuh tempo ditulis "24 JUNI 2026", jaminan "19 Februari 2026".
-        date_text = date_text.upper()
+    # Owner 14 Des 2026: tanggal (termasuk jatuh tempo) ditulis "14 April 2027", bukan huruf besar templat lama ("24 JUNI 2026").
     start = keyword_idx + match.start()
     end = keyword_idx + match.end()
     first_node: Optional[ET.Element] = None
@@ -2807,7 +2861,7 @@ def render_sppd_docx(
         new_paras: List[ET.Element] = []
         items_per_page = max(1, int(settings.get("items_per_page", 7) or 7))
         for idx, item in enumerate(transfer_items):
-            values = (s(item.get("bank", "")), s(item.get("rekening", "")), s(item.get("penerima", "")),
+            values = (nama_surat(item.get("bank", "")), s(item.get("rekening", "")), nama_surat(item.get("penerima", "")),
                       f"Rp {format_idr(float(item.get('amount', 0) or 0.0))}")
             group = []
             for tpl, label, value in zip((bank_tpl, norek_tpl, atas_tpl, jumlah_tpl), labels, values):

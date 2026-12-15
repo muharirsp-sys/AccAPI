@@ -18,14 +18,15 @@ export type Aksi =
     | { jenis: "pilih"; ids: string[]; label: string }
     | { jenis: "sorot"; ids: string[]; label: string }
     | { jenis: "buka"; id: string; label: string }
-    | { jenis: "potongan"; group: string; nilai: number; label: string }
+    /** `ke` = isian potongan LPB yang dituju (klaim / pembelian); tanpa `ke` = isian tunggal CBD/NON_LPB, atau mengosongkan semua. */
+    | { jenis: "potongan"; group: string; nilai: number; ke?: "klaim" | "pembelian"; label: string }
     | { jenis: "tanggal"; nilai: string; label: string }
     | { jenis: "jenisBayar"; group: string; nilai: "TRF" | "DF" | "VA"; label: string }
     | { jenis: "tautan"; href: string; label: string }
     | { jenis: "samakan"; nama: string; label: string }
     | { jenis: "perHalaman"; nilai: number; label: string };
 /** `dicek`: peringatan yang bisa ditandai "sudah dicek" admin (POST /payments/saran/dicek); tersembunyi selama sidik datanya sama. */
-export type Saran = { id: string; tingkat: Tingkat; judul: string; isi: string; aksi?: Aksi; dicek?: { kunci: string; sidik: string } };
+export type Saran = { id: string; tingkat: Tingkat; judul: string; isi: string; aksi?: Aksi; aksiLain?: Aksi; dicek?: { kunci: string; sidik: string } };
 
 /** Selisih di bawah ini = pembulatan, bukan beda tagihan. ponytail: ambang rupiah tetap; bila perlu per principal, jadikan setelan. */
 export const SELISIH_MIN = 1_000;
@@ -201,10 +202,14 @@ export function saranKeranjang({ baris, tanggal, hariIni, panin, rekening }: {
         aksi: { jenis: "tanggal", nilai: hariIni, label: "Pakai hari ini (WITA)" },
     });
     for (const b of baris) {
+        const usul = Math.min(-(b.gap ?? 0), b.total);
+        // LPB: jenis potongan menentukan akun di Accurate, jadi admin yang memilih tujuannya (dua tombol), tidak ditebak.
+        const isiUsul = (ke?: "klaim" | "pembelian"): Aksi => ({ jenis: "potongan", group: b.group_key, nilai: usul, ...(ke ? { ke } : {}), label: `Isi potongan ${ke ? `${ke} ` : ""}${rp(usul)}` });
+        const lpb = b.group_key.endsWith("||LPB");
         if ((b.gap ?? 0) <= -SELISIH_MIN && b.potongan === 0) out.push({
             id: `potongan:${b.group_key}`, tingkat: "periksa", judul: `${b.principle}: potongan Rp 0 padahal nilai WIN lebih kecil ${rp(-(b.gap ?? 0))} dari invoice.`,
             isi: "Selisih negatif biasanya retur atau potongan principal. Isi potongan bila memang dipotong; biarkan 0 bila sudah dibereskan di invoice.",
-            aksi: { jenis: "potongan", group: b.group_key, nilai: Math.min(-(b.gap ?? 0), b.total), label: `Isi potongan ${rp(Math.min(-(b.gap ?? 0), b.total))}` },
+            ...(lpb ? { aksi: isiUsul("klaim"), aksiLain: isiUsul("pembelian") } : { aksi: isiUsul() }),
         });
         const rek = rekening[b.principle];
         if (!panin) continue;
@@ -313,12 +318,26 @@ export function perkiraanHalaman(n: number, perHalaman: number): number {
 }
 
 export type Penerima = { bank: string; rekening: string; penerima: string; jumlah: number };
+
+const SINGKATAN_SURAT: Record<string, string> = Object.fromEntries([
+    ...["PT", "CV", "UD", "URC", "PZ", "FKS", "HSBC", "CTBC", "CIMB", "BCA", "BNI", "BRI", "BTN", "BSI", "OCBC", "NISP", "UOB", "DBS", "MUFG", "VA", "DF", "ABC", "GT", "MT"].map((x) => [x, x]),
+    ["TBK", "Tbk"], ["JPMORGAN", "JPMorgan"],
+]);
+/** Cermin nama_surat (python_backend/shared.py, owner 14 Des 2026): "BANK PERMATA" -> "Bank Permata"; huruf campuran = apa adanya. */
+export function namaSurat(teks: string): string {
+    const t = (teks ?? "").trim();
+    if (!t || /[a-z]/.test(t)) return t;
+    return t.replace(/[A-Z0-9][A-Z0-9'.]*/g, (w) => {
+        const inti = w.replace(/\.+$/, ""); // "PT." tetap singkatan
+        return SINGKATAN_SURAT[inti] ? SINGKATAN_SURAT[inti] + w.slice(inti.length) : w[0] + w.slice(1).toLowerCase();
+    });
+}
 export type Surat = {
     tanggal: string; nomor: string; jaminan: string; jatuhTempo: string; halaman: number;
     penerima: Array<Penerima & { jumlahTeks: string; halaman: number }>;
 };
 
-/** Isi surat SPPD seperti tercetak (render_sppd_docx): tanggal Makassar, nomor, jaminan, jatuh tempo (huruf besar seperti templat). */
+/** Isi surat SPPD seperti tercetak (render_sppd_docx): tanggal Makassar, nomor, jaminan, jatuh tempo ("14 April 2027"), nama bank & penerima (namaSurat). */
 export function suratSppd({ tanggal, nomor, jaminan, jatuhTempoBulan, perHalaman, penerima }: {
     tanggal: string; nomor: string; jaminan: string; jatuhTempoBulan: number; perHalaman: number; penerima: Penerima[];
 }): Surat {
@@ -326,10 +345,10 @@ export function suratSppd({ tanggal, nomor, jaminan, jatuhTempoBulan, perHalaman
     const baris = penerima.map((p, i) => {
         if ((i > 0 && i % perHalaman === 0) || isi >= muat) { halaman++; isi = 0; muat = MUAT_LANJUTAN; }
         isi++;
-        return { ...p, jumlahTeks: rp(p.jumlah), halaman };
+        return { ...p, bank: namaSurat(p.bank), penerima: namaSurat(p.penerima), jumlahTeks: rp(p.jumlah), halaman };
     });
     return {
         tanggal: `Makassar, ${tanggalSurat(tanggal)}`, nomor, jaminan: tanggalSurat(jaminan),
-        jatuhTempo: tanggalSurat(tambahBulan(tanggal, jatuhTempoBulan)).toUpperCase(), halaman: perkiraanHalaman(penerima.length, perHalaman), penerima: baris,
+        jatuhTempo: tanggalSurat(tambahBulan(tanggal, jatuhTempoBulan)), halaman: perkiraanHalaman(penerima.length, perHalaman), penerima: baris,
     };
 }

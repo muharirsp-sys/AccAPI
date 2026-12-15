@@ -21,6 +21,8 @@ const berkas = (name: string) => ({ name, mimeType: "application/vnd.openxmlform
 const namaBerkas = (r: Route) => r.request().postDataBuffer()?.toString("latin1").match(/filename="([^"]+)"/)?.[1] ?? "";
 const hariIni = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date());
 const tahun = hariIni().slice(0, 4);
+// Owner 14 Des 2026: nomor SPPD per bulan — teks layar menyebut bulan & tahun WITA hari ini.
+const bulanIni = `${["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"][Number(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar", month: "2-digit" }).format(new Date())) - 1]} ${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar", year: "numeric" }).format(new Date())}`;
 
 const LENGKAP = { tipe_pengajuan: "LPB", tgl_setor: "2026-10-07", tgl_invoice: "2026-10-06", jt_invoice: "2026-11-05", status_pembayaran: "", locked_reason: "" };
 const REKAMAN = [{ ...LENGKAP, record_id: "LPB-A-001", no_lpb: "LPB-A-001", principle: "PRINCIPLE A", invoice_no: "INV-A-1", nilai_invoice: "12.400.000", nilai_win: 12_400_000, updated_at: "u1" }];
@@ -133,8 +135,7 @@ test("Keranjang: sesudah Ajukan, nilai bayar dibaca ulang dari server dan beda d
     await page.goto("/payments/cart/7f3c91ab", NAV);
     const main = page.locator("main");
     await main.getByLabel("Jenis pembayaran PRINCIPLE A").selectOption("TRF", NAV);
-    await main.getByLabel("Potongan PRINCIPLE A").fill("900.000");
-    await main.getByLabel("Jenis potongan PRINCIPLE A").selectOption("klaim");
+    await main.getByLabel("Potongan klaim PRINCIPLE A").fill("900.000");
     await main.getByRole("button", { name: "Ajukan ke Finance…" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Ajukan ke Finance" }).click();
     await expect(main.getByText("Pengajuan c41e0d27 dibuat.")).toBeVisible();
@@ -247,7 +248,7 @@ test("Format SPPD tahun baru: nomor sesudah simpan dari jawaban server (urutan b
     await page.goto("/payments/sppd", NAV);
     const main = page.locator("main");
     await expect(main.getByLabel("Nomor surat terakhir")).toHaveValue("0", NAV);
-    await expect(main.getByText(`Urutan ${lalu} berakhir di 46; tahun ini mulai 001.`, { exact: false })).toBeVisible();
+    await expect(main.getByText(`Urutan ${lalu} berakhir di 46.`, { exact: false })).toBeVisible();
     await main.getByLabel("Nomor surat terakhir").fill("5");
     await main.getByRole("button", { name: "Simpan…" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Simpan", exact: true }).click();
@@ -264,7 +265,7 @@ test("Format SPPD tahun baru: isian = urutan tahun lalu ditolak SEBELUM Simpan (
     const nomor = main.getByLabel("Nomor surat terakhir");
     await expect(nomor).toHaveValue("0", NAV);
     await nomor.fill("46");
-    await expect(main.getByText(`Nomor 046 sama dengan nomor terakhir tahun ${lalu}; server membacanya sebagai “tidak berubah”, jadi nomor terakhir ${tahun} tetap 000.`, { exact: false })).toBeVisible();
+    await expect(main.getByText(`Nomor 046 sama dengan nomor terakhir ${lalu}; server membacanya sebagai “tidak berubah”, jadi nomor terakhir ${bulanIni} tetap 000.`, { exact: false })).toBeVisible();
     const simpan = main.getByRole("button", { name: "Simpan…" });
     await expect(simpan).toBeDisabled();
     await expect(page.locator(".fi-ftb")).toContainText("Perbaiki isian yang ditandai dulu.");
@@ -286,7 +287,7 @@ test("Format SPPD: jawaban simpan dengan nomor berlaku lain dari isian → layar
     await main.getByRole("button", { name: "Simpan…" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Simpan", exact: true }).click();
     await expect(main.getByText("nomor surat terakhir tidak seperti yang diisi", { exact: false })).toBeVisible();
-    await expect(main.getByText(`Server mencatat nomor terakhir ${tahun} = 000, bukan 047`, { exact: false })).toBeVisible();
+    await expect(main.getByText(`Server mencatat nomor terakhir ${bulanIni} = 000, bukan 047`, { exact: false })).toBeVisible();
     await expect(main.getByText("Nomor surat terakhir 0 → 47", { exact: false })).toHaveCount(0);
 });
 

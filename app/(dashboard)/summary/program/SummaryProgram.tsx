@@ -1,6 +1,7 @@
 /*
  * Tujuan: Satu siklus Summary Program On Faktur: master principal → baca surat (Mistral, tiga pembaca + penjaga) → jawab peringatan
- *   per baris di samping kutipan surat → pratinjau Form → Setujui (gerbang 0 peringatan, pemilik 28 Okt 2026) → Form final.
+ *   per baris di samping kutipan surat (program periode lewat boleh dikeluarkan, L06) → pratinjau Form → Setujui (gerbang 0 peringatan,
+ *   pemilik 28 Okt 2026) → Form final.
  * Caller: app/(dashboard)/summary/program/page.tsx.
  * Dependensi: FastAPI /summary/program/{ekstrak,form,setujui}, /api/principles, /api/summary/manual/master/load_principle (send/csrfHeader
  *   dari ../Summary); components/fiori/*.
@@ -11,9 +12,9 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { Check, FileText, ShieldCheck, Upload } from "lucide-react";
+import { Check, FileText, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { Button, EmptyState, MessageStrip, ObjectPageHeader, ResponsiveTable, Section, StatusBadge, type Column } from "@/components/fiori/core";
-import { FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
+import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { resolveApiBase } from "@/lib/apiBase";
 import { hariIniWita } from "@/lib/tampil";
 import { csrfHeader, send } from "../Summary";
@@ -48,6 +49,7 @@ export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
     const [disetujui, setDisetujui] = useState(false);
     const [sibuk, setSibuk] = useState<string | null>(null);
     const [pesan, setPesan] = useState<{ tone: "pos" | "neg" | "info"; teks: string } | null>(null);
+    const [keluar, setKeluar] = useState<string | null>(null);
     useUnsavedGuard(Boolean(doc) && !disetujui);
 
     const tahan = doc?.flags.filter(MENAHAN) ?? [];
@@ -82,6 +84,12 @@ export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
         setDoc((d) => d && { ...d, item_rules: d.item_rules.map((r) => (r.rule_id === id ? f(structuredClone(r)) : r)) });
     }
     const jawab = (target: Flag) => setDoc((d) => d && { ...d, flags: d.flags.filter((f) => f !== target) });
+    /** L06: program periode lalu tanpa surat perpanjangan tidak ikut Summary bulan ini; buang program, baris aturan, dan peringatannya. */
+    function keluarkan(pid: string) {
+        setPesan({ tone: "info", teks: `${noSurat(pid)} dikeluarkan dari Summary ini. Untuk mengembalikannya, baca ulang suratnya.` });
+        setDoc((d) => d && { ...d, programs: d.programs.filter((p) => p.program_id !== pid), item_rules: d.item_rules.filter((r) => r.program_id !== pid), flags: d.flags.filter((f) => f.program_id !== pid) });
+        setKeluar(null);
+    }
 
     async function bukaForm() {
         if (!doc) return;
@@ -161,7 +169,8 @@ export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
                                             <FormField label="Teks di Form">{(a) => <input {...a} className="fi-input" disabled={!bolehUbah} value={r.benefit.teks_tampilan} onChange={(e) => ubah(r.rule_id, (x) => ({ ...x, benefit: { ...x.benefit, teks_tampilan: e.target.value } }))} />}</FormField>
                                         </div>
                                     </>)}
-                                    {bolehUbah && <div className="fi-btnrow"><Button icon={<Check className="fi-icon" aria-hidden />} onClick={() => jawab(f)}>{r ? "Sudah benar" : "Sudah dicek"}</Button></div>}
+                                    {bolehUbah && <div className="fi-btnrow"><Button icon={<Check className="fi-icon" aria-hidden />} onClick={() => jawab(f)}>{r ? "Sudah benar" : "Sudah dicek"}</Button>
+                                        {f.jenis === "periode_lewat" && f.program_id && <Button variant="negative" icon={<Trash2 className="fi-icon" aria-hidden />} onClick={() => setKeluar(f.program_id)}>Keluarkan program</Button>}</div>}
                                 </article>
                             );
                         })}
@@ -183,6 +192,15 @@ export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
                             disabledReason={!bolehUbah ? "Butuh izin ubah Summary" : `Jawab ${tahan.length} peringatan dulu`} onClick={() => void setujui()}>Setujui</Button>}
                     </div>
                 </Section>
+            )}
+
+            {doc && (
+                <ConfirmDialog open={keluar !== null} onClose={() => setKeluar(null)} tag="Periode lewat" tone="negative" title={`Keluarkan ${noSurat(keluar)} dari Summary ini?`}
+                    description="Program periode lalu tanpa surat perpanjangan tidak ikut Form dan Setujui bulan ini."
+                    facts={[["Program", doc.programs.find((p) => p.program_id === keluar)?.nama_program ?? ""],
+                        ["Baris aturan dibuang", doc.item_rules.filter((r) => r.program_id === keluar).length],
+                        ["Peringatan dibuang", doc.flags.filter((f) => f.program_id === keluar).length]]}
+                    confirmLabel="Keluarkan program" onConfirm={() => { if (keluar) keluarkan(keluar); }} />
             )}
         </div>
     );

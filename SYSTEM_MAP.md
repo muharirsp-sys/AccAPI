@@ -517,7 +517,7 @@ Posting purchase-payment Finance (AM-014 / C.12, DRAFT):
   Ledger: pemegang finance.resolve_unknown tanpa finance.update menuntaskan /payments/finance/update HANYA untuk
     unknown -> posted/failed + catatan (S6-0e). Belum Transfer/Ajukan Ulang ditolak 409 bila posted/unknown (BL-49).
   Baca status: GET /api/finance/purchase-payment/attempts?invoices=… (finance.view, latestAttemptsBySubject; S6-0e).
-  Pemilih tujuan (S6b): /api/proxy method GET vendor/list.do & glaccount/list.do (Kas/Bank) — baca-saja, master Accurate sesi.
+  Pemilih tujuan (S6b): /api/proxy method GET vendor/list.do & purchase-payment/list.do (rekening bank = yang dipakai ≤ 1.000 pelunasan terakhir; glaccount/list.do ditolak insufficient_scope) — baca-saja, database Accurate sesi.
 
 Idempotency guard (bulk sales receipt, API Wrapper; gerbang = endpoint routeConfig.path, bukan URL halaman):
   Orkestrasi klien = lib/pelunasan/kirim.ts kirimPelunasan (S6e-2): lock -> paket (bawaan 100; wizard 20) -> hasil per baris
@@ -639,7 +639,7 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
      -> principle_matcher.find_best_match: persis → persis tanpa tanda baca/spasi (GT/MT tetap beda; master "PT." Des 2026)
         → normalized key; penanda ganda = "ambiguous" (dulu "matched" tanpa data). Master rekening (*.xlsx) TIDAK di git
      -> /payments/finance/data — data finance approval; tahap 3 (owner 10 Des 2026): detail_invoices.invoiceNo = Faktur Pembelian
-        Accurate (No. LPB) + invoicePrincipal, potongan, jenisPotongan (klaim/pembelian, wajib di cart/submit bila LPB berpotongan),
+        Accurate (No. LPB) + invoicePrincipal, potongan, potonganRinci {klaim, pembelian} (boleh keduanya; jumlahnya = potongan, wajib di cart/submit `potongan_rinci` bila LPB berpotongan),
         catatan; vendor_accurate = pemasok faktur (sinkron) -> Finance "Transfer & posting": posting.ts bacaRencana (GET
         purchase-invoice/list.do sisa + pemasok) -> lib/finance-ui rencanaPelunasan (lunas penuh: paymentAmount = sisa, detailDiscount
         110507/710005 potongan + 600136 pembulatan ≤ Rp 1.000, cek = Σ transfer) -> /api/finance/purchase-payment (allowlist akun
@@ -650,8 +650,9 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
      -> /sppd/generate — render_sppd_docx() — buat DOCX SPPD siap cetak A4: tab ekor & proofErr dibuang, baris field rata
         kiri (nama terlipat sejajar nilai), 4 baris per penerima keepNext/keepLines, penutup terikat tanda tangan, pindah halaman
         manual = pageBreakBefore tiap items_per_page (halaman 1 muat ±6), paraId unik, tulis atomik; dikunci test_sppd_docx_print.py
-     -> nomor SPPD (shared.next_sppd_number): {seq:03d}/SPA/PDSB/{romawi}/{tahun}, tanggal terbit WITA; tahun baru
-        mulai 001; di dalam satu tahun tidak pernah turun (setelan 409, restore backup hanya menaikkan) — D-05/C10
+     -> nomor SPPD (shared.next_sppd_number): {seq:03d}/SPA/PDSB/{romawi}/{tahun}, tanggal terbit WITA; urutan PER BULAN (owner
+        14 Des 2026; dulu per tahun, D-05/C10): bulan baru mulai 001; di dalam satu bulan tidak pernah turun (setelan 409, restore
+        backup hanya menaikkan); periode = sppd_settings.sequence_year + sequence_month (data lama: bulan dari nomor terbit)
      -> auth.py — rate limiter login + security headers; izin = effectivePermissions dari Next /api/auth/verify (shared.user_has_permission)
 ```
 
@@ -1254,7 +1255,7 @@ AccAPI/_github_clean/
 | `app/(dashboard)/payments/bersama.tsx` | `baca`, `tulis`, `sebab` | 401/403 diterjemahkan menurut kode status; 403 diulang sekali dengan token CSRF baru; putus/≥502/bukan JSON = "belum pasti" |
 | `app/(dashboard)/payments/cart/[draftId]/Keranjang.tsx` | `ajukan` | Rekening (lookup) + nomor SPPD sebelum Ajukan; potongan angka ketat; submit tidak pasti → muat ulang; 404 = draf terpakai, terkunci; TRF + rekening kosong = Ajukan dikunci, DF/VA + rekening kosong = centang sadar; pratinjau surat A4 |
 | `app/(dashboard)/payments/pengajuan/[id]/PengajuanDetail.tsx` | `buatUlang` | Unduh Word SPPD + Buat ulang Word SPPD (nomor sama) lewat ConfirmDialog; jawaban tidak pasti = muat ulang (aman diulang) |
-| `app/(dashboard)/payments/FormatSppd.tsx` | `simpan` | Simpan terkunci saat setelan gagal/sedang dimuat (AM-019); nomor terakhir hanya dikirim bila diubah + `expected_last_sequence`; nomor tidak boleh turun dalam setahun (D-05) |
+| `app/(dashboard)/payments/FormatSppd.tsx` | `simpan` | Simpan terkunci saat setelan gagal/sedang dimuat (AM-019); nomor terakhir hanya dikirim bila diubah + `expected_last_sequence`; nomor tidak boleh turun dalam sebulan (D-05, per bulan sejak 14 Des 2026) |
 | `lib/payments-ui.ts` | `statusRekaman`, `kurangLengkap`, `izinPembayaran`, `pratinjauNomor` | Helper murni (cermin validasi cart/create, izin → alasan nonaktif, templat nomor SPPD); diuji `payments-ui.test.ts` |
 | `lib/payments-supervisor.ts` | `saranRekaman`, `saranKeranjang`, `saranFormatSppd`, `suratSppd`, `perkiraanHalaman` | Pendamping deterministik (tanpa pustaka, O(n)): saran + aksi 1-klik di Rekaman/Keranjang/Format SPPD, isi surat SPPD A4 + perkiraan lembar (ukuran Word 16); diuji `payments-supervisor.test.ts` |
 
@@ -1944,8 +1945,8 @@ UI /laporan-harian bagian "Laporan Enigma" (KirimPrincipal.tsx kode "enigma") ->
 
 Laporan Unitama Sari Mas — lapdis (portal lapdis.unitamasarimas.com "Backoffice USM", 3 Des 2026; pengganti Excel admin + unggah tangan):
 ```
-Penjadwal Tugas Windows laptop owner "AccAPI\Lapdis Unitama" 19.30/20.30/21.30 WITA (owner 3 Des 2026: malam seperti ABCPI/Marketama) -> scripts/robot-lapdis/unitama.mjs --kirim
-  (dipasang di %LOCALAPPDATA%\accapi-robot\lapdis; config.json {server, tokenRobot, lapdis{email,password}, sertifikat{windows}})
+Penjadwal Tugas Windows laptop owner "AccAPI\Lapdis Unitama" 19.30/20.30/21.30 WITA (owner 3 Des 2026: malam seperti ABCPI/Marketama) + 08.00/10.00 untuk laporan semalam yang gagal (owner 15 Des) -> scripts/robot-lapdis/unitama.mjs --kirim
+  (dipasang di %USERPROFILE%\accapi-robot\lapdis, BUKAN %LOCALAPPDATA% yang dibelokkan aplikasi MSIX; config.json {server, tokenRobot, lapdis{email,password}, sertifikat{windows}})
   — unggah WAJIB sertifikat klien TLS (CA "USM Distributor Client CA") yang terpasang di Windows laptop owner (Personal, kunci tidak
     bisa diekspor): permintaan lapdis lewat curl.exe Windows (Schannel) --cert "CurrentUser\MY\<thumbprint>", tanpa sandi .p12;
     server menyusun data dan laptop mengunggah. Tanggal laporan = hari ini WITA (putaran sebelum 19.00 = kejaran

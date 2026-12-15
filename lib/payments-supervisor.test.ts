@@ -2,12 +2,12 @@
  * Tujuan: Self-check pendamping Pembayaran & SPPD: kelompok principal+tanggal bayar pabrik ditawarkan (bukan yang sudah terpilih), kurang 1 isian,
  *         selisih WIN (tanpa WIN = bukan selisih), invoice kembar (teks bukan nomor & invoice dipecah = diam; WIN sama/total/jauh = sebab), keranjang (tanggal lampau → hari ini, potongan 0 padahal selisih
  *         negatif, TRF tanpa rekening = blokir, DF/VA), Format SPPD (unmatched = blokir), surat A4 (tanggal Indonesia, jatuh tempo
- *         huruf besar dijepit akhir bulan) dan perkiraan halaman = hasil Word 16 (1/3 penerima = 1 lembar, 15 @7 = 4 lembar).
+ *         dijepit akhir bulan, tanpa huruf besar; nama bank/penerima namaSurat) dan perkiraan halaman = hasil Word 16 (1/3 penerima = 1 lembar, 15 @7 = 4 lembar).
  * Caller: npm test
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { perkiraanHalaman, saranFormatSppd, saranKeranjang, saranRekaman, suratSppd, tambahBulan, tanggalSurat } from "@/lib/payments-supervisor";
+import { namaSurat, perkiraanHalaman, saranFormatSppd, saranKeranjang, saranRekaman, suratSppd, tambahBulan, tanggalSurat } from "@/lib/payments-supervisor";
 import type { Rekaman } from "@/lib/payments-ui";
 
 const R = (id: string, p: Partial<Rekaman> = {}): Rekaman => ({
@@ -110,7 +110,11 @@ test("Keranjang: tanggal lampau → 1-klik hari ini; potongan 0 + selisih negati
     assert.deepEqual(s.find((x) => x.id === "tanggal")?.aksi, { jenis: "tanggal", nilai: "2026-12-09", label: "Pakai hari ini (WITA)" });
     // Potongan diusulkan = selisih, dijepit ke nilai invoice; selisih < Rp 1.000 = pembulatan.
     const pot = s.find((x) => x.id === "potongan:PT A||LPB")?.aksi;
-    assert.ok(pot?.jenis === "potongan" && pot.nilai === 500_000);
+    // LPB: jenis potongan dipilih admin lewat dua tombol (akun Accurate berbeda), bukan ditebak.
+    assert.deepEqual(pot, { jenis: "potongan", group: "PT A||LPB", nilai: 500_000, ke: "klaim", label: "Isi potongan klaim Rp 500.000" });
+    assert.deepEqual(s.find((x) => x.id === "potongan:PT A||LPB")?.aksiLain, { jenis: "potongan", group: "PT A||LPB", nilai: 500_000, ke: "pembelian", label: "Isi potongan pembelian Rp 500.000" });
+    const cbd = saranKeranjang({ tanggal: "2026-12-09", hariIni: "2026-12-09", panin: false, rekening: {}, baris: [{ group_key: "PT A||CBD", principle: "PT A", total: 10_000, gap: -2_000, potongan: 0, jenis: "TRF" }] })[0];
+    assert.deepEqual([cbd.aksi, cbd.aksiLain], [{ jenis: "potongan", group: "PT A||CBD", nilai: 2_000, label: "Isi potongan Rp 2.000" }, undefined]);
     assert.equal(s.some((x) => x.id === "potongan:PT B||LPB"), false);
     assert.ok(s.some((x) => x.id === "dfva:PT B||LPB" && x.tingkat === "periksa"));
     assert.deepEqual(s.find((x) => x.id === "jenis:PT C||LPB")?.aksi, { jenis: "jenisBayar", group: "PT C||LPB", nilai: "TRF", label: "Ubah ke TRF" });
@@ -137,7 +141,7 @@ test("Format SPPD: tidak cocok = blokir + samakan nama; per halaman > daya muat 
     assert.equal(saranFormatSppd({ matched: [{}], unmatched: [], ambiguous: [], empty_rekening: [] }, 6).length, 0);
 });
 
-test("Surat A4: tanggal Indonesia, jatuh tempo dijepit akhir bulan & huruf besar, halaman = hasil Word 16", () => {
+test("Surat A4: tanggal Indonesia, jatuh tempo dijepit akhir bulan (tanpa huruf besar), halaman = hasil Word 16", () => {
     assert.equal(tanggalSurat("2026-12-09"), "9 Desember 2026");
     assert.equal(tambahBulan("2026-08-31", 6), "2027-02-28");
     assert.equal(tambahBulan("2026-11-30", 3), "2027-02-28");
@@ -148,7 +152,7 @@ test("Surat A4: tanggal Indonesia, jatuh tempo dijepit akhir bulan & huruf besar
     });
     assert.equal(surat.tanggal, "Makassar, 31 Agustus 2026");
     assert.equal(surat.jaminan, "19 Februari 2026");
-    assert.equal(surat.jatuhTempo, "28 FEBRUARI 2027");
+    assert.equal(surat.jatuhTempo, "28 Februari 2027"); // owner 14 Des 2026: bukan "28 FEBRUARI 2027"
     assert.equal(surat.penerima[0].jumlahTeks, "Rp 222.019.003");
     // Word 16: 1–6 di hlm 1, 7 sendirian di hlm 2, 8–14 di hlm 3, 15 + penutup di hlm 4.
     assert.deepEqual(surat.penerima.map((p) => p.halaman), [1, 1, 1, 1, 1, 1, 2, 3, 3, 3, 3, 3, 3, 3, 4]);
@@ -156,4 +160,18 @@ test("Surat A4: tanggal Indonesia, jatuh tempo dijepit akhir bulan & huruf besar
     assert.equal(perkiraanHalaman(1, 7), 1);
     assert.equal(perkiraanHalaman(3, 7), 1);
     assert.equal(perkiraanHalaman(6, 7), 2); // halaman 1 penuh: penutup + tanda tangan pindah
+});
+
+test("Surat SPPD: nama bank & penerima dari master HURUF BESAR ditulis seperti contoh owner (14 Des 2026)", () => {
+    const kasus: Array<[string, string]> = [
+        ["BANK PERMATA", "Bank Permata"], ["PT FORISA NUSAPERSADA", "PT Forisa Nusapersada"], ["PT KINO INDONESIA TBK", "PT Kino Indonesia Tbk"],
+        ["PT DOLPHIN FOOD & BEVERAGES INDUSTRY", "PT Dolphin Food & Beverages Industry"], ["BANK JPMORGAN CHASE", "Bank JPMorgan Chase"],
+        ["PT URC INDONESIA", "PT URC Indonesia"], ["PT. FORISA NUSAPERSADA (GT)", "PT. Forisa Nusapersada (GT)"], ["DF", "DF"],
+        // Sudah berhuruf campuran di master = dipakai apa adanya (owner bisa mengatur ejaan khusus).
+        ["PT Principle A Nusantara", "PT Principle A Nusantara"], ["", ""],
+    ];
+    for (const [masuk, keluar] of kasus) assert.equal(namaSurat(masuk), keluar, masuk);
+    const surat = suratSppd({ tanggal: "2026-12-15", nomor: "011/SPA/PDSB/XII/2026", jaminan: "2026-02-19", jatuhTempoBulan: 4, perHalaman: 7,
+        penerima: [{ bank: "BANK PERMATA", rekening: "7310093015122601", penerima: "PT FORISA NUSAPERSADA", jumlah: 575_349_287 }] });
+    assert.deepEqual([surat.penerima[0].bank, surat.penerima[0].penerima, surat.jatuhTempo], ["Bank Permata", "PT Forisa Nusapersada", "15 April 2027"]);
 });

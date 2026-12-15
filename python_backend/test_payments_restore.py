@@ -33,6 +33,8 @@ app.include_router(payments.router)
 app.include_router(sppd.router)
 client = TestClient(app)
 YEAR = shared.wita_now().year
+# Owner 14 Des 2026: urutan SPPD per bulan — nomor uji memakai bulan Romawi berjalan (WITA), bukan bulan tetap.
+MON = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"][shared.wita_now().month - 1]
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -67,7 +69,7 @@ def sppd_seq():
 
 
 def main_check():
-    files = backup_file({"A": rec("A", "S9", f"045/SPA/PDSB/X/{YEAR}"), "B": rec("B", "S9", f"045/SPA/PDSB/X/{YEAR}"), "C": rec("C")})
+    files = backup_file({"A": rec("A", "S9", f"045/SPA/PDSB/{MON}/{YEAR}"), "B": rec("B", "S9", f"045/SPA/PDSB/{MON}/{YEAR}"), "C": rec("C")})
     target = {"lpb": {"OLD": rec("OLD")}, "sppd_settings": {"last_sequence": 30, "sequence_year": YEAR}}
 
     # 1) Unggah LPB menolak berkas backup (dulu: restore diam-diam dengan izin payments.edit saja).
@@ -114,7 +116,7 @@ def main_check():
     assert r.status_code == 400 and raw() == before, r.text[:200]
 
     # 5) D-05: restore TIDAK PERNAH menurunkan nomor SPPD tahun berjalan.
-    files = backup_file({"Z": rec("Z", "S8", f"010/SPA/PDSB/X/{YEAR}")})
+    files = backup_file({"Z": rec("Z", "S8", f"010/SPA/PDSB/{MON}/{YEAR}")})
     write({"lpb": {}, "sppd_settings": {"last_sequence": 30, "sequence_year": YEAR}})
     r = client.post("/payments/sppd/restore-backup", files=files)
     assert r.status_code == 200 and r.json()["sppd"]["last_sequence_after"] == 30, r.text[:300]

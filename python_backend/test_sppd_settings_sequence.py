@@ -1,8 +1,9 @@
-"""Tujuan: Self-check urutan nomor SPPD (AM-019 H08 + keputusan owner D-05/C10, 8 Okt 2026).
+"""Tujuan: Self-check urutan nomor SPPD (AM-019 H08 + owner D-05/C10 8 Okt 2026, diubah owner 14 Des 2026: PER BULAN).
 Caller: `python test_sppd_settings_sequence.py` via run_checks.py. Dependensi: routers.sppd, shared.
 Main Functions: main; assert (1) halaman basi / gagal-muat tidak bisa mengubah last_sequence, (2) nomor urut
-  terakhir TIDAK PERNAH turun di dalam satu tahun — lewat setelan (409) maupun restore backup, (3) tahun baru
-  (tanggal terbit WITA) otomatis mulai 001, (4) field lain tak terganggu.
+  terakhir TIDAK PERNAH turun di dalam satu bulan — lewat setelan (409) maupun restore backup, (3) bulan baru
+  (tanggal terbit WITA) otomatis mulai 001, termasuk data lama yang bulannya dibaca dari nomor terbit, (4) field lain
+  tak terganggu.
 Side Effects: file sementara di direktori temp saja.
 """
 import json
@@ -79,9 +80,29 @@ def settings_route():
     assert st["last_sequence"] == 15 and st.get("sequence_year") != 1999 and st["maturity_months"] == 8, st
 
 
+def settings_route_new_month():
+    # Owner 14 Des 2026 (kasus nyata): urutan tersimpan 46 milik Mei 2026 (data lama tanpa bulan; bulan dari nomor terbit
+    # 046/.../V/2026). Desember belum ada SPPD dari sistem; 10 sudah dibuat manual -> setel 10, berikutnya 011/XII/2026.
+    write_db({"sppd_settings": {"last_sequence": 46, "sequence_year": 2026},
+              "submissions": {"s": {"sppd_no": "046/SPA/PDSB/V/2026"}}})
+    asli = sppd.wita_now
+    sppd.wita_now = lambda: pd.Timestamp("2026-12-14 09:00")
+    try:
+        g = client.get("/payments/sppd/settings?date=2026-12-14")
+        assert g.json()["effective_last_sequence"] == 0 and g.json()["preview_number"] == "001/SPA/PDSB/XII/2026", g.text[:200]
+        r = client.post("/payments/sppd/settings", json={"last_sequence": 10, "expected_last_sequence": 46})
+        assert r.status_code == 200 and r.json()["preview_number"] == "011/SPA/PDSB/XII/2026", r.text[:200]
+        st = shared.load_payments_db()["sppd_settings"]
+        assert (st["last_sequence"], st["sequence_year"], st["sequence_month"]) == (10, 2026, 12), st
+        r = client.post("/payments/sppd/settings", json={"last_sequence": 9, "expected_last_sequence": 10})
+        assert r.status_code == 409 and "satu bulan" in r.json()["error"] and seq() == 10, r.text[:200]
+    finally:
+        sppd.wita_now = asli
+
+
 def settings_route_new_year():
-    # Urutan tersimpan milik 2026; sekarang (WITA) sudah 2027 dan belum ada SPPD terbit tahun ini.
-    write_db({"sppd_settings": {"last_sequence": 45, "sequence_year": 2026}})
+    # Urutan tersimpan milik Desember 2026; sekarang (WITA) sudah Januari 2027 dan belum ada SPPD terbit bulan ini.
+    write_db({"sppd_settings": {"last_sequence": 45, "sequence_year": 2026, "sequence_month": 12}})
     asli = sppd.wita_now
     sppd.wita_now = lambda: pd.Timestamp("2027-01-03 09:00")
     try:
@@ -94,22 +115,28 @@ def settings_route_new_year():
         r = client.post("/payments/sppd/settings", json={"last_sequence": 3, "expected_last_sequence": 45})
         assert r.status_code == 200 and r.json()["effective_last_sequence"] == 3, r.text[:200]
         st = shared.load_payments_db()["sppd_settings"]
-        assert st["last_sequence"] == 3 and st["sequence_year"] == 2027, st
+        assert st["last_sequence"] == 3 and (st["sequence_year"], st["sequence_month"]) == (2027, 1), st
         r = client.post("/payments/sppd/settings", json={"last_sequence": 2, "expected_last_sequence": 3})
-        assert r.status_code == 409 and seq() == 3, f"turun di dalam 2027 diterima: {r.status_code}"
+        assert r.status_code == 409 and seq() == 3, f"turun di dalam Januari 2027 diterima: {r.status_code}"
     finally:
         sppd.wita_now = asli
 
 
-def yearly_numbering():
-    db = {"sppd_settings": {"last_sequence": 45, "sequence_year": 2026}}
+def monthly_numbering():
+    db = {"sppd_settings": {"last_sequence": 45, "sequence_year": 2026, "sequence_month": 12}}
     n, no, _ = shared.next_sppd_number(db, pd.Timestamp("2026-12-31 23:50"))
     assert (n, no) == (46, "046/SPA/PDSB/XII/2026"), (n, no)
     n, no, _ = shared.next_sppd_number(db, pd.Timestamp("2027-01-01 00:05"))
     assert (n, no) == (1, "001/SPA/PDSB/I/2027"), f"tahun baru tidak mulai 001: {(n, no)}"
+    n, no, _ = shared.next_sppd_number(db, pd.Timestamp("2027-01-20 10:00"))
+    assert (n, no) == (2, "002/SPA/PDSB/I/2027"), (n, no)
+    # Owner 14 Des 2026: bulan baru di tahun yang sama juga mulai 001.
     n, no, _ = shared.next_sppd_number(db, pd.Timestamp("2027-02-10 10:00"))
-    assert (n, no) == (2, "002/SPA/PDSB/II/2027"), (n, no)
-    assert db["sppd_settings"]["sequence_year"] == 2027
+    assert (n, no) == (1, "001/SPA/PDSB/II/2027"), f"bulan baru tidak mulai 001: {(n, no)}"
+    assert (db["sppd_settings"]["sequence_year"], db["sppd_settings"]["sequence_month"]) == (2027, 2)
+    # Jam mundur ke bulan sebelumnya: urutan diteruskan (tidak turun, tidak mulai ulang).
+    n, no, _ = shared.next_sppd_number(db, pd.Timestamp("2027-01-31 23:00"))
+    assert n == 2 and (db["sppd_settings"]["sequence_year"], db["sppd_settings"]["sequence_month"]) == (2027, 2), (n, no)
     # Data lama tanpa tahun DAN tanpa nomor terbit: diteruskan (tidak turun, tidak mulai ulang diam-diam).
     legacy = {"sppd_settings": {"last_sequence": 30}}
     n, no, _ = shared.next_sppd_number(legacy, pd.Timestamp("2026-10-09 08:00"))
@@ -126,6 +153,8 @@ def yearly_numbering():
     db3 = legacy_db()
     n, no, _ = shared.next_sppd_number(db3, pd.Timestamp("2026-12-20 09:00"))
     assert (n, no) == (46, "046/SPA/PDSB/XII/2026"), (n, no)
+    # Data lama: bulan urutan dibaca dari nomor terbit (Desember) -> Desember diteruskan; bulan lain tidak.
+    assert shared.get_sppd_settings(legacy_db())["sequence_month"] == 12
     db4 = legacy_db()
     db4["submissions"]["u"] = {"sppd_no": "001/SPA/PDSB/I/2027"}  # tahun terbit terbaru menang
     assert shared.get_sppd_settings(db4)["sequence_year"] == 2027
@@ -144,17 +173,17 @@ def yearly_numbering():
 
 
 def restore_backup_sequence():
-    db = {"sppd_settings": {"last_sequence": 5, "sequence_year": 2026}}
+    db = {"sppd_settings": {"last_sequence": 5, "sequence_year": 2026, "sequence_month": 10}}
     now = pd.Timestamp("2026-10-09 10:00")
     shared.raise_sppd_sequence_from_records(db, [{"sppd_no": "010/SPA/PDSB/X/2026"}, {"sppd_no": "099/SPA/PDSB/XII/2025"}], now)
     assert db["sppd_settings"]["last_sequence"] == 10, f"restore tidak menaikkan urutan: {db['sppd_settings']}"
-    # Restore TIDAK PERNAH menurunkan urutan.
-    shared.raise_sppd_sequence_from_records(db, [{"sppd_no": "003/SPA/PDSB/X/2026"}], now)
+    # Restore TIDAK PERNAH menurunkan urutan; nomor bulan lain di tahun yang sama tidak dihitung (urutan per bulan).
+    shared.raise_sppd_sequence_from_records(db, [{"sppd_no": "003/SPA/PDSB/X/2026"}, {"sppd_no": "040/SPA/PDSB/IX/2026"}], now)
     assert db["sppd_settings"]["last_sequence"] == 10, db["sppd_settings"]
     # Tahun baru: nomor 2027 yang dipulihkan menjadi dasar urutan 2027 (nomor berikutnya 003, bukan 001 ganda).
     later = pd.Timestamp("2027-01-04 10:00")
     shared.raise_sppd_sequence_from_records(db, [{"sppd_no": "002/SPA/PDSB/I/2027"}, {"sppd_no": "050/SPA/PDSB/XII/2026"}], later)
-    assert (db["sppd_settings"]["last_sequence"], db["sppd_settings"]["sequence_year"]) == (2, 2027), db["sppd_settings"]
+    assert (db["sppd_settings"]["last_sequence"], db["sppd_settings"]["sequence_year"], db["sppd_settings"]["sequence_month"]) == (2, 2027, 1), db["sppd_settings"]
     n, no, _ = shared.next_sppd_number(db, later)
     assert (n, no) == (3, "003/SPA/PDSB/I/2027"), (n, no)
     # Nomor tak standar tanpa tahun yang sah ("050/SPA/0123") dihitung seperti nomor tanpa tahun (fail-closed: naik).
@@ -164,8 +193,9 @@ def restore_backup_sequence():
 
 def main():
     settings_route()
+    settings_route_new_month()
     settings_route_new_year()
-    yearly_numbering()
+    monthly_numbering()
     restore_backup_sequence()
     print("OK test_sppd_settings_sequence")
 

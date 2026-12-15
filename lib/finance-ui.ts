@@ -253,7 +253,8 @@ export function alasanFaktur(detail: Array<{ invoiceNo: string }> | undefined): 
 // Rumus Accurate (terbukti dari purchase-payment/detail.do nyata, mis. 110109.2026.12.00005): per faktur `paymentAmount` = yang
 // MELUNASI faktur (bayar tunai + diskon), diskon = baris detailDiscount berakun; nilai cek = Σ (paymentAmount − diskon) = uang transfer.
 
-/** Akun potongan yang dipakai Finance selama ini (300 pelunasan terakhir): dipilih per principal di keranjang. */
+/** Akun potongan yang dipakai Finance selama ini (300 pelunasan terakhir). Owner 15 Des 2026: satu pengajuan/faktur boleh memuat
+ *  keduanya sekaligus (pola nyata: 110109.2026.11.00039); nilainya diisi per jenis di keranjang. */
 export const AKUN_POTONGAN: Record<string, { no: string; nama: string }> = {
     klaim: { no: "110507", nama: "Piutang Claim Principal" },
     pembelian: { no: "710005", nama: "Potongan Pembelian" },
@@ -268,9 +269,10 @@ export const AKUN_DISKON_SAH = [...Object.values(AKUN_POTONGAN).map((a) => a.no)
 /** Rute Bank Panin (SPPD) dibayar dari rekening Panin Dubai; selain itu rekening tujuan principal (mapping Finance). */
 export const ruteBankPanin = (paymentMethod: string | undefined) => /panin/i.test(paymentMethod ?? "") && !/non/i.test(paymentMethod ?? "");
 
-export type FakturBayar = { invoiceNo: string; paymentAmount: number; potongan?: number; jenisPotongan?: string; catatan?: string };
+/** potonganRinci = potongan per jenis (kunci AKUN_POTONGAN), berjumlah `potongan`. */
+export type FakturBayar = { invoiceNo: string; paymentAmount: number; potongan?: number; potonganRinci?: Record<string, number>; catatan?: string };
 export type FakturAccurate = { number: string; sisa: number; vendorNo: string };
-export type BarisRencana = { invoiceNo: string; sisa: number; bayar: number; potongan: number; akunPotongan: string; pembulatan: number };
+export type BarisRencana = { invoiceNo: string; sisa: number; bayar: number; potongan: number; rincian: Array<{ no: string; nama: string; jumlah: number }>; pembulatan: number };
 export type DetailPelunasan = { invoiceNo: string; paymentAmount: number; detailDiscount?: Array<{ accountNo: string; amount: number; discountNotes: string }> };
 export type Rencana =
     | { ok: true; vendorNo: string; chequeAmount: number; detailInvoice: DetailPelunasan[]; baris: BarisRencana[]; jejak: string }
@@ -280,9 +282,21 @@ const sen = (x: number) => Math.round(x * 100) / 100;
 const mikro = (x: number) => Math.round(x * 1e6) / 1e6;
 const rp = (x: number) => `Rp ${sen(x).toLocaleString("id-ID", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 
+/** Potongan satu faktur per akun, jumlahnya tepat `potongan` (jenis terakhir = sisanya); undefined = jenis kosong/asing atau tidak berjumlah sama. */
+function rinciAkun(potongan: number, rinci: Record<string, number> | undefined): BarisRencana["rincian"] | undefined {
+    const isi = Object.entries(rinci ?? {}).filter(([, n]) => n > 0);
+    if (!isi.length || isi.some(([k]) => !Object.hasOwn(AKUN_POTONGAN, k)) || Math.abs(isi.reduce((t, [, n]) => t + n, 0) - potongan) > 0.015) return undefined;
+    let belum = potongan;
+    return isi.map(([k, n], i) => {
+        const jumlah = i === isi.length - 1 ? belum : Math.min(sen(n), belum);
+        belum = sen(belum - jumlah);
+        return { ...AKUN_POTONGAN[k], jumlah };
+    }).filter((x) => x.jumlah > 0);
+}
+
 /**
  * Rencana pelunasan satu pengajuan dari SISA TAGIHAN Accurate yang dibaca langsung: tiap faktur dilunasi penuh = bayar (transfer) +
- * potongan pengajuan (akun sesuai jenis) + selisih pembulatan (≤ BATAS_PEMBULATAN, akun 600136). Ditolak (tidak ada yang dikirim):
+ * potongan pengajuan (satu baris diskon per jenis) + selisih pembulatan (≤ BATAS_PEMBULATAN, akun 600136). Ditolak (tidak ada yang dikirim):
  * faktur tidak ada / sudah lunas di Accurate, pemasok faktur berbeda-beda, jenis potongan belum diisi, bayar + potongan melebihi sisa
  * (lebih dari 1 sen), atau sisa belum terjelaskan > BATAS_PEMBULATAN. Lebih bayar ≤ 1 sen = bayar disesuaikan ke sisa.
  */
@@ -305,8 +319,8 @@ export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate
         if (!(acc.sisa > 0.5)) return { ok: false, alasan: `Faktur ${no} sudah lunas di Accurate; tidak ada yang perlu dibayar.` };
         let bayar = sen(Number(f.paymentAmount) || 0);
         const potongan = sen(Number(f.potongan) || 0);
-        const akun = potongan > 0 && Object.hasOwn(AKUN_POTONGAN, f.jenisPotongan ?? "") ? AKUN_POTONGAN[f.jenisPotongan!] : undefined;
-        if (potongan > 0 && !akun) return { ok: false, alasan: `Jenis potongan ${no} belum diisi di pengajuan (klaim principal / potongan pembelian); kembalikan ke Pembayaran (Ajukan Ulang) lalu isi.` };
+        const rincian = potongan > 0 ? rinciAkun(potongan, f.potonganRinci) : [];
+        if (!rincian) return { ok: false, alasan: `Jenis potongan ${no} belum diisi di pengajuan (klaim principal / potongan pembelian); kembalikan ke Pembayaran (Ajukan Ulang) lalu isi.` };
         if (!(bayar > 0)) return { ok: false, alasan: `Nilai bayar ${no} kosong.` };
         let selisih = mikro(acc.sisa - bayar - potongan);
         if (selisih < -0.01) return { ok: false, alasan: `Bayar + potongan ${no} (${rp(bayar + potongan)}) melebihi sisa tagihan di Accurate (${rp(acc.sisa)}).` };
@@ -315,10 +329,11 @@ export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate
             return { ok: false, alasan: `Sisa tagihan ${no} di Accurate ${rp(acc.sisa)}, dibayar ${rp(bayar)}${potongan ? ` + potongan ${rp(potongan)}` : ""}: kurang ${rp(selisih)} belum dijelaskan. Tambahkan potongan di pengajuan (Ajukan Ulang), atau lunasi manual di Accurate.` };
         }
         const diskon: NonNullable<DetailPelunasan["detailDiscount"]> = [];
-        if (potongan > 0) diskon.push({ accountNo: akun!.no, amount: potongan, discountNotes: (f.catatan?.trim() || akun!.nama).slice(0, 50) });
+        // Satu jenis: catatan = keterangan pengajuan. Dua jenis: nama akun di depan, supaya keterangan klaim tidak menjelaskan potongan pembelian.
+        for (const r of rincian) diskon.push({ accountNo: r.no, amount: r.jumlah, discountNotes: (f.catatan?.trim() ? (rincian.length > 1 ? `${r.nama}: ${f.catatan.trim()}` : f.catatan.trim()) : r.nama).slice(0, 50) });
         if (selisih > 0) diskon.push({ accountNo: AKUN_PEMBULATAN.no, amount: selisih, discountNotes: AKUN_PEMBULATAN.nama });
         detailInvoice.push({ invoiceNo: no, paymentAmount: acc.sisa, ...(diskon.length ? { detailDiscount: diskon } : {}) });
-        baris.push({ invoiceNo: no, sisa: acc.sisa, bayar, potongan, akunPotongan: akun?.no ?? "", pembulatan: selisih });
+        baris.push({ invoiceNo: no, sisa: acc.sisa, bayar, potongan, rincian, pembulatan: selisih });
         cek += bayar;
     }
     if (vendor.size !== 1) return { ok: false, alasan: `Faktur pengajuan ini milik ${vendor.size} pemasok Accurate berbeda (${[...vendor].join(", ")}); satu pelunasan hanya untuk satu pemasok.` };

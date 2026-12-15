@@ -21,6 +21,8 @@ const CORS = () => ({
 const json = (r: Route, body: unknown, status = 200) => r.fulfill({ status, headers: { ...CORS(), "content-type": "application/json" }, body: JSON.stringify(body) });
 const html = (r: Route, status = 500) => r.fulfill({ status, headers: { ...CORS(), "content-type": "text/html" }, body: "<html>Internal Server Error</html>" });
 const tahun = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date()).slice(0, 4);
+// Owner 14 Des 2026: nomor SPPD per bulan — teks layar menyebut bulan & tahun WITA hari ini.
+const bulanIni = `${["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"][Number(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar", month: "2-digit" }).format(new Date())) - 1]} ${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar", year: "numeric" }).format(new Date())}`;
 
 const SETELAN = { last_sequence: 31, sequence_year: Number(tahun), number_template: "{seq:03d}/SPA/PDSB/{roman_month}/{year}", fixed_jaminan_date: "2026-02-19", maturity_months: 6, items_per_page: 7, updated_by: "betterauth|admin|admin.a@contoh.test" };
 const BANK = [{ principle: "PT PRINCIPLE A", bank: "BANK A", rekening: "0213000000", penerima: "PT PRINCIPLE A", has_rekening: true }];
@@ -72,7 +74,7 @@ test("Format SPPD: gagal muat = Simpan terkunci; nomor tidak boleh turun; Simpan
     await expect(main.locator(".fi-attrs")).toContainText("032/SPA/PDSB/X/2026");
 
     await nomor.fill("28");
-    await expect(main.getByText(`Nomor urut SPPD tidak boleh turun di dalam satu tahun: nomor terakhir ${tahun} adalah 031.`, { exact: false })).toBeVisible();
+    await expect(main.getByText(`Nomor urut SPPD tidak boleh turun di dalam satu bulan: nomor terakhir ${bulanIni} adalah 031.`, { exact: false })).toBeVisible();
     await expect(main.locator(".fi-ftb")).toContainText("Perbaiki isian yang ditandai dulu.");
     await expect(main.getByRole("button", { name: "Simpan…" })).toBeDisabled();
     await page.screenshot({ path: "test-results/s6a-format-turun.png", fullPage: true });
@@ -238,11 +240,12 @@ test("Keranjang: pendamping 1-klik (hari ini, potongan), TRF tanpa rekening dibl
     await expect(main.getByLabel("Tanggal bayar Finance")).toHaveValue(hariIni());
     await expect(pendamping.getByText("Tanggal bayar sudah lewat", { exact: false })).toHaveCount(0);
     await expect(pendamping.getByText("PRINCIPLE A: potongan Rp 0 padahal nilai WIN lebih kecil Rp 900.000 dari invoice.")).toBeVisible();
-    await pendamping.getByRole("button", { name: "Isi potongan Rp 900.000" }).click();
-    await expect(main.getByLabel("Potongan PRINCIPLE A", { exact: true })).toHaveValue("900000");
+    await expect(pendamping.getByRole("button", { name: "Isi potongan klaim Rp 900.000" })).toBeVisible();
+    await pendamping.getByRole("button", { name: "Isi potongan pembelian Rp 900.000" }).click();
+    await expect(main.getByLabel("Potongan pembelian PRINCIPLE A")).toHaveValue("900000");
+    await expect(main.getByLabel("Potongan klaim PRINCIPLE A")).toHaveValue("");
 
     await main.getByLabel("Jenis pembayaran PRINCIPLE A").selectOption("TRF");
-    await main.getByLabel("Jenis potongan PRINCIPLE A").selectOption("pembelian");
     await main.getByLabel("Jenis pembayaran PRINCIPLE K").selectOption("TRF");
     await expect(pendamping.getByText("PRINCIPLE K: nomor rekening kosong di master, jenis TRF.")).toBeVisible();
     await expect(pendamping.getByRole("link", { name: "Buka data rekening" })).toHaveAttribute("href", "/payments/sppd#rekening");
@@ -255,7 +258,7 @@ test("Keranjang: pendamping 1-klik (hari ini, potongan), TRF tanpa rekening dibl
     await expect(lembar.getByText(`Makassar, ${tglId(hariIni())}`)).toBeVisible();
     await expect(lembar.getByText("032/SPA/PDSB/XII/2026 (perkiraan)")).toBeVisible();
     await expect(lembar.getByText("19 Februari 2026")).toBeVisible();
-    await expect(lembar.getByText(tglId(tambahBulan(hariIni(), 6)).toUpperCase())).toBeVisible();
+    await expect(lembar.getByText(tglId(tambahBulan(hariIni(), 6)), { exact: false }).last()).toBeVisible(); // jatuh tempo tanpa huruf besar
     await expect(lembar.getByText(": PT Principle A Nusantara Sejahtera Abadi Makmur Indonesia Timur Tbk")).toBeVisible();
     await expect(lembar.getByText(": 0012345678")).toBeVisible();
     await expect(lembar.getByText(": Rp 30.450.000")).toBeVisible();
@@ -276,7 +279,7 @@ test("Keranjang: pendamping 1-klik (hari ini, potongan), TRF tanpa rekening dibl
     await dlg.getByRole("button", { name: "Ajukan ke Finance" }).click();
     await expect(main.getByText("Pengajuan c41e0d27 dibuat.")).toBeVisible();
     expect(kirim.find((k) => k.path === "/payments/cart/submit")?.body).toMatchObject({ target_payment_date: hariIni(), items: [
-        { group_key: "PRINCIPLE A||LPB", jenis_pembayaran: "TRF", potongan: 900000, nilai_pembayaran: 30450000, jenis_potongan: "pembelian" },
+        { group_key: "PRINCIPLE A||LPB", jenis_pembayaran: "TRF", potongan: 900000, nilai_pembayaran: 30450000, potongan_rinci: { klaim: 0, pembelian: 900000 } },
         { group_key: "PRINCIPLE K||LPB", jenis_pembayaran: "DF", potongan: 0, nilai_pembayaran: 5000000 },
     ] });
     await expect(main.getByRole("link", { name: "Unduh Word SPPD (A4)" })).toHaveAttribute("href", "http://localhost:8000/payments/files/sppd_c41e0d27.docx");
@@ -388,11 +391,13 @@ test("Keranjang VA per transaksi (Forisa MT): wajib VA, No. VA per invoice (waji
     await va2.fill("12ab");
     await expect(main.getByText("No. VA harus 8–30 digit angka.")).toBeVisible();
     await va2.fill("8001-0000-0000-0002");
-    await main.getByLabel(`Potongan ${FMT}`).fill("100");
+    await main.getByLabel(`Potongan klaim ${FMT}`).fill("60");
+    await main.getByLabel(`Potongan pembelian ${FMT}`).fill("40");
     await expect(pendamping.getByText(`${FMT}: potongan tidak bisa dipakai untuk VA.`)).toBeVisible();
     await expect(main.locator(".fi-ftb")).toContainText("VA menagih nominal persis tiap invoice.");
     await pendamping.getByRole("button", { name: "Kosongkan potongan" }).click();
-    await expect(main.getByLabel(`Potongan ${FMT}`)).toHaveValue("0");
+    await expect(main.getByLabel(`Potongan klaim ${FMT}`)).toHaveValue("");
+    await expect(main.getByLabel(`Potongan pembelian ${FMT}`)).toHaveValue("");
 
     await main.getByRole("button", { name: "Pratinjau surat SPPD (A4)…" }).click();
     const lembar = page.getByRole("dialog").getByRole("document");
