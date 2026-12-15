@@ -53,7 +53,7 @@ assert [x["nama"] for x in d["item_rules"][3]["benefit"]["komponen"]] == ["Disc"
 
 # kode P> keluar (L02 URC), kecuali Primarasa/Collins yang programnya justru hanya kode P> (pemilik 20 Nov 2026)
 MP = sp.indeks_master(MASTER + [{"kode_barang": "C1P", "nama_barang": "P> COLLINS DIP GLAZE 1KG", "kelompok_barang": "P> COLLINS", "variant": "", "gramasi": "1KG"}])
-for principal, isi in (("PRIMARASA", ["C1P"]), ("URC", [])):
+for principal, isi in (("PRIMARASA", ["C1P"]), ("Collins", ["C1P"]), ("URC", [])):
     d = doc(rule(kode=("C1P", "A1B"), tipe="diskon_persen", komponen=[("Disc", 6, "%")], bonus=None)) | {"principal": principal}
     assert sp.umum(d, MP)["item_rules"][0]["barang"]["kode_barang"] == isi, principal
 assert "### PRIMARASA" in sp.referensi("PRIMARASA") and "HANYA" in sp.referensi("PRIMARASA").upper()
@@ -201,15 +201,26 @@ def samakan(dokumen=(), lalu=(), outlet=None, catatan=(), *rules):
 dok, _, fl = samakan(["Kirim klaim ke claim.gt@priskila.com", "Rekap klaim hardcopy"], ["Kirim klaim ke claim.mt@priskila.com", "Rekap klaim softcopy"])
 assert dok == ["Kirim klaim ke claim.gt@priskila.com", "Rekap klaim hardcopy"] and [f["tingkat"] for f in fl] == ["perlu_cek"], (dok, fl)
 assert samakan(["SKP lengkap signed Toko & Pihak URC"], ["SKP lengkap dengan signed Toko & Pihak URC"])[0] == ["SKP lengkap dengan signed Toko & Pihak URC"]
-for ok in ("Makassar - Alfamidi", "Area Makassar khusus Hypermart", "Kendari", "Toko Ramayana (Makassar)", "Sulawesi (MTI kelas A)"):
+for ok in ("Hanya Sulawesi Barat", "Area Sulawesi dan Timur", "Sulawesi Selatan", "Makassar - Alfamidi", "Area Makassar khusus Hypermart", "Kendari", "Toko Ramayana (Makassar)", "Sulawesi (MTI kelas A)"):
     assert samakan(outlet=ok)[1]["outlet_khusus"] == ok, ok
 assert [samakan(outlet=x)[1]["outlet_khusus"] for x in ("Sulawesi", "Area Sulawesi", "Kalimantan, Sulawesi, Sumbagsel")] == [None] * 3
 _, s, fl = samakan(catatan=["C-TOP005 min. 36 PCS", "Berlaku kelipatan", "Min. 4 CTN"])
 assert s["catatan"] == ["C-TOP005 min. 36 PCS", "Berlaku kelipatan"], "syarat yang belum tertulis di tempat lain tetap tercetak"
 assert [f["tingkat"] for f in fl] == ["info"] and "Min. 4 CTN" in fl[0]["pesan"], fl
+def catat(catatan, keterangan, *rules):
+    x = doc(*(rules or [rule(tipe="potongan_nominal", bonus=None)]))
+    x["programs"][0]["keterangan"] = [keterangan]
+    x["programs"][0]["sections"][0].update(label="Strata", outlet_khusus=None, catatan=[catatan])
+    x["programs"][0]["sections"][0]["kolom"][0]["label"] = "Min. 4 CTN"
+    return sp.samakan_tulisan(x, M)["programs"][0]["sections"][0]["catatan"]
+assert catat("Tidak berlaku untuk Retail", "Tidak berlaku untuk Grosir; hanya Retail") and catat("Berlaku untuk Retail", "Tidak berlaku untuk Retail")
+assert catat("Nilai min tipe nama", "x") and catat("Retail min 5 ctn, Grosir min 10 ctn", "Retail min 10 ctn, Grosir min 5 ctn"), "kata sama, isi beda: tetap dicetak"
+assert not catat("Hanya Retail.", "Tidak berlaku untuk Grosir; hanya Retail"), "anak kalimat yang sama persis = ulangan"
 assert samakan((), (), None, ["Berlaku kelipatan"], rule())[1]["catatan"] == [], "paket sudah berkelipatan: catatan hanya mengulang"
 tetap = ["Klaim yang belum dikirim melewati tenggat tidak akan dibayar", "Barang tidak tersedia di toko tidak diganti", "Berlaku untuk produk L10 dan L12",
-         "Promo berlaku; stok tidak tersedia tidak dikompensasi", "Maks. 2 bulan (klaim belum dikirim hangus)", "Daftar toko yang tidak dilampirkan akan ditolak"]
+         "Promo berlaku; stok tidak tersedia tidak dikompensasi", "Maks. 2 bulan (klaim belum dikirim hangus)", "Daftar toko yang tidak dilampirkan akan ditolak",
+         "Klaim ditolak, lampiran faktur belum dilampirkan", "Program tidak dapat digabung dengan program lain, benefit tidak berlaku",
+         "Diskon digabung dengan benefit reguler", "Klaim ditolak, daftar toko belum dilampirkan"]
 assert sp._isi_surat_saja(tetap) == tetap, sp._isi_surat_saja(tetap)
 buang = []
 assert sp._isi_surat_saja(["Daftar toko belum dilampirkan pada file surat", "Strata per faktur (SELESAI L20/L08)."], buang) == ["Strata per faktur."]

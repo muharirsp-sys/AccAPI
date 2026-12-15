@@ -69,9 +69,10 @@ PER_BERKAS = os.getenv("SUMMARY_PER_BERKAS", "1") != "0"
 _WILAYAH = "Sulawesi,Makassar,Makasar,Kendari,Sulsel,Sul-Sel,Sul Sel,Gowa,Maros"
 _daftar_wilayah = lambda t: [re.escape(w.strip()) for w in t.split(",") if w.strip()]
 WILAYAH = re.compile("|".join(_daftar_wilayah(os.getenv("SUMMARY_WILAYAH", "")) or _daftar_wilayah(_WILAYAH)), re.I)  # kosong = bawaan, bukan cocok semua
-# outlet_khusus yang HANYA menyebut area seluruh distributor ("Area Sulawesi", "Kalimantan, Sulawesi, Sumbagsel") bukan batasan (L24)
+# outlet_khusus yang HANYA menyebut area seluruh distributor ("Area Sulawesi", "Kalimantan, Sulawesi, Sumbagsel") bukan batasan (L24);
+# "Sulawesi Barat" atau nama kota adalah batasan, jadi arah mata angin sengaja tidak ada di sini
 KATA_AREA = re.compile(r"\b(?:area|wilayah|pulau|regional|outlet|hanya|berlaku|untuk|di|dan|serta|khusus|kalimantan|sumatera|sumatra|sumbags?el|sumbagut|"
-                       r"sumbagteng|jawa|bali|nusa tenggara|nusra|ntb|ntt|maluku|papua|sulawesi|indonesia|nasional|timur|barat)\b|[\W_]+", re.I)
+                       r"sumbagteng|jawa|bali|nusa tenggara|nusra|ntb|ntt|maluku|papua|sulawesi|indonesia|nasional)\b|[\W_]+", re.I)
 CR = re.compile(r"^\s*(CR|COST\s*RATIO)\b", re.I)  # Gemini menamai kolom CR "Cost Ratio Promo" (Priskila 1 Nov 2026)
 LUAR_CAKUPAN = ("voucher", "gimmick", "sewa_display")  # pemilik 19 Jul 2026, L14; hanger permanent dikecualikan (29 Okt)
 KOLOM = ("kode_barang", "nama_barang", "kelompok_barang", "variant", "gramasi", "satuan_kecil", "isi_per_karton")
@@ -428,10 +429,11 @@ def _batas_strata(d):
 
 
 # Status berkas, bukan isi surat: benda berkas + belum/tidak tersedia, TANPA kelanjutan ("Barang tidak tersedia tidak diganti" = syarat, tetap)
-STATUS = (r"(?:(?:list|daftar|lampiran|file|excel|berkas)\b[^();,.]{0,40}?\s(?:tidak|belum)\s+(?:tersedia|diunggah|dilampirkan|disertakan)"
+STATUS = (r"(?:(?:list|daftar|excel|file\s+excel|lampiran\s+(?:daftar|list|toko|outlet))\b[^();,.]{0,40}?\s(?:tidak|belum)\s+(?:tersedia|diunggah|dilampirkan|disertakan)"
           r"(?:\s+(?:pada|di|dalam|ke)\s+(?:file|surat|berkas|lampiran|sistem)(?:\s+surat)?)?)")
 # penjelasan pembaca tentang cara mengisi Form, bukan syarat surat: kode bonus/banded dikeluarkan (L01), kolom strata digabung
-PENJELASAN = r"^kode\b[^;]*\bBND\b[^;]*tidak ikut[^;]*$|\bdigabung\b.*\bbenefit\b|\bbenefit\b.*\bdigabung\b"
+PENJELASAN = (r"^kode\b[^;]*\bBND\b[^;]*tidak ikut[^;]*$|^strata\b.*\bdigabung\b.*\bbenefit(?:nya)?\s+(?:sama|identik)\b|"
+              r"^strata\b.*\bbenefit(?:nya)?\s+(?:sama|identik)\b.*\bdigabung\b")
 RUJUKAN = r"L\d{2}(?:\s*(?:[/,&]|dan)\s*L\d{2})*"  # nomor aturan internal prompts/summary_program_referensi.md
 
 
@@ -470,7 +472,7 @@ def _isi_surat_saja(daftar, buang=None):
     for asal in daftar or []:
         t = re.sub(rf"\s*\((?:(?:SELESAI|sesuai|ikut|mengikuti|lihat|aturan)\s+)*{RUJUKAN}\)", "", asal)
         inti = t
-        t = re.sub(rf"\s*\({STATUS}\)|\s*[;,]\s*{STATUS}(?=\s*(?:[;,).]|$))", "", t, flags=re.I).strip()
+        t = re.sub(rf"\s*\({STATUS}\)|\s*;\s*{STATUS}(?=\s*(?:[;).]|$))", "", t, flags=re.I).strip()
         if re.fullmatch(rf"{STATUS}\.?", t, re.I) or re.search(PENJELASAN, t, re.I) or re.search(rf"\b(?:sesuai|ikut|mengikuti|menurut|berdasarkan)\s+(?:aturan\s+)?{RUJUKAN}", t, re.I):
             t = ""
         if buang is not None and t != inti.strip():
@@ -490,7 +492,7 @@ def umum(d, m):
     "Rp per N satuan" = per paket, bonus + diskon % = diskon_persen, satuan bonus sinonim, L09 batas atas strata potongan,
     nama barang sama di satu surat = kode sama."""
     # Primarasa/Collins: programnya justru HANYA kode P> (pemilik 20 Nov 2026, pengecualian L02); tanpa ini semua barangnya terbuang
-    akhiran = ("B",) if "PRIMARASA" in (d.get("principal") or "").upper() else ("B", "P")
+    akhiran = ("B",) if re.search("PRIMARASA|COLLINS", d.get("principal") or "", re.I) else ("B", "P")
     awalan = tuple(a + ">" for a in akhiran)
     for r in d["item_rules"]:
         for wadah in (r["barang"], r["benefit"]["bonus"] or {}):
@@ -576,20 +578,23 @@ def _kata_isi(t):
 
 
 def _sudah_tertulis(catatan, pr, s, rules):
-    """Semua angka, kode, dan kata isi catatan seksi sudah ada di kolom/aturan/keterangan program itu -> mencetaknya hanya mengulang."""
+    """Catatan seksi hanya mengulang bila kalimatnya SAMA dengan satu kolom/syarat/keterangan utuh (atau satu anak kalimatnya), atau "berlaku
+    kelipatan" dan semua barisnya memang berkelipatan. Kata yang kebetulan ada semua tidak cukup: "Tidak berlaku untuk Retail" bukan
+    ulangan "Tidak berlaku untuk Grosir; hanya Retail"."""
     rs = [r for r in rules if r["section_id"] == s["section_id"]]
-    ada = set(_kata_isi(json.dumps([s.get("label"), s.get("outlet_khusus"), s["kolom"], pr.get("keterangan"), pr.get("nama_program"), pr["syarat_claim"],
-                                    [[r["ketentuan"], r["benefit"], r["barang"], r.get("segmen")] for r in rs]], ensure_ascii=False)))
+    tulisan = [s.get("label"), s.get("outlet_khusus"), *(k.get("label") for k in s["kolom"]), *(pr.get("keterangan") or []),
+               *(pr["syarat_claim"].get("dokumen") or []), *(x for r in rs for x in [r["benefit"].get("teks_tampilan"), *(r["ketentuan"].get("syarat_tambahan") or [])])]
+    kalimat = {tuple(_kata_isi(x)) for t in tulisan if t for x in [t, *re.split(r"[;()]|, ", t)]}
     if rs and all(r["ketentuan"].get("kelipatan") for r in rs):
-        ada |= {"berlaku", "kelipatan"}
-    return all(k in ada for k in _kata_isi(catatan))
+        kalimat.add(("berlaku", "kelipatan"))
+    return tuple(_kata_isi(catatan)) in kalimat | {()}
 
 
 def samakan_tulisan(d, m, contoh=None):
     """Beda tulis yang tidak mengubah isi, disamakan dengan Form yang disetujui (diukur di 35 Form Okt-Des 2026): kelompok barang dari
     master dipisah koma; "kelipatan" tidak ditulis dua kali (label seksi dan kolom); outlet khusus yang hanya nama area seluruh distributor
     dikosongkan (L24; "Area Makassar khusus Hypermart" tetap); dokumen klaim memakai kalimat Summary terakhir hanya bila bedanya huruf
-    besar, tanda baca, atau kata sambung; catatan seksi tidak dicetak hanya bila isinya sudah tertulis di bagian lain Form."""
+    besar, tanda baca, atau kata sambung; catatan seksi tidak dicetak hanya bila kalimatnya sudah tertulis di bagian lain Form."""
     for r in d["item_rules"]:
         kel = list(dict.fromkeys(x["kelompok_barang"] for k in r["barang"]["kode_barang"] for x in m.get(k, [])[:1] if x["kelompok_barang"]))
         if kel and len(kel) <= 6 and not (r["barang"]["kelompok_barang"] or "").upper().startswith("ALL"):
@@ -604,6 +609,7 @@ def samakan_tulisan(d, m, contoh=None):
                     k["label"] = re.sub(r"\s*\((?:berlaku\s+)?kelipatan\)\s*$", "", k["label"], flags=re.I)
             if (ok := s.get("outlet_khusus")) and re.search("sulawesi|indonesia|nasional", ok, re.I) and not KATA_AREA.sub("", ok):
                 s["outlet_khusus"] = None
+                buang.append(f"khusus area '{ok}' = seluruh wilayah distributor")
             if s.get("outlet_khusus"):
                 s["outlet_khusus"] = next(iter(_isi_surat_saja([s["outlet_khusus"]], buang)), None)
             if ulang := [c for c in s.get("catatan") or [] if _sudah_tertulis(c, pr, s, d["item_rules"])]:
