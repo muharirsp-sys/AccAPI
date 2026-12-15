@@ -24,6 +24,7 @@ BASE = Path(__file__).resolve().parent
 REPO = BASE.parent
 SEPT = REPO / "reference_surat_program" / "sept26"
 
+os.environ.setdefault("SUMMARY_AI_PROVIDER", "mistral")  # alat ini membaca dengan Mistral (cache & kunci .env.local)
 if not os.getenv("MISTRAL_API_KEY"):
     berkas = REPO / ".env.local"
     if berkas.is_file():
