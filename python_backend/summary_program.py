@@ -623,12 +623,13 @@ def _kata_isi(t):
 
 
 def _sudah_tertulis(catatan, pr, s, rules):
-    """Catatan seksi hanya mengulang bila kalimatnya SAMA dengan satu kolom/syarat/keterangan utuh (atau satu anak kalimatnya), atau "berlaku
+    """Catatan seksi hanya mengulang bila kalimatnya SAMA dengan satu kolom/keterangan/dokumen TERCETAK yang utuh (atau satu anak kalimatnya), atau "berlaku
     kelipatan" dan semua barisnya memang berkelipatan. Kata yang kebetulan ada semua tidak cukup: "Tidak berlaku untuk Retail" bukan
-    ulangan "Tidak berlaku untuk Grosir; hanya Retail"."""
+    ulangan "Tidak berlaku untuk Grosir; hanya Retail". ketentuan.syarat_tambahan tidak dicetak Form, jadi tidak dihitung: "WAJIB ada K316EU"
+    (Dahlia) dan "Hanya untuk toko yang sudah TTD SKP" (Fonterra) sempat hilang dari Form karenanya (16 Des 2026)."""
     rs = [r for r in rules if r["section_id"] == s["section_id"]]
     tulisan = [s.get("label"), s.get("outlet_khusus"), *(k.get("label") for k in s["kolom"]), *(pr.get("keterangan") or []),
-               *(pr["syarat_claim"].get("dokumen") or []), *(x for r in rs for x in [r["benefit"].get("teks_tampilan"), *(r["ketentuan"].get("syarat_tambahan") or [])])]
+               *(pr["syarat_claim"].get("dokumen") or []), *(r["benefit"].get("teks_tampilan") for r in rs)]
     kalimat = {tuple(_kata_isi(x)) for t in tulisan if t for x in [t, *re.split(r"[;()]|, ", t)]}
     if rs and all(r["ketentuan"].get("kelipatan") for r in rs):
         kalimat.add(("berlaku", "kelipatan"))

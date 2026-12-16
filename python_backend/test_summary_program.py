@@ -114,6 +114,11 @@ assert sp._isi_surat_saja(["Kolom K1 untuk Kalimantan, Sulawesi, Sumbagsel; K2 u
                            "Klaim digabung per bulan. Kolom K2 untuk Grosir", "Berlaku untuk K1010001006010; klaim per nota"], buang) \
     == ["NO RETURN", "Klaim digabung per bulan", "Berlaku untuk K1010001006010; klaim per nota"] and len(buang) == 5
 
+# catatan seksi yang kalimatnya hanya ada di syarat_tambahan (tidak dicetak) tetap dicetak (Dahlia "WAJIB ada K316EU")
+x = doc(rule("R1"))
+x["programs"][0]["sections"][0]["catatan"], x["item_rules"][0]["ketentuan"]["syarat_tambahan"] = ["WAJIB ada K316EU"], ["WAJIB ada K316EU"]
+assert sp.samakan_tulisan(x, M)["programs"][0]["sections"][0]["catatan"] == ["WAJIB ada K316EU"]
+
 # keterangan Form hanya isi surat: rujukan aturan internal tidak tercetak
 assert sp._isi_surat_saja(["Berlaku kelipatan (L08).", "Hanya baris area Sulawesi yang dicetak sesuai L24; baris lain tidak dibuat rule.", "NO RETURN"]) \
     == ["Berlaku kelipatan.", "NO RETURN"]
