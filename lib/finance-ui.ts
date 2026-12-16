@@ -266,9 +266,11 @@ export const AKUN_POTONGAN: Record<string, { no: string; nama: string }> = {
 export const AKUN_PEMBULATAN = { no: "600136", nama: "Selisih Pembulatan" };
 /** ponytail: batas pembulatan otomatis per faktur; di atasnya sisa tagihan harus dijelaskan (potongan di pengajuan) — bukan ditebak. */
 export const BATAS_PEMBULATAN = 1000;
-/** Owner 16 Des 2026: invoice principal dibulatkan ke rupiah penuh bisa melebihi sisa Accurate (berpecahan). Lebih ≤ Rp 1 per faktur =
- *  nilai pelunasan mengikuti sisa faktur, seperti kebiasaan Finance (75 dari 200 nilai cek berpecahan, diskon negatif tidak pernah ada). */
-export const BATAS_LEBIH_BAYAR = 1;
+/** Owner 16 Des 2026: invoice principal dibulatkan ke rupiah penuh bisa melebihi sisa Accurate (berpecahan). Lebih sampai batas
+ *  ini per faktur = nilai pelunasan mengikuti sisa faktur, kelebihannya dijurnal (jurnalLebihBayar), seperti kebiasaan Finance (diskon negatif
+ *  tidak pernah ada). Awalnya Rp 1; dinaikkan owner 16 Des 2026. Di atasnya, atau di atas sisa fakturnya sendiri
+ *  (faktur hampir lunas), ditolak: kemungkinan salah bayar. */
+export const BATAS_LEBIH_BAYAR = 10_000;
 /** Owner 16 Des 2026: kelebihan transfer dicatat lewat Jurnal Umum (debit akun ini, kredit rekening bank), bukan di Purchase Payment. */
 export const AKUN_UTANG = { no: "210101", nama: "Utang Usaha IDR" };
 /** Satu-satunya akun yang boleh muncul sebagai diskon pelunasan (diperiksa lagi di server: normalizePurchasePaymentPayload). */
@@ -281,7 +283,7 @@ export const ruteBankPanin = (paymentMethod: string | undefined) => /panin/i.tes
 export type FakturBayar = { invoiceNo: string; paymentAmount: number; potongan?: number; potonganRinci?: Record<string, number>; catatan?: string };
 /** branchId 0 = cabang tidak terbaca. */
 export type FakturAccurate = { number: string; sisa: number; vendorNo: string; branchId: number; branchName: string };
-export type BarisRencana = { invoiceNo: string; sisa: number; bayar: number; potongan: number; rincian: Array<{ no: string; nama: string; jumlah: number }>; pembulatan: number };
+export type BarisRencana = { invoiceNo: string; sisa: number; bayar: number; potongan: number; rincian: Array<{ no: string; nama: string; jumlah: number }>; pembulatan: number; /** Transfer di atas sisa faktur. */ lebih: number };
 export type DetailPelunasan = { invoiceNo: string; paymentAmount: number; detailDiscount?: Array<{ accountNo: string; amount: number; discountNotes: string }> };
 /** lebihBayar = uang yang ditransfer − chequeAmount bila ada faktur lebih bayar (≥ 1 sen; selain itu 0): dijurnal Finance, lihat jurnalLebihBayar. */
 export type Rencana =
@@ -351,7 +353,9 @@ export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate
         if (!rincian) return { ok: false, alasan: `Jenis potongan ${no} belum diisi di pengajuan (klaim principal / potongan pembelian); kembalikan ke Pembayaran (Ajukan Ulang) lalu isi.` };
         if (!(bayar > 0)) return { ok: false, alasan: `Nilai bayar ${no} kosong.` };
         let selisih = mikro(acc.sisa - bayar - potongan);
-        if (selisih < -BATAS_LEBIH_BAYAR) return { ok: false, alasan: `Bayar + potongan ${no} (${rp(bayar + potongan)}) melebihi sisa tagihan di Accurate (${rp(acc.sisa)}).` };
+        const batasLebih = Math.min(BATAS_LEBIH_BAYAR, acc.sisa);
+        if (selisih < -batasLebih) return { ok: false, alasan: `Bayar + potongan ${no} (${rp(bayar + potongan)}) melebihi sisa tagihan di Accurate (${rp(acc.sisa)}) lebih dari ${rp(batasLebih)}; periksa nilai bayarnya.` };
+        const lebihFaktur = Math.max(0, -selisih);
         if (selisih < 0) { adaLebih = true; bayar = mikro(acc.sisa - potongan); selisih = 0; }
         if (!(bayar > 0)) return { ok: false, alasan: `Potongan ${no} (${rp(potongan)}) menghabiskan sisa tagihan di Accurate (${rp(acc.sisa)}); tidak ada yang ditransfer.` };
         if (selisih > BATAS_PEMBULATAN) {
@@ -362,7 +366,7 @@ export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate
         for (const r of rincian) diskon.push({ accountNo: r.no, amount: r.jumlah, discountNotes: (f.catatan?.trim() ? (rincian.length > 1 ? `${r.nama}: ${f.catatan.trim()}` : f.catatan.trim()) : r.nama).slice(0, 50) });
         if (selisih > 0) diskon.push({ accountNo: AKUN_PEMBULATAN.no, amount: selisih, discountNotes: AKUN_PEMBULATAN.nama });
         detailInvoice.push({ invoiceNo: no, paymentAmount: acc.sisa, ...(diskon.length ? { detailDiscount: diskon } : {}) });
-        baris.push({ invoiceNo: no, sisa: acc.sisa, bayar, potongan, rincian, pembulatan: selisih });
+        baris.push({ invoiceNo: no, sisa: acc.sisa, bayar, potongan, rincian, pembulatan: selisih, lebih: lebihFaktur });
         transfer += Number(f.paymentAmount);
     }
     if (vendor.size !== 1) return { ok: false, alasan: `Faktur pengajuan ini milik ${vendor.size} pemasok Accurate berbeda (${[...vendor].join(", ")}); satu pelunasan hanya untuk satu pemasok.` };

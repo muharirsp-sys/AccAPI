@@ -261,7 +261,7 @@ test("owner 15 Des 2026: klaim DAN potongan pembelian dalam satu faktur = dua di
     assert.deepEqual(s.baris[0].rincian.map((x) => x.jumlah), [16.67, 16.66]);
 });
 
-test("owner 16 Des 2026: invoice dibulatkan ke rupiah penuh (lebih ≤ Rp 1 per faktur) = nilai pelunasan mengikuti sisa faktur, lolos pemeriksaan server", () => {
+test("owner 16 Des 2026: invoice dibulatkan ke rupiah penuh (lebih di bawah Rp 1) = nilai pelunasan mengikuti sisa faktur, lolos pemeriksaan server", () => {
     const a = (number: string, sisa: number) => ({ number, sisa, vendorNo: "S-X", branchId: 850, branchName: "CABANG A" });
     // Nilai rekaan: A lebih 0,85; B kurang 0,24 (pembulatan 600136).
     const faktur = [
@@ -274,6 +274,20 @@ test("owner 16 Des 2026: invoice dibulatkan ke rupiah penuh (lebih ≤ Rp 1 per 
     assert.deepEqual(r.baris.map((x) => [x.bayar, x.potongan, x.pembulatan]), [[899_999.55, 100_000.6, 0], [450_000, 50_000, 0.24]]);
     assert.equal(r.chequeAmount, 1_349_999.55);
     assert.equal(r.lebihBayar, 0.85);
+    const server = normalizePurchasePaymentPayload([{ bankNo: "110109", vendorNo: r.vendorNo, branchId: r.branchId, chequeAmount: r.chequeAmount, transDate: "16/12/2026", chequeDate: "16/12/2026", paymentMethod: "BANK_TRANSFER", description: "uji", detailInvoice: r.detailInvoice }]);
+    assert.ok("item" in server, JSON.stringify(server));
+    assert.equal(periksaTerhadapSisa(server.item, sisa), undefined);
+});
+
+test("owner 16 Des 2026: lebih bayar sampai Rp 10.000 per faktur = lunas sebesar sisa, kelebihan + pembulatan faktur lain tepat uang yang ditransfer", () => {
+    // Nilai rekaan: A lebih 36,2568; B kurang 5,174 (600136); C lebih 9.999,9.
+    const sisa = [["A", 840_556.7432], ["B", 127_637.174], ["C", 232_679.1]].map(([number, n]) => ({ number: String(number), sisa: Number(n), vendorNo: "S-X", branchId: 850, branchName: "CABANG A" }));
+    const r = rencanaPelunasan([{ invoiceNo: "A", paymentAmount: 840_592.99999997, potongan: 2.98e-8, potonganRinci: {} }, { invoiceNo: "B", paymentAmount: 127_632 }, { invoiceNo: "C", paymentAmount: 242_679 }], sisa);
+    assert.ok(r.ok);
+    assert.deepEqual(r.detailInvoice.map((d) => d.paymentAmount), sisa.map((x) => x.sisa)); // tidak pernah melunasi lebih dari sisa
+    assert.deepEqual(r.baris.map((x) => [x.lebih, x.pembulatan]), [[36.2568, 0], [0, 5.174], [9_999.9, 0]]);
+    assert.equal(r.lebihBayar, 10_036.1568);
+    assert.equal(Math.round((r.chequeAmount + r.lebihBayar) * 1e6) / 1e6, 1_210_904);
     const server = normalizePurchasePaymentPayload([{ bankNo: "110109", vendorNo: r.vendorNo, branchId: r.branchId, chequeAmount: r.chequeAmount, transDate: "16/12/2026", chequeDate: "16/12/2026", paymentMethod: "BANK_TRANSFER", description: "uji", detailInvoice: r.detailInvoice }]);
     assert.ok("item" in server, JSON.stringify(server));
     assert.equal(periksaTerhadapSisa(server.item, sisa), undefined);
@@ -307,7 +321,8 @@ test("tahap 3: rencana pelunasan DITOLAK (tidak ada yang dikirim) bila tidak bis
     const alasan = (f: Parameters<typeof rencanaPelunasan>[0], a: Parameters<typeof rencanaPelunasan>[1]) => { const r = rencanaPelunasan(f, a); return r.ok ? "" : r.alasan; };
     assert.match(alasan([{ invoiceNo: "X", paymentAmount: 1 }], []), /tidak ditemukan di Accurate/);
     assert.match(alasan([{ invoiceNo: "X", paymentAmount: 1 }], [acc("X", 0)]), /sudah lunas/);
-    assert.match(alasan([{ invoiceNo: "X", paymentAmount: 101.01 }], [acc("X", 100)]), /melebihi sisa tagihan/);
+    assert.match(alasan([{ invoiceNo: "X", paymentAmount: 110_000.01 }], [acc("X", 100_000)]), /melebihi sisa tagihan .* lebih dari Rp 10\.000/);
+    assert.match(alasan([{ invoiceNo: "X", paymentAmount: 9_000 }], [acc("X", 3_000)]), /lebih dari Rp 3\.000/); // faktur hampir lunas: kelebihan > sisanya sendiri
     assert.match(alasan([{ invoiceNo: "X", paymentAmount: 0.5, potongan: 100, potonganRinci: { klaim: 100 } }], [acc("X", 99.9)]), /menghabiskan sisa tagihan/);
     assert.match(alasan([{ invoiceNo: "X", paymentAmount: 90_000 }], [acc("X", 100_000)]), /kurang Rp 10\.000 belum dijelaskan/);
     assert.match(alasan([{ invoiceNo: "X", paymentAmount: 90, potongan: 10 }], [acc("X", 100)]), /Jenis potongan X belum diisi/);
