@@ -123,13 +123,14 @@ export function saranRekaman(rows: Rekaman[], dipilih: ReadonlySet<string> = new
 
     // Owner 16 Des 2026: LPB bertanda CBD di Accurate wajib punya pasangan CBD — satu saran per principal, sampai semuanya terhubung.
     const lepas = new Map<string, Rekaman[]>();
-    for (const r of rows) if (statusRekaman(r) === "cbd_lepas") lepas.set(t(r.principle), [...(lepas.get(t(r.principle)) ?? []), r]);
+    const terlanjur = (r: Rekaman) => statusRekaman(r) === "diajukan" && tipeRekaman(r) === "LPB" && Boolean(t(r.accurate_cbd)) && t(r.accurate_status) !== "lunas";
+    for (const r of rows) if (statusRekaman(r) === "cbd_lepas" || terlanjur(r)) lepas.set(t(r.principle), [...(lepas.get(t(r.principle)) ?? []), r]);
     for (const [pr, rs] of lepas) {
         const pasangan = rows.find((r) => cbdBerjalan(r) && t(r.principle).toUpperCase() === pr.toUpperCase());
         const lihat: Aksi = { jenis: "sorot", ids: rs.map((r) => r.record_id), label: `Tampilkan ${rs.length} LPB` };
         out.push({
             id: `cbd:${pr}`, tingkat: "periksa", judul: `${rs.length} LPB ${pr} bertanda CBD belum dihubungkan (${rp(rs.reduce((a, r) => a + nilaiWin(r), 0))}).`,
-            isi: `${daftar(rs.map((r) => `${nama(r)} (${t(r.accurate_cbd)})`))}. Barangnya sudah dibayar di muka, jadi tidak bisa diajukan bayar. ${pasangan
+            isi: `${daftar(rs.map((r) => `${nama(r)} (${t(r.accurate_cbd)})`))}. Barangnya sudah dibayar di muka, jadi tidak bisa diajukan bayar. ${rs.some(terlanjur) ? `${daftar(rs.filter(terlanjur).map(nama))} terlanjur diajukan: minta Finance mengembalikannya dulu. ` : ""}${pasangan
                 ? "Cocokkan tanggal CBD-nya lalu hubungkan." : "CBD-nya belum tercatat di aplikasi: tambahkan lewat Tambah manual (CBD), ajukan lewat Non Panin dengan keterangan \"sudah ditransfer\", lalu hubungkan."}`,
             ...(pasangan ? { aksi: { jenis: "buka", id: pasangan.record_id, label: `Buka CBD ${pr}` } as Aksi, aksiLain: lihat } : { aksi: lihat }),
         });

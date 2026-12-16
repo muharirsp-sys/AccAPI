@@ -5,7 +5,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FIELDS, barisStatus, keIso, petaRincian, tandaCbd } from "@/lib/pembayaran/faktur-pembelian";
+import { tandaCbd } from "@/lib/finance-ui";
+import { FIELDS, barisStatus, keIso, petaRincian } from "@/lib/pembayaran/faktur-pembelian";
 
 const VENDOR = { vendorNo: "S-FKS", name: "Fks Food Sejahtera Tbk P", id: 11653 };
 

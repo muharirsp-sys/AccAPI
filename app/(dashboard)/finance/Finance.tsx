@@ -22,7 +22,7 @@ import {
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { fuzzyMatch } from "@/lib/fuzzySearch";
 import {
-    AKUN_PEMBULATAN, AKUN_POTONGAN, LABEL_POSTING, alasanCbd, alasanFaktur, alasanTidakAda, alasanUlangCbd, catatanPosting, izinFinance, jurnalLebihBayar, kodeTampil, kunciBaris, lepasKunciLokal, rpPersis, ruteBankPanin, saringCatatan, statusPosting, tanggalCbd,
+    AKUN_PEMBULATAN, AKUN_POTONGAN, LABEL_POSTING, alasanBertandaCbd, alasanCbd, alasanFaktur, alasanTidakAda, alasanUlangCbd, catatanPosting, izinFinance, jurnalLebihBayar, kodeTampil, kunciBaris, lepasKunciLokal, rpPersis, ruteBankPanin, saringCatatan, statusPosting, tanggalCbd,
     statusTransfer, tandaSelesai, type AttemptFinance, type Rencana, type StatusPosting,
 } from "@/lib/finance-ui";
 import { alasanHubungkanCbd, angka } from "@/lib/payments-ui";
@@ -154,7 +154,8 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
         if (!sesi.tersambung) return "Login dan buka database Accurate dulu.";
         const bukanLpb = b.posting.catatanTertinggal ? undefined : alasanCbd(b.r.tipe_pengajuan, b.r.lpb_terhubung);
         if (bukanLpb && b.r.tipe_pengajuan === "CBD") return bukanLpb;
-        const faktur = alasanFaktur(b.r.detail_invoices) ?? bukanLpb;
+        const faktur = alasanFaktur(b.r.detail_invoices) ?? bukanLpb
+            ?? (b.posting.catatanTertinggal || b.r.tipe_pengajuan === "CBD" ? undefined : b.r.detail_invoices.map((d) => alasanBertandaCbd(d.invoiceNo, d.cbd)).find(Boolean));
         if (faktur) return faktur;
         if (!(Number(b.r.total_nilai) > 0)) return "Nilai dibayar 0; tidak ada yang bisa diposting.";
         const t = tujuanDari(b);
@@ -412,7 +413,7 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
             )}
             {data && data.lpbLepas.length > 0 && (
                 <MessageStrip tone="warn" title={`${data.lpbLepas.length} LPB bertanda CBD belum dihubungkan (${rupiah(data.lpbLepas.reduce((t, x) => t + x.nilai, 0))}).`}>
-                    {data.lpbLepas.slice(0, 5).map((x) => `${x.no_lpb} ${x.principle} (${x.cbd})`).join(", ")}{data.lpbLepas.length > 5 ? `, dan ${data.lpbLepas.length - 5} lainnya` : ""}. Buka pengajuan CBD-nya lalu tekan Hubungkan LPB.
+                    {data.lpbLepas.slice(0, 5).map((x) => `${x.no_lpb} ${x.principle} (${x.cbd}${x.diajukan ? ", terlanjur diajukan" : ""})`).join(", ")}{data.lpbLepas.length > 5 ? `, dan ${data.lpbLepas.length - 5} lainnya` : ""}. Buka pengajuan CBD-nya lalu tekan Hubungkan LPB{data.lpbLepas.some((x) => x.diajukan) ? "; yang terlanjur diajukan dikembalikan ke Pembayaran dulu" : ""}.
                 </MessageStrip>
             )}
             {load.status === "galat" && data && <MessageStrip tone="neg" title="Gagal memuat ulang pengajuan.">{load.error} Yang tampil hasil sebelumnya; aksi tulis dikunci. <Button variant="tertiary" onClick={muatUlang}>Coba lagi</Button></MessageStrip>}

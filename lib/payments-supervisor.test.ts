@@ -184,6 +184,9 @@ test("Saran CBD (owner 16 Des 2026): LPB bertanda CBD tanpa pasangan selalu dita
     assert.match(a.judul, /2 LPB PT A bertanda CBD belum dihubungkan \(Rp 2\.000\.000\)/);
     assert.deepEqual([a.aksi, a.aksiLain], [{ jenis: "buka", id: "C1", label: "Buka CBD PT A" }, { jenis: "sorot", ids: ["L1", "L2"], label: "Tampilkan 2 LPB" }]);
     assert.match(b.isi, /belum tercatat di aplikasi/);
+    // Terlanjur diajukan biasa sebelum ditandai: tetap diperingatkan, bukan hilang karena terkunci.
+    const [c] = saranRekaman([l("L9", "PT C", { submission_id: "SX", status_pembayaran: "Belum Transfer", locked_reason: "sudah diajukan" })]).filter((s) => s.id.startsWith("cbd:"));
+    assert.match(c.isi, /L9 terlanjur diajukan: minta Finance mengembalikannya dulu/);
     assert.equal(a.dicek, undefined, "saran CBD tidak boleh disembunyikan dengan 'sudah dicek'");
     assert.equal(saranRekaman(rows.map((r) => ({ ...r, cbd_submission_id: "S1" }))).filter((s) => s.id.startsWith("cbd:")).length, 0);
 });

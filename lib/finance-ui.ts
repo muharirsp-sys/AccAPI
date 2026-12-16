@@ -6,7 +6,7 @@
  * Dependensi: lib/finance-post-status (postStatusNote, teks C11), lib/promo-ui (tgl), tipe Tone.
  * Main Functions: izinFinance, statusTransfer, statusPosting, kodeTampil, tandaSelesai, lepasKunciLokal, kunciBaris, bedaPengajuan, potongKelompok, alasanTidakAda, saringCatatan, catatanPosting, alasanFaktur,
  *   rencanaPelunasan (tahap 3 owner 10 Des 2026: faktur lunas penuh di Accurate + potongan + selisih pembulatan), AKUN_POTONGAN, nilaiCek (cek persis 6 desimal; juga dipakai
- *   lib/accurate-write-attempt di server), jurnalLebihBayar, ruteBankPanin; CBD (owner 16 Des 2026): bagiCbd, tanggalCbd, alasanCbd, alasanUlangCbd.
+ *   lib/accurate-write-attempt di server), jurnalLebihBayar, ruteBankPanin; CBD (owner 16 Des 2026): bagiCbd, cocokCbd, tanggalCbd, alasanCbd, alasanUlangCbd, tandaCbd, alasanBertandaCbd.
  * Side Effects: Tidak ada.
  */
 import type { Tone } from "@/components/fiori/core";
@@ -286,7 +286,7 @@ export const ruteBankPanin = (paymentMethod: string | undefined) => /panin/i.tes
  *  (bagiCbd), jadi dipakai sampai 6 desimal; tanpa itu dibulatkan sen seperti isian pengajuan. */
 export type FakturBayar = { invoiceNo: string; paymentAmount: number; potongan?: number; potonganRinci?: Record<string, number>; catatan?: string; persis?: true };
 /** branchId 0 = cabang tidak terbaca. `tanggal` = YYYY-MM-DD ("" tak terbaca). */
-export type FakturAccurate = { number: string; sisa: number; vendorNo: string; branchId: number; branchName: string; tanggal?: string };
+export type FakturAccurate = { number: string; sisa: number; vendorNo: string; branchId: number; branchName: string; tanggal?: string; cbd?: string };
 export type BarisRencana = { invoiceNo: string; sisa: number; bayar: number; potongan: number; rincian: Array<{ no: string; nama: string; jumlah: number }>; pembulatan: number };
 export type DetailPelunasan = { invoiceNo: string; paymentAmount: number; detailDiscount?: Array<{ accountNo: string; amount: number; discountNotes: string }> };
 /** lebihBayar = uang yang ditransfer − chequeAmount bila ada faktur lebih bayar (≥ 1 sen; selain itu 0): dijurnal Finance, lihat jurnalLebihBayar. */
@@ -381,6 +381,14 @@ export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate
 }
 
 // ── CBD (bayar di muka) dilunasi lewat LPB yang datang kemudian — owner 16 Des 2026 ─────────────────────────────────────────────
+/** "SI 1 (PO 2) /DO-3 (CBD TGL 4/12/26)" -> "CBD TGL 4/12/26" (cara gudang/Finance menandai barang yang sudah dibayar di muka). */
+export const tandaCbd = (keterangan: unknown): string => (/\bCBD\b[^\n)]*/i.exec(String(keterangan ?? ""))?.[0] ?? "").trim().slice(0, 40);
+
+/** LPB bertanda CBD hanya boleh dilunasi lewat pengajuan CBD-nya, termasuk bila terlanjur diajukan biasa; undefined = tidak bertanda.
+ *  Diperiksa di layar Finance (tanda sinkron + bacaan langsung) DAN di server posting (periksaTerhadapSisa). */
+export const alasanBertandaCbd = (nomor: string, cbd: string | undefined): string | undefined => cbd
+    ? `Faktur ${nomor} bertanda ${cbd} di Accurate, jadi sudah dibayar di muka. Jangan dibayar lagi: kembalikan ke Pembayaran, lalu hubungkan ke CBD-nya.` : undefined;
+
 /** Alasan pengajuan bukan LPB belum bisa diposting; undefined = LPB, atau CBD yang sudah punya LPB terhubung. */
 export function alasanCbd(tipe: string, lpbTerhubung: number | undefined): string | undefined {
     if (tipe === "LPB" || (tipe === "CBD" && Number(lpbTerhubung) > 0)) return undefined;
@@ -394,6 +402,11 @@ export function alasanUlangCbd(r: { tipe_pengajuan: string; status_pembayaran: s
     if (/sudah/i.test(r.status_pembayaran)) return "CBD ini sudah ditandai ditransfer; tandai Belum transfer dulu bila uangnya ternyata tidak keluar.";
     return r.lpb_terhubung ? "CBD ini masih terhubung ke LPB; lepas hubungannya dulu." : undefined;
 }
+
+/** 1 sen di bawah batas per faktur: rencanaPelunasan memeriksa lagi dengan batas penuh. */
+const LEBIH_CBD = BATAS_LEBIH_BAYAR - 0.01;
+/** Selisih (tagihan LPB − transfer − potongan) yang boleh diposting; dipakai juga dialog Hubungkan supaya "cocok" berarti sama. */
+export const cocokCbd = (selisih: number, jumlahLpb: number) => selisih <= BATAS_PEMBULATAN && selisih >= -LEBIH_CBD * jumlahLpb;
 
 /**
  * Satu transfer CBD + potongannya dibagi ke SEMUA LPB terhubung menurut sisa tagihan Accurate, supaya rencanaPelunasan melunasi tiap
@@ -416,14 +429,12 @@ export function bagiCbd(p: { dibayar: number; potonganRinci: Record<string, numb
     const selisih = mikro(total - p.dibayar - potongan);
     const rumus = `LPB terhubung ${rp(total)}, CBD ditransfer ${rp(p.dibayar)}${potongan ? ` + potongan ${rp(potongan)}` : ""}`;
     if (selisih > BATAS_PEMBULATAN) return { ok: false, alasan: `${rumus}: transfernya kurang ${rp(selisih)}. Periksa LPB yang dihubungkan, atau isi potongan klaim/pembelian yang menjelaskannya.` };
-    // 1 sen di bawah batas per faktur: rencanaPelunasan memeriksa lagi dengan batas penuh.
-    const lebihMaks = BATAS_LEBIH_BAYAR - 0.01;
-    if (selisih < -lebihMaks * lpb.length) return { ok: false, alasan: `${rumus}: transfernya lebih ${rp(-selisih)}. Hubungkan LPB lain dari CBD ini yang sudah datang, atau tunggu LPB berikutnya.` };
+    if (!cocokCbd(selisih, lpb.length)) return { ok: false, alasan: `${rumus}: transfernya lebih ${rp(-selisih)}. Hubungkan LPB lain dari CBD ini yang sudah datang, atau tunggu LPB berikutnya.` };
     const faktur: FakturBayar[] = lpb.map((no, i) => ({ invoiceNo: no, paymentAmount: sisa[i], potongan: 0, potonganRinci: {}, catatan: p.catatan, persis: true }));
     const urut = [...faktur].sort((a, b) => b.paymentAmount - a.paymentAmount);
     if (selisih >= 0) urut[0].paymentAmount = mikro(urut[0].paymentAmount - selisih);
     else for (let lebih = -selisih, i = 0; lebih > 0 && i < urut.length; i++) {
-        const x = Math.min(lebih, lebihMaks);
+        const x = Math.min(lebih, LEBIH_CBD);
         urut[i].paymentAmount = mikro(urut[i].paymentAmount + x);
         lebih = mikro(lebih - x);
     }

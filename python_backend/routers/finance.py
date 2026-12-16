@@ -34,6 +34,7 @@ from shared import (
     os,
     parse_number_id,
     parse_number_strict,
+    payment_lock_reason,
     pd,
     read_upload_file_limited,
     s,
@@ -161,6 +162,8 @@ def payments_finance_data(request: Request):
             "potongan": potongan,
             "potonganRinci": _rinci_potongan(r, potongan),
             "catatan": s(r.get("keterangan", "")),
+            # LPB bertanda CBD yang terlanjur diajukan: layar dan server posting menolak melunasinya sebagai tagihan biasa.
+            "cbd": s(r.get("accurate_cbd", "")),
         })
         vendor_acc = s(r.get("accurate_vendor_no", ""))
         g.setdefault("vendor_accurate", set()).add(vendor_acc)
@@ -289,7 +292,7 @@ def payments_finance_data(request: Request):
                         "date": _normalize_yyyy_mm_dd(s(satu.get("target_payment_date", ""))) or _normalize_yyyy_mm_dd(s(satu.get("submitted_at", "")).split(" ")[0]),
                         "total": nilai_cbd(grup["cbd"])[0], "lpb": len(grup["lpb"])})
     lepas = [{"no_lpb": s(r.get("no_lpb", "")) or k, "principle": s(r.get("principle", "")), "nilai": float(r.get("accurate_sisa") or 0.0),
-              "cbd": s(r.get("accurate_cbd", ""))} for k, r in lpb_cbd_lepas(db)]
+              "cbd": s(r.get("accurate_cbd", "")), "diajukan": bool(payment_lock_reason(r))} for k, r in lpb_cbd_lepas(db)]
     return JSONResponse({"ok": True, "data": rows, "total_all": total_all, "total_all_display": format_idr(total_all), "date": date_filter,
                          "cbd_terbuka": sorted(terbuka, key=lambda x: x["date"]), "lpb_cbd_lepas": lepas})
 

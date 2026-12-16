@@ -72,6 +72,8 @@ async function siapkan(target: Page | BrowserContext, opsi: Opsi = {}) {
         sisa: {} as Record<string, number>,
         /** Tanggal Faktur Pembelian di Accurate (dd/mm/yyyy) per nomor; dipakai tanggal pelunasan CBD. */
         tanggalLpb: {} as Record<string, string>,
+        /** Keterangan Faktur Pembelian di Accurate per nomor ("… (CBD TGL 4/12/26)" = sudah dibayar di muka). */
+        keterangan: {} as Record<string, string>,
         /** Isian tambahan jawaban /payments/finance/data (cbd_terbuka, lpb_cbd_lepas). */
         tambahan: {} as Record<string, unknown>,
         /** Database sesi Accurate SEKARANG (bisa diganti di tengah tes = tab lain membuka database lain). */
@@ -196,7 +198,7 @@ async function siapkan(target: Page | BrowserContext, opsi: Opsi = {}) {
                 const di = row?.detail_invoices.find((x) => x.invoiceNo === n) as (Baris["detail_invoices"][number] & { potongan?: number }) | undefined;
                 if (!row || !di) return [];
                 const vendorNo = String(row.vendor_accurate || (row.mapping as { vendorNo?: string } | undefined)?.vendorNo || "");
-                return [{ id: 1, number: n, primeOwing: m.sisa[n] ?? di.paymentAmount + Number(di.potongan || 0), vendor: { vendorNo }, branch: { id: 850, name: "CABANG A" }, transDate: m.tanggalLpb[n] ?? "01/01/2026" }];
+                return [{ id: 1, number: n, primeOwing: m.sisa[n] ?? di.paymentAmount + Number(di.potongan || 0), vendor: { vendorNo }, branch: { id: 850, name: "CABANG A" }, transDate: m.tanggalLpb[n] ?? "01/01/2026", description: m.keterangan[n] }];
             });
             return jawab(r, { status: 200, body: { s: true, d, sp: { pageCount: 1 } } });
         }
@@ -987,4 +989,29 @@ test("Owner 16 Des 2026: CBD ditandai ditransfer → LPB datang lalu dihubungkan
         { invoiceNo: "LPB/2612/PA0001", paymentAmount: 7_000_000, detailDiscount: [{ accountNo: "110507", amount: 500_000 }] }, { invoiceNo: "LPB/2612/PA0002", paymentAmount: 3_500_000 }] });
     expect(String(isi.description)).toContain(`CBD TGL ${HARI_INI.split("-").reverse().join("/")}`);
     await expect(detail.getByRole("button", { name: "Ubah LPB terhubung…" })).toBeDisabled();
+});
+
+test("Owner 16 Des 2026: LPB bertanda CBD yang terlanjur diajukan tidak bisa diposting — dari tanda sinkron, dan dari bacaan langsung bila baru ditandai", async ({ page }) => {
+    const m = await siapkan(page, { rows: TAHAP3, rekeningTambahan: [{ no: "110109", name: "Bank Panin Dubai No.Acc 0000000000" }] });
+    const { main, detail } = await bukaPengajuan(page, "DRAFT-0500");
+    await expect(detail.getByLabel("Pemasok")).toHaveValue("V-0012", NAV);
+    await detail.getByLabel("Bukti transfer").setInputFiles(PDF);
+    const tombol = detail.getByRole("button", { name: "Transfer & posting…" });
+    // Baru ditandai di Accurate sesudah sinkron terakhir: dialog membacanya langsung.
+    m.keterangan["LPB/2612/PA0002"] = "DO-1 (CBD TGL 4/12/26)";
+    await tombol.click();
+    const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
+    await expect(dlg.getByText(/^Faktur LPB\/2612\/PA0002 bertanda CBD TGL 4\/12\/26 di Accurate, jadi sudah dibayar di muka\. Jangan dibayar lagi/)).toBeVisible(NAV);
+    await expect(dlg.getByRole("button", { name: "Posting Rp 13.999.500" })).toBeDisabled();
+    await dlg.getByRole("button", { name: "Batal" }).click();
+    // Tanda sudah tersinkron: tombolnya sendiri nonaktif berlasan, dan jalan keluarnya (kembalikan) tetap terbuka.
+    Object.assign(m.rows[0].detail_invoices[1], { cbd: "CBD TGL 4/12/26" });
+    m.tambahan = { lpb_cbd_lepas: [{ no_lpb: "LPB/2612/PA0002", principle: "PRINCIPLE A", nilai: 4_999_500, cbd: "CBD TGL 4/12/26", diajukan: true }] };
+    await main.getByRole("button", { name: "Muat ulang", exact: true }).click();
+    await expect(tombol).toBeDisabled(NAV);
+    await expect(detail.getByText(/LPB\/2612\/PA0002 bertanda CBD TGL 4\/12\/26/).first()).toBeVisible();
+    await expect(main.getByText(/PA0002 PRINCIPLE A \(CBD TGL 4\/12\/26, terlanjur diajukan\).*dikembalikan ke Pembayaran dulu/)).toBeVisible();
+    await expect(detail.getByRole("button", { name: "Kembalikan ke Pembayaran" })).toBeEnabled();
+    expect(m.command).toHaveLength(0);
+    expect(m.urutan).toEqual([]);
 });

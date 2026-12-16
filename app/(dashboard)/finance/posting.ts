@@ -17,13 +17,13 @@
 import type { Load } from "@/components/fiori/interactive";
 import { resolveApiBase } from "@/lib/apiBase";
 import { certainlyNotSent, conflictNotSent, purchasePaymentConflict } from "@/lib/finance-post-status";
-import { alasanCbd, alasanFaktur, bagiCbd, bedaPengajuan, potongKelompok, rencanaPelunasan, rpPersis, saringCatatan, tanggalCbd, type AttemptFinance, type FakturAccurate, type Rencana } from "@/lib/finance-ui";
+import { alasanBertandaCbd, alasanCbd, alasanFaktur, bagiCbd, bedaPengajuan, potongKelompok, rencanaPelunasan, rpPersis, saringCatatan, tandaCbd, tanggalCbd, type AttemptFinance, type FakturAccurate, type Rencana } from "@/lib/finance-ui";
 import { KOSONG, sebabHttp } from "@/lib/tampil";
 
 export type FinanceMapping = { principle?: string; vendorNo?: string; vendorName?: string; bankNo?: string; bankName?: string };
 export type ProofMeta = { proof_id?: string; original_filename?: string; stored_filename?: string; sha256?: string; url?: string };
 /** invoiceNo = Faktur Pembelian Accurate (LPB); paymentAmount = uang transfer untuk faktur ini; potongan + rinciannya per jenis dari pengajuan. */
-export type DetailInvoice = { record_id: string; invoiceNo: string; paymentAmount: number; invoicePrincipal?: string; potongan?: number; potonganRinci?: Record<string, number>; catatan?: string };
+export type DetailInvoice = { record_id: string; invoiceNo: string; paymentAmount: number; invoicePrincipal?: string; potongan?: number; potonganRinci?: Record<string, number>; catatan?: string; /** Tanda "CBD …" faktur ini di Accurate (sinkron terakhir). */ cbd?: string };
 export type Resolusi = { from?: string; to?: string; source?: string; by?: string; at?: string; note?: string } | null;
 
 export type FinanceRecord = {
@@ -66,7 +66,8 @@ export type FinanceRecord = {
 
 /** CBD yang belum terposting di tanggal bayar mana pun, dan LPB bertanda CBD di Accurate yang belum dihubungkan. */
 export type CbdTerbuka = { submission_id: string; draft_label: string; principle: string; date: string; total: number; lpb: number };
-export type LpbCbdLepas = { no_lpb: string; principle: string; nilai: number; cbd: string };
+/** `diajukan` = terlanjur diajukan biasa: postingnya ditolak, dikembalikan ke Pembayaran dulu baru bisa dihubungkan. */
+export type LpbCbdLepas = { no_lpb: string; principle: string; nilai: number; cbd: string; diajukan?: boolean };
 
 export type SesiAccurate = { tersambung: boolean; alias: string; id: string };
 
@@ -360,7 +361,7 @@ async function bacaFakturAccurate(nomor: string[]): Promise<FakturAccurate[]> {
     const out: FakturAccurate[] = [];
     for (let i = 0; i < nomor.length; i += 50) {
         const bagian = nomor.slice(i, i + 50);
-        const payload: Record<string, unknown> = { fields: "id,number,primeOwing,vendor,branch,transDate", "sp.pageSize": 100, "filter.number.op": "EQUAL" };
+        const payload: Record<string, unknown> = { fields: "id,number,primeOwing,vendor,branch,transDate,description", "sp.pageSize": 100, "filter.number.op": "EQUAL" };
         bagian.forEach((n, k) => { payload[`filter.number.val[${k}]`] = n; });
         let res: Response;
         try {
@@ -376,7 +377,7 @@ async function bacaFakturAccurate(nomor: string[]): Promise<FakturAccurate[]> {
             if (!Number.isFinite(sisa)) throw new Error(`Sisa tagihan ${String(x.number)} di Accurate tidak terbaca. Tidak ada yang dikirim.`);
             const cabang = x.branch as { id?: unknown; name?: unknown } | undefined;
             out.push({ number: String(x.number ?? ""), sisa, vendorNo, branchId: Number(cabang?.id) || 0, branchName: String(cabang?.name ?? ""),
-                tanggal: String(x.transDate ?? "").split("/").reverse().join("-") });
+                tanggal: String(x.transDate ?? "").split("/").reverse().join("-"), cbd: tandaCbd(x.description) });
         }
     }
     return out;
@@ -401,7 +402,9 @@ export async function bacaRencana(record: FinanceRecord): Promise<Rencana & { lp
         return { ...rencana, lpbTerakhir, jejak: `${rencana.jejak}|${lpbTerakhir}` };
     }
     const faktur = record.detail_invoices.map((d) => ({ invoiceNo: d.invoiceNo, paymentAmount: Number(d.paymentAmount || 0), potongan: Number(d.potongan || 0), potonganRinci: d.potonganRinci, catatan: d.catatan }));
-    return rencanaPelunasan(faktur, await bacaFakturAccurate([...new Set(faktur.map((f) => f.invoiceNo.trim()))]));
+    const accurate = await bacaFakturAccurate([...new Set(faktur.map((f) => f.invoiceNo.trim()))]);
+    const bertanda = accurate.map((f) => alasanBertandaCbd(f.number, f.cbd)).find(Boolean); // bisa ditandai sesudah diajukan
+    return bertanda ? { ok: false, alasan: bertanda } : rencanaPelunasan(faktur, accurate);
 }
 
 function buildPurchasePaymentPayload(record: FinanceRecord, mapping: FinanceMapping, proof: ProofMeta, transferDate: string, rencana: Extract<Rencana, { ok: true }> & { lpbTerakhir?: string }): PurchasePaymentPayload[] {

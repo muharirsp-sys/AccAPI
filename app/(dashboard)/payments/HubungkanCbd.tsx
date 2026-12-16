@@ -2,7 +2,7 @@
  * Tujuan: Dialog menghubungkan satu pengajuan CBD (bayar di muka) ke LPB yang datang kemudian (owner 16 Des 2026): satu CBD → satu atau
  *   beberapa LPB, satu LPB hanya untuk satu CBD. LPB terhubung terkunci di Pembayaran dan dilunasi lewat Transfer & posting CBD-nya.
  * Caller: app/(dashboard)/payments/Rekaman.tsx (admin pengelola SPPD), app/(dashboard)/finance/Finance.tsx (Finance).
- * Dependensi: ./bersama (baca, tulis), components/fiori/*, lib/payments-ui (tanggalTampil), lib/promo-ui (rupiah), lib/tampil (KOSONG).
+ * Dependensi: ./bersama (baca, tulis), components/fiori/*, lib/finance-ui (cocokCbd), lib/payments-ui (tanggalTampil), lib/promo-ui (rupiah), lib/tampil (KOSONG).
  * Main Functions: DialogHubungkanCbd.
  * Side Effects: GET /payments/cbd/hubungan; POST /payments/cbd/hubungkan (finance.update ATAU payments.update, CSRF). Tidak menulis ke Accurate.
  */
@@ -11,6 +11,7 @@
 import { useCallback, useState } from "react";
 import { Button, MessageStrip, Skeleton } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
+import { cocokCbd } from "@/lib/finance-ui";
 import { tanggalTampil } from "@/lib/payments-ui";
 import { rupiah } from "@/lib/promo-ui";
 import { KOSONG } from "@/lib/tampil";
@@ -79,7 +80,7 @@ export function DialogHubungkanCbd({ submissionId, principle, alasan, onClose, o
                     ))}
                 </ul>
             )}
-            {c && dipilih.size > 0 && (Math.abs(selisih) <= 1000
+            {c && dipilih.size > 0 && (cocokCbd(selisih, dipilih.size)
                 ? <MessageStrip tone="pos" title="Nilai LPB cocok dengan CBD-nya." />
                 : selisih < 0 ? <MessageStrip tone="warn" title={`LPB masih kurang ${rupiah(-selisih)} dari CBD.`}>Boleh disimpan sekarang; posting ditahan sampai LPB sisanya datang dan dihubungkan.</MessageStrip>
                 : <MessageStrip tone="warn" title={`LPB lebih ${rupiah(selisih)} daripada CBD.`}>Boleh disimpan; posting ditahan sampai selisihnya dijelaskan Finance sebagai potongan klaim atau pembelian.</MessageStrip>)}

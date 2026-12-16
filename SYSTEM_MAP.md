@@ -650,7 +650,7 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
         /payments/cbd/hubungkan {submission_id, principle, record_ids (daftar lengkap), sebelum} (finance.update | payments.update) ->
         LPB `cbd_*` (shared.kelompok_cbd/calon_lpb_cbd); dialog bersama payments/HubungkanCbd.tsx (Rekaman & Finance). Tanda "CBD …" di
         keterangan faktur Accurate (lib/pembayaran/faktur-pembelian tandaCbd) -> `accurate_cbd`, cart/create + cart/submit 409
-        LPB_BERTANDA_CBD. finance/data: CBD terhubung -> detail_invoices = LPB-nya, `performa`, `lpb_terhubung`, `potongan_rinci`;
+        LPB_BERTANDA_CBD; bacaRencana + rute posting menolak faktur bertanda CBD kecuali clientRef "|CBD". finance/data: CBD terhubung -> detail_invoices = LPB-nya, `performa`, `lpb_terhubung`, `potongan_rinci`;
         `cbd_terbuka` + `lpb_cbd_lepas` (pengingat lintas tanggal). Posting: bacaRencana -> lib/finance-ui bagiCbd -> rencanaPelunasan
         (jalur LPB yang sama), transDate = tanggalCbd, keterangan "CBD TGL <transfer>". Sinkron lunas menutup CBD (_tutup_cbd_lunas)
      -> /payments/finance/proof — upload bukti transfer

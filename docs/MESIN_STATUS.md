@@ -153,7 +153,9 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
 12. **CBD (bayar di muka) dihubungkan ke LPB yang datang kemudian (owner 16 Des 2026).** Finance (`finance.update`) atau admin pengelola
    SPPD (`payments.update`) memilih LPB milik satu pengajuan CBD: satu CBD → satu atau beberapa LPB, satu LPB hanya satu CBD, satu pemasok.
    LPB terhubung terkunci di Pembayaran dan tidak tampil sendiri di Finance. LPB yang keterangan fakturnya di Accurate memuat "CBD …"
-   ditolak cart/create dan cart/submit (409 `LPB_BERTANDA_CBD`, dibaca langsung) sampai dihubungkan. Alur CBD: diajukan → "Tandai sudah
+   ditolak cart/create dan cart/submit (409 `LPB_BERTANDA_CBD`, dibaca langsung) sampai dihubungkan. Yang terlanjur diajukan sebelum ditandai juga tidak bisa dibayar:
+   layar Finance dan rute posting (`periksaTerhadapSisa`, keterangan dibaca langsung) menolaknya kecuali dari pengajuan CBD; jalannya
+   dikembalikan ke Pembayaran lalu dihubungkan. Alur CBD: diajukan → "Tandai sudah
    ditransfer" (tanggal + bukti, `accurate_post_status` = skipped) → hubungkan → Transfer & posting. Posting memakai jalur butir 11 dengan
    semua penjaganya; `lib/finance-ui.ts` `bagiCbd` membagi transfer ke sisa LPB: LPB = transfer + potongan, kurang ≤ Rp 1.000 untuk
    seluruh CBD (600136), lebih ≤ Rp 1 per LPB, selain itu DITAHAN (tidak ada pelunasan sebagian). Finance boleh mengisi total potongan CBD

@@ -2,7 +2,7 @@
  * penyaring catatan lama. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AKUN_DISKON_SAH, LABEL_POSTING, alasanCbd, alasanFaktur, alasanUlangCbd, bagiCbd, bedaPengajuan, tanggalCbd, jurnalLebihBayar, nilaiCek, potongKelompok, alasanTidakAda, catatanPosting, izinFinance, kodeTampil, kunciBaris, lepasKunciLokal, saringCatatan, rencanaPelunasan, ruteBankPanin, statusPosting, statusTransfer, tandaSelesai, type AttemptFinance } from "./finance-ui.ts";
+import { AKUN_DISKON_SAH, LABEL_POSTING, alasanCbd, alasanFaktur, alasanUlangCbd, bagiCbd, bedaPengajuan, cocokCbd, tanggalCbd, jurnalLebihBayar, nilaiCek, potongKelompok, alasanTidakAda, catatanPosting, izinFinance, kodeTampil, kunciBaris, lepasKunciLokal, saringCatatan, rencanaPelunasan, ruteBankPanin, statusPosting, statusTransfer, tandaSelesai, type AttemptFinance } from "./finance-ui.ts";
 import { normalizePurchasePaymentPayload, periksaTerhadapSisa } from "./accurate-write-attempt.ts";
 
 const attempt = (over: Partial<AttemptFinance>): AttemptFinance => ({
@@ -380,6 +380,10 @@ test("CBD: nilai tidak cocok DITAHAN (owner: ya, tahan) — kurang > Rp 1.000, l
     const lebih = rencanaCbd(1_000_001.5, {}, acc); // dibulatkan ke atas, ≤ Rp 1 per LPB: dijurnal seperti LPB
     assert.ok(lebih.ok);
     assert.deepEqual([lebih.chequeAmount, lebih.lebihBayar], [1_000_000, 1.5]);
+    // "Cocok" di dialog Hubungkan = yang benar-benar lolos posting (transfer lebih Rp 500 dulu tampil cocok padahal ditahan).
+    for (const [dibayar, boleh] of [[999_000, true], [998_999, false], [1_000_001.5, true], [1_000_002, false], [1_000_500, false]] as const) {
+        assert.deepEqual([cocokCbd(1_000_000 - dibayar, 2), rencanaCbd(dibayar, {}, acc).ok], [boleh, boleh], String(dibayar));
+    }
     assert.match(alasan(rencanaCbd(1_000_000, {}, LPB_CBD([["L1", 600_000], ["L2", 0]]))), /L2 sudah lunas/);
     assert.deepEqual(bagiCbd({ dibayar: 1, potonganRinci: {}, totalPotongan: 0 }, ["X"], acc), { ok: false, alasan: "Faktur X tidak ditemukan di Accurate." });
     assert.match(alasan(rencanaCbd(1_000_000, {}, LPB_CBD([["L1", 600_000], ["L2", 400_000]], { vendorNo: "S-LAIN" }))), /pemasok Accurate berbeda/);

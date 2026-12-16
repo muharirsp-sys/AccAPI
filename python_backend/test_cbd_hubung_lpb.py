@@ -4,7 +4,7 @@ Main Functions: main; assert (1) LPB bertanda CBD di Accurate tidak bisa masuk k
   (2) /payments/cbd/hubungan & hubungkan: calon = principal/pemasok sama yang belum lunas dan bebas, izin finance.update ATAU
   payments.update, satu CBD ke banyak LPB, satu LPB satu CBD, daftar basi ditolak, dilepas = terbuka lagi, terposting/tidak pasti =
   terkunci; (3) LPB terhubung terkunci di Pembayaran (keranjang, ubah, hapus); (4) /payments/finance/data: faktur CBD = LPB terhubung,
-  performa terpisah, pengingat lintas tanggal; (5) CBD yang sudah ditransfer / masih terhubung tidak bisa diajukan ulang; (6) potongan CBD
+  performa terpisah, pengingat lintas tanggal, LPB bertanda CBD yang terlanjur diajukan ikut diperingatkan; (5) CBD yang sudah ditransfer / masih terhubung tidak bisa diajukan ulang; (6) potongan CBD
   diisi Finance tanpa mengubah nilai bayar; (7) sinkron menutup CBD hanya bila semua LPB-nya lunas dan nilainya sudah cukup.
 Side Effects: file sementara di direktori temp saja.
 """
@@ -165,6 +165,22 @@ def check_finance_data():
         "submission_id": "S1", "draft_label": "D-S1", "principle": "PT UJI", "date": "2026-12-02", "total": 1_000_000, "lpb": 2}, d["cbd_terbuka"]
 
 
+def check_terlanjur_diajukan():
+    """LPB diajukan biasa lebih dulu, baru ditandai CBD di Accurate (sinkron): tetap diperingatkan, barisnya membawa tanda yang membuat
+    layar dan server posting menolaknya, dan jalan keluarnya = dikembalikan Finance lalu dihubungkan."""
+    db = dasar()
+    db["lpb"]["A"].update(submission_id="SA", draft_id="D-SA", submitted_at="2026-12-01 08:00:00", target_payment_date="2026-12-02", status_pembayaran="Belum Transfer")
+    db["lpb"]["LUNAS"]["accurate_cbd"] = "CBD TGL 1/12/26"
+    tulis(db)
+    d = client.get("/payments/finance/data", params={"date": "2026-12-02"}).json()
+    assert [(x["no_lpb"], x["diajukan"]) for x in d["lpb_cbd_lepas"]] == [("A", True)], d["lpb_cbd_lepas"]
+    baris = next(x for x in d["data"] if x["tipe_pengajuan"] == "LPB")
+    assert baris["detail_invoices"][0]["cbd"] == "CBD TGL 2/12/26", baris
+    assert hubungkan(["A"]).status_code == 409, "LPB yang masih di antrean bayar Finance ikut dihubungkan"
+    assert client.post("/payments/finance/update", json={"items": [{"principle": "PT UJI", "tipe_pengajuan": "LPB", "submission_id": "SA", "date": "2026-12-02", "status_pembayaran": "Ajukan Ulang"}]}).status_code == 200
+    assert hubungkan(["A"]).status_code == 200 and not shared.lpb_cbd_lepas(shared.load_payments_db())
+
+
 def check_tidak_diajukan_ulang():
     tulis(dasar())
     assert hubungkan(["A"]).status_code == 200
@@ -222,7 +238,7 @@ def check_sinkron_menutup():
 
 
 def main():
-    for check in (check_bertanda_ditolak, check_hubungkan, check_pemasok_campur, check_finance_data, check_tidak_diajukan_ulang, check_potongan_cbd, check_sinkron_menutup):
+    for check in (check_bertanda_ditolak, check_hubungkan, check_pemasok_campur, check_finance_data, check_terlanjur_diajukan, check_tidak_diajukan_ulang, check_potongan_cbd, check_sinkron_menutup):
         check()
         print("ok", check.__name__)
 

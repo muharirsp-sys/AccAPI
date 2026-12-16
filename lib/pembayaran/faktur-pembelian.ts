@@ -3,11 +3,12 @@
  *   diajukan lagi. Membaca purchase-invoice/list.do (status, sisa tagihan, tanggal lunas) dan, hanya untuk faktur yang akan ditutup di
  *   Pembayaran, nomor pembayaran terakhirnya (purchase-invoice/detail.do lastPaymentId -> purchase-payment/detail.do).
  * Caller: app/api/internal/faktur-pembelian/route.ts, lib/pembayaran/faktur-pembelian.test.ts.
- * Dependensi: lib/accurate-baca (ambil, daftar, rincian: jatah laju bersama ≤4/detik), lib/sync (AccurateCredentials).
- * Main Functions: barisStatus, bacaStatusFaktur, bacaPembayaranTerakhir, bacaRincianFaktur, petaRincian, FIELDS, tandaCbd.
+ * Dependensi: lib/accurate-baca (ambil, daftar, rincian: jatah laju bersama ≤4/detik), lib/sync (AccurateCredentials), lib/finance-ui (tandaCbd).
+ * Main Functions: barisStatus, bacaStatusFaktur, bacaPembayaranTerakhir, bacaRincianFaktur, petaRincian, FIELDS.
  * Side Effects: HTTP GET ke Accurate (baca saja).
  */
 import { ambil, daftar, rincian, type Obj } from "@/lib/accurate-baca";
+import { tandaCbd } from "@/lib/finance-ui";
 import type { AccurateCredentials } from "@/lib/sync";
 
 export type StatusFaktur = "lunas" | "belum_lunas" | "draf";
@@ -28,9 +29,6 @@ export function keIso(dmy: unknown): string {
     const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(dmy ?? "").trim());
     return m ? `${m[3]}-${m[2]}-${m[1]}` : "";
 }
-
-/** "SI 1 (PO 2) /DO-3 (CBD TGL 4/12/26)" -> "CBD TGL 4/12/26" (cara gudang/Finance menandai barang yang sudah dibayar di muka). */
-export const tandaCbd = (keterangan: unknown): string => (/\bCBD\b[^\n)]*/i.exec(String(keterangan ?? ""))?.[0] ?? "").trim().slice(0, 40);
 
 /**
  * Satu baris list.do -> status. LUNAS ditentukan dari ANGKA sisa tagihan (primeOwing ≤ Rp 0,5), bukan teks statusName saja: teks

@@ -2120,10 +2120,12 @@ def kelompok_cbd(db: Dict[str, Any]) -> Dict[Tuple[str, str], Dict[str, List[Tup
 
 
 def lpb_cbd_lepas(db: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]:
-    """LPB belum lunas yang ditandai "CBD TGL …" di keterangan Accurate tetapi belum dihubungkan ke CBD mana pun."""
+    """LPB belum lunas yang ditandai "CBD TGL …" di keterangan Accurate tetapi belum dihubungkan ke CBD mana pun, TERMASUK yang
+    terlanjur diajukan biasa (Finance menolak mempostingnya; dikembalikan ke Pembayaran dulu, baru bisa dihubungkan)."""
     return [(k, r) for k, r in (db.get("lpb") or {}).items() if isinstance(r, dict)
             and normalize_pengajuan_type(r.get("tipe_pengajuan", "LPB")) == "LPB" and s(r.get("accurate_cbd", ""))
-            and s(r.get("accurate_status", "")) == "belum_lunas" and not payment_lock_reason(r)]
+            and s(r.get("accurate_status", "")) == "belum_lunas" and not s(r.get("cbd_submission_id", ""))
+            and effective_post_status(r) not in ("posted", "unknown")]
 
 
 def calon_lpb_cbd(db: Dict[str, Any], principle: str) -> List[Tuple[str, Dict[str, Any]]]:

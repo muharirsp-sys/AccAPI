@@ -91,6 +91,10 @@ test("payload dibangun ulang dari allowlist di batas kepercayaan + subjek dituru
     assert.match(String(periksaTerhadapSisa(pp(), [sisa[0], { ...sisa[1], branchId: 350 }])), /inv-1 milik cabang ID 350, bukan 850/i);
     assert.match(String(periksaTerhadapSisa(pp(), [{ ...sisa[0], sisa: 99_000 }, sisa[1]])), /melebihi sisa tagihan/);
     assert.match(String(periksaTerhadapSisa(pp(), [{ ...sisa[0], sisa: 0 }, sisa[1]])), /sudah lunas/);
+    // Owner 16 Des 2026: faktur bertanda CBD (sudah dibayar di muka) hanya lewat pengajuan CBD, apa pun yang lolos di peramban.
+    const cbd = [{ ...sisa[0], cbd: "CBD TGL 4/12/26" }, sisa[1]];
+    for (const ref of [undefined, "D|S|PT X|LPB", "D|S|PT CBD|NON_LPB"]) assert.match(String(periksaTerhadapSisa(pp(), cbd, ref)), /INV-2 bertanda CBD TGL 4\/12\/26 .* Jangan dibayar lagi/, String(ref));
+    assert.equal(periksaTerhadapSisa(pp(), cbd, "D|S|PT X|CBD"), undefined);
     const bulatBesar = pp({ chequeAmount: 148_000, detailInvoice: [{ invoiceNo: "INV-2", paymentAmount: 100_000, detailDiscount: [{ accountNo: "600136", amount: 2_000, discountNotes: "" }] }, { invoiceNo: "INV-1", paymentAmount: 50_000 }] });
     assert.match(String(periksaTerhadapSisa(bulatBesar, sisa)), /pembulatan INV-2 melebihi/);
     const many = Array.from({ length: 200 }, (_, i) => ({ invoiceNo: `PI/2026/09/${String(i).padStart(5, "0")}`, paymentAmount: 1 }));
