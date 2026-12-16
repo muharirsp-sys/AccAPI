@@ -141,7 +141,7 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
    Dialog "Transfer & posting" membaca sisa tagihan Faktur Pembelian di Accurate (`posting.ts` `bacaRencana` →
    `lib/finance-ui.ts` `rencanaPelunasan`): tiap faktur = bayar + potongan pengajuan (akun 110507 klaim dan/atau 710005
    pembelian, boleh sekaligus; nilainya diisi per jenis di keranjang) + selisih pembulatan ≤ Rp 1.000 (600136). Ditolak tanpa kiriman: faktur tidak ada / sudah lunas,
-   pemasok campur atau beda dengan tujuan, cabang campur atau tak terbaca (kiriman wajib `branchId` = cabang fakturnya), jenis potongan kosong atau rinciannya tidak berjumlah sama dengan potongan, lebih bayar > Rp 1 per faktur (≤ Rp 1 = nilai pelunasan mengikuti sisa faktur, kelebihannya dijurnal manual oleh Finance: debit 210101 utang usaha, kredit rekening bank; owner 16 Des), sisa tak terjelaskan > Rp 1.000, NON_LPB, CBD tanpa LPB terhubung (butir 12),
+   pemasok campur atau beda dengan tujuan, cabang campur atau tak terbaca (kiriman wajib `branchId` = cabang fakturnya), jenis potongan kosong atau rinciannya tidak berjumlah sama dengan potongan, lebih bayar > Rp 10.000 per faktur atau > sisa fakturnya (di bawah itu = nilai pelunasan mengikuti sisa faktur, kelebihannya dijurnal manual oleh Finance: debit 210101 utang usaha, kredit rekening bank; owner 16 Des), sisa tak terjelaskan > Rp 1.000, NON_LPB, CBD tanpa LPB terhubung (butir 12),
    dan sisa yang berubah sejak dialog dibuka (rencana dibaca ulang sebelum langkah tulis pertama). Server
    (`normalizePurchasePaymentPayload`) hanya menerima diskon ke tiga akun itu, nomor faktur tanpa ganda, dan nilai cek =
    Σ(bayar − diskon) persis sampai 6 desimal (lebih Rp 0,00024 pun ditolak Accurate "Nilai Pembayaran melebihi total pembayaran!", 16 Des); rute posting membaca SENDIRI sisa tagihan Accurate sebelum klaim (`periksaTerhadapSisa`: faktur ada, pemasok
@@ -158,7 +158,7 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
    dikembalikan ke Pembayaran lalu dihubungkan. Alur CBD: diajukan → "Tandai sudah
    ditransfer" (tanggal + bukti, `accurate_post_status` = skipped) → hubungkan → Transfer & posting. Posting memakai jalur butir 11 dengan
    semua penjaganya; `lib/finance-ui.ts` `bagiCbd` membagi transfer ke sisa LPB: LPB = transfer + potongan, kurang ≤ Rp 1.000 untuk
-   seluruh CBD (600136), lebih ≤ Rp 1 per LPB, selain itu DITAHAN (tidak ada pelunasan sebagian). Finance boleh mengisi total potongan CBD
+   seluruh CBD (600136), lebih hanya pembulatan rupiah (< Rp 1 per LPB; sengaja tidak ikut Rp 10.000 butir 11), selain itu DITAHAN (tidak ada pelunasan sebagian). Finance boleh mengisi total potongan CBD
    (klaim/pembelian). Tanggal di Accurate = LPB terakhir bila lebih baru dari transfer; tanggal transfer di keterangan ("CBD TGL …").
    CBD yang sudah ditransfer atau masih terhubung tidak bisa "Ajukan Ulang" (409); hubungan terkunci bila posted/unknown. Dilunasi manual
    di Accurate: sinkron menutup CBD-nya bila semua LPB terhubung lunas dan nilainya sudah menutup transfer. Uji:

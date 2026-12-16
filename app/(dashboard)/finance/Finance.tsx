@@ -643,7 +643,7 @@ function Detail(p: DetailProps) {
                         ["Dibayar", <b key="d" className="fi-tnum">{rupiah(r.total_nilai)}</b>],
                         ...(r.keterangan ? [["Keterangan", r.keterangan] as [string, ReactNode]] : []),
                     ]} />
-                    {((r.tipe_pengajuan === "LPB" && Number(r.total_potongan) > 0) || (cbd && Boolean(r.lpb_terhubung))) && (
+                    {((r.tipe_pengajuan === "LPB" && sen(Number(r.total_potongan)) > 0) || (cbd && Boolean(r.lpb_terhubung))) && (
                         <div className="fi-btnrow">
                             <Button variant="tertiary" disabled={Boolean(alasanBagi)} disabledReason={alasanBagi} onClick={() => setBagi(true)}>{cbd ? "Ubah potongan CBD…" : "Ubah pembagian potongan…"}</Button>
                             {bagi && <DialogPembagian r={r} kini={pembagian} open onClose={() => setBagi(false)} onSimpan={p.onPembagian} />}
@@ -676,7 +676,7 @@ function Detail(p: DetailProps) {
                                 </span>
                                 <span className="grid" style={{ justifyItems: "end" }}>
                                     <b className="fi-tnum">{rupiah(d.paymentAmount)}</b>
-                                    {Number(d.potongan) > 0 && <span className="fi-small fi-subtle fi-tnum">potongan {rupiah(Number(d.potongan))}{Object.keys(d.potonganRinci ?? {}).length ? "" : " · jenis belum diisi"}</span>}
+                                    {sen(Number(d.potongan)) > 0 && <span className="fi-small fi-subtle fi-tnum">potongan {rupiah(Number(d.potongan))}{Object.keys(d.potonganRinci ?? {}).length ? "" : " · jenis belum diisi"}</span>}
                                     {Object.entries(d.potonganRinci ?? {}).map(([k, n]) => <span key={k} className="fi-small fi-subtle fi-tnum">{AKUN_POTONGAN[k]?.nama ?? k} {rupiah(n)}</span>)}
                                 </span>
                             </li>
@@ -808,7 +808,7 @@ function DialogPosting(p: {
                     ? `${ok.baris.length} faktur lunas penuh${totalPotongan > 0 ? ` · potongan ${rupiah(totalPotongan)}` : ""}${totalPembulatan > 0 ? ` · selisih pembulatan ${rupiah(totalPembulatan)} (${AKUN_PEMBULATAN.no})` : ""}`
                     : rencana.status === "memuat" ? "Membaca sisa tagihan…" : "Tidak bisa dilunasi otomatis"] as [string, ReactNode]]),
                 ...(ok && Math.abs(ok.chequeAmount - Number(r.total_nilai)) >= 0.005
-                    ? [["Dicatat di Accurate", `${rpPersis(ok.chequeAmount)} · mengikuti sisa faktur (invoice principal dibulatkan)`] as [string, ReactNode]] : []),
+                    ? [["Dicatat di Accurate", `${rpPersis(ok.chequeAmount)} · mengikuti sisa faktur`] as [string, ReactNode]] : []),
                 ["Tanggal transfer", p.tanggalTransfer ? tanggalPanjang(p.tanggalTransfer) : KOSONG],
                 ...(ok && ok.lpbTerakhir && tanggalCbd(p.tanggalTransfer, ok.lpbTerakhir) !== p.tanggalTransfer
                     ? [["Tanggal di Accurate", `${tanggalPanjang(ok.lpbTerakhir)} · mengikuti LPB terakhir; tanggal transfer ditulis di keterangan`] as [string, ReactNode]] : []),
@@ -817,13 +817,14 @@ function DialogPosting(p: {
             {catatHasil
                 ? <MessageStrip tone="info" title={`Server sudah mencatat posting ${p.b.posting.nomor}.`}>Tombol ini hanya mencatat hasilnya ke Finance; server menolak kiriman kedua.</MessageStrip>
                 : <MessageStrip tone="warn" title="Purchase Payment yang terposting tidak bisa ditarik dari aplikasi ini.">Bila Accurate tidak menjawab, pengajuan dikunci sebagai Tidak pasti sampai Finance mencocokkannya.</MessageStrip>}
-            {ok && ok.baris.some((x) => x.potongan > 0 || x.pembulatan > 0) && (
+            {ok && ok.baris.some((x) => x.potongan > 0 || x.pembulatan > 0 || x.lebih >= 0.01) && (
                 <ul className="fi-small" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 4 }} aria-label="Potongan per faktur">
-                    {ok.baris.filter((x) => x.potongan > 0 || x.pembulatan > 0).map((x) => (
+                    {ok.baris.filter((x) => x.potongan > 0 || x.pembulatan > 0 || x.lebih >= 0.01).map((x) => (
                         <li key={x.invoiceNo}>
                             <span className="fi-mono">{x.invoiceNo}</span> · sisa {rupiah(x.sisa)} = bayar {rupiah(x.bayar)}
                             {x.rincian.map((r) => ` + ${r.nama} ${rupiah(r.jumlah)} (${r.no})`).join("")}
                             {x.pembulatan > 0 && ` + pembulatan ${rupiah(x.pembulatan)} (${AKUN_PEMBULATAN.no})`}
+                            {x.lebih >= 0.01 && ` · lebih transfer ${rupiah(x.lebih)}`}
                         </li>
                     ))}
                 </ul>
