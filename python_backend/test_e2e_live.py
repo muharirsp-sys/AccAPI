@@ -54,6 +54,9 @@ STORE = Path(tempfile.mkdtemp(prefix="e2e-fresh-")) / "summary.sqlite3" if FRESH
 STORE.parent.mkdir(parents=True, exist_ok=True)
 os.environ["SUMMARY_STORE_PATH"] = str(STORE)
 
+# Cache golden di `data/e2e_store.sqlite3` hasil Mistral; penyedia bawaan kini router Ariaseta (summary_ai), jadi uji
+# determinisme ini tetap di jalur Mistral kecuali SUMMARY_AI_PROVIDER diset sendiri.
+os.environ.setdefault("SUMMARY_AI_PROVIDER", "mistral")
 # Kunci Mistral hidup di `.env.local` akar repo, sedangkan backend memuat `.env` miliknya sendiri.
 if not os.getenv("MISTRAL_API_KEY"):
     berkas = REPO / ".env.local"

@@ -43,6 +43,8 @@ Cara pakai:
 | L20 | Mesin on faktur menilai strata **per order/faktur**. ABC PI: surat menulis kumulatif sebulan, tetap dihitung per order, selisih lewat klaim. Principal lain yang suratnya menyebut akumulasi: flag perlu_cek, tanyakan dulu. | Pemilik 19 Okt 2026 (ABC PI) |
 | L21 | Teks sisa surat lama (bulan/tahun lain di badan surat) tidak mengubah periode; periode mengikuti kop/tabel periode. | Konvensi pembacaan (flag info) |
 | L22 | Bila label master bertentangan dengan nama barang di Accurate untuk kode yang sama, **nama Accurate yang menang**. | Bukti tabel item Accurate 28 Okt 2026 |
+| L23 | **Paket tetap berisi beberapa SKU** ("beli 10 Prestige + 1 Extrait", paket 2+2+3 PCS): ketentuan ditulis **per SKU dalam PCS** = qty SKU itu dalam satu paket (min), **bukan** 1 PAK / 1 paket. Max hanya bila surat membatasi paket per transaksi/faktur: max = qty per paket x maks paket (Gondowangi maks 3 paket: 2-6 PCS); batas per toko per periode masuk syarat_tambahan. | Form Okt 2026 disetujui pemilik (Gondowangi 013, Priskila NPD) |
+| L24 | **Distributor ini berada di Sulawesi.** Bila satu surat memuat baris/tabel berbeda per area, buat rule HANYA untuk baris yang areanya mencakup Sulawesi (atau Nasional / Outer Island / All Area). Baris khusus area lain (mis. Sumbagut, Jabodetabek, Jawa, Bali Nusra) **tidak** dibuat rule maupun seksi; cukup satu flag info. | Pemilik 20 Nov 2026 (wilayah distributor lain tidak dicetak); Form Gumindo Nov-Des 2026 |
 
 ## Per principal
 
@@ -60,6 +62,8 @@ Cara pakai:
 - Strata "≥ 144 pcs / 6 krt": ambang **144 PCS**; "6 krt" hanya catatan kemasan isi 24 (pemilik 28 Okt 2026).
 - Strata **Rejuve** ditahan (rule tanpa kode) sampai Dahlia mengirim daftar SKU Rejuve (pemilik 28 Okt 2026).
 - "Add. Discount 0.05" = **5%** (pemilik 28 Okt 2026). Surat GT mengecualikan banded; surat MT diam, jadi banded juga keluar (L03).
+- "AF Refill Matic - Heritage" = `DH AEROSOL MTC HER` (F607, isi ulang pengharum otomatis), **bukan** reed diffuser
+  `DH AIR F RD DIFSR` (F610/F611) (Form Okt 2026 disetujui pemilik; Nov 2026 menulisnya "F607 Heritage").
 
 ### FONTERRA
 - Apotik "ALL PRODUK POWDER (BIB)" = semua susu bubuk **box** kecuali sachet (bukan UHT, keju, Anlene Total 10 kaleng, polybag);
@@ -77,12 +81,26 @@ Cara pakai:
 - NATUR HAIR VIT ARGAN 80ML = 19014020080000N. AZALEA Zaitun Oil 135ML = kode kemasan baru isi 24 (berakhiran N).
 - Existing Outlet "24+1 / 10+1 / 12+1" = **bonus barang** yang sama walau mekanisme menulis "diskon on invoice" (pemilik 28 Okt 2026).
 - Surat menyebut banded ikut (L03); paket 013 = rantai Disc Distributor 7% + Disc Gondowangi 12,1372% (L04).
+- Paket 013 (L23): Rosehip 2-6 PCS, Habbats 2-6 PCS, Foot Cream 3-9 PCS (maks 3 paket per transaksi), **bukan** 1-3 PAK.
 
 ### GUMINDO (ADNA)
 - "All Variant HET 1000" (L13) = 17011010013000, 17011020013000, 17011030013000, 17011060013000, 17011040010000.
+- Dokumen klaim ditulis: "Surat program TTD Gumindo", "cover letter bernomor klaim", "invoice", "tembusan faktur jual terverifikasi",
+  "rekap jual", "softcopy rekap ke marketingsupport01/02@gumindo.com" (hanya yang disebut surat).
+- Gramasi baru, kode lama (label master belum diganti; nama di Accurate yang dipakai, L22), tulis gramasi sesuai surat:
+  - **60gr** = kode 70GR: 17011010070000, 17011020070000, 17011030070000, 17011060070000 (Accurate: "48 PCS X 60GR/70GR").
+  - **120gr** = kode 150GR/140GR: 17011010150000, 17011020150000, 17011030150000, 17011060150000, 17011040150000, 17011080140000,
+    17011090140000 (Accurate: "48 PCS X 120GR/140GR"; Form Nov-Des 2026).
+- "diskon Rp.X per 2 karton": `nominal_per` = paket, min 2 CTN, kelipatan (bukan Rp X per karton).
 
 ### MSM
 - Amago "TPR x% + Add disc y%" = **bertingkat**; beban TPR principal (pemilik 28 Okt 2026). Porsi add disc distributor masuk rantai (L04).
+
+### PRIMARASA (COLLINS)
+- Program Collins berlaku **hanya** untuk kode **P>** (berakhiran P); kode Collins biasa **tidak** ikut (pemilik 20 Nov 2026: budget principal
+  hanya untuk item P>). Ini pengecualian L02.
+- Beban **distributor**, tanpa klaim: discount sudah diberikan principal di awal (pemilik 20 Nov 2026).
+- "Dip Glaze" tidak termasuk Choco Crunchy dan Choco Filling; itu produk lain di nama Accurate.
 
 ### PRISKILA
 - Casablanca Deo Body Spray 150ml = **hanya** kelompok `P DEO B.SPRAY` (FM Purple Glaze, Twinkle Blue; HM Blue Air, Brown Legend,
@@ -92,6 +110,8 @@ Cara pakai:
   REGAZZA SPORT COLOGNE adalah cologne, bukan EDT.
 - Casablanca Spray Cologne Series = WHITE SR + BLACK SR (SR = Series); GLASS dikecualikan (pemilik 15 Jul 2026).
 - Paket N+M: L11 + L08. Kode BND keluar kecuali surat menyebut banded (L03).
+- Promo NPD "Beli: 10 Prestige + 1 Extrait = free 1 Extrait" (L23): Prestige min 10 PCS dan Extrait min 1 PCS, bonus 1 Extrait;
+  "maks. 10 paket per brand category per toko" = syarat_tambahan, bukan max.
 
 ### PURATOS
 - **Ditahan** (pemilik 28 Okt 2026): tidak dirilis sampai surat utuh diterima; lampiran 1/2/4 terpotong dan tabel Diskon Launching tanpa kop.
@@ -99,6 +119,7 @@ Cara pakai:
 - Kode Accurate Puratos memuat SKU principal di nama (`"4029255"`): cocokkan lewat SKU surat lebih dulu.
 
 ### URC
+- Dokumen klaim ditulis: "AL", "cover klaim URC", "faktur pajak", "rekap jual & print out system".
 - 029/030 (periode Q3, Jul-Sep 2026) **dikeluarkan** dari Summary Oktober; tanpa surat perpanjangan tidak disetting (L06, pemilik 28 Okt 2026).
 - Kelas harga (L13), tanpa P>/B:
   - Piattos 2000 = 76020010015000, 76020040015000, 76020070050002, 76020010018000, 76020020018000, 76020020018001, 76020040018000,
@@ -107,6 +128,8 @@ Cara pakai:
   - KING 2000 = 76240010015000, 76240010015000N, 76250010015000, 76261010015000 (tanpa CHIZ KING).
   - Cloud 9 1000 = 76093010014000, 76093010015003, 76093030015003, 76093040015003.
   - Piattos Big Pack 65/68/75GR = kode 68/70/75GR isi 30 PCS (26 kode, lihat Summary Okt 2026); Piattos DUO 50GR tidak ikut.
+- Bonus "1 renceng boleh memilih Piattos/Poppins variant apa saja" = `kode_barang` bonus berisi semua kode Piattos 2000 + Poppins 2000,
+  `pilihan_bebas` true, teks "Bonus 1 RTG" (Form Okt-Des 2026).
 - "Buy 4 CS free 1 renceng" berlaku kelipatan (L08); Cloud9 bonus satuan "db" = display box (L10 untuk judul vs tabel).
 
 ### VINDA

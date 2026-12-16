@@ -57,7 +57,8 @@ async def ekstrak(request: Request, token: str = Form(...), principal: str = For
         berkas = [(f.filename or f"surat-{i}", await read_upload_file_limited(f, max_bytes=MAX_PDF_UPLOAD_BYTES, allowed_exts=(".pdf", ".jpg", ".jpeg", ".png"),
                                                                              label="Surat program")) for i, f in enumerate(surat, 1)]
         lalu = DISETUJUI.get(_kunci(principal))  # baris yang sama dengan Summary terakhir yang disetujui tidak ditanya lagi
-        doc = await sp.ekstrak(principal.strip(), berkas, master, tanggal, frozenset(sp.fakta(lalu["doc"])) if lalu else frozenset())
+        doc = await sp.ekstrak(principal.strip(), berkas, master, tanggal, frozenset(sp.fakta(lalu["doc"])) if lalu else frozenset(),
+                               contoh=lalu and lalu["doc"])
         return {"ok": True, "doc": doc, "pembanding": lalu and {"pada": lalu["pada"]}}
     except ValueError as error:
         return _gagal(422, str(error))
