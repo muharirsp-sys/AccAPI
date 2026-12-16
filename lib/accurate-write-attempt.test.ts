@@ -17,7 +17,7 @@ import {
 } from "./accurate-write-attempt.ts";
 
 const item = (over: Partial<PurchasePaymentItem> = {}): PurchasePaymentItem => ({
-    bankNo: "1101", vendorNo: "V-01", chequeAmount: 150_000, transDate: "29/09/2026", chequeDate: "29/09/2026",
+    bankNo: "1101", vendorNo: "V-01", branchId: 850, chequeAmount: 150_000, transDate: "29/09/2026", chequeDate: "29/09/2026",
     paymentMethod: "BANK_TRANSFER", description: "SPPD: 001",
     detailInvoice: [{ invoiceNo: "INV-2", paymentAmount: 100_000 }, { invoiceNo: "inv-1 ", paymentAmount: 50_000 }],
     ...over,
@@ -59,6 +59,7 @@ test("payload dibangun ulang dari allowlist di batas kepercayaan + subjek dituru
     assert.match(err(item()), /array/);
     assert.match(err([item({ chequeAmount: Number.NaN })]), /chequeAmount/);
     assert.match(err([item({ chequeAmount: "150000" as unknown as number })]), /chequeAmount/);
+    for (const x of [undefined, 0, -1, 8.5, "850", Number.NaN]) assert.match(err([item({ branchId: x as number })]), /branchId \(cabang faktur\) wajib/, String(x));
     assert.match(err([item({ transDate: "2026-09-29" })]), /dd\/mm/);
     assert.match(err([item({ detailInvoice: [{ invoiceNo: "BELUM ADA", paymentAmount: 1 }] })]), /BELUM ADA/);
     assert.match(err([item({ detailInvoice: [{ invoiceNo: "A", paymentAmount: 0 }] })]), /paymentAmount/);
@@ -67,7 +68,7 @@ test("payload dibangun ulang dari allowlist di batas kepercayaan + subjek dituru
     const sneaky = normalizePurchasePaymentPayload([{ ...item(), chequeAmount: 5, id: "999", number: "PP-OLD", "detailInvoice[5].invoiceNo": "INV-X",
         detailInvoice: [{ invoiceNo: "INV-1", paymentAmount: 5, id: "7" }] }]);
     assert.ok("item" in sneaky);
-    assert.deepEqual(Object.keys(sneaky.item).sort(), ["bankNo", "chequeAmount", "chequeDate", "description", "detailInvoice", "paymentMethod", "transDate", "vendorNo"]);
+    assert.deepEqual(Object.keys(sneaky.item).sort(), ["bankNo", "branchId", "chequeAmount", "chequeDate", "description", "detailInvoice", "paymentMethod", "transDate", "vendorNo"]);
     assert.deepEqual(sneaky.item.detailInvoice, [{ invoiceNo: "INV-1", paymentAmount: 5 }]);
     // Tahap 3: diskon hanya ke akun sah, nilai cek = Σ (bayar − diskon), diskon < bayar; kunci tambahan diskon dibuang, catatan ≤ 50.
     const pot = (d: unknown, cheque = 140_000) => normalizePurchasePaymentPayload([item({ chequeAmount: cheque,
@@ -83,10 +84,11 @@ test("payload dibangun ulang dari allowlist di batas kepercayaan + subjek dituru
     assert.match(err([item({ detailInvoice: [{ invoiceNo: "INV-1", paymentAmount: 75_000 }, { invoiceNo: " inv-1", paymentAmount: 75_000 }] })]), /ganda/);
     // Server membandingkan kiriman dengan sisa Accurate yang ia baca sendiri.
     const pp = (over: Partial<PurchasePaymentItem> = {}) => ({ ...item(), ...over });
-    const sisa = [{ number: "INV-2", sisa: 100_000, vendorNo: "V-01" }, { number: "INV-1", sisa: 50_000.4, vendorNo: "V-01" }];
+    const sisa = [{ number: "INV-2", sisa: 100_000, vendorNo: "V-01", branchId: 850 }, { number: "INV-1", sisa: 50_000.4, vendorNo: "V-01", branchId: 850 }];
     assert.equal(periksaTerhadapSisa(pp(), sisa), undefined);
     assert.match(String(periksaTerhadapSisa(pp(), sisa.slice(0, 1))), /inv-1 tidak ditemukan/i);
     assert.match(String(periksaTerhadapSisa(pp({ vendorNo: "V-99" }), sisa)), /milik pemasok V-01, bukan V-99/);
+    assert.match(String(periksaTerhadapSisa(pp(), [sisa[0], { ...sisa[1], branchId: 350 }])), /inv-1 milik cabang ID 350, bukan 850/i);
     assert.match(String(periksaTerhadapSisa(pp(), [{ ...sisa[0], sisa: 99_000 }, sisa[1]])), /melebihi sisa tagihan/);
     assert.match(String(periksaTerhadapSisa(pp(), [{ ...sisa[0], sisa: 0 }, sisa[1]])), /sudah lunas/);
     const bulatBesar = pp({ chequeAmount: 148_000, detailInvoice: [{ invoiceNo: "INV-2", paymentAmount: 100_000, detailDiscount: [{ accountNo: "600136", amount: 2_000, discountNotes: "" }] }, { invoiceNo: "INV-1", paymentAmount: 50_000 }] });
