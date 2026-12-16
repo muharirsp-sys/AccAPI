@@ -678,12 +678,13 @@ def samakan_tulisan(d, m, contoh=None):
 
 
 # "Pada Faktur penjualan harus tertulis potongan Rp20.000", "Bonus Produk wajib tercantum dalam Invoice Pembelian toko": klaim bergantung pada
-# tulisan di faktur. Faktur pajak dan "tidak wajib" bukan syarat ini; cap/tanda tangan di faktur tidak menyebut potongan/bonus, jadi tidak kena
+# tulisan di faktur. Faktur pajak, nota retur/kredit, dan "tidak wajib" bukan syarat ini; cap/tanda tangan di faktur tidak menyebut potongan/bonus, jadi tidak kena
 _JENIS = r"\b(?P<jenis>potongan|diskon|discount|disc|bonus|promo|hadiah)\b"
-_FAKTUR = r"\b(?:faktur|invoice|nota)\b(?!\s+pajak)"
-_WAJIB = r"(?<!tidak )\b(?:wajib|harus)\s+(?:juga\s+)?(?:(?:ter|di)?(?:cantum|tulis|tera|muat)(?:kan)?|mencantumkan|memuat|menuliskan|ada|muncul|terlihat)\b"
+_FAKTUR = r"\b(?:faktur|invoice|nota)\b(?!\s+(?:pajak|retur|kredit|debit))"
+_WAJIB = r"(?<!tidak )\b(?:wajib|harus)\s+(?:juga\s+)?(?:(?:ter|di)?(?:cantum|tulis|tera|muat)(?:kan)?|mencantumkan|memuat|menuliskan|muncul|terlihat)\b"
 _SEKALIMAT = r"(?:[^.;]|\.(?=\d))"  # titik di "Rp.20.000" bukan akhir kalimat
-SYARAT_FAKTUR = [re.compile(a + _SEKALIMAT + "{0,60}?" + _WAJIB + _SEKALIMAT + "{0,40}?" + b, re.I) for a, b in ((_JENIS, _FAKTUR), (_FAKTUR, _JENIS))]
+SYARAT_FAKTUR = [re.compile((_SEKALIMAT + "{0,50}?").join(urut), re.I)
+                 for urut in ((_JENIS, _WAJIB, _FAKTUR), (_FAKTUR, _WAJIB, _JENIS), (_WAJIB, _JENIS, _FAKTUR))]
 SUDAH_FAKTUR = re.compile(r"(?<!tidak )\b(?:wajib|harus|tercantum|dicantumkan|mencantumkan|tertulis|ditulis|tertera|memuat)\b", re.I)
 DOKUMEN_FAKTUR = re.compile(r"\b(?:copy|kopi|fotokopi|salinan|tembusan|lampir\w*|melampirkan)\b", re.I)
 
@@ -695,17 +696,23 @@ def _syarat_faktur(d, surat, contoh=None):
     Kalimat yang sama sudah ada di Summary terakhir yang disetujui -> cukup info.
     ponytail: surat berisi beberapa program = satu program yang memuatnya dianggap cukup; pisahkan per bagian surat bila kasusnya muncul."""
     rapat = lambda t: re.sub(r"[^A-Z0-9]", "", (t or "").upper())
+    nomor, rapi = [rapat(pr["no_surat"]) for pr in d["programs"]], [rapat(isi) for _, isi in surat]
+
+    def milik(n, i):
+        """Surat ke-i = surat bernomor n: nomornya muncul paling awal di sini (surat lain hanya menyebutnya) dan bukan awalan nomor revisi."""
+        return len(n) >= 6 and n in rapi[i] and not any(x != n and x.startswith(n) and x in rapi[i] for x in nomor) \
+            and rapi[i].find(n) <= min(t.find(n) for t in rapi if n in t)
     disetujui = {k for pr in (contoh or {}).get("programs", []) for k in pr.get("keterangan") or []}
 
     def tertulis(pr):
         teks = [*(pr.get("keterangan") or []), *(pr["syarat_claim"].get("dokumen") or []), *(c for s in pr["sections"] for c in [s.get("label"), *(s.get("catatan") or [])])]
         return any(re.search(_JENIS, k, re.I) and re.search(_FAKTUR, k, re.I) and SUDAH_FAKTUR.search(k) and not DOKUMEN_FAKTUR.search(k)
                    for t in teks if t for k in t.split(";"))
-    for nama, isi in surat:
+    for i, (nama, isi) in enumerate(surat):
         rata = " ".join(re.sub(r"\*\*|</?[a-z][^>]*>", " ", re.sub(r"</t[dhr]>|\n\s*(?:[-*•]|\d+[.)])\s", " ; ", isi)).split())
         if not (kena := next((m for pola in SYARAT_FAKTUR if (m := pola.search(rata))), None)):
             continue
-        punya = [pr for pr in d["programs"] if len(rapat(pr["no_surat"])) >= 6 and rapat(pr["no_surat"]) in rapat(isi)] or (d["programs"] if len(surat) == 1 else [])
+        punya = [pr for pr, n in zip(d["programs"], nomor) if milik(n, i)] or (d["programs"] if len(surat) == 1 else [])
         if any(tertulis(pr) for pr in punya):
             continue
         jenis = {"discount": "Diskon", "disc": "Diskon"}.get(kena["jenis"].lower(), kena["jenis"].capitalize())
