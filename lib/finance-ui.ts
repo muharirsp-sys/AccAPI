@@ -225,18 +225,20 @@ export function potongKelompok(params: string[], maks = 100, maksKarakter = 6000
 
 type PengajuanBanding = {
     total_nilai: number; status_pembayaran: string; accurate_post_status?: string;
-    detail_invoices: Array<{ invoiceNo: string; paymentAmount: number }>;
+    detail_invoices: Array<{ invoiceNo: string; paymentAmount: number; potonganRinci?: Record<string, number> }>;
 };
 
 /**
  * Tinjauan B-5: baris yang akan ditulis dibaca ULANG sebelum langkah tulis pertama. Kembalikan bagian yang berubah (undefined = sama):
- * pengajuan hilang, nilai dibayar, faktur/nilainya, status transfer, atau status posting. Berubah = batal tanpa tulis.
+ * pengajuan hilang, nilai dibayar, faktur/nilainya, pembagian potongan, status transfer, atau status posting. Berubah = batal tanpa tulis.
  */
 export function bedaPengajuan(lama: PengajuanBanding, kini: PengajuanBanding | undefined): string | undefined {
     if (!kini) return "pengajuan tidak ada lagi di daftar";
     if (Number(lama.total_nilai || 0) !== Number(kini.total_nilai || 0)) return "nilai dibayar";
     const faktur = (x: PengajuanBanding) => (x.detail_invoices || []).map((d) => `${String(d.invoiceNo).trim()}=${Number(d.paymentAmount || 0)}`).sort().join("|");
     if (faktur(lama) !== faktur(kini)) return "faktur atau nilainya";
+    const rinci = (x: PengajuanBanding) => (x.detail_invoices || []).map((d) => `${String(d.invoiceNo).trim()}=${Object.entries(d.potonganRinci ?? {}).sort().join(";")}`).sort().join("|");
+    if (rinci(lama) !== rinci(kini)) return "pembagian potongan";
     if (String(lama.status_pembayaran || "") !== String(kini.status_pembayaran || "")) return "status transfer";
     if (String(lama.accurate_post_status || "") !== String(kini.accurate_post_status || "")) return "status posting";
     return undefined;
@@ -263,6 +265,9 @@ export const AKUN_POTONGAN: Record<string, { no: string; nama: string }> = {
 export const AKUN_PEMBULATAN = { no: "600136", nama: "Selisih Pembulatan" };
 /** ponytail: batas pembulatan otomatis per faktur; di atasnya sisa tagihan harus dijelaskan (potongan di pengajuan) — bukan ditebak. */
 export const BATAS_PEMBULATAN = 1000;
+/** Owner 16 Des 2026: invoice principal dibulatkan ke rupiah penuh bisa melebihi sisa Accurate (berpecahan). Lebih ≤ Rp 1 per faktur =
+ *  nilai pelunasan mengikuti sisa faktur, seperti kebiasaan Finance (75 dari 200 nilai cek berpecahan, diskon negatif tidak pernah ada). */
+export const BATAS_LEBIH_BAYAR = 1;
 /** Satu-satunya akun yang boleh muncul sebagai diskon pelunasan (diperiksa lagi di server: normalizePurchasePaymentPayload). */
 export const AKUN_DISKON_SAH = [...Object.values(AKUN_POTONGAN).map((a) => a.no), AKUN_PEMBULATAN.no];
 
@@ -300,7 +305,7 @@ function rinciAkun(potongan: number, rinci: Record<string, number> | undefined):
  * potongan pengajuan (satu baris diskon per jenis) + selisih pembulatan (≤ BATAS_PEMBULATAN, akun 600136). Ditolak (tidak ada yang dikirim):
  * faktur tidak ada / sudah lunas di Accurate, pemasok atau CABANG faktur berbeda-beda (Accurate mewajibkan cabang; 100/100 pelunasan
  * terakhir bercabang sama dengan fakturnya, 15 Des 2026), jenis potongan belum diisi, bayar + potongan melebihi sisa
- * (lebih dari 1 sen), atau sisa belum terjelaskan > BATAS_PEMBULATAN. Lebih bayar ≤ 1 sen = bayar disesuaikan ke sisa.
+ * (lebih dari BATAS_LEBIH_BAYAR), atau sisa belum terjelaskan > BATAS_PEMBULATAN. Lebih bayar di bawah batas = bayar disesuaikan ke sisa.
  */
 export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate[]): Rencana {
     if (!faktur.length) return { ok: false, alasan: "Pengajuan tanpa faktur." };
@@ -328,8 +333,9 @@ export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate
         if (!rincian) return { ok: false, alasan: `Jenis potongan ${no} belum diisi di pengajuan (klaim principal / potongan pembelian); kembalikan ke Pembayaran (Ajukan Ulang) lalu isi.` };
         if (!(bayar > 0)) return { ok: false, alasan: `Nilai bayar ${no} kosong.` };
         let selisih = mikro(acc.sisa - bayar - potongan);
-        if (selisih < -0.01) return { ok: false, alasan: `Bayar + potongan ${no} (${rp(bayar + potongan)}) melebihi sisa tagihan di Accurate (${rp(acc.sisa)}).` };
+        if (selisih < -BATAS_LEBIH_BAYAR) return { ok: false, alasan: `Bayar + potongan ${no} (${rp(bayar + potongan)}) melebihi sisa tagihan di Accurate (${rp(acc.sisa)}).` };
         if (selisih < 0) { bayar = mikro(acc.sisa - potongan); selisih = 0; }
+        if (!(bayar > 0)) return { ok: false, alasan: `Potongan ${no} (${rp(potongan)}) menghabiskan sisa tagihan di Accurate (${rp(acc.sisa)}); tidak ada yang ditransfer.` };
         if (selisih > BATAS_PEMBULATAN) {
             return { ok: false, alasan: `Sisa tagihan ${no} di Accurate ${rp(acc.sisa)}, dibayar ${rp(bayar)}${potongan ? ` + potongan ${rp(potongan)}` : ""}: kurang ${rp(selisih)} belum dijelaskan. Tambahkan potongan di pengajuan (Ajukan Ulang), atau lunasi manual di Accurate.` };
         }

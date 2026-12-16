@@ -2,11 +2,12 @@
  * Tujuan: Layar Finance Fiori (S6b, it02 bagian Finance; ZONA AGENTS §3 TULIS ACCURATE + UANG): worklist pengajuan per tanggal bayar
  *   (WITA) + panel detail per pengajuan, status transfer terpisah dari status posting, tujuan pemasok/rekening dari master Accurate,
  *   dialog `pp` (Transfer & posting), `selesaipp` (Selesaikan posting tidak pasti, hanya Finance), dialog status transfer, dan dialog
- *   Simpan tujuan (pemasok/rekening lama → baru; pemetaan lokal per principal, bukan posting ke Accurate).
+ *   Simpan tujuan (pemasok/rekening lama → baru; pemetaan lokal per principal, bukan posting ke Accurate), dialog pembagian potongan
+ *   (klaim / potongan pembelian; total potongan, nilai bayar, dan SPPD tetap).
  * Caller: app/(dashboard)/finance/page.tsx.
  * Dependensi: ./posting (HTTP + orkestrasi tulis), lib/finance-ui (izin & keputusan murni), components/fiori/*, lib/promo-ui,
  *   lib/rekapan-nota/ui (tanggalPanjang), lib/tampil (KOSONG), lib/fuzzySearch, form-kontrol/lapangan (useHariBeku), lucide-react.
- * Main Functions: Finance (default), Detail, DialogPosting, DialogSelesai.
+ * Main Functions: Finance (default), Detail, DialogPembagian, DialogPosting, DialogSelesai.
  * Side Effects: Lewat ./posting: FastAPI /payments/finance/*, command /api/finance/purchase-payment (kirim purchase-payment ke
  *   Accurate), /resolve, /attempts, /api/proxy GET list.do; window.open ekspor Excel; beforeunload saat ada draf.
  */
@@ -24,12 +25,13 @@ import {
     AKUN_PEMBULATAN, AKUN_POTONGAN, LABEL_POSTING, alasanFaktur, alasanTidakAda, catatanPosting, izinFinance, kodeTampil, kunciBaris, lepasKunciLokal, ruteBankPanin, saringCatatan, statusPosting,
     statusTransfer, tandaSelesai, type AttemptFinance, type Rencana, type StatusPosting,
 } from "@/lib/finance-ui";
+import { angka } from "@/lib/payments-ui";
 import { rupiah, tgl } from "@/lib/promo-ui";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { KOSONG } from "@/lib/tampil";
 import { useHariBeku } from "../form-kontrol/lapangan";
 import {
-    SeparuhJalan, TidakPasti, bacaRencana, bacaSesi, muatFinance, muatMaster, postingPurchasePayment, recordKey, selesaikanTidakPasti, simpanTujuan, ubahStatusTransfer, urlBerkas,
+    SeparuhJalan, TidakPasti, bacaRencana, bacaSesi, muatFinance, muatMaster, postingPurchasePayment, recordKey, selesaikanTidakPasti, simpanPembagianPotongan, simpanTujuan, ubahStatusTransfer, urlBerkas,
     type DataFinance, type FinanceMapping, type FinanceRecord, type MasterAccurate, type SesiAccurate,
 } from "./posting";
 
@@ -263,6 +265,18 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
         muatUlang();
     }
 
+    /** Galat dilempar ke dialog (tetap terbuka). Hasil belum pasti = data dimuat ulang supaya pembagian yang tersimpan terlihat. */
+    async function simpanPembagianBaris(b: Baris, rinci: Pembagian) {
+        try {
+            await simpanPembagianPotongan(b.r, rinci);
+        } catch (e) {
+            if (e instanceof TidakPasti) muatUlang();
+            throw e;
+        }
+        setHasil({ tone: "pos", judul: `Pembagian potongan ${b.r.principle} tersimpan.`, isi: "Total potongan, nilai bayar, dan nomor SPPD tidak berubah." });
+        muatUlang();
+    }
+
     async function simpanTujuanBaris(b: Baris) {
         setMenyimpan(b.key);
         setGalatTujuan(null);
@@ -326,7 +340,7 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
             onTujuan={(t) => setDrafTujuan((s) => ({ ...s, [terpilih.key]: { ...tujuanDari(terpilih), ...t } }))}
             onTanggal={(v) => setDrafTanggal((s) => ({ ...s, [terpilih.key]: v }))}
             onBukti={(f) => setBukti((s) => ({ ...s, [terpilih.key]: f }))}
-            onSimpanTujuan={() => simpanTujuanBaris(terpilih)} onMuatMaster={muatUlangMaster}
+            onSimpanTujuan={() => simpanTujuanBaris(terpilih)} onMuatMaster={muatUlangMaster} onPembagian={(p) => simpanPembagianBaris(terpilih, p)}
             onDialog={(jenis) => setDialog({ jenis, key: terpilih.key, pada: Date.now() })} />
     );
 
@@ -411,8 +425,44 @@ type DetailProps = {
     tujuan: FinanceMapping; tujuanBerubah: boolean; tanggalTransfer: string; bukti: File | null;
     master: Load<MasterAccurate>; masterAktif: boolean; izin: ReturnType<typeof izinFinance>; menyimpan: boolean; galatTujuan?: string;
     onTujuan: (t: FinanceMapping) => void; onTanggal: (v: string) => void; onBukti: (f: File | null) => void;
-    onSimpanTujuan: () => Promise<void>; onMuatMaster: () => void; onDialog: (jenis: "pp" | "selesai" | "belum" | "ulang") => void;
+    onSimpanTujuan: () => Promise<void>; onPembagian: (p: Pembagian) => Promise<void>; onMuatMaster: () => void; onDialog: (jenis: "pp" | "selesai" | "belum" | "ulang") => void;
 };
+
+type Pembagian = { klaim: number; pembelian: number };
+const sen = (x: number) => Math.round(x * 100) / 100;
+const teksAngka = (x: number) => sen(x).toLocaleString("id-ID", { maximumFractionDigits: 2 });
+
+/** Bagi total potongan pengajuan ke klaim / potongan pembelian: mengisi satu kolom menghitung kolom lainnya, jadi totalnya selalu tetap. */
+function DialogPembagian({ r, kini, open, onClose, onSimpan }: { r: FinanceRecord; kini: Pembagian; open: boolean; onClose: () => void; onSimpan: (p: Pembagian) => Promise<void> }) {
+    const total = sen(Number(r.total_potongan || 0));
+    const [isi, setIsi] = useState({ klaim: teksAngka(kini.klaim), pembelian: teksAngka(kini.pembelian) });
+    const ubah = (k: keyof Pembagian, teks: string) => {
+        const n = angka(teks);
+        const lain = k === "klaim" ? "pembelian" : "klaim";
+        setIsi((s) => ({ ...s, [k]: teks, ...(n >= 0 && n <= total ? { [lain]: teksAngka(total - n) } : {}) }));
+    };
+    const baru = { klaim: sen(angka(isi.klaim)), pembelian: sen(angka(isi.pembelian)) };
+    const galat = !(baru.klaim >= 0 && baru.pembelian >= 0) ? "Isi kedua potongan dengan angka rupiah, tidak boleh minus."
+        : Math.abs(baru.klaim + baru.pembelian - total) > 0.005 ? `Jumlah keduanya harus ${rupiah(total)}.`
+        : baru.klaim === sen(kini.klaim) && baru.pembelian === sen(kini.pembelian) ? "Belum ada perubahan pembagian." : undefined;
+    return (
+        <ConfirmDialog open={open} onClose={onClose} tag="Potongan" title={`Ubah pembagian potongan ${r.principle}?`} confirmLabel="Simpan pembagian" confirmDisabled={galat}
+            facts={[
+                ["Total potongan", `${rupiah(total)} (tetap)`],
+                ["Nilai bayar dan SPPD", `${rupiah(r.total_nilai)} · ${r.sppd_no || "tanpa SPPD"} (tetap)`],
+                ["Accurate", "Tidak ada yang dikirim; pembagian ini dipakai saat Transfer & posting."],
+            ]}
+            onConfirm={async () => { await onSimpan(baru); onClose(); }}>
+            <div className="fi-formgrid">
+                {(["klaim", "pembelian"] as const).map((k) => (
+                    <FormField key={k} label={k === "klaim" ? "Potongan klaim" : "Potongan pembelian"} required help={`Akun ${AKUN_POTONGAN[k].no} ${AKUN_POTONGAN[k].nama}`}>
+                        {(a11y) => <input {...a11y} className="fi-input fi-tnum" inputMode="decimal" value={isi[k]} onChange={(e) => ubah(k, e.target.value)} />}
+                    </FormField>
+                ))}
+            </div>
+        </ConfirmDialog>
+    );
+}
 
 /** Panel detail satu pengajuan (Object Page ringkas): ringkasan, tagihan, tujuan, transfer, posting, aksi. */
 function Detail(p: DetailProps) {
@@ -426,6 +476,11 @@ function Detail(p: DetailProps) {
     const db = (id: string) => (id && sesi?.id === id ? sesi.alias || `ID ${id}` : id ? `ID ${id}` : KOSONG);
     const tujuanTerkunci = kunci.tujuan;
     const [konfirmTujuan, setKonfirmTujuan] = useState(false);
+    const [bagi, setBagi] = useState(false);
+    const bagian = (k: keyof Pembagian) => (r.detail_invoices || []).reduce((t, d) => t + Number(d.potonganRinci?.[k] || 0), 0);
+    const pembagian: Pembagian = { klaim: bagian("klaim"), pembelian: bagian("pembelian") };
+    // Catatan tertinggal = Accurate sudah terposting walau ledger belum: pembagian tidak boleh berubah lagi.
+    const alasanBagi = kode === "terposting" ? "Sudah terposting di Accurate; pembagian potongan tidak diubah lagi." : kunci.posting;
     const lama = r.mapping ?? KOSONG_MAP;
     const pemasokTeks = (m: FinanceMapping) => (m.vendorNo ? `${m.vendorNo} · ${m.vendorName || ""}` : "Belum dipetakan");
     const rekeningTeks = (m: FinanceMapping) => (m.bankNo ? `${m.bankNo} · ${m.bankName || ""}` : "Belum dipetakan");
@@ -525,9 +580,17 @@ function Detail(p: DetailProps) {
                     <KeyValues items={[
                         ["Total faktur", <span key="f" className="fi-tnum">{rupiah(r.total_invoice)}</span>],
                         ["Potongan", <span key="p" className="fi-tnum">{rupiah(r.total_potongan)}</span>],
+                        ...(["klaim", "pembelian"] as const).filter((k) => pembagian[k] > 0)
+                            .map((k) => [AKUN_POTONGAN[k].nama, <span key={k} className="fi-tnum">{rupiah(sen(pembagian[k]))}</span>] as [string, ReactNode]),
                         ["Dibayar", <b key="d" className="fi-tnum">{rupiah(r.total_nilai)}</b>],
                         ...(r.keterangan ? [["Keterangan", r.keterangan] as [string, ReactNode]] : []),
                     ]} />
+                    {r.tipe_pengajuan === "LPB" && Number(r.total_potongan) > 0 && (
+                        <div className="fi-btnrow">
+                            <Button variant="tertiary" disabled={Boolean(alasanBagi)} disabledReason={alasanBagi} onClick={() => setBagi(true)}>Ubah pembagian potongan…</Button>
+                            {bagi && <DialogPembagian r={r} kini={pembagian} open onClose={() => setBagi(false)} onSimpan={p.onPembagian} />}
+                        </div>
+                    )}
                 </div>
             </Section>
 
@@ -669,6 +732,8 @@ function DialogPosting(p: {
                 ...(catatHasil ? [] : [["Pelunasan di Accurate", ok
                     ? `${ok.baris.length} faktur lunas penuh${totalPotongan > 0 ? ` · potongan ${rupiah(totalPotongan)}` : ""}${totalPembulatan > 0 ? ` · selisih pembulatan ${rupiah(totalPembulatan)} (${AKUN_PEMBULATAN.no})` : ""}`
                     : rencana.status === "memuat" ? "Membaca sisa tagihan…" : "Tidak bisa dilunasi otomatis"] as [string, ReactNode]]),
+                ...(ok && Math.abs(ok.chequeAmount - Number(r.total_nilai)) >= 0.005
+                    ? [["Dicatat di Accurate", `${rupiah(ok.chequeAmount)} · mengikuti sisa faktur (invoice principal dibulatkan)`] as [string, ReactNode]] : []),
                 ["Tanggal transfer", p.tanggalTransfer ? tanggalPanjang(p.tanggalTransfer) : KOSONG],
                 ["Bukti", r.transfer_proof?.proof_id ? `${r.transfer_proof.original_filename || r.transfer_proof.stored_filename} (tersimpan)` : p.bukti?.name || KOSONG],
             ]}>
