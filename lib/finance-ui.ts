@@ -2,10 +2,11 @@
  * Tujuan: Keputusan murni layar Finance (Fiori S6b): izin tombol di SATU tempat (matriks D-01 sedang disusun), status transfer
  *   terpisah dari status posting (catatan FastAPI + attempt server), kunci per baris (BL-05/BL-49, tidak pasti, data usang),
  *   kapan "Tidak ada di Accurate" boleh dipilih, dan penyaring catatan lama. Tanpa HTTP.
- * Caller: app/(dashboard)/finance/{Finance,posting}.tsx/ts, finance-ui.test.ts.
+ * Caller: app/(dashboard)/finance/{Finance,posting}.tsx/ts, lib/accurate-write-attempt.ts, finance-ui.test.ts.
  * Dependensi: lib/finance-post-status (postStatusNote, teks C11), lib/promo-ui (tgl), tipe Tone.
  * Main Functions: izinFinance, statusTransfer, statusPosting, kodeTampil, tandaSelesai, lepasKunciLokal, kunciBaris, bedaPengajuan, potongKelompok, alasanTidakAda, saringCatatan, catatanPosting, alasanFaktur,
- *   rencanaPelunasan (tahap 3 owner 10 Des 2026: faktur lunas penuh di Accurate + potongan + selisih pembulatan), AKUN_POTONGAN, ruteBankPanin.
+ *   rencanaPelunasan (tahap 3 owner 10 Des 2026: faktur lunas penuh di Accurate + potongan + selisih pembulatan), AKUN_POTONGAN, nilaiCek (cek persis 6 desimal; juga dipakai
+ *   lib/accurate-write-attempt di server), jurnalLebihBayar, ruteBankPanin.
  * Side Effects: Tidak ada.
  */
 import type { Tone } from "@/components/fiori/core";
@@ -268,6 +269,8 @@ export const BATAS_PEMBULATAN = 1000;
 /** Owner 16 Des 2026: invoice principal dibulatkan ke rupiah penuh bisa melebihi sisa Accurate (berpecahan). Lebih ≤ Rp 1 per faktur =
  *  nilai pelunasan mengikuti sisa faktur, seperti kebiasaan Finance (75 dari 200 nilai cek berpecahan, diskon negatif tidak pernah ada). */
 export const BATAS_LEBIH_BAYAR = 1;
+/** Owner 16 Des 2026: kelebihan transfer dicatat lewat Jurnal Umum (debit akun ini, kredit rekening bank), bukan di Purchase Payment. */
+export const AKUN_UTANG = { no: "210101", nama: "Utang Usaha IDR" };
 /** Satu-satunya akun yang boleh muncul sebagai diskon pelunasan (diperiksa lagi di server: normalizePurchasePaymentPayload). */
 export const AKUN_DISKON_SAH = [...Object.values(AKUN_POTONGAN).map((a) => a.no), AKUN_PEMBULATAN.no];
 
@@ -280,13 +283,25 @@ export type FakturBayar = { invoiceNo: string; paymentAmount: number; potongan?:
 export type FakturAccurate = { number: string; sisa: number; vendorNo: string; branchId: number; branchName: string };
 export type BarisRencana = { invoiceNo: string; sisa: number; bayar: number; potongan: number; rincian: Array<{ no: string; nama: string; jumlah: number }>; pembulatan: number };
 export type DetailPelunasan = { invoiceNo: string; paymentAmount: number; detailDiscount?: Array<{ accountNo: string; amount: number; discountNotes: string }> };
+/** lebihBayar = uang yang ditransfer − chequeAmount bila ada faktur lebih bayar (≥ 1 sen; selain itu 0): dijurnal Finance, lihat jurnalLebihBayar. */
 export type Rencana =
-    | { ok: true; vendorNo: string; branchId: number; branchName: string; chequeAmount: number; detailInvoice: DetailPelunasan[]; baris: BarisRencana[]; jejak: string }
+    | { ok: true; vendorNo: string; branchId: number; branchName: string; chequeAmount: number; lebihBayar: number; detailInvoice: DetailPelunasan[]; baris: BarisRencana[]; jejak: string }
     | { ok: false; alasan: string };
 
 const sen = (x: number) => Math.round(x * 100) / 100;
 const mikro = (x: number) => Math.round(x * 1e6) / 1e6;
 const rp = (x: number) => `Rp ${sen(x).toLocaleString("id-ID", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+/** Nilai yang harus disalin persis ke Accurate (6 desimal, seperti yang Accurate simpan). */
+export const rpPersis = (x: number) => `Rp ${mikro(x).toLocaleString("id-ID", { maximumFractionDigits: 6 })}`;
+/** Baris Jurnal Umum untuk kelebihan transfer (contoh owner: JV 19 Nov 2026). Dibuat manual: izin OAuth aplikasi tanpa jurnal. */
+export const jurnalLebihBayar = (lebih: number, bankNo: string) =>
+    `Jurnal Umum ${rpPersis(lebih)}: debit ${AKUN_UTANG.no} ${AKUN_UTANG.nama}, kredit ${bankNo}`;
+
+/** Nilai cek = Σ (paymentAmount − diskon), dijumlah sebagai bilangan bulat 6 desimal supaya persis. Server memeriksa dengan fungsi yang sama. */
+export const nilaiCek = (detail: DetailPelunasan[]) => {
+    const bulat = (x: number) => Math.round(x * 1e6);
+    return detail.reduce((t, d) => t + bulat(d.paymentAmount) - (d.detailDiscount ?? []).reduce((a, x) => a + bulat(x.amount), 0), 0) / 1e6;
+};
 
 /** Potongan satu faktur per akun, jumlahnya tepat `potongan` (jenis terakhir = sisanya); undefined = jenis kosong/asing atau tidak berjumlah sama. */
 function rinciAkun(potongan: number, rinci: Record<string, number> | undefined): BarisRencana["rincian"] | undefined {
@@ -306,6 +321,8 @@ function rinciAkun(potongan: number, rinci: Record<string, number> | undefined):
  * faktur tidak ada / sudah lunas di Accurate, pemasok atau CABANG faktur berbeda-beda (Accurate mewajibkan cabang; 100/100 pelunasan
  * terakhir bercabang sama dengan fakturnya, 15 Des 2026), jenis potongan belum diisi, bayar + potongan melebihi sisa
  * (lebih dari BATAS_LEBIH_BAYAR), atau sisa belum terjelaskan > BATAS_PEMBULATAN. Lebih bayar di bawah batas = bayar disesuaikan ke sisa.
+ * Nilai cek PERSIS 6 desimal (nilaiCek), tidak dibulatkan sen: lebih Rp 0,00024 saja ditolak Accurate ("Nilai Pembayaran melebihi total
+ * pembayaran!", 16 Des 2026), dan semua pelunasan berpecahan yang ada di Accurate nilai ceknya persis.
  */
 export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate[]): Rencana {
     if (!faktur.length) return { ok: false, alasan: "Pengajuan tanpa faktur." };
@@ -314,7 +331,8 @@ export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate
     const detailInvoice: DetailPelunasan[] = [];
     const vendor = new Set<string>();
     const cabang = new Map<number, string>();
-    let cek = 0;
+    let transfer = 0;
+    let adaLebih = false;
     const dilihat = new Set<string>();
     for (const f of faktur) {
         const no = f.invoiceNo.trim();
@@ -334,7 +352,7 @@ export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate
         if (!(bayar > 0)) return { ok: false, alasan: `Nilai bayar ${no} kosong.` };
         let selisih = mikro(acc.sisa - bayar - potongan);
         if (selisih < -BATAS_LEBIH_BAYAR) return { ok: false, alasan: `Bayar + potongan ${no} (${rp(bayar + potongan)}) melebihi sisa tagihan di Accurate (${rp(acc.sisa)}).` };
-        if (selisih < 0) { bayar = mikro(acc.sisa - potongan); selisih = 0; }
+        if (selisih < 0) { adaLebih = true; bayar = mikro(acc.sisa - potongan); selisih = 0; }
         if (!(bayar > 0)) return { ok: false, alasan: `Potongan ${no} (${rp(potongan)}) menghabiskan sisa tagihan di Accurate (${rp(acc.sisa)}); tidak ada yang ditransfer.` };
         if (selisih > BATAS_PEMBULATAN) {
             return { ok: false, alasan: `Sisa tagihan ${no} di Accurate ${rp(acc.sisa)}, dibayar ${rp(bayar)}${potongan ? ` + potongan ${rp(potongan)}` : ""}: kurang ${rp(selisih)} belum dijelaskan. Tambahkan potongan di pengajuan (Ajukan Ulang), atau lunasi manual di Accurate.` };
@@ -345,12 +363,13 @@ export function rencanaPelunasan(faktur: FakturBayar[], accurate: FakturAccurate
         if (selisih > 0) diskon.push({ accountNo: AKUN_PEMBULATAN.no, amount: selisih, discountNotes: AKUN_PEMBULATAN.nama });
         detailInvoice.push({ invoiceNo: no, paymentAmount: acc.sisa, ...(diskon.length ? { detailDiscount: diskon } : {}) });
         baris.push({ invoiceNo: no, sisa: acc.sisa, bayar, potongan, rincian, pembulatan: selisih });
-        cek += bayar;
+        transfer += Number(f.paymentAmount);
     }
     if (vendor.size !== 1) return { ok: false, alasan: `Faktur pengajuan ini milik ${vendor.size} pemasok Accurate berbeda (${[...vendor].join(", ")}); satu pelunasan hanya untuk satu pemasok.` };
     if (cabang.size !== 1) return { ok: false, alasan: `Faktur pengajuan ini milik ${cabang.size} cabang Accurate berbeda (${[...cabang.values()].join(", ")}); satu pelunasan hanya untuk satu cabang. Kembalikan ke Pembayaran (Ajukan Ulang) lalu pisahkan per cabang.` };
     const vendorNo = [...vendor][0];
     const [branchId, branchName] = [...cabang][0];
-    const chequeAmount = sen(cek);
-    return { ok: true, vendorNo, branchId, branchName, chequeAmount, detailInvoice, baris, jejak: JSON.stringify({ vendorNo, branchId, chequeAmount, detailInvoice }) };
+    const chequeAmount = nilaiCek(detailInvoice);
+    const lebih = adaLebih ? mikro(transfer - chequeAmount) : 0;
+    return { ok: true, vendorNo, branchId, branchName, chequeAmount, lebihBayar: lebih >= 0.01 ? lebih : 0, detailInvoice, baris, jejak: JSON.stringify({ vendorNo, branchId, chequeAmount, detailInvoice }) };
 }

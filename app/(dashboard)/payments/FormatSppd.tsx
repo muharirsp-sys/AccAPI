@@ -180,7 +180,7 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
         <div className={set.status === "memuat" ? "fi-sect-in fi-busy" : "fi-sect-in"}>
             {set.status === "galat" && <MessageStrip tone="neg" title="Setelan gagal dimuat ulang.">{set.error} Yang tampil hasil sebelumnya; Simpan dikunci. <Button variant="tertiary" onClick={muatSet}>Coba lagi</Button></MessageStrip>}
             <div className="fi-formgrid">
-                {bidang("nomor", { help: `Nomor tertinggi yang sudah terbit ${bulanIni}: ${String(s.efektif).padStart(3, "0")}. Urutan diulang tiap bulan (bulan baru mulai 001); di bulan yang sama hanya boleh naik, dan nomor di antaranya tidak akan terbit.${s.efektif !== s.settings.last_sequence ? ` Urutan ${periodeTersimpan(s)} berakhir di ${s.settings.last_sequence}.` : ""}` })}
+                {bidang("nomor", { help: `Nomor tertinggi yang sudah terbit ${bulanIni}: ${String(s.efektif).padStart(3, "0")}. Urutan diulang tiap bulan menurut tanggal bayar (bulan baru mulai 001); di bulan yang sama hanya boleh naik, dan nomor di antaranya tidak akan terbit.${s.efektif !== s.settings.last_sequence ? ` Urutan ${periodeTersimpan(s)} berakhir di ${s.settings.last_sequence}.` : ""}` })}
                 {bidang("template", { mono: true, type: "text", help: "Isian: {seq:03d} nomor urut, {roman_month} bulan Romawi, {year} tahun." })}
                 {bidang("jaminan", { type: "date" })}
                 {bidang("jatuhTempo", { help: "1–24" })}

@@ -50,6 +50,7 @@ from shared import (
     lpb_upload_template_rows,
     make_payment_record_id,
     next_sppd_number,
+    sppd_no_period,
     normalize_lpb_no,
     normalize_pengajuan_type,
     os,
@@ -1149,6 +1150,8 @@ async def payments_cart_submit(request: Request):
     draft_id = s(payload.get("draft_id", ""))
     items = payload.get("items", [])
     target_payment_date = _normalize_yyyy_mm_dd(s(payload.get("target_payment_date", "")))
+    if s(payload.get("target_payment_date", "")) and not target_payment_date:  # dulu diam-diam memakai tanggal draf
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Tanggal bayar tidak terbaca; pilih ulang tanggalnya."})
     if not draft_id:
         return JSONResponse(status_code=400, content={"ok": False, "error": "Draft tidak valid."})
     if not isinstance(items, list):
@@ -1210,6 +1213,9 @@ async def payments_cart_submit(request: Request):
             target_payment_date = _normalize_yyyy_mm_dd(s(draft.get("target_payment_date", "")))
         if not target_payment_date:
             return JSONResponse(status_code=400, content={"ok": False, "error": "Tanggal pengajuan pembayaran wajib diisi."})
+        # Tanggal bayar = tanggal surat + bulan nomor SPPD: salah ketik tahun (2062) akan memindahkan urutan nomor ke bulan itu.
+        if method == "BANK_PANIN" and abs((pd.Timestamp(target_payment_date) - wita_now().normalize()).days) > 60:
+            return JSONResponse(status_code=400, content={"ok": False, "error": f"Tanggal bayar {pd.Timestamp(target_payment_date).strftime('%d/%m/%Y')} lebih dari 60 hari dari hari ini; periksa bulan dan tahunnya. Nomor SPPD belum terpakai."})
 
         selected = []
         selected_ids = draft.get("record_ids", draft.get("lpb", []))
@@ -1237,8 +1243,8 @@ async def payments_cart_submit(request: Request):
         return tolak
 
     submission_id = str(uuid.uuid4())[:8]
-    # Tanggal terbit SPPD (nomor + dokumen) = WITA (D-05/C10); jejak waktu ledger tetap jam server seperti sebelumnya.
-    submit_dt = wita_now()
+    # Owner 16 Des 2026: surat SPPD bertanggal BAYAR (bawaan H+1), bukan tanggal dibuat; bulan nomor dan jatuh tempo bank ikut.
+    surat_dt = pd.Timestamp(target_payment_date)
     now = pd.Timestamp.now().strftime("%Y-%m-%d %H:%M:%S")
     groups: Dict[str, List[Dict[str, Any]]] = {}
     for rec in selected:
@@ -1366,16 +1372,16 @@ async def payments_cart_submit(request: Request):
             # AM-012: nomor diambil dari ledger yang AKAN disimpan, di dalam lock yang sama.
             # Dulu diambil dari objek bagian lock pertama dan hanya bertahan karena load
             # berbagi objek cache; render gagal kini tidak menghabiskan nomor.
-            _, sppd_no, sppd_settings = next_sppd_number(db, submit_dt)
+            _, sppd_no, sppd_settings = next_sppd_number(db, surat_dt)
             sppd_file = f"sppd_{submission_id}.docx"
             # Isi surat dicatat supaya "Buat ulang Word SPPD" menghasilkan surat yang sama (tanggal & setelan saat terbit).
             sppd_record = {
-                "sppd_date": submit_dt.strftime("%Y-%m-%d"),
+                "sppd_date": target_payment_date,
                 "sppd_settings_used": {k: sppd_settings.get(k) for k in ("fixed_jaminan_date", "maturity_months", "items_per_page")},
                 "sppd_items": transfer_items,
             }
             await asyncio.to_thread(render_sppd_docx, SPPD_TEMPLATE_PATH, os.path.join(PAYMENTS_FILES_DIR, sppd_file),
-                                    submit_dt, sppd_no, transfer_items, sppd_settings)
+                                    surat_dt, sppd_no, transfer_items, sppd_settings)
             files.append({"label": "SPPD Bank Panin", "url": f"/payments/files/{sppd_file}"})
         for rec in selected:
             key = s(rec.get("record_id", ""))
@@ -1791,8 +1797,8 @@ def _sppd_rows_from_submission(sub: Dict[str, Any], recs: List[Tuple[str, Dict[s
 async def payments_submission_regenerate_sppd(request: Request, submission_id: str):
     """Buat ulang Word SPPD pengajuan Bank Panin yang SUDAH bernomor, dengan nomor yang SAMA: urutan tidak naik (D-05/C10),
     next_sppd_number tidak dipanggil. Untuk berkas yang hilang dari disk, atau sesudah typo bank/penerima di master rekening
-    diperbaiki. Isi: nilai bayar per principal seperti saat diajukan, rekening dari master SAAT INI, tanggal & setelan surat saat
-    terbit (data lama: tanggal pengajuan WITA + setelan sekarang). Rekaman, status, dan nilai tidak berubah. payments.edit ∧
+    diperbaiki. Isi: nilai bayar per principal seperti saat diajukan, rekening dari master SAAT INI, tanggal surat = tanggal bayar,
+    setelan surat saat terbit (data lama: setelan sekarang). Rekaman, status, dan nilai tidak berubah. payments.edit ∧
     sppd.download + CSRF, satu lock dengan penulis ledger lain (AM-012); berkas ditulis atomik."""
     user = get_current_user(request)
     if not user:
@@ -1820,7 +1826,11 @@ async def payments_submission_regenerate_sppd(request: Request, submission_id: s
         items, rek_error = _sppd_transfer_items(rows)
         if rek_error:
             return JSONResponse(status_code=400, content={"ok": False, "error": rek_error})
-        tanggal = _normalize_yyyy_mm_dd(s(sub.get("sppd_date", ""))) or _normalize_yyyy_mm_dd(server_time_to_wita(s(sub.get("created_at", "")))[:10])
+        # Owner 16 Des 2026: surat bertanggal BAYAR. Surat lama yang nomornya milik bulan lain memakai tanggal terbitnya (nomor tetap).
+        bayar = _normalize_yyyy_mm_dd(s(sub.get("target_payment_date", "")))
+        if bayar and sppd_no_period(sppd_no) not in (None, (int(bayar[:4]), int(bayar[5:7]))):
+            bayar = ""
+        tanggal = bayar or _normalize_yyyy_mm_dd(s(sub.get("sppd_date", ""))) or _normalize_yyyy_mm_dd(server_time_to_wita(s(sub.get("created_at", "")))[:10])
         if not tanggal:
             return JSONResponse(status_code=409, content={"ok": False, "error": "Tanggal terbit SPPD pengajuan ini tidak terbaca; SPPD tidak bisa dibuat ulang."})
         used = sub.get("sppd_settings_used") if isinstance(sub.get("sppd_settings_used"), dict) else {}

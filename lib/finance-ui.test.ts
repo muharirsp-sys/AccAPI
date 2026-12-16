@@ -2,7 +2,7 @@
  * penyaring catatan lama. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AKUN_DISKON_SAH, LABEL_POSTING, alasanFaktur, bedaPengajuan, potongKelompok, alasanTidakAda, catatanPosting, izinFinance, kodeTampil, kunciBaris, lepasKunciLokal, saringCatatan, rencanaPelunasan, ruteBankPanin, statusPosting, statusTransfer, tandaSelesai, type AttemptFinance } from "./finance-ui.ts";
+import { AKUN_DISKON_SAH, LABEL_POSTING, alasanFaktur, bedaPengajuan, jurnalLebihBayar, nilaiCek, potongKelompok, alasanTidakAda, catatanPosting, izinFinance, kodeTampil, kunciBaris, lepasKunciLokal, saringCatatan, rencanaPelunasan, ruteBankPanin, statusPosting, statusTransfer, tandaSelesai, type AttemptFinance } from "./finance-ui.ts";
 import { normalizePurchasePaymentPayload, periksaTerhadapSisa } from "./accurate-write-attempt.ts";
 
 const attempt = (over: Partial<AttemptFinance>): AttemptFinance => ({
@@ -238,7 +238,8 @@ test("tahap 3: rencana pelunasan = faktur lunas penuh (bayar + potongan berakun 
     assert.ok(pembelian.ok && pembelian.detailInvoice[0].detailDiscount?.[0].accountNo === "710005");
     // Lebih bayar sangat kecil: bayar disesuaikan ke sisa (sisa Accurate 6 desimal).
     const lebih = rencanaPelunasan([{ invoiceNo: "C", paymentAmount: 1_000_001 }], [{ number: "C", sisa: 1_000_000.998, vendorNo: "S", branchId: 850, branchName: "CABANG A" }]);
-    assert.ok(lebih.ok && lebih.detailInvoice[0].paymentAmount === 1_000_000.998 && !lebih.detailInvoice[0].detailDiscount && lebih.chequeAmount === 1_000_001);
+    assert.ok(lebih.ok && lebih.detailInvoice[0].paymentAmount === 1_000_000.998 && !lebih.detailInvoice[0].detailDiscount && lebih.chequeAmount === 1_000_000.998);
+    assert.equal(lebih.lebihBayar, 0); // di bawah 1 sen: tidak dijurnal
 });
 
 test("owner 15 Des 2026: klaim DAN potongan pembelian dalam satu faktur = dua diskon berakun, jumlahnya tepat potongan; lolos pemeriksaan server", () => {
@@ -272,9 +273,33 @@ test("owner 16 Des 2026: invoice dibulatkan ke rupiah penuh (lebih ≤ Rp 1 per 
     assert.ok(r.ok);
     assert.deepEqual(r.baris.map((x) => [x.bayar, x.potongan, x.pembulatan]), [[899_999.55, 100_000.6, 0], [450_000, 50_000, 0.24]]);
     assert.equal(r.chequeAmount, 1_349_999.55);
+    assert.equal(r.lebihBayar, 0.85);
     const server = normalizePurchasePaymentPayload([{ bankNo: "110109", vendorNo: r.vendorNo, branchId: r.branchId, chequeAmount: r.chequeAmount, transDate: "16/12/2026", chequeDate: "16/12/2026", paymentMethod: "BANK_TRANSFER", description: "uji", detailInvoice: r.detailInvoice }]);
     assert.ok("item" in server, JSON.stringify(server));
     assert.equal(periksaTerhadapSisa(server.item, sisa), undefined);
+});
+
+test("16 Des 2026: nilai cek persis 6 desimal (tidak pernah melebihi jumlah pelunasan) dan kelebihan transfer = baris jurnal Finance", () => {
+    // Bentuk pengajuan yang ditolak Accurate (nilai rekaan): potongan terbagi proporsional, sisa faktur 5 desimal, invoice dibulatkan.
+    const sisa = [{ number: "A", sisa: 1_572_799.14976, vendorNo: "S-X", branchId: 850, branchName: "CABANG A" }, { number: "B", sisa: 5_300_016.23968, vendorNo: "S-X", branchId: 850, branchName: "CABANG A" }];
+    const faktur = [
+        { invoiceNo: "A", paymentAmount: 872_800.126140634, potongan: 699_999.873859366, potonganRinci: { klaim: 699_999.873859366 } },
+        { invoiceNo: "B", paymentAmount: 3_300_015.873859366, potongan: 2_000_000.126140634, potonganRinci: { klaim: 2_000_000.126140634 } },
+    ];
+    const r = rencanaPelunasan(faktur, sisa);
+    assert.ok(r.ok);
+    assert.equal(r.chequeAmount, 4_172_815.14976); // dulu 4.172.815,15 = lebih 0,00024 -> "Nilai Pembayaran melebihi total pembayaran!"
+    assert.equal(r.lebihBayar, 0.85024);
+    assert.equal(Math.round((r.chequeAmount + r.lebihBayar) * 1e6) / 1e6, 4_172_816); // tepat uang yang ditransfer
+    assert.equal(jurnalLebihBayar(r.lebihBayar, "110109"), "Jurnal Umum Rp 0,85024: debit 210101 Utang Usaha IDR, kredit 110109");
+    const kirim = (chequeAmount: number) => normalizePurchasePaymentPayload([{ bankNo: "110109", vendorNo: r.vendorNo, branchId: r.branchId, chequeAmount, transDate: "16/12/2026", chequeDate: "16/12/2026", paymentMethod: "BANK_TRANSFER", description: "uji", detailInvoice: r.detailInvoice }]);
+    const server = kirim(r.chequeAmount);
+    assert.ok("item" in server, JSON.stringify(server));
+    assert.equal(periksaTerhadapSisa(server.item, sisa), undefined);
+    // Server menolak nilai cek yang dibulatkan SEBELUM klaim (mis. tab lama), jadi pengajuan tidak terkunci.
+    assert.match(String((kirim(4_172_815.15) as { error?: string }).error), /chequeAmount/);
+    // Banyak faktur berpecahan: jumlahnya tetap persis, tanpa galat float.
+    assert.equal(nilaiCek(Array.from({ length: 200 }, () => ({ invoiceNo: "X", paymentAmount: 33_333_333.100001 }))), 6_666_666_620.0002);
 });
 
 test("tahap 3: rencana pelunasan DITOLAK (tidak ada yang dikirim) bila tidak bisa dibuktikan lunas dengan benar", () => {

@@ -86,8 +86,12 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
         if (gagal) return { status: "galat", error: gagal.error };
         return { status: "siap", data: Object.fromEntries(daftar.map((p, i) => [p, hasil[i].data as Rekening])) };
     }, [kunciPrincipal, panin, izin.lihatSppd]));
-    const [nomor, muatNomor] = useLoad(useCallback(async () => (panin && !izin.lihatSppd
-        ? baca("/payments/sppd/settings", (d) => {
+    // Owner 16 Des 2026: surat bertanggal BAYAR, jadi nomor perkiraan dibaca untuk bulan tanggal bayar.
+    const [tanggal, setTanggal] = useState<string | null>(null);
+    const tgl = tanggal ?? c?.target_payment_date ?? "";
+    const tglSah = /^\d{4}-\d{2}-\d{2}$/.test(tgl) ? tgl : "";
+    const [nomor, muatNomor] = useLoad(useCallback(async () => (panin && !izin.lihatSppd && tglSah
+        ? baca(`/payments/sppd/settings?date=${tglSah}`, (d) => {
             // Urutan tidak terbaca = galat ("Nomor belum bisa dibaca"), bukan "terakhir 000".
             const terakhir = angkaJawaban(d.effective_last_sequence);
             const st = (d.settings ?? {}) as { fixed_jaminan_date?: unknown; maturity_months?: unknown; items_per_page?: unknown };
@@ -96,14 +100,12 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                 jatuhTempo: angkaJawaban(st.maturity_months) ?? 6, perHalaman: angkaJawaban(st.items_per_page) ?? 7,
             } as Nomor;
         })
-        : { status: "siap" as const, data: null }), [panin, izin.lihatSppd]));
+        : { status: "siap" as const, data: null }), [panin, izin.lihatSppd, tglSah]));
 
     const [isi, setIsi] = useState<Record<string, Isi>>({});
-    const [tanggal, setTanggal] = useState<string | null>(null);
     const [va, setVa] = useState<Record<string, string>>({});
     const nilai = (it: Item) => isi[it.group_key] ?? isiAwal(it);
     const ubah = (it: Item, p: Partial<Isi>) => setIsi((prev) => ({ ...prev, [it.group_key]: { ...nilai(it), ...p } }));
-    const tgl = tanggal ?? c?.target_payment_date ?? "";
     const berubah = Object.keys(isi).length > 0 || tanggal !== null || Object.keys(va).length > 0;
 
     const [dialog, setDialog] = useState(false);
@@ -174,7 +176,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
         else if (a.jenis === "jenisBayar" && it) ubah(it, { jenis: a.nilai });
     };
     const surat = panin && nomor.data ? suratSppd({
-        tanggal: hariIni, nomor: `${nomor.data.preview} (perkiraan)`, jaminan: nomor.data.jaminan, jatuhTempoBulan: nomor.data.jatuhTempo,
+        tanggal: tglSah, nomor: `${nomor.data.preview} (perkiraan)`, jaminan: nomor.data.jaminan, jatuhTempoBulan: nomor.data.jatuhTempo,
         perHalaman: nomor.data.perHalaman,
         penerima: baris.flatMap((b) => {
             const d = rek.data?.[b.it.principle]?.data;
@@ -191,7 +193,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
         ?? (items.length === 0 ? "Keranjang kosong." : undefined)
         ?? (baris.some((b) => !b.v.jenis) ? "Jenis Pembayaran wajib diisi untuk semua baris." : undefined)
         ?? (baris.some((b) => b.galat) ? "Perbaiki potongan yang ditandai dulu." : undefined)
-        ?? (!/^\d{4}-\d{2}-\d{2}$/.test(tgl) ? "Isi tanggal bayar Finance." : undefined)
+        ?? (!tglSah ? "Isi tanggal bayar Finance." : undefined)
         ?? (panin && !izin.lihatSppd && rek.status === "memuat" ? "Rekening sedang dicek." : undefined)
         ?? (panin && !izin.lihatSppd && rek.status === "galat" ? "Rekening belum bisa dicek; coba lagi sebelum mengajukan." : undefined)
         ?? (rekeningGagal.length ? `Rekening ${rekeningGagal.join(", ")} belum ditemukan di master rekening.` : undefined)
@@ -338,7 +340,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                                     : nomor.data ? <span key="n"><b className="fi-mono">{nomor.data.preview}</b> <span className="fi-small fi-subtle">perkiraan dari Format SPPD · terakhir {String(nomor.data.terakhir).padStart(3, "0")}; nomor final ditetapkan saat diajukan</span></span>
                                         : "…"] as [string, ReactNode]] : []),
                         ]} />
-                        <FormField label="Tanggal bayar Finance" required help={`Finance melihat pengajuan ini di halaman Finance pada tanggal ini (Finance membuka tanggal hari ini ${tanggalTampil(hariIniWita())} WITA).`}>
+                        <FormField label="Tanggal bayar Finance" required help={`Finance melihat pengajuan ini di halaman Finance pada tanggal ini (Finance membuka tanggal hari ini ${tanggalTampil(hariIniWita())} WITA).${panin ? " Surat SPPD juga bertanggal ini." : ""}`}>
                             {(a) => <input {...a} className="fi-input" style={{ maxWidth: 220 }} type="date" value={tgl} onChange={(e) => setTanggal(e.target.value === c2.target_payment_date ? null : e.target.value)} />}
                         </FormField>
                         {panin && (
