@@ -82,6 +82,23 @@ d["item_rules"][2]["barang"]["variant"] = "Vanilla"
 d = sp.umum(d, M)
 assert [len(r["barang"]["kode_barang"]) for r in d["item_rules"]] == [2, 2, 1, 0], "varian berbeda atau tanpa kode tidak disamakan"
 
+# L24: baris yang suratnya menyebut hanya area lain dikeluarkan dan dilaporkan (Gumindo 0181, produksi 16 Des 2026)
+def area(*syarat):
+    x = doc(*(rule(f"R{i}", mn=3 - i, tipe="potongan_nominal", komponen=[("Potongan", 10000 * (3 - i), "RP")], bonus=None) for i in (1, 2)))
+    for i, (r, t) in enumerate(zip(x["item_rules"], syarat), 1):
+        r["kolom_id"], r["ketentuan"]["syarat_tambahan"] = f"P1-S1-K{i}", [t] if t else []
+        r["benefit"].update(nominal_per="paket" if i == 1 else "ctn", teks_tampilan=f"Rp{10000 * (3 - i)}")
+    x["programs"][0]["sections"][0].update(label="60gr", kolom=[{"kolom_id": "P1-S1-K1", "label": "Min. 2 CTN"}, {"kolom_id": "P1-S1-K2", "label": "Min. 1 CTN"}])
+    return sp.umum(x, M)
+x = area("Area: Kalimantan, Sulawesi, Sumbagsel", "Area: Sumbagut, Jabodetabek, Jabar, Jateng, Jatim, Bali Nusra")
+assert [r["rule_id"] for r in x["item_rules"]] == ["R1"] and [k["label"] for k in x["programs"][0]["sections"][0]["kolom"]] == ["Min. 2 CTN"], x
+assert [f["tingkat"] for f in x["flags"]] == ["info"] and "Jabodetabek" in x["flags"][0]["pesan"], x["flags"]
+x = area("Area: Jawa Barat", "Area: Jabodetabek")
+assert len(x["item_rules"]) == 2 and [f["tingkat"] for f in x["flags"]] == ["perlu_cek"], "seluruh program area lain: ditanya, tidak dibuang"
+for t in ("Hanya toko Jawa Motor", "Area: nasional termasuk Bali", "Area: Jatim dan Sulawesi", "Harga Jabodetabek berlaku untuk semua area", None):
+    assert len(area(None, t)["item_rules"]) == 2, t
+assert [r["ketentuan"]["max"] for r in area(None, None)["item_rules"]] == [None, None], "Rp20.000/2 CTN dan Rp10.000/CTN bukan strata"
+
 # keterangan Form hanya isi surat: rujukan aturan internal tidak tercetak
 assert sp._isi_surat_saja(["Berlaku kelipatan (L08).", "Hanya baris area Sulawesi yang dicetak sesuai L24; baris lain tidak dibuat rule.", "NO RETURN"]) \
     == ["Berlaku kelipatan.", "NO RETURN"]

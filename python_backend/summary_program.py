@@ -73,6 +73,10 @@ WILAYAH = re.compile("|".join(_daftar_wilayah(os.getenv("SUMMARY_WILAYAH", "")) 
 # "Sulawesi Barat" atau nama kota adalah batasan, jadi arah mata angin sengaja tidak ada di sini
 KATA_AREA = re.compile(r"\b(?:area|wilayah|pulau|regional|outlet|hanya|berlaku|untuk|di|dan|serta|khusus|kalimantan|sumatera|sumatra|sumbags?el|sumbagut|"
                        r"sumbagteng|jawa|bali|nusa tenggara|nusra|ntb|ntt|maluku|papua|sulawesi|indonesia|nasional)\b|[\W_]+", re.I)
+# daerah di luar wilayah distributor; "Area: Sumbagut, Jabodetabek" pada satu baris = baris itu bukan untuk kita (L24)
+AREA_LAIN = re.compile(r"\b(?:aceh|sumut|sumbar|sumsel|sumbagut|sumbags?el|sumbagteng|sumatera|sumatra|medan|riau|jambi|palembang|lampung|jabodetabek|dki|jakarta|"
+                       r"banten|jabar|jateng|jatim|jawa|bandung|surabaya|diy|yogyakarta|bali|nusra|nusa tenggara|ntb|ntt|kalimantan|kalbar|kalsel|kaltim|kalteng|"
+                       r"maluku|papua)\b", re.I)
 CR = re.compile(r"^\s*(CR|COST\s*RATIO)\b", re.I)  # Gemini menamai kolom CR "Cost Ratio Promo" (Priskila 1 Nov 2026)
 LUAR_CAKUPAN = ("voucher", "gimmick", "sewa_display")  # pemilik 19 Jul 2026, L14; hanger permanent dikecualikan (29 Okt)
 KOLOM = ("kode_barang", "nama_barang", "kelompok_barang", "variant", "gramasi", "satuan_kecil", "isi_per_karton")
@@ -416,8 +420,8 @@ def _batas_strata(d):
     for rs in grup.values():
         if any(r["benefit"]["tipe"] not in POTONGAN or r["benefit"]["bonus"] for r in rs):
             continue
-        if len({x["satuan"] for r in rs for x in r["benefit"]["komponen"]}) != 1:
-            continue
+        if len({x["satuan"] for r in rs for x in r["benefit"]["komponen"]}) != 1 or len({r["benefit"]["nominal_per"] for r in rs}) != 1:
+            continue  # Rp10.000/CTN dan Rp20.000/2 CTN bukan strata naik (Gumindo 0181)
         nilai = [sum(float(x["nilai"]) for x in r["benefit"]["komponen"]) for r in sorted(rs, key=lambda r: r["ketentuan"]["min"])]
         if any(b < a for a, b in zip(nilai, nilai[1:])):
             continue
@@ -432,9 +436,46 @@ def _batas_strata(d):
 STATUS = (r"(?:(?:list|daftar|excel|file\s+excel|lampiran\s+(?:daftar|list|toko|outlet))\b[^();,.]{0,40}?\s(?:tidak|belum)\s+(?:tersedia|diunggah|dilampirkan|disertakan)"
           r"(?:\s+(?:pada|di|dalam|ke)\s+(?:file|surat|berkas|lampiran|sistem)(?:\s+surat)?)?)")
 # penjelasan pembaca tentang cara mengisi Form, bukan syarat surat: kode bonus/banded dikeluarkan (L01), kolom strata digabung
-PENJELASAN = (r"^kode\b[^;]*\bBND\b[^;]*tidak ikut[^;]*$|^strata\b.*\bdigabung\b.*\bbenefit(?:nya)?\s+(?:sama|identik)\b|"
+PENJELASAN = (r"\bkolom\s+K\d+\b|^kode\b[^;]*\bBND\b[^;]*tidak ikut[^;]*$|^strata\b.*\bdigabung\b.*\bbenefit(?:nya)?\s+(?:sama|identik)\b|"
               r"^strata\b.*\bbenefit(?:nya)?\s+(?:sama|identik)\b.*\bdigabung\b")
 RUJUKAN = r"L\d{2}(?:\s*(?:[/,&]|dan)\s*L\d{2})*"  # nomor aturan internal prompts/summary_program_referensi.md
+
+
+def _hanya_area_lain(teks):
+    """"Area: Sumbagut, Jabodetabek, Jabar (min. 1 CTN)" -> True; ada wilayah kita, nasional, atau syarat lain di teksnya -> False."""
+    t = re.sub(r"\([^()]*\)|\s-\s*min\b.*$", " ", teks or "", flags=re.I)
+    sisa = re.sub(r"\b(?:barat|timur|tengah|selatan|utara)\b", "", KATA_AREA.sub(" ", AREA_LAIN.sub(" ", t)), flags=re.I)
+    return bool(AREA_LAIN.search(t)) and not WILAYAH.search(teks) and not re.search("nasional|indonesia|semua|seluruh", teks, re.I) and not sisa.strip()
+
+
+def _buang_area_lain(d):
+    """L24: baris yang suratnya sendiri menyebut hanya untuk area lain dikeluarkan dan dilaporkan. DeepSeek kadang tetap membuatnya walau
+    catatannya bilang tidak (Gumindo 0181 di produksi 16 Des 2026: Rp10.000/CTN untuk Jabodetabek dst. lolos tanpa peringatan).
+    Program yang SEMUA barisnya area lain tidak dibuang, tetapi ditanyakan."""
+    seksi = {s["section_id"]: s for pr in d["programs"] for s in pr["sections"]}
+    kolom = {k["kolom_id"]: k for s in seksi.values() for k in s["kolom"]}
+    teks = lambda r: [*(r["ketentuan"].get("syarat_tambahan") or []), (kolom.get(r["kolom_id"]) or {}).get("label"),
+                      (seksi.get(r["section_id"]) or {}).get("label"), (seksi.get(r["section_id"]) or {}).get("outlet_khusus")]
+    lain = {r["rule_id"]: t for r in d["item_rules"] for t in teks(r) if _hanya_area_lain(t)}
+    for pr in d["programs"]:
+        rs = [r for r in d["item_rules"] if r["program_id"] == pr["program_id"]]
+        kena = [r for r in rs if r["rule_id"] in lain]
+        if not kena:
+            continue
+        if len(kena) == len(rs):
+            d["flags"].append({"jenis": "tidak_konsisten", "tingkat": "perlu_cek", "program_id": pr["program_id"], "rule_id": None,
+                               "pesan": f"Penjaga: semua baris {pr['no_surat']} hanya untuk area lain ({lain[kena[0]['rule_id']]}); pastikan program ini memang untuk kita (L24)"})
+            continue
+        ids = {r["rule_id"] for r in kena}
+        d["item_rules"] = [r for r in d["item_rules"] if r["rule_id"] not in ids]
+        sisa = {r["kolom_id"] for r in d["item_rules"]}
+        for s in pr["sections"]:
+            s["kolom"] = [k for k in s["kolom"] if k["kolom_id"] in sisa]
+        pr["sections"] = [s for s in pr["sections"] if s["kolom"]]
+        d["flags"] = [f for f in d["flags"] if f["rule_id"] not in ids]
+        d["flags"].append({"jenis": "di_luar_cakupan", "tingkat": "info", "program_id": pr["program_id"], "rule_id": None,
+                           "pesan": f"{len(kena)} baris {pr['no_surat']} untuk area lain tidak dipakai (L24): "
+                                    + "; ".join(dict.fromkeys(f"{r['benefit']['teks_tampilan']} ({lain[r['rule_id']]})" for r in kena))})
 
 
 def _samakan_kode(d):
@@ -541,6 +582,7 @@ def umum(d, m):
             b["tipe"] = "diskon_persen"  # Form disetujui Okt-Des 2026: diskon % + bonus selalu diskon_persen (70 dari 70 baris)
         if b["bonus"] and (nama := SINONIM_SATUAN.get(str(b["bonus"].get("satuan") or "").upper())):
             b["bonus"]["satuan"] = nama
+    _buang_area_lain(d)
     _samakan_kode(d)
     _batas_strata(d)
     for pr in d["programs"]:
