@@ -106,9 +106,13 @@ for t in ("Kecuali Jawa", "Area: Jawa (kecuali Makassar)", "Alfamart Jakarta"):
 x = doc(*(rule(f"R{n}", mn=n, tipe="diskon_persen", komponen=[("Diskon", n, "%")], bonus=None) for n in (1, 5)))
 x["item_rules"][0]["benefit"]["nominal_per"], x["item_rules"][1]["benefit"]["nominal_per"] = None, "paket"
 assert [r["ketentuan"]["max"] for r in sp.umum(x, M)["item_rules"]] == [4, None]
-# "kolom K2" buatan pembaca dibuang dari Form; kolom K1 milik tabel surat tetap
-assert sp._isi_surat_saja(["Strata >2 dan >25 CTN digabung menjadi kolom K2 karena Claim identik; item_rules tetap mengikuti surat.",
-                           "Kolom K3 (lampion) diekstrak tapi tidak dicetak", "Kolom K1 untuk toko Retail; NO RETURN"]) == ["Kolom K1 untuk toko Retail; NO RETURN"]
+# "kolom K2" = kolom_id buatan pembaca: kalimatnya tidak dicetak di Form (Gumindo 0181, produksi 16 Des 2026), kalimat lain di catatan yang sama tetap
+buang = []
+assert sp._isi_surat_saja(["Kolom K1 untuk Kalimantan, Sulawesi, Sumbagsel; K2 untuk Sumbagut, Jabodetabek, Jabar, Jateng, Jatim, Bali Nusra.",
+                           "Strata >2 dan >25 CTN digabung menjadi kolom K2 karena Claim identik; item_rules tetap mengikuti strata asli surat.",
+                           "Kolom K3 (lampion) diekstrak tapi tidak dicetak", "Kolom K1 untuk toko Retail; NO RETURN",
+                           "Klaim digabung per bulan. Kolom K2 untuk Grosir", "Berlaku untuk K1010001006010; klaim per nota"], buang) \
+    == ["NO RETURN", "Klaim digabung per bulan", "Berlaku untuk K1010001006010; klaim per nota"] and len(buang) == 5
 
 # keterangan Form hanya isi surat: rujukan aturan internal tidak tercetak
 assert sp._isi_surat_saja(["Berlaku kelipatan (L08).", "Hanya baris area Sulawesi yang dicetak sesuai L24; baris lain tidak dibuat rule.", "NO RETURN"]) \
