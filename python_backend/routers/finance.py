@@ -42,6 +42,8 @@ from shared import (
     wita_now,
 )
 
+from routers.payments import _bagi_rinci_potongan, _baca_rinci_potongan
+
 router = APIRouter()
 
 
@@ -456,6 +458,60 @@ async def payments_finance_proof_upload(request: Request, file: UploadFile = Fil
     except Exception as e:
         append_error_log("payments_finance_proof_upload", e, {"user": user})
         return JSONResponse(status_code=500, content={"ok": False, "error": "Gagal menyimpan bukti transfer."})
+
+@router.post("/payments/finance/rinci-potongan")
+async def payments_finance_rinci_potongan(request: Request):
+    """Owner 16 Des 2026: Finance mengubah PEMBAGIAN potongan (klaim / pembelian) satu pengajuan LPB yang belum terposting, tanpa
+    Ajukan Ulang. Total potongan, nilai bayar, dan nomor SPPD tidak berubah; hanya akun diskon pelunasan di Accurate."""
+    user = get_current_user(request)
+    if not user:
+        return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
+    if not (user_has_permission(user, "finance", "update") and user_has_permission(user, "finance", "post_accurate")):
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden"})
+    if not validate_csrf_request(request, request.headers.get("X-CSRF-Token", "")):
+        return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = None
+    payload = payload if isinstance(payload, dict) else {}
+    submission_id, draft_id = s(payload.get("submission_id", "")), s(payload.get("draft_id", ""))
+    principle = s(payload.get("principle", ""))
+    if not submission_id or not principle or not isinstance(payload.get("potongan_rinci"), dict):
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Pengajuan atau pembagian potongan tidak disebut."})
+    # ponytail: posting yang SEDANG dikirim hanya diketahui server Next, bukan ledger ini; tab pengirim membaca ulang pengajuan tepat
+    # sebelum kirim (bedaPengajuan), jadi sisa celahnya = detik saat Accurate menjawab (catatan pembagian berbeda, uang tidak).
+    async with _PAYMENTS_DB_LOCK:
+        db = load_payments_db()
+        recs = [r for r in db.get("lpb", {}).values()
+                if s(r.get("submission_id", "")) == submission_id and s(r.get("draft_id", "")) == draft_id
+                and s(r.get("principle", "")).upper() == principle.upper()
+                and normalize_pengajuan_type(r.get("tipe_pengajuan", "LPB")) == "LPB"]
+        if not recs:
+            return JSONResponse(status_code=404, content={"ok": False, "error": "Pengajuan LPB tidak ditemukan; muat ulang."})
+        if any(effective_post_status(r) in ("posted", "unknown") for r in recs):
+            return JSONResponse(status_code=409, content={"ok": False, "error": "Pengajuan ini sudah atau mungkin sudah terposting di Accurate; pembagian potongan tidak bisa diubah."})
+        if any(s(r.get("status_pembayaran", "")) == "Ajukan Ulang" for r in recs):
+            return JSONResponse(status_code=409, content={"ok": False, "error": "Pengajuan ini sudah dikembalikan ke Pembayaran; ubah potongannya di keranjang."})
+        potongan = [max(parse_number_id(r.get("potongan", 0)), 0.0) for r in recs]
+        total = sum(potongan)
+        if not total > 0:
+            return JSONResponse(status_code=400, content={"ok": False, "error": "Pengajuan ini tanpa potongan."})
+        try:
+            rinci = _baca_rinci_potongan({"potongan_rinci": payload["potongan_rinci"]}, total, principle)
+        except ValueError as ve:
+            return JSONResponse(status_code=400, content={"ok": False, "error": str(ve)})
+        sebelum: Dict[str, float] = {}
+        for r, pot, bagian in zip(recs, potongan, _bagi_rinci_potongan(rinci, potongan)):
+            for k, v in _rinci_potongan(r, pot).items():
+                sebelum[k] = sebelum.get(k, 0.0) + v
+            r["potongan_rinci"] = bagian
+            r.pop("jenis_potongan", None)
+        save_payments_db(db)
+    append_audit_log(user, "payments_finance_rinci_potongan", "submission",
+                     {"submission_id": submission_id, "principle": principle, "total": total, "sebelum": sebelum, "sesudah": rinci})
+    return JSONResponse({"ok": True, "updated": len(recs), "potongan_rinci": rinci})
+
 
 @router.post("/payments/finance/update")
 async def payments_finance_update(request: Request):

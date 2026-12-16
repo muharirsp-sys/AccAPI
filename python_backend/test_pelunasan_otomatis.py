@@ -4,6 +4,8 @@ Main Functions: main; assert (1) cart/submit: potongan kelompok LPB wajib berjen
   jumlah rinciannya = potongan, rincian tersimpan per rekaman sebanding potongannya, CBD berpotongan tidak wajib berjenis; (2) /payments/finance/data: invoiceNo = Faktur Pembelian Accurate
   (No. LPB, bukan No. invoice principal) + invoicePrincipal, potongan, potonganRinci (termasuk bentuk lama jenis_potongan), catatan per faktur; vendor_accurate = pemasok
   Accurate bila satu-satunya, "" bila campur/kosong; CBD tetap memakai No. invoice.
+  (3) /payments/finance/rinci-potongan (owner 16 Des 2026): Finance mengubah pembagian klaim/pembelian tanpa mengubah total, nilai bayar,
+  maupun SPPD; ditolak bila jumlah beda, posted/unknown, Ajukan Ulang, tanpa izin, atau pengajuan lain.
 Side Effects: file sementara di direktori temp saja.
 """
 import json
@@ -129,10 +131,61 @@ def check_finance_data():
     assert cbd["detail_invoices"][0]["invoiceNo"] == "INV-C" and cbd["vendor_accurate"] == ""
 
 
+def check_ubah_pembagian():
+    sub = {"status_pembayaran": "Belum Transfer", "submission_id": "S1", "draft_id": "D1", "submitted_at": "2026-12-16 09:00:00",
+           "target_payment_date": "2026-12-16", "sppd_no": "012/SPA/PDSB/XII/2026", "keterangan": "Klaim"}
+    def isi(**extra):
+        write_db({"lpb": {
+            "A": lpb("LPB/2612/UJ0001", 600_000, potongan=60_000.25, nilai_pembayaran=539_999.75, potongan_rinci={"klaim": 60_000.25}, **{**sub, **extra}),
+            "B": lpb("LPB/2612/UJ0002", 400_000, potongan=40_000.0, nilai_pembayaran=360_000, jenis_potongan="klaim", **{**sub, **extra}),
+            "LAIN": lpb("LPB/2612/UJ0003", 100_000, potongan=10_000.0, nilai_pembayaran=90_000, potongan_rinci={"klaim": 10_000.0}, **{**sub, "submission_id": "S2", "draft_id": "D2"}),
+            "CBD": {"tipe_pengajuan": "CBD", "principle": "PT UJI", "invoice_no": "INV-C", "nilai_invoice": 500, "potongan": 5.0, "nilai_pembayaran": 495, **sub},
+        }, "submissions": {}})
+    body = {"submission_id": "S1", "draft_id": "D1", "principle": "pt uji", "potongan_rinci": {"klaim": 90_000.25, "pembelian": 10_000}}
+    kirim = lambda b: client.post("/payments/finance/rinci-potongan", json=b)  # noqa: E731
+
+    isi()
+    awal = json.dumps(shared.load_payments_db()["lpb"], sort_keys=True)
+    for buruk, kode in (
+        ({**body, "potongan_rinci": {"klaim": 90_000, "pembelian": 10_000}}, 400), ({**body, "potongan_rinci": {"klaim": 110_000.25, "pembelian": -10_000}}, 400),
+        ({**body, "potongan_rinci": {"lain": 100_000.25}}, 400), ({**body, "potongan_rinci": {"klaim": "abc", "pembelian": 10_000}}, 400), ({**body, "potongan_rinci": None}, 400),
+        ({**body, "submission_id": ""}, 400), ({**body, "submission_id": "S9"}, 404), ({**body, "principle": "PT LAIN"}, 404), ([1], 400),
+    ):
+        r = kirim(buruk)
+        assert r.status_code == kode, (buruk, r.status_code, r.text[:200])
+    assert json.dumps(shared.load_payments_db()["lpb"], sort_keys=True) == awal, "ditolak tetapi data berubah"
+
+    r = kirim(body)
+    assert r.status_code == 200 and r.json()["updated"] == 2, r.text[:300]
+    L = shared.load_payments_db()["lpb"]
+    assert abs(sum(L[k]["potongan_rinci"]["pembelian"] for k in "AB") - 10_000) < 1e-6 and abs(sum(L[k]["potongan_rinci"]["klaim"] for k in "AB") - 90_000.25) < 1e-6
+    for k in "AB":
+        assert abs(sum(L[k]["potongan_rinci"].values()) - L[k]["potongan"]) < 1e-6 and "jenis_potongan" not in L[k], L[k]
+    sesudah = {k: {f: v for f, v in r_.items() if f not in ("potongan_rinci", "jenis_potongan")} for k, r_ in L.items()}
+    sebelum = {k: {f: v for f, v in r_.items() if f not in ("potongan_rinci", "jenis_potongan")} for k, r_ in json.loads(awal).items()}
+    assert sesudah == sebelum, "hanya pembagian yang boleh berubah"
+    assert L["LAIN"]["potongan_rinci"] == {"klaim": 10_000.0} and "potongan_rinci" not in L["CBD"], "pengajuan lain / CBD ikut berubah"
+
+    for extra in ({"accurate_post_status": "posted"}, {"accurate_post_status": "unknown"}, {"status_pembayaran": "Ajukan Ulang"}):
+        isi(**extra)
+        r = kirim(body)
+        assert r.status_code == 409, (extra, r.text[:200])
+    # Posting gagal pasti (mis. diselesaikan "Tidak ada di Accurate") boleh dibetulkan lalu diposting ulang.
+    isi(status_pembayaran="Sudah Transfer", accurate_post_status="failed", accurate_post_error="tidak terhubung ke Accurate (ECONNREFUSED)")
+    assert kirim(body).status_code == 200
+    isi()
+    izin = finance.user_has_permission
+    for kurang in ("update", "post_accurate"):
+        finance.user_has_permission = lambda user, module, action, kurang=kurang: action != kurang
+        assert kirim(body).status_code == 403, kurang
+    finance.user_has_permission = izin
+
+
 def main():
     check_keranjang()
     check_dua_potongan()
     check_finance_data()
+    check_ubah_pembagian()
     print("OK test_pelunasan_otomatis")
 
 
