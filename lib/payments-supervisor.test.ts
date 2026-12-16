@@ -175,3 +175,15 @@ test("Surat SPPD: nama bank & penerima dari master HURUF BESAR ditulis seperti c
         penerima: [{ bank: "BANK PERMATA", rekening: "7310093015122601", penerima: "PT FORISA NUSAPERSADA", jumlah: 575_349_287 }] });
     assert.deepEqual([surat.penerima[0].bank, surat.penerima[0].penerima, surat.jatuhTempo], ["Bank Permata", "PT Forisa Nusapersada", "15 April 2027"]);
 });
+
+test("Saran CBD (owner 16 Des 2026): LPB bertanda CBD tanpa pasangan selalu ditawarkan — buka CBD principal yang sama, atau minta dicatat dulu", () => {
+    const l = (id: string, principle: string, extra = {}) => ({ record_id: id, no_lpb: id, tipe_pengajuan: "LPB", principle, nilai_win: 1_000_000, accurate_status: "belum_lunas" as const, accurate_cbd: "CBD TGL 4/12/26", ...extra });
+    const rows = [l("L1", "PT A"), l("L2", "PT A"), l("L3", "PT B"), l("L4", "PT A", { cbd_submission_id: "S1" }),
+        { record_id: "C1", tipe_pengajuan: "CBD", principle: "pt a", submission_id: "S1", status_pembayaran: "Sudah Transfer" }];
+    const [a, b] = saranRekaman(rows).filter((s) => s.id.startsWith("cbd:"));
+    assert.match(a.judul, /2 LPB PT A bertanda CBD belum dihubungkan \(Rp 2\.000\.000\)/);
+    assert.deepEqual([a.aksi, a.aksiLain], [{ jenis: "buka", id: "C1", label: "Buka CBD PT A" }, { jenis: "sorot", ids: ["L1", "L2"], label: "Tampilkan 2 LPB" }]);
+    assert.match(b.isi, /belum tercatat di aplikasi/);
+    assert.equal(a.dicek, undefined, "saran CBD tidak boleh disembunyikan dengan 'sudah dicek'");
+    assert.equal(saranRekaman(rows.map((r) => ({ ...r, cbd_submission_id: "S1" }))).filter((s) => s.id.startsWith("cbd:")).length, 0);
+});

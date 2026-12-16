@@ -4,7 +4,7 @@
  *   Pembayaran, nomor pembayaran terakhirnya (purchase-invoice/detail.do lastPaymentId -> purchase-payment/detail.do).
  * Caller: app/api/internal/faktur-pembelian/route.ts, lib/pembayaran/faktur-pembelian.test.ts.
  * Dependensi: lib/accurate-baca (ambil, daftar, rincian: jatah laju bersama ≤4/detik), lib/sync (AccurateCredentials).
- * Main Functions: barisStatus, bacaStatusFaktur, bacaPembayaranTerakhir, bacaRincianFaktur, petaRincian, FIELDS.
+ * Main Functions: barisStatus, bacaStatusFaktur, bacaPembayaranTerakhir, bacaRincianFaktur, petaRincian, FIELDS, tandaCbd.
  * Side Effects: HTTP GET ke Accurate (baca saja).
  */
 import { ambil, daftar, rincian, type Obj } from "@/lib/accurate-baca";
@@ -14,10 +14,12 @@ export type StatusFaktur = "lunas" | "belum_lunas" | "draf";
 export type FakturStatus = {
     number: string; id: string; status: StatusFaktur; total: number; sisa: number;
     tanggal: string; jatuhTempo: string; lunasTanggal: string; vendorNo: string; vendorName: string;
+    /** Tanda bayar di muka di keterangan faktur, mis. "CBD TGL 4/12/26"; "" = bukan barang CBD. */
+    cbd: string;
 };
 export type PembayaranTerakhir = { nomor: string; tanggal: string; id: string };
 
-export const FIELDS = "id,number,statusName,totalAmount,primeOwing,lastPaymentDate,transDate,dueDate,vendor";
+export const FIELDS = "id,number,statusName,totalAmount,primeOwing,lastPaymentDate,transDate,dueDate,vendor,description";
 /** Nomor per permintaan list.do bersaring (filter.number.val[i] = IN; panjang URL tetap aman). */
 const PER_SARING = 50;
 
@@ -26,6 +28,9 @@ export function keIso(dmy: unknown): string {
     const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(dmy ?? "").trim());
     return m ? `${m[3]}-${m[2]}-${m[1]}` : "";
 }
+
+/** "SI 1 (PO 2) /DO-3 (CBD TGL 4/12/26)" -> "CBD TGL 4/12/26" (cara gudang/Finance menandai barang yang sudah dibayar di muka). */
+export const tandaCbd = (keterangan: unknown): string => (/\bCBD\b[^\n)]*/i.exec(String(keterangan ?? ""))?.[0] ?? "").trim().slice(0, 40);
 
 /**
  * Satu baris list.do -> status. LUNAS ditentukan dari ANGKA sisa tagihan (primeOwing ≤ Rp 0,5), bukan teks statusName saja: teks
@@ -45,6 +50,7 @@ export function barisStatus(r: Obj): FakturStatus | null {
         number, id: String(r.id ?? ""), status, total: Number(r.totalAmount ?? 0) || 0, sisa: Number.isFinite(sisaMentah) ? sisaMentah : 0,
         tanggal: keIso(r.transDate), jatuhTempo: keIso(r.dueDate), lunasTanggal: status === "lunas" ? keIso(r.lastPaymentDate) : "",
         vendorNo: String(vendor.vendorNo ?? ""), vendorName: String(vendor.name ?? ""),
+        cbd: tandaCbd(r.description),
     };
 }
 

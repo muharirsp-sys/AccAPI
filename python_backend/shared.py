@@ -1973,6 +1973,9 @@ def payment_lock_reason(rec: Dict[str, Any]) -> str:
         tgl = s(rec.get("accurate_lunas_tanggal", ""))
         tgl = "/".join(reversed(tgl.split("-"))) if len(tgl) == 10 and tgl[4] == "-" else tgl
         return f"sudah lunas di Accurate ({tgl})" if tgl else "sudah lunas di Accurate"
+    # Owner 16 Des 2026: LPB yang dihubungkan ke CBD sudah dibayar di muka; dilunasi lewat posting CBD-nya, tidak diajukan bayar lagi.
+    if s(rec.get("cbd_submission_id", "")):
+        return f"sudah dibayar di muka lewat CBD {s(rec.get('cbd_draft_id', '')) or s(rec.get('cbd_submission_id', ''))}"
     status = s(rec.get("status_pembayaran", "")).lower()
     if status == "sudah transfer":
         return "sudah ditransfer"
@@ -2053,7 +2056,7 @@ def terapkan_status_faktur(db: Dict[str, Any], faktur: List[Dict[str, Any]], wak
     faktur pembelian: LPB yang tidak ada di sana = "tidak_ada". `tutup` = rekaman yang sudah DIAJUKAN (Belum Transfer / Ajukan Ulang)
     tetapi lunas di Accurate ditutup: Sudah Transfer pada tanggal lunas, terposting (nomor pembayaran Accurate bila terbaca), asal
     `lunas_di_accurate` — Finance tidak memprosesnya lagi. Rekaman yang belum pernah diajukan tidak diubah statusnya; kuncinya dari
-    payment_lock_reason. Hanya tipe LPB (CBD/NON_LPB tidak punya faktur pembelian)."""
+    payment_lock_reason. Hanya tipe LPB (CBD/NON_LPB tidak punya faktur pembelian); CBD ikut ditutup lewat LPB terhubungnya."""
     pembayaran = pembayaran or {}
     peta: Dict[str, Dict[str, Any]] = {}
     for f in faktur:
@@ -2091,7 +2094,82 @@ def terapkan_status_faktur(db: Dict[str, Any], faktur: List[Dict[str, Any]], wak
             # Ditutup lebih dulu tanpa nomor (batas bacaan per sinkron): nomor menyusul pada sinkron berikut.
             rec.update(accurate_purchase_payment_number=s(bayar.get("nomor", "")), accurate_purchase_payment_id=s(bayar.get("id", "")))
             laporan["nomor_terisi"] += 1
+    if tutup:
+        _tutup_cbd_lunas(db, pembayaran, waktu, laporan)
     return laporan
+
+
+# ── CBD (bayar di muka) dihubungkan ke LPB yang datang kemudian — owner 16 Des 2026 ──
+def kelompok_cbd(db: Dict[str, Any]) -> Dict[Tuple[str, str], Dict[str, List[Tuple[str, Dict[str, Any]]]]]:
+    """Pengajuan CBD yang ada di Finance: {(submission_id, PRINCIPAL): {"cbd": [(kunci, rekaman)], "lpb": [LPB terhubung]}}. Satu
+    kelompok = satu transfer = satu Purchase Payment untuk semua LPB terhubung (12/12 pelunasan CBD Mei–Des 2026: 1–7 LPB)."""
+    out: Dict[Tuple[str, str], Dict[str, List[Tuple[str, Dict[str, Any]]]]] = {}
+    for key, rec in (db.get("lpb") or {}).items():
+        if not isinstance(rec, dict):
+            continue
+        if normalize_pengajuan_type(rec.get("tipe_pengajuan", "LPB")) == "CBD":
+            sid = s(rec.get("submission_id", ""))
+            if sid and s(rec.get("status_pembayaran", "")).lower() != "ajukan ulang":
+                out.setdefault((sid, s(rec.get("principle", "")).upper()), {"cbd": [], "lpb": []})["cbd"].append((key, rec))
+    for key, rec in (db.get("lpb") or {}).items():
+        if isinstance(rec, dict) and s(rec.get("cbd_submission_id", "")):
+            grup = out.get((s(rec.get("cbd_submission_id", "")), s(rec.get("cbd_principle", "")).upper()))
+            if grup:
+                grup["lpb"].append((key, rec))
+    return out
+
+
+def lpb_cbd_lepas(db: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]:
+    """LPB belum lunas yang ditandai "CBD TGL …" di keterangan Accurate tetapi belum dihubungkan ke CBD mana pun."""
+    return [(k, r) for k, r in (db.get("lpb") or {}).items() if isinstance(r, dict)
+            and normalize_pengajuan_type(r.get("tipe_pengajuan", "LPB")) == "LPB" and s(r.get("accurate_cbd", ""))
+            and s(r.get("accurate_status", "")) == "belum_lunas" and not payment_lock_reason(r)]
+
+
+def calon_lpb_cbd(db: Dict[str, Any], principle: str) -> List[Tuple[str, Dict[str, Any]]]:
+    """LPB yang boleh dihubungkan ke CBD principal ini: belum lunas di Accurate (sinkron terakhir), tidak terkunci (belum diajukan /
+    belum terhubung), principal sama ATAU pemasok Accurate yang pernah dipakai principal itu. Bertanda CBD di Accurate lebih dulu."""
+    p = s(principle).upper()
+    lpb = [(k, r) for k, r in (db.get("lpb") or {}).items()
+           if isinstance(r, dict) and normalize_pengajuan_type(r.get("tipe_pengajuan", "LPB")) == "LPB"]
+    vendor = {s(r.get("accurate_vendor_no", "")) for _, r in lpb if s(r.get("principle", "")).upper() == p} - {""}
+    calon = [(k, r) for k, r in lpb if s(r.get("accurate_status", "")) == "belum_lunas" and not payment_lock_reason(r)
+             and (s(r.get("principle", "")).upper() == p or s(r.get("accurate_vendor_no", "")) in vendor)]
+    calon.sort(key=lambda x: s(x[1].get("tgl_win", "")), reverse=True)
+    return sorted(calon, key=lambda x: not s(x[1].get("accurate_cbd", "")))
+
+
+def nilai_cbd(cbd: List[Tuple[str, Dict[str, Any]]]) -> Tuple[float, float]:
+    """(uang ditransfer, potongan) satu kelompok CBD."""
+    return (sum(max(parse_number_id(r.get("nilai_pembayaran", 0)), 0.0) for _, r in cbd),
+            sum(max(parse_number_id(r.get("potongan", 0)), 0.0) for _, r in cbd))
+
+
+def _tutup_cbd_lunas(db: Dict[str, Any], pembayaran: Dict[str, Dict[str, Any]], waktu: str, laporan: Dict[str, Any]) -> None:
+    """CBD yang SEMUA LPB terhubungnya lunas di Accurate dan nilainya sudah menutup transfernya (dilunasi manual di Accurate, atau
+    terposting tetapi catatannya tertinggal) ditutup seperti LPB. Nilai LPB masih kurang dari CBD = LPB lain belum datang: dibiarkan."""
+    for grup in kelompok_cbd(db).values():
+        lpb = [r for _, r in grup["lpb"]]
+        dibayar, potongan = nilai_cbd(grup["cbd"])
+        if (not lpb or any(s(r.get("accurate_status", "")) != "lunas" for r in lpb)
+                or sum(float(r.get("accurate_total") or 0.0) for r in lpb) < dibayar + potongan - 1000):
+            continue
+        bayar = next((b for k, r in grup["lpb"] if (b := pembayaran.get(nomor_lpb_rekaman(k, r))) and s(b.get("nomor", ""))), {})
+        for key, rec in grup["cbd"]:
+            if effective_post_status(rec) not in ("posted", "unknown"):
+                rec.update(
+                    status_pembayaran="Sudah Transfer",
+                    transfer_date=s(rec.get("transfer_date", "")) or max(s(r.get("accurate_lunas_tanggal", "")) for r in lpb),
+                    accurate_post_status="posted", accurate_post_error="", accurate_post_source="lunas_di_accurate",
+                    accurate_purchase_payment_number=s(bayar.get("nomor", "")), accurate_purchase_payment_id=s(bayar.get("id", "")),
+                    accurate_posted_at=waktu, accurate_posted_by="sinkron lunas Accurate",
+                )
+                laporan["ditutup"].append({"record_id": s(key), "no_lpb": s(rec.get("invoice_no", "")) or s(key),
+                                           "pembayaran": s(bayar.get("nomor", "")), "tanggal": s(rec.get("transfer_date", ""))})
+            elif (s(rec.get("accurate_post_source", "")) == "lunas_di_accurate" and s(bayar.get("nomor", ""))
+                  and not s(rec.get("accurate_purchase_payment_number", ""))):
+                rec.update(accurate_purchase_payment_number=s(bayar.get("nomor", "")), accurate_purchase_payment_id=s(bayar.get("id", "")))
+                laporan["nomor_terisi"] += 1
 
 
 def _catat_status_faktur(rec: Dict[str, Any], f: Dict[str, Any], waktu: str) -> None:
@@ -2099,6 +2177,8 @@ def _catat_status_faktur(rec: Dict[str, Any], f: Dict[str, Any], waktu: str) -> 
         accurate_status=s(f.get("status", "")), accurate_status_at=waktu, accurate_invoice_id=s(f.get("id", "")),
         accurate_total=float(f.get("total") or 0.0), accurate_sisa=float(f.get("sisa") or 0.0),
         accurate_lunas_tanggal=s(f.get("lunasTanggal", "")), accurate_vendor_no=s(f.get("vendorNo", "")),
+        # Tanda "CBD TGL …" di keterangan faktur Accurate (barang yang sudah dibayar di muka); "" = bukan CBD.
+        accurate_cbd=s(f.get("cbd", "")),
     )
 
 
@@ -2206,6 +2286,10 @@ def calon_nomor_pembayaran(db: Dict[str, Any], faktur: List[Dict[str, Any]], bat
         tanpa_nomor = s(rec.get("accurate_post_source", "")) == "lunas_di_accurate" and not s(rec.get("accurate_purchase_payment_number", ""))
         if akan_ditutup or tanpa_nomor:
             out.append(asli)
+    for grup in kelompok_cbd(db).values():  # CBD yang ditutup karena LPB terhubungnya lunas: cukup satu LPB untuk nomornya
+        if any(effective_post_status(r) not in ("posted", "unknown") or (s(r.get("accurate_post_source", "")) == "lunas_di_accurate"
+               and not s(r.get("accurate_purchase_payment_number", ""))) for _, r in grup["cbd"]):
+            out += [x for k, r in grup["lpb"][:1] if (x := lunas.get(nomor_lpb_rekaman(k, r)))]
     return sorted(set(out))[:batas]
 
 

@@ -20,7 +20,7 @@ import { Button, KeyValues, ListItem, MessageStrip, ResponsiveTable, Skeleton, S
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import Dialog from "@/components/ui/Dialog";
 import {
-    ISIAN, STATUS_REKAMAN, angka, besokWita, galatIsian, hariIniWita, nilaiAwal, statusRekaman, tanggalTampil, tipeRekaman,
+    ISIAN, STATUS_REKAMAN, angka, besokWita, cbdBerjalan, galatIsian, hariIniWita, nilaiAwal, statusRekaman, tanggalTampil, tipeRekaman,
     type Isian, type Rekaman as Baris,
 } from "@/lib/payments-ui";
 import { rupiah } from "@/lib/promo-ui";
@@ -207,9 +207,11 @@ export function DialogKeranjang({ open, onClose, dipilih, total, alasan, onSeles
 }
 
 /** Rincian satu rekaman: kolom yang tidak muat di tabel + isian draf. Rekaman terkunci server = baca-saja dengan alasannya. */
-export function RincianRekaman({ baris, onClose, draf, galat, izinUbah, izinHapus, onUbah, onHapus }: {
+export function RincianRekaman({ baris, onClose, draf, galat, izinUbah, izinHapus, izinHubungkan, onUbah, onHapus, onHubungkan }: {
     baris: Baris | null; onClose: () => void; draf: Partial<Record<Isian, string>>; galat?: string;
-    izinUbah?: string; izinHapus?: string; onUbah: (k: Isian, v: string) => void; onHapus: () => void;
+    izinUbah?: string; izinHapus?: string; izinHubungkan?: string; onUbah: (k: Isian, v: string) => void; onHapus: () => void;
+    /** CBD yang sudah diajukan: hubungkan ke LPB-nya (owner 16 Des 2026). */
+    onHubungkan: () => void;
 }) {
     const titleId = useId();
     const r = baris;
@@ -232,6 +234,14 @@ export function RincianRekaman({ baris, onClose, draf, galat, izinUbah, izinHapu
                     <div className="fi-dialog-body">
                         <span><StatusBadge tone={st.tone}>{st.label}</StatusBadge></span>
                         {terkunci && <MessageStrip tone="warn" title={terkunci}>Isian tidak bisa diubah atau dihapus dari Pembayaran. Status, bukti, dan tanggal transfer milik Finance.</MessageStrip>}
+                        {cbdBerjalan(r) && (
+                            <MessageStrip tone="info" title="CBD: hubungkan ke LPB setelah barangnya datang.">
+                                Pelunasannya diposting Finance setelah semua LPB-nya terhubung.{" "}
+                                <Button variant="tertiary" disabled={Boolean(izinHubungkan)} disabledReason={izinHubungkan} onClick={onHubungkan}>Hubungkan LPB…</Button>
+                                {izinHubungkan && <span className="fi-why"> {izinHubungkan}</span>}
+                            </MessageStrip>
+                        )}
+                        {statusRekaman(r) === "cbd_lepas" && <MessageStrip tone="warn" title={`Ditandai ${r.accurate_cbd} di Accurate: sudah dibayar di muka.`}>LPB ini tidak bisa diajukan bayar. Buka rekaman CBD-nya lalu tekan Hubungkan LPB; bila tandanya salah, betulkan keterangan fakturnya di Accurate.</MessageStrip>}
                         {!terkunci && izinUbah && <MessageStrip tone="info" title="Baca saja.">{izinUbah}</MessageStrip>}
                         {galat && <MessageStrip tone="neg" title="Simpan terakhir ditolak.">{galat}</MessageStrip>}
                         {r.sumber === "accurate" && <p className="fi-small fi-subtle">Dibuat otomatis dari Faktur Pembelian Accurate{r.dilengkapi_at ? "; isian invoice dilengkapi dari unggahan" : ""}. Tanggal setor kosong = dokumen LPB belum disetor (belum bisa diajukan).</p>}

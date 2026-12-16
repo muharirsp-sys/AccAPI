@@ -85,7 +85,10 @@ from shared import (
     baca_status_faktur,
     buat_lpb_dari_accurate,
     lengkapi_dari_unggahan,
+    calon_lpb_cbd,
     calon_nomor_pembayaran,
+    kelompok_cbd,
+    nilai_cbd,
     nomor_lpb_rekaman,
     terapkan_status_faktur,
 )
@@ -741,7 +744,9 @@ def _waktu_wita() -> str:
 async def _cek_lunas_langsung(selected: List[Dict[str, Any]], aksi: str) -> Optional[JSONResponse]:
     """Owner 10 Des 2026: LPB yang sudah lunas di Accurate tidak bisa diajukan lagi. Diperiksa LANGSUNG ke Accurate (bukan hanya
     status sinkron terakhir) saat keranjang dibuat dan saat Ajukan. Tidak bisa dicek = tolak 503 (fail-closed). Lunas = statusnya
-    dicatat (rekaman langsung terkunci di layar) lalu tolak 409 LUNAS_DI_ACCURATE. CBD/NON_LPB tidak punya faktur pembelian."""
+    dicatat (rekaman langsung terkunci di layar) lalu tolak 409 LUNAS_DI_ACCURATE. CBD/NON_LPB tidak punya faktur pembelian.
+    Owner 16 Des 2026: LPB yang ditandai "CBD TGL …" di keterangan Accurate sudah dibayar di muka -> 409 LPB_BERTANDA_CBD; jalannya
+    dihubungkan ke CBD-nya (/payments/cbd/hubungkan), bukan diajukan bayar."""
     nomor = sorted({nomor_lpb_rekaman(s(r.get("record_id", "")), r) for r in selected
                     if normalize_pengajuan_type(r.get("tipe_pengajuan", "LPB")) == "LPB"})
     if not nomor:
@@ -765,7 +770,115 @@ async def _cek_lunas_langsung(selected: List[Dict[str, Any]], aksi: str) -> Opti
         contoh = ", ".join(lunas[:5]) + (f" dan {len(lunas) - 5} lainnya" if len(lunas) > 5 else "")
         return JSONResponse(status_code=409, content={"ok": False, "kode": "LUNAS_DI_ACCURATE", "lunas": lunas[:100],
                                                       "error": f"{aksi} ditolak: {len(lunas)} LPB sudah lunas di Accurate ({contoh}). LPB yang sudah lunas tidak bisa diajukan lagi."})
+    cbd = sorted(f"{s(f.get('number', ''))} ({s(f.get('cbd', ''))})" for f in data["faktur"] if isinstance(f, dict) and s(f.get("cbd", "")))
+    if cbd:
+        return JSONResponse(status_code=409, content={"ok": False, "kode": "LPB_BERTANDA_CBD", "error": (
+            f"{aksi} ditolak: {len(cbd)} LPB bertanda CBD di Accurate, jadi sudah dibayar di muka: {', '.join(cbd[:5])}"
+            f"{f' dan {len(cbd) - 5} lainnya' if len(cbd) > 5 else ''}. Hubungkan ke CBD-nya, jangan diajukan bayar lagi.")})
     return None
+
+
+def _boleh_hubungkan_cbd(user: str) -> bool:
+    """Owner 16 Des 2026: Finance DAN admin pengelola SPPD boleh menghubungkan CBD ke LPB."""
+    return user_has_permission(user, "finance", "update") or user_has_permission(user, "payments", "update")
+
+
+def _baris_lpb_cbd(key: str, r: Dict[str, Any]) -> Dict[str, Any]:
+    lunas = s(r.get("accurate_status", "")) == "lunas"
+    return {"record_id": key, "no_lpb": s(r.get("no_lpb", "")) or key, "principle": s(r.get("principle", "")), "invoice_no": s(r.get("invoice_no", "")),
+            "tanggal": s(r.get("tgl_win", "")), "nilai": float(r.get("accurate_total" if lunas else "accurate_sisa") or 0.0),
+            "cbd": s(r.get("accurate_cbd", "")), "lunas": lunas}
+
+
+@router.get("/payments/cbd/hubungan")
+async def payments_cbd_hubungan(request: Request, submission_id: str = "", principle: str = ""):
+    """Satu pengajuan CBD, LPB yang sudah terhubung, dan calon LPB-nya (baca saja). Nilai LPB = sinkron Accurate terakhir; posting
+    tetap membaca sisa tagihan langsung dari Accurate."""
+    user = get_current_user(request)
+    if not user:
+        return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
+    if not (user_has_permission(user, "payments", "view") or user_has_permission(user, "finance", "view")):
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden"})
+    db = await asyncio.to_thread(load_payments_db)
+    grup = kelompok_cbd(db).get((s(submission_id), s(principle).upper()))
+    if not grup:
+        return JSONResponse(status_code=404, content={"ok": False, "error": "Pengajuan CBD tidak ditemukan atau sudah dikembalikan ke Pembayaran; muat ulang."})
+    satu = grup["cbd"][0][1]
+    dibayar, potongan = nilai_cbd(grup["cbd"])
+    return JSONResponse({
+        "ok": True,
+        "cbd": {"submission_id": s(satu.get("submission_id", "")), "draft_id": s(satu.get("draft_id", "")), "principle": s(satu.get("principle", "")),
+                "tanggal": s(satu.get("target_payment_date", "")), "transfer_date": s(satu.get("transfer_date", "")), "dibayar": dibayar, "potongan": potongan,
+                "performa": [s(r.get("invoice_no", "")) or s(r.get("no_lpb", "")) for _, r in grup["cbd"]],
+                "terkunci": _cbd_terkunci(grup["cbd"])},
+        "terhubung": [_baris_lpb_cbd(k, r) for k, r in grup["lpb"]],
+        "calon": [_baris_lpb_cbd(k, r) for k, r in calon_lpb_cbd(db, s(satu.get("principle", "")))],
+    })
+
+
+def _cbd_terkunci(cbd: List[Tuple[str, Dict[str, Any]]]) -> str:
+    """Alasan hubungan CBD tidak bisa diubah: Purchase Payment-nya sudah / mungkin sudah ada di Accurate."""
+    st = {effective_post_status(r) for _, r in cbd}
+    return ("CBD ini sudah terposting di Accurate." if "posted" in st
+            else "Posting CBD ini tidak pasti; Finance menyelesaikannya dulu." if "unknown" in st else "")
+
+
+@router.post("/payments/cbd/hubungkan")
+async def payments_cbd_hubungkan(request: Request):
+    """Tetapkan LPB milik satu pengajuan CBD: {submission_id, principle, record_ids: daftar LENGKAP yang diinginkan, sebelum: daftar
+    yang dilihat pengguna}. LPB terhubung terkunci (payment_lock_reason) dan dilunasi lewat posting CBD-nya; LPB yang dikeluarkan dari
+    daftar terbuka lagi. Satu LPB hanya untuk satu CBD (LPB terhubung bukan calon). Tidak menulis ke Accurate."""
+    user = get_current_user(request)
+    if not user:
+        return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
+    if not _boleh_hubungkan_cbd(user):
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission finance.update atau payments.update"})
+    if not validate_csrf_request(request, request.headers.get("X-CSRF-Token", "")):
+        return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = None
+    payload = payload if isinstance(payload, dict) else {}
+    mau, lihat = payload.get("record_ids"), payload.get("sebelum")
+    if not isinstance(mau, list) or not isinstance(lihat, list) or len(mau) > 200:
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Daftar LPB (≤ 200) tidak valid."})
+    mau = list(dict.fromkeys(s(x) for x in mau if s(x)))
+    # ponytail: posting yang SEDANG dikirim hanya diketahui server Next, bukan ledger ini. Mengubah hubungan pada detik itu tidak
+    # menggandakan bayar: server posting membaca sisa tagihan Accurate sendiri sebelum tiap kiriman (periksaTerhadapSisa).
+    async with _PAYMENTS_DB_LOCK:
+        db = await asyncio.to_thread(load_payments_db)
+        grup = kelompok_cbd(db).get((s(payload.get("submission_id", "")), s(payload.get("principle", "")).upper()))
+        if not grup:
+            return JSONResponse(status_code=404, content={"ok": False, "error": "Pengajuan CBD tidak ditemukan atau sudah dikembalikan ke Pembayaran; muat ulang."})
+        kunci = _cbd_terkunci(grup["cbd"])
+        if kunci:
+            return JSONResponse(status_code=409, content={"ok": False, "error": f"{kunci} LPB-nya tidak bisa diubah."})
+        kini = {k: r for k, r in grup["lpb"]}
+        if set(kini) != {s(x) for x in lihat}:
+            return JSONResponse(status_code=409, content={"ok": False, "error": "LPB terhubung sudah diubah orang lain sejak dibuka; muat ulang lalu periksa lagi. Tidak ada yang diubah."})
+        satu = grup["cbd"][0][1]
+        calon = dict(calon_lpb_cbd(db, s(satu.get("principle", ""))))
+        bukan = [k for k in mau if k not in kini and k not in calon]
+        if bukan:
+            return JSONResponse(status_code=409, content={"ok": False, "error": (
+                f"LPB {', '.join(bukan[:5])} tidak bisa dihubungkan: sudah lunas, sudah diajukan, sudah terhubung ke CBD lain, atau bukan milik principal ini. Tidak ada yang diubah.")})
+        vendor = {s((kini.get(k) or calon[k]).get("accurate_vendor_no", "")) for k in mau}
+        if len(vendor) > 1:
+            return JSONResponse(status_code=400, content={"ok": False, "error": "LPB yang dipilih milik pemasok Accurate berbeda; satu CBD hanya untuk satu pemasok."})
+        waktu = _waktu_wita()
+        for k in mau:
+            if k not in kini:
+                calon[k].update(cbd_submission_id=s(satu.get("submission_id", "")), cbd_draft_id=s(satu.get("draft_id", "")),
+                                cbd_principle=s(satu.get("principle", "")), cbd_by=user, cbd_at=waktu)
+        for k, r in kini.items():
+            if k not in mau:
+                for f in ("cbd_submission_id", "cbd_draft_id", "cbd_principle", "cbd_by", "cbd_at"):
+                    r.pop(f, None)
+        await asyncio.to_thread(save_payments_db, db)
+    append_audit_log(user, "payments_cbd_hubungkan", "submission", {"submission_id": s(satu.get("submission_id", "")), "principle": s(satu.get("principle", "")),
+                                                                    "sebelum": sorted(kini), "sesudah": sorted(mau)})
+    return JSONResponse({"ok": True, "terhubung": len(mau), "ditambah": len([k for k in mau if k not in kini]), "dilepas": len([k for k in kini if k not in mau])})
 
 
 _LPB_SINKRON = asyncio.Lock()

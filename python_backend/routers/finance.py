@@ -25,11 +25,15 @@ from shared import (
     format_idr,
     get_current_user,
     get_finance_mapping,
+    kelompok_cbd,
     load_payments_db,
+    lpb_cbd_lepas,
+    nilai_cbd,
     normalize_lpb_no,
     normalize_pengajuan_type,
     os,
     parse_number_id,
+    parse_number_strict,
     pd,
     read_upload_file_limited,
     s,
@@ -72,12 +76,13 @@ def payments_finance_data(request: Request):
         # Putaran 2 butir 6: hari ini menurut WITA, bukan jam server (produksi UTC: 00:00-07:59 WITA = kemarin).
         date_filter = wita_now().strftime("%Y-%m-%d")
     db = load_payments_db()
+    cbd = kelompok_cbd(db)
     groups: Dict[str, Dict[str, Any]] = {}
     total_all = 0.0
     for rec_key, r in db.get("lpb", {}).items():
         submitted_at = s(r.get("submitted_at", ""))
-        if not submitted_at:
-            continue
+        if not submitted_at or s(r.get("cbd_submission_id", "")):
+            continue  # LPB yang dikembalikan lalu dihubungkan ke CBD dilunasi lewat baris CBD-nya, bukan baris sendiri
         target_payment_date = _normalize_yyyy_mm_dd(s(r.get("target_payment_date", "")))
         if not target_payment_date:
             target_payment_date = _normalize_yyyy_mm_dd(submitted_at.split(" ")[0])
@@ -214,6 +219,23 @@ def payments_finance_data(request: Request):
     for g in ordered_groups:
         pr = s(g.get("principle", "")) or "-"
         tipe_pengajuan = normalize_pengajuan_type(g.get("tipe_pengajuan", "LPB"))
+        # Owner 16 Des 2026: CBD yang sudah dihubungkan dilunasi lewat LPB-nya: faktur = LPB terhubung (nilai tagihan; pembagian uang
+        # transfer dihitung layar dari sisa Accurate yang dibaca langsung), invoice performa-nya ikut terpisah.
+        potongan_rinci: Dict[str, float] = {}
+        for d in g["detail_invoices"]:
+            for k, v in d["potonganRinci"].items():
+                potongan_rinci[k] = round(potongan_rinci.get(k, 0.0) + v, 2)
+        performa: List[Dict[str, Any]] = []
+        lpb = cbd.get((s(g.get("submission_id", "")), pr.upper()), {}).get("lpb", []) if tipe_pengajuan == "CBD" else []
+        if tipe_pengajuan == "CBD":
+            performa = [{"nomor": d["invoiceNo"], "nilai": d["paymentAmount"]} for d in g["detail_invoices"]]
+        if lpb:
+            g["detail_invoices"] = [{
+                "record_id": k, "invoiceNo": s(r.get("no_lpb", "")) or k, "invoicePrincipal": s(r.get("invoice_no", "")),
+                "paymentAmount": float(r.get("accurate_total" if s(r.get("accurate_status", "")) == "lunas" else "accurate_sisa") or 0.0),
+                "potongan": 0.0, "potonganRinci": {}, "catatan": s(g.get("keterangan", "")),
+            } for k, r in lpb]
+            g["vendor_accurate"] = {s(r.get("accurate_vendor_no", "")) for _, r in lpb}
         mapping = get_finance_mapping(db, pr)
         methods = list(g["methods"])
         method_val = methods[0] if len(methods) == 1 else ("Mixed" if methods else "")
@@ -233,6 +255,9 @@ def payments_finance_data(request: Request):
             "total_potongan_display": format_idr(g["total_potongan"]),
             "invoice_concat": ", ".join(g.get("invoice_list", [])),
             "detail_invoices": g.get("detail_invoices", []),
+            "performa": performa,
+            "lpb_terhubung": len(lpb),
+            "potongan_rinci": potongan_rinci,
             # Pemasok Faktur Pembelian di Accurate (satu-satunya, dari sinkron); "" bila belum tersinkron / campur.
             "vendor_accurate": next(iter(g["vendor_accurate"])) if len(g.get("vendor_accurate") or ()) == 1 else "",
             "jenis_pembayaran": g.get("jenis_pembayaran", ""),
@@ -254,7 +279,19 @@ def payments_finance_data(request: Request):
             "submitted_date": g["submitted_date"],
         })
 
-    return JSONResponse({"ok": True, "data": rows, "total_all": total_all, "total_all_display": format_idr(total_all), "date": date_filter})
+    # Pengingat lintas tanggal: daftar di atas hanya satu tanggal bayar, sedangkan LPB barang CBD datang belakangan.
+    terbuka = []
+    for (sid, _), grup in cbd.items():
+        if any(effective_post_status(r) in ("posted", "unknown") for _, r in grup["cbd"]):
+            continue
+        satu = grup["cbd"][0][1]
+        terbuka.append({"submission_id": sid, "draft_label": s(satu.get("draft_id", "")) or f"SUB-{sid}", "principle": s(satu.get("principle", "")),
+                        "date": _normalize_yyyy_mm_dd(s(satu.get("target_payment_date", ""))) or _normalize_yyyy_mm_dd(s(satu.get("submitted_at", "")).split(" ")[0]),
+                        "total": nilai_cbd(grup["cbd"])[0], "lpb": len(grup["lpb"])})
+    lepas = [{"no_lpb": s(r.get("no_lpb", "")) or k, "principle": s(r.get("principle", "")), "nilai": float(r.get("accurate_sisa") or 0.0),
+              "cbd": s(r.get("accurate_cbd", ""))} for k, r in lpb_cbd_lepas(db)]
+    return JSONResponse({"ok": True, "data": rows, "total_all": total_all, "total_all_display": format_idr(total_all), "date": date_filter,
+                         "cbd_terbuka": sorted(terbuka, key=lambda x: x["date"]), "lpb_cbd_lepas": lepas})
 
 @router.get("/payments/finance/export")
 def payments_finance_export(request: Request):
@@ -462,7 +499,9 @@ async def payments_finance_proof_upload(request: Request, file: UploadFile = Fil
 @router.post("/payments/finance/rinci-potongan")
 async def payments_finance_rinci_potongan(request: Request):
     """Owner 16 Des 2026: Finance mengubah PEMBAGIAN potongan (klaim / pembelian) satu pengajuan LPB yang belum terposting, tanpa
-    Ajukan Ulang. Total potongan, nilai bayar, dan nomor SPPD tidak berubah; hanya akun diskon pelunasan di Accurate."""
+    Ajukan Ulang. Total potongan, nilai bayar, dan nomor SPPD tidak berubah; hanya akun diskon pelunasan di Accurate.
+    CBD (uangnya sudah keluar sebelum LPB datang): TOTAL potongan juga boleh diisi di sini untuk menjelaskan tagihan LPB yang lebih
+    besar dari transfer; nilai bayar dan SPPD tetap, dan posting tetap menuntut LPB = transfer + potongan (lib/finance-ui bagiCbd)."""
     user = get_current_user(request)
     if not user:
         return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
@@ -477,6 +516,7 @@ async def payments_finance_rinci_potongan(request: Request):
     payload = payload if isinstance(payload, dict) else {}
     submission_id, draft_id = s(payload.get("submission_id", "")), s(payload.get("draft_id", ""))
     principle = s(payload.get("principle", ""))
+    tipe = "CBD" if normalize_pengajuan_type(payload.get("tipe_pengajuan", "")) == "CBD" else "LPB"
     if not submission_id or not principle or not isinstance(payload.get("potongan_rinci"), dict):
         return JSONResponse(status_code=400, content={"ok": False, "error": "Pengajuan atau pembagian potongan tidak disebut."})
     # ponytail: posting yang SEDANG dikirim hanya diketahui server Next, bukan ledger ini; tab pengirim membaca ulang pengajuan tepat
@@ -486,25 +526,32 @@ async def payments_finance_rinci_potongan(request: Request):
         recs = [r for r in db.get("lpb", {}).values()
                 if s(r.get("submission_id", "")) == submission_id and s(r.get("draft_id", "")) == draft_id
                 and s(r.get("principle", "")).upper() == principle.upper()
-                and normalize_pengajuan_type(r.get("tipe_pengajuan", "LPB")) == "LPB"]
+                and normalize_pengajuan_type(r.get("tipe_pengajuan", "LPB")) == tipe]
         if not recs:
-            return JSONResponse(status_code=404, content={"ok": False, "error": "Pengajuan LPB tidak ditemukan; muat ulang."})
+            return JSONResponse(status_code=404, content={"ok": False, "error": f"Pengajuan {tipe} tidak ditemukan; muat ulang."})
         if any(effective_post_status(r) in ("posted", "unknown") for r in recs):
             return JSONResponse(status_code=409, content={"ok": False, "error": "Pengajuan ini sudah atau mungkin sudah terposting di Accurate; pembagian potongan tidak bisa diubah."})
         if any(s(r.get("status_pembayaran", "")) == "Ajukan Ulang" for r in recs):
             return JSONResponse(status_code=409, content={"ok": False, "error": "Pengajuan ini sudah dikembalikan ke Pembayaran; ubah potongannya di keranjang."})
         potongan = [max(parse_number_id(r.get("potongan", 0)), 0.0) for r in recs]
+        sebelum: Dict[str, float] = {}
+        for r, pot in zip(recs, potongan):
+            for k, v in _rinci_potongan(r, pot).items():
+                sebelum[k] = sebelum.get(k, 0.0) + v
         total = sum(potongan)
-        if not total > 0:
+        if tipe == "LPB" and not total > 0:
             return JSONResponse(status_code=400, content={"ok": False, "error": "Pengajuan ini tanpa potongan."})
         try:
+            if tipe == "CBD":
+                total = round(sum(parse_number_strict(v, "Potongan") for v in payload["potongan_rinci"].values()), 2)
             rinci = _baca_rinci_potongan({"potongan_rinci": payload["potongan_rinci"]}, total, principle)
         except ValueError as ve:
             return JSONResponse(status_code=400, content={"ok": False, "error": str(ve)})
-        sebelum: Dict[str, float] = {}
-        for r, pot, bagian in zip(recs, potongan, _bagi_rinci_potongan(rinci, potongan)):
-            for k, v in _rinci_potongan(r, pot).items():
-                sebelum[k] = sebelum.get(k, 0.0) + v
+        if tipe == "CBD":  # dilunasi per pengajuan, jadi seluruh potongannya cukup dicatat di satu rekaman
+            potongan = [total] + [0.0] * (len(recs) - 1)
+            for r, pot in zip(recs, potongan):
+                r["potongan"] = pot
+        for r, bagian in zip(recs, _bagi_rinci_potongan(rinci, potongan)):
             r["potongan_rinci"] = bagian
             r.pop("jenis_potongan", None)
         save_payments_db(db)
@@ -591,6 +638,13 @@ async def payments_finance_update(request: Request):
                     if current == "unknown":
                         return (f"Posting Accurate LPB {s(rec.get('no_lpb', ''))} TIDAK PASTI; selesaikan dulu (periksa Accurate) "
                                 f"sebelum mengembalikan ke {status}.")
+                    if status == "Ajukan Ulang" and normalize_pengajuan_type(rec.get("tipe_pengajuan", "LPB")) == "CBD":
+                        # Owner 16 Des 2026: uang CBD bisa sudah keluar jauh sebelum postingnya; mengajukannya ulang = membayar dua kali.
+                        if s(rec.get("status_pembayaran", "")).lower() == "sudah transfer":
+                            return "CBD ini sudah ditandai ditransfer. Bila uangnya ternyata tidak keluar, tandai Belum transfer dulu, baru dikembalikan ke Pembayaran."
+                        grup = kelompok_cbd(db).get((s(rec.get("submission_id", "")), s(rec.get("principle", "")).upper()), {})
+                        if grup.get("lpb"):
+                            return f"CBD ini masih terhubung ke {len(grup['lpb'])} LPB; lepas hubungannya dulu, baru dikembalikan ke Pembayaran."
                     return None
                 if current == "posted":
                     return f"LPB {s(rec.get('no_lpb', ''))} sudah posted ke Accurate ({s(rec.get('accurate_purchase_payment_number', '')) or s(rec.get('accurate_purchase_payment_id', ''))}); status tidak bisa diubah dari sini."

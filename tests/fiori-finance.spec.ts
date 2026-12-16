@@ -70,6 +70,10 @@ async function siapkan(target: Page | BrowserContext, opsi: Opsi = {}) {
         dataGagal: opsi.dataGagal, attemptsGagal: opsi.attemptsGagal, attempts, rows,
         /** Tahap 3: sisa tagihan Faktur Pembelian di Accurate per nomor; bawaan = bayar + potongan faktur itu (lunas pas). */
         sisa: {} as Record<string, number>,
+        /** Tanggal Faktur Pembelian di Accurate (dd/mm/yyyy) per nomor; dipakai tanggal pelunasan CBD. */
+        tanggalLpb: {} as Record<string, string>,
+        /** Isian tambahan jawaban /payments/finance/data (cbd_terbuka, lpb_cbd_lepas). */
+        tambahan: {} as Record<string, unknown>,
         /** Database sesi Accurate SEKARANG (bisa diganti di tengah tes = tab lain membuka database lain). */
         sesiDb: { id: "DB-1", alias: "PT CONTOH A" } };
     const jawab = (r: Route, j: Jawab, cors = false) => j === "putus" ? r.abort("connectionreset")
@@ -108,7 +112,7 @@ async function siapkan(target: Page | BrowserContext, opsi: Opsi = {}) {
         if (u.pathname === "/payments/finance/data") {
             m.dataDates.push(u.searchParams.get("date") ?? "");
             if (m.dataGagal) return jawab(r, m.dataGagal, true);
-            return jawab(r, { status: 200, body: { ok: true, data: rows, total_all: rows.reduce((t, x) => t + Number(x.total_nilai), 0), date: u.searchParams.get("date") } }, true);
+            return jawab(r, { status: 200, body: { ok: true, data: rows, total_all: rows.reduce((t, x) => t + Number(x.total_nilai), 0), date: u.searchParams.get("date"), ...m.tambahan } }, true);
         }
         if (u.pathname === "/payments/finance/mapping") {
             const b = req.postDataJSON() as Record<string, unknown>;
@@ -192,7 +196,7 @@ async function siapkan(target: Page | BrowserContext, opsi: Opsi = {}) {
                 const di = row?.detail_invoices.find((x) => x.invoiceNo === n) as (Baris["detail_invoices"][number] & { potongan?: number }) | undefined;
                 if (!row || !di) return [];
                 const vendorNo = String(row.vendor_accurate || (row.mapping as { vendorNo?: string } | undefined)?.vendorNo || "");
-                return [{ id: 1, number: n, primeOwing: m.sisa[n] ?? di.paymentAmount + Number(di.potongan || 0), vendor: { vendorNo }, branch: { id: 850, name: "CABANG A" } }];
+                return [{ id: 1, number: n, primeOwing: m.sisa[n] ?? di.paymentAmount + Number(di.potongan || 0), vendor: { vendorNo }, branch: { id: 850, name: "CABANG A" }, transDate: m.tanggalLpb[n] ?? "01/01/2026" }];
             });
             return jawab(r, { status: 200, body: { s: true, d, sp: { pageCount: 1 } } });
         }
@@ -850,7 +854,7 @@ test("Owner 16 Des 2026: Finance mengubah pembagian potongan (total tetap) lalu 
     await bagi.screenshot({ path: "test-results/finance-ubah-pembagian.png" });
     await simpan.click();
     await expect(main.getByRole("status").filter({ hasText: "Pembagian potongan PRINCIPLE A tersimpan." })).toBeVisible(NAV);
-    expect(m.rinci).toEqual([{ submission_id: "S-0500", draft_id: "DRAFT-0500", principle: "PRINCIPLE A", potongan_rinci: { klaim: 990_000, pembelian: 10_000 } }]);
+    expect(m.rinci).toEqual([{ submission_id: "S-0500", draft_id: "DRAFT-0500", principle: "PRINCIPLE A", tipe_pengajuan: "LPB", potongan_rinci: { klaim: 990_000, pembelian: 10_000 } }]);
     await expect(bagi).toHaveCount(0);
 
     await detail.getByLabel("Bukti transfer").setInputFiles(PDF);
@@ -871,7 +875,7 @@ test("Owner 16 Des 2026: Finance mengubah pembagian potongan (total tetap) lalu 
     await expect(detail.getByRole("button", { name: "Ubah pembagian potongan…" })).toBeDisabled();
 });
 
-test("Tahap 3: sisa Accurate berubah setelah dialog dibuka = tanpa kiriman; sisa belum terjelaskan = posting nonaktif berlasan; CBD tidak dilunasi otomatis", async ({ page }) => {
+test("Tahap 3: sisa Accurate berubah setelah dialog dibuka = tanpa kiriman; sisa belum terjelaskan = posting nonaktif berlasan; CBD tanpa LPB belum bisa diposting", async ({ page }) => {
     const m = await siapkan(page, { rows: TAHAP3, rekeningTambahan: [{ no: "110109", name: "Bank Panin Dubai No.Acc 0000000000" }] });
     const { main, detail } = await bukaPengajuan(page, "DRAFT-0500");
     await expect(detail.getByLabel("Pemasok")).toHaveValue("V-0012", NAV);
@@ -891,8 +895,96 @@ test("Tahap 3: sisa Accurate berubah setelah dialog dibuka = tanpa kiriman; sisa
     await expect(dlg.getByText(/kurang Rp 1\.000\.500 belum dijelaskan/)).toBeVisible(NAV);
     await expect(dlg.getByRole("button", { name: "Posting Rp 13.999.500" })).toBeDisabled();
     await dlg.getByRole("button", { name: "Batal" }).click();
-    // CBD: tidak punya Faktur Pembelian untuk dilunasi.
+    // CBD belum dihubungkan ke LPB: belum ada Faktur Pembelian untuk dilunasi.
     await main.getByRole("list", { name: "Daftar pengajuan" }).getByRole("button", { name: /DRAFT-0501/ }).click();
-    await expect(detail.getByText("CBD tidak punya Faktur Pembelian di Accurate; pelunasannya dicatat manual di Accurate.")).toBeVisible(NAV);
+    await expect(detail.getByText(/^CBD ini belum dihubungkan ke LPB\. Setelah LPB-nya datang, tekan Hubungkan LPB/)).toBeVisible(NAV);
     await expect(detail.getByRole("button", { name: "Transfer & posting…" })).toBeDisabled();
+});
+
+test("Owner 16 Des 2026: CBD ditandai ditransfer → LPB datang lalu dihubungkan → selisih ditahan → satu Purchase Payment melunasi semua LPB", async ({ page }) => {
+    const m = await siapkan(page, { rows: () => [pengajuan("DRAFT-0600", "PRINCIPLE A", [["PERFORMA 1", 6_000_000], ["PERFORMA 2", 4_000_000]], {
+        tipe_pengajuan: "CBD", submission_id: "S-0600", payment_method: "Non Panin", total_potongan: 0, total_invoice: 10_000_000, lpb_terhubung: 0, potongan_rinci: {},
+        performa: [{ nomor: "PERFORMA 1", nilai: 6_000_000 }, { nomor: "PERFORMA 2", nilai: 4_000_000 }],
+    })] });
+    m.tambahan = { cbd_terbuka: [{ submission_id: "S-LAIN", draft_label: "DRAFT-LAIN", principle: "PRINCIPLE B", date: "2026-12-01", total: 2_000_000, lpb: 0 }],
+        lpb_cbd_lepas: [{ no_lpb: "LPB/2612/PA0001", principle: "PRINCIPLE A", nilai: 7_000_000, cbd: "CBD TGL 2/12/26" }] };
+    const LPB = [["LPB/2612/PA0001", 7_000_000, "CBD TGL 2/12/26"], ["LPB/2612/PA0002", 3_500_000, ""]] as const;
+    const baris = (x: (typeof LPB)[number]) => ({ record_id: x[0], no_lpb: x[0], principle: "PRINCIPLE A", invoice_no: "", tanggal: "2026-12-10", nilai: x[1], cbd: x[2], lunas: false });
+    let terhubung: string[] = [];
+    const kirim: Array<Record<string, unknown>> = [];
+    await page.route((u) => u.host === "localhost:8000" && u.pathname.startsWith("/payments/cbd/"), async (r) => {
+        const req = r.request();
+        if (req.method() === "OPTIONS") return r.fulfill({ status: 204, headers: CORS });
+        const balas = (body: unknown) => r.fulfill({ status: 200, headers: { ...CORS, "content-type": "application/json" }, body: JSON.stringify(body) });
+        const row = m.rows[0];
+        if (req.method() === "GET") return balas({ ok: true, cbd: { submission_id: "S-0600", draft_id: "DRAFT-0600", principle: "PRINCIPLE A", tanggal: HARI_INI, transfer_date: row.transfer_date, dibayar: 10_000_000, potongan: 0, performa: ["PERFORMA 1", "PERFORMA 2"], terkunci: "" },
+            terhubung: LPB.filter((x) => terhubung.includes(x[0])).map(baris), calon: LPB.filter((x) => !terhubung.includes(x[0])).map(baris) });
+        const b = req.postDataJSON() as { record_ids: string[] };
+        kirim.push(b);
+        terhubung = b.record_ids;
+        Object.assign(row, { lpb_terhubung: terhubung.length, vendor_accurate: "V-0012", detail_invoices: LPB.filter((x) => terhubung.includes(x[0])).map((x) => ({ record_id: x[0], invoiceNo: x[0], invoicePrincipal: "", paymentAmount: x[1], potongan: 0, potonganRinci: {} })) });
+        return balas({ ok: true, terhubung: terhubung.length });
+    });
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    const { main, detail } = await bukaPengajuan(page, "DRAFT-0600");
+    await expect(main.getByText("1 LPB bertanda CBD belum dihubungkan (Rp 7.000.000).")).toBeVisible();
+    await expect(main.getByRole("button", { name: /PRINCIPLE B · 01\/12\/2026 · Rp 2\.000\.000 · belum ada LPB/ })).toBeVisible();
+
+    // 1) Uang keluar duluan: tanggal + bukti dicatat, tanpa kiriman ke Accurate; sesudah itu tidak bisa dikembalikan ke Pembayaran.
+    await detail.getByLabel("Bukti transfer").setInputFiles(PDF);
+    await detail.getByRole("button", { name: "Tandai sudah ditransfer…" }).click();
+    await page.getByRole("dialog", { name: "Tandai CBD PRINCIPLE A sudah ditransfer?" }).getByRole("button", { name: "Tandai sudah ditransfer" }).click();
+    await expect(main.getByRole("status").filter({ hasText: "CBD PRINCIPLE A ditandai sudah ditransfer" })).toBeVisible(NAV);
+    expect(m.update[0]).toEqual({ principle: "PRINCIPLE A", tipe_pengajuan: "CBD", submission_id: "S-0600", draft_id: "DRAFT-0600", date: HARI_INI, status_pembayaran: "Sudah Transfer", transfer_date: HARI_INI, proof_id: "pf-1" });
+    expect(m.command).toHaveLength(0);
+    await expect(detail.getByRole("button", { name: "Kembalikan ke Pembayaran" })).toBeDisabled();
+    await expect(detail.getByRole("button", { name: "Transfer & posting…" })).toBeDisabled();
+
+    // 2) LPB datang: satu dulu (nilai kurang = diberi tahu), lalu keduanya.
+    await detail.getByRole("button", { name: "Hubungkan LPB…" }).click();
+    const hub = page.getByRole("dialog", { name: "Hubungkan CBD PRINCIPLE A ke LPB?" });
+    await expect(hub.getByRole("button", { name: "Simpan hubungan" })).toBeDisabled();
+    await hub.getByRole("checkbox", { name: /PA0001/ }).check(NAV);
+    await expect(hub.getByText("LPB masih kurang Rp 3.000.000 dari CBD.")).toBeVisible();
+    await hub.getByRole("checkbox", { name: /PA0002/ }).check();
+    await expect(hub.getByText("LPB lebih Rp 500.000 daripada CBD.")).toBeVisible();
+    await page.waitForTimeout(400);
+    await hub.screenshot({ path: "test-results/finance-hubungkan-cbd.png" });
+    await hub.getByRole("button", { name: "Simpan hubungan" }).click();
+    await expect(main.getByRole("status").filter({ hasText: "2 LPB terhubung ke CBD PRINCIPLE A." })).toBeVisible(NAV);
+    expect(kirim).toEqual([{ submission_id: "S-0600", principle: "PRINCIPLE A", record_ids: ["LPB/2612/PA0001", "LPB/2612/PA0002"], sebelum: [] }]);
+
+    // 3) Selisih Rp 500.000 belum dijelaskan = ditahan; dijelaskan sebagai klaim = cocok.
+    await detail.getByLabel("Rekening bank").selectOption("1102-03", NAV);
+    await detail.getByRole("button", { name: "Transfer & posting…" }).click(NAV);
+    const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
+    await expect(dlg.getByText(/LPB terhubung Rp 10\.500\.000, CBD ditransfer Rp 10\.000\.000: transfernya kurang Rp 500\.000/)).toBeVisible(NAV);
+    await expect(dlg.getByRole("button", { name: "Posting Rp 10.000.000" })).toBeDisabled();
+    await dlg.getByRole("button", { name: "Batal" }).click();
+    await detail.getByRole("button", { name: "Ubah potongan CBD…" }).click();
+    const pot = page.getByRole("dialog", { name: "Ubah potongan CBD PRINCIPLE A?" });
+    await expect(pot).toContainText("Rp 500.000");
+    await pot.getByLabel("Potongan klaim").fill("500.000");
+    await pot.getByRole("button", { name: "Simpan potongan" }).click();
+    await expect.poll(() => m.rinci).toEqual([{ submission_id: "S-0600", draft_id: "DRAFT-0600", principle: "PRINCIPLE A", tipe_pengajuan: "CBD", potongan_rinci: { klaim: 500_000, pembelian: 0 } }]);
+    Object.assign(m.rows[0], { total_potongan: 500_000, potongan_rinci: { klaim: 500_000 } });
+    await main.getByRole("button", { name: "Muat ulang", exact: true }).click();
+    await expect(detail.getByText("Piutang Claim Principal")).toBeVisible(NAV);
+
+    // 4) Posting: tanggal Accurate mengikuti LPB terakhir, tanggal transfer di keterangan, semua LPB lunas penuh.
+    m.tanggalLpb["LPB/2612/PA0002"] = "31/12/2099";
+    await detail.getByRole("button", { name: "Transfer & posting…" }).click();
+    await expect(dlg).toContainText("2 faktur lunas penuh · potongan Rp 500.000", NAV);
+    await expect(dlg).toContainText("mengikuti LPB terakhir");
+    await page.waitForTimeout(400);
+    await dlg.screenshot({ path: "test-results/finance-posting-cbd.png" });
+    await dlg.getByRole("button", { name: "Posting Rp 10.000.000" }).click();
+    await expect(main.getByRole("status").filter({ hasText: "Terposting PP/2610/0031" })).toBeVisible(NAV);
+    expect(m.command).toHaveLength(1);
+    expect(m.command[0].clientRef).toBe("DRAFT-0600|S-0600|PRINCIPLE A|CBD");
+    const isi = m.command[0].payload[0];
+    expect(isi).toMatchObject({ vendorNo: "V-0012", branchId: 850, chequeAmount: 10_000_000, transDate: "31/12/2099", detailInvoice: [
+        { invoiceNo: "LPB/2612/PA0001", paymentAmount: 7_000_000, detailDiscount: [{ accountNo: "110507", amount: 500_000 }] }, { invoiceNo: "LPB/2612/PA0002", paymentAmount: 3_500_000 }] });
+    expect(String(isi.description)).toContain(`CBD TGL ${HARI_INI.split("-").reverse().join("/")}`);
+    await expect(detail.getByRole("button", { name: "Ubah LPB terhubung…" })).toBeDisabled();
 });
