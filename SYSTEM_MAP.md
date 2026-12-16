@@ -653,7 +653,7 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
         kiri (nama terlipat sejajar nilai), 4 baris per penerima keepNext/keepLines, penutup terikat tanda tangan, pindah halaman
         manual = pageBreakBefore tiap items_per_page (halaman 1 muat ±6), paraId unik, tulis atomik; dikunci test_sppd_docx_print.py
      -> nomor SPPD (shared.next_sppd_number): {seq:03d}/SPA/PDSB/{romawi}/{tahun}, tanggal surat = target_payment_date (tanggal BAYAR, owner
-        16 Des 2026; dulu tanggal dibuat) -> bulan nomor + jatuh tempo bank ikut; urutan PER BULAN (owner
+        16 Des 2026; dulu tanggal dibuat) -> bulan nomor + jatuh tempo bank ikut; > 60 hari dari hari ini = 400 (salah ketik tahun); urutan PER BULAN (owner
         14 Des 2026; dulu per tahun, D-05/C10): bulan baru mulai 001; di dalam satu bulan tidak pernah turun (setelan 409, restore
         backup hanya menaikkan); periode = sppd_settings.sequence_year + sequence_month (data lama: bulan dari nomor terbit);
         bulan lain = sppd_settings.sequence_lama + nomor terbit di ledger (surat 31 Des sesudah surat 1 Jan tidak memakai ulang nomor)

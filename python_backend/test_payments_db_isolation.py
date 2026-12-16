@@ -25,6 +25,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import shared  # noqa: E402
 
+shared.wita_now = lambda: pd.Timestamp("2026-09-30 09:00")  # sebelum routers diimpor: tanggal bayar SPPD dibatasi 60 hari dari hari ini
+
 
 def write_db(obj):
     with open(DB_PATH, "w", encoding="utf-8") as f:

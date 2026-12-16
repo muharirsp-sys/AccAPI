@@ -35,6 +35,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import shared  # noqa: E402
 from routers import payments, sppd  # noqa: E402
+
+payments.wita_now = lambda: shared.pd.Timestamp("2026-12-09 09:00")  # tanggal bayar SPPD dibatasi 60 hari dari hari ini
 payments.baca_status_faktur = lambda **k: {"faktur": [], "pembayaran": {}}  # tanpa Next: tidak ada LPB lunas
 
 pd = shared.pd
@@ -228,6 +230,12 @@ def check_submit_and_regenerate():
     r = submit("K1", "TRF")
     assert r.status_code == 400 and "kosong" in r.json()["error"], r.text[:300]
     assert shared.load_payments_db()["sppd_settings"]["last_sequence"] == 10, "nomor SPPD terpakai oleh pengajuan yang ditolak"
+    # Salah ketik tanggal bayar ditolak SEBELUM nomor terpakai: surat 2062 akan memindahkan urutan nomor ke tahun itu.
+    draf = client.post("/payments/cart/create", json={"method": "BANK_PANIN", "record_ids": ["L1"], "target_payment_date": "2026-12-10"}).json()["draft_id"]
+    for tgl, pesan in (("2062-12-10", "60 hari"), ("2025-12-10", "60 hari"), ("0002-12-10", "tidak terbaca")):
+        r = client.post("/payments/cart/submit", json={"draft_id": draf, "target_payment_date": tgl, "items": [{"group_key": "PT UJI||LPB", "jenis_pembayaran": "TRF", "potongan": 0}]})
+        assert r.status_code == 400 and pesan in r.json()["error"], (tgl, r.text[:300])
+    assert shared.load_payments_db()["sppd_settings"]["last_sequence"] == 10
     assert submit("K2", "DF").status_code == 200, "DF memang tanpa nomor rekening; harus lolos"
 
     r = submit("L1", "TRF")

@@ -1150,6 +1150,8 @@ async def payments_cart_submit(request: Request):
     draft_id = s(payload.get("draft_id", ""))
     items = payload.get("items", [])
     target_payment_date = _normalize_yyyy_mm_dd(s(payload.get("target_payment_date", "")))
+    if s(payload.get("target_payment_date", "")) and not target_payment_date:  # dulu diam-diam memakai tanggal draf
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Tanggal bayar tidak terbaca; pilih ulang tanggalnya."})
     if not draft_id:
         return JSONResponse(status_code=400, content={"ok": False, "error": "Draft tidak valid."})
     if not isinstance(items, list):
@@ -1211,6 +1213,9 @@ async def payments_cart_submit(request: Request):
             target_payment_date = _normalize_yyyy_mm_dd(s(draft.get("target_payment_date", "")))
         if not target_payment_date:
             return JSONResponse(status_code=400, content={"ok": False, "error": "Tanggal pengajuan pembayaran wajib diisi."})
+        # Tanggal bayar = tanggal surat + bulan nomor SPPD: salah ketik tahun (2062) akan memindahkan urutan nomor ke bulan itu.
+        if method == "BANK_PANIN" and abs((pd.Timestamp(target_payment_date) - wita_now().normalize()).days) > 60:
+            return JSONResponse(status_code=400, content={"ok": False, "error": f"Tanggal bayar {pd.Timestamp(target_payment_date).strftime('%d/%m/%Y')} lebih dari 60 hari dari hari ini; periksa bulan dan tahunnya. Nomor SPPD belum terpakai."})
 
         selected = []
         selected_ids = draft.get("record_ids", draft.get("lpb", []))

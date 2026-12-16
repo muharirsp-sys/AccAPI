@@ -2319,8 +2319,8 @@ def plan_principle_rename(db: Dict[str, Any], old_name: str, new_name: str) -> T
 
 
 def wita_now() -> pd.Timestamp:
-    """Waktu sekarang di WITA (naif). Server produksi berjalan UTC; tanggal terbit SPPD (nomor, bulan romawi,
-    tahun urutan) mengikuti WITA. ponytail: offset tetap UTC+8 — Indonesia tanpa DST."""
+    """Waktu sekarang di WITA (naif). Server produksi berjalan UTC; "hari ini"/"besok" untuk tanggal bayar dan
+    surat SPPD mengikuti WITA. ponytail: offset tetap UTC+8 — Indonesia tanpa DST."""
     return (pd.Timestamp.now(tz="UTC") + pd.Timedelta(hours=8)).tz_localize(None)
 
 
