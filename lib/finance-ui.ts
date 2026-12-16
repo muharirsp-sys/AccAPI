@@ -403,15 +403,16 @@ export function alasanUlangCbd(r: { tipe_pengajuan: string; status_pembayaran: s
     return r.lpb_terhubung ? "CBD ini masih terhubung ke LPB; lepas hubungannya dulu." : undefined;
 }
 
-/** 1 sen di bawah batas per faktur: rencanaPelunasan memeriksa lagi dengan batas penuh. */
-const LEBIH_CBD = BATAS_LEBIH_BAYAR - 0.01;
+/** Kelebihan transfer CBD yang boleh per LPB = pembulatan rupiah saja (owner 16 Des 2026: nilai CBD beda = DITAHAN). Sengaja TIDAK
+ *  mengikuti BATAS_LEBIH_BAYAR: batas itu berlaku per faktur, jadi menaikkannya akan mengalikan kelonggaran dengan jumlah LPB di CBD. */
+const LEBIH_CBD = 0.99;
 /** Selisih (tagihan LPB − transfer − potongan) yang boleh diposting; dipakai juga dialog Hubungkan supaya "cocok" berarti sama. */
 export const cocokCbd = (selisih: number, jumlahLpb: number) => selisih <= BATAS_PEMBULATAN && selisih >= -LEBIH_CBD * jumlahLpb;
 
 /**
  * Satu transfer CBD + potongannya dibagi ke SEMUA LPB terhubung menurut sisa tagihan Accurate, supaya rencanaPelunasan melunasi tiap
  * LPB penuh. Nilainya harus cocok: LPB = transfer + potongan, kurang ≤ BATAS_PEMBULATAN untuk seluruh CBD (dicatat pembulatan di LPB
- * terbesar), lebih ≤ BATAS_LEBIH_BAYAR per LPB (dijurnal). Di luar itu DITAHAN, tidak ada LPB yang dilunasi sebagian. Potongan diletakkan
+ * terbesar), lebih ≤ LEBIH_CBD per LPB (dijurnal). Di luar itu DITAHAN, tidak ada LPB yang dilunasi sebagian. Potongan diletakkan
  * di LPB terbesar, seperti kebiasaan Finance di Accurate; meluap ke LPB berikutnya bila tidak cukup.
  */
 export function bagiCbd(p: { dibayar: number; potonganRinci: Record<string, number>; totalPotongan: number; catatan?: string }, lpb: string[], accurate: FakturAccurate[]): { ok: true; faktur: FakturBayar[] } | { ok: false; alasan: string } {
