@@ -644,6 +644,8 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
         purchase-invoice/list.do sisa + pemasok + cabang) -> lib/finance-ui rencanaPelunasan (lunas penuh: paymentAmount = sisa, detailDiscount
         110507/710005 potongan + 600136 pembulatan ≤ Rp 1.000, cek = Σ transfer, branchId = cabang faktur) -> /api/finance/purchase-payment (allowlist akun
         diskon + cek konsisten) -> purchase-payment/bulk-save.do; rekening bawaan rute Panin = rekening "Panin" di master
+     -> /payments/finance/rinci-potongan — Finance mengubah pembagian klaim/pembelian satu pengajuan LPB (finance.update + post_accurate;
+        total tetap; 409 bila posted/unknown/Ajukan Ulang; audit payments_finance_rinci_potongan)
      -> /payments/finance/proof — upload bukti transfer
      -> /validator/upload — upload data penjualan/channel
      -> /validator/run — validator_engine.py [compare expected vs actual]

@@ -6,10 +6,10 @@
  * Caller: app/(dashboard)/finance/Finance.tsx.
  * Dependensi: lib/apiBase (FastAPI), lib/finance-post-status (certainlyNotSent, conflictNotSent, purchasePaymentConflict), lib/finance-ui,
  *   lib/tampil (sebabHttp, KOSONG: hanya untuk kalimat yang tampil, tidak untuk catatan yang ditulis ke server).
- * Main Functions: recordKey, bacaSesi, muatFinance, muatMaster, simpanTujuan, bacaRencana, postingPurchasePayment, selesaikanTidakPasti, ubahStatusTransfer.
+ * Main Functions: recordKey, bacaSesi, muatFinance, muatMaster, simpanTujuan, simpanPembagianPotongan, bacaRencana, postingPurchasePayment, selesaikanTidakPasti, ubahStatusTransfer.
  *   Tahap 3 (owner 10 Des 2026): yang dikirim = rencana pelunasan dari SISA TAGIHAN Accurate yang dibaca langsung (lib/finance-ui
  *   rencanaPelunasan: faktur lunas penuh + potongan berakun + selisih pembulatan); harus sama dengan rencana yang dilihat di dialog.
- * Side Effects: FastAPI /payments/finance/{data,mapping,proof,update} (payments.json); Next /api/finance/purchase-payment
+ * Side Effects: FastAPI /payments/finance/{data,mapping,proof,update,rinci-potongan} (payments.json); Next /api/finance/purchase-payment
  *   (klaim attempt lalu purchase-payment/bulk-save.do ke Accurate), /attempts, /resolve; /api/auth/accurate-session;
  *   /api/proxy GET vendor/list.do & purchase-payment/list.do (baca-saja).
  */
@@ -292,6 +292,13 @@ export async function simpanTujuan(record: FinanceRecord, mapping: FinanceMappin
         bankNo: mapping.bankNo,
         bankName: mapping.bankName || "",
     }, "Tujuan gagal disimpan");
+}
+
+/** Owner 16 Des 2026: ubah pembagian potongan klaim/pembelian satu pengajuan (total tetap). Server menolak 409 bila posted/unknown. */
+export async function simpanPembagianPotongan(record: FinanceRecord, rinci: { klaim: number; pembelian: number }) {
+    await postFastapi("/payments/finance/rinci-potongan", {
+        submission_id: record.submission_id, draft_id: record.draft_id, principle: record.principle, potongan_rinci: rinci,
+    }, "Pembagian potongan gagal disimpan");
 }
 
 function updateFinanceStatus(record: FinanceRecord, date: string, body: Record<string, unknown>) {

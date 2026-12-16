@@ -66,7 +66,7 @@ async function siapkan(target: Page | BrowserContext, opsi: Opsi = {}) {
     const attempts: Record<string, unknown> = { ...(opsi.attempts ?? {}) };
     const antri = { command: [...(opsi.command ?? [])], resolve: [...(opsi.resolve ?? [])], update: [...(opsi.update ?? [])] };
     const m = { urutan: [] as string[], command: [] as Array<{ clientRef: string; expectedDatabaseId: string; payload: Array<Record<string, unknown>> }>, update: [] as Array<Record<string, unknown>>,
-        resolve: [] as Array<Record<string, unknown>>, mapping: [] as Array<Record<string, unknown>>, proxy: [] as Array<Record<string, unknown>>, dataDates: [] as string[],
+        resolve: [] as Array<Record<string, unknown>>, mapping: [] as Array<Record<string, unknown>>, proxy: [] as Array<Record<string, unknown>>, dataDates: [] as string[], rinci: [] as Array<Record<string, unknown>>,
         dataGagal: opsi.dataGagal, attemptsGagal: opsi.attemptsGagal, attempts, rows,
         /** Tahap 3: sisa tagihan Faktur Pembelian di Accurate per nomor; bawaan = bayar + potongan faktur itu (lunas pas). */
         sisa: {} as Record<string, number>,
@@ -116,6 +116,13 @@ async function siapkan(target: Page | BrowserContext, opsi: Opsi = {}) {
             m.mapping.push(b);
             for (const row of rows) if (row.principle === b.principle) row.mapping = { ...b };
             return jawab(r, { status: 200, body: { ok: true } }, true);
+        }
+        if (u.pathname === "/payments/finance/rinci-potongan") {
+            const b = req.postDataJSON() as { draft_id: string; principle: string; potongan_rinci: Record<string, number> };
+            m.rinci.push(b);
+            const row = rows.find((x) => x.draft_id === b.draft_id && x.principle === b.principle);
+            if (row) row.detail_invoices = row.detail_invoices.map((d) => ((d as { potongan?: number }).potongan ? { ...d, potonganRinci: b.potongan_rinci } : d));
+            return jawab(r, { status: 200, body: { ok: true, updated: 1 } }, true);
         }
         if (u.pathname === "/payments/finance/proof") {
             m.urutan.push("proof");
@@ -819,6 +826,43 @@ test("Tahap 3: rencana pelunasan — pemasok dari Accurate, rekening Panin bawaa
     expect(String(kirim.description)).toMatch(/^PRINCIPLE A \(INV INV-PA-1, INV-PA-2\) \| POT\. \(Rp 1\.000\.000\) \| SPPD: /);
     // Tujuan ikut tersimpan (langkah 1) dengan pemasok Accurate + rekening Panin.
     expect(m.mapping[0]).toMatchObject({ principle: "PRINCIPLE A", vendorNo: "V-0012", bankNo: "110109" });
+});
+
+test("Owner 16 Des 2026: Finance mengubah pembagian potongan (total tetap) lalu memposting; invoice dibulatkan = dicatat mengikuti sisa faktur", async ({ page }) => {
+    const m = await siapkan(page, { rekeningTambahan: [{ no: "110109", name: "Bank Panin Dubai No.Acc 0000000000" }], rows: () => TAHAP3().map((x) => ({
+        ...x, submission_id: "S-0500", total_potongan: x.draft_id === "DRAFT-0500" ? 1_000_000 : 0,
+        detail_invoices: x.detail_invoices.map((d) => ("potongan" in d ? { ...d, potonganRinci: { klaim: 1_000_000 } } : d)),
+    })) });
+    m.sisa["LPB/2612/PA0001"] = 9_999_999.15; // invoice principal dibulatkan ke atas: lebih 0,85 rupiah
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const { main, detail } = await bukaPengajuan(page, "DRAFT-0500");
+    await detail.getByRole("button", { name: "Ubah pembagian potongan…" }).click(NAV);
+    const bagi = page.getByRole("dialog", { name: "Ubah pembagian potongan PRINCIPLE A?" });
+    const klaim = bagi.getByLabel("Potongan klaim"), pembelian = bagi.getByLabel("Potongan pembelian"), simpan = bagi.getByRole("button", { name: "Simpan pembagian" });
+    await expect(klaim).toHaveValue("1.000.000");
+    await expect(simpan).toBeDisabled(); // belum ada perubahan
+    await pembelian.fill("1.500.000");
+    await expect(bagi.getByText("Jumlah keduanya harus Rp 1.000.000.")).toBeVisible();
+    await expect(simpan).toBeDisabled();
+    await pembelian.fill("10.000");
+    await expect(klaim).toHaveValue("990.000"); // kolom lain mengikuti: total tetap
+    await page.waitForTimeout(400);
+    await bagi.screenshot({ path: "test-results/finance-ubah-pembagian.png" });
+    await simpan.click();
+    await expect(main.getByRole("status").filter({ hasText: "Pembagian potongan PRINCIPLE A tersimpan." })).toBeVisible(NAV);
+    expect(m.rinci).toEqual([{ submission_id: "S-0500", draft_id: "DRAFT-0500", principle: "PRINCIPLE A", potongan_rinci: { klaim: 990_000, pembelian: 10_000 } }]);
+    await expect(bagi).toHaveCount(0);
+
+    await detail.getByLabel("Bukti transfer").setInputFiles(PDF);
+    await detail.getByRole("button", { name: "Transfer & posting…" }).click();
+    const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
+    await expect(dlg).toContainText("Rp 13.999.499,15 · mengikuti sisa faktur", NAV);
+    await expect(dlg.getByRole("list", { name: "Potongan per faktur" })).toContainText("Piutang Claim Principal Rp 990.000 (110507) + Potongan Pembelian Rp 10.000 (710005)");
+    await dlg.getByRole("button", { name: "Posting Rp 13.999.500" }).click();
+    await expect(main.getByRole("status").filter({ hasText: "Terposting PP/2610/0031" })).toBeVisible(NAV);
+    expect(m.command[0].payload[0]).toMatchObject({ chequeAmount: 13_999_499.15, detailInvoice: [{ invoiceNo: "LPB/2612/PA0001", paymentAmount: 9_999_999.15 }, { invoiceNo: "LPB/2612/PA0002" }] });
+    // Sudah terposting: pembagian terkunci.
+    await expect(detail.getByRole("button", { name: "Ubah pembagian potongan…" })).toBeDisabled();
 });
 
 test("Tahap 3: sisa Accurate berubah setelah dialog dibuka = tanpa kiriman; sisa belum terjelaskan = posting nonaktif berlasan; CBD tidak dilunasi otomatis", async ({ page }) => {
