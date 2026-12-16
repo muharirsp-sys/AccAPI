@@ -16,7 +16,7 @@
 import type { Load } from "@/components/fiori/interactive";
 import { resolveApiBase } from "@/lib/apiBase";
 import { certainlyNotSent, conflictNotSent, purchasePaymentConflict } from "@/lib/finance-post-status";
-import { alasanFaktur, bedaPengajuan, potongKelompok, rencanaPelunasan, saringCatatan, type AttemptFinance, type FakturAccurate, type Rencana } from "@/lib/finance-ui";
+import { alasanFaktur, bedaPengajuan, potongKelompok, rencanaPelunasan, rpPersis, saringCatatan, type AttemptFinance, type FakturAccurate, type Rencana } from "@/lib/finance-ui";
 import { KOSONG, sebabHttp } from "@/lib/tampil";
 
 export type FinanceMapping = { principle?: string; vendorNo?: string; vendorName?: string; bankNo?: string; bankName?: string };
@@ -375,6 +375,7 @@ function buildPurchasePaymentPayload(record: FinanceRecord, mapping: FinanceMapp
     const accDate = toAccurateDate(transferDate);
     const principal = [...new Set(record.detail_invoices.map((d) => (d.invoicePrincipal || d.invoiceNo).trim()).filter(Boolean))];
     const potongan = rencana.baris.reduce((t, b) => t + b.potongan, 0);
+    const lebih = rencana.lebihBayar;
     return [{
         bankNo: mapping.bankNo || "",
         vendorNo: rencana.vendorNo,
@@ -385,7 +386,8 @@ function buildPurchasePaymentPayload(record: FinanceRecord, mapping: FinanceMapp
         paymentMethod: "BANK_TRANSFER",
         // Pola keterangan Finance di Accurate: "PT X (INV a, b) / POT. CLAIM (Rp ..)", lalu jejak pengajuan & bukti.
         description: [
-            `${record.principle} (INV ${principal.join(", ")})`.slice(0, 120), // total ≤ 295 huruf = yang terbukti diterima Accurate
+            `${record.principle} (INV ${principal.join(", ")})`.slice(0, lebih ? 80 : 120), // total ≤ 295 huruf = yang terbukti diterima Accurate
+            ...(lebih ? [`LEBIH BAYAR ${rpPersis(lebih)} (JURNAL)`] : []),
             ...(potongan > 0 ? [`POT. (Rp ${Math.round(potongan).toLocaleString("id-ID")})`] : []),
             `SPPD: ${record.sppd_no || "-"}`,
             `Draft: ${record.draft_label || record.draft_id || "-"}`,
@@ -398,7 +400,7 @@ function buildPurchasePaymentPayload(record: FinanceRecord, mapping: FinanceMapp
 }
 
 export type HasilPosting =
-    | { jenis: "terposting"; nomor: string; catatan?: string }
+    | { jenis: "terposting"; nomor: string; catatan?: string; lebihBayar?: number }
     /** Record ini sedang diposting sesi/tab lain (attempt `sending` segar): TIDAK ada tulis ledger dari tab ini. */
     | { jenis: "sedang"; pesan: string }
     /** Mungkin sudah tersimpan di Accurate: baris dikunci sampai Finance menyelesaikan. `nomor` = nomor PP yang SUDAH dijawab Accurate
@@ -549,7 +551,7 @@ export async function postingPurchasePayment(p: {
             accurate_payload_digest: `${proof.sha256 || ""}:${JSON.stringify(payload).length}`,
             ...(posted.note ? { resolution_note: posted.note } : {}),
         });
-        return { jenis: "terposting", nomor: posted.number, catatan: posted.note };
+        return { jenis: "terposting", nomor: posted.number, catatan: posted.note, lebihBayar: rencana.lebihBayar };
     } catch (err: unknown) {
         const adaPesan = err instanceof Error && Boolean(err.message);
         // Cadangan catatan TIDAK diubah: python_backend/shared.py AMBIGUOUS_POST_ERROR mencocokkan kalimat persis ini (catatan

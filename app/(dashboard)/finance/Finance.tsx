@@ -22,7 +22,7 @@ import {
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { fuzzyMatch } from "@/lib/fuzzySearch";
 import {
-    AKUN_PEMBULATAN, AKUN_POTONGAN, LABEL_POSTING, alasanFaktur, alasanTidakAda, catatanPosting, izinFinance, kodeTampil, kunciBaris, lepasKunciLokal, ruteBankPanin, saringCatatan, statusPosting,
+    AKUN_PEMBULATAN, AKUN_POTONGAN, LABEL_POSTING, alasanFaktur, alasanTidakAda, catatanPosting, izinFinance, jurnalLebihBayar, kodeTampil, kunciBaris, lepasKunciLokal, rpPersis, ruteBankPanin, saringCatatan, statusPosting,
     statusTransfer, tandaSelesai, type AttemptFinance, type Rencana, type StatusPosting,
 } from "@/lib/finance-ui";
 import { angka } from "@/lib/payments-ui";
@@ -196,7 +196,7 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
             setDrafTujuan((s) => tanpa(s, b.key));
             if (h.jenis === "terposting") {
                 bersihkanDraf(b.key);
-                setHasil({ tone: "pos", judul: `Terposting ${h.nomor} · ${total} · ${tujuanDb.alias || `ID ${tujuanDb.id}`}`, isi: h.catatan ? "Hasil posting sebelumnya dicatat; tidak ada kiriman baru ke Accurate." : `${b.r.draft_label} · ${b.r.principle}. Status transfer dan posting dimuat ulang.` });
+                setHasil({ tone: "pos", judul: `Terposting ${h.nomor} · ${total} · ${tujuanDb.alias || `ID ${tujuanDb.id}`}`, isi: h.catatan ? "Hasil posting sebelumnya dicatat; tidak ada kiriman baru ke Accurate." : `${b.r.draft_label} · ${b.r.principle}. Status transfer dan posting dimuat ulang.${h.lebihBayar ? ` Kelebihan bayar belum tercatat; buat ${jurnalLebihBayar(h.lebihBayar, tujuanDari(b).bankNo || KOSONG)}.` : ""}` });
             } else if (h.jenis === "sedang") {
                 setHasil({ tone: "info", judul: `${b.r.draft_label} sedang diposting dari sesi atau tab lain.`, isi: `${h.pesan} Status dimuat ulang; jangan posting lagi dari sini.` });
             } else if (h.jenis === "tidak_pasti" && h.nomor) {
@@ -733,7 +733,7 @@ function DialogPosting(p: {
                     ? `${ok.baris.length} faktur lunas penuh${totalPotongan > 0 ? ` · potongan ${rupiah(totalPotongan)}` : ""}${totalPembulatan > 0 ? ` · selisih pembulatan ${rupiah(totalPembulatan)} (${AKUN_PEMBULATAN.no})` : ""}`
                     : rencana.status === "memuat" ? "Membaca sisa tagihan…" : "Tidak bisa dilunasi otomatis"] as [string, ReactNode]]),
                 ...(ok && Math.abs(ok.chequeAmount - Number(r.total_nilai)) >= 0.005
-                    ? [["Dicatat di Accurate", `${rupiah(ok.chequeAmount)} · mengikuti sisa faktur (invoice principal dibulatkan)`] as [string, ReactNode]] : []),
+                    ? [["Dicatat di Accurate", `${rpPersis(ok.chequeAmount)} · mengikuti sisa faktur (invoice principal dibulatkan)`] as [string, ReactNode]] : []),
                 ["Tanggal transfer", p.tanggalTransfer ? tanggalPanjang(p.tanggalTransfer) : KOSONG],
                 ["Bukti", r.transfer_proof?.proof_id ? `${r.transfer_proof.original_filename || r.transfer_proof.stored_filename} (tersimpan)` : p.bukti?.name || KOSONG],
             ]}>
@@ -750,6 +750,9 @@ function DialogPosting(p: {
                         </li>
                     ))}
                 </ul>
+            )}
+            {ok && ok.lebihBayar > 0 && (
+                <MessageStrip tone="info" title="Setelah terposting, catat kelebihan bayarnya di Accurate.">{jurnalLebihBayar(ok.lebihBayar, p.tujuan.bankNo || KOSONG)}, tanggal {p.tanggalTransfer ? tanggalPanjang(p.tanggalTransfer) : KOSONG}. Aplikasi ini belum membuat jurnalnya.</MessageStrip>
             )}
             {blokir && <p className="fi-small fi-why">{blokir}</p>}
         </ConfirmDialog>

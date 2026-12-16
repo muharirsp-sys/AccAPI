@@ -15,7 +15,7 @@ import { and, desc, eq, getTableColumns, inArray, lt, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { accurateWriteAttempt, accurateWriteAttemptReopen, user } from "@/db/schema";
 import { classifyBulkSaveResponse } from "@/lib/apiFetcher";
-import { AKUN_DISKON_SAH, AKUN_PEMBULATAN, BATAS_PEMBULATAN } from "@/lib/finance-ui";
+import { AKUN_DISKON_SAH, AKUN_PEMBULATAN, BATAS_PEMBULATAN, nilaiCek } from "@/lib/finance-ui";
 
 export const PURCHASE_PAYMENT_OPERATION = "purchase-payment/bulk-save";
 
@@ -66,7 +66,6 @@ export function normalizePurchasePaymentPayload(payload: unknown): { item: Purch
     if (typeof p.description !== "string") return { error: "description wajib teks" };
     if (!Array.isArray(p.detailInvoice) || !p.detailInvoice.length) return { error: "detailInvoice wajib diisi" };
     const detailInvoice: PurchasePaymentItem["detailInvoice"] = [];
-    let tunai = 0;
     const dilihat = new Set<string>();
     for (const raw of p.detailInvoice as Record<string, unknown>[]) {
         const invoiceNo = raw?.invoiceNo;
@@ -92,11 +91,11 @@ export function normalizePurchasePaymentPayload(payload: unknown): { item: Purch
             if (!baris.detailDiscount.length) delete baris.detailDiscount;
         }
         if (!(baris.paymentAmount - diskon > 0)) return { error: `diskon ${invoiceNo} wajib lebih kecil dari paymentAmount` };
-        tunai += baris.paymentAmount - diskon;
         detailInvoice.push(baris);
     }
-    // Nilai cek = uang yang benar-benar ditransfer = Σ (paymentAmount − diskon); beda > 1 sen = kiriman tidak konsisten.
-    if (Math.abs((p.chequeAmount as number) - tunai) > 0.01) return { error: `chequeAmount ${p.chequeAmount} ≠ Σ(paymentAmount − diskon) ${Math.round(tunai * 100) / 100}` };
+    // Harus PERSIS: lebih Rp 0,00024 saja ditolak Accurate sesudah percobaan diklaim, jadi pengajuan terkunci TIDAK PASTI (16 Des 2026).
+    const cek = nilaiCek(detailInvoice);
+    if (p.chequeAmount !== cek) return { error: `chequeAmount ${p.chequeAmount} ≠ Σ(paymentAmount − diskon) ${cek}` };
     return {
         item: {
             bankNo: (p.bankNo as string).trim(),
