@@ -114,6 +114,30 @@ assert sp._isi_surat_saja(["Kolom K1 untuk Kalimantan, Sulawesi, Sumbagsel; K2 u
                            "Klaim digabung per bulan. Kolom K2 untuk Grosir", "Berlaku untuk K1010001006010; klaim per nota"], buang) \
     == ["NO RETURN", "Klaim digabung per bulan", "Berlaku untuk K1010001006010; klaim per nota"] and len(buang) == 5
 
+# G11: surat mewajibkan potongan/bonus tertulis di faktur, Form tidak memuatnya -> ditambahkan + ditanyakan (Gumindo 0181, produksi 16 Des 2026)
+def faktur(isi, ket=(), dok=(), cat=(), syarat=(), contoh=None, no="0181/GBM/MKT/XI/26", lain=()):
+    x = doc(rule("R1"))
+    x["programs"][0].update(no_surat="0181/GBM/MKT/XI/26", keterangan=list(ket), syarat_claim={**x["programs"][0]["syarat_claim"], "dokumen": list(dok)})
+    x["programs"][0]["sections"][0]["catatan"], x["item_rules"][0]["ketentuan"]["syarat_tambahan"] = list(cat), list(syarat)
+    x = sp._syarat_faktur(x, [("a.pdf", f"No : {no}\n{isi}"), *lain], contoh)
+    return x["programs"][0]["keterangan"][len(ket):], [(f["tingkat"], f["program_id"]) for f in x["flags"]], "".join(f["pesan"] for f in x["flags"])
+REBO = "4. Pada Faktur penjualan harus tertulis potongan Rp.10.000 per karton untuk Kuaci Rebo 60gr atau\n potongan Rp.20.000 per 2 karton\n5. Rekap penjualan"
+for isi, jenis in ((REBO, "Potongan"), ("4. Bonus Produk wajib tercantum dalam Invoice Pembelian toko.", "Bonus"), ("6. Bonus harus tercantum di faktur pembelian outlet ke RD.", "Bonus"),
+                   ("- Promo berlaku kelipatan dan wajib dicantumkan pada faktur.", "Promo"), ("Potongan Rp.20.000 per karton wajib\ntercantum di nota toko", "Potongan"),
+                   ("<tr><td>Disc **harus** ditulis di invoice</td></tr>", "Diskon")):
+    tambah, tanda, pesan_ = faktur(isi)
+    assert tambah == [f"{jenis} wajib tertulis di faktur penjualan"] and tanda == [("perlu_cek", "P1")], (isi, tambah, tanda)
+assert "potongan Rp.20.000 per 2 karton" in faktur(REBO)[2] and "Rekap" not in faktur(REBO)[2], "kutipan = satu kalimat surat"
+for isi in ("NPWP dan diskon harus tercantum di faktur pajak", "Bonus tidak wajib dicantumkan di faktur", "Cap toko harus tertera di faktur", "Program diskon on faktur",
+            "Wajib menginformasikan promo ke admin faktur", "Bonus wajib diambil. Faktur dikirim ke HO", "- Bonus harus ada\n- Faktur asli"):
+    assert faktur(isi)[:2] == ([], []), isi
+for ket in ("Faktur wajib tertulis potongan Rp20.000 per 2 karton 60gr", "Bonus wajib di invoice toko; varian bebas", "Box = display box; bonus stok ED terdekat, tercantum di faktur outlet"):
+    assert faktur(REBO, ket=[ket])[:2] == ([], []) and faktur(REBO, cat=[ket])[:2] == ([], []), ket
+assert faktur(REBO, dok=["Tembusan Faktur Penjualan terverifikasi (cap toko, diskon wajib sesuai mekanisme)"])[1], "dokumen klaim bukan syarat tulisan faktur"
+assert faktur(REBO, syarat=["Faktur penjualan wajib mencantumkan potongan Rp20.000"])[1], "syarat_tambahan tidak dicetak di Form"
+assert faktur(REBO, no="9999/X", lain=[("b.pdf", "lain")])[:2] == ([], [("perlu_cek", None)]), "program tidak dikenali: ditanya, Form tidak ditebak"
+assert faktur(REBO, contoh={"programs": [{"keterangan": ["Potongan wajib tertulis di faktur penjualan"]}]})[1] == [("info", "P1")], "sudah disetujui bulan lalu"
+
 # catatan seksi yang kalimatnya hanya ada di syarat_tambahan (tidak dicetak) tetap dicetak (Dahlia "WAJIB ada K316EU")
 x = doc(rule("R1"))
 x["programs"][0]["sections"][0]["catatan"], x["item_rules"][0]["ketentuan"]["syarat_tambahan"] = ["WAJIB ada K316EU"], ["WAJIB ada K316EU"]

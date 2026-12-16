@@ -677,6 +677,49 @@ def samakan_tulisan(d, m, contoh=None):
     return d
 
 
+# "Pada Faktur penjualan harus tertulis potongan Rp20.000", "Bonus Produk wajib tercantum dalam Invoice Pembelian toko": klaim bergantung pada
+# tulisan di faktur. Faktur pajak dan "tidak wajib" bukan syarat ini; cap/tanda tangan di faktur tidak menyebut potongan/bonus, jadi tidak kena
+_JENIS = r"\b(?P<jenis>potongan|diskon|discount|disc|bonus|promo|hadiah)\b"
+_FAKTUR = r"\b(?:faktur|invoice|nota)\b(?!\s+pajak)"
+_WAJIB = r"(?<!tidak )\b(?:wajib|harus)\s+(?:juga\s+)?(?:(?:ter|di)?(?:cantum|tulis|tera|muat)(?:kan)?|mencantumkan|memuat|menuliskan|ada|muncul|terlihat)\b"
+_SEKALIMAT = r"(?:[^.;]|\.(?=\d))"  # titik di "Rp.20.000" bukan akhir kalimat
+SYARAT_FAKTUR = [re.compile(a + _SEKALIMAT + "{0,60}?" + _WAJIB + _SEKALIMAT + "{0,40}?" + b, re.I) for a, b in ((_JENIS, _FAKTUR), (_FAKTUR, _JENIS))]
+SUDAH_FAKTUR = re.compile(r"(?<!tidak )\b(?:wajib|harus|tercantum|dicantumkan|mencantumkan|tertulis|ditulis|tertera|memuat)\b", re.I)
+DOKUMEN_FAKTUR = re.compile(r"\b(?:copy|kopi|fotokopi|salinan|tembusan|lampir\w*|melampirkan)\b", re.I)
+
+
+def _syarat_faktur(d, surat, contoh=None):
+    """G11: surat mewajibkan potongan/bonus tertulis di faktur, tetapi Form tidak memuatnya -> syarat ditambahkan ke keterangan dan ditanyakan.
+    Layar tidak punya isian keterangan dan ketentuan.syarat_tambahan tidak dicetak, jadi peringatan saja akan tetap menerbitkan Form tanpa syaratnya. DeepSeek melewatkannya di 3 dari 7
+    bacaan Gumindo 0181 dan di produksi (16 Des 2026). Dijalankan paling akhir: yang diperiksa = teks yang dicetak. surat = [(nama, teks)].
+    Kalimat yang sama sudah ada di Summary terakhir yang disetujui -> cukup info.
+    ponytail: surat berisi beberapa program = satu program yang memuatnya dianggap cukup; pisahkan per bagian surat bila kasusnya muncul."""
+    rapat = lambda t: re.sub(r"[^A-Z0-9]", "", (t or "").upper())
+    disetujui = {k for pr in (contoh or {}).get("programs", []) for k in pr.get("keterangan") or []}
+
+    def tertulis(pr):
+        teks = [*(pr.get("keterangan") or []), *(pr["syarat_claim"].get("dokumen") or []), *(c for s in pr["sections"] for c in [s.get("label"), *(s.get("catatan") or [])])]
+        return any(re.search(_JENIS, k, re.I) and re.search(_FAKTUR, k, re.I) and SUDAH_FAKTUR.search(k) and not DOKUMEN_FAKTUR.search(k)
+                   for t in teks if t for k in t.split(";"))
+    for nama, isi in surat:
+        rata = " ".join(re.sub(r"\*\*|</?[a-z][^>]*>", " ", re.sub(r"</t[dhr]>|\n\s*(?:[-*•]|\d+[.)])\s", " ; ", isi)).split())
+        if not (kena := next((m for pola in SYARAT_FAKTUR if (m := pola.search(rata))), None)):
+            continue
+        punya = [pr for pr in d["programs"] if len(rapat(pr["no_surat"])) >= 6 and rapat(pr["no_surat"]) in rapat(isi)] or (d["programs"] if len(surat) == 1 else [])
+        if any(tertulis(pr) for pr in punya):
+            continue
+        jenis = {"discount": "Diskon", "disc": "Diskon"}.get(kena["jenis"].lower(), kena["jenis"].capitalize())
+        kalimat = f"{jenis} wajib tertulis di faktur penjualan"
+        kutipan = (rata[:kena.start()].rsplit(" ; ", 1)[-1][-80:] + rata[kena.start():].split(" ; ", 1)[0])[:260].strip()
+        for pr in punya:
+            pr["keterangan"] = [*(pr.get("keterangan") or []), kalimat]
+        d["flags"] += [{"jenis": "tidak_konsisten", "tingkat": "info" if punya and kalimat in disetujui else "perlu_cek", "program_id": pr and pr["program_id"], "rule_id": None,
+                        "pesan": f"Penjaga: {nama} mewajibkan tulisan di faktur (\"{kutipan}\") tetapi hasil baca tidak memuatnya. "
+                                 + (f"Ditambahkan ke Form: \"{kalimat}\"; cocokkan dengan surat" if pr else "Programnya tidak dikenali, jadi Form belum memuatnya; baca surat ini sendirian")}
+                       for pr in punya or [None]]
+    return d
+
+
 # ---------------------------------------------------------------- penjaga
 
 def fakta(d):
@@ -857,4 +900,4 @@ async def ekstrak(principal, berkas_raw, master, tanggal, dikonfirmasi=frozenset
                                f"Penjaga: {len(tumbang)} dari {len(calon)} bacaan gagal ({', '.join(n for n, _ in tumbang)}); "
                                + ("sisanya dibaca model yang sama, jadi kesalahan yang sama tidak akan ketahuan. " if len(sisa_model) == 1 else "")
                                + "Cocokkan hasil ini dengan surat atau baca ulang."})
-    return samakan_tulisan(rapikan(utama, kode), m, contoh)
+    return _syarat_faktur(samakan_tulisan(rapikan(utama, kode), m, contoh), [(b["nama"], "\n".join(b["teks"])) for b in berkas], contoh)
