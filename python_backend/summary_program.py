@@ -420,7 +420,8 @@ def _batas_strata(d):
     for rs in grup.values():
         if any(r["benefit"]["tipe"] not in POTONGAN or r["benefit"]["bonus"] for r in rs):
             continue
-        if len({x["satuan"] for r in rs for x in r["benefit"]["komponen"]}) != 1 or len({r["benefit"]["nominal_per"] for r in rs}) != 1:
+        if len({x["satuan"] for r in rs for x in r["benefit"]["komponen"]}) != 1 or \
+                len({r["benefit"]["nominal_per"] for r in rs if r["benefit"]["tipe"] == "potongan_nominal"}) > 1:
             continue  # Rp10.000/CTN dan Rp20.000/2 CTN bukan strata naik (Gumindo 0181)
         nilai = [sum(float(x["nilai"]) for x in r["benefit"]["komponen"]) for r in sorted(rs, key=lambda r: r["ketentuan"]["min"])]
         if any(b < a for a, b in zip(nilai, nilai[1:])):
@@ -436,7 +437,7 @@ def _batas_strata(d):
 STATUS = (r"(?:(?:list|daftar|excel|file\s+excel|lampiran\s+(?:daftar|list|toko|outlet))\b[^();,.]{0,40}?\s(?:tidak|belum)\s+(?:tersedia|diunggah|dilampirkan|disertakan)"
           r"(?:\s+(?:pada|di|dalam|ke)\s+(?:file|surat|berkas|lampiran|sistem)(?:\s+surat)?)?)")
 # penjelasan pembaca tentang cara mengisi Form, bukan syarat surat: kode bonus/banded dikeluarkan (L01), kolom strata digabung
-PENJELASAN = (r"\bkolom\s+K\d+\b|^kode\b[^;]*\bBND\b[^;]*tidak ikut[^;]*$|^strata\b.*\bdigabung\b.*\bbenefit(?:nya)?\s+(?:sama|identik)\b|"
+PENJELASAN = (r"\bdigabung\b[^;]*\bkolom\s+K\d+\b|\bkolom\s+K\d+\b[^;]*\b(?:diekstrak|dicetak|disetting|digabung)\b|^kode\b[^;]*\bBND\b[^;]*tidak ikut[^;]*$|^strata\b.*\bdigabung\b.*\bbenefit(?:nya)?\s+(?:sama|identik)\b|"
               r"^strata\b.*\bbenefit(?:nya)?\s+(?:sama|identik)\b.*\bdigabung\b")
 RUJUKAN = r"L\d{2}(?:\s*(?:[/,&]|dan)\s*L\d{2})*"  # nomor aturan internal prompts/summary_program_referensi.md
 

@@ -98,6 +98,17 @@ assert len(x["item_rules"]) == 2 and [f["tingkat"] for f in x["flags"]] == ["per
 for t in ("Hanya toko Jawa Motor", "Area: nasional termasuk Bali", "Area: Jatim dan Sulawesi", "Harga Jabodetabek berlaku untuk semua area", None):
     assert len(area(None, t)["item_rules"]) == 2, t
 assert [r["ketentuan"]["max"] for r in area(None, None)["item_rules"]] == [None, None], "Rp20.000/2 CTN dan Rp10.000/CTN bukan strata"
+for t in ("Area: Jabodetabek (min. 1 CTN)", "Area: Jawa - min 3 ctn"):
+    assert len(area(None, t)["item_rules"]) == 1, t
+for t in ("Kecuali Jawa", "Area: Jawa (kecuali Makassar)", "Alfamart Jakarta"):
+    assert len(area(None, t)["item_rules"]) == 2, t
+# nominal_per tidak bermakna untuk diskon persen: isian yang tidak seragam tidak menghapus batas atas strata (L09)
+x = doc(*(rule(f"R{n}", mn=n, tipe="diskon_persen", komponen=[("Diskon", n, "%")], bonus=None) for n in (1, 5)))
+x["item_rules"][0]["benefit"]["nominal_per"], x["item_rules"][1]["benefit"]["nominal_per"] = None, "paket"
+assert [r["ketentuan"]["max"] for r in sp.umum(x, M)["item_rules"]] == [4, None]
+# "kolom K2" buatan pembaca dibuang dari Form; kolom K1 milik tabel surat tetap
+assert sp._isi_surat_saja(["Strata >2 dan >25 CTN digabung menjadi kolom K2 karena Claim identik; item_rules tetap mengikuti surat.",
+                           "Kolom K3 (lampion) diekstrak tapi tidak dicetak", "Kolom K1 untuk toko Retail; NO RETURN"]) == ["Kolom K1 untuk toko Retail; NO RETURN"]
 
 # keterangan Form hanya isi surat: rujukan aturan internal tidak tercetak
 assert sp._isi_surat_saja(["Berlaku kelipatan (L08).", "Hanya baris area Sulawesi yang dicetak sesuai L24; baris lain tidak dibuat rule.", "NO RETURN"]) \
