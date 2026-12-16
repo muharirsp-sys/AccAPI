@@ -21,15 +21,16 @@ import { bacaAccurate, forwardAccurate } from "@/lib/accurate-forward";
 import {
     attemptStatus, latestAttemptsBySubject, normalizePurchasePaymentPayload, periksaTerhadapSisa, PURCHASE_PAYMENT_OPERATION, purchasePaymentSubject, runGuardedWrite,
 } from "@/lib/accurate-write-attempt";
+import { tandaCbd } from "@/lib/finance-ui";
 
 const ENDPOINT = "/api/purchase-payment/bulk-save.do";
 
 /** Sisa tagihan + pemasok + cabang Faktur Pembelian (purchase-invoice/list.do bersaring nomor, 50 per permintaan; baca-saja, sesi Finance). */
 async function bacaSisaFaktur(target: Parameters<typeof bacaAccurate>[0], nomor: string[]) {
     const baca = bacaAccurate(target);
-    const out: Array<{ number: string; sisa: number; vendorNo: string; branchId: number }> = [];
+    const out: Array<{ number: string; sisa: number; vendorNo: string; branchId: number; cbd: string }> = [];
     for (let i = 0; i < nomor.length; i += 50) {
-        const payload: Record<string, unknown> = { fields: "id,number,primeOwing,vendor,branch", "sp.pageSize": 100, "filter.number.op": "EQUAL" };
+        const payload: Record<string, unknown> = { fields: "id,number,primeOwing,vendor,branch,description", "sp.pageSize": 100, "filter.number.op": "EQUAL" };
         nomor.slice(i, i + 50).forEach((n, k) => { payload[`filter.number.val[${k}]`] = n; });
         const j = await baca("/api/purchase-invoice/list.do", "GET", payload);
         if (!j?.s || !Array.isArray(j.d)) throw new Error("jawaban list.do tidak sah");
@@ -37,7 +38,7 @@ async function bacaSisaFaktur(target: Parameters<typeof bacaAccurate>[0], nomor:
             const sisa = typeof x.primeOwing === "number" ? x.primeOwing : Number.NaN;
             if (!Number.isFinite(sisa)) throw new Error(`sisa ${String(x.number)} tak terbaca`);
             out.push({ number: String(x.number ?? ""), sisa, vendorNo: String((x.vendor as { vendorNo?: unknown } | undefined)?.vendorNo ?? ""),
-                branchId: Number((x.branch as { id?: unknown } | undefined)?.id) || 0 });
+                branchId: Number((x.branch as { id?: unknown } | undefined)?.id) || 0, cbd: tandaCbd(x.description) });
         }
     }
     return out;
@@ -100,7 +101,7 @@ export async function POST(request: Request) {
     let tolak: { status: number; error: string } | null = null;
     try {
         const faktur = await bacaSisaFaktur(target, normalized.item.detailInvoice.map((d) => d.invoiceNo));
-        const salah = periksaTerhadapSisa(normalized.item, faktur);
+        const salah = periksaTerhadapSisa(normalized.item, faktur, clientRef);
         if (salah) tolak = { status: 400, error: `${salah}. Tidak ada yang dikirim ke Accurate.` };
     } catch (err) {
         console.error("[finance/purchase-payment] baca sisa faktur gagal:", err);

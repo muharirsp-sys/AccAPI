@@ -584,3 +584,45 @@ test("Pengajuan & SPPD: galat bukan kosong, daftar → detail dengan status per 
     await page.goto("/payments/pengajuan/tidakada", NAV);
     await expect(main.getByText("Pengajuan tidak ditemukan")).toBeVisible(NAV);
 });
+
+test("Owner 16 Des 2026: LPB bertanda CBD = tile sendiri & tidak bisa dipilih; admin menghubungkan dari rekaman CBD lewat pendamping", async ({ page }) => {
+    const lpb = { ...LENGKAP, record_id: "LPB-B-020", no_lpb: "LPB-B-020", principle: "PRINCIPLE B", invoice_no: "INV-B-20", nilai_invoice: "12.500.000", nilai_win: 12_500_000, accurate_status: "belum_lunas", accurate_cbd: "CBD TGL 4/12/26" };
+    const cbd = { ...LENGKAP, record_id: "CBD_77", tipe_pengajuan: "CBD", no_lpb: "", principle: "PRINCIPLE B", invoice_no: "PERFORMA 7", nilai_invoice: "12.500.000", nilai_win: 12_500_000, status_pembayaran: "Sudah Transfer", submission_id: "S-77", draft_id: "D-77", locked_reason: "sudah ditransfer" };
+    let hubung = false;
+    let tolak = true;
+    const kirim = await mockFastapi(page, (p, r) => {
+        if (p === "/payments/data") return json(r, { ok: true, data: [...REKAMAN, cbd, hubung ? { ...lpb, cbd_submission_id: "S-77", locked_reason: "sudah dibayar di muka lewat CBD D-77" } : lpb] });
+        const satu = { record_id: "LPB-B-020", no_lpb: "LPB-B-020", principle: "PRINCIPLE B", invoice_no: "INV-B-20", tanggal: "2026-12-09", nilai: 12_500_000, cbd: "CBD TGL 4/12/26", lunas: false };
+        if (p === "/payments/cbd/hubungan") return json(r, { ok: true, cbd: { submission_id: "S-77", draft_id: "D-77", principle: "PRINCIPLE B", tanggal: "2026-12-04", transfer_date: "2026-12-04", dibayar: 12_500_000, potongan: 0, performa: ["PERFORMA 7"], terkunci: "" }, terhubung: [], calon: [satu] });
+        if (p === "/payments/cbd/hubungkan") {
+            if (tolak) { tolak = false; return json(r, { ok: false, error: "LPB terhubung sudah diubah orang lain sejak dibuka; muat ulang lalu periksa lagi. Tidak ada yang diubah." }, 409); }
+            hubung = true;
+            return json(r, { ok: true, terhubung: 1 });
+        }
+        return "lewat";
+    });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto("/payments", NAV);
+    const main = page.locator("main");
+    const tile = main.getByRole("group", { name: "Saring menurut status" });
+    await expect(tile.getByRole("button", { name: /CBD · belum dihubungkan/ })).toContainText("1", NAV);
+    const pendamping = main.getByRole("region", { name: "Pendamping rekaman" });
+    await expect(pendamping.getByText("1 LPB PRINCIPLE B bertanda CBD belum dihubungkan (Rp 12.500.000).")).toBeVisible();
+    await tile.getByRole("button", { name: /CBD · belum dihubungkan/ }).click();
+    await expect(main.getByRole("checkbox", { name: "Pilih LPB-B-020" })).toBeDisabled();
+    await page.screenshot({ path: "test-results/pembayaran-cbd-lepas.png" });
+    await pendamping.getByRole("button", { name: "Buka CBD PRINCIPLE B" }).click();
+    await page.getByRole("dialog", { name: "CBD_77" }).getByRole("button", { name: "Hubungkan LPB…" }).click();
+    const hub = page.getByRole("dialog", { name: "Hubungkan CBD PRINCIPLE B ke LPB?" });
+    await hub.getByRole("checkbox", { name: /LPB-B-020/ }).check(NAV);
+    await expect(hub.getByText("Nilai LPB cocok dengan CBD-nya.")).toBeVisible();
+    await hub.getByRole("button", { name: "Simpan hubungan" }).click();
+    await expect(hub.getByRole("alert")).toContainText("sudah diubah orang lain"); // ditolak = dialog tetap terbuka
+    await hub.getByRole("button", { name: "Simpan hubungan" }).click();
+    await expect(main.getByText("1 LPB terhubung ke CBD PRINCIPLE B.")).toBeVisible(NAV);
+    expect(kirim.filter((k) => k.path === "/payments/cbd/hubungkan").at(-1)?.body).toEqual({ submission_id: "S-77", principle: "PRINCIPLE B", record_ids: ["LPB-B-020"], sebelum: [] });
+    await expect(tile.getByRole("button", { name: /Terhubung ke CBD/ })).toContainText("1");
+    await expect(pendamping.getByText(/bertanda CBD belum dihubungkan/)).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await noOverflow(page);
+});

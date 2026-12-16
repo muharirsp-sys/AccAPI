@@ -3,21 +3,24 @@
  *   diajukan lagi. Membaca purchase-invoice/list.do (status, sisa tagihan, tanggal lunas) dan, hanya untuk faktur yang akan ditutup di
  *   Pembayaran, nomor pembayaran terakhirnya (purchase-invoice/detail.do lastPaymentId -> purchase-payment/detail.do).
  * Caller: app/api/internal/faktur-pembelian/route.ts, lib/pembayaran/faktur-pembelian.test.ts.
- * Dependensi: lib/accurate-baca (ambil, daftar, rincian: jatah laju bersama ≤4/detik), lib/sync (AccurateCredentials).
+ * Dependensi: lib/accurate-baca (ambil, daftar, rincian: jatah laju bersama ≤4/detik), lib/sync (AccurateCredentials), lib/finance-ui (tandaCbd).
  * Main Functions: barisStatus, bacaStatusFaktur, bacaPembayaranTerakhir, bacaRincianFaktur, petaRincian, FIELDS.
  * Side Effects: HTTP GET ke Accurate (baca saja).
  */
 import { ambil, daftar, rincian, type Obj } from "@/lib/accurate-baca";
+import { tandaCbd } from "@/lib/finance-ui";
 import type { AccurateCredentials } from "@/lib/sync";
 
 export type StatusFaktur = "lunas" | "belum_lunas" | "draf";
 export type FakturStatus = {
     number: string; id: string; status: StatusFaktur; total: number; sisa: number;
     tanggal: string; jatuhTempo: string; lunasTanggal: string; vendorNo: string; vendorName: string;
+    /** Tanda bayar di muka di keterangan faktur, mis. "CBD TGL 4/12/26"; "" = bukan barang CBD. */
+    cbd: string;
 };
 export type PembayaranTerakhir = { nomor: string; tanggal: string; id: string };
 
-export const FIELDS = "id,number,statusName,totalAmount,primeOwing,lastPaymentDate,transDate,dueDate,vendor";
+export const FIELDS = "id,number,statusName,totalAmount,primeOwing,lastPaymentDate,transDate,dueDate,vendor,description";
 /** Nomor per permintaan list.do bersaring (filter.number.val[i] = IN; panjang URL tetap aman). */
 const PER_SARING = 50;
 
@@ -45,6 +48,7 @@ export function barisStatus(r: Obj): FakturStatus | null {
         number, id: String(r.id ?? ""), status, total: Number(r.totalAmount ?? 0) || 0, sisa: Number.isFinite(sisaMentah) ? sisaMentah : 0,
         tanggal: keIso(r.transDate), jatuhTempo: keIso(r.dueDate), lunasTanggal: status === "lunas" ? keIso(r.lastPaymentDate) : "",
         vendorNo: String(vendor.vendorNo ?? ""), vendorName: String(vendor.name ?? ""),
+        cbd: tandaCbd(r.description),
     };
 }
 

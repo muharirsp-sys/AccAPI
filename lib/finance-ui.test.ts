@@ -2,7 +2,7 @@
  * penyaring catatan lama. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AKUN_DISKON_SAH, LABEL_POSTING, alasanFaktur, bedaPengajuan, jurnalLebihBayar, nilaiCek, potongKelompok, alasanTidakAda, catatanPosting, izinFinance, kodeTampil, kunciBaris, lepasKunciLokal, saringCatatan, rencanaPelunasan, ruteBankPanin, statusPosting, statusTransfer, tandaSelesai, type AttemptFinance } from "./finance-ui.ts";
+import { AKUN_DISKON_SAH, LABEL_POSTING, alasanCbd, alasanFaktur, alasanUlangCbd, bagiCbd, bedaPengajuan, cocokCbd, tanggalCbd, jurnalLebihBayar, nilaiCek, potongKelompok, alasanTidakAda, catatanPosting, izinFinance, kodeTampil, kunciBaris, lepasKunciLokal, saringCatatan, rencanaPelunasan, ruteBankPanin, statusPosting, statusTransfer, tandaSelesai, type AttemptFinance } from "./finance-ui.ts";
 import { normalizePurchasePaymentPayload, periksaTerhadapSisa } from "./accurate-write-attempt.ts";
 
 const attempt = (over: Partial<AttemptFinance>): AttemptFinance => ({
@@ -19,6 +19,7 @@ test("S7-1c: posting = update ∧ post_accurate ∧ upload_proof ∧ transfer; s
     assert.ok(tanpa("finance.transfer").status, "status tanpa transfer");
     assert.equal(tanpa("finance.post_accurate").status, undefined, "status tidak butuh post_accurate");
     assert.equal(tanpa("finance.transfer").tujuan, undefined, "tujuan (mapping) tetap finance.update");
+    assert.ok(tanpa("finance.upload_proof").bukti && !tanpa("finance.upload_proof").status, "bukti = upload_proof sendiri");
     assert.ok(tanpa("finance.export").ekspor, "ekspor tanpa export");
     assert.ok(tanpa("finance.view").ekspor, "ekspor tanpa view");
     for (const k of ["finance.post_accurate", "finance.transfer", "finance.export"]) {
@@ -28,9 +29,9 @@ test("S7-1c: posting = update ∧ post_accurate ∧ upload_proof ∧ transfer; s
 
 test("izin: satu fungsi; tanpa kunci = alasan terlihat tanpa nama kunci mentah", () => {
     const semua = izinFinance(new Set(PENUH));
-    assert.deepEqual(semua, { posting: undefined, tujuan: undefined, status: undefined, selesaikan: undefined, ekspor: undefined });
+    assert.deepEqual(semua, { posting: undefined, tujuan: undefined, status: undefined, bukti: undefined, selesaikan: undefined, ekspor: undefined });
     const lihat = izinFinance(new Set(["finance.view", "finance.export"]));
-    for (const k of ["posting", "tujuan", "status", "selesaikan"] as const) {
+    for (const k of ["posting", "tujuan", "status", "bukti", "selesaikan"] as const) {
         assert.ok(lihat[k], `${k} harus nonaktif tanpa izin ubah/selesaikan`);
         assert.doesNotMatch(lihat[k]!, /finance\.|resolve_unknown|\.update/, `${k} menyebut kunci mentah`);
     }
@@ -343,4 +344,76 @@ test("tahap 3: rencana pelunasan DITOLAK (tidak ada yang dikirim) bila tidak bis
     assert.equal(ruteBankPanin("BANK_PANIN"), true);
     assert.equal(ruteBankPanin("Non Panin"), false);
     assert.deepEqual(AKUN_DISKON_SAH, ["110507", "710005", "600136"]);
+});
+
+// ── CBD dihubungkan ke LPB (owner 16 Des 2026); nilai rekaan ──
+const LPB_CBD = (xs: Array<[string, number]>, over: Partial<{ vendorNo: string; branchId: number }> = {}) => xs.map(([number, sisa], i) => ({ number, sisa, vendorNo: "S-UJI", branchId: 7, branchName: "CAB", tanggal: "2026-12-18", ...(i ? over : {}) }));
+/** bagiCbd → rencana → pemeriksaan server (normalisasi + sisa Accurate): jalur yang sama dengan bacaRencana + rute posting. */
+function rencanaCbd(dibayar: number, rinci: Record<string, number>, accurate: ReturnType<typeof LPB_CBD>, totalPotongan = Object.values(rinci).reduce((a, b) => a + b, 0)) {
+    const bagi = bagiCbd({ dibayar, potonganRinci: rinci, totalPotongan, catatan: "Klaim uji" }, accurate.map((f) => f.number), accurate);
+    if (!bagi.ok) return bagi;
+    const r = rencanaPelunasan(bagi.faktur, accurate);
+    if (!r.ok) return r;
+    const n = normalizePurchasePaymentPayload([{ bankNo: "B", vendorNo: r.vendorNo, branchId: r.branchId, chequeAmount: r.chequeAmount, transDate: "18/12/2026", chequeDate: "18/12/2026", paymentMethod: "BANK_TRANSFER", description: "x", detailInvoice: r.detailInvoice }]);
+    assert.ok("item" in n, JSON.stringify(n));
+    assert.equal(periksaTerhadapSisa(n.item, accurate), undefined);
+    return r;
+}
+
+test("CBD: satu transfer melunasi semua LPB terhubung penuh; nilai cek = uang transfer persis, pembulatan hanya di LPB terbesar", () => {
+    const acc = LPB_CBD([["L1", 480_121.289023], ["L2", 6_413_455.685328], ["L3", 573_846.961]]);
+    const r = rencanaCbd(7_467_391, {}, acc);
+    assert.ok(r.ok);
+    assert.equal(r.chequeAmount, 7_467_391);
+    assert.equal(r.lebihBayar, 0);
+    assert.deepEqual(r.detailInvoice.map((d) => [d.invoiceNo, d.paymentAmount, d.detailDiscount?.map((x) => [x.accountNo, x.amount])]), [
+        ["L1", 480_121.289023, undefined], ["L2", 6_413_455.685328, [["600136", 32.935351]]], ["L3", 573_846.961, undefined]]);
+    const satu = rencanaCbd(1_000_000, {}, LPB_CBD([["L1", 1_000_000]]));
+    assert.ok(satu.ok && satu.detailInvoice.length === 1 && satu.chequeAmount === 1_000_000);
+});
+
+test("CBD: potongan klaim + pembelian di LPB terbesar, meluap bila tidak cukup; jenis kosong = ditahan", () => {
+    const acc = LPB_CBD([["L1", 200_000], ["L2", 900_000]]);
+    const r = rencanaCbd(950_000, { klaim: 100_000, pembelian: 50_000 }, acc);
+    assert.ok(r.ok);
+    assert.equal(r.chequeAmount, 950_000);
+    assert.deepEqual(r.detailInvoice.map((d) => d.detailDiscount?.map((x) => [x.accountNo, x.amount])), [undefined, [["110507", 100_000], ["710005", 50_000]]]);
+    const luap = rencanaCbd(50_000, { klaim: 1_000_000, pembelian: 50_000 }, acc);
+    assert.ok(luap.ok);
+    assert.equal(luap.chequeAmount, 50_000);
+    assert.equal(luap.baris.reduce((t, b) => t + b.potongan, 0), 1_050_000);
+    const kosong = rencanaCbd(950_000, {}, acc, 150_000);
+    assert.ok(!kosong.ok && /Jenis potongan CBD/.test(kosong.alasan));
+});
+
+test("CBD: nilai tidak cocok DITAHAN (owner: ya, tahan) — kurang > Rp 1.000, lebih > Rp 1 per LPB, LPB hilang/lunas, pemasok/cabang campur", () => {
+    const acc = LPB_CBD([["L1", 600_000], ["L2", 400_000]]);
+    const alasan = (r: ReturnType<typeof rencanaCbd>) => (r.ok ? "LOLOS" : r.alasan);
+    assert.equal(rencanaCbd(999_000, {}, acc).ok, true, "kurang tepat Rp 1.000 = pembulatan");
+    assert.match(alasan(rencanaCbd(998_999, {}, acc)), /transfernya kurang Rp 1\.001\. Periksa LPB/);
+    assert.match(alasan(rencanaCbd(1_000_100, {}, acc)), /transfernya lebih Rp 100\. Hubungkan LPB lain/);
+    const lebih = rencanaCbd(1_000_001.5, {}, acc); // dibulatkan ke atas, ≤ Rp 1 per LPB: dijurnal seperti LPB
+    assert.ok(lebih.ok);
+    assert.deepEqual([lebih.chequeAmount, lebih.lebihBayar], [1_000_000, 1.5]);
+    // "Cocok" di dialog Hubungkan = yang benar-benar lolos posting (transfer lebih Rp 500 dulu tampil cocok padahal ditahan).
+    for (const [dibayar, boleh] of [[999_000, true], [998_999, false], [1_000_001.5, true], [1_000_002, false], [1_000_500, false]] as const) {
+        assert.deepEqual([cocokCbd(1_000_000 - dibayar, 2), rencanaCbd(dibayar, {}, acc).ok], [boleh, boleh], String(dibayar));
+    }
+    assert.match(alasan(rencanaCbd(1_000_000, {}, LPB_CBD([["L1", 600_000], ["L2", 0]]))), /L2 sudah lunas/);
+    assert.deepEqual(bagiCbd({ dibayar: 1, potonganRinci: {}, totalPotongan: 0 }, ["X"], acc), { ok: false, alasan: "Faktur X tidak ditemukan di Accurate." });
+    assert.match(alasan(rencanaCbd(1_000_000, {}, LPB_CBD([["L1", 600_000], ["L2", 400_000]], { vendorNo: "S-LAIN" }))), /pemasok Accurate berbeda/);
+    assert.match(alasan(rencanaCbd(1_000_000, {}, LPB_CBD([["L1", 600_000], ["L2", 400_000]], { branchId: 8 }))), /cabang Accurate berbeda/);
+});
+
+test("CBD: belum terhubung = posting nonaktif berlasan; tanggal Accurate tidak pernah sebelum LPB terakhir; tidak dikembalikan setelah ditransfer", () => {
+    assert.match(alasanCbd("CBD", 0) ?? "", /belum dihubungkan ke LPB/);
+    assert.deepEqual([alasanCbd("CBD", 2), alasanCbd("LPB", undefined)], [undefined, undefined]);
+    assert.match(alasanCbd("NON_LPB", 3) ?? "", /dicatat manual/);
+    assert.deepEqual([tanggalCbd("2026-12-16", "2026-12-18"), tanggalCbd("2026-12-20", "2026-12-18")], ["2026-12-18", "2026-12-20"]);
+    assert.match(alasanUlangCbd({ tipe_pengajuan: "CBD", status_pembayaran: "Sudah Transfer" }) ?? "", /sudah ditandai ditransfer/);
+    assert.match(alasanUlangCbd({ tipe_pengajuan: "CBD", status_pembayaran: "Belum Transfer", lpb_terhubung: 1 }) ?? "", /lepas hubungannya/);
+    assert.equal(alasanUlangCbd({ tipe_pengajuan: "LPB", status_pembayaran: "Sudah Transfer" }), undefined);
+    const baris = { total_nilai: 1, status_pembayaran: "", detail_invoices: [{ invoiceNo: "L1", paymentAmount: 1 }], potongan_rinci: { klaim: 5 } };
+    assert.equal(bedaPengajuan(baris, { ...baris, potongan_rinci: { pembelian: 5 } }), "pembagian potongan");
+    assert.equal(bedaPengajuan(baris, { ...baris, detail_invoices: [...baris.detail_invoices, { invoiceNo: "L2", paymentAmount: 1 }] }), "faktur atau nilainya");
 });

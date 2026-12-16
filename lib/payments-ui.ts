@@ -4,7 +4,7 @@
  *   tanggal, dan pratinjau nomor SPPD. Tidak ada logic bisnis baru — server tetap penentu (kunci `locked_reason`, validasi, nomor).
  * Caller: app/(dashboard)/payments/**, payments-ui.test.ts.
  * Dependensi: lib/insentif-sales-excel (parseLocaleNumber = cermin parse_number_strict), lib/dateFilter (parseAnyDate), lib/tampil (KOSONG).
- * Main Functions: statusRekaman, STATUS_REKAMAN, kurangLengkap, bisaDiajukan, angka, ISIAN, nilaiAwal, galatIsian, izinPembayaran,
+ * Main Functions: statusRekaman, STATUS_REKAMAN, alasanHubungkanCbd, cbdBerjalan, kurangLengkap, bisaDiajukan, angka, ISIAN, nilaiAwal, galatIsian, izinPembayaran,
  *   tanggalTampil, keYmd, dalamRentang, hariIniWita, besokWita, namaAkun, pratinjauNomor, galatTemplat, statusFinance.
  * Side Effects: Tidak ada.
  */
@@ -32,6 +32,8 @@ export type Rekaman = {
     /** Status Faktur Pembelian (LPB) di Accurate dari sinkron/pemeriksaan terakhir (owner 10 Des 2026): lunas = tidak bisa diajukan. */
     accurate_status?: "lunas" | "belum_lunas" | "draf" | "tidak_ada" | "";
     accurate_lunas_tanggal?: string; accurate_status_at?: string; accurate_post_source?: string;
+    /** Owner 16 Des 2026: "CBD TGL …" = ditandai barang bayar di muka di keterangan Accurate; cbd_* = sudah dihubungkan ke CBD itu. */
+    accurate_cbd?: string; cbd_submission_id?: string; cbd_draft_id?: string;
     /** "accurate" = dibuat sinkron dari Faktur Pembelian Accurate (tahap 2); menunggu admin mengonfirmasi disetor. */
     sumber?: string; dilengkapi_at?: string;
 };
@@ -39,15 +41,17 @@ export type Rekaman = {
 /** Ringkasan sinkron status Accurate terakhir (GET /payments/data `status_accurate`). */
 export type SinkronAccurate = { at?: string; by?: string; faktur?: number; lunas?: number; belum_lunas?: number; ditutup?: number; tidak_ada?: number; dibuat?: number };
 
-export type StatusRekaman = "setor" | "draf" | "siap" | "diajukan" | "ulang" | "transfer" | "lunas";
+export type StatusRekaman = "setor" | "cbd_lepas" | "draf" | "siap" | "diajukan" | "ulang" | "transfer" | "cbd" | "lunas";
 
 export const STATUS_REKAMAN: Record<StatusRekaman, { label: string; tone: Tone; catatan: string }> = {
     setor: { label: "Belum disetor", tone: "neu", catatan: "konfirmasi dokumen LPB" },
+    cbd_lepas: { label: "CBD · belum dihubungkan", tone: "warn", catatan: "sudah dibayar di muka; cari CBD-nya" },
     draf: { label: "Draf · belum lengkap", tone: "neu", catatan: "isian invoice kurang" },
     siap: { label: "Siap diajukan", tone: "info", catatan: "bisa dipilih" },
     diajukan: { label: "Diajukan · belum transfer", tone: "warn", catatan: "menunggu Finance" },
     ulang: { label: "Ajukan ulang", tone: "warn", catatan: "dikembalikan Finance" },
     transfer: { label: "Sudah transfer", tone: "pos", catatan: "terkunci" },
+    cbd: { label: "Terhubung ke CBD", tone: "pos", catatan: "dilunasi lewat CBD-nya" },
     lunas: { label: "Lunas di Accurate", tone: "pos", catatan: "tidak bisa diajukan" },
 };
 
@@ -67,6 +71,9 @@ export function statusRekaman(r: Rekaman): StatusRekaman {
     if (st === "sudah transfer" || t(r.accurate_post_status) === "posted") return "transfer";
     if (t(r.accurate_status) === "lunas") return "lunas";
     if (st === "belum transfer" && t(r.submission_id)) return "diajukan";
+    // Barang CBD sudah dibayar di muka: tidak diajukan lagi (server menolak), dilunasi lewat CBD yang dihubungkan.
+    if (tipeRekaman(r) === "LPB" && t(r.cbd_submission_id)) return "cbd";
+    if (tipeRekaman(r) === "LPB" && t(r.accurate_cbd)) return "cbd_lepas";
     if (st === "ajukan ulang") return "ulang";
     // Tahap 2: LPB (terutama yang dibuat dari Accurate) baru bisa diajukan setelah admin mengonfirmasi dokumennya disetor.
     if (tipeRekaman(r) === "LPB" && !t(r.tgl_setor)) return "setor";
@@ -201,6 +208,17 @@ export function izinPembayaran(permKeys: Iterable<string>): Record<AksiPembayara
     }
     return out;
 }
+
+/** Owner 16 Des 2026: Finance DAN admin pengelola SPPD boleh menghubungkan CBD ke LPB (server: finance.update ATAU payments.update). */
+export function alasanHubungkanCbd(permKeys: Iterable<string>): string | undefined {
+    const punya = new Set(permKeys);
+    return punya.has("finance.update") || punya.has("payments.update") ? undefined
+        : "Akun Anda belum punya izin menghubungkan CBD ke LPB. Minta admin menambahkan izin ubah Finance atau ubah Pembayaran ke grup Anda.";
+}
+
+/** CBD di Finance yang masih bisa dihubungkan: sudah diajukan (belum / sudah ditransfer), belum terposting, tidak dikembalikan. */
+export const cbdBerjalan = (r: Rekaman): boolean => tipeRekaman(r) === "CBD" && Boolean(t(r.submission_id))
+    && t(r.status_pembayaran).toLowerCase() !== "ajukan ulang" && t(r.accurate_post_status) !== "posted";
 
 // ── Tanggal (WITA) ──
 /** dd/mm/yyyy dari tanggal tersimpan (YYYY-MM-DD, dd/mm/yyyy, dll.); teks lain apa adanya; kosong = KOSONG. */

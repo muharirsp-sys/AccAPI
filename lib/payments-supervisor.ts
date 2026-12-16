@@ -4,11 +4,11 @@
  *   plus isi surat SPPD persis seperti tercetak (pratinjau A4) dan perkiraan jumlah halaman. Tidak ada keputusan baru: server tetap
  *   penentu (cart/create, cart/submit menolak TRF tanpa rekening, nomor SPPD final).
  * Caller: app/(dashboard)/payments/{Rekaman,FormatSppd}.tsx, cart/[draftId]/Keranjang.tsx, lib/payments-supervisor.test.ts.
- * Dependensi: lib/payments-ui (angka, statusRekaman, kurangLengkap, bisaDiajukan, keYmd, tanggalTampil). Tanpa pustaka luar; O(n).
+ * Dependensi: lib/payments-ui (angka, cbdBerjalan, statusRekaman, kurangLengkap, bisaDiajukan, keYmd, tanggalTampil). Tanpa pustaka luar; O(n).
  * Main Functions: saranRekaman, saranKeranjang, saranFormatSppd, suratSppd, perkiraanHalaman, tanggalSurat, tambahBulan, NADA.
  * Side Effects: Tidak ada.
  */
-import { angka, bisaDiajukan, keYmd, kurangLengkap, statusRekaman, tanggalTampil, tipeRekaman, type Rekaman } from "@/lib/payments-ui";
+import { angka, bisaDiajukan, cbdBerjalan, keYmd, kurangLengkap, statusRekaman, tanggalTampil, tipeRekaman, type Rekaman } from "@/lib/payments-ui";
 
 export type Tingkat = "blokir" | "periksa" | "cepat";
 /** Nada MessageStrip Fiori per tingkat. */
@@ -120,6 +120,21 @@ function saranKembarIsi(k: string, rs: Rekaman[]): Saran | null {
 export function saranRekaman(rows: Rekaman[], dipilih: ReadonlySet<string> = new Set(), dicek: Readonly<Record<string, string>> = {}): Saran[] {
     const out: Saran[] = [];
     const siap = rows.filter(bisaDiajukan);
+
+    // Owner 16 Des 2026: LPB bertanda CBD di Accurate wajib punya pasangan CBD — satu saran per principal, sampai semuanya terhubung.
+    const lepas = new Map<string, Rekaman[]>();
+    const terlanjur = (r: Rekaman) => statusRekaman(r) === "diajukan" && tipeRekaman(r) === "LPB" && Boolean(t(r.accurate_cbd)) && t(r.accurate_status) !== "lunas";
+    for (const r of rows) if (statusRekaman(r) === "cbd_lepas" || terlanjur(r)) lepas.set(t(r.principle), [...(lepas.get(t(r.principle)) ?? []), r]);
+    for (const [pr, rs] of lepas) {
+        const pasangan = rows.find((r) => cbdBerjalan(r) && t(r.principle).toUpperCase() === pr.toUpperCase());
+        const lihat: Aksi = { jenis: "sorot", ids: rs.map((r) => r.record_id), label: `Tampilkan ${rs.length} LPB` };
+        out.push({
+            id: `cbd:${pr}`, tingkat: "periksa", judul: `${rs.length} LPB ${pr} bertanda CBD belum dihubungkan (${rp(rs.reduce((a, r) => a + nilaiWin(r), 0))}).`,
+            isi: `${daftar(rs.map((r) => `${nama(r)} (${t(r.accurate_cbd)})`))}. Barangnya sudah dibayar di muka, jadi tidak bisa diajukan bayar. ${rs.some(terlanjur) ? `${daftar(rs.filter(terlanjur).map(nama))} terlanjur diajukan: minta Finance mengembalikannya dulu. ` : ""}${pasangan
+                ? "Cocokkan tanggal CBD-nya lalu hubungkan." : "CBD-nya belum tercatat di aplikasi: tambahkan lewat Tambah manual (CBD), ajukan lewat Non Panin dengan keterangan \"sudah ditransfer\", lalu hubungkan."}`,
+            ...(pasangan ? { aksi: { jenis: "buka", id: pasangan.record_id, label: `Buka CBD ${pr}` } as Aksi, aksiLain: lihat } : { aksi: lihat }),
+        });
+    }
 
     // LPB terbuka yang fakturnya TIDAK ADA di Accurate (dihapus, mis. faktur ganda, atau salah nomor): tidak bisa dilunasi otomatis.
     const hilang = rows.filter((r) => tipeRekaman(r) === "LPB" && t(r.accurate_status) === "tidak_ada" && STATUS_BUKA.includes(statusRekaman(r)));

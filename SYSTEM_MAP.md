@@ -644,8 +644,15 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
         purchase-invoice/list.do sisa + pemasok + cabang) -> lib/finance-ui rencanaPelunasan (lunas penuh: paymentAmount = sisa, detailDiscount
         110507/710005 potongan + 600136 pembulatan ≤ Rp 1.000, cek = nilaiCek Σ(paymentAmount − diskon) persis 6 desimal, lebih transfer ≤ Rp 10.000 per faktur (BATAS_LEBIH_BAYAR) = Jurnal Umum manual (debit 210101, kredit bank) yang disebut dialog, branchId = cabang faktur) -> /api/finance/purchase-payment (allowlist akun
         diskon + cek konsisten) -> purchase-payment/bulk-save.do; rekening bawaan rute Panin = rekening "Panin" di master
-     -> /payments/finance/rinci-potongan — Finance mengubah pembagian klaim/pembelian satu pengajuan LPB (finance.update + post_accurate;
+     -> /payments/finance/rinci-potongan — Finance mengubah pembagian klaim/pembelian satu pengajuan LPB, atau total potongan CBD (finance.update + post_accurate;
         total tetap; 409 bila posted/unknown/Ajukan Ulang; audit payments_finance_rinci_potongan)
+     -> CBD ↔ LPB (owner 16 Des 2026): GET /payments/cbd/hubungan?submission_id=&principle= (payments.view | finance.view) + POST
+        /payments/cbd/hubungkan {submission_id, principle, record_ids (daftar lengkap), sebelum} (finance.update | payments.update) ->
+        LPB `cbd_*` (shared.kelompok_cbd/calon_lpb_cbd); dialog bersama payments/HubungkanCbd.tsx (Rekaman & Finance). Tanda "CBD …" di
+        keterangan faktur Accurate (lib/pembayaran/faktur-pembelian tandaCbd) -> `accurate_cbd`, cart/create + cart/submit 409
+        LPB_BERTANDA_CBD; bacaRencana + rute posting menolak faktur bertanda CBD kecuali clientRef "|CBD". finance/data: CBD terhubung -> detail_invoices = LPB-nya, `performa`, `lpb_terhubung`, `potongan_rinci`;
+        `cbd_terbuka` + `lpb_cbd_lepas` (pengingat lintas tanggal). Posting: bacaRencana -> lib/finance-ui bagiCbd -> rencanaPelunasan
+        (jalur LPB yang sama), transDate = tanggalCbd, keterangan "CBD TGL <transfer>". Sinkron lunas menutup CBD (_tutup_cbd_lunas)
      -> /payments/finance/proof — upload bukti transfer
      -> /validator/upload — upload data penjualan/channel
      -> /validator/run — validator_engine.py [compare expected vs actual]
@@ -986,7 +993,7 @@ AccAPI/_github_clean/
 │   │   │   ├── [id]/page.tsx           # Detail + aksi per workflow
 │   │   │   └── reports/page.tsx        # Laporan outstanding/paid
 │   │   ├── payments/                   # Fiori S6a (it08): server tipis (izin + FioriScope) → klien
-│   │   │   ├── page.tsx                # → Rekaman.tsx (+ RekamanDialog.tsx): List Report, simpan per rekaman, dialog unggah/manual/keranjang/hapus
+│   │   │   ├── page.tsx                # → Rekaman.tsx (+ RekamanDialog.tsx, HubungkanCbd.tsx): List Report, simpan per rekaman, dialog unggah/manual/keranjang/hapus
 │   │   │   ├── bersama.tsx             # HTTP FastAPI (CSRF /api/me, kode status, "belum pasti"), RangkaPembayaran + subnavigasi, Pendamping, LembarSppd (A4)
 │   │   │   ├── cart/[draftId]/         # page.tsx → Keranjang.tsx: Tinjau (rekening, nomor SPPD, tanggal WITA, pendamping, pratinjau A4) → Diajukan (Unduh Word)
 │   │   │   ├── pengajuan/              # BL-50: page.tsx → Pengajuan.tsx (daftar); [id]/ → PengajuanDetail.tsx (Object Page)

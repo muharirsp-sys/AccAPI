@@ -26,18 +26,19 @@ import { BadgeCheck, Download, Lock, Plus, RefreshCw, ShoppingCart, Upload } fro
 import { Button, FooterToolbar, ListItem, MessageStrip, ResponsiveTable, StatusBadge, type Column } from "@/components/fiori/core";
 import { ConfirmDialog, FilterBar, FormField, useLoad, useUnsavedGuard } from "@/components/fiori/interactive";
 import {
-    ISIAN, STATUS_REKAMAN, angka, bisaDiajukan, dalamRentang, galatIsian, hariIniWita, izinPembayaran, kurangLengkap, nilaiAwal, statusRekaman, tanggalTampil, tipeRekaman,
+    ISIAN, STATUS_REKAMAN, alasanHubungkanCbd, angka, bisaDiajukan, dalamRentang, galatIsian, hariIniWita, izinPembayaran, kurangLengkap, nilaiAwal, statusRekaman, tanggalTampil, tipeRekaman,
     type Draf, type Isian, type Rekaman as Baris, type SinkronAccurate, type StatusRekaman,
 } from "@/lib/payments-ui";
 import { saranRekaman, type Aksi, type Saran } from "@/lib/payments-supervisor";
 import { rupiah } from "@/lib/promo-ui";
 import { KOSONG as NILAI_KOSONG } from "@/lib/tampil";
 import { BELUM_PASTI, Pendamping, RangkaPembayaran, baca, tulis, unduhUrl } from "./bersama";
+import { DialogHubungkanCbd } from "./HubungkanCbd";
 import { DialogHapus, DialogKeranjang, DialogManual, DialogUnggah, RincianRekaman } from "./RekamanDialog";
 
 const KOSONG: ReadonlySet<string> = new Set();
 const PAGE = 50;
-const urutStatus: StatusRekaman[] = ["setor", "draf", "siap", "diajukan", "ulang", "transfer", "lunas"];
+const urutStatus: StatusRekaman[] = ["setor", "cbd_lepas", "draf", "siap", "diajukan", "ulang", "transfer", "cbd", "lunas"];
 const nama = (r: Baris) => r.no_lpb || r.record_id;
 const TANPA_RENTANG = { dari: "", sampai: "" };
 type Rentang = typeof TANPA_RENTANG;
@@ -76,7 +77,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
         && (!tipe || tipeRekaman(r) === tipe)
         && dalamRentang(r.actual_date, actual) && dalamRentang(r.tgl_pembayaran, bayar)), [rows, q, principal, tipe, actual, bayar, fokus]);
     const jumlahTile = useMemo(() => {
-        const n: Record<StatusRekaman, number> = { setor: 0, draf: 0, siap: 0, diajukan: 0, ulang: 0, transfer: 0, lunas: 0 };
+        const n: Record<StatusRekaman, number> = { setor: 0, cbd_lepas: 0, draf: 0, siap: 0, diajukan: 0, ulang: 0, transfer: 0, cbd: 0, lunas: 0 };
         for (const r of tersaring) n[statusRekaman(r)] += 1;
         return n;
     }, [tersaring]);
@@ -151,6 +152,8 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
         if (a.jenis === "pilih") setPilihan(new Set(a.ids.filter((id) => { const r = byId.get(id); return r ? bolehPilih(r) : false; })));
     };
     const [hapus, setHapus] = useState<string | null>(null);
+    // Owner 16 Des 2026: CBD yang sedang dihubungkan ke LPB-nya (dibuka dari rincian rekaman CBD).
+    const [hubung, setHubung] = useState<{ submissionId: string; principle: string } | null>(null);
 
     // Segarkan status lunas Accurate (semua faktur pembelian; bisa ±1–2 menit). Aman diulang: penutupan hanya sekali per rekaman.
     const [segar, setSegar] = useState<{ jalan: boolean; hasil?: { tone: "pos" | "neg" | "warn"; judul: string; isi?: string } }>({ jalan: false });
@@ -239,6 +242,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
                     <Button variant="tertiary" busy={menyetor === r.record_id} disabled={Boolean(alasanSetor) || menyetor !== null} disabledReason={alasanSetor}
                         aria-label={`Konfirmasi ${nama(r)} sudah disetor`} onClick={() => konfirmasiSetor(r)}>Konfirmasi disetor</Button>
                 )}
+                {statusRekaman(r) === "cbd_lepas" && <span className="fi-small fi-subtle">{r.accurate_cbd} di Accurate</span>}
                 {r.locked_reason && <span className="fi-small fi-subtle"><Lock className="fi-icon" aria-hidden /> Terkunci: {r.locked_reason}</span>}
                 {galatBaris[r.record_id] && <span className="fi-msg" role="alert">Ditolak: {galatBaris[r.record_id]}</span>}
             </span>
@@ -455,7 +459,11 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
                 onSelesai={(draftId) => router.push(`/payments/cart/${encodeURIComponent(draftId)}`)} onTidakPasti={() => setelahTulis({ tidakPasti: true })} onDitolak={muat} />
             <RincianRekaman baris={rincian ? byId.get(rincian) ?? null : null} onClose={() => setRincian(null)} draf={rincian ? draf[rincian] ?? {} : {}}
                 galat={rincian ? galatBaris[rincian] : undefined} izinUbah={izin.ubah ?? kunciTulis} izinHapus={izin.hapus ?? kunciTulis}
-                onUbah={(k, v) => rincian && ubahIsian(rincian, k, v)} onHapus={() => { setHapus(rincian); setRincian(null); }} />
+                izinHubungkan={alasanHubungkanCbd(permKeys) ?? kunciTulis}
+                onUbah={(k, v) => rincian && ubahIsian(rincian, k, v)} onHapus={() => { setHapus(rincian); setRincian(null); }}
+                onHubungkan={() => { const r = rincian ? byId.get(rincian) : undefined; if (r) setHubung({ submissionId: r.submission_id ?? "", principle: r.principle ?? "" }); setRincian(null); }} />
+            {hubung && <DialogHubungkanCbd {...hubung} alasan={alasanHubungkanCbd(permKeys)} onClose={() => setHubung(null)}
+                onSelesai={(pesan, tidakPasti) => { setHubung(null); if (tidakPasti) setRingkasSimpan({ tone: "warn", judul: "Hubungan CBD belum pasti tersimpan.", isi: pesan }); setelahTulis(tidakPasti ? { tidakPasti } : { pesan }); }} />}
             <DialogHapus baris={hapus ? byId.get(hapus) ?? null : null} onClose={() => setHapus(null)} kunci={izin.hapus ?? kunciTulis}
                 onSelesai={(p) => { setHapus(null); setDraf((prev) => { const n = { ...prev }; if (hapus) delete n[hapus]; return n; }); setelahTulis(p); }}
                 onTidakPasti={() => setelahTulis({ tidakPasti: true })} />

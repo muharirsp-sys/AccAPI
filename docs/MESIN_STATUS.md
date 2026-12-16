@@ -83,6 +83,7 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 | Status transfer pembayaran | `payments.json` → `status_pembayaran` | "", Belum Transfer, Sudah Transfer, Ajukan Ulang | tersebar | `routers/payments.py`, `routers/finance.py`, `shared.py`; disalin di `lib/payments-ui.ts`, `lib/finance-ui.ts`. Penulis ketiga (10 Des 2026): sinkron lunas Accurate menutup Belum Transfer/Ajukan Ulang yang sudah diajukan tetapi lunas di Accurate → Sudah Transfer (`shared.py` `terapkan_status_faktur`). |
 | Status posting di buku | `payments.json` → `accurate_post_status` | "", posted, failed, skipped, unknown | sebagian | `routers/finance.py`, `shared.py` (`effective_post_status`). Diselaraskan dengan `accurate_write_attempt` hanya oleh peramban. Penutupan lunas Accurate menulis posted + `accurate_post_source` = `lunas_di_accurate`. |
 | Status faktur pembelian (LPB) di Accurate | `payments.json` → `accurate_status` | "", lunas, belum_lunas, draf, tidak_ada | satu | `shared.py` `terapkan_status_faktur` (satu-satunya penulis; dari `POST /payments/lpb/status-accurate` dan pemeriksaan langsung cart/create + cart/submit). lunas = kunci di `payment_lock_reason`; mengikuti Accurate (bisa kembali belum_lunas bila pembayarannya dihapus di Accurate). Layar: `lib/payments-ui.ts` `statusRekaman` → "Lunas di Accurate". |
+| Pasangan CBD → LPB | `payments.json` → LPB `cbd_submission_id` (+ draf, principal, oleh, kapan); tanda `accurate_cbd` dari keterangan faktur | tanpa tanda, bertanda belum terhubung, terhubung | satu | `POST /payments/cbd/hubungkan` satu-satunya penulis; calon & kelompok di `shared.py` (`calon_lpb_cbd`, `kelompok_cbd`). Terhubung = kunci di `payment_lock_reason`. Layar: `statusRekaman` → `cbd_lepas` / `cbd`. |
 | Draf summary promo | `summary_draft.status` | draft, published, withdrawn | sebagian | `summary_library.py`, `summary_store.py`, `summary_review_publish.py`. |
 | Order Web Sales | `order_request.status` | pending, pulled, rejected | sebagian | `websales_store.py`. |
 | Sambungan Web Sales | `summary_kv` "websales_connection" | on/off | tersebar | `routers/orders.py`. |
@@ -140,7 +141,7 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
    Dialog "Transfer & posting" membaca sisa tagihan Faktur Pembelian di Accurate (`posting.ts` `bacaRencana` →
    `lib/finance-ui.ts` `rencanaPelunasan`): tiap faktur = bayar + potongan pengajuan (akun 110507 klaim dan/atau 710005
    pembelian, boleh sekaligus; nilainya diisi per jenis di keranjang) + selisih pembulatan ≤ Rp 1.000 (600136). Ditolak tanpa kiriman: faktur tidak ada / sudah lunas,
-   pemasok campur atau beda dengan tujuan, cabang campur atau tak terbaca (kiriman wajib `branchId` = cabang fakturnya), jenis potongan kosong atau rinciannya tidak berjumlah sama dengan potongan, lebih bayar > Rp 10.000 per faktur atau > sisa fakturnya (di bawah itu = nilai pelunasan mengikuti sisa faktur, kelebihannya dijurnal manual oleh Finance: debit 210101 utang usaha, kredit rekening bank; owner 16 Des), sisa tak terjelaskan > Rp 1.000, CBD/NON_LPB,
+   pemasok campur atau beda dengan tujuan, cabang campur atau tak terbaca (kiriman wajib `branchId` = cabang fakturnya), jenis potongan kosong atau rinciannya tidak berjumlah sama dengan potongan, lebih bayar > Rp 10.000 per faktur atau > sisa fakturnya (di bawah itu = nilai pelunasan mengikuti sisa faktur, kelebihannya dijurnal manual oleh Finance: debit 210101 utang usaha, kredit rekening bank; owner 16 Des), sisa tak terjelaskan > Rp 1.000, NON_LPB, CBD tanpa LPB terhubung (butir 12),
    dan sisa yang berubah sejak dialog dibuka (rencana dibaca ulang sebelum langkah tulis pertama). Server
    (`normalizePurchasePaymentPayload`) hanya menerima diskon ke tiga akun itu, nomor faktur tanpa ganda, dan nilai cek =
    Σ(bayar − diskon) persis sampai 6 desimal (lebih Rp 0,00024 pun ditolak Accurate "Nilai Pembayaran melebihi total pembayaran!", 16 Des); rute posting membaca SENDIRI sisa tagihan Accurate sebelum klaim (`periksaTerhadapSisa`: faktur ada, pemasok
@@ -149,6 +150,19 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
    (`POST /payments/finance/rinci-potongan`; total, nilai bayar, SPPD tetap) selama belum posted/unknown dan belum Ajukan Ulang.
    "Catat hasil posting" tidak pernah mengirim: hanya mencatat percobaan terposting milik pengajuan yang sama. Uji:
    `lib/finance-ui.test.ts`, `lib/accurate-write-attempt.test.ts`, `python_backend/test_pelunasan_otomatis.py`, `tests/fiori-finance.spec.ts`.
+12. **CBD (bayar di muka) dihubungkan ke LPB yang datang kemudian (owner 16 Des 2026).** Finance (`finance.update`) atau admin pengelola
+   SPPD (`payments.update`) memilih LPB milik satu pengajuan CBD: satu CBD → satu atau beberapa LPB, satu LPB hanya satu CBD, satu pemasok.
+   LPB terhubung terkunci di Pembayaran dan tidak tampil sendiri di Finance. LPB yang keterangan fakturnya di Accurate memuat "CBD …"
+   ditolak cart/create dan cart/submit (409 `LPB_BERTANDA_CBD`, dibaca langsung) sampai dihubungkan. Yang terlanjur diajukan sebelum ditandai juga tidak bisa dibayar:
+   layar Finance dan rute posting (`periksaTerhadapSisa`, keterangan dibaca langsung) menolaknya kecuali dari pengajuan CBD; jalannya
+   dikembalikan ke Pembayaran lalu dihubungkan. Alur CBD: diajukan → "Tandai sudah
+   ditransfer" (tanggal + bukti, `accurate_post_status` = skipped) → hubungkan → Transfer & posting. Posting memakai jalur butir 11 dengan
+   semua penjaganya; `lib/finance-ui.ts` `bagiCbd` membagi transfer ke sisa LPB: LPB = transfer + potongan, kurang ≤ Rp 1.000 untuk
+   seluruh CBD (600136), lebih hanya pembulatan rupiah (< Rp 1 per LPB; sengaja tidak ikut Rp 10.000 butir 11), selain itu DITAHAN (tidak ada pelunasan sebagian). Finance boleh mengisi total potongan CBD
+   (klaim/pembelian). Tanggal di Accurate = LPB terakhir bila lebih baru dari transfer; tanggal transfer di keterangan ("CBD TGL …").
+   CBD yang sudah ditransfer atau masih terhubung tidak bisa "Ajukan Ulang" (409); hubungan terkunci bila posted/unknown. Dilunasi manual
+   di Accurate: sinkron menutup CBD-nya bila semua LPB terhubung lunas dan nilainya sudah menutup transfer. Uji:
+   `python_backend/test_cbd_hubung_lpb.py`, `lib/finance-ui.test.ts`, `tests/fiori-finance.spec.ts`, `tests/fiori-pembayaran.spec.ts`.
 
 Belum terbukti dengan dijalankan (tidak ada Postgres lokal, tidak diuji di peramban): gerbang server butir 1, 3, 4, 5
 dan layar butir 4, 7 dibuktikan lewat baca kode, tsc, dan tes fungsi pure (`lib/mesin-status.test.ts`); butir 2

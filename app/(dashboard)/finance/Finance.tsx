@@ -22,22 +22,23 @@ import {
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { fuzzyMatch } from "@/lib/fuzzySearch";
 import {
-    AKUN_PEMBULATAN, AKUN_POTONGAN, LABEL_POSTING, alasanFaktur, alasanTidakAda, catatanPosting, izinFinance, jurnalLebihBayar, kodeTampil, kunciBaris, lepasKunciLokal, rpPersis, ruteBankPanin, saringCatatan, statusPosting,
+    AKUN_PEMBULATAN, AKUN_POTONGAN, LABEL_POSTING, alasanBertandaCbd, alasanCbd, alasanFaktur, alasanTidakAda, alasanUlangCbd, catatanPosting, izinFinance, jurnalLebihBayar, kodeTampil, kunciBaris, lepasKunciLokal, rpPersis, ruteBankPanin, saringCatatan, statusPosting, tanggalCbd,
     statusTransfer, tandaSelesai, type AttemptFinance, type Rencana, type StatusPosting,
 } from "@/lib/finance-ui";
-import { angka } from "@/lib/payments-ui";
+import { alasanHubungkanCbd, angka } from "@/lib/payments-ui";
 import { rupiah, tgl } from "@/lib/promo-ui";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { KOSONG } from "@/lib/tampil";
 import { useHariBeku } from "../form-kontrol/lapangan";
+import { DialogHubungkanCbd } from "../payments/HubungkanCbd";
 import {
-    SeparuhJalan, TidakPasti, bacaRencana, bacaSesi, muatFinance, muatMaster, postingPurchasePayment, recordKey, selesaikanTidakPasti, simpanPembagianPotongan, simpanTujuan, ubahStatusTransfer, urlBerkas,
+    SeparuhJalan, TidakPasti, bacaRencana, bacaSesi, muatFinance, muatMaster, postingPurchasePayment, recordKey, selesaikanTidakPasti, simpanPembagianPotongan, simpanTujuan, tandaiCbdDitransfer, ubahStatusTransfer, urlBerkas,
     type DataFinance, type FinanceMapping, type FinanceRecord, type MasterAccurate, type SesiAccurate,
 } from "./posting";
 
 type Saring = "semua" | "belum" | "tidak_pasti" | "terposting";
 type Hasil = { tone: Exclude<Tone, "neu">; judul: string; isi?: string };
-type Dialog = { jenis: "pp" | "selesai" | "belum" | "ulang"; key: string; /** Date.now() saat dibuka (umur attempt). */ pada: number } | null;
+type Dialog = { jenis: "pp" | "selesai" | "belum" | "ulang" | "ditransfer" | "cbd"; key: string; /** Date.now() saat dibuka (umur attempt). */ pada: number } | null;
 type Baris = { r: FinanceRecord; key: string; attempt: AttemptFinance | null; posting: StatusPosting };
 
 const KOSONG_MAP: FinanceMapping = {};
@@ -151,9 +152,11 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
         if (k) return k;
         if (!sesi) return data?.sesiGalat || "Sesi Accurate tidak terbaca; muat ulang.";
         if (!sesi.tersambung) return "Login dan buka database Accurate dulu.";
-        const faktur = alasanFaktur(b.r.detail_invoices);
+        const bukanLpb = b.posting.catatanTertinggal ? undefined : alasanCbd(b.r.tipe_pengajuan, b.r.lpb_terhubung);
+        if (bukanLpb && b.r.tipe_pengajuan === "CBD") return bukanLpb;
+        const faktur = alasanFaktur(b.r.detail_invoices) ?? bukanLpb
+            ?? (b.posting.catatanTertinggal || b.r.tipe_pengajuan === "CBD" ? undefined : b.r.detail_invoices.map((d) => alasanBertandaCbd(d.invoiceNo, d.cbd)).find(Boolean));
         if (faktur) return faktur;
-        if (b.r.tipe_pengajuan !== "LPB" && !b.posting.catatanTertinggal) return `${b.r.tipe_pengajuan} tidak punya Faktur Pembelian di Accurate; pelunasannya dicatat manual di Accurate.`;
         if (!(Number(b.r.total_nilai) > 0)) return "Nilai dibayar 0; tidak ada yang bisa diposting.";
         const t = tujuanDari(b);
         if (!t.vendorNo || !t.bankNo) return "Pilih pemasok dan rekening bank Accurate dulu.";
@@ -221,6 +224,26 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
         }
     }
 
+    /** CBD ditransfer sebelum LPB-nya datang: tanggal + bukti dicatat sekarang, postingnya menyusul (owner 16 Des 2026). */
+    async function jalankanDitransfer() {
+        const b = dialogBaris;
+        if (!b || !data) throw new Error("Pengajuan tidak ada lagi di daftar; muat ulang.");
+        try {
+            await tandaiCbdDitransfer(b.r, data.date, tanggalTransfer(b), bukti[b.key] ?? null);
+        } catch (e) {
+            if (!(e instanceof TidakPasti)) throw e;
+            setDialog(null);
+            setHasil({ tone: "warn", judul: "Hasil catat transfer belum pasti.", isi: `${e.message} Data dimuat ulang; periksa statusnya sebelum mengulang.` });
+            muatUlang();
+            return;
+        }
+        setDialog(null);
+        setBukti((s) => tanpa(s, b.key));
+        setDrafTanggal((s) => tanpa(s, b.key));
+        setHasil({ tone: "pos", judul: `CBD ${b.r.principle} ditandai sudah ditransfer ${tgl(tanggalTransfer(b))}.`, isi: "Setelah LPB-nya datang, hubungkan lalu posting." });
+        muatUlang();
+    }
+
     async function jalankanStatus(status: "Belum Transfer" | "Ajukan Ulang") {
         const b = dialogBaris;
         if (!b || !data) throw new Error("Pengajuan tidak ada lagi di daftar; muat ulang.");
@@ -273,7 +296,7 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
             if (e instanceof TidakPasti) muatUlang();
             throw e;
         }
-        setHasil({ tone: "pos", judul: `Pembagian potongan ${b.r.principle} tersimpan.`, isi: "Total potongan, nilai bayar, dan nomor SPPD tidak berubah." });
+        setHasil({ tone: "pos", judul: `Pembagian potongan ${b.r.principle} tersimpan.`, isi: b.r.tipe_pengajuan === "CBD" ? "Nilai bayar dan nomor SPPD tidak berubah." : "Total potongan, nilai bayar, dan nomor SPPD tidak berubah." });
         muatUlang();
     }
 
@@ -320,7 +343,7 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
                                     <ListItem current={pilihKey === b.key} onClick={() => pilih(b.key)}
                                         doc={b.r.draft_label} amount={<span className="fi-tnum">{rupiah(b.r.total_nilai)}</span>}
                                         title={`${b.r.principle} · ${b.r.tipe_pengajuan} · ${b.r.sppd_no || "tanpa SPPD"} · ${b.r.detail_invoices?.length ?? 0} faktur`}
-                                        meta={`${statusTransfer(b.r.status_pembayaran, b.r.transfer_date).label}${t.vendorNo && t.bankNo ? "" : " · tujuan belum dipetakan"}${drafBaris(b) ? " · draf" : ""}`}
+                                        meta={`${statusTransfer(b.r.status_pembayaran, b.r.transfer_date).label}${t.vendorNo && t.bankNo ? "" : " · tujuan belum dipetakan"}${b.r.tipe_pengajuan === "CBD" && !b.r.lpb_terhubung ? " · menunggu LPB" : ""}${drafBaris(b) ? " · draf" : ""}`}
                                         badge={<StatusBadge tone={pt.tone} busy={b.posting.kode === "sedang"}>{pt.label}{b.posting.nomor ? ` ${b.posting.nomor}` : ""}</StatusBadge>} />
                                 </li>
                             );
@@ -335,6 +358,7 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
         <EmptyState title="Pilih pengajuan di daftar" message="Ringkasan, tujuan di Accurate, transfer, dan posting tampil di sini." />
     ) : (
         <Detail key={terpilih.key} b={terpilih} data={data} kunci={kunciBarisIni(terpilih)} alasanPosting={alasanPosting(terpilih)} kunciLokal={terkunci(terpilih)}
+            alasanHubungkan={alasanHubungkanCbd(permKeys) ?? (terpilih.posting.kode === "belum" || terpilih.posting.kode === "gagal" ? undefined : kunciBarisIni(terpilih).posting)}
             tujuan={tujuanDari(terpilih)} tujuanBerubah={tujuanBerubah(terpilih)} tanggalTransfer={tanggalTransfer(terpilih)} bukti={bukti[terpilih.key] ?? null}
             master={master} masterAktif={masterAktif} izin={izin} menyimpan={menyimpan === terpilih.key} galatTujuan={galatTujuan?.key === terpilih.key ? galatTujuan.pesan : undefined}
             onTujuan={(t) => setDrafTujuan((s) => ({ ...s, [terpilih.key]: { ...tujuanDari(terpilih), ...t } }))}
@@ -378,6 +402,20 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
                     <Button variant="tertiary" onClick={() => { setTanggal(tawar); setTawar(null); }}>Pindah ke hari ini</Button>
                 </MessageStrip>
             )}
+            {data && data.cbdTerbuka.some((x) => x.date !== data.date) && (
+                <MessageStrip tone="info" title={`${data.cbdTerbuka.filter((x) => x.date !== data.date).length} CBD di tanggal bayar lain belum diposting.`}>
+                    {data.cbdTerbuka.filter((x) => x.date !== data.date).slice(0, 5).map((x) => (
+                        <Button key={`${x.submission_id}|${x.principle}`} variant="tertiary" onClick={() => { setTanggal(x.date); setPilihKey(null); }}>
+                            {`${x.principle} · ${tgl(x.date)} · ${rupiah(x.total)} · ${x.lpb ? `${x.lpb} LPB terhubung` : "belum ada LPB"}`}
+                        </Button>
+                    ))}
+                </MessageStrip>
+            )}
+            {data && data.lpbLepas.length > 0 && (
+                <MessageStrip tone="warn" title={`${data.lpbLepas.length} LPB bertanda CBD belum dihubungkan (${rupiah(data.lpbLepas.reduce((t, x) => t + x.nilai, 0))}).`}>
+                    {data.lpbLepas.slice(0, 5).map((x) => `${x.no_lpb} ${x.principle} (${x.cbd}${x.diajukan ? ", terlanjur diajukan" : ""})`).join(", ")}{data.lpbLepas.length > 5 ? `, dan ${data.lpbLepas.length - 5} lainnya` : ""}. Buka pengajuan CBD-nya lalu tekan Hubungkan LPB{data.lpbLepas.some((x) => x.diajukan) ? "; yang terlanjur diajukan dikembalikan ke Pembayaran dulu" : ""}.
+                </MessageStrip>
+            )}
             {load.status === "galat" && data && <MessageStrip tone="neg" title="Gagal memuat ulang pengajuan.">{load.error} Yang tampil hasil sebelumnya; aksi tulis dikunci. <Button variant="tertiary" onClick={muatUlang}>Coba lagi</Button></MessageStrip>}
             {data?.attemptsGalat && <MessageStrip tone="warn" title="Status posting dari server tidak terbaca.">{data.attemptsGalat} Posting dan penyelesaian dikunci sampai statusnya terbaca. <Button variant="tertiary" onClick={muatUlang}>Muat ulang</Button></MessageStrip>}
 
@@ -398,10 +436,21 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
                     <DialogPosting open={dialog?.jenis === "pp"} onClose={() => setDialog(null)} b={dialogBaris} dbDimuat={sesi?.id ?? ""}
                         tujuan={tujuanDari(dialogBaris)} tanggalTransfer={tanggalTransfer(dialogBaris)} bukti={bukti[dialogBaris.key] ?? null}
                         blokir={alasanPosting(dialogBaris)} onConfirm={jalankanPosting} />
+                    {dialog?.jenis === "cbd" && <DialogHubungkanCbd submissionId={dialogBaris.r.submission_id} principle={dialogBaris.r.principle} alasan={alasanHubungkanCbd(permKeys)} onClose={() => setDialog(null)}
+                        onSelesai={(pesan, tidakPasti) => { setDialog(null); setHasil(tidakPasti ? { tone: "warn", judul: "Hubungan CBD belum pasti tersimpan.", isi: pesan } : { tone: "pos", judul: pesan }); muatUlang(); }} />}
+                    <ConfirmDialog open={dialog?.jenis === "ditransfer"} onClose={() => setDialog(null)} tag="Status transfer" title={`Tandai CBD ${dialogBaris.r.principle} sudah ditransfer?`}
+                        confirmLabel="Tandai sudah ditransfer" onConfirm={jalankanDitransfer}
+                        confirmDisabled={kunciBarisIni(dialogBaris).status ?? izin.bukti ?? (!tanggalTransfer(dialogBaris) ? "Isi tanggal transfer." : !dialogBaris.r.transfer_proof?.proof_id && !bukti[dialogBaris.key] ? "Unggah bukti transfer." : undefined)}
+                        facts={[
+                            ["Pengajuan", `${dialogBaris.r.draft_label} · ${rupiah(dialogBaris.r.total_nilai)}`],
+                            ["Tanggal transfer", tanggalTransfer(dialogBaris) ? tanggalPanjang(tanggalTransfer(dialogBaris)) : KOSONG],
+                            ["Bukti", dialogBaris.r.transfer_proof?.original_filename || bukti[dialogBaris.key]?.name || KOSONG],
+                            ["Accurate", "Tidak ada yang dikirim. Diposting setelah LPB-nya datang dan dihubungkan."],
+                        ]} />
                     <ConfirmDialog open={dialog?.jenis === "belum" || dialog?.jenis === "ulang"} onClose={() => setDialog(null)} tag="Status transfer"
                         title={dialog?.jenis === "ulang" ? `Kembalikan ${dialogBaris.r.draft_label} ke Pembayaran?` : `Tandai ${dialogBaris.r.draft_label} belum transfer?`}
                         confirmLabel={dialog?.jenis === "ulang" ? "Kembalikan ke Pembayaran" : "Tandai belum transfer"}
-                        confirmDisabled={kunciBarisIni(dialogBaris).status}
+                        confirmDisabled={kunciBarisIni(dialogBaris).status ?? (dialog?.jenis === "ulang" ? alasanUlangCbd(dialogBaris.r) : undefined)}
                         facts={[
                             ["Pengajuan", `${dialogBaris.r.draft_label} · ${dialogBaris.r.principle} · ${rupiah(dialogBaris.r.total_nilai)}`],
                             ["Status sekarang", statusTransfer(dialogBaris.r.status_pembayaran, dialogBaris.r.transfer_date).label],
@@ -421,34 +470,40 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
 }
 
 type DetailProps = {
-    b: Baris; data: DataFinance; kunci: ReturnType<typeof kunciBaris>; alasanPosting?: string; kunciLokal: boolean;
+    b: Baris; data: DataFinance; kunci: ReturnType<typeof kunciBaris>; alasanPosting?: string; alasanHubungkan?: string; kunciLokal: boolean;
     tujuan: FinanceMapping; tujuanBerubah: boolean; tanggalTransfer: string; bukti: File | null;
     master: Load<MasterAccurate>; masterAktif: boolean; izin: ReturnType<typeof izinFinance>; menyimpan: boolean; galatTujuan?: string;
     onTujuan: (t: FinanceMapping) => void; onTanggal: (v: string) => void; onBukti: (f: File | null) => void;
-    onSimpanTujuan: () => Promise<void>; onPembagian: (p: Pembagian) => Promise<void>; onMuatMaster: () => void; onDialog: (jenis: "pp" | "selesai" | "belum" | "ulang") => void;
+    onSimpanTujuan: () => Promise<void>; onPembagian: (p: Pembagian) => Promise<void>; onMuatMaster: () => void; onDialog: (jenis: NonNullable<Dialog>["jenis"]) => void;
 };
 
 type Pembagian = { klaim: number; pembelian: number };
 const sen = (x: number) => Math.round(x * 100) / 100;
 const teksAngka = (x: number) => sen(x).toLocaleString("id-ID", { maximumFractionDigits: 2 });
 
-/** Bagi total potongan pengajuan ke klaim / potongan pembelian: mengisi satu kolom menghitung kolom lainnya, jadi totalnya selalu tetap. */
+/** Bagi total potongan pengajuan ke klaim / potongan pembelian: mengisi satu kolom menghitung kolom lainnya, jadi totalnya selalu tetap.
+ *  CBD: uangnya sudah keluar sebelum LPB datang, jadi totalnya bebas diisi; posting tetap menuntut LPB = transfer + potongan (bagiCbd). */
 function DialogPembagian({ r, kini, open, onClose, onSimpan }: { r: FinanceRecord; kini: Pembagian; open: boolean; onClose: () => void; onSimpan: (p: Pembagian) => Promise<void> }) {
     const total = sen(Number(r.total_potongan || 0));
+    const cbd = r.tipe_pengajuan === "CBD";
+    const tagihan = r.lpb_terhubung ? r.detail_invoices.reduce((t, d) => t + Number(d.paymentAmount || 0), 0) : 0;
     const [isi, setIsi] = useState({ klaim: teksAngka(kini.klaim), pembelian: teksAngka(kini.pembelian) });
     const ubah = (k: keyof Pembagian, teks: string) => {
         const n = angka(teks);
         const lain = k === "klaim" ? "pembelian" : "klaim";
-        setIsi((s) => ({ ...s, [k]: teks, ...(n >= 0 && n <= total ? { [lain]: teksAngka(total - n) } : {}) }));
+        setIsi((s) => ({ ...s, [k]: teks, ...(!cbd && n >= 0 && n <= total ? { [lain]: teksAngka(total - n) } : {}) }));
     };
     const baru = { klaim: sen(angka(isi.klaim)), pembelian: sen(angka(isi.pembelian)) };
     const galat = !(baru.klaim >= 0 && baru.pembelian >= 0) ? "Isi kedua potongan dengan angka rupiah, tidak boleh minus."
-        : Math.abs(baru.klaim + baru.pembelian - total) > 0.005 ? `Jumlah keduanya harus ${rupiah(total)}.`
+        : !cbd && Math.abs(baru.klaim + baru.pembelian - total) > 0.005 ? `Jumlah keduanya harus ${rupiah(total)}.`
         : baru.klaim === sen(kini.klaim) && baru.pembelian === sen(kini.pembelian) ? "Belum ada perubahan pembagian." : undefined;
     return (
-        <ConfirmDialog open={open} onClose={onClose} tag="Potongan" title={`Ubah pembagian potongan ${r.principle}?`} confirmLabel="Simpan pembagian" confirmDisabled={galat}
+        <ConfirmDialog open={open} onClose={onClose} tag="Potongan" title={cbd ? `Ubah potongan CBD ${r.principle}?` : `Ubah pembagian potongan ${r.principle}?`} confirmLabel={cbd ? "Simpan potongan" : "Simpan pembagian"} confirmDisabled={galat}
             facts={[
-                ["Total potongan", `${rupiah(total)} (tetap)`],
+                ...(cbd ? [
+                    ...(tagihan ? [["LPB terhubung", rupiah(tagihan)] as [string, ReactNode], ["Selisih yang perlu dijelaskan", rupiah(Math.max(0, sen(tagihan - r.total_nilai)))] as [string, ReactNode]] : []),
+                    ["Total potongan", `${rupiah(total)} → ${rupiah(sen((baru.klaim || 0) + (baru.pembelian || 0)))}`] as [string, ReactNode],
+                ] : [["Total potongan", `${rupiah(total)} (tetap)`] as [string, ReactNode]]),
                 ["Nilai bayar dan SPPD", `${rupiah(r.total_nilai)} · ${r.sppd_no || "tanpa SPPD"} (tetap)`],
                 ["Accurate", "Tidak ada yang dikirim; pembagian ini dipakai saat Transfer & posting."],
             ]}
@@ -478,7 +533,8 @@ function Detail(p: DetailProps) {
     const [konfirmTujuan, setKonfirmTujuan] = useState(false);
     const [bagi, setBagi] = useState(false);
     const bagian = (k: keyof Pembagian) => (r.detail_invoices || []).reduce((t, d) => t + Number(d.potonganRinci?.[k] || 0), 0);
-    const pembagian: Pembagian = { klaim: bagian("klaim"), pembelian: bagian("pembelian") };
+    const cbd = r.tipe_pengajuan === "CBD";
+    const pembagian: Pembagian = cbd ? { klaim: r.potongan_rinci?.klaim ?? 0, pembelian: r.potongan_rinci?.pembelian ?? 0 } : { klaim: bagian("klaim"), pembelian: bagian("pembelian") };
     // Catatan tertinggal = Accurate sudah terposting walau ledger belum: pembagian tidak boleh berubah lagi.
     const alasanBagi = kode === "terposting" ? "Sudah terposting di Accurate; pembagian potongan tidak diubah lagi." : kunci.posting;
     const lama = r.mapping ?? KOSONG_MAP;
@@ -499,7 +555,9 @@ function Detail(p: DetailProps) {
         );
     };
 
+    const alasanUlang = kunci.status ?? alasanUlangCbd(r);
     const alasanLain = [
+        !kunci.status && alasanUlang && `Kembalikan ke Pembayaran: ${alasanUlang}`,
         kunci.status && `Kembalikan / tandai belum transfer: ${kunci.status}`,
         !kunci.status && sudahBelum && "Tandai belum transfer: status sudah Belum transfer.",
         kode === "tidak_pasti" && kunci.selesaikan && `Selesaikan: ${kunci.selesaikan}`,
@@ -585,17 +643,29 @@ function Detail(p: DetailProps) {
                         ["Dibayar", <b key="d" className="fi-tnum">{rupiah(r.total_nilai)}</b>],
                         ...(r.keterangan ? [["Keterangan", r.keterangan] as [string, ReactNode]] : []),
                     ]} />
-                    {r.tipe_pengajuan === "LPB" && sen(Number(r.total_potongan)) > 0 && (
+                    {((r.tipe_pengajuan === "LPB" && sen(Number(r.total_potongan)) > 0) || (cbd && Boolean(r.lpb_terhubung))) && (
                         <div className="fi-btnrow">
-                            <Button variant="tertiary" disabled={Boolean(alasanBagi)} disabledReason={alasanBagi} onClick={() => setBagi(true)}>Ubah pembagian potongan…</Button>
+                            <Button variant="tertiary" disabled={Boolean(alasanBagi)} disabledReason={alasanBagi} onClick={() => setBagi(true)}>{cbd ? "Ubah potongan CBD…" : "Ubah pembagian potongan…"}</Button>
                             {bagi && <DialogPembagian r={r} kini={pembagian} open onClose={() => setBagi(false)} onSimpan={p.onPembagian} />}
                         </div>
                     )}
                 </div>
             </Section>
 
-            <Section title="Tagihan" subtitle={`${r.detail_invoices?.length ?? 0} faktur`}>
+            <Section title={r.lpb_terhubung ? "LPB terhubung" : "Tagihan"} subtitle={`${r.detail_invoices?.length ?? 0} faktur`}>
                 <div className="fi-sect-in">
+                    {cbd && (
+                        <>
+                            {r.lpb_terhubung ? <KeyValues items={[
+                                ["Invoice performa", (r.performa ?? []).map((x) => x.nomor).join(", ") || KOSONG],
+                                ["Total tagihan LPB", <b key="l" className="fi-tnum">{rupiah(r.detail_invoices.reduce((t, d) => t + Number(d.paymentAmount || 0), 0))}</b>],
+                            ]} /> : <MessageStrip tone="info" title="CBD ini belum dihubungkan ke LPB.">Yang tampil invoice performanya. Setelah barang datang dan LPB-nya dibuat di Accurate, hubungkan di sini.</MessageStrip>}
+                            <div className="fi-btnrow">
+                                <Button variant="tertiary" disabled={Boolean(p.alasanHubungkan)} disabledReason={p.alasanHubungkan} onClick={() => p.onDialog("cbd")}>{r.lpb_terhubung ? "Ubah LPB terhubung…" : "Hubungkan LPB…"}</Button>
+                            </div>
+                            {p.alasanHubungkan && <p className="fi-small fi-why">{p.alasanHubungkan}</p>}
+                        </>
+                    )}
                     {alasanFaktur(r.detail_invoices) && <MessageStrip tone="warn" title={alasanFaktur(r.detail_invoices)!} />}
                     <ul className="fi-list" style={{ display: "block" }} aria-label="Faktur dibayar">
                         {(r.detail_invoices || []).map((d, i) => (
@@ -634,6 +704,11 @@ function Detail(p: DetailProps) {
                                 onChange={(e) => p.onBukti(e.target.files?.[0] ?? null)} />}
                         </FormField>
                     )}
+                    {cbd && sudahBelum && (
+                        <div className="fi-btnrow">
+                            <Button disabled={Boolean(kunci.status ?? p.izin.bukti)} disabledReason={kunci.status ?? p.izin.bukti} onClick={() => p.onDialog("ditransfer")}>Tandai sudah ditransfer…</Button>
+                        </div>
+                    )}
                 </div>
             </Section>
 
@@ -660,7 +735,7 @@ function Detail(p: DetailProps) {
             <FooterToolbar message={p.alasanPosting ? <span className="fi-why">{p.alasanPosting}</span> : p.tujuanBerubah ? "Tujuan belum disimpan; ikut tersimpan saat posting." : undefined}>
                 <Button variant="tertiary" icon={<Undo2 className="fi-icon" aria-hidden />} disabled={Boolean(kunci.status) || sudahBelum}
                     disabledReason={kunci.status ?? "Status sudah Belum transfer"} onClick={() => p.onDialog("belum")}>Tandai belum transfer</Button>
-                <Button icon={<RotateCcw className="fi-icon" aria-hidden />} disabled={Boolean(kunci.status)} disabledReason={kunci.status} onClick={() => p.onDialog("ulang")}>Kembalikan ke Pembayaran</Button>
+                <Button icon={<RotateCcw className="fi-icon" aria-hidden />} disabled={Boolean(alasanUlang)} disabledReason={alasanUlang} onClick={() => p.onDialog("ulang")}>Kembalikan ke Pembayaran</Button>
                 {kode === "tidak_pasti" && (
                     <Button icon={<ShieldCheck className="fi-icon" aria-hidden />} disabled={Boolean(kunci.selesaikan)} disabledReason={kunci.selesaikan} onClick={() => p.onDialog("selesai")}>Selesaikan…</Button>
                 )}
@@ -683,7 +758,7 @@ function DialogPosting(p: {
     const faktur = (r.detail_invoices || []).map((d) => d.invoiceNo);
     const catatHasil = p.b.posting.catatanTertinggal;
     // Tahap 3: rencana pelunasan dari sisa tagihan Accurate SEKARANG — inilah yang dikirim (dibaca ulang & dibandingkan saat kirim).
-    const [rencana] = useLoad(useCallback(async (): Promise<Load<Rencana>> => {
+    const [rencana] = useLoad(useCallback(async (): Promise<Load<Rencana & { lpbTerakhir?: string }>> => {
         if (!p.open || catatHasil) return { status: "memuat" };
         try {
             return { status: "siap", data: await bacaRencana(r) };
@@ -735,6 +810,8 @@ function DialogPosting(p: {
                 ...(ok && Math.abs(ok.chequeAmount - Number(r.total_nilai)) >= 0.005
                     ? [["Dicatat di Accurate", `${rpPersis(ok.chequeAmount)} · mengikuti sisa faktur`] as [string, ReactNode]] : []),
                 ["Tanggal transfer", p.tanggalTransfer ? tanggalPanjang(p.tanggalTransfer) : KOSONG],
+                ...(ok && ok.lpbTerakhir && tanggalCbd(p.tanggalTransfer, ok.lpbTerakhir) !== p.tanggalTransfer
+                    ? [["Tanggal di Accurate", `${tanggalPanjang(ok.lpbTerakhir)} · mengikuti LPB terakhir; tanggal transfer ditulis di keterangan`] as [string, ReactNode]] : []),
                 ["Bukti", r.transfer_proof?.proof_id ? `${r.transfer_proof.original_filename || r.transfer_proof.stored_filename} (tersimpan)` : p.bukti?.name || KOSONG],
             ]}>
             {catatHasil

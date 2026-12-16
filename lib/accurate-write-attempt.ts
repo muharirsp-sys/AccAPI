@@ -15,7 +15,7 @@ import { and, desc, eq, getTableColumns, inArray, lt, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { accurateWriteAttempt, accurateWriteAttemptReopen, user } from "@/db/schema";
 import { classifyBulkSaveResponse } from "@/lib/apiFetcher";
-import { AKUN_DISKON_SAH, AKUN_PEMBULATAN, BATAS_PEMBULATAN, nilaiCek } from "@/lib/finance-ui";
+import { AKUN_DISKON_SAH, AKUN_PEMBULATAN, BATAS_PEMBULATAN, alasanBertandaCbd, nilaiCek } from "@/lib/finance-ui";
 
 export const PURCHASE_PAYMENT_OPERATION = "purchase-payment/bulk-save";
 
@@ -116,8 +116,9 @@ export function normalizePurchasePaymentPayload(payload: unknown): { item: Purch
  * tiap faktur ada, milik pemasok dan cabang kiriman, paymentAmount (yang dilunasi) ≤ sisa, dan selisih pembulatan ≤ BATAS_PEMBULATAN.
  * undefined = sah. ponytail: potongan 110507/710005 dibatasi peramban (rencana = potongan pengajuan) dan oleh paymentAmount ≤ sisa;
  * pencocokan dengan potongan pengajuan di server menunggu jalur Next → FastAPI untuk data pengajuan.
+ * Owner 16 Des 2026: faktur bertanda CBD di Accurate hanya dilunasi pengajuan CBD (`clientRef` = recordKey berakhiran "|CBD").
  */
-export function periksaTerhadapSisa(item: PurchasePaymentItem, faktur: Array<{ number: string; sisa: number; vendorNo: string; branchId: number }>): string | undefined {
+export function periksaTerhadapSisa(item: PurchasePaymentItem, faktur: Array<{ number: string; sisa: number; vendorNo: string; branchId: number; cbd?: string }>, clientRef = ""): string | undefined {
     const peta = new Map(faktur.map((f) => [f.number.trim().toUpperCase(), f]));
     for (const d of item.detailInvoice) {
         const no = d.invoiceNo.trim();
@@ -126,6 +127,8 @@ export function periksaTerhadapSisa(item: PurchasePaymentItem, faktur: Array<{ n
         if (f.vendorNo !== item.vendorNo) return `Faktur ${no} milik pemasok ${f.vendorNo || "(tak terbaca)"}, bukan ${item.vendorNo}`;
         if (f.branchId !== item.branchId) return `Faktur ${no} milik cabang ID ${f.branchId || "(tak terbaca)"}, bukan ${item.branchId}`;
         if (!(f.sisa > 0.5)) return `Faktur ${no} sudah lunas di Accurate`;
+        const bertanda = clientRef.endsWith("|CBD") ? undefined : alasanBertandaCbd(no, f.cbd);
+        if (bertanda) return bertanda.replace(/\.$/, "");
         if (d.paymentAmount > f.sisa + 0.01) return `Pelunasan ${no} (${d.paymentAmount}) melebihi sisa tagihan di Accurate (${f.sisa})`;
         const bulat = (d.detailDiscount ?? []).filter((x) => x.accountNo === AKUN_PEMBULATAN.no).reduce((a, x) => a + x.amount, 0);
         if (bulat > BATAS_PEMBULATAN) return `Selisih pembulatan ${no} melebihi Rp ${BATAS_PEMBULATAN.toLocaleString("id-ID")}`;

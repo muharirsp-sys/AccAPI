@@ -27,7 +27,7 @@ function enkripsi(value: string) {
  * `attempt` = percobaan terbaru subjek (state) untuk latestAttemptsBySubject. Kiriman bulk-save tetap dihitung `jaringan` dan dilarang.
  */
 async function kirim(keys: string[], dbId: string, body: Record<string, unknown>,
-    opsi: { reopened?: boolean; sisa?: Record<string, number>; bacaGagal?: boolean; attempt?: string } = {}) {
+    opsi: { reopened?: boolean; sisa?: Record<string, number>; bacaGagal?: boolean; attempt?: string; keterangan?: string } = {}) {
     const saved = [
         [auth.api, "getSession", Object.getOwnPropertyDescriptor(auth.api, "getSession")],
         [db, "select", Object.getOwnPropertyDescriptor(db, "select")],
@@ -60,7 +60,7 @@ async function kirim(keys: string[], dbId: string, body: Record<string, unknown>
             baca += 1;
             if (opsi.bacaGagal) return new Response("galat", { status: 500 });
             const sisa = opsi.sisa ?? { "LPB-A/0918": 1000 };
-            const d = Object.entries(sisa).map(([number, primeOwing]) => ({ number, primeOwing, vendor: { vendorNo: "V-0012" }, branch: { id: 850, name: "CABANG A" } }));
+            const d = Object.entries(sisa).map(([number, primeOwing]) => ({ number, primeOwing, vendor: { vendorNo: "V-0012" }, branch: { id: 850, name: "CABANG A" }, description: opsi.keterangan }));
             return new Response(JSON.stringify({ s: true, d }), { status: 200, headers: { "content-type": "application/json" } });
         }
         jaringan += 1;
@@ -151,6 +151,15 @@ test("Tahap 3 (tinjauan): sisa tagihan dibaca SERVER sebelum klaim — melebihi 
     assert.equal(posted.jaringan, 0);
     const gagalLama = await kirim(ALUR, "1001", { ...BODY, expectedDatabaseId: "1001" }, { sisa: { "LPB-A/0918": 0 }, attempt: "rejected" });
     assert.deepEqual([gagalLama.status, gagalLama.klaim], [400, 0], "attempt gagal tidak menahan: sudah lunas = tolak");
+});
+
+test("owner 16 Des 2026: LPB bertanda CBD di Accurate diposting sebagai tagihan biasa -> 400 claimed:false tanpa klaim; lewat pengajuan CBD lolos ke klaim", async () => {
+    const keterangan = "DO-1 (CBD TGL 4/12/26)";
+    const biasa = await kirim(ALUR, "1001", { ...BODY, expectedDatabaseId: "1001" }, { keterangan });
+    assert.deepEqual([biasa.status, biasa.body.claimed, biasa.body.code, biasa.klaim, biasa.jaringan], [400, false, "sisa_tidak_cocok", 0, 0]);
+    assert.match(String(biasa.body.error), /bertanda CBD TGL 4\/12\/26 di Accurate, jadi sudah dibayar di muka/);
+    const cbd = await kirim(ALUR, "1001", { ...BODY, clientRef: "DRAFT-0418|-|PRINCIPLE A|CBD", expectedDatabaseId: "1001" }, { keterangan });
+    assert.deepEqual([cbd.klaim, cbd.jaringan], [1, 0], "pengajuan CBD tidak sampai ke klaim");
 });
 
 test("A-1: tanpa expectedDatabaseId (klien lama / kiriman buatan) -> 400 claimed:false, tanpa klaim", async () => {
