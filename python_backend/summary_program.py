@@ -437,7 +437,7 @@ def _batas_strata(d):
 STATUS = (r"(?:(?:list|daftar|excel|file\s+excel|lampiran\s+(?:daftar|list|toko|outlet))\b[^();,.]{0,40}?\s(?:tidak|belum)\s+(?:tersedia|diunggah|dilampirkan|disertakan)"
           r"(?:\s+(?:pada|di|dalam|ke)\s+(?:file|surat|berkas|lampiran|sistem)(?:\s+surat)?)?)")
 # penjelasan pembaca tentang cara mengisi Form, bukan syarat surat: kode bonus/banded dikeluarkan (L01), kolom strata digabung
-PENJELASAN = (r"\bdigabung\b[^;]*\bkolom\s+K\d+\b|\bkolom\s+K\d+\b[^;]*\b(?:diekstrak|dicetak|disetting|digabung)\b|^kode\b[^;]*\bBND\b[^;]*tidak ikut[^;]*$|^strata\b.*\bdigabung\b.*\bbenefit(?:nya)?\s+(?:sama|identik)\b|"
+PENJELASAN = (r"^kode\b[^;]*\bBND\b[^;]*tidak ikut[^;]*$|^strata\b.*\bdigabung\b.*\bbenefit(?:nya)?\s+(?:sama|identik)\b|"
               r"^strata\b.*\bbenefit(?:nya)?\s+(?:sama|identik)\b.*\bdigabung\b")
 RUJUKAN = r"L\d{2}(?:\s*(?:[/,&]|dan)\s*L\d{2})*"  # nomor aturan internal prompts/summary_program_referensi.md
 
@@ -515,6 +515,8 @@ def _isi_surat_saja(daftar, buang=None):
         t = re.sub(rf"\s*\((?:(?:SELESAI|sesuai|ikut|mengikuti|lihat|aturan)\s+)*{RUJUKAN}\)", "", asal)
         inti = t
         t = re.sub(rf"\s*\({STATUS}\)|\s*;\s*{STATUS}(?=\s*(?:[;).]|$))", "", t, flags=re.I).strip()
+        if re.search(r"\bkolom\s+K\d{1,2}\b", t, re.I):  # K1/K2 = kolom_id buatan pembaca, tidak tampak di Form; kalimat lain di catatan itu tetap
+            t = "; ".join(x for x in re.split(r";\s*|(?<=[a-z)])\.\s+(?=[A-Z])", t) if not re.search(r"\bK\d{1,2}\b|\bitem_rules?\b", x, re.I))
         if re.fullmatch(rf"{STATUS}\.?", t, re.I) or re.search(PENJELASAN, t, re.I) or re.search(rf"\b(?:sesuai|ikut|mengikuti|menurut|berdasarkan)\s+(?:aturan\s+)?{RUJUKAN}", t, re.I):
             t = ""
         if buang is not None and t != inti.strip():
