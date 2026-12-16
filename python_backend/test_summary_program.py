@@ -82,6 +82,34 @@ d["item_rules"][2]["barang"]["variant"] = "Vanilla"
 d = sp.umum(d, M)
 assert [len(r["barang"]["kode_barang"]) for r in d["item_rules"]] == [2, 2, 1, 0], "varian berbeda atau tanpa kode tidak disamakan"
 
+# L24: baris yang suratnya menyebut hanya area lain dikeluarkan dan dilaporkan (Gumindo 0181, produksi 16 Des 2026)
+def area(*syarat):
+    x = doc(*(rule(f"R{i}", mn=3 - i, tipe="potongan_nominal", komponen=[("Potongan", 10000 * (3 - i), "RP")], bonus=None) for i in (1, 2)))
+    for i, (r, t) in enumerate(zip(x["item_rules"], syarat), 1):
+        r["kolom_id"], r["ketentuan"]["syarat_tambahan"] = f"P1-S1-K{i}", [t] if t else []
+        r["benefit"].update(nominal_per="paket" if i == 1 else "ctn", teks_tampilan=f"Rp{10000 * (3 - i)}")
+    x["programs"][0]["sections"][0].update(label="60gr", kolom=[{"kolom_id": "P1-S1-K1", "label": "Min. 2 CTN"}, {"kolom_id": "P1-S1-K2", "label": "Min. 1 CTN"}])
+    return sp.umum(x, M)
+x = area("Area: Kalimantan, Sulawesi, Sumbagsel", "Area: Sumbagut, Jabodetabek, Jabar, Jateng, Jatim, Bali Nusra")
+assert [r["rule_id"] for r in x["item_rules"]] == ["R1"] and [k["label"] for k in x["programs"][0]["sections"][0]["kolom"]] == ["Min. 2 CTN"], x
+assert [f["tingkat"] for f in x["flags"]] == ["info"] and "Jabodetabek" in x["flags"][0]["pesan"], x["flags"]
+x = area("Area: Jawa Barat", "Area: Jabodetabek")
+assert len(x["item_rules"]) == 2 and [f["tingkat"] for f in x["flags"]] == ["perlu_cek"], "seluruh program area lain: ditanya, tidak dibuang"
+for t in ("Hanya toko Jawa Motor", "Area: nasional termasuk Bali", "Area: Jatim dan Sulawesi", "Harga Jabodetabek berlaku untuk semua area", None):
+    assert len(area(None, t)["item_rules"]) == 2, t
+assert [r["ketentuan"]["max"] for r in area(None, None)["item_rules"]] == [None, None], "Rp20.000/2 CTN dan Rp10.000/CTN bukan strata"
+for t in ("Area: Jabodetabek (min. 1 CTN)", "Area: Jawa - min 3 ctn"):
+    assert len(area(None, t)["item_rules"]) == 1, t
+for t in ("Kecuali Jawa", "Area: Jawa (kecuali Makassar)", "Alfamart Jakarta"):
+    assert len(area(None, t)["item_rules"]) == 2, t
+# nominal_per tidak bermakna untuk diskon persen: isian yang tidak seragam tidak menghapus batas atas strata (L09)
+x = doc(*(rule(f"R{n}", mn=n, tipe="diskon_persen", komponen=[("Diskon", n, "%")], bonus=None) for n in (1, 5)))
+x["item_rules"][0]["benefit"]["nominal_per"], x["item_rules"][1]["benefit"]["nominal_per"] = None, "paket"
+assert [r["ketentuan"]["max"] for r in sp.umum(x, M)["item_rules"]] == [4, None]
+# "kolom K2" buatan pembaca dibuang dari Form; kolom K1 milik tabel surat tetap
+assert sp._isi_surat_saja(["Strata >2 dan >25 CTN digabung menjadi kolom K2 karena Claim identik; item_rules tetap mengikuti surat.",
+                           "Kolom K3 (lampion) diekstrak tapi tidak dicetak", "Kolom K1 untuk toko Retail; NO RETURN"]) == ["Kolom K1 untuk toko Retail; NO RETURN"]
+
 # keterangan Form hanya isi surat: rujukan aturan internal tidak tercetak
 assert sp._isi_surat_saja(["Berlaku kelipatan (L08).", "Hanya baris area Sulawesi yang dicetak sesuai L24; baris lain tidak dibuat rule.", "NO RETURN"]) \
     == ["Berlaku kelipatan.", "NO RETURN"]
