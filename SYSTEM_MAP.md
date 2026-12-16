@@ -642,7 +642,7 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
         Accurate (No. LPB) + invoicePrincipal, potongan, potonganRinci {klaim, pembelian} (boleh keduanya; jumlahnya = potongan, wajib di cart/submit `potongan_rinci` bila LPB berpotongan),
         catatan; vendor_accurate = pemasok faktur (sinkron) -> Finance "Transfer & posting": posting.ts bacaRencana (GET
         purchase-invoice/list.do sisa + pemasok + cabang) -> lib/finance-ui rencanaPelunasan (lunas penuh: paymentAmount = sisa, detailDiscount
-        110507/710005 potongan + 600136 pembulatan ≤ Rp 1.000, cek = nilaiCek Σ(paymentAmount − diskon) persis 6 desimal, lebih transfer ≤ Rp 1 per faktur = Jurnal Umum manual (debit 210101, kredit bank) yang disebut dialog, branchId = cabang faktur) -> /api/finance/purchase-payment (allowlist akun
+        110507/710005 potongan + 600136 pembulatan ≤ Rp 1.000, cek = nilaiCek Σ(paymentAmount − diskon) persis 6 desimal, lebih transfer ≤ Rp 10.000 per faktur (BATAS_LEBIH_BAYAR) = Jurnal Umum manual (debit 210101, kredit bank) yang disebut dialog, branchId = cabang faktur) -> /api/finance/purchase-payment (allowlist akun
         diskon + cek konsisten) -> purchase-payment/bulk-save.do; rekening bawaan rute Panin = rekening "Panin" di master
      -> /payments/finance/rinci-potongan — Finance mengubah pembagian klaim/pembelian satu pengajuan LPB (finance.update + post_accurate;
         total tetap; 409 bila posted/unknown/Ajukan Ulang; audit payments_finance_rinci_potongan)

@@ -833,7 +833,7 @@ test("Owner 16 Des 2026: Finance mengubah pembagian potongan (total tetap) lalu 
         ...x, submission_id: "S-0500", total_potongan: x.draft_id === "DRAFT-0500" ? 1_000_000 : 0,
         detail_invoices: x.detail_invoices.map((d) => ("potongan" in d ? { ...d, potonganRinci: { klaim: 1_000_000 } } : d)),
     })) });
-    m.sisa["LPB/2612/PA0001"] = 9_999_999.15; // invoice principal dibulatkan ke atas: lebih 0,85 rupiah
+    m.sisa["LPB/2612/PA0001"] = 9_995_678.91; // owner 16 Des: lebih sampai Rp 10.000 per faktur dijurnal (di sini 4.321,09)
     await page.setViewportSize({ width: 1440, height: 1000 });
     const { main, detail } = await bukaPengajuan(page, "DRAFT-0500");
     await detail.getByRole("button", { name: "Ubah pembagian potongan…" }).click(NAV);
@@ -856,17 +856,17 @@ test("Owner 16 Des 2026: Finance mengubah pembagian potongan (total tetap) lalu 
     await detail.getByLabel("Bukti transfer").setInputFiles(PDF);
     await detail.getByRole("button", { name: "Transfer & posting…" }).click();
     const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
-    await expect(dlg).toContainText("Rp 13.999.499,15 · mengikuti sisa faktur", NAV);
+    await expect(dlg).toContainText("Rp 13.995.178,91 · mengikuti sisa faktur", NAV);
     // Owner 16 Des: kelebihan transfer dicatat lewat Jurnal Umum (debit utang usaha, kredit rekening bank).
-    await expect(dlg).toContainText("Jurnal Umum Rp 0,85: debit 210101 Utang Usaha IDR, kredit 110109");
+    await expect(dlg).toContainText("Jurnal Umum Rp 4.321,09: debit 210101 Utang Usaha IDR, kredit 110109");
     await page.waitForTimeout(400);
     await dlg.screenshot({ path: "test-results/finance-lebih-bayar.png" });
-    await expect(dlg.getByRole("list", { name: "Potongan per faktur" })).toContainText("Piutang Claim Principal Rp 990.000 (110507) + Potongan Pembelian Rp 10.000 (710005)");
+    await expect(dlg.getByRole("list", { name: "Potongan per faktur" })).toContainText("Piutang Claim Principal Rp 990.000 (110507) + Potongan Pembelian Rp 10.000 (710005) · lebih transfer Rp 4.321,09");
     await dlg.getByRole("button", { name: "Posting Rp 13.999.500" }).click();
     await expect(main.getByRole("status").filter({ hasText: "Terposting PP/2610/0031" })).toBeVisible(NAV);
-    await expect(main.getByRole("status").filter({ hasText: "Kelebihan bayar belum tercatat; buat Jurnal Umum Rp 0,85" })).toBeVisible();
-    expect(m.command[0].payload[0].description).toContain("LEBIH BAYAR Rp 0,85 (JURNAL)");
-    expect(m.command[0].payload[0]).toMatchObject({ chequeAmount: 13_999_499.15, detailInvoice: [{ invoiceNo: "LPB/2612/PA0001", paymentAmount: 9_999_999.15 }, { invoiceNo: "LPB/2612/PA0002" }] });
+    await expect(main.getByRole("status").filter({ hasText: "Kelebihan bayar belum tercatat; buat Jurnal Umum Rp 4.321,09" })).toBeVisible();
+    expect(m.command[0].payload[0].description).toContain("LEBIH BAYAR Rp 4.321,09 (JURNAL)");
+    expect(m.command[0].payload[0]).toMatchObject({ chequeAmount: 13_995_178.91, detailInvoice: [{ invoiceNo: "LPB/2612/PA0001", paymentAmount: 9_995_678.91 }, { invoiceNo: "LPB/2612/PA0002" }] });
     // Sudah terposting: pembagian terkunci.
     await expect(detail.getByRole("button", { name: "Ubah pembagian potongan…" })).toBeDisabled();
 });
@@ -879,7 +879,7 @@ test("Tahap 3: sisa Accurate berubah setelah dialog dibuka = tanpa kiriman; sisa
     await detail.getByRole("button", { name: "Transfer & posting…" }).click();
     const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
     await expect(dlg).toContainText("2 faktur lunas penuh", NAV);
-    m.sisa["LPB/2612/PA0002"] = 4_999_000; // dibayar sebagian di Accurate oleh orang lain
+    m.sisa["LPB/2612/PA0002"] = 4_900_000; // dibayar sebagian di Accurate oleh orang lain
     await dlg.getByRole("button", { name: "Posting Rp 13.999.500" }).click();
     await expect(dlg.getByText(/Bayar \+ potongan LPB\/2612\/PA0002 .* melebihi sisa tagihan di Accurate .* Tidak ada yang dikirim\./)).toBeVisible(NAV);
     expect(m.command).toHaveLength(0);
