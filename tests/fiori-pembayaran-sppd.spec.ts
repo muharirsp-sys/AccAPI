@@ -226,7 +226,7 @@ test("Keranjang: pendamping 1-klik (hari ini, potongan), TRF tanpa rekening dibl
         if (p === "/api/bank-data/lookup") return u.searchParams.get("principle") === "PRINCIPLE A"
             ? json(r, { ok: true, status: "matched", data: { principle: "PT PRINCIPLE A", bank: "Bank Central Asia", rekening: "0012345678", penerima: "PT Principle A Nusantara Sejahtera Abadi Makmur Indonesia Timur Tbk", has_rekening: true } })
             : json(r, { ok: true, status: "matched", data: { principle: "PT PRINCIPLE K", bank: "DF", rekening: "", penerima: "PT PRINCIPLE K", has_rekening: false } });
-        if (p === "/payments/sppd/settings") return json(r, { ok: true, settings: SETELAN, effective_last_sequence: 31, preview_number: "032/SPA/PDSB/XII/2026" });
+        if (p === "/payments/sppd/settings") return json(r, { ok: true, settings: SETELAN, effective_last_sequence: 31, preview_number: u.searchParams.get("date") === "2031-01-02" ? "001/SPA/PDSB/I/2031" : "032/SPA/PDSB/XII/2026" });
         if (p === "/payments/cart/submit") return json(r, { ok: true, submission_id: "c41e0d27", files: [{ label: "Invoice PRINCIPLE A (LPB)", url: "/payments/files/invoice_c41e0d27_a.xlsx" }, { label: "SPPD Bank Panin", url: "/payments/files/sppd_c41e0d27.docx" }] });
         if (p === "/payments/submissions/c41e0d27") return json(r, { ok: true, data: { total_pembayaran: 35_450_000 } });
         return "lewat";
@@ -268,6 +268,14 @@ test("Keranjang: pendamping 1-klik (hari ini, potongan), TRF tanpa rekening dibl
     await page.waitForTimeout(400); // animasi masuk dialog selesai sebelum tangkapan
     await lembar.screenshot({ path: "test-results/sppd-keranjang-a4.png" });
     await surat.getByRole("button", { name: "Tutup" }).click();
+    // Owner 16 Des 2026: surat bertanggal BAYAR; bulan nomor dan jatuh tempo bank mengikuti tanggal itu.
+    await main.getByLabel("Tanggal bayar Finance").fill("2031-01-02");
+    await main.getByRole("button", { name: "Pratinjau surat SPPD (A4)…" }).click();
+    await expect(lembar.getByText("Makassar, 2 Januari 2031")).toBeVisible();
+    await expect(lembar.getByText("001/SPA/PDSB/I/2031 (perkiraan)")).toBeVisible();
+    await expect(lembar.getByText("2 Juli 2031", { exact: false })).toBeVisible();
+    await surat.getByRole("button", { name: "Tutup" }).click();
+    await main.getByLabel("Tanggal bayar Finance").fill(hariIni());
 
     await main.getByLabel("Jenis pembayaran PRINCIPLE K").selectOption("DF");
     await expect(pendamping.getByText("PRINCIPLE K: DF tanpa nomor rekening.")).toBeVisible();

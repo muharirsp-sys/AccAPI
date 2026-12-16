@@ -237,7 +237,11 @@ def check_submit_and_regenerate():
     sub = db["submissions"][sid]
     no = sub["sppd_no"]
     assert no.startswith("012/") and db["sppd_settings"]["last_sequence"] == 12, (no, db["sppd_settings"])
-    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", sub["sppd_date"]) and sub["sppd_items"][0]["penerima"] == "PT Uji Typo", sub
+    # Owner 16 Des 2026: surat bertanggal BAYAR (bukan tanggal dibuat); bulan nomor dan jatuh tempo bank ikut.
+    assert sub["sppd_date"] == "2026-12-10" and no == "012/SPA/PDSB/XII/2026" and sub["sppd_items"][0]["penerima"] == "PT Uji Typo", sub
+    with zipfile.ZipFile(os.path.join(FILES, f"sppd_{sid}.docx")) as z:
+        surat = z.read("word/document.xml").decode("utf-8")
+    assert "10 Desember 2026" in surat and "10 Juni 2027" in surat, "tanggal surat / jatuh tempo bukan dari tanggal bayar"
     assert sub["sppd_settings_used"] == {"fixed_jaminan_date": "2026-02-19", "maturity_months": 6, "items_per_page": 7}
 
     # Unduhan: nama bernomor SPPD, Content-Type Word, no-store.
@@ -246,13 +250,16 @@ def check_submit_and_regenerate():
     assert shared.sppd_nama_berkas(no) in r.headers["content-disposition"] and r.headers["cache-control"] == "no-store", r.headers
     assert shared.sppd_nama_berkas("032/SPA/PDSB/XII/2026") == "SPPD_032-SPA-PDSB-XII-2026.docx"
 
+    # Surat yang terbit sebelum 16 Des 2026 bertanggal dibuat (sehari sebelum bayar): Buat ulang memakai tanggal bayar.
+    db["submissions"][sid]["sppd_date"] = "2026-12-09"
+    shared.save_payments_db(db)
     # Berkas hilang + typo penerima diperbaiki di master -> Buat ulang dengan nomor SAMA, urutan tidak naik.
     os.remove(os.path.join(FILES, f"sppd_{sid}.docx"))
     seed_bank([{"PRINCIPLE": "PT UJI", "NAMA BANK": "Bank Central Asia", "NOMOR REKENING": "0012345678", "NAMA PENERIMA": "PT Uji Sejahtera"}])
     r = client.post(f"/payments/submissions/{sid}/regenerate-sppd")
     assert r.status_code == 200, r.text[:300]
     body = r.json()
-    assert body["sppd_no"] == no and body["sppd_date"] == sub["sppd_date"] and body["rincian_tercatat"] is True, body
+    assert body["sppd_no"] == no and body["sppd_date"] == "2026-12-10" and body["rincian_tercatat"] is True, body
     assert body["changes"] == [{"principle": "PT UJI", "field": "penerima", "old": "PT Uji Typo", "new": "PT Uji Sejahtera"}], body["changes"]
     db2 = shared.load_payments_db()
     assert db2["sppd_settings"]["last_sequence"] == 12, "Buat ulang menaikkan urutan SPPD"
@@ -261,8 +268,11 @@ def check_submit_and_regenerate():
     with zipfile.ZipFile(os.path.join(FILES, f"sppd_{sid}.docx")) as z:
         xml = z.read("word/document.xml").decode("utf-8")
     assert f": {no}" in xml and "PT Uji Sejahtera" in xml and "PT Uji Typo" not in xml and "Rp 222.019.003" in xml
-    tanggal = shared.format_id_date(pd.Timestamp(sub["sppd_date"]))
-    assert "Makassar, </w:t>" in xml and tanggal in xml, "tanggal surat bukan tanggal terbit asli"
+    assert "Makassar, </w:t>" in xml and "10 Desember 2026" in xml, "tanggal surat bukan tanggal bayar"
+    # Nomor milik bulan lain (surat lama di akhir bulan): nomor tetap, tanggal terbit asli dipertahankan.
+    db2["submissions"][sid].update({"target_payment_date": "2027-01-01", "sppd_date": "2026-12-31"})
+    shared.save_payments_db(db2)
+    assert client.post(f"/payments/submissions/{sid}/regenerate-sppd").json()["sppd_date"] == "2026-12-31"
     names = [f["url"] for f in db2["submissions"][sid]["files"]]
     assert names.count(f"/payments/files/sppd_{sid}.docx") == 1, names
 

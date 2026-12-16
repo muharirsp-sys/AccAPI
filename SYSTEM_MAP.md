@@ -604,8 +604,8 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
         Excel SPPD (apply_sppd_excel_rows, ?dry_run=1), replace-principle-name (?dry_run=1) & auto-fix (dilewati)
      -> /payments/submissions (+/{id}) — baca Pengajuan & SPPD, berkas yang benar-benar ada (BL-50)
      -> /payments/submissions/{id}/regenerate-sppd — Buat ulang Word SPPD Bank Panin dengan sppd_no SAMA (urutan tidak naik),
-        nilai per principal saat diajukan (cart_items), rekening master terkini, tanggal & setelan saat terbit (sppd_date,
-        sppd_settings_used; data lama: jam pengajuan WITA + setelan sekarang). payments.edit ∧ sppd.download + CSRF + lock
+        nilai per principal saat diajukan (cart_items), rekening master terkini, tanggal surat = tanggal bayar (nomor bulan lain:
+        sppd_date / jam pengajuan WITA), setelan saat terbit (sppd_settings_used; data lama: setelan sekarang). payments.edit ∧ sppd.download + CSRF + lock
      -> /payments/sppd/preview-docx — Tes unduh contoh Word (sppd.view, BACA-SAJA): setelan di layar + penerima contoh,
         nomor CONTOH-, last_sequence & payments.json tidak berubah
      -> /payments/files/{nama} — .docx SPPD diunduh bernama nomor SPPD (SPPD_032-SPA-PDSB-XII-2026.docx), MIME Word, no-store
@@ -652,9 +652,11 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
      -> /sppd/generate — render_sppd_docx() — buat DOCX SPPD siap cetak A4: tab ekor & proofErr dibuang, baris field rata
         kiri (nama terlipat sejajar nilai), 4 baris per penerima keepNext/keepLines, penutup terikat tanda tangan, pindah halaman
         manual = pageBreakBefore tiap items_per_page (halaman 1 muat ±6), paraId unik, tulis atomik; dikunci test_sppd_docx_print.py
-     -> nomor SPPD (shared.next_sppd_number): {seq:03d}/SPA/PDSB/{romawi}/{tahun}, tanggal terbit WITA; urutan PER BULAN (owner
+     -> nomor SPPD (shared.next_sppd_number): {seq:03d}/SPA/PDSB/{romawi}/{tahun}, tanggal surat = target_payment_date (tanggal BAYAR, owner
+        16 Des 2026; dulu tanggal dibuat) -> bulan nomor + jatuh tempo bank ikut; urutan PER BULAN (owner
         14 Des 2026; dulu per tahun, D-05/C10): bulan baru mulai 001; di dalam satu bulan tidak pernah turun (setelan 409, restore
-        backup hanya menaikkan); periode = sppd_settings.sequence_year + sequence_month (data lama: bulan dari nomor terbit)
+        backup hanya menaikkan); periode = sppd_settings.sequence_year + sequence_month (data lama: bulan dari nomor terbit);
+        bulan lain = sppd_settings.sequence_lama + nomor terbit di ledger (surat 31 Des sesudah surat 1 Jan tidak memakai ulang nomor)
      -> auth.py — rate limiter login + security headers; izin = effectivePermissions dari Next /api/auth/verify (shared.user_has_permission)
 ```
 

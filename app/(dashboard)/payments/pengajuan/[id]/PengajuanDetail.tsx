@@ -198,7 +198,7 @@ export default function PengajuanDetail({ id, permKeys }: { id: string; permKeys
                 confirmLabel="Buat ulang" confirmDisabled={alasanUlang} onConfirm={buatUlang} factsAlign="start"
                 facts={[
                     ["Nomor SPPD", <span key="n" className="fi-mono">{d.sppd_no} (tetap; urutan tidak naik)</span>],
-                    ["Tanggal surat", "tanggal terbit asli pengajuan ini"],
+                    ["Tanggal surat", `tanggal bayar, ${tanggalTampil(d.target_payment_date)}`],
                     ["Nilai per principal", "seperti saat diajukan"],
                     ["Bank · rekening · atas nama", "dari master rekening SAAT INI"],
                     ["Berkas", word ? "Word lama ditimpa" : "dibuat lagi (berkas lama tidak ada)"],
