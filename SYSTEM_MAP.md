@@ -2363,8 +2363,8 @@ Penjadwal Tugas Windows laptop owner "AccAPI\Lapdis Unitama" 19.30/20.30/21.30 W
     server menyusun data dan laptop mengunggah. Tanggal laporan = hari ini WITA (putaran sebelum 19.00 = kejaran
     laptop mati semalam -> kemarin); closing akhir bulan DITAHAN (email admin,
     kirim manual: unitama.mjs --kirim --paksa --tanggal YYYY-MM-DD); tanggal yang sudah terkirim dilewati (status/<tanggal>.json).
-  Gagal menyambung (DNS/Wi-Fi laptop belum siap) saat mengambil Excel atau login lapdis dicoba lagi tiap 30 detik, maks 10 menit per
-  langkah (tungguJaringan); unggahan sendiri tidak pernah diulang otomatis. Tugas boleh jalan saat baterai.
+  Gagal menyambung (DNS/Wi-Fi laptop belum siap) saat mengambil Excel atau login lapdis dicoba lagi tiap 30 detik, total
+  10 menit per putaran (tungguJaringan); unggahan sendiri tidak pernah diulang otomatis. Tugas boleh jalan saat baterai.
   -> GET /api/laporan-harian/unitama?tanggal= (Bearer tokenRobot data/unitama/config.json) -> Excel + X-Unitama-Baris/Dpp/Galat
   -> lapdis: GET /login (csrf + cookie Laravel) -> POST /login (ajax) -> POST /admin/laporan/check-headers (multipart file+_token;
      data.match/missing, data.locked = bulan dikunci SDA, data.multi_month = harus satu bulan) -> POST /admin/laporan (multipart;
