@@ -15,7 +15,7 @@ import { requirePermission } from "@/lib/rbac/resolve";
 import { getAccurateSession } from "@/lib/accurate-session";
 import { isAllowedAccurateHost } from "@/lib/api-security";
 import { bacaAccurate, forwardAccurate, forwardAccurateBaca } from "@/lib/accurate-forward";
-import { SesiAccurateHabis, TokenAccurateMati } from "@/lib/accurate-401";
+import { SesiAccurateHabis, TokenAccurateMati, galat401 } from "@/lib/accurate-401";
 import { latestAttemptsBySubject, PURCHASE_PAYMENT_OPERATION, purchasePaymentSubject, resolveAttempt, runGuardedWrite } from "@/lib/accurate-write-attempt";
 import { JURNAL_OPERATION, jurnalSubject, lebihTercatat, nomorJurnal, susunJurnal } from "@/lib/jurnal-lebih-bayar";
 
@@ -61,6 +61,7 @@ export async function POST(request: Request) {
         if (/insufficient_scope/i.test(cari.text)) {
             return tolak(409, "Sambungan Accurate Anda belum punya izin Jurnal Umum. Masuk ulang Accurate di halaman Sesi Accurate, lalu tekan Buat Jurnal Umum.", "izin_jurnal");
         }
+        if (cari.status === 401) throw galat401(cari.text);
         const isi = JSON.parse(cari.text) as { s?: unknown; d?: unknown };
         if (cari.status !== 200 || isi.s !== true || !Array.isArray(isi.d)) throw new Error(`journal-voucher/list.do HTTP ${cari.status}`);
         const ada = (isi.d as Array<{ number?: unknown }>).some((x) => sama(x.number, jurnal.item.number));
@@ -81,6 +82,8 @@ export async function POST(request: Request) {
         });
         let hasil = await kirim();
         if (!hasil.claimed) {
+            // Baru terposting (< 2 menit) = tab lain yang membuatnya di antara pencarian dan klaim ini; lebih lama dan tidak ada = dihapus orang.
+            if (hasil.live?.state === "posted" && !hasil.live.stale) return NextResponse.json({ state: "posted", number: hasil.live.accurateNumber || jurnal.item.number, lebihBayar });
             if (hasil.live?.state === "posted") return tolak(409, `Jurnal ${hasil.live.accurateNumber || nomorJurnal(nomor)} pernah dibuat, tetapi tidak ada lagi di Accurate. Aplikasi tidak membuatnya dua kali; buat manual bila masih perlu.`);
             const buka = await selesaikan("absent");
             if (!buka.ok) return tolak(409, "Percobaan membuat jurnal ini baru saja dikirim. Tunggu 2 menit, lalu tekan Buat Jurnal Umum lagi.", "sedang_dikirim");

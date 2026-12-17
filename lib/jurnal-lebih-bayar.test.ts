@@ -132,6 +132,8 @@ test("rute: satu jurnal per pembayaran — sudah ada di Accurate = tanpa kiriman
     assert.equal(dihapus.status, 409);
     assert.match(String(dihapus.body.error), /tidak membuatnya dua kali/);
     assert.equal(dihapus.dikirim.length, 0);
+    const tabLain = await kirim({ jurnal: { state: "posted", stale: false, accurateNumber: "LB.1102.2026.12.00007" } });
+    assert.deepEqual([tabLain.status, tabLain.body.state, tabLain.body.number, tabLain.dikirim.length], [200, "posted", "LB.1102.2026.12.00007", 0], "dua tab: yang kalah klaim tidak disuruh membuat jurnal manual");
     const ditolak = await kirim({ jawab: { s: false, d: ["Akun tidak boleh dipakai"] } });
     assert.deepEqual([ditolak.status, ditolak.body.state, ditolak.dikirim.length], [200, "unknown", 1]);
 });
