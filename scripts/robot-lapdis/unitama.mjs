@@ -40,6 +40,23 @@ let cfg;
 try { cfg = JSON.parse(readFileSync(path.join(DIR, "config.json"), "utf8")); } catch { log("config.json tidak terbaca atau bukan JSON sah (cek tanda kutip/koma)"); process.exit(1); }
 const hasil = { tanggal, sumber: KIRIM ? (PAKSA ? "laptop-manual" : "laptop") : "laptop-uji", status: "gagal", galat: [], peringatan: [] };
 
+// ---------- tunggu jaringan ----------
+// Laptop sering belum/tidak tersambung saat jadwal tiba (baru menyala, Wi-Fi/DNS putus sebentar: 14, 16, 17 Des 2026). Gagal MENYAMBUNG
+// dicoba lagi tiap 30 detik, paling lama 10 menit per langkah. Hanya membungkus pengambilan Excel dan login; unggahan (POST
+// /admin/laporan) tidak pernah diulang di sini karena bisa sudah diterima lapdis.
+const takTersambung = (e) => /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|curl: \([67]\)|curl: \(28\) (Failed to connect|Connection timed out|Resolving timed out)/
+    .test(`${e?.code ?? ""} ${e?.message ?? e}`);
+async function tungguJaringan(kerja) {
+    const batas = Date.now() + 10 * 60_000;
+    for (let coba = 1; ; coba++) {
+        try { return await kerja(); } catch (e) {
+            if (!takTersambung(e) || Date.now() > batas) throw e;
+            if (coba === 1) log(`belum tersambung (${e.message || e.code}); dicoba lagi tiap 30 detik, paling lama 10 menit`);
+            await new Promise((r) => setTimeout(r, 30_000));
+        }
+    }
+}
+
 // ---------- server AccAPI ----------
 // node:https, bukan fetch: fetch (undici) memutus bila header jawaban belum datang dalam 5 menit, padahal menyusun akhir bulan
 // (±1.400 detail.do pada 4 req/dtk) butuh ±6–10 menit sebelum server mulai menjawab (terbukti 3 Des 2026).
@@ -159,7 +176,7 @@ async function pantauStatus() {
     const pantau = bacaPantau(), batas = new Date(Date.now() - 45 * 86_400_000).toISOString();
     const terbuka = Object.entries(pantau).filter(([, v]) => v.status !== "Accepted" && v.sejak >= batas);
     if (!terbuka.length) return [];
-    if (!tokenMasuk) await masukLapdis();
+    if (!tokenMasuk) await masukLapdis(); // tanpa menunggu jaringan: hasil putaran harus segera dilaporkan, pantau diulang putaran berikutnya
     const daftar = await daftarLapdis(30), perubahan = [];
     for (const [id, v] of terbuka) {
         const r = daftar.find((x) => String(x.id) === id);
@@ -195,7 +212,7 @@ async function putaran() {
         hasil.status = "ditahan"; status.ditahan = new Date().toISOString(); simpan(); return;
     }
 
-    const lap = await ambilExcel();
+    const lap = await tungguJaringan(ambilExcel);
     hasil.baris = { sales: lap.baris }; hasil.dpp = lap.dpp;
     const nama = `Laporan Unitama Sari Mas ${tanggal.split("-").reverse().join("-")}.xlsx`;
     mkdirSync(path.join(DIR, "arsip", tanggal.slice(0, 7)), { recursive: true });
@@ -203,7 +220,7 @@ async function putaran() {
     if (lap.galat.length) { hasil.galat.push(...lap.galat); throw new Error("Data Accurate belum lengkap. Tidak diunggah"); }
     if (!lap.baris) { hasil.status = "dilewati"; hasil.peringatan.push("Belum ada faktur/retur Unitama bulan ini. Tidak diunggah"); return; }
 
-    const token = await masukLapdis();
+    const token = await tungguJaringan(masukLapdis);
     const { tubuh, jenis } = multipart(token, nama, lap.buku);
     const cek = await minta("POST", "/admin/laporan/check-headers", { tubuh, jenis, ajax: true });
     const c = json(cek)?.data;

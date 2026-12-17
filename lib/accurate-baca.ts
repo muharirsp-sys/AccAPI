@@ -26,16 +26,32 @@ const giliran = async () => {
     await jeda(t - Date.now());
 };
 
+// Paling banyak 4 permintaan berjalan sekaligus untuk SEMUA laporan. `rincian` memakai 4 pekerja per laporan: dua laporan bersamaan
+// (16 Des 2026 21.30: Enigma + Unitama mengulang di menit yang sama) = 8 proses, ditambah sinkron/webhook -> 429 dan keduanya gagal.
+const MAKS_PARALEL = 4;
+let terpakai = 0;
+const antre: Array<() => void> = [];
+async function denganSlot<T>(kerja: () => Promise<T>): Promise<T> {
+    if (terpakai >= MAKS_PARALEL) await new Promise<void>((lanjut) => antre.push(lanjut)); // slot diwariskan langsung, terpakai tetap
+    else terpakai++;
+    try { return await kerja(); } finally {
+        const berikut = antre.shift();
+        if (berikut) berikut(); else terpakai--;
+    }
+}
+
 export async function ambil(creds: AccurateCredentials, jalur: string, params: Record<string, string>) {
     const query = new URLSearchParams(params).toString();
     for (let coba = 1; ; coba++) {
-        await giliran();
-        // 401 (token mati / sesi tak bisa dibuka ulang) bukan galat jaringan: langsung dilempar, tidak dicoba ulang 6 kali.
-        const res = await fetchAccurate(creds, query ? `${jalur}?${query}` : jalur, 60_000).catch((e: Error) => {
-            if (e instanceof TokenAccurateMati || e instanceof SesiAccurateHabis) throw e;
-            return e;
+        const { res, body } = await denganSlot(async () => {
+            await giliran();
+            // 401 (token mati / sesi tak bisa dibuka ulang) bukan galat jaringan: langsung dilempar, tidak dicoba ulang 6 kali.
+            const res = await fetchAccurate(creds, query ? `${jalur}?${query}` : jalur, 60_000).catch((e: Error) => {
+                if (e instanceof TokenAccurateMati || e instanceof SesiAccurateHabis) throw e;
+                return e;
+            });
+            return { res, body: res instanceof Error ? null : await res.json().catch(() => null) as { s?: boolean; d?: unknown; m?: unknown; sp?: Obj } | null };
         });
-        const body = res instanceof Error ? null : await res.json().catch(() => null) as { s?: boolean; d?: unknown; m?: unknown; sp?: Obj } | null;
         const pesan = res instanceof Error ? res.message : `HTTP ${res.status} ${String(body?.m ?? body?.d ?? "")}`;
         if (res instanceof Error || res.status === 429 || res.status >= 500 || /melebihi toleransi|request per detik/i.test(pesan)) {
             if (coba < 6) { await jeda(2000 * coba); continue; }
@@ -62,7 +78,7 @@ export async function daftar(creds: AccurateCredentials, jalur: string, params: 
     }
 }
 
-/** detail.do per dokumen, 4 sekaligus di bawah jatah giliran(); satu gagal = semua berhenti. */
+/** detail.do per dokumen, 4 pekerja di bawah jatah giliran() + denganSlot() bersama; satu gagal = semua berhenti. */
 export async function rincian(creds: AccurateCredentials, jalur: string, ids: unknown[]) {
     const hasil: unknown[] = new Array(ids.length);
     let i = 0, berhenti = false;
