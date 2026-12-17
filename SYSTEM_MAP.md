@@ -2343,6 +2343,8 @@ cron VPS 20.30/21.30/22.30 WITA -> GET /api/cron/enigma-harian (CRON_SECRET; ?ta
 UI /laporan-harian bagian "Laporan Enigma" (KirimPrincipal.tsx kode "enigma") -> GET/POST /api/laporan-harian/enigma
   -> lib/enigma/jalankan.ts: Accurate cabang MIX FOOD (150) 1..tanggal; faktur INV + retur tanpa RSJ via detail.do per 200
      (cache sales_invoice TIDAK dipakai: list.do menaikkan last_update tanpa mengganti rincian); jatah laju bersama ABCPI (≤4 req/dtk)
+     dan paling banyak 4 permintaan berjalan sekaligus untuk semua laporan (lib/accurate-baca denganSlot; 16 Des 2026 Enigma + Unitama
+     bersamaan = 8 proses -> HTTP 429, uji lib/accurate-baca.test.ts)
   -> lib/enigma/laporan.ts: baris barang preferedVendorId 14150 (PT Marketama Indah), 33 kolom template_enigma.xlsx;
      PRICE_JUAL = Tabel1 (KRT harga karton, selain itu harga pcs), BRUTO = harga × qty, DISC_RUTIN = potongan × (1+PPN),
      NETTO = BRUTO − DISC; kode MI + harga + TYPE_OUTLET dari lib/enigma/peta.json (barang tanpa kode dilewati + peringatan)
@@ -2361,6 +2363,8 @@ Penjadwal Tugas Windows laptop owner "AccAPI\Lapdis Unitama" 19.30/20.30/21.30 W
     server menyusun data dan laptop mengunggah. Tanggal laporan = hari ini WITA (putaran sebelum 19.00 = kejaran
     laptop mati semalam -> kemarin); closing akhir bulan DITAHAN (email admin,
     kirim manual: unitama.mjs --kirim --paksa --tanggal YYYY-MM-DD); tanggal yang sudah terkirim dilewati (status/<tanggal>.json).
+  Gagal menyambung (DNS/Wi-Fi laptop belum siap) saat mengambil Excel atau login lapdis dicoba lagi tiap 30 detik, maks 10 menit per
+  langkah (tungguJaringan); unggahan sendiri tidak pernah diulang otomatis. Tugas boleh jalan saat baterai.
   -> GET /api/laporan-harian/unitama?tanggal= (Bearer tokenRobot data/unitama/config.json) -> Excel + X-Unitama-Baris/Dpp/Galat
   -> lapdis: GET /login (csrf + cookie Laravel) -> POST /login (ajax) -> POST /admin/laporan/check-headers (multipart file+_token;
      data.match/missing, data.locked = bulan dikunci SDA, data.multi_month = harus satu bulan) -> POST /admin/laporan (multipart;
