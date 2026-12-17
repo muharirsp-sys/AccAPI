@@ -42,17 +42,21 @@ const hasil = { tanggal, sumber: KIRIM ? (PAKSA ? "laptop-manual" : "laptop") : 
 
 // ---------- tunggu jaringan ----------
 // Laptop sering belum/tidak tersambung saat jadwal tiba (baru menyala, Wi-Fi/DNS putus sebentar: 14, 16, 17 Des 2026). Gagal MENYAMBUNG
-// dicoba lagi tiap 30 detik, paling lama 10 menit per langkah. Hanya membungkus pengambilan Excel dan login; unggahan (POST
-// /admin/laporan) tidak pernah diulang di sini karena bisa sudah diterima lapdis.
-const takTersambung = (e) => /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|curl: \([67]\)|curl: \(28\) (Failed to connect|Connection timed out|Resolving timed out)/
+// dicoba lagi tiap 30 detik, total 10 menit menunggu per putaran (menyusun akhir bulan ±10 menit; tugas Windows dihentikan paksa
+// sesudah 45 menit tanpa sempat melapor). Hanya membungkus pengambilan Excel dan login; unggahan (POST /admin/laporan) tidak pernah
+// diulang di sini karena bisa sudah diterima lapdis.
+// Penolakan dari server/lapdis sendiri bukan gangguan jaringan, apa pun isi pesannya.
+const takTersambung = (e) => !/^(Server menolak|Login lapdis ditolak)/.test(e?.message ?? "") && /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|ETIMEDOUT|curl: \([67]\)|curl: \(28\) (Failed to connect|Connection timed out|Resolving timed out)/
     .test(`${e?.code ?? ""} ${e?.message ?? e}`);
+let sisaTunggu = 10 * 60_000;
 async function tungguJaringan(kerja) {
-    const batas = Date.now() + 10 * 60_000;
     for (let coba = 1; ; coba++) {
+        const mulai = Date.now();
         try { return await kerja(); } catch (e) {
-            if (!takTersambung(e) || Date.now() > batas) throw e;
+            if (!takTersambung(e) || sisaTunggu <= 0) throw e;
             if (coba === 1) log(`belum tersambung (${e.message || e.code}); dicoba lagi tiap 30 detik, paling lama 10 menit`);
             await new Promise((r) => setTimeout(r, 30_000));
+            sisaTunggu -= Date.now() - mulai;
         }
     }
 }
