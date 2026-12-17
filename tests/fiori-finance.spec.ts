@@ -55,6 +55,10 @@ type Opsi = {
     commandTakSampai?: boolean;
     /** Tahap 3: rekening Kas/Bank tambahan di master Accurate (mis. Panin Dubai untuk rute SPPD). */
     rekeningTambahan?: Array<{ no: string; name: string }>;
+    /** Token Accurate sudah punya izin glaccount_view (masuk ulang sesudah 17 Des 2026). */
+    izinAkun?: boolean;
+    /** Jawaban /api/finance/jurnal-lebih-bayar berurutan; bawaan = jurnal terposting. */
+    jurnal?: Jawab[];
 };
 
 /** Semua jawaban dimock; keadaan berubah setelah tulis (catatan FastAPI dan attempt server) supaya muat ulang memperlihatkannya. */
@@ -64,8 +68,8 @@ async function siapkan(target: Page | BrowserContext, opsi: Opsi = {}) {
         pengajuan("DRAFT-0411", "PRINCIPLE B", [["LPB-B/0101", 31_750_000]], { mapping: { principle: "PRINCIPLE B", vendorNo: "V-0031", vendorName: "PRINCIPLE B" } }),
     ];
     const attempts: Record<string, unknown> = { ...(opsi.attempts ?? {}) };
-    const antri = { command: [...(opsi.command ?? [])], resolve: [...(opsi.resolve ?? [])], update: [...(opsi.update ?? [])] };
-    const m = { urutan: [] as string[], command: [] as Array<{ clientRef: string; expectedDatabaseId: string; payload: Array<Record<string, unknown>> }>, update: [] as Array<Record<string, unknown>>,
+    const antri = { command: [...(opsi.command ?? [])], resolve: [...(opsi.resolve ?? [])], update: [...(opsi.update ?? [])], jurnal: [...(opsi.jurnal ?? [])] };
+    const m = { urutan: [] as string[], command: [] as Array<{ clientRef: string; expectedDatabaseId: string; payload: Array<Record<string, unknown>>; lebihBayar?: number }>, jurnal: [] as Array<{ invoiceNos: string[]; expectedDatabaseId: string }>, update: [] as Array<Record<string, unknown>>,
         resolve: [] as Array<Record<string, unknown>>, mapping: [] as Array<Record<string, unknown>>, proxy: [] as Array<Record<string, unknown>>, dataDates: [] as string[], rinci: [] as Array<Record<string, unknown>>,
         dataGagal: opsi.dataGagal, attemptsGagal: opsi.attemptsGagal, attempts, rows,
         /** Tahap 3: sisa tagihan Faktur Pembelian di Accurate per nomor; bawaan = bayar + potongan faktur itu (lunas pas). */
@@ -154,7 +158,7 @@ async function siapkan(target: Page | BrowserContext, opsi: Opsi = {}) {
         return jawab(r, { status: 200, body: { ok: true, data: groups.map((inv) => ({ invoices: inv, subjectKey: subjek(inv), attempt: attempts[subjek(inv)] ?? null })) } });
     });
     await target.route((u) => u.pathname === "/api/finance/purchase-payment", async (r) => {
-        const body = r.request().postDataJSON() as { clientRef: string; expectedDatabaseId: string; payload: Array<Record<string, unknown>> };
+        const body = r.request().postDataJSON() as { clientRef: string; expectedDatabaseId: string; payload: Array<Record<string, unknown>>; lebihBayar?: number };
         m.urutan.push("command");
         m.command.push(body);
         const sub = subjek((body.payload[0].detailInvoice as Array<{ invoiceNo: string }>).map((d) => d.invoiceNo));
@@ -165,12 +169,21 @@ async function siapkan(target: Page | BrowserContext, opsi: Opsi = {}) {
         if (opsi.tahanCommand) await opsi.tahanCommand;
         const j = antri.command.shift() ?? { status: 200, body: { attemptId: "at-1", state: "posted", accurateId: "9001", accurateNumber: "PP/2610/0031", message: "", response: { s: true }, persisted: true } };
         const isi = j === "putus" ? null : (j.body as { state?: string; claimed?: boolean; code?: string; live?: { state: string; stale?: boolean; accurateNumber?: string } | null } | undefined);
-        if (j !== "putus" && j.status === 200 && isi?.state === "posted") attempts[sub] = attempt({ state: "posted", status: "posted", accurateNumber: "PP/2610/0031", ageSeconds: 1, ...milik });
+        if (j !== "putus" && j.status === 200 && isi?.state === "posted") attempts[sub] = attempt({ state: "posted", status: "posted", accurateNumber: "PP/2610/0031", ageSeconds: 1, lebihBayar: body.lebihBayar ?? 0, jurnal: null, ...milik });
         // Tanpa klaim (claimed:false, subjek dibuka ulang): server tidak membuat attempt — yang terakhir tetap yang tampil.
         else if (isi?.claimed === false || isi?.code === "reopened_use_repost") { if (sebelum) attempts[sub] = sebelum; else delete attempts[sub]; }
         else if (isi?.live) attempts[sub] = attempt({ state: isi.live.state, status: isi.live.state === "sending" ? (isi.live.stale ? "stale" : "sending") : isi.live.state, stale: Boolean(isi.live.stale), accurateNumber: isi.live.accurateNumber ?? "", ...milik });
         else if (isi?.state === "not_sent") attempts[sub] = attempt({ state: "not_sent", status: "failed", ageSeconds: 1, ...milik });
         else attempts[sub] = attempt({ ageSeconds: 1, ...milik });
+        return jawab(r, j);
+    });
+    await target.route((u) => u.pathname === "/api/finance/jurnal-lebih-bayar", (r) => {
+        const b = r.request().postDataJSON() as { invoiceNos: string[]; expectedDatabaseId: string };
+        m.urutan.push("jurnal");
+        m.jurnal.push(b);
+        const pp = attempts[subjek(b.invoiceNos)] as { lebihBayar?: number; jurnal?: unknown };
+        const j = antri.jurnal.shift() ?? { status: 200, body: { state: "posted", number: "LB.PP/2610/0031", lebihBayar: pp.lebihBayar } };
+        if (j !== "putus" && (j.body as { state?: string }).state === "posted") pp.jurnal = { status: "posted", number: "LB.PP/2610/0031", updatedAtWita: "" };
         return jawab(r, j);
     });
     await target.route((u) => u.pathname === "/api/finance/purchase-payment/resolve", (r) => {
@@ -183,7 +196,9 @@ async function siapkan(target: Page | BrowserContext, opsi: Opsi = {}) {
         m.proxy.push(b);
         if (b.method !== "GET") return jawab(r, { status: 403, body: { error: "uji: tulis lewat proxy dilarang" } });
         if (b.endpointPath === "/api/vendor/list.do") return jawab(r, { status: 200, body: { s: true, d: [{ id: 1, vendorNo: "V-0012", name: "PRINCIPLE A" }, { id: 2, vendorNo: "V-0031", name: "PRINCIPLE B" }], sp: { pageCount: 1 } } });
-        // Seperti Accurate nyata (15 Des 2026): aplikasi tanpa izin glaccount_view; rekening dibaca dari pelunasan pembelian (berulang per baris).
+        // Token lama (sebelum izin glaccount_view diminta, 17 Des 2026): insufficient_scope; rekening dibaca dari pelunasan pembelian.
+        if (b.endpointPath === "/api/glaccount/list.do" && opsi.izinAkun) return jawab(r, { status: 200, body: { s: true, d: [{ id: 1, no: "1102-03", name: "BANK A OPERASIONAL" }, { id: 2, no: "1102-07", name: "BANK BARU BELUM PERNAH DIPAKAI" },
+            { id: 3, no: "110103", name: "Bank Panin" }, { id: 4, no: "110109", name: "Bank Panin Dubai No.Acc 0000000000" }, { id: 5, no: "1102-99", name: "BANK LAMA", suspended: true }], sp: { pageCount: 1 } } });
         if (b.endpointPath === "/api/glaccount/list.do") return jawab(r, { status: 200, body: { error: "insufficient_scope", scope: "glaccount_view" } });
         if (b.endpointPath === "/api/purchase-payment/list.do") return jawab(r, { status: 200, body: { s: true, d: [
             { id: 1, bank: { no: "1102-03", name: "BANK A OPERASIONAL" } }, { id: 2, bank: { no: "1101-01", name: "KAS BESAR" } }, { id: 3, bank: { no: "1102-03", name: "BANK A OPERASIONAL" } },
@@ -863,18 +878,53 @@ test("Owner 16 Des 2026: Finance mengubah pembagian potongan (total tetap) lalu 
     await detail.getByRole("button", { name: "Transfer & posting…" }).click();
     const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
     await expect(dlg).toContainText("Rp 13.995.178,91 · mengikuti sisa faktur", NAV);
-    // Owner 16 Des: kelebihan transfer dicatat lewat Jurnal Umum (debit utang usaha, kredit rekening bank).
+    // Owner 16–17 Des: kelebihan transfer dijurnal otomatis sesudah terposting (debit utang usaha, kredit rekening bank).
+    await expect(dlg).toContainText("Kelebihan bayarnya dijurnal otomatis sesudah terposting.");
     await expect(dlg).toContainText("Jurnal Umum Rp 4.321,09: debit 210101 Utang Usaha IDR, kredit 110109");
     await page.waitForTimeout(400);
     await dlg.screenshot({ path: "test-results/finance-lebih-bayar.png" });
     await expect(dlg.getByRole("list", { name: "Potongan per faktur" })).toContainText("Piutang Claim Principal Rp 990.000 (110507) + Potongan Pembelian Rp 10.000 (710005) · lebih transfer Rp 4.321,09");
     await dlg.getByRole("button", { name: "Posting Rp 13.999.500" }).click();
     await expect(main.getByRole("status").filter({ hasText: "Terposting PP/2610/0031" })).toBeVisible(NAV);
-    await expect(main.getByRole("status").filter({ hasText: "Kelebihan bayar belum tercatat; buat Jurnal Umum Rp 4.321,09" })).toBeVisible();
+    await expect(main.getByRole("status").filter({ hasText: "Jurnal Umum LB.PP/2610/0031 dibuat untuk kelebihan bayar Rp 4.321,09." })).toBeVisible();
     expect(m.command[0].payload[0].description).toContain("LEBIH BAYAR Rp 4.321,09 (JURNAL)");
     expect(m.command[0].payload[0]).toMatchObject({ chequeAmount: 13_995_178.91, detailInvoice: [{ invoiceNo: "LPB/2612/PA0001", paymentAmount: 9_995_678.91 }, { invoiceNo: "LPB/2612/PA0002" }] });
+    expect([m.command[0].lebihBayar, m.urutan.slice(-3)]).toEqual([4_321.09, ["command", "update:posted", "jurnal"]]);
+    expect(m.jurnal).toEqual([{ invoiceNos: ["LPB/2612/PA0001", "LPB/2612/PA0002"], expectedDatabaseId: "DB-1" }]);
+    await expect(detail.getByText("Jurnal kelebihan bayar")).toBeVisible(NAV);
+    await expect(detail.getByRole("button", { name: "Buat Jurnal Umum…" })).toHaveCount(0);
     // Sudah terposting: pembagian terkunci.
     await expect(detail.getByRole("button", { name: "Ubah pembagian potongan…" })).toBeDisabled();
+});
+
+test("Owner 17 Des 2026: izin jurnal belum ada = pembayaran tetap terposting, jurnal dibuat lewat tombol sesudah masuk ulang; daftar rekening dari akun Kas & Bank", async ({ page }) => {
+    const m = await siapkan(page, { rows: TAHAP3, izinAkun: true, jurnal: [{ status: 409, body: { claimed: false, code: "izin_jurnal", error: "Sambungan Accurate Anda belum punya izin Jurnal Umum. Masuk ulang Accurate di halaman Sesi Accurate, lalu tekan Buat Jurnal Umum." } }] });
+    m.sisa["LPB/2612/PA0001"] = 9_999_911.78; // lebih 88,22
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const { main, detail } = await bukaPengajuan(page, "DRAFT-0500");
+    // Rute SPPD: "Panin Dubai" terpilih walau ada rekening Panin lain; rekening yang belum pernah dipakai ikut tampil, yang nonaktif tidak.
+    await expect(detail.getByLabel("Rekening bank")).toHaveValue("110109", NAV);
+    await expect(detail.getByText("Akun Kas & Bank aktif di Accurate.")).toBeVisible();
+    expect((await detail.getByLabel("Rekening bank").locator("option").allTextContents()).join("|")).toMatch(/1102-07/);
+    expect((await detail.getByLabel("Rekening bank").locator("option").allTextContents()).join("|")).not.toMatch(/1102-99/);
+    await detail.getByLabel("Bukti transfer").setInputFiles(PDF);
+    await detail.getByRole("button", { name: "Transfer & posting…" }).click();
+    await page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" }).getByRole("button", { name: "Posting Rp 13.999.500" }).click();
+    const hasil = main.getByRole("status").filter({ hasText: "Terposting PP/2610/0031" });
+    await expect(hasil).toContainText("Jurnal kelebihan bayarnya belum dibuat: Sambungan Accurate Anda belum punya izin Jurnal Umum.", NAV);
+    await expect(detail.getByText("Jurnal Umum kelebihan bayar Rp 88,22 belum dibuat.")).toBeVisible(NAV);
+    await detail.getByText("Jurnal Umum kelebihan bayar Rp 88,22 belum dibuat.").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: "test-results/finance-jurnal-belum.png" });
+    await detail.getByRole("button", { name: "Buat Jurnal Umum…" }).click();
+    const dlg = page.getByRole("dialog", { name: "Buat Jurnal Umum kelebihan bayar?" });
+    await expect(dlg).toContainText("Jurnal Umum Rp 88,22: debit 210101 Utang Usaha IDR, kredit rekening bank pembayaran itu");
+    await page.waitForTimeout(400);
+    await dlg.screenshot({ path: "test-results/finance-jurnal-dialog.png" });
+    await dlg.getByRole("button", { name: "Buat Jurnal Umum" }).click();
+    await expect(main.getByRole("status").filter({ hasText: "Jurnal Umum LB.PP/2610/0031 dibuat untuk kelebihan bayar Rp 88,22." })).toBeVisible(NAV);
+    await expect(detail.getByText("LB.PP/2610/0031")).toBeVisible(NAV);
+    expect(m.command).toHaveLength(1); // pembayarannya tidak pernah dikirim ulang
+    expect(m.jurnal).toHaveLength(2);
 });
 
 test("Tahap 3: sisa Accurate berubah setelah dialog dibuka = tanpa kiriman; sisa belum terjelaskan = posting nonaktif berlasan; CBD tanpa LPB belum bisa diposting", async ({ page }) => {

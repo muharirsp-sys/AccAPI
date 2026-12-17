@@ -71,6 +71,9 @@ export type AttemptFinance = {
     createdAtWita: string;
     updatedAtWita: string;
     message: string;
+    /** Uang yang ditransfer di atas nilai Purchase Payment ini (0 = pas) dan percobaan Jurnal Umum-nya (null = belum pernah dikirim). */
+    lebihBayar?: number;
+    jurnal?: { status: "sending" | "stale" | "posted" | "unknown" | "failed"; number: string; updatedAtWita: string } | null;
 };
 
 export type KodePosting = "belum" | "sedang" | "terposting" | "tidak_pasti" | "gagal" | "tak_terbaca";
@@ -276,7 +279,8 @@ export const BATAS_PEMBULATAN = 1000;
  *  tidak pernah ada). Awalnya Rp 1; dinaikkan owner 16 Des 2026. Di atasnya, atau di atas sisa fakturnya sendiri
  *  (faktur hampir lunas), ditolak: kemungkinan salah bayar. */
 export const BATAS_LEBIH_BAYAR = 10_000;
-/** Owner 16 Des 2026: kelebihan transfer dicatat lewat Jurnal Umum (debit akun ini, kredit rekening bank), bukan di Purchase Payment. */
+/** Owner 16 Des 2026: kelebihan transfer dicatat lewat Jurnal Umum (debit akun ini, kredit rekening bank), bukan di Purchase Payment.
+ *  Dibuat server sesudah Purchase Payment terposting (lib/jurnal-lebih-bayar). */
 export const AKUN_UTANG = { no: "210101", nama: "Utang Usaha IDR" };
 /** Satu-satunya akun yang boleh muncul sebagai diskon pelunasan (diperiksa lagi di server: normalizePurchasePaymentPayload). */
 export const AKUN_DISKON_SAH = [...Object.values(AKUN_POTONGAN).map((a) => a.no), AKUN_PEMBULATAN.no];
@@ -301,7 +305,7 @@ const mikro = (x: number) => Math.round(x * 1e6) / 1e6;
 const rp = (x: number) => `Rp ${sen(x).toLocaleString("id-ID", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 /** Nilai yang harus disalin persis ke Accurate (6 desimal, seperti yang Accurate simpan). */
 export const rpPersis = (x: number) => `Rp ${mikro(x).toLocaleString("id-ID", { maximumFractionDigits: 6 })}`;
-/** Baris Jurnal Umum untuk kelebihan transfer (contoh owner: JV 19 Nov 2026). Dibuat manual: izin OAuth aplikasi tanpa jurnal. */
+/** Kalimat Jurnal Umum kelebihan transfer untuk dialog dan tombolnya (contoh owner: JV 19 Nov 2026). */
 export const jurnalLebihBayar = (lebih: number, bankNo: string) =>
     `Jurnal Umum ${rpPersis(lebih)}: debit ${AKUN_UTANG.no} ${AKUN_UTANG.nama}, kredit ${bankNo}`;
 

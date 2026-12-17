@@ -141,7 +141,7 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
    Dialog "Transfer & posting" membaca sisa tagihan Faktur Pembelian di Accurate (`posting.ts` `bacaRencana` →
    `lib/finance-ui.ts` `rencanaPelunasan`): tiap faktur = bayar + potongan pengajuan (akun 110507 klaim dan/atau 710005
    pembelian, boleh sekaligus; nilainya diisi per jenis di keranjang) + selisih pembulatan ≤ Rp 1.000 (600136). Ditolak tanpa kiriman: faktur tidak ada / sudah lunas,
-   pemasok campur atau beda dengan tujuan, cabang campur atau tak terbaca (kiriman wajib `branchId` = cabang fakturnya), jenis potongan kosong atau rinciannya tidak berjumlah sama dengan potongan, lebih bayar > Rp 10.000 per faktur atau > sisa fakturnya (di bawah itu = nilai pelunasan mengikuti sisa faktur, kelebihannya dijurnal manual oleh Finance: debit 210101 utang usaha, kredit rekening bank; owner 16 Des), sisa tak terjelaskan > Rp 1.000, NON_LPB, CBD tanpa LPB terhubung (butir 12),
+   pemasok campur atau beda dengan tujuan, cabang campur atau tak terbaca (kiriman wajib `branchId` = cabang fakturnya), jenis potongan kosong atau rinciannya tidak berjumlah sama dengan potongan, lebih bayar > Rp 10.000 per faktur atau > sisa fakturnya (di bawah itu = nilai pelunasan mengikuti sisa faktur, kelebihannya dijurnal otomatis sesudah terposting, debit 210101 utang usaha + pemasok, kredit rekening bank; owner 16–17 Des, butir 13), sisa tak terjelaskan > Rp 1.000, NON_LPB, CBD tanpa LPB terhubung (butir 12),
    dan sisa yang berubah sejak dialog dibuka (rencana dibaca ulang sebelum langkah tulis pertama). Server
    (`normalizePurchasePaymentPayload`) hanya menerima diskon ke tiga akun itu, nomor faktur tanpa ganda, dan nilai cek =
    Σ(bayar − diskon) persis sampai 6 desimal (lebih Rp 0,00024 pun ditolak Accurate "Nilai Pembayaran melebihi total pembayaran!", 16 Des); rute posting membaca SENDIRI sisa tagihan Accurate sebelum klaim (`periksaTerhadapSisa`: faktur ada, pemasok
@@ -163,6 +163,15 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
    CBD yang sudah ditransfer atau masih terhubung tidak bisa "Ajukan Ulang" (409); hubungan terkunci bila posted/unknown. Dilunasi manual
    di Accurate: sinkron menutup CBD-nya bila semua LPB terhubung lunas dan nilainya sudah menutup transfer. Uji:
    `python_backend/test_cbd_hubung_lpb.py`, `lib/finance-ui.test.ts`, `tests/fiori-finance.spec.ts`, `tests/fiori-pembayaran.spec.ts`.
+13. **Jurnal Umum kelebihan bayar — satu per Purchase Payment (owner 16–17 Des 2026).** Kelebihan transfer disimpan di percobaan
+   pembayaran sejak klaim (`accurate_write_attempt.outcome.lebih_bayar`, ≤ Rp 10.000 × jumlah faktur). Sesudah pembayaran `posted`,
+   `POST /api/finance/jurnal-lebih-bayar` membuat jurnalnya sebagai percobaan sendiri (operation `journal-voucher/lebih-bayar`, subjek =
+   database + nomor pembayaran). Keadaan: belum (null) → sending → posted | unknown. Nomor jurnal tetap `LB.<nomor pembayaran>` dan dicari
+   di Accurate sebelum setiap kiriman: ada = posted tanpa kiriman; unknown/basi dan tidak ada = `resolved_absent` (dibaca server, bukan
+   atestasi orang) lalu dikirim ulang; posted tetapi hilang di Accurate = tidak dibuat ulang. Token tanpa izin jurnal = tanpa klaim
+   (`izin_jurnal`); pembayarannya tetap terposting dan tombol "Buat Jurnal Umum…" muncul. Pembayaran yang diposting sebelum fitur ini
+   tidak punya catatan lebih_bayar, jadi tidak pernah dijurnal otomatis. Uji: `lib/jurnal-lebih-bayar.test.ts`,
+   `lib/accurate-write-attempt.test.ts` (Postgres), `tests/fiori-finance.spec.ts`.
 
 Belum terbukti dengan dijalankan (tidak ada Postgres lokal, tidak diuji di peramban): gerbang server butir 1, 3, 4, 5
 dan layar butir 4, 7 dibuktikan lewat baca kode, tsc, dan tes fungsi pure (`lib/mesin-status.test.ts`); butir 2

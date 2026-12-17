@@ -153,6 +153,28 @@ test("PG: dua sesi/klik bersamaan -> SATU kirim; posted lalu 'browser ditutup' -
     }
 });
 
+test("PG: catatan (lebih_bayar) tersimpan sejak klaim dan bertahan di posted, tidak pasti, dan sesudah diselesaikan", { skip: pgSkip }, async () => {
+    const pool = new Pool({ connectionString: PG_URL, max: 2 });
+    const dbPg = drizzle(pool);
+    try {
+        const base = { db: dbPg, operation: "purchase-payment/bulk-save", clientRef: "k", targetDbId: "DB-1", actor: "u", payload: [item()], catatan: { lebih_bayar: 0.85024 } };
+        const baca = async (k: string) => (await dbPg.select().from(accurateWriteAttempt).where(eq(accurateWriteAttempt.subjectKey, k)))[0];
+        const a = `test|${randomUUID()}`;
+        let saatKirim: unknown;
+        await runGuardedWrite({ ...base, subjectKey: a, send: async () => { saatKirim = (await baca(a))?.outcome; return { status: 200, text: ok() }; } });
+        assert.deepEqual(saatKirim, { lebih_bayar: 0.85024 }, "proses mati sesudah klaim pun catatannya ada");
+        const posted = await baca(a);
+        assert.deepEqual([posted?.state, (posted?.outcome as { lebih_bayar?: number }).lebih_bayar], ["posted", 0.85024]);
+        const b = `test|${randomUUID()}`;
+        await runGuardedWrite({ ...base, subjectKey: b, send: async () => { throw new Error("putus"); } });
+        assert.ok((await resolveAttempt({ db: dbPg, operation: base.operation, subjectKey: b, decision: "posted", accurateNumber: "PP-9", reason: "dilihat di daftar Accurate", checkedSource: "uji", actor: "u", resolverDbId: "DB-1" })).ok);
+        const selesai = await baca(b);
+        assert.deepEqual([selesai?.state, selesai?.accurateNumber, (selesai?.outcome as { lebih_bayar?: number }).lebih_bayar], ["posted", "PP-9", 0.85024]);
+    } finally {
+        await pool.end();
+    }
+});
+
 test("PG: barrier nyata — klaim sesi A belum commit, sesi B menunggu lalu ditolak tanpa kirim", { skip: pgSkip }, async () => {
     const pool = new Pool({ connectionString: PG_URL, max: 3 });
     const subjectKey = `test|${randomUUID()}`;

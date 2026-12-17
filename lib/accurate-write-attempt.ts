@@ -198,6 +198,8 @@ type GuardedWriteInput = {
     targetDbId: string;
     actor: string;
     payload: unknown;
+    /** Catatan yang ikut disimpan di `outcome` sejak klaim (mis. lebih_bayar Purchase Payment untuk jurnalnya). */
+    catatan?: Record<string, unknown>;
     send: () => Promise<{ status: number; text: string }>;
 };
 
@@ -245,9 +247,9 @@ export async function runGuardedWrite(input: GuardedWriteInput): Promise<Guarded
     const attemptId = randomUUID();
     const claimed = await db.execute(sql`
         INSERT INTO ${accurateWriteAttempt}
-            (id, operation, subject_key, client_ref, target_db_id, payload_hash, actor, state, generation)
+            (id, operation, subject_key, client_ref, target_db_id, payload_hash, actor, state, outcome, generation)
         SELECT ${attemptId}, ${operation}, ${subjectKey}, ${input.clientRef}, ${input.targetDbId},
-               ${payloadHash(input.payload)}, ${input.actor}, 'sending', 0
+               ${payloadHash(input.payload)}, ${input.actor}, 'sending', ${JSON.stringify(input.catatan ?? {})}::jsonb, 0
         WHERE NOT EXISTS (
             SELECT 1 FROM ${accurateWriteAttemptReopen} r WHERE r.operation = ${operation} AND r.subject_key = ${subjectKey})
         ON CONFLICT DO NOTHING
@@ -277,7 +279,7 @@ export async function runGuardedWrite(input: GuardedWriteInput): Promise<Guarded
     try {
         await db.update(accurateWriteAttempt).set({
             state: outcome.state,
-            outcome: { ...stage, message: outcome.message },
+            outcome: { ...input.catatan, ...stage, message: outcome.message },
             accurateId: outcome.id,
             accurateNumber: outcome.number,
             updatedAt: sql`now()`,

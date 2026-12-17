@@ -3,7 +3,8 @@
  *   zona Accurate write — butuh review manusia). Attempt diklaim di Postgres SEBELUM kirim.
  * Caller: app/(dashboard)/finance/posting.ts (postingPurchasePayment).
  * Dependensi: lib/accurate-write-attempt, lib/accurate-forward, lib/accurate-session, lib/rbac/resolve.
- * Main Functions: POST {clientRef, expectedDatabaseId, payload:[PurchasePaymentItem]} -> {state, attemptId, accurateId,
+ * Main Functions: POST {clientRef, expectedDatabaseId, payload:[PurchasePaymentItem], lebihBayar?} (lebihBayar = transfer di atas nilai
+ *   cek, disimpan di percobaan untuk /api/finance/jurnal-lebih-bayar) -> {state, attemptId, accurateId,
  *   accurateNumber, ...}; tanpa expectedDatabaseId = 400 {claimed:false}; database sesi ≠ expectedDatabaseId = 409
  *   {code: database_changed, claimed:false, live:null} (S6b A-1, sebelum klaim). Selain itu -> {state, attemptId, accurateId,
  *   accurateNumber, message, response, persisted}; 409 {live, generation, currentGeneration} bila attempt hidup
@@ -22,6 +23,7 @@ import {
     attemptStatus, latestAttemptsBySubject, normalizePurchasePaymentPayload, periksaTerhadapSisa, PURCHASE_PAYMENT_OPERATION, purchasePaymentSubject, runGuardedWrite,
 } from "@/lib/accurate-write-attempt";
 import { tandaCbd } from "@/lib/finance-ui";
+import { bacaLebihBayar } from "@/lib/jurnal-lebih-bayar";
 
 const ENDPOINT = "/api/purchase-payment/bulk-save.do";
 
@@ -56,9 +58,11 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: `Forbidden: butuh permission ${kurang.join(", ")}`, claimed: false }, { status: 403 });
     }
 
-    const body = await request.json().catch(() => null) as { clientRef?: unknown; payload?: unknown; expectedDatabaseId?: unknown } | null;
+    const body = await request.json().catch(() => null) as { clientRef?: unknown; payload?: unknown; expectedDatabaseId?: unknown; lebihBayar?: unknown } | null;
     const normalized = normalizePurchasePaymentPayload(body?.payload);
     if ("error" in normalized) return NextResponse.json({ error: normalized.error, claimed: false }, { status: 400 });
+    const lebihBayar = bacaLebihBayar(body?.lebihBayar, normalized.item.detailInvoice.length);
+    if (lebihBayar === undefined) return NextResponse.json({ error: "Kelebihan bayar tidak sah. Muat ulang halaman Finance lalu ulangi. Tidak ada yang dikirim ke Accurate.", claimed: false }, { status: 400 });
     // Tinjauan S6b A-1: database yang DILIHAT Finance di dialog BL-03. Wajib — tanpa itu server tidak tahu database mana yang
     // disetujui (sesi bisa berganti di tab lain antara dialog dan kirim).
     const expectedDatabaseId = typeof body?.expectedDatabaseId === "string" || typeof body?.expectedDatabaseId === "number"
@@ -129,6 +133,7 @@ export async function POST(request: Request) {
             targetDbId: String(session.databaseId),
             actor: String(gate.session.user.id),
             payload,
+            ...(lebihBayar ? { catatan: { lebih_bayar: lebihBayar } } : {}),
             send: () => forwardAccurate(target, ENDPOINT, "POST", payload),
         });
     } catch (err) {
