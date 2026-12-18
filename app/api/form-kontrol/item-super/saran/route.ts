@@ -1,3 +1,4 @@
+import { divisiSalesSah } from "@/lib/form-kontrol/scope";
 /*
  * Tujuan: Saran item super satu kunjungan (owner 13 Nov 2026) — GET ?salesCode&custCode&principle&date -> { channel, wajib, lain, tersimpan,
  *   riwayatTerbaca, adaDaftar }. Dipakai langkah Merchandising di wizard Kunjungan.
@@ -7,7 +8,7 @@
  */
 import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
-import { canAccessSales, resolveScope } from "@/lib/form-kontrol";
+import { resolveScope } from "@/lib/form-kontrol";
 import { muatSaranKunjungan } from "@/lib/form-kontrol/item-super-db";
 
 export async function GET(req: Request) {
@@ -19,7 +20,7 @@ export async function GET(req: Request) {
         if (!salesCode || !custCode || !principle || !/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) {
             return NextResponse.json({ error: "salesCode, custCode, principle, dan date wajib." }, { status: 400 });
         }
-        if (!canAccessSales(await resolveScope(gate.session), salesCode)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        if (!await divisiSalesSah(await resolveScope(gate.session), salesCode, principle)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         return NextResponse.json(await muatSaranKunjungan({ salesCode, custCode, principle, tanggal }));
     } catch {
         return NextResponse.json({ error: "Saran item super belum berhasil dimuat." }, { status: 500 });

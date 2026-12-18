@@ -145,7 +145,32 @@ test("Salesman sistem principal: ORDER membuka halaman order; stok + item super 
     expect(ws.kirim).toHaveLength(0);
 });
 
+test("Pilot non-DMS menyimpan stok dan penawaran tanpa membuat order Web Sales", async ({ page }) => {
+    const k: Kunjungan = { sumber: "accapi", status: "ordered", orderRef: null, dicatat: null, tersimpan: [] };
+    const tulis = await mockFk(page, k);
+    await mockOrderCabang(page, { peran: "sales", riwayat: RIWAYAT });
+    const kirim: string[] = [];
+    page.on("request", r => { if (r.method()==="POST" && r.url().includes("/websales/")) kirim.push(r.url()); });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/form-kontrol/visit/C-01/order?salesCode=S-01&principle=CABANG+A&date=${HARI_INI}`, NAV);
+    const main = page.locator("main");
+    await expect(main.getByText("Langkah 3 dari 4 · Order · konfirmasi kunjungan")).toBeVisible(NAV);
+    await expect(main.getByLabel("Cari barang")).toHaveCount(0);
+    await main.getByLabel("Stok di toko BARANG A (PCS), wajib").fill("10");
+    await main.getByLabel("Stok di toko BARANG A2 (LSN), wajib").fill("2");
+    const is = main.getByRole("list", { name: "Item super yang wajib ditawarkan" });
+    await is.getByRole("radiogroup", { name: "Ditawarkan?" }).getByText("Ya").click();
+    await is.getByRole("radiogroup", { name: "Dipesan toko?" }).getByText("Ya").click();
+    await noOverflow(page);
+    await page.getByRole("button", { name: "Simpan hasil kunjungan" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Simpan kunjungan" }).click();
+    await expect(main.getByText("Langkah 4 dari 4 · Check-out")).toBeVisible(NAV);
+    expect(tulis.find(r=>r.url().endsWith("/order-kunjungan"))?.postDataJSON().selesai).toEqual({ref:"kunjungan"});
+    expect(kirim).toEqual([]);
+});
+
 test("Salesman AccAPI: isian order terkunci sampai stok + item super; Kirim order = simpan dulu, lalu Web Sales, lalu dicatat ke kunjungan", async ({ page }) => {
+    test.skip(process.env.NEXT_PUBLIC_JKS_ORDER_WEB !== "true", "Alur lama hanya dijalankan ketika order web JKS diaktifkan");
     const k: Kunjungan = { sumber: "accapi", status: "ordered", orderRef: null, dicatat: null, tersimpan: [] };
     const tulis = await mockFk(page, k);
     await mockOrderCabang(page, { peran: "sales", riwayat: RIWAYAT });

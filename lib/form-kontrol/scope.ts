@@ -69,7 +69,29 @@ export async function namaAkunPeran(role: "spv" | "sm"): Promise<string[]> {
     return rows.map((r) => stripRoleSuffix(r.name)).filter(Boolean).sort((a, b) => a.localeCompare(b, "id"));
 }
 
-// true bila user boleh baca/tulis data salesCode ini.
+/**
+ * Cakupan kunjungan = akses hierarki (canAccessSales) DAN principal itu milik salesman tersebut: nama divisi karyawan Accurate-nya yang aktif,
+ * atau principal di JKS aktifnya sendiri. Berlaku juga saat admin/SPV membuka rute orang lain. Menutup celah lama: salesman CUSSONS meminta
+ * nota/kunjungan dengan principal GODREJ.
+ * JKS sendiri ikut diterima supaya label principal JKS yang tidak persis sama dengan nama divisi (atau karyawan yang sedang bermasalah di
+ * master Accurate) tidak menolak seluruh kunjungan dengan 403 — pelanggan, limit, dan nota tetap hanya dicari di divisi bernama principal itu
+ * (db.ts pelangganCabang), jadi yang tidak cocok tampil kosong, bukan milik divisi lain.
+ */
+export async function divisiSalesSah(scope: UserScope, salesCode: string, principle: string) {
+    if (!canAccessSales(scope, salesCode) || typeof principle !== "string" || !principle.trim()) return false;
+    const p = principle.trim().toUpperCase();
+    const { rows } = await db.execute(sql`
+        SELECT 1 FROM sales_profile sp
+        JOIN accurate_employee e ON upper(trim(e.number)) = upper(trim(sp.sales_code))
+        JOIN branch b ON b.id = e.branch_id
+        WHERE sp.sales_code = ${salesCode} AND sp.accurate_linked AND e.salesman
+            AND e.suspended IS NOT TRUE AND b.suspended IS NOT TRUE AND upper(trim(b.name)) = ${p}
+        UNION ALL
+        SELECT 1 FROM jks_master j WHERE j.sales_code = ${salesCode} AND j.is_active AND upper(trim(j.principle)) = ${p}
+        LIMIT 1`);
+    return rows.length > 0;
+}
+
 export function canAccessSales(scope: UserScope, salesCode: string | null | undefined): boolean {
     if (scope.allowedSalesCodes === null) return true;        // admin/manager
     if (!salesCode) return false;

@@ -6,6 +6,15 @@ Main Functions: Menunjukkan entry point, handler, business logic, data access, s
 Side Effects: Tidak ada; dokumen ini hanya menjadi kompas dan wajib disinkronkan saat flow berubah.
 -->
 # SYSTEM_MAP.md
+
+## Pilot JKS 21 Desember 2026
+
+- Login email melalui `app/api/auth/[...all]` dan `lib/batas-login.ts`. Satu proses membatasi pekerjaan hash, jumlah kegagalan per akun dan IP, serta total percobaan. `lib/db.ts` memakai satu pool PostgreSQL per proses di luar pengujian. `lib/form-kontrol/pantau.ts` menambahkan Server-Timing dan log durasi, status, pemakaian serta antrean koneksi tanpa nama pelanggan. Pool menyisakan 4 koneksi hangat di produksi (`PG_POOL_MIN`), dan `pantau.ts` mencatat `[loop]` bila proses web tertahan lebih dari 1 detik.
+- Pencarian, riwayat, dan pencocokan rute menggunakan `lib/order-cabang.ts`. Form Kontrol menggunakan `divisiSalesSah` di `scope.ts` untuk memeriksa Sales dan principalnya (divisi karyawan aktif atau principal di JKS aktifnya sendiri). Kode rute mengarah ke satu pelanggan aktif per divisi. Rute utama, pemeriksaan stok dan tagihan memakai data lokal tersinkron. Nota kunjungan tetap mencoba baca langsung ke Accurate. `public/sw.js` dan `luring.ts` menyebar pramuat antarponsel; pramuat mengalah 1–5 detik bila jawaban server lebih dari 0,7 detik.
+- Di langkah Order, DMS mencatat konfirmasi input di principal. Non-DMS menyimpan hasil kunjungan dengan referensi `kunjungan`. Input barang pesanan web dalam JKS baru muncul bila `NEXT_PUBLIC_JKS_ORDER_WEB=true` saat build. Stok dan hasil penawaran tetap dicatat.
+- `Nota.tsx` mengirim satu hingga tiga metode bayar. `lib/form-kontrol/nota.ts` memeriksa jumlah sampai sen dan mengalokasikan per nota sesuai urutan layar. Rincian disimpan di JSON tagih_nota dan dibaca oleh Incaso serta Cocok Kasir. Cara lama dipakai untuk data lama tanpa rincian. Tidak ada posting pelunasan.
+- `nota-db.ts` menyiapkan form per tanggal, mencegah penugasan nota ganda (toko di JKS dua Sales sedivisi: nota masuk form Sales pemilik fakturnya), memasukkan nota aktif di luar JKS berjarak hingga 2 km dari titik tetap rute milik Sales dan divisi sama. Pengecualian diperiksa Incaso. `form-tagihan-pdf.ts` membuat PDF A4 di perangkat, maksimal 9 nota dua salinan setengah lembar, selebihnya maksimal 25 per halaman.
+
 > Navigasi utama proyek — dibuat otomatis via trace-by-function/flow.
 > Update file ini setiap kali ada modul baru atau perubahan arsitektur signifikan.
 

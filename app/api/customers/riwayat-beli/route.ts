@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
     }
 
     try {
-        const scope = await cakupanCabang(String(gate.session?.user?.id ?? ""), gate.perms);
+        const scope = await cakupanCabang(String(gate.session?.user?.id ?? ""), gate.perms, gate.session?.user.role === "salesman");
         if ("galat" in scope) return jawabGalat(scope.galat);
         const [pel] = await db.select({
             customerNo: customer.customerNo, name: customer.name, branchId: customer.branchId,

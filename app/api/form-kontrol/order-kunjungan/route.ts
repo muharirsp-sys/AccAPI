@@ -1,10 +1,11 @@
+import { divisiSalesSah } from "@/lib/form-kontrol/scope";
 /*
  * Tujuan: Simpan halaman order kunjungan (owner 14 Nov 2026, dua alur order salesman) — POST { salesCode, custCode, principle, date, itemSuper,
  *   stok, selesai? { ref, nomorOrderPrincipal? } }. Item super (saran wajib dihitung ulang server, semua harus dijawab) + stok toko ditulis
  *   bersama; `selesai` menandai langkah Order kunjungan selesai: salesman input di AccAPI membawa ref `websales:<id>` dari order yang SUDAH
  *   terkirim ke antrean Web Sales; salesman input di sistem principal membawa ref `principal` ("Sudah input order").
  * Caller: app/(dashboard)/form-kontrol/visit/[custCode]/order/OrderKunjungan.tsx.
- * Dependensi: lib/form-kontrol (resolveScope, canAccessSales, simpanOrderKunjungan), lib/form-kontrol/item-super(-db) (periksaTawaran,
+ * Dependensi: lib/form-kontrol (resolveScope, simpanOrderKunjungan), lib/form-kontrol/item-super(-db) (periksaTawaran,
  *   muatSaranKunjungan), lib/form-kontrol/order-kunjungan (periksaStok, periksaRefOrder), db sales_profile (sumber_order), lib/order-cabang jawabGalat.
  * Side Effects: upsert tawaran_item_super + stok_toko_kunjungan, UPDATE ao_control_daily.order_ref/order_dicatat_pada(/invoice_number).
  *   TIDAK menulis ke Accurate dan TIDAK membuat order (order Web Sales dikirim layar ke FastAPI /websales/orders sebelum `selesai`).
@@ -15,7 +16,7 @@ import { eq } from "drizzle-orm";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { db } from "@/lib/db";
 import { salesProfile } from "@/db/schema";
-import { canAccessSales, galatTanggalSalesman, resolveScope, simpanOrderKunjungan } from "@/lib/form-kontrol";
+import { galatTanggalSalesman, resolveScope, simpanOrderKunjungan } from "@/lib/form-kontrol";
 import { muatSaranKunjungan } from "@/lib/form-kontrol/item-super-db";
 import { periksaTawaran } from "@/lib/form-kontrol/item-super";
 import { periksaRefOrder, periksaStok } from "@/lib/form-kontrol/order-kunjungan";
@@ -62,7 +63,7 @@ export async function POST(req: Request) {
             return tolak(400, "INPUT_TIDAK_VALID", "salesCode, custCode, principle, dan date wajib.");
         }
         const scope = await resolveScope(session);
-        if (!canAccessSales(scope, salesCode)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        if (!await divisiSalesSah(scope, salesCode, principle)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         // Owner 16 Nov 2026: akun salesman tidak mengisi tanggal mundur (tanggal = hari ini WITA server).
         const mundur = galatTanggalSalesman(scope, date, witaToday());
         if (mundur) return jawabGalat(mundur);
@@ -77,11 +78,12 @@ export async function POST(req: Request) {
         const s = body.selesai as Record<string, unknown> | null | undefined;
         if (s != null) {
             const [profil] = await db.select({ sumberOrder: salesProfile.sumberOrder }).from(salesProfile).where(eq(salesProfile.salesCode, salesCode)).limit(1);
-            const sumber = profil?.sumberOrder === "principal" ? "principal" : "accapi";
+            if (!profil) return tolak(409, "PROFIL_TIDAK_ADA", "Profil salesman belum tersedia.");
+            const sumber = profil.sumberOrder === "principal" ? "principal" : "accapi";
             const salah = periksaRefOrder(s.ref, sumber);
             if (salah) return tolak(409, "REF_ORDER_TIDAK_SESUAI", salah);
             selesai = { ref: teks(s.ref) };
-            if (sumber === "accapi") {
+            if (sumber === "accapi" && selesai.ref.startsWith("websales:")) {
                 const g = await periksaPermintaan(req, selesai.ref.slice("websales:".length), custCode, date);
                 if (g) return tolak(g.status, g.kode, g.error);
             }

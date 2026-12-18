@@ -543,8 +543,8 @@ test("kunjungi ulang: pemilik (menunggu/disetujui) hari ini, sama = baris sama, 
 });
 
 test("R4 kartu rute NOO: nooStatus + alasan tolak ikut baris rute lewat SATU query noo_toko; toko ditolak TETAP di rute; pelanggan biasa tanpa tanda; tanpa data pribadi", { skip: pgSkip }, async () => {
-    const rute = async (u: string, salesCode: string) => jawab(await sebagai(u, () => m.ao.GET(req(`/api/form-kontrol/ao-control?${new URLSearchParams({
-        salesCode, principle: "PRINCIPLE A", date: HARI_INI })}`))));
+    const rute = async (u: string, salesCode: string, principle = "PRINCIPLE A", date = HARI_INI) => jawab(await sebagai(u, () => m.ao.GET(req(`/api/form-kontrol/ao-control?${new URLSearchParams({
+        salesCode, principle, date })}`))));
     type Kartu = { custCode: string; luarRute: boolean; nooStatus: string | null; nooAlasanTolak: string | null };
     const kodeD = (await pool.query(`SELECT kode FROM noo_toko WHERE nama_toko = 'TOKO BARU D'`)).rows[0].kode as string;
     const kodeB = (await pool.query(`SELECT kode FROM noo_toko WHERE id = $1`, [ID_B])).rows[0].kode as string;
@@ -597,7 +597,10 @@ test("R4 kartu rute NOO: nooStatus + alasan tolak ikut baris rute lewat SATU que
         if (String(typeof q === "string" ? q : q?.text).includes('"noo_toko"')) nQuery++;
         return asli.apply(this, x);
     };
-    try { assert.equal((await rute("u-slc", "M-SLC")).status, 200); } finally { pool2.query = asli; }
+    // Pilot JKS 21 Des 2026: principal yang diminta harus milik salesman itu (divisi Accurate-nya atau JKS-nya). M-SLC = divisi CABANG A tanpa JKS;
+    // tanggal lampau = rute kosong (pengajuan NOO-nya hari ini).
+    try { assert.equal((await rute("u-slc", "M-SLC", "CABANG A", "2026-01-05")).status, 200); } finally { pool2.query = asli; }
+    assert.equal((await rute("u-slc", "M-SLC")).status, 403, "principal milik salesman lain ditolak");
     assert.equal(nQuery, 0, "rute tanpa baris NOO tidak menyentuh noo_toko");
 });
 

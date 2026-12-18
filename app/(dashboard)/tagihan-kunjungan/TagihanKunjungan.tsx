@@ -10,6 +10,7 @@
  * Side Effects: HTTP baca saja.
  */
 "use client";
+import { metodeNota, type NotaDibayar } from "@/lib/form-kontrol/nota";
 
 import { useCallback, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
@@ -29,7 +30,7 @@ type Baris = {
     checkinAt: string | null; checkoutAt: string | null; tagihStatus: "tertagih" | "tidak_tertagih"; tagihNominal: number | null;
     tagihAlasan: string | null; tagihCatatan: string | null; nota: Ringkas | null;
     /** Tagih per nota (owner 11 Des 2026); null = baris lama / tidak tertagih. */
-    tagihNota: { fakturId: number; nomor: string; nominal: number }[] | null; tagihCara: string | null; tagihFotoUrl: string | null;
+    tagihNota: NotaDibayar[] | null; tagihCara: string | null; tagihFotoUrl: string | null;
     tagihGiroNomor: string | null; tagihGiroJatuhTempo: string | null;
 };
 type Bagian = "hasil" | "form" | "kasir";
@@ -69,9 +70,10 @@ export default function TagihanKunjungan({ hariIni }: { hariIni: string }) {
     // Rincian bayar per nota (owner 11 Des 2026): cara, nota + nominal, giro, foto bukti.
     const bayar = (b: Baris) => b.tagihStatus !== "tertagih" || !b.tagihCara ? null : (
         <div className="fi-small">
-            {CARA_BAYAR.find((c) => c.kode === b.tagihCara)?.label ?? b.tagihCara}
+            {metodeNota(b.tagihNota).map(x => [CARA_BAYAR.find(c => c.kode === x.cara)?.label, x.bank, rupiah(x.nominal)].filter(Boolean).join(" ")).join(" + ")
+                || CARA_BAYAR.find((c) => c.kode === b.tagihCara)?.label || b.tagihCara}
             {b.tagihGiroNomor ? ` ${b.tagihGiroNomor}${b.tagihGiroJatuhTempo ? `, jatuh tempo ${b.tagihGiroJatuhTempo}` : ""}` : ""}
-            {" · "}{(b.tagihNota ?? []).map((x) => `${x.nomor} ${rupiah(Number(x.nominal))}`).join(", ")}
+            {" · "}{(b.tagihNota ?? []).map((x) => `${x.nomor} ${rupiah(Number(x.nominal))}${x.rincian ? " (" + x.rincian.map(y => [y.cara, y.bank, rupiah(y.nominal)].filter(Boolean).join(" ")).join(" + ") + ")" : ""}`).join(", ")}
             {b.tagihFotoUrl && <> · <a href={b.tagihFotoUrl} target="_blank" rel="noreferrer">Foto bukti</a></>}
         </div>
     );
@@ -138,7 +140,7 @@ export default function TagihanKunjungan({ hariIni }: { hariIni: string }) {
                         <ListItem title={b.custName} doc={b.custCode} badge={hasil(b)}
                             meta={<>
                                 {b.salesName} · {b.principle} · {order(b) ? "Order" : "Tidak order"}{b.checkinAt ? ` · ${waktuWita(b.checkinAt)} WITA` : ""}
-                                <br />{teksNota(b.nota)}{b.tagihCatatan && <><br />Catatan: {b.tagihCatatan}</>}
+                                <br />{teksNota(b.nota)}{bayar(b)}{b.tagihCatatan && <><br />Catatan: {b.tagihCatatan}</>}
                             </>} />
                     )}
                     empty={rows.length === 0

@@ -169,16 +169,22 @@ export function useSrcFoto(url: string | null | undefined): string | null {
  * Siapkan rute hari ini di ponsel (owner 12 Des 2026): service worker menyimpan halaman kunjungan + data tiap toko supaya bisa dibuka tanpa
  * sinyal. Hanya URL yang belum disiapkan hari ini; yang berhasil dicatat di localStorage (dibalas service worker).
  */
+const disiapkan = new Set<string>();
 export function siapkanLuring(urls: string[]) {
     const sw = typeof navigator !== "undefined" ? navigator.serviceWorker?.controller : null;
     if (!sw || !navigator.onLine) return;
     const kunci = `fk-luring-siap-${hariIniWita()}`;
     let sudah: string[] = [];
     try { sudah = JSON.parse(localStorage.getItem(kunci) ?? "[]") as string[]; } catch { /* rusak = mulai lagi */ }
-    const baru = [...new Set(urls)].filter((u) => !sudah.includes(u));
+    const baru = [...new Set(urls)].filter((u) => !sudah.includes(u) && !disiapkan.has(u));
     if (baru.length === 0) return;
+    baru.forEach((u) => disiapkan.add(u));
+    const lepas = () => baru.forEach((u) => disiapkan.delete(u));
+    const batas = setTimeout(lepas, 180_000);
     const ch = new MessageChannel();
     ch.port1.onmessage = (e: MessageEvent<{ ok?: string[] }>) => {
+        clearTimeout(batas);
+        lepas();
         try {
             for (const k of Object.keys(localStorage)) if (k.startsWith("fk-luring-siap-") && k !== kunci) localStorage.removeItem(k);
             const kini = JSON.parse(localStorage.getItem(kunci) ?? "[]") as string[];

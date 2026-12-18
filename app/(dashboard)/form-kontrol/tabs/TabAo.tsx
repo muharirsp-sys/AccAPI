@@ -88,7 +88,7 @@ function badgeNoo(r: AoRow): ReactNode {
 const namaBulan = (ymd: string) => { const t = new Date(`${ymd}T00:00:00`); return Number.isNaN(t.getTime()) ? "bulan ini" : new Intl.DateTimeFormat("id-ID", { month: "long" }).format(t); };
 
 /** Ringkasan Form Tagihan dari GET ao-control (lib/form-kontrol/nota-db tagihanHariIni). */
-type TagihanHariIni = { nota: number; toko: number; sisa: number; lewatTempo: number; notaTertagih: number; tertagih: number };
+type TagihanHariIni = { dekat?: { kode:string; nama:string|null; nomor:string; sisa:number }[]; nota: number; toko: number; sisa: number; lewatTempo: number; notaTertagih: number; tertagih: number };
 const ringkas = (n: number) => new Intl.NumberFormat("id-ID", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 
 /**
@@ -431,8 +431,13 @@ export default function TabAo({ scope }: { scope: Scope }) {
                             </dl>
                             <p className="fi-caption fi-tnum" style={{ margin: 0 }}>
                                 {tagihan.nota} nota di {tagihan.toko} toko{tagihan.lewatTempo > 0 ? <>, <b style={{ color: "var(--neg)" }}>{tagihan.lewatTempo} lewat jatuh tempo</b></> : ""}.
-                                {" "}Dari Form Tagihan {principle} yang disusun pagi ini; nota ini ditandai &quot;Di form tagihan&quot; saat kunjungan.
+                                {" "}Dari Form Tagihan {principle} yang disusun pagi ini. Nota ini ditandai &quot;Di form tagihan&quot; saat kunjungan.
                             </p>
+                            {!!tagihan.dekat?.length && <details className="fi-small">
+                                <summary>{tagihan.dekat.length} nota di dekat rute, di luar JKS</summary>
+                                <p>Gunakan Kunjungan luar rute untuk mencatat penagihan di toko ini.</p>
+                                {tagihan.dekat.map(n => <div key={n.nomor}>{n.nama ?? n.kode} · {n.kode} · {n.nomor} · {rp(n.sisa)}</div>)}
+                            </details>}
                         </div>
                     )}
                 </div>

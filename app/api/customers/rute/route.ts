@@ -14,6 +14,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, inArray, isNotNull, like, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { canAccessSales, resolveScope } from "@/lib/form-kontrol/scope";
 import { branch, customer } from "@/db/schema";
 import { cakupanCabang, jawabGalat, pilihPelangganRute } from "@/lib/order-cabang";
 import { channelOutlet } from "@/lib/principal-validation";
@@ -39,9 +40,23 @@ export async function GET(request: NextRequest) {
     }
     const sah = kode.filter((k) => k.length <= PANJANG_KODE_MAKS);
 
-    const scope = await cakupanCabang(String(gate.session?.user?.id ?? ""), gate.perms);
+    const scope = await cakupanCabang(String(gate.session?.user?.id ?? ""), gate.perms, gate.session?.user.role === "salesman");
     if ("galat" in scope) return jawabGalat(scope.galat);
-    const cakupan = scope.cakupan;
+    let cakupan = scope.cakupan;
+    const salesCode = request.nextUrl.searchParams.get("salesCode")?.trim();
+    if (salesCode) {
+        const tolak = () => NextResponse.json({ ok: false, kode: "RUTE_SALES", error: "Divisi salesman tidak terverifikasi atau di luar akses Anda." }, { status: 403 });
+        if (!gate.session || !gate.perms.has("form_kontrol.view") || (!cakupan.semua && cakupan.salesCode !== salesCode)
+            || !canAccessSales(await resolveScope(gate.session), salesCode)) return tolak();
+        // Akun lintas divisi harus mengikuti karyawan Accurate tujuan, bukan memilih pelanggan pertama.
+        if (cakupan.semua) {
+            const { rows } = await db.execute(sql`SELECT e.branch_id, b.name FROM sales_profile s JOIN accurate_employee e
+                ON upper(trim(e.number)) = upper(trim(s.sales_code)) JOIN branch b ON b.id=e.branch_id
+                WHERE s.sales_code=${salesCode} AND s.accurate_linked AND e.salesman AND e.suspended IS NOT TRUE AND b.suspended IS NOT TRUE`);
+            if (rows.length !== 1) return tolak();
+            cakupan = { semua: false, branchId: Number(rows[0].branch_id), branchName: String(rows[0].name), salesCode };
+        }
+    }
 
     // Kandidat = kode persis ATAU berawalan kode + "-" (huruf besar, ter-trim); aturan "satu akhiran" diputuskan pilihPelangganRute.
     // `%`/`_`/`\` dari kode JKS diperlakukan sebagai huruf biasa. Tanpa saring suspended: pelanggan nonaktif dilaporkan, bukan disembunyikan.

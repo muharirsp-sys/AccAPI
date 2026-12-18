@@ -60,7 +60,7 @@ export async function POST(req: Request) {
         if (date !== hariIni) {
             return jawabGalat({ status: 400, kode: "TANGGAL_BUKAN_HARI_INI", error: `Kunjungan luar rute hanya untuk hari ini (${hariIni}); muat ulang Rute hari ini.` });
         }
-        const c = await cakupanCabang(String(session.user.id), gate.perms!);
+        const c = await cakupanCabang(String(session.user.id), gate.perms!, true);
         if ("galat" in c) return jawabGalat(c.galat);
         const cakupan = c.cakupan;
         const jks = await getJksPrinciples([salesCode]);

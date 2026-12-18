@@ -108,26 +108,31 @@ export type GalatOrder = { status: number; kode: string; error: string; [k: stri
  * salesman = `accurate_employee.branch_id`). `sales_profile.accurate_branch_id` SENGAJA tidak dibaca: salinan cabang akan basi diam-diam
  * begitu karyawan dipindah cabang di Accurate; cabang karyawan ikut sync employee/list.do.
  */
-export async function cakupanCabang(userId: string, perms: ReadonlySet<string>): Promise<{ cakupan: Cakupan } | { galat: GalatOrder }> {
+export async function cakupanCabang(userId: string, perms: ReadonlySet<string>, kunciSales = false): Promise<{ cakupan: Cakupan } | { galat: GalatOrder }> {
     const tripwire = tripwireIzin(perms);
     if (tripwire) return { galat: tripwire };
-    if (perms.has("order.view")) return { cakupan: { semua: true } };
+    if (!kunciSales && perms.has("order.view")) {
+        // Role staff + sales_profile juga merupakan Sales di Form Kontrol.
+        const profil = await db.execute(sql`select 1 from "user" u where u.id=${userId} and
+            (u.role='salesman' or (u.role='staff' and exists(select 1 from sales_profile sp where sp.user_id=u.id))) limit 1`);
+        if (!profil.rows.length) return { cakupan: { semua: true } };
+    }
     // Hanya profil yang DITAUTKAN admin (`accurate_linked`); profil Form Kontrol yang tautannya dilepas tetap ada tetapi tidak membuka order.
     const res = await db.execute(sql`
-        SELECT sp.sales_code, e.id AS employee_id, e.branch_id, e.salesman, e.suspended, b.name AS branch_name
+        SELECT sp.sales_code, e.id AS employee_id, e.branch_id, e.salesman, e.suspended, b.name AS branch_name, b.suspended AS divisi_nonaktif
         FROM sales_profile sp
         LEFT JOIN accurate_employee e ON upper(trim(e.number)) = upper(trim(sp.sales_code))
         LEFT JOIN branch b ON b.id = e.branch_id
         WHERE sp.user_id = ${userId} AND sp.accurate_linked`);
     const rows = res.rows as Array<{ sales_code: string; employee_id: number | null; branch_id: number | string | null;
-        salesman: boolean | null; suspended: boolean | null; branch_name: string | null }>;
+        salesman: boolean | null; suspended: boolean | null; branch_name: string | null; divisi_nonaktif: boolean | null }>;
     const belum = (alasan: string): { galat: GalatOrder } => ({ galat: { status: 403, kode: "SALESMAN_BELUM_TERHUBUNG",
         error: `Akun Anda belum terhubung ke karyawan salesman Accurate${alasan}. Minta admin menautkannya di menu User; sampai itu order tidak bisa dibuat.` } });
     const kode = [...new Set(rows.map((r) => r.sales_code))];
     if (kode.length === 0) return belum("");
     if (kode.length > 1) return belum(` (akun punya ${kode.length} profil sales: ${kode.join(", ")})`);
     if (!rows.some((r) => r.employee_id !== null)) return belum(` (kode ${kode[0]} tidak ada di karyawan Accurate)`);
-    const aktif = rows.filter((r) => r.salesman === true && r.suspended !== true && r.branch_id !== null);
+    const aktif = rows.filter((r) => r.salesman === true && r.suspended !== true && r.branch_id !== null && r.branch_name && r.divisi_nonaktif !== true);
     if (aktif.length !== 1) {
         const sebab = aktif.length > 1 ? "lebih dari satu karyawan aktif bernomor itu"
             : rows.some((r) => r.suspended) ? "karyawan nonaktif (suspended) di Accurate"

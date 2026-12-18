@@ -92,7 +92,7 @@ test("Tanpa sinyal: check-in, tagih per nota + foto, check-out antre di ponsel; 
     await main.getByRole("radiogroup", { name: "Hasil tagih nota" }).getByText("Tertagih", { exact: true }).click();
     await main.getByLabel("Nota INV/2610/KN0001 dibayar").check();
     await main.getByLabel(/Nominal dibayar INV\/2610\/KN0001/).fill("500.000");
-    await main.getByRole("radiogroup", { name: "Cara bayar" }).getByText("Tunai", { exact: true }).click();
+    await main.getByRole("checkbox", { name: "Tunai" }).check();
     await foto(page, "Ambil foto bukti bayar", "Foto Bukti Kunjungan");
     await expect(main.getByText("Tersimpan di ponsel · terkirim saat ada sinyal", { exact: true })).toBeVisible(NAV);
     await main.getByRole("button", { name: "Simpan & lanjut" }).click();
