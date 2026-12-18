@@ -4,7 +4,8 @@
  * Caller: app/(dashboard)/finance (S6b).
  * Dependensi: lib/accurate-write-attempt (latestAttemptsBySubject, purchasePaymentSubject), lib/rbac/resolve.
  * Main Functions: GET ?invoices=INV-1,INV-2&invoices=INV-3 (satu parameter = satu kelompok, maks. 100) ->
- *   {ok, data:[{invoices, subjectKey, attempt|null}]}; attempt memuat clientRef (record pengirim) dan targetDbId. Subjek = himpunan faktur yang sama dengan POST (format kunci tidak berubah).
+ *   {ok, data:[{invoices, subjectKey, attempt|null}]}; attempt memuat clientRef (record pengirim), targetDbId,
+ *   lebihBayar (0 = pas), dan jurnal (percobaan Jurnal Umum kelebihan bayarnya; null = belum pernah dikirim). Subjek = himpunan faktur yang sama dengan POST (format kunci tidak berubah).
  * Side Effects: SELECT accurate_write_attempt (+ nama user). Tidak menulis apa pun, tidak memanggil Accurate.
  */
 import { NextResponse } from "next/server";
@@ -13,13 +14,16 @@ import { requirePermission } from "@/lib/rbac/resolve";
 import {
     attemptStatus, latestAttemptsBySubject, PURCHASE_PAYMENT_OPERATION, purchasePaymentSubject, type AttemptView,
 } from "@/lib/accurate-write-attempt";
+import { JURNAL_OPERATION, jurnalSubject, lebihTercatat } from "@/lib/jurnal-lebih-bayar";
 
 const MAX_GROUPS = 100;
 
 /** Jam WITA (UTC+8, tanpa DST) untuk tampilan; ISO asli tetap dikirim. */
 const wita = (d: Date) => new Date(d.getTime() + 8 * 3600_000).toISOString().slice(0, 19).replace("T", " ");
 
-function view(a: AttemptView) {
+const subjekJurnal = (a: AttemptView) => (a.state === "posted" && a.accurateNumber && lebihTercatat(a.outcome) ? jurnalSubject(a.targetDbId, a.accurateNumber) : "");
+
+function view(a: AttemptView, jurnal?: AttemptView) {
     const resolution = (a.resolution ?? null) as Record<string, unknown> | null;
     return {
         attemptId: a.id,
@@ -40,6 +44,8 @@ function view(a: AttemptView) {
         updatedAt: a.updatedAt.toISOString(),
         updatedAtWita: wita(a.updatedAt),
         message: String((a.outcome as { message?: unknown } | null)?.message ?? ""),
+        lebihBayar: lebihTercatat(a.outcome),
+        jurnal: jurnal ? { status: attemptStatus(jurnal.state, jurnal.stale), number: jurnal.accurateNumber, updatedAtWita: wita(jurnal.updatedAt) } : null,
         resolution: resolution && {
             decision: resolution.decision ?? null, by: resolution.by ?? null, at: resolution.at ?? null,
             reason: resolution.reason ?? null, checkedSource: resolution.checked_source ?? null,
@@ -63,9 +69,10 @@ export async function GET(request: Request) {
         return NextResponse.json({ ok: false, error: `Maksimal ${MAX_GROUPS} kelompok per permintaan.` }, { status: 400 });
     }
     const subjects = groups.map((invoices) => purchasePaymentSubject({ detailInvoice: invoices.map((invoiceNo) => ({ invoiceNo, paymentAmount: 0 })) }));
-    let latest: Map<string, AttemptView>;
+    let latest: Map<string, AttemptView>, jurnal: Map<string, AttemptView>;
     try {
         latest = await latestAttemptsBySubject(db, PURCHASE_PAYMENT_OPERATION, [...new Set(subjects)]);
+        jurnal = await latestAttemptsBySubject(db, JURNAL_OPERATION, [...latest.values()].map(subjekJurnal).filter(Boolean));
     } catch (err) {
         console.error("[finance/purchase-payment/attempts] baca attempt gagal:", err);
         return NextResponse.json({ ok: false, error: "Status posting tidak bisa dibaca dari database. Coba lagi." }, { status: 503 });
@@ -74,7 +81,7 @@ export async function GET(request: Request) {
         ok: true,
         data: groups.map((invoices, i) => {
             const attempt = latest.get(subjects[i]);
-            return { invoices, subjectKey: subjects[i], attempt: attempt ? view(attempt) : null };
+            return { invoices, subjectKey: subjects[i], attempt: attempt ? view(attempt, jurnal.get(subjekJurnal(attempt))) : null };
         }),
     });
 }

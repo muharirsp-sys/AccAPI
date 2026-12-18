@@ -32,8 +32,8 @@ import { KOSONG } from "@/lib/tampil";
 import { useHariBeku } from "../form-kontrol/lapangan";
 import { DialogHubungkanCbd } from "../payments/HubungkanCbd";
 import {
-    SeparuhJalan, TidakPasti, bacaRencana, bacaSesi, muatFinance, muatMaster, postingPurchasePayment, recordKey, selesaikanTidakPasti, simpanPembagianPotongan, simpanTujuan, tandaiCbdDitransfer, ubahStatusTransfer, urlBerkas,
-    type DataFinance, type FinanceMapping, type FinanceRecord, type MasterAccurate, type SesiAccurate,
+    SeparuhJalan, TidakPasti, bacaRencana, bacaSesi, buatJurnalLebihBayar, muatFinance, muatMaster, postingPurchasePayment, recordKey, selesaikanTidakPasti, simpanPembagianPotongan, simpanTujuan, tandaiCbdDitransfer, ubahStatusTransfer, urlBerkas,
+    type DataFinance, type FinanceMapping, type FinanceRecord, type HasilJurnal, type MasterAccurate, type SesiAccurate,
 } from "./posting";
 
 type Saring = "semua" | "belum" | "tidak_pasti" | "terposting";
@@ -94,8 +94,8 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
         : undefined;
 
     // Tahap 3: bawaan tujuan = pemasok Faktur Pembelian di Accurate (sinkron Pembayaran) + rekening menurut rute — Bank Panin (SPPD) =
-    // rekening Panin Dubai di master (satu-satunya bernama "Panin"), Non Panin = rekening tersimpan principal ini (bukan rekening Panin).
-    const rekeningPanin = useMemo(() => { const x = (master.data?.rekening ?? []).filter((o) => /panin/i.test(o.nama)); return x.length === 1 ? x[0] : undefined; }, [master.data]);
+    // rekening Panin Dubai di master (satu-satunya bernama "Panin Dubai", atau satu-satunya "Panin"), Non Panin = rekening tersimpan principal ini (bukan rekening Panin).
+    const rekeningPanin = useMemo(() => { const x = (master.data?.rekening ?? []).filter((o) => /panin/i.test(o.nama)); const dubai = x.filter((o) => /panin dubai/i.test(o.nama)); return dubai.length === 1 ? dubai[0] : x.length === 1 ? x[0] : undefined; }, [master.data]);
     const saranTujuan = (b: Baris): FinanceMapping => {
         const m = b.r.mapping ?? KOSONG_MAP;
         const vendorNo = b.r.vendor_accurate || m.vendorNo || "";
@@ -199,7 +199,8 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
             setDrafTujuan((s) => tanpa(s, b.key));
             if (h.jenis === "terposting") {
                 bersihkanDraf(b.key);
-                setHasil({ tone: "pos", judul: `Terposting ${h.nomor} · ${total} · ${tujuanDb.alias || `ID ${tujuanDb.id}`}`, isi: h.catatan ? "Hasil posting sebelumnya dicatat; tidak ada kiriman baru ke Accurate." : `${b.r.draft_label} · ${b.r.principle}. Status transfer dan posting dimuat ulang.${h.lebihBayar ? ` Kelebihan bayar belum tercatat; buat ${jurnalLebihBayar(h.lebihBayar, tujuanDari(b).bankNo || KOSONG)}.` : ""}` });
+                const isi = h.catatan ? "Hasil posting sebelumnya dicatat; pembayarannya tidak dikirim ulang." : `${b.r.draft_label} · ${b.r.principle}. Status transfer dan posting dimuat ulang.`;
+                setHasil({ tone: h.jurnal?.jenis === "belum" ? "warn" : "pos", judul: `Terposting ${h.nomor} · ${total} · ${tujuanDb.alias || `ID ${tujuanDb.id}`}`, isi: h.jurnal ? `${isi} ${kalimatJurnal(h.jurnal)}` : isi });
             } else if (h.jenis === "sedang") {
                 setHasil({ tone: "info", judul: `${b.r.draft_label} sedang diposting dari sesi atau tab lain.`, isi: `${h.pesan} Status dimuat ulang; jangan posting lagi dari sini.` });
             } else if (h.jenis === "tidak_pasti" && h.nomor) {
@@ -222,6 +223,15 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
         } finally {
             postingRef.current.delete(b.key);
         }
+    }
+
+    /** Jurnal kelebihan bayar yang belum ada (izin belum ada, jawaban hilang): diulang dari detail pengajuan. */
+    async function jalankanJurnal(b: Baris) {
+        if (!data?.sesi?.id) throw new Error("Buka database Accurate dulu.");
+        const h = await buatJurnalLebihBayar(b.r, data.sesi.id);
+        if (h.jenis === "belum") throw new Error(h.pesan);
+        setHasil({ tone: "pos", judul: kalimatJurnal(h), isi: `${b.r.draft_label} · ${b.r.principle}.` });
+        muatUlang();
     }
 
     /** CBD ditransfer sebelum LPB-nya datang: tanggal + bukti dicatat sekarang, postingnya menyusul (owner 16 Des 2026). */
@@ -364,7 +374,7 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
             onTujuan={(t) => setDrafTujuan((s) => ({ ...s, [terpilih.key]: { ...tujuanDari(terpilih), ...t } }))}
             onTanggal={(v) => setDrafTanggal((s) => ({ ...s, [terpilih.key]: v }))}
             onBukti={(f) => setBukti((s) => ({ ...s, [terpilih.key]: f }))}
-            onSimpanTujuan={() => simpanTujuanBaris(terpilih)} onMuatMaster={muatUlangMaster} onPembagian={(p) => simpanPembagianBaris(terpilih, p)}
+            onSimpanTujuan={() => simpanTujuanBaris(terpilih)} onMuatMaster={muatUlangMaster} onPembagian={(p) => simpanPembagianBaris(terpilih, p)} onJurnal={() => jalankanJurnal(terpilih)}
             onDialog={(jenis) => setDialog({ jenis, key: terpilih.key, pada: Date.now() })} />
     );
 
@@ -474,7 +484,7 @@ type DetailProps = {
     tujuan: FinanceMapping; tujuanBerubah: boolean; tanggalTransfer: string; bukti: File | null;
     master: Load<MasterAccurate>; masterAktif: boolean; izin: ReturnType<typeof izinFinance>; menyimpan: boolean; galatTujuan?: string;
     onTujuan: (t: FinanceMapping) => void; onTanggal: (v: string) => void; onBukti: (f: File | null) => void;
-    onSimpanTujuan: () => Promise<void>; onPembagian: (p: Pembagian) => Promise<void>; onMuatMaster: () => void; onDialog: (jenis: NonNullable<Dialog>["jenis"]) => void;
+    onSimpanTujuan: () => Promise<void>; onPembagian: (p: Pembagian) => Promise<void>; onJurnal: () => Promise<void>; onMuatMaster: () => void; onDialog: (jenis: NonNullable<Dialog>["jenis"]) => void;
 };
 
 type Pembagian = { klaim: number; pembelian: number };
@@ -588,7 +598,7 @@ function Detail(p: DetailProps) {
                         onChange={(e) => p.onTujuan({ vendorNo: e.target.value, vendorName: m.pemasok.find((o) => o.no === e.target.value)?.nama || "" })}>
                         {opsi(m.pemasok, p.tujuan.vendorNo, p.tujuan.vendorName)}</select>}
                 </FormField>
-                <FormField label="Rekening bank" required help="Rekening yang pernah dipakai pelunasan pembelian di Accurate." error={bankAsing && !m.terpotong ? "Rekening ini belum pernah dipakai pelunasan pembelian di database Accurate ini." : !p.tujuan.bankNo ? "Rekening wajib sebelum posting." : undefined}>
+                <FormField label="Rekening bank" required help={m.rekeningTerbatas ? "Hanya rekening yang pernah dipakai membayar. Masuk ulang Accurate di Sesi Accurate satu kali untuk melihat semua rekening." : "Akun Kas & Bank aktif di Accurate."} error={bankAsing && !m.terpotong ? (m.rekeningTerbatas ? "Rekening ini belum pernah dipakai pelunasan pembelian di database Accurate ini." : "Rekening ini bukan akun Kas & Bank aktif di database Accurate ini.") : !p.tujuan.bankNo ? "Rekening wajib sebelum posting." : undefined}>
                     {(a11y) => <select {...a11y} className="fi-input" value={p.tujuan.bankNo || ""} disabled={Boolean(tujuanTerkunci)}
                         onChange={(e) => p.onTujuan({ bankNo: e.target.value, bankName: m.rekening.find((o) => o.no === e.target.value)?.nama || "" })}>
                         {opsi(m.rekening, p.tujuan.bankNo, p.tujuan.bankName)}</select>}
@@ -727,6 +737,7 @@ function Detail(p: DetailProps) {
                                 : "Belum mencatat hasil ini; tekan Catat hasil posting (tidak mengirim ulang)."] as [string, ReactNode]] : []),
                             ...(r.accurate_post_resolution ? [["Diselesaikan", `${orang(r.accurate_post_resolution.by)} · ${r.accurate_post_resolution.at ?? ""} WITA · ${r.accurate_post_resolution.note ?? ""}`] as [string, ReactNode]] : []),
                         ]} />
+                        {kode === "terposting" && a?.lebihBayar ? <JurnalLebih a={a} alasan={p.izin.posting ?? (sesi?.id === a.targetDbId ? undefined : "Buka database Accurate tempat pembayaran ini diposting dulu.")} onBuat={p.onJurnal} /> : null}
                     </div>
                 </Section>
             )}
@@ -742,6 +753,28 @@ function Detail(p: DetailProps) {
                 <Button variant="primary" icon={<Send className="fi-icon" aria-hidden />} disabled={Boolean(p.alasanPosting)} disabledReason={p.alasanPosting} onClick={() => p.onDialog("pp")}>{label}</Button>
             </FooterToolbar>
         </div>
+    );
+}
+
+/** Hasil membuat jurnal sebagai kalimat pesan. */
+const kalimatJurnal = (h: HasilJurnal) => (h.jenis === "dibuat" ? `Jurnal Umum ${h.nomor} dibuat untuk kelebihan bayar ${rpPersis(h.nilai)}.` : `Jurnal kelebihan bayarnya belum dibuat: ${h.pesan}`);
+
+/** Jurnal Umum kelebihan bayar milik pengajuan terposting: nomornya, atau tombol membuatnya bila belum ada (aman diulang). */
+function JurnalLebih({ a, alasan, onBuat }: { a: AttemptFinance; alasan?: string; onBuat: () => Promise<void> }) {
+    const [buka, setBuka] = useState(false);
+    const nilai = a.lebihBayar ?? 0;
+    if (a.jurnal?.status === "posted") return <KeyValues items={[["Jurnal kelebihan bayar", <span key="j"><span className="fi-mono">{a.jurnal.number}</span> · {rpPersis(nilai)}</span>]]} />;
+    const status = a.jurnal?.status === "unknown" || a.jurnal?.status === "stale" ? "belum pasti; tombol ini memeriksanya di Accurate dulu" : a.jurnal?.status === "sending" ? "sedang dikirim" : "belum dibuat";
+    return (
+        <>
+            <MessageStrip tone="warn" title={`Jurnal Umum kelebihan bayar ${rpPersis(nilai)} ${status}.`}>Pembayarannya sendiri sudah tersimpan di Accurate.</MessageStrip>
+            <div className="fi-btnrow"><Button disabled={Boolean(alasan)} disabledReason={alasan} onClick={() => setBuka(true)}>Buat Jurnal Umum…</Button></div>
+            <ConfirmDialog open={buka} onClose={() => setBuka(false)} tag="Tulis ke Accurate" title="Buat Jurnal Umum kelebihan bayar?" confirmLabel="Buat Jurnal Umum"
+                onConfirm={async () => { await onBuat(); setBuka(false); }}
+                facts={[["Pembayaran", <span key="p" className="fi-mono">{a.accurateNumber}</span>], ["Jurnal", jurnalLebihBayar(nilai, "rekening bank pembayaran itu")]]}>
+                <MessageStrip tone="info" title="Tanggal, cabang, dan rekeningnya mengikuti pembayaran itu di Accurate.">Bila jurnalnya ternyata sudah ada, tidak dibuat lagi.</MessageStrip>
+            </ConfirmDialog>
+        </>
     );
 }
 
@@ -830,7 +863,7 @@ function DialogPosting(p: {
                 </ul>
             )}
             {ok && ok.lebihBayar > 0 && (
-                <MessageStrip tone="info" title="Setelah terposting, catat kelebihan bayarnya di Accurate.">{jurnalLebihBayar(ok.lebihBayar, p.tujuan.bankNo || KOSONG)}, tanggal {p.tanggalTransfer ? tanggalPanjang(p.tanggalTransfer) : KOSONG}. Aplikasi ini belum membuat jurnalnya.</MessageStrip>
+                <MessageStrip tone="info" title="Kelebihan bayarnya dijurnal otomatis sesudah terposting.">{jurnalLebihBayar(ok.lebihBayar, p.tujuan.bankNo || KOSONG)}. Tanggal dan cabangnya sama dengan pembayaran ini.</MessageStrip>
             )}
             {blokir && <p className="fi-small fi-why">{blokir}</p>}
         </ConfirmDialog>
