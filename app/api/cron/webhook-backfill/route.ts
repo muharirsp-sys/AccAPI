@@ -89,7 +89,7 @@ export async function GET(req: Request) {
         const rows = await db.select({ id: salesInvoiceCache.id }).from(salesInvoiceCache)
             .where(and(
                 fakturDalamRentang(from, to),
-                sql`${salesInvoiceCache.rawData}::text not like '%detailItem%'`,
+                sql`(${salesInvoiceCache.jumlahItem} is null and ${salesInvoiceCache.rawData}::text not like '%detailItem%')`,
             ))
             .orderBy(asc(salesInvoiceCache.id));
         const ids = rows.map((row) => row.id);
@@ -126,8 +126,10 @@ export async function GET(req: Request) {
         const rows = await db
             .select({ id: salesInvoiceCache.id })
             .from(salesInvoiceCache)
+            // `jumlah_item` terisi = pasti ber-rincian (lib/sync upsertSalesInvoiceRows; produksi 19 Des 2026: 104.395 dari 104.395), jadi
+            // raw_data hanya dibongkar untuk baris tanpa `jumlah_item`. Sebelumnya tiap menit ribuan raw_data dibongkar (1–1,8 dtk per 1.000 id).
             .where(and(inArray(salesInvoiceCache.id, loggedIds.slice(i, i + 1000)),
-                sql`${salesInvoiceCache.rawData}::text like '%detailItem%'`));
+                sql`(${salesInvoiceCache.jumlahItem} is not null or ${salesInvoiceCache.rawData}::text like '%detailItem%')`));
         for (const r of rows) present.add(r.id);
     }
 

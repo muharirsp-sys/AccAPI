@@ -158,9 +158,17 @@ test("PG sinkron: webhook detail.do mengisi ringkasan; cron list.do (tanpa detai
     await webhook(FAKTUR(103, { customer: { customerNo: "C-7-CBA", name: "TOKO G" }, masterSalesmanId: 5 })); // karyawan tanpa nomor
     await webhook(FAKTUR(104, { customer: { customerNo: "C-9-CBB", name: "TOKO H" }, masterSalesmanId: 4 })); // M-SLD tanpa profil
     await webhook(FAKTUR(106, { number: "SR/CBA/106" })); // bukan INV -> tidak dihitung
+    // Faktur LAMA: rincian ada di raw_data tetapi jumlah_item NULL (produksi 19 Des 2026: 54.994 faktur begini). Penjaga raw_data
+    // di lib/sync tidak boleh menganggapnya "tanpa rincian" hanya karena ringkasannya kosong.
+    await pool.query(`INSERT INTO sales_invoice (id, number, trans_date, total_amount, raw_data, synced_at) VALUES (108, 'INV/CBA/108', $1, 111000,
+        to_jsonb($2::text), '2026-01-01T00:00:00Z')`, [TGL.split("-").reverse().join("/"), JSON.stringify(FAKTUR(108))]);
+    const mentah = async (id: number) => (await pool.query(`SELECT (raw_data #>> '{}') LIKE '%detailItem%' AS rinci, jumlah_item AS i, total_amount::float8 AS t
+        FROM sales_invoice WHERE id = $1`, [id])).rows[0];
+    assert.deepEqual(await mentah(108), { rinci: true, i: null, t: 111000 });
 
-    palsukanAccurate((url) => (url.includes("/sales-invoice/list.do") ? { s: true, sp: { pageCount: 1, rowCount: 2 },
-        d: [tanpaRincian(FAKTUR(101, { totalAmount: 222000 })), tanpaRincian(FAKTUR(105, { customer: { customerNo: "C-9-CBB", name: "TOKO H" } }))] }
+    palsukanAccurate((url) => (url.includes("/sales-invoice/list.do") ? { s: true, sp: { pageCount: 1, rowCount: 3 },
+        d: [tanpaRincian(FAKTUR(101, { totalAmount: 222000 })), tanpaRincian(FAKTUR(105, { customer: { customerNo: "C-9-CBB", name: "TOKO H" } })),
+            tanpaRincian(FAKTUR(108, { totalAmount: 333000 }))] }
         : { s: false, m: `tak terduga ${url}` }));
     try {
         const hasil = await m.sync.syncModule("sales_invoice", CREDS);
@@ -168,6 +176,22 @@ test("PG sinkron: webhook detail.do mengisi ringkasan; cron list.do (tanpa detai
     } finally { globalThis.fetch = fetchAsli; }
     assert.deepEqual(await ringkasDb(101), { s: 1, q: 12, i: 1, d: 100000, t: 222000 }, "list.do memperbarui total tetapi ringkasan tetap");
     assert.deepEqual(await ringkasDb(105), { s: null, q: null, i: null, d: null, t: 111000 }, "faktur baru dari list.do = rincian belum terbaca");
+    // raw_data: jawaban list.do (tanpa rincian) tidak menimpa rincian yang sudah ada — ber-ringkasan (101, tanpa membongkar teks lama)
+    // MAUPUN faktur lama tanpa ringkasan (108, teks lama tetap diperiksa); faktur yang memang belum ber-rincian (105) ditimpa.
+    assert.deepEqual(await mentah(101), { rinci: true, i: 1, t: 222000 }, "ber-ringkasan: rincian dipertahankan");
+    assert.deepEqual(await mentah(108), { rinci: true, i: null, t: 333000 }, "faktur lama tanpa ringkasan: rincian TIDAK tertimpa list.do");
+    assert.deepEqual(await mentah(105), { rinci: false, i: null, t: 111000 }, "belum ber-rincian: raw_data dari list.do");
+    palsukanAccurate((url) => (url.includes("/sales-invoice/list.do") ? { s: true, sp: { pageCount: 1, rowCount: 1 },
+        d: [tanpaRincian(FAKTUR(105, { customer: { customerNo: "C-9-CBB", name: "TOKO H" }, totalAmount: 444000, description: "versi kedua" }))] }
+        : { s: false, m: `tak terduga ${url}` }));
+    try { assert.equal((await m.sync.syncModule("sales_invoice", CREDS)).success, true); } finally { globalThis.fetch = fetchAsli; }
+    assert.equal((await pool.query(`SELECT (raw_data #>> '{}') LIKE '%versi kedua%' AS baru FROM sales_invoice WHERE id = 105`)).rows[0].baru, true,
+        "tanpa rincian di kedua sisi: raw_data mengikuti jawaban terbaru");
+    // Kembalikan keadaan untuk uji berikutnya: faktur lama uji dibuang, 105 kembali ke jawaban list.do semula.
+    await pool.query(`DELETE FROM sales_invoice WHERE id = 108`);
+    palsukanAccurate((url) => (url.includes("/sales-invoice/list.do") ? { s: true, sp: { pageCount: 1, rowCount: 1 },
+        d: [tanpaRincian(FAKTUR(105, { customer: { customerNo: "C-9-CBB", name: "TOKO H" } }))] } : { s: false, m: `tak terduga ${url}` }));
+    try { assert.equal((await m.sync.syncModule("sales_invoice", CREDS)).success, true); } finally { globalThis.fetch = fetchAsli; }
 
     await webhook(FAKTUR(107, { transDate: "11/10/2026" }));
     await webhook(FAKTUR(107, { transDate: "11/10/2026", masterSalesmanId: null, detailItem: [{ quantityDefault: 3, dppAmount: 30000 }] }));
