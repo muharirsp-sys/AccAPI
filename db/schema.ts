@@ -728,6 +728,9 @@ export const salesInvoiceCache = pgTable("sales_invoice", {
     qtyTotal: numeric("qty_total", { mode: "number" }),
     jumlahItem: integer("jumlah_item"),
     dpp: numeric("dpp", { precision: 18, scale: 2, mode: "number" }),
+    // Cabang faktur (`branchName` detail.do) = principal pemiliknya; diisi ringkasFaktur bersama kolom di atas + scripts/backfill-cabang-faktur.mjs.
+    // Terisi => raw_data pasti ber-rincian. NULL = belum diringkas: pembaca WAJIB jatuh ke raw_data (Rekap Promo), bukan menganggapnya tanpa cabang.
+    cabangFaktur: text("cabang_faktur"),
 }, (t) => [
     index("idx_sales_invoice_last_update_at").on(t.lastUpdateAt, t.id),
     index("idx_sales_invoice_created_at").on(t.createdAt, t.id),

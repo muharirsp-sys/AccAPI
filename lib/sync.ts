@@ -258,6 +258,8 @@ async function upsertSalesInvoiceRows(rows: Array<Record<string, unknown>>, q: P
             qtyTotal: sql`coalesce(excluded."qty_total", sales_invoice.qty_total)`,
             jumlahItem: sql`coalesce(excluded."jumlah_item", sales_invoice.jumlah_item)`,
             dpp: sql`coalesce(excluded."dpp", sales_invoice.dpp)`,
+            // Hanya dari jawaban ber-rincian (ringkasFaktur), jadi selalu sejalan dengan raw_data yang dipertahankan di atas.
+            cabangFaktur: sql`coalesce(excluded."cabang_faktur", sales_invoice.cabang_faktur)`,
             syncedAt: bumpSyncedAt("sales_invoice"),
         },
     });
