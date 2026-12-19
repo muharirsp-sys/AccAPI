@@ -373,7 +373,7 @@ const CART_VA = { ok: true, method: "BANK_PANIN", method_label: "Bank Panin", ta
         ] },
 ] };
 
-test("Keranjang VA per transaksi (Forisa MT): wajib VA, No. VA per invoice (wajib, angka, tidak kembar), tanpa potongan, SPPD per VA", async ({ page }) => {
+test("Keranjang VA per transaksi (Forisa MT): wajib VA, No. VA per invoice (wajib, angka), satu VA untuk beberapa invoice = satu transfer, tanpa potongan, SPPD per VA", async ({ page }) => {
     const kirim = await mock(page, (p, r) => {
         if (p === "/payments/cart-info") return json(r, CART_VA);
         if (p === "/api/bank-data/lookup") return json(r, { ok: true, status: "matched", data: { principle: FMT, bank: "BANK PERMATA", rekening: "0000000009", penerima: "PT FORISA NUSAPERSADA", has_rekening: true, va_per_transaksi: true } });
@@ -393,9 +393,17 @@ test("Keranjang VA per transaksi (Forisa MT): wajib VA, No. VA per invoice (waji
     const va1 = main.getByLabel("No. VA INV-F1"), va2 = main.getByLabel("No. VA INV-F2");
     await expect(pendamping.getByText(`${FMT}: 2 invoice belum punya No. VA yang sah.`)).toBeVisible();
     await expect(main.locator(".fi-ftb")).toContainText("Isi No. VA yang sah untuk setiap invoice berjenis VA.");
+    // Owner 19 Des 2026: satu VA untuk beberapa invoice = satu transfer sebesar jumlahnya, di layar dan di surat.
     await va1.fill("8001 0000 0000 0001");
-    await va2.fill("8001000000000001");
-    await expect(main.getByText("Sama dengan invoice INV-F1.")).toBeVisible();
+    await main.getByRole("button", { name: "Pakai VA 8001000000000001 untuk 1 invoice yang kosong" }).click();
+    await expect(va2).toHaveValue("8001000000000001");
+    await expect(main.getByText(/^1 transfer: VA 8001000000000001 · 2 invoice · Rp\s3\.500\.000$/)).toBeVisible();
+    await expect(pendamping.getByText(/belum punya No\. VA yang sah/)).toHaveCount(0);
+    await main.getByRole("button", { name: "Pratinjau surat SPPD (A4)…" }).click();
+    const gabung = page.getByRole("dialog").getByRole("document");
+    await expect(gabung.getByText(": 8001000000000001")).toHaveCount(1);
+    await expect(gabung.getByText(": Rp 3.500.000")).toBeVisible();
+    await page.getByRole("dialog").getByRole("button", { name: "Tutup" }).click();
     await va2.fill("12ab");
     await expect(main.getByText("No. VA harus 8–30 digit angka.")).toBeVisible();
     await va2.fill("8001-0000-0000-0002");

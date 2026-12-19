@@ -346,7 +346,6 @@ def check_va_per_transaksi():
         ("VA kosong", ajukan(), 400, "No. VA wajib"),
         ("bukan angka", ajukan(va={"FRMT1": "12ab3456", "FRMT2": "80010000"}), 400, "digit"),
         ("potongan", ajukan(potongan=100, va={"FRMT1": "80010000", "FRMT2": "80020000"}), 400, "Potongan untuk jenis VA"),
-        ("kembar", ajukan(va={"FRMT1": "80010000", "FRMT2": "8001 0000"}), 400, "dua invoice"),
         ("bentrok", ajukan(va={"FRMT1": "8888000011112222", "FRMT2": "80020000"}), 409, "sudah dipakai rekaman X"),
     ):
         assert r.status_code == kode and kata in r.json().get("error", ""), (kasus, r.status_code, r.text[:200])
@@ -374,6 +373,30 @@ def check_va_per_transaksi():
     assert r.status_code == 200 and r.json()["changes"] == [] and r.json()["items"] == 2, r.text[:300]
     assert ": 8001000000000001" in isi() and ": 8001000000000002" in isi()
     assert shared.load_payments_db()["sppd_settings"]["last_sequence"] == 21
+    # Owner 19 Des 2026: satu VA untuk beberapa invoice = satu transfer sebesar jumlahnya; VA yang sama di principal lain ditolak.
+    db = shared.load_payments_db()
+    db["lpb"].update({"FRMT3": {**lpb("FRMT3", fmt), "nilai_invoice": 1000000.4}, "FRMT4": {**lpb("FRMT4", fmt), "nilai_invoice": 2500000.2},
+                      "FRMT5": lpb("FRMT5", fmt), "V1": lpb("V1")})
+    shared.save_payments_db(db)
+
+    def ajukan_va(ids, gks, va):
+        d = client.post("/payments/cart/create", json={"method": "BANK_PANIN", "record_ids": ids, "target_payment_date": "2026-12-21"}).json()["draft_id"]
+        return client.post("/payments/cart/submit", json={"draft_id": d, "items": [{"group_key": g, "jenis_pembayaran": "VA", "potongan": 0} for g in gks], "nomor_va": va})
+    r = ajukan_va(["FRMT5", "V1"], [gk, "PT UJI||LPB"], {"FRMT5": "8001000000000005", "V1": "8001000000000005"})
+    assert r.status_code == 400 and fmt in r.json()["error"] and "PT UJI" in r.json()["error"], r.text[:200]
+    r = ajukan_va(["FRMT5"], [gk], {"FRMT5": "8001000000000001"})  # VA pengajuan yang sudah terbit
+    assert r.status_code == 409 and "satu VA dibayar satu kali" in r.json()["error"], r.text[:200]
+    assert shared.load_payments_db()["sppd_settings"]["last_sequence"] == 21, "pengajuan VA yang ditolak memakai nomor SPPD"
+    r = ajukan_va(["FRMT3", "FRMT4"], [gk], {"FRMT3": "8001 0000 0000 0003", "FRMT4": "8001000000000003"})
+    assert r.status_code == 200, r.text[:300]
+    sid = r.json()["submission_id"]
+    db = shared.load_payments_db()
+    assert [(i["rekening"], i["amount"]) for i in db["submissions"][sid]["sppd_items"]] == [("8001000000000003", 3500000.6)]
+    assert [round(db["lpb"][k]["nilai_pembayaran"], 2) for k in ("FRMT3", "FRMT4")] == [1000000.4, 2500000.2], "nilai bayar per invoice tetap"
+    xml = isi()
+    assert xml.count(": 8001000000000003") == 1 and xml.count(": Bank Permata") == 1 and ": Rp 3.500.001" in xml
+    r = client.post(f"/payments/submissions/{sid}/regenerate-sppd")
+    assert r.status_code == 200 and r.json()["changes"] == [] and r.json()["items"] == 1, r.text[:300]
     # VA yang terkirim untuk kelompok TRF tidak disimpan (VA basi akan memblok invoice lain).
     db = shared.load_payments_db()
     db["lpb"]["U1"] = lpb("U1")
