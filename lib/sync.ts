@@ -235,9 +235,17 @@ async function upsertSalesInvoiceRows(rows: Array<Record<string, unknown>>, q: P
             // ponytail: cocokkan teksnya, karena raw_data tersimpan sebagai STRING JSON
             // di kolom jsonb sehingga operator `?` tidak bisa dipakai. Kalau suatu saat
             // penyimpanannya diperbaiki jadi objek, ganti dengan `raw_data ? 'detailItem'`.
-            rawData: sql`case when excluded."raw_data"::text like '%detailItem%'
-                               or sales_invoice.raw_data::text not like '%detailItem%'
-                          then excluded."raw_data" else sales_invoice.raw_data end`,
+            //
+            // Percepatan 19 Des 2026 (hasil SAMA, lihat tabel kebenaran di uji): bentuk lama membongkar raw_data LAMA (±10 KB, TOAST)
+            // untuk SETIAP baris yang disinkronkan — 302 rb faktur, 4x sehari, plus penambal tiap menit; log Postgres mencatat puluhan
+            // kueri > 1 dtk per setengah jam darinya. `jumlah_item` terisi hanya dari jawaban ber-rincian (ringkasFaktur), dan di
+            // produksi 19 Des 2026 SELURUH 104.395 faktur ber-`jumlah_item` terbukti memuat detailItem (0 pengecualian). Jadi baris lama
+            // ber-`jumlah_item` pasti ber-rincian -> dipertahankan TANPA membongkar teksnya. Arah sebaliknya TIDAK berlaku (54.994 faktur
+            // lama ber-rincian dengan `jumlah_item` kosong), karena itu baris tanpa `jumlah_item` tetap diperiksa teksnya seperti semula.
+            rawData: sql`case when excluded."raw_data"::text like '%detailItem%' then excluded."raw_data"
+                              when sales_invoice.jumlah_item is not null then sales_invoice.raw_data
+                              when sales_invoice.raw_data::text not like '%detailItem%' then excluded."raw_data"
+                              else sales_invoice.raw_data end`,
             lastUpdate: sql`excluded."last_update"`,
             // COALESCE: kalau Accurate tidak mengirim lastUpdate di satu panggilan,
             // jangan hapus nilai yang sudah benar (pelajaran dari raw_data yang tertimpa).

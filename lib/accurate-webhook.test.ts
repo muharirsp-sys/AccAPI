@@ -3,7 +3,7 @@
    dikenali wajib dilewati, bukan ditebak. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { extractLoggedInvoiceIdsSince, flattenCustomerIds, flattenItemIds, flattenSalesInvoiceIds, salesInvoiceEvents } from "./accurate-webhook.ts";
+import { bacaEntriLogWebhook, idFakturDariEntriLog, uraiLogWebhook, extractLoggedInvoiceIdsSince, flattenCustomerIds, flattenItemIds, flattenSalesInvoiceIds, salesInvoiceEvents } from "./accurate-webhook.ts";
 
 test("envelope faktur dibaca seperti bentuk nyata produksi", () => {
     const payload = [{
@@ -69,4 +69,44 @@ test("event faktur membawa appKey dan jam simpan amplopnya (timestamp = WIB)", (
         .map((e) => [e.id, e.action, e.savedAt]), [[7, "WRITE", null]]);
     assert.deepEqual(flattenSalesInvoiceIds(payload), [101, 102, 103]);
     assert.deepEqual(salesInvoiceEvents(null), []);
+});
+
+test("log webhook dibaca BERTAHAP: hanya tambahan yang diurai, baris belum lengkap ditahan, rotasi = mulai lagi, entri tua dibuang", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "log-webhook-"));
+    const file = path.join(dir, "webhook_events.log");
+    const baris = (at: string, id: number, action: string) => JSON.stringify({ receivedAt: at, payload: [{ type: "SALES_INVOICE",
+        data: [{ salesInvoiceId: id, action }] }] });
+    const sejak = Date.parse("2026-09-24T00:00:00.000Z");
+    let dibaca = 0;
+    const hitung = { ...fs, readSync: ((...a: Parameters<typeof fs.readSync>) => { const n = fs.readSync(...a); dibaca += n; return n; }) as typeof fs.readSync };
+    try {
+        fs.writeFileSync(file, [baris("2026-09-20T00:00:00.000Z", 9, "WRITE"), baris("2026-09-25T01:00:00.000Z", 1, "WRITE"), baris("2026-09-25T01:10:00.000Z", 2, "WRITE")].join("\n") + "\n");
+        const ukuranAwal = fs.statSync(file).size;
+        assert.deepEqual(idFakturDariEntriLog(bacaEntriLogWebhook(file, sejak, hitung), sejak).sort(), [1, 2]);
+        assert.equal(dibaca, ukuranAwal);
+        assert.equal(bacaEntriLogWebhook(file, sejak, hitung).some((e) => e.id === 9), false, "entri lebih tua dari batas simpan dibuang dari memori");
+        // Tanpa perubahan berkas: tidak ada byte yang dibaca lagi.
+        bacaEntriLogWebhook(file, sejak, hitung);
+        assert.equal(dibaca, ukuranAwal);
+        // Tambahan: DELETE untuk id 2 + baris yang BELUM lengkap (tanpa ganti baris) untuk id 3.
+        const utuh = baris("2026-09-25T02:00:00.000Z", 2, "DELETE") + "\n";
+        const tiga = baris("2026-09-25T03:00:00.000Z", 3, "WRITE");
+        fs.appendFileSync(file, utuh + tiga.slice(0, 40));
+        assert.deepEqual(idFakturDariEntriLog(bacaEntriLogWebhook(file, sejak, hitung), sejak).sort(), [1], "aksi terakhir DELETE dilewati; baris terpotong menunggu");
+        assert.equal(dibaca, ukuranAwal + utuh.length + 40, "hanya tambahan yang dibaca");
+        fs.appendFileSync(file, tiga.slice(40) + "\n");
+        assert.deepEqual(idFakturDariEntriLog(bacaEntriLogWebhook(file, sejak, hitung), sejak).sort(), [1, 3]);
+        // Hasil bertahap = hasil membaca seluruh berkas sekaligus.
+        assert.deepEqual(idFakturDariEntriLog(bacaEntriLogWebhook(file, sejak, hitung), sejak).sort(),
+            extractLoggedInvoiceIdsSince(fs.readFileSync(file, "utf8"), sejak).sort());
+        assert.deepEqual(uraiLogWebhook(fs.readFileSync(file, "utf8")).map((e) => [e.id, e.aksi]), [[9, "WRITE"], [1, "WRITE"], [2, "WRITE"], [2, "DELETE"], [3, "WRITE"]]);
+        // Rotasi: berkas lama diganti nama, berkas baru (inode lain, lebih kecil) dibaca dari awal.
+        fs.renameSync(file, file + ".1");
+        fs.writeFileSync(file, baris("2026-09-26T01:00:00.000Z", 7, "WRITE") + "\n");
+        assert.deepEqual(idFakturDariEntriLog(bacaEntriLogWebhook(file, sejak, hitung), sejak), [7]);
+        assert.deepEqual(idFakturDariEntriLog([...bacaEntriLogWebhook(file + ".1", sejak, hitung), ...bacaEntriLogWebhook(file, sejak, hitung)], sejak).sort(), [1, 3, 7]);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

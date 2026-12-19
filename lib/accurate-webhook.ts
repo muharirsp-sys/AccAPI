@@ -112,22 +112,69 @@ export function extractLoggedInvoiceIds(logText: string): number[] {
 // ini setiap faktur yang dihapus diminta ulang tiap menit selama jendela 48 jamnya. Log urut waktu, jadi aksi yang
 // terbaca belakangan menang — WRITE sesudah DELETE tidak terjadi pada id yang sama.
 export function extractLoggedInvoiceIdsSince(logText: string, sinceMs: number): number[] {
-    const aksi = new Map<number, string>();
+    return idFakturDariEntriLog(uraiLogWebhook(logText), sinceMs);
+}
+
+/** Satu penyebutan faktur di log webhook: jam terima (NaN = tak terbaca), id, aksi. */
+export type EntriLogWebhook = { at: number; id: number; aksi: string };
+
+/** Teks log (baris utuh) -> entri berurutan seperti di berkas. Aturan per baris sama dengan uraian di atas. */
+export function uraiLogWebhook(logText: string): EntriLogWebhook[] {
+    const entri: EntriLogWebhook[] = [];
     for (const line of logText.split("\n")) {
         if (!line) continue;
         const stamp = line.match(/"receivedAt":"([^"]+)"/)?.[1];
-        // Baris tanpa receivedAt yang bisa dibaca: ikut disertakan, lebih baik mencoba sekali
-        // daripada melewatkan faktur yang benar-benar hilang.
-        if (stamp) {
-            const at = new Date(stamp).getTime();
-            if (Number.isFinite(at) && at < sinceMs) continue;
-        }
+        const at = stamp ? new Date(stamp).getTime() : NaN;
         // `action` ada di objek yang sama dengan id-nya; `[^{}]` menjaga agar tidak meminjam
         // aksi milik objek berikutnya. Baris terpotong tanpa aksi dianggap WRITE (dicoba).
         for (const m of line.matchAll(/"salesInvoiceId":\s*(\d+)(?:[^{}]*?"action":\s*"([A-Z_]+)")?/g)) {
             const id = Number(m[1]);
-            if (Number.isFinite(id) && id > 0) aksi.set(id, m[2] ?? "WRITE");
+            if (Number.isFinite(id) && id > 0) entri.push({ at, id, aksi: m[2] ?? "WRITE" });
         }
     }
+    return entri;
+}
+
+/**
+ * Id faktur yang perlu diperiksa penambal: entri sejak `sinceMs` (jam tak terbaca ikut — lebih baik mencoba sekali daripada melewatkan
+ * faktur yang benar-benar hilang), aksi yang terbaca BELAKANGAN menang, dan yang aksi terakhirnya DELETE dilewati.
+ */
+export function idFakturDariEntriLog(entri: Iterable<EntriLogWebhook>, sinceMs: number): number[] {
+    const aksi = new Map<number, string>();
+    for (const e of entri) {
+        if (Number.isFinite(e.at) && e.at < sinceMs) continue;
+        aksi.set(e.id, e.aksi);
+    }
     return [...aksi].filter(([, terakhir]) => terakhir !== "DELETE").map(([id]) => id);
+}
+
+type CacheLog = { ino: number; offset: number; sisa: Buffer; entri: EntriLogWebhook[] };
+const cacheLog = new Map<string, CacheLog>();
+
+/**
+ * Entri satu berkas log webhook, dibaca BERTAHAP: hanya byte yang bertambah sejak panggilan sebelumnya yang dibaca dan diurai.
+ * Penambal jalan tiap menit; membaca + mengurai ulang seluruh berkas (14–20 MB) tiap menit menahan proses web 1–2,5 dtk per putaran
+ * (log `[loop]` produksi 19 Des 2026, selalu di detik ke-4). Berkas diganti/dirotasi (inode lain) atau mengecil = baca ulang dari awal.
+ * Entri lebih tua dari `simpanSejakMs` dibuang dari memori; pemanggil dengan jendela lebih lebar harus membaca berkas utuh.
+ * ponytail: cache per proses, per jalur berkas; baris terakhir yang belum lengkap ditahan sampai panggilan berikutnya.
+ */
+export function bacaEntriLogWebhook(file: string, simpanSejakMs: number,
+    fs: Pick<typeof import("node:fs"), "statSync" | "openSync" | "readSync" | "closeSync">): EntriLogWebhook[] {
+    const st = fs.statSync(file);
+    let c = cacheLog.get(file);
+    if (!c || c.ino !== st.ino || st.size < c.offset) c = { ino: st.ino, offset: 0, sisa: Buffer.alloc(0), entri: [] };
+    if (st.size > c.offset) {
+        const buf = Buffer.allocUnsafe(st.size - c.offset);
+        const fd = fs.openSync(file, "r");
+        let terbaca = 0;
+        try { terbaca = fs.readSync(fd, buf, 0, buf.length, c.offset); } finally { fs.closeSync(fd); }
+        const semua = Buffer.concat([c.sisa, buf.subarray(0, terbaca)]);
+        const akhir = semua.lastIndexOf(0x0a);
+        for (const e of uraiLogWebhook(semua.subarray(0, akhir + 1).toString("utf8"))) c.entri.push(e);
+        c.sisa = Buffer.from(semua.subarray(akhir + 1));
+        c.offset += terbaca;
+    }
+    if (c.entri.some((e) => e.at < simpanSejakMs)) c.entri = c.entri.filter((e) => !(e.at < simpanSejakMs));
+    cacheLog.set(file, c);
+    return c.entri;
 }
