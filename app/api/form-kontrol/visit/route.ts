@@ -1,10 +1,16 @@
+import { ukurJks } from "@/lib/form-kontrol/pantau";
+import { divisiSalesSah } from "@/lib/form-kontrol/scope";
 import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { IZIN_LOKASI_BEBAS } from "@/lib/form-kontrol/gps";
-import { getVisitDetail, resolveScope, canAccessSales, cekRuteKunjungan } from "@/lib/form-kontrol";
+import { getVisitDetail, resolveScope, cekRuteKunjungan } from "@/lib/form-kontrol";
 import { witaToday } from "@/lib/beranda";
 
 export async function GET(req: Request) {
+    return ukurJks("kunjungan", req, proses);
+}
+
+async function proses(req: Request) {
     const gate = await requirePermissionH("form_kontrol.view");
     if (gate.response) return gate.response;
     const session = gate.session;
@@ -20,7 +26,7 @@ export async function GET(req: Request) {
             return NextResponse.json({ error: "salesCode, custCode and principle are required" }, { status: 400 });
         }
         const scope = await resolveScope(session);
-        if (!canAccessSales(scope, salesCode)) {
+        if (!await divisiSalesSah(scope, salesCode, principle)) {
             return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
         const detail = await getVisitDetail(salesCode, custCode, principle, date);

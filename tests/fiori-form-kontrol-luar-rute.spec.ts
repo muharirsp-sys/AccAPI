@@ -146,13 +146,21 @@ test.describe("ponsel 390 px (layar sentuh)", () => {
         await sek.getByRole("button", { name: "Ganti pelanggan" }).click();
         await sek.getByLabel("Cari pelanggan").fill("C-100002");
         await sek.getByRole("list", { name: "Hasil pencarian pelanggan" }).getByRole("listitem").filter({ hasText: "PELANGGAN B" }).click();
+        // Owner 19 Des 2026: alasan wajib; "Lainnya" wajib ditulis.
+        await expect(tombol).toHaveAttribute("aria-disabled", "true");
+        await sek.getByLabel("Alasan kunjungan luar rute").selectOption("LAINNYA");
+        await expect(tombol).toHaveAttribute("aria-disabled", "true");
+        await sek.getByLabel("Tulis alasannya").fill("Diminta bantu sales lain");
+        await expect(tombol).toBeEnabled();
+        await sek.getByLabel("Alasan kunjungan luar rute").selectOption("TOKO_MINTA");
+        await expect(sek.getByLabel("Tulis alasannya")).toHaveCount(0);
         await expect(tombol).toBeEnabled();
         await noOverflow(page);
         await page.screenshot({ path: "test-results/fkmsm2/ponsel-cari-luar-rute.png", fullPage: true });
         await tombol.click();
 
         await expect(r.getByRole("list", { name: "Toko di rute" }).getByRole("listitem")).toHaveCount(2, NAV);
-        expect(postKe(m.tulis, "/luar-rute")).toEqual([{ salesCode: "S-01", principle: "PRINCIPLE A", date: HARI_INI, customerNo: "C-100002-CBA" }]);
+        expect(postKe(m.tulis, "/luar-rute")).toEqual([{ salesCode: "S-01", principle: "PRINCIPLE A", date: HARI_INI, customerNo: "C-100002-CBA", alasan: "TOKO_MINTA", alasanCatatan: null }]);
         const item = r.getByRole("list", { name: "Toko di rute" }).getByRole("listitem").filter({ hasText: "PELANGGAN B" });
         await expect(item).toContainText("Luar rute");
         await expect(item.getByRole("link", { name: /^(?!Buka peta|Cari di peta)/ })).toHaveAttribute("href", new RegExp(`/form-kontrol/visit/C-100002-CBA\\?salesCode=S-01&principle=PRINCIPLE\\+A&date=${HARI_INI}`));
@@ -172,6 +180,7 @@ test.describe("ponsel 390 px (layar sentuh)", () => {
         await sek.getByRole("button", { name: "Tambah toko luar rute" }).click();
         await sek.getByLabel("Cari pelanggan").fill("PELANGGAN B");
         await sek.getByRole("list", { name: "Hasil pencarian pelanggan" }).getByRole("listitem").filter({ hasText: "PELANGGAN B" }).click();
+        await sek.getByLabel("Alasan kunjungan luar rute").selectOption("TOKO_MINTA");
         await sek.getByRole("button", { name: "Tambah ke kunjungan" }).click();
         await expect(r.getByRole("list", { name: "Toko di rute" }).getByRole("listitem")).toHaveCount(1, NAV);
         expect(postKe(m.tulis, "/luar-rute")[0].principle).toBe("CABANG A");
@@ -525,6 +534,7 @@ test.describe("peninjau B — ponsel 390 px", () => {
         await sek.getByRole("list", { name: "Hasil pencarian pelanggan" }).getByRole("listitem").first().click();
         o.tambah = [{ status: 502, terapkan: true }];
         const sebelum = nBaca(m.baca, "/ao-control");
+        await sek.getByLabel("Alasan kunjungan luar rute").selectOption("TOKO_MINTA");
         await sek.getByRole("button", { name: "Tambah ke kunjungan" }).click();
         await expect(sek.getByRole("alert")).toContainText("belum dipastikan", NAV);
         await expect(sek.getByRole("alert")).not.toContainText("Bad Gateway");
@@ -578,6 +588,7 @@ test.describe("peninjau B — ponsel 390 px", () => {
         await sek.getByRole("button", { name: "Tambah toko luar rute" }).click();
         await sek.getByLabel("Cari pelanggan").fill("pelanggan b");
         await sek.getByRole("list", { name: "Hasil pencarian pelanggan" }).getByRole("listitem").first().click();
+        await sek.getByLabel("Alasan kunjungan luar rute").selectOption("TOKO_MINTA");
         await sek.getByRole("button", { name: "Tambah ke kunjungan" }).click();
         await expect(daftar.getByRole("listitem").filter({ hasText: "PELANGGAN B" })).toContainText("Luar rute", NAV);
 
@@ -741,6 +752,7 @@ test.describe("peninjau B — ponsel 390 px", () => {
         await sek.getByLabel("Cari pelanggan").fill("pelanggan c");
         await sek.getByRole("list", { name: "Hasil pencarian pelanggan" }).getByRole("listitem").first().click();
         const g0 = nBaca(m.baca, "/ao-control");
+        await sek.getByLabel("Alasan kunjungan luar rute").selectOption("TOKO_MINTA");
         await sek.getByRole("button", { name: "Tambah ke kunjungan" }).click();
         await expect(daftar.getByRole("listitem")).toHaveCount(3, NAV);
         await expect.poll(() => nBaca(m.baca, "/ao-control")).toBeGreaterThan(g0);
@@ -760,6 +772,7 @@ test.describe("peninjau B — ponsel 390 px", () => {
         await sek.getByRole("button", { name: "Tambah toko luar rute" }).click();
         await sek.getByLabel("Cari pelanggan").fill("pelanggan b");
         await sek.getByRole("list", { name: "Hasil pencarian pelanggan" }).getByRole("listitem").first().click();
+        await sek.getByLabel("Alasan kunjungan luar rute").selectOption("TOKO_MINTA");
         await sek.getByRole("button", { name: "Tambah ke kunjungan" }).click();
         await expect(daftar.getByRole("listitem")).toHaveCount(3, NAV);
         await expect(r.getByRole("button", { name: "Prioritas PELANGGAN B" })).toHaveAttribute("aria-pressed", "false");

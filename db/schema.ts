@@ -1716,6 +1716,9 @@ export const kunjunganLuarRute = pgTable("kunjungan_luar_rute", {
     /** Batal LUNAK (owner 13 Okt): kunjungan salah tambah dibatalkan salesman pemilik; baris tetap sebagai jejak. */
     dibatalkanPada: timestamp("dibatalkan_pada", { withTimezone: true }),
     dibatalkanOleh: text("dibatalkan_oleh"),
+    /** Owner 19 Des 2026 (0049): alasan wajib kunjungan luar rute (kode ALASAN_LUAR_RUTE) + tulisan salesman; NULL = baris lama / NOO. */
+    alasan: text("alasan"),
+    alasanCatatan: text("alasan_catatan"),
 }, (t) => ({
     /** Satu toko luar rute AKTIF per salesman/principal/hari; baris batal tidak menghalangi tambah ulang. */
     unik: uniqueIndex("idx_klr_unik").on(t.salesCode, t.custCode, t.principle, t.tanggal).where(sql`${t.dibatalkanPada} IS NULL`),

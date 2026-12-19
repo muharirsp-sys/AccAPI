@@ -43,6 +43,36 @@ export type AlasanTidakTertagih = (typeof ALASAN_TIDAK_TERTAGIH)[number]["kode"]
 export const labelAlasanTagih = (kode: string | null | undefined) => ALASAN_TIDAK_TERTAGIH.find((a) => a.kode === kode)?.label ?? kode ?? "";
 
 /**
+ * Alasan kunjungan LUAR RUTE (owner 19 Des 2026): salesman boleh check-in ke toko di luar rute hari itu, tetapi wajib memilih alasannya;
+ * "Lainnya" wajib ditulis. Disimpan di kunjungan_luar_rute.alasan / alasan_catatan (0049) dan tampil di Dashboard SPV.
+ */
+export const ALASAN_LUAR_RUTE = [
+    { kode: "TOKO_MINTA", label: "Toko minta dikunjungi / mau order" },
+    { kode: "TAGIH_NOTA", label: "Menagih nota" },
+    { kode: "SUSULAN", label: "Susulan: toko tutup / tidak sempat di hari rutenya" },
+    { kode: "TOKO_POTENSI", label: "Toko baru / toko potensi" },
+    { kode: "KOMPLAIN_RETUR", label: "Komplain / retur / tukar barang" },
+    { kode: "PERINTAH_ATASAN", label: "Perintah SPV / atasan" },
+    { kode: "LAINNYA", label: "Lainnya (tulis alasannya)" },
+] as const;
+export const CATATAN_ALASAN_MAKS = 200;
+/** Kalimat alasan untuk layar: label pilihan, atau tulisan salesman bila "Lainnya"; kosong = baris lama tanpa alasan. */
+export function labelAlasanLuarRute(kode: string | null | undefined, catatan?: string | null): string {
+    if (!kode) return "";
+    const label = ALASAN_LUAR_RUTE.find((a) => a.kode === kode)?.label ?? kode;
+    return kode === "LAINNYA" ? (catatan?.trim() || "Lainnya") : catatan?.trim() ? `${label} — ${catatan.trim()}` : label;
+}
+/** Alasan dari layar -> nilai tersimpan, atau kalimat penolakan. Pilihan wajib; "Lainnya" wajib ditulis (≥ 5 huruf). */
+export function periksaAlasanLuarRute(alasan: unknown, catatan: unknown): { alasan: string; catatan: string | null } | { error: string } {
+    const kode = ALASAN_LUAR_RUTE.find((a) => a.kode === alasan)?.kode;
+    if (!kode) return { error: "Pilih alasan kunjungan luar rute." };
+    const teks = typeof catatan === "string" ? catatan.trim().replace(/\s+/g, " ") : "";
+    if (teks.length > CATATAN_ALASAN_MAKS) return { error: `Alasan paling panjang ${CATATAN_ALASAN_MAKS} huruf.` };
+    if (kode === "LAINNYA" && teks.length < 5) return { error: "Tulis alasan kunjungan luar rute (minimal 5 huruf)." };
+    return { alasan: kode, catatan: teks || null };
+}
+
+/**
  * Owner 16 Nov 2026: "Salesman tidak boleh input apa pun mundur tanggal." Akun salesman (profil tertaut = `salesCode` di scope) hanya menulis
  * kunjungan bertanggal hari ini WITA menurut SERVER; SPV/SM/Admin tidak dibatasi (koreksi). Kembali = penolakan berkode atau null.
  * Pasangan layar: Rute hari ini sudah membekukan tanggal akun salesman (it05 #1); ini menutup jalan lewat URL/permintaan langsung.

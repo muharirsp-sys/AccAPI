@@ -1,3 +1,5 @@
+import { ukurJks } from "@/lib/form-kontrol/pantau";
+import { divisiSalesSah } from "@/lib/form-kontrol/scope";
 // NOO (owner 13 Okt 2026, P7): status ORDER/aktif untuk kunjungan toko baru (kode NOO) ditolak 409 berkode — lib/form-kontrol/noo tolakOrderNoo.
 import { tolakOrderNoo } from "@/lib/form-kontrol/noo";
 import { NextResponse } from "next/server";
@@ -13,6 +15,10 @@ import { jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
 
 export async function GET(req: Request) {
+    return ukurJks("rute", req, proses);
+}
+
+async function proses(req: Request) {
     const gate = await requirePermissionH("form_kontrol.view");
     if (gate.response) return gate.response;
     const session = gate.session;
@@ -26,7 +32,7 @@ export async function GET(req: Request) {
             `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
 
         const scope = await resolveScope(session);
-        if (salesCode && !canAccessSales(scope, salesCode)) {
+        if (salesCode && (principle ? !await divisiSalesSah(scope, salesCode, principle) : !canAccessSales(scope, salesCode))) {
             return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
         // non-admin tanpa salesCode eksplisit → batasi ke miliknya, jangan bocorkan global
@@ -48,9 +54,9 @@ export async function GET(req: Request) {
         }
 
         // Form Tagihan (owner 11 Des 2026): disusun otomatis saat pertama dibuka hari itu; gagal menyusun tidak menahan rute.
-        if (dateStr === witaToday()) await pastikanFormTagihan(dateStr, { perlu: salesCode }).catch((e) => console.error("[form-tagihan] gagal menyusun", e));
+        const persiapan = dateStr === witaToday() ? pastikanFormTagihan(dateStr, { perlu: salesCode }).catch((e) => console.error("[form-tagihan] gagal menyusun", e)) : Promise.resolve();
         const [rute, tagihan] = await Promise.all([getTodayRoute(salesCode, principle, dateStr),
-            tagihanHariIni(salesCode, principle, dateStr).catch(() => null)]);
+            persiapan.then(() => tagihanHariIni(salesCode, principle, dateStr)).catch(() => null)]);
         // Nota belum lunas per toko (owner 16 Nov 2026): ringkasan dari cache (satu kueri); kunjungan membaca Accurate langsung. null = tidak tampil.
         const nota = await ringkasNotaRute(rute.map((r) => r.custCode), principle, witaToday());
         const route = rute.map((r) => ({ ...r, nota: nota(r.custCode) }));
@@ -79,7 +85,7 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
         }
         const scope = await resolveScope(session);
-        if (!canAccessSales(scope, salesCode)) {
+        if (!await divisiSalesSah(scope, salesCode, principle)) {
             return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
         // Owner 16 Nov 2026: akun salesman tidak mengisi tanggal mundur (tanggal = hari ini WITA server).

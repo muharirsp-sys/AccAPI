@@ -90,16 +90,36 @@ export const CARA_BAYAR = [
     { kode: "giro", label: "Giro / BG" },
 ] as const;
 export type CaraBayar = (typeof CARA_BAYAR)[number]["kode"];
-export type NotaDibayar = { fakturId: number; nomor: string; nominal: number };
+export const BANK_TRANSFER = ["Maybank", "Permata", "BRI", "BCA", "Mandiri", "BNI", "BSI"];
+// 3.842 dari 4.638 baris transfer unggahan terkirim per 17 Des 2026. Bukan instruksi transfer.
+export const BANK_AWAL = "Maybank";
+export type BagianBayar = { cara: CaraBayar; nominal: number; bank?: string };
+export type NotaDibayar = { fakturId: number; nomor: string; nominal: number; rincian?: BagianBayar[] };
 
-/**
- * Hasil tagih satu kunjungan (ao_control_daily.tagih_*). Tertagih (owner 11 Des 2026) = per nota yang dibayar + satu cara bayar + foto bukti
- * (wajib semua cara) + nomor BG dan jatuh tempo bila giro; `nominal` = Σ nominal nota (dihitung di sini, bukan dipercaya dari layar).
- * ponytail: cara bayar SATU per kunjungan; toko yang membayar sebagian tunai sebagian giro dicatat dengan cara utamanya + catatan. Bila itu
- * sering, pindahkan `cara` ke tiap NotaDibayar (cocokSetoran sudah menjumlah per cara).
- */
+/** Alokasi dalam sen sesuai urutan nota yang ditampilkan. Server membangun ulang dari total per metode. */
+export function alokasiBayar(nota: NotaDibayar[], cara: BagianBayar[]): NotaDibayar[] {
+    const sisa = cara.map(x => Math.round(x.nominal * 100));
+    return nota.map(n => {
+        let perlu = Math.round(n.nominal * 100);
+        const rincian = cara.flatMap((x, i) => {
+            const sen = Math.min(perlu, sisa[i]);
+            sisa[i] -= sen;
+            perlu -= sen;
+            return sen > 0 ? [{ ...x, nominal: sen / 100 }] : [];
+        });
+        return { ...n, rincian };
+    });
+}
+export function metodeNota(nota: readonly NotaDibayar[] | null | undefined): BagianBayar[] {
+    const hasil = new Map<CaraBayar, BagianBayar>();
+    for (const n of nota ?? []) for (const b of n.rincian ?? []) {
+        const lama = hasil.get(b.cara);
+        hasil.set(b.cara, { ...b, nominal: Math.round(((lama?.nominal ?? 0) + b.nominal) * 100) / 100 });
+    }
+    return [...hasil.values()];
+}
 export type Tagihan =
-    | { status: "tertagih"; nominal: number; nota: NotaDibayar[]; cara: CaraBayar; fotoUrl: string; giroNomor: string | null;
+    | { status: "tertagih"; nominal: number; nota: NotaDibayar[]; pembayaran?: BagianBayar[]; cara: CaraBayar; fotoUrl: string; giroNomor: string | null;
         giroJatuhTempo: string | null; catatan: string | null }
     | { status: "tidak_tertagih"; alasan: string; catatan: string | null };
 
@@ -136,7 +156,21 @@ export function periksaTagihan(v: unknown): { tagihan: Tagihan | null | undefine
             if (nota.some((y) => y.fakturId === fakturId)) return { error: `Nota ${nomor} tercatat dua kali.` };
             nota.push({ fakturId, nomor, nominal: n });
         }
-        const cara = CARA_BAYAR.find((c) => c.kode === o.cara)?.kode;
+        const pembayaran: BagianBayar[] = [];
+        if (o.pembayaran !== undefined) {
+            if (!Array.isArray(o.pembayaran) || !o.pembayaran.length || o.pembayaran.length > 3) return { error: "Pilih 1–3 cara bayar." };
+            for (const x of o.pembayaran) {
+                const c = CARA_BAYAR.find(b => b.kode === x?.cara)?.kode;
+                const nilai = keSen(x?.nominal);
+                if (!c || pembayaran.some(b => b.cara === c) || !Number.isFinite(nilai) || nilai <= 0 || nilai > NOMINAL_MAKS)
+                    return { error: "Metode berulang atau nominal pembayaran tidak sah." };
+                const bank = typeof x.bank === "string" ? x.bank.trim() : "";
+                if (c === "transfer" && !/^[\p{L}\d .&'-]{2,40}$/u.test(bank)) return { error: "Isi nama bank transfer." };
+                pembayaran.push({ cara: c, nominal: nilai, ...(c === "transfer" ? { bank } : {}) });
+            }
+        }
+        // CHECK lama mengharuskan cara=giro jika BG diisi. Rincian per nota menjadi acuan bagi Incaso dan Kasir.
+        const cara = pembayaran.find(b => b.cara === "giro")?.cara ?? pembayaran[0]?.cara ?? CARA_BAYAR.find((c) => c.kode === o.cara)?.kode;
         if (!cara) return { error: "Pilih cara bayar." };
         const fotoUrl = typeof o.fotoUrl === "string" ? o.fotoUrl.trim() : "";
         if (!FOTO_SAH.test(fotoUrl)) return { error: "Foto bukti bayar wajib." };
@@ -147,7 +181,9 @@ export function periksaTagihan(v: unknown): { tagihan: Tagihan | null | undefine
         if (cara === "giro" && (!giroNomor || !giroJatuhTempo)) return { error: "Giro wajib nomor BG dan tanggal jatuh tempo." };
         const nominal = Math.round(nota.reduce((s, y) => s + y.nominal * 100, 0)) / 100;
         if (nominal > NOMINAL_MAKS) return { error: "Jumlah tertagih terlalu besar." };
-        return { tagihan: { status: "tertagih", nominal, nota, cara, fotoUrl, giroNomor: giroNomor || null, giroJatuhTempo, catatan } };
+        if (pembayaran.length && pembayaran.reduce((s,b) => s + Math.round(b.nominal * 100), 0) !== Math.round(nominal * 100))
+            return { error: "Jumlah pembayaran harus sama dengan total nota yang ditagih." };
+        return { tagihan: { status: "tertagih", nominal, nota: pembayaran.length ? alokasiBayar(nota, pembayaran) : nota, cara, fotoUrl, giroNomor: giroNomor || null, giroJatuhTempo, catatan } };
     }
     if (o.status === "tidak_tertagih") {
         const alasan = typeof o.alasan === "string" ? o.alasan.trim() : "";

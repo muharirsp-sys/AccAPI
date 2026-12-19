@@ -15,7 +15,7 @@
  * lain dibuang, sisa ≤ Rp 0,50 dibuang (notaDariBaris) — filter yang kelak diabaikan diam-diam tidak menghasilkan angka salah, hanya daftar
  * lebih panjang (lebih dari 3 halaman = `terpotong`, tampil di layar).
  */
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { aoControlDaily, customer, formTagihan, formTagihanNota, kasirPelunasan, kasirPelunasanFaktur, kasirSetoran, salesInvoiceCache,
     salesProfile } from "@/db/schema";
@@ -24,7 +24,7 @@ import { accurateHeaders } from "@/lib/sync";
 import { muatPetaOrang } from "@/lib/kasir/hari";
 import { orangDariKode } from "@/lib/kasir/rekonsiliasi";
 import { pelangganCabang, ruteSemuaSalesman } from "./db";
-import { cocokSetoran, hasilNotaForm, notaDariBaris, ringkasNota, type BayarNota, type HasilNotaForm, type KunjunganTagih, type Nota, type NotaToko,
+import { metodeNota, cocokSetoran, hasilNotaForm, notaDariBaris, ringkasNota, type BayarNota, type HasilNotaForm, type KunjunganTagih, type Nota, type NotaToko,
     type PerCara, type RingkasanNota } from "./nota";
 
 const HALAMAN_MAKS = 3;
@@ -62,7 +62,7 @@ async function bacaAccurate(customerId: number): Promise<{ rows: BarisAccurate[]
 async function bacaCache(customerNo: string): Promise<Record<string, unknown>[]> {
     const rows = await db.select({ id: salesInvoiceCache.id, number: salesInvoiceCache.number, transDate: salesInvoiceCache.transDate,
         dueDate: salesInvoiceCache.dueDate, totalAmount: salesInvoiceCache.totalAmount, primeOwing: salesInvoiceCache.outstanding })
-        .from(salesInvoiceCache).where(and(eq(salesInvoiceCache.customerNo, customerNo), gt(salesInvoiceCache.outstanding, 0.5)));
+        .from(salesInvoiceCache).where(and(eq(salesInvoiceCache.customerNo, customerNo), sql`${salesInvoiceCache.outstanding} > 0.5`));
     return rows;
 }
 
@@ -147,7 +147,7 @@ export async function ringkasNotaRute(kode: string[], principle: string, hariIni
         const rows = nomor.length === 0 ? [] : await db.select({ customerNo: salesInvoiceCache.customerNo, id: salesInvoiceCache.id,
             number: salesInvoiceCache.number, transDate: salesInvoiceCache.transDate, dueDate: salesInvoiceCache.dueDate,
             totalAmount: salesInvoiceCache.totalAmount, primeOwing: salesInvoiceCache.outstanding })
-            .from(salesInvoiceCache).where(and(inArray(salesInvoiceCache.customerNo, nomor), gt(salesInvoiceCache.outstanding, 0.5)));
+            .from(salesInvoiceCache).where(and(sql`${salesInvoiceCache.customerNo} = ANY(${sql.param(nomor)}::text[])`, sql`${salesInvoiceCache.outstanding} > 0.5`));
         const per = new Map<string, Record<string, unknown>[]>();
         for (const r of rows) per.set(r.customerNo ?? "", [...(per.get(r.customerNo ?? "") ?? []), r]);
         return (c: string) => {
@@ -174,19 +174,95 @@ async function notaRute(rute: readonly BarisRute[], tanggal: string): Promise<Ma
         const inv = nomor.length === 0 ? [] : await db.select({ customerNo: salesInvoiceCache.customerNo, id: salesInvoiceCache.id,
             number: salesInvoiceCache.number, transDate: salesInvoiceCache.transDate, dueDate: salesInvoiceCache.dueDate,
             totalAmount: salesInvoiceCache.totalAmount, primeOwing: salesInvoiceCache.outstanding })
-            .from(salesInvoiceCache).where(and(inArray(salesInvoiceCache.customerNo, nomor), gt(salesInvoiceCache.outstanding, 0.5)));
+            .from(salesInvoiceCache).where(and(sql`${salesInvoiceCache.customerNo} = ANY(${sql.param(nomor)}::text[])`, sql`${salesInvoiceCache.outstanding} > 0.5`));
+        const perPelanggan = new Map<string, typeof inv>();
+        for (const x of inv) {
+            if (!x.customerNo) continue;
+            const baris = perPelanggan.get(x.customerNo) ?? [];
+            baris.push(x);
+            perPelanggan.set(x.customerNo, baris);
+        }
         for (const r of rs) {
             const p = cari(r.custCode);
             if (!p) continue;
             const per = isi.get(r.salesCode) ?? new Map<number, IsiNota>();
-            for (const n of notaDariBaris(inv.filter((x) => x.customerNo === p.customerNo), tanggal)) {
+            for (const n of notaDariBaris(perPelanggan.get(p.customerNo) ?? [], tanggal)) {
                 per.set(n.id, { formId: 0, fakturId: n.id, nomor: n.nomor, custCode: r.custCode, custName: r.custName, principle, customerNo: p.customerNo,
                     tanggalFaktur: n.tanggal, jatuhTempo: n.jatuhTempo, nilai: n.nilai, sisa: n.sisa, sumber: "otomatis" });
             }
             isi.set(r.salesCode, per);
         }
     }
+    // Di luar JKS, hanya penanggung jawab faktur sendiri dalam divisi yang terverifikasi.
+    for (const n of await notaDekatRute(rute, tanggal)) {
+        const per = isi.get(n.salesCode) ?? new Map<number, IsiNota>();
+        if (!per.has(n.nota.fakturId)) per.set(n.nota.fakturId, n.nota);
+        isi.set(n.salesCode, per);
+    }
     return isi;
+}
+
+/** Area JKS berisi kelurahan, area pelanggan berisi kode. Jangan samakan teks keduanya.
+ * Hanya koordinat fix. Tidak mengubah JKS, master, atau faktur. */
+async function notaDekatRute(rute: readonly BarisRute[], tanggal: string) {
+    if (!rute.length) return [];
+    const { rows } = await db.execute(sql`
+        WITH r AS MATERIALIZED (
+            SELECT DISTINCT a.s, a.p, t.lat, t.lng FROM jsonb_to_recordset(${JSON.stringify(rute.map(v => ({
+                s: v.salesCode, p: v.principle, k: v.custCode,
+            })))}::jsonb) AS a(s text,p text,k text)
+            JOIN toko_koordinat t ON t.cust_code=a.k AND t.status='fix'
+        ), luar AS MATERIALIZED (
+            SELECT i.id,i.number,i.trans_date AS "transDate",i.due_date AS "dueDate",i.total_amount AS "totalAmount",
+                i.outstanding AS "primeOwing", i.customer_no AS cn, c.name, e.number AS sales, sp.principle AS p,
+                regexp_replace(c."customerNo", '-[^-]+$', '') AS kode
+            FROM sales_invoice i JOIN customer c ON c."customerNo"=i.customer_no
+            JOIN accurate_employee e ON e.id=i.salesman_id AND e.branch_id=c.branch_id
+            JOIN sales_profile sp ON sp.sales_code=e.number AND sp.accurate_linked
+            WHERE i.outstanding > 0.5 AND i.number LIKE 'INV/%' AND e.salesman AND e.suspended IS NOT TRUE
+              AND c.suspended IS NOT TRUE AND upper(trim(c.branch_name))=upper(trim(sp.principle))
+              AND EXISTS (SELECT 1 FROM r WHERE r.s=e.number AND r.p=sp.principle)
+        )
+        SELECT x.* FROM luar x JOIN toko_koordinat t ON t.cust_code=x.kode AND t.status='fix'
+        WHERE NOT EXISTS (SELECT 1 FROM jks_master j WHERE j.is_active AND j.principle=x.p AND j.cust_code=x.kode)
+        AND NOT EXISTS (SELECT 1 FROM jks_master j WHERE j.is_active AND j.principle=x.p AND j.cust_code=x.cn)
+        AND NOT EXISTS (SELECT 1 FROM form_tagihan f JOIN form_tagihan_nota n ON n.form_id=f.id
+            WHERE f.tanggal=${tanggal} AND n.faktur_id=x.id)
+        AND EXISTS (SELECT 1 FROM r WHERE r.s=x.sales AND r.p=x.p AND
+            6371000 * 2 * asin(sqrt(least(1, power(sin(radians(t.lat-r.lat)/2),2)
+              + cos(radians(t.lat))*cos(radians(r.lat))*power(sin(radians(t.lng-r.lng)/2),2)))) <= 2000)
+    `);
+    return rows.flatMap(x => {
+        const [n] = notaDariBaris([x], tanggal);
+        if (!n) return [];
+        const nota: IsiNota = { formId: 0, fakturId: n.id, nomor: n.nomor, custCode: String(x.kode), custName: String(x.name),
+            principle: String(x.p), customerNo: String(x.cn), tanggalFaktur: n.tanggal, jatuhTempo: n.jatuhTempo,
+            nilai: n.nilai, sisa: n.sisa, sumber: "otomatis", ditambahOleh: "Area rute" };
+        return [{ salesCode: String(x.sales), nota }];
+    });
+}
+
+/**
+ * Satu nota fisik hanya dibawa satu form. Nota yang sudah aktif di form lain pada tanggal itu dilewati. Toko yang ada di JKS dua salesman
+ * sedivisi (produksi 19 Des 2026: 29 toko pada rute Senin 21 Des, 1.032 di semua hari): notanya masuk form salesman FAKTUR itu. Bila
+ * salesman fakturnya bukan salah satu dari mereka, nota tetap masuk semua form yang mengklaimnya (perilaku lama) supaya tidak hilang dari
+ * form; Incaso membuang yang tidak dibawa. `salesForm` = formId -> kode sales (kosong = satu form, tidak ada rebutan).
+ */
+async function unikForm(tx: Pick<typeof db, "select" | "execute">, tanggal: string, daftar: IsiNota[], salesForm: ReadonlyMap<number, string> = new Map()) {
+    const aktif = new Set((await tx.select({ id: formTagihanNota.fakturId }).from(formTagihanNota)
+        .innerJoin(formTagihan, eq(formTagihan.id, formTagihanNota.formId))
+        .where(and(eq(formTagihan.tanggal, tanggal), isNull(formTagihanNota.dibuangPada)))).map((x) => x.id));
+    const calon = daftar.filter((x) => !aktif.has(x.fakturId));
+    const klaim = new Map<number, number>();
+    for (const x of calon) klaim.set(x.fakturId, 1 + (klaim.get(x.fakturId) ?? 0));
+    const rebutan = [...klaim].filter(([, n]) => n > 1).map(([id]) => id);
+    if (rebutan.length === 0) return calon;
+    const { rows } = await tx.execute(sql`SELECT i.id, upper(trim(e.number)) AS sales FROM sales_invoice i
+        JOIN accurate_employee e ON e.id = i.salesman_id WHERE i.id = ANY(${sql.param(rebutan)}::bigint[])`);
+    const pemilik = new Map(rows.map((r) => [Number(r.id), String(r.sales)]));
+    const milikPemilik = (x: IsiNota) => pemilik.get(x.fakturId) === (salesForm.get(x.formId) ?? "").trim().toUpperCase();
+    const adaPemilik = new Set(calon.filter(milikPemilik).map((x) => x.fakturId));
+    return calon.filter((x) => !adaPemilik.has(x.fakturId) || milikPemilik(x));
 }
 
 /** Sisip nota form per 500 baris (17 kolom × 500 jauh di bawah batas 65.535 parameter Postgres); nota yang sudah ada dilewati. */
@@ -208,11 +284,23 @@ async function sisipNota(tx: Pick<typeof db, "insert">, formId: number, rows: It
  *   orang pertama membutuhkannya. Nota yang jadi belum lunas sesudahnya (atau cache yang belum segar pagi itu) masuk lewat lengkapiFormTagihan.
  */
 export async function pastikanFormTagihan(tanggal: string, o: { oleh?: string; perlu?: string } = {}): Promise<number> {
+    const berjalan = penyusunan.get(tanggal);
+    if (berjalan) { await berjalan; return 0; }
     if (o.perlu) {
         const [ada] = await db.select({ id: formTagihan.id }).from(formTagihan)
             .where(and(eq(formTagihan.tanggal, tanggal), eq(formTagihan.salesCode, o.perlu))).limit(1);
         if (ada) return 0;
     }
+    // Satu proses penyusunan per tanggal, juga ketika 105 ponsel membuka rute bersamaan (cek ulang: SELECT di atas memberi giliran).
+    const aktif = penyusunan.get(tanggal);
+    if (aktif) { await aktif; return 0; }
+    const pekerjaan = susunForm(tanggal, o.oleh);
+    penyusunan.set(tanggal, pekerjaan);
+    try { return await pekerjaan; } finally { penyusunan.delete(tanggal); }
+}
+const penyusunan = new Map<string, Promise<number>>();
+
+async function susunForm(tanggal: string, oleh?: string): Promise<number> {
     const rute = await ruteSemuaSalesman(tanggal);
     const sales = [...new Set(rute.map((r) => r.salesCode))];
     if (sales.length === 0) return 0;
@@ -221,17 +309,27 @@ export async function pastikanFormTagihan(tanggal: string, o: { oleh?: string; p
     const baru = rute.filter((r) => !ada.has(r.salesCode));
     if (baru.length === 0) return 0;
     const isi = await notaRute(baru, tanggal);
-    let dibuat = 0;
-    await db.transaction(async (tx) => {
-        for (const s of new Set(baru.map((r) => r.salesCode))) {
-            const [h] = await tx.insert(formTagihan).values({ tanggal, salesCode: s, dibuatOleh: o.oleh ?? "sistem" }).onConflictDoNothing()
-                .returning({ id: formTagihan.id });
-            if (!h) continue; // disusun permintaan lain pada saat yang sama
-            dibuat++;
-            await sisipNota(tx, h.id, isi.get(s)?.values() ?? []);
+    return db.transaction(async tx => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"form-tagihan:"+tanggal}))`);
+        const headers = [...new Set(baru.map(r => r.salesCode))].sort().map(salesCode => ({ tanggal, salesCode, dibuatOleh: oleh ?? "sistem" }));
+        const forms = await tx.insert(formTagihan).values(headers).onConflictDoNothing()
+            .returning({ id: formTagihan.id, salesCode: formTagihan.salesCode });
+        const semua = await unikForm(tx, tanggal, forms.flatMap(h => [...(isi.get(h.salesCode)?.values() ?? [])].map(n => ({ ...n, formId: h.id }))),
+            new Map(forms.map(h => [h.id, h.salesCode])));
+        // Satu parameter JSON per kelompok. Menghindari pembuatan ribuan placeholder di event loop saat jam masuk.
+        for (let i = 0; i < semua.length; i += 1000) {
+            await tx.execute(sql`INSERT INTO form_tagihan_nota
+                (form_id, faktur_id, nomor, cust_code, cust_name, principle, customer_no,
+                    tanggal_faktur, jatuh_tempo, nilai, sisa, sumber, ditambah_oleh)
+                SELECT "formId", "fakturId", nomor, "custCode", "custName", principle, "customerNo",
+                    "tanggalFaktur", "jatuhTempo", nilai, sisa, sumber, "ditambahOleh"
+                FROM jsonb_to_recordset(${JSON.stringify(semua.slice(i, i + 1000))}::jsonb)
+                    AS n("formId" bigint, "fakturId" bigint, nomor text, "custCode" text, "custName" text, principle text,
+                        "customerNo" text, "tanggalFaktur" date, "jatuhTempo" date, nilai numeric, sisa numeric, sumber text, "ditambahOleh" text)
+                ON CONFLICT (form_id, faktur_id) DO NOTHING`);
         }
+        return forms.length;
     });
-    return dibuat;
 }
 
 /**
@@ -242,7 +340,11 @@ export async function lengkapiFormTagihan(formId: number, tanggal: string): Prom
     const [f] = await db.select({ salesCode: formTagihan.salesCode }).from(formTagihan).where(and(eq(formTagihan.id, formId), eq(formTagihan.tanggal, tanggal)));
     if (!f) return null;
     const rute = (await ruteSemuaSalesman(tanggal)).filter((r) => r.salesCode === f.salesCode);
-    return sisipNota(db, formId, (await notaRute(rute, tanggal)).get(f.salesCode)?.values() ?? []);
+    const kandidat = [...((await notaRute(rute, tanggal)).get(f.salesCode)?.values() ?? [])];
+    return db.transaction(async tx => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"form-tagihan:"+tanggal}))`);
+        return sisipNota(tx, formId, await unikForm(tx,tanggal,kandidat));
+    });
 }
 
 export type NotaForm = typeof formTagihanNota.$inferSelect & { hasil: HasilNotaForm; sisaSekarang: number | null };
@@ -283,11 +385,22 @@ export async function muatFormTagihan(tanggal: string, salesCodes: string[] | nu
 
 /** Ringkasan Form Tagihan satu salesman × principal untuk kepala Rute hari ini; null = belum ada form. */
 export async function tagihanHariIni(salesCode: string, principle: string, tanggal: string) {
-    const [f] = await muatFormTagihan(tanggal, [salesCode]);
-    if (!f) return null;
-    const nota = f.nota.filter((n) => n.principle === principle && !n.dibuangPada);
-    const tertagih = nota.flatMap((n) => (n.hasil.hasil === "tertagih" ? [n.hasil.nominal] : []));
+    const [baris, kunjungan] = await Promise.all([
+        db.select({ n: formTagihanNota }).from(formTagihan)
+            .leftJoin(formTagihanNota, and(eq(formTagihanNota.formId,formTagihan.id),eq(formTagihanNota.principle,principle),isNull(formTagihanNota.dibuangPada)))
+            .where(and(eq(formTagihan.tanggal,tanggal),eq(formTagihan.salesCode,salesCode))),
+        db.select({ custCode: aoControlDaily.custCode, principle: aoControlDaily.principle, checkinAt: aoControlDaily.checkinAt,
+            tagihStatus: aoControlDaily.tagihStatus, tagihAlasan: aoControlDaily.tagihAlasan, tagihNota: aoControlDaily.tagihNota })
+            .from(aoControlDaily).where(and(eq(aoControlDaily.date,tanggal),eq(aoControlDaily.salesCode,salesCode),eq(aoControlDaily.principle,principle))),
+    ]);
+    if (!baris.length) return null;
+    const nota = baris.flatMap(({n}) => n && n.fakturId != null ? [n] : []);
+    const tertagih = nota.flatMap(n => {
+        const hasil = hasilNotaForm(n,kunjungan);
+        return hasil.hasil === "tertagih" ? [hasil.nominal] : [];
+    });
     return {
+        dekat: nota.filter(n => n.ditambahOleh === "Area rute").map(n => ({ kode:n.custCode, nama:n.custName, nomor:n.nomor, sisa:Number(n.sisa) })),
         nota: nota.length, toko: new Set(nota.map((n) => n.custCode)).size,
         sisa: Math.round(nota.reduce((s, n) => s + Number(n.sisa), 0) * 100) / 100,
         lewatTempo: nota.filter((n) => n.jatuhTempo && n.jatuhTempo < tanggal).length,
@@ -311,9 +424,15 @@ export async function ubahNotaForm(aksi: AksiNotaForm, formId: number, fakturId:
     const kini = new Date();
     const set = aksi === "buang" ? { dibuangPada: kini, dibuangOleh: oleh } : aksi === "pulihkan" ? { dibuangPada: null, dibuangOleh: null }
         : aksi === "kembali" ? { kembaliPada: kini, kembaliOleh: oleh } : { kembaliPada: null, kembaliOleh: null };
-    const r = await db.update(formTagihanNota).set(set).where(and(eq(formTagihanNota.formId, formId), eq(formTagihanNota.fakturId, fakturId)))
-        .returning({ id: formTagihanNota.fakturId });
-    return r.length;
+    return db.transaction(async tx => {
+        if (aksi === "pulihkan") {
+            const [f] = await tx.select({ tanggal: formTagihan.tanggal }).from(formTagihan).where(eq(formTagihan.id,formId));
+            if (!f || await sudahDibawa(tx,f.tanggal,fakturId)) return 0;
+        }
+        const r = await tx.update(formTagihanNota).set(set).where(and(eq(formTagihanNota.formId, formId), eq(formTagihanNota.fakturId, fakturId)))
+            .returning({ id: formTagihanNota.fakturId });
+        return r.length;
+    });
 }
 
 /**
@@ -321,7 +440,7 @@ export async function ubahNotaForm(aksi: AksiNotaForm, formId: number, fakturId:
  * (kode pelanggan lengkap; hasil kunjungan tetap cocok dengan kode JKS-nya), principal = cabang pelanggan. Kembali = galat berkalimat atau null.
  */
 export async function tambahNotaForm(formId: number, nomor: string, tanggal: string, oleh: string): Promise<string | null> {
-    const [f] = await db.select({ id: formTagihan.id }).from(formTagihan).where(and(eq(formTagihan.id, formId), eq(formTagihan.tanggal, tanggal)));
+    const [f] = await db.select({ id: formTagihan.id, salesCode: formTagihan.salesCode }).from(formTagihan).where(and(eq(formTagihan.id, formId), eq(formTagihan.tanggal, tanggal)));
     if (!f) return "Form tagihan tidak ditemukan.";
     const [inv] = await db.select({ id: salesInvoiceCache.id, number: salesInvoiceCache.number, transDate: salesInvoiceCache.transDate,
         dueDate: salesInvoiceCache.dueDate, totalAmount: salesInvoiceCache.totalAmount, primeOwing: salesInvoiceCache.outstanding,
@@ -331,10 +450,29 @@ export async function tambahNotaForm(formId: number, nomor: string, tanggal: str
     if (!inv || !n) return `Nota ${nomor} tidak ditemukan sebagai nota belum lunas (data sinkron).`;
     const [pel] = await db.select({ branch: customer.branchName }).from(customer).where(eq(customer.customerNo, inv.customerNo ?? "")).limit(1);
     if (!pel?.branch) return `Pelanggan nota ${nomor} tidak ditemukan di data sinkron.`;
-    const r = await db.insert(formTagihanNota).values({ formId, fakturId: n.id, nomor: n.nomor, custCode: inv.customerNo ?? "", custName: inv.customerName,
-        principle: pel.branch, customerNo: inv.customerNo ?? "", tanggalFaktur: n.tanggal, jatuhTempo: n.jatuhTempo, nilai: n.nilai, sisa: n.sisa,
-        sumber: "tambahan", ditambahOleh: oleh }).onConflictDoNothing().returning({ id: formTagihanNota.fakturId });
-    return r.length === 0 ? `Nota ${n.nomor} sudah ada di form ini (pulihkan bila dibuang).` : null;
+    const principle = pel.branch;
+    const target = await db.execute(sql`select 1 from sales_profile s join accurate_employee e on e.number=s.sales_code
+        join customer c on c.branch_id=e.branch_id and c."customerNo"=${inv.customerNo}
+        join branch b on b.id=e.branch_id and upper(trim(b.name))=upper(trim(${principle}))
+        where s.sales_code=${f.salesCode} and s.accurate_linked and e.salesman and e.suspended is not true
+        and c.suspended is not true and b.suspended is not true`);
+    if (target.rows.length !== 1) return "Pelanggan tidak aktif atau berbeda divisi salesman.";
+    return db.transaction(async tx => {
+        if (await sudahDibawa(tx,tanggal,n.id)) return "Nota sudah aktif di form tanggal ini.";
+        const r = await tx.insert(formTagihanNota).values({ formId, fakturId: n.id, nomor: n.nomor, custCode: inv.customerNo ?? "", custName: inv.customerName,
+            principle, customerNo: inv.customerNo ?? "", tanggalFaktur: n.tanggal, jatuhTempo: n.jatuhTempo, nilai: n.nilai, sisa: n.sisa,
+            sumber: "tambahan", ditambahOleh: oleh }).onConflictDoNothing().returning({ id: formTagihanNota.fakturId });
+        return r.length === 0 ? `Nota ${n.nomor} sudah ada di form ini (pulihkan bila dibuang).` : null;
+    });
+}
+
+async function sudahDibawa(tx: Pick<typeof db,"select"|"execute">, tanggal: string, id: number) {
+    // Penambahan dan pemulihan pada hari yang sama harus berurutan walau dua petugas bekerja bersamaan.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"form-tagihan:"+tanggal}))`);
+    const cek = await tx.select({ id: formTagihan.id }).from(formTagihanNota)
+        .innerJoin(formTagihan, eq(formTagihan.id, formTagihanNota.formId))
+        .where(and(eq(formTagihan.tanggal, tanggal), eq(formTagihanNota.fakturId, id), isNull(formTagihanNota.dibuangPada))).limit(1);
+    return cek.length > 0;
 }
 
 // ── Cocok Kasir (owner 11 Des 2026) ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -346,7 +484,7 @@ export async function tambahNotaForm(formId: number, nomor: string, tanggal: str
  */
 export async function cocokKasirHari(tanggal: string) {
     const [tagih, setoran, peta, nama] = await Promise.all([
-        db.select({ salesCode: aoControlDaily.salesCode, cara: aoControlDaily.tagihCara, nominal: aoControlDaily.tagihNominal })
+        db.select({ salesCode: aoControlDaily.salesCode, cara: aoControlDaily.tagihCara, nota: aoControlDaily.tagihNota, nominal: aoControlDaily.tagihNominal })
             .from(aoControlDaily).where(and(eq(aoControlDaily.date, tanggal), eq(aoControlDaily.tagihStatus, "tertagih"))),
         db.select({ kode: kasirSetoran.salesmanKode, revisi: kasirSetoran.revisi, tunai: kasirSetoran.tunai, transfer: kasirSetoran.transfer,
             giro: kasirSetoran.giro }).from(kasirSetoran).where(eq(kasirSetoran.tanggal, tanggal)),
@@ -365,7 +503,9 @@ export async function cocokKasirHari(tanggal: string) {
     };
     for (const t of tagih) {
         const b = ambil(t.salesCode);
-        b.tertagih[t.cara ?? "tunai"] = Math.round((b.tertagih[t.cara ?? "tunai"] + Number(t.nominal ?? 0)) * 100) / 100;
+        const bagian = metodeNota(t.nota);
+        if (!bagian.length) bagian.push({ cara: t.cara ?? "tunai", nominal: Number(t.nominal ?? 0) });
+        for (const x of bagian) b.tertagih[x.cara] = Math.round((b.tertagih[x.cara] + x.nominal) * 100) / 100;
         b.kunjungan++;
     }
     const terakhir = new Map<string, (typeof setoran)[number]>();

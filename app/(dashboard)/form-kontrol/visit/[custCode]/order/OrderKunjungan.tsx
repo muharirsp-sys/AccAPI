@@ -22,6 +22,7 @@ import { ArrowLeft, CheckCircle2, Plus } from "lucide-react";
 import { Button, EmptyState, ErrorState, Flow, FooterToolbar, MessageStrip, ObjectPageHeader, Skeleton, StatusBadge } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
+import { INPUT_WEB_JKS, REF_KUNJUNGAN } from "@/lib/form-kontrol/order-kunjungan";
 import { kunciBaris, bacaRiwayat, urlRiwayat, type Riwayat } from "@/lib/riwayat-beli";
 import { REF_PRINCIPAL, nomorDariRef, refWebsales, type LimitToko } from "@/lib/form-kontrol/order-kunjungan";
 import { cocokkanTokoRute, bacaBarangKode } from "@/components/order/order-cabang-api";
@@ -34,7 +35,7 @@ import { L, LANGKAH_TAMPIL, SESUDAH_ORDER, TeksLimit, bacaLimit, urlKunjungan } 
 import { StokToko, barisStokWajib, bacaStok, isianStok } from "./StokToko";
 
 type Props = { custCode: string; salesCode: string; principle: string; date: string; akunId: string; izinFk: string[] };
-type Store = { custCode: string; custName: string; principle: string; salesName: string };
+type Store = { custCode: string; custName: string; principle: string; salesName: string; kategori?: string | null };
 type Data = {
     store: Store; status: string | null; sumberOrder: "accapi" | "principal"; limit: LimitToko | null;
     stok: { kodeBarang: string; satuan: string; stok: number }[]; orderRef: string | null; nomorPrincipal: string;
@@ -43,13 +44,15 @@ type Data = {
     itemSuper: ItemSuperInfo | null; saranGalat: string | null;
     /** Pelanggan cabang toko ini (cocokkan kode JKS); null + alasan = tidak cocok / tidak terbaca. */
     pelanggan: PelangganPilih | null; alasanPelanggan: string | null;
+    /** Owner 19 Des 2026: toko berkategori JKS "OUTLET POTENSI" yang belum punya pelanggan divisi ini = toko potensi, bukan galat. */
+    potensi: boolean;
 };
 
 export default function OrderKunjungan(props: Props) {
     const { custCode, salesCode, principle, date } = props;
     const loader = useCallback(async (): Promise<Load<Data>> => {
         const p = new URLSearchParams({ salesCode, custCode, principle, date });
-        const [v, s, c] = await Promise.all([ambilJson(`/api/form-kontrol/visit?${p}`), ambilSaran(p), cocokkanTokoRute([custCode], undefined, "sales")]);
+        const [v, s, c] = await Promise.all([ambilJson(`/api/form-kontrol/visit?${p}`), ambilSaran(p), cocokkanTokoRute([custCode], undefined, "sales", salesCode)]);
         if (v.status === 404) return { status: "galat", error: "Toko ini tidak ada di JKS Anda untuk principal ini. Buka order dari Rute hari ini." };
         if (v.status < 200 || v.status >= 300 || !v.data?.store) {
             return { status: "galat", error: v.status === 0 ? `${PESAN_SINYAL} Coba lagi saat ada sinyal.` : sebabGagal(v.status) };
@@ -64,7 +67,10 @@ export default function OrderKunjungan(props: Props) {
             orderRef: ao?.orderRef ?? null, nomorPrincipal: ao?.invoiceNumber ?? "", dicatat: Boolean(ao?.orderDicatatPada),
             itemSuper: "info" in s ? s.info : null, saranGalat: "galat" in s ? s.galat : null,
             pelanggan: cocok?.pelanggan ?? null,
-            alasanPelanggan: cocok?.pelanggan ? null : cocok ? cocok.alasan : !c.ok && !("batal" in c) ? `${c.galat.judul}. ${kalimatGalat(c.galat)}` : "Toko belum terbaca sebagai pelanggan cabang Anda.",
+            potensi: !cocok?.pelanggan && (v.data.store as Store).kategori === "OUTLET POTENSI",
+            alasanPelanggan: cocok?.pelanggan ? null : (v.data.store as Store).kategori === "OUTLET POTENSI"
+                ? `Toko ini belum menjadi pelanggan ${(v.data.store as Store).principle} di Accurate, jadi belum ada riwayat pengambilan. Bila toko mau order, minta admin mendaftarkannya sebagai pelanggan ${(v.data.store as Store).principle}.`
+                : cocok ? cocok.alasan : !c.ok && !("batal" in c) ? `${c.galat.judul}. ${kalimatGalat(c.galat)}` : "Toko belum terbaca sebagai pelanggan cabang Anda.",
         } };
     }, [salesCode, custCode, principle, date]);
     const [load, muatUlang] = useLoad(loader);
@@ -177,8 +183,8 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
             {tanpaIzin && <MessageStrip tone="warn" title="Hanya lihat.">{tanpaIzin}</MessageStrip>}
             {tercatatSudah && (
                 <MessageStrip tone="pos" title="Order kunjungan ini sudah tercatat.">
-                    {principal ? "Anda sudah menandai order diinput di sistem principal." : `Order ${nomorDariRef(d.orderRef).join(", ")} tercatat.`}{" "}
-                    {principal ? "Simpan lagi bila ada perubahan." : "Kirim order lagi hanya bila ada barang yang tertinggal."}{" "}
+                    {principal ? "Anda sudah menandai order diinput di sistem principal." : !INPUT_WEB_JKS ? "Hasil kunjungan tercatat." : `Order ${nomorDariRef(d.orderRef).join(", ")} tercatat.`}{" "}
+                    {principal || !INPUT_WEB_JKS ? "Simpan lagi bila ada perubahan." : "Kirim order lagi hanya bila ada barang yang tertinggal."}{" "}
                     <Link className="fi-btn fi-btn--tertiary" href={kembaliKe}>Lanjut ke {SESUDAH_ORDER}</Link>
                 </MessageStrip>
             )}
@@ -190,11 +196,11 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
             {ringkas}
             <StokToko riwayat={riwayat} muatUlang={muatUlangRiwayat} stok={stok} terkunci={Boolean(tanpaIzin)}
                 ubahStok={(k, v) => { setUbah(true); setGalat(""); setStok((p) => ({ ...p, [k]: v })); }}
-                alasanTanpa={pelanggan ? undefined : d.alasanPelanggan ?? undefined}
+                alasanTanpa={pelanggan ? undefined : d.alasanPelanggan ?? undefined} potensi={d.potensi}
                 order={!principal && api?.pelanggan ? { pelanggan: api.pelanggan, tanggal: api.tanggal, baris: api.baris, tambah: api.tambah, kunci } : undefined} />
             {saranIs
                 ? <ItemSuperBlok info={saranIs} jawaban={jawaban} ubah={ubahJawaban} terkunci={Boolean(tanpaIzin)} isKurang={isKurang} aksiDipesan={aksiDipesan(api)}
-                    pengantar={`Tawarkan dulu item super yang belum dibeli toko ini, sebelum ${principal ? "input order di sistem principal" : "input order"}. Bila tidak dipesan, pilih alasannya.`} />
+                    pengantar={`Tawarkan dulu item super yang belum dibeli toko ini, sebelum ${principal ? "input order di sistem principal" : INPUT_WEB_JKS ? "input order" : "konfirmasi hasil kunjungan"}. Bila tidak dipesan, pilih alasannya.`} />
                 : (
                     <MessageStrip tone="neg" title="Saran item super belum termuat.">
                         {galatSaran} Order baru bisa dicatat sesudah saran termuat.{" "}
@@ -207,12 +213,12 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
     const flow = (
         <>
             <div className="fi-flow-lega"><Flow label="Langkah kunjungan" steps={LANGKAH_TAMPIL.map((label, i) => ({ label, state: i < L.order ? "done" : i === L.order ? "current" : "todo" }))} /></div>
-            <span className="fi-small fi-subtle">Langkah {L.order + 1} dari {LANGKAH_TAMPIL.length} · Order · {principal ? `input di sistem ${d.store.principle}` : "input di AccAPI"}</span>
+            <span className="fi-small fi-subtle">Langkah {L.order + 1} dari {LANGKAH_TAMPIL.length} · Order · {principal ? `input di sistem ${d.store.principle}` : INPUT_WEB_JKS ? "input di AccAPI" : "konfirmasi kunjungan"}</span>
         </>
     );
     const kepala = (
         <ObjectPageHeader breadcrumbs={crumbs} title={d.store.custName} draft={ubah}
-            status={tercatatSudah ? <StatusBadge tone="pos">Order tercatat</StatusBadge> : undefined}
+            status={tercatatSudah ? <StatusBadge tone="pos">{!principal && !INPUT_WEB_JKS ? "Kunjungan tercatat" : "Order tercatat"}</StatusBadge> : undefined}
             attributes={[
                 { label: "Kode", value: <span className="fi-mono">{d.store.custCode}</span> },
                 { label: "Principal", value: d.store.principle },
@@ -221,7 +227,7 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
             flow={flow} />
     );
 
-    if (!principal) {
+    if (!principal && INPUT_WEB_JKS) {
         return (
             <OrderSales akunId={akunId} kunjungan={{
                 customerNo: pelanggan?.customerNo ?? null, kunciDraf: `${custCode}|${principle}|${date}`, kepala, kunci,
@@ -239,7 +245,9 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
             {kepala}
             <div className="fi-page" style={{ maxWidth: "48rem" }}>
                 {bagian(null)}
-                <section className="fi-panel grid gap-3" aria-labelledby="judul-order-principal">
+                {!principal ? <MessageStrip tone="info" title="Konfirmasi hasil kunjungan">
+                    Catat stok toko dan hasil penawaran. Tidak perlu memasukkan barang pesanan di web.
+                </MessageStrip> : <section className="fi-panel grid gap-3" aria-labelledby="judul-order-principal">
                     <h2 className="fi-title-3" id="judul-order-principal">Order di sistem {d.store.principle}</h2>
                     <p className="fi-small">
                         Input order toko ini di aplikasi {d.store.principle}, sesuai permintaan toko dan saran Anda dari stok di atas. Halaman ini tidak mengirim
@@ -249,23 +257,23 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
                         {(a) => <input {...a} className="fi-input" value={nomor} maxLength={60} autoComplete="off" placeholder="Nomor dari aplikasi principal" disabled={Boolean(tanpaIzin)}
                             onChange={(e) => { setNomor(e.target.value); setUbah(true); }} />}
                     </FormField>
-                </section>
+                </section>}
             </div>
-            <FooterToolbar message={kunci ?? (tercatatSudah && !ubah ? "Order sudah tercatat." : "Tekan sesudah order selesai diinput di sistem principal.")}>
+            <FooterToolbar message={kunci ?? (tercatatSudah && !ubah ? (!principal && !INPUT_WEB_JKS ? "Kunjungan sudah tercatat." : "Order sudah tercatat.") : principal ? "Tekan sesudah order selesai diinput di sistem principal." : "Simpan hasil kunjungan tanpa mengirim order.")}>
                 <Link className="fi-btn fi-btn--tertiary" href={kembaliKe}><ArrowLeft className="fi-icon" aria-hidden />Kunjungan</Link>
                 <Button variant="primary" icon={<CheckCircle2 className="fi-icon" aria-hidden />} disabled={Boolean(kunci)} disabledReason={kunci} busy={mencatat}
-                    onClick={() => setDialog(true)}>Sudah input order</Button>
+                    onClick={() => setDialog(true)}>{principal ? "Sudah input order" : "Simpan hasil kunjungan"}</Button>
             </FooterToolbar>
-            <ConfirmDialog open={dialog} onClose={() => setDialog(false)} title={`Order ${d.store.custName} sudah diinput di sistem ${d.store.principle}?`}
+            <ConfirmDialog open={dialog} onClose={() => setDialog(false)} title={!principal ? "Simpan hasil kunjungan?" : `Order ${d.store.custName} sudah diinput di sistem ${d.store.principle}?`}
                 description={`Langkah Order kunjungan ini dicatat sebagai selesai, lalu Anda lanjut ke ${SESUDAH_ORDER}. Tidak ada yang dikirim ke Accurate.`}
                 facts={[
                     ["Stok toko", `${isianStok(riwayat.data, stok).length} barang dicatat`],
                     ["Item super", saranIs?.wajib.length ? ringkasItemSuper(jawaban) : "tidak ada saran wajib"],
-                    ["Nomor order principal", nomor.trim() || "tidak diisi"],
+                    principal ? ["Nomor order principal", nomor.trim() || "tidak diisi"] : ["Input barang di web", "Tidak diperlukan"],
                 ]}
-                confirmLabel="Sudah input order"
+                confirmLabel={principal ? "Sudah input order" : "Simpan kunjungan"}
                 onConfirm={async () => {
-                    await simpan({ ref: REF_PRINCIPAL, nomorOrderPrincipal: nomor.trim() || null });
+                    await simpan(principal ? { ref: REF_PRINCIPAL, nomorOrderPrincipal: nomor.trim() || null } : { ref: REF_KUNJUNGAN });
                     setDialog(false);
                     router.replace(kembaliKe);
                 }} />

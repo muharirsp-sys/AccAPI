@@ -6,11 +6,11 @@
  * Dependensi: GET/POST /api/form-kontrol/tagihan/form, components/fiori/{core,interactive}, lib/form-kontrol/constants (labelAlasanTagih),
  *   lib/promo-ui (rupiah), lib/tampil (KOSONG, sebabHttp, tanggalWita, waktuWita), lib/rekapan-nota/ui (tanggalPanjang).
  * Main Functions: FormTagihan (default).
- * Side Effects: HTTP baca/tulis form tagihan; window.print untuk satu form (CSS cetak menyembunyikan selain lembar form).
+ * Side Effects: HTTP baca/tulis form tagihan; PDF per Sales, dua arsip untuk daftar pendek.
  */
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Printer, RefreshCw } from "lucide-react";
 import { Button, ListItem, MessageStrip, ResponsiveTable, StatusBadge, type Column } from "@/components/fiori/core";
 import { FormField, useLoad, type Load } from "@/components/fiori/interactive";
@@ -55,13 +55,19 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
     const [galat, setGalat] = useState("");
     const [tambahKe, setTambahKe] = useState("");
     const [nomorBaru, setNomorBaru] = useState("");
-    const [cetak, setCetak] = useState<Form | null>(null);
-    // Cetak sesudah lembar form ter-render (satu form; CSS cetak menyembunyikan sisanya), lalu lembar dilepas.
-    useEffect(() => {
-        if (!cetak) return;
-        const t = setTimeout(() => { window.print(); setCetak(null); }, 50);
-        return () => clearTimeout(t);
-    }, [cetak]);
+    async function unduh(f: Form) {
+        setSibuk("pdf-" + f.formId); setGalat("");
+        try {
+            const { formTagihanPdf } = await import("@/lib/form-kontrol/form-tagihan-pdf");
+            const bytes = await formTagihanPdf(f, tanggal);
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
+            a.download = `Tagihan-${tanggal}-${f.salesCode}-${f.formId}.pdf`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+        } catch { setGalat("PDF gagal disiapkan. Muat ulang form dan coba lagi."); }
+        finally { setSibuk(""); }
+    }
 
     async function kirim(kunci: string, isi: Record<string, unknown>) {
         setSibuk(kunci); setGalat("");
@@ -92,10 +98,7 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
 
     return (
         <div className="grid gap-3">
-            <style>{`@media print { body * { visibility: hidden !important; } .fk-cetak, .fk-cetak * { visibility: visible !important; }
-                .fk-cetak { position: absolute; inset: 0 auto auto 0; width: 100%; padding: 12mm; font-size: 11pt; color: #000; background: #fff; }
-                .fk-cetak table { width: 100%; border-collapse: collapse; } .fk-cetak th, .fk-cetak td { border: 1px solid #000; padding: 4px 6px; text-align: left; }
-                .fk-cetak .angka { text-align: right; } } @media screen { .fk-cetak { display: none; } }`}</style>
+
             <p className="fi-small" role="status">
                 {data.form.length === 0 ? (hariIni ? "Belum ada salesman dengan rute JKS hari ini." : `Tidak ada Form Tagihan pada ${tanggalPanjang(tanggal)}.`)
                     : <>{data.form.length} salesman · {semua.length} nota · sisa {rupiah(total(semua, (n) => Number(n.sisa)))} · tertagih {rupiah(total(semua, tertagih))}
@@ -110,7 +113,7 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
                     { key: "toko", header: "Toko", cell: (n) => <><b>{n.custName ?? n.custCode}</b><div className="fi-small fi-subtle"><span className="fi-mono">{n.custCode}</span> · {n.principle}</div></> },
                     { key: "nota", header: "Nota", cell: (n) => <><span className="fi-mono">{n.nomor}</span>
                         <div className="fi-small fi-subtle">{n.tanggalFaktur ? tanggalWita(n.tanggalFaktur) : KOSONG}{n.jatuhTempo ? ` · jatuh tempo ${tanggalWita(n.jatuhTempo)}` : ""}
-                            {n.sumber === "tambahan" ? ` · ditambah ${n.ditambahOleh ?? ""}` : ""}</div></> },
+                            {n.ditambahOleh === "Area rute" ? " · Dekat rute, di luar JKS" : n.sumber === "tambahan" ? ` · ditambah ${n.ditambahOleh ?? ""}` : ""}</div></> },
                     { key: "sisa", header: "Sisa", align: "end", cell: (n) => <span className="fi-tnum">{rupiah(Number(n.sisa))}
                         {n.sisaSekarang === 0 ? <div><StatusBadge tone="info">Lunas di Accurate</StatusBadge></div>
                             : n.sisaSekarang !== null && Math.abs(n.sisaSekarang - Number(n.sisa)) > 0.5 ? <div className="fi-small fi-subtle">sekarang {rupiah(n.sisaSekarang)}</div> : null}</span> },
@@ -133,7 +136,7 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
                             <span className="fi-small fi-tnum">Sisa {rupiah(total(a, (n) => Number(n.sisa)))} · tertagih {rupiah(total(a, tertagih))}</span>
                             {data.bolehUbah && hariIni && <Button variant="tertiary" busy={sibuk === `l${f.formId}`}
                                 onClick={() => void kirim(`l${f.formId}`, { formId: f.formId, aksi: "lengkapi" })}>Lengkapi dari rute</Button>}
-                            <Button icon={<Printer className="fi-icon" aria-hidden />} disabled={a.length === 0} onClick={() => setCetak(f)}>Cetak</Button>
+                            <Button icon={<Printer className="fi-icon" aria-hidden />} disabled={a.length === 0} busy={sibuk === "pdf-" + f.formId} onClick={() => void unduh(f)}>Unduh PDF A4</Button>
                         </div>}
                         mobileItem={(n) => <ListItem title={n.custName ?? n.custCode} doc={n.nomor} amount={rupiah(Number(n.sisa))}
                             badge={n.dibuangPada ? <StatusBadge tone="neu">Dibuang</StatusBadge> : <LabelHasil h={n.hasil} hariIni={hariIni} />}
@@ -158,25 +161,6 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
                     <Button type="submit" busy={sibuk === "tambah"} disabled={!nomorBaru.trim()} disabledReason="Isi nomor nota">Tambah</Button>
                     <Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} onClick={muatUlang}>Muat ulang</Button>
                 </form>
-            )}
-            {cetak && (
-                <div className="fk-cetak" aria-hidden>
-                    <h1 style={{ fontSize: "14pt", margin: "0 0 4px" }}>FORM TAGIHAN</h1>
-                    <p style={{ margin: "0 0 8px" }}>Salesman: {cetak.salesName} ({cetak.salesCode}) · Tanggal: {tanggalPanjang(tanggal)}</p>
-                    <table>
-                        <thead><tr><th>No</th><th>Toko</th><th>Nota</th><th>Jatuh tempo</th><th className="angka">Sisa</th><th>Tertagih</th><th>Paraf toko</th></tr></thead>
-                        <tbody>
-                            {aktif(cetak).map((n, i) => (
-                                <tr key={n.fakturId}><td>{i + 1}</td><td>{n.custName ?? n.custCode} ({n.custCode})</td><td>{n.nomor}</td>
-                                    <td>{n.jatuhTempo ? tanggalWita(n.jatuhTempo) : ""}</td><td className="angka">{rupiah(Number(n.sisa))}</td><td /><td /></tr>
-                            ))}
-                            <tr><td colSpan={4}><b>Total</b></td><td className="angka"><b>{rupiah(total(aktif(cetak), (n) => Number(n.sisa)))}</b></td><td /><td /></tr>
-                        </tbody>
-                    </table>
-                    <p style={{ marginTop: "16mm", display: "flex", justifyContent: "space-between" }}>
-                        <span>Diserahkan Incaso: ____________________</span><span>Diterima salesman: ____________________</span>
-                    </p>
-                </div>
             )}
         </div>
     );

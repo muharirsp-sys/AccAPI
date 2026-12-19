@@ -127,28 +127,60 @@ async function petaRasio(kodes: string[]): Promise<Map<string, Record<string, nu
 // ±1,9–3,2 dtk (detail 97 rb baris 1,0 + produk 0,4 + pelanggan 0,5; peninjau 3,2), HEINZ ABC ±0,9 dtk. PRODUKSI 21 Okt (container, Okt 2026):
 // tanpa principal 1,5–2,1 dtk, HEINZ 0,4 dtk. Ceiling: beberapa pengguna bersamaan / VPS 2 core / bulan
 // lebih besar. Jalan naik: memo agregasi (detail+info+rasio) per (bulan, principal) ±60 dtk dalam Map, atau kueri di worker/proses sendiri.
-export async function laporanTop30(bulan: string, principle: string | null, urut: "nilai" | "qty"): Promise<JawabanTop30Satuan> {
+/**
+ * Hasil pindaian satu (bulan, principal), sebelum diurutkan. Disimpan MEMO_MS di memori proses: mengganti "Urut" atau membuka ulang laporan
+ * tidak memindai SQLite lagi. SQLite ini SINKRON (lihat catatan di atas) — tiap pindaian menahan seluruh proses web ±1,5 dtk (terukur di
+ * produksi 19 Des 2026), jadi yang dihemat bukan hanya waktu pembuka laporan tetapi juga waktu semua pengguna lain.
+ * ponytail: memo per proses, tanpa pembatalan saat impor; data paling lama basi MEMO_MS. Plafon: MEMO_MAKS kunci (bulan x principal).
+ */
+const MEMO_MS = 60_000;
+const MEMO_MAKS = 40;
+type Pindaian = { rows: Detail[]; produk: Info; pelanggan: Info; pilihanPrincipal: string[]; rasio: Rasio };
+const memo = new Map<string, { sampai: number; hasil: Promise<Pindaian> }>();
+const giliran = () => new Promise<void>((r) => setImmediate(r));
+
+async function pindai(bulan: string, principle: string | null): Promise<Pindaian> {
     const { ensureSalesHistorySchema, salesClient } = await import("@/lib/sales-history/db");
     await ensureSalesHistorySchema();
     const [awal, akhir] = batasBulan(bulan);
     const q = sqlTop30(principle);
     const args = principle ? [awal, akhir, principle] : [awal, akhir];
-    const [detail, produk, pelanggan, daftar] = await Promise.all([
-        salesClient.execute({ sql: q.detail, args }),
-        salesClient.execute({ sql: q.produk, args }),
-        salesClient.execute({ sql: q.pelanggan, args }),
-        salesClient.execute({ sql: `SELECT DISTINCT principal FROM invoice_map WHERE referensi LIKE 'INV/%' AND tanggal >= ? AND tanggal < ? ORDER BY principal`, args: [awal, akhir] }),
-    ]);
+    // Berurutan dengan giliran di antaranya: empat kueri sinkron beruntun menahan proses web sepanjang semuanya; dipisah, permintaan lain
+    // dilayani di sela tiap kueri.
+    const detail = await salesClient.execute({ sql: q.detail, args });
+    await giliran();
+    const produk = await salesClient.execute({ sql: q.produk, args });
+    await giliran();
+    const pelanggan = await salesClient.execute({ sql: q.pelanggan, args });
+    await giliran();
+    const daftar = await salesClient.execute({ sql: `SELECT DISTINCT principal FROM invoice_map WHERE referensi LIKE 'INV/%' AND tanggal >= ? AND tanggal < ? ORDER BY principal`, args: [awal, akhir] });
     const rows: Detail[] = detail.rows.map((r) => ({ cust: String(r.cust ?? ""), kode: String(r.kode ?? ""), sat: String(r.sat ?? ""), nilai: Number(r.nilai ?? 0), qty: Number(r.qty ?? 0) }));
     const info = (hasil: typeof produk): Info => new Map(hasil.rows.map((r) => [String(r.kode ?? ""), { nama: String(r.nama ?? ""), faktur: Number(r.faktur ?? 0) }]));
-    const rasio = await petaRasio([...new Set(rows.map((r) => r.kode))]);
-    const mProduk = agregasi(rows, rasio, "kode", info(produk));
-    const mPelanggan = agregasi(rows, rasio, "cust", info(pelanggan));
+    return { rows, produk: info(produk), pelanggan: info(pelanggan), pilihanPrincipal: daftar.rows.map((r) => String(r.principal)),
+        rasio: await petaRasio([...new Set(rows.map((r) => r.kode))]) };
+}
+
+export async function laporanTop30(bulan: string, principle: string | null, urut: "nilai" | "qty"): Promise<JawabanTop30Satuan> {
+    const kunci = `${bulan}\u0000${principle ?? ""}`;
+    const kini = Date.now();
+    let m = memo.get(kunci);
+    if (!m || m.sampai <= kini) {
+        for (const [k, v] of memo) if (v.sampai <= kini) memo.delete(k);
+        if (memo.size >= MEMO_MAKS) memo.clear();
+        const hasil = pindai(bulan, principle);
+        m = { sampai: kini + MEMO_MS, hasil };
+        memo.set(kunci, m);
+        // Pindaian gagal tidak disimpan: permintaan berikutnya mencoba lagi.
+        hasil.catch(() => { if (memo.get(kunci)?.hasil === hasil) memo.delete(kunci); });
+    }
+    const p = await m.hasil;
+    const mProduk = agregasi(p.rows, p.rasio, "kode", p.produk);
+    const mPelanggan = agregasi(p.rows, p.rasio, "cust", p.pelanggan);
     return {
         bulan, principle, urut,
-        pilihanPrincipal: daftar.rows.map((r) => String(r.principal)),
+        pilihanPrincipal: p.pilihanPrincipal,
         produk: peringkat(mProduk, urut),
         pelanggan: peringkat(mPelanggan, urut),
-        tidakSetaraKrt: { produk: mProduk.filter((m) => !m.setaraKrt).length, pelanggan: mPelanggan.filter((m) => !m.setaraKrt).length },
+        tidakSetaraKrt: { produk: mProduk.filter((x) => !x.setaraKrt).length, pelanggan: mPelanggan.filter((x) => !x.setaraKrt).length },
     };
 }

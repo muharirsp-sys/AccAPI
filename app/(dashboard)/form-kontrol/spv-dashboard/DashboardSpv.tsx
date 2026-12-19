@@ -41,6 +41,8 @@ interface VisitRow {
     merchDone: number; merchTotal: number;
     /** FK-MSM2: kunjungan luar rute (toko tidak di JKS hari itu). */
     luarRute?: boolean;
+    /** Owner 19 Des 2026: alasan salesman berkunjung di luar rute; null = baris lama / toko baru. */
+    alasanLuarRute?: string | null;
 }
 interface SalesmanRow {
     salesCode: string; salesName: string;
@@ -383,6 +385,7 @@ function KartuSalesman({ r, kunci, onTandai, onBatal }: { r: SalesmanRow; kunci?
                                     </span>
                                     <span className="min-w-0">
                                         <b>{v.custName}</b>{v.luarRute && <> <StatusBadge tone="info">{isKodeNoo(v.custCode) ? "Toko baru (NOO)" : "Luar rute"}</StatusBadge></>}
+                                        {v.luarRute && v.alasanLuarRute && <span className="fi-sub">Alasan luar rute: {v.alasanLuarRute}</span>}
                                         <span className="fi-sub">
                                             {rentangWita(v.checkinAt, v.checkoutAt)} WITA · {v.durationMinutes !== null ? `${v.durationMinutes} mnt` : KOSONG}{MERCHANDISING_AKTIF ? ` · Merch ${v.merchDone}/${v.merchTotal}` : ""}
                                             {" · "}{flags.length === 0 ? "tanpa tanda" : flags.map((f) => (f === "luring" && v.luringTundaMenit != null

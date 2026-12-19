@@ -3,7 +3,7 @@
 // Mode luring kunjungan (owner 12 Des 2026): GET /api/form-kontrol/* = jaringan dulu, cadangan DATA_CACHE bila tanpa sinyal; pesan
 // "hangatkan" (app/(dashboard)/form-kontrol/luring.ts siapkanLuring) menyimpan halaman kunjungan + data rute hari ini; "bersihkan" saat keluar.
 // Kiriman (POST) tidak pernah lewat sini: antrean di IndexedDB halaman.
-const VERSION = "accapi-v5";
+const VERSION = "accapi-v6";
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 const DATA_CACHE = `${VERSION}-data`;
@@ -83,9 +83,20 @@ function dataLuring(req) {
 async function hangatkan(urls) {
   const ok = [];
   const [data, page, statik] = await Promise.all([caches.open(DATA_CACHE), caches.open(PAGE_CACHE), caches.open(STATIC_CACHE)]);
+  // Sebar start antarponsel. Beri kesempatan klik pengguna mendahului pramuat.
+  const jeda = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await jeda(Math.random() * 4000);
+  let urutan = 0;
   for (const u of urls) {
+    if (++urutan % 4 === 0) await jeda(400 + Math.random() * 800);
     try {
+      const mulai = Date.now();
       const res = await fetch(u, { credentials: "same-origin", cache: "no-store" });
+      // Server sedang berat (jawaban > 0,7 dtk) = pramuat mengalah 1–5 dtk supaya klik pengguna tetap dilayani dulu.
+      // ponytail: tiap ponsel menilai sendiri dari jawabannya; tanpa koordinasi antarponsel. Plafon: bila server tetap berat,
+      // pramuat satu rute bisa beberapa menit — kunjungan tetap bisa dibuka, hanya belum tersimpan untuk tanpa sinyal.
+      const lama = Date.now() - mulai;
+      if (lama > 700) await jeda(Math.min(5000, 1000 + lama * (1 + Math.random())));
       if (!res.ok || res.redirected) continue;
       if (new URL(u, self.location.origin).pathname.startsWith("/api/")) {
         await data.put(u, res);

@@ -51,6 +51,9 @@ export function periksaStok(isian: unknown): { baris: IsianStok[] } | { error: s
     return { baris };
 }
 
+// Pilot JKS. Simpan tanda konfirmasi kunjungan tanpa membuat order web fiktif.
+export const INPUT_WEB_JKS = process.env.NEXT_PUBLIC_JKS_ORDER_WEB === "true";
+export const REF_KUNJUNGAN = "kunjungan";
 export const refWebsales = (id: string) => `${AWALAN_WEBSALES}${id}`;
 
 /**
@@ -60,6 +63,7 @@ export const refWebsales = (id: string) => `${AWALAN_WEBSALES}${id}`;
 export function periksaRefOrder(ref: unknown, sumberOrder: "accapi" | "principal"): string | null {
     const r = teks(ref);
     if (sumberOrder === "principal") return r === REF_PRINCIPAL ? null : "Salesman input di sistem principal hanya mencatat \"Sudah input order\".";
+    if (!INPUT_WEB_JKS && r === REF_KUNJUNGAN) return null;
     if (!r.startsWith(AWALAN_WEBSALES) || !/^[A-Za-z0-9-]{1,64}$/.test(r.slice(AWALAN_WEBSALES.length))) {
         return "Order kunjungan dicatat dari nomor permintaan Order Sales yang terkirim.";
     }

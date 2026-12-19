@@ -12,8 +12,9 @@
  * kirim: mapping bisa berubah setelah batch ditinjau, dan faktur wajib memakai angka yang
  * benar-benar dilihat manusia.
  */
+import { fakturDalamRentang } from "@/lib/tgl-faktur";
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { customer, invoiceOutbox, item, orderDupeAck, principalMapping, principalOrderBatch, principalOrderLine, promoOutlet, promoRule,
     salesInvoiceCache } from "@/db/schema";
@@ -415,7 +416,7 @@ export async function POST(request: NextRequest) {
         const kode = [...new Set(aturanPertama.map((rule) => rule.itemCode))];
         const riwayat = await db.select({ raw: salesInvoiceCache.rawData }).from(salesInvoiceCache).where(and(
             inArray(salesInvoiceCache.customerNo, customerNos),
-            gte(sql`to_date(${salesInvoiceCache.transDate}, 'DD/MM/YYYY')`, sql`${sejak}::date`),
+            fakturDalamRentang(String(sejak).slice(0, 10)),
             or(...kode.map((code) => sql`${salesInvoiceCache.rawData}::text like ${`%${code}%`}`)),
         ));
         const milikSendiri = new Set((await db.select({ id: invoiceOutbox.accurateId }).from(invoiceOutbox)

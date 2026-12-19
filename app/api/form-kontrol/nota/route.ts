@@ -1,3 +1,5 @@
+import { ukurJks } from "@/lib/form-kontrol/pantau";
+import { divisiSalesSah } from "@/lib/form-kontrol/scope";
 /*
  * Tujuan: Nota belum lunas toko kunjungan (owner 16 Nov 2026) — GET ?salesCode=&custCode=&principle=[&sumber=sinkron] -> { ok, nota: NotaToko | null, diForm: fakturId[] }.
  *   Dibaca LANGSUNG dari Accurate (sisa sesudah pelunasan Incaso), cadangan cache bila Accurate tidak terbaca (sumber "sinkron").
@@ -7,11 +9,15 @@
  */
 import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
-import { canAccessSales, resolveScope } from "@/lib/form-kontrol";
+import { resolveScope } from "@/lib/form-kontrol";
 import { bacaNotaToko, fakturDiForm } from "@/lib/form-kontrol/nota-db";
 import { witaToday } from "@/lib/beranda";
 
 export async function GET(req: Request) {
+    return ukurJks("nota", req, proses);
+}
+
+async function proses(req: Request) {
     const gate = await requirePermissionH("form_kontrol.view");
     if (gate.response) return gate.response;
     try {
@@ -20,7 +26,7 @@ export async function GET(req: Request) {
         if (!salesCode || !custCode || !principle) {
             return NextResponse.json({ ok: false, kode: "INPUT_TIDAK_VALID", error: "salesCode, custCode, dan principle wajib." }, { status: 400 });
         }
-        if (!canAccessSales(await resolveScope(gate.session), salesCode)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        if (!await divisiSalesSah(await resolveScope(gate.session), salesCode, principle)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         // diForm (owner 11 Des 2026): faktur di Form Tagihan salesman hari ini = nota yang dibawa; gagal dibaca = tanpa penanda.
         // Mode luring (owner 12 Des 2026): ?sumber=sinkron = data sinkron saja (tanpa Accurate) untuk disiapkan di ponsel sebelum berangkat;
         // tagih yang dikirim tetap dicocokkan server dengan nota terbaru (ao-control cocokNotaToko).

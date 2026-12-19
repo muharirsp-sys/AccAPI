@@ -28,6 +28,8 @@
  *   ditolak server tampil di sini dengan Buang antrean kunjungan ini.
  */
 "use client";
+import { metodeNota } from "@/lib/form-kontrol/nota";
+import { INPUT_WEB_JKS, REF_KUNJUNGAN } from "@/lib/form-kontrol/order-kunjungan";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -102,6 +104,9 @@ const PESAN_WAJAH: Record<string, { tone: "pos" | "warn" | "info"; judul: string
 const isiTagihAwal = (ao: AoInfo | null): IsiTagih => ({
     ...ISI_TAGIH_KOSONG, status: ao?.tagihStatus ?? null,
     pilih: Object.fromEntries((ao?.tagihNota ?? []).map((x) => [x.fakturId, String(Math.round(Number(x.nominal)))])),
+    bagian: metodeNota(ao?.tagihNota).length ? Object.fromEntries(metodeNota(ao?.tagihNota).map(x => [x.cara, String(x.nominal)])) : undefined,
+    bank: metodeNota(ao?.tagihNota).find(x => x.cara === "transfer")?.bank ??
+        (ao?.tagihCara === "transfer" ? "" : undefined),
     cara: ao?.tagihCara ?? "", fotoUrl: ao?.tagihFotoUrl ?? null, giroNomor: ao?.tagihGiroNomor ?? "", giroJatuhTempo: ao?.tagihGiroJatuhTempo ?? "",
     alasan: ao?.tagihAlasan && ao.tagihAlasan !== "TOKO_TUTUP" ? ao.tagihAlasan : "", catatan: ao?.tagihCatatan ?? "",
 });
@@ -476,7 +481,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const statusTeks = (s: string | null | undefined) => s === "ordered" || s === "active" ? "ORDER" : s ? "TIDAK ORDER" : KOSONG;
     const teksOrder = !ao?.orderDicatatPada ? "Belum tercatat"
         : ao.orderRef === "principal" ? `Diinput di sistem ${store.principle}${ao.invoiceNumber ? ` · No. ${ao.invoiceNumber}` : ""}`
-            : `Order ${nomorDariRef(ao.orderRef).join(", ")}`;
+            : ao.orderRef === REF_KUNJUNGAN ? "Hasil kunjungan tersimpan tanpa order web" : `Order ${nomorDariRef(ao.orderRef).join(", ")}`;
     const alasanLabel = (code: string) => { const r = data.reasons.find((x) => x.reasonCode === code); return r ? `${r.reasonCode} · ${r.label}` : code; };
     const kartuCheckin = (
         <KeyValues items={[
@@ -549,7 +554,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                         <MessageStrip tone="info" title="Berikutnya halaman order:">
                             isi stok toko, tawarkan item super, lalu {principalSales
                                 ? `input order di sistem ${store.principle} dan tekan Sudah input order. Tidak ada yang dikirim ke Accurate dari sini.`
-                                : "input dan kirim order toko ini."}
+                                : INPUT_WEB_JKS ? "input dan kirim order toko ini." : "konfirmasi kunjungan tanpa input barang pesanan."}
                         </MessageStrip>
                     )}
                     {orderStatus === "not_order" && (
@@ -607,13 +612,13 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                     {orderDone ? (
                         <MessageStrip tone="pos" title="Order kunjungan sudah tercatat.">
                             {ao?.orderRef === "principal" || principalSales ? `Diinput di sistem ${store.principle}${ao?.invoiceNumber ? ` (No. ${ao.invoiceNumber})` : ""}.`
-                                : `Order ${nomorWs.join(", ")} masuk antrean petugas.`}
+                                : !nomorWs.length ? "Hasil kunjungan sudah tersimpan." : `Order ${nomorWs.join(", ")} masuk antrean petugas.`}
                         </MessageStrip>
                     ) : (
                         <p className="fi-small">
                             {principalSales
                                 ? `Di halaman order: isi stok toko, tawarkan item super, input order di sistem ${store.principle}, lalu tekan Sudah input order.`
-                                : `Di halaman order: isi stok toko, tawarkan item super, lalu input dan kirim order. Sesudah order terkirim Anda kembali ke sini untuk ${MERCHANDISING_AKTIF ? "Merchandising" : "check-out"}.`}
+                                : !INPUT_WEB_JKS ? "Isi stok dan hasil penawaran, kemudian simpan kunjungan tanpa input barang pesanan." : `Di halaman order: isi stok toko, tawarkan item super, lalu input dan kirim order. Sesudah order terkirim Anda kembali ke sini untuk ${MERCHANDISING_AKTIF ? "Merchandising" : "check-out"}.`}
                         </p>
                     )}
                     {antrean.length > 0 ? (

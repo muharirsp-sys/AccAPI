@@ -16,7 +16,7 @@ import { ReceiptText, RefreshCw } from "lucide-react";
 import { Button, MessageStrip, StatusBadge } from "@/components/fiori/core";
 import { FormField } from "@/components/fiori/interactive";
 import { ALASAN_TIDAK_TERTAGIH } from "@/lib/form-kontrol/constants";
-import { CARA_BAYAR, type BayarNota, type CaraBayar, type Nota, type NotaToko, type Tagihan } from "@/lib/form-kontrol/nota";
+import { alokasiBayar, metodeNota, BANK_AWAL, BANK_TRANSFER, type BagianBayar, CARA_BAYAR, type BayarNota, type CaraBayar, type Nota, type NotaToko, type Tagihan } from "@/lib/form-kontrol/nota";
 import { rupiah } from "@/lib/promo-ui";
 import { tanggalWita, waktuWita } from "@/lib/tampil";
 import { PESAN_SINYAL, ambilJson, sebabGagal } from "../../lapangan";
@@ -101,25 +101,45 @@ export function PanelNota({ m, onUlang }: { m: MuatNota; onUlang: () => void }) 
 }
 
 /**
- * Isian hasil tagih di layar (teks mentah). Tertagih (owner 11 Des 2026) = nota yang dicentang + nominal per nota (awal = sisa), satu cara bayar,
+ * Isian hasil tagih di layar (teks mentah). Tertagih (owner 11 Des 2026) = nota yang dicentang + nominal per nota (awal = sisa), satu atau beberapa cara bayar,
  * foto bukti (wajib semua cara), nomor BG + jatuh tempo bila giro. `pilih` = fakturId -> nominal (teks angka).
  */
 export type IsiTagih = {
+    bagian?: Partial<Record<CaraBayar, string>>; bank?: string;
     status: "tertagih" | "tidak_tertagih" | null; pilih: Record<number, string>; cara: CaraBayar | ""; fotoUrl: string | null;
     giroNomor: string; giroJatuhTempo: string; alasan: string; catatan: string;
 };
 export const ISI_TAGIH_KOSONG: IsiTagih = { status: null, pilih: {}, cara: "", fotoUrl: null, giroNomor: "", giroJatuhTempo: "", alasan: "", catatan: "" };
 
+function metode(t: IsiTagih, total: number): BagianBayar[] {
+    const bagian = t.bagian ?? (t.cara ? { [t.cara]: "" } : {});
+    return CARA_BAYAR.filter(c => c.kode in bagian).map(({ kode }) => ({
+        cara: kode, nominal: Object.keys(bagian).length === 1 ? total : Number(bagian[kode] ?? 0),
+        ...(kode === "transfer" ? { bank: (t.bank ?? BANK_AWAL).trim() } : {}),
+    }));
+}
+
+function notaDipilih(t: IsiTagih, nota: readonly Nota[]) {
+    return nota.filter(x => Object.hasOwn(t.pilih, x.id)).map(x => ({
+        fakturId: x.id, nomor: x.nomor, nominal: Number(t.pilih[x.id].replace(/[^\d]/g, "")),
+    }));
+}
+
 /** Isian -> Tagihan yang dikirim ke server; null = belum lengkap. `nota` = nota toko yang terbaca (nomor nota diambil dari sini). */
 export function tagihanDariIsian(t: IsiTagih, nota: readonly Nota[]): Tagihan | null {
     const catatan = t.catatan.trim() || null;
     if (t.status === "tertagih") {
-        const dipilih = Object.entries(t.pilih).map(([id, n]) => ({ fakturId: Number(id), nominal: Number(n.replace(/[^\d]/g, "")),
-            nomor: nota.find((x) => x.id === Number(id))?.nomor ?? "" }));
-        if (dipilih.length === 0 || dipilih.some((x) => !(x.nominal > 0) || !x.nomor) || !t.cara || !t.fotoUrl) return null;
-        if (t.cara === "giro" && (!t.giroNomor.trim() || !t.giroJatuhTempo)) return null;
-        return { status: "tertagih", nominal: dipilih.reduce((a, x) => a + x.nominal, 0), nota: dipilih, cara: t.cara, fotoUrl: t.fotoUrl,
-            giroNomor: t.cara === "giro" ? t.giroNomor.trim() : null, giroJatuhTempo: t.cara === "giro" ? t.giroJatuhTempo : null, catatan };
+        const dipilih = notaDipilih(t, nota);
+        if (dipilih.length !== Object.keys(t.pilih).length) return null;
+        const nominal = dipilih.reduce((a, x) => a + x.nominal, 0);
+        const pembayaran = metode(t, nominal);
+        const cara = pembayaran.find(x => x.cara === "giro")?.cara ?? pembayaran[0]?.cara;
+        if (!dipilih.length || dipilih.some(x => !(x.nominal > 0) || !x.nomor) || !cara || !t.fotoUrl) return null;
+        if (pembayaran.some(b => b.nominal <= 0 || (b.cara === "transfer" && (!b.bank || b.bank.length < 2))) ||
+            pembayaran.reduce((sum,x) => sum + x.nominal, 0) !== nominal) return null;
+        if (cara === "giro" && (!t.giroNomor.trim() || !t.giroJatuhTempo)) return null;
+        return { status: "tertagih", nominal, nota: alokasiBayar(dipilih, pembayaran), pembayaran, cara, fotoUrl: t.fotoUrl,
+            giroNomor: cara === "giro" ? t.giroNomor.trim() : null, giroJatuhTempo: cara === "giro" ? t.giroJatuhTempo : null, catatan };
     }
     if (t.status === "tidak_tertagih") return t.alasan && (t.alasan !== "LAINNYA" || catatan) ? { status: "tidak_tertagih", alasan: t.alasan, catatan } : null;
     return null;
@@ -129,7 +149,7 @@ export function kunciTagihan(t: Tagihan | null | undefined): string {
     if (!t) return "null";
     if (t.status === "tidak_tertagih") return JSON.stringify([t.status, t.alasan, t.catatan]);
     return JSON.stringify([t.status, [...t.nota].sort((a, b) => a.fakturId - b.fakturId).map((x) => [x.fakturId, Number(x.nominal)]), t.cara, t.fotoUrl,
-        t.giroNomor, t.giroJatuhTempo, t.catatan]);
+        t.giroNomor, t.giroJatuhTempo, t.catatan, metodeNota(t.nota)]);
 }
 export function kurangTagih(t: IsiTagih, nota: readonly Nota[]): string | undefined {
     if (!t.status) return "Pilih hasil tagih nota";
@@ -138,8 +158,13 @@ export function kurangTagih(t: IsiTagih, nota: readonly Nota[]): string | undefi
         if (pilih.length === 0) return "Centang nota yang dibayar";
         const nol = pilih.find(([, n]) => !(Number(n.replace(/[^\d]/g, "")) > 0));
         if (nol) return `Isi nominal nota ${nota.find((x) => x.id === Number(nol[0]))?.nomor ?? ""}`.trim();
-        if (!t.cara) return "Pilih cara bayar";
-        if (t.cara === "giro" && (!t.giroNomor.trim() || !t.giroJatuhTempo)) return "Isi nomor BG dan jatuh tempo giro";
+        const jumlah = pilih.reduce((a, [, n]) => a + Number(n.replace(/[^\d]/g, "")), 0);
+        const bayar = metode(t, jumlah);
+        if (!bayar.length) return "Pilih cara bayar";
+        if (bayar.some(b => b.cara === "transfer" && (!b.bank || b.bank.length < 2))) return "Isi nama bank transfer";
+        if (bayar.some(b => !(b.nominal > 0))) return "Isi nominal setiap cara bayar";
+        if (bayar.reduce((a, x) => a+x.nominal, 0) !== jumlah) return "Samakan jumlah pembayaran dengan total nota";
+        if (bayar.some(b => b.cara === "giro") && (!t.giroNomor.trim() || !t.giroJatuhTempo)) return "Isi nomor BG dan jatuh tempo giro";
         if (!t.fotoUrl) return "Ambil foto bukti bayar";
         return tagihanDariIsian(t, nota) ? undefined : "Muat ulang nota toko lalu pilih lagi";
     }
@@ -160,6 +185,16 @@ export function IsianTagihan({ t, ubah, nota, diForm, wajib, salesName, custName
     t: IsiTagih; ubah: (p: Partial<IsiTagih>) => void; nota: readonly Nota[] | null; diForm: readonly number[]; wajib: boolean; salesName: string; custName: string;
 }) {
     const total = Object.values(t.pilih).reduce((a, n) => a + (Number(n.replace(/[^\d]/g, "")) || 0), 0);
+    const pilihan = metode(t, total);
+    const bagian = t.bagian ?? (t.cara ? { [t.cara]: "" } : {});
+    const selisih = total - pilihan.reduce((a, x) => a + x.nominal, 0);
+    const bank = t.bank ?? BANK_AWAL;
+    const toggle = (cara: CaraBayar) => {
+        const baru = { ...bagian };
+        if (cara in baru) delete baru[cara];
+        else baru[cara] = "";
+        ubah({ bagian: baru, cara: CARA_BAYAR.find(c => c.kode in baru)?.kode ?? "" });
+    };
     const centang = (x: Nota, on: boolean) => {
         const p = { ...t.pilih };
         if (on) p[x.id] = String(Math.floor(x.sisa)); else delete p[x.id];
@@ -208,15 +243,44 @@ export function IsianTagihan({ t, ubah, nota, diForm, wajib, salesName, custName
                         })}
                         {total > 0 && <p className="fi-small fi-tnum" role="status">Total tertagih <b>{rupiah(total)}</b></p>}
                     </fieldset>
-                    <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Cara bayar">
-                        {CARA_BAYAR.map((c) => (
-                            <label key={c.kode} className="fi-btn fi-btn--secondary" style={tombolPilih(t.cara === c.kode, "neu")}>
-                                <input type="radio" name="cara-bayar" value={c.kode} checked={t.cara === c.kode} onChange={() => ubah({ cara: c.kode })} style={radio} />
-                                {c.label}
-                            </label>
+                    <fieldset className="grid gap-2">
+                        <legend className="fi-label">Cara bayar · boleh lebih dari satu</legend>
+                        {CARA_BAYAR.map(({kode, label}) => (
+                            <div key={kode} className="grid gap-2" style={{ gridTemplateColumns: "1fr 1fr" }}>
+                                <label className="fi-btn fi-btn--secondary" style={tombolPilih(kode in bagian, "neu")}>
+                                    <input type="checkbox" checked={kode in bagian} onChange={() => toggle(kode)} style={radio} />
+                                    {label}
+                                </label>
+                                {kode in bagian && (pilihan.length === 1 ? <b className="self-center fi-tnum">{rupiah(total)}</b> :
+                                    <input className="fi-input" aria-label={`Nominal ${label}`} placeholder="Rp" inputMode="numeric" value={bagian[kode] ?? ""}
+                                        onChange={e => ubah({ bagian: { ...bagian, [kode]: e.target.value.replace(/\D/g, "").slice(0, 11) } })} />)}
+                            </div>
                         ))}
-                    </div>
-                    {t.cara === "giro" && (
+                        {pilihan.length > 1 && <div role="status" className="fi-small fi-tnum">
+                            {selisih === 0 ? "Jumlah sesuai dengan total nota." : `${selisih > 0 ? "Kurang" : "Lebih"} ${rupiah(Math.abs(selisih))}`}
+                        </div>}
+                        {pilihan.length > 1 && !selisih && pilihan.every(b => b.nominal > 0) && (
+                            <div className="fi-small fi-tnum">
+                                <b>Pembagian sesuai urutan nota</b>
+                                {alokasiBayar(notaDipilih(t, nota), pilihan).map(n => (
+                                    <p key={n.fakturId}>{n.nomor} · {n.rincian?.map(b =>
+                                        [CARA_BAYAR.find(c => c.kode === b.cara)?.label, b.bank, rupiah(b.nominal)].filter(Boolean).join(" ")
+                                    ).join(" + ")}</p>
+                                ))}
+                            </div>
+                        )}
+                        {"transfer" in bagian && <>
+                            <FormField label="Bank tujuan transfer" required>
+                                {a => <select {...a} className="fi-input" value={BANK_TRANSFER.includes(bank) ? bank : ""}
+                                    onChange={e => ubah({ bank: e.target.value })}>
+                                    {BANK_TRANSFER.map(x => <option key={x}>{x}</option>)}<option value="">Bank lain</option>
+                                </select>}
+                            </FormField>
+                            {!BANK_TRANSFER.includes(bank) && <input className="fi-input" aria-label="Nama bank lain" value={bank} maxLength={40}
+                                placeholder="Nama bank lain" onChange={e => ubah({ bank: e.target.value })} />}
+                        </>}
+                    </fieldset>
+                    {"giro" in bagian && (
                         <div className="grid grid-cols-2 gap-3">
                             <FormField label="Nomor BG" required>
                                 {(a) => <input {...a} className="fi-input" value={t.giroNomor} maxLength={40} onChange={(e) => ubah({ giroNomor: e.target.value })} />}

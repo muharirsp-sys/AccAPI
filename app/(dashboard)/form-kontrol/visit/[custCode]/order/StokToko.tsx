@@ -48,11 +48,13 @@ type Order = {
 };
 type Aksi = { jenis: "memuat" } | { jenis: "galat"; pesan: string };
 
-export function StokToko({ riwayat, muatUlang, stok, ubahStok, terkunci, order, alasanTanpa }: {
+export function StokToko({ riwayat, muatUlang, stok, ubahStok, terkunci, order, alasanTanpa, potensi }: {
     riwayat: Load<Riwayat>; muatUlang: () => void; stok: Record<string, string>; ubahStok: (kunci: string, nilai: string) => void;
     terkunci: boolean; order?: Order;
     /** Riwayat tidak bisa dibaca sama sekali (toko belum terdaftar sebagai pelanggan cabang Anda): kalimat sebabnya. */
     alasanTanpa?: string;
+    /** Toko potensi (belum pelanggan divisi ini): keterangan biasa, bukan peringatan. */
+    potensi?: boolean;
 }) {
     const [semua, setSemua] = useState(false);
     const [aksi, setAksi] = useState<Record<string, Aksi>>({});
@@ -140,7 +142,7 @@ export function StokToko({ riwayat, muatUlang, stok, ubahStok, terkunci, order, 
                 Hitung stok di toko untuk barang yang biasa diambil toko ini{r ? ` (faktur sejak ${sejak})` : ""}. {wajib.length > 0 ? `${wajib.length} barang teratas wajib diisi; isi 0 bila kosong.` : ""}
             </p>
             {alasanTanpa ? (
-                <MessageStrip tone="warn" title="Riwayat pengambilan toko ini tidak bisa dibaca.">{alasanTanpa} Stok tidak wajib diisi untuk kunjungan ini.</MessageStrip>
+                <MessageStrip tone={potensi ? "info" : "warn"} title={potensi ? "Toko potensi." : "Riwayat pengambilan toko ini tidak bisa dibaca."}>{alasanTanpa} Stok tidak wajib diisi untuk kunjungan ini.</MessageStrip>
             ) : riwayat.status === "memuat" && !r ? <Skeleton rows={3} label="Memuat riwayat pengambilan toko" />
                 : riwayat.status === "galat" && !r ? (
                     <MessageStrip tone="warn" title="Riwayat pengambilan toko belum terbaca.">

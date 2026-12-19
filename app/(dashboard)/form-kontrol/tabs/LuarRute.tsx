@@ -19,7 +19,7 @@ import { MapPinPlus, RefreshCw, Undo2 } from "lucide-react";
 import { Button, MessageStrip, Section, StatusBadge } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import { PemilihPelanggan, usePelanggan } from "@/components/order/PemilihPelanggan";
-import { kodeJksUntuk, paritasMinggu } from "@/lib/form-kontrol/constants";
+import { ALASAN_LUAR_RUTE, CATATAN_ALASAN_MAKS, kodeJksUntuk, paritasMinggu, periksaAlasanLuarRute } from "@/lib/form-kontrol/constants";
 import { isKodeNoo } from "@/lib/form-kontrol/noo-aturan";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { HARI, rentangWita, useIzinFk } from "../shared";
@@ -46,10 +46,15 @@ export function TambahLuarRute({ salesCode, principle, tanggal, ruteKode, onDita
     const [sibuk, setSibuk] = useState(false);
     const [galat, setGalat] = useState("");
     const [sukses, setSukses] = useState("");
+    // Owner 19 Des 2026: kunjungan luar rute wajib beralasan (pilihan; "Lainnya" wajib ditulis). Server memeriksa ulang.
+    const [kodeAlasan, setKodeAlasan] = useState("");
+    const [catatanAlasan, setCatatanAlasan] = useState("");
+    const isiAlasan = periksaAlasanLuarRute(kodeAlasan, kodeAlasan === "LAINNYA" ? catatanAlasan : "");
     const p = pel.state.jenis === "siap" ? pel.state.p : null;
     // Sama dengan server (cocokKodeRute): kode JKS "C-1" = pelanggan "C-1-CBA"; kode lengkap = dirinya.
     const sudah = p !== null && ruteKode.some((k) => kodeJksUntuk(p.customerNo).includes(k.trim().toUpperCase()));
-    const alasan = kunci ?? (!p ? "Pilih pelanggan dulu" : sudah ? `${p.name} sudah ada di rute hari ini. Buka dari daftar Toko di rute.` : undefined);
+    const alasan = kunci ?? (!p ? "Pilih pelanggan dulu" : sudah ? `${p.name} sudah ada di rute hari ini. Buka dari daftar Toko di rute.`
+        : "error" in isiAlasan ? isiAlasan.error : undefined);
 
     // FK-MSM3: datang dari Kunjungan yang ditolak (`#luar-rute`) → bagian ini langsung tampil, tombolnya terfokus. Hash dibuang sesudahnya
     // supaya tidak menetap di URL dan memicu gulir/fokus lagi saat dimuat ulang atau dibagikan.
@@ -62,13 +67,15 @@ export function TambahLuarRute({ salesCode, principle, tanggal, ruteKode, onDita
     }, []);
 
     async function tambah() {
-        if (!p || alasan || sibuk) return;
+        if (!p || alasan || sibuk || "error" in isiAlasan) return;
         setSibuk(true);
         setGalat("");
         try {
-            await kirimFk("/api/form-kontrol/luar-rute", { salesCode, principle, date: tanggal, customerNo: p.customerNo }, { ulangAman: true });
+            await kirimFk("/api/form-kontrol/luar-rute", { salesCode, principle, date: tanggal, customerNo: p.customerNo,
+                alasan: isiAlasan.alasan, alasanCatatan: isiAlasan.catatan }, { ulangAman: true });
             setSukses(`${p.name} ditambahkan ke kunjungan hari ini.`);
             pel.lepas();
+            setKodeAlasan(""); setCatatanAlasan("");
             setBuka(false);
             onDitambah();
         } catch (e) {
@@ -82,7 +89,7 @@ export function TambahLuarRute({ salesCode, principle, tanggal, ruteKode, onDita
         <Section id="luar-rute" title="Kunjungan luar rute" subtitle="toko di luar JKS hari ini">
             <div className="fi-sect-in">
                 <p className="fi-small fi-muted">
-                    Toko yang tidak ada di rute hari ini tetap boleh dikunjungi: cari nama atau kode pelanggan cabang Anda lalu tambahkan. Kunjungannya
+                    Toko yang tidak ada di rute hari ini tetap boleh dikunjungi: cari nama atau kode pelanggan cabang Anda, pilih alasannya, lalu tambahkan. Kunjungannya
                     sama dengan toko rute; di Laporan kunjungan Anda memutuskan toko itu masuk JKS (hari + minggu) atau tidak.
                 </p>
                 {sukses && <MessageStrip tone="pos" onClose={() => setSukses("")}>{sukses}</MessageStrip>}
@@ -95,6 +102,18 @@ export function TambahLuarRute({ salesCode, principle, tanggal, ruteKode, onDita
                 ) : (
                     <>
                         <PemilihPelanggan state={pel.state} peran="sales" onPilih={(x) => { pel.pilih(x); setGalat(""); }} onLepas={pel.lepas} kunci={sibuk ? "Sedang menambah" : undefined} />
+                        <FormField label="Alasan kunjungan luar rute" required help="Alasan ini terlihat oleh SPV.">
+                            {(a) => <select {...a} className="fi-input" value={kodeAlasan} disabled={sibuk} onChange={(e) => { setKodeAlasan(e.target.value); setGalat(""); }}>
+                                <option value="">Pilih alasan</option>
+                                {ALASAN_LUAR_RUTE.map((x) => <option key={x.kode} value={x.kode}>{x.label}</option>)}
+                            </select>}
+                        </FormField>
+                        {kodeAlasan === "LAINNYA" && (
+                            <FormField label="Tulis alasannya" required>
+                                {(a) => <textarea {...a} className="fi-input" rows={2} maxLength={CATATAN_ALASAN_MAKS} value={catatanAlasan} disabled={sibuk}
+                                    placeholder="Mis. diminta bantu sales lain yang sakit" onChange={(e) => setCatatanAlasan(e.target.value)} />}
+                            </FormField>
+                        )}
                         {galat && <MessageStrip tone="neg" title="Belum ditambahkan.">{galat}</MessageStrip>}
                         <div className="fi-btnrow">
                             <Button variant="primary" busy={sibuk} disabled={Boolean(alasan)} disabledReason={alasan} onClick={() => void tambah()}>Tambah ke kunjungan</Button>

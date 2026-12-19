@@ -1,4 +1,4 @@
-import { and, asc, eq, getTableColumns, inArray, isNotNull, isNull, like, or, sql, type AnyColumn } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, isNotNull, isNull, like, sql, type AnyColumn } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import {
@@ -12,7 +12,7 @@ import type { Tagihan } from "./nota";
 import { benderaWajah } from "./wajah";
 import { cocokKodeRute, type GalatOrder } from "@/lib/order-cabang";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
-import { DAY_TO_HARI, NO_ORDER_REASONS, POLA_JKS, frekuensiBawaan, hariBaku, kodeJksUntuk, kunciHari, kunciNama, polaBerlaku } from "./constants";
+import { DAY_TO_HARI, NO_ORDER_REASONS, POLA_JKS, frekuensiBawaan, hariBaku, kodeJksUntuk, kunciHari, kunciNama, labelAlasanLuarRute, polaBerlaku } from "./constants";
 import { isKodeNoo, type StatusNoo } from "./noo-aturan";
 import { periksaRadius, statusTitik, type HasilRadius, type StatusTitik, type TitikToko } from "./radius";
 import type { AoStatus, MingguPattern, TodayRouteRow } from "./types";
@@ -286,37 +286,16 @@ export async function getTodayRoute(salesCode: string, principle: string, dateSt
 
     const aoMap = new Map(aoRows.map(r => [r.custCode, r]));
 
-    // Monthly order counts for each store
+    // Satu agregasi untuk kunjungan berhasil dan kunjungan tanpa order.
     const monthlyAo = await db.select({
         custCode: aoControlDaily.custCode,
-        count: sql<number>`count(*)`,
-    }).from(aoControlDaily).where(
-        and(
-            eq(aoControlDaily.salesCode, salesCode),
-            eq(aoControlDaily.principle, principle),
-            eq(aoControlDaily.periodMonth, date.getMonth() + 1),
-            eq(aoControlDaily.periodYear, date.getFullYear()),
-            inArray(aoControlDaily.status, ["ordered", "active"]),
-            inArray(aoControlDaily.custCode, custCodes),
-        )
-    ).groupBy(aoControlDaily.custCode);
+        count: sql<number>`count(*) filter (where ${aoControlDaily.status} in ('ordered','active'))::int`,
+        gagal: sql<number>`count(*) filter (where ${aoControlDaily.status}='not_order')::int`,
+    }).from(aoControlDaily).where(and(eq(aoControlDaily.salesCode, salesCode), eq(aoControlDaily.principle, principle),
+        eq(aoControlDaily.periodMonth, date.getMonth()+1), eq(aoControlDaily.periodYear, date.getFullYear()),
+        inArray(aoControlDaily.custCode, custCodes))).groupBy(aoControlDaily.custCode);
     const monthlyMap = new Map(monthlyAo.map(r => [r.custCode, r.count]));
-
-    // Stores not_order >= 2 times this month need attention
-    const notOrderCounts = await db.select({
-        custCode: aoControlDaily.custCode,
-        count: sql<number>`count(*)`,
-    }).from(aoControlDaily).where(
-        and(
-            eq(aoControlDaily.salesCode, salesCode),
-            eq(aoControlDaily.principle, principle),
-            eq(aoControlDaily.periodMonth, date.getMonth() + 1),
-            eq(aoControlDaily.periodYear, date.getFullYear()),
-            eq(aoControlDaily.status, "not_order"),
-            inArray(aoControlDaily.custCode, custCodes),
-        )
-    ).groupBy(aoControlDaily.custCode);
-    const attentionSet = new Set(notOrderCounts.filter(r => r.count >= 2).map(r => r.custCode));
+    const attentionSet = new Set(monthlyAo.filter(r => r.gagal >= 2).map(r => r.custCode));
 
     // R4: status pengajuan untuk baris ber-kode NOO — SATU query IN (bukan per baris), hanya kolom non-pribadi (tanpa NIK/KTP/foto/No. HP).
     // Toko DITOLAK tetap di rute (kunjungannya sudah terjadi); alasan tolak hanya dibawa bila status = ditolak. Kode NOO unik; saringan salesCode =
@@ -397,26 +376,21 @@ async function titikToko(kode: string[]) {
  * SEMUA salesman di cabang itu (beda dengan Kontrol bulan ini Supervisor Review yang per salesman).
  * Kembali = pencari kode -> {total, faktur} | null. null (tidak tampil, bukan nol palsu) bila principal rute bukan nama cabang Accurate (mis.
  * principal di cabang gabungan MIX FOOD) atau kueri gagal — angka ini tambahan, rute/kunjungan tetap termuat.
- * ponytail: upper(btrim(customer_no)) melewati indeks customer_no; yang membatasi = indeks trans_date (faktur INV satu bulan, ribuan baris).
- * Jalan naik bila bulan membengkak: kolom customer_no ternormalisasi berindeks.
+ * Gunakan nomor lengkap hasil pencocokan divisi supaya indeks customer_no bisa digunakan.
  */
 async function realisasiBulanToko(kode: string[], principle: string, dateStr: string): Promise<(c: string) => { total: number; faktur: number } | null> {
     const tidakTahu = () => null;
     const rute = new Set(kode.map((c) => c.trim().toUpperCase()));
-    const p = principle.trim().toUpperCase();
     const [y, m, d] = dateStr.split("-");
     if (rute.size === 0 || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return tidakTahu;
     try {
-        const [cabangAda] = await db.select({ id: branch.id }).from(branch).where(eq(sql`upper(btrim(${branch.name}))`, p)).limit(1);
-        if (!cabangAda) return tidakTahu;
         const hari = Array.from({ length: Number(d) }, (_, i) => `${String(i + 1).padStart(2, "0")}/${m}/${y}`);
-        // LIKE: \ % _ di kode toko diloloskan (escape bawaan Postgres = backslash).
-        const lolos = (c: string) => c.replace(/[\\%_]/g, (x) => `\\${x}`);
-        const noPelanggan = sql`upper(btrim(${salesInvoiceCache.customerNo}))`;
-        const fakturDb = await db.select({ number: salesInvoiceCache.number, customerNo: salesInvoiceCache.customerNo, total: salesInvoiceCache.totalAmount })
-            .from(salesInvoiceCache).innerJoin(customer, eq(customer.customerNo, salesInvoiceCache.customerNo))
-            .where(and(inArray(salesInvoiceCache.transDate, hari), like(salesInvoiceCache.number, "INV%"), eq(sql`upper(btrim(${customer.branchName}))`, p),
-                or(...[...rute].flatMap((c) => [eq(noPelanggan, c), like(noPelanggan, `${lolos(c)}-%`)]))));
+        const cari = await pelangganCabang(kode, principle);
+        const nomor = [...new Set(kode.flatMap(c => cari(c)?.customerNo ?? []))];
+        const fakturDb = !nomor.length ? [] : await db.select({ number: salesInvoiceCache.number,
+            customerNo: salesInvoiceCache.customerNo, total: salesInvoiceCache.totalAmount }).from(salesInvoiceCache)
+            .where(and(sql`${salesInvoiceCache.transDate} = ANY(${sql.param(hari)}::text[])`, like(salesInvoiceCache.number, "INV%"),
+                sql`${salesInvoiceCache.customerNo} = ANY(${sql.param(nomor)}::text[])`));
         // Satu nomor faktur sekali (baris cache kembar tidak menggandakan total).
         const per = new Map<string, Map<string, number>>();
         for (const f of fakturDb) {
@@ -427,6 +401,7 @@ async function realisasiBulanToko(kode: string[], principle: string, dateStr: st
             per.set(k, x);
         }
         return (c: string) => {
+            if (!cari(c)) return null;
             const x = per.get(c.trim().toUpperCase());
             return { total: x ? [...x.values()].reduce((a, b) => a + b, 0) : 0, faktur: x?.size ?? 0 };
         };
@@ -438,8 +413,8 @@ async function realisasiBulanToko(kode: string[], principle: string, dateStr: st
 /**
  * Limit kredit toko (owner 14 Nov 2026, "tambahkan juga limitnya"): pelanggan Accurate yang cabangnya = principal rute dan kodenya = kode toko
  * rute persis atau + akhiran cabang (pola sama dengan realisasiBulanToko). limit = customer.credit_limit_amount bila credit_limit_enabled, selain
- * itu null (tidak diatur di Accurate); piutang = customer.balance (saldo sinkron terakhir, bukan saat ini). Beberapa pelanggan cocok untuk satu
- * toko (jarang) = kode persis didahulukan. Kembali = pencari kode -> LimitToko | null; null (tidak tampil) bila principal bukan nama cabang
+ * itu null (tidak diatur di Accurate); piutang = customer.balance (saldo sinkron terakhir, bukan saat ini). Lebih dari satu pelanggan aktif
+ * untuk kode yang sama = nominal disembunyikan sampai diperiksa. Kembali = pencari kode -> LimitToko | null; null (tidak tampil) bila principal bukan nama cabang
  * Accurate, toko tanpa pelanggan cabang, atau kueri gagal — angka ini tambahan, rute/kunjungan tetap termuat.
  */
 async function limitToko(kode: string[], principle: string): Promise<(c: string) => LimitToko | null> {
@@ -456,34 +431,55 @@ async function limitToko(kode: string[], principle: string): Promise<(c: string)
 
 /**
  * Pelanggan Accurate (cache customer) untuk kode toko rute di cabang principal (owner 14 Nov 2026; dipakai limitToko + nota belum lunas
- * 16 Nov): cabang = principal rute, kode = kode toko persis atau + akhiran cabang ("C-1" -> "C-1-KN"). Beberapa cocok (jarang) = kode persis
- * menang, selain itu kode berakhiran pertama menurut urutan kode (tetap, bukan urutan baris acak). Kembali = pencari kode -> pelanggan | null.
+ * 16 Nov): cabang = principal rute, kode = kode toko persis atau + akhiran cabang ("C-1" -> "C-1-KN"). Hanya satu pelanggan aktif boleh dipakai.
+ * Beberapa kecocokan dikembalikan sebagai null agar saldo tidak tercampur.
  * Melempar bila kueri gagal (pemanggil memutuskan tampil/tidak).
  */
-export async function pelangganCabang(kode: string[], principle: string) {
+// Batasi kerja bersamaan per divisi. Gabungkan permintaan yang berdekatan, tanpa menyimpan saldo setelah pembacaan.
+type Pencari = Awaited<ReturnType<typeof bacaPelangganCabang>>;
+const kumpulan = new Map<string, { kode: Set<string>; hasil: Promise<Pencari> }>();
+export async function pelangganCabang(kode: string[], principle: string): Promise<Pencari> {
+    const p = principle.trim().toUpperCase();
+    const sendiri = new Set(kode.map(c => c.trim().toUpperCase()));
+    let batch = kumpulan.get(p);
+    if (!batch) {
+        const semua = new Set<string>();
+        const hasil = new Promise<void>(r => setTimeout(r, 6)).then(() => {
+            kumpulan.delete(p);
+            return bacaPelangganCabang([...semua], p);
+        });
+        batch = { kode: semua, hasil };
+        kumpulan.set(p, batch);
+    }
+    for (const c of sendiri) batch.kode.add(c);
+    const cari = await batch.hasil;
+    return c => sendiri.has(c.trim().toUpperCase()) ? cari(c) : null;
+}
+
+async function bacaPelangganCabang(kode: string[], principle: string) {
     const rute = new Set(kode.map((c) => c.trim().toUpperCase()));
     const p = principle.trim().toUpperCase();
     type Pel = { id: number; customerNo: string; aktif: boolean | null; limit: number | null; piutang: number | null };
-    const per = new Map<string, { persis: boolean; r: Pel }>();
+    const per = new Map<string, Pel>();
     if (rute.size > 0) {
-        const lolos = (c: string) => c.replace(/[\\%_]/g, (x) => `\\${x}`);
-        const noPelanggan = sql`upper(btrim(${customer.customerNo}))`;
+        const no = sql`upper(btrim(${customer.customerNo}))`;
+        const dasar = sql`regexp_replace(${no}, '-[^-]+$', '')`;
         const rows = await db.select({ id: customer.id, customerNo: customer.customerNo, aktif: customer.creditLimitEnabled,
             limit: customer.creditLimitAmount, piutang: customer.balance }).from(customer)
-            .where(and(eq(sql`upper(btrim(${customer.branchName}))`, p),
-                or(...[...rute].flatMap((c) => [eq(noPelanggan, c), like(noPelanggan, `${lolos(c)}-%`)]))))
-            .orderBy(asc(customer.customerNo));
+            .innerJoin(branch, eq(branch.id, customer.branchId))
+            .where(and(eq(sql`upper(btrim(${branch.name}))`, p), sql`${branch.suspended} is not true`, sql`${customer.suspended} is not true`,
+                sql`(${no} = ANY(${sql.param([...rute])}::text[]) OR ${dasar} = ANY(${sql.param([...rute])}::text[]))`));
+        const ganda = new Set<string>();
         for (const r of rows) {
-            const no = (r.customerNo ?? "").trim().toUpperCase();
-            const k = rute.has(no) ? no : kodeJksUntuk(no).find((x) => rute.has(x));
-            if (!k) continue;
-            const persis = no === k;
-            const ada = per.get(k);
-            if (ada && (ada.persis || !persis)) continue;
-            per.set(k, { persis, r: { ...r, id: Number(r.id) } });
+            const nomor = (r.customerNo ?? "").trim().toUpperCase();
+            for (const k of kodeJksUntuk(nomor)) {
+                if (!rute.has(k) || ganda.has(k)) continue;
+                if (per.has(k)) { ganda.add(k); per.delete(k); continue; }
+                per.set(k, { ...r, id: Number(r.id) });
+            }
         }
     }
-    return (c: string): Pel | null => per.get(c.trim().toUpperCase())?.r ?? null;
+    return (c: string): Pel | null => per.get(c.trim().toUpperCase()) ?? null;
 }
 
 /**
@@ -1281,7 +1277,8 @@ export async function getSpvDashboard(spvName: string, dateStr: string) {
                 inArray(merchandisingCheck.salesCode, salesCodes),
             )
         ),
-        db.select({ salesCode: kunjunganLuarRute.salesCode, custCode: kunjunganLuarRute.custCode, custName: kunjunganLuarRute.custName })
+        db.select({ salesCode: kunjunganLuarRute.salesCode, custCode: kunjunganLuarRute.custCode, custName: kunjunganLuarRute.custName,
+            alasan: kunjunganLuarRute.alasan, alasanCatatan: kunjunganLuarRute.alasanCatatan })
             .from(kunjunganLuarRute).where(and(eq(kunjunganLuarRute.tanggal, dateStr), inArray(kunjunganLuarRute.salesCode, salesCodes),
                 isNull(kunjunganLuarRute.dibatalkanPada))),
     ]);
@@ -1290,6 +1287,8 @@ export async function getSpvDashboard(spvName: string, dateStr: string) {
     const custNameMap = new Map([...luarRows, ...jksRows].map(j => [j.custCode, j.custName]));
     // FK-MSM2: kunjungan luar rute ditandai di detail kunjungan SPV.
     const luarSet = new Set(luarRows.map((l) => `${l.salesCode}|${l.custCode}`));
+    // Owner 19 Des 2026: alasan kunjungan luar rute ikut tampil untuk SPV ("" = baris lama / toko baru NOO).
+    const alasanLuar = new Map(luarRows.map((l) => [`${l.salesCode}|${l.custCode}`, labelAlasanLuarRute(l.alasan, l.alasanCatatan)]));
     // merch per toko per sales: hitung 6 item + simpan stepPhotos untuk dilihat SPV
     const merchMap = new Map(merchRows.map(m => [`${m.salesCode}|${m.custCode}`, m]));
 
@@ -1323,6 +1322,7 @@ export async function getSpvDashboard(spvName: string, dateStr: string) {
                     custCode: r.custCode,
                     custName: custNameMap.get(r.custCode) ?? r.custCode,
                     luarRute: luarSet.has(`${p.salesCode}|${r.custCode}`),
+                    alasanLuarRute: alasanLuar.get(`${p.salesCode}|${r.custCode}`) || null,
                     status: r.status,
                     checkinAt: r.checkinAt ? r.checkinAt.toISOString() : null,
                     checkoutAt: r.checkoutAt ? r.checkoutAt.toISOString() : null,

@@ -123,7 +123,14 @@ test("Tertagih per nota: centang + nominal + cara bayar + foto wajib; toko tutup
     await nominal.fill("750.000");
     await expect(nominal).toHaveValue("750000");
     await expect(page.getByText("Pilih cara bayar").first()).toBeVisible();
-    await main.getByRole("radiogroup", { name: "Cara bayar" }).getByText("Tunai", { exact: true }).click();
+    await main.getByRole("checkbox", { name: "Tunai" }).check();
+    await main.getByRole("checkbox", { name: "Transfer" }).check();
+    await expect(main.getByLabel("Bank tujuan transfer")).toHaveValue("Maybank");
+    await main.getByLabel("Bank tujuan transfer").selectOption("BRI");
+    await main.getByLabel("Nominal Tunai").fill("250000");
+    await main.getByLabel("Nominal Transfer").fill("500000");
+    await expect(main.getByText("Jumlah sesuai dengan total nota.")).toBeVisible();
+    await expect(main.getByText(/INV.2610.KN0001 · Tunai .*Transfer BRI/)).toBeVisible();
     await expect(main.getByRole("button", { name: "Simpan & lanjut" })).toHaveAttribute("aria-disabled", "true");
     await main.getByRole("button", { name: "Ambil foto bukti bayar" }).click();
     const kamera = page.getByRole("dialog", { name: "Foto Bukti Kunjungan" });
@@ -137,7 +144,9 @@ test("Tertagih per nota: centang + nominal + cara bayar + foto wajib; toko tutup
     await main.getByLabel("Alasan tidak order").selectOption("R01");
     await main.getByRole("button", { name: "Simpan & lanjut" }).click();
     await expect(main.getByText("Langkah 4 dari 4 · Check-out")).toBeVisible(NAV);
-    expect(postKe(tulis, "/ao-control")[0].tagihan).toEqual({ status: "tertagih", nominal: 750_000, nota: [{ fakturId: 11, nominal: 750_000, nomor: "INV/2610/KN0001" }],
+    expect(postKe(tulis, "/ao-control")[0].tagihan).toEqual({ status: "tertagih", nominal: 750_000, nota: [{ fakturId: 11, nominal: 750_000, nomor: "INV/2610/KN0001",
+            rincian: [{ cara: "tunai", nominal: 250000 }, { cara: "transfer", nominal: 500000, bank: "BRI" }] }],
+        pembayaran: [{ cara: "tunai", nominal: 250000 }, { cara: "transfer", nominal: 500000, bank: "BRI" }],
         cara: "tunai", fotoUrl: "/api/uploads/form-kontrol/selfie.jpg", giroNomor: null, giroJatuhTempo: null, catatan: null });
 
     // Toko tanpa nota: tidak ada pertanyaan tagih, payload tanpa kunci tagihan.
@@ -181,7 +190,8 @@ test("Tagihan Kunjungan (Incaso): bawaan tidak tertagih & tidak order; saringan 
     const rows = [
         baris("C-01", "PELANGGAN A", "not_order", { tagihStatus: "tidak_tertagih", tagihAlasan: "JANJI_BAYAR", tagihCatatan: "bayar Kamis" }),
         baris("C-02", "PELANGGAN B", "ordered", { tagihStatus: "tidak_tertagih", tagihAlasan: "BELUM_ADA_UANG" }),
-        baris("C-03", "PELANGGAN C", "not_order", { tagihStatus: "tertagih", tagihNominal: 750_000 }),
+        baris("C-03", "PELANGGAN C", "not_order", { tagihStatus: "tertagih", tagihNominal: 750_000, tagihCara:"tunai",
+            tagihNota: [{fakturId:11, nomor:"INV/2610/KN0001",nominal:750000,rincian:[{cara:"tunai",nominal:250000},{cara:"transfer",bank:"BRI",nominal:500000}]}] }),
     ];
     const diminta: string[] = [];
     await page.route("**/api/form-kontrol/tagihan**", (r) => { diminta.push(new URL(r.request().url()).searchParams.get("tanggal") ?? ""); return r.fulfill(json({ ok: true, tanggal: HARI_INI, rows })); });
@@ -201,5 +211,17 @@ test("Tagihan Kunjungan (Incaso): bawaan tidak tertagih & tidak order; saringan 
     await saring.getByRole("button", { name: /^Tertagih/ }).click();
     await expect(main.getByText("PELANGGAN C").filter({ visible: true })).toHaveCount(1);
     await expect(main.getByText("PELANGGAN A")).toHaveCount(0);
+    await expect(main.getByText(/Transfer BRI/).filter({visible:true}).first()).toBeVisible();
+    await noOverflow(page);
     expect(diminta[0]).toBe(HARI_INI);
+    await page.route("**/api/form-kontrol/tagihan/form**", r => r.fulfill(json({ ok:true,hariIni:HARI_INI,bolehUbah:true,form:[
+        {formId:42,salesName:"Sales Simulasi",salesCode:"S-01",dibuatPada:jam("07:00"),dibuatOleh:"sistem",nota:[
+            {fakturId:11,nomor:"INV/2610/KN0001",custCode:"C-01",custName:"PELANGGAN A",principle:"CABANG A",tanggalFaktur:"2026-10-02",
+              jatuhTempo:null, sisa:750000,nilai:750000,dibuangPada:null,kembaliPada:null,hasil:{hasil:"tidak_dikunjungi"},sisaSekarang:750000}]}]})));
+    await main.getByRole("button",{name:"Form Tagihan"}).click();
+    const download = page.waitForEvent("download");
+    await main.getByRole("button",{name:"Unduh PDF A4"}).click();
+    const file=await download;
+    expect(file.suggestedFilename()).toBe(`Tagihan-${HARI_INI}-S-01-42.pdf`);
+    expect(await file.failure()).toBeNull();
 });

@@ -13,6 +13,7 @@
  * dikirim Accurate, jadi penambalan ini hanya menyentuh faktur yang benar-benar hilang. Jauh
  * lebih murah daripada sync penuh, sehingga boleh dijalankan tiap jam.
  */
+import { fakturDalamRentang } from "@/lib/tgl-faktur";
 import { NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
@@ -87,7 +88,7 @@ export async function GET(req: Request) {
         }
         const rows = await db.select({ id: salesInvoiceCache.id }).from(salesInvoiceCache)
             .where(and(
-                sql`to_date(${salesInvoiceCache.transDate}, 'DD/MM/YYYY') between ${from}::date and ${to}::date`,
+                fakturDalamRentang(from, to),
                 sql`${salesInvoiceCache.rawData}::text not like '%detailItem%'`,
             ))
             .orderBy(asc(salesInvoiceCache.id));

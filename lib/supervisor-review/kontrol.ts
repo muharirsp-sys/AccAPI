@@ -15,11 +15,11 @@ import { haversineM } from "./ringkasan";
 
 export type SumberOrder = "accapi" | "principal";
 /**
- * Hari yang ditunggu sampai ORDER yang dilaporkan dianggap terlambat difakturkan (owner 13 Nov 2026: dua tipe sales). accapi = order di AccAPI,
- * faktur hari itu / besok; principal = order di sistem principal, faktur masuk sesudah admin menarik laporan principal. ponytail: angka awal,
- * setel dari data nyata keterlambatan per principal.
+ * Hari yang ditunggu sampai ORDER yang dilaporkan dianggap tanpa faktur. Owner 19 Des 2026: faktur toko itu harus sudah ada di Accurate pada
+ * HARI YANG SAMA dengan kunjungan, untuk kedua tipe sales (sebelumnya accapi 1 hari, principal 3 hari). Kunjungan hari ini masih "menunggu";
+ * mulai besoknya ORDER tanpa faktur bertanggal hari kunjungan masuk daftar SPV.
  */
-export const BATAS_FAKTUR_HARI: Record<SumberOrder, number> = { accapi: 1, principal: 3 };
+export const BATAS_FAKTUR_HARI: Record<SumberOrder, number> = { accapi: 0, principal: 0 };
 const MAKS_DAFTAR = 30;
 /** Kunjungan "singkat" (menit) — sama dengan durasi_singkat Dashboard SPV (lib/form-kontrol/db.ts getSpvDashboard). */
 export const MENIT_SINGKAT = 5;
@@ -76,22 +76,31 @@ const tambahHari = (ymd: string, n: number) => {
 const ORDER = new Set(["ordered", "active"]);
 const LABEL_ALASAN = new Map<string, string>(ALASAN_ITEM_SUPER.map((a) => [a.kode, a.label]));
 
+/** Kelompokkan sekali per kode sales: tanpa ini tiap salesman menyaring ulang SELURUH JKS/faktur/kunjungan (105 x 24 rb + 105 x 13 rb per buka). */
+function perSales<T extends { salesCode: string }>(baris: readonly T[]): Map<string, T[]> {
+    const peta = new Map<string, T[]>();
+    for (const b of baris) { const k = peta.get(b.salesCode); if (k) k.push(b); else peta.set(b.salesCode, [b]); }
+    return peta;
+}
+
 export function hitungKontrol(m: MasukanKontrol): BarisKontrol[] {
+    const jksPer = perSales(m.jks), fakturPer = perSales(m.faktur), aoPer = perSales(m.ao), tawaranPer = perSales(m.tawaran), ajuanPer = perSales(m.ajuan ?? []);
+    const fakturTanpaSales = fakturPer.get("") ?? [];
     return m.salesman.map((s) => {
-        const jks = m.jks.filter((j) => j.salesCode === s.salesCode);
+        const jks = jksPer.get(s.salesCode) ?? [];
         const kodeToko = new Map(jks.map((j) => [j.custCode.trim().toUpperCase(), j]));
         const tokoDari = (kode: string) => kodeJksUntuk(kode).find((k) => kodeToko.has(k));
         // Faktur toko JKS salesman ini (atau tanpa salesman terpetakan): toko -> tanggal faktur + total.
         const fak = new Map<string, { tanggal: Set<string>; total: number }>();
-        for (const f of m.faktur) {
-            if (f.salesCode !== s.salesCode && f.salesCode !== "") continue;
+        // Faktur salesman ini + faktur tanpa salesman terpetakan (dihitung untuk toko JKS siapa pun).
+        for (const f of s.salesCode === "" ? fakturTanpaSales : [...(fakturPer.get(s.salesCode) ?? []), ...fakturTanpaSales]) {
             const t = tokoDari(f.customerNo);
             if (!t) continue;
             const x = fak.get(t) ?? { tanggal: new Set<string>(), total: 0 };
             x.tanggal.add(f.tanggal); x.total += f.total;
             fak.set(t, x);
         }
-        const ao = m.ao.filter((a) => a.salesCode === s.salesCode);
+        const ao = aoPer.get(s.salesCode) ?? [];
         const orderToko = new Set<string>();
         const order = { dilaporkan: 0, berfaktur: 0, menunggu: 0, terlambat: 0 };
         const terlambat: BarisKontrol["orderTerlambat"] = [];
@@ -114,7 +123,7 @@ export function hitungKontrol(m: MasukanKontrol): BarisKontrol[] {
         const pindahan = jks.filter((j) => j.statusJks === "PINDAH SALES" || j.statusJks === "BARU DITUGASKAN");
         const potensi = jks.filter((j) => j.kategori === "OUTLET POTENSI");
         const kelasA = jks.filter((j) => j.kelasA);
-        const tawaran = m.tawaran.filter((t) => t.salesCode === s.salesCode);
+        const tawaran = tawaranPer.get(s.salesCode) ?? [];
         const alasan = new Map<string, number>();
         for (const t of tawaran) if (t.dipesan !== true && t.alasan) alasan.set(t.alasan, (alasan.get(t.alasan) ?? 0) + 1);
         // Analisa kunjungan GPS: satu kunjungan = satu toko per tanggal (baris AO beberapa principal digabung seperti ringkasan harian: mulai =
@@ -131,7 +140,7 @@ export function hitungKontrol(m: MasukanKontrol): BarisKontrol[] {
             if (k.checkoutAt && a.checkoutAt && a.checkoutAt.getTime() >= k.checkoutAt.getTime()) Object.assign(k, { latKeluar: a.latKeluar, lngKeluar: a.lngKeluar });
             k.checkoutAt = k.checkoutAt && a.checkoutAt ? new Date(Math.max(k.checkoutAt.getTime(), a.checkoutAt.getTime())) : null;
         }
-        const ajuan = (m.ajuan ?? []).filter((a) => a.salesCode === s.salesCode);
+        const ajuan = ajuanPer.get(s.salesCode) ?? [];
         const gps: BarisKontrol["gps"] = { kunjungan: 0, tanpaGps: 0, terukur: 0, masukJauh: 0, keluarJauh: 0, rataMenit: null, singkat: 0, jauh: 0,
             ajuanMenunggu: ajuan.filter((a) => a.status === "menunggu").length, ajuanDitolak: ajuan.filter((a) => a.status === "ditolak").length };
         const jauh: BarisKontrol["kunjunganJauh"] = [];
