@@ -10,6 +10,7 @@
  * disimpan utuh oleh webhook. Aturan promo TIDAK PERNAH mengubah angka itu; aturan hanya
  * dipakai untuk menjelaskan siapa menanggung apa. Selisihnya justru temuan yang dicari.
  */
+import { fakturDalamRentang } from "@/lib/tgl-faktur";
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
 import * as XLSX from "xlsx";
@@ -91,10 +92,8 @@ export async function GET(request: NextRequest) {
 
     // `trans_date` disimpan apa adanya dari Accurate (dd/MM/yyyy), jadi penyaringan tanggal
     // dilakukan atas bentuk ISO-nya.
-    const dalamRentang = and(
-        gte(sql`to_date(${salesInvoiceCache.transDate}, 'DD/MM/YYYY')`, sql`${from}::date`),
-        lte(sql`to_date(${salesInvoiceCache.transDate}, 'DD/MM/YYYY')`, sql`${to}::date`),
-    );
+    // lib/tgl-faktur: bentuk YYYYMMDD yang berindeks (0050); to_date() memindai seluruh tabel faktur.
+    const dalamRentang = fakturDalamRentang(from, to);
     const ruleRows = await db.select().from(promoRule).where(eq(promoRule.active, true));
     const rules: PromoRule[] = ruleRows.map((row) => ({
         id: row.id, principal: row.principal, suratProgram: row.suratProgram, promoLabel: row.promoLabel,
@@ -173,8 +172,7 @@ export async function GET(request: NextRequest) {
         const sejak = aturanPertama.map((rule) => rule.periodStart || from).sort()[0];
         const kode = [...new Set(aturanPertama.map((rule) => rule.itemCode))];
         const riwayat = await db.select({ raw: salesInvoiceCache.rawData }).from(salesInvoiceCache).where(and(
-            gte(sql`to_date(${salesInvoiceCache.transDate}, 'DD/MM/YYYY')`, sql`${sejak}::date`),
-            lte(sql`to_date(${salesInvoiceCache.transDate}, 'DD/MM/YYYY')`, sql`${to}::date`),
+            fakturDalamRentang(String(sejak).slice(0, 10), to),
             // Satu ekspresi untuk semua kode: `or` per kode membongkar `raw_data` sekali per kode.
             sql`${teks} like any (array[${sql.join(kode.map((code) => sql`${`%${code}%`}`), sql`, `)}])`,
         ));

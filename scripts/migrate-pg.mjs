@@ -1420,6 +1420,37 @@ export const migrations = [
       RESET lock_timeout;
     `,
   },
+  {
+    // 2026-12-19 (akses maksimal 1 detik, owner). EMPAT INDEKS saja, tanpa kolom/batasan: kode benar dengan atau tanpa indeks ini, jadi
+    // galat = PERINGATAN (DO ... EXCEPTION), tidak mematikan container; dicoba lagi tiap start sampai keempatnya ada. SQL = db/migrations/0050.
+    nama: "indeks percepatan",
+    sudahAda: `SELECT 1 WHERE (SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema()
+                 AND indexname IN ('idx_item_no', 'idx_sales_invoice_belum_lunas', 'idx_customer_no_baku', 'idx_customer_kode_dasar')) = 4`,
+    sql: `
+      SET lock_timeout = '5s';
+      DO $idx$ BEGIN
+        CREATE INDEX IF NOT EXISTS idx_item_no ON item (no);
+      EXCEPTION WHEN OTHERS THEN
+        RAISE WARNING 'indeks idx_item_no belum terpasang: %', SQLERRM;
+      END $idx$;
+      DO $idx$ BEGIN
+        CREATE INDEX IF NOT EXISTS idx_sales_invoice_belum_lunas ON sales_invoice (customer_no) WHERE outstanding > 0.5;
+      EXCEPTION WHEN OTHERS THEN
+        RAISE WARNING 'indeks idx_sales_invoice_belum_lunas belum terpasang: %', SQLERRM;
+      END $idx$;
+      DO $idx$ BEGIN
+        CREATE INDEX IF NOT EXISTS idx_customer_no_baku ON customer ((upper(btrim("customerNo"))));
+      EXCEPTION WHEN OTHERS THEN
+        RAISE WARNING 'indeks idx_customer_no_baku belum terpasang: %', SQLERRM;
+      END $idx$;
+      DO $idx$ BEGIN
+        CREATE INDEX IF NOT EXISTS idx_customer_kode_dasar ON customer ((regexp_replace(upper(btrim("customerNo")), '-[^-]+$', '')));
+      EXCEPTION WHEN OTHERS THEN
+        RAISE WARNING 'indeks idx_customer_kode_dasar belum terpasang: %', SQLERRM;
+      END $idx$;
+      RESET lock_timeout;
+    `,
+  },
 ];
 
 async function main() {

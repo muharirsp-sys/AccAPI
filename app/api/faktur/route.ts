@@ -5,14 +5,17 @@
  * Side Effects: DB read-only.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { and, desc, ilike, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, gte, ilike, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { salesInvoiceCache } from "@/db/schema";
 import { requirePermissionH } from "@/lib/rbac/resolve";
+import { fakturDalamRentang } from "@/lib/tgl-faktur";
 
 export const runtime = "nodejs";
 
 const PAGE_SIZE = 50;
+/** Jendela hari terakhir yang dicoba berurutan sebelum kueri penuh (lihat GET). */
+const JENDELA_HARI = [7, 60] as const;
 
 export async function GET(request: NextRequest) {
     const gate = await requirePermissionH("sales_history.view");
@@ -36,7 +39,14 @@ export async function GET(request: NextRequest) {
 
         // ponytail: ambil PAGE_SIZE+1 buat tahu "ada halaman berikutnya" — tanpa COUNT(*) yang
         // harus memindai 179k baris tiap ketikan. Ganti ke count kalau nanti butuh nomor halaman.
-        const rows = await db
+        // Urut WAKTU FAKTUR DIBUAT menurun, sejajar tabel Accurate. Tiga catatan:
+        //  - `id` bukan urutan waktu (terbukti live: FRMT00243 ber-id lebih tinggi dari FRMT00248).
+        //  - `last_update_at` juga salah untuk ini: nilainya ikut berubah saat faktur DILUNASI,
+        //    sehingga faktur lama naik ke puncak (terbukti: MS00336 bertanggal 05/08 di atas).
+        //  - `created_at` hanya terisi lewat webhook (list.do tidak mengirim createDate), jadi
+        //    faktur lama jatuh ke fallback tanggal transaksi.
+        const urutan = sql`coalesce(${salesInvoiceCache.createdAt}, to_timestamp(${salesInvoiceCache.transDate}, 'DD/MM/YYYY'))`;
+        const ambil = (jendela?: SQL) => db
             .select({
                 id: salesInvoiceCache.id,
                 number: salesInvoiceCache.number,
@@ -52,19 +62,26 @@ export async function GET(request: NextRequest) {
                 createdAt: salesInvoiceCache.createdAt,
             })
             .from(salesInvoiceCache)
-            .where(filters.length ? and(...filters) : sql`true`)
-            // Urut WAKTU FAKTUR DIBUAT menurun, sejajar tabel Accurate. Tiga catatan:
-            //  - `id` bukan urutan waktu (terbukti live: FRMT00243 ber-id lebih tinggi dari FRMT00248).
-            //  - `last_update_at` juga salah untuk ini: nilainya ikut berubah saat faktur DILUNASI,
-            //    sehingga faktur lama naik ke puncak (terbukti: MS00336 bertanggal 05/08 di atas).
-            //  - `created_at` hanya terisi lewat webhook (list.do tidak mengirim createDate), jadi
-            //    faktur lama jatuh ke fallback tanggal transaksi.
-            .orderBy(
-                sql`coalesce(${salesInvoiceCache.createdAt}, to_timestamp(${salesInvoiceCache.transDate}, 'DD/MM/YYYY')) DESC NULLS LAST`,
-                desc(salesInvoiceCache.id),
-            )
+            .where(and(...filters, jendela) ?? sql`true`)
+            .orderBy(sql`${urutan} DESC NULLS LAST`, desc(salesInvoiceCache.id))
             .limit(PAGE_SIZE + 1)
             .offset((page - 1) * PAGE_SIZE);
+
+        // Kunci urut itu tidak berindeks, jadi tanpa batas kuerinya memindai dan mengurutkan SELURUH faktur (302 rb) tiap halaman dibuka.
+        // Jendela hari terakhir memakai dua indeks yang ada (created_at, trans_date). Jendela = PERSIS faktur berkunci urut >= batas, dan
+        // semuanya berada di atas faktur di luar jendela, jadi bila jendela memuat satu halaman penuh (+1) hasilnya sama dengan kueri
+        // penuh. Belum penuh (halaman jauh / pencarian faktur lama) -> jendela berikutnya, terakhir tanpa jendela.
+        // Terukur di produksi 19 Des 2026, halaman 1: 330 ms -> 23 ms (7 hari), 56 ms (60 hari).
+        let rows: Awaited<ReturnType<typeof ambil>> = [];
+        for (const hari of [...JENDELA_HARI, null]) {
+            if (hari === null) { rows = await ambil(); break; }
+            const batas = new Date(Date.now() - hari * 86_400_000);
+            // Daftar tanggal mulai SEHARI sebelum batas: to_timestamp memakai zona sesi, daftar memakai tanggal UTC.
+            const sejak = new Date(batas.getTime() - 86_400_000).toISOString().slice(0, 10);
+            rows = await ambil(and(sql`${urutan} >= ${batas.toISOString()}::timestamptz`,
+                or(gte(salesInvoiceCache.createdAt, batas), fakturDalamRentang(sejak)))!);
+            if (rows.length > PAGE_SIZE) break;
+        }
 
         const hasMore = rows.length > PAGE_SIZE;
         return NextResponse.json({ ok: true, page, pageSize: PAGE_SIZE, hasMore, rows: rows.slice(0, PAGE_SIZE) });

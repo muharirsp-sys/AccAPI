@@ -15,7 +15,7 @@
  * lain dibuang, sisa ≤ Rp 0,50 dibuang (notaDariBaris) — filter yang kelak diabaikan diam-diam tidak menghasilkan angka salah, hanya daftar
  * lebih panjang (lebih dari 3 halaman = `terpotong`, tampil di layar).
  */
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { aoControlDaily, customer, formTagihan, formTagihanNota, kasirPelunasan, kasirPelunasanFaktur, kasirSetoran, salesInvoiceCache,
     salesProfile } from "@/db/schema";
@@ -62,7 +62,7 @@ async function bacaAccurate(customerId: number): Promise<{ rows: BarisAccurate[]
 async function bacaCache(customerNo: string): Promise<Record<string, unknown>[]> {
     const rows = await db.select({ id: salesInvoiceCache.id, number: salesInvoiceCache.number, transDate: salesInvoiceCache.transDate,
         dueDate: salesInvoiceCache.dueDate, totalAmount: salesInvoiceCache.totalAmount, primeOwing: salesInvoiceCache.outstanding })
-        .from(salesInvoiceCache).where(and(eq(salesInvoiceCache.customerNo, customerNo), gt(salesInvoiceCache.outstanding, 0.5)));
+        .from(salesInvoiceCache).where(and(eq(salesInvoiceCache.customerNo, customerNo), sql`${salesInvoiceCache.outstanding} > 0.5`));
     return rows;
 }
 
@@ -147,7 +147,7 @@ export async function ringkasNotaRute(kode: string[], principle: string, hariIni
         const rows = nomor.length === 0 ? [] : await db.select({ customerNo: salesInvoiceCache.customerNo, id: salesInvoiceCache.id,
             number: salesInvoiceCache.number, transDate: salesInvoiceCache.transDate, dueDate: salesInvoiceCache.dueDate,
             totalAmount: salesInvoiceCache.totalAmount, primeOwing: salesInvoiceCache.outstanding })
-            .from(salesInvoiceCache).where(and(sql`${salesInvoiceCache.customerNo} = ANY(${sql.param(nomor)}::text[])`, gt(salesInvoiceCache.outstanding, 0.5)));
+            .from(salesInvoiceCache).where(and(sql`${salesInvoiceCache.customerNo} = ANY(${sql.param(nomor)}::text[])`, sql`${salesInvoiceCache.outstanding} > 0.5`));
         const per = new Map<string, Record<string, unknown>[]>();
         for (const r of rows) per.set(r.customerNo ?? "", [...(per.get(r.customerNo ?? "") ?? []), r]);
         return (c: string) => {
@@ -174,7 +174,7 @@ async function notaRute(rute: readonly BarisRute[], tanggal: string): Promise<Ma
         const inv = nomor.length === 0 ? [] : await db.select({ customerNo: salesInvoiceCache.customerNo, id: salesInvoiceCache.id,
             number: salesInvoiceCache.number, transDate: salesInvoiceCache.transDate, dueDate: salesInvoiceCache.dueDate,
             totalAmount: salesInvoiceCache.totalAmount, primeOwing: salesInvoiceCache.outstanding })
-            .from(salesInvoiceCache).where(and(sql`${salesInvoiceCache.customerNo} = ANY(${sql.param(nomor)}::text[])`, gt(salesInvoiceCache.outstanding, 0.5)));
+            .from(salesInvoiceCache).where(and(sql`${salesInvoiceCache.customerNo} = ANY(${sql.param(nomor)}::text[])`, sql`${salesInvoiceCache.outstanding} > 0.5`));
         const perPelanggan = new Map<string, typeof inv>();
         for (const x of inv) {
             if (!x.customerNo) continue;

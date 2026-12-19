@@ -8,7 +8,7 @@
  * Catatan: kursor keyset (synced_at, id) memakai idx_sales_invoice_synced_at. Faktur yang baru ditambal rinciannya atau
  *   disunting (lastUpdate berubah) tersalin ulang; yang lastUpdate-nya sama dengan tabel accurate_copy dilewati. Faktur yang sudah punya baris dari
  *   berkas closing / CSV e-Faktur dilewati (berkas itu otoritas). raw_data diambil lewat primary key per potongan
- *   (pola aman memori: lihat promo-recap). `?limit=` = batas faktur yang diperiksa per run (bawaan 150.000; faktur tak berubah hanya 3 baca kecil per 500).
+ *   (pola aman memori: lihat promo-recap). `?limit=` = batas faktur yang diperiksa per run (bawaan 150.000; faktur tak berubah dibandingkan di memori, tanpa menyentuh SQLite).
  *   ponytail: faktur yang DIHAPUS di Accurate tetap tinggal di History; tambahkan sapuan hapus bila itu jadi masalah.
  */
 import { NextResponse } from "next/server";
@@ -22,6 +22,11 @@ export const runtime = "nodejs";
 export const maxDuration = 3600;
 
 const POTONG = 500;
+/** Potongan tanpa data baru yang boleh lewat sebelum kursor ditulis (tiap tulis = satu fsync SQLite yang menahan proses). */
+const KURSOR_TIAP = 20;
+const GILIRAN_MAKS_MS = 250;
+/** Lepas proses web selama `ms` (minimal satu putaran event loop) supaya permintaan pengguna dilayani di sela pekerjaan SQLite. */
+const beriGiliran = (ms: number) => new Promise<void>((r) => (ms >= 1 ? setTimeout(r, Math.min(GILIRAN_MAKS_MS, ms)) : setImmediate(r)));
 type Baris = Record<string, unknown>;
 
 export async function GET(req: Request) {
@@ -43,6 +48,18 @@ export async function GET(req: Request) {
     let lastId = Number(kursor?.last_id ?? 0);
     let diperiksa = 0, disalin = 0, barisItem = 0, dilewatiBerkas = 0, takBerubah = 0, tanpaRincian = 0, tuntas = false;
 
+    // SQLite History Penjualan itu lokal dan SINKRON: selama satu kuerinya berjalan, SELURUH proses web berhenti melayani permintaan lain.
+    // Produksi 18 Des 2026 11.45 WITA: putaran ini memeriksa 134.477 faktur (131.001 tak berubah) dengan dua kueri SQLite + satu tulis per
+    // 500 faktur selama ±5 menit, dan di rentang itu cek sesi login gagal "connection timeout" lima kali. Karena itu:
+    //  1. last_update salinan dibaca SEKALI ke memori (±135 rb entri); faktur yang tidak berubah tidak menyentuh SQLite sama sekali.
+    //  2. Kursor hanya ditulis bersama data, tiap KURSOR_TIAP potongan, dan di akhir (mengulang potongan tak berubah itu aman).
+    //  3. Sesudah tiap sentuhan SQLite proses memberi giliran selama waktu yang sama (maks. GILIRAN_MAKS_MS), jadi permintaan pengguna
+    //     tetap dilayani di sela-selanya.
+    const salinan = new Map((await salesClient.execute("SELECT referensi, last_update FROM accurate_copy")).rows
+        .map((r) => [String(r.referensi), String(r.last_update)]));
+    await beriGiliran(GILIRAN_MAKS_MS);
+    let potonganTanpaKursor = 0;
+
     while (diperiksa < limit) {
         // synced_at sebagai TEKS: Date JS memotong mikrodetik, kursor bisa macet di satu milidetik.
         const potongan = (await db.execute(sql`SELECT id, number, synced_at::text AS at, coalesce(last_update, '') AS lu FROM sales_invoice
@@ -51,24 +68,27 @@ export async function GET(req: Request) {
         if (potongan.length === 0) { tuntas = true; break; }
         diperiksa += potongan.length;
 
-        const refs = potongan.map((r) => String(r.number));
-        const tanda = refs.map(() => "?").join(",");
-        const milikBerkas = new Set((await salesClient.execute({
-            sql: `SELECT DISTINCT referensi FROM sales_history_item WHERE source_file <> ? AND referensi IN (${tanda})`,
-            args: [SUMBER_ACCURATE, ...refs],
-        })).rows.map((r) => String(r.referensi)));
-        // synced_at maju di SETIAP sync list.do untuk faktur yang punya rincian (lib/sync bumpSyncedAt membandingkan
-        // dengan jawaban list.do tanpa detailItem) — ±66 rb faktur/hari. lastUpdate Accurate yang jadi penanda isi berubah.
-        const salinan = new Map((await salesClient.execute({
-            sql: `SELECT referensi, last_update FROM accurate_copy WHERE referensi IN (${tanda})`, args: refs,
-        })).rows.map((r) => [String(r.referensi), String(r.last_update)]));
         const luRef = new Map(potongan.map((r) => [String(r.number), String(r.lu)]));
+        // Kandidat = belum pernah disalin atau last_update-nya berubah. Hanya kandidat yang ditanyakan ke SQLite (milik berkas?).
+        const kandidat = potongan.filter((r) => salinan.get(String(r.number)) !== String(r.lu));
+        takBerubah += potongan.length - kandidat.length;
+        let sqliteMs = 0;
+        let milikBerkas = new Set<string>();
+        if (kandidat.length > 0) {
+            const refs = kandidat.map((r) => String(r.number));
+            const mulai = performance.now();
+            milikBerkas = new Set((await salesClient.execute({
+                sql: `SELECT DISTINCT referensi FROM sales_history_item WHERE source_file <> ? AND referensi IN (${refs.map(() => "?").join(",")})`,
+                args: [SUMBER_ACCURATE, ...refs],
+            })).rows.map((r) => String(r.referensi)));
+            sqliteMs += performance.now() - mulai;
+        }
         dilewatiBerkas += milikBerkas.size;
-        const baru = potongan.filter((r) => !milikBerkas.has(String(r.number)) && salinan.get(String(r.number)) !== String(r.lu));
-        takBerubah += potongan.length - milikBerkas.size - baru.length;
+        const baru = kandidat.filter((r) => !milikBerkas.has(String(r.number)));
         const ids = baru.map((r) => Number(r.id));
 
         const tulis: Array<{ sql: string; args: Array<string | number> }> = [];
+        const tersalin: string[] = [];
         if (ids.length > 0) {
             const mentah = (await db.execute(sql`SELECT raw_data #>> '{}' AS raw FROM sales_invoice
                 WHERE id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`)).rows as Baris[];
@@ -87,6 +107,7 @@ export async function GET(req: Request) {
                     });
                 }
                 tulis.push({ sql: "INSERT OR REPLACE INTO accurate_copy (referensi, last_update) VALUES (?, ?)", args: [f.referensi, luRef.get(f.referensi) ?? ""] });
+                tersalin.push(f.referensi);
                 disalin += 1;
                 barisItem += f.items.length;
             }
@@ -95,8 +116,20 @@ export async function GET(req: Request) {
         at = String(akhir.at);
         lastId = Number(akhir.id);
         // Kursor maju dalam transaksi yang sama dengan datanya: run yang terputus mengulang potongan, tidak melompatinya.
-        tulis.push({ sql: "INSERT OR REPLACE INTO sync_cursor (name, synced_at, last_id) VALUES ('accurate', ?, ?)", args: [at, lastId] });
-        await salesClient.batch(tulis, "write");
+        potonganTanpaKursor += 1;
+        if (tulis.length > 0 || potonganTanpaKursor >= KURSOR_TIAP) {
+            tulis.push({ sql: "INSERT OR REPLACE INTO sync_cursor (name, synced_at, last_id) VALUES ('accurate', ?, ?)", args: [at, lastId] });
+            const mulai = performance.now();
+            await salesClient.batch(tulis, "write");
+            sqliteMs += performance.now() - mulai;
+            potonganTanpaKursor = 0;
+            for (const ref of tersalin) salinan.set(ref, luRef.get(ref) ?? "");
+        }
+        await beriGiliran(sqliteMs);
+    }
+    // Potongan terakhir yang belum menyimpan kursor (run tuntas menimpanya lagi di bawah dengan kursor mundur 5 menit).
+    if (potonganTanpaKursor > 0) {
+        await salesClient.execute({ sql: "INSERT OR REPLACE INTO sync_cursor (name, synced_at, last_id) VALUES ('accurate', ?, ?)", args: [at, lastId] });
     }
 
     // Hanya run yang TUNTAS menyimpan kursor mundur 5 menit: synced_at = now() saat transaksi sync MULAI, jadi baris yang

@@ -8,7 +8,7 @@
  * Main Functions: hitungHarian (murni, tanpa DB), muatHarian.
  * Side Effects: SELECT saja (tanpa tulisan, tanpa raw_data).
  */
-import { and, eq, inArray, like } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { accurateEmployee, branch, customer, salesInvoiceCache, salesProfile } from "@/db/schema";
 import { muatPetaOrang } from "@/lib/kasir/hari";
@@ -101,7 +101,9 @@ export async function muatHarian(scope: UserScope, opsi: { bulan: string; cabang
     const nomor = [...new Set(fakturDb.map((f) => f.customerNo).filter((n): n is string => Boolean(n)))];
     const cabangPelanggan = new Map<string, string>();
     if (nomor.length) {
-        for (const c of await db.select({ no: customer.customerNo, cabang: customer.branchName }).from(customer).where(inArray(customer.customerNo, nomor))) {
+        for (const c of await db.select({ no: customer.customerNo, cabang: customer.branchName }).from(customer)
+            // Satu parameter larik: ribuan nomor pelanggan sebagai ribuan placeholder membebani penyusunan kueri di proses web.
+            .where(sql`${customer.customerNo} = ANY(${sql.param(nomor)}::text[])`)) {
             if (c.cabang && !cabangPelanggan.has(c.no)) cabangPelanggan.set(c.no, c.cabang);
         }
     }

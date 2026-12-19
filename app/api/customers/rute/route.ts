@@ -12,7 +12,7 @@
  * tidak menebak). Per kode: tepat satu pelanggan aktif = `pelanggan` (bentuk item pencarian); selain itu `masalah` + `alasan` (kalimat).
  */
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq, inArray, isNotNull, like, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { canAccessSales, resolveScope } from "@/lib/form-kontrol/scope";
 import { branch, customer } from "@/db/schema";
@@ -60,10 +60,13 @@ export async function GET(request: NextRequest) {
 
     // Kandidat = kode persis ATAU berawalan kode + "-" (huruf besar, ter-trim); aturan "satu akhiran" diputuskan pilihPelangganRute.
     // `%`/`_`/`\` dari kode JKS diperlakukan sebagai huruf biasa. Tanpa saring suspended: pelanggan nonaktif dilaporkan, bukan disembunyikan.
-    const no = sql`upper(trim(${customer.customerNo}))`;
+    // Bentuk berindeks (db/migrations/0050): kode persis ATAU kode tanpa SATU akhiran divisi = kode JKS. Sebelumnya satu LIKE per kode
+    // (sampai 200 LIKE per baris pelanggan) — pilihPelangganRute memang hanya menerima satu akhiran, jadi hasilnya sama.
+    const no = sql`upper(btrim(${customer.customerNo}))`;
+    const dasar = sql`regexp_replace(upper(btrim(${customer.customerNo})), '-[^-]+$', '')`;
     const besar = sah.map((k) => k.toUpperCase());
     const syarat: SQL[] = [isNotNull(customer.branchId),
-        or(inArray(no, besar), ...besar.map((k) => like(no, `${k.replace(/[\\%_]/g, (c) => `\\${c}`)}-%`)))!];
+        sql`(${no} = ANY(${sql.param(besar)}::text[]) OR ${dasar} = ANY(${sql.param(besar)}::text[]))`];
     if (!cakupan.semua) syarat.push(eq(customer.branchId, cakupan.branchId));
     const rows = besar.length === 0 ? [] : await db.select({
         id: customer.id, customerNo: customer.customerNo, name: customer.name, branchId: customer.branchId,
