@@ -22,7 +22,7 @@ import { db } from "@/lib/db";
 import { salesInvoiceCache } from "@/db/schema";
 import { requireCronSecret } from "@/lib/api-security";
 import { resolveSyncCredentials } from "@/lib/accurate-session";
-import { extractLoggedInvoiceIdsSince } from "@/lib/accurate-webhook";
+import { bacaEntriLogWebhook, extractLoggedInvoiceIdsSince, idFakturDariEntriLog } from "@/lib/accurate-webhook";
 import { AccurateInvoiceGoneError, upsertSalesInvoiceById } from "@/lib/sync";
 
 export const runtime = "nodejs";
@@ -37,6 +37,8 @@ const DEFAULT_LIMIT = 200;
 // jadi tanpa batas ini penambal membakar panggilan API untuk faktur yang tidak akan pernah ada.
 // Faktur lama yang benar-benar hilang tetap tertangani cron sync penuh 4x/hari.
 const DEFAULT_HOURS = 48;
+/** Entri log yang disimpan di memori proses untuk pembacaan bertahap; jendela `hours` di atas ini membaca berkas utuh. */
+const SIMPAN_JAM = 72;
 
 export async function GET(req: Request) {
     const gate = requireCronSecret(req);
@@ -109,10 +111,12 @@ export async function GET(req: Request) {
     // Batasi ke jendela `hours`: log menyimpan seluruh riwayat dan mayoritas id lama sudah
     // dihapus di Accurate, jadi tanpa batas ini penambal mengejar faktur yang tidak ada lagi.
     const sinceMs = Date.now() - hours * 60 * 60 * 1000;
-    const loggedIds = extractLoggedInvoiceIdsSince(
-        files.map((f) => fs.readFileSync(f, "utf8")).join("\n"),
-        sinceMs,
-    );
+    // Jendela biasa (<= SIMPAN_JAM): berkas dibaca BERTAHAP dari cache proses (lib/accurate-webhook bacaEntriLogWebhook), berkas rotasi
+    // (.1, lebih tua) dulu supaya aksi yang lebih baru menang. Jendela lebih lebar (jalan manual) membaca berkas utuh seperti semula.
+    const urut = [...files].reverse();
+    const loggedIds = hours <= SIMPAN_JAM
+        ? idFakturDariEntriLog(urut.flatMap((f) => bacaEntriLogWebhook(f, Date.now() - SIMPAN_JAM * 60 * 60 * 1000, fs)), sinceMs)
+        : extractLoggedInvoiceIdsSince(urut.map((f) => fs.readFileSync(f, "utf8")).join("\n"), sinceMs);
     if (loggedIds.length === 0) {
         return NextResponse.json({ ok: true, hours, loggedIds: 0, missing: 0, processed: [], failed: [] });
     }
