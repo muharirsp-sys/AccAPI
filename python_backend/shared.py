@@ -2884,7 +2884,8 @@ def nomor_va_bersih(value: Any) -> str:
 
 
 def nomor_va_bentrok(db: Dict[str, Any], va: str, kecuali: Set[str]) -> Optional[str]:
-    """Rekaman lain (bukan `kecuali`) yang sudah memakai nomor VA ini — VA yang sama di dua invoice = salah salin, uang salah alamat."""
+    """Rekaman di luar pengajuan ini (bukan `kecuali`) yang sudah memakai nomor VA ini. Satu VA = satu pembayaran (boleh beberapa
+    invoice sekaligus); VA yang muncul lagi di pengajuan lain = salah salin atau dibayar dua kali."""
     if not va:
         return None
     for key, rec in (db.get("lpb") or {}).items():
