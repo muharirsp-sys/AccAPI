@@ -853,10 +853,9 @@ test("outletPertama: riwayat PO pertama cukup dibaca untuk anggota daftarnya; at
         suratProgram: "BP1", outletList, outletListMode });
     const anggota = (listName: string, customerCode: string, lain = {}) => ({ listName, customerCode, ...lain });
     const members = [anggota("BP1", " c-in0050 "), anggota("bp1", "C-IND051", { active: false }), anggota("BP2", "C-IND080", { periodEnd: "2026-01-01" }), anggota("BP3", "C-LO0013")];
-    assert.deepEqual(outletPertama([aturan("BP1")], members), ["C-IN0050", "C-IND051"], "nonaktif ikut: penentunya tetap `berhak` per tanggal");
-    assert.deepEqual(outletPertama([aturan("BP1"), aturan("bp2 , BP1")], members), ["C-IN0050", "C-IND051", "C-IND080"]);
-    assert.deepEqual(outletPertama([aturan("TAK ADA")], members), [], "daftar tanpa anggota = tidak ada yang berhak");
-    assert.equal(outletPertama([aturan("BP1"), aturan("")], members), null);
-    assert.equal(outletPertama([aturan(undefined)], members), null);
-    assert.equal(outletPertama([aturan("BP1", "exclude")], members), null);
+    const lolos = (...rules: ReturnType<typeof aturan>[]) => ["c-in0050-KN", "C-IN0050", "C-IN00501-KN", "C-IND051-KN", "C-IND080-KN", "C-LO0013-KN", ""].filter(outletPertama(rules, members));
+    assert.deepEqual(lolos(aturan("BP1")), ["c-in0050-KN", "C-IN0050", "C-IND051-KN"], "nonaktif ikut: penentunya tetap `berhak` per tanggal");
+    assert.deepEqual(lolos(aturan("BP1"), aturan("bp2 , BP1")), ["c-in0050-KN", "C-IN0050", "C-IND051-KN", "C-IND080-KN"]);
+    assert.deepEqual(lolos(aturan("TAK ADA")), [], "daftar tanpa anggota = tidak ada yang berhak");
+    for (const bebas of [aturan(""), aturan(undefined), aturan("BP1", "exclude")]) assert.equal(lolos(aturan("BP1"), bebas).length, 7);
 });

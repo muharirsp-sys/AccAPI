@@ -173,26 +173,31 @@ export async function GET(request: NextRequest) {
             ruleId: row.promoRuleId, ruleKey: row.promoRuleKey }]));
     // PO PERTAMA dinilai atas RIWAYAT sejak awal periode aturan first-PO, bukan hanya rentang ini:
     // PO kedua bulan Oktober tidak boleh tampak "pertama" hanya karena rekapnya dibuka per Oktober.
-    // Dibaca hanya faktur yang memuat kode barangnya — belasan faktur, bukan seluruh kuartal. Teksnya baru dibongkar untuk faktur
-    // cabang principal ini milik outlet PESERTA: sampai 19 Des 2026 kueri ini membongkar semua faktur sejak awal surat (88.240
-    // faktur sejak 28 Agu) di SETIAP pembukaan, rentang apa pun, dan itulah yang melewati batas 60 detik.
+    // Dibaca hanya faktur yang memuat kode barangnya — belasan faktur, bukan seluruh kuartal. Teksnya baru dibongkar untuk
+    // pelanggan yang ADA di rekap ini dan mungkin peserta: catatan pemberian hanya ditanyakan untuk mereka (`kunciPertama` memuat nomor
+    // pelanggan), jadi hasilnya sama. Cabang sengaja TIDAK ikut menyaring: faktur tanpa nama cabang tetap pemberian yang sah. Sampai
+    // 19 Des 2026 semua faktur sejak awal surat (88.240 sejak 28 Agu) dibongkar di SETIAP pembukaan; itulah yang melewati 60 detik.
     const aturanPertama = scopedRules.filter((rule) => rule.firstPo && rule.itemCode);
     let pertama;
     if (aturanPertama.length) {
         const sejak = aturanPertama.map((rule) => rule.periodStart || from).sort()[0];
         const kode = [...new Set(aturanPertama.map((rule) => rule.itemCode))];
-        const outlet = outletPertama(aturanPertama, members);
-        const noPelanggan = sql`upper(btrim(${salesInvoiceCache.customerNo}))`;
-        const peserta = outlet === null ? sql`true`
-            : sql`exists (select 1 from unnest(${sql.param(outlet)}::text[]) k where ${noPelanggan} = k or starts_with(${noPelanggan}, k || '-'))`;
-        const riwayat = await db.select({ raw: salesInvoiceCache.rawData }).from(salesInvoiceCache).where(and(
+        const pelanggan = [...new Set(lines.map((line) => line.customerNo.trim().toUpperCase()))].filter(outletPertama(aturanPertama, members));
+        // Dua langkah: id dulu dari kolom kecil, baru teksnya. Digabung dalam satu AND, Postgres bebas membongkar `raw_data` lebih dulu.
+        const idRiwayat = (await db.select({ id: salesInvoiceCache.id }).from(salesInvoiceCache).where(and(
             fakturDalamRentang(String(sejak).slice(0, 10), to),
-            // CASE (bukan AND): Postgres bebas menukar urutan AND dan akan membongkar `raw_data` lebih dulu.
-            // Satu ekspresi untuk semua kode: `or` per kode membongkar `raw_data` sekali per kode.
-            sql`case when (${salesInvoiceCache.cabangFaktur} is null or upper(btrim(${salesInvoiceCache.cabangFaktur})) = any(${sql.param([...dicari])}::text[]))
-                and ${peserta} then ${teks} like any (array[${sql.join(kode.map((code) => sql`${`%${code}%`}`), sql`, `)}]) else false end`,
-        ));
-        pertama = pemberianPertama(riwayat.flatMap((row) => invoiceLines(row.raw)), aturanPertama, berhakDaftar(members));
+            sql`upper(btrim(coalesce(${salesInvoiceCache.customerNo}, ''))) = any(${sql.param(pelanggan)}::text[])`,
+        )).orderBy(salesInvoiceCache.id)).map((row) => row.id);
+        const barisRiwayat: InvoiceLine[] = [];
+        for (let start = 0; start < idRiwayat.length; start += PER_BACA) {
+            const potong = await db.select({ raw: salesInvoiceCache.rawData }).from(salesInvoiceCache).where(and(
+                inArray(salesInvoiceCache.id, idRiwayat.slice(start, start + PER_BACA)),
+                // Satu ekspresi untuk semua kode: `or` per kode membongkar `raw_data` sekali per kode.
+                sql`${teks} like any (array[${sql.join(kode.map((code) => sql`${`%${code}%`}`), sql`, `)}])`,
+            )).orderBy(salesInvoiceCache.id);
+            for (const row of potong) for (const line of invoiceLines(row.raw)) barisRiwayat.push(line);
+        }
+        pertama = pemberianPertama(barisRiwayat, aturanPertama, berhakDaftar(members));
     }
     // Kuota beli sell-in (python_backend kuota_beli) dibaca dari layanan order dengan sesi peminta; gagal = tidak dicek, DIUMUMKAN.
     let kuotaBeli: Map<string, number> | undefined;

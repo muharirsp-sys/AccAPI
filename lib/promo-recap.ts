@@ -356,18 +356,22 @@ export function berhakDaftar(members: OutletMember[]): BerhakAturan {
 }
 
 /**
- * Kode outlet yang MUNGKIN berhak atas aturan first-PO (gabungan anggota semua daftarnya, tanggal berapa pun), supaya riwayat faktur
- * dibaca untuk mereka saja. Hanya penyaring awal: `berhak` tetap penentunya per tanggal. null = tidak bisa dibatasi (ada aturan
- * tanpa daftar, atau EXCLUDE yang berlaku untuk semua SELAIN anggota) -> pemanggil membaca semua outlet.
+ * Outlet yang MUNGKIN berhak atas aturan first-PO (gabungan anggota semua daftarnya, tanggal berapa pun), supaya riwayat faktur dibaca
+ * untuk mereka saja. Hanya penyaring awal: `berhak` tetap penentunya per tanggal. Aturan tanpa daftar, atau EXCLUDE (berlaku untuk semua
+ * SELAIN anggota), tidak bisa dibatasi -> semua outlet lolos.
  */
-export function outletPertama(rules: AturanPertama[], members: OutletMember[]): string[] | null {
+export function outletPertama(rules: AturanPertama[], members: OutletMember[]): (customerNo: string) => boolean {
     const daftar = new Set<string>();
     for (const rule of rules) {
         const nama = String(rule.outletList ?? "").split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
-        if (!nama.length || String(rule.outletListMode ?? "").trim().toUpperCase() === "EXCLUDE") return null;
+        if (!nama.length || String(rule.outletListMode ?? "").trim().toUpperCase() === "EXCLUDE") return () => true;
         nama.forEach((x) => daftar.add(x));
     }
-    return [...new Set(members.filter((m) => daftar.has(m.listName.trim().toUpperCase())).map((m) => m.customerCode.trim().toUpperCase()).filter(Boolean))];
+    const kode = [...new Set(members.filter((m) => daftar.has(m.listName.trim().toUpperCase())).map((m) => m.customerCode.trim().toUpperCase()).filter(Boolean))];
+    return (customerNo) => {
+        const no = customerNo.trim().toUpperCase();
+        return kode.some((k) => no === k || no.startsWith(`${k}-`));
+    };
 }
 
 const bawaPersen = (rule: AturanPertama, discounts: DiscountAt[]) =>

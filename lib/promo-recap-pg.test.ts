@@ -34,6 +34,10 @@ const FAKTUR = [
     faktur(6, "04/12/2026", "CABANG LAIN", "C-A-XX", "K1", "0+0+0+3"),
     { ...faktur(7, "05/12/2026", KINO, "C-A-KN", "K1", "0"), detailItem: undefined }, // jawaban list.do
     faktur(8, "31/01/2027", KINO, "C-A-KN", "K1", "0+0+0+3"), // di luar rentang
+    faktur(9, "10/09/2026", "", "c-d-kn", "K1", "0+0+0+3"), // PO pertama D: faktur tanpa nama cabang, kode huruf kecil
+    faktur(10, "06/12/2026", KINO, "C-D-KN", "K1", "0+0+0+3"), // PO kedua D
+    faktur(11, "11/09/2026", "CABANG LAIN", "C-E-KN", "K1", "0+0+0+3"), // PO pertama E tercatat di cabang lain
+    faktur(12, "06/12/2026", KINO, "C-E-KN", "K1", "0+0+0+3"), // PO kedua E
 ];
 
 before(async () => {
@@ -63,7 +67,7 @@ before(async () => {
         benefitType: "DISC_PCT", benefitValue: "3", benefitUnit: "%", benefitBeban: "PRINCIPAL", note: "", importedBy: "uji", source: "excel", sourceRef: "uji",
         outletList: "BP1", outletListMode: "INCLUDE", firstPo: true, ...o });
     await dbMod.db.insert(promoRule).values([aturan({}), aturan({ suratProgram: "BP2", itemCode: "K2", outletList: "", firstPo: false, benefitValue: "5", benefitBeban: "DISTRIBUTOR" })]);
-    await dbMod.db.insert(promoOutlet).values(["C-A", "C-B"].map((customerCode) => ({ listName: "BP1", customerCode, periodStart: "2026-09-01", periodEnd: "2026-12-31", importedBy: "uji" })) as (typeof promoOutlet.$inferInsert)[]);
+    await dbMod.db.insert(promoOutlet).values(["C-A", "C-B", "C-D", "C-E"].map((customerCode) => ({ listName: "BP1", customerCode, periodStart: "2026-09-01", periodEnd: "2026-12-31", importedBy: "uji" })) as (typeof promoOutlet.$inferInsert)[]);
     for (const f of FAKTUR) await pool.query(`INSERT INTO sales_invoice (id, number, trans_date, customer_no, raw_data) VALUES ($1, $2, $3, $4, to_jsonb($5::text))`,
         [f.id, f.number, f.transDate, f.customer.customerNo, JSON.stringify(f)]);
     Object.defineProperty(auth.api, "getSession", { configurable: true,
@@ -91,18 +95,20 @@ after(async () => {
 test("PG Rekap Promo: hasil sama sebelum, selama, dan sesudah cabang_faktur terisi; PO pertama dinilai dari riwayat peserta", { skip: pgSkip }, async () => {
     const q = "?from=2026-12-01&to=2026-12-18";
     const kosong = await panggil(baru, q);
-    assert.deepEqual([kosong.invoicesInRange, kosong.invoicesWithoutDetail], [6, 1]);
+    assert.deepEqual([kosong.invoicesInRange, kosong.invoicesWithoutDetail], [8, 1]);
     type Baris = { invoiceNo: string; bucket: string; reason?: string };
     const rows = (kosong.recap as { rows: Baris[] }).rows;
     const bucket = (no: string) => rows.find((r) => r.invoiceNo === no)?.bucket;
     assert.equal(bucket("INV/3"), "principal", "PO pertama B");
     assert.equal(bucket("INV/2"), "unowned", "PO kedua A: pemberian pertamanya INV/1 (September), di luar rentang rekap");
     assert.equal(bucket("INV/4"), "unowned", "bukan peserta");
+    assert.equal(bucket("INV/10"), "unowned", "PO pertama D ada di faktur tanpa nama cabang");
+    assert.equal(bucket("INV/12"), "unowned", "PO pertama E ada di cabang lain");
     assert.equal(bucket("INV/5"), "distributor");
     assert.equal(bucket("INV/6"), undefined, "cabang lain tidak ikut");
     if (lama) assert.deepEqual(await panggil(lama, q), kosong, "sama dengan versi lama");
 
-    await pool.query(`UPDATE sales_invoice SET cabang_faktur = (raw_data #>> '{}')::jsonb ->> 'branchName' WHERE id IN (1, 3, 6)`);
+    await pool.query(`UPDATE sales_invoice SET cabang_faktur = (raw_data #>> '{}')::jsonb ->> 'branchName' WHERE id IN (1, 3, 6, 9)`);
     assert.deepEqual(await panggil(baru, q), kosong, "terisi sebagian");
     await pool.query(`UPDATE sales_invoice SET cabang_faktur = (raw_data #>> '{}')::jsonb ->> 'branchName' WHERE id <> 7`);
     assert.deepEqual(await panggil(baru, q), kosong, "terisi semua");
