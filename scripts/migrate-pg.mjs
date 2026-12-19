@@ -1451,6 +1451,17 @@ export const migrations = [
       RESET lock_timeout;
     `,
   },
+  {
+    // 2026-12-19 (Rekap Promo rentang panjang, owner; zona §3 skema + jalur sinkron — butuh review manusia). EXPAND: 1 kolom nullable tanpa
+    // default di sales_invoice (katalog saja). lib/sync.ts menulisnya, jadi wajib ada SEBELUM server jalan. SQL = db/migrations/0051.
+    nama: "cabang faktur",
+    sudahAda: `SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('sales_invoice') AND NOT attisdropped AND attname = 'cabang_faktur'`,
+    sql: `
+      SET lock_timeout = '5s';
+      ALTER TABLE sales_invoice ADD COLUMN IF NOT EXISTS cabang_faktur text;
+      RESET lock_timeout;
+    `,
+  },
 ];
 
 async function main() {

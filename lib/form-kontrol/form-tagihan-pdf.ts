@@ -18,12 +18,12 @@ const hari = (a: string | null, b: string | null) => a && b ? Math.round((Date.p
 
 /**
  * Umur = tanggal form − tanggal nota; TOP = jatuh tempo − tanggal nota; Over Due = umur − TOP (tidak negatif).
- * Ket. Byr: BB = belum dibayar sama sekali, BS = sudah dibayar sebagian (sisa < nilai nota).
+ * Ket. Byr (owner 19 Des 2026): BB = belum bayar sama sekali, C = cicil, sudah pernah dibayar tetapi belum lunas (sisa < nilai nota).
  */
 export function angkaNota(n: Pick<Nota, "tanggalFaktur" | "jatuhTempo" | "sisa" | "nilai">, tanggal: string) {
     const umur = hari(n.tanggalFaktur, tanggal), top = hari(n.tanggalFaktur, n.jatuhTempo);
     return { umur, top, overDue: umur === null || top === null ? null : Math.max(0, umur - top),
-        ket: n.nilai != null && Number(n.nilai) - Number(n.sisa) > 0.5 ? "BS" : "BB" };
+        ket: n.nilai != null && Number(n.nilai) - Number(n.sisa) > 0.5 ? "C" : "BB" };
 }
 
 export async function formTagihanPdf(form: Form, tanggal: string) {
@@ -94,7 +94,7 @@ export async function formTagihanPdf(form: Form, tanggal: string) {
                 txt(s, a, y + 12, 180, 8.5, false, "tengah");
                 txt("................................................", a, y + 50, 180, 8.5, false, "tengah");
             });
-            txt("BB = belum dibayar, BS = sudah dibayar sebagian. Umur, TOP, dan Over Due dalam hari.", x, y + tinggiTtd + 10, width, 7);
+            txt("BB = belum bayar, C = cicil (sudah dibayar sebagian). Umur, TOP, dan Over Due dalam hari.", x, y + tinggiTtd + 10, width, 7);
         }
         if (singkat) p.drawLine({ start: { x: 12, y: H / 2 }, end: { x: W - 12, y: H / 2 }, dashArray: [4, 5], thickness: 0.45 });
     }

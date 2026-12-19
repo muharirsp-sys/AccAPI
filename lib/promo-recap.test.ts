@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { percentChain } from "./principal-invoice.ts";
-import { alasanTakBerlaku, berhakDaftar, bersinggungan, fakturRuleFor, invoiceLines, isoDate, kunciAturan, kunciNormalisasi, kunciPertama, parseTariff, pemberianPertama, recap, ruleFor, temuanPoPertama, type PromoRule, type Putusan } from "./promo-recap.ts";
+import { alasanTakBerlaku, berhakDaftar, bersinggungan, fakturRuleFor, invoiceLines, isoDate, kunciAturan, kunciNormalisasi, kunciPertama, outletPertama, parseTariff, pemberianPertama, recap, ruleFor, temuanPoPertama, type PromoRule, type Putusan } from "./promo-recap.ts";
 
 const cents = (value: number) => Math.round(value * 100) / 100;
 
@@ -846,4 +846,16 @@ test("bonus berambang KARTON dinilai dalam satuan terkecil; isi karton tak terba
     assert.match(lewat.rows.find((r) => r.bucket === "unowned")!.reason, /melewati kuota/);
     // Semua baris satuan terkecil: isi karton tidak diketahui -> kuota 0 -> ditahan.
     assert.equal(recap(faktur("B3", [432, "PCS", 432], [72, "PCS", 72]), rules).sellin, 0);
+});
+
+test("outletPertama: riwayat PO pertama cukup dibaca untuk anggota daftarnya; aturan tanpa daftar / EXCLUDE = semua outlet", () => {
+    const aturan = (outletList?: string, outletListMode = "INCLUDE") => ({ firstPo: true, itemCode: "K1", benefitType: "DISC_PCT", benefitValue: "3",
+        suratProgram: "BP1", outletList, outletListMode });
+    const anggota = (listName: string, customerCode: string, lain = {}) => ({ listName, customerCode, ...lain });
+    const members = [anggota("BP1", " c-in0050 "), anggota("bp1", "C-IND051", { active: false }), anggota("BP2", "C-IND080", { periodEnd: "2026-01-01" }), anggota("BP3", "C-LO0013")];
+    const lolos = (...rules: ReturnType<typeof aturan>[]) => ["c-in0050-KN", "C-IN0050", "C-IN00501-KN", "C-IND051-KN", "C-IND080-KN", "C-LO0013-KN", ""].filter(outletPertama(rules, members));
+    assert.deepEqual(lolos(aturan("BP1")), ["c-in0050-KN", "C-IN0050", "C-IND051-KN"], "nonaktif ikut: penentunya tetap `berhak` per tanggal");
+    assert.deepEqual(lolos(aturan("BP1"), aturan("bp2 , BP1")), ["c-in0050-KN", "C-IN0050", "C-IND051-KN", "C-IND080-KN"]);
+    assert.deepEqual(lolos(aturan("TAK ADA")), [], "daftar tanpa anggota = tidak ada yang berhak");
+    for (const bebas of [aturan(""), aturan(undefined), aturan("BP1", "exclude")]) assert.equal(lolos(aturan("BP1"), bebas).length, 7);
 });
