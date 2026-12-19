@@ -15,11 +15,11 @@ import { haversineM } from "./ringkasan";
 
 export type SumberOrder = "accapi" | "principal";
 /**
- * Hari yang ditunggu sampai ORDER yang dilaporkan dianggap terlambat difakturkan (owner 13 Nov 2026: dua tipe sales). accapi = order di AccAPI,
- * faktur hari itu / besok; principal = order di sistem principal, faktur masuk sesudah admin menarik laporan principal. ponytail: angka awal,
- * setel dari data nyata keterlambatan per principal.
+ * Hari yang ditunggu sampai ORDER yang dilaporkan dianggap tanpa faktur. Owner 19 Des 2026: faktur toko itu harus sudah ada di Accurate pada
+ * HARI YANG SAMA dengan kunjungan, untuk kedua tipe sales (sebelumnya accapi 1 hari, principal 3 hari). Kunjungan hari ini masih "menunggu";
+ * mulai besoknya ORDER tanpa faktur bertanggal hari kunjungan masuk daftar SPV.
  */
-export const BATAS_FAKTUR_HARI: Record<SumberOrder, number> = { accapi: 1, principal: 3 };
+export const BATAS_FAKTUR_HARI: Record<SumberOrder, number> = { accapi: 0, principal: 0 };
 const MAKS_DAFTAR = 30;
 /** Kunjungan "singkat" (menit) — sama dengan durasi_singkat Dashboard SPV (lib/form-kontrol/db.ts getSpvDashboard). */
 export const MENIT_SINGKAT = 5;

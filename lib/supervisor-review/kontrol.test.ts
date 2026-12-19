@@ -14,18 +14,18 @@ const dasar = (x: Partial<MasukanKontrol> = {}): MasukanKontrol => ({
     ao: [], faktur: [], tawaran: [], ...x,
 });
 
-test("ORDER dilaporkan vs faktur: batas principal 3 hari, AccAPI 1 hari; faktur salesman lain tidak dihitung", () => {
+test("ORDER dilaporkan vs faktur: faktur harus bertanggal HARI YANG SAMA (owner 19 Des 2026), kedua tipe sales; faktur salesman lain tidak dihitung", () => {
     const [s1, s2] = hitungKontrol(dasar({
         ao: [
-            { salesCode: "S1", custCode: "C-1", date: "2026-11-02", status: "ordered", nomorOrder: "SO-1", checkin: true }, // faktur 5 Nov (D+3) = berfaktur
-            { salesCode: "S1", custCode: "C-2", date: "2026-11-03", status: "ordered", nomorOrder: null, checkin: true },  // tanpa faktur, 6 < 13 = terlambat
-            { salesCode: "S1", custCode: "C-2", date: "2026-11-11", status: "ordered", nomorOrder: null, checkin: true },  // 14 ≥ 13 = menunggu
-            { salesCode: "S2", custCode: "C-9", date: "2026-11-10", status: "ordered", nomorOrder: null, checkin: true },  // faktur 12 Nov (D+2) > batas 1 = terlambat
+            { salesCode: "S1", custCode: "C-1", date: "2026-11-02", status: "ordered", nomorOrder: "SO-1", checkin: true }, // faktur 2 Nov (hari sama) = berfaktur
+            { salesCode: "S1", custCode: "C-2", date: "2026-11-03", status: "ordered", nomorOrder: null, checkin: true },  // hanya faktur salesman lain = tanpa faktur
+            { salesCode: "S1", custCode: "C-2", date: "2026-11-13", status: "ordered", nomorOrder: null, checkin: true },  // hari tampilan = masih menunggu
+            { salesCode: "S2", custCode: "C-9", date: "2026-11-10", status: "ordered", nomorOrder: null, checkin: true },  // faktur 11 Nov (besoknya) = tanpa faktur
         ],
         faktur: [
-            { salesCode: "S1", customerNo: "C-1-KN", tanggal: "2026-11-05", total: 700 },
-            { salesCode: "S9", customerNo: "C-2-KN", tanggal: "2026-11-04", total: 999 }, // salesman lain
-            { salesCode: "", customerNo: "C-9-AB", tanggal: "2026-11-12", total: 50 },     // tanpa salesman terpetakan = dihitung
+            { salesCode: "S1", customerNo: "C-1-KN", tanggal: "2026-11-02", total: 700 },
+            { salesCode: "S9", customerNo: "C-2-KN", tanggal: "2026-11-03", total: 999 }, // salesman lain
+            { salesCode: "", customerNo: "C-9-AB", tanggal: "2026-11-11", total: 50 },     // tanpa salesman terpetakan = dihitung
         ],
     }));
     assert.equal(s1.salesCode, "S1");

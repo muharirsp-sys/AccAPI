@@ -1407,6 +1407,19 @@ export const migrations = [
       RESET lock_timeout;
     `,
   },
+  {
+    // 2026-12-19 (alasan wajib kunjungan luar rute, owner; zona §3 skema — butuh review manusia). EXPAND: 2 kolom nullable
+    // kunjungan_luar_rute (alasan, alasan_catatan). SQL = db/migrations/0049.
+    nama: "alasan luar rute",
+    sudahAda: `SELECT 1 WHERE (SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('kunjungan_luar_rute') AND NOT attisdropped
+                 AND attname IN ('alasan', 'alasan_catatan')) = 2`,
+    sql: `
+      SET lock_timeout = '5s';
+      ALTER TABLE kunjungan_luar_rute ADD COLUMN IF NOT EXISTS alasan text;
+      ALTER TABLE kunjungan_luar_rute ADD COLUMN IF NOT EXISTS alasan_catatan text;
+      RESET lock_timeout;
+    `,
+  },
 ];
 
 async function main() {

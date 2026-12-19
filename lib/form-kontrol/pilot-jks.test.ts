@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { periksaTagihan, metodeNota } from "./nota";
-import { formTagihanPdf } from "./form-tagihan-pdf";
+import { angkaNota, formTagihanPdf } from "./form-tagihan-pdf";
 import { PDFDocument } from "pdf-lib";
 import { loginBersama } from "../batas-login";
 import { REF_KUNJUNGAN, periksaRefOrder } from "./order-kunjungan";
+import { labelAlasanLuarRute, periksaAlasanLuarRute } from "./constants";
 
 const contoh = {
     status: "tertagih", fotoUrl: "/api/uploads/form-kontrol/12345678-1234-1234-1234-123456789012.jpg",
@@ -35,14 +36,17 @@ test("Konfirmasi kunjungan tidak menyamar sebagai order DMS", () => {
     assert.ok(periksaRefOrder(REF_KUNJUNGAN, "principal"));
     if (process.env.NEXT_PUBLIC_JKS_ORDER_WEB !== "true") assert.equal(periksaRefOrder(REF_KUNJUNGAN, "accapi"), null);
 });
-test("PDF A4 memisahkan daftar panjang dan mengabaikan nota dibuang", async () => {
-    const nota = Array.from({length:26}, (_,i) => ({ nomor:"INV/"+i, tanggalFaktur:"2026-12-12", custName:"Toko",
-        custCode:"C-0", sisa:5000, jatuhTempo:null, dibuangPada:null as string | null, principle:"CUSSONS" }));
+test("PDF A4 mendatar: daftar panjang dipisah per 22 nota, nota dibuang tidak dicetak; umur, TOP, over due, BB/BS", async () => {
+    const nota = Array.from({length:23}, (_,i) => ({ nomor:"INV/"+i, tanggalFaktur:"2026-12-12", custName:"Toko",
+        custCode:"C-0", sisa:5000, nilai:5000, jatuhTempo:"2026-12-26" as string | null, dibuangPada:null as string | null, principle:"CUSSONS" }));
     const buat = async () => PDFDocument.load(await formTagihanPdf({salesCode:"S-1",salesName:"Sales",formId:1,nota}, "2026-12-21"));
     assert.equal((await buat()).getPageCount(), 2);
     nota[0].dibuangPada = "2026-12-21";
     assert.equal((await buat()).getPageCount(), 1);
-    assert.equal((await buat()).getPage(0).getWidth(),595.28);
+    assert.equal(Math.round((await buat()).getPage(0).getWidth()), 842);
+    assert.deepEqual(angkaNota({ tanggalFaktur:"2026-10-28", jatuhTempo:"2026-11-11", sisa:19865536, nilai:19865536 }, "2026-12-19"), { umur:52, top:14, overDue:38, ket:"BB" });
+    assert.deepEqual(angkaNota({ tanggalFaktur:"2026-12-12", jatuhTempo:"2026-12-26", sisa:100, nilai:500 }, "2026-12-21"), { umur:9, top:14, overDue:0, ket:"BS" });
+    assert.deepEqual(angkaNota({ tanggalFaktur:null, jatuhTempo:null, sisa:100, nilai:null }, "2026-12-21"), { umur:null, top:null, overDue:null, ket:"BB" });
 });
 test("Antrean login jaringan bersama tidak mengunci akun lain setelah 6 kegagalan satu akun", async () => {
     const coba = (email:string, status:number) => loginBersama(new Request("http://localhost", {method:"POST",
@@ -55,4 +59,13 @@ test("Antrean login jaringan bersama tidak mengunci akun lain setelah 6 kegagala
     assert.equal(serentak.filter(x=>x.status===429).length,5);
     const semua=await Promise.all(Array.from({length:105},(_,i)=>coba("ok"+i+"@example.invalid",200)));
     assert.equal(semua.filter(x=>x.ok).length,105);
+});
+test("Kunjungan luar rute wajib beralasan: pilihan sah, Lainnya wajib ditulis, label untuk SPV", () => {
+    assert.deepEqual(periksaAlasanLuarRute("TAGIH_NOTA", ""), { alasan: "TAGIH_NOTA", catatan: null });
+    assert.deepEqual(periksaAlasanLuarRute("LAINNYA", "  bantu   sales lain "), { alasan: "LAINNYA", catatan: "bantu sales lain" });
+    for (const [a, c] of [["", ""], [undefined, "x"], ["BUKAN_KODE", ""], ["LAINNYA", ""], ["LAINNYA", "abc"], ["TAGIH_NOTA", "x".repeat(201)]] as const)
+        assert.ok("error" in periksaAlasanLuarRute(a, c), `${a}/${String(c).slice(0, 5)}`);
+    assert.equal(labelAlasanLuarRute("TAGIH_NOTA", null), "Menagih nota");
+    assert.equal(labelAlasanLuarRute("LAINNYA", "bantu sales lain"), "bantu sales lain");
+    assert.equal(labelAlasanLuarRute(null), "");
 });

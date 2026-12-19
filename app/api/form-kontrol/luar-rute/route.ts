@@ -21,6 +21,7 @@ import { db } from "@/lib/db";
 import { customer } from "@/db/schema";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { canAccessSales, daftarLuarRute, getJksPrinciples, resolveScope, tambahLuarRute } from "@/lib/form-kontrol";
+import { periksaAlasanLuarRute } from "@/lib/form-kontrol/constants";
 import { cakupanCabang, jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
 
@@ -52,6 +53,9 @@ export async function POST(req: Request) {
         if (!salesCode || !principle || !TANGGAL.test(date) || !customerNo || customerNo.length > 80) {
             return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Kode sales, principal, tanggal, dan kode pelanggan wajib." });
         }
+        // Owner 19 Des 2026: kunjungan luar rute wajib beralasan (pilihan; "Lainnya" wajib ditulis).
+        const alasan = periksaAlasanLuarRute(body?.alasan, body?.alasanCatatan);
+        if ("error" in alasan) return jawabGalat({ status: 400, kode: "ALASAN_WAJIB", error: alasan.error });
         const scope = await resolveScope(session);
         if (scope.salesCode !== salesCode) {
             return jawabGalat({ status: 403, kode: "BUKAN_PEMILIK", error: "Kunjungan luar rute hanya ditambahkan oleh salesman pemilik rute dari akunnya sendiri." });
@@ -77,7 +81,7 @@ export async function POST(req: Request) {
                 error: `Pelanggan ${customerNo} tidak ditemukan sebagai pelanggan aktif${cakupan.semua ? "" : ` cabang Anda (${cakupan.branchName || cakupan.branchId})`}.` });
         }
         const hasil = await tambahLuarRute({ salesCode, principle, tanggal: date, pelanggan: { ...rows[0], id: Number(rows[0].id) },
-            aktorId: String(session.user.id), aktorNama: session.user.name ?? null });
+            aktorId: String(session.user.id), aktorNama: session.user.name ?? null, alasan: alasan.alasan, alasanCatatan: alasan.catatan });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         return NextResponse.json({ ok: true, baru: hasil.baru, row: hasil.row }, { status: hasil.baru ? 201 : 200 });
     } catch {

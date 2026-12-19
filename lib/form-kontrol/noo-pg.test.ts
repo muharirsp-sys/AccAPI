@@ -144,6 +144,7 @@ before(async () => {
     pool = new Pool({ connectionString: urlSkema(), max: 3 });
     await pool.query(await berkas("../../db/migrations/0033_order_cabang.sql"));
     await pool.query(await berkas("../../db/migrations/0034_kunjungan_luar_rute.sql"));
+    await pool.query(await berkas("../../db/migrations/0049_luar_rute_alasan.sql"));
     await pool.query(await berkas("../../db/migrations/0035_noo_toko.sql"));
     // Supervisor Review (SR-1): sales_profile.no_hp — Drizzle memilih semua kolom sales_profile.
     await pool.query(await berkas("../../db/migrations/0036_supervisor_review.sql"));
@@ -503,7 +504,7 @@ test("ORDER NOO ditolak 409 berkode (tidak order + alasan tetap); pelanggan bias
     assert.equal((await status(KODE_A, "not_order", "R01")).status, 200);
     // Pelanggan Accurate biasa (kunjungan luar rute berkode pelanggan) tetap bisa ORDER.
     const t = await jawab(await sebagai("u-sla", () => m.luar.POST(req("/api/form-kontrol/luar-rute", "POST",
-        { salesCode: "M-SLA", principle: "PRINCIPLE A", date: HARI_INI, customerNo: "C-200014-CBA" }))));
+        { salesCode: "M-SLA", principle: "PRINCIPLE A", date: HARI_INI, customerNo: "C-200014-CBA", alasan: "TOKO_MINTA" }))));
     assert.equal(t.status, 201, t.teks);
     assert.equal((await status("C-200014-CBA", "ordered")).status, 200, "pelanggan biasa tidak terpengaruh");
     assert.equal((await pool.query(`SELECT count(*)::int n FROM ao_control_daily WHERE cust_code = $1 AND status IN ('ordered', 'active')`, [KODE_A])).rows[0].n, 0);

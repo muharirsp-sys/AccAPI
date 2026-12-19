@@ -40,7 +40,7 @@ export default function Kontrol({ tanggal, cabang, principle }: { tanggal: strin
             <StatusBadge tone={r.sumberOrder === "principal" ? "info" : "neu"}>{TIPE[r.sumberOrder]}</StatusBadge></> },
         { key: "o", header: "ORDER Form Kontrol → faktur", cell: (r) => <span className="grid gap-1">
             <span className="fi-tnum">{angka(r.order.berfaktur)} dari {angka(r.order.dilaporkan)} berfaktur</span>
-            {r.order.terlambat > 0 && <StatusBadge tone="neg">{`${angka(r.order.terlambat)} lewat ${BATAS_FAKTUR_HARI[r.sumberOrder]} hari tanpa faktur`}</StatusBadge>}
+            {r.order.terlambat > 0 && <StatusBadge tone="neg">{BATAS_FAKTUR_HARI[r.sumberOrder] === 0 ? `${angka(r.order.terlambat)} ORDER tanpa faktur di hari kunjungan` : `${angka(r.order.terlambat)} lewat ${BATAS_FAKTUR_HARI[r.sumberOrder]} hari tanpa faktur`}</StatusBadge>}
             {r.order.menunggu > 0 && <span className="fi-small fi-muted">{angka(r.order.menunggu)} menunggu faktur</span>}</span> },
         { key: "p", header: "Toko pindahan sudah order", align: "end", cell: (r) => <span className="fi-tnum">{r.pindahan.total ? `${angka(r.pindahan.order)} / ${angka(r.pindahan.total)}` : "–"}</span> },
         { key: "pt", header: "Outlet potensi (dikunjungi · order)", align: "end", cell: (r) => <span className="fi-tnum">{r.potensi.total
@@ -72,8 +72,8 @@ export default function Kontrol({ tanggal, cabang, principle }: { tanggal: strin
         <Section title="Kontrol bulan ini" subtitle={d ? `${tanggalPanjang(d.dari)} s.d. ${tanggalPanjang(d.tanggal)} · JKS, order, dan item super` : undefined}>
             <div className="grid gap-3 px-4 py-3">
                 <p className="fi-small fi-muted">
-                    Sales &quot;Input AccAPI&quot; mengorder lewat AccAPI: ORDER di Form Kontrol harus berfaktur paling lambat {BATAS_FAKTUR_HARI.accapi} hari. Sales
-                    &quot;Input sistem principal&quot; mengorder di sistem principal: fakturnya masuk sesudah admin menarik laporan principal, batas {BATAS_FAKTUR_HARI.principal} hari.
+                    Kunjungan berstatus ORDER di Form Kontrol harus punya faktur toko itu di Accurate bertanggal hari kunjungan yang sama, untuk Sales
+                    &quot;Input AccAPI&quot; maupun &quot;Input sistem principal&quot;. ORDER tanpa faktur di hari itu masuk daftar di bawah mulai keesokan harinya.
                     Omzet faktur = total faktur termasuk PPN, dibandingkan dengan target toko dari JKS. Kunjungan GPS: titik check-in dan check-out
                     dibandingkan dengan titik toko; lebih dari {JARAK_JAUH_M} m = jauh.
                 </p>
@@ -97,7 +97,7 @@ export default function Kontrol({ tanggal, cabang, principle }: { tanggal: strin
             {terlambat.length > 0 && (
                 <details className="px-4 py-3">
                     <summary style={{ minHeight: 44, display: "flex", alignItems: "center", cursor: "pointer" }}>
-                        <b>ORDER lewat batas tanpa faktur ({angka(terlambat.reduce((n, r) => n + r.order.terlambat, 0))})</b>
+                        <b>ORDER tanpa faktur di Accurate ({angka(terlambat.reduce((n, r) => n + r.order.terlambat, 0))})</b>
                     </summary>
                     <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
                         {terlambat.map((r) => (

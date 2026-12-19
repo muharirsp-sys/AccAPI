@@ -12,7 +12,7 @@ import type { Tagihan } from "./nota";
 import { benderaWajah } from "./wajah";
 import { cocokKodeRute, type GalatOrder } from "@/lib/order-cabang";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
-import { DAY_TO_HARI, NO_ORDER_REASONS, POLA_JKS, frekuensiBawaan, hariBaku, kodeJksUntuk, kunciHari, kunciNama, polaBerlaku } from "./constants";
+import { DAY_TO_HARI, NO_ORDER_REASONS, POLA_JKS, frekuensiBawaan, hariBaku, kodeJksUntuk, kunciHari, kunciNama, labelAlasanLuarRute, polaBerlaku } from "./constants";
 import { isKodeNoo, type StatusNoo } from "./noo-aturan";
 import { periksaRadius, statusTitik, type HasilRadius, type StatusTitik, type TitikToko } from "./radius";
 import type { AoStatus, MingguPattern, TodayRouteRow } from "./types";
@@ -1277,7 +1277,8 @@ export async function getSpvDashboard(spvName: string, dateStr: string) {
                 inArray(merchandisingCheck.salesCode, salesCodes),
             )
         ),
-        db.select({ salesCode: kunjunganLuarRute.salesCode, custCode: kunjunganLuarRute.custCode, custName: kunjunganLuarRute.custName })
+        db.select({ salesCode: kunjunganLuarRute.salesCode, custCode: kunjunganLuarRute.custCode, custName: kunjunganLuarRute.custName,
+            alasan: kunjunganLuarRute.alasan, alasanCatatan: kunjunganLuarRute.alasanCatatan })
             .from(kunjunganLuarRute).where(and(eq(kunjunganLuarRute.tanggal, dateStr), inArray(kunjunganLuarRute.salesCode, salesCodes),
                 isNull(kunjunganLuarRute.dibatalkanPada))),
     ]);
@@ -1286,6 +1287,8 @@ export async function getSpvDashboard(spvName: string, dateStr: string) {
     const custNameMap = new Map([...luarRows, ...jksRows].map(j => [j.custCode, j.custName]));
     // FK-MSM2: kunjungan luar rute ditandai di detail kunjungan SPV.
     const luarSet = new Set(luarRows.map((l) => `${l.salesCode}|${l.custCode}`));
+    // Owner 19 Des 2026: alasan kunjungan luar rute ikut tampil untuk SPV ("" = baris lama / toko baru NOO).
+    const alasanLuar = new Map(luarRows.map((l) => [`${l.salesCode}|${l.custCode}`, labelAlasanLuarRute(l.alasan, l.alasanCatatan)]));
     // merch per toko per sales: hitung 6 item + simpan stepPhotos untuk dilihat SPV
     const merchMap = new Map(merchRows.map(m => [`${m.salesCode}|${m.custCode}`, m]));
 
@@ -1319,6 +1322,7 @@ export async function getSpvDashboard(spvName: string, dateStr: string) {
                     custCode: r.custCode,
                     custName: custNameMap.get(r.custCode) ?? r.custCode,
                     luarRute: luarSet.has(`${p.salesCode}|${r.custCode}`),
+                    alasanLuarRute: alasanLuar.get(`${p.salesCode}|${r.custCode}`) || null,
                     status: r.status,
                     checkinAt: r.checkinAt ? r.checkinAt.toISOString() : null,
                     checkoutAt: r.checkoutAt ? r.checkoutAt.toISOString() : null,

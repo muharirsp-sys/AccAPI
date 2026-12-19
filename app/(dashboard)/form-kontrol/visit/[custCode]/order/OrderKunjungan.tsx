@@ -35,7 +35,7 @@ import { L, LANGKAH_TAMPIL, SESUDAH_ORDER, TeksLimit, bacaLimit, urlKunjungan } 
 import { StokToko, barisStokWajib, bacaStok, isianStok } from "./StokToko";
 
 type Props = { custCode: string; salesCode: string; principle: string; date: string; akunId: string; izinFk: string[] };
-type Store = { custCode: string; custName: string; principle: string; salesName: string };
+type Store = { custCode: string; custName: string; principle: string; salesName: string; kategori?: string | null };
 type Data = {
     store: Store; status: string | null; sumberOrder: "accapi" | "principal"; limit: LimitToko | null;
     stok: { kodeBarang: string; satuan: string; stok: number }[]; orderRef: string | null; nomorPrincipal: string;
@@ -44,6 +44,8 @@ type Data = {
     itemSuper: ItemSuperInfo | null; saranGalat: string | null;
     /** Pelanggan cabang toko ini (cocokkan kode JKS); null + alasan = tidak cocok / tidak terbaca. */
     pelanggan: PelangganPilih | null; alasanPelanggan: string | null;
+    /** Owner 19 Des 2026: toko berkategori JKS "OUTLET POTENSI" yang belum punya pelanggan divisi ini = toko potensi, bukan galat. */
+    potensi: boolean;
 };
 
 export default function OrderKunjungan(props: Props) {
@@ -65,7 +67,10 @@ export default function OrderKunjungan(props: Props) {
             orderRef: ao?.orderRef ?? null, nomorPrincipal: ao?.invoiceNumber ?? "", dicatat: Boolean(ao?.orderDicatatPada),
             itemSuper: "info" in s ? s.info : null, saranGalat: "galat" in s ? s.galat : null,
             pelanggan: cocok?.pelanggan ?? null,
-            alasanPelanggan: cocok?.pelanggan ? null : cocok ? cocok.alasan : !c.ok && !("batal" in c) ? `${c.galat.judul}. ${kalimatGalat(c.galat)}` : "Toko belum terbaca sebagai pelanggan cabang Anda.",
+            potensi: !cocok?.pelanggan && (v.data.store as Store).kategori === "OUTLET POTENSI",
+            alasanPelanggan: cocok?.pelanggan ? null : (v.data.store as Store).kategori === "OUTLET POTENSI"
+                ? `Toko ini belum menjadi pelanggan ${(v.data.store as Store).principle} di Accurate, jadi belum ada riwayat pengambilan. Bila toko mau order, minta admin mendaftarkannya sebagai pelanggan ${(v.data.store as Store).principle}.`
+                : cocok ? cocok.alasan : !c.ok && !("batal" in c) ? `${c.galat.judul}. ${kalimatGalat(c.galat)}` : "Toko belum terbaca sebagai pelanggan cabang Anda.",
         } };
     }, [salesCode, custCode, principle, date]);
     const [load, muatUlang] = useLoad(loader);
@@ -191,7 +196,7 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
             {ringkas}
             <StokToko riwayat={riwayat} muatUlang={muatUlangRiwayat} stok={stok} terkunci={Boolean(tanpaIzin)}
                 ubahStok={(k, v) => { setUbah(true); setGalat(""); setStok((p) => ({ ...p, [k]: v })); }}
-                alasanTanpa={pelanggan ? undefined : d.alasanPelanggan ?? undefined}
+                alasanTanpa={pelanggan ? undefined : d.alasanPelanggan ?? undefined} potensi={d.potensi}
                 order={!principal && api?.pelanggan ? { pelanggan: api.pelanggan, tanggal: api.tanggal, baris: api.baris, tambah: api.tambah, kunci } : undefined} />
             {saranIs
                 ? <ItemSuperBlok info={saranIs} jawaban={jawaban} ubah={ubahJawaban} terkunci={Boolean(tanpaIzin)} isKurang={isKurang} aksiDipesan={aksiDipesan(api)}
