@@ -180,3 +180,38 @@ test("Incaso: nota rebutan menunggu keputusan; pilih salesman = Pulihkan di form
     await noOverflow(page);
     await page.screenshot({ path: `${SHOT}/incaso-rebutan-390.png`, fullPage: true });
 });
+
+test("Incaso: Nota belum kembali dari hari sebelumnya + Tandai kembali + Tandai semua kembali (aturan (a))", async ({ page }) => {
+    const nota = (fakturId: number, kembaliPada: string | null) => ({ fakturId, nomor: `INV/2612/UJ${fakturId}`, custCode: "C-01", custName: "PELANGGAN A",
+        principle: "CABANG A", tanggalFaktur: "2026-12-01", jatuhTempo: null, nilai: 1_000_000, sisa: 400_000, sumber: "otomatis", ditambahOleh: null,
+        dibuangPada: null, dibuangOleh: null, kembaliPada, kembaliOleh: kembaliPada ? "INCASO" : null, hasil: { hasil: "tidak_dikunjungi" }, sisaSekarang: 400_000 });
+    const form = [{ formId: 51, salesCode: "S-01", salesName: "SALES A", dibuatPada: `${HARI_INI}T07:00:00+08:00`, dibuatOleh: "sistem",
+        nota: [nota(9201, null), nota(9202, `${HARI_INI}T16:00:00+08:00`)] }];
+    const belumKembali = [{ formId: 40, fakturId: 9301, nomor: "INV/2612/UJ9301", custCode: "C-09", custName: "PELANGGAN DIPEGANG", principle: "CABANG A",
+        sisa: 750_000, sisaSekarang: 500_000, salesCode: "S-02", salesName: "SALES B", tanggal: "2026-12-23" }];
+    const tulis: Request[] = [];
+    await page.route("**/api/form-kontrol/tagihan**", (r) => r.fulfill(json({ ok: true, tanggal: HARI_INI, rows: [] })));
+    await page.route("**/api/form-kontrol/tagihan/form**", (r) => {
+        if (r.request().method() === "POST") { tulis.push(r.request()); return r.fulfill(json({ ok: true, ditandai: 1 })); }
+        return r.fulfill(json({ ok: true, hariIni: HARI_INI, bolehUbah: true, form, belumKembali }));
+    });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/tagihan-kunjungan", NAV);
+    const main = page.locator("main");
+    await main.getByRole("button", { name: "Form Tagihan" }).click();
+    const daftar = main.getByRole("table", { name: "Nota belum kembali" });
+    await expect(daftar.locator("tbody tr")).toHaveCount(1, NAV);
+    await expect(daftar).toContainText("PELANGGAN DIPEGANG");
+    await expect(daftar).toContainText("SALES B (S-02)");
+    await page.screenshot({ path: `${SHOT}/incaso-belum-kembali-1280.png`, fullPage: true });
+    await daftar.getByRole("button", { name: "Tandai kembali" }).click();
+    await expect.poll(() => tulis.length).toBe(1);
+    expect(tulis[0].postDataJSON()).toEqual({ tanggal: HARI_INI, formId: 40, fakturId: 9301, aksi: "kembali" });
+    // Form hari ini: satu nota belum kembali -> tombol massal tampil dan mengirim kembali_semua untuk form itu.
+    await main.getByRole("button", { name: "Tandai semua kembali" }).click();
+    await expect.poll(() => tulis.length).toBe(2);
+    expect(tulis[1].postDataJSON()).toEqual({ tanggal: HARI_INI, formId: 51, aksi: "kembali_semua" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await noOverflow(page);
+    await page.screenshot({ path: `${SHOT}/incaso-belum-kembali-390.png`, fullPage: true });
+});

@@ -9,6 +9,8 @@
  * Side Effects: HTTP baca/tulis form tagihan; PDF per Sales, dua arsip untuk daftar pendek.
  * P0.3 (owner 21 Des 2026): nota rebutan (diklaim rute beberapa salesman tanpa salesman faktur di antaranya) tidak dibawa siapa pun sampai
  *   Incaso memilih di "Nota rebutan menunggu keputusan" (= Pulihkan di form salesman yang dipilih).
+ * P0.3 butir 2 (owner 21 Des 2026, aturan (a)): nota tetap dipegang salesman sampai ditandai kembali — daftar "Nota belum kembali" (dari hari
+ *   sebelumnya) + tombol "Tandai semua kembali" per form.
  */
 "use client";
 
@@ -29,7 +31,10 @@ type NotaForm = {
     dibuangPada: string | null; dibuangOleh: string | null; kembaliPada: string | null; kembaliOleh: string | null; hasil: Hasil; sisaSekarang: number | null;
 };
 type Form = { formId: number; salesCode: string; salesName: string; dibuatPada: string; dibuatOleh: string; nota: NotaForm[] };
-type Jawaban = { form: Form[]; bolehUbah: boolean; hariIni: string };
+/** Nota yang masih dipegang salesman dari form hari sebelumnya (GET `belumKembali`). */
+type BelumKembali = { formId: number; fakturId: number; nomor: string; custCode: string; custName: string | null; principle: string; sisa: number;
+    sisaSekarang: number; salesCode: string; salesName: string; tanggal: string };
+type Jawaban = { form: Form[]; bolehUbah: boolean; hariIni: string; belumKembali: BelumKembali[] };
 
 function LabelHasil({ h, hariIni }: { h: Hasil; hariIni: boolean }) {
     switch (h.hasil) {
@@ -46,7 +51,8 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
         try {
             const r = await fetch(`/api/form-kontrol/tagihan/form?${new URLSearchParams({ tanggal })}`, { credentials: "include", cache: "no-store" });
             const d = await r.json().catch(() => null) as (Jawaban & { ok?: boolean; error?: string }) | null;
-            if (r.ok && d?.ok && Array.isArray(d.form)) return { status: "siap", data: { form: d.form, bolehUbah: d.bolehUbah === true, hariIni: d.hariIni } };
+            if (r.ok && d?.ok && Array.isArray(d.form)) return { status: "siap", data: { form: d.form, bolehUbah: d.bolehUbah === true, hariIni: d.hariIni,
+                belumKembali: Array.isArray(d.belumKembali) ? d.belumKembali : [] } };
             return { status: "galat", error: d?.error ?? `Form tagihan gagal dimuat. ${sebabHttp(r.status)}` };
         } catch {
             return { status: "galat", error: `Form tagihan gagal dimuat. ${sebabHttp(0)}` };
@@ -113,6 +119,22 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
             {!data.bolehUbah && data.form.length > 0 && <MessageStrip tone="info" title="Baca-saja.">Mengubah form hanya untuk Admin Incaso dan Admin Sales.</MessageStrip>}
             {galat && <MessageStrip tone="neg" title="Gagal menyimpan." onClose={() => setGalat("")}>{galat}</MessageStrip>}
             {load.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang.">{load.error} Yang tampil adalah hasil sebelumnya.</MessageStrip>}
+            {data.belumKembali.length > 0 && (
+                <ResponsiveTable title="Nota belum kembali" count={data.belumKembali.length} rows={data.belumKembali} rowKey={(n) => `${n.formId}-${n.fakturId}`}
+                    actions={<span className="fi-small">Masih dipegang salesman dari form hari sebelumnya. Salesman lain tidak menerimanya sampai ditandai kembali.</span>}
+                    columns={[
+                        { key: "toko", header: "Toko", cell: (n) => <><b>{n.custName ?? n.custCode}</b><div className="fi-small fi-subtle"><span className="fi-mono">{n.nomor}</span> · {n.principle}</div></> },
+                        { key: "pegang", header: "Dipegang", cell: (n) => <>{n.salesName} ({n.salesCode})<div className="fi-small fi-subtle">sejak {tanggalWita(n.tanggal)}</div></> },
+                        { key: "sisa", header: "Sisa sekarang", align: "end", cell: (n) => <span className="fi-tnum">{rupiah(n.sisaSekarang)}</span> },
+                        ...(data.bolehUbah ? [{ key: "aksi", header: "Nota kembali", cell: (n: BelumKembali) => <Button busy={sibuk === `bk${n.formId}-${n.fakturId}`}
+                            onClick={() => void kirim(`bk${n.formId}-${n.fakturId}`, { formId: n.formId, fakturId: n.fakturId, aksi: "kembali" })}>Tandai kembali</Button> }] : []),
+                    ]}
+                    mobileItem={(n) => <ListItem title={n.custName ?? n.custCode} doc={n.nomor} amount={rupiah(n.sisaSekarang)}
+                        meta={<span className="grid gap-1.5"><span>Dipegang {n.salesName} sejak {tanggalWita(n.tanggal)}</span>
+                            {data.bolehUbah && <span><Button busy={sibuk === `bk${n.formId}-${n.fakturId}`}
+                                onClick={() => void kirim(`bk${n.formId}-${n.fakturId}`, { formId: n.formId, fakturId: n.fakturId, aksi: "kembali" })}>Tandai kembali</Button></span>}</span>} />}
+                    empty={{ title: "Semua nota sudah kembali", message: "" }} />
+            )}
             {rebutan.length > 0 && (
                 <ResponsiveTable title="Nota rebutan menunggu keputusan" count={rebutan.length} rows={rebutan} rowKey={(r) => String(r.fakturId)}
                     actions={<span className="fi-small">Toko ini ada di rute beberapa salesman dan salesman faktur tidak di antaranya: nota tidak dibawa siapa pun
@@ -159,6 +181,8 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
                         rowKey={(n) => String(n.fakturId)}
                         actions={<div className="flex flex-wrap items-end gap-2">
                             <span className="fi-small fi-tnum">Sisa {rupiah(total(a, (n) => Number(n.sisa)))} · tertagih {rupiah(total(a, tertagih))}</span>
+                            {data.bolehUbah && a.some((n) => !n.kembaliPada) && <Button variant="tertiary" busy={sibuk === `ks${f.formId}`}
+                                onClick={() => void kirim(`ks${f.formId}`, { formId: f.formId, aksi: "kembali_semua" })}>Tandai semua kembali</Button>}
                             {data.bolehUbah && hariIni && <Button variant="tertiary" busy={sibuk === `l${f.formId}`}
                                 onClick={() => void kirim(`l${f.formId}`, { formId: f.formId, aksi: "lengkapi" })}>Lengkapi dari rute</Button>}
                             <Button icon={<Printer className="fi-icon" aria-hidden />} disabled={a.length === 0} busy={sibuk === "pdf-" + f.formId} onClick={() => void unduh(f)}>Unduh PDF A4</Button>
