@@ -10,7 +10,7 @@
  * Side Effects: HTTP baca saja.
  */
 "use client";
-import { metodeNota, type NotaDibayar } from "@/lib/form-kontrol/nota";
+import { instrumenTagih, type BagianBayar, type NotaDibayar } from "@/lib/form-kontrol/nota";
 
 import { useCallback, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
@@ -32,6 +32,8 @@ type Baris = {
     /** Tagih per nota (owner 11 Des 2026); null = baris lama / tidak tertagih. */
     tagihNota: NotaDibayar[] | null; tagihCara: string | null; tagihFotoUrl: string | null;
     tagihGiroNomor: string | null; tagihGiroJatuhTempo: string | null;
+    /** P0.4: instrumen bayar (null = baris lama) + referensi/BG yang juga dicatat di kunjungan lain (tanda untuk Incaso, tidak ditolak). */
+    tagihPembayaran?: BagianBayar[] | null; buktiGanda?: string[];
 };
 type Bagian = "hasil" | "form" | "kasir";
 type Saring = "tanpa_hasil" | "tidak" | "tertagih" | "semua";
@@ -67,14 +69,23 @@ export default function TagihanKunjungan({ hariIni }: { hariIni: string }) {
     const hasil = (b: Baris) => b.tagihStatus === "tertagih"
         ? <StatusBadge tone="pos">Tertagih {rupiah(b.tagihNominal ?? 0)}</StatusBadge>
         : <StatusBadge tone="neg" wrap>Tidak tertagih · {labelAlasanTagih(b.tagihAlasan)}</StatusBadge>;
-    // Rincian bayar per nota (owner 11 Des 2026): cara, nota + nominal, giro, foto bukti.
+    // Rincian bayar (owner 11 Des 2026; P0.4 per instrumen): instrumen (bank, referensi, BG, foto), nota + nominal, foto bukti, tanda bukti ganda.
     const bayar = (b: Baris) => b.tagihStatus !== "tertagih" || !b.tagihCara ? null : (
-        <div className="fi-small">
-            {metodeNota(b.tagihNota).map(x => [CARA_BAYAR.find(c => c.kode === x.cara)?.label, x.bank, rupiah(x.nominal)].filter(Boolean).join(" ")).join(" + ")
-                || CARA_BAYAR.find((c) => c.kode === b.tagihCara)?.label || b.tagihCara}
-            {b.tagihGiroNomor ? ` ${b.tagihGiroNomor}${b.tagihGiroJatuhTempo ? `, jatuh tempo ${b.tagihGiroJatuhTempo}` : ""}` : ""}
-            {" · "}{(b.tagihNota ?? []).map((x) => `${x.nomor} ${rupiah(Number(x.nominal))}${x.rincian ? " (" + x.rincian.map(y => [y.cara, y.bank, rupiah(y.nominal)].filter(Boolean).join(" ")).join(" + ") + ")" : ""}`).join(", ")}
-            {b.tagihFotoUrl && <> · <a href={b.tagihFotoUrl} target="_blank" rel="noreferrer">Foto bukti</a></>}
+        <div className="fi-small grid gap-1">
+            <ul aria-label="Cara bayar" style={{ listStyle: "none", padding: 0, margin: 0 }}>
+                {instrumenTagih(b.tagihPembayaran, b.tagihNota).map((x, i) => (
+                    <li key={x.id ?? i}>
+                        {[CARA_BAYAR.find(c => c.kode === x.cara)?.label, x.bank, rupiah(x.nominal)].filter(Boolean).join(" ")}
+                        {x.referensi ? ` · ref ${x.referensi}` : ""}
+                        {x.cara === "giro" ? ` · BG ${x.giroNomor ?? b.tagihGiroNomor ?? ""}${(x.giroJatuhTempo ?? b.tagihGiroJatuhTempo) ? `, jatuh tempo ${x.giroJatuhTempo ?? b.tagihGiroJatuhTempo}` : ""}` : ""}
+                        {x.fotoUrl && <> · <a href={x.fotoUrl} target="_blank" rel="noreferrer">Bukti</a></>}
+                    </li>
+                ))}
+                {!instrumenTagih(b.tagihPembayaran, b.tagihNota).length && <li>{CARA_BAYAR.find((c) => c.kode === b.tagihCara)?.label || b.tagihCara}</li>}
+            </ul>
+            <span>{(b.tagihNota ?? []).map((x) => `${x.nomor} ${rupiah(Number(x.nominal))}`).join(", ")}
+                {b.tagihFotoUrl && <> · <a href={b.tagihFotoUrl} target="_blank" rel="noreferrer">Foto bukti</a></>}</span>
+            {(b.buktiGanda ?? []).map((g) => <StatusBadge key={g} tone="warn" wrap>Periksa: {g}</StatusBadge>)}
         </div>
     );
     const teksNota = (x: Ringkas | null) => !x ? KOSONG : x.jumlah === 0 ? "Lunas sekarang"

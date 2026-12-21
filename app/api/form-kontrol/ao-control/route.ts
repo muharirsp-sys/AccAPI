@@ -6,8 +6,8 @@ import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { getTodayRoute, upsertAoControl, getAoForDate, writeKontrolAudit, resolveScope, canAccessSales, getReasons, validateNoOrderReason, galatTanggalSalesman,
     statusKaryawanSales } from "@/lib/form-kontrol";
-import { cocokNotaToko, periksaTagihan } from "@/lib/form-kontrol/nota";
-import { bacaNotaToko, pastikanFormTagihan, ringkasNotaRute, tagihanHariIni, tertagihLainHari } from "@/lib/form-kontrol/nota-db";
+import { cocokNotaToko, patokanSisaAwal, periksaTagihan } from "@/lib/form-kontrol/nota";
+import { bacaNotaToko, menungguPostingFaktur, pastikanFormTagihan, ringkasNotaRute, tagihanHariIni } from "@/lib/form-kontrol/nota-db";
 import { UPLOAD_DIR } from "@/lib/form-kontrol/uploads";
 import { access } from "node:fs/promises";
 import path from "node:path";
@@ -109,14 +109,26 @@ export async function POST(req: Request) {
                 return jawabGalat({ status: 503, kode: "NOTA_TIDAK_TERBACA", error: "Nota toko tidak terbaca dari Accurate maupun data sinkron. Coba lagi sebentar." });
             }
             const tersimpan = existing?.tagihNota ?? [];
-            const salah = milik ? cocokNotaToko(tagih.tagihan.nota, milik.nota, tersimpan, await tertagihLainHari({ salesCode, custCode, principle, date }))
+            // P0.4 (Q1089): batas = dasar tagih (sisa Accurate − uang kunjungan lain, hari apa pun, yang belum diposting), bukan hanya hari ini.
+            const menunggu = milik ? await menungguPostingFaktur(new Map(milik.nota.map((n) => [n.id, n.sisa])), witaToday(), { salesCode, custCode, principle, date }) : new Map<number, number>();
+            const salah = milik ? cocokNotaToko(tagih.tagihan.nota, milik.nota, tersimpan, menunggu)
                 : "Toko ini tidak punya pelanggan di cabang principal ini.";
             if (salah) return jawabGalat({ status: 409, kode: "NOTA_TIDAK_COCOK", error: salah });
-            // Nomor nota disimpan dari bacaan server (Accurate/cache) atau yang sudah tersimpan, bukan teks kiriman layar.
-            for (const x of tagih.tagihan.nota) x.nomor = milik?.nota.find((n) => n.id === x.fakturId)?.nomor ?? tersimpan.find((n) => n.fakturId === x.fakturId)?.nomor ?? x.nomor;
-            // Foto bukti wajib (owner 11 Des 2026): berkasnya harus benar-benar ada di folder unggahan Form Kontrol, bukan sekadar nama berbentuk sah.
-            if (!(await access(path.join(UPLOAD_DIR, path.basename(tagih.tagihan.fotoUrl))).then(() => true, () => false))) {
-                return jawabGalat({ status: 400, kode: "FOTO_TIDAK_ADA", error: "Foto bukti bayar tidak ditemukan di server. Ambil ulang foto." });
+            for (const x of tagih.tagihan.nota) {
+                const lama = tersimpan.find((n) => n.fakturId === x.fakturId);
+                const server = milik?.nota.find((n) => n.id === x.fakturId);
+                // Nomor nota disimpan dari bacaan server (Accurate/cache) atau yang sudah tersimpan, bukan teks kiriman layar.
+                x.nomor = server?.nomor ?? lama?.nomor ?? x.nomor;
+                // P0.4: sisa Accurate saat tagih PERTAMA dicatat; simpan ulang kunjungan yang sama tidak menggeser patokan (patokanSisaAwal).
+                const awal = patokanSisaAwal(lama, server?.sisa);
+                if (awal !== undefined) x.sisaAwal = awal;
+            }
+            // Foto bukti wajib (owner 11 Des 2026) + foto per instrumen (P0.4): berkasnya harus benar-benar ada di folder unggahan Form Kontrol.
+            const foto = [tagih.tagihan.fotoUrl, ...(tagih.tagihan.pembayaran ?? []).flatMap((b) => b.fotoUrl ? [b.fotoUrl] : [])];
+            for (const f of foto) {
+                if (!(await access(path.join(UPLOAD_DIR, path.basename(f))).then(() => true, () => false))) {
+                    return jawabGalat({ status: 400, kode: "FOTO_TIDAK_ADA", error: "Foto bukti bayar tidak ditemukan di server. Ambil ulang foto." });
+                }
             }
         }
         const reasonError = validateNoOrderReason(status, reasonCode, (await getReasons()).map((r) => r.reasonCode), existing);

@@ -28,7 +28,6 @@
  *   ditolak server tampil di sini dengan Buang antrean kunjungan ini.
  */
 "use client";
-import { metodeNota } from "@/lib/form-kontrol/nota";
 import { INPUT_WEB_JKS, REF_KUNJUNGAN } from "@/lib/form-kontrol/order-kunjungan";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -44,7 +43,7 @@ import {
 import { FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { MERCHANDISING_AKTIF, TOKO_TUTUP_CODE, bacaStatusPelanggan, keteranganPelanggan, labelAlasanTagih, type StatusPelanggan } from "@/lib/form-kontrol/constants";
-import { tagihanTokoTutup, type CaraBayar, type Nota, type NotaDibayar, type Tagihan } from "@/lib/form-kontrol/nota";
+import { tagihanTokoTutup, type BagianBayar, type CaraBayar, type Nota, type NotaDibayar, type Tagihan } from "@/lib/form-kontrol/nota";
 import { rupiah } from "@/lib/promo-ui";
 import type { GeoCoords } from "@/lib/form-kontrol/location";
 import { nomorDariRef, type LimitToko } from "@/lib/form-kontrol/order-kunjungan";
@@ -58,7 +57,7 @@ import { alasanIzinFk, hariIniWita, rentangWita } from "../../shared";
 import FotoBukti from "./FotoBukti";
 import { ItemSuperBlok, ambilSaran, isianTawaran, jawabanAwal, jumlahBelum, ringkasItemSuper, ubahJawabanDi, type ItemSuperInfo, type Jawaban } from "./ItemSuper";
 import { L, LANGKAH, TeksLimit, bacaLimit, urlOrderKunjungan } from "./langkah";
-import { ISI_TAGIH_KOSONG, IsianTagihan, PanelNota, kunciTagihan, kurangTagih, tagihanDariIsian, useNota, type IsiTagih } from "./Nota";
+import { ISI_TAGIH_KOSONG, IsianTagihan, PanelNota, komponenBaru, komponenDariSimpanan, kunciTagihan, kurangTagih, tagihanDariIsian, useNota, type IsiTagih } from "./Nota";
 
 interface StoreInfo {
     id: string; salesCode: string; salesName: string;
@@ -91,6 +90,8 @@ interface AoInfo {
     tagihFotoUrl?: string | null;
     tagihGiroNomor?: string | null;
     tagihGiroJatuhTempo?: string | null;
+    /** P0.4 (0052): instrumen bayar; null = baris sebelum P0.4. */
+    tagihPembayaran?: BagianBayar[] | null;
 }
 
 /** Hasil validasi wajah check-in dari server (POST check-in). */
@@ -104,16 +105,18 @@ const PESAN_WAJAH: Record<string, { tone: "pos" | "warn" | "info"; judul: string
 const isiTagihAwal = (ao: AoInfo | null): IsiTagih => ({
     ...ISI_TAGIH_KOSONG, status: ao?.tagihStatus ?? null,
     pilih: Object.fromEntries((ao?.tagihNota ?? []).map((x) => [x.fakturId, String(Math.round(Number(x.nominal)))])),
-    bagian: metodeNota(ao?.tagihNota).length ? Object.fromEntries(metodeNota(ao?.tagihNota).map(x => [x.cara, String(x.nominal)])) : undefined,
-    bank: metodeNota(ao?.tagihNota).find(x => x.cara === "transfer")?.bank ??
-        (ao?.tagihCara === "transfer" ? "" : undefined),
-    cara: ao?.tagihCara ?? "", fotoUrl: ao?.tagihFotoUrl ?? null, giroNomor: ao?.tagihGiroNomor ?? "", giroJatuhTempo: ao?.tagihGiroJatuhTempo ?? "",
+    // P0.4: instrumen tersimpan; baris lama dibangun dari rincian nota (atau satu cara bayar kunjungan bila tanpa rincian).
+    komponen: ao?.tagihStatus === "tertagih" ? (() => {
+        const k = komponenDariSimpanan(ao.tagihPembayaran, ao.tagihNota, { nomor: ao.tagihGiroNomor, jatuhTempo: ao.tagihGiroJatuhTempo });
+        return k.length || !ao.tagihCara ? k : [{ ...komponenBaru(ao.tagihCara, "l1"), bank: "", giroNomor: ao.tagihGiroNomor ?? "", giroJatuhTempo: ao.tagihGiroJatuhTempo ?? "" }];
+    })() : [],
+    fotoUrl: ao?.tagihFotoUrl ?? null,
     alasan: ao?.tagihAlasan && ao.tagihAlasan !== "TOKO_TUTUP" ? ao.tagihAlasan : "", catatan: ao?.tagihCatatan ?? "",
 });
 const samaTagihan = (a: Tagihan | null | undefined, b: Tagihan | null | undefined) => kunciTagihan(a) === kunciTagihan(b);
 /** Tagihan tersimpan (bentuk kirim) untuk dibandingkan dengan isian; baris tertagih lama tanpa rincian nota = selalu dianggap berubah. */
 const tagihanTersimpan = (ao: AoInfo | null): Tagihan | null => ao?.tagihStatus === "tertagih"
-    ? { status: "tertagih", nominal: Number(ao.tagihNominal), nota: ao.tagihNota ?? [], cara: ao.tagihCara ?? "tunai", fotoUrl: ao.tagihFotoUrl ?? "",
+    ? { status: "tertagih", nominal: Number(ao.tagihNominal), nota: ao.tagihNota ?? [], pembayaran: ao.tagihPembayaran ?? null, cara: ao.tagihCara ?? "tunai", fotoUrl: ao.tagihFotoUrl ?? "",
         giroNomor: ao.tagihGiroNomor ?? null, giroJatuhTempo: ao.tagihGiroJatuhTempo ?? null, catatan: ao.tagihCatatan ?? null }
     : ao?.tagihStatus === "tidak_tertagih" ? { status: "tidak_tertagih", alasan: ao.tagihAlasan ?? "", catatan: ao.tagihCatatan ?? null } : null;
 const teksTagihan = (t: Tagihan | null) => !t ? KOSONG : t.status === "tertagih" ? `Tertagih ${rupiah(t.nominal)}` : `Tidak tertagih · ${labelAlasanTagih(t.alasan)}`;
@@ -413,7 +416,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                     return { tagihStatus: tagihanKirim?.status ?? null, tagihNominal: b?.nominal ?? null,
                         tagihAlasan: tagihanKirim?.status === "tidak_tertagih" ? tagihanKirim.alasan : null, tagihCatatan: tagihanKirim?.catatan ?? null,
                         tagihNota: b?.nota ?? null, tagihCara: b?.cara ?? null, tagihFotoUrl: b?.fotoUrl ?? null, tagihGiroNomor: b?.giroNomor ?? null,
-                        tagihGiroJatuhTempo: b?.giroJatuhTempo ?? null };
+                        tagihGiroJatuhTempo: b?.giroJatuhTempo ?? null, tagihPembayaran: b?.pembayaran ?? null };
                 })() : {}),
             }));
             setStatusConfirmed(true);
@@ -591,6 +594,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                 {tanyaTagih && orderStatus && (tutupPilih
                     ? tutupBernota && <MessageStrip tone="info" title="Tagihan nota:">dicatat tidak tertagih karena toko tutup.</MessageStrip>
                     : <IsianTagihan t={isiTagih} wajib={wajibTagih} nota={daftarNota.length > 0 ? daftarNota : null} diForm={nota.status === "siap" ? nota.diForm : []}
+                        menunggu={nota.status === "siap" ? nota.menunggu : {}}
                         salesName={store.salesName} custName={store.custName}
                         ubah={(p) => { setGalat(""); setIsiTagih((x) => ({ ...x, ...p })); }} />)}
                 {galat && <MessageStrip tone="neg" title="Gagal menyimpan.">{galat}</MessageStrip>}

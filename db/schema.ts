@@ -1936,7 +1936,12 @@ export const aoControlDaily = pgTable("ao_control_daily", {
     tagihCatatan: text("tagih_catatan"),
     // Tagih per nota (owner 11 Des 2026; db/migrations/0047): nota yang dibayar [{ fakturId, nomor, nominal }] (Σ nominal = tagih_nominal), cara
     // bayar satu per kunjungan, foto bukti WAJIB untuk semua cara, giro + nomor BG + jatuh tempo. NULL semua = baris lama / tidak tertagih.
-    tagihNota: jsonb("tagih_nota").$type<{ fakturId: number; nomor: string; nominal: number }[]>(),
+    tagihNota: jsonb("tagih_nota").$type<{ fakturId: number; nomor: string; nominal: number; sisaAwal?: number;
+        rincian?: { komponen?: string; cara: "tunai" | "transfer" | "giro"; nominal: number; bank?: string }[] }[]>(),
+    // P0.4 (owner 21 Des 2026; db/migrations/0052): instrumen pembayaran satu kunjungan [{ id k1.., cara, nominal, bank, referensi, fotoUrl,
+    // giroNomor, giroJatuhTempo }] — dua transfer beda bank / dua giro boleh. NULL = baris sebelum P0.4 (instrumen dibangun dari rincian nota).
+    tagihPembayaran: jsonb("tagih_pembayaran").$type<{ id?: string; cara: "tunai" | "transfer" | "giro"; nominal: number; bank?: string;
+        referensi?: string | null; fotoUrl?: string | null; giroNomor?: string | null; giroJatuhTempo?: string | null }[]>(),
     tagihCara: text("tagih_cara").$type<"tunai" | "transfer" | "giro">(),
     tagihFotoUrl: text("tagih_foto_url"),
     tagihGiroNomor: text("tagih_giro_nomor"),

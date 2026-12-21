@@ -1,7 +1,8 @@
 import { ukurJks } from "@/lib/form-kontrol/pantau";
 import { divisiSalesSah } from "@/lib/form-kontrol/scope";
 /*
- * Tujuan: Nota belum lunas toko kunjungan (owner 16 Nov 2026) — GET ?salesCode=&custCode=&principle=[&sumber=sinkron] -> { ok, nota: NotaToko | null, diForm: fakturId[] }.
+ * Tujuan: Nota belum lunas toko kunjungan (owner 16 Nov 2026) — GET ?salesCode=&custCode=&principle=[&sumber=sinkron] -> { ok, nota: NotaToko | null, diForm: fakturId[],
+ *   menunggu: { [fakturId]: rupiah } } (P0.4: uang kunjungan lain yang sudah diterima tetapi belum diposting; dasar tagih = sisa − menunggu).
  *   Dibaca LANGSUNG dari Accurate (sisa sesudah pelunasan Incaso), cadangan cache bila Accurate tidak terbaca (sumber "sinkron").
  * Caller: app/(dashboard)/form-kontrol/visit/[custCode]/Nota.tsx (panel kunjungan + pertanyaan tagihan di langkah Status).
  * Dependensi: lib/rbac/resolve (form_kontrol.view), lib/form-kontrol (resolveScope, canAccessSales), lib/form-kontrol/nota-db, lib/beranda witaToday.
@@ -10,7 +11,7 @@ import { divisiSalesSah } from "@/lib/form-kontrol/scope";
 import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { resolveScope } from "@/lib/form-kontrol";
-import { bacaNotaToko, fakturDiForm } from "@/lib/form-kontrol/nota-db";
+import { bacaNotaToko, fakturDiForm, menungguPostingFaktur } from "@/lib/form-kontrol/nota-db";
 import { witaToday } from "@/lib/beranda";
 
 export async function GET(req: Request) {
@@ -32,7 +33,10 @@ async function proses(req: Request) {
         // tagih yang dikirim tetap dicocokkan server dengan nota terbaru (ao-control cocokNotaToko).
         const sinkron = q.get("sumber") === "sinkron";
         const [nota, diForm] = await Promise.all([bacaNotaToko(custCode, principle, witaToday(), { sinkron }), fakturDiForm(witaToday(), salesCode).catch(() => [])]);
-        return NextResponse.json({ ok: true, nota, diForm });
+        // P0.4 tiga saldo: kunjungan ini sendiri tidak mengurangi dirinya; gagal dibaca = tanpa angka menunggu (server tetap menjaga saat simpan).
+        const menunggu = nota ? await menungguPostingFaktur(new Map(nota.nota.map((n) => [n.id, n.sisa])), witaToday(),
+            { salesCode, custCode, principle, date: witaToday() }).catch(() => new Map<number, number>()) : new Map<number, number>();
+        return NextResponse.json({ ok: true, nota, diForm, menunggu: Object.fromEntries(menunggu) });
     } catch {
         return NextResponse.json({ ok: false, kode: "NOTA_TIDAK_TERBACA", error: "Nota belum lunas tidak terbaca dari Accurate maupun data sinkron." }, { status: 503 });
     }

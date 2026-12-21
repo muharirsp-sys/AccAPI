@@ -35,7 +35,7 @@ test("periksaTagihan: undefined = tidak diubah, null = kosong, tertagih per nota
     const FOTO = "/api/uploads/form-kontrol/0b5f3c1e-9a7d-4c2b-8e1f-123456789abc.jpg";
     const sah = { status: "tertagih", cara: "tunai", fotoUrl: FOTO, catatan: "  lunas dua ",
         nota: [{ fakturId: 11, nomor: "INV/1", nominal: "150000.456" }, { fakturId: "12", nomor: " INV/2 ", nominal: 50_000 }] };
-    assert.deepEqual(periksaTagihan(sah), { tagihan: { status: "tertagih", nominal: 200_000.46, cara: "tunai", fotoUrl: FOTO, giroNomor: null,
+    assert.deepEqual(periksaTagihan(sah), { tagihan: { status: "tertagih", nominal: 200_000.46, pembayaran: null, cara: "tunai", fotoUrl: FOTO, giroNomor: null,
         giroJatuhTempo: null, catatan: "lunas dua", nota: [{ fakturId: 11, nomor: "INV/1", nominal: 150_000.46 }, { fakturId: 12, nomor: "INV/2", nominal: 50_000 }] } });
     assert.ok("error" in periksaTagihan({ status: "tertagih", nominal: 150_000 }), "bentuk lama tanpa nota ditolak (layar lama)");
     assert.ok("error" in periksaTagihan({ ...sah, nota: [] }));
@@ -71,7 +71,7 @@ test("cocokNotaToko: nota harus milik toko dan ≤ sisa (+0,50); yang sudah ters
     const lama = [{ fakturId: 99, nomor: "INV/9", nominal: 5 }];
     assert.equal(cocokNotaToko(lama, toko, lama), null, "simpan ulang sesudah Incaso melunasi");
     assert.ok(cocokNotaToko([{ fakturId: 99, nomor: "INV/9", nominal: 6 }], toko, lama), "nominal diubah = diperiksa lagi");
-    assert.match(cocokNotaToko([{ fakturId: 11, nomor: "INV/1", nominal: 60_000 }], toko, [], new Map([[11, 50_000]])) ?? "", /kunjungan lain hari ini/,
+    assert.match(cocokNotaToko([{ fakturId: 11, nomor: "INV/1", nominal: 60_000 }], toko, [], new Map([[11, 50_000]])) ?? "", /sudah diterima 50\.000 di kunjungan lain dan belum diposting Incaso; yang masih bisa ditagih 50\.000/,
         "dua kunjungan sehari pada nota sama tidak boleh melebihi sisa");
     assert.equal(cocokNotaToko([{ fakturId: 11, nomor: "INV/1", nominal: 50_000 }], toko, [], new Map([[11, 50_000]])), null);
 });

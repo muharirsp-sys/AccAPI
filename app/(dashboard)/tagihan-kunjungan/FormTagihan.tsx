@@ -29,6 +29,8 @@ type NotaForm = {
     formId: number; fakturId: number; nomor: string; custCode: string; custName: string | null; principle: string; tanggalFaktur: string | null;
     jatuhTempo: string | null; nilai: number; sisa: number; sumber: "otomatis" | "tambahan"; ditambahOleh: string | null;
     dibuangPada: string | null; dibuangOleh: string | null; kembaliPada: string | null; kembaliOleh: string | null; hasil: Hasil; sisaSekarang: number | null;
+    /** P0.4: diterima kunjungan, menunggu posting Incaso (0 = tidak ada). */
+    menunggu?: number;
 };
 type Form = { formId: number; salesCode: string; salesName: string; dibuatPada: string; dibuatOleh: string; nota: NotaForm[] };
 /** Nota yang masih dipegang salesman dari form hari sebelumnya (GET `belumKembali`). */
@@ -163,7 +165,8 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
                             {n.ditambahOleh === "Area rute" ? " · Dekat rute, di luar JKS" : n.sumber === "tambahan" ? ` · ditambah ${n.ditambahOleh ?? ""}` : ""}</div></> },
                     { key: "sisa", header: "Sisa", align: "end", cell: (n) => <span className="fi-tnum">{rupiah(Number(n.sisa))}
                         {n.sisaSekarang === 0 ? <div><StatusBadge tone="info">Lunas di Accurate</StatusBadge></div>
-                            : n.sisaSekarang !== null && Math.abs(n.sisaSekarang - Number(n.sisa)) > 0.5 ? <div className="fi-small fi-subtle">sekarang {rupiah(n.sisaSekarang)}</div> : null}</span> },
+                            : n.sisaSekarang !== null && Math.abs(n.sisaSekarang - Number(n.sisa)) > 0.5 ? <div className="fi-small fi-subtle">sekarang {rupiah(n.sisaSekarang)}</div> : null}
+                        {n.menunggu ? <div className="fi-small">diterima {rupiah(n.menunggu)}, menunggu posting</div> : null}</span> },
                     { key: "hasil", header: "Hasil", cell: (n) => n.dibuangPada ? <StatusBadge tone={menunggu.has(n.fakturId) ? "warn" : "neu"} wrap>{labelBuang(n)}</StatusBadge>
                         : <LabelHasil h={n.hasil} hariIni={hariIni} /> },
                     { key: "kembali", header: "Nota kembali", secondary: true, cell: (n) => n.dibuangPada ? KOSONG : n.kembaliPada
