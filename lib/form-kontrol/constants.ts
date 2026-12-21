@@ -239,6 +239,90 @@ export function kodeJksUntuk(customerNo: string): string[] {
     return i > 0 && i < c.length - 1 ? [c, c.slice(0, i)] : [c];
 }
 
+/**
+ * Status identitas toko rute terhadap pelanggan Accurate (P0.2, owner 21 Des 2026). Dulu toko yang tidak cocok tampil KOSONG tanpa alasan
+ * (limit, nota, realisasi, riwayat), jadi Sales/SPV tidak bisa membedakan "belum bertransaksi" dari "belum terdaftar di divisi ini". Produksi
+ * 22 Des: 108 dari 1.623 penugasan; seluruh JKS aktif 2.417 baris.
+ * `calon` = pelanggan cache yang kodenya cocok dengan kode toko (kodeJksUntuk), dari SEMUA divisi; `aktif` = pelanggan dan divisinya tidak
+ * nonaktif. Aturan "cocok" SAMA dengan pelangganCabang (db.ts): tepat satu pelanggan aktif di divisi bernama principal; lebih dari satu = ganda.
+ */
+export type StatusPelanggan =
+    | { status: "cocok" }
+    | { status: "ganda" }
+    | { status: "nonaktif" }
+    | { status: "divisi_lain"; divisi: string[] }
+    | { status: "tidak_ada" };
+export type CalonPelanggan = { customerNo: string; divisi: string; aktif: boolean };
+
+export function statusPelanggan(calon: readonly CalonPelanggan[], principle: string): StatusPelanggan {
+    const p = principle.trim().toUpperCase();
+    const di = calon.filter((c) => c.divisi.trim().toUpperCase() === p);
+    // Dihitung per BARIS pelanggan, sama dengan pencari db.ts bacaPelangganCabang (customer.customerNo tidak unik di skema): dua baris
+    // bernomor sama = ganda, limit/nota/riwayat disembunyikan dan penandanya ikut berkata begitu.
+    const aktifDi = di.filter((c) => c.aktif).length;
+    if (aktifDi === 1) return { status: "cocok" };
+    if (aktifDi > 1) return { status: "ganda" };
+    if (di.length > 0) return { status: "nonaktif" };
+    const lain = [...new Set(calon.filter((c) => c.aktif).map((c) => c.divisi.trim().toUpperCase()))].sort();
+    return lain.length ? { status: "divisi_lain", divisi: lain } : { status: "tidak_ada" };
+}
+
+/** Label pendek (penanda kartu) + kalimat penjelasan status yang BUKAN cocok; dipakai layar Rute/Kunjungan dan laporan kesiapan. */
+export function keteranganPelanggan(s: StatusPelanggan, principle: string): { label: string; kalimat: string } | null {
+    const p = principle.trim().toUpperCase();
+    switch (s.status) {
+        case "cocok": return null;
+        case "ganda": return { label: "Kode ganda", kalimat: `Lebih dari satu pelanggan aktif ${p} cocok dengan kode toko ini, jadi limit, nota, dan riwayat disembunyikan. Laporkan ke Admin Master.` };
+        case "nonaktif": return { label: "Nonaktif di Accurate", kalimat: `Pelanggan ${p} untuk toko ini nonaktif di Accurate: limit, nota, riwayat, dan order tidak tersedia. Laporkan ke Admin JKS.` };
+        case "divisi_lain": return { label: "Belum di divisi ini", kalimat: `Toko ini belum terdaftar sebagai pelanggan ${p} (terdaftar di ${s.divisi.join(", ")}): limit, nota, riwayat, dan order ${p} tidak tersedia. Laporkan ke Admin JKS.` };
+        case "tidak_ada": return { label: "Tidak ada di Accurate", kalimat: "Kode toko ini tidak ditemukan sebagai pelanggan aktif di Accurate. Laporkan ke Admin JKS." };
+    }
+}
+
+/** Status pelanggan dari jawaban API (server lama / nilai tak dikenal = null, kartu seperti semula). */
+export function bacaStatusPelanggan(x: unknown): StatusPelanggan | null {
+    if (!x || typeof x !== "object") return null;
+    const { status, divisi } = x as { status?: unknown; divisi?: unknown };
+    if (status === "divisi_lain") return Array.isArray(divisi) && divisi.every((d) => typeof d === "string") ? { status, divisi } : null;
+    return status === "cocok" || status === "ganda" || status === "nonaktif" || status === "tidak_ada" ? { status } : null;
+}
+
+/**
+ * Status karyawan Accurate salesman (P0.2): rute & kunjungan tetap lolos lewat JKS (scope.ts divisiSalesSah), tetapi riwayat beli dan order
+ * ditolak 403 (lib/order-cabang cakupanCabang). Produksi 21 Des: 3 Sales nonaktif memegang 889 baris JKS. Bukan "aktif" = ditampilkan.
+ */
+export type StatusKaryawan = "aktif" | "nonaktif" | "bukan_salesman" | "tanpa_karyawan" | "tidak_terhubung";
+export const KALIMAT_KARYAWAN: Record<Exclude<StatusKaryawan, "aktif">, string> = {
+    nonaktif: "Karyawan Accurate salesman ini nonaktif: riwayat beli dan order tidak tersedia. Kunjungan tetap bisa dicatat. Hubungi SPV atau Admin User.",
+    bukan_salesman: "Karyawan Accurate ini tidak bertanda salesman: riwayat beli dan order tidak tersedia. Hubungi Admin User.",
+    tanpa_karyawan: "Kode salesman ini tidak ada di karyawan Accurate: riwayat beli dan order tidak tersedia. Hubungi Admin User.",
+    tidak_terhubung: "Profil salesman ini belum ditautkan ke karyawan Accurate: riwayat beli dan order tidak tersedia. Hubungi Admin User.",
+};
+
+/**
+ * P0.3 (owner 21 Des 2026): nota yang diklaim rute beberapa salesman TANPA salesman faktur di antaranya (atau salesman faktur tidak diketahui)
+ * tidak dibawa siapa pun sampai Incaso memilih. Dicatat di form SETIAP pengklaim sebagai baris dibuang berpenanda ini, jadi tidak tercetak dan
+ * tidak dihitung "dibawa"; Incaso memilih penerimanya dengan Pulihkan (ubahNotaForm, dijaga satu form aktif per tanggal). Dulu nota masuk ke
+ * semua form pengklaim (simulasi 22 Des: 25 nota, Rp 90,8 jt, 5 Sales).
+ */
+export const DIBUANG_REBUTAN = "Sistem: nota rebutan";
+
+type NotaFormRingkas = { fakturId: number; nomor: string; custName: string | null; sisa: number | string; dibuangPada: unknown; dibuangOleh: string | null };
+/** Nota rebutan yang BELUM dipilih Incaso (belum aktif di form mana pun tanggal itu) + form pengklaimnya, dari Form Tagihan yang sudah dimuat. */
+export function notaRebutanMenunggu<F extends { formId: number; salesCode: string; salesName: string; nota: readonly NotaFormRingkas[] }>(forms: readonly F[]) {
+    const aktif = new Set(forms.flatMap((f) => f.nota.filter((n) => !n.dibuangPada).map((n) => n.fakturId)));
+    const per = new Map<number, { fakturId: number; nomor: string; custName: string | null; sisa: number; pengklaim: { formId: number; salesCode: string; salesName: string }[] }>();
+    for (const f of forms) {
+        for (const n of f.nota) {
+            if (!n.dibuangPada || n.dibuangOleh !== DIBUANG_REBUTAN || aktif.has(n.fakturId)) continue;
+            const x = per.get(n.fakturId) ?? { fakturId: n.fakturId, nomor: n.nomor, custName: n.custName, sisa: Number(n.sisa), pengklaim: [] };
+            x.pengklaim.push({ formId: f.formId, salesCode: f.salesCode, salesName: f.salesName });
+            per.set(n.fakturId, x);
+        }
+    }
+    return [...per.values()].sort((a, b) => (a.custName ?? "").localeCompare(b.custName ?? "", "id") || a.nomor.localeCompare(b.nomor));
+}
+
 export const DAY_TO_HARI: Record<number, string> = {
     1: "Senin",
     2: "Selasa",

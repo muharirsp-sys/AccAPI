@@ -59,7 +59,8 @@ export async function POST(req: Request) {
             return galat(400, "INPUT_TIDAK_VALID", "Aksi form tagihan tidak dikenal.");
         }
         const n = await ubahNotaForm(aksi as AksiNotaForm, formId, fakturId, oleh);
-        return n === 0 ? galat(404, "NOTA_TIDAK_ADA", "Nota tidak ada di form ini.") : NextResponse.json({ ok: true });
+        return n === 0 ? galat(404, "NOTA_TIDAK_ADA", aksi === "pulihkan" ? "Nota tidak ada di form ini, atau sudah dibawa form salesman lain hari itu."
+            : "Nota tidak ada di form ini.") : NextResponse.json({ ok: true });
     } catch (e) {
         console.error("[form-tagihan] POST", e);
         return galat(500, "FORM_GAGAL", "Form tagihan gagal diubah.");

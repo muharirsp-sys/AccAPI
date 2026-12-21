@@ -11,7 +11,7 @@
 import { createContext, useCallback, useContext, useEffect } from "react";
 import { useLoad, type Load } from "@/components/fiori/interactive";
 import { StatusBadge } from "@/components/fiori/core";
-import { lokasiPerkiraan } from "@/lib/form-kontrol/constants";
+import { lokasiPerkiraan, type StatusPelanggan } from "@/lib/form-kontrol/constants";
 import type { StatusNoo } from "@/lib/form-kontrol/noo-aturan";
 import { KOSONG, waktuWita } from "@/lib/tampil";
 
@@ -107,6 +107,8 @@ export interface AoRow {
     orderRef?: string | null;
     /** Nota belum lunas toko dari data sinkron (owner 16 Nov 2026); null = tidak diketahui (tidak tampil). */
     nota?: { jumlah: number; sisa: number; umurMaks: number; lewatTempo: number } | null;
+    /** P0.2: identitas toko vs pelanggan Accurate divisi ini; null = NOO / server lama (tidak tampil). */
+    statusPelanggan?: StatusPelanggan | null;
 }
 
 export interface Reason {

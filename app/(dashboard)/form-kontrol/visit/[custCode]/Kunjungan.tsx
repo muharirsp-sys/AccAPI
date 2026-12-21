@@ -43,7 +43,7 @@ import {
 } from "@/components/fiori/core";
 import { FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
-import { MERCHANDISING_AKTIF, TOKO_TUTUP_CODE, labelAlasanTagih } from "@/lib/form-kontrol/constants";
+import { MERCHANDISING_AKTIF, TOKO_TUTUP_CODE, bacaStatusPelanggan, keteranganPelanggan, labelAlasanTagih, type StatusPelanggan } from "@/lib/form-kontrol/constants";
 import { tagihanTokoTutup, type CaraBayar, type Nota, type NotaDibayar, type Tagihan } from "@/lib/form-kontrol/nota";
 import { rupiah } from "@/lib/promo-ui";
 import type { GeoCoords } from "@/lib/form-kontrol/location";
@@ -137,7 +137,9 @@ type Data = { store: StoreInfo | null; ao: AoInfo | null; merch: MerchInfo | nul
     /** Limit kredit toko (owner 14 Nov 2026); null = tidak diketahui (tidak tampil). */
     limit: LimitToko | null;
     /** Owner 12 Des 2026: akun berizin check-in/out di luar lokasi toko (GET visit `lokasiBebas`; server lama = false). */
-    lokasiBebas: boolean };
+    lokasiBebas: boolean;
+    /** P0.2: identitas toko vs pelanggan Accurate divisi ini; null = cocok tak diketahui / NOO / server lama (strip tidak tampil). */
+    statusPelanggan: StatusPelanggan | null };
 
 /** `bukanRute` dari GET visit (FK-MSM3) → BukanRute tahap awal; bentuk lain = tidak ada penolakan. */
 function luarRuteAwal(v: unknown): BukanRute | null {
@@ -165,7 +167,7 @@ export default function Kunjungan(props: Props) {
             daftarLuring(kunciKunjungan({ salesCode, custCode, principle, date })).catch(() => [] as ItemLuring[])]);
         const tanpaSinyal = `${PESAN_SINYAL} Ini bukan toko kosong; coba lagi saat ada sinyal.`;
         // 404 = toko tidak ada di JKS salesman/principal ini → Kosong, bukan Galat.
-        if (v.status === 404) return { status: "siap", data: { store: null, ao: null, merch: null, reasons: [], bukanRute: null, sumberOrder: "accapi", itemSuper: null, saranGalat: null, titik: null, realisasi: null, limit: null, lokasiBebas: false } };
+        if (v.status === 404) return { status: "siap", data: { store: null, ao: null, merch: null, reasons: [], bukanRute: null, sumberOrder: "accapi", itemSuper: null, saranGalat: null, titik: null, realisasi: null, limit: null, lokasiBebas: false, statusPelanggan: null } };
         if (v.status === 400) return { status: "galat", error: "Kode salesman atau principal tidak terbawa. Buka kunjungan dari Rute hari ini." };
         if (v.status < 200 || v.status >= 300 || !v.data) return { status: "galat", error: v.status === 0 ? tanpaSinyal : sebabGagal(v.status) };
         if (r.status < 200 || r.status >= 300 || !r.data) return { status: "galat", error: `Daftar alasan tidak order gagal dimuat. ${r.status === 0 ? tanpaSinyal : sebabGagal(r.status)}` };
@@ -184,6 +186,7 @@ export default function Kunjungan(props: Props) {
                     ? v.data.realisasi as { total: number; faktur: number } : null,
                 limit: bacaLimit(v.data.limit),
                 lokasiBebas: v.data.lokasiBebas === true,
+                statusPelanggan: bacaStatusPelanggan(v.data.statusPelanggan),
             },
         };
     }, [salesCode, custCode, principle, date]);
@@ -251,6 +254,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const [checkoutPhoto, setCheckoutPhoto] = useState<string | null>(data.ao?.checkoutPhotoUrl ?? null);
     const [checkoutAt, setCheckoutAt] = useState<string | null>(data.ao?.checkoutAt ?? null);
     const noo = isKodeNoo(custCode);
+    const ketPelanggan = !noo && data.statusPelanggan ? keteranganPelanggan(data.statusPelanggan, principle) : null;
     const pilihanHasil: ("ordered" | "not_order")[] = noo ? ["not_order"] : ["ordered", "not_order"];
     // Status tersimpan tampil lagi (#5) — tetapi tetap WAJIB dikonfirmasi tiap kunjungan, walau toko sudah transaksi bulan ini:
     // status lama tidak membuat langkah terlewati; true hanya jika dikonfirmasi sesi ini / kunjungan sudah check-out.
@@ -793,6 +797,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                         {PESAN_WAJAH[wajah.status].isi}
                     </MessageStrip>
                 )}
+                {ketPelanggan && <MessageStrip tone="warn" title={`${ketPelanggan.label}.`}>{ketPelanggan.kalimat}</MessageStrip>}
                 {!noo && step < L.selesai && <PanelNota m={nota} onUlang={muatNota} />}
                 {isi}
             </div>

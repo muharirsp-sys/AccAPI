@@ -16,6 +16,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Load } from "@/components/fiori/interactive";
 import { LABEL_STATUS_NOO, type StatusNoo } from "@/lib/form-kontrol/noo-aturan";
+import { bacaStatusPelanggan } from "@/lib/form-kontrol/constants";
 import { hariIniWita, type AoRow } from "./shared";
 
 export const PESAN_SINYAL = "Ponsel tidak tersambung ke server (tanpa sinyal).";
@@ -146,6 +147,7 @@ export function keBarisRute(rows: unknown, principle: string): AoRow[] {
             const n = r.nota as Record<string, unknown>;
             return { jumlah: Number(n.jumlah), sisa: angkaAtauNull(n.sisa) ?? 0, umurMaks: angkaAtauNull(n.umurMaks) ?? 0, lewatTempo: angkaAtauNull(n.lewatTempo) ?? 0 };
         })() : null,
+        statusPelanggan: bacaStatusPelanggan(r.statusPelanggan),
     }));
 }
 

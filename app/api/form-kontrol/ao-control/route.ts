@@ -4,7 +4,8 @@ import { divisiSalesSah } from "@/lib/form-kontrol/scope";
 import { tolakOrderNoo } from "@/lib/form-kontrol/noo";
 import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
-import { getTodayRoute, upsertAoControl, getAoForDate, writeKontrolAudit, resolveScope, canAccessSales, getReasons, validateNoOrderReason, galatTanggalSalesman } from "@/lib/form-kontrol";
+import { getTodayRoute, upsertAoControl, getAoForDate, writeKontrolAudit, resolveScope, canAccessSales, getReasons, validateNoOrderReason, galatTanggalSalesman,
+    statusKaryawanSales } from "@/lib/form-kontrol";
 import { cocokNotaToko, periksaTagihan } from "@/lib/form-kontrol/nota";
 import { bacaNotaToko, pastikanFormTagihan, ringkasNotaRute, tagihanHariIni, tertagihLainHari } from "@/lib/form-kontrol/nota-db";
 import { UPLOAD_DIR } from "@/lib/form-kontrol/uploads";
@@ -55,8 +56,10 @@ async function proses(req: Request) {
 
         // Form Tagihan (owner 11 Des 2026): disusun otomatis saat pertama dibuka hari itu; gagal menyusun tidak menahan rute.
         const persiapan = dateStr === witaToday() ? pastikanFormTagihan(dateStr, { perlu: salesCode }).catch((e) => console.error("[form-tagihan] gagal menyusun", e)) : Promise.resolve();
-        const [rute, tagihan] = await Promise.all([getTodayRoute(salesCode, principle, dateStr),
-            persiapan.then(() => tagihanHariIni(salesCode, principle, dateStr)).catch(() => null)]);
+        const [rute, tagihan, karyawan] = await Promise.all([getTodayRoute(salesCode, principle, dateStr),
+            persiapan.then(() => tagihanHariIni(salesCode, principle, dateStr)).catch(() => null),
+            // P0.2: karyawan Accurate nonaktif/tak tertaut = riwayat beli & order ditolak (lib/order-cabang); rute tetap jalan, layar memberi tahu.
+            statusKaryawanSales([salesCode]).then((m) => m.get(salesCode) ?? null).catch(() => null)]);
         // Nota belum lunas per toko (owner 16 Nov 2026): ringkasan dari cache (satu kueri); kunjungan membaca Accurate langsung. null = tidak tampil.
         const nota = await ringkasNotaRute(rute.map((r) => r.custCode), principle, witaToday());
         const route = rute.map((r) => ({ ...r, nota: nota(r.custCode) }));
@@ -67,7 +70,7 @@ async function proses(req: Request) {
             else if (r.aoStatus === "not_order") summary.notOrder++;
             else if (r.aoStatus === "priority") summary.priority++;
         }
-        return NextResponse.json({ rows: route, summary, date: dateStr, tagihan });
+        return NextResponse.json({ rows: route, summary, date: dateStr, tagihan, karyawan });
     } catch {
         return NextResponse.json({ error: "Internal server error" }, { status: 500 });
     }
