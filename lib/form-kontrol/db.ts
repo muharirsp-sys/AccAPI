@@ -12,7 +12,8 @@ import type { Tagihan } from "./nota";
 import { benderaWajah } from "./wajah";
 import { cocokKodeRute, type GalatOrder } from "@/lib/order-cabang";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
-import { DAY_TO_HARI, NO_ORDER_REASONS, POLA_JKS, frekuensiBawaan, hariBaku, kodeJksUntuk, kunciHari, kunciNama, labelAlasanLuarRute, polaBerlaku } from "./constants";
+import { DAY_TO_HARI, NO_ORDER_REASONS, POLA_JKS, frekuensiBawaan, hariBaku, kodeJksUntuk, kunciHari, kunciNama, labelAlasanLuarRute, polaBerlaku,
+    statusPelanggan, type CalonPelanggan, type StatusKaryawan, type StatusPelanggan } from "./constants";
 import { isKodeNoo, type StatusNoo } from "./noo-aturan";
 import { periksaRadius, statusTitik, type HasilRadius, type StatusTitik, type TitikToko } from "./radius";
 import type { AoStatus, MingguPattern, TodayRouteRow } from "./types";
@@ -301,12 +302,14 @@ export async function getTodayRoute(salesCode: string, principle: string, dateSt
     // Toko DITOLAK tetap di rute (kunjungannya sudah terjadi); alasan tolak hanya dibawa bila status = ditolak. Kode NOO unik; saringan salesCode =
     // lapis kedua supaya NOO milik salesman lain (baris rute berkode tak lazim) tidak membocorkan status/alasan ke rute ini.
     const kodeNoo = custCodes.filter(isKodeNoo);
-    const [nooRows, titik, realisasi, limit] = await Promise.all([
+    const [nooRows, titik, realisasi, limit, identitas] = await Promise.all([
         kodeNoo.length === 0 ? [] : db.select({ kode: nooToko.kode, status: nooToko.status, alasanTolak: nooToko.alasanTolak })
             .from(nooToko).where(and(inArray(nooToko.kode, kodeNoo), eq(nooToko.salesCode, salesCode))),
         titikToko(custCodes),
         realisasiBulanToko(custCodes, principle, dateStr),
         limitToko(custCodes, principle),
+        // P0.2: kueri yang SAMA dengan limit/realisasi (digabung pelangganCabang dalam jendela 6 ms) — tanpa beban tambahan. Gagal = tidak tampil.
+        pelangganCabang(custCodes.filter((c) => !isKodeNoo(c)), principle).catch(() => null),
     ]);
     const nooMap = new Map(nooRows.map(r => [r.kode, r]));
 
@@ -341,8 +344,59 @@ export async function getTodayRoute(salesCode: string, principle: string, dateSt
             luarRute: j.luarRute === true,
             nooStatus: (noo?.status as StatusNoo | undefined) ?? null,
             nooAlasanTolak: noo?.status === "ditolak" ? noo.alasanTolak : null,
+            // P0.2: toko NOO memang belum di Accurate (status pengajuannya sudah tampil) -> null.
+            statusPelanggan: isKodeNoo(j.custCode) ? null : identitas?.status(j.custCode) ?? null,
         };
     });
+}
+
+/**
+ * Laporan kesiapan identitas rute satu tanggal (P0.2, Q1042; owner 21 Des 2026): setiap penugasan JKS terjadwal (ruteSemuaSalesman) dinilai
+ * status pelanggannya (pelangganCabang, aturan yang sama dengan Rute/Kunjungan) dan status karyawan salesman-nya. `salesCodes` null = semua
+ * (admin), selain itu cakupan peran (SPV timnya). Hanya membaca; toko NOO tidak dinilai (memang belum di Accurate).
+ */
+export async function kesiapanIdentitas(tanggal: string, salesCodes: readonly string[] | null) {
+    const boleh = salesCodes === null ? null : new Set(salesCodes);
+    const rute = (await ruteSemuaSalesman(tanggal)).filter((r) => boleh === null || boleh.has(r.salesCode));
+    const perPrincipal = new Map<string, string[]>();
+    for (const r of rute) if (!isKodeNoo(r.custCode)) perPrincipal.set(r.principle, [...(perPrincipal.get(r.principle) ?? []), r.custCode]);
+    const [cari, karyawan] = await Promise.all([
+        Promise.all([...perPrincipal].map(async ([p, kode]) => [p, await pelangganCabang(kode, p)] as const)).then((x) => new Map(x)),
+        statusKaryawanSales(rute.map((r) => r.salesCode)),
+    ]);
+    const baris = rute.map((r) => ({ salesCode: r.salesCode, principle: r.principle, custCode: r.custCode, custName: r.custName,
+        pelanggan: isKodeNoo(r.custCode) ? null : cari.get(r.principle)?.status(r.custCode) ?? null, karyawan: karyawan.get(r.salesCode) ?? null }));
+    const salahPelanggan = (b: (typeof baris)[number]) => b.pelanggan !== null && b.pelanggan.status !== "cocok";
+    const salahKaryawan = (b: (typeof baris)[number]) => b.karyawan !== null && b.karyawan !== "aktif";
+    const masalah = baris.filter((b) => salahPelanggan(b) || salahKaryawan(b));
+    const hitung = (s: StatusPelanggan["status"]) => baris.filter((b) => b.pelanggan?.status === s).length;
+    return {
+        tanggal,
+        ringkas: {
+            penugasan: baris.length, sales: new Set(baris.map((b) => b.salesCode)).size, cocok: hitung("cocok"), ganda: hitung("ganda"),
+            nonaktif: hitung("nonaktif"), divisiLain: hitung("divisi_lain"), tidakAda: hitung("tidak_ada"),
+            karyawanBermasalah: new Set(baris.filter(salahKaryawan).map((b) => b.salesCode)).size,
+            terdampak: masalah.length, salesTerdampak: new Set(masalah.map((b) => b.salesCode)).size,
+        },
+        masalah,
+    };
+}
+
+/**
+ * Status karyawan Accurate per kode salesman (P0.2), aturan sama dengan lib/order-cabang cakupanCabang: profil harus ditautkan
+ * (`accurate_linked`) ke karyawan bernomor itu yang bertanda salesman dan tidak nonaktif. Kode tanpa profil tidak ada di peta.
+ */
+export async function statusKaryawanSales(kode: readonly string[]): Promise<Map<string, StatusKaryawan>> {
+    const unik = [...new Set(kode.map((k) => k.trim()).filter(Boolean))];
+    if (unik.length === 0) return new Map();
+    const { rows } = await db.execute(sql`
+        SELECT sp.sales_code AS kode, bool_or(sp.accurate_linked) AS terhubung, count(e.id)::int AS karyawan,
+            bool_or(e.salesman IS TRUE AND e.suspended IS NOT TRUE) AS aktif, bool_or(e.suspended IS TRUE) AS nonaktif
+        FROM sales_profile sp LEFT JOIN accurate_employee e ON upper(trim(e.number)) = upper(trim(sp.sales_code))
+        WHERE sp.sales_code = ANY(${sql.param(unik)}::text[]) GROUP BY sp.sales_code`);
+    return new Map((rows as Array<{ kode: string; terhubung: boolean | null; karyawan: number; aktif: boolean | null; nonaktif: boolean | null }>)
+        .map((r): [string, StatusKaryawan] => [r.kode, !r.terhubung ? "tidak_terhubung" : r.karyawan === 0 ? "tanpa_karyawan"
+            : r.aktif ? "aktif" : r.nonaktif ? "nonaktif" : "bukan_salesman"]));
 }
 
 /**
@@ -436,7 +490,9 @@ async function limitToko(kode: string[], principle: string): Promise<(c: string)
  * Melempar bila kueri gagal (pemanggil memutuskan tampil/tidak).
  */
 // Batasi kerja bersamaan per divisi. Gabungkan permintaan yang berdekatan, tanpa menyimpan saldo setelah pembacaan.
-type Pencari = Awaited<ReturnType<typeof bacaPelangganCabang>>;
+type PelangganCabangRow = { id: number; customerNo: string; aktif: boolean | null; limit: number | null; piutang: number | null };
+/** Pencari kode -> pelanggan cabang (null = tidak dipakai), plus `status` identitas kode itu (P0.2; null = kode di luar permintaan pemanggil). */
+type Pencari = ((c: string) => PelangganCabangRow | null) & { status: (c: string) => StatusPelanggan | null };
 const kumpulan = new Map<string, { kode: Set<string>; hasil: Promise<Pencari> }>();
 export async function pelangganCabang(kode: string[], principle: string): Promise<Pencari> {
     const p = principle.trim().toUpperCase();
@@ -453,33 +509,39 @@ export async function pelangganCabang(kode: string[], principle: string): Promis
     }
     for (const c of sendiri) batch.kode.add(c);
     const cari = await batch.hasil;
-    return c => sendiri.has(c.trim().toUpperCase()) ? cari(c) : null;
+    const milik = (c: string) => sendiri.has(c.trim().toUpperCase());
+    return Object.assign((c: string) => milik(c) ? cari(c) : null, { status: (c: string) => milik(c) ? cari.status(c) : null });
 }
 
-async function bacaPelangganCabang(kode: string[], principle: string) {
+async function bacaPelangganCabang(kode: string[], principle: string): Promise<Pencari> {
     const rute = new Set(kode.map((c) => c.trim().toUpperCase()));
     const p = principle.trim().toUpperCase();
-    type Pel = { id: number; customerNo: string; aktif: boolean | null; limit: number | null; piutang: number | null };
-    const per = new Map<string, Pel>();
+    const per = new Map<string, PelangganCabangRow>();
+    // P0.2: kandidat dari SEMUA divisi, termasuk yang nonaktif, hanya untuk status identitas (constants.ts statusPelanggan). Pencari tetap memakai
+    // pelanggan AKTIF di divisi bernama principal itu dengan aturan ganda yang sama persis seperti sebelumnya.
+    const calon = new Map<string, CalonPelanggan[]>();
     if (rute.size > 0) {
         const no = sql`upper(btrim(${customer.customerNo}))`;
         const dasar = sql`regexp_replace(${no}, '-[^-]+$', '')`;
         const rows = await db.select({ id: customer.id, customerNo: customer.customerNo, aktif: customer.creditLimitEnabled,
-            limit: customer.creditLimitAmount, piutang: customer.balance }).from(customer)
+            limit: customer.creditLimitAmount, piutang: customer.balance, divisi: sql<string>`upper(btrim(${branch.name}))`,
+            sah: sql<boolean>`(${branch.suspended} is not true and ${customer.suspended} is not true)` }).from(customer)
             .innerJoin(branch, eq(branch.id, customer.branchId))
-            .where(and(eq(sql`upper(btrim(${branch.name}))`, p), sql`${branch.suspended} is not true`, sql`${customer.suspended} is not true`,
-                sql`(${no} = ANY(${sql.param([...rute])}::text[]) OR ${dasar} = ANY(${sql.param([...rute])}::text[]))`));
+            .where(sql`(${no} = ANY(${sql.param([...rute])}::text[]) OR ${dasar} = ANY(${sql.param([...rute])}::text[]))`);
         const ganda = new Set<string>();
         for (const r of rows) {
             const nomor = (r.customerNo ?? "").trim().toUpperCase();
             for (const k of kodeJksUntuk(nomor)) {
-                if (!rute.has(k) || ganda.has(k)) continue;
+                if (!rute.has(k)) continue;
+                calon.set(k, [...(calon.get(k) ?? []), { customerNo: nomor, divisi: r.divisi ?? "", aktif: r.sah === true }]);
+                if (r.divisi !== p || r.sah !== true || ganda.has(k)) continue;
                 if (per.has(k)) { ganda.add(k); per.delete(k); continue; }
-                per.set(k, { ...r, id: Number(r.id) });
+                per.set(k, { id: Number(r.id), customerNo: r.customerNo, aktif: r.aktif, limit: r.limit, piutang: r.piutang });
             }
         }
     }
-    return (c: string): Pel | null => per.get(c.trim().toUpperCase()) ?? null;
+    return Object.assign((c: string): PelangganCabangRow | null => per.get(c.trim().toUpperCase()) ?? null,
+        { status: (c: string): StatusPelanggan => statusPelanggan(calon.get(c.trim().toUpperCase()) ?? [], p) });
 }
 
 /**
@@ -1208,12 +1270,13 @@ export async function getVisitDetail(
     }
     if (!store) return null;
     // Dua tipe sales (owner 13 Nov 2026): `principal` = order diinput di sistem principal → langkah Status meminta nomor order principal.
-    const [[profil], titik, realisasi, limit, stok] = await Promise.all([
+    const [[profil], titik, realisasi, limit, stok, identitas] = await Promise.all([
         db.select({ sumberOrder: salesProfile.sumberOrder }).from(salesProfile).where(eq(salesProfile.salesCode, salesCode)).limit(1),
         titikToko([custCode]),
         realisasiBulanToko([custCode], principle, dateStr),
         limitToko([custCode], principle),
         bacaStokKunjungan({ salesCode, custCode, principle, date: dateStr }),
+        isKodeNoo(custCode) ? null : pelangganCabang([custCode], principle).catch(() => null),
     ]);
     return {
         store,
@@ -1228,6 +1291,8 @@ export async function getVisitDetail(
         limit: limit(custCode),
         /** Stok toko yang sudah dicatat di halaman order kunjungan ini (0043). */
         stok,
+        /** P0.2: status identitas toko terhadap pelanggan Accurate (constants.ts statusPelanggan); null = NOO / tidak terbaca (tidak tampil). */
+        statusPelanggan: identitas?.status(custCode) ?? null,
     };
 }
 

@@ -12,6 +12,7 @@
  * kode JKS lain (`digantikan`).
  * Hapus JKS (owner 14 Nov 2026, "agar bisa upload ulang JKS yang benar"): dialog pilih principal (atau semua) + jumlah baris dari
  * GET /api/form-kontrol/jks/hapus, opsi pertahankan baris tambahan salesman, ketik HAPUS; POST menonaktifkan baris (bukan DELETE).
+ * P0.2 (owner 21 Des 2026): bagian Kesiapan identitas rute (tabs/KesiapanIdentitas.tsx) di atas tabel JKS.
  */
 "use client";
 
@@ -24,6 +25,7 @@ import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { KOSONG, waktuWita } from "@/lib/tampil";
 import { cariSheetWebLl, nilaiUntukPeta, tebakPeta, type PetaJks } from "@/lib/form-kontrol/jks-webll";
 import { KATA_HAPUS_JKS } from "@/lib/form-kontrol/constants";
+import KesiapanIdentitas from "./KesiapanIdentitas";
 
 /**
  * Kolom templat + header yang dikenali server. ponytail: `alias` = salinan kunci HEADER_MAP di app/api/form-kontrol/jks/route.ts
@@ -310,6 +312,7 @@ export default function TabJks({ scope }: { scope: Scope }) {
                 </MessageStrip>
             )}
             {!semuaSales && <p className="fi-small fi-muted">Hanya JKS salesman dalam cakupan Anda.</p>}
+            <KesiapanIdentitas />
             <ResponsiveTable
                 title="JKS aktif"
                 count={total}

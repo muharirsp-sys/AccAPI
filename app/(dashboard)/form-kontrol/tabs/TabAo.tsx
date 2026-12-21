@@ -41,7 +41,7 @@ import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { KOSONG, waktuWita } from "@/lib/tampil";
 import { type Scope, type AoRow, LencanaJks, compareRoute, hariIniWita, rentangWita, penjelasanTanpaJks, principalAwal, useIzinFk, visitDurationMin } from "../shared";
-import { adaHasilKunjungan, mingguSiklus, statusBintang } from "@/lib/form-kontrol/constants";
+import { KALIMAT_KARYAWAN, adaHasilKunjungan, keteranganPelanggan, mingguSiklus, statusBintang, type StatusKaryawan } from "@/lib/form-kontrol/constants";
 import { sisaLimit } from "@/lib/form-kontrol/order-kunjungan";
 import { alamatRingkas, htmlRute, punyaTitik, teksRute, urlPeta } from "@/lib/form-kontrol/peta";
 import { bacaFk, ditolakBukanRute, keBarisRute, kirimFk, simpanRute, useHariBeku } from "../lapangan";
@@ -83,6 +83,14 @@ const TONE_NOO: Record<StatusNoo, Tone> = { menunggu_spv: "warn", disetujui: "in
 function badgeNoo(r: AoRow): ReactNode {
     return r.nooStatus ? <StatusBadge tone={TONE_NOO[r.nooStatus]}><span className="sr-only">Status pengajuan: </span>{LABEL_STATUS_NOO[r.nooStatus]}</StatusBadge> : null;
 }
+
+/** P0.2 (owner 21 Des 2026): toko di JKS yang belum cocok dengan pelanggan Accurate divisi ini; kalimatnya di baris keterangan kartu. */
+const ketPelanggan = (r: AoRow) => r.statusPelanggan ? keteranganPelanggan(r.statusPelanggan, r.principle) : null;
+function badgePelanggan(r: AoRow): ReactNode {
+    const k = ketPelanggan(r);
+    return k ? <StatusBadge tone="warn"><span className="sr-only">Identitas toko: </span>{k.label}</StatusBadge> : null;
+}
+const bacaKaryawan = (x: unknown): StatusKaryawan | null => x === "aktif" || (typeof x === "string" && x in KALIMAT_KARYAWAN) ? x as StatusKaryawan : null;
 
 /** Nama bulan tanggal rute ("November"); tanggal tak sah = "bulan ini". */
 const namaBulan = (ymd: string) => { const t = new Date(`${ymd}T00:00:00`); return Number.isNaN(t.getTime()) ? "bulan ini" : new Intl.DateTimeFormat("id-ID", { month: "long" }).format(t); };
@@ -199,6 +207,8 @@ export default function TabAo({ scope }: { scope: Scope }) {
     const [draf, setDraf] = useState<DrafBintang>(bacaDrafBintang);
     // Form Tagihan hari ini (owner 11 Des 2026): ringkasan dari jawaban rute yang sama; null = belum ada form / server lama.
     const [tagihan, setTagihan] = useState<TagihanHariIni | null>(null);
+    // P0.2: status karyawan Accurate salesman rute ini; null = tidak diketahui / server lama (strip tidak tampil).
+    const [karyawan, setKaryawan] = useState<StatusKaryawan | null>(null);
     const loader = useCallback(async (): Promise<Load<AoRow[]>> => {
         // Tanpa salesman/principal terpilih tidak ada permintaan: server menjawab baris AO lintas salesman (admin) atau kosong — bukan rute.
         if (!salesCode || !principle) return { status: "siap", data: [] };
@@ -206,6 +216,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
         p.set("salesCode", salesCode);
         const hasil = await bacaFk(`/api/form-kontrol/ao-control?${p}`, (d) => {
             setTagihan(d.tagihan && typeof d.tagihan === "object" ? d.tagihan as TagihanHariIni : null);
+            setKaryawan(bacaKaryawan(d.karyawan));
             return keBarisRute(d.rows, principle);
         });
         if (hasil.status === "siap" && tanggal === hariIniWita()) {
@@ -486,9 +497,10 @@ export default function TabAo({ scope }: { scope: Scope }) {
                                                     </span>
                                                 )}
                                                 {r.nooAlasanTolak && <span style={{ overflowWrap: "anywhere" }}>Alasan ditolak: {r.nooAlasanTolak}</span>}
+                                                {ketPelanggan(r) && <span style={{ overflowWrap: "anywhere" }}>{ketPelanggan(r)!.kalimat}</span>}
                                                 <LencanaJks r={r} />
                                             </span>}
-                                            badge={badgeNoo(r)} />
+                                            badge={badgeNoo(r) ?? badgePelanggan(r)} />
                                         {/* Baris bawah kartu (kolom isi): tidak memeras nama toko panjang di 390 px; tautan peta di luar ListItem (bukan tautan bersarang). */}
                                         <div className="flex flex-wrap gap-2" style={{ gridColumn: 2, justifySelf: "start" }}>
                                             <a className="fi-btn fi-btn--tertiary" href={urlPeta(r)} target="_blank" rel="noopener noreferrer">
@@ -586,6 +598,9 @@ export default function TabAo({ scope }: { scope: Scope }) {
                     Rute terjadwal kosong sampai Admin Sales mengimpor JKS Anda. Anda tetap bisa menambah kunjungan luar rute (principal {principalCabang},
                     cabang Accurate Anda); di Laporan Kunjungan toko itu bisa Anda masukkan ke JKS.
                 </MessageStrip>
+            )}
+            {karyawan && karyawan !== "aktif" && (
+                <MessageStrip tone="warn" title="Karyawan Accurate perlu diperbaiki.">{KALIMAT_KARYAWAN[karyawan]}</MessageStrip>
             )}
             {sukses && <MessageStrip tone="pos" title="Terkirim.">{sukses}</MessageStrip>}
             {antreanLuring.length > 0 && (() => {

@@ -24,6 +24,7 @@ import { accurateHeaders } from "@/lib/sync";
 import { muatPetaOrang } from "@/lib/kasir/hari";
 import { orangDariKode } from "@/lib/kasir/rekonsiliasi";
 import { pelangganCabang, ruteSemuaSalesman } from "./db";
+import { DIBUANG_REBUTAN } from "./constants";
 import { metodeNota, cocokSetoran, hasilNotaForm, notaDariBaris, ringkasNota, type BayarNota, type HasilNotaForm, type KunjunganTagih, type Nota, type NotaToko,
     type PerCara, type RingkasanNota } from "./nota";
 
@@ -202,6 +203,13 @@ async function notaRute(rute: readonly BarisRute[], tanggal: string): Promise<Ma
     return isi;
 }
 
+/** Faktur -> kode sales yang rutenya memuat nota itu (hasil notaRute). */
+const pengklaimNota = (isi: ReadonlyMap<string, ReadonlyMap<number, IsiNota>>) => {
+    const per = new Map<number, Set<string>>();
+    for (const [sales, nota] of isi) for (const id of nota.keys()) per.set(id, new Set([...(per.get(id) ?? []), sales]));
+    return per;
+};
+
 /** Area JKS berisi kelurahan, area pelanggan berisi kode. Jangan samakan teks keduanya.
  * Hanya koordinat fix. Tidak mengubah JKS, master, atau faktur. */
 async function notaDekatRute(rute: readonly BarisRute[], tanggal: string) {
@@ -244,25 +252,39 @@ async function notaDekatRute(rute: readonly BarisRute[], tanggal: string) {
 
 /**
  * Satu nota fisik hanya dibawa satu form. Nota yang sudah aktif di form lain pada tanggal itu dilewati. Toko yang ada di JKS dua salesman
- * sedivisi (produksi 19 Des 2026: 29 toko pada rute Senin 21 Des, 1.032 di semua hari): notanya masuk form salesman FAKTUR itu. Bila
- * salesman fakturnya bukan salah satu dari mereka, nota tetap masuk semua form yang mengklaimnya (perilaku lama) supaya tidak hilang dari
- * form; Incaso membuang yang tidak dibawa. `salesForm` = formId -> kode sales (kosong = satu form, tidak ada rebutan).
+ * sedivisi (produksi 19 Des 2026: 29 toko pada rute Senin 21 Des, 1.032 di semua hari): notanya masuk form salesman FAKTUR itu.
+ * P0.3 (owner 21 Des 2026): bila salesman fakturnya bukan salah satu pengklaim, atau tidak diketahui, nota TIDAK dibawa siapa pun — dicatat
+ * di form setiap pengklaim sebagai dibuang berpenanda DIBUANG_REBUTAN sampai Incaso memilih (Pulihkan). Dulu nota masuk ke semua form
+ * pengklaim (simulasi 22 Des: 25 nota, Rp 90,8 jt, 5 Sales). `salesForm` = formId -> kode sales. `pengklaim` = faktur -> SEMUA kode sales
+ * yang rutenya memuat nota itu pada tanggal ini (lengkapiFormTagihan mengisi satu form, jadi pengklaim lain tidak ada di `daftar`).
  */
-async function unikForm(tx: Pick<typeof db, "select" | "execute">, tanggal: string, daftar: IsiNota[], salesForm: ReadonlyMap<number, string> = new Map()) {
+async function unikForm(tx: Pick<typeof db, "select" | "execute">, tanggal: string, daftar: IsiNota[], salesForm: ReadonlyMap<number, string> = new Map(),
+    pengklaim?: ReadonlyMap<number, ReadonlySet<string>>): Promise<IsiNota[]> {
     const aktif = new Set((await tx.select({ id: formTagihanNota.fakturId }).from(formTagihanNota)
         .innerJoin(formTagihan, eq(formTagihan.id, formTagihanNota.formId))
         .where(and(eq(formTagihan.tanggal, tanggal), isNull(formTagihanNota.dibuangPada)))).map((x) => x.id));
     const calon = daftar.filter((x) => !aktif.has(x.fakturId));
-    const klaim = new Map<number, number>();
-    for (const x of calon) klaim.set(x.fakturId, 1 + (klaim.get(x.fakturId) ?? 0));
-    const rebutan = [...klaim].filter(([, n]) => n > 1).map(([id]) => id);
+    const kode = (x: IsiNota) => (salesForm.get(x.formId ?? 0) ?? "").trim().toUpperCase();
+    const klaim = new Map<number, Set<string>>();
+    for (const x of calon) klaim.set(x.fakturId, new Set([...(klaim.get(x.fakturId) ?? []), kode(x)]));
+    for (const [id, semua] of pengklaim ?? []) {
+        if (klaim.has(id)) klaim.set(id, new Set([...klaim.get(id)!, ...[...semua].map((k) => k.trim().toUpperCase())]));
+    }
+    const rebutan = [...klaim].filter(([, k]) => k.size > 1).map(([id]) => id);
     if (rebutan.length === 0) return calon;
     const { rows } = await tx.execute(sql`SELECT i.id, upper(trim(e.number)) AS sales FROM sales_invoice i
         JOIN accurate_employee e ON e.id = i.salesman_id WHERE i.id = ANY(${sql.param(rebutan)}::bigint[])`);
     const pemilik = new Map(rows.map((r) => [Number(r.id), String(r.sales)]));
-    const milikPemilik = (x: IsiNota) => pemilik.get(x.fakturId) === (salesForm.get(x.formId) ?? "").trim().toUpperCase();
-    const adaPemilik = new Set(calon.filter(milikPemilik).map((x) => x.fakturId));
-    return calon.filter((x) => !adaPemilik.has(x.fakturId) || milikPemilik(x));
+    const diRebut = new Set(rebutan);
+    const kini = new Date();
+    return calon.flatMap((x): IsiNota[] => {
+        if (!diRebut.has(x.fakturId)) return [x];
+        const p = pemilik.get(x.fakturId);
+        if (p && p === kode(x)) return [x];
+        // Salesman faktur ikut mengklaim (form ini atau form lain): hanya form pemiliknya yang membawa, form lain tanpa baris.
+        if (p && klaim.get(x.fakturId)?.has(p)) return [];
+        return [{ ...x, dibuangPada: kini, dibuangOleh: DIBUANG_REBUTAN }];
+    });
 }
 
 /** Sisip nota form per 500 baris (17 kolom × 500 jauh di bawah batas 65.535 parameter Postgres); nota yang sudah ada dilewati. */
@@ -273,6 +295,24 @@ async function sisipNota(tx: Pick<typeof db, "insert">, formId: number, rows: It
         n += (await tx.insert(formTagihanNota).values(semua.slice(i, i + 500)).onConflictDoNothing().returning({ id: formTagihanNota.fakturId })).length;
     }
     return n;
+}
+
+/**
+ * P0.3: nota rebutan yang ditahan unikForm dicatat (dibuang, berpenanda) di form SETIAP pengklaim yang sudah ada tanggal itu — juga form yang
+ * disusun lebih dulu atau yang tidak sedang dilengkapi — supaya pilihan Incaso lengkap. Baris tiap form diambil dari rute salesman itu sendiri
+ * (`isi`, kode toko JKS-nya). Baris yang sudah ada (mis. dibuang Incaso) tidak diubah. Nota yang aktif di form mana pun tidak pernah ditahan.
+ */
+async function catatRebutan(tx: Pick<typeof db, "select" | "insert">, tanggal: string, hasil: readonly IsiNota[],
+    isi: ReadonlyMap<string, ReadonlyMap<number, IsiNota>>): Promise<void> {
+    const ditahan = [...new Set(hasil.filter((x) => x.dibuangOleh === DIBUANG_REBUTAN).map((x) => x.fakturId))];
+    if (ditahan.length === 0) return;
+    const forms = await tx.select({ id: formTagihan.id, salesCode: formTagihan.salesCode }).from(formTagihan).where(eq(formTagihan.tanggal, tanggal));
+    const kini = new Date();
+    const rows = forms.flatMap((f) => ditahan.flatMap((id) => {
+        const n = isi.get(f.salesCode)?.get(id);
+        return n ? [{ ...n, formId: f.id, dibuangPada: kini, dibuangOleh: DIBUANG_REBUTAN }] : [];
+    }));
+    for (let i = 0; i < rows.length; i += 500) await tx.insert(formTagihanNota).values(rows.slice(i, i + 500)).onConflictDoNothing();
 }
 
 /**
@@ -308,26 +348,29 @@ async function susunForm(tanggal: string, oleh?: string): Promise<number> {
         .where(and(eq(formTagihan.tanggal, tanggal), inArray(formTagihan.salesCode, sales)))).map((r) => r.s));
     const baru = rute.filter((r) => !ada.has(r.salesCode));
     if (baru.length === 0) return 0;
-    const isi = await notaRute(baru, tanggal);
+    // P0.3: klaim dari SEMUA rute tanggal itu, juga salesman yang form-nya sudah ada, supaya rebutan dengan mereka ikut terlihat.
+    const isi = await notaRute(rute, tanggal);
     return db.transaction(async tx => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"form-tagihan:"+tanggal}))`);
         const headers = [...new Set(baru.map(r => r.salesCode))].sort().map(salesCode => ({ tanggal, salesCode, dibuatOleh: oleh ?? "sistem" }));
         const forms = await tx.insert(formTagihan).values(headers).onConflictDoNothing()
             .returning({ id: formTagihan.id, salesCode: formTagihan.salesCode });
         const semua = await unikForm(tx, tanggal, forms.flatMap(h => [...(isi.get(h.salesCode)?.values() ?? [])].map(n => ({ ...n, formId: h.id }))),
-            new Map(forms.map(h => [h.id, h.salesCode])));
+            new Map(forms.map(h => [h.id, h.salesCode])), pengklaimNota(isi));
         // Satu parameter JSON per kelompok. Menghindari pembuatan ribuan placeholder di event loop saat jam masuk.
         for (let i = 0; i < semua.length; i += 1000) {
             await tx.execute(sql`INSERT INTO form_tagihan_nota
                 (form_id, faktur_id, nomor, cust_code, cust_name, principle, customer_no,
-                    tanggal_faktur, jatuh_tempo, nilai, sisa, sumber, ditambah_oleh)
+                    tanggal_faktur, jatuh_tempo, nilai, sisa, sumber, ditambah_oleh, dibuang_pada, dibuang_oleh)
                 SELECT "formId", "fakturId", nomor, "custCode", "custName", principle, "customerNo",
-                    "tanggalFaktur", "jatuhTempo", nilai, sisa, sumber, "ditambahOleh"
+                    "tanggalFaktur", "jatuhTempo", nilai, sisa, sumber, "ditambahOleh", "dibuangPada", "dibuangOleh"
                 FROM jsonb_to_recordset(${JSON.stringify(semua.slice(i, i + 1000))}::jsonb)
                     AS n("formId" bigint, "fakturId" bigint, nomor text, "custCode" text, "custName" text, principle text,
-                        "customerNo" text, "tanggalFaktur" date, "jatuhTempo" date, nilai numeric, sisa numeric, sumber text, "ditambahOleh" text)
+                        "customerNo" text, "tanggalFaktur" date, "jatuhTempo" date, nilai numeric, sisa numeric, sumber text, "ditambahOleh" text,
+                        "dibuangPada" timestamptz, "dibuangOleh" text)
                 ON CONFLICT (form_id, faktur_id) DO NOTHING`);
         }
+        await catatRebutan(tx, tanggal, semua, isi);
         return forms.length;
     });
 }
@@ -339,11 +382,15 @@ async function susunForm(tanggal: string, oleh?: string): Promise<number> {
 export async function lengkapiFormTagihan(formId: number, tanggal: string): Promise<number | null> {
     const [f] = await db.select({ salesCode: formTagihan.salesCode }).from(formTagihan).where(and(eq(formTagihan.id, formId), eq(formTagihan.tanggal, tanggal)));
     if (!f) return null;
-    const rute = (await ruteSemuaSalesman(tanggal)).filter((r) => r.salesCode === f.salesCode);
-    const kandidat = [...((await notaRute(rute, tanggal)).get(f.salesCode)?.values() ?? [])];
+    // P0.3: klaim dari SEMUA rute tanggal itu supaya rebutan dengan salesman lain terlihat (tombol Lengkapi Incaso, bukan setiap buka layar).
+    const isi = await notaRute(await ruteSemuaSalesman(tanggal), tanggal);
+    const kandidat = [...(isi.get(f.salesCode)?.values() ?? [])];
     return db.transaction(async tx => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"form-tagihan:"+tanggal}))`);
-        return sisipNota(tx, formId, await unikForm(tx,tanggal,kandidat));
+        const hasil = await unikForm(tx, tanggal, kandidat, new Map([[0, f.salesCode]]), pengklaimNota(isi));
+        // Baris rebutan tersimpan (dibuang) di form ini DAN form pengklaim lain supaya terlihat di Incaso; yang dihitung = nota baru yang dibawa.
+        await catatRebutan(tx, tanggal, hasil, isi);
+        return sisipNota(tx, formId, hasil.filter((x) => !x.dibuangPada));
     });
 }
 
