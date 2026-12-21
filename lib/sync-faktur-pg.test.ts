@@ -1,0 +1,160 @@
+/* P0.1 (owner 21 Des 2026) — sync faktur di Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi): SKEMA SEKALI-PAKAI (sales_invoice,
+ * sync_state disalin `LIKE public.*` + kolom 0036 sales_invoice + 0051, DROP di akhir). Accurate dipalsukan lewat globalThis.fetch; titik masuk ASLI
+ * lib/sync.ts syncModule. Dibuktikan: list.do yang sama tidak menulis ulang baris (xmin tetap) dan synced_at tidak maju — termasuk faktur
+ * yang raw_data-nya dari detail.do (dulu SELALU dianggap berubah: 303 rb baris/putaran di produksi); sisa/umur berubah = ditulis + rincian
+ * dipertahankan; putaran kedua modul yang sama dilewati tanpa menyentuh sync_state; halaman gagal tercatat di log dan sync_state.
+ * Data contoh generik. Tanpa env dilewati. */
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { Pool } from "pg";
+
+const PG_URL = process.env.AM040_DATABASE_URL ?? "";
+const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
+const skema = `uji_sf_${randomUUID().slice(0, 8)}`;
+const CREDS = { databaseId: "db-uji-sf", sessionHost: "http://accurate.uji", sessionId: "s", apiKey: "k" };
+const KUNCI = "sync-modul:sales_invoice";
+const tanpaJeda = async () => {};
+let admin: Pool;
+let pool: Pool;
+let sync: typeof import("./sync.ts");
+let dbMod: typeof import("./db.ts");
+const fetchAsli = globalThis.fetch;
+
+const baris = (id: number, sisa: number, age: number) => ({ id, number: `INV/2612/UJ${id}`, transDate: "01/12/2026",
+    customer: { customerNo: "C-UJI001-AA", name: "TOKO UJI" }, totalAmount: 100_000, primeOwing: sisa, statusName: sisa > 0 ? "Belum Lunas" : "Lunas",
+    dueDate: "31/12/2026", age, lastUpdate: "05/12/2026 10:00:00", primeReceipt: 100_000 - sisa });
+
+/** Accurate palsu: halaman list.do berurutan; `gagal` = halaman yang selalu HTTP 503. Mengembalikan daftar halaman yang diminta. */
+function palsukan(halaman: Array<Array<Record<string, unknown>>>, gagal?: number) {
+    const diminta: number[] = [];
+    globalThis.fetch = (async (url: string | URL) => {
+        const page = Number(new URL(String(url)).searchParams.get("sp.page"));
+        diminta.push(page);
+        if (page === gagal) return new Response("{}", { status: 503 });
+        return new Response(JSON.stringify({ s: true, d: halaman[page - 1] ?? [], sp: { page, pageCount: halaman.length, rowCount: 0 } }),
+            { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    return diminta;
+}
+const jalan = () => sync.syncModule("sales_invoice", CREDS, tanpaJeda);
+const jejak = async (id: number) => (await pool.query(`SELECT xmin::text AS xmin, synced_at, outstanding::float AS sisa, age, jumlah_item,
+    (raw_data #>> '{}') LIKE '%detailItem%' AS rinci FROM sales_invoice WHERE id = $1`, [id])).rows[0];
+const status = async () => (await pool.query(`SELECT status, last_page FROM sync_state WHERE module = 'sales_invoice'`)).rows[0];
+
+before(async () => {
+    if (!PG_URL) return;
+    admin = new Pool({ connectionString: PG_URL, max: 2 });
+    await admin.query(`CREATE SCHEMA ${skema}`);
+    for (const t of ["sales_invoice", "sync_state"]) {
+        await admin.query(`CREATE TABLE ${skema}."${t}" (LIKE public."${t}" INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES)`);
+    }
+    const u = new URL(PG_URL);
+    u.searchParams.set("options", `-c search_path=${skema}`);
+    pool = new Pool({ connectionString: u.toString(), max: 2 });
+    // Kolom ringkas yang ditulis upsert faktur: 0036 (salesman_id/qty_total/jumlah_item/dpp) + 0051 (cabang_faktur). 0036 juga mengubah
+    // sales_profile, jadi hanya bagian sales_invoice-nya yang dipakai di sini (idempoten bila public sudah punya).
+    await pool.query(`ALTER TABLE sales_invoice ADD COLUMN IF NOT EXISTS salesman_id bigint, ADD COLUMN IF NOT EXISTS qty_total numeric,
+        ADD COLUMN IF NOT EXISTS jumlah_item integer, ADD COLUMN IF NOT EXISTS dpp numeric`);
+    await pool.query(await readFile(new URL("../db/migrations/0051_cabang_faktur.sql", import.meta.url), "utf8"));
+    process.env.DATABASE_URL = u.toString();
+    dbMod = await import("./db.ts");
+    sync = await import("./sync.ts");
+});
+
+after(async () => {
+    if (!PG_URL) return;
+    globalThis.fetch = fetchAsli;
+    await pool?.end();
+    await dbMod?.pool.end();
+    await admin.query(`DROP SCHEMA IF EXISTS ${skema} CASCADE`);
+    await admin.end();
+});
+
+test("list.do yang sama tidak menulis ulang; faktur ber-rincian tetap utuh dan synced_at tidak maju", { skip: pgSkip }, async () => {
+    palsukan([[baris(1, 40_000, 20), baris(2, 0, 3)]]);
+    assert.equal((await jalan()).success, true);
+    // Webhook (detail.do) menyimpan rincian faktur 2 — tiruan langsung: raw_data string JSON + jumlah_item seperti ringkasFaktur.
+    await pool.query(`UPDATE sales_invoice SET raw_data = to_jsonb($1::text), jumlah_item = 1 WHERE id = 2`,
+        [JSON.stringify({ ...baris(2, 0, 3), detailItem: [{ id: 21, item: { no: "B1" }, quantity: 1 }] })]);
+    const a1 = await jejak(1), a2 = await jejak(2);
+
+    palsukan([[baris(1, 40_000, 20), baris(2, 0, 3)]]);
+    assert.equal((await jalan()).success, true);
+    const b1 = await jejak(1), b2 = await jejak(2);
+    assert.equal(b1.xmin, a1.xmin, "faktur list-only yang sama tidak ditulis ulang");
+    assert.equal(b2.xmin, a2.xmin, "faktur ber-rincian yang sama tidak ditulis ulang (dulu raw list.do != raw detail.do -> selalu ditulis)");
+    assert.deepEqual(b2.synced_at, a2.synced_at);
+    assert.equal(b2.rinci, true);
+    assert.deepEqual(await status(), { status: "idle", last_page: 1 });
+});
+
+test("sisa atau umur berubah: baris ditulis, synced_at maju, rincian dipertahankan", { skip: pgSkip }, async () => {
+    const a1 = await jejak(1), a2 = await jejak(2);
+    palsukan([[baris(1, 40_000, 21), { ...baris(2, 0, 3), totalAmount: 90_000 }]]);
+    assert.equal((await jalan()).success, true);
+    const b1 = await jejak(1), b2 = await jejak(2);
+    assert.notEqual(b1.xmin, a1.xmin);
+    assert.ok(b1.synced_at > a1.synced_at, "umur faktur belum lunas bertambah = berubah (feed Web Sales membawa age)");
+    assert.equal(b1.age, 21);
+    assert.ok(b2.synced_at > a2.synced_at, "total berubah");
+    assert.equal(b2.rinci, true, "jawaban tanpa rincian tidak menghapus rincian");
+    assert.equal(b2.jumlah_item, 1);
+});
+
+test("faktur lama ber-rincian dengan kolom ringkas kosong tetap diisi walau jawabannya sama", { skip: pgSkip }, async () => {
+    // ±55 rb faktur produksi: raw_data sudah memuat detailItem dari webhook lama, tetapi jumlah_item/qty_total/salesman NULL.
+    const rinci = { ...baris(4, 0, 2), masterSalesmanId: 77, branchName: "CABANG UJI",
+        detailItem: [{ id: 41, item: { no: "B4" }, quantity: 2, unitRatio: 1, dppAmount: 50_000 }] };
+    palsukan([[baris(4, 0, 2)]]);
+    await jalan();
+    await pool.query(`UPDATE sales_invoice SET raw_data = to_jsonb($1::text), jumlah_item = NULL WHERE id = 4`, [JSON.stringify(rinci)]);
+    palsukan([[rinci]]); // jawaban ber-rincian yang isinya PERSIS sama dengan raw_data tersimpan
+    await jalan();
+    const r = (await pool.query(`SELECT jumlah_item, salesman_id::int AS s, cabang_faktur FROM sales_invoice WHERE id = 4`)).rows[0];
+    assert.deepEqual(r, { jumlah_item: 1, s: 77, cabang_faktur: "CABANG UJI" });
+});
+
+test("putaran kedua modul yang sama dilewati tanpa menyentuh sync_state", { skip: pgSkip }, async () => {
+    const pemegang = await admin.connect();
+    try {
+        await pemegang.query(`SELECT pg_advisory_lock(hashtextextended($1, 0))`, [KUNCI]);
+        await pool.query(`UPDATE sync_state SET status = 'syncing', last_page = 7 WHERE module = 'sales_invoice'`);
+        const diminta = palsukan([[baris(1, 1, 22)]]);
+        const r = await jalan() as { success: boolean; dilewati?: boolean };
+        assert.equal(r.success, true);
+        assert.equal(r.dilewati, true);
+        assert.deepEqual(diminta, [], "Accurate tidak dipanggil");
+        assert.deepEqual(await status(), { status: "syncing", last_page: 7 }, "status/halaman milik putaran pemegang kunci tetap");
+    } finally {
+        await pemegang.query(`SELECT pg_advisory_unlock(hashtextextended($1, 0))`, [KUNCI]);
+        pemegang.release();
+        await pool.query(`UPDATE sync_state SET status = 'idle', last_page = 1 WHERE module = 'sales_invoice'`);
+    }
+});
+
+test("halaman gagal: tercatat di log dan sync_state, putaran berikut melanjutkan dari situ", { skip: pgSkip }, async () => {
+    const log: string[] = [];
+    const errAsli = console.error, warnAsli = console.warn, logAsli = console.log;
+    console.error = (...a: unknown[]) => { log.push(a.join(" ")); };
+    console.warn = () => {};
+    console.log = (...a: unknown[]) => { log.push(a.join(" ")); };
+    try {
+        palsukan([[baris(1, 40_000, 22)], [baris(2, 0, 3)], [baris(3, 5_000, 1)]], 2);
+        const r = await jalan() as { success: boolean; page?: number; message: string };
+        assert.equal(r.success, false);
+        assert.equal(r.page, 2);
+        assert.match(r.message, /halaman 2 gagal 4x berturut-turut \(terakhir: HTTP 503\)/);
+        assert.deepEqual(await status(), { status: "error", last_page: 2 });
+        assert.ok(log.some((l) => /\[sync\] sales_invoice GAGAL di halaman 2 \(mulai 1, 1 baris tersimpan/.test(l)), log.join("\n"));
+
+        const diminta = palsukan([[baris(1, 40_000, 22)], [baris(2, 0, 3)], [baris(3, 5_000, 1)]]);
+        assert.equal((await jalan()).success, true);
+        assert.deepEqual(diminta, [2, 3], "lanjut dari halaman yang gagal");
+        assert.ok(log.some((l) => /\[sync\] sales_invoice selesai: halaman 2-3, 2 baris, .*lanjutan putaran sebelumnya/.test(l)), log.join("\n"));
+        assert.deepEqual(await status(), { status: "idle", last_page: 1 });
+    } finally {
+        console.error = errAsli; console.warn = warnAsli; console.log = logAsli;
+    }
+});

@@ -2,11 +2,12 @@
  * Tujuan: Sync terjadwal data Accurate -> cache SQLite lokal (item, customer, sales_invoice, sales_return).
  * Caller: app/api/cron/sync-accurate/route.ts (dipicu scheduler eksternal, bukan request user).
  * Dependensi: Drizzle, sync_state, program-realization-store untuk jejak benefit faktur aktual.
- * Main Functions: syncModule, upsertSalesInvoiceById. Side Effects: HTTP baca, cache dan verifikasi realisasi.
+ * Main Functions: syncModule (kunci per modul, coba ulang per halaman, log galat), upsertSalesInvoiceById, idBelumLunasAccurate +
+ *   calonHantuSisa (penambal hantu webhook-backfill ?hantu=sisa). Side Effects: HTTP baca, cache dan verifikasi realisasi.
  * Catatan Audit F3: dulu onConflictDoNothing (data lama tak pernah ter-update) — kini upsert penuh.
  * ponytail: full resync tiap run (throttled 150ms/halaman); delta sync via lastUpdate kalau volume mulai berat.
  */
-import { db } from "./db";
+import { db, pool } from "./db";
 import { syncState, branch, accurateAutoNumber, accurateUnit, accurateEmployee, item, customer, salesInvoiceCache, salesReturnCache, salesInvoiceLineChange } from "../db/schema";
 import { parseAccurateDateTime } from "./accurate-invoice";
 import { matchBranchAutoNumbers } from "./branch-auto-number";
@@ -20,7 +21,7 @@ import { BACKFILL, deletedInvoiceLines, diffInvoiceLines, type ChangeContext, ty
 import { amatiHalamanPelanggan, bacaSalinanLama } from "./pelanggan-hendra";
 import { lepasTerlindungi } from "./pelanggan-terlindungi";
 
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export interface AccurateCredentials {
@@ -71,31 +72,72 @@ const tulisPelanggan = (creds: AccurateCredentials) => async (payload: Record<st
     return { status: res.status, text: await res.text() };
 };
 
+/**
+ * Jeda coba ulang SATU halaman list.do (P0.1, owner 21 Des 2026). Sapuan faktur ±3.000 halaman dulu gagal total karena satu halaman
+ * timeout (produksi 21 Des 11.46 WITA, halaman 1087, saat webhook Accurate juga sepi 2,5 menit). Baca = GET idempoten, jadi aman diulang.
+ */
+export const ULANG_HALAMAN_MS = [2_000, 4_000, 8_000];
+const RETRY_AFTER_MAKS_MS = 30_000;
+
+type JawabanHalaman = { s?: unknown; d?: unknown; m?: unknown; sp?: { pageCount?: number; rowCount?: number } };
+
+/**
+ * Galat SEMENTARA yang boleh diulang: timeout/putus jaringan, badan JSON terpotong. 401 (TokenAccurateMati/SesiAccurateHabis dari
+ * fetchAccurate) dan galat lain tidak: mengulangnya tidak mengubah apa pun, jadi langsung dilaporkan.
+ */
+const galatSementara = (e: unknown) => e instanceof Error
+    && (e.name === "TimeoutError" || e.name === "AbortError" || e.name === "SyntaxError" || (e instanceof TypeError && /fetch failed|terminated/i.test(e.message)));
+
+/** Satu halaman list.do dengan coba ulang untuk galat sementara, HTTP 429/5xx, dan penolakan batas laju Accurate (s:false). */
+async function bacaHalaman(creds: AccurateCredentials, jalur: string, halaman: number, tunggu: (ms: number) => Promise<void>): Promise<JawabanHalaman> {
+    for (let coba = 0; ; coba++) {
+        let alasan: string;
+        let tunda = ULANG_HALAMAN_MS[coba];
+        try {
+            const response = await fetchAccurate(creds, jalur, 60_000);
+            if (response.ok) {
+                const data = await response.json() as JawabanHalaman;
+                if (data.s) return data;
+                const pesan = redactAccurateSecrets(String(data.m || JSON.stringify(data)));
+                // Bentuk penolakan batas laju yang sama dengan lib/accurate-forward (kenaBatasLaju); s:false lain = bukan sementara.
+                if (!/melebihi toleransi|request per detik/i.test(pesan)) throw new Error(`Accurate API returned logical error: ${pesan}`);
+                alasan = `batas laju: ${pesan.slice(0, 120)}`;
+            } else {
+                await response.body?.cancel().catch(() => {});
+                if (response.status !== 429 && response.status < 500) throw new Error(`Accurate API Error: HTTP ${response.status}`);
+                alasan = `HTTP ${response.status}`;
+                const detik = Number(response.headers.get("retry-after"));
+                if (tunda !== undefined && Number.isFinite(detik) && detik > 0) tunda = Math.max(tunda, Math.min(detik * 1000, RETRY_AFTER_MAKS_MS));
+            }
+        } catch (e) {
+            if (!galatSementara(e)) throw e;
+            // Pesan SyntaxError bisa menggemakan awal badan jawaban -> disaring seperti pesan galat lain.
+            alasan = redactAccurateSecrets(`${(e as Error).name}: ${(e as Error).message}`).slice(0, 160);
+        }
+        if (tunda === undefined) throw new Error(`Accurate halaman ${halaman} gagal ${coba + 1}x berturut-turut (terakhir: ${alasan})`);
+        console.warn(`[sync] halaman ${halaman}: ${alasan}; coba ulang ${coba + 1}/${ULANG_HALAMAN_MS.length} dalam ${tunda} ms`);
+        await tunggu(tunda);
+    }
+}
+
 // 1. AccuratePaginator: Generator asinkron pagination + throttle rate limit.
 // Catatan: Accurate list.do TANPA parameter `fields` hanya mengembalikan { id } per baris
 // (dibuktikan production 2026-07-13: raw_data == {"id":2331}) — fields wajib eksplisit.
+// `tunggu` disuntik untuk uji (jeda antarhalaman dan coba ulang).
 export async function* AccuratePaginator(
     endpoint: string,
     creds: AccurateCredentials,
     startPage: number = 1,
-    fields?: string
+    fields?: string,
+    tunggu: (ms: number) => Promise<void> = delay,
 ) {
     let currentPage = startPage;
     let pageCount = currentPage;
 
     while (currentPage <= pageCount) {
         const fieldsParam = fields ? `&fields=${encodeURIComponent(fields)}` : "";
-        const response = await fetchAccurate(creds,
-            `${endpoint}${endpoint.includes("?") ? "&" : "?"}sp.page=${currentPage}&sp.pageSize=100${fieldsParam}`, 60_000);
-
-        if (!response.ok) {
-            throw new Error(`Accurate API Error: HTTP ${response.status}`);
-        }
-
-        const data = await response.json();
-        if (!data.s) {
-            throw new Error(`Accurate API returned logical error: ${redactAccurateSecrets(String(data.m || JSON.stringify(data)))}`);
-        }
+        const data = await bacaHalaman(creds,
+            `${endpoint}${endpoint.includes("?") ? "&" : "?"}sp.page=${currentPage}&sp.pageSize=100${fieldsParam}`, currentPage, tunggu);
 
         if (data.sp && data.sp.pageCount) {
             pageCount = data.sp.pageCount;
@@ -110,7 +152,7 @@ export async function* AccuratePaginator(
 
         currentPage++;
         if (currentPage <= pageCount) {
-            await delay(150); // rate limit Accurate
+            await tunggu(150); // rate limit Accurate
         }
     }
 }
@@ -146,6 +188,29 @@ export function alamatAccurate(row: Record<string, unknown>): string | null {
 
 const bumpSyncedAt = (table: string) =>
     sql.raw(`CASE WHEN ${table}.raw_data IS DISTINCT FROM excluded.raw_data THEN now() ELSE ${table}.synced_at END`);
+
+/**
+ * Faktur BERUBAH = baris ditulis dan synced_at maju (P0.1, owner 21 Des 2026). Membandingkan raw_data utuh seperti bumpSyncedAt keliru
+ * untuk faktur: list.do (cron) TIDAK membawa detailItem, sedangkan raw_data tersimpan dari detail.do (webhook) membawanya, jadi
+ * keduanya SELALU beda. Produksi 21 Des: 389/392 faktur lunas ber-rincian "berubah" tiap putaran -> 303 rb baris ditulis ulang
+ * (WAL ±1,8 GB/putaran, 6,4 GB/hari) dan History Penjualan memeriksa ±135 rb faktur tiap run. Kini:
+ * - jawaban BER-rincian (detail.do: jumlah_item terisi) -> raw_data dibandingkan utuh (hanya jalur per faktur, murah), dan baris lama
+ *   ber-rincian dengan kolom ringkas kosong (±55 rb faktur, jumlah_item NULL) tetap diisi walau isinya sama;
+ * - semua jawaban -> kolom yang dipakai layar & feed Web Sales (api/ext/changes): nomor, tanggal, pelanggan, total, sisa, status,
+ *   jatuh tempo, umur. `age` hanya bertambah harian untuk faktur BELUM lunas (lunas: beku), jadi itu yang naik sekali sehari;
+ * - lastUpdate Accurate (last_update_at) bila jawaban membawanya; createDate pertama kali terisi.
+ * Kolom teks `last_update` sengaja TIDAK dibandingkan: detail.do tidak membawa lastUpdate sehingga terisi jam simpan (berubah tiap panggil).
+ * ponytail: kolom raw_data list-only yang tidak dipakai (mis. primeReceipt) ikut tertinggal bila kolom di atas sama — sisa sudah di `outstanding`.
+ */
+const fakturBerubah = sql.raw(`(
+    (excluded.jumlah_item IS NOT NULL AND sales_invoice.raw_data IS DISTINCT FROM excluded.raw_data)
+    OR (excluded.jumlah_item IS NOT NULL AND sales_invoice.jumlah_item IS NULL)
+    OR (sales_invoice.number, sales_invoice.trans_date, sales_invoice.customer_no, sales_invoice.customer_name, sales_invoice.total_amount,
+        sales_invoice.outstanding, sales_invoice.status, sales_invoice.due_date, sales_invoice.age)
+       IS DISTINCT FROM (excluded.number, excluded.trans_date, excluded.customer_no, excluded.customer_name, excluded.total_amount,
+        excluded.outstanding, excluded.status, excluded.due_date, excluded.age)
+    OR (excluded.last_update_at IS NOT NULL AND excluded.last_update_at IS DISTINCT FROM sales_invoice.last_update_at)
+    OR (sales_invoice.created_at IS NULL AND excluded.created_at IS NOT NULL))`);
 
 // `suspended` hanya ditimpa bila jawaban Accurate MEMBAWA field itu: list.do memintanya eksplisit, tetapi detail.do (jalur webhook)
 // bentuknya lain. Field absen = "tidak tahu", bukan "aktif" — pola yang sama dengan cabang pelanggan di bawah.
@@ -260,8 +325,10 @@ async function upsertSalesInvoiceRows(rows: Array<Record<string, unknown>>, q: P
             dpp: sql`coalesce(excluded."dpp", sales_invoice.dpp)`,
             // Hanya dari jawaban ber-rincian (ringkasFaktur), jadi selalu sejalan dengan raw_data yang dipertahankan di atas.
             cabangFaktur: sql`coalesce(excluded."cabang_faktur", sales_invoice.cabang_faktur)`,
-            syncedAt: bumpSyncedAt("sales_invoice"),
+            // Baris hanya ditulis bila fakturBerubah (setWhere), jadi setiap tulisan = perubahan nyata.
+            syncedAt: sql`now()`,
         },
+        setWhere: fakturBerubah,
     });
 }
 
@@ -579,6 +646,35 @@ const SYNC_MODULES: Record<SyncModuleName, {
 
 export const SYNC_MODULE_NAMES = Object.keys(SYNC_MODULES) as SyncModuleName[];
 
+/** Sisa di atas ini = belum lunas; ambang yang sama dengan Form Tagihan/nota (lib/form-kontrol/nota-db `outstanding > 0.5`). */
+export const SISA_MIN = 0.5;
+
+/**
+ * Id faktur BELUM LUNAS menurut Accurate (sisa > SISA_MIN): list.do `outstandingFilter=true` urut id, ±400 halaman (±4 menit, sampel
+ * baca-saja produksi 21 Des 2026: 23.143 faktur, sama persis dengan cache kecuali 3 hantu). Dipakai penambal hantu
+ * (app/api/cron/webhook-backfill ?hantu=sisa). BUKAN bukti hapus: paging offset bisa melompati baris yang berubah saat sapuan,
+ * jadi vonis tetap detail.do per faktur (fakturSudahTiada).
+ */
+export async function idBelumLunasAccurate(creds: AccurateCredentials, tunggu: (ms: number) => Promise<void> = delay) {
+    const ids = new Set<number>();
+    let rowCount = 0;
+    for await (const h of AccuratePaginator("/sales-invoice/list.do?outstandingFilter=true&sp.sort=id%7Casc", creds, 1, "id,primeOwing", tunggu)) {
+        rowCount = h.totalRows;
+        for (const r of h.data) if (Number(r.primeOwing) > SISA_MIN) ids.add(Number(r.id));
+    }
+    return { ids, rowCount };
+}
+
+/**
+ * Calon hantu = belum lunas di cache tetapi tidak ada di daftar belum lunas Accurate. Pagar: daftar Accurate yang terpotong/salah database
+ * membuat hampir SEMUA faktur jadi calon -> `terlaluBanyak` (lebih dari 50 atau 2 % cache), pemanggil berhenti tanpa memanggil detail.do.
+ */
+export function calonHantuSisa(idCache: readonly number[], idAccurate: ReadonlySet<number>) {
+    const calon = idCache.filter((id) => !idAccurate.has(id));
+    const batas = Math.max(50, Math.ceil(idCache.length * 0.02));
+    return { calon, batas, terlaluBanyak: calon.length > batas };
+}
+
 // 2b. Refresh SATU faktur dari webhook "Faktur Penjualan".
 // detail.do terlalu mahal untuk sync massal (1 panggilan per faktur), tapi di jalur webhook
 // justru pas: 1 event = 1 faktur yang memang baru berubah, plus baris item ikut terbawa.
@@ -757,11 +853,44 @@ async function linkBranchAutoNumbers() {
     return linked;
 }
 
-// 3. syncModule: orchestrator dengan checkpoint per halaman + watermark selesai.
-export async function syncModule(moduleName: SyncModuleName, creds: AccurateCredentials) {
+/**
+ * Kunci advisory SESI per modul (P0.1, owner 21 Des 2026): cron 4x sehari berjalan tanpa flock dan panggilan manual `?modules=` bisa
+ * menumpuk; dua putaran modul yang sama dulu saling menimpa lastPage/status. Pemegang kunci = satu koneksi pool selama putaran; proses
+ * mati = koneksi putus = kunci lepas sendiri.
+ */
+const kunciModul = (moduleName: SyncModuleName) => `sync-modul:${moduleName}`;
+
+// 3. syncModule: orchestrator dengan checkpoint per halaman + watermark selesai. `tunggu` disuntik untuk uji.
+export async function syncModule(moduleName: SyncModuleName, creds: AccurateCredentials, tunggu: (ms: number) => Promise<void> = delay) {
     const mod = SYNC_MODULES[moduleName];
     if (!mod) return { success: false, message: `Modul sync tidak dikenal: ${moduleName}` };
 
+    const klien = await pool.connect();
+    let dapat = false;
+    let rusak: Error | undefined;
+    try {
+        try {
+            dapat = (await klien.query<{ ok: boolean }>("SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS ok", [kunciModul(moduleName)]))
+                .rows[0]?.ok === true;
+        } catch (e) {
+            rusak = e as Error; // kunci mungkin terambil tanpa sempat terbaca -> koneksi dibuang, jangan kembali ke pool memegangnya
+            throw e;
+        }
+        if (!dapat) {
+            // Bukan galat: putaran lain sedang mengerjakannya. Status/lastPage milik putaran itu tidak disentuh.
+            console.warn(`[sync] ${moduleName} dilewati: putaran lain modul ini masih berjalan`);
+            return { success: true, dilewati: true, message: `Sync ${moduleName} dilewati: putaran lain masih berjalan`, rows: 0, durationMs: 0 };
+        }
+        return await jalankanModul(moduleName, mod, creds, tunggu);
+    } finally {
+        // Kunci sesi menumpuk pada koneksi yang sama; gagal melepas = koneksi dibuang (release dengan galat), kuncinya ikut lepas.
+        if (dapat) await klien.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [kunciModul(moduleName)]).catch((e) => { rusak = e; });
+        klien.release(rusak);
+    }
+}
+
+async function jalankanModul(moduleName: SyncModuleName, mod: (typeof SYNC_MODULES)[SyncModuleName], creds: AccurateCredentials,
+    tunggu: (ms: number) => Promise<void>) {
     // D4: .get() sqlite-only — pg pakai destructure limit(1)
     let [state] = await db.select().from(syncState).where(eq(syncState.module, moduleName)).limit(1);
     if (!state) {
@@ -779,9 +908,13 @@ export async function syncModule(moduleName: SyncModuleName, creds: AccurateCred
     // dan sapuan nol, padahal lastSyncTimestamp tetap dicap baru — "per sinkron HH:MM" di pemilih barang lebih segar dari isinya (12 Nov 2026).
     // `terlihat` = id yang muncul di daftar GD01 putaran ini.
     const terlihat = moduleName === "item_stock" ? new Set<number>() : null;
+    const mulai = terlihat ? 1 : state.lastPage ?? 1;
+    // Halaman yang sedang dibaca/diproses — dilaporkan bila gagal (dulu penyebab tidak tercatat di mana pun: cron `curl -f` membuang badan 502).
+    let halaman = mulai;
     try {
-        const paginator = AccuratePaginator(mod.endpoint, creds, terlihat ? 1 : state.lastPage ?? 1, mod.fields);
+        const paginator = AccuratePaginator(mod.endpoint, creds, mulai, mod.fields, tunggu);
         for await (const chunk of paginator) {
+            halaman = chunk.page;
             if (chunk.data.length > 0) {
                 const catat = await mod.upsertPage(chunk.data);
                 if (moduleName === "customer") await lepasTerlindungi(chunk.data, tulisPelanggan(creds), "sync"); // tidak pernah melempar
@@ -791,6 +924,7 @@ export async function syncModule(moduleName: SyncModuleName, creds: AccurateCred
             }
             // Checkpoint per halaman — run terputus bisa dilanjutkan.
             await db.update(syncState).set({ lastPage: chunk.page + 1, updatedAt: new Date() }).where(eq(syncState.module, moduleName));
+            halaman = chunk.page + 1;
         }
         // Barang yang tak lagi ada di daftar GD01 (atau dulu terisi agregat semua gudang) jangan menyimpan stok lama.
         // ponytail: NOT IN satu parameter per id — batas Postgres 65.535; pakai `<> ALL($1::bigint[])` bila barang berstok mendekatinya.
@@ -815,9 +949,16 @@ export async function syncModule(moduleName: SyncModuleName, creds: AccurateCred
 
         const takDikenal = Object.keys(tagTakDikenal).length ? { tagTakDikenal } : {};
         if (takDikenal.tagTakDikenal) console.warn(`[sync] ${moduleName}: tag charField2 tanpa cabang -> tidak bisa diorder: ${JSON.stringify(tagTakDikenal)}`);
-        return { success: true, message: `Sync ${moduleName} selesai`, rows: totalRows, durationMs: Date.now() - startedAt, ...(matched ? { branchAutoNumberLinked: matched } : {}), ...takDikenal };
+        const durationMs = Date.now() - startedAt;
+        // Putaran yang mulai di halaman > 1 menyambung putaran sebelumnya yang gagal: halaman awalnya dibaca pada putaran itu, bukan sekarang.
+        console.log(`[sync] ${moduleName} selesai: halaman ${mulai}-${halaman - 1}, ${totalRows} baris, ${durationMs} ms${mulai > 1 ? " (lanjutan putaran sebelumnya)" : ""}`);
+        return { success: true, message: `Sync ${moduleName} selesai`, rows: totalRows, durationMs, ...(matched ? { branchAutoNumberLinked: matched } : {}), ...takDikenal };
     } catch (e) {
+        // sebab(): alasan Postgres didahulukan — pesan Drizzle "Failed query ... params:" memuat data faktur/pelanggan.
+        const pesan = redactAccurateSecrets(sebab(e));
+        const durationMs = Date.now() - startedAt;
+        console.error(`[sync] ${moduleName} GAGAL di halaman ${halaman} (mulai ${mulai}, ${totalRows} baris tersimpan, ${durationMs} ms): ${pesan}`);
         await db.update(syncState).set({ status: "error", updatedAt: new Date() }).where(eq(syncState.module, moduleName));
-        return { success: false, message: e instanceof Error ? e.message : String(e), rows: totalRows, durationMs: Date.now() - startedAt };
+        return { success: false, message: pesan, page: halaman, rows: totalRows, durationMs };
     }
 }
