@@ -307,6 +307,13 @@ export const KALIMAT_KARYAWAN: Record<Exclude<StatusKaryawan, "aktif">, string> 
  */
 export const DIBUANG_REBUTAN = "Sistem: nota rebutan";
 
+/**
+ * P0.3 butir 2 (owner 21 Des 2026: aturan (a) ketat): nota yang dibawa salesman tetap DIPEGANG-nya sampai Incaso menandai "kembali"; salesman
+ * lain tidak menerimanya. Hanya form SEJAK tanggal ini yang dihitung: form lama (11, 12, 18 Des) tidak pernah ditandai kembali (0 dari 4.995
+ * baris), jadi bila ikut dihitung semua notanya terkunci. ponytail: konstanta, bukan setelan; ganti lewat rilis bila Incaso mulai di hari lain.
+ */
+export const PEMEGANG_LINTAS_HARI_MULAI = "2026-12-23";
+
 type NotaFormRingkas = { fakturId: number; nomor: string; custName: string | null; sisa: number | string; dibuangPada: unknown; dibuangOleh: string | null };
 /** Nota rebutan yang BELUM dipilih Incaso (belum aktif di form mana pun tanggal itu) + form pengklaimnya, dari Form Tagihan yang sudah dimuat. */
 export function notaRebutanMenunggu<F extends { formId: number; salesCode: string; salesName: string; nota: readonly NotaFormRingkas[] }>(forms: readonly F[]) {

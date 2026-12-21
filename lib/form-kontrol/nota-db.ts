@@ -24,7 +24,7 @@ import { accurateHeaders } from "@/lib/sync";
 import { muatPetaOrang } from "@/lib/kasir/hari";
 import { orangDariKode } from "@/lib/kasir/rekonsiliasi";
 import { pelangganCabang, ruteSemuaSalesman } from "./db";
-import { DIBUANG_REBUTAN } from "./constants";
+import { DIBUANG_REBUTAN, PEMEGANG_LINTAS_HARI_MULAI } from "./constants";
 import { metodeNota, cocokSetoran, hasilNotaForm, notaDariBaris, ringkasNota, type BayarNota, type HasilNotaForm, type KunjunganTagih, type Nota, type NotaToko,
     type PerCara, type RingkasanNota } from "./nota";
 
@@ -263,14 +263,17 @@ async function unikForm(tx: Pick<typeof db, "select" | "execute">, tanggal: stri
     const aktif = new Set((await tx.select({ id: formTagihanNota.fakturId }).from(formTagihanNota)
         .innerJoin(formTagihan, eq(formTagihan.id, formTagihanNota.formId))
         .where(and(eq(formTagihan.tanggal, tanggal), isNull(formTagihanNota.dibuangPada)))).map((x) => x.id));
-    const calon = daftar.filter((x) => !aktif.has(x.fakturId));
     const kode = (x: IsiNota) => (salesForm.get(x.formId ?? 0) ?? "").trim().toUpperCase();
+    // P0.3 butir 2, aturan (a): nota yang masih dipegang salesman dari hari sebelumnya hanya boleh masuk form pemegangnya (tanpa aturan rebutan).
+    const belumAktif = daftar.filter((x) => !aktif.has(x.fakturId));
+    const pegang = await pemegangSebelumnya(tx, tanggal, belumAktif.map((x) => x.fakturId));
+    const calon = belumAktif.filter((x) => { const h = pegang.get(x.fakturId); return !h || h.salesCode === kode(x); });
     const klaim = new Map<number, Set<string>>();
     for (const x of calon) klaim.set(x.fakturId, new Set([...(klaim.get(x.fakturId) ?? []), kode(x)]));
     for (const [id, semua] of pengklaim ?? []) {
         if (klaim.has(id)) klaim.set(id, new Set([...klaim.get(id)!, ...[...semua].map((k) => k.trim().toUpperCase())]));
     }
-    const rebutan = [...klaim].filter(([, k]) => k.size > 1).map(([id]) => id);
+    const rebutan = [...klaim].filter(([id, k]) => k.size > 1 && !pegang.has(id)).map(([id]) => id);
     if (rebutan.length === 0) return calon;
     const { rows } = await tx.execute(sql`SELECT i.id, upper(trim(e.number)) AS sales FROM sales_invoice i
         JOIN accurate_employee e ON e.id = i.salesman_id WHERE i.id = ANY(${sql.param(rebutan)}::bigint[])`);
@@ -285,6 +288,64 @@ async function unikForm(tx: Pick<typeof db, "select" | "execute">, tanggal: stri
         if (p && klaim.get(x.fakturId)?.has(p)) return [];
         return [{ ...x, dibuangPada: kini, dibuangOleh: DIBUANG_REBUTAN }];
     });
+}
+
+/**
+ * P0.3 butir 2 (owner 21 Des 2026, aturan (a) ketat): pemegang nota = salesman pada baris AKTIF (tidak dibuang) TERAKHIR nota itu di form
+ * SEBELUM `tanggal` (sejak PEMEGANG_LINTAS_HARI_MULAI) yang belum ditandai kembali. Baris terakhir yang sudah kembali = nota bebas; baris
+ * lebih lama tidak dihitung. Kode sales huruf besar tanpa spasi tepi. Saringan lewat form per tanggal (uq_form_tagihan) lalu kunci baris.
+ */
+async function pemegangSebelumnya(tx: Pick<typeof db, "execute">, tanggal: string, ids: readonly number[]) {
+    const per = new Map<number, { salesCode: string; tanggal: string; formId: number }>();
+    if (ids.length === 0 || tanggal <= PEMEGANG_LINTAS_HARI_MULAI) return per;
+    const { rows } = await tx.execute(sql`SELECT DISTINCT ON (n.faktur_id) n.faktur_id, upper(btrim(f.sales_code)) AS sales, f.tanggal::text AS tanggal,
+            f.id AS form_id, n.kembali_pada IS NOT NULL AS kembali
+        FROM form_tagihan f JOIN form_tagihan_nota n ON n.form_id = f.id
+        WHERE f.tanggal >= ${PEMEGANG_LINTAS_HARI_MULAI}::date AND f.tanggal < ${tanggal}::date AND n.dibuang_pada IS NULL
+            AND n.faktur_id = ANY(${sql.param([...new Set(ids)])}::bigint[])
+        ORDER BY n.faktur_id, f.tanggal DESC, f.id DESC`);
+    for (const r of rows) if (!r.kembali) per.set(Number(r.faktur_id), { salesCode: String(r.sales), tanggal: String(r.tanggal), formId: Number(r.form_id) });
+    return per;
+}
+
+/** Kalimat penolakan untuk nota yang masih dipegang salesman lain (tambah / Pulihkan). */
+const kalimatDipegang = (nomor: string, h: { salesCode: string; tanggal: string }) =>
+    `Nota ${nomor} masih dipegang ${h.salesCode} sejak form ${h.tanggal} dan belum ditandai kembali. Tandai kembali dulu di daftar Nota belum kembali.`;
+
+export type NotaBelumKembali = { formId: number; fakturId: number; nomor: string; custCode: string; custName: string | null; principle: string;
+    sisa: number; sisaSekarang: number; salesCode: string; salesName: string; tanggal: string };
+
+/**
+ * Nota yang masih DIPEGANG salesman dari hari sebelum `tanggal` (aturan (a)) dan tidak aktif di form `tanggal`, masih belum lunas di cache:
+ * daftar kerja Incaso "Nota belum kembali" (semua salesman, sama dengan cakupan muatFormTagihan di layar Incaso). ponytail: DISTINCT ON atas semua baris form sejak tanggal mulai
+ * (±1.600/hari); ratusan ribu baris masih di bawah satu detik — batasi rentang tanggal bila melambat.
+ */
+export async function notaBelumKembali(tanggal: string): Promise<NotaBelumKembali[]> {
+    if (tanggal <= PEMEGANG_LINTAS_HARI_MULAI) return [];
+    const { rows } = await db.execute(sql`WITH terakhir AS (
+            SELECT DISTINCT ON (n.faktur_id) n.faktur_id, n.form_id, n.nomor, n.cust_code, n.cust_name, n.principle, n.sisa, n.kembali_pada,
+                f.sales_code, f.tanggal::text AS tanggal
+            FROM form_tagihan f JOIN form_tagihan_nota n ON n.form_id = f.id
+            WHERE f.tanggal >= ${PEMEGANG_LINTAS_HARI_MULAI}::date AND f.tanggal < ${tanggal}::date AND n.dibuang_pada IS NULL
+            ORDER BY n.faktur_id, f.tanggal DESC, f.id DESC)
+        SELECT t.*, i.outstanding AS sisa_sekarang, coalesce(p.sales_name, t.sales_code) AS sales_name
+        FROM terakhir t JOIN sales_invoice i ON i.id = t.faktur_id
+        LEFT JOIN sales_profile p ON p.sales_code = t.sales_code
+        WHERE t.kembali_pada IS NULL AND i.outstanding > 0.5
+            AND NOT EXISTS (SELECT 1 FROM form_tagihan f2 JOIN form_tagihan_nota n2 ON n2.form_id = f2.id
+                WHERE f2.tanggal = ${tanggal}::date AND n2.faktur_id = t.faktur_id AND n2.dibuang_pada IS NULL)
+        ORDER BY t.sales_code, t.cust_name, t.nomor`);
+    return rows.map((r) => ({ formId: Number(r.form_id), fakturId: Number(r.faktur_id), nomor: String(r.nomor), custCode: String(r.cust_code),
+        custName: r.cust_name == null ? null : String(r.cust_name), principle: String(r.principle), sisa: Number(r.sisa),
+        sisaSekarang: Number(r.sisa_sekarang), salesCode: String(r.sales_code), salesName: String(r.sales_name), tanggal: String(r.tanggal) }));
+}
+
+/** Tandai SEMUA nota aktif yang belum kembali di satu form sebagai kembali (salesman menyerahkan tumpukan notanya). Kembali = jumlah baris. */
+export async function kembaliSemua(formId: number, oleh: string): Promise<number> {
+    const r = await db.update(formTagihanNota).set({ kembaliPada: new Date(), kembaliOleh: oleh })
+        .where(and(eq(formTagihanNota.formId, formId), isNull(formTagihanNota.dibuangPada), isNull(formTagihanNota.kembaliPada)))
+        .returning({ id: formTagihanNota.fakturId });
+    return r.length;
 }
 
 /** Sisip nota form per 500 baris (17 kolom × 500 jauh di bawah batas 65.535 parameter Postgres); nota yang sudah ada dilewati. */
@@ -473,8 +534,10 @@ export async function ubahNotaForm(aksi: AksiNotaForm, formId: number, fakturId:
         : aksi === "kembali" ? { kembaliPada: kini, kembaliOleh: oleh } : { kembaliPada: null, kembaliOleh: null };
     return db.transaction(async tx => {
         if (aksi === "pulihkan") {
-            const [f] = await tx.select({ tanggal: formTagihan.tanggal }).from(formTagihan).where(eq(formTagihan.id,formId));
+            const [f] = await tx.select({ tanggal: formTagihan.tanggal, salesCode: formTagihan.salesCode }).from(formTagihan).where(eq(formTagihan.id,formId));
             if (!f || await sudahDibawa(tx,f.tanggal,fakturId)) return 0;
+            const h = (await pemegangSebelumnya(tx, f.tanggal, [fakturId])).get(fakturId);
+            if (h && h.salesCode !== f.salesCode.trim().toUpperCase()) return 0;
         }
         const r = await tx.update(formTagihanNota).set(set).where(and(eq(formTagihanNota.formId, formId), eq(formTagihanNota.fakturId, fakturId)))
             .returning({ id: formTagihanNota.fakturId });
@@ -506,6 +569,8 @@ export async function tambahNotaForm(formId: number, nomor: string, tanggal: str
     if (target.rows.length !== 1) return "Pelanggan tidak aktif atau berbeda divisi salesman.";
     return db.transaction(async tx => {
         if (await sudahDibawa(tx,tanggal,n.id)) return "Nota sudah aktif di form tanggal ini.";
+        const h = (await pemegangSebelumnya(tx, tanggal, [n.id])).get(n.id);
+        if (h && h.salesCode !== f.salesCode.trim().toUpperCase()) return kalimatDipegang(n.nomor, h);
         const r = await tx.insert(formTagihanNota).values({ formId, fakturId: n.id, nomor: n.nomor, custCode: inv.customerNo ?? "", custName: inv.customerName,
             principle, customerNo: inv.customerNo ?? "", tanggalFaktur: n.tanggal, jatuhTempo: n.jatuhTempo, nilai: n.nilai, sisa: n.sisa,
             sumber: "tambahan", ditambahOleh: oleh }).onConflictDoNothing().returning({ id: formTagihanNota.fakturId });
