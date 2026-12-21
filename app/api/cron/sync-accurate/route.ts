@@ -40,9 +40,11 @@ export async function GET(req: Request) {
     }
     const ok = Object.values(results).every((r) => (r as { success: boolean }).success);
     // Owner 17 Nov 2026 (aturan 30 Nov 2026): sesudah salinan pelanggan segar penuh, pemulih limit pelanggan jalan (lib/pelanggan-hendra)
-    // — cadangan cron 15 menit. Galatnya dilaporkan terpisah dan TIDAK mengubah `ok` sync.
+    // — cadangan cron 15 menit. Galatnya dilaporkan terpisah dan TIDAK mengubah `ok` sync. Modul pelanggan yang DILEWATI (putaran lain
+    // memegang kuncinya, lib/sync) belum menyegarkan apa pun, jadi pemulih tidak dijalankan dari sini.
     let pulihLimitHendra: unknown;
-    if ((results.customer as { success?: boolean } | undefined)?.success) {
+    const pelanggan = results.customer as { success?: boolean; dilewati?: boolean } | undefined;
+    if (pelanggan?.success && !pelanggan.dilewati) {
         try {
             const h = await jalankanPulihLimitHendra({ sessionHost: creds.sessionHost, sessionId: creds.sessionId, accessToken: creds.apiKey });
             console.log(`[PULIH LIMIT HENDRA] (sync) ${"mati" in h ? "dimatikan (PULIH_LIMIT_HENDRA=mati)" : "tertunda" in h ? h.tertunda : ringkasPulih(h)}`);
