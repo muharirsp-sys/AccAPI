@@ -4,29 +4,34 @@
  *   lalu baca ulang event -> statusHari/bolehDiubah (jam server) -> hitung ulang dari DB (angka klien = pembanding saja) -> INSERT.
  *   Tutup juga FOR SHARE baris status baca K1b (klaim pembaca menunggu; cache diam selama transaksi). Kunci 20.00 WITA dicatat MALAS
  *   (event `kunci` oleh 'sistem' + snapshot) oleh aksi pertama sesudahnya — tanpa cron.
+ *   P0.4 tahap 3 (owner 22 Des): muatan ikut memuat laporan Sales (ao_control_daily tertagih), setoran disimpan per KEJADIAN (kolom rincian;
+ *   setoran berikutnya menambah, koreksi memakai `ganti`), Tutup dan perbaruiKasus membuat/menyelesaikan kasus selisih (lib/kasir/kasus).
  * Keputusan: scratch/fiori-intake/OWNER-ANSWERS-K1b-S7-1b-2026-10-12.md (K2: bukti transfer berkas wajib, Form Kasir wajib bila > 0,
  *   Giro wajib nomor BG + jatuh tempo; orkestrator: kunci malas, jelaskan tanpa syarat lengkap, Minggu tak diblokir) + OWNER-ANSWERS-S7-
  *   2026-10-10.md (C8, T1, T2). Kontrak: docs/handover/KASIR-KONTRAK.md §8.
  * Caller: app/api/kasir/route.ts (GET), app/api/kasir/{setoran,jelaskan,tutup,buka,bukti}/route.ts.
- * Dependensi: lib/kasir/rekonsiliasi (murni), lib/kasir/baca-pelunasan (muatPelunasanDalam, databaseIdSinkron, publikkan),
+ * Dependensi: lib/kasir/{rekonsiliasi,kejadian} (murni), lib/kasir/kasus, lib/form-kontrol/nota (instrumenTagih, BANK_TRANSFER), lib/kasir/baca-pelunasan (muatPelunasanDalam, databaseIdSinkron, publikkan),
  *   lib/kasir/pembaca (segarUntukTutup, tanggalSah), lib/insentif-payment-date (todayWita), lib/db, db/schema.
- * Main Functions: muatHari, catatKunciOtomatis, catatSetoran, jelaskan, tutupHari, bukaHari, cariBukti, muatPetaOrang, bentukJawabanHari,
+ * Main Functions: muatHari, perbaruiKasus, catatKunciOtomatis, catatSetoran, jelaskan, tutupHari, bukaHari, cariBukti, muatPetaOrang, bentukJawabanHari,
  *   uraiSetoran/uraiJelaskan/uraiTutup/uraiBuka/uraiTanggal, jawabanGalat, sidikHari.
- * Side Effects: SELECT tabel kasir_* + accurate_employee + sales_code_merge; INSERT kasir_setoran, kasir_selisih_catatan,
+ * Side Effects: SELECT tabel kasir_* + ao_control_daily + accurate_employee + sales_code_merge; INSERT kasir_kasus(_event), kasir_setoran, kasir_selisih_catatan,
  *   kasir_tak_teralokasi_catatan, kasir_hari_event (append-only; tanpa UPDATE/DELETE). TIDAK pernah memanggil Accurate.
  */
 import { createHash } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { db } from "@/lib/db";
-import { accurateEmployee, kasirHariEvent, kasirSelisihCatatan, kasirSetoran, kasirTakTeralokasiCatatan, salesCodeMerge } from "@/db/schema";
+import { accurateEmployee, aoControlDaily, kasirHariEvent, kasirSelisihCatatan, kasirSetoran, kasirTakTeralokasiCatatan, salesCodeMerge } from "@/db/schema";
 import { bawaan as bawaanBaca, databaseIdSinkron, muatPelunasanDalam, publikkan, type StatusBaca, type StatusPublik } from "./baca-pelunasan.ts";
 import { PESAN_SESI_SINKRON, segarUntukTutup, tanggalSah } from "./pembaca.ts";
 import {
-    alokasiPelunasan, ALASAN_BUKA_MIN, bolehDiubah, hariKerja, keSen, orangDariKode, orangDariSalesmanId, penghalangTutup, rekonsiliasiHari,
-    rencanaSetoranOrang, senKeTeks, snapshotHari, statusHari, TANPA_SALESMAN, type EventHari, type HasilRekonsiliasi, type Pelunasan,
-    type PetaOrang, type Sen,
+    alokasiPelunasan, ALASAN_BUKA_MIN, bolehDiubah, denganPenagih, hariKerja, keSen, menghalangi, orangDariKode, orangFaktur, penghalangTutup,
+    rekonsiliasiHari, rencanaSetoranOrang, senKeTeks, snapshotHari, statusHari, TANPA_SALESMAN, type EventHari, type HasilRekonsiliasi, type LaporanSales,
+    type Pelunasan, type PetaOrang, type Sen,
 } from "./rekonsiliasi.ts";
+import { bacaRincian, bankKejadian, jumlahKejadian, KEJADIAN_MAKS, susunKejadian, tulisRincian, type Kejadian } from "./kejadian.ts";
+import { muatKasus, terapkanKasus, type KasusHari } from "./kasus.ts";
+import { BANK_TRANSFER, instrumenTagih } from "../form-kontrol/nota.ts";
 import { todayWita } from "../insentif-payment-date.ts";
 
 type Db = NodePgDatabase<Record<string, unknown>>;
@@ -139,6 +144,8 @@ export interface BarisSetoran {
     noFormKasir: string | null;
     buktiTransfer: string | null;
     catatan: string | null;
+    /** Semua kejadian setoran sampai revisi ini (lib/kasir/kejadian). */
+    rincian: Kejadian[];
     dicatatOleh: string;
     dicatatPada: Date;
 }
@@ -148,7 +155,7 @@ export interface Muatan {
     databaseId: string;
     events: EventTersimpan[];
     setoran: BarisSetoran[];
-    catatan: { id: number; salesmanKode: string; pelunasan: Sen; setoran: Sen; penjelasan: string; tindakLanjut: string; dicatatOleh: string; dicatatPada: Date }[];
+    catatan: { id: number; salesmanKode: string; pelunasan: Sen; setoran: Sen; laporan: Sen | null; penjelasan: string; tindakLanjut: string; dicatatOleh: string; dicatatPada: Date }[];
     catatanTak: { id: number; pelunasanId: number; sisa: Sen; penjelasan: string; dicatatOleh: string; dicatatPada: Date }[];
     /** null = sesi sinkron tanpa database (cache tak dibaca). */
     baca: StatusBaca | null;
@@ -157,6 +164,7 @@ export interface Muatan {
     namaKode: Map<string, string>;
     pegawai: { kode: string; orang: string; nama: string }[];
     kodeDikenal: Set<string>;
+    kasus: KasusHari[];
     hasil: HasilRekonsiliasi;
 }
 
@@ -183,6 +191,27 @@ export async function muatPetaOrang(tx: Db | Tx, tanggal: string) {
     return { peta, namaKode, pegawai, kodeDikenal: new Set(rows.map((r) => r.number.trim()).filter(Boolean)) };
 }
 
+/**
+ * Hasil tagih Sales hari itu (Form Kontrol, kunjungan `tertagih`) sebagai LaporanSales. Instrumen P0.4 bila ada, selain itu rincian nota lama;
+ * baris sebelum 0047 tanpa cara bayar dihitung tunai (sama dengan cocokKasirHari). Nominal dibulatkan ke sen (jsonb angka JavaScript).
+ */
+async function muatLaporan(tx: Db | Tx, tanggal: string): Promise<LaporanSales[]> {
+    const rows = await tx.select({ kode: aoControlDaily.salesCode, cara: aoControlDaily.tagihCara, nominal: aoControlDaily.tagihNominal,
+        nota: aoControlDaily.tagihNota, pembayaran: aoControlDaily.tagihPembayaran }).from(aoControlDaily)
+        .where(and(eq(aoControlDaily.date, tanggal), eq(aoControlDaily.tagihStatus, "tertagih")));
+    const sen = (v: unknown) => {
+        const n = Math.round(Number(v) * 100);
+        if (!Number.isSafeInteger(n) || n < 0) throw new RangeError(`Nominal tagih tidak sah: ${JSON.stringify(v)}`);
+        return n;
+    };
+    return rows.map((r) => {
+        const x = instrumenTagih(r.pembayaran, r.nota);
+        return { kode: r.kode, nota: (r.nota ?? []).map((n) => ({ fakturId: Number(n.fakturId), sen: sen(n.nominal) })),
+            bagian: x.length ? x.map((b) => ({ cara: b.cara, sen: sen(b.nominal), bank: b.bank ?? null }))
+                : [{ cara: r.cara ?? "tunai" as const, sen: sen(r.nominal ?? 0), bank: null }] };
+    });
+}
+
 /** Nominal tersimpan yang tak bisa jadi sen bulat aman (keSen RangeError) -> galat terbaca 422, bukan 500. */
 async function angkaAman<T>(apa: string, fn: () => Promise<T>): Promise<T> {
     try {
@@ -204,12 +233,17 @@ export async function muatDalam(tx: Db | Tx, tanggal: string, databaseId: string
     const cache = databaseId ? await angkaAman("cache pelunasan", () => muatPelunasanDalam(tx, databaseId, tanggal))
         : { status: null, pelunasan: [] as Pelunasan[] };
     const orang = await muatPetaOrang(tx, tanggal);
-    const setoran: BarisSetoran[] = await angkaAman("setoran", async () => st.map((s) => ({ id: Number(s.id), salesmanKode: s.salesmanKode,
-        revisi: s.revisi, tunai: keSen(s.tunai), transfer: keSen(s.transfer), giro: keSen(s.giro), giroNomor: s.giroNomor,
-        giroJatuhTempo: s.giroJatuhTempo, noFormKasir: s.noFormKasir, buktiTransfer: s.buktiTransfer, catatan: s.catatan, dicatatOleh: s.dicatatOleh,
-        dicatatPada: s.dicatatPada })));
+    const laporan = await angkaAman("laporan Sales", () => muatLaporan(tx, tanggal));
+    const kasus = databaseId ? await muatKasus(tx, tanggal, databaseId) : [];
+    const setoran: BarisSetoran[] = await angkaAman("setoran", async () => st.map((s) => {
+        const uang = { tunai: keSen(s.tunai), transfer: keSen(s.transfer), giro: keSen(s.giro) };
+        return { id: Number(s.id), salesmanKode: s.salesmanKode, revisi: s.revisi, ...uang, giroNomor: s.giroNomor, giroJatuhTempo: s.giroJatuhTempo,
+            noFormKasir: s.noFormKasir, buktiTransfer: s.buktiTransfer, catatan: s.catatan, dicatatOleh: s.dicatatOleh, dicatatPada: s.dicatatPada,
+            rincian: bacaRincian(s.rincian, { id: Number(s.id), ...uang, bank: null, noFormKasir: s.noFormKasir, bukti: s.buktiTransfer, giroNomor: s.giroNomor,
+                giroJatuhTempo: s.giroJatuhTempo, catatan: s.catatan, oleh: s.dicatatOleh, pada: s.dicatatPada }) };
+    }));
     const catatan = await angkaAman("penjelasan selisih", async () => ct.map((c) => ({ id: Number(c.id), salesmanKode: c.salesmanKode,
-        pelunasan: keSen(c.pelunasan), setoran: keSen(c.setoran), penjelasan: c.penjelasan, tindakLanjut: c.tindakLanjut, dicatatOleh: c.dicatatOleh,
+        pelunasan: keSen(c.pelunasan), setoran: keSen(c.setoran), laporan: c.laporan === null ? null : keSen(c.laporan), penjelasan: c.penjelasan, tindakLanjut: c.tindakLanjut, dicatatOleh: c.dicatatOleh,
         dicatatPada: c.dicatatPada })));
     const catatanTak = await angkaAman("penjelasan tak teralokasi", async () => tk.map((c) => ({ id: Number(c.id), pelunasanId: Number(c.pelunasanId),
         sisa: keSen(c.sisa), penjelasan: c.penjelasan, dicatatOleh: c.dicatatOleh, dicatatPada: c.dicatatPada })));
@@ -218,6 +252,7 @@ export async function muatDalam(tx: Db | Tx, tanggal: string, databaseId: string
     for (const s of setoran) if ((terakhir.get(s.salesmanKode)?.revisi ?? 0) < s.revisi) terakhir.set(s.salesmanKode, s);
     const jumlah = (xs: number[]) => xs.reduce((a, x) => a + Math.abs(x), 0);
     for (const [apa, n] of [["setoran (revisi terakhir)", jumlah([...terakhir.values()].map((s) => s.tunai + s.transfer + s.giro))],
+        ["laporan Sales", jumlah(laporan.flatMap((l) => l.bagian.map((b) => b.sen)))],
         ["pelunasan (chequeAmount)", jumlah(cache.pelunasan.map((p) => p.chequeAmount))],
         ["baris faktur (invoicePayment)", jumlah(cache.pelunasan.flatMap((p) => p.faktur.map((f) => f.invoicePayment)))]] as const) {
         if (n > BATAS_HARI_SEN) {
@@ -225,12 +260,14 @@ export async function muatDalam(tx: Db | Tx, tanggal: string, databaseId: string
                 + "Minta IT memeriksa data tersimpan (tabel jejak append-only, perbaikan oleh role pemilik).");
         }
     }
-    const hasil = rekonsiliasiHari({ tanggal, pelunasan: cache.pelunasan, peta: orang.peta,
-        setoran: setoran.map((s) => ({ salesmanKode: s.salesmanKode, revisi: s.revisi, tunai: s.tunai, transfer: s.transfer, giro: s.giro })),
-        catatan: catatan.map((c) => ({ salesmanKode: c.salesmanKode, pelunasan: c.pelunasan, setoran: c.setoran })),
+    const hasil = rekonsiliasiHari({ tanggal, pelunasan: cache.pelunasan, peta: orang.peta, laporan,
+        setoran: setoran.map((s) => ({ salesmanKode: s.salesmanKode, revisi: s.revisi, tunai: s.tunai, transfer: s.transfer, giro: s.giro,
+            bank: bankKejadian(s.rincian) })),
+        catatan: catatan.map((c) => ({ salesmanKode: c.salesmanKode, pelunasan: c.pelunasan, setoran: c.setoran, laporan: c.laporan })),
         catatanTakTeralokasi: catatanTak.map((c) => ({ pelunasanId: c.pelunasanId, sisa: c.sisa })) });
     return {
-        tanggal, databaseId, setoran, catatan, catatanTak, baca: cache.status, pelunasan: cache.pelunasan, hasil, ...orang,
+        tanggal, databaseId, setoran, catatan, catatanTak, baca: cache.status, pelunasan: cache.pelunasan, hasil, kasus, ...orang,
+        peta: denganPenagih(orang.peta, laporan, tanggal),
         events: ev.map((e) => ({ id: Number(e.id), jenis: e.jenis as EventHari["jenis"], alasan: e.alasan, pada: e.pada, oleh: e.oleh, snapshot: e.snapshot })),
     };
 }
@@ -269,6 +306,19 @@ export async function catatKunciOtomatis(tanggal: string, deps: DepsHari = bawaa
     return transaksiHari(deps, tanggal, async (tx) => pastikanKunci(tx, await muatDalam(tx, tanggal, databaseId), deps.sekarang()));
 }
 
+/**
+ * Kasus selisih satu tanggal mengikuti angka terbaru (cron sesudah tanggal itu terbaca lengkap): `menunggu_posting` lewat tenggat -> kasus;
+ * kasus yang angkanya sudah cocok -> selesai otomatis. Status baca bukan `lengkap` = tidak menilai apa pun (null).
+ */
+export async function perbaruiKasus(tanggal: string, databaseId: string, deps: DepsHari = bawaanHari): Promise<{ dibuat: string[]; selesai: number } | null> {
+    return transaksiHari(deps, tanggal, async (tx) => {
+        await tx.execute(sql`SELECT 1 FROM kasir_pelunasan_baca WHERE database_id = ${databaseId} AND tanggal = ${tanggal}::date FOR SHARE`);
+        const m = await muatDalam(tx, tanggal, databaseId);
+        if (m.baca?.status !== "lengkap") return null;
+        return terapkanKasus(tx, m, { menutup: false, ditutup: m.events.at(-1)?.jenis === "tutup", sekarang: deps.sekarang(), oleh: "sistem" });
+    });
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Sidik & banding snapshot
 // ---------------------------------------------------------------------------------------------------------------------
@@ -285,13 +335,13 @@ const inti = (s: unknown) => {
 };
 
 /**
- * Sidik angka hari — dikirim klien di POST tutup: total, baris orang + status + dijelaskan, ember, DAN komposisi metode pelunasan + setoran
+ * Sidik angka hari — dikirim klien di POST tutup: laporan Sales, bank, total, baris orang + status + dijelaskan, ember, DAN komposisi metode pelunasan + setoran
  * per kode (revisi, tunai, transfer, giro). Tanpa yang terakhir, Tunai 100.000 -> Transfer 100.000 oleh pengguna lain lolos Tutup dengan
  * sidik lama (tinjauan A RENDAH 5).
  */
 export function sidikHari(h: HasilRekonsiliasi): string {
-    const rinci = h.baris.map((b) => ({ orang: b.orang, perMetode: b.pelunasanPerMetode,
-        perKode: b.setoranPerKode.map((x) => [x.kode, x.revisi, x.tunai, x.transfer, x.giro]) }));
+    const rinci = h.baris.map((b) => ({ orang: b.orang, perMetode: b.pelunasanPerMetode, laporan: b.laporan,
+        bank: [b.pelunasanPerBank, b.setoranPerBank], perKode: b.setoranPerKode.map((x) => [x.kode, x.revisi, x.tunai, x.transfer, x.giro]) }));
     return createHash("sha256").update(kanonik({ ...inti(snapshotHari(h)), rinci })).digest("hex").slice(0, 16);
 }
 
@@ -300,6 +350,7 @@ export function sidikHari(h: HasilRekonsiliasi): string {
 // ---------------------------------------------------------------------------------------------------------------------
 
 const T = (sen: Sen) => senKeTeks(sen);
+const teksPeta = (r: Record<string, Sen>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, T(v)]));
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 const TAK_DIKENAL = "(akun tak dikenal)";
 
@@ -327,6 +378,9 @@ export function bentukJawabanHari(m: Muatan, o: { sekarang: Date; orang: string 
     const namaOrang = (orang: string, kode: readonly string[] = []) => (orang === TANPA_SALESMAN ? "Tanpa salesman"
         : m.namaKode.get(orang) ?? kode.map((k) => m.namaKode.get(k)).find(Boolean) ?? "");
     const buktiUrl = (s: BarisSetoran) => (s.buktiTransfer ? `/api/kasir/bukti?id=${s.id}` : null);
+    const kejadianPublik = (s: BarisSetoran) => s.rincian.map((k) => ({ id: k.id, setoranId: s.id, pada: k.pada, oleh: nU(k.oleh), tunai: T(k.tunai), transfer: T(k.transfer),
+        giro: T(k.giro), total: T(k.tunai + k.transfer + k.giro), bank: k.bank, noFormKasir: k.noFormKasir, giroNomor: k.giroNomor,
+        giroJatuhTempo: k.giroJatuhTempo, catatan: k.catatan, kiriman: k.kiriman ?? null, buktiUrl: k.bukti ? `/api/kasir/bukti?id=${s.id}&kejadian=${encodeURIComponent(k.id)}` : null }));
     const revisiPublik = (s: BarisSetoran) => ({ id: s.id, kode: s.salesmanKode, orang: lipat(s.salesmanKode), revisi: s.revisi, tunai: T(s.tunai),
         transfer: T(s.transfer), giro: T(s.giro), total: T(s.tunai + s.transfer + s.giro), noFormKasir: s.noFormKasir, buktiUrl: buktiUrl(s),
         giroNomor: s.giroNomor, giroJatuhTempo: s.giroJatuhTempo, catatan: s.catatan, oleh: nU(s.dicatatOleh), pada: iso(s.dicatatPada) });
@@ -344,7 +398,7 @@ export function bentukJawabanHari(m: Muatan, o: { sekarang: Date; orang: string 
             rincian = { orang: target ?? o.orang, pelunasan: bagian.map((b) => {
                 const p = m.pelunasan.find((x) => x.id === b.pelunasanId)!;
                 return { pelunasanId: p.id, nomor: p.nomor, metode: p.metode, chequeAmount: T(p.chequeAmount), bagian: T(b.sen),
-                    faktur: p.faktur.filter((f) => orangDariSalesmanId(f.masterSalesmanId, p.tanggal, m.peta).orang === target)
+                    faktur: p.faktur.filter((f) => orangFaktur(f, p.tanggal, m.peta).orang === target)
                         .map((f) => ({ fakturId: f.fakturId, nomorFaktur: f.nomorFaktur ?? null, invoicePayment: T(f.invoicePayment) })) };
             }) };
         }
@@ -354,9 +408,11 @@ export function bentukJawabanHari(m: Muatan, o: { sekarang: Date; orang: string 
         ...m.catatan.map((c) => {
             const orang = lipat(c.salesmanKode);
             const b = h.baris.find((x) => x.orang === orang);
-            return { id: c.id, jenis: "selisih" as const, orang, pelunasan: T(c.pelunasan), setoran: T(c.setoran), penjelasan: c.penjelasan,
+            return { id: c.id, jenis: "selisih" as const, orang, pelunasan: T(c.pelunasan), setoran: T(c.setoran),
+                laporan: c.laporan === null ? null : T(c.laporan), penjelasan: c.penjelasan,
                 tindakLanjut: c.tindakLanjut, oleh: nU(c.dicatatOleh), pada: iso(c.dicatatPada), _t: c.dicatatPada.getTime(),
-                berlaku: L ? Boolean(b && b.pelunasan === c.pelunasan && (b.setoran?.total ?? 0) === c.setoran) : null };
+                berlaku: L ? Boolean(b && b.pelunasan === c.pelunasan && (b.setoran?.total ?? 0) === c.setoran
+                    && (b.laporan?.total ?? null) === c.laporan) : null };
         }),
         ...m.catatanTak.map((c) => ({ id: c.id, jenis: "tak_teralokasi" as const, pelunasanId: c.pelunasanId, sisa: T(c.sisa), penjelasan: c.penjelasan,
             oleh: nU(c.dicatatOleh), pada: iso(c.dicatatPada), _t: c.dicatatPada.getTime(),
@@ -371,7 +427,8 @@ export function bentukJawabanHari(m: Muatan, o: { sekarang: Date; orang: string 
         hari: {
             terkunci: st.terkunci, sebab: st.sebab, kunciBerikutnya: iso(st.kunciBerikutnya), bolehDiubah: bolehDiubah(m.tanggal, m.events, o.sekarang),
             hariKerja: hariKerja(m.tanggal),
-            berubahSejakDitutup: L && akhirTK ? kanonik(inti(snapshotHari(h))) !== kanonik(inti(akhirTK.snapshot)) : null,
+            // Snapshot versi 1 (sebelum tiga sumber) tidak memuat laporan Sales: tidak bisa dibandingkan (null), bukan "berubah".
+            berubahSejakDitutup: L && akhirTK && (akhirTK.snapshot as { versi?: unknown } | null)?.versi === 2 ? kanonik(inti(snapshotHari(h))) !== kanonik(inti(akhirTK.snapshot)) : null,
             event: m.events.map((e) => ({ id: e.id, jenis: e.jenis, alasan: e.alasan ?? null, oleh: nU(e.oleh), pada: iso(e.pada) })),
         },
         baca: o.baca,
@@ -379,6 +436,7 @@ export function bentukJawabanHari(m: Muatan, o: { sekarang: Date; orang: string 
         incaso: { lengkap: L, sebab: m.baca === null ? "SESI_SINKRON" : L ? null : "BACA_BELUM_LENGKAP",
             pesan: m.baca === null ? PESAN_SESI_SINKRON : L ? null : pesanBelumLengkap(m.baca) },
         total: {
+            laporan: T(h.total.laporan), menungguPosting: L ? T(h.baris.reduce((a, b) => a + (b.status === "menunggu_posting" ? b.beda : 0), 0)) : null,
             pelunasan: L ? T(h.total.pelunasan) : null, setoran: T(h.total.setoran), selisih: L ? T(h.total.setoran - h.total.pelunasan) : null,
             takTeralokasi: L ? T(h.total.takTeralokasi) : null, takTeralokasiBelumDijelaskan: L ? embers.filter((e) => !e.dijelaskan).length : null,
             nonKas: L ? T(h.total.nonKas) : null, klop: L ? h.baris.filter((b) => b.status === "klop").length : null, jumlahOrang: h.baris.length,
@@ -387,9 +445,15 @@ export function bentukJawabanHari(m: Muatan, o: { sekarang: Date; orang: string 
             // Revisi terakhir kode UTAMA (= dasar buktiLama); belum ada -> revisi terbaru kode lain milik orang itu (sebelum gabungan).
             const milik = m.setoran.filter((s) => lipat(s.salesmanKode) === b.orang).sort((x, y) => x.id - y.id);
             const terakhir = milik.filter((s) => s.salesmanKode === b.orang).at(-1) ?? milik.at(-1);
+            const berlaku = b.setoranPerKode.map((x) => milik.find((s) => s.salesmanKode === x.kode && s.revisi === x.revisi)!);
             return {
                 orang: b.orang, nama: namaOrang(b.orang, b.kode), kode: b.kode,
+                laporan: b.laporan ? { tunai: T(b.laporan.tunai), transfer: T(b.laporan.transfer), giro: T(b.laporan.giro), total: T(b.laporan.total),
+                    kunjungan: b.laporan.kunjungan, bank: teksPeta(b.laporan.bank) } : null,
                 pelunasan: L ? T(b.pelunasan) : null,
+                pelunasanPerBank: L ? teksPeta(b.pelunasanPerBank) : null,
+                setoranPerBank: teksPeta(b.setoranPerBank),
+                kejadian: berlaku.flatMap(kejadianPublik).sort((x, y) => x.pada.localeCompare(y.pada)),
                 pelunasanPerMetode: L ? Object.fromEntries(Object.entries(b.pelunasanPerMetode).map(([k, v]) => [k, T(v)])) : null,
                 jumlahFaktur: L ? b.jumlahFaktur : null,
                 setoran: b.setoran ? { tunai: T(b.setoran.tunai), transfer: T(b.setoran.transfer), giro: T(b.setoran.giro), total: T(b.setoran.total) } : null,
@@ -400,7 +464,9 @@ export function bentukJawabanHari(m: Muatan, o: { sekarang: Date; orang: string 
                     buktiUrl: buktiUrl(terakhir), giroNomor: terakhir.giroNomor, giroJatuhTempo: terakhir.giroJatuhTempo, catatan: terakhir.catatan,
                     oleh: nU(terakhir.dicatatOleh), pada: iso(terakhir.dicatatPada) } : null,
                 selisih: L && b.selisih !== null ? T(b.selisih) : null,
+                beda: L ? T(b.beda) : null,
                 status: L ? b.status : null,
+                metodeBeda: L ? b.metodeBeda : null,
                 dijelaskan: L ? b.dijelaskan : null,
                 salesmanIdTakDikenal: L ? b.salesmanIdTakDikenal : null,
             };
@@ -411,6 +477,8 @@ export function bentukJawabanHari(m: Muatan, o: { sekarang: Date; orang: string 
         nonKas: L ? h.nonKas.map((x) => ({ pelunasanId: x.id, nomor: x.nomor, metode: x.metode, chequeAmount: T(x.chequeAmount) })) : null,
         penghalangTutup: p ? { bisaDitutup: p.bisaDitutup, alasan: p.alasan } : null,
         sidik: L ? sidikHari(h) : null,
+        kasus: m.kasus.map((k) => ({ id: k.id, nomor: k.nomor, orang: k.orang && lipat(k.orang), pelunasanId: k.pelunasanId, jenis: k.jenis, nominal: T(k.nominal),
+            pic: k.pic, selesai: k.selesai })),
         riwayat: { setoran: m.setoran.map(revisiPublik), penjelasan },
         pegawai: m.pegawai,
         ...(rincian === undefined ? {} : { rincian }),
@@ -430,7 +498,7 @@ export async function muatHari(tanggal: string, o: { orang: string | null }, dep
         }
     }
     const m = await deps.db.transaction((tx) => muatDalam(tx, tanggal, databaseId), { isolationLevel: "repeatable read", accessMode: "read only" });
-    const ids = [...new Set([...m.events.map((e) => e.oleh), ...m.setoran.map((s) => s.dicatatOleh), ...m.catatan.map((c) => c.dicatatOleh),
+    const ids = [...new Set([...m.events.map((e) => e.oleh), ...m.setoran.flatMap((s) => [s.dicatatOleh, ...s.rincian.map((k) => k.oleh)]), ...m.catatan.map((c) => c.dicatatOleh),
         ...m.catatanTak.map((c) => c.dicatatOleh)].filter((x) => x && x !== "sistem"))];
     const namaUser = ids.length ? await deps.nama(ids).catch(() => new Map<string, string>()) : new Map<string, string>();
     const baca = m.baca ? await publikkan(m.baca, { nama: deps.nama }) : null;
@@ -496,6 +564,8 @@ export const GIRO_MUNDUR_HARI = 7;
 
 export interface IsianSetoran {
     tanggal: string;
+    /** Nomor unik kiriman ini (uuid dari dialog). Wajib: layar versi lama (setoran = mengganti total) tertolak, tidak menambah diam-diam. */
+    kiriman: string;
     orang: string;
     tunai: Sen;
     transfer: Sen;
@@ -503,6 +573,10 @@ export interface IsianSetoran {
     noFormKasir: string | null;
     giroNomor: string | null;
     giroJatuhTempo: string | null;
+    /** Rekening bank perusahaan penerima (wajib bila transfer > 0). */
+    bank: string | null;
+    /** null = setoran BARU (menambah kejadian); id kejadian = koreksi kejadian itu (nominal 0 = dibatalkan). */
+    ganti: string | null;
     buktiLama: boolean;
     catatan: string | null;
     dasar: { kode: string; revisi: number }[];
@@ -533,10 +607,17 @@ export function uraiSetoran(raw: unknown, sekarang: Date, adaBerkas: boolean): I
     if (giro > 0 && !giroNomor) throw salah("giroNomor", "Nomor BG wajib diisi untuk setoran Giro.");
     if (giro > 0 && jt === null) throw salah("giroJatuhTempo", "Tanggal jatuh tempo Giro wajib diisi untuk setoran Giro.");
     if (giro === 0 && (giroNomor || jt !== null)) throw salah(giroNomor ? "giroNomor" : "giroJatuhTempo", "Nomor BG / jatuh tempo hanya untuk setoran Giro lebih dari 0.");
+    const bank = teksOpsional(r.bank, "bank", 50);
+    if (transfer > 0 && !BANK_TRANSFER.includes(bank ?? "")) throw salah("bank", `Bank wajib dipilih untuk setoran Transfer: ${BANK_TRANSFER.join(", ")}.`);
+    if (transfer === 0 && bank) throw salah("bank", "Bank hanya untuk setoran Transfer lebih dari 0.");
+    const ganti = teksOpsional(r.ganti, "ganti", 100);
+    const kiriman = typeof r.kiriman === "string" ? r.kiriman.toLowerCase() : "";
+    if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(kiriman)) throw salah("kiriman", "Halaman Kasir sudah diperbarui. Muat ulang halaman lalu catat lagi.");
     if (r.buktiLama !== undefined && typeof r.buktiLama !== "boolean") throw salah("buktiTransfer", "buktiLama harus true/false.");
     const buktiLama = r.buktiLama === true;
     if (transfer > 0 && !adaBerkas && !buktiLama) throw salah("buktiTransfer", "Bukti transfer (foto/PDF) wajib diunggah untuk setoran Transfer.");
     if (transfer === 0 && (adaBerkas || buktiLama)) throw salah("buktiTransfer", "Bukti transfer hanya untuk setoran Transfer lebih dari 0.");
+    if (buktiLama && ganti === null) throw salah("buktiTransfer", "Bukti sebelumnya hanya untuk koreksi setoran. Setoran baru butuh bukti baru.");
     if (adaBerkas && buktiLama) throw salah("buktiTransfer", "Pilih salah satu: unggah bukti baru ATAU pakai bukti revisi sebelumnya.");
     const catatan = teksOpsional(r.catatan, "catatan", 500);
     if (!Array.isArray(r.dasar) || r.dasar.length > 50) throw salah("dasar", "dasar wajib larik { kode, revisi } dari GET /api/kasir.");
@@ -548,11 +629,11 @@ export function uraiSetoran(raw: unknown, sekarang: Date, adaBerkas: boolean): I
         return { kode: x.kode.trim(), revisi: x.revisi as number };
     });
     if (new Set(dasar.map((d) => d.kode)).size !== dasar.length) throw salah("dasar", "dasar memuat kode ganda.");
-    return { tanggal, orang, tunai, transfer, giro, noFormKasir, giroNomor, giroJatuhTempo: jt as string | null, buktiLama, catatan, dasar };
+    return { tanggal, kiriman, orang, tunai, transfer, giro, noFormKasir, giroNomor, giroJatuhTempo: jt as string | null, bank, ganti, buktiLama, catatan, dasar };
 }
 
 export type IsianJelaskan =
-    | { tanggal: string; jenis: "selisih"; orang: string; pelunasan: Sen; setoran: Sen; penjelasan: string; tindakLanjut: TindakLanjut }
+    | { tanggal: string; jenis: "selisih"; orang: string; pelunasan: Sen; setoran: Sen; laporan: Sen | null; penjelasan: string; tindakLanjut: TindakLanjut }
     | { tanggal: string; jenis: "tak_teralokasi"; pelunasanId: number; sisa: Sen; penjelasan: string };
 
 export function uraiJelaskan(raw: unknown, sekarang: Date): IsianJelaskan {
@@ -563,9 +644,10 @@ export function uraiJelaskan(raw: unknown, sekarang: Date): IsianJelaskan {
         if (typeof r.orang !== "string" || panjang(r.orang) > 100) throw salah("orang", "Orang (kode salesman; \"\" = Tanpa salesman) wajib diisi.");
         const pelunasan = uraiNominal(angka.pelunasan, "angka.pelunasan");
         const setoran = uraiNominal(angka.setoran, "angka.setoran");
+        const laporan = angka.laporan === undefined || angka.laporan === null ? null : uraiNominal(angka.laporan, "angka.laporan");
         const penjelasan = teksWajib(r.penjelasan, "penjelasan", ALASAN_BUKA_MIN, PENJELASAN_MAKS, "Penjelasan");
         if (!TINDAK_LANJUT.includes(r.tindakLanjut as TindakLanjut)) throw salah("tindakLanjut", "Tindak lanjut wajib dipilih (setor susulan / koreksi Incaso / lapor OM).");
-        return { tanggal, jenis: "selisih", orang: r.orang.trim(), pelunasan, setoran, penjelasan, tindakLanjut: r.tindakLanjut as TindakLanjut };
+        return { tanggal, jenis: "selisih", orang: r.orang.trim(), pelunasan, setoran, laporan, penjelasan, tindakLanjut: r.tindakLanjut as TindakLanjut };
     }
     if (r.jenis === "tak_teralokasi") {
         if (!Number.isSafeInteger(r.pelunasanId) || (r.pelunasanId as number) <= 0) throw salah("pelunasanId", "pelunasanId wajib bilangan bulat positif.");
@@ -606,7 +688,7 @@ const terkunci = (m: Muatan, sekarang: Date) => new GalatKasir(409, "HARI_TERKUN
 
 /**
  * Catat/koreksi setoran satu ORANG: kode dilipat ke kanonik, `dasar` = revisi terakhir yang dilihat klien (≠ sekarang -> 409
- * SETORAN_BERUBAH), rencanaSetoranOrang -> SEMUA baris dalam transaksi ini. Tidak bergantung status baca. `buktiBaru` = nama berkas
+ * SETORAN_BERUBAH), kejadian lama + aksi ini -> total baru -> rencanaSetoranOrang -> SEMUA baris dalam transaksi ini. Tidak bergantung status baca. `buktiBaru` = nama berkas
  * yang SUDAH disimpan route (lib/kasir/bukti) — dihapus route bila galat pasti.
  */
 export async function catatSetoran(isian: IsianSetoran & { buktiBaru: string | null }, oleh: string, deps: DepsHari = bawaanHari) {
@@ -623,6 +705,16 @@ export async function catatSetoran(isian: IsianSetoran & { buktiBaru: string | n
             }
             const baris = m.hasil.baris.find((b) => b.orang === orang) ?? { orang, setoranPerKode: [], setoran: null };
             const sekarangDasar = baris.setoranPerKode.map((x) => ({ kode: x.kode, revisi: x.revisi }));
+            const lama = baris.setoranPerKode.flatMap((x) => m.setoran.find((s) => s.salesmanKode === x.kode && s.revisi === x.revisi)!.rincian)
+                .sort((a, b) => a.pada.localeCompare(b.pada));
+            // Kiriman yang sama sudah tersimpan (klik ganda / jawaban pertama putus). Nominal sama TANPA nomor yang sama = setoran lain.
+            const dulu = lama.find((k) => k.id === isian.kiriman || k.kiriman === isian.kiriman);
+            if (dulu) {
+                if (dulu.tunai !== isian.tunai || dulu.transfer !== isian.transfer || dulu.giro !== isian.giro) {
+                    throw new GalatKasir(409, "KIRIMAN_BEDA", "Kiriman ini sudah tercatat dengan nominal lain (mungkin sudah dikoreksi). Muat ulang dan periksa daftar setoran.");
+                }
+                return { orang, sudahAda: true as const, revisi: sekarangDasar, buktiUrl: null };
+            }
             const sama = sekarangDasar.length === isian.dasar.length
                 && sekarangDasar.every((x) => isian.dasar.some((d) => d.kode === x.kode && d.revisi === x.revisi));
             if (!sama) {
@@ -632,28 +724,40 @@ export async function catatSetoran(isian: IsianSetoran & { buktiBaru: string | n
                     setoran: baris.setoran ? { tunai: T(baris.setoran.tunai), transfer: T(baris.setoran.transfer), giro: T(baris.setoran.giro),
                         total: T(baris.setoran.total) } : null } });
             }
+            const diganti = isian.ganti === null ? null : lama.find((k) => k.id === isian.ganti);
+            if (diganti === undefined) throw salah("ganti", "Setoran yang dikoreksi tidak ada lagi. Muat ulang lalu pilih lagi.");
+            if (diganti === null && isian.tunai + isian.transfer + isian.giro === 0 && lama.length) {
+                throw salah("tunai", "Isi nominal setoran. Untuk membatalkan setoran yang sudah tercatat, pakai Koreksi dengan nominal 0.");
+            }
+            if (diganti === null && lama.length >= KEJADIAN_MAKS) throw salah("tunai", `Maksimal ${KEJADIAN_MAKS} setoran per orang per hari.`);
             let bukti = isian.buktiBaru;
             if (isian.buktiLama) {
-                const lama = m.setoran.filter((s) => s.salesmanKode === orang).at(-1);
-                if (!lama?.buktiTransfer || lama.transfer !== isian.transfer) {
-                    throw salah("buktiTransfer", "Bukti revisi sebelumnya hanya boleh dipakai bila revisi itu punya bukti dan nominal Transfer-nya sama. Unggah bukti baru.");
+                if (!diganti?.bukti || diganti.transfer !== isian.transfer) {
+                    throw salah("buktiTransfer", "Bukti sebelumnya hanya boleh dipakai bila setoran yang dikoreksi punya bukti dan nominal Transfer-nya sama. Unggah bukti baru.");
                 }
-                bukti = lama.buktiTransfer;
+                bukti = diganti.bukti;
             }
+            const kejadian = susunKejadian(lama, { tunai: isian.tunai, transfer: isian.transfer, giro: isian.giro, bank: isian.bank, noFormKasir: isian.noFormKasir,
+                bukti: isian.transfer > 0 ? bukti : null, giroNomor: isian.giro > 0 ? isian.giroNomor : null, giroJatuhTempo: isian.giro > 0 ? isian.giroJatuhTempo : null,
+                catatan: isian.catatan }, { id: isian.kiriman, pada: sekarang.toISOString(), oleh, ganti: isian.ganti });
+            const jumlah = jumlahKejadian(kejadian);
+            const akhir = (cocok: (k: Kejadian) => boolean) => kejadian.filter(cocok).at(-1);
             // Batas total hari SEBELUM INSERT: Σ setoran orang lain + kiriman ini ≤ BATAS_HARI_SEN (tinjauan A; pasangan pertahanan kedua muatDalam).
             const totalLain = m.hasil.total.setoran - (baris.setoran?.total ?? 0);
-            if (totalLain + isian.tunai + isian.transfer + isian.giro > BATAS_HARI_SEN) {
+            if (totalLain + jumlah.tunai + jumlah.transfer + jumlah.giro > BATAS_HARI_SEN) {
                 throw new GalatKasir(409, "NOMINAL_DI_LUAR_BATAS", `Total setoran tanggal ini akan melebihi batas aman ${rupiahSen(BATAS_HARI_SEN)}. Periksa nominal.`,
                     { keadaan: { batasHari: T(BATAS_HARI_SEN), totalHariLain: T(totalLain) } });
             }
-            const rencana = rencanaSetoranOrang(baris, { tunai: isian.tunai, transfer: isian.transfer, giro: isian.giro });
+            const rencana = rencanaSetoranOrang(baris, jumlah);
             await deps.jeda("setoran:sebelum-insert");
             const sisip = await tx.insert(kasirSetoran).values(rencana.map((r) => {
                 const utama = r.salesmanKode === orang;
                 return { tanggal: isian.tanggal, salesmanKode: r.salesmanKode, revisi: r.revisi, revisiSebelumnya: r.revisiSebelumnya, tunai: T(r.tunai),
                     transfer: T(r.transfer), giro: T(r.giro), dicatatOleh: oleh, dicatatPada: sekarang,
-                    ...(utama ? { noFormKasir: isian.noFormKasir, buktiTransfer: isian.transfer > 0 ? bukti : null, giroNomor: isian.giro > 0 ? isian.giroNomor : null,
-                        giroJatuhTempo: isian.giro > 0 ? isian.giroJatuhTempo : null, catatan: isian.catatan }
+                    rincian: utama ? tulisRincian(kejadian) : [],
+                    // Kolom tunggal lama = kejadian terakhir yang memilikinya (CHECK 0032 tetap berlaku); lengkapnya di rincian.
+                    ...(utama ? { noFormKasir: akhir((k) => Boolean(k.noFormKasir))?.noFormKasir ?? isian.noFormKasir, buktiTransfer: akhir((k) => k.transfer > 0)?.bukti ?? null,
+                        giroNomor: akhir((k) => k.giro > 0)?.giroNomor ?? null, giroJatuhTempo: akhir((k) => k.giro > 0)?.giroJatuhTempo ?? null, catatan: isian.catatan }
                         : { catatan: `Dinolkan: setoran orang ${orang} dicatat di kode ${orang} (gabungan kode ${isian.tanggal.slice(0, 7)}).` }) };
             })).returning({ id: kasirSetoran.id, kode: kasirSetoran.salesmanKode, revisi: kasirSetoran.revisi, bukti: kasirSetoran.buktiTransfer });
             const utama = sisip.find((x) => x.kode === orang)!;
@@ -683,20 +787,21 @@ export async function jelaskan(isian: IsianJelaskan, oleh: string, deps: DepsHar
         if (isian.jenis === "selisih") {
             const orang = isian.orang ? orangDariKode(isian.orang, isian.tanggal, m.peta) : TANPA_SALESMAN;
             const b = m.hasil.baris.find((x) => x.orang === orang);
-            if (!b || b.status === "klop") {
+            if (!b || !menghalangi(b.status)) {
                 throw new GalatKasir(409, "TIDAK_PERLU_DIJELASKAN", "Baris ini sudah klop atau tidak ada lagi, jadi tidak perlu dijelaskan.", { keadaan: { status: b?.status ?? null } });
             }
             const setoran = b.setoran?.total ?? 0;
-            if (b.pelunasan !== isian.pelunasan || setoran !== isian.setoran) {
-                throw new GalatKasir(409, "ANGKA_BERUBAH", "Angka pelunasan/setoran sudah berubah sejak halaman dimuat. Periksa angka terbaru lalu jelaskan lagi.", {
-                    keadaan: { angka: { pelunasan: T(b.pelunasan), setoran: T(setoran) }, status: b.status } });
+            const laporan = b.laporan?.total ?? null;
+            if (b.pelunasan !== isian.pelunasan || setoran !== isian.setoran || laporan !== isian.laporan) {
+                throw new GalatKasir(409, "ANGKA_BERUBAH", "Angka laporan/pelunasan/setoran sudah berubah sejak halaman dimuat. Periksa angka terbaru lalu jelaskan lagi.", {
+                    keadaan: { angka: { pelunasan: T(b.pelunasan), setoran: T(setoran), laporan: laporan === null ? null : T(laporan) }, status: b.status } });
             }
             const akhir = m.catatan.filter((c) => orangDariKode(c.salesmanKode, isian.tanggal, m.peta) === orang && c.pelunasan === b.pelunasan
-                && c.setoran === setoran).at(-1);
+                && c.setoran === setoran && c.laporan === laporan).at(-1);
             if (akhir && akhir.penjelasan.trim() === isian.penjelasan && akhir.tindakLanjut === isian.tindakLanjut) return { sudahAda: true as const };
             await deps.jeda("jelaskan:sebelum-insert");
             const [r] = await tx.insert(kasirSelisihCatatan).values({ tanggal: isian.tanggal, salesmanKode: orang, pelunasan: T(b.pelunasan), setoran: T(setoran),
-                penjelasan: isian.penjelasan, tindakLanjut: isian.tindakLanjut, dicatatOleh: oleh, dicatatPada: sekarang }).returning({ id: kasirSelisihCatatan.id });
+                laporan: laporan === null ? null : T(laporan), penjelasan: isian.penjelasan, tindakLanjut: isian.tindakLanjut, dicatatOleh: oleh, dicatatPada: sekarang }).returning({ id: kasirSelisihCatatan.id });
             return { id: Number(r.id) };
         }
         const embers = m.hasil.takTeralokasi.filter((t) => t.pelunasanId === isian.pelunasanId);
@@ -717,7 +822,7 @@ export async function jelaskan(isian: IsianJelaskan, oleh: string, deps: DepsHar
 /**
  * Tutup hari (Kasir). Status baca dibaca `FOR SHARE` (klaim pembaca K1b menunggu transaksi ini) dan HARUS `lengkap` ∧ `lengkap_pada`
  * ≤ 15 mnt (segarUntukTutup); penghalangTutup kosong; sidik klien = sidik server. Snapshot = snapshotHari + baca (CHECK
- * kasir_hari_event_tutup_tuntas = jaring kedua). Event terakhir `tutup` -> sudahDitutup (klik ganda).
+ * kasir_hari_event_tutup_tuntas = jaring kedua) + kasus selisih bernomor di transaksi yang sama. Event terakhir `tutup` -> sudahDitutup (klik ganda).
  */
 export async function tutupHari(isian: { tanggal: string; sidik: string }, oleh: string, deps: DepsHari = bawaanHari) {
     const databaseId = (await deps.databaseId()).trim();
@@ -749,7 +854,8 @@ export async function tutupHari(isian: { tanggal: string; sidik: string }, oleh:
                 throw new GalatKasir(409, "ANGKA_BERUBAH", "Angka hari ini berubah sejak halaman dimuat. Periksa angka terbaru lalu tutup lagi.", { keadaan: { sidik } });
             }
             const ev = await sisipEvent(tx, m, { jenis: "tutup", snapshot: snapshotTersimpan(m), oleh }, sekarang);
-            return { event: { id: ev.id, pada: iso(ev.pada) } };
+            const kasus = await terapkanKasus(tx, m, { menutup: true, ditutup: true, sekarang, oleh });
+            return { event: { id: ev.id, pada: iso(ev.pada) }, kasus: kasus.dibuat };
         });
     } catch (e) {
         if (!(e instanceof GalatKasir) && kodePg(e) === "23514" && kendalaPg(e) === "kasir_hari_event_tutup_tuntas") {
@@ -775,8 +881,12 @@ export async function bukaHari(isian: { tanggal: string; alasan: string }, oleh:
 }
 
 /** Baris bukti untuk unduhan (nama berkas dari DB, bukan dari pengguna). */
-export async function cariBukti(id: number, deps: Pick<DepsHari, "db"> = bawaanHari) {
-    const [r] = await deps.db.select({ bukti: kasirSetoran.buktiTransfer, tanggal: kasirSetoran.tanggal, kode: kasirSetoran.salesmanKode,
+export async function cariBukti(id: number, kejadian: string | null, deps: Pick<DepsHari, "db"> = bawaanHari) {
+    const [r] = await deps.db.select({ bukti: kasirSetoran.buktiTransfer, rincian: kasirSetoran.rincian, tanggal: kasirSetoran.tanggal, kode: kasirSetoran.salesmanKode,
         revisi: kasirSetoran.revisi }).from(kasirSetoran).where(eq(kasirSetoran.id, id)).limit(1);
-    return r ?? null;
+    if (!r) return null;
+    const { rincian, ...x } = r;
+    // Baris sebelum 0053: kejadian tunggal `r<id>` memakai kolom bukti.
+    if (kejadian === null || (rincian === null && kejadian === `r${id}`)) return x;
+    return { ...x, bukti: ((rincian ?? []) as { id: string; bukti: string | null }[]).find((k) => k.id === kejadian)?.bukti ?? null };
 }

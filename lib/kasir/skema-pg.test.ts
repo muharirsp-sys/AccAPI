@@ -10,7 +10,7 @@ import { readFile } from "node:fs/promises";
 import { Pool, type PoolClient } from "pg";
 import { is, SQL } from "drizzle-orm";
 import { getTableConfig, PgDialect, type PgTable } from "drizzle-orm/pg-core";
-import { kasirHariEvent, kasirPelunasan, kasirPelunasanFaktur, kasirSelisihCatatan, kasirSetoran, kasirTakTeralokasiCatatan } from "../../db/schema.ts";
+import { kasirHariEvent, kasirKasus, kasirKasusEvent, kasirPelunasan, kasirPelunasanFaktur, kasirSelisihCatatan, kasirSetoran, kasirTakTeralokasiCatatan } from "../../db/schema.ts";
 import { keSen, senKeTeks } from "./rekonsiliasi.ts";
 
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
@@ -18,7 +18,8 @@ const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evalu
 
 type Migration = { nama: string; sudahAda: string; sql: string };
 const NAMA_ENTRI = "kasir (setoran, catatan, hari, cache pelunasan)";
-const TABEL = ["kasir_setoran", "kasir_selisih_catatan", "kasir_hari_event", "kasir_tak_teralokasi_catatan", "kasir_pelunasan", "kasir_pelunasan_faktur"];
+const TABEL = ["kasir_setoran", "kasir_selisih_catatan", "kasir_hari_event", "kasir_tak_teralokasi_catatan", "kasir_pelunasan", "kasir_pelunasan_faktur",
+    "kasir_kasus", "kasir_kasus_event"]; // dua terakhir: P0.4 (0053)
 const JEJAK = ["kasir_setoran", "kasir_selisih_catatan", "kasir_hari_event", "kasir_tak_teralokasi_catatan"];
 
 async function entri(nama = NAMA_ENTRI): Promise<Migration> {
@@ -119,7 +120,19 @@ test("PG K1a: DDL_K1A.sql dua kali idempoten + VERIFIKASI; sesudahnya migrate-pg
         bentuk = await katalog(pool);
         // Drizzle kasirSetoran = K1a + kolom giro K2a (owner 12 Okt; entri migrate-pg sendiri, diuji lib/kasir/hari-pg.test.ts).
         await migrasi(pool, await entri("kasir_setoran giro (K2a)"));
+        // ... + P0.4 tahap 3 (0053): OK, SKIP, SQL mentah aman diulang.
+        const p04 = await entri("kasir tiga sumber");
+        assert.equal(await migrasi(pool, p04), `OK ${p04.nama}`);
+        assert.equal(await migrasi(pool, p04), `SKIP ${p04.nama}`);
+        await pool.query(p04.sql);
         bentukK2a = await katalog(pool);
+        for (const t of ["kasir_kasus", "kasir_kasus_event"]) await assert.rejects(pool.query(`TRUNCATE ${t} CASCADE`), /append-only/, `${t}: TRUNCATE ditolak`);
+    });
+    await denganSkema(async (pool) => {
+        await migrasi(pool, m);
+        await migrasi(pool, await entri("kasir_setoran giro (K2a)"));
+        await pool.query(await berkas("../../db/migrations/0053_kasir_tiga_sumber.sql"));
+        assert.deepEqual(await katalog(pool), bentukK2a, "db/migrations/0053 = entri migrate-pg");
     });
     await denganSkema(async (pool) => {
         for (let i = 0; i < 2; i++) {
@@ -135,7 +148,7 @@ test("PG K1a: DDL_K1A.sql dua kali idempoten + VERIFIKASI; sesudahnya migrate-pg
     const k = bentukK2a!;
     const tabelDrizzle: [string, PgTable][] = [["kasir_setoran", kasirSetoran], ["kasir_selisih_catatan", kasirSelisihCatatan],
         ["kasir_hari_event", kasirHariEvent], ["kasir_tak_teralokasi_catatan", kasirTakTeralokasiCatatan], ["kasir_pelunasan", kasirPelunasan],
-        ["kasir_pelunasan_faktur", kasirPelunasanFaktur]];
+        ["kasir_pelunasan_faktur", kasirPelunasanFaktur], ["kasir_kasus", kasirKasus], ["kasir_kasus_event", kasirKasusEvent]];
     for (const [nama, t] of tabelDrizzle) {
         const cfg = getTableConfig(t);
         assert.deepEqual(

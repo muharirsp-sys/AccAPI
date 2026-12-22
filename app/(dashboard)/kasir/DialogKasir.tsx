@@ -1,6 +1,7 @@
 /*
  * Tujuan: Dialog tulis layar Kasir ↔ Incaso (K2b, BL-59; KASIR-KONTRAK §8.4–§8.7): setoran (Tunai/Transfer/Giro; Form Kasir wajib bila > 0,
- *   bukti foto/PDF WAJIB bila Transfer > 0, Giro wajib nomor BG + jatuh tempo — owner 12 Okt), jelaskan (selisih orang / uang tak teralokasi),
+ *   bank + bukti foto/PDF WAJIB bila Transfer > 0, Giro wajib nomor BG + jatuh tempo — owner 12 Okt, 22 Des; setoran baru MENAMBAH, `ganti` =
+ *   koreksi satu setoran), jelaskan (selisih orang / uang tak teralokasi),
  *   tutup hari, buka kembali (OM/Admin), konfirmasi hapus massal cache. Semua lewat ConfirmDialog (tanpa window.*), satu POST per klik.
  * Caller: Kasir.tsx (dipasang hanya saat dialog itu aktif).
  * Dependensi: components/fiori (ConfirmDialog, FormField, useUnsavedGuard, MessageStrip, KeyValues), ./bersama (kirimKasir, nominalKeTeks, format),
@@ -14,9 +15,11 @@ import { useState, type ReactNode } from "react";
 import { MessageStrip } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useUnsavedGuard } from "@/components/fiori/interactive";
 import {
-    bulatAtas100, kirimKasir, LABEL_STATUS, LABEL_TINDAK, labelEmber, namaTampil, nominalKeTeks, panjang, rp, rpSen, senDari,
-    tanggalPanjang, waktuWita, type BarisOrang, type Ember, type Hari, type Jawab, type TindakLanjut,
+    bulatAtas100, kirimKasir, LABEL_KASUS, LABEL_STATUS, LABEL_TINDAK, labelEmber, namaTampil, nominalKeTeks, panjang, perluDijelaskan, rp, rpSen, senDari,
+    tanggalPanjang, waktuWita, type BarisOrang, type Ember, type Hari, type Jawab, type JenisKasus, type Kejadian, type TindakLanjut,
 } from "./bersama";
+import { BANK_TRANSFER } from "@/lib/form-kontrol/nota";
+import { tenggatPosting } from "@/lib/kasir/rekonsiliasi";
 import { KOSONG } from "@/lib/tampil";
 
 /** Kabar ke pemanggil. `ragu` = jawaban TIDAK PASTI: pemanggil menutup dialog, memuat ulang, lalu membandingkan dengan `periksa`. */
@@ -36,11 +39,10 @@ function tolak(j: Extract<Jawab, { jenis: "tolak" }>, kabar: Kabar, tambahan = "
 
 const geserHari = (ymd: string, n: number) => { const d = new Date(`${ymd}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const tampilAngka = (t: string) => (Number(t) ? Number(t).toLocaleString("id-ID", { maximumFractionDigits: 2 }) : "");
-/** Isian awal: koreksi = nominal + Form Kasir/BG revisi terakhir; baru = kosong. */
-const isiDari = (b: BarisOrang | null) => ({
-    tunai: b?.setoran ? tampilAngka(b.setoran.tunai) : "", transfer: b?.setoran ? tampilAngka(b.setoran.transfer) : "",
-    giro: b?.setoran ? tampilAngka(b.setoran.giro) : "", form: b?.setoranTerakhir?.noFormKasir ?? "", bg: b?.setoranTerakhir?.giroNomor ?? "",
-    tempo: b?.setoranTerakhir?.giroJatuhTempo ?? "", catatan: "",
+/** Isian awal: koreksi = isi setoran yang dikoreksi; baru = kosong. */
+const isiDari = (k: Kejadian | null) => ({
+    tunai: k ? tampilAngka(k.tunai) : "", transfer: k ? tampilAngka(k.transfer) : "", giro: k ? tampilAngka(k.giro) : "", bank: k?.bank ?? "",
+    form: k?.noFormKasir ?? "", bg: k?.giroNomor ?? "", tempo: k?.giroJatuhTempo ?? "", catatan: k?.catatan ?? "",
 });
 /** Klien tidak lebih ketat dari server (server memeriksa MAGIC BYTES): tipe ATAU ekstensi yang dikenal cukup. */
 const BUKTI_TIPE = /\.(jpe?g|jpe|jfif|png|pdf)$/i;
@@ -52,7 +54,7 @@ const MAKS_BUKTI = 5 * 1024 * 1024;
 
 type Pilihan = { kode: string; orang: string; nama: string };
 
-export function DialogSetoran({ hari, tanggal, kunci, kabar, orangAwal }: Umum & { orangAwal: string | null }) {
+export function DialogSetoran({ hari, tanggal, kunci, kabar, orangAwal, ganti }: Umum & { orangAwal: string | null; ganti?: string }) {
     // Pilihan pegawai: orang yang sudah ada di hari ini (kecuali Tanpa salesman) + pegawai salesman aktif (setoran tanpa pelunasan).
     const pilihan: Pilihan[] = [];
     for (const o of hari.orang) if (o.orang !== "") pilihan.push({ kode: o.orang, orang: o.orang, nama: o.nama });
@@ -61,9 +63,11 @@ export function DialogSetoran({ hari, tanggal, kunci, kabar, orangAwal }: Umum &
     const terpilih = pilihan.find((p) => p.orang === pilih) ?? null;
     const barisDari = (o: string): BarisOrang | null => hari.orang.find((x) => x.orang === o && o !== "") ?? null;
     const baris = barisDari(pilih);
-    const t0 = baris?.setoranTerakhir;
-    const [isi, setIsi] = useState(() => isiDari(baris));
+    const diganti = baris?.kejadian.find((k) => k.id === ganti) ?? null;
+    const [isi, setIsi] = useState(() => isiDari(diganti));
     const [bukti, setBukti] = useState<File | null>(null);
+    // Satu nomor per dialog: kiriman yang sampai dua kali dikenali server dari nomornya, bukan dari nominal yang kebetulan sama.
+    const [kiriman] = useState(() => crypto.randomUUID());
     const [awalIsi] = useState(isi);
     const ubah = (k: keyof typeof isi) => (v: string) => setIsi((s) => ({ ...s, [k]: v }));
     const dirty = bukti !== null || (Object.keys(isi) as (keyof typeof isi)[]).some((k) => isi[k] !== awalIsi[k]) || pilih !== (orangAwal ?? "");
@@ -73,10 +77,12 @@ export function DialogSetoran({ hari, tanggal, kunci, kabar, orangAwal }: Umum &
     const galatNominal = (k: keyof typeof n) => ("galat" in n[k] ? (n[k] as { galat: string }).galat : undefined);
     const sen = (k: keyof typeof n) => ("sen" in n[k] ? (n[k] as { sen: number }).sen : 0);
     const total = sen("tunai") + sen("transfer") + sen("giro");
-    const pelSen = senDari(baris?.pelunasan);
-    // Bukti revisi lama dipakai ulang hanya bila revisi terakhir kode UTAMA punya bukti DAN transfernya sama (§8.4 buktiLama).
-    const revLama = t0 && t0.kode === baris?.orang ? hari.riwayat.setoran.find((r) => r.id === t0.id) : undefined;
-    const buktiLama = !bukti && sen("transfer") > 0 && Boolean(revLama?.buktiUrl) && senDari(revLama?.transfer) === sen("transfer");
+    // Setoran lain hari itu tetap: total orang = setoran lain + isian ini.
+    const lain = { tunai: 0, transfer: 0, giro: 0 };
+    for (const x of baris?.kejadian ?? []) if (x.id !== diganti?.id) for (const c of ["tunai", "transfer", "giro"] as const) lain[c] += senDari(x[c]) ?? 0;
+    const totalOrang = lain.tunai + lain.transfer + lain.giro + total;
+    // Bukti lama hanya untuk koreksi setoran yang punya bukti DAN transfernya sama (§8.4 buktiLama).
+    const buktiLama = !bukti && sen("transfer") > 0 && Boolean(diganti?.buktiUrl) && senDari(diganti?.transfer) === sen("transfer");
     const bawah = geserHari(tanggal, -7);
     const atas = `${Number(tanggal.slice(0, 4)) + 1}${tanggal.slice(4)}`;
     // Berkas hanya berarti bila Transfer > 0 (selain itu tidak dikirim): galatnya tidak boleh mengunci Simpan dari kolom yang tersembunyi.
@@ -86,8 +92,11 @@ export function DialogSetoran({ hari, tanggal, kunci, kabar, orangAwal }: Umum &
 
     const blok = kunci
         ?? (!terpilih ? "Pilih pegawai dulu"
+            : ganti && !diganti ? "Setoran yang dikoreksi tidak ada lagi di data terbaru"
             : galatNominal("tunai") ? `Tunai: ${galatNominal("tunai")}` : galatNominal("transfer") ? `Transfer: ${galatNominal("transfer")}`
             : galatNominal("giro") ? `Giro: ${galatNominal("giro")}`
+            : !diganti && total === 0 && (baris?.kejadian.length ?? 0) > 0 ? "Isi nominal setoran"
+            : sen("transfer") > 0 && !isi.bank ? "Pilih bank penerima Transfer"
             : total > 0 && !isi.form.trim() ? "Isi Nomor Form Kasir (wajib bila setoran lebih dari 0)"
             : panjang(isi.form) > 100 ? "Nomor Form Kasir maksimal 100 karakter"
             : sen("transfer") > 0 && !bukti && !buktiLama ? "Unggah bukti transfer (foto/PDF); wajib untuk setoran Transfer"
@@ -104,8 +113,10 @@ export function DialogSetoran({ hari, tanggal, kunci, kabar, orangAwal }: Umum &
         const dikirim = { tunai: sen("tunai"), transfer: sen("transfer"), giro: sen("giro") };
         const giroAda = dikirim.giro > 0;
         const data: Record<string, unknown> = {
-            tanggal, orang: terpilih.kode, tunai: teks("tunai"), transfer: teks("transfer"), giro: teks("giro"),
+            tanggal, kiriman, orang: terpilih.kode, tunai: teks("tunai"), transfer: teks("transfer"), giro: teks("giro"),
             ...(isi.form.trim() ? { noFormKasir: isi.form.trim() } : {}),
+            ...(dikirim.transfer > 0 ? { bank: isi.bank } : {}),
+            ...(diganti ? { ganti: diganti.id } : {}),
             ...(giroAda ? { giroNomor: isi.bg.trim(), giroJatuhTempo: isi.tempo } : {}),
             ...(buktiLama ? { buktiLama: true } : {}),
             ...(isi.catatan.trim() ? { catatan: isi.catatan.trim() } : {}),
@@ -119,28 +130,26 @@ export function DialogSetoran({ hari, tanggal, kunci, kabar, orangAwal }: Umum &
         }
         const j = await kirimKasir("/api/kasir/setoran", body);
         const nama = namaTampil(terpilih);
+        if (j.jenis === "ok" && j.data.sudahAda) return kabar.selesai(`Setoran ${nama} ini sudah tercatat (klik ganda); tidak dicatat dua kali.`);
         if (j.jenis === "ok") {
             const rev = Array.isArray(j.data.revisi) ? (j.data.revisi as { kode: string; revisi: number }[]).find((r) => r.kode === terpilih.orang) : undefined;
             return kabar.selesai(`Setoran ${nama} tersimpan${rev ? ` (revisi ${rev.revisi})` : ""}.`);
         }
         const dasarKirim = JSON.stringify([...(baris?.dasar ?? [])].map((d) => `${d.kode}:${d.revisi}`).sort());
-        const sama = (s: { tunai: string; transfer: string; giro: string } | null | undefined) =>
-            Boolean(s) && senDari(s!.tunai) === dikirim.tunai && senDari(s!.transfer) === dikirim.transfer && senDari(s!.giro) === dikirim.giro;
         if (j.jenis === "ragu") {
             return kabar.ragu(`setoran ${nama}`, (h) => {
                 const b = h.orang.find((o) => o.orang === terpilih.orang);
                 const sekarang = JSON.stringify((b?.dasar ?? []).map((d) => `${d.kode}:${d.revisi}`).sort());
                 if (sekarang === dasarKirim) return `Belum tersimpan: revisi setoran ${nama} masih sama seperti sebelum dikirim. Catat lagi bila perlu.`;
-                const utama = b?.setoranPerKode.find((x) => x.kode === terpilih.orang);
-                return utama && sama(utama)
-                    ? `Tersimpan: setoran ${nama} revisi ${utama.revisi} tercatat dengan nominal yang Anda kirim. Jangan catat lagi.`
-                    : `Setoran ${nama} berubah ke revisi baru dengan nominal lain. Periksa riwayat revisi sebelum mencatat lagi.`;
+                const ada = b?.kejadian.some((k) => k.id === kiriman || k.kiriman === kiriman);
+                if (ada) return `Tersimpan: setoran ${nama} yang Anda kirim sudah tercatat. Jangan catat lagi.`;
+                return diganti && total === 0 && !b?.kejadian.some((k) => k.id === diganti.id)
+                    ? `Setoran ${nama} yang Anda batalkan sudah tidak ada di daftar.`
+                    : `Setoran ${nama} diubah kiriman lain, sedangkan kiriman Anda belum tercatat. Periksa daftar Setoran diterima, lalu catat lagi bila belum ada.`;
             });
         }
         if (j.kode === "SETORAN_BERUBAH") {
-            const k = (j.data.keadaan ?? {}) as { setoran?: { tunai: string; transfer: string; giro: string } | null };
-            if (sama(k.setoran)) return kabar.selesai(`Setoran ${nama} dengan nominal yang sama sudah tercatat (klik ganda); tidak dicatat dua kali.`);
-            tolak(j, kabar, "Data dimuat ulang; periksa revisi terbaru sebelum menyimpan lagi.");
+            tolak(j, kabar, "Kiriman ini BELUM tercatat. Data dimuat ulang; bila setoran ini belum ada di daftar di bawah, tekan Simpan setoran lagi.");
         }
         tolak(j, kabar);
     }
@@ -149,7 +158,7 @@ export function DialogSetoran({ hari, tanggal, kunci, kabar, orangAwal }: Umum &
         <FormField label="Pegawai" required help={orangAwal === null ? "Pilih salesman; bisa juga pegawai tanpa pelunasan hari ini (setoran tanpa pelunasan)." : undefined}>
             {(a) => (
                 <select {...a} className="fi-input" value={pilih} disabled={orangAwal !== null}
-                    onChange={(e) => { setPilih(e.target.value); setIsi(isiDari(barisDari(e.target.value))); setBukti(null); }}>
+                    onChange={(e) => { setPilih(e.target.value); setIsi(isiDari(null)); setBukti(null); }}>
                     <option value="">Pilih pegawai…</option>
                     {pilihan.map((p) => <option key={p.orang} value={p.orang}>{namaTampil(p)}</option>)}
                 </select>
@@ -161,25 +170,39 @@ export function DialogSetoran({ hari, tanggal, kunci, kabar, orangAwal }: Umum &
             {(a) => <input {...a} className="fi-input fi-tnum" inputMode="decimal" value={isi[k]} placeholder="0" onChange={(e) => ubah(k)(e.target.value)} />}
         </FormField>
     );
-    const selisihSen = pelSen === null ? null : total - pelSen;
-    const klop = pelSen !== null && (total === pelSen || total === bulatAtas100(pelSen));
+    // Perkiraan hasil sesudah disimpan, urutan aturan = server (lib/kasir/rekonsiliasi nilaiOrang).
+    const lapor = senDari(baris?.laporan?.total);
+    const pel = baris ? senDari(baris.pelunasan) : hari.incaso.lengkap ? 0 : null;
+    const cocok = (x: number) => totalOrang === x || totalOrang === bulatAtas100(x);
+    const WAJIB = "wajib dijelaskan sebelum Tutup";
+    const perkiraan = lapor !== null && !cocok(lapor) ? `Beda ${rpSen(totalOrang - lapor)} dengan laporan Sales, ${WAJIB}`
+        : pel === null ? lapor === null ? KOSONG : "Sama dengan laporan Sales; pelunasan belum terbaca"
+        : cocok(pel) ? "Klop"
+        : lapor !== null && pel < totalOrang ? `Menunggu posting ${rpSen(totalOrang - pel)}`
+        : `Beda ${rpSen(totalOrang - pel)} dengan pelunasan, ${WAJIB}`;
 
     return (
-        <ConfirmDialog open onClose={kabar.tutup} tag={baris?.setoran ? "Koreksi setoran" : "Setoran"}
-            title={terpilih ? `Catat setoran ${namaTampil(terpilih)}, ${tanggalPanjang(tanggal)}` : `Catat setoran, ${tanggalPanjang(tanggal)}`}
+        <ConfirmDialog open onClose={kabar.tutup} tag={diganti ? "Koreksi setoran" : "Setoran"}
+            title={terpilih ? `${diganti ? "Koreksi" : "Catat"} setoran ${namaTampil(terpilih)}, ${tanggalPanjang(tanggal)}` : `Catat setoran, ${tanggalPanjang(tanggal)}`}
             description={dirty ? <span className="fi-draft">Draf belum disimpan</span> : undefined}
             confirmLabel="Simpan setoran" confirmDisabled={blok} alasanTerlihat onConfirm={simpan}
             facts={[
-                ["Pelunasan Incaso", baris?.pelunasan == null ? (baris ? "belum terbaca" : "tidak ada (setoran tanpa pelunasan)") : `${rp(baris.pelunasan)}${baris.jumlahFaktur != null ? ` · ${baris.jumlahFaktur} faktur` : ""}`],
-                ["Total setoran", rpSen(total)],
-                ["Selisih", selisihSen === null ? KOSONG : <span key="s">{rpSen(selisihSen)} · {klop ? "Klop" : "Selisih, wajib dijelaskan sebelum Tutup"}</span>],
+                ["Laporan Sales", baris?.laporan ? `${rp(baris.laporan.total)} · ${baris.laporan.kunjungan} kunjungan` : "tidak ada"],
+                ["Pelunasan Incaso", baris?.pelunasan == null ? (pel === null ? "belum terbaca" : "tidak ada (setoran tanpa pelunasan)") : `${rp(baris.pelunasan)}${baris.jumlahFaktur != null ? ` · ${baris.jumlahFaktur} faktur` : ""}`],
+                ["Total setoran", totalOrang === total ? rpSen(total) : `${rpSen(totalOrang)} (setoran ini ${rpSen(total)})`],
+                ["Sesudah disimpan", perkiraan],
             ]}>
             {opsi}
-            {baris?.setoran && (
-                <MessageStrip tone="info" title="Koreksi = revisi baru; revisi lama tetap tercatat.">
-                    {baris.setoranPerKode.map((x) => `${x.kode} revisi ${x.revisi}: Tunai ${rp(x.tunai)} · Transfer ${rp(x.transfer)} · Giro ${rp(x.giro)}`).join("; ")}
-                    {t0?.noFormKasir ? ` · Form Kasir ${t0.noFormKasir}` : ""}
-                    {baris.setoranPerKode.length > 1 ? ` Kode lain milik ${baris.orang} dicatat 0 (digabung ke ${baris.orang}).` : ""}
+            {diganti ? (
+                <MessageStrip tone="info" title={`Mengoreksi setoran ${waktuWita(diganti.pada)} WITA, ${rp(diganti.total)}.`}>
+                    Isian lama tetap tersimpan di riwayat. Semua nominal 0 = setoran ini dibatalkan.
+                </MessageStrip>
+            ) : (baris?.kejadian.length ?? 0) > 0 && (
+                <MessageStrip tone="info" title={`Sudah ada ${baris!.kejadian.length} setoran hari ini, total ${rp(baris!.setoran?.total)}.`}>
+                    <ul aria-label="Setoran yang sudah ada" className="fi-small fi-tnum">
+                        {baris!.kejadian.map((k) => <li key={k.id}>{waktuWita(k.pada)} WITA · {k.oleh} · {rp(k.total)} · Form {k.noFormKasir ?? KOSONG}</li>)}
+                    </ul>
+                    Isian ini ditambahkan sebagai setoran berikutnya. Untuk memperbaiki yang lama, tutup dialog lalu tekan Koreksi… di setoran itu.
                 </MessageStrip>
             )}
             <div className="fi-formgrid">
@@ -191,11 +214,21 @@ export function DialogSetoran({ hari, tanggal, kunci, kabar, orangAwal }: Umum &
                 </FormField>
             </div>
             {sen("transfer") > 0 && (
-                <FormField label="Bukti transfer" required error={galatBukti}
-                    help={buktiLama ? `Bukti revisi ${revLama?.revisi} dipakai lagi (transfer sama). Pilih berkas untuk menggantinya.` : "Foto JPG/PNG atau PDF, maksimal 5 MB."}>
-                    {(a) => <input {...a} className="fi-input" type="file" accept="image/jpeg,image/png,application/pdf,.jpg,.jpeg,.jpe,.jfif,.png,.pdf"
-                        onChange={(e) => setBukti(e.target.files?.[0] ?? null)} />}
-                </FormField>
+                <div className="fi-formgrid">
+                    <FormField label="Bank penerima" required help="Rekening perusahaan yang menerima uangnya.">
+                        {(a) => (
+                            <select {...a} className="fi-input" value={isi.bank} onChange={(e) => ubah("bank")(e.target.value)}>
+                                <option value="">Pilih bank…</option>
+                                {BANK_TRANSFER.map((x) => <option key={x}>{x}</option>)}
+                            </select>
+                        )}
+                    </FormField>
+                    <FormField label="Bukti transfer" required error={galatBukti}
+                        help={buktiLama ? "Bukti sebelumnya dipakai lagi (transfer sama). Pilih berkas untuk menggantinya." : "Foto JPG/PNG atau PDF, maksimal 5 MB."}>
+                        {(a) => <input {...a} className="fi-input" type="file" accept="image/jpeg,image/png,application/pdf,.jpg,.jpeg,.jpe,.jfif,.png,.pdf"
+                            onChange={(e) => setBukti(e.target.files?.[0] ?? null)} />}
+                    </FormField>
+                </div>
             )}
             {sen("giro") > 0 && (
                 <div className="fi-formgrid">
@@ -238,7 +271,7 @@ export function DialogJelaskan({ hari, tanggal, kunci, kabar, target }: Umum & {
 
     async function simpan() {
         const body = b
-            ? { tanggal, jenis: "selisih", orang: b.orang, angka: { pelunasan: b.pelunasan ?? "0", setoran: b.setoran?.total ?? "0" }, penjelasan: teks.trim(), tindakLanjut: tindak }
+            ? { tanggal, jenis: "selisih", orang: b.orang, angka: { pelunasan: b.pelunasan ?? "0", setoran: b.setoran?.total ?? "0", laporan: b.laporan?.total ?? null }, penjelasan: teks.trim(), tindakLanjut: tindak }
             : { tanggal, jenis: "tak_teralokasi", pelunasanId: e!.pelunasanId, angka: { sisa: e!.sisa }, penjelasan: teks.trim() };
         const j = await kirimKasir("/api/kasir/jelaskan", body);
         const apa = b ? `selisih ${namaTampil(b)}` : `uang tak teralokasi ${e!.nomor}`;
@@ -253,16 +286,17 @@ export function DialogJelaskan({ hari, tanggal, kunci, kabar, target }: Umum & {
     }
 
     const facts: Array<[string, ReactNode]> = b ? [
+        ["Laporan Sales", b.laporan ? `${rp(b.laporan.total)} · ${b.laporan.kunjungan} kunjungan` : "tanpa laporan"],
         ["Pelunasan Incaso", `${rp(b.pelunasan)}${b.jumlahFaktur != null ? ` · ${b.jumlahFaktur} faktur` : ""}`],
         ["Setoran Kasir", b.setoran ? rp(b.setoran.total) : "belum setor"],
-        ["Selisih", `${rp(b.selisih)}${b.status ? ` · ${LABEL_STATUS[b.status].label}` : ""}`],
+        ["Beda", `${rp(b.beda)}${b.status ? ` · ${LABEL_STATUS[b.status].label}` : ""}`],
     ] : e ? [
         ["Pelunasan", e.nomor], ["Alasan", labelEmber(e)], ["Sisa", rp(e.sisa)],
         ["Orang", e.orang.length ? e.orang.map(namaTampil).join(", ") : KOSONG],
     ] : [];
     return (
         <ConfirmDialog open onClose={kabar.tutup} tag="Jelaskan"
-            title={b ? `Jelaskan ${b.status === "belum_setor" ? "belum setor" : "selisih"} ${namaTampil(b)} · ${rp(b.selisih)}` : `Jelaskan uang tak teralokasi ${e?.nomor ?? ""}`}
+            title={b ? `Jelaskan ${b.status === "belum_setor" ? "belum setor" : "selisih"} ${namaTampil(b)} · ${rp(b.beda)}` : `Jelaskan uang tak teralokasi ${e?.nomor ?? ""}`}
             description="Penjelasan terikat ke angka saat ini; bila angka berubah sesudahnya, penjelasan tidak berlaku lagi."
             facts={facts} confirmLabel="Simpan penjelasan" confirmDisabled={blok} alasanTerlihat onConfirm={simpan}>
             <Penjelasan nilai={teks} ubah={setTeks} />
@@ -284,15 +318,29 @@ export function DialogJelaskan({ hari, tanggal, kunci, kabar, target }: Umum & {
 
 export function DialogTutup({ hari, tanggal, kunci, kabar, onBasi }: Umum & { onBasi: () => void }) {
     const klop = hari.orang.filter((o) => o.status === "klop").length;
-    const dijelaskan = hari.orang.filter((o) => o.status !== "klop" && o.dijelaskan).length;
+    const dijelaskan = hari.orang.filter((o) => perluDijelaskan(o.status) && o.dijelaskan).length;
     const ember = (hari.takTeralokasi ?? []).length;
+    const menunggu = hari.orang.filter((o) => o.status === "menunggu_posting").length;
+    // Perkiraan kasus baru (server yang memutuskan, lib/kasir/kasus rencanaKasus): belum ada kasus terbuka, dan bukan yang sudah diselesaikan
+    // penanggung jawab dengan nominal yang sama.
+    const sudahAda = (jenis: JenisKasus, nominal: string | null, cocok: (k: Hari["kasus"][number]) => boolean) =>
+        hari.kasus.some((k) => k.jenis === jenis && cocok(k) && (!k.selesai || (k.selesai === "selesai" && k.nominal === nominal)));
+    const calon: [JenisKasus, number][] = [
+        ["selisih_setoran", hari.orang.filter((o) => perluDijelaskan(o.status) && !sudahAda("selisih_setoran", o.beda, (k) => k.orang === o.orang)).length],
+        ["metode_beda", hari.orang.filter((o) => o.status === "metode_beda" && !sudahAda("metode_beda", o.beda, (k) => k.orang === o.orang)).length],
+        ["posting_terlambat", Date.parse(hari.sekarang) < tenggatPosting(tanggal).getTime() ? 0
+            : hari.orang.filter((o) => o.status === "menunggu_posting" && !sudahAda("posting_terlambat", o.beda, (k) => k.orang === o.orang)).length],
+        ["tak_teralokasi", new Set((hari.takTeralokasi ?? []).filter((e) => !sudahAda("tak_teralokasi", e.sisa, (k) => k.pelunasanId === e.pelunasanId)).map((e) => e.pelunasanId)).size],
+    ];
+    const adaCalon = calon.filter(([, n]) => n > 0);
     const akhir = hari.hari.event.at(-1)?.id ?? 0;
     const blok = kunci ?? (!hari.sidik ? "Angka Incaso belum terbaca lengkap" : !hari.segarUntukTutup ? "Pelunasan perlu disegarkan dulu" : undefined);
 
     async function simpan() {
         const j = await kirimKasir("/api/kasir/tutup", { tanggal, sidik: hari.sidik });
         if (j.jenis === "ok") {
-            return kabar.selesai(j.data.sudahDitutup ? `Hari ${tanggalPanjang(tanggal)} sudah ditutup sebelumnya; tidak dicatat dua kali.` : `Hari ${tanggalPanjang(tanggal)} ditutup.`);
+            return kabar.selesai(j.data.sudahDitutup ? `Hari ${tanggalPanjang(tanggal)} sudah ditutup sebelumnya; tidak dicatat dua kali.`
+                : `Hari ${tanggalPanjang(tanggal)} ditutup.${Array.isArray(j.data.kasus) && j.data.kasus.length ? ` ${j.data.kasus.length} kasus dibuat: ${j.data.kasus.join(", ")}.` : ""}`);
         }
         if (j.jenis === "ragu") {
             return kabar.ragu(`tutup hari ${tanggalPanjang(tanggal)}`, (h) => {
@@ -311,8 +359,11 @@ export function DialogTutup({ hari, tanggal, kunci, kabar, onBasi }: Umum & { on
                 ["Klop", `${klop} dari ${hari.orang.length} orang`],
                 ["Selisih dijelaskan", `${dijelaskan} orang`],
                 ["Uang tak teralokasi dijelaskan", `${ember}`],
-                ["Pelunasan Incaso", rp(hari.total.pelunasan)],
+                ["Kasus yang akan dibuat", adaCalon.length ? adaCalon.map(([k, n]) => `${n} ${LABEL_KASUS[k].toLowerCase()}`).join(", ") : "Tidak ada"],
+                ...(menunggu ? [["Menunggu posting", `${menunggu} orang · ${rp(hari.total.menungguPosting)}`] as [string, ReactNode]] : []),
+                ["Laporan Sales", rp(hari.total.laporan)],
                 ["Setoran Kasir", rp(hari.total.setoran)],
+                ["Pelunasan Incaso", rp(hari.total.pelunasan)],
                 ["Pelunasan dibaca lengkap", hari.baca?.lengkapPada ? `${waktuWita(hari.baca.lengkapPada)} WITA${hari.baca.akun ? ` · akun sinkron ${hari.baca.akun}` : ""}` : KOSONG],
                 ["Sesudah ditutup", "Setoran dan penjelasan terkunci; membuka kembali hanya OM/Admin dengan alasan."],
             ]} />

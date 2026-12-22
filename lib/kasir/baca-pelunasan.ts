@@ -68,7 +68,7 @@ export interface TokoBaca {
         Promise<{ diklaim: true; akunLama: string | null; penuhTertunda: boolean } | { diklaim: false; status: StatusBaca }>;
     /** Catat baca penuh yang tertunda (tanpa menyentuh lease/token pemegang). */
     tandaiPenuhTertunda(databaseId: string, tanggal: string): Promise<void>;
-    /** Tanggal ≥ `sejak` yang masih bertanda baca penuh tertunda (cron ikut membacanya). */
+    /** Tanggal ≥ `sejak` yang bertanda baca penuh tertunda ATAU belum `lengkap` dan terakhir dicoba > 1 jam lalu (cron ikut membacanya). */
     tanggalTertunda(databaseId: string, sejak: string): Promise<string[]>;
     status(databaseId: string, tanggal: string): Promise<StatusBaca>;
     /** id -> last_update cache pelunasan bertanggal itu. */
@@ -307,6 +307,8 @@ type Db = NodePgDatabase<Record<string, unknown>>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 const LEASE = sql.raw(`interval '${LEASE_DETIK} seconds'`);
+/** P0.4: tanggal lama yang gagal/sebagian dicoba lagi paling cepat tiap 1 jam (sebab tetap, mis. nominal ditolak, tidak dibaca tiap 15 menit). */
+const JEDA_ULANG = sql.raw("interval '1 hour'");
 const JEDA_LENGKAP = sql.raw(`interval '${JEDA_LENGKAP_DETIK} seconds'`);
 /** Waktu keluar sebagai ISO UTC (`…Z`) — driver Drizzle mengembalikan timestamptz mentah sebagai teks PG. */
 const isoPg = (kolom: string) => sql.raw(`to_char(${kolom} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ${kolom}`);
@@ -365,7 +367,8 @@ export function tokoPg(d: Db): TokoBaca {
         },
         async tanggalTertunda(databaseId, sejak) {
             const r = await d.execute(sql`SELECT tanggal::text AS tanggal FROM kasir_pelunasan_baca WHERE database_id = ${databaseId}
-                AND penuh_tertunda_pada IS NOT NULL AND tanggal >= ${sejak}::date ORDER BY tanggal`);
+                AND tanggal >= ${sejak}::date
+                AND (penuh_tertunda_pada IS NOT NULL OR (status <> 'lengkap' AND mulai_pada < now() - ${JEDA_ULANG})) ORDER BY tanggal`);
             return r.rows.map((x) => String(x.tanggal));
         },
         async tandaiPenuhTertunda(databaseId, tanggal) {

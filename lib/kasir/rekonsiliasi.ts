@@ -7,12 +7,15 @@
  *   (b) masterSalesmanId -> kode (accurate_employee.number) -> ORANG (gabungan sales_code_merge per bulan);
  *   (c) rekonsiliasi per orang per hari: klop = sama persis ATAU setoran = total dibulatkan KE ATAS ke kelipatan Rp 100;
  *       Tutup hari terhalang sampai setiap selisih orang DAN setiap ember tak teralokasi dijelaskan (owner 11 Okt, T2);
+ *       P0.4 tahap 3 (owner 22 Des): TIGA sumber per orang — laporan Sales (hasil tagih Form Kontrol) | setoran Kasir | pelunasan Accurate.
+ *       Pelunasan sebuah nota ikut Sales yang MELAPOR menagihnya hari itu (mengganti keputusan 11 Okt "ikut salesman faktur"; tanpa laporan
+ *       tetap salesman faktur). Status `metode_beda` dan `menunggu_posting` terlihat tetapi tidak menghalangi Tutup;
  *   (d) kunci hari: tutup/kunci tercatat ATAU ≥ 20.00 WITA; dibuka kembali hanya oleh event buka beralasan.
  * Keputusan owner: scratch/fiori-intake/OWNER-ANSWERS-S7-2026-10-10.md (C8 + Kasir 11 Okt). Kontrak: docs/handover/KASIR-KONTRAK.md.
  * Caller: K1b (pembaca Accurate, cache kasir_pelunasan*), K2 (route & UI /kasir), K3 (Beranda).
  * Dependensi: lib/insentif-payment-date (todayWita), lib/promo-ui (rupiah) — keduanya murni.
- * Main Functions: keSen, senKeTeks, alokasiPelunasan, orangDariKode, orangDariSalesmanId, klop, bulatkanKeAtas100,
- *   rekonsiliasiHari, rencanaSetoranOrang, penghalangTutup, snapshotHari, batasKunci, statusHari, bolehDiubah, hariKerja.
+ * Main Functions: keSen, senKeTeks, alokasiPelunasan, orangDariKode, orangDariSalesmanId, orangFaktur, denganPenagih, klop, bulatkanKeAtas100,
+ *   rekonsiliasiHari, menghalangi, tenggatPosting, rencanaSetoranOrang, penghalangTutup, snapshotHari, batasKunci, statusHari, bolehDiubah, hariKerja.
  * Side Effects: tidak ada.
  *
  * SEMUA nominal = SEN (bilangan bulat aman; Rp 1 = 100 sen) — tanpa galat floating. Nominal rusak = RangeError (gagal keras),
@@ -142,7 +145,7 @@ export function alokasiPelunasan(daftar: readonly Pelunasan[], peta: PetaOrang) 
             if (p.chequeAmount === 0) continue;
             takTeralokasi.push({ pelunasanId: p.id, nomor: p.nomor, metode: p.metode, chequeAmount: p.chequeAmount, jumlahInvoicePayment: 0,
                 sisa: p.chequeAmount, arah: p.chequeAmount > 0 ? "lebih_bayar" : "kredit", alasan: "metode_tak_dikenal",
-                orang: [...new Set(p.faktur.map((f) => orangDariSalesmanId(f.masterSalesmanId, p.tanggal, peta).orang))] });
+                orang: [...new Set(p.faktur.map((f) => orangFaktur(f, p.tanggal, peta).orang))] });
             continue;
         }
         // K-1 (owner 12 Okt, pilihan a): cheque metode UANG < 0 -> SELURUH nominal ke ember `nominal_negatif` (wajib dijelaskan sebelum
@@ -151,13 +154,13 @@ export function alokasiPelunasan(daftar: readonly Pelunasan[], peta: PetaOrang) 
         if (p.chequeAmount < 0) {
             takTeralokasi.push({ pelunasanId: p.id, nomor: p.nomor, metode: p.metode, chequeAmount: p.chequeAmount, jumlahInvoicePayment: 0,
                 sisa: p.chequeAmount, arah: "kredit", alasan: "nominal_negatif",
-                orang: [...new Set(p.faktur.map((f) => orangDariSalesmanId(f.masterSalesmanId, p.tanggal, peta).orang))] });
+                orang: [...new Set(p.faktur.map((f) => orangFaktur(f, p.tanggal, peta).orang))] });
             continue;
         }
         const per = new Map<string, BagianOrang>();
         let jumlah = 0;
         for (const f of p.faktur) {
-            const { orang, kode } = orangDariSalesmanId(f.masterSalesmanId, p.tanggal, peta);
+            const { orang, kode } = orangFaktur(f, p.tanggal, peta);
             let b = per.get(orang);
             if (!b) per.set(orang, b = { pelunasanId: p.id, nomor: p.nomor, metode: p.metode, orang, kode: [], salesmanIdTakDikenal: [], jumlahFaktur: 0, sen: 0 });
             if (kode && !b.kode.includes(kode)) b.kode.push(kode);
@@ -211,6 +214,8 @@ export interface PetaOrang {
     kodeSalesman: ReadonlyMap<number, string>;
     /** sales_code_merge decision 'merge' per bulan "YYYY-MM": from_sales_code -> to_sales_code. */
     gabunganPerBulan: ReadonlyMap<string, Map<string, string>>;
+    /** P0.4: faktur id -> ORANG yang melapor menagihnya hari itu (denganPenagih). Tanpa entri = salesman faktur. */
+    penagih?: ReadonlyMap<number, string>;
 }
 
 /** Kode salesman -> kode ORANG pada bulan `tanggal` (rantai gabungan diikuti; tanpa gabungan / peta ke diri sendiri = orang sendiri).
@@ -232,6 +237,49 @@ export function orangDariSalesmanId(id: number | null, tanggal: string, peta: Pe
     const kode = id === null ? "" : (peta.kodeSalesman.get(id) ?? "").trim();
     return kode ? { orang: orangDariKode(kode, tanggal, peta), kode } : { orang: TANPA_SALESMAN, kode: null };
 }
+
+/** Pemilik uang satu baris faktur: Sales yang melapor menagih nota itu hari ini, selain itu salesman faktur. */
+export function orangFaktur(f: Pick<PelunasanFaktur, "fakturId" | "masterSalesmanId">, tanggal: string, peta: PetaOrang) {
+    const penagih = peta.penagih?.get(f.fakturId);
+    return penagih === undefined ? orangDariSalesmanId(f.masterSalesmanId, tanggal, peta) : { orang: penagih, kode: penagih };
+}
+
+export type Cara = "tunai" | "transfer" | "giro";
+export type PerCara = Record<Cara, Sen>;
+const CARA: readonly Cara[] = ["tunai", "transfer", "giro"];
+export const METODE_CARA: Record<Cara, string> = { tunai: "CASH_OTHER", transfer: "BANK_TRANSFER", giro: "BANK_CHEQUE" };
+
+/** Hasil tagih satu kunjungan (ao_control_daily tertagih): instrumen bayar + nota yang ditagih. */
+export interface LaporanSales {
+    /** Kode salesman (= nomor karyawan Accurate). */
+    kode: string;
+    bagian: readonly { cara: Cara; sen: Sen; bank: string | null }[];
+    nota: readonly { fakturId: number; sen: Sen }[];
+}
+
+/**
+ * Peta + penagih dari laporan hari itu. ponytail: satu nota dilaporkan DUA orang di hari yang sama -> seluruhnya ke pelapor nominal terbesar
+ * (seri: kode terkecil), tidak dibagi; plafon: bagi menurut nominal laporan bila kasus itu nyata.
+ */
+export function denganPenagih(peta: PetaOrang, laporan: readonly LaporanSales[], tanggal: string): PetaOrang {
+    const per = new Map<number, Map<string, Sen>>();
+    for (const l of laporan) {
+        const orang = orangDariKode(l.kode, tanggal, peta);
+        if (orang === TANPA_SALESMAN) continue;
+        for (const n of l.nota) {
+            if (n.sen <= 0) continue;
+            const x = per.get(n.fakturId) ?? new Map<string, Sen>();
+            per.set(n.fakturId, x.set(orang, (x.get(orang) ?? 0) + n.sen));
+        }
+    }
+    return { ...peta, penagih: new Map([...per].map(([id, x]) => [id, [...x].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0]])) };
+}
+
+/** Rekening bank perusahaan dari awalan nomor pelunasan (110105.2026.12.01293). Bank lain/tak dikenal = null (tidak dibandingkan). */
+const BANK_AWALAN: Record<string, string> = { "110105": "Maybank", "110106": "Permata", "110107": "Permata", "110108": "BRI" };
+export const BANK_LAIN = "Bank lain";
+const BANK_PERUSAHAAN = new Set(Object.values(BANK_AWALAN));
+export const bankDariNomor = (nomor: string) => BANK_AWALAN[nomor.slice(0, nomor.indexOf("."))] ?? BANK_LAIN;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // (c) Rekonsiliasi per orang per hari
@@ -259,6 +307,8 @@ export interface SetoranRevisi {
     tunai: Sen;
     transfer: Sen;
     giro: Sen;
+    /** Transfer per bank (dari rincian kejadian); tanpa isian = tidak dibandingkan. */
+    bank?: Record<string, Sen>;
 }
 
 /** Penjelasan selisih (kasir_selisih_catatan): angka saat dijelaskan; angka berubah = penjelasan tidak berlaku. */
@@ -266,6 +316,8 @@ export interface CatatanSelisih {
     salesmanKode: string;
     pelunasan: Sen;
     setoran: Sen;
+    /** Laporan Sales saat dijelaskan; null = tanpa laporan. */
+    laporan?: Sen | null;
 }
 
 /** Penjelasan uang tak teralokasi (kasir_tak_teralokasi_catatan, sudah disaring ke database Accurate yang dibaca):
@@ -275,7 +327,9 @@ export interface CatatanTakTeralokasi {
     sisa: Sen;
 }
 
-export type StatusOrang = "klop" | "selisih" | "belum_setor" | "setoran_tanpa_pelunasan";
+export type StatusOrang = "klop" | "selisih" | "belum_setor" | "setoran_tanpa_pelunasan" | "metode_beda" | "menunggu_posting";
+/** Status yang wajib dijelaskan sebelum Tutup. `metode_beda` (total cocok) dan `menunggu_posting` (setoran = laporan, Accurate belum) tidak. */
+export const menghalangi = (s: StatusOrang) => s === "selisih" || s === "belum_setor" || s === "setoran_tanpa_pelunasan";
 
 /** Revisi TERAKHIR satu rantai kode setoran yang terlipat ke seorang orang. */
 export interface SetoranKode {
@@ -294,14 +348,25 @@ export interface BarisOrang {
     kode: string[];
     pelunasan: Sen;
     pelunasanPerMetode: Record<string, Sen>;
+    /** Pelunasan BANK_TRANSFER per bank (awalan nomor). */
+    pelunasanPerBank: Record<string, Sen>;
     jumlahFaktur: number;
+    /** Dilaporkan Sales (Form Kontrol, tertagih); null = tidak ada laporan. */
+    laporan: (PerCara & { total: Sen; kunjungan: number; bank: Record<string, Sen> }) | null;
+    /** Transfer yang diterima Kasir per bank (rincian kejadian). */
+    setoranPerBank: Record<string, Sen>;
     /** null = belum ada setoran tercatat. Setoran 0 yang tercatat BUKAN null. Jumlah dari `setoranPerKode`. */
     setoran: { tunai: Sen; transfer: Sen; giro: Sen; total: Sen } | null;
     /** Revisi terakhir tiap rantai kode milik orang ini (urut kode) — dasar `rencanaSetoranOrang`. */
     setoranPerKode: SetoranKode[];
     /** setoran.total − pelunasan; null bila belum setor. */
     selisih: Sen | null;
+    /** Nominal yang dipersoalkan status ini (bertanda; klop = 0): selisih = setoran − laporan (atau − pelunasan), menunggu_posting = setoran −
+     * pelunasan, metode_beda = beda terbesar per metode/bank. */
+    beda: Sen;
     status: StatusOrang;
+    /** Total cocok (sejauh yang sudah ada) tetapi metode/bank berbeda antarsumber. */
+    metodeBeda: boolean;
     dijelaskan: boolean;
     /** masterSalesmanId yang tidak dikenal accurate_employee (hanya untuk baris TANPA_SALESMAN). */
     salesmanIdTakDikenal: number[];
@@ -311,6 +376,7 @@ export interface MasukanRekonsiliasi {
     tanggal: string;
     pelunasan: readonly Pelunasan[];
     setoran: readonly SetoranRevisi[];
+    laporan?: readonly LaporanSales[];
     catatan?: readonly CatatanSelisih[];
     catatanTakTeralokasi?: readonly CatatanTakTeralokasi[];
     peta: PetaOrang;
@@ -321,35 +387,80 @@ export interface HasilRekonsiliasi {
     baris: BarisOrang[];
     takTeralokasi: (TakTeralokasi & { dijelaskan: boolean })[];
     nonKas: Pelunasan[];
-    total: { pelunasan: Sen; setoran: Sen; takTeralokasi: Sen; nonKas: Sen };
+    total: { laporan: Sen; pelunasan: Sen; setoran: Sen; takTeralokasi: Sen; nonKas: Sen };
 }
 
-function status(pelunasan: Sen, adaPelunasan: boolean, setoran: Sen | null): StatusOrang {
-    if (setoran === null) return pelunasan === 0 ? "klop" : "belum_setor";
-    if (!adaPelunasan) return setoran === 0 ? "klop" : "setoran_tanpa_pelunasan";
-    return klop(pelunasan, setoran) ? "klop" : "selisih";
+type Sumber = { cara: PerCara; bank: Record<string, Sen> };
+const NOL: PerCara = { tunai: 0, transfer: 0, giro: 0 };
+
+/** Beda terbesar per metode (setoran boleh dibulatkan ke atas Rp 100) dan per bank (hanya bila kedua sisi seluruhnya bank perusahaan); 0 = sama. */
+function bedaMetode(a: Sumber, setoran: Sumber): Sen {
+    const cara = CARA.filter((k) => !klop(a.cara[k], setoran.cara[k])).map((k) => Math.abs(a.cara[k] - setoran.cara[k]));
+    if (cara.length) return Math.max(...cara);
+    const banks = [...new Set([...Object.keys(a.bank), ...Object.keys(setoran.bank)])];
+    if (!Object.keys(a.bank).length || !Object.keys(setoran.bank).length || banks.some((b) => !BANK_PERUSAHAAN.has(b))) return 0;
+    return Math.max(...banks.filter((b) => !klop(a.bank[b] ?? 0, setoran.bank[b] ?? 0)).map((b) => Math.abs((a.bank[b] ?? 0) - (setoran.bank[b] ?? 0))), 0);
+}
+
+/** Status satu orang dari tiga sumber (P0.4). Tanpa laporan Sales = aturan lama (setoran lawan pelunasan). */
+function nilaiOrang(pelunasan: Sen, adaPelunasan: boolean, setoran: Sen | null, laporan: Sen | null, s: { lapor: Sumber | null; pel: Sumber; setor: Sumber }):
+    { status: StatusOrang; beda: Sen; metodeBeda: boolean } {
+    const hasil = (status: StatusOrang, beda: Sen, metodeBeda = false) => ({ status, beda, metodeBeda });
+    if (setoran === null) {
+        const wajib = Math.max(pelunasan, laporan ?? 0);
+        return wajib === 0 ? hasil("klop", 0) : hasil("belum_setor", -wajib);
+    }
+    if (laporan !== null && !klop(laporan, setoran)) return hasil("selisih", setoran - laporan);
+    const bedaLapor = s.lapor ? bedaMetode(s.lapor, s.setor) : 0;
+    if (!klop(pelunasan, setoran)) {
+        if (laporan === null) return adaPelunasan ? hasil("selisih", setoran - pelunasan) : hasil("setoran_tanpa_pelunasan", setoran);
+        if (pelunasan > setoran) return hasil("selisih", setoran - pelunasan);
+        // Belum semua diposting: metode hanya bisa dinilai dari laporan, atau bila yang diposting sudah MELEBIHI setoran metode itu.
+        return hasil("menunggu_posting", setoran - pelunasan, bedaLapor > 0 || CARA.some((k) => s.pel.cara[k] > s.setor.cara[k]));
+    }
+    const beda = Math.max(bedaLapor, adaPelunasan ? bedaMetode(s.pel, s.setor) : 0);
+    return beda > 0 ? hasil("metode_beda", beda, true) : hasil("klop", 0);
 }
 
 /**
  * Rekonsiliasi satu hari. `pelunasan` = semua pelunasan bertanggal `tanggal` (lain tanggal = galat pemanggil); `setoran` = semua
  * revisi hari itu (revisi terbesar per kode berlaku; kode setoran juga dilipat lewat gabungan bulan itu, jadi gabungan yang
- * diputuskan belakangan tetap menyatukan setoran orang yang sama). Baris = setiap orang yang punya pelunasan ATAU setoran.
+ * diputuskan belakangan tetap menyatukan setoran orang yang sama). Baris = setiap orang yang punya laporan Sales, pelunasan, ATAU setoran.
  */
 export function rekonsiliasiHari(m: MasukanRekonsiliasi): HasilRekonsiliasi {
     wajibTanggal(m.tanggal);
     for (const p of m.pelunasan) {
         if (p.tanggal !== m.tanggal) throw new Error(`Pelunasan ${p.nomor} bertanggal ${p.tanggal}, bukan ${m.tanggal}`);
     }
-    const { bagian, takTeralokasi, nonKas } = alokasiPelunasan(m.pelunasan, m.peta);
+    const laporan = m.laporan ?? [];
+    const { bagian, takTeralokasi, nonKas } = alokasiPelunasan(m.pelunasan, denganPenagih(m.peta, laporan, m.tanggal));
 
     type Kerja = { kode: Set<string>; pelunasan: Sen; perMetode: Record<string, Sen>; faktur: number; adaPelunasan: boolean;
-        setoran: BarisOrang["setoran"]; perKode: SetoranKode[]; takDikenal: Set<number> };
+        setoran: BarisOrang["setoran"]; perKode: SetoranKode[]; takDikenal: Set<number>; perBank: Record<string, Sen>; bankSetor: Record<string, Sen>;
+        laporan: BarisOrang["laporan"] };
     const per = new Map<string, Kerja>();
     const ambil = (orang: string) => {
         let k = per.get(orang);
-        if (!k) per.set(orang, k = { kode: new Set(), pelunasan: 0, perMetode: {}, faktur: 0, adaPelunasan: false, setoran: null, perKode: [], takDikenal: new Set() });
+        if (!k) per.set(orang, k = { kode: new Set(), pelunasan: 0, perMetode: {}, faktur: 0, adaPelunasan: false, setoran: null, perKode: [], takDikenal: new Set(),
+            perBank: {}, bankSetor: {}, laporan: null });
         return k;
     };
+
+    const tambah = (r: Record<string, Sen>, kunci: string, sen: Sen) => { r[kunci] = (r[kunci] ?? 0) + sen; };
+
+    for (const l of laporan) {
+        const orang = orangDariKode(l.kode, m.tanggal, m.peta);
+        const k = ambil(orang);
+        if (orang !== TANPA_SALESMAN) k.kode.add(l.kode.trim());
+        const x = k.laporan ??= { ...NOL, total: 0, kunjungan: 0, bank: {} };
+        x.kunjungan++;
+        for (const b of l.bagian) {
+            if (wajibSen(b.sen, `laporan Sales ${l.kode}`) < 0) throw new RangeError(`Laporan Sales ${l.kode} negatif: ${b.sen}`);
+            x[b.cara] += b.sen;
+            x.total += b.sen;
+            if (b.cara === "transfer" && b.sen) tambah(x.bank, b.bank ?? BANK_LAIN, b.sen);
+        }
+    }
 
     for (const b of bagian) {
         const k = ambil(b.orang);
@@ -357,6 +468,7 @@ export function rekonsiliasiHari(m: MasukanRekonsiliasi): HasilRekonsiliasi {
         b.salesmanIdTakDikenal.forEach((x) => k.takDikenal.add(x));
         k.pelunasan += b.sen;
         k.perMetode[b.metode] = (k.perMetode[b.metode] ?? 0) + b.sen;
+        if (b.metode === METODE_CARA.transfer && b.sen) tambah(k.perBank, bankDariNomor(b.nomor), b.sen);
         k.faktur += b.jumlahFaktur;
         k.adaPelunasan = true;
     }
@@ -384,17 +496,22 @@ export function rekonsiliasiHari(m: MasukanRekonsiliasi): HasilRekonsiliasi {
         const a = k.setoran ?? { tunai: 0, transfer: 0, giro: 0, total: 0 };
         const total = s.tunai + s.transfer + s.giro;
         k.setoran = { tunai: a.tunai + s.tunai, transfer: a.transfer + s.transfer, giro: a.giro + s.giro, total: a.total + total };
+        for (const [bank, sen] of Object.entries(s.bank ?? {})) tambah(k.bankSetor, bank, sen);
         k.perKode.push({ kode: s.salesmanKode.trim(), revisi: s.revisi, tunai: s.tunai, transfer: s.transfer, giro: s.giro, total });
     }
 
-    const dijelaskan = new Set((m.catatan ?? []).map((c) => `${orangDariKode(c.salesmanKode, m.tanggal, m.peta)}|${c.pelunasan}|${c.setoran}`));
+    const dijelaskan = new Set((m.catatan ?? []).map((c) => `${orangDariKode(c.salesmanKode, m.tanggal, m.peta)}|${c.pelunasan}|${c.setoran}|${c.laporan ?? ""}`));
     const baris: BarisOrang[] = [...per].map(([orang, k]) => {
         const total = k.setoran?.total ?? null;
+        const caraPel = Object.fromEntries(CARA.map((c) => [c, k.perMetode[METODE_CARA[c]] ?? 0])) as PerCara;
+        const n = nilaiOrang(k.pelunasan, k.adaPelunasan, total, k.laporan?.total ?? null, { lapor: k.laporan && { cara: k.laporan, bank: k.laporan.bank },
+            pel: { cara: caraPel, bank: k.perBank }, setor: { cara: k.setoran ?? NOL, bank: k.bankSetor } });
         return {
-            orang, kode: [...k.kode].sort(), pelunasan: k.pelunasan, pelunasanPerMetode: k.perMetode, jumlahFaktur: k.faktur,
+            orang, kode: [...k.kode].sort(), pelunasan: k.pelunasan, pelunasanPerMetode: k.perMetode, pelunasanPerBank: k.perBank,
+            jumlahFaktur: k.faktur, laporan: k.laporan, setoranPerBank: k.bankSetor,
             setoran: k.setoran, setoranPerKode: k.perKode.sort((x, y) => x.kode.localeCompare(y.kode)),
-            selisih: total === null ? null : total - k.pelunasan, status: status(k.pelunasan, k.adaPelunasan, total),
-            dijelaskan: dijelaskan.has(`${orang}|${k.pelunasan}|${total ?? 0}`), salesmanIdTakDikenal: [...k.takDikenal].sort((x, y) => x - y),
+            selisih: total === null ? null : total - k.pelunasan, ...n,
+            dijelaskan: dijelaskan.has(`${orang}|${k.pelunasan}|${total ?? 0}|${k.laporan?.total ?? ""}`), salesmanIdTakDikenal: [...k.takDikenal].sort((x, y) => x - y),
         };
     }).sort((a, b) => (a.orang === TANPA_SALESMAN ? 1 : 0) - (b.orang === TANPA_SALESMAN ? 1 : 0) || a.orang.localeCompare(b.orang));
 
@@ -404,6 +521,7 @@ export function rekonsiliasiHari(m: MasukanRekonsiliasi): HasilRekonsiliasi {
         tanggal: m.tanggal, baris, nonKas,
         takTeralokasi: takTeralokasi.map((t) => ({ ...t, dijelaskan: embJelas.has(`${t.pelunasanId}|${t.sisa}`) })),
         total: {
+            laporan: jumlah(baris.map((b) => b.laporan?.total ?? 0)),
             pelunasan: jumlah(baris.map((b) => b.pelunasan)),
             setoran: jumlah(baris.map((b) => b.setoran?.total ?? 0)),
             takTeralokasi: jumlah(takTeralokasi.map((t) => t.sisa)),
@@ -449,9 +567,14 @@ const rp = (sen: Sen) => rupiah(senKeTeks(sen));
 
 function alasanBaris(b: BarisOrang): string {
     const siapa = namaOrang(b.orang);
+    const L = b.laporan?.total ?? null;
+    if (b.status === "belum_setor" && L !== null) {
+        return `${siapa} belum setor dan belum dijelaskan: Sales melapor menagih ${rp(L)}, pelunasan ${rp(b.pelunasan)}.`;
+    }
     if (b.status === "belum_setor") return `${siapa} belum setor dan belum dijelaskan: pelunasan ${rp(b.pelunasan)}.`;
     const setoran = b.setoran?.total ?? 0;
     if (b.status === "setoran_tanpa_pelunasan") return `Setoran ${siapa} tanpa pelunasan belum dijelaskan: ${rp(setoran)}.`;
+    if (L !== null && !klop(L, setoran)) return `Selisih ${siapa} belum dijelaskan: setoran ${rp(setoran)} lawan laporan Sales ${rp(L)} (${rp(setoran - L)}).`;
     return `Selisih ${siapa} belum dijelaskan: setoran ${rp(setoran)} lawan pelunasan ${rp(b.pelunasan)} (${rp(setoran - b.pelunasan)}).`;
 }
 
@@ -473,11 +596,11 @@ function alasanEmber(t: TakTeralokasi): string {
 }
 
 /**
- * Syarat Tutup hari (spec it11 + owner 11 Okt T2): SETIAP baris orang klop atau dijelaskan DAN SETIAP ember tak teralokasi
+ * Syarat Tutup hari (spec it11 + owner 11 Okt T2): SETIAP baris orang yang menghalangi (menghalangi()) dijelaskan DAN SETIAP ember tak teralokasi
  * dijelaskan. `alasan` = kalimat siap tampil (urut: orang, lalu ember). Kunci otomatis 20.00 tidak memakai syarat ini (kunci ≠ tutup).
  */
 export function penghalangTutup(h: HasilRekonsiliasi) {
-    const baris = h.baris.filter((b) => b.status !== "klop" && !b.dijelaskan);
+    const baris = h.baris.filter((b) => menghalangi(b.status) && !b.dijelaskan);
     const takTeralokasi = h.takTeralokasi.filter((t) => !t.dijelaskan);
     const alasan = [...baris.map(alasanBaris), ...takTeralokasi.map(alasanEmber)];
     return { bisaDitutup: alasan.length === 0, alasan, baris, takTeralokasi };
@@ -491,10 +614,10 @@ export function penghalangTutup(h: HasilRekonsiliasi) {
  */
 export function snapshotHari(h: HasilRekonsiliasi) {
     return {
-        versi: 1 as const,
+        versi: 2 as const, // 2 = + laporan Sales per orang (P0.4)
         tanggal: h.tanggal,
         total: { ...h.total },
-        baris: h.baris.map((b) => ({ orang: b.orang, pelunasan: b.pelunasan, setoran: b.setoran?.total ?? null, status: b.status, dijelaskan: b.dijelaskan })),
+        baris: h.baris.map((b) => ({ orang: b.orang, laporan: b.laporan?.total ?? null, pelunasan: b.pelunasan, setoran: b.setoran?.total ?? null, status: b.status, dijelaskan: b.dijelaskan })),
         takTeralokasi: h.takTeralokasi.map((t) => ({ pelunasanId: t.pelunasanId, nomor: t.nomor, sisa: t.sisa, alasan: t.alasan, arah: t.arah,
             orang: t.orang, dijelaskan: t.dijelaskan })),
         terhalang: penghalangTutup(h).alasan,
@@ -571,6 +694,13 @@ export function statusHari(tanggal: string, events: readonly EventHari[], sekara
 /** Setoran / penjelasan hari `tanggal` boleh dicatat: tidak terkunci dan bukan hari yang belum tiba (WITA). */
 export function bolehDiubah(tanggal: string, events: readonly EventHari[], sekarang: Date): boolean {
     return !statusHari(tanggal, events, sekarang).terkunci && tanggal <= todayWita(sekarang);
+}
+
+/** Tenggat posting Accurate (owner 22 Des): hari kerja BERIKUTNYA sesudah `tanggal`, pukul 20.00 WITA. */
+export function tenggatPosting(tanggal: string): Date {
+    let t = tanggal;
+    do t = new Date(Date.parse(`${t}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10); while (!hariKerja(t));
+    return batasKunci(t);
 }
 
 /** Hari kerja Senin–Sabtu (owner 11 Okt). */

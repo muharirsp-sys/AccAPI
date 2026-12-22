@@ -21,15 +21,25 @@ export { waktuWita } from "@/lib/tampil";
 /** Uang dari server = teks desimal ("1250000.00"); null = angka Incaso belum terbaca (BUKAN 0). */
 export type Uang = string;
 export type Metode = "CASH_OTHER" | "BANK_TRANSFER" | "BANK_CHEQUE";
-export type StatusOrang = "klop" | "selisih" | "belum_setor" | "setoran_tanpa_pelunasan";
+export type StatusOrang = "klop" | "selisih" | "belum_setor" | "setoran_tanpa_pelunasan" | "metode_beda" | "menunggu_posting";
 export type Dasar = { kode: string; revisi: number };
 export type Setoran = { tunai: Uang; transfer: Uang; giro: Uang; total: Uang };
 export type SetoranTerakhir = {
     id: number; kode: string; revisi: number; noFormKasir: string | null; buktiUrl: string | null; giroNomor: string | null;
     giroJatuhTempo: string | null; catatan: string | null; oleh: string; pada: string;
 };
+/** Satu setoran yang diterima Kasir (P0.4 3B); `setoranId` = revisi yang memuatnya. */
+export type Kejadian = Setoran & {
+    id: string; kiriman: string | null; setoranId: number; pada: string; oleh: string; bank: string | null; noFormKasir: string | null; giroNomor: string | null;
+    giroJatuhTempo: string | null; catatan: string | null; buktiUrl: string | null;
+};
 export type BarisOrang = {
     orang: string; nama: string; kode: string[];
+    /** Dilaporkan Sales di Form Kontrol (tertagih); null = tidak ada laporan. */
+    laporan: (Setoran & { kunjungan: number; bank: Record<string, Uang> }) | null;
+    pelunasanPerBank: Record<string, Uang> | null; setoranPerBank: Record<string, Uang>; kejadian: Kejadian[];
+    /** Nominal yang dipersoalkan status ini. */
+    beda: Uang | null; metodeBeda: boolean | null;
     pelunasan: Uang | null; pelunasanPerMetode: Partial<Record<Metode, Uang>> | null; jumlahFaktur: number | null;
     setoran: Setoran | null; dasar: Dasar[]; setoranPerKode: (Dasar & Setoran)[]; setoranTerakhir: SetoranTerakhir | null;
     selisih: Uang | null; status: StatusOrang | null; dijelaskan: boolean | null; salesmanIdTakDikenal: number[] | null;
@@ -53,8 +63,11 @@ export type RevisiSetoran = Dasar & Setoran & {
     catatan: string | null; oleh: string; pada: string;
 };
 export type Penjelasan =
-    | { id: number; jenis: "selisih"; orang: string; pelunasan: Uang; setoran: Uang; penjelasan: string; tindakLanjut: TindakLanjut; oleh: string; pada: string; berlaku: boolean | null }
+    | { id: number; jenis: "selisih"; orang: string; pelunasan: Uang; setoran: Uang; laporan: Uang | null; penjelasan: string; tindakLanjut: TindakLanjut; oleh: string; pada: string; berlaku: boolean | null }
     | { id: number; jenis: "tak_teralokasi"; pelunasanId: number; sisa: Uang; penjelasan: string; oleh: string; pada: string; berlaku: boolean | null };
+export type JenisKasus = "selisih_setoran" | "posting_terlambat" | "metode_beda" | "tak_teralokasi";
+export type KasusHari = { id: number; nomor: string; orang: string; pelunasanId: number | null; jenis: JenisKasus; nominal: Uang; pic: "incaso" | "finance";
+    selesai: "selesai" | "selesai_otomatis" | null };
 export type TindakLanjut = "setor_susulan" | "koreksi_incaso" | "lapor_om";
 export type Hari = {
     ok: true; tanggal: string; sekarang: string;
@@ -63,13 +76,14 @@ export type Hari = {
     baca: StatusBaca | null;
     segarUntukTutup: boolean;
     incaso: { lengkap: boolean; sebab: null | "SESI_SINKRON" | "BACA_BELUM_LENGKAP"; pesan: string | null };
-    total: { pelunasan: Uang | null; setoran: Uang; selisih: Uang | null; takTeralokasi: Uang | null; takTeralokasiBelumDijelaskan: number | null;
+    total: { laporan: Uang; menungguPosting: Uang | null; pelunasan: Uang | null; setoran: Uang; selisih: Uang | null; takTeralokasi: Uang | null; takTeralokasiBelumDijelaskan: number | null;
         nonKas: Uang | null; klop: number | null; jumlahOrang: number };
     orang: BarisOrang[];
     takTeralokasi: Ember[] | null;
     nonKas: { pelunasanId: number; nomor: string; metode: string; chequeAmount: Uang }[] | null;
     penghalangTutup: { bisaDitutup: boolean; alasan: string[] } | null;
     sidik: string | null;
+    kasus: KasusHari[];
     riwayat: { setoran: RevisiSetoran[]; penjelasan: Penjelasan[] };
     pegawai: { kode: string; orang: string; nama: string }[];
 };
@@ -161,7 +175,14 @@ export const LABEL_STATUS: Record<StatusOrang, { label: string; tone: Tone }> = 
     selisih: { label: "Selisih", tone: "warn" },
     belum_setor: { label: "Belum setor", tone: "neg" },
     setoran_tanpa_pelunasan: { label: "Setoran tanpa pelunasan", tone: "warn" },
+    metode_beda: { label: "Metode berbeda", tone: "warn" },
+    menunggu_posting: { label: "Menunggu posting", tone: "info" },
 };
+/** Status yang wajib dijelaskan sebelum Tutup (sama dengan lib/kasir/rekonsiliasi menghalangi). */
+export const perluDijelaskan = (s: StatusOrang | null) => s === "selisih" || s === "belum_setor" || s === "setoran_tanpa_pelunasan";
+export const LABEL_KASUS: Record<JenisKasus, string> = { selisih_setoran: "Selisih setoran", posting_terlambat: "Terlambat diposting",
+    metode_beda: "Metode atau bank berbeda", tak_teralokasi: "Uang tak teralokasi" };
+export const LABEL_PIC = { incaso: "Admin Incaso", finance: "Finance" };
 export const LABEL_METODE: Record<string, string> = { CASH_OTHER: "Tunai", BANK_TRANSFER: "Transfer", BANK_CHEQUE: "Giro", OTHERS: "Non-kas" };
 export const labelMetode = (m: string) => LABEL_METODE[m] ?? `metode ${m}`;
 export const LABEL_TINDAK: Record<TindakLanjut, string> = { setor_susulan: "Setor susulan", koreksi_incaso: "Pelunasan Incaso dikoreksi", lapor_om: "Lapor ke OM" };

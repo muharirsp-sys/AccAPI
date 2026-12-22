@@ -2671,9 +2671,12 @@ export const kasirSetoran = pgTable("kasir_setoran", {
     // K2a: nama berkas bukti transfer `<uuid>.<jpg|png|pdf>` di data/uploads/kasir-bukti (lib/kasir/bukti.ts), dibuat server.
     buktiTransfer: text("bukti_transfer"),
     catatan: text("catatan"),
+    // P0.4 tahap 3B (0053): SEMUA kejadian setoran orang itu hari itu (lib/kasir/kejadian.ts); kolom di atas = jumlah + kejadian terakhir. NULL = lama.
+    rincian: jsonb("rincian"),
     dicatatOleh: text("dicatat_oleh").notNull(),
     dicatatPada: timestamp("dicatat_pada", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
+    check("kasir_setoran_rincian", sql`${t.rincian} IS NULL OR jsonb_typeof(${t.rincian}) = 'array'`),
     unique("uq_kasir_setoran_revisi").on(t.tanggal, t.salesmanKode, t.revisi),
     foreignKey({ name: "kasir_setoran_revisi_sebelumnya_fk", columns: [t.tanggal, t.salesmanKode, t.revisiSebelumnya],
         foreignColumns: [t.tanggal, t.salesmanKode, t.revisi] }),
@@ -2697,6 +2700,7 @@ export const kasirSelisihCatatan = pgTable("kasir_selisih_catatan", {
     salesmanKode: text("salesman_kode").notNull(),
     pelunasan: numeric("pelunasan", { precision: 18, scale: 2 }).notNull(),
     setoran: numeric("setoran", { precision: 18, scale: 2 }).notNull(),
+    laporan: numeric("laporan", { precision: 18, scale: 2 }), // P0.4 (0053): laporan Sales saat dijelaskan; NULL = tanpa laporan
     penjelasan: text("penjelasan").notNull(),
     tindakLanjut: text("tindak_lanjut").notNull(), // setor_susulan | koreksi_incaso | lapor_om
     dicatatOleh: text("dicatat_oleh").notNull(),
@@ -2750,6 +2754,45 @@ export const kasirTakTeralokasiCatatan = pgTable("kasir_tak_teralokasi_catatan",
     check("kasir_tak_teralokasi_catatan_sisa", sql`${t.sisa} <> 0`),
     check("kasir_tak_teralokasi_catatan_penjelasan", sql`char_length(btrim(${t.penjelasan})) >= 15`),
     check("kasir_tak_teralokasi_catatan_oleh", sql`btrim(${t.dicatatOleh}) <> ''`),
+]);
+
+// Kasus selisih Kasir (P0.4 tahap 3C, 0053): append-only; status = ada tidaknya event selesai / selesai_otomatis. orang = kode kanonik saat dibuat
+// ('' = Tanpa salesman / pelunasan banyak orang). Aturan: lib/kasir/kasus.ts.
+export const kasirKasus = pgTable("kasir_kasus", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    nomor: text("nomor").notNull(), // KASUS-2026-00001
+    tanggal: date("tanggal").notNull(),
+    databaseId: text("database_id").notNull(),
+    orang: text("orang").notNull(),
+    pelunasanId: bigint("pelunasan_id", { mode: "number" }), // hanya tak_teralokasi
+    jenis: text("jenis").notNull(), // selisih_setoran | posting_terlambat | metode_beda | tak_teralokasi
+    nominal: numeric("nominal", { precision: 18, scale: 2 }).notNull(),
+    pic: text("pic").notNull(), // incaso | finance
+    rincian: jsonb("rincian").notNull(),
+    dibuatOleh: text("dibuat_oleh").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+    unique("uq_kasir_kasus_nomor").on(t.nomor),
+    index("idx_kasir_kasus_hari").on(t.databaseId, t.tanggal),
+    check("kasir_kasus_nomor", sql`${t.nomor} ~ '^KASUS-[0-9]{4}-[0-9]{5,}$'`),
+    check("kasir_kasus_jenis", sql`${t.jenis} IN ('selisih_setoran', 'posting_terlambat', 'metode_beda', 'tak_teralokasi')
+        AND (${t.jenis} = 'tak_teralokasi') = (${t.pelunasanId} IS NOT NULL)`),
+    check("kasir_kasus_pic", sql`${t.pic} IN ('incaso', 'finance')`),
+    check("kasir_kasus_isi", sql`${t.nominal} <> 0 AND btrim(${t.databaseId}) <> '' AND btrim(${t.dibuatOleh}) <> '' AND jsonb_typeof(${t.rincian}) = 'object'`),
+]);
+export const kasirKasusEvent = pgTable("kasir_kasus_event", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    kasusId: bigint("kasus_id", { mode: "number" }).notNull(),
+    jenis: text("jenis").notNull(), // catatan | selesai | selesai_otomatis
+    alasan: text("alasan").notNull(),
+    oleh: text("oleh").notNull(),
+    pada: timestamp("pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+    foreignKey({ name: "kasir_kasus_event_kasus_fk", columns: [t.kasusId], foreignColumns: [kasirKasus.id] }),
+    index("idx_kasir_kasus_event_kasus").on(t.kasusId, t.id),
+    uniqueIndex("uq_kasir_kasus_event_selesai").on(t.kasusId).where(sql`${t.jenis} <> 'catatan'`),
+    check("kasir_kasus_event_jenis", sql`${t.jenis} IN ('catatan', 'selesai', 'selesai_otomatis')`),
+    check("kasir_kasus_event_alasan", sql`char_length(btrim(${t.alasan})) >= 15 AND btrim(${t.oleh}) <> ''`),
 ]);
 
 // Cache pelunasan (sales-receipt) — ditulis HANYA pembaca sistem K1b (upsert; Kasir tidak punya jalur tulis = "Kasir tidak bisa
