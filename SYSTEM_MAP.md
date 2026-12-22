@@ -1500,7 +1500,7 @@ usulan_frekuensi [(sales_code, cust_code, principle, periode) unik; disetujui | 
 kunjungan_susulan [id dari ponsel; langkah jsonb = isi asli; menunggu | disahkan | ditolak], insiden_gangguan [mulai, pulih, ditutup], dokumen_manual [nomor PK MAN-<tgl>-<unit>-<Fxx>-<urut>]
   kunjungan lewat hari / ditolak server -> luring.ts kirimSusulan -> POST /api/form-kontrol/susulan -> TabTindakLanjut SusulanSpv -> putuskanSusulan
     -> lib/form-kontrol/tulis.ts (tulisCheckin/tulisStok/tulisStatus/tulisCheckout; SATU jalur dengan route kunjungan biasa) dengan jam ponsel + petugas = pengirim
-    uang: patokan = sisa nota pada hari kunjungan (nota-db notaSaatKunjungan), supaya pelunasan yang sudah diposting tidak dihitung dua kali
+    uang: GET /susulan?pelunasan=<id> -> nota-db bacaFakturBayar (Accurate sales-invoice/detail.do, BACA) -> SPV mencentang pelunasan yang berasal dari uang ini -> tagih_nota.diposting (menungguPosting tidak menghitungnya lagi)
   /pemulihan (semua akun, lib/rbac HALAMAN_SEMUA_AKUN; menu profil "Cara manual" ?dari=<halaman>) -> lib/pemulihan/formulir-pdf.ts (F01-F20 di peramban; F01 dari JKS)
     GET|POST /api/pemulihan, /api/pemulihan/foto (pemulihan.isi | periksa | kelola) -> lib/pemulihan/db.ts; foto di data/private/pemulihan
     kandidatDuplikat = faktur, pelunasan, kunjungan, setoran, retur yang mirip (bantuan mencari, bukan keputusan)

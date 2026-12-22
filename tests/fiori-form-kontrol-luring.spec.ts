@@ -25,12 +25,13 @@ const NOTA = {
     ringkas: { jumlah: 1, nilai: 2_000_000, tertagih: 500_000, sisa: 1_500_000, umurMaks: 45, lewatTempo: 1 }, bayar: [],
 };
 
-type Server = { sinyal: boolean; tolakCheckin?: string; titik?: unknown; terkirim: { jalur: string; body: unknown }[]; nUnggah: number };
+type Server = { sinyal: boolean; tolakCheckin?: string; /** Server galat 500 saat menerima susulan. */ rusak?: boolean; /** Foto ditolak server (400). */ tolakFoto?: boolean; titik?: unknown; terkirim: { jalur: string; body: unknown }[]; nUnggah: number };
 
 async function mockFk(page: Page, sv: Server) {
     await page.route("**/api/uploads/form-kontrol/**", (r) => r.fulfill({ status: 200, contentType: "image/png", body: PNG }));
     await page.route("**/api/upload/form-kontrol", (r) => {
         if (!sv.sinyal) return r.abort("internetdisconnected");
+        if (sv.tolakFoto) return r.fulfill(json({ error: "Ukuran file maksimal 5MB." }, 400));
         sv.nUnggah++;
         sv.terkirim.push({ jalur: "upload", body: r.request().postData() ?? "" });
         return r.fulfill(json({ url: `/api/uploads/form-kontrol/00000000-0000-4000-8000-00000000000${sv.nUnggah}.jpg` }));
@@ -44,13 +45,14 @@ async function mockFk(page: Page, sv: Server) {
             if (p === "checkin" && sv.tolakCheckin) {
                 return route.fulfill(json({ kode: sv.tolakCheckin, error: "Toko ini tidak ada di rute hari ini." }, 409));
             }
+            if (p === "susulan" && sv.rusak) return route.fulfill(json({ error: "Kunjungan susulan belum tersimpan." }, 500));
             sv.terkirim.push({ jalur: p, body: req.postDataJSON() });
             return route.fulfill(json({ success: true, id: "a1", diajukanKeIt: false, wajah: null }));
         }
         if (p === "my-scope") return route.fulfill(json(SCOPE));
         if (p === "reasons") return route.fulfill(json({ rows: [{ id: "R01", reasonCode: "R01", label: "Stok masih cukup", category: "stok" }] }));
         // Nota langsung (Accurate) butuh sinyal; salinan data sinkron (disiapkan di ponsel) selalu ada.
-        if (p === "nota") return u.searchParams.get("sumber") === "sinkron" ? route.fulfill(json({ ok: true, nota: NOTA, diForm: [] })) : route.abort("internetdisconnected");
+        if (p === "nota") return u.searchParams.get("sumber") === "sinkron" ? route.fulfill(json({ ok: true, nota: NOTA, diForm: [], susulan: { 11: 250_000 } })) : route.abort("internetdisconnected");
         if (p === "visit") return route.fulfill(json({ store: STORE, sumberOrder: "accapi", titik: sv.titik ?? null, realisasi: null, limit: null, merch: null, bukanRute: null, ao: null }));
         if (p === "item-super/saran") return route.fulfill(json({ wajib: [], lain: [], tersimpan: [], riwayatTerbaca: true, adaDaftar: false }));
         return route.fulfill(json({ success: true }));
@@ -88,6 +90,8 @@ test("Tanpa sinyal: check-in, tagih per nota + foto, check-out antre di ponsel; 
     await expect(main.getByText("1 nota belum lunas · sisa")).toBeVisible(NAV);
     await main.getByText("1 nota belum lunas · sisa").click();
     await expect(main.getByText(/tanpa sinyal\. Ini data tersimpan .* 07\.00 WITA, dicocokkan dengan Accurate .* 05\.00 WITA; bisa tertinggal/).first()).toBeVisible();
+
+    await expect(main.getByText(/Uang Rp.?250\.000 sudah dilaporkan di kunjungan susulan, menunggu SPV\./)).toBeVisible();
 
     await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
     await main.getByLabel("Alasan tidak order").selectOption("R01");
@@ -179,6 +183,46 @@ test("Server menyatakan harinya sudah lewat: kunjungan dikirim sendiri sebagai s
     await sinyalKembali(page, sv);
     await expect(main.getByText(/langkah tersimpan di ponsel|ditolak server/)).toHaveCount(0, NAV);
     await expect.poll(() => sv.terkirim.filter((x) => x.jalur === "susulan").length, NAV).toBe(1);
+});
+
+test("Server bermasalah saat menerima susulan: isian tetap di ponsel dan dicoba lagi sendiri", async ({ page }) => {
+    const sv: Server = { sinyal: false, terkirim: [], nUnggah: 0, tolakCheckin: "TANGGAL_BUKAN_HARI_INI", rusak: true };
+    await mockFk(page, sv);
+    await page.goto(URL_KUNJUNGAN, NAV);
+    const main = page.locator("main");
+    await foto(page, "Ambil selfie check-in", "Selfie check-in");
+    await sinyalKembali(page, sv);
+    await expect(main.getByText("Server belum bisa menerima kunjungan ini.")).toBeVisible(NAV);
+    await expect(main.getByRole("button", { name: "Hapus dari ponsel" })).toHaveCount(0);
+    sv.rusak = false;
+    await sinyalKembali(page, sv);
+    await expect(main.getByText(/tersimpan di ponsel|belum bisa menerima/)).toHaveCount(0, NAV);
+    const s = sv.terkirim.filter((x) => x.jalur === "susulan");
+    expect(s).toHaveLength(1);
+    expect((s[0].body as { langkah: { tolak?: string; fotoHilang?: boolean }[] }).langkah[0]).toMatchObject({ tolak: "Toko ini tidak ada di rute hari ini." });
+    expect(sv.nUnggah).toBe(1); // foto yang sudah terunggah tidak diunggah lagi
+});
+
+test("Foto ditolak server: tetap di ponsel sampai Sales sendiri memilih mengirim tanpa foto", async ({ page }) => {
+    const sv: Server = { sinyal: false, terkirim: [], nUnggah: 0, tolakFoto: true };
+    await mockFk(page, sv);
+    await page.goto(URL_KUNJUNGAN, NAV);
+    const main = page.locator("main");
+    await foto(page, "Ambil selfie check-in", "Selfie check-in");
+    await sinyalKembali(page, sv);
+    await expect(main.getByText(/Foto tidak diterima server .* Fotonya masih ada di ponsel\./)).toBeVisible(NAV);
+    await main.getByRole("button", { name: "Kirim ke SPV" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Kirim ke SPV" }).click();
+    await expect(dialog.getByText(/Foto tidak diterima server/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Batal" }).click();
+    await page.screenshot({ path: "test-results/luring/foto-ditolak.png", fullPage: true });
+    expect(sv.terkirim).toHaveLength(0);
+    await main.getByRole("button", { name: "Kirim tanpa foto" }).click();
+    await dialog.getByRole("button", { name: "Kirim tanpa foto" }).click();
+    await expect(main.getByText(/tersimpan di ponsel|ditolak server/)).toHaveCount(0, NAV);
+    const b = sv.terkirim.find((x) => x.jalur === "susulan")?.body as { langkah: { fotoHilang?: boolean; body: { photoUrl: string } }[] };
+    expect([b.langkah[0].fotoHilang, b.langkah[0].body.photoUrl]).toEqual([true, ""]);
 });
 
 test("Tanpa sinyal + di luar radius titik toko: diperiksa di ponsel, alasan untuk IT ikut antrean", async ({ page }) => {

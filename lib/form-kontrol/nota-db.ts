@@ -8,7 +8,7 @@
  * Dependensi: lib/accurate-session (resolveSyncCredentials — identitas sinkron, sama dengan cron/Kasir), lib/sync (accurateHeaders,
  *   bacaSapuanSisa),
  *   ./db (pelangganCabang), ./nota (murni), db sales_invoice + kasir_pelunasan(_faktur) + giro_event (lib/kasir/giro).
- * Main Functions: bacaNotaToko, notaSaatKunjungan (susulan), ringkasNotaRute, daftarTagihanKunjungan, pastikanFormTagihan, lengkapiFormTagihan, muatFormTagihan, tagihanHariIni,
+ * Main Functions: bacaNotaToko, bacaFakturBayar (susulan), ringkasNotaRute, daftarTagihanKunjungan, pastikanFormTagihan, lengkapiFormTagihan, muatFormTagihan, tagihanHariIni,
  *   fakturDiForm, ubahNotaForm, tambahNotaForm, menungguPostingFaktur (P0.4), cocokKasirHari (owner 11 Des 2026).
  * Side Effects: GET Accurate sales-invoice/list.do (BACA-SAJA, ≤ 3 halaman, 8 dtk per panggilan); SELECT cache + ao_control_daily + kasir_setoran.
  *   Tulis HANYA form_tagihan(+_nota) (Form Tagihan); tidak pernah menulis ke Accurate.
@@ -30,8 +30,11 @@ import { kunciDitolak, pelunasanDitolak, tanpaGiroDitolak, type Tolakan } from "
 import { pelangganCabang, ruteSemuaSalesman } from "./db";
 import { DIBUANG_REBUTAN, PEMEGANG_LINTAS_HARI_MULAI } from "./constants";
 import { webhookTerakhir } from "@/lib/accurate-webhook";
-import { SISA_MIN, dataNotaBerlaku, menungguPosting, metodeNota, cocokSetoran, hasilNotaForm, notaDariBaris, ringkasNota, sisaSaatKunjungan, type BagianBayar, type BayarNota, type HasilNotaForm, type KunjunganTagih, type Nota, type NotaDibayar, type NotaToko,
+import { SISA_MIN, dataNotaBerlaku, menungguPosting, metodeNota, cocokSetoran, hasilNotaForm, notaDariBaris, ringkasNota, tanggalIso, type BagianBayar, type BayarNota, type HasilNotaForm, type KunjunganTagih, type Nota, type NotaDibayar, type NotaToko,
     type PerCara, type RingkasanNota } from "./nota";
+
+import { riwayatDariDetail } from "@/lib/pelunasan/riwayat-faktur";
+import type { PelunasanSejak } from "./susulan";
 
 const HALAMAN_MAKS = 3;
 const PER_PANGGILAN_MS = 8_000;
@@ -104,30 +107,36 @@ export async function bacaNotaToko(custCode: string, principle: string, hariIni:
     return { sumber, dibacaPada: new Date().toISOString(), dicocokkan, nota, ringkas: ringkasNota(nota), bayar, terpotong };
 }
 
-export type NotaSusulan = { nota: Nota[]; sisa: Map<number, number>; dipostingSejak: Map<number, number> };
+/** Faktur menurut Accurate saat ini: `baris` = kolom untuk notaDariBaris (sisa = primeOwing), `pelunasan` = yang bertanggal `sejak` atau sesudahnya. */
+export type FakturBayar = { id: number; nomor: string; sisa: number; baris: Record<string, unknown>; pelunasan: PelunasanSejak[] };
 /**
- * Kunjungan susulan (Q978): nota yang dibayar pada `date`, dengan sisa SAAT ITU (sisaSaatKunjungan), termasuk yang sudah lunas sejak itu.
- * `sisa` = sisa sekarang per faktur; `dipostingSejak` = pelunasan bertanggal `date` atau sesudahnya (cache pelunasan). Faktur milik pelanggan lain
- * tidak dikembalikan, jadi cocokNotaToko menolaknya.
+ * Kunjungan susulan (Q978): faktur yang dibayar + pelunasannya sejak hari kunjungan, LANGSUNG dari Accurate (detail.do), bukan dari cache pelunasan
+ * yang bisa tertinggal. Faktur milik pelanggan lain tidak dikembalikan. Melempar bila ada yang tidak terbaca (dicoba lagi, tidak ditebak).
  */
-export async function notaSaatKunjungan(milik: Pick<NotaToko, "nota" | "terpotong">, k: { custCode: string; principle: string; date: string; fakturId: number[]; hariIni: string }): Promise<NotaSusulan> {
-    const pel = (await pelangganCabang([k.custCode], k.principle))(k.custCode);
-    if (!pel || k.fakturId.length === 0) return { nota: [], sisa: new Map(), dipostingSejak: new Map() };
-    const ids = sql`ANY(${sql.param(k.fakturId)}::bigint[])`;
-    const [faktur, bayar, form] = await Promise.all([
-        db.execute(sql`SELECT id, number, trans_date AS "transDate", due_date AS "dueDate", total_amount AS "totalAmount", outstanding FROM sales_invoice WHERE id = ${ids} AND customer_no = ${pel.customerNo}`),
-        db.execute(sql`SELECT f.faktur_id AS id, sum(f.invoice_payment) AS n FROM kasir_pelunasan_faktur f JOIN kasir_pelunasan p ON p.database_id = f.database_id AND p.pelunasan_id = f.pelunasan_id
-            WHERE f.faktur_id = ${ids} AND p.tanggal >= ${k.date}::date GROUP BY 1`),
-        db.execute(sql`SELECT n.faktur_id AS id, max(n.sisa) AS n FROM form_tagihan_nota n JOIN form_tagihan t ON t.id = n.form_id WHERE t.tanggal = ${k.date}::date AND n.faktur_id = ${ids} GROUP BY 1`),
-    ]);
-    const angka = (r: { rows: Record<string, unknown>[] }) => new Map(r.rows.map((x) => [Number(x.id), Number(x.n)]));
-    const dipostingSejak = angka(bayar), diForm = angka(form), sisa = new Map<number, number>();
-    const baris = (faktur.rows as Record<string, unknown>[]).map((r) => {
-        const id = Number(r.id), kini = milik.nota.find((n) => n.id === id)?.sisa ?? (milik.terpotong ? Number(r.outstanding ?? 0) : 0);
-        sisa.set(id, kini);
-        return { ...r, primeOwing: sisaSaatKunjungan({ nilai: Number(r.totalAmount), sisaKini: kini, dipostingSejak: dipostingSejak.get(id) ?? 0, sisaForm: diForm.get(id) ?? null }) };
-    });
-    return { nota: notaDariBaris(baris, k.hariIni), sisa, dipostingSejak };
+export async function bacaFakturBayar(k: { custCode: string; principle: string; sejak: string; fakturId: readonly number[] }): Promise<FakturBayar[]> {
+    const pel = (await pelangganCabang([k.custCode], k.principle))(k.custCode), hasil: FakturBayar[] = [];
+    if (!pel || k.fakturId.length === 0) return hasil;
+    const sesi = await resolveSyncCredentials();
+    if (!sesi.creds) throw new Error(sesi.error);
+    const creds = sesi.creds, antre = [...new Set(k.fakturId)];
+    await Promise.all([0, 1, 2].map(async () => {
+        for (let id = antre.shift(); id !== undefined; id = antre.shift()) {
+            const r = await fetch(`${creds.sessionHost}/accurate/api/sales-invoice/detail.do?id=${id}`, { headers: accurateHeaders(creds), cache: "no-store", signal: AbortSignal.timeout(PER_PANGGILAN_MS) });
+            const j = r.ok ? await r.json().catch(() => null) as { s?: unknown; d?: BarisAccurate & { number?: unknown; primeOwing?: unknown } } | null : null;
+            const d = j?.s === true ? j.d : undefined, riwayat = d ? riwayatDariDetail(d) : null, sisa = Number(d?.primeOwing ?? NaN);
+            if (!d || !riwayat || !Number.isFinite(sisa)) throw new Error(`Faktur ${id} tidak terbaca dari Accurate (HTTP ${r.status}).`);
+            if (Number(d.customer?.id) !== pel.id) continue;
+            const per = new Map<string, PelunasanSejak>();
+            for (const x of riwayat) {
+                const tanggal = tanggalIso(x.tanggal);
+                if (!tanggal) throw new Error(`Tanggal pelunasan ${x.nomor} tidak terbaca.`);
+                if (x.batal || x.nilai <= 0 || tanggal < k.sejak) continue;
+                per.set(x.nomor, { kunci: `${id}|${x.nomor}`, nomor: x.nomor, tanggal, cara: x.cara, nilai: Math.round(((per.get(x.nomor)?.nilai ?? 0) + x.nilai) * 100) / 100 });
+            }
+            hasil.push({ id, nomor: String(d.number ?? "").trim(), sisa, baris: d, pelunasan: [...per.values()] });
+        }
+    }));
+    return hasil;
 }
 
 /**
@@ -760,14 +769,14 @@ export async function menungguPostingFaktur(sisa: ReadonlyMap<number, number>, h
     // posting uang lain nota itu: sisa dihitung seolah sudah dibatalkan, supaya tunai yang menunggu posting tidak ikut dianggap sudah diposting.
     const ditolak = rows.length ? await giroDitolakSekarang() : [];
     const terpotong = await terpotongGiroDitolak(ids, ditolak);
-    const tagih = new Map<number, { nominal: number; sisaAwal: number }[]>();
+    const tagih = new Map<number, { nominal: number; sisaAwal: number; diposting?: number }[]>();
     for (const r of rows) {
         if (kecuali && r.sales_code === kecuali.salesCode && r.cust_code === kecuali.custCode && r.principle === kecuali.principle && r.date === kecuali.date) continue;
         const id = Number(r.faktur_id);
         // Baris lama hari ini tanpa patokan: patokan = sisa sekarang (belum diposting = dihitung penuh).
         const sisaAwal = r.sisa_awal == null ? sisa.get(id) ?? 0 : Number(r.sisa_awal);
         tagih.set(id, [...(tagih.get(id) ?? []), { nominal: tanpaGiroDitolak(r.nota as NotaDibayar, { orang: String(r.sales_code), toko: String(r.cust_code), tanggal: String(r.date), pembayaran: r.tagih_pembayaran as BagianBayar[] | null,
-            cara: r.tagih_cara as string | null, nomor: r.tagih_giro_nomor as string | null }, ditolak), sisaAwal }]);
+            cara: r.tagih_cara as string | null, nomor: r.tagih_giro_nomor as string | null }, ditolak), sisaAwal, diposting: (r.nota as NotaDibayar).diposting }]);
     }
     for (const [id, t] of tagih) {
         const m = menungguPosting(t, (sisa.get(id) ?? 0) + (terpotong.get(id) ?? 0));

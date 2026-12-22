@@ -122,8 +122,9 @@ export type BagianBayar = { id?: string; cara: CaraBayar; nominal: number; bank?
     giroNomor?: string | null; giroJatuhTempo?: string | null };
 /** Bagian satu nota dari satu instrumen (`komponen` = BagianBayar.id; data sebelum P0.4 tanpa komponen). */
 export type RincianBayar = { komponen?: string; cara: CaraBayar; nominal: number; bank?: string };
-/** `sisaAwal` = sisa Accurate nota itu menurut server saat tagih pertama kali dicatat (P0.4 tiga saldo); data lama tanpa sisaAwal. */
-export type NotaDibayar = { fakturId: number; nomor: string; nominal: number; rincian?: RincianBayar[]; sisaAwal?: number };
+/** `sisaAwal` = sisa Accurate nota itu menurut server saat tagih pertama kali dicatat (P0.4 tiga saldo); data lama tanpa sisaAwal.
+ *  `diposting` = bagian uang kunjungan susulan yang sudah diposting Incaso SEBELUM disahkan, jadi sudah tercermin di sisaAwal (Q978). */
+export type NotaDibayar = { fakturId: number; nomor: string; nominal: number; rincian?: RincianBayar[]; sisaAwal?: number; diposting?: number };
 export const KOMPONEN_MAKS = 6;
 
 /**
@@ -156,11 +157,17 @@ export function instrumenTagih(pembayaran: readonly BagianBayar[] | null | undef
  * = Σ nominal tagih (kunjungan lain) − penurunan sisa Accurate sejak sisa tertinggi saat tagih dicatat; tidak negatif, tidak melebihi Σ nominal.
  * Memakai saldo resmi Accurate, jadi tidak bergantung pada cache pelunasan Kasir yang tidak lengkap. ponytail: pelunasan langsung pelanggan
  * atau retur yang diposting sesudah tagih ikut dianggap "sudah diposting" (bisa mengecilkan angka menunggu); Incaso tetap mencocokkan bukti.
+ * Kunjungan susulan: `diposting` tidak menunggu lagi, kecuali postingnya termasuk penurunan sejak sisa tertinggi (dihitung di kedua sisi).
  */
-export function menungguPosting(tagih: readonly { nominal: number; sisaAwal: number }[], sisaSekarang: number): number {
+export function menungguPosting(tagih: readonly { nominal: number; sisaAwal: number; diposting?: number }[], sisaSekarang: number): number {
     if (!tagih.length) return 0;
-    const total = Math.round(tagih.reduce((s, t) => s + Number(t.nominal) * 100, 0));
-    const turun = Math.max(0, Math.round((Math.max(...tagih.map((t) => Number(t.sisaAwal))) - Number(sisaSekarang)) * 100));
+    const tertinggi = Math.max(...tagih.map((t) => Number(t.sisaAwal)));
+    const uang = (t: { nominal: number; sisaAwal: number; diposting?: number }) => {
+        const d = Number(t.diposting ?? 0);
+        return d > 0 && tertinggi + 0.005 < Number(t.sisaAwal) + d ? Math.max(0, Number(t.nominal) - d) : Number(t.nominal);
+    };
+    const total = Math.round(tagih.reduce((s, t) => s + uang(t) * 100, 0));
+    const turun = Math.max(0, Math.round((tertinggi - Number(sisaSekarang)) * 100));
     return Math.min(total, Math.max(0, total - turun)) / 100;
 }
 
@@ -171,13 +178,6 @@ export function menungguPosting(tagih: readonly { nominal: number; sisaAwal: num
  */
 export const patokanSisaAwal = (lama: NotaDibayar | undefined, sisaServer: number | undefined): number | undefined =>
     lama ? lama.sisaAwal : sisaServer;
-
-/**
- * Kunjungan susulan (Q978, owner 23 Des 2026): sisa nota pada HARI KUNJUNGAN = yang terbesar antara sisa di Form Tagihan hari itu dan sisa sekarang
- * ditambah pelunasan bertanggal hari itu atau sesudahnya; tidak pernah melebihi nilai faktur.
- */
-export const sisaSaatKunjungan = (n: { nilai: number; sisaKini: number; dipostingSejak: number; sisaForm: number | null }): number =>
-    Math.min(n.nilai, Math.round(Math.max(n.sisaForm ?? 0, n.sisaKini + n.dipostingSejak) * 100) / 100);
 
 export function metodeNota(nota: readonly NotaDibayar[] | null | undefined): BagianBayar[] {
     const hasil = new Map<CaraBayar, BagianBayar>();

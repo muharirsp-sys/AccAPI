@@ -1,6 +1,6 @@
 /*
  * Tujuan: Cara manual dan Pusat Pemulihan (owner 23 Des 2026): (1) akun tanpa izin tetap mendapat formulir dan cara kerja, tanpa bagian kelola;
- *   (2) cetak bernomor, catat, periksa dengan kandidat duplikat, gangguan resmi; (3) SPV mengesahkan kunjungan susulan; (4) tautan Cara manual.
+ *   (2) cetak bernomor, catat, periksa dengan kandidat duplikat, gangguan resmi; (3) SPV mengesahkan kunjungan susulan: pilih pelunasan yang berasal dari uangnya, alasan bila bukti kurang; (4) tautan Cara manual.
  * Caller: Playwright lokal (LOCAL_AUTH_BYPASS=true): `PLAYWRIGHT_BASE_URL=http://localhost:3011 npx playwright test tests/fiori-pemulihan.spec.ts`.
  * Dependensi: /api/pemulihan dan /api/form-kontrol/* di-mock (data contoh generik). Side Effects: tangkapan di test-results/pemulihan.
  */
@@ -92,28 +92,59 @@ test("Pemegang izin: cetak bernomor, catat, periksa kandidat duplikat, jam pulih
     await expect.poll(() => kirim.at(-1)).toMatchObject({ aksi: "pulih", id: 1, pulih: "2026-12-23T03:00:00.000Z" });
 });
 
-test("SPV: kunjungan susulan tampil dengan uang yang sudah diposting, lalu disahkan", async ({ page }) => {
-    let putusan: unknown = null;
-    const r = { id: "uji-000001", salesCode: "S-01", salesName: "SALES A", custCode: "C-01", custName: "PELANGGAN A", principle: "CABANG A", tanggal: "2026-12-22", sebab: "lewat_hari", status: "menunggu", kejadianPada: "2026-12-22T08:00:00.000Z",
-        diterimaPada: "2026-12-23T00:30:00.000Z", dibuatOleh: "lain", dibuatNama: "SALES A", diputusNama: null, diputusPada: null, catatan: null, hasil: null, uang: [{ nomor: "INV/2612/KN0001", nominal: 400_000, sisaSaatItu: 1_000_000, dipostingSejak: 400_000 }],
-        langkah: [{ jalur: "checkin", body: { lat: -5.1, lng: 119.4, waktuPerangkat: "2026-12-22T08:00:00.000Z" }, dibuatPada: "2026-12-22T08:00:00.000Z", sudahAda: false },
-            { jalur: "ao-control", body: { status: "not_order", noOrderReasonCode: "R01", tagihan: { status: "tertagih", nominal: 400_000, cara: "tunai" } }, dibuatPada: "2026-12-22T08:10:00.000Z", sudahAda: false }] };
+const SUSULAN = { id: "uji-000001", salesCode: "S-01", salesName: "SALES A", custCode: "C-01", custName: "PELANGGAN A", principle: "CABANG A", tanggal: "2026-12-22", sebab: "lewat_hari", status: "menunggu", kejadianPada: "2026-12-22T08:00:00.000Z",
+    diterimaPada: "2026-12-23T00:30:00.000Z", dibuatOleh: "lain", dibuatNama: "SALES A", diputusNama: null, diputusPada: null, catatan: null, hasil: null, uangServer: null, kurang: [] as string[], uang: [{ fakturId: 11, nomor: "INV/2612/KN0001", nominal: 400_000 }],
+    langkah: [{ jalur: "checkin", body: { lat: -5.1, lng: 119.4, waktuPerangkat: "2026-12-22T08:00:00.000Z" }, dibuatPada: "2026-12-22T08:00:00.000Z", keadaan: "baru" },
+        { jalur: "ao-control", body: { status: "not_order", noOrderReasonCode: "R01", tagihan: { status: "tidak_tertagih", alasan: "LAINNYA" } }, dibuatPada: "2026-12-22T08:05:00.000Z", keadaan: "diganti" },
+        { jalur: "ao-control", body: { status: "not_order", noOrderReasonCode: "R01", tagihan: { status: "tertagih", nominal: 400_000, cara: "tunai" } }, dibuatPada: "2026-12-22T08:10:00.000Z", keadaan: "baru" }] };
+const FAKTUR = { fakturId: 11, nomor: "INV/2612/KN0001", nominal: 400_000, sisa: 100_000, pelunasan: [{ kunci: "11|P.01", nomor: "P.01", tanggal: "2026-12-22", nilai: 500_000, cara: "Transfer Bank" }, { kunci: "11|P.02", nomor: "P.02", tanggal: "2026-12-23", nilai: 400_000, cara: "Tunai" }] };
+/** Layar Tindak lanjut SPV; `sv.mati` = pelunasan tidak terbaca dari Accurate. */
+async function mockSpv(page: Page, baris: object, sv: { mati: boolean; putusan: Record<string, unknown> | null }) {
     await page.route("**/api/form-kontrol/**", (rt) => {
-        const p = new URL(rt.request().url()).pathname.replace("/api/form-kontrol/", "");
+        const u = new URL(rt.request().url()), p = u.pathname.replace("/api/form-kontrol/", "");
         if (p === "my-scope") return rt.fulfill(json({ role: "admin", salesCode: null, salesName: null, spvName: null, allowedSalesCodes: null, principles: ["CABANG A"] }));
         if (p === "susulan") {
-            if (rt.request().method() === "POST") { putusan = rt.request().postDataJSON(); return rt.fulfill(json({ success: true, status: "disahkan", hasil: [] })); }
-            return rt.fulfill(json({ rows: [r], bolehPutus: true, saya: "saya" }));
+            if (rt.request().method() === "POST") { sv.putusan = rt.request().postDataJSON(); return rt.fulfill(json({ success: true, status: "disahkan", hasil: [] })); }
+            if (u.searchParams.get("pelunasan")) return rt.fulfill(sv.mati ? json({ kode: "NOTA_TIDAK_TERBACA", error: "Pelunasan nota ini tidak terbaca dari Accurate." }, 503) : json({ faktur: [FAKTUR] }));
+            return rt.fulfill(json({ rows: [baris], bolehPutus: true, saya: "saya" }));
         }
         return rt.fulfill(json({ rows: [] }));
     });
     await page.goto("/form-kontrol?tab=tindak-lanjut", NAV);
-    const daftar = page.getByRole("list", { name: "Kunjungan susulan" });
-    await expect(daftar.getByText(/Sudah diposting Rp.?400\.000 sejak hari itu/)).toBeVisible(NAV);
+    return page.getByRole("list", { name: "Kunjungan susulan" });
+}
+test("SPV: mengesahkan uang = memilih pelunasan yang berasal dari uang itu; Accurate mati = belum bisa disahkan", async ({ page }) => {
+    const sv = { mati: true, putusan: null as Record<string, unknown> | null };
+    await page.setViewportSize({ width: 390, height: 844 });
+    const daftar = await mockSpv(page, SUSULAN, sv);
+    await expect(daftar.getByText(/Nota INV\/2612\/KN0001: diterima/)).toBeVisible(NAV);
+    await expect(daftar.getByText("Diganti kiriman sesudahnya.")).toHaveCount(1);
     await page.screenshot({ path: "test-results/pemulihan/susulan-spv.png", fullPage: true });
     await daftar.getByRole("button", { name: "Sahkan kunjungan PELANGGAN A" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Sahkan", exact: true }).click();
-    await expect.poll(() => putusan).toMatchObject({ id: "uji-000001", putusan: "disahkan", tanpaTagih: false });
+    const dialog = page.getByRole("dialog"), sahkan = dialog.getByRole("button", { name: "Sahkan", exact: true });
+    await expect(dialog.getByText("Pelunasan belum terbaca.")).toBeVisible();
+    await expect(sahkan).toBeDisabled();
+    sv.mati = false;
+    await dialog.getByRole("button", { name: "Coba lagi" }).click();
+    await expect(dialog.getByText(/Dicatat menunggu posting Incaso: Rp.?400\.000/)).toBeVisible();
+    await dialog.getByLabel(/P\.02/).check();
+    await expect(dialog.getByText(/Dicatat menunggu posting Incaso: Rp.?0\./)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: "test-results/pemulihan/susulan-pilih-pelunasan-390.png" });
+    await sahkan.click();
+    await expect.poll(() => sv.putusan).toMatchObject({ id: "uji-000001", putusan: "disahkan", tanpaTagih: false, versi: SUSULAN.diterimaPada, pelunasan: { dilihat: ["11|P.01", "11|P.02"], milik: ["11|P.02"] } });
+});
+test("SPV: bukti kehadiran kurang = alasan wajib sebelum mengesahkan", async ({ page }) => {
+    const sv = { mati: false, putusan: null as Record<string, unknown> | null };
+    const daftar = await mockSpv(page, { ...SUSULAN, uang: [], kurang: ["foto check-in tidak ada"] }, sv);
+    await expect(daftar.getByText("Bukti kurang: foto check-in tidak ada. Mengesahkan butuh alasan.")).toBeVisible(NAV);
+    await expect(daftar.getByRole("button", { name: /Sahkan tanpa uang/ })).toHaveCount(0);
+    await daftar.getByRole("button", { name: "Sahkan kunjungan PELANGGAN A" }).click();
+    const dialog = page.getByRole("dialog"), sahkan = dialog.getByRole("button", { name: "Sahkan", exact: true });
+    await expect(sahkan).toBeDisabled();
+    await dialog.getByLabel("Alasan").fill("dikonfirmasi pemilik toko");
+    await sahkan.click();
+    await expect.poll(() => sv.putusan).toMatchObject({ putusan: "disahkan", catatan: "dikonfirmasi pemilik toko", pelunasan: null });
 });
 
 test("Menu profil: Cara manual membawa halaman asal", async ({ page }) => {

@@ -3,18 +3,24 @@
  *   ditolak server hari itu, tidak dibuang. Seluruh langkahnya dikirim utuh ke SPV; baru menjadi kunjungan sesudah disahkan. Jam ponsel tetap dipakai
  *   sebagai jam kejadian, jam tiba dan jam disahkan dicatat terpisah. Kiriman biasa tetap wajib di hari yang sama (owner 12 Des 2026).
  * Caller: app/api/form-kontrol/susulan/route.ts, ./susulan-db.ts, app/(dashboard)/form-kontrol/{luring.ts,Susulan.tsx}. Uji: ./susulan.test.ts.
- * Dependensi: ./luring (waktuLuring), ./constants (adaHasilKunjungan). Main Functions: periksaSusulan, uangLangkah, langkahSudahAda, bolehBuangAntrean. Side Effects: tidak ada.
+ * Dependensi: ./luring (jamSusulan), ./constants (adaHasilKunjungan). Main Functions: periksaSusulan, uangLangkah, langkahAkhir, gabungLangkah, nasibLangkah,
+ *   rencanaSusulan, kurangBukti, bagianDiposting, bolehBuangAntrean. Side Effects: tidak ada.
  */
 import { adaHasilKunjungan } from "./constants";
-import { waktuLuring, type ItemLuring } from "./luring";
+import { jamSusulan, type ItemLuring } from "./luring";
+import type { NotaDibayar } from "./nota";
 
 /** Kiriman lebih tua dari ini tidak diterima lewat ponsel; dicatat lewat formulir manual F02 dan F17. */
 export const SUSULAN_MAKS_HARI = 31;
 export type JalurKunjungan = ItemLuring["jalur"];
 export const LABEL_JALUR: Record<JalurKunjungan, string> = { checkin: "Check-in", stok: "Stok", "ao-control": "Hasil kunjungan", checkout: "Check-out" };
-/** `tolak` = kalimat penolakan server saat kiriman biasa; `fotoHilang` = foto langkah ini tidak ada lagi di ponsel. */
+/** `tolak` = kalimat penolakan server saat kiriman biasa; `fotoHilang` = foto langkah ini tidak ikut terkirim (hilang dari ponsel, atau Sales memilih mengirim tanpa foto). */
 export type LangkahSusulan = { jalur: JalurKunjungan; body: Record<string, unknown>; dibuatPada: string; tolak?: string; fotoHilang?: boolean };
-export type HasilLangkah = { jalur: JalurKunjungan; hasil: "tersimpan" | "sudah_ada" | "tanpa_tagih" | "gagal"; pesan?: string };
+/** Langkah kiriman dibanding server: baru = belum ada; ganti = koreksi yang lebih baru dari server; uang_saja = hasil sudah ada, uangnya belum;
+ *  sudah_ada = server menang; beda_uang = server sudah mencatat uang lain, tidak ditimpa dan tidak dibuang diam-diam. */
+export type Nasib = "baru" | "ganti" | "uang_saja" | "sudah_ada" | "beda_uang";
+/** `nasib` + `lanjut` hanya pada "gagal": putusan yang masih berlaku saat diulang selama server tidak berubah sejak percobaan itu (updatedAt = lanjut). */
+export type HasilLangkah = { jalur: JalurKunjungan; hasil: "tersimpan" | "sudah_ada" | "tanpa_tagih" | "gagal"; pesan?: string; nasib?: Nasib; lanjut?: string };
 export type SebabSusulan = "lewat_hari" | "ditolak";
 
 const JALUR = Object.keys(LABEL_JALUR) as JalurKunjungan[];
@@ -43,7 +49,7 @@ export function periksaSusulan(v: unknown, hariIni: string, kini: Date): { isi: 
         langkah.push({ jalur: x.jalur as JalurKunjungan, body: isi, dibuatPada: teks(x.dibuatPada).slice(0, 30), ...(teks(x.tolak) ? { tolak: teks(x.tolak).slice(0, 300) } : {}),
             ...(x.fotoHilang === true ? { fotoHilang: true } : {}) });
     }
-    const jam = langkah.flatMap((l) => { const w = waktuLuring(l.body.waktuPerangkat, k.date, kini); return w ? [w.getTime()] : []; });
+    const jam = langkah.flatMap((l) => { const w = jamSusulan(l.body.waktuPerangkat, k.date, kini); return w ? [w.getTime()] : []; });
     return { isi: { id, ...k, sebab: umur > 0 ? "lewat_hari" : "ditolak", kejadianPada: jam.length ? new Date(Math.min(...jam)) : null, langkah } };
 }
 
@@ -53,14 +59,81 @@ export const uangLangkah = (l: Pick<LangkahSusulan, "jalur" | "body">): number =
     return obj(t) && t.status === "tertagih" && typeof t.nominal === "number" ? t.nominal : 0;
 };
 
-type AoSekarang = { status: string; checkinAt: unknown; checkoutAt: unknown; stokDicatatPada?: unknown; tagihStatus?: string | null } | null | undefined;
-/** Langkah yang sudah ada di server tidak ditimpa kiriman lama. Hasil kunjungan tetap diterapkan bila membawa hasil tagih yang belum ada di server. */
-export function langkahSudahAda(l: Pick<LangkahSusulan, "jalur" | "body">, ao: AoSekarang): boolean {
-    if (!ao) return false;
-    if (l.jalur === "checkin") return Boolean(ao.checkinAt);
-    if (l.jalur === "checkout") return Boolean(ao.checkoutAt);
-    if (l.jalur === "stok") return Boolean(ao.stokDicatatPada);
-    return adaHasilKunjungan(ao.status) && (!l.body.tagihan || Boolean(ao.tagihStatus));
+/** Bagian hasil kunjungan yang tidak dikirim layar = "tidak berubah", jadi diwarisi dari kiriman sebelumnya. */
+const WARISAN = ["tagihan", "kondisiToko", "kondisiCatatan", "nomorOrderPrincipal"];
+export type LangkahBerlaku = LangkahSusulan & { ke: number };
+/** Kiriman TERAKHIR tiap jalur yang berlaku (koreksi sebelum check-out menggantikan isian pertama); urutan = kemunculan pertama. `ke` = nomor langkah aslinya. */
+export function langkahAkhir(langkah: readonly LangkahSusulan[]): LangkahBerlaku[] {
+    const per = new Map<JalurKunjungan, LangkahBerlaku>();
+    langkah.forEach((l, ke) => {
+        const dulu = l.jalur === "ao-control" ? per.get(l.jalur)?.body : undefined;
+        const warisan = Object.fromEntries(WARISAN.flatMap((k) => (dulu?.[k] === undefined ? [] : [[k, dulu[k]]])));
+        per.set(l.jalur, { ...l, body: { ...warisan, ...l.body }, ke });
+    });
+    return [...per.values()];
+}
+/** Dua kiriman kunjungan yang sama (jawaban server tidak pasti, lalu Sales menambah langkah): digabung tanpa kembar, urut jam ponsel. */
+export function gabungLangkah(lama: readonly LangkahSusulan[], baru: readonly LangkahSusulan[]): LangkahSusulan[] {
+    const kunci = (l: LangkahSusulan) => `${l.jalur}|${l.dibuatPada}`, ada = new Set(lama.map(kunci));
+    return [...lama, ...baru.filter((l) => !ada.has(kunci(l)))].sort((a, b) => a.dibuatPada.localeCompare(b.dibuatPada));
+}
+
+export type AoSekarang = { status: string; checkinAt: unknown; checkoutAt: unknown; stokDicatatPada?: unknown; updatedAt?: unknown; tagihStatus?: string | null; tagihNominal?: number | null;
+    tagihNota?: readonly Pick<NotaDibayar, "fakturId" | "nominal">[] | null } | null | undefined;
+const waktu = (v: unknown) => (v instanceof Date ? v.getTime() : typeof v === "string" ? Date.parse(v) : NaN);
+/** Langkah dicatat di ponsel sesudah server terakhir mencatatnya. Jam ponsel yang mendahului server dibatasi jam tiba; tidak terbaca = bukan lebih baru. */
+const lebihBaru = (l: Pick<LangkahSusulan, "dibuatPada">, pada: unknown, tiba: Date) => Math.min(Date.parse(l.dibuatPada), tiba.getTime()) > waktu(pada);
+const samaUang = (l: Pick<LangkahSusulan, "jalur" | "body">, ao: NonNullable<AoSekarang>) => {
+    const kirim = ((l.body.tagihan as { nota?: { fakturId?: unknown; nominal?: unknown }[] }).nota ?? []).map((n) => `${Number(n?.fakturId)}:${Number(n?.nominal)}`).sort();
+    return ao.tagihStatus === "tertagih" && JSON.stringify(kirim) === JSON.stringify((ao.tagihNota ?? []).map((n) => `${Number(n.fakturId)}:${Number(n.nominal)}`).sort());
+};
+export function nasibLangkah(l: Pick<LangkahSusulan, "jalur" | "body" | "dibuatPada">, ao: AoSekarang, tiba: Date): Nasib {
+    if (!ao) return "baru";
+    if (l.jalur === "checkin") return ao.checkinAt ? "sudah_ada" : "baru";
+    if (l.jalur === "checkout") return ao.checkoutAt ? "sudah_ada" : "baru";
+    if (l.jalur === "stok") return !ao.stokDicatatPada ? "baru" : lebihBaru(l, ao.stokDicatatPada, tiba) ? "ganti" : "sudah_ada";
+    if (!adaHasilKunjungan(ao.status) && !ao.tagihStatus) return "baru";
+    if (lebihBaru(l, ao.updatedAt, tiba)) return "ganti";
+    if (!obj(l.body.tagihan)) return "sudah_ada";
+    if (!ao.tagihStatus) return "uang_saja";
+    return uangLangkah(l) > 0 && !samaUang(l, ao) ? "beda_uang" : "sudah_ada";
+}
+/** Langkah yang berlaku + nasibnya. `selesai` = sudah ditulis pada percobaan sebelumnya (tidak diulang). */
+export type RencanaLangkah = LangkahBerlaku & { nasib: Nasib; selesai?: "tersimpan" | "tanpa_tagih" };
+export function rencanaSusulan(r: { langkah: readonly LangkahSusulan[]; hasil: readonly HasilLangkah[] | null; diterimaPada: Date }, ao: AoSekarang): RencanaLangkah[] {
+    const ubah = waktu(ao?.updatedAt);
+    return langkahAkhir(r.langkah).map((l) => {
+        const dulu = r.hasil?.find((h) => h.jalur === l.jalur);
+        const nasib = dulu?.nasib && dulu.lanjut && Date.parse(dulu.lanjut) === ubah ? dulu.nasib : nasibLangkah(l, ao, r.diterimaPada);
+        return { ...l, nasib, ...(dulu?.hasil === "tersimpan" || dulu?.hasil === "tanpa_tagih" ? { selesai: dulu.hasil } : {}) };
+    });
+}
+export const FOTO_KUNJUNGAN = /^\/api\/uploads\/form-kontrol\/[\w-]+\.\w+$/;
+/** Bukti kehadiran yang kurang; SPV tetap boleh mengesahkan, tetapi dengan alasan. */
+export function kurangBukti(rencana: readonly RencanaLangkah[], r: { tanggal: string; diterimaPada: Date; lokasiBebas: boolean }): string[] {
+    return rencana.flatMap((l) => {
+        if ((l.jalur !== "checkin" && l.jalur !== "checkout") || l.nasib !== "baru" || l.selesai) return [];
+        const nama = LABEL_JALUR[l.jalur].toLowerCase(), titik = typeof l.body.lat === "number" && typeof l.body.lng === "number";
+        return [...(FOTO_KUNJUNGAN.test(teks(l.body.photoUrl)) ? [] : [`foto ${nama} tidak ada`]), ...(jamSusulan(l.body.waktuPerangkat, r.tanggal, r.diterimaPada) ? [] : [`jam ${nama} tidak terbaca`]),
+            ...(titik || r.lokasiBebas ? [] : [`lokasi ${nama} tidak ada`])];
+    });
+}
+
+/** Pelunasan satu nota sejak hari kunjungan, dibaca langsung dari Accurate. */
+export type PelunasanSejak = { kunci: string; nomor: string; tanggal: string; nilai: number; cara: string };
+export type FakturSusulan = { fakturId: number; nomor: string; nominal: number; sisa: number; pelunasan: PelunasanSejak[] };
+/** `dilihat` = semua pelunasan yang tampil ke SPV; `milik` = yang dinyatakan SPV berasal dari uang kunjungan ini. */
+export type PilihanPelunasan = { dilihat: string[]; milik: string[] };
+/**
+ * Bagian uang kunjungan ini yang SUDAH diposting per faktur, menurut pilihan SPV (Q978). null = pelunasan di Accurate berbeda dari yang dilihat SPV:
+ * harus dipilih ulang. Server tidak menebak dari tanggal atau nominal; pelunasan pada hari yang sama bisa berasal dari uang lain.
+ * ponytail: satu pelunasan yang diakui dua kunjungan tidak dicegah (sah bila memuat uang keduanya).
+ */
+export function bagianDiposting(faktur: readonly FakturSusulan[], pilih: PilihanPelunasan | null): Map<number, number> | null {
+    const kini = faktur.flatMap((f) => f.pelunasan.map((p) => p.kunci)).sort();
+    if (JSON.stringify(kini) !== JSON.stringify([...new Set(pilih?.dilihat ?? [])].sort())) return null;
+    const milik = new Set(pilih?.milik ?? []);
+    return new Map(faktur.map((f) => [f.fakturId, Math.min(f.nominal, Math.round(f.pelunasan.reduce((n, p) => n + (milik.has(p.kunci) ? p.nilai * 100 : 0), 0)) / 100)]));
 }
 
 /** Antrean ponsel boleh dibuang Sales (diulang dari awal) hanya bila masih hari ini dan tidak memuat uang; selain itu dikirim ke SPV. */

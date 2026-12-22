@@ -1,120 +1,213 @@
 /*
  * Tujuan: Kunjungan susulan di Postgres (owner 23 Des 2026; Q975, Q978): simpan kiriman ponsel utuh, daftar untuk Sales (kirimannya sendiri) dan SPV
- *   (yang menunggu diperiksa, dibandingkan dengan yang sudah ada di server), dan putusan SPV. Disahkan = tiap langkah ditulis lewat ./tulis.ts dengan
- *   jam ponsel; langkah yang sudah ada di server tidak ditimpa. Gagal di tengah = tetap menunggu, hasil per langkah tersimpan, bisa diulang.
- * Caller: app/api/form-kontrol/susulan/route.ts, lib/pemulihan/db.ts (jumlah menunggu). Uji: ./susulan-pg.test.ts.
- * Dependensi: ./susulan (murni), ./tulis, ./stok-db, ./nota-db, ./pengganti-db, ./db. Main Functions: simpanSusulan, daftarSusulan, putuskanSusulan.
- * Side Effects: INSERT/UPDATE kunjungan_susulan; disahkan = tulisan kunjungan + kontrol_audit_log. Tidak menulis Accurate.
+ *   (yang menunggu diperiksa, dibandingkan dengan yang sudah ada di server), dan putusan SPV. Disahkan = kiriman terakhir tiap langkah ditulis lewat
+ *   ./tulis.ts dengan jam ponsel; yang lebih baru di server tidak ditimpa. Gagal di tengah = tetap menunggu, hasil per langkah tersimpan, bisa diulang.
+ *   Uang: SPV memilih pelunasan Accurate mana yang berasal dari uang ini (pelunasanSusulan); server memeriksanya lagi saat menulis.
+ * Caller: app/api/form-kontrol/{susulan,nota}/route.ts, lib/pemulihan/db.ts (jumlah menunggu). Uji: lib/pemulihan/pemulihan-pg.test.ts.
+ * Dependensi: ./susulan (murni), ./tulis, ./stok-db, ./nota-db, ./pengganti-db, ./db.
+ * Main Functions: simpanSusulan, daftarSusulan, pelunasanSusulan, putuskanSusulan, uangSusulanMenunggu.
+ * Side Effects: INSERT/UPDATE kunjungan_susulan; disahkan = tulisan kunjungan + kontrol_audit_log. Membaca faktur dari Accurate; tidak menulis Accurate.
  */
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { aoControlDaily, jksMaster, kunjunganSusulan, salesProfile } from "@/db/schema";
 import type { GalatOrder } from "@/lib/order-cabang";
 import { getAoForDate, getScopeForUser, writeKontrolAudit } from "./db";
-import { notaSaatKunjungan } from "./nota-db";
+import { bacaFakturBayar } from "./nota-db";
 import type { NotaDibayar } from "./nota";
 import { penggantiAktif } from "./pengganti-db";
 import { tambahHari } from "./saran-stok";
 import { simpanStokKunjungan } from "./stok-db";
-import { langkahSudahAda, uangLangkah, type HasilLangkah, type IsianSusulan, type LangkahSusulan } from "./susulan";
+import { gabungLangkah, kurangBukti, langkahAkhir, rencanaSusulan, uangLangkah, type FakturSusulan, type HasilLangkah, type IsianSusulan, type LangkahSusulan, type Nasib,
+    type PilihanPelunasan } from "./susulan";
 import { tulisCheckin, tulisCheckout, tulisStatus, type KonteksTulis } from "./tulis";
 
 const t = kunjunganSusulan;
+type Baris = typeof t.$inferSelect;
 type Tolak = { galat: GalatOrder };
 const tolak = (status: number, kode: string, error: string): Tolak => ({ galat: { status, kode, error } });
+/** Putusan yang sedang dijalankan mengunci barisnya selama ini. ponytail: proses mati di tengah = bisa diulang sesudah 5 menit. */
+const KLAIM_MS = 5 * 60_000;
+const tidakDikerjakan = (kini: Date) => or(isNull(t.dikerjakanPada), lt(t.dikerjakanPada, new Date(kini.getTime() - KLAIM_MS)));
 
-/** Kirim ulang `id` yang sama (jawaban tidak pasti) = baris yang sama. Id yang sudah dipakai kiriman orang lain ditolak. */
-export async function simpanSusulan(isi: IsianSusulan, oleh: { id: string; nama: string }): Promise<Tolak | { id: string; baru: boolean }> {
-    const [toko] = await db.select({ nama: jksMaster.custName }).from(jksMaster).where(eq(jksMaster.custCode, isi.custCode)).limit(1);
-    const masuk = await db.insert(t).values({ id: isi.id, salesCode: isi.salesCode, custCode: isi.custCode, custName: toko?.nama ?? isi.custCode, principle: isi.principle,
-        tanggal: isi.date, langkah: isi.langkah, sebab: isi.sebab, kejadianPada: isi.kejadianPada, dibuatOleh: oleh.id, dibuatNama: oleh.nama }).onConflictDoNothing({ target: t.id }).returning({ id: t.id });
-    if (masuk.length) return { id: isi.id, baru: true };
-    const [lama] = await db.select({ oleh: t.dibuatOleh, sales: t.salesCode, toko: t.custCode, tanggal: t.tanggal }).from(t).where(eq(t.id, isi.id));
-    return lama?.oleh === oleh.id && lama.sales === isi.salesCode && lama.toko === isi.custCode && lama.tanggal === isi.date ? { id: isi.id, baru: false }
-        : tolak(409, "ID_DIPAKAI", "Kiriman ini tidak terbaca. Muat ulang layar lalu coba lagi.");
+/**
+ * Kirim ulang `id` yang sama (jawaban tidak pasti) = baris yang sama; id milik orang lain ditolak. Kunjungan yang sama dari pengirim yang sama yang masih
+ * menunggu = langkahnya digabung ke baris itu, supaya koreksi Sales tidak terpisah dari isian pertamanya.
+ */
+export async function simpanSusulan(isi: IsianSusulan, oleh: { id: string; nama: string }, lokasiBebas = false): Promise<Tolak | { id: string; baru: boolean }> {
+    const kini = new Date();
+    return db.transaction(async (tx) => {
+        const [lama] = await tx.select({ oleh: t.dibuatOleh, sales: t.salesCode, toko: t.custCode, tanggal: t.tanggal }).from(t).where(eq(t.id, isi.id));
+        if (lama) return lama.oleh === oleh.id && lama.sales === isi.salesCode && lama.toko === isi.custCode && lama.tanggal === isi.date ? { id: isi.id, baru: false }
+            : tolak(409, "ID_DIPAKAI", "Kiriman ini tidak terbaca. Muat ulang layar lalu coba lagi.");
+        const [sama] = await tx.select().from(t).where(and(eq(t.salesCode, isi.salesCode), eq(t.custCode, isi.custCode), eq(t.principle, isi.principle), eq(t.tanggal, isi.date),
+            eq(t.dibuatOleh, oleh.id), eq(t.status, "menunggu"), tidakDikerjakan(kini))).orderBy(t.diterimaPada).limit(1).for("update");
+        const langkah = sama ? gabungLangkah(sama.langkah, isi.langkah) : isi.langkah;
+        if (sama && langkah.length <= 30) {
+            const jam = [sama.kejadianPada, isi.kejadianPada].flatMap((x) => (x ? [x.getTime()] : []));
+            if (langkah.length > sama.langkah.length) await tx.update(t).set({ langkah, diterimaPada: kini, kejadianPada: jam.length ? new Date(Math.min(...jam)) : null,
+                // Hasil percobaan lama dibuang: langkah yang sudah tertulis dinilai ulang terhadap server, koreksinya tidak dianggap selesai.
+                hasil: null, lokasiBebas: sama.lokasiBebas || lokasiBebas }).where(eq(t.id, sama.id));
+            return { id: sama.id, baru: false };
+        }
+        const [toko] = await tx.select({ nama: jksMaster.custName }).from(jksMaster).where(eq(jksMaster.custCode, isi.custCode)).limit(1);
+        await tx.insert(t).values({ id: isi.id, salesCode: isi.salesCode, custCode: isi.custCode, custName: toko?.nama ?? isi.custCode, principle: isi.principle, tanggal: isi.date, langkah: isi.langkah,
+            sebab: isi.sebab, kejadianPada: isi.kejadianPada, diterimaPada: kini, dibuatOleh: oleh.id, dibuatNama: oleh.nama, lokasiBebas }).onConflictDoNothing({ target: t.id });
+        return { id: isi.id, baru: true };
+    });
 }
 
-export type UangSusulan = { nomor: string; nominal: number; sisaSaatItu: number | null; dipostingSejak: number };
+/** `keadaan` = nasib langkah yang berlaku; "diganti" = ada kiriman sesudahnya untuk langkah yang sama. */
+export type LangkahTampil = LangkahSusulan & { keadaan: Nasib | "diganti" };
 export type BarisSusulan = {
     id: string; salesCode: string; salesName: string; custCode: string; custName: string; principle: string; tanggal: string; sebab: string; status: string;
     kejadianPada: string | null; diterimaPada: string; dibuatOleh: string; dibuatNama: string; catatan: string | null; diputusNama: string | null; diputusPada: string | null; hasil: HasilLangkah[] | null;
-    langkah: (LangkahSusulan & { sudahAda: boolean })[]; uang: UangSusulan[];
+    langkah: LangkahTampil[];
+    /** Uang yang akan dicatat bila disahkan (kiriman terakhir) per nota; kosong bila sudah ditulis atau tidak ada. */
+    uang: { fakturId: number; nomor: string; nominal: number }[];
+    /** Nominal tertagih kunjungan ini yang sekarang ada di server; null = belum ada. */
+    uangServer: number | null;
+    /** Bukti kehadiran yang kurang: SPV wajib menulis alasan. */
+    kurang: string[];
 };
+const notaLangkah = (l: Pick<LangkahSusulan, "jalur" | "body"> | undefined) => (l && uangLangkah(l) > 0 ? (l.body.tagihan as { nota?: NotaDibayar[] }).nota ?? [] : [])
+    .flatMap((n) => (Number.isSafeInteger(Number(n?.fakturId)) ? [{ fakturId: Number(n.fakturId), nomor: String(n.nomor ?? ""), nominal: Number(n.nominal) }] : []));
+/** Nota yang uangnya masih akan ditulis saat disahkan. */
+const uangRencana = (rencana: ReturnType<typeof rencanaSusulan>) => notaLangkah(rencana.find((l) => l.jalur === "ao-control" && l.selesai !== "tersimpan" && (l.nasib === "baru" || l.nasib === "ganti" || l.nasib === "uang_saja")));
+const aoKunjungan = async (r: Baris) => (await getAoForDate(r.salesCode, r.principle, r.tanggal)).find((x) => x.custCode === r.custCode);
+
 /** Yang menunggu (semua) + yang diputus 14 hari terakhir. `kode` null = semua Sales; `oleh` = hanya kiriman akun ini (layar Sales). */
 export async function daftarSusulan(kode: string[] | null, hariIni: string, oleh?: string): Promise<BarisSusulan[]> {
     if (!oleh && kode?.length === 0) return [];
     const rows = await db.select().from(t).where(and(oleh ? eq(t.dibuatOleh, oleh) : kode === null ? undefined : inArray(t.salesCode, kode),
         sql`(${t.status} = 'menunggu' OR ${t.tanggal} >= ${tambahHari(hariIni, -14)}::date)`)).orderBy(sql`(${t.status} = 'menunggu') DESC`, t.tanggal, desc(t.diterimaPada)).limit(200);
     if (rows.length === 0) return [];
-    const nama = new Map((await db.select({ k: salesProfile.salesCode, n: salesProfile.salesName }).from(salesProfile).where(inArray(salesProfile.salesCode, [...new Set(rows.map((r) => r.salesCode))]))).map((x) => [x.k, x.n]));
+    const sales = [...new Set(rows.map((r) => r.salesCode))];
+    const nama = new Map((await db.select({ k: salesProfile.salesCode, n: salesProfile.salesName }).from(salesProfile).where(inArray(salesProfile.salesCode, sales))).map((x) => [x.k, x.n]));
     const ao = await db.select({ salesCode: aoControlDaily.salesCode, custCode: aoControlDaily.custCode, principle: aoControlDaily.principle, date: aoControlDaily.date, status: aoControlDaily.status,
-        checkinAt: aoControlDaily.checkinAt, checkoutAt: aoControlDaily.checkoutAt, stokDicatatPada: aoControlDaily.stokDicatatPada, tagihStatus: aoControlDaily.tagihStatus }).from(aoControlDaily)
-        .where(and(inArray(aoControlDaily.salesCode, [...nama.keys(), ...rows.map((r) => r.salesCode)]), inArray(aoControlDaily.date, [...new Set(rows.map((r) => r.tanggal))])));
+        checkinAt: aoControlDaily.checkinAt, checkoutAt: aoControlDaily.checkoutAt, stokDicatatPada: aoControlDaily.stokDicatatPada, updatedAt: aoControlDaily.updatedAt, tagihStatus: aoControlDaily.tagihStatus,
+        tagihNominal: aoControlDaily.tagihNominal, tagihNota: aoControlDaily.tagihNota }).from(aoControlDaily)
+        .where(and(inArray(aoControlDaily.salesCode, sales), inArray(aoControlDaily.date, [...new Set(rows.map((r) => r.tanggal))])));
     const kunci = (x: { salesCode: string; custCode: string; principle: string }, d: string) => `${x.salesCode}|${x.custCode}|${x.principle}|${d}`;
     const aoPer = new Map(ao.map((a) => [kunci(a, a.date), a]));
-    return Promise.all(rows.map(async (r) => {
-        const a = aoPer.get(kunci(r, r.tanggal));
+    return rows.map((r) => {
+        const a = aoPer.get(kunci(r, r.tanggal)), menunggu = r.status === "menunggu", rencana = rencanaSusulan(r, a);
         return { id: r.id, salesCode: r.salesCode, salesName: nama.get(r.salesCode) ?? r.salesCode, custCode: r.custCode, custName: r.custName, principle: r.principle, tanggal: r.tanggal, sebab: r.sebab,
             status: r.status, kejadianPada: r.kejadianPada?.toISOString() ?? null, diterimaPada: r.diterimaPada.toISOString(), dibuatOleh: r.dibuatOleh, dibuatNama: r.dibuatNama, catatan: r.catatan, diputusNama: r.diputusNama,
-            diputusPada: r.diputusPada?.toISOString() ?? null, hasil: r.hasil, langkah: r.langkah.map((l) => ({ ...l, sudahAda: langkahSudahAda(l, a) })),
-            // Gagal dibaca = tanpa rincian uang di daftar; pengesahan tetap memeriksa sendiri.
-            uang: r.status === "menunggu" && r.langkah.some((l) => uangLangkah(l) > 0) ? await uangSusulan(r, hariIni).catch(() => []) : [] };
-    }));
+            diputusPada: r.diputusPada?.toISOString() ?? null, hasil: r.hasil, langkah: r.langkah.map((l, i) => ({ ...l, keadaan: rencana.find((x) => x.ke === i)?.nasib ?? "diganti" as const })),
+            uang: menunggu ? uangRencana(rencana) : [], uangServer: menunggu && a?.tagihStatus === "tertagih" ? Number(a.tagihNominal ?? 0) : null, kurang: menunggu ? kurangBukti(rencana, r) : [] };
+    });
 }
 
-/** Uang yang dilaporkan + yang sudah diposting di Accurate sejak hari itu (cache; tidak memanggil Accurate). */
-async function uangSusulan(r: typeof t.$inferSelect, hariIni: string): Promise<UangSusulan[]> {
-    const nota = r.langkah.flatMap((l) => { const x = (l.body.tagihan as { status?: string; nota?: NotaDibayar[] } | null | undefined); return x?.status === "tertagih" && Array.isArray(x.nota) ? x.nota : []; })
-        .filter((n) => Number.isSafeInteger(Number(n?.fakturId)));
-    if (!nota.length) return [];
-    // terpotong = sisa sekarang diambil dari cache faktur, tanpa daftar Accurate.
-    const { nota: saat, dipostingSejak } = await notaSaatKunjungan({ nota: [], terpotong: true }, { custCode: r.custCode, principle: r.principle, date: r.tanggal, fakturId: nota.map((n) => Number(n.fakturId)), hariIni });
-    return nota.map((n) => { const s = saat.find((x) => x.id === Number(n.fakturId)); return { nomor: s?.nomor ?? String(n.nomor ?? ""), nominal: Number(n.nominal), sisaSaatItu: s?.sisa ?? null, dipostingSejak: dipostingSejak.get(Number(n.fakturId)) ?? 0 }; });
-}
-
-export type PutusanSusulan = { id: string; putusan: "disahkan" | "ditolak"; catatan: string | null; tanpaTagih?: boolean };
-/**
- * SPV/SM/Admin dalam cakupan (`kode`, null = semua). Pemeriksa bukan pengirim. `tanpaTagih` = kunjungan disahkan tanpa uangnya (alasan wajib); uangnya tetap
- * tercatat di kiriman untuk ditelusuri bersama Kasir dan Incaso.
- */
-export async function putuskanSusulan(p: PutusanSusulan, o: { kode: string[] | null; oleh: { id: string; nama: string }; hariIni: string; cookie: string | null }): Promise<Tolak | { id: string; status: string; hasil: HasilLangkah[] }> {
-    const [r] = await db.select().from(t).where(eq(t.id, p.id));
+type Pemeriksa = { kode: string[] | null; oleh: { id: string; nama: string } };
+/** Baris yang boleh diputus akun ini: dalam cakupan, masih menunggu, dan bukan kirimannya sendiri. */
+async function barisDiperiksa(id: string, o: Pemeriksa): Promise<Tolak | { r: Baris }> {
+    const [r] = await db.select().from(t).where(eq(t.id, id));
     if (!r || (o.kode !== null && !o.kode.includes(r.salesCode))) return tolak(404, "SUSULAN_TIDAK_ADA", "Kunjungan susulan tidak ditemukan.");
     if (r.status !== "menunggu") return tolak(409, "SUDAH_DIPUTUS", "Kunjungan ini sudah diputus. Muat ulang daftar.");
-    if (r.dibuatOleh === o.oleh.id) return tolak(409, "PEMERIKSA_SAMA", "Kunjungan ini kiriman Anda sendiri. Pemeriksanya harus orang lain.");
-    const catatan = p.catatan?.trim() || null;
-    if ((p.putusan === "ditolak" || p.tanpaTagih) && (catatan ?? "").length < 5) return tolak(400, "ALASAN_KOSONG", "Tulis alasannya (minimal 5 huruf).");
-    const selesai = async (status: "disahkan" | "ditolak", hasil: HasilLangkah[]): Promise<Tolak | { id: string; status: string; hasil: HasilLangkah[] }> => {
-        const kena = await db.update(t).set({ status, hasil, catatan, diputusOleh: o.oleh.id, diputusNama: o.oleh.nama, diputusPada: new Date() }).where(and(eq(t.id, r.id), eq(t.status, "menunggu"))).returning({ id: t.id });
+    return r.dibuatOleh === o.oleh.id ? tolak(409, "PEMERIKSA_SAMA", "Kunjungan ini kiriman Anda sendiri. Pemeriksanya harus orang lain.") : { r };
+}
+/** Pelunasan sejak hari kunjungan untuk nota yang uangnya akan dicatat, langsung dari Accurate: SPV menandai mana yang berasal dari uang ini. */
+export async function pelunasanSusulan(id: string, o: Pemeriksa): Promise<Tolak | { faktur: FakturSusulan[] }> {
+    const h = await barisDiperiksa(id, o);
+    if ("galat" in h) return h;
+    const { r } = h, uang = uangRencana(rencanaSusulan(r, await aoKunjungan(r)));
+    try {
+        const faktur = await bacaFakturBayar({ custCode: r.custCode, principle: r.principle, sejak: r.tanggal, fakturId: uang.map((n) => n.fakturId) });
+        return { faktur: faktur.map((f) => ({ fakturId: f.id, nomor: f.nomor, sisa: f.sisa, pelunasan: f.pelunasan, nominal: uang.find((n) => n.fakturId === f.id)?.nominal ?? 0 })) };
+    } catch {
+        return tolak(503, "NOTA_TIDAK_TERBACA", "Pelunasan nota ini tidak terbaca dari Accurate. Coba lagi sebentar.");
+    }
+}
+
+/** `versi` = diterimaPada baris yang dilihat SPV; kiriman yang bertambah sesudah itu harus dibaca dulu. `pelunasan` = pilihan SPV atas pelunasanSusulan. */
+export type PutusanSusulan = { id: string; putusan: "disahkan" | "ditolak"; versi: string; catatan: string | null; tanpaTagih?: boolean; pelunasan?: PilihanPelunasan | null };
+type HasilPutusan = Tolak | { id: string; status: string; hasil: HasilLangkah[] };
+/**
+ * SPV/SM/Admin dalam cakupan (`kode`, null = semua). Pemeriksa bukan pengirim. Baris dikunci selama putusan dijalankan, jadi sahkan dan tolak dari dua
+ * orang tidak bisa berjalan bersamaan. `tanpaTagih` = kunjungan disahkan tanpa uangnya (alasan wajib); uangnya tetap tercatat di kiriman untuk ditelusuri
+ * bersama Kasir dan Incaso.
+ */
+export async function putuskanSusulan(p: PutusanSusulan, o: Pemeriksa & { hariIni: string; cookie: string | null }): Promise<HasilPutusan> {
+    const h = await barisDiperiksa(p.id, o);
+    if ("galat" in h) return h;
+    const klaim = new Date();
+    const [r] = await db.update(t).set({ dikerjakanPada: klaim }).where(and(eq(t.id, p.id), eq(t.status, "menunggu"), tidakDikerjakan(klaim))).returning();
+    if (!r) return tolak(409, "SEDANG_DIPROSES", "Kunjungan ini sedang atau baru saja diputus orang lain. Muat ulang daftar.");
+    try {
+        if (r.diterimaPada.toISOString() !== p.versi) return tolak(409, "SUSULAN_BERUBAH", "Sales menambah langkah sesudah Anda membuka daftar. Muat ulang, periksa lagi, lalu putuskan.");
+        return await jalankanPutusan(r, p, o);
+    } finally {
+        await db.update(t).set({ dikerjakanPada: null }).where(and(eq(t.id, r.id), eq(t.dikerjakanPada, klaim)));
+    }
+}
+
+async function jalankanPutusan(r: Baris, p: PutusanSusulan, o: Pemeriksa & { hariIni: string; cookie: string | null }): Promise<HasilPutusan> {
+    const catatan = p.catatan?.trim() || null, beralasan = (catatan ?? "").length >= 5;
+    if ((p.putusan === "ditolak" || p.tanpaTagih) && !beralasan) return tolak(400, "ALASAN_KOSONG", "Tulis alasannya (minimal 5 huruf).");
+    const selesai = async (status: "disahkan" | "ditolak", hasil: HasilLangkah[]): Promise<HasilPutusan> => {
+        const kena = await db.update(t).set({ status, hasil, catatan, diputusOleh: o.oleh.id, diputusNama: o.oleh.nama, diputusPada: new Date() })
+            .where(and(eq(t.id, r.id), eq(t.status, "menunggu"), eq(t.dikerjakanPada, r.dikerjakanPada!))).returning({ id: t.id });
         if (!kena.length) return tolak(409, "SUDAH_DIPUTUS", "Kunjungan ini baru saja diputus orang lain. Muat ulang daftar.");
-        await writeKontrolAudit("susulan", r.id, status, o.oleh.id, o.oleh.nama, { salesCode: r.salesCode, custCode: r.custCode, principle: r.principle, tanggal: r.tanggal, hasil, catatan, tanpaTagih: Boolean(p.tanpaTagih) });
+        await writeKontrolAudit("susulan", r.id, status, o.oleh.id, o.oleh.nama, { salesCode: r.salesCode, custCode: r.custCode, principle: r.principle, tanggal: r.tanggal, hasil, catatan, tanpaTagih: Boolean(p.tanpaTagih),
+            pelunasan: p.pelunasan?.milik ?? [] });
         return { id: r.id, status, hasil };
     };
-    if (p.putusan === "ditolak") return selesai("ditolak", r.hasil ?? []);
+    if (p.putusan === "ditolak") {
+        // Uangnya sudah tercatat pada percobaan sebelumnya: menolak tidak menghapusnya, jadi harus diselesaikan, bukan ditolak.
+        return r.hasil?.some((x) => x.jalur === "ao-control" && x.hasil === "tersimpan") && langkahAkhir(r.langkah).some((l) => uangLangkah(l) > 0)
+            ? tolak(409, "UANG_TERCATAT", "Uang kunjungan ini sudah tercatat pada percobaan sebelumnya, jadi tidak bisa ditolak. Tekan Sahkan untuk menyelesaikan sisanya.") : selesai("ditolak", r.hasil ?? []);
+    }
 
     const kunci = { salesCode: r.salesCode, custCode: r.custCode, principle: r.principle, date: r.tanggal };
+    const ao = await aoKunjungan(r), rencana = rencanaSusulan(r, ao), kurang = kurangBukti(rencana, r);
+    if (kurang.length && !beralasan) return tolak(400, "ALASAN_KOSONG", `Bukti kurang: ${kurang.join(", ")}. Tulis alasan Anda mengesahkannya (minimal 5 huruf).`);
     const profil = await getScopeForUser(r.dibuatOleh);
-    const c: KonteksTulis = { petugas: { id: r.dibuatOleh, nama: r.dibuatNama }, hariIni: o.hariIni, pemilik: false, susulan: true,
+    const susulan = { diterima: r.diterimaPada, pelunasan: p.pelunasan ?? null };
+    const c: KonteksTulis = { petugas: { id: r.dibuatOleh, nama: r.dibuatNama }, hariIni: o.hariIni, pemilik: false, susulan, lokasiBebas: r.lokasiBebas,
         // Saat kunjungan terjadi, bukan sekarang: pengganti sementara tidak mencatat uang (Q1113).
         menggantikan: (await penggantiAktif(r.dibuatOleh, r.tanggal)).some((g) => g.salesCode === r.salesCode),
         wajah: profil ? { acuanSales: profil.salesCode, cookie: o.cookie } : undefined };
     const hasil: HasilLangkah[] = [];
     let berhenti = false;
-    for (const l of r.langkah) {
-        const catat = (h: HasilLangkah["hasil"], pesan?: string) => hasil.push({ jalur: l.jalur, hasil: h, ...(pesan ? { pesan } : {}) });
+    for (const l of rencana) {
+        const catat = (x: HasilLangkah["hasil"], pesan?: string) => hasil.push({ jalur: l.jalur, hasil: x, ...(pesan ? { pesan } : {}), ...(x === "gagal" ? { nasib: l.nasib } : {}) });
+        const tanpa = Boolean(p.tanpaTagih) && uangLangkah(l) > 0;
+        // Sudah ditulis pada percobaan sebelumnya. Yang waktu itu disahkan tanpa uang boleh dilengkapi uangnya sekarang.
+        if (l.selesai && (l.selesai === "tersimpan" || tanpa || uangLangkah(l) === 0)) { catat(l.selesai); continue; }
         if (berhenti) { catat("gagal", "Menunggu langkah sebelumnya."); continue; }
-        const ao = (await getAoForDate(r.salesCode, r.principle, r.tanggal)).find((x) => x.custCode === r.custCode);
-        const body = { ...l.body, ...kunci };
-        const tanpaTagih = p.tanpaTagih && uangLangkah(l) > 0;
-        if (tanpaTagih) delete (body as Record<string, unknown>).tagihan;
-        if (langkahSudahAda({ jalur: l.jalur, body }, ao)) { catat(tanpaTagih ? "tanpa_tagih" : "sudah_ada"); continue; }
+        if (l.nasib === "sudah_ada") { catat("sudah_ada"); continue; }
+        if (tanpa && (l.nasib === "beda_uang" || l.nasib === "uang_saja")) { catat("tanpa_tagih"); continue; }
+        if (l.nasib === "beda_uang") {
+            catat("gagal", `Server sudah mencatat uang ${rp(Number(ao?.tagihNominal ?? 0))} untuk kunjungan ini, kiriman ini ${rp(uangLangkah(l))}. Cocokkan dengan Kasir, lalu sahkan tanpa uang kiriman ini`);
+            berhenti = true;
+            continue;
+        }
+        const hanyaTagih = l.nasib === "uang_saja" && ao !== undefined;
+        const body: Record<string, unknown> & typeof kunci = hanyaTagih ? { tagihan: l.body.tagihan, status: ao.status, noOrderReasonCode: ao.noOrderReasonCode, noOrderNote: ao.noOrderNote, ...kunci } : { ...l.body, ...kunci };
+        if (tanpa) delete body.tagihan;
         const h: Tolak | object = l.jalur === "checkin" ? await tulisCheckin(body, c) : l.jalur === "checkout" ? await tulisCheckout(body, c)
-            : l.jalur === "ao-control" ? await tulisStatus(body, c, o.oleh) : await tulisStok(l, kunci, r.dibuatOleh, o.hariIni);
-        if ("galat" in h) { catat("gagal", (h as Tolak).galat.error); berhenti = true; } else catat(tanpaTagih ? "tanpa_tagih" : "tersimpan");
+            : l.jalur === "ao-control" ? await tulisStatus(body, { ...c, susulan: { ...susulan, hanyaTagih } }, o.oleh) : await tulisStok(l, kunci, r.dibuatOleh, o.hariIni);
+        if ("galat" in h) { catat("gagal", (h as Tolak).galat.error.replace(/\.$/, "")); berhenti = true; } else catat(tanpa ? "tanpa_tagih" : "tersimpan");
     }
     if (!berhenti) return selesai("disahkan", hasil);
-    await db.update(t).set({ hasil }).where(and(eq(t.id, r.id), eq(t.status, "menunggu")));
-    return { id: r.id, status: "menunggu", hasil };
+    // Server sesudah percobaan ini = patokan "tidak berubah lagi" untuk percobaan berikutnya (rencanaSusulan).
+    const lanjut = (await aoKunjungan(r))?.updatedAt.toISOString();
+    const simpan = hasil.map((x) => (x.hasil === "gagal" && lanjut ? { ...x, lanjut } : x));
+    await db.update(t).set({ hasil: simpan }).where(and(eq(t.id, r.id), eq(t.status, "menunggu")));
+    return { id: r.id, status: "menunggu", hasil: simpan };
+}
+const rp = (n: number) => `Rp ${n.toLocaleString("id-ID")}`;
+
+/** Uang per faktur di kunjungan susulan toko ini yang belum diperiksa SPV: penanda di daftar nota (bukan pengurang dasar tagih, belum disahkan). */
+export async function uangSusulanMenunggu(custCode: string, principle: string): Promise<Record<number, number>> {
+    const rows = await db.select({ langkah: t.langkah, hasil: t.hasil }).from(t).where(and(eq(t.custCode, custCode), eq(t.principle, principle), eq(t.status, "menunggu")));
+    const per: Record<number, number> = {};
+    for (const r of rows) {
+        if (r.hasil?.some((h) => h.jalur === "ao-control" && h.hasil === "tersimpan")) continue;
+        for (const n of notaLangkah(langkahAkhir(r.langkah).find((l) => l.jalur === "ao-control"))) per[n.fakturId] = (per[n.fakturId] ?? 0) + n.nominal;
+    }
+    return per;
 }
 
 /** Stok dari ponsel; barang yang tidak ada lagi di riwayat toko dilewati supaya bukti kunjungan lain tidak ikut tertahan. */

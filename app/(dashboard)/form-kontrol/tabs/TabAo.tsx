@@ -47,7 +47,7 @@ import { sisaLimit } from "@/lib/form-kontrol/order-kunjungan";
 import { alamatRingkas, htmlRute, punyaTitik, teksRute, urlPeta } from "@/lib/form-kontrol/peta";
 import { bacaFk, ditolakBukanRute, keBarisRute, kirimFk, simpanRute, useHariBeku } from "../lapangan";
 import { BatalkanLuarRute, TambahLuarRute } from "./LuarRute";
-import { kunciKunjungan } from "@/lib/form-kontrol/luring";
+import { kunciKunjungan, perluTindakan } from "@/lib/form-kontrol/luring";
 import { siapkanLuring, useAntreanLuring } from "../luring";
 import { SusulanSales } from "../Susulan";
 import { urlKunjungan } from "../visit/[custCode]/langkah";
@@ -473,7 +473,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
                         <ul aria-label="Toko di rute" style={{ listStyle: "none", padding: 0 }}>
                             {shown.map((r) => {
                                 const b = antreanLuring.some((x) => x.kunci === kunciToko(r.custCode))
-                                    ? { tone: "warn" as Tone, label: antreanLuring.some((x) => x.kunci === kunciToko(r.custCode) && x.gagal) ? "Kiriman ditolak" : "Menunggu sinyal" }
+                                    ? { tone: "warn" as Tone, label: antreanLuring.some((x) => x.kunci === kunciToko(r.custCode) && perluTindakan(x)) ? "Kiriman ditolak" : "Menunggu sinyal" }
                                     : badgeToko(r);
                                 const q = new URLSearchParams({ salesCode: r.salesCode, principle, date: tanggal });
                                 const alasanBintang = bukanPemilik ?? (adaHasilKunjungan(r.status) ? "Toko ini sudah punya hasil kunjungan" : undefined);
@@ -624,7 +624,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
             {sukses && <MessageStrip tone="pos" title="Terkirim.">{sukses}</MessageStrip>}
             {antreanLuring.length > 0 && (() => {
                 const toko = (xs: typeof antreanLuring) => [...new Set(xs.map((x) => x.namaToko ?? x.kunci.split("|")[1]))];
-                const gagal = antreanLuring.filter((x) => x.gagal);
+                const gagal = antreanLuring.filter(perluTindakan);
                 return gagal.length > 0
                     ? <MessageStrip tone="neg" title={`Kiriman tanpa sinyal ditolak server: ${toko(gagal).join(", ")}.`}>
                         Buka kunjungan toko itu untuk melihat sebabnya, lalu kirim ke SPV.</MessageStrip>

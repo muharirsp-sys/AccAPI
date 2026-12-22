@@ -1938,7 +1938,7 @@ export const aoControlDaily = pgTable("ao_control_daily", {
     tagihCatatan: text("tagih_catatan"),
     // Tagih per nota (owner 11 Des 2026; db/migrations/0047): nota yang dibayar [{ fakturId, nomor, nominal }] (Σ nominal = tagih_nominal), cara
     // bayar satu per kunjungan, foto bukti WAJIB untuk semua cara, giro + nomor BG + jatuh tempo. NULL semua = baris lama / tidak tertagih.
-    tagihNota: jsonb("tagih_nota").$type<{ fakturId: number; nomor: string; nominal: number; sisaAwal?: number;
+    tagihNota: jsonb("tagih_nota").$type<{ fakturId: number; nomor: string; nominal: number; sisaAwal?: number; diposting?: number;
         rincian?: { komponen?: string; cara: "tunai" | "transfer" | "giro"; nominal: number; bank?: string }[] }[]>(),
     // P0.4 (owner 21 Des 2026; db/migrations/0052): instrumen pembayaran satu kunjungan [{ id k1.., cara, nominal, bank, referensi, fotoUrl,
     // giroNomor, giroJatuhTempo }] — dua transfer beda bank / dua giro boleh. NULL = baris sebelum P0.4 (instrumen dibangun dari rincian nota).
@@ -2297,7 +2297,11 @@ export const kunjunganSusulan = pgTable("kunjungan_susulan", {
     diterimaPada: timestamp("diterima_pada", { withTimezone: true }).notNull().defaultNow(),
     dibuatOleh: text("dibuat_oleh").notNull(),
     dibuatNama: text("dibuat_nama").notNull(),
+    /** Pengirim berizin form_kontrol.lokasi_bebas saat mengirim: tanpa GPS dan tanpa pemeriksaan radius, sama dengan kiriman langsung. */
+    lokasiBebas: boolean("lokasi_bebas").notNull().default(false),
     status: text("status").$type<"menunggu" | "disahkan" | "ditolak">().notNull().default("menunggu"),
+    /** Putusan sedang dijalankan sejak jam ini; pemeriksa lain menunggu (KLAIM_MS, lib/form-kontrol/susulan-db.ts). */
+    dikerjakanPada: timestamp("dikerjakan_pada", { withTimezone: true }),
     hasil: jsonb("hasil").$type<HasilLangkah[]>(),
     catatan: text("catatan"),
     diputusOleh: text("diputus_oleh"),

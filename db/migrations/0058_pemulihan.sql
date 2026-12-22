@@ -3,6 +3,7 @@
 --
 --   kunjungan_susulan : kunjungan tanpa sinyal yang baru sampai sesudah harinya lewat, atau ditolak server hari itu. Bukti dan jam ponsel disimpan
 --                       utuh; belum menjadi kunjungan sampai SPV mengesahkan. langkah = kiriman ponsel (urut), hasil = hasil tiap langkah.
+--                       lokasi_bebas = izin pengirim saat mengirim; dikerjakan_pada = putusan sedang dijalankan (satu pemeriksa pada satu waktu).
 --   insiden_gangguan  : gangguan resmi (tujuh jenis) dengan jam mulai, jam pulih, dan penutupan.
 --   dokumen_manual    : satu baris per nomor formulir F01-F20. Nomor dipesan saat dicetak dan tidak pernah dipakai ulang; batal, rusak, dan
 --                       hilang tetap tercatat. Jam kejadian terpisah dari jam pencatatan dan jam pemeriksaan.
@@ -23,7 +24,9 @@ CREATE TABLE IF NOT EXISTS kunjungan_susulan (
     diterima_pada timestamptz NOT NULL DEFAULT now(),
     dibuat_oleh   text NOT NULL,
     dibuat_nama   text NOT NULL,
+    lokasi_bebas  boolean NOT NULL DEFAULT false,
     status        text NOT NULL DEFAULT 'menunggu',
+    dikerjakan_pada timestamptz,
     hasil         jsonb,
     catatan       text,
     diputus_oleh  text,

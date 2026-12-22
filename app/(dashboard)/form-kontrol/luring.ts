@@ -10,14 +10,14 @@
  *
  * Urutan: kiriman dikirim satu per satu menurut waktu antre. Tanpa sinyal / jawaban tidak pasti / sesi berakhir (401) / 429 = berhenti, dicoba
  * lagi (30 dtk, saat online, saat layar dibuka). Kunjungan yang tanggalnya sudah lewat = seluruh langkahnya dikirim sekali sebagai kunjungan
- * susulan untuk diperiksa SPV. Ditolak server hari itu (mis. di luar radius) = ditandai gagal dan kiriman berikutnya untuk kunjungan itu ditahan;
+ * susulan untuk diperiksa SPV; server bermasalah (500) = hanya kunjungan itu yang ditahan dan dicoba lagi. Ditolak server hari itu (mis. di luar radius) = ditandai gagal dan kiriman berikutnya untuk kunjungan itu ditahan;
  * salesman mengirimnya ke SPV, atau membuang antrean lalu mengulang (hanya hari ini dan tanpa uang, bolehBuangAntrean). Semua tulis = upsert per
  * kunjungan (lapangan.ts), jadi mengirim ulang sesudah jawaban tidak pasti tidak membuat baris dobel; foto yang sudah terunggah tidak diunggah lagi.
  * ponytail: tanpa Background Sync (tidak ada di iOS) — antrean hanya terkirim saat aplikasi terbuka; navigator.locks (bila ada) mencegah dua
  *   tab mengirim bersamaan.
  */
 import { useEffect, useState } from "react";
-import { adalahFotoLuring, fotoLuring, gantiFotoLuring, idFotoLuring, type ItemLuring } from "@/lib/form-kontrol/luring";
+import { SUSULAN_COBA_LAGI, adalahFotoLuring, fotoLuring, gantiFotoLuring, idFotoLuring, type ItemLuring } from "@/lib/form-kontrol/luring";
 import type { LangkahSusulan } from "@/lib/form-kontrol/susulan";
 import { GagalKirim, kirimFk } from "./lapangan";
 import { hariIniWita } from "./shared";
@@ -84,7 +84,10 @@ async function unggah(id: string): Promise<string> {
     const fd = new FormData();
     fd.append("file", new File([f.blob], "kunjungan.jpg", { type: f.blob.type || "image/jpeg" }));
     for (const [k, v] of Object.entries(f.isian)) fd.append(k, v);
-    const d = await kirimFk("/api/upload/form-kontrol", fd);
+    const d = await kirimFk("/api/upload/form-kontrol", fd).catch((e: unknown) => {
+        if (cobaNanti(e) || (e as GagalKirim).status >= 500) throw e;
+        throw new GagalKirim("Foto tidak diterima server (harus gambar, paling besar 5 MB). Fotonya masih ada di ponsel.", false, (e as GagalKirim).status, "FOTO_DITOLAK");
+    });
     const url = typeof d.url === "string" ? d.url : "";
     if (!url) throw new GagalKirim("Server tidak mengembalikan alamat foto.", true);
     await jalan(FOTO, "readwrite", (s) => s.put({ ...f, url }));
@@ -105,41 +108,58 @@ const tanggalKunci = (kunci: string) => kunci.slice(kunci.lastIndexOf("|") + 1);
 const cobaNanti = (e: unknown) => !(e instanceof GagalKirim) || e.tidakPasti || e.status === 401 || e.status === 429;
 
 /**
- * Kirim seluruh langkah satu kunjungan ke SPV (POST susulan), lalu hapus dari ponsel. Foto yang tidak bisa diunggah ditandai, tidak menahan kiriman.
- * id = kiriman TERAKHIR: mengulang kiriman yang sama aman, langkah yang ditambah sesudahnya menjadi kiriman baru. Melempar GagalKirim bila tidak tersimpan.
+ * Kirim seluruh langkah satu kunjungan ke SPV (POST susulan), lalu hapus dari ponsel. Hanya foto yang memang sudah tidak ada di ponsel yang dilewati;
+ * foto yang ditolak server menahan kiriman sampai Sales memilih `tanpaFoto`. id = kiriman TERAKHIR: mengulang aman, langkah yang ditambah sesudahnya
+ * digabung server. Gagal = tersimpan di antrean (SUSULAN_*), lalu dilempar.
  */
-export async function kirimSusulan(kunci: string): Promise<void> {
+export async function kirimSusulan(kunci: string, tanpaFoto = false): Promise<void> {
     const items = await daftarLuring(kunci);
     if (items.length === 0) return;
+    try { await kirimSemua(kunci, items, tanpaFoto); } catch (e) {
+        if (!cobaNanti(e)) {
+            const g = e as GagalKirim, dulu = items[0].gagal, kode = g.status >= 500 ? SUSULAN_COBA_LAGI : `SUSULAN_${g.kode ?? "DITOLAK"}`;
+            await jalan(ANTREAN, "readwrite", (s) => s.put({ ...items[0], gagal: { pesan: g.message, kode, asal: tolakAsal(dulu) } } satisfies ItemLuring));
+            kabari();
+        }
+        throw e;
+    }
+    for (const it of items) await jalan(ANTREAN, "readwrite", (s) => s.delete(it.id));
+    await bersihkanFoto();
+    kabari();
+}
+/** Kalimat penolakan kiriman biasa, juga sesudah pengiriman ke SPV sempat gagal. */
+const tolakAsal = (g: ItemLuring["gagal"]) => (g?.kode?.startsWith("SUSULAN_") ? g.asal : g?.pesan);
+
+async function kirimSemua(kunci: string, items: ItemLuring[], tanpaFoto: boolean) {
     const langkah: LangkahSusulan[] = [];
     for (const it of items) {
         const url: Record<string, string> = {};
         let hilang = false;
         for (const id of idFotoLuring(it.body)) {
-            try { url[id] = await unggah(id); } catch (e) { if (cobaNanti(e)) throw e; url[id] = ""; hilang = true; }
+            try { url[id] = await unggah(id); } catch (e) {
+                const kode = e instanceof GagalKirim ? e.kode : undefined;
+                if (kode !== "FOTO_HILANG" && !(tanpaFoto && kode === "FOTO_DITOLAK")) throw e;
+                url[id] = "";
+                hilang = true;
+            }
         }
-        langkah.push({ jalur: it.jalur, body: gantiFotoLuring(it.body, url), dibuatPada: it.dibuatPada, ...(it.gagal ? { tolak: it.gagal.pesan } : {}), ...(hilang ? { fotoHilang: true } : {}) });
+        const tolak = tolakAsal(it.gagal);
+        langkah.push({ jalur: it.jalur, body: gantiFotoLuring(it.body, url), dibuatPada: it.dibuatPada, ...(tolak ? { tolak } : {}), ...(hilang ? { fotoHilang: true } : {}) });
     }
     const { salesCode, custCode, principle } = items[0].body;
     await kirimFk("/api/form-kontrol/susulan", { id: items[items.length - 1].id, salesCode, custCode, principle, date: tanggalKunci(kunci), langkah }, { ulangAman: true });
-    for (const it of items) await jalan(ANTREAN, "readwrite", (s) => s.delete(it.id));
-    await bersihkanFoto();
-    kabari();
 }
 
 async function proses() {
     const tahan = new Set<string>(), hariIni = hariIniWita();
     for (const it of await daftarLuring()) {
         if (tahan.has(it.kunci)) continue;
-        // Lewat hari (menurut ponsel atau server): seluruh kunjungan sekaligus ke SPV. SUSULAN_* = server menolak menerimanya; tidak diulang otomatis.
-        if ((tanggalKunci(it.kunci) < hariIni || it.gagal?.kode === "TANGGAL_BUKAN_HARI_INI") && !it.gagal?.kode?.startsWith("SUSULAN_")) {
+        // Lewat hari (menurut ponsel atau server): seluruh kunjungan sekaligus ke SPV. SUSULAN_* = server menolak menerimanya; tidak diulang otomatis,
+        // kecuali servernya sedang bermasalah.
+        const kode = it.gagal?.kode;
+        if (kode === SUSULAN_COBA_LAGI || ((tanggalKunci(it.kunci) < hariIni || kode === "TANGGAL_BUKAN_HARI_INI") && !kode?.startsWith("SUSULAN_"))) {
             tahan.add(it.kunci);
-            try { await kirimSusulan(it.kunci); } catch (e) {
-                if (cobaNanti(e)) return;
-                const g = e as GagalKirim;
-                await jalan(ANTREAN, "readwrite", (s) => s.put({ ...it, gagal: { pesan: g.message, kode: `SUSULAN_${g.kode ?? "DITOLAK"}` } } satisfies ItemLuring));
-                kabari();
-            }
+            try { await kirimSusulan(it.kunci); } catch (e) { if (cobaNanti(e)) return; }
             continue;
         }
         if (it.gagal) { tahan.add(it.kunci); continue; }

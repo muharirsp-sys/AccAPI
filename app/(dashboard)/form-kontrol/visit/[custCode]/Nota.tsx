@@ -30,11 +30,12 @@ import FotoBukti from "./FotoBukti";
 
 /**
  * `menunggu` = fakturId -> uang kunjungan lain yang sudah diterima tetapi belum diposting (P0.4); dasar tagih = sisa − menunggu.
+ * `susulan` = fakturId -> uang di kunjungan susulan yang belum diperiksa SPV: peringatan, belum mengurangi dasar tagih.
  * `hilang` = nota yang tadi tampil tetapi sudah tidak belum-lunas pada bacaan terbaru: yang terlanjur dicentang tetap ditampilkan supaya bisa
  * dilepas, bukan hilang diam-diam bersama uangnya. `gagalPeriksa` = periksa ulang gagal; daftar yang tampil tetap bacaan sebelumnya.
  */
 export type MuatNota = { status: "memuat" } | { status: "galat"; error: string }
-    | { status: "siap"; nota: NotaToko | null; diForm: number[]; menunggu: Record<number, number>; hilang: Nota[]; gagalPeriksa?: string };
+    | { status: "siap"; nota: NotaToko | null; diForm: number[]; menunggu: Record<number, number>; susulan: Record<number, number>; hilang: Nota[]; gagalPeriksa?: string };
 const bacaMenunggu = (v: unknown): Record<number, number> => Object.fromEntries(Object.entries(v && typeof v === "object" ? v : {})
     .map(([k, x]) => [Number(k), Number(x)]).filter(([k, x]) => Number.isSafeInteger(k) && Number.isFinite(x) && x > 0));
 /** Yang masih boleh ditagih untuk satu nota (tidak negatif). */
@@ -62,7 +63,7 @@ export function useNota(k: { salesCode: string; custCode: string; principle: str
                 return;
             }
             const nota = (d.nota as NotaToko | null) ?? null, ada = new Set((nota?.nota ?? []).map((x) => x.id));
-            setM((dulu) => ({ status: "siap", nota, diForm: Array.isArray(d.diForm) ? (d.diForm as unknown[]).map(Number) : [], menunggu: bacaMenunggu(d.menunggu),
+            setM((dulu) => ({ status: "siap", nota, diForm: Array.isArray(d.diForm) ? (d.diForm as unknown[]).map(Number) : [], menunggu: bacaMenunggu(d.menunggu), susulan: bacaMenunggu(d.susulan),
                 hilang: dulu.status === "siap" ? [...(dulu.nota?.nota ?? []), ...dulu.hilang].filter((x) => !ada.has(x.id)) : [] }));
         });
         return () => { batal = true; };
@@ -124,6 +125,7 @@ export function PanelNota({ m, onUlang, memeriksa }: { m: MuatNota; onUlang: (la
                         <div className="fi-small fi-tnum">
                             {tanggalWita(x.tanggal)}{x.jatuhTempo ? ` · jatuh tempo ${tanggalWita(x.jatuhTempo)}` : ""}
                             <br />Nilai {rupiah(x.nilai)} · tertagih {rupiah(x.tertagih)} · sisa <b>{rupiah(x.sisa)}</b>
+                            {m.susulan[x.id] ? <><br /><b>Uang {rupiah(m.susulan[x.id])} sudah dilaporkan di kunjungan susulan, menunggu SPV.</b> Tanyakan dulu sebelum menagih lagi.</> : null}
                             {m.menunggu[x.id] ? <><br />Diterima {rupiah(m.menunggu[x.id])}, menunggu posting Incaso · bisa ditagih <b>{rupiah(dasarTagih(x, m.menunggu))}</b></> : null}
                         </div>
                         {(bayarPer.get(x.id) ?? []).map((b) => (
