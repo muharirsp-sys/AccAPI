@@ -111,6 +111,7 @@ test("Tanpa sinyal: check-in, tagih per nota + foto, check-out antre di ponsel; 
     await expect(main.getByText(/langkah tersimpan di ponsel/)).toHaveCount(0, NAV);
     await expect(main.getByText("Kunjungan selesai.", { exact: true })).toBeVisible();
     expect(sv.terkirim.map((x) => x.jalur)).toEqual(["upload", "checkin", "stok", "upload", "ao-control", "upload", "checkout"]);
+    for (const isi of ['name="salesName"', 'name="lat"']) expect(String(sv.terkirim[0].body)).toContain(isi); // cap foto check-in
     const [u1, ci, st, u2, ao, , co] = sv.terkirim.map((x) => x.body) as [string, Record<string, unknown>, Record<string, unknown>, string, Record<string, unknown>, string, Record<string, unknown>];
     expect(u1).toContain('name="waktuPerangkat"');
     expect(u2).toContain('name="waktuPerangkat"');

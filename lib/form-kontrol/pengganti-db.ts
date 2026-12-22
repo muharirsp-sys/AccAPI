@@ -43,6 +43,8 @@ export async function calonPengganti(kode: string[] | null) {
 const tolak = (status: number, kode: string, error: string) => ({ galat: { status, kode, error } satisfies GalatOrder });
 export type IsianPengganti = { salesCode: string; petugasKode: string; dari: string; sampai: string; alasan: string };
 const TGL = /^\d{4}-\d{2}-\d{2}$/;
+// ponytail: divisi petugas boleh berbeda karena order web kunjungan mati (INPUT_WEB_JKS false). Sebelum dinyalakan: items/search, items/stok, dan
+// orders/preview masih memakai cakupanCabang akun petugas, jadi order lintas divisi akan ditolak di sana.
 export async function tugaskanPengganti(d: IsianPengganti & { cakupan: string[] | null; oleh: string; hariIni: string }): Promise<{ galat: GalatOrder } | { id: string }> {
     if (!TGL.test(d.dari) || !TGL.test(d.sampai) || Number.isNaN(Date.parse(d.dari)) || Number.isNaN(Date.parse(d.sampai))) return tolak(400, "TANGGAL_TIDAK_VALID", "Isi tanggal mulai dan selesai.");
     if (d.dari < d.hariIni) return tolak(400, "TANGGAL_LEWAT", "Penggantian tidak bisa dimulai sebelum hari ini.");

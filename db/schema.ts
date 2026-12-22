@@ -1970,6 +1970,10 @@ export const aoControlDaily = pgTable("ao_control_daily", {
     custPeriodIdx: index("idx_ao_cust_period").on(t.custCode, t.periodMonth, t.periodYear),
     statusIdx: index("idx_ao_status").on(t.status),
     uniqueEntry: uniqueIndex("idx_ao_unique").on(t.salesCode, t.custCode, t.principle, t.date),
+    kunjunganCek: check("ao_control_daily_kunjungan", sql`(${t.stokLewat} IS NULL OR ${t.stokLewat} IN ('toko_tutup', 'menolak', 'khusus_tagih', 'cek_outlet'))
+        AND (${t.tujuan} IS NULL OR ${t.tujuan} = 'cek_outlet')
+        AND (${t.kondisiToko} IS NULL OR ${t.kondisiToko} IN ('tutup_sementara', 'libur_rutin', 'pemilik_tidak_ada', 'pindah', 'ganti_pemilik', 'tutup_permanen',
+            'alamat_tidak_ditemukan', 'menolak_kunjungan', 'kendala_akses'))`),
     // 0044 (NOT VALID di DB: baris lama semuanya NULL).
     tagihCek: check("ao_control_daily_tagih", sql`(${t.tagihStatus} IS NULL AND ${t.tagihNominal} IS NULL AND ${t.tagihAlasan} IS NULL)
         OR (${t.tagihStatus} = 'tertagih' AND ${t.tagihNominal} > 0 AND ${t.tagihAlasan} IS NULL)
@@ -2154,7 +2158,8 @@ export const cekOutletKunjungan = pgTable("cek_outlet_kunjungan", {
     isi: jsonb("isi").$type<{ butir: string; hasil: string; catatan: string | null; fotoUrl: string | null }[]>().notNull(),
     dibuatOleh: text("dibuat_oleh").notNull(),
     diperbaruiPada: timestamp("diperbarui_pada", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [uniqueIndex("idx_cek_outlet_unik").on(t.salesCode, t.custCode, t.principle, t.tanggal)]);
+}, (t) => [uniqueIndex("idx_cek_outlet_unik").on(t.salesCode, t.custCode, t.principle, t.tanggal),
+    check("cek_outlet_kunjungan_isi", sql`jsonb_typeof(${t.isi}) = 'array'`)]);
 
 /**
  * Permintaan retur dari kunjungan (owner 22 Des 2026, Q1076 + Q983; 0056), satu baris per barang. Admin memutus per barang (disetujui / sebagian /
@@ -2187,6 +2192,13 @@ export const returKunjungan = pgTable("retur_kunjungan", {
 }, (t) => [
     index("idx_retur_kunjungan_status").on(t.status, t.dibuatPada),
     index("idx_retur_kunjungan_toko").on(t.salesCode, t.custCode, t.principle, t.tanggal),
+    check("retur_kunjungan_jumlah", sql`${t.jumlah} > 0`),
+    check("retur_kunjungan_kondisi", sql`${t.kondisi} IN ('rusak', 'kedaluwarsa', 'hampir_kedaluwarsa', 'salah_kirim', 'tidak_laku', 'lainnya')`),
+    check("retur_kunjungan_putusan", sql`(${t.status} = 'diajukan' AND ${t.jumlahDisetujui} IS NULL AND ${t.diputusOleh} IS NULL)
+        OR (${t.status} = 'dibatalkan' AND ${t.jumlahDisetujui} IS NULL)
+        OR (${t.status} = 'disetujui' AND ${t.jumlahDisetujui} = ${t.jumlah} AND ${t.diputusOleh} IS NOT NULL)
+        OR (${t.status} = 'sebagian' AND ${t.jumlahDisetujui} > 0 AND ${t.jumlahDisetujui} < ${t.jumlah} AND ${t.diputusOleh} IS NOT NULL)
+        OR (${t.status} = 'ditolak' AND ${t.jumlahDisetujui} = 0 AND ${t.diputusOleh} IS NOT NULL AND char_length(btrim(coalesce(${t.catatanPutusan}, ''))) >= 5)`),
 ]);
 
 /** Sales lapangan (owner 22 Des 2026; 0057): pengganti sementara, kalender kerja, putusan frekuensi, peluang jual. Status: docs/MESIN_STATUS.md. */

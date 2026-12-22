@@ -478,7 +478,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
                                 const alasanBintang = bukanPemilik ?? (adaHasilKunjungan(r.status) ? "Toko ini sudah punya hasil kunjungan" : undefined);
                                 // Owner 13 Okt: kunjungan luar rute salah tambah boleh dibatalkan pemiliknya hari itu, selama belum ada check-in/status
                                 // APA PUN (juga "tidak dikunjungi" dari Kirim status rute; server menolaknya).
-                                const bisaBatal = r.luarRute && salesman && !bukanPemilik && tanggal === hariIniWita() && !r.checkinAt && !r.adaStatus;
+                                const bisaBatal = r.luarRute && salesman && !bukanPemilik && !gantikan && tanggal === hariIniWita() && !r.checkinAt && !r.adaStatus;
                                 const alamat = alamatRingkas(r);
                                 return (
                                     <li key={r.id ?? r.custCode} className="fi-wl-row" style={{ gridTemplateColumns: "auto minmax(0,1fr)", paddingLeft: 4 }}>
