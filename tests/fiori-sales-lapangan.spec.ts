@@ -13,7 +13,7 @@ const BERANDA = { sales: true, tanggal: HARI_INI, salesCode: "S-01", salesName: 
     hariIni: { total: 15, dikunjungi: 4, order: 3, tidakOrder: 1, cekOutlet: 0, nota: 6, sisa: 8450000, lewatTempo: 2, notaTerbaca: true },
     berikutnya: [{ ...toko("C-01", { nota: 2, sisa: 3000000, repeat: true, lat: -5.1477, lng: 119.4327 }), selesai: false, itemSuper: 3 }],
     besok: { tanggal: "2026-12-26", toko: Array.from({ length: 9 }, (_, i) => toko(`C-1${i}`, i === 7 ? { nota: 1, sisa: 100000, lewatTempo: 1 } : i === 3 ? { turun: 45 } : {})) },
-    target: { nyata: { value: 60000000, ao: 90, ec: 120 }, target: { value: 100000000, ao: 120, ec: null }, laju: { value: 86.7, ao: 108.3, ec: null }, status: { value: "perhatian", ao: "sesuai", ec: "belum" }, sampai: "2026-12-21", hari: { lewat: 18, total: 26 } } };
+    target: { nyata: { value: 60000000, ao: 90, ec: 120 }, target: { value: 100000000, ao: 120, ec: null }, laju: { value: 86.7, ao: 108.3, ec: null }, status: { value: "perhatian", ao: "sesuai", ec: "belum" }, targetJks: true, sampai: "2026-12-21", hari: { lewat: 18, total: 26 } } };
 const kinerja = (kode: string, x: Record<string, unknown> = {}) => ({ salesCode: kode, salesName: `SALES ${kode}`, spvName: "SPV A", principle: "CABANG A", nyata: { value: 50000000, ao: 80, ec: 100 }, target: { value: 100000000, ao: 100, ec: 200 },
     laju: { value: 72.2, ao: 115.6, ec: 72.2 }, status: { value: "tertinggal", ao: "sesuai", ec: "tertinggal" }, diagnosis: { pola: "RTR", hipotesis: "Banyak outlet aktif dengan pembelian kecil atau jarang." },
     kunjungan: { terjadwal: 32, terlaksana: 30, menghasilkanOrder: 6, difakturkan: 4 }, ...x });

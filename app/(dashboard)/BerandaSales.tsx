@@ -93,7 +93,7 @@ export default function BerandaSales() {
                 <h2 id="beranda-target" className="fi-title-3">Target bulan ini</h2>
                 {!d.target ? <p className="fi-small fi-muted">Pencapaian belum terbaca.</p> : <div className="fi-panel grid gap-3">
                     {(["value", "ao", "ec"] as const).map((k) => { const t = d.target!.target[k]; return (
-                        <div key={k} className="flex flex-wrap items-center justify-between gap-2"><div className="min-w-0"><b>{LABEL_KPI[k]}</b><span className="fi-small fi-tnum" style={{ display: "block" }}>{angka(k, d.target!.nyata[k])}{t === null ? ", target belum diisi" : ` dari ${angka(k, t)}`}</span></div>
+                        <div key={k} className="flex flex-wrap items-center justify-between gap-2"><div className="min-w-0"><b>{LABEL_KPI[k]}</b><span className="fi-small fi-tnum" style={{ display: "block" }}>{angka(k, d.target!.nyata[k])}{t === null ? ", target belum diisi" : ` dari ${angka(k, t)}${d.target!.targetJks ? " (target JKS)" : ""}`}</span></div>
                             <StatusBadge tone={NADA_STATUS[d.target!.status[k]]}>{d.target!.laju[k] === null ? LABEL_STATUS.belum : `${LABEL_STATUS[d.target!.status[k]]}, ${d.target!.laju[k]!.toLocaleString("id-ID")}%`}</StatusBadge></div>); })}
                     <p className="fi-small fi-muted" style={{ margin: 0 }}>Faktur sampai {tanggalPendek(d.target.sampai)}, hari kerja {d.target.hari.lewat} dari {d.target.hari.total}. Bukan hitungan insentif.</p></div>}
             </section>

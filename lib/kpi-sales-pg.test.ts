@@ -76,6 +76,12 @@ test("KPI: AO toko berbeda, EC toko x tanggal, target kosong bukan nol, kunjunga
     const k = await kpi.kinerjaSales(null, T), a = k.baris.find((b) => b.salesCode === "S-A")!, b = k.baris.find((x) => x.salesCode === "S-B")!;
     assert.deepEqual([a.nyata, a.target, k.sampai, k.hari], [{ value: 300, ao: 1, ec: 3 }, { value: 1000, ao: 2, ec: 4 }, "2026-12-21", { lewat: 18, total: 26 }]);
     assert.deepEqual([b.nyata.value, b.target.value, b.status.value, b.diagnosis], [900, null, "belum", null]);
+    // Tanpa target resmi: Value = jumlah target toko JKS aktif; target resmi tetap menang.
+    await pool.query(`INSERT INTO jks_master (id, sales_code, sales_name, cust_code, cust_name, minggu_pattern, principle, visit_frequency, is_active, target_toko, created_at, updated_at) VALUES
+        ('jt1', 'S-B', 'SALES B', 'T1', 'T', 'all', 'CUSSONS', 1, true, 700, now(), now()), ('jt2', 'S-B', 'SALES B', 'T2', 'T', 'all', 'CUSSONS', 1, true, 300, now(), now()),
+        ('jt3', 'S-B', 'SALES B', 'T3', 'T', 'all', 'CUSSONS', 1, false, 9999, now(), now()), ('jt4', 'S-A', 'SALES A', 'T4', 'T', 'all', 'CUSSONS', 1, true, 5, now(), now())`);
+    assert.deepEqual((await kpi.kinerjaSales(["S-A", "S-B"], T)).baris.map((x) => [x.target, x.targetJks]), [[{ value: 1000, ao: 2, ec: 4 }, false], [{ value: 1000, ao: null, ec: null }, true]]);
+    await pool.query(`DELETE FROM jks_master WHERE id LIKE 'jt%'`);
     assert.equal(a.diagnosis?.pola, "RRT");
     assert.deepEqual(a.kunjungan, { terjadwal: 1, terlaksana: 1, menghasilkanOrder: 0, difakturkan: 0 });
     assert.equal(k.baris.some((x) => x.salesCode === "S-C"), false);

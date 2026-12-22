@@ -22,7 +22,7 @@ export type BerandaSales = {
     hariIni: { total: number; dikunjungi: number; order: number; tidakOrder: number; cekOutlet: number; nota: number; sisa: number; lewatTempo: number; notaTerbaca: boolean };
     berikutnya: TokoHariIni[];
     besok: { tanggal: string; toko: TokoRute[] };
-    target: Pick<BarisKinerja, "nyata" | "target" | "laju" | "status"> & { sampai: string; hari: { lewat: number; total: number } } | null;
+    target: Pick<BarisKinerja, "nyata" | "target" | "targetJks" | "laju" | "status"> & { sampai: string; hari: { lewat: number; total: number } } | null;
 };
 
 async function rute(kode: string, principle: string, tanggal: string, hariIni: string) {
@@ -58,6 +58,6 @@ export async function muatBeranda(sales: { salesCode: string; salesName: string;
             nota: jumlah((t) => t.nota), sisa: jumlah((t) => t.sisa), lewatTempo: jumlah((t) => t.lewatTempo), notaTerbaca: kini.length === 0 || kini.some((x) => x.toko.nota !== null) },
         berikutnya: urut.map((x, i) => ({ ...x.toko, selesai: false, itemSuper: i === 0 ? itemSuper : null })),
         besok: { tanggal: besok, toko: nanti.map((x) => x.toko) },
-        target: k && kinerja ? { nyata: k.nyata, target: k.target, laju: k.laju, status: k.status, sampai: kinerja.sampai, hari: kinerja.hari } : null,
+        target: k && kinerja ? { nyata: k.nyata, target: k.target, targetJks: k.targetJks, laju: k.laju, status: k.status, sampai: kinerja.sampai, hari: kinerja.hari } : null,
     };
 }

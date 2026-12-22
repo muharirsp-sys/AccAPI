@@ -42,7 +42,7 @@ function RincianKinerja({ b }: { b: BarisKinerja }) {
     return (
         <div className="grid gap-4" style={{ padding: "8px 0" }}>
             <div className="grid gap-1">{b.diagnosis ? <p style={{ margin: 0 }}><b>Dugaan awal:</b> {b.diagnosis.hipotesis}</p> : <p className="fi-small fi-muted" style={{ margin: 0 }}>Target Value, AO, atau EC belum lengkap, jadi kombinasinya belum dapat dinilai. Bukti di bawah tetap bisa dipakai.</p>}
-                <KeyValues items={KPI.map((k): [string, string] => [`${NAMA[k]} terhadap target`, b.target[k] === null ? `${nilai(k, b.nyata[k])}, target belum diisi` : `${nilai(k, b.nyata[k])} dari ${nilai(k, b.target[k]!)}`])} /></div>
+                <KeyValues items={KPI.map((k): [string, string] => [`${NAMA[k]} terhadap target`, b.target[k] === null ? `${nilai(k, b.nyata[k])}, target belum diisi` : `${nilai(k, b.nyata[k])} dari ${nilai(k, b.target[k]!)}${b.targetJks ? " (target JKS)" : ""}`])} /></div>
             <div><h3 className="fi-title-3" style={{ margin: "0 0 4px" }}>Kunjungan</h3>
                 {b.kunjungan && r ? <KeyValues items={[["Terlaksana dari terjadwal", `${b.kunjungan.terlaksana} dari ${b.kunjungan.terjadwal} (${persen(r.cakupan)})`], ["Menghasilkan order", `${b.kunjungan.menghasilkanOrder} (${persen(r.konversi)})`],
                     ["Order menjadi faktur", `${b.kunjungan.difakturkan} (${persen(r.orderKeFaktur)})`]]} /> : <p className="fi-small fi-muted" style={{ margin: 0 }}>Belum ada check-in bulan ini, jadi rasio kunjungan belum dihitung.</p>}</div>
@@ -116,6 +116,7 @@ export default function TabKinerja() {
         if (urut.key === "nama") return a.salesName.localeCompare(z.salesName, "id") * s;
         return a.laju[k] === null || z.laju[k] === null ? Number(a.laju[k] === null) - Number(z.laju[k] === null) || z.nyata[k] - a.nyata[k] : (a.laju[k]! - z.laju[k]!) * s;
     }), [d, principle, urut]);
+    const dariJks = rows.filter((b) => b.targetJks).length;
     const tanpaTarget = rows.filter((b) => b.target.value === null).length;
     return (
         <>
@@ -124,6 +125,7 @@ export default function TabKinerja() {
                 <p className="fi-small fi-muted" style={{ margin: 0 }}>Laju 100% berarti pencapaian sebanding dengan hari kerja yang sudah lewat. </p>
                 <details><summary className="fi-small">Arti Value, AO, dan EC</summary><KeyValues align="start" items={[["Value", DEFINISI_KPI.value], ["AO", DEFINISI_KPI.ao], ["EC", DEFINISI_KPI.ec]]} /></details>
                 {d && tanpaTarget > 0 && <MessageStrip tone="warn" title={`${tanpaTarget} dari ${rows.length} Sales belum punya target bulan ini.`}>Pencapaiannya tetap tampil, statusnya belum dapat dinilai.</MessageStrip>}
+                {d && dariJks > 0 && <MessageStrip tone="info" title={`${dariJks} dari ${rows.length} Sales memakai target JKS.`}>Target resmi bulan ini belum diunggah, jadi target Value dihitung dari jumlah target toko di JKS. AO dan EC belum bertarget.</MessageStrip>}
                 {d && d.fakturTanpaRincian > 0 && <MessageStrip tone="info">{d.fakturTanpaRincian} faktur bulan ini belum punya rincian barang, jadi belum masuk hitungan.</MessageStrip>}
                 {principal.length > 1 && <div className="fi-formgrid"><FormField label="Principal">{(a) => <select {...a} className="fi-input" value={principle} onChange={(e) => setPrinciple(e.target.value)}><option value="">Semua principal</option>{principal.map((p) => <option key={p}>{p}</option>)}</select>}</FormField></div>}
                 </div>

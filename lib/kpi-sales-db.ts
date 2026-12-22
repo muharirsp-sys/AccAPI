@@ -36,6 +36,8 @@ export async function tambahKalender(u: UbahanKalender & { oleh: string }): Prom
 
 // ── KPI bulan berjalan ───────────────────────────────────────────────────────
 export type BarisKinerja = { salesCode: string; salesName: string; spvName: string | null; principle: string; nyata: Record<Kpi, number>; target: Record<Kpi, number | null>;
+    /** Target resmi bulan ini belum diunggah: Value memakai jumlah target toko di JKS aktif. JKS tidak punya target AO/EC. */
+    targetJks: boolean;
     laju: Record<Kpi, number | null>; status: Record<Kpi, Status>; diagnosis: ReturnType<typeof diagnosis>; kunjungan: Kunjungan | null };
 export type Kinerja = { baris: BarisKinerja[]; sampai: string; hari: { lewat: number; total: number }; fakturTanpaRincian: number; ubahan: UbahanKalender[] };
 
@@ -72,13 +74,16 @@ export async function kinerjaSales(kode: string[] | null, hariIni: string): Prom
                 (count(DISTINCT (o.customer_no, o.tanggal)) FILTER (WHERE o.dpp > 0))::int AS ec
             FROM omzet_barang_hari o JOIN accurate_employee e ON e.id = o.salesman_id WHERE o.tanggal BETWEEN ${dari}::date AND ${hariIni}::date GROUP BY 1`),
         // Target per Sales. AO/EC hanya bila targetnya satu principal: menjumlahkan toko lintas principal menghitung toko yang sama berkali-kali.
-        db.execute(sql`SELECT sales_code AS kode, sum(target_value)::float8 AS value, CASE WHEN count(*) = 1 THEN max(target_ao)::float8 END AS ao, CASE WHEN count(*) = 1 THEN max(target_ec)::float8 END AS ec
-            FROM sales_targets WHERE period_year = ${y} AND period_month = ${m} GROUP BY 1`),
+        // Tanpa target resmi = target JKS (owner 22 Des 2026: "samakan dengan target dari jks saja dulu"). sales_targets tidak diisi: tabel itu dasar insentif.
+        db.execute(sql`WITH r AS (SELECT sales_code AS kode, sum(target_value)::float8 AS value, CASE WHEN count(*) = 1 THEN max(target_ao)::float8 END AS ao, CASE WHEN count(*) = 1 THEN max(target_ec)::float8 END AS ec
+                FROM sales_targets WHERE period_year = ${y} AND period_month = ${m} GROUP BY 1)
+            SELECT *, false AS jks FROM r UNION ALL SELECT j.sales_code, sum(j.target_toko)::float8, NULL, NULL, true FROM jks_master j
+                WHERE j.is_active AND j.target_toko > 0 AND NOT EXISTS (SELECT 1 FROM r WHERE r.kode = j.sales_code) GROUP BY 1`),
         db.execute(sql`SELECT coalesce(to_char(max(tanggal), 'YYYY-MM-DD'), '') AS sampai, coalesce(sum(tanpa_rincian), 0)::int AS tanpa FROM omzet_hari_status WHERE tanggal BETWEEN ${dari}::date AND ${hariIni}::date`),
         bacaKalender(dari, akhir),
     ]);
     type Angka = { kode: string } & Record<Kpi, number | null>;
-    const n = new Map((nyata.rows as Angka[]).map((r) => [r.kode, r])), t = new Map((target.rows as Angka[]).map((r) => [r.kode, r]));
+    const n = new Map((nyata.rows as Angka[]).map((r) => [r.kode, r])), t = new Map((target.rows as (Angka & { jks: boolean })[]).map((r) => [r.kode, r]));
     const s = status.rows[0] as { sampai: string; tanpa: number }, sampai = s.sampai || dari;
     const rows = orang.rows as { salesCode: string; salesName: string; spvName: string | null; principle: string }[];
     const prin = new Map(rows.map((r) => [r.salesCode, r.principle]));
@@ -88,7 +93,7 @@ export async function kinerjaSales(kode: string[] | null, hariIni: string): Prom
         const a = n.get(r.salesCode), b = t.get(r.salesCode);
         const isi = <T,>(f: (k: Kpi) => T) => ({ value: f("value"), ao: f("ao"), ec: f("ec") });
         const nilai = isi((k) => a?.[k] ?? 0), tg = isi((k) => (b?.[k] ? b[k] : null)), l = isi((k) => laju(nilai[k], tg[k], hari.lewat, hari.total));
-        return { ...r, nyata: nilai, target: tg, laju: l, status: isi((k) => statusLaju(l[k])), diagnosis: diagnosis(l), kunjungan: kunjungan.get(r.salesCode) ?? null };
+        return { ...r, nyata: nilai, target: tg, targetJks: b?.jks === true, laju: l, status: isi((k) => statusLaju(l[k])), diagnosis: diagnosis(l), kunjungan: kunjungan.get(r.salesCode) ?? null };
     }).filter((r) => r.nyata.value !== 0 || r.target.value !== null || r.kunjungan !== null || kode?.length === 1);
     return { baris, sampai, hari: s.sampai ? progresBulan(sampai, ubahan) : { lewat: 0, total: progresBulan(hariIni, ubahan).total }, fakturTanpaRincian: s.tanpa, ubahan };
 }
