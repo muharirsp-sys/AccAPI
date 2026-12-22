@@ -9,6 +9,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Pool } from "pg";
+import { pasangKunjungan } from "./uji-skema.ts";
 
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
@@ -77,6 +78,7 @@ before(async () => {
     // JKS Web-LL + Item Super (owner 13 Nov 2026): kolom baru jks_master/sales_profile + tabel item super — Drizzle memilih semua kolom.
     await pool.query(await readFile(new URL("../../db/migrations/0041_jks_item_super.sql", import.meta.url), "utf8"));
     await pool.query(await readFile(new URL("../../db/migrations/0042_gps_kunjungan.sql", import.meta.url), "utf8"));
+    await pasangKunjungan(pool);
     const p = pool;
     await p.query(`INSERT INTO "user" (id, name, email, "emailVerified", role, "createdAt", "updatedAt") VALUES
         ('u-sla', 'Sales A', 'sla@uji.test', true, 'staff', now(), now()),

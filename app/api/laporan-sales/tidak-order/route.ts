@@ -12,7 +12,7 @@
  *   di atas itu tambah indeks (butuh DDL, di luar slice baca-saja ini).
  */
 import { NextResponse } from "next/server";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql, isNull } from "drizzle-orm";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { resolveScope } from "@/lib/form-kontrol/scope";
 import { db } from "@/lib/db";
@@ -37,7 +37,8 @@ export async function GET(req: Request) {
         const [baris, alasan, profil] = await Promise.all([
             db.select({ salesCode: aoControlDaily.salesCode, status: aoControlDaily.status, kode: aoControlDaily.noOrderReasonCode, jumlah: sql<number>`count(*)::int` })
                 .from(aoControlDaily)
-                .where(and(eq(aoControlDaily.periodMonth, r.bulan), eq(aoControlDaily.periodYear, r.tahun), cakupan === null ? undefined : inArray(aoControlDaily.salesCode, cakupan)))
+                // Cek outlet NKA bukan "tidak order" (owner 22 Des 2026).
+                .where(and(isNull(aoControlDaily.tujuan), eq(aoControlDaily.periodMonth, r.bulan), eq(aoControlDaily.periodYear, r.tahun), cakupan === null ? undefined : inArray(aoControlDaily.salesCode, cakupan)))
                 .groupBy(aoControlDaily.salesCode, aoControlDaily.status, aoControlDaily.noOrderReasonCode),
             db.select({ kode: noOrderReason.reasonCode, label: noOrderReason.label, kategori: noOrderReason.category }).from(noOrderReason),
             db.select({ salesCode: salesProfile.salesCode, nama: salesProfile.salesName, cabang: salesProfile.branch }).from(salesProfile)

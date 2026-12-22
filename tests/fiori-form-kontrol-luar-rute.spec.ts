@@ -13,6 +13,7 @@
  * Side Effects: Tangkapan di test-results/fkmsm2.
  */
 import { expect, test, type Page, type Request } from "@playwright/test";
+import { lanjutTanpaStok } from "./helpers/stok";
 import * as XLSX from "xlsx";
 import { paritasMinggu } from "../lib/form-kontrol/constants";
 
@@ -202,13 +203,14 @@ test.describe("ponsel 390 px (layar sentuh)", () => {
         await expect(page.getByRole("heading", { name: "PELANGGAN B" })).toBeVisible(NAV);
         await expect(page.getByText("Luar rute", { exact: true })).toBeVisible();
         // Check-in sudah tercatat (mock) → wizard langsung di langkah Status, sama dengan toko JKS.
+        await lanjutTanpaStok(page.locator("main"));
         await page.getByRole("radio", { name: "TIDAK ORDER" }).check();
         await page.getByLabel("Alasan tidak order").selectOption("R01");
         await page.getByRole("button", { name: "Simpan & lanjut" }).click();
         // Merchandising nonaktif (owner 16 Nov 2026): langsung foto check-out.
         await expect(page.getByRole("heading", { name: "Foto check-out" })).toBeVisible(NAV);
         expect(postKe(m.tulis, "/ao-control")).toEqual([{ salesCode: "S-01", custCode: "C-100002-CBA", principle: "PRINCIPLE A", date: HARI_INI,
-            status: "not_order", noOrderReasonCode: "R01", noOrderNote: "" }]);
+            status: "not_order", noOrderReasonCode: "R01", noOrderNote: "", kondisiToko: null, kondisiCatatan: null }]);
         await noOverflow(page);
     });
 
@@ -218,6 +220,7 @@ test.describe("ponsel 390 px (layar sentuh)", () => {
             error: "Kunjungan luar rute PELANGGAN B pada Selasa, 13 Okt 2026 sudah dibatalkan, jadi tidak dicatat. Bila toko ini memang dikunjungi, tambahkan lagi lewat Kunjungan luar rute." } }] });
         await page.goto(`/form-kontrol/visit/C-100002-CBA?salesCode=S-01&principle=PRINCIPLE+A&date=${HARI_INI}`, NAV);
         await expect(page.getByRole("heading", { name: "PELANGGAN B" })).toBeVisible(NAV);
+        await lanjutTanpaStok(page.locator("main"));
         await page.getByRole("radio", { name: "TIDAK ORDER" }).check();
         await page.getByLabel("Alasan tidak order").selectOption("R01");
         await page.getByRole("button", { name: "Simpan & lanjut" }).click();

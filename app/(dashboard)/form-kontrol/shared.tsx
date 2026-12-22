@@ -75,6 +75,8 @@ export interface AoRow {
     needsAttention: boolean;
     checkinAt?: string | null;   // ISO — null = belum check-in hari ini
     checkoutAt?: string | null;  // ISO — non-null = kunjungan selesai
+    /** cek_outlet = kunjungan outlet NKA, bukan "tidak order". */
+    tujuan?: string | null;
     /** FK-MSM2: kunjungan luar rute (toko tidak di JKS hari ini). */
     luarRute?: boolean;
     /** Ada baris AO untuk toko ini (status apa pun, juga "tidak dikunjungi" dari Kirim status rute) — `status` default "not_visited" tidak membedakan. */
@@ -127,7 +129,7 @@ export interface FreqRow {
     overVisit: boolean;
 }
 
-export type TabKey = "jks" | "koordinat" | "lokasi" | "item-super" | "ao" | "no-order" | "laporan" | "briefing" | "sm-control" | "frekuensi" | "hierarki" | "noo";
+export type TabKey = "jks" | "koordinat" | "lokasi" | "item-super" | "ao" | "no-order" | "laporan" | "tindak-lanjut" | "briefing" | "sm-control" | "frekuensi" | "hierarki" | "noo";
 
 // ── Constants ──────────────────────────────────────────────────────────────
 
@@ -144,6 +146,8 @@ export const TABS: { key: TabKey; label: string; roles: string[] }[] = [
     // Tab Merchandising lama dihapus (S5): merch bagian wizard kunjungan (ber-foto/GPS); SPV melihat hasilnya di Dashboard SPV.
     // Bukan modul Laporan Harian (email ekspor Accurate): ini laporan kunjungan salesman ke SPV.
     { key: "laporan", label: "Laporan Kunjungan", roles: ["salesman", "spv", "staff", "admin", "manager"] },
+    // Owner 22 Des 2026: putusan retur kunjungan, toko perlu ditinjau, outlet NKA perlu tindakan.
+    { key: "tindak-lanjut", label: "Tindak Lanjut", roles: ["spv", "sm", "admin", "manager", "admin_sales"] },
     { key: "briefing", label: "Briefing SPV", roles: ["spv", "sm", "admin", "manager"] },
     { key: "sm-control", label: "Kontrol SM", roles: ["sm", "admin", "manager"] },
     { key: "frekuensi", label: "Frekuensi Kunjungan", roles: ["admin", "manager", "admin_sales", "sm"] },

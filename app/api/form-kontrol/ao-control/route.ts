@@ -12,6 +12,7 @@ import { UPLOAD_DIR } from "@/lib/form-kontrol/uploads";
 import { access } from "node:fs/promises";
 import path from "node:path";
 import type { AoStatus } from "@/lib/form-kontrol";
+import { KODE_KONDISI, periksaCekOutlet, type CekOutlet } from "@/lib/form-kontrol/saran-stok";
 import { jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
 
@@ -47,7 +48,7 @@ async function proses(req: Request) {
             const summary = { total: rows.length, ordered: 0, notOrder: 0, notVisited: 0, priority: 0 };
             for (const r of rows) {
                 if (r.status === "ordered" || r.status === "active") summary.ordered++;
-                else if (r.status === "not_order") summary.notOrder++;
+                else if (r.status === "not_order") { if (!r.tujuan) summary.notOrder++; }
                 else if (r.status === "not_visited") summary.notVisited++;
                 else if (r.status === "priority") summary.priority++;
             }
@@ -67,7 +68,7 @@ async function proses(req: Request) {
         for (const r of route) {
             if (!r.aoStatus || r.aoStatus === "not_visited") summary.notVisited++;
             else if (r.aoStatus === "ordered" || r.aoStatus === "active") summary.ordered++;
-            else if (r.aoStatus === "not_order") summary.notOrder++;
+            else if (r.aoStatus === "not_order") { if (!r.tujuan) summary.notOrder++; }
             else if (r.aoStatus === "priority") summary.priority++;
         }
         return NextResponse.json({ rows: route, summary, date: dateStr, tagihan, karyawan });
@@ -131,18 +132,30 @@ export async function POST(req: Request) {
                 }
             }
         }
-        const reasonError = validateNoOrderReason(status, reasonCode, (await getReasons()).map((r) => r.reasonCode), existing);
+        // Cek outlet NKA (Q1154; owner 22 Des 2026): bukan "tidak order" — tanpa alasan R01–R15, dengan hasil pemeriksaan outlet.
+        let cekOutlet: CekOutlet[] | null = null;
+        if (body.cekOutlet != null) {
+            const c = periksaCekOutlet(body.cekOutlet);
+            if ("error" in c || status !== "not_order") return jawabGalat({ status: 400, kode: "CEK_OUTLET_TIDAK_VALID", error: "error" in c ? c.error : "Cek outlet tidak disimpan sebagai ORDER." });
+            cekOutlet = c.baris;
+        }
+        // Kondisi toko (Q1048): tidak dikirim = tidak diubah.
+        const kondisiKode = typeof body.kondisiToko === "string" ? body.kondisiToko : null;
+        if (kondisiKode && !KODE_KONDISI.includes(kondisiKode)) return jawabGalat({ status: 400, kode: "KONDISI_TIDAK_VALID", error: "Kondisi toko tidak dikenal." });
+        const reasonError = cekOutlet ? null : validateNoOrderReason(status, reasonCode, (await getReasons()).map((r) => r.reasonCode), existing);
         if (reasonError) return NextResponse.json({ error: reasonError }, { status: 400 });
         // FK-MSM3: hanya toko di rute tanggal itu (JKS atau luar rute belum batal) → selain itu 409 berkode, tanpa baris AO yatim.
         const hasil = await upsertAoControl({
             salesCode, custCode, principle, date,
             status: status as AoStatus,
-            isVisited, noOrderReasonCode: reasonCode, noOrderNote,
+            isVisited, noOrderReasonCode: cekOutlet ? null : reasonCode, noOrderNote,
             // Sales tipe principal (owner 13 Nov 2026): nomor order di sistem principal (teks bebas ≤ 60); tidak dikirim = tidak diubah.
             nomorOrderPrincipal: typeof body.nomorOrderPrincipal === "string" ? body.nomorOrderPrincipal.slice(0, 60)
                 : body.nomorOrderPrincipal === null ? null : undefined,
             createdBy: session.user.id, penulis: { pemilik: scope.salesCode === salesCode, hariIni: witaToday() },
-            tagihan: tagih.tagihan,
+            tagihan: tagih.tagihan, cekOutlet,
+            kondisi: body.kondisiToko === undefined ? undefined
+                : kondisiKode ? { kode: kondisiKode, catatan: String(body.kondisiCatatan ?? "").trim().slice(0, 300) || null } : null,
         });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         await writeKontrolAudit("ao", hasil.id, "upsert", session.user.id, session.user.name, body);

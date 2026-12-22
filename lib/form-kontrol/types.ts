@@ -81,6 +81,8 @@ export interface TodayRouteRow extends JksMasterRow {
     aoStatus: AoStatus | null;
     noOrderReasonCode: string | null;
     noOrderNote: string | null;
+    /** cek_outlet = kunjungan outlet NKA, bukan "tidak order" (0056). */
+    tujuan?: string | null;
     isVisited: boolean | null;
     checkinAt: Date | null;
     checkinPhotoUrl: string | null;

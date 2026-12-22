@@ -32,6 +32,7 @@ import { GagalKirim, PESAN_SINYAL, ambilJson, ditolakBukanRute, kirimFk, sebabGa
 import { alasanIzinFk } from "../../../shared";
 import { ItemSuperBlok, ambilSaran, isianTawaran, jawabanAwal, jumlahBelum, ringkasItemSuper, ubahJawabanDi, type ItemSuperInfo, type Jawaban, type SaranItem } from "../ItemSuper";
 import { L, LANGKAH_TAMPIL, SESUDAH_ORDER, TeksLimit, bacaLimit, urlKunjungan } from "../langkah";
+import { PanelSaran, ambilDataStok, angkaStok, isianAwal, type DataStok } from "../StokSaran";
 import { StokToko, barisStokWajib, bacaStok, isianStok } from "./StokToko";
 
 type Props = { custCode: string; salesCode: string; principle: string; date: string; akunId: string; izinFk: string[] };
@@ -41,6 +42,8 @@ type Data = {
     stok: { kodeBarang: string; satuan: string; stok: number }[]; orderRef: string | null; nomorPrincipal: string;
     /** Langkah Order selesai (order_dicatat_pada). Kosong + orderRef terisi = hasil sempat diubah ke TIDAK ORDER lalu ORDER lagi. */
     dicatat: boolean;
+    /** Stok sudah tersimpan di langkah Stok kunjungan (owner 22 Des 2026): halaman ini menampilkan saran, tidak menanyakan stok lagi. */
+    stokLangkah: boolean; dataStok: DataStok | null;
     itemSuper: ItemSuperInfo | null; saranGalat: string | null;
     /** Pelanggan cabang toko ini (cocokkan kode JKS); null + alasan = tidak cocok / tidak terbaca. */
     pelanggan: PelangganPilih | null; alasanPelanggan: string | null;
@@ -57,14 +60,15 @@ export default function OrderKunjungan(props: Props) {
         if (v.status < 200 || v.status >= 300 || !v.data?.store) {
             return { status: "galat", error: v.status === 0 ? `${PESAN_SINYAL} Coba lagi saat ada sinyal.` : sebabGagal(v.status) };
         }
-        const ao = (v.data.ao ?? null) as { status?: string; orderRef?: string | null; orderDicatatPada?: string | null; invoiceNumber?: string | null } | null;
+        const ao = (v.data.ao ?? null) as { status?: string; orderRef?: string | null; orderDicatatPada?: string | null; stokDicatatPada?: string | null; invoiceNumber?: string | null } | null;
+        const stokLangkah = Boolean(ao?.stokDicatatPada), dataStok = stokLangkah ? await ambilDataStok(p) : null;
         const cocok = c.ok ? c.data.find((x) => x.kode === custCode) ?? null : null;
         return { status: "siap", data: {
             store: v.data.store as Store, status: ao?.status ?? null,
             sumberOrder: v.data.sumberOrder === "principal" ? "principal" : "accapi",
             limit: bacaLimit(v.data.limit),
             stok: Array.isArray(v.data.stok) ? v.data.stok as Data["stok"] : [],
-            orderRef: ao?.orderRef ?? null, nomorPrincipal: ao?.invoiceNumber ?? "", dicatat: Boolean(ao?.orderDicatatPada),
+            orderRef: ao?.orderRef ?? null, nomorPrincipal: ao?.invoiceNumber ?? "", dicatat: Boolean(ao?.orderDicatatPada), stokLangkah, dataStok,
             itemSuper: "info" in s ? s.info : null, saranGalat: "galat" in s ? s.galat : null,
             pelanggan: cocok?.pelanggan ?? null,
             potensi: !cocok?.pelanggan && (v.data.store as Store).kategori === "OUTLET POTENSI",
@@ -132,11 +136,11 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
 
     const isKurang = jumlahBelum(saranIs, jawaban);
     // Stok wajib hanya bila riwayat terbaca (galat/tanpa pelanggan = tidak menahan kunjungan; layar menyebutnya).
-    const wajibStok = pelanggan && riwayat.status !== "galat" ? barisStokWajib(riwayat.data) : [];
+    const wajibStok = !d.stokLangkah && pelanggan && riwayat.status !== "galat" ? barisStokWajib(riwayat.data) : [];
     const kurangStok = wajibStok.filter((x) => bacaStok(stok[kunciBaris(x.code, x.unit)]) === null).length;
     const salahStok = Object.values(stok).some((v) => v.trim() !== "" && bacaStok(v) === null);
     const kunci = tanpaIzin
-        ?? (pelanggan && riwayat.status === "memuat" && !riwayat.data ? "Menunggu riwayat pengambilan toko" : undefined)
+        ?? (!d.stokLangkah && pelanggan && riwayat.status === "memuat" && !riwayat.data ? "Menunggu riwayat pengambilan toko" : undefined)
         ?? (salahStok ? "Perbaiki isian stok yang bukan angka" : kurangStok > 0 ? `Isi stok ${kurangStok} barang lagi` : undefined)
         ?? (!saranIs ? "Muat ulang saran item super dulu" : isKurang > 0 ? `Tawarkan ${isKurang} item super dulu` : undefined);
 
@@ -155,7 +159,7 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
     async function simpan(selesai: { ref: string; nomorOrderPrincipal?: string | null } | null) {
         try {
             await kirimFk("/api/form-kontrol/order-kunjungan", { salesCode, custCode, principle, date, itemSuper: isianTawaran(jawaban),
-                stok: isianStok(riwayat.data, stok), selesai }, { ulangAman: true });
+                stok: d.stokLangkah ? [] : isianStok(riwayat.data, stok), selesai }, { ulangAman: true });
             setUbah(false);
         } catch (e) {
             if (e instanceof GagalKirim && e.kode === "ITEM_SUPER_BELUM_LENGKAP" && await muatUlangSaran()) {
@@ -194,10 +198,10 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
     const bagian = (api: ApiOrderKunjungan | null): ReactNode => (
         <div className="grid gap-4" style={{ marginBottom: 16 }}>
             {ringkas}
-            <StokToko riwayat={riwayat} muatUlang={muatUlangRiwayat} stok={stok} terkunci={Boolean(tanpaIzin)}
+            {d.stokLangkah ? d.dataStok && <PanelSaran data={d.dataStok} stok={angkaStok(d.dataStok, isianAwal(d.dataStok))} /> : <StokToko riwayat={riwayat} muatUlang={muatUlangRiwayat} stok={stok} terkunci={Boolean(tanpaIzin)}
                 ubahStok={(k, v) => { setUbah(true); setGalat(""); setStok((p) => ({ ...p, [k]: v })); }}
                 alasanTanpa={pelanggan ? undefined : d.alasanPelanggan ?? undefined} potensi={d.potensi}
-                order={!principal && api?.pelanggan ? { pelanggan: api.pelanggan, tanggal: api.tanggal, baris: api.baris, tambah: api.tambah, kunci } : undefined} />
+                order={!principal && api?.pelanggan ? { pelanggan: api.pelanggan, tanggal: api.tanggal, baris: api.baris, tambah: api.tambah, kunci } : undefined} />}
             {saranIs
                 ? <ItemSuperBlok info={saranIs} jawaban={jawaban} ubah={ubahJawaban} terkunci={Boolean(tanpaIzin)} isKurang={isKurang} aksiDipesan={aksiDipesan(api)}
                     pengantar={`Tawarkan dulu item super yang belum dibeli toko ini, sebelum ${principal ? "input order di sistem principal" : INPUT_WEB_JKS ? "input order" : "konfirmasi hasil kunjungan"}. Bila tidak dipesan, pilih alasannya.`} />
@@ -246,7 +250,7 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
             <div className="fi-page" style={{ maxWidth: "48rem" }}>
                 {bagian(null)}
                 {!principal ? <MessageStrip tone="info" title="Konfirmasi hasil kunjungan">
-                    Catat stok toko dan hasil penawaran. Tidak perlu memasukkan barang pesanan di web.
+                    {d.stokLangkah ? "Catat hasil penawaran." : "Catat stok toko dan hasil penawaran."} Tidak perlu memasukkan barang pesanan di web.
                 </MessageStrip> : <section className="fi-panel grid gap-3" aria-labelledby="judul-order-principal">
                     <h2 className="fi-title-3" id="judul-order-principal">Order di sistem {d.store.principle}</h2>
                     <p className="fi-small">
@@ -267,7 +271,7 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
             <ConfirmDialog open={dialog} onClose={() => setDialog(false)} title={!principal ? "Simpan hasil kunjungan?" : `Order ${d.store.custName} sudah diinput di sistem ${d.store.principle}?`}
                 description={`Langkah Order kunjungan ini dicatat sebagai selesai, lalu Anda lanjut ke ${SESUDAH_ORDER}. Tidak ada yang dikirim ke Accurate.`}
                 facts={[
-                    ["Stok toko", `${isianStok(riwayat.data, stok).length} barang dicatat`],
+                    ["Stok toko", d.stokLangkah ? "sudah dicatat di langkah Stok" : `${isianStok(riwayat.data, stok).length} barang dicatat`],
                     ["Item super", saranIs?.wajib.length ? ringkasItemSuper(jawaban) : "tidak ada saran wajib"],
                     principal ? ["Nomor order principal", nomor.trim() || "tidak diisi"] : ["Input barang di web", "Tidak diperlukan"],
                 ]}

@@ -28,6 +28,7 @@ const TAB: Record<TabKey, ComponentType<{ scope: Scope }>> = {
     ao: dynamic(() => import("./tabs/TabAo"), { ssr: false, loading: MemuatTab }),
     "no-order": dynamic(() => import("./tabs/TabNoOrder"), { ssr: false, loading: MemuatTab }),
     laporan: dynamic(() => import("./tabs/TabLaporan"), { ssr: false, loading: MemuatTab }),
+    "tindak-lanjut": dynamic(() => import("./tabs/TabTindakLanjut"), { ssr: false, loading: MemuatTab }),
     briefing: dynamic(() => import("./tabs/TabBriefing"), { ssr: false, loading: MemuatTab }),
     "sm-control": dynamic(() => import("./tabs/TabSmControl"), { ssr: false, loading: MemuatTab }),
     frekuensi: dynamic(() => import("./tabs/TabFrekuensi"), { ssr: false, loading: MemuatTab }),

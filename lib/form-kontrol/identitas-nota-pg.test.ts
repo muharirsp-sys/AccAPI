@@ -8,9 +8,9 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { Pool } from "pg";
 import { DIBUANG_REBUTAN, notaRebutanMenunggu } from "./constants.ts";
+import { pasangKunjungan } from "./uji-skema.ts";
 
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
@@ -31,7 +31,7 @@ before(async () => {
     const u = new URL(PG_URL);
     u.searchParams.set("options", `-c search_path=${skema}`);
     pool = new Pool({ connectionString: u.toString(), max: 2 });
-    await pool.query(await readFile(new URL("../../db/migrations/0051_cabang_faktur.sql", import.meta.url), "utf8"));
+    await pasangKunjungan(pool);
     await pool.query(`INSERT INTO branch (id, name, default_branch, suspended, raw_data, last_update) VALUES
         (1, 'CUSSONS', false, false, '{}', ''), (2, 'GODREJ', false, false, '{}', '')`);
     await pool.query(`INSERT INTO customer (id, "customerNo", name, raw_data, last_update, branch_id, suspended) VALUES

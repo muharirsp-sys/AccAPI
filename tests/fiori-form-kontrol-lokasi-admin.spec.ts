@@ -5,6 +5,7 @@
  * Dependensi: /api/form-kontrol/* + /api/upload/form-kontrol di-mock. Server yang menegakkan izin (app/api/form-kontrol/{checkin,checkout}).
  */
 import { expect, test, type Page } from "@playwright/test";
+import { lanjutTanpaStok } from "./helpers/stok";
 
 const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
 const NAV = { timeout: 60_000 } as const;
@@ -59,11 +60,12 @@ test("Admin berizin lokasi_bebas: tanpa GPS, check-in + status + check-out jalan
     await expect(main.getByText(/berizin check-in dan check-out di luar lokasi toko \(izin Admin\)/)).toBeVisible(NAV);
     await expect(main.getByText(/GPS ponsel wajib menyala/)).toHaveCount(0);
     await foto(page, "Ambil selfie check-in", "Selfie check-in");
-    await expect(main.getByText("Langkah 2 dari 4 · Status")).toBeVisible(NAV);
+    await lanjutTanpaStok(main);
+    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
     await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
     await main.getByLabel("Alasan tidak order").selectOption("R01");
     await main.getByRole("button", { name: "Simpan & lanjut" }).click();
-    await expect(main.getByText("Langkah 4 dari 4 · Check-out")).toBeVisible(NAV);
+    await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible(NAV);
     await foto(page, "Ambil foto check-out", "Foto Bukti Kunjungan");
     await expect(main.getByText("Kunjungan selesai.", { exact: true })).toBeVisible(NAV);
     const ci = tulis.find((x) => x.jalur === "checkin")!.body, co = tulis.find((x) => x.jalur === "checkout")!.body;
@@ -77,6 +79,6 @@ test("Tanpa izin: GPS tetap wajib — lokasi ditolak = check-in tidak terkirim",
     await expect(main.getByText(/GPS ponsel wajib menyala/)).toBeVisible(NAV);
     await foto(page, "Ambil selfie check-in", "Selfie check-in");
     await expect(main.getByText("Foto check-in belum terkirim.")).toBeVisible(NAV);
-    await expect(main.getByText("Langkah 1 dari 4 · Check-in")).toBeVisible();
+    await expect(main.getByText("Langkah 1 dari 5 · Check-in")).toBeVisible();
     expect(tulis.filter((x) => x.jalur === "checkin")).toHaveLength(0);
 });

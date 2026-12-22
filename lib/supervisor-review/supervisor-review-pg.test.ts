@@ -19,6 +19,7 @@ import { Pool } from "pg";
 import * as XLSX from "xlsx";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { salesInvoiceCache, salesProfile, tokoKoordinat } from "../../db/schema.ts";
+import { pasangKunjungan } from "../form-kontrol/uji-skema.ts";
 
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
@@ -97,6 +98,7 @@ before(async () => {
     await pool.query(await berkas("../../db/migrations/0041_jks_item_super.sql"));
     await pool.query(await berkas("../../db/migrations/0042_gps_kunjungan.sql"));
     await pool.query(await berkas("../../db/migrations/0051_cabang_faktur.sql"));
+    await pasangKunjungan(pool);
     const p = pool;
     await p.query(`INSERT INTO "user" (id, name, email, "emailVerified", role, "createdAt", "updatedAt") VALUES
         ('u-spva', 'SPV A (SPV)', 'spva@uji.test', true, 'spv', now(), now()), ('u-spvx', 'SPV X (SPV)', 'spvx@uji.test', true, 'spv', now(), now()),

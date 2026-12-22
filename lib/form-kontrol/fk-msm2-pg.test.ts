@@ -12,6 +12,7 @@ import { Pool } from "pg";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { kunjunganLuarRute } from "../../db/schema.ts";
 import { DAY_TO_HARI } from "./constants.ts";
+import { pasangKunjungan } from "./uji-skema.ts";
 
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
@@ -107,6 +108,7 @@ before(async () => {
     // JKS Web-LL + Item Super (owner 13 Nov 2026): kolom baru jks_master/sales_profile + tabel item super — Drizzle memilih semua kolom.
     await pool.query(await berkas("../../db/migrations/0041_jks_item_super.sql"));
     await pool.query(await berkas("../../db/migrations/0042_gps_kunjungan.sql"));
+    await pasangKunjungan(pool);
     const p = pool;
     await p.query(`INSERT INTO "user" (id, name, email, "emailVerified", role, "createdAt", "updatedAt") VALUES
         ('u-sla', 'Sales A', 'sla@uji.test', true, 'staff', now(), now()),
