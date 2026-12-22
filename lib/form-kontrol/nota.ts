@@ -172,6 +172,13 @@ export function menungguPosting(tagih: readonly { nominal: number; sisaAwal: num
 export const patokanSisaAwal = (lama: NotaDibayar | undefined, sisaServer: number | undefined): number | undefined =>
     lama ? lama.sisaAwal : sisaServer;
 
+/**
+ * Kunjungan susulan (Q978, owner 23 Des 2026): sisa nota pada HARI KUNJUNGAN = yang terbesar antara sisa di Form Tagihan hari itu dan sisa sekarang
+ * ditambah pelunasan bertanggal hari itu atau sesudahnya; tidak pernah melebihi nilai faktur.
+ */
+export const sisaSaatKunjungan = (n: { nilai: number; sisaKini: number; dipostingSejak: number; sisaForm: number | null }): number =>
+    Math.min(n.nilai, Math.round(Math.max(n.sisaForm ?? 0, n.sisaKini + n.dipostingSejak) * 100) / 100);
+
 export function metodeNota(nota: readonly NotaDibayar[] | null | undefined): BagianBayar[] {
     const hasil = new Map<CaraBayar, BagianBayar>();
     for (const n of nota ?? []) for (const b of n.rincian ?? []) {

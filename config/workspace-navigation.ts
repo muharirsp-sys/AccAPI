@@ -7,7 +7,7 @@
  */
 import {
     FileSpreadsheet, Home, TrendingUp, Tags, PackageCheck, Wallet, Users, Settings2, ReceiptText, History, CalendarCheck2, Percent, ClipboardCheck, DollarSign, FileText, GitCompareArrows, Trophy, Send, Database, Shield, ShieldCheck, Smartphone, MapPinned, PackageSearch, HandCoins, Banknote, ChartColumn,
-    Inbox, FileCheck2, FileWarning, ChartPie, Store, BadgePercent, ListChecks, MessageSquareText, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, type LucideIcon } from "lucide-react";
+    Inbox, FileCheck2, FileWarning, ChartPie, Store, BadgePercent, ListChecks, MessageSquareText, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, type LucideIcon } from "lucide-react";
 
 /** `short` = label navigasi bawah ponsel (≤ 10 huruf, unik di katalog); bawaan kata pertama `name`. */
 export type WorkspaceItem = { name: string; href: string; icon: LucideIcon; short?: string };
@@ -64,6 +64,8 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         { name: "Insentif Sales", href: "/insentif-sales", icon: Trophy },
         { name: "Laporan Harian", href: "/laporan-harian", icon: MessageSquareText, short: "Lap. Harian" },
         { name: "Penerima laporan", href: "/laporan-harian/mapping", icon: UserRoundCheck, short: "Penerima" },
+        // Cara manual dan Pusat Pemulihan (owner 23 Des 2026): terbuka untuk semua akun (lib/rbac HALAMAN_SEMUA_AKUN).
+        { name: "Cara Manual", href: "/pemulihan", icon: ClipboardList, short: "Manual" },
     ] },
     { id: "settings", name: "Pengaturan", description: "Atur integrasi Accurate, master data, dan akses.", icon: Settings2, items: [
         { name: "Formulir Accurate (AOL)", href: "/api-wrapper", icon: FileCog, short: "AOL" },

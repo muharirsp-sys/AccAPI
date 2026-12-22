@@ -2,10 +2,10 @@
  * Tujuan: Mode luring kunjungan Form Kontrol (owner 12 Des 2026: "mode offline", cakupan KUNJUNGAN saja — check-in, stok, status + tagih per nota,
  *   check-out + foto/GPS — terkirim otomatis saat ada sinyal; order tetap butuh sinyal; kiriman WAJIB di hari yang sama) — bagian MURNI yang
  *   dipakai server dan peramban: waktu perangkat yang sah, penanda foto yang belum terunggah, antrean -> keadaan kunjungan di layar.
- * Caller: app/api/form-kontrol/{checkin,checkout}/route.ts + app/api/upload/form-kontrol/route.ts (waktuLuring);
+ * Caller: app/api/form-kontrol/{checkin,checkout}/route.ts lewat ./tulis.ts (waktuLuring) + app/api/upload/form-kontrol/route.ts (waktuFoto);
  *   app/(dashboard)/form-kontrol/luring.ts (antrean IndexedDB), visit/[custCode]/{Kunjungan,FotoBukti}.tsx. Uji: ./luring.test.ts.
  * Dependensi: tidak ada.
- * Main Functions: waktuLuring, fotoLuring, idFotoLuring, gantiFotoLuring, kunciKunjungan, terapkanAntrean.
+ * Main Functions: waktuLuring, waktuFoto, fotoLuring, idFotoLuring, gantiFotoLuring, kunciKunjungan, terapkanAntrean.
  * Side Effects: tidak ada.
  */
 
@@ -21,6 +21,15 @@ export function waktuLuring(v: unknown, tanggal: string, kini: Date): Date | nul
     const t = new Date(v);
     if (Number.isNaN(t.getTime()) || t.getTime() > kini.getTime() + 2 * 60_000) return null;
     return tanggalWita(t) === tanggal ? t : null;
+}
+
+/**
+ * Jam ponsel untuk cap foto: tidak di masa depan dan paling lama 31 hari (kunjungan susulan, owner 23 Des 2026). Cap selalu menyebut tanggal kejadian
+ * dan jam tiba, jadi foto kemarin tidak tampak seperti foto hari ini.
+ */
+export function waktuFoto(v: unknown, kini: Date): Date | null {
+    const t = typeof v === "string" && v ? new Date(v) : null;
+    return t && !Number.isNaN(t.getTime()) && kini.getTime() - t.getTime() <= 32 * 86_400_000 ? waktuLuring(v, tanggalWita(t), kini) : null;
 }
 
 /** Foto yang belum terunggah (tersimpan di ponsel) ditulis sebagai "luring:<id>" di isian; diganti url unggahan saat antrean dikirim. */

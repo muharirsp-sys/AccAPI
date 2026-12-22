@@ -1,7 +1,7 @@
 /*
  * Tujuan: Sajikan foto bukti kunjungan dari volume data (pengganti static public/ yang tak tersaji di standalone) — hanya ke yang berhak.
  * Caller: <img src="/api/uploads/form-kontrol/<uuid>.jpg"> di wizard kunjungan & dashboard SPV.
- * Dependensi: fs native, UPLOAD_DIR, resolveScope (cakupan Form Kontrol), ao_control_daily + merchandising_check + retur_kunjungan + cek_outlet_kunjungan (baris pemilik foto).
+ * Dependensi: fs native, UPLOAD_DIR, resolveScope (cakupan Form Kontrol), ao_control_daily + merchandising_check + retur_kunjungan + cek_outlet_kunjungan + kunjungan_susulan (baris pemilik foto).
  * Side Effects: Baca file dari disk + baca DB; tak menulis.
  * Otorisasi (14 Okt 2026): admin/manager/admin_sales = semua foto. Selain itu foto harus dirujuk baris salesCode dalam cakupan
  *   (salesman sendiri, SPV/SM timnya): ao_control_daily check-in/check-out (foto toko tutup R15 = check-out) atau merchandising_check
@@ -14,7 +14,7 @@ import path from "path";
 import { and, between, eq, inArray, or, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/lib/db";
-import { aoControlDaily as ao, cekOutletKunjungan as cek, merchandisingCheck as mc, returKunjungan as retur } from "@/db/schema";
+import { aoControlDaily as ao, cekOutletKunjungan as cek, merchandisingCheck as mc, returKunjungan as retur, kunjunganSusulan as susulan } from "@/db/schema";
 import { UPLOAD_DIR } from "@/lib/form-kontrol/uploads";
 import { resolveScope } from "@/lib/form-kontrol/scope";
 import type { Digantikan } from "@/lib/form-kontrol/pengganti-db";
@@ -36,7 +36,9 @@ async function dirujuk(url: string, codes: string[] | null, masa?: { dari: strin
     const [r] = await db.select({ id: retur.id }).from(retur).where(and(milik(retur.salesCode, retur.tanggal), eq(retur.fotoUrl, url))).limit(1);
     if (r) return true;
     const [c] = await db.select({ id: cek.id }).from(cek).where(and(milik(cek.salesCode, cek.tanggal), sql`${cek.isi} @> ${JSON.stringify([{ fotoUrl: url }])}::jsonb`)).limit(1);
-    return Boolean(c);
+    if (c) return true;
+    const [s] = await db.select({ id: susulan.id }).from(susulan).where(and(milik(susulan.salesCode, susulan.tanggal), sql`position(${url} in ${susulan.langkah}::text) > 0`)).limit(1);
+    return Boolean(s);
 }
 
 async function boleh(url: string, berkas: string, codes: string[] | null, ganti: Digantikan[]): Promise<boolean> {

@@ -49,6 +49,7 @@ import { bacaFk, ditolakBukanRute, keBarisRute, kirimFk, simpanRute, useHariBeku
 import { BatalkanLuarRute, TambahLuarRute } from "./LuarRute";
 import { kunciKunjungan } from "@/lib/form-kontrol/luring";
 import { siapkanLuring, useAntreanLuring } from "../luring";
+import { SusulanSales } from "../Susulan";
 import { urlKunjungan } from "../visit/[custCode]/langkah";
 
 type Saring = "semua" | "belum" | "tidak" | "perhatian";
@@ -626,10 +627,11 @@ export default function TabAo({ scope }: { scope: Scope }) {
                 const gagal = antreanLuring.filter((x) => x.gagal);
                 return gagal.length > 0
                     ? <MessageStrip tone="neg" title={`Kiriman tanpa sinyal ditolak server: ${toko(gagal).join(", ")}.`}>
-                        Buka kunjungan toko itu untuk melihat sebabnya, lalu buang antreannya dan ulangi langkahnya.</MessageStrip>
+                        Buka kunjungan toko itu untuk melihat sebabnya, lalu kirim ke SPV.</MessageStrip>
                     : <MessageStrip tone="warn" title={`${antreanLuring.length} langkah kunjungan menunggu sinyal (${toko(antreanLuring).length} toko).`}>
-                        Terkirim otomatis saat ada sinyal selama aplikasi terbuka. Pastikan terkirim sebelum 24.00 WITA hari ini: lewat hari ditolak server.</MessageStrip>;
+                        Terkirim otomatis saat ada sinyal selama aplikasi terbuka. Lewat 24.00 WITA, kunjungannya dikirim ke SPV untuk diperiksa dulu.</MessageStrip>;
             })()}
+            {salesman && <SusulanSales />}
             {infoBagi && <MessageStrip tone="warn" title="Jendela diblokir peramban." onClose={() => setInfoBagi("")}>{infoBagi}</MessageStrip>}
             {batalTakPasti && (
                 <MessageStrip tone="warn" title="Hasil pembatalan terakhir belum pasti.">

@@ -8,7 +8,7 @@
  * Dependensi: lib/accurate-session (resolveSyncCredentials — identitas sinkron, sama dengan cron/Kasir), lib/sync (accurateHeaders,
  *   bacaSapuanSisa),
  *   ./db (pelangganCabang), ./nota (murni), db sales_invoice + kasir_pelunasan(_faktur) + giro_event (lib/kasir/giro).
- * Main Functions: bacaNotaToko, ringkasNotaRute, daftarTagihanKunjungan, pastikanFormTagihan, lengkapiFormTagihan, muatFormTagihan, tagihanHariIni,
+ * Main Functions: bacaNotaToko, notaSaatKunjungan (susulan), ringkasNotaRute, daftarTagihanKunjungan, pastikanFormTagihan, lengkapiFormTagihan, muatFormTagihan, tagihanHariIni,
  *   fakturDiForm, ubahNotaForm, tambahNotaForm, menungguPostingFaktur (P0.4), cocokKasirHari (owner 11 Des 2026).
  * Side Effects: GET Accurate sales-invoice/list.do (BACA-SAJA, ≤ 3 halaman, 8 dtk per panggilan); SELECT cache + ao_control_daily + kasir_setoran.
  *   Tulis HANYA form_tagihan(+_nota) (Form Tagihan); tidak pernah menulis ke Accurate.
@@ -30,7 +30,7 @@ import { kunciDitolak, pelunasanDitolak, tanpaGiroDitolak, type Tolakan } from "
 import { pelangganCabang, ruteSemuaSalesman } from "./db";
 import { DIBUANG_REBUTAN, PEMEGANG_LINTAS_HARI_MULAI } from "./constants";
 import { webhookTerakhir } from "@/lib/accurate-webhook";
-import { SISA_MIN, dataNotaBerlaku, menungguPosting, metodeNota, cocokSetoran, hasilNotaForm, notaDariBaris, ringkasNota, type BagianBayar, type BayarNota, type HasilNotaForm, type KunjunganTagih, type Nota, type NotaDibayar, type NotaToko,
+import { SISA_MIN, dataNotaBerlaku, menungguPosting, metodeNota, cocokSetoran, hasilNotaForm, notaDariBaris, ringkasNota, sisaSaatKunjungan, type BagianBayar, type BayarNota, type HasilNotaForm, type KunjunganTagih, type Nota, type NotaDibayar, type NotaToko,
     type PerCara, type RingkasanNota } from "./nota";
 
 const HALAMAN_MAKS = 3;
@@ -102,6 +102,32 @@ export async function bacaNotaToko(custCode: string, principle: string, hariIni:
     // Pembayaran = tambahan; gagal dibaca tidak menggagalkan daftar nota.
     const bayar = await bacaBayar(nota, databaseId).catch(() => []);
     return { sumber, dibacaPada: new Date().toISOString(), dicocokkan, nota, ringkas: ringkasNota(nota), bayar, terpotong };
+}
+
+export type NotaSusulan = { nota: Nota[]; sisa: Map<number, number>; dipostingSejak: Map<number, number> };
+/**
+ * Kunjungan susulan (Q978): nota yang dibayar pada `date`, dengan sisa SAAT ITU (sisaSaatKunjungan), termasuk yang sudah lunas sejak itu.
+ * `sisa` = sisa sekarang per faktur; `dipostingSejak` = pelunasan bertanggal `date` atau sesudahnya (cache pelunasan). Faktur milik pelanggan lain
+ * tidak dikembalikan, jadi cocokNotaToko menolaknya.
+ */
+export async function notaSaatKunjungan(milik: Pick<NotaToko, "nota" | "terpotong">, k: { custCode: string; principle: string; date: string; fakturId: number[]; hariIni: string }): Promise<NotaSusulan> {
+    const pel = (await pelangganCabang([k.custCode], k.principle))(k.custCode);
+    if (!pel || k.fakturId.length === 0) return { nota: [], sisa: new Map(), dipostingSejak: new Map() };
+    const ids = sql`ANY(${sql.param(k.fakturId)}::bigint[])`;
+    const [faktur, bayar, form] = await Promise.all([
+        db.execute(sql`SELECT id, number, trans_date AS "transDate", due_date AS "dueDate", total_amount AS "totalAmount", outstanding FROM sales_invoice WHERE id = ${ids} AND customer_no = ${pel.customerNo}`),
+        db.execute(sql`SELECT f.faktur_id AS id, sum(f.invoice_payment) AS n FROM kasir_pelunasan_faktur f JOIN kasir_pelunasan p ON p.database_id = f.database_id AND p.pelunasan_id = f.pelunasan_id
+            WHERE f.faktur_id = ${ids} AND p.tanggal >= ${k.date}::date GROUP BY 1`),
+        db.execute(sql`SELECT n.faktur_id AS id, max(n.sisa) AS n FROM form_tagihan_nota n JOIN form_tagihan t ON t.id = n.form_id WHERE t.tanggal = ${k.date}::date AND n.faktur_id = ${ids} GROUP BY 1`),
+    ]);
+    const angka = (r: { rows: Record<string, unknown>[] }) => new Map(r.rows.map((x) => [Number(x.id), Number(x.n)]));
+    const dipostingSejak = angka(bayar), diForm = angka(form), sisa = new Map<number, number>();
+    const baris = (faktur.rows as Record<string, unknown>[]).map((r) => {
+        const id = Number(r.id), kini = milik.nota.find((n) => n.id === id)?.sisa ?? (milik.terpotong ? Number(r.outstanding ?? 0) : 0);
+        sisa.set(id, kini);
+        return { ...r, primeOwing: sisaSaatKunjungan({ nilai: Number(r.totalAmount), sisaKini: kini, dipostingSejak: dipostingSejak.get(id) ?? 0, sisaForm: diForm.get(id) ?? null }) };
+    });
+    return { nota: notaDariBaris(baris, k.hariIni), sisa, dipostingSejak };
 }
 
 /**

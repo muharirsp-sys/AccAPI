@@ -27,7 +27,7 @@
  * Owner 12 Des 2026 (mode luring, ../../luring): check-in, status + tagih, check-out yang gagal karena sinyal (atau kunjungan yang masih punya
  *   antrean / foto di ponsel) DIANTREKAN di ponsel dan langkah tetap maju; antrean terkirim otomatis berurutan saat ada sinyal (hari yang sama).
  *   Layar dibuka ulang = keadaan server (bisa dari cache service worker) + antrean (terapkanAntrean). Order tetap butuh sinyal. Kiriman yang
- *   ditolak server tampil di sini dengan Buang antrean kunjungan ini.
+ *   ditolak server tampil di sini: kirim ke SPV (kunjungan susulan, owner 23 Des 2026), atau buang dan ulangi bila masih hari ini dan tanpa uang.
  */
 "use client";
 import { INPUT_WEB_JKS, REF_KUNJUNGAN } from "@/lib/form-kontrol/order-kunjungan";
@@ -42,7 +42,7 @@ import {
     Button, EmptyState, ErrorState, Flow, FooterToolbar, KeyValues, MessageStrip, ObjectPageHeader, Skeleton, StatusBadge, VariantNote,
     type FlowStep,
 } from "@/components/fiori/core";
-import { FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
+import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { MERCHANDISING_AKTIF, TOKO_TUTUP_CODE, bacaStatusPelanggan, keteranganPelanggan, labelAlasanTagih, type StatusPelanggan } from "@/lib/form-kontrol/constants";
 import { tagihanTokoTutup, type BagianBayar, type CaraBayar, type Nota, type NotaDibayar, type Tagihan } from "@/lib/form-kontrol/nota";
@@ -53,7 +53,8 @@ import { alamatRingkas, punyaTitik, teksRealisasi, urlPeta } from "@/lib/form-ko
 import { LABEL_STATUS_TITIK, RADIUS_M, statusTitik, type StatusTitik } from "@/lib/form-kontrol/radius";
 import { GagalKirim, PESAN_SINYAL, ambilJson, ditolakBukanRute, kirimFk, sebabGagal } from "../../lapangan";
 import { adalahFotoLuring, idFotoLuring, kunciKunjungan, terapkanAntrean, type ItemLuring } from "@/lib/form-kontrol/luring";
-import { antreLuring, buangAntreanKunjungan, daftarLuring, useAntreanLuring, useSrcFoto } from "../../luring";
+import { bolehBuangAntrean } from "@/lib/form-kontrol/susulan";
+import { antreLuring, buangAntreanKunjungan, daftarLuring, kirimSusulan, useAntreanLuring, useSrcFoto } from "../../luring";
 import { KOSONG, waktuWita } from "@/lib/tampil";
 import { alasanIzinFk, hariIniWita, rentangWita } from "../../shared";
 import FotoBukti from "./FotoBukti";
@@ -313,6 +314,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const kunci = kunciKunjungan({ salesCode, custCode, principle, date });
     const antrean = useAntreanLuring(kunci);
     const gagalLuring = antrean.find((x) => x.gagal);
+    const [antreanAksi, setAntreanAksi] = useState<"spv" | "buang" | "hapus" | null>(null);
     const srcCheckin = useSrcFoto(checkinPhoto);
     // Dua tipe sales (owner 13 + 14 Nov 2026): input order di AccAPI atau di sistem principal; keduanya lewat halaman order kunjungan.
     const principalSales = data.sumberOrder === "principal";
@@ -921,13 +923,25 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                 {gagalLuring ? (
                     <MessageStrip tone="neg" title="Kiriman tanpa sinyal ditolak server.">
                         {gagalLuring.gagal?.pesan} Langkah sesudahnya untuk toko ini ikut tertahan.{" "}
-                        <Button variant="tertiary" onClick={() => void buangAntreanKunjungan(kunci).then(() => window.location.reload())}>Buang antrean kunjungan ini</Button>
+                        {gagalLuring.gagal?.kode?.startsWith("SUSULAN_") ? <Button variant="tertiary" onClick={() => setAntreanAksi("hapus")}>Hapus dari ponsel</Button>
+                            : <Button onClick={() => setAntreanAksi("spv")}>Kirim ke SPV</Button>}
+                        {bolehBuangAntrean(antrean, date, hariIniWita()) && <Button variant="tertiary" onClick={() => setAntreanAksi("buang")}>Buang dan ulangi</Button>}
                     </MessageStrip>
                 ) : antrean.length > 0 && (
                     <MessageStrip tone="warn" title={`${antrean.length} langkah tersimpan di ponsel, menunggu sinyal.`}>
-                        Terkirim otomatis saat ada sinyal. Pastikan terkirim sebelum 24.00 WITA hari ini: kiriman lewat hari ditolak server.
+                        Terkirim otomatis saat ada sinyal. Lewat 24.00 WITA, kunjungan ini dikirim ke SPV untuk diperiksa dulu.
                     </MessageStrip>
                 )}
+                <ConfirmDialog open={antreanAksi !== null} onClose={() => setAntreanAksi(null)} tone={antreanAksi === "spv" ? "primary" : "negative"}
+                    title={antreanAksi === "spv" ? "Kirim kunjungan ini ke SPV?" : antreanAksi === "hapus" ? "Hapus kunjungan ini dari ponsel?" : "Buang isian dan ulangi kunjungan?"}
+                    description={antreanAksi === "spv" ? "Semua langkah dan foto yang tersimpan di ponsel dikirim apa adanya. Kunjungan tercatat sesudah SPV mengesahkannya."
+                        : antreanAksi === "hapus" ? "Server tidak menerima kunjungan ini. Catat dulu di formulir F02 (dan F17 bila ada uang), serahkan ke SPV, baru hapus."
+                        : `${antrean.length} langkah yang belum terkirim dihapus dari ponsel. Anda mengisinya lagi dari awal.`}
+                    confirmLabel={antreanAksi === "spv" ? "Kirim ke SPV" : antreanAksi === "hapus" ? "Hapus dari ponsel" : "Buang dan ulangi"}
+                    onConfirm={async () => {
+                        await (antreanAksi === "spv" ? kirimSusulan(kunci) : buangAntreanKunjungan(kunci));
+                        window.location.reload();
+                    }} />
                 {ajuanIt.length > 0 && (
                     <MessageStrip tone="info" title="Diajukan ke IT.">
                         Lokasi {ajuanIt.join(" dan ")} Anda di luar radius titik toko. Kunjungan tetap tersimpan dan menunggu persetujuan IT.

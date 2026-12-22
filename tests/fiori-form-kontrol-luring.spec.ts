@@ -2,7 +2,7 @@
  * Tujuan: Mode luring kunjungan Form Kontrol (owner 12 Des 2026: kunjungan saja, terkirim otomatis saat ada sinyal, hari yang sama) —
  *   (1) check-in + tagih per nota (nota dari data sinkron) + check-out tanpa sinyal = antre di ponsel, langkah maju; sinyal kembali = terkirim
  *   BERURUTAN, foto diunggah dulu (jam perangkat ikut) dan penanda "luring:" diganti url; (2) layar dibuka ulang tanpa sinyal tetap di langkah
- *   yang sudah diisi; kiriman ditolak server tampil + Buang antrean; (3) radius titik toko diperiksa di ponsel saat tanpa sinyal.
+ *   yang sudah diisi; kiriman ditolak server tampil + Buang dan ulangi / Kirim ke SPV; server bilang harinya lewat = otomatis jadi kunjungan susulan; (3) radius titik toko diperiksa di ponsel saat tanpa sinyal.
  * Caller: Playwright lokal (LOCAL_AUTH_BYPASS=true): `PLAYWRIGHT_BASE_URL=http://localhost:3011 npx playwright test tests/fiori-form-kontrol-luring.spec.ts`.
  * Dependensi: /api/form-kontrol/* + /api/upload/form-kontrol di-mock; "tanpa sinyal" = permintaan tulis + nota langsung dibatalkan
  *   (internetdisconnected). Service worker tidak aktif di dev (GET dilayani mock = salinan cache).
@@ -25,7 +25,7 @@ const NOTA = {
     ringkas: { jumlah: 1, nilai: 2_000_000, tertagih: 500_000, sisa: 1_500_000, umurMaks: 45, lewatTempo: 1 }, bayar: [],
 };
 
-type Server = { sinyal: boolean; tolakCheckin?: boolean; titik?: unknown; terkirim: { jalur: string; body: unknown }[]; nUnggah: number };
+type Server = { sinyal: boolean; tolakCheckin?: string; titik?: unknown; terkirim: { jalur: string; body: unknown }[]; nUnggah: number };
 
 async function mockFk(page: Page, sv: Server) {
     await page.route("**/api/uploads/form-kontrol/**", (r) => r.fulfill({ status: 200, contentType: "image/png", body: PNG }));
@@ -42,7 +42,7 @@ async function mockFk(page: Page, sv: Server) {
         if (req.method() !== "GET") {
             if (!sv.sinyal) return route.abort("internetdisconnected");
             if (p === "checkin" && sv.tolakCheckin) {
-                return route.fulfill(json({ kode: "TANGGAL_BUKAN_HARI_INI", error: "Salesman hanya boleh mengisi kunjungan hari ini." }, 409));
+                return route.fulfill(json({ kode: sv.tolakCheckin, error: "Toko ini tidak ada di rute hari ini." }, 409));
             }
             sv.terkirim.push({ jalur: p, body: req.postDataJSON() });
             return route.fulfill(json({ success: true, id: "a1", diajukanKeIt: false, wajah: null }));
@@ -126,7 +126,7 @@ test("Tanpa sinyal: check-in, tagih per nota + foto, check-out antre di ponsel; 
     expect(JSON.stringify(sv.terkirim)).not.toContain("luring:");
 });
 
-test("Dibuka ulang tanpa sinyal = langkah dari antrean; ditolak server = tampil + Buang antrean kembali ke Check-in", async ({ page }) => {
+test("Dibuka ulang tanpa sinyal = langkah dari antrean; ditolak server = Buang dan ulangi kembali ke Check-in", async ({ page }) => {
     const sv: Server = { sinyal: false, terkirim: [], nUnggah: 0 };
     await mockFk(page, sv);
     await page.goto(URL_KUNJUNGAN, NAV);
@@ -138,14 +138,47 @@ test("Dibuka ulang tanpa sinyal = langkah dari antrean; ditolak server = tampil 
     await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
     await expect(main.getByText("2 langkah tersimpan di ponsel, menunggu sinyal.")).toBeVisible();
 
-    sv.tolakCheckin = true;
+    sv.tolakCheckin = "BUKAN_RUTE_HARI_INI";
     await sinyalKembali(page, sv);
     await expect(main.getByText("Kiriman tanpa sinyal ditolak server.")).toBeVisible(NAV);
-    await expect(main.getByText(/Salesman hanya boleh mengisi kunjungan hari ini\. Langkah sesudahnya/)).toBeVisible();
+    await expect(main.getByText(/Toko ini tidak ada di rute hari ini\. Langkah sesudahnya/)).toBeVisible();
     await page.screenshot({ path: "test-results/luring/ditolak.png", fullPage: true });
-    await main.getByRole("button", { name: "Buang antrean kunjungan ini" }).click();
+    await main.getByRole("button", { name: "Buang dan ulangi" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Buang dan ulangi" }).click();
     await expect(main.getByText("Langkah 1 dari 5 · Check-in")).toBeVisible(NAV);
     await expect(main.getByText(/tersimpan di ponsel|ditolak server/)).toHaveCount(0);
+});
+
+test("Ditolak server lalu Kirim ke SPV: semua langkah sekali kirim, foto terunggah, ponsel kosong", async ({ page }) => {
+    const sv: Server = { sinyal: false, terkirim: [], nUnggah: 0, tolakCheckin: "BUKAN_RUTE_HARI_INI" };
+    await mockFk(page, sv);
+    await page.goto(URL_KUNJUNGAN, NAV);
+    const main = page.locator("main");
+    await foto(page, "Ambil selfie check-in", "Selfie check-in");
+    await lanjutTanpaStok(main);
+    await sinyalKembali(page, sv);
+    await main.getByRole("button", { name: "Kirim ke SPV" }).click(NAV);
+    await page.getByRole("dialog").getByRole("button", { name: "Kirim ke SPV" }).click();
+    await expect(main.getByText(/tersimpan di ponsel|ditolak server/)).toHaveCount(0, NAV);
+    const s = sv.terkirim.filter((x) => x.jalur === "susulan");
+    expect(s).toHaveLength(1);
+    const b = s[0].body as { date: string; custCode: string; langkah: { jalur: string; tolak?: string }[] };
+    expect(b).toMatchObject({ date: HARI_INI, custCode: "C-01", salesCode: "S-01", principle: "CABANG A" });
+    expect(b.langkah.map((l) => l.jalur)).toEqual(["checkin", "stok"]);
+    expect(b.langkah[0].tolak).toContain("tidak ada di rute");
+    expect(JSON.stringify(b)).not.toContain("luring:");
+});
+
+test("Server menyatakan harinya sudah lewat: kunjungan dikirim sendiri sebagai susulan, tanpa tindakan Sales", async ({ page }) => {
+    const sv: Server = { sinyal: false, terkirim: [], nUnggah: 0, tolakCheckin: "TANGGAL_BUKAN_HARI_INI" };
+    await mockFk(page, sv);
+    await page.goto(URL_KUNJUNGAN, NAV);
+    const main = page.locator("main");
+    await foto(page, "Ambil selfie check-in", "Selfie check-in");
+    await lanjutTanpaStok(main);
+    await sinyalKembali(page, sv);
+    await expect(main.getByText(/langkah tersimpan di ponsel|ditolak server/)).toHaveCount(0, NAV);
+    await expect.poll(() => sv.terkirim.filter((x) => x.jalur === "susulan").length, NAV).toBe(1);
 });
 
 test("Tanpa sinyal + di luar radius titik toko: diperiksa di ponsel, alasan untuk IT ikut antrean", async ({ page }) => {
