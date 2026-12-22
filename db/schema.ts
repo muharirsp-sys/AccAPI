@@ -1955,6 +1955,9 @@ export const aoControlDaily = pgTable("ao_control_daily", {
     kondisiToko: text("kondisi_toko"),
     kondisiCatatan: text("kondisi_catatan"),
     tujuan: text("tujuan"),
+    // Petugas yang check-in (db/migrations/0057): akun pengganti atau SPV tercatat apa adanya; NULL = baris lama.
+    petugasId: text("petugas_id"),
+    petugasNama: text("petugas_nama"),
     wajahStatus: text("wajah_status"),
     wajahSkor: doublePrecision("wajah_skor"),
     autoMatched: boolean("auto_matched").notNull().default(false),

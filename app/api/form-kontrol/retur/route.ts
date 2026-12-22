@@ -26,7 +26,7 @@ export async function GET(req: Request) {
         const p = new URL(req.url).searchParams, k = kunci((x) => p.get(x)), scope = await resolveScope(gate.session);
         if (!sah(k)) return tolak(400, "INPUT_TIDAK_VALID", "salesCode, custCode, principle, dan date wajib.");
         if (!await divisiSalesSah(scope, k.salesCode, k.principle)) return tolak(403, "FORBIDDEN", "Forbidden");
-        return NextResponse.json({ rows: await daftarRetur(scope.allowedSalesCodes, k) });
+        return NextResponse.json({ rows: await daftarRetur([k.salesCode], k) });
     } catch (e) {
         console.error("[retur-kunjungan] gagal membaca", e instanceof Error ? e.message : e);
         return tolak(500, "RETUR_GAGAL_DIBACA", "Daftar retur gagal dibaca.");
@@ -45,7 +45,7 @@ export async function POST(req: Request) {
             const pejabat = scope.allowedSalesCodes === null && gate.perms.has("form_kontrol.manage");
             if (!pejabat && !(putusan === "dibatalkan" && scope.salesCode)) return tolak(403, "FORBIDDEN", "Putusan retur hanya oleh Admin.");
             const hasil = await putuskanRetur({ id: teks(body.id), putusan, jumlah: typeof body.jumlah === "number" ? body.jumlah : null, catatan: teks(body.catatan).slice(0, 300) || null, oleh,
-                salesCode: pejabat ? null : scope.salesCode! });
+                salesCode: pejabat ? null : [scope.salesCode!, ...(scope.menggantikan ?? []).map((g) => g.salesCode)] });
             if ("galat" in hasil) return jawabGalat(hasil.galat);
             await writeKontrolAudit("retur", hasil.id, putusan, oleh, gate.session.user.name, body);
             return NextResponse.json({ success: true, id: hasil.id });

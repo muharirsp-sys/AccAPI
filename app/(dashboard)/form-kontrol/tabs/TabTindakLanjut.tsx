@@ -9,14 +9,15 @@
 import { useCallback, useState } from "react";
 import { Button, EmptyState, ErrorState, MessageStrip, Section, Skeleton, StatusBadge } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, type Load } from "@/components/fiori/interactive";
-import { BUTIR_OUTLET, labelKondisi, labelKondisiRetur, type CekOutlet } from "@/lib/form-kontrol/saran-stok";
+import { BUTIR_OUTLET, labelKondisi, labelKondisiRetur, type AlasanDicek, type CekOutlet } from "@/lib/form-kontrol/saran-stok";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { ambilJson, kirimFk, sebabGagal } from "../lapangan";
 import { STATUS_RETUR, type BarisRetur } from "../retur-ui";
+import { PenggantiSementara } from "./PenggantiSementara";
 
 type Toko = { salesCode: string; salesName: string; custCode: string; custName: string; principle: string; kondisi: string; kali: number; terakhir: string; catatan: string | null };
 type Outlet = { salesCode: string; salesName: string; custCode: string; custName: string; principle: string; tanggal: string; isi: CekOutlet[] };
-type Data = { retur: BarisRetur[]; toko: Toko[]; outlet: Outlet[]; bolehPutus: boolean };
+type Data = { retur: BarisRetur[]; toko: Toko[]; outlet: Outlet[]; alasan?: AlasanDicek[]; bolehPutus: boolean };
 
 export default function TabTindakLanjut() {
     const [load, ulang] = useLoad(useCallback(async (): Promise<Load<Data>> => {
@@ -31,6 +32,7 @@ export default function TabTindakLanjut() {
     return (
         <>
             <Section id="retur" title="Permintaan retur" subtitle={menunggu > 0 ? `${menunggu} menunggu putusan Admin` : "Tidak ada yang menunggu"}>
+                <div className="fi-sect-in">
                 <MessageStrip tone="info">Persetujuan di sini belum membuat SRB dan belum mengubah Accurate. Barang tetap di toko sampai pengambilan diotorisasi.</MessageStrip>
                 {d.retur.length === 0 ? <EmptyState title="Belum ada permintaan retur" /> : (
                     <ul aria-label="Permintaan retur" className="grid gap-0" style={{ listStyle: "none", margin: 0, padding: 0 }}>{d.retur.map((r) => (
@@ -47,8 +49,10 @@ export default function TabTindakLanjut() {
                                 {r.status === "diajukan" && d.bolehPutus && <Button onClick={() => setPutus({ r, jumlah: String(r.jumlah), catatan: "" })} aria-label={`Putuskan retur ${r.namaBarang} ${r.custName}`}>Putuskan</Button>}</div>
                         </li>))}</ul>
                 )}
+                </div>
             </Section>
             <Section id="toko-ditinjau" title="Toko perlu ditinjau" subtitle="Laporan Sales 60 hari terakhir. Pelanggan tidak dinonaktifkan otomatis.">
+                <div className="fi-sect-in">
                 {d.toko.length === 0 ? <EmptyState title="Tidak ada toko yang perlu ditinjau" /> : (
                     <ul aria-label="Toko perlu ditinjau" style={{ listStyle: "none", margin: 0, padding: 0 }}>{d.toko.map((t) => (
                         <li key={`${t.salesCode}|${t.custCode}|${t.principle}`} className="flex flex-wrap items-center justify-between gap-2" style={{ borderTop: "1px solid var(--line)", padding: "12px 0" }}>
@@ -56,8 +60,10 @@ export default function TabTindakLanjut() {
                             <StatusBadge tone="warn">{labelKondisi(t.kondisi)}{t.kali > 1 ? `, ${t.kali} kali` : ""}</StatusBadge>
                         </li>))}</ul>
                 )}
+                </div>
             </Section>
             <Section id="outlet-tindakan" title="Outlet NKA perlu tindakan" subtitle="Hasil cek outlet 60 hari terakhir.">
+                <div className="fi-sect-in">
                 {d.outlet.length === 0 ? <EmptyState title="Tidak ada outlet yang perlu tindakan" /> : (
                     <ul aria-label="Outlet perlu tindakan" style={{ listStyle: "none", margin: 0, padding: 0 }}>{d.outlet.map((o) => (
                         <li key={`${o.salesCode}|${o.custCode}|${o.principle}|${o.tanggal}`} style={{ borderTop: "1px solid var(--line)", padding: "12px 0" }}>
@@ -65,6 +71,14 @@ export default function TabTindakLanjut() {
                             {o.isi.filter((x) => x.hasil === "perlu_tindakan").map((x) => <p key={x.butir} className="fi-small" style={{ margin: "4px 0 0" }}>{BUTIR_OUTLET.find((b) => b.kode === x.butir)?.label}: {x.catatan}{x.fotoUrl && <> <a href={x.fotoUrl} target="_blank" rel="noopener noreferrer">Lihat foto</a></>}</p>)}
                         </li>))}</ul>
                 )}
+                </div>
+            </Section>
+            <Section id="alasan-dicek" title="Alasan perlu dicek" subtitle="Pola 30 hari terakhir untuk ditanyakan ke Sales, bukan pelanggaran.">
+                <div className="fi-sect-in">
+                {(d.alasan ?? []).length === 0 ? <EmptyState title="Tidak ada alasan yang perlu dicek" /> : (
+                    <ul aria-label="Alasan perlu dicek" style={{ listStyle: "none", margin: 0, padding: 0 }}>{d.alasan!.map((a) => (
+                        <li key={`${a.salesCode}|${a.jenis}`} style={{ borderTop: "1px solid var(--line)", padding: "12px 0" }}><b>{a.jenis}</b><span className="fi-codes">{a.salesName}</span><span className="fi-small">{a.kalimat}</span></li>))}</ul>)}
+                </div>
             </Section>
             <ConfirmDialog open={putus !== null} onClose={() => setPutus(null)} title={`Putuskan retur ${putus?.r.namaBarang ?? ""}`} description={`${putus?.r.custName ?? ""} mengajukan ${putus?.r.jumlah ?? 0} ${putus?.r.satuan ?? ""}. Isi 0 untuk menolak.`}
                 confirmLabel={n === 0 ? "Tolak retur" : "Setujui retur"} confirmDisabled={salah}
@@ -78,6 +92,7 @@ export default function TabTindakLanjut() {
                     <FormField label="Catatan" required={n === 0}>{(a) => <input {...a} className="fi-input" maxLength={300} value={putus.catatan} onChange={(e) => setPutus({ ...putus, catatan: e.target.value })} />}</FormField>
                 </div>}
             </ConfirmDialog>
+            <PenggantiSementara />
         </>
     );
 }

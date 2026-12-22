@@ -15,6 +15,7 @@ import { db } from "@/lib/db";
 import { itemSuper, jksMaster, kunjunganLuarRute, salesProfile, tawaranItemSuper } from "@/db/schema";
 import { kodeJksUntuk } from "./constants";
 import { RIWAYAT_HARI, channelToko, hitungItemSuper, kunciDaftar, pilihSaran, type Channel, type OmzetKelompok, type SaranItemSuper } from "./item-super";
+import { segarkanPeluang } from "./peluang-db";
 import { BULAN_ITEM_SUPER, buangLama, hitungHari, jendelaBulan, kelengkapan, tanggalBasi } from "./omzet-barang";
 import { todayWita } from "@/lib/insentif-payment-date";
 
@@ -115,6 +116,8 @@ export function mulaiJadwalItemSuper() {
         if (jam < 1 || jam > 4 || hari === sudah) return;
         sudah = hari;
         void statusHitung(hari).then((s) => hitungUlangItemSuper("jadwal", hari, s.periodeDaftar !== s.periode || Number(hari.slice(8)) <= 5))
+            // Peluang memakai omzet dan daftar item super yang baru saja dihitung.
+            .then(() => segarkanPeluang(hari))
             .catch((e) => console.error("[item-super] jadwal gagal", e));
     }, 10 * 60_000);
     g.__jadwalItemSuper.unref?.();

@@ -13,7 +13,7 @@ import { aoControlDaily, cekOutletKunjungan, item, jksMaster, returKunjungan, sa
 import type { GalatOrder } from "@/lib/order-cabang";
 import { galatBukanRute, pelangganCabang, type HasilTulisKunjungan, type KunciKunjungan } from "./db";
 import { kandidatFaktur } from "./stok-db";
-import { KONDISI_TOKO, tambahHari, type CekOutlet, type IsianRetur } from "./saran-stok";
+import { KONDISI_TOKO, susunAlasan, tambahHari, type AlasanDicek, type BarisAlasan, type BarisTawaran, type CekOutlet, type IsianRetur } from "./saran-stok";
 import { UPLOAD_DIR } from "./uploads";
 
 const tolak = (status: number, kode: string, error: string): { galat: GalatOrder } => ({ galat: { status, kode, error } });
@@ -47,11 +47,12 @@ export async function ajukanRetur(k: KunciKunjungan & { isi: IsianRetur; oleh: s
 
 export type PutusanRetur = { id: string; putusan: "disetujui" | "sebagian" | "ditolak" | "dibatalkan"; jumlah: number | null; catatan: string | null };
 /** Hanya dari `diajukan`. `salesCode` = pembatalan oleh Sales pemilik; null = pejabat (cakupan sudah diperiksa pemanggil). */
-export async function putuskanRetur(p: PutusanRetur & { oleh: string; salesCode: string | null }): Promise<HasilTulisKunjungan> {
+export async function putuskanRetur(p: PutusanRetur & { oleh: string; salesCode: string[] | null }): Promise<HasilTulisKunjungan> {
     return db.transaction(async (tx) => {
         const [r] = await tx.select().from(returKunjungan).where(eq(returKunjungan.id, p.id)).for("update");
-        if (!r || (p.salesCode !== null && r.salesCode !== p.salesCode)) return tolak(404, "RETUR_TIDAK_ADA", "Permintaan retur tidak ditemukan.");
+        if (!r || (p.salesCode !== null && !p.salesCode.includes(r.salesCode))) return tolak(404, "RETUR_TIDAK_ADA", "Permintaan retur tidak ditemukan.");
         if (r.status !== "diajukan") return tolak(409, "RETUR_SUDAH_DIPUTUS", "Permintaan retur ini sudah diputus. Muat ulang daftar.");
+        if (p.putusan !== "dibatalkan" && r.dibuatOleh === p.oleh) return tolak(409, "PEMUTUS_SAMA", "Pengaju tidak boleh memutus permintaannya sendiri. Minta Admin lain.");
         const setuju = p.putusan === "disetujui" ? r.jumlah : p.putusan === "sebagian" ? p.jumlah : p.putusan === "ditolak" ? 0 : null;
         if (p.putusan === "sebagian" && !(setuju !== null && Number.isInteger(setuju) && setuju > 0 && setuju < r.jumlah)) return tolak(400, "JUMLAH_TIDAK_VALID", `Jumlah disetujui harus 1 sampai ${r.jumlah - 1}.`);
         if (p.putusan === "ditolak" && (p.catatan ?? "").trim().length < 5) return tolak(400, "ALASAN_KOSONG", "Tulis alasan penolakan (minimal 5 huruf).");
@@ -90,6 +91,23 @@ export async function tindakLanjutToko(kode: string[] | null, hariIni: string): 
             .where(and(dalamCakupan(c.salesCode, kode), gte(c.tanggal, dari), sql`${c.isi} @> '[{"hasil":"perlu_tindakan"}]'::jsonb`)).orderBy(desc(c.tanggal)).limit(200),
     ]);
     return { toko: susunTinjauan(ao), outlet: cek };
+}
+
+/** Alasan tidak order dan penawaran 30 hari terakhir untuk "Alasan perlu dicek" (Q1125). */
+export async function alasanPerluDicek(kode: string[] | null, hariIni: string): Promise<AlasanDicek[]> {
+    if (kode?.length === 0) return [];
+    const dari = tambahHari(hariIni, -30), saring = kode === null ? sql`true` : sql`x.sales_code = ANY(${sql.param(kode)}::text[])`;
+    const nama = sql`coalesce((SELECT s.sales_name FROM sales_profile s WHERE s.sales_code = x.sales_code LIMIT 1), x.sales_code) AS "salesName"`;
+    const [a, t] = await Promise.all([
+        db.execute(sql`SELECT x.sales_code AS "salesCode", ${nama}, coalesce((SELECT j.cust_name FROM jks_master j WHERE j.cust_code = x.cust_code LIMIT 1), x.cust_code) AS "custName", x.date AS tanggal, x.no_order_reason_code AS kode,
+                coalesce(s.diisi, 0)::int AS diisi, coalesce(s.kosong, 0)::int AS kosong
+            FROM ao_control_daily x LEFT JOIN LATERAL (SELECT count(*) AS diisi, count(*) FILTER (WHERE k.stok = 0) AS kosong FROM stok_toko_kunjungan k
+                WHERE k.sales_code = x.sales_code AND k.cust_code = x.cust_code AND k.principle = x.principle AND k.tanggal = x.date) s ON true
+            WHERE ${saring} AND x.date BETWEEN ${dari} AND ${hariIni} AND x.status = 'not_order' AND x.tujuan IS NULL AND x.no_order_reason_code IS NOT NULL ORDER BY x.sales_code, x.date DESC`),
+        db.execute(sql`SELECT x.sales_code AS "salesCode", ${nama}, (count(*) FILTER (WHERE x.ditawarkan))::int AS ditawarkan, (count(*) FILTER (WHERE x.dipesan))::int AS dipesan FROM tawaran_item_super x
+            WHERE ${saring} AND x.tanggal BETWEEN ${dari} AND ${hariIni} GROUP BY x.sales_code`),
+    ]);
+    return susunAlasan(a.rows as BarisAlasan[], t.rows as BarisTawaran[]);
 }
 
 type BarisKondisi = { salesCode: string; salesName: string; custCode: string; custName: string; principle: string; tanggal: string; kondisi: string | null; catatan: string | null };

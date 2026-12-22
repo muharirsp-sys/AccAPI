@@ -177,6 +177,27 @@ export function periksaAlasan(kode: string, d: BahanAlasan): string | null {
     return null;
 }
 
+export type BarisAlasan = { salesCode: string; salesName: string; custName: string; tanggal: string; kode: string; diisi: number; kosong: number };
+export type BarisTawaran = { salesCode: string; salesName: string; ditawarkan: number; dipesan: number };
+export type AlasanDicek = { salesCode: string; salesName: string; jenis: string; kalimat: string };
+/** Pola 30 hari yang perlu dicek bersama Sales (Q1125). Tanda untuk ditanyakan, bukan pelanggaran dan tanpa sanksi. */
+export function susunAlasan(baris: readonly BarisAlasan[], tawaran: readonly BarisTawaran[]): AlasanDicek[] {
+    const per = new Map<string, BarisAlasan[]>(), hasil: AlasanDicek[] = [];
+    for (const b of baris) { const a = per.get(b.salesCode); if (a) a.push(b); else per.set(b.salesCode, [b]); }
+    for (const b of per.values()) {
+        const { salesCode, salesName } = b[0], tambah = (jenis: string, kalimat: string) => hasil.push({ salesCode, salesName, jenis, kalimat });
+        const cukup = b.filter((x) => x.kode === "R01" && x.diisi >= 3 && x.kosong / x.diisi >= 0.3);
+        if (cukup.length) tambah("Stok cukup, tetapi barang kosong", `${cukup.length} kunjungan, misalnya ${cukup[0].custName} (${cukup[0].kosong} dari ${cukup[0].diisi} barang kosong).`);
+        const tutup = new Map<string, number>(); for (const x of b) if (x.kode === "R15") tutup.set(x.tanggal, (tutup.get(x.tanggal) ?? 0) + 1);
+        const [hari, n] = [...tutup].sort((a, z) => z[1] - a[1])[0] ?? ["", 0];
+        if (n >= 3) tambah("Banyak toko tutup di satu hari", `${n} toko pada ${hari.split("-").reverse().join("/")}. Cocokkan dengan foto dan jam kunjungan.`);
+        const lain = b.filter((x) => x.kode === "R14").length;
+        if (lain >= 5 && lain / b.length >= 0.3) tambah("Alasan Lainnya terlalu sering", `${lain} dari ${b.length} kunjungan tanpa order. Bantu pilih alasan yang lebih tepat.`);
+    }
+    for (const t of tawaran) if (t.ditawarkan >= 10 && t.dipesan === 0) hasil.push({ salesCode: t.salesCode, salesName: t.salesName, jenis: "Item Super selalu ditolak", kalimat: `${t.ditawarkan} penawaran belum menghasilkan pesanan. Cek cara menawarkan, harga, dan stok toko.` });
+    return hasil;
+}
+
 /** Cek outlet NKA (Q1154): order NKA lewat kantor pusat, jadi outlet dinilai dari pemeriksaannya. */
 export const BUTIR_OUTLET = [
     { kode: "ketersediaan", label: "Ketersediaan barang", foto: false },

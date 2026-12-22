@@ -36,6 +36,7 @@ import Link from "next/link";
 import { isKodeNoo, LABEL_STATUS_NOO, type StatusNoo } from "@/lib/form-kontrol/noo-aturan";
 import { TambahNoo } from "./NooFormulir";
 import { CalendarDays, FileText, MapPin, Printer, RefreshCw, Send, Share2, Star } from "lucide-react";
+import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { Button, EmptyState, ErrorState, ListItem, MessageStrip, Section, Skeleton, StatusBadge, VariantNote, type Tone } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
@@ -190,10 +191,12 @@ export default function TabAo({ scope }: { scope: Scope }) {
     // Principal = JKS aktif cakupan (my-scope, FK-MSM butir 1): satu = langsung terpilih tanpa pilihan; lebih dari satu = dipilih.
     // FK-MSM2: salesman TANPA JKS = principal cabang Accurate-nya (hanya untuk kunjungan luar rute).
     const principalCabang = salesman && !scope.principles?.length ? scope.principalCabang ?? null : null;
-    const daftarPrincipal = scope.principles?.length ? scope.principles : principalCabang ? [principalCabang] : [];
-    const tanpaJks = penjelasanTanpaJks(scope);
-    const [principle, setPrinciple] = useState(() => principalAwal(scope) || principalCabang || "");
     const [salesCode, setSalesCode] = useState(scope.salesCode ?? "");
+    // Pengganti sementara (22 Des 2026): Sales memilih rute sendiri atau rute yang sedang digantikan; pemilik toko dan nota tetap Sales asal.
+    const gantikan = salesman ? scope.menggantikan?.find((g) => g.salesCode === salesCode) : undefined;
+    const daftarPrincipal = gantikan ? gantikan.principles : scope.principles?.length ? scope.principles : principalCabang ? [principalCabang] : [];
+    const tanpaJks = gantikan ? null : penjelasanTanpaJks(scope);
+    const [principle, setPrinciple] = useState(() => principalAwal(scope) || principalCabang || "");
     const [saring, setSaring] = useState<Saring>("semua");
     const [dialog, setDialog] = useState(false);
     const [sukses, setSukses] = useState("");
@@ -202,7 +205,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
     const [batalTakPasti, setBatalTakPasti] = useState(false);
     const tanpaIzin = useIzinFk("submit");
     // Hanya salesman pemilik rute yang mengirim status (perilaku lama untuk peran salesman); SPV/SM/admin baca-saja.
-    const bukanPemilik = salesman && salesCode === scope.salesCode ? undefined
+    const bukanPemilik = salesman && (salesCode === scope.salesCode || gantikan) ? undefined
         : "Hanya salesman pemilik rute yang mengirim status rute; tampilan ini baca-saja.";
 
     const [draf, setDraf] = useState<DrafBintang>(bacaDrafBintang);
@@ -240,7 +243,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
     // Mode luring (owner 12 Des 2026): antrean kunjungan di ponsel + rute hari ini disiapkan untuk dibuka tanpa sinyal (hanya salesman pemilik).
     const antreanLuring = useAntreanLuring();
     const kunciToko = (custCode: string) => kunciKunjungan({ salesCode, custCode, principle, date: tanggal });
-    const siapRute = salesman && salesCode === scope.salesCode && tanggal === hariIniWita() && load.status === "siap" ? load.data : undefined;
+    const siapRute = salesman && (salesCode === scope.salesCode || gantikan) && tanggal === hariIniWita() && load.status === "siap" ? load.data : undefined;
     useEffect(() => {
         if (!siapRute?.length) return;
         siapkanLuring(["/api/form-kontrol/reasons", ...siapRute.flatMap((r) => {
@@ -346,7 +349,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
     const hariLabel = tanggalPanjang(tanggal);
     const judulHari = tanggal === hariIniWita() ? "hari ini" : hariLabel;
     const minggu = mingguSiklus(tanggal).toUpperCase();
-    const judulRute = `Rute ${salesman && scope.salesName ? scope.salesName : salesCode} · ${principle} · ${hariLabel} (minggu ${minggu})`;
+    const judulRute = `Rute ${gantikan?.salesName ?? (salesman && scope.salesName ? scope.salesName : salesCode)} · ${principle} · ${hariLabel} (minggu ${minggu})`;
     async function bagikan() {
         const teks = teksRute(judulRute, rows.slice().sort(urutJks), namaBulan(tanggal));
         setInfoBagi("");
@@ -542,12 +545,26 @@ export default function TabAo({ scope }: { scope: Scope }) {
                 </p>
                 {salesCode && (
                     <p className="fi-small fi-muted" style={{ margin: 0 }}>
-                        {principle && <b style={{ color: "var(--ink)" }}>{principle}</b>}{principle ? " · " : ""}<span className="fi-mono">{salesCode}</span>{scope.salesName && salesman ? ` ${scope.salesName}` : ""}
+                        {principle && <b style={{ color: "var(--ink)" }}>{principle}</b>}{principle ? " · " : ""}<span className="fi-mono">{salesCode}</span>{scope.salesName && salesman ? ` ${gantikan?.salesName ?? scope.salesName}` : ""}
                     </p>
                 )}
             </div>
 
+            {gantikan && <MessageStrip tone="info" title={`Menggantikan ${gantikan.salesName}`}>sampai {tanggalPendek(gantikan.sampai)}. Kunjungan tercatat atas nama Anda; toko dan nota tetap milik {gantikan.salesName}.</MessageStrip>}
             <div className="fi-formgrid">
+                {salesman && Boolean(scope.menggantikan?.length) && (
+                    <FormField label="Rute">
+                        {(a) => (
+                            <select {...a} className="fi-input" value={salesCode} onChange={(e) => {
+                                const kode = e.target.value, p = scope.menggantikan?.find((g) => g.salesCode === kode)?.principles;
+                                setSalesCode(kode); setPrinciple(p ? p[0] ?? "" : principalAwal(scope) || principalCabang || ""); setSukses("");
+                            }}>
+                                <option value={scope.salesCode}>Rute saya</option>
+                                {scope.menggantikan?.map((g) => <option key={g.salesCode} value={g.salesCode}>{g.salesName}</option>)}
+                            </select>
+                        )}
+                    </FormField>
+                )}
                 {daftarPrincipal.length > 1 && (
                     <FormField label="Principal">
                         {(a) => (

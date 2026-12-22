@@ -1166,6 +1166,8 @@ export function computeGpsFlag(lat: number | null, lng: number | null, accuracy:
 
 export async function saveCheckin(data: KunciKunjungan & {
     photoUrl: string; createdBy?: string;
+    /** Akun yang check-in (0057): Sales pemilik, pengganti sementara, atau SPV/Admin. */
+    petugas?: { id: string; nama: string };
     lat?: number | null; lng?: number | null; accuracy?: number | null;
     /** Di luar radius titik toko (owner 14 Nov 2026): pengajuan ke IT ditulis di transaksi yang sama. */
     ajuan?: AjuanLokasi;
@@ -1195,8 +1197,10 @@ export async function saveCheckin(data: KunciKunjungan & {
             noOrderReasonCode: null, noOrderNote: null,
             checkoutAt: null, checkoutPhotoUrl: null,
             autoMatched: false, source: "manual",
+            petugasId: data.petugas?.id ?? null, petugasNama: data.petugas?.nama ?? null,
             createdBy: data.createdBy ?? null, createdAt: now, updatedAt: now,
         }).onConflictDoUpdate({ target: KUNCI_AO, set: {
+            petugasId: data.petugas?.id ?? null, petugasNama: data.petugas?.nama ?? null,
             checkinAt, checkinTerkirimAt, checkinPhotoUrl: data.photoUrl,
             checkinLat: lat, checkinLng: lng, checkinAccuracy: accuracy, gpsFlag,
             isVisited: true, updatedAt: now,

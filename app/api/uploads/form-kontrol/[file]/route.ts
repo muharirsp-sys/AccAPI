@@ -49,7 +49,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ file: st
     if (!/^[\w-]+\.jpg$/.test(file)) return new NextResponse("Not found", { status: 404 });
     const berkas = path.join(UPLOAD_DIR, file);
 
-    const { allowedSalesCodes } = await resolveScope(auth.session);
+    const { allowedSalesCodes: milik, menggantikan } = await resolveScope(auth.session);
+    const allowedSalesCodes = milik && [...milik, ...(menggantikan ?? []).map((g) => g.salesCode)];
     if (!await boleh(`/api/uploads/form-kontrol/${file}`, berkas, allowedSalesCodes)) return new NextResponse("Forbidden", { status: 403 });
 
     try {

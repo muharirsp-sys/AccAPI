@@ -58,6 +58,7 @@ import { KOSONG, waktuWita } from "@/lib/tampil";
 import { alasanIzinFk, hariIniWita, rentangWita } from "../../shared";
 import FotoBukti from "./FotoBukti";
 import { KONDISI_TOKO, STOK_LEWAT, bahanAlasan, labelKondisi, periksaAlasan, periksaCekOutlet, saranAlasan, type CekOutlet } from "@/lib/form-kontrol/saran-stok";
+import { SuperAi } from "../../SuperAi";
 import { IsianStok, PanelSaran, ambilDataStok, angkaStok, isianAwal, kurangStok, type DataStok, type Isian } from "./StokSaran";
 import { CekOutletIsian } from "./CekOutlet";
 import { ReturKunjungan } from "./ReturKunjungan";
@@ -92,6 +93,8 @@ interface AoInfo {
     kondisiToko?: string | null;
     kondisiCatatan?: string | null;
     tujuan?: string | null;
+    /** Akun yang check-in (0057). */
+    petugasNama?: string | null;
     cekOutletIsi?: CekOutlet[];
     /** Hasil tagih nota belum lunas (0044); null = toko tanpa nota / belum dicatat. */
     tagihStatus?: "tertagih" | "tidak_tertagih" | null;
@@ -160,6 +163,8 @@ type Data = { store: StoreInfo | null; ao: AoInfo | null; merch: MerchInfo | nul
     cekOutlet: CekOutlet[] | null;
     /** Owner 12 Des 2026: akun berizin check-in/out di luar lokasi toko (GET visit `lokasiBebas`; server lama = false). */
     lokasiBebas: boolean;
+    /** Akun ini pengganti sementara rute Sales ini (22 Des 2026): tagihan tidak dicatat. */
+    pengganti: boolean;
     /** P0.2: identitas toko vs pelanggan Accurate divisi ini; null = cocok tak diketahui / NOO / server lama (strip tidak tampil). */
     statusPelanggan: StatusPelanggan | null };
 
@@ -189,7 +194,7 @@ export default function Kunjungan(props: Props) {
             isKodeNoo(custCode) ? null : ambilDataStok(p), daftarLuring(kunciKunjungan({ salesCode, custCode, principle, date })).catch(() => [] as ItemLuring[])]);
         const tanpaSinyal = `${PESAN_SINYAL} Ini bukan toko kosong; coba lagi saat ada sinyal.`;
         // 404 = toko tidak ada di JKS salesman/principal ini → Kosong, bukan Galat.
-        if (v.status === 404) return { status: "siap", data: { store: null, ao: null, merch: null, reasons: [], bukanRute: null, sumberOrder: "accapi", itemSuper: null, saranGalat: null, titik: null, realisasi: null, limit: null, stok: null, nka: false, cekOutlet: null, lokasiBebas: false, statusPelanggan: null } };
+        if (v.status === 404) return { status: "siap", data: { store: null, ao: null, merch: null, reasons: [], bukanRute: null, sumberOrder: "accapi", itemSuper: null, saranGalat: null, titik: null, realisasi: null, limit: null, stok: null, nka: false, cekOutlet: null, lokasiBebas: false, pengganti: false, statusPelanggan: null } };
         if (v.status === 400) return { status: "galat", error: "Kode salesman atau principal tidak terbawa. Buka kunjungan dari Rute hari ini." };
         if (v.status < 200 || v.status >= 300 || !v.data) return { status: "galat", error: v.status === 0 ? tanpaSinyal : sebabGagal(v.status) };
         if (r.status < 200 || r.status >= 300 || !r.data) return { status: "galat", error: `Daftar alasan tidak order gagal dimuat. ${r.status === 0 ? tanpaSinyal : sebabGagal(r.status)}` };
@@ -208,7 +213,7 @@ export default function Kunjungan(props: Props) {
                     ? v.data.realisasi as { total: number; faktur: number } : null,
                 limit: bacaLimit(v.data.limit),
                 stok, nka: v.data.nka === true, cekOutlet: Array.isArray(v.data.cekOutlet) ? v.data.cekOutlet as CekOutlet[] : null,
-                lokasiBebas: v.data.lokasiBebas === true,
+                lokasiBebas: v.data.lokasiBebas === true, pengganti: v.data.pengganti === true,
                 statusPelanggan: bacaStatusPelanggan(v.data.statusPelanggan),
             },
         };
@@ -365,7 +370,8 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const daftarNota: Nota[] = [...belumLunas, ...(ao?.tagihNota ?? []).filter((x) => !belumLunas.some((n) => n.id === Number(x.fakturId)))
         .map((x) => ({ id: Number(x.fakturId), nomor: x.nomor, tanggal: "", jatuhTempo: null, nilai: Number(x.nominal), tertagih: Number(x.nominal), sisa: 0,
             umur: 0, lewatTempo: null }))];
-    const tanyaTagih = !noo && (notaAda || nota.status === "galat" || Boolean(ao?.tagihStatus));
+    // Pengganti sementara tidak mencatat tagihan (server menolak NOTA_BELUM_DIALIHKAN): nota dipegang Sales asal.
+    const tanyaTagih = !noo && !data.pengganti && (notaAda || nota.status === "galat" || Boolean(ao?.tagihStatus));
     const tutupPilih = orderStatus === "not_order" && reasonCode === TOKO_TUTUP_CODE;
     const wajibTagih = notaAda && !tutupPilih;
     // Yang dikirim bersama status: toko tutup bernota = otomatis; isian lengkap = isian; selain itu tidak diubah (undefined).
@@ -592,12 +598,14 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
         const d = data.stok, siap = d?.siap === true && d.barang.length > 0;
         const kurang = (siap ? kurangStok(d, angka) : undefined) ?? tanpaIzin;
         const tanpaUbah = Boolean(ao?.stokDicatatPada) && !ubahStok;
+        const mintaSaran = { jenis: "saran", salesCode, custCode, principle, date };
         isi = (
             <div className="grid gap-4">
                 {ao?.stokLewat && <MessageStrip tone="info" title="Stok dilewati.">{STOK_LEWAT.find((x) => x.kode === ao.stokLewat)?.label}. Isi stok di bawah bila ternyata bisa dihitung.</MessageStrip>}
                 {siap ? <>
                     <IsianStok data={d} isian={isianStok} terkunci={saving || Boolean(tanpaIzin)} ubah={(kode, x) => { setUbahStok(true); setGalat(""); setIsianStok((p) => ({ ...p, [kode]: x })); }} />
                     <PanelSaran data={d} stok={angka} />
+                    {tanpaUbah && !ao?.stokLewat && <SuperAi label="Jelaskan saran dengan SuPer AI" minta={mintaSaran} />}
                 </> : (
                     <MessageStrip tone={d ? "info" : "warn"} title={d ? "Tidak ada stok yang wajib diisi." : "Daftar barang toko belum terbaca."}>
                         {d ? d.alasan ?? "Toko ini belum punya pembelian dalam 6 bulan terakhir." : "Kunjungan tetap bisa dilanjutkan tanpa stok, atau muat ulang layar saat ada sinyal."}
@@ -702,6 +710,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                     )}
                 </div>
                 {orderStatus === "cek_outlet" && <CekOutletIsian isi={cekIsi} salesName={store.salesName} custName={store.custName} ubah={(x) => { setCekUbah(true); setGalat(""); setCekIsi(x); }} />}
+                {data.pengganti && notaAda && <MessageStrip tone="info" title="Nota toko ini">tetap dipegang Sales asal. Penagihan baru bisa dicatat sesudah Incaso mencatat serah terima.</MessageStrip>}
                 {tanyaTagih && orderStatus && (tutupPilih
                     ? tutupBernota && <MessageStrip tone="info" title="Tagihan nota:">dicatat tidak tertagih karena toko tutup.</MessageStrip>
                     : <IsianTagihan t={isiTagih} wajib={wajibTagih} nota={daftarNota.length > 0 ? daftarNota : null} diForm={nota.status === "siap" ? nota.diForm : []}
@@ -816,7 +825,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                 <div className="fi-panel">
                     <h2 className="fi-title-3">Ringkasan kunjungan</h2>
                     <KeyValues items={[
-                        ["Check-in", checkinAt ? `${waktuWita(checkinAt)} WITA` : "Tercatat"],
+                        ["Check-in", `${checkinAt ? `${waktuWita(checkinAt)} WITA` : "Tercatat"}${data.pengganti && ao?.petugasNama ? ` oleh ${ao.petugasNama}` : ""}`],
                         ...(!noo && ao?.stokDicatatPada ? [["Stok", ao.stokLewat ? `Dilewati, ${STOK_LEWAT.find((x) => x.kode === ao.stokLewat)?.label.toLowerCase()}` : `${Object.values(angka).filter((n) => n !== null).length} barang dicatat`] as [string, ReactNode]] : []),
                         ["Status", ao?.tujuan === "cek_outlet" ? "CEK OUTLET" : ao?.status === "not_order" && ao.noOrderReasonCode ? `TIDAK ORDER · ${alasanLabel(ao.noOrderReasonCode)}` : statusTeks(ao?.status)],
                         ...(ao?.kondisiToko ? [["Kondisi toko", labelKondisi(ao.kondisiToko)] as [string, ReactNode]] : []),

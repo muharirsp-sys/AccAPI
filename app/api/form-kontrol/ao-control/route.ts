@@ -1,5 +1,5 @@
 import { ukurJks } from "@/lib/form-kontrol/pantau";
-import { divisiSalesSah } from "@/lib/form-kontrol/scope";
+import { divisiSalesSah, sedangMenggantikan } from "@/lib/form-kontrol/scope";
 // NOO (owner 13 Okt 2026, P7): status ORDER/aktif untuk kunjungan toko baru (kode NOO) ditolak 409 berkode — lib/form-kontrol/noo tolakOrderNoo.
 import { tolakOrderNoo } from "@/lib/form-kontrol/noo";
 import { NextResponse } from "next/server";
@@ -100,6 +100,11 @@ export async function POST(req: Request) {
         // Tagihan nota belum lunas (owner 16 Nov 2026): tidak dikirim = tidak diubah; null = dikosongkan; selain itu harus sah.
         const tagih = periksaTagihan(body.tagihan);
         if ("error" in tagih) return jawabGalat({ status: 400, kode: "TAGIHAN_TIDAK_VALID", error: tagih.error });
+
+        // Q1113–Q1114: pengalihan rute bukan pengalihan nota. Uang hanya dicatat pemegang nota; serah terima nota lewat Incaso.
+        if (tagih.tagihan && sedangMenggantikan(scope, salesCode)) {
+            return jawabGalat({ status: 409, kode: "NOTA_BELUM_DIALIHKAN", error: "Pengganti sementara tidak mencatat hasil tagih. Nota tetap dipegang Sales asal sampai Incaso mencatat serah terima." });
+        }
 
         const reasonCode = typeof noOrderReasonCode === "string" && noOrderReasonCode.trim() ? noOrderReasonCode.trim() : null;
         const existing = (await getAoForDate(salesCode, principle, date)).find((r) => r.custCode === custCode);

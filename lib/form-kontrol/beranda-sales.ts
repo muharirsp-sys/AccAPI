@@ -1,0 +1,63 @@
+/*
+ * Tujuan: Isi Beranda Sales (owner 22 Des 2026; Q1046, Q1109, Q1110): rute hari ini, tagihan, target bulan ini, toko berikutnya, dan persiapan rute hari kerja
+ *   berikutnya. Semua dari cache (jks_master, ao_control_daily, sales_invoice, omzet_barang_hari); tidak memanggil Accurate.
+ * Caller: app/api/form-kontrol/beranda/route.ts. Dependensi: ./db (getTodayRoute), ./nota-db (ringkasNotaRute), ./item-super-db, lib/kpi-sales-db, lib/kalender-kerja.
+ * Main Functions: muatBeranda. Side Effects: hanya SELECT (+ History Penjualan untuk satu toko berikutnya).
+ */
+import { getJksPrinciples, getTodayRoute } from "./db";
+import { ringkasNotaRute } from "./nota-db";
+import { muatSaranKunjungan } from "./item-super-db";
+import type { Digantikan } from "./pengganti-db";
+import { bacaKalender, kinerjaSales, polaToko, type BarisKinerja } from "@/lib/kpi-sales-db";
+import { hariKerjaBerikutnya } from "@/lib/kalender-kerja";
+import { tambahHari } from "./saran-stok";
+
+export type TokoRute = { salesCode: string; custCode: string; custName: string; principle: string; alamat: string | null; lat: number | null; lng: number | null;
+    /** null = nota tidak terbaca / toko tanpa pelanggan cabang. */
+    nota: number | null; sisa: number | null; lewatTempo: number | null;
+    terakhirBeli: string | null; rataBeli: number | null; repeat: boolean; turun: number | null };
+export type TokoHariIni = TokoRute & { selesai: boolean; itemSuper: number | null };
+export type BerandaSales = {
+    tanggal: string; salesCode: string; salesName: string; menggantikan: { salesName: string; sampai: string }[];
+    hariIni: { total: number; dikunjungi: number; order: number; tidakOrder: number; cekOutlet: number; nota: number; sisa: number; lewatTempo: number; notaTerbaca: boolean };
+    berikutnya: TokoHariIni[];
+    besok: { tanggal: string; toko: TokoRute[] };
+    target: Pick<BarisKinerja, "nyata" | "target" | "laju" | "status"> & { sampai: string; hari: { lewat: number; total: number } } | null;
+};
+
+async function rute(kode: string, principle: string, tanggal: string, hariIni: string) {
+    const baris = await getTodayRoute(kode, principle, tanggal);
+    if (baris.length === 0) return [];
+    const k = baris.map((b) => b.custCode), [nota, pola] = await Promise.all([ringkasNotaRute(k, principle, hariIni), polaToko(k, principle, hariIni).catch(() => () => null)]);
+    return baris.map((b) => {
+        const n = nota(b.custCode), p = pola(b.custCode);
+        return { b, toko: { salesCode: kode, custCode: b.custCode, custName: b.custName, principle, alamat: b.alamat, lat: b.lat, lng: b.lng, nota: n?.jumlah ?? null, sisa: n?.sisa ?? null, lewatTempo: n?.lewatTempo ?? null,
+            terakhirBeli: p?.terakhir ?? null, rataBeli: p?.kali ? p.rata : null, repeat: p?.repeat ?? false, turun: p?.turun ?? null } satisfies TokoRute };
+    });
+}
+
+export async function muatBeranda(sales: { salesCode: string; salesName: string; menggantikan: Digantikan[] }, hariIni: string): Promise<BerandaSales> {
+    const [sendiri, ubahan, kinerja] = await Promise.all([getJksPrinciples([sales.salesCode]), bacaKalender(hariIni, tambahHari(hariIni, 31)), kinerjaSales([sales.salesCode], hariIni).catch(() => null)]);
+    const sumber = [...sendiri.map((p) => [sales.salesCode, p] as const), ...sales.menggantikan.flatMap((g) => g.principles.map((p) => [g.salesCode, p] as const))];
+    const besok = hariKerjaBerikutnya(hariIni, ubahan, sendiri.length === 1 ? sendiri[0] : "");
+    // Pengganti yang masanya habis sebelum hari kerja berikutnya tidak menyiapkan rute itu.
+    const masihBesok = (kode: string) => kode === sales.salesCode || sales.menggantikan.some((g) => g.salesCode === kode && g.sampai >= besok);
+    const [kini, nanti] = await Promise.all([
+        Promise.all(sumber.map(([k, p]) => rute(k, p, hariIni, hariIni))).then((x) => x.flat()),
+        Promise.all(sumber.filter(([k]) => masihBesok(k)).map(([k, p]) => rute(k, p, besok, hariIni))).then((x) => x.flat()),
+    ]);
+    const dikunjungi = kini.filter((x) => x.b.checkinAt), sisa = kini.filter((x) => !x.b.checkoutAt && !["ordered", "active", "not_order"].includes(x.b.aoStatus ?? ""));
+    // Toko yang sudah check-in tetapi belum selesai didahulukan; urutan JKS dipakai bila ada. Jarak dihitung di ponsel.
+    const urut = sisa.sort((a, z) => Number(Boolean(z.b.checkinAt)) - Number(Boolean(a.b.checkinAt)) || (a.b.urutan ?? 9999) - (z.b.urutan ?? 9999));
+    const itemSuper = urut[0] ? await muatSaranKunjungan({ salesCode: urut[0].toko.salesCode, custCode: urut[0].toko.custCode, principle: urut[0].toko.principle, tanggal: hariIni }).then((s) => s.wajib.length).catch(() => null) : null;
+    const jumlah = (f: (t: TokoRute) => number | null) => kini.reduce((n, x) => n + (f(x.toko) ?? 0), 0), k = kinerja?.baris[0];
+    return {
+        tanggal: hariIni, salesCode: sales.salesCode, salesName: sales.salesName, menggantikan: sales.menggantikan.map((g) => ({ salesName: g.salesName, sampai: g.sampai })),
+        hariIni: { total: kini.length, dikunjungi: dikunjungi.length, order: kini.filter((x) => ["ordered", "active"].includes(x.b.aoStatus ?? "")).length,
+            tidakOrder: kini.filter((x) => x.b.aoStatus === "not_order" && !x.b.tujuan).length, cekOutlet: kini.filter((x) => x.b.tujuan === "cek_outlet").length,
+            nota: jumlah((t) => t.nota), sisa: jumlah((t) => t.sisa), lewatTempo: jumlah((t) => t.lewatTempo), notaTerbaca: kini.length === 0 || kini.some((x) => x.toko.nota !== null) },
+        berikutnya: urut.map((x, i) => ({ ...x.toko, selesai: false, itemSuper: i === 0 ? itemSuper : null })),
+        besok: { tanggal: besok, toko: nanti.map((x) => x.toko) },
+        target: k && kinerja ? { nyata: k.nyata, target: k.target, laju: k.laju, status: k.status, sampai: kinerja.sampai, hari: kinerja.hari } : null,
+    };
+}
