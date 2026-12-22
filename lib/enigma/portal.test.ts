@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { unggahEnigma, uraiDetail } from "./portal.ts";
+import { cekMasukEnigma, unggahEnigma, uraiDetail } from "./portal.ts";
 
 const DETAIL = `<div class="container"><div class="row"><div>Status</div><div>:</div><div>validation_error</div></div>
 <div class="row"><div>Keterangan</div><div>:</div><div>Validasi gagal, silahkan diperbaiki sesuai keterangan di bawah.</div></div>
@@ -66,6 +66,31 @@ test("password salah = galat jelas, tidak mengunggah", async () => {
     await assert.rejects(unggahEnigma({ id: "1000718", password: "salah" }, Buffer.from("x"), "t.xlsx", { dasar: p.dasar, selaMs: 10, tungguMs: 500 }), /login ditolak/);
     assert.equal(p.diterima.berkas, undefined);
     p.tutup();
+});
+
+test("halaman login 404 (alamat komputer ditolak portal) = bukan masalah password, tidak mengirim password", async () => {
+    let post = 0;
+    const srv = http.createServer((req, res) => { if (req.method === "POST") post++; res.writeHead(404); res.end("The specified URL cannot be found."); });
+    await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
+    try {
+        await assert.rejects(unggahEnigma({ id: "1000718", password: "rahasia" }, Buffer.from("x"), "t.xlsx", { dasar: `http://127.0.0.1:${(srv.address() as AddressInfo).port}` }),
+            /tidak bisa dibuka dari komputer ini \(HTTP 404\), bukan masalah ID\/password/);
+        assert.equal(post, 0);
+    } finally {
+        srv.closeAllConnections();
+        await new Promise((ok) => srv.close(ok));
+    }
+});
+
+test("cekMasukEnigma = login + riwayat, tanpa mengunggah", async () => {
+    const p = await portalTiruan("success");
+    try {
+        assert.deepEqual((await cekMasukEnigma({ id: "1000718", password: "rahasia" }, p.dasar)).map((r) => [r.id, r.status]), [[266593, "success"]]);
+        await assert.rejects(cekMasukEnigma({ id: "1000718", password: "salah" }, p.dasar), /login ditolak/);
+        assert.equal(p.diterima.berkas, undefined);
+    } finally {
+        p.tutup();
+    }
 });
 
 test("portal tumbang (503 / tak tersambung) = galat gangguan, bukan login ditolak", async () => {

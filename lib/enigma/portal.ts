@@ -1,8 +1,11 @@
 /*
  * Tujuan: Klien portal Enigma (https://enigma.enesis.com, "Sistem Pelaporan Sales Distributor") — login ID distributor + password
  *   (tanpa captcha), unggah xlsx, tunggu status di Riwayat Upload, baca Detail log bila validation_error.
- * Caller: lib/enigma/jalankan.ts; uji lib/enigma/portal.test.ts (server tiruan lokal).
- * Dependensi: fetch/FormData bawaan Node. Main Functions: unggahEnigma, uraiRiwayat, uraiDetail, isianTersembunyi.
+ * Caller: scripts/robot-enigma/enigma.mjs (laptop owner, disalin sebagai portal.mts); lib/enigma/jalankan.ts; uji
+ *   lib/enigma/portal.test.ts (server tiruan lokal).
+ * Dependensi: fetch/FormData bawaan Node, tanpa impor lain: robot menjalankannya langsung dengan Node (type stripping), jadi hanya
+ *   sintaks TypeScript yang bisa dihapus (tanpa enum/namespace). Main Functions: unggahEnigma, cekMasukEnigma, uraiRiwayat, uraiDetail,
+ *   isianTersembunyi.
  * Side Effects: HTTP ke portal Enigma (login, POST berkas = laporan masuk ke Enesis).
  * Bentuk portal (dibaca 26 Okt 2026): POST /login {subdist_id, password}; form unggah POST / multipart `excel_file` + hidden
  *   `__ncforminfo` (disisipkan firewall NetScaler di HTML); baris riwayat `/upload_detail/<id>` + status; Detail "Status : …",
@@ -70,16 +73,31 @@ function sesi(dasar: string) {
     };
 }
 
-/** Login → unggah → tunggu status final (default ≤15 menit) → baca Detail. Galat = belum pasti terunggah, dilaporkan ke admin. */
-export async function unggahEnigma(akun: { id: string; password: string }, berkas: Buffer, namaBerkas: string,
-    opsi: { dasar?: string; tungguMs?: number; selaMs?: number; diterima?: () => Promise<void> } = {}): Promise<HasilUnggah> {
-    const { dasar = "https://enigma.enesis.com", tungguMs = 15 * 60_000, selaMs = 15_000 } = opsi;
-    const minta = sesi(dasar);
+const DASAR = "https://enigma.enesis.com";
+
+/** Login lalu buka beranda (form unggah + Riwayat Upload). */
+async function masuk(minta: ReturnType<typeof sesi>, akun: { id: string; password: string }) {
     const halamanLogin = await minta("/login");
+    // 18 Des 2026: portal menjawab 404 untuk VPS (Singapura) tetapi 200 dari laptop di Indonesia. Tanpa form login, sandi belum diuji.
+    if (!/name=["']subdist_id["']/.test(halamanLogin.html)) throw new Error(`Enigma: halaman login tidak bisa dibuka dari komputer ini (HTTP ${halamanLogin.res.status}), bukan masalah ID/password`);
     await minta("/login", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ ...isianTersembunyi(halamanLogin.html), subdist_id: akun.id, password: akun.password }).toString() });
     const beranda = await minta("/");
-    if (!/name=["']excel_file["']/.test(beranda.html)) throw new Error("Enigma: login ditolak atau halaman unggah tidak ditemukan (cek ID/password di data/enigma/config.json)");
+    if (!/name=["']excel_file["']/.test(beranda.html)) throw new Error("Enigma: login ditolak atau halaman unggah tidak ditemukan (cek ID/password Enigma)");
+    return beranda;
+}
+
+/** Uji login tanpa mengunggah → Riwayat Upload yang tampil di beranda. */
+export async function cekMasukEnigma(akun: { id: string; password: string }, dasar = DASAR) {
+    return uraiRiwayat((await masuk(sesi(dasar), akun)).html);
+}
+
+/** Login → unggah → tunggu status final (default ≤15 menit) → baca Detail. Galat = belum pasti terunggah, dilaporkan ke admin. */
+export async function unggahEnigma(akun: { id: string; password: string }, berkas: Buffer, namaBerkas: string,
+    opsi: { dasar?: string; tungguMs?: number; selaMs?: number; diterima?: () => Promise<void> } = {}): Promise<HasilUnggah> {
+    const { dasar = DASAR, tungguMs = 15 * 60_000, selaMs = 15_000 } = opsi;
+    const minta = sesi(dasar);
+    const beranda = await masuk(minta, akun);
     const sebelum = Math.max(0, ...uraiRiwayat(beranda.html).map((r) => r.id));
 
     const form = new FormData();

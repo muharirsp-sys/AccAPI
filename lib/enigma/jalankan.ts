@@ -2,10 +2,13 @@
  * Tujuan: Satu putaran laporan Enigma (Enesis / PT Marketama Indah) — faktur INV + retur cabang MIX FOOD bulan berjalan s.d. tanggal
  *   dari Accurate (barang berpemasok Marketama), susun template_enigma.xlsx, unggah ke portal Enigma, laporkan hasilnya ke admin
  *   (validation_error beserta Detail log). Pengganti workbook manual "Format Report Enigma Enesis.xlsx" + unggah tangan.
- * Caller: app/api/cron/enigma-harian (20.30 WITA, cron VPS), app/api/laporan-harian/enigma (pratinjau/unggah manual).
- * Dependensi: lib/accurate-baca (jatah laju bersama ABCPI), lib/enigma/{laporan,portal}, resolveSyncCredentials, lib/email, xlsx.
+ *   Sejak 18 Des 2026 portal menolak alamat VPS (404), jadi unggahnya oleh robot laptop owner (scripts/robot-enigma/enigma.mjs); jalur
+ *   unggah dari server tetap ada bila Enesis membuka aksesnya lagi.
+ * Caller: app/api/laporan-harian/enigma (pratinjau, robot laptop, unggah server), app/api/cron/enigma-pantau, app/api/cron/enigma-harian.
+ * Dependensi: lib/accurate-baca (jatah laju bersama ABCPI), lib/enigma/{laporan,portal}, lib/unitama/laporan (aturan penjaga robot),
+ *   resolveSyncCredentials, lib/email, xlsx.
  *   Konfigurasi di volume: data/enigma/config.json { "subdistId", "password", "adminEmail" }.
- * Main Functions: jalankanEnigma, riwayatEnigma.
+ * Main Functions: jalankanEnigma, catatRobotEnigma, pantauRobotEnigma, riwayatEnigma.
  * Side Effects: HTTP baca Accurate + baca cache sales_invoice; unggah ke enigma.enesis.com; tulis data/enigma/*; kirim email admin.
  */
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -15,6 +18,7 @@ import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { daftar, hariIniWita, keAccurate, rincian } from "@/lib/accurate-baca";
 import { sendEmail } from "@/lib/email";
 import { akhirBulan } from "@/lib/abcpi/laporan";
+import { cekPutaranRobot, kemarinDari } from "@/lib/unitama/laporan";
 import { barisEnigma, KOLOM_ENIGMA, type BarisEnigma } from "./laporan";
 import { unggahEnigma } from "./portal";
 
@@ -69,8 +73,10 @@ function xlsx(baris: BarisEnigma[]) {
 }
 
 type Status = { unggah?: { waktu: string; id: number; status: string }; ditahan?: string };
+const STATUS_ROBOT = ["terkirim", "validation_error", "ditahan", "dilewati", "gagal", "uji"] as const;
+type StatusEnigma = (typeof STATUS_ROBOT)[number] | "pratinjau" | "tidak-jalan";
 export type HasilEnigma = {
-    tanggal: string; sumber: "cron" | "manual"; status: "terkirim" | "validation_error" | "ditahan" | "dilewati" | "gagal" | "pratinjau";
+    tanggal: string; sumber: string; status: StatusEnigma; // sumber: cron | manual | laptop | laptop-manual | laptop-uji | server-penjaga
     baris?: { sales: number; faktur: number; retur: number }; portal?: string; log?: string[]; galat: string[]; peringatan: string[];
 };
 
@@ -152,7 +158,7 @@ export async function jalankanEnigma({ tanggal, kirim, sumber }: { tanggal: stri
 async function catat(hasil: HasilEnigma, adminEmail: string) {
     await appendFile(path.join(DIR, "log.jsonl"), `${JSON.stringify({ waktu: new Date().toISOString(), ...hasil, log: hasil.log?.slice(0, 200) })}\n`).catch(() => undefined);
     const admin = adminEmail || await konfigurasi().then((c) => c.adminEmail, () => "");
-    if (!admin || hasil.status === "ditahan") return;
+    if (!admin || (hasil.status === "ditahan" && hasil.sumber === "cron")) return; // closing dari cron sudah diemail beserta berkasnya
     // Ringkas log Enigma per jenis pesan: "QTY_CRT tidak sesuai … pada baris | 56" ×173 → satu baris + daftar nomor baris.
     const kelompok = new Map<string, string[]>();
     for (const l of hasil.log ?? []) { const [pesan, no = ""] = l.split("|").map((s) => s.trim()); kelompok.set(pesan, [...(kelompok.get(pesan) ?? []), no]); }
@@ -166,13 +172,50 @@ async function catat(hasil: HasilEnigma, adminEmail: string) {
             // Berkas sudah diterima → arahkan cek Riwayat Upload (penanda "diproses" menghentikan ulangan cron malam itu). Janji ulang
             // cron hanya untuk putaran cron; putaran manual (tanggal lampau / sesudah 22.30) tidak diulang siapa pun.
             hasil.status === "gagal" && (hasil.portal ? "Portal sudah menerima berkas: cek statusnya di Riwayat Upload enigma.enesis.com sebelum unggah ulang."
-                : hasil.sumber === "cron" ? `Cron mengulang pukul 21.30 dan 22.30 WITA, atau unggah manual dari ${WEB}.` : `Unggah ulang manual dari ${WEB}.`),
+                : hasil.sumber === "cron" ? `Cron mengulang pukul 21.30 dan 22.30 WITA, atau unggah manual dari ${WEB}.`
+                    : hasil.sumber === "laptop" ? "Robot mengulang pukul 21.30, 22.30, lalu 08.15 dan 10.30 besok paginya. Bila tetap gagal, jalankan \"Kirim Enigma manual\" di laptop owner."
+                        : "Unggah ulang lewat \"Kirim Enigma manual\" di laptop owner."),
+            hasil.status === "ditahan" && `Closing akhir bulan tidak diunggah otomatis. Periksa pratinjau di ${WEB} (bagian "Laporan Enigma"), lalu jalankan "Kirim Enigma manual" di laptop owner.`,
+            hasil.status === "tidak-jalan" && "Laptop owner mungkin mati/tidur atau robot berhenti sebelum melapor. Nyalakan laptop (robot jalan sendiri begitu laptop menyala) atau jalankan \"Kirim Enigma manual\".",
         ].filter(Boolean).join("\n") }).catch(() => undefined);
 }
 
-/** 20 putaran terakhir untuk riwayat di layar. */
-export async function riwayatEnigma() {
+/** Hasil satu putaran robot laptop (scripts/robot-enigma) → jejak + email admin; uji dan ulangan tanpa kabar baru tidak diemail. */
+export async function catatRobotEnigma(masuk: Partial<HasilEnigma>) {
+    const daftarTeks = (v: unknown, n: number) => (Array.isArray(v) ? v.map((x) => String(x).slice(0, 500)).slice(0, n) : []);
+    const angka = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+    const hasil: HasilEnigma = {
+        // Sumber selalu berawalan "laptop": "cron"/"server-penjaga" hanya ditulis server sendiri.
+        tanggal: String(masuk.tanggal ?? ""), sumber: /^laptop(-manual|-uji)?$/.test(String(masuk.sumber)) ? String(masuk.sumber) : "laptop",
+        status: STATUS_ROBOT.find((s) => s === masuk.status) ?? "gagal",
+        baris: masuk.baris ? { sales: angka(masuk.baris.sales), faktur: angka(masuk.baris.faktur), retur: angka(masuk.baris.retur) } : undefined,
+        portal: masuk.portal ? String(masuk.portal).slice(0, 500) : undefined, log: masuk.log ? daftarTeks(masuk.log, 2000) : undefined,
+        galat: daftarTeks(masuk.galat, 20), peringatan: daftarTeks(masuk.peringatan, 20),
+    };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(hasil.tanggal)) throw new Error("tanggal wajib YYYY-MM-DD");
+    await mkdir(DIR, { recursive: true });
+    if (hasil.status === "dilewati" || hasil.status === "uji") {
+        await appendFile(path.join(DIR, "log.jsonl"), `${JSON.stringify({ waktu: new Date().toISOString(), ...hasil })}\n`);
+        return hasil;
+    }
+    await catat(hasil, "");
+    return hasil;
+}
+
+/** Penjaga harian (cron VPS 12.30 WITA): robot laptop wajib sudah menuntaskan laporan kemarin; bila tidak, admin diemail sekali. */
+export async function pantauRobotEnigma() {
+    const tanggal = kemarinDari(hariIniWita());
+    // validation_error = portal sudah memberi hasil final dan admin sudah diemail; tidak diperingatkan lagi.
+    const riwayat = (await riwayatEnigma(200)).map((r) => (r.status === "validation_error" ? { ...r, status: "terkirim" } : r));
+    const cek = cekPutaranRobot(riwayat, tanggal);
+    if (cek.ok) return { tanggal, ok: true };
+    await catat({ tanggal, sumber: "server-penjaga", status: "tidak-jalan", galat: [cek.pesan], peringatan: [] }, "");
+    return { tanggal, ok: false, pesan: cek.pesan };
+}
+
+/** n putaran terakhir (bawaan 20, untuk riwayat di layar), terbaru dulu. */
+export async function riwayatEnigma(n = 20) {
     const teks = await readFile(path.join(DIR, "log.jsonl"), "utf8").catch(() => "");
-    return teks.trim().split("\n").filter(Boolean).slice(-20).reverse()
+    return teks.trim().split("\n").filter(Boolean).slice(-n).reverse()
         .map((l) => urai<(HasilEnigma & { waktu: string }) | null>(l, null)).filter((r) => r !== null);
 }

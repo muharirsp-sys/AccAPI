@@ -1,11 +1,11 @@
 /*
- * Tujuan: Bagian laporan principal otomatis di Laporan Harian (ABCPI: SIAPI + email 20.00 WITA, closing ditahan; Enigma: unggah portal
- *   Enesis 20.30 WITA, closing ditahan; Unitama: diunggah robot laptop owner, tanpa tombol kirim) — kirim/unggah manual per tanggal,
+ * Tujuan: Bagian laporan principal otomatis di Laporan Harian (ABCPI: SIAPI + email 20.00 WITA, closing ditahan; Enigma dan
+ *   Unitama: diunggah robot laptop owner, tanpa tombol kirim) — kirim/unggah manual per tanggal,
  *   unduh pratinjau, riwayat putaran sebagai bukti.
  * Caller: app/(dashboard)/laporan-harian/LaporanHarian.tsx (hanya bila punya laporan_harian.send).
  * Dependensi: GET/POST /api/laporan-harian/{abcpi,enigma,unitama}, components/fiori/{core,interactive}.
  * Main Functions: KirimPrincipal.
- * Side Effects: POST mengirim laporan ke principal (SIAPI/email ABCPI atau portal Enigma).
+ * Side Effects: POST mengirim laporan ke principal (SIAPI/email ABCPI).
  */
 "use client";
 
@@ -34,7 +34,7 @@ const kolom: Column<Hasil>[] = [
     { key: "ket", header: "Keterangan", secondary: true, cell: ringkas },
 ];
 
-// tombol kosong = tidak ada kirim dari web (Unitama: sertifikat lapdis hanya ada di laptop owner).
+// tombol kosong = tidak ada kirim dari web (Unitama: sertifikat lapdis hanya ada di laptop owner; Enigma: portal menolak alamat server).
 type Props = { kode: "abcpi" | "enigma" | "unitama"; judul: string; subjudul: string; keterangan: string; tombol?: string; konfirmasi?: string; fakta?: Array<[string, string]> };
 
 export default function KirimPrincipal({ kode, judul, subjudul, keterangan, tombol, konfirmasi, fakta = [] }: Props) {

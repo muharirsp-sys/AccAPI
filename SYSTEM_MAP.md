@@ -1976,8 +1976,16 @@ UI /laporan-harian bagian "Laporan ABCPI" (KirimPrincipal.tsx kode "abcpi" + Aku
 
 Laporan Enigma / Enesis — PT Marketama Indah (portal enigma.enesis.com, 26 Okt 2026; pengganti workbook "Format Report Enigma Enesis.xlsx"):
 ```
-cron VPS 20.30/21.30/22.30 WITA -> GET /api/cron/enigma-harian (CRON_SECRET; ?tanggal= opsional) — akhir bulan DITAHAN (berkas ke email admin, unggah manual; owner 31 Okt 2026)
-UI /laporan-harian bagian "Laporan Enigma" (KirimPrincipal.tsx kode "enigma") -> GET/POST /api/laporan-harian/enigma
+Sejak 18 Des 2026 portal menjawab 404 untuk VPS (Singapura), normal dari laptop owner -> unggah dipindah ke robot laptop (22 Des 2026):
+Penjadwal Tugas Windows laptop owner "AccAPI\Enigma" 20.30/21.30/22.30 WITA + 08.15/10.30 untuk laporan semalam yang gagal
+  -> scripts/robot-enigma/enigma.mjs --kirim (dipasang di %USERPROFILE%\accapi-robot\enigma; portal.mts = salinan lib/enigma/portal.ts;
+     config.json {enigma{id,password}}; server + tokenRobot dari ../lapdis/config.json). Putaran sebelum 20.00 = laporan kemarin;
+     closing akhir bulan DITAHAN (kirim manual: --kirim --paksa --tanggal YYYY-MM-DD); yang sudah diterima portal dilewati.
+  -> GET /api/laporan-harian/enigma?tanggal= (Bearer tokenRobot data/unitama/config.json) -> Excel + X-Enigma-Baris/Galat/Peringatan
+  -> portal (langkah lib/enigma/portal.ts di bawah) -> POST /api/laporan-harian/enigma (Bearer) hasil -> data/enigma/log.jsonl + email admin
+cron VPS 12.30 WITA -> GET /api/cron/enigma-pantau -> pantauRobotEnigma: kemarin belum tuntas -> catat "tidak-jalan" + email admin (sekali)
+Cadangan (tidak dijadwalkan selama portal menolak VPS): GET /api/cron/enigma-harian (CRON_SECRET; ?tanggal= opsional) mengunggah dari server
+UI /laporan-harian bagian "Laporan Enigma" (KirimPrincipal.tsx kode "enigma", tanpa tombol kirim) -> GET ?pratinjau= / riwayat
   -> lib/enigma/jalankan.ts: Accurate cabang MIX FOOD (150) 1..tanggal; faktur INV + retur tanpa RSJ via detail.do per 200
      (cache sales_invoice TIDAK dipakai: list.do menaikkan last_update tanpa mengganti rincian); jatah laju bersama ABCPI (≤4 req/dtk)
   -> lib/enigma/laporan.ts: baris barang preferedVendorId 14150 (PT Marketama Indah), 33 kolom template_enigma.xlsx;
