@@ -332,6 +332,23 @@ test("butir 6: kode JKS tanpa akhiran -> pelanggan CABANG salesman; kode yang ha
     assert.equal((await minta("u-spva", ["C-100001"])).status, 403);
 });
 
+test("pengganti sementara: pelanggan order dicari di divisi rute yang digantikan hanya selama masa; hasil tagih Sales asal tidak bisa dikosongkan", { skip: pgSkip }, async () => {
+    const hari = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+    sesi = (await pool.query(`SELECT id, name, role FROM "user" WHERE id = 'u-slc'`)).rows[0]; // Sales C = CABANG B, menggantikan Sales A = CABANG A
+    const minta = async (sales: string) => jawab(await m.rute.GET(new m.NextRequest(`http://app.test/api/customers/rute?kode=C-100001&salesCode=${sales}`)));
+    const ao = async () => jawab(await sebagai("u-slc", () => m.ao.POST(req("/api/form-kontrol/ao-control", "POST",
+        { salesCode: "M-SLA", custCode: "C-100001", principle: "PRINCIPLE A", date: hari, status: "ordered", tagihan: null }))));
+    assert.deepEqual([(await minta("M-SLA")).status, (await ao()).status], [403, 403]);
+    await pool.query(`INSERT INTO pengganti_kunjungan (id, sales_code, petugas_id, petugas_kode, petugas_nama, dari, sampai, alasan, dibuat_oleh) VALUES ('pg1', 'M-SLA', 'u-slc', 'M-SLC', 'SALES C', $1, $1, 'sakit', 'spv')`, [hari]);
+    const r = await minta("M-SLA");
+    assert.equal((r.body.rute as { pelanggan: { customerNo: string } }[])[0].pelanggan.customerNo, "C-100001-CBA");
+    assert.equal((await minta("M-SLB")).status, 403);
+    const t = await ao();
+    assert.deepEqual([t.status, t.body.kode], [409, "NOTA_BELUM_DIALIHKAN"]);
+    await pool.query(`UPDATE pengganti_kunjungan SET dicabut_pada = now() WHERE id = 'pg1'`);
+    assert.deepEqual([(await minta("M-SLA")).status, (await ao()).status], [403, 403]);
+});
+
 // =========================================================================== putaran 2: briefing / Kontrol SM dari sesi (KC2 + SEDANG)
 
 test("KC2: briefing & daftar SPV milik SM dicocokkan trim + tak peka huruf, tanpa baris ganda", { skip: pgSkip }, async () => {

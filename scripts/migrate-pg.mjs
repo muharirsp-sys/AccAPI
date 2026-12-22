@@ -1624,8 +1624,7 @@ export const migrations = [
         IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE CASE WHEN conrelid = 'item_super'::regclass AND conname = 'item_super_channel'
             THEN pg_get_constraintdef(oid) LIKE '%OFFICE%' END) THEN
           ALTER TABLE item_super DROP CONSTRAINT IF EXISTS item_super_channel;
-          UPDATE item_super SET channel = 'OFFICE' WHERE channel = 'NKA';
-          ALTER TABLE item_super ADD CONSTRAINT item_super_channel CHECK (channel IN ('GT', 'MT', 'OFFICE'));
+          ALTER TABLE item_super ADD CONSTRAINT item_super_channel CHECK (channel IN ('GT', 'MT', 'NKA', 'OFFICE'));
         END IF;
         IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'accapi_app') THEN
           REVOKE TRUNCATE ON omzet_barang_hari, omzet_hari_status FROM accapi_app;

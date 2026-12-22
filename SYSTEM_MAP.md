@@ -1482,12 +1482,12 @@ toko_koordinat + status text NOT NULL DEFAULT 'fix' [CHECK toko_koordinat_status
 pengajuan_lokasi [(sales_code, cust_code, principle, tanggal, tahap checkin|checkout) unik; titik salesman + akurasi, titik toko + status_titik saat itu,
   jarak_m/radius_m, alasan (CHECK tidak kosong), status menunggu|disetujui|ditolak (CHECK), diputuskan_oleh/pada, catatan_putusan, titik_dipindah;
   ditulis bersama check-in/check-out di luar radius; accapi_app SELECT/INSERT/UPDATE TANPA DELETE (0042)]
-item_super [(principle, channel GT|MT|OFFICE [0055; dulu NKA], sales_code '' = semua, kode_barang) unik; kode_lain text[] = varian digabung; peringkat; hitungan bulanan mengganti
+item_super [(principle, channel GT|MT|OFFICE [0055; NKA = sisa daftar lama], sales_code '' = semua, kode_barang) unik; kode_lain text[] = varian digabung; peringkat; hitungan bulanan mengganti
   seluruh tabel (DELETE + INSERT satu transaksi); accapi_app SELECT/INSERT/DELETE, TANPA UPDATE]
 tawaran_item_super [(sales_code, cust_code, principle, tanggal, kode_barang) unik; ditawarkan NOT NULL, dipesan NULL bila tidak ditawarkan, alasan wajib bila
   tidak dipesan (CHECK); ditulis di transaksi merchandising; accapi_app SELECT/INSERT/UPDATE TANPA DELETE]
 
-# Sales lapangan (owner 22 Des 2026; db/migrations/0055_item_super_accurate.sql, 0056_kunjungan_stok_retur.sql, 0057_sales_lapangan.sql = tiga entri migrate-pg, EXPAND)
+# Sales lapangan (owner 22 Des 2026; db/migrations/0055_item_super_accurate.sql, 0056_kunjungan_stok_retur.sql, 0057_sales_lapangan.sql = tiga entri migrate-pg; hanya menambah, CHECK channel item_super dilonggarkan)
 omzet_barang_hari [(tanggal, cabang, salesman_id, customer_no, item_no) PK; dpp, qty, faktur] + omzet_hari_status [tanggal PK; faktur, tanpa_rincian, sidik = penanda basi]
 ao_control_daily + stok_dicatat_pada, stok_lewat, kondisi_toko, kondisi_catatan, tujuan (0056), petugas_id, petugas_nama (0057; NULL = pemilik rute)
 stok_toko_kunjungan + harga_satuan, saran (0056); cek_outlet_kunjungan, retur_kunjungan (0056)

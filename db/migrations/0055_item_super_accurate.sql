@@ -5,7 +5,8 @@
 --   omzet_barang_hari  : ringkasan faktur INV per tanggal × cabang (principal) × salesman × pelanggan × barang. TURUNAN dari sales_invoice:
 --                        satu tanggal selalu diganti utuh (lib/form-kontrol/omzet-barang.ts), jadi boleh DELETE.
 --   omzet_hari_status  : kapan satu tanggal dihitung + jumlah faktur saat itu + sidik isinya (jumlah, DPP, rincian, salesman): beda = hitung ulang.
---   item_super.channel : NKA -> OFFICE (akun salesman OFFICE_… + toko NKA).
+--   item_super.channel : OFFICE ditambahkan (akun salesman OFFICE_… + toko NKA). NKA tetap sah supaya image lama jalan selama deploy;
+--                        baris NKA lama hilang saat hitungan pertama mengganti seluruh daftar. Rollback sesudah itu: toko NKA tanpa saran.
 --
 -- Idempoten. Entri migrate-pg: "item super dari accurate". Wajib jalan SEBELUM image baru. SESUDAH 0054.
 -- =====================================================================
@@ -33,8 +34,7 @@ DO $is$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE CASE WHEN conrelid = 'item_super'::regclass AND conname = 'item_super_channel'
       THEN pg_get_constraintdef(oid) LIKE '%OFFICE%' END) THEN
     ALTER TABLE item_super DROP CONSTRAINT IF EXISTS item_super_channel;
-    UPDATE item_super SET channel = 'OFFICE' WHERE channel = 'NKA';
-    ALTER TABLE item_super ADD CONSTRAINT item_super_channel CHECK (channel IN ('GT', 'MT', 'OFFICE'));
+    ALTER TABLE item_super ADD CONSTRAINT item_super_channel CHECK (channel IN ('GT', 'MT', 'NKA', 'OFFICE'));
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'accapi_app') THEN
     REVOKE TRUNCATE ON omzet_barang_hari, omzet_hari_status FROM accapi_app;

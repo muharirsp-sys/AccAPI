@@ -50,12 +50,14 @@ async function bacaBahan(hariIni: string) {
 export async function segarkanPeluang(hariIni: string, paksa = false): Promise<{ baru: number; berhasil: number }> {
     const periode = hariIni.slice(0, 7);
     const h = await db.execute(sql`UPDATE peluang_jual p SET status = 'berhasil', diubah_oleh = 'faktur', diubah_pada = now() WHERE p.status IN ('diteruskan', 'ditawarkan')
-        AND EXISTS (SELECT 1 FROM omzet_barang_hari o WHERE o.customer_no = p.customer_no AND o.dpp > 0 AND o.tanggal >= (p.dibuat_pada AT TIME ZONE 'Asia/Makassar')::date)`);
+        AND EXISTS (SELECT 1 FROM omzet_barang_hari o WHERE o.customer_no = p.customer_no AND o.cabang = p.principle AND o.dpp > 0 AND o.tanggal >= (p.dibuat_pada AT TIME ZONE 'Asia/Makassar')::date)`);
     const [ada] = (await db.execute(sql`SELECT EXISTS (SELECT 1 FROM peluang_jual WHERE periode = ${periode}) AS ada`)).rows as { ada: boolean }[];
     if (ada.ada && !paksa) return { baru: 0, berhasil: h.rowCount ?? 0 };
-    // Peluang aktif bulan lalu digantikan daftar baru; yang sudah ada bulan ini juga dilewati supaya batas per Sales tetap berlaku.
-    const [{ baris, bahan }, lama] = await Promise.all([bacaBahan(hariIni), db.execute(sql`SELECT kode_toko || '|' || principle AS k FROM peluang_jual WHERE status IN ('ditolak', 'dibuang') AND diubah_pada > now() - interval '90 days'`)]);
-    const p = susunPeluang(baris, bahan, new Set((lama.rows as { k: string }[]).map((x) => x.k)));
+    // Yang sudah ada bulan ini ikut dihitung ke batas per toko dan per Sales, apa pun statusnya.
+    const [{ baris, bahan }, lama] = await Promise.all([bacaBahan(hariIni), db.execute(sql`SELECT kode_toko AS toko, principle, sales_code AS sales, periode = ${periode} AS kini FROM peluang_jual
+        WHERE periode = ${periode} OR (status IN ('ditolak', 'dibuang') AND diubah_pada > now() - interval '90 days')`)]);
+    const tercatat = lama.rows as { toko: string; principle: string; sales: string | null; kini: boolean }[];
+    const p = susunPeluang(baris, bahan, new Set(tercatat.map((x) => `${x.toko}|${x.principle}`)), tercatat.filter((x) => x.kini));
     const isi = JSON.stringify(p.map((x) => ({ id: randomUUID(), ...x, faktor: { ...x.faktor, jenis: x.jenis, terakhir: x.terakhir, sejenisPersen: x.sejenis }, status: x.salesCode ? "diteruskan" : "menunggu_bd" })));
     const r = await db.execute(sql`INSERT INTO peluang_jual (id, periode, kode_toko, cust_name, principle, customer_no, sales_code, skor, faktor, barang, status)
         SELECT x.id, ${periode}, x."kodeToko", x."custName", x.principle, x."customerNo", x."salesCode", x.skor, x.faktor, x.barang, x.status

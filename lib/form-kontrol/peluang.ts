@@ -30,7 +30,8 @@ const MIN_SKOR = 40;
 const MIN_TOKO = 5, MIN_BAGIAN = 0.05;
 const induk = (p: string) => p.replace(/\s*-\s*MT$/i, "");
 
-export function susunPeluang(baris: readonly BarisToko[], bahan: (principle: string, kategori: string) => BahanPrincipal, lewati: ReadonlySet<string> = new Set()): Peluang[] {
+export function susunPeluang(baris: readonly BarisToko[], bahan: (principle: string, kategori: string) => BahanPrincipal, lewati: ReadonlySet<string> = new Set(),
+    sudah: readonly { toko: string; principle: string; sales: string | null }[] = []): Peluang[] {
     const per = new Map<string, BarisToko[]>();
     for (const b of baris) { const a = per.get(b.toko); if (a) a.push(b); else per.set(b.toko, [b]); }
     const toko = [...per.values()].map((b) => ({ b, aktif: new Set(b.filter((x) => x.hari90 > 0).map((x) => induk(x.principle))), dpp: b.reduce((n, x) => n + x.dpp90, 0), hari: b.reduce((n, x) => n + x.hari90, 0), kategori: b[0].kategori }))
@@ -56,11 +57,14 @@ export function susunPeluang(baris: readonly BarisToko[], bahan: (principle: str
                 sejenis: Math.round((nBeli / k.n) * 100), barang: m.barang }];
         }).filter((x) => x.skor >= MIN_SKOR).sort((a, z) => z.skor - a.skor || a.principle.localeCompare(z.principle)).slice(0, MAKS_PER_TOKO);
     }).sort((a, z) => z.skor - a.skor || a.kodeToko.localeCompare(z.kodeToko) || a.principle.localeCompare(z.principle));
-    const isi = new Map<string, number>();
+    // Batas dihitung bersama peluang yang sudah ada bulan ini (Admin melengkapi daftar di tengah bulan).
+    const isi = new Map<string, number>(), kunci = (sales: string | null, principle: string) => sales ?? `|${principle}`, tambah = (k: string) => isi.set(k, (isi.get(k) ?? 0) + 1);
+    for (const s of sudah) { tambah(kunci(s.sales, s.principle)); tambah(`toko|${s.toko}`); }
     return calon.filter((c) => {
-        const k = c.salesCode ?? `|${c.principle}`, n = isi.get(k) ?? 0;
+        const k = kunci(c.salesCode, c.principle), n = isi.get(k) ?? 0;
+        if ((isi.get(`toko|${c.kodeToko}`) ?? 0) >= MAKS_PER_TOKO) return false;
         if (n >= (c.salesCode ? MAKS_PER_SALES : MAKS_TANPA_PEMILIK)) return false;
-        isi.set(k, n + 1); return true;
+        tambah(k); tambah(`toko|${c.kodeToko}`); return true;
     });
 }
 

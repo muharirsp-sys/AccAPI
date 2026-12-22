@@ -59,9 +59,9 @@ after(async () => {
     await admin.end();
 });
 
-test("PG 0055: baris NKA lama menjadi OFFICE, channel lain ditolak, jalan ulang aman, migrate-pg SKIP", { skip: pgSkip }, async () => {
-    assert.equal((await pool.query(`SELECT channel FROM item_super`)).rows[0].channel, "OFFICE");
-    await assert.rejects(pool.query(`UPDATE item_super SET channel = 'NKA'`), /item_super_channel/);
+test("PG 0055: baris NKA lama tetap sah (image lama), channel lain ditolak, jalan ulang aman, migrate-pg SKIP", { skip: pgSkip }, async () => {
+    assert.equal((await pool.query(`SELECT channel FROM item_super`)).rows[0].channel, "NKA");
+    await assert.rejects(pool.query(`UPDATE item_super SET channel = 'XX'`), /item_super_channel/);
     await pool.query(await berkas("../../db/migrations/0055_item_super_accurate.sql"));
     const { migrations } = await import("../../scripts/migrate-pg.mjs") as { migrations: { nama: string; sudahAda: string; sql: string }[] };
     const e = migrations.find((x) => x.nama === "item super dari accurate")!;

@@ -13,13 +13,14 @@ import { pasangKunjungan } from "./uji-skema.ts";
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
 
-const TABEL = ["user", "sales_profile", "ao_control_daily", "merchandising_check", "item", "customer"];
+const TABEL = ["user", "sales_profile", "jks_master", "ao_control_daily", "merchandising_check", "item", "customer"];
 const skema = `uji_foto_${randomUUID().slice(0, 8)}`;
 const awal = `uji-${randomUUID().slice(0, 8)}`;
 const nama = (k: string) => `${awal}-${k}.jpg`;
 const url = (k: string) => `/api/uploads/form-kontrol/${nama(k)}`;
 const ISI = Buffer.from("bukan-jpeg-sungguhan");
 const LUAR = path.join(UPLOAD_DIR, "..", `${awal}-luar.jpg`); // satu folder di atas UPLOAD_DIR: target traversal
+const KIRI = ["retur", "retur-lama", "outlet"];
 let admin: Pool;
 let pool: Pool;
 let m: { GET: (req: Request, ctx: { params: Promise<{ file: string }> }) => Promise<Response>; pool: Pool };
@@ -87,7 +88,7 @@ before(async () => {
 
 after(async () => {
     if (!PG_URL) return;
-    for (const k of ["ci", "tutup", "merch", "butir", "butir2", "tim-lain", "yatim", "yatim-lama"]) await rm(path.join(UPLOAD_DIR, nama(k)), { force: true });
+    for (const k of ["ci", "tutup", "merch", "butir", "butir2", "tim-lain", "yatim", "yatim-lama", ...KIRI]) await rm(path.join(UPLOAD_DIR, nama(k)), { force: true });
     await rm(LUAR, { force: true });
     await pool?.end();
     await m?.pool.end();
@@ -115,6 +116,21 @@ test("di luar cakupan = 403: salesman lain setim, SPV/salesman tim lain, staf ta
     assert.equal(await status("u-spvb", "tim-lain"), 200);
     assert.equal(await status("u-sla", "tim-lain"), 403);
     assert.equal(await status("u-spva", "tim-lain"), 403);
+});
+
+test("foto retur + cek outlet: pemilik, SPV, admin; pengganti hanya untuk kunjungan di dalam masa tugasnya", { skip: pgSkip }, async () => {
+    const hari = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10), lama = (Date.now() - 3 * 3600e3) / 1000;
+    for (const k of KIRI) { await writeFile(path.join(UPLOAD_DIR, nama(k)), ISI); await utimes(path.join(UPLOAD_DIR, nama(k)), lama, lama); }
+    await pool.query(`INSERT INTO retur_kunjungan (id, sales_code, cust_code, cust_name, principle, tanggal, kode_barang, nama_barang, satuan, jumlah, kondisi, foto_url, dibuat_oleh) VALUES
+        ('r1', 'M-SLA', 'C-1', 'TOKO', 'PRINCIPLE A', $1, 'X', 'X', 'PCS', 1, 'rusak', $2, 'u-sla'), ('r2', 'M-SLA', 'C-1', 'TOKO', 'PRINCIPLE A', '2026-10-14', 'X', 'X', 'PCS', 1, 'rusak', $3, 'u-sla')`, [hari, url("retur"), url("retur-lama")]);
+    await pool.query(`INSERT INTO cek_outlet_kunjungan (id, sales_code, cust_code, principle, tanggal, isi, dibuat_oleh) VALUES ('c1', 'M-SLA', 'C-1', 'PRINCIPLE A', $1, $2::jsonb, 'u-sla')`,
+        [hari, JSON.stringify([{ butir: "a", hasil: "ok", catatan: null, fotoUrl: null }, { butir: "b", hasil: "masalah", catatan: "x", fotoUrl: url("outlet") }])]);
+    const lihat = async (u: string) => { const h: number[] = []; for (const k of KIRI) h.push(await status(u, k)); return h; };
+    for (const u of ["u-sla", "u-spva", "u-admin"]) assert.deepEqual(await lihat(u), [200, 200, 200], u);
+    assert.deepEqual(await lihat("u-slc"), [403, 403, 403]);
+    await pool.query(`INSERT INTO pengganti_kunjungan (id, sales_code, petugas_id, petugas_kode, petugas_nama, dari, sampai, alasan, dibuat_oleh) VALUES ('pg1', 'M-SLA', 'u-slc', 'M-SLC', 'SALES C', $1, $1, 'sakit', 'spv')`, [hari]);
+    assert.deepEqual(await lihat("u-slc"), [200, 403, 200]); // riwayat lama Sales asal tetap tertutup
+    await pool.query(`DELETE FROM pengganti_kunjungan`);
 });
 
 test("foto yatim (butir merchandising belum disimpan): baru = pengguna bercakupan sales; > 2 jam / tanpa cakupan = 403; admin selalu", { skip: pgSkip }, async () => {

@@ -59,10 +59,12 @@ test("pengganti: tim, masa, tumpang tindih, akses hanya selama masa, dan dicabut
     const dua = await Promise.all([pg.tugaskanPengganti(isi), pg.tugaskanPengganti({ ...isi, cakupan: null })]);
     assert.deepEqual(dua.map(kode).sort(), ["SUDAH_DIGANTIKAN", "ok"]);
     assert.equal(kode(await pg.tugaskanPengganti({ ...isi, salesCode: "S-B", petugasKode: "S-A" })), "PETUGAS_BERHALANGAN");
-    assert.deepEqual(await pg.penggantiAktif("u2", T), [{ salesCode: "S-A", salesName: "SALES A", sampai: "2026-12-24", principles: ["CUSSONS"] }]);
+    assert.deepEqual(await pg.penggantiAktif("u2", T), [{ salesCode: "S-A", salesName: "SALES A", dari: T, sampai: "2026-12-24", principles: ["CUSSONS"] }]);
     assert.deepEqual([(await pg.penggantiAktif("u2", "2026-12-25")).length, (await pg.penggantiAktif("u1", T)).length], [0, 0]);
     const petugas = { role: "salesman", salesCode: "S-B", allowedSalesCodes: ["S-B"], menggantikan: await pg.penggantiAktif("u2", T) };
     assert.deepEqual([await sc.divisiSalesSah(petugas, "S-A", "CUSSONS"), sc.canAccessSales(petugas, "S-A"), await sc.divisiSalesSah({ ...petugas, menggantikan: [] }, "S-A", "CUSSONS")], [true, false, false]);
+    // Hanya tanggal di dalam masa tugas: riwayat kunjungan lama Sales asal tetap tertutup.
+    assert.deepEqual(await Promise.all(["2026-12-21", T, "2026-12-25"].map((t) => sc.divisiSalesSah(petugas, "S-A", "CUSSONS", t))), [false, true, false]);
     const c = await fk.saveCheckin({ salesCode: "S-A", custCode: "C-A1", principle: "CUSSONS", date: T, photoUrl: "/x.jpg", petugas: { id: "u2", nama: "SALES B" } });
     assert.equal(kode(c), "ok");
     const [d] = await pg.daftarPengganti(["S-A"], T);
@@ -90,7 +92,7 @@ test("beranda: rute hari ini, rute hari kerja berikutnya, dan target", { skip: p
     const d = await bs.muatBeranda({ salesCode: "S-A", salesName: "SALES A", menggantikan: [] }, T);
     assert.deepEqual([d.hariIni.total, d.hariIni.dikunjungi, d.berikutnya.map((t) => t.custCode), d.besok.tanggal, d.besok.toko.map((t) => t.custCode)], [1, 1, ["C-A1"], "2026-12-23", ["C-A2"]]);
     assert.deepEqual([d.berikutnya[0].repeat, d.berikutnya[0].terakhirBeli, d.target?.target.value], [true, "2026-12-15", 1000]);
-    const e = await bs.muatBeranda({ salesCode: "S-B", salesName: "SALES B", menggantikan: [{ salesCode: "S-A", salesName: "SALES A", sampai: T, principles: ["CUSSONS"] }] }, T);
+    const e = await bs.muatBeranda({ salesCode: "S-B", salesName: "SALES B", menggantikan: [{ salesCode: "S-A", salesName: "SALES A", dari: T, sampai: T, principles: ["CUSSONS"] }] }, T);
     assert.deepEqual([e.hariIni.total, e.besok.toko.length], [1, 0]); // masa pengganti habis hari ini: rute besok tidak disiapkan
 });
 test("peluang: grup toko sah, pemilik jelas ke Sales, tanpa pemilik ke BD, akses, dan berhasil hanya dari faktur", { skip: pgSkip }, async () => {
@@ -123,6 +125,8 @@ test("peluang: grup toko sah, pemilik jelas ke Sales, tanpa pemilik ke BD, akses
     assert.equal(await u({ status: "ditolak" }), "ALASAN_KOSONG");
     assert.equal(await u({}), "ok");
     assert.equal(await u({ id: g2.id, status: "ditolak", catatan: "masih ada stok" }), "ok");
+    await pool.query(`INSERT INTO omzet_barang_hari (tanggal, cabang, salesman_id, customer_no, item_no, dpp, qty, faktur) VALUES ('${T}', 'URC', 201, 'C-G1-KN', 'X', 50, 1, 1)`);
+    assert.deepEqual(await pl.segarkanPeluang(T, true), { baru: 0, berhasil: 0 }); // yang ditolak tidak ditawarkan ulang; faktur principal lain bukan keberhasilan
     await pool.query(`INSERT INTO omzet_barang_hari (tanggal, cabang, salesman_id, customer_no, item_no, dpp, qty, faktur) VALUES ('${T}', 'KINO', 201, 'C-G1-KN', 'KN-1', 50, 1, 1)`);
     assert.equal((await pl.segarkanPeluang(T)).berhasil, 1);
     assert.deepEqual((await pl.daftarPeluang(null, T)).map((p) => p.status), ["berhasil", "ditolak"]);

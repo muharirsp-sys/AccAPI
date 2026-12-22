@@ -25,6 +25,9 @@ test("peluang: hanya toko ≥2 principal, principal yang lazim dibeli, cabang MT
     assert.deepEqual(susunPeluang(mt, bahan).map((x) => x.principle), ["FO"]); // toko TT tidak ditawari cabang MT, dan FO sudah dibeli T2–T6
     const banyak = [...Array(40).keys()].flatMap((n) => [b(`K${n}`, "A", 5), b(`K${n}`, "B", 5), b(`K${n}`, "C", n < 10 ? 5 : 0, { sales: "S1" })]);
     assert.equal(susunPeluang(banyak, bahan).length, MAKS_PER_SALES);
+    const sudah = [...Array(8).keys()].map((n) => ({ toko: `Z${n}`, principle: "C", sales: "S1" }));
+    assert.equal(susunPeluang(banyak, bahan, new Set(), sudah).length, MAKS_PER_SALES - 8); // melengkapi daftar tidak melewati batas
+    assert.equal(susunPeluang(baris, bahan, new Set(), [{ toko: "U", principle: "Y", sales: "S2" }, { toko: "U", principle: "Z", sales: "S2" }]).length, 0);
 });
 test("alasan perlu dicek: empat pola, dan yang wajar tidak muncul", () => {
     const a = (kode: string, x = {}) => ({ salesCode: "S", salesName: "S", custName: "TOKO", tanggal: "2026-12-21", kode, diisi: 0, kosong: 0, ...x });

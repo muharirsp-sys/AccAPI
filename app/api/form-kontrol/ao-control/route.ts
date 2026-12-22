@@ -34,7 +34,7 @@ async function proses(req: Request) {
             `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
 
         const scope = await resolveScope(session);
-        if (salesCode && (principle ? !await divisiSalesSah(scope, salesCode, principle) : !canAccessSales(scope, salesCode))) {
+        if (salesCode && (principle ? !await divisiSalesSah(scope, salesCode, principle, dateStr) : !canAccessSales(scope, salesCode))) {
             return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
         // non-admin tanpa salesCode eksplisit → batasi ke miliknya, jangan bocorkan global
@@ -89,7 +89,7 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
         }
         const scope = await resolveScope(session);
-        if (!await divisiSalesSah(scope, salesCode, principle)) {
+        if (!await divisiSalesSah(scope, salesCode, principle, date)) {
             return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
         // Owner 16 Nov 2026: akun salesman tidak mengisi tanggal mundur (tanggal = hari ini WITA server).
@@ -102,7 +102,8 @@ export async function POST(req: Request) {
         if ("error" in tagih) return jawabGalat({ status: 400, kode: "TAGIHAN_TIDAK_VALID", error: tagih.error });
 
         // Q1113–Q1114: pengalihan rute bukan pengalihan nota. Uang hanya dicatat pemegang nota; serah terima nota lewat Incaso.
-        if (tagih.tagihan && sedangMenggantikan(scope, salesCode)) {
+        // Termasuk null (mengosongkan): hasil tagih yang sudah dicatat pemegang nota tidak boleh hilang.
+        if (tagih.tagihan !== undefined && sedangMenggantikan(scope, salesCode)) {
             return jawabGalat({ status: 409, kode: "NOTA_BELUM_DIALIHKAN", error: "Pengganti sementara tidak mencatat hasil tagih. Nota tetap dipegang Sales asal sampai Incaso mencatat serah terima." });
         }
 

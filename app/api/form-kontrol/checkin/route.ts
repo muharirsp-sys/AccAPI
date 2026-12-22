@@ -31,7 +31,7 @@ export async function POST(req: Request) {
             const gps = lokasiBebas ? null : periksaGps({ lat, lng, accuracy }, "check-in");
             if (gps && "galat" in gps) return jawabGalat(gps.galat);
             const scope = await resolveScope(session);
-            if (!await divisiSalesSah(scope, salesCode, principle)) {
+            if (!await divisiSalesSah(scope, salesCode, principle, date)) {
                 return NextResponse.json({ error: "Forbidden" }, { status: 403 });
             }
             // Owner 16 Nov 2026: akun salesman tidak mengisi tanggal mundur (tanggal = hari ini WITA server).

@@ -25,7 +25,7 @@ export async function GET(req: Request) {
     try {
         const p = new URL(req.url).searchParams, k = kunci((x) => p.get(x)), scope = await resolveScope(gate.session);
         if (!sah(k)) return tolak(400, "INPUT_TIDAK_VALID", "salesCode, custCode, principle, dan date wajib.");
-        if (!await divisiSalesSah(scope, k.salesCode, k.principle)) return tolak(403, "FORBIDDEN", "Forbidden");
+        if (!await divisiSalesSah(scope, k.salesCode, k.principle, k.date)) return tolak(403, "FORBIDDEN", "Forbidden");
         return NextResponse.json({ rows: await daftarRetur([k.salesCode], k) });
     } catch (e) {
         console.error("[retur-kunjungan] gagal membaca", e instanceof Error ? e.message : e);
@@ -52,7 +52,7 @@ export async function POST(req: Request) {
         }
         const k = kunci((x) => body[x]);
         if (!sah(k)) return tolak(400, "INPUT_TIDAK_VALID", "salesCode, custCode, principle, dan date wajib.");
-        if (!await divisiSalesSah(scope, k.salesCode, k.principle)) return tolak(403, "FORBIDDEN", "Forbidden");
+        if (!await divisiSalesSah(scope, k.salesCode, k.principle, k.date)) return tolak(403, "FORBIDDEN", "Forbidden");
         const mundur = galatTanggalSalesman(scope, k.date, witaToday());
         if (mundur) return jawabGalat(mundur);
         const cek = periksaRetur(body);

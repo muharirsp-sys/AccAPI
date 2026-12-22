@@ -177,7 +177,7 @@ export async function muatSaranKunjungan(k: { salesCode: string; custCode: strin
     ]);
     const channel = channelToko(jks?.channel ?? (luar ? profil?.channel : null), profil?.nama);
     const [daftar, tersimpan, riwayat] = await Promise.all([
-        db.select().from(itemSuper).where(and(eq(itemSuper.principle, k.principle), eq(itemSuper.channel, channel),
+        db.select().from(itemSuper).where(and(eq(itemSuper.principle, k.principle), inArray(itemSuper.channel, channel === "OFFICE" ? ["OFFICE", "NKA"] : [channel]), // NKA = daftar lama sebelum hitungan pertama
             inArray(itemSuper.salesCode, ["", k.salesCode]))),
         db.select({ kodeBarang: tawaranItemSuper.kodeBarang, ditawarkan: tawaranItemSuper.ditawarkan, dipesan: tawaranItemSuper.dipesan,
             alasan: tawaranItemSuper.alasan, catatan: tawaranItemSuper.catatan }).from(tawaranItemSuper)
@@ -185,7 +185,7 @@ export async function muatSaranKunjungan(k: { salesCode: string; custCode: strin
                 eq(tawaranItemSuper.tanggal, k.tanggal))),
         riwayatBeliToko(k.custCode, k.tanggal),
     ]);
-    const saran = pilihSaran(daftar.map((d) => ({ ...d, channel: d.channel as Channel })), { principle: k.principle, channel, salesCode: k.salesCode },
+    const saran = pilihSaran(daftar.map((d) => ({ ...d, channel: channelToko(d.channel) })), { principle: k.principle, channel, salesCode: k.salesCode },
         riwayat ?? new Map());
     return { channel, ...saran, tersimpan, riwayatTerbaca: riwayat !== null, adaDaftar: daftar.length > 0 };
 }

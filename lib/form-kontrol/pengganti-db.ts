@@ -13,10 +13,10 @@ import type { GalatOrder } from "@/lib/order-cabang";
 import { ALASAN_PENGGANTI, MAKS_HARI_PENGGANTI } from "./pengganti";
 import { selisihHari } from "./saran-stok";
 
-export type Digantikan = { salesCode: string; salesName: string; sampai: string; principles: string[] };
+export type Digantikan = { salesCode: string; salesName: string; dari: string; sampai: string; principles: string[] };
 /** Rute yang sedang digantikan akun ini hari itu (batas tanggal WITA). */
 export async function penggantiAktif(userId: string, hariIni: string): Promise<Digantikan[]> {
-    const r = await db.execute(sql`SELECT p.sales_code AS "salesCode", coalesce(max(sp.sales_name), p.sales_code) AS "salesName", to_char(max(p.sampai), 'YYYY-MM-DD') AS sampai,
+    const r = await db.execute(sql`SELECT p.sales_code AS "salesCode", coalesce(max(sp.sales_name), p.sales_code) AS "salesName", to_char(min(p.dari), 'YYYY-MM-DD') AS dari, to_char(max(p.sampai), 'YYYY-MM-DD') AS sampai,
             array(SELECT DISTINCT j.principle FROM jks_master j WHERE j.sales_code = p.sales_code AND j.is_active AND j.principle <> '' ORDER BY 1) AS principles
         FROM pengganti_kunjungan p LEFT JOIN sales_profile sp ON sp.sales_code = p.sales_code
         WHERE p.petugas_id = ${userId} AND p.dicabut_pada IS NULL AND ${hariIni}::date BETWEEN p.dari AND p.sampai GROUP BY p.sales_code ORDER BY 2`);

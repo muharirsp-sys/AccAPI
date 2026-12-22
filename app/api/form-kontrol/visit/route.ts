@@ -26,7 +26,7 @@ async function proses(req: Request) {
             return NextResponse.json({ error: "salesCode, custCode and principle are required" }, { status: 400 });
         }
         const scope = await resolveScope(session);
-        if (!await divisiSalesSah(scope, salesCode, principle)) {
+        if (!await divisiSalesSah(scope, salesCode, principle, date)) {
             return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
         const detail = await getVisitDetail(salesCode, custCode, principle, date);

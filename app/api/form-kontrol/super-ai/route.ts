@@ -23,7 +23,7 @@ export async function POST(req: Request) {
         if (b?.jenis === "saran") {
             const k = { salesCode, custCode: teks(b.custCode), principle: teks(b.principle), date: teks(b.date) };
             if (!k.salesCode || !k.custCode || !k.principle || !/^\d{4}-\d{2}-\d{2}$/.test(k.date)) return tolak(400, "INPUT_TIDAK_VALID", "salesCode, custCode, principle, dan date wajib.");
-            if (!await divisiSalesSah(scope, k.salesCode, k.principle)) return tolak(403, "FORBIDDEN", "Forbidden");
+            if (!await divisiSalesSah(scope, k.salesCode, k.principle, k.date)) return tolak(403, "FORBIDDEN", "Forbidden");
             const d = await bacaBarangStok(k), f = faktaSaran(d.barang, d.berikutnya.hari);
             return f ? NextResponse.json(await jelaskan(f)) : tolak(409, "STOK_BELUM_ADA", "Simpan stok toko dulu.");
         }

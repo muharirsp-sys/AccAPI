@@ -82,9 +82,11 @@ export async function namaAkunPeran(role: "spv" | "sm"): Promise<string[]> {
  * JKS sendiri ikut diterima supaya label principal JKS yang tidak persis sama dengan nama divisi (atau karyawan yang sedang bermasalah di
  * master Accurate) tidak menolak seluruh kunjungan dengan 403 — pelanggan, limit, dan nota tetap hanya dicari di divisi bernama principal itu
  * (db.ts pelangganCabang), jadi yang tidak cocok tampil kosong, bukan milik divisi lain.
+ * `tanggal` (kunjungan yang dibuka/ditulis): pengganti sementara hanya untuk tanggal di dalam masa tugasnya.
  */
-export async function divisiSalesSah(scope: UserScope, salesCode: string, principle: string) {
-    if (!(canAccessSales(scope, salesCode) || sedangMenggantikan(scope, salesCode)) || typeof principle !== "string" || !principle.trim()) return false;
+export async function divisiSalesSah(scope: UserScope, salesCode: string, principle: string, tanggal?: string) {
+    const g = scope.menggantikan?.find((x) => x.salesCode === salesCode), dalamMasa = g !== undefined && (!tanggal || (tanggal >= g.dari && tanggal <= g.sampai));
+    if (!(canAccessSales(scope, salesCode) || dalamMasa) || typeof principle !== "string" || !principle.trim()) return false;
     const p = principle.trim().toUpperCase();
     const { rows } = await db.execute(sql`
         SELECT 1 FROM sales_profile sp

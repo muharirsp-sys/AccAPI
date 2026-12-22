@@ -47,10 +47,11 @@ export async function ajukanRetur(k: KunciKunjungan & { isi: IsianRetur; oleh: s
 
 export type PutusanRetur = { id: string; putusan: "disetujui" | "sebagian" | "ditolak" | "dibatalkan"; jumlah: number | null; catatan: string | null };
 /** Hanya dari `diajukan`. `salesCode` = pembatalan oleh Sales pemilik; null = pejabat (cakupan sudah diperiksa pemanggil). */
+/** `salesCode` null = Admin; selain itu [kode sendiri, …rute yang digantikan]: di rute yang digantikan hanya ajuan sendiri yang bisa dibatalkan. */
 export async function putuskanRetur(p: PutusanRetur & { oleh: string; salesCode: string[] | null }): Promise<HasilTulisKunjungan> {
     return db.transaction(async (tx) => {
         const [r] = await tx.select().from(returKunjungan).where(eq(returKunjungan.id, p.id)).for("update");
-        if (!r || (p.salesCode !== null && !p.salesCode.includes(r.salesCode))) return tolak(404, "RETUR_TIDAK_ADA", "Permintaan retur tidak ditemukan.");
+        if (!r || (p.salesCode !== null && !(p.salesCode[0] === r.salesCode || (p.salesCode.includes(r.salesCode) && r.dibuatOleh === p.oleh)))) return tolak(404, "RETUR_TIDAK_ADA", "Permintaan retur tidak ditemukan.");
         if (r.status !== "diajukan") return tolak(409, "RETUR_SUDAH_DIPUTUS", "Permintaan retur ini sudah diputus. Muat ulang daftar.");
         if (p.putusan !== "dibatalkan" && r.dibuatOleh === p.oleh) return tolak(409, "PEMUTUS_SAMA", "Pengaju tidak boleh memutus permintaannya sendiri. Minta Admin lain.");
         const setuju = p.putusan === "disetujui" ? r.jumlah : p.putusan === "sebagian" ? p.jumlah : p.putusan === "ditolak" ? 0 : null;
