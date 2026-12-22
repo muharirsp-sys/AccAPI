@@ -890,3 +890,56 @@ test("P0.4 Kasus Kasir: filter, rincian + bukti, selesaikan beralasan ≥ 15, bu
     await noOverflow(page);
     await page.screenshot({ path: `${process.env.PW_SHOT ?? "test-results"}/fiori-kasus-2-ponsel.png`, fullPage: true });
 });
+
+test("P0.4 4A Giro: saring + cari, tandai cair, ditolak beralasan membuat kasus, langkah tanpa izin nonaktif, ditolak menampilkan pelunasan yang belum dibatalkan, ponsel", async ({ page }) => {
+    const dasar = { nominal: "5000000.00", jatuhTempo: "2026-12-15", jatuhTempoPasti: true, kasir: [], sales: [], event: [], lewat: false, periksa: [], belumDibatalkan: [], dasar: 0, kasus: null, aksi: ["cair", "ditolak"] };
+    const pel = (id: number, nomor: string, pelanggan: string) => ({ id, nomor, tanggal: "2026-12-05", nilai: "2500000.00", gabungan: false, faktur: [{ nomor: `INV/2612/${id}`, nilai: "2500000.00", pelanggan }] });
+    const lembar = [
+        { ...dasar, kunci: "ZX100200", nomor: "BG BCA ZX 100200", status: "diterima", lewat: true, pelunasan: [pel(1, "110104.2026.12.1", "TOKO CONTOH A"), pel(2, "110104.2026.12.2", "TOKO CONTOH A")],
+            sales: [{ orang: "KDA", nama: "SALES KDA", toko: "C-A1", tanggal: "2026-12-04", nomor: "100200", jatuhTempo: "2026-12-15", nilai: "5000000.00" }] },
+        { ...dasar, kunci: "ZXA500602", nomor: "", nominal: null, jatuhTempoPasti: false, status: "diterima", pelunasan: [{ ...pel(3, "110104.2026.12.3", "TOKO CONTOH B"), gabungan: true }],
+            periksa: ["Ada pelunasan yang memuat beberapa giro sekaligus; pembagian nilainya tidak tercatat"] },
+        { ...dasar, kunci: "ZY300400", nomor: "ZY 300400", status: "ditolak", aksi: ["batal"], pelunasan: [pel(4, "110104.2026.12.4", "TOKO CONTOH C")], belumDibatalkan: ["110104.2026.12.4"], kasus: "KASUS-2026-00004", dasar: 9,
+            event: [{ id: 9, kunci: "ZY300400", jenis: "ditolak", tanggal: "2026-12-16", bank: null, alasan: "Saldo tidak cukup menurut bank", oleh: "FINANCE A", pada: "2026-12-16T02:00:00.000Z" }] },
+    ];
+    const kirim: Obj[] = [];
+    await page.route((u) => u.pathname === "/api/kasir/giro", (r) => {
+        if (r.request().method() === "POST") { const b = r.request().postDataJSON() as Obj; kirim.push(b); return r.fulfill(json({ ok: true, kasus: b.aksi === "ditolak" ? "KASUS-2026-00005" : null })); }
+        return r.fulfill(json({ ok: true, hariIni: "2026-12-22", tenggang: 3, bank: ["Maybank", "BRI"], sesiSinkron: true, belumDibaca: 12, lembar }));
+    });
+    await page.goto("/giro", NAV);
+    const list = main(page).getByRole("list", { name: "Daftar giro" });
+    await expect(list.getByRole("button")).toHaveCount(2, NAV);
+    await expect(main(page)).toContainText("2 lembar · Rp 5.000.000, 1 tanpa nilai");
+    await main(page).getByLabel("Cari").fill("contoh b");
+    await expect(list.getByRole("button")).toHaveCount(1);
+    await main(page).getByLabel("Cari").fill("zx100200");
+    await list.getByRole("button").click();
+    const d = main(page).getByRole("region", { name: "Rincian giro" });
+    await expect(d).toContainText("Belum ada kabar dari bank.");
+    await expect(d.getByRole("button", { name: "Disetor ke bank…" })).toBeDisabled();
+    await expect(d).toContainText("Penyetoran dicatat Kasir.");
+    await page.screenshot({ path: `${process.env.PW_SHOT ?? "test-results"}/fiori-giro-1.png`, fullPage: true });
+    await d.getByRole("button", { name: "Cair…" }).click();
+    const dlg = page.getByRole("dialog");
+    await dlg.getByLabel("Tanggal cair di rekening koran").fill("2026-12-17");
+    await dlg.getByRole("button", { name: "Tandai cair" }).click();
+    await expect(main(page).getByRole("status").filter({ hasText: "ditandai cair." })).toBeVisible();
+    await d.getByRole("button", { name: "Ditolak…" }).click();
+    await expect(dlg).toContainText("2 nota bisa ditagih lagi setelah Admin Incaso membatalkan pelunasannya di Accurate");
+    await dlg.getByLabel("Alasan").fill("pendek");
+    await expect(dlg.getByRole("button", { name: "Tandai ditolak" })).toBeDisabled();
+    await dlg.getByLabel("Alasan").fill("Saldo tidak cukup menurut bank");
+    await page.screenshot({ path: `${process.env.PW_SHOT ?? "test-results"}/fiori-giro-2-ditolak.png` });
+    await dlg.getByRole("button", { name: "Tandai ditolak" }).click();
+    await expect(main(page).getByRole("status").filter({ hasText: "KASUS-2026-00005 dibuat untuk Admin Incaso." })).toBeVisible();
+    expect(kirim).toEqual([{ kunci: "ZX100200", aksi: "cair", tanggal: "2026-12-17", bank: null, alasan: null, dasar: 0 },
+        { kunci: "ZX100200", aksi: "ditolak", tanggal: "2026-12-22", bank: null, alasan: "Saldo tidak cukup menurut bank", dasar: 0 }]);
+    await page.goto("/giro?event=9", NAV);
+    await expect(d).toContainText("Pelunasan belum dibatalkan di Accurate.", NAV);
+    await expect(d.getByRole("link", { name: "KASUS-2026-00004" })).toHaveAttribute("href", "/kasus-kasir?nomor=KASUS-2026-00004");
+    await expect(d.getByRole("button", { name: "Batalkan status…" })).toBeEnabled();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await noOverflow(page);
+    await page.screenshot({ path: `${process.env.PW_SHOT ?? "test-results"}/fiori-giro-3-ponsel.png`, fullPage: true });
+});

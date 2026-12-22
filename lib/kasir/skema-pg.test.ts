@@ -19,7 +19,7 @@ const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evalu
 type Migration = { nama: string; sudahAda: string; sql: string };
 const NAMA_ENTRI = "kasir (setoran, catatan, hari, cache pelunasan)";
 const TABEL = ["kasir_setoran", "kasir_selisih_catatan", "kasir_hari_event", "kasir_tak_teralokasi_catatan", "kasir_pelunasan", "kasir_pelunasan_faktur",
-    "kasir_kasus", "kasir_kasus_event"]; // dua terakhir: P0.4 (0053)
+    "kasir_kasus", "kasir_kasus_event", "giro_event"]; // tiga terakhir: P0.4 (0053, 0054)
 const JEJAK = ["kasir_setoran", "kasir_selisih_catatan", "kasir_hari_event", "kasir_tak_teralokasi_catatan"];
 
 async function entri(nama = NAMA_ENTRI): Promise<Migration> {
@@ -125,14 +125,21 @@ test("PG K1a: DDL_K1A.sql dua kali idempoten + VERIFIKASI; sesudahnya migrate-pg
         assert.equal(await migrasi(pool, p04), `OK ${p04.nama}`);
         assert.equal(await migrasi(pool, p04), `SKIP ${p04.nama}`);
         await pool.query(p04.sql);
+        // ... + P0.4 tahap 4A (0054).
+        const giro = await entri("daftar giro");
+        assert.equal(await migrasi(pool, giro), `OK ${giro.nama}`);
+        assert.equal(await migrasi(pool, giro), `SKIP ${giro.nama}`);
+        await pool.query(giro.sql);
+        assert.equal(await migrasi(pool, p04), `SKIP ${p04.nama}`, "0053 tetap dilewati sesudah 0054");
         bentukK2a = await katalog(pool);
-        for (const t of ["kasir_kasus", "kasir_kasus_event"]) await assert.rejects(pool.query(`TRUNCATE ${t} CASCADE`), /append-only/, `${t}: TRUNCATE ditolak`);
+        for (const t of ["kasir_kasus", "kasir_kasus_event", "giro_event"]) await assert.rejects(pool.query(`TRUNCATE ${t} CASCADE`), /append-only/, `${t}: TRUNCATE ditolak`);
     });
     await denganSkema(async (pool) => {
         await migrasi(pool, m);
         await migrasi(pool, await entri("kasir_setoran giro (K2a)"));
         await pool.query(await berkas("../../db/migrations/0053_kasir_tiga_sumber.sql"));
-        assert.deepEqual(await katalog(pool), bentukK2a, "db/migrations/0053 = entri migrate-pg");
+        await pool.query(await berkas("../../db/migrations/0054_giro.sql"));
+        assert.deepEqual(await katalog(pool), bentukK2a, "db/migrations/0053 + 0054 = entri migrate-pg");
     });
     await denganSkema(async (pool) => {
         for (let i = 0; i < 2; i++) {

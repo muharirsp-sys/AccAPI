@@ -9,6 +9,7 @@
  */
 "use client";
 
+import Link from "next/link";
 import { useCallback, useState, type ReactNode } from "react";
 import { Button, EmptyState, ErrorState, FlexibleColumnLayout, KeyValues, ListItem, MessageStrip, Section, Skeleton, StatusBadge } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard } from "@/components/fiori/interactive";
@@ -20,7 +21,7 @@ import { kirimKasir, LABEL_KASUS, LABEL_PIC, LABEL_STATUS, labelMetode, panjang,
 type Kasus = DaftarKasus["kasus"][number];
 type Aksi = "catatan" | "selesai";
 const muat = () => baca("/api/kasir/kasus", (j) => j as unknown as DaftarKasus, "Daftar kasus gagal dimuat.");
-const siapa = (k: Kasus) => (k.orang ? (k.nama ? `${k.orang} · ${k.nama}` : k.orang) : k.jenis === "tak_teralokasi" ? "Banyak atau tanpa salesman" : "Tanpa salesman");
+const siapa = (k: Kasus) => (k.orang ? (k.nama ? `${k.orang} · ${k.nama}` : k.orang) : k.jenis === "tak_teralokasi" || k.jenis === "giro_ditolak" ? "Banyak atau tanpa salesman" : "Tanpa salesman");
 const badge = (k: Kasus) => k.selesai ? <StatusBadge tone="pos">{k.riwayat.at(-1)?.jenis === "selesai_otomatis" ? "Selesai otomatis" : "Selesai"}</StatusBadge>
     : k.riwayat.length ? <StatusBadge tone="info">Ditindaklanjuti</StatusBadge> : <StatusBadge tone="warn">Terbuka</StatusBadge>;
 
@@ -99,6 +100,14 @@ function angkaAwal(k: Kasus): Array<[string, ReactNode]> {
     if (k.jenis === "tak_teralokasi") {
         return [["Pelunasan", teks(r.nomor) ?? KOSONG], ["Metode", labelMetode(teks(r.metode) ?? "")], ["Nilai pelunasan", rp(teks(r.chequeAmount))]];
     }
+    if (k.jenis === "giro_ditolak") {
+        const p = (r.pelunasan ?? []) as { id: number; nomor: string; nilai: string; faktur: { nomor: string; nilai: string; pelanggan: string | null }[] }[];
+        return [["Giro", <Link key="g" href={`/giro?event=${encodeURIComponent(String(r.eventId ?? ""))}`}>{teks(r.giro) ?? KOSONG}</Link>],
+            ["Jatuh tempo", teks(r.jatuhTempo) ? tanggalPanjang(teks(r.jatuhTempo)!) : KOSONG],
+            ...(r.nominalPasti === false ? [["Nilai", "Jumlah dari catatan beberapa giro sekaligus; nilai per giro tidak tercatat"] as [string, ReactNode]] : []),
+            ["Batalkan di Accurate", p.length ? p.map((x) => <span key={x.id} style={{ display: "block" }}>{x.nomor} {rp(x.nilai)}: {x.faktur.map((f) => `${f.nomor}${f.pelanggan ? ` ${f.pelanggan}` : ""} ${rp(f.nilai)}`).join(", ") || "tanpa faktur"}</span>)
+                : "Belum ada pelunasan"]];
+    }
     const per = (x: unknown) => Object.entries((x ?? {}) as Record<string, string>).filter(([, v]) => Number(v)).map(([m, v]) => `${labelMetodeAtauCara(m)} ${rp(v)}`).join(" · ");
     const bank = (r.bank ?? {}) as Record<string, unknown>;
     const baris = (total: unknown, metode: unknown, b: unknown, kosong: string) => (teks(total) === null ? kosong : [rp(teks(total)), per(metode), per(b)].filter(Boolean).join(" · "));
@@ -123,14 +132,14 @@ function Detail({ k, onAksi }: { k: Kasus; onAksi: (a: Aksi) => void }) {
                     <div><dt>Jenis</dt><dd>{LABEL_KASUS[k.jenis]}</dd></div>
                     <div><dt>Nominal</dt><dd>{rp(k.nominal)}</dd></div>
                     <div><dt>Salesman</dt><dd>{siapa(k)}</dd></div>
-                    <div><dt>Tanggal Kasir</dt><dd>{tanggalPanjang(k.tanggal)}</dd></div>
+                    <div><dt>{k.jenis === "giro_ditolak" ? "Tanggal ditolak" : "Tanggal Kasir"}</dt><dd>{tanggalPanjang(k.tanggal)}</dd></div>
                     <div><dt>Penanggung jawab</dt><dd>{LABEL_PIC[k.pic]}</dd></div>
                 </dl>
             </header>
             <div className="grid gap-3 px-3">
                 <Section title="Angka saat kasus dibuat" subtitle={`${waktuWita(k.dibuatPada)} WITA oleh ${k.dibuatOleh}`}>
                     <div className="fi-sect-in grid gap-2">
-                        <KeyValues align="start" items={[...angkaAwal(k), ...(penjelasan ? [["Penjelasan Kasir", `“${penjelasan}”`] as [string, ReactNode]] : []),
+                        <KeyValues align="start" items={[...angkaAwal(k), ...(penjelasan ? [[k.jenis === "giro_ditolak" ? "Alasan ditolak" : "Penjelasan Kasir", `“${penjelasan}”`] as [string, ReactNode]] : []),
                             ...(k.bukti.length ? [["Bukti transfer", k.bukti.map((b, i) => (
                                 <span key={b.url}>{i > 0 && " · "}<a href={b.url} target="_blank" rel="noopener noreferrer">{b.bank ?? "Transfer"} {rp(b.transfer)}</a></span>))] as [string, ReactNode]] : [])]} />
                     </div>

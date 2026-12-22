@@ -38,7 +38,7 @@ async function denganSkema(fn: (pool: Pool) => Promise<void>) {
     const pool = new Pool({ connectionString: url.toString(), max: 4 });
     try {
         await pool.query(await berkas("../../docs/handover/DDL_K1A.sql"));
-        for (const nama of ["kasir_pelunasan_baca (status baca K1b)", "kasir_setoran giro (K2a)", "kasir tiga sumber"]) {
+        for (const nama of ["kasir_pelunasan_baca (status baca K1b)", "kasir_setoran giro (K2a)", "kasir tiga sumber", "daftar giro"]) {
             const m = await entri(nama);
             if (!(await pool.query(m.sudahAda)).rowCount) await pool.query(m.sql);
         }

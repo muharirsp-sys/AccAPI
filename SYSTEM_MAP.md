@@ -1550,6 +1550,11 @@ kasir_pelunasan_baca (database_id + tanggal; status berjalan|lengkap|sebagian|ga
     setoran per kejadian: kasir_setoran.rincian (lib/kasir/kejadian.ts); `ganti` = koreksi satu kejadian, tanpa `ganti` = menambah
     kasus: tutupHari / cron kasir-pelunasan (perbaruiKasus) -> lib/kasir/kasus.ts rencanaKasus -> kasir_kasus + kasir_kasus_event (append-only)
     GET|POST /api/kasir/kasus (IZIN_KASUS_KASIR; tindak = pelunasan.kirim untuk Incaso, finance.update untuk Finance, kasir.buka keduanya) -> layar /kasus-kasir
+  P0.4 tahap 4A daftar giro (owner 22 Des; kontrak KASIR-KONTRAK §11; 0054_giro.sql SEBELUM image):
+    pembaca: detail.do chequeNo/chequeDate -> kasir_pelunasan.cheque_no/cheque_date (BANK_CHEQUE; baris lama dibaca ulang cron malam, tanggalBacaGiro)
+    GET /api/kasir/giro (IZIN_KASUS_KASIR) -> lib/kasir/giro-db.ts muatLembar (kasir_pelunasan + kasir_setoran.rincian + ao_control_daily tagih) -> lib/kasir/giro.ts susunGiro
+    POST /api/kasir/giro (disetor = kasir.catat; cair/ditolak = finance.update; kasir.buka semua) -> tandaiGiro -> giro_event [+ kasus giro_ditolak]
+    ditolak -> lib/form-kontrol/nota-db.ts menungguPostingFaktur mengeluarkan bagian giro itu (nota ditagih lagi). TANPA tulis Accurate. Layar /giro
   K3 tile Beranda Kasir (profil kasir saja, ★ grup utama; kontrak KASIR-KONTRAK §9; lib/kasir/ringkasan.ts):
     GET /api/kasir/ringkasan?tanggal= (kasir.view, BACA-SAJA: tanpa Accurate, tanpa catat kunci otomatis) -> muatDalam (muatan sama dengan GET /api/kasir)
         + event Tutup jendela (hari ini + 7 hari kerja) -> bentukRingkasan: selisih (orang + ember belum dijelaskan), belumSetor, hariBelumDitutup (statusHari.sebab != tutup)

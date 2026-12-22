@@ -2765,7 +2765,7 @@ export const kasirKasus = pgTable("kasir_kasus", {
     databaseId: text("database_id").notNull(),
     orang: text("orang").notNull(),
     pelunasanId: bigint("pelunasan_id", { mode: "number" }), // hanya tak_teralokasi
-    jenis: text("jenis").notNull(), // selisih_setoran | posting_terlambat | metode_beda | tak_teralokasi
+    jenis: text("jenis").notNull(), // selisih_setoran | posting_terlambat | metode_beda | tak_teralokasi | giro_ditolak (0054)
     nominal: numeric("nominal", { precision: 18, scale: 2 }).notNull(),
     pic: text("pic").notNull(), // incaso | finance
     rincian: jsonb("rincian").notNull(),
@@ -2775,7 +2775,7 @@ export const kasirKasus = pgTable("kasir_kasus", {
     unique("uq_kasir_kasus_nomor").on(t.nomor),
     index("idx_kasir_kasus_hari").on(t.databaseId, t.tanggal),
     check("kasir_kasus_nomor", sql`${t.nomor} ~ '^KASUS-[0-9]{4}-[0-9]{5,}$'`),
-    check("kasir_kasus_jenis", sql`${t.jenis} IN ('selisih_setoran', 'posting_terlambat', 'metode_beda', 'tak_teralokasi')
+    check("kasir_kasus_jenis", sql`${t.jenis} IN ('selisih_setoran', 'posting_terlambat', 'metode_beda', 'tak_teralokasi', 'giro_ditolak')
         AND (${t.jenis} = 'tak_teralokasi') = (${t.pelunasanId} IS NOT NULL)`),
     check("kasir_kasus_pic", sql`${t.pic} IN ('incaso', 'finance')`),
     check("kasir_kasus_isi", sql`${t.nominal} <> 0 AND btrim(${t.databaseId}) <> '' AND btrim(${t.dibuatOleh}) <> '' AND jsonb_typeof(${t.rincian}) = 'object'`),
@@ -2795,6 +2795,24 @@ export const kasirKasusEvent = pgTable("kasir_kasus_event", {
     check("kasir_kasus_event_alasan", sql`char_length(btrim(${t.alasan})) >= 15 AND btrim(${t.oleh}) <> ''`),
 ]);
 
+// Penandaan status per lembar giro (P0.4 tahap 4A, 0054): append-only; status = lipatan event menurut id (lib/kasir/giro.ts statusGiro). kunci =
+// nomor giro yang dirapikan; lembar = isi lembar saat ditandai (pelunasannya bisa dihapus di Accurate sesudah ditolak).
+export const giroEvent = pgTable("giro_event", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    kunci: text("kunci").notNull(),
+    jenis: text("jenis").$type<"disetor" | "cair" | "ditolak" | "batal">().notNull(),
+    tanggal: date("tanggal").notNull(), // tanggal bank (disetor/cair/ditolak) atau tanggal pembatalan
+    bank: text("bank"), // hanya disetor
+    alasan: text("alasan"), // wajib ditolak/batal
+    lembar: jsonb("lembar").notNull(),
+    oleh: text("oleh").notNull(),
+    pada: timestamp("pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+    check("giro_event_jenis", sql`${t.jenis} IN ('disetor', 'cair', 'ditolak', 'batal') AND (${t.jenis} = 'disetor') = (${t.bank} IS NOT NULL)`),
+    check("giro_event_alasan", sql`${t.jenis} NOT IN ('ditolak', 'batal') OR char_length(btrim(coalesce(${t.alasan}, ''))) >= 15`),
+    check("giro_event_isi", sql`btrim(${t.kunci}) <> '' AND btrim(${t.oleh}) <> '' AND jsonb_typeof(${t.lembar}) = 'object'`),
+]);
+
 // Cache pelunasan (sales-receipt) — ditulis HANYA pembaca sistem K1b (upsert; Kasir tidak punya jalur tulis = "Kasir tidak bisa
 // mengubah angka Incaso"). Id Accurate unik per database -> PK ber-database_id. last_update = teks Accurate apa adanya
 // (pola dd/MM/yyyy HH…, hanya dibandingkan sama/beda untuk baca ulang inkremental).
@@ -2806,6 +2824,9 @@ export const kasirPelunasan = pgTable("kasir_pelunasan", {
     metode: text("metode").notNull(), // paymentMethod: CASH_OTHER | BANK_TRANSFER | BANK_CHEQUE | OTHERS | …
     chequeAmount: numeric("cheque_amount", { precision: 18, scale: 2 }).notNull(),
     lastUpdate: text("last_update"),
+    // P0.4 tahap 4A (0054): nomor + tanggal cek, hanya BANK_CHEQUE. cheque_date NULL pada BANK_CHEQUE = belum dibaca ulang sejak 0054.
+    chequeNo: text("cheque_no"),
+    chequeDate: date("cheque_date"),
     dibacaPada: timestamp("dibaca_pada", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
     primaryKey({ name: "kasir_pelunasan_pkey", columns: [t.databaseId, t.pelunasanId] }),

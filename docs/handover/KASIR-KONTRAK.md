@@ -508,3 +508,40 @@ Bagian ini MENGGANTI bagian lama yang bertentangan (§1 "ikut salesman faktur", 
 
 ### 10.5 Prasyarat deploy
 Migrasi `0053_kasir_tiga_sumber.sql` (entri migrate-pg "kasir tiga sumber") HARUS jalan sebelum image baru; expand saja, tidak menyentuh data.
+
+## 11. Daftar giro (P0.4 tahap 4A, owner 22 Des 2026)
+
+### 11.1 Lembar
+- Satu baris = satu lembar giro, disatukan dari laporan Sales, setoran Kasir, dan pelunasan Accurate (`BANK_CHEQUE`) menurut nomornya. Nomor dirapikan
+  (huruf besar, tanpa spasi, tanpa nama bank/nominal/tanggal). Nomor tanpa seri ikut nomor berseri bila hanya satu yang cocok.
+  Nomor sama yang disebut bersama dua bank = lembar terpisah per bank, ditandai untuk diperiksa.
+- Penandaan menempel pada isi lembar saat ditandai (pelunasan dan kunjungannya), bukan hanya pada nomornya; penandaan berikutnya memakai kunci yang sama.
+  Lembar lain yang belakangan bernomor sama mendapat kunci baru (`~2`), jadi tidak bisa menimpa penolakannya.
+- Isian yang tidak terbaca ("-", "BG") = lembar kunjungan itu saja, ditandai untuk diperiksa.
+- Nilai: nominal dalam kurung di nomor cek, lalu setoran Kasir, laporan Sales, jumlah pelunasan. Satu pelunasan berisi beberapa giro tanpa nominal
+  per lembar = "Nilai belum diketahui" (tidak ditebak, tidak ikut total).
+- Jatuh tempo: Kasir/Sales, lalu "21/12" di nomor cek, lalu tanggal cek Accurate bila berbeda dari tanggal pelunasan. Selain itu "belum pasti" dan
+  tidak ikut peringatan. Yang tampil: jatuh tempo ≥ 1 Des 2026, atau pernah ditandai.
+- Lewat jatuh tempo = lebih dari 3 hari kerja (Senin sampai Sabtu) tanpa cair/ditolak.
+
+### 11.2 Status (`giro_event`, append-only)
+`diterima` -> `disetor` (Kasir, `kasir.catat`) -> `cair` | `ditolak` (Finance, `finance.update`). OM/Admin (`kasir.buka`) semua. `batal` beralasan ≥ 15 huruf
+mundur satu langkah. Cair/ditolak boleh langsung dari `diterima`.
+- `GET /api/kasir/giro`; `POST { kunci, aksi, tanggal, bank, alasan, dasar }`. `dasar` = id event terakhir yang dilihat; berbeda = 409 STATUS_BERUBAH, jadi klik
+  ganda atau dua petugas tidak pernah membuat dua kejadian.
+
+### 11.3 Ditolak
+- Membuat kasus `giro_ditolak` untuk Admin Incaso berisi semua nota dan pelunasan lembar itu. Kasus ini tidak selesai sendiri dan bukan bagian kasus hari
+  Kasir; membatalkan penolakan menutupnya.
+- Bagian nota yang dibayar giro itu tidak lagi dihitung "menunggu posting" di Form Kontrol. Bila sudah diposting, notanya terbuka sesudah Incaso membatalkan
+  pelunasannya; sampai saat itu potongannya tidak dianggap sebagai posting uang lain nota itu (tunai yang menunggu tetap menunggu).
+- Yang dikeluarkan hanya giro kunjungan yang ada di lembar itu, atau laporan menyusul dengan nomor berseri yang sama persis. Isian berisi beberapa nomor
+  sekaligus baru dikeluarkan bila semuanya ditolak, karena nilai per gironya tidak tercatat; Incaso memeriksanya lewat kasus.
+- Batas yang diterima, semuanya ke arah menahan tagihan: sampai tanggal pelunasannya dibaca ulang (biasanya semalam) pembatalan di Accurate belum terlihat;
+  pelunasan yang diposting SESUDAH penolakan dan lebih tua dari 14 hari tidak dibaca ulang otomatis; tunai yang dilaporkan sesudah giro diposting bisa
+  tetap terhitung menunggu (paling lama 90 hari) bila gironya lalu dibatalkan.
+- AccAPI TIDAK mengubah Accurate. Incaso membatalkan pelunasannya; layar menunjukkan mana yang masih ada menurut bacaan terakhir.
+
+### 11.4 Prasyarat deploy
+Migrasi `0054_giro.sql` (entri migrate-pg "daftar giro") HARUS jalan sebelum image baru, sesudah 0053. Nomor cek pelunasan lama dibaca bertahap oleh
+cron malam `penuh=1` (maks. 14 tanggal per malam).

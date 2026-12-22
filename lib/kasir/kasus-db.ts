@@ -21,7 +21,7 @@ export const bolehTindak = (pic: Pic, izin: ReadonlySet<string>) => izin.has("ka
 /** Tanggal lama (< `sebelum`) yang masih punya kasus terbuka, terbaru dulu — dibaca ulang cron malam supaya posting mundur tetap menutup kasusnya. */
 export async function tanggalKasusTerbuka(databaseId: string, sebelum: string, maks: number, deps: DepsHari = bawaanHari): Promise<string[]> {
     const r = await deps.db.execute(sql`SELECT DISTINCT k.tanggal::text AS tanggal FROM kasir_kasus k WHERE k.database_id = ${databaseId} AND k.tanggal < ${sebelum}::date
-        AND NOT EXISTS (SELECT 1 FROM kasir_kasus_event e WHERE e.kasus_id = k.id AND e.jenis <> 'catatan') ORDER BY 1 DESC LIMIT ${maks}`);
+        AND k.jenis <> 'giro_ditolak' AND NOT EXISTS (SELECT 1 FROM kasir_kasus_event e WHERE e.kasus_id = k.id AND e.jenis <> 'catatan') ORDER BY 1 DESC LIMIT ${maks}`);
     return r.rows.map((x) => String(x.tanggal));
 }
 
@@ -49,7 +49,7 @@ export async function daftarKasus(izin: ReadonlySet<string>, deps: DepsHari = ba
     return { ok: true as const, sekarang: deps.sekarang().toISOString(), selesaiMaks: SELESAI_MAKS, kasus: [...terbuka, ...tutup].map((k) => {
         const riwayat = event.filter((e) => Number(e.kasusId) === Number(k.id))
             .map((e) => ({ id: Number(e.id), jenis: e.jenis as "catatan" | "selesai" | "selesai_otomatis", alasan: e.alasan, oleh: oleh(e.oleh), pada: e.pada.toISOString() }));
-        const b = bukti.find((x) => x.tanggal === k.tanggal && x.kode === k.orang);
+        const b = k.jenis === "giro_ditolak" ? undefined : bukti.find((x) => x.tanggal === k.tanggal && x.kode === k.orang);
         return { id: Number(k.id), nomor: k.nomor, tanggal: k.tanggal, orang: k.orang, nama: namaKode.get(k.orang) ?? "", jenis: k.jenis as JenisKasus,
             nominal: k.nominal, pic: k.pic as Pic, rincian: k.rincian as Record<string, unknown>, dibuatPada: k.dibuatPada.toISOString(), dibuatOleh: oleh(k.dibuatOleh),
             selesai: riwayat.some((e) => e.jenis !== "catatan"), bolehTindak: bolehTindak(k.pic as Pic, izin), riwayat,

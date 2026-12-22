@@ -30,7 +30,7 @@ async function denganSkema(fn: (pool: Pool) => Promise<void>) {
     try {
         await pool.query(await readFile(new URL("../../docs/handover/DDL_K1A.sql", import.meta.url), "utf8"));
         const { migrations } = await import(new URL("../../scripts/migrate-pg.mjs", import.meta.url).href) as { migrations: { nama: string; sql: string }[] };
-        for (const nama of ["kasir_pelunasan_baca (status baca K1b)", "kasir_setoran giro (K2a)", "kasir tiga sumber"]) {
+        for (const nama of ["kasir_pelunasan_baca (status baca K1b)", "kasir_setoran giro (K2a)", "kasir tiga sumber", "daftar giro"]) {
             await pool.query(migrations.find((m) => m.nama === nama)!.sql);
         }
         await pool.query(`
