@@ -2028,10 +2028,36 @@ export const wajahAcuan = pgTable("wajah_acuan", {
 ]);
 
 /**
- * Item Super (owner 13 Nov 2026; 0041): item yang membentuk 80% omzet rata-rata/bulan per principal × channel (berkas "Item Super per Channel
- * per Principal"), plus daftar khusus sales MT (`salesCode` terisi). Satu baris = satu SARAN: varian bertiga belas digit sama / kode digabung
- * di berkas DIGABUNG (owner: "gabung jadi satu saran") — kode utama = omzet terbesar, varian di `kodeLain`. Unggah menggantikan seluruh
- * baris principal itu (DELETE + INSERT satu transaksi).
+ * Ringkasan faktur INV per tanggal × cabang (principal) × salesman × pelanggan × barang (owner 22 Des 2026; 0055). TURUNAN dari sales_invoice:
+ * lib/form-kontrol/omzet-barang.ts mengganti satu tanggal utuh. `dpp` = Σ dppAmount; `qty` = satuan terkecil, bonus (harga 0) tidak dihitung.
+ */
+export const omzetBarangHari = pgTable("omzet_barang_hari", {
+    tanggal: date("tanggal").notNull(),
+    cabang: text("cabang").notNull(),
+    /** accurate_employee.id; 0 = faktur tanpa salesman. */
+    salesmanId: bigint("salesman_id", { mode: "number" }).notNull(),
+    customerNo: text("customer_no").notNull(),
+    itemNo: text("item_no").notNull(),
+    dpp: numeric("dpp", { precision: 18, scale: 2, mode: "number" }).notNull(),
+    qty: numeric("qty", { mode: "number" }).notNull(),
+    faktur: integer("faktur").notNull(),
+}, (t) => [
+    primaryKey({ name: "omzet_barang_hari_pkey", columns: [t.tanggal, t.cabang, t.salesmanId, t.customerNo, t.itemNo] }),
+    index("idx_obh_toko").on(t.customerNo, t.tanggal),
+]);
+
+export const omzetHariStatus = pgTable("omzet_hari_status", {
+    tanggal: date("tanggal").primaryKey(),
+    faktur: integer("faktur").notNull(),
+    tanpaRincian: integer("tanpa_rincian").notNull(),
+    sidik: text("sidik").notNull(),
+    dihitungPada: timestamp("dihitung_pada", { withTimezone: true }).notNull(),
+});
+
+/**
+ * Item Super (owner 13 Nov 2026; 0041. Sejak 22 Des 2026 / 0055 dihitung dari faktur Accurate, bukan unggahan): barang yang membentuk 80% omzet
+ * 6 bulan penuh terakhir per principal × channel (GT, MT, OFFICE), plus daftar per salesman (`salesCode` terisi). Satu baris = satu SARAN: varian
+ * bertiga belas digit sama digabung; kode utama = omzet terbesar yang masih aktif, varian di `kodeLain`. Hitung ulang mengganti seluruh tabel.
  */
 export const itemSuper = pgTable("item_super", {
     id: text("id").primaryKey(),
@@ -2051,7 +2077,7 @@ export const itemSuper = pgTable("item_super", {
     diunggahPada: timestamp("diunggah_pada", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
     uniqueIndex("idx_item_super_unik").on(t.principle, t.channel, t.salesCode, t.kodeBarang),
-    check("item_super_channel", sql`${t.channel} IN ('GT', 'MT', 'NKA')`),
+    check("item_super_channel", sql`${t.channel} IN ('GT', 'MT', 'OFFICE')`),
 ]);
 
 /**

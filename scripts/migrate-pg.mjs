@@ -1593,6 +1593,48 @@ export const migrations = [
       RESET lock_timeout;
     `,
   },
+  {
+    // Item Super dari Accurate (owner 22 Des 2026; db/migrations/0055_item_super_accurate.sql).
+    nama: "item super dari accurate",
+    sudahAda: `SELECT 1 WHERE to_regclass('omzet_barang_hari') IS NOT NULL AND to_regclass('omzet_hari_status') IS NOT NULL
+               AND EXISTS (SELECT 1 FROM pg_constraint WHERE CASE WHEN conrelid = to_regclass('item_super') AND conname = 'item_super_channel'
+                 THEN pg_get_constraintdef(oid) LIKE '%OFFICE%' END)`,
+    sql: `
+      SET lock_timeout = '5s';
+      CREATE TABLE IF NOT EXISTS omzet_barang_hari (
+          tanggal     date NOT NULL,
+          cabang      text NOT NULL,
+          salesman_id bigint NOT NULL,
+          customer_no text NOT NULL,
+          item_no     text NOT NULL,
+          dpp         numeric(18,2) NOT NULL,
+          qty         numeric NOT NULL,
+          faktur      integer NOT NULL,
+          CONSTRAINT omzet_barang_hari_pkey PRIMARY KEY (tanggal, cabang, salesman_id, customer_no, item_no)
+      );
+      CREATE INDEX IF NOT EXISTS idx_obh_toko ON omzet_barang_hari (customer_no, tanggal);
+      CREATE TABLE IF NOT EXISTS omzet_hari_status (
+          tanggal       date PRIMARY KEY,
+          faktur        integer NOT NULL,
+          tanpa_rincian integer NOT NULL,
+          sidik         text NOT NULL,
+          dihitung_pada timestamptz NOT NULL
+      );
+      DO $is$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE CASE WHEN conrelid = 'item_super'::regclass AND conname = 'item_super_channel'
+            THEN pg_get_constraintdef(oid) LIKE '%OFFICE%' END) THEN
+          ALTER TABLE item_super DROP CONSTRAINT IF EXISTS item_super_channel;
+          UPDATE item_super SET channel = 'OFFICE' WHERE channel = 'NKA';
+          ALTER TABLE item_super ADD CONSTRAINT item_super_channel CHECK (channel IN ('GT', 'MT', 'OFFICE'));
+        END IF;
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'accapi_app') THEN
+          REVOKE TRUNCATE ON omzet_barang_hari, omzet_hari_status FROM accapi_app;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON omzet_barang_hari, omzet_hari_status TO accapi_app;
+        END IF;
+      END $is$;
+      RESET lock_timeout;
+    `,
+  },
 ];
 
 async function main() {
