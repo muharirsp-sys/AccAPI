@@ -44,7 +44,7 @@ export type NotaToko = {
     terpotong: boolean;
 };
 
-const SISA_MIN = 0.5;
+export const SISA_MIN = 0.5;
 
 /** "dd/MM/yyyy" (Accurate) atau "YYYY-MM-DD" -> "YYYY-MM-DD"; selain itu null. */
 export function tanggalIso(v: unknown): string | null {
@@ -59,7 +59,8 @@ const angka = (v: unknown) => (typeof v === "number" ? v : typeof v === "string"
 
 /**
  * Baris faktur (list.do: id, number, transDate, dueDate, totalAmount, primeOwing — atau kolom cache yang dipetakan ke nama itu) -> Nota yang
- * masih bersisa, urut paling tua dulu. Baris rusak (tanggal/angka tak terbaca) dilewati — bukan dikarang.
+ * masih bersisa, urut JATUH TEMPO paling awal dulu (Q1084: urutan bawaan alokasi pembayaran; tanpa jatuh tempo = tanggal faktur), lalu tanggal
+ * faktur dan nomor. Baris rusak (tanggal/angka tak terbaca) dilewati — bukan dikarang.
  */
 export function notaDariBaris(rows: readonly Record<string, unknown>[], hariIni: string): Nota[] {
     const kini = hari(hariIni);
@@ -75,7 +76,8 @@ export function notaDariBaris(rows: readonly Record<string, unknown>[], hariIni:
             umur: Math.max(0, Math.round(kini - hari(tanggal))), lewatTempo: lewat > 0 ? lewat : null,
         });
     }
-    return [...per.values()].sort((a, b) => b.umur - a.umur || a.nomor.localeCompare(b.nomor));
+    const tempo = (n: Nota) => n.jatuhTempo ?? n.tanggal;
+    return [...per.values()].sort((a, b) => tempo(a).localeCompare(tempo(b)) || a.tanggal.localeCompare(b.tanggal) || a.nomor.localeCompare(b.nomor));
 }
 
 export function ringkasNota(nota: readonly Nota[]): RingkasanNota {
@@ -93,33 +95,75 @@ export type CaraBayar = (typeof CARA_BAYAR)[number]["kode"];
 export const BANK_TRANSFER = ["Maybank", "Permata", "BRI", "BCA", "Mandiri", "BNI", "BSI"];
 // 3.842 dari 4.638 baris transfer unggahan terkirim per 17 Des 2026. Bukan instruksi transfer.
 export const BANK_AWAL = "Maybank";
-export type BagianBayar = { cara: CaraBayar; nominal: number; bank?: string };
-export type NotaDibayar = { fakturId: number; nomor: string; nominal: number; rincian?: BagianBayar[] };
+/**
+ * Satu instrumen pembayaran (P0.4, Q113/Q1083; owner 21 Des 2026). `id` = k1..kn dari server (urutan isian). Transfer: bank (awal Maybank) +
+ * nomor referensi BOLEH kosong. Giro: nomor BG + jatuh tempo. `fotoUrl` = bukti instrumen itu; WAJIB bila metodenya muncul lebih dari sekali
+ * (dua transfer / dua giro), selain itu foto bukti kunjungan berlaku untuk semuanya.
+ */
+export type BagianBayar = { id?: string; cara: CaraBayar; nominal: number; bank?: string; referensi?: string | null; fotoUrl?: string | null;
+    giroNomor?: string | null; giroJatuhTempo?: string | null };
+/** Bagian satu nota dari satu instrumen (`komponen` = BagianBayar.id; data sebelum P0.4 tanpa komponen). */
+export type RincianBayar = { komponen?: string; cara: CaraBayar; nominal: number; bank?: string };
+/** `sisaAwal` = sisa Accurate nota itu menurut server saat tagih pertama kali dicatat (P0.4 tiga saldo); data lama tanpa sisaAwal. */
+export type NotaDibayar = { fakturId: number; nomor: string; nominal: number; rincian?: RincianBayar[]; sisaAwal?: number };
+export const KOMPONEN_MAKS = 6;
 
-/** Alokasi dalam sen sesuai urutan nota yang ditampilkan. Server membangun ulang dari total per metode. */
+/**
+ * Alokasi dalam sen sesuai urutan nota (jatuh tempo paling awal dulu, Q1084) dan urutan instrumen. Server membangun ulang dari instrumen
+ * kiriman; rincian menyimpan id instrumen + metode + bank (bukan foto/referensi: itu di daftar instrumen).
+ */
 export function alokasiBayar(nota: NotaDibayar[], cara: BagianBayar[]): NotaDibayar[] {
     const sisa = cara.map(x => Math.round(x.nominal * 100));
     return nota.map(n => {
         let perlu = Math.round(n.nominal * 100);
-        const rincian = cara.flatMap((x, i) => {
+        const rincian = cara.flatMap((x, i): RincianBayar[] => {
             const sen = Math.min(perlu, sisa[i]);
             sisa[i] -= sen;
             perlu -= sen;
-            return sen > 0 ? [{ ...x, nominal: sen / 100 }] : [];
+            return sen > 0 ? [{ ...(x.id ? { komponen: x.id } : {}), cara: x.cara, nominal: sen / 100, ...(x.bank ? { bank: x.bank } : {}) }] : [];
         });
         return { ...n, rincian };
     });
 }
+/**
+ * Instrumen satu kunjungan untuk layar: daftar tersimpan (P0.4) bila ada, selain itu dibangun dari rincian nota lama (per metode). Tidak lagi
+ * menggabungkan dua transfer beda bank.
+ */
+export function instrumenTagih(pembayaran: readonly BagianBayar[] | null | undefined, nota: readonly NotaDibayar[] | null | undefined): BagianBayar[] {
+    return pembayaran?.length ? [...pembayaran] : metodeNota(nota);
+}
+
+/**
+ * P0.4 tahap 1 (Q115/Q1089, owner 21 Des 2026): uang yang sudah diterima di lapangan tetapi belum tercermin di sisa Accurate untuk satu nota.
+ * = Σ nominal tagih (kunjungan lain) − penurunan sisa Accurate sejak sisa tertinggi saat tagih dicatat; tidak negatif, tidak melebihi Σ nominal.
+ * Memakai saldo resmi Accurate, jadi tidak bergantung pada cache pelunasan Kasir yang tidak lengkap. ponytail: pelunasan langsung pelanggan
+ * atau retur yang diposting sesudah tagih ikut dianggap "sudah diposting" (bisa mengecilkan angka menunggu); Incaso tetap mencocokkan bukti.
+ */
+export function menungguPosting(tagih: readonly { nominal: number; sisaAwal: number }[], sisaSekarang: number): number {
+    if (!tagih.length) return 0;
+    const total = Math.round(tagih.reduce((s, t) => s + Number(t.nominal) * 100, 0));
+    const turun = Math.max(0, Math.round((Math.max(...tagih.map((t) => Number(t.sisaAwal))) - Number(sisaSekarang)) * 100));
+    return Math.min(total, Math.max(0, total - turun)) / 100;
+}
+
+/**
+ * Patokan `sisaAwal` saat kunjungan disimpan: nota yang SUDAH tersimpan di kunjungan ini mempertahankan patokannya — juga bila baris lama
+ * belum punya patokan (sisa sekarang bisa sudah dipotong posting Incaso, jadi memakainya akan mengarang angka menunggu); nota baru = sisa Accurate
+ * menurut server saat ini.
+ */
+export const patokanSisaAwal = (lama: NotaDibayar | undefined, sisaServer: number | undefined): number | undefined =>
+    lama ? lama.sisaAwal : sisaServer;
+
 export function metodeNota(nota: readonly NotaDibayar[] | null | undefined): BagianBayar[] {
     const hasil = new Map<CaraBayar, BagianBayar>();
     for (const n of nota ?? []) for (const b of n.rincian ?? []) {
         const lama = hasil.get(b.cara);
-        hasil.set(b.cara, { ...b, nominal: Math.round(((lama?.nominal ?? 0) + b.nominal) * 100) / 100 });
+        hasil.set(b.cara, { cara: b.cara, nominal: Math.round(((lama?.nominal ?? 0) + b.nominal) * 100) / 100, ...(b.bank ? { bank: b.bank } : {}) });
     }
     return [...hasil.values()];
 }
 export type Tagihan =
-    | { status: "tertagih"; nominal: number; nota: NotaDibayar[]; pembayaran?: BagianBayar[]; cara: CaraBayar; fotoUrl: string; giroNomor: string | null;
+    | { status: "tertagih"; nominal: number; nota: NotaDibayar[]; pembayaran?: BagianBayar[] | null; cara: CaraBayar; fotoUrl: string; giroNomor: string | null;
         giroJatuhTempo: string | null; catatan: string | null }
     | { status: "tidak_tertagih"; alasan: string; catatan: string | null };
 
@@ -128,6 +172,11 @@ const NOTA_MAKS = 50;
 /** Url hasil POST /api/upload/form-kontrol — satu-satunya bentuk foto yang diterima (bukan tautan luar). */
 const FOTO_SAH = /^\/api\/uploads\/form-kontrol\/[0-9a-f-]{36}\.jpg$/;
 const keSen = (v: unknown) => Math.round(angka(v) * 100) / 100;
+/** Tanggal NYATA YYYY-MM-DD (2026-13-45 = null, bukan 500 dari kolom date). */
+const tanggalSah = (v: unknown): string | null => {
+    const t = tanggalIso(v);
+    return t && !Number.isNaN(Date.parse(`${t}T00:00:00Z`)) && new Date(`${t}T00:00:00Z`).toISOString().startsWith(t) ? t : null;
+};
 
 /**
  * Isian `tagihan` dari layar: undefined = tidak dikirim (kolom tidak diubah), null = dikosongkan (toko tanpa nota), selain itu harus sah:
@@ -158,32 +207,54 @@ export function periksaTagihan(v: unknown): { tagihan: Tagihan | null | undefine
         }
         const pembayaran: BagianBayar[] = [];
         if (o.pembayaran !== undefined) {
-            if (!Array.isArray(o.pembayaran) || !o.pembayaran.length || o.pembayaran.length > 3) return { error: "Pilih 1–3 cara bayar." };
-            for (const x of o.pembayaran) {
-                const c = CARA_BAYAR.find(b => b.kode === x?.cara)?.kode;
-                const nilai = keSen(x?.nominal);
-                if (!c || pembayaran.some(b => b.cara === c) || !Number.isFinite(nilai) || nilai <= 0 || nilai > NOMINAL_MAKS)
-                    return { error: "Metode berulang atau nominal pembayaran tidak sah." };
-                const bank = typeof x.bank === "string" ? x.bank.trim() : "";
-                if (c === "transfer" && !/^[\p{L}\d .&'-]{2,40}$/u.test(bank)) return { error: "Isi nama bank transfer." };
-                pembayaran.push({ cara: c, nominal: nilai, ...(c === "transfer" ? { bank } : {}) });
+            if (!Array.isArray(o.pembayaran) || !o.pembayaran.length || o.pembayaran.length > KOMPONEN_MAKS) return { error: `Pilih 1–${KOMPONEN_MAKS} cara bayar.` };
+            const giroAtas = { nomor: typeof o.giroNomor === "string" ? o.giroNomor.trim().slice(0, 40) : "", jt: tanggalSah(o.giroJatuhTempo) };
+            for (const x of o.pembayaran as unknown[]) {
+                const r = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+                const c = CARA_BAYAR.find(b => b.kode === r.cara)?.kode;
+                const nilai = keSen(r.nominal);
+                if (!c || !Number.isFinite(nilai) || nilai <= 0 || nilai > NOMINAL_MAKS) return { error: "Cara bayar atau nominalnya tidak sah." };
+                if (c === "tunai" && pembayaran.some(b => b.cara === "tunai")) return { error: "Tunai cukup satu baris; jumlahkan nominalnya." };
+                const id = `k${pembayaran.length + 1}`;
+                const foto = typeof r.fotoUrl === "string" && r.fotoUrl.trim() ? r.fotoUrl.trim() : null;
+                if (foto && !FOTO_SAH.test(foto)) return { error: "Foto bukti cara bayar tidak sah. Ambil ulang foto." };
+                if (c === "transfer") {
+                    const bank = typeof r.bank === "string" ? r.bank.trim() : "";
+                    if (!/^[\p{L}\d .&'-]{2,40}$/u.test(bank)) return { error: "Isi nama bank transfer." };
+                    const ref = typeof r.referensi === "string" ? r.referensi.trim() : "";
+                    if (ref && !/^[\p{L}\d ./:-]{1,40}$/u.test(ref)) return { error: "Nomor referensi transfer hanya huruf, angka, spasi, titik, garis miring, titik dua, atau tanda hubung (maks. 40)." };
+                    if (ref && pembayaran.some(b => b.cara === "transfer" && b.bank?.toUpperCase() === bank.toUpperCase() && b.referensi?.toUpperCase() === ref.toUpperCase()))
+                        return { error: `Referensi ${ref} (${bank}) tercatat dua kali.` };
+                    pembayaran.push({ id, cara: c, nominal: nilai, bank, referensi: ref || null, fotoUrl: foto });
+                } else if (c === "giro") {
+                    // Layar lama mengirim nomor BG di luar daftar cara bayar: dipakai hanya bila giro satu-satunya.
+                    const nomor = typeof r.giroNomor === "string" && r.giroNomor.trim() ? r.giroNomor.trim().slice(0, 40) : giroAtas.nomor;
+                    const jt = tanggalSah(r.giroJatuhTempo) ?? giroAtas.jt;
+                    if (!nomor || !jt) return { error: "Giro wajib nomor BG dan tanggal jatuh tempo." };
+                    if (pembayaran.some(b => b.cara === "giro" && b.giroNomor === nomor)) return { error: `Nomor BG ${nomor} tercatat dua kali.` };
+                    pembayaran.push({ id, cara: c, nominal: nilai, giroNomor: nomor, giroJatuhTempo: jt, fotoUrl: foto });
+                } else pembayaran.push({ id, cara: c, nominal: nilai, fotoUrl: foto });
             }
+            // Instrumen bermetode sama (dua transfer / dua giro) wajib berbukti sendiri supaya Incaso bisa memeriksanya satu per satu.
+            const ulang = pembayaran.filter(b => b.cara !== "tunai" && pembayaran.filter(y => y.cara === b.cara).length > 1);
+            if (ulang.some(b => !b.fotoUrl)) return { error: `Setiap ${ulang[0].cara === "giro" ? "giro" : "transfer"} wajib foto buktinya sendiri bila lebih dari satu.` };
+            if (new Set(ulang.map(b => b.fotoUrl)).size !== ulang.length) return { error: "Foto bukti tiap transfer/giro harus berbeda." };
         }
-        // CHECK lama mengharuskan cara=giro jika BG diisi. Rincian per nota menjadi acuan bagi Incaso dan Kasir.
+        // CHECK lama mengharuskan cara=giro jika BG diisi. Rincian per nota + daftar instrumen menjadi acuan bagi Incaso dan Kasir.
         const cara = pembayaran.find(b => b.cara === "giro")?.cara ?? pembayaran[0]?.cara ?? CARA_BAYAR.find((c) => c.kode === o.cara)?.kode;
         if (!cara) return { error: "Pilih cara bayar." };
         const fotoUrl = typeof o.fotoUrl === "string" ? o.fotoUrl.trim() : "";
-        if (!FOTO_SAH.test(fotoUrl)) return { error: "Foto bukti bayar wajib." };
-        const giroNomor = cara === "giro" && typeof o.giroNomor === "string" ? o.giroNomor.trim().slice(0, 40) : "";
-        // Tanggal NYATA (bukan hanya bentuk): 2026-13-45 = 400 di sini, bukan 500 dari kolom date.
-        const jt = cara === "giro" ? tanggalIso(o.giroJatuhTempo) : null;
-        const giroJatuhTempo = jt && !Number.isNaN(Date.parse(`${jt}T00:00:00Z`)) && new Date(`${jt}T00:00:00Z`).toISOString().startsWith(jt) ? jt : null;
+        if (!FOTO_SAH.test(fotoUrl)) return { error: "Foto bukti wajib." };
+        const giroPertama = pembayaran.find(b => b.cara === "giro");
+        const giroNomor = giroPertama?.giroNomor ?? (cara === "giro" && typeof o.giroNomor === "string" ? o.giroNomor.trim().slice(0, 40) : "");
+        const giroJatuhTempo = giroPertama?.giroJatuhTempo ?? (cara === "giro" ? tanggalSah(o.giroJatuhTempo) : null);
         if (cara === "giro" && (!giroNomor || !giroJatuhTempo)) return { error: "Giro wajib nomor BG dan tanggal jatuh tempo." };
         const nominal = Math.round(nota.reduce((s, y) => s + y.nominal * 100, 0)) / 100;
         if (nominal > NOMINAL_MAKS) return { error: "Jumlah tertagih terlalu besar." };
         if (pembayaran.length && pembayaran.reduce((s,b) => s + Math.round(b.nominal * 100), 0) !== Math.round(nominal * 100))
             return { error: "Jumlah pembayaran harus sama dengan total nota yang ditagih." };
-        return { tagihan: { status: "tertagih", nominal, nota: pembayaran.length ? alokasiBayar(nota, pembayaran) : nota, cara, fotoUrl, giroNomor: giroNomor || null, giroJatuhTempo, catatan } };
+        return { tagihan: { status: "tertagih", nominal, nota: pembayaran.length ? alokasiBayar(nota, pembayaran) : nota, pembayaran: pembayaran.length ? pembayaran : null,
+            cara, fotoUrl, giroNomor: giroNomor || null, giroJatuhTempo, catatan } };
     }
     if (o.status === "tidak_tertagih") {
         const alasan = typeof o.alasan === "string" ? o.alasan.trim() : "";
@@ -198,11 +269,10 @@ export function periksaTagihan(v: unknown): { tagihan: Tagihan | null | undefine
 const TOLERANSI_SISA = 0.5;
 
 /**
- * Nota yang dibayar harus nota belum lunas TOKO INI (dibaca server: Accurate langsung atau cache) dan nominalnya + yang sudah dicatat
- * kunjungan LAIN hari ini untuk nota itu (`lain`) ≤ sisa (+ Rp 0,50 pembulatan). Nota yang sudah dicatat pada kunjungan ini (`tersimpan`)
- * boleh tetap ada walau sudah lunas di Accurate (Incaso sudah menginput pelunasannya), dengan nominal yang sama.
- * ponytail: `lain` hanya kunjungan HARI YANG SAMA — tagihan lapangan hari sebelumnya yang belum diinput Incaso tidak ikut dijumlah (tidak
- *   ada tanda "sudah diinput" per kunjungan); Incaso melihatnya di Tagihan Kunjungan. Upgrade: tautkan tagih_nota ke pelunasan Kasir.
+ * Nota yang dibayar harus nota belum lunas TOKO INI (dibaca server: Accurate langsung atau cache) dan nominalnya ≤ DASAR TAGIH = sisa Accurate
+ * − uang yang sudah diterima kunjungan LAIN (hari apa pun) tetapi belum diposting (`lain`, dari menungguPosting; P0.4 Q1089) + Rp 0,50
+ * pembulatan. Nota yang sudah dicatat pada kunjungan ini (`tersimpan`) boleh tetap ada walau sudah lunas di Accurate (Incaso sudah menginput
+ * pelunasannya), dengan nominal yang sama.
  */
 export function cocokNotaToko(nota: readonly NotaDibayar[], milikToko: readonly Nota[], tersimpan: readonly NotaDibayar[] = [],
     lain: ReadonlyMap<number, number> = new Map()): string | null {
@@ -214,7 +284,8 @@ export function cocokNotaToko(nota: readonly NotaDibayar[], milikToko: readonly 
         const sudah = lain.get(x.fakturId) ?? 0;
         if (x.nominal + sudah > n.sisa + TOLERANSI_SISA) {
             return sudah > 0
-                ? `Nota ${n.nomor} sudah dicatat tertagih ${sudah.toLocaleString("id-ID")} oleh kunjungan lain hari ini; sisanya ${n.sisa.toLocaleString("id-ID")}.`
+                ? `Nota ${n.nomor} sudah diterima ${sudah.toLocaleString("id-ID")} di kunjungan lain dan belum diposting Incaso; yang masih bisa ditagih `
+                    + `${Math.max(0, n.sisa - sudah).toLocaleString("id-ID")}. Konfirmasi ke Incaso bila pelanggan membayar lagi.`
                 : `Nominal nota ${n.nomor} melebihi sisanya (${n.sisa.toLocaleString("id-ID")}).`;
         }
     }

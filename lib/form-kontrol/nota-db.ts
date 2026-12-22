@@ -6,7 +6,7 @@
  * Dependensi: lib/accurate-session (resolveSyncCredentials — identitas sinkron, sama dengan cron/Kasir), lib/sync (accurateHeaders),
  *   ./db (pelangganCabang), ./nota (murni), db sales_invoice + kasir_pelunasan(_faktur).
  * Main Functions: bacaNotaToko, ringkasNotaRute, daftarTagihanKunjungan, pastikanFormTagihan, lengkapiFormTagihan, muatFormTagihan, tagihanHariIni,
- *   fakturDiForm, ubahNotaForm, tambahNotaForm, tertagihLainHari, cocokKasirHari (owner 11 Des 2026).
+ *   fakturDiForm, ubahNotaForm, tambahNotaForm, menungguPostingFaktur (P0.4), cocokKasirHari (owner 11 Des 2026).
  * Side Effects: GET Accurate sales-invoice/list.do (BACA-SAJA, ≤ 3 halaman, 8 dtk per panggilan); SELECT cache + ao_control_daily + kasir_setoran.
  *   Tulis HANYA form_tagihan(+_nota) (Form Tagihan); tidak pernah menulis ke Accurate.
  *
@@ -25,7 +25,7 @@ import { muatPetaOrang } from "@/lib/kasir/hari";
 import { orangDariKode } from "@/lib/kasir/rekonsiliasi";
 import { pelangganCabang, ruteSemuaSalesman } from "./db";
 import { DIBUANG_REBUTAN, PEMEGANG_LINTAS_HARI_MULAI } from "./constants";
-import { metodeNota, cocokSetoran, hasilNotaForm, notaDariBaris, ringkasNota, type BayarNota, type HasilNotaForm, type KunjunganTagih, type Nota, type NotaToko,
+import { SISA_MIN, menungguPosting, metodeNota, cocokSetoran, hasilNotaForm, notaDariBaris, ringkasNota, type BayarNota, type HasilNotaForm, type KunjunganTagih, type Nota, type NotaToko,
     type PerCara, type RingkasanNota } from "./nota";
 
 const HALAMAN_MAKS = 3;
@@ -114,7 +114,7 @@ export async function daftarTagihanKunjungan(tanggal: string, hariIni: string) {
         checkoutAt: aoControlDaily.checkoutAt, tagihStatus: aoControlDaily.tagihStatus, tagihNominal: aoControlDaily.tagihNominal,
         tagihAlasan: aoControlDaily.tagihAlasan, tagihCatatan: aoControlDaily.tagihCatatan, salesName: salesProfile.salesName,
         tagihNota: aoControlDaily.tagihNota, tagihCara: aoControlDaily.tagihCara, tagihFotoUrl: aoControlDaily.tagihFotoUrl,
-        tagihGiroNomor: aoControlDaily.tagihGiroNomor, tagihGiroJatuhTempo: aoControlDaily.tagihGiroJatuhTempo,
+        tagihGiroNomor: aoControlDaily.tagihGiroNomor, tagihGiroJatuhTempo: aoControlDaily.tagihGiroJatuhTempo, tagihPembayaran: aoControlDaily.tagihPembayaran,
         namaJks: sql<string | null>`(SELECT j.cust_name FROM jks_master j WHERE j.sales_code = ${aoControlDaily.salesCode}
             AND j.cust_code = ${aoControlDaily.custCode} AND j.principle = ${aoControlDaily.principle} ORDER BY j.is_active DESC LIMIT 1)`,
         namaLuar: sql<string | null>`(SELECT l.cust_name FROM kunjungan_luar_rute l WHERE l.sales_code = ${aoControlDaily.salesCode}
@@ -127,12 +127,56 @@ export async function daftarTagihanKunjungan(tanggal: string, hariIni: string) {
     for (const p of new Set(rows.map((r) => r.principle))) {
         perPrincipal.set(p, await ringkasNotaRute(rows.filter((r) => r.principle === p).map((r) => r.custCode), p, hariIni));
     }
+    const ganda = await buktiGanda(tanggal, rows);
     return rows.map(({ namaJks, namaLuar, ...r }) => ({
         ...r, custName: namaJks ?? namaLuar ?? r.custCode, salesName: r.salesName ?? r.salesCode,
         tagihNominal: r.tagihNominal == null ? null : Number(r.tagihNominal),
         checkinAt: r.checkinAt?.toISOString() ?? null, checkoutAt: r.checkoutAt?.toISOString() ?? null,
         nota: perPrincipal.get(r.principle)?.(r.custCode) ?? null,
+        buktiGanda: ganda.get(`${r.salesCode}|${r.custCode}|${r.principle}`) ?? [],
     }));
+}
+
+/** Kunci bukti instrumen: transfer = bank + referensi, giro = nomor BG (huruf besar, tanpa spasi tepi); tanpa referensi = tidak dinilai. */
+const kunciBukti = (b: { cara?: string | null; bank?: string | null; referensi?: string | null; giroNomor?: string | null }) =>
+    b.cara === "transfer" && b.referensi?.trim() ? `Referensi ${(b.bank ?? "").trim().toUpperCase()} ${b.referensi.trim().toUpperCase()}`
+        : b.cara === "giro" && b.giroNomor?.trim() ? `BG ${b.giroNomor.trim().toUpperCase()}` : null;
+
+/**
+ * P0.4 (owner 21 Des 2026: "tandai ke Incaso", tidak ditolak): referensi transfer / nomor BG yang SAMA dicatat juga di kunjungan lain (180 hari
+ * terakhir). Kunci peta = sales|toko|principal kunjungan `tanggal`; isi = kalimat per pasangan. Dua transfer sah tetap tersimpan; Incaso memeriksa.
+ */
+async function buktiGanda(tanggal: string, rows: readonly { salesCode: string; custCode: string; principle: string;
+    tagihPembayaran: { cara?: string; bank?: string; referensi?: string | null; giroNomor?: string | null }[] | null }[]) {
+    const hasil = new Map<string, string[]>();
+    const kunciHari = new Set(rows.flatMap((r) => (r.tagihPembayaran ?? []).flatMap((b) => { const k = kunciBukti(b); return k ? [k] : []; })));
+    if (kunciHari.size === 0) return hasil;
+    const dari = new Date(Date.parse(`${tanggal}T00:00:00Z`) - 180 * 86_400_000).toISOString().slice(0, 10);
+    const { rows: semua } = await db.execute(sql`SELECT a.sales_code, a.cust_code, a.principle, a.date, k->>'cara' AS cara, k->>'bank' AS bank,
+            k->>'referensi' AS referensi, k->>'giroNomor' AS giro_nomor,
+            coalesce((SELECT j.cust_name FROM jks_master j WHERE j.sales_code = a.sales_code AND j.cust_code = a.cust_code AND j.principle = a.principle
+                ORDER BY j.is_active DESC LIMIT 1), a.cust_code) AS nama
+        FROM ao_control_daily a CROSS JOIN LATERAL jsonb_array_elements(a.tagih_pembayaran) k
+        WHERE a.tagih_status = 'tertagih' AND jsonb_typeof(a.tagih_pembayaran) = 'array' AND a.date >= ${dari}
+            AND ((k->>'cara') = 'transfer' AND coalesce(btrim(k->>'referensi'), '') <> '' OR (k->>'cara') = 'giro')`);
+    const per = new Map<string, { kunjungan: string; teks: string }[]>();
+    for (const x of semua) {
+        const k = kunciBukti({ cara: String(x.cara), bank: x.bank as string | null, referensi: x.referensi as string | null, giroNomor: x.giro_nomor as string | null });
+        if (!k || !kunciHari.has(k)) continue;
+        per.set(k, [...(per.get(k) ?? []), { kunjungan: `${x.sales_code}|${x.cust_code}|${x.principle}|${x.date}`,
+            teks: `${x.sales_code} · ${x.nama} · ${String(x.date)}` }]);
+    }
+    for (const r of rows) {
+        const sendiri = `${r.salesCode}|${r.custCode}|${r.principle}|${tanggal}`;
+        const catat: string[] = [];
+        for (const b of r.tagihPembayaran ?? []) {
+            const k = kunciBukti(b);
+            const lain = k ? (per.get(k) ?? []).filter((x) => x.kunjungan !== sendiri) : [];
+            if (k && lain.length) catat.push(`${k} juga dicatat di ${lain.map((x) => x.teks).join("; ")}`);
+        }
+        if (catat.length) hasil.set(`${r.salesCode}|${r.custCode}|${r.principle}`, catat);
+    }
+    return hasil;
 }
 export type BarisTagihan = Awaited<ReturnType<typeof daftarTagihanKunjungan>>[number];
 
@@ -200,6 +244,11 @@ async function notaRute(rute: readonly BarisRute[], tanggal: string): Promise<Ma
         if (!per.has(n.nota.fakturId)) per.set(n.nota.fakturId, n.nota);
         isi.set(n.salesCode, per);
     }
+    // P0.4 (Q1089): nota yang uangnya SUDAH diterima penuh di lapangan dan tinggal menunggu posting Incaso tidak dibawa lagi.
+    const sisa = new Map([...isi.values()].flatMap((m) => [...m.values()].map((n) => [n.fakturId, Number(n.sisa)] as const)));
+    // Gagal dibaca = form tetap tersusun seperti sebelum P0.4 (tanpa pengecualian), bukan gagal sehari penuh.
+    const menunggu = await menungguPostingFaktur(sisa, tanggal).catch((e) => { console.error("[form-tagihan] menunggu posting", e); return new Map<number, number>(); });
+    for (const m of isi.values()) for (const [id, n] of m) if (Number(n.sisa) - (menunggu.get(id) ?? 0) <= SISA_MIN) m.delete(id);
     return isi;
 }
 
@@ -482,12 +531,15 @@ export async function muatFormTagihan(tanggal: string, salesCodes: string[] | nu
     const sisa = new Map((ids.length === 0 ? [] : await db.select({ id: salesInvoiceCache.id, sisa: salesInvoiceCache.outstanding })
         .from(salesInvoiceCache).where(inArray(salesInvoiceCache.id, ids))).map((r) => [Number(r.id), r.sisa == null ? null : Math.max(0, Number(r.sisa))]));
     const namaPer = new Map(nama.map((n) => [n.salesCode, n.salesName]));
+    // P0.4 (Q1089): uang yang sudah diterima kunjungan tetapi belum diposting, per nota (dibanding sisa cache sekarang).
+    const menunggu = await menungguPostingFaktur(new Map([...sisa].flatMap(([id, v]) => v == null ? [] : [[id, v] as [number, number]])), tanggal).catch(() => new Map<number, number>());
     return head.map((h) => {
         const k: KunjunganTagih[] = kunjungan.filter((x) => x.salesCode === h.salesCode);
         return { formId: h.id, salesCode: h.salesCode, salesName: namaPer.get(h.salesCode) ?? h.salesCode, dibuatPada: h.dibuatPada.toISOString(),
             dibuatOleh: h.dibuatOleh, nota: nota.filter((n) => n.formId === h.id).map((n) => ({ ...n,
                 hasil: hasilNotaForm({ fakturId: n.fakturId, custCode: n.custCode, principle: n.principle }, k),
-                sisaSekarang: sisa.has(n.fakturId) ? (sisa.get(n.fakturId)! <= 0.5 ? 0 : sisa.get(n.fakturId)!) : null })) };
+                sisaSekarang: sisa.has(n.fakturId) ? (sisa.get(n.fakturId)! <= 0.5 ? 0 : sisa.get(n.fakturId)!) : null,
+                menunggu: menunggu.get(n.fakturId) ?? 0 })) };
     });
 }
 
@@ -641,13 +693,37 @@ export async function cocokKasirHari(tanggal: string) {
  * Nominal tertagih per faktur dari kunjungan LAIN pada tanggal itu (semua salesman, kecuali kunjungan `k` sendiri) — penjaga nota yang sama
  * ditagih dua kali dalam sehari (cocokNotaToko `lain`).
  */
-export async function tertagihLainHari(k: { salesCode: string; custCode: string; principle: string; date: string }): Promise<Map<number, number>> {
-    const rows = await db.select({ s: aoControlDaily.salesCode, c: aoControlDaily.custCode, p: aoControlDaily.principle, nota: aoControlDaily.tagihNota })
-        .from(aoControlDaily).where(and(eq(aoControlDaily.date, k.date), eq(aoControlDaily.tagihStatus, "tertagih"), isNotNull(aoControlDaily.tagihNota)));
+/** P0.4: tagih lapangan yang masih dihitung menunggu posting. ponytail: lebih tua dari ini = selisih urusan Incaso, bukan pengurang dasar tagih. */
+const HARI_MENUNGGU = 90;
+type KunciKunjunganTagih = { salesCode: string; custCode: string; principle: string; date: string };
+
+/**
+ * P0.4 tahap 1 (Q115/Q1089, owner 21 Des 2026): uang yang sudah diterima kunjungan (hari apa pun dalam HARI_MENUNGGU) tetapi belum tercermin di
+ * sisa Accurate, per faktur — menungguPosting(tagih bersisaAwal, sisa sekarang). `sisa` = sisa Accurate SEKARANG per faktur (bacaan server).
+ * `kecuali` = kunjungan yang sedang disimpan (nilainya sendiri tidak mengurangi dirinya). Baris sebelum P0.4 (tanpa sisaAwal) hanya dihitung bila
+ * HARI YANG SAMA dengan `hariIni` (penuh, seperti penjaga lama tertagihLainHari): tanpa patokan, lintas hari tidak bisa dinilai.
+ */
+export async function menungguPostingFaktur(sisa: ReadonlyMap<number, number>, hariIni: string, kecuali?: KunciKunjunganTagih): Promise<Map<number, number>> {
     const per = new Map<number, number>();
+    const ids = [...sisa.keys()];
+    if (ids.length === 0) return per;
+    const dari = new Date(Date.parse(`${hariIni}T00:00:00Z`) - HARI_MENUNGGU * 86_400_000).toISOString().slice(0, 10);
+    const { rows } = await db.execute(sql`SELECT a.sales_code, a.cust_code, a.principle, a.date, (x->>'fakturId')::bigint AS faktur_id,
+            (x->>'nominal')::numeric AS nominal, (x->>'sisaAwal')::numeric AS sisa_awal
+        FROM ao_control_daily a CROSS JOIN LATERAL jsonb_array_elements(a.tagih_nota) x
+        WHERE a.tagih_status = 'tertagih' AND jsonb_typeof(a.tagih_nota) = 'array' AND a.date >= ${dari} AND a.date <= ${hariIni}
+            AND (x->>'sisaAwal' IS NOT NULL OR a.date = ${hariIni}) AND (x->>'fakturId')::bigint = ANY(${sql.param(ids)}::bigint[])`);
+    const tagih = new Map<number, { nominal: number; sisaAwal: number }[]>();
     for (const r of rows) {
-        if (r.s === k.salesCode && r.c === k.custCode && r.p === k.principle) continue;
-        for (const x of r.nota ?? []) per.set(Number(x.fakturId), Math.round(((per.get(Number(x.fakturId)) ?? 0) + Number(x.nominal)) * 100) / 100);
+        if (kecuali && r.sales_code === kecuali.salesCode && r.cust_code === kecuali.custCode && r.principle === kecuali.principle && r.date === kecuali.date) continue;
+        const id = Number(r.faktur_id);
+        // Baris lama hari ini tanpa patokan: patokan = sisa sekarang (belum diposting = dihitung penuh).
+        const sisaAwal = r.sisa_awal == null ? sisa.get(id) ?? 0 : Number(r.sisa_awal);
+        tagih.set(id, [...(tagih.get(id) ?? []), { nominal: Number(r.nominal), sisaAwal }]);
+    }
+    for (const [id, t] of tagih) {
+        const m = menungguPosting(t, sisa.get(id) ?? 0);
+        if (m > 0) per.set(id, m);
     }
     return per;
 }

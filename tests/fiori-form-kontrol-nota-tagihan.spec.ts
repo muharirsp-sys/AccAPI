@@ -29,7 +29,7 @@ const NOTA = {
 };
 const TANPA_NOTA = { ...NOTA, nota: [], bayar: [], ringkas: { jumlah: 0, nilai: 0, tertagih: 0, sisa: 0, umurMaks: 0, lewatTempo: 0 } };
 
-type K = { status: string; checkin: boolean; nota: unknown; wajah?: { status: string; skor: number | null } };
+type K = { status: string; checkin: boolean; nota: unknown; wajah?: { status: string; skor: number | null }; menunggu?: Record<number, number> };
 
 async function mockFk(page: Page, k: K) {
     const tulis: Request[] = [];
@@ -42,7 +42,7 @@ async function mockFk(page: Page, k: K) {
         if (p === "my-scope") return route.fulfill(json(SCOPE));
         if (p === "reasons") return route.fulfill(json({ rows: [{ id: "R01", reasonCode: "R01", label: "Stok masih cukup", category: "stok" },
             { id: "R15", reasonCode: "R15", label: "Toko tutup", category: "kunjungan" }] }));
-        if (p === "nota") return route.fulfill(json({ ok: true, nota: k.nota, diForm: [11] }));
+        if (p === "nota") return route.fulfill(json({ ok: true, nota: k.nota, diForm: [11], menunggu: k.menunggu ?? {} }));
         if (p === "checkin") { k.checkin = true; return route.fulfill(json({ success: true, id: "a1", diajukanKeIt: false, wajah: k.wajah ?? { status: "cocok", skor: 0.8 } })); }
         if (p === "ao-control" && req.method() === "POST") { k.status = String(req.postDataJSON().status); return route.fulfill(json({ success: true, id: "a1" })); }
         if (p === "visit") {
@@ -123,10 +123,12 @@ test("Tertagih per nota: centang + nominal + cara bayar + foto wajib; toko tutup
     await nominal.fill("750.000");
     await expect(nominal).toHaveValue("750000");
     await expect(page.getByText("Pilih cara bayar").first()).toBeVisible();
-    await main.getByRole("checkbox", { name: "Tunai" }).check();
-    await main.getByRole("checkbox", { name: "Transfer" }).check();
-    await expect(main.getByLabel("Bank tujuan transfer")).toHaveValue("Maybank");
-    await main.getByLabel("Bank tujuan transfer").selectOption("BRI");
+    // P0.4: cara bayar = daftar instrumen (tombol tambah), bank transfer awal Maybank.
+    await main.getByRole("button", { name: "+ Tunai" }).click();
+    await main.getByRole("button", { name: "+ Transfer" }).click();
+    await expect(main.getByRole("button", { name: "+ Tunai" })).toHaveAttribute("aria-disabled", "true");
+    await expect(main.getByLabel("Bank tujuan")).toHaveValue("Maybank");
+    await main.getByLabel("Bank tujuan").selectOption("BRI");
     await main.getByLabel("Nominal Tunai").fill("250000");
     await main.getByLabel("Nominal Transfer").fill("500000");
     await expect(main.getByText("Jumlah sesuai dengan total nota.")).toBeVisible();
@@ -146,7 +148,7 @@ test("Tertagih per nota: centang + nominal + cara bayar + foto wajib; toko tutup
     await expect(main.getByText("Langkah 4 dari 4 · Check-out")).toBeVisible(NAV);
     expect(postKe(tulis, "/ao-control")[0].tagihan).toEqual({ status: "tertagih", nominal: 750_000, nota: [{ fakturId: 11, nominal: 750_000, nomor: "INV/2610/KN0001",
             rincian: [{ cara: "tunai", nominal: 250000 }, { cara: "transfer", nominal: 500000, bank: "BRI" }] }],
-        pembayaran: [{ cara: "tunai", nominal: 250000 }, { cara: "transfer", nominal: 500000, bank: "BRI" }],
+        pembayaran: [{ cara: "tunai", nominal: 250000, fotoUrl: null }, { cara: "transfer", nominal: 500000, bank: "BRI", referensi: null, fotoUrl: null }],
         cara: "tunai", fotoUrl: "/api/uploads/form-kontrol/selfie.jpg", giroNomor: null, giroJatuhTempo: null, catatan: null });
 
     // Toko tanpa nota: tidak ada pertanyaan tagih, payload tanpa kunci tagihan.
@@ -224,4 +226,75 @@ test("Tagihan Kunjungan (Incaso): bawaan tidak tertagih & tidak order; saringan 
     const file=await download;
     expect(file.suggestedFilename()).toBe(`Tagihan-${HARI_INI}-S-01-42.pdf`);
     expect(await file.failure()).toBeNull();
+});
+
+test("P0.4: dua transfer beda bank, foto per transfer + referensi; nota diterima penuh tidak bisa dicentang; tiga saldo", async ({ page }) => {
+    // Nota 11 sisa 1,5 jt dengan 500 rb diterima kunjungan lain (menunggu posting); nota 12 sisa 800 rb sudah diterima penuh.
+    const k: K = { status: "not_visited", checkin: true, nota: NOTA, menunggu: { 11: 500_000, 12: 800_000 } };
+    const tulis = await mockFk(page, k);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(URL_KUNJUNGAN, NAV);
+    const main = page.locator("main");
+    await expect(main.getByText("2 nota belum lunas · sisa")).toBeVisible(NAV);
+    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
+    await main.getByLabel("Alasan tidak order").selectOption("R01");
+    await main.getByRole("radiogroup", { name: "Hasil tagih nota" }).getByText("Tertagih", { exact: true }).click();
+    await expect(main.getByLabel("Nota INV/2611/KN0009 dibayar")).toBeDisabled();
+    await expect(main.getByText("Sudah diterima, menunggu posting").filter({ visible: true })).toHaveCount(1);
+    await expect(main.getByText(/diterima Rp.?500\.000 menunggu posting/).filter({ visible: true }).first()).toBeVisible();
+    await main.getByLabel("Nota INV/2610/KN0001 dibayar").check();
+    await expect(main.getByLabel(/Nominal dibayar INV\/2610\/KN0001/)).toHaveValue("1000000");
+    await main.getByRole("button", { name: "+ Transfer" }).click();
+    await main.getByRole("button", { name: "+ Transfer" }).click();
+    const t1 = main.getByRole("group", { name: "Cara bayar Transfer 1" });
+    const t2 = main.getByRole("group", { name: "Cara bayar Transfer 2" });
+    await t1.getByLabel("Nominal Transfer 1").fill("600000");
+    await t2.getByLabel("Nominal Transfer 2").fill("400000");
+    await t2.getByLabel("Bank tujuan").selectOption("BCA");
+    await t2.getByLabel("No. referensi (bila ada)").fill("FT9");
+    await expect(main.getByText("Jumlah sesuai dengan total nota.")).toBeVisible();
+    await expect(page.getByText("Ambil foto bukti setiap transfer/giro").first()).toBeVisible();
+    const foto = async (nama: string) => {
+        await main.getByRole("button", { name: nama }).click();
+        const kamera = page.getByRole("dialog", { name: "Foto Bukti Kunjungan" });
+        await kamera.locator('input[type="file"]').setInputFiles({ name: "bukti.png", mimeType: "image/png", buffer: PNG });
+        await kamera.getByRole("button", { name: /Gunakan/ }).click();
+        await expect(kamera).toHaveCount(0, NAV);
+    };
+    await foto("Foto bukti Transfer 1 *");
+    await foto("Foto bukti Transfer 2 *");
+    await foto("Ambil foto bukti bayar");
+    await noOverflow(page);
+    await page.screenshot({ path: `${process.env.SHOT_DIR ?? "test-results/nota-tagihan"}/p04-dua-transfer-390.png`, fullPage: true });
+    await main.getByRole("button", { name: "Simpan & lanjut" }).click();
+    await expect(main.getByText("Langkah 4 dari 4 · Check-out")).toBeVisible(NAV);
+    const FOTO = "/api/uploads/form-kontrol/selfie.jpg";
+    expect(postKe(tulis, "/ao-control")[0].tagihan.pembayaran).toEqual([
+        { cara: "transfer", nominal: 600000, bank: "Maybank", referensi: null, fotoUrl: FOTO },
+        { cara: "transfer", nominal: 400000, bank: "BCA", referensi: "FT9", fotoUrl: FOTO }]);
+});
+
+test("P0.4 Incaso: instrumen per baris (bank, referensi, BG, bukti) dan tanda referensi sama di kunjungan lain", async ({ page }) => {
+    const rows = [{ salesCode: "S-01", salesName: "SALES A", custCode: "C-03", custName: "PELANGGAN C", principle: "CABANG A", status: "not_order",
+        noOrderReasonCode: "R01", checkinAt: jam("09:00"), checkoutAt: jam("09:20"), tagihStatus: "tertagih", tagihNominal: 1_000_000, tagihAlasan: null,
+        tagihCatatan: null, tagihCara: "giro", tagihFotoUrl: "/api/uploads/form-kontrol/a.jpg", tagihGiroNomor: "BG-7", tagihGiroJatuhTempo: "2027-01-15",
+        nota: { jumlah: 1, nilai: 1_000_000, tertagih: 0, sisa: 1_000_000, umurMaks: 10, lewatTempo: 0 },
+        tagihNota: [{ fakturId: 11, nomor: "INV/2610/KN0001", nominal: 1_000_000 }],
+        tagihPembayaran: [{ id: "k1", cara: "transfer", nominal: 600_000, bank: "Maybank", referensi: null, fotoUrl: "/api/uploads/form-kontrol/b.jpg" },
+            { id: "k2", cara: "transfer", nominal: 300_000, bank: "BCA", referensi: "FT9", fotoUrl: "/api/uploads/form-kontrol/c.jpg" },
+            { id: "k3", cara: "giro", nominal: 100_000, giroNomor: "BG-7", giroJatuhTempo: "2027-01-15", fotoUrl: null }],
+        buktiGanda: ["Referensi BCA FT9 juga dicatat di S-02 · PELANGGAN B · 2026-12-20"] }];
+    await page.route("**/api/form-kontrol/tagihan**", (r) => r.fulfill(json({ ok: true, tanggal: HARI_INI, rows })));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/tagihan-kunjungan", NAV);
+    const main = page.locator("main");
+    await main.getByRole("group", { name: "Saring kunjungan" }).getByRole("button", { name: /^Tertagih/ }).click();
+    const cara = main.getByRole("list", { name: "Cara bayar" }).filter({ visible: true });
+    await expect(cara.getByRole("listitem")).toHaveCount(3, NAV);
+    await expect(cara).toContainText("Transfer Maybank");
+    await expect(cara).toContainText("Transfer BCA");
+    await expect(cara).toContainText("ref FT9");
+    await expect(cara).toContainText("BG BG-7, jatuh tempo 2027-01-15");
+    await expect(main.getByText("Periksa: Referensi BCA FT9 juga dicatat di S-02 · PELANGGAN B · 2026-12-20").filter({ visible: true })).toHaveCount(1);
+    await page.screenshot({ path: `${process.env.SHOT_DIR ?? "test-results/nota-tagihan"}/p04-incaso-1280.png`, fullPage: true });
 });

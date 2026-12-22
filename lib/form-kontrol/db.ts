@@ -668,6 +668,8 @@ export async function upsertAoControl(data: KunciKunjungan & {
             tagihFotoUrl: bayar?.fotoUrl ?? null,
             tagihGiroNomor: bayar?.giroNomor ?? null,
             tagihGiroJatuhTempo: bayar?.giroJatuhTempo ?? null,
+            // P0.4 (0052): daftar instrumen; layar lama tanpa daftar = NULL (instrumen dibangun dari rincian nota).
+            tagihPembayaran: bayar?.pembayaran ?? null,
         };
         const [row] = await tx.insert(aoControlDaily).values({
             id: randomUUID(), salesCode: data.salesCode, custCode: data.custCode,

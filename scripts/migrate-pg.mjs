@@ -1462,6 +1462,17 @@ export const migrations = [
       RESET lock_timeout;
     `,
   },
+  {
+    // 2026-12-21 (P0.4 Pembayaran, owner; zona §3 skema — butuh review manusia). EXPAND: 1 kolom jsonb nullable tanpa default di
+    // ao_control_daily (katalog saja). lib/form-kontrol/db.ts menulisnya, jadi wajib ada SEBELUM server jalan. SQL = db/migrations/0052.
+    nama: "tagih pembayaran",
+    sudahAda: `SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('ao_control_daily') AND NOT attisdropped AND attname = 'tagih_pembayaran'`,
+    sql: `
+      SET lock_timeout = '5s';
+      ALTER TABLE ao_control_daily ADD COLUMN IF NOT EXISTS tagih_pembayaran jsonb;
+      RESET lock_timeout;
+    `,
+  },
 ];
 
 async function main() {
