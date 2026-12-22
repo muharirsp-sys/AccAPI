@@ -90,10 +90,12 @@ export async function POST(req: NextRequest) {
 
     let result: Record<string, unknown>;
     try {
-        const resp = await fetch(`${fastapiBase()}/laporan-harian/process`, { method: "POST", body: fwd });
+        const resp = await fetch(`${fastapiBase()}/laporan-harian/process`, {
+            method: "POST", body: fwd, headers: { cookie: req.headers.get("cookie") ?? "" },
+        });
         result = await resp.json();
         if (!resp.ok || !result?.ok) {
-            return NextResponse.json({ error: "Proses FastAPI gagal", detail: result?.error ?? null }, { status: 502 });
+            return NextResponse.json({ error: "Proses FastAPI gagal", detail: result?.error ?? result?.detail ?? null }, { status: 502 });
         }
     } catch (e) {
         return NextResponse.json({ error: "Tidak bisa menghubungi FastAPI backend", detail: String(e) }, { status: 502 });

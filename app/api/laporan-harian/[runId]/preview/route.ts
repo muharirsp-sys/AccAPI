@@ -20,8 +20,9 @@ function fastapiBase(): string {
 
 async function backendError(response: Response): Promise<string | null> {
     try {
-        const payload = await response.json() as { error?: unknown };
-        return typeof payload.error === "string" ? payload.error : null;
+        const payload = await response.json() as { error?: unknown; detail?: unknown };
+        if (typeof payload.error === "string") return payload.error;
+        return typeof payload.detail === "string" ? payload.detail : null;
     } catch {
         return null;
     }
@@ -44,7 +45,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ runId: stri
         const isDownload = req.nextUrl.searchParams.get("download") === "1";
         const isManagerHtml = fileName === `${run.reportDate}_Laporan_Pak_Fahdhar.html`;
         const endpoint = isDownload || isManagerHtml ? "file" : "preview";
-        const requestHeaders = new Headers();
+        // FastAPI memeriksa sesi & izin pemakainya sendiri.
+        const requestHeaders = new Headers({ cookie: req.headers.get("cookie") ?? "" });
         const range = req.headers.get("range");
         if (isDownload && range) requestHeaders.set("range", range);
 
