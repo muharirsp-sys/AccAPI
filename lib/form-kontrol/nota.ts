@@ -5,7 +5,7 @@
  * Caller: lib/form-kontrol/nota-db.ts (bacaNotaToko, ringkasNotaRute), app/api/form-kontrol/ao-control (periksaTagihan),
  *   app/(dashboard)/form-kontrol/visit/[custCode]/Nota.tsx (tipe + teks).
  * Dependensi: ./constants (ALASAN_TIDAK_TERTAGIH, TOKO_TUTUP_CODE).
- * Main Functions: tanggalIso, notaDariBaris, ringkasNota, periksaTagihan, tagihanTokoTutup.
+ * Main Functions: tanggalIso, sapuanBerlaku, notaDariBaris, ringkasNota, periksaTagihan, tagihanTokoTutup.
  * Side Effects: Tidak ada.
  *
  * Definisi (owner 16 Nov 2026, "berapa yang keluar, berapa yang tertagih"): keluar = nilai faktur (totalAmount, termasuk PPN); sisa = primeOwing
@@ -34,9 +34,14 @@ export type RingkasanNota = { jumlah: number; nilai: number; tertagih: number; s
 /** Pembayaran yang tercatat Incaso (cache pelunasan Kasir ↔ Incaso) untuk satu nota. */
 export type BayarNota = { fakturId: number; tanggal: string; nomor: string; metode: string; nominal: number };
 export type NotaToko = {
-    /** accurate = dibaca langsung saat ini; sinkron = cache sales_invoice (Accurate tidak terbaca), bisa tertinggal ± 1 jam. */
-    sumber: "accurate" | "sinkron";
+    /**
+     * accurate = dibaca langsung saat ini; data = cache sales_invoice yang sisanya sudah dicocokkan dengan Accurate (sapuan masih berlaku) dan
+     * diikuti webhook; sinkron = cache apa adanya (Accurate tidak terbaca, atau salinan untuk mode luring), bisa tertinggal.
+     */
+    sumber: "accurate" | "data" | "sinkron";
     dibacaPada: string;
+    /** Jam sapuan sisa tagihan tuntas terakhir (lib/sync bacaSapuanSisa); null = belum pernah. */
+    dicocokkan: string | null;
     nota: Nota[];
     ringkas: RingkasanNota;
     bayar: BayarNota[];
@@ -45,6 +50,14 @@ export type NotaToko = {
 };
 
 export const SISA_MIN = 0.5;
+
+/** Sapuan sisa tagihan 05.00 WITA berlaku sampai ±19.00 (satu hari kerja); lebih tua = nota dibaca langsung dari Accurate lagi. */
+export const SAPUAN_BERLAKU_JAM = 14;
+/** Sapuan masih berlaku? Tak ada, tak terbaca, atau bertanggal masa depan = tidak. */
+export function sapuanBerlaku(pada: string | null | undefined, kini = Date.now()): boolean {
+    const umur = pada ? kini - Date.parse(pada) : NaN;
+    return umur >= 0 && umur <= SAPUAN_BERLAKU_JAM * 3_600_000;
+}
 
 /** "dd/MM/yyyy" (Accurate) atau "YYYY-MM-DD" -> "YYYY-MM-DD"; selain itu null. */
 export function tanggalIso(v: unknown): string | null {

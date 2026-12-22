@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { periksaTagihan, metodeNota } from "./nota";
-import { angkaNota, formTagihanPdf } from "./form-tagihan-pdf";
+import { angkaNota, formTagihanPdf, kalimatJamData } from "./form-tagihan-pdf";
 import { PDFDocument } from "pdf-lib";
 import { loginBersama } from "../batas-login";
 import { REF_KUNJUNGAN, periksaRefOrder } from "./order-kunjungan";
@@ -39,7 +39,7 @@ test("Konfirmasi kunjungan tidak menyamar sebagai order DMS", () => {
 test("PDF A4 mendatar: daftar panjang dipisah per 22 nota, nota dibuang tidak dicetak; umur, TOP, over due, BB/C", async () => {
     const nota = Array.from({length:23}, (_,i) => ({ nomor:"INV/"+i, tanggalFaktur:"2026-12-12", custName:"Toko",
         custCode:"C-0", sisa:5000, nilai:5000, jatuhTempo:"2026-12-26" as string | null, dibuangPada:null as string | null, principle:"CUSSONS" }));
-    const buat = async () => PDFDocument.load(await formTagihanPdf({salesCode:"S-1",salesName:"Sales",formId:1,nota}, "2026-12-21"));
+    const buat = async () => PDFDocument.load(await formTagihanPdf({salesCode:"S-1",salesName:"Sales",formId:1,dibuatPada:"2026-12-20T22:10:00.000Z",nota}, "2026-12-21"));
     assert.equal((await buat()).getPageCount(), 2);
     nota[0].dibuangPada = "2026-12-21";
     assert.equal((await buat()).getPageCount(), 1);
@@ -47,6 +47,12 @@ test("PDF A4 mendatar: daftar panjang dipisah per 22 nota, nota dibuang tidak di
     assert.deepEqual(angkaNota({ tanggalFaktur:"2026-10-28", jatuhTempo:"2026-11-11", sisa:19865536, nilai:19865536 }, "2026-12-19"), { umur:52, top:14, overDue:38, ket:"BB" });
     assert.deepEqual(angkaNota({ tanggalFaktur:"2026-12-12", jatuhTempo:"2026-12-26", sisa:100, nilai:500 }, "2026-12-21"), { umur:9, top:14, overDue:0, ket:"C" });
     assert.deepEqual(angkaNota({ tanggalFaktur:null, jatuhTempo:null, sisa:100, nilai:null }, "2026-12-21"), { umur:null, top:null, overDue:null, ket:"BB" });
+});
+test("Jam data di kaki form: jam susun WITA; jam cocok hanya bila lebih awal daripada jam susun", () => {
+    const susun = "2026-12-20T22:10:00.000Z"; // 21 Des 06.10 WITA
+    assert.equal(kalimatJamData(susun, "2026-12-20T21:00:00.000Z"),
+        "Sisa tagihan saat form disusun, 21/12/2026 06.10 WITA, data dicocokkan dengan Accurate 21/12/2026 05.00 WITA.");
+    for (const siang of ["2026-12-21T04:30:00.000Z", null, undefined]) assert.equal(kalimatJamData(susun, siang), "Sisa tagihan saat form disusun, 21/12/2026 06.10 WITA.");
 });
 test("Antrean login jaringan bersama tidak mengunci akun lain setelah 6 kegagalan satu akun", async () => {
     const coba = (email:string, status:number) => loginBersama(new Request("http://localhost", {method:"POST",

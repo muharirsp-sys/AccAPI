@@ -20,7 +20,7 @@ const STORE = { id: "j1", salesCode: "S-01", salesName: "SALES A", custCode: "C-
     principle: "CABANG A", visitFrequency: 4, targetToko: 2_000_000 };
 const URL_KUNJUNGAN = `/form-kontrol/visit/C-01?salesCode=S-01&principle=CABANG+A&date=${HARI_INI}`;
 const NOTA = {
-    sumber: "accurate", dibacaPada: jam("08:12"), terpotong: false,
+    sumber: "accurate", dibacaPada: jam("08:12"), dicocokkan: null, terpotong: false,
     nota: [
         { id: 11, nomor: "INV/2610/KN0001", tanggal: "2026-10-02", jatuhTempo: "2026-11-01", nilai: 2_000_000, tertagih: 500_000, sisa: 1_500_000, umur: 45, lewatTempo: 15 },
         { id: 12, nomor: "INV/2611/KN0009", tanggal: "2026-11-10", jatuhTempo: "2026-12-10", nilai: 800_000, tertagih: 0, sisa: 800_000, umur: 6, lewatTempo: null },
@@ -105,6 +105,55 @@ test("Nota belum lunas tampil; tidak order + tidak tertagih wajib dicatat; langs
     expect(postKe(tulis, "/ao-control")).toEqual([{ salesCode: "S-01", custCode: "C-01", principle: "CABANG A", date: HARI_INI, status: "not_order",
         noOrderReasonCode: "R01", noOrderNote: "", kondisiToko: null, kondisiCatatan: null, tagihan: { status: "tidak_tertagih", alasan: "JANJI_BAYAR", catatan: "bayar Kamis" } }]);
     expect(postKe(tulis, "/merchandising")).toHaveLength(0);
+});
+
+test("Nota dari data kita: jam cocok tampil, periksa langsung ke Accurate; sisa berubah saat menyimpan = daftar terbaru, isian tetap", async ({ page }) => {
+    const k: K = { status: "not_visited", checkin: true, nota: { ...NOTA, sumber: "data", dicocokkan: jam("05:00") } };
+    await mockFk(page, k);
+    const langsung = { ...NOTA, nota: [{ ...NOTA.nota[0], tertagih: 1_400_000, sisa: 600_000 }, NOTA.nota[1]], ringkas: { ...NOTA.ringkas, tertagih: 1_400_000, sisa: 1_400_000 } };
+    const diminta: (string | null)[] = [];
+    let sisaBaru = false;
+    await page.route("**/api/form-kontrol/nota?**", (r) => {
+        const sumber = new URL(r.request().url()).searchParams.get("sumber");
+        diminta.push(sumber);
+        return r.fulfill(json({ ok: true, nota: sumber === "accurate" ? (sisaBaru ? langsung : NOTA) : k.nota, diForm: [11], menunggu: {} }));
+    });
+    await page.route("**/api/form-kontrol/ao-control", (r) => r.request().method() !== "POST" ? r.fallback()
+        : r.fulfill(json({ ok: false, kode: "NOTA_TIDAK_COCOK", error: "Nota INV/2610/KN0001: nominal melebihi sisa." }, 409)));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(URL_KUNJUNGAN, NAV);
+    const main = page.locator("main");
+    await lanjutTanpaStok(main);
+    await main.getByText("2 nota belum lunas · sisa").click(NAV);
+    await expect(main.getByText(/Data dicocokkan dengan Accurate .* 05\.00 WITA, diperbarui otomatis sesudahnya\. Sisa diperiksa lagi ke Accurate saat pembayaran disimpan\./)).toBeVisible();
+    const periksa = main.getByRole("button", { name: "Periksa langsung ke Accurate" });
+    await noOverflow(page);
+    await page.setViewportSize({ width: 390, height: 1300 });
+    await page.screenshot({ path: `${process.env.SHOT_DIR ?? "test-results/nota-tagihan"}/data-kita-390.png`, fullPage: true });
+    await periksa.click();
+    await expect(main.getByText(/Langsung dari Accurate, .* 08\.12 WITA\./)).toBeVisible();
+    await expect(periksa).toHaveCount(0);
+    expect(diminta.at(-1)).toBe("accurate");
+
+    // Incaso menginput pelunasan sesudah daftar dibaca: server menolak, layar menampilkan sisa terbaru tanpa membuang isian.
+    sisaBaru = true;
+    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
+    await main.getByLabel("Alasan tidak order").selectOption("R01");
+    await main.getByRole("radiogroup", { name: "Hasil tagih nota" }).getByText("Tertagih", { exact: true }).click();
+    await main.getByLabel("Nota INV/2610/KN0001 dibayar").check();
+    await main.getByRole("button", { name: "+ Tunai" }).click();
+    await main.getByRole("button", { name: "Ambil foto bukti bayar" }).click();
+    const kamera = page.getByRole("dialog", { name: "Foto Bukti Kunjungan" });
+    await kamera.locator('input[type="file"]').setInputFiles({ name: "kwitansi.png", mimeType: "image/png", buffer: PNG });
+    await kamera.getByRole("button", { name: /Gunakan/ }).click();
+    await expect(main.getByRole("button", { name: "Ganti foto" })).toBeVisible(NAV);
+    await main.getByRole("button", { name: "Simpan & lanjut" }).click();
+    await expect(main.getByText(/nominal melebihi sisa/)).toBeVisible();
+    await expect(main.getByText(/2 nota belum lunas · sisa Rp\s?1\.400\.000/)).toBeVisible();
+    await expect(main.getByLabel(/Nominal dibayar INV\/2610\/KN0001/)).toHaveValue("1500000");
+    await expect(main.getByRole("button", { name: "Ganti foto" })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 1900 });
+    await page.screenshot({ path: `${process.env.SHOT_DIR ?? "test-results/nota-tagihan"}/sisa-berubah-390.png`, fullPage: true });
 });
 
 test("Tertagih per nota: centang + nominal + cara bayar + foto wajib; toko tutup bernota otomatis tidak tertagih; toko tanpa nota tidak ditanya", async ({ page }) => {
@@ -221,16 +270,26 @@ test("Tagihan Kunjungan (Incaso): bawaan tidak tertagih & tidak order; saringan 
     await expect(main.getByText(/Transfer BRI/).filter({visible:true}).first()).toBeVisible();
     await noOverflow(page);
     expect(diminta[0]).toBe(HARI_INI);
-    await page.route("**/api/form-kontrol/tagihan/form**", r => r.fulfill(json({ ok:true,hariIni:HARI_INI,bolehUbah:true,form:[
+    let data: { dicocokkan: string | null; berlaku: boolean } = { dicocokkan: jam("05:00"), berlaku: true };
+    await page.route("**/api/form-kontrol/tagihan/form**", r => r.fulfill(json({ ok:true,hariIni:HARI_INI,bolehUbah:true,data,form:[
         {formId:42,salesName:"Sales Simulasi",salesCode:"S-01",dibuatPada:jam("07:00"),dibuatOleh:"sistem",nota:[
             {fakturId:11,nomor:"INV/2610/KN0001",custCode:"C-01",custName:"PELANGGAN A",principle:"CABANG A",tanggalFaktur:"2026-10-02",
               jatuhTempo:null, sisa:750000,nilai:750000,dibuangPada:null,kembaliPada:null,hasil:{hasil:"tidak_dikunjungi"},sisaSekarang:750000}]}]})));
     await main.getByRole("button",{name:"Form Tagihan"}).click();
+    // Owner 22 Des 2026: jam data di layar Form Tagihan.
+    await expect(main.getByText(/Sisa tagihan dicocokkan dengan Accurate .* 05\.00 WITA\./)).toBeVisible();
+    await expect(main.getByText(/disusun .* 07\.00/)).toBeVisible();
+    await page.screenshot({ path: `${process.env.SHOT_DIR ?? "test-results/nota-tagihan"}/form-tagihan-jam.png`, fullPage: true });
     const download = page.waitForEvent("download");
     await main.getByRole("button",{name:"Unduh PDF A4"}).click();
     const file=await download;
     expect(file.suggestedFilename()).toBe(`Tagihan-${HARI_INI}-S-01-42.pdf`);
     expect(await file.failure()).toBeNull();
+    if (process.env.SHOT_DIR) await file.saveAs(`${process.env.SHOT_DIR}/form-tagihan.pdf`);
+    data = { dicocokkan: "2026-12-01T05:00:00+08:00", berlaku: false };
+    await main.locator("form").getByRole("button",{name:"Muat ulang"}).click();
+    await expect(main.getByText("Sisa tagihan belum dicocokkan dengan Accurate hari ini.")).toBeVisible();
+    await expect(main.getByText(/Terakhir 01\/12\/2026 05\.00 WITA\./)).toBeVisible();
 });
 
 test("P0.4: dua transfer beda bank, foto per transfer + referensi; nota diterima penuh tidak bisa dicentang; tiga saldo", async ({ page }) => {

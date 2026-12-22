@@ -20,7 +20,7 @@ const STORE = { id: "j1", salesCode: "S-01", salesName: "SALES A", custCode: "C-
     principle: "CABANG A", visitFrequency: 4, targetToko: null };
 const URL_KUNJUNGAN = `/form-kontrol/visit/C-01?salesCode=S-01&principle=CABANG+A&date=${HARI_INI}`;
 const NOTA = {
-    sumber: "sinkron", dibacaPada: `${HARI_INI}T07:00:00+08:00`, terpotong: false,
+    sumber: "sinkron", dibacaPada: `${HARI_INI}T07:00:00+08:00`, dicocokkan: `${HARI_INI}T05:00:00+08:00`, terpotong: false,
     nota: [{ id: 11, nomor: "INV/2610/KN0001", tanggal: "2026-10-02", jatuhTempo: "2026-11-01", nilai: 2_000_000, tertagih: 500_000, sisa: 1_500_000, umur: 45, lewatTempo: 15 }],
     ringkas: { jumlah: 1, nilai: 2_000_000, tertagih: 500_000, sisa: 1_500_000, umurMaks: 45, lewatTempo: 1 }, bayar: [],
 };
@@ -87,7 +87,7 @@ test("Tanpa sinyal: check-in, tagih per nota + foto, check-out antre di ponsel; 
     // Nota dari salinan data sinkron.
     await expect(main.getByText("1 nota belum lunas · sisa")).toBeVisible(NAV);
     await main.getByText("1 nota belum lunas · sisa").click();
-    await expect(main.getByText(/ini data sinkron yang tersimpan/).first()).toBeVisible();
+    await expect(main.getByText(/tanpa sinyal\. Ini data tersimpan .* 07\.00 WITA, dicocokkan dengan Accurate .* 05\.00 WITA; bisa tertinggal/).first()).toBeVisible();
 
     await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
     await main.getByLabel("Alasan tidak order").selectOption("R01");

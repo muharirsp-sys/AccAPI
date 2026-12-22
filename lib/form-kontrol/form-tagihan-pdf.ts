@@ -3,10 +3,11 @@
 // Over Due, Jumlah / Sisa Tagihan, Ket. Byr, lalu kolom isian tangan Tunai, Transfer, Nilai BG / Cek, Keterangan; tanda tangan Dibuat, Diterima,
 // Diketahui. A4 mendatar; sampai NOTA_SETENGAH nota = dua salinan setengah lembar (Incaso + Sales), selebihnya NOTA_PENUH per halaman.
 import { PDFDocument, StandardFonts, grayscale } from "pdf-lib";
+import { waktuWita } from "@/lib/tampil";
 
 type Nota = { custName: string | null; custCode: string; nomor: string; tanggalFaktur: string | null;
     jatuhTempo: string | null; sisa: number; nilai?: number | null; principle: string; dibuangPada: string | null };
-type Form = { formId: number; salesName: string; salesCode: string; nota: Nota[] };
+type Form = { formId: number; salesName: string; salesCode: string; dibuatPada: string; nota: Nota[] };
 
 export const NOTA_SETENGAH = 7;
 export const NOTA_PENUH = 22;
@@ -26,7 +27,16 @@ export function angkaNota(n: Pick<Nota, "tanggalFaktur" | "jatuhTempo" | "sisa" 
         ket: n.nilai != null && Number(n.nilai) - Number(n.sisa) > 0.5 ? "C" : "BB" };
 }
 
-export async function formTagihanPdf(form: Form, tanggal: string) {
+/**
+ * Jam data di kaki cetakan (owner 22 Des 2026). Sisa di form = saat form disusun, jadi jam cocok dengan Accurate hanya disebut bila lebih awal
+ * daripada jam susun (sapuan siang tidak mengubah angka yang sudah tercetak).
+ */
+export function kalimatJamData(dibuatPada: string, dicocokkan?: string | null) {
+    const cocok = dicocokkan && Date.parse(dicocokkan) <= Date.parse(dibuatPada) ? `, data dicocokkan dengan Accurate ${waktuWita(dicocokkan)} WITA` : "";
+    return `Sisa tagihan saat form disusun, ${waktuWita(dibuatPada)} WITA${cocok}.`;
+}
+
+export async function formTagihanPdf(form: Form, tanggal: string, dicocokkan?: string | null) {
     const rows = form.nota.filter(n => !n.dibuangPada);
     if (!rows.length) throw Error("Tidak ada nota aktif untuk dicetak.");
     const doc = await PDFDocument.create();
@@ -94,7 +104,8 @@ export async function formTagihanPdf(form: Form, tanggal: string) {
                 txt(s, a, y + 12, 180, 8.5, false, "tengah");
                 txt("................................................", a, y + 50, 180, 8.5, false, "tengah");
             });
-            txt("BB = belum bayar, C = cicil (sudah dibayar sebagian). Umur, TOP, dan Over Due dalam hari.", x, y + tinggiTtd + 10, width, 7);
+            txt("BB = belum bayar, C = cicil (sudah dibayar sebagian). Umur, TOP, dan Over Due dalam hari.", x, y + tinggiTtd + 10, width / 2, 7);
+            txt(kalimatJamData(form.dibuatPada, dicocokkan), x + width / 2, y + tinggiTtd + 10, width / 2, 7, false, "kanan");
         }
         if (singkat) p.drawLine({ start: { x: 12, y: H / 2 }, end: { x: W - 12, y: H / 2 }, dashArray: [4, 5], thickness: 0.45 });
     }

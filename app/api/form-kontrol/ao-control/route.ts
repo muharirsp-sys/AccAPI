@@ -61,7 +61,7 @@ async function proses(req: Request) {
             persiapan.then(() => tagihanHariIni(salesCode, principle, dateStr)).catch(() => null),
             // P0.2: karyawan Accurate nonaktif/tak tertaut = riwayat beli & order ditolak (lib/order-cabang); rute tetap jalan, layar memberi tahu.
             statusKaryawanSales([salesCode]).then((m) => m.get(salesCode) ?? null).catch(() => null)]);
-        // Nota belum lunas per toko (owner 16 Nov 2026): ringkasan dari cache (satu kueri); kunjungan membaca Accurate langsung. null = tidak tampil.
+        // Nota belum lunas per toko (owner 16 Nov 2026): ringkasan dari cache (satu kueri). null = tidak tampil.
         const nota = await ringkasNotaRute(rute.map((r) => r.custCode), principle, witaToday());
         const route = rute.map((r) => ({ ...r, nota: nota(r.custCode) }));
         const summary = { total: route.length, ordered: 0, notOrder: 0, notVisited: 0, priority: 0 };
@@ -112,7 +112,7 @@ export async function POST(req: Request) {
         // Tagih per nota (owner 11 Des 2026): nota yang dibayar harus nota belum lunas toko ini menurut server (Accurate langsung, cadangan cache).
         if (tagih.tagihan?.status === "tertagih") {
             let milik: Awaited<ReturnType<typeof bacaNotaToko>>;
-            try { milik = await bacaNotaToko(custCode, principle, witaToday()); } catch {
+            try { milik = await bacaNotaToko(custCode, principle, witaToday(), { baca: "accurate" }); } catch {
                 return jawabGalat({ status: 503, kode: "NOTA_TIDAK_TERBACA", error: "Nota toko tidak terbaca dari Accurate maupun data sinkron. Coba lagi sebentar." });
             }
             const tersimpan = existing?.tagihNota ?? [];

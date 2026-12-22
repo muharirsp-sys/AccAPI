@@ -9,6 +9,7 @@
  * Side Effects: upsert baris sales_invoice yang hilang ATAU tersimpan tanpa rincian baris
  *   (`detailItem`). Idempoten — aman diulang. `?from=&to=` (yyyy-MM-dd) menyapu yang tanpa rincian per tanggal faktur.
  *   `?hantu=1` / `?hantu=sisa` memeriksa calon faktur hantu (detail.do); yang terbukti tiada di Accurate dibuang dari cache.
+ *   `?hantu=sisa` juga menyamakan sisa tagihan cache dengan Accurate dan, bila tuntas, mencatat jamnya di sync_state (`sisa_tagihan`).
  *
  * Kenapa berbasis log, bukan menyapu Accurate: log sudah menyimpan TEPAT id mana yang pernah
  * dikirim Accurate, jadi penambalan ini hanya menyentuh faktur yang benar-benar hilang. Jauh
@@ -24,7 +25,7 @@ import { salesInvoiceCache } from "@/db/schema";
 import { requireCronSecret } from "@/lib/api-security";
 import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { bacaEntriLogWebhook, extractLoggedInvoiceIdsSince, idFakturDariEntriLog } from "@/lib/accurate-webhook";
-import { AccurateInvoiceGoneError, SISA_MIN, calonHantuSisa, idBelumLunasAccurate, upsertSalesInvoiceById } from "@/lib/sync";
+import { AccurateInvoiceGoneError, SISA_MIN, calonHantuSisa, catatSapuanSisa, selisihSisa, sisaBelumLunasAccurate, upsertSalesInvoiceById } from "@/lib/sync";
 
 export const runtime = "nodejs";
 export const maxDuration = 3600;
@@ -32,6 +33,8 @@ export const maxDuration = 3600;
 // Batas per panggilan supaya satu run tidak menghabiskan rate limit Accurate. Sisanya tertangani
 // panggilan berikutnya (id yang sudah masuk otomatis tidak terhitung hilang lagi).
 const DEFAULT_LIMIT = 200;
+/** Sapuan sisa tagihan: detail.do per putaran (±6 menit). Lebih dari ini = sapuan tidak dicatat tuntas, layar tetap membaca Accurate langsung. */
+const LIMIT_SAPUAN_SISA = 1000;
 
 // Hanya event beberapa hari terakhir. Log menyimpan seluruh riwayat dan mayoritas id lama sudah
 // DIHAPUS di Accurate (1.189 dari 15.436 per 2026-08-21, semuanya balas "respons tanpa data"),
@@ -72,8 +75,11 @@ export async function GET(req: Request) {
     // `?hantu=sisa` (P0.1, owner 21 Des 2026): faktur INV yang dihapus di Accurate tanpa webhook tertangkap tidak terjangkau pola di atas,
     // dan sync list.do tidak pernah menghapus baris. Sampel produksi 21 Des: 3 faktur dihapus (30 Sep–3 Okt, sisa Rp 27,6 jt) masih
     // "Belum Lunas" di cache -> bisa masuk Form Tagihan. Calon = belum lunas di cache tetapi tidak ada di daftar belum lunas Accurate
-    // (lib/sync idBelumLunasAccurate, ±400 halaman). Vonis tetap detail.do per faktur (tambal): yang tiada dibuang, yang hidup disegarkan
+    // (lib/sync sisaBelumLunasAccurate, ±400 halaman). Vonis tetap detail.do per faktur (tambal): yang tiada dibuang, yang hidup disegarkan
     // (lunas tanpa webhook, atau terlewat paging). Pagar calonHantuSisa menolak calon > 2 % / > 50 tanpa detail.do. Jalankan `?check=1` dulu.
+    // Owner 22 Des 2026 ("tarik semuanya di pagi hari"): sapuan yang sama juga membandingkan NILAI sisa. Yang beda / belum ada di cache
+    // (selisihSisa) ikut disegarkan detail.do. Tuntas (tanpa gagal, tanpa sisa antrean) = jamnya dicatat (catatSapuanSisa) dan layar
+    // kunjungan membaca nota dari cache (lib/form-kontrol/nota-db bacaNotaToko); tidak tuntas = jam lama basi, layar kembali ke Accurate.
     if (searchParams.get("hantu") === "sisa") {
         const accurate = await resolveSyncCredentials();
         if (!accurate.creds) return NextResponse.json({ ok: false, error: accurate.error }, { status: 503 });
@@ -82,18 +88,29 @@ export async function GET(req: Request) {
         if (!dbFaktur || String(accurate.creds.databaseId ?? "") !== dbFaktur) {
             return NextResponse.json({ ok: false, error: `Database sesi sinkron ${accurate.creds.databaseId ?? "?"} bukan database faktur ${dbFaktur || "(ACCURATE_INVOICE_DB_ID kosong)"}` }, { status: 409 });
         }
-        const acc = await idBelumLunasAccurate(accurate.creds);
-        const cache = (await db.execute(sql`SELECT id FROM sales_invoice WHERE outstanding > ${SISA_MIN} ORDER BY id`)).rows
-            .map((row) => Number((row as { id: number | string }).id));
-        const { calon, batas, terlaluBanyak } = calonHantuSisa(cache, acc.ids);
-        const ringkas = { hantu: "sisa", sisaAccurate: acc.ids.size, rowCountAccurate: acc.rowCount, sisaCache: cache.length, calon: calon.length, batas };
+        const mulai = new Date();
+        const acc = await sisaBelumLunasAccurate(accurate.creds);
+        const cache = new Map((await db.execute(sql`SELECT id, outstanding AS sisa FROM sales_invoice WHERE outstanding > ${SISA_MIN} ORDER BY id`)).rows
+            .map((row) => { const r = row as { id: number | string; sisa: number | string }; return [Number(r.id), Number(r.sisa)] as const; }));
+        const { calon, batas, terlaluBanyak } = calonHantuSisa([...cache.keys()], acc.sisa);
+        const beda = selisihSisa(cache, acc.sisa);
+        const ringkas = { hantu: "sisa", sisaAccurate: acc.sisa.size, rowCountAccurate: acc.rowCount, sisaCache: cache.size, calon: calon.length, batas, beda: beda.length };
         if (terlaluBanyak) {
             console.error(`[BACKFILL] hantu=sisa DIHENTIKAN: ${calon.length} calon > batas ${batas} (daftar Accurate terpotong/beda database?)`);
             return NextResponse.json({ ok: false, error: "Calon hantu terlalu banyak; periksa manual, tidak ada detail.do", ...ringkas, calonIds: calon.slice(0, 200) }, { status: 409 });
         }
-        if (checkOnly || calon.length === 0) return NextResponse.json({ ok: true, checkOnly, ...ringkas, calonIds: calon.slice(0, 200) });
-        const hasil = await tambal(calon, limit, jedaMs);
-        return NextResponse.json({ ...ringkas, ...hasil }, { status: "error" in hasil ? 503 : 200 });
+        if (checkOnly) return NextResponse.json({ ok: true, checkOnly, ...ringkas, calonIds: calon.slice(0, 200), bedaIds: beda.slice(0, 200) });
+        const batasSapuan = searchParams.has("limit") ? limit : LIMIT_SAPUAN_SISA;
+        const hasil = await tambal([...calon, ...beda], batasSapuan, jedaMs);
+        if ("error" in hasil) return NextResponse.json({ ...ringkas, ...hasil, tuntas: false }, { status: 503 });
+        // Satu putaran ulang untuk yang gagal (timeout sesaat): satu faktur tidak menggugurkan sapuan sehari.
+        const ulang = hasil.failed.length > 0 ? await tambal(hasil.failed.map((f) => f.id), batasSapuan, jedaMs) : hasil;
+        const failed = "error" in ulang ? hasil.failed : ulang.failed;
+        const tuntas = failed.length === 0 && hasil.remaining === 0;
+        if (tuntas) await catatSapuanSisa(mulai);
+        else console.error(`[BACKFILL] hantu=sisa TIDAK TUNTAS: ${failed.length} gagal, ${hasil.remaining} belum diperiksa; jam sapuan tidak dimajukan`);
+        // `processed` hanya jumlah + 20 contoh: log cron tidak perlu ratusan nama pelanggan.
+        return NextResponse.json({ ...ringkas, ...hasil, ok: tuntas, tuntas, failed, processed: hasil.processed.slice(0, 20), disegarkan: hasil.processed.length });
     }
     if (searchParams.get("hantu") === "1") {
         const after = Math.max(Number(searchParams.get("after")) || 0, 0);

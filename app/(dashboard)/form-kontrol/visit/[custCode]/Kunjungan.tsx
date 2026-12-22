@@ -20,7 +20,7 @@
  *   order" (salesman sistem principal). Langkah Order selesai = ao.orderDicatatPada (server); TIDAK ORDER melewati Order dan menjawab item super
  *   di Merchandising seperti semula. Nomor order principal pindah ke halaman order. Kepala menampilkan limit kredit toko.
  * Owner 16 Nov 2026: (1) Merchandising DINONAKTIFKAN dulu (MERCHANDISING_AKTIF, constants.ts): Check-in → Status → [Order] → Check-out; blok
- *   item super kunjungan TIDAK ORDER ikut tidak ditanya. (2) Nota belum lunas toko (./Nota, langsung dari Accurate) tampil di semua langkah;
+ *   item super kunjungan TIDAK ORDER ikut tidak ditanya. (2) Nota belum lunas toko (./Nota, data yang dicocokkan dengan Accurate) tampil di semua langkah;
  *   toko bernota = langkah Status menanyakan hasil tagih (tertagih + nominal / tidak tertagih + alasan; toko tutup otomatis) — terkirim bersama
  *   status, terlihat Incaso di Tagihan Kunjungan. (3) Check-in = selfie kamera depan; server mencocokkan wajah dengan acuan salesman, hasilnya
  *   tampil di sini tetapi tidak pernah menahan kunjungan (beda = ditinjau SPV).
@@ -307,7 +307,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const [galat, setGalat] = useState("");
     const [lihat, setLihat] = useState<number | null>(null);
     // Nota belum lunas + hasil tagih (owner 16 Nov 2026).
-    const [nota, muatNota] = useNota({ salesCode, custCode, principle });
+    const [nota, muatNota, memeriksaNota] = useNota({ salesCode, custCode, principle });
     const [isiTagih, setIsiTagih] = useState<IsiTagih>(() => isiTagihAwal(data.ao));
     const [wajah, setWajah] = useState<HasilWajah | null>(null);
     const kunci = kunciKunjungan({ salesCode, custCode, principle, date });
@@ -489,6 +489,8 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
             pindah(lihat === null || !MERCHANDISING_AKTIF || (orderStatus === "not_order" && reasonCode === TOKO_TUTUP_CODE) ? null : L.merch);
         } catch (e) {
             if (ditolakBukanRute(e)) return onBukanRute({ kode: e.kode ?? "", pesan: e.message, tahap: "lanjut" });
+            // Sisa di Accurate sudah berubah sejak daftar ini dibaca (owner 22 Des 2026): tampilkan sisa terbaru, isian tetap.
+            if (e instanceof GagalKirim && e.kode === "NOTA_TIDAK_COCOK") muatNota(true);
             setGalat(`Status belum tersimpan. ${e instanceof Error ? e.message : ""}`.trim());
         } finally { setSaving(false); }
     }
@@ -926,7 +928,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                     </MessageStrip>
                 )}
                 {ketPelanggan && <MessageStrip tone="warn" title={`${ketPelanggan.label}.`}>{ketPelanggan.kalimat}</MessageStrip>}
-                {!noo && step < L.selesai && <PanelNota m={nota} onUlang={muatNota} />}
+                {!noo && step < L.selesai && <PanelNota m={nota} onUlang={muatNota} memeriksa={memeriksaNota} />}
                 {isi}
             </div>
             {kaki}

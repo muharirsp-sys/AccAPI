@@ -1,7 +1,7 @@
 /* Uji murni nota belum lunas + tagihan kunjungan + penjaga tanggal salesman (owner 16 Nov 2026). */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cocokNotaToko, cocokSetoran, hasilNotaForm, notaDariBaris, periksaTagihan, ringkasNota, tagihanTokoTutup, tanggalIso, type KunjunganTagih } from "./nota";
+import { cocokNotaToko, cocokSetoran, hasilNotaForm, notaDariBaris, periksaTagihan, ringkasNota, sapuanBerlaku, tagihanTokoTutup, tanggalIso, type KunjunganTagih } from "./nota";
 import { galatTanggalSalesman } from "./constants";
 
 test("tanggalIso: dd/MM/yyyy Accurate dan ISO; selain itu null", () => {
@@ -9,6 +9,13 @@ test("tanggalIso: dd/MM/yyyy Accurate dan ISO; selain itu null", () => {
     assert.equal(tanggalIso("2026-10-02T00:00:00"), "2026-10-02");
     assert.equal(tanggalIso(""), null);
     assert.equal(tanggalIso("2 Okt 2026"), null);
+});
+
+test("sapuanBerlaku: sapuan 05.00 berlaku sampai 19.00; kosong, rusak, basi, atau masa depan = tidak", () => {
+    const pagi = "2026-12-22T21:00:00.000Z"; // 23 Des 05.00 WITA
+    const di = (jam: string) => sapuanBerlaku(pagi, Date.parse(`2026-12-23T${jam}:00+08:00`));
+    assert.deepEqual(["05:00", "07:30", "19:00", "19:01", "04:59"].map(di), [true, true, true, false, false]);
+    for (const x of [null, undefined, "", "bukan jam"]) assert.equal(sapuanBerlaku(x), false);
 });
 
 test("notaDariBaris: keluar/tertagih/sisa, umur, lewat tempo, lunas & rusak dibuang, urut tertua", () => {

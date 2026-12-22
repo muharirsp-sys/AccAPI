@@ -11,6 +11,8 @@
  *   Incaso memilih di "Nota rebutan menunggu keputusan" (= Pulihkan di form salesman yang dipilih).
  * P0.3 butir 2 (owner 21 Des 2026, aturan (a)): nota tetap dipegang salesman sampai ditandai kembali — daftar "Nota belum kembali" (dari hari
  *   sebelumnya) + tombol "Tandai semua kembali" per form.
+ * Owner 22 Des 2026: jam sisa tagihan terakhir dicocokkan dengan Accurate + jam form disusun tampil di layar dan PDF; peringatan bila tarikan pagi
+ *   belum berhasil.
  */
 "use client";
 
@@ -36,7 +38,9 @@ type Form = { formId: number; salesCode: string; salesName: string; dibuatPada: 
 /** Nota yang masih dipegang salesman dari form hari sebelumnya (GET `belumKembali`). */
 type BelumKembali = { formId: number; fakturId: number; nomor: string; custCode: string; custName: string | null; principle: string; sisa: number;
     sisaSekarang: number; salesCode: string; salesName: string; tanggal: string };
-type Jawaban = { form: Form[]; bolehUbah: boolean; hariIni: string; belumKembali: BelumKembali[] };
+/** Jam sisa tagihan terakhir dicocokkan dengan Accurate; `berlaku` = masih cukup baru (server yang menilai). */
+type DataTagihan = { dicocokkan: string | null; berlaku: boolean };
+type Jawaban = { form: Form[]; bolehUbah: boolean; hariIni: string; belumKembali: BelumKembali[]; data: DataTagihan };
 
 function LabelHasil({ h, hariIni }: { h: Hasil; hariIni: boolean }) {
     switch (h.hasil) {
@@ -54,7 +58,7 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
             const r = await fetch(`/api/form-kontrol/tagihan/form?${new URLSearchParams({ tanggal })}`, { credentials: "include", cache: "no-store" });
             const d = await r.json().catch(() => null) as (Jawaban & { ok?: boolean; error?: string }) | null;
             if (r.ok && d?.ok && Array.isArray(d.form)) return { status: "siap", data: { form: d.form, bolehUbah: d.bolehUbah === true, hariIni: d.hariIni,
-                belumKembali: Array.isArray(d.belumKembali) ? d.belumKembali : [] } };
+                belumKembali: Array.isArray(d.belumKembali) ? d.belumKembali : [], data: d.data ?? { dicocokkan: null, berlaku: false } } };
             return { status: "galat", error: d?.error ?? `Form tagihan gagal dimuat. ${sebabHttp(r.status)}` };
         } catch {
             return { status: "galat", error: `Form tagihan gagal dimuat. ${sebabHttp(0)}` };
@@ -69,7 +73,7 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
         setSibuk("pdf-" + f.formId); setGalat("");
         try {
             const { formTagihanPdf } = await import("@/lib/form-kontrol/form-tagihan-pdf");
-            const bytes = await formTagihanPdf(f, tanggal);
+            const bytes = await formTagihanPdf(f, tanggal, load.data?.data.dicocokkan);
             const a = document.createElement("a");
             a.href = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
             a.download = `Tagihan-${tanggal}-${f.salesCode}-${f.formId}.pdf`;
@@ -117,7 +121,11 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
                 {data.form.length === 0 ? (hariIni ? "Belum ada salesman dengan rute JKS hari ini." : `Tidak ada Form Tagihan pada ${tanggalPanjang(tanggal)}.`)
                     : <>{data.form.length} salesman · {semua.length} nota · sisa {rupiah(total(semua, (n) => Number(n.sisa)))} · tertagih {rupiah(total(semua, tertagih))}
                         {" "}· {semua.filter((n) => n.kembaliPada).length} nota kembali</>}
+                {hariIni && data.data.berlaku && <><br /><span className="fi-subtle">Sisa tagihan dicocokkan dengan Accurate {waktuWita(data.data.dicocokkan)} WITA.</span></>}
             </p>
+            {hariIni && !data.data.berlaku && <MessageStrip tone="warn" title="Sisa tagihan belum dicocokkan dengan Accurate hari ini.">
+                {data.data.dicocokkan ? `Terakhir ${waktuWita(data.data.dicocokkan)} WITA. ` : ""}Angka di form bisa tertinggal dari pelunasan terakhir.
+            </MessageStrip>}
             {!data.bolehUbah && data.form.length > 0 && <MessageStrip tone="info" title="Baca-saja.">Mengubah form hanya untuk Admin Incaso dan Admin Sales.</MessageStrip>}
             {galat && <MessageStrip tone="neg" title="Gagal menyimpan." onClose={() => setGalat("")}>{galat}</MessageStrip>}
             {load.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang.">{load.error} Yang tampil adalah hasil sebelumnya.</MessageStrip>}
@@ -183,7 +191,7 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
                     <ResponsiveTable<NotaForm> key={f.formId} title={`${f.salesName} (${f.salesCode})`} count={a.length} columns={kolom} rows={f.nota}
                         rowKey={(n) => String(n.fakturId)}
                         actions={<div className="flex flex-wrap items-end gap-2">
-                            <span className="fi-small fi-tnum">Sisa {rupiah(total(a, (n) => Number(n.sisa)))} · tertagih {rupiah(total(a, tertagih))}</span>
+                            <span className="fi-small fi-tnum">Sisa {rupiah(total(a, (n) => Number(n.sisa)))} · tertagih {rupiah(total(a, tertagih))} · disusun {waktuWita(f.dibuatPada)}</span>
                             {data.bolehUbah && a.some((n) => !n.kembaliPada) && <Button variant="tertiary" busy={sibuk === `ks${f.formId}`}
                                 onClick={() => void kirim(`ks${f.formId}`, { formId: f.formId, aksi: "kembali_semua" })}>Tandai semua kembali</Button>}
                             {data.bolehUbah && hariIni && <Button variant="tertiary" busy={sibuk === `l${f.formId}`}
