@@ -1,7 +1,7 @@
 /* Kunci: rumus harga Enigma (Tabel1), retur negatif, filter pemasok Marketama, barang tanpa PRODUK_ID_MI dilaporkan. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { barisEnigma, PEMASOK_MARKETAMA } from "./laporan.ts";
+import { barisEnigma, cekRobotEnigma, PEMASOK_MARKETAMA } from "./laporan.ts";
 
 const barang = (no: string, nama: string) => ({ no, name: nama, preferedVendorId: PEMASOK_MARKETAMA, unit1: { name: "BTL" } });
 const faktur = {
@@ -51,4 +51,17 @@ test("retur: SALES_TYPE RETUR, qty dan nilai negatif; RSJ dan faktur non-INV dib
 test("salesman kosong = galat (Enigma menolak SALESMAN_ID/DESC kosong)", () => {
     const tanpa = { ...faktur, detailItem: [{ ...faktur.detailItem[0], salesmanName: "", salesmanList: [] }] };
     assert.match([...barisEnigma([tanpa], false).galat][0], /salesman kosong/);
+});
+
+test("penjaga robot: final/ditahan = tuntas; berkas sudah diterima portal tidak disuruh kirim ulang", () => {
+    const t = "2026-12-22", p = (sumber: string, status: string, lain = {}) => ({ tanggal: t, sumber, status, ...lain });
+    for (const s of ["terkirim", "validation_error", "ditahan"]) assert.equal(cekRobotEnigma([p("laptop", "dilewati"), p("laptop", s)], t).ok, true, s);
+    assert.equal(cekRobotEnigma([p("server-penjaga", "tidak-jalan")], t).ok, true, "diperingatkan sekali saja");
+    assert.equal(cekRobotEnigma([p("laptop", "terkirim", { tanggal: "2026-12-21" }), p("laptop-uji", "uji")], t).ok, false);
+    const diterima = cekRobotEnigma([p("laptop", "dilewati", { portal: "berkas diterima portal X, status belum final" }), p("laptop", "gagal", { portal: "berkas diterima portal, status belum terbaca" })], t);
+    assert.equal(diterima.ok, false);
+    assert.match(diterima.portal ?? "", /berkas diterima/);
+    const gagal = cekRobotEnigma([p("laptop", "gagal", { galat: ["login ditolak"] })], t);
+    assert.equal(gagal.portal, undefined);
+    assert.match(gagal.pesan, /login ditolak/);
 });

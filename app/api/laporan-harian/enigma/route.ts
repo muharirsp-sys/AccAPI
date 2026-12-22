@@ -36,7 +36,7 @@ async function excel(tanggal: string, awalan: string) {
             "X-Enigma-Baris": [hasil.baris?.sales, hasil.baris?.faktur, hasil.baris?.retur].join("/"),
             // potong SEBELUM dikodekan: memotong "%XX" membuat decodeURIComponent robot gagal
             "X-Enigma-Galat": encodeURIComponent(hasil.galat.join(" | ").slice(0, 600)),
-            "X-Enigma-Peringatan": encodeURIComponent(hasil.peringatan.join(" | ").slice(0, 600)),
+            "X-Enigma-Peringatan": encodeURIComponent(hasil.peringatan.join(" | ").slice(0, 2000)),
         } });
     } catch (e) {
         return NextResponse.json({ status: "gagal", galat: [(e as Error).message] }, { status: 409 });

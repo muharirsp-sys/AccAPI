@@ -44,7 +44,7 @@ export function isianTersembunyi(html: string) {
     return isian;
 }
 
-const FINAL = (status: string) => status === "success" || /error|gagal|fail/i.test(status);
+export const FINAL = (status: string) => status === "success" || /error|gagal|fail/i.test(status);
 const jeda = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Sesi HTTP dengan cookie dan redirect manual (cookie sesi dikirim lewat 302 sesudah login). */
@@ -94,7 +94,7 @@ export async function cekMasukEnigma(akun: { id: string; password: string }, das
 
 /** Login → unggah → tunggu status final (default ≤15 menit) → baca Detail. Galat = belum pasti terunggah, dilaporkan ke admin. */
 export async function unggahEnigma(akun: { id: string; password: string }, berkas: Buffer, namaBerkas: string,
-    opsi: { dasar?: string; tungguMs?: number; selaMs?: number; diterima?: () => Promise<void> } = {}): Promise<HasilUnggah> {
+    opsi: { dasar?: string; tungguMs?: number; selaMs?: number; mengirim?: (sebelum: number) => Promise<void>; diterima?: () => Promise<void> } = {}): Promise<HasilUnggah> {
     const { dasar = DASAR, tungguMs = 15 * 60_000, selaMs = 15_000 } = opsi;
     const minta = sesi(dasar);
     const beranda = await masuk(minta, akun);
@@ -106,6 +106,8 @@ export async function unggahEnigma(akun: { id: string; password: string }, berka
     // POST dijawab < 400 (portal: 302 → /) = berkas diterima: tandai SEBELUM GET sesudah 302, agar putus di GET itu tidak membuat
     // cron mengunggah ulang (dobel). Putus sebelum ada jawaban = belum pasti terunggah.
     let diterima = false;
+    // Tepat sebelum POST: penanda "mungkin sudah masuk" + nomor unggahan terakhir, agar jawaban yang hilang bisa dicocokkan di Riwayat.
+    await opsi.mengirim?.(sebelum);
     const kirim = await minta("/", { method: "POST", body: form }, async () => { diterima = true; await opsi.diterima?.(); }).catch((e: Error) => {
         throw new Error(`${e.message}. ${diterima ? "Portal sudah menerima berkas: cek statusnya di Riwayat Upload, jangan unggah ulang"
             : "Berkas belum pasti terunggah: cek Riwayat Upload di portal sebelum unggah ulang"}`);

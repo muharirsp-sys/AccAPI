@@ -18,8 +18,8 @@ import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { daftar, hariIniWita, keAccurate, rincian } from "@/lib/accurate-baca";
 import { sendEmail } from "@/lib/email";
 import { akhirBulan } from "@/lib/abcpi/laporan";
-import { cekPutaranRobot, kemarinDari } from "@/lib/unitama/laporan";
-import { barisEnigma, KOLOM_ENIGMA, type BarisEnigma } from "./laporan";
+import { kemarinDari } from "@/lib/unitama/laporan";
+import { barisEnigma, cekRobotEnigma, KOLOM_ENIGMA, type BarisEnigma } from "./laporan";
 import { unggahEnigma } from "./portal";
 
 const CABANG_MIX_FOOD = "150"; // barang Marketama ikut cabang MIX FOOD; disaring per baris lewat pemasok (owner 26 Okt 2026)
@@ -176,7 +176,8 @@ async function catat(hasil: HasilEnigma, adminEmail: string) {
                     : hasil.sumber === "laptop" ? "Robot mengulang pukul 21.30, 22.30, lalu 08.15 dan 10.30 besok paginya. Bila tetap gagal, jalankan \"Kirim Enigma manual\" di laptop owner."
                         : "Unggah ulang lewat \"Kirim Enigma manual\" di laptop owner."),
             hasil.status === "ditahan" && `Closing akhir bulan tidak diunggah otomatis. Periksa pratinjau di ${WEB} (bagian "Laporan Enigma"), lalu jalankan "Kirim Enigma manual" di laptop owner.`,
-            hasil.status === "tidak-jalan" && "Laptop owner mungkin mati/tidur atau robot berhenti sebelum melapor. Nyalakan laptop (robot jalan sendiri begitu laptop menyala) atau jalankan \"Kirim Enigma manual\".",
+            hasil.status === "tidak-jalan" && (hasil.portal ? "Portal sudah menerima berkas: cek statusnya di Riwayat Upload enigma.enesis.com, JANGAN kirim ulang sebelum itu."
+                : "Laptop owner mungkin mati/tidur atau robot berhenti sebelum melapor. Nyalakan laptop (robot jalan sendiri begitu laptop menyala) atau jalankan \"Kirim Enigma manual\"."),
         ].filter(Boolean).join("\n") }).catch(() => undefined);
 }
 
@@ -205,11 +206,9 @@ export async function catatRobotEnigma(masuk: Partial<HasilEnigma>) {
 /** Penjaga harian (cron VPS 12.30 WITA): robot laptop wajib sudah menuntaskan laporan kemarin; bila tidak, admin diemail sekali. */
 export async function pantauRobotEnigma() {
     const tanggal = kemarinDari(hariIniWita());
-    // validation_error = portal sudah memberi hasil final dan admin sudah diemail; tidak diperingatkan lagi.
-    const riwayat = (await riwayatEnigma(200)).map((r) => (r.status === "validation_error" ? { ...r, status: "terkirim" } : r));
-    const cek = cekPutaranRobot(riwayat, tanggal);
+    const cek = cekRobotEnigma(await riwayatEnigma(200), tanggal);
     if (cek.ok) return { tanggal, ok: true };
-    await catat({ tanggal, sumber: "server-penjaga", status: "tidak-jalan", galat: [cek.pesan], peringatan: [] }, "");
+    await catat({ tanggal, sumber: "server-penjaga", status: "tidak-jalan", portal: cek.portal, galat: [cek.pesan], peringatan: [] }, "");
     return { tanggal, ok: false, pesan: cek.pesan };
 }
 

@@ -77,3 +77,21 @@ export function barisEnigma(dokumen: unknown[], retur: boolean) {
     }
     return { baris, lewat, outletBaru, galat };
 }
+
+type Putaran = { waktu?: string; tanggal: string; sumber: string; status: string; portal?: string; galat?: string[] };
+
+/**
+ * Penjaga robot laptop: tuntas = portal memberi hasil final (terkirim / validation_error, admin sudah diemail) atau closing ditahan;
+ * tanggal yang sudah diperingatkan juga tuntas (satu email). portal terisi = berkas SUDAH diterima portal: jangan disarankan kirim ulang.
+ */
+export function cekRobotEnigma(riwayat: Putaran[], tanggal: string): { ok: boolean; pesan: string; portal?: string } {
+    const milik = riwayat.filter((r) => r.tanggal === tanggal); // terbaru dulu
+    if (milik.some((r) => r.sumber === "server-penjaga" || ["terkirim", "validation_error", "ditahan"].includes(r.status))) return { ok: true, pesan: "" };
+    const robot = milik.filter((r) => r.sumber.startsWith("laptop") && r.sumber !== "laptop-uji");
+    const diterima = robot.find((r) => r.portal?.includes("berkas diterima"));
+    if (diterima) return { ok: false, portal: diterima.portal, pesan: "Portal sudah menerima berkas, tetapi hasil akhirnya belum terbaca oleh robot" };
+    const akhir = robot[0];
+    return { ok: false, pesan: akhir
+        ? `Putaran robot terakhir (${akhir.waktu ?? "-"}) berstatus ${akhir.status}${akhir.galat?.length ? `: ${akhir.galat.join(" | ")}` : ""}; laporan belum terkirim`
+        : "Belum ada satu pun putaran robot laptop untuk tanggal ini; laporan belum terkirim" };
+}

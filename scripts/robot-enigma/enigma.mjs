@@ -22,7 +22,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const salinan = path.join(DIR, "portal.mts");
-const { cekMasukEnigma, unggahEnigma } = await import(pathToFileURL(existsSync(salinan) ? salinan : path.join(DIR, "../../lib/enigma/portal.ts")).href);
+const { cekMasukEnigma, FINAL, unggahEnigma } = await import(pathToFileURL(existsSync(salinan) ? salinan : path.join(DIR, "../../lib/enigma/portal.ts")).href);
 
 const arg = (n) => { const i = process.argv.indexOf(n); return i < 0 ? null : process.argv[i + 1] ?? ""; };
 const ada = (n) => process.argv.includes(n);
@@ -68,7 +68,8 @@ async function ambilExcel() {
     return { buku: res.isi, baris: { sales, faktur, retur }, galat: daftar("x-enigma-galat"), peringatan: daftar("x-enigma-peringatan") };
 }
 
-let kunci = null;
+let kunci = null, tandaiDilaporkan = null;
+const hasilDari = (status) => (status === "success" ? "terkirim" : "validation_error");
 async function putaran() {
     mkdirSync(path.join(DIR, "status"), { recursive: true });
     // Satu putaran per tanggal (jadwal vs "Kirim manual" bersamaan); kunci basi > 50 menit dianggap sisa putaran yang mati.
@@ -79,8 +80,21 @@ async function putaran() {
     const status = existsSync(berkasStatus) ? JSON.parse(readFileSync(berkasStatus, "utf8")) : {};
     const simpan = () => writeFileSync(berkasStatus, JSON.stringify(status, null, 1));
     const akhirBulan = new Date(`${tanggal}T00:00:00Z`).getUTCDate() === new Date(Date.UTC(+tanggal.slice(0, 4), +tanggal.slice(5, 7), 0)).getUTCDate();
-    // Sudah diterima portal (success, validation_error, atau status belum terbaca): mengulang hanya menumpuk unggahan yang sama.
-    if (KIRIM && !PAKSA && status.unggah) { hasil.status = "dilewati"; hasil.portal = `sudah diunggah ${status.unggah.waktu} (${status.unggah.status})`; return; }
+    tandaiDilaporkan = () => { if (status.unggah && FINAL(status.unggah.status)) { status.dilaporkan = true; simpan(); } };
+    if (KIRIM && !PAKSA && status.kirim && !(status.unggah && FINAL(status.unggah.status))) {
+        // Putaran lalu mengirim berkas tetapi hasilnya tidak terbaca: cocokkan dulu dengan Riwayat Upload, jangan langsung unggah lagi.
+        const baru = (await cekMasukEnigma(akun)).filter((r) => r.id > status.kirim.sebelum).sort((a, b) => b.id - a.id)[0];
+        if (baru) { status.unggah = { waktu: status.kirim.waktu, id: baru.id, status: baru.status }; simpan(); }
+        if (status.unggah && !FINAL(status.unggah.status)) { hasil.status = "dilewati"; hasil.portal = `berkas diterima portal ${status.kirim.waktu}, status belum final (${status.unggah.status})`; return; }
+        // Tidak ada di Riwayat dan portal tidak pernah menjawab "diterima" = memang belum masuk; lanjut unggah.
+    }
+    if (KIRIM && !PAKSA && status.unggah) {
+        // Sudah final di portal. Bila hasilnya belum sampai ke server (server mati/deploy), laporkan hasil aslinya sekarang.
+        hasil.status = status.dilaporkan ? "dilewati" : hasilDari(status.unggah.status);
+        hasil.portal = `unggahan ${status.unggah.id}: ${status.unggah.status} (dikirim ${status.unggah.waktu})`;
+        if (hasil.status === "validation_error") hasil.peringatan.push("Rincian validasi: lihat Detail di Riwayat Upload enigma.enesis.com");
+        return;
+    }
     if (KIRIM && !PAKSA && akhirBulan) {
         // Owner 31 Okt 2026: closing akhir bulan tidak dikirim otomatis; admin periksa dulu lalu kirim manual.
         if (status.ditahan) { hasil.status = "dilewati"; hasil.portal = "closing sudah ditahan"; return; }
@@ -102,15 +116,18 @@ async function putaran() {
         hasil.portal = `uji kering: login lulus, tidak diunggah. Unggahan terakhir di portal: ${riwayat.slice(0, 5).map((r) => `#${r.id} ${r.tanggal} ${r.status}`).join("; ") || "-"}`;
         return;
     }
-    // Ditandai begitu portal menerima berkas, sebelum menunggu status: putus sesudahnya tidak memicu unggah ulang oleh jadwal berikutnya.
-    const h = await unggahEnigma(akun, lap.buku, "template_enigma.xlsx", { diterima: async () => {
-        hasil.portal = "berkas diterima, status belum terbaca";
-        status.unggah = { waktu: new Date().toISOString(), id: 0, status: "diproses" }; simpan();
-    } });
+    // Ditandai sebelum berkas dikirim dan begitu portal menerimanya: putus di antaranya diselesaikan putaran berikut lewat Riwayat.
+    const h = await unggahEnigma(akun, lap.buku, "template_enigma.xlsx", {
+        mengirim: async (sebelum) => { delete status.unggah; delete status.dilaporkan; status.kirim = { waktu: new Date().toISOString(), sebelum }; simpan(); },
+        diterima: async () => {
+            hasil.portal = "berkas diterima portal, status belum terbaca";
+            status.unggah = { waktu: new Date().toISOString(), id: 0, status: "diproses" }; simpan();
+        },
+    });
     status.unggah = { waktu: new Date().toISOString(), id: h.id, status: h.status }; simpan();
     hasil.portal = `unggahan ${h.id}: ${h.status}${h.keterangan ? ` (${h.keterangan})` : ""}`;
     hasil.log = h.log;
-    hasil.status = h.status === "success" ? "terkirim" : "validation_error";
+    hasil.status = hasilDari(h.status);
 }
 
 try {
@@ -122,6 +139,7 @@ try {
     log(`${hasil.status} ${hasil.portal ?? ""} ${hasil.galat.join(" | ")} ${hasil.peringatan.join(" | ")} ${(hasil.log ?? []).slice(0, 20).join(" | ")}`.trim());
     const res = await keServer("POST", "/api/laporan-harian/enigma", JSON.stringify(hasil), 60_000).catch((e) => e);
     if (res instanceof Error || res.status !== 200) log(`lapor ke server gagal: ${res instanceof Error ? res.message : `HTTP ${res.status}`}`);
+    else tandaiDilaporkan?.();
     if (kunci) rmSync(kunci, { force: true });
 }
 process.exitCode = ["gagal", "validation_error"].includes(hasil.status) ? 1 : 0;
