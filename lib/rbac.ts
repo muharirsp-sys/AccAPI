@@ -413,6 +413,8 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     // Kasir ↔ Incaso (K1a BL-59; halaman = K2). Tanpa entri ini /kasir jatuh ke "/" = dashboard.view.
     { prefix: "/kasir", module: "kasir", action: "view" },
     { prefix: "/kasus-kasir", module: "kasir", action: "view", anyOf: IZIN_KASUS_KASIR },
+    // Daftar giro (P0.4 4A): pembaca sama dengan kasus; menandai = lib/kasir/giro bolehAksi.
+    { prefix: "/giro", module: "kasir", action: "view", anyOf: IZIN_KASUS_KASIR },
     // Tagihan kunjungan (owner 16 Nov 2026): kunjungan tidak tertagih / tidak order untuk Incaso.
     { prefix: "/tagihan-kunjungan", module: "kasir", action: "view", anyOf: IZIN_TAGIHAN_KUNJUNGAN },
     { prefix: "/principal-mapping", module: "principles", action: "view" },

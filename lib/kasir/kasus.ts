@@ -6,7 +6,7 @@
  *   Kunci otomatis 20.00 TIDAK membuat kasus (bukan Tutup).
  * Caller: lib/kasir/hari.ts (muatDalam, tutupHari, perbaruiKasus), lib/kasir/kasus-db.ts.
  * Dependensi: ./rekonsiliasi (murni), db/schema. Tabel append-only: status kasus dibaca dari kasir_kasus_event.
- * Main Functions: rencanaKasus (murni), muatKasus, terapkanKasus.
+ * Main Functions: rencanaKasus (murni), muatKasus, nomorKasus, terapkanKasus.
  * Side Effects: SELECT/INSERT kasir_kasus, kasir_kasus_event di transaksi pemanggil. TANPA Accurate.
  */
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
@@ -18,10 +18,11 @@ import { keSen, menghalangi, orangDariKode, senKeTeks, tenggatPosting, type Bari
 type Db = NodePgDatabase<Record<string, unknown>>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-export type JenisKasus = "selisih_setoran" | "posting_terlambat" | "metode_beda" | "tak_teralokasi";
+export type JenisKasus = "selisih_setoran" | "posting_terlambat" | "metode_beda" | "tak_teralokasi" | "giro_ditolak";
 export type Pic = "incaso" | "finance";
 /** Penanggung jawab (owner 22 Des). */
-export const PIC_KASUS: Record<JenisKasus, Pic> = { selisih_setoran: "incaso", posting_terlambat: "incaso", metode_beda: "finance", tak_teralokasi: "finance" };
+export const PIC_KASUS: Record<JenisKasus, Pic> = { selisih_setoran: "incaso", posting_terlambat: "incaso", metode_beda: "finance", tak_teralokasi: "finance",
+    giro_ditolak: "incaso" };
 
 export interface KasusHari {
     id: number;
@@ -98,13 +99,21 @@ export function rencanaKasus(h: HasilRekonsiliasi, ada: readonly KasusHari[], o:
     return { selesai, baru };
 }
 
-/** Kasus satu tanggal (urut id) + status selesainya. */
+/** Kasus satu tanggal (urut id) + status selesainya. giro_ditolak bukan selisih hari Kasir (tanggalnya = tanggal penolakan): diurus lib/kasir/giro-db. */
 export async function muatKasus(tx: Db | Tx, tanggal: string, databaseId: string): Promise<KasusHari[]> {
     const rows = await tx.select({ k: kasirKasus, selesai: kasirKasusEvent.jenis }).from(kasirKasus)
         .leftJoin(kasirKasusEvent, and(eq(kasirKasusEvent.kasusId, kasirKasus.id), ne(kasirKasusEvent.jenis, "catatan")))
-        .where(and(eq(kasirKasus.databaseId, databaseId), eq(kasirKasus.tanggal, tanggal))).orderBy(asc(kasirKasus.id));
+        .where(and(eq(kasirKasus.databaseId, databaseId), eq(kasirKasus.tanggal, tanggal), ne(kasirKasus.jenis, "giro_ditolak"))).orderBy(asc(kasirKasus.id));
     return rows.map(({ k, selesai }) => ({ id: Number(k.id), nomor: k.nomor, orang: k.orang, pelunasanId: k.pelunasanId === null ? null : Number(k.pelunasanId),
         jenis: k.jenis as JenisKasus, nominal: keSen(k.nominal), pic: k.pic as Pic, rincian: k.rincian as Record<string, unknown>, selesai: selesai as KasusHari["selesai"] }));
+}
+
+/** Pembuat nomor kasus berikutnya; memegang kunci `kasir:kasus` sampai transaksi pemanggil selesai. */
+export async function nomorKasus(tx: Tx, sekarang: Date): Promise<(i: number) => string> {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('kasir:kasus', 0))`);
+    const awalan = `KASUS-${todayWita(sekarang).slice(0, 4)}-`;
+    const x = await tx.execute(sql`SELECT coalesce(max(substr(nomor, 12)::int), 0) AS n FROM kasir_kasus WHERE left(nomor, 11) = ${awalan}`);
+    return (i) => `${awalan}${String(Number(x.rows[0]?.n ?? 0) + i + 1).padStart(5, "0")}`;
 }
 
 /**
@@ -122,13 +131,10 @@ export async function terapkanKasus(tx: Tx, m: { tanggal: string; databaseId: st
             oleh: "sistem", pada: o.sekarang }))).onConflictDoNothing();
     }
     if (!r.baru.length) return { dibuat: [] as string[], selesai: r.selesai.length };
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('kasir:kasus', 0))`);
-    const awalan = `KASUS-${todayWita(o.sekarang).slice(0, 4)}-`;
-    const x = await tx.execute(sql`SELECT coalesce(max(substr(nomor, 12)::int), 0) AS n FROM kasir_kasus WHERE left(nomor, 11) = ${awalan}`);
-    const mulai = Number(x.rows[0]?.n ?? 0);
+    const nomor = await nomorKasus(tx, o.sekarang);
     const penjelasan = (c: KasusBaru) => (c.pelunasanId !== null ? m.catatanTak.filter((t) => t.pelunasanId === c.pelunasanId)
         : c.jenis === "selisih_setoran" ? m.catatan.filter((t) => lipat(t.salesmanKode) === c.orang) : []).at(-1)?.penjelasan ?? null;
-    const nilai = r.baru.map((c, i) => ({ nomor: `${awalan}${String(mulai + i + 1).padStart(5, "0")}`, tanggal: m.tanggal, databaseId: m.databaseId,
+    const nilai = r.baru.map((c, i) => ({ nomor: nomor(i), tanggal: m.tanggal, databaseId: m.databaseId,
         orang: c.orang, pelunasanId: c.pelunasanId, jenis: c.jenis, nominal: senKeTeks(c.nominal), pic: PIC_KASUS[c.jenis],
         rincian: { ...c.rincian, penjelasan: penjelasan(c) }, dibuatOleh: o.oleh, dibuatPada: o.sekarang }));
     await tx.insert(kasirKasus).values(nilai);

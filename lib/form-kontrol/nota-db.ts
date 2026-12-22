@@ -4,7 +4,7 @@
  *   pelunasan yang diinput Incaso), cadangan cache sales_invoice bila Accurate tidak terbaca; Rute hari ini meringkas dari cache (satu kueri).
  * Caller: app/api/form-kontrol/nota (kunjungan), lib/form-kontrol/db.ts getTodayRoute (ringkasNotaRute), app/api/form-kontrol/tagihan (Incaso).
  * Dependensi: lib/accurate-session (resolveSyncCredentials — identitas sinkron, sama dengan cron/Kasir), lib/sync (accurateHeaders),
- *   ./db (pelangganCabang), ./nota (murni), db sales_invoice + kasir_pelunasan(_faktur).
+ *   ./db (pelangganCabang), ./nota (murni), db sales_invoice + kasir_pelunasan(_faktur) + giro_event (lib/kasir/giro).
  * Main Functions: bacaNotaToko, ringkasNotaRute, daftarTagihanKunjungan, pastikanFormTagihan, lengkapiFormTagihan, muatFormTagihan, tagihanHariIni,
  *   fakturDiForm, ubahNotaForm, tambahNotaForm, menungguPostingFaktur (P0.4), cocokKasirHari (owner 11 Des 2026).
  * Side Effects: GET Accurate sales-invoice/list.do (BACA-SAJA, ≤ 3 halaman, 8 dtk per panggilan); SELECT cache + ao_control_daily + kasir_setoran.
@@ -17,15 +17,16 @@
  */
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { aoControlDaily, customer, formTagihan, formTagihanNota, kasirPelunasan, kasirPelunasanFaktur, kasirSetoran, salesInvoiceCache,
+import { aoControlDaily, customer, formTagihan, formTagihanNota, giroEvent, kasirPelunasan, kasirPelunasanFaktur, kasirSetoran, salesInvoiceCache,
     salesProfile } from "@/db/schema";
 import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { accurateHeaders } from "@/lib/sync";
 import { muatPetaOrang } from "@/lib/kasir/hari";
 import { orangDariKode } from "@/lib/kasir/rekonsiliasi";
+import { kunciDitolak, pelunasanDitolak, tanpaGiroDitolak, type Tolakan } from "@/lib/kasir/giro";
 import { pelangganCabang, ruteSemuaSalesman } from "./db";
 import { DIBUANG_REBUTAN, PEMEGANG_LINTAS_HARI_MULAI } from "./constants";
-import { SISA_MIN, menungguPosting, metodeNota, cocokSetoran, hasilNotaForm, notaDariBaris, ringkasNota, type BayarNota, type HasilNotaForm, type KunjunganTagih, type Nota, type NotaToko,
+import { SISA_MIN, menungguPosting, metodeNota, cocokSetoran, hasilNotaForm, notaDariBaris, ringkasNota, type BagianBayar, type BayarNota, type HasilNotaForm, type KunjunganTagih, type Nota, type NotaDibayar, type NotaToko,
     type PerCara, type RingkasanNota } from "./nota";
 
 const HALAMAN_MAKS = 3;
@@ -695,6 +696,21 @@ export async function cocokKasirHari(tanggal: string) {
  */
 /** P0.4: tagih lapangan yang masih dihitung menunggu posting. ponytail: lebih tua dari ini = selisih urusan Incaso, bukan pengurang dasar tagih. */
 const HARI_MENUNGGU = 90;
+/** Giro yang sekarang berstatus ditolak + isi lembarnya saat ditolak. */
+async function giroDitolakSekarang(): Promise<Tolakan[]> {
+    const id = kunciDitolak(await db.select({ id: giroEvent.id, kunci: giroEvent.kunci, jenis: giroEvent.jenis }).from(giroEvent).orderBy(asc(giroEvent.id))).map((e) => e.id);
+    return id.length ? await db.select({ lembar: giroEvent.lembar }).from(giroEvent).where(inArray(giroEvent.id, id)) as Tolakan[] : [];
+}
+/** Rupiah per faktur yang masih terpotong di Accurate oleh pelunasan giro ditolak (belum dibatalkan Incaso, menurut bacaan terakhir). */
+async function terpotongGiroDitolak(ids: number[], tolakan: readonly Tolakan[]): Promise<Map<number, number>> {
+    const per = new Map<number, number>();
+    if (!tolakan.length) return per;
+    const p = await db.select({ id: kasirPelunasan.pelunasanId, chequeNo: kasirPelunasan.chequeNo, fakturId: kasirPelunasanFaktur.fakturId, nilai: kasirPelunasanFaktur.invoicePayment })
+        .from(kasirPelunasanFaktur).innerJoin(kasirPelunasan, and(eq(kasirPelunasan.databaseId, kasirPelunasanFaktur.databaseId), eq(kasirPelunasan.pelunasanId, kasirPelunasanFaktur.pelunasanId)))
+        .where(and(eq(kasirPelunasan.metode, "BANK_CHEQUE"), inArray(kasirPelunasanFaktur.fakturId, ids)));
+    for (const x of p) if (pelunasanDitolak({ id: Number(x.id), chequeNo: x.chequeNo }, tolakan)) per.set(Number(x.fakturId), (per.get(Number(x.fakturId)) ?? 0) + Number(x.nilai));
+    return per;
+}
 type KunciKunjunganTagih = { salesCode: string; custCode: string; principle: string; date: string };
 
 /**
@@ -709,20 +725,25 @@ export async function menungguPostingFaktur(sisa: ReadonlyMap<number, number>, h
     if (ids.length === 0) return per;
     const dari = new Date(Date.parse(`${hariIni}T00:00:00Z`) - HARI_MENUNGGU * 86_400_000).toISOString().slice(0, 10);
     const { rows } = await db.execute(sql`SELECT a.sales_code, a.cust_code, a.principle, a.date, (x->>'fakturId')::bigint AS faktur_id,
-            (x->>'nominal')::numeric AS nominal, (x->>'sisaAwal')::numeric AS sisa_awal
+            x AS nota, (x->>'sisaAwal')::numeric AS sisa_awal, a.tagih_cara, a.tagih_giro_nomor, a.tagih_pembayaran
         FROM ao_control_daily a CROSS JOIN LATERAL jsonb_array_elements(a.tagih_nota) x
         WHERE a.tagih_status = 'tertagih' AND jsonb_typeof(a.tagih_nota) = 'array' AND a.date >= ${dari} AND a.date <= ${hariIni}
             AND (x->>'sisaAwal' IS NOT NULL OR a.date = ${hariIni}) AND (x->>'fakturId')::bigint = ANY(${sql.param(ids)}::bigint[])`);
+    // P0.4 tahap 4A: bagian yang dibayar giro DITOLAK bukan uang diterima. Selama pelunasannya belum dibatalkan di Accurate, potongannya juga bukan
+    // posting uang lain nota itu: sisa dihitung seolah sudah dibatalkan, supaya tunai yang menunggu posting tidak ikut dianggap sudah diposting.
+    const ditolak = rows.length ? await giroDitolakSekarang() : [];
+    const terpotong = await terpotongGiroDitolak(ids, ditolak);
     const tagih = new Map<number, { nominal: number; sisaAwal: number }[]>();
     for (const r of rows) {
         if (kecuali && r.sales_code === kecuali.salesCode && r.cust_code === kecuali.custCode && r.principle === kecuali.principle && r.date === kecuali.date) continue;
         const id = Number(r.faktur_id);
         // Baris lama hari ini tanpa patokan: patokan = sisa sekarang (belum diposting = dihitung penuh).
         const sisaAwal = r.sisa_awal == null ? sisa.get(id) ?? 0 : Number(r.sisa_awal);
-        tagih.set(id, [...(tagih.get(id) ?? []), { nominal: Number(r.nominal), sisaAwal }]);
+        tagih.set(id, [...(tagih.get(id) ?? []), { nominal: tanpaGiroDitolak(r.nota as NotaDibayar, { orang: String(r.sales_code), toko: String(r.cust_code), tanggal: String(r.date), pembayaran: r.tagih_pembayaran as BagianBayar[] | null,
+            cara: r.tagih_cara as string | null, nomor: r.tagih_giro_nomor as string | null }, ditolak), sisaAwal }]);
     }
     for (const [id, t] of tagih) {
-        const m = menungguPosting(t, sisa.get(id) ?? 0);
+        const m = menungguPosting(t, (sisa.get(id) ?? 0) + (terpotong.get(id) ?? 0));
         if (m > 0) per.set(id, m);
     }
     return per;

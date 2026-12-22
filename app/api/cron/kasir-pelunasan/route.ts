@@ -8,7 +8,7 @@
  *   Bawaan juga membaca tanggal ≤ 16 hari yang masih bertanda baca penuh tertunda (mis. Sabtu/Minggu yang ditandai Senin) — klaimnya otomatis
  *   penuh; penanda lebih lama kedaluwarsa (tidak dijalankan otomatis: `?tanggal=…&penuh=1`) — DAN tanggal ≤ 16 hari yang belum `lengkap` (P0.4;
  *   paling cepat tiap 1 jam per tanggal, tidak pernah penuh). `penuh=1` (malam) sesudah itu membaca ulang DAFTAR 14 hari terakhir + maks. 14
- *   tanggal lebih lama yang kasusnya masih terbuka (bukan penuh): pelunasan yang diinput mundur, diubah, atau dihapus di Accurate ikut terbaca.
+ *   tanggal lebih lama yang kasusnya masih terbuka + maks. 14 tanggal giro (nomor cek belum terbaca / giro ditolak, lib/kasir/giro-db) (bukan penuh): pelunasan yang diinput mundur, diubah, atau dihapus di Accurate ikut terbaca.
  *   Sesudah satu tanggal terbaca lengkap: kasus selisih tanggal itu diperbarui (lib/kasir/hari perbaruiKasus).
  *   200 bila SEMUA tanggal lengkap; 202 bila sisanya hanya `sedang_dibaca` (tombol/cron lain memegang lease — bukan galat); sesi sinkron
  *   mati -> 503; selain itu 502 dengan rincian. `penuh=1` yang bertemu lease pemegang lain MENUNGGU (tiap 5 dtk) sampai lease selesai /
@@ -21,6 +21,7 @@ import { requireCronSecret } from "@/lib/api-security";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { bacaPelunasanHari, bawaan, LEASE_DETIK, publikkan, statusBaca, type HasilBaca } from "@/lib/kasir/baca-pelunasan";
 import { bawaanHari, perbaruiKasus } from "@/lib/kasir/hari";
+import { tanggalBacaGiro } from "@/lib/kasir/giro-db";
 import { tanggalKasusTerbuka } from "@/lib/kasir/kasus-db";
 import { PESAN_SESI_SINKRON, tanggalCron, tanggalSah } from "@/lib/kasir/pembaca";
 
@@ -61,7 +62,9 @@ export async function GET(req: Request) {
         const utama = [...new Set([...pokok, ...tertunda])];
         const lama = mintaPenuh && !satu && databaseId ? await tanggalKasusTerbuka(databaseId, mundur(MALAM_HARI), MALAM_HARI)
             .catch((e) => { console.error("[KASIR KASUS] tanggal terbuka", e); return [] as string[]; }) : [];
-        const malam = mintaPenuh && !satu ? [...Array.from({ length: MALAM_HARI }, (_, i) => mundur(i + 1)), ...lama].filter((t) => !utama.includes(t)) : [];
+        const giro = mintaPenuh && !satu && databaseId ? await tanggalBacaGiro(databaseId, mundur(MALAM_HARI), MALAM_HARI)
+            .catch((e) => { console.error("[KASIR GIRO] tanggal baca", e); return [] as string[]; }) : [];
+        const malam = mintaPenuh && !satu ? [...new Set([...Array.from({ length: MALAM_HARI }, (_, i) => mundur(i + 1)), ...lama, ...giro])].filter((t) => !utama.includes(t)) : [];
         const daftar = [...utama, ...malam];
         if (sp.get("check") === "1") {
             return NextResponse.json({ ok: true, checkOnly: true, penuh: mintaPenuh, tanggal: daftar, sesiSinkron: Boolean(databaseId),
@@ -96,7 +99,8 @@ export async function GET(req: Request) {
             }
             const s = h.status;
             // Kasus selisih mengikuti angka terbaru; galatnya tidak menggagalkan pembacaan (dicatat di hasil, dicoba lagi run berikut).
-            const kasus = h.jenis === "selesai" && s.status === "lengkap" ? await perbaruiKasus(tanggal, s.databaseId, bawaanHari)
+            // Tanggal yang dibaca hanya untuk gironya tidak membuat kasus baru di hari lama.
+            const kasus = h.jenis === "selesai" && s.status === "lengkap" && !(giro.includes(tanggal) && !lama.includes(tanggal) && !utama.includes(tanggal)) ? await perbaruiKasus(tanggal, s.databaseId, bawaanHari)
                 .catch((e) => { console.error("[KASIR KASUS]", tanggal, e); return "gagal" as const; }) : null;
             const sibuk = h.jenis === "sedang_dibaca" || h.jenis === "lease_hilang";
             // PENUH_TERTUNDA dicatat di baris status (terlihat UI) dan klaim berikutnya (cron 15 menit / tombol) menjalankan baca penuh.

@@ -31,6 +31,9 @@ before(async () => {
     u.searchParams.set("options", `-c search_path=${skema}`);
     pool = new Pool({ connectionString: u.toString(), max: 2 });
     for (const f of ["0051_cabang_faktur", "0052_tagih_pembayaran"]) await pool.query(await readFile(new URL(`../../db/migrations/${f}.sql`, import.meta.url), "utf8"));
+    await pool.query("CREATE TABLE giro_event (id bigserial PRIMARY KEY, kunci text NOT NULL, jenis text NOT NULL, lembar jsonb NOT NULL)"); // kolom yang dibaca (0054)
+    await pool.query("CREATE TABLE kasir_pelunasan (database_id text, pelunasan_id bigint, metode text, cheque_no text)");
+    await pool.query("CREATE TABLE kasir_pelunasan_faktur (database_id text, pelunasan_id bigint, faktur_id bigint, invoice_payment numeric(18,2))");
     await pool.query(`INSERT INTO branch (id, name, default_branch, suspended, raw_data, last_update) VALUES (1, 'CUSSONS', false, false, '{}', '')`);
     await pool.query(`INSERT INTO customer (id, "customerNo", name, raw_data, last_update, branch_id, branch_name, suspended) VALUES
         (11, 'C-A1-CS', 'TOKO A', '{}', '', 1, 'CUSSONS', false), (12, 'C-B1-CS', 'TOKO B', '{}', '', 1, 'CUSSONS', false)`);
@@ -107,4 +110,27 @@ test("PG P0.4: instrumen tersimpan, tiga saldo lintas hari, nota diterima penuh 
         WHERE date = $1 AND cust_code = 'C-B1'`, [H2]);
     assert.deepEqual([...await nota.menungguPostingFaktur(new Map([[9601, 700_000]]), H2)], [[9601, 700_000]]);
     assert.deepEqual([...await nota.menungguPostingFaktur(new Map([[9601, 700_000]]), "2027-01-12")], []);
+});
+
+test("P0.4 4A giro ditolak bukan uang diterima: nota terbuka lagi sebelum dan sesudah pelunasannya dibatalkan; bagian tunai tetap dihitung; penolakan dibatalkan = dihitung lagi", { skip: pgSkip }, async () => {
+    const H3 = "2027-02-09";
+    await pool.query(`INSERT INTO sales_invoice (id, number, trans_date, customer_no, customer_name, total_amount, outstanding, status, due_date, raw_data, last_update, salesman_id)
+        VALUES (9701, 'INV/2612/P9701', '01/12/2026', 'C-B1-CS', 'TOKO B', 5000000, 5000000, 'Belum Lunas', '31/12/2026', '"{}"', '', 101)`);
+    await simpan(H3, "C-B1", { status: "tertagih", fotoUrl: FOTO(9), nota: [{ fakturId: 9701, nomor: "INV/2612/P9701", nominal: 5_000_000 }],
+        pembayaran: [{ cara: "tunai", nominal: 3_000_000 }, { cara: "giro", nominal: 2_000_000, giroNomor: "ZX 700123", giroJatuhTempo: "2027-02-20", fotoUrl: FOTO(9) }] }, { 9701: 5_000_000 });
+    const menunggu = async (sisa: number) => [...await nota.menungguPostingFaktur(new Map([[9701, sisa]]), H3)];
+    assert.deepEqual(await menunggu(5_000_000), [[9701, 5_000_000]]);
+    const lembar = JSON.stringify({ kunci: "ZX700123", sales: [{ orang: "S-A", toko: "C-B1", tanggal: H3, nomor: "ZX 700123" }], pelunasan: [] });
+    const tandai = (kunci: string, jenis: string) => pool.query("INSERT INTO giro_event (kunci, jenis, lembar) VALUES ($1, $2, $3)", [kunci, jenis, lembar]);
+    await tandai("700123", "disetor"); await tandai("700123", "ditolak"); await tandai("ZY700123", "cair");
+    assert.deepEqual(await menunggu(5_000_000), [[9701, 3_000_000]], "belum diposting: tinggal tunai yang menunggu, Rp 2 juta ditagih lagi");
+    await pool.query("INSERT INTO kasir_pelunasan VALUES ('DB', 1, 'BANK_CHEQUE', 'BG BCA ZX 700123')");
+    await pool.query("INSERT INTO kasir_pelunasan_faktur VALUES ('DB', 1, 9701, 2000000)");
+    assert.deepEqual(await menunggu(3_000_000), [[9701, 3_000_000]], "giro diposting, tunai belum: tunai tetap menunggu, tidak ditagih dua kali");
+    assert.deepEqual(await menunggu(0), [], "keduanya diposting, giro belum dibatalkan");
+    await pool.query("DELETE FROM kasir_pelunasan");
+    assert.deepEqual(await menunggu(5_000_000), [[9701, 3_000_000]], "pelunasan giro dibatalkan, tunai belum diposting: Rp 2 juta ditagih lagi");
+    assert.deepEqual(await menunggu(2_000_000), [], "pelunasan giro dibatalkan, tunai diposting: sisa Rp 2 juta terbuka penuh");
+    await tandai("700123", "batal");
+    assert.deepEqual(await menunggu(5_000_000), [[9701, 5_000_000]]);
 });

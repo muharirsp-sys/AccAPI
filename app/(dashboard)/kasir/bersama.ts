@@ -65,7 +65,7 @@ export type RevisiSetoran = Dasar & Setoran & {
 export type Penjelasan =
     | { id: number; jenis: "selisih"; orang: string; pelunasan: Uang; setoran: Uang; laporan: Uang | null; penjelasan: string; tindakLanjut: TindakLanjut; oleh: string; pada: string; berlaku: boolean | null }
     | { id: number; jenis: "tak_teralokasi"; pelunasanId: number; sisa: Uang; penjelasan: string; oleh: string; pada: string; berlaku: boolean | null };
-export type JenisKasus = "selisih_setoran" | "posting_terlambat" | "metode_beda" | "tak_teralokasi";
+export type JenisKasus = "selisih_setoran" | "posting_terlambat" | "metode_beda" | "tak_teralokasi" | "giro_ditolak";
 export type KasusHari = { id: number; nomor: string; orang: string; pelunasanId: number | null; jenis: JenisKasus; nominal: Uang; pic: "incaso" | "finance";
     selesai: "selesai" | "selesai_otomatis" | null };
 export type TindakLanjut = "setor_susulan" | "koreksi_incaso" | "lapor_om";
@@ -181,7 +181,7 @@ export const LABEL_STATUS: Record<StatusOrang, { label: string; tone: Tone }> = 
 /** Status yang wajib dijelaskan sebelum Tutup (sama dengan lib/kasir/rekonsiliasi menghalangi). */
 export const perluDijelaskan = (s: StatusOrang | null) => s === "selisih" || s === "belum_setor" || s === "setoran_tanpa_pelunasan";
 export const LABEL_KASUS: Record<JenisKasus, string> = { selisih_setoran: "Selisih setoran", posting_terlambat: "Terlambat diposting",
-    metode_beda: "Metode atau bank berbeda", tak_teralokasi: "Uang tak teralokasi" };
+    metode_beda: "Metode atau bank berbeda", tak_teralokasi: "Uang tak teralokasi", giro_ditolak: "Giro ditolak bank" };
 export const LABEL_PIC = { incaso: "Admin Incaso", finance: "Finance" };
 export const LABEL_METODE: Record<string, string> = { CASH_OTHER: "Tunai", BANK_TRANSFER: "Transfer", BANK_CHEQUE: "Giro", OTHERS: "Non-kas" };
 export const labelMetode = (m: string) => LABEL_METODE[m] ?? `metode ${m}`;

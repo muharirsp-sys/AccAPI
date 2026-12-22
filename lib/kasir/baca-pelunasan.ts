@@ -24,7 +24,7 @@ import { pickSyncUserId, resolveSyncCredentials } from "@/lib/accurate-session";
 import { accurateHeaders, type AccurateCredentials } from "@/lib/sync";
 import {
     bacaDaftar, bacaRetryAfter, GalatBaca, hapusMassal, kelasGalat, kueriDaftar, PESAN_SESI_SINKRON, rencanaBaca, statusAkhir, tanggalSah, tundaUlang,
-    uraiDetail, type BarisDaftar, type Ditolak, type Jawaban, type KelasGalat, type StatusAkhir,
+    uraiDetail, type BarisDaftar, type Ditolak, type Jawaban, type KelasGalat, type PelunasanDibaca, type StatusAkhir,
 } from "./pembaca.ts";
 import { keSen, senKeTeks, type Pelunasan } from "./rekonsiliasi.ts";
 
@@ -71,12 +71,12 @@ export interface TokoBaca {
     /** Tanggal ≥ `sejak` yang bertanda baca penuh tertunda ATAU belum `lengkap` dan terakhir dicoba > 1 jam lalu (cron ikut membacanya). */
     tanggalTertunda(databaseId: string, sejak: string): Promise<string[]>;
     status(databaseId: string, tanggal: string): Promise<StatusBaca>;
-    /** id -> last_update cache pelunasan bertanggal itu. */
+    /** id -> last_update cache pelunasan bertanggal itu; giro yang nomor ceknya belum pernah dibaca (sebelum 0054) = null -> dibaca ulang. */
     cache(databaseId: string, tanggal: string): Promise<Map<number, string | null>>;
     /** Baca penuh: last_update tanggal itu = NULL (isi tetap; setiap id dibaca ulang sampai cocok). false = token basi. */
     tandaiBasi(token: string, databaseId: string, tanggal: string): Promise<boolean>;
     /** Upsert kepala + ganti baris faktur, satu transaksi, token dicek. false = token basi (tidak ditulis). */
-    tulis(token: string, databaseId: string, p: Pelunasan, lastUpdate: string): Promise<boolean>;
+    tulis(token: string, databaseId: string, p: PelunasanDibaca, lastUpdate: string): Promise<boolean>;
     hapus(token: string, databaseId: string, tanggal: string, ids: number[]): Promise<boolean>;
     /** id -> nomor pelunasan di cache (rincian penjaga hapus massal). */
     nomor(databaseId: string, ids: number[]): Promise<Map<number, string>>;
@@ -377,9 +377,9 @@ export function tokoPg(d: Db): TokoBaca {
         },
         status: (databaseId, tanggal) => bacaStatus(d, databaseId, tanggal),
         async cache(databaseId, tanggal) {
-            const rows = await d.select({ id: kasirPelunasan.pelunasanId, lastUpdate: kasirPelunasan.lastUpdate }).from(kasirPelunasan)
+            const rows = await d.select({ id: kasirPelunasan.pelunasanId, lastUpdate: kasirPelunasan.lastUpdate, metode: kasirPelunasan.metode, cek: kasirPelunasan.chequeDate }).from(kasirPelunasan)
                 .where(diKepala(databaseId, tanggal));
-            return new Map(rows.map((r) => [Number(r.id), r.lastUpdate]));
+            return new Map(rows.map((r) => [Number(r.id), r.metode === "BANK_CHEQUE" && r.cek === null ? null : r.lastUpdate]));
         },
         tandaiBasi: (token, databaseId, tanggal) => d.transaction(async (tx) => {
             if (!(await leaseSah(tx, token, databaseId, tanggal))) return false;
@@ -389,7 +389,8 @@ export function tokoPg(d: Db): TokoBaca {
         }),
         tulis: (token, databaseId, p, lastUpdate) => d.transaction(async (tx) => {
             if (!(await leaseSah(tx, token, databaseId, p.tanggal))) return false;
-            const kepala = { nomor: p.nomor, tanggal: p.tanggal, metode: p.metode, chequeAmount: senKeTeks(p.chequeAmount), lastUpdate };
+            const kepala = { nomor: p.nomor, tanggal: p.tanggal, metode: p.metode, chequeAmount: senKeTeks(p.chequeAmount), lastUpdate,
+                chequeNo: p.cek?.nomor ?? null, chequeDate: p.cek?.tanggal ?? null };
             await tx.insert(kasirPelunasan).values({ databaseId, pelunasanId: p.id, ...kepala })
                 .onConflictDoUpdate({ target: [kasirPelunasan.databaseId, kasirPelunasan.pelunasanId], set: { ...kepala, dibacaPada: sql`now()` } });
             await tx.delete(kasirPelunasanFaktur).where(and(eq(kasirPelunasanFaktur.databaseId, databaseId), eq(kasirPelunasanFaktur.pelunasanId, p.id)));

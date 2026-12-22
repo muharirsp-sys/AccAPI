@@ -55,6 +55,7 @@ async function denganSkema(fn: (pool: Pool) => Promise<void>, siap = true) {
             await migrasi(pool, await entri("kasir_pelunasan_baca (status baca K1b)"));
             await migrasi(pool, await entri("kasir_setoran giro (K2a)"));
             await migrasi(pool, await entri("kasir tiga sumber"));
+            await migrasi(pool, await entri("daftar giro"));
             await pool.query(`
                 CREATE TABLE ao_control_daily (id text PRIMARY KEY, sales_code text NOT NULL, date text NOT NULL, tagih_status text, tagih_cara text,
                     tagih_nominal numeric(18,2), tagih_nota jsonb, tagih_pembayaran jsonb);

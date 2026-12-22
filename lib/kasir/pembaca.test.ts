@@ -257,3 +257,11 @@ test("hapusMassal: > 5 baris DAN > 10 % cache = tahan; segarUntukTutup: lengkap 
     assert.equal(segarUntukTutup({ status: "gagal", lengkapPada: "2026-10-05T09:59:00.000Z" }, kini), false);
     assert.equal(segarUntukTutup({ status: "lengkap", lengkapPada: null }, kini), false);
 });
+
+test("nomor dan tanggal cek (P0.4 4A): hanya BANK_CHEQUE; tanggal tak terbaca = transDate; pelunasan lain tanpa kunci cek", () => {
+    const d = (o: Record<string, unknown>) => uraiDetail({ id: 77, number: "SR/2610/77", transDate: keTanggalAccurate(D), paymentMethod: "BANK_CHEQUE", chequeAmount: 1, detailInvoice: [], ...o }, D, { id: 77 });
+    const cek = (o: Record<string, unknown>) => { const r = d(o); assert.ok(r.ok); return r.pelunasan.cek; };
+    assert.deepEqual(cek({ chequeNo: " BG BCA ZX 100200 ", chequeDate: "21/12/2026" }), { nomor: "BG BCA ZX 100200", tanggal: "2026-12-21" });
+    assert.deepEqual(cek({ chequeNo: "", chequeDate: null }), { nomor: null, tanggal: D });
+    assert.equal(cek({ paymentMethod: "CASH_OTHER", chequeNo: "X", chequeDate: "21/12/2026" }), undefined);
+});

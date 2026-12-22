@@ -49,6 +49,8 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         { name: "Tagihan Kunjungan", href: "/tagihan-kunjungan", icon: Store, short: "Tagihan" },
         // Kasus selisih bernomor (P0.4 3C, owner 22 Des 2026): ditindak Admin Incaso / Finance; dibuka IZIN_KASUS_KASIR (lib/rbac).
         { name: "Kasus Kasir", href: "/kasus-kasir", icon: FileWarning, short: "Kasus" },
+        // Daftar giro (P0.4 4A, owner 22 Des 2026): per lembar, disetor ke bank / cair / ditolak; pembaca = IZIN_KASUS_KASIR.
+        { name: "Giro", href: "/giro", icon: ReceiptText },
         { name: "Pembayaran dan SPPD", href: "/payments", icon: Wallet, short: "Pembayaran" },
         { name: "Format SPPD", href: "/payments/sppd", icon: FileText },
         { name: "Rekonsiliasi", href: "/reconciliation", icon: GitCompareArrows },

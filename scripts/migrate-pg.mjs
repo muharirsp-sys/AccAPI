@@ -1547,6 +1547,52 @@ export const migrations = [
       RESET lock_timeout;
     `,
   },
+  {
+    // 2026-12-22 (P0.4 tahap 4A, owner; zona §3 skema + uang — butuh review manusia). EXPAND: 2 kolom nullable kasir_pelunasan (cheque_no, cheque_date),
+    // tabel giro_event append-only, dan jenis kasus giro_ditolak. lib/kasir/{baca-pelunasan,giro-db} membacanya, jadi wajib ada SEBELUM server
+    // jalan. sudahAda lewat katalog. SQL = db/migrations/0054.
+    nama: "daftar giro",
+    sudahAda: `SELECT 1 WHERE (SELECT count(*) FROM pg_attribute WHERE NOT attisdropped AND attrelid = to_regclass('kasir_pelunasan')
+                 AND attname IN ('cheque_no', 'cheque_date')) = 2
+               AND (SELECT count(*) FROM pg_trigger WHERE tgrelid = to_regclass('giro_event') AND NOT tgisinternal) = 2
+               AND EXISTS (SELECT 1 FROM pg_constraint WHERE CASE WHEN conrelid = to_regclass('kasir_kasus') AND conname = 'kasir_kasus_jenis'
+                 THEN pg_get_constraintdef(oid) LIKE '%giro_ditolak%' END)`,
+    sql: `
+      SET lock_timeout = '5s';
+      ALTER TABLE kasir_pelunasan ADD COLUMN IF NOT EXISTS cheque_no text;
+      ALTER TABLE kasir_pelunasan ADD COLUMN IF NOT EXISTS cheque_date date;
+      CREATE TABLE IF NOT EXISTS giro_event (
+          id       bigserial PRIMARY KEY,
+          kunci    text NOT NULL,
+          jenis    text NOT NULL,
+          tanggal  date NOT NULL,
+          bank     text,
+          alasan   text,
+          lembar   jsonb NOT NULL,
+          oleh     text NOT NULL,
+          pada     timestamptz NOT NULL DEFAULT now(),
+          CONSTRAINT giro_event_jenis CHECK (jenis IN ('disetor', 'cair', 'ditolak', 'batal') AND (jenis = 'disetor') = (bank IS NOT NULL)),
+          CONSTRAINT giro_event_alasan CHECK (jenis NOT IN ('ditolak', 'batal') OR char_length(btrim(coalesce(alasan, ''))) >= 15),
+          CONSTRAINT giro_event_isi CHECK (btrim(kunci) <> '' AND btrim(oleh) <> '' AND jsonb_typeof(lembar) = 'object')
+      );
+      DO $g4$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE CASE WHEN conrelid = 'kasir_kasus'::regclass AND conname = 'kasir_kasus_jenis'
+            THEN pg_get_constraintdef(oid) LIKE '%giro_ditolak%' END) THEN
+          ALTER TABLE kasir_kasus DROP CONSTRAINT IF EXISTS kasir_kasus_jenis;
+          ALTER TABLE kasir_kasus ADD CONSTRAINT kasir_kasus_jenis CHECK (jenis IN ('selisih_setoran', 'posting_terlambat', 'metode_beda', 'tak_teralokasi',
+              'giro_ditolak') AND (jenis = 'tak_teralokasi') = (pelunasan_id IS NOT NULL));
+        END IF;
+        CREATE OR REPLACE TRIGGER trg_giro_event_append_only BEFORE UPDATE OR DELETE ON giro_event FOR EACH ROW EXECUTE FUNCTION kasir_append_only();
+        CREATE OR REPLACE TRIGGER trg_giro_event_no_truncate BEFORE TRUNCATE ON giro_event FOR EACH STATEMENT EXECUTE FUNCTION kasir_append_only();
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'accapi_app') THEN
+          REVOKE UPDATE, DELETE, TRUNCATE ON giro_event FROM accapi_app;
+          GRANT SELECT, INSERT ON giro_event TO accapi_app;
+          GRANT USAGE, SELECT ON SEQUENCE giro_event_id_seq TO accapi_app;
+        END IF;
+      END $g4$;
+      RESET lock_timeout;
+    `,
+  },
 ];
 
 async function main() {
