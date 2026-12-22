@@ -1,7 +1,7 @@
 /* Uji murni nota belum lunas + tagihan kunjungan + penjaga tanggal salesman (owner 16 Nov 2026). */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cocokNotaToko, cocokSetoran, hasilNotaForm, notaDariBaris, periksaTagihan, ringkasNota, sapuanBerlaku, tagihanTokoTutup, tanggalIso, type KunjunganTagih } from "./nota";
+import { cocokNotaToko, cocokSetoran, dataNotaBerlaku, hasilNotaForm, notaDariBaris, periksaTagihan, ringkasNota, sapuanBerlaku, tagihanTokoTutup, tanggalIso, type KunjunganTagih } from "./nota";
 import { galatTanggalSalesman } from "./constants";
 
 test("tanggalIso: dd/MM/yyyy Accurate dan ISO; selain itu null", () => {
@@ -16,6 +16,16 @@ test("sapuanBerlaku: sapuan 05.00 berlaku sampai 19.00; kosong, rusak, basi, ata
     const di = (jam: string) => sapuanBerlaku(pagi, Date.parse(`2026-12-23T${jam}:00+08:00`));
     assert.deepEqual(["05:00", "07:30", "19:00", "19:01", "04:59"].map(di), [true, true, true, false, false]);
     for (const x of [null, undefined, "", "bukan jam"]) assert.equal(sapuanBerlaku(x), false);
+});
+
+test("dataNotaBerlaku: Accurate diam lebih dari 3 jam = data kita tidak dipakai lagi walau sapuannya masih berlaku", () => {
+    const pagi = "2026-12-22T21:00:00.000Z", pada = (jam: string) => Date.parse(`2026-12-23T${jam}:00+08:00`);
+    assert.equal(dataNotaBerlaku(pagi, null, pada("08:00")), true, "3 jam pertama sesudah sapuan");
+    assert.equal(dataNotaBerlaku(pagi, null, pada("08:01")), false);
+    assert.equal(dataNotaBerlaku(pagi, pada("11:30"), pada("14:30")), true);
+    assert.equal(dataNotaBerlaku(pagi, pada("11:30"), pada("14:31")), false, "webhook berhenti 11.30");
+    assert.equal(dataNotaBerlaku(pagi, pada("19:00"), pada("19:01")), false, "webhook hidup tidak memperpanjang sapuan basi");
+    assert.equal(dataNotaBerlaku(null, pada("08:00"), pada("08:01")), false);
 });
 
 test("notaDariBaris: keluar/tertagih/sisa, umur, lewat tempo, lunas & rusak dibuang, urut tertua", () => {

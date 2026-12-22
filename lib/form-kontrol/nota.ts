@@ -5,7 +5,7 @@
  * Caller: lib/form-kontrol/nota-db.ts (bacaNotaToko, ringkasNotaRute), app/api/form-kontrol/ao-control (periksaTagihan),
  *   app/(dashboard)/form-kontrol/visit/[custCode]/Nota.tsx (tipe + teks).
  * Dependensi: ./constants (ALASAN_TIDAK_TERTAGIH, TOKO_TUTUP_CODE).
- * Main Functions: tanggalIso, sapuanBerlaku, notaDariBaris, ringkasNota, periksaTagihan, tagihanTokoTutup.
+ * Main Functions: tanggalIso, sapuanBerlaku, dataNotaBerlaku, notaDariBaris, ringkasNota, periksaTagihan, tagihanTokoTutup.
  * Side Effects: Tidak ada.
  *
  * Definisi (owner 16 Nov 2026, "berapa yang keluar, berapa yang tertagih"): keluar = nilai faktur (totalAmount, termasuk PPN); sisa = primeOwing
@@ -40,7 +40,7 @@ export type NotaToko = {
      */
     sumber: "accurate" | "data" | "sinkron";
     dibacaPada: string;
-    /** Jam sapuan sisa tagihan tuntas terakhir (lib/sync bacaSapuanSisa); null = belum pernah. */
+    /** Jam MULAI sapuan sisa tagihan tuntas terakhir (lib/sync bacaSapuanSisa); null = belum pernah. */
     dicocokkan: string | null;
     nota: Nota[];
     ringkas: RingkasanNota;
@@ -58,6 +58,11 @@ export function sapuanBerlaku(pada: string | null | undefined, kini = Date.now()
     const umur = pada ? kini - Date.parse(pada) : NaN;
     return umur >= 0 && umur <= SAPUAN_BERLAKU_JAM * 3_600_000;
 }
+/** Tanpa kabar Accurate selama ini (webhook mati, langganan habis) cache tidak lagi dianggap mengikuti; jam kerja biasa > 100 kabar per jam. */
+export const DIAM_MAKS_JAM = 3;
+/** Nota boleh dibaca dari cache: sapuan masih berlaku DAN sapuan/webhook terakhir belum lebih dari DIAM_MAKS_JAM yang lalu. */
+export const dataNotaBerlaku = (sapuan: string | null | undefined, webhookTerakhir: number | null, kini = Date.now()) =>
+    sapuanBerlaku(sapuan, kini) && kini - Math.max(Date.parse(sapuan!), webhookTerakhir ?? 0) <= DIAM_MAKS_JAM * 3_600_000;
 
 /** "dd/MM/yyyy" (Accurate) atau "YYYY-MM-DD" -> "YYYY-MM-DD"; selain itu null. */
 export function tanggalIso(v: unknown): string | null {

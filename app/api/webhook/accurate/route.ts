@@ -5,14 +5,15 @@
  *         menyusul saat itu juga, bukan menunggu cron 4x sehari.
  * Dependensi: lib/accurate-session (kredensial non-interaktif), lib/sync (upsert faktur),
  *             lib/accurate-webhook (parser payload).
- * Side Effects: append webhook_events.log + upsert tabel sales_invoice, customer, dan item.
+ * Side Effects: append webhook_events.log (kiriman + penanda GAGAL untuk faktur yang tidak sempat disegarkan; dicoba lagi tiap menit oleh
+ *   cron webhook-backfill) + upsert tabel sales_invoice, customer, dan item.
  */
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import { resolveSyncCredentials } from '@/lib/accurate-session';
 import { AccurateInvoiceGoneError, upsertMasterById, upsertSalesInvoiceById } from '@/lib/sync';
-import { appKeyPelanggan, flattenCustomerIds, flattenItemIds, salesInvoiceEvents } from '@/lib/accurate-webhook';
+import { appKeyPelanggan, barisPenandaFaktur, flattenCustomerIds, folderLogWebhook, flattenItemIds, salesInvoiceEvents } from '@/lib/accurate-webhook';
 
 const MAX_LOG_BYTES = 20 * 1024 * 1024;
 
@@ -37,8 +38,7 @@ export async function POST(request: Request) {
         // process.cwd() (/app) TIDAK persisten — hanya /app/data yang di-mount volume (docker-compose.yml).
         // BETTER_AUTH_DB_PATH terbukti TIDAK di-set di production (env kosong), jadi cek langsung
         // keberadaan direktori volumenya daripada bergantung ke env yang mungkin tidak ada.
-        const logDir = fs.existsSync('/app/data') ? '/app/data' : process.cwd();
-        const logFilePath = path.join(logDir, 'webhook_events.log');
+        const logFilePath = path.join(folderLogWebhook(), 'webhook_events.log');
         const timestamp = new Date().toISOString();
         const logEntry = {
             receivedAt: timestamp,
@@ -75,8 +75,15 @@ export async function POST(request: Request) {
             console.log(`>> tidak ada id yang dikenali; tipe pada payload: ${tipe}`);
         }
 
-        const accurate = await resolveSyncCredentials();
+        // Owner 22 Des 2026: layar kunjungan membaca sisa tagihan dari cache, jadi faktur yang gagal disegarkan harus dicoba lagi.
+        const tandaiGagal = (ids: number[]) => {
+            if (ids.length === 0) return;
+            try { fs.appendFileSync(logFilePath, barisPenandaFaktur(ids, "GAGAL"), "utf8"); }
+            catch (e) { console.error(`[WEBHOOK] Penanda gagal tidak tertulis (${ids.join(", ")}): ${e instanceof Error ? e.message : e}`); }
+        };
+        const accurate = await resolveSyncCredentials().catch((e: unknown) => ({ creds: undefined, error: e instanceof Error ? e.message : String(e) }));
         if (!accurate.creds) {
+            tandaiGagal(invoiceEvents.map((e) => e.id));
             console.error(`[WEBHOOK] Kredensial Accurate tidak siap: ${accurate.error}`);
             return NextResponse.json({ error: accurate.error }, { status: 503 });
         }
@@ -104,6 +111,8 @@ export async function POST(request: Request) {
                 failed.push({ id, error: message });
             }
         }
+
+        tandaiGagal(failed.map((f) => f.id));
 
         // Master menyusul di jalur yang sama: kategori harga pelanggan menentukan harga pada
         // gerbang validasi, jadi menunggu cron berikutnya berarti faktur tertahan tanpa sebab.

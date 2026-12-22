@@ -367,11 +367,16 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     // Nota yang SUDAH dicatat dibayar pada kunjungan ini tetap bisa dipilih walau kini lunas di Accurate (Incaso sudah menginput): nomornya dari
     // simpanan, sisa 0 — supaya kunjungan tersimpan tidak buntu di langkah Status (server menerima nota tersimpan dengan nominal sama).
     const belumLunas = nota.status === "siap" ? nota.nota?.nota ?? [] : [];
-    const daftarNota: Nota[] = [...belumLunas, ...(ao?.tagihNota ?? []).filter((x) => !belumLunas.some((n) => n.id === Number(x.fakturId)))
+    const tersimpanBayar: Nota[] = (ao?.tagihNota ?? []).filter((x) => !belumLunas.some((n) => n.id === Number(x.fakturId)))
         .map((x) => ({ id: Number(x.fakturId), nomor: x.nomor, tanggal: "", jatuhTempo: null, nilai: Number(x.nominal), tertagih: Number(x.nominal), sisa: 0,
-            umur: 0, lewatTempo: null }))];
+            umur: 0, lewatTempo: null }));
+    // Tercentang di layar ini tetapi lunas pada bacaan terbaru (Incaso baru menginput pelunasannya): tetap tampil dan harus dilepas, supaya
+    // pembayaran tidak hilang diam-diam dan langkah Status tidak buntu.
+    const lunasTercentang: Nota[] = (nota.status === "siap" && isiTagih.status === "tertagih" ? nota.hilang : []).filter((x) => isiTagih.pilih[x.id] !== undefined && !tersimpanBayar.some((n) => n.id === x.id))
+        .map((x) => ({ ...x, tertagih: x.nilai, sisa: 0, lewatTempo: null }));
+    const daftarNota: Nota[] = [...belumLunas, ...tersimpanBayar, ...lunasTercentang];
     // Pengganti sementara tidak mencatat tagihan (server menolak NOTA_BELUM_DIALIHKAN): nota dipegang Sales asal.
-    const tanyaTagih = !noo && !data.pengganti && (notaAda || nota.status === "galat" || Boolean(ao?.tagihStatus));
+    const tanyaTagih = !noo && !data.pengganti && (notaAda || nota.status === "galat" || Boolean(ao?.tagihStatus) || lunasTercentang.length > 0);
     const tutupPilih = orderStatus === "not_order" && reasonCode === TOKO_TUTUP_CODE;
     const wajibTagih = notaAda && !tutupPilih;
     // Yang dikirim bersama status: toko tutup bernota = otomatis; isian lengkap = isian; selain itu tidak diubah (undefined).
@@ -643,6 +648,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
         const kurang = !orderStatus ? "Pilih hasil kunjungan" : cekOutletKurang && "error" in cekOutletKurang ? cekOutletKurang.error
             : tutupPilih && !kondisi ? "Pilih kondisi toko" : orderStatus === "not_order" && !reasonCode ? "Pilih alasan tidak order"
             : !noo && nota.status === "memuat" ? "Tunggu nota belum lunas termuat"
+            : lunasTercentang.length > 0 && !tutupPilih ? "Hapus centang nota yang sudah lunas"
             : wajibTagih || (tanyaTagih && !tutupPilih && isiTagih.status) ? kurangTagih(isiTagih, daftarNota) ?? tanpaIzin : tanpaIzin;
         isi = (
             <div className="grid gap-4">
@@ -719,6 +725,11 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                         menunggu={nota.status === "siap" ? nota.menunggu : {}}
                         salesName={store.salesName} custName={store.custName}
                         ubah={(p) => { setGalat(""); setIsiTagih((x) => ({ ...x, ...p })); }} />)}
+                {lunasTercentang.length > 0 && !tutupPilih && orderStatus && (
+                    <MessageStrip tone="warn" title={`Nota ${lunasTercentang.map((x) => x.nomor).join(", ")} sudah lunas di Accurate.`}>
+                        Hapus centangnya sebelum menyimpan. Bila toko tetap membayar nota itu, hubungi Incaso.
+                    </MessageStrip>
+                )}
                 {galat && <MessageStrip tone="neg" title="Gagal menyimpan.">{galat}</MessageStrip>}
             </div>
         );

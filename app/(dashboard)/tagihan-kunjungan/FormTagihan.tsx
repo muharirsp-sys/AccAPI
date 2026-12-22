@@ -38,8 +38,8 @@ type Form = { formId: number; salesCode: string; salesName: string; dibuatPada: 
 /** Nota yang masih dipegang salesman dari form hari sebelumnya (GET `belumKembali`). */
 type BelumKembali = { formId: number; fakturId: number; nomor: string; custCode: string; custName: string | null; principle: string; sisa: number;
     sisaSekarang: number; salesCode: string; salesName: string; tanggal: string };
-/** Jam sisa tagihan terakhir dicocokkan dengan Accurate; `berlaku` = masih cukup baru (server yang menilai). */
-type DataTagihan = { dicocokkan: string | null; berlaku: boolean };
+/** Sapuan sisa tagihan terakhir (lib/sync SapuanSisa); `berlaku` = masih cukup baru (server yang menilai). */
+type DataTagihan = { sapuan: { mulai: string; selesai: string } | null; berlaku: boolean };
 type Jawaban = { form: Form[]; bolehUbah: boolean; hariIni: string; belumKembali: BelumKembali[]; data: DataTagihan };
 
 function LabelHasil({ h, hariIni }: { h: Hasil; hariIni: boolean }) {
@@ -58,7 +58,7 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
             const r = await fetch(`/api/form-kontrol/tagihan/form?${new URLSearchParams({ tanggal })}`, { credentials: "include", cache: "no-store" });
             const d = await r.json().catch(() => null) as (Jawaban & { ok?: boolean; error?: string }) | null;
             if (r.ok && d?.ok && Array.isArray(d.form)) return { status: "siap", data: { form: d.form, bolehUbah: d.bolehUbah === true, hariIni: d.hariIni,
-                belumKembali: Array.isArray(d.belumKembali) ? d.belumKembali : [], data: d.data ?? { dicocokkan: null, berlaku: false } } };
+                belumKembali: Array.isArray(d.belumKembali) ? d.belumKembali : [], data: d.data ?? { sapuan: null, berlaku: false } } };
             return { status: "galat", error: d?.error ?? `Form tagihan gagal dimuat. ${sebabHttp(r.status)}` };
         } catch {
             return { status: "galat", error: `Form tagihan gagal dimuat. ${sebabHttp(0)}` };
@@ -73,7 +73,7 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
         setSibuk("pdf-" + f.formId); setGalat("");
         try {
             const { formTagihanPdf } = await import("@/lib/form-kontrol/form-tagihan-pdf");
-            const bytes = await formTagihanPdf(f, tanggal, load.data?.data.dicocokkan);
+            const bytes = await formTagihanPdf(f, tanggal, load.data?.data.sapuan);
             const a = document.createElement("a");
             a.href = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
             a.download = `Tagihan-${tanggal}-${f.salesCode}-${f.formId}.pdf`;
@@ -121,10 +121,11 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
                 {data.form.length === 0 ? (hariIni ? "Belum ada salesman dengan rute JKS hari ini." : `Tidak ada Form Tagihan pada ${tanggalPanjang(tanggal)}.`)
                     : <>{data.form.length} salesman · {semua.length} nota · sisa {rupiah(total(semua, (n) => Number(n.sisa)))} · tertagih {rupiah(total(semua, tertagih))}
                         {" "}· {semua.filter((n) => n.kembaliPada).length} nota kembali</>}
-                {hariIni && data.data.berlaku && <><br /><span className="fi-subtle">Sisa tagihan dicocokkan dengan Accurate {waktuWita(data.data.dicocokkan)} WITA.</span></>}
+                {hariIni && data.data.berlaku && <><br /><span className="fi-subtle">Data terakhir dicocokkan dengan Accurate {waktuWita(data.data.sapuan?.mulai)} WITA. Sisa = saat form disusun;
+                    yang berubah sesudahnya diberi keterangan &quot;sekarang&quot;.</span></>}
             </p>
-            {hariIni && !data.data.berlaku && <MessageStrip tone="warn" title="Sisa tagihan belum dicocokkan dengan Accurate hari ini.">
-                {data.data.dicocokkan ? `Terakhir ${waktuWita(data.data.dicocokkan)} WITA. ` : ""}Angka di form bisa tertinggal dari pelunasan terakhir.
+            {hariIni && !data.data.berlaku && <MessageStrip tone="warn" title="Sisa tagihan perlu dicocokkan lagi dengan Accurate.">
+                {data.data.sapuan ? `Terakhir dicocokkan ${waktuWita(data.data.sapuan.mulai)} WITA.` : "Belum pernah dicocokkan."} Angka di form bisa tertinggal dari pelunasan terakhir.
             </MessageStrip>}
             {!data.bolehUbah && data.form.length > 0 && <MessageStrip tone="info" title="Baca-saja.">Mengubah form hanya untuk Admin Incaso dan Admin Sales.</MessageStrip>}
             {galat && <MessageStrip tone="neg" title="Gagal menyimpan." onClose={() => setGalat("")}>{galat}</MessageStrip>}

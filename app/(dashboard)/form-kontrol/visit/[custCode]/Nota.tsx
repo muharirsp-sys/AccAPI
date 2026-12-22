@@ -28,9 +28,13 @@ import { tanggalWita, waktuWita } from "@/lib/tampil";
 import { PESAN_SINYAL, ambilJson, sebabGagal } from "../../lapangan";
 import FotoBukti from "./FotoBukti";
 
-/** `menunggu` = fakturId -> uang kunjungan lain yang sudah diterima tetapi belum diposting (P0.4); dasar tagih = sisa − menunggu. */
+/**
+ * `menunggu` = fakturId -> uang kunjungan lain yang sudah diterima tetapi belum diposting (P0.4); dasar tagih = sisa − menunggu.
+ * `hilang` = nota yang tadi tampil tetapi sudah tidak belum-lunas pada bacaan terbaru: yang terlanjur dicentang tetap ditampilkan supaya bisa
+ * dilepas, bukan hilang diam-diam bersama uangnya. `gagalPeriksa` = periksa ulang gagal; daftar yang tampil tetap bacaan sebelumnya.
+ */
 export type MuatNota = { status: "memuat" } | { status: "galat"; error: string }
-    | { status: "siap"; nota: NotaToko | null; diForm: number[]; menunggu: Record<number, number> };
+    | { status: "siap"; nota: NotaToko | null; diForm: number[]; menunggu: Record<number, number>; hilang: Nota[]; gagalPeriksa?: string };
 const bacaMenunggu = (v: unknown): Record<number, number> => Object.fromEntries(Object.entries(v && typeof v === "object" ? v : {})
     .map(([k, x]) => [Number(k), Number(x)]).filter(([k, x]) => Number.isSafeInteger(k) && Number.isFinite(x) && x > 0));
 /** Yang masih boleh ditagih untuk satu nota (tidak negatif). */
@@ -51,9 +55,15 @@ export function useNota(k: { salesCode: string; custCode: string; principle: str
         void ambilJson(minta.langsung ? `${url}&sumber=accurate` : url).then((r) => (r.status === 0 ? ambilJson(`${url}&sumber=sinkron`) : r)).then((r) => {
             if (batal) return;
             setMemeriksa(false);
-            if (r.status >= 200 && r.status < 300 && r.data) setM({ status: "siap", nota: (r.data.nota as NotaToko | null) ?? null,
-                diForm: Array.isArray(r.data.diForm) ? (r.data.diForm as unknown[]).map(Number) : [], menunggu: bacaMenunggu(r.data.menunggu) });
-            else setM({ status: "galat", error: r.status === 0 ? PESAN_SINYAL : (typeof r.data?.error === "string" ? r.data.error : sebabGagal(r.status)) });
+            const d = r.status >= 200 && r.status < 300 ? r.data : null;
+            if (!d) {
+                const error = r.status === 0 ? PESAN_SINYAL : typeof r.data?.error === "string" ? r.data.error : sebabGagal(r.status);
+                setM((dulu) => (minta.langsung && dulu.status === "siap" ? { ...dulu, gagalPeriksa: error } : { status: "galat", error }));
+                return;
+            }
+            const nota = (d.nota as NotaToko | null) ?? null, ada = new Set((nota?.nota ?? []).map((x) => x.id));
+            setM((dulu) => ({ status: "siap", nota, diForm: Array.isArray(d.diForm) ? (d.diForm as unknown[]).map(Number) : [], menunggu: bacaMenunggu(d.menunggu),
+                hilang: dulu.status === "siap" ? [...(dulu.nota?.nota ?? []), ...dulu.hilang].filter((x) => !ada.has(x.id)) : [] }));
         });
         return () => { batal = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- kunci = tiga teks; objek k baru tiap render
@@ -69,7 +79,7 @@ export function useNota(k: { salesCode: string; custCode: string; principle: str
 function kalimatSumber(n: NotaToko): string {
     if (n.sumber === "accurate") return `Langsung dari Accurate, ${waktuWita(n.dibacaPada)} WITA.`;
     const cocok = n.dicocokkan ? `dicocokkan dengan Accurate ${waktuWita(n.dicocokkan)} WITA` : "belum dicocokkan dengan Accurate";
-    if (n.sumber === "data") return `Data ${cocok}, diperbarui otomatis sesudahnya. Sisa diperiksa lagi ke Accurate saat pembayaran disimpan.`;
+    if (n.sumber === "data") return `Data ${cocok}. Pelunasan sesudahnya biasanya masuk otomatis; bila toko mengaku sudah bayar, periksa langsung ke Accurate.`;
     return `Accurate tidak terbaca atau tanpa sinyal. Ini data tersimpan ${waktuWita(n.dibacaPada)} WITA, ${cocok}; bisa tertinggal. Nominal tagih diperiksa ulang server saat terkirim.`;
 }
 
@@ -87,8 +97,9 @@ export function PanelNota({ m, onUlang, memeriksa }: { m: MuatNota; onUlang: (la
     const n = m.nota;
     if (!n) return null; // toko tanpa pelanggan cabang principal (NOO / principal gabungan): tidak ada nota yang bisa dibaca
     const sumber = kalimatSumber(n);
+    const gagal = m.gagalPeriksa && <MessageStrip tone="warn" title="Accurate belum bisa diperiksa.">{m.gagalPeriksa} Yang tampil adalah bacaan sebelumnya.</MessageStrip>;
     if (n.ringkas.jumlah === 0) {
-        return <p className="fi-small"><ReceiptText className="fi-icon" aria-hidden style={{ verticalAlign: "-3px" }} /> Tidak ada nota belum lunas. <span className="fi-subtle">{sumber}</span></p>;
+        return <div className="grid gap-2"><p className="fi-small"><ReceiptText className="fi-icon" aria-hidden style={{ verticalAlign: "-3px" }} /> Tidak ada nota belum lunas. <span className="fi-subtle">{sumber}</span></p>{gagal}</div>;
     }
     const r = n.ringkas;
     const bayarPer = new Map<number, BayarNota[]>();
@@ -126,6 +137,7 @@ export function PanelNota({ m, onUlang, memeriksa }: { m: MuatNota; onUlang: (la
             <p className="fi-small fi-subtle">{sumber}{n.terpotong ? " Daftar dari Accurate terpotong (lebih dari 300 nota); angka bisa kurang." : ""} Pembayaran = pelunasan yang sudah diinput Incaso.</p>
             {n.sumber !== "accurate" && <div><Button variant="tertiary" busy={memeriksa} icon={<RefreshCw className="fi-icon" aria-hidden />}
                 onClick={() => onUlang(true)}>Periksa langsung ke Accurate</Button></div>}
+            {gagal}
         </details>
     );
 }
@@ -281,7 +293,7 @@ export function IsianTagihan({ t, ubah, nota, diForm, menunggu = {}, wajib, sale
                                 <div key={x.id} style={{ borderTop: "1px solid var(--line)", paddingTop: 8 }}>
                                     <label className="flex items-center gap-2" style={{ minHeight: 44 }}>
                                         <input type="checkbox" aria-label={`Nota ${x.nomor} dibayar`} checked={on} disabled={habis} onChange={(e) => centang(x, e.target.checked)} style={radio} />
-                                        <span><span className="fi-mono">{x.nomor}</span> · {x.sisa > 0 ? `sisa ${rupiah(x.sisa)}` : "sudah dicatat, kini lunas di Accurate"}
+                                        <span><span className="fi-mono">{x.nomor}</span> · {x.sisa > 0 ? `sisa ${rupiah(x.sisa)}` : "kini lunas di Accurate"}
                                             {tunggu > 0 && <> · diterima {rupiah(tunggu)} menunggu posting · <b>bisa ditagih {rupiah(dasarTagih(x, menunggu))}</b></>}
                                             {habis && <> <StatusBadge tone="info">Sudah diterima, menunggu posting</StatusBadge></>}
                                             {diForm.includes(x.id) && <> <StatusBadge tone="info">Di form tagihan</StatusBadge></>}

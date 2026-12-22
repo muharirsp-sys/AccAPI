@@ -2,13 +2,17 @@
  * `LIKE public.*`, search_path hanya skema itu, DROP di akhir). Accurate dipalsukan lewat globalThis.fetch. Lewat titik masuk ASLI: route
  * webhook-backfill ?hantu=sisa dan bacaNotaToko. Dibuktikan: sapuan menyamakan sisa (berubah, dianggap lunas, belum ada, hantu) lewat detail.do
  * dan mencatat jamnya hanya bila tuntas; ?check=1 tidak mengubah apa pun; nota dibaca dari data tanpa menyentuh Accurate selama sapuan berlaku;
- * basi / belum pernah / diminta langsung = Accurate; Accurate mati = cache bertanda "sinkron"; menyimpan pembayaran (route ao-control asli, sesi
+ * basi / belum pernah / Accurate diam > 3 jam / diminta langsung = Accurate; webhook yang gagal menyegarkan dicoba lagi oleh penambal menitan;
+ * Accurate mati = cache bertanda "sinkron"; menyimpan pembayaran (route ao-control asli, sesi
  * dipalsukan) memeriksa Accurate langsung walau data kita masih sisa lama. Data contoh generik. Tanpa env dilewati. */
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import { readFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { Pool } from "pg";
 import { pasangKunjungan } from "./uji-skema.ts";
 
@@ -23,12 +27,15 @@ let pool: Pool;
 let dbMod: typeof import("../db.ts");
 let nota: typeof import("./nota-db.ts");
 let route: typeof import("../../app/api/cron/webhook-backfill/route.ts");
+let hook: typeof import("../../app/api/webhook/accurate/route.ts");
 (globalThis as Record<string, unknown>).AsyncLocalStorage ??= AsyncLocalStorage; // sebelum modul Next mana pun dimuat
 const fetchAsli = globalThis.fetch;
 
-/** Accurate palsu: id -> sisa; faktur tak terdaftar = sudah dihapus. `gagal` = detail.do id itu selalu HTTP 500; `mati` = semua putus. */
+/** Accurate palsu: id -> sisa; faktur tak terdaftar = sudah dihapus. `gagal` = detail.do id itu selalu HTTP 500; `sekali` = 500 hanya pada
+ * permintaan pertama; `mati` = semua putus. */
 let accurate: Map<number, number>;
 let gagal: Set<number>;
+let sekali: Set<number>;
 let mati: boolean;
 let panggilan: string[];
 const faktur = (id: number, sisa: number) => ({ id, number: `INV/2612/ND${id}`, transDate: "01/12/2026", dueDate: "15/12/2026", totalAmount: 1_000_000,
@@ -44,7 +51,7 @@ const palsu = (async (alamat: string | URL) => {
         return json({ s: true, d, sp: { page: 1, pageCount: 1, rowCount: d.length } });
     }
     const id = Number(u.searchParams.get("id"));
-    if (gagal.has(id)) return json({}, 500);
+    if (gagal.has(id) || sekali.delete(id)) return json({}, 500);
     if (!accurate.has(id)) return json({ s: false, d: ["Faktur Penjualan tidak tepat."] });
     return json({ s: true, d: { ...faktur(id, accurate.get(id)!), detailItem: [{ id: id * 10, item: { no: "B1", name: "BARANG" }, quantity: 1, unitRatio: 1 }] } });
 }) as typeof fetch;
@@ -53,8 +60,15 @@ const sapu = async (q = "") => (await route.GET(new Request(`http://uji.local/ap
     { headers: { authorization: `Bearer ${RAHASIA}` } }))).json() as Promise<Record<string, unknown>>;
 const cache = async () => Object.fromEntries((await pool.query("SELECT id, outstanding::float AS sisa FROM sales_invoice ORDER BY id")).rows.map((r) => [r.id, r.sisa]));
 const jam = async () => (await pool.query("SELECT last_sync_timestamp AS t FROM sync_state WHERE module = 'sisa_tagihan'")).rows[0]?.t ?? null;
-const setJam = (jamLalu: number) => pool.query(`INSERT INTO sync_state (module, last_sync_timestamp, status) VALUES ('sisa_tagihan', $1, 'idle')
+const setJam = (jamLalu: number) => pool.query(`INSERT INTO sync_state (module, last_sync_timestamp, status, updated_at) VALUES ('sisa_tagihan', $1::text, 'idle', now())
     ON CONFLICT (module) DO UPDATE SET last_sync_timestamp = excluded.last_sync_timestamp`, [new Date(Date.now() - jamLalu * 3_600_000).toISOString()]);
+/** Log webhook uji di folder sementara (folderLogWebhook = folder kerja di luar kontainer). null = belum ada kabar. */
+const LOG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "uji-nd-")), "webhook_events.log");
+const kabarTerakhir = (jamLalu: number) => { const t = new Date(Date.now() - jamLalu * 3_600_000); fs.appendFileSync(LOG, ""); fs.utimesSync(LOG, t, t); };
+const webhook = async (id: number) => (await hook.POST(new Request("http://uji.local/api/webhook/accurate", { method: "POST",
+    headers: { "content-type": "application/json", "x-real-ip": "127.0.0.1" }, body: JSON.stringify([{ databaseId: 1, type: "SALES_INVOICE", uuid: randomUUID(),
+        data: [{ salesInvoiceId: id, salesInvoiceNo: `INV/2612/ND${id}`, action: "WRITE" }] }]) }))).status;
+const menitan = async () => (await route.GET(new Request("http://uji.local/api/cron/webhook-backfill?jeda=0", { headers: { authorization: `Bearer ${RAHASIA}` } }))).json() as Promise<Record<string, unknown>>;
 const baca = (o?: Parameters<typeof nota.bacaNotaToko>[3]) => nota.bacaNotaToko("C-ND1", "CUSSONS", HARI, o);
 
 /** POST ao-control asli sebagai admin (lingkup permintaan Next tiruan, pola fk-msm2-pg.test.ts): bayar satu nota tunai. */
@@ -106,6 +120,8 @@ before(async () => {
     await upsertAccurateSession("uji-nd", { accessToken: "t", sessionHost: "http://accurate.uji", sessionId: "s", databaseId: DB_FAKTUR });
     nota = await import("./nota-db.ts");
     route = await import("../../app/api/cron/webhook-backfill/route.ts");
+    hook = await import("../../app/api/webhook/accurate/route.ts");
+    process.chdir(path.dirname(LOG));
 });
 
 after(async () => {
@@ -121,7 +137,8 @@ after(async () => {
 beforeEach(async () => {
     if (!PG_URL) return;
     globalThis.fetch = palsu;
-    [accurate, gagal, mati, panggilan] = [new Map([[1, 500_000], [2, 300_000], [3, 200_000], [4, 100_000], [6, 0]]), new Set(), false, []];
+    [accurate, gagal, sekali, mati, panggilan] = [new Map([[1, 500_000], [2, 300_000], [3, 200_000], [4, 100_000], [6, 0]]), new Set(), new Set(), false, []];
+    fs.writeFileSync(LOG, "");
     await pool.query("DELETE FROM sales_invoice");
     await pool.query("DELETE FROM sync_state");
     const baris = ([id, sisa]: number[]) => `(${id}, 'INV/2612/ND${id}', '01/12/2026', 'C-ND1-CS', 'TOKO UJI', 1000000, ${sisa}, 'x', '15/12/2026', '"{}"', '')`;
@@ -163,6 +180,37 @@ test("sapuan tidak tuntas (ada yang gagal, atau melebihi batas) tidak memajukan 
     assert.equal(await jam(), lama);
 });
 
+test("sapuan: gagal sesaat pulih pada putaran ulang = tuntas; Accurate mati di tengah = berhenti cepat, bukan menunggu semua faktur", { skip: pgSkip }, async () => {
+    sekali = new Set([2]);
+    const h = await sapu();
+    assert.deepEqual([h.tuntas, h.failed, (await cache())[2]], [true, [], 300_000], JSON.stringify(h));
+
+    await setJam(20);
+    const lama = await jam();
+    for (let id = 21; id <= 40; id++) accurate.set(id, 10_000);
+    gagal = new Set([...accurate.keys()]);
+    panggilan = [];
+    const m = await sapu();
+    assert.deepEqual([m.tuntas, m.remaining, panggilan.filter((p) => p === "detail.do").length], [false, 15, 5]);
+    assert.equal(await jam(), lama);
+});
+
+test("webhook gagal menyegarkan sisa: ditandai, dicoba lagi penambal menitan sampai cache benar, lalu berhenti", { skip: pgSkip }, async () => {
+    assert.equal(await webhook(2), 200);
+    assert.equal((await cache())[2], 300_000);
+    accurate.set(2, 50_000);
+    gagal = new Set([2]);
+    assert.notEqual(await webhook(2), 200);
+    assert.equal((await cache())[2], 300_000, "masih sisa lama");
+    assert.deepEqual(((await menitan()).failed as { id: number }[]).map((f) => f.id), [2], "Accurate masih gagal: tetap di antrean");
+    gagal = new Set();
+    await menitan();
+    assert.equal((await cache())[2], 50_000);
+    panggilan = [];
+    await menitan();
+    assert.deepEqual(panggilan, [], "sudah pulih: tidak diminta lagi tiap menit");
+});
+
 test("nota toko: sapuan berlaku = data kita tanpa Accurate; diminta langsung = Accurate", { skip: pgSkip }, async () => {
     await sapu();
     panggilan = [];
@@ -181,6 +229,9 @@ test("nota toko: sapuan basi atau belum pernah = Accurate langsung; Accurate mat
     await setJam(15);
     assert.equal((await baca())?.sumber, "accurate");
     await setJam(13);
+    kabarTerakhir(4);
+    assert.equal((await baca())?.sumber, "accurate", "webhook diam 4 jam: data kita tidak lagi mengikuti Accurate");
+    kabarTerakhir(1);
     assert.equal((await baca())?.sumber, "data");
     mati = true;
     assert.equal((await baca())?.sumber, "data", "Accurate mati tidak mengganggu selama sapuan berlaku");

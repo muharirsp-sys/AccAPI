@@ -694,10 +694,12 @@ export async function catatSapuanSisa(mulai: Date) {
     await db.insert(syncState).values({ module: MODUL_SAPUAN_SISA, ...isi }).onConflictDoUpdate({ target: syncState.module, set: isi });
 }
 
-/** Jam (ISO) sapuan sisa tuntas terakhir; null = belum pernah. */
-export async function bacaSapuanSisa(): Promise<string | null> {
-    const [s] = await db.select({ pada: syncState.lastSyncTimestamp }).from(syncState).where(eq(syncState.module, MODUL_SAPUAN_SISA)).limit(1);
-    return s?.pada ?? null;
+/** Sapuan sisa tuntas terakhir, ISO: `mulai` = data cache sudah dicocokkan per jam ini; `selesai` = sejak jam ini hasilnya utuh di cache. */
+export type SapuanSisa = { mulai: string; selesai: string };
+export async function bacaSapuanSisa(): Promise<SapuanSisa | null> {
+    const [s] = await db.select({ mulai: syncState.lastSyncTimestamp, selesai: syncState.updatedAt }).from(syncState)
+        .where(eq(syncState.module, MODUL_SAPUAN_SISA)).limit(1);
+    return s?.mulai && s.selesai ? { mulai: s.mulai, selesai: s.selesai.toISOString() } : null;
 }
 
 // 2b. Refresh SATU faktur dari webhook "Faktur Penjualan".
