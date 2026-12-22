@@ -19,6 +19,10 @@ import { ROLE_PROFILES, navigationForPermissions, profileFor, roleShortcuts } fr
 import { SOURCES, TILES, cardFor, linksFor, sourceValid, tilesFor, witaToday, type SourceKey, type SourceLoad, type TileId, type TileValue } from "@/lib/beranda";
 import { MessageStrip, Skeleton, StatusBadge, Tile } from "@/components/fiori/core";
 import { KOSONG } from "@/lib/tampil";
+import dynamic from "next/dynamic";
+
+/** Hanya dimuat untuk profil Sales. */
+const BerandaSales = dynamic(() => import("./BerandaSales"), { ssr: false, loading: () => <Skeleton rows={5} label="Memuat rute hari ini" /> });
 
 const ICONS: Record<string, LucideIcon> = {
     send: Send, file: FileText, alert: TriangleAlert, box: Package, cart: ShoppingCart, clipboard: ClipboardCheck,
@@ -97,6 +101,8 @@ export default function Beranda({ peringatanAccurate, permKeys, primaryGroup, fi
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={() => failed.forEach(retry)}>Coba lagi</button>
                 </MessageStrip>
             )}
+
+            {profile?.id === "salesman" && canAccessPathWithKeys("/form-kontrol", keys) && <BerandaSales />}
 
             {tileIds.length > 0 && (
                 <section className="fi-home-blk" aria-labelledby="beranda-tugas">

@@ -20,7 +20,7 @@ export async function GET(req: Request) {
         if (!salesCode || !custCode || !principle || !/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) {
             return NextResponse.json({ error: "salesCode, custCode, principle, dan date wajib." }, { status: 400 });
         }
-        if (!await divisiSalesSah(await resolveScope(gate.session), salesCode, principle)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        if (!await divisiSalesSah(await resolveScope(gate.session), salesCode, principle, tanggal)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         return NextResponse.json(await muatSaranKunjungan({ salesCode, custCode, principle, tanggal }));
     } catch {
         return NextResponse.json({ error: "Saran item super belum berhasil dimuat." }, { status: 500 });

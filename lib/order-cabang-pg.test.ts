@@ -22,6 +22,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { NextRequest } from "next/server";
 import { customer as tCustomer, item as tItem, salesProfile as tSalesProfile } from "../db/schema.ts";
+import { pasangKunjungan } from "./form-kontrol/uji-skema.ts";
 
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
@@ -196,6 +197,7 @@ before(async () => {
     // JKS Web-LL + Item Super (owner 13 Nov 2026): kolom baru jks_master/sales_profile + tabel item super — Drizzle memilih semua kolom.
     await utama.pool.query(await berkas("../db/migrations/0041_jks_item_super.sql"));
     await utama.pool.query(await berkas("../db/migrations/0042_gps_kunjungan.sql"));
+    await pasangKunjungan(utama.pool);
     const p = utama.pool;
     for (const [id, name, def] of CABANG) await p.query("INSERT INTO branch (id, name, default_branch) VALUES ($1, $2, $3)", [id, name, def]);
     await p.query(`INSERT INTO accurate_employee (id, number, name, branch_id, salesman, suspended) VALUES

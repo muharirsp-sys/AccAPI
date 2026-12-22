@@ -63,7 +63,7 @@ export async function POST(req: Request) {
             return tolak(400, "INPUT_TIDAK_VALID", "salesCode, custCode, principle, dan date wajib.");
         }
         const scope = await resolveScope(session);
-        if (!await divisiSalesSah(scope, salesCode, principle)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        if (!await divisiSalesSah(scope, salesCode, principle, date)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         // Owner 16 Nov 2026: akun salesman tidak mengisi tanggal mundur (tanggal = hari ini WITA server).
         const mundur = galatTanggalSalesman(scope, date, witaToday());
         if (mundur) return jawabGalat(mundur);

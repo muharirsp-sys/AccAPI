@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Pool } from "pg";
+import { pasangKunjungan } from "./uji-skema.ts";
 
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
@@ -32,6 +33,8 @@ before(async () => {
         ('p1', 'u1', 'S-A', 'SALES A', 'KINO NON FOOD', 'CABANG A', now(), now()), ('p2', 'u2', 'S-B', 'SALES B', 'PRINCIPLE A', 'CABANG A', now(), now())`);
     await pool.query(await berkas("../../db/migrations/0041_jks_item_super.sql"));
     await pool.query(await berkas("../../db/migrations/0042_gps_kunjungan.sql"));
+    await pool.query(await berkas("../../db/migrations/0049_luar_rute_alasan.sql"));
+    await pasangKunjungan(pool);
     process.env.DATABASE_URL = urlSkema();
     fk = await import("./db.ts");
 });

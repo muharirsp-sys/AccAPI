@@ -1,5 +1,5 @@
 /*
- * Tujuan: Mode luring kunjungan Form Kontrol (owner 12 Des 2026: "mode offline", cakupan KUNJUNGAN saja — check-in, status + tagih per nota,
+ * Tujuan: Mode luring kunjungan Form Kontrol (owner 12 Des 2026: "mode offline", cakupan KUNJUNGAN saja — check-in, stok, status + tagih per nota,
  *   check-out + foto/GPS — terkirim otomatis saat ada sinyal; order tetap butuh sinyal; kiriman WAJIB di hari yang sama) — bagian MURNI yang
  *   dipakai server dan peramban: waktu perangkat yang sah, penanda foto yang belum terunggah, antrean -> keadaan kunjungan di layar.
  * Caller: app/api/form-kontrol/{checkin,checkout}/route.ts + app/api/upload/form-kontrol/route.ts (waktuLuring);
@@ -50,7 +50,7 @@ export const kunciKunjungan = (k: KunciKunjungan) => [k.salesCode, k.custCode, k
 
 /** Satu kiriman yang menunggu sinyal. `gagal` = ditolak server (bukan sinyal): tidak diulang otomatis, kiriman sesudahnya untuk kunjungan itu ditahan. */
 export type ItemLuring = {
-    id: string; kunci: string; jalur: "checkin" | "ao-control" | "checkout"; body: Record<string, unknown>; dibuatPada: string;
+    id: string; kunci: string; jalur: "checkin" | "stok" | "ao-control" | "checkout"; body: Record<string, unknown>; dibuatPada: string;
     namaToko?: string; gagal?: { pesan: string; kode?: string };
 };
 
@@ -70,13 +70,15 @@ export function terapkanAntrean<T extends { status: string }>(ao: T | null, antr
         const b = it.body;
         if (it.jalur === "checkin") x = { ...dasar(), checkinAt: b.waktuPerangkat ?? it.dibuatPada, checkinPhotoUrl: b.photoUrl ?? null };
         else if (it.jalur === "checkout") x = { ...dasar(), checkoutAt: b.waktuPerangkat ?? it.dibuatPada, checkoutPhotoUrl: b.photoUrl ?? null };
+        else if (it.jalur === "stok") x = { ...dasar(), stokDicatatPada: it.dibuatPada, stokLewat: b.lewat ?? null, stokIsi: b.stok ?? [] };
         else {
             const t = b.tagihan as Record<string, unknown> | null | undefined;
             const tagih = t === undefined ? {} : !t ? TAGIH_KOSONG : t.status === "tertagih"
                 ? { ...TAGIH_KOSONG, tagihStatus: "tertagih", tagihNominal: t.nominal, tagihNota: t.nota, tagihCara: t.cara, tagihFotoUrl: t.fotoUrl,
                     tagihGiroNomor: t.giroNomor ?? null, tagihGiroJatuhTempo: t.giroJatuhTempo ?? null, tagihCatatan: t.catatan ?? null }
                 : { ...TAGIH_KOSONG, tagihStatus: "tidak_tertagih", tagihAlasan: t.alasan, tagihCatatan: t.catatan ?? null };
-            x = { ...dasar(), status: String(b.status), noOrderReasonCode: b.noOrderReasonCode ?? null, noOrderNote: b.noOrderNote ?? null, ...tagih };
+            x = { ...dasar(), status: String(b.status), noOrderReasonCode: b.noOrderReasonCode ?? null, noOrderNote: b.noOrderNote ?? null, ...tagih,
+                tujuan: b.cekOutlet ? "cek_outlet" : null, ...(b.cekOutlet ? { cekOutletIsi: b.cekOutlet } : {}), ...(b.kondisiToko === undefined ? {} : { kondisiToko: b.kondisiToko, kondisiCatatan: b.kondisiCatatan ?? null }) };
         }
     }
     return x as unknown as T | null;

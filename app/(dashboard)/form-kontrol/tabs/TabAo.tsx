@@ -36,6 +36,7 @@ import Link from "next/link";
 import { isKodeNoo, LABEL_STATUS_NOO, type StatusNoo } from "@/lib/form-kontrol/noo-aturan";
 import { TambahNoo } from "./NooFormulir";
 import { CalendarDays, FileText, MapPin, Printer, RefreshCw, Send, Share2, Star } from "lucide-react";
+import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { Button, EmptyState, ErrorState, ListItem, MessageStrip, Section, Skeleton, StatusBadge, VariantNote, type Tone } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
@@ -67,6 +68,7 @@ const sedang = (r: AoRow) => Boolean(r.checkinAt && !r.checkoutAt);
 /** Satu badge dominan per toko: ikon + label + warna, tidak pernah warna saja. */
 function badgeToko(r: AoRow): { tone: Tone; label: string } {
     if (sedang(r)) return { tone: "info", label: "Lanjutkan" };
+    if (r.tujuan === "cek_outlet") return { tone: "pos", label: "Cek outlet" };
     if (r.status === "not_order") return { tone: "neg", label: "Tidak order" };
     if (r.status === "ordered" || r.status === "active") return { tone: "pos", label: "Order" };
     if (r.checkoutAt) return { tone: "pos", label: "Selesai" };
@@ -189,10 +191,12 @@ export default function TabAo({ scope }: { scope: Scope }) {
     // Principal = JKS aktif cakupan (my-scope, FK-MSM butir 1): satu = langsung terpilih tanpa pilihan; lebih dari satu = dipilih.
     // FK-MSM2: salesman TANPA JKS = principal cabang Accurate-nya (hanya untuk kunjungan luar rute).
     const principalCabang = salesman && !scope.principles?.length ? scope.principalCabang ?? null : null;
-    const daftarPrincipal = scope.principles?.length ? scope.principles : principalCabang ? [principalCabang] : [];
-    const tanpaJks = penjelasanTanpaJks(scope);
-    const [principle, setPrinciple] = useState(() => principalAwal(scope) || principalCabang || "");
     const [salesCode, setSalesCode] = useState(scope.salesCode ?? "");
+    // Pengganti sementara (22 Des 2026): Sales memilih rute sendiri atau rute yang sedang digantikan; pemilik toko dan nota tetap Sales asal.
+    const gantikan = salesman ? scope.menggantikan?.find((g) => g.salesCode === salesCode) : undefined;
+    const daftarPrincipal = gantikan ? gantikan.principles : scope.principles?.length ? scope.principles : principalCabang ? [principalCabang] : [];
+    const tanpaJks = gantikan ? null : penjelasanTanpaJks(scope);
+    const [principle, setPrinciple] = useState(() => principalAwal(scope) || principalCabang || "");
     const [saring, setSaring] = useState<Saring>("semua");
     const [dialog, setDialog] = useState(false);
     const [sukses, setSukses] = useState("");
@@ -201,7 +205,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
     const [batalTakPasti, setBatalTakPasti] = useState(false);
     const tanpaIzin = useIzinFk("submit");
     // Hanya salesman pemilik rute yang mengirim status (perilaku lama untuk peran salesman); SPV/SM/admin baca-saja.
-    const bukanPemilik = salesman && salesCode === scope.salesCode ? undefined
+    const bukanPemilik = salesman && (salesCode === scope.salesCode || gantikan) ? undefined
         : "Hanya salesman pemilik rute yang mengirim status rute; tampilan ini baca-saja.";
 
     const [draf, setDraf] = useState<DrafBintang>(bacaDrafBintang);
@@ -239,12 +243,12 @@ export default function TabAo({ scope }: { scope: Scope }) {
     // Mode luring (owner 12 Des 2026): antrean kunjungan di ponsel + rute hari ini disiapkan untuk dibuka tanpa sinyal (hanya salesman pemilik).
     const antreanLuring = useAntreanLuring();
     const kunciToko = (custCode: string) => kunciKunjungan({ salesCode, custCode, principle, date: tanggal });
-    const siapRute = salesman && salesCode === scope.salesCode && tanggal === hariIniWita() && load.status === "siap" ? load.data : undefined;
+    const siapRute = salesman && (salesCode === scope.salesCode || gantikan) && tanggal === hariIniWita() && load.status === "siap" ? load.data : undefined;
     useEffect(() => {
         if (!siapRute?.length) return;
         siapkanLuring(["/api/form-kontrol/reasons", ...siapRute.flatMap((r) => {
             const p = new URLSearchParams({ salesCode, custCode: r.custCode, principle, date: tanggal });
-            return [urlKunjungan({ salesCode, custCode: r.custCode, principle, date: tanggal }), `/api/form-kontrol/visit?${p}`,
+            return [urlKunjungan({ salesCode, custCode: r.custCode, principle, date: tanggal }), `/api/form-kontrol/visit?${p}`, `/api/form-kontrol/stok?${p}`,
                 `/api/form-kontrol/item-super/saran?${p}`, `/api/form-kontrol/nota?${new URLSearchParams({ salesCode, custCode: r.custCode, principle })}&sumber=sinkron`];
         })]);
     }, [siapRute, salesCode, principle, tanggal]);
@@ -290,7 +294,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
     const n = {
         order: rows.filter((r) => r.status === "ordered").length,
         aktif: rows.filter((r) => r.status === "active").length,
-        tidak: rows.filter((r) => r.status === "not_order").length,
+        tidak: rows.filter((r) => r.status === "not_order" && !r.tujuan).length,
         prioritas: rows.filter((r) => r.status === "priority").length,
         belum: rows.filter((r) => r.status === "not_visited").length,
         dikunjungi: rows.filter((r) => r.checkinAt).length,
@@ -298,7 +302,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
         perhatian: rows.filter((r) => r.isPriority || r.needsAttention).length,
     };
     const shown = rows
-        .filter((r) => saring === "semua" ? true : saring === "belum" ? !r.checkoutAt : saring === "tidak" ? r.status === "not_order" : (r.isPriority || r.needsAttention))
+        .filter((r) => saring === "semua" ? true : saring === "belum" ? !r.checkoutAt : saring === "tidak" ? r.status === "not_order" && !r.tujuan : (r.isPriority || r.needsAttention))
         .slice()
         // Kunjungan yang sedang berjalan selalu paling atas; sisanya urutan rute lama (tidak order → perhatian → order → belum → selesai).
         .sort((a, b) => Number(sedang(b)) - Number(sedang(a)) || compareRoute(a, b));
@@ -345,7 +349,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
     const hariLabel = tanggalPanjang(tanggal);
     const judulHari = tanggal === hariIniWita() ? "hari ini" : hariLabel;
     const minggu = mingguSiklus(tanggal).toUpperCase();
-    const judulRute = `Rute ${salesman && scope.salesName ? scope.salesName : salesCode} · ${principle} · ${hariLabel} (minggu ${minggu})`;
+    const judulRute = `Rute ${gantikan?.salesName ?? (salesman && scope.salesName ? scope.salesName : salesCode)} · ${principle} · ${hariLabel} (minggu ${minggu})`;
     async function bagikan() {
         const teks = teksRute(judulRute, rows.slice().sort(urutJks), namaBulan(tanggal));
         setInfoBagi("");
@@ -474,7 +478,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
                                 const alasanBintang = bukanPemilik ?? (adaHasilKunjungan(r.status) ? "Toko ini sudah punya hasil kunjungan" : undefined);
                                 // Owner 13 Okt: kunjungan luar rute salah tambah boleh dibatalkan pemiliknya hari itu, selama belum ada check-in/status
                                 // APA PUN (juga "tidak dikunjungi" dari Kirim status rute; server menolaknya).
-                                const bisaBatal = r.luarRute && salesman && !bukanPemilik && tanggal === hariIniWita() && !r.checkinAt && !r.adaStatus;
+                                const bisaBatal = r.luarRute && salesman && !bukanPemilik && !gantikan && tanggal === hariIniWita() && !r.checkinAt && !r.adaStatus;
                                 const alamat = alamatRingkas(r);
                                 return (
                                     <li key={r.id ?? r.custCode} className="fi-wl-row" style={{ gridTemplateColumns: "auto minmax(0,1fr)", paddingLeft: 4 }}>
@@ -541,12 +545,26 @@ export default function TabAo({ scope }: { scope: Scope }) {
                 </p>
                 {salesCode && (
                     <p className="fi-small fi-muted" style={{ margin: 0 }}>
-                        {principle && <b style={{ color: "var(--ink)" }}>{principle}</b>}{principle ? " · " : ""}<span className="fi-mono">{salesCode}</span>{scope.salesName && salesman ? ` ${scope.salesName}` : ""}
+                        {principle && <b style={{ color: "var(--ink)" }}>{principle}</b>}{principle ? " · " : ""}<span className="fi-mono">{salesCode}</span>{scope.salesName && salesman ? ` ${gantikan?.salesName ?? scope.salesName}` : ""}
                     </p>
                 )}
             </div>
 
+            {gantikan && <MessageStrip tone="info" title={`Menggantikan ${gantikan.salesName}`}>sampai {tanggalPendek(gantikan.sampai)}. Kunjungan tercatat atas nama Anda; toko dan nota tetap milik {gantikan.salesName}.</MessageStrip>}
             <div className="fi-formgrid">
+                {salesman && Boolean(scope.menggantikan?.length) && (
+                    <FormField label="Rute">
+                        {(a) => (
+                            <select {...a} className="fi-input" value={salesCode} onChange={(e) => {
+                                const kode = e.target.value, p = scope.menggantikan?.find((g) => g.salesCode === kode)?.principles;
+                                setSalesCode(kode); setPrinciple(p ? p[0] ?? "" : principalAwal(scope) || principalCabang || ""); setSukses("");
+                            }}>
+                                <option value={scope.salesCode}>Rute saya</option>
+                                {scope.menggantikan?.map((g) => <option key={g.salesCode} value={g.salesCode}>{g.salesName}</option>)}
+                            </select>
+                        )}
+                    </FormField>
+                )}
                 {daftarPrincipal.length > 1 && (
                     <FormField label="Principal">
                         {(a) => (

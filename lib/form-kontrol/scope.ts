@@ -9,6 +9,8 @@ import { db } from "@/lib/db";
 import { user } from "@/db/schema";
 import { getScopeForUser, getSalesCodesForSpv, getSalesCodesForSm, getSpvNamesForSm } from "./db";
 import { kunciNama } from "./constants";
+import { penggantiAktif, type Digantikan } from "./pengganti-db";
+import { todayWita } from "@/lib/insentif-payment-date";
 
 export interface UserScope {
     role: string;
@@ -17,6 +19,8 @@ export interface UserScope {
     spvName?: string | null;
     smName?: string | null;
     allowedSalesCodes: string[] | null; // null = semua (admin)
+    /** Rute yang sedang digantikan akun ini (pengganti sementara). HANYA membuka endpoint kunjungan (divisiSalesSah), bukan laporan, target, atau insentif. */
+    menggantikan?: Digantikan[];
 }
 
 // Strip suffix "(SPV)"/"(SM)" dari nama auth user agar cocok dengan spvName/smName di sales_profile.
@@ -54,6 +58,8 @@ export async function resolveScope(session: { user: { id: string; name?: string 
             spvName: profile.spvName ?? null,
             smName: profile.smName ?? null,
             allowedSalesCodes: [profile.salesCode],
+            // Gagal dibaca = tanpa akses pengganti (gagal tertutup); rute sendiri tetap jalan.
+            menggantikan: await penggantiAktif(session.user.id, todayWita(new Date())).catch(() => []),
         };
     }
     return { role, allowedSalesCodes: [] };
@@ -76,9 +82,11 @@ export async function namaAkunPeran(role: "spv" | "sm"): Promise<string[]> {
  * JKS sendiri ikut diterima supaya label principal JKS yang tidak persis sama dengan nama divisi (atau karyawan yang sedang bermasalah di
  * master Accurate) tidak menolak seluruh kunjungan dengan 403 — pelanggan, limit, dan nota tetap hanya dicari di divisi bernama principal itu
  * (db.ts pelangganCabang), jadi yang tidak cocok tampil kosong, bukan milik divisi lain.
+ * `tanggal` (kunjungan yang dibuka/ditulis): pengganti sementara hanya untuk tanggal di dalam masa tugasnya.
  */
-export async function divisiSalesSah(scope: UserScope, salesCode: string, principle: string) {
-    if (!canAccessSales(scope, salesCode) || typeof principle !== "string" || !principle.trim()) return false;
+export async function divisiSalesSah(scope: UserScope, salesCode: string, principle: string, tanggal?: string) {
+    const g = scope.menggantikan?.find((x) => x.salesCode === salesCode), dalamMasa = g !== undefined && (!tanggal || (tanggal >= g.dari && tanggal <= g.sampai));
+    if (!(canAccessSales(scope, salesCode) || dalamMasa) || typeof principle !== "string" || !principle.trim()) return false;
     const p = principle.trim().toUpperCase();
     const { rows } = await db.execute(sql`
         SELECT 1 FROM sales_profile sp
@@ -91,6 +99,11 @@ export async function divisiSalesSah(scope: UserScope, salesCode: string, princi
         LIMIT 1`);
     return rows.length > 0;
 }
+
+/** Akun Sales yang sedang menjadi pengganti sementara rute `salesCode`. */
+export const sedangMenggantikan = (scope: UserScope, salesCode: string) => scope.menggantikan?.some((g) => g.salesCode === salesCode) === true;
+/** SPV, SM, dan Admin (cakupan semua) boleh menugaskan pengganti; Sales tidak. */
+export const bolehMenugaskan = (scope: UserScope) => scope.allowedSalesCodes === null || scope.role === "spv" || scope.role === "sm";
 
 export function canAccessSales(scope: UserScope, salesCode: string | null | undefined): boolean {
     if (scope.allowedSalesCodes === null) return true;        // admin/manager

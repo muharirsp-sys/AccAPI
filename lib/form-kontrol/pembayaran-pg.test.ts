@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Pool } from "pg";
 import { periksaTagihan, type Tagihan } from "./nota.ts";
+import { pasangKunjungan } from "./uji-skema.ts";
 
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
@@ -31,6 +32,7 @@ before(async () => {
     u.searchParams.set("options", `-c search_path=${skema}`);
     pool = new Pool({ connectionString: u.toString(), max: 2 });
     for (const f of ["0051_cabang_faktur", "0052_tagih_pembayaran"]) await pool.query(await readFile(new URL(`../../db/migrations/${f}.sql`, import.meta.url), "utf8"));
+    await pasangKunjungan(pool);
     await pool.query("CREATE TABLE giro_event (id bigserial PRIMARY KEY, kunci text NOT NULL, jenis text NOT NULL, lembar jsonb NOT NULL)"); // kolom yang dibaca (0054)
     await pool.query("CREATE TABLE kasir_pelunasan (database_id text, pelunasan_id bigint, metode text, cheque_no text)");
     await pool.query("CREATE TABLE kasir_pelunasan_faktur (database_id text, pelunasan_id bigint, faktur_id bigint, invoice_payment numeric(18,2))");

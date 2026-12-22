@@ -1948,6 +1948,16 @@ export const aoControlDaily = pgTable("ao_control_daily", {
     tagihGiroJatuhTempo: date("tagih_giro_jatuh_tempo"),
     // Validasi wajah check-in (owner 16 Nov 2026; 0044): selfie check-in vs wajah_acuan salesman (lib/form-kontrol/wajah.ts STATUS_WAJAH).
     // Tidak pernah menolak kunjungan; 'beda' / 'tanpa_wajah' = ditinjau SPV. wajah_skor = kemiripan kosinus (null bila tidak dibandingkan).
+    // Kunjungan Sales (owner 22 Des 2026; db/migrations/0056): langkah Stok selesai / dilewati beralasan (STOK_LEWAT), kondisi toko (KONDISI_TOKO),
+    // tujuan 'cek_outlet' = kunjungan outlet NKA (bukan "tidak order"). NULL semua = baris lama.
+    stokDicatatPada: timestamp("stok_dicatat_pada", { withTimezone: true }),
+    stokLewat: text("stok_lewat"),
+    kondisiToko: text("kondisi_toko"),
+    kondisiCatatan: text("kondisi_catatan"),
+    tujuan: text("tujuan"),
+    // Petugas yang check-in (db/migrations/0057): akun pengganti atau SPV tercatat apa adanya; NULL = baris lama.
+    petugasId: text("petugas_id"),
+    petugasNama: text("petugas_nama"),
     wajahStatus: text("wajah_status"),
     wajahSkor: doublePrecision("wajah_skor"),
     autoMatched: boolean("auto_matched").notNull().default(false),
@@ -1960,6 +1970,10 @@ export const aoControlDaily = pgTable("ao_control_daily", {
     custPeriodIdx: index("idx_ao_cust_period").on(t.custCode, t.periodMonth, t.periodYear),
     statusIdx: index("idx_ao_status").on(t.status),
     uniqueEntry: uniqueIndex("idx_ao_unique").on(t.salesCode, t.custCode, t.principle, t.date),
+    kunjunganCek: check("ao_control_daily_kunjungan", sql`(${t.stokLewat} IS NULL OR ${t.stokLewat} IN ('toko_tutup', 'menolak', 'khusus_tagih', 'cek_outlet'))
+        AND (${t.tujuan} IS NULL OR ${t.tujuan} = 'cek_outlet')
+        AND (${t.kondisiToko} IS NULL OR ${t.kondisiToko} IN ('tutup_sementara', 'libur_rutin', 'pemilik_tidak_ada', 'pindah', 'ganti_pemilik', 'tutup_permanen',
+            'alamat_tidak_ditemukan', 'menolak_kunjungan', 'kendala_akses'))`),
     // 0044 (NOT VALID di DB: baris lama semuanya NULL).
     tagihCek: check("ao_control_daily_tagih", sql`(${t.tagihStatus} IS NULL AND ${t.tagihNominal} IS NULL AND ${t.tagihAlasan} IS NULL)
         OR (${t.tagihStatus} = 'tertagih' AND ${t.tagihNominal} > 0 AND ${t.tagihAlasan} IS NULL)
@@ -2028,10 +2042,36 @@ export const wajahAcuan = pgTable("wajah_acuan", {
 ]);
 
 /**
- * Item Super (owner 13 Nov 2026; 0041): item yang membentuk 80% omzet rata-rata/bulan per principal × channel (berkas "Item Super per Channel
- * per Principal"), plus daftar khusus sales MT (`salesCode` terisi). Satu baris = satu SARAN: varian bertiga belas digit sama / kode digabung
- * di berkas DIGABUNG (owner: "gabung jadi satu saran") — kode utama = omzet terbesar, varian di `kodeLain`. Unggah menggantikan seluruh
- * baris principal itu (DELETE + INSERT satu transaksi).
+ * Ringkasan faktur INV per tanggal × cabang (principal) × salesman × pelanggan × barang (owner 22 Des 2026; 0055). TURUNAN dari sales_invoice:
+ * lib/form-kontrol/omzet-barang.ts mengganti satu tanggal utuh. `dpp` = Σ dppAmount; `qty` = satuan terkecil, bonus (harga 0) tidak dihitung.
+ */
+export const omzetBarangHari = pgTable("omzet_barang_hari", {
+    tanggal: date("tanggal").notNull(),
+    cabang: text("cabang").notNull(),
+    /** accurate_employee.id; 0 = faktur tanpa salesman. */
+    salesmanId: bigint("salesman_id", { mode: "number" }).notNull(),
+    customerNo: text("customer_no").notNull(),
+    itemNo: text("item_no").notNull(),
+    dpp: numeric("dpp", { precision: 18, scale: 2, mode: "number" }).notNull(),
+    qty: numeric("qty", { mode: "number" }).notNull(),
+    faktur: integer("faktur").notNull(),
+}, (t) => [
+    primaryKey({ name: "omzet_barang_hari_pkey", columns: [t.tanggal, t.cabang, t.salesmanId, t.customerNo, t.itemNo] }),
+    index("idx_obh_toko").on(t.customerNo, t.tanggal),
+]);
+
+export const omzetHariStatus = pgTable("omzet_hari_status", {
+    tanggal: date("tanggal").primaryKey(),
+    faktur: integer("faktur").notNull(),
+    tanpaRincian: integer("tanpa_rincian").notNull(),
+    sidik: text("sidik").notNull(),
+    dihitungPada: timestamp("dihitung_pada", { withTimezone: true }).notNull(),
+});
+
+/**
+ * Item Super (owner 13 Nov 2026; 0041. Sejak 22 Des 2026 / 0055 dihitung dari faktur Accurate, bukan unggahan): barang yang membentuk 80% omzet
+ * 6 bulan penuh terakhir per principal × channel (GT, MT, OFFICE), plus daftar per salesman (`salesCode` terisi). Satu baris = satu SARAN: varian
+ * bertiga belas digit sama digabung; kode utama = omzet terbesar yang masih aktif, varian di `kodeLain`. Hitung ulang mengganti seluruh tabel.
  */
 export const itemSuper = pgTable("item_super", {
     id: text("id").primaryKey(),
@@ -2051,7 +2091,7 @@ export const itemSuper = pgTable("item_super", {
     diunggahPada: timestamp("diunggah_pada", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
     uniqueIndex("idx_item_super_unik").on(t.principle, t.channel, t.salesCode, t.kodeBarang),
-    check("item_super_channel", sql`${t.channel} IN ('GT', 'MT', 'NKA')`),
+    check("item_super_channel", sql`${t.channel} IN ('GT', 'MT', 'NKA', 'OFFICE')`),
 ]);
 
 /**
@@ -2098,11 +2138,146 @@ export const stokTokoKunjungan = pgTable("stok_toko_kunjungan", {
     satuan: text("satuan").notNull(),
     stok: numeric("stok", { precision: 14, scale: 2, mode: "number" }).notNull(),
     rataBulan: numeric("rata_bulan", { precision: 14, scale: 2, mode: "number" }),
+    /** Harga daftar pelanggan per satuan baris dan saran order saat disimpan (0056); NULL = harga tak ada / baris lama. */
+    hargaSatuan: numeric("harga_satuan", { precision: 18, scale: 4, mode: "number" }),
+    saran: numeric("saran", { precision: 14, scale: 2, mode: "number" }),
     dibuatOleh: text("dibuat_oleh").notNull(),
     diperbaruiPada: timestamp("diperbarui_pada", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
     uniqueIndex("idx_stok_toko_kunjungan_unik").on(t.salesCode, t.custCode, t.principle, t.tanggal, t.kodeBarang, t.satuan),
     check("stok_toko_kunjungan_stok", sql`${t.stok} >= 0`),
+]);
+
+/** Cek outlet NKA (owner 22 Des 2026, Q1154; 0056): ketersediaan, display, harga, promo — satu baris per kunjungan, simpan ulang menimpa. */
+export const cekOutletKunjungan = pgTable("cek_outlet_kunjungan", {
+    id: text("id").primaryKey(),
+    salesCode: text("sales_code").notNull(),
+    custCode: text("cust_code").notNull(),
+    principle: text("principle").notNull(),
+    tanggal: text("tanggal").notNull(),
+    isi: jsonb("isi").$type<{ butir: string; hasil: string; catatan: string | null; fotoUrl: string | null }[]>().notNull(),
+    dibuatOleh: text("dibuat_oleh").notNull(),
+    diperbaruiPada: timestamp("diperbarui_pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("idx_cek_outlet_unik").on(t.salesCode, t.custCode, t.principle, t.tanggal),
+    check("cek_outlet_kunjungan_isi", sql`jsonb_typeof(${t.isi}) = 'array'`)]);
+
+/**
+ * Permintaan retur dari kunjungan (owner 22 Des 2026, Q1076 + Q983; 0056), satu baris per barang. Admin memutus per barang (disetujui / sebagian /
+ * ditolak); barang tetap di toko sampai ada otorisasi. Tidak menulis Accurate dan tidak membuat SRB. Status: docs/MESIN_STATUS.md.
+ */
+export const returKunjungan = pgTable("retur_kunjungan", {
+    id: text("id").primaryKey(),
+    salesCode: text("sales_code").notNull(),
+    custCode: text("cust_code").notNull(),
+    custName: text("cust_name").notNull(),
+    principle: text("principle").notNull(),
+    tanggal: text("tanggal").notNull(),
+    kodeBarang: text("kode_barang").notNull(),
+    namaBarang: text("nama_barang").notNull(),
+    satuan: text("satuan").notNull(),
+    jumlah: numeric("jumlah", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    kondisi: text("kondisi").notNull(),
+    keterangan: text("keterangan"),
+    batch: text("batch"),
+    kedaluwarsa: date("kedaluwarsa"),
+    fotoUrl: text("foto_url").notNull(),
+    kandidatFaktur: text("kandidat_faktur").array().notNull().default(sql`'{}'::text[]`),
+    status: text("status").notNull().default("diajukan"),
+    jumlahDisetujui: numeric("jumlah_disetujui", { precision: 14, scale: 2, mode: "number" }),
+    catatanPutusan: text("catatan_putusan"),
+    diputusOleh: text("diputus_oleh"),
+    diputusPada: timestamp("diputus_pada", { withTimezone: true }),
+    dibuatOleh: text("dibuat_oleh").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+    index("idx_retur_kunjungan_status").on(t.status, t.dibuatPada),
+    index("idx_retur_kunjungan_toko").on(t.salesCode, t.custCode, t.principle, t.tanggal),
+    check("retur_kunjungan_jumlah", sql`${t.jumlah} > 0`),
+    check("retur_kunjungan_kondisi", sql`${t.kondisi} IN ('rusak', 'kedaluwarsa', 'hampir_kedaluwarsa', 'salah_kirim', 'tidak_laku', 'lainnya')`),
+    check("retur_kunjungan_putusan", sql`(${t.status} = 'diajukan' AND ${t.jumlahDisetujui} IS NULL AND ${t.diputusOleh} IS NULL)
+        OR (${t.status} = 'dibatalkan' AND ${t.jumlahDisetujui} IS NULL)
+        OR (${t.status} = 'disetujui' AND ${t.jumlahDisetujui} = ${t.jumlah} AND ${t.diputusOleh} IS NOT NULL)
+        OR (${t.status} = 'sebagian' AND ${t.jumlahDisetujui} > 0 AND ${t.jumlahDisetujui} < ${t.jumlah} AND ${t.diputusOleh} IS NOT NULL)
+        OR (${t.status} = 'ditolak' AND ${t.jumlahDisetujui} = 0 AND ${t.diputusOleh} IS NOT NULL AND char_length(btrim(coalesce(${t.catatanPutusan}, ''))) >= 5)`),
+]);
+
+/** Sales lapangan (owner 22 Des 2026; 0057): pengganti sementara, kalender kerja, putusan frekuensi, peluang jual. Status: docs/MESIN_STATUS.md. */
+export const penggantiKunjungan = pgTable("pengganti_kunjungan", {
+    id: text("id").primaryKey(),
+    salesCode: text("sales_code").notNull(),
+    petugasId: text("petugas_id").notNull(),
+    petugasKode: text("petugas_kode").notNull(),
+    petugasNama: text("petugas_nama").notNull(),
+    dari: date("dari").notNull(),
+    sampai: date("sampai").notNull(),
+    alasan: text("alasan").notNull(),
+    dibuatOleh: text("dibuat_oleh").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
+    dicabutOleh: text("dicabut_oleh"),
+    dicabutPada: timestamp("dicabut_pada", { withTimezone: true }),
+}, (t) => [
+    index("idx_pengganti_petugas").on(t.petugasId, t.sampai).where(sql`${t.dicabutPada} IS NULL`),
+    index("idx_pengganti_sales").on(t.salesCode, t.sampai),
+    check("pengganti_kunjungan_masa", sql`${t.sampai} >= ${t.dari} AND ${t.sampai} - ${t.dari} <= 30`),
+    check("pengganti_kunjungan_orang", sql`${t.petugasKode} <> ${t.salesCode}`),
+    check("pengganti_kunjungan_alasan", sql`${t.alasan} IN ('sakit', 'cuti', 'izin', 'kosong')`),
+]);
+
+export const kalenderKerja = pgTable("kalender_kerja", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    tanggal: date("tanggal").notNull(),
+    /** "" = semua tim. */
+    principle: text("principle").notNull().default(""),
+    kerja: boolean("kerja").notNull(),
+    keterangan: text("keterangan").notNull(),
+    dibuatOleh: text("dibuat_oleh").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+    index("idx_kalender_kerja").on(t.tanggal, t.principle, t.id.desc()),
+    check("kalender_kerja_ket", sql`char_length(btrim(${t.keterangan})) >= 3`),
+]);
+
+export const usulanFrekuensi = pgTable("usulan_frekuensi", {
+    id: text("id").primaryKey(),
+    salesCode: text("sales_code").notNull(),
+    custCode: text("cust_code").notNull(),
+    custName: text("cust_name").notNull(),
+    principle: text("principle").notNull(),
+    periode: text("periode").notNull(),
+    sekarang: integer("sekarang").notNull(),
+    usulan: integer("usulan").notNull(),
+    bukti: jsonb("bukti").notNull(),
+    putusan: text("putusan").notNull(),
+    catatan: text("catatan"),
+    diputusOleh: text("diputus_oleh").notNull(),
+    diputusPada: timestamp("diputus_pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+    unique("usulan_frekuensi_unik").on(t.salesCode, t.custCode, t.principle, t.periode),
+    check("usulan_frekuensi_putusan", sql`${t.putusan} IN ('disetujui', 'ditolak')`),
+]);
+
+export const peluangJual = pgTable("peluang_jual", {
+    id: text("id").primaryKey(),
+    periode: text("periode").notNull(),
+    kodeToko: text("kode_toko").notNull(),
+    custName: text("cust_name").notNull(),
+    principle: text("principle").notNull(),
+    customerNo: text("customer_no").notNull(),
+    salesCode: text("sales_code"),
+    skor: integer("skor").notNull(),
+    faktor: jsonb("faktor").notNull(),
+    barang: jsonb("barang").notNull(),
+    status: text("status").notNull().default("menunggu_bd"),
+    catatan: text("catatan"),
+    diubahOleh: text("diubah_oleh"),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
+    diubahPada: timestamp("diubah_pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+    index("idx_peluang_sales").on(t.salesCode, t.status),
+    unique("peluang_jual_unik").on(t.periode, t.kodeToko, t.principle),
+    check("peluang_jual_skor", sql`${t.skor} BETWEEN 0 AND 100`),
+    check("peluang_jual_status", sql`${t.status} IN ('menunggu_bd', 'diteruskan', 'ditawarkan', 'berhasil', 'ditolak', 'dibuang')`),
+    check("peluang_jual_pemilik", sql`${t.status} IN ('menunggu_bd', 'dibuang') OR ${t.salesCode} IS NOT NULL`),
 ]);
 
 export const merchandisingCheck = pgTable("merchandising_check", {

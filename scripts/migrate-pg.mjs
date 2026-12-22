@@ -1593,6 +1593,215 @@ export const migrations = [
       RESET lock_timeout;
     `,
   },
+  {
+    // Item Super dari Accurate (owner 22 Des 2026; db/migrations/0055_item_super_accurate.sql).
+    nama: "item super dari accurate",
+    sudahAda: `SELECT 1 WHERE to_regclass('omzet_barang_hari') IS NOT NULL AND to_regclass('omzet_hari_status') IS NOT NULL
+               AND EXISTS (SELECT 1 FROM pg_constraint WHERE CASE WHEN conrelid = to_regclass('item_super') AND conname = 'item_super_channel'
+                 THEN pg_get_constraintdef(oid) LIKE '%OFFICE%' END)`,
+    sql: `
+      SET lock_timeout = '5s';
+      CREATE TABLE IF NOT EXISTS omzet_barang_hari (
+          tanggal     date NOT NULL,
+          cabang      text NOT NULL,
+          salesman_id bigint NOT NULL,
+          customer_no text NOT NULL,
+          item_no     text NOT NULL,
+          dpp         numeric(18,2) NOT NULL,
+          qty         numeric NOT NULL,
+          faktur      integer NOT NULL,
+          CONSTRAINT omzet_barang_hari_pkey PRIMARY KEY (tanggal, cabang, salesman_id, customer_no, item_no)
+      );
+      CREATE INDEX IF NOT EXISTS idx_obh_toko ON omzet_barang_hari (customer_no, tanggal);
+      CREATE TABLE IF NOT EXISTS omzet_hari_status (
+          tanggal       date PRIMARY KEY,
+          faktur        integer NOT NULL,
+          tanpa_rincian integer NOT NULL,
+          sidik         text NOT NULL,
+          dihitung_pada timestamptz NOT NULL
+      );
+      DO $is$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE CASE WHEN conrelid = 'item_super'::regclass AND conname = 'item_super_channel'
+            THEN pg_get_constraintdef(oid) LIKE '%OFFICE%' END) THEN
+          ALTER TABLE item_super DROP CONSTRAINT IF EXISTS item_super_channel;
+          ALTER TABLE item_super ADD CONSTRAINT item_super_channel CHECK (channel IN ('GT', 'MT', 'NKA', 'OFFICE'));
+        END IF;
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'accapi_app') THEN
+          REVOKE TRUNCATE ON omzet_barang_hari, omzet_hari_status FROM accapi_app;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON omzet_barang_hari, omzet_hari_status TO accapi_app;
+        END IF;
+      END $is$;
+      RESET lock_timeout;
+    `,
+  },
+  {
+    // Stok sebelum hasil, kondisi toko, cek outlet, permintaan retur, owner 22 Des 2026 (db/migrations/0056_kunjungan_stok_retur.sql).
+    nama: "kunjungan stok dan retur",
+    sudahAda: `SELECT 1 WHERE to_regclass('retur_kunjungan') IS NOT NULL AND to_regclass('idx_cek_outlet_unik') IS NOT NULL
+               AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('ao_control_daily') AND conname = 'ao_control_daily_kunjungan')
+               AND (SELECT count(*) FROM pg_attribute WHERE NOT attisdropped AND attrelid = to_regclass('stok_toko_kunjungan') AND attname IN ('harga_satuan', 'saran')) = 2`,
+    sql: `
+      SET lock_timeout = '5s';
+      ALTER TABLE ao_control_daily ADD COLUMN IF NOT EXISTS stok_dicatat_pada timestamptz;
+      ALTER TABLE ao_control_daily ADD COLUMN IF NOT EXISTS stok_lewat text;
+      ALTER TABLE ao_control_daily ADD COLUMN IF NOT EXISTS kondisi_toko text;
+      ALTER TABLE ao_control_daily ADD COLUMN IF NOT EXISTS kondisi_catatan text;
+      ALTER TABLE ao_control_daily ADD COLUMN IF NOT EXISTS tujuan text;
+      ALTER TABLE stok_toko_kunjungan ADD COLUMN IF NOT EXISTS harga_satuan numeric(18,4);
+      ALTER TABLE stok_toko_kunjungan ADD COLUMN IF NOT EXISTS saran numeric(14,2);
+      CREATE TABLE IF NOT EXISTS cek_outlet_kunjungan (
+          id          text PRIMARY KEY,
+          sales_code  text NOT NULL,
+          cust_code   text NOT NULL,
+          principle   text NOT NULL,
+          tanggal     text NOT NULL,
+          isi         jsonb NOT NULL,
+          dibuat_oleh text NOT NULL,
+          diperbarui_pada timestamptz NOT NULL DEFAULT now(),
+          CONSTRAINT cek_outlet_kunjungan_isi CHECK (jsonb_typeof(isi) = 'array')
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_cek_outlet_unik ON cek_outlet_kunjungan (sales_code, cust_code, principle, tanggal);
+      CREATE TABLE IF NOT EXISTS retur_kunjungan (
+          id               text PRIMARY KEY,
+          sales_code       text NOT NULL,
+          cust_code        text NOT NULL,
+          cust_name        text NOT NULL,
+          principle        text NOT NULL,
+          tanggal          text NOT NULL,
+          kode_barang      text NOT NULL,
+          nama_barang      text NOT NULL,
+          satuan           text NOT NULL,
+          jumlah           numeric(14,2) NOT NULL,
+          kondisi          text NOT NULL,
+          keterangan       text,
+          batch            text,
+          kedaluwarsa      date,
+          foto_url         text NOT NULL,
+          kandidat_faktur  text[] NOT NULL DEFAULT '{}',
+          status           text NOT NULL DEFAULT 'diajukan',
+          jumlah_disetujui numeric(14,2),
+          catatan_putusan  text,
+          diputus_oleh     text,
+          diputus_pada     timestamptz,
+          dibuat_oleh      text NOT NULL,
+          dibuat_pada      timestamptz NOT NULL DEFAULT now(),
+          CONSTRAINT retur_kunjungan_jumlah CHECK (jumlah > 0),
+          CONSTRAINT retur_kunjungan_kondisi CHECK (kondisi IN ('rusak', 'kedaluwarsa', 'hampir_kedaluwarsa', 'salah_kirim', 'tidak_laku', 'lainnya')),
+          CONSTRAINT retur_kunjungan_putusan CHECK (
+              (status = 'diajukan' AND jumlah_disetujui IS NULL AND diputus_oleh IS NULL)
+              OR (status = 'dibatalkan' AND jumlah_disetujui IS NULL)
+              OR (status = 'disetujui' AND jumlah_disetujui = jumlah AND diputus_oleh IS NOT NULL)
+              OR (status = 'sebagian' AND jumlah_disetujui > 0 AND jumlah_disetujui < jumlah AND diputus_oleh IS NOT NULL)
+              OR (status = 'ditolak' AND jumlah_disetujui = 0 AND diputus_oleh IS NOT NULL AND char_length(btrim(coalesce(catatan_putusan, ''))) >= 5))
+      );
+      CREATE INDEX IF NOT EXISTS idx_retur_kunjungan_status ON retur_kunjungan (status, dibuat_pada);
+      CREATE INDEX IF NOT EXISTS idx_retur_kunjungan_toko ON retur_kunjungan (sales_code, cust_code, principle, tanggal);
+      DO $ks$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'ao_control_daily'::regclass AND conname = 'ao_control_daily_kunjungan') THEN
+          ALTER TABLE ao_control_daily ADD CONSTRAINT ao_control_daily_kunjungan CHECK (
+              (stok_lewat IS NULL OR stok_lewat IN ('toko_tutup', 'menolak', 'khusus_tagih', 'cek_outlet'))
+              AND (tujuan IS NULL OR tujuan = 'cek_outlet')
+              AND (kondisi_toko IS NULL OR kondisi_toko IN ('tutup_sementara', 'libur_rutin', 'pemilik_tidak_ada', 'pindah', 'ganti_pemilik', 'tutup_permanen',
+                  'alamat_tidak_ditemukan', 'menolak_kunjungan', 'kendala_akses')));
+        END IF;
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'accapi_app') THEN
+          REVOKE DELETE, TRUNCATE ON cek_outlet_kunjungan, retur_kunjungan FROM accapi_app;
+          GRANT SELECT, INSERT, UPDATE ON cek_outlet_kunjungan, retur_kunjungan TO accapi_app;
+        END IF;
+      END $ks$;
+      RESET lock_timeout;
+    `,
+  },
+  {
+    // Pengganti sementara, kalender kerja, usulan frekuensi, peluang jual, owner 22 Des 2026 (db/migrations/0057_sales_lapangan.sql).
+    nama: "sales lapangan",
+    sudahAda: `SELECT 1 WHERE to_regclass('pengganti_kunjungan') IS NOT NULL AND to_regclass('kalender_kerja') IS NOT NULL AND to_regclass('usulan_frekuensi') IS NOT NULL AND to_regclass('idx_peluang_sales') IS NOT NULL
+               AND (SELECT count(*) FROM pg_attribute WHERE NOT attisdropped AND attrelid = to_regclass('ao_control_daily') AND attname IN ('petugas_id', 'petugas_nama')) = 2`,
+    sql: `
+      SET lock_timeout = '5s';
+      ALTER TABLE ao_control_daily ADD COLUMN IF NOT EXISTS petugas_id text;
+      ALTER TABLE ao_control_daily ADD COLUMN IF NOT EXISTS petugas_nama text;
+      CREATE TABLE IF NOT EXISTS pengganti_kunjungan (
+          id           text PRIMARY KEY,
+          sales_code   text NOT NULL,
+          petugas_id   text NOT NULL,
+          petugas_kode text NOT NULL,
+          petugas_nama text NOT NULL,
+          dari         date NOT NULL,
+          sampai       date NOT NULL,
+          alasan       text NOT NULL,
+          dibuat_oleh  text NOT NULL,
+          dibuat_pada  timestamptz NOT NULL DEFAULT now(),
+          dicabut_oleh text,
+          dicabut_pada timestamptz,
+          CONSTRAINT pengganti_kunjungan_masa CHECK (sampai >= dari AND sampai - dari <= 30),
+          CONSTRAINT pengganti_kunjungan_orang CHECK (petugas_kode <> sales_code),
+          CONSTRAINT pengganti_kunjungan_alasan CHECK (alasan IN ('sakit', 'cuti', 'izin', 'kosong'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_pengganti_petugas ON pengganti_kunjungan (petugas_id, sampai) WHERE dicabut_pada IS NULL;
+      CREATE INDEX IF NOT EXISTS idx_pengganti_sales ON pengganti_kunjungan (sales_code, sampai);
+      CREATE TABLE IF NOT EXISTS kalender_kerja (
+          id          bigserial PRIMARY KEY,
+          tanggal     date NOT NULL,
+          principle   text NOT NULL DEFAULT '',
+          kerja       boolean NOT NULL,
+          keterangan  text NOT NULL,
+          dibuat_oleh text NOT NULL,
+          dibuat_pada timestamptz NOT NULL DEFAULT now(),
+          CONSTRAINT kalender_kerja_ket CHECK (char_length(btrim(keterangan)) >= 3)
+      );
+      CREATE INDEX IF NOT EXISTS idx_kalender_kerja ON kalender_kerja (tanggal, principle, id DESC);
+      CREATE TABLE IF NOT EXISTS usulan_frekuensi (
+          id           text PRIMARY KEY,
+          sales_code   text NOT NULL,
+          cust_code    text NOT NULL,
+          cust_name    text NOT NULL,
+          principle    text NOT NULL,
+          periode      text NOT NULL,
+          sekarang     integer NOT NULL,
+          usulan       integer NOT NULL,
+          bukti        jsonb NOT NULL,
+          putusan      text NOT NULL,
+          catatan      text,
+          diputus_oleh text NOT NULL,
+          diputus_pada timestamptz NOT NULL DEFAULT now(),
+          CONSTRAINT usulan_frekuensi_putusan CHECK (putusan IN ('disetujui', 'ditolak')),
+          CONSTRAINT usulan_frekuensi_unik UNIQUE (sales_code, cust_code, principle, periode)
+      );
+      CREATE TABLE IF NOT EXISTS peluang_jual (
+          id            text PRIMARY KEY,
+          periode       text NOT NULL,
+          kode_toko     text NOT NULL,
+          cust_name     text NOT NULL,
+          principle     text NOT NULL,
+          customer_no   text NOT NULL,
+          sales_code    text,
+          skor          integer NOT NULL,
+          faktor        jsonb NOT NULL,
+          barang        jsonb NOT NULL,
+          status        text NOT NULL DEFAULT 'menunggu_bd',
+          catatan       text,
+          diubah_oleh   text,
+          dibuat_pada   timestamptz NOT NULL DEFAULT now(),
+          diubah_pada   timestamptz NOT NULL DEFAULT now(),
+          CONSTRAINT peluang_jual_skor CHECK (skor BETWEEN 0 AND 100),
+          CONSTRAINT peluang_jual_status CHECK (status IN ('menunggu_bd', 'diteruskan', 'ditawarkan', 'berhasil', 'ditolak', 'dibuang')),
+          CONSTRAINT peluang_jual_pemilik CHECK (status IN ('menunggu_bd', 'dibuang') OR sales_code IS NOT NULL),
+          CONSTRAINT peluang_jual_unik UNIQUE (periode, kode_toko, principle)
+      );
+      CREATE INDEX IF NOT EXISTS idx_peluang_sales ON peluang_jual (sales_code, status);
+      DO $sl$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'accapi_app') THEN
+          REVOKE DELETE, TRUNCATE ON pengganti_kunjungan, kalender_kerja, usulan_frekuensi, peluang_jual FROM accapi_app;
+          REVOKE UPDATE ON kalender_kerja FROM accapi_app;
+          GRANT SELECT, INSERT, UPDATE ON pengganti_kunjungan, usulan_frekuensi, peluang_jual TO accapi_app;
+          GRANT SELECT, INSERT ON kalender_kerja TO accapi_app;
+          GRANT USAGE, SELECT ON SEQUENCE kalender_kerja_id_seq TO accapi_app;
+        END IF;
+      END $sl$;
+      RESET lock_timeout;
+    `,
+  },
 ];
 
 async function main() {

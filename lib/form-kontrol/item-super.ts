@@ -1,22 +1,26 @@
 /*
- * Tujuan: Item Super di Form Kontrol (owner 13 Nov 2026) — baca berkas "Item Super per Channel per Principal" (sheet Item Super per Channel,
- *   Item Super MT per Sales, Ringkasan per Sales) menjadi SARAN, gabung varian, pilih saran untuk satu toko, dan periksa isian penawaran.
- * Caller: app/api/form-kontrol/item-super/** (server), lib/form-kontrol/item-super-db.ts, tabs/TabItemSuper.tsx + visit Kunjungan (klien).
- * Dependensi: ./constants (kunciNama), ../salesman-name (keKodeNama) — MURNI, tanpa impor server, aman di klien.
- * Main Functions: ALASAN_ITEM_SUPER, SHEET_ITEM_SUPER, bacaItemSuper, tebakPetaItemSuper, pilihSaran, periksaTawaran, MAKS_SARAN_WAJIB.
+ * Tujuan: Item Super di Form Kontrol (owner 13 Nov 2026; sejak 22 Des 2026 dihitung dari faktur Accurate) — pilih barang pembentuk 80% omzet, pilih
+ *   saran untuk satu toko, dan periksa isian penawaran.
+ * Caller: app/api/form-kontrol/item-super/** (server), lib/form-kontrol/item-super-db.ts, visit Kunjungan (klien).
+ * Dependensi: ../insentif-sm-calc (isOfficeRow) — MURNI, tanpa impor server, aman di klien.
+ * Main Functions: hitungItemSuper, channelToko, pilihSaran, periksaTawaran, ALASAN_ITEM_SUPER, MAKS_SARAN_WAJIB.
  * Side Effects: tidak ada.
  *
- * Aturan (owner 13 Nov 2026):
- *  - "Gabung jadi satu saran": kode bertiga belas digit pertama sama (varian promo/banded/akhiran N/P) dan KODE DIGABUNG di berkas = SATU saran;
- *    kode utama = omzet rata-rata terbesar, varian di kodeLain; toko yang membeli kode mana pun dianggap sudah membeli item itu.
- *  - Saran per toko = item super principal × channel toko (MT: daftar khusus salesman bila ada); yang BELUM dibeli toko dalam RIWAYAT_HARI
- *    terakhir didahulukan menurut peringkat, maksimal MAKS_SARAN_WAJIB wajib dijawab di langkah Merchandising.
+ * Aturan:
+ *  - Item super = barang yang bersama-sama membentuk 80% omzet 6 bulan penuh terakhir, per principal, lalu channel (GT, MT, OFFICE), lalu salesman
+ *    (owner 22 Des 2026). OFFICE = akun salesman kantor (OFFICE_…) dan toko NKA.
+ *  - "Gabung jadi satu saran": kode bertiga belas digit pertama sama (varian promo/banded/akhiran N/P) = SATU saran; kode utama = omzet terbesar
+ *    yang masih aktif, varian di kodeLain; toko yang membeli kode mana pun dianggap sudah membeli item itu.
+ *  - Saran per toko = daftar salesman itu bila ada, selain itu daftar channel; yang BELUM dibeli toko dalam RIWAYAT_HARI terakhir didahulukan
+ *    menurut peringkat, maksimal MAKS_SARAN_WAJIB wajib dijawab.
  *  - Penawaran: ditawarkan ya/tidak; ditawarkan → dipesan ya/tidak; tidak dipesan (termasuk tidak ditawarkan) → alasan wajib.
  */
-import { kunciNama } from "./constants";
-import { keKodeNama } from "../salesman-name";
+import { isOfficeRow } from "../insentif-sm-calc";
 
-export const SHEET_ITEM_SUPER = { channel: "Item Super per Channel", mtSales: "Item Super MT per Sales", ringkasanSales: "Ringkasan per Sales" } as const;
+/** Bagian omzet yang harus dibentuk item super (owner 22 Des 2026). */
+export const AMBANG_OMZET = 0.8;
+/** Daftar per salesman hanya bila ia punya sekurangnya sekian transaksi (toko × tanggal) di jendela; kurang = memakai daftar channel. */
+export const MIN_TRANSAKSI_SALES = 30;
 /** ponytail: 10 saran wajib per kunjungan (beban isi salesman ±1 menit); naikkan bila SPV meminta. */
 export const MAKS_SARAN_WAJIB = 10;
 /** Riwayat beli toko yang dianggap "sudah membeli" (hari). */
@@ -37,127 +41,56 @@ export const ALASAN_ITEM_SUPER = [
 ] as const;
 export const KODE_ALASAN_ITEM_SUPER: readonly string[] = ALASAN_ITEM_SUPER.map((a) => a.kode);
 
-export type Channel = "GT" | "MT" | "NKA";
+export type Channel = "GT" | "MT" | "OFFICE";
 export type SaranItemSuper = {
     principle: string; channel: Channel; salesCode: string; kodeBarang: string; kodeLain: string[]; namaBarang: string; peringkat: number;
     kontribusi: number | null; omzetRata: number | null; jumlahToko: number | null;
 };
-export type BarisMentah = Record<string, unknown>;
-export type PetaItemSuper = { principal: Record<string, string>; sales: Record<string, string> };
 
 const teks = (v: unknown) => String(v ?? "").trim();
-const angka = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : teks(v) && Number.isFinite(Number(teks(v))) ? Number(teks(v)) : null);
-const channelSah = (v: unknown): Channel | null => { const c = teks(v).toUpperCase(); return c === "GT" || c === "MT" || c === "NKA" ? c : null; };
-const kodeLainBerkas = (v: unknown) => teks(v).split(/[;,|]/).map((x) => x.trim()).filter(Boolean);
 
-/** Nilai principal / sales di berkas untuk dipetakan Admin. `salesman` = nama di data penjualan per SALES (sheet Ringkasan per Sales). */
-export function nilaiUntukPetaItemSuper(channel: readonly BarisMentah[], mtSales: readonly BarisMentah[], ringkasanSales: readonly BarisMentah[]) {
-    const principal = [...new Set([...channel, ...mtSales].map((r) => teks(r["PRINCIPAL"])).filter(Boolean))].sort();
-    const salesman = new Map<string, Set<string>>();
-    for (const r of ringkasanSales) {
-        const s = teks(r["SALES"]);
-        if (!s) continue;
-        const set = salesman.get(s) ?? new Set<string>();
-        for (const n of teks(r["SALESMAN DI DATA PENJUALAN"]).split(";").map((x) => x.trim()).filter(Boolean)) set.add(n);
-        salesman.set(s, set);
-    }
-    const sales = [...new Set(mtSales.map((r) => teks(r["SALES"])).filter(Boolean))].sort()
-        .map((s) => ({ nilai: s, salesmanData: [...(salesman.get(s) ?? [])] }));
-    return { principal, sales };
-}
+/** Omzet satu kelompok varian di satu principal × channel (`salesCode` "" = semua salesman channel itu). `kode` urut omzet terbesar dulu. */
+export type OmzetKelompok = { principle: string; channel: Channel; salesCode: string; omzet: number; toko: number;
+    kode: { kode: string; nama: string; aktif: boolean }[] };
 
 /**
- * Tebakan awal peta: principal sistem yang namanya memuat kata pertama nama berkas ("KINO INDONESIA. TBK, PT" -> "KINO…"), hanya bila tepat
- * satu; sales = profil yang namanya sama dengan nama di data penjualan (awalan kursi dibuang), hanya bila tepat satu. Tidak yakin = kosong.
+ * Omzet per kelompok -> daftar item super. Urut omzet, ambil sampai kumulatif mencapai AMBANG_OMZET (kelompok yang melewati ambang ikut).
+ * Kelompok yang semua kodenya nonaktif tetap dihitung di omzet, tetapi tidak ditawarkan. `transaksi` = kunci principal|channel|sales -> jumlah.
  */
-export function tebakPetaItemSuper(nilai: ReturnType<typeof nilaiUntukPetaItemSuper>, principalSistem: readonly string[],
-    profil: readonly { salesCode: string; salesName: string }[]): PetaItemSuper {
-    const principal: Record<string, string> = {};
-    for (const p of nilai.principal) {
-        const kata = kunciNama(p).split(/[^A-Z0-9]+/).filter((k) => k.length >= 3 && k !== "PT");
-        const cocok = principalSistem.filter((s) => kata.length > 0 && kunciNama(s).split(/[^A-Z0-9]+/).includes(kata[0]));
-        if (cocok.length === 1) principal[p] = cocok[0];
-    }
-    const nama = (s: string) => kunciNama(keKodeNama(s).split("_").pop());   // format baru "NAMA_ KODE" ~ lama "KODE_NAMA"
-    const sales: Record<string, string> = {};
-    for (const s of nilai.sales) {
-        const kandidat = new Set(profil.filter((p) => s.salesmanData.some((d) => nama(d) === nama(p.salesName))).map((p) => p.salesCode));
-        if (kandidat.size === 1) sales[s.nilai] = [...kandidat][0];
-    }
-    return { principal, sales };
-}
-
-/**
- * Gabung satu kelompok (principal × channel × sales) menjadi saran: kode bertiga belas digit sama + KODE DIGABUNG = satu saran (union-find
- * sederhana), kode utama = omzet terbesar, peringkat = peringkat terbaik anggota, omzet/jumlah toko = milik kode utama.
- */
-function gabungVarian(baris: (SaranItemSuper & { kodeBerkas: string[] })[]): SaranItemSuper[] {
-    const induk = new Map<string, string>();
-    const cari = (k: string): string => { const p = induk.get(k) ?? k; if (p === k) return k; const r = cari(p); induk.set(k, r); return r; };
-    const satukan = (a: string, b: string) => { const x = cari(a), y = cari(b); if (x !== y) induk.set(y, x); };
-    const perAwalan = new Map<string, string>();
+export function hitungItemSuper(baris: readonly OmzetKelompok[], transaksi: ReadonlyMap<string, number>, bulan: number): SaranItemSuper[] {
+    const daftar = new Map<string, OmzetKelompok[]>();
     for (const b of baris) {
-        induk.set(b.kodeBarang, cari(b.kodeBarang));
-        for (const k of b.kodeBerkas) satukan(b.kodeBarang, k);
-        const awalan = b.kodeBarang.length >= 14 ? b.kodeBarang.slice(0, 13) : null;
-        if (awalan) { const ada = perAwalan.get(awalan); if (ada) satukan(ada, b.kodeBarang); else perAwalan.set(awalan, b.kodeBarang); }
+        const k = kunciDaftar(b);
+        if (b.omzet <= 0 || (b.salesCode && (transaksi.get(k) ?? 0) < MIN_TRANSAKSI_SALES)) continue;
+        daftar.set(k, [...(daftar.get(k) ?? []), b]);
     }
-    const kelompok = new Map<string, typeof baris>();
-    for (const b of baris) kelompok.set(cari(b.kodeBarang), [...(kelompok.get(cari(b.kodeBarang)) ?? []), b]);
-    return [...kelompok.values()].map((g) => {
-        const utama = [...g].sort((a, b) => (b.omzetRata ?? 0) - (a.omzetRata ?? 0) || a.peringkat - b.peringkat)[0];
-        const lain = [...new Set(g.flatMap((x) => [x.kodeBarang, ...x.kodeBerkas]))].filter((k) => k !== utama.kodeBarang).sort();
-        return { principle: utama.principle, channel: utama.channel, salesCode: utama.salesCode, kodeBarang: utama.kodeBarang, namaBarang: utama.namaBarang,
-            kontribusi: utama.kontribusi, omzetRata: utama.omzetRata, jumlahToko: utama.jumlahToko, kodeLain: lain, peringkat: Math.min(...g.map((x) => x.peringkat)) };
-    }).sort((a, b) => a.peringkat - b.peringkat).map((s, i) => ({ ...s, peringkat: i + 1 }));
-}
-
-/**
- * Berkas -> saran per principal sistem. Baris principal/sales yang belum dipetakan DILEWATI dan dihitung di `lewat` (bukan galat: principal
- * yang tidak diunggah tidak boleh menghapus daftar lamanya). Kode ganda di satu kelompok = `galat` (berkas rusak; unggahan dibatalkan).
- */
-export function bacaItemSuper(channel: readonly BarisMentah[], mtSales: readonly BarisMentah[], peta: PetaItemSuper) {
-    const galat: { sheet: string; baris: number; pesan: string }[] = [];
-    const lewat = { principal: new Set<string>(), sales: new Set<string>() };
-    const kelompok = new Map<string, (SaranItemSuper & { kodeBerkas: string[] })[]>();
-    const tambah = (sheet: string, baris: number, r: BarisMentah, ch: Channel | null, salesCode: string) => {
-        const principalBerkas = teks(r["PRINCIPAL"]);
-        const principle = peta.principal[principalBerkas];
-        const kode = teks(r["KODE BARANG"]);
-        if (!principalBerkas && !kode) return;
-        if (!principle) { lewat.principal.add(principalBerkas); return; }
-        const peringkat = angka(r["RANK"]);
-        if (!kode || !ch || peringkat === null) { galat.push({ sheet, baris, pesan: "Kode barang, channel, atau rank kosong/tidak dikenal." }); return; }
-        const k = `${principle}\u0000${ch}\u0000${salesCode}`;
-        const daftar = kelompok.get(k) ?? [];
-        if (daftar.some((d) => d.kodeBarang === kode)) { galat.push({ sheet, baris, pesan: `Kode ${kode} dobel untuk ${principalBerkas} ${ch}.` }); return; }
-        daftar.push({ principle, channel: ch, salesCode, kodeBarang: kode, kodeBerkas: kodeLainBerkas(r["KODE DIGABUNG (KODE LAIN DI PENJUALAN)"]),
-            namaBarang: teks(r["NAMA BARANG"]) || kode, peringkat, kontribusi: angka(r["KONTRIBUSI"]),
-            omzetRata: angka(r["OMZET RATA-RATA / BULAN (ACUAN)"]), jumlahToko: angka(r["JUMLAH TOKO BELI"]), kodeLain: [] });
-        kelompok.set(k, daftar);
-    };
-    // Header di baris 3 (judul + baris kosong di atasnya): nomor baris Excel = indeks + 4.
-    channel.forEach((r, i) => tambah(SHEET_ITEM_SUPER.channel, i + 4, r, channelSah(r["CHANNEL"]), ""));
-    mtSales.forEach((r, i) => {
-        const salesBerkas = teks(r["SALES"]);
-        const salesCode = peta.sales[salesBerkas];
-        if (!salesCode) { if (salesBerkas) lewat.sales.add(salesBerkas); return; }
-        tambah(SHEET_ITEM_SUPER.mtSales, i + 4, r, channelSah(r["KELOMPOK TOKO"]), salesCode);
+    return [...daftar.values()].flatMap((g) => {
+        const total = g.reduce((n, b) => n + b.omzet, 0);
+        const hasil: SaranItemSuper[] = [];
+        let kumulatif = 0;
+        for (const b of [...g].sort((x, y) => y.omzet - x.omzet || (x.kode[0]?.kode ?? "").localeCompare(y.kode[0]?.kode ?? ""))) {
+            if (kumulatif >= AMBANG_OMZET * total - 1e-6) break;
+            kumulatif += b.omzet;
+            const utama = b.kode.find((x) => x.aktif);
+            if (!utama) continue;
+            hasil.push({ principle: b.principle, channel: b.channel, salesCode: b.salesCode, kodeBarang: utama.kode, namaBarang: utama.nama || utama.kode,
+                kodeLain: b.kode.filter((x) => x !== utama).map((x) => x.kode).sort(), peringkat: hasil.length + 1, kontribusi: b.omzet / total,
+                omzetRata: Math.round(b.omzet / bulan), jumlahToko: b.toko });
+        }
+        return hasil;
     });
-    const saran = [...kelompok.values()].flatMap(gabungVarian);
-    const varianDigabung = [...kelompok.values()].reduce((n, g) => n + g.length, 0) - saran.length;
-    return { saran, galat, varianDigabung, lewat: { principal: [...lewat.principal].sort(), sales: [...lewat.sales].sort() } };
 }
+export const kunciDaftar = (b: { principle: string; channel: string; salesCode: string }) => `${b.principle}|${b.channel}|${b.salesCode}`;
 
-/** Channel JKS toko -> channel item super (TT = GT). */
-export const channelToko = (c: string | null | undefined): Channel => {
+/** Channel JKS toko + salesmannya -> channel item super (TT dan lainnya = GT; NKA dan akun kantor = OFFICE). */
+export const channelToko = (c: string | null | undefined, namaSales = ""): Channel => {
     const x = teks(c).toUpperCase();
-    return x === "MT" || x === "NKA" ? x : "GT";
+    return x === "NKA" || x === "OFFICE" || isOfficeRow("", namaSales) ? "OFFICE" : x === "MT" ? "MT" : "GT";
 };
 
 export type SaranToko = SaranItemSuper & { terakhirDibeli: string | null };
 /**
- * Saran untuk satu toko: daftar khusus salesman (MT per sales) bila ada untuk channel itu, selain itu daftar channel. `riwayat` = kode barang
+ * Saran untuk satu toko: daftar salesman itu bila ada untuk channel itu, selain itu daftar channel. `riwayat` = kode barang
  * -> tanggal beli terakhir (YYYY-MM-DD) toko itu dalam RIWAYAT_HARI. wajib = belum dibeli (kode utama maupun varian), urut peringkat,
  * maks. MAKS_SARAN_WAJIB; lain = sisanya (sudah dibeli / di luar batas), hanya informasi.
  */

@@ -9,6 +9,7 @@
  * Side Effects: Tangkapan di test-results/luring.
  */
 import { expect, test, type Page } from "@playwright/test";
+import { lanjutTanpaStok } from "./helpers/stok";
 
 const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
 const NAV = { timeout: 60_000 } as const;
@@ -76,11 +77,12 @@ test("Tanpa sinyal: check-in, tagih per nota + foto, check-out antre di ponsel; 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(URL_KUNJUNGAN, NAV);
     const main = page.locator("main");
-    await expect(main.getByText("Langkah 1 dari 4 · Check-in")).toBeVisible(NAV);
+    await expect(main.getByText("Langkah 1 dari 5 · Check-in")).toBeVisible(NAV);
 
     await foto(page, "Ambil selfie check-in", "Selfie check-in");
-    await expect(main.getByText("Langkah 2 dari 4 · Status")).toBeVisible(NAV);
-    await expect(main.getByText("1 langkah tersimpan di ponsel, menunggu sinyal.")).toBeVisible();
+    await lanjutTanpaStok(main);
+    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
+    await expect(main.getByText("2 langkah tersimpan di ponsel, menunggu sinyal.")).toBeVisible();
     await expect(main.getByText("tersimpan di ponsel · terkirim saat ada sinyal").first()).toBeVisible();
     // Nota dari salinan data sinkron.
     await expect(main.getByText("1 nota belum lunas · sisa")).toBeVisible(NAV);
@@ -96,23 +98,25 @@ test("Tanpa sinyal: check-in, tagih per nota + foto, check-out antre di ponsel; 
     await foto(page, "Ambil foto bukti bayar", "Foto Bukti Kunjungan");
     await expect(main.getByText("Tersimpan di ponsel · terkirim saat ada sinyal", { exact: true })).toBeVisible(NAV);
     await main.getByRole("button", { name: "Simpan & lanjut" }).click();
-    await expect(main.getByText("Langkah 4 dari 4 · Check-out")).toBeVisible(NAV);
-    await expect(main.getByText("2 langkah tersimpan di ponsel, menunggu sinyal.")).toBeVisible();
+    await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible(NAV);
+    await expect(main.getByText("3 langkah tersimpan di ponsel, menunggu sinyal.")).toBeVisible();
 
     await foto(page, "Ambil foto check-out", "Foto Bukti Kunjungan");
     await expect(main.getByText("Kunjungan selesai di ponsel.")).toBeVisible(NAV);
-    await expect(main.getByText("3 langkah tersimpan di ponsel, menunggu sinyal.")).toBeVisible();
+    await expect(main.getByText("4 langkah tersimpan di ponsel, menunggu sinyal.")).toBeVisible();
     await page.screenshot({ path: "test-results/luring/selesai-di-ponsel-390.png", fullPage: true });
     expect(sv.terkirim).toHaveLength(0);
 
     await sinyalKembali(page, sv);
     await expect(main.getByText(/langkah tersimpan di ponsel/)).toHaveCount(0, NAV);
     await expect(main.getByText("Kunjungan selesai.", { exact: true })).toBeVisible();
-    expect(sv.terkirim.map((x) => x.jalur)).toEqual(["upload", "checkin", "upload", "ao-control", "upload", "checkout"]);
-    const [u1, ci, u2, ao, , co] = sv.terkirim.map((x) => x.body) as [string, Record<string, unknown>, string, Record<string, unknown>, string, Record<string, unknown>];
+    expect(sv.terkirim.map((x) => x.jalur)).toEqual(["upload", "checkin", "stok", "upload", "ao-control", "upload", "checkout"]);
+    for (const isi of ['name="salesName"', 'name="lat"']) expect(String(sv.terkirim[0].body)).toContain(isi); // cap foto check-in
+    const [u1, ci, st, u2, ao, , co] = sv.terkirim.map((x) => x.body) as [string, Record<string, unknown>, Record<string, unknown>, string, Record<string, unknown>, string, Record<string, unknown>];
     expect(u1).toContain('name="waktuPerangkat"');
     expect(u2).toContain('name="waktuPerangkat"');
     expect(ci).toMatchObject({ salesCode: "S-01", custCode: "C-01", principle: "CABANG A", date: HARI_INI, photoUrl: "/api/uploads/form-kontrol/00000000-0000-4000-8000-000000000001.jpg" });
+    expect(st).toMatchObject({ custCode: "C-01", stok: [], lewat: null });
     expect(typeof ci.waktuPerangkat).toBe("string");
     expect(ao).toMatchObject({ status: "not_order", noOrderReasonCode: "R01", tagihan: { status: "tertagih", nominal: 500_000, cara: "tunai",
         nota: [{ fakturId: 11, nomor: "INV/2610/KN0001", nominal: 500_000 }], fotoUrl: "/api/uploads/form-kontrol/00000000-0000-4000-8000-000000000002.jpg" } });
@@ -128,10 +132,11 @@ test("Dibuka ulang tanpa sinyal = langkah dari antrean; ditolak server = tampil 
     await page.goto(URL_KUNJUNGAN, NAV);
     const main = page.locator("main");
     await foto(page, "Ambil selfie check-in", "Selfie check-in");
-    await expect(main.getByText("Langkah 2 dari 4 · Status")).toBeVisible(NAV);
+    await lanjutTanpaStok(main);
+    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
     await page.reload(NAV);
-    await expect(main.getByText("Langkah 2 dari 4 · Status")).toBeVisible(NAV);
-    await expect(main.getByText("1 langkah tersimpan di ponsel, menunggu sinyal.")).toBeVisible();
+    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
+    await expect(main.getByText("2 langkah tersimpan di ponsel, menunggu sinyal.")).toBeVisible();
 
     sv.tolakCheckin = true;
     await sinyalKembali(page, sv);
@@ -139,7 +144,7 @@ test("Dibuka ulang tanpa sinyal = langkah dari antrean; ditolak server = tampil 
     await expect(main.getByText(/Salesman hanya boleh mengisi kunjungan hari ini\. Langkah sesudahnya/)).toBeVisible();
     await page.screenshot({ path: "test-results/luring/ditolak.png", fullPage: true });
     await main.getByRole("button", { name: "Buang antrean kunjungan ini" }).click();
-    await expect(main.getByText("Langkah 1 dari 4 · Check-in")).toBeVisible(NAV);
+    await expect(main.getByText("Langkah 1 dari 5 · Check-in")).toBeVisible(NAV);
     await expect(main.getByText(/tersimpan di ponsel|ditolak server/)).toHaveCount(0);
 });
 
@@ -150,10 +155,11 @@ test("Tanpa sinyal + di luar radius titik toko: diperiksa di ponsel, alasan untu
     const main = page.locator("main");
     await foto(page, "Ambil selfie check-in", "Selfie check-in");
     await expect(main.getByText(/Diperiksa di ponsel, tanpa sinyal\./)).toBeVisible(NAV);
-    await expect(main.getByText("Langkah 1 dari 4 · Check-in")).toBeVisible();
+    await expect(main.getByText("Langkah 1 dari 5 · Check-in")).toBeVisible();
     await main.getByLabel(/Alasan untuk IT/).fill("titik toko di peta salah, toko di belakang pasar");
     await main.getByRole("button", { name: "Ajukan ke IT & lanjutkan" }).click();
-    await expect(main.getByText("Langkah 2 dari 4 · Status")).toBeVisible(NAV);
+    await lanjutTanpaStok(main);
+    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
     await expect(main.getByText("Diajukan ke IT.")).toBeVisible();
     await sinyalKembali(page, sv);
     await expect(main.getByText(/langkah tersimpan di ponsel/)).toHaveCount(0, NAV);

@@ -112,6 +112,7 @@ export function keBarisRute(rows: unknown, principle: string): AoRow[] {
         isPriority: r.aoStatus === "priority",
         noOrderReasonCode: r.noOrderReasonCode as string | undefined,
         noOrderNote: r.noOrderNote as string | undefined,
+        tujuan: (r.tujuan as string) ?? null,
         monthlyOrderCount: (r.monthlyOrderCount as number) ?? 0,
         needsAttention: (r.needsAttention as boolean) ?? false,
         checkinAt: (r.checkinAt as string) ?? null,

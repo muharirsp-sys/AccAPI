@@ -8,6 +8,7 @@
  * Side Effects: Tangkapan di test-results/nota-tagihan.
  */
 import { expect, test, type Page, type Request } from "@playwright/test";
+import { lanjutTanpaStok } from "./helpers/stok";
 
 const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
 const NAV = { timeout: 60_000 } as const;
@@ -72,7 +73,8 @@ test("Nota belum lunas tampil; tidak order + tidak tertagih wajib dicatat; langs
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(URL_KUNJUNGAN, NAV);
     const main = page.locator("main");
-    await expect(main.getByText("Langkah 2 dari 4 · Status")).toBeVisible(NAV);
+    await lanjutTanpaStok(main);
+    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
     await expect(main.getByRole("list", { name: "Langkah kunjungan" })).not.toContainText("Merchandising");
     // Ringkasan nota: jumlah, sisa, umur tertua, lewat tempo; rincian per nota + pembayaran Incaso.
     const ringkas = main.getByText("2 nota belum lunas · sisa");
@@ -97,11 +99,11 @@ test("Nota belum lunas tampil; tidak order + tidak tertagih wajib dicatat; langs
     await page.screenshot({ path: "test-results/nota-tagihan/status-tagihan-390.png", fullPage: true });
     await simpan.click();
 
-    await expect(main.getByText("Langkah 4 dari 4 · Check-out")).toBeVisible(NAV);
+    await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible(NAV);
     await expect(page.getByRole("list", { name: "Langkah kunjungan" })).toContainText("Order dilewati");
     await expect(main.getByText("Tidak tertagih · Janji bayar di kunjungan berikut")).toBeVisible();
     expect(postKe(tulis, "/ao-control")).toEqual([{ salesCode: "S-01", custCode: "C-01", principle: "CABANG A", date: HARI_INI, status: "not_order",
-        noOrderReasonCode: "R01", noOrderNote: "", tagihan: { status: "tidak_tertagih", alasan: "JANJI_BAYAR", catatan: "bayar Kamis" } }]);
+        noOrderReasonCode: "R01", noOrderNote: "", kondisiToko: null, kondisiCatatan: null, tagihan: { status: "tidak_tertagih", alasan: "JANJI_BAYAR", catatan: "bayar Kamis" } }]);
     expect(postKe(tulis, "/merchandising")).toHaveLength(0);
 });
 
@@ -110,6 +112,7 @@ test("Tertagih per nota: centang + nominal + cara bayar + foto wajib; toko tutup
     const tulis = await mockFk(page, k);
     await page.goto(URL_KUNJUNGAN, NAV);
     const main = page.locator("main");
+    await lanjutTanpaStok(main);
     await expect(main.getByText("2 nota belum lunas · sisa")).toBeVisible(NAV);
     await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
     await main.getByLabel("Alasan tidak order").selectOption("R01");
@@ -145,7 +148,7 @@ test("Tertagih per nota: centang + nominal + cara bayar + foto wajib; toko tutup
     await expect(main.getByText("dicatat tidak tertagih karena toko tutup.")).toBeVisible();
     await main.getByLabel("Alasan tidak order").selectOption("R01");
     await main.getByRole("button", { name: "Simpan & lanjut" }).click();
-    await expect(main.getByText("Langkah 4 dari 4 · Check-out")).toBeVisible(NAV);
+    await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible(NAV);
     expect(postKe(tulis, "/ao-control")[0].tagihan).toEqual({ status: "tertagih", nominal: 750_000, nota: [{ fakturId: 11, nominal: 750_000, nomor: "INV/2610/KN0001",
             rincian: [{ cara: "tunai", nominal: 250000 }, { cara: "transfer", nominal: 500000, bank: "BRI" }] }],
         pembayaran: [{ cara: "tunai", nominal: 250000, fotoUrl: null }, { cara: "transfer", nominal: 500000, bank: "BRI", referensi: null, fotoUrl: null }],
@@ -155,12 +158,13 @@ test("Tertagih per nota: centang + nominal + cara bayar + foto wajib; toko tutup
     const k2: K = { status: "not_visited", checkin: true, nota: TANPA_NOTA };
     const tulis2 = await mockFk(page, k2);
     await page.goto(URL_KUNJUNGAN, NAV);
+    await lanjutTanpaStok(main);
     await expect(main.getByText("Tidak ada nota belum lunas.")).toBeVisible(NAV);
     await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
     await main.getByLabel("Alasan tidak order").selectOption("R01");
     await expect(main.getByRole("radiogroup", { name: "Hasil tagih nota" })).toHaveCount(0);
     await main.getByRole("button", { name: "Simpan & lanjut" }).click();
-    await expect(main.getByText("Langkah 4 dari 4 · Check-out")).toBeVisible(NAV);
+    await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible(NAV);
     expect("tagihan" in postKe(tulis2, "/ao-control")[0]).toBe(false);
 });
 
@@ -170,7 +174,7 @@ test("Selfie check-in: kamera depan, wajah tidak cocok = pesan untuk salesman, k
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(URL_KUNJUNGAN, NAV);
     const main = page.locator("main");
-    await expect(main.getByText("Langkah 1 dari 4 · Check-in")).toBeVisible(NAV);
+    await expect(main.getByText("Langkah 1 dari 5 · Check-in")).toBeVisible(NAV);
     await expect(main.getByText(/Selfie di depan toko/)).toBeVisible();
     await main.getByRole("button", { name: "Ambil selfie check-in" }).click();
     const kamera = page.getByRole("dialog", { name: "Selfie check-in" });
@@ -178,7 +182,8 @@ test("Selfie check-in: kamera depan, wajah tidak cocok = pesan untuk salesman, k
     await kamera.getByRole("button", { name: /Gunakan/ }).click();
     await expect(main.getByText("Wajah tidak cocok dengan foto acuan.")).toBeVisible(NAV);
     await expect(main.getByText("Kunjungan tetap tercatat dan ditandai untuk ditinjau SPV.")).toBeVisible();
-    await expect(main.getByText("Langkah 2 dari 4 · Status")).toBeVisible();
+    await lanjutTanpaStok(main);
+    await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible();
     expect(postKe(tulis, "/checkin")).toHaveLength(1);
     await noOverflow(page);
     await page.screenshot({ path: "test-results/nota-tagihan/selfie-beda-390.png", fullPage: true });
@@ -235,6 +240,7 @@ test("P0.4: dua transfer beda bank, foto per transfer + referensi; nota diterima
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(URL_KUNJUNGAN, NAV);
     const main = page.locator("main");
+    await lanjutTanpaStok(main);
     await expect(main.getByText("2 nota belum lunas · sisa")).toBeVisible(NAV);
     await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
     await main.getByLabel("Alasan tidak order").selectOption("R01");
@@ -267,7 +273,7 @@ test("P0.4: dua transfer beda bank, foto per transfer + referensi; nota diterima
     await noOverflow(page);
     await page.screenshot({ path: `${process.env.SHOT_DIR ?? "test-results/nota-tagihan"}/p04-dua-transfer-390.png`, fullPage: true });
     await main.getByRole("button", { name: "Simpan & lanjut" }).click();
-    await expect(main.getByText("Langkah 4 dari 4 · Check-out")).toBeVisible(NAV);
+    await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible(NAV);
     const FOTO = "/api/uploads/form-kontrol/selfie.jpg";
     expect(postKe(tulis, "/ao-control")[0].tagihan.pembayaran).toEqual([
         { cara: "transfer", nominal: 600000, bank: "Maybank", referensi: null, fotoUrl: FOTO },
