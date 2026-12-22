@@ -1,9 +1,12 @@
 /*
  * Tujuan: Nota belum lunas toko untuk Form Kontrol (owner 16 Nov 2026): "umur nota, ada berapa nota, umurnya masing-masing, pembayaran, berapa
- *   yang keluar, berapa yang tertagih, real time berdasarkan data dari Incaso". Kunjungan membaca LANGSUNG dari Accurate (sisa piutang sesudah
- *   pelunasan yang diinput Incaso), cadangan cache sales_invoice bila Accurate tidak terbaca; Rute hari ini meringkas dari cache (satu kueri).
+ *   yang keluar, berapa yang tertagih, real time berdasarkan data dari Incaso". Owner 22 Des 2026: kunjungan membaca cache sales_invoice yang
+ *   sisanya dicocokkan dengan Accurate tiap pagi (webhook-backfill ?hantu=sisa) dan diikuti webhook sepanjang hari (produksi 19–22 Des: 2.487 dari
+ *   2.489 faktur yang dibayar mengirim webhook faktur). Sapuan basi / webhook diam (dataNotaBerlaku) atau mencatat pembayaran = LANGSUNG dari Accurate, cadangan
+ *   cache bila Accurate tidak terbaca. Rute hari ini meringkas dari cache (satu kueri).
  * Caller: app/api/form-kontrol/nota (kunjungan), lib/form-kontrol/db.ts getTodayRoute (ringkasNotaRute), app/api/form-kontrol/tagihan (Incaso).
- * Dependensi: lib/accurate-session (resolveSyncCredentials — identitas sinkron, sama dengan cron/Kasir), lib/sync (accurateHeaders),
+ * Dependensi: lib/accurate-session (resolveSyncCredentials — identitas sinkron, sama dengan cron/Kasir), lib/sync (accurateHeaders,
+ *   bacaSapuanSisa),
  *   ./db (pelangganCabang), ./nota (murni), db sales_invoice + kasir_pelunasan(_faktur) + giro_event (lib/kasir/giro).
  * Main Functions: bacaNotaToko, ringkasNotaRute, daftarTagihanKunjungan, pastikanFormTagihan, lengkapiFormTagihan, muatFormTagihan, tagihanHariIni,
  *   fakturDiForm, ubahNotaForm, tambahNotaForm, menungguPostingFaktur (P0.4), cocokKasirHari (owner 11 Des 2026).
@@ -20,13 +23,14 @@ import { db } from "@/lib/db";
 import { aoControlDaily, customer, formTagihan, formTagihanNota, giroEvent, kasirPelunasan, kasirPelunasanFaktur, kasirSetoran, salesInvoiceCache,
     salesProfile } from "@/db/schema";
 import { resolveSyncCredentials } from "@/lib/accurate-session";
-import { accurateHeaders } from "@/lib/sync";
+import { accurateHeaders, bacaSapuanSisa } from "@/lib/sync";
 import { muatPetaOrang } from "@/lib/kasir/hari";
 import { orangDariKode } from "@/lib/kasir/rekonsiliasi";
 import { kunciDitolak, pelunasanDitolak, tanpaGiroDitolak, type Tolakan } from "@/lib/kasir/giro";
 import { pelangganCabang, ruteSemuaSalesman } from "./db";
 import { DIBUANG_REBUTAN, PEMEGANG_LINTAS_HARI_MULAI } from "./constants";
-import { SISA_MIN, menungguPosting, metodeNota, cocokSetoran, hasilNotaForm, notaDariBaris, ringkasNota, type BagianBayar, type BayarNota, type HasilNotaForm, type KunjunganTagih, type Nota, type NotaDibayar, type NotaToko,
+import { webhookTerakhir } from "@/lib/accurate-webhook";
+import { SISA_MIN, dataNotaBerlaku, menungguPosting, metodeNota, cocokSetoran, hasilNotaForm, notaDariBaris, ringkasNota, type BagianBayar, type BayarNota, type HasilNotaForm, type KunjunganTagih, type Nota, type NotaDibayar, type NotaToko,
     type PerCara, type RingkasanNota } from "./nota";
 
 const HALAMAN_MAKS = 3;
@@ -81,26 +85,23 @@ async function bacaBayar(nota: readonly Nota[], databaseId: string): Promise<Bay
 }
 
 /**
- * Nota belum lunas satu toko kunjungan: pelanggan cabang principal (kode persis / + akhiran) -> Accurate langsung; gagal -> cache (sumber
- * "sinkron"). null = toko tanpa pelanggan di cabang principal (mis. NOO, principal bukan nama cabang Accurate) — layar tidak menampilkan panel.
+ * Nota belum lunas satu toko kunjungan: pelanggan cabang principal (kode persis / + akhiran). Bawaan: cache bila sapuan sisa masih berlaku
+ * dan webhook masih berkabar (sumber "data"), selain itu Accurate langsung. `baca: "accurate"` = selalu langsung (mencatat pembayaran, tombol periksa ulang). Accurate gagal
+ * -> cache (sumber "sinkron"). `baca: "sinkron"` = cache tanpa Accurate (ponsel menyiapkan mode luring, owner 12 Des 2026). null = toko tanpa pelanggan di cabang principal (mis. NOO, principal bukan nama cabang Accurate) — layar tidak menampilkan panel.
  * Melempar hanya bila cache juga tidak terbaca.
  */
-export async function bacaNotaToko(custCode: string, principle: string, hariIni: string, o: { sinkron?: boolean } = {}): Promise<NotaToko | null> {
+export async function bacaNotaToko(custCode: string, principle: string, hariIni: string, o: { baca?: "accurate" | "sinkron" } = {}): Promise<NotaToko | null> {
     const pel = (await pelangganCabang([custCode], principle))(custCode);
     if (!pel) return null;
-    let sumber: NotaToko["sumber"] = "accurate", terpotong = false, databaseId = "", rows: Record<string, unknown>[];
-    try {
-        // `sinkron` (mode luring, owner 12 Des 2026): langsung data sinkron, tanpa membebani Accurate saat ponsel menyiapkan rute.
-        if (o.sinkron) throw new Error("sinkron");
-        ({ rows, terpotong, databaseId } = await bacaAccurate(pel.id));
-    } catch {
-        sumber = "sinkron";
-        rows = await bacaCache(pel.customerNo);
-    }
+    const dicocokkan = await bacaSapuanSisa().then((s) => s?.mulai ?? null, () => null);
+    let sumber: NotaToko["sumber"] = o.baca ?? (dataNotaBerlaku(dicocokkan, webhookTerakhir()) ? "data" : "accurate");
+    const langsung = sumber === "accurate" ? await bacaAccurate(pel.id).catch(() => null) : null;
+    if (sumber === "accurate" && !langsung) sumber = "sinkron";
+    const { rows, terpotong, databaseId } = langsung ?? { rows: await bacaCache(pel.customerNo), terpotong: false, databaseId: "" };
     const nota = notaDariBaris(rows, hariIni);
     // Pembayaran = tambahan; gagal dibaca tidak menggagalkan daftar nota.
     const bayar = await bacaBayar(nota, databaseId).catch(() => []);
-    return { sumber, dibacaPada: new Date().toISOString(), nota, ringkas: ringkasNota(nota), bayar, terpotong };
+    return { sumber, dibacaPada: new Date().toISOString(), dicocokkan, nota, ringkas: ringkasNota(nota), bayar, terpotong };
 }
 
 /**

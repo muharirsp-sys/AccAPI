@@ -3,7 +3,7 @@
    dikenali wajib dilewati, bukan ditebak. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bacaEntriLogWebhook, idFakturDariEntriLog, uraiLogWebhook, extractLoggedInvoiceIdsSince, flattenCustomerIds, flattenItemIds, flattenSalesInvoiceIds, salesInvoiceEvents } from "./accurate-webhook.ts";
+import { bacaEntriLogWebhook, barisPenandaFaktur, idFakturDariEntriLog, idFakturGagal, uraiLogWebhook, extractLoggedInvoiceIdsSince, flattenCustomerIds, flattenItemIds, flattenSalesInvoiceIds, salesInvoiceEvents } from "./accurate-webhook.ts";
 
 test("envelope faktur dibaca seperti bentuk nyata produksi", () => {
     const payload = [{
@@ -30,6 +30,19 @@ test("yang tidak dikenali DILEWATI, tidak ditebak dari field lain", () => {
     assert.deepEqual(flattenItemIds([{ type: "ITEM", data: [{ itemId: 0 }, { itemId: -3 }, { itemId: "abc" }] }]), []);
     assert.deepEqual(flattenItemIds(null), []);
     assert.deepEqual(flattenItemIds({ type: "ITEM" }), []);
+});
+
+test("penanda penyegaran: GAGAL dicoba lagi, PULIH / kiriman baru yang berhasil menutupnya, DELETE keluar dari antrean", () => {
+    const at = (jam: string) => new Date(`2026-12-22T${jam}:00.000Z`);
+    const kirim = (jam: string, id: number) => `${JSON.stringify({ receivedAt: at(jam).toISOString(), payload: [{ type: "SALES_INVOICE", data: [{ salesInvoiceId: id, action: "WRITE" }] }] })}\n`;
+    const log = [1, 2, 3, 4].map((id) => kirim("01:00", id)).join("") + barisPenandaFaktur([1, 2, 3, 4], "GAGAL", at("01:01"))
+        + barisPenandaFaktur([2], "PULIH", at("01:02")) + barisPenandaFaktur([3], "DELETE", at("01:02")) + kirim("01:03", 4);
+    const entri = uraiLogWebhook(log), sejak = at("00:00").getTime();
+    assert.deepEqual(idFakturGagal(entri, sejak), [1]);
+    assert.deepEqual(idFakturDariEntriLog(entri, sejak), [1, 2, 4], "yang sudah tiada tidak diperiksa lagi");
+    assert.deepEqual(idFakturGagal(entri, at("02:00").getTime()), [], "di luar jendela");
+    // Penanda bukan kiriman Accurate: tidak pernah dibaca sebagai faktur yang harus disimpan.
+    assert.deepEqual(flattenSalesInvoiceIds(JSON.parse(barisPenandaFaktur([9], "GAGAL")).payload), []);
 });
 
 test("penambal log melewati faktur yang aksi terakhirnya DELETE, dan jendela waktunya dihormati", () => {

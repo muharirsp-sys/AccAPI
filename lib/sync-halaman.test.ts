@@ -1,9 +1,9 @@
 /* P0.1 (owner 21 Des 2026): satu halaman list.do yang timeout dulu menggagalkan seluruh sapuan ±3.000 halaman (produksi 21 Des 11.46 WITA,
  * halaman 1087). Accurate dipalsukan lewat globalThis.fetch; `tunggu` disuntik supaya jeda coba ulang terukur tanpa menunggu sungguhan.
- * Juga pagar calon hantu (calonHantuSisa). Tanpa DB. */
+ * Juga pagar calon hantu (calonHantuSisa) dan selisih sisa tagihan (selisihSisa). Tanpa DB. */
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { AccuratePaginator, ULANG_HALAMAN_MS, calonHantuSisa } from "./sync.ts";
+import { AccuratePaginator, ULANG_HALAMAN_MS, calonHantuSisa, selisihSisa, sisaBelumLunasAccurate } from "./sync.ts";
 
 const CREDS = { sessionHost: "http://accurate.uji", sessionId: "s", apiKey: "k" };
 const fetchAsli = globalThis.fetch;
@@ -93,4 +93,12 @@ test("calonHantuSisa: selisih cache vs Accurate, pagar daftar terpotong", () => 
     const r = calonHantuSisa(cache, new Set(cache.slice(0, 9_700)));
     assert.equal(r.batas, 200, "2 % dari 10.000");
     assert.equal(r.terlaluBanyak, true, "300 calon > 200: daftar Accurate dicurigai terpotong");
+});
+
+test("sisaBelumLunasAccurate + selisihSisa: beda sisa, dianggap lunas, belum ada; pembulatan <= 0,50 bukan beda", async () => {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ s: true, sp: { page: 1, pageCount: 1, rowCount: 6 },
+        d: [[1, 100], [2, 80.4], [3, 50], [4, 10], [5, 0.5], [6, "70"]].map(([id, primeOwing]) => ({ id, primeOwing })) }), { status: 200 })) as typeof fetch;
+    const { sisa, rowCount } = await sisaBelumLunasAccurate(CREDS, async () => {});
+    assert.deepEqual([[...sisa], rowCount], [[[1, 100], [2, 80.4], [3, 50], [4, 10], [6, 70]], 6], "sisa <= 0,50 = lunas; angka teks tetap angka");
+    assert.deepEqual(selisihSisa(new Map([[1, 100], [2, 80], [3, 90], [6, 70], [9, 5]]), sisa), [3, 4], "9 = urusan calonHantuSisa");
 });

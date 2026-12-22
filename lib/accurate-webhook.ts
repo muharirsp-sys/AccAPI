@@ -1,8 +1,10 @@
 /*
  * Tujuan: Parsing payload webhook Accurate (dipisah dari route supaya bisa diuji tanpa server).
- * Caller: app/api/webhook/accurate/route.ts, tests/webhook-payload-parse.spec.ts.
+ * Caller: app/api/webhook/accurate/route.ts, app/api/cron/webhook-backfill/route.ts, lib/form-kontrol/nota-db.ts (webhookTerakhir),
+ *   tests/webhook-payload-parse.spec.ts.
  */
-
+import fs from "node:fs";
+import path from "node:path";
 import { parseAccurateDateTime } from "./accurate-invoice";
 
 // Bentuk payload dibuktikan live 2026-08-11 (webhook_events.log production): array envelope
@@ -146,6 +148,29 @@ export function idFakturDariEntriLog(entri: Iterable<EntriLogWebhook>, sinceMs: 
         aksi.set(e.id, e.aksi);
     }
     return [...aksi].filter(([, terakhir]) => terakhir !== "DELETE").map(([id]) => id);
+}
+
+/**
+ * Baris log penanda hasil penyegaran faktur (bukan kiriman Accurate; bentuknya sama supaya terbaca uraiLogWebhook). GAGAL ditulis webhook yang
+ * tidak sempat menyimpan; sesudah penambal berhasil: PULIH, atau DELETE bila faktur ternyata sudah tidak ada. Penanda terakhir yang berlaku.
+ */
+export const barisPenandaFaktur = (ids: readonly number[], aksi: "GAGAL" | "PULIH" | "DELETE", pada = new Date()) => `${JSON.stringify({
+    receivedAt: pada.toISOString(), payload: [{ type: "PENANDA_ACCAPI", data: ids.map((id) => ({ salesInvoiceId: id, action: aksi })) }] })}\n`;
+
+/** Faktur yang penyegaran terakhirnya gagal: sisa tagihannya di cache bisa tertinggal walau barisnya lengkap. */
+export function idFakturGagal(entri: Iterable<EntriLogWebhook>, sinceMs: number): number[] {
+    const aksi = new Map<number, string>();
+    for (const e of entri) if (!(e.at < sinceMs)) aksi.set(e.id, e.aksi);
+    return [...aksi].filter(([, terakhir]) => terakhir === "GAGAL").map(([id]) => id);
+}
+
+/** Folder log webhook: hanya /app/data yang persisten (volume docker-compose); di luar kontainer = folder kerja. */
+export const folderLogWebhook = () => (fs.existsSync("/app/data") ? "/app/data" : process.cwd());
+
+/** Jam kiriman webhook terakhir (ms, dari jam ubah berkas log); null = belum ada log. */
+export function webhookTerakhir(): number | null {
+    const file = path.join(/*turbopackIgnore: true*/ folderLogWebhook(), "webhook_events.log");
+    try { return fs.statSync(/*turbopackIgnore: true*/ file).mtimeMs; } catch { return null; }
 }
 
 type CacheLog = { ino: number; offset: number; sisa: Buffer; entri: EntriLogWebhook[] };

@@ -20,7 +20,7 @@
  *   order" (salesman sistem principal). Langkah Order selesai = ao.orderDicatatPada (server); TIDAK ORDER melewati Order dan menjawab item super
  *   di Merchandising seperti semula. Nomor order principal pindah ke halaman order. Kepala menampilkan limit kredit toko.
  * Owner 16 Nov 2026: (1) Merchandising DINONAKTIFKAN dulu (MERCHANDISING_AKTIF, constants.ts): Check-in → Status → [Order] → Check-out; blok
- *   item super kunjungan TIDAK ORDER ikut tidak ditanya. (2) Nota belum lunas toko (./Nota, langsung dari Accurate) tampil di semua langkah;
+ *   item super kunjungan TIDAK ORDER ikut tidak ditanya. (2) Nota belum lunas toko (./Nota, data yang dicocokkan dengan Accurate) tampil di semua langkah;
  *   toko bernota = langkah Status menanyakan hasil tagih (tertagih + nominal / tidak tertagih + alasan; toko tutup otomatis) — terkirim bersama
  *   status, terlihat Incaso di Tagihan Kunjungan. (3) Check-in = selfie kamera depan; server mencocokkan wajah dengan acuan salesman, hasilnya
  *   tampil di sini tetapi tidak pernah menahan kunjungan (beda = ditinjau SPV).
@@ -307,7 +307,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const [galat, setGalat] = useState("");
     const [lihat, setLihat] = useState<number | null>(null);
     // Nota belum lunas + hasil tagih (owner 16 Nov 2026).
-    const [nota, muatNota] = useNota({ salesCode, custCode, principle });
+    const [nota, muatNota, memeriksaNota] = useNota({ salesCode, custCode, principle });
     const [isiTagih, setIsiTagih] = useState<IsiTagih>(() => isiTagihAwal(data.ao));
     const [wajah, setWajah] = useState<HasilWajah | null>(null);
     const kunci = kunciKunjungan({ salesCode, custCode, principle, date });
@@ -367,11 +367,16 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     // Nota yang SUDAH dicatat dibayar pada kunjungan ini tetap bisa dipilih walau kini lunas di Accurate (Incaso sudah menginput): nomornya dari
     // simpanan, sisa 0 — supaya kunjungan tersimpan tidak buntu di langkah Status (server menerima nota tersimpan dengan nominal sama).
     const belumLunas = nota.status === "siap" ? nota.nota?.nota ?? [] : [];
-    const daftarNota: Nota[] = [...belumLunas, ...(ao?.tagihNota ?? []).filter((x) => !belumLunas.some((n) => n.id === Number(x.fakturId)))
+    const tersimpanBayar: Nota[] = (ao?.tagihNota ?? []).filter((x) => !belumLunas.some((n) => n.id === Number(x.fakturId)))
         .map((x) => ({ id: Number(x.fakturId), nomor: x.nomor, tanggal: "", jatuhTempo: null, nilai: Number(x.nominal), tertagih: Number(x.nominal), sisa: 0,
-            umur: 0, lewatTempo: null }))];
+            umur: 0, lewatTempo: null }));
+    // Tercentang di layar ini tetapi lunas pada bacaan terbaru (Incaso baru menginput pelunasannya): tetap tampil dan harus dilepas, supaya
+    // pembayaran tidak hilang diam-diam dan langkah Status tidak buntu.
+    const lunasTercentang: Nota[] = (nota.status === "siap" && isiTagih.status === "tertagih" ? nota.hilang : []).filter((x) => isiTagih.pilih[x.id] !== undefined && !tersimpanBayar.some((n) => n.id === x.id))
+        .map((x) => ({ ...x, tertagih: x.nilai, sisa: 0, lewatTempo: null }));
+    const daftarNota: Nota[] = [...belumLunas, ...tersimpanBayar, ...lunasTercentang];
     // Pengganti sementara tidak mencatat tagihan (server menolak NOTA_BELUM_DIALIHKAN): nota dipegang Sales asal.
-    const tanyaTagih = !noo && !data.pengganti && (notaAda || nota.status === "galat" || Boolean(ao?.tagihStatus));
+    const tanyaTagih = !noo && !data.pengganti && (notaAda || nota.status === "galat" || Boolean(ao?.tagihStatus) || lunasTercentang.length > 0);
     const tutupPilih = orderStatus === "not_order" && reasonCode === TOKO_TUTUP_CODE;
     const wajibTagih = notaAda && !tutupPilih;
     // Yang dikirim bersama status: toko tutup bernota = otomatis; isian lengkap = isian; selain itu tidak diubah (undefined).
@@ -489,6 +494,8 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
             pindah(lihat === null || !MERCHANDISING_AKTIF || (orderStatus === "not_order" && reasonCode === TOKO_TUTUP_CODE) ? null : L.merch);
         } catch (e) {
             if (ditolakBukanRute(e)) return onBukanRute({ kode: e.kode ?? "", pesan: e.message, tahap: "lanjut" });
+            // Sisa di Accurate sudah berubah sejak daftar ini dibaca (owner 22 Des 2026): tampilkan sisa terbaru, isian tetap.
+            if (e instanceof GagalKirim && e.kode === "NOTA_TIDAK_COCOK") muatNota(true);
             setGalat(`Status belum tersimpan. ${e instanceof Error ? e.message : ""}`.trim());
         } finally { setSaving(false); }
     }
@@ -641,6 +648,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
         const kurang = !orderStatus ? "Pilih hasil kunjungan" : cekOutletKurang && "error" in cekOutletKurang ? cekOutletKurang.error
             : tutupPilih && !kondisi ? "Pilih kondisi toko" : orderStatus === "not_order" && !reasonCode ? "Pilih alasan tidak order"
             : !noo && nota.status === "memuat" ? "Tunggu nota belum lunas termuat"
+            : lunasTercentang.length > 0 && !tutupPilih ? "Hapus centang nota yang sudah lunas"
             : wajibTagih || (tanyaTagih && !tutupPilih && isiTagih.status) ? kurangTagih(isiTagih, daftarNota) ?? tanpaIzin : tanpaIzin;
         isi = (
             <div className="grid gap-4">
@@ -717,6 +725,11 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                         menunggu={nota.status === "siap" ? nota.menunggu : {}}
                         salesName={store.salesName} custName={store.custName}
                         ubah={(p) => { setGalat(""); setIsiTagih((x) => ({ ...x, ...p })); }} />)}
+                {lunasTercentang.length > 0 && !tutupPilih && orderStatus && (
+                    <MessageStrip tone="warn" title={`Nota ${lunasTercentang.map((x) => x.nomor).join(", ")} sudah lunas di Accurate.`}>
+                        Hapus centangnya sebelum menyimpan. Bila toko tetap membayar nota itu, hubungi Incaso.
+                    </MessageStrip>
+                )}
                 {galat && <MessageStrip tone="neg" title="Gagal menyimpan.">{galat}</MessageStrip>}
             </div>
         );
@@ -926,7 +939,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                     </MessageStrip>
                 )}
                 {ketPelanggan && <MessageStrip tone="warn" title={`${ketPelanggan.label}.`}>{ketPelanggan.kalimat}</MessageStrip>}
-                {!noo && step < L.selesai && <PanelNota m={nota} onUlang={muatNota} />}
+                {!noo && step < L.selesai && <PanelNota m={nota} onUlang={muatNota} memeriksa={memeriksaNota} />}
                 {isi}
             </div>
             {kaki}

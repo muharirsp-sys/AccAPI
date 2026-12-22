@@ -2,8 +2,9 @@
  * Tujuan: Sync terjadwal data Accurate -> cache SQLite lokal (item, customer, sales_invoice, sales_return).
  * Caller: app/api/cron/sync-accurate/route.ts (dipicu scheduler eksternal, bukan request user).
  * Dependensi: Drizzle, sync_state, program-realization-store untuk jejak benefit faktur aktual.
- * Main Functions: syncModule (kunci per modul, coba ulang per halaman, log galat), upsertSalesInvoiceById, idBelumLunasAccurate +
- *   calonHantuSisa (penambal hantu webhook-backfill ?hantu=sisa). Side Effects: HTTP baca, cache dan verifikasi realisasi.
+ * Main Functions: syncModule (kunci per modul, coba ulang per halaman, log galat), upsertSalesInvoiceById, sisaBelumLunasAccurate +
+ *   calonHantuSisa + selisihSisa + catatSapuanSisa/bacaSapuanSisa (sapuan sisa tagihan, webhook-backfill ?hantu=sisa).
+ * Side Effects: HTTP baca, cache dan verifikasi realisasi.
  * Catatan Audit F3: dulu onConflictDoNothing (data lama tak pernah ter-update) — kini upsert penuh.
  * ponytail: full resync tiap run (throttled 150ms/halaman); delta sync via lastUpdate kalau volume mulai berat.
  */
@@ -650,29 +651,55 @@ export const SYNC_MODULE_NAMES = Object.keys(SYNC_MODULES) as SyncModuleName[];
 export const SISA_MIN = 0.5;
 
 /**
- * Id faktur BELUM LUNAS menurut Accurate (sisa > SISA_MIN): list.do `outstandingFilter=true` urut id, ±400 halaman (±4 menit, sampel
- * baca-saja produksi 21 Des 2026: 23.143 faktur, sama persis dengan cache kecuali 3 hantu). Dipakai penambal hantu
+ * Faktur BELUM LUNAS menurut Accurate, id -> sisa (> SISA_MIN): list.do `outstandingFilter=true` urut id, ±400 halaman (±4 menit, sampel
+ * baca-saja produksi 21 Des 2026: 23.143 faktur, sama persis dengan cache kecuali 3 hantu). Dipakai sapuan sisa tagihan
  * (app/api/cron/webhook-backfill ?hantu=sisa). BUKAN bukti hapus: paging offset bisa melompati baris yang berubah saat sapuan,
  * jadi vonis tetap detail.do per faktur (fakturSudahTiada).
  */
-export async function idBelumLunasAccurate(creds: AccurateCredentials, tunggu: (ms: number) => Promise<void> = delay) {
-    const ids = new Set<number>();
+export async function sisaBelumLunasAccurate(creds: AccurateCredentials, tunggu: (ms: number) => Promise<void> = delay) {
+    const sisa = new Map<number, number>();
     let rowCount = 0;
     for await (const h of AccuratePaginator("/sales-invoice/list.do?outstandingFilter=true&sp.sort=id%7Casc", creds, 1, "id,primeOwing", tunggu)) {
         rowCount = h.totalRows;
-        for (const r of h.data) if (Number(r.primeOwing) > SISA_MIN) ids.add(Number(r.id));
+        for (const r of h.data) if (Number(r.primeOwing) > SISA_MIN) sisa.set(Number(r.id), Number(r.primeOwing));
     }
-    return { ids, rowCount };
+    return { sisa, rowCount };
 }
 
 /**
  * Calon hantu = belum lunas di cache tetapi tidak ada di daftar belum lunas Accurate. Pagar: daftar Accurate yang terpotong/salah database
  * membuat hampir SEMUA faktur jadi calon -> `terlaluBanyak` (lebih dari 50 atau 2 % cache), pemanggil berhenti tanpa memanggil detail.do.
  */
-export function calonHantuSisa(idCache: readonly number[], idAccurate: ReadonlySet<number>) {
+export function calonHantuSisa(idCache: readonly number[], idAccurate: Pick<ReadonlySet<number>, "has">) {
     const calon = idCache.filter((id) => !idAccurate.has(id));
     const batas = Math.max(50, Math.ceil(idCache.length * 0.02));
     return { calon, batas, terlaluBanyak: calon.length > batas };
+}
+
+/**
+ * Faktur belum lunas di Accurate yang sisanya di cache tidak sama (selisih > SISA_MIN), termasuk yang di cache sudah lunas atau belum ada.
+ * `cache` = faktur belum lunas di cache (id -> sisa). Nilai sapuan TIDAK ditulis langsung: webhook bisa lebih baru daripada halaman yang
+ * terbaca beberapa menit sebelumnya, jadi pemanggil menyegarkannya lewat detail.do.
+ */
+export function selisihSisa(cache: ReadonlyMap<number, number>, accurate: ReadonlyMap<number, number>): number[] {
+    return [...accurate].flatMap(([id, sisa]) => (Math.abs(sisa - (cache.get(id) ?? 0)) > SISA_MIN ? [id] : []));
+}
+
+/** Baris sync_state untuk sapuan sisa tagihan (bukan modul syncModule). */
+const MODUL_SAPUAN_SISA = "sisa_tagihan";
+
+/** Catat sapuan sisa yang TUNTAS; yang disimpan = jam MULAI (halaman pertama dibaca saat itu, jadi tidak mengaku lebih baru). */
+export async function catatSapuanSisa(mulai: Date) {
+    const isi = { lastSyncTimestamp: mulai.toISOString(), status: "idle", updatedAt: new Date() };
+    await db.insert(syncState).values({ module: MODUL_SAPUAN_SISA, ...isi }).onConflictDoUpdate({ target: syncState.module, set: isi });
+}
+
+/** Sapuan sisa tuntas terakhir, ISO: `mulai` = data cache sudah dicocokkan per jam ini; `selesai` = sejak jam ini hasilnya utuh di cache. */
+export type SapuanSisa = { mulai: string; selesai: string };
+export async function bacaSapuanSisa(): Promise<SapuanSisa | null> {
+    const [s] = await db.select({ mulai: syncState.lastSyncTimestamp, selesai: syncState.updatedAt }).from(syncState)
+        .where(eq(syncState.module, MODUL_SAPUAN_SISA)).limit(1);
+    return s?.mulai && s.selesai ? { mulai: s.mulai, selesai: s.selesai.toISOString() } : null;
 }
 
 // 2b. Refresh SATU faktur dari webhook "Faktur Penjualan".

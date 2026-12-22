@@ -61,7 +61,7 @@ async function proses(req: Request) {
             persiapan.then(() => tagihanHariIni(salesCode, principle, dateStr)).catch(() => null),
             // P0.2: karyawan Accurate nonaktif/tak tertaut = riwayat beli & order ditolak (lib/order-cabang); rute tetap jalan, layar memberi tahu.
             statusKaryawanSales([salesCode]).then((m) => m.get(salesCode) ?? null).catch(() => null)]);
-        // Nota belum lunas per toko (owner 16 Nov 2026): ringkasan dari cache (satu kueri); kunjungan membaca Accurate langsung. null = tidak tampil.
+        // Nota belum lunas per toko (owner 16 Nov 2026): ringkasan dari cache (satu kueri). null = tidak tampil.
         const nota = await ringkasNotaRute(rute.map((r) => r.custCode), principle, witaToday());
         const route = rute.map((r) => ({ ...r, nota: nota(r.custCode) }));
         const summary = { total: route.length, ordered: 0, notOrder: 0, notVisited: 0, priority: 0 };
@@ -110,11 +110,13 @@ export async function POST(req: Request) {
         const reasonCode = typeof noOrderReasonCode === "string" && noOrderReasonCode.trim() ? noOrderReasonCode.trim() : null;
         const existing = (await getAoForDate(salesCode, principle, date)).find((r) => r.custCode === custCode);
         // Tagih per nota (owner 11 Des 2026): nota yang dibayar harus nota belum lunas toko ini menurut server (Accurate langsung, cadangan cache).
+        let sisaDicek: string | undefined; // jejak audit: accurate = dicek langsung, sinkron = Accurate tidak terbaca saat itu
         if (tagih.tagihan?.status === "tertagih") {
             let milik: Awaited<ReturnType<typeof bacaNotaToko>>;
-            try { milik = await bacaNotaToko(custCode, principle, witaToday()); } catch {
+            try { milik = await bacaNotaToko(custCode, principle, witaToday(), { baca: "accurate" }); } catch {
                 return jawabGalat({ status: 503, kode: "NOTA_TIDAK_TERBACA", error: "Nota toko tidak terbaca dari Accurate maupun data sinkron. Coba lagi sebentar." });
             }
+            sisaDicek = milik?.sumber;
             const tersimpan = existing?.tagihNota ?? [];
             // P0.4 (Q1089): batas = dasar tagih (sisa Accurate − uang kunjungan lain, hari apa pun, yang belum diposting), bukan hanya hari ini.
             const menunggu = milik ? await menungguPostingFaktur(new Map(milik.nota.map((n) => [n.id, n.sisa])), witaToday(), { salesCode, custCode, principle, date }) : new Map<number, number>();
@@ -164,7 +166,7 @@ export async function POST(req: Request) {
                 : kondisiKode ? { kode: kondisiKode, catatan: String(body.kondisiCatatan ?? "").trim().slice(0, 300) || null } : null,
         });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
-        await writeKontrolAudit("ao", hasil.id, "upsert", session.user.id, session.user.name, body);
+        await writeKontrolAudit("ao", hasil.id, "upsert", session.user.id, session.user.name, sisaDicek ? { ...body, sisaDicek } : body);
         return NextResponse.json({ success: true, id: hasil.id });
     } catch {
         return NextResponse.json({ error: "Internal server error" }, { status: 500 });
