@@ -1,12 +1,14 @@
 # Tujuan: Endpoint FastAPI untuk proses, preview ringkas, penyimpanan, dan unduhan laporan harian per target.
-# Caller: Next.js app/api/laporan-harian/*.
+# Caller: Next.js app/api/laporan-harian/* (meneruskan cookie pemakainya).
+# Izin: laporan_harian.* lewat sesi Better Auth. Router ini juga terjangkau internet lewat /fastapi, jadi
+#       gerbang di Next.js saja tidak cukup (audit P0.7, 22 Des 2026).
 # Dependensi: shared runtime config, laporan_harian pipeline, resolver target, writer XLSX,
 #             python-calamine, dan openpyxl sebagai fallback.
 # Main Functions: laporan_harian_process() menulis berkas per keyword (replika Power Query 2.3), snapshot dan
 #                 rekap Pak Fahdhar download-only,
 #                 lalu laporan_harian_preview() dan laporan_harian_file().
 # Side Effects: Membaca upload/workbook runtime, menulis workbook runtime, dan mengirim JSON/file melalui HTTP.
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, HTTPException
 
 from shared import (
     File,
@@ -15,11 +17,28 @@ from shared import (
     LH_RUNTIME_DIR,
     ORJSONResponse,
     Optional,
+    Request,
     UploadFile,
+    get_current_user,
     os,
+    user_has_permission,
 )
 
 router = APIRouter()
+
+
+def wajib_izin(*aksi: str):
+    """Dependency: tolak tanpa sesi (401) atau tanpa salah satu izin laporan_harian (403).
+
+    Fungsi biasa (bukan async) supaya verifikasi sesi ke Next.js berjalan di threadpool, tidak menahan event loop.
+    """
+    def periksa(request: Request) -> None:
+        user = get_current_user(request)
+        if not user:
+            raise HTTPException(401, "Silakan login")
+        if not any(user_has_permission(user, "laporan_harian", satu) for satu in aksi):
+            raise HTTPException(403, "Akses Laporan Harian tidak diizinkan")
+    return periksa
 
 
 def _laporan_harian_path(run: str, name: str) -> str:
@@ -33,7 +52,7 @@ def _laporan_harian_path(run: str, name: str) -> str:
     return os.path.join(LH_RUNTIME_DIR, safe_run, name)
 
 
-@router.post("/laporan-harian/process")
+@router.post("/laporan-harian/process", dependencies=[Depends(wajib_izin("upload"))])
 async def laporan_harian_process(
     penjualan: Optional[UploadFile] = File(None),
     retur: Optional[UploadFile] = File(None),
@@ -163,7 +182,7 @@ async def laporan_harian_process(
 
 
 
-@router.get("/laporan-harian/preview")
+@router.get("/laporan-harian/preview", dependencies=[Depends(wajib_izin("view"))])
 def laporan_harian_preview(run: str, name: str):
     """Baca maksimal 26 baris sheet pertama untuk review tanpa mengirim XLSX penuh ke Next.js."""
     from itertools import islice
@@ -208,7 +227,8 @@ def laporan_harian_preview(run: str, name: str):
             workbook.close()
 
 
-@router.get("/laporan-harian/file")
+# view = unduhan/preview di layar; send = lampiran email (route send).
+@router.get("/laporan-harian/file", dependencies=[Depends(wajib_izin("view", "send"))])
 async def laporan_harian_file(run: str, name: str):
     """Stream 1 file laporan per-SPV (run-scoped). Guard path traversal."""
     try:

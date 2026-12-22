@@ -1900,6 +1900,8 @@ UI: modul /laporan-harian
   -> POST /api/laporan-harian/upload  (multipart: penjualan wajib, retur dan stock opsional)
      -> requirePermission("laporan_harian.upload")
      -> teruskan ke python_backend FastAPI: POST /laporan-harian/process
+        (cookie pemakai ikut diteruskan: ketiga endpoint FastAPI /laporan-harian/* memeriksa sesi + izin sendiri,
+        process = upload, preview = view, file = view/send; router terjangkau internet lewat /fastapi)
         -> laporan_harian_pq.py = replika SETIA Power Query "2. To Format Laporan" + "2.3 To SPV dan SM New"
            (dibuktikan 26 Okt 2026: FIX tersimpan + 3. Stock -> 22 berkas = arsip LaporanAuto 24 Okt, 0 selisih):
            - urutan baris meniru mesin Power Query: Table.NestedJoin (baca kiri/kanan bergantian, baris tertampung

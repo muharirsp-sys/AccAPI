@@ -52,12 +52,18 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ runId: str
     if (!run) return NextResponse.json({ error: "Run tidak ditemukan" }, { status: 404 });
 
     const fileCache = new Map<string, Buffer | null>();
+    const sebabGagal = new Map<string, string>();
     async function fetchFile(fileName: string): Promise<Buffer | null> {
         if (fileCache.has(fileName)) return fileCache.get(fileName)!;
         try {
             const url = `${fastapiBase()}/laporan-harian/file?run=${encodeURIComponent(runId)}&name=${encodeURIComponent(fileName)}`;
-            const resp = await fetch(url);
-            if (!resp.ok) { fileCache.set(fileName, null); return null; }
+            const resp = await fetch(url, { headers: { cookie: req.headers.get("cookie") ?? "" } });
+            if (!resp.ok) {
+                // 404 = berkasnya memang tidak ada; selain itu (mis. 401 sesi berakhir di tengah kiriman) boleh diulang.
+                if (resp.status !== 404) sebabGagal.set(fileName, `backend laporan menolak (HTTP ${resp.status}); masuk ulang lalu kirim lagi`);
+                fileCache.set(fileName, null);
+                return null;
+            }
             const buf = Buffer.from(await resp.arrayBuffer());
             fileCache.set(fileName, buf);
             return buf;
@@ -159,7 +165,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ runId: str
         const file = await fetchFile(fileName);
         let ok = false, err: string | null = null;
         if (!file) {
-            err = "file laporan tidak ditemukan di backend";
+            err = sebabGagal.get(fileName) ?? "file laporan tidak ditemukan di backend";
         } else {
             ok = await sendEmail({
                 to: grp.emails,
