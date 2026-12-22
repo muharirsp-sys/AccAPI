@@ -5,17 +5,23 @@
  *   sekali 19.30 WITA (faktur yang disunting mengganti salesman TANPA mengubah lastUpdate pelunasan).
  * Dependensi: lib/kasir/baca-pelunasan, lib/kasir/pembaca (tanggalCron), lib/api-security (requireCronSecret).
  * Main Functions: GET ?tanggal=YYYY-MM-DD (satu tanggal), ?penuh=1 (baca ulang semua detail), ?check=1 (laporan status tanpa Accurate).
- *   Bawaan juga membaca tanggal ≤ 7 hari yang masih bertanda baca penuh tertunda (mis. Sabtu/Minggu yang ditandai Senin) — klaimnya otomatis
- *   penuh; penanda > 7 hari kedaluwarsa (tidak dijalankan otomatis: `?tanggal=…&penuh=1`).
+ *   Bawaan juga membaca tanggal ≤ 16 hari yang masih bertanda baca penuh tertunda (mis. Sabtu/Minggu yang ditandai Senin) — klaimnya otomatis
+ *   penuh; penanda lebih lama kedaluwarsa (tidak dijalankan otomatis: `?tanggal=…&penuh=1`) — DAN tanggal ≤ 16 hari yang belum `lengkap` (P0.4;
+ *   paling cepat tiap 1 jam per tanggal, tidak pernah penuh). `penuh=1` (malam) sesudah itu membaca ulang DAFTAR 14 hari terakhir + maks. 14
+ *   tanggal lebih lama yang kasusnya masih terbuka (bukan penuh): pelunasan yang diinput mundur, diubah, atau dihapus di Accurate ikut terbaca.
+ *   Sesudah satu tanggal terbaca lengkap: kasus selisih tanggal itu diperbarui (lib/kasir/hari perbaruiKasus).
  *   200 bila SEMUA tanggal lengkap; 202 bila sisanya hanya `sedang_dibaca` (tombol/cron lain memegang lease — bukan galat); sesi sinkron
  *   mati -> 503; selain itu 502 dengan rincian. `penuh=1` yang bertemu lease pemegang lain MENUNGGU (tiap 5 dtk) sampai lease selesai /
  *   kedaluwarsa, baru menyerah `PENUH_TERTUNDA` (502) — baca penuh 19.30 tidak hilang karena bertabrakan dengan cron tiap 15 menit.
- * Side Effects: GET Accurate sales-receipt list.do/detail.do (baca-saja) + tulis cache kasir_pelunasan, kasir_pelunasan_faktur, kasir_pelunasan_baca. ?check=1 = SELECT saja.
+ * Side Effects: GET Accurate sales-receipt list.do/detail.do (baca-saja) + tulis cache kasir_pelunasan, kasir_pelunasan_faktur, kasir_pelunasan_baca +
+ *   INSERT kasir_kasus, kasir_kasus_event. ?check=1 = SELECT saja.
  */
 import { NextResponse } from "next/server";
 import { requireCronSecret } from "@/lib/api-security";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { bacaPelunasanHari, bawaan, LEASE_DETIK, publikkan, statusBaca, type HasilBaca } from "@/lib/kasir/baca-pelunasan";
+import { bawaanHari, perbaruiKasus } from "@/lib/kasir/hari";
+import { tanggalKasusTerbuka } from "@/lib/kasir/kasus-db";
 import { PESAN_SESI_SINKRON, tanggalCron, tanggalSah } from "@/lib/kasir/pembaca";
 
 export const runtime = "nodejs";
@@ -28,8 +34,13 @@ const JEDA_TUNGGU_MS = 5_000;
 const TUNGGU_PENUH_MS = (LEASE_DETIK + 30) * 1000;
 /** Tidak memulai putaran baru sesudah ini (curl --max-time 900; satu putaran ≤ ±70 dtk). */
 const BATAS_ROUTE_MS = 780_000;
-/** Penanda baca penuh tertunda yang ikut dibaca cron bawaan. */
-const TERTUNDA_HARI = 7;
+/** Baca ulang malam (`penuh=1`): daftar sekian hari terakhir. ponytail: suntingan salesman faktur lama tanpa lastUpdate tidak terbaca (butuh penuh). */
+const MALAM_HARI = 14;
+/** Tanggal belum lengkap / penuh tertunda yang ikut cron bawaan: dua hari lebih panjang dari jendela malam, supaya tanggal yang gagal pada
+ * baca ulang malam TERAKHIRNYA (lengkap -> gagal) masih diulang hari kerja berikutnya (Sabtu malam -> Senin). */
+const TERTUNDA_HARI = MALAM_HARI + 2;
+/** Jeda antartanggal baca ulang malam (batas laju Accurate dipakai bersama sync lain). */
+const JEDA_MALAM_MS = 1_000;
 
 export async function GET(req: Request) {
     const gate = requireCronSecret(req);
@@ -40,25 +51,34 @@ export async function GET(req: Request) {
     if (satu !== null && (!tanggalSah(satu) || satu > hariIni)) {
         return NextResponse.json({ ok: false, error: `tanggal wajib YYYY-MM-DD dan tidak melewati hari ini (${hariIni} WITA)` }, { status: 400 });
     }
-    const penuh = sp.get("penuh") === "1";
+    const mintaPenuh = sp.get("penuh") === "1";
     try {
         const databaseId = (await bawaan.sesi().catch(() => ({ userId: "", databaseId: "" }))).databaseId.trim();
-        const sejak = new Date(Date.parse(`${hariIni}T00:00:00Z`) - TERTUNDA_HARI * 86_400_000).toISOString().slice(0, 10);
+        const mundur = (n: number) => new Date(Date.parse(`${hariIni}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+        const sejak = mundur(TERTUNDA_HARI);
         const tertunda = !satu && databaseId ? await bawaan.toko().tanggalTertunda(databaseId, sejak) : [];
-        const daftar = satu ? [satu] : [...new Set([...tanggalCron(hariIni), ...tertunda])];
+        const pokok = satu ? [satu] : tanggalCron(hariIni);
+        const utama = [...new Set([...pokok, ...tertunda])];
+        const lama = mintaPenuh && !satu && databaseId ? await tanggalKasusTerbuka(databaseId, mundur(MALAM_HARI), MALAM_HARI)
+            .catch((e) => { console.error("[KASIR KASUS] tanggal terbuka", e); return [] as string[]; }) : [];
+        const malam = mintaPenuh && !satu ? [...Array.from({ length: MALAM_HARI }, (_, i) => mundur(i + 1)), ...lama].filter((t) => !utama.includes(t)) : [];
+        const daftar = [...utama, ...malam];
         if (sp.get("check") === "1") {
-            return NextResponse.json({ ok: true, checkOnly: true, penuh, tanggal: daftar, sesiSinkron: Boolean(databaseId),
+            return NextResponse.json({ ok: true, checkOnly: true, penuh: mintaPenuh, tanggal: daftar, sesiSinkron: Boolean(databaseId),
                 status: databaseId ? await Promise.all(daftar.map(async (t) => publikkan(await statusBaca(databaseId, t)))) : [] });
         }
         const batasRoute = bawaan.sekarang() + BATAS_ROUTE_MS;
         const hasil: Record<string, unknown>[] = [];
         for (const tanggal of daftar) {
+            // Penuh hanya tanggal pokok. Tanggal gagal/sebagian dilanjutkan biasa (yang bertanda penuh tertunda tetap diklaim penuh oleh pembaca).
+            const penuh = mintaPenuh && pokok.includes(tanggal);
             if (bawaan.sekarang() >= batasRoute) {
                 // Baca penuh yang tak sempat = tertunda (klaim berikutnya membaca penuh; tanggal ≤ 7 hari ikut cron berikut).
                 if (penuh && databaseId) await bawaan.toko().tandaiPenuhTertunda(databaseId, tanggal);
                 hasil.push({ tanggal, status: "tidak_sempat", kode: "BATAS_ROUTE", pesan: "Batas waktu cron habis sebelum tanggal ini dibaca." });
                 continue;
             }
+            if (malam.includes(tanggal)) await bawaan.tidur(JEDA_MALAM_MS);
             let h: HasilBaca = await bacaPelunasanHari({ tanggal, pemicu: "cron", penuh });
             if (penuh) {
                 const batasTunggu = Math.min(bawaan.sekarang() + TUNGGU_PENUH_MS, batasRoute);
@@ -75,11 +95,15 @@ export async function GET(req: Request) {
                 return NextResponse.json({ ok: false, kode: "SESI_SINKRON", error: PESAN_SESI_SINKRON, detail: h.pesan, hasil }, { status: 503 });
             }
             const s = h.status;
+            // Kasus selisih mengikuti angka terbaru; galatnya tidak menggagalkan pembacaan (dicatat di hasil, dicoba lagi run berikut).
+            const kasus = h.jenis === "selesai" && s.status === "lengkap" ? await perbaruiKasus(tanggal, s.databaseId, bawaanHari)
+                .catch((e) => { console.error("[KASIR KASUS]", tanggal, e); return "gagal" as const; }) : null;
             const sibuk = h.jenis === "sedang_dibaca" || h.jenis === "lease_hilang";
             // PENUH_TERTUNDA dicatat di baris status (terlihat UI) dan klaim berikutnya (cron 15 menit / tombol) menjalankan baca penuh.
             if (penuh && sibuk) await bawaan.toko().tandaiPenuhTertunda(s.databaseId, tanggal);
             hasil.push({ tanggal, jenis: h.jenis, status: sibuk ? "sedang_dibaca" : s.status, sebab: s.sebab, pesan: s.pesan, jumlahDaftar: s.jumlahDaftar,
                 sisaDetail: s.sisaDetail, ditolak: s.ditolak.length,
+                ...(kasus ? { kasus } : {}),
                 ...(sibuk ? penuh ? { kode: "PENUH_TERTUNDA", keterangan: "Baca penuh menunggu pembaca lain sampai batas waktu. Sudah dicatat; klaim berikutnya membaca penuh." }
                     : { keterangan: "Dibaca pembaca lain (tombol/cron lain). Tanggal ini dilewati, bukan galat." } : {}) });
         }

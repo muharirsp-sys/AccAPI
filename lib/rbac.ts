@@ -391,6 +391,11 @@ export const SESI_ACCURATE_KEYS = ["api_wrapper.view", "order.edit", "pelunasan.
  * kelak perlu dipisah, tambah kunci baru di registry + preset grup.
  */
 export const IZIN_TAGIHAN_KUNJUNGAN = ["pelunasan.kirim", "kasir.view", "form_kontrol.manage"] as const;
+/**
+ * Kasus selisih Kasir (P0.4 tahap 3C, owner 22 Des 2026): Kasir/OM/Admin (kasir.view), Admin Incaso (pelunasan.kirim), Finance (finance.view).
+ * Menindak = penanggung jawab kasus itu saja (lib/kasir/kasus-db bolehTindak). Juga membuka bukti transfer kasus.
+ */
+export const IZIN_KASUS_KASIR = ["kasir.view", "pelunasan.kirim", "finance.view"] as const;
 /** Mengubah Form Tagihan (owner 11 Des 2026: buang/tambah nota, nota kembali): Admin Incaso + Manager/Admin Sales; Kasir hanya melihat. */
 export const IZIN_UBAH_FORM_TAGIHAN = ["pelunasan.kirim", "form_kontrol.manage"] as const;
 
@@ -407,6 +412,7 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/pelunasan", module: "pelunasan", action: "kirim" },
     // Kasir ↔ Incaso (K1a BL-59; halaman = K2). Tanpa entri ini /kasir jatuh ke "/" = dashboard.view.
     { prefix: "/kasir", module: "kasir", action: "view" },
+    { prefix: "/kasus-kasir", module: "kasir", action: "view", anyOf: IZIN_KASUS_KASIR },
     // Tagihan kunjungan (owner 16 Nov 2026): kunjungan tidak tertagih / tidak order untuk Incaso.
     { prefix: "/tagihan-kunjungan", module: "kasir", action: "view", anyOf: IZIN_TAGIHAN_KUNJUNGAN },
     { prefix: "/principal-mapping", module: "principles", action: "view" },

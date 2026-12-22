@@ -54,7 +54,10 @@ async function denganSkema(fn: (pool: Pool) => Promise<void>, siap = true) {
             await pool.query(await berkas("../../docs/handover/DDL_K1A.sql"));
             await migrasi(pool, await entri("kasir_pelunasan_baca (status baca K1b)"));
             await migrasi(pool, await entri("kasir_setoran giro (K2a)"));
+            await migrasi(pool, await entri("kasir tiga sumber"));
             await pool.query(`
+                CREATE TABLE ao_control_daily (id text PRIMARY KEY, sales_code text NOT NULL, date text NOT NULL, tagih_status text, tagih_cara text,
+                    tagih_nominal numeric(18,2), tagih_nota jsonb, tagih_pembayaran jsonb);
                 CREATE TABLE accurate_employee (id bigint PRIMARY KEY, number text NOT NULL DEFAULT '', name text NOT NULL DEFAULT '', branch_id bigint,
                     salesman boolean NOT NULL DEFAULT false, suspended boolean NOT NULL DEFAULT false, raw_data jsonb, synced_at timestamptz NOT NULL DEFAULT now());
                 CREATE TABLE sales_code_merge (id text PRIMARY KEY, period_month integer NOT NULL, period_year integer NOT NULL, prefix text NOT NULL,
@@ -118,8 +121,8 @@ async function baca(pool: Pool, status: "lengkap" | "berjalan" | "sebagian" | "g
     [DB, tanggal, status, isi.sebab, isi.token, isi.jumlah, isi.sisa, isi.selesai, lengkapPada]);
 }
 const setoranIsian = (o: Partial<IsianSetoran> & { orang: string }): IsianSetoran & { buktiBaru: string | null } => ({
-    tanggal: D, tunai: 0, transfer: 0, giro: 0, noFormKasir: "FK-1", giroNomor: null, giroJatuhTempo: null, buktiLama: false, catatan: null,
-    dasar: [], buktiBaru: null, ...o });
+    tanggal: D, kiriman: randomUUID(), tunai: 0, transfer: 0, giro: 0, noFormKasir: "FK-1", giroNomor: null, giroJatuhTempo: null, buktiLama: false, catatan: null,
+    bank: o.transfer ? "Maybank" : null, ganti: null, dasar: [], buktiBaru: null, ...o });
 const revisi = async (pool: Pool) => (await pool.query(`SELECT salesman_kode AS kode, revisi, tunai, transfer, giro, no_form_kasir, catatan
     FROM kasir_setoran ORDER BY salesman_kode, revisi`)).rows;
 const event = async (pool: Pool) => (await pool.query("SELECT jenis, oleh, snapshot FROM kasir_hari_event ORDER BY id")).rows;
@@ -234,15 +237,20 @@ test("PG K2a setoran multi-kode: semua revisi SATU transaksi; satu baris gagal =
         await gabung(pool, "S-A", "S-B");
         const h = await muatHari(D, { orang: null }, deps);
         assert.deepEqual(h.orang.map((o) => [o.orang, o.setoran?.total, o.dasar]), [["S-B", "150000.00", [{ kode: "S-A", revisi: 1 }, { kode: "S-B", revisi: 1 }]]]);
-        // Koreksi orang S-B (dikirim lewat kode lama S-A -> dilipat): S-B revisi 2 = 200.000, rantai S-A revisi 2 = 0.
+        // Setoran KETIGA orang S-B (dikirim lewat kode lama S-A -> dilipat): S-B revisi 2 = 100+50+200 ribu (tiga kejadian), rantai S-A revisi 2 = 0.
         const r = await catatSetoran(setoranIsian({ orang: "S-A", tunai: 20_000_000, dasar: h.orang[0].dasar }), KASIR, deps);
         assert.equal(r.orang, "S-B");
         const rows = await revisi(pool);
-        assert.deepEqual(rows.map((x) => [x.kode, x.revisi, x.tunai]), [["S-A", 1, "100000.00"], ["S-A", 2, "0.00"], ["S-B", 1, "50000.00"], ["S-B", 2, "200000.00"]]);
+        assert.deepEqual(rows.map((x) => [x.kode, x.revisi, x.tunai]), [["S-A", 1, "100000.00"], ["S-A", 2, "0.00"], ["S-B", 1, "50000.00"], ["S-B", 2, "350000.00"]]);
         assert.equal(rows.find((x) => x.kode === "S-A" && x.revisi === 2)!.no_form_kasir, null, "baris nol tanpa Form Kasir");
         assert.match(rows.find((x) => x.kode === "S-A" && x.revisi === 2)!.catatan, /Dinolkan/);
         // Rantai S-A sudah 0: koreksi berikut hanya menulis S-B (rantai nol tidak ditulis ulang).
-        await catatSetoran(setoranIsian({ orang: "S-B", tunai: 0, noFormKasir: null, dasar: [{ kode: "S-A", revisi: 2 }, { kode: "S-B", revisi: 2 }] }), KASIR, deps);
+        const nol = { orang: "S-B", tunai: 0, noFormKasir: null, dasar: [{ kode: "S-A", revisi: 2 }, { kode: "S-B", revisi: 2 }] };
+        await assert.rejects(catatSetoran(setoranIsian(nol), KASIR, deps), galat("INPUT_SALAH"), "setoran baru 0 di atas setoran lama = salah pakai");
+        const kejadian = (await muatHari(D, { orang: null }, deps)).orang[0].kejadian;
+        assert.deepEqual(kejadian.map((k) => k.tunai).sort(), ["100000.00", "200000.00", "50000.00"]);
+        await catatSetoran(setoranIsian({ ...nol, ganti: kejadian.find((k) => k.tunai === "50000.00")!.id }), KASIR, deps); // koreksi 0 = dibatalkan
+        assert.equal((await muatHari(D, { orang: null }, deps)).orang[0].setoran?.total, "300000.00");
         assert.deepEqual((await revisi(pool)).map((x) => [x.kode, x.revisi]), [["S-A", 1], ["S-A", 2], ["S-B", 1], ["S-B", 2], ["S-B", 3]]);
     });
     await denganSkema(async (pool) => {
@@ -262,14 +270,14 @@ test("PG K2a setoran multi-kode: semua revisi SATU transaksi; satu baris gagal =
 
         // Klik ganda: dua POST ber-dasar sama serentak -> satu 200, satu 409 SETORAN_BERUBAH, satu revisi.
         const isian = setoranIsian({ orang: "S-B", tunai: 30_000_000, dasar: [{ kode: "S-A", revisi: 1 }, { kode: "S-B", revisi: 1 }] });
-        const hasil = await Promise.allSettled([catatSetoran(isian, KASIR, deps), catatSetoran(isian, KASIR, deps)]);
+        const hasil = await Promise.allSettled([catatSetoran(isian, KASIR, deps), catatSetoran({ ...isian, kiriman: randomUUID() }, KASIR, deps)]);
         assert.deepEqual(hasil.map((h) => h.status).sort(), ["fulfilled", "rejected"]);
         const ditolak = hasil.find((h) => h.status === "rejected") as PromiseRejectedResult;
         assert.ok(galat("SETORAN_BERUBAH")(ditolak.reason));
         assert.deepEqual((ditolak.reason as GalatKasir).tambahan.keadaan, { orang: "S-B", dasar: [{ kode: "S-A", revisi: 2 }, { kode: "S-B", revisi: 2 }],
             setoranPerKode: [{ kode: "S-A", revisi: 2, tunai: "0.00", transfer: "0.00", giro: "0.00", total: "0.00" },
-                { kode: "S-B", revisi: 2, tunai: "300000.00", transfer: "0.00", giro: "0.00", total: "300000.00" }],
-            setoran: { tunai: "300000.00", transfer: "0.00", giro: "0.00", total: "300000.00" } }, "409 membawa keadaan terbaru");
+                { kode: "S-B", revisi: 2, tunai: "450000.00", transfer: "0.00", giro: "0.00", total: "450000.00" }],
+            setoran: { tunai: "450000.00", transfer: "0.00", giro: "0.00", total: "450000.00" } }, "409 membawa keadaan terbaru");
         assert.deepEqual((await revisi(pool)).map((x) => [x.kode, x.revisi]), [["S-A", 1], ["S-A", 2], ["S-B", 1], ["S-B", 2]]);
         // Kode tak dikenal / Tanpa salesman ditolak; giro & bukti tersimpan di baris utama.
         await assert.rejects(catatSetoran(setoranIsian({ orang: "S-Z", tunai: 100 }), KASIR, deps), galat("INPUT_SALAH"));
@@ -277,11 +285,14 @@ test("PG K2a setoran multi-kode: semua revisi SATU transaksi; satu baris gagal =
             buktiBaru: "00000000-0000-4000-8000-000000000000.png", dasar: [{ kode: "S-A", revisi: 2 }, { kode: "S-B", revisi: 2 }] }), KASIR, deps);
         const akhir = (await pool.query(`SELECT giro_nomor, giro_jatuh_tempo::text AS jt, bukti_transfer FROM kasir_setoran WHERE salesman_kode = 'S-B' AND revisi = 3`)).rows[0];
         assert.deepEqual(akhir, { giro_nomor: "BG-9", jt: "2026-11-01", bukti_transfer: "00000000-0000-4000-8000-000000000000.png" });
-        // buktiLama: transfer sama -> berkas revisi sebelumnya dipakai; transfer beda -> 400.
-        await catatSetoran(setoranIsian({ orang: "S-B", tunai: 1, transfer: 100, buktiLama: true, dasar: [{ kode: "S-A", revisi: 2 }, { kode: "S-B", revisi: 3 }] }), KASIR, deps);
+        // buktiLama: koreksi kejadian bertransfer sama -> berkasnya dipakai lagi; transfer beda / kejadian tak ada -> 400.
+        const ganti = (await muatHari(D, { orang: null }, deps)).orang.find((o) => o.orang === "S-B")!.kejadian.find((k) => k.transfer === "1.00")!.id;
+        await assert.rejects(catatSetoran(setoranIsian({ orang: "S-B", tunai: 1, ganti: "tidak-ada", dasar: [{ kode: "S-A", revisi: 2 }, { kode: "S-B", revisi: 3 }] }), KASIR, deps),
+            galat("INPUT_SALAH"));
+        await catatSetoran(setoranIsian({ orang: "S-B", ganti, tunai: 1, transfer: 100, buktiLama: true, dasar: [{ kode: "S-A", revisi: 2 }, { kode: "S-B", revisi: 3 }] }), KASIR, deps);
         assert.equal((await pool.query(`SELECT bukti_transfer FROM kasir_setoran WHERE salesman_kode = 'S-B' AND revisi = 4`)).rows[0].bukti_transfer,
             "00000000-0000-4000-8000-000000000000.png");
-        await assert.rejects(catatSetoran(setoranIsian({ orang: "S-B", transfer: 999, buktiLama: true, dasar: [{ kode: "S-A", revisi: 2 }, { kode: "S-B", revisi: 4 }] }), KASIR, deps),
+        await assert.rejects(catatSetoran(setoranIsian({ orang: "S-B", ganti, transfer: 999, buktiLama: true, dasar: [{ kode: "S-A", revisi: 2 }, { kode: "S-B", revisi: 4 }] }), KASIR, deps),
             galat("INPUT_SALAH"));
     });
 });
@@ -379,7 +390,7 @@ test("PG K2a Tutup: berjalan / sebagian / gagal / lengkap 16 mnt -> 409 BACA_BEL
         await assert.rejects(tutupHari({ tanggal: D, sidik: "0000000000000000" }, KASIR, deps), galat("ANGKA_BERUBAH"));
         // Tanpa database sinkron -> 503 SESI_SINKRON; baris klop -> tidak perlu dijelaskan.
         await assert.rejects(tutupHari({ tanggal: D, sidik: h.sidik! }, KASIR, depsUji(pool, jam, undefined, "")), galat("SESI_SINKRON"));
-        await assert.rejects(jelaskan({ tanggal: D, jenis: "selisih", orang: "S-A", pelunasan: 10_000_000, setoran: 10_000_000, penjelasan: "Tidak ada selisih apa pun",
+        await assert.rejects(jelaskan({ tanggal: D, jenis: "selisih", orang: "S-A", pelunasan: 10_000_000, setoran: 10_000_000, laporan: null, penjelasan: "Tidak ada selisih apa pun",
             tindakLanjut: "lapor_om" }, KASIR, deps), galat("TIDAK_PERLU_DIJELASKAN"));
         const r = await tutupHari({ tanggal: D, sidik: h.sidik! }, KASIR, deps);
         assert.ok("event" in r);
@@ -408,9 +419,9 @@ test("PG K2a Tutup terhalang -> 409 TERHALANG + alasan; jelaskan (tanpa syarat l
 
         // Jelaskan saat status `berjalan` (cron sedang membaca) tetap boleh: angka dihitung dari cache sekarang.
         await baca(pool, "berjalan", null);
-        const sa = { tanggal: D, jenis: "selisih" as const, orang: "S-A", pelunasan: 12_000_000, setoran: 9_000_000, penjelasan: "Setor susulan besok pagi", tindakLanjut: "setor_susulan" as const };
+        const sa = { tanggal: D, jenis: "selisih" as const, orang: "S-A", pelunasan: 12_000_000, setoran: 9_000_000, laporan: null, penjelasan: "Setor susulan besok pagi", tindakLanjut: "setor_susulan" as const };
         await assert.rejects(jelaskan({ ...sa, setoran: 9_500_000 }, KASIR, deps), (e: unknown) => galat("ANGKA_BERUBAH")(e)
-            && JSON.stringify((e as GalatKasir).tambahan.keadaan) === JSON.stringify({ angka: { pelunasan: "120000.00", setoran: "90000.00" }, status: "selisih" }));
+            && JSON.stringify((e as GalatKasir).tambahan.keadaan) === JSON.stringify({ angka: { pelunasan: "120000.00", setoran: "90000.00", laporan: null }, status: "selisih" }));
         const j1 = await jelaskan(sa, KASIR, deps);
         assert.ok("id" in j1);
         assert.deepEqual(await jelaskan(sa, KASIR, deps), { sudahAda: true }, "klik ganda = tanpa baris kedua");
@@ -450,7 +461,7 @@ test("PG K2a kunci 20.00 dicatat malas: GET serentak -> SATU kunci; POST yang me
         assert.deepEqual(k.snapshot.terhalang, ["S-A belum setor dan belum dijelaskan: pelunasan Rp 100.000."], "snapshot kunci mencatat yang belum dijelaskan");
         assert.equal(await catatKunciOtomatis(D, deps), false, "sudah dicatat");
         // Terkunci 20.00 (belum ditutup): jelaskan ditolak.
-        await assert.rejects(jelaskan({ tanggal: D, jenis: "selisih", orang: "S-A", pelunasan: 10_000_000, setoran: 0, penjelasan: "SALES A setor besok pagi",
+        await assert.rejects(jelaskan({ tanggal: D, jenis: "selisih", orang: "S-A", pelunasan: 10_000_000, setoran: 0, laporan: null, penjelasan: "SALES A setor besok pagi",
             tindakLanjut: "setor_susulan" }, KASIR, deps), galat("HARI_TERKUNCI"));
 
         // Hari lain: POST pertama sesudah 20.00 menyimpan kunci lalu 409.
@@ -497,14 +508,15 @@ test("PG K2a sidik memuat metode + revisi: Tunai 100.000 -> Transfer 100.000 (te
         const jam = jamUji();
         const deps = depsUji(pool, jam);
         const h = await hariKlop(pool, jam);
-        await catatSetoran(setoranIsian({ orang: "S-A", transfer: 10_000_000, buktiBaru: "00000000-0000-4000-8000-000000000001.jpg", dasar: h.orang[0].dasar }),
+        const ganti = h.orang[0].kejadian[0].id;
+        await catatSetoran(setoranIsian({ orang: "S-A", ganti, transfer: 10_000_000, buktiBaru: "00000000-0000-4000-8000-000000000001.jpg", dasar: h.orang[0].dasar }),
             "u-kasir-2", deps);
         const h2 = await muatHari(D, { orang: null }, deps);
-        assert.deepEqual([h2.orang[0].status, h2.total.setoran], ["klop", "100000.00"], "total & status sama");
+        assert.deepEqual([h2.orang[0].status, h2.total.setoran], ["metode_beda", "100000.00"], "total sama; P0.4: Tunai di Accurate, Transfer di Kasir = metode berbeda (tidak menghalangi Tutup)");
         assert.notEqual(h2.sidik, h.sidik);
         await assert.rejects(tutupHari({ tanggal: D, sidik: h.sidik! }, KASIR, deps), galat("ANGKA_BERUBAH"));
         // Revisi baru bernilai SAMA juga mengubah sidik (dasar setoran berubah).
-        await catatSetoran(setoranIsian({ orang: "S-A", transfer: 10_000_000, buktiLama: true, dasar: h2.orang[0].dasar }), "u-kasir-2", deps);
+        await catatSetoran(setoranIsian({ orang: "S-A", ganti, transfer: 10_000_000, buktiLama: true, dasar: h2.orang[0].dasar }), "u-kasir-2", deps);
         const h3 = await muatHari(D, { orang: null }, deps);
         assert.notEqual(h3.sidik, h2.sidik);
         assert.ok("event" in (await tutupHari({ tanggal: D, sidik: h3.sidik! }, KASIR, deps)));

@@ -1545,6 +1545,11 @@ kasir_pelunasan_baca (database_id + tanggal; status berjalan|lengkap|sebagian|ga
     Setoran… (JSON | multipart data+bukti) / Jelaskan… / Buka kembali… -> POST route K2a; jawaban PASTI vs TIDAK PASTI menurut §8.2 (bersama.nilaiJawab)
     Tutup hari… -> [!segarUntukTutup] POST /api/kasir/segarkan berulang (jeda 6 dtk, maks 20, Batal) -> GET -> dialog hanya bila penghalang kosong -> POST tutup {sidik}
     tidak pasti -> muat ulang + banding revisi/penjelasan/event, tanpa ulang otomatis; lewat kunciBerikutnya -> muat ulang sendiri
+  P0.4 tahap 3 (owner 22 Des; kontrak KASIR-KONTRAK §10; 0053_kasir_tiga_sumber.sql SEBELUM image):
+    muatDalam + ao_control_daily tertagih (laporan Sales) -> denganPenagih (uang ikut Sales yang melapor) -> rekonsiliasiHari tiga sumber
+    setoran per kejadian: kasir_setoran.rincian (lib/kasir/kejadian.ts); `ganti` = koreksi satu kejadian, tanpa `ganti` = menambah
+    kasus: tutupHari / cron kasir-pelunasan (perbaruiKasus) -> lib/kasir/kasus.ts rencanaKasus -> kasir_kasus + kasir_kasus_event (append-only)
+    GET|POST /api/kasir/kasus (IZIN_KASUS_KASIR; tindak = pelunasan.kirim untuk Incaso, finance.update untuk Finance, kasir.buka keduanya) -> layar /kasus-kasir
   K3 tile Beranda Kasir (profil kasir saja, ★ grup utama; kontrak KASIR-KONTRAK §9; lib/kasir/ringkasan.ts):
     GET /api/kasir/ringkasan?tanggal= (kasir.view, BACA-SAJA: tanpa Accurate, tanpa catat kunci otomatis) -> muatDalam (muatan sama dengan GET /api/kasir)
         + event Tutup jendela (hari ini + 7 hari kerja) -> bentukRingkasan: selisih (orang + ember belum dijelaskan), belumSetor, hariBelumDitutup (statusHari.sebab != tutup)

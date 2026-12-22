@@ -7,7 +7,7 @@
  */
 import {
     FileSpreadsheet, Home, TrendingUp, Tags, PackageCheck, Wallet, Users, Settings2, ReceiptText, History, CalendarCheck2, Percent, ClipboardCheck, DollarSign, FileText, GitCompareArrows, Trophy, Send, Database, Shield, ShieldCheck, Smartphone, MapPinned, PackageSearch, HandCoins, Banknote, ChartColumn,
-    Inbox, FileCheck2, ChartPie, Store, BadgePercent, ListChecks, MessageSquareText, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, type LucideIcon } from "lucide-react";
+    Inbox, FileCheck2, FileWarning, ChartPie, Store, BadgePercent, ListChecks, MessageSquareText, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, type LucideIcon } from "lucide-react";
 
 /** `short` = label navigasi bawah ponsel (≤ 10 huruf, unik di katalog); bawaan kata pertama `name`. */
 export type WorkspaceItem = { name: string; href: string; icon: LucideIcon; short?: string };
@@ -47,6 +47,8 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         { name: "Kasir dan Incaso", href: "/kasir", icon: Banknote, short: "Kasir" },
         // Tagihan kunjungan (owner 16 Nov 2026): toko dikunjungi tetapi tidak tertagih / tidak order; dibuka IZIN_TAGIHAN_KUNJUNGAN (lib/rbac).
         { name: "Tagihan Kunjungan", href: "/tagihan-kunjungan", icon: Store, short: "Tagihan" },
+        // Kasus selisih bernomor (P0.4 3C, owner 22 Des 2026): ditindak Admin Incaso / Finance; dibuka IZIN_KASUS_KASIR (lib/rbac).
+        { name: "Kasus Kasir", href: "/kasus-kasir", icon: FileWarning, short: "Kasus" },
         { name: "Pembayaran dan SPPD", href: "/payments", icon: Wallet, short: "Pembayaran" },
         { name: "Format SPPD", href: "/payments/sppd", icon: FileText },
         { name: "Rekonsiliasi", href: "/reconciliation", icon: GitCompareArrows },
