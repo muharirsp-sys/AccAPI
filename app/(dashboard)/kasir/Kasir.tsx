@@ -15,6 +15,7 @@
  */
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { HandCoins, LockKeyholeOpen, Lock, RefreshCw, RotateCcw } from "lucide-react";
 import {
@@ -76,10 +77,10 @@ const badgeOrang = (b: BarisOrang) => b.status === null ? <StatusBadge tone="neu
 
 const tunda = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-export default function Kasir({ permKeys, hariIni, jamServerMs }: { permKeys: string[]; hariIni: string; jamServerMs: number }) {
+export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: { permKeys: string[]; tanggalAwal: string; hariIni: string; jamServerMs: number }) {
     const keys = useMemo(() => new Set(permKeys), [permKeys]);
     const izin = { catat: keys.has("kasir.catat"), tutup: keys.has("kasir.tutup"), buka: keys.has("kasir.buka") };
-    const [tanggal, setTanggal] = useState(hariIni);
+    const [tanggal, setTanggal] = useState(tanggalAwal);
     const [load, muatUlang] = useLoad(useCallback(() => bacaHari(tanggal), [tanggal]));
     const h = load.data;
     const [pilih, setPilih] = useState<string | null>(null);
@@ -262,6 +263,7 @@ export default function Kasir({ permKeys, hariIni, jamServerMs }: { permKeys: st
                     <div><dt>Hari</dt><dd>{tanggalPanjang(tanggal)}{h && !h.hari.hariKerja ? " (Minggu)" : ""}</dd></div>
                     <div><dt>Pelunasan Accurate</dt><dd>{sb ? <StatusBadge tone={sb.tone} wrap busy={h?.baca?.status === "berjalan" && h.baca.aktif}>{sb.teks}</StatusBadge> : KOSONG}</dd></div>
                     {h?.hari.terkunci && !izin.buka && <div><dt>Buka kembali</dt><dd className="fi-small">{ALASAN.buka}</dd></div>}
+                    <div><dt>Bagian lain</dt><dd><Link href={`/tutup-hari?tanggal=${tanggal}`}>Penutupan Hari</Link></dd></div>
                 </dl>
             </div>
         </header>

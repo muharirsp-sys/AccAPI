@@ -104,7 +104,7 @@ test("S7-3: profil Beranda mengikuti ★ grup utama (SPV, OM, Kasir, Manager); g
     await expect(tugas).toHaveCount(0); // profil baru tidak memuat tugas peran lain
     await page.screenshot({ path: "test-results/fiori-beranda-s73-spv.png", fullPage: true });
     expect((await buka("?grup=om")).slice(0, 3)).toEqual(["/kasir", "/pelunasan", "/finance"]);
-    await expect(tugas).toHaveCount(0);
+    await expect(tugas.getByRole("link")).toHaveText([/Penutupan hari/]); // hanya tugas OM sendiri (P0.4 4B)
     await page.route((url) => url.pathname === "/api/kasir/ringkasan", (route) => route.fulfill(json(RINGKASAN_KASIR)));
     expect((await buka("?grup=%20KASIR%20"))[0]).toBe("/kasir");
     await expect(tugas.getByRole("link")).toHaveCount(3); // K3: tiga tile Kasir (tanpa tile peran lain)
@@ -175,6 +175,6 @@ test("K3: profil Kasir — tiga tile dari ringkasan; belum terbaca bukan 0 dan b
     const sebelum = urls.length;
     await page.goto("/?grup=om");
     await expect(page.getByRole("region", { name: "Pintasan" }).getByRole("link").first()).toHaveAttribute("href", "/kasir");
-    await expect(tugas).toHaveCount(0);
+    await expect(tugas.getByRole("link")).toHaveText([/Penutupan hari/]);
     expect(urls.length).toBe(sebelum);
 });

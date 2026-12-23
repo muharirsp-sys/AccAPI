@@ -7,8 +7,12 @@
  */
 import { FioriScope } from "@/components/fiori/Scope";
 import { todayWita } from "@/lib/insentif-payment-date";
+import { tanggalSah } from "@/lib/kasir/pembaca";
 import TagihanKunjungan from "./TagihanKunjungan";
 
-export default function TagihanKunjunganPage() {
-    return <FioriScope><TagihanKunjungan hariIni={todayWita(new Date())} /></FioriScope>;
+export default async function TagihanKunjunganPage({ searchParams }: { searchParams: Promise<{ tanggal?: string | string[] }> }) {
+    const { tanggal } = await searchParams, hariIni = todayWita(new Date());
+    // Tautan dari Penutupan Hari membuka Form Tagihan tanggalnya.
+    const tujuan = tanggalSah(tanggal) && tanggal <= hariIni ? tanggal : null;
+    return <FioriScope><TagihanKunjungan hariIni={hariIni} tujuan={tujuan} /></FioriScope>;
 }

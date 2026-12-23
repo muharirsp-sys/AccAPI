@@ -52,8 +52,8 @@ test("all existing modules appear exactly once across six groups", () => {
     // 41 sejak Kamus KPI (P0.6): arti resmi indikator untuk semua akun.
     // 42 sejak Pusat Barang (P1.2): mapping, barang baru, kemasan, ganti nama, dan katalog.
     // 43 sejak SuPer AI (P1.3): percakapan lengkap, ingatan, SOP, dan pemakaian.
-    // 44 sejak Pelanggan 360 (P1.6): riwayat satu toko, tindak lanjut, dan kelompok toko.
-    assert.equal(items.length, 44);
+    // 44 sejak Pelanggan 360 (P1.6): riwayat satu toko, tindak lanjut, dan kelompok toko. 45 sejak Penutupan Hari (P0.4 4B).
+    assert.equal(items.length, 45);
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "settings")?.items.find(item => item.href === "/data-principal")?.name, "Data Principal");
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "operations")?.items.find(item => item.href === "/supervisor-review")?.name, "Supervisor Review");
     assert.ok(items.some(item => item.href === "/pelunasan"));

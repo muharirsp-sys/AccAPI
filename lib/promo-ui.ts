@@ -3,7 +3,7 @@
  *   kalimat "artinya" sebuah aturan. Tidak ada logic bisnis baru — hanya penyajian.
  * Caller: app/(dashboard)/{summary,aturan-promo,rekap-promo,normalisasi-diskon}/*.tsx, promo-ui.test.ts.
  * Dependensi: lib/tampil (hariIniWita). Pure.
- * Main Functions: rupiah, angkaKoma, persen, bulanWita, tgl, BEBAN, bebanDari, statusAturan, bentukAturan, manfaat, JENIS_MANFAAT, artinya.
+ * Main Functions: rupiah, rupiahBulat, angkaKoma, persen, bulanWita, tgl, BEBAN, bebanDari, statusAturan, bentukAturan, manfaat, JENIS_MANFAAT, artinya.
  * Side Effects: Tidak ada.
  */
 import type { Tone } from "@/components/fiori/core";
@@ -15,6 +15,8 @@ export function rupiah(value: number | string): string {
     const pecahan = Math.abs(v - Math.trunc(v)) > 1e-9;
     return `Rp ${v.toLocaleString("id-ID", { minimumFractionDigits: pecahan ? 2 : 0, maximumFractionDigits: 2 })}`;
 }
+/** Untuk angka ringkasan (omzet, retur, perkiraan): tanpa sen. */
+export const rupiahBulat = (value: number) => rupiah(Math.round(value) || 0);
 
 /** 2.25 → "2,25", 123456.5 → "123456,5": koma desimal tanpa pemisah ribuan (sel CSV yang dibaca Excel id-ID sebagai angka, No 65). */
 export const angkaKoma = (value: number | string) => String(value).replace(".", ",");

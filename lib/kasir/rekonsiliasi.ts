@@ -280,6 +280,8 @@ const BANK_AWALAN: Record<string, string> = { "110105": "Maybank", "110106": "Pe
 export const BANK_LAIN = "Bank lain";
 const BANK_PERUSAHAAN = new Set(Object.values(BANK_AWALAN));
 export const bankDariNomor = (nomor: string) => BANK_AWALAN[nomor.slice(0, nomor.indexOf("."))] ?? BANK_LAIN;
+/** Nama bank pilihan Kasir/Sales menurut yang bisa dikenali dari nomor pelunasan (BCA, Mandiri, BNI, BSI = Bank lain). */
+export const bankPelunasan = (bank: string) => (BANK_PERUSAHAAN.has(bank) ? bank : BANK_LAIN);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // (c) Rekonsiliasi per orang per hari

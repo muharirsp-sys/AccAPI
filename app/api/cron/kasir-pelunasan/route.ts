@@ -9,12 +9,13 @@
  *   penuh; penanda lebih lama kedaluwarsa (tidak dijalankan otomatis: `?tanggal=…&penuh=1`) — DAN tanggal ≤ 16 hari yang belum `lengkap` (P0.4;
  *   paling cepat tiap 1 jam per tanggal, tidak pernah penuh). `penuh=1` (malam) sesudah itu membaca ulang DAFTAR 14 hari terakhir + maks. 14
  *   tanggal lebih lama yang kasusnya masih terbuka + maks. 14 tanggal giro (nomor cek belum terbaca / giro ditolak, lib/kasir/giro-db) (bukan penuh): pelunasan yang diinput mundur, diubah, atau dihapus di Accurate ikut terbaca.
- *   Sesudah satu tanggal terbaca lengkap: kasus selisih tanggal itu diperbarui (lib/kasir/hari perbaruiKasus).
+ *   Sesudah satu tanggal terbaca lengkap: kasus selisih tanggal itu diperbarui (lib/kasir/hari perbaruiKasus). Tiap run juga mencatat bagian Sales yang
+ *   baru selesai di Penutupan Hari (catatSalesSelesai; tidak bergantung sesi Accurate).
  *   200 bila SEMUA tanggal lengkap; 202 bila sisanya hanya `sedang_dibaca` (tombol/cron lain memegang lease — bukan galat); sesi sinkron
  *   mati -> 503; selain itu 502 dengan rincian. `penuh=1` yang bertemu lease pemegang lain MENUNGGU (tiap 5 dtk) sampai lease selesai /
  *   kedaluwarsa, baru menyerah `PENUH_TERTUNDA` (502) — baca penuh 19.30 tidak hilang karena bertabrakan dengan cron tiap 15 menit.
  * Side Effects: GET Accurate sales-receipt list.do/detail.do (baca-saja) + tulis cache kasir_pelunasan, kasir_pelunasan_faktur, kasir_pelunasan_baca +
- *   INSERT kasir_kasus, kasir_kasus_event. ?check=1 = SELECT saja.
+ *   INSERT kasir_kasus, kasir_kasus_event, tutup_hari_event. ?check=1 = SELECT saja.
  */
 import { NextResponse } from "next/server";
 import { requireCronSecret } from "@/lib/api-security";
@@ -24,6 +25,8 @@ import { bawaanHari, perbaruiKasus } from "@/lib/kasir/hari";
 import { tanggalBacaGiro } from "@/lib/kasir/giro-db";
 import { tanggalKasusTerbuka } from "@/lib/kasir/kasus-db";
 import { PESAN_SESI_SINKRON, tanggalCron, tanggalSah } from "@/lib/kasir/pembaca";
+import { catatSalesSelesai } from "@/lib/kasir/tutup-hari-db";
+import { sebabGalat } from "@/lib/sebab-galat";
 
 export const runtime = "nodejs";
 export const maxDuration = 900;
@@ -70,6 +73,7 @@ export async function GET(req: Request) {
             return NextResponse.json({ ok: true, checkOnly: true, penuh: mintaPenuh, tanggal: daftar, sesiSinkron: Boolean(databaseId),
                 status: databaseId ? await Promise.all(daftar.map(async (t) => publikkan(await statusBaca(databaseId, t)))) : [] });
         }
+        await catatSalesSelesai().catch((e) => console.error("[TUTUP HARI SALES]", sebabGalat(e)));
         const batasRoute = bawaan.sekarang() + BATAS_ROUTE_MS;
         const hasil: Record<string, unknown>[] = [];
         for (const tanggal of daftar) {
