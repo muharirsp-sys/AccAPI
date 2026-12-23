@@ -1,5 +1,5 @@
 /*
- * Tujuan: Cari barang (kode/nama) PER CABANG untuk pemilih barang Order Sales & Order Baru (O1, owner 12 Okt 2026), dengan satuan sah
+ * Tujuan: Cari barang (kode/nama, termasuk nama lama/baru dan nama kemasan dari Pusat Barang) PER CABANG untuk pemilih barang Order Sales & Order Baru (O1, owner 12 Okt 2026), dengan satuan sah
  *   dan — bila `customerId` diberikan — harga per cabang pelanggan (resolvePrices yang sama dengan pratinjau).
  * Caller: app/(dashboard)/sales/OrderSales.tsx, app/(dashboard)/orders/OrderBaru.tsx (O2).
  * Dependensi: db item/customer/branch (hasil sync), lib/order-cabang, lib/item-price (itemUnits, resolvePrices), lib/rbac/resolve.
@@ -22,6 +22,7 @@ import { branch, customer, item, syncState } from "@/db/schema";
 import { GUDANG_STOK, angkaQuery, cakupanCabang, hargaSah, jawabGalat, polaLike, tolakCabangLain } from "@/lib/order-cabang";
 import { itemUnits, resolvePrices } from "@/lib/item-price";
 import { todayWita } from "@/lib/insentif-payment-date";
+import { namaLain } from "@/lib/pusat-barang/nama-lain";
 import { resolveRequestPermissions } from "@/lib/rbac/resolve";
 
 export const runtime = "nodejs";
@@ -70,7 +71,7 @@ export async function GET(request: NextRequest) {
 
     const syarat: SQL[] = [eq(item.suspended, false), isNotNull(item.branchId)];
     if (cabang !== null) syarat.push(eq(item.branchId, cabang));
-    if (q) syarat.push(or(ilike(item.no, polaLike(q)), ilike(item.name, polaLike(q)))!);
+    if (q) syarat.push(or(ilike(item.no, polaLike(q)), ilike(item.name, polaLike(q)), namaLain(item.no, polaLike(q)))!);
     const rows = await db.select({ id: item.id, no: item.no, name: item.name, branchId: item.branchId, branchName: branch.name, tag: item.charField2,
         stok: item.quantityInAllUnit })
         .from(item).leftJoin(branch, eq(branch.id, item.branchId)).where(and(...syarat))

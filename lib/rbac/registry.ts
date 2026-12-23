@@ -106,6 +106,9 @@ export const PERMISSION_REGISTRY = {
     // Kamus KPI (P0.6, owner Q285-Q294): definisinya terbuka untuk semua akun. lihat = angka rekonsiliasi SELURUH perusahaan; sahkan_finance = definisi nilai uang dan
     //   menerbitkan laporan; sahkan_sales = definisi distribusi dan aktivitas. Tidak satu pun menyentuh insentif.
     kpi: ["lihat", "sahkan_finance", "sahkan_sales"],
+    // Pusat Barang (P1.2, owner Q94, Q99, Q160, Q1157): lihat = seluruh halaman; usul = barang sementara, kemasan, dan rencana ganti nama; sahkan = Admin Master (identitas
+    //   barang, mapping); relasi = BD (katalog dan hubungan komersial); gudang = hasil cek fisik kemasan lama; ganti_nama = menulis nama baru ke Accurate.
+    pusat_barang: ["lihat", "usul", "sahkan", "relasi", "gudang", "ganti_nama"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

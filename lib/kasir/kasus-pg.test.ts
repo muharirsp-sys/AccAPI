@@ -227,7 +227,9 @@ test("PG P0.4 tindakan kasus: hanya penanggung jawab; alasan ≥ 15; klik ganda 
         assert.deepEqual(dua.map((x) => x.status).sort(), ["fulfilled", "rejected"]);
         assert.ok(galat("KASUS_SELESAI")((dua.find((x) => x.status === "rejected") as PromiseRejectedResult).reason));
         const d = await daftarKasus(incaso, deps);
-        assert.deepEqual(d.kasus.map((k) => [k.tanggal, k.selesai, k.nama, k.bolehTindak]), [["2026-10-06", false, "SALES KDR", true], ["2026-10-07", false, "SALES KDR", true], ["2026-10-05", true, "SALES KDR", true]]
+        // Ketiganya dibuat bersamaan, jadi urutan nomor antar yang terbuka bebas; yang selesai tetap paling bawah.
+        const daftar = d.kasus.map((k) => [k.tanggal, k.selesai, k.nama, k.bolehTindak] as const);
+        assert.deepEqual([...daftar.slice(0, 2).sort((x, y) => x[0].localeCompare(y[0])), ...daftar.slice(2)], [["2026-10-06", false, "SALES KDR", true], ["2026-10-07", false, "SALES KDR", true], ["2026-10-05", true, "SALES KDR", true]]
             .sort((a, b) => Number(a[1]) - Number(b[1])));
         assert.deepEqual(d.kasus.at(-1)!.riwayat.map((x) => x.jenis), ["catatan", "selesai"]);
         assert.deepEqual(await perbaruiKasus(D, DB, deps), { dibuat: [], selesai: 0 }, "selesai manual, nominal sama: tidak dibuat ulang");

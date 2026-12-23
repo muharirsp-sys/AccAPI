@@ -197,6 +197,7 @@ before(async () => {
     // JKS Web-LL + Item Super (owner 13 Nov 2026): kolom baru jks_master/sales_profile + tabel item super — Drizzle memilih semua kolom.
     await utama.pool.query(await berkas("../db/migrations/0041_jks_item_super.sql"));
     await utama.pool.query(await berkas("../db/migrations/0042_gps_kunjungan.sql"));
+    await utama.pool.query(await berkas("../db/migrations/0062_pusat_barang.sql")); // pencarian barang membaca nama lama/baru dan nama kemasan
     await pasangKunjungan(utama.pool);
     const p = utama.pool;
     for (const [id, name, def] of CABANG) await p.query("INSERT INTO branch (id, name, default_branch) VALUES ($1, $2, $3)", [id, name, def]);

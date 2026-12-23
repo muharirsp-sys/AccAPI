@@ -7,6 +7,7 @@
  */
 import { defaultAc } from "better-auth/plugins/admin/access";
 import { DIVISI, IZIN_KASUS } from "./kasus/aturan";
+import { IZIN_PB_SEMUA } from "./pusat-barang/aturan";
 import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
 import type { PermissionModule } from "./rbac/registry";
 import { IZIN_HALAMAN as IZIN_LAPORAN_SALES } from "./laporan-sales/kontrak";
@@ -137,6 +138,8 @@ export const permissionActions = [
     "jks", "master", "order", "promo", "incaso", "finance", "atur",
     // Kamus KPI (P0.6): label saja (registry kpi; bukan AppModule).
     "lihat", "sahkan_finance", "sahkan_sales",
+    // Pusat Barang (P1.2): label saja (registry pusat_barang; bukan AppModule).
+    "usul", "sahkan", "relasi", "gudang", "ganti_nama",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
 
@@ -212,9 +215,14 @@ export const actionLabels: Record<PermissionAction, string> = {
     accounting: "Setujui sebagai Accounting dan Berlakukan",
     ...DIVISI,
     atur: "Kepala Bagian: bagi tugas, petugas, dan pemeriksaan",
-    lihat: "Lihat Angka Seluruh Perusahaan",
+    lihat: "Lihat (Kamus KPI: angka seluruh perusahaan)",
     sahkan_finance: "Sahkan Definisi Nilai Uang dan Terbitkan Laporan",
     sahkan_sales: "Sahkan Definisi Distribusi dan Aktivitas",
+    usul: "Usulkan Barang, Kemasan, dan Ganti Nama",
+    sahkan: "Sahkan Identitas Barang dan Mapping (Admin Master)",
+    relasi: "Sahkan Katalog dan Hubungan Produk (BD)",
+    gudang: "Catat Cek Fisik Kemasan Lama",
+    ganti_nama: "Jalankan Ganti Nama di Accurate",
 };
 
 /** SATU sumber label modul untuk layar grup/izin (S7a): semua modul registry, termasuk `form_kontrol` dan `pemulihan` yang bukan AppModule. */
@@ -225,6 +233,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     persetujuan_promo: "Persetujuan Promo",
     kasus: "Kasus Antarbagian",
     kpi: "Kamus KPI",
+    pusat_barang: "Pusat Barang",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -445,6 +454,8 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/tagihan-kunjungan", module: "kasir", action: "view", anyOf: IZIN_TAGIHAN_KUNJUNGAN },
     { prefix: "/principal-mapping", module: "principles", action: "view" },
     { prefix: "/master-barang", module: "master_barang", action: "view" },
+    // Pusat Barang (P1.2). Pengelola akun bisa membuka halamannya; isi dan tindakannya tetap menurut izin pusat_barang (API).
+    { prefix: "/pusat-barang", module: "users", action: "manage", anyOf: IZIN_PB_SEMUA },
     { prefix: "/principles", module: "principles", action: "view" },
     // Data Principal (S7b). Tanpa entri ini /data-principal jatuh ke "/" = dashboard.view.
     { prefix: "/data-principal", module: "principles", action: "view" },

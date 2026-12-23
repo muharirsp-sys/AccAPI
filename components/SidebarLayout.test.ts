@@ -50,7 +50,8 @@ test("all existing modules appear exactly once across six groups", () => {
     // 38 sejak Cara Manual (P0.5, 23 Des 2026): formulir manual dan Pusat Pemulihan, terbuka untuk semua akun.
     // 39 sejak Persetujuan Promo (Q795): pengajuan promo diperiksa SM lalu Accounting.
     // 41 sejak Kamus KPI (P0.6): arti resmi indikator untuk semua akun.
-    assert.equal(items.length, 41);
+    // 42 sejak Pusat Barang (P1.2): mapping, barang baru, kemasan, ganti nama, dan katalog.
+    assert.equal(items.length, 42);
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "settings")?.items.find(item => item.href === "/data-principal")?.name, "Data Principal");
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "operations")?.items.find(item => item.href === "/supervisor-review")?.name, "Supervisor Review");
     assert.ok(items.some(item => item.href === "/pelunasan"));
