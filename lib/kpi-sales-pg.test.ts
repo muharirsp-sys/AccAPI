@@ -85,6 +85,8 @@ test("KPI: AO toko berbeda, EC toko x tanggal, target kosong bukan nol, kunjunga
     assert.equal(a.diagnosis?.pola, "RRT");
     assert.deepEqual(a.kunjungan, { terjadwal: 0, terlaksana: 0, luarJadwal: 0, cekOutlet: 0, menghasilkanOrder: 0, ditemukan: 0, difakturkan: 0, tanpaKunjungan: 0, digantikan: { terjadwal: 1, terlaksana: 1 }, perkiraan: false }); // satu-satunya check-in milik pengganti (Q398)
     assert.equal(k.baris.some((x) => x.salesCode === "S-C"), false);
+    // Disaring di basis data = angka yang sama dengan bacaan semua Sales; Sales lain tidak ikut.
+    assert.deepEqual((await kpi.kinerjaSales(["S-A"], T)).baris, [a]);
     assert.equal(kode(await kpi.tambahKalender({ tanggal: "2026-12-26", principle: "", kerja: false, keterangan: "cuti bersama", oleh: "x" })), "ok");
     assert.equal((await kpi.kinerjaSales(["S-A"], T)).hari.total, 25);
     const r = await kpi.rincianSales(a, 900, T, 0);

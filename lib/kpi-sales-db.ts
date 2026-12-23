@@ -8,7 +8,7 @@
  * ponytail: omzet dihitung jadwal malam, jadi angkanya sampai kemarin; nilai "sampai" selalu ikut dikirim.
  */
 import { randomUUID } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { hariKerja, progresBulan, type UbahanKalender } from "./kalender-kerja";
 import { diagnosis, jumlahKunjungan, laju, periksaBukti, perubahanPenugasan, statusLaju, type Bukti, type HariKunjungan, type Kpi, type Kunjungan, type Perubahan, type Status, type Temuan } from "./kpi-sales";
@@ -99,21 +99,22 @@ async function kunjunganBulan(kode: readonly string[], dari: string, hariIni: st
 
 /** KPI per Sales bulan `hariIni`; `kode` null = semua Sales. */
 export async function kinerjaSales(kode: string[] | null, hariIni: string): Promise<Kinerja> {
-    const dari = awalBulan(hariIni), saring = kode === null ? sql`true` : sql`sp.sales_code = ANY(${daftar(kode)})`;
+    // `milik` menyaring di basis data: Beranda memanggil ini per Sales, dan tanpa saringan tiap panggilan menghitung omzet semua Sales sebulan (uji beban 24 Des 2026).
+    const dari = awalBulan(hariIni), milik = (kolom: SQL) => kode === null ? sql`true` : sql`${kolom} = ANY(${daftar(kode)})`;
     const [y, m] = hariIni.split("-").map(Number), akhir = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
     const [orang, nyata, target, status, ubahan] = await Promise.all([
         db.execute(sql`SELECT DISTINCT ON (sp.sales_code) sp.sales_code AS "salesCode", sp.sales_name AS "salesName", sp.spv_name AS "spvName", coalesce(b.name, sp.principle, '') AS principle
-            FROM sales_profile sp LEFT JOIN accurate_employee e ON e.number = sp.sales_code LEFT JOIN branch b ON b.id = e.branch_id WHERE ${saring} ORDER BY sp.sales_code`),
+            FROM sales_profile sp LEFT JOIN accurate_employee e ON e.number = sp.sales_code LEFT JOIN branch b ON b.id = e.branch_id WHERE ${milik(sql`sp.sales_code`)} ORDER BY sp.sales_code`),
         // AO = toko berbeda, EC = toko × tanggal; keduanya hanya faktur bernilai (DEFINISI_KPI).
         db.execute(sql`SELECT e.number AS kode, sum(o.dpp)::float8 AS value, (count(DISTINCT o.customer_no) FILTER (WHERE o.dpp > 0))::int AS ao,
                 (count(DISTINCT (o.customer_no, o.tanggal)) FILTER (WHERE o.dpp > 0))::int AS ec
-            FROM omzet_barang_hari o JOIN accurate_employee e ON e.id = o.salesman_id WHERE o.tanggal BETWEEN ${dari}::date AND ${hariIni}::date GROUP BY 1`),
+            FROM omzet_barang_hari o JOIN accurate_employee e ON e.id = o.salesman_id WHERE o.tanggal BETWEEN ${dari}::date AND ${hariIni}::date AND ${milik(sql`e.number`)} GROUP BY 1`),
         // Target per Sales. AO/EC hanya bila targetnya satu principal: menjumlahkan toko lintas principal menghitung toko yang sama berkali-kali.
         // Tanpa target resmi = target JKS (owner 22 Des 2026: "samakan dengan target dari jks saja dulu"). sales_targets tidak diisi: tabel itu dasar insentif.
         db.execute(sql`WITH r AS (SELECT sales_code AS kode, sum(target_value)::float8 AS value, CASE WHEN count(*) = 1 THEN max(target_ao)::float8 END AS ao, CASE WHEN count(*) = 1 THEN max(target_ec)::float8 END AS ec
-                FROM sales_targets WHERE period_year = ${y} AND period_month = ${m} GROUP BY 1)
+                FROM sales_targets WHERE period_year = ${y} AND period_month = ${m} AND ${milik(sql`sales_code`)} GROUP BY 1)
             SELECT *, false AS jks FROM r UNION ALL SELECT j.sales_code, sum(j.target_toko)::float8, NULL, NULL, true FROM jks_master j
-                WHERE j.is_active AND j.target_toko > 0 AND NOT EXISTS (SELECT 1 FROM r WHERE r.kode = j.sales_code) GROUP BY 1`),
+                WHERE j.is_active AND j.target_toko > 0 AND ${milik(sql`j.sales_code`)} AND NOT EXISTS (SELECT 1 FROM r WHERE r.kode = j.sales_code) GROUP BY 1`),
         db.execute(sql`SELECT coalesce(to_char(max(tanggal), 'YYYY-MM-DD'), '') AS sampai, coalesce(sum(tanpa_rincian), 0)::int AS tanpa FROM omzet_hari_status WHERE tanggal BETWEEN ${dari}::date AND ${hariIni}::date`),
         bacaKalender(dari, akhir),
     ]);
