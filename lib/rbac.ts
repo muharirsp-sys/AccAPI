@@ -140,6 +140,8 @@ export const permissionActions = [
     "lihat", "sahkan_finance", "sahkan_sales",
     // Pusat Barang (P1.2): label saja (registry pusat_barang; bukan AppModule).
     "usul", "sahkan", "relasi", "gudang", "ganti_nama",
+    // SuPer AI (P1.3): label saja (registry super_ai; bukan AppModule). `kelola` dipakai bersama Pusat Pemulihan.
+    "panduan",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
 
@@ -210,7 +212,7 @@ export const actionLabels: Record<PermissionAction, string> = {
     pantau_sales: "Pantau Pengajuan (Salesman)",
     isi: "Cetak Bernomor dan Catat Formulir",
     periksa: "Periksa Formulir",
-    kelola: "Kelola Gangguan",
+    kelola: "Kelola (Pusat Pemulihan: gangguan; SuPer AI: kuota dan sakelar)",
     sm: "Setujui sebagai Sales Manager",
     accounting: "Setujui sebagai Accounting dan Berlakukan",
     ...DIVISI,
@@ -223,6 +225,7 @@ export const actionLabels: Record<PermissionAction, string> = {
     relasi: "Sahkan Katalog dan Hubungan Produk (BD)",
     gudang: "Catat Cek Fisik Kemasan Lama",
     ganti_nama: "Jalankan Ganti Nama di Accurate",
+    panduan: "Tulis dan Sahkan SOP, Periksa Laporan Jawaban",
 };
 
 /** SATU sumber label modul untuk layar grup/izin (S7a): semua modul registry, termasuk `form_kontrol` dan `pemulihan` yang bukan AppModule. */
@@ -234,6 +237,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     kasus: "Kasus Antarbagian",
     kpi: "Kamus KPI",
     pusat_barang: "Pusat Barang",
+    super_ai: "SuPer AI",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -563,8 +567,8 @@ export function canAccess(module: AppModule, action: PermissionAction, roleValue
     return Boolean(permissions[module]?.includes(action));
 }
 
-/** Terbuka untuk setiap akun yang masuk: cara kerja manual (Q1142) dan arti resmi indikator (Q287). Tindakan dan angkanya tetap dijaga API. */
-export const HALAMAN_SEMUA_AKUN = ["/pemulihan", "/kamus-kpi"] as const;
+/** Terbuka untuk setiap akun yang masuk: cara kerja manual (Q1142), arti resmi indikator (Q287), dan SuPer AI (Q31). Tindakan dan datanya tetap dijaga API. */
+export const HALAMAN_SEMUA_AKUN = ["/pemulihan", "/kamus-kpi", "/super-ai"] as const;
 
 export function getPagePermission(pathname: string) {
     const path = pathname || "/";

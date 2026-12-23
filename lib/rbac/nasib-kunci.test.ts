@@ -153,15 +153,18 @@ const DAFTAR_PUTIH: Record<string, string> = {
     "auth/[...all]/route.ts": "handler Better Auth (masuk/keluar/sesi); plugin admin /admin/* ditutup dari peramban (S7-1 BL-62)",
     "auth/accurate-session/route.ts": "sesi Accurate MILIK pengguna sendiri (zona OAuth, cukup sesi app — D-01 Q2)",
     "auth/open-db/route.ts": "buka database Accurate untuk sesi milik sendiri (zona OAuth, cukup sesi app)",
-    "chatbot/route.ts": "chatbot baca-informasi untuk sesi app; tidak menulis data bisnis",
     "claim-workflow/[id]/submissions/[submissionId]/close/route.ts": "peran admin/claim (manager = admin lewat requireClaimSession, owner 12 Okt) — pindah ke kunci menyusul",
     "claim-workflow/[id]/submissions/[submissionId]/items/route.ts": "peran admin/claim (manager = admin lewat requireClaimSession, owner 12 Okt) — pindah ke kunci menyusul",
     "claim-workflow/[id]/submissions/[submissionId]/payments/[paymentId]/void/route.ts": "peran admin/claim (manager = admin lewat requireClaimSession, owner 12 Okt) — pindah ke kunci menyusul",
     "idempotency/complete/route.ts": "hanya pemilik lock (lockId + user yang sama, AM-050); izin kirim ditegakkan di /lock & /api/proxy",
     "laporan-harian/unitama/route.ts": "POST hanya dari robot laptop owner: Bearer tokenRobot data/unitama/config.json (konstan-waktu, fail-closed); mencatat hasil unggah lapdis + email admin, tidak menulis Accurate",
+    "super-ai/route.ts": "bertanya ke SuPer AI terbuka untuk semua akun; hanya menyimpan percakapan milik akun itu, izin tiap data diperiksa keahliannya (lib/super-ai/asisten)",
+    "super-ai/ingatan/route.ts": "preferensi dan riwayat MILIK akun itu sendiri (WHERE user_id = akun sesi)",
+    "super-ai/umpan/route.ts": "POST = penilaian atas nama akun sendiri; PATCH (menutup laporan) memeriksa super_ai.panduan",
     "webhook/accurate/route.ts": "webhook Accurate: allowlist IP + verifikasi, bukan sesi pengguna",
 };
-const IZIN = /requirePermission(?:H)?\s*\(|perms[!?]*\.has\s*\(|resolveRequestPermissions(?:H)?\s*\(|requireCronSecret\s*\(/;
+// `izin.has(` = kunci efektif dari akunSuperAi (lib/super-ai/akun), hasil resolveRequestPermissions yang sama dengan `perms.has(`.
+const IZIN = /requirePermission(?:H)?\s*\(|perms[!?]*\.has\s*\(|\bizin\.has\s*\(|resolveRequestPermissions(?:H)?\s*\(|requireCronSecret\s*\(/;
 const METODE_TULIS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /** Buang komentar blok & baris ("//" di URL "https://…" dan di string berpetik dipertahankan secara kasar). */

@@ -51,6 +51,14 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 |---|---|---|---|---|
 | Pengesahan definisi | `kpi_pengesahan.keputusan` (hanya bertambah) | menunggu → disahkan ↔ ditolak; diturunkan: berubah bila isi definisi tidak sama dengan salinan yang diputus, menunggu lagi bila versinya naik | satu | `lib/kpi/kamus.ts` (`statusDefinisi`, `periksaPengesahan`). Putusan terakhir untuk versi yang berlaku yang menentukan. |
 
+### SuPer AI
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| SOP | `super_ai_panduan.status` | draf → terbit → dicabut; yang terbit tidak diubah lagi, perbaikan = versi berikutnya | satu | `lib/super-ai/db.ts` (`simpanPanduan`, `putuskanPanduan`) + CHECK + satu draf per kode; mengesahkan perlu waktu simpan draf yang dibaca (409 bila sudah berubah). |
+| Laporan jawaban | `super_ai_umpan.status` | tercatat (penilaian saja); menunggu → selesai | satu | `kirimUmpan`, `tutupUmpan` + CHECK. |
+| Ingatan | `super_ai_preferensi.status` | aktif ↔ diabaikan; dihapus pemiliknya | satu | `simpanPreferensi`, `hapusPreferensi`; hanya kunci di `periksaPreferensi`. |
+
 ### Pusat Barang
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |

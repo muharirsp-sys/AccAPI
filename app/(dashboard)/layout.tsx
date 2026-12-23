@@ -14,7 +14,6 @@ import SidebarLayout from "@/components/SidebarLayout";
 import ServiceWorkerRegistration from "@/components/ServiceWorkerRegistration";
 import PWAInstallPrompt from "@/components/PWAInstallPrompt";
 import AccessDenied from "@/components/AccessDenied";
-import ChatWidget from "@/components/ChatWidget";
 import { fioriClass } from "@/components/fiori/Scope";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
@@ -81,8 +80,6 @@ export default async function DashboardLayout({
                 di halaman terlarang (tinjauan susulan S7-sesi). */}
             <ServiceWorkerRegistration />
             <PWAInstallPrompt />
-            {/* permKeys hanya menyaring tautan bantuan yang ditampilkan; izin tetap diperiksa server. */}
-            <ChatWidget permKeys={permKeys} />
             {/* display:contents: pembungkus hanya mewariskan token dan font Fiori ke toaster, tanpa kotak sendiri. */}
             <div className={`${fioriClass} contents`}>
                 <Toaster position="top-right" richColors style={TOAST_TOKEN} />

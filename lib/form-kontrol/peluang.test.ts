@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MAKS_PER_SALES, kalimatPeluang, skorPeluang, susunPeluang, type BarisToko } from "./peluang.ts";
 import { susunAlasan } from "./saran-stok.ts";
-import { angkaSah, faktaDiagnosis, faktaSaran, jelaskan } from "../super-ai.ts";
+import { angkaSah, faktaDiagnosis, faktaSaran, jelaskan } from "../super-ai/jelaskan.ts";
 
 const b = (toko: string, principle: string, hari90: number, x: Partial<BarisToko> = {}): BarisToko => ({ toko, nama: `TOKO ${toko}`, kategori: "TT", principle, customerNo: `${toko}-${principle}`, hari90, dpp90: hari90 * 100, terakhir: hari90 ? "2026-12-10" : null, sales: null, ...x });
 const bahan = () => ({ stok: 100, program: false, barang: [{ kode: "X", nama: "SABUN" }] });
@@ -35,20 +35,21 @@ test("alasan perlu dicek: empat pola, dan yang wajar tidak muncul", () => {
     const h = susunAlasan([a("R01", { diisi: 4, kosong: 2 }), a("R15"), a("R15"), a("R15"), ...Array(5).fill(a("R14"))], [{ salesCode: "S", salesName: "S", ditawarkan: 10, dipesan: 0 }]);
     assert.deepEqual(h.map((x) => x.jenis), ["Stok cukup, tetapi barang kosong", "Banyak toko tutup di satu hari", "Alasan Lainnya terlalu sering", "Item Super selalu ditolak"]);
 });
+const UNTUK = { fitur: "saran", keahlian: "saran_order", pemakai: { id: "u1", peran: "Sales" } } as const, PINTU = { kunci: "k", pintu: { tahan: async () => null, catat: async () => {} } };
 test("SuPer AI: yang dikirim tersamarkan, angka karangan ditolak, tanpa kunci memakai aturan", async () => {
     const barang = [{ kode: "KD-9", nama: "SABUN RAHASIA", satuan: [{ nama: "PCS", isi: 1 }, { nama: "KRT", isi: 12 }], pesan: { nama: "KRT", isi: 12 }, harian: 2, terakhirBeli: "2026-12-01", utama: true, tanda: [], harga: 54321, stokGudang: 100, perjalanan: 0, stok: 4 }];
     const f = faktaSaran(barang, 7)!;
     let kirim = "", n = 0;
     const layanan = (isi: string) => (async (_u: string, o: RequestInit) => { kirim = String(o.body); n++; return new Response(JSON.stringify({ choices: [{ message: { content: isi } }] })); }) as unknown as typeof fetch;
-    assert.equal((await jelaskan(f, "")).sumber, "aturan");
+    assert.equal((await jelaskan(f, UNTUK, { ...PINTU, kunci: "" })).sumber, "aturan");
     assert.match(f.cadangan[0], /SABUN RAHASIA: stok cukup ±2 hari, kunjungan berikutnya 7 hari lagi/);
-    assert.equal((await jelaskan(f, "k", layanan('{"poin":["B1 habis 99 hari lagi."]}'))).sumber, "aturan");
-    assert.equal((await jelaskan(f, "k", layanan('{"poin":["B2 perlu ditawarkan."]}'))).sumber, "aturan");
-    assert.equal((await jelaskan(f, "k", layanan("maaf"))).sumber, "aturan");
-    const ok = await jelaskan(f, "k", layanan('{"poin":["Tawarkan B1, stoknya cukup 2 hari."]}'));
+    assert.equal((await jelaskan(f, UNTUK, { ...PINTU, ambil: layanan('{"poin":["B1 habis 99 hari lagi."]}') })).sumber, "aturan");
+    assert.equal((await jelaskan(f, UNTUK, { ...PINTU, ambil: layanan('{"poin":["B2 perlu ditawarkan."]}') })).sumber, "aturan");
+    assert.equal((await jelaskan(f, UNTUK, { ...PINTU, ambil: layanan("maaf") })).sumber, "aturan");
+    const ok = await jelaskan(f, UNTUK, { ...PINTU, ambil: layanan('{"poin":["Tawarkan B1, stoknya cukup 2 hari."]}') });
     assert.deepEqual(ok, { sumber: "ai", poin: ["Tawarkan SABUN RAHASIA, stoknya cukup 2 hari."] });
     assert.doesNotMatch(kirim, /RAHASIA|KD-9|54321/);
-    const lama = n; await jelaskan(f, "k", layanan("x")); assert.equal(n, lama); // fakta sama = tidak dibayar lagi
+    const lama = n; await jelaskan(f, UNTUK, { ...PINTU, ambil: layanan("x") }); assert.equal(n, lama); // fakta sama = tidak dibayar lagi
     assert.equal(angkaSah(["naik 7,5%"], { a: 7.5 }), true);
     const d = faktaDiagnosis({ salesCode: "M-RHS", salesName: "NAMA RAHASIA", spvName: "SPV R", principle: "PRIN R", nyata: { value: 987654, ao: 1, ec: 1 }, target: { value: 1, ao: 1, ec: 1 }, laju: { value: 72.2, ao: 90, ec: 80 }, status: { value: "tertinggal", ao: "perhatian", ec: "perhatian" }, diagnosis: null, kunjungan: null }, []);
     assert.doesNotMatch(JSON.stringify(d.fakta), /RAHASIA|RHS|987654|PRIN|SPV/);

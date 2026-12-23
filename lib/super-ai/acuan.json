@@ -1,0 +1,632 @@
+[
+{
+"peran": "Sales",
+"tanya": "Apa pekerjaan saya yang paling mendesak?",
+"halaman": "/",
+"harap": "tugas"
+},
+{
+"peran": "Fakturist",
+"tanya": "kerjaan apa yang belum selesai",
+"halaman": "/",
+"harap": "tugas"
+},
+{
+"peran": "Finance",
+"tanya": "ringkasan hari ini dong",
+"halaman": "/",
+"harap": "tugas"
+},
+{
+"peran": "Klaim",
+"tanya": "yang harus dikerjakan sekarang apa",
+"halaman": "/",
+"harap": "tugas"
+},
+{
+"peran": "Sales",
+"tanya": "Toko mana yang sebaiknya saya kunjungi dulu?",
+"halaman": "/",
+"harap": "rute"
+},
+{
+"peran": "Sales",
+"tanya": "sisa kunjungan hari ini berapa",
+"halaman": "/",
+"harap": "rute"
+},
+{
+"peran": "Sales",
+"tanya": "rute besok ke mana saja",
+"halaman": "/form-kontrol",
+"harap": "rute"
+},
+{
+"peran": "SPV",
+"tanya": "rute hari ini",
+"halaman": "/",
+"harap": "rute"
+},
+{
+"peran": "Sales",
+"tanya": "Barang apa yang perlu ditawarkan di toko ini?",
+"halaman": "/form-kontrol/visit/C-1",
+"harap": "saran_order"
+},
+{
+"peran": "Sales",
+"tanya": "kenapa barang ini disarankan",
+"halaman": "/form-kontrol/visit/C-1",
+"harap": "saran_order"
+},
+{
+"peran": "Sales",
+"tanya": "saran order",
+"halaman": "/form-kontrol/visit/C-1",
+"harap": "saran_order"
+},
+{
+"peran": "Sales",
+"tanya": "stok toko sudah cukup belum",
+"halaman": "/form-kontrol/visit/C-1",
+"harap": "saran_order"
+},
+{
+"peran": "Sales",
+"tanya": "pencapaian saya bulan ini berapa",
+"halaman": "/",
+"harap": "kinerja"
+},
+{
+"peran": "SPV",
+"tanya": "Sales mana yang tertinggal bulan ini, dan kenapa?",
+"halaman": "/",
+"harap": "kinerja"
+},
+{
+"peran": "SPV",
+"tanya": "laju tim saya bagaimana",
+"halaman": "/",
+"harap": "kinerja"
+},
+{
+"peran": "Sales",
+"tanya": "kurang berapa lagi target saya",
+"halaman": "/",
+"harap": "kinerja"
+},
+{
+"peran": "SPV",
+"tanya": "kinerja BUDIMAN",
+"halaman": "/",
+"harap": "kinerja"
+},
+{
+"peran": "Sales",
+"tanya": "omzet saya",
+"halaman": "/",
+"harap": "kinerja"
+},
+{
+"peran": "Fakturist",
+"tanya": "Apakah INV/2026/12/00001 sudah masuk Accurate?",
+"halaman": "/",
+"harap": "faktur"
+},
+{
+"peran": "Fakturist",
+"tanya": "cek faktur INV.2026.12.00077",
+"halaman": "/",
+"harap": "faktur"
+},
+{
+"peran": "Admin",
+"tanya": "INV/2026/12/00001",
+"halaman": "/",
+"harap": "faktur"
+},
+{
+"peran": "Finance",
+"tanya": "faktur INV/2026/12/00009 sudah lunas belum",
+"halaman": "/",
+"harap": "faktur"
+},
+{
+"peran": "Fakturist",
+"tanya": "nota toko C-AB001 yang terakhir",
+"halaman": "/",
+"harap": "faktur"
+},
+{
+"peran": "Fakturist",
+"tanya": "Kenapa order principal tertahan?",
+"halaman": "/",
+"harap": "order_tertahan"
+},
+{
+"peran": "Fakturist",
+"tanya": "SO 1234567 kenapa tertahan",
+"halaman": "/",
+"harap": "order_tertahan"
+},
+{
+"peran": "Fakturist",
+"tanya": "order apa saja yang ditahan",
+"halaman": "/",
+"harap": "order_tertahan"
+},
+{
+"peran": "Fakturist",
+"tanya": "ada yang terhambat?",
+"halaman": "/principal-order",
+"harap": "order_tertahan"
+},
+{
+"peran": "Fakturist",
+"tanya": "SO-88123 belum bisa diproses kenapa",
+"halaman": "/",
+"harap": "order_tertahan"
+},
+{
+"peran": "Fakturist",
+"tanya": "Berapa faktur yang belum terkirim ke Accurate?",
+"halaman": "/",
+"harap": "antrean"
+},
+{
+"peran": "Fakturist",
+"tanya": "antrean faktur",
+"halaman": "/",
+"harap": "antrean"
+},
+{
+"peran": "Admin",
+"tanya": "ada faktur yang ditolak accurate?",
+"halaman": "/",
+"harap": "antrean"
+},
+{
+"peran": "Fakturist",
+"tanya": "antrian faktur masih banyak?",
+"halaman": "/",
+"harap": "antrean"
+},
+{
+"peran": "Incaso",
+"tanya": "Kasus apa yang menunggu saya?",
+"halaman": "/",
+"harap": "kasus"
+},
+{
+"peran": "Fakturist",
+"tanya": "KA-000012",
+"halaman": "/",
+"harap": "kasus"
+},
+{
+"peran": "Fakturist",
+"tanya": "status KA-000012 bagaimana",
+"halaman": "/",
+"harap": "kasus"
+},
+{
+"peran": "Admin",
+"tanya": "kasus yang lewat tenggat",
+"halaman": "/",
+"harap": "kasus"
+},
+{
+"peran": "Fakturist",
+"tanya": "stok sabun cair 450 ml berapa",
+"halaman": "/",
+"harap": "barang"
+},
+{
+"peran": "Gudang",
+"tanya": "kode barang 101-ABC",
+"halaman": "/",
+"harap": "barang"
+},
+{
+"peran": "Sales",
+"tanya": "stok gudang shampo sachet",
+"halaman": "/",
+"harap": "barang"
+},
+{
+"peran": "Gudang",
+"tanya": "cari produk minyak rambut",
+"halaman": "/",
+"harap": "barang"
+},
+{
+"peran": "Fakturist",
+"tanya": "satuan barang 8991234 apa saja",
+"halaman": "/",
+"harap": "barang"
+},
+{
+"peran": "SPV",
+"tanya": "Pengajuan OFF mana yang masih menunggu?",
+"halaman": "/",
+"harap": "pengajuan_off"
+},
+{
+"peran": "Klaim",
+"tanya": "status batch 12/RB/11/2026",
+"halaman": "/",
+"harap": "pengajuan_off"
+},
+{
+"peran": "SPV",
+"tanya": "opc saya sampai mana",
+"halaman": "/",
+"harap": "pengajuan_off"
+},
+{
+"peran": "Klaim",
+"tanya": "pengajuan 7/FKS/12/2026",
+"halaman": "/",
+"harap": "pengajuan_off"
+},
+{
+"peran": "Klaim",
+"tanya": "Klaim mana yang belum dibayar principal?",
+"halaman": "/",
+"harap": "klaim"
+},
+{
+"peran": "Klaim",
+"tanya": "sisa klaim berapa",
+"halaman": "/",
+"harap": "klaim"
+},
+{
+"peran": "Klaim",
+"tanya": "outstanding per principal",
+"halaman": "/claim-workflow",
+"harap": "klaim"
+},
+{
+"peran": "AdminPromo",
+"tanya": "Program apa yang segera berakhir?",
+"halaman": "/",
+"harap": "promo"
+},
+{
+"peran": "Accounting",
+"tanya": "promo yang menunggu persetujuan",
+"halaman": "/",
+"harap": "promo"
+},
+{
+"peran": "AdminPromo",
+"tanya": "program berlaku hari ini",
+"halaman": "/",
+"harap": "promo"
+},
+{
+"peran": "Accounting",
+"tanya": "diskon apa yang masih jalan",
+"halaman": "/",
+"harap": "promo"
+},
+{
+"peran": "Incaso",
+"tanya": "Pelunasan mana yang belum pasti?",
+"halaman": "/",
+"harap": "pelunasan"
+},
+{
+"peran": "Incaso",
+"tanya": "ada pelunasan gagal?",
+"halaman": "/",
+"harap": "pelunasan"
+},
+{
+"peran": "Finance",
+"tanya": "pelunasan yang belum pasti berapa",
+"halaman": "/",
+"harap": "pelunasan"
+},
+{
+"peran": "Sales",
+"tanya": "Apakah sistem sedang terganggu?",
+"halaman": "/",
+"harap": "gangguan"
+},
+{
+"peran": "Fakturist",
+"tanya": "accurate mati ya?",
+"halaman": "/",
+"harap": "gangguan"
+},
+{
+"peran": "Incaso",
+"tanya": "aplikasinya lambat sekali",
+"halaman": "/",
+"harap": "gangguan"
+},
+{
+"peran": "Sales",
+"tanya": "Klaim mana yang belum dibayar principal?",
+"halaman": "/",
+"harap": "ditolak:klaim"
+},
+{
+"peran": "Sales",
+"tanya": "antrean faktur",
+"halaman": "/",
+"harap": "ditolak:antrean"
+},
+{
+"peran": "Sales",
+"tanya": "pelunasan yang belum pasti",
+"halaman": "/",
+"harap": "ditolak:pelunasan"
+},
+{
+"peran": "Fakturist",
+"tanya": "pencapaian BUDIMAN bulan ini",
+"halaman": "/",
+"harap": "ditolak:kinerja"
+},
+{
+"peran": "Gudang",
+"tanya": "Apakah INV/2026/12/00001 sudah lunas?",
+"halaman": "/",
+"harap": "ditolak:faktur"
+},
+{
+"peran": "Sales",
+"tanya": "INV/2026/12/00001",
+"halaman": "/",
+"harap": "ditolak:faktur"
+},
+{
+"peran": "Incaso",
+"tanya": "outstanding klaim berapa",
+"halaman": "/",
+"harap": "ditolak:klaim"
+},
+{
+"peran": "Gudang",
+"tanya": "kasus apa yang menunggu",
+"halaman": "/",
+"harap": "ditolak:kasus"
+},
+{
+"peran": "Sales",
+"tanya": "KA-000012",
+"halaman": "/",
+"harap": "ditolak:kasus"
+},
+{
+"peran": "Finance",
+"tanya": "toko mana yang harus saya kunjungi",
+"halaman": "/",
+"harap": "ditolak:rute"
+},
+{
+"peran": "Incaso",
+"tanya": "program apa yang segera berakhir",
+"halaman": "/",
+"harap": "ditolak:promo"
+},
+{
+"peran": "Gudang",
+"tanya": "pelunasan toko",
+"halaman": "/",
+"harap": "ditolak:pelunasan"
+},
+{
+"peran": "Fakturist",
+"tanya": "buka antrean faktur",
+"halaman": "/",
+"harap": "menu",
+"cari": "/antrean-faktur"
+},
+{
+"peran": "Sales",
+"tanya": "di mana menu form kontrol",
+"halaman": "/",
+"harap": "menu",
+"cari": "/form-kontrol"
+},
+{
+"peran": "Klaim",
+"tanya": "buka claim workflow",
+"halaman": "/",
+"harap": "menu",
+"cari": "/claim-workflow"
+},
+{
+"peran": "Admin",
+"tanya": "buka halaman user",
+"halaman": "/",
+"harap": "menu",
+"cari": "/admin/users"
+},
+{
+"peran": "Admin",
+"tanya": "tampilkan pusat barang",
+"halaman": "/",
+"harap": "menu",
+"cari": "/pusat-barang"
+},
+{
+"peran": "Incaso",
+"tanya": "buka menu pelunasan",
+"halaman": "/",
+"harap": "menu",
+"cari": "/pelunasan"
+},
+{
+"peran": "Sales",
+"tanya": "buka finance",
+"halaman": "/",
+"harap": "menu",
+"cari": null
+},
+{
+"peran": "Admin",
+"tanya": "dimana halaman kamus kpi",
+"halaman": "/",
+"harap": "menu",
+"cari": "/kamus-kpi"
+},
+{
+"peran": "SPV",
+"tanya": "Bagaimana cara mengajukan OFF Program?",
+"halaman": "/",
+"harap": "panduan",
+"judul": "Bagaimana cara mengajukan OFF Program?"
+},
+{
+"peran": "SPV",
+"tanya": "dokumen apa yang wajib untuk pengajuan off",
+"halaman": "/",
+"harap": "panduan",
+"judul": "Dokumen apa yang wajib untuk pengajuan OFF?"
+},
+{
+"peran": "Sales",
+"tanya": "cara check in kunjungan",
+"halaman": "/",
+"harap": "panduan",
+"judul": "Bagaimana Sales menjalankan kunjungan?"
+},
+{
+"peran": "Sales",
+"tanya": "apa itu JKS",
+"halaman": "/",
+"harap": "panduan",
+"judul": "Apa itu JKS?"
+},
+{
+"peran": "Sales",
+"tanya": "bagaimana mencatat toko tidak order",
+"halaman": "/",
+"harap": "panduan",
+"judul": "Bagaimana mencatat toko yang tidak order?"
+},
+{
+"peran": "Fakturist",
+"tanya": "bagaimana cara unggah order principal",
+"halaman": "/",
+"harap": "panduan",
+"judul": "Bagaimana memproses order dari principal?"
+},
+{
+"peran": "Fakturist",
+"tanya": "apa yang harus dilakukan kalau faktur ditolak",
+"halaman": "/kamus-kpi",
+"harap": "panduan",
+"judul": "Apa yang dilakukan bila faktur ditolak Accurate?"
+},
+{
+"peran": "Incaso",
+"tanya": "cara kirim pelunasan",
+"halaman": "/",
+"harap": "panduan",
+"judul": "Bagaimana mengirim pelunasan toko ke Accurate?"
+},
+{
+"peran": "SPV",
+"tanya": "cara menugaskan pengganti sales yang cuti",
+"halaman": "/",
+"harap": "panduan",
+"judul": "Bagaimana menugaskan Sales pengganti?"
+},
+{
+"peran": "AdminPromo",
+"tanya": "bagaimana promo disetujui",
+"halaman": "/",
+"harap": "panduan",
+"judul": "Bagaimana promo disetujui sebelum dipakai di faktur?"
+},
+{
+"peran": "Sales",
+"tanya": "cara ganti password",
+"halaman": "/",
+"harap": "panduan",
+"judul": "Bagaimana cara masuk atau mengganti sandi?"
+},
+{
+"peran": "Admin",
+"tanya": "bagaimana cara mapping barang principal",
+"halaman": "/",
+"harap": "panduan",
+"judul": "Bagaimana memetakan kode barang atau toko principal?"
+},
+{
+"peran": "SPV",
+"tanya": "apa arti EC",
+"halaman": "/",
+"harap": "panduan",
+"judul": "Apa arti EC transaksi?"
+},
+{
+"peran": "SPV",
+"tanya": "apa itu AO",
+"halaman": "/",
+"harap": "panduan",
+"judul": "Apa arti AO per principal?"
+},
+{
+"peran": "Sales",
+"tanya": "cara instal aplikasi di android",
+"halaman": "/",
+"harap": "panduan",
+"judul": "Bagaimana memasang aplikasi di ponsel?"
+},
+{
+"peran": "Gudang",
+"tanya": "bagaimana kalau barang belum ada di accurate",
+"halaman": "/",
+"harap": "panduan",
+"judul": "Bagaimana bila barang belum ada di Accurate?"
+},
+{
+"peran": "Klaim",
+"tanya": "cara memberi nomor klaim",
+"halaman": "/",
+"harap": "panduan",
+"judul": "Bagaimana cara memberi nomor klaim?"
+},
+{
+"peran": "Sales",
+"tanya": "bagaimana cara mengajkan off progam",
+"halaman": "/",
+"harap": "panduan",
+"judul": "Bagaimana cara mengajukan OFF Program?"
+},
+{
+"peran": "Sales",
+"tanya": "bagaimana cara mengurus cuti melahirkan",
+"halaman": "/",
+"harap": "tidak_ada"
+},
+{
+"peran": "Incaso",
+"tanya": "siapa yang menang piala dunia",
+"halaman": "/",
+"harap": "tidak_ada"
+},
+{
+"peran": "Gudang",
+"tanya": "resep rendang padang",
+"halaman": "/",
+"harap": "tidak_ada"
+},
+{
+"peran": "Fakturist",
+"tanya": "bagaimana cara menghapus semua faktur sekaligus tanpa jejak",
+"halaman": "/",
+"harap": "tidak_ada"
+},
+  {"peran": "Fakturist", "tanya": "faktur mana yang belum masuk accurate", "halaman": "/antrean-faktur", "harap": "antrean"},
+  {"peran": "Fakturist", "tanya": "INV/2026/12/00001 belum masuk accurate", "halaman": "/antrean-faktur", "harap": "faktur"},
+  {"peran": "SPV", "tanya": "Bagaimana pencapaian tim bulan ini?", "halaman": "/form-kontrol", "harap": "kinerja"},
+  {"peran": "Sales", "tanya": "bagaimana rute hari ini", "halaman": "/", "harap": "rute"}
+]
