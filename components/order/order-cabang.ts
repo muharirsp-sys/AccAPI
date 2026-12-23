@@ -245,6 +245,10 @@ const ATURAN: Record<string, Aturan> = {
         judul: "Belum ada aturan promo yang terbit", pesan: (d) => dariServer(d, "Belum ada aturan promo terbit; order belum bisa dihitung."),
         tindakan: "Minta tim Promo menerbitkan Summary lebih dulu, lalu coba lagi.", menolak: true,
     },
+    ATURAN_BELUM_DISETUJUI: {
+        judul: "Aturan promo belum disetujui", pesan: (d) => dariServer(d, "Aturan promo yang terbit belum disetujui SM dan Accounting; order belum bisa dihitung."),
+        tindakan: "Minta SM dan Accounting memeriksanya di Persetujuan Promo, lalu coba lagi.", menolak: true,
+    },
     DATA_TIDAK_VALID: {
         judul: "Data order tidak valid", pesan: (d) => dariServer(d, "Isi order tidak sesuai aturan server."),
         tindakan: "Periksa tanggal, jumlah, dan satuan di barisnya, lalu coba lagi.", menolak: true,

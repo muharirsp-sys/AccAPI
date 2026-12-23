@@ -195,22 +195,22 @@ test("Daftar outlet: unggah dua langkah (pilih berkas lalu dialog dengan berkas,
     await expect(main.getByRole("status").filter({ hasText: "4 outlet masuk daftar DAFTAR A" })).toBeVisible();
 });
 
-test("Gerbang faktur: Muat yang ditolak server tetap di dialog dengan sebabnya, daftar yang ditolak ada di strip halaman", async ({ page }) => {
+test("Gerbang faktur: pengajuan yang ditolak server tetap di dialog dengan sebabnya, daftar yang ditolak ada di strip halaman", async ({ page }) => {
     const entri = { draft_id: "lain1", title: "Principal A Okt", published_at: "2026-10-02", surat_program: "SURAT-A/10", principal: "PRINCIPLE A", nama_program: "Program A", kelompok: "", period: { start: "2026-10-01", end: "2026-10-31" }, programs: 3, codes: ["A"], sudahDimuat: false };
     await page.route((u) => u.host === "localhost:8000", (r) => fastapi(r, { ok: true, principles: {}, drafts: [] }));
     await page.route(path("/api/promo-rule/from-summary"), (r) => {
-        if (r.request().method() === "POST") return r.fulfill(json({ ok: false, error: "Surat ini sudah diubah manual, muat ulang ditolak.", ditolak: ["Program rafaksi tidak bisa dinyatakan utuh"] }, 409));
+        if (r.request().method() === "POST") return r.fulfill(json({ ok: false, error: "Surat ini punya aturan yang diketik manual.", ditolak: ["Program rafaksi tidak bisa dinyatakan utuh"] }, 409));
         if (new URL(r.request().url()).searchParams.get("simulate")) return r.fulfill(json({ ok: true, simulasi: { ok: true, suratProgram: "SURAT-A/10", ruleCount: 3, groups: [], refused: [], notes: [], warnings: [], trial: { lines: 10, explained: 10, noDiscount: 0, unexplained: [] } },
             persetujuan: { dicentang: true, dicentangOleh: "Maya", dicentangPada: "2026-10-06T02:00:00Z", catatan: "", buktiNama: "ttd.pdf", buktiUkuran: 20480, buktiOleh: "Maya", buktiPada: "2026-10-06T02:00:00Z" } }));
         return r.fulfill(json({ ok: true, published: [entri] }));
     });
     await page.goto("/summary", NAV);
-    const gerbang = page.locator("main").getByRole("region", { name: "Langkah berikutnya: masuk gerbang faktur" });
+    const gerbang = page.locator("main").getByRole("region", { name: "Langkah berikutnya: persetujuan" });
     await gerbang.getByRole("table", { name: "Publikasi Summary" }).getByRole("button", { name: "Simulasikan" }).click(NAV);
-    await gerbang.getByRole("button", { name: "Muat ke gerbang faktur…" }).click();
+    await gerbang.getByRole("button", { name: "Ajukan ke SM…" }).click();
     const dlg = page.getByRole("dialog");
-    await dlg.getByRole("button", { name: "Muat aturan" }).click();
-    await expect(dlg.getByRole("alert")).toContainText("Surat ini sudah diubah manual, muat ulang ditolak.");
+    await dlg.getByRole("button", { name: "Ajukan", exact: true }).click();
+    await expect(dlg.getByRole("alert")).toContainText("Surat ini punya aturan yang diketik manual.");
     await expect(dlg).toBeVisible(); // konteks tidak hilang
     await expect(gerbang.getByText("Program rafaksi tidak bisa dinyatakan utuh").first()).toBeVisible();
 });
@@ -241,7 +241,7 @@ test("Summary: buka draf, siklus, Terbitkan butuh centang; gerbang faktur menung
     await expect(main.getByText("1 catatan pembacaan:")).toBeVisible();
     // Urutan bagian mengikuti siklus (Surat di atas Gerbang faktur) dan hanya aksi tahap aktif yang primary (Terbitkan di footer).
     const yAtas = async (nama: string) => (await main.getByRole("region", { name: nama }).boundingBox())!.y;
-    expect(await yAtas("Surat")).toBeLessThan(await yAtas("Langkah berikutnya: masuk gerbang faktur"));
+    expect(await yAtas("Surat")).toBeLessThan(await yAtas("Langkah berikutnya: persetujuan"));
     expect(await yAtas("Aturan tersusun")).toBeLessThan(await yAtas("Dipakai di mana"));
     await expect(main.locator("button.fi-btn--primary:visible")).toHaveCount(1);
     await expect(main.getByRole("table", { name: "Aturan tersusun" })).toContainText("diskon 3%");
@@ -254,17 +254,17 @@ test("Summary: buka draf, siklus, Terbitkan butuh centang; gerbang faktur menung
     await dlg.getByRole("button", { name: "Terbitkan" }).click();
     await expect(dlg).toBeHidden();
     expect(publish[0]).toMatchObject({ reviewed: true, revision: 3 });
-    await expect(main.getByRole("status").filter({ hasText: "terbit" }).first()).toContainText("dipakai mesin order");
+    await expect(main.getByRole("status").filter({ hasText: "terbit" }).first()).toContainText("sesudah disetujui SM dan Accounting");
     await expect(main.locator(".fi-ftb").getByRole("button", { name: "Cabut publikasi…" })).toBeVisible();
 
-    const gerbang = main.getByRole("region", { name: "Langkah berikutnya: masuk gerbang faktur" });
+    const gerbang = main.getByRole("region", { name: "Langkah berikutnya: persetujuan" });
     await gerbang.getByRole("table", { name: "Publikasi Summary" }).getByRole("button", { name: "Simulasikan" }).click();
     await expect(gerbang).toContainText("Diuji atas faktur nyata");
-    const muat = gerbang.getByRole("button", { name: "Muat ke gerbang faktur…" });
+    const muat = gerbang.getByRole("button", { name: "Ajukan ke SM…" });
     await expect(muat).toBeDisabled();
     await expect(muat).toHaveAttribute("title", "Lengkapi bukti tanda tangan dan pernyataan");
-    // BL-53 kini keterangan biasa; satu catatan varian per layar = BL-51 (audit No 80).
-    await expect(gerbang.getByLabel("Usulan BL-51, BL-53")).toContainText("termasuk penerbitnya sendiri; belum ada pemeriksa kedua"); // hanya Admin (tinjauan K2)
+    // BL-53 (pemeriksa kedua) selesai lewat Persetujuan Promo; tinggal BL-51 (audit No 80), hanya Admin (tinjauan K2).
+    await expect(gerbang.getByLabel("Usulan BL-51")).toContainText("jalur terbit sendiri");
     await expect(main.getByRole("complementary")).toHaveCount(1);
 });
 
@@ -313,29 +313,31 @@ test("Summary: Cabut publikasi (owner 8 Okt) — alasan wajib ≥ 5 karakter, pa
     await expect(main.getByRole("status").filter({ hasText: "Publikasi dicabut" })).toBeVisible();
 });
 
-test("Gerbang faktur: bukti + pernyataan lengkap → Muat lewat dialog; pesan hasil dan daftar ditolak tetap tampil, status jadi dimuat", async ({ page }) => {
-    let dimuat = false; const muat: unknown[] = [];
+test("Gerbang faktur: bukti + pernyataan lengkap → Ajukan lewat dialog; hasil dan daftar ditolak tetap tampil, bukti terkunci selama diperiksa", async ({ page }) => {
+    let pengajuan: { id: number; versi: number; status: string } | null = null; const kirim: unknown[] = [];
     const entri = { draft_id: "lain1", title: "Godrej Okt", published_at: "2026-10-02", surat_program: "GDI/10", principal: "GODREJ", nama_program: "Hit", kelompok: "", period: { start: "2026-10-01", end: "2026-10-31" }, programs: 3, codes: ["A"] };
     await page.route((u) => u.host === "localhost:8000", (r) => fastapi(r, { ok: true, principles: {}, drafts: [] }));
     await page.route(path("/api/promo-rule/from-summary"), (r) => {
-        if (r.request().method() === "POST") { muat.push(r.request().postDataJSON()); dimuat = true; return r.fulfill(json({ ok: true, aturan: 3, suratProgram: "GDI/10", outlet: 0, ditolak: ["Program rafaksi tidak bisa dinyatakan utuh"], catatan: [] })); }
+        if (r.request().method() === "POST") { kirim.push(r.request().postDataJSON()); pengajuan = { id: 7, versi: 1, status: "menunggu_sm" }; return r.fulfill(json({ ok: true, id: 7, versi: 1, status: "menunggu_sm", aturan: 3, suratProgram: "GDI/10", ditolak: ["Program rafaksi tidak bisa dinyatakan utuh"], catatan: [] })); }
         if (new URL(r.request().url()).searchParams.get("simulate")) return r.fulfill(json({ ok: true, simulasi: { ok: true, suratProgram: "GDI/10", ruleCount: 3, groups: [], refused: ["Program rafaksi tidak bisa dinyatakan utuh"], notes: ["Satuan KRT dibaca dari master"], warnings: [], trial: { lines: 10, explained: 10, noDiscount: 0, unexplained: [] } },
             persetujuan: { dicentang: true, dicentangOleh: "Maya", dicentangPada: "2026-10-06T02:00:00Z", catatan: "", buktiNama: "ttd.pdf", buktiUkuran: 20480, buktiOleh: "Maya", buktiPada: "2026-10-06T02:00:00Z" } }));
-        return r.fulfill(json({ ok: true, published: [{ ...entri, sudahDimuat: dimuat }] }));
+        return r.fulfill(json({ ok: true, published: [{ ...entri, sudahDimuat: false, pengajuan }] }));
     });
     await page.goto("/summary", NAV);
-    const gerbang = page.locator("main").getByRole("region", { name: "Langkah berikutnya: masuk gerbang faktur" });
+    const gerbang = page.locator("main").getByRole("region", { name: "Langkah berikutnya: persetujuan" });
     await gerbang.getByRole("table", { name: "Publikasi Summary" }).getByRole("button", { name: "Simulasikan" }).click(NAV);
     await expect(gerbang.getByText("Satuan KRT dibaca dari master")).toBeVisible();
-    await gerbang.getByRole("button", { name: "Muat ke gerbang faktur…" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Muat aturan" }).click();
-    await expect(page.getByRole("dialog")).toBeHidden();
-    expect(muat[0]).toEqual({ draftId: "lain1" });
-    await expect(gerbang.getByText("3 aturan surat GDI/10 dimuat ke gerbang faktur.")).toBeVisible();
+    await gerbang.getByRole("button", { name: "Ajukan ke SM…" }).click();
+    const dlg = page.getByRole("dialog");
+    await dlg.getByLabel("Catatan untuk pemeriksa").fill("persen naik dari surat lama");
+    await dlg.getByRole("button", { name: "Ajukan", exact: true }).click();
+    await expect(dlg).toBeHidden();
+    expect(kirim).toEqual([{ draftId: "lain1", catatan: "persen naik dari surat lama" }]);
+    await expect(gerbang.getByText("3 aturan surat GDI/10 diajukan sebagai versi 1.")).toBeVisible();
     await expect(gerbang.getByText("Program rafaksi tidak bisa dinyatakan utuh").first()).toBeVisible();
-    await expect(gerbang.getByRole("button", { name: "Muat ulang ke gerbang faktur…" })).toBeVisible();
-    await gerbang.getByRole("button", { name: "Muat ulang ke gerbang faktur…" }).click();
-    await expect(page.getByRole("dialog")).toContainText("Surat ini sudah pernah dimuat.");
+    await expect(gerbang.getByRole("button", { name: "Ajukan versi baru ke SM…" })).toBeDisabled();
+    await expect(gerbang.getByRole("button", { name: "Cabut pernyataan…" })).toBeDisabled();
+    await expect(gerbang.getByRole("link", { name: "Buka pengajuan versi 1" })).toHaveAttribute("href", "/persetujuan-promo?id=7");
 });
 
 test("ponsel: empat layar Promo tanpa gulir menyamping", async ({ page }) => {

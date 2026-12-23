@@ -211,9 +211,10 @@ export type Putusan = { bucket: Golongan; amount: number; by: string; ruleId?: n
  * MENGGANTI baris aturan (hapus + sisip, id baru); kunci ini tetap sama selama surat, kelompok,
  * barang, outlet, dan tingkatnya sama. Karena itu keputusan normalisasi merujuk lewat kunci, bukan id
  * (keputusan pengguna 2 Okt 2026). Isi aturannya tetap dinilai ulang tiap rekap (`alasanTakBerlaku`).
+ * Akhiran "[s.d. TANGGAL]" milik versi lama (lib/promo-persetujuan-db.ts `muat`) dibuang supaya keputusan atas faktur lama tidak gugur.
  */
 export const kunciAturan = (rule: Pick<PromoRule, "principal" | "suratProgram" | "promoGroup" | "itemCode" | "customerCode" | "tierNo">) =>
-    JSON.stringify([rule.principal, rule.suratProgram, rule.promoGroup, rule.itemCode, rule.customerCode, rule.tierNo]);
+    JSON.stringify([rule.principal, rule.suratProgram, rule.promoGroup.replace(/ \[s\.d\. [0-9-]{10}\]$/, ""), rule.itemCode, rule.customerCode, rule.tierNo]);
 
 /**
  * Kunci satu potongan: baris faktur + posisi. Satu baris bisa punya dua potongan tak bertuan

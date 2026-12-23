@@ -41,6 +41,7 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
 |---|---|---|---|---|
+| Persetujuan promo | `promo_pengajuan.status` | menunggu_sm → menunggu_accounting → disetujui ↔ dihentikan; menunggu_* → dikembalikan; versi baru menutup yang lama jadi diganti (akhir). Berlaku, menunggu tanggal, dan selesai diturunkan dari periode | satu | `lib/promo-persetujuan.ts` (`ALUR`, `periksaAksi`: pengaju, SM, dan Accounting tiga orang berbeda; `tahapAwal`) + CHECK; tulis di `lib/promo-persetujuan-db.ts` di bawah kunci per principal; uji `lib/promo-persetujuan{,-pg}.test.ts`. |
 | Pengajuan OPC | `off_batch.status` + `sm_status`, `claim_status`, `om_status`, `finance_status`, `final_status`, `locked` | lihat `lib/off-program-control/constants.ts` | sebagian | Gerbang server di `lib/off-program-control/workflow.ts` (`canSubmitBatch`, `canReviewSm`, `canReviewClaim`, `canDecideOm`, `canProcessFinancePayment`, `canOpenFinalClaim`). Tulisnya masih baca-lalu-tulis per route. Antrean Klaim di layar memakai `canReviewClaim` yang sama; predikat SM/OM di `lib/opc-ui.ts` masih salinan. |
 | Refund OPC | `off_refund.status`, `off_batch.refund_status` | Pending → Verified / Rejected | tersebar | `app/api/off-program-control/**/refund/route.ts`. |
 | Tutup periode | `off_period_closure.status` | Terbuka, Ditutup | tersebar | `app/api/off-program-control/periods/route.ts`. |

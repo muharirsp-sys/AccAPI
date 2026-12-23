@@ -120,7 +120,7 @@ async function muatModul() {
         preview: await r("../app/api/orders/preview/route.ts"), hargaRoute: await r("../app/api/orders/harga/route.ts"),
         salesmen: await r("../app/api/orders/salesmen/route.ts"), cariPelanggan: await r("../app/api/customers/search/route.ts"),
         cariBarang: await r("../app/api/items/search/route.ts"), tautan: await r("../app/api/admin/users/[id]/salesman/route.ts"),
-        lookup: await r("../app/api/customers/lookup/route.ts"), channelRoute: await r("../app/api/outlet-channel/route.ts"),
+        lookup: await r("../app/api/customers/lookup/route.ts"), channelRoute: await r("../app/api/outlet-channel/route.ts"), disetujuiRoute: await r("../app/api/promo-rule/disetujui/route.ts"),
     };
 }
 
@@ -819,7 +819,8 @@ function serverNext(): Server {
             const r = new NextRequest(`http://app.test${masuk.url}`, { method: masuk.method, headers, body: potong.length ? Buffer.concat(potong) : undefined });
             const url = String(masuk.url);
             const jawab = url.startsWith("/api/orders/harga") ? await m.hargaRoute.POST(r)
-                : url.startsWith("/api/outlet-channel") ? await m.channelRoute.GET(r) : new Response(JSON.stringify({ error: "tak dikenal" }), { status: 404 });
+                : url.startsWith("/api/outlet-channel") ? await m.channelRoute.GET(r)
+                : url.startsWith("/api/promo-rule/disetujui") ? await m.disetujuiRoute.GET(r) : new Response(JSON.stringify({ error: "tak dikenal" }), { status: 404 });
             keluar.writeHead(jawab.status, { "content-type": "application/json" });
             keluar.end(await jawab.text());
         } catch (e) {
@@ -865,14 +866,23 @@ test("PG O1 E2E promo: pratinjau = tersimpan (Order Sales simpan->tarik, Order B
             await new Promise((ok) => setTimeout(ok, 200));
         }
         E2E.py = PYURL;
-        const surat = (await ke("POST", "/_uji/terbit", "u-admin", { judul: "SURAT KINO", programs: [
+        // Persetujuan promo (0059) dibaca lewat route ASLI; aturan surat di gerbang = sudah disetujui.
+        await utama.pool.query("CREATE TABLE promo_rule (source text, source_ref text, active boolean, promo_group_id text, period_start date, period_end date, customer_code text NOT NULL DEFAULT '')");
+        await utama.pool.query(await readFile(new URL("../db/migrations/0059_promo_pengajuan.sql", import.meta.url), "utf8"));
+        const setujui = (draft: string, nama: string) => utama.pool.query("INSERT INTO promo_rule VALUES ('surat', $1, true, $2, '2026-10-01', '2026-10-31')", [draft, nama]);
+        const terbit = async (body: { judul: string; programs: { id: string }[] }, setuju = true) => {
+            const id = (await ke("POST", "/_uji/terbit", "u-admin", body)).body.draft_id as string;
+            if (setuju) for (const x of body.programs) await setujui(id, x.id);
+            return id;
+        };
+        const surat = await terbit({ judul: "SURAT KINO", programs: [
             program("GT10", { priority: 1 }),
             program("MTBONUS", { priority: 2, channel: "MT", tiers: [{ minimum: "2", percentages: [], rupiah: "0", rupiah_mode: "once", bonus_code: "K-03",
                 bonus_quantity: "1", bonus_unit: "PCS", bonus_scope: "code", repeat: false }] }),
             program("LOY5", { priority: 3, codes: ["K-03"], channel: "ALL", outlet_mode: "only", outlet_classes: ["LOYALTY"],
                 tiers: [{ minimum: "1", percentages: ["5"], rupiah: "0", rupiah_mode: "once", bonus_code: "", bonus_quantity: "0", bonus_unit: "PCS",
                     bonus_scope: "code", repeat: false }] }),
-        ] })).body.draft_id as string;
+        ] }, false);
         await ke("POST", "/_uji/kelas", "u-admin", { klass: "LOYALTY", codes: ["C-A001"] });
         type Hasil = { gross: string; discount: string; net: string; lines: Array<{ code: string; gross: string; net: string; percents: string[] }>;
             bonuses: Array<{ program_id: string; code: string; quantity: string }>; blocked: Array<{ program_id: string; reason: string }> };
@@ -886,6 +896,11 @@ test("PG O1 E2E promo: pratinjau = tersimpan (Order Sales simpan->tarik, Order B
         // ---- A. ORDER SALES (salesman u-sa, pelanggan GT + LOYALTY): pratinjau -> simpan (sesi sales) -> tarik (layanan) = angka sama.
         const tanya = { outlet: "TOKO ANGGREK", channel: "GT", order_date: "2026-10-12", customer_no: "C-A001-KN",
             lines: [{ code: "K-01", unit: "PCS", quantity: "3" }, { code: "K-03", unit: "PCS", quantity: "2" }] };
+        const belum = await pratinjauE2E("u-sa", tanya);
+        assert.deepEqual([belum.status, belum.body.kode], [409, "ATURAN_BELUM_DISETUJUI"], "terbit saja belum dipakai order");
+        for (const nama of ["GT10", "MTBONUS"]) await setujui(surat, nama);
+        assert.deepEqual(ringkas((await pratinjauE2E("u-sa", tanya)).body.result).map((x) => x[3]), ["10", ""], "LOY5 terbit tetapi tidak ikut disetujui");
+        await setujui(surat, "LOY5");
         const pvA = await pratinjauE2E("u-sa", tanya);
         assert.equal(pvA.status, 200, JSON.stringify(pvA.body));
         assert.deepEqual(ringkas(pvA.body.result), [["K-01", "21621.00", "19458.90", "10"], ["K-03", "10000.00", "9500.00", "5"]], "GT 10% + LOYALTY 5%");
@@ -930,7 +945,7 @@ test("PG O1 E2E promo: pratinjau = tersimpan (Order Sales simpan->tarik, Order B
 
         // ---- Aturan diubah SESUDAH beku: order tersimpan tidak berubah.
         await ke("POST", "/_uji/cabut", "u-admin", { draft_id: surat });
-        await ke("POST", "/_uji/terbit", "u-admin", { judul: "SURAT GT20", programs: [program("GT20", { tiers: [{ minimum: "2", percentages: ["20"], rupiah: "0",
+        await terbit({ judul: "SURAT GT20", programs: [program("GT20", { tiers: [{ minimum: "2", percentages: ["20"], rupiah: "0",
             rupiah_mode: "once", bonus_code: "", bonus_quantity: "0", bonus_unit: "PCS", bonus_scope: "code", repeat: false }] })] });
         assert.deepEqual(((await ke("GET", `/orders/${masukA[0].order_id}`, "u-admin")).body.order as { result: Hasil }).result, pvA.body.result);
         assert.deepEqual(((await ke("GET", `/orders/${orderB.id}`, "u-admin")).body.order as { result: Hasil }).result, pvB.body.result);
@@ -939,7 +954,7 @@ test("PG O1 E2E promo: pratinjau = tersimpan (Order Sales simpan->tarik, Order B
         const baru2 = { ...baru, outlet: "TOKO HARUM 2", lines: baru.lines.slice(0, 1) };
         const pvB2 = await pratinjauE2E("u-admin", baru2);
         assert.equal(pvB2.body.result.discount, "0.00", "MT: GT20 tidak berlaku");
-        await ke("POST", "/_uji/terbit", "u-admin", { judul: "SURAT MT5", programs: [program("MT5", { channel: "MT", tiers: [{ minimum: "2",
+        await terbit({ judul: "SURAT MT5", programs: [program("MT5", { channel: "MT", tiers: [{ minimum: "2",
             percentages: ["5"], rupiah: "0", rupiah_mode: "once", bonus_code: "", bonus_quantity: "0", bonus_unit: "PCS", bonus_scope: "code", repeat: false }] })] });
         const usang = await ke("POST", "/orders", "u-admin", { ...baru2, sidik: pvB2.body.sidik });
         assert.deepEqual([usang.status, usang.body.kode], [409, "PRATINJAU_BERUBAH"], JSON.stringify(usang.body));
@@ -955,7 +970,7 @@ test("PG O1 E2E promo: pratinjau = tersimpan (Order Sales simpan->tarik, Order B
         const pvC = await pratinjauE2E("u-sa", tanya2);
         assert.equal(pvC.body.result.discount, "4324.20", "GT20 berlaku saat pratinjau");
         const idC = ((await ke("POST", "/websales/orders", "u-sa", { ...tanya2, sidik: pvC.body.sidik })).body.request as { id: string }).id;
-        await ke("POST", "/_uji/terbit", "u-admin", { judul: "SURAT GT30", programs: [program("GT30", { tiers: [{ minimum: "2", percentages: ["30"],
+        await terbit({ judul: "SURAT GT30", programs: [program("GT30", { tiers: [{ minimum: "2", percentages: ["30"],
             rupiah: "0", rupiah_mode: "once", bonus_code: "", bonus_quantity: "0", bonus_unit: "PCS", bonus_scope: "code", repeat: false }] })] });
         // GT20 (terbit lebih dulu) dan GT30 sama-sama tidak boleh digabung: GT20 tetap menang -> angka SAMA -> tarik MASUK (aturan lain tak membatalkan).
         const tarik2 = await ke("POST", "/orders/pull", "u-admin", {});
@@ -974,8 +989,8 @@ test("PG O1 E2E promo: pratinjau = tersimpan (Order Sales simpan->tarik, Order B
         await utama.pool.query("UPDATE item_selling_price SET price = 7207 WHERE item_no = 'K-01' AND unit_name = 'PCS' AND branch_id = 101 AND effective_date = '2026-08-01'");
 
         // ---- Putaran 2 butir 7: barang BONUS wajib bisa diorder untuk pelanggan (HEINZ untuk pelanggan KINO) — ditolak di pratinjau DAN simpan.
-        const hz = (await ke("POST", "/_uji/terbit", "u-admin", { judul: "SURAT BONUS HZ", programs: [program("BONUSHZ", { codes: ["K-03"], tiers: [{ minimum: "1",
-            percentages: [], rupiah: "0", rupiah_mode: "once", bonus_code: "H-01", bonus_quantity: "1", bonus_unit: "PCS", bonus_scope: "code", repeat: false }] })] })).body.draft_id as string;
+        const hz = await terbit({ judul: "SURAT BONUS HZ", programs: [program("BONUSHZ", { codes: ["K-03"], tiers: [{ minimum: "1",
+            percentages: [], rupiah: "0", rupiah_mode: "once", bonus_code: "H-01", bonus_quantity: "1", bonus_unit: "PCS", bonus_scope: "code", repeat: false }] })] });
         const tanyaBonus = { ...tanya2, outlet: "TOKO ANGGREK BONUS", lines: [{ code: "K-03", unit: "PCS", quantity: "1" }] };
         const pvBonus = await pratinjauE2E("u-sa", tanyaBonus);
         assert.deepEqual([pvBonus.status, pvBonus.body.kode], [409, "BONUS_TIDAK_BISA_DIORDER"], JSON.stringify(pvBonus.body));

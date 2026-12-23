@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import order_cabang  # noqa: E402
 import outlet_channel  # noqa: E402
+from uji_promo import semua_disetujui  # noqa: E402
 import websales_store  # noqa: E402
 from routers import orders, websales  # noqa: E402
 
@@ -149,6 +150,7 @@ def main():
     # Channel outlet ditanyakan ke Next sejak PR #64. Self-check tidak boleh menuntut layanan
     # hidup: yang diuji di sini alur order, bukan jembatan channelnya (itu `test_outlet_channel`).
     outlet_channel.verify = verify_palsu
+    orders.aturan_dipakai = lambda order_date=None: semua_disetujui(orders, order_date)
     order_cabang.periksa = periksa_palsu
     order_cabang.periksa_bonus = bonus_palsu
     fake_auth(orders)

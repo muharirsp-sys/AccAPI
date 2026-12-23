@@ -12,10 +12,11 @@
  */
 import { fakturDalamRentang } from "@/lib/tgl-faktur";
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, ne, notInArray, sql } from "drizzle-orm";
 import * as XLSX from "xlsx";
 import { db } from "@/lib/db";
 import { discountNormalization, invoiceOutbox, promoOutlet, promoRule, salesInvoiceCache } from "@/db/schema";
+import { PESAN_TERKENDALI, suratTerkendali } from "@/lib/promo-persetujuan-db";
 import { resolveRequestPermissionsH } from "@/lib/rbac/resolve";
 import { berhakDaftar, invoiceLines, outletPertama, parseTariff, pemberianPertama, recap, TARIFF_SHEET, type InvoiceLine, type PromoRule, type Putusan } from "@/lib/promo-recap";
 
@@ -323,7 +324,13 @@ export async function POST(request: NextRequest) {
         if (!unik.has(key)) { unik.set(key, row); continue; }
         digabung += 1;
     }
-    const baris = [...unik.values()];
+    // Surat yang sudah disetujui SM dan Accounting hanya berubah lewat pengajuan baru; barisnya dilewati, sisanya tetap dimuat.
+    const adaSekarang = await db.selectDistinct({ suratProgram: promoRule.suratProgram }).from(promoRule).where(eq(promoRule.principal, principal));
+    const terkendali = await suratTerkendali([...values, ...tariff, ...adaSekarang].map((v) => v.suratProgram)), dijaga = notInArray(promoRule.suratProgram, [...terkendali]);
+    const dilewati = new Set([...values, ...tariff].map((v) => v.suratProgram).filter((s) => terkendali.has(s)));
+    if (dilewati.size) issues.unshift(`Dilewati: ${PESAN_TERKENDALI(dilewati)}`);
+    for (let i = tariff.length - 1; i >= 0; i--) if (terkendali.has(tariff[i].suratProgram)) tariff.splice(i, 1);
+    const baris = [...unik.values()].filter((v) => !terkendali.has(v.suratProgram));
 
     const summary = {
         rows: baris.length,
@@ -358,7 +365,7 @@ export async function POST(request: NextRequest) {
                 outletList: promoRule.outletList,
                 outletListMode: promoRule.outletListMode,
             }).from(promoRule).where(and(
-                eq(promoRule.principal, principal), eq(promoRule.customerCode, ""), ne(promoRule.outletList, ""),
+                eq(promoRule.principal, principal), eq(promoRule.customerCode, ""), ne(promoRule.outletList, ""), inArray(promoRule.source, ["", "excel"]), dijaga,
             ));
 
             // HANYA irisan milik jalur Excel (dan baris lama yang belum bertanda). Aturan yang
@@ -367,7 +374,7 @@ export async function POST(request: NextRequest) {
             // berhenti menahan.
             await tx.delete(promoRule).where(and(
                 eq(promoRule.principal, principal), eq(promoRule.customerCode, ""),
-                inArray(promoRule.source, ["", "excel"]),
+                inArray(promoRule.source, ["", "excel"]), dijaga,
             ));
             for (let start = 0; start < baris.length; start += 500) {
                 await tx.insert(promoRule).values(baris.slice(start, start + 500));
@@ -376,7 +383,7 @@ export async function POST(request: NextRequest) {
             for (const ikat of ikatan) {
                 await tx.update(promoRule)
                     .set({ outletList: ikat.outletList, outletListMode: ikat.outletListMode })
-                    .where(and(eq(promoRule.principal, principal), eq(promoRule.customerCode, ""),
+                    .where(and(eq(promoRule.principal, principal), eq(promoRule.customerCode, ""), inArray(promoRule.source, ["", "excel"]),
                         eq(promoRule.suratProgram, ikat.suratProgram)));
             }
             if (ikatan.length) {
@@ -387,7 +394,7 @@ export async function POST(request: NextRequest) {
         if (tariff.length > 0) {
             await tx.delete(promoRule).where(and(
                 eq(promoRule.principal, principal), ne(promoRule.customerCode, ""),
-                inArray(promoRule.source, ["", "tarif"]),
+                inArray(promoRule.source, ["", "tarif"]), dijaga,
             ));
             for (let start = 0; start < tariff.length; start += 500) {
                 await tx.insert(promoRule).values(tariff.slice(start, start + 500));
