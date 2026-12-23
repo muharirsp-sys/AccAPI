@@ -659,7 +659,10 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
         → normalized key; penanda ganda = "ambiguous" (dulu "matched" tanpa data). Master rekening (*.xlsx) TIDAK di git
      -> /payments/finance/data — data finance approval; tahap 3 (owner 10 Des 2026): detail_invoices.invoiceNo = Faktur Pembelian
         Accurate (No. LPB) + invoicePrincipal, potongan, potonganRinci {klaim, pembelian} (boleh keduanya; jumlahnya = potongan, wajib di cart/submit `potongan_rinci` bila LPB berpotongan),
-        catatan; vendor_accurate = pemasok faktur (sinkron) -> Finance "Transfer & posting": posting.ts bacaRencana (GET
+        catatan; vendor_accurate = pemasok faktur (sinkron); nilai_transfer (rute Bank Panin saja) = nominal yang TERCETAK di SPPD: rupiah bulat format_idr
+        per baris surat (_nilai_transfer_sppd: cart_items + _sppd_rows_for_groups, sama dengan cart/submit) = uang yang keluar dari bank; kelebihan bayar dan
+        pembulatan 600136 dihitung dari situ, bukan dari nilai bayar berpecahan; beda > Rp 0,51 per baris = ditahan (alasanTransfer)
+        -> Finance "Transfer & posting": posting.ts bacaRencana (GET
         purchase-invoice/list.do sisa + pemasok + cabang) -> lib/finance-ui rencanaPelunasan (lunas penuh: paymentAmount = sisa, detailDiscount
         110507/710005 potongan + 600136 pembulatan ≤ Rp 1.000, cek = nilaiCek Σ(paymentAmount − diskon) persis 6 desimal, lebih transfer ≤ Rp 10.000 per faktur (BATAS_LEBIH_BAYAR) = Jurnal Umum (debit 210101 + vendorNo, kredit rekening pembayaran) yang dibuat server sesudah posting:
         /api/finance/jurnal-lebih-bayar -> lib/jurnal-lebih-bayar (nilai dari accurate_write_attempt.outcome.lebih_bayar, tanggal/rekening/pemasok/

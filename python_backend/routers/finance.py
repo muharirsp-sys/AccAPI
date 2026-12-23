@@ -47,7 +47,7 @@ from shared import (
     wita_now,
 )
 
-from routers.payments import _bagi_rinci_potongan, _baca_rinci_potongan
+from routers.payments import _bagi_rinci_potongan, _baca_rinci_potongan, _sppd_rows_for_groups
 
 router = APIRouter()
 
@@ -64,6 +64,23 @@ def _rinci_potongan(r: Dict[str, Any], potongan: float) -> Dict[str, float]:
         return {jenis: potongan} if jenis else {}
     rinci = {s(k): parse_number_id(v) for k, v in raw.items() if parse_number_id(v) > 0}
     return rinci if abs(sum(rinci.values()) - potongan) <= 0.01 else {}
+
+def _nilai_transfer_sppd(db: Dict[str, Any], g: Dict[str, Any]) -> float:
+    """Uang yang keluar untuk satu baris Finance rute Bank Panin = nominal yang DICETAK di SPPD: rupiah bulat (format_idr) per baris surat,
+    bukan nilai bayar yang bisa berpecahan sen. Baris dan angkanya sama dengan cart/submit: satu per principal sebesar nilai di
+    cart_items (jumlah alokasi per rekaman bisa bergeser di ujung float), jenis VA per No. VA. Baris tidak bisa disusun ulang (VA lama
+    tanpa nomor, sebelum 9 Des 2026: satu blok per principal) = satu baris sebesar totalnya."""
+    gk = f"{g['principle']}||{g['tipe_pengajuan']}"
+    sub = (db.get("submissions") or {}).get(g["submission_id"]) or {}
+    cart = (sub.get("cart_items") or {}).get(gk) or {}
+    total = parse_number_id(cart.get("nilai_pembayaran", g["total_nilai"]))
+    recs = g["rekaman"]
+    baris, galat = _sppd_rows_for_groups(
+        {gk: recs}, {gk: g["jenis_pembayaran"]}, {gk: total},
+        {r["record_id"]: parse_number_id(r.get("nilai_invoice", r.get("nilai_principle", 0))) for r in recs},
+        {r["record_id"]: s(r.get("nomor_va", "")) for r in recs})
+    return float(sum(int(format_idr(n).replace(".", "")) for n in ([total] if galat else [b[2] for b in baris])))
+
 
 @router.get("/payments/finance/data")
 def payments_finance_data(request: Request):
@@ -121,6 +138,7 @@ def payments_finance_data(request: Request):
             "statuses": [],
             "invoice_list": [],
             "detail_invoices": [],
+            "rekaman": [],
             "jenis_pembayaran": "",
             "keterangan": "",
             "sppd_no": "",
@@ -135,6 +153,7 @@ def payments_finance_data(request: Request):
             "accurate_post_resolution": None,
             "submitted_date": target_payment_date,
         })
+        g["rekaman"].append({**r, "record_id": s(rec_key)})
         g["total_nilai"] += amount
         g["total_invoice"] += nilai_invoice
         g["total_potongan"] += potongan
@@ -278,6 +297,8 @@ def payments_finance_data(request: Request):
             "accurate_post_resolution": g.get("accurate_post_resolution"),
             "mapping": mapping,
             "payment_method": method_val,
+            # Hanya rute SPPD; tanpa kunci ini (Non Panin) uang transfernya = total_nilai.
+            **({"nilai_transfer": _nilai_transfer_sppd(db, g)} if method_val == "Bank Panin" else {}),
             "status_pembayaran": status_val,
             "submitted_date": g["submitted_date"],
         })
