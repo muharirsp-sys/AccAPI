@@ -17,6 +17,7 @@
  *     submission ber-scope `per_item`. Aman dijalankan berkali-kali.
  *   - Mode `all_items`: paksa setiap item memiliki paket per_item baru;
  *     item yang sudah berada di per_item lama tetap di-skip (idempoten).
+ *   - Item di berkas yang sudah siap/dikirim di-skip (kunci per berkas); PDF berkas yang kehilangan item dilepas.
  *
  * Catatan transisi R7:
  *   - Tidak menyentuh dokumen / payment / close behavior.
@@ -28,7 +29,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
     claimSubmission,
@@ -39,15 +40,15 @@ import {
     claimAuditScopes,
     claimSubmissionScopes,
     claimSubmissionStatuses,
-    claimWorkflowStatuses,
-    isSubmissionEditableWorkflowStatus,
     recalcSubmissionTotals,
-    recalcWorkflowAggregateFromSubmissions,
+    recalcWorkflowAggregateWithPayments,
     requireClaimSession,
     SCOPE_LABEL_MAX_LENGTH,
     writeClaimAudit,
     lockClaimWorkflow,
 } from "@/lib/claim-workflow";
+import { hapusBerkasPdf, kosongkanDokumenBerkas } from "@/lib/claim-workflow/berkas-db";
+import { berkasTerbuka } from "@/lib/claim-workflow/tax";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 
 type Context = { params: Promise<{ id: string }> };
@@ -133,26 +134,6 @@ export async function POST(request: Request, context: Context) {
                     },
                 } as const;
             }
-            if (workflow.status === claimWorkflowStatuses.closed) {
-                return {
-                    error: {
-                        status: 409,
-                        code: "CLAIM_SUBMISSION_WORKFLOW_CLOSED",
-                        message: "Claim Workflow sudah Closed; tidak dapat membuat paket per item.",
-                    },
-                } as const;
-            }
-            if (!isSubmissionEditableWorkflowStatus(workflow.status)) {
-                return {
-                    error: {
-                        status: 409,
-                        code: "CLAIM_SUBMISSION_WORKFLOW_LOCKED",
-                        message:
-                            "Paket per item hanya dapat dibuat saat workflow Draft atau Need Revision.",
-                    },
-                } as const;
-            }
-
             // Ambil semua item workflow + scope submission saat ini.
             const items = await tx
                 .select({
@@ -168,7 +149,8 @@ export async function POST(request: Request, context: Context) {
                     nilaiKlaim: claimWorkflowItem.nilaiKlaim,
                 })
                 .from(claimWorkflowItem)
-                .where(eq(claimWorkflowItem.claimWorkflowId, id));
+                .where(eq(claimWorkflowItem.claimWorkflowId, id))
+                .orderBy(asc(claimWorkflowItem.createdAt), asc(claimWorkflowItem.id));
 
             if (items.length === 0) {
                 return {
@@ -178,30 +160,14 @@ export async function POST(request: Request, context: Context) {
                     createdSubmissionIds: [] as string[],
                     affectedItemIds: [] as string[],
                     previousSubmissionIds: [] as string[],
+                    pdfLama: [] as string[],
                 } as const;
             }
 
-            // Map submissionId → scope (untuk filter per_item).
-            const submissionScopeMap = new Map<string, string>();
-            const submissionIds = Array.from(
-                new Set(
-                    items
-                        .map((it) => it.claimSubmissionId)
-                        .filter((v): v is string => typeof v === "string" && v.length > 0),
-                ),
-            );
-            if (submissionIds.length > 0) {
-                const subsRows = await tx
-                    .select({
-                        id: claimSubmission.id,
-                        scope: claimSubmission.scope,
-                    })
-                    .from(claimSubmission)
-                    .where(eq(claimSubmission.claimWorkflowId, id));
-                for (const row of subsRows) {
-                    submissionScopeMap.set(row.id, row.scope);
-                }
-            }
+            const berkasSekarang = new Map((await tx
+                .select({ id: claimSubmission.id, scope: claimSubmission.scope, status: claimSubmission.status })
+                .from(claimSubmission)
+                .where(eq(claimSubmission.claimWorkflowId, id))).map((b) => [b.id, b]));
 
             // Tentukan target item:
             //   all_unassigned: skip item yang sudah berada di per_item.
@@ -212,9 +178,8 @@ export async function POST(request: Request, context: Context) {
             // tetap mungkin tanpa breaking call site.
             void mode; // mode currently behaves the same; reserved for R7h
             const targetItems = items.filter((it) => {
-                if (!it.claimSubmissionId) return true;
-                const scope = submissionScopeMap.get(it.claimSubmissionId);
-                return scope !== claimSubmissionScopes.perItem;
+                const berkas = it.claimSubmissionId ? berkasSekarang.get(it.claimSubmissionId) : undefined;
+                return !berkas || (berkas.scope !== claimSubmissionScopes.perItem && berkasTerbuka(berkas.status));
             });
 
             if (targetItems.length === 0) {
@@ -225,6 +190,7 @@ export async function POST(request: Request, context: Context) {
                     createdSubmissionIds: [] as string[],
                     affectedItemIds: [] as string[],
                     previousSubmissionIds: [] as string[],
+                    pdfLama: [] as string[],
                 } as const;
             }
 
@@ -265,7 +231,7 @@ export async function POST(request: Request, context: Context) {
                     closedBy: null,
                     closeNote: null,
                     createdBy: actor.id,
-                    createdAt: now,
+                    createdAt: new Date(now.getTime() + createdSubmissionIds.length), // urutan berkas = urutan item
                     updatedAt: now,
                 });
                 createdSubmissionIds.push(submissionId);
@@ -290,7 +256,8 @@ export async function POST(request: Request, context: Context) {
             }
 
             // Recalc cache aggregate workflow.
-            const aggregate = await recalcWorkflowAggregateFromSubmissions(tx, id, now);
+            const aggregate = await recalcWorkflowAggregateWithPayments(tx, id, now);
+            const pdfLama = await kosongkanDokumenBerkas(tx, [...previousSubmissionIds], now);
 
             await writeClaimAudit({
                 claimWorkflowId: id,
@@ -317,6 +284,7 @@ export async function POST(request: Request, context: Context) {
                 createdSubmissionIds,
                 affectedItemIds,
                 previousSubmissionIds: Array.from(previousSubmissionIds),
+                pdfLama,
             } as const;
         });
 
@@ -327,6 +295,7 @@ export async function POST(request: Request, context: Context) {
             );
         }
 
+        await hapusBerkasPdf(result.pdfLama);
         return NextResponse.json({
             ok: true,
             success: true,

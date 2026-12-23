@@ -5,7 +5,7 @@
  *         Summary, Paid (transaction-based), Outstanding.
  * Caller: app/api/claim-workflow/reports/* (JSON + CSV) dan UI report
  *         page. Helper tidak menulis DB.
- * Dependensi: drizzle-orm, lib/claim-workflow/calculations.
+ * Dependensi: drizzle-orm, lib/claim-workflow/{calculations,berkas-db,tax}. Kolom Status Tax di Summary = tahap Tax berkas hari ini.
  * Side Effects: Tidak ada (read-only).
  *
  * Phase R7e — Reports per submission:
@@ -20,20 +20,21 @@
  *   - Hanya status production yang masuk report. Legacy PEKA/EC/CN tidak
  *     boleh memperluas dataset.
  */
-import { and, asc, count, desc, eq, gte, inArray, lte, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
     claimPayment,
     claimSubmission,
     claimWorkflow,
-    claimWorkflowItem,
     offBatch,
 } from "@/db/schema";
+import { muatBerkas } from "./berkas-db";
 import { calculateRemainingAmount, sumActivePayments } from "./calculations";
 import {
     claimSubmissionStatusList,
     claimWorkflowStatuses,
 } from "./constants";
+import { LABEL_TAX } from "./tax";
 
 // =============================================================================
 // CSV serializer
@@ -190,6 +191,7 @@ export type SummaryReportRow = {
     scopeLabel: string | null;
     submissionStatus: string;
     workflowAggregateStatus: string | null;
+    taxStatus: string;
     principleCode: string;
     principleName: string;
     totalDpp: number;
@@ -247,23 +249,9 @@ export async function buildSummaryReport(filters: SummaryReportFilters): Promise
     const submissionIds = rows.map((r) => r.submission.id);
     const paymentsBySubmission = await loadPaymentsForSubmissions(submissionIds);
 
-    // itemCount per submission via single GROUP BY.
-    const itemCountMap = new Map<string, number>();
-    if (submissionIds.length > 0) {
-        const itemRows = await db
-            .select({
-                claimSubmissionId: claimWorkflowItem.claimSubmissionId,
-                count: count(claimWorkflowItem.id),
-            })
-            .from(claimWorkflowItem)
-            .where(inArray(claimWorkflowItem.claimSubmissionId, submissionIds as string[]))
-            .groupBy(claimWorkflowItem.claimSubmissionId);
-        for (const row of itemRows) {
-            if (row.claimSubmissionId) {
-                itemCountMap.set(row.claimSubmissionId, Number(row.count || 0));
-            }
-        }
-    }
+    const berkas = await muatBerkas(db, [...new Set(rows.map((r) => r.workflow.id))]);
+    const itemCountMap = new Map(berkas.map((b) => [b.id, b.items.length]));
+    const tahapBerkas = new Map(berkas.map((b) => [b.id, b.tahap]));
 
     return rows.map(({ submission: s, workflow: w, offNoPengajuan }) => {
         const totalClaim = Number(s.totalClaim || 0);
@@ -282,6 +270,7 @@ export async function buildSummaryReport(filters: SummaryReportFilters): Promise
             scopeLabel: s.scopeLabel,
             submissionStatus: s.status,
             workflowAggregateStatus: w.aggregateStatus,
+            taxStatus: LABEL_TAX[tahapBerkas.get(s.id) ?? "tidak_perlu"],
             principleCode: w.principleCode,
             principleName: w.principleName,
             totalDpp: Number(s.totalDpp || 0),
@@ -309,6 +298,7 @@ export const SUMMARY_REPORT_COLUMNS: ReadonlyArray<{ key: keyof SummaryReportRow
     { key: "scopeLabel", label: "Scope Label" },
     { key: "submissionStatus", label: "Submission Status" },
     { key: "workflowAggregateStatus", label: "Workflow Aggregate Status" },
+    { key: "taxStatus", label: "Status Tax" },
     { key: "principleCode", label: "Principle Code" },
     { key: "principleName", label: "Principle Name" },
     { key: "totalDpp", label: "Total DPP" },

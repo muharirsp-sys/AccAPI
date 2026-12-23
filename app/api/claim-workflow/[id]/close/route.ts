@@ -19,7 +19,7 @@
  *     - totalPaid (recalc dari active payment) >= totalClaim
  *     - remainingAmount (recalc) = 0
  *     - claim_letter_pdf_path / summary_pdf_path / receipt_pdf_path
- *       semuanya present
+ *       milik BERKASNYA semuanya present
  *     - bukan sudah Closed dan bukan Cancelled
  *     - note non-empty
  *   Tidak butuh PEKA / EC / CN. Tidak menyentuh OFF.
@@ -90,7 +90,7 @@ export async function POST(request: Request, context: Context) {
 
             // Phase R7e — Multi No Claim close guard:
             const submissions = await tx
-                .select({ id: claimSubmission.id, status: claimSubmission.status })
+                .select()
                 .from(claimSubmission)
                 .where(eq(claimSubmission.claimWorkflowId, id));
             if (submissions.length > 1) {
@@ -102,7 +102,8 @@ export async function POST(request: Request, context: Context) {
                     },
                 } as const;
             }
-            const targetSubmissionId = submissions[0]?.id ?? null;
+            const berkas = submissions[0];
+            const targetSubmissionId = berkas?.id ?? null;
 
             const previousStatus = workflow.status;
 
@@ -155,7 +156,7 @@ export async function POST(request: Request, context: Context) {
                     },
                 } as const;
             }
-            if (!workflow.claimLetterPdfPath) {
+            if (!berkas?.claimLetterPdfPath) {
                 return {
                     error: {
                         status: 422,
@@ -164,7 +165,7 @@ export async function POST(request: Request, context: Context) {
                     },
                 } as const;
             }
-            if (!workflow.summaryPdfPath) {
+            if (!berkas?.summaryPdfPath) {
                 return {
                     error: {
                         status: 422,
@@ -173,7 +174,7 @@ export async function POST(request: Request, context: Context) {
                     },
                 } as const;
             }
-            if (!workflow.receiptPdfPath) {
+            if (!berkas?.receiptPdfPath) {
                 return {
                     error: {
                         status: 422,
@@ -276,9 +277,9 @@ export async function POST(request: Request, context: Context) {
                     remainingAmount: totals.remainingAmount,
                     noClaim: workflow.noClaim,
                     activePaymentCount,
-                    summaryPdfPath: workflow.summaryPdfPath,
-                    claimLetterPdfPath: workflow.claimLetterPdfPath,
-                    receiptPdfPath: workflow.receiptPdfPath,
+                    summaryPdfPath: berkas.summaryPdfPath,
+                    claimLetterPdfPath: berkas.claimLetterPdfPath,
+                    receiptPdfPath: berkas.receiptPdfPath,
                     submissionId: targetSubmissionId,
                     viaLegacyWorkflowRoute: true,
                 },

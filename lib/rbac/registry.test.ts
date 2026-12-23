@@ -34,7 +34,7 @@ for (const action of ["resolve_unknown", "override_duplicate", "repost_payment"]
 // AM-057: centang modul di UI grup TIDAK menyalakan kunci kapabilitas Finance (harus satu per satu);
 // mematikan modul mencabut semuanya, termasuk kapabilitas.
 // Kunci ditulis literal (re-review b955f836 #1): iterasi CAPABILITY_KEYS sendiri lulus walau satu kunci dibuang.
-assert.equal(CAPABILITY_KEYS.size, 10); // + order.robot_dome (3 Des 2026), + form_kontrol.lokasi_bebas (12 Des 2026), + kasir.tutup_accounting (23 Des 2026)
+assert.equal(CAPABILITY_KEYS.size, 11); // + order.robot_dome (3 Des 2026), + form_kontrol.lokasi_bebas (12 Des 2026), + kasir.tutup_accounting (23 Des 2026), + claim_workflow.tax_review (24 Des 2026)
 const moduleOn = toggleModuleKeys(new Set(), "finance");
 assert.ok(moduleOn.has("finance.view") && moduleOn.has("finance.post_accurate"), "centang modul menyalakan kunci biasa");
 for (const k of ["finance.resolve_unknown", "finance.override_duplicate", "finance.repost_payment"]) {
@@ -137,6 +137,11 @@ assert.ok(fkOn.has("form_kontrol.noo_setujui") && !fkOn.has("form_kontrol.noo_kt
 assert.equal(permissionKeyLabel("form_kontrol.noo_ktp"), "Form Kontrol · Lihat KTP NOO");
 // Owner 12 Des 2026: check-in/out di luar lokasi toko = kapabilitas grup Admin (centang modul Form Kontrol tidak menyalakannya).
 assert.ok(isValidPermissionKey("form_kontrol.lokasi_bebas") && CAPABILITY_KEYS.has("form_kontrol.lokasi_bebas"), "lokasi_bebas wajib kunci kapabilitas");
+// Owner 6 Nov 2026: memutus pajak klaim = kapabilitas; centang modul Claim Workflow maupun preset role lama (termasuk admin) tidak memberikannya.
+assert.ok(isValidPermissionKey("claim_workflow.tax_review") && CAPABILITY_KEYS.has("claim_workflow.tax_review"), "tax_review wajib kunci kapabilitas");
+const klaimOn = toggleModuleKeys(new Set(), "claim_workflow");
+assert.ok(klaimOn.has("claim_workflow.approve") && !klaimOn.has("claim_workflow.tax_review"), "centang modul menyalakan tax_review");
+assert.ok(!(rolePermissionPresets.admin.claim_workflow as readonly string[]).includes("tax_review"), "preset admin memuat tax_review");
 assert.ok(!fkOn.has("form_kontrol.lokasi_bebas"), "centang modul Form Kontrol tanpa lokasi_bebas");
 assert.equal(permissionKeyLabel("form_kontrol.lokasi_bebas"), "Form Kontrol · Check-in/out di Luar Lokasi Toko");
 assert.ok(canAccessPathWithKeys("/kasir/2026-10-05", ["kasir.view"]));

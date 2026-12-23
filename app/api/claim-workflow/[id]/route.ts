@@ -1,9 +1,14 @@
+/*
+ * Tujuan: Detail satu klaim: klaim, item, pembayaran, dan setiap berkas dengan status, tahap Tax, riwayat Tax, dan alasan tertahannya.
+ * Caller: app/(dashboard)/claim-workflow/[id]/ClaimDetail.tsx. Izin: claim_workflow.view (riwayat Tax ikut terbaca).
+ * Main Functions: GET. Gerbang item, No Claim, dokumen, dan pembayaran mengikuti status tiap berkas (owner 24 Des 2026, Q236).
+ * Side Effects: Tidak ada (read-only).
+ */
 import { NextResponse } from "next/server";
-import { asc, count, eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
     claimPayment,
-    claimSubmission,
     claimWorkflow,
     claimWorkflowItem,
     offBatch,
@@ -13,23 +18,17 @@ import {
 } from "@/db/schema";
 import {
     claimWorkflowStatuses,
-    getActiveSubmissions,
     getOffFinanceGateForNoClaim,
-    isActiveSubmission,
+    isSubmissionPaymentAllowedStatus,
     recalcPaymentTotals,
     requireClaimSession,
 } from "@/lib/claim-workflow";
+import { alasanDokumen, alasanIsi, alasanSiap, berkasAktif, muatBerkas } from "@/lib/claim-workflow/berkas-db";
+import { alasanBukanPemeriksa, berkasTerbuka } from "@/lib/claim-workflow/tax";
+import { pelakuBerkas } from "@/lib/claim-workflow/tax-db";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 
 type Context = { params: Promise<{ id: string }> };
-
-function isPaymentDerivedStatus(status: string): boolean {
-    return (
-        status === claimWorkflowStatuses.submittedToPrincipal ||
-        status === claimWorkflowStatuses.partiallyPaid ||
-        status === claimWorkflowStatuses.paid
-    );
-}
 
 // Normalisasi label metode pembayaran Finance ke bentuk tampilan yang
 // konsisten ("Transfer" / "Tunai"). Nilai lain dipertahankan apa adanya
@@ -70,7 +69,8 @@ export async function GET(_request: Request, context: Context) {
         const items = await db
             .select()
             .from(claimWorkflowItem)
-            .where(eq(claimWorkflowItem.claimWorkflowId, id));
+            .where(eq(claimWorkflowItem.claimWorkflowId, id))
+            .orderBy(asc(claimWorkflowItem.createdAt), asc(claimWorkflowItem.id));
 
         // Jenis Pembayaran (Finance) per item. Sumber prioritas:
         //   1. off_payment.payment_method via off_batch_item.financePaymentId
@@ -115,44 +115,23 @@ export async function GET(_request: Request, context: Context) {
             .from(claimPayment)
             .where(eq(claimPayment.claimWorkflowId, id))
             .orderBy(asc(claimPayment.paymentDate), asc(claimPayment.createdAt));
-        // Phase R7b — Multi No Claim:
-        // Sertakan daftar `claim_submission` di response detail supaya UI
-        // bisa menampilkan section Submissions tanpa fetch tambahan.
-        // Belum mengganti tampilan workflow-level (noClaim cache, PDF
-        // paths, payment) — itu R7c/R7d.
-        // BLOCKER FIX #2: Ambil submissions dengan itemCount dan filter aktif.
-        // Submission aktif = totalClaim > 0 atau itemCount > 0.
-        // Default submission kosong (per_pengajuan, 0 item) diabaikan dari count.
-        const submissions = await db
-            .select()
-            .from(claimSubmission)
-            .where(eq(claimSubmission.claimWorkflowId, id))
-            .orderBy(asc(claimSubmission.createdAt));
-        const submissionItemCounts = submissions.length > 0
-            ? await db
-                .select({
-                    claimSubmissionId: claimWorkflowItem.claimSubmissionId,
-                    count: count(claimWorkflowItem.id),
-                })
-                .from(claimWorkflowItem)
-                .where(eq(claimWorkflowItem.claimWorkflowId, id))
-                .groupBy(claimWorkflowItem.claimSubmissionId)
-            : [];
-        const submissionItemCountMap = new Map<string, number>();
-        for (const row of submissionItemCounts) {
-            if (row.claimSubmissionId) {
-                submissionItemCountMap.set(row.claimSubmissionId, Number(row.count || 0));
-            }
+        const berkas = await muatBerkas(db, [id]);
+        const bukanPemeriksa = alasanBukanPemeriksa(actor.role, gate.perms!);
+        const submissions = [];
+        for (const b of berkas) {
+            const { items: itemBerkas, ...baris } = b;
+            submissions.push({
+                ...baris,
+                itemCount: itemBerkas.length,
+                alasan: { isi: alasanIsi(b), dokumen: alasanDokumen(b), siap: alasanSiap(b) },
+                // null = tidak ada yang perlu diputus; "" = akun ini boleh memutus; selain itu = alasan ia tidak boleh.
+                alasanPutus: b.tahap !== "menunggu" || !berkasTerbuka(b.status) ? null
+                    : bukanPemeriksa || ((await pelakuBerkas(db, b)).has(actor.id) ? "Anda mengirim atau mengubah isi berkas ini; keputusannya oleh anggota Tax lain." : ""),
+            });
         }
-
-        // Attach itemCount ke setiap submission untuk filter aktif
-        const submissionsWithItemCount = submissions.map((s) => ({
-            ...s,
-            itemCount: submissionItemCountMap.get(s.id) ?? 0,
-        }));
-
-        // Filter submission aktif (abaikan default kosong)
-        const activeSubmissions = submissionsWithItemCount.filter(isActiveSubmission);
+        const aktif = new Set(berkas.filter(berkasAktif).map((b) => b.id));
+        // Berkas kosong (bawaan per pengajuan tanpa item) tidak ikut dihitung.
+        const activeSubmissions = submissions.filter((s) => aktif.has(s.id));
 
         // noClaimList hanya dari submission aktif
         const noClaimList = activeSubmissions
@@ -169,21 +148,8 @@ export async function GET(_request: Request, context: Context) {
             noClaimAssignedByName = assignor?.name ?? null;
         }
         const canManageClaim = actor.role === "admin" || actor.role === "claim";
-        // Phase R1: Claim Letter PDF dapat di-generate sejak Draft / Need
-        // Revision. User wajib generate PDF dulu sebelum Mark Ready, karena
-        // mark_ready memvalidasi `claimLetterPdfPath`. Generation tetap
-        // tersedia di Ready to Submit / Submitted to Principal untuk
-        // mengganti PDF aktif (regenerate skenario kecil).
-        // Phase R2: aturan window yang sama dipakai untuk Summary & Receipt.
-        const docGenerationAllowed = (
-            row.workflow.status === claimWorkflowStatuses.draft ||
-            row.workflow.status === claimWorkflowStatuses.needRevision ||
-            row.workflow.status === claimWorkflowStatuses.readyToSubmit ||
-            row.workflow.status === claimWorkflowStatuses.submittedToPrincipal
-        );
-        const canGenerateClaimLetter = canManageClaim && docGenerationAllowed;
-        const canGenerateSummary = canManageClaim && docGenerationAllowed;
-        const canGenerateReceipt = canManageClaim && docGenerationAllowed;
+        const adaTerbuka = activeSubmissions.some((s) => berkasTerbuka(s.status));
+        const canGenerateDocuments = canManageClaim && adaTerbuka;
 
         // Phase R3 — Principal Payment + Outstanding:
         // Hitung totals payment dari list aktif/non-voided supaya UI dan
@@ -202,38 +168,22 @@ export async function GET(_request: Request, context: Context) {
                 (activePaymentCountBySubmission.get(payment.claimSubmissionId) ?? 0) + 1,
             );
         }
-        const paymentStatus = isPaymentDerivedStatus(row.workflow.status)
-            ? paymentTotals.derivedStatus
-            : row.workflow.status;
-        const statusDriftWarning = isPaymentDerivedStatus(row.workflow.status) &&
-            row.workflow.status !== paymentTotals.derivedStatus;
-        const canAssignNoClaim = canManageClaim &&
-            row.workflow.status !== claimWorkflowStatuses.closed;
+        const canAssignNoClaim = canManageClaim && row.workflow.status !== claimWorkflowStatuses.closed;
 
         // OFF Finance gate for No Claim generation
         const offFinanceGate = await getOffFinanceGateForNoClaim(db, row.workflow.offBatchId);
-        const isEditableStatus = (
-            row.workflow.status === claimWorkflowStatuses.draft ||
-            row.workflow.status === claimWorkflowStatuses.needRevision
-        );
-        const activeSubsMissingNoClaim = activeSubmissions.filter(
-            (s) => !s.noClaim || String(s.noClaim).trim() === "",
-        );
-        const canGenerateNoClaim = canManageClaim && offFinanceGate.isPaid && isEditableStatus && activeSubsMissingNoClaim.length > 0;
+        const activeSubsMissingNoClaim = activeSubmissions.filter((s) => berkasTerbuka(s.status) && !s.noClaim?.trim());
+        const canGenerateNoClaim = canManageClaim && offFinanceGate.isPaid && activeSubsMissingNoClaim.length > 0;
         const noClaimGateReason = !canManageClaim
             ? "Role Anda tidak memiliki akses untuk assign No Claim."
             : !offFinanceGate.isPaid
                 ? offFinanceGate.reason || "Menunggu validasi keuangan OFF Program. No Claim baru bisa dibuat setelah Finance OFF Paid."
-                : !isEditableStatus
-                    ? `Status workflow ${row.workflow.status} tidak mengizinkan edit No Claim.`
+                : !adaTerbuka
+                    ? "Semua berkas sudah ditandai siap atau dikirim; No Claim terkunci."
                     : activeSubsMissingNoClaim.length === 0
-                        ? "Semua submission aktif sudah memiliki No Claim."
+                        ? "Semua berkas aktif sudah memiliki No Claim."
                         : null;
-        const paymentAllowed = (
-            paymentStatus === claimWorkflowStatuses.submittedToPrincipal ||
-            paymentStatus === claimWorkflowStatuses.partiallyPaid
-        );
-        const canRecordPayment = canManageClaim && paymentAllowed && paymentTotals.remainingAmount > 0;
+        const canRecordPayment = canManageClaim && activeSubmissions.some((s) => isSubmissionPaymentAllowedStatus(s.status) && Number(s.remainingAmount || 0) > 0);
         const canVoidPayment = canManageClaim && row.workflow.status !== claimWorkflowStatuses.closed;
 
         // Phase R4 — Close Claim Workflow:
@@ -282,8 +232,6 @@ export async function GET(_request: Request, context: Context) {
                 // hasil recalc agar konsisten.
                 totalPaid: paymentTotals.totalPaid,
                 remainingAmount: paymentTotals.remainingAmount,
-                paymentDerivedStatus: paymentTotals.derivedStatus,
-                statusDriftWarning,
             },
             offBatch: {
                 id: row.workflow.offBatchId,
@@ -297,24 +245,12 @@ export async function GET(_request: Request, context: Context) {
                 totalClaim,
                 totalPaid: paymentTotals.totalPaid,
                 remainingAmount: paymentTotals.remainingAmount,
-                paymentStatus,
-                persistedStatus: row.workflow.status,
-                paymentDerivedStatus: paymentTotals.derivedStatus,
-                statusDriftWarning,
+                paymentStatus: row.workflow.status,
                 paymentCount: payments.length,
                 activePaymentCount: activePayments.length,
                 voidedPaymentCount: voidedPayments.length,
             },
-            // Phase R7b — Multi No Claim:
-            // Submissions list selalu disertakan supaya UI bisa render
-            // section Submissions.
-            //
-            // BLOCKER FIX #2 & #3:
-            // - submissionCount = count submission aktif saja (bukan semua)
-            // - activeSubmissions = submission dengan totalClaim > 0 atau itemCount > 0
-            // - canEditItems HANYA untuk admin/claim (bukan staff read-only)
-            // - isReadOnly flag eksplisit untuk staff
-            submissions: submissionsWithItemCount,
+            submissions,
             submissionCount: activeSubmissions.length,
             hasMultipleSubmissions: activeSubmissions.length > 1,
             activeSubmissionCount: activeSubmissions.length,
@@ -328,9 +264,7 @@ export async function GET(_request: Request, context: Context) {
                         : null,
             canEditItems: canManageClaim,
             isReadOnly: !canManageClaim,
-            canGenerateClaimLetter,
-            canGenerateSummary,
-            canGenerateReceipt,
+            canGenerateDocuments,
             canAssignNoClaim,
             canGenerateNoClaim,
             noClaimGateReason,

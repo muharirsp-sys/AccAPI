@@ -12,7 +12,8 @@
  *     (`no_claim_assigned`, `no_claim_synced_to_off`).
  *   - Phase R7b: bila default submission tunggal sudah ada, kolom
  *     noClaim di submission tersebut juga ikut di-mirror supaya
- *     source-of-truth submission konsisten dengan cache workflow.
+ *     source-of-truth submission konsisten dengan cache workflow. Bila nomornya
+ *     berganti, PDF berkas itu dilepas (nomor lama tercetak di sana).
  *
  * Phase R1 — Rewire OFF ↔ Claim No Claim:
  *   No Claim diinput sekali di Claim Workflow, lalu otomatis ditebar ke OFF
@@ -37,10 +38,13 @@ import {
     claimAuditScopes,
     claimWorkflowStatuses,
     getOffFinanceGateForNoClaim,
+    lockClaimWorkflow,
     NO_CLAIM_MAX_LENGTH,
     requireClaimSession,
     writeClaimAudit,
 } from "@/lib/claim-workflow";
+import { hapusBerkasPdf, kosongkanDokumenBerkas } from "@/lib/claim-workflow/berkas-db";
+import { berkasTerbuka } from "@/lib/claim-workflow/tax";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 
 type Context = { params: Promise<{ id: string }> };
@@ -150,6 +154,7 @@ export async function PATCH(request: Request, context: Context) {
         // claim_workflow.no_claim dan off_batch_item.no_claim tidak pernah
         // berbeda. Kalau salah satu langkah gagal, semuanya rollback.
         const result = await db.transaction(async (tx) => {
+            await lockClaimWorkflow(tx, id);
             // Re-read di dalam transaksi: race-protection terhadap close
             // konkuren. Bila workflow telah berubah ke Closed setelah
             // pre-check di atas, transaksi rollback dan client menerima
@@ -177,11 +182,8 @@ export async function PATCH(request: Request, context: Context) {
                 } as const;
             }
 
-            // Gate status: No Claim hanya boleh diubah saat Draft atau Need Revision.
-            if (
-                workflow.status !== claimWorkflowStatuses.draft &&
-                workflow.status !== claimWorkflowStatuses.needRevision
-            ) {
+            // Gate status: No Claim hanya boleh diubah saat Draft atau Need Revision (klaim satu berkas: status klaim = status berkasnya).
+            if (!berkasTerbuka(workflow.status)) {
                 return {
                     error: {
                         status: 409,
@@ -228,6 +230,8 @@ export async function PATCH(request: Request, context: Context) {
             const targetSubmissionId = submissions[0]?.id ?? null;
 
             const previousNoClaim = workflow.noClaim ?? null;
+            // Nomor lama tercetak di ketiga dokumen.
+            const pdfLama = targetSubmissionId && previousNoClaim !== noClaim ? await kosongkanDokumenBerkas(tx, [targetSubmissionId], now) : [];
 
             await tx
                 .update(claimWorkflow)
@@ -315,6 +319,7 @@ export async function PATCH(request: Request, context: Context) {
                 offBatchId: workflow.offBatchId,
                 syncedItemCount,
                 submissionId: targetSubmissionId,
+                pdfLama,
             } as const;
         });
 
@@ -325,6 +330,7 @@ export async function PATCH(request: Request, context: Context) {
             );
         }
 
+        await hapusBerkasPdf(result.pdfLama);
         return NextResponse.json({
             ok: true,
             success: true,
