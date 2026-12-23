@@ -7,7 +7,7 @@
  */
 import {
     FileSpreadsheet, Home, TrendingUp, Tags, PackageCheck, Wallet, Users, Settings2, ReceiptText, History, CalendarCheck2, Percent, ClipboardCheck, DollarSign, FileText, GitCompareArrows, Trophy, Send, Database, Shield, ShieldCheck, Smartphone, MapPinned, PackageSearch, HandCoins, Banknote, ChartColumn,
-    Inbox, FileCheck2, FileWarning, ChartPie, ListTodo, Store, BadgePercent, ListChecks, MessageSquareText, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, type LucideIcon } from "lucide-react";
+    Inbox, LockKeyhole, FileCheck2, FileWarning, ChartPie, ListTodo, Store, BadgePercent, ListChecks, MessageSquareText, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, type LucideIcon } from "lucide-react";
 
 /** `short` = label navigasi bawah ponsel (≤ 10 huruf, unik di katalog); bawaan kata pertama `name`. */
 export type WorkspaceItem = { name: string; href: string; icon: LucideIcon; short?: string };
@@ -53,6 +53,8 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         { name: "Kasus Kasir", href: "/kasus-kasir", icon: FileWarning, short: "Ks. Kasir" },
         // Daftar giro (P0.4 4A, owner 22 Des 2026): per lembar, disetor ke bank / cair / ditolak; pembaca = IZIN_KASUS_KASIR.
         { name: "Giro", href: "/giro", icon: ReceiptText },
+        // Penutupan harian bertingkat (P0.4 4B): lima bagian per hari; pembaca = IZIN_TUTUP_HARI (lib/rbac).
+        { name: "Penutupan Hari", href: "/tutup-hari", icon: LockKeyhole, short: "Tutup Hari" },
         { name: "Pembayaran dan SPPD", href: "/payments", icon: Wallet, short: "Pembayaran" },
         { name: "Format SPPD", href: "/payments/sppd", icon: FileText },
         { name: "Rekonsiliasi", href: "/reconciliation", icon: GitCompareArrows },

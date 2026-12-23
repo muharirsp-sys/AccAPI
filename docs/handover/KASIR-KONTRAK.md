@@ -545,3 +545,35 @@ mundur satu langkah. Cair/ditolak boleh langsung dari `diterima`.
 ### 11.4 Prasyarat deploy
 Migrasi `0054_giro.sql` (entri migrate-pg "daftar giro") HARUS jalan sebelum image baru, sesudah 0053. Nomor cek pelunasan lama dibaca bertahap oleh
 cron malam `penuh=1` (maks. 14 tanggal per malam).
+
+## 12. Penutupan hari bertingkat (P0.4 tahap 4B, 23 Des 2026)
+Keputusan owner: Q124, Q125, Q277, Q580, Q581, Q584, Q1090. Satu bagian boleh selesai walau bagian berikutnya belum.
+
+### 12.1 Bagian dan syarat (`lib/kasir/tutup-hari.ts`)
+| Bagian | Dinyatakan oleh | Syarat selesai | Tenggat |
+|---|---|---|---|
+| Sales | dihitung sendiri sesudah hari terkunci, lalu sesudah 20.00 dicatat `selesai` oleh sistem (cron Kasir, `catatSalesSelesai`; 10 hari terakhir dan tanggal tertunda) | ada kunjungan, semua check-out, uang dilaporkan sudah disetor atau dijelaskan, nota Form Tagihan kembali di form ini atau form berikutnya (yang lunas atau sudah dibawa Sales lain tidak dihitung; dibawa lagi oleh Sales yang sama = belum kembali) | 20.00 hari itu |
+| Kasir | Tutup hari (§8), bukan dari layar ini | hari ditutup; selisih yang dijelaskan = selesai dengan pengecualian; lewat 20.00 tanpa Tutup = terkunci dan belum selesai | 20.00 hari itu |
+| Incaso | `pelunasan.kirim` | Kasir tutup, pelunasan terbaca lengkap, tidak ada setoran menunggu posting, tidak ada selisih tanpa penjelasan dan tanpa kasus, kasus Incaso selesai | hari kerja berikutnya 20.00 |
+| Finance | `finance.update` | Kasir tutup, pelunasan terbaca lengkap, uang tak teralokasi punya penjelasan atau kasus, kasus Finance selesai, dan pernyataan mutasi bank sudah dicocokkan | hari kerja berikutnya 20.00 |
+| Accounting | `kasir.tutup_accounting` | empat bagian lain selesai dan tidak berubah | satu hari kerja sesudah Incaso dan Finance |
+
+Jumlah `null` = belum terbaca: syaratnya belum terpenuhi dan tidak pernah ditampilkan nol. Tenggat mengikuti kalender kerja (Minggu dan libur perusahaan dilewati).
+Daftar = hari ini, 7 hari kerja sebelumnya, hari libur di antaranya yang berkegiatan, dan tanggal lama yang masih menunggu putusan atau lewat target pengecualian (maks. 60).
+
+### 12.2 Tindakan (`POST /api/tutup-hari` `{ tanggal, bagian, aksi, sidik, alasan?, pernyataan?, pengecualian? }`)
+- `selesai` (Incaso, Finance, Accounting; Sales hanya untuk menyatakan ulang sesudah berubah): semua syarat nol + `pernyataan: true`. CHECK 0066 menolak `selesai` bila ada syarat yang belum nol.
+- `ajukan`: pengecualian (`risiko`, `bukti`, `penanggungJawab`, `tindakLanjut`, `target` ≤ 90 hari) + alasan ≥ 15. Untuk Kasir = minta dibuka kembali, cukup alasan. Ditolak `BELUM_TERBACA` selama ada syarat `null` (nilainya belum bisa dijelaskan); berlaku juga untuk `setuju`.
+  Permintaan Kasir tidak mengubah bagian lain sebelum harinya benar dibuka.
+- `setuju`: `kasir.buka` dan BUKAN pengajunya; ditolak `MEMBURUK` bila yang belum selesai bertambah (jumlah atau nilai) sejak diajukan. Untuk Kasir = `bukaDalam` di transaksi yang sama (event `buka` di `kasir_hari_event`).
+- Target pengecualian lewat = bagian itu kembali menjadi tugas petugasnya: bereskan, atau ajukan lagi dengan target baru.
+- `tolak`: pejabat, atau pengajunya sendiri (menarik). `buka`: membatalkan selesai. Keduanya beralasan ≥ 15.
+- Pengecualian tidak menutup kasus. Kode galat: `HARI_BERJALAN`, `BELUM_TUNTAS`, `ANGKA_BERUBAH` (sidik basi), `BELUM_TERBACA`, `MEMBURUK`, `KEADAAN_BERUBAH` = 409; `BUKAN_PENANGGUNG_JAWAB`, `PENGAJU_SENDIRI` = 403.
+- Tulis memakai kunci hari yang sama dengan Kasir (`kasir:<tanggal>`). TANPA Accurate.
+
+### 12.3 Berubah sejak selesai
+Tiap kejadian menyimpan angka dan jumlah tiap syarat. Bagian yang sudah selesai ditandai berubah (nilai sebelum dan sesudah) bila syaratnya memburuk atau angkanya berbeda: Sales = laporan;
+Kasir = laporan dan setoran (pelunasan yang menyusul itu wajar); Incaso = setoran dan pelunasan; Finance = setoran dan transfer per bank dari laporan Sales, Kasir, dan Incaso di luar catatan Kasir (posting setoran Kasir bukan uang baru); Accounting = ketiganya. Petugas menyatakan selesai lagi atau membatalkannya.
+
+### 12.4 Prasyarat deploy
+Migrasi `0066_tutup_hari.sql` (entri migrate-pg "tutup hari bertingkat") HARUS jalan sebelum image baru, sesudah 0054. Kunci `kasir.tutup_accounting` dibagikan admin di halaman Grup; belum ada grup yang memegangnya.

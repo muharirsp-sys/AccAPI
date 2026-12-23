@@ -2110,6 +2110,7 @@ export const aoControlDaily = pgTable("ao_control_daily", {
     updatedAt: timestamp("updated_at").notNull(),
 }, (t) => ({
     salesDateIdx: index("idx_ao_sales_date").on(t.salesCode, t.date),
+    dateIdx: index("idx_ao_date").on(t.date), // 0066
     custPeriodIdx: index("idx_ao_cust_period").on(t.custCode, t.periodMonth, t.periodYear),
     statusIdx: index("idx_ao_status").on(t.status),
     uniqueEntry: uniqueIndex("idx_ao_unique").on(t.salesCode, t.custCode, t.principle, t.date),
@@ -3452,6 +3453,26 @@ export const giroEvent = pgTable("giro_event", {
     check("giro_event_jenis", sql`${t.jenis} IN ('disetor', 'cair', 'ditolak', 'batal') AND (${t.jenis} = 'disetor') = (${t.bank} IS NOT NULL)`),
     check("giro_event_alasan", sql`${t.jenis} NOT IN ('ditolak', 'batal') OR char_length(btrim(coalesce(${t.alasan}, ''))) >= 15`),
     check("giro_event_isi", sql`btrim(${t.kunci}) <> '' AND btrim(${t.oleh}) <> '' AND jsonb_typeof(${t.lembar}) = 'object'`),
+]);
+
+// Penutupan harian bertingkat (P0.4 tahap 4B, 0066): kejadian per tanggal per bagian, append-only; status dihitung lib/kasir/tutup-hari.ts. Penutupan Kasir
+// sendiri tetap kasir_hari_event; bagian 'kasir' di sini hanya permintaan buka kembali (ajukan / tolak).
+export const tutupHariEvent = pgTable("tutup_hari_event", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    tanggal: date("tanggal").notNull(),
+    bagian: text("bagian").$type<"sales" | "kasir" | "incaso" | "finance" | "accounting">().notNull(),
+    jenis: text("jenis").$type<"selesai" | "ajukan" | "setuju" | "tolak" | "buka">().notNull(),
+    alasan: text("alasan"),
+    isi: jsonb("isi"), // keadaan saat itu (lib/kasir/tutup-hari IsiKejadian)
+    oleh: text("oleh").notNull(),
+    pada: timestamp("pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+    index("idx_tutup_hari_event").on(t.tanggal, t.id),
+    check("tutup_hari_event_jenis", sql`${t.bagian} IN ('sales', 'kasir', 'incaso', 'finance', 'accounting') AND ${t.jenis} IN ('selesai', 'ajukan', 'setuju', 'tolak', 'buka')
+        AND (${t.bagian} <> 'kasir' OR ${t.jenis} IN ('ajukan', 'tolak'))`),
+    check("tutup_hari_event_alasan", sql`${t.jenis} IN ('selesai', 'setuju') OR char_length(btrim(coalesce(${t.alasan}, ''))) >= 15`),
+    check("tutup_hari_event_isi", sql`btrim(${t.oleh}) <> '' AND (${t.jenis} IN ('selesai', 'ajukan', 'setuju')) = (${t.isi} IS NOT NULL) AND (${t.isi} IS NULL OR jsonb_typeof(${t.isi}) = 'object')`),
+    check("tutup_hari_event_tuntas", sql`${t.jenis} <> 'selesai' OR coalesce(${t.isi} @? '$.syarat[0]' AND NOT ${t.isi} @? '$.syarat[*].jumlah ? (@ != 0)', false)`),
 ]);
 
 // Cache pelunasan (sales-receipt) — ditulis HANYA pembaca sistem K1b (upsert; Kasir tidak punya jalur tulis = "Kasir tidak bisa

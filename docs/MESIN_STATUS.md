@@ -124,6 +124,7 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 | Wave rekapan | `wave.status` (pgEnum) | draft, released, confirmed, cancelled | satu | `lib/rekapan-nota/wave-state.ts`. |
 | Exception wave | `wave_exception.status` (pgEnum) | open, diabaikan, selesai | tersebar | 2 route; buka-ulang lewat unggah. |
 | Hari kasir | `kasir_hari_event.jenis` | tutup, kunci, buka | satu | `lib/kasir/rekonsiliasi.ts` (`statusHari`). |
+| Bagian penutupan hari | `tutup_hari_event.jenis` (append-only; status = kejadian terakhir + angka hari itu) | selesai, ajukan, setuju, tolak, buka per bagian; tampil belum_mulai, sedang, menunggu, selesai, pengecualian, terkunci, dibuka | satu | `lib/kasir/tutup-hari.ts` (`susunBagian`, `aksiBagian`) + CHECK 0066. |
 | Lembar giro | `giro_event.jenis` (append-only; status = lipatan event) | diterima (tanpa event), disetor, cair, ditolak; `batal` mundur satu langkah | satu | `lib/kasir/giro.ts` (`statusGiro`, `aksiSah`, `bolehAksi`) + CHECK. Penulis tunggal `lib/kasir/giro-db.ts` `tandaiGiro` (kunci `kasir:giro`). |
 | Baca pelunasan kasir | `kasir_pelunasan_baca.status` | berjalan, lengkap, sebagian, gagal | satu | `lib/kasir/baca-pelunasan.ts` + CHECK + lease 2 menit. |
 | Run Laporan Harian | `report_run.status` (+ jam klaim di `note`) | dry_run, sending, sent, failed | satu | `lib/laporan-harian/send-state.ts` (`canClaimReportRun`, `runMacet`, `catatSendingAt`). Run macet > 10 menit bisa diklaim ulang. |

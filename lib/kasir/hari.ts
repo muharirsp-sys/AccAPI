@@ -9,7 +9,7 @@
  * Keputusan: scratch/fiori-intake/OWNER-ANSWERS-K1b-S7-1b-2026-10-12.md (K2: bukti transfer berkas wajib, Form Kasir wajib bila > 0,
  *   Giro wajib nomor BG + jatuh tempo; orkestrator: kunci malas, jelaskan tanpa syarat lengkap, Minggu tak diblokir) + OWNER-ANSWERS-S7-
  *   2026-10-10.md (C8, T1, T2). Kontrak: docs/handover/KASIR-KONTRAK.md §8.
- * Caller: app/api/kasir/route.ts (GET), app/api/kasir/{setoran,jelaskan,tutup,buka,bukti}/route.ts.
+ * Caller: app/api/kasir/route.ts (GET), app/api/kasir/{setoran,jelaskan,tutup,buka,bukti}/route.ts, lib/kasir/tutup-hari-db (transaksiHari, muatDalam, bukaDalam).
  * Dependensi: lib/kasir/{rekonsiliasi,kejadian} (murni), lib/kasir/kasus, lib/form-kontrol/nota (instrumenTagih, BANK_TRANSFER), lib/kasir/baca-pelunasan (muatPelunasanDalam, databaseIdSinkron, publikkan),
  *   lib/kasir/pembaca (segarUntukTutup, tanggalSah), lib/insentif-payment-date (todayWita), lib/db, db/schema.
  * Main Functions: muatHari, perbaruiKasus, catatKunciOtomatis, catatSetoran, jelaskan, tutupHari, bukaHari, cariBukti, muatPetaOrang, bentukJawabanHari,
@@ -105,7 +105,7 @@ const adalahTolak = (x: unknown): x is Tolak => typeof x === "object" && x !== n
  * menunggu kunci sehingga tulisan pemegang kunci sebelumnya tak terlihat. Galat di dalam `fn` = ROLLBACK (pasti tak tersimpan); galat
  * sesudah `fn` selesai (COMMIT gagal / koneksi putus) = 502 TIDAK_PASTI.
  */
-async function transaksiHari<T>(deps: DepsHari, tanggal: string, fn: (tx: Tx) => Promise<T | Tolak>): Promise<T> {
+export async function transaksiHari<T>(deps: DepsHari, tanggal: string, fn: (tx: Tx) => Promise<T | Tolak>): Promise<T> {
     let fnSelesai = false;
     let hasil: T | Tolak;
     try {
@@ -870,14 +870,18 @@ export async function bukaHari(isian: { tanggal: string; alasan: string }, oleh:
     const databaseId = (await deps.databaseId().catch(() => "")).trim();
     return transaksiHari(deps, isian.tanggal, async (tx) => {
         const sekarang = deps.sekarang();
-        const m = await muatDalam(tx, isian.tanggal, databaseId);
-        await pastikanKunci(tx, m, sekarang);
-        if (!statusHari(isian.tanggal, m.events, sekarang).terkunci) {
-            throw new GalatKasir(409, "TIDAK_TERKUNCI", "Hari ini sedang terbuka, jadi tidak perlu dibuka kembali.", keadaanHari(m, sekarang));
-        }
-        await sisipEvent(tx, m, { jenis: "buka", alasan: isian.alasan, oleh }, sekarang);
-        return { kunciBerikutnya: iso(statusHari(isian.tanggal, m.events, sekarang).kunciBerikutnya) };
+        return bukaDalam(tx, await muatDalam(tx, isian.tanggal, databaseId), isian.alasan, oleh, sekarang);
     });
+}
+
+/** Isi bukaHari di transaksi berkunci pemanggil (juga persetujuan permintaan Kasir di Penutupan Hari). */
+export async function bukaDalam(tx: Tx, m: Muatan, alasan: string, oleh: string, sekarang: Date) {
+    await pastikanKunci(tx, m, sekarang);
+    if (!statusHari(m.tanggal, m.events, sekarang).terkunci) {
+        throw new GalatKasir(409, "TIDAK_TERKUNCI", "Hari ini sedang terbuka, jadi tidak perlu dibuka kembali.", keadaanHari(m, sekarang));
+    }
+    await sisipEvent(tx, m, { jenis: "buka", alasan, oleh }, sekarang);
+    return { kunciBerikutnya: iso(statusHari(m.tanggal, m.events, sekarang).kunciBerikutnya) };
 }
 
 /** Baris bukti untuk unduhan (nama berkas dari DB, bukan dari pengguna). */
