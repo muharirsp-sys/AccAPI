@@ -6,6 +6,7 @@
  * Side Effects: Tidak ada; hanya normalisasi data permission in-memory.
  */
 import { defaultAc } from "better-auth/plugins/admin/access";
+import { DIVISI, IZIN_KASUS } from "./kasus/aturan";
 import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
 import type { PermissionModule } from "./rbac/registry";
 import { IZIN_HALAMAN as IZIN_LAPORAN_SALES } from "./laporan-sales/kontrak";
@@ -132,6 +133,8 @@ export const permissionActions = [
     "isi", "periksa", "kelola",
     // Persetujuan promo (owner Q795) — label saja (registry persetujuan_promo; bukan AppModule).
     "sm", "accounting",
+    // Kasus antarbagian (P1.5): label saja (registry kasus; bukan AppModule).
+    "jks", "master", "order", "promo", "incaso", "finance", "atur",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
 
@@ -205,6 +208,8 @@ export const actionLabels: Record<PermissionAction, string> = {
     kelola: "Kelola Gangguan",
     sm: "Setujui sebagai Sales Manager",
     accounting: "Setujui sebagai Accounting dan Berlakukan",
+    ...DIVISI,
+    atur: "Kepala Bagian: bagi tugas, petugas, dan pemeriksaan",
 };
 
 /** SATU sumber label modul untuk layar grup/izin (S7a): semua modul registry, termasuk `form_kontrol` dan `pemulihan` yang bukan AppModule. */
@@ -213,6 +218,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     form_kontrol: "Form Kontrol",
     pemulihan: "Pusat Pemulihan",
     persetujuan_promo: "Persetujuan Promo",
+    kasus: "Kasus Antarbagian",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -424,6 +430,8 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/pelunasan", module: "pelunasan", action: "kirim" },
     // Kasir ↔ Incaso (K1a BL-59; halaman = K2). Tanpa entri ini /kasir jatuh ke "/" = dashboard.view.
     { prefix: "/kasir", module: "kasir", action: "view" },
+    // Kasus antarbagian (P1.5): tiap divisi melihat kasusnya. Pengelola akun juga bisa membuka halamannya, tetapi isinya tetap menurut izin kasus (API).
+    { prefix: "/kasus", module: "users", action: "manage", anyOf: IZIN_KASUS },
     { prefix: "/kasus-kasir", module: "kasir", action: "view", anyOf: IZIN_KASUS_KASIR },
     // Daftar giro (P0.4 4A): pembaca sama dengan kasus; menandai = lib/kasir/giro bolehAksi.
     { prefix: "/giro", module: "kasir", action: "view", anyOf: IZIN_KASUS_KASIR },

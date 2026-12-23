@@ -7,7 +7,7 @@
  */
 import {
     FileSpreadsheet, Home, TrendingUp, Tags, PackageCheck, Wallet, Users, Settings2, ReceiptText, History, CalendarCheck2, Percent, ClipboardCheck, DollarSign, FileText, GitCompareArrows, Trophy, Send, Database, Shield, ShieldCheck, Smartphone, MapPinned, PackageSearch, HandCoins, Banknote, ChartColumn,
-    Inbox, FileCheck2, FileWarning, ChartPie, Store, BadgePercent, ListChecks, MessageSquareText, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, type LucideIcon } from "lucide-react";
+    Inbox, FileCheck2, FileWarning, ChartPie, ListTodo, Store, BadgePercent, ListChecks, MessageSquareText, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, type LucideIcon } from "lucide-react";
 
 /** `short` = label navigasi bawah ponsel (≤ 10 huruf, unik di katalog); bawaan kata pertama `name`. */
 export type WorkspaceItem = { name: string; href: string; icon: LucideIcon; short?: string };
@@ -50,7 +50,7 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         // Tagihan kunjungan (owner 16 Nov 2026): toko dikunjungi tetapi tidak tertagih / tidak order; dibuka IZIN_TAGIHAN_KUNJUNGAN (lib/rbac).
         { name: "Tagihan Kunjungan", href: "/tagihan-kunjungan", icon: Store, short: "Tagihan" },
         // Kasus selisih bernomor (P0.4 3C, owner 22 Des 2026): ditindak Admin Incaso / Finance; dibuka IZIN_KASUS_KASIR (lib/rbac).
-        { name: "Kasus Kasir", href: "/kasus-kasir", icon: FileWarning, short: "Kasus" },
+        { name: "Kasus Kasir", href: "/kasus-kasir", icon: FileWarning, short: "Ks. Kasir" },
         // Daftar giro (P0.4 4A, owner 22 Des 2026): per lembar, disetor ke bank / cair / ditolak; pembaca = IZIN_KASUS_KASIR.
         { name: "Giro", href: "/giro", icon: ReceiptText },
         { name: "Pembayaran dan SPPD", href: "/payments", icon: Wallet, short: "Pembayaran" },
@@ -66,6 +66,8 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         { name: "Insentif Sales", href: "/insentif-sales", icon: Trophy },
         { name: "Laporan Harian", href: "/laporan-harian", icon: MessageSquareText, short: "Lap. Harian" },
         { name: "Penerima laporan", href: "/laporan-harian/mapping", icon: UserRoundCheck, short: "Penerima" },
+        // Kasus antarbagian (P1.5, owner Q37-Q53): masalah yang ditemukan sistem, dikerjakan divisi penanggung jawabnya; dibuka IZIN_KASUS (lib/kasus/aturan).
+        { name: "Kasus Antarbagian", href: "/kasus", icon: ListTodo, short: "Kasus" },
         // Cara manual dan Pusat Pemulihan (owner 23 Des 2026): terbuka untuk semua akun (lib/rbac HALAMAN_SEMUA_AKUN).
         { name: "Cara Manual", href: "/pemulihan", icon: ClipboardList, short: "Manual" },
     ] },

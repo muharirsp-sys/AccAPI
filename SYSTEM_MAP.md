@@ -133,6 +133,13 @@ Persetujuan promo (23 Des 2026, owner Q795A-C): `/summary` (LangkahGerbang) -> `
   - `db/migrations/0025_discount_normalization_rule.sql`: `discount_normalization.promo_rule_id bigint` + `promo_rule_key text`, NULL-able, TANPA FK (impor mengganti id aturan; keputusan yang kuncinya hilang tidak dipakai rekap, bukan dihapus).
 - Uji: `lib/promo-recap.test.ts` (penjaga + periode, logika murni), `tests/normalisasi-aturan-promo.spec.ts` (Playwright, API dipalsukan).
 
+### Kasus antarbagian (P1.5, 23 Des 2026, owner Q37-Q53, Q838-Q843, Q1134, Q1135)
+`instrumentation.ts` -> `mulaiJadwalKasus` (`lib/kasus/db.ts`, tiap 5 menit, 07.00-20.59 WITA) -> `putaranKasus` -> `isiPetugas` (juga saat pemeriksaan dijeda) lalu `sapu(jenis)` untuk pemeriksaan yang menyala di `kasus_sapuan` (0060; bawaan mati) -> `SUMBER[jenis]` (`lib/kasus/sumber.ts`, baca-saja: Order Principal, antrean faktur, kunci pelunasan, kasus Kasir, order kunjungan vs faktur, JKS vs master) -> `lib/kasus/kelompok.ts` (satu sebab = satu kasus) -> `rencanaSapuan` (`lib/kasus/aturan.ts`) -> `kasus`, `kasus_dokumen`, `kasus_event` (append-only).
+- Pembaca yang gagal, atau salinan master/faktur yang kosong, melempar: kasus tidak disentuh dan galatnya tampil di Pengaturan. Kasus hanya tertutup oleh pemeriksaan ulang; dokumen yang belum bisa dipastikan (`terjangkau`: di luar jendela, sedang dikirim ulang, masih ditunggu) tidak dianggap beres. Pemeriksaan yang dijeda tidak bisa dijalankan dari tombol Periksa ulang. Lebih dari `BARU_MAKS` kasus baru sekaligus ditahan sampai kepala bagian melihat pratinjaunya. Tidak ada penulis ke Accurate.
+- Order tanpa faktur (`orderBelumBerfaktur`): batas hari dan gangguan resmi sama dengan `hitungKontrol`, tetapi tokonya tidak harus di JKS dan faktur susulan menutupnya selama terbit sebelum order berikutnya di toko itu.
+- `/kasus` -> `GET|POST /api/kasus` (izin divisi `kasus.jks|master|order|promo|incaso|finance`, `kasus.atur` melihat semua) -> `daftarKasus` / `rincianKasus` / `tindakKasus` (baris terkunci, `periksaAksi`) / `periksaUlang`. `/kasus?lihat=atur` -> `/api/kasus/atur` (`kasus.atur`): pratinjau tanpa tulis, nyalakan/jeda beralasan, petugas + pengganti berperiode (`kasus_petugas`), beban kerja. Kasus yang belum diambil selalu mengikuti petugas hari itu (`isiPetugas`), kecuali kepala bagian memilih orangnya (`pic_dipilih`); yang dibuka lagi ditempatkan dari awal.
+- Beranda: ubin `kasus` (`lib/beranda.ts`) = `jumlahUntukSaya`. Pemberitahuan hanya di aplikasi (Q46). Kasus selisih Kasir tetap ditindak di `/kasus-kasir`; di sini hanya cerminnya.
+
 ### Ruang Kerja (shell Fiori sejak S1a, Oktober 2026)
 ```
 DashboardLayout -> session + RBAC union -> SidebarLayout (identitas akun)
