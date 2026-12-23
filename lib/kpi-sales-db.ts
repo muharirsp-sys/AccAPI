@@ -2,7 +2,7 @@
  * Tujuan: Bacaan KPI Sales (owner 22 Des 2026; Q1163–Q1169): Value/AO/EC bulan berjalan dari omzet_barang_hari dibanding target dan kalender kerja, corong
  *   kunjungan yang dipisah per tahap, perubahan penugasan tengah bulan, bukti diagnosis, usulan frekuensi, dan ubahan kalender. Tidak dipakai hitungan insentif.
  * Caller: app/api/form-kontrol/{kinerja,beranda}/route.ts, lib/form-kontrol/beranda-sales.ts. lib/kpi/db (bacaKalender).
- * Dependensi: lib/db, ./kpi-sales, ./kpi/rencana-db, ./kalender-kerja, form-kontrol/{pola-beli,peluang-db}.
+ * Dependensi: lib/db, ./kpi-sales, ./kpi/rencana-db, ./kalender-kerja, form-kontrol/{pola-beli,peluang-db}, ./retur-divisi.
  * Main Functions: bacaKalender, tambahKalender, kinerjaSales, rincianSales, polaToko, putuskanFrekuensi.
  * Side Effects: INSERT kalender_kerja / usulan_frekuensi. Selain itu hanya SELECT. Tidak memanggil Accurate.
  * ponytail: omzet dihitung jadwal malam, jadi angkanya sampai kemarin; nilai "sampai" selalu ikut dikirim.
@@ -20,6 +20,7 @@ import { kodeDasar, kunciPrincipal } from "./form-kontrol/peluang-db";
 import { pelangganCabang } from "./form-kontrol/db";
 import { ringkasNotaRute } from "./form-kontrol/nota-db";
 import type { GalatOrder } from "./order-cabang";
+import { divisiRetur } from "./retur-divisi";
 
 const daftar = (x: readonly string[]) => sql`${sql.param([...x])}::text[]`;
 const awalBulan = (t: string) => `${t.slice(0, 8)}01`;
@@ -161,8 +162,9 @@ export async function rincianSales(b: BarisKinerja, rataTim: number | null, hari
         db.execute(sql`SELECT coalesce(max(r.label), a.no_order_reason_code) AS label, count(DISTINCT a.id)::int AS jumlah FROM ao_control_daily a LEFT JOIN no_order_reason r ON r.reason_code = a.no_order_reason_code
             WHERE a.sales_code = ${kode} AND a.date >= ${dari} AND a.status = 'not_order' AND a.tujuan IS NULL AND a.no_order_reason_code IS NOT NULL GROUP BY a.no_order_reason_code ORDER BY 2 DESC LIMIT 1`),
         // Retur pelanggan yang difakturkan Sales ini bulan ini (sales_return tidak menyimpan salesman di kolomnya). Retur bonus (RSJ) tidak dihitung, sama dengan Rekonsiliasi KPI.
-        db.execute(sql`SELECT sum(r.total_amount)::float8 AS n FROM sales_return r WHERE r.number NOT LIKE 'RSJ%' AND r.trans_date LIKE ${`%/${dari.slice(5, 7)}/${dari.slice(0, 4)}`} AND r.customer_no IN
-            (SELECT o.customer_no FROM omzet_barang_hari o JOIN accurate_employee e ON e.id = o.salesman_id WHERE e.number = ${kode} AND o.tanggal BETWEEN ${dari}::date AND ${hariIni}::date)`),
+        // Divisi returnya wajib sama dengan divisi faktur Sales ini: retur divisi lain atas kode toko yang sama tidak ikut terbaca.
+        db.execute(sql`SELECT sum(r.total_amount)::float8 AS n FROM sales_return r WHERE r.number NOT LIKE 'RSJ%' AND r.trans_date LIKE ${`%/${dari.slice(5, 7)}/${dari.slice(0, 4)}`} AND (r.customer_no, ${divisiRetur(sql`r.number`)}) IN
+            (SELECT o.customer_no, ${kunciPrincipal(sql`o.cabang`)} FROM omzet_barang_hari o JOIN accurate_employee e ON e.id = o.salesman_id WHERE e.number = ${kode} AND o.tanggal BETWEEN ${dari}::date AND ${hariIni}::date)`),
         db.execute(sql`SELECT cust_code AS kode, principle, putusan FROM usulan_frekuensi WHERE sales_code = ${kode} AND periode = ${dari.slice(0, 7)}`),
         db.execute(sql`SELECT sum(s.total_amount)::float8 AS n FROM sales_invoice s JOIN accurate_employee e ON e.id = s.salesman_id WHERE e.number = ${kode} AND s.number LIKE 'INV%' AND s.trans_date = ANY(${hariTeks(dari, hariIni)})`),
     ]);

@@ -112,6 +112,9 @@ export const PERMISSION_REGISTRY = {
     // SuPer AI (P1.3): bertanya terbuka untuk semua akun, datanya mengikuti izin akun itu. kelola = kuota token dan sakelar tiap fitur; panduan = menulis dan mengesahkan SOP,
     //   memeriksa laporan jawaban.
     super_ai: ["kelola", "panduan"],
+    // Pelanggan 360 (P1.6, owner Q10, Q63-Q67): lihat = toko di divisi menurut penugasan akun (Sales, SPV, SM); semua_divisi = seluruh divisi dan hasil peluang (BD, Owner,
+    //   Finance); sahkan_toko = petugas yang mengesahkan beberapa kode sebagai satu toko, tanpa melihat nilai transaksinya.
+    pelanggan: ["lihat", "semua_divisi", "sahkan_toko"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

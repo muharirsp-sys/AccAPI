@@ -51,6 +51,14 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 |---|---|---|---|---|
 | Pengesahan definisi | `kpi_pengesahan.keputusan` (hanya bertambah) | menunggu → disahkan ↔ ditolak; diturunkan: berubah bila isi definisi tidak sama dengan salinan yang diputus, menunggu lagi bila versinya naik | satu | `lib/kpi/kamus.ts` (`statusDefinisi`, `periksaPengesahan`). Putusan terakhir untuk versi yang berlaku yang menentukan. |
 
+### Pelanggan 360
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Kelompok toko | `toko_grup.keputusan` | (belum ada baris) → satu_toko / beda_toko; boleh diputus ulang | satu | `lib/pelanggan/db.ts` (`putusGrup`, `sahkanCocok`) + CHECK. "Nama berubah" bukan status: dihitung dari `nama_sah` terhadap nama di Accurate setiap dibaca. |
+| Catatan toko | `toko_catatan.status` | aktif → ditarik (pembuatnya atau petugas pengesah); tidak dihapus dan tidak diubah | satu | `tambahCatatan`, `tarikCatatan` (UPDATE bersyarat) + CHECK. |
+| Kondisi toko | tidak disimpan | berisiko, perhatian, tidak_aktif, berkembang, stabil, kurang | satu | `lib/pelanggan/aturan.ts` (`kondisiToko`), dihitung saat dibuka. |
+
 ### SuPer AI
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
@@ -93,7 +101,7 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 | Retur kunjungan | `retur_kunjungan.status` | diajukan → disetujui · sebagian · ditolak · dibatalkan (akhir) | satu | `lib/form-kontrol/retur-db.ts` (`putuskanRetur`, UPDATE bersyarat `diajukan`) + CHECK. Petugas yang mengajukan tidak bisa memutus. Belum membuat SRB. |
 | Pengganti sementara | `pengganti_kunjungan.sampai`, `dicabut_pada` | terjadwal → berjalan → selesai · dicabut (diturunkan dari tanggal) | satu | `lib/form-kontrol/pengganti-db.ts` (kunci advisori per Sales) + CHECK. |
 | Usulan frekuensi | `usulan_frekuensi.putusan` | (belum ada baris) → disetujui · ditolak, sekali per bulan | satu | `lib/kpi-sales-db.ts` (`putuskanFrekuensi`) + UNIQUE. |
-| Peluang jual | `peluang_jual.status` | menunggu_bd → diteruskan · dibuang; diteruskan → ditawarkan · ditolak · dibuang; ditawarkan → ditolak; diteruskan/ditawarkan → berhasil (hanya dari faktur) | satu | `lib/form-kontrol/peluang-db.ts` (`DARI`, UPDATE bersyarat) + CHECK. |
+| Peluang jual | `peluang_jual.status` | menunggu_bd → diteruskan · dibuang; diteruskan → ditawarkan · ditolak · dibuang; ditawarkan → ditolak; diteruskan/ditawarkan → berhasil (hanya dari faktur) | satu | `lib/form-kontrol/peluang-db.ts` (`DARI`, UPDATE bersyarat) + CHECK. Usulan orang (`pengusul`) lahir sebagai diteruskan bila kelompok toko sah, terdaftar, dan pemilik JKS-nya jelas; selain itu menunggu_bd. Usulan untuk toko yang memang sudah membeli tidak pernah menjadi berhasil. |
 | Nota Form Tagihan | `form_tagihan_nota.dibuang_pada`, `kembali_pada` | aktif ↔ dibuang; belum kembali ↔ kembali (hasil tagih dihitung, tidak disimpan) | satu | `lib/form-kontrol/nota-db.ts` (`AKSI_NOTA_FORM`, `ubahNotaForm`); hasil per nota `hasilNotaForm` (`lib/form-kontrol/nota.ts`). |
 | Antrean luring kunjungan (ponsel) | IndexedDB `fk-luring` (`ItemLuring.gagal`) | antre → terkirim (dihapus) · antre → gagal (ditolak server; kiriman sesudahnya kunjungan itu ditahan) → dikirim ke SPV, atau dibuang salesman (hanya hari ini dan tanpa uang) · server galat saat menerima susulan (`SUSULAN_COBA_LAGI`) = dicoba lagi otomatis, hanya kunjungan itu yang ditahan · foto ditolak = menunggu salesman memilih kirim tanpa foto. Tindakannya ada di layar kunjungan dan di Rute (`KunjunganTertahan`, tanggal berapa pun) · lewat hari → langsung jadi kunjungan susulan | satu (pengirim berurutan, `navigator.locks`) | `app/(dashboard)/form-kontrol/luring.ts` (`jalankanAntrean`, `kirimSusulan`, `buangAntreanKunjungan`), `bolehBuangAntrean` di `lib/form-kontrol/susulan.ts`; keadaan layar `terapkanAntrean` (`lib/form-kontrol/luring.ts`). Bukan di server: kunjungan yang belum terkirim hanya ada di ponsel itu. |
 

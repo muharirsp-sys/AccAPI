@@ -67,6 +67,7 @@ before(async () => {
         ('j3', 'S-A', 'SALES A', 'C-T3', 'TOKO TIGA', 'Rabu', 'all', 'PRINSIP A', 4, true, 0, now(), now()), ('j4', 'S-A', 'SALES A', 'C-T9', 'TUTUP', 'Rabu', 'all', 'PRINSIP A', 4, false, 900, now(), now())`);
     await q(`INSERT INTO sales_profile (id, user_id, sales_code, sales_name, spv_name, accurate_linked, created_at, updated_at) VALUES ('p1', 'u9', 'S-A', 'SALES A', 'SPV X', true, now(), now())`);
     process.env.DATABASE_URL = u.toString();
+    Object.assign((await import("../retur-divisi.ts")).SERI_DIVISI, { XA: "PRINSIP A", XB: "PRINSIP B" });
     [k, o, r, s] = [await import("./db.ts"), await import("../form-kontrol/omzet-barang.ts"), await import("./rencana-db.ts"), await import("../kpi-sales-db.ts")];
     for (const t of await o.tanggalBasi("2026-11-01", "2026-12-09")) await o.hitungHari(t);
 });
@@ -201,8 +202,12 @@ test("corong kunjungan: Sabtu, libur, hari pengganti, luar rute, cek outlet, sum
     // Terjadwal: Rabu 2 dan Sabtu 5 (Senin 7 milik pengganti, Rabu 9 libur tim); kunjungan di hari libur masuk luar jadwal.
     assert.deepEqual(a.kunjungan, { terjadwal: 2, terlaksana: 2, luarJadwal: 3, cekOutlet: 1, menghasilkanOrder: 4, ditemukan: 3, difakturkan: 3, tanpaKunjungan: 1, digantikan: { terjadwal: 1, terlaksana: 1 }, perkiraan: true });
     assert.equal(a.perubahan, null);
-    // Retur toko yang difakturkan Sales ini: RJN 20 (bukan RSJ 500), sama dengan arti Retur di kamus.
+    // Retur toko yang difakturkan Sales ini: RJN 20 (bukan RSJ 500), sama dengan arti Retur di kamus. Retur divisi lain atas kode toko yang sama tidak ikut, dan di rekonsiliasi masuk divisinya sendiri.
+    await q(`UPDATE sales_return SET number = 'RJN/2612/XA00011' WHERE id = 1`); await q(`INSERT INTO sales_return (id, number, trans_date, customer_no, total_amount) VALUES (5, 'RJN/2612/XB00001', '05/12/2026', 'C-T1-PA', 9000)`);
     assert.equal((await s.rincianSales(a, null, "2026-12-09", 0)).bukti.retur, 20);
+    const rd = (await k.rekonsiliasi("2026-12", "2026-12-09"))!.baris, rt = (p: string) => rd.find((b) => b.principal === p)!.retur; assert.deepEqual([rt("PRINSIP A"), rt("PRINSIP B")], [20, 9033]);
+    assert.deepEqual((await k.telusur({ periode: "2026-12", sampai: "2026-12-09", jenis: "retur", principal: "PRINSIP A", sales: "", toko: "" }, "2026-12-09")).baris.map((x) => x.kode), ["RJN/2612/XA00011"]);
+    await q(`DELETE FROM sales_return WHERE id = 5`);
     await q(`INSERT INTO rencana_kunjungan_hari (tanggal, sales_code, principle, toko, terjadwal, target) VALUES ('2026-12-04', 'S-A', 'PRINSIP A', 2, 0, 300)`);
     assert.deepEqual((await s.kinerjaSales(["S-A"], "2026-12-09")).baris[0].perubahan, { sejak: "2026-12-09", toko: [2, 3], target: [300, 500] });
 });
