@@ -232,7 +232,7 @@ export function saranKeranjang({ baris, tanggal, hariIni, panin, rekening }: {
             // VA: tujuan = No. VA tiap invoice (bukan nomor master); nominal persis per invoice.
             if ((b.vaKurang ?? 0) > 0) out.push({
                 id: `va:${b.group_key}`, tingkat: "blokir", judul: `${b.principle}: ${b.vaKurang} invoice belum punya No. VA yang sah.`,
-                isi: "Isi No. VA tiap invoice (8–30 digit, dari tagihan principal) di rincian di bawah. Server menolak SPPD VA tanpa nomor.",
+                isi: "Isi No. VA tiap invoice (8–30 digit, dari tagihan principal) di rincian di bawah; satu VA boleh untuk beberapa invoice. Server menolak SPPD VA tanpa nomor.",
             });
             if (b.potongan > 0) out.push({
                 id: `vapot:${b.group_key}`, tingkat: "blokir", judul: `${b.principle}: potongan tidak bisa dipakai untuk VA.`,
