@@ -18,7 +18,7 @@ const NAV = { timeout: 90_000 } as const;
 // PNG 1x1 transparan.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
 
-const ANGKA: Angka = { registeredOutlet: 0, callPlan: 0, callRute: 0, callNonRute: 0, ec: 0, noo: 0, quantity: 0, itemPerEc: 0, nilaiOrder: 0, omzetPerEc: 0, jamDiToko: 0, jamPerjalanan: 0 };
+const ANGKA: Angka = { registeredOutlet: 0, callPlan: 0, callRute: 0, callNonRute: 0, ec: 0, ecFaktur: 0, orderMenunggu: 0, noo: 0, quantity: 0, itemPerEc: 0, nilaiOrder: 0, omzetPerEc: 0, jamDiToko: 0, jamPerjalanan: 0 };
 // `status` string: uji status di luar kontrak menyelundupkan "status_baru".
 const pen = (custCode: string, salesCode: string, status: string, lat: number, lng: number): PenandaToko =>
     ({ custCode, namaToko: `TOKO ${custCode}`, salesCode, lat, lng, status: status as PenandaToko["status"] });

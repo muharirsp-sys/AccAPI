@@ -47,12 +47,12 @@ test("ringkasan: setiap kolom §2 per salesman (EC gabungan sekali, faktur tanpa
     const a = r.salesman.find((s) => s.salesCode === "M-SLA")!;
     assert.deepEqual({ ...a, waUrl: undefined }, {
         cabang: "CABANG A", salesCode: "M-SLA", nama: "SALES A", status: "sudah", waUrl: undefined,
-        registeredOutlet: 4, callPlan: 2, callRute: 1, callNonRute: 2, ec: 2, noo: 1, quantity: 15, itemPerEc: 1.5,
+        registeredOutlet: 4, callPlan: 2, callRute: 1, callNonRute: 2, ec: 2, ecFaktur: 2, orderMenunggu: 0, noo: 1, quantity: 15, itemPerEc: 1.5,
         nilaiOrder: 150000, omzetPerEc: 75000, jamDiToko: 0.83, jamPerjalanan: 0.5,
     });
     const b = r.salesman.find((s) => s.salesCode === "M-SLB")!;
     assert.equal(b.status, "di_toko");
-    assert.deepEqual([b.callPlan, b.callRute, b.callNonRute, b.ec, b.quantity, b.nilaiOrder, b.jamDiToko, b.jamPerjalanan], [1, 1, 0, 1, 0, 0, 0, 0]);
+    assert.deepEqual([b.callPlan, b.callRute, b.callNonRute, b.ec, b.ecFaktur, b.orderMenunggu, b.quantity, b.nilaiOrder, b.jamDiToko, b.jamPerjalanan], [1, 1, 0, 1, 0, 1, 0, 0, 0, 0]);
     const c = r.salesman.find((s) => s.salesCode === "M-SLC")!;
     assert.equal(c.status, "belum");
     assert.equal(c.waUrl, null, "tanpa No HP = tombol nonaktif");
@@ -67,7 +67,7 @@ test("ringkasan: urutan per cabang, baris 'Tanpa salesman terpetakan', TOTAL cab
     const tanpa = r.salesman.find((s) => s.salesCode === "")!;
     assert.deepEqual([tanpa.ec, tanpa.callNonRute, tanpa.nilaiOrder, tanpa.waUrl], [1, 1, 20000, null]);
     const tA = r.totalCabang.find((t) => t.cabang === "CABANG A")!;
-    assert.deepEqual([tA.callPlan, tA.ec, tA.quantity, tA.nilaiOrder, tA.itemPerEc, tA.omzetPerEc], [3, 4, 17, 170000, 1, 42500]);
+    assert.deepEqual([tA.callPlan, tA.ec, tA.ecFaktur, tA.orderMenunggu, tA.quantity, tA.nilaiOrder, tA.itemPerEc, tA.omzetPerEc], [3, 4, 3, 1, 17, 170000, 1, 42500]);
     assert.deepEqual(r.totalCabang.map((t) => t.cabang), ["CABANG A", "CABANG B"]);
     assert.deepEqual(r.fakturBelumTerbaca, [{ cabang: "CABANG B", jumlah: 1 }], "faktur rincian belum terbaca terlihat per cabang");
 });

@@ -17,6 +17,8 @@ import type { HasilLangkah, LangkahSusulan } from "../lib/form-kontrol/susulan";
 import type { StatusDokumen } from "../lib/pemulihan/aturan";
 import type { Divisi, Jenis, Pihak, Prioritas, Serah, StatusDokumen as DokumenKasus, StatusKasus, Tingkat } from "../lib/kasus/aturan";
 import type { AnggotaOutlet, JejakPengajuan, StatusPengajuan } from "../lib/promo-persetujuan";
+import type { Definisi } from "../lib/kpi/kamus";
+import type { Rekonsiliasi } from "../lib/kpi/nilai";
 import type { BridgeRow } from "../lib/summary-bridge";
 import type { Simulation } from "../lib/summary-simulation";
 
@@ -2191,6 +2193,8 @@ export const omzetBarangHari = pgTable("omzet_barang_hari", {
     dpp: numeric("dpp", { precision: 18, scale: 2, mode: "number" }).notNull(),
     qty: numeric("qty", { mode: "number" }).notNull(),
     faktur: integer("faktur").notNull(),
+    /** 0061: harga x jumlah sebelum potongan (bonus berharga ikut). NULL = tanggal itu dihitung sebelum 0061. */
+    bruto: numeric("bruto", { precision: 18, scale: 2, mode: "number" }),
 }, (t) => [
     primaryKey({ name: "omzet_barang_hari_pkey", columns: [t.tanggal, t.cabang, t.salesmanId, t.customerNo, t.itemNo] }),
     index("idx_obh_toko").on(t.customerNo, t.tanggal),
@@ -2371,6 +2375,53 @@ export const kalenderKerja = pgTable("kalender_kerja", {
 }, (t) => [
     index("idx_kalender_kerja").on(t.tanggal, t.principle, t.id.desc()),
     check("kalender_kerja_ket", sql`char_length(btrim(${t.keterangan})) >= 3`),
+]);
+
+/** Rencana kunjungan per Sales per tanggal, dicatat tiap malam (P0.6; 0061): rute dan target yang berlaku HARI ITU, supaya mutasi JKS tidak mengubah tanggal yang lewat. */
+export const rencanaKunjunganHari = pgTable("rencana_kunjungan_hari", {
+    tanggal: date("tanggal").notNull(),
+    salesCode: text("sales_code").notNull(),
+    principle: text("principle").notNull(),
+    toko: integer("toko").notNull(),
+    terjadwal: integer("terjadwal").notNull(),
+    target: numeric("target", { precision: 18, scale: 2, mode: "number" }).notNull(),
+    dicatatPada: timestamp("dicatat_pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+    primaryKey({ name: "rencana_kunjungan_hari_pkey", columns: [t.tanggal, t.salesCode, t.principle] }),
+    check("rencana_kunjungan_hari_isi", sql`${t.toko} >= 0 AND ${t.terjadwal} >= 0 AND ${t.terjadwal} <= ${t.toko} AND ${t.target} >= 0`),
+]);
+
+/** Putusan atas satu versi definisi KPI beserta salinan isinya (P0.6; 0061). Hanya bertambah; statusnya dihitung lib/kpi/kamus statusDefinisi. */
+export const kpiPengesahan = pgTable("kpi_pengesahan", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    kode: text("kode").notNull(),
+    versi: integer("versi").notNull(),
+    keputusan: text("keputusan").$type<"disahkan" | "ditolak">().notNull(),
+    isi: jsonb("isi").$type<Definisi>().notNull(),
+    catatan: text("catatan").notNull().default(""),
+    oleh: text("oleh").notNull(),
+    nama: text("nama").notNull(),
+    pada: timestamp("pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+    index("idx_kpi_pengesahan").on(t.kode, t.versi, t.id),
+    check("kpi_pengesahan_keputusan", sql`${t.keputusan} IN ('disahkan', 'ditolak') AND (${t.keputusan} = 'disahkan' OR char_length(btrim(${t.catatan})) >= 10)`),
+]);
+
+/** Laporan rekonsiliasi KPI saat diterbitkan (P0.6; 0061): angka dan versi definisinya dibekukan. `ke` = terbitan keberapa untuk bulan itu. */
+export const kpiTerbitan = pgTable("kpi_terbitan", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    periode: text("periode").notNull(),
+    ke: integer("ke").notNull(),
+    sampai: date("sampai").notNull(),
+    isi: jsonb("isi").$type<Rekonsiliasi>().notNull(),
+    definisi: jsonb("definisi").$type<{ kode: string; versi: number; status: string }[]>().notNull(),
+    catatan: text("catatan").notNull().default(""),
+    oleh: text("oleh").notNull(),
+    nama: text("nama").notNull(),
+    pada: timestamp("pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+    unique("uq_kpi_terbitan").on(t.periode, t.ke),
+    check("kpi_terbitan_isi", sql`${t.periode} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND ${t.ke} >= 1 AND (${t.ke} = 1 OR char_length(btrim(${t.catatan})) >= 10)`),
 ]);
 
 export const usulanFrekuensi = pgTable("usulan_frekuensi", {
