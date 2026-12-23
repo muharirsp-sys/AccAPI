@@ -1,8 +1,11 @@
-# UI Design System — Fiori (Biru SP)
+# UI Design System — Fiori (Kaca Tenang)
 
 Sumber yang disetujui owner: UI kit Tahap 2 (aksen Biru SP, 6 Okt 2026) dan paket implementasi Tahap 4
 (`scratch/fiori-redesign/tahap4/`, di luar repo). Dokumen ini **menggantikan** konvensi tema lama (Surya, Office Calm,
 Neon, iOS) untuk setiap halaman yang sudah dimigrasi. Aturan kerja per layar tetap di `AGENTS.md` › UI/UX Rule.
+
+Rupa direvisi 23 Des 2026 menjadi "Kaca Tenang" mengikuti gambar referensi komponen (lihat `DESIGN.md` › Overview). Hanya token, kelas
+`fi-*`, dan komponen bersama yang berubah; halaman, alur, dan logic tidak.
 
 Contoh hidup: `/dev/ui-kit` (hanya `npm run dev`; 404 di build produksi). Baseline visual: `tests/fiori-ui-kit.spec.ts`.
 
@@ -25,7 +28,7 @@ Contoh hidup: `/dev/ui-kit` (hanya `npm run dev`; 404 di build produksi). Baseli
 
 Semua halaman `app/(dashboard)` dan auth sudah Fiori; lembar cetak memakai gaya kertasnya sendiri dengan bilah layar Fiori. Remap tema Surya (`html[data-theme="surya"]`, `app/workspace.css`, kelas
 Tailwind lama dan primitive `ui-*` di `app/globals.css`) sudah dihapus (audit desain 001 usulan D, No 98/99). Kelas warna palet Tailwind
-(`text-slate-*`, `bg-white/10`, `bg-[#…]`) tidak lagi diremap: warna hanya lewat token Fiori.
+(`text-slate-*`, `bg-white/10`, `bg-[#…]`) tidak lagi diremap: warna hanya lewat token Fiori, dan `components/fiori/kaca-tenang.test.ts` (bagian `npm test`) menolak hex serta kelas palet di layar.
 
 ## Cara memigrasikan satu halaman
 
@@ -39,20 +42,27 @@ Tailwind lama dan primitive `ui-*` di `app/globals.css`) sudah dihapus (audit de
 
 ## Token (`app/fiori.css`)
 
-Nilai apa adanya dari UI kit Tahap 2. Di-scope ke `.fiori`, bukan `:root`, karena tema lama sudah memakai `--surface`/`--surface-2`
+Nilai awal dari UI kit Tahap 2, direvisi 23 Des 2026. Di-scope ke `.fiori`, bukan `:root`, karena tema lama sudah memakai `--surface`/`--surface-2`
 di `:root`. Setelah halaman terakhir dimigrasi, kelas `.fiori` dipindah ke `<body>`.
 
 | Kelompok | Token |
 |---|---|
-| Brand | `--brand-50..900` (600 = `#004C97` logo), `--brand`, `--brand-tint`, `--brand-tint-strong` |
+| Brand | `--brand-50..900` (600 = `#004C97` logo; hanya logo, panel masuk, PWA), `--brand` (teks biru), `--brand-tint`, `--brand-tint-strong` |
 | Aksi | `--primary`, `--primary-hover`, `--primary-active`, `--on-primary`, `--link`, `--focus` |
 | Permukaan & tinta | `--bg`, `--surface`, `--surface-2`, `--surface-3`, `--ink`, `--ink-muted`, `--ink-subtle`, `--ink-disabled`, `--line`, `--line-strong`, `--field-bg`, `--field-border`, `--scrim` |
 | Semantik (terpisah dari brand) | `--pos/-bg/-solid`, `--neg/-bg/-solid`, `--warn/-bg/-solid`, `--info/-bg/-solid`, `--neu/-bg/-solid` |
-| Tipografi | `--font-sans` (Plus Jakarta Sans), `--font-mono` (Geist Mono), `--fs-display`, `--fs-kpi`, `--fs-title-1..3`, `--fs-body`, `--fs-small`, `--fs-caption`; kelas `fi-display`, `fi-title-1..3`, `fi-small`, `fi-caption` |
-| Ruang & bentuk | `--sp-half`, `--sp-1..16` (grid 4 px), `--r-xs..xl`, `--r-pill`, `--shadow-1..3`, `--shadow-bar` |
-| Gerak | `--dur-fast/base/slow` (150/200/250 ms; 0 saat `prefers-reduced-motion`), `--ease-standard/enter/exit` |
+| Tipografi | `--font-sans` (Inter), `--font-mono` (Geist Mono), `--fs-display`, `--fs-kpi`, `--fs-title-1..3`, `--fs-body`, `--fs-small`, `--fs-caption`; kelas `fi-display`, `fi-title-1..3`, `fi-small`, `fi-caption` |
+| Ruang & bentuk | `--sp-half`, `--sp-1..16` (grid 4 px), `--r-xs..xl`, `--r-pill`, `--shadow-1..3`, `--shadow-bar`, `--shadow-ctl` (kontrol dan pil), `--glow` (tombol utama) |
+| Trek & kaca | `--track`, `--pill` (kontrol segmen); `--glass`, `--glass-track`, `--blur` (footer aksi, anchor bar, menu; pekat bila `prefers-reduced-transparency`); `--chev` (panah select) |
+| Gerak | `--dur-fast/base/slow` (150/200/250 ms; 0 saat `prefers-reduced-motion`), `--ease-standard/enter/exit`, `--ease-settle` (tekan tombol, buka dialog/menu/lembar) |
 | Kerapatan (density) | `--ctl-h`, `--ctl-px`, `--ctl-fs`, `--row-h`, `--cell-py/px`, `--li-py`, `--stack`, `--icon`, `--badge-h`, `--shell-h` |
 | Lapisan | `--z-sticky`, `--z-header`, `--z-popover`, `--z-overlay`, `--z-dialog`, `--z-toast` |
+
+### Kontras
+
+Dihitung untuk semua pasangan token di dua mode: teks ≥ 4,5:1 (termasuk `--brand` di atas `--brand-tint-strong` dan `--ink-muted` di atas
+`--surface-3`), tepi isian dan fokus ≥ 3:1. Karena itu isi tombol memakai `--primary` `#0071e3` (4,70:1 dengan putih) dan teks biru memakai
+`--brand` `#005fc4`; jangan menukar keduanya.
 
 Breakpoint: S < 600 · M 600–1023 · L 1024–1439 · XL ≥ 1440. Tabel memakai container query (lebar wadahnya, bukan layar).
 
@@ -85,7 +95,7 @@ Breakpoint: S < 600 · M 600–1023 · L 1024–1439 · XL ≥ 1440. Tabel memak
 | `DataTable` | `components/DataTable.tsx` | model TanStack (urut, cari, kolom, paginasi) bergaya `.fi-table`; `error` + `onRetry` = `ErrorState` dengan Coba lagi; kosong dibedakan "Belum ada data" dan "Tidak ada baris yang cocok" |
 | Input berkas | pola, bukan komponen | `<label className="fi-btn fi-btn--secondary">` berisi ikon, label kata kerja, dan `<input type="file" className="sr-only">`; cincin fokus lewat `.fi-btn:has(input:focus-visible)`. Di dalam dialog boleh `FormField` + `<input type="file" className="fi-input">` |
 | `ListItem` | core | baris daftar ponsel dan item worklist FCL: nomor dokumen (mono), nilai, judul, meta, badge; `current` = `aria-current`; `href` + `onClick` = tautan nyata (tab baru bisa), klik biasa ke callback |
-| `ObjectPageHeader` + `Flow` + `AnchorBar` | core | jejak halaman, judul (`h1`; `headingLevel={2}` bila halaman sudah punya h1, mis. kolom kedua FCL), badge status, indikator "Draf belum disimpan", atribut kunci (`dl`), langkah status (`aria-current="step"`); anchor bar lengket. Header tidak menciut saat digulir (belum dibutuhkan) |
+| `ObjectPageHeader` + `Flow` + `AnchorBar` | core | `Flow` satu baris di wadah ≥ 560 px, angka di atas label di bawahnya (container query pada `.fi-flowbox`); `AnchorBar` menandai bagian yang sedang dibaca saat digulir (`aria-current="location"`). Jejak halaman, judul (`h1`; `headingLevel={2}` bila halaman sudah punya h1, mis. kolom kedua FCL), badge status, indikator "Draf belum disimpan", atribut kunci (`dl`), langkah status (`aria-current="step"`); anchor bar lengket. Header tidak menciut saat digulir (belum dibutuhkan) |
 | `FooterToolbar` | core | aksi final kanan bawah, lengket; `message` = alasan tombol nonaktif / status draf |
 | `FlexibleColumnLayout` | core | 2 kolom ≥ 1024 px; di bawahnya satu kolom daftar ↔ detail dengan tombol "Kembali ke daftar" |
 | `Tile` | core | Beranda per peran; angka besar (`value`) hanya bila angkanya inti tugas |
@@ -98,7 +108,8 @@ lewat token `--logo-full`/`--logo-mark`), cari menu (Ctrl K di semua halaman; pe
 Bantuan = Asisten Bantuan yang menjawab dari daftar panduan, bukan AI; Keluar: gagal = pesan di menu, tidak pindah halaman), navigasi samping berkelompok dari izin, drawer ponsel, navigasi bawah = Beranda + 3 pintasan
 profil peran (`ROLE_PROFILES` di `config/workspace-navigation.ts`; `profileFor` = ★ grup utama, fallback tebakan izin, S7-3) + Menu.
 Belum: pencarian nomor dokumen lintas modul (BL-38) dan lonceng Kotak Tugas (BL-34) — menunggu logic di tracker AM.
-Favorit menu dan sidebar ciut (rail) dari shell lama tidak ada di desain yang disetujui dan dihapus.
+Menu samping bisa disembunyikan di desktop (`NavToggle` di shell bar, `html[data-nav="tutup"]`, localStorage `fiori-nav`; 23 Des 2026):
+isi memakai lebar penuh, menu tetap tercapai lewat Ctrl K dan tombol yang sama. Favorit menu dan rail ikon dari shell lama tetap dihapus.
 Nama halaman satu sumber: label menu di `config/workspace-navigation.ts` dipakai apa adanya untuk judul tab peramban
 (`generateMetadata` di `app/(dashboard)/layout.tsx`, "{Menu} · Ruang Kerja SP"), `h1`, jejak, dan teks yang merujuk halaman itu.
 

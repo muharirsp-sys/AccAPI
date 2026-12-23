@@ -18,7 +18,7 @@ import { canAccessPathWithKeys } from "../lib/rbac";
 // ponytail: next/font/google kosong di luar kompilator Next, padahal Scope.tsx memanggilnya saat dimuat → stub di cache require
 // SEBELUM SidebarLayout dimuat. Plafon: konteks router diambil dari jalur internal next/dist; bila Next memindahkannya, uji ini
 // gagal dimuat (bukan lulus diam-diam) — perbarui jalurnya.
-require.cache[require.resolve("next/font/google")] = { exports: { Plus_Jakarta_Sans: () => ({ variable: "" }), Geist_Mono: () => ({ variable: "" }) } } as never;
+require.cache[require.resolve("next/font/google")] = { exports: { Inter: () => ({ variable: "" }), Geist_Mono: () => ({ variable: "" }) } } as never;
 
 /** Render shell pada URL `pathname` dengan kunci `permKeys` — seperti sesudah navigasi klien atau pemasangan ulang, tanpa layout server. */
 async function shell(pathname: string, permKeys: string[], primaryGroup?: string | null) {

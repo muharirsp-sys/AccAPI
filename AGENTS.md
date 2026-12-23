@@ -53,3 +53,12 @@ when available.
 
 For completed UI work, validate the rendered result using Playwright and,
 when relevant, Chrome DevTools.
+
+### Rupa yang berlaku: Kaca Tenang
+
+Berlaku untuk semua layar, termasuk yang masih dikerjakan di cabang lain. Rinciannya di `DESIGN.md` dan
+`docs/UI_DESIGN_SYSTEM.md`; contoh hidup di `/dev/ui-kit`.
+
+- Susun layar dari `components/fiori` dan kelas `fi-*`. Jangan membuat tombol, kartu, tabel, atau dialog tandingan.
+- Warna, bayangan, dan radius hanya lewat token `app/fiori.css`. Hex dan palet Tailwind ditolak `components/fiori/kaca-tenang.test.ts`.
+- Cabang yang dibuat sebelum revisi ini: gabungkan `main` dulu, lalu periksa layarnya di ponsel, desktop, dan mode gelap.

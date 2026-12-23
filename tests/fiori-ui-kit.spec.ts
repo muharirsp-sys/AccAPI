@@ -2,7 +2,7 @@
  * Tujuan: Baseline visual + perilaku design system Fiori di halaman kit internal (/dev/ui-kit), slice S0.
  * Caller: Playwright (`npx playwright test tests/fiori-ui-kit.spec.ts`); server `npm run dev` lokal dengan LOCAL_AUTH_BYPASS=true.
  * Dependensi: Playwright, halaman app/(dashboard)/dev/ui-kit; tidak ada HTTP ke backend/Accurate.
- * Main Functions: enam keadaan (tangkapan baseline), ponsel 390 px, dialog konfirmasi, mode gelap/density.
+ * Main Functions: enam keadaan (tangkapan baseline), ponsel 390 px, dialog konfirmasi, mode gelap/density, anchor bar mengikuti gulir.
  * Side Effects: localStorage peramban uji; tangkapan pembanding di tests/fiori-ui-kit.spec.ts-snapshots.
  */
 import { expect, test, type Page } from "@playwright/test";
@@ -140,7 +140,7 @@ test("mode gelap dan density bertahan setelah muat ulang", async ({ page }) => {
     const fiori = page.locator("#workspace-content > .fiori");
     await page.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Gelap" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-scheme", "dark");
-    await expect(fiori).toHaveCSS("background-color", "rgb(14, 20, 28)");
+    await expect(fiori).toHaveCSS("background-color", "rgb(13, 13, 15)");
     await page.getByRole("group", { name: "Kerapatan" }).getByRole("button", { name: "Lega" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-density", "cozy");
     await expect(page.locator("#tombol").getByRole("button", { name: "Ekspor" })).toHaveCSS("height", "44px");
@@ -154,5 +154,17 @@ test("mode gelap dan density bertahan setelah muat ulang", async ({ page }) => {
     await page.getByRole("group", { name: "Kerapatan" }).getByRole("button", { name: "Otomatis" }).click();
     await expect(page.locator("html")).not.toHaveAttribute("data-scheme", /.+/);
     await expect(page.locator("html")).not.toHaveAttribute("data-density", /.+/);
-    await expect(fiori).toHaveCSS("background-color", "rgb(244, 246, 249)");
+    await expect(fiori).toHaveCSS("background-color", "rgb(246, 246, 247)");
+});
+
+test("anchor bar menandai bagian yang sedang dibaca saat halaman digulir", async ({ page }) => {
+    await openKit(page, 1440);
+    const bar = page.locator("#objek").getByRole("navigation", { name: "Bagian halaman" });
+    const aktif = bar.locator('[aria-current="location"]');
+    await expect(aktif).toHaveText("Ringkasan");
+    // Digulir dengan roda, bukan diklik: penanda ikut posisi baca.
+    await page.locator("#objek-kirim").evaluate((el) => { const main = el.closest("main")!; main.scrollTop += el.getBoundingClientRect().top - main.getBoundingClientRect().top - 40; });
+    await expect(aktif).toHaveText("Pengiriman");
+    await page.locator("#objek").evaluate((el) => el.scrollIntoView());
+    await expect(aktif).toHaveText("Ringkasan");
 });

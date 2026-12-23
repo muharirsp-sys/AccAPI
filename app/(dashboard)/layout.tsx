@@ -33,6 +33,7 @@ const TOAST_TOKEN = {
     "--warning-bg": "var(--warn-bg)", "--warning-text": "var(--warn)", "--warning-border": "var(--warn-bg)",
     // ponytail: nama --info-bg dipakai sonner DAN token Fiori; var(--info-bg) di sini merujuk dirinya sendiri (nilai kosong), jadi diturunkan dari --info.
     "--info-bg": "color-mix(in srgb, var(--info) 10%, var(--surface))", "--info-text": "var(--info)", "--info-border": "color-mix(in srgb, var(--info) 10%, var(--surface))",
+    "--border-radius": "14px",
     fontFamily: "var(--font-sans)", // sonner memasang font sistem sendiri pada toaster
 } as CSSProperties;
 
