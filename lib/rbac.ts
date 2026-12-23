@@ -135,6 +135,8 @@ export const permissionActions = [
     "isi", "periksa", "kelola",
     // Persetujuan promo (owner Q795) — label saja (registry persetujuan_promo; bukan AppModule).
     "sm", "accounting",
+    // Penutupan harian bertingkat (P0.4 4B): label saja, kapabilitas registry kasir; preset role lama tidak berubah.
+    "tutup_accounting",
     // Kasus antarbagian (P1.5): label saja (registry kasus; bukan AppModule).
     "jks", "master", "order", "promo", "incaso", "finance", "atur",
     // Kamus KPI (P0.6): label saja (registry kpi; bukan AppModule).
@@ -218,6 +220,7 @@ export const actionLabels: Record<PermissionAction, string> = {
     kelola: "Kelola (Pusat Pemulihan: gangguan; SuPer AI: kuota dan sakelar)",
     sm: "Setujui sebagai Sales Manager",
     accounting: "Setujui sebagai Accounting dan Berlakukan",
+    tutup_accounting: "Selesaikan Bagian Accounting di Penutupan Hari",
     ...DIVISI,
     atur: "Kepala Bagian: bagi tugas, petugas, dan pemeriksaan",
     lihat: "Lihat (Kamus KPI: angka seluruh perusahaan; Pelanggan 360: divisi sesuai tugas)",
@@ -439,6 +442,8 @@ export const IZIN_TAGIHAN_KUNJUNGAN = ["pelunasan.kirim", "kasir.view", "form_ko
  * Menindak = penanggung jawab kasus itu saja (lib/kasir/kasus-db bolehTindak). Juga membuka bukti transfer kasus.
  */
 export const IZIN_KASUS_KASIR = ["kasir.view", "pelunasan.kirim", "finance.view"] as const;
+/** Penutupan harian bertingkat (P0.4 4B): Kasir/OM/Admin, Admin Incaso, Finance, dan Accounting. Tindakan per bagian: lib/kasir/tutup-hari aksiBagian. */
+export const IZIN_TUTUP_HARI = [...IZIN_KASUS_KASIR, "kasir.tutup_accounting"] as const;
 /** Mengubah Form Tagihan (owner 11 Des 2026: buang/tambah nota, nota kembali): Admin Incaso + Manager/Admin Sales; Kasir hanya melihat. */
 export const IZIN_UBAH_FORM_TAGIHAN = ["pelunasan.kirim", "form_kontrol.manage"] as const;
 
@@ -460,6 +465,7 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/kasus-kasir", module: "kasir", action: "view", anyOf: IZIN_KASUS_KASIR },
     // Daftar giro (P0.4 4A): pembaca sama dengan kasus; menandai = lib/kasir/giro bolehAksi.
     { prefix: "/giro", module: "kasir", action: "view", anyOf: IZIN_KASUS_KASIR },
+    { prefix: "/tutup-hari", module: "kasir", action: "view", anyOf: IZIN_TUTUP_HARI },
     // Tagihan kunjungan (owner 16 Nov 2026): kunjungan tidak tertagih / tidak order untuk Incaso.
     { prefix: "/tagihan-kunjungan", module: "kasir", action: "view", anyOf: IZIN_TAGIHAN_KUNJUNGAN },
     { prefix: "/principal-mapping", module: "principles", action: "view" },

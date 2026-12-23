@@ -13,7 +13,7 @@ import { LABEL_PROMO, type HasilPromo } from "@/lib/analisis-sales";
 import type { BarisPromo, BarisTinjauan, KelompokTim, RingkasTim, TahapTinjauan } from "@/lib/analisis-sales-db";
 import { LABEL_STATUS, rasioKunjungan, type Status } from "@/lib/kpi-sales";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
-import { rupiah } from "@/lib/promo-ui";
+import { rupiahBulat as rupiah } from "@/lib/promo-ui";
 import { barisPerkiraan, SimulasiStrategi, UraianOmzet } from "../Analisis";
 import { ambilJson, kirimFk, sebabGagal } from "../lapangan";
 import { hariIniWita, useIzinFk } from "../shared";

@@ -34,7 +34,7 @@ for (const action of ["resolve_unknown", "override_duplicate", "repost_payment"]
 // AM-057: centang modul di UI grup TIDAK menyalakan kunci kapabilitas Finance (harus satu per satu);
 // mematikan modul mencabut semuanya, termasuk kapabilitas.
 // Kunci ditulis literal (re-review b955f836 #1): iterasi CAPABILITY_KEYS sendiri lulus walau satu kunci dibuang.
-assert.equal(CAPABILITY_KEYS.size, 9); // + order.robot_dome (3 Des 2026), + form_kontrol.lokasi_bebas (12 Des 2026)
+assert.equal(CAPABILITY_KEYS.size, 10); // + order.robot_dome (3 Des 2026), + form_kontrol.lokasi_bebas (12 Des 2026), + kasir.tutup_accounting (23 Des 2026)
 const moduleOn = toggleModuleKeys(new Set(), "finance");
 assert.ok(moduleOn.has("finance.view") && moduleOn.has("finance.post_accurate"), "centang modul menyalakan kunci biasa");
 for (const k of ["finance.resolve_unknown", "finance.override_duplicate", "finance.repost_payment"]) {
@@ -113,6 +113,7 @@ const kasirOn = toggleModuleKeys(new Set(), "kasir");
 assert.deepEqual([...kasirOn].sort(), ["kasir.catat", "kasir.tutup", "kasir.view"], "centang modul kasir tanpa kasir.buka");
 for (const role of ["manager", "staff", "viewer", "finance"] as const) assert.ok(!rolePermissionPresets[role].kasir, `preset ${role} memuat kasir`);
 assert.deepEqual(rolePermissionPresets.admin.kasir, ["view", "catat", "tutup", "buka"]);
+assert.ok(CAPABILITY_KEYS.has("kasir.tutup_accounting") && canAccessPathWithKeys("/tutup-hari", ["kasir.tutup_accounting"]) && canAccessPathWithKeys("/tutup-hari", ["pelunasan.kirim"]) && !canAccessPathWithKeys("/tutup-hari", ["dashboard.view"]));
 assert.deepEqual(getPagePermission("/kasir"), { prefix: "/kasir", module: "kasir", action: "view" });
 // Supervisor Review (owner 16 Okt 2026): supervisor_review.view = kunci biasa yang membuka /supervisor-review (bukan jatuh ke "/" =
 // dashboard.view); preset role lama non-admin tidak memuatnya (preset grup SPV/SM/Manager/Admin = docs/handover/RBAC_PRESET_SUPERVISOR_REVIEW.sql).

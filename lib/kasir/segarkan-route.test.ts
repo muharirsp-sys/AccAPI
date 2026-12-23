@@ -355,7 +355,9 @@ test("cron P0.4: tanggal ≤ 16 hari yang belum lengkap diulang paling cepat 1 j
     jam.t += 30 * 60_000;
     const dini = await jalan();
     assert.ok(!dini.hasil.some((h) => h.tanggal === d5), "30 menit: belum diulang");
-    assert.deepEqual([dini.http, kasus, dini.hasil.every((h) => h.kasus === "gagal")], [200, dini.hasil.length, true]);
+    // + catatSalesSelesai (P0.4 4B): satu percobaan per tanggal untuk 10 hari terakhir (hari ini baru sesudah 20.00); galatnya tidak menggagalkan baca maupun tanggal lain.
+    assert.ok([9, 10].includes(kasus - dini.hasil.length), String(kasus));
+    assert.deepEqual([dini.http, dini.hasil.every((h) => h.kasus === "gagal")], [200, true]);
     jam.t += 31 * 60_000;
     assert.ok((await jalan()).hasil.some((h) => h.tanggal === d5 && h.status === "lengkap"), "61 menit: diulang sampai lengkap");
 });

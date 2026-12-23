@@ -46,10 +46,11 @@ const COCOK: Record<Saring, (b: Baris) => boolean> = {
     semua: () => true,
 };
 
-export default function TagihanKunjungan({ hariIni }: { hariIni: string }) {
-    const [tanggal, setTanggal] = useState(hariIni);
+/** `tujuan` = tanggal dari tautan Penutupan Hari: langsung ke Form Tagihan, tempat nota dicatat kembali. */
+export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string; tujuan: string | null }) {
+    const [tanggal, setTanggal] = useState(tujuan ?? hariIni);
     const [saring, setSaring] = useState<Saring>("tanpa_hasil");
-    const [bagian, setBagian] = useState<Bagian>("hasil");
+    const [bagian, setBagian] = useState<Bagian>(tujuan ? "form" : "hasil");
     const loader = useCallback(async (): Promise<Load<Baris[]>> => {
         try {
             const r = await fetch(`/api/form-kontrol/tagihan?${new URLSearchParams({ tanggal })}`, { credentials: "include", cache: "no-store" });

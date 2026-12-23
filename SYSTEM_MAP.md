@@ -1629,6 +1629,11 @@ kasir_pelunasan_baca (database_id + tanggal; status berjalan|lengkap|sebagian|ga
     GET /api/kasir/giro (IZIN_KASUS_KASIR) -> lib/kasir/giro-db.ts muatLembar (kasir_pelunasan + kasir_setoran.rincian + ao_control_daily tagih) -> lib/kasir/giro.ts susunGiro
     POST /api/kasir/giro (disetor = kasir.catat; cair/ditolak = finance.update; kasir.buka semua) -> tandaiGiro -> giro_event [+ kasus giro_ditolak]
     ditolak -> lib/form-kontrol/nota-db.ts menungguPostingFaktur mengeluarkan bagian giro itu (nota ditagih lagi). TANPA tulis Accurate. Layar /giro
+  P0.4 tahap 4B penutupan hari bertingkat (owner Q124, Q125, Q277, Q580, Q581, Q584, Q1090; kontrak KASIR-KONTRAK §12; 0066_tutup_hari.sql SEBELUM image):
+    GET /api/tutup-hari[?tanggal=|?jumlah=1] (IZIN_TUTUP_HARI) -> lib/kasir/tutup-hari-db.ts (muatDalam + ao_control_daily check-in/out + form_tagihan_nota + tutup_hari_event)
+        -> lib/kasir/tutup-hari.ts susunBagian: Sales (dihitung), Kasir (kasir_hari_event), Incaso, Finance, Accounting (pernyataan petugas); jumlah null = belum terbaca, bukan nol
+    POST /api/tutup-hari (selesai/ajukan = petugas bagian; setuju = kasir.buka dan bukan pengaju; sidik basi = 409) -> transaksiHari (kunci yang sama dengan Kasir) -> INSERT tutup_hari_event
+        setuju untuk Kasir = bukaDalam di transaksi yang sama. Sales selesai sendiri -> dicatat cron kasir-pelunasan (catatSalesSelesai). TANPA Accurate. Layar /tutup-hari (tautan di /kasir); tile Beranda tutupHari (kasir.buka, pelunasan.kirim, finance.update, kasir.tutup_accounting)
   K3 tile Beranda Kasir (profil kasir saja, ★ grup utama; kontrak KASIR-KONTRAK §9; lib/kasir/ringkasan.ts):
     GET /api/kasir/ringkasan?tanggal= (kasir.view, BACA-SAJA: tanpa Accurate, tanpa catat kunci otomatis) -> muatDalam (muatan sama dengan GET /api/kasir)
         + event Tutup jendela (hari ini + 7 hari kerja) -> bentukRingkasan: selisih (orang + ember belum dijelaskan), belumSetor, hariBelumDitutup (statusHari.sebab != tutup)

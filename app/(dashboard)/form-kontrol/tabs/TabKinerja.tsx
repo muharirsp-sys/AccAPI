@@ -15,7 +15,7 @@ import { DEFINISI_KPI, LABEL_STATUS, kunjunganJualan, rasioKunjungan, type Kpi, 
 import type { BarisFrekuensi, BarisKinerja, Kinerja, Rincian } from "@/lib/kpi-sales-db";
 import type { UbahanKalender } from "@/lib/kalender-kerja";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
-import { rupiah } from "@/lib/promo-ui";
+import { rupiahBulat as rupiah } from "@/lib/promo-ui";
 import { useIzinFk } from "../shared";
 import { ambilJson, kirimFk, sebabGagal } from "../lapangan";
 import { SuperAi } from "../SuperAi";

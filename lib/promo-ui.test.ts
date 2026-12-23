@@ -5,12 +5,13 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { angkaKoma, artinya, bebanDari, bulanWita, manfaat, persen, rupiah, statusAturan, tgl } from "@/lib/promo-ui";
+import { angkaKoma, artinya, bebanDari, bulanWita, manfaat, persen, rupiah, rupiahBulat, statusAturan, tgl } from "@/lib/promo-ui";
 
 test("rupiah: desimal hanya bila berdesimal; persen koma", () => {
     assert.equal(rupiah(20000), "Rp 20.000");
     assert.equal(rupiah(6480.5), "Rp 6.480,50");
     assert.equal(rupiah("0"), "Rp 0");
+    assert.deepEqual([rupiahBulat(6480.5), rupiahBulat(-0.2)], ["Rp 6.481", "Rp 0"]);
     assert.equal(persen("2.25"), "2,25%");
     assert.equal(manfaat("DISC_RP", "20000"), "Rp 20.000");
     assert.equal(manfaat("BONUS_QTY", "1"), "bonus 1");

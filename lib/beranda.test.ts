@@ -55,7 +55,10 @@ test("BL-41 Admin Incaso: tidak pasti + gagal dari ringkasan; jawaban tanpa angk
     assert.equal(sourceValid("pelunasan", { ...summary, rows: undefined }), false, "?rows=1 tanpa daftar = galat");
     assert.equal(sourceValid("pelunasan", { ...summary, perDatabase: null }), false, "tanpa perDatabase = galat");
     assert.equal(sourceValid("outbox", {}), true, "sumber lama tidak berubah");
-    assert.deepEqual(tilesFor("incaso", new Set(["pelunasan.kirim"])), ["pelunasanTidakPasti", "pelunasanGagal"]);
+    assert.deepEqual(tilesFor("incaso", new Set(["pelunasan.kirim"])), ["pelunasanTidakPasti", "pelunasanGagal", "tutupHari"]);
+    // Penutupan Hari (P0.4 4B): hanya akun yang bisa punya pekerjaan di sana; yang cuma melihat (kasir.view) tidak mendapat tile.
+    assert.deepEqual([tilesFor("om", new Set(["kasir.view", "kasir.buka"])), tilesFor("finance", new Set(["finance.view"])), tilesFor(undefined, new Set(["kasir.tutup_accounting"]))], [["tutupHari"], [], ["tutupHari"]]);
+    assert.deepEqual([sourceValid("tutupHari", { ok: true }), TILES.tutupHari.pick({ jumlah: 2 }).value], [false, 2]);
     assert.deepEqual(tilesFor("incaso", new Set()), []);
     assert.deepEqual(linksFor("incaso", new Set(["pelunasan.kirim"])).map((l) => l.title), ["Unggah pelunasan", "Cek incaso"]);
     assert.deepEqual(linksFor("incaso", new Set()).map((l) => l.title), ["Cek incaso"], "pintasan tanpa izin halaman tidak tampil");

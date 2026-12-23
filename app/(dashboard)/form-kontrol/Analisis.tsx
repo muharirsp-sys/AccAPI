@@ -12,7 +12,7 @@ import { kalimatPerubahan, LABEL_SEBAB, simulasi, UNGKIT_MAKS, UNGKIT_MIN, type 
 import type { BarisKinerja } from "@/lib/kpi-sales-db";
 import type { BarisTindakan } from "@/lib/tindakan-sales-db";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
-import { rupiah } from "@/lib/promo-ui";
+import { rupiahBulat as rupiah } from "@/lib/promo-ui";
 import { ambilJson, sebabGagal } from "./lapangan";
 
 const beda = (n: number) => `${n > 0 ? "+" : n < 0 ? "-" : ""}${rupiah(Math.abs(n))}`;

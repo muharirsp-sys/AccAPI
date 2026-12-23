@@ -89,7 +89,8 @@ export const PERMISSION_REGISTRY = {
     // Kasir ↔ Incaso (K1a BL-59, owner 11 Okt 2026). catat = catat/koreksi setoran + jelaskan selisih; tutup = tutup hari;
     //   buka = buka kembali hari terkunci (alasan tercatat) — kunci KAPABILITAS untuk OM/Admin (CAPABILITY_KEYS). Kasir/Incaso tidak
     //   memegang buka (D-01). Ke grup lewat docs/handover/RBAC_PRESET_KASIR.sql (sesudah RBAC_PRESET_BL37.sql S7-1).
-    kasir: ["view", "catat", "tutup", "buka"],
+    //   tutup_accounting = menyatakan bagian Accounting selesai di Penutupan Hari (P0.4 4B); kapabilitas, dicentang satu per satu.
+    kasir: ["view", "catat", "tutup", "buka", "tutup_accounting"],
     // Supervisor Review (owner 16 Okt 2026; spec docs/superpowers/specs/2026-10-16-supervisor-review-design.md §3.4): ringkasan harian per
     //   salesman + rincian kunjungan + peta, cakupan hierarki (resolveScope). Ke grup SPV/SM/Manager/Admin lewat
     //   docs/handover/RBAC_PRESET_SUPERVISOR_REVIEW.sql (sesudah image).
@@ -153,7 +154,7 @@ export const KUNCI_PENSIUN: ReadonlySet<string> = new Set([
  * backend tetap menegakkan. */
 export const CAPABILITY_KEYS: ReadonlySet<string> = new Set([
     "finance.resolve_unknown", "finance.override_duplicate", "finance.repost_payment", "order.resolve_unknown", "order.robot_dome",
-    "kasir.buka", "form_kontrol.noo_ktp", "form_kontrol.noo_tautkan", "form_kontrol.lokasi_bebas",
+    "kasir.buka", "kasir.tutup_accounting", "form_kontrol.noo_ktp", "form_kontrol.noo_tautkan", "form_kontrol.lokasi_bebas",
 ]);
 
 const moduleKeys = (mod: PermissionModule) => PERMISSION_REGISTRY[mod].map((a) => `${mod}.${a}`);
