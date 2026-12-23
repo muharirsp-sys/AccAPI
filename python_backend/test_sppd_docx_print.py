@@ -9,7 +9,8 @@ Main Functions: main; assert (1) render 1/3/15 penerima (nama PT sangat panjang,
   (6) pencocok rekening: master berformat "PT." (Des 2026) cocok persis tanpa tanda baca, GT/MT tetap beda, baris master yang
   hanya beda tanda baca = ambigu (bukan "matched" tanpa data); (7) VA per transaksi (Forisa MT, KETERANGAN "VA PER TRANSAKSI"):
   TRF ditolak, No. VA wajib/angka/tidak kembar/tidak bentrok, potongan ditolak, SPPD satu blok per VA tanpa nomor master,
-  No. VA tersimpan, buat ulang memuat VA yang sama.
+  No. VA tersimpan, buat ulang memuat VA yang sama; (8) /payments/finance/data nilai_transfer (dasar kelebihan bayar di Accurate) =
+  jumlah "Rp …" yang benar-benar tercetak di suratnya, per principal dan per No. VA, termasuk ujung ,50; Non Panin tanpa kunci itu.
 Side Effects: file sementara di direktori temp saja.
 Geometri cetak (posisi titik dua/nilai di Word) diperiksa manual lewat Word 16 + PDF; uji ini mengunci XML yang menghasilkannya.
 """
@@ -34,7 +35,7 @@ from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import shared  # noqa: E402
-from routers import payments, sppd  # noqa: E402
+from routers import finance, payments, sppd  # noqa: E402
 
 payments.wita_now = lambda: shared.pd.Timestamp("2026-12-09 09:00")  # tanggal bayar SPPD dibatasi 60 hari dari hari ini
 payments.baca_status_faktur = lambda **k: {"faktur": [], "pembayaran": {}}  # tanpa Next: tidak ada LPB lunas
@@ -427,9 +428,60 @@ def check_va_per_transaksi():
         raise AssertionError(f"No. VA {buruk!r} lolos")
 
 
-def _app(router):
+def check_nilai_transfer_finance():
+    """Bank mentransfer nominal yang dicetak (rupiah bulat); Finance harus memakai angka yang sama, bukan nilai bayar berpecahan. Nilai rekaan."""
+    for mod in (payments, finance):
+        mod.get_current_user = lambda request: "betterauth|admin|adm@x.test"
+        mod.user_has_permission = lambda user, module, action: True
+        mod.validate_csrf_request = lambda request, token: True
+    client = TestClient(_app(payments.router, finance.router))
+    seed_bank([{"PRINCIPLE": p, "NAMA BANK": "BCA", "NOMOR REKENING": "0000000001", "NAMA PENERIMA": p, "KETERANGAN": "SESUAI"} for p in ("PT UJI", "PT DUA", "PT VA")])
+    nilai = {"A1": ("PT UJI", 1_000_067.4), "B1": ("PT DUA", 3_126_768.55), "B2": ("PT DUA", 4_067_037.47), "B3": ("PT DUA", 7_980_321.48),
+             "V1": ("PT VA", 500_000.6), "V2": ("PT VA", 700_000.6), "V3": ("PT VA", 300_000.6), "N1": ("PT UJI", 2_000_067.4)}
+
+    va = {"V1": "8001000000000001", "V2": "8001000000000002", "V3": "8001000000000003"}
+
+    def ajukan(ids, jenis, method="BANK_PANIN", potongan=0, nomor_va=va):
+        write_db({"lpb": {k: {**lpb(k, p), "nilai_invoice": n} for k, (p, n) in nilai.items()},
+                  "sppd_settings": {"last_sequence": 20, "fixed_jaminan_date": "2026-02-19", "maturity_months": 6, "items_per_page": 7}})
+        d = client.post("/payments/cart/create", json={"method": method, "record_ids": ids, "target_payment_date": "2026-12-10"}).json()["draft_id"]
+        items = [{"group_key": f"{p}||LPB", "jenis_pembayaran": jenis, "potongan": potongan, "potongan_rinci": {"klaim": potongan}} for p in dict.fromkeys(nilai[k][0] for k in ids)]
+        r = client.post("/payments/cart/submit", json={"draft_id": d, "items": items, "nomor_va": nomor_va})
+        assert r.status_code == 200, r.text[:300]
+        rows = client.get("/payments/finance/data", params={"date": "2026-12-10"}).json()["data"]
+        cetak = []
+        if method == "BANK_PANIN":
+            with zipfile.ZipFile(os.path.join(FILES, f"sppd_{r.json()['submission_id']}.docx")) as z:
+                cetak = [int(x.replace(".", "")) for x in re.findall(r": Rp ([0-9.]+)", z.read("word/document.xml").decode("utf-8"))]
+        return {x["principle"]: x for x in rows}, cetak
+
+    rows, cetak = ajukan(["A1", "B1", "B2", "B3"], "TRF")
+    # PT DUA berjumlah tepat ,50: jumlah alokasi per rekaman = …,499999998 (Rp 1 lebih kecil dari suratnya) bila tidak memakai cart_items.
+    assert cetak == [1_000_067, 15_174_128], cetak
+    assert [rows["PT UJI"]["nilai_transfer"], rows["PT DUA"]["nilai_transfer"]] == cetak, rows
+    assert rows["PT UJI"]["total_nilai"] == 1_000_067.4, "nilai bayar pengajuan tidak berubah"
+    rows, cetak = ajukan(["A1"], "TRF", potongan=1_000.9)
+    assert (cetak, rows["PT UJI"]["nilai_transfer"]) == ([999_066], 999_066), (cetak, rows)  # 999.066,50 -> genap, sama dengan surat
+    rows, cetak = ajukan(["V1", "V2"], "VA")
+    assert cetak == [500_001, 700_001] and rows["PT VA"]["nilai_transfer"] == 1_200_002, (cetak, rows)  # per VA, bukan 1.200.001,20 dibulatkan
+    # Satu VA untuk dua invoice = satu baris surat: dibulatkan sesudah dijumlah (1.200.001,20), VA lain dibulatkan sendiri.
+    rows, cetak = ajukan(["V1", "V3", "V2"], "VA", nomor_va={**va, "V2": va["V1"]})
+    assert cetak == [1_200_001, 300_001] and rows["PT VA"]["nilai_transfer"] == 1_500_002, (cetak, rows)
+    rows, cetak = ajukan(["V1", "V2"], "VA")
+    db = shared.load_payments_db()  # pengajuan lama: tanpa catatan pengajuan & tanpa No. VA = satu blok per principal
+    db["submissions"] = {}
+    for k in ("V1", "V2"):
+        db["lpb"][k].pop("nomor_va")
+    shared.save_payments_db(db)
+    assert client.get("/payments/finance/data", params={"date": "2026-12-10"}).json()["data"][0]["nilai_transfer"] == 1_200_001
+    rows, _ = ajukan(["N1"], "TRF", method="NON_PANIN")
+    assert "nilai_transfer" not in rows["PT UJI"] and rows["PT UJI"]["total_nilai"] == 2_000_067.4, rows
+
+
+def _app(*routers):
     app = FastAPI()
-    app.include_router(router)
+    for router in routers:
+        app.include_router(router)
     return app
 
 
@@ -444,6 +496,7 @@ def main():
     check_preview_endpoint()
     check_submit_and_regenerate()
     check_va_per_transaksi()
+    check_nilai_transfer_finance()
     print("OK test_sppd_docx_print")
 
 

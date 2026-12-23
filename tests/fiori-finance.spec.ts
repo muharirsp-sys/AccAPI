@@ -897,6 +897,36 @@ test("Owner 16 Des 2026: Finance mengubah pembagian potongan (total tetap) lalu 
     await expect(detail.getByRole("button", { name: "Ubah pembagian potongan…" })).toBeDisabled();
 });
 
+test("SPPD rupiah bulat: dialog, kiriman, dan jurnal kelebihan bayar memakai nominal surat; surat yang beda jauh = tidak bisa diposting", async ({ page }) => {
+    // Angka contoh: nilai bayar 1.000.067,40, SPPD mencetak 1.000.067, sisa faktur 1.000.066,93314.
+    const m = await siapkan(page, { rekeningTambahan: [{ no: "110109", name: "Bank Panin Dubai No.Acc 0000000000" }], rows: () => [
+        pengajuan("DRAFT-0510", "PRINCIPLE A", [["LPB/2612/PA0010", 1_000_067.4]], { payment_method: "Bank Panin", vendor_accurate: "V-0012", nilai_transfer: 1_000_067 }),
+        pengajuan("DRAFT-0511", "PRINCIPLE B", [["LPB/2612/PA0011", 900_000]], { payment_method: "Bank Panin", vendor_accurate: "V-0012", nilai_transfer: 1_000_067 }),
+    ] });
+    m.sisa["LPB/2612/PA0010"] = 1_000_066.93314;
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const { main, detail } = await bukaPengajuan(page, "DRAFT-0510");
+    await detail.getByLabel("Bukti transfer").setInputFiles(PDF);
+    await detail.getByRole("button", { name: "Transfer & posting…" }).click();
+    const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
+    await expect(dlg).toContainText("Rp 1.000.067 · dibulatkan di SPPD dari Rp 1.000.067,40", NAV);
+    await expect(dlg).toContainText("Rp 1.000.066,93314 · mengikuti sisa faktur", NAV);
+    await expect(dlg).toContainText("Jurnal Umum Rp 0,06686: debit 210101 Utang Usaha IDR");
+    await page.waitForTimeout(400);
+    await dlg.screenshot({ path: "test-results/finance-sppd-rupiah-bulat.png" });
+    await dlg.getByRole("button", { name: "Posting Rp 1.000.067", exact: true }).click();
+    await expect(main.getByRole("status").filter({ hasText: "Jurnal Umum LB.PP/2610/0031 dibuat untuk kelebihan bayar Rp 0,06686." })).toBeVisible(NAV);
+    expect(m.command[0].lebihBayar).toBe(0.06686);
+    expect(m.command[0].payload[0]).toMatchObject({ chequeAmount: 1_000_066.93314, detailInvoice: [{ invoiceNo: "LPB/2612/PA0010", paymentAmount: 1_000_066.93314 }] });
+
+    const kedua = (await bukaPengajuan(page, "DRAFT-0511")).detail;
+    await kedua.getByLabel("Bukti transfer").setInputFiles(PDF);
+    await kedua.getByRole("button", { name: "Transfer & posting…" }).click();
+    await expect(dlg.getByText(/Nominal SPPD \(Rp\s1\.000\.067\) berbeda dari nilai bayar pengajuan ini \(Rp\s900\.000\)/).first()).toBeVisible(NAV);
+    await expect(dlg.getByRole("button", { name: /^Posting Rp/ })).toBeDisabled();
+    expect(m.command).toHaveLength(1);
+});
+
 test("Owner 17 Des 2026: izin jurnal belum ada = pembayaran tetap terposting, jurnal dibuat lewat tombol sesudah masuk ulang; daftar rekening dari akun Kas & Bank", async ({ page }) => {
     const m = await siapkan(page, { rows: TAHAP3, izinAkun: true, jurnal: [{ status: 409, body: { claimed: false, code: "izin_jurnal", error: "Sambungan Accurate Anda belum punya izin Jurnal Umum. Masuk ulang Accurate di halaman Sesi Accurate, lalu tekan Buat Jurnal Umum." } }] });
     m.sisa["LPB/2612/PA0001"] = 9_999_911.78; // lebih 88,22

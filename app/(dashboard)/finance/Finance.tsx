@@ -22,7 +22,7 @@ import {
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { fuzzyMatch } from "@/lib/fuzzySearch";
 import {
-    AKUN_PEMBULATAN, AKUN_POTONGAN, LABEL_POSTING, alasanBertandaCbd, alasanCbd, alasanFaktur, alasanTidakAda, alasanUlangCbd, catatanPosting, izinFinance, jurnalLebihBayar, kodeTampil, kunciBaris, lepasKunciLokal, rpPersis, ruteBankPanin, saringCatatan, statusPosting, tanggalCbd,
+    AKUN_PEMBULATAN, AKUN_POTONGAN, LABEL_POSTING, alasanBertandaCbd, alasanCbd, alasanFaktur, alasanTidakAda, alasanUlangCbd, catatanPosting, izinFinance, jurnalLebihBayar, kodeTampil, kunciBaris, lepasKunciLokal, nilaiTransfer, rpPersis, ruteBankPanin, saringCatatan, statusPosting, tanggalCbd,
     statusTransfer, tandaSelesai, type AttemptFinance, type Rencana, type StatusPosting,
 } from "@/lib/finance-ui";
 import { alasanHubungkanCbd, angka } from "@/lib/payments-ui";
@@ -185,7 +185,7 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
         if (!jejakRencana && !b.posting.catatanTertinggal) throw new Error("Rencana pelunasan belum terbaca; tidak ada yang dikirim. Tutup lalu buka lagi dialog.");
         postingRef.current.add(b.key);
         try {
-            const total = rupiah(b.r.total_nilai);
+            const total = rupiah(nilaiTransfer(b.r));
             const h = await postingPurchasePayment({
                 record: b.r, mapping: tujuanDari(b), transferDate: tanggalTransfer(b), proofFile: bukti[b.key] ?? null, date: data.date,
                 kunciLokal: () => setKunciLokal((s) => new Map(s).set(b.key, tandaSelesai(b.r))), expectedDatabaseId: tujuanDb.id, jejakRencana,
@@ -790,6 +790,7 @@ function DialogPosting(p: {
     const r = p.b.r;
     const faktur = (r.detail_invoices || []).map((d) => d.invoiceNo);
     const catatHasil = p.b.posting.catatanTertinggal;
+    const ditransfer = nilaiTransfer(r); // rute Panin: nominal SPPD
     // Tahap 3: rencana pelunasan dari sisa tagihan Accurate SEKARANG — inilah yang dikirim (dibaca ulang & dibandingkan saat kirim).
     const [rencana] = useLoad(useCallback(async (): Promise<Load<Rencana & { lpbTerakhir?: string }>> => {
         if (!p.open || catatHasil) return { status: "memuat" };
@@ -829,18 +830,18 @@ function DialogPosting(p: {
     return (
         <ConfirmDialog open={p.open} onClose={p.onClose} tag="Tulis ke Accurate" confirmDisabled={blokir} onConfirm={() => p.onConfirm(db!, ok?.jejak ?? "")}
             title={catatHasil ? "Catat hasil posting yang sudah ada?" : "Posting Purchase Payment ke Accurate?"}
-            confirmLabel={catatHasil ? "Catat hasil posting" : `Posting ${rupiah(r.total_nilai)}`}
+            confirmLabel={catatHasil ? "Catat hasil posting" : `Posting ${rupiah(ditransfer)}`}
             facts={[
                 ["Database", namaDb],
                 ["Pemasok", `${p.tujuan.vendorNo || KOSONG} · ${p.tujuan.vendorName || ""}`],
                 ["Rekening bank", `${p.tujuan.bankNo || KOSONG} · ${p.tujuan.bankName || ""}`],
                 ...(ok ? [["Cabang", ok.branchName || `ID ${ok.branchId}`] as [string, ReactNode]] : []),
                 ["Faktur dibayar", `${faktur.length} · ${faktur.slice(0, 4).join(", ")}${faktur.length > 4 ? ` dan ${faktur.length - 4} lain` : ""}`],
-                ["Nilai", <b key="n" className="fi-tnum">{rupiah(r.total_nilai)}</b>],
+                ["Nilai", <span key="n" className="fi-tnum"><b>{rupiah(ditransfer)}</b>{Math.abs(ditransfer - Number(r.total_nilai)) >= 0.005 && ` · dibulatkan di SPPD dari ${rupiah(r.total_nilai)}`}</span>],
                 ...(catatHasil ? [] : [["Pelunasan di Accurate", ok
                     ? `${ok.baris.length} faktur lunas penuh${totalPotongan > 0 ? ` · potongan ${rupiah(totalPotongan)}` : ""}${totalPembulatan > 0 ? ` · selisih pembulatan ${rupiah(totalPembulatan)} (${AKUN_PEMBULATAN.no})` : ""}`
                     : rencana.status === "memuat" ? "Membaca sisa tagihan…" : "Tidak bisa dilunasi otomatis"] as [string, ReactNode]]),
-                ...(ok && Math.abs(ok.chequeAmount - Number(r.total_nilai)) >= 0.005
+                ...(ok && Math.abs(ok.chequeAmount - ditransfer) >= 0.005
                     ? [["Dicatat di Accurate", `${rpPersis(ok.chequeAmount)} · mengikuti sisa faktur`] as [string, ReactNode]] : []),
                 ["Tanggal transfer", p.tanggalTransfer ? tanggalPanjang(p.tanggalTransfer) : KOSONG],
                 ...(ok && ok.lpbTerakhir && tanggalCbd(p.tanggalTransfer, ok.lpbTerakhir) !== p.tanggalTransfer
