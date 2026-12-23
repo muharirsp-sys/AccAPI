@@ -12,6 +12,7 @@ import { jawabGalat, type GalatOrder } from "@/lib/order-cabang";
 import { getAllSalesProfiles, resolveScope, ruteSemuaSalesman } from "@/lib/form-kontrol";
 import { bukaInsiden, catatDokumen, daftarPemulihan, kandidatDuplikat, pesanNomor, pulihkanInsiden, putuskanDokumen, tandaiDokumen, tutupInsiden } from "@/lib/pemulihan/db";
 import { witaToday } from "@/lib/beranda";
+import { sebabGalat } from "@/lib/sebab-galat";
 
 const KUNCI = { isi: "pemulihan.isi", periksa: "pemulihan.periksa", kelola: "pemulihan.kelola" } as const;
 const AKSI = {
@@ -19,7 +20,7 @@ const AKSI = {
     buka: [KUNCI.kelola, bukaInsiden], pulih: [KUNCI.kelola, pulihkanInsiden], tutup: [KUNCI.kelola, tutupInsiden],
 } satisfies Record<string, [string, (b: Record<string, unknown>, o: { id: string; nama: string }) => Promise<{ galat: GalatOrder } | object>]>;
 const TANPA_IZIN: GalatOrder = { status: 403, kode: "FORBIDDEN", error: "Akun Anda belum diberi izin untuk tindakan ini. Hubungi Admin." };
-const gagal = (e: unknown, kalimat: string) => { console.error("[pemulihan]", e instanceof Error ? e.message : e); return NextResponse.json({ error: kalimat }, { status: 500 }); };
+const gagal = (e: unknown, kalimat: string) => { console.error("[pemulihan]", sebabGalat(e)); return NextResponse.json({ error: kalimat }, { status: 500 }); };
 
 export async function GET(req: Request) {
     const gate = await resolveRequestPermissions(req);

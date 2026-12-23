@@ -15,6 +15,7 @@ import { periksaSusulan, type PilihanPelunasan } from "@/lib/form-kontrol/susula
 import { daftarSusulan, pelunasanSusulan, putuskanSusulan, simpanSusulan } from "@/lib/form-kontrol/susulan-db";
 import { jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
+import { sebabGalat } from "@/lib/sebab-galat";
 
 const teksDaftar = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 200) : []);
 const pilihan = (v: unknown): PilihanPelunasan | null => { const p = v && typeof v === "object" ? v as Record<string, unknown> : null; return p ? { dilihat: teksDaftar(p.dilihat), milik: teksDaftar(p.milik) } : null; };
@@ -33,7 +34,7 @@ export async function GET(req: Request) {
         return NextResponse.json({ rows: await daftarSusulan(scope.allowedSalesCodes, witaToday(), pemeriksa ? undefined : gate.session.user.id),
             bolehPutus: pemeriksa && gate.perms.has("form_kontrol.submit"), saya: gate.session.user.id });
     } catch (e) {
-        console.error("[susulan] gagal membaca", e instanceof Error ? e.message : e);
+        console.error("[susulan] gagal membaca", sebabGalat(e));
         return NextResponse.json({ error: "Kunjungan susulan gagal dibaca." }, { status: 500 });
     }
 }
@@ -60,7 +61,7 @@ export async function POST(req: Request) {
         const h = await simpanSusulan(cek.isi, oleh, gate.perms?.has(IZIN_LOKASI_BEBAS) === true);
         return "galat" in h ? jawabGalat(h.galat) : NextResponse.json({ success: true, id: h.id });
     } catch (e) {
-        console.error("[susulan] gagal menyimpan", e instanceof Error ? e.message : e);
+        console.error("[susulan] gagal menyimpan", sebabGalat(e));
         return NextResponse.json({ error: "Kunjungan susulan belum tersimpan." }, { status: 500 });
     }
 }

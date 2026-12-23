@@ -12,6 +12,7 @@ import { olahFoto } from "@/lib/form-kontrol/uploads";
 import { fotoDokumen, simpanFoto } from "@/lib/pemulihan/db";
 import { resolveRequestPermissions } from "@/lib/rbac/resolve";
 import { jawabGalat } from "@/lib/order-cabang";
+import { sebabGalat } from "@/lib/sebab-galat";
 
 const DIR = path.join(process.cwd(), "data", "private", "pemulihan");
 const MAKS = 8 * 1024 * 1024;
@@ -40,7 +41,7 @@ export async function POST(req: Request) {
         const h = await simpanFoto(nomor, nama, { id: gate.session.user.id, nama: gate.session.user.name ?? gate.session.user.id });
         return "galat" in h ? jawabGalat(h.galat) : NextResponse.json({ success: true });
     } catch (e) {
-        console.error("[pemulihan foto]", e instanceof Error ? e.message : e);
+        console.error("[pemulihan foto]", sebabGalat(e));
         return NextResponse.json({ error: "Foto belum tersimpan." }, { status: 500 });
     }
 }

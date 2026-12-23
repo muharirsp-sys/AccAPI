@@ -21,6 +21,7 @@ import { simpanStokKunjungan } from "./stok-db";
 import { gabungLangkah, kurangBukti, langkahAkhir, rencanaSusulan, uangLangkah, type FakturSusulan, type HasilLangkah, type IsianSusulan, type LangkahSusulan, type Nasib,
     type PilihanPelunasan, samaUang } from "./susulan";
 import { tulisCheckin, tulisCheckout, tulisStatus, type KonteksTulis } from "./tulis";
+import { sebabGalat } from "../sebab-galat";
 
 const t = kunjunganSusulan;
 type Baris = typeof t.$inferSelect;
@@ -209,8 +210,7 @@ async function jalankanPutusan(r: Baris, p: PutusanSusulan, o: Pemeriksa & { har
             catat(tanpa ? "tanpa_tagih" : "tersimpan", asing.length ? `${asing.length} barang tidak ada di riwayat toko, stoknya tidak dicatat: ${asing.slice(0, 5).join(", ")}${asing.length > 5 ? ", …" : ""}` : undefined, ditulis);
         } catch (e) {
             // Galat bisa muncul SESUDAH uangnya tertulis (mis. jejak audit gagal): bila server kini memuat uang kiriman ini, itu tulisan baris ini.
-            // Hanya sebabnya: pesan galat Drizzle memuat kueri beserta isinya (toko, nominal, koordinat).
-            console.error("Kunjungan susulan: langkah gagal ditulis", l.jalur, ((e as { cause?: Error })?.cause ?? (e as Error))?.message);
+            console.error("Kunjungan susulan: langkah gagal ditulis", l.jalur, sebabGalat(e));
             const kini = uang > 0 && !tanpa ? await aoKunjungan(r).catch(() => undefined) : undefined;
             catat("gagal", "Server bermasalah saat menyimpan langkah ini. Sahkan lagi sebentar", kini && samaUang(l, kini) ? ditulis : dulu?.ditulis);
             berhenti = true;
