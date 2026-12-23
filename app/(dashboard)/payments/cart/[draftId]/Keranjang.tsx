@@ -3,7 +3,7 @@
  *   potongan/jenis/keterangan per principal, rekening tiap principal dicek SEBELUM Ajukan, pendamping 1-klik, pratinjau surat SPPD A4)
  *   dan langkah 3 Diajukan (berkas + Unduh Word SPPD + alur dokumen). TRF dengan rekening kosong = Ajukan dikunci (server juga menolak);
  *   DF dengan rekening kosong = wajib dicentang sadar di dialog. Jenis VA: No. VA diisi per invoice (tujuan transfer di SPPD = VA,
- *   satu blok per invoice, tanpa potongan); principal bertanda "VA PER TRANSAKSI" di master (Forisa MT) wajib jenis VA.
+ *   satu blok per nomor VA sebesar jumlah invoicenya, tanpa potongan); principal bertanda "VA PER TRANSAKSI" di master (Forisa MT) wajib jenis VA.
  *   Pengganti cart/[draftId]/page.tsx lama (toast, parseIdr longgar, tanggal UTC).
  * Caller: app/(dashboard)/payments/cart/[draftId]/page.tsx (props draftId, permKeys).
  * Dependensi: ../../bersama (baca, tulis, unduhUrl, Pendamping, LembarSppd), components/fiori/*, components/ui/Dialog, lib/payments-ui,
@@ -148,7 +148,8 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
     const trfKosong = panin ? baris.filter((b) => b.v.jenis === "TRF" && rekeningOf(b.it.principle)?.kosong).map((b) => b.it.principle) : [];
     const dfvaKosong = panin ? baris.filter((b) => b.v.jenis === "DF" && rekeningOf(b.it.principle)?.kosong).map((b) => b.it.principle) : [];
     // No. VA per invoice (jenis VA): isian layar menimpa yang tersimpan; dibersihkan seperti server (spasi, titik, strip dibuang).
-    // Wajib untuk SPPD (rute Panin); tidak boleh kembar di satu keranjang (server juga menolak VA milik rekaman lain).
+    // Wajib untuk SPPD (rute Panin). Owner 19 Des 2026: satu VA boleh untuk beberapa invoice principal yang sama (satu transfer sebesar
+    // jumlahnya); dipakai principal lain = ditolak (server juga menolak VA milik rekaman di luar keranjang ini).
     const bersihVa = (x: string) => x.replace(/[ .-]/g, "");
     const vaRekaman = (r: RekamanKeranjang) => va[r.record_id] ?? r.nomor_va ?? "";
     const galatVa: Record<string, string | undefined> = {};
@@ -157,9 +158,20 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
         const x = bersihVa(vaRekaman(r));
         if (!x) galatVa[r.record_id] = panin ? "Wajib diisi untuk SPPD." : undefined;
         else if (!/^[0-9]{8,30}$/.test(x)) galatVa[r.record_id] = "No. VA harus 8–30 digit angka.";
-        else if (vaDipakai.has(x)) galatVa[r.record_id] = `Sama dengan invoice ${vaDipakai.get(x)}.`;
-        else vaDipakai.set(x, r.invoice_no || r.no_lpb || r.record_id);
+        else if ((vaDipakai.get(x) ?? b.it.group_key) !== b.it.group_key) galatVa[r.record_id] = `Sudah dipakai ${vaDipakai.get(x)!.split("||")[0]}.`;
+        else vaDipakai.set(x, b.it.group_key);
     }
+    /** Transfer per nomor VA (cermin _sppd_rows_for_groups): invoice ber-VA sama = satu transfer. Yang belum sah tidak dihitung. */
+    const transferVa = (it: Item) => {
+        const per = new Map<string, { va: string; invoice: number; jumlah: number }>();
+        for (const r of it.rekaman ?? []) {
+            const x = bersihVa(vaRekaman(r));
+            if (!x || galatVa[r.record_id]) continue;
+            const t = per.get(x) ?? { va: x, invoice: 0, jumlah: 0 };
+            per.set(x, { va: x, invoice: t.invoice + 1, jumlah: sen(t.jumlah + r.nilai_invoice) });
+        }
+        return [...per.values()];
+    };
     const vaKurang = (b: (typeof baris)[number]) => (b.v.jenis === "VA" ? (b.it.rekaman ?? []).filter((r) => galatVa[r.record_id]).length : 0);
     const vaPt = panin ? baris.filter((b) => rekeningOf(b.it.principle)?.vaPerTransaksi && b.v.jenis !== "VA").map((b) => b.it.principle) : [];
     const vaPotongan = panin ? baris.filter((b) => b.v.jenis === "VA" && b.pot > 0).map((b) => b.it.principle) : [];
@@ -181,8 +193,12 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
         penerima: baris.flatMap((b) => {
             const d = rek.data?.[b.it.principle]?.data;
             const atasNama = d?.penerima ?? (izin.lihatSppd ? "(dicek server saat Ajukan)" : "");
-            // Jenis VA: satu blok per invoice, tujuan = No. VA invoice itu (cermin _sppd_rows_for_groups).
-            if (b.v.jenis === "VA") return (b.it.rekaman ?? []).map((r) => ({ bank: d?.bank ?? "", rekening: bersihVa(vaRekaman(r)), penerima: atasNama, jumlah: r.nilai_invoice }));
+            // Jenis VA: satu blok per nomor VA; invoice yang VA-nya belum sah tetap tampil sebagai blok sendiri.
+            if (b.v.jenis === "VA") return [
+                ...transferVa(b.it).map((t) => ({ bank: d?.bank ?? "", rekening: t.va, penerima: atasNama, jumlah: t.jumlah })),
+                ...(b.it.rekaman ?? []).filter((r) => !bersihVa(vaRekaman(r)) || galatVa[r.record_id])
+                    .map((r) => ({ bank: d?.bank ?? "", rekening: bersihVa(vaRekaman(r)), penerima: atasNama, jumlah: r.nilai_invoice })),
+            ];
             return [{ bank: d?.bank ?? "", rekening: d?.rekening ?? "", penerima: atasNama, jumlah: Number.isNaN(b.bayar) ? 0 : b.bayar }];
         }),
     }) : null;
@@ -391,7 +407,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                                     </div>
                                     <p className="fi-small fi-tnum">Nilai invoice {rupiah(it.total)}{pot > 0 ? ` − potongan ${rupiah(pot)}` : ""} · nilai bayar <b>{Number.isNaN(bayar) ? KOSONG : rupiah(bayar)}</b></p>
                                     {galat && !galatIsian.klaim && !galatIsian.pembelian && !galatIsian.potongan && <p className="fi-small fi-why" role="alert">{galat}</p>}
-                                    {v.jenis === "VA" && (it.rekaman?.length ?? 0) > 0 && (
+                                    {v.jenis === "VA" && (it.rekaman?.length ?? 0) > 0 && (<>
                                         <div className="fi-formgrid" role="group" aria-label={`No. VA per invoice ${it.principle}`}>
                                             {it.rekaman!.map((rr) => (
                                                 <FormField key={rr.record_id} label={`No. VA ${rr.invoice_no || rr.no_lpb || rr.record_id}`} required={panin} error={galatVa[rr.record_id]}
@@ -401,7 +417,19 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                                                 </FormField>
                                             ))}
                                         </div>
-                                    )}
+                                        {(() => {
+                                            const transfer = transferVa(it), kosong = it.rekaman!.filter((r) => !bersihVa(vaRekaman(r)));
+                                            return <>
+                                                {transfer.length === 1 && kosong.length > 0 && (
+                                                    <Button variant="tertiary" onClick={() => setVa((p) => ({ ...p, ...Object.fromEntries(kosong.map((r) => [r.record_id, transfer[0].va])) }))}>
+                                                        Pakai VA {transfer[0].va} untuk {kosong.length} invoice yang kosong</Button>
+                                                )}
+                                                {transfer.length > 0 && (
+                                                    <p className="fi-small fi-tnum" role="status">{transfer.length} transfer: {transfer.map((t) => `VA ${t.va} · ${t.invoice} invoice · ${rupiah(t.jumlah)}`).join("; ")}</p>
+                                                )}
+                                            </>;
+                                        })()}
+                                    </>)}
                                 </article>
                             );
                         })}

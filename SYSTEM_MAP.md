@@ -636,8 +636,9 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
      -> /payments/files/{nama} — .docx SPPD diunduh bernama nomor SPPD (SPPD_032-SPA-PDSB-XII-2026.docx), MIME Word, no-store
      -> cart/submit Bank Panin: TRF dengan nomor rekening kosong DITOLAK sebelum nomor terpakai (DF/VA lolos)
      -> VA per transaksi (Forisa MT, owner 9 Des 2026): master KETERANGAN "VA PER TRANSAKSI" -> wajib jenis VA; jenis VA =
-        No. VA per rekaman (payload nomor_va, disimpan ke lpb.nomor_va, 8–30 digit, unik antar-rekaman), SPPD satu blok per
-        invoice (tujuan = VA, nominal invoice), potongan ditolak; buat ulang memakai VA tersimpan; ekspor/cadangan kolom "No VA"
+        No. VA per rekaman (payload nomor_va, disimpan ke lpb.nomor_va, 8–30 digit), SPPD satu blok per nomor VA (nominal =
+        jumlah invoice ber-VA itu; owner 19 Des 2026: satu VA boleh untuk beberapa invoice principal yang sama dalam satu
+        pengajuan, VA milik principal/pengajuan lain ditolak), potongan ditolak; buat ulang memakai VA tersimpan; ekspor/cadangan kolom "No VA"
      -> LPB LUNAS DI ACCURATE (owner 10 Des 2026: tidak bisa diajukan lagi; LPB = Faktur Pembelian Accurate, nomor sama):
         shared.baca_status_faktur -> Next POST /api/internal/faktur-pembelian (Bearer CRON_SECRET; kredensial sistem
         resolveSyncCredentials; lib/pembayaran/faktur-pembelian.ts: purchase-invoice/list.do primeOwing ≤ 0,5 = lunas, nomor
@@ -665,7 +666,10 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
         → normalized key; penanda ganda = "ambiguous" (dulu "matched" tanpa data). Master rekening (*.xlsx) TIDAK di git
      -> /payments/finance/data — data finance approval; tahap 3 (owner 10 Des 2026): detail_invoices.invoiceNo = Faktur Pembelian
         Accurate (No. LPB) + invoicePrincipal, potongan, potonganRinci {klaim, pembelian} (boleh keduanya; jumlahnya = potongan, wajib di cart/submit `potongan_rinci` bila LPB berpotongan),
-        catatan; vendor_accurate = pemasok faktur (sinkron) -> Finance "Transfer & posting": posting.ts bacaRencana (GET
+        catatan; vendor_accurate = pemasok faktur (sinkron); nilai_transfer (rute Bank Panin saja) = nominal yang TERCETAK di SPPD: rupiah bulat format_idr
+        per baris surat (_nilai_transfer_sppd: cart_items + _sppd_rows_for_groups, sama dengan cart/submit) = uang yang keluar dari bank; kelebihan bayar dan
+        pembulatan 600136 dihitung dari situ, bukan dari nilai bayar berpecahan; beda > Rp 0,51 per baris = ditahan (alasanTransfer)
+        -> Finance "Transfer & posting": posting.ts bacaRencana (GET
         purchase-invoice/list.do sisa + pemasok + cabang) -> lib/finance-ui rencanaPelunasan (lunas penuh: paymentAmount = sisa, detailDiscount
         110507/710005 potongan + 600136 pembulatan ≤ Rp 1.000, cek = nilaiCek Σ(paymentAmount − diskon) persis 6 desimal, lebih transfer ≤ Rp 10.000 per faktur (BATAS_LEBIH_BAYAR) = Jurnal Umum (debit 210101 + vendorNo, kredit rekening pembayaran) yang dibuat server sesudah posting:
         /api/finance/jurnal-lebih-bayar -> lib/jurnal-lebih-bayar (nilai dari accurate_write_attempt.outcome.lebih_bayar, tanggal/rekening/pemasok/

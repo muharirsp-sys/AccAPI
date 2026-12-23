@@ -127,8 +127,9 @@ def _sppd_transfer_items(rows: List[Tuple[str, str, float, str]]) -> Tuple[List[
 
 def _sppd_rows_for_groups(groups: Dict[str, List[Dict[str, Any]]], jenis_of: Dict[str, str], bayar_group: Dict[str, float],
                           bayar_rec: Dict[str, float], va_of: Dict[str, str]) -> Tuple[List[Tuple[str, str, float, str]], str]:
-    """Baris SPPD: satu per kelompok principal||tipe, KECUALI jenis VA: satu per rekaman (tiap invoice punya VA dan nominal
-    sendiri). VA wajib per rekaman dan tidak boleh kembar di satu surat."""
+    """Baris SPPD: satu per kelompok principal||tipe, KECUALI jenis VA: satu per nomor VA. Invoice sekelompok ber-VA sama = satu
+    tagihan, jadi satu transfer sebesar jumlahnya (owner 19 Des 2026; Forisa MT: satu VA per pembayaran, bukan per invoice).
+    VA wajib per rekaman dan tidak boleh dipakai dua kelompok di satu surat."""
     rows: List[Tuple[str, str, float, str]] = []
     dipakai: Dict[str, str] = {}
     for gk, recs in groups.items():
@@ -140,16 +141,17 @@ def _sppd_rows_for_groups(groups: Dict[str, List[Dict[str, Any]]], jenis_of: Dic
         kosong = [s(r.get("no_lpb", "")) or s(r.get("record_id", "")) for r in recs if not va_of.get(s(r.get("record_id", "")))]
         if kosong:
             return [], f"No. VA wajib diisi untuk setiap invoice {principle} (jenis VA): {', '.join(kosong[:5])}."
+        per_va: Dict[str, float] = {}
         for r in recs:
             rid = s(r.get("record_id", ""))
             va = va_of[rid]
-            if va in dipakai:
-                return [], f"No. VA {va} dipakai dua invoice ({dipakai[va]} dan {s(r.get('no_lpb', '')) or rid}); periksa salinannya."
-            dipakai[va] = s(r.get("no_lpb", "")) or rid
+            if dipakai.setdefault(va, gk) != gk:
+                return [], f"No. VA {va} dipakai {dipakai[va].split('||')[0]} dan {principle}; periksa salinannya."
             jumlah = float(bayar_rec.get(rid, 0.0) or 0.0)
             if jumlah <= 0:
                 return [], f"Nilai invoice {s(r.get('no_lpb', '')) or rid} kosong; blok VA tanpa nominal tidak bisa dicetak."
-            rows.append((principle, "VA", jumlah, va))
+            per_va[va] = round(per_va.get(va, 0.0) + jumlah, 2)
+        rows.extend((principle, "VA", jumlah, va) for va, jumlah in per_va.items())
     return rows, ""
 
 @router.get("/payments/data")
@@ -1480,7 +1482,7 @@ async def payments_cart_submit(request: Request):
         for rid in sel_keys:
             lain = nomor_va_bentrok(db, va_of.get(rid, ""), sel_keys)
             if lain:
-                return JSONResponse(status_code=409, content={"ok": False, "error": f"No. VA {va_of[rid]} sudah dipakai rekaman {lain}; satu VA hanya untuk satu invoice."})
+                return JSONResponse(status_code=409, content={"ok": False, "error": f"No. VA {va_of[rid]} sudah dipakai rekaman {lain} di luar keranjang ini; satu VA dibayar satu kali. Ajukan bersama, atau periksa nomornya."})
         if method == "BANK_PANIN":
             # AM-012: nomor diambil dari ledger yang AKAN disimpan, di dalam lock yang sama.
             # Dulu diambil dari objek bagian lock pertama dan hanya bertahan karena load

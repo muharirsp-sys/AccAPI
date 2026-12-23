@@ -166,14 +166,18 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
    `lib/finance-ui.ts` `rencanaPelunasan`): tiap faktur = bayar + potongan pengajuan (akun 110507 klaim dan/atau 710005
    pembelian, boleh sekaligus; nilainya diisi per jenis di keranjang) + selisih pembulatan ≤ Rp 1.000 (600136). Ditolak tanpa kiriman: faktur tidak ada / sudah lunas,
    pemasok campur atau beda dengan tujuan, cabang campur atau tak terbaca (kiriman wajib `branchId` = cabang fakturnya), jenis potongan kosong atau rinciannya tidak berjumlah sama dengan potongan, lebih bayar > Rp 10.000 per faktur atau > sisa fakturnya (di bawah itu = nilai pelunasan mengikuti sisa faktur, kelebihannya dijurnal otomatis sesudah terposting, debit 210101 utang usaha + pemasok, kredit rekening bank; owner 16–17 Des, butir 13), sisa tak terjelaskan > Rp 1.000, NON_LPB, CBD tanpa LPB terhubung (butir 12),
-   dan sisa yang berubah sejak dialog dibuka (rencana dibaca ulang sebelum langkah tulis pertama). Server
+   nominal SPPD beda dari nilai bayar melebihi pembulatannya (`alasanTransfer`),
+   dan sisa yang berubah sejak dialog dibuka (rencana dibaca ulang sebelum langkah tulis pertama). Rute Bank Panin: uang yang ditransfer = nominal
+   yang tercetak di SPPD (rupiah bulat per baris surat, `nilai_transfer` dari `/payments/finance/data`), jadi lebih/kurangnya dihitung dari situ;
+   Non Panin memakai nilai bayar apa adanya. Server
    (`normalizePurchasePaymentPayload`) hanya menerima diskon ke tiga akun itu, nomor faktur tanpa ganda, dan nilai cek =
    Σ(bayar − diskon) persis sampai 6 desimal (lebih Rp 0,00024 pun ditolak Accurate "Nilai Pembayaran melebihi total pembayaran!", 16 Des); rute posting membaca SENDIRI sisa tagihan Accurate sebelum klaim (`periksaTerhadapSisa`: faktur ada, pemasok
    dan cabang sama, belum lunas, pelunasan ≤ sisa, pembulatan ≤ Rp 1.000) kecuali bila himpunan faktur sudah punya percobaan yang menahan (409
    lama tetap menjawab). Pembagian klaim/pembelian bisa diubah Finance
    (`POST /payments/finance/rinci-potongan`; total, nilai bayar, SPPD tetap) selama belum posted/unknown dan belum Ajukan Ulang.
    "Catat hasil posting" tidak pernah mengirim: hanya mencatat percobaan terposting milik pengajuan yang sama. Uji:
-   `lib/finance-ui.test.ts`, `lib/accurate-write-attempt.test.ts`, `python_backend/test_pelunasan_otomatis.py`, `tests/fiori-finance.spec.ts`.
+   `lib/finance-ui.test.ts`, `lib/accurate-write-attempt.test.ts`, `python_backend/test_pelunasan_otomatis.py`,
+   `python_backend/test_sppd_docx_print.py` (nilai_transfer = angka di surat), `tests/fiori-finance.spec.ts`.
 12. **CBD (bayar di muka) dihubungkan ke LPB yang datang kemudian (owner 16 Des 2026).** Finance (`finance.update`) atau admin pengelola
    SPPD (`payments.update`) memilih LPB milik satu pengajuan CBD: satu CBD → satu atau beberapa LPB, satu LPB hanya satu CBD, satu pemasok.
    LPB terhubung terkunci di Pembayaran dan tidak tampil sendiri di Finance. LPB yang keterangan fakturnya di Accurate memuat "CBD …"

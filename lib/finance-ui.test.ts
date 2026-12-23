@@ -2,7 +2,7 @@
  * penyaring catatan lama. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AKUN_DISKON_SAH, LABEL_POSTING, alasanCbd, alasanFaktur, alasanUlangCbd, bagiCbd, bedaPengajuan, cocokCbd, tanggalCbd, jurnalLebihBayar, nilaiCek, potongKelompok, alasanTidakAda, catatanPosting, izinFinance, kodeTampil, kunciBaris, lepasKunciLokal, saringCatatan, rencanaPelunasan, ruteBankPanin, statusPosting, statusTransfer, tandaSelesai, type AttemptFinance } from "./finance-ui.ts";
+import { AKUN_DISKON_SAH, LABEL_POSTING, alasanCbd, alasanFaktur, alasanTransfer, alasanUlangCbd, bagiCbd, bedaPengajuan, cocokCbd, tanggalCbd, jurnalLebihBayar, nilaiCek, potongKelompok, alasanTidakAda, catatanPosting, izinFinance, kodeTampil, kunciBaris, lepasKunciLokal, saringCatatan, rencanaPelunasan, ruteBankPanin, statusPosting, statusTransfer, tandaSelesai, type AttemptFinance } from "./finance-ui.ts";
 import { normalizePurchasePaymentPayload, periksaTerhadapSisa } from "./accurate-write-attempt.ts";
 
 const attempt = (over: Partial<AttemptFinance>): AttemptFinance => ({
@@ -317,6 +317,68 @@ test("16 Des 2026: nilai cek persis 6 desimal (tidak pernah melebihi jumlah pelu
     assert.equal(nilaiCek(Array.from({ length: 200 }, () => ({ invoiceNo: "X", paymentAmount: 33_333_333.100001 }))), 6_666_666_620.0002);
 });
 
+test("SPPD mencetak rupiah bulat: kelebihan/pembulatan dihitung dari nominal surat, bukan nilai bayar berpecahan (jurnal 19 Des 2026 kebesaran Rp 0,40)", () => {
+    const acc = (xs: Array<[string, number]>) => xs.map(([number, sisa]) => ({ number, sisa, vendorNo: "S-X", branchId: 850, branchName: "CABANG A" }));
+    /** [cek, lebih dijurnal, pembulatan 600136 per faktur]; cek + lebih = uang yang ditransfer, dan server menerima kirimannya. */
+    const hitung = (bayar: Array<[string, number, number?]>, sisa: Array<[string, number]>, ditransfer?: number) => {
+        const r = rencanaPelunasan(bayar.map(([invoiceNo, paymentAmount, potongan = 0]) => ({ invoiceNo, paymentAmount, potongan, potonganRinci: { klaim: potongan } })), acc(sisa), ditransfer);
+        assert.ok(r.ok, JSON.stringify(r));
+        const server = normalizePurchasePaymentPayload([{ bankNo: "110109", vendorNo: r.vendorNo, branchId: r.branchId, chequeAmount: r.chequeAmount, transDate: "19/12/2026", chequeDate: "19/12/2026", paymentMethod: "BANK_TRANSFER", description: "uji", detailInvoice: r.detailInvoice }]);
+        assert.ok("item" in server, JSON.stringify(server));
+        assert.equal(periksaTerhadapSisa(server.item, acc(sisa)), undefined);
+        if (ditransfer !== undefined) assert.equal(Math.round((r.chequeAmount + r.lebihBayar) * 1e6) / 1e6, ditransfer);
+        return [r.chequeAmount, r.lebihBayar, r.baris.map((b) => b.pembulatan)];
+    };
+    // Bentuk kejadian (angka contoh): bayar …067,40, surat …067, sisa …066,93314 -> jurnal 0,06686, bukan 0,46686.
+    assert.deepEqual(hitung([["A", 1_000_067.4]], [["A", 1_000_066.93314]], 1_000_067), [1_000_066.93314, 0.06686, [0]]);
+    assert.deepEqual(hitung([["A", 1_000_067.4]], [["A", 1_000_066.93314]]), [1_000_066.93314, 0.46686, [0]], "Non Panin: nilai bayar apa adanya");
+    // Dibulatkan ke bawah sampai kurang dari sisa: tetap lunas, kekurangannya pembulatan 600136, bukan ditolak.
+    assert.deepEqual(hitung([["A", 1_000_000.4]], [["A", 1_000_000.4]], 1_000_000), [1_000_000, 0, [0.4]]);
+    // Dibulatkan ke atas: pas -> lebih dijurnal; tadinya kurang -> menutup kekurangannya dulu.
+    assert.deepEqual(hitung([["A", 1_000_000.6]], [["A", 1_000_000.6]], 1_000_001), [1_000_000.6, 0.4, [0]]);
+    assert.deepEqual(hitung([["A", 1_000_000.6]], [["A", 1_000_005]], 1_000_001), [1_000_001, 0, [4]]);
+    // Beberapa faktur satu surat: turunnya mengurangi faktur yang lebih bayar, tidak jadi jurnal 0,46686 + pembulatan 0,40 di faktur lain.
+    for (const urut of [["A", "B"], ["B", "A"]]) {
+        const bayar: Record<string, number> = { A: 1_000_067.4, B: 5_000_000 }, sisa: Record<string, number> = { A: 1_000_066.93314, B: 5_000_000 };
+        assert.deepEqual(hitung(urut.map((k) => [k, bayar[k]]), urut.map((k) => [k, sisa[k]]), 6_000_067), [6_000_066.93314, 0.06686, [0, 0]], urut.join());
+    }
+    assert.deepEqual(hitung([["A", 1_000_000.2], ["B", 2_000_000.2]], [["A", 1_000_000], ["B", 2_000_000.1]], 3_000_000), [3_000_000, 0, [0, 0.1]]);
+    assert.deepEqual(hitung([["A", 1_000_000.3], ["B", 2_000_000.3]], [["A", 1_000_000.5], ["B", 2_000_000.3]], 3_000_001), [3_000_000.8, 0.2, [0, 0]]);
+    // Satu VA untuk dua invoice (surat 1.200.001) dan VA masing-masing (500.001 + 700.001): dua-duanya lunas, selisihnya persis nominal surat.
+    const dua: Array<[string, number]> = [["A", 500_000.6], ["B", 700_000.6]];
+    assert.deepEqual(hitung(dua, dua, 1_200_001), [1_200_001, 0, [0, 0.2]]);
+    assert.deepEqual(hitung(dua, dua, 1_200_002), [1_200_001.2, 0.8, [0, 0]]);
+    // Kurangnya sudah hampir Rp 1.000: turunnya surat ditaruh di faktur yang masih punya ruang, jadi urutan faktur tidak membuat ditolak.
+    assert.deepEqual(hitung([["A", 5_000_000], ["B", 1_000_000.4]], [["A", 5_000_000], ["B", 1_001_000.2]], 6_000_000), [6_000_000, 0, [0.2, 1000]]);
+    assert.deepEqual(hitung([["B", 1_000_000.4], ["A", 5_000_000]], [["B", 1_001_000.2], ["A", 5_000_000]], 6_000_000), [6_000_000, 0, [999.8, 0.4]]);
+    const pas = (n: string, bayar: number, sisa: number, ditransfer: number) => rencanaPelunasan([{ invoiceNo: n, paymentAmount: bayar }], acc([[n, sisa]]), ditransfer);
+    assert.match(JSON.stringify(pas("A", 1_000_000.4, 1_001_000.2, 1_000_000)), /kurang Rp 1\.000,2 belum dijelaskan/, "tidak ada ruang lagi: batas Rp 1.000 tidak dilonggarkan");
+    // Lebihnya sudah hampir Rp 10.000: naiknya surat ditaruh di faktur lain dengan cara yang sama.
+    assert.deepEqual(hitung([["A", 5_000_000], ["B", 1_009_999.6]], [["A", 5_000_000], ["B", 1_000_000]], 6_010_000), [6_000_000, 10_000, [0, 0]]);
+    assert.deepEqual(hitung([["A", 5_000_000], ["B", 1_009_999.8]], [["A", 5_000_000], ["B", 1_000_000]], 6_010_001), [6_000_000, 10_001, [0, 0]]);
+    // Nilai bayar > 2 desimal (potongan dibagi proporsional): cek + jurnal tetap tepat nominal surat, tidak meleset 1 sen.
+    for (const ekor of [0.004, 0.006]) {
+        const tiga: Array<[string, number]> = [["A", 1_000_100], ["B", 1_000_200], ["C", 1_000_300]];
+        assert.equal(hitung(tiga.map(([k, n]) => [k, n + ekor]), tiga.map(([k, n]) => [k, n + 1]), 3_000_600)[0], 3_000_600, String(ekor));
+    }
+    // Potongan proporsional yang sudah berjumlah bulat: tidak ada yang digeser, hasil sama seperti tanpa nominal surat.
+    const bulat: Array<[string, number, number]> = [["A", 872_800.126140634, 699_999.873859366], ["B", 3_300_015.873859366, 2_000_000.126140634]];
+    const sisaBulat: Array<[string, number]> = [["A", 1_572_799.14976], ["B", 5_300_016.23968]];
+    assert.deepEqual(hitung(bulat, sisaBulat, 4_172_816), hitung(bulat, sisaBulat));
+});
+
+test("nominal SPPD beda dari nilai bayar lebih dari pembulatannya = ditahan; perubahannya sejak dimuat membatalkan posting", () => {
+    const r = (total_nilai: number, nilai_transfer: number | undefined, faktur = 1, performa: unknown[] = []) => ({ total_nilai, nilai_transfer, detail_invoices: Array.from({ length: faktur }, () => ({ invoiceNo: "A", paymentAmount: 1 })), performa, status_pembayaran: "" });
+    assert.equal(alasanTransfer(r(1_000_067.4, 1_000_067)), undefined);
+    assert.equal(alasanTransfer(r(1_000_067.4, undefined)), undefined, "Non Panin");
+    assert.equal(alasanTransfer(r(1_200_001.2, 1_200_002, 2)), undefined, "dua VA masing-masing dibulatkan");
+    assert.equal(alasanTransfer(r(1_200_001.2, 1_200_002, 1, [{}, {}])), undefined, "CBD: dua invoice performa, satu LPB");
+    assert.match(alasanTransfer(r(900_000, 1_000_067)) ?? "", /Nominal SPPD \(Rp 1\.000\.067\) berbeda dari nilai bayar pengajuan ini \(Rp 900\.000\)/);
+    assert.match(alasanTransfer(r(900_000, Number.NaN)) ?? "", /Nominal SPPD/);
+    assert.equal(bedaPengajuan(r(1_000_067.4, 1_000_067), r(1_000_067.4, 1_000_068)), "nilai dibayar");
+    assert.equal(bedaPengajuan(r(1_000_067.4, 1_000_067), r(1_000_067.4, 1_000_067)), undefined);
+});
+
 test("tahap 3: rencana pelunasan DITOLAK (tidak ada yang dikirim) bila tidak bisa dibuktikan lunas dengan benar", () => {
     const acc = (number: string, sisa: number, vendorNo = "S", branchId = 850) => ({ number, sisa, vendorNo, branchId, branchName: `CABANG ${branchId}` });
     const alasan = (f: Parameters<typeof rencanaPelunasan>[0], a: Parameters<typeof rencanaPelunasan>[1]) => { const r = rencanaPelunasan(f, a); return r.ok ? "" : r.alasan; };
@@ -403,6 +465,19 @@ test("CBD: nilai tidak cocok DITAHAN (owner: ya, tahan) — kurang > Rp 1.000, l
     assert.deepEqual(bagiCbd({ dibayar: 1, potonganRinci: {}, totalPotongan: 0 }, ["X"], acc), { ok: false, alasan: "Faktur X tidak ditemukan di Accurate." });
     assert.match(alasan(rencanaCbd(1_000_000, {}, LPB_CBD([["L1", 600_000], ["L2", 400_000]], { vendorNo: "S-LAIN" }))), /pemasok Accurate berbeda/);
     assert.match(alasan(rencanaCbd(1_000_000, {}, LPB_CBD([["L1", 600_000], ["L2", 400_000]], { branchId: 8 }))), /cabang Accurate berbeda/);
+});
+
+test("CBD rute Panin: uang keluar = nominal SPPD; keputusan ditahan/tidak tetap dari nilai bayar (sama dengan dialog Hubungkan)", () => {
+    const acc = LPB_CBD([["L1", 480_121.289023], ["L2", 6_413_455.685328]]);
+    const rencana = (dibayar: number, ditransfer: number) => {
+        const bagi = bagiCbd({ dibayar, potonganRinci: {}, totalPotongan: 0 }, ["L1", "L2"], acc); // total LPB 6.893.576,974351
+        const r = bagi.ok ? rencanaPelunasan(bagi.faktur, acc, ditransfer) : bagi;
+        assert.ok(r.ok, JSON.stringify(r));
+        assert.equal(Math.round((r.chequeAmount + r.lebihBayar) * 1e6) / 1e6, ditransfer);
+        return [r.lebihBayar, Math.round(r.baris.reduce((t, b) => t + b.pembulatan, 0) * 1e6) / 1e6];
+    };
+    assert.deepEqual(rencana(6_893_577.4, 6_893_577), [0.025649, 0]);
+    assert.deepEqual(rencana(6_893_570.4, 6_893_570), [0, 6.974351]);
 });
 
 test("CBD: belum terhubung = posting nonaktif berlasan; tanggal Accurate tidak pernah sebelum LPB terakhir; tidak dikembalikan setelah ditransfer", () => {
