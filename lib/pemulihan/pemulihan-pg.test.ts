@@ -15,7 +15,7 @@ import { periksaSusulan, type IsianSusulan, type JalurKunjungan } from "../form-
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const skip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
 const TABEL = ["sales_profile", "jks_master", "ao_control_daily", "kunjungan_luar_rute", "noo_toko", "toko_koordinat", "pengajuan_lokasi", "customer", "branch", "accurate_employee", "sales_invoice",
-    "form_tagihan", "form_tagihan_nota", "kontrol_audit_log", "wajah_acuan", "no_order_reason", "sync_state", "accurate_oauth_session"];
+    "form_tagihan", "form_tagihan_nota", "kontrol_audit_log", "wajah_acuan", "no_order_reason", "sync_state", "accurate_oauth_session", "item", "item_selling_price", "promo_rule", "promo_outlet", "omzet_barang_hari", "omzet_hari_status", "stok_toko_kunjungan", "item_super"];
 const skema = `uji_p05_${randomUUID().slice(0, 8)}`, H = "2026-12-22", HARI_INI = "2026-12-23"; // H = Selasa
 const berkas = `${randomUUID()}.jpg`, FOTO = `/api/uploads/form-kontrol/${berkas}`;
 const SALES = { id: "u1", nama: "SALES A" }, SPV = { id: "u9", nama: "SPV A" }, ADMIN = { id: "u8", nama: "ADMIN" };
@@ -243,7 +243,7 @@ test("susulan: sahkan dan tolak bersamaan = satu yang jalan; versi lama dan uang
     assert.deepEqual(hasilnya(await putus(lain.id)), ["tersimpan", "tersimpan", "tersimpan", "tersimpan"], "kunci dari proses yang mati lepas sendiri");
     const setengah = kiriman("C-D1", { fakturId: 9503, nominal: 300_000 });
     await s.simpanSusulan(setengah, SALES);
-    await pool.query("UPDATE kunjungan_susulan SET hasil = $2 WHERE id = $1", [setengah.id, JSON.stringify([{ jalur: "ao-control", hasil: "tersimpan" }])]);
+    await pool.query("UPDATE kunjungan_susulan SET hasil = $2 WHERE id = $1", [setengah.id, JSON.stringify([{ jalur: "ao-control", hasil: "gagal", ditulis: { pada: jam("08:00"), uang: 300_000 } }])]);
     assert.equal(kodeGalat(await putus(setengah.id, { putusan: "ditolak", catatan: "tidak jadi" })), "UANG_TERCATAT");
 });
 test("susulan: akun lokasi bebas, tanpa GPS, tanpa foto, dan jam ponsel salah tetap bisa disahkan; bukti kurang butuh alasan", { skip }, async () => {
@@ -267,15 +267,73 @@ test("susulan: akun lokasi bebas, tanpa GPS, tanpa foto, dan jam ponsel salah te
     assert.deepEqual(hasilnya(await putus(jauh.id)), ["tersimpan", "tersimpan", "tersimpan", "tersimpan"]);
     assert.match((await pool.query("SELECT alasan FROM pengajuan_lokasi WHERE tahap = 'checkin'")).rows[0].alasan, /^macet\. Kunjungan susulan/);
 });
+test("susulan: barang yang tidak ada di riwayat toko dilewati, hitungan barang lain tetap tercatat dan SPV diberi tahu", { skip }, async () => {
+    await kosongkan();
+    await pool.query("INSERT INTO omzet_hari_status (tanggal, faktur, tanpa_rincian, sidik, dihitung_pada) VALUES ('2026-12-20', 1, 0, 'x', now())");
+    await pool.query("INSERT INTO omzet_barang_hari (cabang, salesman_id, faktur, customer_no, item_no, tanggal, qty, dpp) VALUES ('CUSSONS', 101, 1, 'C-A1-CS', 'SB', '2026-12-01', 10, 1000)");
+    const isi = ubah(kiriman("C-A1"), "stok", { stok: [{ kode: "SB", stok: 3 }, { kode: "HILANG", stok: 5 }] });
+    await s.simpanSusulan(isi, SALES);
+    const h = await putus(isi.id);
+    assert.deepEqual(hasilnya(h), ["tersimpan", "tersimpan", "tersimpan", "tersimpan"]);
+    assert.deepEqual((await pool.query("SELECT kode_barang, stok::int AS stok FROM stok_toko_kunjungan")).rows, [{ kode_barang: "SB", stok: 3 }]);
+    assert.match(("hasil" in h && h.hasil[1].pesan) || "", /^1 barang tidak ada di riwayat toko, stoknya tidak dicatat: HILANG$/);
+});
+test("susulan: galat di tengah sesudah uang tertulis = tidak bisa ditolak; koreksi yang menyusul menggantikan uang itu", { skip }, async () => {
+    await kosongkan();
+    const isi = kiriman("C-B1", { fakturId: 9502, nominal: 100_000 });
+    await s.simpanSusulan(isi, SALES);
+    // Check-out melempar (bukan galat berkode): seperti basis data terputus di tengah pengesahan.
+    await pool.query("CREATE FUNCTION rusak() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'putus'; END $$");
+    await pool.query("CREATE TRIGGER rusak BEFORE UPDATE ON ao_control_daily FOR EACH ROW WHEN (NEW.checkout_at IS NOT NULL) EXECUTE FUNCTION rusak()");
+    const h = await putus(isi.id);
+    await pool.query("DROP FUNCTION rusak() CASCADE");
+    assert.deepEqual(hasilnya(h), ["tersimpan", "tersimpan", "tersimpan", "gagal"]);
+    assert.equal(kodeGalat(await putus(isi.id, { putusan: "ditolak", catatan: "bukan kunjungan sah" })), "UANG_TERCATAT");
+    // Sales mengirim koreksi "tidak tertagih" (dibuat di ponsel sebelum percobaan itu, sampai sesudahnya): bergabung ke baris yang sama.
+    const ao1 = isi.langkah.find((l) => l.jalur === "ao-control")!, koreksi = { ...isi, id: `${isi.id}-k`, langkah: [...isi.langkah, { ...ao1, dibuatPada: jam("08:30"), body: { ...ao1.body, tagihan: { status: "tidak_tertagih", alasan: "LAINNYA", catatan: "salah catat" } } }] };
+    assert.deepEqual(await s.simpanSusulan(koreksi, SALES), { id: isi.id, baru: false });
+    assert.equal(kodeGalat(await putus(isi.id, { putusan: "ditolak", catatan: "bukan kunjungan sah" })), "UANG_TERCATAT", "uang di server masih yang lama");
+    assert.deepEqual((await s.daftarSusulan(null, HARI_INI))[0].langkah.map((l) => l.keadaan), ["sudah_ada", "sudah_ada", "diganti", "baru", "ganti"]);
+    assert.deepEqual(hasilnya(await putus(isi.id)), ["tersimpan", "tersimpan", "tersimpan", "tersimpan"]);
+    assert.deepEqual([(await ao("C-B1")).tagih_status, (await ao("C-B1")).tagih_nominal], ["tidak_tertagih", null]);
+});
+test("susulan: 'tidak tertagih' yang sampai sesudah uangnya disahkan ditahan, tidak hilang diam-diam", { skip }, async () => {
+    await kosongkan();
+    const isi = kiriman("C-B1", { fakturId: 9502, nominal: 100_000 });
+    await s.simpanSusulan(isi, SALES);
+    await putus(isi.id);
+    const lagi = ubah(kiriman("C-B1"), "ao-control", { tagihan: { status: "tidak_tertagih", alasan: "LAINNYA", catatan: "salah catat" } });
+    await s.simpanSusulan(lagi, SALES);
+    const h = await putus(lagi.id);
+    assert.deepEqual(hasilnya(h), ["sudah_ada", "sudah_ada", "gagal", "gagal"]);
+    assert.match(("hasil" in h && h.hasil[2].pesan) || "", /Rp 100\.000 untuk kunjungan ini, kiriman ini tidak tertagih/);
+    assert.deepEqual(hasilnya(await putus(lagi.id, { tanpaTagih: true, catatan: "uangnya memang ada" })), ["sudah_ada", "sudah_ada", "tanpa_tagih", "sudah_ada"]);
+    assert.equal(Number((await ao("C-B1")).tagih_nominal), 100_000);
+});
+test("susulan: pelunasan yang sudah diakui kunjungan lain diberi tanda; putusan kunjungan lama tetap terlihat Sales 14 hari", { skip }, async () => {
+    await kosongkan();
+    const satu = kiriman("C-A1", { fakturId: 9501, nominal: 100_000 });
+    await s.simpanSusulan(satu, SALES);
+    await putus(satu.id, { milik: ["P.1"] });
+    await pool.query("DELETE FROM ao_control_daily");
+    const dua = kiriman("C-A1", { fakturId: 9501, nominal: 200_000 });
+    await s.simpanSusulan(dua, SALES);
+    const f = await s.pelunasanSusulan(dua.id, { kode: null, oleh: SPV });
+    assert.deepEqual("faktur" in f && f.faktur[0].pelunasan.map((x) => x.dipakai), [`TOKO A1 ${H}`]);
+    await putus(dua.id, { putusan: "ditolak", catatan: "bukan kunjungan sah" });
+    await pool.query("UPDATE kunjungan_susulan SET tanggal = '2026-11-25' WHERE id = $1", [dua.id]);
+    assert.ok((await s.daftarSusulan(null, HARI_INI, SALES.id)).some((r) => r.id === dua.id && r.status === "ditolak"));
+});
 test("susulan: kiriman kedua untuk kunjungan yang sama digabung selama belum diputus", { skip }, async () => {
     await kosongkan();
     const isi = kiriman("C-A1"), awal = { ...isi, langkah: isi.langkah.slice(0, 2) }, lengkap = { ...isi, id: `${isi.id}-b` };
     await s.simpanSusulan(awal, SALES);
-    await pool.query("UPDATE kunjungan_susulan SET hasil = '[]'");
+    const h = [{ jalur: "checkin", hasil: "tersimpan", pada: jam("08:00") }];
+    await pool.query("UPDATE kunjungan_susulan SET hasil = $1", [JSON.stringify(h)]);
     assert.deepEqual(await s.simpanSusulan(lengkap, SALES), { id: isi.id, baru: false });
     assert.deepEqual(await s.simpanSusulan(lengkap, SALES), { id: isi.id, baru: false });
     const { rows } = await pool.query("SELECT jsonb_array_length(langkah) AS n, hasil FROM kunjungan_susulan");
-    assert.deepEqual(rows, [{ n: 4, hasil: null }]);
+    assert.deepEqual(rows, [{ n: 4, hasil: h }], "hasil percobaan lama tidak hilang");
     await s.simpanSusulan({ ...lengkap, id: `${isi.id}-c` }, ADMIN);
     assert.equal((await pool.query("SELECT 1 FROM kunjungan_susulan")).rowCount, 2, "pengirim lain = baris sendiri");
     await kosongkan();

@@ -1,22 +1,25 @@
 /*
- * Tujuan: Kunjungan susulan di layar (owner 23 Des 2026; Q975). SusulanSales = status kiriman milik Sales di atas rutenya; SusulanSpv = pemeriksaan SPV:
+ * Tujuan: Kunjungan susulan di layar (owner 23 Des 2026; Q975). KunjunganTertahan = sebab + tindakan Sales atas kunjungan yang ditolak dan masih di
+ *   ponsel (tanggal berapa pun: layar kunjungan hari lampau tidak bisa dibuka Sales lagi). SusulanSales = status kiriman milik Sales di atas rutenya; SusulanSpv = pemeriksaan SPV:
  *   langkah, foto, jam ponsel, jam tiba, bukti yang kurang, dan uangnya, lalu sahkan atau tolak. Mengesahkan uang = memilih dulu pelunasan Accurate mana
  *   yang berasal dari uang itu (dibaca langsung), supaya uang yang sama tidak dihitung dua kali dan uang lain tidak ikut terhitung.
- * Caller: tabs/TabAo.tsx (Sales), tabs/TabTindakLanjut.tsx (SPV/SM/Admin). Dependensi: GET (?pelunasan=) dan POST /api/form-kontrol/susulan, lib/form-kontrol/susulan.
- * Main Functions: SusulanSales, SusulanSpv. Side Effects: HTTP baca + putusan.
+ * Caller: tabs/TabAo.tsx (Sales), visit/[custCode]/Kunjungan.tsx (KunjunganTertahan), tabs/TabTindakLanjut.tsx (SPV/SM/Admin). Dependensi: GET (?pelunasan=) dan POST /api/form-kontrol/susulan, lib/form-kontrol/susulan.
+ * Main Functions: KunjunganTertahan, SusulanSales, SusulanSpv. Side Effects: HTTP baca + putusan; antrean ponsel dikirim atau dihapus.
  */
 "use client";
 
 import { useEffect, useState } from "react";
 import { Button, EmptyState, ErrorState, MessageStrip, Section, Skeleton, StatusBadge, type Tone } from "@/components/fiori/core";
 import { ConfirmDialog, useLoad, type Load } from "@/components/fiori/interactive";
-import { LABEL_JALUR, bagianDiposting, uangLangkah, type FakturSusulan } from "@/lib/form-kontrol/susulan";
+import { SUSULAN_COBA_LAGI, type ItemLuring } from "@/lib/form-kontrol/luring";
+import { LABEL_JALUR, bagianDiposting, bolehBuangAntrean, uangLangkah, type FakturSusulan } from "@/lib/form-kontrol/susulan";
 import type { BarisSusulan, LangkahTampil } from "@/lib/form-kontrol/susulan-db";
 import { labelAlasanTagih } from "@/lib/form-kontrol/constants";
 import { rupiah } from "@/lib/laporan-harian/ui";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
-import { LURING_BERUBAH } from "./luring";
+import { LURING_BERUBAH, buangAntreanKunjungan, kirimSusulan, tanggalKunci } from "./luring";
 import { ambilJson, kirimFk, sebabGagal } from "./lapangan";
+import { hariIniWita } from "./shared";
 
 type Data = { rows: BarisSusulan[]; bolehPutus: boolean; saya: string };
 const STATUS: Record<string, { label: string; tone: Tone }> = { menunggu: { label: "Menunggu SPV", tone: "warn" }, disahkan: { label: "Disahkan", tone: "pos" }, ditolak: { label: "Ditolak", tone: "neg" } };
@@ -28,6 +31,38 @@ const ambil = async (): Promise<Load<Data>> => {
     const r = await ambilJson("/api/form-kontrol/susulan");
     return r.status === 200 && Array.isArray(r.data?.rows) ? { status: "siap", data: r.data as unknown as Data } : { status: "galat", error: sebabGagal(r.status) };
 };
+
+const AKSI_ANTREAN = {
+    spv: { kirim: true, judul: "Kirim kunjungan ini ke SPV?", tombol: "Kirim ke SPV", isi: "Semua langkah dan foto yang tersimpan di ponsel dikirim apa adanya. Kunjungan tercatat sesudah SPV mengesahkannya." },
+    tanpaFoto: { kirim: true, judul: "Kirim tanpa foto yang ditolak?", tombol: "Kirim tanpa foto", isi: "Foto yang ditolak server tidak ikut terkirim, dan SPV melihat bahwa fotonya tidak ada. Foto lain tetap terkirim." },
+    hapus: { kirim: false, judul: "Hapus kunjungan ini dari ponsel?", tombol: "Hapus dari ponsel", isi: "Server tidak menerima kunjungan ini. Catat dulu di formulir F02 (dan F17 bila ada uang), serahkan ke SPV, baru hapus." },
+    buang: { kirim: false, judul: "Buang isian dan ulangi kunjungan?", tombol: "Buang dan ulangi", isi: "Langkah yang belum terkirim dihapus dari ponsel. Anda mengisinya lagi dari awal." },
+} as const;
+/** Satu kunjungan yang tertahan di ponsel. `nama` = tampil di layar Rute (banyak toko); `antrean` = kiriman kunjungan itu saja. */
+export function KunjunganTertahan({ kunci, antrean, nama, sesudah }: { kunci: string; antrean: ItemLuring[]; nama?: string; sesudah?: () => void }) {
+    const [aksi, setAksi] = useState<keyof typeof AKSI_ANTREAN | null>(null);
+    const gagal = antrean.find((x) => x.gagal)?.gagal, tanggal = tanggalKunci(kunci), toko = nama ? `${nama} (${tanggalPendek(tanggal)})` : "";
+    if (!gagal) return null;
+    const cobaLagi = gagal.kode === SUSULAN_COBA_LAGI;
+    const tombol = (a: keyof typeof AKSI_ANTREAN) => <Button variant={a === "spv" ? undefined : "tertiary"} onClick={() => setAksi(a)} aria-label={toko ? `${AKSI_ANTREAN[a].tombol}: ${toko}` : undefined}>{AKSI_ANTREAN[a].tombol}</Button>;
+    return (
+        <>
+            <MessageStrip tone={cobaLagi ? "warn" : "neg"} title={`${toko && `${toko}: `}${cobaLagi ? "Server belum bisa menerima kunjungan ini." : "Kiriman tanpa sinyal ditolak server."}`}>
+                {cobaLagi ? "Isian dan foto aman di ponsel, dan dicoba lagi otomatis selama aplikasi terbuka. " : <>{gagal.pesan} Langkah sesudahnya untuk toko ini ikut tertahan.{" "}</>}
+                {tombol("spv")}
+                {gagal.kode?.endsWith("FOTO_DITOLAK") && tombol("tanpaFoto")}
+                {bolehBuangAntrean(antrean, tanggal, hariIniWita()) ? tombol("buang") : gagal.kode?.startsWith("SUSULAN_") && !cobaLagi && tombol("hapus")}
+            </MessageStrip>
+            {aksi && <ConfirmDialog open onClose={() => setAksi(null)} tone={AKSI_ANTREAN[aksi].kirim ? "primary" : "negative"} title={AKSI_ANTREAN[aksi].judul}
+                description={`${toko && `${toko}. `}${AKSI_ANTREAN[aksi].isi}`} confirmLabel={AKSI_ANTREAN[aksi].tombol}
+                onConfirm={async () => {
+                    await (AKSI_ANTREAN[aksi].kirim ? kirimSusulan(kunci, aksi === "tanpaFoto") : buangAntreanKunjungan(kunci));
+                    setAksi(null);
+                    sesudah?.();
+                }} />}
+        </>
+    );
+}
 
 /** Status kiriman susulan milik akun ini. Gagal dibaca = tidak tampil (rute tetap jalan). */
 export function SusulanSales() {
@@ -75,7 +110,7 @@ function PilihPelunasan({ p, tanggal, milik, ubah, ulang }: { p: Pelunasan; tang
             {f.pelunasan.map((x) => (
                 <label key={x.kunci} className="flex items-center gap-2 fi-small" style={{ minHeight: 44 }}>
                     <input type="checkbox" checked={milik.includes(x.kunci)} onChange={(e) => ubah(e.target.checked ? [...milik, x.kunci] : milik.filter((k) => k !== x.kunci))} style={{ width: 20, height: 20 }} />
-                    <span style={{ overflowWrap: "anywhere" }}>{x.nomor} · {tanggalPendek(x.tanggal)}{x.cara ? ` · ${x.cara}` : ""} · {rupiah(x.nilai)}</span>
+                    <span style={{ overflowWrap: "anywhere" }}>{x.nomor} · {tanggalPendek(x.tanggal)}{x.cara ? ` · ${x.cara}` : ""} · {rupiah(x.nilai)}{x.dipakai && <b> · sudah dicentang untuk kunjungan {x.dipakai}</b>}</span>
                 </label>))}
             <p className="fi-small fi-muted" style={{ margin: 0 }}>{f.pelunasan.length === 0 ? `Belum ada pelunasan sejak ${tanggalPendek(tanggal)}. ` : ""}Dicatat menunggu posting Incaso: {rupiah(f.nominal - (sudah?.get(f.fakturId) ?? 0))}.</p>
         </fieldset>))}</>;

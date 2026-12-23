@@ -225,6 +225,39 @@ test("Foto ditolak server: tetap di ponsel sampai Sales sendiri memilih mengirim
     expect([b.langkah[0].fotoHilang, b.langkah[0].body.photoUrl]).toEqual([true, ""]);
 });
 
+test("Kunjungan KEMARIN yang ditolak: sebab dan tombolnya ada di layar Rute, karena layar kunjungan hari lampau tidak bisa dibuka lagi", async ({ page }) => {
+    const KEMARIN = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date(Date.now() - 86_400_000)), [y, m, d] = KEMARIN.split("-");
+    const sv: Server = { sinyal: true, terkirim: [], nUnggah: 0, tolakFoto: true };
+    await mockFk(page, sv);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/form-kontrol?tab=ao", NAV);
+    // Antrean yang tertinggal di ponsel sejak kemarin: check-in berfoto + hasil kunjungan beruang.
+    await page.evaluate(async ({ tgl, png }) => {
+        const db = await new Promise<IDBDatabase>((ok, gagal) => { const r = indexedDB.open("fk-luring", 1); r.onsuccess = () => ok(r.result); r.onerror = () => gagal(r.error);
+            r.onupgradeneeded = () => { r.result.createObjectStore("antrean", { keyPath: "id" }); r.result.createObjectStore("foto", { keyPath: "id" }); }; });
+        const t = db.transaction(["antrean", "foto"], "readwrite"), kunci = `S-01|C-01|CABANG A|${tgl}`, k = { salesCode: "S-01", custCode: "C-01", principle: "CABANG A", date: tgl }, id = "11111111-1111-4111-8111-111111111111";
+        t.objectStore("foto").put({ id, blob: new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], { type: "image/png" }), isian: { salesName: "SALES A" }, dibuat: Date.now() });
+        const simpan = (n: number, jalur: string, body: object) => t.objectStore("antrean").put({ id: `000000000${n}-kemarin`, kunci, jalur, namaToko: "PELANGGAN A", dibuatPada: `${tgl}T02:0${n}:00.000Z`, body: { ...k, ...body } });
+        simpan(1, "checkin", { photoUrl: `luring:${id}`, lat: -5.1, lng: 119.4, waktuPerangkat: `${tgl}T02:01:00.000Z` });
+        simpan(2, "ao-control", { status: "not_order", noOrderReasonCode: "R01", tagihan: { status: "tertagih", nominal: 400_000, cara: "tunai", nota: [{ fakturId: 11, nomor: "INV/2610/KN0001", nominal: 400_000 }] } });
+        await new Promise((ok) => { t.oncomplete = ok; });
+        db.close();
+    }, { tgl: KEMARIN, png: PNG.toString("base64") });
+    await page.reload(NAV);
+    const main = page.locator("main"), toko = `PELANGGAN A (${d}/${m}/${y})`;
+    await expect(main.getByText(`${toko}: Kiriman tanpa sinyal ditolak server.`)).toBeVisible(NAV);
+    await expect(main.getByText(/Foto tidak diterima server/)).toBeVisible();
+    await expect(main.getByRole("button", { name: /Buang dan ulangi/ })).toHaveCount(0); // beruang dan sudah lewat hari
+    await expect(main.getByRole("button", { name: `Hapus dari ponsel: ${toko}` })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: "test-results/luring/kemarin-ditolak-390.png" });
+    await main.getByRole("button", { name: `Kirim tanpa foto: ${toko}` }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Kirim tanpa foto" }).click();
+    await expect(main.getByText(/ditolak server/)).toHaveCount(0, NAV);
+    const b = sv.terkirim.find((x) => x.jalur === "susulan")?.body as { date: string; langkah: { jalur: string; fotoHilang?: boolean; body: { tagihan?: { nominal: number } } }[] };
+    expect([b.date, b.langkah.map((x) => x.jalur), b.langkah[0].fotoHilang, b.langkah[1].body.tagihan?.nominal]).toEqual([KEMARIN, ["checkin", "ao-control"], true, 400_000]);
+});
+
 test("Tanpa sinyal + di luar radius titik toko: diperiksa di ponsel, alasan untuk IT ikut antrean", async ({ page }) => {
     const sv: Server = { sinyal: false, titik: { lat: -5.10, lng: 119.40, status: "fix" }, terkirim: [], nUnggah: 0 };
     await mockFk(page, sv);

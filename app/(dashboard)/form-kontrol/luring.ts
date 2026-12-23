@@ -1,9 +1,9 @@
 /*
  * Tujuan: Antrean luring kunjungan di ponsel (owner 12 Des 2026: "mode offline" — kunjungan saja, terkirim otomatis saat ada sinyal, WAJIB di
  *   hari yang sama; owner 23 Des 2026: yang lewat hari dikirim utuh ke SPV sebagai kunjungan susulan, bukan dibuang): IndexedDB (kiriman + foto), pengirim berurutan, hook layar, pratinjau foto luring, siapkan rute di service worker.
- * Caller: visit/[custCode]/{Kunjungan,FotoBukti}.tsx, tabs/TabAo.tsx. Keluar akun membuang cache service worker: components/SidebarLayout.tsx.
+ * Caller: visit/[custCode]/{Kunjungan,FotoBukti}.tsx, tabs/TabAo.tsx, Susulan.tsx. Keluar akun membuang cache service worker: components/SidebarLayout.tsx.
  * Dependensi: lib/form-kontrol/luring (murni), ./lapangan (kirimFk, GagalKirim), ./shared (hariIniWita), public/sw.js (pesan hangatkan/bersihkan).
- * Main Functions: simpanFotoLuring, antreLuring, daftarLuring, jalankanAntrean, kirimSusulan, buangAntreanKunjungan, useAntreanLuring, useSrcFoto,
+ * Main Functions: simpanFotoLuring, antreLuring, daftarLuring, jalankanAntrean, kirimSusulan, tanggalKunci, buangAntreanKunjungan, useAntreanLuring, useSrcFoto,
  *   siapkanLuring.
  * Side Effects: IndexedDB "fk-luring"; POST /api/upload/form-kontrol + /api/form-kontrol/{checkin,stok,ao-control,checkout,susulan} saat antrean dikirim;
  *   localStorage (URL yang sudah disiapkan hari itu); postMessage ke service worker.
@@ -103,7 +103,7 @@ async function bersihkanFoto() {
     }
 }
 
-const tanggalKunci = (kunci: string) => kunci.slice(kunci.lastIndexOf("|") + 1);
+export const tanggalKunci = (kunci: string) => kunci.slice(kunci.lastIndexOf("|") + 1);
 /** Berhenti dan coba lagi nanti (urutan tetap): sinyal, jawaban tidak pasti, sesi berakhir, terlalu sering, IndexedDB galat. */
 const cobaNanti = (e: unknown) => !(e instanceof GagalKirim) || e.tidakPasti || e.status === 401 || e.status === 429;
 

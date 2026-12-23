@@ -158,6 +158,7 @@ export function instrumenTagih(pembayaran: readonly BagianBayar[] | null | undef
  * Memakai saldo resmi Accurate, jadi tidak bergantung pada cache pelunasan Kasir yang tidak lengkap. ponytail: pelunasan langsung pelanggan
  * atau retur yang diposting sesudah tagih ikut dianggap "sudah diposting" (bisa mengecilkan angka menunggu); Incaso tetap mencocokkan bukti.
  * Kunjungan susulan: `diposting` tidak menunggu lagi, kecuali postingnya termasuk penurunan sejak sisa tertinggi (dihitung di kedua sisi).
+ * ponytail: uang susulan yang diposting BERTAHAP dengan kunjungan lain tercatat di antaranya = angka menunggu bisa kurang; untuk tepat perlu tanggal tiap pelunasan.
  */
 export function menungguPosting(tagih: readonly { nominal: number; sisaAwal: number; diposting?: number }[], sisaSekarang: number): number {
     if (!tagih.length) return 0;

@@ -42,7 +42,8 @@ export async function POST(req: Request) {
         const cap = typeof perangkat === "string"
             ? `${waktu ? labelWaktu("Asia/Jakarta", waktu) : "jam ponsel tidak sah"} (luring, tiba ${labelWaktu("Asia/Jakarta").slice(waktu && labelWaktu("Asia/Jakarta", waktu).slice(0, 10) === labelWaktu("Asia/Jakarta").slice(0, 10) ? -5 : 0)})`
             : labelWaktu("Asia/Jakarta");
-        const out = await olahFoto(Buffer.from(await file.arrayBuffer()), [line1, `${cap} | ${coordTxt}`]);
+        const out = await olahFoto(Buffer.from(await file.arrayBuffer()), [line1, `${cap} | ${coordTxt}`]).catch(() => null);
+        if (!out) return NextResponse.json({ error: "Foto tidak bisa dibaca. Ambil ulang fotonya." }, { status: 400 });
         await writeFile(path.join(dir, filename), out);
 
         return NextResponse.json({ url: `/api/uploads/form-kontrol/${filename}` });

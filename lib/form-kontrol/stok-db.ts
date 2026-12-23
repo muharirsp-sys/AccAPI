@@ -135,12 +135,13 @@ const kunciAo = (k: { salesCode: string; custCode: string; principle: string; da
 
 /**
  * Langkah Stok selesai: `isi` = kode barang -> stok (satuan kecil); nama, harga, dan saran dihitung ulang dari server, bukan dari layar. `lewat` =
- * jalur singkat beralasan (tanpa stok). Kunjungan harus sudah check-in dan ada di rute.
+ * jalur singkat beralasan (tanpa stok). Kunjungan harus sudah check-in dan ada di rute. `lewatiAsing` (kunjungan susulan) = barang yang tidak ada di
+ * riwayat toko tidak menahan yang lain; kodenya dikembalikan di `dilewati`.
  */
-export async function simpanStokKunjungan(k: KunciKunjungan & { isi: ReadonlyMap<string, number>; lewat: string | null; oleh: string }): Promise<HasilTulisKunjungan> {
+export async function simpanStokKunjungan(k: KunciKunjungan & { isi: ReadonlyMap<string, number>; lewat: string | null; oleh: string; lewatiAsing?: boolean }): Promise<Exclude<HasilTulisKunjungan, { id: string }> | { id: string; dilewati: string[] }> {
     const data = k.isi.size > 0 ? await bacaBarangStok(k) : null;
     const asing = [...k.isi.keys()].filter((c) => !data?.barang.some((b) => b.kode === c));
-    if (asing.length > 0) return { galat: { status: 409, kode: "BARANG_BERUBAH", error: `Barang ${asing.slice(0, 3).join(", ")} tidak ada di riwayat toko ini. Muat ulang langkah Stok.` } };
+    if (asing.length > 0 && !k.lewatiAsing) return { galat: { status: 409, kode: "BARANG_BERUBAH", error: `Barang ${asing.slice(0, 3).join(", ")} tidak ada di riwayat toko ini. Muat ulang langkah Stok.` } };
     return db.transaction(async (tx) => {
         const galat = await galatBukanRute(tx, k);
         if (galat) return { galat };
@@ -155,7 +156,7 @@ export async function simpanStokKunjungan(k: KunciKunjungan & { isi: ReadonlyMap
         if (isian.length > 0) await tx.insert(t).values(isian).onConflictDoUpdate({ target: [t.salesCode, t.custCode, t.principle, t.tanggal, t.kodeBarang, t.satuan],
             set: { namaBarang: sql`excluded.nama_barang`, stok: sql`excluded.stok`, rataBulan: sql`excluded.rata_bulan`, hargaSatuan: sql`excluded.harga_satuan`,
                 saran: sql`excluded.saran`, dibuatOleh: sql`excluded.dibuat_oleh`, diperbaruiPada: sql`excluded.diperbarui_pada` } });
-        return { id: ao.id };
+        return { id: ao.id, dilewati: asing };
     });
 }
 

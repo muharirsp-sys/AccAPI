@@ -42,7 +42,7 @@ import {
     Button, EmptyState, ErrorState, Flow, FooterToolbar, KeyValues, MessageStrip, ObjectPageHeader, Skeleton, StatusBadge, VariantNote,
     type FlowStep,
 } from "@/components/fiori/core";
-import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
+import { FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { MERCHANDISING_AKTIF, TOKO_TUTUP_CODE, bacaStatusPelanggan, keteranganPelanggan, labelAlasanTagih, type StatusPelanggan } from "@/lib/form-kontrol/constants";
 import { tagihanTokoTutup, type BagianBayar, type CaraBayar, type Nota, type NotaDibayar, type Tagihan } from "@/lib/form-kontrol/nota";
@@ -52,9 +52,9 @@ import { nomorDariRef, type LimitToko } from "@/lib/form-kontrol/order-kunjungan
 import { alamatRingkas, punyaTitik, teksRealisasi, urlPeta } from "@/lib/form-kontrol/peta";
 import { LABEL_STATUS_TITIK, RADIUS_M, statusTitik, type StatusTitik } from "@/lib/form-kontrol/radius";
 import { GagalKirim, PESAN_SINYAL, ambilJson, ditolakBukanRute, kirimFk, sebabGagal } from "../../lapangan";
-import { SUSULAN_COBA_LAGI, adalahFotoLuring, idFotoLuring, kunciKunjungan, terapkanAntrean, type ItemLuring } from "@/lib/form-kontrol/luring";
-import { bolehBuangAntrean } from "@/lib/form-kontrol/susulan";
-import { antreLuring, buangAntreanKunjungan, daftarLuring, kirimSusulan, useAntreanLuring, useSrcFoto } from "../../luring";
+import { adalahFotoLuring, idFotoLuring, kunciKunjungan, terapkanAntrean, type ItemLuring } from "@/lib/form-kontrol/luring";
+import { antreLuring, daftarLuring, useAntreanLuring, useSrcFoto } from "../../luring";
+import { KunjunganTertahan } from "../../Susulan";
 import { KOSONG, waktuWita } from "@/lib/tampil";
 import { alasanIzinFk, hariIniWita, rentangWita } from "../../shared";
 import FotoBukti from "./FotoBukti";
@@ -133,13 +133,6 @@ const isiTagihAwal = (ao: AoInfo | null): IsiTagih => ({
 });
 const samaTagihan = (a: Tagihan | null | undefined, b: Tagihan | null | undefined) => kunciTagihan(a) === kunciTagihan(b);
 /** Tagihan tersimpan (bentuk kirim) untuk dibandingkan dengan isian; baris tertagih lama tanpa rincian nota = selalu dianggap berubah. */
-/** Tindakan Sales atas kunjungan yang tertahan di ponsel. */
-const AKSI_ANTREAN = {
-    spv: { kirim: true, judul: "Kirim kunjungan ini ke SPV?", tombol: "Kirim ke SPV", isi: "Semua langkah dan foto yang tersimpan di ponsel dikirim apa adanya. Kunjungan tercatat sesudah SPV mengesahkannya." },
-    tanpaFoto: { kirim: true, judul: "Kirim tanpa foto yang ditolak?", tombol: "Kirim tanpa foto", isi: "Foto yang ditolak server tidak ikut terkirim, dan SPV melihat bahwa fotonya tidak ada. Simpan dulu fotonya di galeri bila masih diperlukan." },
-    hapus: { kirim: false, judul: "Hapus kunjungan ini dari ponsel?", tombol: "Hapus dari ponsel", isi: "Server tidak menerima kunjungan ini. Catat dulu di formulir F02 (dan F17 bila ada uang), serahkan ke SPV, baru hapus." },
-    buang: { kirim: false, judul: "Buang isian dan ulangi kunjungan?", tombol: "Buang dan ulangi", isi: "Langkah yang belum terkirim dihapus dari ponsel. Anda mengisinya lagi dari awal." },
-} as const;
 const tagihanTersimpan = (ao: AoInfo | null): Tagihan | null => ao?.tagihStatus === "tertagih"
     ? { status: "tertagih", nominal: Number(ao.tagihNominal), nota: ao.tagihNota ?? [], pembayaran: ao.tagihPembayaran ?? null, cara: ao.tagihCara ?? "tunai", fotoUrl: ao.tagihFotoUrl ?? "",
         giroNomor: ao.tagihGiroNomor ?? null, giroJatuhTempo: ao.tagihGiroJatuhTempo ?? null, catatan: ao.tagihCatatan ?? null }
@@ -321,7 +314,6 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const kunci = kunciKunjungan({ salesCode, custCode, principle, date });
     const antrean = useAntreanLuring(kunci);
     const gagalLuring = antrean.find((x) => x.gagal);
-    const [antreanAksi, setAntreanAksi] = useState<keyof typeof AKSI_ANTREAN | null>(null);
     const srcCheckin = useSrcFoto(checkinPhoto);
     // Dua tipe sales (owner 13 + 14 Nov 2026): input order di AccAPI atau di sistem principal; keduanya lewat halaman order kunjungan.
     const principalSales = data.sumberOrder === "principal";
@@ -927,25 +919,12 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
             />
             <div className="fi-page" style={{ maxWidth: "46rem" }}>
                 {tanpaIzin && <MessageStrip tone="warn" title="Hanya lihat.">{tanpaIzin}</MessageStrip>}
-                {gagalLuring?.gagal ? (
-                    <MessageStrip tone={gagalLuring.gagal.kode === SUSULAN_COBA_LAGI ? "warn" : "neg"} title={gagalLuring.gagal.kode === SUSULAN_COBA_LAGI ? "Server belum bisa menerima kunjungan ini." : "Kiriman tanpa sinyal ditolak server."}>
-                        {gagalLuring.gagal.kode === SUSULAN_COBA_LAGI ? "Isian dan foto aman di ponsel, dan dicoba lagi otomatis selama aplikasi terbuka. " : <>{gagalLuring.gagal.pesan} Langkah sesudahnya untuk toko ini ikut tertahan.{" "}</>}
-                        <Button onClick={() => setAntreanAksi("spv")}>Kirim ke SPV</Button>
-                        {gagalLuring.gagal.kode?.endsWith("FOTO_DITOLAK") && <Button variant="tertiary" onClick={() => setAntreanAksi("tanpaFoto")}>Kirim tanpa foto</Button>}
-                        {bolehBuangAntrean(antrean, date, hariIniWita()) ? <Button variant="tertiary" onClick={() => setAntreanAksi("buang")}>Buang dan ulangi</Button>
-                            : gagalLuring.gagal.kode?.startsWith("SUSULAN_") && gagalLuring.gagal.kode !== SUSULAN_COBA_LAGI && <Button variant="tertiary" onClick={() => setAntreanAksi("hapus")}>Hapus dari ponsel</Button>}
-                    </MessageStrip>
-                ) : antrean.length > 0 && (
+                {gagalLuring ? <KunjunganTertahan kunci={kunci} antrean={antrean} sesudah={() => window.location.reload()} />
+                    : antrean.length > 0 && (
                     <MessageStrip tone="warn" title={`${antrean.length} langkah tersimpan di ponsel, menunggu sinyal.`}>
                         Terkirim otomatis saat ada sinyal. Lewat 24.00 WITA, kunjungan ini dikirim ke SPV untuk diperiksa dulu.
                     </MessageStrip>
                 )}
-                {antreanAksi && <ConfirmDialog open onClose={() => setAntreanAksi(null)} tone={AKSI_ANTREAN[antreanAksi].kirim ? "primary" : "negative"} title={AKSI_ANTREAN[antreanAksi].judul}
-                    description={AKSI_ANTREAN[antreanAksi].isi} confirmLabel={AKSI_ANTREAN[antreanAksi].tombol}
-                    onConfirm={async () => {
-                        await (AKSI_ANTREAN[antreanAksi].kirim ? kirimSusulan(kunci, antreanAksi === "tanpaFoto") : buangAntreanKunjungan(kunci));
-                        window.location.reload();
-                    }} />}
                 {ajuanIt.length > 0 && (
                     <MessageStrip tone="info" title="Diajukan ke IT.">
                         Lokasi {ajuanIt.join(" dan ")} Anda di luar radius titik toko. Kunjungan tetap tersimpan dan menunggu persetujuan IT.
