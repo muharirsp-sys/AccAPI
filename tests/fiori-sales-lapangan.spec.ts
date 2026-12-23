@@ -16,7 +16,8 @@ const BERANDA = { sales: true, tanggal: HARI_INI, salesCode: "S-01", salesName: 
     target: { nyata: { value: 60000000, ao: 90, ec: 120 }, target: { value: 100000000, ao: 120, ec: null }, laju: { value: 86.7, ao: 108.3, ec: null }, status: { value: "perhatian", ao: "sesuai", ec: "belum" }, targetJks: true, sampai: "2026-12-21", hari: { lewat: 18, total: 26 } } };
 const kinerja = (kode: string, x: Record<string, unknown> = {}) => ({ salesCode: kode, salesName: `SALES ${kode}`, spvName: "SPV A", principle: "CABANG A", nyata: { value: 50000000, ao: 80, ec: 100 }, target: { value: 100000000, ao: 100, ec: 200 },
     laju: { value: 72.2, ao: 115.6, ec: 72.2 }, status: { value: "tertinggal", ao: "sesuai", ec: "tertinggal" }, diagnosis: { pola: "RTR", hipotesis: "Banyak outlet aktif dengan pembelian kecil atau jarang." },
-    kunjungan: { terjadwal: 32, terlaksana: 30, menghasilkanOrder: 6, difakturkan: 4 }, ...x });
+    kunjungan: { terjadwal: 32, terlaksana: 30, luarJadwal: 2, cekOutlet: 2, menghasilkanOrder: 6, ditemukan: 5, difakturkan: 4, tanpaKunjungan: 1, digantikan: { terjadwal: 0, terlaksana: 0 }, perkiraan: true },
+    perubahan: { sejak: "2026-12-15", toko: [10, 12], target: [90000000, 100000000] }, ...x });
 const frek = (kode: string, x: Record<string, unknown> = {}) => ({ sekarang: 4, usulan: 2, jenis: "kurangi", kalimat: "Toko membeli tiap ±14 hari, dikunjungi tiap 7 hari.", custCode: kode, custName: `PELANGGAN ${kode}`, principle: "CABANG A", kali: 8, terakhir: "2026-12-01", putusan: null, ...x });
 
 const peluang = (id: string, status: string) => ({ id, kodeToko: `C-${id}`, custName: `PELANGGAN ${id}`, principle: "CABANG A", salesCode: status === "menunggu_bd" ? null : "S-01", salesName: status === "menunggu_bd" ? null : "SALES A", skor: 81,

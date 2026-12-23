@@ -1,7 +1,7 @@
 /*
  * Tujuan: Ringkasan omzet per tanggal × principal × salesman × pelanggan × barang dari cache faktur Accurate (owner 22 Des 2026). Dasar Item Super
- *   6 bulan, diagnosis penjualan, dan peluang antarprincipal — supaya raw_data 140 ribu faktur tidak dibongkar ulang tiap kali.
- * Caller: lib/form-kontrol/item-super-db.ts.
+ *   6 bulan, diagnosis penjualan, peluang antarprincipal, dan rekonsiliasi KPI — supaya raw_data 140 ribu faktur tidak dibongkar ulang tiap kali.
+ * Caller: lib/form-kontrol/item-super-db.ts, lib/kpi/db.ts (kelengkapan, hariTeks).
  * Dependensi: lib/db, db/schema (sales_invoice, omzet_barang_hari, omzet_hari_status).
  * Main Functions: jendelaBulan (murni), tanggalBasi, hitungHari, kelengkapan, buangLama.
  * Side Effects: DELETE + INSERT omzet_barang_hari dan UPSERT omzet_hari_status, satu transaksi per tanggal. Tidak memanggil Accurate.
@@ -26,13 +26,13 @@ export function jendelaBulan(hariIni: string, n = BULAN_ITEM_SUPER): { dari: str
 
 const dmy = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 /** Semua tanggal rentang dalam bentuk teks sales_invoice.trans_date (dd/MM/yyyy) — indeks idx_sales_invoice_trans_date terpakai. */
-const hariTeks = (dari: string, sampai: string) => sql`(SELECT array_agg(to_char(d, 'DD/MM/YYYY')) FROM generate_series(${dari}::date, ${sampai}::date, interval '1 day') d)::text[]`;
+export const hariTeks = (dari: string, sampai: string) => sql`(SELECT array_agg(to_char(d, 'DD/MM/YYYY')) FROM generate_series(${dari}::date, ${sampai}::date, interval '1 day') d)::text[]`;
 
 /**
  * Sidik isi faktur satu tanggal dari kolom ringkas (raw_data tidak dibuka). BUKAN synced_at: sync rutin menyentuh ulang faktur berbulan-bulan lalu
- * tiap hari tanpa mengubahnya. ponytail: barang bertukar dengan DPP faktur persis sama tidak terlihat; tidak berarti untuk omzet 6 bulan.
+ * tiap hari tanpa mengubahnya. Awalan 'b1' = ringkasan berisi kolom bruto (0061); tanggal yang dihitung sebelumnya jadi basi dan diisi ulang malam itu. ponytail: barang bertukar dengan DPP faktur persis sama tidak terlihat; tidak berarti untuk omzet 6 bulan.
  */
-const SIDIK = sql`concat_ws('|', count(*), count(cabang_faktur), coalesce(sum(round(dpp::numeric)), 0), coalesce(sum(salesman_id), 0))`;
+const SIDIK = sql`concat_ws('|', 'b1', count(*), count(cabang_faktur), coalesce(sum(round(dpp::numeric)), 0), coalesce(sum(salesman_id), 0))`;
 
 /** Tanggal berfaktur yang belum dihitung atau isinya berubah sejak dihitung. Terbaru dulu. */
 export async function tanggalBasi(dari: string, sampai: string): Promise<string[]> {
@@ -70,12 +70,13 @@ export async function hitungHari(tanggal: string): Promise<{ faktur: number; tan
                     CASE WHEN (w.j ->> 'masterSalesmanId') ~ '^[0-9]{1,15}$' THEN (w.j ->> 'masterSalesmanId')::bigint ELSE 0 END AS salesman_id,
                     btrim(coalesce(x -> 'item' ->> 'no', x ->> 'itemNo')) AS item_no,
                     coalesce((x ->> 'dppAmount')::numeric, 0) AS dpp,
+                    coalesce((x ->> 'grossAmount')::numeric, (x ->> 'unitPrice')::numeric * (x ->> 'quantity')::numeric, 0) AS bruto,
                     CASE WHEN coalesce((x ->> 'unitPrice')::numeric, 0) = 0 THEN 0
                         ELSE coalesce(nullif((x ->> 'quantityDefault')::numeric, 0), (x ->> 'quantity')::numeric * coalesce(nullif((x ->> 'unitRatio')::numeric, 0), 1), 0) END AS qty
                 FROM w CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(w.j -> 'detailItem') = 'array' THEN w.j -> 'detailItem' ELSE '[]'::jsonb END) x
             )
-            INSERT INTO omzet_barang_hari (tanggal, cabang, salesman_id, customer_no, item_no, dpp, qty, faktur)
-            SELECT ${tanggal}::date, cabang, salesman_id, customer_no, item_no, round(sum(dpp), 2), sum(qty), count(DISTINCT id)
+            INSERT INTO omzet_barang_hari (tanggal, cabang, salesman_id, customer_no, item_no, dpp, qty, faktur, bruto)
+            SELECT ${tanggal}::date, cabang, salesman_id, customer_no, item_no, round(sum(dpp), 2), sum(qty), count(DISTINCT id), round(sum(bruto), 2)
             FROM d WHERE item_no <> '' GROUP BY cabang, salesman_id, customer_no, item_no HAVING sum(dpp) <> 0 OR sum(qty) <> 0`);
         const r = s.rows[0] as { faktur: number; tanpa_rincian: number };
         return { faktur: r.faktur, tanpaRincian: r.tanpa_rincian, baris: isi.rowCount ?? 0 };

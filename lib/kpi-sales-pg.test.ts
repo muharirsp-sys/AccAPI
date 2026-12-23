@@ -9,7 +9,7 @@ import { Pool } from "pg";
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
 const TABEL = ["sales_profile", "jks_master", "ao_control_daily", "kunjungan_luar_rute", "noo_toko", "toko_koordinat", "customer", "branch", "accurate_employee", "sales_invoice", "sales_return",
-    "item", "item_super", "sales_targets", "no_order_reason", "tawaran_item_super", "stok_toko_kunjungan", "merchandising_check", "promo_rule"];
+    "item", "item_super", "sales_targets", "no_order_reason", "tawaran_item_super", "stok_toko_kunjungan", "merchandising_check", "promo_rule", "principal_order_line", "principal_order_batch"];
 const skema = `uji_kpi_${randomUUID().slice(0, 8)}`;
 const T = "2026-12-22"; // Selasa
 let admin: Pool, pool: Pool;
@@ -26,7 +26,7 @@ before(async () => {
     }
     const u = new URL(PG_URL); u.searchParams.set("options", `-c search_path=${skema}`);
     pool = new Pool({ connectionString: u.toString(), max: 3 });
-    for (const f of ["0051_cabang_faktur", "0052_tagih_pembayaran", "0055_item_super_accurate", "0056_kunjungan_stok_retur", "0057_sales_lapangan"]) await pool.query(await readFile(new URL(`../db/migrations/${f}.sql`, import.meta.url), "utf8"));
+    for (const f of ["0051_cabang_faktur", "0052_tagih_pembayaran", "0055_item_super_accurate", "0056_kunjungan_stok_retur", "0057_sales_lapangan", "0061_kamus_kpi"]) await pool.query(await readFile(new URL(`../db/migrations/${f}.sql`, import.meta.url), "utf8"));
     await pool.query(`INSERT INTO branch (id, name, default_branch, suspended) VALUES (1, 'CUSSONS', false, false)`);
     await pool.query(`INSERT INTO accurate_employee (id, number, name, branch_id, salesman, suspended) VALUES (101, 'S-A', 'SALES A', 1, true, false), (102, 'S-B', 'SALES B', 1, true, false), (103, 'S-C', 'SALES C', 1, true, false)`);
     await pool.query(`INSERT INTO sales_profile (id, user_id, sales_code, sales_name, spv_name, accurate_linked, created_at, updated_at) VALUES ('p1', 'u1', 'S-A', 'SALES A', 'SPV X', true, now(), now()),
@@ -83,7 +83,7 @@ test("KPI: AO toko berbeda, EC toko x tanggal, target kosong bukan nol, kunjunga
     assert.deepEqual((await kpi.kinerjaSales(["S-A", "S-B"], T)).baris.map((x) => [x.target, x.targetJks]), [[{ value: 1000, ao: 2, ec: 4 }, false], [{ value: 1000, ao: null, ec: null }, true]]);
     await pool.query(`DELETE FROM jks_master WHERE id LIKE 'jt%'`);
     assert.equal(a.diagnosis?.pola, "RRT");
-    assert.deepEqual(a.kunjungan, { terjadwal: 1, terlaksana: 1, menghasilkanOrder: 0, difakturkan: 0 });
+    assert.deepEqual(a.kunjungan, { terjadwal: 0, terlaksana: 0, luarJadwal: 0, cekOutlet: 0, menghasilkanOrder: 0, ditemukan: 0, difakturkan: 0, tanpaKunjungan: 0, digantikan: { terjadwal: 1, terlaksana: 1 }, perkiraan: false }); // satu-satunya check-in milik pengganti (Q398)
     assert.equal(k.baris.some((x) => x.salesCode === "S-C"), false);
     assert.equal(kode(await kpi.tambahKalender({ tanggal: "2026-12-26", principle: "", kerja: false, keterangan: "cuti bersama", oleh: "x" })), "ok");
     assert.equal((await kpi.kinerjaSales(["S-A"], T)).hari.total, 25);

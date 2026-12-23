@@ -22,10 +22,10 @@ const TANPA_HP = "No HP belum diisi. Admin mengisinya di tab Hierarki Sales.";
 const TANPA_RINCIAN = "Faktur tanpa salesman terpetakan tidak dipecah per toko. Periksa kode salesman faktur di Accurate.";
 
 const angka = (o: Partial<Angka> = {}): Angka => ({
-    registeredOutlet: 40, callPlan: 12, callRute: 9, callNonRute: 2, ec: 4, noo: 1, quantity: 120.5, itemPerEc: 2.5,
+    registeredOutlet: 40, callPlan: 12, callRute: 9, callNonRute: 2, ec: 4, ecFaktur: 3, orderMenunggu: 1, noo: 1, quantity: 120.5, itemPerEc: 2.5,
     nilaiOrder: 3_450_000, omzetPerEc: 862_500, jamDiToko: 3.25, jamPerjalanan: 1.5, ...o,
 });
-const NOL = { callRute: 0, callNonRute: 0, ec: 0, noo: 0, quantity: 0, itemPerEc: 0, nilaiOrder: 0, omzetPerEc: 0, jamDiToko: 0, jamPerjalanan: 0 };
+const NOL = { callRute: 0, callNonRute: 0, ec: 0, ecFaktur: 0, orderMenunggu: 0, noo: 0, quantity: 0, itemPerEc: 0, nilaiOrder: 0, omzetPerEc: 0, jamDiToko: 0, jamPerjalanan: 0 };
 const S1: BarisSalesman = { cabang: "CABANG A", salesCode: "S-01", nama: "SALES A", status: "di_toko", waUrl: WA_A, ...angka() };
 const S2: BarisSalesman = { cabang: "CABANG A", salesCode: "S-02", nama: "SALES B", status: "belum", waUrl: null, ...angka({ ...NOL, callPlan: 10 }) };
 const S0: BarisSalesman = { cabang: "CABANG A", salesCode: "", nama: "", status: "belum", waUrl: null, ...angka({ ...NOL, registeredOutlet: 0, callPlan: 0, ec: 1, nilaiOrder: 150_000, omzetPerEc: 150_000 }) };
@@ -89,7 +89,7 @@ test("Desktop: tabel per cabang + TOTAL, status ikon dan teks, tanpa salesman te
     await expect(main.getByRole("heading", { level: 1, name: "Supervisor Review" })).toBeVisible(NAV);
     const tabel = tabelRingkasan(page);
     await expect(tabel).toBeVisible(NAV);
-    await expect(tabel.locator("thead th")).toHaveText(["Salesman", "Status", "Outlet Terdaftar", "Call Plan", "Call Rute", "Call Non Rute", "EC", "NOO", "Jumlah", "Item/EC",
+    await expect(tabel.locator("thead th")).toHaveText(["Salesman", "Status", "Outlet Terdaftar", "Call Plan", "Call Rute", "Call Non Rute", "EC", "EC Berfaktur", "Order Belum Faktur", "NOO", "Jumlah", "Item/EC",
         "Nilai Order", "Omzet/EC", "Waktu di Toko (jam)", "Waktu Tempuh (jam)", "WhatsApp"]);
     await expect(main.getByText("data per 16/10/2026 09.40 WITA")).toBeVisible();
 
@@ -97,7 +97,7 @@ test("Desktop: tabel per cabang + TOTAL, status ikon dan teks, tanpa salesman te
     const a = baris(page, "S-01");
     await expect(a).toContainText("SALES A");
     await expect(a.getByRole("cell").nth(1)).toHaveText("Di toko");
-    await expect(a.getByRole("cell")).toHaveText(["SALES AS-01", "Di toko", "40", "12", "9", "2", "4", "1", "120,5", "2,5", "Rp 3.450.000", "Rp 862.500", "3,25", "1,5", "WhatsApp"]);
+    await expect(a.getByRole("cell")).toHaveText(["SALES AS-01", "Di toko", "40", "12", "9", "2", "4", "3", "1", "1", "120,5", "2,5", "Rp 3.450.000", "Rp 862.500", "3,25", "1,5", "WhatsApp"]);
     await expect(baris(page, "S-02").getByRole("cell").nth(1)).toHaveText("Belum check-in");
     await expect(baris(page, "S-03").getByRole("cell").nth(1)).toHaveText("Sudah berkunjung");
 

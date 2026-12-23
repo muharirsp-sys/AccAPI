@@ -2094,6 +2094,74 @@ export const migrations = [
       RESET lock_timeout;
     `,
   },
+  {
+    // Kamus dan rekonsiliasi KPI P0.6, owner Q285-Q294, Q678, Q1163-Q1166 (db/migrations/0061_kamus_kpi.sql).
+    nama: "kamus kpi",
+    sudahAda: `SELECT 1 WHERE to_regclass('rencana_kunjungan_hari') IS NOT NULL
+      AND EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('omzet_barang_hari') AND attname = 'bruto' AND NOT attisdropped)
+      AND (SELECT count(*) FROM pg_trigger WHERE tgrelid IN (to_regclass('kpi_pengesahan'), to_regclass('kpi_terbitan')) AND NOT tgisinternal) = 4`,
+    sql: `
+      SET lock_timeout = '5s';
+      ALTER TABLE omzet_barang_hari ADD COLUMN IF NOT EXISTS bruto numeric(18, 2);
+      CREATE TABLE IF NOT EXISTS rencana_kunjungan_hari (
+          tanggal      date NOT NULL,
+          sales_code   text NOT NULL,
+          principle    text NOT NULL,
+          toko         integer NOT NULL,
+          terjadwal    integer NOT NULL,
+          target       numeric(18, 2) NOT NULL,
+          dicatat_pada timestamptz NOT NULL DEFAULT now(),
+          CONSTRAINT rencana_kunjungan_hari_pkey PRIMARY KEY (tanggal, sales_code, principle),
+          CONSTRAINT rencana_kunjungan_hari_isi CHECK (toko >= 0 AND terjadwal >= 0 AND terjadwal <= toko AND target >= 0)
+      );
+      CREATE TABLE IF NOT EXISTS kpi_pengesahan (
+          id        bigserial PRIMARY KEY,
+          kode      text NOT NULL,
+          versi     integer NOT NULL,
+          keputusan text NOT NULL,
+          isi       jsonb NOT NULL,
+          catatan   text NOT NULL DEFAULT '',
+          oleh      text NOT NULL,
+          nama      text NOT NULL,
+          pada      timestamptz NOT NULL DEFAULT now(),
+          CONSTRAINT kpi_pengesahan_keputusan CHECK (keputusan IN ('disahkan', 'ditolak') AND (keputusan = 'disahkan' OR char_length(btrim(catatan)) >= 10))
+      );
+      CREATE INDEX IF NOT EXISTS idx_kpi_pengesahan ON kpi_pengesahan (kode, versi, id);
+      CREATE TABLE IF NOT EXISTS kpi_terbitan (
+          id       bigserial PRIMARY KEY,
+          periode  text NOT NULL,
+          ke       integer NOT NULL,
+          sampai   date NOT NULL,
+          isi      jsonb NOT NULL,
+          definisi jsonb NOT NULL,
+          catatan  text NOT NULL DEFAULT '',
+          oleh     text NOT NULL,
+          nama     text NOT NULL,
+          pada     timestamptz NOT NULL DEFAULT now(),
+          CONSTRAINT uq_kpi_terbitan UNIQUE (periode, ke),
+          CONSTRAINT kpi_terbitan_isi CHECK (periode ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND ke >= 1 AND (ke = 1 OR char_length(btrim(catatan)) >= 10))
+      );
+      DO $kk$ DECLARE t text; BEGIN
+        IF to_regprocedure('kasir_append_only()') IS NULL THEN
+          CREATE FUNCTION kasir_append_only() RETURNS trigger LANGUAGE plpgsql AS $fn$
+          BEGIN
+              RAISE EXCEPTION 'K1a: % append-only — % ditolak (koreksi = baris baru)', TG_TABLE_NAME, TG_OP
+                  USING ERRCODE = 'restrict_violation';
+          END $fn$;
+        END IF;
+        FOREACH t IN ARRAY ARRAY['kpi_pengesahan', 'kpi_terbitan'] LOOP
+          EXECUTE format('CREATE OR REPLACE TRIGGER trg_%s_append_only BEFORE UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION kasir_append_only()', t, t);
+          EXECUTE format('CREATE OR REPLACE TRIGGER trg_%s_no_truncate BEFORE TRUNCATE ON %I FOR EACH STATEMENT EXECUTE FUNCTION kasir_append_only()', t, t);
+        END LOOP;
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'accapi_app') THEN
+          REVOKE UPDATE, DELETE, TRUNCATE ON kpi_pengesahan, kpi_terbitan, rencana_kunjungan_hari FROM accapi_app;
+          GRANT SELECT, INSERT ON kpi_pengesahan, kpi_terbitan, rencana_kunjungan_hari TO accapi_app;
+          GRANT USAGE, SELECT ON SEQUENCE kpi_pengesahan_id_seq, kpi_terbitan_id_seq TO accapi_app;
+        END IF;
+      END $kk$;
+      RESET lock_timeout;
+    `,
+  },
 ];
 
 async function main() {

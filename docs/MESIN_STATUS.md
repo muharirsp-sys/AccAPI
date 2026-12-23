@@ -45,6 +45,12 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 | Dokumen kasus | `kasus_dokumen.status` | bermasalah ↔ beres; bermasalah ↔ dikecualikan | satu | `rencanaSapuan`; dokumen yang belum bisa dipastikan (`terjangkau` false: sedang dikirim ulang, masih ditunggu, di luar jendela) tetap bermasalah. Pengecualian hanya `kasus.atur`, beralasan, dan bukan orang yang pernah menjadi penanggung jawab saat kasusnya dikerjakan (`kasus_event.pelaksana`). |
 | Bantuan kasus | `kasus_bantuan.status` | diminta → dijawab / tidak_perlu | satu | `lib/kasus/db.ts` `tindakKasus`; ditutup `tidak_perlu` saat kasusnya selesai. |
 
+### Kamus KPI
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Pengesahan definisi | `kpi_pengesahan.keputusan` (hanya bertambah) | menunggu → disahkan ↔ ditolak; diturunkan: berubah bila isi definisi tidak sama dengan salinan yang diputus, menunggu lagi bila versinya naik | satu | `lib/kpi/kamus.ts` (`statusDefinisi`, `periksaPengesahan`). Putusan terakhir untuk versi yang berlaku yang menentukan. |
+
 ### Klaim dan Off-Program Control
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |

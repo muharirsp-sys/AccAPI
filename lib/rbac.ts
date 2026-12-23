@@ -135,6 +135,8 @@ export const permissionActions = [
     "sm", "accounting",
     // Kasus antarbagian (P1.5): label saja (registry kasus; bukan AppModule).
     "jks", "master", "order", "promo", "incaso", "finance", "atur",
+    // Kamus KPI (P0.6): label saja (registry kpi; bukan AppModule).
+    "lihat", "sahkan_finance", "sahkan_sales",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
 
@@ -210,6 +212,9 @@ export const actionLabels: Record<PermissionAction, string> = {
     accounting: "Setujui sebagai Accounting dan Berlakukan",
     ...DIVISI,
     atur: "Kepala Bagian: bagi tugas, petugas, dan pemeriksaan",
+    lihat: "Lihat Angka Seluruh Perusahaan",
+    sahkan_finance: "Sahkan Definisi Nilai Uang dan Terbitkan Laporan",
+    sahkan_sales: "Sahkan Definisi Distribusi dan Aktivitas",
 };
 
 /** SATU sumber label modul untuk layar grup/izin (S7a): semua modul registry, termasuk `form_kontrol` dan `pemulihan` yang bukan AppModule. */
@@ -219,6 +224,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     pemulihan: "Pusat Pemulihan",
     persetujuan_promo: "Persetujuan Promo",
     kasus: "Kasus Antarbagian",
+    kpi: "Kamus KPI",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -546,8 +552,8 @@ export function canAccess(module: AppModule, action: PermissionAction, roleValue
     return Boolean(permissions[module]?.includes(action));
 }
 
-/** Terbuka untuk setiap akun yang masuk: cara kerja manual harus terjangkau siapa pun (Q1142). Tindakannya tetap dijaga API. */
-export const HALAMAN_SEMUA_AKUN = ["/pemulihan"] as const;
+/** Terbuka untuk setiap akun yang masuk: cara kerja manual (Q1142) dan arti resmi indikator (Q287). Tindakan dan angkanya tetap dijaga API. */
+export const HALAMAN_SEMUA_AKUN = ["/pemulihan", "/kamus-kpi"] as const;
 
 export function getPagePermission(pathname: string) {
     const path = pathname || "/";

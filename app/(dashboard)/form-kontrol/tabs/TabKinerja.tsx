@@ -1,6 +1,6 @@
 /*
- * Tujuan: Tab Kinerja Sales (owner 22 Des 2026; Q1163–Q1169): Value, AO, EC terhadap laju hari kerja, hipotesis delapan kombinasi beserta buktinya, tiga rasio
- *   kunjungan, usulan frekuensi untuk diputus SPV, dan kalender kerja. Alat bantu pembinaan, bukan penilaian dan bukan hitungan insentif.
+ * Tujuan: Tab Kinerja Sales (owner 22 Des 2026; Q1163–Q1169): Value, AO, EC terhadap laju hari kerja, hipotesis delapan kombinasi beserta buktinya, corong
+ *   kunjungan, perubahan penugasan, usulan frekuensi untuk diputus SPV, dan kalender kerja. Alat bantu pembinaan, bukan penilaian dan bukan hitungan insentif.
  * Caller: ../FormKontrol.tsx. Dependensi: /api/form-kontrol/{kinerja,kalender}, lib/kpi-sales, components/fiori, ../lapangan.
  * Main Functions: TabKinerja. Side Effects: GET + POST putusan frekuensi dan ubahan kalender.
  */
@@ -9,7 +9,8 @@
 import { useCallback, useMemo, useState } from "react";
 import { Button, EmptyState, ErrorState, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, Skeleton, StatusBadge, type Tone } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, type Load } from "@/components/fiori/interactive";
-import { DEFINISI_KPI, LABEL_STATUS, rasioKunjungan, type Kpi, type Status } from "@/lib/kpi-sales";
+import Link from "next/link";
+import { DEFINISI_KPI, LABEL_STATUS, kunjunganJualan, rasioKunjungan, type Kpi, type Kunjungan, type Status } from "@/lib/kpi-sales";
 import type { BarisFrekuensi, BarisKinerja, Kinerja, Rincian } from "@/lib/kpi-sales-db";
 import type { UbahanKalender } from "@/lib/kalender-kerja";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
@@ -29,6 +30,19 @@ function SelKpi({ b, k }: { b: BarisKinerja; k: Kpi }) {
         <StatusBadge tone={NADA[b.status[k]]}>{b.laju[k] === null ? LABEL_STATUS.belum : `${b.laju[k]!.toLocaleString("id-ID")}% laju`}</StatusBadge></div>;
 }
 
+/** Corong kunjungan per tahap (Q1165): yang dilaporkan, yang ditemukan, dan yang menjadi faktur tidak dilebur. */
+function CorongKunjungan({ k }: { k: Kunjungan }) {
+    const r = rasioKunjungan(k), n = (x: number) => x.toLocaleString("id-ID");
+    return (
+        <>
+            <KeyValues items={[["Terlaksana dari terjadwal", `${n(k.terlaksana)} dari ${n(k.terjadwal)} (${persen(r.cakupan)})`], ["Di luar jadwal", n(k.luarJadwal)], ...(k.cekOutlet ? [["Cek outlet, bukan untuk order", n(k.cekOutlet)] as [string, string]] : []),
+                ["Menghasilkan order", `${n(k.menghasilkanOrder)} dari ${n(kunjunganJualan(k))} (${persen(r.konversi)})`], ["Order ditemukan di sumber resmi", `${n(k.ditemukan)} dari ${n(k.menghasilkanOrder)}`], ["Order menjadi faktur", `${n(k.difakturkan)} dari ${n(k.menghasilkanOrder)} (${persen(r.orderKeFaktur)})`],
+                ["Transaksi tanpa kunjungan", n(k.tanpaKunjungan)], ...(k.digantikan.terjadwal || k.digantikan.terlaksana ? [["Dikerjakan pengganti", `${n(k.digantikan.terlaksana)} dari ${n(k.digantikan.terjadwal)}, tidak masuk angka di atas`] as [string, string]] : [])]} />
+            {k.perkiraan && <p className="fi-small fi-muted" style={{ margin: "4px 0 0" }}>Kunjungan terjadwal sebagian masih perkiraan: rute hariannya belum tercatat, jadi dipakai JKS sekarang.</p>}
+        </>
+    );
+}
+
 function RincianKinerja({ b }: { b: BarisKinerja }) {
     const [load, ulang] = useLoad(useCallback(async (): Promise<Load<Rincian>> => {
         const r = await ambilJson(`/api/form-kontrol/kinerja?${new URLSearchParams({ salesCode: b.salesCode })}`);
@@ -38,14 +52,14 @@ function RincianKinerja({ b }: { b: BarisKinerja }) {
     const [semua, setSemua] = useState(false);
     const tanpaIzin = useIzinFk("submit");
     if (!load.data) return load.status === "galat" ? <ErrorState title="Rincian gagal dimuat" message={load.error} onRetry={ulang} /> : <Skeleton rows={4} label={`Memuat rincian ${b.salesName}`} />;
-    const d = load.data, r = b.kunjungan && rasioKunjungan(b.kunjungan), kurang = putus?.putusan === "ditolak" && putus.catatan.trim().length < 5 ? "Tulis alasan penolakan (minimal 5 huruf)" : undefined;
+    const d = load.data, u = b.perubahan, kurang = putus?.putusan === "ditolak" && putus.catatan.trim().length < 5 ? "Tulis alasan penolakan (minimal 5 huruf)" : undefined;
     return (
         <div className="grid gap-4" style={{ padding: "8px 0" }}>
             <div className="grid gap-1">{b.diagnosis ? <p style={{ margin: 0 }}><b>Dugaan awal:</b> {b.diagnosis.hipotesis}</p> : <p className="fi-small fi-muted" style={{ margin: 0 }}>Target Value, AO, atau EC belum lengkap, jadi kombinasinya belum dapat dinilai. Bukti di bawah tetap bisa dipakai.</p>}
-                <KeyValues items={KPI.map((k): [string, string] => [`${NAMA[k]} terhadap target`, b.target[k] === null ? `${nilai(k, b.nyata[k])}, target belum diisi` : `${nilai(k, b.nyata[k])} dari ${nilai(k, b.target[k]!)}${b.targetJks ? " (target JKS)" : ""}`])} /></div>
+                <KeyValues items={KPI.map((k): [string, string] => [`${NAMA[k]} terhadap target`, b.target[k] === null ? `${nilai(k, b.nyata[k])}, target belum diisi` : `${nilai(k, b.nyata[k])} dari ${nilai(k, b.target[k]!)}${b.targetJks ? " (target JKS)" : ""}`])} />
+                {u && <MessageStrip tone="info" title={`Penugasan berubah, terakhir ${tanggalPendek(u.sejak)}.`}>{u.toko[0] !== u.toko[1] && `Toko di rute dari ${u.toko[0]} menjadi ${u.toko[1]}. `}{Math.abs(u.target[0] - u.target[1]) >= 1 && `Target JKS dari ${rupiah(u.target[0])} menjadi ${rupiah(u.target[1])}. `}Target sebulan memakai angka terakhir, tidak dibagi per tanggal.</MessageStrip>}</div>
             <div><h3 className="fi-title-3" style={{ margin: "0 0 4px" }}>Kunjungan</h3>
-                {b.kunjungan && r ? <KeyValues items={[["Terlaksana dari terjadwal", `${b.kunjungan.terlaksana} dari ${b.kunjungan.terjadwal} (${persen(r.cakupan)})`], ["Menghasilkan order", `${b.kunjungan.menghasilkanOrder} (${persen(r.konversi)})`],
-                    ["Order menjadi faktur", `${b.kunjungan.difakturkan} (${persen(r.orderKeFaktur)})`]]} /> : <p className="fi-small fi-muted" style={{ margin: 0 }}>Belum ada check-in bulan ini, jadi rasio kunjungan belum dihitung.</p>}</div>
+                {b.kunjungan ? <CorongKunjungan k={b.kunjungan} /> : <p className="fi-small fi-muted" style={{ margin: 0 }}>Belum ada check-in bulan ini, jadi rasio kunjungan belum dihitung.</p>}</div>
             <div><h3 className="fi-title-3" style={{ margin: "0 0 4px" }}>Yang perlu diperiksa</h3>
                 {d.temuan.length === 0 ? <p className="fi-small fi-muted" style={{ margin: 0 }}>Tidak ada tanda yang perlu diperiksa dari data bulan ini.</p>
                     : <ul aria-label={`Bukti ${b.salesName}`} className="grid gap-2" style={{ margin: 0, paddingLeft: 18 }}>{d.temuan.map((t) => <li key={t.kode}><b>{t.judul}.</b> {t.isi} {t.tindakan}</li>)}</ul>}</div>
@@ -123,7 +137,7 @@ export default function TabKinerja() {
             <Section id="kinerja" title="Kinerja Sales" subtitle={d ? `Faktur sampai ${tanggalPendek(d.sampai)}, hari kerja ${d.hari.lewat} dari ${d.hari.total}` : undefined}>
                 <div className="fi-sect-in">
                 <p className="fi-small fi-muted" style={{ margin: 0 }}>Laju 100% berarti pencapaian sebanding dengan hari kerja yang sudah lewat. </p>
-                <details><summary className="fi-small">Arti Value, AO, dan EC</summary><KeyValues align="start" items={[["Value", DEFINISI_KPI.value], ["AO", DEFINISI_KPI.ao], ["EC", DEFINISI_KPI.ec]]} /></details>
+                <details><summary className="fi-small">Arti Value, AO, dan EC</summary><KeyValues align="start" items={[["Value", DEFINISI_KPI.value], ["AO", DEFINISI_KPI.ao], ["EC", DEFINISI_KPI.ec]]} /><Link href="/kamus-kpi">Buka Kamus KPI</Link></details>
                 {d && tanpaTarget > 0 && <MessageStrip tone="warn" title={`${tanpaTarget} dari ${rows.length} Sales belum punya target bulan ini.`}>Pencapaiannya tetap tampil, statusnya belum dapat dinilai.</MessageStrip>}
                 {d && dariJks > 0 && <MessageStrip tone="info" title={`${dariJks} dari ${rows.length} Sales memakai target JKS.`}>Target resmi bulan ini belum diunggah, jadi target Value dihitung dari jumlah target toko di JKS. AO dan EC belum bertarget.</MessageStrip>}
                 {d && d.fakturTanpaRincian > 0 && <MessageStrip tone="info">{d.fakturTanpaRincian} faktur bulan ini belum punya rincian barang, jadi belum masuk hitungan.</MessageStrip>}

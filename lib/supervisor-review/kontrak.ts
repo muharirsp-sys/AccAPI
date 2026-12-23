@@ -15,7 +15,12 @@ export interface Angka {
     callPlan: number;
     callRute: number;
     callNonRute: number;
+    /** Gabungan dua angka di bawahnya: toko yang order ATAU difakturkan hari itu. */
     ec: number;
+    /** Toko berfaktur hari itu: arti yang sama dengan EC transaksi di Kinerja Sales (kamus KPI `ec`). */
+    ecFaktur: number;
+    /** Toko yang ditandai order tetapi belum difakturkan hari itu. */
+    orderMenunggu: number;
     noo: number;
     quantity: number;
     itemPerEc: number;

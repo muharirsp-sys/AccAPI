@@ -75,7 +75,7 @@ type Fak = { qty: number; item: number; dpp: number; nama: string };
 type Hitung = Angka & { jumlahItem: number };
 
 function angkaKosong(): Hitung {
-    return { registeredOutlet: 0, callPlan: 0, callRute: 0, callNonRute: 0, ec: 0, noo: 0, quantity: 0, itemPerEc: 0, nilaiOrder: 0,
+    return { registeredOutlet: 0, callPlan: 0, callRute: 0, callNonRute: 0, ec: 0, ecFaktur: 0, orderMenunggu: 0, noo: 0, quantity: 0, itemPerEc: 0, nilaiOrder: 0,
         omzetPerEc: 0, jamDiToko: 0, jamPerjalanan: 0, jumlahItem: 0 };
 }
 /** Rasio dari jumlah (juga untuk TOTAL cabang: Σitem ÷ ΣEC, bukan rata-rata rasio). */
@@ -153,6 +153,8 @@ export function hitungRingkasan(m: MasukanRingkasan): HasilRingkasan {
         h.callRute = urutKunj.filter((k) => rencana.has(k.custCode)).length;
         h.callNonRute = urutKunj.filter((k) => !rencana.has(k.custCode)).length + [...fak.keys()].filter((c) => !kunj.has(c)).length;
         h.ec = ec.size;
+        h.ecFaktur = fak.size;
+        h.orderMenunggu = ec.size - fak.size;
         h.noo = (nooPer.get(s.salesCode) ?? []).length * (s.tanpa ? 0 : 1);
         for (const f of fak.values()) { h.quantity += f.qty; h.jumlahItem += f.item; h.nilaiOrder += f.dpp; }
         let sebelum: Kunj | null = null;

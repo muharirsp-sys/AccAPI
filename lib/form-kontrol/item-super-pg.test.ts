@@ -70,6 +70,7 @@ test("PG 0055: baris NKA lama tetap sah (image lama), channel lain ditolak, jala
     assert.equal((await pool.query(e.sudahAda)).rowCount, 0);
     await pool.query(e.sql);
     assert.equal((await pool.query(e.sudahAda)).rowCount, 1);
+    await pool.query(await berkas("../../db/migrations/0061_kamus_kpi.sql")); // kolom bruto yang ditulis hitungHari
 });
 
 test("PG hitung: faktur kosong tidak menghapus daftar lama; lalu 80% per channel dan salesman; varian digabung", { skip: pgSkip }, async () => {

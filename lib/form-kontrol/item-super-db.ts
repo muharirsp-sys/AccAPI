@@ -18,6 +18,7 @@ import { RIWAYAT_HARI, channelToko, hitungItemSuper, kunciDaftar, pilihSaran, ty
 import { segarkanPeluang } from "./peluang-db";
 import { BULAN_ITEM_SUPER, buangLama, hitungHari, jendelaBulan, kelengkapan, tanggalBasi } from "./omzet-barang";
 import { todayWita } from "@/lib/insentif-payment-date";
+import { catatRencana } from "@/lib/kpi/rencana-db";
 
 /** Hasil hitung menggantikan SELURUH daftar. Hasil kosong ditolak: sumber yang gagal dibaca tidak boleh menghapus daftar yang dipakai Sales. */
 async function gantiItemSuper(saran: readonly SaranItemSuper[], periode: string, oleh: string) {
@@ -118,7 +119,10 @@ export function mulaiJadwalItemSuper() {
         void statusHitung(hari).then((s) => hitungUlangItemSuper("jadwal", hari, s.periodeDaftar !== s.periode || Number(hari.slice(8)) <= 5))
             // Peluang memakai omzet dan daftar item super yang baru saja dihitung.
             .then(() => segarkanPeluang(hari))
-            .catch((e) => console.error("[item-super] jadwal gagal", e));
+            .catch((e) => console.error("[item-super] jadwal gagal", e))
+            // Rute dan target kemarin dicatat walau hitungan omzet gagal (P0.6): tanpa catatan ini mutasi JKS mengubah rencana tanggal yang lewat.
+            .then(() => catatRencana(hari))
+            .catch((e) => console.error("[rencana-kunjungan] gagal dicatat", e));
     }, 10 * 60_000);
     g.__jadwalItemSuper.unref?.();
 }

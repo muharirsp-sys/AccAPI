@@ -1,11 +1,11 @@
 /*
  * Tujuan: Peluang jual antarprincipal di Postgres (0057, tabel peluang_jual): dihitung sekali per bulan, dibagikan ke Sales pemilik rute, diputus BD bila pemiliknya
  *   tidak jelas, dan ditutup "berhasil" hanya dari faktur Accurate, bukan dari pengakuan.
- * Caller: app/api/form-kontrol/peluang/route.ts, ./item-super-db (jadwal malam). Dependensi: lib/db, ./peluang (murni), item_super, omzet_barang_hari, jks_master.
+ * Caller: app/api/form-kontrol/peluang/route.ts, ./item-super-db (jadwal malam), lib/kpi/db + lib/kpi-sales-db (kodeDasar, namaRapi). Dependensi: lib/db, ./peluang (murni), item_super, omzet_barang_hari, jks_master.
  * Main Functions: segarkanPeluang, daftarPeluang, ubahPeluang. Side Effects: INSERT/UPDATE peluang_jual. Tidak memanggil Accurate.
  */
 import { randomUUID } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import type { GalatOrder } from "@/lib/order-cabang";
 import { kalimatPeluang, susunPeluang, type BahanPrincipal, type BarisToko, type Faktor, type JenisPeluang, type StatusPeluang } from "./peluang";
@@ -13,12 +13,16 @@ import { tambahHari } from "./saran-stok";
 
 const daftar = (x: readonly string[]) => sql`${sql.param([...x])}::text[]`;
 /** Kode toko tanpa akhiran divisi: "C-AB01-KN" -> "C-AB01"; "C-AB01" tetap. */
-const DASAR = sql`CASE WHEN c."customerNo" ~ '^[^-]+-[^-]+-.+$' THEN regexp_replace(c."customerNo", '-[^-]*$', '') ELSE c."customerNo" END`;
+/** Nama principal ditulis sama di semua sumber: cabang faktur, divisi pelanggan, JKS, dan kolom cabang file closing. */
+export const kunciPrincipal = (k: ReturnType<typeof sql>) => sql`regexp_replace(upper(btrim(coalesce(${k}, ''))), '\\s+', ' ', 'g')`;
+export const kodeDasar = (k: SQL) => sql`CASE WHEN ${k} ~ '^[^-]+-[^-]+-.+$' THEN regexp_replace(${k}, '-[^-]*$', '') ELSE ${k} END`;
+/** Nama yang sudah dirapikan: dua divisi dianggap toko yang sama hanya bila kode dasar DAN nama ini sama (Q1158). */
+export const namaRapi = (k: SQL) => sql`regexp_replace(upper(${k}), '[^A-Z0-9]', '', 'g')`;
 
 async function bacaBahan(hariIni: string) {
     const [t, i] = await Promise.all([
         // Grup toko (Q1158): kode dasar sama DAN nama sama di semua cabang; yang namanya berbeda tidak dianggap toko yang sama.
-        db.execute(sql`WITH c AS MATERIALIZED (SELECT ${DASAR} AS toko, c."customerNo" AS no, btrim(c.name) AS nama, regexp_replace(upper(c.name), '[^A-Z0-9]', '', 'g') AS nm, upper(btrim(c.category_name)) AS kategori, coalesce(b.name, c.branch_name) AS principle
+        db.execute(sql`WITH c AS MATERIALIZED (SELECT ${kodeDasar(sql`c."customerNo"`)} AS toko, c."customerNo" AS no, btrim(c.name) AS nama, ${namaRapi(sql`c.name`)} AS nm, upper(btrim(c.category_name)) AS kategori, coalesce(b.name, c.branch_name) AS principle
                 FROM customer c LEFT JOIN branch b ON b.id = c.branch_id WHERE NOT coalesce(c.suspended, false) AND NOT coalesce(b.suspended, false)),
             o AS MATERIALIZED (SELECT customer_no AS no, (count(DISTINCT tanggal) FILTER (WHERE tanggal > ${tambahHari(hariIni, -90)}::date AND dpp > 0))::int AS h, coalesce(sum(dpp) FILTER (WHERE tanggal > ${tambahHari(hariIni, -90)}::date), 0)::float8 AS d,
                     to_char(max(tanggal) FILTER (WHERE dpp > 0), 'YYYY-MM-DD') AS terakhir, (array_agg(salesman_id ORDER BY tanggal DESC))[1] AS sales
