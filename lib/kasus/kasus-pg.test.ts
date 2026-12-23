@@ -149,6 +149,26 @@ test("PG kasus: kasus yang belum diambil kembali ke petugas asal sesudah masa pe
     for (const q of ["UPDATE kasus_event SET isi = 'x'", "DELETE FROM kasus_event", "TRUNCATE kasus_event"]) await assert.rejects(pool.query(q), /append-only/);
 });
 
+test("PG kasus: penempatan petugas tetap berjalan saat pemeriksaannya dijeda atau gagal", { skip }, async () => {
+    await petugas({ penggantiId: "m2", dari: "2026-12-21", sampai: "2026-12-22" });
+    await sapu([m("a", ["d"]), m("b", ["d"])], w(21, "10:00"));
+    assert.equal(kode(await buat(2, "ambil", M2)), "ok");
+    assert.equal(kode(await k.aturSapuan("order_ditahan", false, "sumbernya rusak", BOS, w(21, "11:00"))), "ok");
+    assert.deepEqual(await k.putaranKasus(w(22, "09:00")), []);
+    assert.equal((await baris(1)).pic_id, "m2", "masih masa penggantinya");
+    assert.deepEqual(await k.putaranKasus(w(23, "07:05")), []);
+    assert.deepEqual([(await baris(1)).pic_id, (await baris(2)).pic_id], ["m1", "m2"], "yang belum diambil kembali; yang sudah dikerjakan tetap");
+    assert.equal(kode(await buat(1, "ambil", M1, {}, w(23, "08:00"))), "ok");
+    // Petugas resmi kehilangan hak: penggantinya yang sedang bertugas tetap menerima, bukan antrean.
+    await sapu([m("a", ["d"]), m("b", ["d"]), m("c", ["d"])], w(23, "09:00"));
+    await petugas({ penggantiId: "m2", dari: "2026-12-23", sampai: "2026-12-24" }, w(23, "10:00"));
+    await pool.query("DELETE FROM user_group WHERE user_id = 'm1'");
+    await k.putaranKasus(w(23, "10:05"));
+    assert.equal((await baris(3)).pic_id, "m2");
+    await k.putaranKasus(w(28, "10:05"));
+    assert.equal((await baris(3)).pic_id, null, "masanya habis dan petugas resminya tanpa hak: antrean");
+});
+
 test("PG kasus: petugas yang dihapus saat pemeriksaan berjalan tidak mendapat kasus barunya", { skip }, async () => {
     await petugas({});
     await sapu([m("a", ["d"])], w(21, "09:00"));

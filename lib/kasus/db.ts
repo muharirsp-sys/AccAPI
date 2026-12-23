@@ -54,7 +54,8 @@ async function isiPetugas(tx: Tx, kini: Date, jenis?: Jenis): Promise<void> {
     for (const k of antre) {
         const boleh = hak.get(k.divisi)!;
         if (k.dipilih && boleh.has(k.picId ?? "")) continue;
-        const pic = petugasUntuk(semua.filter((p) => boleh.has(p.userId)).map((p) => (p.penggantiId && !boleh.has(p.penggantiId) ? { ...p, penggantiId: null } : p)), k.divisi, k.principal, t);
+        const sah = semua.map((p) => (p.penggantiId && !boleh.has(p.penggantiId) ? { ...p, penggantiId: null } : p)).filter((p) => boleh.has(petugasUntuk([p], p.divisi, p.principal, t)!));
+        const pic = petugasUntuk(sah, k.divisi, k.principal, t);
         if (pic === k.picId && !k.dipilih) continue;
         const nama = pic && boleh.get(pic)!;
         await tx.update(K).set({ picId: pic, picNama: nama, picDipilih: false }).where(eq(K.id, k.id));
@@ -401,10 +402,12 @@ export async function aturSapuan(jenis: Jenis, aktif: boolean, alasan: string, a
 
 // ---- jadwal
 const g = globalThis as unknown as { __jadwalKasus?: ReturnType<typeof setInterval>; __kasusJalan?: boolean };
-/** Tiap 5 menit, 07.00-20.59 WITA: pemeriksaan yang menyala dan sudah waktunya, satu per satu, lalu eskalasi. */
+/** Tiap 5 menit, 07.00-20.59 WITA: penempatan petugas, pemeriksaan yang menyala dan sudah waktunya satu per satu, lalu eskalasi. */
 export async function putaranKasus(kini = new Date()): Promise<Jenis[]> {
     const jam = (kini.getUTCHours() + 8) % 24, jalan: Jenis[] = [];
     if (jam < 7 || jam > 20) return jalan;
+    // Berdiri sendiri: masa pengganti tetap habis, dan izin tetap dicabut, walau pemeriksaannya dijeda atau sumbernya gagal.
+    await db.transaction(async (tx) => { await giliranPetugas(tx); await isiPetugas(tx, kini); }).catch((e) => console.error("[kasus] penempatan petugas gagal", sebabGalat(e)));
     const nyala = await db.select().from(S).where(eq(S.aktif, true));
     for (const j of JENIS_SAH) {
         const s = nyala.find((x) => x.jenis === j);
