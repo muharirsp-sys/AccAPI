@@ -6,6 +6,7 @@
  * Side Effects: Tidak ada; fungsi murni atas JSON respons.
  */
 
+import { IZIN_ATUR, IZIN_KASUS } from "@/lib/kasus/aturan";
 import { canAccessPathWithKeys } from "@/lib/rbac";
 
 export type Tone = "pos" | "neg" | "warn" | "info" | "neu";
@@ -27,6 +28,8 @@ export const SOURCES = {
     // Persetujuan promo (owner Q795): sumber sama untuk dua langkah; `giliranSaya` dihitung server per pemakai.
     promoSm: { perm: "persetujuan_promo.sm", url: () => "/api/promo-rule/pengajuan", label: "Persetujuan promo", valid: (d: unknown) => Array.isArray(obj(d).rows) },
     promoAccounting: { perm: "persetujuan_promo.accounting", url: () => "/api/promo-rule/pengajuan", label: "Persetujuan promo", valid: (d: unknown) => Array.isArray(obj(d).rows) },
+    // Kasus antarbagian (P1.5): `perm` = kepala bagian, `anyOf` = petugas divisi mana pun; angkanya dihitung server per akun.
+    kasus: { perm: IZIN_ATUR, anyOf: IZIN_KASUS, url: () => "/api/kasus?jumlah=1", label: "Kasus antarbagian", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
     claimOutstanding: { perm: "claim_workflow.view", url: () => "/api/claim-workflow/outstanding", label: "Klaim outstanding" },
     claimPaid: { perm: "claim_workflow.view", url: () => "/api/claim-workflow?status=Paid&limit=200", label: "Klaim lunas" },
     users: { perm: "users.manage", url: () => "/api/admin/users/permissions", label: "User dan Izin" },
@@ -56,6 +59,11 @@ export type SourceKey = keyof typeof SOURCES;
 export const sourceValid = (key: SourceKey, data: unknown) => {
     const src = SOURCES[key];
     return !("valid" in src) || src.valid(data);
+};
+
+const bolehSumber = (key: SourceKey, permKeys: ReadonlySet<string>) => {
+    const src = SOURCES[key];
+    return permKeys.has(src.perm) || ("anyOf" in src && src.anyOf.some((k) => permKeys.has(k)));
 };
 
 const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
@@ -129,6 +137,7 @@ export const TILES = {
         count(opcBatches(data).filter(smActionable).length, "pengajuan", "Menunggu keputusan Anda", "warn", opcCapped(data)) },
     promoSm: { title: "Persetujuan promo", subtitle: "Menunggu Sales Manager", href: "/persetujuan-promo", source: "promoSm", icon: "clipboard", pick: promoMenunggu },
     promoAccounting: { title: "Persetujuan promo", subtitle: "Menunggu Accounting", href: "/persetujuan-promo", source: "promoAccounting", icon: "clipboard", pick: promoMenunggu },
+    kasus: { title: "Kasus antarbagian", subtitle: "Milik Anda atau antrean divisi", href: "/kasus", source: "kasus", icon: "alert", pick: (data) => count(num(obj(data).jumlah), "kasus", "Menunggu tindakan Anda", "warn") },
     dikembalikan: { title: "Dikembalikan ke SPV", subtitle: "Menunggu perbaikan supervisor", href: "/off-program-control?tab=sales", source: "opc", icon: "undo", pick: (data) =>
         count(opcBatches(data).filter((b) => b.status === "Returned by SM").length, "pengajuan", "Belum dikirim ulang", "info", opcCapped(data)) },
     reviewKlaim: { title: "Review klaim OFF", subtitle: "Disetujui SM, belum direview Claim", href: "/off-program-control?tab=claim", source: "opc", icon: "file", pick: (data) =>
@@ -185,18 +194,18 @@ export type TileId = keyof typeof TILES;
 // (AM-014/015/047), Webhook & Kotak Tugas (BL-34), Capaian/Insentif (cakupan BL-26), rute & kunjungan salesman (BL-28),
 // Transfer menunggu (FastAPI hanya per tanggal), Outlet tanpa area (kueri hitung baru), Sync Accurate (belum ada endpoint).
 export const PROFILE_TILES: Record<string, TileId[]> = {
-    admin: ["userTanpaGrup"],
-    finance: ["pembayaranOff", "promoAccounting"],
+    admin: ["kasus", "userTanpaGrup"],
+    finance: ["pembayaranOff", "promoAccounting", "kasus"],
     salesman: [],
-    sm: ["persetujuanOff", "promoSm", "dikembalikan"],
-    claim: ["reviewKlaim", "outstanding", "siapTutup"],
-    fakturist: ["antrean", "batchTinjau", "selisih"],
+    sm: ["persetujuanOff", "promoSm", "dikembalikan", "kasus"],
+    claim: ["reviewKlaim", "outstanding", "siapTutup", "kasus"],
+    fakturist: ["antrean", "batchTinjau", "selisih", "kasus"],
     gudang: ["wave", "exception", "kanvas"],
-    incaso: ["pelunasanTidakPasti", "pelunasanGagal"],
+    incaso: ["pelunasanTidakPasti", "pelunasanGagal", "kasus"],
     // S7-3: profil dari grup utama; kosong (bukan gabungan) supaya tidak memuat tugas peran lain. Tile Kasir (K3) HANYA di profil kasir:
     // OM/Admin/Finance memegang kasir.view tetapi tidak mendapat tile ini (owner 17 Okt) — tanpa profil pun tidak masuk UNION_ORDER.
-    spv: [],
-    om: [],
+    spv: ["kasus"],
+    om: ["kasus"],
     kasir: ["kasirSelisih", "kasirBelumSetor", "kasirBelumTutup"],
 };
 
@@ -210,11 +219,11 @@ export const PROFILE_LINKS: Record<string, LinkTile[]> = {
 };
 export const linksFor = (profileId: string | undefined, permKeys: ReadonlySet<string>) =>
     (profileId ? PROFILE_LINKS[profileId] ?? [] : []).filter((l) => !l.href || canAccessPathWithKeys(l.href, permKeys));
-const UNION_ORDER: TileId[] = ["antrean", "batchTinjau", "selisih", "wave", "exception", "kanvas", "persetujuanOff", "promoSm", "promoAccounting", "reviewKlaim", "pembayaranOff", "outstanding", "siapTutup", "dikembalikan", "userTanpaGrup"];
+const UNION_ORDER: TileId[] = ["kasus", "antrean", "batchTinjau", "selisih", "wave", "exception", "kanvas", "persetujuanOff", "promoSm", "promoAccounting", "reviewKlaim", "pembayaranOff", "outstanding", "siapTutup", "dikembalikan", "userTanpaGrup"];
 
 /** Tile peran yang sumber DAN halaman tujuannya boleh dibuka; tanpa profil = gabungan tugas dari izin (maks 6). */
 export function tilesFor(profileId: string | undefined, permKeys: ReadonlySet<string>): TileId[] {
-    const allowed = (id: TileId) => permKeys.has(SOURCES[TILES[id].source].perm) && canAccessPathWithKeys(TILES[id].href, permKeys);
+    const allowed = (id: TileId) => bolehSumber(TILES[id].source, permKeys) && canAccessPathWithKeys(TILES[id].href, permKeys);
     if (profileId && PROFILE_TILES[profileId]) return PROFILE_TILES[profileId].filter(allowed);
     return UNION_ORDER.filter(allowed).slice(0, 6);
 }
@@ -295,7 +304,7 @@ export const CARDS: Record<string, CardSpec> = {
 
 export function cardFor(profileId: string | undefined, permKeys: ReadonlySet<string>): CardSpec | undefined {
     const card = profileId ? CARDS[profileId] : undefined;
-    return card && permKeys.has(SOURCES[card.source].perm) ? card : undefined;
+    return card && bolehSumber(card.source, permKeys) ? card : undefined;
 }
 
 /** Tanggal hari ini di WITA (YYYY-MM-DD), bukan UTC: 00.00–07.59 WITA masih "kemarin" di UTC. */

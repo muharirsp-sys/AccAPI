@@ -37,6 +37,14 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 | Sesi Accurate | `accurate_oauth_session` (kolom nullable) | tanpa token → token → sesi di DB X → dihapus | tersebar | `lib/accurate-session.ts`. |
 | Rekonsiliasi | `reconciliation_run.status` | processing, success, failed | satu | `lib/off-program-control/reconciliation-store.ts` + CHECK. Run macet `processing` tidak disapu. |
 
+### Kasus antarbagian
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Kasus antarbagian | `kasus.status` | terbuka → dikerjakan ↔ menunggu; semuanya → selesai (hanya oleh pemeriksaan ulang, juga bila semua dokumennya dikecualikan), selesai → terbuka bila masalahnya kembali atau pengecualiannya dibatalkan | satu | `lib/kasus/aturan.ts` (`periksaAksi`, `rencanaSapuan`, `masihBuka`, `perluDilihat`) + CHECK; ditulis di `lib/kasus/db.ts` di bawah baris terkunci. Tingkat eskalasi 0-4 diturunkan dari tenggat (`eskalasi`). Uji `lib/kasus/aturan.test.ts`, `lib/kasus/kasus-pg.test.ts`. |
+| Dokumen kasus | `kasus_dokumen.status` | bermasalah ↔ beres; bermasalah ↔ dikecualikan | satu | `rencanaSapuan`; dokumen yang belum bisa dipastikan (`terjangkau` false: sedang dikirim ulang, masih ditunggu, di luar jendela) tetap bermasalah. Pengecualian hanya `kasus.atur`, beralasan, dan bukan orang yang pernah menjadi penanggung jawab saat kasusnya dikerjakan (`kasus_event.pelaksana`). |
+| Bantuan kasus | `kasus_bantuan.status` | diminta → dijawab / tidak_perlu | satu | `lib/kasus/db.ts` `tindakKasus`; ditutup `tidak_perlu` saat kasusnya selesai. |
+
 ### Klaim dan Off-Program Control
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |

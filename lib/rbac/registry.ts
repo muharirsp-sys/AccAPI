@@ -100,6 +100,9 @@ export const PERMISSION_REGISTRY = {
     // Persetujuan promo (owner Q795A-C): sm = langkah Sales Manager; accounting = langkah terakhir, aturannya langsung masuk gerbang faktur, dan
     //   melanjutkan program yang dihentikan. Mengajukan = summary.edit. Aturan lengkap: lib/promo-persetujuan.ts.
     persetujuan_promo: ["sm", "accounting"],
+    // Kasus antarbagian (P1.5, owner Q37-Q53): satu kunci per divisi penanggung jawab; atur = kepala bagian/Manager (semua kasus, petugas dan pengganti,
+    //   pengecualian dokumen, menyalakan pemeriksaan). Aturan lengkap: lib/kasus/aturan.ts periksaAksi.
+    kasus: ["jks", "master", "order", "promo", "incaso", "finance", "atur"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

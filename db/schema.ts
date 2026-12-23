@@ -15,6 +15,7 @@ import type { StatusBayarInsentif } from "../lib/insentif-payment-date";
 import type { MasterStatus } from "../lib/master-barang/status";
 import type { HasilLangkah, LangkahSusulan } from "../lib/form-kontrol/susulan";
 import type { StatusDokumen } from "../lib/pemulihan/aturan";
+import type { Divisi, Jenis, Pihak, Prioritas, Serah, StatusDokumen as DokumenKasus, StatusKasus, Tingkat } from "../lib/kasus/aturan";
 import type { AnggotaOutlet, JejakPengajuan, StatusPengajuan } from "../lib/promo-persetujuan";
 import type { BridgeRow } from "../lib/summary-bridge";
 import type { Simulation } from "../lib/summary-simulation";
@@ -453,6 +454,102 @@ export const promoPengajuan = pgTable("promo_pengajuan", {
     index("idx_promo_pengajuan_draft").on(t.draftId, t.id.desc()),
     index("idx_promo_pengajuan_status").on(t.status, t.principal),
 ]);
+
+/** Kasus antarbagian (P1.5, owner Q37-Q53; 0060). Satu baris per sebab. Aturan: lib/kasus/aturan.ts; penulis tunggal lib/kasus/db.ts. */
+export const kasus = pgTable("kasus", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    nomor: text("nomor").notNull(),
+    jenis: text("jenis").$type<Jenis>().notNull(),
+    kunci: text("kunci").notNull(),
+    judul: text("judul").notNull(),
+    divisi: text("divisi").$type<Divisi>().notNull(),
+    principal: text("principal").notNull().default(""),
+    prioritas: text("prioritas").$type<Prioritas>().notNull(),
+    prioritasManual: boolean("prioritas_manual").notNull().default(false),
+    status: text("status").$type<StatusKasus>().notNull().default("terbuka"),
+    picId: text("pic_id"),
+    picNama: text("pic_nama"),
+    /** Dipilih kepala bagian lewat Tugaskan: penempatan otomatis tidak memindahkannya. */
+    picDipilih: boolean("pic_dipilih").notNull().default(false),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull(),
+    dibukaPada: timestamp("dibuka_pada", { withTimezone: true }).notNull(),
+    dibukaKe: integer("dibuka_ke").notNull().default(1),
+    tenggatRespons: timestamp("tenggat_respons", { withTimezone: true }).notNull(),
+    tenggatSelesai: timestamp("tenggat_selesai", { withTimezone: true }).notNull(),
+    diresponsPada: timestamp("direspons_pada", { withTimezone: true }),
+    tungguPihak: text("tunggu_pihak").$type<Pihak>(),
+    tungguSiapa: text("tunggu_siapa"),
+    tungguSejak: timestamp("tunggu_sejak", { withTimezone: true }),
+    tindakLanjut: timestamp("tindak_lanjut", { withTimezone: true }),
+    tungguInternal: integer("tunggu_internal").notNull().default(0),
+    tungguEksternal: integer("tunggu_eksternal").notNull().default(0),
+    serah: jsonb("serah").$type<Serah>(),
+    eskalasi: smallint("eskalasi").$type<Tingkat>().notNull().default(0),
+    selesaiPada: timestamp("selesai_pada", { withTimezone: true }),
+}, (t) => [
+    unique("uq_kasus_nomor").on(t.nomor),
+    unique("uq_kasus_sebab").on(t.jenis, t.kunci),
+]);
+export const kasusDokumen = pgTable("kasus_dokumen", {
+    kasusId: bigint("kasus_id", { mode: "number" }).notNull().references(() => kasus.id),
+    ref: text("ref").notNull(),
+    label: text("label").notNull(),
+    rincian: text("rincian").notNull().default(""),
+    tautan: text("tautan"),
+    status: text("status").$type<DokumenKasus>().notNull().default("bermasalah"),
+    munculPada: timestamp("muncul_pada", { withTimezone: true }).notNull(),
+    kali: integer("kali").notNull().default(1),
+    beresPada: timestamp("beres_pada", { withTimezone: true }),
+    pengecualian: jsonb("pengecualian").$type<{ oleh: string; nama: string; alasan: string; pada: string }>(),
+}, (t) => [primaryKey({ name: "kasus_dokumen_pk", columns: [t.kasusId, t.ref] })]);
+export const kasusEvent = pgTable("kasus_event", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    kasusId: bigint("kasus_id", { mode: "number" }).notNull().references(() => kasus.id),
+    jenis: text("jenis").notNull(),
+    isi: text("isi").notNull().default(""),
+    oleh: text("oleh").notNull(),
+    nama: text("nama").notNull(),
+    /** Yang sedang mengerjakan kasusnya sesudah kejadian ini; ia tidak memutus pengecualian dokumennya. */
+    pelaksana: text("pelaksana"),
+    pada: timestamp("pada", { withTimezone: true }).notNull(),
+}, (t) => [index("idx_kasus_event").on(t.kasusId, t.id)]);
+export const kasusBantuan = pgTable("kasus_bantuan", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    kasusId: bigint("kasus_id", { mode: "number" }).notNull().references(() => kasus.id),
+    divisi: text("divisi").$type<Divisi>().notNull(),
+    permintaan: text("permintaan").notNull(),
+    pemintaId: text("peminta_id").notNull(),
+    pemintaNama: text("peminta_nama").notNull(),
+    dimintaPada: timestamp("diminta_pada", { withTimezone: true }).notNull(),
+    status: text("status").$type<"diminta" | "dijawab" | "tidak_perlu">().notNull().default("diminta"),
+    jawaban: text("jawaban"),
+    penjawabId: text("penjawab_id"),
+    penjawabNama: text("penjawab_nama"),
+    ditutupPada: timestamp("ditutup_pada", { withTimezone: true }),
+}, (t) => [index("idx_kasus_bantuan").on(t.kasusId, t.id)]);
+export const kasusPetugas = pgTable("kasus_petugas", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    divisi: text("divisi").$type<Divisi>().notNull(),
+    principal: text("principal").notNull().default(""),
+    userId: text("user_id").notNull(),
+    nama: text("nama").notNull(),
+    penggantiId: text("pengganti_id"),
+    penggantiNama: text("pengganti_nama"),
+    penggantiDari: date("pengganti_dari"),
+    penggantiSampai: date("pengganti_sampai"),
+    diubahOleh: text("diubah_oleh").notNull(),
+    diubahNama: text("diubah_nama").notNull(),
+    diubahPada: timestamp("diubah_pada", { withTimezone: true }).notNull(),
+}, (t) => [unique("uq_kasus_petugas").on(t.divisi, t.principal)]);
+export const kasusSapuan = pgTable("kasus_sapuan", {
+    jenis: text("jenis").$type<Jenis>().primaryKey(),
+    cobaPada: timestamp("coba_pada", { withTimezone: true }),
+    okPada: timestamp("ok_pada", { withTimezone: true }),
+    galat: text("galat"),
+    /** Mati sampai kepala bagian melihat pratinjaunya dan menyalakannya (Q841); menjeda wajib beralasan (Q842). */
+    aktif: boolean("aktif").notNull().default(false),
+    ubah: jsonb("ubah").$type<{ nama: string; alasan: string; pada: string }>(),
+});
 
 export const promoLetterOcr = pgTable("promo_letter_ocr", {
     sourceHash: text("source_hash").notNull(),
