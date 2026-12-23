@@ -28,6 +28,8 @@ export const SOURCES = {
     // Persetujuan promo (owner Q795): sumber sama untuk dua langkah; `giliranSaya` dihitung server per pemakai.
     promoSm: { perm: "persetujuan_promo.sm", url: () => "/api/promo-rule/pengajuan", label: "Persetujuan promo", valid: (d: unknown) => Array.isArray(obj(d).rows) },
     promoAccounting: { perm: "persetujuan_promo.accounting", url: () => "/api/promo-rule/pengajuan", label: "Persetujuan promo", valid: (d: unknown) => Array.isArray(obj(d).rows) },
+    // Tugas dari temuan Kinerja Sales (P1.4): yang jatuh tempo milik akun ini atau laporan yang menunggu tinjauannya.
+    tindakanSales: { perm: "form_kontrol.view", url: () => "/api/form-kontrol/tindakan?hitung=1", label: "Tugas dan pendampingan", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
     // Kasus antarbagian (P1.5): `perm` = kepala bagian, `anyOf` = petugas divisi mana pun; angkanya dihitung server per akun.
     kasus: { perm: IZIN_ATUR, anyOf: IZIN_KASUS, url: () => "/api/kasus?jumlah=1", label: "Kasus antarbagian", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
     claimOutstanding: { perm: "claim_workflow.view", url: () => "/api/claim-workflow/outstanding", label: "Klaim outstanding" },
@@ -138,6 +140,7 @@ export const TILES = {
     promoSm: { title: "Persetujuan promo", subtitle: "Menunggu Sales Manager", href: "/persetujuan-promo", source: "promoSm", icon: "clipboard", pick: promoMenunggu },
     promoAccounting: { title: "Persetujuan promo", subtitle: "Menunggu Accounting", href: "/persetujuan-promo", source: "promoAccounting", icon: "clipboard", pick: promoMenunggu },
     kasus: { title: "Kasus antarbagian", subtitle: "Milik Anda atau antrean divisi", href: "/kasus", source: "kasus", icon: "alert", pick: (data) => count(num(obj(data).jumlah), "kasus", "Menunggu tindakan Anda", "warn") },
+    tindakanSales: { title: "Tugas dan pendampingan", subtitle: "Jatuh tempo atau menunggu tinjauan Anda", href: "/form-kontrol?tab=tindak-lanjut", source: "tindakanSales", icon: "clipboard", pick: (data) => count(num(obj(data).jumlah), "tindakan", "Dari Kinerja Sales", "warn") },
     dikembalikan: { title: "Dikembalikan ke SPV", subtitle: "Menunggu perbaikan supervisor", href: "/off-program-control?tab=sales", source: "opc", icon: "undo", pick: (data) =>
         count(opcBatches(data).filter((b) => b.status === "Returned by SM").length, "pengajuan", "Belum dikirim ulang", "info", opcCapped(data)) },
     reviewKlaim: { title: "Review klaim OFF", subtitle: "Disetujui SM, belum direview Claim", href: "/off-program-control?tab=claim", source: "opc", icon: "file", pick: (data) =>
@@ -197,14 +200,14 @@ export const PROFILE_TILES: Record<string, TileId[]> = {
     admin: ["kasus", "userTanpaGrup"],
     finance: ["pembayaranOff", "promoAccounting", "kasus"],
     salesman: [],
-    sm: ["persetujuanOff", "promoSm", "dikembalikan", "kasus"],
+    sm: ["persetujuanOff", "promoSm", "dikembalikan", "tindakanSales", "kasus"],
     claim: ["reviewKlaim", "outstanding", "siapTutup", "kasus"],
     fakturist: ["antrean", "batchTinjau", "selisih", "kasus"],
     gudang: ["wave", "exception", "kanvas"],
     incaso: ["pelunasanTidakPasti", "pelunasanGagal", "kasus"],
     // S7-3: profil dari grup utama; kosong (bukan gabungan) supaya tidak memuat tugas peran lain. Tile Kasir (K3) HANYA di profil kasir:
     // OM/Admin/Finance memegang kasir.view tetapi tidak mendapat tile ini (owner 17 Okt) — tanpa profil pun tidak masuk UNION_ORDER.
-    spv: ["kasus"],
+    spv: ["tindakanSales", "kasus"],
     om: ["kasus"],
     kasir: ["kasirSelisih", "kasirBelumSetor", "kasirBelumTutup"],
 };

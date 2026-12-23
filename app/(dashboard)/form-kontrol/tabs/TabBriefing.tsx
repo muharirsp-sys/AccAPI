@@ -6,6 +6,7 @@
  * Dependensi: ../shared (Scope, BRIEFING_AGENDA, hariIniWita, ambilFk, tulisFk, useIzinFk), lib/tampil (waktuWita), components/fiori/{core,interactive},
  *   lib/rekapan-nota/ui (tanggalPendek).
  * Main Functions: TabBriefing (default).
+ *   ../Analisis (BahanBriefing, P1.4: Sales tertinggal dan tugas jatuh tempo; hanya dibaca).
  * Side Effects: GET /api/form-kontrol/briefing?spvName&date; POST /api/form-kontrol/briefing (payload sama dengan hari ini).
  */
 "use client";
@@ -16,6 +17,7 @@ import { Button, MessageStrip, Section, Skeleton } from "@/components/fiori/core
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { KOSONG as TANDA_KOSONG, waktuWita } from "@/lib/tampil";
+import { BahanBriefing } from "../Analisis";
 import { BRIEFING_AGENDA, TulisTidakPasti, ambilFk, hariIniWita, tulisFk, useIzinFk, type Scope } from "../shared";
 
 type Sesi = "pagi" | "sore";
@@ -73,6 +75,7 @@ export default function TabBriefing({ scope }: { scope: Scope }) {
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatPeriksa}>Muat ulang</button>
                 </MessageStrip>
             )}
+            <BahanBriefing />
             <Section
                 title="Briefing Wajib SPV"
                 subtitle={tanggalPendek(date)}

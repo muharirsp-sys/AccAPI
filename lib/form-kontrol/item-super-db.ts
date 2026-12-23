@@ -19,6 +19,8 @@ import { segarkanPeluang } from "./peluang-db";
 import { BULAN_ITEM_SUPER, buangLama, hitungHari, jendelaBulan, kelengkapan, tanggalBasi } from "./omzet-barang";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { catatRencana } from "@/lib/kpi/rencana-db";
+import { catatFrekuensiDiterapkan } from "@/lib/analisis-sales-db";
+import { sebabGalat } from "@/lib/sebab-galat";
 
 /** Hasil hitung menggantikan SELURUH daftar. Hasil kosong ditolak: sumber yang gagal dibaca tidak boleh menghapus daftar yang dipakai Sales. */
 async function gantiItemSuper(saran: readonly SaranItemSuper[], periode: string, oleh: string) {
@@ -122,7 +124,10 @@ export function mulaiJadwalItemSuper() {
             .catch((e) => console.error("[item-super] jadwal gagal", e))
             // Rute dan target kemarin dicatat walau hitungan omzet gagal (P0.6): tanpa catatan ini mutasi JKS mengubah rencana tanggal yang lewat.
             .then(() => catatRencana(hari))
-            .catch((e) => console.error("[rencana-kunjungan] gagal dicatat", e));
+            .catch((e) => console.error("[rencana-kunjungan] gagal dicatat", e))
+            // Hari JKS mulai memakai frekuensi yang disetujui = awal putaran yang ditinjau (P1.4).
+            .then(() => catatFrekuensiDiterapkan(hari))
+            .catch((e) => console.error("[frekuensi] gagal dicatat", sebabGalat(e)));
     }, 10 * 60_000);
     g.__jadwalItemSuper.unref?.();
 }

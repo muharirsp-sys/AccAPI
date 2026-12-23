@@ -1,8 +1,9 @@
 /*
  * Tujuan: Tab Kinerja Sales (owner 22 Des 2026; Q1163–Q1169): Value, AO, EC terhadap laju hari kerja, hipotesis delapan kombinasi beserta buktinya, corong
- *   kunjungan, perubahan penugasan, usulan frekuensi untuk diputus SPV, dan kalender kerja. Alat bantu pembinaan, bukan penilaian dan bukan hitungan insentif.
- * Caller: ../FormKontrol.tsx. Dependensi: /api/form-kontrol/{kinerja,kalender}, lib/kpi-sales, components/fiori, ../lapangan.
- * Main Functions: TabKinerja. Side Effects: GET + POST putusan frekuensi dan ubahan kalender.
+ *   kunjungan, perubahan penugasan, perkiraan akhir bulan, penyebab omzet berubah, tindakan dari temuan (P1.4), usulan frekuensi untuk diputus SPV, dan kalender kerja.
+ *   Alat bantu pembinaan, bukan penilaian dan bukan hitungan insentif.
+ * Caller: ../FormKontrol.tsx. Dependensi: /api/form-kontrol/{kinerja,kalender}, lib/{kpi-sales,analisis-sales}, components/fiori, ../{lapangan,Analisis,Tindakan}.
+ * Main Functions: TabKinerja. Side Effects: GET + POST putusan frekuensi, tindakan, dan ubahan kalender.
  */
 "use client";
 
@@ -10,7 +11,7 @@ import { useCallback, useMemo, useState } from "react";
 import { Button, EmptyState, ErrorState, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, Skeleton, StatusBadge, type Tone } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import Link from "next/link";
-import { DEFINISI_KPI, LABEL_STATUS, kunjunganJualan, rasioKunjungan, type Kpi, type Kunjungan, type Status } from "@/lib/kpi-sales";
+import { DEFINISI_KPI, LABEL_STATUS, kunjunganJualan, rasioKunjungan, type Kpi, type Kunjungan, type Status, type Temuan } from "@/lib/kpi-sales";
 import type { BarisFrekuensi, BarisKinerja, Kinerja, Rincian } from "@/lib/kpi-sales-db";
 import type { UbahanKalender } from "@/lib/kalender-kerja";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
@@ -18,6 +19,9 @@ import { rupiah } from "@/lib/promo-ui";
 import { useIzinFk } from "../shared";
 import { ambilJson, kirimFk, sebabGagal } from "../lapangan";
 import { SuperAi } from "../SuperAi";
+import { barisPerkiraan, UraianOmzet } from "../Analisis";
+import { BuatTindakan, DaftarTindakan } from "../Tindakan";
+import { proyeksi } from "@/lib/analisis-sales";
 
 const NADA: Record<Status, Tone> = { sesuai: "pos", perhatian: "warn", tertinggal: "neg", belum: "neu" };
 const NAMA: Record<Kpi, string> = { value: "Value", ao: "AO", ec: "EC" };
@@ -50,25 +54,31 @@ function RincianKinerja({ b }: { b: BarisKinerja }) {
     }, [b.salesCode]));
     const [putus, setPutus] = useState<{ f: BarisFrekuensi; putusan: "disetujui" | "ditolak"; catatan: string } | null>(null);
     const [semua, setSemua] = useState(false);
+    const [tugas, setTugas] = useState<{ temuan: Temuan | null } | null>(null), [muat, setMuat] = useState(0);
     const tanpaIzin = useIzinFk("submit");
     if (!load.data) return load.status === "galat" ? <ErrorState title="Rincian gagal dimuat" message={load.error} onRetry={ulang} /> : <Skeleton rows={4} label={`Memuat rincian ${b.salesName}`} />;
     const d = load.data, u = b.perubahan, kurang = putus?.putusan === "ditolak" && putus.catatan.trim().length < 5 ? "Tulis alasan penolakan (minimal 5 huruf)" : undefined;
     return (
         <div className="grid gap-4" style={{ padding: "8px 0" }}>
             <div className="grid gap-1">{b.diagnosis ? <p style={{ margin: 0 }}><b>Dugaan awal:</b> {b.diagnosis.hipotesis}</p> : <p className="fi-small fi-muted" style={{ margin: 0 }}>Target Value, AO, atau EC belum lengkap, jadi kombinasinya belum dapat dinilai. Bukti di bawah tetap bisa dipakai.</p>}
-                <KeyValues items={KPI.map((k): [string, string] => [`${NAMA[k]} terhadap target`, b.target[k] === null ? `${nilai(k, b.nyata[k])}, target belum diisi` : `${nilai(k, b.nyata[k])} dari ${nilai(k, b.target[k]!)}${b.targetJks ? " (target JKS)" : ""}`])} />
+                <KeyValues items={[...KPI.map((k): [string, string] => [`${NAMA[k]} terhadap target`, b.target[k] === null ? `${nilai(k, b.nyata[k])}, target belum diisi` : `${nilai(k, b.nyata[k])} dari ${nilai(k, b.target[k]!)}${b.targetJks ? " (target JKS)" : ""}`]), ...barisPerkiraan(proyeksi(b.nyata.value, b.target.value, b.hari, "sales"))]} />
                 {u && <MessageStrip tone="info" title={`Penugasan berubah, terakhir ${tanggalPendek(u.sejak)}.`}>{u.toko[0] !== u.toko[1] && `Toko di rute dari ${u.toko[0]} menjadi ${u.toko[1]}. `}{Math.abs(u.target[0] - u.target[1]) >= 1 && `Target JKS dari ${rupiah(u.target[0])} menjadi ${rupiah(u.target[1])}. `}Target sebulan memakai angka terakhir, tidak dibagi per tanggal.</MessageStrip>}</div>
             <div><h3 className="fi-title-3" style={{ margin: "0 0 4px" }}>Kunjungan</h3>
                 {b.kunjungan ? <CorongKunjungan k={b.kunjungan} /> : <p className="fi-small fi-muted" style={{ margin: 0 }}>Belum ada check-in bulan ini, jadi rasio kunjungan belum dihitung.</p>}</div>
+            <div><h3 className="fi-title-3" style={{ margin: "0 0 4px" }}>Kenapa omzet berubah</h3><UraianOmzet cari={new URLSearchParams({ salesCode: b.salesCode }).toString()} nama={b.salesName} /></div>
             <div><h3 className="fi-title-3" style={{ margin: "0 0 4px" }}>Yang perlu diperiksa</h3>
                 {d.temuan.length === 0 ? <p className="fi-small fi-muted" style={{ margin: 0 }}>Tidak ada tanda yang perlu diperiksa dari data bulan ini.</p>
-                    : <ul aria-label={`Bukti ${b.salesName}`} className="grid gap-2" style={{ margin: 0, paddingLeft: 18 }}>{d.temuan.map((t) => <li key={t.kode}><b>{t.judul}.</b> {t.isi} {t.tindakan}</li>)}</ul>}</div>
+                    : <ul aria-label={`Bukti ${b.salesName}`} className="grid gap-2" style={{ margin: 0, paddingLeft: 18 }}>{d.temuan.map((t) => <li key={t.kode}><b>{t.judul}.</b> {t.isi} {t.tindakan} {t.kode !== "data" && <Button variant="tertiary" disabled={Boolean(tanpaIzin)} disabledReason={tanpaIzin} aria-label={`Buat tindakan dari ${t.judul}`} onClick={() => setTugas({ temuan: t })}>Buat tindakan</Button>}</li>)}</ul>}</div>
             {d.temuan.length > 0 && <SuperAi label="Bantu urutkan dengan SuPer AI" minta={{ jenis: "diagnosis", salesCode: b.salesCode }} />}
+            <div><h3 className="fi-title-3" style={{ margin: "0 0 4px" }}>Tugas dan pendampingan</h3>
+                <DaftarTindakan salesCode={b.salesCode} tanpaIzin={tanpaIzin} muat={muat} kosong="Buat dari temuan di atas, atau tulis sendiri." />
+                <Button disabled={Boolean(tanpaIzin)} disabledReason={tanpaIzin} onClick={() => setTugas({ temuan: null })}>Tulis tugas lain</Button></div>
+            {tugas && <BuatTindakan salesCode={b.salesCode} salesName={b.salesName} temuan={tugas.temuan} onTutup={() => setTugas(null)} onSimpan={() => { setTugas(null); setMuat((n) => n + 1); }} />}
             {d.tokoPerhatian.length > 0 && <div><h3 className="fi-title-3" style={{ margin: "0 0 4px" }}>Toko untuk dikunjungi lebih dulu</h3>
                 <ul style={{ margin: 0, paddingLeft: 18 }}>{d.tokoPerhatian.map((t) => <li key={t.custCode}>{t.custName}: {t.sebab}</li>)}</ul></div>}
             <div><h3 className="fi-title-3" style={{ margin: "0 0 4px" }}>Usulan frekuensi kunjungan</h3>
                 {d.frekuensi.length === 0 ? <p className="fi-small fi-muted" style={{ margin: 0 }}>Belum ada usulan. Perlu sedikitnya empat pembelian dalam 6 bulan per toko.</p> : <>
-                    <p className="fi-small fi-muted" style={{ margin: 0 }}>Persetujuan mencatat keputusan Anda. Admin mengubah jadwalnya di Kontrol JKS, lalu dampaknya diperiksa sesudah satu putaran.</p>
+                    <p className="fi-small fi-muted" style={{ margin: 0 }}>Persetujuan mencatat keputusan Anda. Admin mengubah jadwalnya di Kontrol JKS, lalu dampaknya ditinjau sesudah satu putaran di tab Analisis Tim.</p>
                     <ul aria-label={`Usulan frekuensi ${b.salesName}`} style={{ listStyle: "none", margin: 0, padding: 0 }}>{d.frekuensi.slice(0, semua ? undefined : 8).map((f) => (
                         <li key={`${f.custCode}|${f.principle}`} className="flex flex-wrap items-center justify-between gap-2" style={{ borderTop: "1px solid var(--line)", padding: "10px 0" }}>
                             <div className="min-w-0" style={{ flex: "1 1 16rem" }}><b style={{ overflowWrap: "anywhere" }}>{f.custName}</b><span className="fi-small" style={{ display: "block" }}>{f.kalimat} {f.jenis !== "evaluasi" && `Usul ${f.sekarang}x menjadi ${f.usulan}x sebulan.`}</span></div>

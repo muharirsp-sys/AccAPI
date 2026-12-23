@@ -14,6 +14,8 @@ import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { ambilJson, kirimFk, sebabGagal } from "../lapangan";
 import { STATUS_RETUR, type BarisRetur } from "../retur-ui";
 import { SusulanSpv } from "../Susulan";
+import { DaftarTindakan } from "../Tindakan";
+import { useIzinFk } from "../shared";
 import { PenggantiSementara } from "./PenggantiSementara";
 
 type Toko = { salesCode: string; salesName: string; custCode: string; custName: string; principle: string; kondisi: string; kali: number; terakhir: string; catatan: string | null };
@@ -22,7 +24,16 @@ type Data = { retur: BarisRetur[]; toko: Toko[]; outlet: Outlet[]; alasan?: Alas
 
 /** Kunjungan susulan (berisi uang) dimuat sendiri: tetap tampil walau daftar tindak lanjut gagal dibaca. */
 export default function TabTindakLanjut() {
-    return <><SusulanSpv /><DaftarTindakLanjut /></>;
+    return <><SusulanSpv /><TindakanTim /><DaftarTindakLanjut /></>;
+}
+
+/** P1.4: tugas dan pendampingan dari temuan Kinerja Sales. Dibuat di rincian Sales, ditinjau di sini. */
+function TindakanTim() {
+    return (
+        <Section id="tindakan-tim" title="Tugas dan pendampingan" subtitle="Dibuat dari rincian Sales di tab Kinerja Sales. Yang berjalan lebih dulu, lalu yang ditutup 60 hari terakhir.">
+            <div className="fi-sect-in"><DaftarTindakan tanpaIzin={useIzinFk("submit")} kosong="Buka rincian Sales di tab Kinerja Sales untuk membuatnya." /></div>
+        </Section>
+    );
 }
 
 function DaftarTindakLanjut() {

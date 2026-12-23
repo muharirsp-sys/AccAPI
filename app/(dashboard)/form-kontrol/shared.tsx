@@ -131,7 +131,7 @@ export interface FreqRow {
     overVisit: boolean;
 }
 
-export type TabKey = "jks" | "koordinat" | "lokasi" | "item-super" | "ao" | "no-order" | "laporan" | "tindak-lanjut" | "kinerja" | "peluang" | "briefing" | "sm-control" | "frekuensi" | "hierarki" | "noo";
+export type TabKey = "jks" | "koordinat" | "lokasi" | "item-super" | "ao" | "no-order" | "laporan" | "tindak-lanjut" | "kinerja" | "analisis" | "peluang" | "briefing" | "sm-control" | "frekuensi" | "hierarki" | "noo";
 
 // ── Constants ──────────────────────────────────────────────────────────────
 
@@ -152,6 +152,8 @@ export const TABS: { key: TabKey; label: string; roles: string[] }[] = [
     { key: "tindak-lanjut", label: "Tindak Lanjut", roles: ["spv", "sm", "admin", "manager", "admin_sales"] },
     // Owner 22 Des 2026: Value/AO/EC terhadap laju kalender kerja, bukti, usulan frekuensi.
     { key: "kinerja", label: "Kinerja Sales", roles: ["spv", "sm", "admin", "manager", "admin_sales"] },
+    // P1.4: ringkasan per SPV/principal, penyebab omzet berubah, simulasi, hasil promo, tinjauan frekuensi.
+    { key: "analisis", label: "Analisis Tim", roles: ["spv", "sm", "admin", "manager", "admin_sales"] },
     // Owner 22 Des 2026: toko aktif yang belum membeli principal ini; Sales mencatat hasil, BD memutus yang tanpa pemilik.
     { key: "peluang", label: "Peluang", roles: ["salesman", "spv", "sm", "admin", "manager", "admin_sales"] },
     { key: "briefing", label: "Briefing SPV", roles: ["spv", "sm", "admin", "manager"] },
