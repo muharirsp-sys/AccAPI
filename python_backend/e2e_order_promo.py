@@ -2,7 +2,7 @@
 Caller: lib/order-cabang-pg.test.ts (uji PG "e2e promo") menjalankannya sebagai proses anak: `python e2e_order_promo.py <port>`.
 Dependensi: fastapi, uvicorn, routers.orders, routers.websales, summary_store, outlet_class. Env dari pemanggil: SUMMARY_STORE_PATH,
 WEBSALES_STORE_PATH (SQLite sementara), NEXT_INTERNAL_URL (server Next uji yang menjalankan route ASLI /api/orders/harga +
-/api/outlet-channel di atas Postgres uji), CRON_SECRET.
+/api/outlet-channel + /api/promo-rule/disetujui di atas Postgres uji), CRON_SECRET.
 Main Functions: main. Side Effects: HTTP lokal 127.0.0.1 saja; SQLite sementara. BUKAN produksi; tidak masuk run_checks (awalan e2e_).
 
 Yang ASLI: hitung_promo/hitung_order/cocokkan/store_order/pull_once, order_cabang (HTTP sungguhan ke Next uji), outlet_channel, outlet_class.
@@ -18,6 +18,7 @@ from fastapi import FastAPI, Request  # noqa: E402
 import uvicorn  # noqa: E402
 
 import outlet_class  # noqa: E402
+import promo_disetujui  # noqa: E402
 from routers import orders, websales  # noqa: E402
 from summary_store import connect, create_draft  # noqa: E402
 
@@ -40,6 +41,8 @@ for modul in (orders, websales):
     modul.user_has_permission = lambda user, area, action: (area, action) in IZIN.get(user, set())
     modul.validate_csrf_request = lambda request, token: True
 
+promo_disetujui.TTL_DETIK = 0  # persetujuan di Postgres uji berubah di tengah uji
+websales.hari_ini_wita = lambda: "2026-10-12"  # tanggal order di uji ini tetap
 app = FastAPI()
 app.include_router(orders.router)
 app.include_router(websales.router)

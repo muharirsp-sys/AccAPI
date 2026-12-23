@@ -30,6 +30,8 @@ import { createHash } from "node:crypto";
 import { db } from "@/lib/db";
 import { promoLetterApproval } from "@/db/schema";
 import { resolveRequestPermissionsH } from "@/lib/rbac/resolve";
+import { IZIN_LIHAT_PROMO } from "@/lib/promo-persetujuan";
+import { buktiTerkunci } from "@/lib/promo-persetujuan-db";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -39,10 +41,10 @@ const MAX_BYTES = 15 * 1024 * 1024;
 
 const text = (value: unknown) => String(value ?? "").trim();
 
-async function gateOf(perlu: "summary.view" | "summary.edit") {
+async function gateOf(perlu: readonly string[]) {
     const gate = await resolveRequestPermissionsH();
     if (gate.response) return { response: gate.response };
-    if (!gate.perms?.has(perlu)) {
+    if (!perlu.some((k) => gate.perms?.has(k))) {
         return { response: NextResponse.json({ ok: false, error: "Akses persetujuan surat tidak diizinkan" }, { status: 403 }) };
     }
     return { email: String(gate.session?.user?.email ?? "") };
@@ -50,7 +52,7 @@ async function gateOf(perlu: "summary.view" | "summary.edit") {
 
 /** Keadaan persetujuan satu publikasi, atau berkas buktinya bila diminta `?file=1`. */
 export async function GET(request: NextRequest) {
-    const gate = await gateOf("summary.view");
+    const gate = await gateOf(IZIN_LIHAT_PROMO);
     if (gate.response) return gate.response;
     const draftId = text(request.nextUrl.searchParams.get("draftId"));
     if (!draftId) return NextResponse.json({ ok: false, error: "draftId wajib diisi" }, { status: 400 });
@@ -87,13 +89,15 @@ export async function GET(request: NextRequest) {
  * setengah selesai tanpa ada yang tahu.
  */
 export async function POST(request: NextRequest) {
-    const gate = await gateOf("summary.edit");
+    const gate = await gateOf(["summary.edit"]);
     if (gate.response) return gate.response;
 
     const form = await request.formData().catch(() => null);
     if (!form) return NextResponse.json({ ok: false, error: "Kirim sebagai form-data" }, { status: 400 });
     const draftId = text(form.get("draftId"));
     if (!draftId) return NextResponse.json({ ok: false, error: "draftId wajib diisi" }, { status: 400 });
+
+    if (await buktiTerkunci(draftId)) return NextResponse.json({ ok: false, error: "Pengajuan promo ini sedang diperiksa atau sudah diputuskan. Bukti dan pernyataannya baru bisa diubah sesudah dikembalikan." }, { status: 409 });
 
     const berkas = form.get("file");
     const punyaBerkas = berkas instanceof File && berkas.size > 0;
@@ -146,10 +150,11 @@ export async function POST(request: NextRequest) {
 
 /** Mencabut persetujuan. Gerbangnya kembali tertutup pada pemuatan berikutnya. */
 export async function DELETE(request: NextRequest) {
-    const gate = await gateOf("summary.edit");
+    const gate = await gateOf(["summary.edit"]);
     if (gate.response) return gate.response;
     const draftId = text(request.nextUrl.searchParams.get("draftId"));
     if (!draftId) return NextResponse.json({ ok: false, error: "draftId wajib diisi" }, { status: 400 });
+    if (await buktiTerkunci(draftId)) return NextResponse.json({ ok: false, error: "Pengajuan promo ini sedang diperiksa atau sudah diputuskan. Bukti dan pernyataannya baru bisa diubah sesudah dikembalikan." }, { status: 409 });
     const gone = await db.delete(promoLetterApproval)
         .where(eq(promoLetterApproval.draftId, draftId)).returning({ id: promoLetterApproval.draftId });
     return NextResponse.json({ ok: true, dicabut: gone.length });

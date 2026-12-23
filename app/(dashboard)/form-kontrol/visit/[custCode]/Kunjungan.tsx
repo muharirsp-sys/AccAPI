@@ -2,6 +2,8 @@
  * Tujuan: Wizard Kunjungan toko (Fiori S5, it05): Check-in → Status → Merchandising → Check-out, Kembali di setiap langkah, status
  *   tersimpan tampil lagi, galat di langkahnya (langkah tidak maju), foto tetap di layar bila tanpa sinyal. Toko tutup (R15, owner 8 Okt,
  *   kontrak #132): Tidak order + alasan R15 → merchandising DILEWATI → foto bukti toko tutup (= foto check-out, wajib) → selesai tanpa order.
+ * Owner 22 Des 2026 (Q1115): langkah Stok (./StokSaran) sebelum Status, boleh dilewati beralasan; kondisi toko, saran alasan tidak order, cek outlet NKA
+ *   (./CekOutlet), dan permintaan retur di Check-out (./ReturKunjungan). NOO tanpa langkah Stok.
  * Caller: ./page.tsx (rute /form-kontrol/visit/[custCode]?salesCode&principle&date).
  * Owner 13 Nov 2026: Status — sales tipe principal mencatat nomor order di sistem principal, tipe AccAPI diarahkan ke Order Sales; Merchandising
  *   — blok Item super (saran wajib: ditawarkan → dipesan → alasan), dikirim bersama merchandising (server memeriksa ulang).
@@ -18,17 +20,16 @@
  *   order" (salesman sistem principal). Langkah Order selesai = ao.orderDicatatPada (server); TIDAK ORDER melewati Order dan menjawab item super
  *   di Merchandising seperti semula. Nomor order principal pindah ke halaman order. Kepala menampilkan limit kredit toko.
  * Owner 16 Nov 2026: (1) Merchandising DINONAKTIFKAN dulu (MERCHANDISING_AKTIF, constants.ts): Check-in → Status → [Order] → Check-out; blok
- *   item super kunjungan TIDAK ORDER ikut tidak ditanya. (2) Nota belum lunas toko (./Nota, langsung dari Accurate) tampil di semua langkah;
+ *   item super kunjungan TIDAK ORDER ikut tidak ditanya. (2) Nota belum lunas toko (./Nota, data yang dicocokkan dengan Accurate) tampil di semua langkah;
  *   toko bernota = langkah Status menanyakan hasil tagih (tertagih + nominal / tidak tertagih + alasan; toko tutup otomatis) — terkirim bersama
  *   status, terlihat Incaso di Tagihan Kunjungan. (3) Check-in = selfie kamera depan; server mencocokkan wajah dengan acuan salesman, hasilnya
  *   tampil di sini tetapi tidak pernah menahan kunjungan (beda = ditinjau SPV).
  * Owner 12 Des 2026 (mode luring, ../../luring): check-in, status + tagih, check-out yang gagal karena sinyal (atau kunjungan yang masih punya
  *   antrean / foto di ponsel) DIANTREKAN di ponsel dan langkah tetap maju; antrean terkirim otomatis berurutan saat ada sinyal (hari yang sama).
  *   Layar dibuka ulang = keadaan server (bisa dari cache service worker) + antrean (terapkanAntrean). Order tetap butuh sinyal. Kiriman yang
- *   ditolak server tampil di sini dengan Buang antrean kunjungan ini.
+ *   ditolak server tampil di sini: kirim ke SPV (kunjungan susulan, owner 23 Des 2026), atau buang dan ulangi bila masih hari ini dan tanpa uang.
  */
 "use client";
-import { metodeNota } from "@/lib/form-kontrol/nota";
 import { INPUT_WEB_JKS, REF_KUNJUNGAN } from "@/lib/form-kontrol/order-kunjungan";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -36,15 +37,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 // NOO (owner 13 Okt 2026, P7): kunjungan toko baru (kode NOO) = hanya "Tidak order" + alasan; server menolak ORDER (409 NOO_BELUM_TERDAFTAR).
 import { isKodeNoo } from "@/lib/form-kontrol/noo-aturan";
-import { ArrowLeft, MapPin, ShoppingCart, XCircle } from "lucide-react";
+import { ArrowLeft, ClipboardCheck, MapPin, ShoppingCart, XCircle } from "lucide-react";
 import {
     Button, EmptyState, ErrorState, Flow, FooterToolbar, KeyValues, MessageStrip, ObjectPageHeader, Skeleton, StatusBadge, VariantNote,
     type FlowStep,
 } from "@/components/fiori/core";
 import { FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
-import { MERCHANDISING_AKTIF, TOKO_TUTUP_CODE, labelAlasanTagih } from "@/lib/form-kontrol/constants";
-import { tagihanTokoTutup, type CaraBayar, type Nota, type NotaDibayar, type Tagihan } from "@/lib/form-kontrol/nota";
+import { MERCHANDISING_AKTIF, TOKO_TUTUP_CODE, bacaStatusPelanggan, keteranganPelanggan, labelAlasanTagih, type StatusPelanggan } from "@/lib/form-kontrol/constants";
+import { tagihanTokoTutup, type BagianBayar, type CaraBayar, type Nota, type NotaDibayar, type Tagihan } from "@/lib/form-kontrol/nota";
 import { rupiah } from "@/lib/promo-ui";
 import type { GeoCoords } from "@/lib/form-kontrol/location";
 import { nomorDariRef, type LimitToko } from "@/lib/form-kontrol/order-kunjungan";
@@ -52,13 +53,19 @@ import { alamatRingkas, punyaTitik, teksRealisasi, urlPeta } from "@/lib/form-ko
 import { LABEL_STATUS_TITIK, RADIUS_M, statusTitik, type StatusTitik } from "@/lib/form-kontrol/radius";
 import { GagalKirim, PESAN_SINYAL, ambilJson, ditolakBukanRute, kirimFk, sebabGagal } from "../../lapangan";
 import { adalahFotoLuring, idFotoLuring, kunciKunjungan, terapkanAntrean, type ItemLuring } from "@/lib/form-kontrol/luring";
-import { antreLuring, buangAntreanKunjungan, daftarLuring, useAntreanLuring, useSrcFoto } from "../../luring";
+import { antreLuring, daftarLuring, useAntreanLuring, useSrcFoto } from "../../luring";
+import { KunjunganTertahan } from "../../Susulan";
 import { KOSONG, waktuWita } from "@/lib/tampil";
 import { alasanIzinFk, hariIniWita, rentangWita } from "../../shared";
 import FotoBukti from "./FotoBukti";
+import { KONDISI_TOKO, STOK_LEWAT, bahanAlasan, labelKondisi, periksaAlasan, periksaCekOutlet, saranAlasan, type CekOutlet } from "@/lib/form-kontrol/saran-stok";
+import { SuperAi } from "../../SuperAi";
+import { IsianStok, PanelSaran, ambilDataStok, angkaStok, isianAwal, kurangStok, type DataStok, type Isian } from "./StokSaran";
+import { CekOutletIsian } from "./CekOutlet";
+import { ReturKunjungan } from "./ReturKunjungan";
 import { ItemSuperBlok, ambilSaran, isianTawaran, jawabanAwal, jumlahBelum, ringkasItemSuper, ubahJawabanDi, type ItemSuperInfo, type Jawaban } from "./ItemSuper";
 import { L, LANGKAH, TeksLimit, bacaLimit, urlOrderKunjungan } from "./langkah";
-import { ISI_TAGIH_KOSONG, IsianTagihan, PanelNota, kunciTagihan, kurangTagih, tagihanDariIsian, useNota, type IsiTagih } from "./Nota";
+import { ISI_TAGIH_KOSONG, IsianTagihan, PanelNota, komponenBaru, komponenDariSimpanan, kunciTagihan, kurangTagih, tagihanDariIsian, useNota, type IsiTagih } from "./Nota";
 
 interface StoreInfo {
     id: string; salesCode: string; salesName: string;
@@ -80,6 +87,16 @@ interface AoInfo {
     /** Langkah Order kunjungan selesai (0043): websales:<id>[,…] | principal; null = belum. */
     orderRef?: string | null;
     orderDicatatPada?: string | null;
+    /** Langkah Stok (0056); stokIsi = isian yang masih di antrean ponsel. */
+    stokDicatatPada?: string | null;
+    stokLewat?: string | null;
+    stokIsi?: { kode: string; stok: number }[];
+    kondisiToko?: string | null;
+    kondisiCatatan?: string | null;
+    tujuan?: string | null;
+    /** Akun yang check-in (0057). */
+    petugasNama?: string | null;
+    cekOutletIsi?: CekOutlet[];
     /** Hasil tagih nota belum lunas (0044); null = toko tanpa nota / belum dicatat. */
     tagihStatus?: "tertagih" | "tidak_tertagih" | null;
     tagihNominal?: number | string | null;
@@ -91,6 +108,8 @@ interface AoInfo {
     tagihFotoUrl?: string | null;
     tagihGiroNomor?: string | null;
     tagihGiroJatuhTempo?: string | null;
+    /** P0.4 (0052): instrumen bayar; null = baris sebelum P0.4. */
+    tagihPembayaran?: BagianBayar[] | null;
 }
 
 /** Hasil validasi wajah check-in dari server (POST check-in). */
@@ -104,16 +123,18 @@ const PESAN_WAJAH: Record<string, { tone: "pos" | "warn" | "info"; judul: string
 const isiTagihAwal = (ao: AoInfo | null): IsiTagih => ({
     ...ISI_TAGIH_KOSONG, status: ao?.tagihStatus ?? null,
     pilih: Object.fromEntries((ao?.tagihNota ?? []).map((x) => [x.fakturId, String(Math.round(Number(x.nominal)))])),
-    bagian: metodeNota(ao?.tagihNota).length ? Object.fromEntries(metodeNota(ao?.tagihNota).map(x => [x.cara, String(x.nominal)])) : undefined,
-    bank: metodeNota(ao?.tagihNota).find(x => x.cara === "transfer")?.bank ??
-        (ao?.tagihCara === "transfer" ? "" : undefined),
-    cara: ao?.tagihCara ?? "", fotoUrl: ao?.tagihFotoUrl ?? null, giroNomor: ao?.tagihGiroNomor ?? "", giroJatuhTempo: ao?.tagihGiroJatuhTempo ?? "",
+    // P0.4: instrumen tersimpan; baris lama dibangun dari rincian nota (atau satu cara bayar kunjungan bila tanpa rincian).
+    komponen: ao?.tagihStatus === "tertagih" ? (() => {
+        const k = komponenDariSimpanan(ao.tagihPembayaran, ao.tagihNota, { nomor: ao.tagihGiroNomor, jatuhTempo: ao.tagihGiroJatuhTempo });
+        return k.length || !ao.tagihCara ? k : [{ ...komponenBaru(ao.tagihCara, "l1"), bank: "", giroNomor: ao.tagihGiroNomor ?? "", giroJatuhTempo: ao.tagihGiroJatuhTempo ?? "" }];
+    })() : [],
+    fotoUrl: ao?.tagihFotoUrl ?? null,
     alasan: ao?.tagihAlasan && ao.tagihAlasan !== "TOKO_TUTUP" ? ao.tagihAlasan : "", catatan: ao?.tagihCatatan ?? "",
 });
 const samaTagihan = (a: Tagihan | null | undefined, b: Tagihan | null | undefined) => kunciTagihan(a) === kunciTagihan(b);
 /** Tagihan tersimpan (bentuk kirim) untuk dibandingkan dengan isian; baris tertagih lama tanpa rincian nota = selalu dianggap berubah. */
 const tagihanTersimpan = (ao: AoInfo | null): Tagihan | null => ao?.tagihStatus === "tertagih"
-    ? { status: "tertagih", nominal: Number(ao.tagihNominal), nota: ao.tagihNota ?? [], cara: ao.tagihCara ?? "tunai", fotoUrl: ao.tagihFotoUrl ?? "",
+    ? { status: "tertagih", nominal: Number(ao.tagihNominal), nota: ao.tagihNota ?? [], pembayaran: ao.tagihPembayaran ?? null, cara: ao.tagihCara ?? "tunai", fotoUrl: ao.tagihFotoUrl ?? "",
         giroNomor: ao.tagihGiroNomor ?? null, giroJatuhTempo: ao.tagihGiroJatuhTempo ?? null, catatan: ao.tagihCatatan ?? null }
     : ao?.tagihStatus === "tidak_tertagih" ? { status: "tidak_tertagih", alasan: ao.tagihAlasan ?? "", catatan: ao.tagihCatatan ?? null } : null;
 const teksTagihan = (t: Tagihan | null) => !t ? KOSONG : t.status === "tertagih" ? `Tertagih ${rupiah(t.nominal)}` : `Tidak tertagih · ${labelAlasanTagih(t.alasan)}`;
@@ -136,8 +157,17 @@ type Data = { store: StoreInfo | null; ao: AoInfo | null; merch: MerchInfo | nul
     realisasi: { total: number; faktur: number } | null;
     /** Limit kredit toko (owner 14 Nov 2026); null = tidak diketahui (tidak tampil). */
     limit: LimitToko | null;
+    /** Barang langkah Stok; null = belum terbaca (stok tidak wajib). */
+    stok: DataStok | null;
+    /** Outlet NKA: kunjungan boleh berupa cek outlet. */
+    nka: boolean;
+    cekOutlet: CekOutlet[] | null;
     /** Owner 12 Des 2026: akun berizin check-in/out di luar lokasi toko (GET visit `lokasiBebas`; server lama = false). */
-    lokasiBebas: boolean };
+    lokasiBebas: boolean;
+    /** Akun ini pengganti sementara rute Sales ini (22 Des 2026): tagihan tidak dicatat. */
+    pengganti: boolean;
+    /** P0.2: identitas toko vs pelanggan Accurate divisi ini; null = cocok tak diketahui / NOO / server lama (strip tidak tampil). */
+    statusPelanggan: StatusPelanggan | null };
 
 /** `bukanRute` dari GET visit (FK-MSM3) → BukanRute tahap awal; bentuk lain = tidak ada penolakan. */
 function luarRuteAwal(v: unknown): BukanRute | null {
@@ -161,11 +191,11 @@ export default function Kunjungan(props: Props) {
     const router = useRouter();
     const loader = useCallback(async (): Promise<Load<Data>> => {
         const p = new URLSearchParams({ salesCode, custCode, principle, date });
-        const [v, r, s, antrean] = await Promise.all([ambilJson(`/api/form-kontrol/visit?${p}`), ambilJson("/api/form-kontrol/reasons"), ambilSaran(p),
-            daftarLuring(kunciKunjungan({ salesCode, custCode, principle, date })).catch(() => [] as ItemLuring[])]);
+        const [v, r, s, stok, antrean] = await Promise.all([ambilJson(`/api/form-kontrol/visit?${p}`), ambilJson("/api/form-kontrol/reasons"), ambilSaran(p),
+            isKodeNoo(custCode) ? null : ambilDataStok(p), daftarLuring(kunciKunjungan({ salesCode, custCode, principle, date })).catch(() => [] as ItemLuring[])]);
         const tanpaSinyal = `${PESAN_SINYAL} Ini bukan toko kosong; coba lagi saat ada sinyal.`;
         // 404 = toko tidak ada di JKS salesman/principal ini → Kosong, bukan Galat.
-        if (v.status === 404) return { status: "siap", data: { store: null, ao: null, merch: null, reasons: [], bukanRute: null, sumberOrder: "accapi", itemSuper: null, saranGalat: null, titik: null, realisasi: null, limit: null, lokasiBebas: false } };
+        if (v.status === 404) return { status: "siap", data: { store: null, ao: null, merch: null, reasons: [], bukanRute: null, sumberOrder: "accapi", itemSuper: null, saranGalat: null, titik: null, realisasi: null, limit: null, stok: null, nka: false, cekOutlet: null, lokasiBebas: false, pengganti: false, statusPelanggan: null } };
         if (v.status === 400) return { status: "galat", error: "Kode salesman atau principal tidak terbawa. Buka kunjungan dari Rute hari ini." };
         if (v.status < 200 || v.status >= 300 || !v.data) return { status: "galat", error: v.status === 0 ? tanpaSinyal : sebabGagal(v.status) };
         if (r.status < 200 || r.status >= 300 || !r.data) return { status: "galat", error: `Daftar alasan tidak order gagal dimuat. ${r.status === 0 ? tanpaSinyal : sebabGagal(r.status)}` };
@@ -183,7 +213,9 @@ export default function Kunjungan(props: Props) {
                 realisasi: v.data.realisasi && typeof (v.data.realisasi as { total?: unknown }).total === "number"
                     ? v.data.realisasi as { total: number; faktur: number } : null,
                 limit: bacaLimit(v.data.limit),
-                lokasiBebas: v.data.lokasiBebas === true,
+                stok, nka: v.data.nka === true, cekOutlet: Array.isArray(v.data.cekOutlet) ? v.data.cekOutlet as CekOutlet[] : null,
+                lokasiBebas: v.data.lokasiBebas === true, pengganti: v.data.pengganti === true,
+                statusPelanggan: bacaStatusPelanggan(v.data.statusPelanggan),
             },
         };
     }, [salesCode, custCode, principle, date]);
@@ -244,20 +276,31 @@ export default function Kunjungan(props: Props) {
 function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kembali, onBukanRute }: Props & {
     data: Data; store: StoreInfo; kembali: () => void; onBukanRute: (b: BukanRute) => void;
 }) {
-    const awalStatus = data.ao?.status && data.ao.status !== "not_visited" ? awalDari(data.ao.status) : null;
+    const awalStatus = hasilTersimpan(data.ao);
     const [ao, setAo] = useState<AoInfo | null>(data.ao);
     const [checkinPhoto, setCheckinPhoto] = useState<string | null>(data.ao?.checkinPhotoUrl ?? null);
     const [checkinAt, setCheckinAt] = useState<string | null>(data.ao?.checkinAt ?? null);
     const [checkoutPhoto, setCheckoutPhoto] = useState<string | null>(data.ao?.checkoutPhotoUrl ?? null);
     const [checkoutAt, setCheckoutAt] = useState<string | null>(data.ao?.checkoutAt ?? null);
     const noo = isKodeNoo(custCode);
-    const pilihanHasil: ("ordered" | "not_order")[] = noo ? ["not_order"] : ["ordered", "not_order"];
+    const ketPelanggan = !noo && data.statusPelanggan ? keteranganPelanggan(data.statusPelanggan, principle) : null;
+    const pilihanHasil: Hasil[] = noo ? ["not_order"] : data.nka ? ["cek_outlet", "ordered", "not_order"] : ["ordered", "not_order"];
     // Status tersimpan tampil lagi (#5) — tetapi tetap WAJIB dikonfirmasi tiap kunjungan, walau toko sudah transaksi bulan ini:
     // status lama tidak membuat langkah terlewati; true hanya jika dikonfirmasi sesi ini / kunjungan sudah check-out.
-    const [orderStatus, setOrderStatus] = useState<"ordered" | "not_order" | null>(awalStatus);
+    const [orderStatus, setOrderStatus] = useState<Hasil | null>(awalStatus);
     const [reasonCode, setReasonCode] = useState(data.ao?.noOrderReasonCode ?? "");
     const [reasonNote, setReasonNote] = useState(data.ao?.noOrderNote ?? "");
     const [statusConfirmed, setStatusConfirmed] = useState(false);
+    // Langkah Stok (owner 22 Des 2026): isian tersimpan / antrean ponsel tampil lagi; `ubahStok` = ada isian yang belum disimpan.
+    const [isianStok, setIsianStok] = useState<Isian>(() => isianAwal(data.stok, data.ao?.stokIsi));
+    const [ubahStok, setUbahStok] = useState(false);
+    const [lewatStok, setLewatStok] = useState<string | null>(null);
+    const angka = angkaStok(data.stok, isianStok);
+    const [kondisi, setKondisi] = useState(data.ao?.kondisiToko ?? "");
+    const [kondisiCatatan, setKondisiCatatan] = useState(data.ao?.kondisiCatatan ?? "");
+    const cekTersimpan = data.ao?.cekOutletIsi ?? data.cekOutlet ?? [];
+    const [cekIsi, setCekIsi] = useState<CekOutlet[]>(cekTersimpan);
+    const [cekUbah, setCekUbah] = useState(false);
     const [merch, setMerch] = useState<Record<string, boolean>>(() => data.merch ? Object.fromEntries(MERCH_STEPS.map((s) => [s.key, Boolean(data.merch![s.key])])) : {});
     const [stepPhotos, setStepPhotos] = useState<Record<string, string>>(data.merch?.stepPhotos ?? {});
     const [merchPersisted, setMerchPersisted] = useState(Boolean(data.merch));
@@ -265,7 +308,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const [galat, setGalat] = useState("");
     const [lihat, setLihat] = useState<number | null>(null);
     // Nota belum lunas + hasil tagih (owner 16 Nov 2026).
-    const [nota, muatNota] = useNota({ salesCode, custCode, principle });
+    const [nota, muatNota, memeriksaNota] = useNota({ salesCode, custCode, principle });
     const [isiTagih, setIsiTagih] = useState<IsiTagih>(() => isiTagihAwal(data.ao));
     const [wajah, setWajah] = useState<HasilWajah | null>(null);
     const kunci = kunciKunjungan({ salesCode, custCode, principle, date });
@@ -304,6 +347,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     // Order kunjungan yang sudah tercatat (halaman order) = status ORDER sudah dikonfirmasi pada kunjungan ini: kembali dari halaman order tidak
     // meminta konfirmasi status lagi.
     const statusDone = checkoutDone || statusConfirmed || ((ao?.status === "ordered" || ao?.status === "active") && Boolean(ao?.orderDicatatPada));
+    const stokDone = noo || statusDone || Boolean(ao?.stokDicatatPada);
     // Toko tutup TERSIMPAN (status di server, bukan pilihan yang belum disimpan): server tidak mewajibkan merchandising (#132), jadi langkah
     // itu dilewati dan foto check-out menjadi foto bukti toko tutup yang wajib.
     const tutup = ao?.status === "not_order" && ao.noOrderReasonCode === TOKO_TUTUP_CODE;
@@ -315,19 +359,25 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const maks = checkoutDone ? L.selesai
         : checkinDone && statusDone && orderDone && (lewatMerch || (allMerchDone && merchPersisted)) ? L.checkout
             : checkinDone && statusDone && orderDone ? L.merch
-                : checkinDone && statusDone ? L.order : checkinDone ? L.status : L.checkin;
+                : checkinDone && statusDone ? L.order : checkinDone && stokDone ? L.status : checkinDone ? L.stok : L.checkin;
     // `lihat` = langkah yang dibuka lewat Kembali; tidak pernah melewati langkah terjauh yang sudah tersimpan.
     const step = maks === L.selesai ? L.selesai : Math.min(lihat ?? maks, maks);
-    const tersimpanStatus = { status: (ao?.status && ao.status !== "not_visited") ? awalDari(ao.status) : null, code: ao?.noOrderReasonCode ?? "", note: ao?.noOrderNote ?? "" };
+    const tersimpanStatus = { status: hasilTersimpan(ao), code: ao?.noOrderReasonCode ?? "", note: ao?.noOrderNote ?? "" };
     // Tagihan: ditanya bila toko bernota (Accurate langsung), nota tak terbaca (boleh dilewati), atau sudah pernah dicatat. NOO tanpa nota.
     const notaAda = nota.status === "siap" && (nota.nota?.ringkas.jumlah ?? 0) > 0;
     // Nota yang SUDAH dicatat dibayar pada kunjungan ini tetap bisa dipilih walau kini lunas di Accurate (Incaso sudah menginput): nomornya dari
     // simpanan, sisa 0 — supaya kunjungan tersimpan tidak buntu di langkah Status (server menerima nota tersimpan dengan nominal sama).
     const belumLunas = nota.status === "siap" ? nota.nota?.nota ?? [] : [];
-    const daftarNota: Nota[] = [...belumLunas, ...(ao?.tagihNota ?? []).filter((x) => !belumLunas.some((n) => n.id === Number(x.fakturId)))
+    const tersimpanBayar: Nota[] = (ao?.tagihNota ?? []).filter((x) => !belumLunas.some((n) => n.id === Number(x.fakturId)))
         .map((x) => ({ id: Number(x.fakturId), nomor: x.nomor, tanggal: "", jatuhTempo: null, nilai: Number(x.nominal), tertagih: Number(x.nominal), sisa: 0,
-            umur: 0, lewatTempo: null }))];
-    const tanyaTagih = !noo && (notaAda || nota.status === "galat" || Boolean(ao?.tagihStatus));
+            umur: 0, lewatTempo: null }));
+    // Tercentang di layar ini tetapi lunas pada bacaan terbaru (Incaso baru menginput pelunasannya): tetap tampil dan harus dilepas, supaya
+    // pembayaran tidak hilang diam-diam dan langkah Status tidak buntu.
+    const lunasTercentang: Nota[] = (nota.status === "siap" && isiTagih.status === "tertagih" ? nota.hilang : []).filter((x) => isiTagih.pilih[x.id] !== undefined && !tersimpanBayar.some((n) => n.id === x.id))
+        .map((x) => ({ ...x, tertagih: x.nilai, sisa: 0, lewatTempo: null }));
+    const daftarNota: Nota[] = [...belumLunas, ...tersimpanBayar, ...lunasTercentang];
+    // Pengganti sementara tidak mencatat tagihan (server menolak NOTA_BELUM_DIALIHKAN): nota dipegang Sales asal.
+    const tanyaTagih = !noo && !data.pengganti && (notaAda || nota.status === "galat" || Boolean(ao?.tagihStatus) || lunasTercentang.length > 0);
     const tutupPilih = orderStatus === "not_order" && reasonCode === TOKO_TUTUP_CODE;
     const wajibTagih = notaAda && !tutupPilih;
     // Yang dikirim bersama status: toko tutup bernota = otomatis; isian lengkap = isian; selain itu tidak diubah (undefined).
@@ -337,9 +387,10 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
         : tutupPilih ? (tutupBernota ? tagihanTokoTutup(TOKO_TUTUP_CODE) : undefined) : (tagihanDariIsian(isiTagih, daftarNota) ?? undefined);
     const drafTagih = tagihanKirim !== undefined && !samaTagihan(tagihanKirim, tagihanTersimpan(ao));
     const drafStatus = orderStatus !== tersimpanStatus.status || drafTagih
-        || (orderStatus === "not_order" && (reasonCode !== tersimpanStatus.code || reasonNote !== tersimpanStatus.note));
+        || (orderStatus === "not_order" && (reasonCode !== tersimpanStatus.code || reasonNote !== tersimpanStatus.note
+            || kondisi !== (ao?.kondisiToko ?? "") || kondisiCatatan !== (ao?.kondisiCatatan ?? ""))) || (orderStatus === "cek_outlet" && cekUbah);
     const adaJawaban = Object.values(jawaban).some((j) => j.ditawarkan !== null);
-    const draf = !checkoutDone && ((drafStatus && orderStatus !== null) || (!tutup && !merchPersisted && (nMerch > 0 || adaJawaban)));
+    const draf = !checkoutDone && (ubahStok || (drafStatus && orderStatus !== null) || (!tutup && !merchPersisted && (nMerch > 0 || adaJawaban)));
     useUnsavedGuard(draf);
 
     const tanpaIzin = alasanIzinFk(new Set(izinFk), "submit");
@@ -386,14 +437,37 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
         pindah(null);
     }
 
+    async function doSaveStok(lewat: string | null) {
+        if (saving) return;
+        setSaving(true); setGalat("");
+        const stok = lewat ? [] : Object.entries(angka).flatMap(([kode, n]) => (n === null || Number.isNaN(n) ? [] : [{ kode, stok: n }]));
+        try {
+            await kirimAtauAntre("stok", { salesCode, custCode, principle, date, stok, lewat });
+            setAo((c) => ({ ...(c ?? { id: "", status: "not_visited", noOrderReasonCode: null, noOrderNote: null, checkinAt: null, checkinPhotoUrl: null, checkoutAt: null, checkoutPhotoUrl: null }),
+                stokDicatatPada: new Date().toISOString(), stokLewat: lewat }));
+            setUbahStok(false); setLewatStok(null);
+            if (lewat === "cek_outlet" && !orderStatus) setOrderStatus("cek_outlet");
+            if ((lewat === "toko_tutup" || lewat === "menolak") && !orderStatus) { setOrderStatus("not_order"); setKondisi(lewat === "menolak" ? "menolak_kunjungan" : ""); if (lewat === "toko_tutup") setReasonCode(TOKO_TUTUP_CODE); }
+            pindah(lihat === null ? null : L.status);
+        } catch (e) {
+            if (ditolakBukanRute(e)) return onBukanRute({ kode: e.kode ?? "", pesan: e.message, tahap: "lanjut" });
+            setGalat(`Stok belum tersimpan. ${e instanceof Error ? e.message : ""}`.trim());
+        } finally { setSaving(false); }
+    }
+
     async function doSaveStatus() {
+        const cek = orderStatus === "cek_outlet" ? periksaCekOutlet(cekIsi) : null;
+        if (cek && "error" in cek) return setGalat(cek.error);
+        const hasil = orderStatus === "cek_outlet" ? "not_order" : orderStatus;
         if (!orderStatus || (orderStatus === "not_order" && !reasonCode) || saving) return;
         setSaving(true);
         setGalat("");
         try {
             // Nomor order principal tidak dikirim dari sini lagi (pindah ke halaman order; kunci absen = tidak diubah server).
             const terkirim = await kirimAtauAntre("ao-control", {
-                salesCode, custCode, principle, date, status: orderStatus,
+                salesCode, custCode, principle, date, status: hasil,
+                ...(cek ? { cekOutlet: cek.baris } : {}),
+                kondisiToko: orderStatus === "not_order" && kondisi ? kondisi : null, kondisiCatatan: orderStatus === "not_order" && kondisi ? kondisiCatatan : null,
                 noOrderReasonCode: orderStatus === "not_order" ? reasonCode : null,
                 noOrderNote: orderStatus === "not_order" ? reasonNote : null,
                 // Owner 16 Nov 2026: hasil tagih nota belum lunas (kunci absen = tidak diubah server).
@@ -401,7 +475,8 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
             });
             setAo((current) => ({
                 ...(current ?? { id: "", checkinAt: null, checkinPhotoUrl: null, checkoutAt: null, checkoutPhotoUrl: null }),
-                status: orderStatus,
+                status: hasil ?? orderStatus, tujuan: cek ? "cek_outlet" : null,
+                kondisiToko: orderStatus === "not_order" && kondisi ? kondisi : null, kondisiCatatan: orderStatus === "not_order" && kondisi ? kondisiCatatan : null,
                 noOrderReasonCode: orderStatus === "not_order" ? reasonCode : null,
                 noOrderNote: orderStatus === "not_order" ? reasonNote : null,
                 ...(tagihanKirim !== undefined ? (() => {
@@ -409,10 +484,10 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                     return { tagihStatus: tagihanKirim?.status ?? null, tagihNominal: b?.nominal ?? null,
                         tagihAlasan: tagihanKirim?.status === "tidak_tertagih" ? tagihanKirim.alasan : null, tagihCatatan: tagihanKirim?.catatan ?? null,
                         tagihNota: b?.nota ?? null, tagihCara: b?.cara ?? null, tagihFotoUrl: b?.fotoUrl ?? null, tagihGiroNomor: b?.giroNomor ?? null,
-                        tagihGiroJatuhTempo: b?.giroJatuhTempo ?? null };
+                        tagihGiroJatuhTempo: b?.giroJatuhTempo ?? null, tagihPembayaran: b?.pembayaran ?? null };
                 })() : {}),
             }));
-            setStatusConfirmed(true);
+            setStatusConfirmed(true); setCekUbah(false);
             // ORDER yang ordernya belum tercatat = halaman order dibuka OTOMATIS (owner 14 Nov 2026). Toko tutup langsung ke foto bukti;
             // TIDAK ORDER lain ke Merchandising (bila aktif) atau langsung check-out.
             // Status diantrekan (tanpa sinyal): halaman order butuh sinyal dan status ORDER di server — tetap di langkah Order.
@@ -420,6 +495,8 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
             pindah(lihat === null || !MERCHANDISING_AKTIF || (orderStatus === "not_order" && reasonCode === TOKO_TUTUP_CODE) ? null : L.merch);
         } catch (e) {
             if (ditolakBukanRute(e)) return onBukanRute({ kode: e.kode ?? "", pesan: e.message, tahap: "lanjut" });
+            // Sisa di Accurate sudah berubah sejak daftar ini dibaca (owner 22 Des 2026): tampilkan sisa terbaru, isian tetap.
+            if (e instanceof GagalKirim && e.kode === "NOTA_TIDAK_COCOK") muatNota(true);
             setGalat(`Status belum tersimpan. ${e instanceof Error ? e.message : ""}`.trim());
         } finally { setSaving(false); }
     }
@@ -465,7 +542,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     // TIDAK ORDER tersimpan (statusDone) = langkah Order dilewati; toko tutup juga melewati Merchandising.
     const lewatOrder = statusDone && !orderTersimpan;
     // Merchandising nonaktif = tidak tampil di alur sama sekali (owner 16 Nov 2026: check-in, order atau tidak, check-out).
-    const langkahTampil = LANGKAH.map((label, i) => ({ label, i })).filter((x) => MERCHANDISING_AKTIF || x.i !== L.merch);
+    const langkahTampil = LANGKAH.map((label, i) => ({ label, i })).filter((x) => (MERCHANDISING_AKTIF || x.i !== L.merch) && !(noo && x.i === L.stok));
     const flow: FlowStep[] = langkahTampil.map(({ label, i }) => ({
         label: lewatOrder && i === L.order ? "Order dilewati" : tutup && i === L.merch ? "Merchandising dilewati" : tutup && i === L.checkout ? "Foto bukti & check-out" : label,
         state: i < maks && i !== step ? "done" : i === step ? "current" : "todo",
@@ -476,6 +553,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
         let k = s - 1;
         if (k === L.merch && lewatMerch) k--;
         if (k === L.order && !orderTersimpan) k--;
+        if (k === L.stok && noo) k--;
         return k;
     };
     const statusTeks = (s: string | null | undefined) => s === "ordered" || s === "active" ? "ORDER" : s ? "TIDAK ORDER" : KOSONG;
@@ -501,7 +579,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     if (step === L.checkin) {
         isi = checkinDone ? (
             <div className="fi-panel">
-                <MessageStrip tone="pos" title="Check-in sudah tercatat.">Lanjutkan ke status kunjungan.</MessageStrip>
+                <MessageStrip tone="pos" title="Check-in sudah tercatat.">Lanjutkan ke langkah berikutnya.</MessageStrip>
                 {srcCheckin && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={srcCheckin} alt="Foto check-in" style={{ width: "100%", maxHeight: "12rem", objectFit: "cover", borderRadius: "var(--r-md)" }} />
@@ -522,11 +600,56 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
         );
         kaki = <FooterToolbar message={checkinDone ? undefined : "Langkah maju setelah foto check-in tersimpan."}>
             {tombolKembali(0)}
-            {checkinDone && <Button variant="primary" onClick={() => pindah(L.status)}>Lanjut</Button>}
+            {checkinDone && <Button variant="primary" onClick={() => pindah(noo ? L.status : L.stok)}>Lanjut</Button>}
+        </FooterToolbar>;
+    } else if (step === L.stok) {
+        const d = data.stok, siap = d?.siap === true && d.barang.length > 0;
+        const kurang = (siap ? kurangStok(d, angka) : undefined) ?? tanpaIzin;
+        const tanpaUbah = Boolean(ao?.stokDicatatPada) && !ubahStok;
+        const mintaSaran = { jenis: "saran", salesCode, custCode, principle, date };
+        isi = (
+            <div className="grid gap-4">
+                {ao?.stokLewat && <MessageStrip tone="info" title="Stok dilewati.">{STOK_LEWAT.find((x) => x.kode === ao.stokLewat)?.label}. Isi stok di bawah bila ternyata bisa dihitung.</MessageStrip>}
+                {siap ? <>
+                    <IsianStok data={d} isian={isianStok} terkunci={saving || Boolean(tanpaIzin)} ubah={(kode, x) => { setUbahStok(true); setGalat(""); setIsianStok((p) => ({ ...p, [kode]: x })); }} />
+                    <PanelSaran data={d} stok={angka} />
+                    {tanpaUbah && !ao?.stokLewat && <SuperAi label="Jelaskan saran dengan SuPer AI" minta={mintaSaran} />}
+                </> : (
+                    <MessageStrip tone={d ? "info" : "warn"} title={d ? "Tidak ada stok yang wajib diisi." : "Daftar barang toko belum terbaca."}>
+                        {d ? d.alasan ?? "Toko ini belum punya pembelian dalam 6 bulan terakhir." : "Kunjungan tetap bisa dilanjutkan tanpa stok, atau muat ulang layar saat ada sinyal."}
+                    </MessageStrip>
+                )}
+                {siap && (lewatStok === null ? (
+                    <div><Button variant="tertiary" disabled={saving || Boolean(tanpaIzin)} onClick={() => setLewatStok("")}>Stok tidak bisa dihitung</Button></div>
+                ) : (
+                    <div className="fi-panel grid gap-3">
+                        <FormField label="Alasan stok dilewati" required>{(a) => (
+                            <select {...a} className="fi-input" value={lewatStok} onChange={(e) => setLewatStok(e.target.value)}>
+                                <option value="">Pilih alasan</option>
+                                {STOK_LEWAT.filter((x) => x.kode !== "cek_outlet" || data.nka).map((x) => <option key={x.kode} value={x.kode}>{x.label}</option>)}
+                            </select>)}</FormField>
+                        <div className="flex flex-wrap gap-2">
+                            <Button busy={saving} disabled={!lewatStok} disabledReason={lewatStok ? undefined : "Pilih alasan"} onClick={() => void doSaveStok(lewatStok)}>Lewati stok</Button>
+                            <Button variant="tertiary" onClick={() => setLewatStok(null)}>Batal</Button>
+                        </div>
+                    </div>
+                ))}
+                {galat && <MessageStrip tone="neg" title="Gagal menyimpan.">{galat}</MessageStrip>}
+            </div>
+        );
+        kaki = <FooterToolbar message={tanpaUbah ? "Stok sudah tersimpan." : kurang}>
+            {tombolKembali(L.stok)}
+            {tanpaUbah ? <Button variant="primary" onClick={() => pindah(L.status)}>Lanjut</Button>
+                : <Button variant="primary" busy={saving} disabled={Boolean(kurang)} disabledReason={kurang} onClick={() => void doSaveStok(null)}>{siap ? "Simpan stok" : "Lanjut tanpa stok"}</Button>}
         </FooterToolbar>;
     } else if (step === L.status) {
-        const kurang = !orderStatus ? "Pilih hasil kunjungan" : orderStatus === "not_order" && !reasonCode ? "Pilih alasan tidak order"
+        const cekOutletKurang = orderStatus === "cek_outlet" ? periksaCekOutlet(cekIsi) : null;
+        const bahan = data.stok ? bahanAlasan(data.stok.barang, angka, data.stok.berikutnya.hari, nota.status === "siap" && nota.nota ? belumLunas.filter((x) => (x.lewatTempo ?? 0) > 0).length : null) : null;
+        const saranR = bahan ? saranAlasan(bahan) : null, periksaR = bahan && reasonCode ? periksaAlasan(reasonCode, bahan) : null;
+        const kurang = !orderStatus ? "Pilih hasil kunjungan" : cekOutletKurang && "error" in cekOutletKurang ? cekOutletKurang.error
+            : tutupPilih && !kondisi ? "Pilih kondisi toko" : orderStatus === "not_order" && !reasonCode ? "Pilih alasan tidak order"
             : !noo && nota.status === "memuat" ? "Tunggu nota belum lunas termuat"
+            : lunasTercentang.length > 0 && !tutupPilih ? "Hapus centang nota yang sudah lunas"
             : wajibTagih || (tanyaTagih && !tutupPilih && isiTagih.status) ? kurangTagih(isiTagih, daftarNota) ?? tanpaIzin : tanpaIzin;
         isi = (
             <div className="grid gap-4">
@@ -539,26 +662,30 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                             hasil kunjungan hanya Tidak order dengan alasan. Order bisa dibuat sesudah Admin mendaftarkan toko dan menautkannya.
                         </MessageStrip>
                     )}
-                    <div className={`grid ${noo ? "grid-cols-1" : "grid-cols-2"} gap-3`} role="radiogroup" aria-label="Hasil kunjungan">
+                    <div className={`grid ${noo ? "grid-cols-1" : data.nka ? "grid-cols-3" : "grid-cols-2"} gap-3`} role="radiogroup" aria-label="Hasil kunjungan">
                         {pilihanHasil.map((s) => (
                             <label key={s} className="fi-btn fi-btn--secondary" style={{ height: "auto", minHeight: 64, flexDirection: "column", gap: 6, whiteSpace: "normal",
-                                ...(orderStatus === s ? { background: s === "ordered" ? "var(--pos-bg)" : "var(--neg-bg)", borderColor: s === "ordered" ? "var(--pos)" : "var(--neg)", color: s === "ordered" ? "var(--pos)" : "var(--neg)" } : {}) }}>
+                                ...(orderStatus === s ? { background: s !== "not_order" ? "var(--pos-bg)" : "var(--neg-bg)", borderColor: s !== "not_order" ? "var(--pos)" : "var(--neg)", color: s !== "not_order" ? "var(--pos)" : "var(--neg)" } : {}) }}>
                                 <input type="radio" name="hasil-kunjungan" value={s} checked={orderStatus === s} onChange={() => { setOrderStatus(s); setGalat(""); }}
                                     style={{ width: 20, height: 20, minHeight: 0, minWidth: 0, margin: 0, accentColor: "var(--primary)" }} />
-                                {s === "ordered" ? <ShoppingCart className="fi-icon" aria-hidden /> : <XCircle className="fi-icon" aria-hidden />}
-                                {s === "ordered" ? "ORDER" : "TIDAK ORDER"}
+                                {s === "ordered" ? <ShoppingCart className="fi-icon" aria-hidden /> : s === "cek_outlet" ? <ClipboardCheck className="fi-icon" aria-hidden /> : <XCircle className="fi-icon" aria-hidden />}
+                                {s === "ordered" ? "ORDER" : s === "cek_outlet" ? "CEK OUTLET" : "TIDAK ORDER"}
                             </label>
                         ))}
                     </div>
                     {orderStatus === "ordered" && !noo && (
                         <MessageStrip tone="info" title="Berikutnya halaman order:">
-                            isi stok toko, tawarkan item super, lalu {principalSales
+                            {ao?.stokDicatatPada ? "" : "isi stok toko, "}tawarkan item super, lalu {principalSales
                                 ? `input order di sistem ${store.principle} dan tekan Sudah input order. Tidak ada yang dikirim ke Accurate dari sini.`
                                 : INPUT_WEB_JKS ? "input dan kirim order toko ini." : "konfirmasi kunjungan tanpa input barang pesanan."}
                         </MessageStrip>
                     )}
                     {orderStatus === "not_order" && (
                         <>
+                            {saranR && saranR.kode !== reasonCode && data.reasons.some((r) => r.reasonCode === saranR.kode) && (
+                                <MessageStrip tone="info" title={`Saran alasan: ${alasanLabel(saranR.kode)}.`}>{saranR.kalimat}{" "}
+                                    <Button variant="tertiary" onClick={() => { setReasonCode(saranR.kode); setGalat(""); }}>Pakai alasan ini</Button></MessageStrip>
+                            )}
                             <FormField label="Alasan tidak order" required error={!reasonCode ? "Pilih alasan" : undefined}>
                                 {(a) => (
                                     <select {...a} className="fi-input" value={reasonCode} onChange={(e) => { setReasonCode(e.target.value); setGalat(""); }}>
@@ -570,6 +697,13 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                             <FormField label="Catatan">
                                 {(a) => <input {...a} className="fi-input" value={reasonNote} placeholder="Catatan tambahan" onChange={(e) => setReasonNote(e.target.value)} />}
                             </FormField>
+                            {periksaR && <MessageStrip tone="warn" title="Periksa alasannya.">{periksaR}</MessageStrip>}
+                            <FormField label="Kondisi toko" required={tutupPilih} help="SPV dan Admin JKS meninjau jadwal toko dari sini. Pelanggan tidak dinonaktifkan otomatis.">
+                                {(a) => <select {...a} className="fi-input" value={kondisi} onChange={(e) => { setKondisi(e.target.value); setGalat(""); }}>
+                                    <option value="">{tutupPilih ? "Pilih kondisi" : "Toko buka seperti biasa"}</option>
+                                    {KONDISI_TOKO.map((x) => <option key={x.kode} value={x.kode}>{x.label}</option>)}</select>}
+                            </FormField>
+                            {kondisi && <FormField label="Keterangan kondisi">{(a) => <input {...a} className="fi-input" maxLength={300} value={kondisiCatatan} onChange={(e) => setKondisiCatatan(e.target.value)} />}</FormField>}
                             {reasonCode === TOKO_TUTUP_CODE && (
                                 <MessageStrip tone="info" title="Toko tutup:">
                                     merchandising dilewati. Langkah berikutnya foto bukti toko tutup (wajib) sebagai check-out; kunjungan selesai tanpa order.
@@ -584,11 +718,19 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                         </>
                     )}
                 </div>
+                {orderStatus === "cek_outlet" && <CekOutletIsian isi={cekIsi} salesName={store.salesName} custName={store.custName} ubah={(x) => { setCekUbah(true); setGalat(""); setCekIsi(x); }} />}
+                {data.pengganti && notaAda && <MessageStrip tone="info" title="Nota toko ini">tetap dipegang Sales asal. Penagihan baru bisa dicatat sesudah Incaso mencatat serah terima.</MessageStrip>}
                 {tanyaTagih && orderStatus && (tutupPilih
                     ? tutupBernota && <MessageStrip tone="info" title="Tagihan nota:">dicatat tidak tertagih karena toko tutup.</MessageStrip>
                     : <IsianTagihan t={isiTagih} wajib={wajibTagih} nota={daftarNota.length > 0 ? daftarNota : null} diForm={nota.status === "siap" ? nota.diForm : []}
+                        menunggu={nota.status === "siap" ? nota.menunggu : {}}
                         salesName={store.salesName} custName={store.custName}
                         ubah={(p) => { setGalat(""); setIsiTagih((x) => ({ ...x, ...p })); }} />)}
+                {lunasTercentang.length > 0 && !tutupPilih && orderStatus && (
+                    <MessageStrip tone="warn" title={`Nota ${lunasTercentang.map((x) => x.nomor).join(", ")} sudah lunas di Accurate.`}>
+                        Hapus centangnya sebelum menyimpan. Bila toko tetap membayar nota itu, hubungi Incaso.
+                    </MessageStrip>
+                )}
                 {galat && <MessageStrip tone="neg" title="Gagal menyimpan.">{galat}</MessageStrip>}
             </div>
         );
@@ -617,7 +759,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                     ) : (
                         <p className="fi-small">
                             {principalSales
-                                ? `Di halaman order: isi stok toko, tawarkan item super, input order di sistem ${store.principle}, lalu tekan Sudah input order.`
+                                ? `Di halaman order: tawarkan item super, input order di sistem ${store.principle}, lalu tekan Sudah input order.`
                                 : !INPUT_WEB_JKS ? "Isi stok dan hasil penawaran, kemudian simpan kunjungan tanpa input barang pesanan." : `Di halaman order: isi stok toko, tawarkan item super, lalu input dan kirim order. Sesudah order terkirim Anda kembali ke sini untuk ${MERCHANDISING_AKTIF ? "Merchandising" : "check-out"}.`}
                         </p>
                     )}
@@ -697,14 +839,18 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                 <div className="fi-panel">
                     <h2 className="fi-title-3">Ringkasan kunjungan</h2>
                     <KeyValues items={[
-                        ["Check-in", checkinAt ? `${waktuWita(checkinAt)} WITA` : "Tercatat"],
-                        ["Status", ao?.status === "not_order" && ao.noOrderReasonCode ? `TIDAK ORDER · ${alasanLabel(ao.noOrderReasonCode)}` : statusTeks(ao?.status)],
+                        ["Check-in", `${checkinAt ? `${waktuWita(checkinAt)} WITA` : "Tercatat"}${data.pengganti && ao?.petugasNama ? ` oleh ${ao.petugasNama}` : ""}`],
+                        ...(!noo && ao?.stokDicatatPada ? [["Stok", ao.stokLewat ? `Dilewati, ${STOK_LEWAT.find((x) => x.kode === ao.stokLewat)?.label.toLowerCase()}` : `${Object.values(angka).filter((n) => n !== null).length} barang dicatat`] as [string, ReactNode]] : []),
+                        ["Status", ao?.tujuan === "cek_outlet" ? "CEK OUTLET" : ao?.status === "not_order" && ao.noOrderReasonCode ? `TIDAK ORDER · ${alasanLabel(ao.noOrderReasonCode)}` : statusTeks(ao?.status)],
+                        ...(ao?.kondisiToko ? [["Kondisi toko", labelKondisi(ao.kondisiToko)] as [string, ReactNode]] : []),
                         ...(orderTersimpan ? [["Order", teksOrder] as [string, ReactNode]] : []),
                         ...(ao?.tagihStatus ? [["Tagihan", teksTagihan(tagihanTersimpan(ao))] as [string, ReactNode]] : []),
                         ...(MERCHANDISING_AKTIF ? [["Merchandising", tutup ? "Dilewati (toko tutup)" : `${nMerch} dari ${MERCH_STEPS.length} · ${Object.keys(stepPhotos).length} foto`] as [string, ReactNode]] : []),
                         ...(!tutup && (MERCHANDISING_AKTIF || orderTersimpan) && (saranIs?.wajib.length ?? 0) > 0 ? [["Item super", ringkasItemSuper(jawaban)] as [string, ReactNode]] : []),
                     ]} />
                 </div>
+                {!tutup && !noo && (data.stok?.barang.length ?? 0) > 0 && <ReturKunjungan kunci={{ salesCode, custCode, principle, date }} barang={data.stok!.barang} salesName={store.salesName} custName={store.custName}
+                    terkunci={tanpaIzin ?? (antrean.length > 0 ? "Tunggu antrean ponsel terkirim" : undefined)} />}
                 <div className="fi-panel">
                     <h2 className="fi-title-3">{tutup ? "Foto bukti toko tutup" : "Foto check-out"}</h2>
                     <p className="fi-small fi-muted">
@@ -729,7 +875,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                 <div className="fi-panel">
                     <KeyValues items={[
                         ["Waktu", checkinAt && checkoutAt ? `${rentangWita(checkinAt, checkoutAt)} WITA (${durasi} menit)` : "Tercatat"],
-                        ["Status", tutup ? `TIDAK ORDER · ${alasanLabel(TOKO_TUTUP_CODE)}` : statusTeks(ao?.status)],
+                        ["Status", tutup ? `TIDAK ORDER · ${alasanLabel(TOKO_TUTUP_CODE)}` : ao?.tujuan === "cek_outlet" ? "CEK OUTLET" : statusTeks(ao?.status)],
                         ...(orderTersimpan ? [["Order", teksOrder] as [string, ReactNode]] : []),
                         ...(ao?.tagihStatus ? [["Tagihan", teksTagihan(tagihanTersimpan(ao))] as [string, ReactNode]] : []),
                         ...(MERCHANDISING_AKTIF ? [["Merchandising", tutup ? "Dilewati (toko tutup) · foto bukti tersimpan" : `${nMerch} dari ${MERCH_STEPS.length}`] as [string, ReactNode]] : []),
@@ -773,14 +919,10 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
             />
             <div className="fi-page" style={{ maxWidth: "46rem" }}>
                 {tanpaIzin && <MessageStrip tone="warn" title="Hanya lihat.">{tanpaIzin}</MessageStrip>}
-                {gagalLuring ? (
-                    <MessageStrip tone="neg" title="Kiriman tanpa sinyal ditolak server.">
-                        {gagalLuring.gagal?.pesan} Langkah sesudahnya untuk toko ini ikut tertahan.{" "}
-                        <Button variant="tertiary" onClick={() => void buangAntreanKunjungan(kunci).then(() => window.location.reload())}>Buang antrean kunjungan ini</Button>
-                    </MessageStrip>
-                ) : antrean.length > 0 && (
+                {gagalLuring ? <KunjunganTertahan kunci={kunci} antrean={antrean} sesudah={() => window.location.reload()} />
+                    : antrean.length > 0 && (
                     <MessageStrip tone="warn" title={`${antrean.length} langkah tersimpan di ponsel, menunggu sinyal.`}>
-                        Terkirim otomatis saat ada sinyal. Pastikan terkirim sebelum 24.00 WITA hari ini: kiriman lewat hari ditolak server.
+                        Terkirim otomatis saat ada sinyal. Lewat 24.00 WITA, kunjungan ini dikirim ke SPV untuk diperiksa dulu.
                     </MessageStrip>
                 )}
                 {ajuanIt.length > 0 && (
@@ -793,7 +935,8 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                         {PESAN_WAJAH[wajah.status].isi}
                     </MessageStrip>
                 )}
-                {!noo && step < L.selesai && <PanelNota m={nota} onUlang={muatNota} />}
+                {ketPelanggan && <MessageStrip tone="warn" title={`${ketPelanggan.label}.`}>{ketPelanggan.kalimat}</MessageStrip>}
+                {!noo && step < L.selesai && <PanelNota m={nota} onUlang={muatNota} memeriksa={memeriksaNota} />}
                 {isi}
             </div>
             {kaki}
@@ -801,6 +944,8 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     );
 }
 
+type Hasil = "ordered" | "not_order" | "cek_outlet";
+const hasilTersimpan = (ao: AoInfo | null): Hasil | null => !ao?.status || ao.status === "not_visited" ? null : ao.tujuan === "cek_outlet" ? "cek_outlet" : awalDari(ao.status);
 /** Status tersimpan → pilihan wizard (kode lama: selain ordered/active — termasuk priority — dianggap tidak order). */
 function awalDari(s: string): "ordered" | "not_order" {
     return s === "ordered" || s === "active" ? "ordered" : "not_order";

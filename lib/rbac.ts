@@ -6,6 +6,7 @@
  * Side Effects: Tidak ada; hanya normalisasi data permission in-memory.
  */
 import { defaultAc } from "better-auth/plugins/admin/access";
+import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
 import type { PermissionModule } from "./rbac/registry";
 import { IZIN_HALAMAN as IZIN_LAPORAN_SALES } from "./laporan-sales/kontrak";
 
@@ -127,6 +128,10 @@ export const permissionActions = [
     "create_batch", "edit_returned_batch", "submit_batch", "sm_approve", "sm_return", "claim_review", "claim_final",
     "om_approve", "om_cancel", "finance_payment", "submit_refund", "audit_read", "audit_export", "audit_correct",
     "period_close", "period_unlock", "discount_view", "discount_manage", "potong_tagihan", "pantau_sales",
+    // Pusat Pemulihan (owner 23 Des 2026) — label saja (registry pemulihan; bukan AppModule, preset role lama tidak berubah).
+    "isi", "periksa", "kelola",
+    // Persetujuan promo (owner Q795) — label saja (registry persetujuan_promo; bukan AppModule).
+    "sm", "accounting",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
 
@@ -195,12 +200,19 @@ export const actionLabels: Record<PermissionAction, string> = {
     discount_manage: "Kelola Diskon",
     potong_tagihan: "Catat Potong Tagihan (Incaso)",
     pantau_sales: "Pantau Pengajuan (Salesman)",
+    isi: "Cetak Bernomor dan Catat Formulir",
+    periksa: "Periksa Formulir",
+    kelola: "Kelola Gangguan",
+    sm: "Setujui sebagai Sales Manager",
+    accounting: "Setujui sebagai Accounting dan Berlakukan",
 };
 
-/** SATU sumber label modul untuk layar grup/izin (S7a): 20 modul registry, termasuk `form_kontrol` yang bukan AppModule. */
+/** SATU sumber label modul untuk layar grup/izin (S7a): semua modul registry, termasuk `form_kontrol` dan `pemulihan` yang bukan AppModule. */
 export const permissionModuleLabels: Record<PermissionModule, string> = {
     ...moduleLabels,
     form_kontrol: "Form Kontrol",
+    pemulihan: "Pusat Pemulihan",
+    persetujuan_promo: "Persetujuan Promo",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -391,6 +403,11 @@ export const SESI_ACCURATE_KEYS = ["api_wrapper.view", "order.edit", "pelunasan.
  * kelak perlu dipisah, tambah kunci baru di registry + preset grup.
  */
 export const IZIN_TAGIHAN_KUNJUNGAN = ["pelunasan.kirim", "kasir.view", "form_kontrol.manage"] as const;
+/**
+ * Kasus selisih Kasir (P0.4 tahap 3C, owner 22 Des 2026): Kasir/OM/Admin (kasir.view), Admin Incaso (pelunasan.kirim), Finance (finance.view).
+ * Menindak = penanggung jawab kasus itu saja (lib/kasir/kasus-db bolehTindak). Juga membuka bukti transfer kasus.
+ */
+export const IZIN_KASUS_KASIR = ["kasir.view", "pelunasan.kirim", "finance.view"] as const;
 /** Mengubah Form Tagihan (owner 11 Des 2026: buang/tambah nota, nota kembali): Admin Incaso + Manager/Admin Sales; Kasir hanya melihat. */
 export const IZIN_UBAH_FORM_TAGIHAN = ["pelunasan.kirim", "form_kontrol.manage"] as const;
 
@@ -407,6 +424,9 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/pelunasan", module: "pelunasan", action: "kirim" },
     // Kasir ↔ Incaso (K1a BL-59; halaman = K2). Tanpa entri ini /kasir jatuh ke "/" = dashboard.view.
     { prefix: "/kasir", module: "kasir", action: "view" },
+    { prefix: "/kasus-kasir", module: "kasir", action: "view", anyOf: IZIN_KASUS_KASIR },
+    // Daftar giro (P0.4 4A): pembaca sama dengan kasus; menandai = lib/kasir/giro bolehAksi.
+    { prefix: "/giro", module: "kasir", action: "view", anyOf: IZIN_KASUS_KASIR },
     // Tagihan kunjungan (owner 16 Nov 2026): kunjungan tidak tertagih / tidak order untuk Incaso.
     { prefix: "/tagihan-kunjungan", module: "kasir", action: "view", anyOf: IZIN_TAGIHAN_KUNJUNGAN },
     { prefix: "/principal-mapping", module: "principles", action: "view" },
@@ -421,6 +441,7 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/antrean-faktur", module: "order", action: "view" },
     { prefix: "/orders", module: "order", action: "view" },
     { prefix: "/aturan-promo", module: "summary", action: "view" },
+    { prefix: "/persetujuan-promo", module: "summary", action: "view", anyOf: IZIN_LIHAT_PROMO },
     { prefix: "/rekap-promo", module: "summary", action: "view" },
     { prefix: "/normalisasi-diskon", module: "summary", action: "view" },
     { prefix: "/summary", module: "summary", action: "view" },
@@ -517,6 +538,9 @@ export function canAccess(module: AppModule, action: PermissionAction, roleValue
     return Boolean(permissions[module]?.includes(action));
 }
 
+/** Terbuka untuk setiap akun yang masuk: cara kerja manual harus terjangkau siapa pun (Q1142). Tindakannya tetap dijaga API. */
+export const HALAMAN_SEMUA_AKUN = ["/pemulihan"] as const;
+
 export function getPagePermission(pathname: string) {
     const path = pathname || "/";
     return pagePermissions.find((item) => path === item.prefix || path.startsWith(`${item.prefix}/`)) || pagePermissions[pagePermissions.length - 1];
@@ -528,6 +552,7 @@ export function getPagePermission(pathname: string) {
  * agar keputusan akses halaman konsisten dengan guard API.
  */
 export function canAccessPathWithKeys(pathname: string, keys: ReadonlySet<string> | readonly string[]): boolean {
+    if (HALAMAN_SEMUA_AKUN.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return true;
     const permission = getPagePermission(pathname);
     const set = keys instanceof Set ? keys : new Set(keys);
     return set.has(`${permission.module}.${permission.action}`) || Boolean(permission.anyOf?.some((key) => set.has(key)));

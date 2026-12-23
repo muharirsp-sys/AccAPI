@@ -41,6 +41,7 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
 |---|---|---|---|---|
+| Persetujuan promo | `promo_pengajuan.status` | menunggu_sm → menunggu_accounting → disetujui ↔ dihentikan; menunggu_* → dikembalikan; versi baru menutup yang lama jadi diganti (akhir). Berlaku, menunggu tanggal, dan selesai diturunkan dari periode | satu | `lib/promo-persetujuan.ts` (`ALUR`, `periksaAksi`: pengaju, SM, dan Accounting tiga orang berbeda; `tahapAwal`) + CHECK; tulis di `lib/promo-persetujuan-db.ts` di bawah kunci per principal; uji `lib/promo-persetujuan{,-pg}.test.ts`. |
 | Pengajuan OPC | `off_batch.status` + `sm_status`, `claim_status`, `om_status`, `finance_status`, `final_status`, `locked` | lihat `lib/off-program-control/constants.ts` | sebagian | Gerbang server di `lib/off-program-control/workflow.ts` (`canSubmitBatch`, `canReviewSm`, `canReviewClaim`, `canDecideOm`, `canProcessFinancePayment`, `canOpenFinalClaim`). Tulisnya masih baca-lalu-tulis per route. Antrean Klaim di layar memakai `canReviewClaim` yang sama; predikat SM/OM di `lib/opc-ui.ts` masih salinan. |
 | Refund OPC | `off_refund.status`, `off_batch.refund_status` | Pending → Verified / Rejected | tersebar | `app/api/off-program-control/**/refund/route.ts`. |
 | Tutup periode | `off_period_closure.status` | Terbuka, Ditutup | tersebar | `app/api/off-program-control/periods/route.ts`. |
@@ -59,8 +60,22 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 | Titik toko | `toko_koordinat.status` | fix, validasi | tersebar | 4 penulis, yang terakhir menang. |
 | Kunjungan luar rute | `kunjungan_luar_rute.konfirmasi` | menunggu, jks, tidak (+ batal) | sebagian | `lib/form-kontrol/luar-rute.ts` + CHECK. |
 | Laporan harian salesman | `salesman_daily_report.submitted_at`, `spv_ack` | belum → terkirim → diketahui SPV | tersebar | `lib/form-kontrol/db.ts`. |
+| Retur kunjungan | `retur_kunjungan.status` | diajukan → disetujui · sebagian · ditolak · dibatalkan (akhir) | satu | `lib/form-kontrol/retur-db.ts` (`putuskanRetur`, UPDATE bersyarat `diajukan`) + CHECK. Petugas yang mengajukan tidak bisa memutus. Belum membuat SRB. |
+| Pengganti sementara | `pengganti_kunjungan.sampai`, `dicabut_pada` | terjadwal → berjalan → selesai · dicabut (diturunkan dari tanggal) | satu | `lib/form-kontrol/pengganti-db.ts` (kunci advisori per Sales) + CHECK. |
+| Usulan frekuensi | `usulan_frekuensi.putusan` | (belum ada baris) → disetujui · ditolak, sekali per bulan | satu | `lib/kpi-sales-db.ts` (`putuskanFrekuensi`) + UNIQUE. |
+| Peluang jual | `peluang_jual.status` | menunggu_bd → diteruskan · dibuang; diteruskan → ditawarkan · ditolak · dibuang; ditawarkan → ditolak; diteruskan/ditawarkan → berhasil (hanya dari faktur) | satu | `lib/form-kontrol/peluang-db.ts` (`DARI`, UPDATE bersyarat) + CHECK. |
 | Nota Form Tagihan | `form_tagihan_nota.dibuang_pada`, `kembali_pada` | aktif ↔ dibuang; belum kembali ↔ kembali (hasil tagih dihitung, tidak disimpan) | satu | `lib/form-kontrol/nota-db.ts` (`AKSI_NOTA_FORM`, `ubahNotaForm`); hasil per nota `hasilNotaForm` (`lib/form-kontrol/nota.ts`). |
-| Antrean luring kunjungan (ponsel) | IndexedDB `fk-luring` (`ItemLuring.gagal`) | antre → terkirim (dihapus) · antre → gagal (ditolak server; kiriman sesudahnya kunjungan itu ditahan) → dibuang salesman | satu (pengirim berurutan, `navigator.locks`) | `app/(dashboard)/form-kontrol/luring.ts` (`jalankanAntrean`, `buangAntreanKunjungan`); keadaan layar `terapkanAntrean` (`lib/form-kontrol/luring.ts`). Bukan di server: kunjungan yang belum terkirim hanya ada di ponsel itu. |
+| Antrean luring kunjungan (ponsel) | IndexedDB `fk-luring` (`ItemLuring.gagal`) | antre → terkirim (dihapus) · antre → gagal (ditolak server; kiriman sesudahnya kunjungan itu ditahan) → dikirim ke SPV, atau dibuang salesman (hanya hari ini dan tanpa uang) · server galat saat menerima susulan (`SUSULAN_COBA_LAGI`) = dicoba lagi otomatis, hanya kunjungan itu yang ditahan · foto ditolak = menunggu salesman memilih kirim tanpa foto. Tindakannya ada di layar kunjungan dan di Rute (`KunjunganTertahan`, tanggal berapa pun) · lewat hari → langsung jadi kunjungan susulan | satu (pengirim berurutan, `navigator.locks`) | `app/(dashboard)/form-kontrol/luring.ts` (`jalankanAntrean`, `kirimSusulan`, `buangAntreanKunjungan`), `bolehBuangAntrean` di `lib/form-kontrol/susulan.ts`; keadaan layar `terapkanAntrean` (`lib/form-kontrol/luring.ts`). Bukan di server: kunjungan yang belum terkirim hanya ada di ponsel itu. |
+
+### Pemulihan gangguan (P0.5, 23 Des 2026)
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Kunjungan susulan | `kunjungan_susulan.status` | menunggu → disahkan · ditolak (akhir); pengesahan yang sebagian gagal tetap menunggu dan bisa diulang; sesudah uangnya tertulis (`hasil[].ditulis.uang`, dicatat tiap langkah) tidak bisa ditolak | satu | `lib/form-kontrol/susulan-db.ts` (`putuskanSusulan`) + CHECK. Selama putusan dijalankan baris dikunci lewat `dikerjakan_pada` (lepas sendiri sesudah 5 menit), jadi sahkan dan tolak tidak berjalan bersamaan. `versi` = `diterima_pada` yang dilihat SPV. Pemeriksa bukan pengirim. |
+| Langkah kunjungan susulan | diturunkan (`nasibLangkah`) dari kiriman terakhir tiap langkah dibanding server | baru · ganti (lebih baru dari server) · uang_saja · sudah_ada (server menang) · beda_uang (ditahan, tidak ditimpa dan tidak dibuang) | satu | `lib/form-kontrol/susulan.ts` (`langkahAkhir`, `rencanaSusulan`). |
+| Formulir manual | `dokumen_manual.status` | dicetak → dicatat · batal · rusak · hilang; hilang → dicatat; dicatat ↔ tidak_pasti → sudah_ada · diproses (akhir) | satu | `lib/pemulihan/aturan.ts` (`STATUS_DOKUMEN`, `bolehKe`) + CHECK. Pemeriksa bukan pencatat. |
+| Gangguan resmi | `insiden_gangguan.pulih`, `ditutup_pada` | berjalan → pulih → ditutup | satu | `lib/pemulihan/aturan.ts` (`galatTutup`): ditutup hanya bila formulir selesai diperiksa dan kunjungan susulan periodenya diputus. |
+| Order saat gangguan | diturunkan (`hitungKontrol`) | terlambat ↔ menunggu pemulihan, sampai gangguannya ditutup | satu | `gangguanOrder` di `lib/pemulihan/aturan.ts`. |
 
 ### Order, faktur, kasir, insentif
 
@@ -69,6 +84,7 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 | Wave rekapan | `wave.status` (pgEnum) | draft, released, confirmed, cancelled | satu | `lib/rekapan-nota/wave-state.ts`. |
 | Exception wave | `wave_exception.status` (pgEnum) | open, diabaikan, selesai | tersebar | 2 route; buka-ulang lewat unggah. |
 | Hari kasir | `kasir_hari_event.jenis` | tutup, kunci, buka | satu | `lib/kasir/rekonsiliasi.ts` (`statusHari`). |
+| Lembar giro | `giro_event.jenis` (append-only; status = lipatan event) | diterima (tanpa event), disetor, cair, ditolak; `batal` mundur satu langkah | satu | `lib/kasir/giro.ts` (`statusGiro`, `aksiSah`, `bolehAksi`) + CHECK. Penulis tunggal `lib/kasir/giro-db.ts` `tandaiGiro` (kunci `kasir:giro`). |
 | Baca pelunasan kasir | `kasir_pelunasan_baca.status` | berjalan, lengkap, sebagian, gagal | satu | `lib/kasir/baca-pelunasan.ts` + CHECK + lease 2 menit. |
 | Run Laporan Harian | `report_run.status` (+ jam klaim di `note`) | dry_run, sending, sent, failed | satu | `lib/laporan-harian/send-state.ts` (`canClaimReportRun`, `runMacet`, `catatSendingAt`). Run macet > 10 menit bisa diklaim ulang. |
 | Penerima Laporan Harian | `report_run_recipient.send_status` | pending, sent, failed, skipped | sebagian | idem. |

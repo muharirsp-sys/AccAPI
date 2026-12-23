@@ -148,6 +148,8 @@ PERMISSION_MODULES = [
     # Ada di registry Next (lib/rbac/registry.ts) dan dicek routers/master_barang.py. Tanpa
     # entri ini izin group-nya dibuang diam-diam oleh normalize_permissions -> hanya admin lolos.
     "master_barang",
+    # Dicek routers/laporan_harian.py (22 Des 2026); aksi `send`-nya ada di PERMISSION_ACTIONS.
+    "laporan_harian",
     "summary",
     "validator",
     "users",
@@ -178,6 +180,7 @@ PERMISSION_ACTIONS = [
     "email",
     "sync",
     "manage",
+    "send",
     # order.robot_dome (3 Des 2026): kunci kapabilitas robot Heinz yang menulis di Dome; ditegakkan Next.js, tidak dicek FastAPI.
     # Didaftarkan supaya normalize_permissions tidak membuangnya diam-diam (test_rbac_parity).
     "robot_dome",

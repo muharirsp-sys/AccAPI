@@ -3,9 +3,9 @@
  *         manusia, dan DITERBITKAN, menjadi aturan yang benar-benar menahan faktur.
  * Caller: halaman Aturan Promo (tombol "Muat dari Summary").
  * Dependensi: FastAPI /summary/review/published (sumber), db promo_rule + promo_outlet, rbac.
- * Main Functions: GET (daftar publikasi), POST (muat satu publikasi).
- * Side Effects: menulis `promo_rule` irisan `source='surat'` milik surat itu, dan `promo_outlet`
- *               bila publikasinya membawa daftar outlet khusus.
+ * Main Functions: GET (daftar publikasi, simulasi), POST (ajukan satu publikasi ke SM).
+ * Side Effects: POST menulis `promo_pengajuan` (salinan beku). `promo_rule` dan `promo_outlet` baru ditulis sesudah
+ *               Accounting menyetujui (lib/promo-persetujuan-db putuskanPromo; owner Q795A-C).
  *
  * KENAPA NEXT YANG MENULIS, BUKAN PYTHON.
  * `promo_rule` punya satu pemilik: sisi Next. Importir Excel, layar Aturan Promo, unggah surat,
@@ -23,13 +23,16 @@
  * Excel, tarif outlet, dan yang diketik tangan tidak tersentuh.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { customer, item, principalMapping, principalOrderLine, promoLetterApproval, promoOutlet, promoRule } from "@/db/schema";
+import { customer, item, principalMapping, principalOrderLine, promoLetterApproval, promoRule } from "@/db/schema";
 import { resolveRequestPermissionsH } from "@/lib/rbac/resolve";
-import { bridgeRows, type PublishedLetter, type SummaryProgram } from "@/lib/summary-bridge";
+import { barangNota, bridgeRows, type PublishedLetter, type SummaryProgram } from "@/lib/summary-bridge";
 import { simulateLetter, type TrialLine } from "@/lib/summary-simulation";
 import { type DiscountAt } from "@/lib/principal-validation";
+import type { AnggotaOutlet } from "@/lib/promo-persetujuan";
+import { ajukanPromo, draftDimuat, statusDraft } from "@/lib/promo-persetujuan-db";
+import { sebabGalat } from "@/lib/sebab-galat";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -46,7 +49,24 @@ async function gateOf(perlu: "summary.view" | "summary.edit") {
     if (!gate.perms?.has(perlu)) {
         return { response: NextResponse.json({ ok: false, error: "Akses aturan promo tidak diizinkan" }, { status: 403 }) };
     }
-    return { email: String(gate.session?.user?.email ?? "") };
+    const u = gate.session.user;
+    return { oleh: { id: u.id, nama: u.name ?? u.id, email: String(u.email ?? "") } };
+}
+
+/** Uji atas baris nyata dan daftar barang yang tidak ada di master; SATU untuk layar simulasi dan untuk salinan yang diajukan. */
+async function simulasiPenuh(letter: PublishedLetter) {
+    const itemCodes = [...new Set(bridgeRows(letter).rows.map((row) => row.itemCode).filter(Boolean))];
+    const [uji, known] = await Promise.all([
+        trialLinesFor(itemCodes),
+        itemCodes.length ? db.select({ no: item.no }).from(item).where(inArray(item.no, itemCodes)) : Promise.resolve([] as { no: string }[]),
+    ]);
+    const hasil = simulateLetter(letter, uji), ada = new Set(known.map((row) => row.no)), hilang = itemCodes.filter((code) => !ada.has(code));
+    // Barang hantu disebut sejak simulasi: aturan untuk barang yang tidak ada tidak menahan apa pun.
+    if (hilang.length) {
+        hasil.warnings.unshift(`${hilang.length} kode barang TIDAK ADA di master Accurate dan tidak akan `
+            + `dimuat: ${hilang.slice(0, 15).join(", ")}. Aturan untuk barang hantu tidak menahan apa pun.`);
+    }
+    return { hasil, hilang };
 }
 
 /**
@@ -157,25 +177,10 @@ export async function GET(request: NextRequest) {
             return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "gagal" }, { status: 502 });
         }
         const letter = letterOf(terbit, simulate);
-        const calon = bridgeRows(letter);
-        const itemCodes = [...new Set(calon.rows.map((row) => row.itemCode).filter(Boolean))];
-        const [uji, known, approval] = await Promise.all([
-            trialLinesFor(itemCodes),
-            itemCodes.length
-                ? db.select({ no: item.no }).from(item).where(inArray(item.no, itemCodes))
-                : Promise.resolve([] as { no: string }[]),
+        const [{ hasil, hilang }, approval] = await Promise.all([
+            simulasiPenuh(letter),
             db.select().from(promoLetterApproval).where(eq(promoLetterApproval.draftId, simulate)),
         ]);
-        const hasil = simulateLetter(letter, uji);
-        // Barang hantu diperiksa DI SINI juga, bukan hanya saat memuat: kalau orang baru tahu
-        // kode barangnya tidak ada di master setelah menekan Muat, simulasinya tidak menjawab
-        // pertanyaan yang seharusnya ia jawab.
-        const ada = new Set(known.map((row) => row.no));
-        const hilang = itemCodes.filter((code) => !ada.has(code));
-        if (hilang.length) {
-            hasil.warnings.unshift(`${hilang.length} kode barang TIDAK ADA di master Accurate dan tidak akan `
-                + `dimuat: ${hilang.slice(0, 15).join(", ")}. Aturan untuk barang hantu tidak menahan apa pun.`);
-        }
         const setuju = approval[0];
         return NextResponse.json({
             ok: true, simulasi: hasil, barangHilang: hilang,
@@ -193,12 +198,11 @@ export async function GET(request: NextRequest) {
         const published = (body.published ?? []) as Record<string, unknown>[];
         // Yang SUDAH pernah dimuat ditandai, supaya "muat ulang" adalah keputusan sadar dan
         // bukan kebetulan. Dicari dari jejaknya, bukan dari ingatan layar.
-        const dimuat = await db.select({ ref: promoRule.sourceRef, surat: promoRule.suratProgram })
-            .from(promoRule).where(eq(promoRule.source, "surat"));
-        const refs = new Set(dimuat.map((row) => row.ref));
+        const [refs, pengajuan] = await Promise.all([draftDimuat(), statusDraft()]);
         return NextResponse.json({
             ok: true,
-            published: published.map((entry) => ({ ...entry, sudahDimuat: refs.has(String(entry.draft_id ?? "")) })),
+            published: published.map((entry) => ({ ...entry, sudahDimuat: refs.has(String(entry.draft_id ?? "")),
+                pengajuan: pengajuan.get(String(entry.draft_id ?? "")) ?? null })),
         });
     } catch (error) {
         return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "gagal" }, { status: 502 });
@@ -210,7 +214,7 @@ export async function POST(request: NextRequest) {
     if (gate.response) return gate.response;
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
     const draftId = text(body?.draftId);
-    if (!draftId) return NextResponse.json({ ok: false, error: "Sebutkan publikasi yang mau dimuat" }, { status: 400 });
+    if (!draftId) return NextResponse.json({ ok: false, error: "Sebutkan publikasi yang mau diajukan" }, { status: 400 });
 
     // GERBANG PERSETUJUAN. Menerbitkan di Summary saja tidak cukup lagi (permintaan pengguna
     // 2026-09-15): aturan yang lahir dari sini menahan faktur sungguhan dan mengesahkan potongan
@@ -275,7 +279,7 @@ export async function POST(request: NextRequest) {
 
     // Daftar outlet khusus ikut dimuat kalau publikasinya membawanya. Kodenya diterjemahkan
     // lewat `principal_mapping`/master pelanggan — tidak pernah ditebak.
-    let outletDimuat = 0;
+    const outlet: AnggotaOutlet[] = [];
     if (letter.outletCodes.length) {
         const [maps, pelanggan] = await Promise.all([
             db.select({ source: principalMapping.sourceCode, target: principalMapping.targetCode })
@@ -293,28 +297,13 @@ export async function POST(request: NextRequest) {
         // menumpuk beberapa surat menghasilkan beberapa nama; menulis semuanya di bawah satu
         // nama saja membuat aturan surat lain menunjuk daftar yang tidak pernah ada — dan
         // daftar yang tidak ada MENAHAN semuanya.
-        const anggota: (typeof promoOutlet.$inferInsert)[] = [];
         for (const listName of hasil.outletLists) {
             for (const kode of letter.outletCodes) {
                 const atas = kode.toUpperCase();
                 const code = mapping.get(atas) ?? (internal.has(atas) ? atas : "");
                 if (!code || !internal.has(code)) { ditolak.push(`Outlet ${kode} pada daftar publikasi tidak ada di master pelanggan`); continue; }
-                anggota.push({
-                    listName, customerCode: code, customerName: internal.get(code) ?? "",
-                    sourceCode: mapping.has(atas) ? atas : "", periodStart: null, periodEnd: null, active: true,
-                    note: `dari publikasi Summary ${draftId.slice(0, 8)}`, importedBy: gate.email!,
-                });
+                outlet.push({ listName, customerCode: code, customerName: internal.get(code) ?? "", sourceCode: mapping.has(atas) ? atas : "" });
             }
-        }
-        if (anggota.length) {
-            const ditulis = await db.insert(promoOutlet).values(anggota)
-                .onConflictDoUpdate({
-                    target: [promoOutlet.listName, promoOutlet.customerCode],
-                    set: { customerName: sql`excluded.customer_name`, sourceCode: sql`excluded.source_code`,
-                        active: sql`excluded.active`, note: sql`excluded.note`, importedBy: gate.email!, importedAt: new Date() },
-                })
-                .returning({ id: promoOutlet.id });
-            outletDimuat = ditulis.length;
         }
     }
 
@@ -333,30 +322,14 @@ export async function POST(request: NextRequest) {
     // SEKALIGUS. Memuat sebagian barangnya saja akan mencabut sisanya. Dalam bentuk Summary
     // yang menumpuk itu memang selalu terjadi sekaligus, karena seluruh baris surat itu ada di
     // grid yang sama.
-    const suratDimuat = [...new Set(rows.map((row) => row.suratProgram).filter(Boolean))];
-    if (!suratDimuat.length) {
-        return NextResponse.json({ ok: false, error: "Publikasi ini tidak menyebut nomor surat; aturan tanpa asal tidak boleh masuk gerbang", ditolak, catatan }, { status: 422 });
+    const { hasil: simulasi } = await simulasiPenuh(letter);
+    try {
+        const h = await ajukanPromo({ draftId, principal: letter.principal, namaProgram: letter.promoLabel, rows, outlet, barangNota: barangNota(rows, letter.programs), catatan: text(body?.catatan).slice(0, 500),
+            simulasi: { ...simulasi, refused: ditolak, trial: { ...simulasi.trial, unexplained: simulasi.trial.unexplained.slice(0, 200) } } }, gate.oleh!);
+        if ("galat" in h) return NextResponse.json({ ok: false, error: h.galat.error, ditolak: [...h.galat.rincian, ...ditolak], catatan }, { status: h.galat.status });
+        return NextResponse.json({ ok: true, id: h.id, versi: h.versi, status: h.status, suratProgram: h.surat.join(", "), aturan: h.aturan, ditolak, catatan });
+    } catch (error) {
+        console.error("[promo] ajukan", sebabGalat(error));
+        return NextResponse.json({ ok: false, error: "Pengajuan belum tersimpan. Coba lagi." }, { status: 500 });
     }
-
-    const ditulis = await db.transaction(async (tx) => {
-        await tx.delete(promoRule).where(and(
-            eq(promoRule.source, "surat"),
-            eq(promoRule.principal, letter.principal),
-            inArray(promoRule.suratProgram, suratDimuat),
-        ));
-        const values = rows.map((row) => ({
-            ...row, importedBy: gate.email!, source: "surat", sourceRef: draftId,
-        }));
-        for (let start = 0; start < values.length; start += 500) {
-            await tx.insert(promoRule).values(values.slice(start, start + 500));
-        }
-        return values.length;
-    });
-
-    return NextResponse.json({
-        ok: true, suratProgram: suratDimuat.join(", "), principal: letter.principal,
-        aturan: ditulis, outlet: outletDimuat,
-        program: (letter.programs ?? []).length,
-        ditolak, catatan,
-    });
 }

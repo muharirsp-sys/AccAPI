@@ -98,6 +98,9 @@ export type PublishedLetter = {
     outletCodes: string[];
 };
 
+/** Pemisah id program pada `promoGroupId` baris yang mewakili beberapa program kembar (potongan tingkat nota). */
+export const PEMISAH_PROGRAM = "\n";
+
 /** Baris siap tulis ke `promo_rule`; namanya mengikuti kolom tabelnya. */
 export type BridgeRow = {
     principal: string;
@@ -338,20 +341,26 @@ export function bridgeRows(letter: PublishedLetter): BridgeResult {
     const terpakai = new Map<string, BridgeRow>();
     const bersih: BridgeRow[] = [];
     const isinya = (row: BridgeRow) => [row.benefitType, row.benefitValue, row.benefitUnit,
-        row.triggerQty, row.triggerUnit, row.benefitBeban, row.channel, row.outletList, row.outletListMode, row.firstPo].join("|");
+        row.triggerQty, row.triggerUnit, row.benefitBeban, row.channel, row.outletList, row.outletListMode, row.firstPo, row.periodStart, row.periodEnd].join("|");
     for (const row of rows) {
+        const program = row.promoGroupId;
         const kunci = `${row.suratProgram}|${row.promoGroup}|${row.itemCode}|${row.tierNo}`;
         const kembar = terpakai.get(kunci);
         const sebutBarang = row.itemCode || "(tingkat faktur)";
         if (kembar) {
             if (isinya(kembar) === isinya(row)) {
-                notes.push(`${row.promoGroupId}: ${sebutBarang} tingkat ${row.tierNo} sudah dinyatakan `
-                    + `${kembar.promoGroupId} dengan isi yang SAMA; dimuat sekali saja. Ini wajar pada `
+                // Potongan nota: tiap program membawa barangnya sendiri, jadi baris yang tersisa menyebut SEMUA programnya; mesin order
+                // hanya memakai program yang ada di gerbang (masaProgram). Kembar per barang cukup diwakili yang pertama.
+                const [pertama, ...lain] = kembar.promoGroupId.split(PEMISAH_PROGRAM);
+                if (!row.itemCode && program !== pertama && !lain.includes(program)) kembar.promoGroupId += PEMISAH_PROGRAM + program;
+                notes.push(`${program}: ${sebutBarang} tingkat ${row.tierNo} sudah dinyatakan `
+                    + `${pertama} dengan isi yang SAMA; dimuat sekali saja. Ini wajar pada `
                     + "potongan setingkat nota: satu detail berbarang banyak memang menghasilkan satu program per barang.");
             } else {
-                refused.push(`${row.promoGroupId}: barang ${sebutBarang} tingkat ${row.tierNo} sudah dinyatakan `
-                    + `${kembar.promoGroupId} pada kelompok "${row.promoGroup}" dengan isi BERBEDA `
-                    + `(${kembar.benefitValue}${kembar.benefitUnit} lawan ${row.benefitValue}${row.benefitUnit}); `
+                const masa = (r: BridgeRow) => (kembar.periodStart === row.periodStart && kembar.periodEnd === row.periodEnd ? "" : `, ${r.periodStart} s/d ${r.periodEnd}`);
+                refused.push(`${program}: barang ${sebutBarang} tingkat ${row.tierNo} sudah dinyatakan `
+                    + `${kembar.promoGroupId.split(PEMISAH_PROGRAM)[0]} pada kelompok "${row.promoGroup}" dengan isi BERBEDA `
+                    + `(${kembar.benefitValue}${kembar.benefitUnit}${masa(kembar)} lawan ${row.benefitValue}${row.benefitUnit}${masa(row)}); `
                     + "dua aturan untuk hal yang sama berarti dua jawaban");
             }
             continue;
@@ -361,4 +370,14 @@ export function bridgeRows(letter: PublishedLetter): BridgeResult {
     }
 
     return { rows: bersih, refused, notes, outletLists: [...outletLists] };
+}
+
+/** Barang yang belanjanya dihitung untuk potongan tingkat nota, per surat. Baris aturannya tidak menyebut barang, jadi pemeriksa membacanya dari sini. */
+export function barangNota(rows: readonly BridgeRow[], programs: readonly SummaryProgram[]): Record<string, string[]> {
+    const h: Record<string, string[]> = {};
+    for (const r of rows.filter((x) => !x.itemCode)) {
+        const ids = r.promoGroupId.split(PEMISAH_PROGRAM);
+        h[r.suratProgram] = [...new Set([...(h[r.suratProgram] ?? []), ...programs.filter((x) => ids.includes(x.id)).flatMap((x) => x.codes.map(text))])].sort();
+    }
+    return h;
 }

@@ -3,9 +3,8 @@ import { requirePermissionH } from "@/lib/rbac/resolve";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
-import { UPLOAD_DIR, labelWaktu, olahFoto } from "@/lib/form-kontrol/uploads";
-import { waktuLuring } from "@/lib/form-kontrol/luring";
-import { witaToday } from "@/lib/beranda";
+import { UPLOAD_DIR, fotoTerbaca, labelWaktu, olahFoto } from "@/lib/form-kontrol/uploads";
+import { waktuFoto } from "@/lib/form-kontrol/luring";
 
 const MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024;
 
@@ -37,13 +36,16 @@ export async function POST(req: Request) {
         // Cap (sales | toko | waktu-server | koordinat) di kiri-bawah foto; PNG beralfa berlatar putih (lib/form-kontrol/uploads olahFoto).
         const coordTxt = (lat && lng) ? `${Number(lat).toFixed(6)}, ${Number(lng).toFixed(6)}` : "Lokasi tidak terdeteksi";
         const line1 = [salesName, custName].filter(Boolean).join(" | ") || "Kunjungan";
-        // Mode luring (owner 12 Des 2026): foto diambil tanpa sinyal -> cap = jam perangkat (sah bila hari ini, tidak di masa depan) + jam tiba.
+        // Mode luring (owner 12 Des 2026): foto diambil tanpa sinyal -> cap = jam perangkat (tidak di masa depan, paling lama 31 hari) + waktu tiba.
         const perangkat = formData.get("waktuPerangkat");
-        const waktu = typeof perangkat === "string" ? waktuLuring(perangkat, witaToday(), new Date()) : null;
+        const waktu = typeof perangkat === "string" ? waktuFoto(perangkat, new Date()) : null;
         const cap = typeof perangkat === "string"
-            ? `${waktu ? labelWaktu("Asia/Jakarta", waktu) : "jam ponsel tidak sah"} (luring, tiba ${labelWaktu("Asia/Jakarta").slice(-5)})`
+            ? `${waktu ? labelWaktu("Asia/Jakarta", waktu) : "jam ponsel tidak sah"} (luring, tiba ${labelWaktu("Asia/Jakarta").slice(waktu && labelWaktu("Asia/Jakarta", waktu).slice(0, 10) === labelWaktu("Asia/Jakarta").slice(0, 10) ? -5 : 0)})`
             : labelWaktu("Asia/Jakarta");
-        const out = await olahFoto(Buffer.from(await file.arrayBuffer()), [line1, `${cap} | ${coordTxt}`]);
+        const foto = Buffer.from(await file.arrayBuffer());
+        // 400 hanya bila berkasnya sendiri tidak terbaca; gangguan server tetap 500 supaya antrean ponsel mencoba lagi.
+        const out = await olahFoto(foto, [line1, `${cap} | ${coordTxt}`]).catch(async (e) => { if (await fotoTerbaca(foto)) throw e; return null; });
+        if (!out) return NextResponse.json({ error: "Foto tidak bisa dibaca. Ambil ulang fotonya." }, { status: 400 });
         await writeFile(path.join(dir, filename), out);
 
         return NextResponse.json({ url: `/api/uploads/form-kontrol/${filename}` });

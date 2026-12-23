@@ -38,11 +38,13 @@ async function denganSkema(fn: (pool: Pool) => Promise<void>) {
     const pool = new Pool({ connectionString: url.toString(), max: 4 });
     try {
         await pool.query(await berkas("../../docs/handover/DDL_K1A.sql"));
-        for (const nama of ["kasir_pelunasan_baca (status baca K1b)", "kasir_setoran giro (K2a)"]) {
+        for (const nama of ["kasir_pelunasan_baca (status baca K1b)", "kasir_setoran giro (K2a)", "kasir tiga sumber", "daftar giro"]) {
             const m = await entri(nama);
             if (!(await pool.query(m.sudahAda)).rowCount) await pool.query(m.sql);
         }
         await pool.query(`
+                CREATE TABLE ao_control_daily (id text PRIMARY KEY, sales_code text NOT NULL, date text NOT NULL, tagih_status text, tagih_cara text,
+                    tagih_nominal numeric(18,2), tagih_nota jsonb, tagih_pembayaran jsonb);
             CREATE TABLE accurate_employee (id bigint PRIMARY KEY, number text NOT NULL DEFAULT '', name text NOT NULL DEFAULT '', branch_id bigint,
                 salesman boolean NOT NULL DEFAULT false, suspended boolean NOT NULL DEFAULT false, raw_data jsonb, synced_at timestamptz NOT NULL DEFAULT now());
             CREATE TABLE sales_code_merge (id text PRIMARY KEY, period_month integer NOT NULL, period_year integer NOT NULL, prefix text NOT NULL,
@@ -83,7 +85,7 @@ async function baca(pool: Pool, status: "lengkap" | "berjalan" | "sebagian" | "g
     [DB, D, status, isi.sebab, isi.token, isi.jumlah, isi.sisa, isi.selesai, lengkapPada]);
 }
 const setoranIsian = (o: Partial<IsianSetoran> & { orang: string }): IsianSetoran & { buktiBaru: string | null } => ({
-    tanggal: D, tunai: 0, transfer: 0, giro: 0, noFormKasir: "FK-1", giroNomor: null, giroJatuhTempo: null, buktiLama: false, catatan: null,
+    tanggal: D, kiriman: randomUUID(), tunai: 0, transfer: 0, giro: 0, noFormKasir: "FK-1", giroNomor: null, giroJatuhTempo: null, bank: null, ganti: null, buktiLama: false, catatan: null,
     dasar: [], buktiBaru: null, ...o });
 const eventSql = (pool: Pool, tanggal: string, jenis: "tutup" | "kunci" | "buka", pada: string, alasan: string | null = null) =>
     pool.query(`INSERT INTO kasir_hari_event (tanggal, jenis, alasan, snapshot, oleh, pada) VALUES ($1, $2, $3, $4::jsonb, 'x', $5)`,
@@ -108,7 +110,7 @@ async function hariCampur(pool: Pool, jam: { t: Date }, lengkapPada = new Date(j
     const deps = depsUji(pool, jam);
     await catatSetoran(setoranIsian({ orang: "S-A", tunai: 10_000_000 }), KASIR, deps);
     await catatSetoran(setoranIsian({ orang: "S-B", tunai: 15_000_000 }), KASIR, deps);
-    await jelaskan({ tanggal: D, jenis: "selisih", orang: "S-D", pelunasan: 5_000_000, setoran: 0, penjelasan: "SALES D setor besok pagi", tindakLanjut: "setor_susulan" }, KASIR, deps);
+    await jelaskan({ tanggal: D, jenis: "selisih", orang: "S-D", pelunasan: 5_000_000, setoran: 0, laporan: null, penjelasan: "SALES D setor besok pagi", tindakLanjut: "setor_susulan" }, KASIR, deps);
     await jelaskan({ tanggal: D, jenis: "tak_teralokasi", pelunasanId: 92, sisa: 7_000_000, penjelasan: "Kartu kredit pelanggan A, diurus Finance" }, KASIR, deps);
 }
 

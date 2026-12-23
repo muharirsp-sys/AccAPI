@@ -13,6 +13,11 @@ export async function register() {
       const { mulaiJadwalRingkasanWa } = await import("./lib/ringkasan-wa-db");
       mulaiJadwalRingkasanWa();
     }
+    // Item Super bulanan 01.00–04.59 WITA (owner 22 Des 2026). Produksi saja: dev dan CI tidak punya faktur untuk dihitung.
+    if (process.env.NODE_ENV === "production" && process.env.DATABASE_URL?.startsWith("postgres") && process.env.NEXT_PHASE !== "phase-production-build") {
+      const { mulaiJadwalItemSuper } = await import("./lib/form-kontrol/item-super-db");
+      mulaiJadwalItemSuper();
+    }
   }
 
   if (process.env.NEXT_RUNTIME === "edge") {

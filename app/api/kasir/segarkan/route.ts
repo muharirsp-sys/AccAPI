@@ -7,12 +7,15 @@
  * Main Functions: POST { tanggal, penuh?, konfirmasiHapus? } -> 200 lengkap/sebagian/jeda, 409 SEDANG_DIBACA / HAPUS_MASSAL,
  *   503 SESI_SINKRON, 502 BACA_GAGAL; `penuh` & `konfirmasiHapus` hanya pemegang kasir.buka (OM/Admin, D-01) -> selain itu 403.
  *   GET ?tanggal= -> status (belum_dibaca bila belum pernah). Status keluar lewat publikkan (akun & pemicu sebagai nama, waktu ISO).
- * Side Effects: POST = GET Accurate sales-receipt list.do/detail.do (baca-saja) + tulis cache kasir_pelunasan, kasir_pelunasan_faktur, kasir_pelunasan_baca; GET = SELECT saja.
+ *   Sesudah lengkap: kasus selisih tanggal itu dinilai ulang (perbaruiKasus; galatnya tidak menggagalkan pembacaan).
+ * Side Effects: POST = GET Accurate sales-receipt list.do/detail.do (baca-saja) + tulis cache kasir_pelunasan, kasir_pelunasan_faktur, kasir_pelunasan_baca +
+ *   INSERT kasir_kasus, kasir_kasus_event; GET = SELECT saja.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission } from "@/lib/rbac/resolve";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { bacaPelunasanHari, databaseIdSinkron, jawabanSegarkan, publikkan, statusBaca } from "@/lib/kasir/baca-pelunasan";
+import { bawaanHari, perbaruiKasus } from "@/lib/kasir/hari";
 import { PESAN_SESI_SINKRON, tanggalSah } from "@/lib/kasir/pembaca";
 
 export const runtime = "nodejs";
@@ -39,6 +42,9 @@ export async function POST(request: NextRequest) {
     }
     try {
         const hasil = await bacaPelunasanHari({ tanggal: body!.tanggal as string, pemicu: `manual:${gate.session.user.id}`, penuh, konfirmasiHapus });
+        if ((hasil.jenis === "selesai" || hasil.jenis === "jeda_lengkap") && hasil.status.status === "lengkap") {
+            await perbaruiKasus(body!.tanggal as string, hasil.status.databaseId, bawaanHari).catch((e) => console.error("[KASIR KASUS]", body!.tanggal, e));
+        }
         const j = await jawabanSegarkan(hasil);
         return NextResponse.json(j.body, { status: j.http });
     } catch (error) {

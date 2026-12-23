@@ -24,6 +24,9 @@ export const SOURCES = {
     kanvas: { perm: "rekapan_nota.view", url: (today: string) => `/api/rekapan-nota/kanvas?tanggal=${today}`, label: "Nota kanvas" },
     // ponytail: daftar OPC = 200 pengajuan terbaru (batas endpoint); hitungan di luar 200 itu tidak terlihat. Endpoint hitung khusus bila perlu.
     opc: { perm: "off_program_control.view", url: () => "/api/off-program-control/batches", label: "OFF Program Control" },
+    // Persetujuan promo (owner Q795): sumber sama untuk dua langkah; `giliranSaya` dihitung server per pemakai.
+    promoSm: { perm: "persetujuan_promo.sm", url: () => "/api/promo-rule/pengajuan", label: "Persetujuan promo", valid: (d: unknown) => Array.isArray(obj(d).rows) },
+    promoAccounting: { perm: "persetujuan_promo.accounting", url: () => "/api/promo-rule/pengajuan", label: "Persetujuan promo", valid: (d: unknown) => Array.isArray(obj(d).rows) },
     claimOutstanding: { perm: "claim_workflow.view", url: () => "/api/claim-workflow/outstanding", label: "Klaim outstanding" },
     claimPaid: { perm: "claim_workflow.view", url: () => "/api/claim-workflow?status=Paid&limit=200", label: "Klaim lunas" },
     users: { perm: "users.manage", url: () => "/api/admin/users/permissions", label: "User dan Izin" },
@@ -86,6 +89,8 @@ export const rupiahRingkas = (value: number) => value >= 1_000_000
     ? `Rp ${(value / 1_000_000).toLocaleString("id-ID", { maximumFractionDigits: 1 })} jt`
     : `Rp ${value.toLocaleString("id-ID")}`;
 
+const promoMenunggu = (data: unknown): TileValue => count(rows(obj(data).rows).filter((p) => p.giliranSaya === true).length, "pengajuan", "Belum berlaku sampai diputuskan", "warn");
+
 export type TileSpec = { title: string; subtitle: string; href: string; source: SourceKey; icon: string; pick: (data: unknown) => TileValue };
 
 export const TILES = {
@@ -122,6 +127,8 @@ export const TILES = {
     } },
     persetujuanOff: { title: "Persetujuan OFF", subtitle: "Menunggu Sales Manager", href: "/off-program-control?tab=sales", source: "opc", icon: "clipboard", pick: (data) =>
         count(opcBatches(data).filter(smActionable).length, "pengajuan", "Menunggu keputusan Anda", "warn", opcCapped(data)) },
+    promoSm: { title: "Persetujuan promo", subtitle: "Menunggu Sales Manager", href: "/persetujuan-promo", source: "promoSm", icon: "clipboard", pick: promoMenunggu },
+    promoAccounting: { title: "Persetujuan promo", subtitle: "Menunggu Accounting", href: "/persetujuan-promo", source: "promoAccounting", icon: "clipboard", pick: promoMenunggu },
     dikembalikan: { title: "Dikembalikan ke SPV", subtitle: "Menunggu perbaikan supervisor", href: "/off-program-control?tab=sales", source: "opc", icon: "undo", pick: (data) =>
         count(opcBatches(data).filter((b) => b.status === "Returned by SM").length, "pengajuan", "Belum dikirim ulang", "info", opcCapped(data)) },
     reviewKlaim: { title: "Review klaim OFF", subtitle: "Disetujui SM, belum direview Claim", href: "/off-program-control?tab=claim", source: "opc", icon: "file", pick: (data) =>
@@ -179,9 +186,9 @@ export type TileId = keyof typeof TILES;
 // Transfer menunggu (FastAPI hanya per tanggal), Outlet tanpa area (kueri hitung baru), Sync Accurate (belum ada endpoint).
 export const PROFILE_TILES: Record<string, TileId[]> = {
     admin: ["userTanpaGrup"],
-    finance: ["pembayaranOff"],
+    finance: ["pembayaranOff", "promoAccounting"],
     salesman: [],
-    sm: ["persetujuanOff", "dikembalikan"],
+    sm: ["persetujuanOff", "promoSm", "dikembalikan"],
     claim: ["reviewKlaim", "outstanding", "siapTutup"],
     fakturist: ["antrean", "batchTinjau", "selisih"],
     gudang: ["wave", "exception", "kanvas"],
@@ -203,7 +210,7 @@ export const PROFILE_LINKS: Record<string, LinkTile[]> = {
 };
 export const linksFor = (profileId: string | undefined, permKeys: ReadonlySet<string>) =>
     (profileId ? PROFILE_LINKS[profileId] ?? [] : []).filter((l) => !l.href || canAccessPathWithKeys(l.href, permKeys));
-const UNION_ORDER: TileId[] = ["antrean", "batchTinjau", "selisih", "wave", "exception", "kanvas", "persetujuanOff", "reviewKlaim", "pembayaranOff", "outstanding", "siapTutup", "dikembalikan", "userTanpaGrup"];
+const UNION_ORDER: TileId[] = ["antrean", "batchTinjau", "selisih", "wave", "exception", "kanvas", "persetujuanOff", "promoSm", "promoAccounting", "reviewKlaim", "pembayaranOff", "outstanding", "siapTutup", "dikembalikan", "userTanpaGrup"];
 
 /** Tile peran yang sumber DAN halaman tujuannya boleh dibuka; tanpa profil = gabungan tugas dari izin (maks 6). */
 export function tilesFor(profileId: string | undefined, permKeys: ReadonlySet<string>): TileId[] {

@@ -41,6 +41,7 @@ export default function Kontrol({ tanggal, cabang, principle }: { tanggal: strin
         { key: "o", header: "ORDER Form Kontrol → faktur", cell: (r) => <span className="grid gap-1">
             <span className="fi-tnum">{angka(r.order.berfaktur)} dari {angka(r.order.dilaporkan)} berfaktur</span>
             {r.order.terlambat > 0 && <StatusBadge tone="neg">{BATAS_FAKTUR_HARI[r.sumberOrder] === 0 ? `${angka(r.order.terlambat)} ORDER tanpa faktur di hari kunjungan` : `${angka(r.order.terlambat)} lewat ${BATAS_FAKTUR_HARI[r.sumberOrder]} hari tanpa faktur`}</StatusBadge>}
+            {(r.order.gangguan ?? 0) > 0 && <StatusBadge tone="info">{`${angka(r.order.gangguan)} menunggu pemulihan gangguan`}</StatusBadge>}
             {r.order.menunggu > 0 && <span className="fi-small fi-muted">{angka(r.order.menunggu)} menunggu faktur</span>}</span> },
         { key: "p", header: "Toko pindahan sudah order", align: "end", cell: (r) => <span className="fi-tnum">{r.pindahan.total ? `${angka(r.pindahan.order)} / ${angka(r.pindahan.total)}` : "–"}</span> },
         { key: "pt", header: "Outlet potensi (dikunjungi · order)", align: "end", cell: (r) => <span className="fi-tnum">{r.potensi.total
@@ -88,7 +89,7 @@ export default function Kontrol({ tanggal, cabang, principle }: { tanggal: strin
                 empty={{ title: "Tidak ada salesman", message: d?.pesan?.teks ?? "Tidak ada salesman dalam cakupan dan saringan ini." }}
                 mobileItem={(r) => <ListItem doc={r.nama} title={`ORDER berfaktur ${angka(r.order.berfaktur)}/${angka(r.order.dilaporkan)} · item super ditawarkan ${angka(r.itemSuper.ditawarkan)}/${angka(r.itemSuper.saran)}`}
                     amount={r.target.target ? persen(r.target.realisasi, r.target.target) : undefined}
-                    meta={[TIPE[r.sumberOrder], r.order.terlambat ? `${angka(r.order.terlambat)} order tanpa faktur` : "",
+                    meta={[TIPE[r.sumberOrder], r.order.terlambat ? `${angka(r.order.terlambat)} order tanpa faktur` : "", r.order.gangguan ? `${angka(r.order.gangguan)} menunggu pemulihan` : "",
                         r.pindahan.total ? `pindahan ${angka(r.pindahan.order)}/${angka(r.pindahan.total)}` : "",
                         r.potensi.total ? `potensi order ${angka(r.potensi.order)}/${angka(r.potensi.total)}` : "",
                         r.gps?.kunjungan ? `${angka(r.gps.kunjungan)} kunjungan${r.gps.rataMenit !== null ? ` rata-rata ${angka(r.gps.rataMenit)} mnt` : ""}` : "",

@@ -7,6 +7,7 @@ import { GET as getSegarkan, POST as postSegarkan } from "../../app/api/kasir/se
 import { GET as getCron } from "../../app/api/cron/kasir-pelunasan/route.ts";
 import { bawaan, belumDibaca, publikkan, type DepsBaca, type StatusBaca, type TokoBaca } from "./baca-pelunasan.ts";
 import { PESAN_SESI_SINKRON, tanggalCron } from "./pembaca.ts";
+import { bawaanHari } from "./hari.ts";
 import { tokoTiruan } from "./uji-toko-tiruan.ts";
 import { todayWita } from "../insentif-payment-date.ts";
 import { auth } from "../auth.ts";
@@ -27,7 +28,8 @@ function selectTiruan(antrean: unknown[][]) {
     };
 }
 
-async function dengan<T>(o: { sesi?: boolean; izin?: string[]; select?: unknown[][]; deps?: Partial<DepsBaca>; env?: Record<string, string | undefined> },
+async function dengan<T>(o: { sesi?: boolean; izin?: string[]; select?: unknown[][]; deps?: Partial<DepsBaca>; env?: Record<string, string | undefined>; kasus?: () => Promise<unknown>;
+    kasusLama?: string[] },
     fn: () => Promise<T>): Promise<T> {
     const simpan = [
         [auth.api, "getSession", Object.getOwnPropertyDescriptor(auth.api, "getSession")],
@@ -36,6 +38,10 @@ async function dengan<T>(o: { sesi?: boolean; izin?: string[]; select?: unknown[
         [globalThis, "fetch", Object.getOwnPropertyDescriptor(globalThis, "fetch")],
     ] as const;
     const depsLama = { ...bawaan };
+    const hariLama = { ...bawaanHari };
+    // perbaruiKasus (P0.4 3C) = satu transaksi DB per tanggal lengkap: bawaan uji tanpa DB.
+    Object.assign(bawaanHari, { db: { transaction: o.kasus ?? (async () => null),
+        execute: async () => ({ rows: (o.kasusLama ?? []).map((tanggal) => ({ tanggal })) }) } });
     const envLama = Object.fromEntries(["LOCAL_AUTH_BYPASS", "CRON_SECRET", "ACCURATE_SYNC_USER_ID", ...Object.keys(o.env ?? {})].map((k) => [k, process.env[k]]));
     delete process.env.LOCAL_AUTH_BYPASS;
     delete process.env.ACCURATE_SYNC_USER_ID;
@@ -51,6 +57,7 @@ async function dengan<T>(o: { sesi?: boolean; izin?: string[]; select?: unknown[
         return await fn();
     } finally {
         Object.assign(bawaan, depsLama);
+        Object.assign(bawaanHari, hariLama);
         for (const [obj, k, d] of simpan) {
             if (d) Object.defineProperty(obj, k, d);
             else delete (obj as unknown as Record<string, unknown>)[k];
@@ -204,11 +211,28 @@ test("segarkan: `penuh` / `konfirmasiHapus` hanya pemegang kasir.buka (OM/Admin)
     assert.equal((opsiTerima as { penuh: boolean }).penuh, true, "penuh diteruskan untuk kasir.buka");
 });
 
+test("segarkan P0.4: tanggal lengkap -> kasus dinilai ulang; galat kasus tidak menggagalkan jawaban (tinjauan S4)", async () => {
+    let kasus = 0;
+    const asli = console.error;
+    console.error = () => undefined;
+    try {
+        const jam = { t: Date.parse("2026-10-05T03:00:00Z") };
+        const r = await dengan({ izin: ["kasir.view"], kasus: async () => { kasus++; throw new Error("uji: kasus gagal"); }, deps: { kredensial: async () => KRED,
+            sesi: async () => ({ userId: "u-sinkron", databaseId: DB }), toko: () => tokoTiruan(jam, DB).toko, fetch: daftarKosong, sekarang: () => jam.t } },
+        () => postSegarkan(post({ tanggal: D })));
+        assert.deepEqual([r.status, kasus], [200, 1]);
+    } finally {
+        console.error = asli;
+    }
+});
+
 test("cron probe B2: penuh=1 serentak dengan cron biasa/tombol yang memegang lease -> penuh MENUNGGU dan tetap jalan untuk SEMUA tanggal", async () => {
     const rahasia = "rahasia-cron-uji";
     const jam = { t: Date.parse("2026-10-05T11:30:00Z") };
     const t = tokoTiruan(jam, DB);
-    const daftar = tanggalCron(todayWita(new Date()));
+    const hariIni = todayWita(new Date());
+    const daftar = tanggalCron(hariIni);
+    const malam = Array.from({ length: 14 }, (_, i) => geser(hariIni, -i - 1)).filter((x) => !daftar.includes(x)); // P0.4: baca ulang 14 hari, daftar saja
     for (const tanggal of daftar) await t.toko.klaim({ databaseId: DB, tanggal, token: `biasa-${tanggal}`, pemicu: "cron", penuh: false, akun: null });
     let tidurKe = 0;
     const tidur = async (ms: number) => {
@@ -220,8 +244,8 @@ test("cron probe B2: penuh=1 serentak dengan cron biasa/tombol yang memegang lea
         () => getCron(cron("?penuh=1", rahasia)));
     const b = await r.json() as { hasil: { tanggal: string; status: string }[] };
     assert.equal(r.status, 200, JSON.stringify(b));
-    assert.deepEqual(b.hasil.map((h) => [h.tanggal, h.status]), daftar.map((d) => [d, "lengkap"]));
-    assert.deepEqual(t.klaimPenuh, daftar.map((d) => `${d}:cron`), "baca penuh benar-benar jalan untuk SETIAP tanggal");
+    assert.deepEqual(b.hasil.map((h) => [h.tanggal, h.status]), [...daftar, ...malam].map((d) => [d, "lengkap"]));
+    assert.deepEqual(t.klaimPenuh, daftar.map((d) => `${d}:cron`), "baca penuh benar-benar jalan untuk SETIAP tanggal; baca ulang malam bukan baca penuh");
     assert.ok(tidurKe >= 2, "menunggu lease, bukan langsung menyerah");
 });
 
@@ -251,13 +275,13 @@ test("cron: cron biasa bertemu lease tombol = 202 berketerangan (bukan galat); p
 
 const geser = (t: string, hari: number) => new Date(Date.parse(`${t}T00:00:00Z`) + hari * 86_400_000).toISOString().slice(0, 10);
 
-test("cron: tanggal ≤ 7 hari yang bertanda baca penuh TERTUNDA ikut dibaca (klaim penuh, penanda kosong); penanda > 7 hari tidak", async () => {
+test("cron: tanggal ≤ 16 hari yang bertanda baca penuh TERTUNDA ikut dibaca (klaim penuh, penanda kosong); penanda > 16 hari tidak", async () => {
     const rahasia = "rahasia-cron-uji";
     const jam = { t: Date.parse("2026-10-05T03:00:00Z") };
     const t = tokoTiruan(jam, DB);
     const hariIni = todayWita(new Date());
-    const [d5, d10] = [geser(hariIni, -5), geser(hariIni, -10)];
-    for (const tanggal of [d5, d10]) {
+    const [d5, d17] = [geser(hariIni, -5), geser(hariIni, -17)];
+    for (const tanggal of [d5, d17]) {
         await t.toko.klaim({ databaseId: DB, tanggal, token: `x-${tanggal}`, pemicu: "cron", penuh: false, akun: "u-sinkron" });
         await t.toko.selesai(`x-${tanggal}`, DB, tanggal, { status: "lengkap", sebab: null, pesan: null, jumlahDaftar: 0, sisaDetail: 0 }, [], "u-sinkron");
         await t.toko.tandaiPenuhTertunda(DB, tanggal);
@@ -268,9 +292,9 @@ test("cron: tanggal ≤ 7 hari yang bertanda baca penuh TERTUNDA ikut dibaca (kl
     const b = await r.json() as { hasil: { tanggal: string; status: string }[] };
     assert.equal(r.status, 200, JSON.stringify(b));
     assert.ok(b.hasil.some((h) => h.tanggal === d5 && h.status === "lengkap"), "tanggal tertunda 5 hari lalu ikut dibaca");
-    assert.ok(!b.hasil.some((h) => h.tanggal === d10), "penanda > 7 hari kedaluwarsa");
+    assert.ok(!b.hasil.some((h) => h.tanggal === d17), "penanda > 16 hari kedaluwarsa");
     assert.ok(t.klaimPenuh.includes(`${d5}:cron`), "klaimnya baca penuh");
-    assert.deepEqual([t.rows.get(d5)!.penuhTertunda, t.rows.get(d10)!.penuhTertunda === null], [null, false]);
+    assert.deepEqual([t.rows.get(d5)!.penuhTertunda, t.rows.get(d17)!.penuhTertunda === null], [null, false]);
 });
 
 test("cron penuh=1: tanggal `tidak_sempat` (batas waktu route) ditandai baca penuh tertunda", async () => {
@@ -285,5 +309,53 @@ test("cron penuh=1: tanggal `tidak_sempat` (batas waktu route) ditandai baca pen
     const tak = b.hasil.filter((h) => h.status === "tidak_sempat").map((h) => h.tanggal);
     assert.equal(r.status, 502);
     assert.ok(tak.length >= 1, JSON.stringify(b));
-    assert.deepEqual(tk.tertunda, tak, "setiap tanggal tidak_sempat ditandai tertunda");
+    assert.deepEqual(tk.tertunda, tak.filter((x) => tanggalCron(todayWita(new Date())).includes(x)), "tanggal baca PENUH yang tidak_sempat ditandai tertunda (baca ulang malam tidak)");
+});
+
+test("cron P0.4 penuh=1: tanggal lama yang gagal dilanjutkan BIASA, bukan penuh (tinjauan S2); kasus lama terbuka ikut dibaca", async () => {
+    const rahasia = "rahasia-cron-uji";
+    const jam = { t: Date.parse("2026-10-05T03:00:00Z") };
+    const t = tokoTiruan(jam, DB);
+    const hariIni = todayWita(new Date());
+    const [d8, d16] = [geser(hariIni, -8), geser(hariIni, -16)]; // -16 = gagal pada baca ulang malam terakhirnya hari Sabtu (tinjauan S3)
+    for (const tanggal of [d8, d16]) {
+        await t.toko.klaim({ databaseId: DB, tanggal, token: `x-${tanggal}`, pemicu: "cron", penuh: false, akun: "u-sinkron" });
+        await t.toko.selesai(`x-${tanggal}`, DB, tanggal, { status: "gagal", sebab: "accurate_429", pesan: null, jumlahDaftar: 3, sisaDetail: 1 }, [], "u-sinkron");
+    }
+    jam.t += 2 * 3_600_000;
+    const r = await dengan({ env: { CRON_SECRET: rahasia }, kasusLama: ["2026-01-05"], deps: { kredensial: async () => KRED,
+        sesi: async () => ({ userId: "u-sinkron", databaseId: DB }), toko: () => t.toko, fetch: daftarKosong, sekarang: () => jam.t, tidur: async (ms: number) => { jam.t += ms; } } },
+    () => getCron(cron("?penuh=1", rahasia)));
+    const b = await r.json() as { hasil: { tanggal: string; status: string }[] };
+    for (const x of [d8, d16, "2026-01-05"]) assert.equal(b.hasil.find((h) => h.tanggal === x)?.status, "lengkap", x);
+    assert.deepEqual(t.klaimPenuh, tanggalCron(hariIni).map((x) => `${x}:cron`));
+});
+
+test("cron P0.4: tanggal ≤ 16 hari yang belum lengkap diulang paling cepat 1 jam; kasus diperbarui per tanggal lengkap dan galatnya tidak menggagalkan baca", async () => {
+    const rahasia = "rahasia-cron-uji";
+    const jam = { t: Date.parse("2026-10-05T03:00:00Z") };
+    const t = tokoTiruan(jam, DB);
+    const hariIni = todayWita(new Date());
+    const d5 = geser(hariIni, -5);
+    await t.toko.klaim({ databaseId: DB, tanggal: d5, token: "x", pemicu: "cron", penuh: false, akun: "u-sinkron" });
+    await t.toko.selesai("x", DB, d5, { status: "sebagian", sebab: null, pesan: null, jumlahDaftar: 3, sisaDetail: 1 }, [], "u-sinkron");
+    let kasus = 0;
+    const jalan = async () => {
+        const asli = console.error;
+        console.error = () => undefined;
+        try {
+            const r = await dengan({ env: { CRON_SECRET: rahasia }, kasus: async () => { kasus++; throw new Error("uji: kasus gagal"); },
+                deps: { kredensial: async () => KRED, sesi: async () => ({ userId: "u-sinkron", databaseId: DB }), toko: () => t.toko, fetch: daftarKosong, sekarang: () => jam.t } },
+            () => getCron(cron("", rahasia)));
+            return { http: r.status, hasil: (await r.json() as { hasil: { tanggal: string; status: string; kasus?: string }[] }).hasil };
+        } finally {
+            console.error = asli;
+        }
+    };
+    jam.t += 30 * 60_000;
+    const dini = await jalan();
+    assert.ok(!dini.hasil.some((h) => h.tanggal === d5), "30 menit: belum diulang");
+    assert.deepEqual([dini.http, kasus, dini.hasil.every((h) => h.kasus === "gagal")], [200, dini.hasil.length, true]);
+    jam.t += 31 * 60_000;
+    assert.ok((await jalan()).hasil.some((h) => h.tanggal === d5 && h.status === "lengkap"), "61 menit: diulang sampai lengkap");
 });

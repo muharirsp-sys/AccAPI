@@ -155,7 +155,9 @@ export async function bacaDaftar(tanggal: string, ambil: (halaman: number) => Pr
     throw new GalatBaca("terpotong", `daftar pelunasan ${tanggal} bergeser selama dibaca dua kali berturut-turut (${alasan})`);
 }
 
-export type HasilDetail = { ok: true; pelunasan: Pelunasan } | { ok: false; sebab: "bentuk" | "nominal" | "berubah"; pesan: string };
+/** Pelunasan + nomor dan tanggal cek (hanya BANK_CHEQUE; tanggal yang tak terbaca = transDate, supaya baris tidak dibaca ulang terus). */
+export type PelunasanDibaca = Pelunasan & { cek?: { nomor: string | null; tanggal: string } };
+export type HasilDetail = { ok: true; pelunasan: PelunasanDibaca } | { ok: false; sebab: "bentuk" | "nominal" | "berubah"; pesan: string };
 
 /** Skala nilai TEPAT: 1e-20 Rp (BigInt). Accurate mengirim nominal hasil hitung diskon hingga 6 desimal (82250.0988, 1695228.659414). */
 const SKALA = 20;
@@ -235,7 +237,8 @@ export function uraiDetail(d: unknown, tanggal: string, harap: { id: number; nom
         if (!Number.isSafeInteger(ip) || !Number.isSafeInteger(jumlahFaktur)) return { ok: false, sebab: "nominal", pesan: `${di} invoicePayment: Nominal di luar batas` };
         faktur.set(fakturId, { fakturId, nomorFaktur: lama?.nomorFaktur ?? (teks(inv?.number) || null), masterSalesmanId, invoicePayment: jumlahFaktur });
     }
-    return { ok: true, pelunasan: { id: harap.id, nomor, tanggal: tgl, metode, chequeAmount: cheque, faktur: [...faktur.values()] } };
+    const cek = metode === "BANK_CHEQUE" ? { cek: { nomor: teks(r.chequeNo) || null, tanggal: dariTanggalAccurate(r.chequeDate) ?? tgl } } : {};
+    return { ok: true, pelunasan: { id: harap.id, nomor, tanggal: tgl, metode, chequeAmount: cheque, faktur: [...faktur.values()], ...cek } };
 }
 
 /**

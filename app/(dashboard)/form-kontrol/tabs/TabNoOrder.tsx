@@ -54,7 +54,7 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
         const p = new URLSearchParams({ date: tanggal, principle });
         p.set("salesCode", salesCode);
         const [ao, alasan] = await Promise.all([
-            bacaFk(`/api/form-kontrol/ao-control?${p}`, (d) => keBarisRute(d.rows, principle).filter((r) => r.status === "not_order")),
+            bacaFk(`/api/form-kontrol/ao-control?${p}`, (d) => keBarisRute(d.rows, principle).filter((r) => r.status === "not_order" && !r.tujuan)),
             bacaFk("/api/form-kontrol/reasons", (d) => (Array.isArray(d.rows) ? d.rows : []) as Reason[]),
         ]);
         if (ao.status !== "siap") return { status: "galat", error: `Toko tidak order gagal dimuat. ${ao.error ?? ""}`.trim() };

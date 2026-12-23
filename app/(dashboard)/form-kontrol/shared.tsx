@@ -11,7 +11,7 @@
 import { createContext, useCallback, useContext, useEffect } from "react";
 import { useLoad, type Load } from "@/components/fiori/interactive";
 import { StatusBadge } from "@/components/fiori/core";
-import { lokasiPerkiraan } from "@/lib/form-kontrol/constants";
+import { lokasiPerkiraan, type StatusPelanggan } from "@/lib/form-kontrol/constants";
 import type { StatusNoo } from "@/lib/form-kontrol/noo-aturan";
 import { KOSONG, waktuWita } from "@/lib/tampil";
 
@@ -30,6 +30,8 @@ export interface Scope {
     smName?: string;
     allowedSalesCodes: string[] | null;
     allowedSpvIds?: string[] | null;
+    /** Rute Sales lain yang sedang digantikan akun ini (pengganti sementara, 22 Des 2026). */
+    menggantikan?: { salesCode: string; salesName: string; sampai: string; principles: string[] }[];
 }
 
 export interface JksRow {
@@ -75,6 +77,8 @@ export interface AoRow {
     needsAttention: boolean;
     checkinAt?: string | null;   // ISO — null = belum check-in hari ini
     checkoutAt?: string | null;  // ISO — non-null = kunjungan selesai
+    /** cek_outlet = kunjungan outlet NKA, bukan "tidak order". */
+    tujuan?: string | null;
     /** FK-MSM2: kunjungan luar rute (toko tidak di JKS hari ini). */
     luarRute?: boolean;
     /** Ada baris AO untuk toko ini (status apa pun, juga "tidak dikunjungi" dari Kirim status rute) — `status` default "not_visited" tidak membedakan. */
@@ -107,6 +111,8 @@ export interface AoRow {
     orderRef?: string | null;
     /** Nota belum lunas toko dari data sinkron (owner 16 Nov 2026); null = tidak diketahui (tidak tampil). */
     nota?: { jumlah: number; sisa: number; umurMaks: number; lewatTempo: number } | null;
+    /** P0.2: identitas toko vs pelanggan Accurate divisi ini; null = NOO / server lama (tidak tampil). */
+    statusPelanggan?: StatusPelanggan | null;
 }
 
 export interface Reason {
@@ -125,7 +131,7 @@ export interface FreqRow {
     overVisit: boolean;
 }
 
-export type TabKey = "jks" | "koordinat" | "lokasi" | "item-super" | "ao" | "no-order" | "laporan" | "briefing" | "sm-control" | "frekuensi" | "hierarki" | "noo";
+export type TabKey = "jks" | "koordinat" | "lokasi" | "item-super" | "ao" | "no-order" | "laporan" | "tindak-lanjut" | "kinerja" | "peluang" | "briefing" | "sm-control" | "frekuensi" | "hierarki" | "noo";
 
 // ── Constants ──────────────────────────────────────────────────────────────
 
@@ -142,6 +148,12 @@ export const TABS: { key: TabKey; label: string; roles: string[] }[] = [
     // Tab Merchandising lama dihapus (S5): merch bagian wizard kunjungan (ber-foto/GPS); SPV melihat hasilnya di Dashboard SPV.
     // Bukan modul Laporan Harian (email ekspor Accurate): ini laporan kunjungan salesman ke SPV.
     { key: "laporan", label: "Laporan Kunjungan", roles: ["salesman", "spv", "staff", "admin", "manager"] },
+    // Owner 22 Des 2026: putusan retur kunjungan, toko perlu ditinjau, outlet NKA perlu tindakan.
+    { key: "tindak-lanjut", label: "Tindak Lanjut", roles: ["spv", "sm", "admin", "manager", "admin_sales"] },
+    // Owner 22 Des 2026: Value/AO/EC terhadap laju kalender kerja, bukti, usulan frekuensi.
+    { key: "kinerja", label: "Kinerja Sales", roles: ["spv", "sm", "admin", "manager", "admin_sales"] },
+    // Owner 22 Des 2026: toko aktif yang belum membeli principal ini; Sales mencatat hasil, BD memutus yang tanpa pemilik.
+    { key: "peluang", label: "Peluang", roles: ["salesman", "spv", "sm", "admin", "manager", "admin_sales"] },
     { key: "briefing", label: "Briefing SPV", roles: ["spv", "sm", "admin", "manager"] },
     { key: "sm-control", label: "Kontrol SM", roles: ["sm", "admin", "manager"] },
     { key: "frekuensi", label: "Frekuensi Kunjungan", roles: ["admin", "manager", "admin_sales", "sm"] },

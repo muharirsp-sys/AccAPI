@@ -114,7 +114,7 @@ function multipart(data: unknown, bukti?: { isi: Uint8Array; nama: string }) {
     if (bukti) fd.set("bukti", new File([bukti.isi], bukti.nama));
     return new NextRequest("http://app.test/api/kasir/setoran", { method: "POST", body: fd });
 }
-const baku = { tanggal: D, orang: "S-A", tunai: "1250000", transfer: "0", giro: "0", noFormKasir: "FK-0415", dasar: [] };
+const baku = { tanggal: D, kiriman: "0b0e6a3c-1111-4222-8333-444455556666", orang: "S-A", tunai: "1250000", transfer: "0", giro: "0", noFormKasir: "FK-0415", dasar: [] };
 type Badan = { ok: boolean; kode?: string; field?: string; error?: string; buktiUrl?: string | null };
 
 test("route Kasir: tanpa sesi 401; tanpa kunci yang tepat 403 (view/catat/tutup/buka dipisah)", async () => {
@@ -151,7 +151,12 @@ test("POST setoran: 400 INPUT_SALAH + field sebelum DB / berkas (desimal 3, nega
         [{ giro: "" }, "giro"],
         [{ noFormKasir: "  " }, "noFormKasir"],
         [{ noFormKasir: undefined }, "noFormKasir"],
-        [{ transfer: "500" }, "buktiTransfer"],
+        [{ transfer: "500" }, "bank"], // P0.4: bank wajib
+        [{ transfer: "500", bank: "Bank Entah" }, "bank"],
+        [{ bank: "Permata" }, "bank"], // bank tanpa Transfer
+        [{ transfer: "500", bank: "Permata" }, "buktiTransfer"],
+        [{ transfer: "500", bank: "Permata", buktiLama: true }, "buktiTransfer"], // bukti lama hanya untuk koreksi
+        [{ ganti: 5 }, "ganti"],
         [{ giro: "500" }, "giroNomor"],
         [{ giro: "500", giroNomor: "BG-1" }, "giroJatuhTempo"],
         [{ giro: "500", giroNomor: "BG-1", giroJatuhTempo: "2026-02-30" }, "giroJatuhTempo"],
@@ -163,6 +168,8 @@ test("POST setoran: 400 INPUT_SALAH + field sebelum DB / berkas (desimal 3, nega
         [{ tanggal: "2026-10-06" }, "tanggal"],
         [{ tanggal: "05/10/2026" }, "tanggal"],
         [{ orang: "" }, "orang"],
+        [{ kiriman: undefined }, "kiriman"], // layar versi lama
+        [{ kiriman: "123" }, "kiriman"],
         [{ dasar: "x" }, "dasar"],
         [{ dasar: [{ kode: "S-A", revisi: 0 }] }, "dasar"],
         [{ dasar: [{ kode: "S-A", revisi: 1 }, { kode: "S-A", revisi: 2 }] }, "dasar"],
@@ -183,7 +190,7 @@ test("POST setoran: 400 INPUT_SALAH + field sebelum DB / berkas (desimal 3, nega
 });
 
 test("POST setoran multipart: magic bytes palsu / > 5 MB / transfer 0 + berkas -> 400 tanpa berkas tertinggal; galat pasti -> berkas DIHAPUS; TIDAK_PASTI -> berkas DIBIARKAN", async () => {
-    const transfer = { ...baku, transfer: "500000" };
+    const transfer = { ...baku, transfer: "500000", bank: "Permata" };
     for (const [data, bukti] of [
         [transfer, { isi: new TextEncoder().encode("bukan gambar"), nama: "bukti.jpg" }],
         [transfer, { isi: Uint8Array.from([0x25, 0x50, 0x44, 0x46]), nama: "bukti.pdf" }], // "%PDF" tanpa "-"
@@ -242,7 +249,7 @@ test("POST setoran multipart: magic bytes palsu / > 5 MB / transfer 0 + berkas -
 });
 
 test("POST setoran: gambar bukti DI-ENCODE ULANG (EXIF/GPS & polyglot terbuang, ≤ 2000 px, JPEG); gambar rusak 400; PDF apa adanya", async () => {
-    const transfer = { ...baku, transfer: "500000" };
+    const transfer = { ...baku, transfer: "500000", bank: "Permata" };
     // PNG 3000×1500 ber-EXIF (penanda "GPS-RAHASIA") + muatan polyglot sesudah IEND.
     const asli = await sharp({ create: { width: 3000, height: 1500, channels: 3, background: { r: 10, g: 120, b: 200 } } })
         .withExif({ IFD0: { Copyright: "GPS-RAHASIA" } }).png().toBuffer();
@@ -299,7 +306,7 @@ test("POST setoran: PNG TRANSPARAN berteks hitam -> JPEG berlatar PUTIH (bukan s
     for (const [nama, isi] of varian) {
         assert.ok((await sharp(isi).metadata()).hasAlpha, `${nama}: masukan memang beralfa`);
         const r = await dengan({ izin: ["kasir.catat"], transaksi: transaksiTiruan("commit", []) }, async (dir) => {
-            const res = await postSetoran(multipart({ ...baku, transfer: "500000" }, { isi: new Uint8Array(isi), nama: "t.png" }));
+            const res = await postSetoran(multipart({ ...baku, transfer: "500000", bank: "Permata" }, { isi: new Uint8Array(isi), nama: "t.png" }));
             const [f] = await readdir(dir);
             return { status: res.status, st: f ? await sharp(await readFile(path.join(dir, f))).stats() : null };
         });
@@ -386,6 +393,7 @@ test("POST jelaskan/tutup/buka + GET hari: 400 INPUT_SALAH + field", async () =>
         [{ tindakLanjut: undefined }, "tindakLanjut"],
         [{ jenis: "lain" }, "jenis"],
         [{ angka: { pelunasan: "100.001", setoran: "0" } }, "angka.pelunasan"],
+        [{ angka: { pelunasan: "100", setoran: "0", laporan: "x" } }, "angka.laporan"],
         [{ jenis: "tak_teralokasi", pelunasanId: 5, angka: { sisa: "0" } }, "angka.sisa"],
         [{ jenis: "tak_teralokasi", pelunasanId: "5", angka: { sisa: "-10" } }, "pelunasanId"],
         [{ tanggal: "2026-10-06" }, "tanggal"],
@@ -456,10 +464,10 @@ function muatan(baca: StatusBaca | null): Muatan {
     const pelunasan = baca ? [{ id: 11, nomor: "SR/11", tanggal: D, metode: "CASH_OTHER", chequeAmount: 10_000_000, faktur: [{ fakturId: 1, masterSalesmanId: 1, invoicePayment: 10_000_000 }] },
         { id: 12, nomor: "SR/12", tanggal: D, metode: "CREDIT_CARD", chequeAmount: 500_000, faktur: [] }] : [];
     const setoran = [{ id: 7, salesmanKode: "S-A", revisi: 1, tunai: 9_000_000, transfer: 0, giro: 0, giroNomor: null, giroJatuhTempo: null, noFormKasir: "FK-1",
-        buktiTransfer: null, catatan: null, dicatatOleh: "u-kasir", dicatatPada: JAM }];
+        buktiTransfer: null, catatan: null, dicatatOleh: "u-kasir", dicatatPada: JAM, rincian: [] }];
     return {
         tanggal: D, databaseId: baca ? "DB-UJI" : "", events: [], setoran, catatan: [], catatanTak: [], baca, pelunasan, peta: PETA,
-        namaKode: new Map([["S-A", "SALES A"]]), pegawai: [{ kode: "S-A", orang: "S-A", nama: "SALES A" }], kodeDikenal: new Set(["S-A"]),
+        namaKode: new Map([["S-A", "SALES A"]]), pegawai: [{ kode: "S-A", orang: "S-A", nama: "SALES A" }], kodeDikenal: new Set(["S-A"]), kasus: [],
         hasil: rekonsiliasiHari({ tanggal: D, pelunasan, setoran, peta: PETA }),
     };
 }

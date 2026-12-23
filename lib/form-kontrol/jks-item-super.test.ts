@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { frekuensiBawaan, hariBaku, hariCocok, mingguSiklus, paritasMinggu, polaBerlaku, terjadwalPada } from "./constants";
 import { bacaJksWebLl, polaDariMinggu, tebakPeta, nilaiUntukPeta } from "./jks-webll";
-import { MAKS_SARAN_WAJIB, bacaItemSuper, periksaTawaran, pilihSaran, type SaranItemSuper } from "./item-super";
+import { MAKS_SARAN_WAJIB, channelToko, hitungItemSuper, periksaTawaran, pilihSaran, type OmzetKelompok, type SaranItemSuper } from "./item-super";
+import { jendelaBulan } from "./omzet-barang";
 
 test("minggu siklus = nomor minggu ISO 2026 ((n-1) mod 4)+1, selaras paritas, tidak melompat di tahun 53 minggu", () => {
     assert.equal(mingguSiklus("2026-10-12"), "m2"); // ISO 42
@@ -103,35 +104,44 @@ test("tebak peta: nama format baru Accurate \"NAMA_ KODE\" (20 Nov 2026) cocok d
     assert.deepEqual(t.sales, { "IRDAWATI ALIM_ KN2": "E1", "KN_MT2__MELIZA": "E2" });
 });
 
-const item = (x: Record<string, unknown>) => ({ PRINCIPAL: "UNITAMA SARI MAS, PT", CHANNEL: "GT", RANK: 1, "KODE BARANG": "U3020202007510",
-    "NAMA BARANG": "DH 75G", "OMZET RATA-RATA / BULAN (ACUAN)": 100, KONTRIBUSI: 0.1, "JUMLAH TOKO BELI": 10, ...x });
-const petaItem = { principal: { "UNITAMA SARI MAS, PT": "UNITAMA" }, sales: { DANI: "EMP-9" } };
+const om = (kode: string, omzet: number, x: Partial<OmzetKelompok> = {}): OmzetKelompok => ({ principle: "P", channel: "GT", salesCode: "", omzet, toko: 3,
+    kode: [{ kode, nama: `BARANG ${kode}`, aktif: true }], ...x });
 
-test("item super: varian 13 digit + KODE DIGABUNG jadi satu saran; principal tak dipetakan dilewati; kode dobel = galat", () => {
-    const r = bacaItemSuper([
-        item({}),
-        item({ RANK: 2, "KODE BARANG": "U3020202007510N", "OMZET RATA-RATA / BULAN (ACUAN)": 300 }),
-        item({ RANK: 3, "KODE BARANG": "U9", "KODE DIGABUNG (KODE LAIN DI PENJUALAN)": "U8; U7" }),
-        item({ PRINCIPAL: "LAIN, PT", "KODE BARANG": "Z1" }),
-    ], [item({ SALES: "DANI", "KELOMPOK TOKO": "MT", "KODE BARANG": "U5" })], petaItem);
-    assert.deepEqual(r.galat, []);
-    assert.deepEqual(r.lewat.principal, ["LAIN, PT"]);
-    const gt = r.saran.filter((s) => s.channel === "GT");
-    assert.equal(gt.length, 2);
-    assert.equal(gt[0].kodeBarang, "U3020202007510N"); // omzet terbesar = kode utama
-    assert.deepEqual(gt[0].kodeLain, ["U3020202007510"]);
-    assert.deepEqual(gt[1].kodeLain, ["U7", "U8"]);
-    assert.deepEqual(gt.map((s) => s.peringkat), [1, 2]);
-    assert.equal(r.varianDigabung, 1);
-    assert.equal(r.saran.find((s) => s.salesCode === "EMP-9")?.channel, "MT");
-    const dobel = bacaItemSuper([item({}), item({ RANK: 2 })], [], petaItem);
-    assert.equal(dobel.galat.length, 1);
+test("item super: ambil sampai 80% omzet (yang melewati ambang ikut), channel dan salesman dihitung sendiri-sendiri", () => {
+    const r = hitungItemSuper([om("C", 100), om("A", 600), om("B", 250), om("D", 50), om("X", -40),
+        om("M", 10, { channel: "MT" }), om("B", 90, { salesCode: "S1" }), om("A", 10, { salesCode: "S1" }), om("A", 9, { salesCode: "S2" })],
+        new Map([["P|GT|S1", 30], ["P|GT|S2", 29]]), 6);
+    const kode = (ch: string, sales: string) => r.filter((x) => x.channel === ch && x.salesCode === sales).map((x) => x.kodeBarang);
+    assert.deepEqual(kode("GT", ""), ["A", "B"]);          // 60% lalu 85%: B melewati 80% dan ikut, C tidak
+    assert.deepEqual(kode("MT", ""), ["M"]);
+    assert.deepEqual(kode("GT", "S1"), ["B"]);
+    assert.deepEqual(kode("GT", "S2"), []);                // 29 transaksi: memakai daftar channel
+    const a = r.find((x) => x.kodeBarang === "A" && !x.salesCode)!;
+    assert.deepEqual([a.kontribusi, a.omzetRata, a.jumlahToko, a.peringkat], [0.6, 100, 3, 1]);
+});
+
+test("item super: kode utama = varian aktif terbesar; kelompok nonaktif dihitung di omzet tetapi tidak ditawarkan", () => {
+    const r = hitungItemSuper([
+        om("", 500, { kode: [{ kode: "Z9", nama: "LAMA", aktif: false }, { kode: "Z1", nama: "BARU", aktif: true }, { kode: "Z0", nama: "LAIN", aktif: true }] }),
+        om("", 300, { kode: [{ kode: "Q", nama: "BERHENTI", aktif: false }] }), om("C", 200)], new Map(), 6);
+    assert.deepEqual(r.map((x) => [x.kodeBarang, x.kodeLain, x.peringkat]), [["Z1", ["Z0", "Z9"], 1]]);
+});
+
+test("item super: tepat 80% tidak menarik barang berikutnya; jendela = 6 bulan penuh sebelum bulan berjalan", () => {
+    assert.deepEqual(hitungItemSuper([om("A", 80), om("B", 20)], new Map(), 6).map((x) => x.kodeBarang), ["A"]);
+    assert.deepEqual(jendelaBulan("2026-12-22"), { dari: "2026-06-01", sampai: "2026-11-30", periode: "Jun s/d Nov 2026" });
+    assert.deepEqual(jendelaBulan("2027-03-01"), { dari: "2026-09-01", sampai: "2027-02-28", periode: "Sep 2026 s/d Feb 2027" });
+});
+
+test("channel toko: TT dan lainnya GT, NKA dan akun kantor OFFICE", () => {
+    assert.deepEqual([channelToko("TT"), channelToko(null), channelToko("mt"), channelToko("NKA"), channelToko("GT", "OFFICE_ ABC"), channelToko("MT", "FS_MT_OFFICE_X"),
+        channelToko("GT", "SALES A")], ["GT", "GT", "MT", "OFFICE", "OFFICE", "OFFICE", "GT"]);
 });
 
 const s = (kode: string, peringkat: number, x: Partial<SaranItemSuper> = {}): SaranItemSuper => ({ principle: "P", channel: "GT", salesCode: "",
     kodeBarang: kode, kodeLain: [], namaBarang: kode, peringkat, kontribusi: null, omzetRata: null, jumlahToko: null, ...x });
 
-test("saran toko: yang belum dibeli didahulukan (varian dihitung), maks MAKS_SARAN_WAJIB; daftar MT khusus sales menang", () => {
+test("saran toko: yang belum dibeli didahulukan (varian dihitung), maks MAKS_SARAN_WAJIB; daftar khusus sales menang", () => {
     const semua = [s("A", 1), s("B", 2, { kodeLain: ["B2"] }), s("C", 3), ...Array.from({ length: 15 }, (_, i) => s(`X${i}`, 4 + i)),
         s("M1", 1, { channel: "MT", salesCode: "S1" }), s("M9", 1, { channel: "MT" })];
     const p = pilihSaran(semua, { principle: "P", channel: "GT", salesCode: "S1" }, new Map([["A", "2026-11-01"], ["B2", "2026-10-20"]]));

@@ -14,7 +14,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, isNotNull, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { canAccessSales, resolveScope } from "@/lib/form-kontrol/scope";
+import { canAccessSales, resolveScope, sedangMenggantikan } from "@/lib/form-kontrol/scope";
 import { branch, customer } from "@/db/schema";
 import { cakupanCabang, jawabGalat, pilihPelangganRute } from "@/lib/order-cabang";
 import { channelOutlet } from "@/lib/principal-validation";
@@ -46,10 +46,12 @@ export async function GET(request: NextRequest) {
     const salesCode = request.nextUrl.searchParams.get("salesCode")?.trim();
     if (salesCode) {
         const tolak = () => NextResponse.json({ ok: false, kode: "RUTE_SALES", error: "Divisi salesman tidak terverifikasi atau di luar akses Anda." }, { status: 403 });
-        if (!gate.session || !gate.perms.has("form_kontrol.view") || (!cakupan.semua && cakupan.salesCode !== salesCode)
-            || !canAccessSales(await resolveScope(gate.session), salesCode)) return tolak();
+        if (!gate.session || !gate.perms.has("form_kontrol.view")) return tolak();
+        // Pengganti sementara (owner 22 Des 2026): pelanggan dicari di divisi rute yang digantikan, selama masa tugasnya.
+        const fk = await resolveScope(gate.session), ganti = sedangMenggantikan(fk, salesCode);
+        if (!ganti && ((!cakupan.semua && cakupan.salesCode !== salesCode) || !canAccessSales(fk, salesCode))) return tolak();
         // Akun lintas divisi harus mengikuti karyawan Accurate tujuan, bukan memilih pelanggan pertama.
-        if (cakupan.semua) {
+        if (cakupan.semua || ganti) {
             const { rows } = await db.execute(sql`SELECT e.branch_id, b.name FROM sales_profile s JOIN accurate_employee e
                 ON upper(trim(e.number)) = upper(trim(s.sales_code)) JOIN branch b ON b.id=e.branch_id
                 WHERE s.sales_code=${salesCode} AND s.accurate_linked AND e.salesman AND e.suspended IS NOT TRUE AND b.suspended IS NOT TRUE`);

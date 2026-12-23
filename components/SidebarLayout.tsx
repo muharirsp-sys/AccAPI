@@ -11,7 +11,7 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { KeyRound, LifeBuoy, LoaderCircle, LogOut, Menu, Search, X } from "lucide-react";
+import { ClipboardList, KeyRound, LifeBuoy, LoaderCircle, LogOut, Menu, Search, X } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { canAccessPathWithKeys } from "@/lib/rbac";
 import { HOME_ITEM, activeNavigationItem, navigationForPermissions, profileFor, roleShortcuts, type WorkspaceGroup, type WorkspaceItem } from "@/config/workspace-navigation";
@@ -109,6 +109,10 @@ export default function SidebarLayout({ children, localAuthRole, permKeys, prima
                         <KeyRound className="fi-icon" aria-hidden /><b>Sesi Accurate</b><small>Masuk dan pilih database</small>
                     </Link>
                 )}
+                {/* Cara manual tiap modul (owner 23 Des 2026, Q1142): formulir yang cocok dengan halaman ini. */}
+                <Link href={`/pemulihan?dari=${encodeURIComponent(pathname)}`} prefetch={false} className="fi-menu-item" onClick={() => document.getElementById("fi-menu-profile")?.hidePopover()}>
+                    <ClipboardList className="fi-icon" aria-hidden /><b>Cara manual</b><small>Formulir saat sistem terganggu</small>
+                </Link>
                 <button type="button" className="fi-menu-item" popoverTarget="fi-menu-profile" popoverTargetAction="hide" onClick={() => window.dispatchEvent(new CustomEvent(OPEN_HELP_EVENT, { detail: { returnFocus: avatarRef.current } }))}>
                     <LifeBuoy className="fi-icon" aria-hidden /><b>Bantuan</b><small>Asisten dan panduan</small>
                 </button>

@@ -456,3 +456,92 @@ berbeda dari GET `/api/kasir`, ia TIDAK mencatat `kunci` otomatis 20.00 (uji PG:
 
 **Plafon (ponytail)**: tiap muat Beranda profil Kasir = satu `muatDalam` (beban sama dengan satu GET `/api/kasir`) + satu SELECT event; tanpa cache.
 Jalan naik bila berat: kueri hitung khusus (tanpa memuat seluruh hari) — tetapi angkanya harus tetap identik dengan layar.
+
+## 10. Tiga sumber, setoran per kejadian, kasus (P0.4 tahap 3, owner 22 Des 2026)
+
+Bagian ini MENGGANTI bagian lama yang bertentangan (§1 "ikut salesman faktur", §8.3–§8.6 bentuk setoran/jelaskan/tutup).
+
+### 10.1 Aturan
+- **Tiga sumber per orang per hari:** laporan Sales (`ao_control_daily` tertagih, instrumen bayar) | setoran Kasir | pelunasan Accurate.
+- **Pemilik uang pelunasan** = Sales yang MELAPOR menagih nota itu pada tanggal yang sama; tanpa laporan = salesman faktur (aturan 11 Okt).
+- **Status** (toleransi tetap: setoran boleh dibulatkan ke atas ke Rp 100):
+
+| status | arti | wajib dijelaskan sebelum Tutup |
+|---|---|---|
+| `klop` | ketiga sumber sama | – |
+| `belum_setor` | ada laporan/pelunasan, setoran belum ada | ya |
+| `selisih` | setoran ≠ laporan, atau pelunasan > setoran; tanpa laporan: setoran ≠ pelunasan | ya |
+| `setoran_tanpa_pelunasan` | setoran tanpa laporan dan tanpa pelunasan | ya |
+| `menunggu_posting` | setoran = laporan, Accurate belum semuanya | tidak |
+| `metode_beda` | total cocok, metode atau bank berbeda | tidak |
+
+- **Bank pelunasan** dibaca dari awalan nomor (110105 Maybank, 110106/110107 Permata, 110108 BRI). Bank hanya dibandingkan bila kedua sisi seluruhnya
+  salah satu dari tiga bank itu.
+
+### 10.2 Setoran per kejadian (`kasir_setoran.rincian`, POST /api/kasir/setoran)
+- `kiriman` (uuid dari dialog) wajib. Nomor yang sudah tersimpan = 200 `sudahAda: true` tanpa baris baru (nominal beda = 409 KIRIMAN_BEDA). Nominal sama TANPA nomor yang sama adalah
+  setoran lain (409 SETORAN_BERUBAH bila `dasar` usang), tidak pernah dianggap klik ganda. Layar versi lama (tanpa `kiriman`) ditolak 400.
+- Tanpa `ganti` = setoran BARU yang ditambahkan. Dengan `ganti: "<id kejadian>"` = koreksi kejadian itu (semua nominal 0 = dibatalkan).
+- `bank` (salah satu `BANK_TRANSFER`) wajib bila Transfer > 0. `buktiLama: true` hanya bersama `ganti` dan transfer yang sama.
+- Tiap simpanan tetap satu revisi baru (append-only) yang memuat SEMUA kejadian; kolom total lama = jumlahnya. Paling banyak 50 kejadian per orang per hari.
+- Baris sebelum 0053 (`rincian` NULL) dibaca sebagai satu kejadian ber-id `r<id baris>`.
+- Bukti: `GET /api/kasir/bukti?id=<setoranId>&kejadian=<id kejadian>` (`kasir.view` / `pelunasan.kirim` / `finance.view`).
+
+### 10.3 Jelaskan dan Tutup
+- `POST /api/kasir/jelaskan` jenis selisih: `angka` wajib memuat `laporan` (teks nominal, atau null bila tidak ada). Beda dari server = 409 ANGKA_BERUBAH.
+- `POST /api/kasir/tutup` menjawab `{ event, kasus: ["KASUS-2026-00001", …] }` (kasus yang baru dibuat).
+
+### 10.4 Kasus (`kasir_kasus` + `kasir_kasus_event`, append-only)
+| jenis | dibuat | penanggung jawab |
+|---|---|---|
+| `selisih_setoran` | saat Tutup, status wajib-jelaskan | Admin Incaso (`pelunasan.kirim`) |
+| `posting_terlambat` | `menunggu_posting` sampai hari kerja berikutnya 20.00 WITA | Admin Incaso |
+| `metode_beda` | saat Tutup, atau sesudahnya selama hari tertutup | Finance (`finance.update`) |
+| `tak_teralokasi` | saat Tutup, per pelunasan | Finance |
+
+- Selesai otomatis saat Tutup, Segarkan, atau cron melihat angkanya cocok DAN, dibanding saat kasus dibuat, laporan Sales
+  sama dan pelunasan orang itu tidak berkurang. Laporan yang diubah atau uang yang pindah ke Sales lain bukan bukti, jadi kasusnya tetap terbuka. Cron malam ikut membaca 14 tanggal lama terbaru yang kasusnya
+  masih terbuka. Selain itu diselesaikan penanggung jawab (atau pemegang `kasir.buka`) dengan alasan ≥ 15 huruf.
+- `GET /api/kasir/kasus` (daftar, 200 selesai terakhir) dan `POST {id, aksi: "catatan"|"selesai", alasan}`; layar `/kasus-kasir`.
+- **Batas yang disengaja:** kunci otomatis 20.00 BUKAN Tutup, jadi hari yang tidak pernah ditutup Kasir tidak membuat kasus `selisih_setoran`,
+  `metode_beda`, atau `tak_teralokasi`. Selisih yang baru muncul sesudah Tutup hanya ditandai "berubah sejak ditutup".
+
+### 10.5 Prasyarat deploy
+Migrasi `0053_kasir_tiga_sumber.sql` (entri migrate-pg "kasir tiga sumber") HARUS jalan sebelum image baru; expand saja, tidak menyentuh data.
+
+## 11. Daftar giro (P0.4 tahap 4A, owner 22 Des 2026)
+
+### 11.1 Lembar
+- Satu baris = satu lembar giro, disatukan dari laporan Sales, setoran Kasir, dan pelunasan Accurate (`BANK_CHEQUE`) menurut nomornya. Nomor dirapikan
+  (huruf besar, tanpa spasi, tanpa nama bank/nominal/tanggal). Nomor tanpa seri ikut nomor berseri bila hanya satu yang cocok.
+  Nomor sama yang disebut bersama dua bank = lembar terpisah per bank, ditandai untuk diperiksa.
+- Penandaan menempel pada isi lembar saat ditandai (pelunasan dan kunjungannya), bukan hanya pada nomornya; penandaan berikutnya memakai kunci yang sama.
+  Lembar lain yang belakangan bernomor sama mendapat kunci baru (`~2`), jadi tidak bisa menimpa penolakannya.
+- Isian yang tidak terbaca ("-", "BG") = lembar kunjungan itu saja, ditandai untuk diperiksa.
+- Nilai: nominal dalam kurung di nomor cek, lalu setoran Kasir, laporan Sales, jumlah pelunasan. Satu pelunasan berisi beberapa giro tanpa nominal
+  per lembar = "Nilai belum diketahui" (tidak ditebak, tidak ikut total).
+- Jatuh tempo: Kasir/Sales, lalu "21/12" di nomor cek, lalu tanggal cek Accurate bila berbeda dari tanggal pelunasan. Selain itu "belum pasti" dan
+  tidak ikut peringatan. Yang tampil: jatuh tempo ≥ 1 Des 2026, atau pernah ditandai.
+- Lewat jatuh tempo = lebih dari 3 hari kerja (Senin sampai Sabtu) tanpa cair/ditolak.
+
+### 11.2 Status (`giro_event`, append-only)
+`diterima` -> `disetor` (Kasir, `kasir.catat`) -> `cair` | `ditolak` (Finance, `finance.update`). OM/Admin (`kasir.buka`) semua. `batal` beralasan ≥ 15 huruf
+mundur satu langkah. Cair/ditolak boleh langsung dari `diterima`.
+- `GET /api/kasir/giro`; `POST { kunci, aksi, tanggal, bank, alasan, dasar }`. `dasar` = id event terakhir yang dilihat; berbeda = 409 STATUS_BERUBAH, jadi klik
+  ganda atau dua petugas tidak pernah membuat dua kejadian.
+
+### 11.3 Ditolak
+- Membuat kasus `giro_ditolak` untuk Admin Incaso berisi semua nota dan pelunasan lembar itu. Kasus ini tidak selesai sendiri dan bukan bagian kasus hari
+  Kasir; membatalkan penolakan menutupnya.
+- Bagian nota yang dibayar giro itu tidak lagi dihitung "menunggu posting" di Form Kontrol. Bila sudah diposting, notanya terbuka sesudah Incaso membatalkan
+  pelunasannya; sampai saat itu potongannya tidak dianggap sebagai posting uang lain nota itu (tunai yang menunggu tetap menunggu).
+- Yang dikeluarkan hanya giro kunjungan yang ada di lembar itu, atau laporan menyusul dengan nomor berseri yang sama persis. Isian berisi beberapa nomor
+  sekaligus baru dikeluarkan bila semuanya ditolak, karena nilai per gironya tidak tercatat; Incaso memeriksanya lewat kasus.
+- Batas yang diterima, semuanya ke arah menahan tagihan: sampai tanggal pelunasannya dibaca ulang (biasanya semalam) pembatalan di Accurate belum terlihat;
+  pelunasan yang diposting SESUDAH penolakan dan lebih tua dari 14 hari tidak dibaca ulang otomatis; tunai yang dilaporkan sesudah giro diposting bisa
+  tetap terhitung menunggu (paling lama 90 hari) bila gironya lalu dibatalkan.
+- AccAPI TIDAK mengubah Accurate. Incaso membatalkan pelunasannya; layar menunjukkan mana yang masih ada menurut bacaan terakhir.
+
+### 11.4 Prasyarat deploy
+Migrasi `0054_giro.sql` (entri migrate-pg "daftar giro") HARUS jalan sebelum image baru, sesudah 0053. Nomor cek pelunasan lama dibaca bertahap oleh
+cron malam `penuh=1` (maks. 14 tanggal per malam).

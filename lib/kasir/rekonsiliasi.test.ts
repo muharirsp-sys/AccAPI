@@ -5,8 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
     alokasiPelunasan, batasKunci, bolehDiubah, bulatkanKeAtas100, hariKerja, keSen, klop, orangDariKode, orangDariSalesmanId,
-    penghalangTutup, rekonsiliasiHari, rencanaSetoranOrang, senKeTeks, snapshotHari, statusHari, TANPA_SALESMAN,
-    type EventHari, type Pelunasan, type PetaOrang, type SetoranRevisi,
+    denganPenagih, penghalangTutup, rekonsiliasiHari, rencanaSetoranOrang, senKeTeks, snapshotHari, statusHari, TANPA_SALESMAN, tenggatPosting,
+    type EventHari, type LaporanSales, type Pelunasan, type PetaOrang, type SetoranRevisi,
 } from "./rekonsiliasi.ts";
 
 const Rp = (rupiah: number) => rupiah * 100; // contoh uji dalam Rupiah bulat -> sen
@@ -192,7 +192,7 @@ test("rekonsiliasi per ORANG per hari: alokasi multi-salesman + gabungan kode + 
     assert.equal(b.selisih, null);
     assert.equal(baris(h, "S-C").selisih, Rp(7), "klop karena pembulatan, selisih tetap terlihat");
     assert.equal(baris(h, "S-D").pelunasan, 0);
-    assert.deepEqual(h.total, { pelunasan: Rp(45_092_193), setoran: Rp(44_667_200), takTeralokasi: 0, nonKas: Rp(999_000) });
+    assert.deepEqual(h.total, { laporan: 0, pelunasan: Rp(45_092_193), setoran: Rp(44_667_200), takTeralokasi: 0, nonKas: Rp(999_000) });
     assert.deepEqual(h.nonKas.map((p) => p.metode), ["OTHERS"]);
 });
 
@@ -219,7 +219,7 @@ test("rekonsiliasi: Tanpa salesman TERLIHAT (id null / id tanpa kode), ember tak
     assert.deepEqual(t.salesmanIdTakDikenal, [99]);
     assert.equal(h.baris[h.baris.length - 1].orang, TANPA_SALESMAN, "Tanpa salesman di akhir daftar");
     assert.deepEqual(h.takTeralokasi.map((x) => x.sisa), [Rp(50_000)]);
-    assert.deepEqual(h.total, { pelunasan: Rp(750_000), setoran: 0, takTeralokasi: Rp(50_000), nonKas: 0 });
+    assert.deepEqual(h.total, { laporan: 0, pelunasan: Rp(750_000), setoran: 0, takTeralokasi: Rp(50_000), nonKas: 0 });
     assert.throws(() => rekonsiliasiHari({ tanggal: D, peta: PETA, pelunasan: [pel("CASH_OTHER", 1, [[11, 1]], "2026-10-06")], setoran: [] }), /tanggal/);
     assert.throws(() => rekonsiliasiHari({ tanggal: D, peta: PETA, pelunasan: [], setoran: [setor("S-A", 1), setor("S-A", 2)] }), /revisi/);
 });
@@ -285,7 +285,7 @@ test("penjelasan selisih berlaku hanya untuk angka yang dijelaskan; penghalang t
     const s = snapshotHari(berubah);
     assert.equal(s.tanggal, D);
     assert.deepEqual(s.total, berubah.total);
-    assert.deepEqual(s.baris.find((x) => x.orang === "S-B"), { orang: "S-B", pelunasan: Rp(9_150_000), setoran: Rp(8_800_000), status: "selisih", dijelaskan: false });
+    assert.deepEqual(s.baris.find((x) => x.orang === "S-B"), { orang: "S-B", laporan: null, pelunasan: Rp(9_150_000), setoran: Rp(8_800_000), status: "selisih", dijelaskan: false });
     assert.deepEqual(s.terhalang, p.alasan);
     assert.deepEqual(JSON.parse(JSON.stringify(s)), s, "snapshot = JSON murni (kolom jsonb)");
 });
@@ -294,7 +294,7 @@ test("T2 (owner 11 Okt): uang TAK TERALOKASI wajib dijelaskan sebelum Tutup — 
     const lebih = pel("BANK_TRANSFER", 1_000_000, [[11, 600_000], [12, 300_000]]); // dua orang, sisa Rp 100.000
     const kosong = pel("CASH_OTHER", 250_000, []); // tanpa baris faktur
     const masukan = (catatanTakTeralokasi: { pelunasanId: number; sisa: number }[]) => ({
-        tanggal: D, peta: PETA, pelunasan: [lebih, kosong], setoran: [setor("S-A", 600_000), setor("S-B", 300_000)], catatanTakTeralokasi,
+        tanggal: D, peta: PETA, pelunasan: [lebih, kosong], setoran: [setor("S-A", 0, 600_000), setor("S-B", 0, 300_000)], catatanTakTeralokasi,
     });
     const belum = rekonsiliasiHari(masukan([]));
     assert.deepEqual(belum.baris.map((b) => b.status), ["klop", "klop"], "semua orang klop ...");
@@ -496,4 +496,60 @@ test("RENDAH 4–6: gabungan siklik = galat; klop/setoran negatif & urutan revis
 
 test("hari kerja Senin–Sabtu", () => {
     assert.deepEqual(["2026-10-04", "2026-10-05", "2026-10-10", "2026-10-11"].map(hariKerja), [false, true, true, false]);
+});
+
+// --- P0.4 tahap 3 (owner 22 Des 2026): tiga sumber ---
+const lapor = (kode: string, bagian: ["tunai" | "transfer" | "giro", number, string?][], nota: [number, number][] = []): LaporanSales =>
+    ({ kode, bagian: bagian.map(([cara, rp, bank]) => ({ cara, sen: Rp(rp), bank: bank ?? null })), nota: nota.map(([fakturId, rp]) => ({ fakturId, sen: Rp(rp) })) });
+
+test("P0.4 tiga sumber: 10/10/10 cocok; 8/7/7 selisih; 6/6/5 menunggu posting; 5/–/– belum setor TERLIHAT; tunai/transfer tertukar = metode berbeda", () => {
+    const satu = (l: LaporanSales[], s: SetoranRevisi[], p: Pelunasan[]) => {
+        const h = rekonsiliasiHari({ tanggal: D, peta: PETA, laporan: l, setoran: s, pelunasan: p });
+        const b = baris(h, "S-A");
+        return [b.status, b.beda, b.metodeBeda, penghalangTutup(h).bisaDitutup];
+    };
+    const jt = 1_000_000;
+    assert.deepEqual(satu([lapor("S-A", [["tunai", 10 * jt]])], [setor("S-A", 10 * jt)], [pel("CASH_OTHER", 10 * jt, [[11, 10 * jt]])]), ["klop", 0, false, true]);
+    assert.deepEqual(satu([lapor("S-A", [["tunai", 8 * jt]])], [setor("S-A", 7 * jt)], [pel("CASH_OTHER", 7 * jt, [[11, 7 * jt]])]), ["selisih", Rp(-jt), false, false],
+        "setoran = pelunasan TIDAK menutupi laporan Sales yang lebih besar");
+    assert.deepEqual(satu([lapor("S-A", [["tunai", 6 * jt]])], [setor("S-A", 6 * jt)], [pel("CASH_OTHER", 5 * jt, [[11, 5 * jt]])]), ["menunggu_posting", Rp(jt), false, true]);
+    assert.deepEqual(satu([lapor("S-A", [["tunai", 6 * jt]])], [setor("S-A", 6 * jt)], []), ["menunggu_posting", Rp(6 * jt), false, true]);
+    assert.deepEqual(satu([lapor("S-A", [["tunai", 5 * jt]])], [], []), ["belum_setor", Rp(-5 * jt), false, false]);
+    assert.deepEqual(satu([lapor("S-A", [["tunai", 4 * jt], ["transfer", jt]])], [setor("S-A", 3 * jt, 2 * jt)], [pel("CASH_OTHER", 3 * jt, [[11, 3 * jt]]), pel("BANK_TRANSFER", 2 * jt, [[11, 2 * jt]])]),
+        ["metode_beda", Rp(jt), true, true]);
+    // Accurate melebihi setoran = selisih, bukan menunggu posting. Setoran dibulatkan ke atas Rp 100 tetap cocok.
+    assert.deepEqual(satu([lapor("S-A", [["tunai", 6 * jt]])], [setor("S-A", 6 * jt)], [pel("CASH_OTHER", 7 * jt, [[11, 7 * jt]])]), ["selisih", Rp(-jt), false, false]);
+    assert.deepEqual(satu([lapor("S-A", [["tunai", 41_592_193]])], [setor("S-A", 41_592_200)], [pel("CASH_OTHER", 41_592_193, [[11, 41_592_193]])]), ["klop", 0, false, true]);
+    // Diposting ke metode yang tidak pernah disetor: terlihat walau belum semua diposting.
+    assert.deepEqual(satu([lapor("S-A", [["tunai", 6 * jt]])], [setor("S-A", 6 * jt)], [pel("BANK_TRANSFER", 2 * jt, [[11, 2 * jt]])]), ["menunggu_posting", Rp(4 * jt), true, true]);
+});
+
+test("P0.4 bank transfer: setoran Permata lawan pelunasan Maybank = metode berbeda; bank tak dikenal di salah satu sisi tidak dibandingkan", () => {
+    const h = (bankSetor: Record<string, number>, awalan: string) => baris(rekonsiliasiHari({ tanggal: D, peta: PETA,
+        pelunasan: [{ ...pel("BANK_TRANSFER", 500_000, [[11, 500_000]]), nomor: `${awalan}.2026.10.00001` }],
+        setoran: [{ ...setor("S-A", 0, 500_000), bank: Object.fromEntries(Object.entries(bankSetor).map(([k, v]) => [k, Rp(v)])) }] }), "S-A");
+    assert.deepEqual([h({ Permata: 500_000 }, "110106").status, h({ Permata: 500_000 }, "110107").status, h({ Permata: 500_000 }, "110105").status], ["klop", "klop", "metode_beda"]);
+    assert.equal(h({ Permata: 500_000 }, "110105").beda, Rp(500_000));
+    assert.equal(h({ Permata: 500_000 }, "999999").status, "klop", "rekening tak dikenal");
+    assert.equal(h({ BCA: 500_000 }, "110105").status, "klop", "bank tanpa rekening perusahaan");
+});
+
+test("P0.4 uang ikut Sales yang MENAGIH: nota milik S-B ditagih S-A = satu baris S-A; tanpa laporan tetap salesman faktur; dua pelapor -> nominal terbesar", () => {
+    const p = pel("CASH_OTHER", 700_000, [[12, 700_000]]);
+    const id = p.faktur[0].fakturId;
+    const h = rekonsiliasiHari({ tanggal: D, peta: PETA, pelunasan: [p], setoran: [setor("S-A", 700_000)], laporan: [lapor("S-A", [["tunai", 700_000]], [[id, 700_000]])] });
+    assert.deepEqual(h.baris.map((b) => [b.orang, b.status, b.pelunasan]), [["S-A", "klop", Rp(700_000)]]);
+    const tanpa = rekonsiliasiHari({ tanggal: D, peta: PETA, pelunasan: [p], setoran: [], laporan: [lapor("S-A", [["tunai", 1]], [])] });
+    assert.deepEqual(tanpa.baris.map((b) => [b.orang, b.pelunasan]), [["S-A", 0], ["S-B", Rp(700_000)]]);
+    // S-A2 terlipat ke S-A; pelapor nominal terbesar memegang nota itu.
+    const dua = denganPenagih(PETA, [lapor("S-A2", [["tunai", 100]], [[id, 100]]), lapor("S-C", [["tunai", 600]], [[id, 600]]), lapor("S-B", [["tunai", 9]], [[77, 0]])], D);
+    assert.deepEqual([...dua.penagih!], [[id, "S-C"]]);
+});
+
+test("P0.4 penjelasan memuat laporan Sales: laporan berubah = penjelasan lama tidak berlaku; tenggat posting = hari kerja berikutnya 20.00 WITA", () => {
+    const h = (laporan: number, catat: number | null) => baris(rekonsiliasiHari({ tanggal: D, peta: PETA, pelunasan: [], setoran: [setor("S-A", 5)],
+        laporan: [lapor("S-A", [["tunai", laporan]])], catatan: [{ salesmanKode: "S-A", pelunasan: 0, setoran: Rp(5), laporan: catat === null ? null : Rp(catat) }] }), "S-A").dijelaskan;
+    assert.deepEqual([h(9, 9), h(8, 9), h(9, null)], [true, false, false]);
+    assert.equal(tenggatPosting("2026-10-05").toISOString(), wita("2026-10-06T20:00:00").toISOString());
+    assert.equal(tenggatPosting("2026-10-10").toISOString(), wita("2026-10-12T20:00:00").toISOString(), "Sabtu -> Senin");
 });

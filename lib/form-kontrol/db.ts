@@ -5,14 +5,16 @@ import {
     jksMaster, aoControlDaily, noOrderReason,
     merchandisingCheck, salesmanDailyReport,
     spvBriefing, smControl, kontrolAuditLog, salesProfile, kunjunganLuarRute, nooToko, tokoKoordinat, tawaranItemSuper, pengajuanLokasi,
-    salesInvoiceCache, customer, branch, stokTokoKunjungan,
+    salesInvoiceCache, customer, branch, stokTokoKunjungan, cekOutletKunjungan,
 } from "@/db/schema";
 import { gabungRefOrder, type IsianStok, type LimitToko } from "./order-kunjungan";
 import type { Tagihan } from "./nota";
+import type { CekOutlet } from "./saran-stok";
 import { benderaWajah } from "./wajah";
 import { cocokKodeRute, type GalatOrder } from "@/lib/order-cabang";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
-import { DAY_TO_HARI, NO_ORDER_REASONS, POLA_JKS, frekuensiBawaan, hariBaku, kodeJksUntuk, kunciHari, kunciNama, labelAlasanLuarRute, polaBerlaku } from "./constants";
+import { DAY_TO_HARI, NO_ORDER_REASONS, POLA_JKS, frekuensiBawaan, hariBaku, kodeJksUntuk, kunciHari, kunciNama, labelAlasanLuarRute, polaBerlaku,
+    statusPelanggan, type CalonPelanggan, type StatusKaryawan, type StatusPelanggan } from "./constants";
 import { isKodeNoo, type StatusNoo } from "./noo-aturan";
 import { periksaRadius, statusTitik, type HasilRadius, type StatusTitik, type TitikToko } from "./radius";
 import type { AoStatus, MingguPattern, TodayRouteRow } from "./types";
@@ -290,7 +292,7 @@ export async function getTodayRoute(salesCode: string, principle: string, dateSt
     const monthlyAo = await db.select({
         custCode: aoControlDaily.custCode,
         count: sql<number>`count(*) filter (where ${aoControlDaily.status} in ('ordered','active'))::int`,
-        gagal: sql<number>`count(*) filter (where ${aoControlDaily.status}='not_order')::int`,
+        gagal: sql<number>`count(*) filter (where ${aoControlDaily.status}='not_order' and ${aoControlDaily.tujuan} is null)::int`,
     }).from(aoControlDaily).where(and(eq(aoControlDaily.salesCode, salesCode), eq(aoControlDaily.principle, principle),
         eq(aoControlDaily.periodMonth, date.getMonth()+1), eq(aoControlDaily.periodYear, date.getFullYear()),
         inArray(aoControlDaily.custCode, custCodes))).groupBy(aoControlDaily.custCode);
@@ -301,12 +303,14 @@ export async function getTodayRoute(salesCode: string, principle: string, dateSt
     // Toko DITOLAK tetap di rute (kunjungannya sudah terjadi); alasan tolak hanya dibawa bila status = ditolak. Kode NOO unik; saringan salesCode =
     // lapis kedua supaya NOO milik salesman lain (baris rute berkode tak lazim) tidak membocorkan status/alasan ke rute ini.
     const kodeNoo = custCodes.filter(isKodeNoo);
-    const [nooRows, titik, realisasi, limit] = await Promise.all([
+    const [nooRows, titik, realisasi, limit, identitas] = await Promise.all([
         kodeNoo.length === 0 ? [] : db.select({ kode: nooToko.kode, status: nooToko.status, alasanTolak: nooToko.alasanTolak })
             .from(nooToko).where(and(inArray(nooToko.kode, kodeNoo), eq(nooToko.salesCode, salesCode))),
         titikToko(custCodes),
         realisasiBulanToko(custCodes, principle, dateStr),
         limitToko(custCodes, principle),
+        // P0.2: kueri yang SAMA dengan limit/realisasi (digabung pelangganCabang dalam jendela 6 ms) — tanpa beban tambahan. Gagal = tidak tampil.
+        pelangganCabang(custCodes.filter((c) => !isKodeNoo(c)), principle).catch(() => null),
     ]);
     const nooMap = new Map(nooRows.map(r => [r.kode, r]));
 
@@ -331,6 +335,7 @@ export async function getTodayRoute(salesCode: string, principle: string, dateSt
             aoStatus: (ao?.status as AoStatus | undefined) ?? null,
             noOrderReasonCode: ao?.noOrderReasonCode ?? null,
             noOrderNote: ao?.noOrderNote ?? null,
+            tujuan: ao?.tujuan ?? null,
             isVisited: ao?.isVisited ?? null,
             checkinAt: ao?.checkinAt ?? null,
             checkinPhotoUrl: ao?.checkinPhotoUrl ?? null,
@@ -341,8 +346,59 @@ export async function getTodayRoute(salesCode: string, principle: string, dateSt
             luarRute: j.luarRute === true,
             nooStatus: (noo?.status as StatusNoo | undefined) ?? null,
             nooAlasanTolak: noo?.status === "ditolak" ? noo.alasanTolak : null,
+            // P0.2: toko NOO memang belum di Accurate (status pengajuannya sudah tampil) -> null.
+            statusPelanggan: isKodeNoo(j.custCode) ? null : identitas?.status(j.custCode) ?? null,
         };
     });
+}
+
+/**
+ * Laporan kesiapan identitas rute satu tanggal (P0.2, Q1042; owner 21 Des 2026): setiap penugasan JKS terjadwal (ruteSemuaSalesman) dinilai
+ * status pelanggannya (pelangganCabang, aturan yang sama dengan Rute/Kunjungan) dan status karyawan salesman-nya. `salesCodes` null = semua
+ * (admin), selain itu cakupan peran (SPV timnya). Hanya membaca; toko NOO tidak dinilai (memang belum di Accurate).
+ */
+export async function kesiapanIdentitas(tanggal: string, salesCodes: readonly string[] | null) {
+    const boleh = salesCodes === null ? null : new Set(salesCodes);
+    const rute = (await ruteSemuaSalesman(tanggal)).filter((r) => boleh === null || boleh.has(r.salesCode));
+    const perPrincipal = new Map<string, string[]>();
+    for (const r of rute) if (!isKodeNoo(r.custCode)) perPrincipal.set(r.principle, [...(perPrincipal.get(r.principle) ?? []), r.custCode]);
+    const [cari, karyawan] = await Promise.all([
+        Promise.all([...perPrincipal].map(async ([p, kode]) => [p, await pelangganCabang(kode, p)] as const)).then((x) => new Map(x)),
+        statusKaryawanSales(rute.map((r) => r.salesCode)),
+    ]);
+    const baris = rute.map((r) => ({ salesCode: r.salesCode, principle: r.principle, custCode: r.custCode, custName: r.custName,
+        pelanggan: isKodeNoo(r.custCode) ? null : cari.get(r.principle)?.status(r.custCode) ?? null, karyawan: karyawan.get(r.salesCode) ?? null }));
+    const salahPelanggan = (b: (typeof baris)[number]) => b.pelanggan !== null && b.pelanggan.status !== "cocok";
+    const salahKaryawan = (b: (typeof baris)[number]) => b.karyawan !== null && b.karyawan !== "aktif";
+    const masalah = baris.filter((b) => salahPelanggan(b) || salahKaryawan(b));
+    const hitung = (s: StatusPelanggan["status"]) => baris.filter((b) => b.pelanggan?.status === s).length;
+    return {
+        tanggal,
+        ringkas: {
+            penugasan: baris.length, sales: new Set(baris.map((b) => b.salesCode)).size, cocok: hitung("cocok"), ganda: hitung("ganda"),
+            nonaktif: hitung("nonaktif"), divisiLain: hitung("divisi_lain"), tidakAda: hitung("tidak_ada"),
+            karyawanBermasalah: new Set(baris.filter(salahKaryawan).map((b) => b.salesCode)).size,
+            terdampak: masalah.length, salesTerdampak: new Set(masalah.map((b) => b.salesCode)).size,
+        },
+        masalah,
+    };
+}
+
+/**
+ * Status karyawan Accurate per kode salesman (P0.2), aturan sama dengan lib/order-cabang cakupanCabang: profil harus ditautkan
+ * (`accurate_linked`) ke karyawan bernomor itu yang bertanda salesman dan tidak nonaktif. Kode tanpa profil tidak ada di peta.
+ */
+export async function statusKaryawanSales(kode: readonly string[]): Promise<Map<string, StatusKaryawan>> {
+    const unik = [...new Set(kode.map((k) => k.trim()).filter(Boolean))];
+    if (unik.length === 0) return new Map();
+    const { rows } = await db.execute(sql`
+        SELECT sp.sales_code AS kode, bool_or(sp.accurate_linked) AS terhubung, count(e.id)::int AS karyawan,
+            bool_or(e.salesman IS TRUE AND e.suspended IS NOT TRUE) AS aktif, bool_or(e.suspended IS TRUE) AS nonaktif
+        FROM sales_profile sp LEFT JOIN accurate_employee e ON upper(trim(e.number)) = upper(trim(sp.sales_code))
+        WHERE sp.sales_code = ANY(${sql.param(unik)}::text[]) GROUP BY sp.sales_code`);
+    return new Map((rows as Array<{ kode: string; terhubung: boolean | null; karyawan: number; aktif: boolean | null; nonaktif: boolean | null }>)
+        .map((r): [string, StatusKaryawan] => [r.kode, !r.terhubung ? "tidak_terhubung" : r.karyawan === 0 ? "tanpa_karyawan"
+            : r.aktif ? "aktif" : r.nonaktif ? "nonaktif" : "bukan_salesman"]));
 }
 
 /**
@@ -436,7 +492,9 @@ async function limitToko(kode: string[], principle: string): Promise<(c: string)
  * Melempar bila kueri gagal (pemanggil memutuskan tampil/tidak).
  */
 // Batasi kerja bersamaan per divisi. Gabungkan permintaan yang berdekatan, tanpa menyimpan saldo setelah pembacaan.
-type Pencari = Awaited<ReturnType<typeof bacaPelangganCabang>>;
+type PelangganCabangRow = { id: number; customerNo: string; branchId: number | null; kategori: string | null; aktif: boolean | null; limit: number | null; piutang: number | null };
+/** Pencari kode -> pelanggan cabang (null = tidak dipakai), plus `status` identitas kode itu (P0.2; null = kode di luar permintaan pemanggil). */
+type Pencari = ((c: string) => PelangganCabangRow | null) & { status: (c: string) => StatusPelanggan | null };
 const kumpulan = new Map<string, { kode: Set<string>; hasil: Promise<Pencari> }>();
 export async function pelangganCabang(kode: string[], principle: string): Promise<Pencari> {
     const p = principle.trim().toUpperCase();
@@ -453,33 +511,39 @@ export async function pelangganCabang(kode: string[], principle: string): Promis
     }
     for (const c of sendiri) batch.kode.add(c);
     const cari = await batch.hasil;
-    return c => sendiri.has(c.trim().toUpperCase()) ? cari(c) : null;
+    const milik = (c: string) => sendiri.has(c.trim().toUpperCase());
+    return Object.assign((c: string) => milik(c) ? cari(c) : null, { status: (c: string) => milik(c) ? cari.status(c) : null });
 }
 
-async function bacaPelangganCabang(kode: string[], principle: string) {
+async function bacaPelangganCabang(kode: string[], principle: string): Promise<Pencari> {
     const rute = new Set(kode.map((c) => c.trim().toUpperCase()));
     const p = principle.trim().toUpperCase();
-    type Pel = { id: number; customerNo: string; aktif: boolean | null; limit: number | null; piutang: number | null };
-    const per = new Map<string, Pel>();
+    const per = new Map<string, PelangganCabangRow>();
+    // P0.2: kandidat dari SEMUA divisi, termasuk yang nonaktif, hanya untuk status identitas (constants.ts statusPelanggan). Pencari tetap memakai
+    // pelanggan AKTIF di divisi bernama principal itu dengan aturan ganda yang sama persis seperti sebelumnya.
+    const calon = new Map<string, CalonPelanggan[]>();
     if (rute.size > 0) {
         const no = sql`upper(btrim(${customer.customerNo}))`;
         const dasar = sql`regexp_replace(${no}, '-[^-]+$', '')`;
-        const rows = await db.select({ id: customer.id, customerNo: customer.customerNo, aktif: customer.creditLimitEnabled,
-            limit: customer.creditLimitAmount, piutang: customer.balance }).from(customer)
+        const rows = await db.select({ id: customer.id, customerNo: customer.customerNo, branchId: customer.branchId, kategori: customer.categoryName, aktif: customer.creditLimitEnabled,
+            limit: customer.creditLimitAmount, piutang: customer.balance, divisi: sql<string>`upper(btrim(${branch.name}))`,
+            sah: sql<boolean>`(${branch.suspended} is not true and ${customer.suspended} is not true)` }).from(customer)
             .innerJoin(branch, eq(branch.id, customer.branchId))
-            .where(and(eq(sql`upper(btrim(${branch.name}))`, p), sql`${branch.suspended} is not true`, sql`${customer.suspended} is not true`,
-                sql`(${no} = ANY(${sql.param([...rute])}::text[]) OR ${dasar} = ANY(${sql.param([...rute])}::text[]))`));
+            .where(sql`(${no} = ANY(${sql.param([...rute])}::text[]) OR ${dasar} = ANY(${sql.param([...rute])}::text[]))`);
         const ganda = new Set<string>();
         for (const r of rows) {
             const nomor = (r.customerNo ?? "").trim().toUpperCase();
             for (const k of kodeJksUntuk(nomor)) {
-                if (!rute.has(k) || ganda.has(k)) continue;
+                if (!rute.has(k)) continue;
+                calon.set(k, [...(calon.get(k) ?? []), { customerNo: nomor, divisi: r.divisi ?? "", aktif: r.sah === true }]);
+                if (r.divisi !== p || r.sah !== true || ganda.has(k)) continue;
                 if (per.has(k)) { ganda.add(k); per.delete(k); continue; }
-                per.set(k, { ...r, id: Number(r.id) });
+                per.set(k, { id: Number(r.id), customerNo: r.customerNo, branchId: r.branchId, kategori: r.kategori, aktif: r.aktif, limit: r.limit, piutang: r.piutang });
             }
         }
     }
-    return (c: string): Pel | null => per.get(c.trim().toUpperCase()) ?? null;
+    return Object.assign((c: string): PelangganCabangRow | null => per.get(c.trim().toUpperCase()) ?? null,
+        { status: (c: string): StatusPelanggan => statusPelanggan(calon.get(c.trim().toUpperCase()) ?? [], p) });
 }
 
 /**
@@ -513,7 +577,7 @@ async function tulisAjuan(tx: Tx, k: KunciKunjungan, a: AjuanLokasi) {
  * `penulis` = siapa menulis (dari sesi, oleh route): salesman pemilik rute (`pemilik`) dan hari ini WITA server — hanya untuk kalimat
  * penolakan (peninjau A R-4: saran "tambahkan lewat Kunjungan luar rute" hanya bisa diikuti pemilik, hari ini).
  */
-type KunciKunjungan = { salesCode: string; custCode: string; principle: string; date: string; penulis?: { pemilik: boolean; hariIni: string } };
+export type KunciKunjungan = { salesCode: string; custCode: string; principle: string; date: string; penulis?: { pemilik: boolean; hariIni: string } };
 /** Hasil tulis kunjungan: id baris, atau penolakan berkode (route → jawabGalat). */
 export type HasilTulisKunjungan = { id: string } | { galat: GalatOrder };
 /** Kunci unik baris AO (idx_ao_unique) — target ON CONFLICT check-in/status. */
@@ -530,7 +594,7 @@ const KUNCI_AO = [aoControlDaily.salesCode, aoControlDaily.custCode, aoControlDa
  * Owner 13 Okt (peninjau A R-3): toko yang SUDAH punya baris AO salesman ini pada tanggal itu tetap lolos — status/merchandising lanjutan
  * sesudah check-in tidak putus bila JKS dipindah hari di tengah kunjungan. Aman terhadap batal: batal menolak toko yang punya baris AO.
  */
-async function galatBukanRute(q: Pick<typeof db, "select">, d: KunciKunjungan): Promise<GalatOrder | null> {
+export async function galatBukanRute(q: Pick<typeof db, "select">, d: KunciKunjungan): Promise<GalatOrder | null> {
     const hari = DAY_TO_HARI[parseDateString(d.date).getDay()];
     if (hari) {
         const [j] = await q.select({ id: jksMaster.id }).from(jksMaster).where(and(eq(jksMaster.salesCode, d.salesCode),
@@ -579,6 +643,12 @@ export async function upsertAoControl(data: KunciKunjungan & {
     nomorOrderPrincipal?: string | null;
     /** Hasil tagih nota belum lunas (owner 16 Nov 2026; 0044): undefined = tidak diubah, null = dikosongkan. */
     tagihan?: Tagihan | null;
+    /** Kondisi toko (Q1048; 0056): undefined = tidak diubah. Tidak pernah menonaktifkan pelanggan. */
+    kondisi?: { kode: string; catatan: string | null } | null;
+    /** Hasil cek outlet NKA (Q1154; 0056) yang SUDAH diperiksa (periksaCekOutlet). Terisi = tujuan cek_outlet; selain itu tujuan dikosongkan. */
+    cekOutlet?: CekOutlet[] | null;
+    /** Kunjungan susulan: hasil kunjungan di server tetap, yang diperbarui hanya hasil tagihnya. */
+    hanyaTagih?: boolean;
 }): Promise<HasilTulisKunjungan> {
     const now = new Date();
     const [yearStr] = data.date.split("-");
@@ -606,7 +676,16 @@ export async function upsertAoControl(data: KunciKunjungan & {
             tagihFotoUrl: bayar?.fotoUrl ?? null,
             tagihGiroNomor: bayar?.giroNomor ?? null,
             tagihGiroJatuhTempo: bayar?.giroJatuhTempo ?? null,
+            // P0.4 (0052): daftar instrumen; layar lama tanpa daftar = NULL (instrumen dibangun dari rincian nota).
+            tagihPembayaran: bayar?.pembayaran ?? null,
         };
+        const kunjungan = { tujuan: data.cekOutlet ? "cek_outlet" : null,
+            ...(data.kondisi === undefined ? {} : { kondisiToko: data.kondisi?.kode ?? null, kondisiCatatan: data.kondisi?.catatan ?? null }) };
+        if (data.cekOutlet) {
+            const isi = { isi: data.cekOutlet, dibuatOleh: data.createdBy ?? "", diperbaruiPada: now }, c = cekOutletKunjungan;
+            await tx.insert(c).values({ id: randomUUID(), salesCode: data.salesCode, custCode: data.custCode, principle: data.principle, tanggal: data.date, ...isi })
+                .onConflictDoUpdate({ target: [c.salesCode, c.custCode, c.principle, c.tanggal], set: isi });
+        }
         const [row] = await tx.insert(aoControlDaily).values({
             id: randomUUID(), salesCode: data.salesCode, custCode: data.custCode,
             principle: data.principle, date: data.date,
@@ -615,17 +694,17 @@ export async function upsertAoControl(data: KunciKunjungan & {
             noOrderReasonCode: data.noOrderReasonCode ?? null,
             noOrderNote: data.noOrderNote ?? null,
             invoiceNumber: nomor ?? null,
-            ...tagih,
+            ...tagih, ...kunjungan,
             autoMatched: false, source: "manual",
             createdBy: data.createdBy ?? null,
             createdAt: now, updatedAt: now,
-        }).onConflictDoUpdate({ target: KUNCI_AO, set: {
+        }).onConflictDoUpdate({ target: KUNCI_AO, set: data.hanyaTagih ? { ...tagih, updatedAt: now } : {
             status: data.status,
             isVisited: sql`coalesce(excluded.is_visited, ao_control_daily.is_visited)`,
             noOrderReasonCode: data.noOrderReasonCode ?? null,
             noOrderNote: data.noOrderNote ?? null,
             ...(nomor === undefined ? {} : { invoiceNumber: nomor }),
-            ...tagih,
+            ...tagih, ...kunjungan,
             // Order kunjungan (0043): hasil bukan ORDER = langkah Order tidak lagi selesai; order_ref TETAP sebagai jejak (order Web Sales yang
             // sudah terkirim tidak batal karena status diubah). Kembali ke ORDER = halaman order dibuka lagi.
             ...(order ? {} : { orderDicatatPada: null }),
@@ -788,7 +867,7 @@ async function computeReportSummary(salesCode: string, dateStr: string) {
     );
 
     const totalOrder      = aoRows.filter(r => r.status === "ordered" || r.status === "active").length;
-    const totalNotOrder   = aoRows.filter(r => r.status === "not_order").length;
+    const totalNotOrder   = aoRows.filter(r => r.status === "not_order" && !r.tujuan).length;
     const totalNotVisited = aoRows.filter(r => r.status === "not_visited").length;
     const totalActive     = aoRows.filter(r => r.status === "priority").length;
 
@@ -1089,16 +1168,19 @@ export function computeGpsFlag(lat: number | null, lng: number | null, accuracy:
 
 export async function saveCheckin(data: KunciKunjungan & {
     photoUrl: string; createdBy?: string;
+    /** Akun yang check-in (0057): Sales pemilik, pengganti sementara, atau SPV/Admin. */
+    petugas?: { id: string; nama: string };
     lat?: number | null; lng?: number | null; accuracy?: number | null;
     /** Di luar radius titik toko (owner 14 Nov 2026): pengajuan ke IT ditulis di transaksi yang sama. */
     ajuan?: AjuanLokasi;
-    /** Mode luring (owner 12 Des 2026): kiriman tertunda. `waktu` = jam perangkat yang sah (lib/form-kontrol/luring waktuLuring) atau null. */
-    luring?: { waktu: Date | null };
+    /** Mode luring (owner 12 Des 2026): kiriman tertunda. `waktu` = jam perangkat yang sah (lib/form-kontrol/luring) atau null; `tiba` = jam tiba di
+     *  server bila bukan sekarang (kunjungan susulan yang disahkan kemudian). */
+    luring?: { waktu: Date | null; tiba?: Date };
     /** Izin Admin lokasi_bebas (owner 12 Des 2026): tanpa koordinat, gps_flag `lokasi_bebas` (bukan "tanpa_lokasi"). */
     lokasiBebas?: boolean;
 }): Promise<HasilTulisKunjungan> {
     const now = new Date();
-    const checkinAt = data.luring?.waktu ?? now, checkinTerkirimAt = data.luring ? now : null;
+    const checkinAt = data.luring?.waktu ?? now, checkinTerkirimAt = data.luring ? data.luring.tiba ?? now : null;
     const periodYear = parseInt(data.date.split("-")[0], 10);
     const periodMonth = parseInt(data.date.split("-")[1], 10);
     const lat = data.lat ?? null, lng = data.lng ?? null, accuracy = data.accuracy ?? null;
@@ -1113,14 +1195,16 @@ export async function saveCheckin(data: KunciKunjungan & {
             principle: data.principle, date: data.date,
             periodMonth, periodYear,
             status: "not_visited", isVisited: true,
-            checkinAt, checkinTerkirimAt, checkinPhotoUrl: data.photoUrl,
+            checkinAt, checkinTerkirimAt, checkinPhotoUrl: data.photoUrl || null,
             checkinLat: lat, checkinLng: lng, checkinAccuracy: accuracy, gpsFlag,
             noOrderReasonCode: null, noOrderNote: null,
             checkoutAt: null, checkoutPhotoUrl: null,
             autoMatched: false, source: "manual",
+            petugasId: data.petugas?.id ?? null, petugasNama: data.petugas?.nama ?? null,
             createdBy: data.createdBy ?? null, createdAt: now, updatedAt: now,
         }).onConflictDoUpdate({ target: KUNCI_AO, set: {
-            checkinAt, checkinTerkirimAt, checkinPhotoUrl: data.photoUrl,
+            petugasId: data.petugas?.id ?? null, petugasNama: data.petugas?.nama ?? null,
+            checkinAt, checkinTerkirimAt, checkinPhotoUrl: data.photoUrl || null,
             checkinLat: lat, checkinLng: lng, checkinAccuracy: accuracy, gpsFlag,
             isVisited: true, updatedAt: now,
         } }).returning({ id: aoControlDaily.id });
@@ -1140,7 +1224,7 @@ export async function saveCheckout(data: {
     /** Di luar radius titik toko: pengajuan ke IT ditulis di transaksi yang sama. */
     ajuan?: AjuanLokasi;
     /** Mode luring (owner 12 Des 2026): seperti saveCheckin; jam perangkat check-out tidak pernah sebelum check-in tersimpan. */
-    luring?: { waktu: Date | null };
+    luring?: { waktu: Date | null; tiba?: Date };
 }): Promise<{ galat: GalatOrder } | null> {
     const now = new Date();
     const w = data.luring?.waktu;
@@ -1148,8 +1232,8 @@ export async function saveCheckout(data: {
         // BL-28 (owner 17 Nov 2026): check-out hanya untuk kunjungan yang SUDAH check-in. Dulu UPDATE tanpa syarat —
         // tanpa baris AO tidak ada yang berubah tetapi jawabannya tetap sukses, dan pengajuan lokasi tetap tertulis.
         const kena = await tx.update(aoControlDaily).set({
-            checkoutAt: w ? sql`GREATEST(${w.toISOString()}::timestamp, ${aoControlDaily.checkinAt})` : now, checkoutTerkirimAt: data.luring ? now : null,
-            checkoutPhotoUrl: data.photoUrl, updatedAt: now,
+            checkoutAt: w ? sql`GREATEST(${w.toISOString()}::timestamp, ${aoControlDaily.checkinAt})` : now, checkoutTerkirimAt: data.luring ? data.luring.tiba ?? now : null,
+            checkoutPhotoUrl: data.photoUrl || null, updatedAt: now,
             checkoutLat: data.lat, checkoutLng: data.lng, checkoutAccuracy: data.accuracy,
         }).where(and(
             eq(aoControlDaily.salesCode, data.salesCode),
@@ -1208,15 +1292,21 @@ export async function getVisitDetail(
     }
     if (!store) return null;
     // Dua tipe sales (owner 13 Nov 2026): `principal` = order diinput di sistem principal → langkah Status meminta nomor order principal.
-    const [[profil], titik, realisasi, limit, stok] = await Promise.all([
+    const [[profil], titik, realisasi, limit, stok, identitas, [cek]] = await Promise.all([
         db.select({ sumberOrder: salesProfile.sumberOrder }).from(salesProfile).where(eq(salesProfile.salesCode, salesCode)).limit(1),
         titikToko([custCode]),
         realisasiBulanToko([custCode], principle, dateStr),
         limitToko([custCode], principle),
         bacaStokKunjungan({ salesCode, custCode, principle, date: dateStr }),
+        isKodeNoo(custCode) ? null : pelangganCabang([custCode], principle).catch(() => null),
+        db.select({ isi: cekOutletKunjungan.isi }).from(cekOutletKunjungan).where(and(eq(cekOutletKunjungan.salesCode, salesCode), eq(cekOutletKunjungan.custCode, custCode),
+            eq(cekOutletKunjungan.principle, principle), eq(cekOutletKunjungan.tanggal, dateStr))).limit(1),
     ]);
     return {
         store,
+        /** Outlet NKA (kategori pelanggan Accurate): kunjungan boleh berupa cek outlet (Q1154). */
+        nka: (identitas?.(custCode)?.kategori ?? "").trim().toUpperCase() === "NKA",
+        cekOutlet: cek?.isi ?? null,
         ao: aoRows[0] ?? null,
         merch: merchRows[0] ?? null,
         sumberOrder: (profil?.sumberOrder === "principal" ? "principal" : "accapi") as "principal" | "accapi",
@@ -1228,6 +1318,8 @@ export async function getVisitDetail(
         limit: limit(custCode),
         /** Stok toko yang sudah dicatat di halaman order kunjungan ini (0043). */
         stok,
+        /** P0.2: status identitas toko terhadap pelanggan Accurate (constants.ts statusPelanggan); null = NOO / tidak terbaca (tidak tampil). */
+        statusPelanggan: identitas?.status(custCode) ?? null,
     };
 }
 
@@ -1252,7 +1344,7 @@ export async function getSpvDashboard(spvName: string, dateStr: string) {
             checkinAt: aoControlDaily.checkinAt,
             checkoutAt: aoControlDaily.checkoutAt,
             gpsFlag: aoControlDaily.gpsFlag,
-            wajahStatus: aoControlDaily.wajahStatus,
+            tujuan: aoControlDaily.tujuan, wajahStatus: aoControlDaily.wajahStatus,
             checkinTerkirimAt: aoControlDaily.checkinTerkirimAt,
             checkoutTerkirimAt: aoControlDaily.checkoutTerkirimAt,
             checkinPhotoUrl: aoControlDaily.checkinPhotoUrl,
@@ -1299,7 +1391,7 @@ export async function getSpvDashboard(spvName: string, dateStr: string) {
 
         // Also count JKS total for today
         const ordered    = rows.filter(r => r.status === "ordered" || r.status === "active").length;
-        const notOrder   = rows.filter(r => r.status === "not_order").length;
+        const notOrder   = rows.filter(r => r.status === "not_order" && !r.tujuan).length;
         const notVisited = rows.filter(r => r.status === "not_visited").length;
         const checkedIn  = rows.filter(r => r.checkinAt !== null).length;
         const checkedOut = rows.filter(r => r.checkoutAt !== null).length;

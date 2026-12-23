@@ -69,7 +69,7 @@ export async function muatBarisRingkasan(tanggal: string): Promise<BarisSales[]>
         db.select({ s: aoControlDaily.salesCode,
             dikunjungi: sql<number>`count(*) FILTER (WHERE ${aoControlDaily.checkinAt} IS NOT NULL)::int`,
             order: sql<number>`count(*) FILTER (WHERE ${aoControlDaily.status} IN ('ordered', 'active'))::int`,
-            tidakOrder: sql<number>`count(*) FILTER (WHERE ${aoControlDaily.status} = 'not_order')::int`,
+            tidakOrder: sql<number>`count(*) FILTER (WHERE ${aoControlDaily.status} = 'not_order' AND ${aoControlDaily.tujuan} IS NULL)::int`,
             tertagih: sql<string>`coalesce(sum(${aoControlDaily.tagihNominal}) FILTER (WHERE ${aoControlDaily.tagihStatus} = 'tertagih'), 0)`,
             notaTertagih: sql<number>`coalesce(sum(jsonb_array_length(${aoControlDaily.tagihNota})) FILTER (WHERE ${aoControlDaily.tagihStatus} = 'tertagih'), 0)::int`,
             tidakTertagih: sql<number>`count(*) FILTER (WHERE ${aoControlDaily.tagihStatus} = 'tidak_tertagih')::int` })

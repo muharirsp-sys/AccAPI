@@ -1,5 +1,5 @@
 /*
- * Tujuan: Summary promo bulanan (Fiori S4a) sebagai Object Page satu siklus surat: Dibaca → Ditinjau → Terbit (order) → Disetujui → Dimuat (gerbang).
+ * Tujuan: Summary promo bulanan (Fiori S4a) sebagai Object Page satu siklus surat: Dibaca → Ditinjau → Terbit → Diajukan → Berlaku (order dan gerbang faktur).
  *   Bagian berurutan mengikuti siklus: principal + master barang, surat (PDF), catatan baca, aturan tersusun, baris Summary, simulasi, dipakai di mana,
  *   gerbang faktur (LangkahGerbang), Summary final + email. Hanya aksi tahap aktif yang primary (footer: Terbitkan/Cabut publikasi; dialog,
  *   cabut = alasan wajib ≥ 5 karakter); aksi bagian lain secondary. Laporkan salah baca dan hapus baris lewat dialog.
@@ -296,7 +296,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
         const r = await send("POST", `/summary/library/${draft.id}/publish`, { reviewed: true, revision: draft.revision });
         if (!r.ok) throw new Error(r.error);
         terapkanDraf(r.body); setDialog(null); muatPublikasi(); muatDraftList();
-        setPesan({ tone: "pos", teks: `Versi ${r.body.draft?.revision ?? ""} terbit ${waktuWita(new Date())} dan langsung dipakai mesin order.`, rincian: "Gerbang faktur dan Rekap masih memakai aturan lama sampai versi ini disetujui dan dimuat (langkah berikutnya di bawah)." });
+        setPesan({ tone: "pos", teks: `Versi ${r.body.draft?.revision ?? ""} terbit ${waktuWita(new Date())}.`, rincian: "Order, gerbang faktur, dan Rekap baru memakainya sesudah disetujui SM dan Accounting. Ajukan di bagian berikutnya." });
     }
 
     /** Owner 8 Okt (S4a): `alasan` wajib (≥ 5 karakter); FastAPI menyimpannya di draf bersama pelaku dan waktunya. */
@@ -305,7 +305,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
         const r = await send("POST", `/summary/library/${draft.id}/withdraw`, { revision: draft.revision, alasan });
         if (!r.ok) throw new Error(r.error);
         terapkanDraf(r.body); setDialog(null); muatPublikasi(); muatDraftList();
-        setPesan({ tone: "info", teks: "Publikasi dicabut: mesin order berhenti memakai versi ini.", rincian: "Aturan yang sudah dimuat ke gerbang faktur tidak ikut terhapus; hapus atau nonaktifkan di Aturan Promo bila perlu." });
+        setPesan({ tone: "info", teks: "Publikasi dicabut: order berhenti memakai versi ini.", rincian: "Aturan yang sudah masuk gerbang faktur tidak ikut terhapus. Hentikan di Persetujuan Promo, atau nonaktifkan di Aturan Promo bila suratnya dari sebelum ada persetujuan." });
     }
 
     async function simulasikan() {
@@ -390,15 +390,16 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
     // Siklus surat dan "dipakai di mana" dari keadaan yang ada hari ini (tanpa logic baru).
     const terbitEntry = draft ? publikasi.data?.find((p) => p.draft_id === draft.id) : undefined;
     const gerbangTerbaca = publikasi.data !== undefined;
-    const gerbangTeks = !gerbangTerbaca ? (publikasi.status === "galat" ? "Tidak terbaca" : "Memeriksa…") : terbitEntry?.sudahDimuat ? "Ya, dimuat" : "Belum";
+    const berlaku = Boolean(terbitEntry?.sudahDimuat);
+    const gerbangTeks = !gerbangTerbaca ? (publikasi.status === "galat" ? "Tidak terbaca" : "Memeriksa…") : berlaku ? "Ya" : "Belum";
     const st = draft?.status ?? "";
     const ditinjau = st === "published" || (rules.length > 0 && issues.length === 0 && !dirty);
     const langkah: FlowStep[] = [
         { label: "Dibaca", state: draft ? "done" : "current" },
         { label: "Ditinjau", state: !draft ? "todo" : ditinjau ? "done" : "current" },
-        { label: "Terbit · order", state: st === "published" ? "done" : st === "withdrawn" ? "stop" : ditinjau ? "current" : "todo" },
-        { label: "Disetujui", state: terbitEntry?.sudahDimuat ? "done" : st === "published" ? "current" : "todo" },
-        { label: "Dimuat · gerbang", state: terbitEntry?.sudahDimuat ? "done" : "todo" },
+        { label: "Terbit", state: st === "published" ? "done" : st === "withdrawn" ? "stop" : ditinjau ? "current" : "todo" },
+        { label: "Diajukan", state: berlaku || terbitEntry?.pengajuan?.status.startsWith("menunggu") ? "done" : st === "published" ? "current" : "todo" },
+        { label: "Berlaku", state: berlaku ? "done" : terbitEntry?.pengajuan?.status === "dihentikan" ? "stop" : terbitEntry?.pengajuan?.status.startsWith("menunggu") ? "current" : "todo" },
     ];
     const alasanTerbit = !bolehUbah ? "Butuh izin ubah Summary" : dirty ? "Simpan perubahan dulu" : rules.length === 0 ? "Simpan draf untuk menyusun aturan dulu" : issues.length ? `Perbaiki ${issues.length} catatan dulu` : undefined;
     const suratUnik = [...new Set(rows.map((r) => r.surat_program).filter(Boolean))];
@@ -558,9 +559,9 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
                 <Section id="dipakai" title="Dipakai di mana">
                     <div className="fi-sect-in">
                         <div className="fi-kcards">
-                            <div className="fi-kc" data-tone={st === "published" ? "pos" : undefined}><span>Mesin order</span><b style={{ fontSize: "1.125rem" }}>{st === "published" ? `Ya, versi ${draft.revision}` : "Belum"}</b><small>{st === "published" ? "Order sales dan order masuk memakainya" : "Order memakai Summary yang sudah terbit saja"}</small></div>
-                            <div className="fi-kc" data-tone={terbitEntry?.sudahDimuat ? "pos" : undefined}><span>Gerbang faktur</span><b style={{ fontSize: "1.125rem" }}>{gerbangTeks}</b><small>{!gerbangTerbaca && publikasi.status === "galat" ? publikasi.error : st === "published" ? "Menunggu persetujuan dan muat" : "Setelah terbit, disetujui, dan dimuat"}</small></div>
-                            <div className="fi-kc" data-tone={terbitEntry?.sudahDimuat ? "pos" : undefined}><span>Rekap &amp; Normalisasi</span><b style={{ fontSize: "1.125rem" }}>{gerbangTerbaca ? (terbitEntry?.sudahDimuat ? "Ya" : "Belum") : gerbangTeks}</b><small>Membaca aturan yang sama dengan gerbang faktur</small></div>
+                            <div className="fi-kc" data-tone={berlaku && st === "published" ? "pos" : undefined}><span>Order</span><b style={{ fontSize: "1.125rem" }}>{berlaku && st !== "published" ? "Belum" : gerbangTeks}</b><small>Order sales dan order masuk memakai Summary yang sudah disetujui saja</small></div>
+                            <div className="fi-kc" data-tone={berlaku ? "pos" : undefined}><span>Gerbang faktur</span><b style={{ fontSize: "1.125rem" }}>{gerbangTeks}</b><small>{!gerbangTerbaca && publikasi.status === "galat" ? publikasi.error : st === "published" ? "Menunggu diajukan dan disetujui" : "Setelah terbit dan disetujui"}</small></div>
+                            <div className="fi-kc" data-tone={berlaku ? "pos" : undefined}><span>Rekap &amp; Normalisasi</span><b style={{ fontSize: "1.125rem" }}>{gerbangTeks}</b><small>Membaca aturan yang sama dengan gerbang faktur</small></div>
                         </div>
                         {/* BL-51 digabung ke satu catatan varian layar ini di LangkahGerbang (audit No 80). */}
                     </div>
@@ -593,7 +594,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
             )}
 
             {draft && bolehUbah && (
-                <FooterToolbar message={dirty ? "Perubahan belum disimpan" : st === "draft" ? alasanTerbit : st === "published" ? `Versi ${draft.revision} terbit · dipakai order` : "Publikasi dicabut"}>
+                <FooterToolbar message={dirty ? "Perubahan belum disimpan" : st === "draft" ? alasanTerbit : st === "published" ? `Versi ${draft.revision} terbit${berlaku ? " dan berlaku" : ", belum berlaku"}` : "Publikasi dicabut"}>
                     {dirty && <Button variant="tertiary" onClick={() => void bukaDraf(draft.id)}>Buang perubahan</Button>}
                     {st === "draft" && <Button busy={sibuk === "simpan"} disabled={!dirty && rules.length > 0} disabledReason="Belum ada perubahan" onClick={() => void simpanDraf()}>Simpan draf</Button>}
                     {st === "draft" && <Button variant="primary" disabled={Boolean(alasanTerbit)} disabledReason={alasanTerbit} onClick={() => { setReviewed(false); setDialog("terbit"); }}>Terbitkan…</Button>}
@@ -604,14 +605,14 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
             {draft && (
                 <ConfirmDialog open={dialog === "terbit"} onClose={() => setDialog(null)} tag="Terbit" title={`Terbitkan ${draft.title || `Summary ${principleName}`}?`} confirmLabel="Terbitkan"
                     confirmDisabled={reviewed ? undefined : "Centang dulu bahwa draf sudah dibandingkan dengan PDF sumber"} onConfirm={terbitkan}
-                    facts={[["Aturan", `${rules.length} aturan dari ${suratUnik.length} surat`], ["Dipakai", "Mesin order langsung memakainya"], ["Belum dipakai", "Gerbang faktur dan Rekap, sampai disetujui dan dimuat"], ["Setelah terbit", "Baris dan aturan terkunci pada versi ini; cabut publikasi untuk menghentikannya"]]}>
+                    facts={[["Aturan", `${rules.length} aturan dari ${suratUnik.length} surat`], ["Dipakai", "Order, gerbang faktur, dan Rekap memakainya sesudah disetujui SM dan Accounting"], ["Setelah terbit", "Baris dan aturan terkunci pada versi ini; cabut publikasi untuk menghentikannya"]]}>
                     <label className="fi-check"><input type="checkbox" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />Saya sudah membandingkan draf dengan PDF sumber</label>
                 </ConfirmDialog>
             )}
             {draft && (
                 <ConfirmDialog open={dialog === "cabut"} onClose={() => setDialog(null)} tag="Cabut" tone="negative" title={`Cabut publikasi versi ${draft.revision}?`} confirmLabel="Cabut publikasi" onConfirm={cabut}
                     reason={{ label: "Alasan cabut publikasi", placeholder: "Mis. principal merevisi surat; periode program berubah", min: 5 }}
-                    facts={[["Mesin order", "Berhenti memakai versi ini"], ["Gerbang faktur", terbitEntry?.sudahDimuat ? "Aturan yang sudah dimuat TIDAK ikut terhapus; hapus atau nonaktifkan di Aturan Promo" : "Belum dimuat; tidak terpengaruh"], ["Status", "Dicabut; tidak bisa diterbitkan ulang dari versi ini"], ["Jejak", "Alasan, nama Anda, dan waktunya tersimpan di draf"]]} />
+                    facts={[["Order", "Berhenti memakai versi ini"], ["Gerbang faktur", terbitEntry?.sudahDimuat ? "Aturan yang sudah dimuat TIDAK ikut terhapus; hentikan di Persetujuan Promo, atau nonaktifkan di Aturan Promo bila suratnya dari sebelum ada persetujuan" : "Belum berlaku; tidak terpengaruh"], ["Status", "Dicabut; tidak bisa diterbitkan ulang dari versi ini"], ["Jejak", "Alasan, nama Anda, dan waktunya tersimpan di draf"]]} />
             )}
             <ConfirmDialog open={dialog === "koreksi"} onClose={() => { setDialog(null); setBarisDialog(null); }} tag="Koreksi baca" title="Laporkan salah baca surat" confirmLabel="Kirim koreksi" onConfirm={kirimKoreksi}
                 facts={[["Baris", barisDialog ? `${barisDialog.surat_program || KOSONG} · ${barisDialog.kelompok || KOSONG} · ${barisDialog.benefit || KOSONG}` : ""], ["Dipakai", "Petunjuk pembacaan surat berikutnya dan penimpa pasti di Summary final (kode barang sama)"]]}>

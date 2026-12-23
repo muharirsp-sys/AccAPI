@@ -29,11 +29,22 @@ test("ORDER dilaporkan vs faktur: faktur harus bertanggal HARI YANG SAMA (owner 
         ],
     }));
     assert.equal(s1.salesCode, "S1");
-    assert.deepEqual(s1.order, { dilaporkan: 3, berfaktur: 1, menunggu: 1, terlambat: 1 });
+    assert.deepEqual(s1.order, { dilaporkan: 3, berfaktur: 1, menunggu: 1, terlambat: 1, gangguan: 0 });
     assert.deepEqual(s1.orderTerlambat.map((o) => [o.custCode, o.tanggal]), [["C-2", "2026-11-03"]]);
     assert.deepEqual(s1.target, { target: 1_500, realisasi: 700 });
-    assert.deepEqual(s2.order, { dilaporkan: 1, berfaktur: 0, menunggu: 0, terlambat: 1 });
+    assert.deepEqual(s2.order, { dilaporkan: 1, berfaktur: 0, menunggu: 0, terlambat: 1, gangguan: 0 });
     assert.equal(s2.target.realisasi, 50);
+});
+
+test("Q976: ORDER di hari gangguan resmi menunggu pemulihan; faktur menyusul dihitung; sesudah ditutup kembali jadi temuan", () => {
+    const ao = [{ salesCode: "S1", custCode: "C-1", date: "2026-11-03", status: "ordered", nomorOrder: null, checkin: true }, { salesCode: "S1", custCode: "C-2", date: "2026-11-03", status: "ordered", nomorOrder: null, checkin: true }];
+    const faktur = [{ salesCode: "S1", customerNo: "C-1-KN", tanggal: "2026-11-05", total: 10 }];
+    const g = { id: 1, jenis: "accurate", mulai: "2026-11-03T01:00:00Z", pulih: "2026-11-04T01:00:00Z", ditutupPada: null as string | null };
+    const order = (insiden: typeof g[]) => hitungKontrol(dasar({ ao, faktur, insiden }))[0].order;
+    assert.deepEqual(order([]), { dilaporkan: 2, berfaktur: 0, menunggu: 0, terlambat: 2, gangguan: 0 });
+    assert.deepEqual(order([g]), { dilaporkan: 2, berfaktur: 1, menunggu: 0, terlambat: 0, gangguan: 1 });
+    assert.deepEqual(order([{ ...g, ditutupPada: "2026-11-06T01:00:00Z" }]), { dilaporkan: 2, berfaktur: 1, menunggu: 0, terlambat: 1, gangguan: 0 });
+    assert.equal(order([{ ...g, pulih: "2026-11-03T02:00:00Z", mulai: "2026-11-01T01:00:00Z" }]).berfaktur, 1);
 });
 
 test("pindahan / potensi / kelas A sudah order (faktur atau ORDER dilaporkan); lokasi perkiraan; item super + alasan teratas", () => {
