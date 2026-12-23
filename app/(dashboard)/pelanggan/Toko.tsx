@@ -58,7 +58,7 @@ export default function Toko({ no, izin }: { no: string; izin: string[] }) {
     const [buka, setBuka] = useState<"catatan" | "usul" | null>(null), [tarik, setTarik] = useState<Catatan | null>(null), [kabar, setKabar] = useState("");
     const t = load.data, jejak = [{ label: "Pelanggan 360", href: "/pelanggan" }, { label: t?.nama ?? no }];
     if (!t) return <div className="fi-page"><ObjectPageHeader breadcrumbs={jejak} title={no} />{load.status === "galat" ? <ErrorState title="Riwayat toko belum bisa ditampilkan" message={load.error} onRetry={ulang} /> : <Skeleton rows={8} label="Memuat riwayat toko" />}</div>;
-    const beres = (teks: string) => { setBuka(null); setTarik(null); setKabar(teks); ulang(); }, banyak = [t.anggota, t.nota.baris, t.faktur, t.produk].some((x) => x.some((y) => y.divisi !== t.anggota[0].divisi)) || t.anggota.length > 1, berhenti = t.produk.filter((p) => p.berhenti), rutin = t.produk.filter((p) => !p.berhenti), n = t.nota.ringkas, nilai = (x: number) => (t.sampai ? rp(x) : "Belum dihitung"), tren = naik(t.omzet.bulanIni, t.omzet.bulanLalu);
+    const beres = (teks: string) => { setBuka(null); setTarik(null); setKabar(teks); ulang(); }, banyak = [t.anggota, t.nota.baris, t.faktur, t.retur, t.produk].some((x) => x.some((y) => y.divisi !== t.anggota[0].divisi)) || t.anggota.length > 1, berhenti = t.produk.filter((p) => p.berhenti), rutin = t.produk.filter((p) => !p.berhenti), n = t.nota.ringkas, nilai = (x: number) => (t.sampai ? rp(x) : "Belum dihitung"), tren = naik(t.omzet.bulanIni, t.omzet.bulanLalu);
     return (
         <div className="fi-page">
             <ObjectPageHeader breadcrumbs={jejak} title={t.nama} status={<Lencana k={t.kondisi.kondisi} />}
@@ -87,7 +87,7 @@ export default function Toko({ no, izin }: { no: string; izin: string[] }) {
                 <div className="fi-sect-in grid gap-3">
                     {t.tertunda.length > 0 && <div><h3 className="fi-title-3">Order belum menjadi faktur</h3><ul style={UL}>{t.tertunda.map((x, i) => <li key={i}>{tanggalWita(x.tanggal)}, {x.divisi} <StatusBadge tone={labelAntrean(x.status).tone}>{labelAntrean(x.status).label}</StatusBadge></li>)}</ul></div>}
                     <div><h3 className="fi-title-3">Faktur terakhir</h3>{t.faktur.length === 0 ? <p className="fi-muted" style={{ margin: 0 }}>Belum ada faktur.</p> : <ul style={UL}>{t.faktur.map((x) => <li key={x.nomor}>{tanggalWita(x.tanggal)}, {x.nomor}{banyak ? `, ${x.divisi}` : ""}: <b className="fi-tnum">{rp(x.total)}</b>{x.sisa > 0.5 ? `, sisa ${rp(x.sisa)}` : ", lunas"}</li>)}</ul>}</div>
-                    {t.retur.length > 0 && <div><h3 className="fi-title-3">Retur terakhir</h3><ul style={UL}>{t.retur.map((x) => <li key={x.nomor}>{tanggalWita(x.tanggal)}, {x.nomor}{banyak ? `, ${x.divisi}` : ""}: <b className="fi-tnum">{rp(x.total)}</b></li>)}</ul></div>}
+                    {t.retur.length > 0 && <div><h3 className="fi-title-3">Retur terakhir</h3><ul style={UL}>{t.retur.map((x) => <li key={x.nomor}>{tanggalWita(x.tanggal)}, {x.nomor}{banyak ? `, ${x.divisi || "divisi tidak tercantum"}` : ""}: <b className="fi-tnum">{rp(x.total)}</b></li>)}</ul></div>}
                 </div>
             </Section>
             <Section id="barang" title="Barang yang dibeli" subtitle="6 bulan terakhir">

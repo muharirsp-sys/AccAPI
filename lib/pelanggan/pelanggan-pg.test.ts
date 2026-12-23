@@ -46,12 +46,12 @@ before(async () => {
     await beli("C-1-BE", "Beta", "B1", 900_000, 70, 50, 30, 10);
     await beli("C-3-AL", "ALFA", "A1", 100_000, 5); await beli("C-4-AL", "ALFA", "A1", 200_000, 40, 30, 20, 10, 2); await beli("C-5-BE", "Beta", "B1", 100_000, 3);
     for (const [i, n, t, d, c, tot, sisa] of [[1, "INV.A1", "20/11/2026", "04/12/2026", "C-1-AL", 600000, 600000], [2, "INV.B1", "12/12/2026", "26/12/2026", "C-1-BE", 900000, 300000]]) await q(`INSERT INTO sales_invoice (id, number, trans_date, due_date, customer_no, total_amount, outstanding) VALUES ($1, $2, $3, $4, $5, $6, $7)`, [i, n, t, d, c, tot, sisa]);
-    await q(`INSERT INTO sales_return (id, number, trans_date, customer_no, total_amount) VALUES (1, 'RJN.1', '01/12/2026', 'C-1-AL', 400000), (2, 'RSJ.1', '02/12/2026', 'C-1-AL', 999), (3, 'RJN.2', '02/12/2026', 'C-1-BE', 5000)`);
+    await q(`INSERT INTO sales_return (id, number, trans_date, customer_no, total_amount) VALUES (1, 'RJN/2612/XA00001', '01/12/2026', 'C-1-AL', 400000), (2, 'RSJ/2612/00001', '02/12/2026', 'C-1-AL', 999), (3, 'RJN/2612/XB00001', '02/12/2026', 'C-1-BE', 5000)`);
     await q(`INSERT INTO no_order_reason (id, reason_code, label) VALUES ('r1', 'STOK', 'Stok masih banyak')`).catch(() => q(`INSERT INTO no_order_reason (reason_code, label) VALUES ('STOK', 'Stok masih banyak')`));
     for (const [i, s, c, p, d, st] of [["k1", "S-A", "C-1", "ALFA", "2026-12-20", "not_order"], ["k2", "S-B", "C-1", "Beta", "2026-12-19", "ordered"]]) await q(`INSERT INTO ao_control_daily (id, sales_code, cust_code, principle, date, period_month, period_year, status, is_visited, no_order_reason_code) VALUES ($1, $2, $3, $4, $5, 12, 2026, $6, true, $7)`, [i, s, c, p, d, st, st === "not_order" ? "STOK" : null]);
     await q(`INSERT INTO invoice_outbox (order_id, customer_no, order_date, state, payload) VALUES ('o1', 'C-1-BE', '2026-12-22', 'queued', '{}'), ('o2', 'C-1-AL', '2026-12-01', 'posted', '{}')`);
     for (const [p, i, no, nama] of [["GAMMA", 1, "G1", "VITAMIN CONTOH"], ["ALFA", 1, "A1", "SABUN CONTOH"]]) await q(`INSERT INTO item_super (id, principle, channel, sales_code, peringkat, kode_barang, nama_barang, periode) VALUES ($3, $1, 'GT', '', $2, $3, $4, '2026-12')`, [p, i, no, nama]);
-    process.env.DATABASE_URL = u.toString();
+    process.env.DATABASE_URL = u.toString(); Object.assign((await import("../retur-divisi.ts")).SERI_DIVISI, { XA: "ALFA", XB: "BETA" });
     pel = await import("./db.ts"); pl = await import("../form-kontrol/peluang-db.ts");
 });
 after(async () => {
@@ -79,7 +79,7 @@ test("satu toko sebelum dan sesudah disahkan; Sales satu divisi tidak pernah mel
     assert.deepEqual([t.grup, t.anggota.map((a) => a.divisi), t.kodeToko], ["belum", ["ALFA"], "C-1"]);
     assert.equal(t.kondisi.kondisi, "berisiko");
     assert.deepEqual(t.sebab, ["Toko ini punya kode lain yang masih membeli: C-3-AL.", "1 dari 1 barang yang biasa dibeli sedang kosong.", "1 nota sudah lewat jatuh tempo, order baru bisa tertahan.", "Retur 60 hari terakhir besar dibanding pembeliannya."]);
-    assert.deepEqual([t.nota.ringkas.sisa, t.retur.map((r) => r.nomor), t.kunjungan.map((k) => [k.divisi, k.alasan]), t.tertunda.length, t.jadwal.map((j) => j.sales)], [600000, ["RJN.1"], [["ALFA", "Stok masih banyak"]], 0, ["SALES A"]]);
+    assert.deepEqual([t.nota.ringkas.sisa, t.retur.map((r) => r.nomor), t.kunjungan.map((k) => [k.divisi, k.alasan]), t.tertunda.length, t.jadwal.map((j) => j.sales)], [600000, ["RJN/2612/XA00001"], [["ALFA", "Stok masih banyak"]], 0, ["SALES A"]]);
     assert.equal(kode(await pel.bacaToko("C-1-BE", ALFA, INI, A)), "TOKO_TIDAK_ADA");
     assert.equal(kode(await pel.bacaToko("C-1-AL", { divisi: [], kode: [] }, INI, A)), "TOKO_TIDAK_ADA");
 
@@ -113,6 +113,18 @@ test("satu kode difakturkan di dua divisi: tiap divisi hanya membaca miliknya, d
     assert.deepEqual([g.nota.ringkas.sisa, g.anggota.map((x) => x.nota?.sisa ?? 0)], [8_900_000, [600_000, 8_300_000, 0]]); await q(`UPDATE sales_invoice SET customer_no = 'C-3-AL' WHERE id = 31`);
     const t = await pel.tindakLanjut("ALFA", SEMUA, INI); assert.ok("rows" in t); assert.equal(JSON.stringify(t).includes("7777"), false);
     await q(`DELETE FROM omzet_barang_hari WHERE customer_no = 'C-3-AL' AND cabang = 'Beta'`); await q(`DELETE FROM sales_invoice WHERE id IN (31, 32)`); await q(`DELETE FROM invoice_outbox WHERE order_id IN ('o3', 'o4')`);
+});
+test("retur dikunci menurut divisi returnya, bukan divisi kode tokonya", { skip: pgSkip }, async () => {
+    // Retur Beta besar atas kode ALFA, retur lama tanpa divisi, dan seri yang belum dikenal: ketiganya tidak boleh sampai ke akun ALFA, juga tidak lewat kemungkinan sebab.
+    await q(`INSERT INTO sales_return (id, number, trans_date, customer_no, total_amount) VALUES (11, 'RJN/2612/XB00009', '05/12/2026', 'C-3-AL', 7654321), (12, 'SRT.2026.04.00001', '04/04/2026', 'C-3-AL', 6543210), (13, 'RJN/2612/ZZ00001', '05/12/2026', 'C-3-AL', 5432109), (14, 'RJN/2612/XA00009', '06/12/2026', 'C-3-AL', 1000)`);
+    // Tabel faktur juga menyimpan salinan retur, kadang tanpa cabang dan kadang bersisa positif: bukan faktur, bukan nota.
+    await q(`INSERT INTO sales_invoice (id, number, trans_date, due_date, customer_no, total_amount, outstanding) VALUES (41, 'RJN/2612/XB00009', '05/12/2026', '05/12/2026', 'C-3-AL', 7654321, 7654321), (42, 'SRT.2026.04.00001', '04/04/2026', '04/04/2026', 'C-3-AL', -6543210, -6543210), (43, 'INV/2612/XA00001', '06/12/2026', '20/12/2026', 'C-3-AL', 2000, 2000)`);
+    const a = await toko("C-3-AL", ALFA), teks = JSON.stringify(a);
+    assert.deepEqual(a.retur, [{ divisi: "ALFA", nomor: "RJN/2612/XA00009", tanggal: "2026-12-06", total: 1000 }]);
+    for (const bocor of ["XB00009", "7654321", "SRT.", "ZZ00001", "BETA", "Retur 60 hari"]) assert.equal(teks.includes(bocor), false, bocor);
+    assert.deepEqual((await toko("C-3-AL", SEMUA)).retur.map((r) => [r.nomor, r.divisi]), [["RJN/2612/XA00009", "ALFA"], ["RJN/2612/ZZ00001", ""], ["RJN/2612/XB00009", "BETA"], ["SRT.2026.04.00001", ""]]);
+    assert.deepEqual([a.faktur.map((f) => f.nomor), a.nota.baris.map((n) => n.nomor), a.nota.ringkas.sisa], [["INV/2612/XA00001"], ["INV/2612/XA00001"], 2000]);
+    await q(`DELETE FROM sales_return WHERE id > 10`); await q(`DELETE FROM sales_invoice WHERE id > 40`);
 });
 test("kode yang nonaktif di Accurate tetap tampil bersama notanya, dari mana pun kelompoknya dibuka", { skip: pgSkip }, async () => {
     await q(`UPDATE customer SET suspended = true WHERE "customerNo" = 'C-1-AL'`);

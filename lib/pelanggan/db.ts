@@ -1,7 +1,7 @@
 /*
  * Tujuan: Data Pelanggan 360 (P1.6; owner Q10, Q63-Q66, Q1158-Q1159): cari toko, isi satu toko, daftar yang perlu ditindaklanjuti, catatan lapangan, dan pengesahan kelompok toko.
  *   Setiap kueri disaring divisi akun: baris divisi lain tidak dibaca, bukan disembunyikan di layar.
- * Caller: app/api/pelanggan/route.ts. Dependensi: lib/db, ./aturan, lib/form-kontrol/{scope,peluang-db,nota,saran-stok}, tabel customer, omzet_barang_hari, sales_invoice, sales_return, ao_control_daily, jks_master.
+ * Caller: app/api/pelanggan/route.ts. Dependensi: lib/db, ./aturan, lib/form-kontrol/{scope,peluang-db,nota,saran-stok}, lib/retur-divisi, tabel customer, omzet_barang_hari, sales_invoice, sales_return, ao_control_daily, jks_master.
  * Main Functions: cakupanPelanggan, cariToko, bolehToko, bacaToko, tindakLanjut, tambahCatatan, tarikCatatan, usulPeluang, daftarGrup, putusGrup, sahkanCocok.
  * Side Effects: tulis toko_grup dan toko_catatan. Tidak memanggil Accurate dan tidak mengubah pelanggan.
  * ponytail: kondisi toko dihitung saat dibuka dari omzet_barang_hari (sampai kemarin), tidak disimpan; bila daftar per divisi melambat, simpan hasilnya di jadwal malam.
@@ -14,6 +14,7 @@ import { notaDariBaris, ringkasNota, type Nota, type RingkasanNota } from "@/lib
 import { selisihHari, tambahHari } from "@/lib/form-kontrol/saran-stok";
 import type { HariBeli } from "@/lib/form-kontrol/pola-beli";
 import { polaLike, type GalatOrder } from "@/lib/order-cabang";
+import { divisiRetur } from "@/lib/retur-divisi";
 import { batasRisiko, IZIN_PEL, JENIS_BERSAMA, kondisiToko, periksaCatatan, sebabMungkin, type HasilKondisi, type JenisCatatan, type Kondisi } from "./aturan";
 
 const daftar = (x: readonly string[]) => sql`${sql.param([...x])}::text[]`;
@@ -95,8 +96,8 @@ export async function bacaToko(no: string, c: Cakupan, hariIni: string, aktor: A
     const nos = daftar(anggota.map((a) => a.no)), per = new Map(anggota.map((a) => [a.no, a.divisi])), div = daftar([...new Set(anggota.map((a) => a.divisi))]), akhir = sampai ?? hariIni, dari = tambahHari(akhir, -182);
     // JKS dan kunjungan bisa menyimpan kode lengkap atau kode tanpa akhiran divisi; divisinya tetap disaring.
     const kodeKunjungan = daftar([...anggota.map((a) => a.no), utama.toko]);
-    // Faktur yang cabangnya belum terbaca (rincian belum disalin) dianggap milik divisi kode pelanggannya.
-    const FAKTUR = sql`(btrim(coalesce(cabang_faktur, '')) = '' OR ${boleh(sql`btrim(cabang_faktur)`)})`, milik = (x: { no: string; divisi: string }) => x.divisi || (per.get(x.no) ?? "");
+    // Faktur yang cabangnya belum terbaca (rincian belum disalin) dianggap milik divisi kode pelanggannya. Hanya INV: tabel faktur juga menyimpan salinan retur (RJN, SRT).
+    const FAKTUR = sql`number LIKE 'INV%' AND (btrim(coalesce(cabang_faktur, '')) = '' OR ${boleh(sql`btrim(cabang_faktur)`)})`, milik = (x: { no: string; divisi: string }) => x.divisi || (per.get(x.no) ?? "");
     const [hari, jenis, barang, terbuka, faktur, retur, kunjungan, jadwal, tertunda, kodeLain, catatan, peluang] = await Promise.all([
         baca<HariBeli & { no: string; divisi: string }>(sql`SELECT customer_no AS no, ${P(sql`cabang`)} AS divisi, to_char(tanggal, 'YYYY-MM-DD') AS tanggal, sum(dpp)::float8 AS dpp FROM omzet_barang_hari WHERE customer_no = ANY(${nos}) AND ${boleh(sql`cabang`)} AND tanggal BETWEEN ${dari}::date AND ${akhir}::date GROUP BY 1, 2, 3 ORDER BY 3`),
         baca<{ no: string; divisi: string } & typeof nol>(sql`SELECT no, divisi, coalesce(max(n) FILTER (WHERE w = 0), 0)::int AS kini, coalesce(sum(n) FILTER (WHERE w > 0), 0)::float8 / 3 AS dulu FROM (SELECT customer_no AS no, ${P(sql`cabang`)} AS divisi, (${akhir}::date - tanggal) / 30 AS w, count(DISTINCT item_no) AS n
@@ -106,10 +107,10 @@ export async function bacaToko(no: string, c: Cakupan, hariIni: string, aktor: A
             FROM omzet_barang_hari o LEFT JOIN item i ON i.no = o.item_no WHERE o.customer_no = ANY(${nos}) AND ${boleh(sql`o.cabang`)} AND o.dpp > 0 AND o.tanggal BETWEEN ${dari}::date AND ${akhir}::date GROUP BY 1, 2 ORDER BY 7 DESC, 6 DESC`),
         baca<Record<string, unknown> & { no: string; divisi: string }>(sql`SELECT customer_no AS no, ${P(sql`cabang_faktur`)} AS divisi, id, number, trans_date AS "transDate", due_date AS "dueDate", total_amount AS "totalAmount", outstanding AS "primeOwing" FROM sales_invoice WHERE customer_no = ANY(${nos}) AND ${FAKTUR} AND outstanding > 0.5`),
         baca<{ no: string; divisi: string; nomor: string; tanggal: string; total: number; sisa: number }>(sql`SELECT customer_no AS no, ${P(sql`cabang_faktur`)} AS divisi, number AS nomor, to_char(${TGL(sql`trans_date`)}, 'YYYY-MM-DD') AS tanggal, coalesce(total_amount, 0) AS total, coalesce(outstanding, 0) AS sisa
-            FROM sales_invoice WHERE customer_no = ANY(${nos}) AND ${FAKTUR} AND number IS NOT NULL ORDER BY ${TGL(sql`trans_date`)} DESC NULLS LAST, id DESC LIMIT 10`),
-        // ponytail: salinan retur tidak menyimpan cabang, jadi dianggap milik divisi kode pelanggannya.
-        baca<{ no: string; nomor: string; tanggal: string; total: number }>(sql`SELECT customer_no AS no, number AS nomor, to_char(${TGL(sql`trans_date`)}, 'YYYY-MM-DD') AS tanggal, coalesce(total_amount, 0) AS total
-            FROM sales_return WHERE customer_no = ANY(${nos}) AND number IS NOT NULL AND number NOT LIKE 'RSJ%' ORDER BY ${TGL(sql`trans_date`)} DESC NULLS LAST, id DESC LIMIT 30`),
+            FROM sales_invoice WHERE customer_no = ANY(${nos}) AND ${FAKTUR} ORDER BY ${TGL(sql`trans_date`)} DESC NULLS LAST, id DESC LIMIT 10`),
+        // Dikunci menurut divisi returnya sendiri, bukan divisi kode tokonya; yang tidak menyebut divisi hanya untuk akun semua divisi.
+        baca<DataToko["retur"][number]>(sql`SELECT coalesce(${divisiRetur(sql`number`)}, '') AS divisi, number AS nomor, to_char(${TGL(sql`trans_date`)}, 'YYYY-MM-DD') AS tanggal, coalesce(total_amount, 0) AS total
+            FROM sales_return WHERE customer_no = ANY(${nos}) AND number IS NOT NULL AND number NOT LIKE 'RSJ%' AND ${c.divisi === null ? sql`true` : sql`${divisiRetur(sql`number`)} = ANY(${daftar(c.divisi)})`} ORDER BY ${TGL(sql`trans_date`)} DESC NULLS LAST, id DESC LIMIT 30`),
         baca<Kunjungan>(sql`SELECT a.date AS tanggal, ${P(sql`a.principle`)} AS divisi, coalesce((SELECT s.sales_name FROM sales_profile s WHERE s.sales_code = a.sales_code LIMIT 1), a.sales_code) AS sales, a.status,
                 coalesce((SELECT r.label FROM no_order_reason r WHERE r.reason_code = a.no_order_reason_code LIMIT 1), a.no_order_reason_code) AS alasan, a.kondisi_toko AS kondisi, a.tujuan
             FROM ao_control_daily a WHERE a.cust_code = ANY(${kodeKunjungan}) AND ${P(sql`a.principle`)} = ANY(${div}) AND a.is_visited ORDER BY a.date DESC, a.checkin_at DESC NULLS LAST LIMIT 15`),
@@ -143,7 +144,7 @@ export async function bacaToko(no: string, c: Cakupan, hariIni: string, aktor: A
             retur60: retur.reduce((n, r) => (r.tanggal > batas60 ? n + r.total : n), 0), beli60: rentang(tambahHari(batas60, 1), akhir), kodeLain: kodeLain.map((k) => k.no), notaLewat: ringkas.lewatTempo, kunjunganTanpaOrder: tanpaOrder < 0 ? kunjungan.length : tanpaOrder, tertunda: tertunda.length }) : [],
         omzet: { bulanIni: rentang(`${akhir.slice(0, 8)}01`, akhir), bulanLalu: rentang(`${awalLalu}01`, `${awalLalu}${akhir.slice(8)}`), hari90: rentang(tambahHari(akhir, -89), akhir), barang30: jumlahJenis.kini },
         nota: { ringkas, baris: nota }, produk: [...produk.filter((p) => p.berhenti).slice(0, 15), ...produk.filter((p) => !p.berhenti).slice(0, 25)],
-        faktur: faktur.map(({ no: n, ...f }) => ({ ...f, divisi: milik({ no: n, divisi: f.divisi }) })), retur: retur.slice(0, 10).map(({ no: n, ...r }) => ({ ...r, divisi: per.get(n) ?? "" })), kunjungan, jadwal,
+        faktur: faktur.map(({ no: n, ...f }) => ({ ...f, divisi: milik({ no: n, divisi: f.divisi }) })), retur: retur.slice(0, 10), kunjungan, jadwal,
         tertunda: tertunda.map(({ no: n, ...t }) => ({ ...t, divisi: milik({ no: n, divisi: t.divisi }) })), peluang, catatan: catatan.map(({ oleh, ...x }) => ({ ...x, milik: oleh === aktor.id })),
     } };
 }

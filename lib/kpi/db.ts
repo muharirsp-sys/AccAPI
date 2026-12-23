@@ -15,6 +15,7 @@ import { hariTeks, kelengkapan } from "@/lib/form-kontrol/omzet-barang";
 import { kodeDasar, kunciPrincipal as P, namaRapi } from "@/lib/form-kontrol/peluang-db";
 import { METODE_NON_KAS, METODE_UANG } from "@/lib/kasir/rekonsiliasi";
 import { selisihHari, tambahHari } from "@/lib/form-kontrol/saran-stok";
+import { divisiRetur } from "@/lib/retur-divisi";
 import { CATATAN_MIN, KAMUS, cariDefinisi, periksaPengesahan, statusDefinisi, type Definisi, type Pengesahan, type StatusDefinisi } from "./kamus";
 import { jumlahkan, tanggalSetara, type NilaiPrincipal, type Rekonsiliasi } from "./nilai";
 
@@ -24,6 +25,8 @@ export const PERIODE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const akhirBulan = (periode: string) => { const [y, m] = periode.split("-").map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
 /** Nomor pelanggan tidak unik di salinan (pelanggan lama yang nonaktif): ambil satu saja, supaya nilai dokumennya tidak terhitung dobel. */
 const DIVISI_PELANGGAN = sql`LEFT JOIN LATERAL (SELECT x.branch_id, x.branch_name FROM customer x WHERE x."customerNo" = r.customer_no ORDER BY coalesce(x.suspended, false), x.id DESC LIMIT 1) c ON true LEFT JOIN branch b ON b.id = c.branch_id`;
+/** Divisi retur = seri nomornya; retur yang nomornya tidak menyebut divisi mengikuti divisi pelanggannya supaya totalnya tetap utuh (halaman ini seluruh perusahaan). */
+const DIVISI_RETUR = sql`coalesce(${divisiRetur(sql`r.number`)}, b.name, c.branch_name)`;
 
 // ── Kamus ────────────────────────────────────────────────────────────────────
 export type BarisKamus = Definisi & { status: StatusDefinisi; putusan: { nama: string; pada: string; catatan: string } | null };
@@ -73,7 +76,7 @@ export async function rekonsiliasi(periode: string, hariIni: string): Promise<Re
         db.execute(sql`WITH o AS MATERIALIZED (SELECT DISTINCT ${P(sql`cabang`)} AS p, customer_no AS no, ${kodeDasar(sql`customer_no`)} AS toko FROM omzet_barang_hari WHERE tanggal ${rentang} AND dpp > 0),
                 c AS MATERIALIZED (SELECT ${kodeDasar(sql`c."customerNo"`)} AS toko, count(DISTINCT ${namaRapi(sql`c.name`)}) AS nama FROM customer c WHERE NOT coalesce(c.suspended, false) OR c."customerNo" IN (SELECT no FROM o) GROUP BY 1)
             SELECT o.p, count(DISTINCT o.toko) FILTER (WHERE c.nama = 1)::int AS outlet, count(DISTINCT o.toko) FILTER (WHERE c.nama IS DISTINCT FROM 1)::int AS periksa, grouping(o.p) = 1 AS semua FROM o LEFT JOIN c USING (toko) GROUP BY GROUPING SETS ((o.p), ())`),
-        db.execute(sql`SELECT ${P(sql`coalesce(b.name, c.branch_name)`)} AS p, count(*)::int AS dokumen, coalesce(sum(r.total_amount), 0)::float8 AS nilai FROM sales_return r ${DIVISI_PELANGGAN} WHERE r.trans_date = ANY(${teks}) AND r.number NOT LIKE 'RSJ%' GROUP BY 1`),
+        db.execute(sql`SELECT ${P(DIVISI_RETUR)} AS p, count(*)::int AS dokumen, coalesce(sum(r.total_amount), 0)::float8 AS nilai FROM sales_return r ${DIVISI_PELANGGAN} WHERE r.trans_date = ANY(${teks}) AND r.number NOT LIKE 'RSJ%' GROUP BY 1`),
         // Barisnya dipilih menurut bulan closing, sama seperti Insentif, apa pun tanggal barisnya; hanya bulan berjalan yang dipotong di tanggal data faktur.
         // Laporan Harian menulis tabel yang sama dengan nama supervisor di kolom cabang dan selalu DPP. Baris seperti itu bukan principal, dan divisi yang
         // pernah memuat PT itu tidak bisa dinilai (`campur`).
@@ -139,7 +142,7 @@ export async function telusur(q: { periode: string; sampai: string; jenis: Jenis
         : q.jenis === "faktur" ? sql`SELECT s.number AS kode, coalesce(s.customer_name, s.customer_no) AS nama, s.trans_date AS rincian, coalesce(s.dpp, 0)::float8 AS nilai
                 FROM sales_invoice s LEFT JOIN accurate_employee e ON e.id = s.salesman_id WHERE s.trans_date = ANY(${teks}) AND s.number LIKE 'INV%' AND ${diP(sql`s.cabang_faktur`)} AND ${milikSales} AND btrim(s.customer_no) = ${q.toko}`
         : q.jenis === "retur" ? sql`SELECT r.number AS kode, coalesce(r.customer_name, r.customer_no) AS nama, r.trans_date AS rincian, coalesce(r.total_amount, 0)::float8 AS nilai
-                FROM sales_return r ${DIVISI_PELANGGAN} WHERE r.trans_date = ANY(${teks}) AND r.number NOT LIKE 'RSJ%' AND ${diP(sql`coalesce(b.name, c.branch_name)`)}`
+                FROM sales_return r ${DIVISI_PELANGGAN} WHERE r.trans_date = ANY(${teks}) AND r.number NOT LIKE 'RSJ%' AND ${diP(DIVISI_RETUR)}`
         : q.jenis === "tanpa_rincian" ? sql`SELECT number AS kode, coalesce(customer_name, customer_no) AS nama, trans_date AS rincian, coalesce(total_amount, 0)::float8 AS nilai FROM sales_invoice WHERE trans_date = ANY(${teks}) AND number LIKE 'INV%' AND dpp IS NULL`
         : q.jenis === "nomor_ganda" ? sql`SELECT number AS kode, coalesce(max(customer_name), max(customer_no)) AS nama, count(*) || ' salinan, ' || max(trans_date) AS rincian, coalesce(sum(total_amount), 0)::float8 AS nilai FROM sales_invoice
                 WHERE trans_date = ANY(${teks}) AND number LIKE 'INV%' GROUP BY number HAVING count(*) > 1`
