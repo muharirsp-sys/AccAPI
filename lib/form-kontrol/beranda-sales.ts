@@ -37,7 +37,7 @@ async function rute(kode: string, principle: string, tanggal: string, hariIni: s
 }
 
 export async function muatBeranda(sales: { salesCode: string; salesName: string; menggantikan: Digantikan[] }, hariIni: string): Promise<BerandaSales> {
-    const [sendiri, ubahan, kinerja] = await Promise.all([getJksPrinciples([sales.salesCode]), bacaKalender(hariIni, tambahHari(hariIni, 31)), kinerjaSales([sales.salesCode], hariIni).catch(() => null)]);
+    const [sendiri, ubahan, kinerja] = await Promise.all([getJksPrinciples([sales.salesCode]), bacaKalender(hariIni, tambahHari(hariIni, 31)), kinerjaSales([sales.salesCode], hariIni, true).catch(() => null)]);
     const sumber = [...sendiri.map((p) => [sales.salesCode, p] as const), ...sales.menggantikan.flatMap((g) => g.principles.map((p) => [g.salesCode, p] as const))];
     const besok = hariKerjaBerikutnya(hariIni, ubahan, sendiri.length === 1 ? sendiri[0] : "");
     // Pengganti yang masanya habis sebelum hari kerja berikutnya tidak menyiapkan rute itu.

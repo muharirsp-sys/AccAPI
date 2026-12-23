@@ -97,8 +97,11 @@ async function kunjunganBulan(kode: readonly string[], dari: string, hariIni: st
     }));
 }
 
-/** KPI per Sales bulan `hariIni`; `kode` null = semua Sales. */
-export async function kinerjaSales(kode: string[] | null, hariIni: string): Promise<Kinerja> {
+/**
+ * KPI per Sales bulan `hariIni`; `kode` null = semua Sales. `ringkas` = tanpa corong kunjungan dan perubahan penugasan (keduanya null): Beranda dibuka semua Sales
+ * bersamaan tiap pagi dan tidak menampilkannya, padahal itu bacaan termahal di sini (uji beban 24 Des 2026).
+ */
+export async function kinerjaSales(kode: string[] | null, hariIni: string, ringkas = false): Promise<Kinerja> {
     // `milik` menyaring di basis data: Beranda memanggil ini per Sales, dan tanpa saringan tiap panggilan menghitung omzet semua Sales sebulan (uji beban 24 Des 2026).
     const dari = awalBulan(hariIni), milik = (kolom: SQL) => kode === null ? sql`true` : sql`${kolom} = ANY(${daftar(kode)})`;
     const [y, m] = hariIni.split("-").map(Number), akhir = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
@@ -123,15 +126,15 @@ export async function kinerjaSales(kode: string[] | null, hariIni: string): Prom
     const s = status.rows[0] as { sampai: string; tanpa: number }, sampai = s.sampai || dari;
     const rows = orang.rows as { salesCode: string; salesName: string; spvName: string | null; principle: string }[];
     const prin = new Map(rows.map((r) => [r.salesCode, r.principle]));
-    const semua = rows.map((r) => r.salesCode), rencana = await bacaRencana(semua, dari, hariIni);
-    const kunjungan = await kunjunganBulan(semua, dari, hariIni, ubahan, (k) => prin.get(k) ?? "", rencana);
+    const semua = rows.map((r) => r.salesCode), rencana = ringkas ? null : await bacaRencana(semua, dari, hariIni);
+    const kunjungan = rencana ? await kunjunganBulan(semua, dari, hariIni, ubahan, (k) => prin.get(k) ?? "", rencana) : new Map<string, Kunjungan>();
     const orangnya = rows.map((r): BarisKinerja => {
         const hari = s.sampai ? progresBulan(sampai, ubahan, r.principle) : { lewat: 0, total: 0 };
         const a = n.get(r.salesCode), b = t.get(r.salesCode);
         const isi = <T,>(f: (k: Kpi) => T) => ({ value: f("value"), ao: f("ao"), ec: f("ec") });
         const nilai = isi((k) => a?.[k] ?? 0), tg = isi((k) => (b?.[k] ? b[k] : null)), l = isi((k) => laju(nilai[k], tg[k], hari.lewat, hari.total));
         return { ...r, nyata: nilai, target: tg, targetJks: b?.jks === true, laju: l, status: isi((k) => statusLaju(l[k])), diagnosis: diagnosis(l), kunjungan: kunjungan.get(r.salesCode) ?? null, hari,
-            perubahan: perubahanPenugasan([...rencana.tercatat(r.salesCode), rencana.untuk(r.salesCode, hariIni)]) };
+            perubahan: rencana && perubahanPenugasan([...rencana.tercatat(r.salesCode), rencana.untuk(r.salesCode, hariIni)]) };
     }), tampil = (r: BarisKinerja) => r.nyata.value !== 0 || r.target.value !== null || r.kunjungan !== null || kode?.length === 1;
     return { baris: orangnya.filter(tampil), diam: orangnya.filter((r) => !tampil(r)), sampai, hari: s.sampai ? progresBulan(sampai, ubahan) : { lewat: 0, total: progresBulan(hariIni, ubahan).total }, fakturTanpaRincian: s.tanpa, ubahan };
 }
