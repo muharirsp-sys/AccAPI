@@ -8,6 +8,7 @@
 import { defaultAc } from "better-auth/plugins/admin/access";
 import { DIVISI, IZIN_KASUS } from "./kasus/aturan";
 import { IZIN_PB_SEMUA } from "./pusat-barang/aturan";
+import { IZIN_PEL_SEMUA } from "./pelanggan/aturan";
 import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
 import type { PermissionModule } from "./rbac/registry";
 import { IZIN_HALAMAN as IZIN_LAPORAN_SALES } from "./laporan-sales/kontrak";
@@ -142,6 +143,8 @@ export const permissionActions = [
     "usul", "sahkan", "relasi", "gudang", "ganti_nama",
     // SuPer AI (P1.3): label saja (registry super_ai; bukan AppModule). `kelola` dipakai bersama Pusat Pemulihan.
     "panduan",
+    // Pelanggan 360 (P1.6): label saja (registry pelanggan; bukan AppModule).
+    "semua_divisi", "sahkan_toko",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
 
@@ -217,7 +220,7 @@ export const actionLabels: Record<PermissionAction, string> = {
     accounting: "Setujui sebagai Accounting dan Berlakukan",
     ...DIVISI,
     atur: "Kepala Bagian: bagi tugas, petugas, dan pemeriksaan",
-    lihat: "Lihat (Kamus KPI: angka seluruh perusahaan)",
+    lihat: "Lihat (Kamus KPI: angka seluruh perusahaan; Pelanggan 360: divisi sesuai tugas)",
     sahkan_finance: "Sahkan Definisi Nilai Uang dan Terbitkan Laporan",
     sahkan_sales: "Sahkan Definisi Distribusi dan Aktivitas",
     usul: "Usulkan Barang, Kemasan, dan Ganti Nama",
@@ -226,6 +229,8 @@ export const actionLabels: Record<PermissionAction, string> = {
     gudang: "Catat Cek Fisik Kemasan Lama",
     ganti_nama: "Jalankan Ganti Nama di Accurate",
     panduan: "Tulis dan Sahkan SOP, Periksa Laporan Jawaban",
+    semua_divisi: "Lihat Pelanggan Semua Divisi dan Hasil Peluang (BD)",
+    sahkan_toko: "Sahkan Beberapa Kode sebagai Satu Toko",
 };
 
 /** SATU sumber label modul untuk layar grup/izin (S7a): semua modul registry, termasuk `form_kontrol` dan `pemulihan` yang bukan AppModule. */
@@ -238,6 +243,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     kpi: "Kamus KPI",
     pusat_barang: "Pusat Barang",
     super_ai: "SuPer AI",
+    pelanggan: "Pelanggan 360",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -460,6 +466,8 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/master-barang", module: "master_barang", action: "view" },
     // Pusat Barang (P1.2). Pengelola akun bisa membuka halamannya; isi dan tindakannya tetap menurut izin pusat_barang (API).
     { prefix: "/pusat-barang", module: "users", action: "manage", anyOf: IZIN_PB_SEMUA },
+    // Pelanggan 360 (P1.6). Pengelola akun bisa membuka halamannya; isinya tetap menurut izin pelanggan dan divisi tugasnya (API).
+    { prefix: "/pelanggan", module: "users", action: "manage", anyOf: IZIN_PEL_SEMUA },
     { prefix: "/principles", module: "principles", action: "view" },
     // Data Principal (S7b). Tanpa entri ini /data-principal jatuh ke "/" = dashboard.view.
     { prefix: "/data-principal", module: "principles", action: "view" },

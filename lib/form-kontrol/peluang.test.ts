@@ -29,6 +29,14 @@ test("peluang: hanya toko ≥2 principal, principal yang lazim dibeli, cabang MT
     assert.equal(susunPeluang(banyak, bahan, new Set(), sudah).length, MAKS_PER_SALES - 8); // melengkapi daftar tidak melewati batas
     assert.equal(susunPeluang(baris, bahan, new Set(), [{ toko: "U", principle: "Y", sales: "S2" }, { toko: "U", principle: "Z", sales: "S2" }]).length, 0);
 });
+test("kesesuaian kebutuhan: contoh owner Q67, toko pembeli sampo didahulukan untuk vitamin rambut bila BD mengesahkan hubungannya", () => {
+    // V dan W sama persis kecuali kebutuhannya; faktor yang belum ada datanya tidak menurunkan skor siapa pun.
+    const baris = [1, 2, 3, 4, 5, 6].flatMap((n) => [b(`T${n}`, "SAMPO", 5), b(`T${n}`, "SABUN", 5), b(`T${n}`, "VITAMIN", 5)]);
+    for (const t of ["V", "W"]) baris.push(b(t, "SAMPO", 5), b(t, "SABUN", 5), b(t, "VITAMIN", 0));
+    const skor = (kecocokan?: Parameters<typeof susunPeluang>[4]) => Object.fromEntries(susunPeluang(baris, bahan, new Set(), [], kecocokan).map((x) => [x.kodeToko, [x.skor, x.faktor.kategori]]));
+    const tanpa = skor(); assert.deepEqual(tanpa.V, tanpa.W); assert.equal(tanpa.V[1], null);
+    const h = skor((toko) => (toko === "V" ? 100 : 0)); assert.deepEqual([h.V[1], h.W[1]], [100, 0]); assert.ok(h.V[0]! > h.W[0]!);
+});
 test("alasan perlu dicek: empat pola, dan yang wajar tidak muncul", () => {
     const a = (kode: string, x = {}) => ({ salesCode: "S", salesName: "S", custName: "TOKO", tanggal: "2026-12-21", kode, diisi: 0, kosong: 0, ...x });
     assert.deepEqual(susunAlasan([a("R01", { diisi: 4, kosong: 0 }), a("R15"), a("R15"), a("R14")], [{ salesCode: "S", salesName: "S", ditawarkan: 9, dipesan: 0 }]), []);

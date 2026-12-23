@@ -5,7 +5,7 @@
  * Side Effects: tidak ada.
  *
  * Bobot Q1160: kategori kebutuhan 25, pola pembelian 20, toko sejenis 15, kapasitas 15, stok gudang 10, program 10, waktu 5. Faktor tanpa data dikeluarkan
- * dan sisanya dinormalkan; kategori kebutuhan belum ada datanya (menunggu validasi BD), jadi sekarang selalu dikeluarkan.
+ * dan sisanya dinormalkan; kategori kebutuhan baru dihitung untuk principal yang hubungan produknya sudah disahkan BD di Pusat Barang.
  */
 export const BOBOT = { kategori: 25, pola: 20, sejenis: 15, kapasitas: 15, stok: 10, program: 10, waktu: 5 } as const;
 export type Faktor = Record<keyof typeof BOBOT, number | null>;
@@ -31,7 +31,7 @@ const MIN_TOKO = 5, MIN_BAGIAN = 0.05;
 const induk = (p: string) => p.replace(/\s*-\s*MT$/i, "");
 
 export function susunPeluang(baris: readonly BarisToko[], bahan: (principle: string, kategori: string) => BahanPrincipal, lewati: ReadonlySet<string> = new Set(),
-    sudah: readonly { toko: string; principle: string; sales: string | null }[] = []): Peluang[] {
+    sudah: readonly { toko: string; principle: string; sales: string | null }[] = [], kecocokan: (toko: string, principle: string) => number | null = () => null): Peluang[] {
     const per = new Map<string, BarisToko[]>();
     for (const b of baris) { const a = per.get(b.toko); if (a) a.push(b); else per.set(b.toko, [b]); }
     const toko = [...per.values()].map((b) => ({ b, aktif: new Set(b.filter((x) => x.hari90 > 0).map((x) => induk(x.principle))), dpp: b.reduce((n, x) => n + x.dpp90, 0), hari: b.reduce((n, x) => n + x.hari90, 0), kategori: b[0].kategori }))
@@ -52,7 +52,7 @@ export function susunPeluang(baris: readonly BarisToko[], bahan: (principle: str
             if (t.aktif.has(p) || lewati.has(`${x.toko}|${x.principle}`) || (cabangMt.has(p) && mt !== (t.kategori === "MT")) || nBeli < MIN_TOKO || nBeli / k.n < MIN_BAGIAN) return [];
             const m = bahan(x.principle, t.kategori);
             if (m.barang.length === 0) return []; // tanpa barang untuk ditawarkan
-            const faktor: Faktor = { kategori: null, pola: Math.min(100, Math.round((t.hari / 12) * 100)), sejenis: Math.round((nBeli / puncak) * 100), kapasitas, stok: m.stok, program: m.program ? 100 : null, waktu: x.terakhir ? 100 : 40 };
+            const faktor: Faktor = { kategori: kecocokan(x.toko, p), pola: Math.min(100, Math.round((t.hari / 12) * 100)), sejenis: Math.round((nBeli / puncak) * 100), kapasitas, stok: m.stok, program: m.program ? 100 : null, waktu: x.terakhir ? 100 : 40 };
             return [{ kodeToko: x.toko, custName: x.nama, principle: x.principle, customerNo: x.customerNo, salesCode: x.sales, skor: skorPeluang(faktor), jenis: x.terakhir ? "berhenti" : "belum_pernah", terakhir: x.terakhir, faktor,
                 sejenis: Math.round((nBeli / k.n) * 100), barang: m.barang }];
         }).filter((x) => x.skor >= MIN_SKOR).sort((a, z) => z.skor - a.skor || a.principle.localeCompare(z.principle)).slice(0, MAKS_PER_TOKO);

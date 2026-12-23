@@ -26,7 +26,7 @@ before(async () => {
     }
     const u = new URL(PG_URL); u.searchParams.set("options", `-c search_path=${skema}`);
     pool = new Pool({ connectionString: u.toString(), max: 3 });
-    for (const f of ["0051_cabang_faktur", "0052_tagih_pembayaran", "0055_item_super_accurate", "0056_kunjungan_stok_retur", "0057_sales_lapangan", "0061_kamus_kpi"]) await pool.query(await readFile(new URL(`../db/migrations/${f}.sql`, import.meta.url), "utf8"));
+    for (const f of ["0051_cabang_faktur", "0052_tagih_pembayaran", "0055_item_super_accurate", "0056_kunjungan_stok_retur", "0057_sales_lapangan", "0061_kamus_kpi", "0062_pusat_barang", "0064_pelanggan_360"]) await pool.query(await readFile(new URL(`../db/migrations/${f}.sql`, import.meta.url), "utf8"));
     await pool.query(`INSERT INTO branch (id, name, default_branch, suspended) VALUES (1, 'CUSSONS', false, false)`);
     await pool.query(`INSERT INTO accurate_employee (id, number, name, branch_id, salesman, suspended) VALUES (101, 'S-A', 'SALES A', 1, true, false), (102, 'S-B', 'SALES B', 1, true, false), (103, 'S-C', 'SALES C', 1, true, false)`);
     await pool.query(`INSERT INTO sales_profile (id, user_id, sales_code, sales_name, spv_name, accurate_linked, created_at, updated_at) VALUES ('p1', 'u1', 'S-A', 'SALES A', 'SPV X', true, now(), now()),

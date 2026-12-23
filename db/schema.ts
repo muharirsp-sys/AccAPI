@@ -2593,6 +2593,10 @@ export const peluangJual = pgTable("peluang_jual", {
     diubahOleh: text("diubah_oleh"),
     dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
     diubahPada: timestamp("diubah_pada", { withTimezone: true }).notNull().defaultNow(),
+    /** 0064 (Q1161): yang mengusulkan toko ini; NULL = ditemukan hitungan bulanan. */
+    pengusul: text("pengusul"),
+    pengusulNama: text("pengusul_nama"),
+    usulan: text("usulan"),
 }, (t) => [
     index("idx_peluang_sales").on(t.salesCode, t.status),
     unique("peluang_jual_unik").on(t.periode, t.kodeToko, t.principle),
@@ -3564,3 +3568,30 @@ export const superAiPanduan = pgTable("super_ai_panduan", {
     disahkanNama: text("disahkan_nama"),
     disahkanPada: timestamp("disahkan_pada", { withTimezone: true }),
 }, (t) => [unique("uq_super_ai_panduan").on(t.kode, t.versi), uniqueIndex("uq_super_ai_panduan_draf").on(t.kode).where(sql`${t.status} = 'draf'`)]);
+
+/** Pelanggan 360 (P1.6, owner Q10, Q63-Q66; 0064). Kelompok toko tidak menggabungkan kode, piutang, atau izin; aturan: lib/pelanggan. */
+export const tokoGrup = pgTable("toko_grup", {
+    /** customerNo tanpa akhiran divisi (lib/form-kontrol/peluang-db kodeDasar). */
+    kodeToko: text("kode_toko").primaryKey(),
+    keputusan: text("keputusan").$type<"satu_toko" | "beda_toko">().notNull(),
+    /** Nama rapi yang disahkan; nama lain di kode yang sama tidak ikut sampai diperiksa. */
+    namaSah: text("nama_sah").array().notNull(),
+    catatan: text("catatan").notNull().default(""),
+    oleh: text("oleh").notNull(),
+    olehNama: text("oleh_nama").notNull(),
+    pada: timestamp("pada", { withTimezone: true }).notNull().defaultNow(),
+});
+export const tokoCatatan = pgTable("toko_catatan", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    kodeToko: text("kode_toko").notNull(),
+    customerNo: text("customer_no").notNull(),
+    jenis: text("jenis").notNull(),
+    isi: text("isi").notNull(),
+    sumber: text("sumber").notNull(),
+    status: text("status").$type<"aktif" | "ditarik">().notNull().default("aktif"),
+    oleh: text("oleh").notNull(),
+    olehNama: text("oleh_nama").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
+    ditarikNama: text("ditarik_nama"),
+    ditarikPada: timestamp("ditarik_pada", { withTimezone: true }),
+}, (t) => [index("idx_toko_catatan").on(t.kodeToko, t.id)]);

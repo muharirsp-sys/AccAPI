@@ -46,8 +46,8 @@ export default function TabPeluang() {
                         <li key={p.id} className="grid gap-2" style={{ borderTop: "1px solid var(--line)", padding: "12px 0" }}>
                             <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><b style={{ overflowWrap: "anywhere" }}>{p.custName}</b><span className="fi-codes">{p.kodeToko} · {p.principle}{p.salesName ? ` · ${p.salesName}` : ""}</span></div>
                                 <StatusBadge tone={NADA[p.status]}>{STATUS_PELUANG[p.status]}</StatusBadge></div>
-                            <p className="fi-small" style={{ margin: 0 }}>{p.kalimat} Skor {p.skor} dari 100.</p>
-                            <p className="fi-small" style={{ margin: 0 }}><b>Tawarkan:</b> {p.barang.map((b) => b.nama).join(", ")}</p>
+                            <p className="fi-small" style={{ margin: 0 }}>{p.kalimat}{p.pengusul === null && ` Skor ${p.skor} dari 100.`}</p>
+                            <p className="fi-small" style={{ margin: 0 }}><b>Tawarkan:</b> {p.barang.length ? p.barang.map((b) => b.nama).join(", ") : "lihat Item Super principal ini"}</p>
                             {p.catatan && <p className="fi-small fi-muted" style={{ margin: 0 }}>Catatan: {p.catatan}</p>}
                             <div className="flex flex-wrap gap-2">
                                 {d.bd && p.status === "menunggu_bd" && tombol(p, "diteruskan", "Teruskan", true)}
