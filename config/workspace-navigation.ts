@@ -7,7 +7,7 @@
  */
 import {
     FileSpreadsheet, Home, TrendingUp, Tags, PackageCheck, Wallet, Users, Settings2, ReceiptText, History, CalendarCheck2, Percent, ClipboardCheck, DollarSign, FileText, GitCompareArrows, Trophy, Send, Database, Shield, ShieldCheck, Smartphone, MapPinned, PackageSearch, HandCoins, Banknote, ChartColumn,
-    Inbox, FileCheck2, FileWarning, ChartPie, Store, BadgePercent, ListChecks, MessageSquareText, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, type LucideIcon } from "lucide-react";
+    Inbox, FileCheck2, FileWarning, ChartPie, Store, BadgePercent, ListChecks, MessageSquareText, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, type LucideIcon } from "lucide-react";
 
 /** `short` = label navigasi bawah ponsel (≤ 10 huruf, unik di katalog); bawaan kata pertama `name`. */
 export type WorkspaceItem = { name: string; href: string; icon: LucideIcon; short?: string };
@@ -28,6 +28,8 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
     ] },
     { id: "promo", name: "Promo & Klaim", description: "Susun program, periksa diskon, dan kelola klaim.", icon: Tags, items: [
         { name: "Summary Promo", href: "/summary", icon: CalendarCheck2 },
+        // Persetujuan promo Admin Promo -> SM -> Accounting (owner Q795); dibuka IZIN_LIHAT_PROMO (lib/promo-persetujuan).
+        { name: "Persetujuan Promo", href: "/persetujuan-promo", icon: Stamp, short: "Persetujuan" },
         { name: "OFF Program Control", href: "/off-program-control", icon: ClipboardCheck, short: "OPC" },
         // Pantau Pengajuan Promo (owner 3 Nov 2026): salesman melihat progres pengajuan principalnya; dibuka `off_program_control.pantau_sales`.
         { name: "Pantau Pengajuan", href: "/off-program-control/pantau", icon: ScanSearch, short: "Pantau" },

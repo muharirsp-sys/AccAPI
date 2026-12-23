@@ -25,6 +25,8 @@ import { resolveRequestPermissionsH } from "@/lib/rbac/resolve";
 import { fromOcrRows, letterHead, readLetterOutlets, type LetterAttachment } from "@/lib/promo-letter";
 import { ocrLetterOutlets, ocrStatus, OCR_MODEL, OCR_VERSION, type OcrLetterResult } from "@/lib/promo-letter-ocr";
 import { createHash } from "node:crypto";
+import { daftarAsal, daftarBeku } from "@/lib/promo-persetujuan";
+import { PESAN_TERKENDALI, suratTerkendali } from "@/lib/promo-persetujuan-db";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -39,6 +41,13 @@ const MAX_BYTES = 20 * 1024 * 1024;
 const TEMPLATE_HEADER = ["KODE_OUTLET", "NAMA (diabaikan)", "KETERANGAN", "MULAI", "SAMPAI", "CATATAN"];
 
 const text = (value: unknown) => String(value ?? "").trim();
+
+/** Daftar beku ("NAMA #7") = peserta yang disetujui SM dan Accounting; tidak ada pintu di sini yang boleh menulisnya. */
+async function tolakBeku(namaDaftar: string, ids: number[] = []) {
+    const nama = ids.length ? (await db.selectDistinct({ n: promoOutlet.listName }).from(promoOutlet).where(inArray(promoOutlet.id, ids))).map((x) => x.n) : [];
+    const beku = [namaDaftar, ...nama].find(daftarBeku);
+    return beku ? NextResponse.json({ ok: false, error: `Daftar ${beku} sudah disetujui SM dan Accounting. Ubah daftar ${daftarAsal(beku)}, lalu ajukan ulang promonya di Summary.` }, { status: 409 }) : null;
+}
 
 async function gateOf(perlu: "summary.view" | "summary.edit") {
     const gate = await resolveRequestPermissionsH();
@@ -147,8 +156,8 @@ export async function GET(request: NextRequest) {
     const list = text(request.nextUrl.searchParams.get("list")).toUpperCase();
     const cari = text(request.nextUrl.searchParams.get("q")).toUpperCase();
 
-    const rows = await db.select().from(promoOutlet)
-        .orderBy(asc(promoOutlet.listName), asc(promoOutlet.customerCode));
+    const rows = (await db.select().from(promoOutlet)
+        .orderBy(asc(promoOutlet.listName), asc(promoOutlet.customerCode))).filter((row) => !daftarBeku(row.listName));
 
     const disaring = rows.filter((row) => {
         if (list && row.listName.toUpperCase() !== list) return false;
@@ -183,7 +192,7 @@ export async function GET(request: NextRequest) {
     }).from(promoRule);
 
     for (const row of ruleRows) {
-        const nama = text(row.outletList).toUpperCase();
+        const tertulis = text(row.outletList).toUpperCase(), nama = daftarBeku(tertulis) ? daftarAsal(tertulis) : tertulis;
         if (!nama) continue;
         const entry = lists.get(nama) ?? { name: nama, members: 0, tiers: {}, linked: [] };
         const mode = text(row.outletListMode) || "INCLUDE";
@@ -274,6 +283,8 @@ async function unggah(request: NextRequest, email: string) {
     if (!(file instanceof File)) return NextResponse.json({ ok: false, error: "Pilih berkasnya dulu" }, { status: 400 });
     if (file.size > MAX_BYTES) return NextResponse.json({ ok: false, error: "Berkas lebih dari 20 MB" }, { status: 413 });
 
+    const beku = await tolakBeku(text(form.get("listName")));
+    if (beku) return beku;
     const principal = principalOf(form);
     const { mapping, internal } = await lookups(principal);
     const resolve = resolverOf(mapping, internal);
@@ -424,7 +435,10 @@ async function dariSurat(
     // Aturan hanya bisa ditunjuk kalau kita tahu surat MANA ini. Nama daftar yang diketik
     // manusia tidak boleh dipakai mencari aturan: salah ketik satu huruf akan menunjuk aturan
     // surat lain, dan itu memindahkan hak promo tanpa ada yang tahu.
-    const ditunjuk = surat.kodeAju
+    // Surat yang sudah disetujui SM dan Accounting memakai daftar bekunya sendiri; daftar baru ini berlaku sesudah diajukan ulang.
+    const terkendali = await suratTerkendali([surat.kodeAju]);
+    if (terkendali.size) catatan.push(`Daftar tersimpan, tetapi belum dipakai aturan. ${PESAN_TERKENDALI(terkendali)}`);
+    const ditunjuk = surat.kodeAju && !terkendali.size
         ? await db.update(promoRule)
             .set({ outletList: listName, outletListMode: "INCLUDE" })
             .where(eq(promoRule.suratProgram, surat.kodeAju))
@@ -516,6 +530,8 @@ export async function POST(request: NextRequest) {
 
     const listName = text(body.listName).toUpperCase();
     if (!listName) return NextResponse.json({ ok: false, error: "Nama daftar wajib diisi" }, { status: 422 });
+    const beku = await tolakBeku(listName);
+    if (beku) return beku;
     const principal = text(body.principal) || "KINO NON FOOD";
     const kode = String(body.codes ?? body.customerCode ?? "").split(/[\s,;]+/).map((value) => value.trim()).filter(Boolean);
     if (!kode.length) return NextResponse.json({ ok: false, error: "Sebutkan kode outletnya" }, { status: 422 });
@@ -559,6 +575,8 @@ export async function PATCH(request: NextRequest) {
     const gate = await gateOf("summary.edit");
     if (gate.response) return gate.response;
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    const beku = await tolakBeku(text(body?.listName), [body?.id, ...(Array.isArray(body?.ids) ? body.ids : [])].map(Number).filter((x) => Number.isInteger(x) && x > 0));
+    if (beku) return beku;
 
     // MENAMBATKAN daftar ke aturan sebuah surat, dari layar daftar peserta ini.
     //
@@ -579,6 +597,8 @@ export async function PATCH(request: NextRequest) {
         if (!aturan.length) {
             return NextResponse.json({ ok: false, error: `Tidak ada aturan promo untuk surat ${surat}` }, { status: 404 });
         }
+        const terkendali = await suratTerkendali([surat]);
+        if (terkendali.size) return NextResponse.json({ ok: false, error: PESAN_TERKENDALI(terkendali) }, { status: 409 });
         // Menimpa daftar LAIN yang sudah tertunjuk berarti mencabut pesertanya tanpa jejak:
         // aturannya tetap terlihat berlaku, tetapi untuk himpunan toko yang berbeda. Ditolak
         // sampai diminta dua kali.
@@ -648,6 +668,8 @@ export async function DELETE(request: NextRequest) {
     if (!ids.length) return NextResponse.json({ ok: false, error: "Sebutkan id anggota yang mau dihapus" }, { status: 400 });
     if (ids.length > 1000) return NextResponse.json({ ok: false, error: "Maksimal 1000 anggota sekali hapus" }, { status: 413 });
 
+    const beku = await tolakBeku("", ids);
+    if (beku) return beku;
     const gone = await db.delete(promoOutlet).where(inArray(promoOutlet.id, ids)).returning({ id: promoOutlet.id });
     if (!gone.length) return NextResponse.json({ ok: false, error: "Tidak ada anggota yang cocok" }, { status: 404 });
     return NextResponse.json({ ok: true, deleted: gone.length, diminta: ids.length });

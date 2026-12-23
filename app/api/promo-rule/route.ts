@@ -21,6 +21,7 @@ import { promoRule } from "@/db/schema";
 import { resolveRequestPermissionsH } from "@/lib/rbac/resolve";
 import { OWNER } from "@/lib/principal-validation";
 import { bersinggungan } from "@/lib/promo-recap";
+import { PESAN_TERKENDALI, suratTerkendali } from "@/lib/promo-persetujuan-db";
 
 export const runtime = "nodejs";
 
@@ -99,6 +100,13 @@ async function gateOf(perlu: "summary.view" | "summary.edit") {
     return { email: String(gate.session?.user?.email ?? "") };
 }
 
+/** Aturan surat yang sudah disetujui SM dan Accounting tidak berubah lewat pintu ini (Q795B: versi yang dipakai = versi yang disetujui). */
+async function terkendali(ids: number[], suratBaru = "") {
+    const lama = ids.length ? await db.select({ surat: promoRule.suratProgram }).from(promoRule).where(inArray(promoRule.id, ids)) : [];
+    const kena = await suratTerkendali([...lama.map((r) => r.surat), suratBaru]);
+    return kena.size ? NextResponse.json({ ok: false, error: PESAN_TERKENDALI(kena) }, { status: 409 }) : null;
+}
+
 export async function GET(request: NextRequest) {
     const gate = await gateOf("summary.view");
     if (gate.response) return gate.response;
@@ -157,6 +165,8 @@ export async function POST(request: NextRequest) {
     const draft = draftOf(body as Record<string, unknown>, gate.email!);
     if ("error" in draft) return NextResponse.json({ ok: false, error: draft.error }, { status: 422 });
 
+    const tahan = await terkendali([], draft.row.suratProgram);
+    if (tahan) return tahan;
     try {
         const [row] = await db.insert(promoRule).values(draft.row).returning({ id: promoRule.id });
         return NextResponse.json({ ok: true, id: row.id });
@@ -180,7 +190,13 @@ export async function PATCH(request: NextRequest) {
     const draft = draftOf(body, gate.email!);
     if ("error" in draft) return NextResponse.json({ ok: false, error: draft.error }, { status: 422 });
 
-    const changed = await db.update(promoRule).set({ ...draft.row, importedAt: new Date() })
+    const tahan = await terkendali([id], draft.row.suratProgram);
+    if (tahan) return tahan;
+    // Membetulkan baris surat tidak mengubah asalnya: mesin order mengenali programnya dari situ (masaProgram). Pindah surat atau dijadikan
+    // tarif satu toko = aturan lain, jadi asalnya dilepas. Asal dan programnya tidak pernah diambil dari kiriman layar.
+    const tetap = sql`${promoRule.source} IN ('surat', 'manual') AND ${promoRule.suratProgram} = ${draft.row.suratProgram} AND ${promoRule.customerCode} = ${draft.row.customerCode}`;
+    const changed = await db.update(promoRule).set({ ...draft.row, sourceRef: sql`CASE WHEN ${tetap} THEN ${promoRule.sourceRef} ELSE '' END`,
+        promoGroupId: sql`CASE WHEN ${promoRule.sourceRef} <> '' THEN ${promoRule.promoGroupId} ELSE ${draft.row.promoGroupId} END`, importedAt: new Date() })
         .where(eq(promoRule.id, id)).returning({ id: promoRule.id });
     if (!changed.length) return NextResponse.json({ ok: false, error: "Aturan tidak ditemukan" }, { status: 404 });
     return NextResponse.json({ ok: true, id });
@@ -199,6 +215,8 @@ export async function DELETE(request: NextRequest) {
     if (!ids.length) return NextResponse.json({ ok: false, error: "Sebutkan id aturan yang mau dihapus" }, { status: 400 });
     if (ids.length > 500) return NextResponse.json({ ok: false, error: "Maksimal 500 aturan sekali hapus" }, { status: 413 });
 
+    const tahan = await terkendali(ids);
+    if (tahan) return tahan;
     const gone = await db.delete(promoRule).where(inArray(promoRule.id, ids)).returning({ id: promoRule.id });
     if (!gone.length) return NextResponse.json({ ok: false, error: "Tidak ada aturan yang cocok" }, { status: 404 });
     return NextResponse.json({ ok: true, deleted: gone.length, diminta: ids.length });
@@ -214,6 +232,8 @@ export async function PUT(request: NextRequest) {
     if (!Number.isFinite(id)) return NextResponse.json({ ok: false, error: "id wajib diisi" }, { status: 400 });
     if (!kode.length) return NextResponse.json({ ok: false, error: "Sebutkan kode outlet tujuannya" }, { status: 400 });
 
+    const tahan = await terkendali([id]);
+    if (tahan) return tahan;
     const [sumber] = await db.select().from(promoRule).where(eq(promoRule.id, id));
     if (!sumber) return NextResponse.json({ ok: false, error: "Aturan sumber tidak ditemukan" }, { status: 404 });
 

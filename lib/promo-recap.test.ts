@@ -747,6 +747,9 @@ test("rujukan lewat KUNCI aturan: impor ulang yang mengganti id tidak memutus ke
     const dimuatUlang = recap(lines, [aturan({ id: 57 })], [], putus);
     assert.equal(dimuatUlang.principal, row.amount);
     assert.equal(dimuatUlang.rows[0].aturanId, 57, "baris menunjuk aturan yang BERLAKU sekarang");
+    // Surat diganti versi baru: aturan lama disimpan dengan akhiran masa -> faktur lama tetap memakai keputusannya.
+    const versi = recap(lines, [aturan({ id: 60, promoGroup: `${awal.promoGroup} [s.d. 2026-09-20]`, periodEnd: "2026-09-20" }), aturan({ id: 61, periodStart: "2026-09-21" })], [], putus);
+    assert.deepEqual([versi.principal, versi.rows[0].aturanId], [row.amount, 60]);
     // Isinya tetap dinilai ulang: periodenya dikoreksi sehingga tidak mencakup faktur -> tidak dipakai.
     const dikoreksi = recap(lines, [aturan({ id: 58, periodStart: "2026-10-01", periodEnd: "2026-10-31" })], [], putus);
     assert.equal(dikoreksi.unowned, row.amount);

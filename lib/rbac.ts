@@ -6,6 +6,7 @@
  * Side Effects: Tidak ada; hanya normalisasi data permission in-memory.
  */
 import { defaultAc } from "better-auth/plugins/admin/access";
+import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
 import type { PermissionModule } from "./rbac/registry";
 import { IZIN_HALAMAN as IZIN_LAPORAN_SALES } from "./laporan-sales/kontrak";
 
@@ -129,6 +130,8 @@ export const permissionActions = [
     "period_close", "period_unlock", "discount_view", "discount_manage", "potong_tagihan", "pantau_sales",
     // Pusat Pemulihan (owner 23 Des 2026) — label saja (registry pemulihan; bukan AppModule, preset role lama tidak berubah).
     "isi", "periksa", "kelola",
+    // Persetujuan promo (owner Q795) — label saja (registry persetujuan_promo; bukan AppModule).
+    "sm", "accounting",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
 
@@ -200,6 +203,8 @@ export const actionLabels: Record<PermissionAction, string> = {
     isi: "Cetak Bernomor dan Catat Formulir",
     periksa: "Periksa Formulir",
     kelola: "Kelola Gangguan",
+    sm: "Setujui sebagai Sales Manager",
+    accounting: "Setujui sebagai Accounting dan Berlakukan",
 };
 
 /** SATU sumber label modul untuk layar grup/izin (S7a): semua modul registry, termasuk `form_kontrol` dan `pemulihan` yang bukan AppModule. */
@@ -207,6 +212,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     ...moduleLabels,
     form_kontrol: "Form Kontrol",
     pemulihan: "Pusat Pemulihan",
+    persetujuan_promo: "Persetujuan Promo",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -435,6 +441,7 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/antrean-faktur", module: "order", action: "view" },
     { prefix: "/orders", module: "order", action: "view" },
     { prefix: "/aturan-promo", module: "summary", action: "view" },
+    { prefix: "/persetujuan-promo", module: "summary", action: "view", anyOf: IZIN_LIHAT_PROMO },
     { prefix: "/rekap-promo", module: "summary", action: "view" },
     { prefix: "/normalisasi-diskon", module: "summary", action: "view" },
     { prefix: "/summary", module: "summary", action: "view" },

@@ -97,6 +97,9 @@ export const PERMISSION_REGISTRY = {
     // Pusat Pemulihan (owner 23 Des 2026): halaman, formulir kosong, dan gangguan yang berjalan terbuka untuk semua akun. isi = cetak bernomor dan
     //   catat isi formulir; periksa = putusan hasil (pemeriksa bukan pencatat); kelola = buka, pulihkan, dan tutup gangguan resmi.
     pemulihan: ["isi", "periksa", "kelola"],
+    // Persetujuan promo (owner Q795A-C): sm = langkah Sales Manager; accounting = langkah terakhir, aturannya langsung masuk gerbang faktur, dan
+    //   melanjutkan program yang dihentikan. Mengajukan = summary.edit. Aturan lengkap: lib/promo-persetujuan.ts.
+    persetujuan_promo: ["sm", "accounting"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

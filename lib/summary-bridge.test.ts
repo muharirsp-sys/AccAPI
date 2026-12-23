@@ -2,7 +2,7 @@
    di sini akan MEMBENARKAN potongan yang tidak punya dasar — kebalikan dari gunanya gerbang. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bridgeRows, type PublishedLetter, type SummaryProgram } from "./summary-bridge.ts";
+import { PEMISAH_PROGRAM, bridgeRows, type PublishedLetter, type SummaryProgram } from "./summary-bridge.ts";
 
 const program = (over: Partial<SummaryProgram> = {}): SummaryProgram => ({
     id: "row-1-1", name: "PROMO BRAND RESIK V", start: "2026-09-01", end: "2026-09-30",
@@ -185,6 +185,15 @@ test("kembar yang ISINYA BERBEDA tetap ditolak: di situ memang ada dua jawaban",
     assert.match(hasil.refused[0], /isi BERBEDA \(1PCS lawan 2PCS\)/);
 });
 
+test("isi sama tetapi PERIODE berbeda ditolak dan disebut, bukan hilang sebagai kembar", () => {
+    const hasil = bridgeRows(letter({ programs: [
+        program({ id: "row-1-1", codes: ["K1370000005010"], start: "2026-09-01", end: "2026-09-10" }),
+        program({ id: "row-2-1", codes: ["K1370000005010"], start: "2026-09-20", end: "2026-09-30" }),
+    ] }));
+    assert.deepEqual([hasil.rows.length, hasil.notes], [1, []]);
+    assert.match(hasil.refused[0], /1PCS, 2026-09-01 s\/d 2026-09-10 lawan 1PCS, 2026-09-20 s\/d 2026-09-30/);
+});
+
 /* SATU PUBLIKASI, BANYAK SURAT (sejak #74 Summary menumpuk per principal + bulan). Sampai
    2026-09-16 nomor surat dan kelompok diambil dari BARIS PERTAMA publikasi dan dipasang ke
    SEMUA baris: aturan surat kedua tersimpan atas nama surat pertama, surat keduanya hilang
@@ -255,6 +264,7 @@ test("potongan setingkat nota dilebur jadi satu kelompok per surat", () => {
     const nota = hasil.rows.filter((r) => !r.itemCode);
     assert.equal(nota.length, 1, "dua kelompok, satu strata -> satu baris tingkat nota");
     assert.equal(nota[0].promoGroup, "(TINGKAT NOTA)");
+    assert.deepEqual(nota[0].promoGroupId.split(PEMISAH_PROGRAM), ["PN1", "PN2"], "mesin order perlu tahu kedua programnya ada di gerbang");
     assert.ok(hasil.notes.some((n) => n.includes("isi yang SAMA")),
         "penyatuannya harus disebutkan, bukan diam-diam");
 });

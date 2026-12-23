@@ -15,6 +15,9 @@ import type { StatusBayarInsentif } from "../lib/insentif-payment-date";
 import type { MasterStatus } from "../lib/master-barang/status";
 import type { HasilLangkah, LangkahSusulan } from "../lib/form-kontrol/susulan";
 import type { StatusDokumen } from "../lib/pemulihan/aturan";
+import type { AnggotaOutlet, JejakPengajuan, StatusPengajuan } from "../lib/promo-persetujuan";
+import type { BridgeRow } from "../lib/summary-bridge";
+import type { Simulation } from "../lib/summary-simulation";
 
 export const user = pgTable("user", {
     id: text("id").primaryKey(),
@@ -415,6 +418,40 @@ export const promoLetterApproval = pgTable("promo_letter_approval", {
     uploadedAt: timestamp("uploaded_at", { withTimezone: true }),
 }, (t) => [
     index("idx_promo_letter_approval_surat").on(t.suratProgram),
+]);
+
+/**
+ * Persetujuan promo Admin Promo -> SM -> Accounting (owner Q795A-C). Satu baris per versi; `aturan`, `outlet`, `peserta`, `simulasi` = salinan beku
+ * saat diajukan, dan yang dimuat ke `promo_rule` sesudah Accounting setuju selalu salinan itu. Aturan status: lib/promo-persetujuan.ts.
+ * Lihat db/migrations/0059_promo_pengajuan.sql.
+ */
+export const promoPengajuan = pgTable("promo_pengajuan", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    draftId: text("draft_id").notNull(),
+    principal: text("principal").notNull(),
+    surat: text("surat").array().notNull(),
+    namaProgram: text("nama_program").notNull().default(""),
+    versi: integer("versi").notNull(),
+    status: text("status").$type<StatusPengajuan>().notNull().default("menunggu_sm"),
+    aturan: jsonb("aturan").$type<BridgeRow[]>().notNull(),
+    outlet: jsonb("outlet").$type<AnggotaOutlet[]>().notNull().default([]),
+    peserta: jsonb("peserta").$type<Record<string, string[]>>().notNull().default({}),
+    simulasi: jsonb("simulasi").$type<Simulation>().notNull(),
+    sidik: text("sidik").notNull(),
+    buktiHash: text("bukti_hash").notNull(),
+    diajukanOleh: text("diajukan_oleh").notNull(),
+    diajukanNama: text("diajukan_nama").notNull(),
+    diajukanPada: timestamp("diajukan_pada", { withTimezone: true }).notNull().defaultNow(),
+    smOleh: text("sm_oleh"),
+    smNama: text("sm_nama"),
+    smPada: timestamp("sm_pada", { withTimezone: true }),
+    accountingOleh: text("accounting_oleh"),
+    accountingNama: text("accounting_nama"),
+    accountingPada: timestamp("accounting_pada", { withTimezone: true }),
+    riwayat: jsonb("riwayat").$type<JejakPengajuan[]>().notNull().default([]),
+}, (t) => [
+    index("idx_promo_pengajuan_draft").on(t.draftId, t.id.desc()),
+    index("idx_promo_pengajuan_status").on(t.status, t.principal),
 ]);
 
 export const promoLetterOcr = pgTable("promo_letter_ocr", {

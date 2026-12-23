@@ -1,7 +1,7 @@
 """Tujuan: Order masuk dengan aturan promo terbit yang dibekukan pada saat pengiriman.
 Caller: halaman order internal; routers/websales (simpan Order Sales memakai `hitung_order` + `cocokkan` yang sama).
-Dependensi: shared auth/RBAC, summary_store, summary_rules (Program, calculate), websales_store, order_cabang, outlet_channel, outlet_class.
-Main Functions: published_rules, hitung_promo, hitung_order, cocokkan, preview_order, create_order, pull_once, list_orders, order_detail.
+Dependensi: shared auth/RBAC, promo_disetujui, summary_store, summary_rules (Program, calculate), websales_store, order_cabang, outlet_channel, outlet_class.
+Main Functions: published_rules, aturan_dipakai, hitung_promo, hitung_order, cocokkan, preview_order, create_order, pull_once, list_orders, order_detail.
 Side Effects: SQLite read/write; HTTP baca ke Next (outlet_channel, order_cabang); tidak menulis faktur Accurate dan tidak memanggil AI.
 
 PRATINJAU = TERSIMPAN (owner 12 Okt 2026, O1 putaran 1; kontrak docs/handover/O1-KONTRAK-ORDER-CABANG.md §4). SATU hitungan promo
@@ -30,6 +30,7 @@ import kuota_beli
 import order_cabang
 import outlet_class
 import outlet_channel
+import promo_disetujui
 import websales_store
 
 router = APIRouter(prefix="/orders")
@@ -78,6 +79,30 @@ def published_rules():
                 raise Ditolak(409, "ATURAN_TERBIT_RUSAK", f"Aturan terbit {row['id'][:8]} program {program.get('id', '?')} tidak lolos "
                               f"validasi: {public_error(error)[:300]}. Tarik/perbaiki publikasinya di Summary.") from None
     return programs, sources
+
+
+
+def aturan_dipakai(order_date=None):
+    """Aturan terbit yang SUDAH disetujui SM dan Accounting (owner Q795B): order dan gerbang faktur memakai program yang sama pada tanggal yang sama.
+
+    Terbit saja belum cukup, dan persetujuan satu publikasi tidak mengesahkan program di dalamnya yang ditolak, diganti versi lain, atau
+    dihentikan. Tanpa `order_date` hanya memastikan ada yang disetujui.
+    """
+    programs, sources = published_rules()
+    if not programs:
+        raise Ditolak(409, "ATURAN_BELUM_TERBIT", "Belum ada aturan promo terbit; terbitkan Summary sebelum order dihitung")
+    try:
+        masa = promo_disetujui.masa_disetujui()
+    except outlet_channel.ChannelTidakPasti as error:
+        kode = "KONFIGURASI_SERVER" if isinstance(error, outlet_channel.ChannelKonfigurasi) else "LAYANAN_TIDAK_PASTI"
+        raise TidakPasti(str(error), kode=kode) from None
+    programs = [program for program in programs if program.id in masa]
+    if not programs:
+        raise Ditolak(409, "ATURAN_BELUM_DISETUJUI", "Aturan promo yang terbit belum disetujui SM dan Accounting; order dihitung sesudah disetujui")
+    if order_date:
+        programs = [program for program in programs if any(mulai <= str(order_date) <= akhir for mulai, akhir in masa[program.id])]
+    awalan = {program.id.split(":", 1)[0] for program in programs}
+    return programs, [source for source in sources if source["draft_id"][:8] in awalan]
 
 
 def duplicate_check(owner, outlet, channel, order_date, lines):
@@ -134,9 +159,7 @@ def hitung_promo(customer_no, channel, order_date, lines, saran=False):
     Dipakai pratinjau dan setiap jalur simpan/tarik, jadi angka pratinjau = angka beku. Program principal lain tidak bisa kena:
     semua baris = barang cabang pelanggan (Next `BARANG_BEDA_CABANG`), dan program hanya berlaku pada kode di `codes`-nya.
     """
-    programs, sources = published_rules()
-    if not programs:
-        raise Ditolak(409, "ATURAN_BELUM_TERBIT", "Belum ada aturan promo terbit; terbitkan Summary sebelum order dihitung")
+    programs, sources = aturan_dipakai(order_date)
     kelas, tahu = outlet_class.classes_of(customer_no), outlet_class.known()
     # Kuota sell-in (owner 1 Nov 2026) hanya dibaca bila ada program berkuota terbit: principal lain tidak membayar apa pun.
     berkuota = [program for program in programs if program.kuota]
@@ -406,10 +429,9 @@ def pull_once(owner, confirm_duplicate=False):
     for _ in range(BATAS_HALAMAN):
         batch = websales_store.pending(HALAMAN, setelah)
         if batch and setelah is None:
-            # Aturan terbit diperiksa SEKALI sebelum permintaan disentuh (butir 6): rusak/kosong = galat GLOBAL, tarikan berhenti,
+            # Aturan terbit diperiksa SEKALI sebelum permintaan disentuh (butir 6): rusak/kosong/belum disetujui = galat GLOBAL, tarikan berhenti,
             # semua tetap pending — bukan Next ditanya lalu tiap permintaan ditolak karena keadaan server.
-            if not published_rules()[0]:
-                raise Ditolak(409, "ATURAN_BELUM_TERBIT", "Belum ada aturan promo terbit; terbitkan Summary sebelum order dihitung")
+            aturan_dipakai()
         for entry in batch:
             # SUDAH DITARIK diperiksa LEBIH DULU, bukan diserahkan ke kunci unik: gerbang order ganda menahan permintaan
             # yang ordernya SUDAH ADA dengan 409 sebelum kunci unik sempat berbunyi — ia lalu muncul lagi sebagai "dugaan

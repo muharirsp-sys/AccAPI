@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import order_cabang  # noqa: E402
 import outlet_channel  # noqa: E402
+from uji_promo import semua_disetujui  # noqa: E402
 from routers import orders  # noqa: E402
 from summary_store import connect, create_draft  # noqa: E402
 
@@ -60,6 +61,7 @@ def main():
     # Channel outlet ditanyakan ke Next sejak PR #64. Self-check tidak boleh menuntut layanan
     # hidup: yang diuji di sini alur order, bukan jembatan channelnya (itu `test_outlet_channel`).
     outlet_channel.verify = lambda customer_no, channel: channel
+    orders.aturan_dipakai = lambda order_date=None: semua_disetujui(orders, order_date)
     # Aturan cabang + harga ditanyakan ke Next sejak O1 (`test_order_cabang`). Input internal membawa harga petugas: barisnya kembali
     # dengan harga yang sama — harga petugas TIDAK ditimpa.
     order_cabang.periksa = periksa_internal
