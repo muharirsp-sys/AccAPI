@@ -1,18 +1,18 @@
 /*
  * Tujuan: Komponen klien design system Fiori: dialog konfirmasi, form field, filter bar + bottom sheet, pengalih mode/density,
- *   dan penjaga perubahan belum disimpan.
- * Caller: Halaman yang sudah dimigrasi ke `.fiori`; app/(dashboard)/dev/ui-kit.
+ *   tombol sembunyikan menu samping, dan penjaga perubahan belum disimpan.
+ * Caller: Halaman yang sudah dimigrasi ke `.fiori`; app/(dashboard)/dev/ui-kit; components/SidebarLayout (SchemeSwitcher, NavToggle).
  * Dependensi: React, components/ui/Dialog (native <dialog>), components/fiori/core, fiori/scheme (kunci localStorage), lucide-react.
- * Main Functions: ConfirmDialog, FormField, FilterBar, SchemeSwitcher, useUnsavedGuard, useLoad.
- * Side Effects: SchemeSwitcher menulis html[data-scheme|data-density] + localStorage; useUnsavedGuard memasang beforeunload.
+ * Main Functions: ConfirmDialog, FormField, FilterBar, SchemeSwitcher, NavToggle, useUnsavedGuard, useLoad.
+ * Side Effects: SchemeSwitcher menulis html[data-scheme|data-density], NavToggle html[data-nav], keduanya + localStorage; useUnsavedGuard memasang beforeunload.
  */
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Monitor, Moon, SlidersHorizontal, Sun, TriangleAlert, X } from "lucide-react";
+import { Monitor, Moon, PanelLeft, SlidersHorizontal, Sun, TriangleAlert, X } from "lucide-react";
 import Dialog from "@/components/ui/Dialog";
 import { Button, KeyValues } from "@/components/fiori/core";
-import { FIORI_DENSITY_KEY, FIORI_SCHEME_KEY } from "@/components/fiori/scheme";
+import { FIORI_DENSITY_KEY, FIORI_NAV_KEY, FIORI_SCHEME_KEY } from "@/components/fiori/scheme";
 
 type ConfirmDialogProps = {
     open: boolean;
@@ -253,6 +253,18 @@ export function SchemeSwitcher() {
                 ))}
             </div>
         </div>
+    );
+}
+
+/** Desktop: sembunyikan/tampilkan menu samping supaya tabel lebar memakai seluruh layar. Pilihan diingat per peramban. */
+export function NavToggle() {
+    const tutup = useHtmlAttr("data-nav", "buka") === "tutup";
+    return (
+        <button type="button" className="fi-btn fi-btn--icon fi-navtoggle" aria-label="Menu samping" aria-expanded={!tutup}
+            title={tutup ? "Tampilkan menu samping" : "Sembunyikan menu samping"}
+            onClick={() => savePref("data-nav", FIORI_NAV_KEY, tutup ? "buka" : "tutup", "buka")}>
+            <PanelLeft className="fi-icon" aria-hidden />
+        </button>
     );
 }
 

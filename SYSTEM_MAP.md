@@ -180,7 +180,7 @@ Satu asisten, empat pintu (panel samping, halaman `/super-ai`, Cari menu Ctrl K,
 ```
 DashboardLayout -> session + RBAC union -> SidebarLayout (identitas akun)
   -> config/workspace-navigation.ts: 18 modul dalam 6 kelompok + Beranda
-  -> navigasi samping Fiori (kelompok dari izin) + cari menu Ctrl K; favorit/rail lama dihapus (S1a)
+  -> navigasi samping Fiori (kelompok dari izin; bisa disembunyikan di desktop lewat NavToggle, 23 Des 2026) + cari menu Ctrl K; favorit/rail lama dihapus (S1a)
 Beranda (Fiori, S1b) -> profil peran dari izin -> tile tugas (lib/beranda.ts, GET endpoint yang ada; profil kasir: /api/kasir/ringkasan, K3) + Pintasan + Pantauan + Semua aplikasi
   -> Admin Incaso (pelunasan.kirim, S6e-2b): tile Tidak pasti/Gagal + Pantauan dari GET /api/idempotency/summary?rows=1 (perDatabase,
      database aktif dari /api/auth/accurate-session); jawaban tanpa angka/daftar = galat, bukan 0
@@ -198,13 +198,15 @@ Referensi visual: `docs/design/surya-workspace-reference.png`.
 ### Design system Fiori (S0, Oktober 2026)
 ```
 RootLayout -> app/fiori.css (token + kelas fi-*, di-scope ke .fiori; halaman lama tidak berubah)
-  -> skrip pra-render components/fiori/scheme.ts: localStorage fiori-scheme/fiori-density -> html[data-scheme|data-density]
-Halaman yang dimigrasi -> <FioriScope> (components/fiori/Scope.tsx: Plus Jakarta Sans + Geist Mono)
+  -> skrip pra-render components/fiori/scheme.ts: localStorage fiori-scheme/fiori-density/fiori-nav -> html[data-scheme|data-density|data-nav]
+Halaman yang dimigrasi -> <FioriScope> (components/fiori/Scope.tsx: Inter + Geist Mono)
   -> components/fiori/core.tsx (presentasional) + interactive.tsx (dialog, form, filter bar, SchemeSwitcher)
 /dev/ui-kit -> semua komponen x 6 keadaan; 404 di build produksi
 ```
 Validasi: `npx playwright test tests/fiori-ui-kit.spec.ts` pada server development lokal (LOCAL_AUTH_BYPASS);
 baseline di `tests/fiori-ui-kit.spec.ts-snapshots/`. Aturan: `docs/UI_DESIGN_SYSTEM.md`.
+Rupa "Kaca Tenang" (23 Des 2026): token dan kelas `fi-*` di app/fiori.css, `Flow` (container query), `AnchorBar` (penanda bagian saat digulir),
+`NavToggle`; halaman dan logic tidak berubah. Penjaga: components/fiori/kaca-tenang.test.ts menolak warna langsung di layar. Baseline `tests/fiori-ui-kit.spec.ts-snapshots/` perlu direkam ulang di Edge/Windows.
 Arah visual tunggal untuk agen/skill desain: `DESIGN.md` (token + aturan, format design.md) dan `PRODUCT.md` (pengguna, prinsip).
 Audit desain 001 (25 Okt 2026, 151 temuan + laporan akhir): `docs/audit/audit-desain-001-2026-10-25.md`. Semua halaman dashboard
 kini Fiori (enam halaman lama master data/klaim/summary dimigrasi; spec `tests/fiori-master-lama.spec.ts`).

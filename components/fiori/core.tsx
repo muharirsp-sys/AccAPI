@@ -5,13 +5,13 @@
  * Main Functions: Button, StatusBadge, MessageStrip, Tile, ListItem, ObjectPageHeader, Flow, AnchorBar, FooterToolbar,
  *   KeyValues, EmptyState, ErrorState, Skeleton, ResponsiveTable, FlexibleColumnLayout, Section, VariantNote.
  * Side Effects: Tidak ada; aksi diteruskan ke callback pemanggil. Button nonaktif beralasan hanya menampilkan gelembung alasan.
- *   ResponsiveTable memegang state buka/tutup baris rincian; ListItem `href` + `onClick` = tautan nyata dengan klik biasa ke callback.
+ *   AnchorBar membaca posisi gulir untuk menandai bagian yang sedang dibaca. ResponsiveTable memegang state buka/tutup baris rincian; ListItem `href` + `onClick` = tautan nyata dengan klik biasa ke callback.
  */
 // Modul klien: Button memegang state gelembung alasan. Semua pemakai sudah komponen klien; komponen server boleh merender
 // komponen di sini selama props-nya bisa diserialisasi (tanpa fungsi).
 "use client";
 
-import { Fragment, useId, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import Link from "next/link";
 import {
     ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, CircleDashed, CircleX,
@@ -148,10 +148,10 @@ export function KeyValues({ items, align }: { items: Array<[string, ReactNode]>;
 export type FlowStep = { label: string; state: "done" | "current" | "late" | "stop" | "todo" };
 const STEP_SR: Record<FlowStep["state"], string> = { done: "selesai", current: "", late: "terlambat", stop: "berhenti", todo: "belum" };
 
-/** Langkah status dokumen; langkah aktif memakai aria-current="step". Bisa difokus: di layar sempit alurnya digulir menyamping. */
+/** Langkah status dokumen; langkah aktif memakai aria-current="step". Satu baris di wadah lebar, angka di atas label di wadah sempit. Bisa difokus: alur panjang digulir menyamping. */
 export function Flow({ steps, label = "Tahap dokumen" }: { steps: FlowStep[]; label?: string }) {
     return (
-        <ol className="fi-flow" aria-label={label} tabIndex={0}>
+        <div className="fi-flowbox"><ol className="fi-flow" aria-label={label} tabIndex={0}>
             {steps.map((step, index) => (
                 <li key={step.label} data-state={step.state} aria-current={step.state === "current" || step.state === "late" ? "step" : undefined}>
                     <span className="fi-step" aria-hidden>{step.state === "done" ? <Check size={12} /> : index + 1}</span>
@@ -159,7 +159,7 @@ export function Flow({ steps, label = "Tahap dokumen" }: { steps: FlowStep[]; la
                     {STEP_SR[step.state] && <span className="sr-only"> ({STEP_SR[step.state]})</span>}
                 </li>
             ))}
-        </ol>
+        </ol></div>
     );
 }
 
@@ -199,8 +199,37 @@ export function ObjectPageHeader({ breadcrumbs, title, status, draft, actions, a
     );
 }
 
+/** Navigasi bagian yang lengket; bagian yang sedang dibaca ditandai (aria-current="location"), juga saat halaman digulir sendiri. */
 export function AnchorBar({ anchors }: { anchors: Array<{ id: string; label: string }> }) {
-    return <nav className="fi-anchors" aria-label="Bagian halaman">{anchors.map((a) => <a key={a.id} href={`#${a.id}`}>{a.label}</a>)}</nav>;
+    const bar = useRef<HTMLElement>(null);
+    const [aktif, setAktif] = useState(anchors[0]?.id);
+    const kunci = anchors.map((a) => a.id).join(" ");
+    useEffect(() => {
+        let tunggu = 0;
+        const hitung = () => {
+            tunggu = 0;
+            const nav = bar.current;
+            if (!nav) return;
+            // Dicari ulang tiap kali: bagian bisa dipasang ulang (batch lain, selesai memuat) tanpa AnchorBar ikut berganti.
+            const ada = kunci.split(" ").map((id) => document.getElementById(id)).filter((el): el is HTMLElement => el !== null);
+            const batas = nav.getBoundingClientRect().bottom + 32;
+            const main = nav.closest("main");
+            // Bagian terakhir yang pendek tidak pernah mencapai bilah: di dasar halaman bagian itulah yang aktif.
+            const dasar = main ? main.scrollTop > 0 && main.scrollTop + main.clientHeight >= main.scrollHeight - 2 : false;
+            const kini = dasar ? ada.at(-1) : ada.filter((el) => el.getBoundingClientRect().top <= batas).at(-1) ?? ada[0];
+            if (kini) setAktif(kini.id);
+        };
+        const jadwalkan = () => { if (!tunggu) tunggu = requestAnimationFrame(hitung); };
+        document.addEventListener("scroll", jadwalkan, { capture: true, passive: true }); // yang bergulir <main>, bukan window
+        jadwalkan(); // halaman bisa sudah tergulir saat dipasang (tautan #bagian, digulir sebelum hidrasi)
+        return () => { document.removeEventListener("scroll", jadwalkan, { capture: true }); cancelAnimationFrame(tunggu); };
+    }, [kunci]);
+    useEffect(() => {
+        // Ponsel: tab aktif digeser ke dalam trek. scrollTo pada bilahnya sendiri, supaya halaman tidak ikut bergulir.
+        const nav = bar.current, tab = nav?.querySelector<HTMLElement>("[aria-current]");
+        if (nav && tab && nav.scrollWidth > nav.clientWidth) nav.scrollTo({ left: tab.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2 });
+    }, [aktif]);
+    return <nav ref={bar} className="fi-anchors" aria-label="Bagian halaman">{anchors.map((a) => <a key={a.id} href={`#${a.id}`} aria-current={a.id === aktif ? "location" : undefined}>{a.label}</a>)}</nav>;
 }
 
 /** Aksi final di kanan bawah. `message` = alasan tombol nonaktif / status draf, tampil sebagai teks. */

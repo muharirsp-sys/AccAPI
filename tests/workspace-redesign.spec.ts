@@ -2,7 +2,7 @@
  * Tujuan: Validasi browser shell Fiori: navigasi dari izin, cari menu Ctrl K, menu profil (mode, SuPer AI), drawer + navigasi bawah ponsel.
  * Caller: Playwright; aplikasi development lokal dengan LOCAL_AUTH_BYPASS=true (izin admin).
  * Dependensi: Playwright, server Next.js lokal; tidak membuat transaksi.
- * Main Functions: desktop nav + Ctrl K, menu profil, ponsel (drawer, navigasi bawah, chat), layar lama di ponsel, tangkapan.
+ * Main Functions: desktop nav + Ctrl K, sembunyikan menu samping, menu profil, ponsel (drawer, navigasi bawah, chat), layar lama di ponsel, tangkapan.
  * Side Effects: Preferensi browser terisolasi dan screenshot di test-results.
  */
 import { expect, test, type Locator } from "@playwright/test";
@@ -39,6 +39,29 @@ test("desktop: navigation is grouped by permission and Ctrl K finds menus", asyn
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test("desktop: side navigation can be hidden, gives its width to the content, and stays hidden after reload", async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto("/");
+    const nav = page.getByRole("navigation", { name: "Menu ruang kerja", exact: true });
+    const tombol = page.getByRole("button", { name: "Menu samping" });
+    const lebar = async () => (await page.locator("#workspace-content").boundingBox())!.width;
+    await expect(nav).toBeVisible();
+    const semula = await lebar();
+    await tombol.click();
+    await expect(nav).toBeHidden();
+    await expect(tombol).toHaveAttribute("aria-expanded", "false");
+    expect(await lebar()).toBeGreaterThan(semula + 200);
+    await page.reload();
+    await expect(nav).toBeHidden();
+    // Ponsel tidak terpengaruh: navigasi bawah tetap ada, tombol ini tidak tampil.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole("navigation", { name: "Navigasi utama" })).toBeVisible();
+    await expect(tombol).toBeHidden();
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await tombol.click();
+    await expect(nav).toBeVisible();
+});
+
 test("profile menu switches the Fiori mode and opens SuPer AI", async ({ page }) => {
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.goto("/");
@@ -47,7 +70,7 @@ test("profile menu switches the Fiori mode and opens SuPer AI", async ({ page })
     await expect(profile.getByText("Admin", { exact: true })).toBeVisible();
     await profile.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Gelap" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-scheme", "dark");
-    await expect(page.locator(".fi-shellbar")).toHaveCSS("background-color", "rgb(21, 29, 40)");
+    await expect(page.locator(".fi-shellbar")).toHaveCSS("background-color", "rgb(13, 13, 15)");
     await profile.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Sistem" }).click();
     await expect(page.locator("html")).not.toHaveAttribute("data-scheme", /.+/);
     await profile.getByRole("button", { name: /SuPer AI/ }).click();
