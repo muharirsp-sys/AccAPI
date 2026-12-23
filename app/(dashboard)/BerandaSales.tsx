@@ -1,7 +1,7 @@
 /*
  * Tujuan: Beranda akun Sales (owner 22 Des 2026; Q1046, Q1109, Q1110): rute hari ini, tagihan, toko berikutnya, target bulan ini, dan persiapan rute hari kerja
  *   berikutnya. Dibaca kurang dari satu menit sebelum berangkat.
- * Caller: ./Beranda.tsx (profil salesman). Dependensi: GET /api/form-kontrol/beranda, lib/form-kontrol/{peta,radius}, components/fiori.
+ * Caller: ./Beranda.tsx (profil salesman). Dependensi: GET /api/form-kontrol/beranda, lib/form-kontrol/{peta,radius}, components/fiori, ./form-kontrol/Tindakan (tugas dari atasan, P1.4).
  * Main Functions: BerandaSales. Side Effects: GET; membaca lokasi HANYA bila izinnya sudah pernah diberikan (tidak meminta izin di Beranda).
  */
 "use client";
@@ -19,6 +19,7 @@ import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { rupiah } from "@/lib/promo-ui";
 import { ambilJson, sebabGagal } from "./form-kontrol/lapangan";
 import { urlKunjungan } from "./form-kontrol/visit/[custCode]/langkah";
+import { DaftarTindakan } from "./form-kontrol/Tindakan";
 
 const NADA_STATUS: Record<Status, Tone> = { sesuai: "pos", perhatian: "warn", tertinggal: "neg", belum: "neu" };
 const LABEL_KPI: Record<Kpi, string> = { value: "Value", ao: "AO", ec: "EC" };
@@ -89,6 +90,7 @@ export default function BerandaSales() {
                         </div>
                     </article>)}
             </section>
+            <DaftarTindakan judul="Tugas dan pendampingan" />
             <section className="fi-home-blk" aria-labelledby="beranda-target">
                 <h2 id="beranda-target" className="fi-title-3">Target bulan ini</h2>
                 {!d.target ? <p className="fi-small fi-muted">Pencapaian belum terbaca.</p> : <div className="fi-panel grid gap-3">

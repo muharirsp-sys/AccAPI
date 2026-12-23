@@ -2572,9 +2572,56 @@ export const usulanFrekuensi = pgTable("usulan_frekuensi", {
     catatan: text("catatan"),
     diputusOleh: text("diputus_oleh").notNull(),
     diputusPada: timestamp("diputus_pada", { withTimezone: true }).notNull().defaultNow(),
+    /** 0065: hari pertama JKS terlihat memakai frekuensi yang disetujui; satu putaran dihitung sejak hari ini. */
+    diterapkanPada: date("diterapkan_pada"),
+    tinjauPutusan: text("tinjau_putusan"),
+    tinjauCatatan: text("tinjau_catatan"),
+    tinjauOleh: text("tinjau_oleh"),
+    tinjauPada: timestamp("tinjau_pada", { withTimezone: true }),
+    tinjauBukti: jsonb("tinjau_bukti"),
 }, (t) => [
     unique("usulan_frekuensi_unik").on(t.salesCode, t.custCode, t.principle, t.periode),
     check("usulan_frekuensi_putusan", sql`${t.putusan} IN ('disetujui', 'ditolak')`),
+    check("usulan_frekuensi_tinjau", sql`${t.tinjauPutusan} IS NULL OR (${t.tinjauPutusan} IN ('pertahankan', 'kembalikan') AND ${t.diterapkanPada} IS NOT NULL AND ${t.tinjauPada} IS NOT NULL)`),
+]);
+
+// Tindakan dari temuan Kinerja Sales (P1.4, owner Q70, Q71, Q1011). DDL: db/migrations/0065_analisis_sales.sql.
+export const tindakanSales = pgTable("tindakan_sales", {
+    id: text("id").primaryKey(),
+    salesCode: text("sales_code").notNull(),
+    salesName: text("sales_name").notNull(),
+    principle: text("principle").notNull().default(""),
+    jenis: text("jenis").$type<"tugas" | "pendampingan">().notNull(),
+    /** Kode temuan (lib/kpi-sales periksaBukti); kosong = ditulis sendiri oleh atasan. */
+    temuan: text("temuan").notNull().default(""),
+    judul: text("judul").notNull(),
+    bukti: text("bukti").notNull().default(""),
+    isi: text("isi").notNull(),
+    picId: text("pic_id").notNull(),
+    picNama: text("pic_nama").notNull(),
+    tenggat: date("tenggat").notNull(),
+    tinjauMulai: date("tinjau_mulai").notNull(),
+    angkaAwal: jsonb("angka_awal"),
+    angkaAkhir: jsonb("angka_akhir"),
+    status: text("status").$type<"terbuka" | "dikerjakan" | "selesai" | "dibatalkan">().notNull().default("terbuka"),
+    putaran: integer("putaran").notNull().default(1),
+    riwayat: jsonb("riwayat").notNull().default(sql`'[]'::jsonb`),
+    hasil: text("hasil"),
+    hasilNama: text("hasil_nama"),
+    hasilPada: timestamp("hasil_pada", { withTimezone: true }),
+    putusan: text("putusan"),
+    catatanTinjau: text("catatan_tinjau"),
+    ditinjauNama: text("ditinjau_nama"),
+    ditinjauPada: timestamp("ditinjau_pada", { withTimezone: true }),
+    dibuatOleh: text("dibuat_oleh").notNull(),
+    dibuatNama: text("dibuat_nama").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+    uniqueIndex("uq_tindakan_sales_jalan").on(t.salesCode, t.principle, t.temuan).where(sql`${t.temuan} <> '' AND ${t.status} IN ('terbuka', 'dikerjakan')`),
+    index("idx_tindakan_sales").on(t.salesCode, t.status),
+    index("idx_tindakan_sales_pic").on(t.picId).where(sql`${t.status} = 'terbuka'`),
+    check("tindakan_sales_isi", sql`${t.jenis} IN ('tugas', 'pendampingan') AND ${t.status} IN ('terbuka', 'dikerjakan', 'selesai', 'dibatalkan') AND ${t.putaran} >= 1 AND ${t.tinjauMulai} >= ${t.tenggat} AND btrim(${t.isi}) <> ''
+        AND (${t.status} <> 'dikerjakan' OR ${t.hasil} IS NOT NULL) AND (${t.status} = 'selesai') = (${t.putusan} IS NOT NULL) AND (${t.putusan} IS NULL OR ${t.putusan} IN ('berhasil', 'belum_berhasil'))`),
 ]);
 
 export const peluangJual = pgTable("peluang_jual", {

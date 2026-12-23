@@ -30,6 +30,7 @@ const TAB: Record<TabKey, ComponentType<{ scope: Scope }>> = {
     laporan: dynamic(() => import("./tabs/TabLaporan"), { ssr: false, loading: MemuatTab }),
     "tindak-lanjut": dynamic(() => import("./tabs/TabTindakLanjut"), { ssr: false, loading: MemuatTab }),
     kinerja: dynamic(() => import("./tabs/TabKinerja"), { ssr: false, loading: MemuatTab }),
+    analisis: dynamic(() => import("./tabs/TabAnalisis"), { ssr: false, loading: MemuatTab }),
     peluang: dynamic(() => import("./tabs/TabPeluang"), { ssr: false, loading: MemuatTab }),
     briefing: dynamic(() => import("./tabs/TabBriefing"), { ssr: false, loading: MemuatTab }),
     "sm-control": dynamic(() => import("./tabs/TabSmControl"), { ssr: false, loading: MemuatTab }),

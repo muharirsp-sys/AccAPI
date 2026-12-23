@@ -1,7 +1,7 @@
 /*
  * Tujuan: Bacaan KPI Sales (owner 22 Des 2026; Q1163–Q1169): Value/AO/EC bulan berjalan dari omzet_barang_hari dibanding target dan kalender kerja, corong
  *   kunjungan yang dipisah per tahap, perubahan penugasan tengah bulan, bukti diagnosis, usulan frekuensi, dan ubahan kalender. Tidak dipakai hitungan insentif.
- * Caller: app/api/form-kontrol/{kinerja,beranda}/route.ts, lib/form-kontrol/beranda-sales.ts. lib/kpi/db (bacaKalender).
+ * Caller: app/api/form-kontrol/{kinerja,beranda,analisis}/route.ts, lib/form-kontrol/beranda-sales.ts, lib/{analisis,tindakan}-sales-db. lib/kpi/db (bacaKalender).
  * Dependensi: lib/db, ./kpi-sales, ./kpi/rencana-db, ./kalender-kerja, form-kontrol/{pola-beli,peluang-db}, ./retur-divisi.
  * Main Functions: bacaKalender, tambahKalender, kinerjaSales, rincianSales, polaToko, putuskanFrekuensi.
  * Side Effects: INSERT kalender_kerja / usulan_frekuensi. Selain itu hanya SELECT. Tidak memanggil Accurate.
@@ -43,9 +43,13 @@ export type BarisKinerja = { salesCode: string; salesName: string; spvName: stri
     /** Target resmi bulan ini belum diunggah: Value memakai jumlah target toko di JKS aktif. JKS tidak punya target AO/EC. */
     targetJks: boolean;
     laju: Record<Kpi, number | null>; status: Record<Kpi, Status>; diagnosis: ReturnType<typeof diagnosis>; kunjungan: Kunjungan | null;
+    /** Hari kerja principalnya bulan ini sampai data faktur terakhir. */
+    hari: { lewat: number; total: number };
     /** Rute atau target JKS berubah di tengah bulan (mutasi, impor ulang); null = tetap atau belum tercatat. */
     perubahan: Perubahan | null };
-export type Kinerja = { baris: BarisKinerja[]; sampai: string; hari: { lewat: number; total: number }; fakturTanpaRincian: number; ubahan: UbahanKalender[] };
+export type Kinerja = { baris: BarisKinerja[];
+    /** Sales tanpa penjualan, target, dan kunjungan bulan ini (keluar atau belum mulai): tidak tampil per orang, tetapi wajib ikut hitungan tim supaya penjualannya bulan lalu tidak hilang. */
+    diam: BarisKinerja[]; sampai: string; hari: { lewat: number; total: number }; fakturTanpaRincian: number; ubahan: UbahanKalender[] };
 
 /** Kode pelanggan lengkap dan kode tokonya tanpa akhiran divisi: JKS bisa menyimpan salah satunya. */
 const KODE_TOKO = (k: ReturnType<typeof sql>) => sql`(SELECT DISTINCT unnest(ARRAY[${k}, ${kodeDasar(k)}]) AS toko)`;
@@ -120,15 +124,15 @@ export async function kinerjaSales(kode: string[] | null, hariIni: string): Prom
     const prin = new Map(rows.map((r) => [r.salesCode, r.principle]));
     const semua = rows.map((r) => r.salesCode), rencana = await bacaRencana(semua, dari, hariIni);
     const kunjungan = await kunjunganBulan(semua, dari, hariIni, ubahan, (k) => prin.get(k) ?? "", rencana);
-    const baris = rows.map((r): BarisKinerja => {
+    const orangnya = rows.map((r): BarisKinerja => {
         const hari = s.sampai ? progresBulan(sampai, ubahan, r.principle) : { lewat: 0, total: 0 };
         const a = n.get(r.salesCode), b = t.get(r.salesCode);
         const isi = <T,>(f: (k: Kpi) => T) => ({ value: f("value"), ao: f("ao"), ec: f("ec") });
         const nilai = isi((k) => a?.[k] ?? 0), tg = isi((k) => (b?.[k] ? b[k] : null)), l = isi((k) => laju(nilai[k], tg[k], hari.lewat, hari.total));
-        return { ...r, nyata: nilai, target: tg, targetJks: b?.jks === true, laju: l, status: isi((k) => statusLaju(l[k])), diagnosis: diagnosis(l), kunjungan: kunjungan.get(r.salesCode) ?? null,
+        return { ...r, nyata: nilai, target: tg, targetJks: b?.jks === true, laju: l, status: isi((k) => statusLaju(l[k])), diagnosis: diagnosis(l), kunjungan: kunjungan.get(r.salesCode) ?? null, hari,
             perubahan: perubahanPenugasan([...rencana.tercatat(r.salesCode), rencana.untuk(r.salesCode, hariIni)]) };
-    }).filter((r) => r.nyata.value !== 0 || r.target.value !== null || r.kunjungan !== null || kode?.length === 1);
-    return { baris, sampai, hari: s.sampai ? progresBulan(sampai, ubahan) : { lewat: 0, total: progresBulan(hariIni, ubahan).total }, fakturTanpaRincian: s.tanpa, ubahan };
+    }), tampil = (r: BarisKinerja) => r.nyata.value !== 0 || r.target.value !== null || r.kunjungan !== null || kode?.length === 1;
+    return { baris: orangnya.filter(tampil), diam: orangnya.filter((r) => !tampil(r)), sampai, hari: s.sampai ? progresBulan(sampai, ubahan) : { lewat: 0, total: progresBulan(hariIni, ubahan).total }, fakturTanpaRincian: s.tanpa, ubahan };
 }
 
 // ── Pola beli toko ───────────────────────────────────────────────────────────
