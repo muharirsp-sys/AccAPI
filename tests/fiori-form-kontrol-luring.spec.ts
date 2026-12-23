@@ -191,6 +191,7 @@ test("Server bermasalah saat menerima susulan: isian tetap di ponsel dan dicoba 
     await page.goto(URL_KUNJUNGAN, NAV);
     const main = page.locator("main");
     await foto(page, "Ambil selfie check-in", "Selfie check-in");
+    await expect(main.getByText("1 langkah tersimpan di ponsel, menunggu sinyal.")).toBeVisible(NAV);
     await sinyalKembali(page, sv);
     await expect(main.getByText("Server belum bisa menerima kunjungan ini.")).toBeVisible(NAV);
     await expect(main.getByRole("button", { name: "Hapus dari ponsel" })).toHaveCount(0);
@@ -209,6 +210,7 @@ test("Foto ditolak server: tetap di ponsel sampai Sales sendiri memilih mengirim
     await page.goto(URL_KUNJUNGAN, NAV);
     const main = page.locator("main");
     await foto(page, "Ambil selfie check-in", "Selfie check-in");
+    await expect(main.getByText("1 langkah tersimpan di ponsel, menunggu sinyal.")).toBeVisible(NAV);
     await sinyalKembali(page, sv);
     await expect(main.getByText(/Foto tidak diterima server .* Fotonya masih ada di ponsel\./)).toBeVisible(NAV);
     await main.getByRole("button", { name: "Kirim ke SPV" }).click();
