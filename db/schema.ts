@@ -10,6 +10,7 @@ import { pgTable, text, integer, bigint, bigserial, smallint, numeric, date, dou
 import type { ChangeKind, ChangeSource, LineSnapshot } from "../lib/sales-invoice-change";
 // Tipe status (hanya tipe — tidak mengubah DDL): literal status yang salah ketik gagal di tsc.
 import type { OutboxState } from "../lib/accurate-invoice-write";
+import type { HasilGanti, Hubungan, StatusGanti, StatusSementara, StatusUsulan } from "../lib/pusat-barang/aturan";
 import type { RecipientSendStatus, ReportRunStatus } from "../lib/laporan-harian/send-state";
 import type { StatusBayarInsentif } from "../lib/insentif-payment-date";
 import type { MasterStatus } from "../lib/master-barang/status";
@@ -122,6 +123,8 @@ export const item = pgTable("item", {
     ratio4: doublePrecision("ratio4"),
     ratio5: doublePrecision("ratio5"),
     hasMultiUnit: boolean("has_multi_unit"),
+    /** Barcode di Accurate (detail.do upcNo; 0062). NULL = belum pernah dibaca, '' = di Accurate memang kosong. */
+    upcNo: text("upc_no"),
     // O1 (owner 12 Okt 2026, db/migrations/0033): cabang barang dari tag divisi Accurate `charField2` lewat lib/order-cabang
     // (TAG_KE_CABANG). NULL = tidak bisa diorder (non-jual / tanpa tag / tag tak dikenal). charField2 = teks tag asli (audit).
     branchId: bigint("branch_id", { mode: "number" }),
@@ -2423,6 +2426,135 @@ export const kpiTerbitan = pgTable("kpi_terbitan", {
     unique("uq_kpi_terbitan").on(t.periode, t.ke),
     check("kpi_terbitan_isi", sql`${t.periode} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND ${t.ke} >= 1 AND (${t.ke} = 1 OR char_length(btrim(${t.catatan})) >= 10)`),
 ]);
+
+// ---- Pusat Barang (P1.2, 0062; owner Q94, Q99, Q160, Q1157). Aturannya di lib/pusat-barang/aturan.ts.
+const jejakPutusan = {
+    dibuatOleh: text("dibuat_oleh").notNull(), dibuatNama: text("dibuat_nama").notNull(), dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
+    diputusOleh: text("diputus_oleh"), diputusNama: text("diputus_nama"), diputusPada: timestamp("diputus_pada", { withTimezone: true }),
+};
+/** Barang yang dipesan atau datang sebelum masternya ada. Tidak pernah ikut ke Accurate; `final` = sudah dihubungkan ke `itemNo`. */
+export const barangSementara = pgTable("barang_sementara", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    kode: text("kode").notNull(),
+    principal: text("principal").notNull(),
+    kodePrincipal: text("kode_principal").notNull(),
+    nama: text("nama").notNull(),
+    barcode: text("barcode").notNull().default(""),
+    satuan: text("satuan").notNull().default(""),
+    isiKarton: numeric("isi_karton", { mode: "number" }),
+    harga: numeric("harga", { precision: 18, scale: 2, mode: "number" }),
+    keterangan: text("keterangan").notNull().default(""),
+    status: text("status").$type<StatusSementara>().notNull().default("menunggu"),
+    itemNo: text("item_no"),
+    catatan: text("catatan").notNull().default(""),
+    ...jejakPutusan,
+}, (t) => [
+    unique("uq_barang_sementara_kode").on(t.kode),
+    uniqueIndex("uq_barang_sementara_tunggu").on(t.principal, t.kodePrincipal).where(sql`${t.status} = 'menunggu'`),
+    check("barang_sementara_isi", sql`${t.status} IN ('menunggu', 'final', 'batal') AND (${t.isiKarton} IS NULL OR ${t.isiKarton} > 0) AND (${t.status} <> 'final' OR ${t.itemNo} IS NOT NULL) AND (${t.status} = 'menunggu' OR ${t.diputusOleh} IS NOT NULL)`),
+]);
+/** Generasi kemasan satu kode Accurate; isi karton lama tetap berlaku untuk transaksi sebelum `berlakuSejak` generasi berikutnya (Q211). */
+export const barangKemasan = pgTable("barang_kemasan", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    itemNo: text("item_no").notNull(),
+    principal: text("principal").notNull(),
+    kodePrincipal: text("kode_principal").notNull(),
+    nama: text("nama").notNull(),
+    barcode: text("barcode").notNull().default(""),
+    isiKarton: numeric("isi_karton", { mode: "number" }),
+    berlakuSejak: date("berlaku_sejak").notNull(),
+    status: text("status").$type<StatusUsulan>().notNull().default("usulan"),
+    catatan: text("catatan").notNull().default(""),
+    ...jejakPutusan,
+}, (t) => [
+    uniqueIndex("uq_barang_kemasan").on(t.itemNo, t.principal, t.kodePrincipal, t.berlakuSejak).where(sql`${t.status} <> 'ditolak'`),
+    check("barang_kemasan_isi", sql`${t.status} IN ('usulan', 'sah', 'ditolak') AND (${t.isiKarton} IS NULL OR ${t.isiKarton} > 0) AND (${t.status} = 'usulan' OR ${t.diputusOleh} IS NOT NULL)`),
+]);
+/** Rencana ganti nama barang di Accurate; `hasil` = bacaan sebelum dan sesudah penulisan. */
+export const barangGantiNama = pgTable("barang_ganti_nama", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    itemId: bigint("item_id", { mode: "number" }).notNull(),
+    itemNo: text("item_no").notNull(),
+    namaLama: text("nama_lama").notNull(),
+    namaBaru: text("nama_baru").notNull(),
+    alasan: text("alasan").notNull(),
+    status: text("status").$type<StatusGanti>().notNull().default("usulan"),
+    catatan: text("catatan").notNull().default(""),
+    hasil: jsonb("hasil").$type<HasilGanti>(),
+    dibuatOleh: text("dibuat_oleh").notNull(),
+    dibuatNama: text("dibuat_nama").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
+    disahkanOleh: text("disahkan_oleh"),
+    disahkanNama: text("disahkan_nama"),
+    disahkanPada: timestamp("disahkan_pada", { withTimezone: true }),
+    dijalankanNama: text("dijalankan_nama"),
+    dijalankanPada: timestamp("dijalankan_pada", { withTimezone: true }),
+    diubahPada: timestamp("diubah_pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+    uniqueIndex("uq_barang_ganti_nama_berjalan").on(t.itemId).where(sql`${t.status} IN ('usulan', 'menunggu_stok', 'dijalankan', 'periksa')`),
+    check("barang_ganti_nama_isi", sql`${t.status} IN ('usulan', 'menunggu_stok', 'dijalankan', 'selesai', 'periksa', 'ditolak', 'batal') AND ${t.namaLama} <> ${t.namaBaru} AND (${t.status} IN ('usulan', 'ditolak', 'batal') OR ${t.disahkanOleh} IS NOT NULL) AND (${t.status} NOT IN ('dijalankan', 'selesai', 'periksa') OR ${t.dijalankanPada} IS NOT NULL)`),
+]);
+/** Cek fisik kemasan lama per gudang; hanya bertambah, yang berlaku baris terbaru tiap gudang. */
+export const barangSisaLama = pgTable("barang_sisa_lama", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    gantiId: bigint("ganti_id", { mode: "number" }).notNull().references(() => barangGantiNama.id),
+    gudang: text("gudang").notNull(),
+    sisa: numeric("sisa", { mode: "number" }).notNull(),
+    bersih: boolean("bersih").notNull(),
+    catatan: text("catatan").notNull().default(""),
+    oleh: text("oleh").notNull(),
+    nama: text("nama").notNull(),
+    pada: timestamp("pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+    index("idx_barang_sisa_lama").on(t.gantiId, t.id),
+    check("barang_sisa_lama_isi", sql`${t.sisa} >= 0 AND btrim(${t.gudang}) <> ''`),
+]);
+export const barangKatalog = pgTable("barang_katalog", {
+    itemNo: text("item_no").primaryKey(),
+    principal: text("principal").notNull(),
+    merek: text("merek").notNull().default(""),
+    kategori: text("kategori").notNull().default(""),
+    subkategori: text("subkategori").notNull().default(""),
+    jenis: text("jenis").notNull(),
+    atribut: text("atribut").notNull().default(""),
+    kanal: text("kanal").notNull().default(""),
+    status: text("status").$type<StatusUsulan>().notNull().default("usulan"),
+    diubahNama: text("diubah_nama").notNull(),
+    diubahPada: timestamp("diubah_pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+    index("idx_barang_katalog_jenis").on(t.principal, t.jenis),
+    check("barang_katalog_status", sql`${t.status} IN ('usulan', 'sah', 'ditolak')`),
+]);
+/** Hubungan komersial antar jenis barang (Q1157-Q1158). Bukan penggabungan kode dan tidak membuka transaksi principal lain. */
+export const barangRelasi = pgTable("barang_relasi", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    principalAsal: text("principal_asal").notNull(),
+    jenisAsal: text("jenis_asal").notNull(),
+    principalTujuan: text("principal_tujuan").notNull(),
+    jenisTujuan: text("jenis_tujuan").notNull(),
+    hubungan: text("hubungan").$type<Hubungan>().notNull(),
+    alasan: text("alasan").notNull().default(""),
+    status: text("status").$type<StatusUsulan>().notNull().default("usulan"),
+    catatan: text("catatan").notNull().default(""),
+    diputusNama: text("diputus_nama"),
+    diputusPada: timestamp("diputus_pada", { withTimezone: true }),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+    unique("uq_barang_relasi").on(t.principalAsal, t.jenisAsal, t.principalTujuan, t.jenisTujuan, t.hubungan),
+    check("barang_relasi_isi", sql`${t.hubungan} IN ('pelengkap', 'pengganti', 'kategori_sama') AND ${t.status} IN ('usulan', 'sah', 'ditolak') AND (${t.status} = 'usulan' OR ${t.diputusNama} IS NOT NULL)`),
+]);
+export const barangLog = pgTable("barang_log", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    bagian: text("bagian").notNull(),
+    kunci: text("kunci").notNull(),
+    aksi: text("aksi").notNull(),
+    sebelum: jsonb("sebelum"),
+    sesudah: jsonb("sesudah"),
+    alasan: text("alasan").notNull().default(""),
+    oleh: text("oleh").notNull(),
+    nama: text("nama").notNull(),
+    pada: timestamp("pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("idx_barang_log").on(t.bagian, t.kunci, t.id)]);
 
 export const usulanFrekuensi = pgTable("usulan_frekuensi", {
     id: text("id").primaryKey(),

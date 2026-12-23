@@ -51,6 +51,14 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 |---|---|---|---|---|
 | Pengesahan definisi | `kpi_pengesahan.keputusan` (hanya bertambah) | menunggu → disahkan ↔ ditolak; diturunkan: berubah bila isi definisi tidak sama dengan salinan yang diputus, menunggu lagi bila versinya naik | satu | `lib/kpi/kamus.ts` (`statusDefinisi`, `periksaPengesahan`). Putusan terakhir untuk versi yang berlaku yang menentukan. |
 
+### Pusat Barang
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Ganti nama barang | `barang_ganti_nama.status` | usulan → menunggu_stok / ditolak / batal; menunggu_stok → dijalankan / batal; dijalankan → selesai / periksa; periksa → menunggu_stok (nama di Accurate masih lama) / selesai / batal | satu | `lib/pusat-barang/aturan.ts` (`bolehPindahGanti`, `syaratGanti`) + CHECK; ditulis di `lib/pusat-barang/db.ts` di bawah baris terkunci. Penulisan ke Accurate hanya dari menunggu_stok → dijalankan, satu kali per klaim. → selesai selalu dibuktikan nama di Accurate; hasil hanya disimpan oleh pemegang klaimnya (`dijalankan_pada`). |
+| Barang sementara | `barang_sementara.status` | menunggu → final (punya kode Accurate) / batal | satu | `putusSementara` + CHECK. |
+| Kemasan, katalog, hubungan | `barang_kemasan.status`, `barang_katalog.status`, `barang_relasi.status` | usulan → sah / ditolak; katalog dan hubungan boleh diputus ulang, kemasan tidak | satu | `putusKemasan`, `putusKelompok`, `putusRelasi`; impor hanya memperbarui yang masih usulan. |
+
 ### Klaim dan Off-Program Control
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |

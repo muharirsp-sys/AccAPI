@@ -246,6 +246,8 @@ export function barisItem(row: Record<string, unknown>, peta: ReadonlyMap<string
             branchId: tag.branchId,
             suspended: row.suspended === true,
             charField2: str(row.charField2),
+            // Barcode (P1.2; probe 23 Des 2026: list.do membawa key upcNo, null bila kosong). Key absen = belum diketahui.
+            upcNo: "upcNo" in row ? String(row.upcNo ?? "").trim() : null,
             rawData: JSON.stringify(row),
             lastUpdate: str(row.lastUpdate) ?? new Date().toISOString(),
         },
@@ -460,7 +462,7 @@ const SYNC_MODULES: Record<SyncModuleName, {
         // (dibuktikan live 2026-07-13: tanpa "id" → NaN saat insert, primary key gagal).
         // O1 (probe produksi 12 Okt 2026): charField2 = tag divisi (-> cabang), charField1 = perusahaan principal, preferedVendor =
         // pemasok utama (dua terakhir hanya di raw_data). itemCategory TIDAK dipakai (4.087 barang "Umum").
-        fields: "id,no,name,unitPrice,itemType,charField1,charField2,suspended,preferedVendor,lastUpdate",
+        fields: "id,no,name,unitPrice,itemType,charField1,charField2,suspended,preferedVendor,upcNo,lastUpdate",
         upsertPage: async (rows) => {
             // 22 baris; dibaca per halaman supaya cabang yang baru tersinkron langsung terpakai. Modul branch berjalan lebih dulu di cron.
             const peta = petaCabang(await db.select({ id: branch.id, name: branch.name }).from(branch));
@@ -481,6 +483,7 @@ const SYNC_MODULES: Record<SyncModuleName, {
                     branchId: tagBila("branch_id"),
                     charField2: tagBila("char_field2"),
                     suspended: suspendedBila("item"),
+                    upcNo: sql`COALESCE(excluded."upc_no", item."upc_no")`,
                     rawData: sql`excluded."raw_data"`,
                     lastUpdate: sql`excluded."last_update"`,
                     syncedAt: bumpSyncedAt("item"),

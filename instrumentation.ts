@@ -20,6 +20,9 @@ export async function register() {
       // Kasus antarbagian (P1.5): hanya pemeriksaan yang sudah dinyalakan kepala bagian yang berjalan.
       const { mulaiJadwalKasus } = await import("./lib/kasus/db");
       mulaiJadwalKasus();
+      // Ganti nama barang (P1.2): hanya bila sakelarnya dinyalakan di Pusat Barang, dan hanya rencana yang sudah disahkan.
+      const { mulaiJadwalGantiNama } = await import("./lib/pusat-barang/db");
+      mulaiJadwalGantiNama();
     }
   }
 

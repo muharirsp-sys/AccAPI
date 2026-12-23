@@ -7,7 +7,7 @@
  */
 import {
     FileSpreadsheet, Home, TrendingUp, Tags, PackageCheck, Wallet, Users, Settings2, ReceiptText, History, CalendarCheck2, Percent, ClipboardCheck, DollarSign, FileText, GitCompareArrows, Trophy, Send, Database, Shield, ShieldCheck, Smartphone, MapPinned, PackageSearch, HandCoins, Banknote, ChartColumn,
-    Inbox, FileCheck2, FileWarning, ChartPie, ListTodo, Store, BadgePercent, ListChecks, MessageSquareText, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, type LucideIcon } from "lucide-react";
+    Inbox, FileCheck2, FileWarning, ChartPie, ListTodo, Store, BadgePercent, ListChecks, MessageSquareText, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, type LucideIcon } from "lucide-react";
 
 /** `short` = label navigasi bawah ponsel (≤ 10 huruf, unik di katalog); bawaan kata pertama `name`. */
 export type WorkspaceItem = { name: string; href: string; icon: LucideIcon; short?: string };
@@ -76,6 +76,8 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
     { id: "settings", name: "Pengaturan", description: "Atur integrasi Accurate, master data, dan akses.", icon: Settings2, items: [
         { name: "Formulir Accurate (AOL)", href: "/api-wrapper", icon: FileCog, short: "AOL" },
         { name: "Master Barang", href: "/master-barang", icon: PackageSearch, short: "Barang" },
+        // Pusat Barang (P1.2, owner Q94, Q99, Q160, Q1157): cek barang baru, barang sementara, ganti nama kemasan, dan hubungan antar produk.
+        { name: "Pusat Barang", href: "/pusat-barang", icon: Barcode, short: "Pusat" },
         { name: "Master Principal", href: "/principles", icon: Database, short: "Master" },
         // Data Principal (S7b): daftar resmi principal + varian + alias; dibuka pemegang `principles.view`, tulis `principles.upload`.
         { name: "Data Principal", href: "/data-principal", icon: Building2, short: "Principal" },
