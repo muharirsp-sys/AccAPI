@@ -87,7 +87,8 @@ from shared import (
     validate_csrf_request,
 )
 
-app = FastAPI(title="Discount Validator API", version=f"PATCH-{PATCH_VERSION}")
+# Daftar alamat API tidak dibuka: /fastapi terjangkau dari internet dan halaman bawaan ini tidak meminta login.
+app = FastAPI(title="Discount Validator API", version=f"PATCH-{PATCH_VERSION}", docs_url=None, redoc_url=None, openapi_url=None)
 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
