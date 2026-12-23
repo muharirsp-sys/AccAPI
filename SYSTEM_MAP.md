@@ -1496,6 +1496,16 @@ pengganti_kunjungan [masa <= 30 hari, petugas <> pemilik (CHECK); dicabut_pada];
 usulan_frekuensi [(sales_code, cust_code, principle, periode) unik; disetujui | ditolak]; peluang_jual [(periode, kode_toko, principle) unik; status CHECK]
   accapi_app: SELECT/INSERT/UPDATE TANPA DELETE; kalender_kerja SELECT/INSERT
 
+# Operasional manual dan pemulihan (P0.5, owner 23 Des 2026; db/migrations/0058_pemulihan.sql = entri migrate-pg "pemulihan", SEBELUM image; hanya menambah; TANPA tulis Accurate)
+kunjungan_susulan [id dari ponsel; langkah jsonb = isi asli; menunggu | disahkan | ditolak], insiden_gangguan [mulai, pulih, ditutup], dokumen_manual [nomor PK MAN-<tgl>-<unit>-<Fxx>-<urut>]
+  kunjungan lewat hari / ditolak server -> luring.ts kirimSusulan -> POST /api/form-kontrol/susulan -> TabTindakLanjut SusulanSpv -> putuskanSusulan
+    -> lib/form-kontrol/tulis.ts (tulisCheckin/tulisStok/tulisStatus/tulisCheckout; SATU jalur dengan route kunjungan biasa) dengan jam ponsel + petugas = pengirim
+    uang: GET /susulan?pelunasan=<id> -> nota-db bacaFakturBayar (Accurate sales-invoice/detail.do, BACA) -> SPV mencentang pelunasan yang berasal dari uang ini -> tagih_nota.diposting (menungguPosting tidak menghitungnya lagi)
+  /pemulihan (semua akun, lib/rbac HALAMAN_SEMUA_AKUN; menu profil "Cara manual" ?dari=<halaman>) -> lib/pemulihan/formulir-pdf.ts (F01-F20 di peramban; F01 dari JKS)
+    GET|POST /api/pemulihan, /api/pemulihan/foto (pemulihan.isi | periksa | kelola) -> lib/pemulihan/db.ts; foto di data/private/pemulihan
+    kandidatDuplikat = faktur, pelunasan, kunjungan, setoran, retur yang mirip (bantuan mencari, bukan keputusan)
+  gangguan resmi -> lib/supervisor-review/kontrol.ts order.gangguan (ORDER tanpa faktur = menunggu pemulihan, faktur menyusul <= 3 hari dihitung)
+
 # Jejak pencabutan (audit desain 001 No 6 dan 18, owner 27 Okt 2026; db/migrations/0038_pencabutan_log.sql = entri migrate-pg "pencabutan_log";
 #   tanpa DATABASE_MIGRATION_URL jalankan 0038 sebagai role pemilik SEBELUM image: Cabut di dua route butuh tabel ini)
 pencabutan_log [append-only: id bigserial, jenis (CHECK invoice_verify_note | order_dupe_ack), kunci, baris_lama jsonb (baris yang dicabut, kunci

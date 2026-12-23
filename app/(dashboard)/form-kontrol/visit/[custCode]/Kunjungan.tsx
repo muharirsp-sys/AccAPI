@@ -27,7 +27,7 @@
  * Owner 12 Des 2026 (mode luring, ../../luring): check-in, status + tagih, check-out yang gagal karena sinyal (atau kunjungan yang masih punya
  *   antrean / foto di ponsel) DIANTREKAN di ponsel dan langkah tetap maju; antrean terkirim otomatis berurutan saat ada sinyal (hari yang sama).
  *   Layar dibuka ulang = keadaan server (bisa dari cache service worker) + antrean (terapkanAntrean). Order tetap butuh sinyal. Kiriman yang
- *   ditolak server tampil di sini dengan Buang antrean kunjungan ini.
+ *   ditolak server tampil di sini: kirim ke SPV (kunjungan susulan, owner 23 Des 2026), atau buang dan ulangi bila masih hari ini dan tanpa uang.
  */
 "use client";
 import { INPUT_WEB_JKS, REF_KUNJUNGAN } from "@/lib/form-kontrol/order-kunjungan";
@@ -53,7 +53,8 @@ import { alamatRingkas, punyaTitik, teksRealisasi, urlPeta } from "@/lib/form-ko
 import { LABEL_STATUS_TITIK, RADIUS_M, statusTitik, type StatusTitik } from "@/lib/form-kontrol/radius";
 import { GagalKirim, PESAN_SINYAL, ambilJson, ditolakBukanRute, kirimFk, sebabGagal } from "../../lapangan";
 import { adalahFotoLuring, idFotoLuring, kunciKunjungan, terapkanAntrean, type ItemLuring } from "@/lib/form-kontrol/luring";
-import { antreLuring, buangAntreanKunjungan, daftarLuring, useAntreanLuring, useSrcFoto } from "../../luring";
+import { antreLuring, daftarLuring, useAntreanLuring, useSrcFoto } from "../../luring";
+import { KunjunganTertahan } from "../../Susulan";
 import { KOSONG, waktuWita } from "@/lib/tampil";
 import { alasanIzinFk, hariIniWita, rentangWita } from "../../shared";
 import FotoBukti from "./FotoBukti";
@@ -918,14 +919,10 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
             />
             <div className="fi-page" style={{ maxWidth: "46rem" }}>
                 {tanpaIzin && <MessageStrip tone="warn" title="Hanya lihat.">{tanpaIzin}</MessageStrip>}
-                {gagalLuring ? (
-                    <MessageStrip tone="neg" title="Kiriman tanpa sinyal ditolak server.">
-                        {gagalLuring.gagal?.pesan} Langkah sesudahnya untuk toko ini ikut tertahan.{" "}
-                        <Button variant="tertiary" onClick={() => void buangAntreanKunjungan(kunci).then(() => window.location.reload())}>Buang antrean kunjungan ini</Button>
-                    </MessageStrip>
-                ) : antrean.length > 0 && (
+                {gagalLuring ? <KunjunganTertahan kunci={kunci} antrean={antrean} sesudah={() => window.location.reload()} />
+                    : antrean.length > 0 && (
                     <MessageStrip tone="warn" title={`${antrean.length} langkah tersimpan di ponsel, menunggu sinyal.`}>
-                        Terkirim otomatis saat ada sinyal. Pastikan terkirim sebelum 24.00 WITA hari ini: kiriman lewat hari ditolak server.
+                        Terkirim otomatis saat ada sinyal. Lewat 24.00 WITA, kunjungan ini dikirim ke SPV untuk diperiksa dulu.
                     </MessageStrip>
                 )}
                 {ajuanIt.length > 0 && (

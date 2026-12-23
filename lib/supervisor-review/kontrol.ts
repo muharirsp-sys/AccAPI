@@ -10,6 +10,7 @@
  */
 import { kodeJksUntuk, lokasiPerkiraan } from "../form-kontrol/constants";
 import { ALASAN_ITEM_SUPER } from "../form-kontrol/item-super";
+import { gangguanOrder, tanggalWita, type InsidenRingkas } from "../pemulihan/aturan";
 import { JARAK_JAUH_M } from "./kontrak";
 import { haversineM } from "./ringkasan";
 
@@ -20,6 +21,8 @@ export type SumberOrder = "accapi" | "principal";
  * mulai besoknya ORDER tanpa faktur bertanggal hari kunjungan masuk daftar SPV.
  */
 export const BATAS_FAKTUR_HARI: Record<SumberOrder, number> = { accapi: 0, principal: 0 };
+/** Faktur order di hari gangguan resmi boleh menyusul sekian hari sesudah pulih (Q976). */
+export const SUSUL_GANGGUAN_HARI = 3;
 const MAKS_DAFTAR = 30;
 /** Kunjungan "singkat" (menit) — sama dengan durasi_singkat Dashboard SPV (lib/form-kontrol/db.ts getSpvDashboard). */
 export const MENIT_SINGKAT = 5;
@@ -43,11 +46,14 @@ export interface MasukanKontrol {
     tawaran: { salesCode: string; ditawarkan: boolean; dipesan: boolean | null; alasan: string | null }[];
     /** pengajuan_lokasi periode itu (owner 14 Nov 2026). */
     ajuan?: { salesCode: string; status: string }[];
+    /** Gangguan resmi yang menyentuh periode itu (owner 23 Des 2026, Q976). */
+    insiden?: readonly InsidenRingkas[];
 }
 
 export interface BarisKontrol {
     salesCode: string; nama: string; cabang: string; sumberOrder: SumberOrder;
-    order: { dilaporkan: number; berfaktur: number; menunggu: number; terlambat: number };
+    /** gangguan = ORDER tanpa faktur pada hari gangguan resmi yang belum ditutup: menunggu pemulihan, bukan kesalahan Sales. */
+    order: { dilaporkan: number; berfaktur: number; menunggu: number; terlambat: number; gangguan: number };
     /** ORDER yang lewat batas tanpa faktur (maks. 30, terlama dulu). */
     orderTerlambat: { custCode: string; namaToko: string; tanggal: string; nomorOrder: string | null }[];
     pindahan: { total: number; order: number };
@@ -102,15 +108,19 @@ export function hitungKontrol(m: MasukanKontrol): BarisKontrol[] {
         }
         const ao = aoPer.get(s.salesCode) ?? [];
         const orderToko = new Set<string>();
-        const order = { dilaporkan: 0, berfaktur: 0, menunggu: 0, terlambat: 0 };
+        const order = { dilaporkan: 0, berfaktur: 0, menunggu: 0, terlambat: 0, gangguan: 0 };
         const terlambat: BarisKontrol["orderTerlambat"] = [];
         const batas = BATAS_FAKTUR_HARI[s.sumberOrder];
         for (const a of ao.filter((x) => ORDER.has(x.status)).sort((x, y) => x.date.localeCompare(y.date))) {
             order.dilaporkan++;
             const t = tokoDari(a.custCode) ?? a.custCode.trim().toUpperCase();
             orderToko.add(t);
-            const hari = Array.from({ length: batas + 1 }, (_, i) => tambahHari(a.date, i));
+            // Hari gangguan resmi: faktur boleh menyusul sampai SUSUL_GANGGUAN_HARI sesudah pulih (masih berjalan = sampai tanggal tampilan).
+            const g = gangguanOrder(a.date, m.insiden ?? []), sampai = g ? tambahHari(g.pulih ? tanggalWita(g.pulih) : m.tanggal, g.pulih ? SUSUL_GANGGUAN_HARI : 0) : tambahHari(a.date, batas);
+            const hari = [a.date];
+            while (hari.at(-1)! < sampai) hari.push(tambahHari(hari.at(-1)!, 1));
             if (hari.some((h) => fak.get(t)?.tanggal.has(h))) order.berfaktur++;
+            else if (g && !g.ditutupPada) order.gangguan++;
             else if (hari.at(-1)! >= m.tanggal) order.menunggu++;
             else {
                 order.terlambat++;

@@ -5,7 +5,7 @@
  * Caller: app/api/upload/form-kontrol (tulis), app/api/uploads/form-kontrol/[file] (sajikan), app/api/cron/cleanup-uploads (bersihkan),
  *   lib/form-kontrol/noo.ts (NOO_DIR, olahFoto).
  * Dependensi: path native, sharp.
- * Main Functions: UPLOAD_DIR, NOO_DIR, olahFoto, labelWaktu.
+ * Main Functions: UPLOAD_DIR, NOO_DIR, olahFoto, fotoTerbaca, labelWaktu.
  * Side Effects: Tidak ada (olahFoto murni di memori).
  * Catatan: public/ di Next standalone = snapshot build → file runtime tak tersaji & hilang saat redeploy.
  */
@@ -64,3 +64,6 @@ export async function olahFoto(masuk: Buffer, cap?: [string, string]): Promise<B
     if (!width || !height) return kecil;
     return img.composite([{ input: buildStampSvg(width, height, cap[0], cap[1]), top: 0, left: 0 }]).jpeg({ quality: 72 }).toBuffer();
 }
+
+/** Berkasnya gambar utuh dalam batas piksel? Pembeda "foto rusak" dari gangguan server sesudah olahFoto melempar. */
+export const fotoTerbaca = async (b: Buffer) => { try { await sharp(b, { limitInputPixels: BATAS_PIKSEL_FOTO }).stats(); return true; } catch { return false; } };

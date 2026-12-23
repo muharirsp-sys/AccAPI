@@ -47,7 +47,8 @@ test("all existing modules appear exactly once across six groups", () => {
     // 35 sejak Robot Heinz (30 Nov 2026): akun Dome robot + antrean Dome yang dibaca robot (prefix /principal-order = order.view).
     // 36 sejak Kasus Kasir (P0.4 3C, 22 Des 2026): selisih Kasir bernomor, ditindak Admin Incaso / Finance.
     // 37 sejak Giro (P0.4 4A, 22 Des 2026): daftar giro per lembar, pembaca sama dengan Kasus Kasir.
-    assert.equal(items.length, 37);
+    // 38 sejak Cara Manual (P0.5, 23 Des 2026): formulir manual dan Pusat Pemulihan, terbuka untuk semua akun.
+    assert.equal(items.length, 38);
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "settings")?.items.find(item => item.href === "/data-principal")?.name, "Data Principal");
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "operations")?.items.find(item => item.href === "/supervisor-review")?.name, "Supervisor Review");
     assert.ok(items.some(item => item.href === "/pelunasan"));

@@ -3,11 +3,11 @@
  *   mengajukan toko yang BELUM ada di Accurate (toko + pemilik + KTP + foto + GPS) → kunjungan hari ini bertanda NOO (baris kunjungan_luar_rute
  *   biasa, cust_code = kode NOO) → SPV tim / SM di atasnya / grup Admin setujui | tolak → Admin mendaftarkan di Accurate SECARA MANUAL lalu
  *   menautkan pelanggan hasil sync (cabang sama) → terdaftar. Aplikasi TIDAK menulis ke Accurate.
- * Caller: app/api/form-kontrol/noo/** (route), app/api/form-kontrol/ao-control/route.ts (tolakOrderNoo).
+ * Caller: app/api/form-kontrol/noo/** (route), ./tulis.ts (galatOrderNoo).
  * Dependensi: db (noo_toko, kunjungan_luar_rute, customer, sales_profile, kontrol_audit_log), ./scope (canAccessSales), ./db (computeGpsFlag),
  *   ./uploads (NOO_DIR, olahFoto, labelWaktu), ./noo-aturan, lib/order-cabang (GalatOrder, polaLike).
  * Main Functions: hakNoo, bolehBacaNoo, tampilanNoo, buatNoo, daftarNoo, ambilNoo, putuskanNoo, tautkanNoo, kunjungiNoo, lihatKtp,
- *   bacaFotoToko, saranPelanggan, tolakOrderNoo.
+ *   bacaFotoToko, saranPelanggan, galatOrderNoo.
  * Side Effects: INSERT/UPDATE noo_toko, INSERT kunjungan_luar_rute, INSERT kontrol_audit_log (entity `noo`; `lihat_ktp` tiap KTP dibuka);
  *   tulis/baca/unlink berkas di NOO_DIR (data/private/noo). Tidak pernah DELETE baris.
  *
@@ -20,7 +20,6 @@ import { alias } from "drizzle-orm/pg-core";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { customer, kontrolAuditLog, kunjunganLuarRute, nooToko, salesProfile } from "@/db/schema";
 import { polaLike, type GalatOrder } from "@/lib/order-cabang";
@@ -463,9 +462,9 @@ export async function bacaFotoToko(d: { id: string; a: AksesNoo }): Promise<Hasi
 
 /**
  * Owner 13 Okt (P7): kunjungan NOO memakai alasan tidak-order yang ada; status ORDER/aktif untuk kode NOO DITOLAK (409 NOO_BELUM_TERDAFTAR) —
- * toko belum punya kode pelanggan Accurate. Dipanggil route ao-control POST SEBELUM upsert. Bukan bentuk kode NOO = tanpa kueri.
+ * toko belum punya kode pelanggan Accurate. Dipanggil tulisStatus (./tulis.ts) SEBELUM upsert. Bukan bentuk kode NOO = tanpa kueri.
  */
-export async function tolakOrderNoo(custCode: unknown, status: unknown): Promise<NextResponse | null> {
+export async function galatOrderNoo(custCode: unknown, status: unknown): Promise<GalatOrder | null> {
     if ((status !== "ordered" && status !== "active") || !isKodeNoo(custCode)) return null;
     const [r] = await db.select({ namaToko: nooToko.namaToko, status: nooToko.status, customerNo: nooToko.customerNo }).from(nooToko)
         .where(eq(nooToko.kode, custCode as string)).limit(1);
@@ -473,6 +472,6 @@ export async function tolakOrderNoo(custCode: unknown, status: unknown): Promise
     const sesudah = r.status === "terdaftar" && r.customerNo
         ? ` Toko ini sudah terdaftar sebagai ${r.customerNo}: kunjungi lewat Kunjungan luar rute dengan kode itu untuk mencatat ORDER.`
         : " ORDER bisa dicatat sesudah toko didaftarkan Admin di Accurate dan tertaut.";
-    return NextResponse.json({ ok: false, kode: "NOO_BELUM_TERDAFTAR",
-        error: `${r.namaToko} adalah toko baru (NOO) tanpa kode pelanggan Accurate; hasil kunjungan hanya "Tidak order" dengan alasan.${sesudah}` }, { status: 409 });
+    return { status: 409, kode: "NOO_BELUM_TERDAFTAR",
+        error: `${r.namaToko} adalah toko baru (NOO) tanpa kode pelanggan Accurate; hasil kunjungan hanya "Tidak order" dengan alasan.${sesudah}` };
 }

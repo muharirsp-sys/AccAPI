@@ -47,8 +47,9 @@ import { sisaLimit } from "@/lib/form-kontrol/order-kunjungan";
 import { alamatRingkas, htmlRute, punyaTitik, teksRute, urlPeta } from "@/lib/form-kontrol/peta";
 import { bacaFk, ditolakBukanRute, keBarisRute, kirimFk, simpanRute, useHariBeku } from "../lapangan";
 import { BatalkanLuarRute, TambahLuarRute } from "./LuarRute";
-import { kunciKunjungan } from "@/lib/form-kontrol/luring";
+import { kunciKunjungan, perluTindakan } from "@/lib/form-kontrol/luring";
 import { siapkanLuring, useAntreanLuring } from "../luring";
+import { KunjunganTertahan, SusulanSales } from "../Susulan";
 import { urlKunjungan } from "../visit/[custCode]/langkah";
 
 type Saring = "semua" | "belum" | "tidak" | "perhatian";
@@ -472,7 +473,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
                         <ul aria-label="Toko di rute" style={{ listStyle: "none", padding: 0 }}>
                             {shown.map((r) => {
                                 const b = antreanLuring.some((x) => x.kunci === kunciToko(r.custCode))
-                                    ? { tone: "warn" as Tone, label: antreanLuring.some((x) => x.kunci === kunciToko(r.custCode) && x.gagal) ? "Kiriman ditolak" : "Menunggu sinyal" }
+                                    ? { tone: "warn" as Tone, label: antreanLuring.some((x) => x.kunci === kunciToko(r.custCode) && perluTindakan(x)) ? "Kiriman ditolak" : "Menunggu sinyal" }
                                     : badgeToko(r);
                                 const q = new URLSearchParams({ salesCode: r.salesCode, principle, date: tanggal });
                                 const alasanBintang = bukanPemilik ?? (adaHasilKunjungan(r.status) ? "Toko ini sudah punya hasil kunjungan" : undefined);
@@ -621,15 +622,16 @@ export default function TabAo({ scope }: { scope: Scope }) {
                 <MessageStrip tone="warn" title="Karyawan Accurate perlu diperbaiki.">{KALIMAT_KARYAWAN[karyawan]}</MessageStrip>
             )}
             {sukses && <MessageStrip tone="pos" title="Terkirim.">{sukses}</MessageStrip>}
-            {antreanLuring.length > 0 && (() => {
-                const toko = (xs: typeof antreanLuring) => [...new Set(xs.map((x) => x.namaToko ?? x.kunci.split("|")[1]))];
-                const gagal = antreanLuring.filter((x) => x.gagal);
-                return gagal.length > 0
-                    ? <MessageStrip tone="neg" title={`Kiriman tanpa sinyal ditolak server: ${toko(gagal).join(", ")}.`}>
-                        Buka kunjungan toko itu untuk melihat sebabnya, lalu buang antreannya dan ulangi langkahnya.</MessageStrip>
-                    : <MessageStrip tone="warn" title={`${antreanLuring.length} langkah kunjungan menunggu sinyal (${toko(antreanLuring).length} toko).`}>
-                        Terkirim otomatis saat ada sinyal selama aplikasi terbuka. Pastikan terkirim sebelum 24.00 WITA hari ini: lewat hari ditolak server.</MessageStrip>;
+            {[...new Set(antreanLuring.filter((x) => x.gagal).map((x) => x.kunci))].map((k) => {
+                const isi = antreanLuring.filter((x) => x.kunci === k);
+                return <KunjunganTertahan key={k} kunci={k} antrean={isi} nama={isi[0].namaToko ?? k.split("|")[1]} />;
+            })}
+            {(() => {
+                const tunggu = antreanLuring.filter((x) => !antreanLuring.some((y) => y.kunci === x.kunci && y.gagal));
+                return tunggu.length > 0 && <MessageStrip tone="warn" title={`${tunggu.length} langkah kunjungan menunggu sinyal (${new Set(tunggu.map((x) => x.kunci)).size} toko).`}>
+                    Terkirim otomatis saat ada sinyal selama aplikasi terbuka. Lewat 24.00 WITA, kunjungannya dikirim ke SPV untuk diperiksa dulu.</MessageStrip>;
             })()}
+            {salesman && <SusulanSales />}
             {infoBagi && <MessageStrip tone="warn" title="Jendela diblokir peramban." onClose={() => setInfoBagi("")}>{infoBagi}</MessageStrip>}
             {batalTakPasti && (
                 <MessageStrip tone="warn" title="Hasil pembatalan terakhir belum pasti.">

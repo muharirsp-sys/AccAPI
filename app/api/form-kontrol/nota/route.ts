@@ -13,6 +13,7 @@ import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { resolveScope } from "@/lib/form-kontrol";
 import { bacaNotaToko, fakturDiForm, menungguPostingFaktur } from "@/lib/form-kontrol/nota-db";
+import { uangSusulanMenunggu } from "@/lib/form-kontrol/susulan-db";
 import { witaToday } from "@/lib/beranda";
 
 export async function GET(req: Request) {
@@ -37,7 +38,9 @@ async function proses(req: Request) {
         // P0.4 tiga saldo: kunjungan ini sendiri tidak mengurangi dirinya; gagal dibaca = tanpa angka menunggu (server tetap menjaga saat simpan).
         const menunggu = nota ? await menungguPostingFaktur(new Map(nota.nota.map((n) => [n.id, n.sisa])), witaToday(),
             { salesCode, custCode, principle, date: witaToday() }).catch(() => new Map<number, number>()) : new Map<number, number>();
-        return NextResponse.json({ ok: true, nota, diForm, menunggu: Object.fromEntries(menunggu) });
+        // Uang di kunjungan susulan yang belum diperiksa SPV: peringatan saja, dasar tagih tidak dikurangi sebelum disahkan.
+        const susulan = nota ? await uangSusulanMenunggu(custCode, principle).catch(() => ({})) : {};
+        return NextResponse.json({ ok: true, nota, diForm, menunggu: Object.fromEntries(menunggu), susulan });
     } catch {
         return NextResponse.json({ ok: false, kode: "NOTA_TIDAK_TERBACA", error: "Nota belum lunas tidak terbaca dari Accurate maupun data sinkron." }, { status: 503 });
     }

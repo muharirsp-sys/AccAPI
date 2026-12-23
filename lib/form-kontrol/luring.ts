@@ -2,10 +2,10 @@
  * Tujuan: Mode luring kunjungan Form Kontrol (owner 12 Des 2026: "mode offline", cakupan KUNJUNGAN saja — check-in, stok, status + tagih per nota,
  *   check-out + foto/GPS — terkirim otomatis saat ada sinyal; order tetap butuh sinyal; kiriman WAJIB di hari yang sama) — bagian MURNI yang
  *   dipakai server dan peramban: waktu perangkat yang sah, penanda foto yang belum terunggah, antrean -> keadaan kunjungan di layar.
- * Caller: app/api/form-kontrol/{checkin,checkout}/route.ts + app/api/upload/form-kontrol/route.ts (waktuLuring);
+ * Caller: app/api/form-kontrol/{checkin,checkout}/route.ts lewat ./tulis.ts (waktuLuring; jamSusulan untuk kunjungan susulan) + app/api/upload/form-kontrol/route.ts (waktuFoto);
  *   app/(dashboard)/form-kontrol/luring.ts (antrean IndexedDB), visit/[custCode]/{Kunjungan,FotoBukti}.tsx. Uji: ./luring.test.ts.
  * Dependensi: tidak ada.
- * Main Functions: waktuLuring, fotoLuring, idFotoLuring, gantiFotoLuring, kunciKunjungan, terapkanAntrean.
+ * Main Functions: waktuLuring, jamSusulan, waktuFoto, fotoLuring, idFotoLuring, gantiFotoLuring, kunciKunjungan, perluTindakan, terapkanAntrean.
  * Side Effects: tidak ada.
  */
 
@@ -21,6 +21,24 @@ export function waktuLuring(v: unknown, tanggal: string, kini: Date): Date | nul
     const t = new Date(v);
     if (Number.isNaN(t.getTime()) || t.getTime() > kini.getTime() + 2 * 60_000) return null;
     return tanggalWita(t) === tanggal ? t : null;
+}
+
+/**
+ * Jam ponsel kunjungan susulan (owner 23 Des 2026): sejak awal tanggal kunjungan sampai 06.00 keesokan harinya (check-out lewat tengah malam tetap
+ * sah) dan tidak sesudah kiriman tiba di server. Selain itu null -> dipakai jam tiba, dan SPV wajib menulis alasan.
+ */
+export function jamSusulan(v: unknown, tanggal: string, tiba: Date): Date | null {
+    const t = typeof v === "string" && v ? new Date(v) : null, awal = Date.parse(`${tanggal}T00:00:00+08:00`);
+    return t && t.getTime() >= awal && t.getTime() < awal + 30 * 3_600_000 && t.getTime() <= tiba.getTime() + 2 * 60_000 ? t : null;
+}
+
+/**
+ * Jam ponsel untuk cap foto: tidak di masa depan dan paling lama 31 hari (kunjungan susulan, owner 23 Des 2026). Cap selalu menyebut tanggal kejadian
+ * dan jam tiba, jadi foto kemarin tidak tampak seperti foto hari ini.
+ */
+export function waktuFoto(v: unknown, kini: Date): Date | null {
+    const t = typeof v === "string" && v ? new Date(v) : null;
+    return t && !Number.isNaN(t.getTime()) && kini.getTime() - t.getTime() <= 32 * 86_400_000 ? waktuLuring(v, tanggalWita(t), kini) : null;
 }
 
 /** Foto yang belum terunggah (tersimpan di ponsel) ditulis sebagai "luring:<id>" di isian; diganti url unggahan saat antrean dikirim. */
@@ -48,11 +66,18 @@ export function gantiFotoLuring<T>(isi: T, url: Record<string, string>): T {
 export type KunciKunjungan = { salesCode: string; custCode: string; principle: string; date: string };
 export const kunciKunjungan = (k: KunciKunjungan) => [k.salesCode, k.custCode, k.principle, k.date].join("|");
 
-/** Satu kiriman yang menunggu sinyal. `gagal` = ditolak server (bukan sinyal): tidak diulang otomatis, kiriman sesudahnya untuk kunjungan itu ditahan. */
+/**
+ * Satu kiriman yang menunggu sinyal. `gagal` = ditolak server (bukan sinyal): tidak diulang otomatis, kiriman sesudahnya untuk kunjungan itu ditahan.
+ * Kode SUSULAN_* = pengiriman ke SPV yang gagal; `asal` = kalimat penolakan kiriman biasa sebelum itu.
+ */
 export type ItemLuring = {
     id: string; kunci: string; jalur: "checkin" | "stok" | "ao-control" | "checkout"; body: Record<string, unknown>; dibuatPada: string;
-    namaToko?: string; gagal?: { pesan: string; kode?: string };
+    namaToko?: string; gagal?: { pesan: string; kode?: string; asal?: string };
 };
+/** Pengiriman ke SPV gagal karena server sedang bermasalah (bukan ditolak): dicoba lagi otomatis. */
+export const SUSULAN_COBA_LAGI = "SUSULAN_COBA_LAGI";
+/** Kiriman yang butuh tindakan Sales (ditolak), bukan yang masih dicoba lagi sendiri. */
+export const perluTindakan = (x: Pick<ItemLuring, "gagal">) => Boolean(x.gagal) && x.gagal?.kode !== SUSULAN_COBA_LAGI;
 
 const TAGIH_KOSONG = { tagihStatus: null, tagihNominal: null, tagihAlasan: null, tagihCatatan: null, tagihNota: null, tagihCara: null, tagihFotoUrl: null,
     tagihGiroNomor: null, tagihGiroJatuhTempo: null };

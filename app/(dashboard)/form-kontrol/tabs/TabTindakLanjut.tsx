@@ -1,6 +1,6 @@
 /*
  * Tujuan: Tab Tindak Lanjut (owner 22 Des 2026): Admin memutus permintaan retur per barang (Q983); SPV/Admin melihat toko yang jadwal atau datanya perlu
- *   ditinjau (Q1048) dan outlet NKA yang perlu tindakan (Q1154). Tidak ada pelanggan yang dinonaktifkan dari sini.
+ *   ditinjau (Q1048) dan outlet NKA yang perlu tindakan (Q1154). SPV mengesahkan kunjungan susulan (Q975, ../Susulan.tsx). Tidak ada pelanggan yang dinonaktifkan dari sini.
  * Caller: ../FormKontrol.tsx. Dependensi: GET /api/form-kontrol/tindak-lanjut, POST /api/form-kontrol/retur, ../lapangan, ../retur-ui, components/fiori.
  * Main Functions: TabTindakLanjut. Side Effects: HTTP baca + putusan retur.
  */
@@ -13,13 +13,19 @@ import { BUTIR_OUTLET, labelKondisi, labelKondisiRetur, type AlasanDicek, type C
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { ambilJson, kirimFk, sebabGagal } from "../lapangan";
 import { STATUS_RETUR, type BarisRetur } from "../retur-ui";
+import { SusulanSpv } from "../Susulan";
 import { PenggantiSementara } from "./PenggantiSementara";
 
 type Toko = { salesCode: string; salesName: string; custCode: string; custName: string; principle: string; kondisi: string; kali: number; terakhir: string; catatan: string | null };
 type Outlet = { salesCode: string; salesName: string; custCode: string; custName: string; principle: string; tanggal: string; isi: CekOutlet[] };
 type Data = { retur: BarisRetur[]; toko: Toko[]; outlet: Outlet[]; alasan?: AlasanDicek[]; bolehPutus: boolean };
 
+/** Kunjungan susulan (berisi uang) dimuat sendiri: tetap tampil walau daftar tindak lanjut gagal dibaca. */
 export default function TabTindakLanjut() {
+    return <><SusulanSpv /><DaftarTindakLanjut /></>;
+}
+
+function DaftarTindakLanjut() {
     const [load, ulang] = useLoad(useCallback(async (): Promise<Load<Data>> => {
         const r = await ambilJson("/api/form-kontrol/tindak-lanjut");
         return r.status === 200 && Array.isArray(r.data?.retur) ? { status: "siap", data: r.data as unknown as Data } : { status: "galat", error: sebabGagal(r.status) };

@@ -647,6 +647,8 @@ export async function upsertAoControl(data: KunciKunjungan & {
     kondisi?: { kode: string; catatan: string | null } | null;
     /** Hasil cek outlet NKA (Q1154; 0056) yang SUDAH diperiksa (periksaCekOutlet). Terisi = tujuan cek_outlet; selain itu tujuan dikosongkan. */
     cekOutlet?: CekOutlet[] | null;
+    /** Kunjungan susulan: hasil kunjungan di server tetap, yang diperbarui hanya hasil tagihnya. */
+    hanyaTagih?: boolean;
 }): Promise<HasilTulisKunjungan> {
     const now = new Date();
     const [yearStr] = data.date.split("-");
@@ -696,7 +698,7 @@ export async function upsertAoControl(data: KunciKunjungan & {
             autoMatched: false, source: "manual",
             createdBy: data.createdBy ?? null,
             createdAt: now, updatedAt: now,
-        }).onConflictDoUpdate({ target: KUNCI_AO, set: {
+        }).onConflictDoUpdate({ target: KUNCI_AO, set: data.hanyaTagih ? { ...tagih, updatedAt: now } : {
             status: data.status,
             isVisited: sql`coalesce(excluded.is_visited, ao_control_daily.is_visited)`,
             noOrderReasonCode: data.noOrderReasonCode ?? null,
@@ -1171,13 +1173,14 @@ export async function saveCheckin(data: KunciKunjungan & {
     lat?: number | null; lng?: number | null; accuracy?: number | null;
     /** Di luar radius titik toko (owner 14 Nov 2026): pengajuan ke IT ditulis di transaksi yang sama. */
     ajuan?: AjuanLokasi;
-    /** Mode luring (owner 12 Des 2026): kiriman tertunda. `waktu` = jam perangkat yang sah (lib/form-kontrol/luring waktuLuring) atau null. */
-    luring?: { waktu: Date | null };
+    /** Mode luring (owner 12 Des 2026): kiriman tertunda. `waktu` = jam perangkat yang sah (lib/form-kontrol/luring) atau null; `tiba` = jam tiba di
+     *  server bila bukan sekarang (kunjungan susulan yang disahkan kemudian). */
+    luring?: { waktu: Date | null; tiba?: Date };
     /** Izin Admin lokasi_bebas (owner 12 Des 2026): tanpa koordinat, gps_flag `lokasi_bebas` (bukan "tanpa_lokasi"). */
     lokasiBebas?: boolean;
 }): Promise<HasilTulisKunjungan> {
     const now = new Date();
-    const checkinAt = data.luring?.waktu ?? now, checkinTerkirimAt = data.luring ? now : null;
+    const checkinAt = data.luring?.waktu ?? now, checkinTerkirimAt = data.luring ? data.luring.tiba ?? now : null;
     const periodYear = parseInt(data.date.split("-")[0], 10);
     const periodMonth = parseInt(data.date.split("-")[1], 10);
     const lat = data.lat ?? null, lng = data.lng ?? null, accuracy = data.accuracy ?? null;
@@ -1192,7 +1195,7 @@ export async function saveCheckin(data: KunciKunjungan & {
             principle: data.principle, date: data.date,
             periodMonth, periodYear,
             status: "not_visited", isVisited: true,
-            checkinAt, checkinTerkirimAt, checkinPhotoUrl: data.photoUrl,
+            checkinAt, checkinTerkirimAt, checkinPhotoUrl: data.photoUrl || null,
             checkinLat: lat, checkinLng: lng, checkinAccuracy: accuracy, gpsFlag,
             noOrderReasonCode: null, noOrderNote: null,
             checkoutAt: null, checkoutPhotoUrl: null,
@@ -1201,7 +1204,7 @@ export async function saveCheckin(data: KunciKunjungan & {
             createdBy: data.createdBy ?? null, createdAt: now, updatedAt: now,
         }).onConflictDoUpdate({ target: KUNCI_AO, set: {
             petugasId: data.petugas?.id ?? null, petugasNama: data.petugas?.nama ?? null,
-            checkinAt, checkinTerkirimAt, checkinPhotoUrl: data.photoUrl,
+            checkinAt, checkinTerkirimAt, checkinPhotoUrl: data.photoUrl || null,
             checkinLat: lat, checkinLng: lng, checkinAccuracy: accuracy, gpsFlag,
             isVisited: true, updatedAt: now,
         } }).returning({ id: aoControlDaily.id });
@@ -1221,7 +1224,7 @@ export async function saveCheckout(data: {
     /** Di luar radius titik toko: pengajuan ke IT ditulis di transaksi yang sama. */
     ajuan?: AjuanLokasi;
     /** Mode luring (owner 12 Des 2026): seperti saveCheckin; jam perangkat check-out tidak pernah sebelum check-in tersimpan. */
-    luring?: { waktu: Date | null };
+    luring?: { waktu: Date | null; tiba?: Date };
 }): Promise<{ galat: GalatOrder } | null> {
     const now = new Date();
     const w = data.luring?.waktu;
@@ -1229,8 +1232,8 @@ export async function saveCheckout(data: {
         // BL-28 (owner 17 Nov 2026): check-out hanya untuk kunjungan yang SUDAH check-in. Dulu UPDATE tanpa syarat —
         // tanpa baris AO tidak ada yang berubah tetapi jawabannya tetap sukses, dan pengajuan lokasi tetap tertulis.
         const kena = await tx.update(aoControlDaily).set({
-            checkoutAt: w ? sql`GREATEST(${w.toISOString()}::timestamp, ${aoControlDaily.checkinAt})` : now, checkoutTerkirimAt: data.luring ? now : null,
-            checkoutPhotoUrl: data.photoUrl, updatedAt: now,
+            checkoutAt: w ? sql`GREATEST(${w.toISOString()}::timestamp, ${aoControlDaily.checkinAt})` : now, checkoutTerkirimAt: data.luring ? data.luring.tiba ?? now : null,
+            checkoutPhotoUrl: data.photoUrl || null, updatedAt: now,
             checkoutLat: data.lat, checkoutLng: data.lng, checkoutAccuracy: data.accuracy,
         }).where(and(
             eq(aoControlDaily.salesCode, data.salesCode),

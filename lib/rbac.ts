@@ -127,6 +127,8 @@ export const permissionActions = [
     "create_batch", "edit_returned_batch", "submit_batch", "sm_approve", "sm_return", "claim_review", "claim_final",
     "om_approve", "om_cancel", "finance_payment", "submit_refund", "audit_read", "audit_export", "audit_correct",
     "period_close", "period_unlock", "discount_view", "discount_manage", "potong_tagihan", "pantau_sales",
+    // Pusat Pemulihan (owner 23 Des 2026) — label saja (registry pemulihan; bukan AppModule, preset role lama tidak berubah).
+    "isi", "periksa", "kelola",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
 
@@ -195,12 +197,16 @@ export const actionLabels: Record<PermissionAction, string> = {
     discount_manage: "Kelola Diskon",
     potong_tagihan: "Catat Potong Tagihan (Incaso)",
     pantau_sales: "Pantau Pengajuan (Salesman)",
+    isi: "Cetak Bernomor dan Catat Formulir",
+    periksa: "Periksa Formulir",
+    kelola: "Kelola Gangguan",
 };
 
-/** SATU sumber label modul untuk layar grup/izin (S7a): 20 modul registry, termasuk `form_kontrol` yang bukan AppModule. */
+/** SATU sumber label modul untuk layar grup/izin (S7a): semua modul registry, termasuk `form_kontrol` dan `pemulihan` yang bukan AppModule. */
 export const permissionModuleLabels: Record<PermissionModule, string> = {
     ...moduleLabels,
     form_kontrol: "Form Kontrol",
+    pemulihan: "Pusat Pemulihan",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -525,6 +531,9 @@ export function canAccess(module: AppModule, action: PermissionAction, roleValue
     return Boolean(permissions[module]?.includes(action));
 }
 
+/** Terbuka untuk setiap akun yang masuk: cara kerja manual harus terjangkau siapa pun (Q1142). Tindakannya tetap dijaga API. */
+export const HALAMAN_SEMUA_AKUN = ["/pemulihan"] as const;
+
 export function getPagePermission(pathname: string) {
     const path = pathname || "/";
     return pagePermissions.find((item) => path === item.prefix || path.startsWith(`${item.prefix}/`)) || pagePermissions[pagePermissions.length - 1];
@@ -536,6 +545,7 @@ export function getPagePermission(pathname: string) {
  * agar keputusan akses halaman konsisten dengan guard API.
  */
 export function canAccessPathWithKeys(pathname: string, keys: ReadonlySet<string> | readonly string[]): boolean {
+    if (HALAMAN_SEMUA_AKUN.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return true;
     const permission = getPagePermission(pathname);
     const set = keys instanceof Set ? keys : new Set(keys);
     return set.has(`${permission.module}.${permission.action}`) || Boolean(permission.anyOf?.some((key) => set.has(key)));
