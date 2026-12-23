@@ -29,6 +29,10 @@ async function openKit(page: Page, width: number) {
 
 /** Shell lama menggulir di <main>; tinggikan viewport supaya seluruh .fiori terlihat untuk tangkapan elemen. */
 async function shotKit(page: Page, name: string) {
+    // Uji ponsel sudah menggulir ke bawah: tanpa kembali ke atas, tinggi terhitung kurang dan bagian atas terpotret kosong.
+    await page.locator("main").evaluate((el) => el.scrollTo(0, 0));
+    // Kurangi gerak memberi semua elemen transisi 0,01 ms (globals.css): tinggi baru benar satu bingkai sesudah keadaan berganti.
+    await page.evaluate(() => new Promise((selesai) => requestAnimationFrame(() => requestAnimationFrame(selesai))));
     const height = await page.locator("#workspace-content > .fiori").evaluate((el) => Math.ceil(el.getBoundingClientRect().top + el.scrollHeight + 40));
     await page.setViewportSize({ width: page.viewportSize()!.width, height });
     // Indikator dev Next (status kompilasi) bisa menimpa sudut kiri bawah; server dev yang sibuk memperlambat font.
