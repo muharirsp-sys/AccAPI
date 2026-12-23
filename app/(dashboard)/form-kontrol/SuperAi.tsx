@@ -6,7 +6,7 @@
 "use client";
 
 import { useState } from "react";
-import { Sparkles } from "lucide-react";
+import { MessageCircleQuestionMark } from "lucide-react";
 import { Button, MessageStrip } from "@/components/fiori/core";
 import { ambilJson, sebabGagal } from "./lapangan";
 
@@ -21,7 +21,7 @@ export function SuperAi({ label, minta }: { label: string; minta: Record<string,
     };
     return (
         <div className="grid gap-2">
-            {!hasil && <div><Button busy={sibuk} icon={<Sparkles className="fi-icon" aria-hidden />} onClick={() => void jalan()}>{label}</Button></div>}
+            {!hasil && <div><Button busy={sibuk} icon={<MessageCircleQuestionMark className="fi-icon" aria-hidden />} onClick={() => void jalan()}>{label}</Button></div>}
             <div aria-live="polite">{hasil && <section aria-label="Penjelasan SuPer AI" className="fi-panel grid gap-2">
                 <h3 className="fi-title-3" style={{ margin: 0 }}>{hasil.sumber === "ai" ? "Penjelasan SuPer AI" : "Penjelasan"}</h3>
                 <ul style={{ margin: 0, paddingLeft: 18 }} className="grid gap-1">{hasil.poin.map((p) => <li key={p}>{p}</li>)}</ul>

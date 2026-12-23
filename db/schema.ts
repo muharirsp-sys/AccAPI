@@ -6,7 +6,7 @@
  * Side Effects: Definisi schema untuk DB read/write PostgreSQL oleh caller.
  */
 import { sql } from "drizzle-orm";
-import { pgTable, text, integer, bigint, bigserial, smallint, numeric, date, doublePrecision, timestamp, boolean, jsonb, index, uniqueIndex, unique, foreignKey, primaryKey, check, customType, pgEnum } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, bigint, bigserial, smallint, numeric, date, doublePrecision, timestamp, boolean, jsonb, index, uniqueIndex, unique, foreignKey, primaryKey, check, customType, pgEnum, uuid } from "drizzle-orm/pg-core";
 import type { ChangeKind, ChangeSource, LineSnapshot } from "../lib/sales-invoice-change";
 // Tipe status (hanya tipe — tidak mengubah DDL): literal status yang salah ketik gagal di tsc.
 import type { OutboxState } from "../lib/accurate-invoice-write";
@@ -20,6 +20,8 @@ import type { Divisi, Jenis, Pihak, Prioritas, Serah, StatusDokumen as DokumenKa
 import type { AnggotaOutlet, JejakPengajuan, StatusPengajuan } from "../lib/promo-persetujuan";
 import type { Definisi } from "../lib/kpi/kamus";
 import type { Rekonsiliasi } from "../lib/kpi/nilai";
+import type { Fitur, Jawaban, Nilai as NilaiJawaban } from "../lib/super-ai/aturan";
+import type { HasilPanggil } from "../lib/super-ai/penyedia";
 import type { BridgeRow } from "../lib/summary-bridge";
 import type { Simulation } from "../lib/summary-simulation";
 
@@ -3487,3 +3489,78 @@ export const pelunasanUnggah = pgTable("pelunasan_unggah", {
     index("idx_pelunasan_unggah_tanggal").on(t.databaseId, t.tanggal),
     check("pelunasan_unggah_baris_array", sql`jsonb_typeof(${t.baris}) = 'array'`),
 ]);
+
+/* SuPer AI (P1.3, db/migrations/0063_super_ai.sql): riwayat dan preferensi milik akun, pemakaian token, laporan jawaban, dan SOP per versi. */
+export const superAiPercakapan = pgTable("super_ai_percakapan", {
+    id: uuid("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    judul: text("judul").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
+    diubahPada: timestamp("diubah_pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("idx_super_ai_percakapan").on(t.userId, t.diubahPada.desc())]);
+export const superAiPesan = pgTable("super_ai_pesan", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    percakapanId: uuid("percakapan_id").notNull().references(() => superAiPercakapan.id, { onDelete: "cascade" }),
+    dari: text("dari").$type<"saya" | "ai">().notNull(),
+    isi: text("isi").notNull(),
+    jawaban: jsonb("jawaban").$type<Jawaban>(),
+    keahlian: text("keahlian").notNull().default(""),
+    halaman: text("halaman").notNull().default("/"),
+    peran: text("peran").notNull().default(""),
+    /** Semua izin dan kode Sales yang dipakai jawaban ini; dibaca lagi hanya selama semuanya masih dimiliki. */
+    izin: text("izin").array().notNull().default(sql`'{}'`),
+    cakupan: text("cakupan").array().notNull().default(sql`'{}'`),
+    pada: timestamp("pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("idx_super_ai_pesan").on(t.percakapanId, t.id)]);
+export const superAiPreferensi = pgTable("super_ai_preferensi", {
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    peran: text("peran").notNull(),
+    kunci: text("kunci").notNull(),
+    nilai: text("nilai").notNull(),
+    status: text("status").$type<"aktif" | "diabaikan">().notNull(),
+    diubahPada: timestamp("diubah_pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.peran, t.kunci] })]);
+export const superAiPemakaian = pgTable("super_ai_pemakaian", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    pada: timestamp("pada", { withTimezone: true }).notNull().defaultNow(),
+    fitur: text("fitur").$type<Fitur>().notNull(),
+    keahlian: text("keahlian").notNull().default(""),
+    userId: text("user_id").notNull(),
+    peran: text("peran").notNull().default(""),
+    hasil: text("hasil").$type<HasilPanggil>().notNull(),
+    masuk: integer("masuk").notNull().default(0),
+    keluar: integer("keluar").notNull().default(0),
+    ms: integer("ms").notNull().default(0),
+}, (t) => [index("idx_super_ai_pemakaian").on(t.pada), index("idx_super_ai_pemakaian_akun").on(t.userId, t.pada)]);
+export const superAiUmpan = pgTable("super_ai_umpan", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    pada: timestamp("pada", { withTimezone: true }).notNull().defaultNow(),
+    userId: text("user_id").notNull(),
+    nama: text("nama").notNull(),
+    nilai: text("nilai").$type<NilaiJawaban>().notNull(),
+    keahlian: text("keahlian").notNull().default(""),
+    pertanyaan: text("pertanyaan").notNull().default(""),
+    jawaban: text("jawaban").notNull().default(""),
+    catatan: text("catatan").notNull().default(""),
+    status: text("status").$type<"tercatat" | "menunggu" | "selesai">().notNull().default("tercatat"),
+    ditutupNama: text("ditutup_nama"),
+    ditutupPada: timestamp("ditutup_pada", { withTimezone: true }),
+    hasil: text("hasil"),
+}, (t) => [index("idx_super_ai_umpan").on(t.status, t.id.desc())]);
+export const superAiPanduan = pgTable("super_ai_panduan", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    kode: text("kode").notNull(),
+    versi: integer("versi").notNull(),
+    judul: text("judul").notNull(),
+    bagian: text("bagian").notNull(),
+    isi: text("isi").notNull(),
+    berlakuMulai: date("berlaku_mulai").notNull(),
+    berlakuSampai: date("berlaku_sampai"),
+    /** Penulis memastikan isinya tanpa nama, dokumen asli, dan nominal; tanpa ini SOP hanya ditampilkan, tidak pernah dikirim ke penyedia AI. */
+    bolehAi: boolean("boleh_ai").notNull().default(false),
+    status: text("status").$type<"draf" | "terbit" | "dicabut">().notNull().default("draf"),
+    dibuatNama: text("dibuat_nama").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
+    disahkanNama: text("disahkan_nama"),
+    disahkanPada: timestamp("disahkan_pada", { withTimezone: true }),
+}, (t) => [unique("uq_super_ai_panduan").on(t.kode, t.versi), uniqueIndex("uq_super_ai_panduan_draf").on(t.kode).where(sql`${t.status} = 'draf'`)]);

@@ -109,6 +109,9 @@ export const PERMISSION_REGISTRY = {
     // Pusat Barang (P1.2, owner Q94, Q99, Q160, Q1157): lihat = seluruh halaman; usul = barang sementara, kemasan, dan rencana ganti nama; sahkan = Admin Master (identitas
     //   barang, mapping); relasi = BD (katalog dan hubungan komersial); gudang = hasil cek fisik kemasan lama; ganti_nama = menulis nama baru ke Accurate.
     pusat_barang: ["lihat", "usul", "sahkan", "relasi", "gudang", "ganti_nama"],
+    // SuPer AI (P1.3): bertanya terbuka untuk semua akun, datanya mengikuti izin akun itu. kelola = kuota token dan sakelar tiap fitur; panduan = menulis dan mengesahkan SOP,
+    //   memeriksa laporan jawaban.
+    super_ai: ["kelola", "panduan"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

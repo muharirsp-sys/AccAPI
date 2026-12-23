@@ -1,5 +1,5 @@
 /*
- * Tujuan: Validasi browser shell Fiori: navigasi dari izin, cari menu Ctrl K, menu profil (mode, Bantuan), drawer + navigasi bawah ponsel.
+ * Tujuan: Validasi browser shell Fiori: navigasi dari izin, cari menu Ctrl K, menu profil (mode, SuPer AI), drawer + navigasi bawah ponsel.
  * Caller: Playwright; aplikasi development lokal dengan LOCAL_AUTH_BYPASS=true (izin admin).
  * Dependensi: Playwright, server Next.js lokal; tidak membuat transaksi.
  * Main Functions: desktop nav + Ctrl K, menu profil, ponsel (drawer, navigasi bawah, chat), layar lama di ponsel, tangkapan.
@@ -39,7 +39,7 @@ test("desktop: navigation is grouped by permission and Ctrl K finds menus", asyn
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("profile menu switches the Fiori mode and opens Bantuan", async ({ page }) => {
+test("profile menu switches the Fiori mode and opens SuPer AI", async ({ page }) => {
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.goto("/");
     await page.getByRole("button", { name: /^Menu profil/ }).click();
@@ -50,13 +50,13 @@ test("profile menu switches the Fiori mode and opens Bantuan", async ({ page }) 
     await expect(page.locator(".fi-shellbar")).toHaveCSS("background-color", "rgb(21, 29, 40)");
     await profile.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Sistem" }).click();
     await expect(page.locator("html")).not.toHaveAttribute("data-scheme", /.+/);
-    await profile.getByRole("button", { name: /Bantuan/ }).click();
+    await profile.getByRole("button", { name: /SuPer AI/ }).click();
     await expect(profile).toBeHidden();
-    const chat = page.getByRole("dialog", { name: "Asisten Bantuan" });
-    await expect(chat).toBeVisible();
-    await chat.getByRole("button", { name: "Tutup chat" }).click();
+    const chat = page.getByRole("complementary", { name: "SuPer AI" });
+    await expect(chat).toBeVisible({ timeout: 30_000 });
+    await chat.getByRole("button", { name: "Tutup SuPer AI" }).click();
     await expect(chat).toBeHidden();
-    // Tanpa tombol chat mengambang, fokus kembali ke pemicu menu profil.
+    // Fokus kembali ke pemicu menu profil.
     await expect(page.getByRole("button", { name: /^Menu profil/ })).toBeFocused();
 });
 
@@ -84,9 +84,9 @@ test("mobile: drawer, role bottom navigation, and chat stay usable", async ({ pa
     await expect(drawer).toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole("button", { name: /^Menu profil/ }).click();
-    await page.getByRole("dialog", { name: "Menu profil" }).getByRole("button", { name: /Bantuan/ }).click();
-    const chat = page.getByRole("dialog", { name: "Asisten Bantuan" });
-    await expect(chat).toBeVisible();
+    await page.getByRole("dialog", { name: "Menu profil" }).getByRole("button", { name: /SuPer AI/ }).click();
+    const chat = page.getByRole("complementary", { name: "SuPer AI" });
+    await expect(chat).toBeVisible({ timeout: 30_000 });
     await expect.poll(() => overlaps(bottomNav, chat)).toBe(false);
     await page.screenshot({ path: "test-results/fiori-shell-mobile.png" });
     await page.getByRole("button", { name: "Buka menu navigasi" }).click();
