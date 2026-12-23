@@ -198,7 +198,9 @@ async function jalankanPutusan(r: Baris, p: PutusanSusulan, o: Pemeriksa & { har
         const hanyaTagih = l.nasib === "uang_saja" && ao !== undefined;
         const body: Record<string, unknown> & typeof kunci = hanyaTagih ? { tagihan: l.body.tagihan, status: ao.status, noOrderReasonCode: ao.noOrderReasonCode, noOrderNote: ao.noOrderNote, ...kunci } : { ...l.body, ...kunci };
         if (tanpa) delete body.tagihan;
-        const ditulis = { pada: l.dibuatPada, uang: tanpa ? dulu?.ditulis?.uang ?? 0 : uangLangkah(l), pelunasan: p.pelunasan?.milik ?? [] };
+        const uang = uangLangkah(l);
+        // Centang pelunasan hanya melekat pada langkah yang uangnya tertulis; check-in atau stok yang berhasil tidak mengakui pelunasan apa pun.
+        const ditulis = { ...(tanpa ? { uang: 0, ...dulu?.ditulis } : { uang, ...(uang > 0 && p.pelunasan ? { pelunasan: p.pelunasan.milik } : {}) }), pada: l.dibuatPada };
         try {
             const h: Tolak | object = l.jalur === "checkin" ? await tulisCheckin(body, c) : l.jalur === "checkout" ? await tulisCheckout(body, c)
                 : l.jalur === "ao-control" ? await tulisStatus(body, { ...c, susulan: { ...susulan, hanyaTagih } }, o.oleh) : await tulisStok(l, kunci, r.dibuatOleh, o.hariIni);
@@ -207,8 +209,9 @@ async function jalankanPutusan(r: Baris, p: PutusanSusulan, o: Pemeriksa & { har
             catat(tanpa ? "tanpa_tagih" : "tersimpan", asing.length ? `${asing.length} barang tidak ada di riwayat toko, stoknya tidak dicatat: ${asing.slice(0, 5).join(", ")}${asing.length > 5 ? ", …" : ""}` : undefined, ditulis);
         } catch (e) {
             // Galat bisa muncul SESUDAH uangnya tertulis (mis. jejak audit gagal): bila server kini memuat uang kiriman ini, itu tulisan baris ini.
-            console.error("Kunjungan susulan: langkah gagal ditulis", l.jalur, e);
-            const kini = uangLangkah(l) > 0 && !tanpa ? await aoKunjungan(r).catch(() => undefined) : undefined;
+            // Hanya sebabnya: pesan galat Drizzle memuat kueri beserta isinya (toko, nominal, koordinat).
+            console.error("Kunjungan susulan: langkah gagal ditulis", l.jalur, ((e as { cause?: Error })?.cause ?? (e as Error))?.message);
+            const kini = uang > 0 && !tanpa ? await aoKunjungan(r).catch(() => undefined) : undefined;
             catat("gagal", "Server bermasalah saat menyimpan langkah ini. Sahkan lagi sebentar", kini && samaUang(l, kini) ? ditulis : dulu?.ditulis);
             berhenti = true;
         }

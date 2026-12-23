@@ -320,6 +320,14 @@ test("susulan: pelunasan yang sudah diakui kunjungan lain diberi tanda; putusan 
     await s.simpanSusulan(dua, SALES);
     const f = await s.pelunasanSusulan(dua.id, { kode: null, oleh: SPV });
     assert.deepEqual("faktur" in f && f.faktur[0].pelunasan.map((x) => x.dipakai), [`TOKO A1 ${H}`]);
+    // Uangnya gagal tertulis (check-in dan stok berhasil): pelunasannya tidak dianggap sudah diakui.
+    await pool.query("UPDATE kunjungan_susulan SET status = 'menunggu', hasil = NULL, diputus_pada = NULL, diputus_oleh = NULL, diputus_nama = NULL WHERE id = $1", [satu.id]);
+    await pool.query("CREATE FUNCTION rusak() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'putus'; END $$");
+    await pool.query("CREATE TRIGGER rusak BEFORE UPDATE ON ao_control_daily FOR EACH ROW WHEN (NEW.tagih_nominal IS NOT NULL) EXECUTE FUNCTION rusak()");
+    assert.deepEqual(hasilnya(await putus(satu.id, { milik: ["P.1"] })), ["tersimpan", "tersimpan", "gagal", "gagal"]);
+    await pool.query("DROP FUNCTION rusak() CASCADE");
+    const g = await s.pelunasanSusulan(dua.id, { kode: null, oleh: SPV });
+    assert.deepEqual("faktur" in g && g.faktur[0].pelunasan.map((x) => x.dipakai), [undefined]);
     await putus(dua.id, { putusan: "ditolak", catatan: "bukan kunjungan sah" });
     await pool.query("UPDATE kunjungan_susulan SET tanggal = '2026-11-25' WHERE id = $1", [dua.id]);
     assert.ok((await s.daftarSusulan(null, HARI_INI, SALES.id)).some((r) => r.id === dua.id && r.status === "ditolak"));

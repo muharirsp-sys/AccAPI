@@ -3,7 +3,7 @@ import { requirePermissionH } from "@/lib/rbac/resolve";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
-import { UPLOAD_DIR, labelWaktu, olahFoto } from "@/lib/form-kontrol/uploads";
+import { UPLOAD_DIR, fotoTerbaca, labelWaktu, olahFoto } from "@/lib/form-kontrol/uploads";
 import { waktuFoto } from "@/lib/form-kontrol/luring";
 
 const MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -42,7 +42,9 @@ export async function POST(req: Request) {
         const cap = typeof perangkat === "string"
             ? `${waktu ? labelWaktu("Asia/Jakarta", waktu) : "jam ponsel tidak sah"} (luring, tiba ${labelWaktu("Asia/Jakarta").slice(waktu && labelWaktu("Asia/Jakarta", waktu).slice(0, 10) === labelWaktu("Asia/Jakarta").slice(0, 10) ? -5 : 0)})`
             : labelWaktu("Asia/Jakarta");
-        const out = await olahFoto(Buffer.from(await file.arrayBuffer()), [line1, `${cap} | ${coordTxt}`]).catch(() => null);
+        const foto = Buffer.from(await file.arrayBuffer());
+        // 400 hanya bila berkasnya sendiri tidak terbaca; gangguan server tetap 500 supaya antrean ponsel mencoba lagi.
+        const out = await olahFoto(foto, [line1, `${cap} | ${coordTxt}`]).catch(async (e) => { if (await fotoTerbaca(foto)) throw e; return null; });
         if (!out) return NextResponse.json({ error: "Foto tidak bisa dibaca. Ambil ulang fotonya." }, { status: 400 });
         await writeFile(path.join(dir, filename), out);
 

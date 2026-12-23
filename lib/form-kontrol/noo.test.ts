@@ -7,7 +7,7 @@ import sharp from "sharp";
 import { galatIsianNoo, isKodeNoo, normalHp, periksaIsianNoo, periksaNik, samarkanNik } from "./noo-aturan.ts";
 import { stat, writeFile } from "node:fs/promises";
 import { buatKodeNoo, hakNoo, tulisBerkas, type AksesNoo } from "./noo.ts";
-import { BATAS_PIKSEL_FOTO, olahFoto } from "./uploads.ts";
+import { BATAS_PIKSEL_FOTO, fotoTerbaca, olahFoto } from "./uploads.ts";
 
 test("normalHp: seluler Indonesia → 08… kanonik; telepon rumah/pendek/panjang/08-0 ditolak", () => {
     assert.equal(normalHp("0812-3456-7890"), "081234567890");
@@ -142,4 +142,13 @@ test("tulisBerkas: tulis gagal DI TENGAH (ENOSPC) → berkas setengah-tulis di d
     await assert.rejects(tulisBerkas(Buffer.from("isi foto uji yang panjang"), tulisPutus), /ENOSPC/);
     assert.match(jalur.replaceAll("\\", "/"), /\/data\/private\/noo\/[0-9a-f-]{36}\.jpg$/);
     await assert.rejects(stat(jalur), "berkas setengah-tulis dibuang");
+});
+
+test("foto rusak dibedakan dari gangguan server: berkas terpotong atau bukan gambar = tidak terbaca, foto utuh = terbaca", async () => {
+    const utuh = await sharp({ create: { width: 640, height: 480, channels: 3, background: "#884422" } }).jpeg().toBuffer();
+    assert.equal(await fotoTerbaca(utuh), true);
+    for (const rusak of [utuh.subarray(0, Math.floor(utuh.length / 2)), Buffer.from("bukan gambar"), Buffer.alloc(0)]) {
+        await assert.rejects(olahFoto(rusak));
+        assert.equal(await fotoTerbaca(rusak), false);
+    }
 });
