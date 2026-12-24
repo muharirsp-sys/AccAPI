@@ -363,11 +363,8 @@ export default function TabJks({ scope }: { scope: Scope }) {
                         setImpor(false);
                         muatUlang();
                     } catch (e) {
-                        // Server menulis per baris tanpa transaksi: 500 bisa berarti sebagian baris sudah tersimpan.
-                        if ((e as { status?: number }).status === 500) {
-                            muatUlang();
-                            throw new Error("Impor berhenti di tengah jalan; sebagian baris mungkin sudah tersimpan. Periksa daftar JKS sebelum mengulang.");
-                        }
+                        // Server menulis satu berkas dalam satu transaksi: 500 = tidak ada baris yang berubah.
+                        if ((e as { status?: number }).status === 500) throw new Error("Impor gagal, jadi tidak ada baris JKS yang berubah. Coba lagi; bila tetap gagal, hubungi IT.");
                         throw e;
                     }
                 }}

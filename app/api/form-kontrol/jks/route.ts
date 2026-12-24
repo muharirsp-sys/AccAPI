@@ -148,14 +148,19 @@ async function imporWebLl(rows: Record<string, unknown>[], petaMentah: FormDataE
             ? `Impor JKS dibatalkan, tidak ada yang ditulis: ${galat.length} baris bermasalah — ${contoh}${galat.length > 5 ? `; dan ${galat.length - 5} baris lain` : ""}. Perbaiki peta atau berkasnya lalu ulangi.`
             : "Berkas tidak berisi baris JKS." }, { status: 400 });
     }
-    const { ditolak, gantiBatal, ...hasil } = await upsertJksRows(baris, { ganti: true });
+    const principal = [...new Set(baris.map((b) => b.principle))];
+    // JKS, titik toko, dan catatan audit berhasil bersama atau batal bersama.
+    const { ditolak, gantiBatal, koordinatBaru, ...hasil } = await db.transaction(async (tx) => {
+        const h = await upsertJksRows(baris, { ganti: true }, tx);
+        if (h.gantiBatal) return { ...h, koordinatBaru: 0 };
+        const koordinatBaru = await isiKoordinatLapangan(koordinat, user.id, tx);
+        await writeKontrolAudit("jks", principal.join(","), "impor_webll", user.id, user.name ?? null,
+            { principal, baris: baris.length, dinonaktifkan: h.dinonaktifkan, koordinatBaru, peta }, tx);
+        return { ...h, koordinatBaru };
+    });
     if (gantiBatal) {
         return NextResponse.json({ kode: "GANTI_DIBATALKAN", ditolak: ditolak.map((d) => ({ baris: d.indeks + 2, kode: d.custCode, pesan: `Hari "${d.hari}" tidak dikenal.` })),
             error: "Impor JKS dibatalkan, tidak ada yang ditulis." }, { status: 400 });
     }
-    const koordinatBaru = await isiKoordinatLapangan(koordinat, user.id);
-    const principal = [...new Set(baris.map((b) => b.principle))];
-    await writeKontrolAudit("jks", principal.join(","), "impor_webll", user.id, user.name ?? null,
-        { principal, baris: baris.length, dinonaktifkan: hasil.dinonaktifkan, koordinatBaru, peta });
     return NextResponse.json({ success: true, format: "webll", ...hasil, ditolak: [], koordinatBaru });
 }

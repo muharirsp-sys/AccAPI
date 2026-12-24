@@ -377,7 +377,7 @@ export async function tulisFk(url: string, opsi: { method?: "POST" | "PUT"; body
         throw new TulisTidakPasti(PESAN_TIDAK_PASTI);
     }
     if (res.status >= 502 || data === null) throw new TulisTidakPasti(PESAN_TIDAK_PASTI);
-    // `status` ikut dibawa: 4xx = tidak ada yang ditulis; 500 bisa berarti sebagian sudah ditulis (mis. impor JKS per baris).
+    // `status` ikut dibawa: 4xx = tidak ada yang ditulis; 500 bisa berarti sebagian sudah ditulis (mis. unggah koordinat).
     if (!res.ok) throw Object.assign(new Error(`${opsi.gagal}${pesanServer(res, data)}`), { status: res.status });
     return data;
 }

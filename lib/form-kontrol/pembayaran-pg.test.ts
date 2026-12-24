@@ -136,3 +136,11 @@ test("P0.4 4A giro ditolak bukan uang diterima: nota terbuka lagi sebelum dan se
     await tandai("700123", "batal");
     assert.deepEqual(await menunggu(5_000_000), [[9701, 5_000_000]]);
 });
+
+test("Form Tagihan: uang yang menunggu posting gagal dibaca = galat, bukan tampil seolah belum ada uang diterima", { skip: pgSkip }, async (t) => {
+    const { db } = await import("../db.ts");
+    const [f] = (await pool.query("SELECT tanggal::text FROM form_tagihan f JOIN form_tagihan_nota n ON n.form_id = f.id LIMIT 1")).rows;
+    assert.ok(f, "ada form dari uji sebelumnya");
+    t.mock.method(db, "execute", async () => { throw new Error("basis data sibuk"); });
+    await assert.rejects(nota.muatFormTagihan(f.tanggal), /sibuk/);
+});
