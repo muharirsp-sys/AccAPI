@@ -234,6 +234,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
             return;
         }
         if (res.tidakPasti) { setKunciPada(cart.data); muatCart(); }
+        else if (res.data?.kode === "REKAMAN_BERUBAH") muatCart(); // rekaman berubah selama Accurate dicek: tampilkan nilai terbaru, isian tetap
         throw new Error(res.error);
     }
 

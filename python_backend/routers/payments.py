@@ -96,6 +96,20 @@ from shared import (
 router = APIRouter()
 
 
+def _kunci_unik(db: Dict[str, Any], record_ids: Any) -> List[str]:
+    """Kunci ledger dari daftar rekaman, tanpa kembar (rekaman yang dipilih dua kali dulu dihitung dua kali), urutan tetap."""
+    return list(dict.fromkeys(resolve_payment_record_key(db, s(x)) for x in record_ids or []))
+
+
+# Isi rekaman yang masuk ke surat, berkas invoice, dan nilai bayar pengajuan.
+_ISI_PENGAJUAN = ("principle", "invoice_no", "nomor_dokumen", "no_lpb")
+
+
+def _isi_pengajuan(rec: Dict[str, Any]) -> Tuple[Any, ...]:
+    return (parse_number_id(rec.get("nilai_invoice", rec.get("nilai_principle", 0))), normalize_pengajuan_type(rec.get("tipe_pengajuan", "LPB")),
+            *(s(rec.get(k, "")) for k in _ISI_PENGAJUAN))
+
+
 def _already_submitted(rec: Dict[str, Any]) -> bool:
     """Record sudah punya pengajuan aktif (bukan 'Ajukan Ulang') — satu aturan untuk create & submit."""
     return bool(s(rec.get("submission_id", ""))) and s(rec.get("status_pembayaran", "")).lower() != "ajukan ulang"
@@ -1064,8 +1078,7 @@ async def payments_cart_create(request: Request):
     async with _PAYMENTS_DB_LOCK:
       db = await asyncio.to_thread(load_payments_db)
       selected = []
-      for row_id in record_ids:
-          key = resolve_payment_record_key(db, s(row_id))
+      for key in _kunci_unik(db, record_ids):
           rec = db.get("lpb", {}).get(key)
           if rec:
               selected.append({**rec, "record_id": key})
@@ -1190,8 +1203,7 @@ def payments_cart_data(request: Request):
     gap_by_group: Dict[str, float] = {}
     # Rekaman per kelompok (urutan draf): keranjang mengisi No. VA per invoice untuk jenis VA.
     rekaman_by_group: Dict[str, List[Dict[str, Any]]] = {}
-    for row_id in draft.get("record_ids", draft.get("lpb", [])) or []:
-        key = resolve_payment_record_key(db, s(row_id))
+    for key in _kunci_unik(db, draft.get("record_ids", draft.get("lpb", []))):
         rec = db.get("lpb", {}).get(key) or {}
         if not rec:
             continue
@@ -1206,7 +1218,9 @@ def payments_cart_data(request: Request):
         })
     items = []
     for it in draft.get("items", []):
-        total = float(it.get("total", 0) or 0.0)
+        # Nilai rekaman SEKARANG, sama dengan hitungan Ajukan; angka saat draf dibuat hanya cadangan bila rekamannya sudah tidak ada.
+        rekaman = rekaman_by_group.get(s(it.get("group_key", "")), [])
+        total = sum(x["nilai_invoice"] for x in rekaman) if rekaman else float(it.get("total", 0) or 0.0)
         potongan = parse_number_id(it.get("potongan", 0))
         if potongan < 0:
             potongan = 0.0
@@ -1231,7 +1245,7 @@ def payments_cart_data(request: Request):
             "jenis_pembayaran": it.get("jenis_pembayaran", ""),
             "keterangan": it.get("keterangan", ""),
             "gap_nilai": gap_by_group.get(s(it.get("group_key", "")), 0.0),
-            "rekaman": rekaman_by_group.get(s(it.get("group_key", "")), []),
+            "rekaman": rekaman,
         })
     method = s(draft.get("method", ""))
     method_label = "Bank Panin" if method == "BANK_PANIN" else ("Non Panin" if method == "NON_PANIN" else "")
@@ -1333,9 +1347,7 @@ async def payments_cart_submit(request: Request):
             return JSONResponse(status_code=400, content={"ok": False, "error": f"Tanggal bayar {pd.Timestamp(target_payment_date).strftime('%d/%m/%Y')} lebih dari 60 hari dari hari ini; periksa bulan dan tahunnya. Nomor SPPD belum terpakai."})
 
         selected = []
-        selected_ids = draft.get("record_ids", draft.get("lpb", []))
-        for row_id in selected_ids:
-            key = resolve_payment_record_key(db, s(row_id))
+        for key in _kunci_unik(db, draft.get("record_ids", draft.get("lpb", []))):
             rec = db.get("lpb", {}).get(key)
             if rec:
                 selected.append({**rec, "record_id": key})
@@ -1468,6 +1480,12 @@ async def payments_cart_submit(request: Request):
         taken = [k for k in (s(r.get("record_id", "")) for r in selected) if _already_submitted(db.get("lpb", {}).get(k, {}))]
         if taken:
             return JSONResponse(status_code=409, content={"ok": False, "error": f"Sudah diajukan lewat pengajuan lain: {', '.join(taken)}. Buat draft baru."})
+        # Nilai bayar, berkas invoice, dan surat di atas dihitung dari `selected` (dibaca sebelum Accurate dicek, di luar kunci).
+        berubah = [s(r.get("no_lpb", "")) or s(r.get("invoice_no", "")) or s(r.get("record_id", "")) for r in selected
+                   if _isi_pengajuan(r) != _isi_pengajuan(db.get("lpb", {}).get(s(r.get("record_id", "")), {}))]
+        if berubah:
+            return JSONResponse(status_code=409, content={"ok": False, "kode": "REKAMAN_BERUBAH", "error": (
+                f"Data {', '.join(berubah[:10])} berubah saat pengajuan diproses. Belum ada yang diajukan. Periksa nilai terbaru di keranjang, lalu ajukan lagi.")})
         # BL-49 (S6-0e): rekaman bisa terposting/ditransfer sejak draf dibuat — cek di lock yang sama dengan tulis.
         locked = [payment_lock_entry(k, db["lpb"][k], why) for k in (s(r.get("record_id", "")) for r in selected)
                   if k in db.get("lpb", {}) and (why := payment_lock_reason(db["lpb"][k]))]
@@ -1558,137 +1576,6 @@ async def payments_submit(request: Request):
     if not user_has_permission(user, "payments", "submit"):  # S7-1c: lama ∧ baru (PK-2)
         return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission payments.submit"})
     return JSONResponse(status_code=400, content={"ok": False, "error": "Gunakan keranjang dulu sebelum diajukan ke finance."})
-    csrf_token = request.headers.get("X-CSRF-Token", "")
-    if not validate_csrf_request(request, csrf_token):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
-    try:
-        payload = await request.json()
-    except Exception:
-        payload = {}
-    method = s(payload.get("method", ""))
-    no_lpbs = payload.get("no_lpbs", [])
-    if method not in ["NON_PANIN", "BANK_PANIN"]:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Metode pembayaran tidak valid."})
-    if method == "BANK_PANIN" and not user_has_permission(user, "sppd", "generate"):  # S7-1c: SPPD dirender = payments.edit ∧ sppd.generate
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission sppd.generate"})
-    if not isinstance(no_lpbs, list) or not no_lpbs:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "LPB belum dipilih."})
-
-    # ponytail: to_thread menambah titik await, jadi read-modify-write ini
-    # WAJIB dikunci — pola sama dengan route mutation lain di file ini.
-    await _PAYMENTS_DB_LOCK.acquire()
-    try:
-        db = await asyncio.to_thread(load_payments_db)
-        selected = []
-        for no in no_lpbs:
-            key = normalize_lpb_no(s(no))
-            rec = db.get("lpb", {}).get(key)
-            if rec:
-                selected.append(rec)
-        if not selected:
-            return JSONResponse(status_code=400, content={"ok": False, "error": "Data LPB tidak ditemukan."})
-
-        for rec in selected:
-            tgl_invoice = s(rec.get("tgl_invoice", "")) or s(rec.get("tgl_inv", ""))
-            jt_invoice = s(rec.get("jt_invoice", "")) or s(rec.get("tgl_jtempo_pcp", ""))
-            invoice_no = s(rec.get("invoice_no", ""))
-            nilai_invoice = parse_number_id(rec.get("nilai_invoice", rec.get("nilai_principle", 0)))
-            if not tgl_invoice or not jt_invoice:
-                return JSONResponse(status_code=400, content={"ok": False, "error": f"Lengkapi tanggal invoice & jatuh tempo invoice untuk LPB {rec.get('no_lpb','')}"})
-            if not invoice_no:
-                return JSONResponse(status_code=400, content={"ok": False, "error": f"Nomor Invoice kosong untuk LPB {rec.get('no_lpb','')}"})
-            if float(nilai_invoice or 0) <= 0:
-                return JSONResponse(status_code=400, content={"ok": False, "error": f"Nilai Invoice kosong untuk LPB {rec.get('no_lpb','')}"})
-
-        submission_id = str(uuid.uuid4())[:8]
-        # Tanggal terbit SPPD (nomor + dokumen) = WITA (D-05/C10); jejak waktu ledger tetap jam server seperti sebelumnya.
-        submit_dt = wita_now()
-        now = pd.Timestamp.now().strftime("%Y-%m-%d %H:%M:%S")
-        groups: Dict[str, List[Dict[str, Any]]] = {}
-        for rec in selected:
-            key = s(rec.get("principle", ""))
-            groups.setdefault(key, []).append(rec)
-
-        files = []
-        for principle, recs in groups.items():
-            inv_list = [s(r.get("invoice_no", "")) for r in recs if s(r.get("invoice_no", ""))]
-            total = sum(parse_number_id(r.get("nilai_invoice", r.get("nilai_principle", 0))) for r in recs)
-            rows = [{
-                "No": 1,
-                "Principle": principle,
-                "Nilai Invoice (Total)": total,
-                "No. Invoice": ", ".join(inv_list),
-                "Potongan": 0.0,
-                "Nilai Pembayaran": total,
-                "Jenis Pembayaran": "NON PANIN" if method == "NON_PANIN" else "BANK PANIN",
-                "Keterangan": "",
-            }]
-            fname = f"invoice_{submission_id}_{slugify(principle)}.xlsx"
-            out_path = os.path.join(PAYMENTS_FILES_DIR, fname)
-            await asyncio.to_thread(write_invoice_excel, rows, out_path)
-            files.append({"label": f"Invoice {principle}", "url": f"/payments/files/{fname}"})
-
-        sppd_file = None
-        sppd_no = None
-        if method == "BANK_PANIN":
-            bank_map, norm_keys = load_bank_map_with_normalized_keys()
-            transfer_items = []
-            total_all = 0.0
-            for principle, recs in groups.items():
-                info, match_status = find_best_match(principle, bank_map, norm_keys)
-                if not info or match_status == "ambiguous":
-                    return JSONResponse(status_code=400, content={"ok": False, "error": f"Data rekening untuk principle '{principle}' tidak ditemukan. Status: {match_status}"})
-                amount = sum(parse_number_id(r.get("nilai_invoice", r.get("nilai_principle", 0))) for r in recs)
-                total_all += amount
-                transfer_items.append(
-                    {
-                        "principle": info["principle"],
-                        "bank": info["bank"],
-                        "rekening": info["rekening"],
-                        "penerima": info["penerima"],
-                        "amount": amount,
-                    }
-                )
-            _, sppd_no, sppd_settings = next_sppd_number(db, submit_dt)
-            sppd_name = f"sppd_{submission_id}.docx"
-            sppd_path = os.path.join(PAYMENTS_FILES_DIR, sppd_name)
-            render_sppd_docx(SPPD_TEMPLATE_PATH, sppd_path, submit_dt, sppd_no, transfer_items, sppd_settings)
-            files.append({"label": "SPPD Bank Panin", "url": f"/payments/files/{sppd_name}"})
-            sppd_file = sppd_name
-
-        for rec in selected:
-            key = normalize_lpb_no(rec.get("no_lpb", ""))
-            if key in db.get("lpb", {}):
-                db["lpb"][key]["payment_method"] = "Bank Panin" if method == "BANK_PANIN" else "Non Panin"
-                db["lpb"][key]["status_pembayaran"] = "Belum Transfer"
-                db["lpb"][key]["submitted_at"] = now
-                db["lpb"][key]["submitted_by"] = user
-                db["lpb"][key]["submission_id"] = submission_id
-                db["lpb"][key]["potongan"] = 0.0
-                db["lpb"][key]["nilai_pembayaran"] = parse_number_id(db["lpb"][key].get("nilai_invoice", db["lpb"][key].get("nilai_principle", 0)))
-                if sppd_no:
-                    db["lpb"][key]["sppd_no"] = sppd_no
-
-        db["submissions"][submission_id] = {
-            "id": submission_id,
-            "created_at": now,
-            "created_by": user,
-            "method": method,
-            "lpb": [normalize_lpb_no(r.get("no_lpb", "")) for r in selected],
-            "files": files,
-            "sppd_file": sppd_file,
-            "sppd_no": sppd_no,
-        }
-        await asyncio.to_thread(save_payments_db, db)
-    finally:
-        _PAYMENTS_DB_LOCK.release()
-    append_audit_log(
-        user,
-        "payments_submit",
-        "submission",
-        {"submission_id": submission_id, "method": method, "count": len(selected)},
-    )
-    return JSONResponse({"ok": True, "submission_id": submission_id, "files": files})
 
 @router.get("/payments/files/{file_name}")
 def payments_files(request: Request, file_name: str):
