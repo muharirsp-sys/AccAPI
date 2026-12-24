@@ -36,7 +36,7 @@ type Buka = { jenis: "bucket" | "program"; nilai: string } | null;
 
 const BOM = String.fromCharCode(0xFEFF);
 const CRLF = String.fromCharCode(13, 10);
-const BUCKET_LABEL = { principal: BEBAN.principal.label, distributor: BEBAN.distributor.label, sellin: BEBAN.sellin.label, unowned: "Tak bertuan" } as const;
+const BUCKET_LABEL = { principal: BEBAN.principal.label, distributor: BEBAN.distributor.label, sellin: BEBAN.sellin.label, unowned: "Belum dikenali" } as const;
 
 export default function RekapPromo() {
     const [awal] = useState(() => bulanWita()); // bulan berjalan WITA, bukan jam perangkat
@@ -107,7 +107,7 @@ export default function RekapPromo() {
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><span aria-current="page">Rekap Promo</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><span aria-current="page">Rekap Promo</span></li></ol></nav>
                 <h1>Rekap Promo {tgl(from)} – {tgl(to)}</h1>
                 <p>Diskon yang benar-benar keluar di faktur Accurate, dipilah menurut siapa yang menanggung. Aturannya diubah di Aturan Promo.</p>
             </header>
@@ -126,7 +126,7 @@ export default function RekapPromo() {
 
             {data.status === "memuat" && !r ? (
                 <>
-                    <MessageStrip tone="info" title="Memindai faktur periode ini…">Rekap sebulan bisa puluhan detik.</MessageStrip>
+                    <MessageStrip tone="info" title="Membaca faktur periode ini…">Rekap sebulan bisa puluhan detik.</MessageStrip>
                     <div className="fi-kcards">{[0, 1, 2, 3].map((i) => <div key={i} className="fi-kc"><Skeleton rows={2} label="Menghitung rekap" /></div>)}</div>
                 </>
             ) : data.status === "galat" && !r ? (
@@ -136,7 +136,7 @@ export default function RekapPromo() {
                     {data.status === "galat" && <MessageStrip tone="neg" title="Gagal menghitung ulang.">{pesanGalat("Rekap promo gagal dimuat.", data.error)} Angka di bawah hasil sebelumnya. <Button variant="tertiary" onClick={muat}>Coba lagi</Button></MessageStrip>}
                     {data.status === "memuat" && <MessageStrip tone="info" title="Menghitung ulang rekap…" />}
                     {r.invoices === 0 ? (
-                        <div className="fi-panel"><EmptyState title="Belum ada faktur berincian pada periode ini" message={data.data.invoicesInRange ? `${data.data.invoicesInRange} faktur ada di periode ini, tetapi belum satu pun membawa rincian baris (hanya faktur yang dikirim lewat sinkronisasi yang membawanya).` : "Ubah periode atau principal."} /></div>
+                        <div className="fi-panel"><EmptyState title="Belum ada faktur dengan rincian barang pada periode ini" message={data.data.invoicesInRange ? `${data.data.invoicesInRange} faktur ada di periode ini, tetapi rincian barangnya belum masuk. Rincian masuk saat sinkronisasi.` : "Ubah periode atau principal."} /></div>
                     ) : (
                         <>
                             <div className="fi-kcards" aria-busy={data.status === "memuat" || undefined}>
@@ -144,7 +144,7 @@ export default function RekapPromo() {
                                 <button type="button" className="fi-kc" data-tone="pos" aria-pressed={buka?.nilai === "principal"} onClick={() => setBuka(buka?.nilai === "principal" ? null : { jenis: "bucket", nilai: "principal" })}><span>{BEBAN.principal.label}</span><b className="fi-tnum">{rupiah(r.principal)}</b><small>cocok aturan principal, bisa ditagihkan · lihat rincian</small></button>
                                 <button type="button" className="fi-kc" aria-pressed={buka?.nilai === "distributor"} onClick={() => setBuka(buka?.nilai === "distributor" ? null : { jenis: "bucket", nilai: "distributor" })}><span>{BEBAN.distributor.label}</span><b className="fi-tnum">{rupiah(r.distributor)}</b><small>cocok aturan distributor, biaya sendiri · lihat rincian</small></button>
                                 {(r.sellin ?? 0) > 0 && <button type="button" className="fi-kc" aria-pressed={buka?.nilai === "sellin"} onClick={() => setBuka(buka?.nilai === "sellin" ? null : { jenis: "bucket", nilai: "sellin" })}><span>{BEBAN.sellin.label}</span><b className="fi-tnum">{rupiah(r.sellin ?? 0)}</b><small>{BEBAN.sellin.hint} · lihat rincian</small></button>}
-                                <Link href={`/normalisasi-diskon${normQuery}`} className="fi-kc" data-tone={r.unowned ? "neg" : "pos"}><span>Tak bertuan</span><b className="fi-tnum">{rupiah(r.unowned)}</b><small>{r.unowned ? "tidak sesuai promo yang berlaku · golongkan di Normalisasi Diskon" : "semua potongan punya aturan"}</small></Link>
+                                <Link href={`/normalisasi-diskon${normQuery}`} className="fi-kc" data-tone={r.unowned ? "neg" : "pos"}><span>Belum dikenali</span><b className="fi-tnum">{rupiah(r.unowned)}</b><small>{r.unowned ? "tidak sesuai promo yang berlaku · golongkan di Normalisasi Diskon" : "semua potongan punya aturan"}</small></Link>
                             </div>
                             {r.kuotaGalat && <MessageStrip tone="warn" title="Kuota beli belum dicek.">{r.kuotaGalat}</MessageStrip>}
                             {r.kuotaCatatan && <MessageStrip tone="info" title="Kuota beli dicek sebagian.">{r.kuotaCatatan}</MessageStrip>}
@@ -155,7 +155,7 @@ export default function RekapPromo() {
                                     <Button variant="tertiary" onClick={() => setBuka({ jenis: "bucket", nilai: "unowned" })}>Lihat rincian</Button>{" "}
                                     <Link className="fi-btn fi-btn--tertiary" href={`/normalisasi-diskon${normQuery}`}>Golongkan<ArrowRight className="fi-icon" aria-hidden /></Link>
                                 </MessageStrip>}
-                            {data.data.invoicesWithoutDetail > 0 && <MessageStrip tone="warn" title={`${data.data.invoicesWithoutDetail} dari ${data.data.invoicesInRange} faktur belum punya rincian baris.`}>Hanya faktur yang dikirim lewat sinkronisasi yang membawa rincian baris. Angka di atas belum memuat faktur itu.</MessageStrip>}
+                            {data.data.invoicesWithoutDetail > 0 && <MessageStrip tone="warn" title={`${data.data.invoicesWithoutDetail} dari ${data.data.invoicesInRange} faktur belum punya rincian barang.`}>Rincian masuk saat sinkronisasi. Angka di atas belum memuat faktur itu.</MessageStrip>}
 
                             {buka && (
                                 <Section id="rincian" title={judulRincian} subtitle={`${rincian.length} baris · ${rupiah(totalRincian)}`}
@@ -169,7 +169,7 @@ export default function RekapPromo() {
 
                             <Section title={`Per program (${data.data.rules} aturan terbit)`}>
                                 <ResponsiveTable<Program> title="Per program" columns={kolomProgram} rows={r.programs} rowKey={(p) => p.key}
-                                    empty={{ title: "Belum ada potongan yang cocok dengan aturan terbit", message: data.data.principal ? undefined : "Coba saring per principal. Aturan hanya termuat untuk sebagian principal." }}
+                                    empty={{ title: "Belum ada potongan yang cocok dengan aturan terbit", message: data.data.principal ? undefined : "Coba pilih satu principal. Aturan baru ada untuk sebagian principal." }}
                                     mobileItem={(p) => <ListItem doc={p.suratProgram} amount={rupiah(p.amount)} title={p.promoGroup} meta={`${p.invoices} faktur · ${p.lines} baris`} onClick={() => setBuka({ jenis: "program", nilai: p.key })} />} />
                             </Section>
 
