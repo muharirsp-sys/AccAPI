@@ -23,6 +23,7 @@ from shared import (
     Request,
     Tuple,
     UploadFile,
+    _BANDED,
     _CORRECTION_IGNORE_KEYS,
     _apply_native_kelompok,
     _ensure_dir,
@@ -39,6 +40,8 @@ from shared import (
     finalize_xlsx,
     get_current_user,
     golden_check_and_freeze,
+    gramasi_cocok,
+    gramasi_di,
     is_admin_user,
     json,
     load_stable_corrections,
@@ -48,6 +51,7 @@ from shared import (
     parse_cache_key,
     parse_cache_put,
     parse_number_id,
+    pecah_gabungan,
     re,
     read_upload_file_limited,
     regroup_rows_by_tier,
@@ -378,9 +382,14 @@ def summary_manual_master_options(request: Request, token: str, group: str):
         if not owned(MANUAL_MASTER_CACHE.get(token), user):
             return {"ok": False, "error": "Token master tidak ditemukan / expired"}
 
+        from shared import kemasan_of
         cache = MANUAL_MASTER_CACHE[token]
-        vlist = cache["variant_map"].get(group, [])
-        glist = cache["gramasi_map"].get(group, [])
+        rapat = lambda x: " ".join(str(x or "").split()).upper()
+        # Baris bisa memuat beberapa kelompok sekaligus ("A & B"): pilihannya digabung.
+        kel = {rapat(k): k for k in [*cache["variant_map"], *cache["gramasi_map"]]}
+        bagian = pecah_gabungan(group, kel) or []
+        vlist = list(dict.fromkeys(v for b in bagian for v in cache["variant_map"].get(kel[b], [])))
+        glist = list(dict.fromkeys(g for b in bagian for g in cache["gramasi_map"].get(kel[b], [])))
 
         variants = [{"value": "ALL VARIANT", "text": "ALL VARIANT", "disabled": False}] +                    [{"value": v, "text": v, "disabled": False} for v in vlist]
         gramasies = [{"value": "ALL GRAMASI", "text": "ALL GRAMASI", "disabled": False}] +                     [{"value": g, "text": g, "disabled": False} for g in glist]
@@ -389,9 +398,8 @@ def summary_manual_master_options(request: Request, token: str, group: str):
         # kolomnya di master, tetapi ia SATU-SATUNYA pembeda dua SKU yang kelompok, varian,
         # dan gramasinya sama persis — dan surat menyebutnya ("ELLIPS HAIR VITAMIN JAR").
         # Hanya kemasan yang benar-benar ada di kelompok ini yang ditawarkan.
-        from shared import kemasan_of, norm
         ada = sorted({kemasan_of(it.get("nama_barang")) for it in (cache.get("items") or [])
-                      if norm(it.get("kelompok")) == norm(group)} - {""})
+                      if rapat(it.get("kelompok")) in bagian} - {""})
         kemasans = [{"value": "ALL KEMASAN", "text": "ALL KEMASAN", "disabled": False}] + \
                    [{"value": k, "text": k, "disabled": False} for k in ada]
 
@@ -452,16 +460,17 @@ def label_rupiah(row, angka):
     "/PCS", sedangkan mesin memotong SEKALI: Fonterra F149SP "Beli 6 renceng diskon Rp 3.000"
     tercetak "3.000/PCS" padahal faktur mendapat Rp 3.000 sekali. Lembar yang diteken dan
     aturan yang terbit harus menyatakan hal yang sama -- jadi label membaca penanda yang sama
-    (`per_unit`, "kelipatan") yang dibaca mesin.
+    (`satuan_potongan`, "kelipatan") yang dibaca mesin.
     """
-    from summary_rules import per_unit, threshold_of
+    from summary_rules import satuan_potongan, threshold_of
     ketentuan = str(row.get("ketentuan", "") or "")
     jenis, minimum, satuan = threshold_of(ketentuan)
     if jenis == "value":
         return f"{angka}/NOTA"
     satuan = satuan or "PCS"
-    if per_unit(row, satuan):
-        return f"{angka}/{satuan}"
+    per = satuan_potongan(row, satuan)
+    if per:
+        return f"{angka}/{per}"
     if "kelipatan" in ketentuan.lower():
         return f"{angka}/{satuan}" if minimum in ("", "1") else f"{angka}/{minimum} {satuan}"
     return f"{angka}/NOTA"
@@ -923,8 +932,8 @@ def summary_manual_generate(request: Request, token: str = Form(...), rows_json:
                 if not g_all and glist:
                     _kept = []
                     for it in matched_items:
-                        it_gram = norm(it.get("gramasi"))
-                        if any(it_gram and (norm(g) == it_gram or it_gram in norm(g) or norm(g) in it_gram) for g in glist):
+                        it_gram = it.get("gramasi")
+                        if any(gramasi_di(it_gram, g) or gramasi_di(g, it_gram) for g in glist):
                             _kept.append(it)
                         else:
                             flagged_mismatches.append({
@@ -949,7 +958,8 @@ def summary_manual_generate(request: Request, token: str = Form(...), rows_json:
                 # Kelompok yang tidak ada di master diperlakukan sama. "Tidak tahu" bukan
                 # "semuanya" — baris begitu memang harus ditandai untuk ditinjau orang, dan
                 # itulah yang terjadi sekarang.
-                pool = [it for it in items if norm(it.get("kelompok")) == norm(fb_kelompok)] if fb_kelompok else []
+                pool = [it for it in items if norm(it.get("kelompok")) == norm(fb_kelompok)
+                        and not _BANDED.search(norm(it.get("nama_barang")))] if fb_kelompok else []
                 for it in pool:
                     it_variant = norm(it.get("variant")); it_nama = norm(it.get("nama_barang"))
                     variant_match = v_all
@@ -960,13 +970,12 @@ def summary_manual_generate(request: Request, token: str = Form(...), rows_json:
                             if v == it_nama or v == it_variant or (len(v) > 5 and v in it_nama):
                                 variant_match = True; break
                     if not variant_match: continue
-                    it_gramasi = norm(it.get("gramasi"))
                     gramasi_match = g_all
                     if not gramasi_match:
                         for g in [norm(x) for x in glist]:
                             if "- gramasi -" in g.lower() or "all gramasi" in g.lower() or "bisa meleset" in g.lower():
                                 gramasi_match = True; break
-                            if g == it_gramasi or (len(g) > 2 and g in it_nama):
+                            if gramasi_cocok(g, it):
                                 gramasi_match = True; break
                     if not gramasi_match: continue
                     matched_items.append(it)
@@ -1567,7 +1576,13 @@ async def summary_manual_parse_pdf_ai(request: Request, token: str = Form(...), 
                     baris_gen["_gen_key"] = jalur_det
             result["rows"] = _apply_native_kelompok(result["rows"], (master or {}).get("items") or [])
         else:
-            result["rows"] = rapikan_baris(result["rows"], (master or {}).get("items") or [], principle_name)
+            catatan = []
+            result["rows"] = rapikan_baris(result["rows"], (master or {}).get("items") or [], principle_name, catatan)
+            result["warnings"] = [*(result.get("warnings") or []), *catatan]
+        # Baris diberi id di sini supaya simpan PERTAMA pun bisa membandingkan pilihan baris dengan
+        # hasil baca surat (`summary_library.lepas_kode_lama`).
+        for baris_baru in result["rows"]:
+            baris_baru["id"] = baris_baru.get("id") or str(uuid.uuid4())
 
         # SATU SUMMARY YANG MENUMPUK, per principal + per bulan (keputusan pengguna 2026-09-16).
         #
@@ -1602,8 +1617,9 @@ async def summary_manual_parse_pdf_ai(request: Request, token: str = Form(...), 
         return {"ok": True, "rows": result["rows"], "draft": draft}
     except ValueError as error:
         return JSONResponse(status_code=422, content={"ok": False, "error": str(error)})
-    except Exception:
-        return JSONResponse(status_code=500, content={"ok": False, "error": "Pemrosesan Summary gagal. Draft parsial tidak diterbitkan."})
+    except Exception as e:
+        append_error_log("summary_manual_parse_pdf_ai", e, {"user": user, "principle": principle_name})
+        return JSONResponse(status_code=500, content={"ok": False, "error": "Surat gagal dibaca. Draf tidak berubah; coba lagi atau ketik barisnya manual."})
 
 @router.post("/summary/manual/report_correction")
 async def summary_manual_report_correction(request: Request):

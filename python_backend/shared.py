@@ -4460,6 +4460,37 @@ def kemasan_of(nama_barang):
 _BANDED = re.compile(r"\b(BND|BDD)\b")
 
 
+def gramasi_di(gramasi, teks):
+    """`gramasi` disebut di `teks` sebagai angka UTUH: "50ML" ada di "... 50MLX36", tidak di "150ML" atau "2.50ML"."""
+    g = " ".join(str(gramasi or "").split()).upper()
+    if not g:
+        return False
+    kiri = r"(?<!\d)(?<!\d[.,])" if g[0].isdigit() else ""
+    kanan = r"(?!\d)" if g[-1].isdigit() else ""
+    return re.search(kiri + re.escape(g) + kanan, " ".join(str(teks or "").split()).upper()) is not None
+
+
+def gramasi_cocok(gramasi, item):
+    """Gramasi baris Summary cocok dengan barang master: persis kolomnya, atau disebut utuh di namanya."""
+    g = " ".join(str(gramasi or "").split()).upper()
+    return g == " ".join(str(item.get("gramasi") or "").split()).upper() or (len(g) > 2 and gramasi_di(g, item.get("nama_barang")))
+
+
+def pecah_gabungan(teks, dikenal):
+    """Pilihan layar yang digabung " & " -> nama-nama yang ada di `dikenal`; None bila satu saja asing.
+
+    Nama yang memang memuat "&" ("SMOOTH & SHINY") tetap utuh karena yang terpanjang dicoba dulu.
+    """
+    kata, hasil = " ".join(str(teks or "").split()).upper().split(" & "), []
+    while kata:
+        n = next((n for n in range(len(kata), 0, -1) if " & ".join(kata[:n]) in dikenal), 0)
+        if not n:
+            return None
+        hasil.append(" & ".join(kata[:n]))
+        kata = kata[n:]
+    return hasil
+
+
 def _apply_native_kelompok(rows_to_check, master_items):
     # ROUTER MATCHER DETERMINISTIK.
     #
@@ -4691,7 +4722,9 @@ def _apply_native_kelompok(rows_to_check, master_items):
             # Kelompok kosong justru keadaan NORMAL tiap baris sesudah ekstraksi (lihat
             # `baca_surat_rapi`), jadi gagal-terbuka di sini berarti setiap surat berpeluang
             # menerbitkan promo untuk seluruh katalog principal.
-            pool = [it for it in master_items if norm(it.get("kelompok")) == norm(kelompok)] if kelompok else []
+            # Beberapa kelompok yang dipilih di layar digabung " & "; tiap bagian wajib nama master.
+            _kel_dicari = pecah_gabungan(kelompok, {norm(it.get("kelompok")) for it in master_items} - {""}) or []
+            pool = [it for it in master_items if norm(it.get("kelompok")) in _kel_dicari]
 
             # Varian yang PERSIS ada di master kelompok ini (dipilih dari dropdown, dipisah koma)
             # dicocokkan persis, utuh — "SMOOTH & SHINY" tidak dipecah di "&". Hanya teks yang
@@ -4700,8 +4733,9 @@ def _apply_native_kelompok(rows_to_check, master_items):
             _pool_variants = {norm(it.get("variant")) for it in pool if norm(it.get("variant"))}
             _exact_v, _loose_v = set(), []
             for _part in str(r.get("variant", "")).split(","):
-                if norm(_part) in _pool_variants:
-                    _exact_v.add(norm(_part))
+                _utuh = pecah_gabungan(_part, _pool_variants)
+                if _utuh:
+                    _exact_v.update(_utuh)
                 else:
                     _loose_v += [norm(x) for x in _part.split("&") if x.strip()]
 
@@ -4736,7 +4770,6 @@ def _apply_native_kelompok(rows_to_check, master_items):
                             
                 if not variant_match: continue
                     
-                it_gramasi = norm(it.get("gramasi"))
                 gramasi_match = False
                 if g_all:
                     gramasi_match = True
@@ -4744,7 +4777,7 @@ def _apply_native_kelompok(rows_to_check, master_items):
                     for g in [norm(x) for x in glist]:
                         if "- gramasi -" in g.lower() or "all gramasi" in g.lower() or "bisa meleset" in g.lower():
                             gramasi_match = True; break
-                        if g == it_gramasi or (len(g) > 2 and g in it_nama):
+                        if gramasi_cocok(g, it):
                             gramasi_match = True; break
                             
                 if not gramasi_match: continue
@@ -4762,7 +4795,7 @@ def _apply_native_kelompok(rows_to_check, master_items):
                 # surat: "Untuk Klaim tidak berlaku Produk Banded". Master menaruh item banded
                 # di kelompok+gramasi+variant yg SAMA dgn non-banded (mis. Marie Jose ...011),
                 # jadi tanpa filter ini ekspansi All Variant akan keliru menambah SKU banded.
-                if "BND" in it_nama.split(): continue
+                if _BANDED.search(it_nama): continue
 
                 matched_items.append(it)
                     

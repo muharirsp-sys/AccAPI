@@ -154,7 +154,7 @@ def append_rows(draft_id, user, rows, master=None, warnings=None):
     # penjaga ini tidak menunggu sebab itu ketemu, dan tetap benar setelah ia ketemu.
     #
     # Jati diri satu baris program: surat + ketentuan + benefit + BARANGNYA (kode dan kutipan
-    # baris surat). Bukan `id` (baris dari pembaca surat belum punya), dan bukan kelompoknya
+    # baris surat). Bukan `id` (dibuat baru tiap kali surat dibaca), dan bukan kelompoknya
     # (justru itu yang sedang dikoreksi orang).
     #
     # Barang WAJIB ikut. Sampai 24 September 2026 jati dirinya tanpa barang, dan surat DAHLIA

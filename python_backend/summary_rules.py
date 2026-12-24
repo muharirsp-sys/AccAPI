@@ -479,6 +479,14 @@ def calculate(programs, raw_lines, order_date, channel, outlet_classes=(), known
 
 
 UNITS = {"PCS", "PC", "CTN", "DUS", "BOX", "PAK", "PACK", "RTG", "KRT", "LSN", "BAL", "SET", "KG", "GR", "LTR", "ML", "BTL", "SCH", "REN"}
+# Kata satuan di surat yang padanannya pasti.
+SATUAN_SURAT = {"KARTON": "KRT", "CARTON": "KRT", "CASE": "KRT", "CS": "KRT", "LUSIN": "LSN", "BOTOL": "BTL", "SACHET": "SCH", "RENCENG": "RTG",
+                "PIECE": "PCS", "PIECES": "PCS", "BUAH": "PCS", "BIJI": "PCS"}
+# Kata yang JELAS satuan tetapi tidak punya padanan pasti: barisnya ditahan supaya orang menulis satuannya.
+# Daftar tertutup, karena kata lain sesudah angka bukan satuan ("Beli 4 Boleh Mix ...", "Beli 30 OVALE").
+SATUAN_ASING = {"DOS", "KALENG", "KLG", "BUNGKUS", "BKS", "POUCH", "PCH", "JAR", "TUBE", "BLISTER", "BLR", "STRIP", "TIN", "CAN",
+                "PAIL", "POLYBAG", "BUNDLE", "BUNDEL", "SLOP", "SAK", "KARUNG", "BAG", "ROLL", "LEMBAR", "GROSS", "KODI", "INNER",
+                "OUTER", "DISPLAY", "TRAY", "GALON", "DRUM"}
 DATE_TEXT = re.compile(r"\d{4}-\d{2}-\d{2}")
 MIX_MARKS = ("mix", "campur")
 # "MIX VARIANT" = campur varian DALAM GRAMASI YANG SAMA — keputusan pengguna 7 Okt 2026, berlaku
@@ -515,7 +523,11 @@ QUANTITY_TRIGGER = re.compile(r"(?:beli|pembelian|pengambilan|kelipatan|setiap)\
 ADA_AMBANG = re.compile(r"\bmin(?:imal|imum)?\b|lebih\s+dari|paling\s+sedikit|sedikitnya|sebanyak|di\s+atas|ke\s+atas"
                         r"|\bmulai\b|[>≥]|\brp\b\.?\s*\d", re.I)
 VALUE_TRIGGER = re.compile(r"(?:pembelian|belanja|minimal|minimum|min\.?|nilai|senilai|omz?et)\s*(?:sebesar\s*)?rp\.?\s*([\d.,]+)", re.I)
-PER_UNIT_MARKS = ("per satuan", "per unit", "per pcs", "/pcs", "per pc", "masing-masing")
+# Ambang di samping "kelipatan 5 KRT": "minimal pembelian 40 KRT", "min. 40 karton", "beli 40 KRT".
+MINIMUM_KELIPATAN = re.compile(r"(?:\bmin(?:imal|imum)?\b\.?|\bbeli\b|\bpembelian\b|\bpengambilan\b)\s*(?:pembelian|pengambilan|order|beli)?"
+                               r"\s*(\d[\d.,]*)\s*([A-Za-z]*)", re.I)
+PER_UNIT_MARKS = ("per satuan", "per unit", "masing-masing")
+PER_SATUAN = re.compile(r"(?:\bper\s+|/\s?)([a-z]+)", re.I)
 NO_MINIMUM_MARKS = ("tidak ada minimum", "tanpa minimum", "tidak ada pembatasan", "tanpa pembatasan",
                     "tidak ada minimal", "tanpa minimal", "setiap pembelian", "tiap pembelian", "semua pembelian",
                     "setiap pengambilan", "tiap pengambilan", "semua pengambilan")
@@ -530,16 +542,32 @@ def package_of(ketentuan):
     return (found.group(1), found.group(2), (found.group(3) or "").upper()) if found else None
 
 
+def satuan_surat(kata):
+    """Kata sesudah angka -> satuan. Satuan tanpa padanan pasti dikembalikan apa adanya (ditahan
+    `compile_programs`); kata yang bukan satuan sama sekali = PCS."""
+    kata = str(kata or "").upper()
+    return SATUAN_SURAT.get(kata) or (kata if kata in UNITS or kata in SATUAN_ASING else "PCS")
+
+
 def threshold_of(ketentuan):
     package = package_of(ketentuan)
     if package:
-        return "quantity", package[0], package[2] if package[2] in UNITS else "PCS"
+        return "quantity", package[0], satuan_surat(package[2])
     # Trigger berangka diperiksa lebih dulu: "Setiap pembelian 30 PCS" adalah minimum 30,
     # bukan "tanpa minimum" hanya karena kalimatnya diawali "setiap pembelian".
     quantity = QUANTITY_TRIGGER.search(ketentuan)
     if quantity:
-        unit = quantity.group(2).upper()
-        return "quantity", clean_number(quantity.group(1)), unit if unit in UNITS else "PCS"
+        if quantity.group(0).lower().startswith("kelipatan"):
+            # Yang ketemu baru langkahnya. Minimum yang tertulis di kalimat yang sama menang; yang
+            # disebut tetapi tidak terbaca membuat barisnya ditahan, bukan berlaku mulai langkahnya.
+            sisa = (ketentuan[:quantity.start()] + " " + ketentuan[quantity.end():]).lower()
+            minimum = MINIMUM_KELIPATAN.search(sisa)
+            for mark in NO_MINIMUM_MARKS:
+                sisa = sisa.replace(mark, " ")
+            if not minimum and ADA_AMBANG.search(sisa):
+                return "", "", ""
+            quantity = minimum or quantity
+        return "quantity", clean_number(quantity.group(1)), satuan_surat(quantity.group(2))
     money = VALUE_TRIGGER.search(ketentuan)
     if money:
         return "value", clean_number(money.group(1)), "PCS"
@@ -552,10 +580,22 @@ def threshold_of(ketentuan):
     return "", "", ""
 
 
-def per_unit(row, unit):
-    """Potongan per satuan hanya bila suratnya menyebut per satuan secara eksplisit."""
-    blob = " ".join(str(row.get(field, "")) for field in ("ketentuan", "benefit", "keterangan")).lower()
-    return any(mark in blob for mark in PER_UNIT_MARKS) or f"per {unit.lower()}" in blob or f"/{unit.lower()}" in blob
+def satuan_potongan(row, unit):
+    """Potongan rupiah dihitung per satuan apa? "" = sekali; selain `unit` = surat memakai satuan lain.
+
+    Hanya bila suratnya menyebutnya. Ketentuan/benefit menang atas keterangan, karena hanya itu yang
+    bisa dibetulkan peninjau di layar.
+    """
+    for kolom in (("ketentuan", "benefit"), ("keterangan",)):
+        blob = " ".join(str(row.get(field, "")) for field in kolom).upper()
+        disebut = [satuan_surat(kata) for kata in PER_SATUAN.findall(blob)
+                   if kata in UNITS or kata in SATUAN_SURAT or kata in SATUAN_ASING]
+        disebut = ["PCS" if kata == "PC" else kata for kata in disebut]
+        if disebut:
+            return unit if satuan(unit) in map(satuan, disebut) else disebut[0]
+        if any(mark in blob.lower() for mark in PER_UNIT_MARKS):
+            return unit
+    return ""
 
 
 def bonus_target(codes):
@@ -588,15 +628,21 @@ def tier_of(row, codes, minimum, unit="PCS"):
         amount = clean_number(benefit)
         if not amount:
             return None, "potongan rupiah tidak terbaca; tulis angka polos tanpa teks"
+        per = satuan_potongan(row, unit)
+        if per and per != unit and unit != SEMUA_SATUAN:
+            return None, (f"potongan ditulis per {per}, sedangkan ketentuannya per {unit}. "
+                          f"Hitung potongan untuk 1 {unit}, lalu tulis 'per {unit}' di ketentuan")
         tier["rupiah"] = amount
-        tier["rupiah_mode"] = "per_unit" if per_unit(row, unit) else "once"
+        tier["rupiah_mode"] = "per_unit" if per else "once"
     elif kind == "BONUS_QTY":
         found = re.match(r"([\d.,]+)\s*([A-Za-z]*)", benefit)
         quantity = clean_number(found.group(1)) if found else ""
         if not quantity:
             return None, "jumlah bonus tidak terbaca"
-        found_unit = (found.group(2) or "").upper()
-        tier.update(bonus_quantity=quantity, bonus_unit=found_unit if found_unit in UNITS else "PCS", **bonus_target(codes))
+        found_unit = satuan_surat(found.group(2))
+        if found_unit in SATUAN_ASING:
+            return None, f"satuan bonus '{found.group(2)}' belum dikenal; tulis satuan di Accurate, mis. 1 PCS atau 1 KRT"
+        tier.update(bonus_quantity=quantity, bonus_unit=found_unit, **bonus_target(codes))
     else:
         return None, "benefit_type harus DISC_PCT, DISC_RP, atau BONUS_QTY"
     # "berlaku kelipatan" pada surat = tier berulang. Persen dan potongan per satuan sudah
@@ -611,7 +657,7 @@ def tier_of(row, codes, minimum, unit="PCS"):
         langkah = re.search(r"kelipatan\s*(\d+(?:[.,]\d+)?)\s*([A-Za-z]*)", ketentuan)
         unit_langkah = langkah.group(2).upper() if langkah else ""
         if (langkah and clean_number(langkah.group(1)) not in ("", minimum) and number(clean_number(langkah.group(1))) > 0
-                and (unit_langkah not in UNITS or satuan(unit_langkah) == satuan(unit))):
+                and (unit_langkah not in {*UNITS, *SATUAN_SURAT, *SATUAN_ASING} or satuan(satuan_surat(unit_langkah)) == satuan(unit))):
             tier["kelipatan"] = clean_number(langkah.group(1))
     # Tanpa minimum menghitung barang lintas satuan; hanya persen yang benar tanpa tahu satuannya.
     # Rupiah dan bonus terhitung per baris faktur (KRT dan PCS barang yang sama = dua kali).
@@ -687,6 +733,9 @@ def compile_programs(rows, period=None, items=None):
         if not minimum:
             issues.append(f"{label}: ketentuan belum menyebut 'Beli N' atau nilai rupiah minimum.")
             continue
+        if unit in SATUAN_ASING:
+            issues.append(f"{label}: satuan '{unit}' di ketentuan belum dikenal; ganti dengan satuan di Accurate, mis. PCS atau KRT.")
+            continue
         outlet, problem = outlet_rule_of(row)
         if problem:
             issues.append(f"{label}: {problem}")
@@ -714,7 +763,14 @@ def compile_programs(rows, period=None, items=None):
         if problem:
             issues.append(f"{label}: {problem}")
             continue
-        group = groups.setdefault(key, {"rows": [], "tiers": {}})
+        group = groups.setdefault(key, {"rows": [], "tiers": {}, "isi": {}})
+        # Baris yang tersalin dua kali bukan diskon bertingkat 5% + 5%.
+        isi = (minimum, *(" ".join(str(row.get(k) or "").split()).upper()
+                          for k in ("nama_program", "ketentuan", "benefit_type", "benefit", "keterangan")))
+        if isi in group["isi"]:
+            issues.append(f"{label}: sama persis dengan {group['isi'][isi]}. Hapus salah satu.")
+            continue
+        group["isi"][isi] = label
         group["rows"].append(row)
         if minimum in group["tiers"]:
             conflict = merge_tier(group["tiers"][minimum], tier)
