@@ -45,13 +45,13 @@ const MAX_ITEMS_PER_REQUEST = 200;
 export async function POST(request: Request, context: Context) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     if (actor.role !== "admin" && actor.role !== "claim") {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_SUBMISSION_FORBIDDEN",
-            error: "Hanya role admin atau claim yang dapat memindahkan item antar submission.",
+            error: "Hanya admin atau tim Klaim yang bisa memindahkan item ke berkas lain.",
         }, { status: 403 });
     }
 
@@ -63,7 +63,7 @@ export async function POST(request: Request, context: Context) {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_SUBMISSION_ITEMS_REQUIRED",
-            error: "itemIds wajib berupa array non-empty.",
+            error: "Pilih paling sedikit satu item.",
         }, { status: 400 });
     }
     const itemIds = body.itemIds
@@ -73,7 +73,7 @@ export async function POST(request: Request, context: Context) {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_SUBMISSION_ITEMS_INVALID",
-            error: "itemIds harus berisi string non-empty.",
+            error: "Item yang dipilih tidak dikenali. Muat ulang halaman.",
         }, { status: 400 });
     }
     const uniqueItemIds = Array.from(new Set(itemIds));
@@ -88,7 +88,7 @@ export async function POST(request: Request, context: Context) {
                 .from(claimWorkflow)
                 .where(eq(claimWorkflow.id, id));
             if (!workflow) {
-                return { error: { status: 404, code: "CLAIM_WORKFLOW_NOT_FOUND", message: "Claim Workflow not found" } } as const;
+                return { error: { status: 404, code: "CLAIM_WORKFLOW_NOT_FOUND", message: "Klaim tidak ditemukan." } } as const;
             }
             const [submission] = await tx
                 .select()
@@ -99,7 +99,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 404,
                         code: "CLAIM_SUBMISSION_NOT_FOUND",
-                        message: "Claim Submission tidak ditemukan untuk workflow ini.",
+                        message: "Berkas klaim tidak ditemukan. Muat ulang halaman.",
                     },
                 } as const;
             }
@@ -119,7 +119,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 404,
                         code: "CLAIM_SUBMISSION_ITEM_NOT_FOUND",
-                        message: "Satu atau lebih item tidak ditemukan.",
+                        message: "Ada item yang tidak ditemukan. Muat ulang halaman.",
                     },
                 } as const;
             }
@@ -129,7 +129,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 409,
                         code: "CLAIM_SUBMISSION_ITEM_WRONG_WORKFLOW",
-                        message: `Item ${wrongWorkflow.id} bukan milik Claim Workflow ini.`,
+                        message: `Ada item yang bukan milik klaim ini. Muat ulang halaman.`,
                     },
                 } as const;
             }
@@ -151,7 +151,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 409,
                         code: "CLAIM_SUBMISSION_LOCKED",
-                        message: `Berkas ${terkunci.noClaim || "ini"} sudah ditandai siap atau dikirim; itemnya tidak bisa dipindah.`,
+                        message: `Berkas ${terkunci.noClaim || "ini"} sudah ditandai siap atau dikirim, jadi itemnya tidak bisa dipindah.`,
                     },
                 } as const;
             }
@@ -276,7 +276,7 @@ export async function POST(request: Request, context: Context) {
         console.error("[CLAIM SUBMISSION ITEMS ASSIGN ERROR]", error);
         return NextResponse.json({
             ok: false,
-            error: "Gagal memindahkan item ke Claim Submission.",
+            error: "Item gagal dipindahkan. Coba lagi.",
         }, { status: 500 });
     }
 }

@@ -18,8 +18,8 @@ test("Claim Workflow replaces empty API responses with user-facing errors", asyn
 
   await page.goto("/claim-workflow");
 
-  await expect(page.getByText("Gagal memuat Claim Workflow.")).toBeVisible();
-  await expect(page.getByText("Gagal memuat Outstanding.")).toBeVisible();
+  await expect(page.getByText("Daftar klaim gagal dimuat.")).toBeVisible();
+  await expect(page.getByText("Daftar Belum lunas gagal dimuat.")).toBeVisible();
   await expect(page.getByText(/Unexpected end of JSON input/)).toHaveCount(0);
 });
 

@@ -14,7 +14,7 @@ import { requirePermissionH } from "@/lib/rbac/resolve";
 
 const gagal = (error: unknown) => {
     console.error("[NO CLAIM TEMPLATE ERROR]", error);
-    return NextResponse.json({ ok: false, error: "Gagal memproses templat No Claim." }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Pola No Claim gagal diproses. Coba lagi." }, { status: 500 });
 };
 
 const where = (principleCode: string, variantKey: string) =>
@@ -35,7 +35,7 @@ export async function PUT(request: Request) {
     const gate = await requirePermissionH("claim_workflow.edit");
     if (gate.response) return gate.response;
     const body = await request.json().catch(() => null);
-    if (!body || typeof body !== "object") return NextResponse.json({ ok: false, error: "Isi permintaan tidak valid." }, { status: 400 });
+    if (!body || typeof body !== "object") return NextResponse.json({ ok: false, error: "Data yang dikirim tidak terbaca. Coba lagi." }, { status: 400 });
     const v = validateNoClaimTemplate(body as Record<string, unknown>);
     if (!v.ok) return NextResponse.json({ ok: false, error: v.error }, { status: 400 });
     const actor = gate.session.user.name ?? gate.session.user.id;
@@ -63,7 +63,7 @@ export async function DELETE(request: Request) {
     const q = new URL(request.url).searchParams;
     const principleCode = (q.get("principleCode") ?? "").trim().toUpperCase();
     const variantKey = (q.get("variantKey") ?? "").trim().toUpperCase();
-    if (!principleCode) return NextResponse.json({ ok: false, error: "principleCode wajib diisi." }, { status: 400 });
+    if (!principleCode) return NextResponse.json({ ok: false, error: "Kode principal wajib diisi." }, { status: 400 });
     const actor = gate.session.user.name ?? gate.session.user.id;
     try {
         await db.transaction(async (tx) => {

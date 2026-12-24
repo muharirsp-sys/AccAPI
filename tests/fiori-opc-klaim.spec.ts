@@ -72,7 +72,7 @@ async function mockKlaim(page: Page, opsi: Opsi = {}) {
     })));
     await page.route((u) => u.pathname.startsWith("/api/claim-workflow/from-off-batch/"), (r) => {
         kirim.push({ method: r.request().method(), path: new URL(r.request().url()).pathname, body: r.request().postDataJSON() });
-        return r.fulfill(json({ ok: false, code: "CLAIM_WORKFLOW_ALREADY_EXISTS", error: "Claim Workflow untuk OFF batch ini sudah ada.", workflow: { id: "wf-9" } }, 409));
+        return r.fulfill(json({ ok: false, code: "CLAIM_WORKFLOW_ALREADY_EXISTS", error: "Klaim untuk pengajuan OFF ini sudah ada.", workflow: { id: "wf-9" } }, 409));
     });
     await page.route((u) => u.pathname.startsWith("/api/off-program-control/"), (r) => {
         const req = r.request();

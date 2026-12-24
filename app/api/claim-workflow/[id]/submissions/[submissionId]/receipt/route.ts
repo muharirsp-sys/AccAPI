@@ -14,7 +14,7 @@ export const runtime = "nodejs";
 type Context = { params: Promise<{ id: string; submissionId: string }> };
 
 export async function GET(_request: Request, context: Context) {
-    if (!await requireClaimSession()) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    if (!await requireClaimSession()) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     const gate = await requirePermissionH("claim_workflow.view");
     if (gate.response) return gate.response;
     try {

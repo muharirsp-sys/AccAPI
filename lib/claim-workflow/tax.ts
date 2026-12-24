@@ -83,8 +83,8 @@ export const berkasTerbuka = (status: string) => (claimWorkflowTransitions.mark_
 const ALASAN: Record<Exclude<TahapTax, "tidak_perlu" | "disetujui">, string> = {
     belum_dikirim: "memuat PPN/PPh dan belum dikirim ke Tax",
     menunggu: "sedang diperiksa Tax",
-    dikembalikan: "dikembalikan Tax; perbaiki lalu kirim ulang",
-    berubah: "berubah sejak dikirim atau disetujui Tax; kirim ulang ke Tax",
+    dikembalikan: "dikembalikan Tax, perbaiki lalu kirim ulang",
+    berubah: "berubah sejak dikirim atau disetujui Tax, jadi perlu dikirim ulang",
 };
 
 /** Alasan dokumen berkas belum boleh dibuat, diunduh, atau ditandai siap; "" bila boleh. */
@@ -96,8 +96,8 @@ const KUNCI_PENGELOLA = ["create", "edit", "update", "submit", "approve"].map((a
 
 /** Hanya tim Tax yang memutus (owner 24 Des 2026): pengelola klaim dan Admin ditolak walau tax_review tercentang di grupnya. */
 export function alasanBukanPemeriksa(role: string, izin: ReadonlySet<string>): string {
-    if (!izin.has("claim_workflow.tax_review")) return "Hanya tim Tax yang boleh memutus pajak klaim.";
-    return role === "admin" || role === "claim" || KUNCI_PENGELOLA.some((k) => izin.has(k)) ? "Admin dan tim Claim tidak boleh memutus pajak klaim; hanya tim Tax." : "";
+    if (!izin.has("claim_workflow.tax_review")) return "Hanya tim Tax yang boleh menyetujui atau mengembalikan pajak klaim.";
+    return role === "admin" || role === "claim" || KUNCI_PENGELOLA.some((k) => izin.has(k)) ? "Hanya tim Tax yang boleh menyetujui atau mengembalikan pajak klaim. Admin dan tim Klaim tidak bisa." : "";
 }
 
 const KOLOM_BEDA: ReadonlyArray<[keyof ItemTax, string]> = [

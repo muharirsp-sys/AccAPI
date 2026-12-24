@@ -29,7 +29,7 @@ const OUT = {
 function lengkapi(b: Record<string, unknown>) {
     const terbuka = b.status === "Draft" || b.status === "Need Revision", tahap = (b.tahap as string) ?? "tidak_perlu";
     const isi = b.noClaim ? "" : "belum punya No Claim";
-    const tahan: Record<string, string> = { belum_dikirim: "memuat PPN/PPh dan belum dikirim ke Tax", menunggu: "sedang diperiksa Tax", dikembalikan: "dikembalikan Tax; perbaiki lalu kirim ulang" };
+    const tahan: Record<string, string> = { belum_dikirim: "memuat PPN/PPh dan belum dikirim ke Tax", menunggu: "sedang diperiksa Tax", dikembalikan: "dikembalikan Tax, perbaiki lalu kirim ulang" };
     const dokumen = isi || (terbuka ? tahan[tahap] ?? "" : "");
     return {
         scope: "per_item", scopeLabel: null, totalDpp: 0, totalPpn: 0, totalPph: 0, totalPaid: 0, itemCount: 1, tahap, sidik: `sidik-${b.id}`, isi: { noClaim: b.noClaim ?? null, principal: { kode: "KINO", nama: "KINO" }, items: [] }, riwayat: [],
@@ -68,7 +68,7 @@ test.beforeEach(async ({ page }) => {
 
 test("Daftar: kartu = saringan, kolom No Claim, baris membuka klaimnya; galat tidak tampil sebagai kosong", async ({ page }) => {
     let gagal = false;
-    await page.route(path("/api/claim-workflow"), (r) => gagal ? r.fulfill(json({ ok: false, error: "Gagal mengambil daftar Claim Workflow." }, 500)) : r.fulfill(json({ ok: true, workflows: LIST, pagination: { hasMore: false } })));
+    await page.route(path("/api/claim-workflow"), (r) => gagal ? r.fulfill(json({ ok: false, error: "Daftar klaim gagal dimuat." }, 500)) : r.fulfill(json({ ok: true, workflows: LIST, pagination: { hasMore: false } })));
     await page.route(path("/api/claim-workflow/outstanding"), (r) => r.fulfill(json(OUT)));
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/claim-workflow", NAV);
@@ -81,12 +81,12 @@ test("Daftar: kartu = saringan, kolom No Claim, baris membuka klaimnya; galat ti
     await expect(tabel.getByText("Dibayar sebagian")).toBeVisible();
     await expect(tabel.getByRole("cell", { name: "47 hari Lewat 30 hari", exact: true })).toBeVisible(); // kolom Umur (salinan pop-in tersembunyi tidak dihitung)
 
-    const kartu = main.getByRole("group", { name: "Saring menurut tahap" });
+    const kartu = main.getByRole("group", { name: "Pilih tahap" });
     await kartu.getByRole("button", { name: /Siap dikirim/ }).click();
     await expect(kartu.getByRole("button", { name: /Siap dikirim/ })).toHaveAttribute("aria-pressed", "true");
     await expect(main.getByRole("table", { name: /Siap dikirim/ }).locator("tbody tr")).toHaveCount(1);
     await kartu.getByRole("button", { name: /Ditutup/ }).click();
-    await expect(main.getByText("Tidak ada klaim dengan tahap Ditutup")).toBeVisible();
+    await expect(main.getByText("Tidak ada klaim di tahap Ditutup")).toBeVisible();
     const belum = kartu.getByRole("button", { name: /Belum lunas/ });
     await expect(belum.locator("b")).toHaveText("1");
     await belum.click();
@@ -95,7 +95,7 @@ test("Daftar: kartu = saringan, kolom No Claim, baris membuka klaimnya; galat ti
 
     gagal = true;
     await page.reload(NAV);
-    await expect(main.getByRole("alert").filter({ hasText: "Gagal mengambil daftar Claim Workflow." })).toBeVisible(NAV);
+    await expect(main.getByRole("alert").filter({ hasText: "Daftar klaim gagal dimuat." })).toBeVisible(NAV);
     await expect(main.getByText("Belum ada klaim")).toHaveCount(0);
 });
 
@@ -107,7 +107,7 @@ test("Detail draf: semua bagian + anchor bar, varian BL, Tandai siap nonaktif be
     await page.route(path("/api/claim-workflow/wf-draft/items/it-2"), (r) => {
         patch.push(r.request().postDataJSON());
         audit = [...AUDIT, { id: "a2", actorName: "Ani", actorRole: "claim", action: "update_item_tax", metadata: { itemId: "it-2", dpp: 2500000, ppnRate: 11, pphRate: 2 }, createdAt: "2026-10-07T01:12:00Z" } as never];
-        return r.fulfill(json({ ok: false, code: "CONFLICT", error: "Item ini sudah diubah user lain.", currentUpdatedAt: "2026-10-07T01:12:00.000Z" }, 409));
+        return r.fulfill(json({ ok: false, code: "CONFLICT", error: "Item ini sudah diubah orang lain.", currentUpdatedAt: "2026-10-07T01:12:00.000Z" }, 409));
     });
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/claim-workflow/wf-draft", NAV);
@@ -120,11 +120,11 @@ test("Detail draf: semua bagian + anchor bar, varian BL, Tandai siap nonaktif be
     // Satu catatan varian per layar, hanya Admin (owner 27 Okt, audit No 80 + tinjauan K2: audiens tetap); fakta tugas No Claim tetap terlihat semua.
     await expect(main.getByRole("complementary")).toHaveCount(1);
     const catatan = main.getByLabel(/^Usulan BL-15, BL-08/);
-    for (const teks of ["Bukti bayar principal belum bisa dilampirkan", "Riwayat mencatat aksi dan catatannya", "Alur hanya ditelusuri dari klaim ke belakang"]) {
+    for (const teks of ["Bukti bayar dari principal belum bisa dilampirkan", "Riwayat mencatat siapa melakukan apa dan catatannya", "Alur dokumen hanya bisa ditelusuri dari klaim ke belakang"]) {
         await expect(catatan).toContainText(teks);
     }
-    await expect(main.getByText("No Claim yang sama di klaim ini menggabungkan berkasnya")).toBeVisible(); // fakta tugas, semua akun
-    await expect(catatan).not.toContainText("No Claim yang sama di klaim ini");
+    await expect(main.getByText("Bila No Claim dua berkas di klaim ini sama, berkasnya digabung.")).toBeVisible(); // fakta tugas, semua akun
+    await expect(catatan).not.toContainText("Bila No Claim dua berkas di klaim ini sama");
     await expect(main.getByRole("list", { name: "Tahap klaim" }).locator('[aria-current="step"]')).toContainText("Draf");
     await expect(main.getByRole("region", { name: "Riwayat" })).toContainText("Membuat klaim dari OFF Program Control");
     const siap = main.getByRole("button", { name: "Tandai siap dikirim…" });
@@ -143,7 +143,7 @@ test("Detail draf: semua bagian + anchor bar, varian BL, Tandai siap nonaktif be
     await expect(main.getByRole("alert").filter({ hasText: "diubah Ani" })).toContainText("sejak Anda membuka halaman ini");
     expect(patch[0]).toEqual({ dpp: "2500000", ppnRate: "11", pphRate: "1.5", note: "", expectedUpdatedAt: "2026-10-05T06:10:00.000Z" });
     await main.getByRole("button", { name: "Muat ulang baris itu" }).click();
-    await expect(main.getByText("Item 2 dimuat ulang dengan versi terbaru.")).toBeVisible();
+    await expect(main.getByText("Item 2 sudah memakai data terbaru.")).toBeVisible();
     await expect(main.getByRole("spinbutton", { name: "PPh % item 2" })).toHaveCount(0);
 });
 
@@ -171,7 +171,7 @@ test("Tandai siap lewat dialog; Siap dikirim: Kembalikan ke draf menyebut dokume
     await page.goto("/claim-workflow/wf-ready", NAV);
     await main.getByRole("button", { name: "Kembalikan ke draf…" }).click(NAV);
     dlg = page.getByRole("dialog");
-    await expect(dlg).toContainText("3 PDF; buat ulang setelah perbaikan");
+    await expect(dlg).toContainText("3 PDF, buat ulang setelah diperbaiki");
     await expect(dlg.getByRole("checkbox")).toHaveCount(0); // satu berkas: tidak ada pilihan
     await expect(dlg.getByRole("button", { name: "Kembalikan ke draf" })).toBeDisabled();
     await dlg.getByLabel("Alasan").fill("PPN item 2 salah tarif");
@@ -210,7 +210,7 @@ test("Menunggu bayar: dialog Catat pembayaran mengirim badan yang sama; Batalkan
     await expect(catatan).toHaveAttribute("aria-label", /BL-14/);
     await expect(catatan).toContainText("dua pembayaran yang dicatat bersamaan");
     await expect(catatan).toContainText("Setelah dikirim ke principal, klaim belum bisa diminta revisi atau dibatalkan.");
-    await expect(bayar).not.toContainText("Bukti bayar principal belum bisa dilampirkan"); // batasan hanya di catatan Admin
+    await expect(bayar).not.toContainText("Bukti bayar dari principal belum bisa dilampirkan"); // batasan hanya di catatan Admin
     await expect(main.locator(".fi-ftb")).toContainText("Dikirim 47 hari lalu");
 
     await main.locator(".fi-ftb").getByRole("button", { name: "Catat pembayaran…" }).click();
@@ -386,7 +386,7 @@ test("Lima berkas: kirim dua ke Tax, tiga ditandai siap; dialog menyebut yang te
     await kaki.getByRole("button", { name: "Tandai siap dikirim (4)…" }).click();
     dlg = page.getByRole("dialog");
     await expect(dlg.getByRole("heading", { name: "Tandai 4 berkas siap dikirim?" })).toBeVisible();
-    await expect(dlg).toContainText("Tertinggal");
+    await expect(dlg).toContainText("Belum bisa ikut");
     await expect(dlg).toContainText("05/SUPER-KN/12/2026 sedang diperiksa Tax");
     await page.screenshot({ path: "test-results/fiori-claim-lima-dialog.png" });
     await dlg.getByRole("button", { name: "Tandai siap dikirim" }).click();
@@ -421,7 +421,7 @@ test("Pemeriksa Tax: antrean di daftar, beda antar versi, setujui dengan sidik y
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/claim-workflow", NAV);
     const main = page.locator("main");
-    await main.getByRole("group", { name: "Saring menurut tahap" }).getByRole("button", { name: /Menunggu Tax/ }).click(NAV);
+    await main.getByRole("group", { name: "Pilih tahap" }).getByRole("button", { name: /Menunggu Tax/ }).click(NAV);
     const antrean = main.getByRole("table", { name: "Menunggu Tax per No Claim" });
     await expect(antrean).toContainText("Rp 15.000");
     await page.screenshot({ path: "test-results/fiori-claim-tax-antrean.png", fullPage: true });
@@ -434,13 +434,13 @@ test("Pemeriksa Tax: antrean di daftar, beda antar versi, setujui dengan sidik y
     await expect(kaki.locator(".fi-btn--primary")).toHaveText("Setujui pajak (2)…");
     await page.screenshot({ path: "test-results/fiori-claim-tax-periksa.png", fullPage: true });
 
-    await kaki.getByRole("button", { name: "Kembalikan ke Claim (2)…" }).click();
+    await kaki.getByRole("button", { name: "Kembalikan ke tim Klaim (2)…" }).click();
     let dlg = page.getByRole("dialog");
     await expect(dlg.getByRole("checkbox", { checked: true })).toHaveCount(0); // menolak tidak mencentang semua berkas sendiri
     await dlg.getByRole("checkbox", { name: /04\/SUPER-KN/ }).check();
-    await expect(dlg.getByRole("button", { name: "Kembalikan ke Claim" })).toBeDisabled();
+    await expect(dlg.getByRole("button", { name: "Kembalikan ke tim Klaim" })).toBeDisabled();
     await dlg.getByLabel("Yang harus diperbaiki").fill("NPWP outlet belum benar");
-    await dlg.getByRole("button", { name: "Kembalikan ke Claim" }).click();
+    await dlg.getByRole("button", { name: "Kembalikan ke tim Klaim" }).click();
     await expect(dlg).toBeHidden();
     await kaki.getByRole("button", { name: "Setujui pajak (2)…" }).click();
     dlg = page.getByRole("dialog");
@@ -464,8 +464,8 @@ test("Ponsel 390 px: daftar dan detail tanpa gulir menyamping; klaim yang tidak 
     await page.route(path("/api/claim-workflow/outstanding"), (r) => r.fulfill(json(OUT)));
     await page.route(path("/api/claim-workflow/wf-draft"), (r) => r.fulfill(json(detail("wf-draft", "CLM/004/URC/09/2026", "Draft"))));
     await page.route(path("/api/claim-workflow/wf-draft/audit"), (r) => r.fulfill(json({ ok: true, audit: AUDIT })));
-    await page.route(path("/api/claim-workflow/hilang"), (r) => r.fulfill(json({ ok: false, error: "Claim Workflow not found" }, 404)));
-    await page.route(path("/api/claim-workflow/hilang/audit"), (r) => r.fulfill(json({ ok: false, error: "Claim Workflow not found" }, 404)));
+    await page.route(path("/api/claim-workflow/hilang"), (r) => r.fulfill(json({ ok: false, error: "Klaim tidak ditemukan." }, 404)));
+    await page.route(path("/api/claim-workflow/hilang/audit"), (r) => r.fulfill(json({ ok: false, error: "Klaim tidak ditemukan." }, 404)));
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/claim-workflow", NAV);
     const main = page.locator("main");

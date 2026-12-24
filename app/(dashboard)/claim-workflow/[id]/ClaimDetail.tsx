@@ -51,16 +51,16 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
     const [detail, muatDetail] = useLoad(useCallback(async (): Promise<Load<DetailResult>> => {
         const r = await ambil<DetailResult>(`/api/claim-workflow/${id}`, (j) => {
             const d = j as DetailResult | null;
-            if (!d?.ok || !d.workflow) throw new Error(d?.error || "Gagal memuat detail Claim Workflow.");
+            if (!d?.ok || !d.workflow) throw new Error(d?.error || "Detail klaim gagal dimuat.");
             return d;
         });
-        return r.status === "galat" ? { ...r, error: pesanGalat("Gagal memuat detail Claim Workflow.", r.error) } : r;
+        return r.status === "galat" ? { ...r, error: pesanGalat("Detail klaim gagal dimuat.", r.error) } : r;
     }, [id]));
     const bolehRiwayat = keys.has("claim_workflow.approve");
     const [audit, muatAudit] = useLoad(useCallback((): Promise<Load<AuditRow[]>> => (!bolehRiwayat ? Promise.resolve({ status: "siap", data: [] })
         : ambil<AuditRow[]>(`/api/claim-workflow/${id}/audit`, (j) => {
             const d = j as { ok?: boolean; error?: string; audit?: AuditRow[] } | null;
-            if (!d?.ok) throw new Error(d?.error || "Riwayat tidak tersedia untuk peran ini.");
+            if (!d?.ok) throw new Error(d?.error || "Riwayat tidak bisa dilihat dengan akun ini.");
             return d.audit ?? [];
         })), [id, bolehRiwayat]));
     const muat = () => { muatDetail(); muatAudit(); };
@@ -156,7 +156,7 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
     const bolehTahap = canManage && keys.has("claim_workflow.approve");
     const bolehBayar = Boolean(d.canRecordPayment) && keys.has("claim_workflow.submit");
     // Batalkan pembayaran & tutup: rute per berkas hanya mengecek peran (admin/claim), rute klaim tunggal mengecek izin (D-01 · AM-026).
-    const alasanVoid = !canManage ? "Hanya peran admin atau claim yang dapat membatalkan pembayaran" : !d.canVoidPayment ? "Klaim sudah ditutup" : !banyakBerkas && !keys.has("claim_workflow.update") ? "Butuh izin ubah Claim Workflow" : "";
+    const alasanVoid = !canManage ? "Hanya admin atau tim Klaim yang bisa membatalkan pembayaran" : !d.canVoidPayment ? "Klaim sudah ditutup" : !banyakBerkas && !keys.has("claim_workflow.update") ? "Akun Anda belum punya izin mengubah Claim Workflow" : "";
     const bolehTutupPeran = canManage && (banyakBerkas || keys.has("claim_workflow.approve"));
     const nomor = new Map(items.map((it, i) => [it.id, i + 1]));
     const aktifSubs = subs.filter(aktif);
@@ -212,8 +212,8 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
     const cek = targetTutup ? syaratTutup(targetTutup, jumlahBayarAktif) : [];
     const blokir = targetTutup ? cek.filter((c) => !c.ok).map((c) => c.label) : d.closeBlockers ?? ["Belum ada berkas klaim."];
     const siapTutup = bolehTutupPeran && Boolean(targetTutup) && targetTutup?.status !== S.closed && blokir.length === 0;
-    const alasanTutup = !canManage ? "Hanya peran admin atau claim yang dapat menutup klaim"
-        : !bolehTutupPeran ? "Butuh izin persetujuan Claim Workflow"
+    const alasanTutup = !canManage ? "Hanya admin atau tim Klaim yang bisa menutup klaim"
+        : !bolehTutupPeran ? "Akun Anda belum punya izin persetujuan Claim Workflow"
         : !targetTutup ? "Belum ada berkas klaim"
         : blokir.length ? `Belum memenuhi ${blokir.length} syarat penutupan`
         : !catatanTutup.trim() ? "Isi catatan penutupan" : "";
@@ -230,7 +230,7 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
     /** Jawaban putus: jangan bilang gagal. Dialog ditutup dan riwayat dimuat ulang supaya admin melihat keadaan sebenarnya. */
     const belumPasti = (apa: string) => {
         setDialog(null); setVoidPay(null); setPesan(null);
-        setGalat({ di: "bayar", teks: `Belum pasti apakah ${apa} sudah tersimpan karena jawaban server terputus. Lihat Riwayat pembayaran di bawah dulu; ulangi hanya bila di sana memang belum tercatat.` });
+        setGalat({ di: "bayar", teks: `Koneksi terputus, jadi belum pasti apakah ${apa} sudah tersimpan. Lihat dulu Riwayat pembayaran di bawah. Ulangi hanya bila di sana belum tercatat.` });
         muat();
     };
 
@@ -244,10 +244,10 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
         const sebut = !banyakBerkas ? no : berkas.length === 1 ? `Berkas ${berkas[0].noClaim || judulBerkas(berkas[0])}` : `${berkas.length} berkas`;
         hasil("atas", {
             kirim_tax: `${sebut} dikirim ke Tax. Dokumen bisa dibuat setelah Tax menyetujui.`,
-            setujui_tax: `PPN dan PPh ${sebut} disetujui. Tim Claim bisa membuat dokumennya.`,
-            kembalikan_tax: `${sebut} dikembalikan ke Claim dengan catatan Anda.`,
-            siap: `${sebut} ditandai siap dikirim. Item dan pajaknya kini terkunci.`,
-            draf: `${sebut} dikembalikan ke draf. Dokumen lama dihapus; buat ulang setelah perbaikan.`,
+            setujui_tax: `PPN dan PPh ${sebut} disetujui. Tim Klaim bisa membuat dokumennya.`,
+            kembalikan_tax: `${sebut} dikembalikan ke tim Klaim dengan catatan Anda.`,
+            siap: `${sebut} ditandai siap dikirim. Item dan pajaknya tidak bisa diubah lagi.`,
+            draf: `${sebut} dikembalikan ke draf. Dokumen lama dihapus, jadi buat ulang setelah diperbaiki.`,
             kirim: `${sebut} dikirim ke principal. Umur tagihan dihitung mulai hari ini.`,
         }[aksi]);
     }
@@ -292,7 +292,7 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
             if (!res.ok || !data.ok) { setGalatItem((p) => ({ ...p, [it.id]: data.error || "Gagal menyimpan pajak item." })); return; }
             setDrafItem((p) => tanpa(p, it.id));
             setKonflik((k) => (k?.itemId === it.id ? null : k));
-            hasil("item", `Pajak item ${nomor.get(it.id)} tersimpan; total klaim dihitung ulang.${adaDok(it.claimSubmissionId) ? " Dokumen lama berkasnya dihapus bila nilainya berubah; buat ulang." : ""}`);
+            hasil("item", `Pajak item ${nomor.get(it.id)} tersimpan dan total klaim dihitung ulang.${adaDok(it.claimSubmissionId) ? " Bila nilainya berubah, dokumen lama berkasnya dihapus dan perlu dibuat ulang." : ""}`);
         } catch (e) {
             setGalatItem((p) => ({ ...p, [it.id]: e instanceof Error ? e.message : "Gagal menyimpan pajak item." }));
         } finally {
@@ -317,8 +317,8 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
         }
         setDrafNc((p) => tanpa(p, sub.id));
         setDialog(null); setGabung(null);
-        hasil("noclaim", dariDialog ? `Berkas digabung ke No Claim ${noClaim}. Dokumen kedua berkas dihapus; buat ulang.`
-            : `No Claim ${noClaim} tersimpan.${adaDok(sub.id) ? " Dokumen lama berkas ini dihapus; buat ulang." : ""}`);
+        hasil("noclaim", dariDialog ? `Berkas digabung ke No Claim ${noClaim}. Dokumen kedua berkas dihapus dan perlu dibuat ulang.`
+            : `No Claim ${noClaim} tersimpan.${adaDok(sub.id) ? " Dokumen lama berkas ini dihapus dan perlu dibuat ulang." : ""}`);
     }
     async function simpanNoClaim(sub: Submission) {
         const v = (drafNc[sub.id]?.noClaim ?? "").trim();
@@ -343,14 +343,14 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
         const { res, data } = await kirimJson(`/api/claim-workflow/${id}/submissions/${pindah.target.id}/items`, "POST", { itemIds: [pindah.item.id] });
         if (!res.ok || !data.ok) throw new Error(data.error || "Gagal memindahkan item.");
         setDialog(null); setPindah(null);
-        hasil("item", `Item ${nomor.get(pindah.item.id)} dipindah ke berkas ${pindah.target.noClaim || judulBerkas(pindah.target)}; total kedua berkas dihitung ulang.`);
+        hasil("item", `Item ${nomor.get(pindah.item.id)} dipindah ke berkas ${pindah.target.noClaim || judulBerkas(pindah.target)}. Total kedua berkas dihitung ulang.`);
     }
 
     function bukaBayar() {
         const salah: { tanggal?: string; nominal?: string } = {};
         if (!/^\d{4}-\d{2}-\d{2}$/.test(bayar.paymentDate)) salah.tanggal = "Tanggal diterima wajib diisi.";
         if (!Number.isFinite(nominal) || nominal <= 0) salah.nominal = "Nominal harus lebih dari 0.";
-        else if (lebihBayar) salah.nominal = `${lebihBayar}; server menolak kelebihan bayar.`;
+        else if (lebihBayar) salah.nominal = `${lebihBayar}. Kurangi nominalnya.`;
         setGalatBayar(salah);
         if (salah.tanggal || salah.nominal || (banyakBerkas && !targetBayar)) {
             document.getElementById("form-bayar")?.scrollIntoView({ block: "center" });
@@ -376,7 +376,7 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
     async function batalkanBayar(alasan: string) {
         if (!voidPay) return;
         const sid = voidPay.claimSubmissionId || targetBayar?.id;
-        if (banyakBerkas && !sid) throw new Error("Berkas pembayaran ini tidak diketahui.");
+        if (banyakBerkas && !sid) throw new Error("Berkas untuk pembayaran ini tidak ditemukan. Muat ulang halaman.");
         const url = banyakBerkas ? `/api/claim-workflow/${id}/submissions/${sid}/payments/${voidPay.id}/void` : `/api/claim-workflow/${id}/payments/${voidPay.id}/void`;
         const jawab = await kirimPasti(url, { reason: alasan });
         if (!jawab) { belumPasti(`pembatalan ${rupiah(voidPay.paymentAmount)}`); return; }
@@ -390,14 +390,14 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
         const { res, data } = await kirimJson(url, "POST", { note: catatanTutup.trim() });
         if (!res.ok || !data.ok) throw new Error(data.error || "Gagal menutup klaim.");
         setDialog(null); setCatatanTutup(""); setTutupBerkas(""); setBaruDitutup(true);
-        hasil("atas", `${banyakBerkas ? `Berkas ${targetTutup.noClaim || judulBerkas(targetTutup)}` : no} ditutup. Isian berkas itu kini terkunci.`);
+        hasil("atas", `${banyakBerkas ? `Berkas ${targetTutup.noClaim || judulBerkas(targetTutup)}` : no} ditutup. Isiannya tidak bisa diubah lagi.`);
     }
 
     // Akibat batal bayar: sisa dan status sesudahnya (berkas bila klaim punya beberapa berkas).
     const dasarVoid = voidPay && banyakBerkas ? subOf(voidPay.claimSubmissionId) : undefined;
     const dibayarKini = dasarVoid ? Number(dasarVoid.totalPaid || 0) : Number(d.paymentSummary?.totalPaid ?? wf.totalPaid);
     const sisaKini = dasarVoid ? Number(dasarVoid.remainingAmount || 0) : Number(d.paymentSummary?.remainingAmount ?? wf.remainingAmount);
-    const akibatVoid = voidPay ? `Sisa menjadi ${rupiah(sisaKini + Number(voidPay.paymentAmount || 0))}; status menjadi ${dibayarKini - Number(voidPay.paymentAmount || 0) > 0 ? "Dibayar sebagian" : "Dikirim"}` : "";
+    const akibatVoid = voidPay ? `Sisa menjadi ${rupiah(sisaKini + Number(voidPay.paymentAmount || 0))}, status menjadi ${dibayarKini - Number(voidPay.paymentAmount || 0) > 0 ? "Dibayar sebagian" : "Dikirim"}` : "";
 
     const kolomItem: Column<WorkflowItem>[] = [
         {
@@ -511,27 +511,27 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
     const infoFooter = [
         banyakBerkas ? ringkasStatus(aktifSubs) : "",
         putusanSaya ? `${putusanSaya} berkas menunggu keputusan Anda` : keys.has("claim_workflow.tax_review") && !canManage ? menungguTax[0]?.alasanPutus : "",
-        !bukaAktif.length ? "" : !canManage ? "" : !bolehTahap ? "Hanya peran admin atau claim dengan izin persetujuan klaim yang dapat menandai siap dikirim"
+        !bukaAktif.length ? "" : !canManage ? "" : !bolehTahap ? "Hanya admin atau tim Klaim yang punya izin persetujuan yang bisa menandai siap dikirim"
             : belumSimpan ? "Ada perubahan belum disimpan" : tahanSiap.length ? ringkasAlasan(tahanSiap) : "No Claim dan tiga dokumen lengkap",
-        !aktifSubs.some((s) => s.status === S.readyToSubmit) ? "" : bolehTahap ? "Periksa dokumen sebelum dikirim; setelah dikirim item terkunci" : "Hanya peran admin atau claim dengan izin persetujuan klaim yang dapat mengirim",
+        !aktifSubs.some((s) => s.status === S.readyToSubmit) ? "" : bolehTahap ? "Periksa dokumen sebelum dikirim. Setelah dikirim, item tidak bisa diubah" : "Hanya admin atau tim Klaim yang punya izin persetujuan yang bisa mengirim",
         dikirimAtauSebagian ? `${umur != null ? `Dikirim ${umur} hari lalu · ` : ""}sisa ${rupiah(banyakBerkas ? bisaBayar.reduce((n, s) => n + Number(s.remainingAmount || 0), 0) : wf.remainingAmount)}${bayarTerisi ? " · pembayaran belum dicatat" : ""}` : "",
     ].filter(Boolean).join(" · ").replace(/[.\s]+$/, "");
     let footer: ReactNode = null;
     if (tahap === "lunas") {
         footer = (
-            <FooterToolbar message={alasanTutup || "Semua syarat terpenuhi; catatan penutupan belum disimpan."}>
+            <FooterToolbar message={alasanTutup || "Semua syarat terpenuhi, tetapi belum ditutup."}>
                 <Button variant="primary" icon={<Lock className="fi-icon" aria-hidden />} disabled={Boolean(alasanTutup)} disabledReason={alasanTutup} onClick={() => setDialog("tutup")}>{banyakBerkas ? "Tutup berkas…" : "Tutup klaim…"}</Button>
             </FooterToolbar>
         );
     } else if (tahap === "ditutup" || tahap === "batal" || tahap === "lain") {
         footer = (
-            <FooterToolbar message={tahap === "ditutup" ? "Klaim ditutup. Tidak ada aksi lagi." : tahap === "batal" ? "Klaim dibatalkan." : undefined}>
+            <FooterToolbar message={tahap === "ditutup" ? "Klaim sudah ditutup." : tahap === "batal" ? "Klaim dibatalkan." : undefined}>
                 <Link className="fi-btn fi-btn--secondary" href={daftarHref}>Daftar klaim</Link>
             </FooterToolbar>
         );
     } else {
         footer = (
-            <FooterToolbar message={`${infoFooter || (menungguTax.length ? "Menunggu pemeriksaan Tax" : "Belum ada tindakan untuk akun ini")}.`}>
+            <FooterToolbar message={`${infoFooter || (menungguTax.length ? "Menunggu pemeriksaan Tax" : "Belum ada yang perlu Anda kerjakan di sini")}.`}>
                 {tampil.filter((a) => a !== utama).map(buka)}
                 {utama && buka(utama)}
                 {bolehBayar && !utama && !tampil.includes("siap") && <Button variant="primary" icon={<Wallet className="fi-icon" aria-hidden />} onClick={bukaBayar}>Catat pembayaran…</Button>}
@@ -558,7 +558,7 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
 
             {strip("atas")}
             {detail.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang.">{detail.error} Yang tampil adalah hasil sebelumnya. <Button variant="tertiary" onClick={muat}>Coba lagi</Button></MessageStrip>}
-            {isLegacyPekaStatus(wf.status) && <MessageStrip tone="info" title="Status lama dari alur PEKA.">Alur PEKA sudah tidak dipakai; klaim ini ditampilkan sebagai Dikirim. Pembayaran untuk status lama ini belum bisa dicatat dari layar ini.</MessageStrip>}
+            {isLegacyPekaStatus(wf.status) && <MessageStrip tone="info" title="Status lama dari alur PEKA.">Alur PEKA sudah tidak dipakai, jadi klaim ini ditampilkan sebagai Dikirim. Pembayarannya belum bisa dicatat di sini.</MessageStrip>}
 
             <Section id="item" title="Item klaim" subtitle={`${items.length} item · DPP ${rupiah(wf.totalDpp)} · PPN ${rupiah(wf.totalPpn)} · PPh ${rupiah(wf.totalPph)}`}>
                 <div className="fi-sect-in">
@@ -567,18 +567,18 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
                         const it = items.find((x) => x.id === konflik.itemId);
                         const n = nomor.get(konflik.itemId) ?? "";
                         if (konflik.dimuat) {
-                            return <MessageStrip tone="info" title={`Item ${n} dimuat ulang dengan versi terbaru.`} onClose={() => setKonflik(null)}>Nilai Anda tadi: DPP {rupiah(Number(konflik.nilai.dpp) || 0)}, PPN {persenTeks(konflik.nilai.ppnRate)}, PPh {persenTeks(konflik.nilai.pphRate)}. Ubah lagi bila masih perlu.</MessageStrip>;
+                            return <MessageStrip tone="info" title={`Item ${n} sudah memakai data terbaru.`} onClose={() => setKonflik(null)}>Nilai Anda tadi: DPP {rupiah(Number(konflik.nilai.dpp) || 0)}, PPN {persenTeks(konflik.nilai.ppnRate)}, PPh {persenTeks(konflik.nilai.pphRate)}. Ubah lagi bila masih perlu.</MessageStrip>;
                         }
                         const jejak = siapaUbah(konflik.itemId);
                         const kapan = konflik.at ?? jejak?.createdAt ?? null;
                         return (
-                            <MessageStrip tone="neg" title={`Item ${n}${it?.outlet ? ` (${it.outlet})` : ""} diubah ${jejak?.actorName || "user lain"}${kapan ? ` pada ${waktuWita(kapan)}` : ""} sejak Anda membuka halaman ini.`}>
-                                Perubahan Anda belum disimpan; baris lain tetap seperti yang Anda lihat.{" "}
+                            <MessageStrip tone="neg" title={`Item ${n}${it?.outlet ? ` (${it.outlet})` : ""} diubah ${jejak?.actorName || "orang lain"}${kapan ? ` pada ${waktuWita(kapan)}` : ""} sejak Anda membuka halaman ini.`}>
+                                Perubahan Anda belum disimpan. Baris lain tidak berubah.{" "}
                                 <Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} onClick={() => muatUlangBaris(konflik.itemId)}>Muat ulang baris itu</Button>
                             </MessageStrip>
                         );
                     })()}
-                    <p className="fi-small fi-subtle">Nilai klaim = DPP + PPN − PPh; PPN dan PPh dibulatkan ke rupiah seperti saat disimpan. {adaUbahItem ? "Ubah pajak per baris lalu Simpan." : ""}{statusEdit && bukaAktif.length === aktifSubs.length ? "" : statusEdit ? " Item di berkas yang sudah siap atau dikirim terkunci." : "Item dan pajak terkunci di tahap ini."}</p>
+                    <p className="fi-small fi-subtle">Nilai klaim = DPP + PPN − PPh. PPN dan PPh dibulatkan ke rupiah. {adaUbahItem ? "Ubah pajak per baris, lalu Simpan." : ""}{statusEdit && bukaAktif.length === aktifSubs.length ? "" : statusEdit ? " Item di berkas yang sudah siap atau dikirim tidak bisa diubah." : "Item dan pajak tidak bisa diubah di tahap ini."}</p>
                 </div>
                 <ResponsiveTable<WorkflowItem> title="Item klaim" columns={kolomItem} rows={items} rowKey={(it) => it.id} mobileItem={itemPonsel}
                     empty={{ title: "Belum ada item klaim", message: "Item berasal dari OFF Program Control." }} />
@@ -588,24 +588,24 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
                 <div className="fi-sect-in">
                     {strip("noclaim")}
                     {statusEdit && !financeLunas && d.noClaimGateReason && <MessageStrip tone="warn" title="No Claim belum bisa disimpan.">{d.noClaimGateReason}</MessageStrip>}
-                    {statusEdit && !d.canAssignNoClaim && <MessageStrip tone="info" title="Hanya peran admin atau claim yang dapat mengisi No Claim." />}
-                    {focus === "no-claim" && d.canGenerateNoClaim && <MessageStrip tone="info" title="Finance OFF sudah lunas.">Isi No Claim pada berkas di bawah, simpan, lalu buat dokumen.</MessageStrip>}
+                    {statusEdit && !d.canAssignNoClaim && <MessageStrip tone="info" title="Hanya admin atau tim Klaim yang bisa mengisi No Claim." />}
+                    {focus === "no-claim" && d.canGenerateNoClaim && <MessageStrip tone="info" title="Pengajuan OFF sudah lunas.">Isi No Claim pada berkas di bawah, simpan, lalu buat dokumen.</MessageStrip>}
                     <p className="fi-small fi-subtle">
-                        Satu berkas klaim = satu No Claim ke principal; dokumen, pembayaran, dan penutupan mengikuti berkas.
-                        {kosongSubs ? ` ${kosongSubs} berkas kosong diabaikan.` : ""}{bukaAktif.length < aktifSubs.length ? " No Claim hanya bisa diubah selama berkasnya Draf atau Perlu revisi." : ""}
+                        Satu berkas klaim memakai satu No Claim ke principal. Dokumen, pembayaran, dan penutupannya per berkas.
+                        {kosongSubs ? ` ${kosongSubs} berkas kosong tidak dihitung.` : ""}{bukaAktif.length < aktifSubs.length ? " No Claim hanya bisa diubah selama berkasnya Draf atau Perlu revisi." : ""}
                     </p>
                     {adaNoClaim && (aturan ? (
                         <div className="fi-page-bar">
                             {varianList.length > 0 && (
-                                <select className="fi-input" aria-label="Varian pola No Claim" value={varianAktif} onChange={(e) => setVarian(e.target.value)}>
+                                <select className="fi-input" aria-label="Pilih pola No Claim" value={varianAktif} onChange={(e) => setVarian(e.target.value)}>
                                     {varianList.map((v) => <option key={v.variantKey} value={v.variantKey}>{v.label}</option>)}
                                 </select>
                             )}
                             <span className="fi-small fi-subtle">Pola {aturan.label}: <span className="fi-mono">{polaTerbaca(aturan.pattern)}</span> · tahun {tahunIni}</span>
                         </div>
-                    ) : <p className="fi-small fi-subtle">Belum ada pola No Claim untuk principal ini; isi No Claim manual.</p>)}
+                    ) : <p className="fi-small fi-subtle">Belum ada pola No Claim untuk principal ini. Isi No Claim sendiri.</p>)}
                 </div>
-                {subs.length === 0 ? <EmptyState title="Belum ada berkas klaim" message="Berkas dibuat saat klaim dibuat dari OFF Program Control." /> : (
+                {subs.length === 0 ? <EmptyState title="Belum ada berkas klaim" message="Berkas dibuat otomatis saat klaim dibuat dari OFF Program Control." /> : (
                     <ul className="fi-berkas" aria-label="Berkas klaim">
                         {subs.map((s, i) => {
                             const nc = drafNc[s.id] ?? {};
@@ -673,7 +673,7 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
                             {alasanDok ? <span className="fi-small fi-subtle">{alasanDok}</span> : tahanDok.length > 0 && <span className="fi-small fi-subtle">Tertahan: {ringkasAlasan(tahanDok)}.</span>}
                         </div>
                     )}
-                    <p className="fi-small fi-subtle">No Claim yang sama di klaim ini menggabungkan berkasnya; layar meminta konfirmasi dulu.</p>
+                    <p className="fi-small fi-subtle">Bila No Claim dua berkas di klaim ini sama, berkasnya digabung. Anda akan ditanya dulu.</p>
                 </div>
             </Section>
 
@@ -721,7 +721,7 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
                         <p className="fi-small fi-subtle">
                             {wf.status === S.paid ? "Klaim sudah lunas."
                                 : wf.status === S.closed ? "Klaim sudah ditutup."
-                                : tahap === "dikirim" || tahap === "sebagian" ? (d.canRecordPayment ? "Butuh izin mencatat pembayaran klaim." : "Hanya peran admin atau claim yang dapat mencatat pembayaran.")
+                                : tahap === "dikirim" || tahap === "sebagian" ? (d.canRecordPayment ? "Akun Anda belum punya izin mencatat pembayaran klaim." : "Hanya admin atau tim Klaim yang bisa mencatat pembayaran.")
                                 : "Pembayaran bisa dicatat setelah klaim dikirim ke principal."}
                         </p>
                     )}
@@ -770,10 +770,10 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
 
             <Section id="riwayat" title="Riwayat" subtitle="terbaru di atas">
                 {!bolehRiwayat || (audit.status === "galat" && !audit.data && /403|forbidden|izin|akses|permission/i.test(audit.error ?? ""))
-                    ? <div className="fi-sect-in"><p className="fi-small fi-subtle">Riwayat hanya untuk pemegang izin persetujuan Claim Workflow.</p></div>
+                    ? <div className="fi-sect-in"><p className="fi-small fi-subtle">Riwayat hanya bisa dilihat oleh yang punya izin persetujuan Claim Workflow.</p></div>
                     : audit.status === "memuat" && !audit.data ? <div className="fi-sect-in"><Skeleton rows={3} label="Memuat riwayat" /></div>
                     : audit.status === "galat" && !audit.data ? (
-                        <div className="fi-sect-in"><MessageStrip tone="warn" title="Riwayat tidak dapat ditampilkan.">{audit.error} <Button variant="tertiary" onClick={muatAudit}>Coba lagi</Button></MessageStrip></div>
+                        <div className="fi-sect-in"><MessageStrip tone="warn" title="Riwayat gagal dimuat.">{audit.error} <Button variant="tertiary" onClick={muatAudit}>Coba lagi</Button></MessageStrip></div>
                     ) : audit.data?.length ? (
                         <ul className="fi-hist">
                             {[...audit.data].reverse().map((a) => {
@@ -791,12 +791,12 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
             {/* Satu catatan varian per layar, hanya Admin (audit No 80 + tinjauan K2: audiens tetap). Yang tetap terlihat semua akun hanya fakta
                 tugas "No Claim yang sama ... meminta konfirmasi" di bagian No Claim. */}
             <VariantNote bl={["BL-15, BL-08, BL-07, BL-33, BL-35", dikirimAtauSebagian && "BL-14", tahap === "sebagian" && "BL-42"].filter(Boolean).join(", ")}>
-                Keunikan No Claim antar klaim dicek aplikasi saat menyimpan, belum oleh database, dan server belum mengunci klaim saat mencatat pembayaran:
-                dua pembayaran yang dicatat bersamaan bisa membuat total melebihi nilai klaim. Bukti bayar principal belum bisa dilampirkan; pembayaran
-                tercatat tanpa berkas bukti. Riwayat mencatat aksi dan catatannya, belum nilai sebelum dan sesudah tiap isian. Alur hanya ditelusuri dari
-                klaim ke belakang; OFF Program Control belum menautkan balik ke klaim ini.
+                No Claim yang sudah dipakai klaim lain dicek saat disimpan, tetapi dua orang yang menyimpan pada saat yang sama masih bisa lolos. Begitu
+                juga pembayaran: dua pembayaran yang dicatat bersamaan bisa membuat totalnya melebihi nilai klaim. Bukti bayar dari principal belum bisa
+                dilampirkan. Riwayat mencatat siapa melakukan apa dan catatannya, belum isian sebelum dan sesudahnya. Alur dokumen hanya bisa ditelusuri
+                dari klaim ke belakang, karena OFF Program Control belum punya link ke klaim ini.
                 {dikirimAtauSebagian && " Setelah dikirim ke principal, klaim belum bisa diminta revisi atau dibatalkan."}
-                {tahap === "sebagian" && " Klaim yang dibayar kurang oleh principal tidak bisa ditutup dan tertahan di Dibayar sebagian; selisihnya (dipotong, ditolak, kompensasi) belum bisa dicatat."}
+                {tahap === "sebagian" && " Klaim yang dibayar kurang oleh principal tidak bisa ditutup dan tertahan di Dibayar sebagian. Selisihnya (dipotong, ditolak, kompensasi) belum bisa dicatat."}
             </VariantNote>
 
             {footer}
@@ -806,8 +806,8 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
                     onKirim={(berkas, alasan) => jalankanAksi(dialog as AksiBerkas, berkas, alasan)} />
             )}
             <ConfirmDialog open={dialog === "bayar"} onClose={tutupDialog} title={`Catat pembayaran ${rupiah(Number.isFinite(nominal) ? nominal : 0)} dari ${wf.principleName}?`} tag="Pembayaran"
-                confirmLabel={`Catat ${rupiah(Number.isFinite(nominal) ? nominal : 0)}`} confirmDisabled={detail.status !== "siap" ? "Tunggu riwayat pembayaran terbaru dimuat" : lebihBayar || undefined} onConfirm={catatBayar}
-                description={<MessageStrip tone="info">Bila orang lain mencatat pembayaran klaim ini bersamaan, keduanya bisa tersimpan. Periksa riwayat pembayaran sesudahnya.</MessageStrip>}
+                confirmLabel={`Catat ${rupiah(Number.isFinite(nominal) ? nominal : 0)}`} confirmDisabled={detail.status !== "siap" ? "Tunggu riwayat pembayaran selesai dimuat" : lebihBayar || undefined} onConfirm={catatBayar}
+                description={<MessageStrip tone="info">Bila orang lain mencatat pembayaran klaim ini pada saat yang sama, keduanya bisa tersimpan. Setelah ini, periksa riwayat pembayaran.</MessageStrip>}
                 facts={[
                     ["Klaim", <span key="k" className="fi-mono">{no}</span>],
                     ...(banyakBerkas && targetBayar ? [["Berkas", targetBayar.noClaim || judulBerkas(targetBayar)]] as Fakta : []),
@@ -817,11 +817,11 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
                     ["Sisa setelah ini", lebihBayar ? lebihBayar : sisaSesudah === 0 ? "Rp 0 → status Lunas" : `${rupiah(sisaSesudah)} → status Dibayar sebagian`],
                 ]} />
             <ConfirmDialog open={dialog === "void"} onClose={() => { setDialog(null); setVoidPay(null); }} title={`Batalkan pembayaran ${rupiah(voidPay?.paymentAmount ?? 0)}?`} tag="Alasan wajib" tone="negative"
-                confirmLabel="Batalkan pembayaran" reason={{ label: "Alasan", placeholder: "Mis. transfer salah alamat; principal menarik kembali." }} onConfirm={batalkanBayar}
-                facts={voidPay ? [["Tanggal diterima", tanggalWita(voidPay.paymentDate)], ["Cara bayar principal", voidPay.paymentType || KOSONG], ["Akibat", akibatVoid], ["Catatan", "Pembayaran tidak dihapus; tercatat sebagai dibatalkan"]] : []} />
+                confirmLabel="Batalkan pembayaran" reason={{ label: "Alasan", placeholder: "Mis. salah transfer dan ditarik kembali oleh principal." }} onConfirm={batalkanBayar}
+                facts={voidPay ? [["Tanggal diterima", tanggalWita(voidPay.paymentDate)], ["Cara bayar principal", voidPay.paymentType || KOSONG], ["Akibat", akibatVoid], ["Catatan", "Pembayaran tidak dihapus, hanya ditandai Dibatalkan"]] : []} />
             <ConfirmDialog open={dialog === "tutup"} onClose={tutupDialog} title={`Tutup ${banyakBerkas && targetTutup ? `berkas ${targetTutup.noClaim || judulBerkas(targetTutup)}` : `klaim ${no}`}?`}
                 tag={`${cek.filter((c) => c.ok).length}/${cek.length} syarat`} confirmLabel={banyakBerkas ? "Tutup berkas" : "Tutup klaim"} onConfirm={tutupKlaim}
-                description="Setelah ditutup, No Claim, item, dan pembayaran terkunci."
+                description="Setelah ditutup, No Claim, item, dan pembayaran tidak bisa diubah lagi."
                 facts={targetTutup ? [["Total klaim", rupiah(targetTutup.totalClaim)], ["Dibayar", `${rupiah(targetTutup.totalPaid)} · ${jumlahBayarAktif} pembayaran aktif`], ["Catatan", catatanTutup.trim()]] : []} />
             <ConfirmDialog open={dialog === "gabung"} onClose={() => { setDialog(null); setGabung(null); }} title={`Gabungkan ke berkas ${gabung?.noClaim ?? ""}?`} tag="Gabung berkas" confirmLabel="Gabungkan"
                 onConfirm={() => (gabung ? kirimNoClaim(gabung.sub, gabung.noClaim, true) : undefined)}
@@ -829,7 +829,7 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
                 facts={gabung ? [
                     ["No Claim yang Anda isi", <span key="n" className="fi-mono">{gabung.noClaim}</span>],
                     ["Sudah dipakai", `Berkas ${judulBerkas(gabung.target)} di klaim yang sama · ${gabung.target.itemCount ?? 0} item`],
-                    ["Bila digabung", `${gabung.sub.itemCount ?? 0} item dari berkas ${judulBerkas(gabung.sub)} pindah ke berkas itu; berkas asal dihapus; surat klaim, ringkasan, dan kwitansi kedua berkas dihapus dan perlu dibuat ulang`],
+                    ["Bila digabung", `${gabung.sub.itemCount ?? 0} item dari berkas ${judulBerkas(gabung.sub)} pindah ke berkas itu, lalu berkas asalnya dihapus. Surat klaim, ringkasan, dan kwitansi kedua berkas juga dihapus dan perlu dibuat ulang`],
                 ] : []} />
             <ConfirmDialog open={dialog === "pindah"} onClose={() => { setDialog(null); setPindah(null); }} title={`Pindahkan item ${pindah ? nomor.get(pindah.item.id) : ""} ke berkas ${pindah ? pindah.target.noClaim || judulBerkas(pindah.target) : ""}?`}
                 tag="Berkas" confirmLabel="Pindahkan item" onConfirm={pindahItem}
@@ -837,7 +837,7 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
                     ["Item", `${pindah.item.noSurat || KOSONG} · ${pindah.item.outlet || KOSONG} · ${rupiah(pindah.item.nilaiKlaim)}`],
                     ["Dari", (() => { const s = subOf(pindah.item.claimSubmissionId); return s ? s.noClaim || judulBerkas(s) : KOSONG; })()],
                     ["Ke", pindah.target.noClaim || judulBerkas(pindah.target)],
-                    ["Akibat", `Total kedua berkas dihitung ulang${adaDok(pindah.item.claimSubmissionId) || adaDok(pindah.target.id) ? "; dokumennya dihapus dan perlu dibuat ulang" : ""}`],
+                    ["Akibat", `Total kedua berkas dihitung ulang${adaDok(pindah.item.claimSubmissionId) || adaDok(pindah.target.id) ? ", dokumennya dihapus dan perlu dibuat ulang" : ""}`],
                 ] : []} />
         </div>
     );

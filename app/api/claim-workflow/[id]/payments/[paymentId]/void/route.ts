@@ -36,7 +36,7 @@ const VOID_REASON_MAX = 500;
 export async function POST(request: Request, context: Context) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const gate = await requirePermissionH("claim_workflow.update");
     if (gate.response) return gate.response;
@@ -49,7 +49,7 @@ export async function POST(request: Request, context: Context) {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_PAYMENT_VOID_REASON_INVALID",
-            error: "Alasan void harus berupa teks.",
+            error: "Alasan pembatalan tidak terbaca. Tulis ulang.",
         }, { status: 400 });
     }
     const reason = body.reason.trim().slice(0, VOID_REASON_MAX);
@@ -57,7 +57,7 @@ export async function POST(request: Request, context: Context) {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_PAYMENT_VOID_REASON_REQUIRED",
-            error: "Alasan void wajib diisi.",
+            error: "Alasan pembatalan wajib diisi.",
         }, { status: 400 });
     }
 
@@ -71,14 +71,14 @@ export async function POST(request: Request, context: Context) {
                 .from(claimWorkflow)
                 .where(eq(claimWorkflow.id, id));
             if (!workflow) {
-                return { error: { status: 404, code: "CLAIM_WORKFLOW_NOT_FOUND", message: "Claim Workflow not found" } } as const;
+                return { error: { status: 404, code: "CLAIM_WORKFLOW_NOT_FOUND", message: "Klaim tidak ditemukan." } } as const;
             }
             if (workflow.status === claimWorkflowStatuses.closed) {
                 return {
                     error: {
                         status: 409,
                         code: "CLAIM_PAYMENT_VOID_CLOSED",
-                        message: "Tidak dapat void pembayaran pada workflow yang sudah Closed.",
+                        message: "Klaim ini sudah ditutup, jadi pembayarannya tidak bisa dibatalkan.",
                     },
                 } as const;
             }
@@ -93,7 +93,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 409,
                         code: "MULTI_SUBMISSION_PAYMENT_ROUTE_DISABLED",
-                        message: "Workflow memiliki beberapa No Claim. Void pembayaran lewat submission.",
+                        message: "Klaim ini punya beberapa No Claim. Batalkan pembayaran lewat berkasnya.",
                     },
                 } as const;
             }
@@ -114,7 +114,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 409,
                         code: "CLAIM_PAYMENT_ALREADY_VOIDED",
-                        message: "Pembayaran ini sudah pernah di-void.",
+                        message: "Pembayaran ini sudah dibatalkan.",
                     },
                 } as const;
             }
@@ -272,6 +272,6 @@ export async function POST(request: Request, context: Context) {
         });
     } catch (error) {
         console.error("[CLAIM WORKFLOW PAYMENT VOID ERROR]", error);
-        return NextResponse.json({ ok: false, error: "Gagal void pembayaran." }, { status: 500 });
+        return NextResponse.json({ ok: false, error: "Pembayaran gagal dibatalkan. Coba lagi." }, { status: 500 });
     }
 }

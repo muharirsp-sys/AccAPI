@@ -47,7 +47,7 @@ export type PermintaanTax = {
 export async function aksiTax(database: Database, { workflowId, aksi, berkas, catatan, aktor }: PermintaanTax): Promise<void> {
     if (!berkas.length || new Set(berkas.map((b) => b.id)).size !== berkas.length) throw new GalatKlaim(400, "CLAIM_TAX_BERKAS_REQUIRED", "Pilih berkas yang diproses.");
     if (catatan.length > CATATAN_TAX_MAKS) throw new GalatKlaim(400, "CLAIM_TAX_NOTE_TOO_LONG", `Catatan paling banyak ${CATATAN_TAX_MAKS} karakter.`);
-    if (aksi === "kembalikan" && !catatan) throw new GalatKlaim(400, "CLAIM_TAX_NOTE_REQUIRED", "Tulis apa yang harus diperbaiki Claim.");
+    if (aksi === "kembalikan" && !catatan) throw new GalatKlaim(400, "CLAIM_TAX_NOTE_REQUIRED", "Tulis apa yang harus diperbaiki tim Klaim.");
     const bukan = aksi === "kirim" ? "" : alasanBukanPemeriksa(aktor.role, aktor.izin);
     if (bukan) throw new GalatKlaim(403, "CLAIM_TAX_FORBIDDEN", bukan);
     await database.transaction(async (tx) => {
@@ -57,14 +57,14 @@ export async function aksiTax(database: Database, { workflowId, aksi, berkas, ca
             const b = peta.get(minta.id);
             if (!b) throw new GalatKlaim(404, "CLAIM_SUBMISSION_NOT_FOUND", "Berkas klaim tidak ditemukan. Muat ulang halaman.");
             const sebut = sebutBerkas(b);
-            if (!berkasTerbuka(b.status)) throw new GalatKlaim(409, "CLAIM_TAX_INVALID_STATE", `${sebut} sudah ditandai siap atau dikirim; pemeriksaan Tax hanya untuk berkas Draf atau Perlu revisi.`);
+            if (!berkasTerbuka(b.status)) throw new GalatKlaim(409, "CLAIM_TAX_INVALID_STATE", `${sebut} sudah ditandai siap atau dikirim. Pemeriksaan Tax hanya untuk berkas Draf atau Perlu revisi.`);
             if (minta.sidik !== b.sidik) throw new GalatKlaim(409, "CLAIM_TAX_BERUBAH", `Isi ${sebut} berubah sejak halaman dibuka. Muat ulang, periksa lagi, lalu ulangi.`);
-            if (b.tahap === "tidak_perlu") throw new GalatKlaim(409, "CLAIM_TAX_TIDAK_PERLU", `${sebut} tanpa PPN/PPh; tidak perlu ke Tax.`);
+            if (b.tahap === "tidak_perlu") throw new GalatKlaim(409, "CLAIM_TAX_TIDAK_PERLU", `${sebut} tidak punya PPN/PPh, jadi tidak perlu ke Tax.`);
             if (!bolehAksiTax(aksi, b.tahap)) throw new GalatKlaim(409, "CLAIM_TAX_INVALID_STATE", `${sebut} ${AKSI_TAX[aksi].tolak}.`);
             if (aksi === "kirim") {
                 if (alasanIsi(b)) throw new GalatKlaim(422, "CLAIM_BERKAS_BELUM_LENGKAP", `${sebut} ${alasanIsi(b)}.`);
             } else if ((await pelakuBerkas(tx, b)).has(aktor.id)) {
-                throw new GalatKlaim(403, "CLAIM_TAX_FORBIDDEN", `Anda mengirim atau mengubah isi ${sebut}, jadi keputusannya harus oleh anggota Tax lain.`);
+                throw new GalatKlaim(403, "CLAIM_TAX_FORBIDDEN", `Anda mengirim atau mengubah isi ${sebut}, jadi yang memutuskan harus anggota Tax lain.`);
             }
             const versi = aksi === "kirim" ? b.versi + 1 : b.versi;
             await tx.insert(claimTaxReview).values({

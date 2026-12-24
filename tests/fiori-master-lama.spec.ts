@@ -325,7 +325,7 @@ test("Master Barang: selama rincian principal baru dimuat, tombol principal lama
 // ------------------------------------------------------------------------------------------------------ Laporan klaim
 const LAPORAN = {
     ok: true, rowCount: 2,
-    columns: [{ key: "claimWorkflowNo", label: "No Claim Workflow" }, { key: "submissionStatus", label: "Submission Status" }, { key: "totalClaim", label: "Total Claim" }, { key: "createdAt", label: "Dibuat" }],
+    columns: [{ key: "claimWorkflowNo", label: "No Claim Workflow" }, { key: "submissionStatus", label: "Status berkas" }, { key: "totalClaim", label: "Total klaim" }, { key: "createdAt", label: "Dibuat pada" }],
     rows: [
         { submissionId: "s1", claimWorkflowNo: "CLM/001/PA/10/2026", submissionStatus: "Partially Paid", totalClaim: 12398750, createdAt: "2026-10-05T01:30:00Z" },
         { submissionId: "s2", claimWorkflowNo: "CLM/002/PA/10/2026", submissionStatus: "Draft", totalClaim: 4700000, createdAt: "2026-10-04T06:00:00Z" },
@@ -372,14 +372,14 @@ test("Laporan klaim: memuat, kosong, galat tanpa pesan, bagian dan saringan, und
     const unduh = page.waitForEvent("download");
     await main.getByRole("button", { name: "Unduh CSV Ringkasan" }).click();
     expect((await unduh).suggestedFilename()).toBe("claim-summary-report.csv");
-    await expect(main.getByRole("status").filter({ hasText: "Unduhan CSV Ringkasan selesai." })).toBeVisible();
+    await expect(main.getByRole("status").filter({ hasText: "CSV Ringkasan sudah diunduh." })).toBeVisible();
 
     mode = "kosong"; await page.reload();
-    await expect(main.getByRole("heading", { name: "Tidak ada data untuk saringan ini" })).toBeVisible(NAV);
+    await expect(main.getByRole("heading", { name: "Tidak ada data yang cocok dengan filter" })).toBeVisible(NAV);
     mode = "galat"; await page.reload();
     await expect(main.getByRole("alert").filter({ hasText: "Server sedang bermasalah" })).toBeVisible(NAV);
     await expect(main.getByText(/Unexpected token/)).toHaveCount(0);
-    await expect(main.getByText("Tidak ada data untuk saringan ini")).toHaveCount(0); // galat bukan kosong
+    await expect(main.getByText("Tidak ada data yang cocok dengan filter")).toHaveCount(0); // galat bukan kosong
     mode = "kosongan"; await main.getByRole("button", { name: "Coba lagi" }).click();
     await expect(main.getByRole("alert").filter({ hasText: "Server sedang bermasalah" })).toBeVisible(NAV); // galat tanpa pesan tetap berisi
     mode = "data"; await main.getByRole("button", { name: "Coba lagi" }).click();

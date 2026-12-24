@@ -16,20 +16,20 @@ const isAction = (v: unknown): v is ClaimWorkflowAction => typeof v === "string"
 
 export async function POST(request: Request, context: Context) {
     const actor = await requireClaimSession();
-    if (!actor) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     const gate = await requirePermissionH("claim_workflow.approve");
     if (gate.response) return gate.response;
 
     const body = (await request.json().catch(() => null)) as { action?: unknown; submissionIds?: unknown; note?: unknown } | null;
     if (!isAction(body?.action)) {
-        return NextResponse.json({ ok: false, code: "CLAIM_WORKFLOW_INVALID_ACTION", error: `Aksi harus salah satu dari: ${Object.keys(claimWorkflowTransitions).join(", ")}.` }, { status: 400 });
+        return NextResponse.json({ ok: false, code: "CLAIM_WORKFLOW_INVALID_ACTION", error: `Aksi tidak dikenal. Pilih salah satu: ${Object.keys(claimWorkflowTransitions).join(", ")}.` }, { status: 400 });
     }
     const ids = body.submissionIds;
     if (!Array.isArray(ids) || !ids.length || !ids.every((v) => typeof v === "string" && v)) {
         return NextResponse.json({ ok: false, code: "CLAIM_SUBMISSION_REQUIRED", error: "Pilih berkas klaim yang diproses." }, { status: 400 });
     }
     if (body.note != null && typeof body.note !== "string") {
-        return NextResponse.json({ ok: false, code: "CLAIM_WORKFLOW_INVALID_NOTE", error: "Catatan harus berupa teks." }, { status: 400 });
+        return NextResponse.json({ ok: false, code: "CLAIM_WORKFLOW_INVALID_NOTE", error: "Catatan tidak terbaca. Tulis ulang." }, { status: 400 });
     }
     try {
         await ubahStatusBerkas(db, { workflowId: (await context.params).id, action: body.action, submissionIds: ids, note: body.note?.trim() || null, aktor: actor });

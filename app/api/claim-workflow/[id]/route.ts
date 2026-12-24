@@ -46,7 +46,7 @@ function normalizeFinancePaymentMethod(value: string | null | undefined): string
 export async function GET(_request: Request, context: Context) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const gate = await requirePermissionH("claim_workflow.view");
     if (gate.response) return gate.response;
@@ -63,7 +63,7 @@ export async function GET(_request: Request, context: Context) {
             .where(eq(claimWorkflow.id, id));
 
         if (!row) {
-            return NextResponse.json({ ok: false, error: "Claim Workflow not found" }, { status: 404 });
+            return NextResponse.json({ ok: false, error: "Klaim tidak ditemukan." }, { status: 404 });
         }
 
         const items = await db
@@ -126,7 +126,7 @@ export async function GET(_request: Request, context: Context) {
                 alasan: { isi: alasanIsi(b), dokumen: alasanDokumen(b), siap: alasanSiap(b) },
                 // null = tidak ada yang perlu diputus; "" = akun ini boleh memutus; selain itu = alasan ia tidak boleh.
                 alasanPutus: b.tahap !== "menunggu" || !berkasTerbuka(b.status) ? null
-                    : bukanPemeriksa || ((await pelakuBerkas(db, b)).has(actor.id) ? "Anda mengirim atau mengubah isi berkas ini; keputusannya oleh anggota Tax lain." : ""),
+                    : bukanPemeriksa || ((await pelakuBerkas(db, b)).has(actor.id) ? "Anda mengirim atau mengubah isi berkas ini, jadi yang memutuskan harus anggota Tax lain." : ""),
             });
         }
         const aktif = new Set(berkas.filter(berkasAktif).map((b) => b.id));
@@ -175,13 +175,13 @@ export async function GET(_request: Request, context: Context) {
         const activeSubsMissingNoClaim = activeSubmissions.filter((s) => berkasTerbuka(s.status) && !s.noClaim?.trim());
         const canGenerateNoClaim = canManageClaim && offFinanceGate.isPaid && activeSubsMissingNoClaim.length > 0;
         const noClaimGateReason = !canManageClaim
-            ? "Role Anda tidak memiliki akses untuk assign No Claim."
+            ? "Akun Anda belum punya izin mengisi No Claim."
             : !offFinanceGate.isPaid
-                ? offFinanceGate.reason || "Menunggu validasi keuangan OFF Program. No Claim baru bisa dibuat setelah Finance OFF Paid."
+                ? offFinanceGate.reason || "No Claim baru bisa dibuat setelah Keuangan melunasi pengajuan OFF ini."
                 : !adaTerbuka
-                    ? "Semua berkas sudah ditandai siap atau dikirim; No Claim terkunci."
+                    ? "Semua berkas sudah ditandai siap atau dikirim, jadi No Claim tidak bisa diubah."
                     : activeSubsMissingNoClaim.length === 0
-                        ? "Semua berkas aktif sudah memiliki No Claim."
+                        ? "Semua berkas aktif sudah punya No Claim."
                         : null;
         const canRecordPayment = canManageClaim && activeSubmissions.some((s) => isSubmissionPaymentAllowedStatus(s.status) && Number(s.remainingAmount || 0) > 0);
         const canVoidPayment = canManageClaim && row.workflow.status !== claimWorkflowStatuses.closed;
@@ -191,7 +191,7 @@ export async function GET(_request: Request, context: Context) {
         // canClose hanya true bila tidak ada blocker dan actor admin/claim.
         const closeBlockers: string[] = [];
         if (activeSubmissions.length === 0) {
-            closeBlockers.push("Belum ada Berkas Claim aktif.");
+            closeBlockers.push("Belum ada berkas klaim yang aktif.");
         }
         const closeableSubmissions = activeSubmissions.filter((submission) => {
             if (submission.status === claimWorkflowStatuses.closed) return false;
@@ -215,10 +215,10 @@ export async function GET(_request: Request, context: Context) {
             (submission) => submission.status !== claimWorkflowStatuses.closed,
         );
         if (row.workflow.status === claimWorkflowStatuses.cancelled) {
-            closeBlockers.push("Claim Workflow sudah Cancelled, tidak dapat di-Close.");
+            closeBlockers.push("Klaim ini sudah dibatalkan, jadi tidak bisa ditutup.");
         }
         if (openSubmissions.length > 0 && closeableSubmissions.length === 0) {
-            closeBlockers.push("Belum ada Berkas Claim yang memenuhi syarat Close.");
+            closeBlockers.push("Belum ada berkas klaim yang memenuhi syarat ditutup.");
         }
         const canClose = canManageClaim && closeableSubmissions.length > 0;
 
@@ -260,7 +260,7 @@ export async function GET(_request: Request, context: Context) {
                 : activeSubmissions.length === 1
                     ? noClaimList[0] ?? null
                     : noClaimList.length > 0
-                        ? `Multiple No Claim (${noClaimList.length})`
+                        ? `Beberapa No Claim (${noClaimList.length})`
                         : null,
             canEditItems: canManageClaim,
             isReadOnly: !canManageClaim,
@@ -283,6 +283,6 @@ export async function GET(_request: Request, context: Context) {
         });
     } catch (error) {
         console.error("[CLAIM WORKFLOW DETAIL ERROR]", error);
-        return NextResponse.json({ ok: false, error: "Gagal mengambil detail Claim Workflow." }, { status: 500 });
+        return NextResponse.json({ ok: false, error: "Detail klaim gagal dimuat." }, { status: 500 });
     }
 }

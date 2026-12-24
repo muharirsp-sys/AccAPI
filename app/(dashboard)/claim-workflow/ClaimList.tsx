@@ -49,7 +49,7 @@ const KARTU: Array<{ key: Saring; label: string }> = [
     { key: "dikirim", label: "Menunggu bayar" }, { key: "sebagian", label: "Dibayar sebagian" }, { key: "lunas", label: "Lunas, belum ditutup" },
     { key: "ditutup", label: "Ditutup" }, { key: "belumLunas", label: "Belum lunas" },
 ];
-const TINDAKAN: Record<Exclude<Tindakan, "">, string> = { ready_no_claim: "Siap isi No Claim", waiting_finance: "Menunggu Finance OFF", docs_incomplete: "Dokumen belum lengkap", tax_kembali: "Perlu dikirim (ulang) ke Tax" };
+const TINDAKAN: Record<Exclude<Tindakan, "">, string> = { ready_no_claim: "Siap isi No Claim", waiting_finance: "Menunggu Keuangan OFF", docs_incomplete: "Dokumen belum lengkap", tax_kembali: "Perlu dikirim (ulang) ke Tax" };
 const FINANCE_OFF: Record<string, string> = { "Not Started": "Belum mulai", "Waiting Payment": "Menunggu bayar", "Partial Paid": "Dibayar sebagian", Paid: "Lunas", "Need Correction": "Perlu koreksi" };
 
 const noClaimDari = (r: Row) => {
@@ -77,18 +77,18 @@ export default function ClaimList({ permKeys, ditutup }: { permKeys: string[]; d
     const [daftar, muatDaftar] = useLoad(useCallback(async (): Promise<Load<Daftar>> => {
         const r = await ambil<Daftar>("/api/claim-workflow", (j) => {
             const d = j as { ok?: boolean; error?: string; workflows?: Row[]; taxMenunggu?: TaxRow[]; pagination?: { hasMore?: boolean } } | null;
-            if (!d?.ok) throw new Error(d?.error || "Gagal memuat Claim Workflow.");
+            if (!d?.ok) throw new Error(d?.error || "Daftar klaim gagal dimuat.");
             return { workflows: d.workflows ?? [], tax: d.taxMenunggu ?? [], hasMore: Boolean(d.pagination?.hasMore) };
         });
-        return r.status === "galat" ? { ...r, error: pesanGalat("Gagal memuat Claim Workflow.", r.error) } : r;
+        return r.status === "galat" ? { ...r, error: pesanGalat("Daftar klaim gagal dimuat.", r.error) } : r;
     }, []));
     const [out, muatOut] = useLoad(useCallback(async (): Promise<Load<Outstanding>> => {
         const r = await ambil<Outstanding>("/api/claim-workflow/outstanding", (j) => {
             const d = j as { ok?: boolean; error?: string; outstanding?: OutRow[]; summary?: OutSummary } | null;
-            if (!d?.ok) throw new Error(d?.error || "Gagal memuat Outstanding.");
+            if (!d?.ok) throw new Error(d?.error || "Daftar Belum lunas gagal dimuat.");
             return { rows: d.outstanding ?? [], summary: d.summary ?? null };
         });
-        return r.status === "galat" ? { ...r, error: pesanGalat("Gagal memuat Outstanding.", r.error) } : r;
+        return r.status === "galat" ? { ...r, error: pesanGalat("Daftar Belum lunas gagal dimuat.", r.error) } : r;
     }, []));
 
     const semua = useMemo(() => daftar.data?.workflows ?? [], [daftar.data]);
@@ -126,12 +126,12 @@ export default function ClaimList({ permKeys, ditutup }: { permKeys: string[]; d
     const kolomKlaim: Column<Row>[] = [
         { key: "klaim", header: "Klaim", cell: (r) => <><Link className="fi-mono" href={`/claim-workflow/${r.id}`}>{r.claimWorkflowNo}</Link><span className="fi-sub">{r.principleName}</span></> },
         { key: "noclaim", header: "No Claim", cell: (r) => noClaimDari(r) ? <span className="fi-mono">{noClaimDari(r)}</span> : <span className="fi-subtle">Belum ada</span> },
-        { key: "off", header: "OFF / No Pengajuan", secondary: true, cell: (r) => r.offNoPengajuan || KOSONG },
+        { key: "off", header: "No pengajuan OFF", secondary: true, cell: (r) => r.offNoPengajuan || KOSONG },
         { key: "total", header: "Total", align: "end", cell: (r) => rupiah(r.totalClaim) },
         { key: "dibayar", header: "Dibayar", align: "end", secondary: true, cell: (r) => rupiah(r.totalPaid) },
         { key: "sisa", header: "Sisa", align: "end", cell: (r) => rupiah(r.remainingAmount) },
         { key: "status", header: "Status", cell: (r) => <><StatusBadge tone={statusKlaim(r.status).tone}>{statusKlaim(r.status).label}</StatusBadge>{tahapBaris(r).length > 1 && <span className="fi-sub">{ringkasStatus(r.berkas!)}</span>}{perluKeTax(r) && <span className="fi-sub fi-why">Perlu ke Tax</span>}</> },
-        { key: "finance", header: "Finance OFF", secondary: true, cell: (r) => r.offFinanceStatus === "Paid" ? "Lunas" : <><span className="fi-why">{FINANCE_OFF[r.offFinanceStatus ?? ""] ?? "Menunggu"}</span>{r.noClaimGateReason && <span className="fi-sub">{r.noClaimGateReason}</span>}</> },
+        { key: "finance", header: "Pembayaran OFF", secondary: true, cell: (r) => r.offFinanceStatus === "Paid" ? "Lunas" : <><span className="fi-why">{FINANCE_OFF[r.offFinanceStatus ?? ""] ?? "Menunggu"}</span>{r.noClaimGateReason && <span className="fi-sub">{r.noClaimGateReason}</span>}</> },
         { key: "umur", header: "Umur", secondary: true, cell: (r) => { const u = umurBaris(r); return u != null && u > 30 ? <><span className="fi-tnum">{umurTeks(u)}</span> <StatusBadge tone="warn">Lewat 30 hari</StatusBadge></> : <span className="fi-tnum">{umurTeks(u)}</span>; } },
         { key: "dibuat", header: "Dibuat", secondary: true, cell: (r) => tanggalWita(r.createdAt) },
         { key: "aksi", header: "Tindakan", cell: (r) => r.canGenerateNoClaim ? <Link className="fi-btn fi-btn--tertiary" href={`/claim-workflow/${r.id}?focus=no-claim`}>Isi No Claim</Link> : null },
@@ -157,13 +157,13 @@ export default function ClaimList({ permKeys, ditutup }: { permKeys: string[]; d
     const kosongKlaim = semua.length === 0
         ? { title: "Belum ada klaim", message: "Klaim dibuat dari OFF Program Control setelah batch disetujui OM." }
         : q || principal || tindakan
-            ? { title: "Tidak ada klaim yang sesuai saringan", message: "Ubah kata kunci atau hapus saringan." }
-            : { title: `Tidak ada klaim dengan tahap ${labelKartu}`, message: "Pilih kartu lain untuk melihat tahap lain." };
+            ? { title: "Tidak ada klaim yang cocok dengan filter", message: "Ubah kata kunci atau hapus filter." }
+            : { title: `Tidak ada klaim di tahap ${labelKartu}`, message: "Pilih kartu lain untuk melihat tahap lain." };
 
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><span aria-current="page">Claim Workflow</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><span aria-current="page">Claim Workflow</span></li></ol></nav>
                 <div className="fi-page-bar">
                     <h1>Claim Workflow</h1>
                     <span className="fi-spacer" />
@@ -172,16 +172,16 @@ export default function ClaimList({ permKeys, ditutup }: { permKeys: string[]; d
                 <p>Klaim ke principal setelah OFF Program Control: isi No Claim, kirim, catat pembayaran, lalu tutup.</p>
             </header>
 
-            {pesanTutup && <MessageStrip tone="pos" title={`${pesanTutup} ditutup.`} onClose={() => setPesanTutup(undefined)}>Angka kartu sudah memakai data terbaru.</MessageStrip>}
-            {out.status === "galat" && !out.data && !isOut && <MessageStrip tone="neg" title={out.error}>Angka Belum lunas tidak tampil; ini bukan nol. <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatOut}>Coba lagi</button></MessageStrip>}
+            {pesanTutup && <MessageStrip tone="pos" title={`${pesanTutup} ditutup.`} onClose={() => setPesanTutup(undefined)}>Angka di kartu sudah diperbarui.</MessageStrip>}
+            {out.status === "galat" && !out.data && !isOut && <MessageStrip tone="neg" title={out.error}>Angka di kartu Belum lunas tidak tampil, bukan berarti nol. <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatOut}>Coba lagi</button></MessageStrip>}
 
             {daftar.status === "memuat" && !daftar.data ? <div className="fi-panel"><Skeleton rows={2} label="Memuat ringkasan klaim" /></div> : (
-                <div className="fi-kcards" role="group" aria-label="Saring menurut tahap">
+                <div className="fi-kcards" role="group" aria-label="Pilih tahap">
                     {KARTU.map((k) => {
                         const nilai = k.key === "belumLunas" ? belumLunas : k.key === "tax" ? daftar.data?.tax.length ?? null : daftar.data ? jumlah.n[k.key] ?? 0 : null;
                         const kecil = k.key === "belumLunas"
                             ? out.status === "galat" && !out.data ? "gagal dimuat" : ringkas ? `per No Claim · ${rupiah(ringkas.totalOutstanding)}` : "memuat…"
-                            : k.key === "tax" ? "berkas ber-PPN/PPh"
+                            : k.key === "tax" ? "berkas dengan PPN/PPh"
                             : k.key === "draf" ? (jumlah.perluNoClaim ? `${jumlah.perluNoClaim} siap isi No Claim` : "No Claim & dokumen")
                             : k.key === "dikirim" || k.key === "sebagian" ? `sisa ${rupiah(jumlah.sisa[k.key] ?? 0)}` : undefined;
                         const waspada = (k.key === "dikirim" || k.key === "sebagian" || k.key === "belumLunas" || k.key === "tax") && (nilai ?? 0) > 0;
@@ -197,8 +197,8 @@ export default function ClaimList({ permKeys, ditutup }: { permKeys: string[]; d
             )}
 
             <div className="fi-panel" style={{ padding: 0, overflow: "clip" }}>
-                <FilterBar title="Saringan" activeCount={saringAktif} onReset={() => { setPrincipal(""); setTindakan(""); setCari(""); }}
-                    search={<FormField label="Cari">{(a11y) => <input {...a11y} className="fi-input" type="search" placeholder="CLM, No Claim, principal, No Pengajuan" value={cari} onChange={(e) => setCari(e.target.value)} />}</FormField>}
+                <FilterBar title="Filter" activeCount={saringAktif} onReset={() => { setPrincipal(""); setTindakan(""); setCari(""); }}
+                    search={<FormField label="Cari">{(a11y) => <input {...a11y} className="fi-input" type="search" placeholder="CLM, No Claim, principal, No pengajuan" value={cari} onChange={(e) => setCari(e.target.value)} />}</FormField>}
                     fields={<>
                         <FormField label="Principal">{(a11y) => <select {...a11y} className="fi-input" value={principal} onChange={(e) => setPrincipal(e.target.value)}><option value="">Semua principal</option>{principals.map((p) => <option key={p}>{p}</option>)}</select>}</FormField>
                         {pakaiTindakan && <FormField label="Perlu tindakan">{(a11y) => <select {...a11y} className="fi-input" value={tindakan} onChange={(e) => setTindakan(e.target.value as Tindakan)}><option value="">Semua</option>{Object.entries(TINDAKAN).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}</FormField>}
@@ -212,13 +212,13 @@ export default function ClaimList({ permKeys, ditutup }: { permKeys: string[]; d
             {isTax ? (
                 <ResponsiveTable<TaxRow> title="Menunggu Tax per No Claim" count={barisTax.length} columns={kolomTax} rows={barisTax} rowKey={(r) => r.submissionId}
                     status={daftar.status} error={daftar.error} onRetry={muatDaftar}
-                    empty={(daftar.data?.tax.length ?? 0) === 0 ? { title: "Tidak ada berkas yang menunggu Tax", message: "Berkas ber-PPN/PPh muncul di sini setelah Claim mengirimnya ke Tax." } : { title: "Tidak ada berkas yang sesuai saringan", message: "Ubah kata kunci atau hapus saringan." }}
+                    empty={(daftar.data?.tax.length ?? 0) === 0 ? { title: "Tidak ada berkas yang menunggu Tax", message: "Berkas dengan PPN/PPh muncul di sini setelah tim Klaim mengirimnya ke Tax." } : { title: "Tidak ada berkas yang cocok dengan filter", message: "Ubah kata kunci atau hapus filter." }}
                     mobileItem={(r) => <ListItem href={`/claim-workflow/${r.workflowId}`} doc={r.claimWorkflowNo} amount={rupiah(r.totalClaim)}
                         title={`${r.principleName} · No Claim ${r.noClaim || "belum ada"}`} meta={`PPN ${rupiah(r.totalPpn)} · PPh ${rupiah(r.totalPph)} · dikirim ${tanggalWita(r.dikirimPada)}`} />} />
             ) : isOut ? (
                 <ResponsiveTable<OutRow> title="Belum lunas per No Claim" count={barisOut.length} columns={kolomOut} rows={barisOut} rowKey={(r) => r.submissionId}
                     status={out.status} error={out.error} onRetry={muatOut}
-                    empty={(out.data?.rows.length ?? 0) === 0 ? { title: "Tidak ada klaim belum lunas", message: "Semua klaim yang sudah dikirim ke principal sudah lunas atau ditutup." } : { title: "Tidak ada klaim yang sesuai saringan", message: "Ubah kata kunci atau hapus saringan." }}
+                    empty={(out.data?.rows.length ?? 0) === 0 ? { title: "Tidak ada klaim belum lunas", message: "Semua klaim yang sudah dikirim ke principal sudah lunas atau ditutup." } : { title: "Tidak ada klaim yang cocok dengan filter", message: "Ubah kata kunci atau hapus filter." }}
                     mobileItem={(r) => <ListItem href={`/claim-workflow/${r.workflowId}`} doc={r.claimWorkflowNo} amount={rupiah(r.remainingAmount)}
                         title={`${r.principleName} · No Claim ${r.noClaim || "belum ada"}`} meta={`dikirim ${umurTeks(r.daysOutstanding)} lalu`}
                         badge={<StatusBadge tone={statusKlaim(r.status).tone}>{statusKlaim(r.status).label}</StatusBadge>} />} />
@@ -230,9 +230,9 @@ export default function ClaimList({ permKeys, ditutup }: { permKeys: string[]; d
                         meta={umurBaris(r) != null ? `dikirim ${umurTeks(umurBaris(r))} lalu` : "sisa tagihan"}
                         badge={<StatusBadge tone={statusKlaim(r.status).tone}>{statusKlaim(r.status).label}</StatusBadge>} />} />
             )}
-            <p className="fi-small fi-subtle">Umur dihitung sejak dikirim ke principal. Belum lunas dan Menunggu Tax dihitung per No Claim. Klaim yang berkasnya berbeda tahap muncul di setiap kartu tahapnya.</p>
+            <p className="fi-small fi-subtle">Umur dihitung sejak dikirim ke principal. Belum lunas dan Menunggu Tax dihitung per No Claim. Bila berkas satu klaim berbeda tahap, klaim itu muncul di tiap tahapnya.</p>
             {daftar.data?.hasMore && (
-                <VariantNote bl="BL-13">Yang tampil adalah {semua.length} klaim terbaru; kartu (selain Belum lunas dan Menunggu Tax) dan pencarian hanya menghitung klaim yang tampil. Saringan, pencarian, dan halaman belum dikerjakan di database.</VariantNote>
+                <VariantNote bl="BL-13">Yang tampil adalah {semua.length} klaim terbaru. Angka di kartu (selain Belum lunas dan Menunggu Tax), filter, dan pencarian hanya memakai klaim yang tampil. Klaim yang lebih lama belum ikut.</VariantNote>
             )}
         </div>
     );

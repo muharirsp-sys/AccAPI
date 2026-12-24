@@ -154,7 +154,7 @@ export async function buatDokumenBerkas(database: Database, { workflowId, aktor 
         const hasil = await database.transaction(async (tx) => {
             const { workflow, berkas } = await kunciKlaim(tx, workflowId);
             const terbuka = berkas.filter((b) => berkasTerbuka(b.status)), siap = terbuka.filter((b) => !alasanDokumen(b)), pada = new Date();
-            if (!terbuka.length) throw new GalatKlaim(409, "CLAIM_DOCS_INVALID_STATE", "Semua berkas sudah ditandai siap atau dikirim; dokumennya tidak dibuat ulang.");
+            if (!terbuka.length) throw new GalatKlaim(409, "CLAIM_DOCS_INVALID_STATE", "Semua berkas sudah ditandai siap atau dikirim, jadi dokumennya tidak dibuat ulang.");
             if (!siap.length) throw galatTertahan(terbuka[0], alasanDokumen(terbuka[0]));
             lama = siap.flatMap(jalurDokumen);
             for (const b of siap) {
@@ -214,7 +214,7 @@ export async function bacaDokumen(ex: Baca, workflowId: string, jenis: ClaimDocu
     const unik = boleh.filter((b, i) => boleh.findIndex((x) => x[jalur] === b[jalur]) === i); // PDF gabungan klaim lama dibaca sekali
     const isi = await Promise.all(unik.map(async (b) => {
         const p = b[jalur]!;
-        if (!isPathInsideClaimDocumentRoot(p)) throw new GalatKlaim(400, "CLAIM_DOCS_PATH_INVALID", `Lokasi ${label.toLowerCase()} ${sebutBerkas(b)} tidak sah.`);
+        if (!isPathInsideClaimDocumentRoot(p)) throw new GalatKlaim(400, "CLAIM_DOCS_PATH_INVALID", `Lokasi ${label.toLowerCase()} ${sebutBerkas(b)} tidak dikenali. Buat ulang dokumennya.`);
         return readFile(p).catch(() => { throw new GalatKlaim(404, "CLAIM_DOCS_FILE_MISSING", `File ${label.toLowerCase()} ${sebutBerkas(b)} tidak ditemukan. Buat ulang dokumennya.`); });
     }));
     if (submissionId) return { nama: file(boleh[0].noClaim ?? boleh[0].id), pdf: isi[0] };

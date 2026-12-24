@@ -15,7 +15,7 @@ import { requirePermissionH } from "@/lib/rbac/resolve";
 export async function GET(request: NextRequest) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const gate = await requirePermissionH("claim_workflow.export");
     if (gate.response) return gate.response;
@@ -37,6 +37,6 @@ export async function GET(request: NextRequest) {
         });
     } catch (error) {
         console.error("[CLAIM REPORT PAID ERROR]", error);
-        return NextResponse.json({ ok: false, error: "Gagal membangun Paid Report." }, { status: 500 });
+        return NextResponse.json({ ok: false, error: "Laporan Pembayaran gagal dimuat." }, { status: 500 });
     }
 }
