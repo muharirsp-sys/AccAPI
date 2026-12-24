@@ -11,7 +11,7 @@ import { Camera } from "lucide-react";
 import { Button, MessageStrip } from "@/components/fiori/core";
 import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
 import CameraCapture from "@/components/form-kontrol/camera-capture";
-import { angkaIsian } from "@/app/(dashboard)/pusat-barang/bersama";
+import { angkaIsian, keIsian } from "@/app/(dashboard)/pusat-barang/bersama";
 import { getCurrentCoords } from "@/lib/form-kontrol/location";
 import { compressEvidencePhoto } from "@/lib/image/compress";
 import { ALASAN_GAGAL, ALASAN_TOLAK, LABEL_COD, fotoWajib, type IsianHasil, type MetodeCod } from "@/lib/pengiriman/aturan";
@@ -43,7 +43,7 @@ const HASIL = { diterima: "Diterima semua", sebagian: "Sebagian", gagal: "Gagal 
 export function HasilNota({ nota, tiba, onTutup, onSimpan }: { nota: NotaRinci; tiba?: string | null; onTutup: () => void; onSimpan: (l: Laporan) => Promise<void> }) {
     const [hasil, setHasil] = useState<IsianHasil["hasil"] | "">(""), [penerima, setPenerima] = useState(""), [alasan, setAlasan] = useState(""), [catatan, setCatatan] = useState(""), [foto, setFoto] = useState<Foto>(null);
     const [barang, setBarang] = useState<Record<number, { diterima: string; alasan: string }>>({}), [ditahan, setDitahan] = useState(false), [ketNota, setKetNota] = useState(""), [uang, setUang] = useState(""), [metode, setMetode] = useState<MetodeCod>("tunai");
-    const isi = nota.barang.map((b) => { const x = barang[b.baris], n = x ? angkaIsian(x.diterima) : b.dikirim; return { b, n, teks: x?.diterima ?? String(b.dikirim), alasan: x?.alasan ?? "", kurang: n !== null && n < b.dikirim }; }), kurang = isi.filter((x) => x.kurang);
+    const isi = nota.barang.map((b) => { const x = barang[b.baris], n = x ? angkaIsian(x.diterima) : b.dikirim; return { b, n, teks: x?.diterima ?? keIsian(b.dikirim), alasan: x?.alasan ?? "", kurang: n !== null && n < b.dikirim }; }), kurang = isi.filter((x) => x.kurang);
     const wajib = hasil !== "" && fotoWajib({ hasil, alasan }), sampai = hasil === "diterima" || hasil === "sebagian", cod = nota.cod && sampai, nominal = rupiah(uang);
     const perluCatatan = (hasil === "gagal" && alasan === "lain") || (hasil === "sebagian" && (isi.length === 0 || kurang.some((x) => x.alasan === "lain")));
     const salah = !hasil ? "Pilih hasil pengirimannya" : sampai && penerima.trim().length < 2 ? "Tulis nama penerima" : hasil === "gagal" && !alasan ? "Pilih alasan gagal kirim"
@@ -87,7 +87,7 @@ export function HasilNota({ nota, tiba, onTutup, onSimpan }: { nota: NotaRinci; 
 
 export function AmbilRetur({ srb, perjalananId, onTutup, onSimpan }: { srb: SrbJalan; perjalananId: number; onTutup: () => void; onSimpan: (l: Laporan) => Promise<void> }) {
     const [isi, setIsi] = useState<Record<string, { jumlah: string; beda: boolean }>>({}), [catatan, setCatatan] = useState(""), [foto, setFoto] = useState<Foto>(null);
-    const baris = srb.baris.map((b) => { const sisa = Math.max(0, b.disetujui - b.diambil), x = isi[b.returId] ?? { jumlah: String(sisa), beda: false }; return { b, sisa, ...x, n: angkaIsian(x.jumlah) }; }).filter((x) => x.sisa > 0), diambil = baris.filter((x) => (x.n ?? 0) > 0);
+    const baris = srb.baris.map((b) => { const sisa = Math.max(0, b.disetujui - b.diambil), x = isi[b.returId] ?? { jumlah: keIsian(sisa), beda: false }; return { b, sisa, ...x, n: angkaIsian(x.jumlah) }; }).filter((x) => x.sisa > 0), diambil = baris.filter((x) => (x.n ?? 0) > 0);
     const salah = baris.some((x) => x.n === null || !Number.isInteger(x.n) || x.n < 0) ? "Jumlah harus angka bulat" : baris.some((x) => x.n! > x.sisa) ? "Jumlah melebihi yang tertulis di SRB" : !diambil.length ? "Isi jumlah barang yang diambil"
         : diambil.some((x) => x.beda) && catatan.trim().length < 5 ? "Tulis perbedaan kondisinya (minimal 5 huruf)" : !foto ? "Ambil foto barangnya" : undefined;
     return (

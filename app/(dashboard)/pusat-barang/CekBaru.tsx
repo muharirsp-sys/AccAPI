@@ -12,7 +12,7 @@ import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
 import { CATATAN_MIN, IZIN_PB, LABEL_SEMENTARA, LABEL_TINGKAT, type Banding, type StatusSementara, type Tingkat } from "@/lib/pusat-barang/aturan";
 import type { BarisSementara, KodeAsing, PilihanBarang } from "@/lib/pusat-barang/db";
 import { hariIniWita, waktuWita } from "@/lib/tampil";
-import { angkaIsian, PilihBarang, PilihPrincipal, Tunggu, tindak, useBagian, useSebagian, type Bersama } from "./bersama";
+import { angkaIsian, keIsian, PilihBarang, PilihPrincipal, Tunggu, tindak, useBagian, useSebagian, type Bersama } from "./bersama";
 
 const NADA: Record<Tingkat, Tone> = { sama: "neg", bertentangan: "neg", ganti_nama: "warn", mirip: "info", ukuran_lain: "neu" }, NADA_S: Record<StatusSementara, Tone> = { menunggu: "warn", final: "pos", batal: "neu" };
 const KOSONG = { principal: "", nama: "", barcode: "", kodePrincipal: "", isi: "", satuan: "", harga: "", keterangan: "" };
@@ -104,7 +104,7 @@ function Sementara({ izin, berubah }: Pick<Bersama, "izin" | "berubah">) {
 }
 
 function DialogFinal({ s, onTutup, onSelesai }: { s: BarisSementara; onTutup: () => void; onSelesai: (b: Berkas[], no: string) => void }) {
-    const [barang, setBarang] = useState<PilihanBarang | null>(null), [satuan, setSatuan] = useState(s.satuan), [isi, setIsi] = useState(s.isiKarton ? String(s.isiKarton).replace(".", ",") : "");
+    const [barang, setBarang] = useState<PilihanBarang | null>(null), [satuan, setSatuan] = useState(s.satuan), [isi, setIsi] = useState(s.isiKarton ? keIsian(s.isiKarton) : "");
     const kurang = !barang ? "Pilih barangnya dulu" : !satuan.trim() ? "Isi satuannya" : !(angkaIsian(isi) ?? 0) ? "Isi jumlah per karton" : undefined;
     return (
         <ConfirmDialog open onClose={onTutup} title={`Hubungkan ${s.kode} ke barang resmi`} confirmLabel="Hubungkan" confirmDisabled={kurang} factsAlign="start"

@@ -1,7 +1,7 @@
 /*
  * Tujuan: Bagian yang dipakai semua layar Pusat Barang: baca satu bagian, kirim tindakan, pilih barang Accurate, daftar principal, dan tabel yang dibuka bertahap.
  * Caller: PusatBarang, Beres, CekBaru, Kemasan, Katalog; angkaIsian juga Stok, Pengiriman, Retur, Kredit. Dependensi: GET|POST /api/pusat-barang, components/fiori, lib/angka-lokal.
- * Main Functions: useBagian, tindak, angkaIsian, PilihBarang, PilihPrincipal, useSebagian.
+ * Main Functions: useBagian, tindak, angkaIsian, keIsian, PilihBarang, PilihPrincipal, useSebagian.
  * Side Effects: HTTP.
  */
 "use client";
@@ -21,6 +21,8 @@ export const tindak = (aksi: string, isi: Record<string, unknown>) => kirim(URL_
 export const useBagian = <T,>(bagian: string) => useLoad(useCallback(() => baca(`${URL_PB}?bagian=${bagian}`, (j) => j.rows as T[], "Data gagal dimuat."), [bagian]));
 /** Angka dari isian: titik = pemisah ribuan ("12.500" = 12500), koma = desimal ("1,125" = 1,125); kosong atau bukan angka = null. */
 export const angkaIsian = (s: string) => { const t = s.trim(), n = /^\d+,\d+$/.test(t) ? Number(t.replace(",", ".")) : parseLocaleNumber(t); return /\d/.test(t) && Number.isFinite(n) ? n : null; };
+/** Kebalikan angkaIsian untuk nilai awal isian: 1.125 (angka) = "1,125", supaya titiknya tidak terbaca sebagai ribuan. */
+export const keIsian = (n: number) => String(n).replace(".", ",");
 
 /** Kerangka memuat/galat; `null` = data siap ditampilkan. */
 export function Tunggu({ load, ulang, label }: { load: Load<unknown>; ulang: () => void; label: string }) {
