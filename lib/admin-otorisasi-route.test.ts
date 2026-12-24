@@ -10,7 +10,6 @@ import { adminDariBaris, evaluasiPenjaga, jawabGalat, pilihUtama, roleSisa, role
 import * as grup from "../app/api/admin/groups/route.ts";
 import * as grupId from "../app/api/admin/groups/[id]/route.ts";
 import * as anggota from "../app/api/admin/groups/[id]/members/route.ts";
-import * as userGrup from "../app/api/admin/users/[id]/group/route.ts";
 import * as daftar from "../app/api/admin/users/permissions/route.ts";
 import * as buatUser from "../app/api/admin/users/route.ts";
 import * as sandi from "../app/api/admin/users/[id]/password/route.ts";
@@ -54,7 +53,6 @@ const TULIS: Array<[string, Handler, string]> = [
     ["DELETE groups/[id]", grupId.DELETE, "DELETE"],
     ["POST members", anggota.POST, "POST"],
     ["DELETE members", anggota.DELETE, "DELETE"],
-    ["POST users/[id]/group", userGrup.POST, "POST"],
     ["POST users", buatUser.POST as unknown as Handler, "POST"],
     ["POST users/[id]/password", sandi.POST, "POST"],
     ["POST users/[id]/status", status.POST, "POST"],

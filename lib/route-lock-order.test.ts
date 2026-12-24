@@ -27,9 +27,6 @@ const CLAIM_ROUTES = [
     `${SUB}/payments/[paymentId]/void/route.ts`,
     `${SUB}/close/route.ts`,
     `${SUB}/route.ts`,
-    `${CW}/no-claim/route.ts`,
-    `${CW}/submissions/route.ts`,
-    `${CW}/submissions/from-items/route.ts`,
     `${SUB}/items/route.ts`,
     `${CW}/items/[itemId]/route.ts`,
 ];
