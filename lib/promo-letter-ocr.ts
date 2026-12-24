@@ -98,20 +98,20 @@ export async function ocrLetterOutlets(
 ): Promise<OcrLetterResult> {
     const config = ocrStatus();
     const apiKey = (process.env.MISTRAL_API_KEY ?? "").trim();
-    if (!apiKey || /\s/.test(apiKey)) throw new Error("MISTRAL_API_KEY belum dikonfigurasi di server");
+    if (!apiKey || /\s/.test(apiKey)) throw new Error("Pembaca surat belum diatur di server. Hubungi Admin.");
     if (raw.byteLength > 20 * 1024 * 1024) throw new Error("Gunakan PDF maksimal 20 MB");
 
     let source: PDFDocument;
     try {
         source = await PDFDocument.load(raw, { ignoreEncryption: false });
     } catch {
-        throw new Error("PDF rusak, terkunci, atau tidak dapat dibaca");
+        throw new Error("PDF rusak, berkata sandi, atau tidak bisa dibaca");
     }
     const count = source.getPageCount();
     // Tidak ada halaman yang dipotong otomatis: lampiran yang terpotong diam-diam berarti
     // peserta yang hilang, dan yang hilang akan terlihat persis seperti "bukan peserta".
     if (count < 1 || count > config.maxPages) {
-        throw new Error(`PDF harus berisi 1–${config.maxPages} halaman; tidak ada halaman yang dipotong otomatis`);
+        throw new Error(`PDF harus berisi 1–${config.maxPages} halaman. Bagi suratnya menjadi beberapa berkas.`);
     }
 
     const ringkas = [...catalog]
@@ -194,27 +194,27 @@ async function annotate(slice: string, index: number, apiKey: string, prompt: st
     });
     if (!response.ok) {
         // Isi jawaban TIDAK ikut disebut: ia bisa memuat potongan dokumen dan kunci.
-        throw new Error(`Mistral belum berhasil memproses halaman ${index + 1} (HTTP ${response.status}). Periksa konfigurasi atau kuota, lalu coba lagi.`);
+        throw new Error(`Halaman ${index + 1} gagal dibaca (kode ${response.status}). Coba lagi. Bila tetap gagal, hubungi Admin.`);
     }
     const data = await response.json() as Record<string, unknown>;
     const pages = Array.isArray(data.pages) ? data.pages as Record<string, unknown>[] : [];
     if (pages.length !== 1 || typeof pages[0]?.markdown !== "string") {
-        throw new Error(`Hasil OCR halaman ${index + 1} tidak lengkap; tidak ada hasil parsial yang dipakai`);
+        throw new Error(`Halaman ${index + 1} belum terbaca lengkap, jadi tidak ada yang disimpan. Coba lagi.`);
     }
     let annotation: unknown = null;
     try {
         annotation = JSON.parse(String(data.document_annotation ?? "null"));
     } catch {
-        throw new Error(`Anotasi halaman ${index + 1} tidak dapat dibaca; tidak ada hasil parsial yang dipakai`);
+        throw new Error(`Halaman ${index + 1} belum terbaca lengkap, jadi tidak ada yang disimpan. Coba lagi.`);
     }
     const parsed = annotation as { rows?: unknown; warnings?: unknown } | null;
     if (!parsed || !Array.isArray(parsed.rows) || parsed.rows.length > 1000) {
-        throw new Error(`Anotasi halaman ${index + 1} tidak dapat ditinjau; hasil parsial ditolak`);
+        throw new Error(`Halaman ${index + 1} belum terbaca lengkap, jadi tidak ada yang disimpan. Coba lagi.`);
     }
     const rows: OcrOutletRow[] = [];
     for (const row of parsed.rows as Record<string, unknown>[]) {
         if (!row || FIELDS.some((field) => typeof row[field] !== "string" || String(row[field]).length > 2000)) {
-            throw new Error(`Struktur baris halaman ${index + 1} tidak valid; hasil parsial ditolak`);
+            throw new Error(`Halaman ${index + 1} belum terbaca lengkap, jadi tidak ada yang disimpan. Coba lagi.`);
         }
         rows.push(Object.fromEntries(FIELDS.map((field) => [field, String(row[field]).trim()])) as OcrOutletRow);
     }

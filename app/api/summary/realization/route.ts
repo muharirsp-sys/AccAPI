@@ -18,17 +18,17 @@ async function access(edit = false) {
     const gate = await resolveRequestPermissionsH();
     if (gate.response) return gate.response;
     if (!gate.perms?.has("summary.view") || !gate.perms.has(edit ? "order.edit" : "order.view"))
-        return NextResponse.json({ error: "Akses Summary dan order diperlukan" }, { status: 403 });
+        return NextResponse.json({ error: "Butuh izin Summary dan order. Hubungi Admin." }, { status: 403 });
 }
 const validDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0,10) === s;
 export async function GET(request: NextRequest) {
     const denied = await access(); if (denied) return denied;
     const q = request.nextUrl.searchParams, from = q.get("from") || "", to = q.get("to") || "";
     if (!validDate(from) || !validDate(to) || from > to || Date.parse(to)-Date.parse(from)>366*86400000)
-        return NextResponse.json({ error: "Pilih periode valid, maksimal satu tahun" }, { status: 400 });
+        return NextResponse.json({ error: "Pilih tanggal awal dan akhir yang benar, maksimal satu tahun" }, { status: 400 });
     const cursorDate = q.get("afterDate"), cursorId = q.get("afterId");
     if (cursorDate && (!validDate(cursorDate) || !cursorId || cursorId.length > 80))
-        return NextResponse.json({ error: "Posisi halaman tidak valid" }, { status: 400 });
+        return NextResponse.json({ error: "Halaman berikutnya gagal dibaca. Tampilkan ulang laporannya." }, { status: 400 });
     const rows = await db.select({ orderId: invoiceOutbox.orderId, customer: invoiceOutbox.customerNo, date: invoiceOutbox.orderDate,
         state: invoiceOutbox.state, invoiceId: invoiceOutbox.accurateId, invoiceNumber: invoiceOutbox.accurateNumber,
         databaseId: invoiceOutbox.accurateDbId, snapshot: invoiceOutbox.programSnapshot,
@@ -49,12 +49,12 @@ export async function POST(request: NextRequest) {
     const publicUrl = process.env.BETTER_AUTH_URL || process.env.NEXT_PUBLIC_APP_URL
         || (process.env.NODE_ENV === "production" ? "" : request.nextUrl.origin);
     if (!hasExpectedOrigin(request.headers.get("origin"), publicUrl))
-        return NextResponse.json({ error: "Asal permintaan tidak cocok" }, { status: 403 });
+        return NextResponse.json({ error: "Permintaan ditolak. Muat ulang halaman, lalu coba lagi." }, { status: 403 });
     const body = await request.json().catch(()=>null);
     if (!body || typeof body.orderId !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(body.orderId))
-        return NextResponse.json({ error: "ID order tidak valid" }, { status: 400 });
+        return NextResponse.json({ error: "Nomor order tidak dikenali. Muat ulang halaman." }, { status: 400 });
     const resolved = await resolveSyncCredentials();
-    if (!resolved.creds) return NextResponse.json({ error: "Sesi Accurate belum siap" }, { status: 503 });
+    if (!resolved.creds) return NextResponse.json({ error: "Sesi Accurate sedang tidak aktif. Hubungi Admin." }, { status: 503 });
     try { return NextResponse.json({ ok: true, realization: await refreshRealization(body.orderId, resolved.creds) }); }
     catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Pemeriksaan gagal" }, { status: 409 }); }
 }

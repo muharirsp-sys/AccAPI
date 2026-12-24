@@ -63,8 +63,8 @@ async function simulasiPenuh(letter: PublishedLetter) {
     const hasil = simulateLetter(letter, uji), ada = new Set(known.map((row) => row.no)), hilang = itemCodes.filter((code) => !ada.has(code));
     // Barang hantu disebut sejak simulasi: aturan untuk barang yang tidak ada tidak menahan apa pun.
     if (hilang.length) {
-        hasil.warnings.unshift(`${hilang.length} kode barang TIDAK ADA di master Accurate dan tidak akan `
-            + `dimuat: ${hilang.slice(0, 15).join(", ")}. Aturan untuk barang hantu tidak menahan apa pun.`);
+        hasil.warnings.unshift(`${hilang.length} kode barang tidak ada di master Accurate, jadi aturannya `
+            + `tidak ikut diajukan: ${hilang.slice(0, 15).join(", ")}.`);
     }
     return { hasil, hilang };
 }
@@ -82,14 +82,13 @@ async function fromBackend(request: NextRequest, path: string) {
     try {
         response = await fetch(url, { headers: cookie ? { cookie } : {}, cache: "no-store", signal: AbortSignal.timeout(60_000) });
     } catch {
-        // Sebabnya disebut, bukan "fetch failed": yang membaca pesan ini bukan yang menulis
-        // kodenya, dan "mesin Summary tidak menyala" adalah sesuatu yang bisa ia tindak lanjuti.
-        throw new Error(`Mesin Summary tidak menjawab di ${backendBase()}. Pastikan layanannya menyala.`);
+        // Sebabnya disebut, bukan "fetch failed": yang membaca pesan ini bukan yang menulis kodenya.
+        throw new Error("Server Summary tidak menjawab. Coba lagi sebentar lagi, atau hubungi Admin.");
     }
     if (response.status === 401 || response.status === 403) {
-        throw new Error("Sesi Anda tidak dikenali oleh mesin Summary. Buka halaman Summary sekali lalu coba lagi; pada mesin pengembang, jalur ini memang tidak bisa dipakai karena login dilewati.");
+        throw new Error("Login Anda tidak dikenali server Summary. Buka halaman Summary sekali, lalu coba lagi.");
     }
-    if (!response.ok) throw new Error(`Mesin Summary menolak permintaan (HTTP ${response.status})`);
+    if (!response.ok) throw new Error(`Server Summary menolak permintaan (kode ${response.status}). Coba lagi.`);
     return await response.json() as Record<string, unknown>;
 }
 
@@ -174,7 +173,7 @@ export async function GET(request: NextRequest) {
         try {
             terbit = await fromBackend(request, `/published/${encodeURIComponent(simulate)}`);
         } catch (error) {
-            return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "gagal" }, { status: 502 });
+            return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Publikasi Summary gagal dibaca" }, { status: 502 });
         }
         const letter = letterOf(terbit, simulate);
         const [{ hasil, hilang }, approval] = await Promise.all([
@@ -205,7 +204,7 @@ export async function GET(request: NextRequest) {
                 pengajuan: pengajuan.get(String(entry.draft_id ?? "")) ?? null })),
         });
     } catch (error) {
-        return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "gagal" }, { status: 502 });
+        return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Publikasi Summary gagal dibaca" }, { status: 502 });
     }
 }
 
@@ -214,7 +213,7 @@ export async function POST(request: NextRequest) {
     if (gate.response) return gate.response;
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
     const draftId = text(body?.draftId);
-    if (!draftId) return NextResponse.json({ ok: false, error: "Sebutkan publikasi yang mau diajukan" }, { status: 400 });
+    if (!draftId) return NextResponse.json({ ok: false, error: "Pilih publikasi yang mau diajukan" }, { status: 400 });
 
     // GERBANG PERSETUJUAN. Menerbitkan di Summary saja tidak cukup lagi (permintaan pengguna
     // 2026-09-15): aturan yang lahir dari sini menahan faktur sungguhan dan mengesahkan potongan
@@ -228,16 +227,15 @@ export async function POST(request: NextRequest) {
     if (!setuju?.confirmed) {
     return NextResponse.json({
         ok: false,
-        error: "Publikasi ini belum dinyatakan benar. Jalankan simulasinya dulu, periksa hasilnya, "
-            + "lalu centang \u201cprogram ini sudah benar dan bisa berjalan\u201d.",
+        error: "Program ini belum dinyatakan benar. Jalankan simulasinya, periksa hasilnya, "
+            + "lalu tekan \u201cNyatakan program benar\u201d.",
     }, { status: 409 });
     }
     if (!setuju.fileSize) {
     return NextResponse.json({
         ok: false,
-        error: "Bukti surat bertanda tangan belum diunggah. Sistem bisa menilai apakah aturannya "
-            + "terbaca, tetapi tidak bisa menilai apakah programnya memang disetujui OM dan tim \u2014 "
-            + "jadi buktinya wajib ada sebelum aturannya berlaku.",
+        error: "Bukti surat bertanda tangan belum diunggah. Unggah PDF yang sudah ditandatangani "
+            + "OM dan tim dulu, baru ajukan.",
     }, { status: 409 });
     }
 
@@ -245,7 +243,7 @@ export async function POST(request: NextRequest) {
     try {
         terbit = await fromBackend(request, `/published/${encodeURIComponent(draftId)}`);
     } catch (error) {
-        return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "gagal" }, { status: 502 });
+        return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Publikasi Summary gagal dibaca" }, { status: 502 });
     }
 
     const letter = letterOf(terbit, draftId, text(body?.principal));
@@ -254,7 +252,7 @@ export async function POST(request: NextRequest) {
     if (!hasil.rows.length) {
         return NextResponse.json({
             ok: false,
-            error: "Tidak ada satu pun aturan yang bisa dinyatakan dari publikasi ini",
+            error: "Tidak ada aturan yang bisa dibuat dari publikasi ini. Sebabnya ada di daftar yang ditolak.",
             ditolak: hasil.refused, catatan: hasil.notes,
         }, { status: 422 });
     }
@@ -270,7 +268,7 @@ export async function POST(request: NextRequest) {
         : new Set<string>();
     const hilang = itemCodes.filter((code) => !known.has(code));
     if (hilang.length) {
-        ditolak.push(`${hilang.length} kode barang tidak ada di master Accurate dan tidak dimuat: ${hilang.slice(0, 15).join(", ")}`);
+        ditolak.push(`${hilang.length} kode barang tidak ada di master Accurate, jadi aturannya tidak ikut diajukan: ${hilang.slice(0, 15).join(", ")}`);
     }
     const rows = hasil.rows.filter((row) => !row.itemCode || known.has(row.itemCode));
     if (!rows.length) {
@@ -301,7 +299,7 @@ export async function POST(request: NextRequest) {
             for (const kode of letter.outletCodes) {
                 const atas = kode.toUpperCase();
                 const code = mapping.get(atas) ?? (internal.has(atas) ? atas : "");
-                if (!code || !internal.has(code)) { ditolak.push(`Outlet ${kode} pada daftar publikasi tidak ada di master pelanggan`); continue; }
+                if (!code || !internal.has(code)) { ditolak.push(`Outlet ${kode} di surat ini tidak ada di master pelanggan`); continue; }
                 outlet.push({ listName, customerCode: code, customerName: internal.get(code) ?? "", sourceCode: mapping.has(atas) ? atas : "" });
             }
         }
