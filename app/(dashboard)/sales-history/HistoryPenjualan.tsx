@@ -113,7 +113,7 @@ export default function HistoryPenjualan({ permKeys }: { permKeys: string[] }) {
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Penjualan</span></li><li><span aria-current="page">History Penjualan</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Penjualan</span></li><li><span aria-current="page">History Penjualan</span></li></ol></nav>
                 <div className="fi-page-bar">
                     <h1>History Penjualan</h1>
                     <span className="fi-spacer" />
@@ -124,16 +124,16 @@ export default function HistoryPenjualan({ permKeys }: { permKeys: string[] }) {
 
             {pesanImpor && <MessageStrip tone="pos" title={pesanImpor} onClose={() => setPesanImpor(null)} />}
             {berkas && !dialog && <MessageStrip tone="info" title={`${berkas.name} dipilih, belum diimpor.`}><Button variant="tertiary" onClick={() => setDialog(true)}>Lanjutkan impor…</Button></MessageStrip>}
-            {!principalValid && <MessageStrip tone="info" title={`Principal ${principal} tidak ada di tahun ${tahun}.`}>Saringan principal diabaikan. <Button variant="tertiary" onClick={() => setPrincipal("")}>Hapus</Button></MessageStrip>}
+            {!principalValid && <MessageStrip tone="info" title={`Principal ${principal} tidak ada di tahun ${tahun}.`}>Filter principal diabaikan. <Button variant="tertiary" onClick={() => setPrincipal("")}>Hapus</Button></MessageStrip>}
 
             <div className="fi-panel" style={{ padding: 0, overflow: "clip" }}>
-                <FilterBar title="Saringan" activeCount={saringAktif} onReset={reset}
+                <FilterBar title="Filter" activeCount={saringAktif} onReset={reset}
                     search={<FormField label="Produk" required help="Minimal 2 huruf; nama atau kode produk.">{(a11y) => <input {...a11y} className="fi-input" type="search" placeholder="Ketik nama produk" value={produk} onChange={(e) => { setProduk(e.target.value); setHal({ q: produkQ, n: 1 }); }} />}</FormField>}
                     fields={<>
                         <FormField label="Tahun">{(a11y) => <select {...a11y} className="fi-input" value={tahun} onChange={(e) => { setTahun(e.target.value); setHal({ q: produkQ, n: 1 }); }}><option value="">Semua tahun</option>{(tahunOpts.data ?? []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>}</FormField>
                         <FormField label="Principal">{(a11y) => <select {...a11y} className="fi-input" value={principalAktif} onChange={(e) => { setPrincipal(e.target.value); setHal({ q: produkQ, n: 1 }); }}><option value="">Semua principal</option>{(principalOpts.data ?? []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>}</FormField>
                         <FormField label="Customer" help={customer ? `${customer.nama} · ${customer.kode}`
-                            : customerBelumDipilih ? "Belum dipilih: pilih salah satu dari daftar. Saringan customer belum aktif." : "Ketik nama atau kode, lalu pilih."}>
+                            : customerBelumDipilih ? "Belum dipilih: pilih salah satu dari daftar. Filter customer belum aktif." : "Ketik nama atau kode, lalu pilih."}>
                             {(a11y) => <>
                                 <input {...a11y} className="fi-input" list="fi-hist-customer" placeholder="Nama atau kode toko" value={cariCustomer}
                                     onChange={(e) => { const v = e.target.value; setCariCustomer(v); const hit = (customerOpts.data ?? []).find((c) => `${c.nama} · ${c.kode}` === v || c.kode === v); setCustomer(hit ?? null); setHal({ q: produkQ, n: 1 }); }} />
@@ -154,9 +154,9 @@ export default function HistoryPenjualan({ permKeys }: { permKeys: string[] }) {
             ))}
 
             {!kunciCari ? (
-                <div className="fi-panel"><EmptyState title="Ketik nama produk untuk menampilkan item" message="Saringan Tahun, Principal, dan Customer boleh diisi lebih dulu. Pencarian dimulai dari nama produk, minimal 2 huruf." /></div>
+                <div className="fi-panel"><EmptyState title="Ketik nama produk untuk menampilkan item" message="Filter Tahun, Principal, dan Customer boleh diisi lebih dulu. Pencarian dimulai dari nama produk, minimal 2 huruf." /></div>
             ) : hasil.status === "galat" && !hasil.data ? (
-                <div className="fi-panel"><ErrorState title="Pencarian gagal" message={`${hasil.error}. Saringan tidak berubah; coba lagi.`} onRetry={muatHasil} /></div>
+                <div className="fi-panel"><ErrorState title="Pencarian gagal" message={`${hasil.error}. Filter tidak berubah; coba lagi.`} onRetry={muatHasil} /></div>
             ) : hasil.status === "memuat" && !hasil.data ? (
                 <div className="fi-panel"><Skeleton rows={6} label="Mencari item" /></div>
             ) : (
@@ -164,7 +164,7 @@ export default function HistoryPenjualan({ permKeys }: { permKeys: string[] }) {
                     <ResponsiveTable<Item> title="History item" count={total} columns={kolom} rows={items} rowKey={(r) => String(r.id)}
                         status={hasil.status} error={hasil.error} onRetry={muatHasil}
                         actions={<span className="fi-small fi-subtle">Halaman {halaman} dari {nHalaman}{hasil.data?.totalApproximate ? " (perkiraan)" : ""}</span>}
-                        empty={{ title: "Tidak ada item yang cocok", message: "Ubah kata kunci produk atau saringan." }}
+                        empty={{ title: "Tidak ada item yang cocok", message: "Ubah kata kunci produk atau filter." }}
                         mobileItem={(r) => <ListItem doc={r.referensi} amount={rp(r.hargaTotal)} title={r.namaProduk} meta={`${tanggalWita(r.tanggal)} · ${r.customerNama} · ${Number(r.qty || 0).toLocaleString("id-ID")} ${r.satuan || ""} × ${rp(r.hargaSatuan)} · diskon ${pct(r.diskonRp, r.hargaTotal)}%`} />} />
                     {nHalaman > 1 && (
                         <div className="fi-page-bar">
