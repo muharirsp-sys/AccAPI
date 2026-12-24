@@ -98,7 +98,7 @@ test("AM-042 baris 2: CSV tanpa audit_export -> 403 berkode; JSON tetap 200 (aud
         assert.equal(csv.status, 403, role);
         assert.deepEqual(await csv.json(), {
             ok: false, code: "PERMISSION_REQUIRED", permission: "off_program_control.audit_export",
-            error: "Untuk mengunduh log audit, akun Anda perlu izin OFF Program Control · Ekspor Audit. Minta admin menambahkannya.",
+            error: "Untuk mengunduh riwayat, akun Anda perlu izin OFF Program Control · Unduh Riwayat. Minta admin menambahkannya.",
         });
         assert.equal((await sebagai(role, keys, () => m.audit.GET(req("/api/off-program-control/audit")))).status, 200, `${role} JSON`);
     }

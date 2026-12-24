@@ -58,7 +58,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ ok: true, faktur, pembayaran });
     } catch (e) {
         const pesan = e instanceof TokenAccurateMati || e instanceof SesiAccurateHabis
-            ? "Token/sesi Accurate sistem habis; masuk ulang Accurate di /sesi-accurate." : (e as Error).message;
+            ? "Login Accurate milik sistem sudah habis. Masuk ulang di halaman Sesi Accurate." : (e as Error).message;
         console.error("[internal/faktur-pembelian]", pesan);
         return NextResponse.json({ ok: false, error: `Status faktur pembelian Accurate tidak terbaca: ${pesan}` }, { status: 503 });
     }

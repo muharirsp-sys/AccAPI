@@ -791,9 +791,8 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
             {/* Satu catatan varian per layar, hanya Admin (audit No 80 + tinjauan K2: audiens tetap). Yang tetap terlihat semua akun hanya fakta
                 tugas "No Claim yang sama ... meminta konfirmasi" di bagian No Claim. */}
             <VariantNote bl={["BL-15, BL-08, BL-07, BL-33, BL-35", dikirimAtauSebagian && "BL-14", tahap === "sebagian" && "BL-42"].filter(Boolean).join(", ")}>
-                No Claim yang sudah dipakai klaim lain dicek saat disimpan, tetapi dua orang yang menyimpan pada saat yang sama masih bisa lolos. Begitu
-                juga pembayaran: dua pembayaran yang dicatat bersamaan bisa membuat totalnya melebihi nilai klaim. Bukti bayar dari principal belum bisa
-                dilampirkan. Riwayat mencatat siapa melakukan apa dan catatannya, belum isian sebelum dan sesudahnya. Alur dokumen hanya bisa ditelusuri
+                No Claim yang sudah dipakai klaim lain dicek saat disimpan, tetapi dua orang yang menyimpan pada saat yang sama masih bisa lolos.
+                Bukti bayar dari principal belum bisa dilampirkan. Riwayat mencatat siapa melakukan apa dan catatannya, belum isian sebelum dan sesudahnya. Alur dokumen hanya bisa ditelusuri
                 dari klaim ke belakang, karena OFF Program Control belum punya link ke klaim ini.
                 {dikirimAtauSebagian && " Setelah dikirim ke principal, klaim belum bisa diminta revisi atau dibatalkan."}
                 {tahap === "sebagian" && " Klaim yang dibayar kurang oleh principal tidak bisa ditutup dan tertahan di Dibayar sebagian. Selisihnya (dipotong, ditolak, kompensasi) belum bisa dicatat."}

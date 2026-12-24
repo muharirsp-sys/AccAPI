@@ -217,7 +217,7 @@ export const actionLabels: Record<PermissionAction, string> = {
     finance_payment: "Bayar (Keuangan)",
     submit_refund: "Ajukan Pengembalian Selisih",
     audit_read: "Lihat Audit",
-    audit_export: "Ekspor Audit",
+    audit_export: "Unduh Riwayat",
     audit_correct: "Koreksi Audit",
     period_close: "Tutup Periode",
     period_unlock: "Buka Kunci Periode",

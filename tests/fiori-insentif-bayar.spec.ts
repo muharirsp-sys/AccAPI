@@ -477,21 +477,21 @@ test("Support: isian bukan angka tidak diam-diam jadi Rp 0 — Simpan dikunci, t
     await isi.pressSequentially("1e");
     await expect(simpan).toBeDisabled();
     await expect(simpan).toHaveAttribute("title", /bukan angka/);
-    await expect(baris21).toContainText("Isi angka rupiah yang sah");
+    await expect(baris21).toContainText("Isi angka rupiah yang benar");
     // Pembaca layar mendengar alasannya pada isian itu sendiri (7c).
     await expect(isi).toHaveAttribute("aria-invalid", "true");
-    await expect(isi).toHaveAccessibleDescription(/Isi angka rupiah yang sah/);
+    await expect(isi).toHaveAccessibleDescription(/Isi angka rupiah yang benar/);
     await isi.press("Backspace"); // "1" sah lagi
-    await expect(baris21).not.toContainText("Isi angka rupiah yang sah");
+    await expect(baris21).not.toContainText("Isi angka rupiah yang benar");
     // "" → "e": tetap bukan angka, tidak terkirim sebagai 0.
     await isi.fill("");
     await isi.pressSequentially("e");
     await expect(simpan).toBeDisabled();
-    await expect(baris21).toContainText("Isi angka rupiah yang sah");
+    await expect(baris21).toContainText("Isi angka rupiah yang benar");
     expect(kirim).toHaveLength(0);
     // Dikosongkan = 0 (kebijakan kolom kosong) tetap boleh disimpan.
     await isi.press("Backspace");
-    await expect(baris21).not.toContainText("Isi angka rupiah yang sah");
+    await expect(baris21).not.toContainText("Isi angka rupiah yang benar");
     await expect(simpan).toBeEnabled();
     await simpan.click();
     await page.getByRole("dialog").getByRole("button", { name: "Simpan & hitung ulang" }).click();
