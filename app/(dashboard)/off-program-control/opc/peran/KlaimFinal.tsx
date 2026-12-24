@@ -64,9 +64,9 @@ export function kekuranganFinal(data: DetailBatch, isian: IsianFinal): string[] 
     const tanpaNoClaim = bersurat.filter((i) => labelBeban(i.beban) === "CL" && !String(isian.refs[i.id] || "").trim());
     if (tanpaNoClaim.length) kurang.push(`No Claim wajib diisi untuk No Surat: ${tanpaNoClaim.map((i) => i.noSurat).join(", ")}.`);
     const tanpaCeklis = bersurat.filter((i) => { const cl = isian.ceklis[i.id]; return !cl || !hasMinimalFinalChecklist(cl); });
-    if (tanpaCeklis.length) kurang.push(`Checklist kelengkapan final wajib diisi minimal satu untuk No Surat: ${tanpaCeklis.map((i) => i.noSurat).join(", ")}.`);
+    if (tanpaCeklis.length) kurang.push(`Centang minimal satu kelengkapan final untuk No Surat: ${tanpaCeklis.map((i) => i.noSurat).join(", ")}.`);
     // No 122: nilai fix yang tidak terbaca tidak boleh diam-diam menjadi "sama dengan dibayar".
-    if (isian.galatFix) kurang.push(`Nilai fix belum sah: ${isian.galatFix}`);
+    if (isian.galatFix) kurang.push(`Nilai fix belum benar: ${isian.galatFix}`);
     return kurang;
 }
 
@@ -184,7 +184,7 @@ export function BagianFinal({ data, isian, ubah, kurang = [] }: BagianFinalProps
                     bukti pembayaran, total pembayaran, dan No Claim per No Surat. Belum lengkap: kirim pengingat ke SM dan SPV. Sesuai: selesaikan pengajuan.
                 </MessageStrip>
                 {ringkas}
-                {u.sisa > 0 && <MessageStrip tone="neg" title="Pembayaran belum lunas.">Sisa {rupiah(u.sisa)}; verifikasi final belum bisa diselesaikan.</MessageStrip>}
+                {u.sisa > 0 && <MessageStrip tone="neg" title="Pembayaran belum lunas.">Sisa {rupiah(u.sisa)}, jadi verifikasi final belum bisa diselesaikan.</MessageStrip>}
             </div>
             <ol aria-label="Item verifikasi final" style={{ listStyle: "none", margin: 0, padding: 0 }}>
                 {data.items.length === 0 && <li className="fi-sect-in fi-small fi-subtle">{data.uji ? "Item tidak dimuat untuk data uji." : "Batch ini tidak punya item."}</li>}
@@ -202,7 +202,7 @@ export function BagianFinal({ data, isian, ubah, kurang = [] }: BagianFinalProps
                                 </p>
                                 <div className="fi-formgrid">
                                     <FormField label="No Claim" required={Boolean(i.noSurat) && labelBeban(i.beban) === "CL"}
-                                        help={labelBeban(i.beban) === "DM" ? "DM: dananya sudah ada di distributor, tidak diklaim; No Claim tidak wajib." : "Nomor klaim dari Claim Workflow untuk item ini."}>{(a) => (
+                                        help={labelBeban(i.beban) === "DM" ? "DM: dananya sudah ada di distributor dan tidak diklaim, jadi No Claim tidak wajib." : "Nomor klaim dari Claim Workflow untuk item ini."}>{(a) => (
                                         <input {...a} className="fi-input fi-mono" value={isian.refs[i.id] || ""} placeholder={labelBeban(i.beban) === "DM" ? "Tidak wajib" : "Isi No Claim"}
                                             onChange={(e) => { const v = e.target.value; ubah((x) => ({ ...x, refs: { ...x.refs, [i.id]: v } })); }} />
                                     )}</FormField>
@@ -238,7 +238,7 @@ export function BagianFinal({ data, isian, ubah, kurang = [] }: BagianFinalProps
                         <b className="fi-tnum">{rupiah(u.dibayar)}</b>
                     </div>
                     <FormField label="Nilai fix (isi bila berbeda)" error={galatFix || undefined}
-                        help={`Isi bila realisasi klaim berbeda dari yang sudah dibayar Keuangan, mis. 1.500.000. Kosong berarti sama dengan ${rupiah(u.dibayar)}; isi 0 bila tidak ada yang dibayar principal. Selisihnya dikembalikan SPV/SM.${u.bebanDistributor ? ` Nilai fix tetap MENCAKUP item DM ${rupiah(u.bebanDistributor)}; jangan dikurangi bagian DM walau tidak diklaim.` : ""}`}>
+                        help={`Isi bila realisasi klaim berbeda dari yang sudah dibayar Keuangan, mis. 1.500.000. Bila dikosongkan, dianggap sama dengan ${rupiah(u.dibayar)}. Isi 0 bila tidak ada yang dibayar principal. Selisihnya dikembalikan SPV/SM.${u.bebanDistributor ? ` Item DM ${rupiah(u.bebanDistributor)} tetap ikut dihitung di nilai fix, jangan dikurangi walau tidak diklaim.` : ""}`}>
                         {(a) => (
                             // type="text": roda mouse tidak mengubah nilai yang menentukan selisih, dan "1.500.000" terbaca sebagai ribuan.
                             <input {...a} className="fi-input fi-tnum" type="text" inputMode="numeric" autoComplete="off" value={teksFix}
@@ -251,10 +251,10 @@ export function BagianFinal({ data, isian, ubah, kurang = [] }: BagianFinalProps
                 </div>
                 {tampilSelisih && (
                     <MessageStrip tone="warn" title={`Selisih ${rupiah(Math.abs(u.dibayar - fixAngka))}.`}>
-                        {u.dibayar > fixAngka ? `Akan masuk Data Selisih dan memerlukan pengembalian ${rupiah(lebih)}.` : "Nilai fix lebih besar dari pembayaran."}
+                        {u.dibayar > fixAngka ? `Akan masuk Data selisih dan perlu dikembalikan ${rupiah(lebih)}.` : "Nilai fix lebih besar dari pembayaran."}
                     </MessageStrip>
                 )}
-                <FormField label="Catatan verifikasi final" help="Wajib bila mengirim pengingat kelengkapan belum lengkap.">{(a) => (
+                <FormField label="Catatan verifikasi final" help="Wajib diisi bila mengirim pengingat kelengkapan belum lengkap.">{(a) => (
                     <textarea {...a} className="fi-input" rows={3} value={isian.catatan} onChange={(e) => { const v = e.target.value; ubah((x) => ({ ...x, catatan: v })); }} />
                 )}</FormField>
                 {kurang.length > 0 && (

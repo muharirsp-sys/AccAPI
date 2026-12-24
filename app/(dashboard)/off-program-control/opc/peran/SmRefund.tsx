@@ -24,7 +24,7 @@ import { pesanTidakPasti, tanganiTulis, tulisOpc } from "../Bersama";
 
 const CARA = ["Transfer", "Tunai", "Kompensasi Batch Lain"] as const;
 const KOSONGKAN = { jumlah: "", cara: "Transfer", tanggal: "", pengirim: "", bank: "", catatan: "" };
-const PUTUS = pesanTidakPasti("pengajuan pengembalian ini", "riwayat pengembalian di bagian Pembayaran");
+const PUTUS = pesanTidakPasti("pengajuan pengembalian ini", "riwayat pengembalian di bagian Pembayaran dan pengembalian");
 
 export function AjukanRefund({ batchId, no, ringkasan, alasan, pembuka, onDraf, onSelesai, onTidakPasti }: {
     batchId: string; no: string; ringkasan: RingkasanRefund;
@@ -50,7 +50,7 @@ export function AjukanRefund({ batchId, no, ringkasan, alasan, pembuka, onDraf, 
         <div className="fi-sect-in">
             {pembuka && <p className="fi-small fi-subtle">{pembuka}</p>}
             <KeyValues items={[
-                ["Dana dikeluarkan", <span key="d" className="fi-tnum">{rupiah(ringkasan.paidAmount)}</span>],
+                ["Sudah dibayar Keuangan", <span key="d" className="fi-tnum">{rupiah(ringkasan.paidAmount)}</span>],
                 ["Realisasi klaim", <span key="r" className="fi-tnum">{rupiah(ringkasan.verifiedAmount)}</span>],
                 ["Sudah dikembalikan", <span key="k" className="fi-tnum">{rupiah(ringkasan.totalRefunded)}</span>],
                 ["Menunggu verifikasi Keuangan", <span key="m" className="fi-tnum">{rupiah(ringkasan.pendingRefund)}</span>],
@@ -66,7 +66,7 @@ export function AjukanRefund({ batchId, no, ringkasan, alasan, pembuka, onDraf, 
                 <FormField label="Tanggal pengembalian" required>
                     {(a) => <input {...a} className="fi-input" type="date" value={f.tanggal} onChange={(e) => ubah({ tanggal: e.target.value })} />}
                 </FormField>
-                <FormField label="Nama pengirim" help="Kosong = nama Anda.">
+                <FormField label="Nama pengirim" help="Bila dikosongkan, dipakai nama Anda.">
                     {(a) => <input {...a} className="fi-input" value={f.pengirim} onChange={(e) => ubah({ pengirim: e.target.value })} />}
                 </FormField>
                 <FormField label="Bank penerima">
@@ -88,7 +88,7 @@ export function AjukanRefund({ batchId, no, ringkasan, alasan, pembuka, onDraf, 
                 onClose={() => setDialog(false)}
                 tag="Pengembalian selisih"
                 title={`Ajukan pengembalian ${rupiah(jumlah)} untuk ${no}?`}
-                description="Pengajuan menunggu verifikasi Keuangan; sisa selisih berkurang setelah diverifikasi. Server menolak bila total pengembalian melebihi selisih."
+                description="Pengajuan menunggu verifikasi Keuangan, dan sisa selisih berkurang setelah diverifikasi. Ditolak bila total pengembalian melebihi selisih."
                 facts={[
                     ["Jumlah", rupiah(jumlah)],
                     ["Cara", f.cara],
@@ -106,7 +106,7 @@ export function AjukanRefund({ batchId, no, ringkasan, alasan, pembuka, onDraf, 
                     }).catch(tanganiTulis(onTidakPasti, () => setDialog(false)));
                     setF(KOSONGKAN);
                     setDialog(false);
-                    onSelesai(`Pengembalian ${rupiah(jumlah)} untuk ${no} diajukan; menunggu verifikasi Keuangan.`);
+                    onSelesai(`Pengembalian ${rupiah(jumlah)} untuk ${no} diajukan dan menunggu verifikasi Keuangan.`);
                 }}
             />
         </div>

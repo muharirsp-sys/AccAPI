@@ -17,12 +17,12 @@ type Context = { params: Promise<{ id: string }> };
 
 export async function GET(_request: Request, context: Context) {
   const actor = await requireOffSession();
-  if (!actor) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
   const access = await resolveRequestPermissionsH();
   if (access.response) return access.response;
   const perms = access.perms!;
   if (!perms.has("off_program_control.discount_view")) {
-    return NextResponse.json({ ok: false, error: "Role Anda tidak memiliki akses dokumen diskon." }, { status: 403 });
+    return NextResponse.json({ ok: false, error: "Akun Anda belum punya izin membuka dokumen diskon." }, { status: 403 });
   }
 
   const { id } = await context.params;
@@ -44,6 +44,6 @@ export async function GET(_request: Request, context: Context) {
       },
     });
   } catch {
-    return NextResponse.json({ ok: false, error: "File dokumen tidak ditemukan." }, { status: 404 });
+    return NextResponse.json({ ok: false, error: "Berkas dokumen tidak ditemukan." }, { status: 404 });
   }
 }

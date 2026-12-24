@@ -91,9 +91,9 @@ async function mockOpc(page: Page, opsi: Opsi = {}) {
                 penutupan.set(kunci, tutup
                     ? { ...lama, principleCode: b.principleCode, bulan: b.bulan, tahun: b.tahun, status: "Ditutup", closedBy: "u-admin", closedByName: "ADMIN A", closedAt: new Date().toISOString() }
                     : { ...lama, principleCode: b.principleCode, bulan: b.bulan, tahun: b.tahun, status: "Terbuka", unlockedBy: "u-admin", unlockedByName: "ADMIN A", unlockedAt: new Date().toISOString() });
-                return r.fulfill(json({ ok: true, status: tutup ? "Ditutup" : "Terbuka", message: tutup ? "Periode berhasil ditutup. Data pada periode ini sudah dikunci." : "Kunci periode berhasil dibuka oleh Admin." }));
+                return r.fulfill(json({ ok: true, status: tutup ? "Ditutup" : "Terbuka", message: tutup ? "Periode berhasil ditutup. Data pada periode ini sudah dikunci." : "Kunci periode berhasil dibuka." }));
             }
-            if (/^\/api\/off-program-control\/audit\/[^/]+\/correction$/.test(p)) return r.fulfill(json({ ok: true, message: "Koreksi tercatat sebagai riwayat baru tanpa menghapus jejak lama." }));
+            if (/^\/api\/off-program-control\/audit\/[^/]+\/correction$/.test(p)) return r.fulfill(json({ ok: true, message: "Koreksi tersimpan sebagai catatan baru. Catatan lama tidak dihapus." }));
             return r.fulfill(json({ ok: false, error: "tidak dimock" }, 405));
         }
         if (p === "/api/off-program-control/batches") return r.fulfill(opsi.daftar ? opsi.daftar() : json({ ok: true, batches: BATCHES }));
@@ -131,12 +131,12 @@ test("Ringkasan admin: kesehatan proses, per tahap, per divisi, bermasalah, akti
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/off-program-control", NAV);
     const main = page.locator("main");
-    const kesehatan = main.getByRole("group", { name: "Kesehatan proses" });
+    const kesehatan = main.getByRole("group", { name: "Kondisi pengajuan" });
     await expect(kesehatan).toContainText("Pengajuan aktif", NAV);
-    await expect(kesehatan).toContainText("Lewat batas klaim1"); // 004/URC (deadline 2020) — isOverdueBatch kode lama
+    await expect(kesehatan).toContainText("Lewat deadline klaim1"); // 004/URC (deadline 2020) — isOverdueBatch kode lama
     await expect(main.getByRole("group", { name: "Batch per tahap" }).getByRole("button", { name: /Menunggu SM/ })).toContainText("1");
     const perhatian = main.getByRole("list", { name: "Butuh perhatian" });
-    await expect(perhatian).toContainText("Lewat batas klaim");
+    await expect(perhatian).toContainText("Lewat deadline klaim");
     await expect(perhatian).toContainText("Terlalu lama diproses"); // 009/KINO tidak berubah 10 hari
     await expect(perhatian).toContainText("Pengajuan dan klaim belum sesuai");
     // Bagian di kolom kartu (< 600 px) tampil sebagai daftar (ResponsiveTable, container query).
@@ -150,7 +150,7 @@ test("Ringkasan admin: kesehatan proses, per tahap, per divisi, bermasalah, akti
     await expect(main.getByLabel("Usulan BL-11, BL-13")).toHaveCount(1); // BL-11 dan BL-13 satu catatan (audit No 80)
     // No 80: catatan BL-12 di Tutup periode kini keterangan biasa (catatan varian layar ini milik Ringkasan); isinya tetap terbaca.
     await expect(main.getByLabel(/^Usulan .*BL-12/)).toHaveCount(0);
-    await expect(main.getByRole("region", { name: "Tutup periode" })).toContainText("refund tertunda tidak menahan");
+    await expect(main.getByRole("region", { name: "Tutup periode" })).toContainText("walau masih ada pengembalian yang belum selesai");
     // Kerangka menggulir di dalam <main>: tangkapan seluruh halaman lewat viewport tinggi.
     await page.setViewportSize({ width: 1366, height: 3000 });
     await page.screenshot({ path: "test-results/fiori-opc-admin-ringkasan.png" });
@@ -159,7 +159,7 @@ test("Ringkasan admin: kesehatan proses, per tahap, per divisi, bermasalah, akti
     // Antrean per divisi membuka tab divisi itu; Final Klaim membuka verifikasi final Klaim.
     const divisi = main.getByRole("group", { name: "Antrean per divisi" });
     await expect(divisi.getByRole("button", { name: /^Sales Manager/ })).toContainText("1");
-    await divisi.getByRole("button", { name: /^Final Klaim/ }).click();
+    await divisi.getByRole("button", { name: /^Verifikasi final/ }).click();
     await expect(page).toHaveURL(/tab=claim/);
     await expect(page).toHaveURL(/claimView=after-finance/);
     // Pengajuan bermasalah membuka batch di "Semua pengajuan".
@@ -179,11 +179,11 @@ test("Tutup periode satu principal lewat dialog: refund tertunda disebut, payloa
     await periode.getByLabel("Tahun").fill("2026");
     // Semua principal September: URC belum dibayar → tombol nonaktif dengan alasan, strip peringatan.
     await expect(periode.getByRole("button", { name: "Tutup periode…" })).toBeDisabled();
-    await expect(periode.getByText("Tutup periode nonaktif: Total pengajuan dan total klaim belum sesuai.")).toBeVisible();
-    await expect(page.locator("main").getByRole("list", { name: "Diajukan vs diklaim per principal" }).getByRole("listitem").filter({ hasText: "URC" })).toContainText("Belum sesuai");
+    await expect(periode.getByText("Belum bisa ditutup: Total pengajuan dan total klaim belum sama.")).toBeVisible();
+    await expect(page.locator("main").getByRole("list", { name: "Diajukan dan diklaim per principal" }).getByRole("listitem").filter({ hasText: "URC" })).toContainText("Belum sesuai");
 
     await periode.getByLabel("Principal").selectOption("HEINZ");
-    await expect(periode.getByRole("group", { name: "Angka periode terpilih" })).toContainText("Refund tertunda1");
+    await expect(periode.getByRole("group", { name: "Angka periode terpilih" })).toContainText("Pengembalian belum selesai1");
     await expect(periode.getByRole("link", { name: "Unduh rekonsiliasi" })).toHaveAttribute("href", "/api/off-program-control/periods/reconciliation?principleCode=HEINZ&bulan=09&tahun=2026");
 
     // Batal benar-benar batal.
@@ -195,10 +195,10 @@ test("Tutup periode satu principal lewat dialog: refund tertunda disebut, payloa
     expect(kirim).toEqual([]);
 
     await periode.getByRole("button", { name: "Tutup periode…" }).click();
-    await expect(dlg).toContainText("Refund tertunda");
+    await expect(dlg).toContainText("Pengembalian belum selesai");
     await expect(dlg).toContainText("1 · 008/HEINZ/09/2026");
     await expect(dlg).toContainText("Rp 9.800.000");
-    await expect(dlg).toContainText("hanya bisa diselesaikan admin");
+    await expect(dlg).toContainText("hanya admin yang bisa menyelesaikan pengembaliannya");
     await expect(dlg).toContainText("Terbuka (belum pernah ditutup)");
     await expect(dlg.getByLabel(/^Usulan BL-12/)).toHaveCount(0); // No 80: catatan varian layar ini milik Ringkasan
     await page.screenshot({ path: "test-results/fiori-opc-admin-tutup.png" });
@@ -212,7 +212,7 @@ test("Tutup periode satu principal lewat dialog: refund tertunda disebut, payloa
     // Buka kunci: dialog konfirmasi (alasan belum disimpan server, ditulis jujur di deskripsi), payload sama dengan kode lama.
     await periode.getByRole("button", { name: "Buka kunci periode…" }).click();
     dlg = page.getByRole("dialog", { name: "Buka kunci periode September 2026 untuk HEINZ ABC INDONESIA, PT?" });
-    await expect(dlg).toContainText("alasannya belum bisa disimpan server");
+    await expect(dlg).toContainText("alasannya belum bisa disimpan");
     await expect(dlg).toContainText("Ditutup oleh ADMIN A");
     await expect(dlg.getByRole("textbox")).toHaveCount(0);
     await dlg.getByRole("button", { name: "Buka kunci", exact: true }).click();
@@ -259,13 +259,13 @@ test("Status penutupan dari server (No 27): periode yang ditutup sesi lain terba
     const dlg = page.getByRole("dialog", { name: "Buka kunci periode Agustus 2026 untuk KINO INDONESIA. TBK, PT?" });
     await dlg.getByRole("button", { name: "Buka kunci", exact: true }).click();
     await expect(dlg).toBeHidden();
-    await expect(periode.getByRole("status").filter({ hasText: "Hasil aksi periode terakhir belum pasti." })).toContainText("Periksa status penutupan dan Riwayat batch");
+    await expect(periode.getByRole("status").filter({ hasText: "Hasil terakhir belum pasti tersimpan." })).toContainText("Periksa status penutupan dan Riwayat batch");
     await expect.poll(() => getPeriode.length).toBeGreaterThan(nGet);
     expect(kirim.at(-1)).toEqual({ method: "POST", path: PERIODS, body: { action: "unlock", principleCode: "KINO", bulan: "08", tahun: "2026" } });
     // R-1: status gagal dibaca = tidak ada Buka kunci dari data lama dan tidak ada "Ditutup oleh" basi; sama dengan kalimat strip.
-    await expect(periode.getByRole("alert").filter({ hasText: "Status penutupan belum terbaca." })).toContainText("Buka kunci tidak ditampilkan");
+    await expect(periode.getByRole("alert").filter({ hasText: "Status penutupan belum terbaca." })).toContainText("Tombol Buka kunci baru tampil setelah statusnya terbaca");
     await expect(periode.getByRole("button", { name: "Buka kunci periode…" })).toHaveCount(0);
-    await expect(angka).toContainText("Belum terbaca dari server");
+    await expect(angka).toContainText("Belum terbaca");
     await expect(angka).not.toContainText("Ditutup oleh ADMIN B");
 
     // Server tiruan belum berubah (jawaban tadi tidak pasti): ulang berhasil, lalu sebagian ditutup (hanya GDI) = tanpa Buka kunci massal.
@@ -286,7 +286,7 @@ test("Tutup semua principal: satu POST per principal; gagal sebagian tampil di d
     let tolakGdi = true;
     const { kirim } = await mockOpc(page, {
         tulis: (k) => (tolakGdi && (k.body as Over).principleCode === "GDI"
-            ? json({ ok: false, error: "Periode belum dapat ditutup karena total pengajuan dan total klaim belum sesuai." }, 409) : null),
+            ? json({ ok: false, error: "Periode belum bisa ditutup karena total pengajuan dan total klaim belum sama." }, 409) : null),
     });
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/off-program-control", NAV);
@@ -296,9 +296,9 @@ test("Tutup semua principal: satu POST per principal; gagal sebagian tampil di d
     await periode.getByRole("button", { name: "Tutup periode…" }).click();
     const dlg = page.getByRole("dialog", { name: "Tutup periode Agustus 2026?" });
     await expect(dlg).toContainText("Semua principal (2): KINO, GDI");
-    await expect(dlg).toContainText("Satu permintaan per principal");
+    await expect(dlg).toContainText("Diproses satu per satu");
     await dlg.getByRole("button", { name: "Tutup periode", exact: true }).click();
-    await expect(dlg.getByRole("alert")).toContainText("1 principal gagal diproses: GDI (Periode belum dapat ditutup karena total pengajuan dan total klaim belum sesuai.). 1 principal lain sudah ditutup: KINO.");
+    await expect(dlg.getByRole("alert")).toContainText("1 principal gagal diproses: GDI (Periode belum bisa ditutup karena total pengajuan dan total klaim belum sama.). 1 principal lain sudah ditutup: KINO.");
     await expect(dlg).toBeVisible();
     const badan = (pc: string) => ({ method: "POST", path: PERIODS, body: { action: "close", principleCode: pc, bulan: "08", tahun: "2026" } });
     expect(kirim).toHaveLength(2);
@@ -329,7 +329,7 @@ test("periode terpilih beku: muat ulang daftar dengan batch periode lain tidak m
     await segarkan([batch("b-nov", "012/KINO/11/2026", "KINO", "KINO INDONESIA. TBK, PT"), ...BATCHES], 11);
     await expect(periode.getByLabel("Bulan")).toHaveValue("10");
     await expect(periode.getByLabel("Tahun")).toHaveValue("2026");
-    await expect(main.getByRole("region", { name: "Diajukan vs diklaim" })).toContainText("Oktober 2026");
+    await expect(main.getByRole("region", { name: "Diajukan dan diklaim" })).toContainText("Oktober 2026");
 
     // Dialog terbuka: batch Agustus baru (HEINZ) tiba di latar — fakta dan POST tetap potret saat dialog dibuka.
     await periode.getByLabel("Bulan").selectOption("08");
@@ -352,24 +352,24 @@ test("OM: metrik non-admin, tanpa panel admin; Tutup periode tetap tampil (izin 
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/off-program-control?tab=overview", NAV);
     const main = page.locator("main");
-    const metrik = main.getByRole("group", { name: "Metrik pengajuan" });
+    const metrik = main.getByRole("group", { name: "Angka pengajuan" });
     await expect(metrik).toContainText("Menunggu tinjauan SM1", NAV);
     await expect(metrik).toContainText("Menunggu persetujuan OM1");
-    await expect(main.getByRole("group", { name: "Kesehatan proses" })).toHaveCount(0);
+    await expect(main.getByRole("group", { name: "Kondisi pengajuan" })).toHaveCount(0);
     await expect(main.getByRole("group", { name: "Antrean per divisi" })).toHaveCount(0);
     await expect(main.getByRole("region", { name: "Tutup periode" })).toBeVisible();
-    await expect(main.getByRole("region", { name: "Diajukan vs diklaim" })).toBeVisible();
+    await expect(main.getByRole("region", { name: "Diajukan dan diklaim" })).toBeVisible();
 });
 
 test("galat ringkasan tidak tampil sebagai kosong; kosong = belum ada batch", async ({ page }) => {
     let gagal = true;
     let kosong = false;
-    await mockOpc(page, { daftar: () => (gagal ? json({ ok: false, error: "Data pengajuan belum berhasil dimuat. Silakan coba lagi." }, 500) : json({ ok: true, batches: kosong ? [] : BATCHES })) });
+    await mockOpc(page, { daftar: () => (gagal ? json({ ok: false, error: "Data pengajuan gagal dimuat. Coba lagi." }, 500) : json({ ok: true, batches: kosong ? [] : BATCHES })) });
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/off-program-control", NAV);
     const main = page.locator("main");
     await expect(main.getByRole("heading", { name: "Ringkasan gagal dimuat" })).toBeVisible(NAV);
-    await expect(main.getByText("Angka tidak ditampilkan agar tidak terbaca sebagai nol.")).toBeVisible();
+    await expect(main.getByText("Angka tidak ditampilkan supaya tidak dikira nol.")).toBeVisible();
     await expect(main.getByRole("heading", { name: "Belum ada batch" })).toHaveCount(0);
     await expect(main.getByRole("region", { name: "Tutup periode" })).toHaveCount(0);
     gagal = false;
@@ -384,7 +384,7 @@ test("galat ringkasan tidak tampil sebagai kosong; kosong = belum ada batch", as
 test("Log audit: koreksi lewat dialog (alasan wajib, payload, galat di dialog), ekspor CSV mengikuti saringan", async ({ page }) => {
     let tolak = true;
     const { kirim, getAudit } = await mockOpc(page, {
-        tulis: (k) => (tolak && k.path.endsWith("/correction") ? json({ ok: false, error: "Gagal menyimpan koreksi audit log." }, 500) : null),
+        tulis: (k) => (tolak && k.path.endsWith("/correction") ? json({ ok: false, error: "Gagal menyimpan koreksi log audit." }, 500) : null),
     });
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/off-program-control?tab=audit", NAV);
@@ -396,7 +396,7 @@ test("Log audit: koreksi lewat dialog (alasan wajib, payload, galat di dialog), 
     await expect(barisKoreksi).toContainText("Alasan koreksi: Salah ketik catatan · Dikirim ulang (sebelumnya: Dikrim)");
     await expect(barisKoreksi.getByRole("button", { name: /^Koreksi log/ })).toHaveCount(0);
 
-    const ekspor = main.getByRole("link", { name: "Ekspor CSV" });
+    const ekspor = main.getByRole("link", { name: "Unduh CSV" });
     await expect(ekspor).toHaveAttribute("href", "/api/off-program-control/audit?format=csv");
     await main.locator(".fi-fbar-fields").getByLabel("Bulan").fill("2026-09");
     await expect(ekspor).toHaveAttribute("href", "/api/off-program-control/audit?format=csv&dateFrom=2026-09-01&dateTo=2026-09-30");
@@ -405,14 +405,14 @@ test("Log audit: koreksi lewat dialog (alasan wajib, payload, galat di dialog), 
 
     await log.getByRole("button", { name: "Koreksi log Mengirim ke SM 007/KINO/10/2026" }).click();
     const dlg = page.getByRole("dialog", { name: "Koreksi log Mengirim ke SM pada 007/KINO/10/2026?" });
-    await expect(dlg).toContainText("Perubahan pada audit log akan tercatat sebagai riwayat koreksi.");
+    await expect(dlg).toContainText("Koreksi hanya untuk memperbaiki catatan yang salah.");
     await expect(dlg.getByLabel("Catatan baru (opsional)")).toHaveValue("Dikrim");
     const simpan = dlg.getByRole("button", { name: "Simpan koreksi" });
     await expect(simpan).toBeDisabled(); // alasan wajib
     await dlg.getByLabel("Catatan baru (opsional)").fill("Dikirim ulang ke SM");
     await dlg.getByLabel("Alasan koreksi").fill("  Catatan SPV salah ketik  ");
     await simpan.click();
-    await expect(dlg.getByRole("alert")).toContainText("Gagal menyimpan koreksi audit log.");
+    await expect(dlg.getByRole("alert")).toContainText("Gagal menyimpan koreksi log audit.");
     await expect(dlg.getByLabel("Alasan koreksi")).toHaveValue("  Catatan SPV salah ketik  "); // isian tidak dikosongkan
     tolak = false;
     const nGet = getAudit.length;
@@ -422,7 +422,7 @@ test("Log audit: koreksi lewat dialog (alasan wajib, payload, galat di dialog), 
         ["POST", "/api/off-program-control/audit/a2/correction", { correctionReason: "Catatan SPV salah ketik", note: "Dikirim ulang ke SM" }],
         ["POST", "/api/off-program-control/audit/a2/correction", { correctionReason: "Catatan SPV salah ketik", note: "Dikirim ulang ke SM" }],
     ]);
-    await expect(main.getByRole("status").filter({ hasText: "Koreksi tercatat sebagai riwayat baru tanpa menghapus jejak lama." })).toBeVisible();
+    await expect(main.getByRole("status").filter({ hasText: "Koreksi tersimpan sebagai catatan baru. Catatan lama tidak dihapus." })).toBeVisible();
     await expect.poll(() => getAudit.length).toBeGreaterThan(nGet); // daftar dimuat ulang
     await expect(main.getByLabel("Usulan BL-13, BL-33")).toBeVisible(); // satu catatan varian per layar (audit No 80)
     await expect(main.getByRole("complementary")).toHaveCount(1);
@@ -443,17 +443,17 @@ test("Log audit: alasan setuju sendiri (BL-10, #132) dan penanda tanpa alasan ta
 
 test("Log audit: galat daftar tidak tampil sebagai kosong; kosong dan saringan berbeda", async ({ page }) => {
     let mode: "galat" | "kosong" = "galat";
-    await mockOpc(page, { audit: () => (mode === "galat" ? json({ ok: false, error: "Gagal mengambil audit log." }, 500) : json({ ok: true, audit: [] })) });
+    await mockOpc(page, { audit: () => (mode === "galat" ? json({ ok: false, error: "Log audit gagal dimuat." }, 500) : json({ ok: true, audit: [] })) });
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/off-program-control?tab=audit", NAV);
     const main = page.locator("main");
-    await expect(main.getByRole("alert").filter({ hasText: "Gagal mengambil audit log." })).toBeVisible(NAV);
+    await expect(main.getByRole("alert").filter({ hasText: "Log audit gagal dimuat." })).toBeVisible(NAV);
     await expect(main.getByRole("heading", { name: "Belum ada log audit" })).toHaveCount(0);
     mode = "kosong";
     await main.getByRole("button", { name: "Coba lagi" }).click();
     await expect(main.getByRole("heading", { name: "Belum ada log audit" })).toBeVisible(NAV);
     await main.locator(".fi-fbar-fields").getByLabel("Cari").fill("tidak-ada");
-    await expect(main.getByRole("heading", { name: "Tidak ada log yang cocok dengan saringan" })).toBeVisible(NAV);
+    await expect(main.getByRole("heading", { name: "Tidak ada log yang cocok dengan filter" })).toBeVisible(NAV);
 });
 
 test("ponsel 390 px: Ringkasan dan dialog tutup periode tanpa gulir menyamping", async ({ page }) => {

@@ -138,7 +138,7 @@ test("tiap tab membuka antreannya (predikat kode lama); Ringkasan per tahap; Log
     await expect(antrean(page)).toContainText("001/RB/09/2026");
     // "Semua" = daftar tab lama (pemantauan): Keuangan memuat juga batch yang sudah dibayar.
     await nav.getByRole("link", { name: /^Keuangan/ }).click();
-    await main.getByRole("group", { name: "Cakupan antrean" }).getByRole("button", { name: /Semua/ }).click();
+    await main.getByRole("group", { name: "Pilih antrean" }).getByRole("button", { name: /Semua/ }).click();
     await expect(antrean(page)).toContainText("001/RB/09/2026");
     await expect(antrean(page)).toContainText("003/GDI/09/2026");
 
@@ -162,18 +162,18 @@ test("?batch= membuka Object Page di kolom kedua: header, Flow 7 tahap, lewat SL
     await expect(flow.getByRole("listitem")).toHaveCount(7);
     await expect(flow.locator('[aria-current="step"]')).toContainText("SM");
     await expect(flow.locator('[aria-current="step"]')).toHaveAttribute("data-state", "late");
-    await expect(detail.getByText("Lewat SLA: Sales Manager belum review.")).toBeVisible();
+    await expect(detail.getByText("Lewat SLA: Sales Manager belum meninjau.")).toBeVisible();
     await expect(detail.getByRole("navigation", { name: "Bagian halaman" }).getByRole("link")).toContainText(["Item", "Validasi klaim", "Pembayaran", "Riwayat", "Alur dokumen"]); // bagian bersama; modul peran boleh menyisipkan bagian sendiri
     await expect(detail.getByRole("table", { name: "Item batch" }).locator("tbody tr")).toHaveCount(2);
-    await expect(detail.getByRole("list", { name: "Riwayat aksi" }).getByRole("listitem").first()).toContainText("Rahmat (SPV) · Mengirim ke SM");
+    await expect(detail.getByRole("list", { name: "Riwayat batch" }).getByRole("listitem").first()).toContainText("Rahmat (SPV) · Mengirim ke SM");
     await expect(detail.getByText("Dikirim ke Sales Manager").first()).toBeVisible(); // enam sumbu status, label Indonesia
     await expect(detail.getByText("Belum ada pembayaran")).toBeVisible();
     await expect(detail.getByText("Tidak ada selisih yang perlu dikembalikan.")).toBeVisible();
     // Satu catatan varian per layar, hanya Admin (audit No 80 + tinjauan K2): catatan modul peran (SM: BL-06) + batasan bagian baca Object Page.
     await expect(main.getByRole("complementary")).toHaveCount(1);
     const catatan = detail.getByLabel(/^Usulan BL-06/);
-    for (const teks of ["Kelengkapan yang dipilih Klaim saat menyetujui belum tersimpan di batch", "Bukti yang bisa dibuka adalah PDF ringkasan pembayaran buatan sistem",
-        "Riwayat mencatat aksi dan status, belum nilai sebelum dan sesudah tiap isian", "Tautan ke Claim Workflow muncul setelah klaimnya dibuat"]) {
+    for (const teks of ["Kelengkapan yang dipilih Klaim saat menyetujui belum tersimpan", "Bukti yang bisa dibuka hanya PDF ringkasan pembayaran buatan sistem",
+        "Riwayat mencatat siapa melakukan apa dan statusnya, belum isian sebelum dan sesudahnya", "Link ke Claim Workflow muncul setelah klaimnya dibuat"]) {
         await expect(catatan).toContainText(teks);
     }
     await page.screenshot({ path: "test-results/fiori-opc-objectpage.png", fullPage: true });
@@ -244,7 +244,7 @@ test("galat daftar dan detail tidak tampil sebagai kosong; kosong dan saringan p
     let gagal = true;
     let kosong = false;
     await mockOpc(page, {
-        daftar: () => (gagal ? json({ ok: false, error: "Data pengajuan belum berhasil dimuat. Silakan coba lagi." }, 500) : json({ ok: true, batches: kosong ? [] : BATCHES })),
+        daftar: () => (gagal ? json({ ok: false, error: "Data pengajuan gagal dimuat. Coba lagi." }, 500) : json({ ok: true, batches: kosong ? [] : BATCHES })),
         detail: (id) => (id === "b-sm2" ? json({ ok: false, error: "Gagal mengambil detail batch." }, 500) : null),
     });
     await page.setViewportSize({ width: 1366, height: 900 });
@@ -279,8 +279,8 @@ test("galat daftar dan detail tidak tampil sebagai kosong; kosong dan saringan p
 
     // Saringan yang tidak cocok ≠ antrean kosong.
     await main.locator(".fi-fbar-fields").getByLabel("Cari").fill("tidak-ada-yang-cocok");
-    await expect(main.getByRole("heading", { name: "Tidak ada batch yang cocok dengan saringan" })).toBeVisible();
-    await main.getByRole("button", { name: "Hapus saringan", exact: true }).click();
+    await expect(main.getByRole("heading", { name: "Tidak ada batch yang cocok dengan filter" })).toBeVisible();
+    await main.getByRole("button", { name: "Hapus filter", exact: true }).click();
     await expect(antrean(page).getByRole("link")).toHaveCount(2);
     await main.locator(".fi-fbar-fields").getByLabel("Principal").selectOption("HEINZ");
     await expect(antrean(page).getByRole("link")).toHaveCount(1);
@@ -306,7 +306,7 @@ test("lonceng dan pencarian (/) membuka batch di kolom kedua untuk peran apa pun
     await main.getByRole("button", { name: /Lewat SLA/ }).click();
     const lonceng = page.getByRole("dialog", { name: "Lewat SLA" });
     await expect(lonceng).toContainText("007/KINO/10/2026");
-    await expect(lonceng).toContainText("Sales Manager belum review");
+    await expect(lonceng).toContainText("Sales Manager belum meninjau");
     await page.screenshot({ path: "test-results/fiori-opc-lonceng.png" });
     // Popover di bawah tombol, tidak menutupinya: klik kedua menutup, klik ketiga membuka lagi.
     const tombolLonceng = main.getByRole("button", { name: /Lewat SLA/ });
@@ -397,8 +397,8 @@ test("tulisOpc: 504 HTML dari proxy = hasil tidak pasti (dialog tertutup, strip 
     await dlg.getByRole("button", { name: "Setujui", exact: true }).click();
     // Hasil tidak pasti (owner 27 Okt, audit No 22): dialog tertutup (tidak bisa diklik ulang), strip peringatan bertahan di Object Page.
     await expect(dlg).toBeHidden(NAV);
-    const strip = main.getByRole("region", { name: "Batch terbuka" }).getByRole("status").filter({ hasText: "Hasil aksi terakhir belum pasti." });
-    await expect(strip).toContainText("Server tidak memberi jawaban yang pasti, jadi aksi ini mungkin sudah tersimpan atau belum. Periksa Riwayat batch sebelum mencoba lagi.");
+    const strip = main.getByRole("region", { name: "Batch terbuka" }).getByRole("status").filter({ hasText: "Hasil terakhir belum pasti tersimpan." });
+    await expect(strip).toContainText("Server tidak menjawab dengan jelas, jadi aksi ini belum pasti tersimpan. Periksa Riwayat batch sebelum mencoba lagi.");
     await expect(main).not.toContainText("Gateway");
     await expect(main).not.toContainText("<html");
     respon = json({ ok: false, error: "Batch tidak sedang menunggu tinjauan SM." }, 409);

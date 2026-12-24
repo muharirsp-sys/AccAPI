@@ -11,17 +11,17 @@ type Context = { params: Promise<{ id: string }> };
 export async function POST(request: Request, context: Context) {
     try {
         const actor = await requireOffSession();
-        if (!actor) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
         const gate = await requirePermissionH("off_program_control.sm_approve");
         if (gate.response) return gate.response;
         const { id } = await context.params;
         const data = await getBatchWithItems(id);
-        if (!data) return NextResponse.json({ ok: false, error: "Batch not found" }, { status: 404 });
+        if (!data) return NextResponse.json({ ok: false, error: "Batch tidak ditemukan." }, { status: 404 });
         if (actor.role !== "admin" && await isOffPeriodClosedForBatch(data.batch)) {
-            return NextResponse.json({ ok: false, error: "Periode ini sudah ditutup dan tidak dapat diubah." }, { status: 409 });
+            return NextResponse.json({ ok: false, error: "Periode ini sudah ditutup, jadi tidak bisa diubah." }, { status: 409 });
         }
         if (!canReviewSm(data.batch.status, data.batch.smStatus)) {
-            return NextResponse.json({ ok: false, error: "Batch tidak lagi menunggu review Sales Manager." }, { status: 409 });
+            return NextResponse.json({ ok: false, error: "Batch tidak lagi menunggu tinjauan Sales Manager." }, { status: 409 });
         }
         const body = await request.json().catch(() => ({}));
         const note = String(body.note || "");
@@ -31,7 +31,7 @@ export async function POST(request: Request, context: Context) {
             batchId: id,
             type: "mock_om_email",
             to: "operational.manager@company.local",
-            subject: "Pengajuan OFF Approved by SM",
+            subject: "Pengajuan OFF disetujui Sales Manager",
             message: "Ada batch pengajuan OFF yang sudah disetujui Sales Manager dan siap ditinjau OM.",
             status: "sent_mock",
             createdAt: now,
@@ -52,12 +52,12 @@ export async function POST(request: Request, context: Context) {
         const updated = await getBatchWithItems(id);
         return NextResponse.json({
             ok: true,
-            message: "Pengajuan disetujui Sales Manager dan notifikasi OM dibuat.",
+            message: "Pengajuan disetujui Sales Manager dan notifikasi untuk OM dicatat.",
             batch: updated ? publicBatch(updated.batch) : null,
             notification,
         });
     } catch (error) {
         console.error("[OFF SM APPROVE ERROR]", error);
-        return NextResponse.json({ ok: false, error: "Gagal menyetujui pengajuan Sales Manager." }, { status: 500 });
+        return NextResponse.json({ ok: false, error: "Gagal menyetujui pengajuan." }, { status: 500 });
     }
 }

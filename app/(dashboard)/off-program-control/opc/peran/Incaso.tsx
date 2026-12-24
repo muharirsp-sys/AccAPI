@@ -45,8 +45,8 @@ async function cekFaktur(no: string, toko: string): Promise<Cek> {
         const res = await fetch(`/api/off-program-control/faktur-potong?no=${enc(no)}&toko=${enc(toko)}`, { credentials: "include" });
         const data = await res.json().catch(() => null);
         if (!res.ok || !data?.ok) return { status: "galat", pesan: data?.error || "Gagal memeriksa faktur." };
-        if (!data.ditemukan) return { status: "galat", pesan: "Tidak ditemukan di data faktur Accurate yang tersinkron." };
-        if (data.ganda) return { status: "galat", pesan: "Nomor ini tercatat ganda di data tersinkron. Hubungi admin." };
+        if (!data.ditemukan) return { status: "galat", pesan: "Nomor ini tidak ditemukan di data faktur Accurate." };
+        if (data.ganda) return { status: "galat", pesan: "Nomor ini tercatat dua kali di data faktur. Hubungi admin." };
         const f = data.faktur;
         return { status: "ada", number: f.number, customerNo: f.customerNo, customerName: f.customerName, sisa: f.sisa, cocok: Boolean(f.cocok) };
     } catch {
@@ -84,7 +84,7 @@ function DetailIncaso(props: DetailProps) {
     const izin = ctx.izin("potong_tagihan");
     const terkunci = d.uji ? "Batch data uji (mock) tidak bisa dicatat."
         : detail.status === "memuat" ? "Menunggu detail batch selesai dimuat ulang."
-            : detail.status === "galat" ? "Detail batch gagal dimuat ulang; status di layar bisa usang. Muat ulang dulu."
+            : detail.status === "galat" ? "Detail batch gagal dimuat ulang, jadi status di layar mungkin sudah lama. Muat ulang dulu."
                 : undefined;
 
     const ubahBaris = (itemId: string, kunci: number, ubah: Partial<Baris>) =>
@@ -108,7 +108,7 @@ function DetailIncaso(props: DetailProps) {
         const jumlah = baris.reduce((t, x) => t + sen(angka(x.nominal)), 0);
         for (const x of baris) {
             if (!alasanIsi && !x.nomor.trim()) alasanIsi = `Item ${i.itemNo}: isi nomor faktur.`;
-            else if (!alasanIsi && x.cek.status !== "ada") alasanIsi = `Item ${i.itemNo}: ${x.cek.status === "galat" ? x.cek.pesan : "periksa nomor faktur dulu (keluar dari kolom nomor)."}`;
+            else if (!alasanIsi && x.cek.status !== "ada") alasanIsi = `Item ${i.itemNo}: ${x.cek.status === "galat" ? x.cek.pesan : "nomor faktur belum diperiksa. Tekan di luar kolom nomornya."}`;
             else if (!alasanIsi && x.cek.status === "ada" && !x.cek.cocok) alasanIsi = `Item ${i.itemNo}: faktur ${x.cek.number} bukan milik toko item ini.`;
             if (x.cek.status === "ada") {
                 const k = kunciNo(x.cek.number);
@@ -119,7 +119,7 @@ function DetailIncaso(props: DetailProps) {
         if (!alasanIsi && jumlah !== sen(Number(i.nominal || 0))) alasanIsi = `Item ${i.itemNo}: total potongan harus sama dengan nominal item (${rupiah(i.nominal)}).`;
     }
     for (const f of perFaktur.values()) {
-        if (!alasanIsi && (f.sisa == null || f.jumlah > sen(f.sisa))) alasanIsi = `Faktur ${f.number}: potongan melebihi sisa yang bisa dipotong (${rupiah(f.sisa ?? 0)}).`;
+        if (!alasanIsi && (f.sisa == null || f.jumlah > sen(f.sisa))) alasanIsi = `Faktur ${f.number}: potongan melebihi sisa tagihannya (${rupiah(f.sisa ?? 0)}).`;
     }
     const alasan = izin ?? terkunci ?? (dipilih.length === 0 ? "Pilih item Potong Tagihan dulu." : alasanIsi ?? (!tanggal ? "Isi tanggal potong dulu." : undefined));
 
@@ -159,7 +159,7 @@ function DetailIncaso(props: DetailProps) {
         isi: (
             <div className="fi-sect-in" style={{ display: "grid", gap: 16 }}>
                 <p className="fi-small fi-subtle">
-                    Centang item di atas, lalu tulis faktur toko itu yang dipotong. Boleh beberapa faktur sampai jumlahnya sama dengan nominal item. Sisa tagihan fakturnya harus cukup.
+                    Centang item di atas, lalu tulis faktur toko itu yang dipotong. Boleh beberapa faktur, asal jumlahnya sama dengan nominal item dan sisa tagihannya cukup.
                 </p>
                 {dipilih.length === 0 && <MessageStrip tone="info" title="Belum ada item yang dipilih." />}
                 {dipilih.map((i) => {
@@ -228,7 +228,7 @@ function DetailIncaso(props: DetailProps) {
         ["Total dipotong", <b key="t" className="fi-tnum">{rupiah(total)}</b>],
         ["Faktur", [...perFaktur.values()].map((f) => `${f.number} (${rupiah(f.jumlah / 100)})`).join(", ") || KOSONG],
         ["Tanggal potong", tanggalOpc(tanggal)],
-        ["Bukti tersimpan", "PDF bukti potong tagihan dibuat otomatis, memuat nomor faktur"],
+        ["Bukti tersimpan", "PDF bukti potong tagihan dibuat otomatis, lengkap dengan nomor fakturnya"],
     ];
     return (
         <ObjectPageBatch
@@ -260,7 +260,7 @@ function BarisFaktur({ item, baris, ubah, periksa, hapus, bolehHapus, nonaktif }
         : c.status === "galat" ? <span className="fi-why">{c.pesan}</span>
             : c.status === "ada" ? (
                 <span className={c.cocok ? "fi-sub" : "fi-why"}>
-                    {c.customerName || KOSONG} ({c.customerNo || KOSONG}) · sisa bisa dipotong <span className="fi-tnum">{c.sisa == null ? "belum diketahui" : rupiah(c.sisa)}</span>
+                    {c.customerName || KOSONG} ({c.customerNo || KOSONG}) · sisa tagihan <span className="fi-tnum">{c.sisa == null ? "belum diketahui" : rupiah(c.sisa)}</span>
                     {!c.cocok && ` · bukan toko ${item.toko || "item ini"}`}
                 </span>
             ) : null;

@@ -103,7 +103,7 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
     const judulTab = TAB_OPC.find((t) => t.key === tab)?.label;
     const head = (
         <header className="fi-page-head">
-            <nav aria-label="Jejak halaman">
+            <nav aria-label="Lokasi halaman">
                 <ol className="fi-crumb">
                     <li><span>Promo &amp; Klaim</span></li>
                     <li><span>OFF Program Control</span></li>
@@ -130,9 +130,9 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
             </div>
             {siap && !sesiGagal && (
                 <p>
-                    {peran === "admin" ? "Pantau semua antrean lalu buka batch untuk melihat detailnya."
-                        : peran === "manager" ? "Baca semua antrean dan log audit (ekspor CSV boleh); aksi tulis milik Supervisor, Sales Manager, Klaim, OM, dan Keuangan."
-                        : "Kerjakan batch di antrean Anda; batch terbuka tampil di kolom kanan."}
+                    {peran === "admin" ? "Pantau semua antrean, lalu buka batch untuk melihat detailnya."
+                        : peran === "manager" ? "Anda bisa melihat semua antrean dan log audit, dan mengunduh CSV-nya. Yang bisa mengubah data hanya Supervisor, Sales Manager, Klaim, OM, dan Keuangan."
+                        : "Kerjakan batch di antrean Anda. Batch yang dibuka tampil di kolom kanan."}
                     {" "}Peran Anda: {LABEL_PERAN[peran]}.
                 </p>
             )}
@@ -140,14 +140,14 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
     );
 
     if (!siap) {
-        return <div className="fi-page">{head}<Skeleton rows={4} label="Menyiapkan akses OFF Program Control" /></div>;
+        return <div className="fi-page">{head}<Skeleton rows={4} label="Memuat OFF Program Control" /></div>;
     }
     if (sesiGagal) {
         return (
             <div className="fi-page">
                 {head}
-                <ErrorState title="Sesi gagal diperiksa"
-                    message="Pemeriksaan sesi gagal, jadi peran Anda belum terbaca. Ini bukan berarti akun Anda tanpa akses. Periksa koneksi, lalu coba lagi."
+                <ErrorState title="Login Anda gagal diperiksa"
+                    message="Peran Anda belum terbaca. Ini bukan berarti akun Anda tidak punya akses. Periksa koneksi, lalu coba lagi."
                     onRetry={() => void refetch()} />
             </div>
         );
@@ -157,7 +157,7 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
             <div className="fi-page">
                 {head}
                 <EmptyState
-                    title={peran === "sales" ? "Peran Sales belum dikonfigurasi untuk OFF Program Control" : "Anda belum memiliki akses OFF Program Control"}
+                    title={peran === "sales" ? "Peran Sales belum bisa memakai OFF Program Control" : "Anda belum punya akses OFF Program Control"}
                     message="Hubungi admin untuk menambahkan peran OFF (Supervisor, Sales Manager, Klaim, Operational Manager, atau Keuangan) ke akun Anda."
                 />
             </div>
@@ -188,7 +188,7 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
             <Modul key={ctx.tab} ctx={ctx} daftar={daftar} />
             <ConfirmDialog open={tunda !== null} onClose={() => setTunda(null)} tag="Draf" tone="negative"
                 title="Tinggalkan perubahan yang belum disimpan?" confirmLabel="Tinggalkan" cancelLabel="Tetap di sini"
-                description="Perubahan yang belum disimpan hilang bila batch atau form yang sedang diubah tertutup karena perpindahan ini."
+                description="Perubahan yang belum disimpan akan hilang bila Anda pindah sekarang."
                 // Draf TIDAK dimatikan di sini: editor yang benar-benar dibongkar mematikannya sendiri (cleanup setDraf(false)).
                 // Bila perpindahan tidak membongkar editor (mis. ganti tampilan dengan batch yang sama), penjaga tetap hidup.
                 onConfirm={() => { const url = tunda; setTunda(null); if (url) router.replace(url, { scroll: false }); }} />

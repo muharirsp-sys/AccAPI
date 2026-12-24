@@ -42,7 +42,7 @@ export async function POST(request: Request, context: Context) {
     const actor = await requireOffSession();
     if (!actor)
       return NextResponse.json(
-        { ok: false, error: "Anda tidak memiliki akses untuk melakukan tindakan ini." },
+        { ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." },
         { status: 401 },
       );
     const gate = await requirePermissionH("off_program_control.claim_final");
@@ -56,7 +56,7 @@ export async function POST(request: Request, context: Context) {
       );
     if (actor.role !== "admin" && await isOffPeriodClosedForBatch(data.batch)) {
       return NextResponse.json(
-        { ok: false, error: "Periode ini sudah ditutup dan tidak dapat diubah." },
+        { ok: false, error: "Periode ini sudah ditutup, jadi tidak bisa diubah." },
         { status: 409 },
       );
     }
@@ -75,7 +75,7 @@ export async function POST(request: Request, context: Context) {
       return NextResponse.json(
         {
           ok: false,
-          error: "Pembayaran belum lunas, belum bisa di-approve Claim.",
+          error: "Pembayaran belum lunas, jadi belum bisa disetujui Klaim.",
         },
         { status: 409 },
       );
@@ -96,7 +96,7 @@ export async function POST(request: Request, context: Context) {
           {
             ok: false,
             error:
-              "Catatan Final Claim wajib diisi untuk mengirim pengingat kelengkapan belum lengkap.",
+              "Catatan verifikasi final wajib diisi untuk mengirim pengingat kelengkapan belum lengkap.",
           },
           { status: 400 },
         );
@@ -130,14 +130,14 @@ export async function POST(request: Request, context: Context) {
       return NextResponse.json({
         ok: true,
         message:
-          "Pengingat kelengkapan ditampilkan di web untuk Sales Manager dan Supervisor/SPV. Batch tetap menunggu final Claim.",
+          "Pengingat kelengkapan tampil di aplikasi untuk Sales Manager dan Supervisor. Batch tetap menunggu verifikasi final Klaim.",
         batch: updated ? publicBatch(updated.batch) : null,
       });
     }
 
     if (action !== "complete")
       return NextResponse.json(
-        { ok: false, error: "Action Final Claim tidak valid." },
+        { ok: false, error: "Tindakan tidak dikenali." },
         { status: 400 },
       );
     const sendiri = resolveAlasanSendiri(data.batch.createdBy, actor.id, body.alasanSendiri);
@@ -147,7 +147,7 @@ export async function POST(request: Request, context: Context) {
       return NextResponse.json(
         {
           ok: false,
-          error: "Pembayaran belum lunas, belum bisa di-approve Claim.",
+          error: "Pembayaran belum lunas, jadi belum bisa disetujui Klaim.",
         },
         { status: 409 },
       );
@@ -164,7 +164,7 @@ export async function POST(request: Request, context: Context) {
       return NextResponse.json(
         {
           ok: false,
-          error: "Pembayaran belum lunas, belum bisa di-approve Claim.",
+          error: "Pembayaran belum lunas, jadi belum bisa disetujui Klaim.",
         },
         { status: 409 },
       );
@@ -237,7 +237,7 @@ export async function POST(request: Request, context: Context) {
       return NextResponse.json(
         {
           ok: false,
-          error: `Checklist kelengkapan final wajib diisi minimal satu untuk No Surat: ${missingChecklist.join(", ")}`,
+          error: `Centang minimal satu kelengkapan final untuk No Surat: ${missingChecklist.join(", ")}`,
         },
         { status: 400 },
       );
@@ -313,8 +313,8 @@ export async function POST(request: Request, context: Context) {
     return NextResponse.json({
       ok: true,
       message: overpaidAmount > 0
-        ? `Verifikasi selesai. Selisih dana Rp ${overpaidAmount.toLocaleString("id-ID")} perlu dikembalikan sebelum batch ditutup sebagai Completed.`
-        : "Pengajuan selesai dan status menjadi Completed.",
+        ? `Verifikasi selesai. Selisih dana Rp ${overpaidAmount.toLocaleString("id-ID")} perlu dikembalikan sebelum batch bisa ditutup sebagai Selesai.`
+        : "Verifikasi final selesai. Status batch sekarang Selesai.",
       overpaidAmount,
       refundRequired: overpaidAmount > 0,
       batch: updated ? publicBatch(updated.batch) : null,
@@ -327,7 +327,7 @@ export async function POST(request: Request, context: Context) {
       );
     console.error("[OFF FINAL CLAIM ERROR]", error);
     return NextResponse.json(
-      { ok: false, error: "Gagal memproses final verification Claim." },
+      { ok: false, error: "Gagal memproses verifikasi final Klaim." },
       { status: 500 },
     );
   }

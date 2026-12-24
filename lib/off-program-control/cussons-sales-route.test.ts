@@ -65,7 +65,7 @@ for (const malformed of [
 ]) {
   const response = await handler(malformed);
   assert.equal(response.status, 400);
-  assert.deepEqual(await response.json(), { error: "Form upload tidak valid." });
+  assert.deepEqual(await response.json(), { error: "Berkas gagal dibaca. Pilih ulang berkasnya, lalu coba lagi." });
 }
 
 let readAfterDenial = false;

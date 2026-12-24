@@ -152,7 +152,7 @@ async function summarizePeriod(input: {
 export async function GET(request: Request) {
   const actor = await requireOffSession();
   if (!actor) {
-    return NextResponse.json({ ok: false, error: "Anda tidak memiliki akses untuk melakukan tindakan ini." }, { status: 401 });
+    return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
   }
   const gate = await requirePermissionH("off_program_control.view");
   if (gate.response) return gate.response;
@@ -203,7 +203,7 @@ export async function POST(request: Request) {
   const actor = await requireOffSession();
   if (!actor) {
     return NextResponse.json(
-      { ok: false, error: "Anda tidak memiliki akses untuk melakukan tindakan ini." },
+      { ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." },
       { status: 401 },
     );
   }
@@ -227,13 +227,13 @@ export async function POST(request: Request) {
   }
   if (action === "close" && !perms.has("off_program_control.period_close")) {
     return NextResponse.json(
-      { ok: false, error: "Anda tidak memiliki akses untuk menutup periode." },
+      { ok: false, error: "Akun Anda belum punya izin menutup periode." },
       { status: 403 },
     );
   }
   if (action === "unlock" && !perms.has("off_program_control.period_unlock")) {
     return NextResponse.json(
-      { ok: false, error: "Anda tidak memiliki akses untuk membuka kunci periode." },
+      { ok: false, error: "Akun Anda belum punya izin membuka kunci periode." },
       { status: 403 },
     );
   }
@@ -244,7 +244,7 @@ export async function POST(request: Request) {
       {
         ok: false,
         error:
-          "Periode belum dapat ditutup karena total pengajuan dan total klaim belum sesuai.",
+          "Periode belum bisa ditutup karena total pengajuan dan total klaim belum sama.",
         summary,
       },
       { status: 409 },
@@ -318,7 +318,7 @@ export async function POST(request: Request) {
     message:
       action === "close"
         ? "Periode berhasil ditutup. Data pada periode ini sudah dikunci."
-        : "Kunci periode berhasil dibuka oleh Admin.",
+        : "Kunci periode berhasil dibuka.",
     status: nextStatus,
     summary,
   });

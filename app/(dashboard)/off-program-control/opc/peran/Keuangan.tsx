@@ -56,8 +56,8 @@ const sudahDibayar = (i: ItemBayar) => i.financePaymentStatus === "paid" || Bool
 /** Validasi lampiran di submitFinancePayment kode lama, pesan sama; server memeriksa lagi. */
 function galatBukti(f: File | null): string | undefined {
     if (!f) return undefined;
-    if (!MIME_BUKTI.includes(f.type)) return "File bukti pembayaran harus PDF/PNG/JPG/JPEG.";
-    if (f.size > MAKS_BUKTI) return "Ukuran file maksimal 5MB.";
+    if (!MIME_BUKTI.includes(f.type)) return "Berkas harus PDF, PNG, JPG, atau JPEG.";
+    if (f.size > MAKS_BUKTI) return "Ukuran berkas maksimal 5 MB.";
     return undefined;
 }
 
@@ -140,7 +140,7 @@ function DetailKeuangan(props: DetailProps) {
     // tolakan server) atau gagal dimuat ulang (yang tampil = hasil sebelumnya), pilih item dan Catat terkunci.
     const terkunci = d.uji ? "Batch data uji (mock) tidak bisa dibayar."
         : detail.status === "memuat" ? "Menunggu detail batch selesai dimuat ulang."
-            : detail.status === "galat" ? "Detail batch gagal dimuat ulang; status bayar di layar bisa usang. Muat ulang dulu sebelum mencatat pembayaran."
+            : detail.status === "galat" ? "Detail batch gagal dimuat ulang, jadi status bayar di layar mungkin sudah lama. Muat ulang dulu sebelum mencatat pembayaran."
                 : undefined;
     const buktiGalat = galatBukti(bukti);
     const catatanNilai = catatan ?? catatanAwal;
@@ -202,7 +202,7 @@ function DetailKeuangan(props: DetailProps) {
                             badge={sudahDibayar(i) ? <StatusBadge tone="pos">Dibayar</StatusBadge> : pilih.has(i.id) ? <StatusBadge tone="info">Akan dibayar</StatusBadge> : undefined} />
                     </div>
                 )} />
-            {pesanPilih && <div className="fi-sect-in"><MessageStrip tone="warn" title={pesanPilih} onClose={() => setPesanPilih(null)}>Satu pencatatan hanya untuk item dengan cara bayar yang sama; catat Transfer dan Tunai terpisah. Potong Tagihan dicatat Incaso.</MessageStrip></div>}
+            {pesanPilih && <div className="fi-sect-in"><MessageStrip tone="warn" title={pesanPilih} onClose={() => setPesanPilih(null)}>Sekali catat hanya untuk item dengan cara bayar yang sama, jadi catat Transfer dan Tunai terpisah. Potong Tagihan dicatat Incaso.</MessageStrip></div>}
         </>
     );
 
@@ -212,7 +212,7 @@ function DetailKeuangan(props: DetailProps) {
         isi: (
             <div className="fi-sect-in" style={{ display: "grid", gap: 12 }}>
                 <p className="fi-small fi-subtle">
-                    Centang item di bagian Item, satu cara bayar per pencatatan. Setelah semua lunas, batch kembali ke Klaim untuk verifikasi final.
+                    Centang item di bagian Item, satu cara bayar sekali catat. Setelah semua lunas, batch kembali ke Klaim untuk verifikasi final.
                 </p>
                 <KeyValues items={[
                     ["Status Keuangan", labelStatus(b.financeStatus)],
@@ -227,7 +227,7 @@ function DetailKeuangan(props: DetailProps) {
                     </MessageStrip>
                 )}
                 {bayarCampur(bayar) && (
-                    <MessageStrip tone="warn" title="Batch ini memiliki lebih dari satu cara bayar.">Pastikan pembayaran sesuai rincian baris.</MessageStrip>
+                    <MessageStrip tone="warn" title="Batch ini memakai lebih dari satu cara bayar.">Pastikan pembayaran sesuai rincian per item.</MessageStrip>
                 )}
                 <div className="fi-formgrid">
                     <FormField label="Tanggal bayar" required help="Tanggal uang benar-benar keluar.">
@@ -243,7 +243,7 @@ function DetailKeuangan(props: DetailProps) {
                     ["Jumlah dibayar", <b key="j" className="fi-tnum">{rupiah(total)}</b>],
                 ]} />
                 <FormField label="Lampiran bank (opsional)" error={buktiGalat}
-                    help="PDF bukti pembayaran dibuat otomatis setelah pembayaran dicatat. Lampiran bank opsional: PDF, PNG, JPG, atau JPEG. Maksimal 5MB.">
+                    help="PDF bukti pembayaran dibuat otomatis setelah pembayaran dicatat. Lampiran bank boleh PDF, PNG, JPG, atau JPEG, maksimal 5 MB. Lampiran ini hanya dicatat namanya, berkasnya tidak disimpan.">
                     {(a) => <input {...a} key={kunciBukti} className="fi-input" type="file" accept="application/pdf,image/png,image/jpeg" disabled={Boolean(izin)}
                         onChange={(e) => setBukti(e.target.files?.[0] ?? null)} />}
                 </FormField>
@@ -267,7 +267,7 @@ function DetailKeuangan(props: DetailProps) {
         if (bukti) formData.append("paymentProof", bukti);
         let data: Record<string, unknown>;
         try {
-            data = await tulisOpc(`/api/off-program-control/batches/${enc(b!.id)}/finance-payment`, { body: formData, gagal: "Gagal mengirim pembayaran.", putus: PUTUS });
+            data = await tulisOpc(`/api/off-program-control/batches/${enc(b!.id)}/finance-payment`, { body: formData, gagal: "Gagal mencatat pembayaran.", putus: PUTUS });
         } catch (e) {
             // Tolakan server (mis. 409 item sudah dibayar orang lain, periode ditutup) atau koneksi putus: status di layar bisa usang.
             // Muat ulang detail; selama memuat tombol Catat terkunci dan item yang ternyata lunas keluar dari pilihan.
@@ -305,7 +305,7 @@ function DetailKeuangan(props: DetailProps) {
             bagian={[bagianBayar, ...bagianSelisih]}
             strip={strip}
             // Satu catatan varian per layar (audit No 80); lampiran bank tidak disimpan (BL-07) sudah di catatan Object Page.
-            varian={{ bl: "BL-08", isi: "Lampiran bank divalidasi (jenis dan ukuran) lalu tidak disimpan; PDF ringkasan buatan sistem mencatat nama lampirannya. Tombol Catat terkunci selama pencatatan berjalan dan server menolak item yang sudah tercatat dibayar, tetapi dua pencatatan yang benar-benar bersamaan belum dicegah. Usulan: lampiran tersimpan dengan hash, dan server mengunci batch sehingga pencatatan kedua ditolak." }}
+            varian={{ bl: "BL-08", isi: "Lampiran bank hanya diperiksa jenis dan ukurannya, lalu tidak disimpan. PDF ringkasan buatan sistem mencatat nama lampirannya. Item yang sudah tercatat dibayar akan ditolak, tetapi dua orang yang mencatat pada saat yang persis sama belum dicegah. Usulan: lampiran ikut disimpan, dan pencatatan kedua ditolak." }}
             pesanFooter={dipilih.length > 0
                 ? <span className="fi-sum"><b>{dipilih.length} item dipilih</b> · {rupiah(total)}{metode ? ` · ${metode}` : ""}{alasan && <span className="fi-why"> · {alasan}</span>}</span>
                 : alasan}
@@ -329,10 +329,10 @@ function DetailKeuangan(props: DetailProps) {
                             ["Nominal", <b key="n" className="fi-tnum">{rupiah(total)}</b>],
                             ["Tanggal bayar", tanggalOpc(tanggal)],
                             ["Bank pengirim", bank || KOSONG],
-                            ["Lampiran bank", bukti ? `${bukti.name} · divalidasi, tidak disimpan` : "Tidak ada"],
+                            ["Lampiran bank", bukti ? `${bukti.name} · hanya dicatat namanya, berkasnya tidak disimpan` : "Tidak ada"],
                             ["Bukti tersimpan", "PDF ringkasan pembayaran dibuat otomatis"],
                             ["Sisa sebelum dicatat", <span key="s" className="fi-tnum">{rupiah(sisa)}</span>],
-                            ["Setelah dicatat", "Bila semua item lunas, batch diteruskan ke verifikasi final Klaim; bila belum, tetap di Keuangan sebagai dibayar sebagian."],
+                            ["Setelah dicatat", "Bila semua item lunas, batch diteruskan ke verifikasi final Klaim. Bila belum, batch tetap di Keuangan sebagai dibayar sebagian."],
                         ]}
                         onConfirm={catat}
                     />

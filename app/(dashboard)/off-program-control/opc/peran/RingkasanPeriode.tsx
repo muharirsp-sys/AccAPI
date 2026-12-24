@@ -98,7 +98,7 @@ function ringkasPeriode(batches: BatchOpc[], principal: string, bulan: string, t
     // lama); izin grup akses `period_close` ditegakkan server dan galatnya tampil di dialog.
     const alasanTutup = !bulan || !tahun ? "Pilih bulan dan tahun dulu."
         : target.length === 0 ? "Tidak ada batch pada principal dan periode ini."
-            : !banding.isMatched ? "Total pengajuan dan total klaim belum sesuai."
+            : !banding.isMatched ? "Total pengajuan dan total klaim belum sama."
                 : principals.length === 0 ? "Tidak ada principal yang ditemukan untuk periode ini." : undefined;
     return {
         opsi, principal, bulan, tahun, namaPrincipal, labelPeriode, target, banding, principals, alasanTutup,
@@ -145,7 +145,7 @@ export function BagianPeriode({ ctx, daftar, periode }: PeranProps & { periode: 
     // Buka kunci: periode tertutup menurut server (siapa pun penutupnya); tetap hanya izin unlock (canUnlock kode lama).
     const alasanBuka = ctx.izin("period_unlock");
     const statusPenutupan = !periodeSah ? "Pilih bulan dan tahun"
-        : !st ? (statusLoad.status === "galat" ? "Belum terbaca dari server" : "Memuat status dari server")
+        : !st ? (statusLoad.status === "galat" ? "Belum terbaca" : "Memuat status")
             : principal ? teksStatus(statusOf(principal))
                 : ditutup ? `Ditutup untuk semua ${kini.principals.length} principal`
                     : sebagian ? `${ditutupList.length} dari ${kini.principals.length} principal ditutup: ${ditutupList.join(", ")}. Pilih principal untuk melihat atau membuka kuncinya.`
@@ -156,7 +156,7 @@ export function BagianPeriode({ ctx, daftar, periode }: PeranProps & { periode: 
                 : sebagian ? <StatusBadge tone="warn">Sebagian ditutup</StatusBadge>
                     : <StatusBadge tone="info">Terbuka</StatusBadge>;
     /** Status untuk fakta dialog (potret pilihan dialog): satu principal = barisnya; semua = yang ditutup dari yang akan dikirimi POST. */
-    const statusDialog = (r: RingkasPeriode) => !st ? "Belum terbaca dari server"
+    const statusDialog = (r: RingkasPeriode) => !st ? "Belum terbaca"
         : r.principal ? teksStatus(statusOf(r.principal))
             : `${r.principals.filter((pc) => tertutup(statusOf(pc))).length} dari ${r.principals.length} principal sudah ditutup`;
 
@@ -171,14 +171,14 @@ export function BagianPeriode({ ctx, daftar, periode }: PeranProps & { periode: 
         if (r.principal) {
             let data: Record<string, unknown>;
             try {
-                data = await tulisOpc(URL_PERIODE, { body: body(r.principal), gagal: "Periode belum berhasil diproses.", putus });
+                data = await tulisOpc(URL_PERIODE, { body: body(r.principal), gagal: "Periode gagal diproses.", putus });
             } catch (e) {
                 if (e instanceof TulisTidakPasti) { tidakPastiTutup(e.message); return; }
                 throw e;
             }
             isi = `${r.namaPrincipal}. ${String(data.message || "Periode berhasil diproses.")}`;
         } else {
-            const hasil = await Promise.all(r.principals.map((pc) => tulisOpc(URL_PERIODE, { body: body(pc), gagal: "Periode belum berhasil diproses.", putus })
+            const hasil = await Promise.all(r.principals.map((pc) => tulisOpc(URL_PERIODE, { body: body(pc), gagal: "Periode gagal diproses.", putus })
                 .then(() => ({ pc, galat: "", pasti: true }), (e: unknown) => ({ pc, galat: e instanceof Error ? e.message : String(e), pasti: !(e instanceof TulisTidakPasti) }))));
             const berhasil = hasil.filter((h) => !h.galat).map((h) => h.pc);
             const gagal = hasil.filter((h) => h.galat && h.pasti);
@@ -210,7 +210,7 @@ export function BagianPeriode({ ctx, daftar, periode }: PeranProps & { periode: 
         { key: "no", header: "No pengajuan", cell: (b) => <span className="fi-mono">{b.noPengajuan}</span> },
         { key: "principal", header: "Principal", secondary: true, cell: (b) => b.principleName },
         { key: "aju", header: "Nilai pengajuan", align: "end", cell: (b) => <span className="fi-tnum">{rupiah(nilaiAju(b))}</span> },
-        { key: "noklaim", header: "No klaim", secondary: true, cell: (b) => (b.noClaim ? <span className="fi-mono">{b.noClaim}</span> : KOSONG) },
+        { key: "noklaim", header: "No Claim", secondary: true, cell: (b) => (b.noClaim ? <span className="fi-mono">{b.noClaim}</span> : KOSONG) },
         { key: "klaim", header: "Nilai klaim", align: "end", cell: (b) => <span className="fi-tnum">{rupiah(nilaiKlaim(b))}</span> },
         { key: "selisih", header: "Selisih", align: "end", cell: (b) => <Selisih nilai={nilaiAju(b) - nilaiKlaim(b)} /> },
     ];
@@ -222,10 +222,10 @@ export function BagianPeriode({ ctx, daftar, periode }: PeranProps & { periode: 
                 actions={badgeStatus}>
                 <div className="fi-sect-in">
                     {pesan && <MessageStrip tone="pos" title={pesan.judul} onClose={() => setPesan(null)}>{pesan.isi}</MessageStrip>}
-                    {tidakPasti && <MessageStrip tone="warn" title="Hasil aksi periode terakhir belum pasti." onClose={() => setTidakPasti(null)}>{tidakPasti}</MessageStrip>}
+                    {tidakPasti && <MessageStrip tone="warn" title="Hasil terakhir belum pasti tersimpan." onClose={() => setTidakPasti(null)}>{tidakPasti}</MessageStrip>}
                     {statusLoad.status === "galat" && periodeSah && (
                         <MessageStrip tone="neg" title="Status penutupan belum terbaca.">
-                            {statusLoad.error} Buka kunci tidak ditampilkan sampai status terbaca.{" "}
+                            {statusLoad.error} Tombol Buka kunci baru tampil setelah statusnya terbaca.{" "}
                             <Button variant="tertiary" onClick={muatStatus}>Coba lagi</Button>
                         </MessageStrip>
                     )}
@@ -259,12 +259,12 @@ export function BagianPeriode({ ctx, daftar, periode }: PeranProps & { periode: 
                             ["Total diklaim", `${rupiah(banding.totalClaimed)} · ${banding.claimedCount} diklaim`],
                             ["Selisih", rupiah(Math.abs(banding.difference))],
                             ["Kesesuaian data", <StatusBadge key="k" tone={banding.isMatched ? "pos" : banding.submittedCount ? "warn" : "neu"}>{banding.status}</StatusBadge>],
-                            ["Refund tertunda", refundTertunda.length ? `${refundTertunda.length} · ${refundTertunda.slice(0, 3).map((b) => b.noPengajuan).join(", ")}` : "0"],
+                            ["Pengembalian belum selesai", refundTertunda.length ? `${refundTertunda.length} · ${refundTertunda.slice(0, 3).map((b) => b.noPengajuan).join(", ")}` : "0"],
                             ["Status penutupan", statusPenutupan],
                         ]} />
                     </div>
                     {!banding.isMatched && target.length > 0 && (
-                        <MessageStrip tone="warn" title="Periode belum dapat ditutup">karena total pengajuan dan total klaim belum sesuai.</MessageStrip>
+                        <MessageStrip tone="warn" title="Periode belum bisa ditutup.">Total pengajuan dan total klaim belum sama.</MessageStrip>
                     )}
                     <div className="fi-btnrow">
                         <Button variant="primary" icon={<Lock className="fi-icon" aria-hidden />} disabled={Boolean(alasanTutup)} disabledReason={alasanTutup} onClick={() => setDialog({ jenis: "close", r: kini })}>
@@ -282,7 +282,7 @@ export function BagianPeriode({ ctx, daftar, periode }: PeranProps & { periode: 
                             </Button>
                         )}
                     </div>
-                    {alasanTutup && target.length > 0 && <p className="fi-small fi-subtle">Tutup periode nonaktif: {alasanTutup}</p>}
+                    {alasanTutup && target.length > 0 && <p className="fi-small fi-subtle">Belum bisa ditutup: {alasanTutup}</p>}
                     {target.length > 0 && (
                         <details>
                             <summary className="fi-small" style={{ cursor: "pointer" }}>Lihat detail rekonsiliasi ({target.length} pengajuan)</summary>
@@ -294,7 +294,7 @@ export function BagianPeriode({ ctx, daftar, periode }: PeranProps & { periode: 
                     )}
                     {/* Dulu VariantNote BL-12; catatan varian layar ini milik Ringkasan (No 80). */}
                     <p className="fi-small fi-subtle">
-                        Periode bisa ditutup selama total pengajuan sama dengan total klaim; refund tertunda tidak menahan. Pembukaan kunci tercatat di log audit, tetapi alasannya belum disimpan.
+                        Periode bisa ditutup bila total pengajuan sama dengan total klaim, walau masih ada pengembalian yang belum selesai. Siapa yang membuka kunci tercatat di log audit, tetapi alasannya belum disimpan.
                     </p>
                 </div>
             </Section>
@@ -303,29 +303,29 @@ export function BagianPeriode({ ctx, daftar, periode }: PeranProps & { periode: 
 
             <ConfirmDialog open={dialog?.jenis === "close"} onClose={() => setDialog(null)} tag="Tutup periode"
                 title={`Tutup periode ${d.labelPeriode}${d.principal ? ` untuk ${d.namaPrincipal}` : ""}?`}
-                description="Setelah ditutup, data periode ini terkunci. Hanya admin yang dapat membuka kuncinya lagi."
+                description="Setelah ditutup, data periode ini tidak bisa diubah lagi. Hanya admin yang bisa membuka kuncinya."
                 facts={[
                     ...faktaUmum(d),
                     ["Total diajukan", rupiah(d.banding.totalSubmitted)],
                     ["Total diklaim", rupiah(d.banding.totalClaimed)],
                     ["Selisih", rupiah(Math.abs(d.banding.difference))],
-                    ["Refund tertunda", d.refundTertunda.length
+                    ["Pengembalian belum selesai", d.refundTertunda.length
                         ? <StatusBadge tone="warn">{`${d.refundTertunda.length} · ${d.refundTertunda.slice(0, 5).map((b) => b.noPengajuan).join(", ")}`}</StatusBadge>
                         : "Tidak ada"],
-                    ...(d.principal ? [] : [["Cara tutup", "Satu permintaan per principal. Principal yang ditolak server (mis. total belum sesuai) tetap terbuka; yang lain tetap ditutup."] as [string, string]]),
+                    ...(d.principal ? [] : [["Cara tutup", "Diproses satu per satu. Principal yang belum memenuhi syarat (mis. totalnya belum sama) tetap terbuka, yang lain tetap ditutup."] as [string, string]]),
                     ["Status sekarang", statusDialog(d)],
-                    ["Setelah ditutup", "Selain admin, tidak ada yang bisa mengubah, mengirim, menyetujui, membayar, atau memproses refund batch periode ini."],
+                    ["Setelah ditutup", "Selain admin, tidak ada yang bisa mengubah, mengirim, menyetujui, membayar, atau memproses pengembalian untuk batch periode ini."],
                 ]}
                 confirmLabel="Tutup periode" confirmDisabled={d.alasanTutup} onConfirm={() => jalankan("close", d)}>
                 {d.refundTertunda.length > 0 && (
                     <p className="fi-small fi-why">
-                        Ada {d.refundTertunda.length} refund tertunda. Penutupan tetap diteruskan, dan sesudahnya refund itu hanya bisa diselesaikan admin.
+                        Ada {d.refundTertunda.length} pengembalian yang belum selesai. Periode tetap bisa ditutup, tetapi sesudah itu hanya admin yang bisa menyelesaikan pengembaliannya.
                     </p>
                 )}
             </ConfirmDialog>
             <ConfirmDialog open={dialog?.jenis === "unlock"} onClose={() => setDialog(null)} tag="Buka kunci" tone="negative"
                 title={`Buka kunci periode ${d.labelPeriode}${d.principal ? ` untuk ${d.namaPrincipal}` : ""}?`}
-                description="Batch periode ini bisa diubah lagi oleh peran terkait. Siapa dan kapan membukanya tercatat; alasannya belum bisa disimpan server."
+                description="Batch periode ini bisa diubah lagi sesuai perannya masing-masing. Siapa yang membuka dan kapan ikut tercatat, tetapi alasannya belum bisa disimpan."
                 facts={[...faktaUmum(d), ["Status sekarang", statusDialog(d)]]} confirmLabel="Buka kunci" confirmDisabled={alasanBuka} onConfirm={() => jalankan("unlock", d)} />
         </>
     );
@@ -352,23 +352,23 @@ function PerPrincipal({ batches, bulan, tahun, labelPeriode, terpotong }: { batc
     const status = (r: BarisPrincipal) => <StatusBadge tone={r.isMatched ? "pos" : "warn"}>{r.isMatched ? "Sesuai" : "Belum sesuai"}</StatusBadge>;
     const kolom: Column<BarisPrincipal>[] = [
         { key: "nama", header: "Principal", cell: (r) => r.nama },
-        { key: "n", header: "Diajukan / diklaim", secondary: true, cell: (r) => <span className="fi-tnum">{r.submittedCount} / {r.claimedCount}</span> },
+        { key: "n", header: "Jumlah diajukan / diklaim", secondary: true, cell: (r) => <span className="fi-tnum">{r.submittedCount} / {r.claimedCount}</span> },
         { key: "aju", header: "Diajukan", align: "end", cell: (r) => <span className="fi-tnum">{rupiah(r.totalSubmitted)}</span> },
         { key: "klaim", header: "Diklaim", align: "end", cell: (r) => <span className="fi-tnum">{rupiah(r.totalClaimed)}</span> },
         { key: "selisih", header: "Selisih", align: "end", cell: (r) => <span className="fi-tnum">{rupiah(Math.abs(r.difference))}</span> },
         { key: "status", header: "Kesesuaian", cell: status },
     ];
     return (
-        <Section title="Diajukan vs diklaim"
+        <Section title="Diajukan dan diklaim"
             subtitle={labelPeriode ? `${labelPeriode} · ${semua.status}${terpotong ? ` · dari ${BATAS_DAFTAR} batch terbaru` : ""}` : "Pilih bulan dan tahun"}>
             {terpotong && (
                 <div className="fi-sect-in">
                     <MessageStrip tone="warn" title={`Dihitung dari ${BATAS_DAFTAR} batch terbaru.`}>
-                        Batch lama tidak ikut terhitung; principal yang tampil sesuai bisa saja belum sesuai di data lengkap.
+                        Batch yang lebih lama tidak ikut terhitung, jadi principal yang di sini sudah sesuai bisa saja sebenarnya belum.
                     </MessageStrip>
                 </div>
             )}
-            <ResponsiveTable title="Diajukan vs diklaim per principal" count={rows.length} columns={kolom} rows={rows} rowKey={(r) => r.kode}
+            <ResponsiveTable title="Diajukan dan diklaim per principal" count={rows.length} columns={kolom} rows={rows} rowKey={(r) => r.kode}
                 empty={{ title: labelPeriode ? `Belum ada pengajuan pada ${labelPeriode}` : "Pilih bulan dan tahun di Tutup periode" }}
                 mobileItem={(r) => <ListItem doc={r.kode} amount={`Selisih ${rupiah(Math.abs(r.difference))}`} title={r.nama}
                     meta={`Diajukan ${rupiah(r.totalSubmitted)} · diklaim ${rupiah(r.totalClaimed)} · ${r.submittedCount}/${r.claimedCount} batch`} badge={status(r)} />} />

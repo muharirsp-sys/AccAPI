@@ -70,17 +70,17 @@ function langkahTurLatihan(t: Tahap): LangkahTur[] {
             { target: "lat-aksi", judul: "Kirim", isi: "Tombol ini aktif setelah semua isian wajib lengkap. Bila belum, alasannya tertulis di sampingnya." },
         ],
         1: [{ target: "lat-aksi", judul: "Setujui atau kembalikan", isi: "Coba Kembalikan sekali untuk melihat apa yang terjadi: pengajuan kembali ke Supervisor bersama catatan Anda." }],
-        2: [{ target: "lat-kartu", judul: "Pemeriksaan berkas", isi: "Klaim memastikan berkas lengkap dan mencatat deadline klaim ke principal. Alarm keterlambatan dihitung dari deadline ini." }],
+        2: [{ target: "lat-kartu", judul: "Pemeriksaan berkas", isi: "Klaim memastikan berkas lengkap dan mencatat deadline klaim ke principal. Peringatan terlambat dihitung dari deadline ini." }],
         3: [{ target: "lat-aksi", judul: "Keputusan OM", isi: "Setelah disetujui, pengajuan pindah ke Keuangan untuk dibayar." }],
-        4: [{ target: "lat-kartu", judul: "Catat pembayaran", isi: "Transfer dan Tunai dicatat Keuangan. Potong Tagihan dicatat Incaso: isi nomor faktur toko yang dipotong; satu item boleh dari beberapa faktur." }],
+        4: [{ target: "lat-kartu", judul: "Catat pembayaran", isi: "Transfer dan Tunai dicatat Keuangan. Potong Tagihan dicatat Incaso: isi nomor faktur toko yang dipotong. Satu item boleh dari beberapa faktur." }],
         5: [{ target: "lat-kartu", judul: "Verifikasi final", isi: "No Claim wajib untuk item CL. Item DM tidak diklaim karena dananya sudah ada di distributor, jadi No Claim tidak wajib." }],
     };
     return [
-        { judul: "Selamat datang di mode latihan", isi: "Anda akan menjalankan satu pengajuan contoh dari awal sampai selesai, memerankan semua meja secara bergantian. Tidak ada data yang tersimpan atau terkirim, jadi bebas mencoba." },
-        { target: "lat-alur", judul: "Alur pengajuan", isi: "Pengajuan berjalan dari kiri ke kanan. Langkah biru adalah meja yang sedang memegang pengajuan." },
+        { judul: "Selamat datang di mode latihan", isi: "Anda akan menjalankan satu pengajuan contoh dari awal sampai selesai, memerankan semua bagian secara bergantian. Tidak ada data yang tersimpan atau terkirim, jadi bebas mencoba." },
+        { target: "lat-alur", judul: "Alur pengajuan", isi: "Pengajuan berjalan dari kiri ke kanan. Langkah biru adalah bagian yang sedang memegang pengajuan." },
         { target: "lat-misi", judul: "Misi saat ini", isi: "Kotak ini memberi tahu peran Anda sekarang dan apa yang harus dikerjakan." },
         ...(perTahap[t] ?? []),
-        { target: "lat-log", judul: "Jejak aktivitas", isi: "Setiap aksi tercatat di sini, sama seperti riwayat pengajuan di sistem nyata." },
+        { target: "lat-log", judul: "Riwayat aktivitas", isi: "Setiap langkah tercatat di sini, sama seperti riwayat pada pengajuan sungguhan." },
         { target: "lat-ulang", judul: "Ulangi kapan saja", isi: "Mulai ulang untuk mencoba jalur lain, misalnya beban DM atau cara bayar Potong Tagihan." },
     ];
 }
@@ -109,7 +109,7 @@ export default function Latihan() {
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman">
+                <nav aria-label="Lokasi halaman">
                     <ol className="fi-crumb">
                         <li><span>Promo &amp; Klaim</span></li>
                         <li><Link href="/off-program-control">OFF Program Control</Link></li>
@@ -151,17 +151,17 @@ export default function Latihan() {
                     ? `Catat potong tagihan faktur ${isi.noFaktur.trim()} tanggal ${isi.tglBayar}` : `Catat pembayaran ${isi.caraBayar} tanggal ${isi.tglBayar}`)} />}
                 {t === 5 && <TahapFinal isi={isi} ubah={ubah} selesai={() => lanjut(6, "Klaim", isi.beban === "DM" ? "Selesaikan (DM, tanpa No Claim)" : `Selesaikan dengan No Claim ${isi.noClaim.trim()}`)} />}
                 {t === 6 && <Akhir judul="Selamat, latihan selesai!" ikon ulang={ulang}>
-                    Anda sudah menjalankan satu pengajuan dari Supervisor sampai verifikasi final. Di sistem nyata, setiap langkah ini dikerjakan orang
+                    Anda sudah menjalankan satu pengajuan dari Supervisor sampai verifikasi final. Pada pengajuan sungguhan, setiap langkah ini dikerjakan orang
                     yang berbeda dan pengajuan baru selesai setelah No Claim tercatat.{isi.beban === "DM" ? " Karena bebannya DM, pengajuan ini tidak ditagih ke principal." : ""}
                 </Akhir>}
                 {t === -1 && <Akhir judul="Pengajuan dibatalkan" ulang={ulang}>
-                    Operational Manager membatalkan pengajuan. Di sistem nyata alasannya wajib ditulis dan pengajuan berhenti di sini. Mulai ulang untuk mencoba jalur sampai selesai.
+                    Operational Manager membatalkan pengajuan. Pada pengajuan sungguhan alasannya wajib ditulis dan pengajuan berhenti di sini. Mulai ulang untuk mencoba jalur sampai selesai.
                 </Akhir>}
             </div>
 
-            <Section title="Jejak aktivitas" subtitle="dicatat seperti riwayat pengajuan">
+            <Section title="Riwayat aktivitas" subtitle="dicatat seperti riwayat pengajuan">
                 <div className="fi-sect-in" data-tur="lat-log">
-                    {log.length === 0 ? <p className="fi-small fi-subtle">Belum ada aksi. Mulai dari misi Supervisor di atas.</p> : (
+                    {log.length === 0 ? <p className="fi-small fi-subtle">Belum ada yang tercatat. Mulai dari misi Supervisor di atas.</p> : (
                         <ol style={{ margin: 0, paddingLeft: "1.2em", display: "grid", gap: 4 }}>
                             {log.map((x, i) => <li key={i} className="fi-small"><span className="fi-mono">{x.jam}</span> · <b>{x.peran}</b> · {x.aksi}</li>)}
                         </ol>

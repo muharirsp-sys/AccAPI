@@ -21,7 +21,7 @@ import { TautanBatch, ambilOpc, pesanTidakPasti, tanganiTulis, tulisOpc, type Pe
 
 const BATAS_TAMPIL = 500;
 /** AUDIT_CORRECTION_WARNING kode lama. */
-const PERINGATAN_KOREKSI = "Perubahan pada audit log akan tercatat sebagai riwayat koreksi. Pastikan perubahan hanya dilakukan untuk memperbaiki kesalahan pencatatan, bukan menghapus jejak aktivitas.";
+const PERINGATAN_KOREKSI = "Koreksi hanya untuk memperbaiki catatan yang salah. Catatan lama tidak dihapus, dan koreksi ini tersimpan sebagai catatan baru.";
 
 /** Baris GET /audit: koreksi membawa snapshot nilai sebelum koreksi (route audit/[id]/correction). */
 type BarisAudit = AuditOpc & { previousValue?: { note?: string | null } | null };
@@ -79,7 +79,7 @@ export default function Audit({ ctx }: PeranProps) {
         }).catch(tanganiTulis((p) => { setTidakPasti(p); muat(); }, () => setKoreksi(null)));
         setKoreksi(null);
         setTidakPasti(null);
-        setPesan("Koreksi tercatat sebagai riwayat baru tanpa menghapus jejak lama.");
+        setPesan("Koreksi tersimpan sebagai catatan baru. Catatan lama tidak dihapus.");
         muat();
     }
     // Hanya log asli yang bisa dikoreksi; baris koreksi sendiri tidak (kode lama).
@@ -105,19 +105,19 @@ export default function Audit({ ctx }: PeranProps) {
 
     return (
         <div style={{ display: "grid", gap: 12 }}>
-            <MessageStrip tone="info" title="Koreksi tidak menghapus jejak.">
-                Setiap koreksi tercatat sebagai riwayat baru yang menunjuk log asal. Klaim dan admin bisa mengoreksi; Manager hanya membaca dan mengekspor.
+            <MessageStrip tone="info" title="Koreksi tidak menghapus catatan lama.">
+                Setiap koreksi tersimpan sebagai catatan baru di samping catatan asalnya. Yang bisa mengoreksi hanya Klaim dan admin. Manager bisa melihat dan mengunduh.
             </MessageStrip>
             {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
-            {tidakPasti && <MessageStrip tone="warn" title="Hasil koreksi terakhir belum pasti." onClose={() => setTidakPasti(null)}>{tidakPasti}</MessageStrip>}
+            {tidakPasti && <MessageStrip tone="warn" title="Koreksi terakhir belum pasti tersimpan." onClose={() => setTidakPasti(null)}>{tidakPasti}</MessageStrip>}
             <div className="fi-panel" style={{ padding: 0, overflow: "clip" }}>
-                <FilterBar title="Saringan log" activeCount={[q, dateFrom || dateTo].filter(Boolean).length} onReset={hapusSaringan}
+                <FilterBar title="Filter log" activeCount={[q, dateFrom || dateTo].filter(Boolean).length} onReset={hapusSaringan}
                     actions={tanpaEkspor
-                        ? <Button icon={<Download className="fi-icon" aria-hidden />} disabled disabledReason={tanpaEkspor}>Ekspor CSV</Button>
+                        ? <Button icon={<Download className="fi-icon" aria-hidden />} disabled disabledReason={tanpaEkspor}>Unduh CSV</Button>
                         : <a className="fi-btn fi-btn--secondary" href={`/api/off-program-control/audit?${csv}`} target="_blank" rel="noopener noreferrer">
-                            <Download className="fi-icon" aria-hidden />Ekspor CSV
+                            <Download className="fi-icon" aria-hidden />Unduh CSV
                         </a>}
-                    search={<FormField label="Cari">{(a) => <input {...a} className="fi-input" type="search" placeholder="Nomor, principal, catatan, user" value={cari} onChange={(e) => setCari(e.target.value)} />}</FormField>}
+                    search={<FormField label="Cari">{(a) => <input {...a} className="fi-input" type="search" placeholder="Nomor, principal, catatan, nama" value={cari} onChange={(e) => setCari(e.target.value)} />}</FormField>}
                     fields={<>
                         <FormField label="Bulan">{(a) => <input {...a} className="fi-input" type="month" value={bulan} onChange={(e) => { setBulan(e.target.value); setDari(""); setSampai(""); }} />}</FormField>
                         <FormField label="Dari tanggal">{(a) => <input {...a} className="fi-input" type="date" value={dari} max={sampai || undefined} onChange={(e) => { setDari(e.target.value); setBulan(""); }} />}</FormField>
@@ -130,7 +130,7 @@ export default function Audit({ ctx }: PeranProps) {
                     ]} />
                 <ResponsiveTable title="Log audit OFF Program Control" count={semua.length} columns={kolom} rows={rows} rowKey={(a) => a.id}
                     status={load.status} error={load.error} onRetry={muat}
-                    empty={adaSaringan ? { title: "Tidak ada log yang cocok dengan saringan", action: <Button onClick={hapusSaringan}>Hapus saringan</Button> } : { title: "Belum ada log audit" }}
+                    empty={adaSaringan ? { title: "Tidak ada log yang cocok dengan filter", action: <Button onClick={hapusSaringan}>Hapus filter</Button> } : { title: "Belum ada log audit" }}
                     mobileItem={(a) => (
                         <div style={{ display: "grid" }}>
                             <ListItem doc={a.noPengajuan || KOSONG} title={labelAksiAudit(a.action)} meta={`${waktuWita(a.createdAt)} · ${a.actorName || "Sistem"}`}
@@ -139,12 +139,12 @@ export default function Audit({ ctx }: PeranProps) {
                         </div>
                     )} />
             </div>
-            {semua.length > BATAS_TAMPIL && <p className="fi-small fi-subtle">Ditampilkan {BATAS_TAMPIL} log terbaru dari {semua.length}; persempit dengan cari atau tanggal.</p>}
+            {semua.length > BATAS_TAMPIL && <p className="fi-small fi-subtle">Menampilkan {BATAS_TAMPIL} log terbaru dari {semua.length}. Pakai pencarian atau tanggal untuk menemukan yang lain.</p>}
             {/* Satu catatan varian per layar (audit No 80): BL-13 dan BL-33 digabung. */}
-            <VariantNote bl="BL-13, BL-33">Server menyaring 5.000 log terbaru, jadi log yang lebih lama tidak terjangkau; log mencatat aksi dan perubahan status, belum
-                nilai item atau batch sebelum dan sesudah (hanya catatan yang dikoreksi). Usulan: saring dan paginasi di database, dan riwayat nilai lama ke baru bersama.</VariantNote>
+            <VariantNote bl="BL-13, BL-33">Pencarian hanya memakai 5.000 log terbaru, jadi log yang lebih lama tidak ditemukan. Log mencatat siapa melakukan apa dan
+                perubahan statusnya, belum isi item atau batch sebelum dan sesudahnya. Usulan: semua log bisa dicari, dan isi lama serta barunya ikut dicatat.</VariantNote>
 
-            <ConfirmDialog open={koreksi !== null} onClose={() => setKoreksi(null)} tag="Koreksi audit"
+            <ConfirmDialog open={koreksi !== null} onClose={() => setKoreksi(null)} tag="Koreksi log"
                 title={`Koreksi log ${koreksi ? labelAksiAudit(koreksi.action) : ""}${koreksi?.noPengajuan ? ` pada ${koreksi.noPengajuan}` : ""}?`}
                 description={<MessageStrip tone="warn" title="Peringatan:">{PERINGATAN_KOREKSI}</MessageStrip>}
                 reason={{ label: "Alasan koreksi", placeholder: "Jelaskan kesalahan pencatatan yang diperbaiki…" }}
@@ -152,13 +152,13 @@ export default function Audit({ ctx }: PeranProps) {
                 {koreksi && (
                     <>
                         <KeyValues items={[
-                            ["Aksi asal", labelAksiAudit(koreksi.action)],
+                            ["Yang dikoreksi", labelAksiAudit(koreksi.action)],
                             ["No pengajuan", <span key="n" className="fi-mono">{koreksi.noPengajuan || KOSONG}</span>],
                             ["Waktu", waktuWita(koreksi.createdAt)],
                             ["Oleh", `${koreksi.actorName || "Sistem"}${koreksi.actorRole ? ` (${labelPeranAktor(koreksi.actorRole)})` : ""}`],
                             ["Catatan saat ini", koreksi.note || KOSONG],
                         ]} />
-                        <FormField label="Catatan baru (opsional)" help="Terisi catatan saat ini. Bila dikosongkan, riwayat koreksi tercatat tanpa catatan.">
+                        <FormField label="Catatan baru (opsional)" help="Sudah terisi catatan saat ini. Bila dikosongkan, koreksi tersimpan tanpa catatan.">
                             {(a) => <textarea {...a} className="fi-input" rows={2} value={catatan} onChange={(e) => setCatatan(e.target.value)} />}
                         </FormField>
                     </>

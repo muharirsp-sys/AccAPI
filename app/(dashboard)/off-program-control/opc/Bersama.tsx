@@ -111,7 +111,7 @@ export async function ambilOpc<T>(url: string, pick: (json: Record<string, unkno
     try {
         const res = await fetch(url, { credentials: "include", cache: "no-store" });
         const data = await bacaJson(res);
-        if (res.status === 403) return { status: "galat", error: `${umum} Akun Anda belum punya izin untuk data ini; minta admin menambahkannya ke grup akses.` };
+        if (res.status === 403) return { status: "galat", error: `${umum} Akun Anda belum punya izin untuk data ini. Minta admin menambahkannya ke grup akses.` };
         if (!res.ok || !data?.ok) {
             const dariServer = data ? String(data.error || data.message || "") : "";
             return { status: "galat", error: dariServer ? pesanGalat(umum, dariServer) : `${umum} ${sebabHttp(res.status)}` };
@@ -124,7 +124,7 @@ export async function ambilOpc<T>(url: string, pick: (json: Record<string, unkno
 
 /** Satu redaksi untuk jawaban server yang tidak pasti: `apa` = yang mungkin sudah tersimpan, `periksa` = tempat memastikannya. */
 export const pesanTidakPasti = (apa = "aksi ini", periksa = "Riwayat batch") =>
-    `Server tidak memberi jawaban yang pasti, jadi ${apa} mungkin sudah tersimpan atau belum. Periksa ${periksa} sebelum mencoba lagi.`;
+    `Server tidak menjawab dengan jelas, jadi ${apa} belum pasti tersimpan. Periksa ${periksa} sebelum mencoba lagi.`;
 export const PESAN_TIDAK_PASTI = pesanTidakPasti();
 /** Dilempar tulisOpc bila hasil tulis TIDAK PASTI (koneksi putus, status ≥ 502, badan bukan JSON). */
 export class TulisTidakPasti extends Error {}
@@ -142,7 +142,7 @@ export async function tulisOpc(url: string, opsi: { method?: "POST" | "PATCH" | 
         headers: opsi.body && !isForm ? { "Content-Type": "application/json" } : undefined,
         body: opsi.body ? (isForm ? (opsi.body as FormData) : JSON.stringify(opsi.body)) : undefined,
     }), opsi.putus);
-    if (!res.ok || !data.ok) throw new Error(String(data.error || data.message || opsi.gagal || "Aksi gagal. Coba lagi."));
+    if (!res.ok || !data.ok) throw new Error(String(data.error || data.message || opsi.gagal || "Gagal diproses. Coba lagi."));
     return data;
 }
 
@@ -303,8 +303,8 @@ export function Antrean({ ctx, daftar, tampilan, rows, dasar, cakupan, setCakupa
             />
         );
     } else if (rows.length === 0) {
-        isi = <EmptyState title="Tidak ada batch yang cocok dengan saringan" message={adaSaringan ? "Ubah atau hapus saringan untuk melihat batch lain." : undefined}
-            action={adaSaringan ? <Button onClick={hapusSaringan}>Hapus saringan</Button> : undefined} />;
+        isi = <EmptyState title="Tidak ada batch yang cocok dengan filter" message={adaSaringan ? "Ubah atau hapus filter untuk melihat batch lain." : undefined}
+            action={adaSaringan ? <Button onClick={hapusSaringan}>Hapus filter</Button> : undefined} />;
     } else {
         isi = (
             <ul className="fi-list" style={{ display: "block" }} aria-label={`Antrean ${tampilan.label}`}>
@@ -335,7 +335,7 @@ export function Antrean({ ctx, daftar, tampilan, rows, dasar, cakupan, setCakupa
             </header>
             {tampilan.pantau && (
                 <div className="fi-sect-in" style={{ paddingBottom: 0 }}>
-                    <div className="fi-segs" role="group" aria-label="Cakupan antrean">
+                    <div className="fi-segs" role="group" aria-label="Pilih antrean">
                         <button type="button" aria-pressed={cakupan === "antrean"} onClick={() => setCakupan("antrean")}>Menunggu Anda{n(nAntrean)}</button>
                         <button type="button" aria-pressed={cakupan === "semua"} onClick={() => setCakupan("semua")}>Semua{n(nPantau)}</button>
                     </div>
@@ -411,7 +411,7 @@ export function KerjaPeran({ ctx, daftar, tampilan, Detail = DetailBacaSaja, ata
             <div ref={panelRef} className="fi-panel" style={{ padding: 0, overflow: "clip" }} data-tur="antrean">
                 <div className="fi-fcl-atas">
                 <FilterBar
-                    title="Saringan"
+                    title="Filter"
                     activeCount={nSaringan}
                     onReset={hapus}
                     search={<FormField label="Cari">{(a) => <input {...a} className="fi-input" type="search" placeholder="Nomor, principal, SPV, toko, No Claim" value={saringan.cari} onChange={(e) => ubah({ cari: e.target.value })} />}</FormField>}
@@ -458,8 +458,8 @@ export function KerjaPeran({ ctx, daftar, tampilan, Detail = DetailBacaSaja, ata
             {/* Satu catatan varian per layar (audit No 80): saat batch terbuka, catatan milik Object Page/peran yang tampil. */}
             {!detailOpen && (
                 <VariantNote bl="BL-11, BL-13">
-                    Antrean, saringan, dan tanda lewat SLA dihitung di browser dari 200 batch terbaru; batch yang lebih lama tidak terjangkau. Usulan:
-                    saring, paginasi, dan hitung SLA di server, lalu dipakai juga oleh Kotak Tugas (BL-34).
+                    Antrean, filter, dan tanda lewat SLA hanya memakai 200 batch terbaru. Batch yang lebih lama tidak ikut. Usulan: semua batch ikut
+                    dihitung, dan Kotak Tugas (BL-34) memakai angka yang sama.
                 </VariantNote>
             )}
         </div>
