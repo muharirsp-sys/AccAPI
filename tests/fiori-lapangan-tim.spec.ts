@@ -131,7 +131,7 @@ test("Shell: tab mengikuti peran dari my-scope (salesman, SPV, admin); tautan Da
     await expect(nav.getByRole("link")).toHaveText(["Rute Hari Ini", "Toko Tidak Order", "Laporan Kunjungan", "Peluang", "Toko Baru (NOO)"], NAV);
     await expect(nav.getByRole("link", { name: "Rute Hari Ini" })).toHaveAttribute("aria-current", "page");
     await expect(main.getByRole("link", { name: "Dashboard SPV" })).toHaveCount(0);
-    await expect(main.getByText("Tampilan terkunci ke data Anda (SALES A).")).toBeVisible();
+    await expect(main.getByText("Hanya data Anda yang tampil (SALES A).")).toBeVisible();
 
     opsi.scope = SCOPE.spv;
     await page.goto("/form-kontrol?tab=hierarki", NAV); // tab yang tidak boleh untuk SPV → tab pertama
@@ -141,8 +141,8 @@ test("Shell: tab mengikuti peran dari my-scope (salesman, SPV, admin); tautan Da
 
     opsi.scope = SCOPE.admin;
     await page.goto("/form-kontrol?tab=hierarki", NAV);
-    await expect(nav.getByRole("link")).toHaveText(["Kontrol JKS", "Koordinat Toko", "Validasi Lokasi", "Item Super", "Rute Hari Ini", "Toko Tidak Order", "Laporan Kunjungan", "Tindak Lanjut", "Kinerja Sales", "Analisis Tim", "Peluang", "Briefing SPV", "Kontrol SM", "Frekuensi Kunjungan", "Hierarki Sales", "Toko Baru (NOO)"], NAV);
-    await expect(nav.getByRole("link", { name: "Hierarki Sales" })).toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("link")).toHaveText(["Kontrol JKS", "Koordinat Toko", "Validasi Lokasi", "Item Super", "Rute Hari Ini", "Toko Tidak Order", "Laporan Kunjungan", "Tindak Lanjut", "Kinerja Sales", "Analisis Tim", "Peluang", "Briefing SPV", "Kontrol SM", "Frekuensi Kunjungan", "Struktur Tim", "Toko Baru (NOO)"], NAV);
+    await expect(nav.getByRole("link", { name: "Struktur Tim" })).toHaveAttribute("aria-current", "page");
     await nav.getByRole("link", { name: "Kontrol SM" }).click();
     await expect(page).toHaveURL(/tab=sm-control/);
     // Admin tidak tertaut ke nama SM: layar menjelaskan, bukan formulir kosong yang bisa disimpan.
@@ -155,11 +155,11 @@ test("Shell: galat verifikasi akses tampil sebagai galat (bukan kosong); Coba la
     await mockApi(page, opsi);
     await page.goto("/form-kontrol", NAV);
     const main = page.locator("main");
-    const galat = main.getByRole("alert").filter({ hasText: "Akses Form Kontrol belum dapat diverifikasi" });
+    const galat = main.getByRole("alert").filter({ hasText: "Akses Form Kontrol belum bisa diperiksa" });
     await expect(galat).toBeVisible(NAV);
-    await expect(galat).toContainText("Tidak ada modul yang dibuka");
+    await expect(galat).toContainText("Halaman ini terbuka sesudah akses Anda berhasil diperiksa");
     await expect(main.getByRole("navigation", { name: "Modul Form Kontrol" })).toHaveCount(0);
-    await expect(main.getByText(/Belum ada modul/)).toHaveCount(0);
+    await expect(main.getByText(/Belum ada menu/)).toHaveCount(0);
     opsi.scopeGagal = false;
     await galat.getByRole("button", { name: "Coba lagi" }).click();
     await expect(main.getByRole("navigation", { name: "Modul Form Kontrol" }).getByRole("link")).toHaveCount(11, NAV); // + Item Super (13 Nov 2026), Toko Baru (NOO), Tindak Lanjut + Kinerja Sales + Peluang (22 Des 2026), Analisis Tim (P1.4)
@@ -262,7 +262,7 @@ test("Dashboard SPV: Kosong dan Galat berbeda; galat tidak menampilkan angka nol
     opsi.dashboardTanpaSpv = true;
     await page.reload();
     const tanpaSpv = main.getByRole("alert").filter({ hasText: "Dashboard gagal dimuat." });
-    await expect(tanpaSpv).toContainText("Akun Anda belum tertaut ke nama SPV di Hierarki Sales.", NAV);
+    await expect(tanpaSpv).toContainText("Akun Anda belum terhubung ke nama SPV di tab Struktur Tim.", NAV);
     await expect(tanpaSpv).not.toContainText("SPV name not found");
 });
 
@@ -284,7 +284,7 @@ test("Dashboard SPV (admin): pilih SPV dari Hierarki → query spvName; daftar g
 
     opsi.profilesGagal = true;
     await page.goto("/form-kontrol/spv-dashboard", NAV);
-    await expect(main.getByText("Ketik nama SPV persis seperti di Hierarki Sales.")).toBeVisible(NAV);
+    await expect(main.getByText("Ketik nama SPV persis seperti di tab Struktur Tim.")).toBeVisible(NAV);
     await main.getByLabel("Nama SPV").fill("SPV A");
     await main.getByRole("button", { name: "Tampilkan" }).click();
     await expect(page).toHaveURL(/spv=SPV(\+|%20)A/);
@@ -299,8 +299,8 @@ test("Kontrol JKS: templat terunduh; impor lewat dialog (pratinjau, FormData fil
     await expect(main.getByRole("table").getByText("TOKO A")).toBeVisible(NAV);
     await expect(main.getByText("1 toko di halaman ini belum punya hari kunjungan.")).toBeVisible();
 
-    const [unduh] = await Promise.all([page.waitForEvent("download"), main.getByRole("button", { name: "Unduh templat" }).click()]);
-    expect(unduh.suggestedFilename()).toBe("templat-jks.xlsx");
+    const [unduh] = await Promise.all([page.waitForEvent("download"), main.getByRole("button", { name: "Unduh template" }).click()]);
+    expect(unduh.suggestedFilename()).toBe("template-jks.xlsx");
     const wb = XLSX.read(readFileSync(await unduh.path()));
     expect(wb.SheetNames[0]).toBe("JKS");
     expect(XLSX.utils.sheet_to_json<string[]>(wb.Sheets.Petunjuk, { header: 1 }).find((r) => r[0] === "Channel")?.[1]).toMatch(/^Wajib diisi: GT, TT, atau MT/);
@@ -399,9 +399,9 @@ test("Briefing dan Hierarki: tulis lewat dialog, payload sama dengan hari ini (t
     await page.goto("/form-kontrol?tab=hierarki", NAV);
     await main.getByLabel("SPV SALES C").selectOption("SPV A");
     await main.getByRole("listitem").filter({ hasText: "SALES C" }).getByRole("button", { name: "Simpan" }).click();
-    const d2 = page.getByRole("dialog", { name: "Ubah hierarki SALES C?" });
+    const d2 = page.getByRole("dialog", { name: "Ubah struktur tim SALES C?" });
     await expect(d2).toContainText("- → SPV A");
-    await d2.getByRole("button", { name: "Simpan hierarki" }).click();
+    await d2.getByRole("button", { name: "Simpan" }).click();
     await expect(d2).toBeHidden();
     const put = tulis.find((r) => r.method() === "PUT")!;
     expect(put.postDataJSON()).toEqual({ salesCode: "S-03", spvName: "SPV A", smName: null });
@@ -411,7 +411,7 @@ test.describe("layar sentuh: Hierarki", () => {
 test.use({ hasTouch: true, isMobile: true }); // target 44 px dijamin density pointer kasar, bukan override inline (No 107)
 test("Hierarki (owner 13 Okt): SPV/SM dipilih dari akun; nilai tersimpan tak cocok = opsi bertanda + peringatan; galat berkode di dialog; ponsel 390 px", async ({ page }) => {
     const opsi: Opsi = { scope: SCOPE.admin, profiles: [PROFILES[0], { ...PROFILES[2], spvName: "SYAMSUL", smName: "sm a" }],
-        putProfil: [{ status: 409, body: { ok: false, kode: "NAMA_GANDA", error: "Ada 2 akun SPV aktif bernama \"SPV B\"; cakupan akan terbagi ke semuanya. Ubah nama salah satu akun dulu." } }] };
+        putProfil: [{ status: 409, body: { ok: false, kode: "NAMA_GANDA", error: "Ada 2 akun SPV aktif bernama \"SPV B\", jadi timnya akan terlihat oleh semuanya. Ubah nama salah satu akun dulu." } }] };
     const { tulis } = await mockApi(page, opsi);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/form-kontrol?tab=hierarki", NAV);
@@ -431,11 +431,11 @@ test("Hierarki (owner 13 Okt): SPV/SM dipilih dari akun; nilai tersimpan tak coc
     await spv.selectOption("SPV B");
     await expect(baris.getByRole("status")).toHaveCount(0);
     await baris.getByRole("button", { name: "Simpan" }).click();
-    const d = page.getByRole("dialog", { name: "Ubah hierarki SALES C?" });
+    const d = page.getByRole("dialog", { name: "Ubah struktur tim SALES C?" });
     await expect(d).toContainText("SYAMSUL → SPV B");
-    await d.getByRole("button", { name: "Simpan hierarki" }).click();
+    await d.getByRole("button", { name: "Simpan" }).click();
     await expect(d.getByRole("alert")).toContainText("Ada 2 akun SPV aktif bernama \"SPV B\"", NAV);
-    await d.getByRole("button", { name: "Simpan hierarki" }).click();
+    await d.getByRole("button", { name: "Simpan" }).click();
     await expect(d).toBeHidden(NAV);
     expect(tulis.filter((r) => r.method() === "PUT").map((r) => r.postDataJSON())).toEqual([
         { salesCode: "S-03", spvName: "SPV B", smName: "sm a" }, { salesCode: "S-03", spvName: "SPV B", smName: "sm a" },
@@ -451,7 +451,7 @@ test("Briefing: Simpan dikunci saat daftar tersimpan galat dan setelah jawaban t
     const simpan = main.getByRole("button", { name: "Simpan briefing pagi" });
     await expect(main.getByRole("alert").filter({ hasText: "Briefing tersimpan belum berhasil dimuat." })).toBeVisible(NAV);
     await expect(simpan).toBeDisabled();
-    await expect(main.getByText("Briefing tersimpan belum termuat; simpan dikunci agar tidak tercatat ganda.")).toBeVisible();
+    await expect(main.getByText("Briefing yang sudah tersimpan belum termuat. Tunggu dulu supaya tidak tercatat dua kali.")).toBeVisible();
 
     opsi.briefingGagal = false;
     await main.getByRole("region", { name: "Briefing Wajib SPV" }).getByRole("button", { name: "Coba lagi" }).click();
@@ -465,7 +465,7 @@ test("Briefing: Simpan dikunci saat daftar tersimpan galat dan setelah jawaban t
     expect(tulis.filter((r) => r.url().includes("/briefing"))).toHaveLength(1);
     await dialog.getByRole("button", { name: "Batal" }).click();
     await expect(simpan).toBeDisabled();
-    const strip = main.getByRole("status").filter({ hasText: "Hasil simpan terakhir belum pasti." });
+    const strip = main.getByRole("status").filter({ hasText: "Belum pasti tersimpan." });
     await strip.getByRole("button", { name: "Muat ulang" }).click();
     await expect(simpan).toBeEnabled(NAV);
 

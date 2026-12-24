@@ -45,7 +45,7 @@ const LABEL_PERAN: Record<string, string> = {
 };
 /** Peran yang melihat tautan Dashboard SPV = peran yang dilayani route spv-dashboard (SPV: timnya; admin/manager/admin_sales: memilih SPV). */
 const PERAN_DASHBOARD_SPV = ["spv", "admin", "manager", "admin_sales"];
-const GAGAL_AKSES = "Akses Form Kontrol belum dapat diverifikasi.";
+const GAGAL_AKSES = "Akses Form Kontrol belum bisa diperiksa.";
 
 export default function FormKontrol({ permKeys }: { permKeys: string[] }) {
     const izin = useMemo(() => new Set(permKeys), [permKeys]);
@@ -86,7 +86,7 @@ export default function FormKontrol({ permKeys }: { permKeys: string[] }) {
 
     const kepala = (
         <header className="fi-page-head">
-            <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Operasional Sales</span></li><li><span aria-current="page">Form Kontrol</span></li></ol></nav>
+            <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Operasional Sales</span></li><li><span aria-current="page">Form Kontrol</span></li></ol></nav>
             <div className="fi-page-bar">
                 <h1>Form Kontrol</h1>
                 {scope && <StatusBadge tone="neu">{LABEL_PERAN[scope.role] ?? scope.role}</StatusBadge>}
@@ -98,7 +98,7 @@ export default function FormKontrol({ permKeys }: { permKeys: string[] }) {
                 )}
             </div>
             {scope?.allowedSalesCodes && scope.allowedSalesCodes.length > 0 && (
-                <p>Tampilan terkunci ke data Anda{scope.salesName || scope.salesCode ? ` (${namaSaja(scope.salesName ?? scope.salesCode)})` : ""}.</p>
+                <p>Hanya data Anda yang tampil{scope.salesName || scope.salesCode ? ` (${namaSaja(scope.salesName ?? scope.salesCode)})` : ""}.</p>
             )}
         </header>
     );
@@ -108,7 +108,7 @@ export default function FormKontrol({ permKeys }: { permKeys: string[] }) {
             <div className="fi-page">
                 {kepala}
                 {load.status === "galat"
-                    ? <ErrorState title={GAGAL_AKSES} message={`${(load.error ?? "").replace(GAGAL_AKSES, "").trim()} Tidak ada modul yang dibuka sampai akses berhasil diverifikasi.`.trim()} onRetry={muatUlang} />
+                    ? <ErrorState title={GAGAL_AKSES} message={`${(load.error ?? "").replace(GAGAL_AKSES, "").trim()} Halaman ini terbuka sesudah akses Anda berhasil diperiksa.`.trim()} onRetry={muatUlang} />
                     : <Skeleton rows={4} label="Memuat Form Kontrol" />}
             </div>
         );
@@ -120,8 +120,8 @@ export default function FormKontrol({ permKeys }: { permKeys: string[] }) {
                 {kepala}
                 <DataTersimpan />
                 {scope.allowedSalesCodes && scope.allowedSalesCodes.length === 0 && (
-                    <MessageStrip tone="warn" title="Belum ada data sales yang tertaut ke akun Anda.">
-                        Rute, laporan, dan tim tidak akan tampil sampai admin mengisi profil Anda di Hierarki Sales.
+                    <MessageStrip tone="warn" title="Akun Anda belum terhubung ke data sales.">
+                        Rute, laporan, dan tim baru tampil sesudah admin mengisi profil Anda di tab Struktur Tim.
                     </MessageStrip>
                 )}
                 {visibleTabs.length > 1 && (
@@ -144,7 +144,7 @@ export default function FormKontrol({ permKeys }: { permKeys: string[] }) {
                         <Tab key={aktif!.key} scope={scope} />
                     </div>
                 ) : (
-                    <EmptyState title="Belum ada modul Form Kontrol untuk peran Anda" message="Hubungi admin bila ini keliru." />
+                    <EmptyState title="Belum ada menu Form Kontrol untuk peran Anda" message="Hubungi admin bila ini keliru." />
                 )}
             </div>
         </IzinFkCtx.Provider>

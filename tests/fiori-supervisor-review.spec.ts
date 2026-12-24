@@ -18,7 +18,7 @@ const NAV = { timeout: 90_000 } as const;
 const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 const WA_A = "https://wa.me/6281234567890?text=Ringkasan%20SALES%20A";
 const WA_C = "https://wa.me/6281234567891?text=Ringkasan%20SALES%20C";
-const TANPA_HP = "No HP belum diisi. Admin mengisinya di tab Hierarki Sales.";
+const TANPA_HP = "No HP belum diisi. Admin mengisinya di tab Struktur Tim.";
 const TANPA_RINCIAN = "Faktur yang salesmannya belum dikenali tidak dirinci per toko. Periksa kode salesman faktur di Accurate.";
 
 const angka = (o: Partial<Angka> = {}): Angka => ({
@@ -420,7 +420,7 @@ async function pasangHierarki(page: Page, put: { status: number; body: unknown }
 
 test("Hierarki: kolom No HP; PUT mengirim noHp HANYA bila diubah; galat NO_HP_TIDAK_SAH tampil di dialog (berkalimat server maupun hanya kode)", async ({ page }) => {
     const tulis = await pasangHierarki(page, [
-        { status: 400, body: { ok: false, kode: "NO_HP_TIDAK_SAH", error: "No HP harus nomor seluler Indonesia (08…, +62…), 10–13 angka." } },
+        { status: 400, body: { ok: false, kode: "NO_HP_TIDAK_SAH", error: "No HP harus nomor seluler Indonesia (08… atau +62…), 10–13 angka." } },
         { status: 400, body: { ok: false, kode: "NO_HP_TIDAK_SAH" } },
     ]);
     await page.goto("/form-kontrol?tab=hierarki", NAV);
@@ -435,34 +435,34 @@ test("Hierarki: kolom No HP; PUT mengirim noHp HANYA bila diubah; galat NO_HP_TI
     await main.getByLabel("No HP SALES B").fill("0812");
     await expect(b.getByText("Draf")).toBeVisible();
     await b.getByRole("button", { name: "Simpan" }).click();
-    const d = page.getByRole("dialog", { name: "Ubah hierarki SALES B?" });
+    const d = page.getByRole("dialog", { name: "Ubah struktur tim SALES B?" });
     await expect(d).toContainText("- → 0812");
-    await d.getByRole("button", { name: "Simpan hierarki" }).click();
+    await d.getByRole("button", { name: "Simpan" }).click();
     await expect(d.getByRole("alert")).toContainText("No HP harus nomor seluler Indonesia", NAV);
     expect(tulis[0].body).toEqual({ salesCode: "S-02", spvName: "SPV A", smName: "SM A", noHp: "0812" });
 
     // 2. 400 hanya berkode (tanpa kalimat) → kalimat bawaan layar.
-    await d.getByRole("button", { name: "Simpan hierarki" }).click();
-    await expect(d.getByRole("alert")).toContainText("No HP tidak sah: tulis nomor seluler Indonesia berbentuk 08…", NAV);
+    await d.getByRole("button", { name: "Simpan" }).click();
+    await expect(d.getByRole("alert")).toContainText("No HP salah: tulis nomor seluler Indonesia berbentuk 08…", NAV);
     await expect(main.getByLabel("No HP SALES B")).toHaveValue("0812");
 
     // 3. Nomor sah diketik apa adanya (+62 …): terkirim apa adanya, server menormalkan, sesudah muat ulang tidak lagi Draf.
     await d.getByRole("button", { name: "Batal" }).click();
     await main.getByLabel("No HP SALES B").fill("+62 812-3456-7891");
     await b.getByRole("button", { name: "Simpan" }).click();
-    await d.getByRole("button", { name: "Simpan hierarki" }).click();
+    await d.getByRole("button", { name: "Simpan" }).click();
     await expect(d).toBeHidden(NAV);
     expect(tulis[2].body).toEqual({ salesCode: "S-02", spvName: "SPV A", smName: "SM A", noHp: "+62 812-3456-7891" });
-    await expect(main.getByText("Hierarki SALES B tersimpan.")).toBeVisible();
+    await expect(main.getByText("Struktur tim SALES B tersimpan.")).toBeVisible();
     await expect(main.getByLabel("No HP SALES B")).toHaveValue("+62 812-3456-7891"); // isian tidak dibuang
     await expect(b.getByText("Draf")).toHaveCount(0); // 08… kanonik = isian yang sama → bukan perubahan
 
     // 4. Hapus nomor: kosong → noHp null.
     await main.getByLabel("No HP SALES A").fill("");
     await a.getByRole("button", { name: "Simpan" }).click();
-    const da = page.getByRole("dialog", { name: "Ubah hierarki SALES A?" });
+    const da = page.getByRole("dialog", { name: "Ubah struktur tim SALES A?" });
     await expect(da).toContainText("081234567890 → -");
-    await da.getByRole("button", { name: "Simpan hierarki" }).click();
+    await da.getByRole("button", { name: "Simpan" }).click();
     await expect(da).toBeHidden(NAV);
     expect(tulis[3].body).toEqual({ salesCode: "S-01", spvName: "SPV A", smName: "SM A", noHp: null });
 });
@@ -481,8 +481,8 @@ test("Hierarki: hanya SPV diubah → PUT tanpa kunci noHp; ponsel 390 px tanpa g
 
     await main.getByLabel("SPV SALES A").selectOption("SPV B");
     await main.getByRole("listitem").filter({ hasText: "SALES A" }).getByRole("button", { name: "Simpan" }).click();
-    const d = page.getByRole("dialog", { name: "Ubah hierarki SALES A?" });
-    await d.getByRole("button", { name: "Simpan hierarki" }).click();
+    const d = page.getByRole("dialog", { name: "Ubah struktur tim SALES A?" });
+    await d.getByRole("button", { name: "Simpan" }).click();
     await expect(d).toBeHidden(NAV);
     expect(tulis).toHaveLength(1);
     expect(tulis[0].body).toEqual({ salesCode: "S-01", spvName: "SPV B", smName: "SM A" });

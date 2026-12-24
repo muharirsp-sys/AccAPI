@@ -23,18 +23,18 @@ import { hariIniWita } from "./shared";
 import { namaSaja } from "@/lib/nama";
 
 type Data = { rows: BarisSusulan[]; bolehPutus: boolean; saya: string };
-const STATUS: Record<string, { label: string; tone: Tone }> = { menunggu: { label: "Menunggu SPV", tone: "warn" }, disahkan: { label: "Disahkan", tone: "pos" }, ditolak: { label: "Ditolak", tone: "neg" } };
-const HASIL: Record<string, string> = { tersimpan: "tersimpan", sudah_ada: "sudah ada di server, tidak ditimpa", tanpa_tagih: "tersimpan tanpa uang", gagal: "belum tersimpan" };
+const STATUS: Record<string, { label: string; tone: Tone }> = { menunggu: { label: "Menunggu SPV", tone: "warn" }, disahkan: { label: "Disetujui", tone: "pos" }, ditolak: { label: "Ditolak", tone: "neg" } };
+const HASIL: Record<string, string> = { tersimpan: "tersimpan", sudah_ada: "sudah ada di server, tidak diganti", tanpa_tagih: "tersimpan tanpa uang", gagal: "belum tersimpan" };
 const jam = (iso: string | null) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Makassar", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "tidak terbaca";
-const KEADAAN: Record<LangkahTampil["keadaan"], string> = { baru: "", ganti: "Lebih baru daripada yang ada di server; menggantikannya.", uang_saja: "Hasil kunjungan sudah ada di server; yang ditambahkan uangnya.",
-    sudah_ada: "Sudah ada di server, tidak ditimpa.", beda_uang: "Uangnya berbeda dari yang sudah ada di server.", diganti: "Diganti kiriman sesudahnya." };
+const KEADAAN: Record<LangkahTampil["keadaan"], string> = { baru: "", ganti: "Lebih baru dari yang ada di server, jadi menggantikannya.", uang_saja: "Hasil kunjungan sudah ada di server. Yang ditambahkan hanya uangnya.",
+    sudah_ada: "Sudah ada di server, tidak diganti.", beda_uang: "Uangnya berbeda dari yang sudah ada di server.", diganti: "Diganti kiriman sesudahnya." };
 const ambil = async (): Promise<Load<Data>> => {
     const r = await ambilJson("/api/form-kontrol/susulan");
     return r.status === 200 && Array.isArray(r.data?.rows) ? { status: "siap", data: r.data as unknown as Data } : { status: "galat", error: sebabGagal(r.status) };
 };
 
 const AKSI_ANTREAN = {
-    spv: { kirim: true, judul: "Kirim kunjungan ini ke SPV?", tombol: "Kirim ke SPV", isi: "Semua langkah dan foto yang tersimpan di ponsel dikirim apa adanya. Kunjungan tercatat sesudah SPV mengesahkannya." },
+    spv: { kirim: true, judul: "Kirim kunjungan ini ke SPV?", tombol: "Kirim ke SPV", isi: "Semua langkah dan foto yang tersimpan di ponsel dikirim apa adanya. Kunjungan tercatat sesudah SPV menyetujuinya." },
     tanpaFoto: { kirim: true, judul: "Kirim tanpa foto yang ditolak?", tombol: "Kirim tanpa foto", isi: "Foto yang ditolak server tidak ikut terkirim, dan SPV melihat bahwa fotonya tidak ada. Foto lain tetap terkirim." },
     hapus: { kirim: false, judul: "Hapus kunjungan ini dari ponsel?", tombol: "Hapus dari ponsel", isi: "Server tidak menerima kunjungan ini. Catat dulu di formulir F02 (dan F17 bila ada uang), serahkan ke SPV, baru hapus." },
     buang: { kirim: false, judul: "Buang isian dan ulangi kunjungan?", tombol: "Buang dan ulangi", isi: "Langkah yang belum terkirim dihapus dari ponsel. Anda mengisinya lagi dari awal." },
@@ -49,7 +49,7 @@ export function KunjunganTertahan({ kunci, antrean, nama, sesudah }: { kunci: st
     return (
         <>
             <MessageStrip tone={cobaLagi ? "warn" : "neg"} title={`${toko && `${toko}: `}${cobaLagi ? "Server belum bisa menerima kunjungan ini." : "Kiriman tanpa sinyal ditolak server."}`}>
-                {cobaLagi ? "Isian dan foto aman di ponsel, dan dicoba lagi otomatis selama aplikasi terbuka. " : <>{gagal.pesan} Langkah sesudahnya untuk toko ini ikut tertahan.{" "}</>}
+                {cobaLagi ? "Isian dan foto aman di ponsel, dan dikirim lagi otomatis selama aplikasi terbuka. " : <>{gagal.pesan} Langkah sesudahnya untuk toko ini ikut tertahan.{" "}</>}
                 {tombol("spv")}
                 {gagal.kode?.endsWith("FOTO_DITOLAK") && tombol("tanpaFoto")}
                 {bolehBuangAntrean(antrean, tanggal, hariIniWita()) ? tombol("buang") : gagal.kode?.startsWith("SUSULAN_") && !cobaLagi && tombol("hapus")}
@@ -144,36 +144,36 @@ export function SusulanSpv() {
                             <div className="flex flex-wrap items-start justify-between gap-2">
                                 <div className="min-w-0"><b style={{ overflowWrap: "anywhere" }}><Nama tanpaKode>{r.custName}</Nama></b>
                                     <span className="fi-codes">{r.custCode} · {r.principle} · <Nama>{r.salesName}</Nama> · {tanggalPendek(r.tanggal)}</span>
-                                    <span className="fi-small fi-muted">Kejadian {jam(r.kejadianPada)}, tiba di server {jam(r.diterimaPada)} WITA. {r.sebab === "lewat_hari" ? "Terkirim sesudah harinya lewat." : "Ditolak server pada harinya."}</span></div>
+                                    <span className="fi-small fi-muted">Kejadian {jam(r.kejadianPada)}, tiba di server {jam(r.diterimaPada)} WITA. {r.sebab === "lewat_hari" ? "Terkirim sesudah hari kunjungan lewat." : "Ditolak server pada hari kunjungan."}</span></div>
                                 <StatusBadge tone={STATUS[r.status]?.tone ?? "neu"}>{STATUS[r.status]?.label ?? r.status}</StatusBadge>
                             </div>
                             <ul className="grid gap-1" style={{ margin: 0, paddingLeft: "1.1rem" }}>{r.langkah.map((l, i) => <IsiLangkah key={i} l={l} menunggu={r.status === "menunggu"} />)}</ul>
                             {r.uang.map((u) => <p key={u.fakturId} className="fi-small" style={{ margin: 0, overflowWrap: "anywhere" }}>Nota {u.nomor}: diterima <b>{rupiah(u.nominal)}</b>.</p>)}
                             {r.uangServer !== null && <p className="fi-small" style={{ margin: 0 }}>Di server sekarang tertagih <b>{rupiah(r.uangServer)}</b> untuk kunjungan ini.</p>}
-                            {r.kurang.length > 0 && <p className="fi-small" style={{ margin: 0, color: "var(--neg)" }}>Bukti kurang: {r.kurang.join(", ")}. Mengesahkan butuh alasan.</p>}
+                            {r.kurang.length > 0 && <p className="fi-small" style={{ margin: 0, color: "var(--neg)" }}>Bukti kurang: {r.kurang.join(", ")}. Tulis alasan bila tetap disetujui.</p>}
                             {r.hasil && r.hasil.length > 0 && <p className="fi-small fi-muted" style={{ margin: 0 }}>{r.status === "menunggu" ? "Percobaan terakhir: " : ""}{r.hasil.map((h) => `${LABEL_JALUR[h.jalur]} ${HASIL[h.hasil]}${h.pesan ? ` (${h.pesan})` : ""}`).join("; ")}</p>}
                             {r.diputusNama && <p className="fi-small fi-muted" style={{ margin: 0 }}>{r.diputusNama}, {jam(r.diputusPada)}{r.catatan ? `: ${r.catatan}` : ""}</p>}
                             {r.status === "menunggu" && load.data?.bolehPutus && (r.dibuatOleh === load.data.saya
                                 ? <p className="fi-small fi-muted" style={{ margin: 0 }}>Kiriman Anda sendiri. Pemeriksanya harus orang lain.</p>
                                 : <div className="flex flex-wrap gap-2">
-                                    <Button variant="primary" onClick={() => void sahkan(r)} aria-label={`Sahkan kunjungan ${r.custName}`}>Sahkan</Button>
-                                    {(r.uang.length > 0 || r.langkah.some((l) => l.keadaan === "beda_uang")) && <Button onClick={() => setPutus({ r, aksi: "tanpaTagih" })} aria-label={`Sahkan tanpa uang ${r.custName}`}>Sahkan tanpa uang</Button>}
+                                    <Button variant="primary" onClick={() => void sahkan(r)} aria-label={`Setujui kunjungan ${r.custName}`}>Setujui</Button>
+                                    {(r.uang.length > 0 || r.langkah.some((l) => l.keadaan === "beda_uang")) && <Button onClick={() => setPutus({ r, aksi: "tanpaTagih" })} aria-label={`Setujui tanpa uang ${r.custName}`}>Setujui tanpa uang</Button>}
                                     <Button variant="tertiary" onClick={() => setPutus({ r, aksi: "tolak" })} aria-label={`Tolak kunjungan ${r.custName}`}>Tolak</Button>
                                 </div>)}
                         </li>))}</ul>
                 )}
             </div>
             <ConfirmDialog open={putus !== null} onClose={() => setPutus(null)} tone={putus?.aksi === "tolak" ? "negative" : "primary"}
-                title={putus?.aksi === "tolak" ? `Tolak kunjungan ${namaSaja(putus.r.custName)}?` : `Sahkan kunjungan ${namaSaja(putus?.r.custName ?? "")}?`}
-                description={putus?.aksi === "tolak" ? `${putus.r.hasil?.some((h) => h.hasil === "tersimpan") ? "Langkah yang sudah tersimpan pada percobaan sebelumnya tetap tercatat; sisanya tidak dicatat." : "Kunjungan tidak dicatat."} Kiriman dan fotonya tetap tersimpan.` : putus?.aksi === "tanpaTagih" ? "Kunjungan dicatat tanpa hasil tagihnya. Telusuri uangnya bersama Kasir dan Incaso."
+                title={putus?.aksi === "tolak" ? `Tolak kunjungan ${namaSaja(putus.r.custName)}?` : `Setujui kunjungan ${namaSaja(putus?.r.custName ?? "")}?`}
+                description={putus?.aksi === "tolak" ? `${putus.r.hasil?.some((h) => h.hasil === "tersimpan") ? "Langkah yang sudah tersimpan pada percobaan sebelumnya tetap tercatat; sisanya tidak dicatat." : "Kunjungan tidak dicatat."} Kiriman dan fotonya tetap tersimpan.` : putus?.aksi === "tanpaTagih" ? "Kunjungan dicatat tanpa hasil tagihnya. Cek uangnya bersama Kasir dan Incaso."
                     : "Kunjungan dicatat pada tanggal dan jam kejadiannya."}
-                confirmLabel={putus?.aksi === "tolak" ? "Tolak" : putus?.aksi === "tanpaTagih" ? "Sahkan tanpa uang" : "Sahkan"} reason={putus && (putus.aksi !== "sahkan" || putus.r.kurang.length > 0) ? { label: "Alasan", min: 5 } : undefined}
+                confirmLabel={putus?.aksi === "tolak" ? "Tolak" : putus?.aksi === "tanpaTagih" ? "Setujui tanpa uang" : "Setujui"} reason={putus && (putus.aksi !== "sahkan" || putus.r.kurang.length > 0) ? { label: "Alasan", min: 5 } : undefined}
                 confirmDisabled={putus?.pel?.status === "memuat" ? "Tunggu pelunasan terbaca" : putus?.pel?.status === "galat" ? "Pelunasan belum terbaca" : undefined}
                 onConfirm={async (alasan) => {
                     if (!putus) return;
                     const h = await kirimFk("/api/form-kontrol/susulan", { id: putus.r.id, versi: putus.r.diterimaPada, putusan: putus.aksi === "tolak" ? "ditolak" : "disahkan", catatan: alasan || null, tanpaTagih: putus.aksi === "tanpaTagih",
                         pelunasan: putus.pel?.status === "siap" ? { dilihat: semuaKunci(putus.pel.faktur), milik } : null });
-                    setSisa(h.status === "menunggu" ? `${namaSaja(putus.r.custName)}: lihat sebabnya di baris itu, lalu sahkan lagi atau tolak.` : "");
+                    setSisa(h.status === "menunggu" ? `${namaSaja(putus.r.custName)}: lihat sebabnya di baris itu, lalu setujui lagi atau tolak.` : "");
                     setPutus(null); ulang();
                 }}>
                 {putus?.pel && <PilihPelunasan p={putus.pel} tanggal={putus.r.tanggal} milik={milik} ubah={setMilik} ulang={() => void sahkan(putus.r)} />}

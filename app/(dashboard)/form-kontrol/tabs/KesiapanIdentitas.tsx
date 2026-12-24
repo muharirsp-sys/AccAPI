@@ -22,7 +22,7 @@ type Ringkas = { penugasan: number; sales: number; cocok: number; ganda: number;
 type Data = { ringkas: Ringkas; masalah: Masalah[] };
 
 const LABEL_KARYAWAN: Record<Exclude<StatusKaryawan, "aktif">, string> = {
-    nonaktif: "Karyawan nonaktif", bukan_salesman: "Bukan salesman", tanpa_karyawan: "Tanpa karyawan", tidak_terhubung: "Belum ditautkan",
+    nonaktif: "Karyawan nonaktif", bukan_salesman: "Bukan salesman", tanpa_karyawan: "Tanpa karyawan", tidak_terhubung: "Belum dihubungkan",
 };
 const ketToko = (m: Masalah) => m.pelanggan ? keteranganPelanggan(m.pelanggan, m.principle) : null;
 const ketSales = (m: Masalah) => m.karyawan && m.karyawan !== "aktif" ? { label: LABEL_KARYAWAN[m.karyawan], kalimat: KALIMAT_KARYAWAN[m.karyawan] } : null;
@@ -71,18 +71,18 @@ export default function KesiapanIdentitas() {
         { key: "ket", header: "Keterangan", secondary: true, cell: (m) => <span className="fi-small">{[ketToko(m)?.kalimat, ketSales(m)?.kalimat].filter(Boolean).join(" ")}</span> },
     ];
     return (
-        <Section title="Kesiapan identitas rute" subtitle={tanggalPanjang(tanggal)}
+        <Section title="Kesiapan toko di rute" subtitle={tanggalPanjang(tanggal)}
             actions={<div className="fi-btnrow">
                 <Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} onClick={muatUlang}>Muat ulang</Button>
                 <Button icon={<Download className="fi-icon" aria-hidden />} disabled={!d || d.masalah.length === 0}
-                    disabledReason={!d ? "Laporan belum termuat." : "Tidak ada penugasan bermasalah."} onClick={() => d && unduhCsv(tanggal, d.masalah)}>Unduh CSV</Button>
+                    disabledReason={!d ? "Laporan belum termuat." : "Tidak ada toko yang bermasalah."} onClick={() => d && unduhCsv(tanggal, d.masalah)}>Unduh CSV</Button>
             </div>}>
             <div className="fi-sect-in">
                 <FormField label="Tanggal rute">
                     {(a) => <input {...a} type="date" className="fi-input" style={{ maxWidth: "12rem" }} value={tanggal} onChange={(e) => { if (e.target.value) setTanggal(e.target.value); }} />}
                 </FormField>
                 {d && <KeyValues align="start" items={[
-                    ["Penugasan", `${d.ringkas.penugasan} toko · ${d.ringkas.sales} salesman`],
+                    ["Dijadwalkan", `${d.ringkas.penugasan} toko · ${d.ringkas.sales} salesman`],
                     ["Cocok", String(d.ringkas.cocok)],
                     ["Belum di divisi ini", String(d.ringkas.divisiLain)],
                     ["Nonaktif di Accurate", String(d.ringkas.nonaktif)],
@@ -91,17 +91,17 @@ export default function KesiapanIdentitas() {
                     ["Salesman bermasalah", String(d.ringkas.karyawanBermasalah)],
                 ]} />}
                 {d && d.ringkas.terdampak === 0 && d.ringkas.penugasan > 0 && (
-                    <MessageStrip tone="pos" title="Semua toko rute siap.">Setiap toko cocok dengan satu pelanggan aktif di divisinya dan semua salesman berkaryawan Accurate aktif.</MessageStrip>
+                    <MessageStrip tone="pos" title="Semua toko rute siap.">Setiap toko cocok dengan satu pelanggan aktif di divisinya dan semua salesman terdaftar sebagai karyawan aktif di Accurate.</MessageStrip>
                 )}
                 {d && d.ringkas.terdampak > 0 && (
-                    <MessageStrip tone="warn" title={`${d.ringkas.terdampak} penugasan (${d.ringkas.salesTerdampak} salesman) belum siap.`}>
+                    <MessageStrip tone="warn" title={`${d.ringkas.terdampak} toko (${d.ringkas.salesTerdampak} salesman) belum siap.`}>
                         Limit, nota, riwayat, dan order toko ini tidak tampil di layar salesman. Unduh CSV, isi Keputusan dan PIC, lalu perbaiki JKS atau pelanggan Accurate.
                     </MessageStrip>
                 )}
             </div>
-            <ResponsiveTable title="Penugasan belum siap" count={d?.masalah.length} columns={kolom} rows={d?.masalah ?? []}
+            <ResponsiveTable title="Toko belum siap" count={d?.masalah.length} columns={kolom} rows={d?.masalah ?? []}
                     rowKey={(m) => `${m.salesCode}|${m.principle}|${m.custCode}`} status={load.status} error={load.error} onRetry={muatUlang}
-                    empty={{ title: "Tidak ada penugasan bermasalah", message: d?.ringkas.penugasan ? "Semua toko rute tanggal ini siap." : "Tidak ada rute terjadwal pada tanggal ini." }}
+                    empty={{ title: "Tidak ada toko yang bermasalah", message: d?.ringkas.penugasan ? "Semua toko rute tanggal ini siap." : "Tidak ada rute terjadwal pada tanggal ini." }}
                     mobileItem={(m) => <ListItem nama={m.custName} title={m.custCode}
                         meta={`${m.salesCode} · ${m.principle} · ${[ketToko(m)?.kalimat, ketSales(m)?.kalimat].filter(Boolean).join(" ")}`}
                         badge={ketToko(m) ? <StatusBadge tone="warn">{ketToko(m)!.label}</StatusBadge> : ketSales(m) ? <StatusBadge tone="neg">{ketSales(m)!.label}</StatusBadge> : undefined} />} />

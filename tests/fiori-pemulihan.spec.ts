@@ -120,8 +120,8 @@ test("SPV: mengesahkan uang = memilih pelunasan yang berasal dari uang itu; Accu
     await expect(daftar.getByText(/Nota INV\/2612\/KN0001: diterima/)).toBeVisible(NAV);
     await expect(daftar.getByText("Diganti kiriman sesudahnya.")).toHaveCount(1);
     await page.screenshot({ path: "test-results/pemulihan/susulan-spv.png", fullPage: true });
-    await daftar.getByRole("button", { name: "Sahkan kunjungan PELANGGAN A" }).click();
-    const dialog = page.getByRole("dialog"), sahkan = dialog.getByRole("button", { name: "Sahkan", exact: true });
+    await daftar.getByRole("button", { name: "Setujui kunjungan PELANGGAN A" }).click();
+    const dialog = page.getByRole("dialog"), sahkan = dialog.getByRole("button", { name: "Setujui", exact: true });
     await expect(dialog.getByText("Pelunasan belum terbaca.")).toBeVisible();
     await expect(sahkan).toBeDisabled();
     sv.mati = false;
@@ -137,10 +137,10 @@ test("SPV: mengesahkan uang = memilih pelunasan yang berasal dari uang itu; Accu
 test("SPV: bukti kehadiran kurang = alasan wajib sebelum mengesahkan", async ({ page }) => {
     const sv = { mati: false, putusan: null as Record<string, unknown> | null };
     const daftar = await mockSpv(page, { ...SUSULAN, uang: [], kurang: ["foto check-in tidak ada"] }, sv);
-    await expect(daftar.getByText("Bukti kurang: foto check-in tidak ada. Mengesahkan butuh alasan.")).toBeVisible(NAV);
-    await expect(daftar.getByRole("button", { name: /Sahkan tanpa uang/ })).toHaveCount(0);
-    await daftar.getByRole("button", { name: "Sahkan kunjungan PELANGGAN A" }).click();
-    const dialog = page.getByRole("dialog"), sahkan = dialog.getByRole("button", { name: "Sahkan", exact: true });
+    await expect(daftar.getByText("Bukti kurang: foto check-in tidak ada. Tulis alasan bila tetap disetujui.")).toBeVisible(NAV);
+    await expect(daftar.getByRole("button", { name: /Setujui tanpa uang/ })).toHaveCount(0);
+    await daftar.getByRole("button", { name: "Setujui kunjungan PELANGGAN A" }).click();
+    const dialog = page.getByRole("dialog"), sahkan = dialog.getByRole("button", { name: "Setujui", exact: true });
     await expect(sahkan).toBeDisabled();
     await dialog.getByLabel("Alasan").fill("dikonfirmasi pemilik toko");
     await sahkan.click();

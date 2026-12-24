@@ -66,7 +66,7 @@ const FLAG_LABEL: Record<string, string> = {
     durasi_lama: "Kunjungan > 2 jam",
     wajah_beda: "Wajah tidak cocok",
     wajah_tanpa: "Wajah tidak terlihat",
-    luring: "Diisi tanpa sinyal (terkirim tertunda)",
+    luring: "Diisi tanpa sinyal (terkirim belakangan)",
 };
 
 const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 100) : 0);
@@ -99,7 +99,7 @@ export default function DashboardSpv({ permKeys }: { permKeys: string[] }) {
     }, [pathname, router, sp]);
 
     const [scopeLoad, muatScope] = useLoad(useCallback(
-        () => ambilFk("/api/form-kontrol/my-scope", (j) => j as unknown as Scope, "Akses Form Kontrol belum dapat diverifikasi."), []));
+        () => ambilFk("/api/form-kontrol/my-scope", (j) => j as unknown as Scope, "Akses Form Kontrol belum bisa diperiksa."), []));
     const peran = scopeLoad.status === "siap" ? scopeLoad.data?.role ?? "" : null;
     const pemilih = peran !== null && PERAN_PILIH_SPV.includes(peran);
     // NOO menunggu keputusan akun ini (server menghitung hak per baris) → strip + tautan ke tab Toko Baru; "galat" = jumlahnya gagal dimuat.
@@ -146,7 +146,7 @@ export default function DashboardSpv({ permKeys }: { permKeys: string[] }) {
 
     const kepala = (
         <header className="fi-page-head">
-            <nav aria-label="Jejak halaman">
+            <nav aria-label="Lokasi halaman">
                 <ol className="fi-crumb"><li><span>Operasional Sales</span></li><li><Link href="/form-kontrol">Form Kontrol</Link></li><li><span aria-current="page">Dashboard SPV</span></li></ol>
             </nav>
             <div className="fi-page-bar"><h1>Dashboard SPV</h1></div>
@@ -163,7 +163,7 @@ export default function DashboardSpv({ permKeys }: { permKeys: string[] }) {
             <div className="fi-page">
                 {kepala}
                 {scopeLoad.status === "galat"
-                    ? <ErrorState title="Akses Form Kontrol belum dapat diverifikasi" message={`${scopeLoad.error ?? ""} Dashboard tidak dibuka sampai akses berhasil diverifikasi.`} onRetry={muatScope} />
+                    ? <ErrorState title="Akses Form Kontrol belum bisa diperiksa" message={`${scopeLoad.error ?? ""} Dashboard terbuka sesudah akses Anda berhasil diperiksa.`} onRetry={muatScope} />
                     : <Skeleton rows={4} label="Memuat Dashboard SPV" />}
             </div>
         );
@@ -198,18 +198,18 @@ export default function DashboardSpv({ permKeys }: { permKeys: string[] }) {
             </>
         );
     } else if (rows.length === 0) {
-        isi = <EmptyState title={data.spvName ? `Belum ada salesman di tim ${data.spvName}` : "Belum ada salesman di tim ini"} message="Salesman muncul setelah admin mengisi SPV mereka di Hierarki Sales." />;
+        isi = <EmptyState title={data.spvName ? `Belum ada salesman di tim ${data.spvName}` : "Belum ada salesman di tim ini"} message="Salesman muncul setelah admin mengisi SPV mereka di tab Struktur Tim." />;
     } else {
         isi = (
             <div className={dash.status === "memuat" ? "fi-busy grid gap-4" : "grid gap-4"} aria-busy={dash.status === "memuat" || undefined}>
                 {dash.status === "galat" && (
                     <MessageStrip tone="neg" title="Gagal memuat ulang.">
-                        {(dash.error ?? "").replace(GAGAL_DASHBOARD, "").trim()} Yang tampil adalah hasil sebelumnya; tanda dibaca dikunci sampai berhasil dimuat ulang.{" "}
+                        {(dash.error ?? "").replace(GAGAL_DASHBOARD, "").trim()} Yang tampil adalah hasil sebelumnya. Laporan baru bisa ditandai sesudah berhasil dimuat ulang.{" "}
                         <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatDash}>Coba lagi</button>
                     </MessageStrip>
                 )}
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-                    <div className="fi-kc"><span>Rute tercatat</span><b>{totals.route}</b><small>baris status rute</small></div>
+                    <div className="fi-kc"><span>Rute tercatat</span><b>{totals.route}</b><small>toko yang statusnya masuk</small></div>
                     <div className="fi-kc"><span>Check-in</span><b>{totals.checkin}</b><small>{pct(totals.checkin, totals.route)}% rute</small></div>
                     <div className="fi-kc" data-tone="pos"><span>Order</span><b>{totals.ordered}</b><small>{pct(totals.ordered, totals.route)}% rute</small></div>
                     <div className="fi-kc" data-tone={totals.notOrder ? "neg" : undefined}><span>Tidak order</span><b>{totals.notOrder}</b></div>
@@ -255,15 +255,15 @@ export default function DashboardSpv({ permKeys }: { permKeys: string[] }) {
                 </div>
                 {pemilih && spvLoad.status === "galat" && (
                     <p className="fi-help">
-                        Daftar SPV diambil dari Hierarki Sales dan belum bisa dibaca akun ini ({(spvLoad.error ?? "").replace("Daftar SPV belum berhasil dimuat.", "").trim() || "galat server"}).
-                        Ketik nama SPV persis seperti di Hierarki Sales.
+                        Daftar SPV dari tab Struktur Tim belum bisa dibaca akun ini ({(spvLoad.error ?? "").replace("Daftar SPV belum berhasil dimuat.", "").trim() || "server bermasalah"}).
+                        Ketik nama SPV persis seperti di tab Struktur Tim.
                     </p>
                 )}
             </div>
             {sukses && <MessageStrip tone="pos" title={sukses} onClose={() => setSukses("")} />}
             {nooMenunggu === "galat" ? (
                 <MessageStrip tone="warn" title="Jumlah toko baru (NOO) yang menunggu gagal dimuat.">
-                    Pengajuan bisa saja ada dan belum terlihat di sini.{" "}
+                    Mungkin ada pengajuan yang belum terlihat di sini.{" "}
                     <Link className="fi-btn fi-btn--tertiary" href="/form-kontrol?tab=noo">Buka Toko Baru (NOO)</Link>
                 </MessageStrip>
             ) : nooMenunggu ? (
@@ -274,8 +274,8 @@ export default function DashboardSpv({ permKeys }: { permKeys: string[] }) {
             ) : null}
             {isi}
             <VariantNote bl="BL-28, it05 #15">
-                Tanggal &quot;hari ini&quot; dihitung di perangkat dalam WITA; penetapan tanggal oleh server menunggu BL-28. Cap waktu yang tercetak
-                di foto kunjungan masih memakai WIB. Persentase rute belum dihitung dari rute JKS yang direncanakan.
+                Tanggal &quot;hari ini&quot; mengikuti jam perangkat (WITA). Jam yang tercetak di foto kunjungan masih WIB. Persentase rute
+                belum dihitung dari rencana rute di JKS.
             </VariantNote>
             <ConfirmDialog
                 open={ack !== null}
@@ -304,12 +304,12 @@ export default function DashboardSpv({ permKeys }: { permKeys: string[] }) {
                 tone="negative"
                 tag="Batalkan"
                 title={`Batalkan tanda dibaca laporan ${namaSaja(batal?.salesName ?? "")}?`}
-                description="Laporan kembali berstatus Menunggu dibaca untuk salesman dan SM. Pembatalan tercatat atas nama Anda, bersama tanda dibaca sebelumnya."
+                description="Laporan kembali berstatus Menunggu dibaca untuk salesman dan SM. Pembatalan tercatat atas nama Anda."
                 facts={batal ? [
                     ["Salesman", <span key="s">{batal.salesName} · <span className="fi-mono">{batal.salesCode}</span></span>],
                     ["Tanggal laporan", tanggalPendek(date)],
                     ["Ditandai dibaca", batal.spvAckAt ? `${waktuWita(batal.spvAckAt)} WITA` : KOSONG],
-                    ["Sesudahnya", "Menunggu dibaca; bisa ditandai lagi"],
+                    ["Sesudahnya", "Menunggu dibaca, bisa ditandai lagi"],
                 ] : []}
                 confirmLabel="Batalkan tanda dibaca"
                 cancelLabel="Kembali"
@@ -332,7 +332,7 @@ function IsianSpv({ awal, onPilih }: { awal: string; onPilih: (v: string) => voi
     const kirim = (e: FormEvent) => { e.preventDefault(); onPilih(nilai.trim()); };
     return (
         <form onSubmit={kirim} className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
-            <FormField label="Nama SPV">{(a) => <input {...a} className="fi-input" value={nilai} onChange={(e) => setNilai(e.target.value)} placeholder="Nama SPV di Hierarki Sales" />}</FormField>
+            <FormField label="Nama SPV">{(a) => <input {...a} className="fi-input" value={nilai} onChange={(e) => setNilai(e.target.value)} placeholder="Nama SPV di Struktur Tim" />}</FormField>
             <Button type="submit" disabled={!nilai.trim()} disabledReason="Isi nama SPV dulu">Tampilkan</Button>
         </form>
     );
@@ -361,7 +361,7 @@ function KartuSalesman({ r, kunci, onTandai, onBatal }: { r: SalesmanRow; kunci?
             </dl>
             <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge tone={ao >= 70 ? "pos" : ao >= 50 ? "warn" : "neg"}>AO {ao}%</StatusBadge>
-                <span className="fi-small fi-subtle">Cakupan {cakupan}% · check-out {r.checkedOut}</span>
+                <span className="fi-small fi-subtle">Hasil tercatat {cakupan}% toko · check-out {r.checkedOut}</span>
                 {[...hitungFlag].map(([f, n]) => <StatusBadge key={f} tone="warn">{FLAG_LABEL[f] ?? f} {n}</StatusBadge>)}
             </div>
             {r.tindakLanjut && <p className="fi-small"><b>Tindak lanjut:</b> {r.tindakLanjut}</p>}

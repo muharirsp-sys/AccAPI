@@ -33,7 +33,7 @@ export default function TabPeluang() {
     const rows = d.rows.filter((r) => (!principle || r.principle === principle) && (!status || r.status === status));
     const kurang = !aksi ? undefined : (aksi.status === "ditolak" || aksi.status === "dibuang") && aksi.catatan.trim().length < 5 ? "Tulis alasannya (minimal 5 huruf)" : aksi.status === "diteruskan" && !aksi.salesCode ? "Pilih Sales" : undefined;
     const tombol = (p: BarisPeluang, s: string, label: string, utama = false) => <Button key={s} variant={utama ? "secondary" : "tertiary"} disabled={Boolean(tanpaIzin)} disabledReason={tanpaIzin} aria-label={`${label} ${p.custName} ${p.principle}`} onClick={() => setAksi({ p, status: s, catatan: "", salesCode: "" })}>{label}</Button>;
-    const hitungUlang = async () => { setHitung(true); setGalat(""); try { await kirimFk("/api/form-kontrol/peluang", { hitung: true }); ulang(); } catch (e) { setGalat(e instanceof Error ? e.message : "Hitungan gagal."); } setHitung(false); };
+    const hitungUlang = async () => { setHitung(true); setGalat(""); try { await kirimFk("/api/form-kontrol/peluang", { hitung: true }); ulang(); } catch (e) { setGalat(e instanceof Error ? e.message : "Daftar peluang belum berhasil dihitung."); } setHitung(false); };
     return (
         <Section id="peluang" title="Peluang jual" subtitle={`${d.rows.length} toko bulan ini`} actions={d.bd && <Button busy={hitung} onClick={() => void hitungUlang()}>Lengkapi bulan ini</Button>}>
             <div className="fi-sect-in">
@@ -42,7 +42,7 @@ export default function TabPeluang() {
                 {d.rows.length > 0 && <div className="fi-formgrid">
                     {principal.length > 1 && <FormField label="Principal">{(a) => <select {...a} className="fi-input" value={principle} onChange={(e) => { setPrinciple(e.target.value); setBatas(TAMPIL); }}><option value="">Semua principal</option>{principal.map((p) => <option key={p}>{p}</option>)}</select>}</FormField>}
                     <FormField label="Status">{(a) => <select {...a} className="fi-input" value={status} onChange={(e) => { setStatus(e.target.value); setBatas(TAMPIL); }}><option value="">Semua status</option>{Object.entries(STATUS_PELUANG).filter(([k]) => d.rows.some((r) => r.status === k)).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}</FormField></div>}
-                {rows.length === 0 ? <EmptyState title={d.rows.length ? "Tidak ada yang sesuai saringan" : "Belum ada peluang bulan ini"} message={d.rows.length ? undefined : "Daftar dibuat otomatis di awal bulan."} /> : (
+                {rows.length === 0 ? <EmptyState title={d.rows.length ? "Tidak ada yang sesuai filter" : "Belum ada peluang bulan ini"} message={d.rows.length ? undefined : "Daftar dibuat otomatis di awal bulan."} /> : (
                     <ul aria-label="Daftar peluang" style={{ listStyle: "none", margin: 0, padding: 0 }}>{rows.slice(0, batas).map((p) => (
                         <li key={p.id} className="grid gap-2" style={{ borderTop: "1px solid var(--line)", padding: "12px 0" }}>
                             <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><b style={{ overflowWrap: "anywhere" }}><Nama tanpaKode>{p.custName}</Nama></b><span className="fi-codes">{p.kodeToko} · {p.principle}{p.salesName ? ` · ${namaSaja(p.salesName)}` : ""}</span></div>

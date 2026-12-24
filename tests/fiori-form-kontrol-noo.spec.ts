@@ -202,14 +202,14 @@ test.describe("salesman ponsel 390 px", () => {
         expect(isi[1]).toContain('name="alasanDuplikat"\r\n\r\nPemilik membuka toko kedua di pasar.');
     });
 
-    test("kunjungan NOO: hanya TIDAK ORDER + penjelasan; header Toko baru (NOO)", async ({ page }) => {
+    test("kunjungan NOO: hanya Tidak order + penjelasan; header Toko baru (NOO)", async ({ page }) => {
         const m = await mockFk(page, {});
         await page.goto(`/form-kontrol/visit/NOO-7K3Q9ZTA?salesCode=S-01&principle=PRINCIPLE+A&date=${HARI_INI}`, NAV);
         await expect(page.getByRole("heading", { name: "TOKO BARU A" })).toBeVisible(NAV);
         await expect(page.getByText("Toko baru (NOO)", { exact: true })).toBeVisible();
-        await expect(page.getByRole("radio", { name: "ORDER", exact: true })).toHaveCount(0);
+        await expect(page.getByRole("radio", { name: "Order", exact: true })).toHaveCount(0);
         await expect(page.getByText("Toko baru (NOO), belum terdaftar di Accurate:")).toBeVisible();
-        await page.getByRole("radio", { name: "TIDAK ORDER" }).check();
+        await page.getByRole("radio", { name: "Tidak order" }).check();
         await page.getByLabel("Alasan tidak order").selectOption("R01");
         await page.getByRole("button", { name: "Simpan & lanjut" }).click();
         await expect.poll(() => postKe(m.tulis, "/ao-control").map((q) => q.postDataJSON().status)).toEqual(["not_order"]);
@@ -315,9 +315,9 @@ test.describe("SPV ponsel 390 px", () => {
         await page.goto("/form-kontrol?tab=noo", NAV);
         await page.getByRole("list", { name: "Disetujui, daftarkan di Accurate" }).getByRole("button", { name: /TOKO BARU A/ }).click(NAV);
         const rinci = page.getByRole("region", { name: "Rincian toko baru" });
-        await expect(rinci).toContainText("KTP lengkap hanya untuk SPV/SM tim dan Admin.", NAV);
+        await expect(rinci).toContainText("KTP lengkap hanya bisa dibuka SPV/SM tim dan Admin.", NAV);
         await expect(rinci).toContainText("Menunggu Admin mendaftarkan toko ini di Accurate");
-        for (const t of ["Lihat KTP", "Setujui", "Tautkan…"]) await expect(rinci.getByRole("button", { name: t })).toHaveCount(0);
+        for (const t of ["Lihat KTP", "Setujui", "Hubungkan…"]) await expect(rinci.getByRole("button", { name: t })).toHaveCount(0);
     });
 
     test("Dashboard SPV: kunjungan NOO bertanda Toko baru (NOO)", async ({ page }) => {
@@ -352,14 +352,14 @@ test.describe("Admin", () => {
         await rinci.getByRole("button", { name: "Cari" }).click();
         await expect(rinci.getByRole("radio", { name: /C-200014-CBA TOKO HASIL CARI/ })).toBeVisible(NAV);
         expect(m.baca.some((u) => u.pathname.endsWith("/noo/n-1") && u.searchParams.get("cari") === "hasil")).toBe(true);
-        const tautkan = rinci.getByRole("button", { name: "Tautkan…" });
+        const tautkan = rinci.getByRole("button", { name: "Hubungkan…" });
         await expect(tautkan).toBeDisabled();
         await rinci.getByRole("radio", { name: /C-200014-CBA/ }).check();
         await noOverflow(page);
         await page.screenshot({ path: "test-results/noo/admin-tautkan.png", fullPage: true });
         await tautkan.click();
-        const d = page.getByRole("dialog", { name: "Tautkan NOO-7K3Q9ZTA ke C-200014-CBA?" });
-        await d.getByRole("button", { name: "Tautkan" }).click();
+        const d = page.getByRole("dialog", { name: "Hubungkan NOO-7K3Q9ZTA ke C-200014-CBA?" });
+        await d.getByRole("button", { name: "Hubungkan" }).click();
         await expect(d).toBeHidden(NAV);
         expect(postKe(m.tulis, "/noo/n-1").map((q) => q.postDataJSON())).toEqual([{ aksi: "tautkan", customerId: 14 }]);
         await expect(rinci).toContainText("Terdaftar sebagai C-200011-CBA.", NAV);
@@ -459,7 +459,7 @@ test.describe("putaran 2 — SPV/Admin 390 px", () => {
         await mockFk(page, { scope: SPV, daftar: [r], rinci: { "n-1": r }, hook: async (route, req, p) => {
             if (p !== "noo" || req.method() !== "GET" || mode === 0) return false;
             if (mode === 2) await route.abort("failed");
-            else await route.fulfill(mode === 1 ? json({ ok: false, error: "Internal server error" }, 500) : json({ ok: false, kode: "LUAR_CAKUPAN", error: "Daftar toko baru di luar cakupan akun Anda." }, 403));
+            else await route.fulfill(mode === 1 ? json({ ok: false, error: "Internal server error" }, 500) : json({ ok: false, kode: "LUAR_CAKUPAN", error: "Akun Anda tidak bisa melihat daftar toko baru ini." }, 403));
             return true;
         } });
         await page.goto("/form-kontrol?tab=noo", NAV);
@@ -520,10 +520,10 @@ test.describe("putaran 2 — SPV/Admin 390 px", () => {
             await rinci.getByRole("button", { name: "Cari" }).click();
             await expect(rinci.getByRole("alert").filter({ hasText: "Gagal memuat ulang rincian." })).toBeVisible(NAV);
             await expect(rinci).toContainText(`Pencarian "${q}" gagal dimuat. Itu bukan berarti pelanggan belum ada.`);
-            await expect(rinci.getByText(/Belum ada pelanggan cocok/)).toHaveCount(0);
+            await expect(rinci.getByText(/Belum ada pelanggan yang cocok/)).toHaveCount(0);
             await expect(rinci.getByText(/^Hasil "/)).toHaveCount(0);
             await expect(rinci.getByRole("radio")).toHaveCount(0);
-            await expect(rinci.getByRole("button", { name: "Tautkan…" })).toBeDisabled();
+            await expect(rinci.getByRole("button", { name: "Hubungkan…" })).toBeDisabled();
         }
         await rinci.getByLabel("Cari nama atau kode pelanggan").fill("hasil");
         await rinci.getByRole("button", { name: "Cari" }).click();
@@ -571,7 +571,7 @@ test.describe("putaran 2 — SPV/Admin 390 px", () => {
         const tab = page.getByRole("region", { name: "Toko baru", exact: true });
         await expect(tab.getByRole("list", { name: "Menunggu persetujuan" }).getByRole("listitem")).toHaveCount(1, NAV);
         await expect(tab).toContainText("1 toko (300 terbaru)");
-        await expect(tab).toContainText("Hanya 300 toko terdaftar/ditolak terbaru yang tampil; yang menunggu dan disetujui selalu tampil semua.");
+        await expect(tab).toContainText("Hanya 300 toko terdaftar/ditolak terbaru yang tampil. Yang menunggu dan disetujui tampil semua.");
     });
 });
 

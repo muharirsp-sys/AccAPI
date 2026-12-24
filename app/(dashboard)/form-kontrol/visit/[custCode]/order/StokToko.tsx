@@ -99,7 +99,7 @@ export function StokToko({ riwayat, muatUlang, stok, ubahStok, terkunci, order, 
                 </div>
                 <div className="grid items-end gap-3" style={{ gridTemplateColumns: "minmax(0,1fr) 8.5rem" }}>
                     <div className="grid gap-0.5">
-                        <span className="fi-caption fi-muted">Rata-rata ambil</span>
+                        <span className="fi-caption fi-muted">Rata-rata beli</span>
                         <span className="fi-tnum"><b>{angka(x.rataPerBulan)}</b> {x.unit}<span className="fi-small fi-muted"> / bulan</span></span>
                     </div>
                     <div className="grid gap-0.5">
@@ -139,20 +139,20 @@ export function StokToko({ riwayat, muatUlang, stok, ubahStok, terkunci, order, 
                 {wajib.length > 0 && <StatusBadge tone={nIsi === wajib.length ? "pos" : "neu"}>{nIsi} dari {wajib.length} diisi</StatusBadge>}
             </div>
             <p className="fi-small fi-muted">
-                Hitung stok di toko untuk barang yang biasa diambil toko ini{r ? ` (faktur sejak ${sejak})` : ""}. {wajib.length > 0 ? `${wajib.length} barang teratas wajib diisi; isi 0 bila kosong.` : ""}
+                Hitung stok di toko untuk barang yang biasa dibeli toko ini{r ? ` (faktur sejak ${sejak})` : ""}. {wajib.length > 0 ? `${wajib.length} barang teratas wajib diisi; isi 0 bila kosong.` : ""}
             </p>
             {alasanTanpa ? (
-                <MessageStrip tone={potensi ? "info" : "warn"} title={potensi ? "Toko potensi." : "Riwayat pengambilan toko ini tidak bisa dibaca."}>{alasanTanpa} Stok tidak wajib diisi untuk kunjungan ini.</MessageStrip>
-            ) : riwayat.status === "memuat" && !r ? <Skeleton rows={3} label="Memuat riwayat pengambilan toko" />
+                <MessageStrip tone={potensi ? "info" : "warn"} title={potensi ? "Toko potensi." : "Riwayat beli toko ini belum terbaca."}>{alasanTanpa} Stok tidak wajib diisi untuk kunjungan ini.</MessageStrip>
+            ) : riwayat.status === "memuat" && !r ? <Skeleton rows={3} label="Memuat riwayat beli toko" />
                 : riwayat.status === "galat" && !r ? (
-                    <MessageStrip tone="warn" title="Riwayat pengambilan toko belum terbaca.">
-                        {riwayat.error} Ini bukan berarti toko belum pernah mengambil barang. Stok tidak wajib selama riwayat belum terbaca.{" "}
+                    <MessageStrip tone="warn" title="Riwayat beli toko belum terbaca.">
+                        {riwayat.error} Ini bukan berarti toko belum pernah beli. Untuk sementara stok tidak wajib diisi.{" "}
                         <Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} onClick={muatUlang}>Coba lagi</Button>
                     </MessageStrip>
                 ) : r && r.items.length === 0 ? (
                     <p className="fi-small" style={{ margin: 0 }}>
                         {r.ringkasan.jumlahFaktur === 0 ? `Toko ini belum punya faktur sejak ${sejak}, jadi tidak ada stok yang perlu dihitung.`
-                            : `Ada ${r.ringkasan.jumlahFaktur} faktur sejak ${sejak}, tetapi rincian barangnya belum tersedia di data kami; stok tidak wajib.`}
+                            : `Ada ${r.ringkasan.jumlahFaktur} faktur sejak ${sejak}, tetapi rincian barangnya belum ada, jadi stok tidak wajib diisi.`}
                     </p>
                 ) : (
                     <>

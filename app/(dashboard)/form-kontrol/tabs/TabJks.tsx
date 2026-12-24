@@ -6,7 +6,7 @@
  * Dependensi: ../shared (Scope [principles], HARI, JksRow, ambilFk, tulisFk, useIzinFk, labelPola), components/fiori/{core,interactive}, lib/tampil,
  *   xlsx (dimuat saat dipakai: pratinjau + templat).
  * Main Functions: TabJks (default), bacaPratinjau, unduhTemplat.
- * Side Effects: GET /api/form-kontrol/jks; POST /api/form-kontrol/jks (FormData `file`) lewat ConfirmDialog; unduh templat-jks.xlsx.
+ * Side Effects: GET /api/form-kontrol/jks; POST /api/form-kontrol/jks (FormData `file`) lewat ConfirmDialog; unduh template-jks.xlsx.
  * FK-MSM2: kolom Asal — baris hasil konfirmasi kunjungan luar rute bertanda "Ditambahkan salesman" (siapa, kapan, dari kunjungan tanggal
  * berapa; server `tambahanSalesman`); hasil impor melaporkan baris tambahan salesman yang DINONAKTIFKAN karena tokonya ada di berkas dengan
  * kode JKS lain (`digantikan`).
@@ -43,7 +43,7 @@ const KOLOM: { field: string; header: string; isi: string; alias: string[] }[] =
     { field: "channel", header: "Channel", isi: "Wajib diisi: GT, TT, atau MT (sel kosong tersimpan tanpa channel)", alias: ["channel"] },
     { field: "alamat", header: "Alamat", isi: "", alias: ["alamat", "address"] },
     { field: "kota", header: "Kota", isi: "", alias: ["kota", "city"] },
-    { field: "hariKunjungan", header: "Hari", isi: "Senin, Selasa, Rabu, Kamis, Jumat, atau Sabtu (huruf besar/kecil bebas; Jum'at = Jumat). Hari lain ditolak per baris", alias: ["hari", "harikunjungan", "day"] },
+    { field: "hariKunjungan", header: "Hari", isi: "Senin, Selasa, Rabu, Kamis, Jumat, atau Sabtu (huruf besar/kecil bebas; Jum'at = Jumat). Baris dengan hari lain ditolak", alias: ["hari", "harikunjungan", "day"] },
     { field: "mingguPattern", header: "Pola", isi: "ganjil, genap, atau all; isian lain dibaca all", alias: ["pola", "polaminggu", "minggupattern", "pattern"] },
     { field: "area", header: "Area", isi: "", alias: ["area"] },
     { field: "rayon", header: "Rayon", isi: "", alias: ["rayon"] },
@@ -116,7 +116,7 @@ async function unduhTemplat() {
     const url = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = "templat-jks.xlsx";
+    a.download = "template-jks.xlsx";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -211,7 +211,7 @@ export default function TabJks({ scope }: { scope: Scope }) {
         : pratinjau.status === "galat" ? "Berkas tidak bisa dibaca sebagai Excel"
         : pratinjau.data?.baris === 0 ? "Berkas tidak berisi baris"
         : webll && galatProfil ? "Daftar profil sales gagal dimuat; pilih ulang berkasnya"
-        : webll && (belumSales || belumPrincipal) ? `Petakan dulu ${[belumSales && `${belumSales} salesman`, belumPrincipal && `${belumPrincipal} principal`].filter(Boolean).join(" dan ")}`
+        : webll && (belumSales || belumPrincipal) ? `Hubungkan dulu ${[belumSales && `${belumSales} salesman`, belumPrincipal && `${belumPrincipal} principal`].filter(Boolean).join(" dan ")}`
         : undefined;
 
     const kolom: Column<JksRow>[] = [
@@ -246,7 +246,7 @@ export default function TabJks({ scope }: { scope: Scope }) {
                 actions={
                     <div className="fi-btnrow">
                         <Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} onClick={muatUlang}>Muat ulang</Button>
-                        <Button icon={<Download className="fi-icon" aria-hidden />} onClick={() => { setGalatTemplat(""); unduhTemplat().catch(() => setGalatTemplat("Templat gagal dibuat di peramban ini. Coba lagi atau pakai peramban lain.")); }}>Unduh templat</Button>
+                        <Button icon={<Download className="fi-icon" aria-hidden />} onClick={() => { setGalatTemplat(""); unduhTemplat().catch(() => setGalatTemplat("Template gagal dibuat di browser ini. Coba lagi atau pakai browser lain.")); }}>Unduh template</Button>
                         <Button variant="tertiary" icon={<Trash2 className="fi-icon" aria-hidden />} disabled={Boolean(izinImpor)} disabledReason={izinImpor} onClick={() => void bukaHapus()}>Hapus JKS…</Button>
                         <Button variant="primary" icon={<Upload className="fi-icon" aria-hidden />} disabled={Boolean(izinImpor)} disabledReason={izinImpor} onClick={bukaImpor}>Impor Excel</Button>
                     </div>
@@ -271,13 +271,13 @@ export default function TabJks({ scope }: { scope: Scope }) {
                     </>
                 }
             />
-            {galatTemplat && <MessageStrip tone="neg" title="Templat gagal diunduh." onClose={() => setGalatTemplat("")}>{galatTemplat}</MessageStrip>}
+            {galatTemplat && <MessageStrip tone="neg" title="Template gagal diunduh." onClose={() => setGalatTemplat("")}>{galatTemplat}</MessageStrip>}
             {hasilHapus && (
                 <MessageStrip tone="pos" title={`${hasilHapus.jumlah} baris JKS dihapus.`} onClose={() => setHasilHapus(null)}>
                     {hasilHapus.perPrincipal.map((p) => `${p.principle} ${p.baris} baris (${p.salesman} salesman)`).join(", ")}.
                     {hasilHapus.pertahankanTambahan ? " Toko tambahan salesman tetap aktif." : ""} Toko itu tidak muncul di Rute hari ini sampai JKS
                     diunggah ulang lewat Impor Excel; riwayat kunjungan tetap tersimpan.
-                    {hasilHapus.jejakAudit ? "" : " Catatan: jejak audit hapus gagal ditulis; laporkan ke IT."}
+                    {hasilHapus.jejakAudit ? "" : " Catatan: riwayat penghapusan ini gagal disimpan; laporkan ke IT."}
                 </MessageStrip>
             )}
             {hasil && (
@@ -285,7 +285,7 @@ export default function TabJks({ scope }: { scope: Scope }) {
                     {hasil.nama}: {hasil.imported} baris ditulis, {hasil.skipped} baris dilewati
                     {hasil.skipped > 0 ? " (tanpa kode sales, kode toko, atau principal)" : ""}
                     {hasil.ditolak.length > 0 ? `, ${hasil.ditolak.length} baris ditolak` : ""}.
-                    {hasil.koordinatBaru !== undefined ? ` ${hasil.koordinatBaru} titik GPS lapangan baru masuk Koordinat Toko (titik yang sudah ada tidak ditimpa).` : ""}
+                    {hasil.koordinatBaru !== undefined ? ` ${hasil.koordinatBaru} titik GPS lapangan baru masuk Koordinat Toko (titik yang sudah ada tidak diganti).` : ""}
                 </MessageStrip>
             )}
             {hasil && hasil.dinonaktifkan.length > 0 && (
@@ -302,7 +302,7 @@ export default function TabJks({ scope }: { scope: Scope }) {
             )}
             {hasil && hasil.digantikan.length > 0 && (
                 <MessageStrip tone="info" title={`${hasil.digantikan.length} baris tambahan salesman dinonaktifkan: tokonya ada di berkas dengan kode JKS lain.`}>
-                    Supaya toko yang sama tidak dua kali di rute, baris berkas yang dipakai (jejak penambahannya tetap tersimpan):{" "}
+                    Supaya toko yang sama tidak dua kali di rute, baris berkas yang dipakai (riwayat penambahannya tetap tersimpan):{" "}
                     {hasil.digantikan.slice(0, 20).map((d) => `${namaSaja(d.custName)} (${d.custCode} → ${d.kodeBerkas}, ${d.salesCode})`).join("; ")}
                     {hasil.digantikan.length > 20 ? `; dan ${hasil.digantikan.length - 20} baris lain` : ""}.
                 </MessageStrip>
@@ -312,7 +312,7 @@ export default function TabJks({ scope }: { scope: Scope }) {
                     Wajib dilengkapi: perbaiki kolom Hari di berkas JKS lalu impor ulang.
                 </MessageStrip>
             )}
-            {!semuaSales && <p className="fi-small fi-muted">Hanya JKS salesman dalam cakupan Anda.</p>}
+            {!semuaSales && <p className="fi-small fi-muted">Hanya JKS salesman yang Anda pegang.</p>}
             <KesiapanIdentitas />
             <ResponsiveTable
                 title="JKS aktif"
@@ -324,8 +324,8 @@ export default function TabJks({ scope }: { scope: Scope }) {
                 error={load.error}
                 onRetry={muatUlang}
                 empty={aktif
-                    ? { title: "Tidak ada JKS yang sesuai saringan", message: "Ubah atau hapus saringan." }
-                    : { title: "Belum ada data JKS", message: "Unduh templat, isi, lalu Impor Excel untuk memulai." }}
+                    ? { title: "Tidak ada JKS yang sesuai filter", message: "Ubah atau hapus filter." }
+                    : { title: "Belum ada data JKS", message: "Unduh template, isi, lalu Impor Excel." }}
                 mobileItem={(r) => (
                     <ListItem nama={r.custName} amount={<span className="fi-tnum">{r.visitFrequency}×/bln</span>}
                         title={r.custCode}
@@ -369,25 +369,25 @@ export default function TabJks({ scope }: { scope: Scope }) {
                     }
                 }}
             >
-                <FormField label="Berkas JKS (.xlsx)" required help="Templat: sheet pertama dibaca. Berkas JKS Web-LL (JKS_<PRINCIPAL>_<tgl>.xlsx): sheet JKS semua sales dibaca otomatis.">{(a) => (
+                <FormField label="Berkas JKS (.xlsx)" required help="Untuk template: sheet pertama yang dibaca. Untuk berkas JKS Web-LL (JKS_<PRINCIPAL>_<tgl>.xlsx): sheet JKS semua sales dibaca otomatis.">{(a) => (
                     <input {...a} className="fi-input" type="file" accept=".xlsx,.xls" onChange={(e) => void pilihBerkas(e.target.files?.[0] ?? null)} />
                 )}</FormField>
                 {!webll && (
                     <label className="flex items-start gap-2" style={{ minHeight: 44 }}>
                         <input type="checkbox" checked={ganti} onChange={(e) => setGanti(e.target.checked)} style={{ width: 22, height: 22, marginTop: 2 }} />
-                        <span>Ganti JKS lama. Toko yang tidak ada di berkas dinonaktifkan untuk semua salesman principal itu, termasuk salesman yang tidak ada di berkas. Toko tambahan dari luar rute tetap. Satu baris bermasalah membatalkan semuanya.</span>
+                        <span>Ganti JKS lama. Toko yang tidak ada di berkas dinonaktifkan untuk semua salesman principal itu, termasuk salesman yang tidak ada di berkas. Toko tambahan dari luar rute tetap. Bila ada satu baris yang salah, semuanya tidak jadi diganti.</span>
                     </label>
                 )}
                 {pratinjau.status === "membaca" && <Skeleton rows={2} label={`Membaca ${berkas?.name ?? "berkas"}`} />}
                 {pratinjau.status === "galat" && <p className="fi-msg" role="alert">Berkas tidak bisa dibaca sebagai Excel. Pilih berkas .xlsx lain.</p>}
                 {webll && (
                     <>
-                        <MessageStrip tone="info" title={`Berkas JKS Web-LL: ${pratinjau.data!.baris} baris, siklus 4 minggu (M1–M4).`}>
-                            JKS lama principal yang dipetakan DIGANTI: toko yang tidak ada di berkas dinonaktifkan, toko tambahan salesman tetap. Toko F8 (2× seminggu) jadi satu baris dua hari. Titik GPS hanya mengisi toko tanpa koordinat. Satu baris bermasalah membatalkan semuanya.
+                        <MessageStrip tone="info" title={`Berkas JKS Web-LL: ${pratinjau.data!.baris} baris, jadwal 4 minggu (M1–M4).`}>
+                            JKS lama principal di bawah ini diganti: toko yang tidak ada di berkas dinonaktifkan, toko tambahan salesman tetap. Toko F8 (2× seminggu) jadi satu baris dengan dua hari. Titik GPS hanya diisi untuk toko yang belum punya koordinat. Bila ada satu baris yang salah, semuanya tidak jadi diganti.
                         </MessageStrip>
                         {galatProfil && <MessageStrip tone="neg" title="Profil sales belum dimuat.">{galatProfil}</MessageStrip>}
                         <fieldset className="grid gap-2" style={{ border: 0, padding: 0, margin: 0 }}>
-                            <legend className="fi-title-3">Salesman di berkas → kode sales ({webll.sales.length - belumSales} dari {webll.sales.length} terpetakan)</legend>
+                            <legend className="fi-title-3">Salesman di berkas → kode sales ({webll.sales.length - belumSales} dari {webll.sales.length} sudah dihubungkan)</legend>
                             {webll.sales.map((s) => (
                                 <FormField key={s.nilai} label={`${s.nilai} · ${s.baris} baris`} error={!peta.sales[s.nilai] ? "Pilih profil sales" : undefined}>{(a) => (
                                     <select {...a} className="fi-input" value={peta.sales[s.nilai] ?? ""}
@@ -399,7 +399,7 @@ export default function TabJks({ scope }: { scope: Scope }) {
                             ))}
                         </fieldset>
                         <fieldset className="grid gap-2" style={{ border: 0, padding: 0, margin: 0 }}>
-                            <legend className="fi-title-3">Principal di berkas → principal JKS sistem ({webll.principal.length - belumPrincipal} dari {webll.principal.length} terpetakan)</legend>
+                            <legend className="fi-title-3">Principal di berkas → principal di aplikasi ({webll.principal.length - belumPrincipal} dari {webll.principal.length} sudah dihubungkan)</legend>
                             <datalist id="principal-sistem">{(scope.principles ?? []).map((p) => <option key={p} value={p} />)}</datalist>
                             {webll.principal.length > 1 && (
                                 <div className="fi-btnrow">
@@ -413,8 +413,8 @@ export default function TabJks({ scope }: { scope: Scope }) {
                                 </div>
                             )}
                             {webll.principal.map((x) => (
-                                <FormField key={x.nilai} label={`${x.nilai} · ${x.baris} baris`} error={!peta.principal[x.nilai]?.trim() ? "Isi principal sistem" : undefined}
-                                    help="Pilih principal JKS yang sudah ada supaya rute, laporan, dan item super cocok; nama baru = principal JKS baru.">{(a) => (
+                                <FormField key={x.nilai} label={`${x.nilai} · ${x.baris} baris`} error={!peta.principal[x.nilai]?.trim() ? "Isi principal di aplikasi" : undefined}
+                                    help="Pilih principal yang sudah ada supaya rute, laporan, dan item super cocok. Nama baru membuat principal baru.">{(a) => (
                                     <input {...a} className="fi-input" list="principal-sistem" value={peta.principal[x.nilai] ?? ""}
                                         onChange={(e) => setPeta((p) => ({ ...p, principal: { ...p.principal, [x.nilai]: e.target.value } }))} />
                                 )}</FormField>
@@ -437,14 +437,14 @@ export default function TabJks({ scope }: { scope: Scope }) {
                         )}
                         {pratinjau.data.wajibHilang.length > 0 && (
                             <MessageStrip tone="warn" title={`Kolom wajib tidak ada: ${pratinjau.data.wajibHilang.join(", ")}.`}>
-                                Server melewati baris tanpa kolom ini.
+                                Baris tanpa isian kolom ini dilewati.
                             </MessageStrip>
                         )}
                     </>
                 )}
                 <VariantNote bl="it05 #20">
-                    Pratinjau perubahan per baris (baru, berubah, tidak ada di berkas) belum ada di server: Terapkan langsung menulis, menjadikan
-                    semua baris di berkas Aktif, dan membaca pola minggu yang tidak dikenal sebagai &quot;all&quot;.
+                    Perubahan per baris belum bisa dilihat dulu: Terapkan langsung menyimpan dan mengaktifkan semua baris di berkas. Pola minggu yang
+                    tidak dikenal dibaca &quot;all&quot;.
                 </VariantNote>
             </ConfirmDialog>
 

@@ -72,7 +72,7 @@ function pesanGagal(e: unknown): string {
     if (e instanceof GagalKirim && e.tidakPasti && e.status === 0) return PESAN_SINYAL;
     // Penolakan GPS dari server (GPS_WAJIB / GPS_TIDAK_SAH) membawa kalimatnya sendiri — bukan "foto ditolak".
     if (e instanceof GagalKirim && (e.kode?.startsWith("GPS_") || e.kode === "DI_LUAR_RADIUS" || e.kode === "ALASAN_AJUAN_PENDEK")) return e.message;
-    if (e instanceof GagalKirim && !e.tidakPasti && e.status === 400) return "Foto ditolak server: bukan gambar atau lebih dari 5 MB. Ambil ulang foto.";
+    if (e instanceof GagalKirim && !e.tidakPasti && e.status === 400) return "Foto ditolak karena bukan gambar atau lebih dari 5 MB. Ambil ulang foto.";
     return e instanceof Error ? e.message : "Foto belum tersimpan.";
 }
 
@@ -115,13 +115,13 @@ export default function FotoBukti({ label, judulGagal, akibat, existingUrl, buti
                 try {
                     const d = await kirimFk("/api/upload/form-kontrol", fd);
                     url = typeof d.url === "string" ? d.url : "";
-                    if (!url) throw new GagalKirim("Server tidak mengembalikan alamat foto.", true);
+                    if (!url) throw new GagalKirim("Foto belum tersimpan di server. Coba lagi.", true);
                 } catch (e) {
                     if (!(luring && e instanceof GagalKirim && e.tidakPasti)) throw e;
                     // Tanpa sinyal: radius diperiksa di ponsel (aturan server sama), lalu foto + jam ambil disimpan di ponsel.
                     if (wajibLokasi && titik && coords && !ajuan) {
                         const h = periksaRadius(coords, titik);
-                        if (!h.dalam) throw new GagalKirim(`${kalimatLuarRadius(h, coords.accuracy, tahap)} (Diperiksa di ponsel, tanpa sinyal.)`, false, 409, "DI_LUAR_RADIUS");
+                        if (!h.dalam) throw new GagalKirim(`${kalimatLuarRadius(h, coords.accuracy, tahap)} (Diperiksa di ponsel karena tanpa sinyal.)`, false, 409, "DI_LUAR_RADIUS");
                     }
                     url = await simpanFotoLuring(t.blob, { ...isian, waktuPerangkat: t.diambil });
                 }
@@ -177,13 +177,13 @@ export default function FotoBukti({ label, judulGagal, akibat, existingUrl, buti
             {!tunda && adalahFotoLuring(existingUrl) && <StatusBadge tone="warn">Tersimpan di ponsel · terkirim saat ada sinyal</StatusBadge>}
             {status === "galat" && (
                 <MessageStrip tone="neg" title={judulGagal}>
-                    {pesan} {sebabLokasi ? "Foto tetap di layar ini." : "Foto tetap di layar ini; tekan Coba lagi saat ada sinyal."} {akibat}
+                    {pesan} {sebabLokasi ? "Foto Anda tidak hilang." : "Foto Anda tidak hilang; tekan Coba lagi saat ada sinyal."} {akibat}
                 </MessageStrip>
             )}
             {luarRadius && tunda && status !== "kirim" && (
                 <div className="fi-panel grid gap-2">
-                    <FormField label="Alasan untuk IT (lokasi jauh dari titik toko)" required
-                        help={`Minimal ${MIN_ALASAN} huruf, mis. "titik toko di peta salah, toko di belakang pasar". Kunjungan berlanjut; IT memeriksa lokasinya.`}>
+                    <FormField label="Kenapa lokasi Anda jauh dari titik toko?" required
+                        help={`Minimal ${MIN_ALASAN} huruf, mis. "titik toko di peta salah, toko di belakang pasar". Kunjungan bisa dilanjutkan, IT memeriksa lokasinya.`}>
                         {(a) => <textarea {...a} className="fi-input" rows={2} maxLength={MAKS_ALASAN} value={alasan} onChange={(ev) => setAlasan(ev.target.value)} />}
                     </FormField>
                     <div className="fi-btnrow">
@@ -201,8 +201,8 @@ export default function FotoBukti({ label, judulGagal, akibat, existingUrl, buti
                 {tombolAmbil}
             </div>
             {!kecil && disabledReason && <p className="fi-small fi-why">{disabledReason}</p>}
-            {!kecil && <p className="fi-small fi-subtle">{wajibLokasi ? "Foto langsung dari kamera · GPS wajib menyala; lokasi dan waktu tercatat otomatis."
-                : "Foto langsung dari kamera · lokasi dan waktu tercatat otomatis."}</p>}
+            {!kecil && <p className="fi-small fi-subtle">{wajibLokasi ? "Nyalakan GPS. Foto diambil langsung dari kamera, lokasi dan waktu tercatat otomatis."
+                : "Foto diambil langsung dari kamera, lokasi dan waktu tercatat otomatis."}</p>}
             <CameraCapture open={kamera} onClose={() => setKamera(false)} onCapture={async (blob) => ambil(await kecilkanFoto(blob))}
                 {...(selfie ? { judul: "Selfie check-in", kameraAwal: "user" as const } : {})} />
         </div>

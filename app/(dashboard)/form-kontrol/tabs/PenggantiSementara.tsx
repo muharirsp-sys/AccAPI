@@ -31,12 +31,12 @@ export function PenggantiSementara() {
         : !isian.dari || !isian.sampai || isian.sampai < isian.dari ? "Periksa tanggal mulai dan selesai" : undefined;
     const set = (p: Partial<Isian>) => setIsian((v) => v && { ...v, ...p });
     return (
-        <Section id="pengganti" title="Pengganti sementara" subtitle={d?.rows.length ? `${d.rows.length} penugasan berjalan atau terjadwal` : undefined}
+        <Section id="pengganti" title="Pengganti sementara" subtitle={d?.rows.length ? `${d.rows.length} berjalan atau terjadwal` : undefined}
             actions={d && <Button variant="primary" disabled={Boolean(tanpaIzin)} disabledReason={tanpaIzin} onClick={() => setIsian({ salesCode: "", petugasKode: "", dari: d.hariIni, sampai: d.hariIni, alasan: "" })}>Tugaskan pengganti</Button>}>
             <div className="fi-sect-in">
             <MessageStrip tone="info">Pelanggan dan nota tetap milik Sales asal; nota pindah hanya lewat Incaso. Bila tidak ada pengganti, SPV mencatat kunjungan dengan akunnya sendiri.</MessageStrip>
             {!d ? load.status === "galat" ? <ErrorState title="Daftar pengganti gagal dimuat" message={load.error} onRetry={ulang} /> : <Skeleton rows={2} label="Memuat pengganti" />
-                : d.rows.length === 0 ? <EmptyState title="Tidak ada penggantian" /> : (
+                : d.rows.length === 0 ? <EmptyState title="Tidak ada pengganti" /> : (
                     <ul aria-label="Pengganti sementara" style={{ listStyle: "none", margin: 0, padding: 0 }}>{d.rows.map((r) => (
                         <li key={r.id} className="flex flex-wrap items-center justify-between gap-3" style={{ borderTop: "1px solid var(--line)", padding: "12px 0" }}>
                             <div className="min-w-0" style={{ flex: "1 1 16rem" }}><b><Nama>{r.petugasNama}</Nama></b> <span className="fi-small">menggantikan <Nama>{r.salesName}</Nama></span>

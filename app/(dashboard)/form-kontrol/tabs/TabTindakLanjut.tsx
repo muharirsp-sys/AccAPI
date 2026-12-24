@@ -48,7 +48,7 @@ function DaftarTindakLanjut() {
     const d = load.data, menunggu = d.retur.filter((r) => r.status === "diajukan").length;
     return (
         <>
-            <Section id="retur" title="Permintaan retur" subtitle={menunggu > 0 ? `${menunggu} menunggu putusan Admin` : "Tidak ada yang menunggu"}>
+            <Section id="retur" title="Permintaan retur" subtitle={menunggu > 0 ? `${menunggu} menunggu keputusan Admin` : "Tidak ada yang menunggu"}>
                 <div className="fi-sect-in">
                 <MessageStrip tone="info">Sesudah disetujui, barang diambil dengan SRB. SRB, pemeriksaan gudang, dan nomor retur Accurate ada di <Link href="/retur">Retur dan SRB</Link>.</MessageStrip>
                 {d.retur.length === 0 ? <EmptyState title="Belum ada permintaan retur" /> : (

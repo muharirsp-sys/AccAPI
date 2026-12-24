@@ -76,7 +76,7 @@ test("Stok: barang utama wajib, ketahanan dan saran tampil, simpan dalam satuan 
     await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible();
     expect(k.tulis.at(-1)).toMatchObject({ jalur: "stok", body: { custCode: "C-01", stok: [{ kode: "A-1", stok: 128 }, { kode: "A-2", stok: 30 }, { kode: "A-4", stok: 30 }], lewat: null } });
 
-    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
+    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Tidak order", { exact: true }).click();
     await expect(main.getByText(/Saran alasan: R01 · Stok masih cukup\./)).toBeVisible();
     await main.getByRole("button", { name: "Pakai alasan ini" }).click();
     await expect(main.getByLabel("Alasan tidak order")).toHaveValue("R01");
@@ -111,7 +111,7 @@ test("NKA: cek outlet empat butir tanpa alasan tidak order", async ({ page }) =>
     const k: K = { nka: true, ao: { stokDicatatPada: `${HARI_INI}T08:12:00+08:00`, stokLewat: "cek_outlet" }, tulis: [] };
     const main = await buka(page, k);
     await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
-    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("CEK OUTLET", { exact: true }).click();
+    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Cek outlet", { exact: true }).click();
     await expect(main.getByLabel("Alasan tidak order")).toHaveCount(0);
     const pilih = main.getByRole("region", { name: "Cek outlet" }).getByRole("combobox");
     await expect(pilih).toHaveCount(4);
@@ -159,7 +159,7 @@ test("Tindak Lanjut: Admin memutus sebagian; toko ditinjau dan outlet tampil", a
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/form-kontrol?tab=tindak-lanjut", NAV);
     const main = page.locator("main");
-    await expect(main.getByText("1 menunggu putusan Admin")).toBeVisible(NAV);
+    await expect(main.getByText("1 menunggu keputusan Admin")).toBeVisible(NAV);
     await expect(main.getByText("PELANGGAN B")).toBeVisible();
     await rapi(page, "tindak-lanjut-390");
     await main.getByRole("button", { name: "Putuskan retur BARANG A-1 PELANGGAN A" }).click();

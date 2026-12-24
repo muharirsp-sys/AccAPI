@@ -51,7 +51,7 @@ export default function TabHierarki({ scope }: { scope: Scope }) {
     const izin = useIzinFk("manage");
     const [load, muatUlang] = useLoad(useCallback(
         (): Promise<Load<Data>> => ambilFk("/api/form-kontrol/sales-profiles",
-            (j) => ({ rows: (j.rows ?? []) as Profile[], spv: teks(j.spvOptions), sm: teks(j.smOptions) }), "Hierarki sales belum berhasil dimuat."), []));
+            (j) => ({ rows: (j.rows ?? []) as Profile[], spv: teks(j.spvOptions), sm: teks(j.smOptions) }), "Struktur tim belum berhasil dimuat."), []));
     const [edits, setEdits] = useState<Record<string, Edit>>({});
     const [simpan, setSimpan] = useState<Profile | null>(null);
     const [resetWajah, setResetWajah] = useState<Profile | null>(null);
@@ -75,14 +75,14 @@ export default function TabHierarki({ scope }: { scope: Scope }) {
     const ubah = (p: Profile, patch: Partial<Edit>) => { setEdits((prev) => ({ ...prev, [p.salesCode]: { ...nilai(p), ...patch } })); setSukses(""); };
 
     let isi;
-    if (!load.data && load.status === "galat") isi = <ErrorState title="Hierarki sales belum berhasil dimuat" message={(load.error ?? "").replace("Hierarki sales belum berhasil dimuat.", "").trim() || undefined} onRetry={muatUlang} />;
-    else if (!load.data) isi = <Skeleton rows={6} label="Memuat hierarki sales" />;
-    else if (profiles.length === 0) isi = <EmptyState title="Belum ada profil sales" message="Profil sales dibuat saat akun salesman ditautkan; hierarki diatur setelahnya." />;
+    if (!load.data && load.status === "galat") isi = <ErrorState title="Struktur tim belum berhasil dimuat" message={(load.error ?? "").replace("Struktur tim belum berhasil dimuat.", "").trim() || undefined} onRetry={muatUlang} />;
+    else if (!load.data) isi = <Skeleton rows={6} label="Memuat struktur tim" />;
+    else if (profiles.length === 0) isi = <EmptyState title="Belum ada profil sales" message="Profil sales dibuat saat akun salesman dihubungkan. Sesudah itu SPV dan SM-nya bisa diatur di sini." />;
     else isi = (
         <div className={load.status === "memuat" ? "fi-busy grid gap-3" : "grid gap-3"} aria-busy={load.status === "memuat" || undefined}>
             {load.status === "galat" && (
                 <MessageStrip tone="neg" title="Gagal memuat ulang.">
-                    {(load.error ?? "").replace("Hierarki sales belum berhasil dimuat.", "").trim()} Yang tampil adalah hasil sebelumnya; simpan dikunci.{" "}
+                    {(load.error ?? "").replace("Struktur tim belum berhasil dimuat.", "").trim()} Yang tampil adalah hasil sebelumnya, jadi belum bisa disimpan.{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatUlang}>Coba lagi</button>
                 </MessageStrip>
             )}
@@ -163,13 +163,13 @@ export default function TabHierarki({ scope }: { scope: Scope }) {
     return (
         <>
             <div className="fi-page-bar">
-                <h2 className="fi-title-2">Hierarki Sales</h2>
+                <h2 className="fi-title-2">Struktur Tim</h2>
                 {nDraf > 0 && <span className="fi-draft"><Pencil className="fi-icon" aria-hidden />{nDraf} perubahan belum disimpan</span>}
                 <span className="fi-spacer" />
                 <Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} onClick={muatUlang}>Muat ulang</Button>
             </div>
             <p className="fi-small fi-muted">SPV dan SM menentukan siapa yang bisa melihat data tiap salesman. Akun SPV dan SM dibuat di User dan Izin.</p>
-            <details><summary>Arti tipe input order</summary><p className="fi-small">Salesman yang menginput order di sistem principal diminta nomor order principal saat kunjungan. Supervisor Review memantau order mereka yang belum jadi faktur Accurate.</p></details>
+            <details><summary>Arti tipe input order</summary><p className="fi-small">Salesman yang menginput order di sistem principal diminta mengisi nomor ordernya saat kunjungan. Ordernya yang belum jadi faktur Accurate tampil di Supervisor Review.</p></details>
             {kunci && <p className="fi-small fi-why">{kunci}</p>}
             {sukses && <MessageStrip tone="pos" title={sukses} onClose={() => setSukses("")} />}
             {isi}
@@ -178,24 +178,24 @@ export default function TabHierarki({ scope }: { scope: Scope }) {
                 open={resetWajah !== null}
                 onClose={() => setResetWajah(null)}
                 title={`Kosongkan wajah acuan ${namaSaja(resetWajah?.salesName ?? "")}?`}
-                description="Selfie check-in berwajah berikutnya dari salesman ini menjadi wajah acuan baru. Pastikan yang check-in berikutnya memang salesman ini."
+                description="Selfie check-in berikutnya dari salesman ini menjadi wajah acuan baru. Pastikan yang check-in berikutnya memang salesman ini."
                 facts={resetWajah ? [["Salesman", `${namaSaja(resetWajah.salesName)} · ${resetWajah.salesCode}`],
                     ["Acuan sekarang", resetWajah.wajahAcuan ? tanggalWita(resetWajah.wajahAcuan.dibuatPada) : KOSONG]] : []}
-                confirmLabel="Kosongkan acuan"
+                confirmLabel="Kosongkan"
                 confirmDisabled={izin}
                 onConfirm={async () => {
                     const p = resetWajah!;
                     await tulisFk("/api/form-kontrol/wajah-acuan", { body: { salesCode: p.salesCode }, gagal: "Wajah acuan belum dikosongkan." });
                     setResetWajah(null);
-                    setSukses(`Wajah acuan ${namaSaja(p.salesName)} dikosongkan; selfie check-in berikutnya menjadi acuan.`);
+                    setSukses(`Wajah acuan ${namaSaja(p.salesName)} dikosongkan. Selfie check-in berikutnya menjadi acuan.`);
                     muatUlang();
                 }}
             />
             <ConfirmDialog
                 open={simpan !== null}
                 onClose={() => setSimpan(null)}
-                title={`Ubah hierarki ${namaSaja(simpan?.salesName ?? "")}?`}
-                description="Akibatnya langsung: SPV dan SM baru melihat data salesman ini; yang lama tidak lagi."
+                title={`Ubah struktur tim ${namaSaja(simpan?.salesName ?? "")}?`}
+                description="Langsung berlaku: SPV dan SM baru bisa melihat data salesman ini, yang lama tidak lagi."
                 facts={simpan && target ? [
                     ["Salesman", `${namaSaja(simpan.salesName)} · ${simpan.salesCode}`],
                     ["SPV", `${simpan.spvName ?? KOSONG} → ${target.spvName.trim() || KOSONG}`],
@@ -203,12 +203,12 @@ export default function TabHierarki({ scope }: { scope: Scope }) {
                     ...(noHpBerubah(simpan, target) ? [["No HP", `${simpan.noHp ?? KOSONG} → ${target.noHp.trim() || KOSONG}`] as [string, string]] : []),
                     ...(sumberBerubah(simpan, target) ? [["Tipe input order", `${LABEL_SUMBER[simpan.sumberOrder ?? "accapi"]} → ${LABEL_SUMBER[target.sumberOrder]}`] as [string, string]] : []),
                 ] : []}
-                confirmLabel="Simpan hierarki"
+                confirmLabel="Simpan"
                 confirmDisabled={kunci}
                 onConfirm={async () => {
                     const p = simpan!;
                     const e = nilai(p);
-                    const gagal = "Hierarki belum tersimpan.";
+                    const gagal = "Struktur tim belum tersimpan.";
                     const hp = noHpBerubah(p, e);
                     const sumber = sumberBerubah(p, e);
                     try {
@@ -221,12 +221,12 @@ export default function TabHierarki({ scope }: { scope: Scope }) {
                         });
                     } catch (err) {
                         // 400 tanpa kalimat dari server (hanya kode NO_HP_TIDAK_SAH) tetap harus terbaca di dialog.
-                        if (hp && (err as { status?: number }).status === 400 && (err as Error).message === gagal) throw new Error(`${gagal} No HP tidak sah: tulis nomor seluler Indonesia berbentuk 08… (10–13 angka).`);
+                        if (hp && (err as { status?: number }).status === 400 && (err as Error).message === gagal) throw new Error(`${gagal} No HP salah: tulis nomor seluler Indonesia berbentuk 08… (10–13 angka).`);
                         throw err;
                     }
                     setSimpan(null);
                     // Isian tidak dibuang: sampai daftar termuat ulang baris tetap menampilkan nilai baru (lalu tidak lagi "Draf").
-                    setSukses(`Hierarki ${namaSaja(p.salesName)} tersimpan.`);
+                    setSukses(`Struktur tim ${namaSaja(p.salesName)} tersimpan.`);
                     muatUlang();
                 }}
             />

@@ -184,7 +184,7 @@ export default function SupervisorReview({ hariIni }: { hariIni: string }) {
                         </table>
                     </div>
                     {h.salesman.some((b) => b.salesCode !== "" && !b.waUrl) && (
-                        <p className="fi-small fi-why" style={{ padding: "8px 16px" }}>WhatsApp belum bisa dipakai untuk salesman yang No HP-nya belum diisi. Admin mengisinya di tab Hierarki Sales.</p>
+                        <p className="fi-small fi-why" style={{ padding: "8px 16px" }}>WhatsApp belum bisa dipakai untuk salesman yang No HP-nya belum diisi. Admin mengisinya di tab Struktur Tim.</p>
                     )}
                 </Section>
                 {/* Bertumpuk di bawah 1280 px: rincian 8 kolom dan peta masing-masing butuh lebar penuh. */}

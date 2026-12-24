@@ -90,15 +90,15 @@ export function BahanBriefing() {
     const d = load.data, tertinggal = (d?.baris ?? []).filter((b) => b.laju.value !== null && b.laju.value < 100).sort((a, z) => a.laju.value! - z.laju.value!).slice(0, 3);
     const jatuh = (d?.tugas ?? []).filter((t) => (t.status === "terbuka" && t.tenggat <= d!.hariIni) || (t.status === "dikerjakan" && t.tinjauMulai <= d!.hariIni));
     return (
-        <Section id="bahan-briefing" title="Bahan briefing hari ini" subtitle="Dari Kinerja Sales dan tugas tim. Tidak ikut tersimpan ke briefing.">
+        <Section id="bahan-briefing" title="Bahan briefing hari ini" subtitle="Dari Kinerja Sales dan tugas tim. Tidak ikut tersimpan di briefing.">
             <div className="fi-sect-in">
                 {!d ? (load.status === "galat" ? <ErrorState title="Bahan briefing gagal dimuat" message={load.error} onRetry={ulang} /> : <Skeleton rows={3} label="Memuat bahan briefing" />) : <>
                     <div><b>Sales yang paling tertinggal</b>
                         {tertinggal.length === 0 ? <p className="fi-small fi-muted" style={{ margin: 0 }}>Tidak ada Sales bertarget yang tertinggal bulan ini.</p>
-                            : <DaftarNilai label="Sales yang paling tertinggal" items={tertinggal.map((b) => ({ key: b.salesCode, nama: b.salesName, ket: b.principle, nilai: `Laju ${persen(b.laju.value!)}`, ketNilai: rupiah(b.nyata.value) }))} />}</div>
+                            : <DaftarNilai label="Sales yang paling tertinggal" items={tertinggal.map((b) => ({ key: b.salesCode, nama: b.salesName, ket: b.principle, nilai: `Pencapaian ${persen(b.laju.value!)}`, ketNilai: rupiah(b.nyata.value) }))} />}</div>
                     <div><b>Tugas dan pendampingan yang perlu dibahas</b>
                         {jatuh.length === 0 ? <p className="fi-small fi-muted" style={{ margin: 0 }}>Tidak ada yang jatuh tempo atau menunggu tinjauan.</p>
-                            : <DaftarNilai label="Tugas dan pendampingan yang perlu dibahas" items={jatuh.slice(0, 8).map((t) => ({ key: t.id, nama: t.salesName, ket: t.judul, ketNilai: t.status === "terbuka" ? `Tenggat ${tanggalPendek(t.tenggat)}` : "Menunggu tinjauan" }))} />}</div>
+                            : <DaftarNilai label="Tugas dan pendampingan yang perlu dibahas" items={jatuh.slice(0, 8).map((t) => ({ key: t.id, nama: t.salesName, ket: t.judul, ketNilai: t.status === "terbuka" ? `Batas waktu ${tanggalPendek(t.tenggat)}` : "Menunggu ditinjau" }))} />}</div>
                 </>}
             </div>
         </Section>

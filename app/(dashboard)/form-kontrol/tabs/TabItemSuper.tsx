@@ -49,8 +49,8 @@ export default function TabItemSuper() {
 
     async function hitung() {
         setMemulai(true); setGalat("");
-        try { await tulisFk("/api/form-kontrol/item-super", { body: {}, gagal: "Hitungan belum bisa dimulai." }); muatUlang(); }
-        catch (e) { setGalat(e instanceof Error ? e.message : "Hitungan belum bisa dimulai."); }
+        try { await tulisFk("/api/form-kontrol/item-super", { body: {}, gagal: "Belum bisa mulai menghitung." }); muatUlang(); }
+        catch (e) { setGalat(e instanceof Error ? e.message : "Belum bisa mulai menghitung."); }
         finally { setMemulai(false); }
     }
 
