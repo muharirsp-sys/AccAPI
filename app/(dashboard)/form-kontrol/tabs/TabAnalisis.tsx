@@ -59,7 +59,7 @@ function Ringkasan() {
                 {d && semua && <div className="fi-formgrid"><FormField label="Rinci per">{(a) => <select {...a} className="fi-input" value={per} onChange={(e) => setPer(e.target.value as typeof per)}><option value="spv">SPV</option><option value="principal">Principal</option></select>}</FormField></div>}
             </div>
             {d && <ResponsiveTable<KelompokTim> title={per === "spv" ? "SPV" : "Principal"} count={rows.length} rows={rows} rowKey={(k) => `${k.jenis}|${k.kunci}`} status={load.status} error={load.error} onRetry={ulang}
-                empty={{ title: "Belum ada data bulan ini", message: "Angka muncul sesudah faktur bulan ini selesai dihitung pada malam hari." }}
+                empty={{ title: "Belum ada data bulan ini", message: "Angka muncul beberapa menit sesudah faktur pertama bulan ini masuk." }}
                 columns={[
                     { key: "nama", header: per === "spv" ? "SPV" : "Principal", cell: (k) => <><b>{namaKelompok(k)}</b><span className="fi-codes">{k.sales} Sales</span></> },
                     { key: "value", header: "Penjualan", align: "end", cell: (k) => <div className="grid justify-items-end gap-1"><span className="fi-tnum">{rupiah(k.penjualan.value)}</span><Laju k={k} /></div> },

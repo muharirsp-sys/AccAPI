@@ -145,9 +145,9 @@ test("telusur: jumlahnya sama dengan rekonsiliasi di setiap tingkat sampai nomor
 test("pengesahan: tersimpan dengan salinan isinya, hanya bertambah, dan putusan terakhir yang berlaku", { skip: pgSkip }, async () => {
     const izin = new Set<string>([IZIN_KPI.finance]), status = async (kode: string) => (await k.bacaKamus()).find((d) => d.kode === kode)!;
     assert.deepEqual([(await status("value")).status, (await status("value")).putusan], ["menunggu", null]);
-    assert.deepEqual([galat(await k.sahkan({ kode: "ao", versi: 1, keputusan: "disahkan", catatan: "" }, izin, ORANG)), galat(await k.sahkan({ kode: "value", versi: 1, keputusan: "disahkan", catatan: "" }, izin, ORANG))], ["FORBIDDEN", "ok"]);
+    assert.deepEqual([galat(await k.sahkan({ kode: "ao", versi: 2, keputusan: "disahkan", catatan: "" }, izin, ORANG)), galat(await k.sahkan({ kode: "value", versi: 2, keputusan: "disahkan", catatan: "" }, izin, ORANG))], ["FORBIDDEN", "ok"]);
     assert.deepEqual([(await status("value")).status, (await status("value")).putusan?.nama, (await status("ao")).status], ["disahkan", "PENGESAH", "menunggu"]);
-    assert.equal(galat(await k.sahkan({ kode: "value", versi: 1, keputusan: "ditolak", catatan: "belum cocok dengan laporan" }, izin, ORANG)), "ok");
+    assert.equal(galat(await k.sahkan({ kode: "value", versi: 2, keputusan: "ditolak", catatan: "belum cocok dengan laporan" }, izin, ORANG)), "ok");
     assert.equal((await status("value")).status, "ditolak");
     for (const t of ["UPDATE kpi_pengesahan SET nama = 'x'", "DELETE FROM kpi_pengesahan", "TRUNCATE kpi_pengesahan", "INSERT INTO kpi_pengesahan (kode, versi, keputusan, isi, oleh, nama) VALUES ('value', 1, 'ditolak', '{}', 'u', 'n')"]) await assert.rejects(q(t), undefined, t);
 });
@@ -161,7 +161,7 @@ test("terbitan: angka dibekukan, dua penerbit bersamaan = satu terbitan, terbita
     await q(`INSERT INTO sales_return (id, number, trans_date, customer_no, total_amount) VALUES (4, 'RJN/12', '05/12/2026', 'C-T2-PB', 33)`);
     assert.deepEqual([galat(await k.terbitkan({ ...isi, ke: 2 }, ORANG, T)), galat(await k.terbitkan({ ...isi, ke: 3, catatan: "retur susulan masuk" }, ORANG, T)), galat(await k.terbitkan({ ...isi, ke: 2, catatan: "retur susulan masuk" }, ORANG, T))], ["CATATAN_KURANG", "SUDAH_TERBIT", "ok"]);
     const d = await k.daftarTerbitan("2026-12"), [baru, lama] = await Promise.all(d.map((x) => k.bacaTerbitan(x.id)));
-    assert.deepEqual([d.map((x) => [x.ke, x.sampai]), lama!.isi.total.retur, baru!.isi.total.retur, lama!.definisi.find((x) => x.kode === "value")], [[[2, "2026-12-05"], [1, "2026-12-05"]], 20, 53, { kode: "value", versi: 1, status: "ditolak" }]);
+    assert.deepEqual([d.map((x) => [x.ke, x.sampai]), lama!.isi.total.retur, baru!.isi.total.retur, lama!.definisi.find((x) => x.kode === "value")], [[[2, "2026-12-05"], [1, "2026-12-05"]], 20, 53, { kode: "value", versi: 2, status: "ditolak" }]);
     await assert.rejects(q("UPDATE kpi_terbitan SET isi = '{}'"));
     assert.equal(await k.bacaTerbitan(999999), null);
 });

@@ -90,6 +90,13 @@ test("KPI: AO toko berbeda, EC toko x tanggal, target kosong bukan nol, kunjunga
     assert.deepEqual((await kpi.kinerjaSales(["S-A"], T, true)).baris, [{ ...a, kunjungan: null, perubahan: null }]);
     assert.equal(kode(await kpi.tambahKalender({ tanggal: "2026-12-26", principle: "", kerja: false, keterangan: "cuti bersama", oleh: "x" })), "ok");
     assert.equal((await kpi.kinerjaSales(["S-A"], T)).hari.total, 25);
+    // Faktur hari ini langsung menambah Value, AO, dan EC; laju, hari kerja, dan banding bulan lalu tetap berhenti di hari yang sudah selesai.
+    const tuntas = (await kpi.kinerjaSales(["S-A"], T)).baris[0];
+    await pool.query(`INSERT INTO omzet_barang_hari (tanggal, cabang, salesman_id, customer_no, item_no, dpp, qty, faktur) VALUES ('${T}', 'CUSSONS', 101, 'C-A2-CS', 'X', 500, 1, 1)`); await pool.query(`INSERT INTO omzet_hari_status VALUES ('${T}', 1, 0, 'x', '${T}T06:10:00Z')`);
+    const kini = await kpi.kinerjaSales(["S-A"], T), kb = kini.baris[0];
+    assert.deepEqual([kini.sampai, kini.jam, kini.tuntas, kb.nyata, kb.nyataTuntas], [T, "14.10", "2026-12-21", { value: 800, ao: 2, ec: 4 }, { value: 300, ao: 1, ec: 3 }]);
+    assert.deepEqual([kb.laju, kb.status, kb.hari], [tuntas.laju, tuntas.status, tuntas.hari]);
+    await pool.query(`DELETE FROM omzet_barang_hari WHERE tanggal = '${T}'`); await pool.query(`DELETE FROM omzet_hari_status WHERE tanggal = '${T}'`);
     const r = await kpi.rincianSales(a, 900, T, 0);
     assert.deepEqual(r.temuan.map((t) => t.kode), ["repeat", "tim"]);
     assert.deepEqual(r.frekuensi.map((f) => [f.custCode, f.sekarang, f.usulan, f.putusan]), [["C-A1", 1, 4, null]]);

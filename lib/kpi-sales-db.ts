@@ -5,7 +5,7 @@
  * Dependensi: lib/db, ./kpi-sales, ./kpi/rencana-db, ./kalender-kerja, form-kontrol/{pola-beli,peluang-db}, ./retur-divisi.
  * Main Functions: bacaKalender, tambahKalender, kinerjaSales, rincianSales, polaToko, putuskanFrekuensi.
  * Side Effects: INSERT kalender_kerja / usulan_frekuensi. Selain itu hanya SELECT. Tidak memanggil Accurate.
- * ponytail: omzet dihitung jadwal malam, jadi angkanya sampai kemarin; nilai "sampai" selalu ikut dikirim.
+ * Omzet dihitung ulang tiap beberapa menit (lib/form-kontrol/omzet-segar), termasuk hari ini; umur angkanya (`sampai`, `jam`, `tuntas`) selalu ikut dikirim.
  */
 import { randomUUID } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
@@ -39,17 +39,21 @@ export async function tambahKalender(u: UbahanKalender & { oleh: string }): Prom
 }
 
 // ── KPI bulan berjalan ───────────────────────────────────────────────────────
-export type BarisKinerja = { salesCode: string; salesName: string; spvName: string | null; principle: string; nyata: Record<Kpi, number>; target: Record<Kpi, number | null>;
+export type BarisKinerja = { salesCode: string; salesName: string; spvName: string | null; principle: string; nyata: Record<Kpi, number>;
+    /** `nyata` tanpa hari ini: dasar laju dan perkiraan, karena hari ini belum selesai (owner 24 Des 2026: angkanya harus terkini). */
+    nyataTuntas: Record<Kpi, number>; target: Record<Kpi, number | null>;
     /** Target resmi bulan ini belum diunggah: Value memakai jumlah target toko di JKS aktif. JKS tidak punya target AO/EC. */
     targetJks: boolean;
     laju: Record<Kpi, number | null>; status: Record<Kpi, Status>; diagnosis: ReturnType<typeof diagnosis>; kunjungan: Kunjungan | null;
-    /** Hari kerja principalnya bulan ini sampai data faktur terakhir. */
+    /** Hari kerja principalnya bulan ini sampai `tuntas`. */
     hari: { lewat: number; total: number };
     /** Rute atau target JKS berubah di tengah bulan (mutasi, impor ulang); null = tetap atau belum tercatat. */
     perubahan: Perubahan | null };
 export type Kinerja = { baris: BarisKinerja[];
     /** Sales tanpa penjualan, target, dan kunjungan bulan ini (keluar atau belum mulai): tidak tampil per orang, tetapi wajib ikut hitungan tim supaya penjualannya bulan lalu tidak hilang. */
-    diam: BarisKinerja[]; sampai: string; hari: { lewat: number; total: number }; fakturTanpaRincian: number; ubahan: UbahanKalender[] };
+    diam: BarisKinerja[];
+    /** Tanggal faktur terakhir yang terhitung. `jam` = jam hitungan bila tanggal itu hari ini. `tuntas` = tanggal terakhir sebelum hari ini; laju, hari kerja, dan banding bulan lalu berhenti di situ. */
+    sampai: string; jam: string | null; tuntas: string | null; hari: { lewat: number; total: number }; fakturTanpaRincian: number; ubahan: UbahanKalender[] };
 
 /** Kode pelanggan lengkap dan kode tokonya tanpa akhiran divisi: JKS bisa menyimpan salah satunya. */
 const KODE_TOKO = (k: ReturnType<typeof sql>) => sql`(SELECT DISTINCT unnest(ARRAY[${k}, ${kodeDasar(k)}]) AS toko)`;
@@ -104,13 +108,14 @@ async function kunjunganBulan(kode: readonly string[], dari: string, hariIni: st
 export async function kinerjaSales(kode: string[] | null, hariIni: string, ringkas = false): Promise<Kinerja> {
     // `milik` menyaring di basis data: Beranda memanggil ini per Sales, dan tanpa saringan tiap panggilan menghitung omzet semua Sales sebulan (uji beban 24 Des 2026).
     const dari = awalBulan(hariIni), milik = (kolom: SQL) => kode === null ? sql`true` : sql`${kolom} = ANY(${daftar(kode)})`;
-    const [y, m] = hariIni.split("-").map(Number), akhir = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    const [y, m] = hariIni.split("-").map(Number), akhir = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10), lewat = sql`o.tanggal < ${hariIni}::date`;
     const [orang, nyata, target, status, ubahan] = await Promise.all([
         db.execute(sql`SELECT DISTINCT ON (sp.sales_code) sp.sales_code AS "salesCode", sp.sales_name AS "salesName", sp.spv_name AS "spvName", coalesce(b.name, sp.principle, '') AS principle
             FROM sales_profile sp LEFT JOIN accurate_employee e ON e.number = sp.sales_code LEFT JOIN branch b ON b.id = e.branch_id WHERE ${milik(sql`sp.sales_code`)} ORDER BY sp.sales_code`),
         // AO = toko berbeda, EC = toko × tanggal; keduanya hanya faktur bernilai (DEFINISI_KPI).
         db.execute(sql`SELECT e.number AS kode, sum(o.dpp)::float8 AS value, (count(DISTINCT o.customer_no) FILTER (WHERE o.dpp > 0))::int AS ao,
-                (count(DISTINCT (o.customer_no, o.tanggal)) FILTER (WHERE o.dpp > 0))::int AS ec
+                (count(DISTINCT (o.customer_no, o.tanggal)) FILTER (WHERE o.dpp > 0))::int AS ec, coalesce(sum(o.dpp) FILTER (WHERE ${lewat}), 0)::float8 AS value0,
+                (count(DISTINCT o.customer_no) FILTER (WHERE o.dpp > 0 AND ${lewat}))::int AS ao0, (count(DISTINCT (o.customer_no, o.tanggal)) FILTER (WHERE o.dpp > 0 AND ${lewat}))::int AS ec0
             FROM omzet_barang_hari o JOIN accurate_employee e ON e.id = o.salesman_id WHERE o.tanggal BETWEEN ${dari}::date AND ${hariIni}::date AND ${milik(sql`e.number`)} GROUP BY 1`),
         // Target per Sales. AO/EC hanya bila targetnya satu principal: menjumlahkan toko lintas principal menghitung toko yang sama berkali-kali.
         // Tanpa target resmi = target JKS (owner 22 Des 2026: "samakan dengan target dari jks saja dulu"). sales_targets tidak diisi: tabel itu dasar insentif.
@@ -118,25 +123,27 @@ export async function kinerjaSales(kode: string[] | null, hariIni: string, ringk
                 FROM sales_targets WHERE period_year = ${y} AND period_month = ${m} AND ${milik(sql`sales_code`)} GROUP BY 1)
             SELECT *, false AS jks FROM r UNION ALL SELECT j.sales_code, sum(j.target_toko)::float8, NULL, NULL, true FROM jks_master j
                 WHERE j.is_active AND j.target_toko > 0 AND ${milik(sql`j.sales_code`)} AND NOT EXISTS (SELECT 1 FROM r WHERE r.kode = j.sales_code) GROUP BY 1`),
-        db.execute(sql`SELECT coalesce(to_char(max(tanggal), 'YYYY-MM-DD'), '') AS sampai, coalesce(sum(tanpa_rincian), 0)::int AS tanpa FROM omzet_hari_status WHERE tanggal BETWEEN ${dari}::date AND ${hariIni}::date`),
+        db.execute(sql`SELECT coalesce(to_char(max(tanggal), 'YYYY-MM-DD'), '') AS sampai, to_char(max(tanggal) FILTER (WHERE tanggal < ${hariIni}::date), 'YYYY-MM-DD') AS tuntas,
+            to_char(max(dihitung_pada) FILTER (WHERE tanggal = ${hariIni}::date) AT TIME ZONE 'Asia/Makassar', 'HH24.MI') AS jam, coalesce(sum(tanpa_rincian), 0)::int AS tanpa FROM omzet_hari_status WHERE tanggal BETWEEN ${dari}::date AND ${hariIni}::date`),
         bacaKalender(dari, akhir),
     ]);
     type Angka = { kode: string } & Record<Kpi, number | null>;
-    const n = new Map((nyata.rows as Angka[]).map((r) => [r.kode, r])), t = new Map((target.rows as (Angka & { jks: boolean })[]).map((r) => [r.kode, r]));
-    const s = status.rows[0] as { sampai: string; tanpa: number }, sampai = s.sampai || dari;
+    const n = new Map((nyata.rows as (Angka & Record<`${Kpi}0`, number>)[]).map((r) => [r.kode, r])), t = new Map((target.rows as (Angka & { jks: boolean })[]).map((r) => [r.kode, r]));
+    const s = status.rows[0] as { sampai: string; tuntas: string | null; jam: string | null; tanpa: number }, sampai = s.sampai || dari;
+    const berjalan = (p?: string) => (s.tuntas ? progresBulan(s.tuntas, ubahan, p) : { lewat: 0, total: progresBulan(hariIni, ubahan, p).total });
     const rows = orang.rows as { salesCode: string; salesName: string; spvName: string | null; principle: string }[];
     const prin = new Map(rows.map((r) => [r.salesCode, r.principle]));
     const semua = rows.map((r) => r.salesCode), rencana = ringkas ? null : await bacaRencana(semua, dari, hariIni);
     const kunjungan = rencana ? await kunjunganBulan(semua, dari, hariIni, ubahan, (k) => prin.get(k) ?? "", rencana) : new Map<string, Kunjungan>();
     const orangnya = rows.map((r): BarisKinerja => {
-        const hari = s.sampai ? progresBulan(sampai, ubahan, r.principle) : { lewat: 0, total: 0 };
+        const hari = berjalan(r.principle);
         const a = n.get(r.salesCode), b = t.get(r.salesCode);
         const isi = <T,>(f: (k: Kpi) => T) => ({ value: f("value"), ao: f("ao"), ec: f("ec") });
-        const nilai = isi((k) => a?.[k] ?? 0), tg = isi((k) => (b?.[k] ? b[k] : null)), l = isi((k) => laju(nilai[k], tg[k], hari.lewat, hari.total));
-        return { ...r, nyata: nilai, target: tg, targetJks: b?.jks === true, laju: l, status: isi((k) => statusLaju(l[k])), diagnosis: diagnosis(l), kunjungan: kunjungan.get(r.salesCode) ?? null, hari,
+        const nilai = isi((k) => a?.[k] ?? 0), tuntas = isi((k) => a?.[`${k}0`] ?? 0), tg = isi((k) => (b?.[k] ? b[k] : null)), l = isi((k) => laju(tuntas[k], tg[k], hari.lewat, hari.total));
+        return { ...r, nyata: nilai, nyataTuntas: tuntas, target: tg, targetJks: b?.jks === true, laju: l, status: isi((k) => statusLaju(l[k])), diagnosis: diagnosis(l), kunjungan: kunjungan.get(r.salesCode) ?? null, hari,
             perubahan: rencana && perubahanPenugasan([...rencana.tercatat(r.salesCode), rencana.untuk(r.salesCode, hariIni)]) };
     }), tampil = (r: BarisKinerja) => r.nyata.value !== 0 || r.target.value !== null || r.kunjungan !== null || kode?.length === 1;
-    return { baris: orangnya.filter(tampil), diam: orangnya.filter((r) => !tampil(r)), sampai, hari: s.sampai ? progresBulan(sampai, ubahan) : { lewat: 0, total: progresBulan(hariIni, ubahan).total }, fakturTanpaRincian: s.tanpa, ubahan };
+    return { baris: orangnya.filter(tampil), diam: orangnya.filter((r) => !tampil(r)), sampai, jam: s.jam, tuntas: s.tuntas, hari: berjalan(), fakturTanpaRincian: s.tanpa, ubahan };
 }
 
 // ── Pola beli toko ───────────────────────────────────────────────────────────

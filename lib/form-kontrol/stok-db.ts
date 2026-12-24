@@ -53,7 +53,7 @@ export async function bacaBarangStok(k: { salesCode: string; custCode: string; p
     const awal = tambahHari(k.date, -HARI_RIWAYAT);
     const [beli, status, tersimpan] = await Promise.all([
         db.execute(sql`SELECT item_no AS kode, to_char(tanggal, 'YYYY-MM-DD') AS tanggal, sum(qty)::float8 AS qty, sum(dpp)::float8 AS dpp
-            FROM omzet_barang_hari WHERE customer_no = ${pel.customerNo} AND tanggal BETWEEN ${awal}::date AND ${k.date}::date AND qty > 0 GROUP BY 1, 2 ORDER BY 2`),
+            FROM omzet_barang_hari WHERE customer_no = ${pel.customerNo} AND tanggal >= ${awal}::date AND tanggal < ${k.date}::date AND qty > 0 GROUP BY 1, 2 ORDER BY 2`), // hari kunjungan tidak ikut: saran yang tampil = yang disimpan
         db.execute(sql`SELECT EXISTS (SELECT 1 FROM omzet_hari_status WHERE tanggal BETWEEN ${tambahHari(k.date, -HARI_JENDELA)}::date AND ${k.date}::date) AS ada`),
         // Baris lama yang tidak ikut simpanan terakhir (stok dikosongkan lagi, atau satuan cara lama) tidak dibaca: hak DELETE tabel ini dicabut.
         ao?.pada ? db.select({ kode: stokTokoKunjungan.kodeBarang, stok: stokTokoKunjungan.stok }).from(stokTokoKunjungan).where(and(eq(stokTokoKunjungan.salesCode, k.salesCode),

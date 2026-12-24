@@ -14,7 +14,7 @@ const skema = `uji_isacc_${randomUUID().slice(0, 8)}`;
 let admin: Pool, pool: Pool;
 const urlSkema = () => { const u = new URL(PG_URL); u.searchParams.set("options", `-c search_path=${skema}`); return u.toString(); };
 const berkas = (p: string) => readFile(new URL(p, import.meta.url), "utf8");
-let m: typeof import("./item-super-db.ts"), o: typeof import("./omzet-barang.ts");
+let m: typeof import("./item-super-db.ts"), o: typeof import("./omzet-barang.ts"), sg: typeof import("./omzet-segar.ts");
 
 type Baris = { no: string; dpp: number; qty?: number; harga?: number };
 let id = 0;
@@ -48,7 +48,7 @@ before(async () => {
     await pool.query(`INSERT INTO item (id, no, name, suspended) VALUES (1, 'A', 'BARANG A', false), (2, 'B', 'BARANG B', false), (3, 'ABCDEFGHIJKLM1', 'VARIAN 1', true),
         (4, 'ABCDEFGHIJKLM2', 'VARIAN 2', false)`);
     process.env.DATABASE_URL = urlSkema();
-    [m, o] = [await import("./item-super-db.ts"), await import("./omzet-barang.ts")];
+    [m, o, sg] = [await import("./item-super-db.ts"), await import("./omzet-barang.ts"), await import("./omzet-segar.ts")];
 });
 
 after(async () => {
@@ -109,4 +109,26 @@ test("PG basi: sync tanpa perubahan tidak memicu hitung ulang; isi berubah, fakt
     for (const t of await basi()) await o.hitungHari(t);
     assert.deepEqual(await basi(), []);
     assert.equal((await pool.query(`SELECT count(*)::int n FROM omzet_barang_hari WHERE tanggal = '2026-07-16'`)).rows[0].n, 0);
+});
+
+test("PG sepanjang hari: faktur tanpa rincian diisi sendiri lalu hari ini ikut terhitung; yang gagal dijeda makin lama, bukan diulang tiap putaran", { skip: pgSkip }, async () => {
+    const HARI = "2026-12-24", KINI = Date.parse("2026-12-24T02:00:00Z"), menit = (n: number) => KINI + n * 60_000, diambil: number[] = [];
+    const kosong = async (tgl: string) => { const n = await faktur(tgl, "T1", 1, null); await pool.query(`UPDATE sales_invoice SET raw_data = to_jsonb('{}'::text), jumlah_item = NULL WHERE id = $1`, [n]); return n; };
+    const [lama, novem, rusak, baru] = [await kosong("31/10/2026"), await kosong("30/11/2026"), await kosong("23/12/2026"), await kosong("24/12/2026")];
+    const ambil = async (id: number) => {
+        diambil.push(id); if (id === rusak) throw new Error("detail.do HTTP 500");
+        await pool.query(`UPDATE sales_invoice SET jumlah_item = 1, cabang_faktur = 'PRINCIPLE A', dpp = 70, raw_data = to_jsonb($2::text) WHERE id = $1`, [id, JSON.stringify({ masterSalesmanId: 1, detailItem: [{ item: { no: "A" }, dppAmount: 70, quantity: 1, unitRatio: 12, unitPrice: 1000 }] })]);
+    };
+    assert.deepEqual(await sg.isiRincianKosong(HARI, ambil, KINI, 0), { kosong: 3, terisi: 2, dihapus: 0, gagal: 1 }); assert.deepEqual(diambil, [baru, rusak, novem], "terbaru dulu; lebih tua dari bulan lalu tidak disentuh"); assert.ok(!diambil.includes(lama));
+    const lagi = async (n: number) => { diambil.length = 0; await sg.isiRincianKosong(HARI, ambil, menit(n), 0); return diambil.length; };
+    assert.deepEqual([await lagi(5), await lagi(10), await lagi(25), await lagi(30)], [0, 1, 0, 1], "jeda 10 menit, lalu 20 menit");
+    assert.ok(await sg.segarkanOmzet(HARI) >= 3); assert.equal(await sg.segarkanOmzet(HARI), 0, "tanpa perubahan tidak menghitung ulang");
+    assert.deepEqual((await pool.query(`SELECT to_char(tanggal, 'YYYY-MM-DD') AS t, dpp::int FROM omzet_barang_hari WHERE tanggal >= '2026-12-20' ORDER BY 1`)).rows, [{ t: HARI, dpp: 70 }]);
+    assert.deepEqual((await pool.query(`SELECT tanpa_rincian FROM omzet_hari_status WHERE tanggal = '2026-12-23'`)).rows, [{ tanpa_rincian: 1 }], "yang belum terbaca tetap disebut di layar");
+    // Accurate mati: berhenti sesudah tiga kegagalan, bukan mencoba semuanya.
+    for (let i = 0; i < 5; i++) await kosong("24/12/2026"); diambil.length = 0;
+    await sg.isiRincianKosong(HARI, async (id) => { diambil.push(id); throw new Error("fetch failed"); }, menit(31), 0); assert.equal(diambil.length, 3);
+    // Yang sudah dihapus di Accurate bukan tanda Accurate mati: faktur di belakangnya tetap diperiksa.
+    const { AccurateInvoiceGoneError } = await import("../sync.ts"); diambil.length = 0;
+    assert.equal((await sg.isiRincianKosong(HARI, async (id) => { diambil.push(id); await pool.query(`DELETE FROM sales_invoice WHERE id = $1`, [id]); throw new AccurateInvoiceGoneError(id); }, menit(200), 0)).dihapus, 6); assert.equal(diambil.length, 6);
 });

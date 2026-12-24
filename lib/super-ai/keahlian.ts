@@ -155,7 +155,7 @@ async function kerjaKinerja(k: Konteks): Promise<Hasil> {
     if (disebut.length >= 1) {
         // Temuan dan sebabnya hanya untuk yang boleh membuka Kinerja Sales (SPV ke atas); Sales mendapat angka yang sama dengan berandanya.
         const b = disebut[0], temuan = tim ? (await rincianSales(b, null, hariIni, d.fakturTanpaRincian)).temuan : null, status = LABEL_STATUS[b.status.value];
-        return h([b.target.value === null ? `${b.salesName} belum punya target Value bulan ini.` : `Value ${b.salesName} sampai ${tanggal(d.sampai)}: ${rupiah(b.nyata.value)} dari target ${rupiah(b.target.value)}${status ? `, ${status}` : ""}.`,
+        return h([b.target.value === null ? `${b.salesName} belum punya target Value bulan ini.` : `Value ${b.salesName} sampai ${tanggal(d.sampai)}${d.jam ? ` pukul ${d.jam}` : ""}: ${rupiah(b.nyata.value)} dari target ${rupiah(b.target.value)}${status ? `, ${status}` : ""}.`,
             ...(temuan ? [temuan.length ? `Yang perlu diperiksa dulu: ${temuan[0].judul.toLowerCase()}. ${temuan[0].isi}` : "Tidak ada tanda yang perlu diperiksa dari data bulan ini."] : [])], { izin, cakupan: [b.salesCode], sumber: salin.sumber, peringatan, tautan,
             tabel: { kolom: ["Ukuran", "Tercapai", "Target", "Laju"], baris: barisKpi(b) }, fakta: temuan ? faktaDiagnosis(b, temuan) : undefined });
     }

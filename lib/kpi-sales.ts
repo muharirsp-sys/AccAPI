@@ -1,7 +1,7 @@
 /*
  * Tujuan: Hitungan KPI Sales dan diagnosis pencapaian (owner 22 Des 2026; Q1163–Q1168): laju, status warna, corong kunjungan, perubahan penugasan, dan delapan
  *   kombinasi matriks. Arti Value, AO, dan EC diambil dari kamus resmi (lib/kpi/kamus). Hasilnya hipotesis yang diperiksa SPV, bukan penilaian, dan tidak dipakai hitungan insentif.
- * Caller: lib/kpi-sales-db.ts, app/(dashboard)/form-kontrol/tabs/TabKinerja.tsx. Dependensi: lib/kpi/kamus. Main Functions: laju, statusLaju, diagnosis, periksaBukti,
+ * Caller: lib/kpi-sales-db.ts, app/(dashboard)/form-kontrol/tabs/TabKinerja.tsx. Dependensi: lib/kpi/kamus. Main Functions: laju, statusLaju, teksSampai, diagnosis, periksaBukti,
  *   jumlahKunjungan, rasioKunjungan, perubahanPenugasan.
  * Side Effects: tidak ada (murni).
  */
@@ -9,6 +9,12 @@ import { cariDefinisi } from "./kpi/kamus";
 
 export type Kpi = "value" | "ao" | "ec";
 export const DEFINISI_KPI: Record<Kpi, string> = { value: cariDefinisi("value")!.arti, ao: cariDefinisi("ao_sales")!.arti, ec: cariDefinisi("ec")!.arti };
+/** Umur angka Kinerja Sales. Penjualan termasuk hari ini; laju tidak, karena hari ini belum selesai. */
+export const teksSampai = (k: { sampai: string; jam: string | null; tuntas: string | null; hari: { lewat: number; total: number } }, tgl: (t: string) => string) => {
+    const kerja = `hari kerja ${k.hari.lewat} dari ${k.hari.total}`;
+    if (!k.jam) return `Faktur sampai ${tgl(k.sampai)}, ${kerja}`;
+    return `Faktur sampai ${tgl(k.sampai)} pukul ${k.jam}. ${k.tuntas ? `Laju dihitung sampai ${tgl(k.tuntas)}, ${kerja}` : "Laju mulai dihitung besok"}`;
+};
 export type Status = "sesuai" | "perhatian" | "tertinggal" | "belum";
 export const LABEL_STATUS: Record<Status, string> = { sesuai: "Sesuai laju", perhatian: "Perlu perhatian", tertinggal: "Tertinggal", belum: "Belum dapat dinilai" };
 
