@@ -104,7 +104,7 @@ function Sementara({ izin, berubah }: Pick<Bersama, "izin" | "berubah">) {
 }
 
 function DialogFinal({ s, onTutup, onSelesai }: { s: BarisSementara; onTutup: () => void; onSelesai: (b: Berkas[], no: string) => void }) {
-    const [barang, setBarang] = useState<PilihanBarang | null>(null), [satuan, setSatuan] = useState(s.satuan), [isi, setIsi] = useState(s.isiKarton ? String(s.isiKarton) : "");
+    const [barang, setBarang] = useState<PilihanBarang | null>(null), [satuan, setSatuan] = useState(s.satuan), [isi, setIsi] = useState(s.isiKarton ? String(s.isiKarton).replace(".", ",") : "");
     const kurang = !barang ? "Pilih barangnya dulu" : !satuan.trim() ? "Isi satuannya" : !(angkaIsian(isi) ?? 0) ? "Isi jumlah per karton" : undefined;
     return (
         <ConfirmDialog open onClose={onTutup} title={`Hubungkan ${s.kode} ke barang resmi`} confirmLabel="Hubungkan" confirmDisabled={kurang} factsAlign="start"
