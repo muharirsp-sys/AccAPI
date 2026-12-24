@@ -383,7 +383,8 @@ def apply_generic_matching(rows, master, dropped=None):
 
         # Baris identik setelah normalisasi satuan = program yang sama ditulis dua
         # kali (mis. surat approval memuat draft+final: "5 dus" & "5 CS" -> "5 KRT").
-        sig = (str(meta["surat_program"]), prod.upper(), ket.upper(),
+        # Nomor baris itu sendiri ikut: surat bernomor tanpa "/" ("F149SP", "F150SP") tidak dipisah oleh awal_surat.
+        sig = (str(meta["surat_program"]), str(r.get("surat_program", "")), prod.upper(), ket.upper(),
                " ".join(ben.upper().split()))
         if sig in seen:
             if dropped is not None:

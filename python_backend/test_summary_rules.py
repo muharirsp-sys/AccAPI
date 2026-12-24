@@ -460,6 +460,18 @@ def check_compiler():
     for teks in ("Kelipatan 5 KRT, minimal pembelian 40 KRT", "Berlaku kelipatan 5 KARTON (min. 40 karton)", "Beli 40 KRT, kelipatan 5 KRT"):
         programs, issues = compiled([row(ketentuan=teks, benefit_type="BONUS_QTY", benefit="1 KRT")])
         assert issues == [] and (programs[0].unit, programs[0].tiers[0].minimum, programs[0].tiers[0].kelipatan) == ("KRT", "40", "5"), (teks, programs, issues)
+    # Angka yang bukan ambang beli tidak menggantikan langkahnya: jumlah varian, jumlah kali, batas atas, tanggal.
+    for teks, ambang in (("Berlaku kelipatan 6 PCS, minimal order 2 jenis varian", ("6", "PCS")), ("berlaku kelipatan 6 pcs, pembelian 1 kali per toko", ("6", "PCS")),
+                         ("kelipatan 6 pcs, minimal pembelian 3 SKU", ("6", "PCS")), ("kelipatan 6 pcs (min. 2 varian)", ("6", "PCS")), ("kelipatan 6 pcs, min 3 faktur", ("6", "PCS")),
+                         ("kelipatan 5 KRT, maksimal pembelian 100 KRT", ("5", "KRT")), ("kelipatan 5 KRT, maks. 100 KRT per toko", ("5", "KRT")), ("kelipatan 5 KRT s/d 100 KRT", ("5", "KRT")),
+                         ("kelipatan 6 pcs, maksimal Rp 100.000", ("6", "PCS")), ("kelipatan 5 KRT, tidak berlaku untuk pembelian di atas 100 KRT", ("5", "KRT")),
+                         ("kelipatan 6 pcs mulai 1 Desember 2026", ("6", "PCS")), ("kelipatan 5 KRT, minimal 40", ("40", "KRT")), ("kelipatan 5 KRT, minimal 40, maksimal 100 KRT", ("40", "KRT")),
+                         ("kelipatan 5 KRT, minimal 2 varian dan minimal pembelian 40 KRT", ("40", "KRT")), ("kelipatan 5 KRT, tidak berlaku untuk toko grosir minimal pembelian 40 KRT", ("40", "KRT"))):
+        assert threshold_of(teks) == ("quantity", *ambang), (teks, threshold_of(teks))
+    # Dua ambang berbeda, atau kata yang bukan satuan: ditahan, bukan ditebak.
+    for teks in ("kelipatan 5 KRT, minimal 40 KRT atau pembelian 10 PCS", "kelipatan 5 KRT, minimal pembelian 40 OVALE", "kelipatan 5 KRT mulai 40 KRT",
+                 "kelipatan 6 PCS, minimal pembelian 40 produk", "kelipatan 6 PCS, minimal 12 item"):
+        assert threshold_of(teks)[1] == "", (teks, threshold_of(teks))
     programs, issues = compiled([row(ketentuan="Berlaku kelipatan 12 PCS", benefit_type="BONUS_QTY", benefit="1 PCS")])
     assert issues == [] and programs[0].tiers[0].minimum == "12", (programs, issues)
     programs, issues = compile_programs([row(ketentuan="Kelipatan 5 KRT, minimal sesuai lampiran")])
@@ -471,6 +483,10 @@ def check_compiler():
                  dict(ketentuan="Beli 12 PCS, potongan per karton")):
         programs, issues = compile_programs([row(benefit_type="DISC_RP", benefit="1000", **ubah)])
         assert programs == [] and len(issues) == 1 and "potongan" in issues[0].lower(), (ubah, programs, issues)
+    # Isi kemasan bukan satuan potongan: tetap potongan sekali.
+    for catatan in ("isi 24 pcs per karton", "isi 24 pcs/karton", "1 KRT = 24 PCS / KRT"):
+        programs, issues = compiled([row(ketentuan="Beli 6 PCS", benefit_type="DISC_RP", benefit="1000", keterangan=catatan)])
+        assert issues == [] and programs[0].tiers[0].rupiah_mode == "once", (catatan, programs, issues)
     for ubah in (dict(ketentuan="Beli 1 KRT, potongan per karton"), dict(ketentuan="Beli 1 KRT, potongan per KRT", keterangan="asal Rp 1.000/pcs"),
                  dict(ketentuan="Beli 1 PCS, potongan per PCS"), dict(ketentuan="Beli 3 CTN", keterangan="masing-masing SKU")):
         programs, issues = compiled([row(benefit_type="DISC_RP", benefit="1000", **ubah)])

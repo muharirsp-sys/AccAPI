@@ -17,6 +17,7 @@ sekali, bukan satu per surat.
 Dibuat Juli 2026 di `feat/urc-deterministic-matcher`, terbukti benar pada Priskila (golden 118
 baris), lalu tidak pernah sampai ke jalur produksi. Disalin ke sini apa adanya.
 """
+import re
 
 
 def jalur(principle_name):
@@ -226,7 +227,7 @@ def awal_surat(rows):
     pertama, kini, hasil = {}, rows[0] if rows else {}, []
     for urut, row in enumerate(rows):
         nomor = str(row.get("surat_program") or "")
-        if nomor_nyata(nomor):
+        if nomor_nyata(nomor) or re.fullmatch(r"[A-Z]{1,2}\d{3}[A-Z]{2}", nomor.strip().upper()):  # "F149SP" (Fonterra)
             kini = pertama.setdefault("".join(c for c in nomor.upper() if c.isalnum()), row if urut else kini)
         hasil.append(kini)
     return hasil

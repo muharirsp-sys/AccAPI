@@ -525,9 +525,19 @@ ADA_AMBANG = re.compile(r"\bmin(?:imal|imum)?\b|lebih\s+dari|paling\s+sedikit|se
 VALUE_TRIGGER = re.compile(r"(?:pembelian|belanja|minimal|minimum|min\.?|nilai|senilai|omz?et)\s*(?:sebesar\s*)?rp\.?\s*([\d.,]+)", re.I)
 # Ambang di samping "kelipatan 5 KRT": "minimal pembelian 40 KRT", "min. 40 karton", "beli 40 KRT".
 MINIMUM_KELIPATAN = re.compile(r"(?:\bmin(?:imal|imum)?\b\.?|\bbeli\b|\bpembelian\b|\bpengambilan\b)\s*(?:pembelian|pengambilan|order|beli)?"
-                               r"\s*(\d[\d.,]*)\s*([A-Za-z]*)", re.I)
+                               r"\s*(\d+(?:[.,]\d+)*)\s*([A-Za-z]*)", re.I)
+# Angka di kalimat kelipatan yang BUKAN ambang beli: batas atas ("maksimal pembelian 100 KRT", "s/d 100 KRT", "tidak berlaku di atas
+# 100 KRT"), hitungan selain barang ("minimal order 2 jenis varian", "pembelian 1 kali per toko"), dan tanggal mulai.
+_ANGKA_KATA = r"(?:rp\b\.?\s*)?\d[\d.,]*\s*[a-z]*"
+BUKAN_AMBANG = re.compile(
+    rf"(?:\bmaks(?:imal|imum)?\b\.?|\bmax(?:imal|imum)?\b\.?|\bpaling\s+banyak\b|\bsampai(?:\s+dengan)?\b|\bhingga\b|\bs/d\b)(?:\s+[a-z]+){{0,4}}?\s*{_ANGKA_KATA}"
+    rf"|\btidak\s+berlaku\b(?:\s+[a-z]+){{0,4}}?\s+(?:di\s*atas|lebih\s+dari)\s*{_ANGKA_KATA}"
+    r"|\b(?:min(?:imal|imum)?\b\.?|beli\b|pembelian\b|pengambilan\b)(?:\s+[a-z]+){0,3}?\s*\d+\s*"
+    r"(?:jenis|macam|varian|variant|rasa|aroma|sku|kali|faktur|nota|invoice|po|order|toko|outlet|hari|minggu|bulan)\b"
+    r"|\bmulai\s+(?:(?:tanggal|tgl)\b\.?\s*\d[\d/.-]*|\d{1,2}\s*(?:jan|feb|mar|apr|mei|jun|jul|agu|ags|agt|sep|okt|nov|des)[a-z]*)", re.I)
 PER_UNIT_MARKS = ("per satuan", "per unit", "masing-masing")
 PER_SATUAN = re.compile(r"(?:\bper\s+|/\s?)([a-z]+)", re.I)
+ISI_KEMASAN = re.compile(rf"\d[\d.,]*\s*(?:{'|'.join(sorted({*UNITS, *SATUAN_SURAT, *SATUAN_ASING}, key=len, reverse=True))})\s*(?:\bper\s+|/\s?)[A-Z]+", re.I)
 NO_MINIMUM_MARKS = ("tidak ada minimum", "tanpa minimum", "tidak ada pembatasan", "tanpa pembatasan",
                     "tidak ada minimal", "tanpa minimal", "setiap pembelian", "tiap pembelian", "semua pembelian",
                     "setiap pengambilan", "tiap pengambilan", "semua pengambilan")
@@ -560,13 +570,17 @@ def threshold_of(ketentuan):
         if quantity.group(0).lower().startswith("kelipatan"):
             # Yang ketemu baru langkahnya. Minimum yang tertulis di kalimat yang sama menang; yang
             # disebut tetapi tidak terbaca membuat barisnya ditahan, bukan berlaku mulai langkahnya.
-            sisa = (ketentuan[:quantity.start()] + " " + ketentuan[quantity.end():]).lower()
-            minimum = MINIMUM_KELIPATAN.search(sisa)
+            langkah = clean_number(quantity.group(1)), satuan_surat(quantity.group(2))
+            sisa = BUKAN_AMBANG.sub(" ", (ketentuan[:quantity.start()] + " , " + ketentuan[quantity.end():]).lower())
+            minimum = {(clean_number(m.group(1)), m.group(2).upper()) for m in MINIMUM_KELIPATAN.finditer(sisa)}
             for mark in NO_MINIMUM_MARKS:
                 sisa = sisa.replace(mark, " ")
-            if not minimum and ADA_AMBANG.search(sisa):
-                return "", "", ""
-            quantity = minimum or quantity
+            if not minimum:
+                return ("", "", "") if ADA_AMBANG.search(sisa) else ("quantity", *langkah)
+            # Tanpa satuan = satuan langkahnya. Kata yang bukan satuan, atau dua ambang berbeda = ditahan.
+            terbaca = {(n, satuan_surat(kata) if kata else langkah[1]) for n, kata in minimum
+                       if n and (not kata or kata in UNITS or kata in SATUAN_SURAT or kata in SATUAN_ASING)}
+            return ("quantity", *terbaca.pop()) if len(terbaca) == 1 and len(minimum) == 1 else ("", "", "")
         return "quantity", clean_number(quantity.group(1)), satuan_surat(quantity.group(2))
     money = VALUE_TRIGGER.search(ketentuan)
     if money:
@@ -587,7 +601,8 @@ def satuan_potongan(row, unit):
     bisa dibetulkan peninjau di layar.
     """
     for kolom in (("ketentuan", "benefit"), ("keterangan",)):
-        blob = " ".join(str(row.get(field, "")) for field in kolom).upper()
+        # "isi 24 pcs per karton" = isi kemasan, bukan satuan potongannya.
+        blob = ISI_KEMASAN.sub(" ", " ".join(str(row.get(field, "")) for field in kolom).upper())
         disebut = [satuan_surat(kata) for kata in PER_SATUAN.findall(blob)
                    if kata in UNITS or kata in SATUAN_SURAT or kata in SATUAN_ASING]
         disebut = ["PCS" if kata == "PC" else kata for kata in disebut]

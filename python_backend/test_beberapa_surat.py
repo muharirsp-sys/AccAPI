@@ -49,6 +49,13 @@ def test_generik_nomor_dan_syarat_per_surat():
     assert hasil[0]["keterangan"] == "" and "SYARAT KLAIM" in hasil[1]["keterangan"]
 
 
+def test_dua_surat_bernomor_tanpa_garis_miring():
+    dasar = {"_gen_key": "FONTERRA", "syarat_claim": "x", "product_line_text": "Anlene 250gr Beli 6 renceng diskon Rp 3.000 DISC"}
+    dibuang = []
+    hasil = _apply_native_kelompok([{**dasar, "surat_program": "F149SP", "periode": "Oktober 2026"}, {**dasar, "surat_program": "F150SP", "periode": "November 2026"}], [], dibuang)
+    assert [(r["surat_program"], r["periode"]) for r in hasil] == [("F149SP", "Oktober 2026"), ("F150SP", "November 2026")] and not dibuang, (hasil, dibuang)
+
+
 def test_baris_yang_tidak_dimasukkan_dilaporkan():
     dasar = {"_gen_key": "ADNA", "surat_program": S1, "syarat_claim": "x", "minimal_order": "2 ctn"}
     dibuang = []
