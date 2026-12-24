@@ -50,7 +50,7 @@ export default function KirimPrincipal({ kode, judul, subjudul, keterangan, tomb
         // Kerjanya bermenit-menit: jawaban yang putus belum tentu gagal, laporannya mungkin tetap terkirim.
         if (status === 0 || !data) { muat(); throw new Error("Koneksi terputus sebelum selesai, jadi hasilnya belum pasti. Tutup dialog ini dan cek riwayat beberapa menit lagi sebelum mengirim ulang."); }
         if (typeof data.status !== "string") throw new Error(typeof data.error === "string" ? data.error : sebabHttp(status));
-        setHasil({ tanggal, sumber: "manual", galat: [], peringatan: [], ...data } as Hasil); // penolakan dari server tidak membawa tanggal dan peringatan
+        setHasil({ tanggal, sumber: "manual", galat: [], peringatan: [], ...(data as Pick<Hasil, "status"> & Partial<Hasil>) }); // penolakan dari server tidak membawa tanggal dan peringatan
         setDialog(false);
         muat();
     }
