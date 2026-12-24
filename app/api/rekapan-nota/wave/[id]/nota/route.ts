@@ -47,7 +47,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const wave = await ambilWave(id);
     if (!wave) return NextResponse.json({ error: "Wave tidak ditemukan" }, { status: 404 });
     if (wave.status !== "draft")
-        return NextResponse.json({ error: tolakUbahIsi(wave.status, "tambah") }, { status: 409 });
+        return NextResponse.json({ error: tolakUbahIsi(wave.status as WaveStatus, "tambah") }, { status: 409 });
 
     const prioritas = body.prioritas === "urgent" ? "urgent" : "normal";
     const kanvas = wave.tipe === "kanvas";
