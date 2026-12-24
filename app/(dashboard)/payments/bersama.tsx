@@ -62,7 +62,7 @@ async function csrf(segar = false): Promise<string> {
 export function sebab(j: Jawab, umum: string): string {
     if (j.status === 0) return `${PESAN_PUTUS} Coba lagi.`;
     if (j.status === 401) return "Sesi login berakhir; masuk ulang lalu coba lagi.";
-    if (j.status === 403) return "Server menolak: akun Anda tidak berhak atas aksi ini, atau sesi keamanan halaman kedaluwarsa. Muat ulang halaman lalu coba lagi.";
+    if (j.status === 403) return "Ditolak: akun Anda belum punya izin untuk ini, atau halaman sudah terlalu lama terbuka. Muat ulang halaman lalu coba lagi.";
     const err = typeof j.data?.error === "string" ? j.data.error.trim() : "";
     return err || umum;
 }
@@ -126,7 +126,7 @@ export function RangkaPembayaran({ halaman, judul, deskripsi, aksi, permKeys, ch
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">{ini.label}</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">{ini.label}</span></li></ol></nav>
                 <div className="fi-page-bar"><h1>{judul}</h1><span className="fi-spacer" />{aksi}</div>
                 {deskripsi && <p>{deskripsi}</p>}
             </header>
@@ -160,7 +160,7 @@ export function PeringatanTanggalLampau({ tanggal }: { tanggal: string }) {
  * Aksi tautan = Link; aksi lain diteruskan ke `onAksi` milik layar. Maks 3 terlihat, sisanya di balik "Tampilkan n saran lain".
  * Saran yang ditutup disembunyikan sampai isinya berubah (id + judul).
  */
-export function Pendamping({ saran, onAksi, label = "Pendamping pemeriksaan", onDicek, alasanDicek }: {
+export function Pendamping({ saran, onAksi, label = "Saran pemeriksaan", onDicek, alasanDicek }: {
     saran: Saran[]; onAksi: (a: Aksi) => void; label?: string;
     /** Saran ber-`dicek` mendapat tombol "Tandai sudah dicek" (tersimpan di server, bukan hanya tutup sementara). */
     onDicek?: (s: Saran) => void; alasanDicek?: string;
@@ -202,7 +202,7 @@ export function LembarSppd({ surat }: { surat: Surat }) {
                 const isi = surat.penerima.map((p, i) => ({ ...p, no: i + 1 })).filter((p) => p.halaman === h);
                 return (
                     <article key={h} className="fi-a4" aria-label={`Lembar ${h} dari ${terakhir}`}>
-                        <p className="fi-a4-kop">Kop surat CV. Surya Perkasa (dari templat)</p>
+                        <p className="fi-a4-kop">Kop surat CV. Surya Perkasa (dari template)</p>
                         {h === 1 && (
                             <>
                                 <p className="fi-a4-kanan">{surat.tanggal}</p>
@@ -231,7 +231,7 @@ export function LembarSppd({ surat }: { surat: Surat }) {
                         {h === terakhir && (
                             <>
                                 <p className="fi-a4-tetap">Kami menyatakan dan menyanggupi … dibayarkan kembali kepada Bank maksimal tanggal jatuh tempo pada Bank yaitu tanggal <b>{surat.jatuhTempo}</b></p>
-                                <p className="fi-a4-tetap">Biaya … · Surat Instruksi ini tidak dapat dicabut … (teks tetap templat)</p>
+                                <p className="fi-a4-tetap">Biaya … · Surat Instruksi ini tidak dapat dicabut … (teks tetap dari template)</p>
                                 <p>Hormat kami,<br /><b>CV. Surya Perkasa</b></p>
                                 <p className="fi-a4-ttd">Yonri Tjanlisan</p>
                             </>

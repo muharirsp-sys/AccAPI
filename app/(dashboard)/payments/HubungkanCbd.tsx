@@ -62,7 +62,7 @@ export function DialogHubungkanCbd({ submissionId, principle, alasan, onClose, o
             ] : undefined}>
             {load.status === "memuat" && <Skeleton rows={4} label="Memuat LPB" />}
             {load.status === "galat" && <MessageStrip tone="neg" title="LPB belum bisa dimuat.">{load.error} <Button variant="tertiary" onClick={muat}>Coba lagi</Button></MessageStrip>}
-            {data && semua.length === 0 && <MessageStrip tone="info" title="Belum ada LPB yang bisa dihubungkan.">LPB muncul di sini setelah Faktur Pembeliannya dibuat di Accurate dan tersinkron (tiap 30 menit, atau Segarkan status Accurate di Pembayaran).</MessageStrip>}
+            {data && semua.length === 0 && <MessageStrip tone="info" title="Belum ada LPB yang bisa dihubungkan.">LPB muncul di sini setelah Faktur Pembeliannya dibuat di Accurate dan masuk ke aplikasi (tiap 30 menit, atau tekan Muat ulang status Accurate di Pembayaran).</MessageStrip>}
             {semua.length > 8 && <FormField label="Cari LPB">{(a) => <input {...a} className="fi-input" type="search" placeholder="No. LPB, invoice, tanda CBD" value={cari} onChange={(e) => setCari(e.target.value)} />}</FormField>}
             {semua.length > 0 && (
                 <ul aria-label="LPB untuk CBD ini" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 4, maxHeight: 280, overflowY: "auto" }}>

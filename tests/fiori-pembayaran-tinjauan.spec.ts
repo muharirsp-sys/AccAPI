@@ -59,7 +59,7 @@ test("Unggah LPB: pratinjau berkas LAMA yang datang terlambat tidak dipasangkan 
     const { kirim } = await mock(page, async (p, r) => {
         if (p !== "/payments/upload") return "lewat";
         if (namaBerkas(r) === "LAMA.xlsx") { await tunda(4_000); return json(r, { ok: true, dry_run: true, can_apply: true, rows: 5, total_nilai_win: 5, total_nilai_invoice: 5, duplicates: [], duplicates_in_file: [], invalid: [] }); }
-        return json(r, { ok: true, dry_run: true, can_apply: false, rows: 2, total_nilai_win: 2, total_nilai_invoice: 2, duplicates: [], duplicates_in_file: ["LPB-X"], invalid: [], error: "No. LPB LPB-X ganda di berkas, gagal upload" });
+        return json(r, { ok: true, dry_run: true, can_apply: false, rows: 2, total_nilai_win: 2, total_nilai_invoice: 2, duplicates: [], duplicates_in_file: ["LPB-X"], invalid: [], error: "No. LPB LPB-X ganda di berkas, jadi berkas ini tidak disimpan" });
     });
     await page.goto("/payments", NAV);
     const main = page.locator("main");
@@ -69,9 +69,9 @@ test("Unggah LPB: pratinjau berkas LAMA yang datang terlambat tidak dipasangkan 
     const input = dlg.getByLabel("Berkas LPB (.xlsx/.xls)");
     await input.setInputFiles(berkas("LAMA.xlsx"));
     await input.setInputFiles(berkas("BARU.xlsx"));
-    await expect(dlg.getByText("No. LPB LPB-X ganda di berkas, gagal upload")).toBeVisible();
+    await expect(dlg.getByText("No. LPB LPB-X ganda di berkas, jadi berkas ini tidak disimpan")).toBeVisible();
     await tunda(5_000); // jawaban pratinjau LAMA tiba sesudahnya
-    await expect(dlg.getByText("No. LPB LPB-X ganda di berkas, gagal upload")).toBeVisible();
+    await expect(dlg.getByText("No. LPB LPB-X ganda di berkas, jadi berkas ini tidak disimpan")).toBeVisible();
     await expect(dlg.getByRole("button", { name: "Simpan 5 LPB" })).toHaveCount(0);
     await expect(dlg.getByRole("button", { name: /^Simpan/ })).toBeDisabled();
     expect(kirim.filter((k) => k.path === "/payments/upload").map((k) => k.search)).toEqual(["?dry_run=1", "?dry_run=1"]);
@@ -139,7 +139,7 @@ test("Keranjang: sesudah Ajukan, nilai bayar dibaca ulang dari server dan beda d
     await main.getByRole("button", { name: "Ajukan ke Finance…" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Ajukan ke Finance" }).click();
     await expect(main.getByText("Pengajuan c41e0d27 dibuat.")).toBeVisible();
-    await expect(main.getByText("Nilai bayar tercatat di server: Rp 30.000.000")).toBeVisible();
+    await expect(main.getByText("Nilai bayar tercatat: Rp 30.000.000")).toBeVisible();
     await expect(main.getByText("berbeda dari Rp 30.450.000 yang tampil sebelum Ajukan", { exact: false })).toBeVisible();
 });
 
@@ -265,7 +265,7 @@ test("Format SPPD tahun baru: isian = urutan tahun lalu ditolak SEBELUM Simpan (
     const nomor = main.getByLabel("Nomor surat terakhir");
     await expect(nomor).toHaveValue("0", NAV);
     await nomor.fill("46");
-    await expect(main.getByText(`Nomor 046 sama dengan nomor terakhir ${lalu}; server membacanya sebagai “tidak berubah”, jadi nomor terakhir ${bulanIni} tetap 000.`, { exact: false })).toBeVisible();
+    await expect(main.getByText(`Nomor 046 sama dengan nomor terakhir ${lalu}; ini dianggap tidak berubah, jadi nomor terakhir ${bulanIni} tetap 000.`, { exact: false })).toBeVisible();
     const simpan = main.getByRole("button", { name: "Simpan…" });
     await expect(simpan).toBeDisabled();
     await expect(page.locator(".fi-ftb")).toContainText("Perbaiki isian yang ditandai dulu.");
@@ -315,10 +315,10 @@ test("Format SPPD: operasi data tidak pasti mengunci semua operasi di halaman sa
     for (const nama of ["Unggah Excel data SPPD…", "Ganti nama principal…", "Perbaiki nama otomatis…", "Pulihkan cadangan…"]) {
         await expect(main.getByRole("button", { name: nama })).toBeDisabled();
     }
-    await expect(main.getByText("Hasil operasi terakhir belum pasti", { exact: false }).first()).toBeVisible();
+    await expect(main.getByText("Hasil perubahan terakhir belum pasti", { exact: false }).first()).toBeVisible();
     // Data terbaca ulang (referensi baru) = kunci dibuka.
     putus = false;
-    await main.getByRole("button", { name: "Muat ulang" }).click();
+    await main.getByRole("button", { name: "Muat ulang", exact: true }).click();
     for (const nama of ["Unggah Excel data SPPD…", "Pulihkan cadangan…"]) await expect(main.getByRole("button", { name: nama })).toBeEnabled();
 });
 
@@ -378,7 +378,7 @@ test("Tulis: 403 (token kedaluwarsa) diulang SEKALI dengan token baru dari /api/
     expect(m.kirim.filter((k) => k.path === "/payments/update")).toHaveLength(2);
     expect(m.me()).toBeGreaterThanOrEqual(2); // token disegarkan untuk ulangan
     await ubah("INV-A-1C");
-    await expect(main.getByText("Server menolak: akun Anda tidak berhak", { exact: false }).first()).toBeVisible();
+    await expect(main.getByText("Ditolak: akun Anda belum punya izin", { exact: false }).first()).toBeVisible();
     await expect(main.getByText("Forbidden")).toHaveCount(0); // teks mentah server tidak tampil
     expect(m.kirim.filter((k) => k.path === "/payments/update")).toHaveLength(4); // 403 + ulang sekali, bukan lebih
 });

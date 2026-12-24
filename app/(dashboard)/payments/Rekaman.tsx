@@ -11,7 +11,7 @@
  *   components/fiori/*, lib/payments-ui, lib/payments-supervisor, lib/promo-ui (rupiah), lib/tampil (KOSONG), next/navigation.
  * Main Functions: Rekaman (default), simpanDraf.
  * Side Effects: GET /payments/data; POST /payments/update per rekaman berubah (izin payments.update); POST /payments/lpb/status-accurate
- *   (Segarkan status Accurate, payments.edit: LPB lunas di Accurate terkunci, yang sudah diajukan ditutup). Dialog: upload, manual/add,
+ *   (Muat ulang status Accurate, payments.edit: LPB lunas di Accurate terkunci, yang sudah diajukan ditutup). Dialog: upload, manual/add,
  *   cart/create, delete (lihat RekamanDialog). beforeunload selama ada draf.
  *
  * Kenapa per rekaman: /payments/update menolak SEMUA item bila satu saja salah (angka AM-044, kunci BL-05 409). Spesifikasi it08
@@ -122,9 +122,9 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
     const [pesan, setPesan] = useState<string | null>(null);
 
     const terkunci = kunciPada !== null && kunciPada === load.data;
-    const kunciTulis = load.status === "galat" ? "Data gagal dimuat ulang; muat ulang dulu sebelum menulis."
+    const kunciTulis = load.status === "galat" ? "Data gagal dimuat ulang. Muat ulang dulu sebelum menyimpan."
         : load.status === "memuat" ? "Data sedang dimuat."
-            : terkunci ? "Hasil tulis terakhir belum pasti; tunggu data selesai dimuat ulang." : undefined;
+            : terkunci ? "Hasil simpan terakhir belum pasti. Tunggu data selesai dimuat ulang." : undefined;
 
     const [dialog, setDialog] = useState<null | "unggah" | "manual" | "keranjang">(null);
     const [rincian, setRincian] = useState<string | null>(null);
@@ -163,16 +163,16 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
         if (res.ok) {
             const d = res.data as Record<string, unknown>;
             const n = (k: string) => Number(d[k] ?? 0).toLocaleString("id-ID");
-            setSegar({ jalan: false, hasil: { tone: "pos", judul: `Status Accurate disegarkan: ${n("faktur")} faktur pembelian, ${n("lunas")} lunas.`,
+            setSegar({ jalan: false, hasil: { tone: "pos", judul: `Status Accurate dimuat ulang: ${n("faktur")} faktur pembelian, ${n("lunas")} lunas.`,
                 isi: `${n("dibuat")} LPB baru dari Accurate menunggu konfirmasi disetor. ${n("ditutup")} rekaman yang sudah diajukan tetapi lunas di Accurate ditutup menjadi Sudah transfer.${d.catatan ? ` ${String(d.catatan)}` : ""}` } });
         } else {
             setSegar({ jalan: false, hasil: res.tidakPasti
-                ? { tone: "warn", judul: "Penyegaran status Accurate belum pasti selesai.", isi: "Data dimuat ulang; segarkan lagi bila jumlahnya belum berubah (aman diulang)." }
-                : { tone: "neg", judul: "Status Accurate belum bisa disegarkan.", isi: res.error } });
+                ? { tone: "warn", judul: "Hasil muat ulang status Accurate belum pasti.", isi: "Data dimuat ulang. Bila jumlahnya belum berubah, tekan Muat ulang status Accurate lagi (aman diulang)." }
+                : { tone: "neg", judul: "Status Accurate belum bisa dimuat ulang.", isi: res.error } });
         }
         muat();
     }
-    const alasanSegar = izin.segarkanAccurate ?? (segar.jalan ? "Penyegaran sedang berjalan." : undefined);
+    const alasanSegar = izin.segarkanAccurate ?? (segar.jalan ? "Status Accurate sedang dimuat ulang." : undefined);
 
     // Tahap 2: konfirmasi dokumen LPB sudah disetor = Tanggal setor hari ini (WITA); tanggal lain lewat rincian rekaman.
     const [menyetor, setMenyetor] = useState<string | null>(null);
@@ -217,7 +217,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
         const nGagal = Object.keys(gagal).length;
         const contoh = Object.entries(gagal).slice(0, 3).map(([id, e]) => `${nama(byId.get(id)!)}: ${e}`).join(" · ");
         if (tidakPasti) setRingkasSimpan({ tone: "warn", judul: `${sukses.length} dari ${ids.length} rekaman tersimpan; hasil sisanya belum pasti.`, isi: `${BELUM_PASTI} ${contoh}` });
-        else if (nGagal) setRingkasSimpan({ tone: "neg", judul: `${sukses.length} dari ${ids.length} rekaman tersimpan.`, isi: `${nGagal} ditolak server: ${contoh}. Isian yang ditolak tetap di layar; perbaiki lalu simpan lagi. Perubahan lain sudah aman.` });
+        else if (nGagal) setRingkasSimpan({ tone: "neg", judul: `${sukses.length} dari ${ids.length} rekaman tersimpan.`, isi: `${nGagal} ditolak: ${contoh}. Isian yang ditolak tetap di layar; perbaiki lalu simpan lagi. Perubahan lain sudah tersimpan.` });
         else setRingkasSimpan({ tone: "pos", judul: `${sukses.length} rekaman tersimpan.` });
         if (tidakPasti) setKunciPada(load.data ?? null);
         setMenyimpan(false);
@@ -309,7 +309,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
     const status = load.status;
     const disaring = Boolean(tile || q || principal || tipe || aktif(actual) || aktif(bayar) || fokus);
     const chips = [
-        ...(fokus ? [{ label: `Saran pendamping: ${fokus.size} rekaman`, onRemove: () => ubahSaring(() => setFokus(null)) }] : []),
+        ...(fokus ? [{ label: `Saran: ${fokus.size} rekaman`, onRemove: () => ubahSaring(() => setFokus(null)) }] : []),
         ...(tile ? [{ label: `Status: ${STATUS_REKAMAN[tile].label}`, onRemove: () => ubahSaring(() => setTile(null)) }] : []),
         ...(principal ? [{ label: `Principal: ${principal}`, onRemove: () => ubahSaring(() => setPrincipal("")) }] : []),
         ...(tipe ? [{ label: `Tipe: ${tipe}`, onRemove: () => ubahSaring(() => setTipe("")) }] : []),
@@ -338,18 +338,18 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
                     <Button icon={<Upload className="fi-icon" aria-hidden />} disabled={Boolean(izin.unggah)} disabledReason={izin.unggah} onClick={() => setDialog("unggah")}>Unggah LPB</Button>
                     <Button icon={<Plus className="fi-icon" aria-hidden />} disabled={Boolean(izin.manual)} disabledReason={izin.manual} onClick={() => setDialog("manual")}>Tambah manual</Button>
                     {!izin.ekspor && <a className="fi-btn fi-btn--tertiary" href={unduhUrl("/payments/export")} target="_blank" rel="noopener noreferrer"><Download className="fi-icon" aria-hidden />Unduh cadangan</a>}
-                    <Button icon={<BadgeCheck className="fi-icon" aria-hidden />} busy={segar.jalan} disabled={Boolean(alasanSegar)} disabledReason={alasanSegar} onClick={segarkanAccurate}>Segarkan status Accurate</Button>
+                    <Button icon={<BadgeCheck className="fi-icon" aria-hidden />} busy={segar.jalan} disabled={Boolean(alasanSegar)} disabledReason={alasanSegar} onClick={segarkanAccurate}>Muat ulang status Accurate</Button>
                     <Button variant="icon" aria-label="Muat ulang" icon={<RefreshCw className="fi-icon" aria-hidden />} busy={load.status === "memuat" && rows.length > 0} onClick={muat} />
                 </>
             }
         >
             {(izin.unggah || izin.ubah || izin.keranjang) && (
-                <MessageStrip tone="info" title="Sebagian aksi nonaktif untuk akun Anda.">
+                <MessageStrip tone="info" title="Sebagian tombol tidak bisa dipakai akun Anda.">
                     {[izin.ubah, izin.unggah, izin.keranjang].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(" ")}
                 </MessageStrip>
             )}
             {status !== "galat" || rows.length > 0 ? (
-                <div className="fi-kcards" role="group" aria-label="Saring menurut status">
+                <div className="fi-kcards" role="group" aria-label="Filter status">
                     {urutStatus.map((s) => (
                         <button key={s} type="button" className="fi-kc" aria-pressed={tile === s} onClick={() => ubahSaring(() => setTile(tile === s ? null : s))}
                             style={STATUS_REKAMAN[s].tone === "warn" && jumlahTile[s] > 0 ? ({ "--tf": "var(--warn)" } as CSSProperties) : undefined}>
@@ -363,13 +363,13 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
             {load.data !== undefined && (
                 <p className="fi-small fi-subtle">
                     {sinkron?.at
-                        ? `Status lunas Accurate terakhir disegarkan ${tanggalTampil(sinkron.at.slice(0, 10))} ${sinkron.at.slice(11, 16)} WITA${sinkron.by === "penjadwal" ? " (otomatis)" : ""}. LPB yang lunas di Accurate tidak bisa diajukan; tetap diperiksa langsung saat keranjang dibuat dan saat Ajukan.`
-                        : "Status lunas Accurate belum pernah disegarkan. LPB tetap diperiksa langsung ke Accurate saat keranjang dibuat dan saat Ajukan."}
+                        ? `Status lunas Accurate terakhir dimuat ulang ${tanggalTampil(sinkron.at.slice(0, 10))} ${sinkron.at.slice(11, 16)} WITA${sinkron.by === "penjadwal" ? " (otomatis)" : ""}. LPB yang sudah lunas di Accurate tidak bisa diajukan; ini diperiksa lagi saat keranjang dibuat dan saat Ajukan.`
+                        : "Status lunas Accurate belum pernah dimuat. LPB tetap diperiksa ke Accurate saat keranjang dibuat dan saat Ajukan."}
                 </p>
             )}
             {segar.hasil && <MessageStrip tone={segar.hasil.tone} title={segar.hasil.judul} onClose={() => setSegar({ jalan: false })}>{segar.hasil.isi}</MessageStrip>}
-            <Pendamping saran={saran} onAksi={onAksi} label="Pendamping rekaman" onDicek={(s) => { setCatatanDicek(""); setTandai(s); }} alasanDicek={izin.ubah ?? kunciTulis} />
-            <ConfirmDialog open={tandai !== null} onClose={() => setTandai(null)} tag="Pendamping" title="Tandai peringatan ini sudah dicek?"
+            <Pendamping saran={saran} onAksi={onAksi} label="Saran untuk rekaman" onDicek={(s) => { setCatatanDicek(""); setTandai(s); }} alasanDicek={izin.ubah ?? kunciTulis} />
+            <ConfirmDialog open={tandai !== null} onClose={() => setTandai(null)} tag="Saran" title="Tandai peringatan ini sudah dicek?"
                 confirmLabel="Tandai sudah dicek" onConfirm={simpanDicek} confirmDisabled={izin.ubah ?? kunciTulis}
                 facts={tandai ? [["Peringatan", tandai.judul], ["Berlaku", "Sampai rekaman atau nilainya berubah; dicatat atas nama Anda."]] : undefined}>
                 <FormField label="Hasil pemeriksaan (catatan)" help="Mis. sudah dicek dokumen fisik: dua pengiriman berbeda, bukan faktur ganda.">
@@ -404,7 +404,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
             />
             {(aktif(actual) || aktif(bayar)) && (
                 <p className="fi-small fi-subtle">
-                    Saringan tanggal aktif (batas ikut terhitung): baris tanpa {[aktif(actual) && "Actual date", aktif(bayar) && "Tanggal bayar pabrik"].filter(Boolean).join(" atau ")} disembunyikan.
+                    Filter tanggal aktif (tanggal batas ikut dihitung): baris tanpa {[aktif(actual) && "Actual date", aktif(bayar) && "Tanggal bayar pabrik"].filter(Boolean).join(" atau ")} disembunyikan.
                 </p>
             )}
             <ResponsiveTable<Baris>
@@ -419,8 +419,8 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
                     </div>
                 ) : undefined}
                 empty={rows.length === 0
-                    ? { title: "Belum ada rekaman pembayaran", message: "Unggah LPB dari templat, atau tambah pengajuan CBD/NON_LPB secara manual. Rekaman yang sudah diajukan tetap terlihat di tile Diajukan." }
-                    : { title: "Tidak ada rekaman untuk saringan ini", message: `${rows.length} rekaman lain tersembunyi oleh saringan.`, action: <Button onClick={hapusSaringan}>Hapus saringan</Button> }}
+                    ? { title: "Belum ada rekaman pembayaran", message: "Unggah LPB dari template, atau tambah pengajuan CBD/NON_LPB lewat Tambah manual. Rekaman yang sudah diajukan ada di kartu Diajukan." }
+                    : { title: "Tidak ada rekaman untuk filter ini", message: `${rows.length} rekaman lain tidak tampil karena filter.`, action: <Button onClick={hapusSaringan}>Hapus filter</Button> }}
                 mobileItem={(r) => (
                     <div className="fi-wl-row">
                         {bisaDiajukan(r) && kotak(r)}
@@ -432,8 +432,8 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
                     </div>
                 )}
             />
-            {nIsian > 0 && <p className="fi-small fi-subtle">Tiap rekaman disimpan sendiri; isian yang ditolak server tetap di layar.</p>}
-            <p className="fi-small fi-subtle">Pilih semua hanya memilih baris Siap diajukan di halaman ini. Pilihan hilang bila tersembunyi oleh saringan.{disaring && dipilih.length < pilihan.size ? ` ${pilihan.size - dipilih.length} pilihan lain tidak ikut karena tersembunyi saringan.` : ""}</p>
+            {nIsian > 0 && <p className="fi-small fi-subtle">Tiap rekaman disimpan satu per satu; isian yang ditolak tetap di layar.</p>}
+            <p className="fi-small fi-subtle">Pilih semua hanya memilih baris Siap diajukan di halaman ini. Pilihan hilang bila barisnya tidak tampil karena filter.{disaring && dipilih.length < pilihan.size ? ` ${pilihan.size - dipilih.length} pilihan lain tidak ikut karena tidak tampil di filter ini.` : ""}</p>
 
             {nIsian > 0 ? (
                 <FooterToolbar message={alasanSimpan ? <span className="fi-why">{alasanSimpan}</span> : `${nIsian} isian di ${idDraf.length} rekaman belum disimpan. ${contohUbah}`}>
