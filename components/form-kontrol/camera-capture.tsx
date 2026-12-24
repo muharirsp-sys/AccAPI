@@ -16,7 +16,7 @@ import { MessageStrip } from "@/components/fiori/core";
 
 /** Tombol bulat di atas latar hitam: permukaan token terang dengan tinta gelap, kontrasnya terjaga di mode terang maupun gelap. */
 const BULAT: CSSProperties = { background: "var(--surface-3)", color: "var(--ink)" };
-const PESAN_KAMERA = "Izin kamera ditolak atau kamera tidak ada. Izinkan kamera di pengaturan situs, atau ketuk Pilih Foto.";
+const PESAN_KAMERA = "Kamera belum bisa dibuka. Izinkan kamera di pengaturan browser lalu buka lagi, atau ketuk Pilih Foto.";
 
 export default function CameraCapture({ open, onClose, onCapture, judul = "Foto Bukti Kunjungan", kameraAwal = "environment" }: {
     open: boolean;
@@ -168,7 +168,7 @@ export default function CameraCapture({ open, onClose, onCapture, judul = "Foto 
                             <span className="flex h-16 w-16 items-center justify-center rounded-full" style={{ background: "var(--primary)", color: "var(--on-primary)" }}>
                                 {submitting ? <Loader2 size={28} className="animate-spin" aria-hidden /> : <Check size={28} aria-hidden />}
                             </span>
-                            <span className="text-xs">{submitting ? "Menyimpan..." : "Gunakan"}</span>
+                            <span className="text-xs">{submitting ? "Menyimpan…" : "Gunakan"}</span>
                         </button>
                     </>
                 ) : !error && (

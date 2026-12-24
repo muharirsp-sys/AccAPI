@@ -44,16 +44,16 @@ export async function resolveOrderBranch(customerNo: string): Promise<OrderBranc
         .where(eq(customer.customerNo, code))
         .limit(1);
 
-    if (!row) return { error: `Pelanggan ${code} tidak ada di master Accurate hasil sync` };
+    if (!row) return { error: `Pelanggan ${code} belum ada di data Accurate yang sudah disinkronkan` };
     if (!row.branchId) {
         // 424 dari 32.456 pelanggan produksi memang tanpa cabang (2026-09-09). Menebak cabang
         // default untuk mereka berarti menomori faktur pada seri yang salah tanpa peringatan.
-        return { error: `Pelanggan ${code} belum punya cabang di Accurate; cabang faktur tidak dapat ditentukan` };
+        return { error: `Pelanggan ${code} belum punya cabang di Accurate, jadi cabang fakturnya belum bisa ditentukan` };
     }
     if (!row.autoNumberId) {
         // Terjadi nyata: Kantor Pusat tidak punya seri Faktur Penjualan, dan seri URC suspended.
         return {
-            error: `Cabang ${row.branchName || row.branchId} tidak punya seri penomoran Faktur Penjualan yang aktif`,
+            error: `Cabang ${row.branchName || row.branchId} belum punya seri nomor Faktur Penjualan yang aktif di Accurate`,
         };
     }
 

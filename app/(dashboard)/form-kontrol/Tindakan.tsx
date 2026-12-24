@@ -24,10 +24,10 @@ const NADA_BANDING: Record<Banding, Tone> = { membaik: "pos", memburuk: "neg", t
 function Tanggal({ tenggat, tinjau, setTenggat, setTinjau, label }: { tenggat: string; tinjau: string; setTenggat: (v: string) => void; setTinjau: (v: string) => void; label: string }) {
     return <div className="fi-formgrid">
         <FormField label={label} required>{(a) => <input {...a} type="date" className="fi-input" min={hariIniWita()} value={tenggat} onChange={(e) => setTenggat(e.target.value)} />}</FormField>
-        <FormField label="Ditinjau mulai" required error={tinjau && tenggat && tinjau < tenggat ? "Tidak boleh sebelum tenggat" : undefined}>{(a) => <input {...a} type="date" className="fi-input" min={tenggat || hariIniWita()} value={tinjau} onChange={(e) => setTinjau(e.target.value)} />}</FormField>
+        <FormField label="Ditinjau mulai" required error={tinjau && tenggat && tinjau < tenggat ? "Tidak boleh sebelum batas waktu" : undefined}>{(a) => <input {...a} type="date" className="fi-input" min={tenggat || hariIniWita()} value={tinjau} onChange={(e) => setTinjau(e.target.value)} />}</FormField>
     </div>;
 }
-const kurangTanggal = (tenggat: string, tinjau: string) => (!tenggat || !tinjau ? "Isi tenggat dan tanggal tinjauan" : tinjau < tenggat ? "Tanggal tinjauan tidak boleh sebelum tenggat" : undefined);
+const kurangTanggal = (tenggat: string, tinjau: string) => (!tenggat || !tinjau ? "Isi batas waktu dan tanggal mulai ditinjau" : tinjau < tenggat ? "Tanggal mulai ditinjau tidak boleh sebelum batas waktu" : undefined);
 
 /** `temuan` null = tugas yang ditulis sendiri. Teks bukti dibaca ulang server, bukan dikirim dari layar. */
 export function BuatTindakan({ salesCode, salesName, temuan, onTutup, onSimpan }: { salesCode: string; salesName: string; temuan: Temuan | null; onTutup: () => void; onSimpan: () => void }) {
@@ -43,12 +43,12 @@ export function BuatTindakan({ salesCode, salesName, temuan, onTutup, onSimpan }
                 <FormField label="Penanggung jawab" required>{(a) => <select {...a} className="fi-input" value={pic} onChange={(e) => setPic(e.target.value)}><option value="sales">{salesName}</option><option value="saya">Saya sendiri</option><option value="spv">SPV Sales ini</option></select>}</FormField>
             </div>
             <FormField label="Yang harus dikerjakan" required help={pic === "sales" || jenis === "pendampingan" ? `${namaSaja(salesName)} dapat membaca ini. Bukti temuannya tidak ikut ditampilkan.` : `Tidak tampil untuk ${namaSaja(salesName)}.`}>{(a) => <textarea {...a} className="fi-input" rows={3} maxLength={TEKS_MAKS} value={isi} onChange={(e) => setIsi(e.target.value)} />}</FormField>
-            <Tanggal label={jenis === "pendampingan" ? "Hari pendampingan" : "Tenggat"} tenggat={tenggat} tinjau={tinjau} setTenggat={(v) => { setTenggat(v); if (tinjau < v) setTinjau(v); }} setTinjau={setTinjau} />
+            <Tanggal label={jenis === "pendampingan" ? "Hari pendampingan" : "Batas waktu"} tenggat={tenggat} tinjau={tinjau} setTenggat={(v) => { setTenggat(v); if (tinjau < v) setTinjau(v); }} setTinjau={setTinjau} />
         </ConfirmDialog>
     );
 }
 
-const JUDUL_AKSI: Record<AksiTindakan, [string, string]> = { lapor: ["Laporkan hasil", "Kirim hasil"], berhasil: ["Tinjau hasil", "Tandai berhasil"], belum_berhasil: ["Tinjau hasil", "Tutup, belum berhasil"], lanjutkan: ["Tinjau hasil", "Lanjutkan satu putaran"], batalkan: ["Batalkan tindakan", "Batalkan tindakan"] };
+const JUDUL_AKSI: Record<AksiTindakan, [string, string]> = { lapor: ["Laporkan hasil", "Kirim hasil"], berhasil: ["Tinjau hasil", "Tandai berhasil"], belum_berhasil: ["Tinjau hasil", "Tutup, belum berhasil"], lanjutkan: ["Tinjau hasil", "Lanjutkan tugas"], batalkan: ["Batalkan tindakan", "Batalkan tindakan"] };
 function Aksi({ t, awal, onTutup, onSimpan }: { t: BarisTindakan; awal: AksiTindakan; onTutup: () => void; onSimpan: () => void }) {
     const [aksi, setAksi] = useState(awal), [catatan, setCatatan] = useState(""), [tenggat, setTenggat] = useState(() => geser(hariIniWita(), 7)), [tinjau, setTinjau] = useState(() => geser(hariIniWita(), 14)), meninjau = awal === "berhasil";
     const [load] = useLoad(useCallback(async (): Promise<Load<{ angka: Potret | null; banding: Banding } | null>> => {
@@ -61,9 +61,9 @@ function Aksi({ t, awal, onTutup, onSimpan }: { t: BarisTindakan; awal: AksiTind
         <ConfirmDialog open onClose={onTutup} title={JUDUL_AKSI[awal][0]} description={`${namaSaja(t.salesName)}: ${t.judul}`} confirmLabel={JUDUL_AKSI[aksi][1]} cancelLabel="Kembali" tone={aksi === "batalkan" ? "negative" : "primary"} confirmDisabled={kurang} factsAlign="start"
             facts={meninjau ? [["Yang dikerjakan", t.isi], ["Hasil", `${t.hasil ?? ""} (${t.hasilNama ?? ""})`], ...(t.angkaAwal?.ukuran ? [["Saat dibuat", teksUkuran(t.angkaAwal.ukuran)] as [string, string], ["Sekarang", load.data === undefined ? (load.status === "galat" ? "Gagal dibaca" : "Memuat") : `${teksUkuran(load.data?.angka?.ukuran)}, ${LABEL_BANDING[load.data?.banding ?? "belum_sebanding"].toLowerCase()}`] as [string, string]] : [])] : [["Yang dikerjakan", t.isi]]}
             onConfirm={async () => { await kirimFk(ALAMAT, { id: t.id, aksi, catatan, ...(aksi === "lanjutkan" ? { tenggat, tinjauMulai: tinjau } : {}) }); onSimpan(); }}>
-            {meninjau && <FormField label="Putusan" required>{(a) => <select {...a} className="fi-input" value={aksi} onChange={(e) => setAksi(e.target.value as AksiTindakan)}><option value="berhasil">Berhasil</option><option value="lanjutkan">Belum, lanjutkan satu putaran lagi</option><option value="belum_berhasil">Belum berhasil, tutup</option></select>}</FormField>}
+            {meninjau && <FormField label="Keputusan" required>{(a) => <select {...a} className="fi-input" value={aksi} onChange={(e) => setAksi(e.target.value as AksiTindakan)}><option value="berhasil">Berhasil</option><option value="lanjutkan">Belum, lanjutkan lagi</option><option value="belum_berhasil">Belum berhasil, tutup</option></select>}</FormField>}
             <FormField label={aksi === "lapor" ? "Hasil di lapangan" : "Catatan"} required={aksi !== "berhasil"}>{(a) => <textarea {...a} className="fi-input" rows={3} maxLength={TEKS_MAKS} value={catatan} onChange={(e) => setCatatan(e.target.value)} />}</FormField>
-            {aksi === "lanjutkan" && <Tanggal label="Tenggat baru" tenggat={tenggat} tinjau={tinjau} setTenggat={(v) => { setTenggat(v); if (tinjau < v) setTinjau(v); }} setTinjau={setTinjau} />}
+            {aksi === "lanjutkan" && <Tanggal label="Batas waktu baru" tenggat={tenggat} tinjau={tinjau} setTenggat={(v) => { setTenggat(v); if (tinjau < v) setTinjau(v); }} setTinjau={setTinjau} />}
         </ConfirmDialog>
     );
 }
@@ -87,14 +87,14 @@ export function DaftarTindakan({ salesCode = "", kosong = "", tanpaIzin, muat = 
                     <div>
                         <b style={{ overflowWrap: "anywhere" }}>{t.judul}</b>
                         <span>{t.isi}</span>
-                        <span className="fi-small fi-muted">{t.jenis === "pendampingan" ? "Pendampingan" : "Tugas"} untuk <Nama>{t.salesName}</Nama>. Penanggung jawab <Nama>{t.picNama}</Nama>, {t.jenis === "pendampingan" ? "hari" : "tenggat"} {tanggalPendek(t.tenggat)}{t.putaran > 1 ? `, putaran ke-${t.putaran}` : ""}. Dari {t.dibuatNama}.</span>
+                        <span className="fi-small fi-muted">{t.jenis === "pendampingan" ? "Pendampingan" : "Tugas"} untuk <Nama>{t.salesName}</Nama>. Penanggung jawab <Nama>{t.picNama}</Nama>, {t.jenis === "pendampingan" ? "hari" : "batas waktu"} {tanggalPendek(t.tenggat)}{t.putaran > 1 ? `, pengerjaan ke-${t.putaran}` : ""}. Dari {t.dibuatNama}.</span>
                         {t.hasil && <span className="fi-small">Hasil dari {t.hasilNama}: {t.hasil}</span>}
                         {t.angkaAkhir?.ukuran && t.angkaAwal?.ukuran && <span className="fi-small">Angka temuan {teksUkuran(t.angkaAwal.ukuran)} menjadi {teksUkuran(t.angkaAkhir.ukuran)}.</span>}
                         {t.ditinjauNama && <span className="fi-small">{t.status === "dibatalkan" ? "Dibatalkan" : t.putusan === "berhasil" ? "Dinilai berhasil" : "Dinilai belum berhasil"} oleh {t.ditinjauNama}{t.ditinjauNama === t.picNama ? " (penanggung jawabnya sendiri)" : ""}{t.catatanTinjau ? `: ${t.catatanTinjau}` : ""}</span>}
-                        {t.riwayat.length > 0 && <details><summary>Putaran sebelumnya</summary><ul className="fi-dn">{t.riwayat.map((r) => <li key={r.putaran}><b>Putaran {r.putaran}, {tanggalPendek(r.pada)}</b><span>{r.hasil}</span><span className="fi-small fi-muted">{r.oleh}: {r.catatan}</span></li>)}</ul></details>}
+                        {t.riwayat.length > 0 && <details><summary>Hasil sebelumnya</summary><ul className="fi-dn">{t.riwayat.map((r) => <li key={r.putaran}><b>Pengerjaan ke-{r.putaran}, {tanggalPendek(r.pada)}</b><span>{r.hasil}</span><span className="fi-small fi-muted">{r.oleh}: {r.catatan}</span></li>)}</ul></details>}
                     </div>
                     <div className="grid justify-items-start gap-2 sm:justify-items-end">
-                        <span className="flex flex-wrap gap-2 sm:justify-end">{t.lewat && <StatusBadge tone="neg">Lewat tenggat</StatusBadge>}{t.banding && <StatusBadge tone={NADA_BANDING[t.banding]}>{LABEL_BANDING[t.banding]}</StatusBadge>}<StatusBadge tone={NADA[t.status]}>{LABEL_TINDAKAN[t.status]}</StatusBadge></span>
+                        <span className="flex flex-wrap gap-2 sm:justify-end">{t.lewat && <StatusBadge tone="neg">Lewat batas waktu</StatusBadge>}{t.banding && <StatusBadge tone={NADA_BANDING[t.banding]}>{LABEL_BANDING[t.banding]}</StatusBadge>}<StatusBadge tone={NADA[t.status]}>{LABEL_TINDAKAN[t.status]}</StatusBadge></span>
                         <span className="flex flex-wrap gap-2 sm:justify-end">
                             {t.bolehLapor && <Button disabled={Boolean(tanpaIzin)} disabledReason={tanpaIzin} aria-label={`Laporkan hasil ${t.judul}, ${t.salesName}`} onClick={() => setAksi({ t, awal: "lapor" })}>Laporkan hasil</Button>}
                             {t.bolehTinjau && t.status === "dikerjakan" && <Button variant="primary" disabled={Boolean(tanpaIzin)} disabledReason={tanpaIzin} aria-label={`Tinjau ${t.judul}, ${t.salesName}`} onClick={() => setAksi({ t, awal: "berhasil" })}>Tinjau</Button>}

@@ -160,7 +160,7 @@ export const TABS: { key: TabKey; label: string; roles: string[] }[] = [
     { key: "briefing", label: "Briefing SPV", roles: ["spv", "sm", "admin", "manager"] },
     { key: "sm-control", label: "Kontrol SM", roles: ["sm", "admin", "manager"] },
     { key: "frekuensi", label: "Frekuensi Kunjungan", roles: ["admin", "manager", "admin_sales", "sm"] },
-    { key: "hierarki", label: "Hierarki Sales", roles: ["admin", "manager"] },
+    { key: "hierarki", label: "Struktur Tim", roles: ["admin", "manager"] },
     // NOO (owner 13 Okt 2026): isi per hak dari server (pengajuan saya / persetujuan SPV-SM / antrean Admin).
     { key: "noo", label: "Toko Baru (NOO)", roles: ["salesman", "spv", "sm", "admin", "manager", "admin_sales"] },
 ];
@@ -186,10 +186,10 @@ export function rentangWita(mulai: string | null | undefined, selesai: string | 
 
 /** Pola minggu JKS dari server (ganjil, genap, all) dalam bahasa tugas; nilai di luar daftar tidak ditampilkan mentah. */
 export const LABEL_MINGGU: Record<string, string> = { ganjil: "Minggu ganjil", genap: "Minggu genap", all: "Setiap minggu",
-    m1: "Minggu ke-1 siklus (M1)", m2: "Minggu ke-2 siklus (M2)", m3: "Minggu ke-3 siklus (M3)", m4: "Minggu ke-4 siklus (M4)",
+    m1: "Minggu ke-1 (M1)", m2: "Minggu ke-2 (M2)", m3: "Minggu ke-3 (M3)", m4: "Minggu ke-4 (M4)",
     // Toko F3 (owner 14 Nov 2026): tiga dari empat minggu siklus.
-    m123: "Minggu ke-1, 2, 3 siklus (M1+M2+M3)", m124: "Minggu ke-1, 2, 4 siklus (M1+M2+M4)",
-    m134: "Minggu ke-1, 3, 4 siklus (M1+M3+M4)", m234: "Minggu ke-2, 3, 4 siklus (M2+M3+M4)" };
+    m123: "Minggu ke-1, 2, 3 (M1+M2+M3)", m124: "Minggu ke-1, 2, 4 (M1+M2+M4)",
+    m134: "Minggu ke-1, 3, 4 (M1+M3+M4)", m234: "Minggu ke-2, 3, 4 (M2+M3+M4)" };
 export const labelPola = (m: string | null | undefined): string => LABEL_MINGGU[m ?? ""] ?? "Tidak dikenal";
 
 /**
@@ -222,7 +222,7 @@ export const IzinFkCtx = createContext<ReadonlySet<string>>(new Set());
  */
 export function alasanIzinFk(izin: ReadonlySet<string>, aksi: "view" | "submit" | "manage"): string | undefined {
     if (izin.has(`form_kontrol.${aksi}`) || ![...izin].some((k) => k.startsWith("form_kontrol."))) return undefined;
-    return "Akun Anda belum punya izin untuk aksi ini; minta admin menambahkannya ke grup akses.";
+    return "Akun Anda belum punya izin untuk ini. Minta admin menambahkannya di grup akses.";
 }
 export function useIzinFk(aksi: "view" | "submit" | "manage"): string | undefined {
     return alasanIzinFk(useContext(IzinFkCtx), aksi);
@@ -296,7 +296,7 @@ async function bacaJson(res: Response): Promise<Record<string, unknown> | null> 
  * (`{ kode, error }`, mis. Hierarki SPV_TIDAK_DIKENAL / NAMA_GANDA) membawa kalimat Indonesia dari server — diteruskan apa adanya.
  */
 const PESAN_SERVER: Record<string, string> = {
-    "SPV name not found": "Akun Anda belum tertaut ke nama SPV di Hierarki Sales.",
+    "SPV name not found": "Akun Anda belum terhubung ke nama SPV di tab Struktur Tim.",
     "session must be pagi or sore": "Sesi briefing harus pagi atau sore.",
     "No file provided": "Berkas belum terkirim.",
     "Only image files allowed": "Hanya berkas gambar yang diterima.",
@@ -304,7 +304,7 @@ const PESAN_SERVER: Record<string, string> = {
     "Upload failed": "Unggahan gagal.",
     "salesCode, custCode and principle are required": "Kode sales, kode toko, dan principal wajib diisi.",
     "File tidak ditemukan": "Berkas tidak ikut terkirim.",
-    "Sheet kosong": "Sheet pertama berkas kosong.",
+    "Sheet kosong": "Lembar pertama berkas kosong.",
     "Tidak ada baris untuk diimport": "Berkas tidak berisi baris untuk diimpor.",
     "Tidak berhak atau laporan belum disubmit": "Anda tidak berhak atas laporan ini, atau laporan belum dikirim salesman.",
     "Ukuran file maksimal 5MB.": "Ukuran berkas maksimal 5 MB.",
@@ -354,7 +354,7 @@ export function useNooMenunggu(aktif: boolean): number | "galat" | null {
     return load.status === "siap" ? load.data ?? null : null;
 }
 
-export const PESAN_TIDAK_PASTI = "Server tidak memberi jawaban yang pasti, jadi hasilnya belum pasti. Muat ulang untuk memeriksa sebelum mengulang.";
+export const PESAN_TIDAK_PASTI = "Jawaban server tidak jelas, jadi hasilnya belum pasti. Muat ulang dan periksa dulu sebelum mengulang.";
 /** Dilempar tulisFk bila hasil tulis TIDAK PASTI (koneksi putus, status ≥ 502, badan bukan JSON). */
 export class TulisTidakPasti extends Error {}
 
@@ -394,7 +394,7 @@ export function penjelasanTanpaJks(scope: Scope): { title: string; message: stri
     if (scope.principles?.length) return null;
     if (scope.salesCode) {
         return { title: "Belum ada JKS aktif untuk Anda", message: `Rute, toko tidak order, dan frekuensi dibaca dari JKS kode sales ${scope.salesCode}. `
-            + `Minta Admin Sales mengimpor JKS Anda (kolom Kode Sales = ${scope.salesCode}); sampai itu tidak ada toko yang tampil.` };
+            + `Minta Admin Sales mengimpor JKS Anda (kolom Kode Sales = ${scope.salesCode}); sebelum itu tidak ada toko yang tampil.` };
     }
     if (scope.allowedSalesCodes === null) return { title: "Belum ada JKS aktif", message: "Impor JKS di tab Kontrol JKS lebih dulu; rute, toko tidak order, dan frekuensi dibaca dari JKS." };
     return { title: "Belum ada JKS aktif untuk tim Anda", message: "Rute salesman tim dibaca dari JKS. Minta Admin Sales mengimpor JKS tim Anda di tab Kontrol JKS." };

@@ -87,7 +87,7 @@ test("Nota belum lunas tampil; tidak order + tidak tertagih wajib dicatat; langs
     await expect(daftar.getByRole("listitem").first()).toContainText("PL/2611/0042");
     await expect(main.getByText(/Keluar Rp\s?2\.800\.000 · tertagih Rp\s?500\.000/)).toBeVisible();
 
-    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
+    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Tidak order", { exact: true }).click();
     await main.getByLabel("Alasan tidak order").selectOption("R01");
     const simpan = main.getByRole("button", { name: "Simpan & lanjut" });
     await expect(simpan).toHaveAttribute("aria-disabled", "true");
@@ -125,7 +125,7 @@ test("Nota dari data kita: jam cocok tampil, periksa langsung ke Accurate; sisa 
     const main = page.locator("main");
     await lanjutTanpaStok(main);
     await main.getByText("2 nota belum lunas · sisa").click(NAV);
-    await expect(main.getByText(/Data dicocokkan dengan Accurate .* 05\.00 WITA\. Bila toko mengaku sudah bayar, periksa langsung ke Accurate\./)).toBeVisible();
+    await expect(main.getByText(/Data dicocokkan dengan Accurate .* 05\.00 WITA\. Bila toko mengaku sudah bayar, tekan Periksa langsung ke Accurate\./)).toBeVisible();
     const periksa = main.getByRole("button", { name: "Periksa langsung ke Accurate" });
     await noOverflow(page);
     await page.setViewportSize({ width: 390, height: 1300 });
@@ -138,7 +138,7 @@ test("Nota dari data kita: jam cocok tampil, periksa langsung ke Accurate; sisa 
 
     // Incaso menginput pelunasan sesudah daftar dibaca: server menolak, layar menampilkan sisa terbaru tanpa membuang isian.
     sisaBaru = true;
-    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
+    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Tidak order", { exact: true }).click();
     await main.getByLabel("Alasan tidak order").selectOption("R01");
     await main.getByRole("radiogroup", { name: "Hasil tagih nota" }).getByText("Tertagih", { exact: true }).click();
     await main.getByLabel("Nota INV/2610/KN0001 dibayar").check();
@@ -170,14 +170,14 @@ for (const satuSatunya of [false, true]) test(`Nota tercentang ternyata sudah lu
     const main = page.locator("main");
     await lanjutTanpaStok(main);
     await main.getByText(/nota belum lunas · sisa/).click(NAV);
-    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
+    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Tidak order", { exact: true }).click();
     await main.getByLabel("Alasan tidak order").selectOption("R01");
     await main.getByRole("radiogroup", { name: "Hasil tagih nota" }).getByText("Tertagih", { exact: true }).click();
     const centang = main.getByLabel("Nota INV/2610/KN0001 dibayar"), periksa = main.getByRole("button", { name: "Periksa langsung ke Accurate" });
     await centang.check();
     // Periksa gagal: daftar yang tampil tidak hilang.
     await periksa.click();
-    await expect(main.getByText("Accurate sedang sibuk. Yang tampil adalah bacaan sebelumnya.")).toBeVisible();
+    await expect(main.getByText("Accurate sedang sibuk. Yang tampil adalah data sebelumnya.")).toBeVisible();
     await expect(centang).toBeChecked();
     putus = false;
     await periksa.click();
@@ -204,7 +204,7 @@ test("Tertagih per nota: centang + nominal + cara bayar + foto wajib; toko tutup
     const main = page.locator("main");
     await lanjutTanpaStok(main);
     await expect(main.getByText("2 nota belum lunas · sisa")).toBeVisible(NAV);
-    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
+    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Tidak order", { exact: true }).click();
     await main.getByLabel("Alasan tidak order").selectOption("R01");
     await main.getByRole("radiogroup", { name: "Hasil tagih nota" }).getByText("Tertagih", { exact: true }).click();
     // Owner 11 Des 2026: per nota (awal = sisa), nota di Form Tagihan bertanda, satu cara bayar, foto bukti wajib semua cara.
@@ -250,7 +250,7 @@ test("Tertagih per nota: centang + nominal + cara bayar + foto wajib; toko tutup
     await page.goto(URL_KUNJUNGAN, NAV);
     await lanjutTanpaStok(main);
     await expect(main.getByText("Tidak ada nota belum lunas.")).toBeVisible(NAV);
-    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
+    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Tidak order", { exact: true }).click();
     await main.getByLabel("Alasan tidak order").selectOption("R01");
     await expect(main.getByRole("radiogroup", { name: "Hasil tagih nota" })).toHaveCount(0);
     await main.getByRole("button", { name: "Simpan & lanjut" }).click();
@@ -271,7 +271,7 @@ test("Selfie check-in: kamera depan, wajah tidak cocok = pesan untuk salesman, k
     await kamera.locator('input[type="file"]').setInputFiles({ name: "selfie.png", mimeType: "image/png", buffer: PNG });
     await kamera.getByRole("button", { name: /Gunakan/ }).click();
     await expect(main.getByText("Wajah tidak cocok dengan foto acuan.")).toBeVisible(NAV);
-    await expect(main.getByText("Kunjungan tetap tercatat dan ditandai untuk ditinjau SPV.")).toBeVisible();
+    await expect(main.getByText("Kunjungan tetap tercatat, lanjutkan seperti biasa. SPV akan memeriksanya.")).toBeVisible();
     await lanjutTanpaStok(main);
     await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible();
     expect(postKe(tulis, "/checkin")).toHaveLength(1);
@@ -342,7 +342,7 @@ test("P0.4: dua transfer beda bank, foto per transfer + referensi; nota diterima
     const main = page.locator("main");
     await lanjutTanpaStok(main);
     await expect(main.getByText("2 nota belum lunas · sisa")).toBeVisible(NAV);
-    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
+    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Tidak order", { exact: true }).click();
     await main.getByLabel("Alasan tidak order").selectOption("R01");
     await main.getByRole("radiogroup", { name: "Hasil tagih nota" }).getByText("Tertagih", { exact: true }).click();
     await expect(main.getByLabel("Nota INV/2611/KN0009 dibayar")).toBeDisabled();

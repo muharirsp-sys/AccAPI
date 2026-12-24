@@ -59,12 +59,12 @@ export async function putuskanPengajuan(id: string, keputusan: "disetujui" | "di
     return db.transaction(async (tx) => {
         const pindah = keputusan === "disetujui" && opsi.pindahTitik;
         const [r] = await tx.select().from(pengajuanLokasi).where(and(eq(pengajuanLokasi.id, id), eq(pengajuanLokasi.status, "menunggu"))).for("update");
-        if (!r) return { galat: { status: 409, kode: "PENGAJUAN_SUDAH_DIPUTUS", error: "Pengajuan ini sudah diputus atau tidak ada. Muat ulang daftar." } };
+        if (!r) return { galat: { status: 409, kode: "PENGAJUAN_SUDAH_DIPUTUS", error: "Pengajuan ini sudah diputuskan atau tidak ada. Muat ulang daftar." } };
         if (r.diajukanOleh && r.diajukanOleh === opsi.oleh) {
-            return { galat: { status: 403, kode: "PUTUS_SENDIRI", error: "Pengajuan yang Anda kirim sendiri harus diputus Admin (IT) lain." } };
+            return { galat: { status: 403, kode: "PUTUS_SENDIRI", error: "Pengajuan yang Anda kirim sendiri harus diputuskan Admin (IT) lain." } };
         }
         if (pindah && !(r.lat >= BATAS_LAT[0] && r.lat <= BATAS_LAT[1] && r.lng >= BATAS_LNG[0] && r.lng <= BATAS_LNG[1])) {
-            return { galat: { status: 400, kode: "TITIK_DI_LUAR_WILAYAH", error: "Titik salesman di luar wilayah Indonesia; setujui tanpa memindah titik toko." } };
+            return { galat: { status: 400, kode: "TITIK_DI_LUAR_WILAYAH", error: "Titik salesman di luar wilayah Indonesia. Setujui tanpa memindah titik toko." } };
         }
         await tx.update(pengajuanLokasi).set({ status: keputusan, diputuskanOleh: opsi.oleh, diputuskanPada: sql`now()`, catatanPutusan: opsi.catatan,
             titikDipindah: pindah }).where(eq(pengajuanLokasi.id, id));

@@ -24,12 +24,12 @@ export async function POST(req: Request) {
         const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
         const id = typeof body?.id === "string" ? body.id.trim() : "";
         const salesCode = typeof body?.salesCode === "string" ? body.salesCode.trim() : "";
-        if (!body || !id || !salesCode) return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Kunjungan dan kode sales wajib." });
+        if (!body || !id || !salesCode) return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Data kunjungan belum lengkap. Muat ulang halaman." });
         const keputusan = periksaKeputusan(body);
         if ("error" in keputusan) return jawabGalat({ status: 400, kode: "KEPUTUSAN_TIDAK_SAH", error: keputusan.error });
         const scope = await resolveScope(session);
         if (scope.salesCode !== salesCode) {
-            return jawabGalat({ status: 403, kode: "BUKAN_PEMILIK", error: "Kunjungan luar rute dikonfirmasi oleh salesman pemiliknya dari akunnya sendiri." });
+            return jawabGalat({ status: 403, kode: "BUKAN_PEMILIK", error: "Kunjungan luar rute hanya bisa dikonfirmasi salesman pemiliknya, dari akunnya sendiri." });
         }
         const hasil = await konfirmasiLuarRute({ id, salesCode, keputusan, aktorId: String(session.user.id), aktorNama: session.user.name ?? null });
         if ("galat" in hasil) return jawabGalat(hasil.galat);

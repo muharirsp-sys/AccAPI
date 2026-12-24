@@ -89,7 +89,7 @@ async function unggah(id: string): Promise<string> {
         throw new GagalKirim("Foto tidak diterima server (harus gambar, paling besar 5 MB). Fotonya masih ada di ponsel.", false, (e as GagalKirim).status, "FOTO_DITOLAK");
     });
     const url = typeof d.url === "string" ? d.url : "";
-    if (!url) throw new GagalKirim("Server tidak mengembalikan alamat foto.", true);
+    if (!url) throw new GagalKirim("Foto belum tersimpan di server. Coba lagi.", true);
     await jalan(FOTO, "readwrite", (s) => s.put({ ...f, url }));
     return url;
 }

@@ -50,7 +50,7 @@ export function periksaSusulan(v: unknown, hariIni: string, kini: Date): { isi: 
     for (const x of mentah) {
         if (!obj(x) || !JALUR.includes(x.jalur as JalurKunjungan) || !obj(x.body)) return { kode: "INPUT_TIDAK_VALID", error: "Ada langkah kunjungan yang tidak dikenal." };
         const isi = { ...x.body, ...k };
-        if (JSON.stringify(isi).includes("\"luring:")) return { kode: "FOTO_BELUM_TERUNGGAH", error: "Foto belum terunggah; kirim ulang saat ada sinyal." };
+        if (JSON.stringify(isi).includes("\"luring:")) return { kode: "FOTO_BELUM_TERUNGGAH", error: "Foto belum terunggah. Kirim ulang saat ada sinyal." };
         langkah.push({ jalur: x.jalur as JalurKunjungan, body: isi, dibuatPada: teks(x.dibuatPada).slice(0, 30), ...(teks(x.tolak) ? { tolak: teks(x.tolak).slice(0, 300) } : {}),
             ...(x.fotoHilang === true ? { fotoHilang: true } : {}) });
     }

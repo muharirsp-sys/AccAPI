@@ -40,14 +40,14 @@ export async function POST(req: Request) {
     try {
         const b = await req.json().catch(() => null) as Record<string, unknown> | null, p = await pelaku(gate.session), hariIni = witaToday(), id = teks(b?.id), aksi = teks(b?.aksi);
         if (id) {
-            if (!(AKSI_TINDAKAN as string[]).includes(aksi)) return NextResponse.json({ kode: "AKSI_TIDAK_VALID", error: "Tindakan tidak dikenal." }, { status: 400 });
+            if (!(AKSI_TINDAKAN as string[]).includes(aksi)) return NextResponse.json({ kode: "AKSI_TIDAK_VALID", error: "Permintaan tidak dikenal. Muat ulang halaman." }, { status: 400 });
             const d = { aksi: aksi as AksiTindakan, catatan: teks(b?.catatan), tenggat: teks(b?.tenggat), tinjauMulai: teks(b?.tinjauMulai) }, r = await ubahTindakan(id, d, p, hariIni);
             if ("galat" in r) return jawabGalat(r.galat);
             await writeKontrolAudit("tindakan_sales", id, aksi, p.id, p.nama, { ...d, salesCode: r.salesCode, status: r.status });
             return NextResponse.json({ success: true, id });
         }
         const d = { salesCode: teks(b?.salesCode), jenis: teks(b?.jenis), temuan: teks(b?.temuan), judul: teks(b?.judul), isi: teks(b?.isi), pic: teks(b?.pic), tenggat: teks(b?.tenggat), tinjauMulai: teks(b?.tinjauMulai) };
-        if (!d.salesCode) return NextResponse.json({ kode: "INPUT_TIDAK_VALID", error: "salesCode wajib." }, { status: 400 });
+        if (!d.salesCode) return NextResponse.json({ kode: "INPUT_TIDAK_VALID", error: "Pilih salesman dulu." }, { status: 400 });
         const r = await buatTindakan(d, p, hariIni);
         if ("galat" in r) return jawabGalat(r.galat);
         await writeKontrolAudit("tindakan_sales", r.id, "buat", p.id, p.nama, d);

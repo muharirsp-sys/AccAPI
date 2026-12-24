@@ -136,16 +136,16 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
 
     let isi: ReactNode;
     if (!salesCode && tim !== null && tim.length === 0) {
-        isi = <EmptyState title="Belum ada salesman di tim Anda" message="Salesman muncul setelah Admin Sales mengisi SPV/SM mereka di Hierarki Sales." />;
+        isi = <EmptyState title="Belum ada salesman di tim Anda" message="Salesman muncul sesudah Admin Sales mengisi SPV/SM mereka di tab Struktur Tim." />;
     } else if (tanpaJks) {
         isi = <EmptyState title={tanpaJks.title} message={tanpaJks.message} />;
     } else if (!salesCode) {
         isi = tim === null ? <EmptyState title="Isi kode salesman" message="Toko tidak order tampil per salesman." />
             : <EmptyState title="Pilih salesman tim Anda" message="Toko tidak order tampil per salesman." />;
     } else if (!principle) {
-        isi = <EmptyState title="Pilih principal" message={`JKS dalam cakupan Anda memuat ${daftarPrincipal.length} principal; toko tidak order tampil per principal.`} />;
+        isi = <EmptyState title="Pilih principal" message={`JKS yang Anda pegang berisi ${daftarPrincipal.length} principal. Toko tidak order tampil per principal.`} />;
     } else if (load.status === "galat" && rows.length === 0) {
-        isi = <ErrorState title="Data gagal dimuat" message={`${load.error} Ini bukan daftar kosong.`} onRetry={muatUlang} />;
+        isi = <ErrorState title="Data gagal dimuat" message={`${load.error} Daftarnya belum tentu kosong.`} onRetry={muatUlang} />;
     } else if (!data) {
         isi = <Skeleton rows={4} label="Memuat toko tidak order" />;
     } else if (rows.length === 0) {
@@ -159,7 +159,7 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
                         <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatUlang}>Coba lagi</button>
                     </MessageStrip>
                 )}
-                {tanpaAlasan > 0 && <MessageStrip tone="warn" title={`${tanpaAlasan} toko belum punya alasan tersimpan.`}>Setiap toko tidak order wajib beralasan.</MessageStrip>}
+                {tanpaAlasan > 0 && <MessageStrip tone="warn" title={`${tanpaAlasan} toko belum punya alasan tersimpan.`}>Setiap toko tidak order wajib diisi alasannya.</MessageStrip>}
                 <Section title="Toko tidak order" subtitle={`${rows.length} toko`}>
                     <ul aria-label="Toko tidak order" style={{ listStyle: "none", padding: 0 }}>
                         {rows.map((r) => {
@@ -197,10 +197,10 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
                                     <div className="fi-btnrow">
                                         <Button variant={draf ? "primary" : "secondary"} icon={<Save className="fi-icon" aria-hidden />} busy={menyimpan === r.custCode}
                                             disabled={Boolean(tanpaIzin) || !a.reasonCode || (menyimpan !== null && menyimpan !== r.custCode)}
-                                            disabledReason={tanpaIzin ?? (!a.reasonCode ? "Pilih alasan dulu" : "Menunggu simpanan lain selesai")}
+                                            disabledReason={tanpaIzin ?? (!a.reasonCode ? "Pilih alasan dulu" : "Tunggu alasan toko lain selesai disimpan")}
                                             onClick={() => void simpan(r)}>Simpan alasan</Button>
                                     </div>
-                                    {(tanpaIzin || (menyimpan !== null && menyimpan !== r.custCode)) && <p className="fi-small fi-why">{tanpaIzin ?? "Menunggu simpanan toko lain selesai."}</p>}
+                                    {(tanpaIzin || (menyimpan !== null && menyimpan !== r.custCode)) && <p className="fi-small fi-why">{tanpaIzin ?? "Tunggu alasan toko lain selesai disimpan."}</p>}
                                 </li>
                             );
                         })}
@@ -218,7 +218,7 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
                     <CalendarDays className="fi-icon" aria-hidden /><span>{tanggalPanjang(tanggal)} · WITA</span>
                     {salesCode && <span><span className="fi-mono">{salesCode}</span>{principle ? ` · ${principle}` : ""}</span>}
                 </p>
-                <p className="fi-small fi-muted">Tidak boleh ada toko tanpa alasan. Setiap toko tidak order wajib terdokumentasi.</p>
+                <p className="fi-small fi-muted">Setiap toko tidak order wajib diisi alasannya.</p>
             </div>
             <div className="fi-formgrid">
                 {daftarPrincipal.length > 1 && (
@@ -259,7 +259,7 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
             </div>
             {salesman && beku.berganti && (
                 <MessageStrip tone="warn" title="Tanggal sudah berganti.">
-                    Toko dan isian yang tampil masih untuk {tanggalPanjang(tanggal)}; tidak ada yang dibuang.{" "}
+                    Toko dan isian di layar masih untuk {tanggalPanjang(tanggal)}. Tidak ada yang dibuang.{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={beku.pakaiHariBaru}>Muat {tanggalPanjang(beku.hariBaru)}</button>
                 </MessageStrip>
             )}
@@ -272,7 +272,7 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
             {nDraf > 0 && <p className="fi-draft" role="status">{nDraf} alasan belum disimpan.</p>}
             {isi}
             {/* Owner 8 Okt (#132): "Toko tutup" kini kode R15 sendiri; foto buktinya diambil di wizard Kunjungan (check-out), bukan di daftar ini. */}
-            <p className="fi-small fi-subtle">Toko tutup (R15): selesaikan lewat Kunjungan tokonya. Foto bukti toko tutup wajib, tanpa merchandising.</p>
+            <p className="fi-small fi-subtle">Toko tutup (R15): selesaikan lewat Kunjungan tokonya, dengan foto bukti toko tutup.</p>
         </section>
     );
 }

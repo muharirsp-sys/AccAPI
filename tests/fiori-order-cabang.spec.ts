@@ -7,7 +7,7 @@
  *   Tahap 2 (O1 putaran 1): simpan Order Sales + Order Baru membawa `sidik` pratinjau terakhir; PRATINJAU_BERUBAH = belum tersimpan, angka baru +
  *   konfirmasi ulang; ubah isian = sidik lama batal (Kirim terkunci sampai pratinjau segar); kode galat baru jadi kalimat; harga petugas hanya
  *   untuk baris tanpa harga master; ORDER_GANDA + konfirmasi; flag cabangTanpaBarang.
- *   O3: panel "Biasa diambil toko ini" (riwayat beli toko) di Order Sales 390 px + Order baru — Tambah = baris baru + pratinjau baru.
+ *   O3: panel "Biasa dibeli toko ini" (riwayat beli toko) di Order Sales 390 px + Order baru — Tambah = baris baru + pratinjau baru.
  *   O3 putaran 1: catatan faktur rusak dilewati; ganti pelanggan saat Tambah masih membaca barang = dibatalkan (baris pelanggan lama tak masuk).
  * Caller: Playwright lokal (LOCAL_AUTH_BYPASS=true = izin admin):
  *   `npx playwright test tests/fiori-order-cabang.spec.ts --config <config lokal> --workers=1 --output=test-results/order-cabang`.
@@ -66,7 +66,7 @@ test("Order Sales: cari pelanggan (jeda 300 ms, min 2 huruf, hanya cabang sendir
     await cari.fill("P");
     await page.waitForTimeout(700);
     expect(dengan(log.pelanggan)).toHaveLength(0);
-    await expect(main.getByText("Hasil muncul setelah 2 huruf pertama.")).toBeVisible();
+    await expect(main.getByText("Hasil muncul sesudah 2 huruf pertama.")).toBeVisible();
     // Ketik cepat (jeda antar ketukan < 300 ms): tepat SATU permintaan, untuk kata terakhir.
     await cari.fill("");
     await cari.pressSequentially("PELANG", { delay: 40 });
@@ -142,7 +142,7 @@ test("Order Sales: akun belum ditautkan / karyawan tidak aktif = penjelasan 'hub
     await mockWebsales(page);
     const main = await bukaSales(page);
     await expect(main.getByText("Akun Anda belum dihubungkan ke karyawan Accurate.")).toBeVisible(NAV);
-    await expect(main).toContainText("Hubungi Admin untuk menautkan akun Anda");
+    await expect(main).toContainText("Hubungi Admin untuk menghubungkan akun Anda");
     await expect(main.getByLabel("Cari pelanggan")).toHaveCount(0);
     await expect(main.getByRole("heading", { name: "Pelanggan" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Kirim order…" })).toHaveCount(0);
@@ -197,7 +197,7 @@ test("Order Sales: kosong dengan sebab — pelanggan tak ada, barang tak cocok, 
     const main = await bukaSales(page);
     await main.getByLabel("Cari pelanggan").fill("ZZ");
     await expect(main.getByRole("heading", { name: "Tidak ada pelanggan “ZZ”" })).toBeVisible(NAV);
-    await expect(main).toContainText("Pencarian hanya mencakup cabang Anda");
+    await expect(main).toContainText("Yang dicari hanya cabang Anda");
     await pilihPelanggan(main, "PELANG", "PELANGGAN A");
 
     const b1 = main.getByRole("listitem", { name: "Barang 1" });
@@ -209,7 +209,7 @@ test("Order Sales: kosong dengan sebab — pelanggan tak ada, barang tak cocok, 
     opsi.barang = (url) => (url.searchParams.has("q") ? { body: { ok: true, tanggal: HARI_INI, branchId: 50, cabangTanpaBarang: true, items: [] } } : undefined);
     await b1.getByLabel("Cari barang").fill("RR");
     await expect(b1.getByRole("heading", { name: "Cabang CABANG A belum punya barang yang bisa diorder" })).toBeVisible(NAV);
-    await expect(b1).toContainText("Hubungi Admin untuk menyinkronkan master barang");
+    await expect(b1).toContainText("Hubungi Admin untuk menyinkronkan data barang");
     expect(log.barang.filter((u) => u.searchParams.has("q") && u.searchParams.get("q") === "RR")).toHaveLength(1); // satu permintaan: flag dari server, bukan tebakan
 });
 
@@ -288,7 +288,7 @@ test("Order Sales: barang tanpa harga master sah tidak bisa dipesan (pencarian +
     opsi.preview = () => ({ status: 409, body: { ok: false, kode: "HARGA_BELUM_ADA", error: "Harga belum tersedia dari Accurate untuk: A-9", missing: ["A-9"] } });
     await b1.getByLabel("Satuan").selectOption("KRT");
     await expect(b1).toContainText("Harga belum ada", NAV);
-    await expect(b1).toContainText("Minta petugas melengkapinya");
+    await expect(b1).toContainText("Minta petugas mengisi harga barang ini di Accurate");
     const kirim = page.getByRole("button", { name: "Kirim order…" });
     await expect(kirim).toBeDisabled();
     await expect(kirim).toHaveAttribute("title", "Harga barang 1 belum ada di Accurate untuk cabang ini; belum bisa dikirim");
@@ -462,7 +462,7 @@ test.describe("ponsel 390 px (layar sentuh)", () => {
         const main = page.locator("main");
         await main.getByLabel("Cari pelanggan").fill("PEL");
         await expect(main.getByRole("list", { name: "Hasil pencarian pelanggan" }).getByRole("button")).toHaveCount(5, NAV);
-        await expect(main.getByLabel("Saring cabang")).toBeVisible();
+        await expect(main.getByLabel("Filter cabang")).toBeVisible();
         await noOverflow(page);
         await target44(main);
         await page.screenshot({ path: "test-results/order-cabang/ponsel-baru-pelanggan.png", fullPage: true });
@@ -483,7 +483,7 @@ test("Order baru: cari pelanggan semua cabang + saring cabang; barang mengikuti 
     await expect(hasil.getByRole("button")).toHaveCount(5, NAV); // semua cabang
     await expect(hasil).toContainText("Cabang CABANG B");
     await expect(hasil).toContainText("Cabang CABANG C");
-    const saring = main.getByLabel("Saring cabang");
+    const saring = main.getByLabel("Filter cabang");
     await expect(saring.locator("option")).toHaveText(["Semua cabang", "CABANG A", "CABANG B", "CABANG C"]);
     await saring.selectOption({ label: "CABANG B" });
     await expect(hasil.getByRole("button")).toHaveCount(1, NAV);
@@ -561,7 +561,7 @@ test("Order baru: 20 hasil teratas = petunjuk persempit pencarian (bukan seolah 
     const main = page.locator("main");
     await main.getByLabel("Cari pelanggan").fill("PELANGGAN X");
     await expect(main.getByRole("list", { name: "Hasil pencarian pelanggan" }).getByRole("button")).toHaveCount(20, NAV);
-    await expect(main.getByText("Menampilkan 20 teratas. Persempit pencarian dengan nama atau kode yang lebih lengkap.")).toBeVisible();
+    await expect(main.getByText("Menampilkan 20 teratas. Ketik nama atau kode yang lebih lengkap.")).toBeVisible();
 });
 
 test("Order baru: ganti pelanggan ke cabang lain dengan baris terisi = konfirmasi (baris dibuang, tidak diam); cabang sama = baris tetap; batal = tidak berubah", async ({ page }) => {
@@ -650,7 +650,7 @@ test("Order baru: cabang tanpa barang dijelaskan; pelanggan tanpa channel ditaha
     await main.getByRole("group", { name: "Pelanggan terpilih" }).getByRole("button", { name: "Ganti pelanggan" }).click();
     await main.getByLabel("Cari pelanggan").fill("PELANGGAN A");
     await main.getByRole("list", { name: "Hasil pencarian pelanggan" }).getByRole("button", { name: /PELANGGAN A/ }).click();
-    opsi.preview = () => ({ status: 409, body: { ok: false, kode: "PELANGGAN_SUSPENDED", error: "Pelanggan C-01 (PELANGGAN A) nonaktif (suspended) di Accurate; tidak bisa diorder." } });
+    opsi.preview = () => ({ status: 409, body: { ok: false, kode: "PELANGGAN_SUSPENDED", error: "Pelanggan C-01 (PELANGGAN A) nonaktif di Accurate, jadi tidak bisa diorder." } });
     await b1.getByLabel("Jumlah").fill("5");
     await expect(main.getByRole("alert").filter({ hasText: "Pelanggan nonaktif di Accurate." })).toBeVisible(NAV);
     await expect(main.getByRole("alert").filter({ hasText: "Pilih pelanggan lain, atau aktifkan kembali di Accurate lalu sinkronkan." })).toBeVisible();
@@ -846,9 +846,9 @@ test("Order Sales (sidik): perkiraan gagal = Kirim terkunci + Hitung ulang (serv
     opsi.preview = () => (gagal ? "putus" : undefined);
     const { main, b1 } = await isiSalesSiap(page);
     const kirim = main.getByRole("button", { name: "Kirim order…" });
-    await expect(main.getByText("Perkiraan harga tidak tersedia.")).toBeVisible(NAV);
+    await expect(main.getByText("Harga belum bisa dihitung.")).toBeVisible(NAV);
     await expect(kirim).toBeDisabled();
-    await expect(kirim).toHaveAttribute("title", "Perkiraan harga belum tersedia; hitung ulang dulu");
+    await expect(kirim).toHaveAttribute("title", "Perkiraan harga belum ada; hitung ulang dulu");
     gagal = false;
     await main.getByRole("button", { name: "Hitung ulang" }).click();
     await expect(b1).toContainText("Harga ada", NAV);
@@ -857,7 +857,7 @@ test("Order Sales (sidik): perkiraan gagal = Kirim terkunci + Hitung ulang (serv
     // channel_masalah dari pratinjau: simpan pasti ditolak CHANNEL_BEDA_MASTER — tampil dan Kirim ditahan.
     opsi.channelMasalah = "Channel outlet C-01 menurut master MT, bukan GT";
     await b1.getByLabel("Jumlah").fill("3");
-    await expect(main.getByText("Channel pelanggan berbeda dari master.")).toBeVisible(NAV);
+    await expect(main.getByText("Channel pelanggan berbeda dari Accurate.")).toBeVisible(NAV);
     await expect(main).toContainText("menurut master MT, bukan GT");
     await expect(kirim).toBeDisabled();
     await expect(kirim).toHaveAttribute("title", "Channel outlet C-01 menurut master MT, bukan GT");
@@ -882,8 +882,8 @@ test("Order Sales (kode galat simpan): SIDIK_WAJIB dan KONFIGURASI_SERVER = kali
 
     wsOpsi.tolak = { status: 503, body: { ok: false, detail: "CRON_SECRET belum di-set", kode: "KONFIGURASI_SERVER" } };
     await dlg.getByRole("button", { name: "Kirim order" }).click();
-    await expect(dlg.getByRole("alert")).toContainText("Konfigurasi server bermasalah.");
-    await expect(dlg.getByRole("alert")).toContainText("Hubungi Admin untuk memperbaiki konfigurasi server");
+    await expect(dlg.getByRole("alert")).toContainText("Pengaturan server bermasalah.");
+    await expect(dlg.getByRole("alert")).toContainText("Order belum tersimpan. Hubungi Admin, lalu coba lagi.");
     await expect(dlg.getByRole("alert")).not.toContainText(/sesi login berakhir/i);
     await dlg.getByRole("button", { name: "Batal" }).click();
     await expect(main.getByRole("status").filter({ hasText: "Hasil kirim belum pasti." })).toHaveCount(0); // pasti tidak tersimpan
@@ -908,7 +908,7 @@ test("Order Sales: 'Order saya' menampilkan permintaan DITOLAK dengan sebabnya (
     await expect(saya).toContainText("#9a9a9a9a", NAV);
     await expect(saya).toContainText("Ditolak petugas");
     await expect(saya).toContainText("Hitungan berubah sejak pratinjau.");
-    await expect(saya).toContainText("buat order baru dengan isian yang sudah dibetulkan");
+    await expect(saya).toContainText("Betulkan isiannya, lalu buat order baru.");
     await expect(saya).not.toContainText("PRATINJAU_BERUBAH");
     await expect(saya).not.toContainText("Menunggu ditarik petugas");
 });
@@ -949,10 +949,10 @@ test("Order baru (sidik): simpan membawa sidik; PRATINJAU_BERUBAH = belum tersim
     await dlg.getByRole("button", { name: "Simpan dengan angka baru" }).click();
     await expect(dlg.getByRole("alert")).toContainText("Diduga order ganda.");
     await expect(dlg.getByRole("alert")).toContainText("Mirip dengan order lain milik outlet ini");
-    await expect(dlg.getByRole("alert")).toContainText("Periksa Order Masuk dulu. Bila memang BUKAN order ganda, centang konfirmasi di dialog lalu simpan lagi.");
+    await expect(dlg.getByRole("alert")).toContainText("Periksa Order Masuk dulu. Bila memang bukan order ganda, centang konfirmasinya, lalu simpan lagi.");
     expect(orders.simpan[1].sidik).toBe(log.sidik.at(-1));
     expect(orders.simpan[1].confirm_duplicate).toBeUndefined();
-    const ya = dlg.getByRole("checkbox", { name: /BUKAN order ganda/ });
+    const ya = dlg.getByRole("checkbox", { name: /bukan order ganda/ });
     await expect(dlg.getByRole("button", { name: "Simpan dengan angka baru" })).toBeDisabled();
     await ya.check();
     await expect(dlg.getByRole("button", { name: "Simpan dengan angka baru" })).toBeEnabled();
@@ -988,7 +988,7 @@ test("Order baru (sidik): mengubah barang/jumlah membatalkan sidik lama; KONFIGU
     await simpan.click();
     const dlg = page.getByRole("dialog");
     await dlg.getByRole("button", { name: "Simpan order" }).click();
-    await expect(dlg.getByRole("alert")).toContainText("Konfigurasi server bermasalah.");
+    await expect(dlg.getByRole("alert")).toContainText("Pengaturan server bermasalah.");
     await expect(dlg.getByRole("alert")).toContainText("Hubungi Admin");
     await expect(dlg.getByRole("alert")).not.toContainText(/sesi login berakhir/i);
     expect(orders.simpan[0].sidik).toBe(log.sidik.at(-1));
@@ -1009,7 +1009,7 @@ test("Order baru: HARGA_PETUGAS_TIDAK_DIIZINKAN (baris berharga master + harga p
     await b1.getByLabel("Satuan").selectOption("KRT");
     await expect(b1).toContainText("Harga master", NAV);
     // Server menolak (mis. data master berubah sesudah klasifikasi layar): kalimat per baris + tindakan, bukan layar kosong.
-    opsi.preview = () => ({ status: 409, body: { ok: false, kode: "HARGA_PETUGAS_TIDAK_DIIZINKAN", error: "Harga master cabang CABANG A sudah ada untuk: A-1 KRT (Rp 576000). Harga petugas hanya untuk barang TANPA harga master; kosongkan harganya.",
+    opsi.preview = () => ({ status: 409, body: { ok: false, kode: "HARGA_PETUGAS_TIDAK_DIIZINKAN", error: "Harga master cabang CABANG A sudah ada untuk: A-1 KRT (Rp 576000). Harga petugas hanya untuk barang tanpa harga master. Kosongkan harganya.",
         barang: [{ code: "A-1", unit: "KRT", hargaMaster: 576000 }] } });
     await b1.getByLabel("Jumlah").fill("3");
     await expect(b1.getByRole("alert")).toContainText("Sudah punya harga master Rp 576.000; harga petugas hanya untuk barang tanpa harga master.", NAV);
@@ -1020,7 +1020,7 @@ test("Order baru: HARGA_PETUGAS_TIDAK_DIIZINKAN (baris berharga master + harga p
     expect(log.preview.every((b) => b.lines.every((l) => !l.price))).toBe(true);
 });
 
-test("Order Sales + Order baru: angka pratinjau berlabel 'sebelum PPN'; harga dari cabang default bertanda kecil 'harga cabang default'", async ({ page }) => {
+test("Order Sales + Order baru: angka pratinjau berlabel 'sebelum PPN'; harga dari cabang default bertanda kecil 'harga bawaan cabang'", async ({ page }) => {
     const { opsi } = await mockOrderCabang(page, { peran: "sales" });
     await mockWebsales(page, { cabang: opsi });
     await bukaSales(page);
@@ -1029,7 +1029,7 @@ test("Order Sales + Order baru: angka pratinjau berlabel 'sebelum PPN'; harga da
     await expect(panel).toContainText("Netto estimasi (sebelum PPN)", NAV);
     await expect(panel).toContainText("Angka di atas sebelum PPN; PPN 11% ditambahkan saat faktur.");
     await expect(main.getByText("netto estimasi Rp 1.036.800 sebelum PPN")).toBeVisible();
-    await expect(b1).not.toContainText("harga cabang default"); // cabang pelanggan punya baris harga sendiri
+    await expect(b1).not.toContainText("harga bawaan cabang"); // cabang pelanggan punya baris harga sendiri
     await main.getByRole("button", { name: "Kirim order…" }).click();
     await expect(page.getByRole("dialog")).toContainText("Netto estimasi (sebelum PPN)");
     await page.getByRole("dialog").getByRole("button", { name: "Batal" }).click();
@@ -1040,7 +1040,7 @@ test("Order Sales + Order baru: angka pratinjau berlabel 'sebelum PPN'; harga da
         return j;
     };
     await b1.getByLabel("Jumlah").fill("3");
-    await expect(b1).toContainText("harga cabang default · CABANG DEFAULT", NAV);
+    await expect(b1).toContainText("harga bawaan cabang · CABANG DEFAULT", NAV);
 });
 
 test("Order baru: ringkasan 'sebelum PPN' + PPN 11% + total faktur; BONUS_TIDAK_BISA_DIORDER = program promo tidak bisa dipakai (kalimat + tindakan), Simpan terkunci", async ({ page }) => {
@@ -1080,13 +1080,13 @@ test("Order Sales + Order baru: ATURAN_TERBIT_RUSAK (keadaan server) = kalimat '
     await expect(kirim).toBeEnabled(NAV);
     opsi.preview = () => ({ status: 409, body: { ok: false, kode: "ATURAN_TERBIT_RUSAK", error: "Aturan terbit d1d1d1d1 program P-1 tidak lolos validasi: harga negatif" } });
     await main.getByLabel("Jumlah").first().fill("3");
-    const strip = main.getByRole("alert").filter({ hasText: "Aturan promo terbit rusak." });
+    const strip = main.getByRole("alert").filter({ hasText: "Ada promo terbit yang salah." });
     await expect(strip).toBeVisible(NAV);
     await expect(strip).toContainText("tidak lolos validasi: harga negatif");
     await expect(strip).toContainText("bukan karena isian Anda");
     await expect(strip).not.toContainText("ATURAN_TERBIT_RUSAK");
     await expect(kirim).toBeDisabled();
-    await expect(kirim).toHaveAttribute("title", /^Aturan promo terbit rusak\. Order belum bisa dihitung/);
+    await expect(kirim).toHaveAttribute("title", /^Ada promo terbit yang salah\. Order belum bisa dihitung/);
 });
 
 // ---------------------------------------------------------------------------------------------- Promo "hampir dapat" (kartu ajakan di baris)
@@ -1200,7 +1200,7 @@ test("Order baru (promo hampir dapat): beberapa saran satu baris tampil SEMUA ur
 /** Server hipotetis: harga master A-2 LSN SUDAH terbit (daftar pencarian masih usang: LSN tanpa harga). Dengan harga petugas = ditolak; tanpa = dihitung dari master Rp 50.000. */
 function masterA2Terbit(b: PreviewBody): Jawab {
     if (b.lines.some((l) => l.code === "A-2" && l.price)) {
-        return { status: 409, body: { ok: false, kode: "HARGA_PETUGAS_TIDAK_DIIZINKAN", error: "Harga master cabang CABANG A sudah ada untuk: A-2 LSN (Rp 50000). Harga petugas hanya untuk barang TANPA harga master; kosongkan harganya.",
+        return { status: 409, body: { ok: false, kode: "HARGA_PETUGAS_TIDAK_DIIZINKAN", error: "Harga master cabang CABANG A sudah ada untuk: A-2 LSN (Rp 50000). Harga petugas hanya untuk barang tanpa harga master. Kosongkan harganya.",
             barang: [{ code: "A-2", unit: "LSN", hargaMaster: 50000 }] } };
     }
     const j = pratinjauContoh({ ...b, lines: b.lines.map((l) => (l.code === "A-2" ? { ...l, price: "50000" } : l)) });
@@ -1292,7 +1292,7 @@ test("Order Sales (putaran 1 peninjau #5): jawaban 2xx tanpa ok ({}) = hasil kir
     await page.getByRole("dialog").getByRole("button", { name: "Kirim order" }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect(main.getByRole("status").filter({ hasText: "Hasil kirim belum pasti." })).toBeVisible();
-    await expect(main.getByText("Permintaan ditolak server")).toHaveCount(0);
+    await expect(main.getByText("Belum berhasil")).toHaveCount(0);
     await expect(kirim).toBeDisabled();
     await expect(kirim).toHaveAttribute("title", "Periksa Order saya dulu; order terakhir mungkin sudah masuk");
     expect(ws.kirim).toHaveLength(1);
@@ -1343,7 +1343,7 @@ test("Order baru (putaran 1 peninjau #6): jumlah desimal ditolak di kolomnya, Si
     await expect(simpan).toBeEnabled(NAV);
 });
 
-test("Order Sales (putaran 1 peninjau #7): 'harga cabang default' hanya dari flag server hargaDefault — nama cabang harga yang berbeda tanpa flag TIDAK ditebak sebagai default", async ({ page }) => {
+test("Order Sales (putaran 1 peninjau #7): 'harga bawaan cabang' hanya dari flag server hargaDefault — nama cabang harga yang berbeda tanpa flag TIDAK ditebak sebagai default", async ({ page }) => {
     const { opsi } = await mockOrderCabang(page, { peran: "sales" });
     await mockWebsales(page, { cabang: opsi });
     await bukaSales(page);
@@ -1357,10 +1357,10 @@ test("Order Sales (putaran 1 peninjau #7): 'harga cabang default' hanya dari fla
     opsi.preview = ubahCabang(false); // nama cabang harga != cabang pelanggan, tetapi server TIDAK menandai default
     await b1.getByLabel("Jumlah").fill("3");
     await expect(b1).toContainText("Harga ada", NAV);
-    await expect(b1).not.toContainText("harga cabang default");
+    await expect(b1).not.toContainText("harga bawaan cabang");
     opsi.preview = ubahCabang(true); // server menandai default
     await b1.getByLabel("Jumlah").fill("4");
-    await expect(b1).toContainText("harga cabang default · CABANG LAIN", NAV);
+    await expect(b1).toContainText("harga bawaan cabang · CABANG LAIN", NAV);
 });
 
 test("Order Sales (putaran 1 peninjau #8): dua ketukan cepat pada tombol konfirmasi Kirim saat server lambat = tepat 1 POST (penjaga inFlight)", async ({ page }) => {
@@ -1529,7 +1529,7 @@ test("Order baru (putaran 2 peninjau #2): simpan dijawab 2xx tanpa ok/id ({} ata
     expect(orders.simpan).toHaveLength(2);
 });
 
-// ------------------------------------------------------------------ O3: riwayat beli toko ("Biasa diambil toko ini")
+// ------------------------------------------------------------------ O3: riwayat beli toko ("Biasa dibeli toko ini")
 
 /** 12 barang (server sudah mengurutkan rata-rata terbesar): 10 teratas + "Lihat semua". B-1 = barang cabang lain (tak bisa diorder); F-1 = tanpa
  * cabang dengan alasan bertag PANJANG (bentuk `alasanBonus`) — putaran 2: alasan panjang tidak boleh meruntuhkan kolom nama di 390 px. */
@@ -1554,7 +1554,7 @@ test.describe("O3 riwayat beli — ponsel 390 px", () => {
         await page.goto("/sales", NAV);
         const main = page.locator("main");
         await expect(main.getByLabel("Cari pelanggan")).toBeVisible(NAV);
-        const panel = main.getByRole("region", { name: "Biasa diambil toko ini" });
+        const panel = main.getByRole("region", { name: "Biasa dibeli toko ini" });
         await expect(panel).toHaveCount(0); // belum ada pelanggan = belum ada panel
         expect(diminta).toEqual([]);
 
@@ -1592,14 +1592,14 @@ test.describe("O3 riwayat beli — ponsel 390 px", () => {
         await expect(daftar.getByRole("button", { name: "Tambah 2 LSN BARANG A4" })).toBeVisible(); // rata 1,2 − 0 -> ke atas 2 (bukan 1)
         await expect(panel).toContainText("stok toko wajib diisi, 0 bila habis");
         await expect(panel).toContainText("2 dari 8 faktur sejak 15/07/2026 belum punya rincian barang");
-        await expect(panel).toContainText("Bonus promo tidak dihitung; retur belum dikurangkan.");
+        await expect(panel).toContainText("Bonus promo tidak dihitung dan retur belum dikurangkan.");
         await panel.getByRole("button", { name: "Lihat semua (12)" }).click();
         await expect(daftar.getByRole("listitem")).toHaveCount(12);
         await panel.getByRole("button", { name: "Tampilkan 10 teratas" }).click();
         await expect(daftar.getByRole("listitem")).toHaveCount(10);
         await noOverflow(page);
         await target44(panel);
-        await panel.getByRole("heading", { name: "Biasa diambil toko ini" }).scrollIntoViewIfNeeded();
+        await panel.getByRole("heading", { name: "Biasa dibeli toko ini" }).scrollIntoViewIfNeeded();
         await page.screenshot({ path: "test-results/order-cabang/o3-sales-riwayat.png", fullPage: true });
 
         // Stok toko menutup rata-rata (3 ≥ 2,5) = "Stok toko cukup", tanpa tombol; stok 1 -> saran 2,5 − 1 = 1,5 -> ke atas 2.
@@ -1662,7 +1662,7 @@ test("O3 Order Sales: keadaan panel — memuat, galat + Coba lagi (bukan 'belum 
     await mockWebsales(page);
     const main = await bukaSales(page);
     await pilihPelanggan(main, "PELANG", "PELANGGAN A");
-    const panel = main.getByRole("region", { name: "Biasa diambil toko ini" });
+    const panel = main.getByRole("region", { name: "Biasa dibeli toko ini" });
     await expect(panel.getByText("Memuat riwayat beli toko")).toBeAttached(NAV);
     lepas();
     await expect(panel).toContainText("Riwayat beli toko belum terbaca.", NAV);
@@ -1689,8 +1689,8 @@ test("O3 Order Sales: keadaan panel — memuat, galat + Coba lagi (bukan 'belum 
     await main.getByRole("button", { name: "Ganti pelanggan" }).click();
     await main.getByLabel("Cari pelanggan").fill("PELANGGAN B");
     await main.getByRole("list", { name: "Hasil pencarian pelanggan" }).getByRole("button", { name: /PELANGGAN B/ }).click();
-    await expect(panel).toContainText("Ada 3 faktur sejak 15/07/2026, tetapi rincian barangnya belum tersedia", NAV);
-    await expect(panel).toContainText("1 faktur toko ini dilewati karena tanggal atau isinya tidak terbaca di data kami"); // putaran 1 butir 3
+    await expect(panel).toContainText("Ada 3 faktur sejak 15/07/2026, tetapi rincian barangnya belum ada", NAV);
+    await expect(panel).toContainText("1 faktur toko ini tidak ikut dihitung karena tanggal atau isinya tidak terbaca"); // putaran 1 butir 3
     await expect(panel.getByRole("list")).toHaveCount(0);
     await main.getByRole("button", { name: "Ganti pelanggan" }).click();
     await main.getByLabel("Cari pelanggan").fill("PELANGGAN D");
@@ -1712,7 +1712,7 @@ test("O3 putaran 1: ganti pelanggan saat Tambah masih membaca barang = pembacaan
     await mockWebsales(page);
     const main = await bukaSales(page);
     await pilihPelanggan(main, "PELANG", "PELANGGAN A");
-    const panel = main.getByRole("region", { name: "Biasa diambil toko ini" });
+    const panel = main.getByRole("region", { name: "Biasa dibeli toko ini" });
     await panel.getByLabel("Stok toko BARANG A (KRT)").fill("0", NAV);
     await panel.getByRole("button", { name: "Tambah 3 KRT BARANG A" }).click();
     await expect.poll(() => log.barang.some((u) => u.searchParams.get("q") === "A-1"), NAV).toBe(true); // pembacaan berangkat, ditahan
@@ -1721,7 +1721,7 @@ test("O3 putaran 1: ganti pelanggan saat Tambah masih membaca barang = pembacaan
     await main.getByLabel("Cari pelanggan").fill("PELANGGAN B");
     await main.getByRole("list", { name: "Hasil pencarian pelanggan" }).getByRole("button", { name: /PELANGGAN B/ }).click();
     // Pelanggan baru: 0 faktur terbaca tetapi 2 dilewati = bukan "belum punya riwayat" (butir 3).
-    await expect(panel).toContainText("2 faktur toko ini dilewati karena tanggal atau isinya tidak terbaca", NAV);
+    await expect(panel).toContainText("2 faktur toko ini tidak ikut dihitung karena tanggal atau isinya tidak terbaca", NAV);
     await expect(panel).not.toContainText("belum punya riwayat faktur");
     lepas();
     await page.waitForTimeout(1500); // beri kesempatan jawaban basi tiba (sebelum perbaikan: baris A-1 pelanggan A masuk di sini)
@@ -1740,7 +1740,7 @@ test("Stok live (12 Nov): kartu meminta /api/items/stok per barang terpilih; gag
     await pilihPelanggan(main, "PELANG", "PELANGGAN A");
     const b1 = main.getByRole("listitem", { name: "Barang 1" });
     await pilihBarang(b1, "A-1", "BARANG A");
-    await expect(b1.getByRole("group", { name: "Barang 1 terpilih" })).toContainText("Stok GD01: 12 KRT 3 PCS · per sinkron; stok terkini gagal dibaca", NAV);
+    await expect(b1.getByRole("group", { name: "Barang 1 terpilih" })).toContainText("Stok GD01: 12 KRT 3 PCS · data sinkron terakhir; stok terkini gagal dibaca", NAV);
     expect(log.stok.map((u) => u.searchParams.get("no"))).toContain("A-1");
     // A-4 belum pernah tersinkron (tanpa angka sync): angka live tetap tampil.
     await main.getByRole("button", { name: "Tambah barang" }).click();
@@ -1757,7 +1757,7 @@ test("O3 Order baru (petugas): panel riwayat; Tambah barang berharga master + ba
     await page.goto("/orders/baru", NAV);
     const main = page.locator("main");
     await pilihPelanggan(main, "PELANGGAN A", "PELANGGAN A");
-    const panel = main.getByRole("region", { name: "Biasa diambil toko ini" });
+    const panel = main.getByRole("region", { name: "Biasa dibeli toko ini" });
     await expect(panel.getByRole("list", { name: "Riwayat beli toko" }).getByRole("listitem")).toHaveCount(2, NAV);
     await panel.getByRole("button", { name: "Tambah 3 KRT BARANG A" }).click();
     const b1 = main.getByRole("listitem", { name: "Barang 1" });

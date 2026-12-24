@@ -17,7 +17,7 @@ export async function GET(req: Request) {
     if (gate.response) return gate.response;
     try {
         const p = new URL(req.url).searchParams, k = (n: string) => p.get(n)?.trim() ?? "", salesCode = k("salesCode"), custCode = k("custCode"), principle = k("principle"), date = k("date"), hariIni = witaToday();
-        if (!salesCode || !custCode || !principle || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return NextResponse.json({ error: "salesCode, custCode, principle, dan date wajib." }, { status: 400 });
+        if (!salesCode || !custCode || !principle || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return NextResponse.json({ error: "Data kunjungan belum lengkap. Muat ulang halaman." }, { status: 400 });
         if (!await divisiSalesSah(await resolveScope(gate.session), salesCode, principle, date)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         const pel = (await pelangganCabang([custCode], principle))(custCode);
         const [kirim, retur] = await Promise.all([pel ? kirimToko(pel.customerNo, hariIni) : [], returToko(custCode, principle, hariIni)]);

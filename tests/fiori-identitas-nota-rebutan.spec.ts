@@ -1,7 +1,7 @@
 /*
  * Tujuan: P0.2 + P0.3 (owner 21 Des 2026) di layar — (1) kartu Rute: penanda identitas toko (Belum di divisi ini / Nonaktif / Tidak ada /
  *   Kode ganda) + kalimatnya, NOO & server lama tanpa penanda, strip karyawan Accurate nonaktif; (2) Kunjungan: strip identitas toko;
- *   (3) Kontrol JKS: Kesiapan identitas rute + unduh CSV; (4) Incaso Form Tagihan: Nota rebutan menunggu keputusan, pilih salesman = Pulihkan.
+ *   (3) Kontrol JKS: Kesiapan toko di rute + unduh CSV; (4) Incaso Form Tagihan: Nota rebutan menunggu keputusan, pilih salesman = Pulihkan.
  *   Data generik. Ponsel 390 px tanpa gulir menyamping; Admin 1280 px.
  * Caller: Playwright lokal (LOCAL_AUTH_BYPASS=true): `PLAYWRIGHT_BASE_URL=http://localhost:3019 npx playwright test tests/fiori-identitas-nota-rebutan.spec.ts`.
  *   SHOT_DIR = folder tangkapan (bawaan test-results/identitas).
@@ -106,7 +106,7 @@ test("Kunjungan: strip identitas toko dari GET visit", async ({ page }) => {
     await page.screenshot({ path: `${SHOT}/kunjungan-390.png`, fullPage: true });
 });
 
-test("Kontrol JKS: Kesiapan identitas rute + CSV untuk keputusan Admin JKS", async ({ page }) => {
+test("Kontrol JKS: Kesiapan toko di rute + CSV untuk keputusan Admin JKS", async ({ page }) => {
     const minta: string[] = [];
     await mockFk(page, ADMIN, (p, req) => {
         if (p !== "kesiapan") return undefined;
@@ -121,10 +121,10 @@ test("Kontrol JKS: Kesiapan identitas rute + CSV untuk keputusan Admin JKS", asy
     });
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/form-kontrol?tab=jks", NAV);
-    const sect = page.getByRole("region", { name: "Kesiapan identitas rute" });
-    await expect(sect.getByText("4 penugasan (2 salesman) belum siap.")).toBeVisible(NAV);
+    const sect = page.getByRole("region", { name: "Kesiapan toko di rute" });
+    await expect(sect.getByText("4 toko (2 salesman) belum siap.")).toBeVisible(NAV);
     await expect(sect.getByText("120 toko · 6 salesman")).toBeVisible();
-    await expect(sect.getByRole("table", { name: "Penugasan belum siap" }).locator("tbody tr")).toHaveCount(4);
+    await expect(sect.getByRole("table", { name: "Toko belum siap" }).locator("tbody tr")).toHaveCount(4);
     await expect(sect.locator("table tbody tr").filter({ hasText: "S-09" }).locator(".fi-badge")).toHaveText("Karyawan nonaktif");
     expect(minta[0]).toBe(HARI_INI);
     const unduh = page.waitForEvent("download");

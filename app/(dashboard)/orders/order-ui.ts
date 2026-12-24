@@ -80,7 +80,7 @@ export const sukses = (j: Jawaban): j is { status: number; data: Record<string, 
  */
 export const tidakPasti = (j: Jawaban) => galatDariJawaban(j).tidakPasti;
 
-export const BELUM_PASTI = "Server tidak memberi jawaban yang pasti, jadi hasilnya belum pasti. Data dimuat ulang; periksa dulu sebelum mengulang.";
+export const BELUM_PASTI = "Jawaban server tidak jelas, jadi hasilnya belum pasti. Data dimuat ulang; periksa dulu sebelum mengulang.";
 
 /** Jeda penjadwal tarik otomatis Order Sales (cron 5 menit, python_backend/routers/orders.py); hanya untuk teks layar. */
 export const JEDA_TARIK_MENIT = 5;
@@ -92,11 +92,11 @@ export const JEDA_TARIK_MENIT = 5;
 export function pesanJawaban(j: Jawaban, umum: string): string {
     const g = galatDariJawaban(j, "petugas");
     if (kodeDikenal(g.kode)) return kalimatPenolakan(g);
-    if (j.status === 0) return `${umum} Server tidak dapat dihubungi.`;
-    if (j.status === 401) return "Sesi login berakhir; masuk ulang lalu coba lagi.";
+    if (j.status === 0) return `${umum} Server tidak menjawab. Periksa sinyal, lalu coba lagi.`;
+    if (j.status === 401) return "Sesi login berakhir. Masuk ulang, lalu coba lagi.";
     const d = j.data ?? {};
     const teks = typeof d.detail === "string" ? d.detail : typeof d.error === "string" ? d.error : "";
-    if (j.status === 403) return teks || "Akun Anda tidak berhak atas aksi ini.";
+    if (j.status === 403) return teks || "Akun Anda tidak berhak melakukan ini.";
     return teks || umum;
 }
 
@@ -120,9 +120,9 @@ export type StatusOrder = { key: StatusKey; label: string; tone: Tone; busy?: bo
 
 /**
  * Status "sampai faktur": begitu order punya baris Antrean Faktur, status antrean yang berlaku (Di antrean → Difakturkan / Tidak pasti /
- * Ditolak). Tanpa baris antrean: status FastAPI (needs_price = Butuh harga, draft = Siap diantrekan). `outbox` undefined = status antrean
- * BELUM TERBACA (memuat / gagal) — kunci "belum", dipisahkan dari null (memang belum antre) dan TIDAK dihitung "Siap diantrekan",
- * supaya order yang sudah difakturkan tidak pernah tampil siap diantrekan.
+ * Ditolak). Tanpa baris antrean: status FastAPI (needs_price = Butuh harga, draft = Siap masuk antrean). `outbox` undefined = status antrean
+ * BELUM TERBACA (memuat / gagal) — kunci "belum", dipisahkan dari null (memang belum antre) dan TIDAK dihitung "Siap masuk antrean",
+ * supaya order yang sudah difakturkan tidak pernah tampil siap masuk antrean.
  */
 export function statusOrder(o: Pick<OrderRow, "status" | "result">, outbox: OutboxRow | null | undefined, memuat = false): StatusOrder {
     if (outbox) {
@@ -132,7 +132,7 @@ export function statusOrder(o: Pick<OrderRow, "status" | "result">, outbox: Outb
     }
     if (o.status === "needs_price" || o.result?.pending_price) return { key: "butuh", label: "Butuh harga", tone: "warn" };
     if (o.status === "draft") {
-        if (outbox === null) return { key: "siap", label: "Siap diantrekan", tone: "info" };
+        if (outbox === null) return { key: "siap", label: "Siap masuk antrean", tone: "info" };
         return memuat ? { key: "belum", label: "Memeriksa Antrean Faktur…", tone: "neu", busy: true } : { key: "belum", label: "Tersimpan · status antrean belum terbaca", tone: "neu" };
     }
     return { key: "lain", label: "Status tidak dikenal", tone: "neu" };

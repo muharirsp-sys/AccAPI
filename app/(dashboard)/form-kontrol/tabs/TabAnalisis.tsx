@@ -22,7 +22,7 @@ import { hariIniWita, useIzinFk } from "../shared";
 const NADA: Record<Status, Tone> = { sesuai: "pos", perhatian: "warn", tertinggal: "neg", belum: "neu" };
 const n = (x: number) => x.toLocaleString("id-ID"), bagian = (a: number, b: number) => (b > 0 ? `${n(Math.round((a / b) * 1000) / 10)}%` : "belum ada data");
 const namaKelompok = (k: KelompokTim) => k.kunci || (k.jenis === "spv" ? "Belum ada SPV" : k.jenis === "principal" ? "Belum ada principal" : "Semua Sales");
-const Laju = ({ k }: { k: KelompokTim }) => <StatusBadge tone={NADA[k.penjualan.status]}>{k.penjualan.laju === null ? LABEL_STATUS.belum : `Laju ${n(k.penjualan.laju)}%`}</StatusBadge>;
+const Laju = ({ k }: { k: KelompokTim }) => <StatusBadge tone={NADA[k.penjualan.status]}>{k.penjualan.laju === null ? LABEL_STATUS.belum : `Pencapaian ${n(k.penjualan.laju)}%`}</StatusBadge>;
 const cakupan = (k: KelompokTim) => { const r = k.aktivitas && rasioKunjungan(k.aktivitas.kunjungan); return r?.cakupan == null ? "Belum ada" : `${n(r.cakupan)}%`; };
 
 const Blok = ({ judul, items }: { judul: string; items: [string, string][] }) => <div className="min-w-0"><h3 className="fi-title-3" style={{ margin: "0 0 4px" }}>{judul}</h3><KeyValues items={items} /></div>;
@@ -30,7 +30,7 @@ function EmpatKelompok({ k }: { k: KelompokTim }) {
     const p = k.penjualan, d = k.distribusi, a = k.aktivitas, q = k.kualitas, r = a && rasioKunjungan(a.kunjungan);
     return (
         <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 380px), 1fr))" }}>
-            <Blok judul="Penjualan" items={[["Value", rupiah(p.value)], ["Target", p.target === null ? "Belum diisi" : `${rupiah(p.target)}${p.tanpaTarget ? `, ${p.tanpaTarget} Sales belum bertarget` : ""}`], ["Laju", p.laju === null ? LABEL_STATUS.belum : `${n(p.laju)}%`], ...barisPerkiraan(p.proyeksi)]} />
+            <Blok judul="Penjualan" items={[["Value", rupiah(p.value)], ["Target", p.target === null ? "Belum diisi" : `${rupiah(p.target)}${p.tanpaTarget ? `, ${p.tanpaTarget} Sales belum bertarget` : ""}`], ["Pencapaian", p.laju === null ? LABEL_STATUS.belum : `${n(p.laju)}%`], ...barisPerkiraan(p.proyeksi)]} />
             <Blok judul="Distribusi" items={[["Toko aktif (AO)", n(d.ao)], ["Transaksi (EC)", n(d.ec)], ["Transaksi per toko", d.ao ? n(Math.round((d.ec / d.ao) * 10) / 10) : "belum ada data"], ["Toko JKS belum membeli", `${n(d.jksBelum)} dari ${n(d.jks)} (${bagian(d.jksBelum, d.jks)})`]]} />
             <Blok judul="Aktivitas" items={!a || !r ? [["Kunjungan", "Belum ada check-in bulan ini"]] : [["Sales yang check-in", `${a.salesCheckin} dari ${k.sales}`], ["Kunjungan terlaksana", r.cakupan === null ? "belum ada data" : `${n(r.cakupan)}%`], ["Kunjungan jadi order", r.konversi === null ? "belum ada data" : `${n(r.konversi)}%`], ["Order jadi faktur", r.orderKeFaktur === null ? "belum ada data" : `${n(r.orderKeFaktur)}%`]]} />
             <Blok judul="Kualitas bisnis" items={[["Retur dari nilai faktur", `${rupiah(q.retur)} (${bagian(q.retur, q.faktur)})`], ["Nota lewat jatuh tempo", `${rupiah(q.lewatTempo)} (${bagian(q.lewatTempo, q.sisaNota)})`], ["Omzet dari 10 toko terbesar", q.sepuluh === null ? "belum ada data" : `${n(Math.round(q.sepuluh * 1000) / 10)}%`]]} />
@@ -87,7 +87,7 @@ function Promo() {
     return (
         <Section id="hasil-promo" title="Hasil program promo" subtitle={d?.sampai ? `Faktur sampai ${tanggalPendek(d.sampai)}` : undefined}>
             <div className="fi-sect-in">
-                <p className="fi-small fi-muted" style={{ margin: 0 }}>Barang promo dibanding barang lain dari principal yang sama. Petunjuk, bukan bukti sebab akibat.</p>
+                <p className="fi-small fi-muted" style={{ margin: 0 }}>Barang promo dibanding barang lain dari principal yang sama. Angka ini petunjuk, belum tentu karena promonya.</p>
                 <div className="fi-formgrid"><FormField label="Bulan">{(a) => <select {...a} className="fi-input" value={periode} onChange={(e) => setPeriode(e.target.value)}>{bulan.map((b) => <option key={b} value={b}>{namaBulan(b)}</option>)}</select>}</FormField></div>
                 {!d ? (load.status === "galat" ? <ErrorState title="Hasil promo gagal dimuat" message={load.error} onRetry={ulang} /> : <Skeleton rows={3} label="Memuat hasil promo" />)
                     : d.baris.length === 0 ? <EmptyState title="Tidak ada program di bulan ini" message="Program muncul di sini setelah suratnya dicatat di Master Promo." />
@@ -103,7 +103,7 @@ function Promo() {
     );
 }
 
-const TAHAP: Record<TahapTinjauan, [string, Tone]> = { siap: ["Siap ditinjau", "warn"], menunggu_jks: ["Menunggu Admin mengubah JKS", "info"], kembalikan_jks: ["Kembalikan di JKS", "info"], berjalan: ["Putaran berjalan", "neu"], selesai: ["Sudah ditinjau", "pos"] };
+const TAHAP: Record<TahapTinjauan, [string, Tone]> = { siap: ["Siap ditinjau", "warn"], menunggu_jks: ["Menunggu Admin mengubah JKS", "info"], kembalikan_jks: ["Kembalikan di JKS", "info"], berjalan: ["28 hari belum selesai", "neu"], selesai: ["Sudah ditinjau", "pos"] };
 const URUT = Object.keys(TAHAP) as TahapTinjauan[];
 function Frekuensi() {
     const [load, ulang] = useLoad(useCallback(async (): Promise<Load<BarisTinjauan[]>> => {
@@ -122,8 +122,8 @@ function Frekuensi() {
                         <li key={b.id} className="flex flex-wrap items-start justify-between gap-2" style={{ borderTop: "1px solid var(--line)", padding: "10px 0" }}>
                             <div className="min-w-0 grid gap-1" style={{ flex: "1 1 18rem" }}><b style={{ overflowWrap: "anywhere" }}><Nama>{b.custName}</Nama></b>
                                 <span>{b.sekarang}x jadi {b.usulan}x sebulan</span><span className="fi-small fi-muted">{namaSaja(b.salesName)}, {b.principle}. Disetujui {tanggalPendek(b.disetujui)}.</span>
-                                {b.tahap === "menunggu_jks" && <span>JKS masih {b.frekuensiJks === null ? "tidak memuat toko ini" : `${b.frekuensiJks}x`}. Ubah di Kontrol JKS, putarannya dihitung sejak hari itu.</span>}
-                                {b.tahap === "berjalan" && <span>Dapat ditinjau mulai {tanggalPendek(b.selesaiPada!)}.</span>}
+                                {b.tahap === "menunggu_jks" && <span>JKS masih {b.frekuensiJks === null ? "tidak memuat toko ini" : `${b.frekuensiJks}x`}. Ubah di Kontrol JKS; 28 harinya dihitung sejak hari itu.</span>}
+                                {b.tahap === "berjalan" && <span>Bisa ditinjau mulai {tanggalPendek(b.selesaiPada!)}.</span>}
                                 {b.sebelum && b.sesudah && <DaftarNilai label={`Sebelum dan sesudah ${namaSaja(b.custName)}`} items={[{ key: "sebelum", nama: "28 hari sebelum", ...angka(b.sebelum) }, { key: "sesudah", nama: "28 hari sesudah", ...angka(b.sesudah) }]} />}
                                 {b.penilaian && !b.putusanTinjau && <span>{b.penilaian.kalimat}</span>}
                                 {b.putusanTinjau && <span>{b.putusanTinjau === "pertahankan" ? "Dipertahankan" : `Dikembalikan ke ${b.sekarang}x`}{b.catatanTinjau ? `: ${b.catatanTinjau}` : "."}</span>}</div>

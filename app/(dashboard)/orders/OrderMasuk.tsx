@@ -38,10 +38,10 @@ type HasilTarik = { imported: number; already: number; failed: Tertahan[]; rejec
 const sebabTertahan = (f: Tertahan) => sebabTarik(f.kode, f.error);
 
 const KARTU: Array<{ key: Saring; label: string; waspada?: boolean }> = [
-    { key: "semua", label: "Semua order" }, { key: "butuh", label: "Butuh harga", waspada: true }, { key: "siap", label: "Siap diantrekan" },
+    { key: "semua", label: "Semua order" }, { key: "butuh", label: "Butuh harga", waspada: true }, { key: "siap", label: "Siap masuk antrean" },
     { key: "antre", label: "Di antrean" }, { key: "faktur", label: "Difakturkan" }, { key: "masalah", label: "Tidak pasti / ditolak", waspada: true },
 ];
-// Kartu yang angkanya bergantung pada status Antrean Faktur: tanpa bacaan antrean angkanya KOSONG, bukan 0 (termasuk Siap diantrekan).
+// Kartu yang angkanya bergantung pada status Antrean Faktur: tanpa bacaan antrean angkanya KOSONG, bukan 0 (termasuk Siap masuk antrean).
 const BUTUH_ANTREAN: ReadonlySet<Saring> = new Set(["siap", "antre", "faktur", "masalah"]);
 const MAKS_FASTAPI = 100;
 
@@ -62,7 +62,7 @@ export default function OrderMasuk({ permKeys }: { permKeys: string[] }) {
     const [daftar, muatDaftar] = useLoad(useCallback(async (): Promise<Load<Daftar>> => {
         const j = await fastapi("GET", `/orders?scope=${scope}`);
         if (sukses(j)) return { status: "siap", data: { rows: (j.data.orders as OrderRow[]) ?? [], scope: j.data.scope === "all" ? "all" : "mine" } };
-        return { status: "galat", error: `${pesanJawaban(j, "Daftar order gagal dimuat.")} Ini bukan daftar kosong; order yang sudah tersimpan tidak hilang.` };
+        return { status: "galat", error: `${pesanJawaban(j, "Daftar order gagal dimuat.")} Order yang sudah tersimpan tidak hilang.` };
     }, [scope]), { pertahankan: true });
 
     const rows = useMemo(() => daftar.data?.rows ?? [], [daftar.data]);
@@ -140,17 +140,17 @@ export default function OrderMasuk({ permKeys }: { permKeys: string[] }) {
     }
 
     const kon = koneksi.data;
-    const tanpaIzinTarik = !(bolehBuat && bolehEdit) ? "Hanya petugas pemegang izin buat dan ubah order yang boleh menarik Order Sales" : undefined;
-    const kunciKoneksi = tanpaIzinTarik ?? (koneksi.status !== "siap" ? "Status koneksi sedang dimuat atau gagal dibaca" : undefined);
+    const tanpaIzinTarik = !(bolehBuat && bolehEdit) ? "Hanya petugas yang punya izin buat dan ubah order yang bisa menarik Order Sales" : undefined;
+    const kunciKoneksi = tanpaIzinTarik ?? (koneksi.status !== "siap" ? "Status koneksi belum termuat" : undefined);
     const antreanGalat = antrean.status === "galat" && !antrean.data;
     const kosong = rows.length === 0
         ? { title: scope === "mine" ? "Belum ada order milik Anda" : "Belum ada order", message: "Order yang Anda buat dan order yang ditarik dari Order Sales muncul di sini. Buat order, atau tarik Order Sales sekarang." }
-        : { title: "Tidak ada order yang sesuai saringan", message: "Ubah kata kunci, pilih kartu lain, atau hapus saringan." };
+        : { title: "Tidak ada order yang sesuai filter", message: "Ubah kata kunci, pilih kartu lain, atau hapus filter." };
 
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Penjualan</span></li><li><span aria-current="page">Order Masuk</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Penjualan</span></li><li><span aria-current="page">Order Masuk</span></li></ol></nav>
                 <div className="fi-page-bar">
                     <h1>Order Masuk</h1>
                     <span className="fi-spacer" />
@@ -159,21 +159,21 @@ export default function OrderMasuk({ permKeys }: { permKeys: string[] }) {
                         ? <Link className="fi-btn fi-btn--primary" href="/orders/baru"><Plus className="fi-icon" aria-hidden />Buat order</Link>
                         : <Button variant="primary" icon={<Plus className="fi-icon" aria-hidden />} disabled disabledReason="Akun Anda tidak berhak membuat order">Buat order</Button>}
                 </div>
-                <p>Order internal dari petugas dan dari Order Sales lapangan. Order principal ada di Order Principal; faktur dibuat saat Kirim di Antrean Faktur.</p>
-                {!bolehBuat && <p className="fi-small fi-why">Buat order nonaktif: akun Anda tidak berhak membuat order.</p>}
+                <p>Order dari petugas dan dari Order Sales. Order principal ada di Order Principal. Faktur dibuat saat Kirim di Antrean Faktur.</p>
+                {!bolehBuat && <p className="fi-small fi-why">Tombol Buat order tidak bisa dipakai: akun Anda tidak berhak membuat order.</p>}
             </header>
 
             {tarik.hasil && (
                 <MessageStrip tone={tarik.hasil.failed.length || tarik.hasil.rejected.length ? "warn" : "pos"} title={`${tarik.hasil.imported} order baru ditarik dari Order Sales.`} onClose={() => setTarik({ busy: false })}>
                     {tarik.hasil.already > 0 && `${tarik.hasil.already} permintaan sudah pernah masuk. `}
-                    {tarik.hasil.failed.length > 0 && <>{tarik.hasil.failed.length} tertahan: {tarik.hasil.failed.slice(0, 3).map((f) => `#${f.request_id.slice(0, 8)}: ${sebabTertahan(f)}`).join("; ")}{tarik.hasil.failed.length > 3 && " …"}. Permintaan yang tertahan tetap menunggu dan ikut tarikan berikutnya.</>}
-                    {tarik.hasil.rejected.length > 0 && <>{" "}{tarik.hasil.rejected.length} ditolak permanen (tidak dicoba lagi; sales perlu mengirim ulang): {tarik.hasil.rejected.slice(0, 3).map((f) => `#${f.request_id.slice(0, 8)}: ${sebabTertahan(f)}`).join("; ")}{tarik.hasil.rejected.length > 3 && " …"}.</>}
+                    {tarik.hasil.failed.length > 0 && <>{tarik.hasil.failed.length} tertahan: {tarik.hasil.failed.slice(0, 3).map((f) => `#${f.request_id.slice(0, 8)}: ${sebabTertahan(f)}`).join("; ")}{tarik.hasil.failed.length > 3 && " …"}. Yang tertahan tetap menunggu dan ikut ditarik berikutnya.</>}
+                    {tarik.hasil.rejected.length > 0 && <>{" "}{tarik.hasil.rejected.length} ditolak dan tidak dicoba lagi (sales perlu mengirim ulang): {tarik.hasil.rejected.slice(0, 3).map((f) => `#${f.request_id.slice(0, 8)}: ${sebabTertahan(f)}`).join("; ")}{tarik.hasil.rejected.length > 3 && " …"}.</>}
                     {tarik.hasil.imported > 0 && " Order tanpa harga berstatus Butuh harga."}
                 </MessageStrip>
             )}
             {tarik.galat && <MessageStrip tone="neg" title="Tarik Order Sales gagal." onClose={() => setTarik({ busy: false })}>{tarik.galat}</MessageStrip>}
-            {koneksiRagu && <MessageStrip tone="warn" title="Hasil ubah koneksi Order Sales belum pasti." onClose={() => setKoneksiRagu(false)}>{BELUM_PASTI} Lihat status tarik otomatis di bawah sebelum mengubahnya lagi.</MessageStrip>}
-            {tarik.ragu && <MessageStrip tone="warn" title="Hasil tarik belum pasti." onClose={() => setTarik({ busy: false })}>{BELUM_PASTI} Menarik lagi aman: permintaan yang sudah masuk tidak digandakan.</MessageStrip>}
+            {koneksiRagu && <MessageStrip tone="warn" title="Koneksi Order Sales belum pasti berubah." onClose={() => setKoneksiRagu(false)}>{BELUM_PASTI} Lihat status tarik otomatis di bawah sebelum mengubahnya lagi.</MessageStrip>}
+            {tarik.ragu && <MessageStrip tone="warn" title="Hasil tarik belum pasti." onClose={() => setTarik({ busy: false })}>{BELUM_PASTI} Aman ditarik lagi: yang sudah masuk tidak tercatat dua kali.</MessageStrip>}
 
             <section className="fi-panel" aria-label="Order Sales">
                 {koneksi.status === "galat" && !kon ? (
@@ -185,8 +185,8 @@ export default function OrderMasuk({ permKeys }: { permKeys: string[] }) {
                             <StatusBadge tone={kon.connection.enabled ? "pos" : "neu"}>{kon.connection.enabled ? "Tarik otomatis aktif" : "Tarik otomatis mati"}</StatusBadge>
                             <p className="fi-small fi-muted">
                                 {kon.connection.enabled
-                                    ? `Penjadwal menarik tiap ${JEDA_TARIK_MENIT} menit atas nama ${kon.connection.owner || KOSONG}.`
-                                    : "Order lapangan hanya masuk saat ditarik manual."}
+                                    ? `Ditarik otomatis tiap ${JEDA_TARIK_MENIT} menit atas nama ${kon.connection.owner || KOSONG}.`
+                                    : "Order Sales hanya masuk saat ditarik manual."}
                                 {` Menunggu: ${kon.pending}.`}
                                 {kon.connection.last_run_at && ` Terakhir jalan ${waktuWita(kon.connection.last_run_at)} WITA`}
                                 {kon.connection.last_result && ` (${kon.connection.last_result.imported} masuk, ${kon.connection.last_result.failed} tertahan).`}
@@ -197,20 +197,20 @@ export default function OrderMasuk({ permKeys }: { permKeys: string[] }) {
                         </Button>
                         <Button icon={<Download className="fi-icon" aria-hidden />} busy={tarik.busy} disabled={Boolean(tanpaIzinTarik)} disabledReason={tanpaIzinTarik} onClick={() => setDialogTarik(true)}>Tarik sekarang…</Button>
                         {/* Alasan nonaktif sebagai teks, bukan hanya title (tidak terbaca di sentuh/pembaca layar). */}
-                        {kunciKoneksi && <p className="fi-small fi-why" style={{ flexBasis: "100%" }}>{tanpaIzinTarik ? `Tarik dan koneksi nonaktif: ${tanpaIzinTarik.toLowerCase()}.` : `Ubah koneksi nonaktif: ${kunciKoneksi.toLowerCase()}.`}</p>}
+                        {kunciKoneksi && <p className="fi-small fi-why" style={{ flexBasis: "100%" }}>{tanpaIzinTarik ? `Tombol tidak bisa dipakai: ${tanpaIzinTarik.toLowerCase()}.` : `Koneksi belum bisa diubah: ${kunciKoneksi.toLowerCase()}.`}</p>}
                     </div>
                 )}
             </section>
 
             {antreanGalat && (
                 <MessageStrip tone="neg" title="Status Antrean Faktur gagal dimuat.">
-                    {antrean.error} Angka antrean disembunyikan, bukan nol. Order tersimpan ditandai “status antrean belum terbaca”.{" "}
+                    {antrean.error} Angka antrean belum ditampilkan, bukan berarti nol. Order tersimpan ditandai “status antrean belum terbaca”.{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatAntrean}>Coba lagi</button>
                 </MessageStrip>
             )}
 
             {daftar.status === "memuat" && !daftar.data ? <div className="fi-panel"><Skeleton rows={2} label="Memuat ringkasan order" /></div> : (
-                <div className="fi-kcards" role="group" aria-label="Saring menurut status">
+                <div className="fi-kcards" role="group" aria-label="Filter menurut status">
                     {KARTU.map((k) => {
                         const tanpaAngka = !daftar.data || (BUTUH_ANTREAN.has(k.key) && !peta);
                         const angka = tanpaAngka ? null : jumlah[k.key] ?? 0;
@@ -226,7 +226,7 @@ export default function OrderMasuk({ permKeys }: { permKeys: string[] }) {
             )}
 
             <div className="fi-panel" style={{ padding: 0, overflow: "clip" }}>
-                <FilterBar title="Saringan" activeCount={Number(Boolean(sumber))} onReset={() => { setSumber(""); setCari(""); }}
+                <FilterBar title="Filter" activeCount={Number(Boolean(sumber))} onReset={() => { setSumber(""); setCari(""); }}
                     search={<FormField label="Cari">{(a) => <input {...a} className="fi-input" type="search" placeholder="Nomor order, outlet, kode pelanggan" value={cari} onChange={(e) => setCari(e.target.value)} />}</FormField>}
                     fields={<FormField label="Sumber">{(a) => (
                         <select {...a} className="fi-input" value={sumber} onChange={(e) => setSumber(e.target.value as typeof sumber)}>
@@ -257,9 +257,9 @@ export default function OrderMasuk({ permKeys }: { permKeys: string[] }) {
             )}
             {/* Satu catatan varian per layar (audit No 80); kode BL tetap di nama aksesibelnya. */}
             <VariantNote bl={rows.length >= MAKS_FASTAPI ? "BL-18, BL-20, BL-36" : "BL-18, BL-20"}>
-                Butuh harga belum bisa diisi dan order belum bisa dibatalkan dari layar ini; server belum punya aksinya. Order yang ditahan sebagai
+                Harga yang masih kosong belum bisa diisi dan order belum bisa dibatalkan dari layar ini. Order yang ditahan sebagai
                 dugaan ganda (outlet sama, barang mirip, tanggal sama) ditolak saat disimpan dan belum bisa dilepas dari layar.
-                {rows.length >= MAKS_FASTAPI && " Saringan periode dan status di server, beserta pilihan tersimpan per user, belum ada."}
+                {rows.length >= MAKS_FASTAPI && " Filter hanya berlaku untuk order yang tampil dan pilihannya tidak disimpan."}
             </VariantNote>
 
             <ConfirmDialog open={dialogTarik} onClose={() => setDialogTarik(false)} title="Tarik permintaan Order Sales sekarang?"

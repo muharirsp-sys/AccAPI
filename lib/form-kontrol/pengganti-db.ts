@@ -58,7 +58,7 @@ export async function tugaskanPengganti(d: IsianPengganti & { cakupan: string[] 
         for (const k of [d.salesCode, d.petugasKode].sort()) await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('pengganti_kunjungan'), hashtext(${k}))`);
         const orang = (await tx.execute(sql`SELECT sales_code AS kode, sales_name AS nama, user_id AS akun FROM sales_profile WHERE sales_code IN (${d.salesCode}, ${d.petugasKode})`)).rows as { kode: string; nama: string; akun: string | null }[];
         const petugas = orang.find((o) => o.kode === d.petugasKode);
-        if (!orang.some((o) => o.kode === d.salesCode) || !petugas) return tolak(404, "SALES_TIDAK_ADA", "Sales tidak ditemukan di Hierarki.");
+        if (!orang.some((o) => o.kode === d.salesCode) || !petugas) return tolak(404, "SALES_TIDAK_ADA", "Sales tidak ditemukan di Struktur Tim.");
         if (!petugas.akun) return tolak(409, "PETUGAS_TANPA_AKUN", `${petugas.nama} belum punya akun, jadi belum bisa menggantikan.`);
         const bentrok = (await tx.execute(sql`SELECT sales_code AS kode, petugas_nama AS nama FROM pengganti_kunjungan WHERE dicabut_pada IS NULL AND sales_code IN (${d.salesCode}, ${d.petugasKode})
             AND dari <= ${d.sampai}::date AND sampai >= ${d.dari}::date LIMIT 1`)).rows[0] as { kode: string; nama: string } | undefined;

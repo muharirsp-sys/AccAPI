@@ -21,7 +21,7 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Missing salesCode/date" }, { status: 400 });
         }
         if (ack !== undefined && typeof ack !== "boolean") {
-            return NextResponse.json({ error: "ack harus true/false" }, { status: 400 });
+            return NextResponse.json({ error: "Permintaan tidak dikenal. Muat ulang halaman." }, { status: 400 });
         }
         const scope = await resolveScope(session);
         const ok = await acknowledgeReport({

@@ -168,7 +168,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
             : pel.state.jenis === "memuat" ? "Membaca data pelanggan"
                 : pel.state.jenis === "galat" ? "Data pelanggan belum terbaca; pilih pelanggan lagi"
                     : !outlet.trim() ? "Isi nama outlet"
-                        : !channel.trim() ? (channelMasalah || "Channel outlet belum dipastikan dari master")
+                        : !channel.trim() ? (channelMasalah || "Channel outlet belum terbaca dari Accurate")
                             : !tanggalSah(orderDate) ? "Isi tanggal order"
                             : filled.length === 0 ? "Cari dan pilih minimal satu barang"
                                 : tidakLengkap >= 0 ? `Lengkapi satuan dan jumlah barang ${tidakLengkap + 1}`
@@ -177,11 +177,11 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                                             : hargaBelumSah >= 0 ? (lines[hargaBelumSah].price === null
                                                 ? `Isi harga barang ${hargaBelumSah + 1} (harga master belum ada)`
                                                 : `Harga barang ${hargaBelumSah + 1} harus angka lebih dari 0 (desimal pakai titik, maksimal 4 digit)`)
-                                                : pratinjau?.status === "galat" ? (pratinjau.galat.menolak ? `${pratinjau.galat.judul}. ${pratinjau.galat.tindakan}` : "Perkiraan harga dan promo belum tersedia; hitung ulang dulu")
+                                                : pratinjau?.status === "galat" ? (pratinjau.galat.menolak ? `${pratinjau.galat.judul}. ${pratinjau.galat.tindakan}` : "Perkiraan harga dan promo belum ada; hitung ulang dulu")
                                                     : pratinjau?.status === "memuat" ? "Menunggu harga dihitung"
                                                         : pratinjau?.status === "siap" && pratinjau.tanpaHarga.length > 0 ? `Isi harga barang ${lines.findIndex((l) => pratinjau.tanpaHarga.includes(l.code.trim())) + 1} (harga master belum ada)`
                                                             : pratinjau?.status === "siap" && pratinjau.channelMasalah ? pratinjau.channelMasalah
-                                                                : pratinjau?.status === "siap" && !pratinjau.sidik ? "Pratinjau lengkap belum tersedia; hitung ulang dulu" : stok.kunci;
+                                                                : pratinjau?.status === "siap" && !pratinjau.sidik ? "Pratinjau belum lengkap; hitung ulang dulu" : stok.kunci;
     // Sesudah tersimpan halaman masih tampil sampai halaman order terbuka: Simpan terkunci supaya order tidak tersimpan dua kali.
     const sudahTersimpan = tersimpan ? "Order sudah tersimpan; membuka halaman order…" : undefined;
     const terkunci = sudahTersimpan ?? (ragu ? "Periksa Order Masuk dulu; order terakhir mungkin sudah tersimpan" : terkunciIsian);
@@ -207,7 +207,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
     async function simpan() {
         // Sidik pratinjau TERAKHIR untuk isian yang sekarang; tombol Simpan sudah terkunci bila tidak ada, ini sabuk pengaman.
         const sidik = pratinjau?.status === "siap" ? pratinjau.sidik : null;
-        if (!sidik) throw new Error("Pratinjau harga dan promo belum tersedia untuk isian ini. Tunggu perkiraan selesai atau hitung ulang, lalu simpan lagi.");
+        if (!sidik) throw new Error("Pratinjau harga dan promo belum siap. Tunggu sebentar atau hitung ulang, lalu simpan lagi.");
         const kurang = await stok.periksa();
         const j = await fastapi("POST", "/orders", {
             outlet, channel, order_date: orderDate, note, customer_no: kodePel.trim(), sidik,
@@ -238,7 +238,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
             }
             if (galatDariJawaban(j, "petugas").kode === "ORDER_GANDA") setGanda(true);
             // Galat server tampil di dialog: kode O1/promo dijadikan kalimat + tindakan; selain itu kalimat server apa adanya.
-            throw new Error(pesanJawaban(j, "Order ditolak server."));
+            throw new Error(pesanJawaban(j, "Order belum tersimpan."));
         }
         stok.catat(kurang, String(order.id), orderDate);
         setTersimpan(true);
@@ -249,9 +249,9 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
         <div>
             <div className="fi-page" style={{ maxWidth: "60rem" }}>
                 <header className="fi-page-head">
-                    <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><Link href="/orders" onClick={tahanKeluar}>Order Masuk</Link></li><li><span aria-current="page">Order baru</span></li></ol></nav>
+                    <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><Link href="/orders" onClick={tahanKeluar}>Order Masuk</Link></li><li><span aria-current="page">Order baru</span></li></ol></nav>
                     <div className="fi-page-bar"><h1>Order baru</h1></div>
-                    <p>Harga dari master Accurate menurut kategori dan cabang pelanggan. Diskon dan bonus dari aturan promo terbit; yang disimpan sama dengan angka di pratinjau.</p>
+                    <p>Harga diambil dari Accurate menurut kategori dan cabang pelanggan. Diskon dan bonus dari promo yang sudah terbit. Angka yang disimpan sama dengan pratinjau.</p>
                 </header>
                 <KurangTertunda />
                 {dicatat && <MessageStrip tone="pos" onClose={() => setDicatat(false)}>Kekurangan barang dicatat. Tidak ada order yang disimpan.</MessageStrip>}
@@ -265,7 +265,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                 )}
                 {berganti && tanggalIsi === null && (
                     <MessageStrip tone="info" title="Hari sudah berganti.">
-                        Tanggal order tetap {tanggalWita(hariIni)} (hari form ini dibuka).{" "}
+                        Tanggal order tetap {tanggalWita(hariIni)} (hari halaman ini dibuka).{" "}
                         <Button variant="tertiary" onClick={pakaiHariBaru}>Pakai {tanggalWita(hariBaru)}</Button>
                     </MessageStrip>
                 )}
@@ -293,18 +293,18 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                         </div>
                         {channelMasalah && <MessageStrip tone="warn">{channelMasalah}</MessageStrip>}
                         {pratinjau?.status === "siap" && pratinjau.channelMasalah && (
-                            <MessageStrip tone="warn" title="Channel pelanggan berbeda dari master.">{pratinjau.channelMasalah} Order ini akan ditolak sampai channel dibetulkan di Accurate.</MessageStrip>
+                            <MessageStrip tone="warn" title="Channel pelanggan berbeda dari Accurate.">{pratinjau.channelMasalah} Order ini akan ditolak sampai channel dibetulkan di Accurate.</MessageStrip>
                         )}
                         {pratinjau?.status === "galat" && pratinjau.galat.menolak && (
                             <MessageStrip tone="neg" title={`${pratinjau.galat.judul}.`}>{pratinjau.galat.pesan} {pratinjau.galat.tindakan}</MessageStrip>
                         )}
-                        <p className="fi-small fi-muted">Salesman faktur dipilih saat order diantrekan, satu per order (disalin ke setiap baris faktur).</p>
+                        <p className="fi-small fi-muted">Salesman faktur dipilih nanti, saat faktur dimasukkan ke antrean.</p>
                     </div>
                 </Section>
                 {pelanggan && <RiwayatBeli pelanggan={pelanggan} tanggal={orderDate} peran="petugas" baris={lines}
                     onTambah={(b, unit, quantity) => { ubahIsian(); setLines((prev) => sisipkanBaris(prev, { ...emptyLine(), code: b.no, unit, quantity, barang: b })); }} />}
 
-                <Section title="Barang" subtitle={`${filled.length} barang · harga master baca-saja${pelanggan ? ` · barang cabang ${pelanggan.branchName}` : ""}`}>
+                <Section title="Barang" subtitle={`${filled.length} barang · harga master hanya bisa dilihat${pelanggan ? ` · barang cabang ${pelanggan.branchName}` : ""}`}>
                     <ul aria-label="Barang" style={{ listStyle: "none", padding: 0, margin: 0 }}>
                         {lines.map((line, index) => {
                             const code = line.code.trim();
@@ -343,7 +343,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                                                 {(a) => <input {...a} className="fi-input fi-tnum" inputMode="numeric" value={line.quantity} placeholder="0" onChange={(e) => ubah(index, "quantity", e.target.value)} />}
                                             </FormField>
                                             <FormField label="Harga"
-                                                help={perluPetugas ? "Harga master belum ada. Isi harga petugas (lebih dari 0)." : "Harga master; tidak bisa diubah."}
+                                                help={perluPetugas ? "Harga master belum ada. Isi harga petugas (lebih dari 0)." : "Harga master, tidak bisa diubah."}
                                                 error={perluPetugas && line.price !== null && !petugasSah ? "Isi angka lebih dari 0 (desimal pakai titik, maksimal 4 digit)." : undefined}>
                                                 {(a) => <input {...a} className="fi-input fi-tnum" inputMode="decimal" value={hargaTampil(line)} readOnly={!perluPetugas} required={perluPetugas}
                                                     placeholder={perluPetugas ? "isi harga" : pratinjau?.status === "memuat" && lengkapBaris ? "menghitung…" : "harga master"}
@@ -356,7 +356,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                                         <div className="flex flex-wrap items-center gap-2 fi-small" aria-live="polite">
                                             {pratinjau.status === "memuat" && <StatusBadge tone="info" busy>Menghitung harga…</StatusBadge>}
                                             {info && info.source !== "petugas" && <><StatusBadge tone="pos">Harga master</StatusBadge><span className="fi-muted">{sumberHarga(info)}</span>
-                                                {hargaCabangDefault(info) && <StatusBadge tone="neu">harga cabang default</StatusBadge>}</>}
+                                                {hargaCabangDefault(info) && <StatusBadge tone="neu">harga bawaan cabang</StatusBadge>}</>}
                                             {info && info.source === "petugas" && <><StatusBadge tone="warn">Harga petugas</StatusBadge><span className="fi-muted">{sumberHarga(info)}</span></>}
                                             {tanpaHarga && <><StatusBadge tone="warn">Harga master belum ada</StatusBadge><span className="fi-muted">Isi harga petugas, atau lengkapi daftar harga di Accurate.</span></>}
                                         </div>
@@ -374,21 +374,21 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                         <div><Button icon={<Plus className="fi-icon" aria-hidden />} onClick={() => { ubahIsian(); setLines((prev) => [...prev, emptyLine()]); }}>Tambah barang</Button></div>
                         <CatatanKurangStok stok={stok} onSimpan={pelanggan && filled.length === 0 ? () => void catatTanpaOrder() : undefined} />
                         {pratinjau?.status === "galat" && !pratinjau.galat.menolak && (
-                            <MessageStrip tone="warn" title="Harga master dan promo belum terhitung.">
-                                {pratinjau.galat.pesan} {pratinjau.galat.tindakan} Order baru bisa disimpan sesudah perkiraan tersedia.{" "}
+                            <MessageStrip tone="warn" title="Harga dan promo belum terhitung.">
+                                {pratinjau.galat.pesan} {pratinjau.galat.tindakan} Order baru bisa disimpan sesudah perkiraan muncul.{" "}
                                 <Button variant="tertiary" onClick={hitungUlang}>Hitung ulang</Button>
                             </MessageStrip>
                         )}
-                        {pratinjau?.status === "satuan" && <MessageStrip tone="neg" title="Satuan tidak cocok dengan master.">Perbaiki satuan di barisnya; nilai order dihitung setelah semua satuan cocok.</MessageStrip>}
+                        {pratinjau?.status === "satuan" && <MessageStrip tone="neg" title="Satuan tidak cocok dengan master.">Perbaiki satuan di barisnya. Nilai order dihitung sesudah semua satuan cocok.</MessageStrip>}
                         {pratinjau?.status === "barang" && <MessageStrip tone="neg" title={`${pratinjau.galat.judul}.`}>{pratinjau.galat.tindakan}</MessageStrip>}
                         {pratinjau?.status === "siap" && pratinjau.catatan && (
-                            <MessageStrip tone="warn" title="Perkiraan tidak tersedia.">{pratinjau.catatan.pesan} {pratinjau.catatan.tindakan}{" "}<Button variant="tertiary" onClick={hitungUlang}>Hitung ulang</Button></MessageStrip>
+                            <MessageStrip tone="warn" title="Perkiraan belum bisa dihitung.">{pratinjau.catatan.pesan} {pratinjau.catatan.tindakan}{" "}<Button variant="tertiary" onClick={hitungUlang}>Hitung ulang</Button></MessageStrip>
                         )}
                     </div>
                 </Section>
 
                 {pratinjau?.status === "siap" && pratinjau.result && net !== null && (
-                    <Section title="Perkiraan" subtitle="angka ini dikunci saat order disimpan">
+                    <Section title="Perkiraan" subtitle="angka ini tidak berubah lagi sesudah order disimpan">
                         <div className="fi-sect-in">
                             <PanelPromo result={pratinjau.result} suggestions={pratinjau.suggestions} nTanpaHarga={nTanpaHarga} saranRingkasan={saranRingkasan} namaBarang={namaBarang} ppn
                                 catatan={`Perkiraan memakai harga master${nPetugas ? `; ${nPetugas} barang memakai harga petugas (harga master belum ada)` : ""}. Angka akhir faktur dihitung Accurate saat Kirim.`} />
@@ -415,10 +415,10 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                 title={dialog === "ulang" ? `Simpan lagi order untuk ${outlet || kodePel}?` : `Simpan order untuk ${outlet || kodePel}?`}
                 tone={dialog === "ulang" ? "negative" : "primary"}
                 description={dialog === "ulang"
-                    ? "Jawaban simpan sebelumnya tidak pasti. Periksa Order Masuk dulu: bila sudah tersimpan, simpanan ini bisa ditolak sebagai dugaan order ganda atau tercatat dua kali."
+                    ? "Belum pasti apakah order tadi sudah tersimpan. Periksa Order Masuk dulu. Bila sudah tersimpan, menyimpan lagi bisa ditolak sebagai order ganda atau tercatat dua kali."
                     : berubahKini
-                        ? `Angka berubah sejak pratinjau sebelumnya: netto ${berubahKini.lama !== null ? rupiah(berubahKini.lama) : KOSONG} menjadi ${rupiah(berubahKini.baru)}. Simpan hanya bila angka baru ini sudah Anda periksa. Diskon dan bonus dibekukan pada order; faktur belum dibuat.`
-                        : "Diskon dan bonus dihitung server dari aturan promo terbit lalu dibekukan pada order, sama dengan pratinjau. Faktur belum dibuat; order diantrekan dari halamannya."}
+                        ? `Angka berubah sejak pratinjau sebelumnya: netto ${berubahKini.lama !== null ? rupiah(berubahKini.lama) : KOSONG} menjadi ${rupiah(berubahKini.baru)}. Simpan hanya bila angka baru ini sudah Anda periksa. Diskon dan bonus tidak berubah lagi sesudah disimpan. Faktur belum dibuat.`
+                        : "Diskon dan bonus sama dengan pratinjau dan tidak berubah lagi sesudah disimpan. Faktur belum dibuat; masukkan ke antrean dari halaman ordernya."}
                 facts={[
                     ["Pelanggan", `${kodePel.trim()}${pelanggan ? ` · ${pelanggan.name}` : ""}`],
                     ["Cabang", pelanggan?.branchName ?? KOSONG],
@@ -433,7 +433,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                 {ganda && (
                     <label className="fi-small" style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
                         <input type="checkbox" checked={bukanGanda} onChange={(e) => setBukanGanda(e.target.checked)} />
-                        <span>Saya sudah memeriksa Order Masuk: order ini BUKAN order ganda. (Tercatat pada catatan order.)</span>
+                        <span>Saya sudah memeriksa Order Masuk: order ini bukan order ganda. (Tercatat pada catatan order.)</span>
                     </label>
                 )}
             </ConfirmDialog>

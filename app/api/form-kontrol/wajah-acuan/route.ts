@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     try {
         const body = (await req.json().catch(() => null)) as { salesCode?: unknown } | null;
         const salesCode = typeof body?.salesCode === "string" ? body.salesCode.trim() : "";
-        if (!salesCode) return NextResponse.json({ kode: "INPUT_TIDAK_VALID", error: "salesCode wajib." }, { status: 400 });
+        if (!salesCode) return NextResponse.json({ kode: "INPUT_TIDAK_VALID", error: "Pilih salesman dulu." }, { status: 400 });
         const dihapus = await hapusAcuanWajah(salesCode);
         if (dihapus) await writeKontrolAudit("wajah_acuan", salesCode, "hapus", session.user.id, session.user.name, { salesCode });
         return NextResponse.json({ success: true, dihapus });

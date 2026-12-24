@@ -90,7 +90,7 @@ export function TambahLuarRute({ salesCode, principle, tanggal, ruteKode, onDita
         <Section id="luar-rute" title="Kunjungan luar rute" subtitle="toko di luar JKS hari ini">
             <div className="fi-sect-in">
                 <p className="fi-small fi-muted">
-                    Cari toko cabang Anda, pilih alasannya, lalu tambahkan. Masuk JKS atau tidak diputuskan nanti di Laporan Kunjungan.
+                    Cari toko cabang Anda, pilih alasannya, lalu tambahkan. Masuk JKS atau tidak, dipilih nanti di Laporan Kunjungan.
                 </p>
                 {sukses && <MessageStrip tone="pos" onClose={() => setSukses("")}>{sukses}</MessageStrip>}
                 {!buka ? (
@@ -129,7 +129,7 @@ export function TambahLuarRute({ salesCode, principle, tanggal, ruteKode, onDita
 
 // ── Batalkan (Rute hari ini, owner 13 Okt) ─────────────────────────────────
 
-export const PESAN_BATAL_TAK_PASTI = "Server tidak memberi jawaban yang pasti, jadi hasil pembatalan belum pasti. Muat ulang rute untuk memeriksa sebelum mengulang.";
+export const PESAN_BATAL_TAK_PASTI = "Jawaban server tidak jelas, jadi belum pasti batal. Muat ulang rute dan periksa dulu sebelum mengulang.";
 
 /**
  * Tombol "Batalkan" kunjungan luar rute yang salah tambah + dialog. Pemanggil hanya menampilkannya untuk kunjungan luar rute hari ini milik
@@ -149,7 +149,7 @@ export function BatalkanLuarRute({ id, custName, custCode, kunci, onBatal, onTak
                 description={noo
                     // Membatalkan KUNJUNGAN tidak membatalkan pengajuan toko baru; jalan kembali disebut.
                     ? "Toko keluar dari kunjungan hari ini. Pengajuan toko barunya tetap menunggu SPV. Untuk mengunjungi lagi, buka tab Toko Baru (NOO), pilih toko, lalu Kunjungi hari ini."
-                    : "Untuk toko yang salah ditambahkan: toko keluar dari kunjungan hari ini. Jejak penambahan dan pembatalan tetap tercatat; toko bisa ditambah lagi bila perlu."}
+                    : "Untuk toko yang salah ditambahkan. Toko keluar dari kunjungan hari ini dan bisa ditambah lagi bila perlu. Riwayatnya tetap tercatat."}
                 facts={[["Toko", `${namaSaja(custName)} · ${custCode}`], ["Jenis", noo ? "Toko baru (NOO) · hari ini" : "Luar rute · hari ini"]]}
                 confirmLabel="Batalkan kunjungan" cancelLabel="Kembali" confirmDisabled={kunci}
                 onConfirm={async () => {
@@ -231,7 +231,7 @@ export function KonfirmasiLuarRute({ salesCode, tanggal, onMenunggu, onDikunjung
 
     if (load.status === "galat" && !load.data) {
         return (
-            <Section title="Toko luar rute" subtitle="belum terbaca">
+            <Section title="Toko luar rute" subtitle="belum termuat">
                 <div className="fi-sect-in">
                     <MessageStrip tone="neg" title="Daftar toko luar rute gagal dimuat.">
                         {load.error} Laporan tetap bisa dikirim; keputusan JKS bisa dibuat nanti.{" "}
@@ -246,12 +246,12 @@ export function KonfirmasiLuarRute({ salesCode, tanggal, onMenunggu, onDikunjung
         <Section title="Toko luar rute" subtitle={menunggu ? `${menunggu} menunggu keputusan` : "semua sudah diputuskan"}>
             <div className="fi-sect-in">
                 <p className="fi-small fi-muted">
-                    Putuskan per toko: masukkan ke JKS Anda (hari + minggu) atau tidak. Boleh dibiarkan untuk nanti; toko tetap menunggu dan laporan tetap bisa dikirim.
+                    Putuskan per toko: masukkan ke JKS Anda (hari + minggu) atau tidak. Boleh diputuskan nanti, laporan tetap bisa dikirim.
                 </p>
                 {tanpaIzin && <p className="fi-small fi-why">{tanpaIzin}</p>}
                 {load.status === "galat" && (
                     <MessageStrip tone="neg" title="Gagal memuat ulang daftar toko luar rute.">
-                        {load.error} Yang tampil hasil sebelumnya; keputusan dikunci sampai daftar terbaca.{" "}
+                        {load.error} Yang tampil adalah hasil sebelumnya. Keputusan baru bisa disimpan sesudah daftar termuat.{" "}
                         <Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} onClick={muatUlang}>Coba lagi</Button>
                     </MessageStrip>
                 )}

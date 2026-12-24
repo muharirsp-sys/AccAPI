@@ -6,7 +6,7 @@
  * Dependensi: ../shared (ambilFk, tulisFk, useIzinFk), components/fiori/{core,interactive}, lib/supervisor-review/kontrak (tipe), lib/tampil (KOSONG),
  *   xlsx (dimuat saat dipakai: pratinjau + templat).
  * Main Functions: TabKoordinat (default), bacaPratinjau, unduhTemplat.
- * Side Effects: GET /api/supervisor-review/koordinat; POST multipart `file` ke URL yang sama lewat ConfirmDialog; unduh templat-koordinat-toko.xlsx.
+ * Side Effects: GET /api/supervisor-review/koordinat; POST multipart `file` ke URL yang sama lewat ConfirmDialog; unduh template-koordinat-toko.xlsx.
  */
 "use client";
 
@@ -75,7 +75,7 @@ async function unduhTemplat(contoh: RingkasanKoordinat["contohTanpaKoordinat"]) 
     const url = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = "templat-koordinat-toko.xlsx";
+    a.download = "template-koordinat-toko.xlsx";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -129,7 +129,7 @@ export default function TabKoordinat() {
                     <div className="fi-btnrow">
                         <Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} onClick={muatUlang}>Muat ulang</Button>
                         <Button icon={<Download className="fi-icon" aria-hidden />} disabled={!ringkasan}
-                            onClick={() => { setGalatTemplat(""); unduhTemplat(ringkasan!.contohTanpaKoordinat).catch(() => setGalatTemplat("Templat gagal dibuat di peramban ini. Coba lagi atau pakai peramban lain.")); }}>Unduh templat</Button>
+                            onClick={() => { setGalatTemplat(""); unduhTemplat(ringkasan!.contohTanpaKoordinat).catch(() => setGalatTemplat("Template gagal dibuat di browser ini. Coba lagi atau pakai browser lain.")); }}>Unduh template</Button>
                         <Button variant="primary" icon={<Upload className="fi-icon" aria-hidden />} disabled={Boolean(izinUnggah)} disabledReason={izinUnggah} onClick={bukaDialog}>Unggah koordinat</Button>
                     </div>
                 }
@@ -140,20 +140,20 @@ export default function TabKoordinat() {
                 {ringkasan && (
                     <KeyValues items={[
                         ["Toko JKS aktif", <span key="j" className="fi-tnum">{ringkasan.tokoJks.toLocaleString("id-ID")}</span>],
-                        ["Sudah berkoordinat", <span key="b" className="fi-tnum">{ringkasan.berKoordinat.toLocaleString("id-ID")}</span>],
-                        ["Belum berkoordinat", <span key="n" className="fi-tnum">{belum.toLocaleString("id-ID")}</span>],
+                        ["Sudah punya koordinat", <span key="b" className="fi-tnum">{ringkasan.berKoordinat.toLocaleString("id-ID")}</span>],
+                        ["Belum punya koordinat", <span key="n" className="fi-tnum">{belum.toLocaleString("id-ID")}</span>],
                     ]} />
                 )}
                 </div>
             </Section>
-            {galatTemplat && <MessageStrip tone="neg" title="Templat gagal diunduh." onClose={() => setGalatTemplat("")}>{galatTemplat}</MessageStrip>}
+            {galatTemplat && <MessageStrip tone="neg" title="Template gagal diunduh." onClose={() => setGalatTemplat("")}>{galatTemplat}</MessageStrip>}
             {ringkasan && belum > 0 && ringkasan.contohTanpaKoordinat.length > 0 && (
-                <p className="fi-small fi-muted">Templat berisi {ringkasan.contohTanpaKoordinat.length} toko pertama yang belum berkoordinat; kolom Latitude dan Longitude tinggal diisi.</p>
+                <p className="fi-small fi-muted">Template sudah berisi {ringkasan.contohTanpaKoordinat.length} toko pertama yang belum punya koordinat. Tinggal isi kolom Latitude dan Longitude.</p>
             )}
             {hasil && (
                 <MessageStrip tone={hasil.disimpan > 0 ? "pos" : "warn"} title="Unggahan koordinat selesai." onClose={() => setHasil(null)}>
                     {hasil.nama}: {hasil.disimpan} koordinat disimpan{hasil.ditolak.length > 0 ? `, ${hasil.ditolak.length} baris ditolak` : ""}.
-                    {hasil.ditolak.length > 0 ? " Baris yang sah tetap tersimpan; perbaiki sisanya di berkas lalu unggah ulang." : ""}
+                    {hasil.ditolak.length > 0 ? " Baris yang benar tetap tersimpan. Perbaiki sisanya di berkas, lalu unggah ulang." : ""}
                 </MessageStrip>
             )}
             {hasil && hasil.ditolak.length > 0 && (
@@ -194,7 +194,7 @@ export default function TabKoordinat() {
                     }
                 }}
             >
-                <FormField label="Berkas koordinat (.xlsx)" required help="Sheet pertama dibaca: kolom Kode Toko, Latitude, Longitude. Pakai templat bila ragu.">{(a) => (
+                <FormField label="Berkas koordinat (.xlsx)" required help="Isi kolom Kode Toko, Latitude, dan Longitude di sheet pertama. Pakai template bila ragu.">{(a) => (
                     <input {...a} className="fi-input" type="file" accept=".xlsx,.xls" onChange={(e) => void pilihBerkas(e.target.files?.[0] ?? null)} />
                 )}</FormField>
                 {pratinjau.status === "membaca" && <Skeleton rows={2} label={`Membaca ${berkas?.name ?? "berkas"}`} />}
@@ -209,12 +209,12 @@ export default function TabKoordinat() {
                         ]} />
                         {pratinjau.data.wajibHilang.length > 0 && (
                             <MessageStrip tone="warn" title={`Kolom wajib tidak ada: ${pratinjau.data.wajibHilang.join(", ")}.`}>
-                                Server menolak baris tanpa kolom ini.
+                                Baris tanpa isian kolom ini ditolak.
                             </MessageStrip>
                         )}
                         {pratinjau.data.wajibHilang.length === 0 && pratinjau.data.tidakSah > 0 && (
-                            <MessageStrip tone="warn" title={`${pratinjau.data.tidakSah} baris tampak tidak sah.`}>
-                                Kode toko atau koordinatnya kosong, bukan angka, atau di luar rentang. Baris itu ditolak; baris lain tetap disimpan.
+                            <MessageStrip tone="warn" title={`${pratinjau.data.tidakSah} baris sepertinya salah.`}>
+                                Kode toko atau koordinatnya kosong, bukan angka, atau di luar batas. Baris itu ditolak, baris lain tetap disimpan.
                             </MessageStrip>
                         )}
                     </>

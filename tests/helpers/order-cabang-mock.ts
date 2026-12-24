@@ -89,7 +89,7 @@ const galat403 = (kode: string, error: string) => ({ status: 403, body: { ok: fa
 /** Hitung pratinjau seperti server: aturan cabang (BARANG_BEDA_CABANG), satuan, harga master per cabang / harga petugas (hanya baris tanpa master), lalu promo contoh. */
 export function pratinjauContoh(b: PreviewBody, geser = 0, channelMasalah = "", saranTambahan: Record<string, unknown>[] = []): Jawab {
     const p = PELANGGAN.find((x) => x.customerNo === b.customer_no);
-    if (!p) return { status: 409, body: { ok: false, kode: "PELANGGAN_TIDAK_ADA", error: `Pelanggan ${b.customer_no} tidak ada di master Accurate hasil sync.` } };
+    if (!p) return { status: 409, body: { ok: false, kode: "PELANGGAN_TIDAK_ADA", error: `Pelanggan ${b.customer_no} belum ada di data Accurate yang sudah disinkronkan.` } };
     const barang = b.lines.map((l) => BARANG.find((x) => x.no === l.code));
     const beda = barang.filter((x): x is BarangMock => !!x && x.branchId !== p.branchId);
     if (beda.length) {
@@ -97,16 +97,16 @@ export function pratinjauContoh(b: PreviewBody, geser = 0, channelMasalah = "", 
             barang: beda.map((x) => ({ code: x.no, name: x.name, branchId: x.branchId, branchName: x.branchName, tag: x.tag })) } };
     }
     const tidakAda = b.lines.filter((_, i) => !barang[i]).map((l) => l.code);
-    if (tidakAda.length) return { status: 409, body: { ok: false, kode: "BARANG_TIDAK_ADA", error: `Barang tidak ada di master Accurate: ${tidakAda.join(", ")}`, barang: tidakAda } };
+    if (tidakAda.length) return { status: 409, body: { ok: false, kode: "BARANG_TIDAK_ADA", error: `Barang tidak ada di data Accurate: ${tidakAda.join(", ")}`, barang: tidakAda } };
     const salah = b.lines.filter((l, i) => !(l.unit in barang[i]!.harga));
     if (salah.length) {
-        return { status: 409, body: { ok: false, kode: "SATUAN_SALAH", error: `Satuan ${salah[0].unit} tidak ada di master untuk ${salah[0].code}`,
+        return { status: 409, body: { ok: false, kode: "SATUAN_SALAH", error: `Satuan ${salah[0].unit} tidak ada untuk ${salah[0].code} di Accurate`,
             wrong_unit: salah.map((l) => ({ code: l.code, unit: l.unit, known_units: Object.keys(barang[b.lines.indexOf(l)]!.harga) })) } };
     }
     // Harga petugas: hanya baris TANPA harga master; pada baris berharga master ditolak (nama kode menyusul di kontrak O1 — tangani generik).
     const bermaster = b.lines.filter((l, i) => l.price && barang[i]!.harga[l.unit] !== null);
     if (bermaster.length) {
-        return { status: 409, body: { ok: false, kode: "HARGA_PETUGAS_TIDAK_DIIZINKAN", error: `Harga master cabang ${p.branchName} sudah ada untuk: ${bermaster.map((l) => `${l.code} ${l.unit}`).join("; ")}. Harga petugas hanya untuk barang TANPA harga master; kosongkan harganya.`,
+        return { status: 409, body: { ok: false, kode: "HARGA_PETUGAS_TIDAK_DIIZINKAN", error: `Harga master cabang ${p.branchName} sudah ada untuk: ${bermaster.map((l) => `${l.code} ${l.unit}`).join("; ")}. Harga petugas hanya untuk barang tanpa harga master. Kosongkan harganya.`,
             barang: bermaster.map((l) => ({ code: l.code, unit: l.unit, hargaMaster: barang[b.lines.indexOf(l)]!.harga[l.unit] })) } };
     }
     const tanpaPetugas = b.lines.filter((l, i) => barang[i]!.harga[l.unit] === null && !l.price);
@@ -238,7 +238,7 @@ export async function mockOrderCabang(page: Page, opsi: OpsiMock = {}): Promise<
         const ganti = await opsi.stokLive?.(url, log.stok.length);
         if (ganti) return kirim(r, ganti);
         const x = BARANG.find((b) => b.no === url.searchParams.get("no"));
-        if (!x) return kirim(r, { status: 404, body: { ok: false, kode: "BARANG_TIDAK_ADA", error: "Barang tidak ada di master Accurate hasil sync." } });
+        if (!x) return kirim(r, { status: 404, body: { ok: false, kode: "BARANG_TIDAK_ADA", error: "Barang belum ada di data Accurate yang sudah disinkronkan." } });
         return kirim(r, { body: { ok: true, no: x.no, gudangStok: "GD01", quantity: 0, stok: x.stokLive ?? x.stok ?? "0", per: "2026-11-12T06:05:00.000Z" } });
     });
 
@@ -274,7 +274,7 @@ export async function mockOrderCabang(page: Page, opsi: OpsiMock = {}): Promise<
 /** O3: jawaban /api/customers/riwayat-beli (bentuk route asli). Jendela 90 hari berakhir 12 Okt 2026; `dataSejak` = faktur paling awal toko. */
 export function riwayatContoh(customerNo: string, items: Record<string, unknown>[], ringkasan: { jumlahFaktur?: number; tanpaRincian?: number; dilewati?: number; dataSejak?: string | null } = {}): Jawab {
     const p = PELANGGAN.find((x) => x.customerNo === customerNo);
-    if (!p) return { status: 409, body: { ok: false, kode: "PELANGGAN_TIDAK_ADA", error: `Pelanggan ${customerNo} tidak ada di master Accurate hasil sync.` } };
+    if (!p) return { status: 409, body: { ok: false, kode: "PELANGGAN_TIDAK_ADA", error: `Pelanggan ${customerNo} belum ada di data Accurate yang sudah disinkronkan.` } };
     return { body: { ok: true, pelanggan: { customerNo: p.customerNo, name: p.name, branchId: p.branchId, branchName: p.branchName },
         jendela: { bulan: 3, dari: "2026-07-15", sampai: "2026-10-12", bulanTeramati: 3 },
         ringkasan: { jumlahFaktur: ringkasan.jumlahFaktur ?? 0, tanpaRincian: ringkasan.tanpaRincian ?? 0, dilewati: ringkasan.dilewati ?? 0,

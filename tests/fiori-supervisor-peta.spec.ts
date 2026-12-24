@@ -261,14 +261,14 @@ test.describe("Tab Koordinat Toko", () => {
         const bagian = page.getByRole("region", { name: "Koordinat Toko" }).first();
         await expect(bagian).toContainText("Toko JKS aktif", NAV);
         await expect(bagian.getByText("Toko JKS aktif", { exact: true }).locator("xpath=following-sibling::*[1]")).toHaveText("6.072");
-        await expect(bagian.getByText("Belum berkoordinat", { exact: true }).locator("xpath=following-sibling::*[1]")).toHaveText("3");
+        await expect(bagian.getByText("Belum punya koordinat", { exact: true }).locator("xpath=following-sibling::*[1]")).toHaveText("3");
         await expect(page.getByRole("navigation", { name: "Modul Form Kontrol" }).getByRole("link", { name: "Koordinat Toko" })).toHaveAttribute("aria-current", "page");
 
         // Templat: sheet pertama = header + toko contoh; nama toko di sheet Petunjuk.
         const unduh = page.waitForEvent("download");
-        await page.getByRole("button", { name: "Unduh templat" }).click();
+        await page.getByRole("button", { name: "Unduh template" }).click();
         const berkasUnduh = await unduh;
-        expect(berkasUnduh.suggestedFilename()).toBe("templat-koordinat-toko.xlsx");
+        expect(berkasUnduh.suggestedFilename()).toBe("template-koordinat-toko.xlsx");
         const path = info.outputPath("templat.xlsx");
         await berkasUnduh.saveAs(path);
         const wb = XLSX.readFile(path);
@@ -278,7 +278,7 @@ test.describe("Tab Koordinat Toko", () => {
         ]);
         expect(JSON.stringify(XLSX.utils.sheet_to_json(wb.Sheets.Petunjuk, { header: 1 }))).toContain("PELANGGAN B");
 
-        // Pratinjau: 3 baris, baris ke-3 lintang di luar rentang -> "tampak tidak sah"; Terapkan terkunci sampai berkas dipilih.
+        // Pratinjau: 3 baris, baris ke-3 lintang di luar rentang -> "sepertinya salah"; Terapkan terkunci sampai berkas dipilih.
         await page.getByRole("button", { name: "Unggah koordinat" }).click();
         const dlg = page.getByRole("dialog");
         await expect(dlg.getByRole("button", { name: "Terapkan" })).toBeDisabled();
@@ -286,7 +286,7 @@ test.describe("Tab Koordinat Toko", () => {
             ["Kode Toko", "Latitude", "Longitude"], ["C-100001", -5.1477, 119.4327], ["C-100002", -5.15, 119.41], ["C-100003", 95, 119.4],
         ]));
         await expect(dlg.getByText("Baris terbaca", { exact: true }).locator("xpath=following-sibling::*[1]")).toHaveText("3", NAV);
-        await expect(dlg.getByText("1 baris tampak tidak sah.")).toBeVisible();
+        await expect(dlg.getByText("1 baris sepertinya salah.")).toBeVisible();
         await page.screenshot({ path: "test-results/sr3/koordinat-pratinjau.png" });
 
         // Terapkan -> POST multipart field `file` berisi berkas yang dipilih; hasil: disimpan + tabel ditolak.

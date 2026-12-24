@@ -35,8 +35,8 @@ export async function GET(req: Request) {
         const { searchParams } = new URL(req.url);
         const salesCode = searchParams.get("salesCode") ?? "";
         const date = searchParams.get("date") || witaToday();
-        if (!salesCode || !TANGGAL.test(date)) return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Kode sales dan tanggal (YYYY-MM-DD) wajib." });
-        if (!canAccessSales(await resolveScope(gate.session), salesCode)) return jawabGalat({ status: 403, kode: "LUAR_CAKUPAN", error: "Kode sales ini di luar cakupan Anda." });
+        if (!salesCode || !TANGGAL.test(date)) return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Pilih salesman dan tanggalnya dulu." });
+        if (!canAccessSales(await resolveScope(gate.session), salesCode)) return jawabGalat({ status: 403, kode: "LUAR_CAKUPAN", error: "Kode sales ini bukan yang Anda pegang." });
         return NextResponse.json({ ok: true, rows: await daftarLuarRute(salesCode, date), date });
     } catch (e) {
         return galatRute("luar-rute GET", e, { ok: false, error: "Internal server error" });
@@ -52,18 +52,18 @@ export async function POST(req: Request) {
         const teks = (k: string) => (typeof body?.[k] === "string" ? (body[k] as string).trim() : "");
         const salesCode = teks("salesCode"), principle = teks("principle"), date = teks("date"), customerNo = teks("customerNo");
         if (!salesCode || !principle || !TANGGAL.test(date) || !customerNo || customerNo.length > 80) {
-            return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Kode sales, principal, tanggal, dan kode pelanggan wajib." });
+            return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Data kunjungan belum lengkap. Muat ulang halaman." });
         }
         // Owner 19 Des 2026: kunjungan luar rute wajib beralasan (pilihan; "Lainnya" wajib ditulis).
         const alasan = periksaAlasanLuarRute(body?.alasan, body?.alasanCatatan);
         if ("error" in alasan) return jawabGalat({ status: 400, kode: "ALASAN_WAJIB", error: alasan.error });
         const scope = await resolveScope(session);
         if (scope.salesCode !== salesCode) {
-            return jawabGalat({ status: 403, kode: "BUKAN_PEMILIK", error: "Kunjungan luar rute hanya ditambahkan oleh salesman pemilik rute dari akunnya sendiri." });
+            return jawabGalat({ status: 403, kode: "BUKAN_PEMILIK", error: "Kunjungan luar rute hanya bisa ditambahkan salesman pemilik rute, dari akunnya sendiri." });
         }
         const hariIni = witaToday();
         if (date !== hariIni) {
-            return jawabGalat({ status: 400, kode: "TANGGAL_BUKAN_HARI_INI", error: `Kunjungan luar rute hanya untuk hari ini (${hariIni}); muat ulang Rute hari ini.` });
+            return jawabGalat({ status: 400, kode: "TANGGAL_BUKAN_HARI_INI", error: `Kunjungan luar rute hanya untuk hari ini (${hariIni}). Muat ulang Rute hari ini.` });
         }
         const c = await cakupanCabang(String(session.user.id), gate.perms!, true);
         if ("galat" in c) return jawabGalat(c.galat);

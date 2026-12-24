@@ -93,18 +93,18 @@ export default function TabFrekuensi({ scope }: { scope: Scope }) {
             {sim && (
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     {/* Angka cadangan (server tidak mengirim) diberi label jujur, rumusnya tetap. */}
-                    <div className="fi-kc"><span>Hari kerja / bulan</span><b>{sim.workDays ?? Math.floor(sim.totalSlots / 20)}</b><small>{sim.workDays != null ? "menurut server" : "perkiraan: total slot dibagi 20"}</small></div>
-                    <div className="fi-kc"><span>Kunjungan / hari</span><b>{sim.visitsPerDay ?? 20}</b><small>{sim.visitsPerDay != null ? "kapasitas menurut server" : "asumsi 20; server tidak mengirim"}</small></div>
-                    <div className="fi-kc"><span>Total slot</span><b>{sim.totalSlots}</b><small>1× = {sim.capacity1x} · 2× = {sim.capacity2x} · 4× = {sim.capacity4x} toko</small></div>
+                    <div className="fi-kc"><span>Hari kerja / bulan</span><b>{sim.workDays ?? Math.floor(sim.totalSlots / 20)}</b><small>{sim.workDays != null ? "sesuai ketentuan" : "perkiraan"}</small></div>
+                    <div className="fi-kc"><span>Kunjungan / hari</span><b>{sim.visitsPerDay ?? 20}</b><small>{sim.visitsPerDay != null ? "sesuai ketentuan" : "perkiraan 20"}</small></div>
+                    <div className="fi-kc"><span>Kunjungan per bulan</span><b>{sim.totalSlots}</b><small>1× = {sim.capacity1x} · 2× = {sim.capacity2x} · 4× = {sim.capacity4x} toko</small></div>
                     <div className="fi-kc" data-tone={over ? "warn" : "pos"}><span>Kunjungan berlebih</span><b>{over}</b><small>toko bulan ini</small></div>
                 </div>
             )}
             {timKosong ? (
-                <EmptyState title="Belum ada salesman di tim Anda" message="Salesman muncul setelah admin mengisi SM/SPV mereka di Hierarki Sales." />
+                <EmptyState title="Belum ada salesman di tim Anda" message="Salesman muncul sesudah admin mengisi SM/SPV mereka di tab Struktur Tim." />
             ) : tanpaJks ? (
                 <EmptyState title={tanpaJks.title} message={tanpaJks.message} />
             ) : !lengkap ? (
-                <EmptyState title="Pilih salesman dan principal" message="Frekuensi dihitung per salesman per principal; isi keduanya untuk melihat toko yang over-visit." />
+                <EmptyState title="Pilih salesman dan principal" message="Isi keduanya untuk melihat toko yang terlalu sering dikunjungi." />
             ) : (
                 <ResponsiveTable
                     title="Frekuensi per toko"
@@ -124,8 +124,8 @@ export default function TabFrekuensi({ scope }: { scope: Scope }) {
                 />
             )}
             <VariantNote bl="BL-48">
-                Kapasitas memakai 24 hari kerja × 20 kunjungan tetap dari server. &quot;Aktual&quot; menghitung hari yang punya baris status rute,
-                termasuk baris &quot;tidak dikunjungi&quot;.
+                Kunjungan per bulan dihitung dari 24 hari kerja × 20 kunjungan. &quot;Aktual&quot; menghitung setiap hari yang punya status rute,
+                termasuk yang berstatus &quot;tidak dikunjungi&quot;.
             </VariantNote>
         </>
     );

@@ -43,7 +43,7 @@ test("Instrumen: tunai + dua transfer beda bank + giro = Rp 10 jt; alokasi per n
 
 test("Instrumen ditolak: transfer/giro berulang tanpa foto sendiri, tunai dua baris, referensi/BG kembar, giro tanpa BG, lebih dari 6", () => {
     const ganti = (i: number, p: Record<string, unknown>) => ({ ...CONTOH, pembayaran: CONTOH.pembayaran.map((b, j) => j === i ? { ...b, ...p } : b) });
-    assert.match((periksaTagihan(ganti(2, { fotoUrl: null })) as { error: string }).error, /transfer wajib foto buktinya sendiri/);
+    assert.match((periksaTagihan(ganti(2, { fotoUrl: null })) as { error: string }).error, /transfer harus punya foto buktinya sendiri/);
     assert.match((periksaTagihan({ ...CONTOH, pembayaran: [{ cara: "tunai", nominal: 5_000_000 }, { cara: "tunai", nominal: 5_000_000 }] }) as { error: string }).error, /Tunai cukup satu baris/);
     assert.match((periksaTagihan(ganti(2, { bank: "Maybank", referensi: "FT2612A" })) as { error: string }).error, /tercatat dua kali/);
     assert.match((periksaTagihan(ganti(2, { bank: "maybank", referensi: "ft2612a" })) as { error: string }).error, /tercatat dua kali/, "huruf besar/kecil sama");

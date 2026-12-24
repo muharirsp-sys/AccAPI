@@ -28,7 +28,7 @@ const NADA: Record<Status, Tone> = { sesuai: "pos", perhatian: "warn", tertingga
 const NAMA: Record<Kpi, string> = { value: "Value", ao: "AO", ec: "EC" };
 const KPI = ["value", "ao", "ec"] as const;
 const persen = (n: number | null) => (n === null ? "belum ada data" : `${n.toLocaleString("id-ID")}%`);
-const teksLaju = (l: number | null) => (l === null ? LABEL_STATUS.belum : `Laju ${l.toLocaleString("id-ID")}%`);
+const teksLaju = (l: number | null) => (l === null ? LABEL_STATUS.belum : `Pencapaian ${l.toLocaleString("id-ID")}%`);
 const nilai = (k: Kpi, n: number) => (k === "value" ? rupiah(n) : n.toLocaleString("id-ID"));
 
 function SelKpi({ b, k }: { b: BarisKinerja; k: Kpi }) {
@@ -62,9 +62,9 @@ function RincianKinerja({ b }: { b: BarisKinerja }) {
     const d = load.data, u = b.perubahan, kurang = putus?.putusan === "ditolak" && putus.catatan.trim().length < 5 ? "Tulis alasan penolakan (minimal 5 huruf)" : undefined;
     return (
         <div className="grid gap-4" style={{ padding: "8px 0" }}>
-            <Bagian judul="Pencapaian">{!b.diagnosis && <p className="fi-small fi-muted" style={{ margin: 0 }}>Dugaan awal muncul setelah target Value, AO, dan EC lengkap.</p>}
+            <Bagian judul="Pencapaian">{!b.diagnosis && <p className="fi-small fi-muted" style={{ margin: 0 }}>Dugaan awal muncul sesudah target Value, AO, dan EC lengkap.</p>}
                 <KeyValues items={[...KPI.map((k): [string, string] => [NAMA[k], b.target[k] === null ? `${nilai(k, b.nyata[k])}, belum ada target` : `${nilai(k, b.nyata[k])} dari ${nilai(k, b.target[k]!)}${b.targetJks ? " (target JKS)" : ""}`]), ...barisPerkiraan(proyeksi(b.nyataTuntas.value, b.target.value, b.hari, "sales", undefined, b.nyata.value))]} />
-                {u && <MessageStrip tone="info" title={`Penugasan berubah, terakhir ${tanggalPendek(u.sejak)}.`}>{u.toko[0] !== u.toko[1] && `Toko di rute dari ${u.toko[0]} menjadi ${u.toko[1]}. `}{Math.abs(u.target[0] - u.target[1]) >= 1 && `Target JKS dari ${rupiah(u.target[0])} menjadi ${rupiah(u.target[1])}. `}Target sebulan memakai angka terakhir.</MessageStrip>}</Bagian>
+                {u && <MessageStrip tone="info" title={`Rute atau target berubah, terakhir ${tanggalPendek(u.sejak)}.`}>{u.toko[0] !== u.toko[1] && `Toko di rute dari ${u.toko[0]} menjadi ${u.toko[1]}. `}{Math.abs(u.target[0] - u.target[1]) >= 1 && `Target JKS dari ${rupiah(u.target[0])} menjadi ${rupiah(u.target[1])}. `}Target sebulan memakai angka terakhir.</MessageStrip>}</Bagian>
             <Bagian judul="Kunjungan">
                 {b.kunjungan ? <CorongKunjungan k={b.kunjungan} /> : <p className="fi-small fi-muted" style={{ margin: 0 }}>Belum ada check-in bulan ini.</p>}</Bagian>
             <Bagian judul="Kenapa omzet berubah"><UraianOmzet cari={new URLSearchParams({ salesCode: b.salesCode }).toString()} nama={b.salesName} /></Bagian>
@@ -79,7 +79,7 @@ function RincianKinerja({ b }: { b: BarisKinerja }) {
             {d.tokoPerhatian.length > 0 && <Bagian judul="Toko untuk dikunjungi lebih dulu"><DaftarNilai label="Toko untuk dikunjungi lebih dulu" items={d.tokoPerhatian.map((t) => ({ key: t.custCode, nama: t.custName, ket: t.sebab }))} /></Bagian>}
             <Bagian judul="Usulan frekuensi kunjungan">
                 {d.frekuensi.length === 0 ? <p className="fi-small fi-muted" style={{ margin: 0 }}>Belum ada usulan. Perlu sedikitnya empat pembelian dalam 6 bulan per toko.</p> : <>
-                    <p className="fi-small fi-muted" style={{ margin: 0 }}>Yang disetujui diubah Admin di Kontrol JKS, lalu dinilai sesudah 28 hari di tab Analisis Tim.</p>
+                    <p className="fi-small fi-muted" style={{ margin: 0 }}>Usulan yang disetujui diubah Admin di Kontrol JKS, lalu dinilai 28 hari kemudian di tab Analisis Tim.</p>
                     <ul aria-label={`Usulan frekuensi ${b.salesName}`} className="fi-dn">{d.frekuensi.slice(0, semua ? undefined : 8).map((f) => (
                         <li key={`${f.custCode}|${f.principle}`} className="fi-dn-aksi">
                             <div><b><Nama>{f.custName}</Nama></b>{f.jenis !== "evaluasi" && <span>{f.sekarang}x jadi {f.usulan}x sebulan</span>}<span className="fi-small fi-muted">{f.kalimat}</span></div>
@@ -147,7 +147,7 @@ export default function TabKinerja() {
         <>
             <Section id="kinerja" title="Kinerja Sales" subtitle={d ? teksSampai(d, tanggalPendek) : undefined}>
                 <div className="fi-sect-in">
-                                <details><summary>Arti Laju, Value, AO, dan EC</summary><KeyValues align="start" items={[["Laju", "Pencapaian sampai kemarin dibanding hari kerja yang sudah lewat. 100% berarti tepat waktu."], ["Value", DEFINISI_KPI.value], ["AO", DEFINISI_KPI.ao], ["EC", DEFINISI_KPI.ec]]} /><Link href="/kamus-kpi">Buka Kamus KPI</Link></details>
+                                <details><summary>Arti Pencapaian, Value, AO, dan EC</summary><KeyValues align="start" items={[["Pencapaian", "Hasil dibanding target sampai kemarin, menurut hari kerja yang sudah lewat. 100% berarti sesuai target."], ["Value", DEFINISI_KPI.value], ["AO", DEFINISI_KPI.ao], ["EC", DEFINISI_KPI.ec]]} /><Link href="/kamus-kpi">Buka Kamus KPI</Link></details>
                 {d && tanpaTarget > 0 && <MessageStrip tone="warn" title={`${tanpaTarget} dari ${rows.length} Sales belum punya target bulan ini.`}>Statusnya belum dapat dinilai.</MessageStrip>}
                 {d && dariJks > 0 && <MessageStrip tone="info" title={`${dariJks} dari ${rows.length} Sales memakai target JKS.`}>Target resmi bulan ini belum diunggah; AO dan EC belum bertarget.</MessageStrip>}
                 {d && d.fakturTanpaRincian > 0 && <MessageStrip tone="info" title={`${d.fakturTanpaRincian.toLocaleString("id-ID")} faktur bulan ini belum dihitung.`}>Rincian barangnya sedang diambil dari Accurate.</MessageStrip>}

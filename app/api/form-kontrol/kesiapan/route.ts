@@ -19,7 +19,7 @@ export async function GET(req: Request) {
     const tanggal = new URL(req.url).searchParams.get("tanggal") ?? witaToday();
     const t = new Date(`${tanggal}T00:00:00Z`);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal) || Number.isNaN(t.getTime()) || t.toISOString().slice(0, 10) !== tanggal) {
-        return NextResponse.json({ ok: false, error: "tanggal wajib YYYY-MM-DD" }, { status: 400 });
+        return NextResponse.json({ ok: false, error: "Tanggal tidak terbaca. Pilih lagi tanggalnya." }, { status: 400 });
     }
     try {
         const scope = await resolveScope(gate.session);
