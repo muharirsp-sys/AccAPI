@@ -6,18 +6,19 @@
  *   tetapkan titik tengah atau satu titik check-in).
  * Caller: form-kontrol/FormKontrol.tsx (tab "lokasi").
  * Dependensi: GET/POST /api/form-kontrol/lokasi, ../shared (ambilFk, tulisFk, useIzinFk), components/fiori/{core,interactive}, lib/form-kontrol/{radius,peta},
- *   lib/tampil (KOSONG, waktuWita).
+ *   lib/tampil (KOSONG, waktuWita), pengiriman/bersama (BarisPonsel).
  * Main Functions: TabLokasi (default). Side Effects: HTTP; tautan Google Maps di tab baru.
  */
 "use client";
 
 import { useCallback, useState } from "react";
 import { Check, MapPin, RefreshCw, Upload, X } from "lucide-react";
-import { Button, EmptyState, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column, Nama } from "@/components/fiori/core";
+import { Button, EmptyState, KeyValues, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column, Nama } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import { LABEL_STATUS_TITIK, type StatusTitik } from "@/lib/form-kontrol/radius";
 import { KOSONG, tanggalWita, waktuWita } from "@/lib/tampil";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
+import { BarisPonsel } from "@/app/(dashboard)/pengiriman/bersama";
 import { ambilFk, tulisFk, useIzinFk, type Scope } from "../shared";
 import { namaSaja } from "@/lib/nama";
 
@@ -65,19 +66,20 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
     const [tetapkan, setTetapkan] = useState<{ toko: Antrean; lat: number; lng: number; asal: string } | null>(null);
 
     const r = ringkas.data;
+    const petaAjuan = (a: Ajuan) => <><Peta lat={a.lat} lng={a.lng} label="Titik salesman" nama={a.custName ?? a.custCode} />
+        <Peta lat={a.titikLat} lng={a.titikLng} label="Titik toko" nama={a.custName ?? a.custCode} /></>;
+    const putuskan = (a: Ajuan) => a.status === "menunggu" && <>
+        <Button icon={<Check className="fi-icon" aria-hidden />} disabled={Boolean(kunciPutus)} disabledReason={kunciPutus} onClick={() => { setPindah(false); setSetuju(a); }}>Setujui…</Button>
+        <Button variant="tertiary" icon={<X className="fi-icon" aria-hidden />} disabled={Boolean(kunciPutus)} disabledReason={kunciPutus} onClick={() => setTolak(a)}>Tolak…</Button></>;
     const kolomAjuan: Column<Ajuan>[] = [
         { key: "t", header: "Toko · salesman", cell: (a) => <><b><Nama tanpaKode>{a.custName ?? a.custCode}</Nama></b><span className="fi-codes">{a.custCode} · {a.salesCode} · {a.principle}</span></> },
         { key: "w", header: "Kunjungan", cell: (a) => <span className="grid">{TAHAP[a.tahap]} {tanggalPanjang(a.tanggal)}<span className="fi-small fi-muted">diajukan {waktuWita(a.diajukanPada)}</span></span> },
         { key: "j", header: "Jarak dari titik toko", cell: (a) => <span className="grid"><span className="fi-tnum">{angka(a.jarakM)} m (batas {a.radiusM} m)</span>
             <span className="fi-small fi-muted">{LABEL_STATUS_TITIK[a.statusTitik]} · akurasi GPS ±{angka(a.akurasi)} m</span></span> },
         { key: "a", header: "Alasan salesman", cell: (a) => <span style={{ overflowWrap: "anywhere" }}>{a.alasan}{a.catatanPutusan && <span className="block fi-small fi-muted">IT: {a.catatanPutusan}</span>}</span> },
-        { key: "p", header: "Peta", cell: (a) => <span className="flex flex-wrap gap-1"><Peta lat={a.lat} lng={a.lng} label="Titik salesman" nama={a.custName ?? a.custCode} />
-            <Peta lat={a.titikLat} lng={a.titikLng} label="Titik toko" nama={a.custName ?? a.custCode} /></span> },
-        { key: "k", header: "Keputusan", cell: (a) => a.status === "menunggu" ? (
-            <span className="flex flex-wrap gap-1">
-                <Button icon={<Check className="fi-icon" aria-hidden />} disabled={Boolean(kunciPutus)} disabledReason={kunciPutus} onClick={() => { setPindah(false); setSetuju(a); }}>Setujui…</Button>
-                <Button variant="tertiary" icon={<X className="fi-icon" aria-hidden />} disabled={Boolean(kunciPutus)} disabledReason={kunciPutus} onClick={() => setTolak(a)}>Tolak…</Button>
-            </span>) : <StatusBadge tone={TONE_AJUAN[a.status]}>{a.status === "disetujui" ? (a.titikDipindah ? "Disetujui · titik dipindah" : "Disetujui") : "Ditolak"}</StatusBadge> },
+        { key: "p", header: "Peta", cell: (a) => <span className="flex flex-wrap gap-1">{petaAjuan(a)}</span> },
+        { key: "k", header: "Keputusan", cell: (a) => a.status === "menunggu" ? <span className="flex flex-wrap gap-1">{putuskan(a)}</span>
+            : <StatusBadge tone={TONE_AJUAN[a.status]}>{a.status === "disetujui" ? (a.titikDipindah ? "Disetujui · titik dipindah" : "Disetujui") : "Ditolak"}</StatusBadge> },
     ];
 
     return (
@@ -108,7 +110,7 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
                 <ResponsiveTable title="Pengajuan lokasi" count={ajuan.data?.length ?? 0} columns={kolomAjuan} rows={ajuan.data ?? []} rowKey={(a) => a.id}
                     status={ajuan.status} error={ajuan.error} onRetry={muatAjuan}
                     empty={{ title: "Tidak ada pengajuan", message: statusAjuan === "menunggu" ? "Semua check-in/check-out dalam batas titik toko." : "Belum ada pengajuan dengan status ini." }}
-                    mobileItem={(a) => <ListItem nama={a.custName ?? a.custCode} title={a.custName ? a.custCode : undefined} amount={<span className="fi-tnum">{angka(a.jarakM)} m</span>}
+                    mobileItem={(a) => <BarisPonsel aksi={<>{putuskan(a)}{petaAjuan(a)}</>} nama={a.custName ?? a.custCode} title={a.custName ? a.custCode : undefined} amount={<span className="fi-tnum">{angka(a.jarakM)} m</span>}
                         meta={`${TAHAP[a.tahap]} ${tanggalPanjang(a.tanggal)} · ${a.salesCode} · batas ${a.radiusM} m · ${a.alasan}`}
                         badge={<StatusBadge tone={TONE_AJUAN[a.status]}>{a.status}</StatusBadge>} />} />
             </Section>

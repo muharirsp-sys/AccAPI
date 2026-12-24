@@ -3,7 +3,7 @@
  *   kapasitas dari server (simulation). Server menghitung hanya bila kode sales DAN principal terisi (eq keduanya), jadi layar meminta
  *   keduanya alih-alih menampilkan "kosong" yang menyesatkan. SM memilih salesman dari kode timnya (scope yang sudah dimuat).
  * Caller: form-kontrol/FormKontrol.tsx (tab "frekuensi").
- * Dependensi: ../shared (Scope, FreqRow, principalAwal, penjelasanTanpaJks, hariIniWita, ambilFk, labelPola), components/fiori/{core,interactive}.
+ * Dependensi: ../shared (Scope, FreqRow, principalAwal, penjelasanTanpaJks, hariIniWita, ambilFk, labelPola, bulanTerakhir, useDebounced), components/fiori/{core,interactive}.
  * Main Functions: TabFrekuensi (default).
  * Side Effects: GET /api/form-kontrol/frequency?month&year&salesCode&principle.
  */
@@ -13,32 +13,33 @@ import { useCallback, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button, EmptyState, ListItem, ResponsiveTable, StatusBadge, VariantNote, type Column } from "@/components/fiori/core";
 import { FilterBar, FormField, useLoad, type Load } from "@/components/fiori/interactive";
-import { ambilFk, hariIniWita, labelPola, penjelasanTanpaJks, principalAwal, type FreqRow, type Scope } from "../shared";
+import { ambilFk, bulanTerakhir, hariIniWita, labelPola, penjelasanTanpaJks, principalAwal, useDebounced, type FreqRow, type Scope } from "../shared";
 
 type Simulasi = { workDays?: number; visitsPerDay?: number; totalSlots: number; capacity1x: number; capacity2x: number; capacity4x: number };
 type Data = { rows: FreqRow[]; simulation: Simulasi | null };
-const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 
 export default function TabFrekuensi({ scope }: { scope: Scope }) {
-    const [tahun, bulanIni] = hariIniWita().split("-").map(Number);
+    const daftarBulan = bulanTerakhir(hariIniWita()), bulanIni = daftarBulan[0].nilai;
     const tim = scope.allowedSalesCodes;
     // Principal = JKS aktif cakupan (FK-MSM butir 1); satu = langsung terpilih.
     const daftarPrincipal = scope.principles ?? [];
     const tanpaJks = penjelasanTanpaJks(scope);
     const [principle, setPrinciple] = useState(() => principalAwal(scope));
     const [month, setMonth] = useState(bulanIni);
-    const [salesCode, setSalesCode] = useState(scope.salesCode ?? (tim?.length === 1 ? tim[0] : ""));
-    const lengkap = Boolean(salesCode.trim() && principle);
+    const [kodeIsian, setKodeIsian] = useState(scope.salesCode ?? (tim?.length === 1 ? tim[0] : ""));
+    const salesCode = useDebounced(kodeIsian.trim(), 400);
+    const lengkap = Boolean(salesCode && principle);
     // SM/SPV tanpa salesman tertaut: tidak ada yang bisa dipilih — jelaskan, jangan minta "Pilih salesman".
     const timKosong = tim !== null && tim.length === 0 && !scope.salesCode;
 
     const [load, muatUlang] = useLoad(useCallback(async (): Promise<Load<Data>> => {
         // Tanpa kode sales/principal server pasti mengembalikan kosong (filter eq) — tidak perlu ditanyakan.
-        if (!salesCode.trim() || !principle) return { status: "siap", data: { rows: [], simulation: null } };
-        const p = new URLSearchParams({ month: String(month), year: String(tahun), salesCode: salesCode.trim(), principle });
+        if (!salesCode || !principle) return { status: "siap", data: { rows: [], simulation: null } };
+        const [tahun, bulan] = month.split("-");
+        const p = new URLSearchParams({ month: String(Number(bulan)), year: tahun, salesCode, principle });
         return ambilFk(`/api/form-kontrol/frequency?${p}`, (j) => ({ rows: (j.rows ?? []) as FreqRow[], simulation: (j.simulation ?? null) as Simulasi | null }),
             "Data frekuensi belum berhasil dimuat.");
-    }, [salesCode, principle, month, tahun]), { pertahankan: true });
+    }, [salesCode, principle, month]), { pertahankan: true });
 
     const rows = load.data?.rows ?? [];
     const sim = load.data?.simulation ?? null;
@@ -54,10 +55,10 @@ export default function TabFrekuensi({ scope }: { scope: Scope }) {
     ];
 
     const pilihSales = tim === null ? (
-        <FormField label="Kode sales" required>{(a) => <input {...a} className="fi-input" value={salesCode} onChange={(e) => setSalesCode(e.target.value)} placeholder="mis. kode salesman" />}</FormField>
+        <FormField label="Kode sales" required>{(a) => <input {...a} className="fi-input" value={kodeIsian} onChange={(e) => setKodeIsian(e.target.value)} placeholder="mis. kode salesman" />}</FormField>
     ) : tim.length > 1 ? (
         <FormField label="Salesman" required>{(a) => (
-            <select {...a} className="fi-input" value={salesCode} onChange={(e) => setSalesCode(e.target.value)}>
+            <select {...a} className="fi-input" value={kodeIsian} onChange={(e) => setKodeIsian(e.target.value)}>
                 <option value="">Pilih kode sales tim…</option>
                 {tim.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
@@ -81,8 +82,8 @@ export default function TabFrekuensi({ scope }: { scope: Scope }) {
                             </select>
                         )}</FormField>
                         <FormField label="Bulan">{(a) => (
-                            <select {...a} className="fi-input" value={month} onChange={(e) => setMonth(Number(e.target.value))}>
-                                {BULAN.map((b, i) => <option key={b} value={i + 1}>{b} {tahun}</option>)}
+                            <select {...a} className="fi-input" value={month} onChange={(e) => setMonth(e.target.value)}>
+                                {daftarBulan.map((b) => <option key={b.nilai} value={b.nilai}>{b.label}</option>)}
                             </select>
                         )}</FormField>
                     </>

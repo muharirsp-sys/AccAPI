@@ -4,12 +4,12 @@
  * Dependensi: React (context izin), components/fiori/interactive (tipe Load), lib/tampil (KOSONG, tanggalWita, waktuWita), header x-tersimpan
  *   dari public/sw.js.
  * Main Functions: TABS, hariIniWita, rentangWita, IzinFkCtx/useIzinFk/alasanIzinFk, ambilBertanda, dariSalinan, DataTersimpan, ambilFk, tulisFk,
- *   useNooMenunggu, principalAwal, penjelasanTanpaJks, labelPola, compareRoute, visitDurationMin.
+ *   useNooMenunggu, principalAwal, penjelasanTanpaJks, labelPola, compareRoute, visitDurationMin, useDebounced, bulanTerakhir.
  * Side Effects: ambilFk/tulisFk melakukan HTTP ke /api/form-kontrol/*; sisanya pure.
  */
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { useLoad, type Load } from "@/components/fiori/interactive";
 import { Button, MessageStrip, StatusBadge } from "@/components/fiori/core";
 import { lokasiPerkiraan, type StatusPelanggan } from "@/lib/form-kontrol/constants";
@@ -226,6 +226,23 @@ export function alasanIzinFk(izin: ReadonlySet<string>, aksi: "view" | "submit" 
 }
 export function useIzinFk(aksi: "view" | "submit" | "manage"): string | undefined {
     return alasanIzinFk(useContext(IzinFkCtx), aksi);
+}
+
+/** Kode sales yang diketik dipakai sesudah berhenti mengetik, supaya data tidak dimuat tiap huruf. */
+export function useDebounced(value: string, ms: number) {
+    const [v, setV] = useState(value);
+    useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
+    return v;
+}
+
+const NAMA_BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+/** Pilihan bulan dari bulan `hari` (yyyy-mm-dd) mundur `n` bulan, terbaru dulu: melewati pergantian tahun. */
+export function bulanTerakhir(hari: string, n = 13): { nilai: string; label: string }[] {
+    const [tahun, bulan] = hari.split("-").map(Number);
+    return Array.from({ length: n }, (_, i) => {
+        const ke = tahun * 12 + bulan - 1 - i, t = Math.floor(ke / 12), b = ke % 12;
+        return { nilai: `${t}-${String(b + 1).padStart(2, "0")}`, label: `${NAMA_BULAN[b]} ${t}` };
+    });
 }
 
 /** Alamat data yang terakhir dijawab dari salinan ponsel (public/sw.js): jam simpannya dan layar yang memintanya. */
