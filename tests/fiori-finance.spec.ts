@@ -16,7 +16,7 @@ import { expect, test, type BrowserContext, type Page, type Route } from "@playw
 
 const NAV = { timeout: 90_000 } as const;
 const HARI_INI = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date());
-const ORIGIN = "http://localhost:3013";
+const ORIGIN = new URL(process.env.PLAYWRIGHT_BASE_URL || "http://localhost:3000").origin; // sama dengan baseURL playwright.config.ts
 const CORS = { "access-control-allow-origin": ORIGIN, "access-control-allow-credentials": "true", "access-control-allow-headers": "content-type, x-csrf-token", "access-control-allow-methods": "GET, POST, OPTIONS" };
 const PDF = { name: "bukti_0418.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 uji") };
 
