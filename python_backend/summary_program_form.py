@@ -223,7 +223,7 @@ def baris_seksi(ds, urut_master):
                          "variant": teks_variant(bag), "gramasi": teks_gramasi(bag)})
     ids = [r["rule_id"] for row in rows for r, _ in row["rules"]]
     if Counter(ids) != Counter(r["rule_id"] for r, _, _ in ds["rules"]):
-        raise ValueError(f"{ds['id']}: rule tidak masuk tepat satu baris tampilan")
+        raise ValueError(f"Ada baris di bagian {ds['id']} yang hilang atau tertulis dua kali di Form. Baca ulang suratnya, atau hubungi Admin")
     return rows
 
 
@@ -405,7 +405,7 @@ def _blok_tabel(progs, unit, urut_master, nomor, pecah=False):
     for ds in unit:
         n = len(ds["kolom"])
         if not 1 <= n <= 6:
-            raise ValueError(f"{ds['id']}: {n} kolom ketentuan (maks. 6)")
+            raise ValueError(f"Bagian {ds['id']} punya {n} kolom ketentuan, sedangkan Form hanya memuat 1 sampai 6 kolom")
         rs = [r for r, _, _ in ds["rules"]] + (ds["semua"][1] if ds.get("semua") else [])
         data = baris_seksi(ds, urut_master)
         # pecah: tiap kolom ketentuan dibagi lagi per penanggung yang ada di seksi ini

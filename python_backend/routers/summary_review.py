@@ -18,7 +18,7 @@ async def body(request):
     raw=await request.body()
     if len(raw)>8*1024*1024:raise HTTPException(413,'Paket maksimal 8 MB')
     try:return json.loads(raw,parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
-    except (ValueError,RecursionError):raise HTTPException(400,'JSON tidak valid') from None
+    except (ValueError,RecursionError):raise HTTPException(400,'Isi berkas tidak terbaca. Pilih berkas pengaturan (JSON) yang benar.') from None
 
 
 @router.get('')
@@ -30,7 +30,7 @@ def list_packages(request:Request):
 async def import_package(request:Request):
     user=require_user(request,True)
     try:return {'ok':True,'package':service.import_package(user,await body(request))}
-    except (ValueError,TypeError,KeyError,RecursionError):raise HTTPException(400,'Paket tidak valid. Periksa ID, master, tanggal, angka, dan status draft.') from None
+    except (ValueError,TypeError,KeyError,RecursionError):raise HTTPException(400,'Isi paket ini salah atau tidak lengkap. Periksa kode barang, tanggal, dan angkanya, lalu impor lagi.') from None
 
 
 def _ringkas(row):
@@ -112,8 +112,8 @@ def _paket_rujukan():
     if not path.is_file():return None,404,'Paket rujukan belum tersedia di server.'
     if path.stat().st_size>8*1024*1024:return None,413,'Paket rujukan terlalu besar (maksimal 8 MB).'
     try:raw=json.loads(path.read_text(encoding='utf8'))
-    except (ValueError,UnicodeDecodeError):return None,400,'Paket rujukan tidak terbaca sebagai JSON.'
-    return (raw,200,'') if isinstance(raw,dict) else (None,400,'Paket rujukan tidak berbentuk paket Summary.')
+    except (ValueError,UnicodeDecodeError):return None,400,'Paket rujukan di server tidak terbaca. Hubungi Admin.'
+    return (raw,200,'') if isinstance(raw,dict) else (None,400,'Paket rujukan di server bukan paket Summary. Hubungi Admin.')
 
 
 # Didaftarkan SEBELUM /{package_id}: tanpa itu GET /reference dibaca sebagai paket ber-id "reference" (404).
@@ -139,14 +139,14 @@ def reference(request:Request):
     raw,status,sebab=_paket_rujukan()
     if raw is None:raise HTTPException(status,sebab)
     try:return {'ok':True,'package':service.import_package(user,raw)}
-    except (ValueError,TypeError,KeyError,RecursionError):raise HTTPException(400,'Paket rujukan tidak valid. Periksa ID, master, tanggal, angka, dan status draft.') from None
+    except (ValueError,TypeError,KeyError,RecursionError):raise HTTPException(400,'Isi paket rujukan di server salah atau tidak lengkap. Hubungi Admin.') from None
 
 
 @router.get('/{package_id}/details/{detail_id}/readiness')
 def detail_readiness(request:Request,package_id:str,detail_id:str):
     value=service.get_package(require_user(request),package_id)
     row=next((r for r in value['content']['details'] if r['row_id']==detail_id),None) if value else None
-    if not row:raise HTTPException(404,'Detail tidak ditemukan')
+    if not row:raise HTTPException(404,'Program tidak ditemukan. Buka ulang paketnya.')
     programs,issues=readiness(row,value['content']['master'])
     return {'ok':True,'programs':programs,'issues':issues}
 
@@ -154,20 +154,20 @@ def detail_readiness(request:Request,package_id:str,detail_id:str):
 @router.post('/{package_id}/details/{detail_id}/publish')
 async def publish(request:Request,package_id:str,detail_id:str):
     user=require_user(request,True);payload=await body(request)
-    if not isinstance(payload,dict):raise HTTPException(400,'Isi publikasi tidak valid')
+    if not isinstance(payload,dict):raise HTTPException(400,'Isian tidak terbaca. Muat ulang halaman, lalu coba lagi.')
     try:value=publish_detail(user,package_id,detail_id,payload.get('revision'),payload.get('reviewed'))
     except ValueError as error:raise HTTPException(400,str(error)) from None
     except RuntimeError as error:raise HTTPException(409,str(error)) from None
-    if not value:raise HTTPException(404,'Detail tidak ditemukan')
+    if not value:raise HTTPException(404,'Program tidak ditemukan. Buka ulang paketnya.')
     return {'ok':True,'package':value}
 
 
 @router.put('/{package_id}/details/{detail_id}')
 async def update_detail(request:Request,package_id:str,detail_id:str):
     user=require_user(request,True);payload=await body(request)
-    if not isinstance(payload,dict):raise HTTPException(400,'Isi koreksi tidak valid')
+    if not isinstance(payload,dict):raise HTTPException(400,'Isian tidak terbaca. Muat ulang halaman, lalu coba lagi.')
     try:value=service.save_detail(user,package_id,detail_id,payload.get('revision'),payload.get('patch'))
     except RuntimeError as error:raise HTTPException(409,str(error)) from None
-    except (ValueError,TypeError,KeyError):raise HTTPException(400,'Periksa angka, tanggal, kode barang dan status draft pada koreksi.') from None
-    if not value:raise HTTPException(404,'Detail tidak ditemukan')
+    except (ValueError,TypeError,KeyError):raise HTTPException(400,'Koreksi belum tersimpan. Periksa angka, tanggal, dan kode barangnya.') from None
+    if not value:raise HTTPException(404,'Program tidak ditemukan. Buka ulang paketnya.')
     return {'ok':True,'package':value}

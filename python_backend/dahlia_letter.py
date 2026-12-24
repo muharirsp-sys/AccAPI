@@ -124,9 +124,9 @@ def _parse_promo_nasional(lines, blob, page_count):
     head = _head_promo_nasional(lines, blob)
     warnings = []
     if not (head["periode_start"] and head["periode_end"]):
-        warnings.append("Periode Program tidak terbaca; isi manual sebelum publikasi.")
+        warnings.append("Periode Program tidak terbaca. Isi Periode draf mulai dan Periode draf selesai sebelum menerbitkan.")
     if not head["channel_gtmt"]:
-        warnings.append("Channel tidak tercetak di kop; baris ditahan sampai operator mengisinya.")
+        warnings.append("Channel tidak tertulis di kepala surat. Isi Channel di tiap baris sebelum menerbitkan.")
 
     # Satu blok benefit (C62) vs banyak blok (C61) dibedakan dari jumlah baris strata.
     strata_hits = [l for l in lines if STRATA.search(l)]
@@ -255,7 +255,7 @@ def _parse_strata_matrix(lines, blob, page_count):
     header = STRATA_ACCOUNT.search(blob)
     if not header:
         return {"format": "STRATA_MATRIX", "letter": head, "rows": [], "page_count": page_count,
-                "warnings": ["Baris header 'Strata Account' tidak ditemukan; tabel tidak dibaca."],
+                "warnings": ["Judul tabel 'Strata Account' tidak ditemukan, jadi tabelnya tidak dibaca. Ketik barisnya sendiri dari surat."],
                 "mechanism_printed": flatten(jenis.group(1)) if jenis else ""}
     codes = [c for c in header.group(1).split() if re.fullmatch(r"[A-Z]{1,3}\d{2,4}[A-Z0-9\-]*", c)]
 
@@ -273,8 +273,8 @@ def _parse_strata_matrix(lines, blob, page_count):
         for code, amount in zip(codes, numbers):
             per_code[code][label] = amount.replace(".", "")
     if not any(per_code.values()):
-        warnings.append("Header kode terbaca tetapi tidak ada baris strata yang jumlah angkanya cocok; "
-                        f"tabel ditahan ({len(codes)} kode).")
+        warnings.append("Judul kolom kode barang terbaca, tetapi jumlah angka di baris Strata Account tidak cocok. "
+                        f"Isi sendiri nilai untuk {len(codes)} kode barangnya.")
 
     rows = []
     for code in codes:
@@ -296,7 +296,7 @@ def _parse_strata_matrix(lines, blob, page_count):
                        keterangan=flatten("DITAHAN: nilai rafaksi BERBEDA antar strata outlet "
                                            f"({detail}); model baris belum bisa menyatakan strata outlet MT, "
                                            "pilih nilainya secara manual."))
-            warnings.append(f"{code}: nilai rafaksi beda antar strata outlet ({detail}); ditahan, tidak dijumlahkan.")
+            warnings.append(f"{code}: nilai rafaksinya berbeda per Strata Account ({detail}). Pilih nilai yang berlaku, lalu isi di barisnya.")
         rows.append(row)
     return {"format": "STRATA_MATRIX", "letter": head, "rows": rows, "warnings": warnings,
             "page_count": page_count, "mechanism_printed": flatten(jenis.group(1)) if jenis else ""}
@@ -412,7 +412,7 @@ def _parse_grup_produk(lines, blob, page_count):
                        "PER OUTLET; kolomnya per grup produk, pasangkan ke grupnya secara manual." + catatan_outlet))
         rows.append(row)
     if rows:
-        warnings.append(f"{len(groups)} grup produk bertarget per outlet; semua ditahan untuk dipilih operator.")
+        warnings.append(f"{len(groups)} grup produk punya target per outlet. Isi sendiri minimum dan bonusnya di tiap baris.")
     return {"format": "GRUP_PRODUK", "letter": head, "rows": rows, "warnings": warnings,
             "page_count": page_count, "mechanism_printed": flatten(jenis.group(1)) if jenis else ""}
 
@@ -526,7 +526,7 @@ def match_items(rows, items, warnings=None):
                                      "tidak ada padanan persis di master (dan surat tidak menyatakannya "
                                      "sebagai keluarga kode); tidak ditebak.")
         if warnings is not None:
-            warnings.append(f"kode '{code_text}' tidak cocok ke master; baris ditahan.")
+            warnings.append(f"Kode '{code_text}' tidak ada di master, jadi kode barangnya dikosongkan. Pilih sendiri barangnya di baris itu.")
     return rows
 
 

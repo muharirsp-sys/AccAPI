@@ -144,8 +144,8 @@ assert sum(1 for x in jenis if x[2] == "'ANLENE") == 2, jenis     # G8: nama sam
 d = doc(rule(), rule("R2", kode=("A2",), bonus=(2, "RTG")))
 benar, beda = doc(rule(), rule("R2", kode=("A2",), bonus=(1, "RTG"))), doc(rule(kode=("A1", "A2", "A3")))
 f = sp.jaga(d, "BUY 4 CS FREE 1 2 RENCENG", M, "2026-10-28", [benar, beda])
-assert [x["rule_id"] for x in f if "pembaca lain" in x["pesan"]] == ["R2"], f  # G7: R1 didukung, R2 (bonus 2) tidak
-assert not [x for x in f if "semua pembaca" in x["pesan"]], f                  # A3 hanya di satu pemeriksa: bukan mayoritas
+assert [x["rule_id"] for x in f if "bacaan lain" in x["pesan"]] == ["R2"], f  # G7: R1 didukung, R2 (bonus 2) tidak
+assert not [x for x in f if "semua bacaan" in x["pesan"]], f                  # A3 hanya di satu pemeriksa: bukan mayoritas
 assert not sp.jaga(copy.deepcopy(d), "", M, "2026-10-28", [benar], frozenset(sp.fakta(d))), "fakta yang sudah disetujui tidak ditanya lagi"
 # baris tanpa kode barang tidak punya fakta untuk dicocokkan: tetap ditanya walau Summary lalu sudah disetujui
 kosong = doc(rule(), rule("R9", nama="ANLENE X", kode=(), mn=None))
@@ -183,7 +183,7 @@ assert [f["jenis"] for f in sp.jaga(d, "BUY 4 CS FREE 1 RENCENG", M, "2026-10-28
 d["programs"][0]["periode"]["selesai"] = "2026-10-31"
 assert not sp.jaga(d, "BUY 4 CS FREE 1 RENCENG", M, "2026-10-28")
 d["item_rules"][0]["ketentuan"]["satuan"] = "PAK"  # G10 L23: paket isi beberapa SKU ditulis per SKU dalam PCS
-assert [f["pesan"].split(";")[0] for f in sp.jaga(d, "BUY 4 CS FREE 1 RENCENG", M, "2026-10-28")] == ["Penjaga: ketentuan dalam PAK"]
+assert [f["pesan"].split(".")[0] for f in sp.jaga(d, "BUY 4 CS FREE 1 RENCENG", M, "2026-10-28")] == ["Penjaga: ketentuan dalam PAK"]
 d["item_rules"][0]["benefit"]["nominal_per"] = "pak"  # dijual per pak (Gumindo 30gr Rp800/PAK): bukan paket
 assert not [f for f in sp.jaga(d, "BUY 4 CS FREE 1 RENCENG", M, "2026-10-28") if "PAK" in f["pesan"]]
 
@@ -403,7 +403,7 @@ try:
     asyncio.run(tanpa_kunci())
     raise AssertionError("tanpa ARIASETA_API_KEY harus ditolak")
 except ValueError as e:
-    assert "ARIASETA_API_KEY belum dikonfigurasi" in str(e), e
+    assert "ARIASETA_API_KEY belum diisi" in str(e), e
 os.environ["ARIASETA_API_KEY"] = "uji-router"
 summary_ai._gerbang = None
 

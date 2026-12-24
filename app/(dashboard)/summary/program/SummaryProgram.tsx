@@ -185,7 +185,7 @@ export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
                                 </article>
                             );
                         })}
-                        {info.length > 0 && <details><summary className="fi-small" style={{ cursor: "pointer" }}>{info.length} catatan lain (tidak perlu dijawab)</summary><ul className="fi-small">{info.map((f, i) => <li key={i}>{f.pesan}</li>)}</ul></details>}
+                        {info.length > 0 && <details><summary className="fi-small" style={{ cursor: "pointer" }}>{info.length} catatan lain (tidak perlu dijawab)</summary><ul className="fi-small">{info.map((f, i) => <li key={i}>{f.pesan.replace(/^Penjaga: /, "")}</li>)}</ul></details>}
                     </div>
                 </Section>
             )}

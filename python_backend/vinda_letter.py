@@ -158,8 +158,8 @@ def parse_text(text, page_count=1):
     mekanisme = MEKANISME_RE.search(blob)
     mechanism_printed = flatten(mekanisme.group(1))[:200] if mekanisme else ""
     if not on_faktur:
-        warnings.append("Catatan audit: surat tidak mencetak kata 'on faktur'/'on invoice'. "
-                         "Baris TETAP dibuat -- surat yang diunggah adalah pernyataan on-fakturnya.")
+        warnings.append("Surat tidak menulis kata 'on faktur' atau 'on invoice'. Barisnya tetap dibuat karena surat yang "
+                         "diunggah di sini dianggap program on faktur.")
 
     exclude = EXCLUDE_UNNAMED_RE.search(blob)
     if exclude and not PRODUCT_LINE_RE.search(blob):
@@ -176,10 +176,10 @@ def parse_text(text, page_count=1):
                              "_scope_text": scope_label, "keterangan": flatten(f"{scope_label}. {catatan}"),
                              "source_quote": kutipan[:300]})
         if not rows:
-            warnings.append("Tabel strata diskon tidak terbaca; isi baris manual dari surat.")
+            warnings.append("Tabel tingkat diskon tidak terbaca. Ketik barisnya sendiri dari surat.")
         else:
-            warnings.append(f"{len(rows)} baris strata diskon dibuat; cakupan barangnya ditahan "
-                             f"karena surat menyebut 'exclude {exclude.group(1)} SKU' tanpa menamainya.")
+            warnings.append(f"{len(rows)} baris tingkat diskon dibuat, tetapi barangnya belum diisi "
+                             f"karena surat menyebut 'exclude {exclude.group(1)} SKU' tanpa nama barangnya. Pilih sendiri barangnya.")
         return {"letter": common, "on_faktur": on_faktur, "mechanism_printed": mechanism_printed,
                 "rows": rows, "warnings": warnings, "page_count": page_count, "held_rows": [],
                 "mechanism": "STRATA_DISC_PCT_UNNAMED_SKU"}
@@ -190,15 +190,15 @@ def parse_text(text, page_count=1):
     # tangkapannya identik di kedua salinan karena pola hanya menangkap identitas produk).
     products = list({m.group(1): m for m in PRODUCT_LINE_RE.finditer(blob)}.values())
     if not products:
-        warnings.append("Tidak ada baris produk (barcode+nama+pack) yang terbaca dari surat; "
-                         "isi baris manual dari lampiran.")
+        warnings.append("Tidak ada baris produk (barcode, nama, dan isi kemasan) yang terbaca dari surat. "
+                         "Ketik barisnya sendiri dari lampiran.")
         return {"letter": common, "on_faktur": on_faktur, "mechanism_printed": mechanism_printed,
                 "rows": [], "warnings": warnings, "page_count": page_count, "held_rows": [],
                 "mechanism": ""}
 
     if not bonus:
-        warnings.append("Baris produk terbaca tetapi mekanisme benefit (mis. 'Lock Volume') "
-                         "tidak terbaca; baris DITAHAN.")
+        warnings.append("Baris produk terbaca, tetapi manfaatnya (mis. 'Lock Volume') tidak terbaca. "
+                         "Isi sendiri Ketentuan dan Nilai di tiap baris.")
 
     for match in products:
         barcode, family_text, family, size, isi_ctn, inner_mult, sheets_per_unit = match.groups()
@@ -255,7 +255,7 @@ def match_items(rows, items, warnings=None):
     if warnings is not None:
         held = sum(1 for row in rows if row.get("_vinda_unmatched"))
         if held:
-            warnings.append(f"{held} baris ditahan: tidak ada barang master yang cocok definitif.")
+            warnings.append(f"{held} baris belum punya kode barang karena tidak ada barang yang cocok pasti di master. Pilih sendiri barangnya.")
     return rows
 
 

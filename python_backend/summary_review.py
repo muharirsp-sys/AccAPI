@@ -159,11 +159,11 @@ def get_package(user,package_id):
 def save_detail(user,package_id,detail_id,revision,patch):
     value=get_package(user,package_id)
     if not value:return None
-    if type(revision) is not int or revision!=value['revision']:raise RuntimeError('Revisi berubah. Muat ulang sebelum menyimpan.')
+    if type(revision) is not int or revision!=value['revision']:raise RuntimeError('Paket ini sudah diubah dari tempat lain. Buka ulang paketnya, lalu simpan lagi.')
     if not isinstance(patch,dict) or set(patch)-{'start','end','kode_barang','settings','correction'}:raise ValueError('Field koreksi tidak didukung')
     target=next((r for r in value['content']['details'] if r['row_id']==detail_id),None)
     if target is None:return None
-    if target.get('publication'):raise RuntimeError('Detail sudah diterbitkan. Tarik publikasi dahulu melalui pustaka Summary; order lama tetap beku.')
+    if target.get('publication'):raise RuntimeError('Program ini sudah diterbitkan, jadi tidak bisa diubah lagi di sini. Order tetap memakai versi yang sudah terbit.')
     original=target.get('original_review_values') or {k:copy.deepcopy(target.get(k)) for k in ['start','end','kode_barang','settings','correction']}
     target.update(patch);target['original_review_values']=original
     check_detail(target,value['content']['master'])
@@ -171,7 +171,7 @@ def save_detail(user,package_id,detail_id,revision,patch):
     with connect() as db:
         changed=db.execute("UPDATE summary_review_package SET content=?,revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner=? AND revision=?",
             (encode(value['content']),package_id,identity(user),revision)).rowcount
-        if not changed:raise RuntimeError('Revisi berubah. Muat ulang sebelum menyimpan.')
+        if not changed:raise RuntimeError('Paket ini sudah diubah dari tempat lain. Buka ulang paketnya, lalu simpan lagi.')
     return get_package(user,package_id)
 
 
@@ -184,8 +184,8 @@ def refresh_brief(content,detail_id):
         for key in brief['detail_ids']:
             s=lookup[key]['settings'];kind=s.get('benefit_type');amount=s.get('amount')
             n=lambda v:format(v,'g') if isinstance(v,(int,float)) else str(v)
-            if s.get('tiers'):benefit='Strata sesuai detail'
-            elif amount is None:benefit='Perlu dilengkapi'
+            if s.get('tiers'):benefit='Bertingkat, lihat detail'
+            elif amount is None:benefit='Belum diisi'
             elif kind=='percentage':benefit=' + '.join(n(v)+'%' for v in s.get('percentages') or [amount])
             elif kind=='bonus':benefit=n(amount)+' '+str(s.get('benefit_unit') or '')
             elif kind=='rupiah_per_unit':benefit=n(amount)+'/'+str(s.get('benefit_unit') or s.get('unit') or '')
@@ -193,6 +193,6 @@ def refresh_brief(content,detail_id):
             else:benefit='Lihat detail'
             takes.append(('Min. Rp' if s.get('threshold_metric')=='value' else 'Beli ')+n(s['minimum'])+
                          ('' if s.get('threshold_metric')=='value' else ' '+str(s.get('unit') or ''))+
-                         (' (Mix)' if s.get('mix_scope') not in ('same_sku','unspecified',None) else '') if s.get('minimum') is not None else 'Sesuai detail')
+                         (' (Mix)' if s.get('mix_scope') not in ('same_sku','unspecified',None) else '') if s.get('minimum') is not None else 'Lihat detail')
             benefits.append(benefit)
         brief['benefit']=' / '.join(dict.fromkeys(benefits));brief['ketentuan']=' / '.join(dict.fromkeys(takes))
