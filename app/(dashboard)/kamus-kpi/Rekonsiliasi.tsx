@@ -78,7 +78,7 @@ export default function Rekonsiliasi() {
         </div>
     );
     if (!j) return <>{saring}{load.status === "galat" ? <ErrorState title="Rekonsiliasi belum bisa ditampilkan" message={load.error} onRetry={ulang} /> : <Skeleton rows={8} label="Memuat rekonsiliasi" />}</>;
-    if (!d || !b) return <>{saring}<EmptyState title="Belum ada angka untuk bulan ini" message="Angka muncul sesudah faktur bulan ini dihitung pada malam hari." /></>;
+    if (!d || !b) return <>{saring}<EmptyState title="Belum ada angka untuk bulan ini" message="Angka muncul mulai hari kedua, sampai kemarin." /></>;
     const t = turunan(b), k = d.kelengkapan, periksa = pemeriksaan(d).filter((x) => semua || !x.kode.startsWith("closing:") || x.kode === `closing:${b.principal}`), lengkap = persenLengkap(k), berikut = (j.terbitan[0]?.ke ?? 0) + 1;
     return (
         <>

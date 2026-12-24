@@ -20,11 +20,12 @@ export type Proyeksi = {
     /** null = hari kerja yang lewat belum cukup untuk memperkirakan. */
     nilai: number | null; rendah: number | null; tinggi: number | null; persenTarget: number | null;
     sisaHari: number; perHari: number; /** Rata-rata per hari kerja tersisa supaya target tercapai; null = tanpa target atau bulan sudah habis. */ perluPerHari: number | null };
-export function proyeksi(nyata: number, target: number | null, hari: Hari, jenis: keyof typeof KISARAN, akhir = hari.lewat > 0 ? (nyata / hari.lewat) * hari.total : 0): Proyeksi | null {
+export function proyeksi(nyata: number, target: number | null, hari: Hari, jenis: keyof typeof KISARAN, akhir = hari.lewat > 0 ? (nyata / hari.lewat) * hari.total : 0, kini = nyata): Proyeksi | null {
     if (hari.lewat <= 0 || hari.total <= 0) return null;
     const sisaHari = Math.max(0, hari.total - hari.lewat), k = KISARAN[jenis].find(([b]) => hari.lewat / hari.total >= b)?.[1] ?? null, e = sisaHari === 0 ? 0 : k;
-    return { nilai: e === null ? null : Math.round(akhir), rendah: e === null ? null : Math.round(Math.max(nyata, akhir * (1 - e))), tinggi: e === null ? null : Math.round(akhir * (1 + e)),
-        persenTarget: e === null || !target ? null : bulat1((akhir / target) * 100), sisaHari, perHari: nyata / hari.lewat, perluPerHari: target && sisaHari > 0 ? Math.max(0, target - nyata) / sisaHari : null };
+    const minimal = (n: number) => (e === null ? null : Math.round(Math.max(kini, n)));
+    return { nilai: minimal(akhir), rendah: minimal(akhir * (1 - (e ?? 0))), tinggi: minimal(akhir * (1 + (e ?? 0))),
+        persenTarget: e === null || !target ? null : bulat1((Math.max(kini, akhir) / target) * 100), sisaHari, perHari: nyata / hari.lewat, perluPerHari: target && sisaHari > 0 ? Math.max(0, target - kini) / sisaHari : null };
 }
 
 // ── Penyebab omzet berubah (Q73) ─────────────────────────────────────────────

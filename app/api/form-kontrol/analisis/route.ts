@@ -28,7 +28,7 @@ export async function GET(req: Request) {
         if (lihat === "tim") return NextResponse.json({ ok: true, ...await ringkasTim(k, hariIni) });
         if (lihat === "omzet") {
             const jenis = q.get("jenis") as JenisKelompok | null, kunci = q.get("kunci") ?? "", baris = jenis === "spv" || jenis === "principal" ? semua.filter((b) => kunciKelompok(b, jenis) === kunci) : semua;
-            return NextResponse.json({ ok: true, omzet: baris.length && k.hari.lewat > 0 ? await uraiOmzet(baris, k.sampai) : null });
+            return NextResponse.json({ ok: true, omzet: baris.length && k.tuntas && k.hari.lewat > 0 ? await uraiOmzet(baris, k.tuntas) : null });
         }
         if (lihat === "promo") {
             const periode = q.get("periode") ?? hariIni.slice(0, 7);

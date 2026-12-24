@@ -1,7 +1,7 @@
 /* KPI, kalender kerja, pola beli, usulan frekuensi (owner 22 Des 2026). Murni; tanggal contoh. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { diagnosis, jumlahKunjungan, laju, periksaBukti, perubahanPenugasan, rasioKunjungan, statusLaju, type Bukti, type HariKunjungan } from "./kpi-sales.ts";
+import { diagnosis, jumlahKunjungan, laju, periksaBukti, perubahanPenugasan, rasioKunjungan, statusLaju, teksSampai, type Bukti, type HariKunjungan } from "./kpi-sales.ts";
 import { hariKerja, hariKerjaBerikutnya, progresBulan } from "./kalender-kerja.ts";
 import { polaBeli, usulanFrekuensi } from "./form-kontrol/pola-beli.ts";
 
@@ -53,4 +53,10 @@ test("mutasi tengah bulan: awal, sekarang, dan tanggal perubahan terakhir; tetap
     const h = (tanggal: string, toko: number, target: number) => ({ tanggal, toko, target });
     assert.deepEqual(perubahanPenugasan([h("2026-12-01", 10, 500), h("2026-12-08", 10, 500), h("2026-12-15", 12, 700), h("2026-12-16", 12, 700)]), { sejak: "2026-12-15", toko: [10, 12], target: [500, 700] });
     assert.deepEqual([perubahanPenugasan([]), perubahanPenugasan([h("2026-12-01", 10, 500)]), perubahanPenugasan([h("2026-12-01", 10, 500), h("2026-12-02", 11, 500), h("2026-12-03", 10, 500)])], [null, null, null]);
+});
+test("umur angka: penjualan termasuk hari ini, laju berhenti kemarin, dan tanggal 1 belum punya laju", () => {
+    const k = { sampai: "2026-12-24", jam: "14.10", tuntas: "2026-12-23", hari: { lewat: 19, total: 25 } }, t = (x: string) => x.slice(8);
+    assert.equal(teksSampai(k, t), "Faktur sampai 24 pukul 14.10. Laju dihitung sampai 23, hari kerja 19 dari 25");
+    assert.equal(teksSampai({ ...k, sampai: "2026-12-23", jam: null }, t), "Faktur sampai 23, hari kerja 19 dari 25");
+    assert.equal(teksSampai({ ...k, tuntas: null }, t), "Faktur sampai 24 pukul 14.10. Laju mulai dihitung besok");
 });

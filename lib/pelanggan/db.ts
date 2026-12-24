@@ -4,7 +4,7 @@
  * Caller: app/api/pelanggan/route.ts. Dependensi: lib/db, ./aturan, lib/form-kontrol/{scope,peluang-db,nota,saran-stok}, lib/retur-divisi, tabel customer, omzet_barang_hari, sales_invoice, sales_return, ao_control_daily, jks_master.
  * Main Functions: cakupanPelanggan, cariToko, bolehToko, bacaToko, tindakLanjut, tambahCatatan, tarikCatatan, usulPeluang, daftarGrup, putusGrup, sahkanCocok.
  * Side Effects: tulis toko_grup dan toko_catatan. Tidak memanggil Accurate dan tidak mengubah pelanggan.
- * ponytail: kondisi toko dihitung saat dibuka dari omzet_barang_hari (sampai kemarin), tidak disimpan; bila daftar per divisi melambat, simpan hasilnya di jadwal malam.
+ * ponytail: kondisi toko dihitung saat dibuka dari omzet_barang_hari, tidak disimpan; bila daftar per divisi melambat, simpan hasilnya di jadwal malam.
  */
 import { sql, TransactionRollbackError, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -48,7 +48,7 @@ const SAH = sql`coalesce(g.keputusan = 'satu_toko' AND ${NM} = ANY(g.nama_sah), 
 export async function daftarDivisi(c: Cakupan): Promise<string[]> {
     return c.divisi ?? (await baca<{ d: string }>(sql`SELECT DISTINCT ${P(sql`name`)} AS d FROM branch WHERE NOT coalesce(suspended, false) AND name <> 'Kantor Pusat' ORDER BY 1`)).map((x) => x.d);
 }
-/** Tanggal terakhir yang penjualannya sudah dihitung jadwal malam. */
+/** Tanggal terakhir yang penjualannya sudah dihitung (hari ini ikut, lib/form-kontrol/omzet-segar). */
 export async function sampaiData(hariIni: string): Promise<string | null> {
     return (await baca<{ t: string | null }>(sql`SELECT to_char(max(tanggal), 'YYYY-MM-DD') AS t FROM omzet_hari_status WHERE tanggal <= ${hariIni}::date`))[0]?.t ?? null;
 }
