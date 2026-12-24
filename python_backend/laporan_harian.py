@@ -91,7 +91,7 @@ def _paste_rows(rows: list, canonical: list, label: str) -> list:
     keep = [i for i, h in enumerate(header) if h]
     if len(keep) != len(canonical) or header[keep[0]] != canonical[0]:
         missing = sorted(set(canonical) - {""} - set(header))
-        raise ValueError(f"Kolom file {label} tidak dikenali (beda dari sheet Paste): {', '.join(missing[:8])}")
+        raise ValueError(f"Berkas {label} belum lengkap. Kolom yang tidak ada: {', '.join(missing[:8])}. Unduh ulang dari Accurate, lalu unggah lagi.")
     first = header[keep[0]]
     return [list(canonical)] + [[r[i] if i < len(r) else None for i in keep] for r in rows[1:]
                                 if r and (r[keep[0]] if keep[0] < len(r) else None) != first]
@@ -103,7 +103,7 @@ def _retur_rows(rows: list) -> list:
         return _paste_rows(rows, PASTE_RETUR_HEADERS, "retur")
     if "NO_NOTA" in header:
         return [[RINCIAN_TO_RETUR.get(h, h) for h in header]] + rows[1:]
-    raise ValueError("File retur harus berkolom 'No.Retur' (Rincian Retur Penjualan) atau 'NO_NOTA' (Rincian RJN).")
+    raise ValueError("Berkas retur harus punya kolom 'No.Retur' (Rincian Retur Penjualan) atau 'NO_NOTA' (Rincian RJN).")
 
 
 def load_inputs(penjualan_path: Optional[str], retur_path: Optional[str], fix_path: Optional[str],
@@ -112,7 +112,7 @@ def load_inputs(penjualan_path: Optional[str], retur_path: Optional[str], fix_pa
     if penjualan_path:
         acc = _first_sheet(penjualan_path, PENJUALAN_SHEETS)
         if "NO_NOTA" not in ["" if h is None else str(h).strip() for h in acc[0]]:
-            raise ValueError("File penjualan harus berkolom NO_NOTA (export Rincian Faktur Penjualan).")
+            raise ValueError("Berkas penjualan harus punya kolom NO_NOTA. Pakai ekspor Rincian Faktur Penjualan dari Accurate.")
         acc = _paste_rows(acc, PASTE_ACC_HEADERS, "penjualan")
         if retur_path:
             retur = _retur_rows(_first_sheet(retur_path, RETUR_SHEETS))
@@ -123,7 +123,7 @@ def load_inputs(penjualan_path: Optional[str], retur_path: Optional[str], fix_pa
         return pq.build_fix(acc, retur, lk)
     if fix_path:
         return pq.fix_from_table(_first_sheet(fix_path, ("FIX LAP PENJ",)))
-    raise ValueError("Wajib upload 'penjualan' (+retur) atau 'fix'.")
+    raise ValueError("Unggah berkas penjualan dulu (boleh dengan berkas retur), atau berkas FIX LAP PENJ.")
 
 
 def load_stock(stock_path: str) -> list:

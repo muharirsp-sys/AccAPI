@@ -29,12 +29,12 @@ async def read_upload_file_limited(
         raise ValueError(f"{label} belum dipilih.")
     filename = (upload.filename or "").strip()
     if allowed_exts and not _ext_ok(filename, allowed_exts):
-        raise ValueError(f"{label} tidak valid. Gunakan file: {', '.join(_normalized_ext_list(allowed_exts))}")
+        raise ValueError(f"{label} salah jenis. Pilih berkas {', '.join(_normalized_ext_list(allowed_exts))}")
     limit = max(1, int(max_bytes))
     data = await upload.read(limit + 1)
     if len(data) > limit:
         mb = limit / (1024 * 1024)
-        raise ValueError(f"{label} terlalu besar. Maksimal {mb:.1f} MB.")
+        raise ValueError(f"{label} terlalu besar. Paling besar {mb:.1f} MB.")
     return data
 
 
@@ -49,7 +49,7 @@ def extract_pdf_text_safe(
         return ""
     if len(pdf_bytes) > int(max_pdf_bytes):
         mb = int(max_pdf_bytes) / (1024 * 1024)
-        raise ValueError(f"File PDF terlalu besar. Maksimal {mb:.1f} MB.")
+        raise ValueError(f"PDF terlalu besar. Paling besar {mb:.1f} MB.")
 
     text = ""
     try:

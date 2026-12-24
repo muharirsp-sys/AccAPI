@@ -270,7 +270,7 @@ def parse_number_strict(x, field: str = "angka") -> float:
         raise ValueError(f"{field} bukan angka: {x!r}")
     if isinstance(x, (int, float)):
         if not math.isfinite(x):
-            raise ValueError(f"{field} tidak valid: {x!r}")
+            raise ValueError(f"{field} bukan angka: {x!r}")
         return float(x)
     t = str(x).strip()
     if t in ("", "-"):
@@ -278,11 +278,11 @@ def parse_number_strict(x, field: str = "angka") -> float:
     # ReDoS (peninjau A, S6-0c): `\s*` berdempetan di _STRICT_NUMBER backtracking kubik ("-" + 800 spasi + "x" = 1,3 s).
     # Nominal rupiah terpanjang yang masuk akal ("Rp 1.250.000.000.000,-") < 25 karakter: yang lebih panjang bukan angka.
     if len(t) > _STRICT_MAX_LEN:
-        raise ValueError(f"{field} tidak valid: terlalu panjang ({len(t)} karakter)")
+        raise ValueError(f"{field} terlalu panjang ({len(t)} karakter), jadi tidak dibaca sebagai angka")
     one_sign = re.sub(r",-$", "", t).count("-") <= 1  # "-Rp-5" dua tanda = positif diam-diam
     v = _parse_number_core(t) if one_sign and _STRICT_NUMBER.match(t) else None
     if v is None or not math.isfinite(v):
-        raise ValueError(f"{field} tidak valid: {t!r}")
+        raise ValueError(f"{field} bukan angka: {t!r}")
     return v
 
 def find_favicon_path() -> Optional[str]:
@@ -1209,12 +1209,12 @@ def lpb_upload_error_message(number_errors: List[str], date_errors: List[str]) -
     """Pesan galat unggah LPB (urutan & kalimat sama dengan sebelum S6-0e: angka dulu, lalu tanggal)."""
     if number_errors:
         extra = len(number_errors) - 5
-        return ("Angka tidak valid: " + "; ".join(number_errors[:5]) + (f"; dan {extra} lainnya" if extra > 0 else "")
-                + ". Upload dibatalkan.")
+        return ("Ada angka yang tidak terbaca: " + "; ".join(number_errors[:5]) + (f"; dan {extra} lainnya" if extra > 0 else "")
+                + ". Tidak ada yang tersimpan. Betulkan berkasnya, lalu unggah lagi.")
     if date_errors:
         extra = len(date_errors) - 5
         suffix = f"; dan {extra} lainnya" if extra > 0 else ""
-        return f"Tanggal tidak valid (harus DD/MM/YYYY): {'; '.join(date_errors[:5])}{suffix}. Upload dibatalkan."
+        return f"Ada tanggal yang tidak terbaca: {'; '.join(date_errors[:5])}{suffix}. Tulis tanggal seperti 31/12/2026, lalu unggah lagi. Tidak ada yang tersimpan."
     return ""
 
 
@@ -1270,7 +1270,7 @@ def parse_lpb_upload_collect(content: bytes) -> Tuple[List[Dict[str, Any]], List
     required = ["TGL. SETOR", "NO. LPB", "TGL. WIN", "TGL. J. TEMPO WIN", "PRINCIPLE", "NILAI WIN", "TGL TERIMA BARANG"]
     missing = [c for c in required if c not in cols]
     if missing:
-        raise ValueError("Kolom wajib tidak lengkap: " + ", ".join(missing))
+        raise ValueError("Berkas belum lengkap. Tambahkan kolom: " + ", ".join(missing))
 
     out = []
     date_errors: List[str] = []
@@ -1375,7 +1375,7 @@ def parse_payments_backup_upload(content: bytes) -> List[Tuple[str, Dict[str, An
     df = xl.parse(sheet_name, converters=_VA_KOLOM_MENTAH)
     cols = {str(c).strip().upper(): c for c in df.columns}
     if not looks_like_payments_backup(cols):
-        raise ValueError("Format backup PAYMENTS tidak valid.")
+        raise ValueError("Ini bukan berkas cadangan PAYMENTS. Pilih berkas dari Unduh cadangan.")
 
     rows: List[Tuple[str, Dict[str, Any]]] = []
     date_errors: List[str] = []
@@ -1465,13 +1465,13 @@ def parse_payments_backup_upload(content: bytes) -> List[Tuple[str, Dict[str, An
         extra = len(date_errors) - 5
         suffix = f"; dan {extra} lainnya" if extra > 0 else ""
         raise ValueError(
-            f"Tanggal tidak valid (harus DD/MM/YYYY): {shown}{suffix}. Restore backup dibatalkan."
+            f"Ada tanggal yang tidak terbaca (harus DD/MM/YYYY): {shown}{suffix}. Cadangan tidak dipulihkan."
         )
     if number_errors:
         extra = len(number_errors) - 5
         raise ValueError(
-            "Angka tidak valid: " + "; ".join(number_errors[:5]) + (f"; dan {extra} lainnya" if extra > 0 else "")
-            + ". Restore backup dibatalkan."
+            "Ada angka yang tidak terbaca: " + "; ".join(number_errors[:5]) + (f"; dan {extra} lainnya" if extra > 0 else "")
+            + ". Cadangan tidak dipulihkan."
         )
     return rows
 
@@ -1585,19 +1585,19 @@ def validate_backup_restore_conflicts(db: Dict[str, Any], rows: List[Tuple[str, 
     seen_lpb: Dict[str, str] = {}
     for key, rec in rows:
         if key in seen_keys:
-            conflicts.append(f"Record ID duplikat di file: {key}")
+            conflicts.append(f"Record ID kembar di berkas: {key}")
         seen_keys.add(key)
         if key in db.get("lpb", {}):
-            conflicts.append(f"Record ID sudah ada: {key}")
+            conflicts.append(f"Record ID sudah ada di sistem: {key}")
         no_lpb = s(rec.get("no_lpb", ""))
         if no_lpb:
             norm_no = normalize_lpb_no(no_lpb)
             if norm_no in seen_lpb and seen_lpb[norm_no] != key:
-                conflicts.append(f"No LPB duplikat di file: {no_lpb}")
+                conflicts.append(f"No. LPB kembar di berkas: {no_lpb}")
             seen_lpb[norm_no] = key
             dup_key = find_lpb_duplicate_key(db, no_lpb)
             if dup_key:
-                conflicts.append(f"No LPB sudah ada di sistem: {no_lpb}")
+                conflicts.append(f"No. LPB sudah ada di sistem: {no_lpb}")
         if len(conflicts) >= 10:
             break
     return conflicts
@@ -1734,7 +1734,7 @@ def baca_status_faktur(nomor: Optional[List[str]] = None, semua: bool = False, b
         badan["bayarUntuk"] = list(bayar_untuk)
     data = _tanya_faktur(badan, timeout)
     if not isinstance(data.get("faktur"), list):
-        raise StatusAccurateTidakPasti("Status faktur pembelian Accurate tidak terbaca (jawaban tanpa daftar faktur).")
+        raise StatusAccurateTidakPasti("Status faktur pembelian di Accurate tidak terbaca. Coba lagi.")
     if not isinstance(data.get("pembayaran"), dict):
         data["pembayaran"] = {}
     return data
@@ -1745,7 +1745,7 @@ def baca_rincian_faktur(nomor: str, timeout: int = 60) -> Dict[str, Any]:
     ({kode, nama, jumlah, satuan, harga, diskonPersen, diskon, total, gudang}). Tidak ada di Accurate = rincian None."""
     data = _tanya_faktur({"rincian": s(nomor)}, timeout)
     if "rincian" not in data or not (data["rincian"] is None or isinstance(data["rincian"], dict)):
-        raise StatusAccurateTidakPasti("Rincian faktur pembelian Accurate tidak terbaca.")
+        raise StatusAccurateTidakPasti("Rincian faktur pembelian di Accurate tidak terbaca. Coba lagi.")
     return data
 
 
@@ -1753,7 +1753,7 @@ def _tanya_faktur(badan: Dict[str, Any], timeout: int) -> Dict[str, Any]:
     """POST Next /api/internal/faktur-pembelian (Bearer CRON_SECRET). Gagal apa pun = StatusAccurateTidakPasti."""
     secret = s(os.getenv("CRON_SECRET", ""))
     if not secret:
-        raise StatusAccurateTidakPasti("CRON_SECRET belum di-set di server pembayaran; Accurate tidak bisa dibaca.")
+        raise StatusAccurateTidakPasti("Pengaturan server pembayaran belum lengkap (CRON_SECRET), jadi Accurate tidak bisa dibaca. Hubungi Admin.")
     try:
         import requests
         from outlet_channel import _base_url
@@ -1766,10 +1766,10 @@ def _tanya_faktur(badan: Dict[str, Any], timeout: int) -> Dict[str, Any]:
     except ValueError:
         data = None
     if jawab.status_code in (401, 403):
-        raise StatusAccurateTidakPasti("Kunci layanan (CRON_SECRET) server pembayaran ditolak aplikasi; samakan CRON_SECRET frontend dan backend.")
+        raise StatusAccurateTidakPasti("Pengaturan server pembayaran salah (CRON_SECRET ditolak), jadi Accurate tidak bisa dibaca. Hubungi Admin.")
     if jawab.status_code != 200 or not isinstance(data, dict) or not data.get("ok"):
         pesan = s((data or {}).get("error", "")) if isinstance(data, dict) else ""
-        raise StatusAccurateTidakPasti(pesan or f"Faktur pembelian Accurate tidak terbaca (HTTP {jawab.status_code}).")
+        raise StatusAccurateTidakPasti(pesan or f"Faktur pembelian di Accurate tidak terbaca (HTTP {jawab.status_code}). Coba lagi.")
     return data
 
 
@@ -2052,7 +2052,7 @@ def payment_lock_message(action: str, locked: List[Dict[str, Any]]) -> str:
     shown = ", ".join(f"{x['no_lpb'] or x['record_id']} ({x['reason']})" for x in locked[:5])
     extra = f" dan {len(locked) - 5} lainnya" if len(locked) > 5 else ""
     # Judul netral: alasan (diajukan / ditransfer / terposting / tidak pasti) ada per rekaman.
-    return f"{action} ditolak — rekaman terkunci: {shown}{extra}. Tidak ada yang diubah."
+    return f"{action} ditolak. Rekaman ini tidak bisa diubah: {shown}{extra}. Tidak ada yang diubah."
 
 
 def apply_sppd_excel_rows(db: Dict[str, Any], rows: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -2075,7 +2075,7 @@ def apply_sppd_excel_rows(db: Dict[str, Any], rows: List[Dict[str, Any]]) -> Dic
         rec = db["lpb"][key]
         next_no_lpb = s(item.get("no_lpb", rec.get("no_lpb", "")))
         if next_no_lpb and find_lpb_duplicate_key(db, next_no_lpb, exclude_key=key):
-            errors.append(f"No. LPB {next_no_lpb} sudah dipakai record lain.")
+            errors.append(f"No. LPB {next_no_lpb} sudah dipakai rekaman lain.")
             continue
         diffs = [{"field": f, "old": rec.get(f, ""), "new": v} for f, v in item.items()
                  if f != "record_id" and f not in SPPD_EXCEL_FORBIDDEN_FIELDS and payment_field_changed(f, rec.get(f, ""), v)]
@@ -2601,7 +2601,7 @@ def nomor_va_bersih(value: Any) -> str:
         return ""
     import numbers  # numpy int64/float64 dari pandas juga terdaftar sebagai numbers.Real
     if isinstance(value, numbers.Real) and not isinstance(value, bool):
-        raise ValueError(f"No. VA {value} tersimpan sebagai angka di Excel; ketik sebagai teks (awali dengan ') supaya digit tidak berubah.")
+        raise ValueError(f"No. VA {value} tersimpan sebagai angka di Excel. Ketik sebagai teks (awali dengan ') supaya nomornya tidak berubah.")
     raw = s(value)
     va = re.sub(r"[\s.\-]", "", raw)
     if not va:
@@ -2640,18 +2640,18 @@ def render_sppd_docx(
     ke tanda tangan, pindah halaman manual tiap `items_per_page` penerima hanya bila masih ada penerima berikutnya. Ditulis atomik
     (berkas lama utuh bila render gagal)."""
     if not os.path.exists(template_path):
-        raise FileNotFoundError("Template SPPD tidak ditemukan.")
+        raise FileNotFoundError("Templat SPPD tidak ada di server. Hubungi Admin.")
     with zipfile.ZipFile(template_path) as z:
         data = {name: z.read(name) for name in z.namelist()}
     if "word/document.xml" not in data:
-        raise ValueError("Template SPPD tidak valid.")
+        raise ValueError("Templat SPPD di server rusak. Hubungi Admin.")
 
     namespace_map = _docx_register_namespaces(data["word/document.xml"])
     ns = {"w": _W_NS}
     root = ET.fromstring(data["word/document.xml"])
     body = root.find(".//w:body", ns)
     if body is None:
-        raise ValueError("Template SPPD tidak valid.")
+        raise ValueError("Templat SPPD di server rusak. Hubungi Admin.")
     settings = normalize_sppd_settings(settings or {})
     _docx_clear_highlights(root, ns)
     _docx_remove_tags(root, "proofErr")
@@ -3164,7 +3164,7 @@ def parse_sppd_excel_rows(content: bytes) -> Tuple[List[Dict[str, Any]], List[st
         extra = len(date_errors) - 5
         suffix = f"; dan {extra} lainnya" if extra > 0 else ""
         raise ValueError(
-            f"Nilai tidak valid (tanggal harus DD/MM/YYYY, angka harus rupiah): {shown}{suffix}. Upload dibatalkan."
+            f"Ada isian yang tidak terbaca (tanggal harus DD/MM/YYYY, angka harus rupiah): {shown}{suffix}. Tidak ada yang tersimpan."
         )
     return rows, ignored_columns, blocked_columns
 
@@ -3221,7 +3221,9 @@ def _parse_master_barang_xlsx(file_bytes: bytes):
 
     missing = [k for k in ["kode", "nama", "klp", "sub1", "sub2", "variant", "gramasi"] if k not in idx]
     if missing:
-        raise ValueError("Kolom master barang tidak ketemu: " + ", ".join(missing))
+        nama = {"kode": "KODE BARANG", "nama": "NAMA BARANG", "klp": "NAMA KLP", "sub1": "NAMA SUB KLP", "sub2": "NAMA SUB KLP 2",
+                "variant": "AROMA/RASA", "gramasi": "GRAMASI"}
+        raise ValueError("Master barang belum lengkap. Tambahkan kolom: " + ", ".join(nama[k] for k in missing))
 
     variant_map = {}
     gramasi_map = {}
@@ -3274,7 +3276,7 @@ def _parse_master_customer_xlsx(file_bytes: bytes) -> list[dict]:
         elif hn == "NAMA CUSTOMER": idx["nama"] = c
             
     if "kode" not in idx or "nama" not in idx:
-        raise ValueError("Kolom Master Customer tidak valid. Pastikan ada KODE CUSTOMER dan NAMA CUSTOMER.")
+        raise ValueError("Master Customer belum lengkap. Tambahkan kolom KODE CUSTOMER dan NAMA CUSTOMER.")
         
     customers = []
     for r in range(2, ws.max_row + 1):

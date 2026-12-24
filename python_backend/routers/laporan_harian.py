@@ -52,7 +52,7 @@ def _laporan_harian_path(run: str, name: str) -> str:
     raw_run = str(run)
     safe_run = _re.sub(r"[^A-Za-z0-9_-]", "", raw_run)[:64]
     if not safe_run or safe_run != raw_run or "/" in name or "\\" in name or ".." in name:
-        raise ValueError("nama file tidak valid")
+        raise ValueError("Nama berkas laporan salah. Muat ulang halaman, lalu coba lagi.")
     return os.path.join(LH_RUNTIME_DIR, safe_run, name)
 
 
@@ -77,7 +77,7 @@ async def laporan_harian_process(
         if uf is None:
             return None
         p = _os.path.join(tmpdir, f"{name}.xlsx")
-        isi = await read_upload_file_limited(uf, max_bytes=LH_MAX_BYTES, label=f"File {name}")
+        isi = await read_upload_file_limited(uf, max_bytes=LH_MAX_BYTES, label=f"Berkas {name}")
         with open(p, "wb") as f:
             f.write(isi)
         return p
@@ -125,7 +125,7 @@ async def laporan_harian_process(
                 stock_spv = sorted({str(lk.map_spv[r[5]]) for r in stock_rows if lk.map_spv.get(r[5])})
             except Exception as exc:
                 return ORJSONResponse(
-                    {"ok": False, "error": f"Gagal memproses file stok: {exc}"},
+                    {"ok": False, "error": f"Berkas stok gagal dibaca: {exc}"},
                     status_code=400,
                 )
         files_written = []
@@ -141,10 +141,10 @@ async def laporan_harian_process(
             try:
                 keywords = _json.loads(report_keywords or "[]")
                 if not isinstance(keywords, list):
-                    raise ValueError("report_keywords harus array")
+                    raise ValueError("isinya bukan daftar")
             except Exception as exc:
                 return ORJSONResponse(
-                    {"ok": False, "error": f"Keyword laporan tidak valid: {exc}"},
+                    {"ok": False, "error": f"Kata kunci laporan tidak terbaca: {exc}"},
                     status_code=400,
                 )
             # MSM tetap dibuat untuk unduhan bila CSV tidak mengatur emailnya.
@@ -200,7 +200,7 @@ def laporan_harian_preview(run: str, name: str):
     except ValueError as exc:
         return ORJSONResponse({"error": str(exc)}, status_code=400)
     if not os.path.isfile(path):
-        return ORJSONResponse({"error": "file tidak ditemukan"}, status_code=404)
+        return ORJSONResponse({"error": "Berkas laporan tidak ditemukan. Proses ulang laporannya."}, status_code=404)
 
     try:
         from python_calamine import CalamineWorkbook
@@ -229,7 +229,7 @@ def laporan_harian_preview(run: str, name: str):
         )
         return ORJSONResponse({"fileName": name, "sheetName": sheet_name, "matrix": matrix})
     except Exception:
-        return ORJSONResponse({"error": "Workbook hasil tidak dapat dibaca untuk review"}, status_code=422)
+        return ORJSONResponse({"error": "Berkas hasil tidak bisa ditampilkan. Unduh berkasnya, lalu buka di Excel."}, status_code=422)
     finally:
         if workbook is not None:
             workbook.close()
@@ -244,7 +244,7 @@ async def laporan_harian_file(run: str, name: str):
     except ValueError as exc:
         return ORJSONResponse({"error": str(exc)}, status_code=400)
     if not os.path.isfile(path):
-        return ORJSONResponse({"error": "file tidak ditemukan"}, status_code=404)
+        return ORJSONResponse({"error": "Berkas laporan tidak ditemukan. Proses ulang laporannya."}, status_code=404)
     media_type = (
         "application/zip" if name.lower().endswith(".zip")
         else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"

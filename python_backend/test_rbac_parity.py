@@ -216,7 +216,7 @@ def check_csrf_bank_data():
     for path, body in [("/api/bank-data/replace-principle-name", {"old_name": "A", "new_name": "B"}),
                        ("/api/bank-data/auto-fix-names", {"confirm": True})]:
         r = client.post(path, json=body, headers=evil)
-        assert r.status_code == 403 and "CSRF" in r.text, f"{path} lintas origin tanpa CSRF: {r.status_code} {r.text[:200]}"
+        assert r.status_code == 403 and "Permintaan ditolak" in r.text, f"{path} lintas origin tanpa CSRF: {r.status_code} {r.text[:200]}"
     # Token sah (cookie = header) tetap lolos dari origin lain (halaman :3000 -> backend :8000).
     token = shared.make_csrf_token()
     client.cookies.set(shared.CSRF_COOKIE, token)

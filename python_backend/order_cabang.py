@@ -81,14 +81,14 @@ def _tanya(badan, cookie):
     else:
         secret = os.getenv("CRON_SECRET")
         if not secret:
-            raise OrderCabangTidakPasti("CRON_SECRET belum di-set, jadi cabang & harga order tidak bisa ditanyakan ke Next",
+            raise OrderCabangTidakPasti("Pengaturan server belum lengkap (CRON_SECRET), jadi cabang dan harga order tidak bisa diperiksa. Order belum disimpan. Hubungi Admin.",
                                         kode="KONFIGURASI_SERVER")
         headers = {"Authorization": f"Bearer {secret}"}
     try:
         import requests
         response = requests.post(f"{_base_url()}/api/orders/harga", json=badan, headers=headers, timeout=BATAS_DETIK)
     except Exception as error:  # jaringan, DNS, timeout
-        raise OrderCabangTidakPasti(f"Tidak bisa menanyakan cabang & harga order ke Next: {error}") from None
+        raise OrderCabangTidakPasti(f"Cabang dan harga order tidak bisa diperiksa sekarang: {error}") from None
     try:
         data = response.json()
     except ValueError:
@@ -98,13 +98,13 @@ def _tanya(badan, cookie):
     if layanan and response.status_code in (401, 403):
         LOG.error("Next menolak CRON_SECRET FastAPI di /api/orders/harga (HTTP %s): samakan CRON_SECRET frontend dan backend",
                   response.status_code)
-        raise OrderCabangTidakPasti("Konfigurasi server: Next menolak kunci layanan FastAPI (CRON_SECRET berbeda). Order TIDAK disimpan; "
-                                    "hubungi admin sistem.", kode="KONFIGURASI_SERVER")
+        raise OrderCabangTidakPasti("Pengaturan server salah (CRON_SECRET ditolak), jadi cabang dan harga order tidak bisa diperiksa. Order belum disimpan. "
+                                    "Hubungi Admin.", kode="KONFIGURASI_SERVER")
     if 400 <= response.status_code < 500 and isinstance(data, dict) and data.get("error"):
         extra = {k: v for k, v in data.items() if k not in ("ok", "error", "kode")}
         raise OrderCabangDitolak(response.status_code, data.get("kode") or "DITOLAK", data["error"], extra)
     if response.status_code != 200 or not isinstance(data, dict) or not data.get("ok"):
-        raise OrderCabangTidakPasti(f"Next tidak menjawab pemeriksaan cabang & harga order (HTTP {response.status_code})")
+        raise OrderCabangTidakPasti(f"Cabang dan harga order tidak bisa diperiksa sekarang (HTTP {response.status_code}). Coba lagi.")
     return data
 
 
@@ -136,21 +136,21 @@ def periksa(customer_no, order_date, lines, cookie=None):
 
     jawab = data.get("lines")
     if not isinstance(jawab, list) or len(jawab) != len(lines):
-        raise OrderCabangTidakPasti("Jawaban harga Next tidak cocok dengan baris order")
+        raise OrderCabangTidakPasti("Harga dari server tidak cocok dengan baris order. Coba lagi.")
     hasil = []
     for line, dikirim, item in zip(lines, kirim, jawab):
         if not isinstance(item, dict) or str(item.get("code", "")) != dikirim["code"] or str(item.get("unit", "")) != dikirim["unit"]:
-            raise OrderCabangTidakPasti("Jawaban harga Next tidak cocok dengan baris order")
+            raise OrderCabangTidakPasti("Harga dari server tidak cocok dengan baris order. Coba lagi.")
         price = str(item.get("price", "") if item.get("price") is not None else "").strip()
         sumber = str(item.get("sumber_harga", ""))
         # Baris tanpa harga petugas = harga master; `master_default` = master dari cabang DEFAULT (fallback, putaran 2 butir 9).
         boleh = ("petugas",) if "price" in dikirim else ("master", "master_default")
         if sumber not in boleh or (sumber == "petugas" and price != dikirim["price"]):
             # Harga petugas TIDAK pernah ditimpa; Next yang menjawab lain = jawaban yang tidak bisa dipercaya.
-            raise OrderCabangTidakPasti(f"Jawaban harga Next untuk {dikirim['code']} tidak sesuai harga yang dikirim")
+            raise OrderCabangTidakPasti(f"Harga {dikirim['code']} dari server berbeda dari harga yang Anda isi. Coba lagi.")
         if positif(price) is None:
             # Harga master 0/kosong/negatif tidak pernah boleh menjadi order: faktur Rp 0 tidak bisa ditarik (butir 3).
-            raise OrderCabangDitolak(409, "HARGA_BELUM_ADA", f"Harga {dikirim['code']} {dikirim['unit']} dari master tidak sah ({price or 'kosong'}).",
+            raise OrderCabangDitolak(409, "HARGA_BELUM_ADA", f"Harga {dikirim['code']} {dikirim['unit']} di master belum benar ({price or 'kosong'}). Betulkan harganya di Accurate.",
                                      {"missing": [dikirim["code"]]})
         # Rasio satuan barang dari master Accurate (Next): mesin promo menghitung ambang lintas satuan (owner 16 Okt 2026).
         # Tanpa `rasio` (Next versi lama saat deploy bergiliran) = None: perilaku lama, satuan sama saja, tidak menahan order.
