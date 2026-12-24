@@ -797,7 +797,11 @@ test("FK-MSM3 R-4: kalimat 409 menyebut nama toko; saran 'tambahkan lewat Kunjun
     const spv = String((await tulisPada("u-spva", "C-100004", HARI_INI)).body.error);
     assert.match(spv, /Hanya salesman pemilik rute yang bisa menambahkannya/);
     assert.doesNotMatch(spv, /Tambahkan dulu/);
-    const lampau = String((await tulisPada("u-sla", "C-999998", KEMARIN)).body.error);
+    // Sejak 16 Nov 2026 akun salesman ditolak lebih dulu karena tanggalnya; SPV (boleh mengoreksi hari lampau) tetap mendapat kalimat luar rute.
+    const mundur = await tulisPada("u-sla", "C-999998", KEMARIN);
+    assert.deepEqual(kodeJ(mundur), [409, "TANGGAL_BUKAN_HARI_INI"]);
+    assert.match(String(mundur.body.error), /hanya boleh mengisi kunjungan hari ini/);
+    const lampau = String((await tulisPada("u-spva", "C-999998", KEMARIN)).body.error);
     assert.match(lampau, /hanya bisa ditambah pada hari kunjungannya sendiri/);
     assert.doesNotMatch(lampau, /Tambahkan dulu/);
     // Kode tanpa nama di JKS mana pun: "Toko <kode>".
