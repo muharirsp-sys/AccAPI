@@ -15,7 +15,7 @@ import type { Anggota, Catatan, DataToko, Produk } from "@/lib/pelanggan/db";
 import { tanggalWita } from "@/lib/tampil";
 import { angka, Ket, Lencana, rp, tindak, UL, URL_PEL } from "./bersama";
 
-const GRUP: Record<NonNullable<DataToko["grup"]>, [Tone, string]> = { sah: ["pos", "Kelompok toko sudah disahkan"], belum: ["neu", "Kelompok toko belum disahkan"], beda: ["neu", "Diputus berdiri sendiri"], berubah: ["warn", "Nama berubah, kelompoknya perlu diperiksa lagi"] };
+const GRUP: Record<NonNullable<DataToko["grup"]>, [Tone, string]> = { sah: ["pos", "Kelompok toko sudah disetujui"], belum: ["neu", "Kelompok toko belum disetujui"], beda: ["neu", "Diputus berdiri sendiri"], berubah: ["warn", "Nama berubah, kelompoknya perlu diperiksa lagi"] };
 const STATUS_KUNJUNGAN: Record<string, string> = { ordered: "Ada order", active: "Ada order", not_order: "Tidak ada order" };
 const naik = (kini: number, dulu: number) => (dulu > 0 ? `${kini >= dulu ? "naik" : "turun"} ${angka(Math.abs(Math.round((kini / dulu - 1) * 100)))}% dari tanggal yang sama bulan lalu` : "");
 
@@ -24,7 +24,7 @@ function FormCatatan({ no, onTutup, onBeres }: { no: string; onTutup: () => void
     const salah = periksaCatatan({ jenis, sumber, isi });
     return (
         <ConfirmDialog open onClose={onTutup} title="Tambah catatan toko" confirmLabel="Simpan catatan" confirmDisabled={salah ?? undefined} onConfirm={async () => { await tindak("catatan_tambah", { no, jenis, sumber, isi: isi.trim() }); onBeres("Catatan disimpan."); }}>
-            <FormField label="Jenis catatan" required help={!jenis ? undefined : JENIS_CATATAN[jenis].bersama ? "Terlihat oleh semua divisi yang melayani toko ini setelah kelompoknya disahkan." : "Hanya terlihat oleh divisi pelanggan ini."}>{(a) => <select {...a} className="fi-input" value={jenis} onChange={(e) => setJenis(e.target.value as JenisCatatan)}><option value="">Pilih jenis</option>{Object.entries(JENIS_CATATAN).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>}</FormField>
+            <FormField label="Jenis catatan" required help={!jenis ? undefined : JENIS_CATATAN[jenis].bersama ? "Terlihat oleh semua divisi yang melayani toko ini setelah kelompoknya disetujui." : "Hanya terlihat oleh divisi pelanggan ini."}>{(a) => <select {...a} className="fi-input" value={jenis} onChange={(e) => setJenis(e.target.value as JenisCatatan)}><option value="">Pilih jenis</option>{Object.entries(JENIS_CATATAN).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>}</FormField>
             <FormField label="Sumbernya" required>{(a) => <select {...a} className="fi-input" value={sumber} onChange={(e) => setSumber(e.target.value)}><option value="">Pilih sumber</option>{Object.entries(SUMBER_CATATAN).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</FormField>
             <FormField label="Isi catatan" required help="Jangan tulis nomor telepon, KTP, rekening, atau nominal uang.">{(a) => <textarea {...a} className="fi-input" rows={3} maxLength={300} value={isi} onChange={(e) => setIsi(e.target.value)} />}</FormField>
         </ConfirmDialog>
@@ -36,7 +36,7 @@ function FormUsulan({ no, onTutup, onBeres }: { no: string; onTutup: () => void;
     const [load] = useLoad(muatPrincipal), [principle, setPrinciple] = useState(""), [alasan, setAlasan] = useState("");
     const salah = !principle ? "Pilih principal." : alasan.trim().length < 10 ? "Tulis alasannya, sedikitnya 10 huruf." : periksaCatatan({ jenis: "lainnya", sumber: "lainnya", isi: alasan });
     return (
-        <ConfirmDialog open onClose={onTutup} title="Usulkan peluang untuk principal lain" confirmLabel="Kirim usulan" confirmDisabled={salah ?? undefined} description="Usulan diteruskan ke Sales principal itu, atau ke BD bila belum ada Sales yang jelas. Nama Anda tercatat sebagai pengusul."
+        <ConfirmDialog open onClose={onTutup} title="Usulkan peluang untuk principal lain" confirmLabel="Kirim usulan" confirmDisabled={salah ?? undefined} description="Usulan diteruskan ke Sales principal itu, atau ke BD bila belum ada Sales yang jelas. Nama Anda tercatat sebagai yang mengusulkan."
             onConfirm={async () => { await tindak("peluang_usul", { no, principle, alasan: alasan.trim() }); onBeres(`Usulan untuk ${principle} diterima. Bila toko ini sudah ada di daftar principal itu, usulannya tidak dicatat dua kali.`); }}>
             <FormField label="Principal" required error={load.status === "galat" ? load.error : undefined}>{(a) => <select {...a} className="fi-input" value={principle} onChange={(e) => setPrinciple(e.target.value)}><option value="">{load.data ? "Pilih principal" : "Memuat…"}</option>{load.data?.map((p) => <option key={p} value={p}>{p}</option>)}</select>}</FormField>
             <FormField label="Kenapa toko ini cocok" required help="Dibaca Sales principal lain. Jangan tulis nilai belanja atau nomor pribadi.">{(a) => <textarea {...a} className="fi-input" rows={3} maxLength={300} value={alasan} onChange={(e) => setAlasan(e.target.value)} />}</FormField>
