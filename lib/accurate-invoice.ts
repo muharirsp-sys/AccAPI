@@ -35,6 +35,12 @@ export const parseAccurateDateTime = (value: unknown): Date | null => {
     return Number.isNaN(iso.getTime()) ? null : iso;
 };
 
+/** "dd/MM/yyyy HH:mm:ss" pada UTC+7, zona lastUpdate Accurate. */
+export function keWaktuAccurate(at: Date): string {
+    const wib = new Date(at.getTime() + 7 * 3_600_000).toISOString();
+    return `${wib.slice(8, 10)}/${wib.slice(5, 7)}/${wib.slice(0, 4)} ${wib.slice(11, 19)}`;
+}
+
 export type FakturItem = {
     itemNo: string;
     itemName: string;

@@ -30,7 +30,7 @@
 import { and, desc, eq, gte, inArray, isNull, or } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { customer, salesInvoiceCache } from "@/db/schema";
-import { parseAccurateDateTime } from "@/lib/accurate-invoice";
+import { keWaktuAccurate, parseAccurateDateTime } from "@/lib/accurate-invoice";
 
 export type FakturKetemu = { id: string; number: string };
 /**
@@ -98,12 +98,6 @@ export function fakturLuarAntrean(raw: unknown, soNo: string, key: string): bool
     const row = bacaJson(raw);
     const pola = new RegExp(`(^|\\D)${lolosRegex(so)}(\\D|$)`);
     return [row.description, row.poNumber].some((field) => pola.test(String(field ?? "")));
-}
-
-/** "dd/MM/yyyy HH:mm:ss" pada UTC+7 — zona lastUpdate Accurate (lib/accurate-invoice.ts). */
-function keWaktuAccurate(at: Date): string {
-    const wib = new Date(at.getTime() + 7 * 3_600_000).toISOString();
-    return `${wib.slice(8, 10)}/${wib.slice(5, 7)}/${wib.slice(0, 4)} ${wib.slice(11, 19)}`;
 }
 
 /**
