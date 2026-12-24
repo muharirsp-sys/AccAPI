@@ -17,6 +17,9 @@ export async function register() {
     if (process.env.NODE_ENV === "production" && process.env.DATABASE_URL?.startsWith("postgres") && process.env.NEXT_PHASE !== "phase-production-build") {
       const { mulaiJadwalItemSuper } = await import("./lib/form-kontrol/item-super-db");
       mulaiJadwalItemSuper();
+      // Angka penjualan dihitung ulang sepanjang hari, sebelum layarnya dibuka (owner 24 Des 2026).
+      const { mulaiJadwalOmzet } = await import("./lib/form-kontrol/omzet-segar");
+      mulaiJadwalOmzet();
       // Kasus antarbagian (P1.5): hanya pemeriksaan yang sudah dinyalakan kepala bagian yang berjalan.
       const { mulaiJadwalKasus } = await import("./lib/kasus/db");
       mulaiJadwalKasus();

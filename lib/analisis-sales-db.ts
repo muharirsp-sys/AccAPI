@@ -78,11 +78,11 @@ export async function ringkasTim(k: Kinerja, hariIni: string): Promise<RingkasTi
         const isi = k.baris.filter((x) => kunciKelompok(x, jenis) === kunci), id = `${jenis}|${kunci}`, jumlah = (f: (x: BarisKinerja) => number) => isi.reduce((n, x) => n + f(x), 0);
         // Tiap Sales memakai kalender principalnya sendiri, jadi laju dan perkiraan dijumlah dari Sales, bukan dihitung dari satu hari kerja rata-rata.
         const bertarget = isi.filter((x) => x.target.value !== null && x.hari.lewat > 0), seharusnya = bertarget.reduce((n, x) => n + x.target.value! * (x.hari.lewat / x.hari.total), 0);
-        const laju = seharusnya > 0 ? Math.round((bertarget.reduce((n, x) => n + x.nyata.value, 0) / seharusnya) * 1000) / 10 : null, target = bertarget.length ? bertarget.reduce((n, x) => n + x.target.value!, 0) : null;
-        const value = jumlah((x) => x.nyata.value), akhir = jumlah((x) => (x.hari.lewat > 0 ? (x.nyata.value / x.hari.lewat) * x.hari.total : 0)), datang = isi.flatMap((x) => (x.kunjungan ? [x.kunjungan] : []));
+        const laju = seharusnya > 0 ? Math.round((bertarget.reduce((n, x) => n + x.nyataTuntas.value, 0) / seharusnya) * 1000) / 10 : null, target = bertarget.length ? bertarget.reduce((n, x) => n + x.target.value!, 0) : null;
+        const value = jumlah((x) => x.nyata.value), akhir = jumlah((x) => (x.hari.lewat > 0 ? (x.nyataTuntas.value / x.hari.lewat) * x.hari.total : 0)), datang = isi.flatMap((x) => (x.kunjungan ? [x.kunjungan] : []));
         const tersempit = isi.reduce((h, x) => (x.hari.total > 0 && (h.total === 0 || x.hari.lewat / x.hari.total < h.lewat / h.total) ? x.hari : h), { lewat: 0, total: 0 });
         return { jenis, kunci, sales: isi.length,
-            penjualan: { value, target, tanpaTarget: isi.length - bertarget.length, laju, status: statusLaju(laju), proyeksi: proyeksi(value, bertarget.length === isi.length ? target : null, tersempit, "tim", akhir) },
+            penjualan: { value, target, tanpaTarget: isi.length - bertarget.length, laju, status: statusLaju(laju), proyeksi: proyeksi(jumlah((x) => x.nyataTuntas.value), bertarget.length === isi.length ? target : null, tersempit, "tim", akhir, value) },
             distribusi: { ao: O.get(id)?.ao ?? 0, ec: O.get(id)?.ec ?? 0, jks: J.get(id)?.jks ?? 0, jksBelum: J.get(id)?.belum ?? 0 },
             aktivitas: datang.length ? { salesCheckin: datang.length, kunjungan: datang.reduce((a, z) => ({ ...a, terjadwal: a.terjadwal + z.terjadwal, terlaksana: a.terlaksana + z.terlaksana, luarJadwal: a.luarJadwal + z.luarJadwal, cekOutlet: a.cekOutlet + z.cekOutlet,
                 menghasilkanOrder: a.menghasilkanOrder + z.menghasilkanOrder, ditemukan: a.ditemukan + z.ditemukan, difakturkan: a.difakturkan + z.difakturkan, tanpaKunjungan: a.tanpaKunjungan + z.tanpaKunjungan, perkiraan: a.perkiraan || z.perkiraan,
@@ -187,7 +187,7 @@ const JKS_IKUT = sql`EXISTS (SELECT 1 FROM jks_master j WHERE j.is_active AND j.
 /** Ada persetujuan yang lebih baru untuk toko yang sama: "kembalikan" yang lama tidak berlaku lagi, supaya Admin tidak membatalkan frekuensi yang baru disetujui. */
 const ADA_BARU = sql`EXISTS (SELECT 1 FROM usulan_frekuensi v WHERE v.sales_code = u.sales_code AND v.cust_code = u.cust_code AND v.principle = u.principle AND v.putusan = 'disetujui' AND v.diputus_pada > u.tinjau_pada)`;
 /** Tanggal faktur terakhir yang sudah dihitung jadwal malam. */
-export const fakturTerakhir = async (hariIni: string) => ((await db.execute(sql`SELECT to_char(max(tanggal), 'YYYY-MM-DD') AS t FROM omzet_hari_status WHERE tanggal <= ${hariIni}::date`)).rows[0] as { t: string | null }).t ?? tambahHari(hariIni, -1);
+export const fakturTerakhir = async (hariIni: string) => ((await db.execute(sql`SELECT to_char(max(tanggal), 'YYYY-MM-DD') AS t FROM omzet_hari_status WHERE tanggal < ${hariIni}::date`)).rows[0] as { t: string | null }).t ?? tambahHari(hariIni, -1);
 /** Jadwal malam: catat hari pertama JKS memakai frekuensi yang disetujui. Satu putaran dihitung sejak hari itu, bukan sejak disetujui. */
 export async function catatFrekuensiDiterapkan(hariIni: string): Promise<number> {
     return (await db.execute(sql`UPDATE usulan_frekuensi u SET diterapkan_pada = ${hariIni}::date WHERE u.putusan = 'disetujui' AND u.diterapkan_pada IS NULL AND ${JKS_IKUT}`)).rowCount ?? 0;

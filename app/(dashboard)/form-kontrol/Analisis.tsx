@@ -41,7 +41,7 @@ export function UraianOmzet({ cari, nama }: { cari: string; nama: string }) {
     }, [cari]));
     if (load.data === undefined) return load.status === "galat" ? <ErrorState title="Penyebab omzet gagal dimuat" message={load.error} onRetry={ulang} /> : <Skeleton rows={3} label={`Memuat penyebab omzet ${nama}`} />;
     const d = load.data;
-    if (!d) return <p className="fi-small fi-muted" style={{ margin: 0 }}>Belum ada faktur bulan ini untuk dibandingkan.</p>;
+    if (!d) return <p className="fi-small fi-muted" style={{ margin: 0 }}>Belum ada hari yang selesai bulan ini untuk dibandingkan.</p>;
     const isi = (x: { kode: string; nama: string; kini: number; lalu: number }[]) => x.map((t): BarisNilai => { const p = pisahNama(t.nama), b = t.kini - t.lalu; return { key: t.kode, nama: p.nama, ket: <span className="fi-kode">{p.kode || t.kode}</span>, nilai: beda(b), ketNilai: `${rupiah(t.lalu)} jadi ${rupiah(t.kini)}`, nada: nada(b) }; });
     const turun = d.toko.filter((t) => t.kini < t.lalu), naik = d.toko.filter((t) => t.kini > t.lalu).reverse(), barang = d.barang.filter((b) => (d.kini < d.lalu ? b.kini < b.lalu : b.kini > b.lalu)).sort((a, z) => Math.abs(z.kini - z.lalu) - Math.abs(a.kini - a.lalu));
     const harga = d.barang.filter((b) => Math.abs(b.persenHarga ?? 0) >= 5).map((b): BarisNilai => ({ key: b.kode, nama: b.nama, ket: `Harga ${b.persenHarga! > 0 ? "naik" : "turun"} ${persen(Math.abs(b.persenHarga!))}`, nilai: beda(b.harga), nada: nada(b.harga) }));
@@ -49,7 +49,7 @@ export function UraianOmzet({ cari, nama }: { cari: string; nama: string }) {
     return (
         <div className="grid gap-3">
             <div><p style={{ margin: 0 }}>{kalimatPerubahan(d)}</p>
-                <p className="fi-small fi-muted" style={{ margin: 0 }}>Dibanding bulan lalu {d.pembanding ? `sampai ${tanggalPendek(d.pembanding)}, ` : "pada "}hari kerja yang sama. Belum termasuk PPN.</p></div>
+                <p className="fi-small fi-muted" style={{ margin: 0 }}>Faktur sampai {tanggalPendek(d.sampai)}, dibanding bulan lalu {d.pembanding ? `sampai ${tanggalPendek(d.pembanding)}, ` : "pada "}hari kerja yang sama. Belum termasuk PPN.</p></div>
             {d.sebab.length > 0 && <DaftarNilai label="Penyebab omzet berubah" items={[...d.sebab].sort((a, z) => Math.abs(z.nilai) - Math.abs(a.nilai)).map((s) => ({ key: s.jenis, nama: LABEL_SEBAB[s.jenis], nilai: beda(s.nilai), nada: nada(s.nilai) }))} />}
             {rinci.some(([, items]) => items.length > 0) && <div className="fi-lipatan">{rinci.map(([judul, items]) => items.length > 0 && <details key={judul}><summary>{judul} ({items.length})</summary><DaftarNilai label={judul} items={items} /></details>)}</div>}
         </div>

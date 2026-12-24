@@ -11,7 +11,7 @@ import { useCallback, useMemo, useState } from "react";
 import { Button, DaftarNilai, EmptyState, ErrorState, KeyValues, ListItem, MessageStrip, Nama, ResponsiveTable, Section, Skeleton, StatusBadge, type Tone } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import Link from "next/link";
-import { DEFINISI_KPI, LABEL_STATUS, kunjunganJualan, rasioKunjungan, type Kpi, type Kunjungan, type Status, type Temuan } from "@/lib/kpi-sales";
+import { DEFINISI_KPI, LABEL_STATUS, kunjunganJualan, rasioKunjungan, teksSampai, type Kpi, type Kunjungan, type Status, type Temuan } from "@/lib/kpi-sales";
 import type { BarisFrekuensi, BarisKinerja, Kinerja, Rincian } from "@/lib/kpi-sales-db";
 import type { UbahanKalender } from "@/lib/kalender-kerja";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
@@ -63,7 +63,7 @@ function RincianKinerja({ b }: { b: BarisKinerja }) {
     return (
         <div className="grid gap-4" style={{ padding: "8px 0" }}>
             <Bagian judul="Pencapaian">{!b.diagnosis && <p className="fi-small fi-muted" style={{ margin: 0 }}>Dugaan awal muncul setelah target Value, AO, dan EC lengkap.</p>}
-                <KeyValues items={[...KPI.map((k): [string, string] => [NAMA[k], b.target[k] === null ? `${nilai(k, b.nyata[k])}, belum ada target` : `${nilai(k, b.nyata[k])} dari ${nilai(k, b.target[k]!)}${b.targetJks ? " (target JKS)" : ""}`]), ...barisPerkiraan(proyeksi(b.nyata.value, b.target.value, b.hari, "sales"))]} />
+                <KeyValues items={[...KPI.map((k): [string, string] => [NAMA[k], b.target[k] === null ? `${nilai(k, b.nyata[k])}, belum ada target` : `${nilai(k, b.nyata[k])} dari ${nilai(k, b.target[k]!)}${b.targetJks ? " (target JKS)" : ""}`]), ...barisPerkiraan(proyeksi(b.nyataTuntas.value, b.target.value, b.hari, "sales", undefined, b.nyata.value))]} />
                 {u && <MessageStrip tone="info" title={`Penugasan berubah, terakhir ${tanggalPendek(u.sejak)}.`}>{u.toko[0] !== u.toko[1] && `Toko di rute dari ${u.toko[0]} menjadi ${u.toko[1]}. `}{Math.abs(u.target[0] - u.target[1]) >= 1 && `Target JKS dari ${rupiah(u.target[0])} menjadi ${rupiah(u.target[1])}. `}Target sebulan memakai angka terakhir.</MessageStrip>}</Bagian>
             <Bagian judul="Kunjungan">
                 {b.kunjungan ? <CorongKunjungan k={b.kunjungan} /> : <p className="fi-small fi-muted" style={{ margin: 0 }}>Belum ada check-in bulan ini.</p>}</Bagian>
@@ -145,17 +145,17 @@ export default function TabKinerja() {
     const tanpaTarget = rows.filter((b) => b.target.value === null).length;
     return (
         <>
-            <Section id="kinerja" title="Kinerja Sales" subtitle={d ? `Faktur sampai ${tanggalPendek(d.sampai)}, hari kerja ${d.hari.lewat} dari ${d.hari.total}` : undefined}>
+            <Section id="kinerja" title="Kinerja Sales" subtitle={d ? teksSampai(d, tanggalPendek) : undefined}>
                 <div className="fi-sect-in">
-                                <details><summary>Arti Laju, Value, AO, dan EC</summary><KeyValues align="start" items={[["Laju", "Pencapaian dibanding hari kerja yang sudah lewat. 100% berarti tepat waktu."], ["Value", DEFINISI_KPI.value], ["AO", DEFINISI_KPI.ao], ["EC", DEFINISI_KPI.ec]]} /><Link href="/kamus-kpi">Buka Kamus KPI</Link></details>
+                                <details><summary>Arti Laju, Value, AO, dan EC</summary><KeyValues align="start" items={[["Laju", "Pencapaian sampai kemarin dibanding hari kerja yang sudah lewat. 100% berarti tepat waktu."], ["Value", DEFINISI_KPI.value], ["AO", DEFINISI_KPI.ao], ["EC", DEFINISI_KPI.ec]]} /><Link href="/kamus-kpi">Buka Kamus KPI</Link></details>
                 {d && tanpaTarget > 0 && <MessageStrip tone="warn" title={`${tanpaTarget} dari ${rows.length} Sales belum punya target bulan ini.`}>Statusnya belum dapat dinilai.</MessageStrip>}
                 {d && dariJks > 0 && <MessageStrip tone="info" title={`${dariJks} dari ${rows.length} Sales memakai target JKS.`}>Target resmi bulan ini belum diunggah; AO dan EC belum bertarget.</MessageStrip>}
-                {d && d.fakturTanpaRincian > 0 && <MessageStrip tone="info" title={`${d.fakturTanpaRincian.toLocaleString("id-ID")} faktur bulan ini belum dihitung.`}>Rincian barangnya belum terbaca.</MessageStrip>}
+                {d && d.fakturTanpaRincian > 0 && <MessageStrip tone="info" title={`${d.fakturTanpaRincian.toLocaleString("id-ID")} faktur bulan ini belum dihitung.`}>Rincian barangnya sedang diambil dari Accurate.</MessageStrip>}
                 {principal.length > 1 && <div className="fi-formgrid"><FormField label="Principal">{(a) => <select {...a} className="fi-input" value={principle} onChange={(e) => setPrinciple(e.target.value)}><option value="">Semua principal</option>{principal.map((p) => <option key={p}>{p}</option>)}</select>}</FormField></div>}
                 </div>
                 <ResponsiveTable<BarisKinerja> title="Sales" count={rows.length} rows={rows} rowKey={(b) => b.salesCode} status={load.status} error={load.error} onRetry={ulang}
                     sort={urut} onSortChange={(key) => setUrut((u) => ({ key, dir: u.key === key && u.dir === "asc" ? "desc" : "asc" }))}
-                    empty={{ title: "Belum ada data bulan ini", message: "Angka muncul sesudah faktur bulan ini selesai dihitung pada malam hari." }}
+                    empty={{ title: "Belum ada data bulan ini", message: "Angka muncul beberapa menit sesudah faktur pertama bulan ini masuk." }}
                     columns={[
                         { key: "nama", header: "Sales", sortable: true, cell: (b) => <><b><Nama tanpaKode>{b.salesName}</Nama></b><span className="fi-codes">{b.salesCode} · {b.principle}</span></> },
                         ...KPI.map((k) => ({ key: k as string, header: NAMA[k], align: "end" as const, sortable: true, cell: (b: BarisKinerja) => <SelKpi b={b} k={k} /> })),

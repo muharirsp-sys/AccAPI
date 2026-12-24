@@ -11,6 +11,8 @@ test("perkiraan: awal bulan tidak diperkirakan, kisaran menyempit, kebutuhan per
     const p = proyeksi(700, 1000, { lewat: 18, total: 25 }, "sales")!;
     assert.deepEqual([p.nilai, p.rendah, p.tinggi, p.persenTarget], [972, 700, 1244, 97.2]); // batas bawah tidak pernah di bawah yang sudah terjadi
     assert.ok(proyeksi(700, 1000, { lewat: 18, total: 25 }, "tim")!.tinggi! < p.tinggi!);
+    // Faktur hari ini sudah melewati perkiraan sampai kemarin: perkiraannya tidak boleh di bawah yang sudah terjadi.
+    const lebih = proyeksi(700, 1000, { lewat: 24, total: 25 }, "sales", undefined, 900)!; assert.deepEqual([lebih.nilai, lebih.rendah, lebih.tinggi, lebih.persenTarget, lebih.perluPerHari], [900, 900, 900, 90, 100]);
     const habis = proyeksi(900, 1000, { lewat: 25, total: 25 }, "sales")!;
     assert.deepEqual([habis.nilai, habis.rendah, habis.tinggi, habis.perluPerHari], [900, 900, 900, null]);
     assert.deepEqual([proyeksi(1200, 1000, { lewat: 20, total: 25 }, "sales")!.perluPerHari, proyeksi(100, null, { lewat: 20, total: 25 }, "sales")!.persenTarget], [0, null]);

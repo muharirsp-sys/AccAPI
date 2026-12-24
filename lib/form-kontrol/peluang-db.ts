@@ -129,7 +129,7 @@ export async function usulkanPeluang(d: { customerNo: string; principle: string;
                 AND (${namaRapi(sql`c.name`)} = a.nm OR ${namaRapi(sql`c.name`)} = ANY((SELECT g.nama_sah FROM toko_grup g WHERE g.kode_toko = a.toko AND g.keputusan = 'satu_toko')::text[])) ORDER BY 1 LIMIT 1)
         SELECT a.toko, a.nama, b.name AS principle, (SELECT no FROM c) AS no, EXISTS (SELECT 1 FROM toko_grup g WHERE g.kode_toko = a.toko AND g.keputusan = 'satu_toko' AND a.nm = ANY(g.nama_sah)) AS sah,
             (SELECT to_char(max(o.tanggal), 'YYYY-MM-DD') FROM omzet_barang_hari o WHERE o.customer_no = (SELECT no FROM c) AND o.dpp > 0) AS terakhir,
-            -- omzet_barang_hari baru sampai kemarin: faktur beberapa hari terakhir dan order yang sudah masuk antrean juga berarti toko ini sudah membeli.
+            -- omzet_barang_hari bisa tertinggal beberapa menit: faktur beberapa hari terakhir dan order yang sudah masuk antrean juga berarti toko ini sudah membeli.
             (EXISTS (SELECT 1 FROM sales_invoice s WHERE s.customer_no = (SELECT no FROM c) AND s.number LIKE 'INV%' AND s.trans_date = ANY(${daftar(baru)}))
                 OR EXISTS (SELECT 1 FROM invoice_outbox x WHERE x.customer_no = (SELECT no FROM c) AND x.state <> 'rejected' AND x.order_date > ${n90}::date)) AS berjalan,
             (SELECT CASE WHEN count(DISTINCT j.sales_code) = 1 THEN min(j.sales_code) END FROM jks_master j WHERE j.is_active AND j.principle = b.name AND j.cust_code IN (a.toko, (SELECT no FROM c))) AS sales,

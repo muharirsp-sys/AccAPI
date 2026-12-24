@@ -12,7 +12,7 @@ import { MapPin, Navigation } from "lucide-react";
 import { Button, EmptyState, ErrorState, MessageStrip, Skeleton, StatusBadge, type Tone, Nama } from "@/components/fiori/core";
 import { useLoad, type Load } from "@/components/fiori/interactive";
 import type { BerandaSales as Data, TokoHariIni, TokoRute } from "@/lib/form-kontrol/beranda-sales";
-import { LABEL_STATUS, type Kpi, type Status } from "@/lib/kpi-sales";
+import { LABEL_STATUS, teksSampai, type Kpi, type Status } from "@/lib/kpi-sales";
 import { urlPeta } from "@/lib/form-kontrol/peta";
 import { haversineM } from "@/lib/supervisor-review/ringkasan";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
@@ -98,7 +98,7 @@ export default function BerandaSales() {
                     {(["value", "ao", "ec"] as const).map((k) => { const t = d.target!.target[k]; return (
                         <div key={k} className="flex flex-wrap items-center justify-between gap-2"><div className="min-w-0"><b>{LABEL_KPI[k]}</b><span className="fi-small fi-tnum" style={{ display: "block" }}>{angka(k, d.target!.nyata[k])}{t === null ? ", target belum diisi" : ` dari ${angka(k, t)}${d.target!.targetJks ? " (target JKS)" : ""}`}</span></div>
                             <StatusBadge tone={NADA_STATUS[d.target!.status[k]]}>{d.target!.laju[k] === null ? LABEL_STATUS.belum : `${LABEL_STATUS[d.target!.status[k]]}, ${d.target!.laju[k]!.toLocaleString("id-ID")}%`}</StatusBadge></div>); })}
-                    <p className="fi-small fi-muted" style={{ margin: 0 }}>Faktur sampai {tanggalPendek(d.target.sampai)}, hari kerja {d.target.hari.lewat} dari {d.target.hari.total}. Bukan hitungan insentif.</p></div>}
+                    <p className="fi-small fi-muted" style={{ margin: 0 }}>{teksSampai(d.target, tanggalPendek)}. Bukan hitungan insentif.</p></div>}
             </section>
             <section className="fi-home-blk" aria-labelledby="beranda-besok">
                 <h2 id="beranda-besok" className="fi-title-3">Siapkan rute {tanggalPendek(d.besok.tanggal)}</h2>
