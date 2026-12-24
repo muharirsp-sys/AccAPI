@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     if (gate.response) return gate.response;
     const kurang = ["finance.post_accurate", "finance.upload_proof", "finance.transfer"].filter((k) => !gate.perms!.has(k));
     if (kurang.length) {
-        return NextResponse.json({ error: `Forbidden: butuh permission ${kurang.join(", ")}`, claimed: false }, { status: 403 });
+        return NextResponse.json({ error: `Akun Anda belum punya izin ini: ${kurang.join(", ")}.`, claimed: false }, { status: 403 });
     }
 
     const body = await request.json().catch(() => null) as { clientRef?: unknown; payload?: unknown; expectedDatabaseId?: unknown; lebihBayar?: unknown } | null;
@@ -85,10 +85,10 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Gagal membaca sesi Accurate. Tidak ada yang dikirim ke Accurate.", claimed: false }, { status: 503 });
     }
     if (!session?.sessionHost || !session.sessionId || !session.accessToken || !session.databaseId) {
-        return NextResponse.json({ error: "Sesi Accurate belum lengkap. Login dan open database Accurate dulu.", claimed: false }, { status: 400 });
+        return NextResponse.json({ error: "Sesi Accurate belum lengkap. Masuk dan buka database Accurate dulu.", claimed: false }, { status: 400 });
     }
     if (!isAllowedAccurateHost(session.sessionHost)) {
-        return NextResponse.json({ error: "Session host Accurate tidak diizinkan", claimed: false }, { status: 400 });
+        return NextResponse.json({ error: "Alamat server Accurate di sesi ini tidak dikenali.", claimed: false }, { status: 400 });
     }
     // Dicek di server SEBELUM klaim (cek klien saja menyisakan celah waktu): sesi berganti database sejak dialog = tolak.
     if (String(session.databaseId) !== expectedDatabaseId) {
@@ -139,7 +139,7 @@ export async function POST(request: Request) {
     } catch (err) {
         // Klaim gagal (DB) = belum ada yang dikirim.
         console.error("[finance/purchase-payment] klaim attempt gagal:", err);
-        return NextResponse.json({ error: "Gagal mencatat attempt sebelum kirim. Tidak ada yang dikirim ke Accurate.", claimed: false }, { status: 503 });
+        return NextResponse.json({ error: "Percobaan posting gagal dicatat. Tidak ada yang dikirim ke Accurate.", claimed: false }, { status: 503 });
     }
 
     if (!result.claimed) {
@@ -148,7 +148,7 @@ export async function POST(request: Request) {
             // dipanggil (runGuardedWrite kembali sebelum kirim) — tidak ada yang diklaim/dikirim oleh permintaan ini (tinjauan B-6).
             return NextResponse.json({
                 code: "reopened_use_repost", claimed: false,
-                error: "Pembayaran untuk faktur ini sudah dibuka ulang untuk posting ulang (repost). Posting biasa ditolak: posting ulang belum tersedia di versi ini.",
+                error: "Pembayaran untuk faktur ini pernah dibuka lagi untuk diposting ulang. Posting ditolak karena aplikasi belum bisa memposting ulang.",
                 live: null, generation: result.generation, currentGeneration: result.currentGeneration,
             }, { status: 409 });
         }
@@ -157,8 +157,8 @@ export async function POST(request: Request) {
         // (review sesi 2 M3); selain itu diperlakukan tidak pasti.
         return NextResponse.json({
             error: live?.state === "posted"
-                ? `Himpunan faktur ini SUDAH diposting (${live.accurateNumber || live.accurateId}).`
-                : "Ada attempt posting yang belum pasti untuk faktur ini. Periksa Accurate lalu selesaikan manual.",
+                ? `Faktur ini sudah diposting (${live.accurateNumber || live.accurateId}).`
+                : "Ada posting faktur ini yang hasilnya belum pasti. Periksa di Accurate lalu selesaikan.",
             live: live && {
                 attemptId: live.id, state: live.state, accurateId: live.accurateId, accurateNumber: live.accurateNumber,
                 targetDbId: live.targetDbId, clientRef: live.clientRef, payloadHash: live.payloadHash,

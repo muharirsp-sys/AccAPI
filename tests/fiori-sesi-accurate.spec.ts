@@ -283,8 +283,8 @@ test.describe("kartu (LOCAL_AUTH_BYPASS)", () => {
     test("kabar callback: kode dipetakan ke kalimat tetap, teks query tidak tampil, URL dibersihkan (returnTo tetap)", async ({ page }) => {
         await pasang(page, { sesi: () => json(BELUM) });
         const kasus: Array<[string, RegExp]> = [
-            ["state_beda", /tidak dikenali/], ["state_hilang", /kedaluwarsa/], ["tanpa_kode", /tidak memberi kode izin/],
-            ["konfigurasi", /belum lengkap\. Hubungi IT/], ["tukar_token_gagal", /menolak penukaran kode izin/], ["galat_server", /Server gagal menyelesaikan/],
+            ["state_beda", /tidak dikenali/], ["state_hilang", /kedaluwarsa/], ["tanpa_kode", /tidak memberi izin masuk/],
+            ["konfigurasi", /belum lengkap\. Hubungi IT/], ["tukar_token_gagal", /menolak permintaan masuk ini/], ["galat_server", /Server gagal menyelesaikan/],
         ];
         for (const [kode, teks] of kasus) {
             await page.goto(`/sesi-accurate?accurate=error&alasan=${kode}&returnTo=/antrean-faktur`, { timeout: 90_000 });
@@ -306,7 +306,7 @@ test.describe("kartu (LOCAL_AUTH_BYPASS)", () => {
         await pasang(page, { sesi: () => json(sesi) });
         await page.goto("/api-wrapper?accurate=error&alasan=tukar_token_gagal", { timeout: 90_000 });
         const k = kartu(page);
-        await expect(k.getByRole("alert")).toContainText("Accurate menolak penukaran kode izin.");
+        await expect(k.getByRole("alert")).toContainText("Accurate menolak permintaan masuk ini.");
         await expect(k.getByRole("link", { name: "Masuk Accurate" })).toHaveAttribute("href", "/api/auth/accurate-login?returnTo=%2Fapi-wrapper");
         await expect(page.getByRole("button", { name: "Kirim ke Accurate…" })).toBeDisabled();
         await expect(page).toHaveURL(/\/api-wrapper$/);

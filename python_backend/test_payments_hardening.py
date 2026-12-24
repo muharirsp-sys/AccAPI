@@ -41,7 +41,7 @@ def main_check():
     # cart-info: admin dulu menerima "PATH=<lokasi payments.json>. Drafts: <id draf orang lain>".
     r = client.get("/payments/cart-info?draft=tidak-ada")
     assert r.status_code == 404, r.text[:200]
-    assert r.json() == {"ok": False, "error": "Draft tidak ditemukan."}, f"cart-info membocorkan detail server: {r.text[:200]}"
+    assert r.json() == {"ok": False, "error": "Keranjang tidak ditemukan."}, f"cart-info membocorkan detail server: {r.text[:200]}"
     assert DB_PATH not in r.text and "rahasia1" not in r.text
 
     # Tanggal bayar bawaan = besok menurut WITA (23:30 WITA 5 Mar = 15:30 UTC: jam server UTC masih 5 Mar).

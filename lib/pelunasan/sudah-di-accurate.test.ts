@@ -244,7 +244,7 @@ test("4A: berkas ber-Saldo + faktur gagal dibaca → ditahan FAKTUR_TAK_TERBACA,
     ];
     const out = await parsePelunasan(rows, { trxDate: "2026-11-25", isKeySaved: true, peta: PETA, accurateFetch: emu.accurateFetch as never });
     assert.deepEqual(out.counts.skipped.map((d) => [d.row, d.reason, d.invoiceNo]), [[1, "FAKTUR_TAK_TERBACA", "INV/2608/M200309"]]);
-    assert.match(out.counts.skipped[0].detail ?? "", /tidak terbaca dari Accurate \(galat saat membaca\).*Ulangi pratinjau/);
+    assert.match(out.counts.skipped[0].detail ?? "", /tidak terbaca dari Accurate \(gagal saat membaca\).*Ulangi pratinjau/);
     const faktur = out.payload.flatMap((s) => s.detailInvoice.map((d: { invoiceNo: string }) => d.invoiceNo));
     assert.deepEqual(faktur.sort(), ["INV/2608/M200305", "INV/2608/M200400"], "dulu: M200309 ikut dikirim Rp500.000 atas C-ALF052");
     // Jejak Hermes: perlu_cek (dinilai Hermes), bukan "dilewati" (diabaikan Hermes).
@@ -272,12 +272,12 @@ test("4D: akun Accurate tanpa hak Lihat Retur Penjualan → peringatan jelas di 
     const rows = [{ "Code Outlet": "C-X0001", "No. Nota": "INV/2611/CS00001", "Tunai": 90000, "No.SRB Rt Ktr": "SRB 2676.01", "Pot.RT Ktr": 10000 }];
     await parsePelunasan(rows, { trxDate: "2026-11-26", isKeySaved: true, peta: PETA, accurateFetch: fetchTanpaHak as never,
         lapor: (jenis, p) => { if (jenis === "warning") pesan.push(p); } });
-    assert.ok(pesan.some((p) => /1 referensi retur tidak bisa dicari: akun Accurate di sesi ini tidak punya hak Lihat Retur Penjualan/.test(p)), pesan.join(" | "));
+    assert.ok(pesan.some((p) => /1 referensi retur tidak bisa dicari: akun Accurate yang sedang dipakai belum punya izin Lihat Retur Penjualan/.test(p)), pesan.join(" | "));
     // Galat lain (mis. jaringan) tidak memicu kalimat hak akses.
     const lain: string[] = [];
     await parsePelunasan(rows, { trxDate: "2026-11-26", isKeySaved: true, peta: PETA, accurateFetch: (async () => { throw new Error("HTTP 502"); }) as never,
         lapor: (jenis, p) => { if (jenis === "warning") lain.push(p); } });
-    assert.ok(!lain.some((p) => /hak Lihat Retur/.test(p)));
+    assert.ok(!lain.some((p) => /izin Lihat Retur/.test(p)));
 });
 
 test("PERLU_CEK: keterangan memuat riwayat pelunasan FAKTUR itu (tanggal berapa pun, tanpa kode pelanggan) + tanda dugaan input dobel (P.27-11-2026 INV/2610/HZ02233)", async () => {
@@ -300,10 +300,10 @@ test("PERLU_CEK: keterangan memuat riwayat pelunasan FAKTUR itu (tanggal berapa 
     assert.equal(out.payload.length, 0, "tetap tidak dikirim");
     const d = out.counts.skipped[0];
     assert.equal(d.reason, "PERLU_CEK");
-    assert.match(d.detail ?? "", /Riwayat pelunasan faktur di Accurate: 110102\.2026\.07\.00001 \(01\/07\/2026, Tunai\) Rp 800\.000; .*110102\.2026\.11\.16019 \(28\/11\/2026, Tunai\) Rp 700\.000; 110102\.2026\.11\.16020 \(28\/11\/2026, Tunai\) Rp 700\.000\. DUGAAN INPUT DOBEL: 110102\.2026\.11\.16019, 110102\.2026\.11\.16020 \(tanggal & nilai sama\)\./,
+    assert.match(d.detail ?? "", /Riwayat pelunasan faktur di Accurate: 110102\.2026\.07\.00001 \(01\/07\/2026, Tunai\) Rp 800\.000; .*110102\.2026\.11\.16019 \(28\/11\/2026, Tunai\) Rp 700\.000; 110102\.2026\.11\.16020 \(28\/11\/2026, Tunai\) Rp 700\.000\. Dugaan diinput dua kali: 110102\.2026\.11\.16019, 110102\.2026\.11\.16020 \(tanggal & nilai sama\)\./,
         "dulu hanya 60 hari: pelunasan Juli tidak tampak");
     assert.doesNotMatch(d.detail ?? "", /16021/, "pelunasan batal tidak ditulis");
-    assert.doesNotMatch((d.detail ?? "").split("DOBEL:")[1] ?? "", /15105|00001/, "nilai sama beda tanggal (cicilan) bukan dobel");
+    assert.doesNotMatch((d.detail ?? "").split("dua kali:")[1] ?? "", /15105|00001/, "nilai sama beda tanggal (cicilan) bukan dobel");
     assert.ok(!kueri.includes("/api/sales-receipt/list.do"), "tidak lagi mencari lewat pelanggan");
     // Galat baca riwayat: Tinjau tetap jalan, keterangan menyebutnya.
     const galat = await parsePelunasan(rows, { trxDate: "2026-11-27", isKeySaved: true, peta: PETA,
@@ -312,7 +312,7 @@ test("PERLU_CEK: keterangan memuat riwayat pelunasan FAKTUR itu (tanggal berapa 
     // Bentuk tak dikenal (receiptHistory hilang — field tidak terdokumentasi resmi) = tidak terbaca, BUKAN "belum ada".
     const tanpa = await parsePelunasan(rows, { trxDate: "2026-11-27", isKeySaved: true, peta: PETA,
         accurateFetch: (async (path: string, m: string, q?: unknown) => (path.endsWith("/detail.do") ? { s: true, d: { number: "INV/2610/HZ02233" } } : fetch(path, m, q))) as never });
-    assert.match(tanpa.counts.skipped[0].detail ?? "", /tidak terbaca \(bentuk riwayat pelunasan tidak dikenali\)/);
+    assert.match(tanpa.counts.skipped[0].detail ?? "", /tidak terbaca \(isi riwayat pelunasan tidak dikenali\)/);
 });
 
 test("pelanggan dari faktur (5 Des 2026): Code Outlet salah tulis tetapi CUSTOMER {kode} cocok → pelanggan faktur; berspasi di Accurate → cocok; pelanggan lain → PERLU_CEK", async () => {

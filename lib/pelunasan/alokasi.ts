@@ -275,7 +275,7 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
         if (invNo && accuratePrimeOwing === undefined && hasMeaningfulCellValue(row, "Saldo") && totalBerkas > 0) {
             const sibuk = /429|toleransi|per detik/i.test(String(debugFaktur?.error ?? ""));
             dilewati.push({ row: indeks + 1, reason: "FAKTUR_TAK_TERBACA", invoiceNo: invNo,
-                detail: `Sisa piutang faktur tidak terbaca dari Accurate (${sibuk ? "Accurate sibuk, batas request per detik" : debugFaktur?.lookupSource === "ERROR" ? "galat saat membaca" : "sisa piutang kosong"}); `
+                detail: `Sisa piutang faktur tidak terbaca dari Accurate (${sibuk ? "Accurate sibuk, batas permintaan per detik" : debugFaktur?.lookupSource === "ERROR" ? "gagal saat membaca" : "sisa piutang kosong"}); `
                     + "belum bisa dipastikan sudah diinput atau belum, jadi tidak dikirim. Ulangi pratinjau." });
             return;
         }

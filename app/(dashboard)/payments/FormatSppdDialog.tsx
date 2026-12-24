@@ -30,7 +30,7 @@ type Props = { open: boolean; onClose: () => void; onSelesai: Selesai; onTidakPa
 type Pratinjau<T> = { status: "memuat" } | { status: "siap"; data: T } | { status: "galat"; error: string } | null;
 
 const KUNCI_PASTI = "Hasil sebelumnya belum pasti; tutup dialog dan periksa data dulu sebelum mengulang.";
-const PRATINJAU_PUTUS = "Pratinjau tidak terbaca (koneksi atau server). Coba lagi; belum ada yang ditulis.";
+const PRATINJAU_PUTUS = "Pratinjau tidak terbaca (koneksi atau server). Coba lagi; belum ada yang disimpan.";
 const daftar = (xs: string[] | undefined, n = 5) => (xs?.length ? `${xs.slice(0, n).join(", ")}${xs.length > n ? ` dan ${xs.length - n} lainnya` : ""}` : KOSONG);
 const keP = <T,>(res: HasilTulis): Pratinjau<T> => (res.ok ? { status: "siap", data: res.data as T } : { status: "galat", error: res.tidakPasti ? PRATINJAU_PUTUS : res.error });
 /** Nilai lama/baru Excel SPPD: uang rupiah, selain itu teks. */
@@ -83,7 +83,7 @@ export function DialogExcel({ open, onClose, onSelesai, onTidakPasti, kunci }: P
     const alasan = kunci ?? (belumPasti ? KUNCI_PASTI : !b.berkas ? "Pilih berkas Excel data SPPD dulu."
         : b.p?.status === "memuat" ? "Pratinjau sedang dibuat." : !lap ? "Pratinjau gagal; berkas ini belum bisa diterapkan."
             : lap.locked?.length ? "Ada baris rekaman terkunci yang mengubah nilai; seluruh unggahan akan ditolak. Hapus baris itu dari berkas."
-                : lap.errors?.length ? "Perbaiki galat di pratinjau dulu." : !lap.can_apply ? "Tidak ada rekaman yang cocok untuk diperbarui."
+                : lap.errors?.length ? "Perbaiki kesalahan di pratinjau dulu." : !lap.can_apply ? "Tidak ada rekaman yang cocok untuk diperbarui."
                     : !lap.updated ? "Tidak ada nilai yang berubah." : undefined);
     async function terapkan() {
         const res = await b.terapkan();
@@ -105,12 +105,12 @@ export function DialogExcel({ open, onClose, onSelesai, onTidakPasti, kunci }: P
             confirmLabel={lap?.updated ? `Terapkan ${lap.updated} perubahan` : "Terapkan"} confirmDisabled={alasan} onConfirm={terapkan}
             facts={lap ? [
                 ["Cocok", `${(lap.updated ?? 0) + (lap.unchanged ?? 0)} rekaman · ${lap.updated ?? 0} berubah`],
-                ["Kolom diblok", `${daftar(lap.blocked_columns)}. Ajukan, gap, status, draf/pengajuan, dan nomor SPPD tidak pernah ditulis dari Excel`],
+                ["Kolom yang diabaikan", `${daftar(lap.blocked_columns)}. Ajukan, gap, status, draf/pengajuan, dan nomor SPPD tidak pernah diubah dari Excel`],
                 ["Tidak ditemukan", daftar(lap.not_found)],
                 ["Ditolak (terkunci)", lap.locked?.length ? daftar(lap.locked.map((x) => `${x.no_lpb || x.record_id} (${x.reason})`), 3) : "0"],
-                ...(lap.errors?.length ? [["Galat", daftar(lap.errors, 3)] as [string, string]] : []),
+                ...(lap.errors?.length ? [["Kesalahan", daftar(lap.errors, 3)] as [string, string]] : []),
             ] : undefined}>
-            <FormField label="Berkas Excel data SPPD (.xlsx/.xls)" required help="Pratinjau dibuat otomatis tanpa menulis apa pun.">
+            <FormField label="Berkas Excel data SPPD (.xlsx/.xls)" required help="Pratinjau dibuat otomatis; belum ada yang disimpan.">
                 {(a) => <input key={b.kunciInput} {...a} className="fi-input" type="file" accept=".xlsx,.xls" onChange={(e) => void b.pilih(e.target.files?.[0] ?? null)} />}
             </FormField>
             {b.p?.status === "memuat" && <MessageStrip tone="info" title="Membuat pratinjau…" />}
@@ -209,7 +209,7 @@ export function DialogAutoFix({ open, onClose, onSelesai, onTidakPasti, izinLiha
             {lap && (lap.changes?.length
                 ? <KeyValues items={lap.changes.slice(0, 12).map((c): [string, string] => [c.old, `→ ${c.new} · ${c.count} rekaman${c.locked ? ` (${c.locked} terkunci tidak diubah)` : ""}`])} />
                 : <p className="fi-small fi-subtle">Semua nama principal sudah sama dengan master, atau tidak ada yang cocok.</p>)}
-            {lap?.skipped?.length ? <p className="fi-small fi-subtle">Dilewati: {daftar(lap.skipped.map((x) => `${x.name} (${x.reason === "ambiguous" ? "ambigu" : "tidak cocok"})`))}</p> : null}
+            {lap?.skipped?.length ? <p className="fi-small fi-subtle">Dilewati: {daftar(lap.skipped.map((x) => `${x.name} (${x.reason === "ambiguous" ? "lebih dari satu rekening cocok" : "tidak cocok"})`))}</p> : null}
         </ConfirmDialog>
     );
 }
@@ -224,9 +224,9 @@ export function DialogRestore({ open, onClose, onSelesai, onTidakPasti, kunci }:
     const [belumPasti, setBelumPasti] = useState(false);
     const tutup = () => { b.reset(); setBelumPasti(false); onClose(); };
     const lap = b.p?.status === "siap" ? b.p.data : null;
-    const alasan = kunci ?? (belumPasti ? KUNCI_PASTI : !b.berkas ? "Pilih berkas backup PAYMENTS dulu."
+    const alasan = kunci ?? (belumPasti ? KUNCI_PASTI : !b.berkas ? "Pilih berkas cadangan PAYMENTS dulu."
         : b.p?.status === "memuat" ? "Pratinjau sedang dibuat." : !lap ? "Pratinjau gagal; berkas ini belum bisa dipulihkan."
-            : lap.conflicts?.length ? "Ada konflik; tidak ada yang dipulihkan. Perbaiki berkasnya dulu." : !lap.can_apply ? "Berkas ini belum bisa dipulihkan." : undefined);
+            : lap.conflicts?.length ? "Ada data yang bentrok; tidak ada yang dipulihkan. Perbaiki berkasnya dulu." : !lap.can_apply ? "Berkas ini belum bisa dipulihkan." : undefined);
     async function terapkan() {
         const res = await b.terapkan();
         if (res.ok) {
@@ -247,9 +247,9 @@ export function DialogRestore({ open, onClose, onSelesai, onTidakPasti, kunci }:
                 ["Rekaman", `${lap.records ?? 0} ditambahkan · ${lap.draft_records ?? 0} rekaman draf (belum diajukan)`],
                 ["Pengajuan", `${lap.submissions ?? 0} di berkas · ${lap.new_submissions ?? 0} baru`],
                 ["Nomor SPPD", sp ? `terakhir ${sp.last_sequence_before} → ${sp.last_sequence_after} (tertinggi di berkas ${sp.max_restored}); berikutnya ${sp.next_number}; tidak pernah turun` : KOSONG],
-                ["Konflik", daftar(lap.conflicts, 3)],
+                ["Data bentrok", daftar(lap.conflicts, 3)],
             ] : undefined}>
-            <FormField label="Berkas cadangan PAYMENTS (.xlsx)" required help="Berkas dari Unduh cadangan. Hanya MENAMBAH rekaman; bila Record ID atau No. LPB sudah ada, seluruh berkas ditolak. Keranjang (draf) tidak ada di cadangan.">
+            <FormField label="Berkas cadangan PAYMENTS (.xlsx)" required help="Berkas dari Unduh cadangan. Hanya menambah rekaman; bila Record ID atau No. LPB sudah ada, seluruh berkas ditolak. Keranjang (draf) tidak ada di cadangan.">
                 {(a) => <input key={b.kunciInput} {...a} className="fi-input" type="file" accept=".xlsx,.xls" onChange={(e) => void b.pilih(e.target.files?.[0] ?? null)} />}
             </FormField>
             {b.p?.status === "memuat" && <MessageStrip tone="info" title="Membuat pratinjau…" />}

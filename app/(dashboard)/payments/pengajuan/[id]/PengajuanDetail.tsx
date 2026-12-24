@@ -101,7 +101,7 @@ export default function PengajuanDetail({ id, permKeys }: { id: string; permKeys
                 </span>
             );
         } },
-        { key: "pp", header: "Purchase Payment", cell: (r) => <span className="fi-mono">{r.accurate_purchase_payment_number || KOSONG}</span> },
+        { key: "pp", header: "Pembayaran Pembelian", cell: (r) => <span className="fi-mono">{r.accurate_purchase_payment_number || KOSONG}</span> },
     ];
     const keranjang = Object.entries(d.cart_items ?? {});
     const berkasHilang = Math.max(0, d.file_count - d.files.length);
@@ -123,11 +123,11 @@ export default function PengajuanDetail({ id, permKeys }: { id: string; permKeys
             <AnchorBar anchors={[{ id: "baris", label: "Baris Finance" }, { id: "berkas", label: "Berkas" }, { id: "alur", label: "Alur dokumen" }, { id: "keranjang", label: "Keranjang" }, { id: "riwayat", label: "Riwayat" }]} />
             {load.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang.">{load.error} Yang tampil adalah hasil sebelumnya.</MessageStrip>}
             {d.status === "terposting" && <MessageStrip tone="pos" title="Semua baris terposting.">Pengajuan selesai; rekamannya terkunci.</MessageStrip>}
-            {d.status === "tidak_pasti" && <MessageStrip tone="warn" title="Ada posting Accurate yang TIDAK PASTI.">Finance menyelesaikannya di halaman Finance sebelum baris itu bisa dikembalikan atau diposting ulang.</MessageStrip>}
+            {d.status === "tidak_pasti" && <MessageStrip tone="warn" title="Ada posting Accurate yang tidak pasti.">Finance menyelesaikannya di halaman Finance sebelum baris itu bisa dikembalikan atau diposting ulang.</MessageStrip>}
             {dikembalikan > 0 && <MessageStrip tone="warn" title={`${dikembalikan} rekaman dikembalikan Finance (Ajukan Ulang).`}>Rekaman itu bisa diubah lagi di Rekaman pembayaran dan diajukan di keranjang baru (SPPD baru untuk rute Panin).</MessageStrip>}
             {hasilUlang && <MessageStrip tone={hasilUlang.tone} title={hasilUlang.judul} onClose={() => setHasilUlang(null)}>{hasilUlang.isi}</MessageStrip>}
 
-            <Section id="baris" title="Baris Finance" subtitle={`${d.record_count} rekaman → Finance → Purchase Payment (${posted} terposting)`}>
+            <Section id="baris" title="Baris Finance" subtitle={`${d.record_count} rekaman → Finance → Pembayaran Pembelian (${posted} terposting)`}>
                 <ResponsiveTable<BarisFinance> title="Baris Finance" columns={kolom} rows={d.records} rowKey={(r) => r.record_id}
                     empty={{ title: "Tanpa rekaman", message: "Rekaman pengajuan ini sudah tidak ada di Pembayaran (dihapus atau data lama)." }}
                     mobileItem={(r) => {
@@ -136,7 +136,7 @@ export default function PengajuanDetail({ id, permKeys }: { id: string; permKeys
                             meta={r.accurate_purchase_payment_number || r.locked_reason || r.invoice_no} badge={<StatusBadge tone={st.tone}>{st.label}</StatusBadge>} />;
                     }} />
                 <p className="fi-small fi-subtle" style={{ padding: "8px 16px 12px" }}>
-                    Transfer, posting, dan Ajukan Ulang dilakukan di <Link href="/finance">halaman Finance</Link>. Ajukan Ulang ditolak bila Purchase Payment sudah terposting atau masih tidak pasti.
+                    Transfer, posting, dan Ajukan Ulang dilakukan di <Link href="/finance">halaman Finance</Link>. Ajukan Ulang ditolak bila Pembayaran Pembelian sudah terposting atau masih tidak pasti.
                 </p>
             </Section>
 
@@ -146,16 +146,16 @@ export default function PengajuanDetail({ id, permKeys }: { id: string; permKeys
                         <div className="fi-btnrow">
                             {word && <a className="fi-btn fi-btn--primary" href={unduhUrl(word.url)} target="_blank" rel="noopener noreferrer"><Download className="fi-icon" aria-hidden />Unduh Word SPPD (A4)</a>}
                             <Button icon={<RefreshCw className="fi-icon" aria-hidden />} disabled={Boolean(alasanUlang)} disabledReason={alasanUlang} onClick={() => setDialog(true)}>Buat ulang Word SPPD…</Button>
-                            {!word && !izin.unduhSppd && <span className="fi-small fi-why">Berkas Word SPPD tidak ada di server; buat ulang dengan nomor yang sama.</span>}
+                            {!word && !izin.unduhSppd && <span className="fi-small fi-why">Berkas Word SPPD tidak ditemukan; buat ulang dengan nomor yang sama.</span>}
                         </div>
                     )}
                     {d.files.length === 0
-                        ? <p className="fi-small fi-subtle">Tidak ada berkas tersimpan untuk pengajuan ini{d.file_count === 0 ? " (mis. hasil restore backup atau data lama)" : ""}.</p>
+                        ? <p className="fi-small fi-subtle">Tidak ada berkas tersimpan untuk pengajuan ini{d.file_count === 0 ? " (mis. hasil Pulihkan cadangan atau data lama)" : ""}.</p>
                         : <ul className="fi-docs" aria-label="Berkas pengajuan">{d.files.map((f) => (
                             <li key={f.name} className="fi-doc"><b><FileText className="fi-icon" aria-hidden /> {f.label}</b>
                                 <a href={unduhUrl(f.url)} target="_blank" rel="noopener noreferrer">Unduh</a></li>
                         ))}</ul>}
-                    {berkasHilang > 0 && <MessageStrip tone="warn" title={`${berkasHilang} berkas tercatat tetapi tidak ada lagi di server.`} />}
+                    {berkasHilang > 0 && <MessageStrip tone="warn" title={`${berkasHilang} berkas tercatat, tetapi berkasnya sudah tidak ada.`} />}
                     {d.method === "BANK_PANIN" && izin.unduhSppd && <p className="fi-small fi-subtle">Dokumen SPPD tidak tercantum: {izin.unduhSppd}</p>}
                 </div>
             </Section>
@@ -168,7 +168,7 @@ export default function PengajuanDetail({ id, permKeys }: { id: string; permKeys
                     <span aria-hidden>→</span>
                     <Link className="fi-dnode" href="/finance"><b>Finance</b><span>{tanggalTampil(d.target_payment_date)} · {d.record_count} baris</span></Link>
                     <span aria-hidden>→</span>
-                    <span className="fi-dnode" data-off={posted === 0 ? "true" : undefined}><b>Purchase Payment</b><span>{posted ? `${posted} terposting` : "belum"}</span></span>
+                    <span className="fi-dnode" data-off={posted === 0 ? "true" : undefined}><b>Pembayaran Pembelian</b><span>{posted ? `${posted} terposting` : "belum"}</span></span>
                 </div>
             </Section>
 
@@ -188,8 +188,8 @@ export default function PengajuanDetail({ id, permKeys }: { id: string; permKeys
 
             <Section id="riwayat" title="Riwayat">
                 <div className="fi-sect-in">
-                    <VariantNote bl="BL-33">Riwayat bersama (siapa mengubah apa, nilai lama → baru) belum disimpan server. Yang tersedia: pengaju dan jam di kepala halaman,
-                        tanggal transfer dan nomor Purchase Payment per baris di atas.</VariantNote>
+                    <VariantNote bl="BL-33">Riwayat perubahan (siapa mengubah apa, nilai lama → baru) belum disimpan. Yang tersedia: siapa yang mengajukan dan jamnya di bagian atas halaman,
+                        serta tanggal transfer dan nomor Pembayaran Pembelian per baris.</VariantNote>
                 </div>
             </Section>
             <div>{kembali}</div>
@@ -199,10 +199,10 @@ export default function PengajuanDetail({ id, permKeys }: { id: string; permKeys
                     ["Nomor SPPD", <span key="n" className="fi-mono">{d.sppd_no} (tetap; urutan tidak naik)</span>],
                     ["Tanggal surat", `tanggal bayar, ${tanggalTampil(d.target_payment_date)}`],
                     ["Nilai per principal", "seperti saat diajukan"],
-                    ["Bank · rekening · atas nama", "dari master rekening SAAT INI"],
+                    ["Bank · rekening · atas nama", "dari master rekening saat ini"],
                     ["Berkas", word ? "Word lama ditimpa" : "dibuat lagi (berkas lama tidak ada)"],
                 ]}>
-                <MessageStrip tone="info" title="Rekaman, status, dan nilai pembayaran tidak berubah.">Bila surat lama sudah dikirim ke bank, kirim surat baru hanya bila isinya memang memperbaiki typo.</MessageStrip>
+                <MessageStrip tone="info" title="Rekaman, status, dan nilai pembayaran tidak berubah.">Bila surat lama sudah dikirim ke bank, kirim surat baru hanya bila isinya memang memperbaiki salah ketik.</MessageStrip>
             </ConfirmDialog>
         </div>
     );

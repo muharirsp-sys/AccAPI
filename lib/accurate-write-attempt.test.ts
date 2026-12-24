@@ -59,7 +59,7 @@ test("payload dibangun ulang dari allowlist di batas kepercayaan + subjek dituru
     assert.match(err(item()), /array/);
     assert.match(err([item({ chequeAmount: Number.NaN })]), /chequeAmount/);
     assert.match(err([item({ chequeAmount: "150000" as unknown as number })]), /chequeAmount/);
-    for (const x of [undefined, 0, -1, 8.5, "850", Number.NaN]) assert.match(err([item({ branchId: x as number })]), /branchId \(cabang faktur\) wajib/, String(x));
+    for (const x of [undefined, 0, -1, 8.5, "850", Number.NaN]) assert.match(err([item({ branchId: x as number })]), /cabang faktur belum terbaca/, String(x));
     assert.match(err([item({ transDate: "2026-09-29" })]), /dd\/mm/);
     assert.match(err([item({ detailInvoice: [{ invoiceNo: "BELUM ADA", paymentAmount: 1 }] })]), /BELUM ADA/);
     assert.match(err([item({ detailInvoice: [{ invoiceNo: "A", paymentAmount: 0 }] })]), /paymentAmount/);

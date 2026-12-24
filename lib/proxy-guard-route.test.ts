@@ -184,7 +184,7 @@ test("401 Accurate (insiden 22 Nov 2026): badan yang menggemakan token tidak dit
                 assert.equal(res.status, 200, "seperti jawaban Accurate lain yang diteruskan");
                 assert.equal(json.code, code);
                 assert.equal(json.s, false, "amplop ditolak: lib/apiFetcher menganggapnya tidak terkirim");
-                assert.ok(Array.isArray(json.d) && /\/sesi-accurate/.test(String(json.d[0])));
+                assert.ok(Array.isArray(json.d) && /halaman Sesi Accurate/.test(String(json.d[0])));
                 assert.ok(!JSON.stringify(json).includes(RAHASIA), JSON.stringify(json));
             }
         }

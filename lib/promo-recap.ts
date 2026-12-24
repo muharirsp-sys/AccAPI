@@ -310,8 +310,8 @@ export function alasanTakBerlaku(
         return `outlet ${row.customerNo} ${rule.outletListMode === "EXCLUDE" ? "peserta" : "bukan peserta"} daftar ${rule.outletList}`;
     }
     const aturanFaktur = !rule.itemCode && !rule.customerCode;
-    if (row.positions === "faktur" && !aturanFaktur) return "potongan tingkat faktur hanya bisa didasari aturan tingkat faktur (seluruh nota)";
-    if (row.positions !== "faktur" && aturanFaktur) return "aturan tingkat faktur (seluruh nota) tidak mendasari potongan per barang";
+    if (row.positions === "faktur" && !aturanFaktur) return "potongan tingkat faktur hanya bisa memakai aturan tingkat faktur (seluruh nota)";
+    if (row.positions !== "faktur" && aturanFaktur) return "aturan tingkat faktur (seluruh nota) tidak bisa dipakai untuk potongan per barang";
     if (rule.customerCode && !milikOutlet(rule, row.customerNo)) return `tarif milik outlet ${rule.customerCode}, bukan ${row.customerNo}`;
     if (!rule.customerCode && rule.itemCode && rule.itemCode !== row.itemCode) {
         return `aturan untuk barang ${rule.itemCode}, bukan ${row.itemCode || "potongan tingkat faktur"}`;
@@ -434,13 +434,13 @@ export function temuanPoPertama(
             const key = kunciPertama(line.customerNo, line.itemCode, rule.suratProgram);
             const grant = riwayat.get(key);
             if (grant && !milikSendiri.has(grant.invoiceId)) {
-                temuan.set(line.key, `Surat ${rule.suratProgram} hanya untuk PO PERTAMA: potongan ${rule.benefitValue}% `
+                temuan.set(line.key, `Surat ${rule.suratProgram} hanya untuk PO pertama: potongan ${rule.benefitValue}% `
                     + `untuk ${line.itemCode} sudah diberikan ke outlet ini di ${grant.invoiceNo} (${grant.transDate}).`);
                 continue;
             }
             const lebihAwal = soPertama.get(key);
             if (lebihAwal && lebihAwal !== line.soNo) {
-                temuan.set(line.key, `Surat ${rule.suratProgram} hanya untuk PO PERTAMA: potongan ${rule.benefitValue}% `
+                temuan.set(line.key, `Surat ${rule.suratProgram} hanya untuk PO pertama: potongan ${rule.benefitValue}% `
                     + `untuk ${line.itemCode} sudah dipakai SO ${lebihAwal} yang lebih awal di batch ini.`);
                 continue;
             }
@@ -873,7 +873,7 @@ export function recap(
                 const grant = pemberianLain(bekasPertama)!;
                 out.rows.push({ ...base, bucket: "unowned", positions: String(entry.position), percent: entry.percent,
                     amount: entry.rupiah, suratProgram: "", promoGroup: "",
-                    reason: `${entry.percent}% surat ${bekasPertama.suratProgram} hanya untuk PO PERTAMA; outlet ini sudah `
+                    reason: `${entry.percent}% surat ${bekasPertama.suratProgram} hanya untuk PO pertama; outlet ini sudah `
                         + `mendapatkannya untuk barang ini di ${grant.invoiceNo}${grant.transDate ? ` (${grant.transDate})` : ""}` });
                 continue;
             }
@@ -895,7 +895,7 @@ export function recap(
             out.unowned = cents(out.unowned + split.unowned);
             out.rows.push({ ...base, bucket: "unowned", positions: positionsAt("unowned"),
                 percent: percentAt("unowned"), amount: split.unowned, suratProgram: "", promoGroup: "",
-                reason: "posisi di luar 1-5; tidak ada yang menyatakan menanggungnya" });
+                reason: "posisi di luar 1-5; penanggungnya belum diketahui" });
         }
 
         // Potongan rupiah yang TIDAK berasal dari rantai persen: calon potongan tingkat faktur.
@@ -978,14 +978,14 @@ export function recap(
         const golongan = putusan.bucket === "principal" ? "Disc Claim" : "Disc Distributor";
         const tolak = (sebab: string) => {
             row.bekasNormalisasi = putusan.bucket;
-            row.reason = `${row.reason}; normalisasi ${golongan} oleh ${putusan.by} TIDAK dipakai: ${sebab}`;
+            row.reason = `${row.reason}; normalisasi ${golongan} oleh ${putusan.by} tidak dipakai: ${sebab}`;
         };
         if (Math.abs(cents(putusan.amount - row.amount)) > TOLERANCE) {
             tolak(`diputuskan atas Rp ${putusan.amount.toLocaleString("id-ID")}, fakturnya kini Rp ${row.amount.toLocaleString("id-ID")}`);
             continue;
         }
         if (!putusan.ruleKey && (putusan.ruleId ?? null) === null) {
-            tolak("keputusan lama tanpa aturan promo dasar; putuskan ulang dengan aturan");
+            tolak("keputusan lama belum menunjuk aturan promo; putuskan ulang dengan menunjuk aturannya");
             continue;
         }
         const sama = (rule: PromoRule) => (putusan.ruleKey ? kunciAturan(rule) === putusan.ruleKey : rule.id === putusan.ruleId);
@@ -1004,7 +1004,7 @@ export function recap(
         row.suratProgram = dasar.suratProgram;
         row.promoGroup = dasar.promoGroup;
         row.aturanId = dasar.id;
-        row.reason = `dinormalisasi (${golongan}) oleh ${putusan.by}`;
+        row.reason = `digolongkan sebagai ${golongan} oleh ${putusan.by}`;
         if (putusan.bucket === "principal") add(dasar, row.amount, row.invoiceNo, true);
     }
 
@@ -1143,7 +1143,7 @@ export function parseTariff(
         const periodEnd = pick("PERIOD_END", "PERIODE SAMPAI", "SAMPAI").slice(0, 10);
         if (!DIPAKAI.has(konfirmasi.toUpperCase())) {
             const sebutan = customerCode || customerName || `baris ${index + 2}`;
-            ctx.issues.push(`${TARIFF_SHEET} ${sebutan}: kolom PAKAI belum diisi: posisinya belum dinyatakan pasti, tarifnya tidak dimuat`);
+            ctx.issues.push(`${TARIFF_SHEET} ${sebutan}: kolom PAKAI belum diisi, jadi tarifnya tidak dimuat`);
             return;
         }
         if (!customerCode) {
@@ -1212,7 +1212,7 @@ function dedupe<T extends { customerCode: string; tierNo: number; benefitValue: 
             continue;
         }
         const nilai = [...new Set(kembar.map((row) => `${row.benefitValue}% ${row.benefitBeban}`))].join(" vs ");
-        issues.push(`${TARIFF_SHEET} ${pertama.customerCode} posisi ${pertama.tierNo}: tertulis ${kembar.length}x dengan isi BERBEDA (${nilai}): tidak dimuat, tentukan dulu yang benar`);
+        issues.push(`${TARIFF_SHEET} ${pertama.customerCode} posisi ${pertama.tierNo}: tertulis ${kembar.length}x dengan isi berbeda (${nilai}): tidak dimuat, tentukan dulu yang benar`);
     }
     return out;
 }

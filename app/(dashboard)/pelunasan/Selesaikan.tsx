@@ -25,7 +25,7 @@ type Keputusan = "terposting" | "tidak_ada";
 const TETAP = " Tidak ada yang diubah.";
 
 /** Kontrak §5 `hint:"takeover"`: cicilan yang BELUM terkirim tidak diselesaikan di sini, melainkan dikirim ulang terkendali dari Tinjau. */
-const arahTakeover = (izin: boolean) => `Bila baris ini cicilan yang BELUM terkirim, jangan diselesaikan di sini: tutup dialog, lalu unggah ulang baris ini lewat Mulai pelunasan baru. Di Tinjau, centang baris yang tertahan lalu Izinkan yang dicentang… dengan alasan minimal 15 karakter (kirim ulang terkendali, tercatat).${izin ? "" : " Akun Anda tidak berhak mengizinkannya; minta Finance yang berhak."}`;
+const arahTakeover = (izin: boolean) => `Bila baris ini cicilan yang belum terkirim, jangan diselesaikan di sini: tutup dialog, lalu unggah ulang baris ini lewat Mulai pelunasan baru. Di Tinjau, centang baris yang tertahan lalu Izinkan yang dicentang… dengan alasan minimal 15 karakter (kirim ulang ini tercatat).${izin ? "" : " Akun Anda belum punya izin itu; minta Finance yang mengizinkan."}`;
 type SelisihServer = { nomor: string; kandidat: number | null; baris: number | null; beda: number | null };
 
 /**
@@ -57,8 +57,8 @@ export function SelesaikanDialog({ kunci, ringkas, lockDb, izinTakeover, onClose
     const r = db?.rows.find((x) => x.key === kunci);
     // SUCCESS dari server tanpa keputusan di dialog ini: `receiptNumbers` = KANDIDAT pencarian (menyentuh faktur), bukan nomor yang
     // ditetapkan — nomornya hanya di jejak penyelesaian (susulan S6e, tinjauan 2b).
-    const sudah: Penyelesaian | undefined = r?.status === "SUCCESS" ? { status: "SUCCESS", nomor: [], pesan: "sudah tercatat terposting di server; nomor pelunasan Accurate lihat jejak penyelesaian." }
-        : r?.status === "FAILED" ? { status: "FAILED", nomor: [], pesan: "sudah tercatat tidak terkirim di server; boleh dikirim ulang." } : undefined;
+    const sudah: Penyelesaian | undefined = r?.status === "SUCCESS" ? { status: "SUCCESS", nomor: [], pesan: "sudah tercatat terposting; nomor pelunasannya ada di riwayat penyelesaian." }
+        : r?.status === "FAILED" ? { status: "FAILED", nomor: [], pesan: "sudah tercatat tidak terkirim; boleh dikirim ulang." } : undefined;
     const target = dbWajib ? { id: dbWajib, label: `database id ${dbWajib}` } : lockDb;
     // Nomor untuk "terposting" = kandidat yang menyentuh faktur baris (server menerima kandidat mana pun; nomor kosong tidak bisa dipakai).
     const nomorOpsi = [...new Set([...(r?.receiptNumbers ?? []), ...(r?.candidates ?? []).map((k) => k.receiptNumber)].filter(Boolean))];
@@ -77,10 +77,10 @@ export function SelesaikanDialog({ kunci, ringkas, lockDb, izinTakeover, onClose
     const tidak: Record<Keputusan, string> = {
         terposting: umum || ditolak.terposting || (nomorOpsi.length ? ""
             : r?.found ? "Pelunasan yang menyentuh faktur ini tidak bernomor di jawaban Accurate; periksa nomornya di Accurate lalu Cari lagi."
-                : "Tidak ada pelunasan di Accurate yang menyentuh faktur ini; server hanya menerima nomor dari pencarian."),
+                : "Tidak ada pelunasan di Accurate yang menyentuh faktur ini; hanya nomor dari hasil pencarian yang bisa dipakai."),
         tidak_ada: umum || ditolak.tidak_ada || (r?.found
             ? "Ada pelunasan di Accurate yang menyentuh faktur ini; bandingkan nominalnya. Bila itu kiriman ini, tetapkan terposting dengan nomornya. Mengirim ulang bisa membuat pelunasan ganda."
-            : target.id === null ? "Database kiriman tidak tercatat (baris sebelum pembaruan): tidak ditemukan di database ini bisa berarti terposting di database lain." : ""),
+            : target.id === null ? "Database kiriman tidak tercatat (kiriman lama): tidak ditemukan di database ini bisa berarti terposting di database lain." : ""),
     };
     /** GET pencarian 403 (izin dicabut sesudah halaman dibuka): tanpa "Coba lagi"/"cari lagi" — mengulang tidak menolong. */
     const cariDitolak = load.status === "galat" && load.error === ALASAN.selesaikanDitolak;
@@ -105,8 +105,8 @@ export function SelesaikanDialog({ kunci, ringkas, lockDb, izinTakeover, onClose
             // alreadyResolved: klik ganda atau Finance lain lebih dulu — yang berlaku = status SERVER, bukan pilihan di dialog ini.
             if (j.sudah) {
                 onClose(j.status === "SUCCESS"
-                    ? { status: "SUCCESS", nomor: [], pesan: "sudah diselesaikan sebelumnya (oleh Anda atau Finance lain): terposting, nomor pelunasan Accurate lihat jejak penyelesaian; status baris mengikuti server." }
-                    : { status: "FAILED", nomor: [], pesan: "sudah diselesaikan sebelumnya (oleh Anda atau Finance lain): tidak ada di Accurate, boleh dikirim ulang; status baris mengikuti server." });
+                    ? { status: "SUCCESS", nomor: [], pesan: "sudah diselesaikan sebelumnya (oleh Anda atau Finance lain): terposting, nomor pelunasannya ada di riwayat penyelesaian; status baris sudah disesuaikan." }
+                    : { status: "FAILED", nomor: [], pesan: "sudah diselesaikan sebelumnya (oleh Anda atau Finance lain): tidak ada di Accurate, boleh dikirim ulang; status baris sudah disesuaikan." });
                 return;
             }
             onClose(j.status === "SUCCESS"
@@ -131,21 +131,21 @@ export function SelesaikanDialog({ kunci, ringkas, lockDb, izinTakeover, onClose
                 setKeputusan("");
                 throw new Error(`${pesan}${TETAP}`);
             case "not_eligible":
-                setDitolak((d) => ({ ...d, [keputusan]: j.pesan || "Server menolak keputusan ini untuk baris ini." }));
+                setDitolak((d) => ({ ...d, [keputusan]: j.pesan || "Pilihan ini ditolak untuk baris ini." }));
                 cariLagi();
                 throw new Error(`${pesan}${TETAP} Pencarian dimuat ulang.`);
             case "similar_found":
                 // Grup pelanggan+tanggal memuat pelunasan yang menyentuh faktur ini — "tidak ada" tidak ditawarkan lagi; kandidat tampil sesudah cari ulang.
                 setDitolak((d) => ({ ...d, tidak_ada: j.pesan || "Ada pelunasan di Accurate yang menyentuh faktur ini." }));
                 cariLagi();
-                throw new Error(`${pesan || "Ada pelunasan di Accurate yang menyentuh faktur ini."}${TETAP} Pencarian dimuat ulang; bandingkan kandidatnya.${j.data.hint === "takeover" ? ` ${arahTakeover(izinTakeover)}` : ""}`);
+                throw new Error(`${pesan || "Ada pelunasan di Accurate yang menyentuh faktur ini."}${TETAP} Pencarian dimuat ulang; bandingkan pelunasan yang ditemukan.${j.data.hint === "takeover" ? ` ${arahTakeover(izinTakeover)}` : ""}`);
             case "similar_not_identical": {
                 // Kandidat tidak identik kasar → wajib konfirmasi eksplisit (acceptSimilar) sebelum terposting; rincian dari server.
                 const sel = (j.data.selected && typeof j.data.selected === "object" ? j.data.selected : {}) as Record<string, unknown>;
                 const angka = (v: unknown) => (typeof v === "number" ? v : null);
                 setSelisihServer({ nomor: String(sel.receiptNumber ?? nomorPilih) || nomorPilih, kandidat: angka(j.data.candidateAmount), baris: angka(j.data.rowAmount), beda: angka(j.data.difference) });
                 setYakin(false);
-                throw new Error(`${pesan || "Pelunasan terpilih tidak identik dengan baris ini."}${TETAP} Bandingkan selisihnya lalu centang konfirmasi bila memang kiriman ini.`);
+                throw new Error(`${pesan || "Pelunasan yang dipilih tidak sama persis dengan baris ini."}${TETAP} Bandingkan selisihnya lalu centang konfirmasi bila memang kiriman ini.`);
             }
             case "number_mismatch": case "changed": case "search_failed":
                 cariLagi();
@@ -166,15 +166,15 @@ export function SelesaikanDialog({ kunci, ringkas, lockDb, izinTakeover, onClose
     }
 
     const pilihan: Array<[Keputusan, string, string]> = [
-        ["terposting", nomorPilih ? `Tetapkan terposting sebagai ${nomorPilih}` : "Tetapkan terposting", "Baris pindah ke Terposting dengan nomor itu; pastikan kandidat itu memang kiriman ini."],
-        ["tidak_ada", "Tetapkan tidak ada di Accurate", "Baris dibuka lagi untuk dikirim ulang (proxy tetap menahan yang mirip riwayat)."],
+        ["terposting", nomorPilih ? `Tetapkan terposting sebagai ${nomorPilih}` : "Tetapkan terposting", "Baris pindah ke Terposting dengan nomor itu; pastikan pelunasan itu memang kiriman ini."],
+        ["tidak_ada", "Tetapkan tidak ada di Accurate", "Baris dibuka lagi untuk dikirim ulang (yang mirip riwayat Accurate tetap ditahan)."],
     ];
     return (
         <ConfirmDialog open onClose={() => onClose(sudah)} tag="Hanya Finance" title="Selesaikan pelunasan tidak pasti" description={ringkas}
             reason={{ label: "Alasan", min: 15, placeholder: "Apa yang Anda lihat di Accurate dan mengapa" }}
             confirmLabel={keputusan === "tidak_ada" ? "Tetapkan tidak ada" : "Tetapkan terposting"} confirmDisabled={blok} alasanTerlihat onConfirm={simpan}>
             {load.status === "memuat" && <Skeleton rows={3} label="Mencari pelunasan di Accurate dengan sesi Anda" />}
-            {load.status === "galat" && <ErrorState title={cariDitolak ? "Akun Anda tidak berhak menyelesaikan" : "Pencarian di Accurate gagal"} message={load.error}
+            {load.status === "galat" && <ErrorState title={cariDitolak ? "Akun Anda belum punya izin menyelesaikan" : "Pencarian di Accurate gagal"} message={load.error}
                 onRetry={cariDitolak ? undefined : cariLagi} />}
             {load.status === "siap" && !r && <ErrorState title="Baris tidak ditemukan di catatan aplikasi" message="Pencarian tidak mengembalikan baris ini." onRetry={cariLagi} />}
             {r && db && (
@@ -217,15 +217,15 @@ export function SelesaikanDialog({ kunci, ringkas, lockDb, izinTakeover, onClose
                         <MessageStrip tone="warn" title={tidakIdentikServer && tidakIdentikServer.kandidat !== null && tidakIdentikServer.baris !== null && tidakIdentikServer.beda
                             ? `Pelunasan ${nomorPilih} ${rupiah(tidakIdentikServer.kandidat)} ≠ baris ini ${rupiah(tidakIdentikServer.baris)} (selisih ${rupiah(Math.abs(tidakIdentikServer.beda))}); bisa jadi cicilan lain.`
                             : selisih !== null ? `Pelunasan ${nomorPilih} ${rupiah(selisih)} ≠ baris ini ${rupiah(r.amount)}; bisa jadi cicilan lain.`
-                                : `Pelunasan ${nomorPilih} tidak identik dengan baris ini (faktur atau nominal per faktur berbeda); bisa jadi cicilan lain.`}>
+                                : `Pelunasan ${nomorPilih} tidak sama persis dengan baris ini (faktur atau nominal per faktur berbeda); bisa jadi cicilan lain.`}>
                             Tetapkan terposting hanya bila pelunasan itu memang kiriman baris ini. {arahTakeover(izinTakeover)}
                             <label className="fi-check" style={{ marginTop: 8 }}>
                                 <input type="checkbox" checked={yakin} onChange={(e) => setYakin(e.target.checked)} />
-                                {`Saya sudah membandingkan: ${nomorPilih} adalah kiriman baris ini walau tidak identik.`}
+                                {`Saya sudah membandingkan: ${nomorPilih} adalah kiriman baris ini walau tidak sama persis.`}
                             </label>
                         </MessageStrip>
                     )}
-                    <FormField label="Diperiksa di" required help="Mis. Accurate › Penerimaan Penjualan, saring pelanggan dan tanggal yang sama.">
+                    <FormField label="Diperiksa di" required help="Mis. Accurate › Penerimaan Penjualan, filter pelanggan dan tanggal yang sama.">
                         {(a11y) => <input {...a11y} className="fi-input" value={sumber} onChange={(e) => setSumber(e.target.value)} />}
                     </FormField>
                     {!cariDitolak && <div className="fi-btnrow"><Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} onClick={cariLagi}>Cari lagi</Button></div>}
@@ -240,7 +240,7 @@ export function SelesaikanDialog({ kunci, ringkas, lockDb, izinTakeover, onClose
 /** "retryable" = Gagal (tidak terkirim); "uncertain" / "processingStale" = boleh diselesaikan (kontrak §6). */
 const gagal = (r: BarisRingkasan) => r.category === "retryable";
 const Badge = ({ r }: { r: BarisRingkasan }) => (gagal(r) ? <StatusBadge tone="neg">Gagal · boleh diulang</StatusBadge>
-    : <StatusBadge tone="warn">{r.category === "processingStale" ? "Tidak pasti · kunci macet" : "Tidak pasti"}</StatusBadge>);
+    : <StatusBadge tone="warn">{r.category === "processingStale" ? "Tidak pasti · proses terhenti" : "Tidak pasti"}</StatusBadge>);
 
 export function DaftarTindakan({ izinSelesaikan, izinTakeover, sesi, sesiMemuat }: { izinSelesaikan: boolean; izinTakeover: boolean; sesi: Sesi | undefined; sesiMemuat: boolean }) {
     // Bawaan: database aktif sesi (baris database lain hanya bisa diselesaikan sesudah membuka database itu); "semua" = tanpa saring.
@@ -262,7 +262,7 @@ export function DaftarTindakan({ izinSelesaikan, izinTakeover, sesi, sesiMemuat 
     const tombol = (r: BarisRingkasan) => !gagal(r)
         ? <Button variant="tertiary" icon={<Search className="fi-icon" aria-hidden />} aria-label={`Selesaikan ${faktur(r)}…`} disabled={Boolean(kunci)} disabledReason={kunci}
             onClick={() => { setPesan(null); setBuka(r); }}>Selesaikan…</Button>
-        : <span className="fi-small">Unggah ulang lewat wizard</span>;
+        : <span className="fi-small">Unggah ulang lewat Pelunasan baru</span>;
     const kolom: Column<BarisRingkasan>[] = [
         { key: "faktur", header: "Faktur / outlet", cell: (r) => <><b className="fi-mono">{faktur(r)}</b><span className="fi-codes">{r.customerNo ?? KOSONG} · {r.transDate ?? KOSONG}</span></> },
         { key: "nilai", header: "Nilai", align: "end", cell: (r) => <span className="fi-tnum">{rupiah(r.amount ?? 0)}</span> },
@@ -288,7 +288,7 @@ export function DaftarTindakan({ izinSelesaikan, izinTakeover, sesi, sesiMemuat 
                 mobileItem={(r) => <ListItem doc={faktur(r)} amount={rupiah(r.amount ?? 0)} title={`${r.customerNo ?? KOSONG} · ${labelDatabase(r.databaseId, sesi)}`}
                     meta={tombol(r)} badge={<Badge r={r} />} />} />
             {load.data?.rowsTruncated && <p className="fi-small fi-why" style={{ padding: "8px 16px" }}>Daftar dipotong: 200 baris terbaru ditampilkan.</p>}
-            {kunci && nRagu > 0 && <p className="fi-small fi-why" style={{ padding: "8px 16px" }}>Selesaikan nonaktif: {kunci}</p>}
+            {kunci && nRagu > 0 && <p className="fi-small fi-why" style={{ padding: "8px 16px" }}>Selesaikan tidak bisa dipakai: {kunci}</p>}
             {buka && (
                 <SelesaikanDialog kunci={buka.key} lockDb={{ id: buka.databaseId, label: labelDatabase(buka.databaseId, sesi) }} izinTakeover={izinTakeover}
                     ringkas={<><span className="fi-mono">{faktur(buka)}</span> · {buka.customerNo} · {rupiah(buka.amount ?? 0)} · {buka.transDate} · {labelDatabase(buka.databaseId, sesi)}</>}

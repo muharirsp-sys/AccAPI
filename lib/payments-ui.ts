@@ -196,7 +196,7 @@ const KUNCI: Record<AksiPembayaran, [string | string[], string]> = {
     unduhSppd: ["sppd.download", "mengunduh dokumen SPPD"],
     buatUlangSppd: [["payments.edit", "sppd.download"], "membuat ulang Word SPPD"],
     ekspor: [["payments.view", "payments.export"], "mengunduh cadangan pembayaran"],
-    segarkanAccurate: ["payments.edit", "menyegarkan status lunas dari Accurate"],
+    segarkanAccurate: ["payments.edit", "memuat ulang status lunas dari Accurate"],
 };
 
 /** Alasan nonaktif per aksi (undefined = boleh). Kalimat tugas, tanpa nama kunci mentah. */

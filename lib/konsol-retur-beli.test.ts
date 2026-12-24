@@ -32,7 +32,7 @@ test("stok 10, barang sama di tiga baris dua sheet @ 6: retur 6 + 4, sisanya dan
     const r = await baca({ A: [["BRG001", 6], ["brg001", 6], ["BRG002", 2]], B: [["BRG001", 6]] }, [{ no: "BRG001", quantity: 10 }, { no: "BRG002", quantity: 5 }]);
     assert.deepEqual(r.dokumen, [[["BRG001", 6], ["brg001", 4], ["BRG002", 2]]]);
     assert.deepEqual(r.reportRows.map((x: Bebas) => [x.Sheet, x["Qty di Excel"], x["Qty yang Disesuaikan"], x["Sisa yang Harus Dipenuhi"]]), [["A", 6, 4, 2], ["B", 6, 0, 6]]);
-    assert.match(r.warnings.join(" | "), /Sheet A: 1 item disesuaikan.*Sheet B: .*tidak punya item yang bisa diproses/);
+    assert.match(r.warnings.join(" | "), /Sheet A: 1 barang disesuaikan.*Sheet B: .*tidak punya barang yang bisa diproses/);
 });
 
 test("stok cukup: jumlah di berkas tidak berubah dan tanpa peringatan", async () => {

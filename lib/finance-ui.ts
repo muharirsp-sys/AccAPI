@@ -16,7 +16,7 @@ import { tgl } from "@/lib/promo-ui";
 /** undefined = boleh; selain itu alasan nonaktif yang DITAMPILKAN (tanpa nama kunci izin mentah). */
 export type IzinFinance = { posting?: string; tujuan?: string; status?: string; bukti?: string; selesaikan?: string; ekspor?: string };
 
-const BUTUH_UBAH = "Akun Anda belum berwenang mengubah data Finance; minta admin menambahkan izin ubah Finance ke grup akses Anda.";
+const BUTUH_UBAH = "Akun Anda belum punya izin mengubah data Finance; minta admin menambahkan izin ubah Finance ke grup akses Anda.";
 
 /**
  * SATU tempat izin tombol Finance (D-01: owner setuju Claude menyusun draf matriks — ubah pemetaan di sini saja). Mengikuti
@@ -31,15 +31,15 @@ const BUTUH_UBAH = "Akun Anda belum berwenang mengubah data Finance; minta admin
  */
 export function izinFinance(keys: ReadonlySet<string>): IzinFinance {
     const ubah = keys.has("finance.update") ? undefined : BUTUH_UBAH;
-    const transfer = ubah ?? (keys.has("finance.transfer") ? undefined : "Akun Anda belum berwenang mencatat status transfer; minta admin menambahkan izin transfer Finance.");
+    const transfer = ubah ?? (keys.has("finance.transfer") ? undefined : "Akun Anda belum punya izin mencatat status transfer; minta admin menambahkan izin transfer Finance.");
     const posting = ubah || transfer || !keys.has("finance.post_accurate") || !keys.has("finance.upload_proof");
     return {
-        posting: posting ? "Akun Anda belum berwenang mencatat transfer dan memposting ke Accurate; minta admin menambahkan izin posting Finance." : undefined,
+        posting: posting ? "Akun Anda belum punya izin mencatat transfer dan memposting ke Accurate; minta admin menambahkan izin posting Finance." : undefined,
         tujuan: ubah,
         status: transfer,
-        bukti: ubah ?? (keys.has("finance.upload_proof") ? undefined : "Akun Anda belum berwenang mengunggah bukti transfer; minta admin menambahkan izin bukti transfer Finance."),
-        selesaikan: keys.has("finance.resolve_unknown") ? undefined : "Hanya Finance yang berwenang menyelesaikan posting tidak pasti.",
-        ekspor: keys.has("finance.view") && keys.has("finance.export") ? undefined : "Akun Anda belum berwenang mengekspor data Finance.",
+        bukti: ubah ?? (keys.has("finance.upload_proof") ? undefined : "Akun Anda belum punya izin mengunggah bukti transfer; minta admin menambahkan izin bukti transfer Finance."),
+        selesaikan: keys.has("finance.resolve_unknown") ? undefined : "Hanya Finance yang boleh menyelesaikan posting tidak pasti.",
+        ekspor: keys.has("finance.view") && keys.has("finance.export") ? undefined : "Akun Anda belum punya izin mengekspor data Finance.",
     };
 }
 
@@ -152,11 +152,11 @@ export function kunciBaris(p: { posting: StatusPosting; izin: IzinFinance; sumbe
     const sedang = kode === "sedang" ? "Sedang diposting dari sesi atau tab lain; tunggu hasilnya lalu muat ulang." : undefined;
     const tidakPasti = kodeTampil(kode, Boolean(p.kunciLokal)) === "tidak_pasti";
     const terposting = kode === "terposting";
-    const takTerbaca = kode === "tak_terbaca" && !tidakPasti ? "Status posting dari server tidak terbaca; muat ulang dulu." : undefined;
+    const takTerbaca = kode === "tak_terbaca" && !tidakPasti ? "Status posting tidak terbaca; muat ulang dulu." : undefined;
     // Putaran 2 B-1: unknown → posted di FastAPI hanya untuk pemegang izin selesaikan (finance.py post_status_conflict) — tanpa
     // itu tombolnya ditolak server lalu menulis catatan unknown lagi.
     const catatHanyaFinance = catatanTertinggal && p.posting.catatanTidakPasti && p.izin.selesaikan
-        ? "Catatan Finance pengajuan ini masih Tidak pasti; hanya Finance yang berwenang mencatat hasil posting ini. Minta Finance membuka pengajuan ini; tidak ada yang perlu dikirim ulang."
+        ? "Catatan Finance pengajuan ini masih Tidak pasti; hanya Finance yang boleh mencatat hasil posting ini. Minta Finance membuka pengajuan ini; tidak ada yang perlu dikirim ulang."
         : undefined;
     return {
         posting: takTerbaca ?? sedang ?? catatHanyaFinance
@@ -257,7 +257,7 @@ export function bedaPengajuan(lama: PengajuanBanding, kini: PengajuanBanding | u
 export function alasanFaktur(detail: Array<{ invoiceNo: string }> | undefined): string | undefined {
     if (!detail?.length) return "Pengajuan tanpa faktur; lengkapi di Pembayaran sebelum posting.";
     const salah = detail.filter((d) => { const n = String(d.invoiceNo || "").trim().toUpperCase(); return !n || n === "BELUM ADA"; }).length;
-    return salah ? `${salah} faktur bernomor kosong/BELUM ADA; lengkapi di Pembayaran sebelum posting.` : undefined;
+    return salah ? `${salah} faktur belum punya nomor; lengkapi di Pembayaran sebelum posting.` : undefined;
 }
 
 // ── Tahap 3 (owner 10 Des 2026): pelunasan Faktur Pembelian di Accurate LENGKAP dengan potongan ─────────────────────────────────

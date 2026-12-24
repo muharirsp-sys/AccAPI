@@ -93,8 +93,8 @@ async function siapkan(target: Page | BrowserContext, opsi: Opsi = {}) {
         const kini = String(row?.accurate_post_status || "");
         const baru = String(it.accurate_post_status || "");
         if (it.status_pembayaran !== "Sudah Transfer") return kini === "posted" || kini === "unknown" ? `LPB ${kini}: status tidak bisa dikembalikan.` : undefined;
-        if (kini === "posted") return "LPB sudah posted ke Accurate; status tidak bisa diubah dari sini.";
-        if (kini === "unknown" && baru !== "unknown" && (!["posted", "failed"].includes(baru) || String(it.resolution_note || "").length < 15)) return "Status posting TIDAK PASTI: selesaikan dengan catatan.";
+        if (kini === "posted") return "LPB sudah terposting di Accurate; status tidak bisa diubah dari sini.";
+        if (kini === "unknown" && baru !== "unknown" && (!["posted", "failed"].includes(baru) || String(it.resolution_note || "").length < 15)) return "Status posting belum pasti: selesaikan dengan catatan.";
         return undefined;
     };
     const terapkan = (it: Record<string, unknown>) => {
@@ -235,7 +235,7 @@ async function bukaDialogPosting(page: Page) {
     await expect(detail.getByLabel("Pemasok")).toHaveValue("V-0012", NAV);
     await detail.getByLabel("Bukti transfer").setInputFiles(PDF);
     await detail.getByRole("button", { name: "Transfer & posting…" }).click();
-    return { main, detail, dlg: page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" }) };
+    return { main, detail, dlg: page.getByRole("dialog", { name: "Posting Pembayaran Pembelian ke Accurate?" }) };
 }
 
 /** Akun tanpa kunci `kunci` (admin LOCAL_AUTH_BYPASS memegang semua): array permKeys di payload RSC halaman diganti — pola fiori-antrean-faktur. */
@@ -267,7 +267,7 @@ test("Default → Transfer & posting: dialog menyebut isi kiriman, urutan 5 lang
     const { main, detail } = await bukaPengajuan(page);
     // Alasan nonaktif TERLIHAT (bukan hanya title): Simpan tujuan tanpa perubahan, Tandai belum transfer yang sudah belum.
     await expect(detail.getByText("Simpan tujuan: belum ada perubahan tujuan.")).toBeVisible(NAV);
-    await expect(detail.getByRole("list", { name: "Alasan aksi nonaktif" })).toContainText("Tandai belum transfer: status sudah Belum transfer.");
+    await expect(detail.getByRole("list", { name: "Alasan tombol tidak bisa dipakai" })).toContainText("Tandai belum transfer: status sudah Belum transfer.");
     const { dlg } = await bukaDialogPosting(page);
     expect(m.dataDates[0]).toBe(HARI_INI); // tanggal bawaan WITA, bukan UTC
     await expect(main.getByText("Database Accurate: PT CONTOH A")).toBeVisible();
@@ -297,7 +297,7 @@ test("Default → Transfer & posting: dialog menyebut isi kiriman, urutan 5 lang
     await expect(detail).toContainText("finance.a@example.invalid");
     await expect(detail.getByText(/Ditransfer \d{2}\/\d{2}\/\d{4}/).first()).toBeVisible();
     await expect(detail.getByRole("button", { name: "Kembalikan ke Pembayaran" })).toBeDisabled();
-    await expect(detail.getByRole("list", { name: "Alasan aksi nonaktif" })).toContainText("status transfer tidak bisa dikembalikan");
+    await expect(detail.getByRole("list", { name: "Alasan tombol tidak bisa dipakai" })).toContainText("status transfer tidak bisa dikembalikan");
     await expect(main).not.toContainText(/BL-\d/);
     await expect(detail.getByRole("button", { name: "Transfer & posting…" })).toBeDisabled();
     await expect(detail.getByText("Sudah terposting di Accurate. Pembatalan lewat dokumen pembalik di Accurate.")).toBeVisible();
@@ -308,7 +308,7 @@ const TIDAK_PASTI: Array<[string, Jawab]> = [
     ["502 HTML gateway", { status: 502, html: "<html><body><h1>502 Bad Gateway</h1>nginx</body></html>" }],
     ["koneksi putus", "putus"],
     ["200 state unknown (timeout)", { status: 200, body: { attemptId: "at-1", state: "unknown", accurateId: "", accurateNumber: "", message: "tanpa jawaban (TimeoutError). Coba lagi.", persisted: true } }],
-    ["409 unknown", { status: 409, body: { error: "Ada attempt posting yang belum pasti untuk faktur ini. Periksa Accurate lalu selesaikan manual.", live: { attemptId: "at-0", state: "unknown", accurateId: "", accurateNumber: "", targetDbId: "DB-1", sameRecord: true, sameTarget: true, stale: true }, generation: 0, currentGeneration: 0 } }],
+    ["409 unknown", { status: 409, body: { error: "Ada posting faktur ini yang hasilnya belum pasti. Periksa di Accurate lalu selesaikan.", live: { attemptId: "at-0", state: "unknown", accurateId: "", accurateNumber: "", targetDbId: "DB-1", sameRecord: true, sameTarget: true, stale: true }, generation: 0, currentGeneration: 0 } }],
     // Putaran 2 A: claimed:false dengan kode 409 yang TIDAK terdaftar (konflik attempt kelak) tetap tidak pasti — bukan "failed".
     ["409 claimed:false kode lain", { status: 409, body: { code: "attempt_conflict", claimed: false, live: null, error: "Konflik attempt posting untuk faktur ini (uji)." } }],
 ];
@@ -334,10 +334,10 @@ for (const [nama, j] of TIDAK_PASTI) {
 
 test("Putaran 2 B-6: 409 reopened_use_repost {claimed:false} = tidak terkirim (catatan gagal, tidak dikunci) — bukan tidak pasti", async ({ page }) => {
     const m = await siapkan(page, { command: [{ status: 409, body: { code: "reopened_use_repost", claimed: false, live: null, generation: 0, currentGeneration: 1,
-        error: "Pembayaran untuk faktur ini sudah dibuka ulang untuk posting ulang (repost). Posting biasa ditolak: posting ulang belum tersedia di versi ini." } }] });
+        error: "Pembayaran untuk faktur ini pernah dibuka lagi untuk diposting ulang. Posting ditolak karena aplikasi belum bisa memposting ulang." } }] });
     const { main, detail, dlg } = await bukaDialogPosting(page);
     await dlg.getByRole("button", { name: "Posting Rp 48.200.000" }).click();
-    await expect(main.getByRole("alert").filter({ hasText: "Tidak ada yang dikirim ke Accurate untuk DRAFT-0418." })).toContainText("dibuka ulang untuk posting ulang", NAV);
+    await expect(main.getByRole("alert").filter({ hasText: "Tidak ada yang dikirim ke Accurate untuk DRAFT-0418." })).toContainText("dibuka lagi untuk diposting ulang", NAV);
     expect(m.update.at(-1)).toMatchObject({ accurate_post_status: "failed" });
     expect(m.update.some((u) => u.accurate_post_status === "unknown")).toBe(false);
     await expect(detail.getByText("Posting tidak pasti; pengajuan dikunci.")).toHaveCount(0, NAV);
@@ -349,14 +349,14 @@ test("A-2/B-2: terposting lalu catatan Finance gagal → belum pasti + nomor PP;
     const m = await siapkan(page, {
         command: [
             { status: 200, body: { attemptId: "at-1", state: "posted", accurateId: "9001", accurateNumber: "PP/2610/0031", message: "", response: { s: true }, persisted: true } },
-            { status: 409, body: { error: "Himpunan faktur ini SUDAH diposting (PP/2610/0031).", live: { attemptId: "at-1", state: "posted", accurateId: "9001", accurateNumber: "PP/2610/0031", targetDbId: "DB-1", sameRecord: true, sameTarget: true, stale: true }, generation: 0, currentGeneration: 0 } },
+            { status: 409, body: { error: "Faktur ini sudah diposting (PP/2610/0031).", live: { attemptId: "at-1", state: "posted", accurateId: "9001", accurateNumber: "PP/2610/0031", targetDbId: "DB-1", sameRecord: true, sameTarget: true, stale: true }, generation: 0, currentGeneration: 0 } },
         ],
         update: [{ status: 500, body: { ok: false, error: "Gagal menulis data pembayaran." } }],
     });
     const { main, detail, dlg } = await bukaDialogPosting(page);
     await dlg.getByRole("button", { name: "Posting Rp 48.200.000" }).click();
     const strip = main.getByRole("status").filter({ hasText: "Hasilnya belum pasti: DRAFT-0418 dikunci." });
-    await expect(strip).toContainText("Accurate menjawab Purchase Payment PP/2610/0031", NAV);
+    await expect(strip).toContainText("Accurate menjawab Pembayaran Pembelian PP/2610/0031", NAV);
     expect(m.update.map((u) => u.accurate_post_status)).toEqual(["posted", "unknown"]);
     // Muat ulang: server = terposting (catatan tertinggal). Kunci lokal tab ini TIDAK boleh membuat tombolnya buntu.
     const catat = detail.getByRole("button", { name: "Catat hasil posting…" });
@@ -397,8 +397,8 @@ test("A-4: 200 not_sent (tak pernah terhubung) = 'tidak sampai ke Accurate', Pos
 
 test("{claimed:false} = tidak terkirim & tidak dikunci; 409 in_flight = tanpa tulis catatan (tab lain yang mencatat)", async ({ page }) => {
     const m = await siapkan(page, { command: [
-        { status: 400, body: { error: "Sesi Accurate belum lengkap. Login dan open database Accurate dulu.", claimed: false } },
-        { status: 409, body: { error: "Ada attempt posting yang belum pasti", live: { attemptId: "at-2", state: "sending", accurateId: "", accurateNumber: "", targetDbId: "DB-1", sameRecord: true, sameTarget: true, stale: false }, generation: 0, currentGeneration: 0 } },
+        { status: 400, body: { error: "Sesi Accurate belum lengkap. Masuk dan buka database Accurate dulu.", claimed: false } },
+        { status: 409, body: { error: "Ada posting yang belum pasti", live: { attemptId: "at-2", state: "sending", accurateId: "", accurateNumber: "", targetDbId: "DB-1", sameRecord: true, sameTarget: true, stale: false }, generation: 0, currentGeneration: 0 } },
     ] });
     const { main, detail, dlg } = await bukaDialogPosting(page);
     await dlg.getByRole("button", { name: "Posting Rp 48.200.000" }).click();
@@ -410,7 +410,7 @@ test("{claimed:false} = tidak terkirim & tidak dikunci; 409 in_flight = tanpa tu
     await expect(tombol).toBeEnabled(NAV);
     const nUpdate = m.update.length;
     await tombol.click();
-    await page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" }).getByRole("button", { name: "Posting Rp 48.200.000" }).click();
+    await page.getByRole("dialog", { name: "Posting Pembayaran Pembelian ke Accurate?" }).getByRole("button", { name: "Posting Rp 48.200.000" }).click();
     await expect(main.getByRole("status").filter({ hasText: "sedang diposting dari sesi atau tab lain" })).toBeVisible(NAV);
     expect(m.update.length).toBe(nUpdate); // in_flight: tidak ada catatan "unknown" yang mendahului hasil tab lain
     expect(m.command).toHaveLength(2);
@@ -426,7 +426,7 @@ test("A-1 database dikunci ke kiriman: dialog membaca database SEGAR; berganti s
     // 1) Tab lain membuka database B setelah daftar dimuat: dialog menyebut B (bukan A dari daftar) dan terkunci dengan alasan TERLIHAT.
     m.sesiDb = { id: "DB-2", alias: "PT CONTOH B" };
     await detail.getByRole("button", { name: "Transfer & posting…" }).click();
-    const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
+    const dlg = page.getByRole("dialog", { name: "Posting Pembayaran Pembelian ke Accurate?" });
     await expect(dlg).toContainText("PT CONTOH B", NAV);
     await expect(dlg).not.toContainText("PT CONTOH A");
     await expect(dlg.getByText(/^Database Accurate berganti sejak daftar dimuat \(sekarang PT CONTOH B\)/)).toBeVisible();
@@ -460,7 +460,7 @@ test("Selesaikan: 'Tidak ada' nonaktif < 2 menit; 'Ada' + nomor → resolve + ca
         rows: () => [pengajuan("DRAFT-0418", "PRINCIPLE A", FAKTUR_A, { status_pembayaran: "Sudah Transfer", transfer_date: HARI_INI, accurate_post_status: "unknown", accurate_post_status_raw: "failed",
             accurate_post_error: "Accurate tidak merespons dalam 30 detik (timeout). Coba lagi.", transfer_proof: { proof_id: "pf-0", original_filename: "bukti_lama.pdf", url: "/payments/proofs/x.pdf" } })],
         attempts: { [sub]: attempt({ ageSeconds: 30 }) },
-        resolve: [{ status: 404, body: { ok: false, code: "no_open_attempt", error: "tidak ada attempt terbuka untuk subjek ini" } }],
+        resolve: [{ status: 404, body: { ok: false, code: "no_open_attempt", error: "tidak ada posting yang perlu diselesaikan untuk faktur ini" } }],
     });
     const { main, detail } = await bukaPengajuan(page);
     await expect(detail.getByText("Posting tidak pasti; pengajuan dikunci.")).toBeVisible(NAV);
@@ -473,7 +473,7 @@ test("Selesaikan: 'Tidak ada' nonaktif < 2 menit; 'Ada' + nomor → resolve + ca
     await expect(dlg.getByText("Sesi Accurate Anda (PT CONTOH A) sama dengan database percobaan.")).toBeVisible();
     const simpan = dlg.getByRole("button", { name: "Simpan penyelesaian" });
     await dlg.getByRole("radio", { name: "Ada di Accurate", exact: true }).check();
-    await dlg.getByLabel("Nomor Purchase Payment").fill("PP/2610/0030");
+    await dlg.getByLabel("Nomor Pembayaran Pembelian").fill("PP/2610/0030");
     await dlg.getByLabel("Diperiksa di").fill("Accurate › Pembayaran Pembelian, pemasok V-0012");
     await dlg.getByLabel("Alasan").fill("pendek");
     await expect(simpan).toBeDisabled();
@@ -516,7 +516,7 @@ test("A-5: already_posted dengan nomor berbeda dari attempt server ditolak di di
     const m = await siapkan(page, {
         rows: () => [pengajuan("DRAFT-0418", "PRINCIPLE A", FAKTUR_A, { status_pembayaran: "Sudah Transfer", transfer_date: HARI_INI, accurate_post_status: "unknown", transfer_proof: { proof_id: "pf-0", original_filename: "b.pdf" } })],
         attempts: { [sub]: attempt({ ageSeconds: 30 }) },
-        resolve: [{ status: 409, body: { ok: false, code: "already_posted", error: "sudah posted PP/2610/0031" } }, { status: 409, body: { ok: false, code: "already_posted", error: "sudah posted PP/2610/0031" } }],
+        resolve: [{ status: 409, body: { ok: false, code: "already_posted", error: "sudah terposting PP/2610/0031" } }, { status: 409, body: { ok: false, code: "already_posted", error: "sudah terposting PP/2610/0031" } }],
     });
     const { main, detail } = await bukaPengajuan(page);
     await detail.getByRole("button", { name: "Selesaikan…" }).click();
@@ -524,13 +524,13 @@ test("A-5: already_posted dengan nomor berbeda dari attempt server ditolak di di
     // Sementara itu tab lain mencatat attempt ini TERPOSTING PP/2610/0031.
     m.attempts[sub] = attempt({ state: "posted", status: "posted", accurateNumber: "PP/2610/0031", ageSeconds: 200 });
     await dlg.getByRole("radio", { name: "Ada di Accurate", exact: true }).check();
-    await dlg.getByLabel("Nomor Purchase Payment").fill("PP/2610/0099");
+    await dlg.getByLabel("Nomor Pembayaran Pembelian").fill("PP/2610/0099");
     await dlg.getByLabel("Diperiksa di").fill("Accurate › Pembayaran Pembelian");
     await dlg.getByLabel("Alasan").fill("Pembayaran ada dengan nilai dan faktur yang sama.");
     await dlg.getByRole("button", { name: "Simpan penyelesaian" }).click();
-    await expect(dlg.getByRole("alert")).toContainText("TERPOSTING sebagai PP/2610/0031, berbeda dengan nomor yang Anda isi (PP/2610/0099)", NAV);
+    await expect(dlg.getByRole("alert")).toContainText("terposting sebagai PP/2610/0031, berbeda dengan nomor yang Anda isi (PP/2610/0099)", NAV);
     expect(m.update).toHaveLength(0);
-    await dlg.getByLabel("Nomor Purchase Payment").fill("pp/2610/0031");
+    await dlg.getByLabel("Nomor Pembayaran Pembelian").fill("pp/2610/0031");
     await dlg.getByRole("button", { name: "Simpan penyelesaian" }).click();
     await expect(main.getByRole("status").filter({ hasText: "ditandai terposting PP/2610/0031" })).toBeVisible(NAV);
     expect(m.update.at(-1)).toMatchObject({ accurate_post_status: "posted", accurate_purchase_payment_number: "PP/2610/0031" });
@@ -541,7 +541,7 @@ test("Selesaikan 'Tidak ada' setelah basi; already_posted untuk 'Tidak ada' dito
     const m = await siapkan(page, {
         rows: () => [pengajuan("DRAFT-0418", "PRINCIPLE A", FAKTUR_A, { status_pembayaran: "Sudah Transfer", transfer_date: HARI_INI, accurate_post_status: "unknown", transfer_proof: { proof_id: "pf-0", original_filename: "b.pdf" } })],
         attempts: { [sub]: attempt({ state: "sending", status: "stale", stale: true, ageSeconds: 600 }) },
-        resolve: [{ status: 409, body: { ok: false, code: "already_posted", error: "sudah posted PP/2610/0031" } }, { status: 200, body: { ok: true, attemptId: "at-9", state: "resolved_absent" } }],
+        resolve: [{ status: 409, body: { ok: false, code: "already_posted", error: "sudah terposting PP/2610/0031" } }, { status: 200, body: { ok: true, attemptId: "at-9", state: "resolved_absent" } }],
     });
     const { main, detail } = await bukaPengajuan(page);
     await detail.getByRole("button", { name: "Selesaikan…" }).click();
@@ -550,7 +550,7 @@ test("Selesaikan 'Tidak ada' setelah basi; already_posted untuk 'Tidak ada' dito
     await dlg.getByLabel("Diperiksa di").fill("Accurate › Pembayaran Pembelian");
     await dlg.getByLabel("Alasan").fill("Tidak ada pembayaran dengan faktur ini di Accurate.");
     await dlg.getByRole("button", { name: "Simpan penyelesaian" }).click();
-    await expect(dlg.getByRole("alert")).toContainText("Server sudah mencatat percobaan ini TERPOSTING");
+    await expect(dlg.getByRole("alert")).toContainText("Percobaan ini sudah tercatat terposting");
     expect(m.update).toHaveLength(0);
     await dlg.getByRole("button", { name: "Simpan penyelesaian" }).click();
     await expect(main.getByRole("status").filter({ hasText: "ditandai tidak ada di Accurate" })).toBeVisible(NAV);
@@ -582,7 +582,7 @@ test("B-4: Selesaikan separuh jalan (resolve tercatat, catatan Finance 400) → 
     await detail.getByRole("button", { name: "Selesaikan…" }).click();
     const dlg = page.getByRole("dialog", { name: "Selesaikan posting tidak pasti" });
     await dlg.getByRole("radio", { name: "Ada di Accurate", exact: true }).check();
-    await dlg.getByLabel("Nomor Purchase Payment").fill("PP/2610/0030");
+    await dlg.getByLabel("Nomor Pembayaran Pembelian").fill("PP/2610/0030");
     await dlg.getByLabel("Diperiksa di").fill("Accurate › Pembayaran Pembelian");
     await dlg.getByLabel("Alasan").fill("Pembayaran ada dengan nilai dan faktur yang sama.");
     const muat = m.dataDates.length;
@@ -666,11 +666,11 @@ test("B-6: tanpa izin ubah Finance (finance.update) — posting, tujuan, dan sta
     await tanpaIzin(page, ["finance.update"]);
     const { detail } = await bukaPengajuan(page);
     await expect(detail.getByRole("button", { name: "Transfer & posting…" })).toBeDisabled(NAV);
-    await expect(detail.getByText(/^Akun Anda belum berwenang mencatat transfer dan memposting ke Accurate/)).toBeVisible();
+    await expect(detail.getByText(/^Akun Anda belum punya izin mencatat transfer dan memposting ke Accurate/)).toBeVisible();
     await expect(detail.getByLabel("Pemasok")).toHaveCount(0); // tujuan baca-saja
-    await expect(detail.getByText(/^Akun Anda belum berwenang mengubah data Finance/).first()).toBeVisible();
+    await expect(detail.getByText(/^Akun Anda belum punya izin mengubah data Finance/).first()).toBeVisible();
     await expect(detail.getByRole("button", { name: "Kembalikan ke Pembayaran" })).toBeDisabled();
-    await expect(detail.getByRole("list", { name: "Alasan aksi nonaktif" })).toContainText("belum berwenang mengubah data Finance");
+    await expect(detail.getByRole("list", { name: "Alasan tombol tidak bisa dipakai" })).toContainText("belum punya izin mengubah data Finance");
     await expect(detail).not.toContainText("finance.update");
 });
 
@@ -699,7 +699,7 @@ test("Putaran 2 B-1: tanpa izin selesaikan — terposting lalu catatan Finance g
     const { main, detail, dlg } = await bukaDialogPosting(page);
     await dlg.getByRole("button", { name: "Posting Rp 48.200.000" }).click();
     const strip = main.getByRole("status").filter({ hasText: "Hasilnya belum pasti: DRAFT-0418 dikunci." });
-    await expect(strip).toContainText("hanya Finance yang berwenang mencatatnya", NAV);
+    await expect(strip).toContainText("hanya Finance yang boleh mencatatnya", NAV);
     await expect(strip).not.toContainText(/tekan Catat hasil posting/i);
     expect(m.update.map((u) => u.accurate_post_status)).toEqual(["posted", "unknown"]);
     // Setelah muat ulang: catatan Finance unknown + attempt posted → tombol terkunci dengan alasan berkalimat.
@@ -723,7 +723,7 @@ test("Galat ≠ kosong (tanpa localhost/HTML), Kosong, status posting tak terbac
     m.rows.push(pengajuan("DRAFT-0418", "PRINCIPLE A", FAKTUR_A));
     m.attemptsGagal = { status: 503, body: { ok: false, error: "Status posting tidak bisa dibaca dari database. Coba lagi." } };
     await main.getByRole("button", { name: "Muat ulang", exact: true }).click();
-    await expect(main.getByRole("status").filter({ hasText: "Status posting dari server tidak terbaca." })).toBeVisible(NAV);
+    await expect(main.getByRole("status").filter({ hasText: "Status posting tidak terbaca." })).toBeVisible(NAV);
     // B-3: tak terbaca ≠ "Belum diposting"; tidak dihitung ke kartu posting mana pun.
     await expect(main.getByRole("list", { name: "Daftar pengajuan" }).getByRole("button", { name: /DRAFT-0418/ })).toContainText("Status posting tidak terbaca");
     await expect(main.getByText("Belum diposting")).toHaveCount(0);
@@ -733,7 +733,7 @@ test("Galat ≠ kosong (tanpa localhost/HTML), Kosong, status posting tak terbac
     const detail = main.getByRole("region", { name: "Detail pengajuan" });
     await detail.getByLabel("Bukti transfer").setInputFiles(PDF);
     await expect(detail.getByRole("button", { name: "Transfer & posting…" })).toBeDisabled();
-    await expect(detail.getByText("Status posting dari server tidak terbaca; muat ulang dulu.", { exact: true })).toBeVisible();
+    await expect(detail.getByText("Status posting tidak terbaca; muat ulang dulu.", { exact: true })).toBeVisible();
 });
 
 test("Klik ganda konfirmasi = satu POST; dua tab: tab kedua melihat 'Sedang diposting' dan tidak bisa memposting", async ({ context }) => {
@@ -828,7 +828,7 @@ test("Tahap 3: rencana pelunasan — pemasok dari Accurate, rekening Panin bawaa
     await expect(detail.getByLabel("Rekening bank").locator("option")).toHaveText(["Pilih dari Accurate…", "1102-03 · BANK A OPERASIONAL", "110109 · Bank Panin Dubai No.Acc 0000000000", "1101-01 · KAS BESAR"]);
     await detail.getByLabel("Bukti transfer").setInputFiles(PDF);
     await detail.getByRole("button", { name: "Transfer & posting…" }).click();
-    const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
+    const dlg = page.getByRole("dialog", { name: "Posting Pembayaran Pembelian ke Accurate?" });
     await expect(dlg).toContainText("2 faktur lunas penuh · potongan Rp 1.000.000 · selisih pembulatan Rp 500 (600136)", NAV);
     await expect(dlg).toContainText("CABANG A");
     const per = dlg.getByRole("list", { name: "Potongan per faktur" });
@@ -876,7 +876,7 @@ test("Owner 16 Des 2026: Finance mengubah pembagian potongan (total tetap) lalu 
 
     await detail.getByLabel("Bukti transfer").setInputFiles(PDF);
     await detail.getByRole("button", { name: "Transfer & posting…" }).click();
-    const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
+    const dlg = page.getByRole("dialog", { name: "Posting Pembayaran Pembelian ke Accurate?" });
     await expect(dlg).toContainText("Rp 13.995.178,91 · mengikuti sisa faktur", NAV);
     // Owner 16–17 Des: kelebihan transfer dijurnal otomatis sesudah terposting (debit utang usaha, kredit rekening bank).
     await expect(dlg).toContainText("Kelebihan bayarnya dijurnal otomatis sesudah terposting.");
@@ -908,7 +908,7 @@ test("SPPD rupiah bulat: dialog, kiriman, dan jurnal kelebihan bayar memakai nom
     const { main, detail } = await bukaPengajuan(page, "DRAFT-0510");
     await detail.getByLabel("Bukti transfer").setInputFiles(PDF);
     await detail.getByRole("button", { name: "Transfer & posting…" }).click();
-    const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
+    const dlg = page.getByRole("dialog", { name: "Posting Pembayaran Pembelian ke Accurate?" });
     await expect(dlg).toContainText("Rp 1.000.067 · dibulatkan di SPPD dari Rp 1.000.067,40", NAV);
     await expect(dlg).toContainText("Rp 1.000.066,93314 · mengikuti sisa faktur", NAV);
     await expect(dlg).toContainText("Jurnal Umum Rp 0,06686: debit 210101 Utang Usaha IDR");
@@ -939,7 +939,7 @@ test("Owner 17 Des 2026: izin jurnal belum ada = pembayaran tetap terposting, ju
     expect((await detail.getByLabel("Rekening bank").locator("option").allTextContents()).join("|")).not.toMatch(/1102-99/);
     await detail.getByLabel("Bukti transfer").setInputFiles(PDF);
     await detail.getByRole("button", { name: "Transfer & posting…" }).click();
-    await page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" }).getByRole("button", { name: "Posting Rp 13.999.500" }).click();
+    await page.getByRole("dialog", { name: "Posting Pembayaran Pembelian ke Accurate?" }).getByRole("button", { name: "Posting Rp 13.999.500" }).click();
     const hasil = main.getByRole("status").filter({ hasText: "Terposting PP/2610/0031" });
     await expect(hasil).toContainText("Jurnal kelebihan bayarnya belum dibuat: Sambungan Accurate Anda belum punya izin Jurnal Umum.", NAV);
     await expect(detail.getByText("Jurnal Umum kelebihan bayar Rp 88,22 belum dibuat.")).toBeVisible(NAV);
@@ -963,7 +963,7 @@ test("Tahap 3: sisa Accurate berubah setelah dialog dibuka = tanpa kiriman; sisa
     await expect(detail.getByLabel("Pemasok")).toHaveValue("V-0012", NAV);
     await detail.getByLabel("Bukti transfer").setInputFiles(PDF);
     await detail.getByRole("button", { name: "Transfer & posting…" }).click();
-    const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
+    const dlg = page.getByRole("dialog", { name: "Posting Pembayaran Pembelian ke Accurate?" });
     await expect(dlg).toContainText("2 faktur lunas penuh", NAV);
     m.sisa["LPB/2612/PA0002"] = 4_900_000; // dibayar sebagian di Accurate oleh orang lain
     await dlg.getByRole("button", { name: "Posting Rp 13.999.500" }).click();
@@ -1039,7 +1039,7 @@ test("Owner 16 Des 2026: CBD ditandai ditransfer → LPB datang lalu dihubungkan
     // 3) Selisih Rp 500.000 belum dijelaskan = ditahan; dijelaskan sebagai klaim = cocok.
     await detail.getByLabel("Rekening bank").selectOption("1102-03", NAV);
     await detail.getByRole("button", { name: "Transfer & posting…" }).click(NAV);
-    const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
+    const dlg = page.getByRole("dialog", { name: "Posting Pembayaran Pembelian ke Accurate?" });
     await expect(dlg.getByText(/LPB terhubung Rp 10\.500\.000, CBD ditransfer Rp 10\.000\.000: transfernya kurang Rp 500\.000/)).toBeVisible(NAV);
     await expect(dlg.getByRole("button", { name: "Posting Rp 10.000.000" })).toBeDisabled();
     await dlg.getByRole("button", { name: "Batal" }).click();
@@ -1080,7 +1080,7 @@ test("Owner 16 Des 2026: LPB bertanda CBD yang terlanjur diajukan tidak bisa dip
     // Baru ditandai di Accurate sesudah sinkron terakhir: dialog membacanya langsung.
     m.keterangan["LPB/2612/PA0002"] = "DO-1 (CBD TGL 4/12/26)";
     await tombol.click();
-    const dlg = page.getByRole("dialog", { name: "Posting Purchase Payment ke Accurate?" });
+    const dlg = page.getByRole("dialog", { name: "Posting Pembayaran Pembelian ke Accurate?" });
     await expect(dlg.getByText(/^Faktur LPB\/2612\/PA0002 bertanda CBD TGL 4\/12\/26 di Accurate, jadi sudah dibayar di muka\. Jangan dibayar lagi/)).toBeVisible(NAV);
     await expect(dlg.getByRole("button", { name: "Posting Rp 13.999.500" })).toBeDisabled();
     await dlg.getByRole("button", { name: "Batal" }).click();

@@ -123,11 +123,11 @@ test("kelas outlet jadi daftar peserta, dua arah", () => {
 });
 
 test("yang tidak bisa dinyatakan utuh ditolak dengan sebabnya, bukan dimuat separuh", () => {
-    assert.match(bridgeRows(letter({ programs: [program({ basis: "net" })] })).refused[0], /NETTO/);
-    assert.match(bridgeRows(letter({ programs: [program({ value_scope: "order" })] })).refused[0], /SELURUH order/);
+    assert.match(bridgeRows(letter({ programs: [program({ basis: "net" })] })).refused[0], /harga netto/);
+    assert.match(bridgeRows(letter({ programs: [program({ value_scope: "order" })] })).refused[0], /seluruh order/);
     assert.match(bridgeRows(letter({ programs: [program({ codes: [] })] })).refused[0], /kode barang/);
-    assert.match(bridgeRows(letter({ programs: [program({ tiers: [] })] })).refused[0], /strata/);
-    assert.match(bridgeRows(letter({ programs: [program({ tiers: [{ minimum: "5" }] })] })).refused[0], /tanpa benefit/);
+    assert.match(bridgeRows(letter({ programs: [program({ tiers: [] })] })).refused[0], /tidak punya satu tingkat pun/);
+    assert.match(bridgeRows(letter({ programs: [program({ tiers: [{ minimum: "5" }] })] })).refused[0], /belum berisi diskon atau bonus/);
     assert.match(bridgeRows(letter({ suratProgram: "" })).refused[0], /nomor surat/);
     // Satu program yang ditolak TIDAK menjatuhkan program lain pada surat yang sama.
     const campur = bridgeRows(letter({ programs: [program({ basis: "net" }), program({ id: "row-1-2" })] }));
@@ -139,8 +139,8 @@ test("yang dimuat tetapi perlu diketahui pemeriksanya masuk catatan, bukan ditel
     const hasil = bridgeRows(letter({ programs: [program({ mix: true, stacking: true })] }));
     assert.equal(hasil.rows.length, 2);
     assert.equal(hasil.notes.length, 2);
-    assert.match(hasil.notes.join(" "), /dicampur antar barang/);
-    assert.match(hasil.notes.join(" "), /bertumpuk/);
+    assert.match(hasil.notes.join(" "), /dicapai dari campuran barang/);
+    assert.match(hasil.notes.join(" "), /digabung dengan program lain/);
 });
 
 test("beban distributor terbawa apa adanya", () => {
@@ -166,7 +166,7 @@ test("dua program menyebut barang dan tingkat yang sama dengan ISI SAMA: dimuat 
         ["row-1-1:K1370000005010", "row-2-1:K1370000009010"]);
     assert.deepEqual(hasil.refused, []);
     assert.equal(hasil.notes.length, 1);
-    assert.match(hasil.notes[0], /isi yang SAMA; dimuat sekali saja/);
+    assert.match(hasil.notes[0], /isi yang sama, jadi dimuat sekali saja/);
 });
 
 test("kembar yang ISINYA BERBEDA tetap ditolak: di situ memang ada dua jawaban", () => {
@@ -182,7 +182,7 @@ test("kembar yang ISINYA BERBEDA tetap ditolak: di situ memang ada dua jawaban",
     assert.equal(hasil.rows.length, 1);
     assert.equal(hasil.rows[0].benefitValue, "1", "yang pertama yang dipakai");
     assert.equal(hasil.refused.length, 1);
-    assert.match(hasil.refused[0], /isi BERBEDA \(1PCS lawan 2PCS\)/);
+    assert.match(hasil.refused[0], /isi berbeda \(1PCS lawan 2PCS\)/);
 });
 
 test("isi sama tetapi PERIODE berbeda ditolak dan disebut, bukan hilang sebagai kembar", () => {
@@ -265,7 +265,7 @@ test("potongan setingkat nota dilebur jadi satu kelompok per surat", () => {
     assert.equal(nota.length, 1, "dua kelompok, satu strata -> satu baris tingkat nota");
     assert.equal(nota[0].promoGroup, "(TINGKAT NOTA)");
     assert.deepEqual(nota[0].promoGroupId.split(PEMISAH_PROGRAM), ["PN1", "PN2"], "mesin order perlu tahu kedua programnya ada di gerbang");
-    assert.ok(hasil.notes.some((n) => n.includes("isi yang SAMA")),
+    assert.ok(hasil.notes.some((n) => n.includes("isi yang sama")),
         "penyatuannya harus disebutkan, bukan diam-diam");
 });
 

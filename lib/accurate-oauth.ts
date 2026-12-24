@@ -22,7 +22,7 @@ export const STATE_COOKIE_MAX_AGE = 600;
 export const RETURN_TO = ["/sesi-accurate", "/api-wrapper", "/pelunasan", "/antrean-faktur", "/finance"] as const;
 export type ReturnTo = (typeof RETURN_TO)[number];
 export const LABEL_RETURN_TO: Record<ReturnTo, string> = {
-    "/sesi-accurate": "Sesi Accurate", "/api-wrapper": "Konsol AOL", "/pelunasan": "Pelunasan", "/antrean-faktur": "Antrean Faktur", "/finance": "Finance",
+    "/sesi-accurate": "Sesi Accurate", "/api-wrapper": "Formulir Accurate", "/pelunasan": "Pelunasan", "/antrean-faktur": "Antrean Faktur", "/finance": "Finance",
 };
 
 export function returnToAman(raw: unknown): ReturnTo {
@@ -48,11 +48,11 @@ export function halamanMendarat(returnTo: ReturnTo, kabar: Record<string, string
 
 /** Kode galat callback/login (nilai `alasan=`) — tetap; layar memetakan kode, tidak pernah menampilkan teks mentah. */
 export const GALAT_ACCURATE = {
-    state_hilang: "Permintaan masuk sudah kedaluwarsa (lebih dari 10 menit) atau dibuka di alamat/peramban lain. Tekan Masuk Accurate lagi.",
+    state_hilang: "Permintaan masuk sudah kedaluwarsa (lebih dari 10 menit) atau dibuka di alamat atau browser lain. Tekan Masuk Accurate lagi.",
     state_beda: "Permintaan masuk tidak dikenali (tidak dimulai dari aplikasi ini), jadi tidak dilanjutkan. Tekan Masuk Accurate lagi.",
-    tanpa_kode: "Accurate tidak memberi kode izin; izin mungkin ditolak atau dibatalkan. Tekan Masuk Accurate lagi.",
+    tanpa_kode: "Accurate tidak memberi izin masuk; mungkin ditolak atau dibatalkan. Tekan Masuk Accurate lagi.",
     konfigurasi: "Pengaturan Accurate di server belum lengkap. Hubungi IT.",
-    tukar_token_gagal: "Accurate menolak penukaran kode izin. Tekan Masuk Accurate lagi; bila berulang, hubungi IT.",
+    tukar_token_gagal: "Accurate menolak permintaan masuk ini. Tekan Masuk Accurate lagi; bila berulang, hubungi IT.",
     galat_server: "Server gagal menyelesaikan masuk Accurate. Coba lagi; bila berulang, hubungi IT.",
     lintas_situs: "Masuk Accurate harus dimulai dari tombol di aplikasi ini, bukan dari situs lain. Tekan Masuk Accurate di bawah.",
 } as const;

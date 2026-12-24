@@ -75,5 +75,5 @@ test("tanpa jawaban Accurate (504): tidak pasti, tidak dikirim ulang; ditahan se
     assert.deepEqual([lama.kiriman.length, lama.status], [1, ["tidak_pasti", "tidak_pasti"]]);
     const tahan = await jalan(150, () => ({ error: "Tidak ada izin.", sent: false }), 403);
     assert.deepEqual([tahan.kiriman.length, new Set(tahan.status), tahan.status.length], [1, new Set(["tidak_terkirim"]), 150]);
-    assert.match(tahan.dihentikan, /Tahap 1 sampai 2 TIDAK terkirim/);
+    assert.match(tahan.dihentikan, /Tahap 1 sampai 2 tidak terkirim/);
 });
