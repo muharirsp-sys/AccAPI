@@ -172,7 +172,7 @@ export default function PrincipalMappingPage() {
             URL.revokeObjectURL(url);
             setPesan(jumlah
                 ? `${jumlah} baris mapping ${nama} diunduh (barang, pelanggan, salesman, merek surat).`
-                : `Belum ada mapping untuk ${nama}. Berkas berisi judul kolom saja, bisa dipakai sebagai templat impor.`);
+                : `Belum ada mapping untuk ${nama}. Berkas berisi judul kolom saja, bisa dipakai sebagai template impor.`);
         } catch (error) {
             setGalatUnduh(error instanceof Error ? error.message : sebabHttp(0));
         } finally {
@@ -205,7 +205,7 @@ export default function PrincipalMappingPage() {
         <FioriScope>
             <div className="fi-page">
                 <header className="fi-page-head">
-                    <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Mapping Principal</span></li></ol></nav>
+                    <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Mapping Principal</span></li></ol></nav>
                     <h1>Mapping Principal</h1>
                     <p>Pasangan kode di sistem principal dengan kode internal kita, untuk mencocokkan laporan principal dengan Accurate.</p>
                 </header>
