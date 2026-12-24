@@ -52,7 +52,7 @@ import { nomorDariRef, type LimitToko } from "@/lib/form-kontrol/order-kunjungan
 import { alamatRingkas, punyaTitik, teksRealisasi, urlPeta } from "@/lib/form-kontrol/peta";
 import { LABEL_STATUS_TITIK, RADIUS_M, statusTitik, type StatusTitik } from "@/lib/form-kontrol/radius";
 import { GagalKirim, PESAN_SINYAL, ambilJson, ditolakBukanRute, kirimFk, sebabGagal } from "../../lapangan";
-import { adalahFotoLuring, idFotoLuring, kunciKunjungan, terapkanAntrean, type ItemLuring } from "@/lib/form-kontrol/luring";
+import { adalahFotoLuring, idFotoLuring, kunciKunjungan, terapkanAntrean, tungguPelengkap, type ItemLuring } from "@/lib/form-kontrol/luring";
 import { antreLuring, daftarLuring, useAntreanLuring, useSrcFoto } from "../../luring";
 import { KunjunganTertahan } from "../../Susulan";
 import { KOSONG, waktuWita } from "@/lib/tampil";
@@ -192,8 +192,9 @@ export default function Kunjungan(props: Props) {
     const router = useRouter();
     const loader = useCallback(async (): Promise<Load<Data>> => {
         const p = new URLSearchParams({ salesCode, custCode, principle, date });
-        const [v, r, s, stok, antrean] = await Promise.all([ambilJson(`/api/form-kontrol/visit?${p}`), ambilJson("/api/form-kontrol/reasons"), ambilSaran(p),
-            isKodeNoo(custCode) ? null : ambilDataStok(p), daftarLuring(kunciKunjungan({ salesCode, custCode, principle, date })).catch(() => [] as ItemLuring[])]);
+        const wajib = Promise.all([ambilJson(`/api/form-kontrol/visit?${p}`), ambilJson("/api/form-kontrol/reasons")]);
+        const [[v, r], s, stok, antrean] = await Promise.all([wajib, tungguPelengkap(wajib, ambilSaran(p), { galat: "Saran item super belum terbaca karena sinyal lambat." }),
+            isKodeNoo(custCode) ? null : tungguPelengkap(wajib, ambilDataStok(p), null), daftarLuring(kunciKunjungan({ salesCode, custCode, principle, date })).catch(() => [] as ItemLuring[])]);
         const tanpaSinyal = `${PESAN_SINYAL} Data toko belum termuat; coba lagi saat ada sinyal.`;
         // 404 = toko tidak ada di JKS salesman/principal ini → Kosong, bukan Galat.
         if (v.status === 404) return { status: "siap", data: { store: null, ao: null, merch: null, reasons: [], bukanRute: null, sumberOrder: "accapi", itemSuper: null, saranGalat: null, titik: null, realisasi: null, limit: null, stok: null, nka: false, cekOutlet: null, lokasiBebas: false, pengganti: false, statusPelanggan: null } };

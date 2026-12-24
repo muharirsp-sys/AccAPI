@@ -5,7 +5,7 @@
  * Caller: app/api/form-kontrol/{checkin,checkout}/route.ts lewat ./tulis.ts (waktuLuring; jamSusulan untuk kunjungan susulan) + app/api/upload/form-kontrol/route.ts (waktuFoto);
  *   app/(dashboard)/form-kontrol/luring.ts (antrean IndexedDB), visit/[custCode]/{Kunjungan,FotoBukti}.tsx. Uji: ./luring.test.ts.
  * Dependensi: tidak ada.
- * Main Functions: waktuLuring, jamSusulan, waktuFoto, fotoLuring, idFotoLuring, gantiFotoLuring, kunciKunjungan, perluTindakan, terapkanAntrean.
+ * Main Functions: waktuLuring, jamSusulan, waktuFoto, fotoLuring, idFotoLuring, gantiFotoLuring, kunciKunjungan, perluTindakan, terapkanAntrean, tungguPelengkap.
  * Side Effects: tidak ada.
  */
 
@@ -108,3 +108,7 @@ export function terapkanAntrean<T extends { status: string }>(ao: T | null, antr
     }
     return x as unknown as T | null;
 }
+
+/** Data pelengkap (saran, stok) tidak boleh menahan layar kunjungan: sesudah data wajib tiba, ditunggu paling lama `ms`, lalu dianggap belum terbaca. */
+export const tungguPelengkap = <T, B>(wajib: Promise<unknown>, pelengkap: Promise<T>, belum: B, ms = 5000): Promise<T | B> =>
+    Promise.race([pelengkap, wajib.then(() => new Promise<B>((ok) => setTimeout(() => ok(belum), ms)))]);
