@@ -26,7 +26,7 @@ export default async function SesiAccuratePage({ searchParams }: { searchParams:
         <FioriScope>
             <div className="fi-page">
                 <header className="fi-page-head">
-                    <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Akun</span></li><li><span aria-current="page">Sesi Accurate</span></li></ol></nav>
+                    <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Akun</span></li><li><span aria-current="page">Sesi Accurate</span></li></ol></nav>
                     <div className="fi-page-bar">
                         <h1>Sesi Accurate</h1>
                         <span className="fi-spacer" />
