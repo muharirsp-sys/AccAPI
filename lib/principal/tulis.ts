@@ -36,7 +36,7 @@ export async function cekDdl(q: Pick<Tx, "execute">) {
     const { rows } = await q.execute(sql.raw(SQL_PENJAGA_HILANG));
     if (rows.length) {
         throw new GalatPrincipal(503, "PRINCIPAL_DDL_BELUM",
-            "Penjaga database principal belum terpasang persis (DDL_S7_0/DDL_S7_2). Hubungi IT Support. Perubahan tidak disimpan.",
+            "Pengaturan database principal belum lengkap (DDL_S7_0/DDL_S7_2). Hubungi IT Support. Perubahan tidak disimpan.",
             { kurang: rows.map((r) => (r as { nama: string }).nama) });
     }
 }
@@ -59,8 +59,8 @@ export function jawabGalat(e: unknown, label: string) {
                 : pg.constraint === "principal_variant_pkey" ? "VARIAN_SUDAH_ADA" : "BENTROK";
         return NextResponse.json({ ok: false, code, error: "Data bentrok dengan yang sudah ada (tidak ditimpa). Muat ulang." }, { status: 409 });
     }
-    if (pg?.code === "23514") return NextResponse.json({ ok: false, code: "TIDAK_SAH", error: "Isian ditolak aturan database (bentuk teks/kode)." }, { status: 400 });
-    if (pg?.code === "42P01") return NextResponse.json({ ok: false, code: "PRINCIPAL_SKEMA_BELUM", error: "Tabel principal belum ada (DDL_S7_0/DDL_S7_2)." }, { status: 503 });
+    if (pg?.code === "23514") return NextResponse.json({ ok: false, code: "TIDAK_SAH", error: "Bentuk isian tidak sesuai. Periksa huruf dan kode yang diketik." }, { status: 400 });
+    if (pg?.code === "42P01") return NextResponse.json({ ok: false, code: "PRINCIPAL_SKEMA_BELUM", error: "Data principal belum disiapkan di database (DDL_S7_0/DDL_S7_2). Hubungi IT Support." }, { status: 503 });
     console.error(`[PRINCIPAL ${label}]`, e);
     return NextResponse.json({ ok: false, code: "GAGAL", error: "Gagal memproses data principal." }, { status: 500 });
 }
@@ -70,7 +70,7 @@ const tolak = (status: number, code: string, message: string, detail: Baris = {}
 /** Isi JSON objek; selain itu GalatPrincipal 400 (dijawab jawabGalat). */
 export async function bacaBody(request: Request): Promise<Baris> {
     const body: unknown = await request.json().catch(() => null);
-    if (!body || typeof body !== "object" || Array.isArray(body)) throw tolak(400, "BODY_TIDAK_SAH", "Isi permintaan harus objek JSON.");
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw tolak(400, "BODY_TIDAK_SAH", "Isian tidak terbaca. Muat ulang halaman lalu coba lagi.");
     return body as Baris;
 }
 
@@ -78,7 +78,7 @@ export async function bacaBody(request: Request): Promise<Baris> {
 export function hanyaKunci(body: Baris, boleh: readonly string[]) {
     if ("code" in body) throw tolak(400, "KODE_TETAP", "Kode principal tidak bisa diubah. Kode salah = buat principal baru lalu nonaktifkan yang lama.");
     const lain = Object.keys(body).filter((k) => !boleh.includes(k));
-    if (lain.length) throw tolak(400, "FIELD_TIDAK_DIDUKUNG", `Field tidak bisa diubah di sini: ${lain.join(", ")}. Yang diterima: ${boleh.join(", ")}.`);
+    if (lain.length) throw tolak(400, "FIELD_TIDAK_DIDUKUNG", `Isian ini tidak bisa diubah di sini: ${lain.join(", ")}. Yang diterima: ${boleh.join(", ")}.`);
 }
 
 function teks(v: unknown, field: string, wajib: boolean): string {
@@ -101,7 +101,7 @@ export function varianDari(v: unknown): string | null {
     if (v === "") return "";
     const k = rapikanTeks(v).toUpperCase();
     if (!k || !VARIAN.test(k)) {
-        throw tolak(400, "VARIAN_TIDAK_SAH", "Kode varian 1–20 karakter: huruf besar, angka, _ atau - (mis. NON_FOOD, HZ); varian dasar = \"\" persis.");
+        throw tolak(400, "VARIAN_TIDAK_SAH", "Kode varian 1–20 karakter: huruf besar, angka, _ atau - (mis. NON_FOOD, HZ); kosongkan untuk varian dasar.");
     }
     return k;
 }
@@ -216,7 +216,7 @@ export async function buatPrincipal(input: Baris, aktor: string) {
 /** Varian baru (+ alias nama varian bila diisi). Varian dasar "" hanya pada principal yang sudah punya varian lain. */
 export async function tambahVarian(principalId: string, input: Baris, aktor: string) {
     const variantKey = varianDari(input.variantKey);
-    if (variantKey === null) throw tolak(400, "VARIAN_TIDAK_SAH", "variantKey wajib diisi (\"\" = varian dasar).");
+    if (variantKey === null) throw tolak(400, "VARIAN_TIDAK_SAH", "Isi kode varian atau pilih varian dasar.");
     const name = teks(input.name, "Nama varian", false) || null;
     return db.transaction(async (tx) => {
         await cekDdl(tx);
@@ -224,7 +224,7 @@ export async function tambahVarian(principalId: string, input: Baris, aktor: str
         const ada = await tx.select({ variantKey: principalVariant.variantKey }).from(principalVariant).where(eq(principalVariant.principalId, p.id));
         if (ada.some((v) => v.variantKey === variantKey)) throw tolak(409, "VARIAN_SUDAH_ADA", `Varian "${variantKey}" sudah ada pada ${p.code}.`);
         if (variantKey === "" && !ada.some((v) => v.variantKey !== "")) {
-            throw tolak(409, "VARIAN_DASAR_TANPA_LAIN", `Varian dasar ("") hanya untuk principal yang juga punya varian lain; ${p.code} utuh dirujuk tanpa varian.`);
+            throw tolak(409, "VARIAN_DASAR_TANPA_LAIN", `Varian dasar hanya untuk principal yang juga punya varian lain. ${p.code} dipakai utuh tanpa varian.`);
         }
         const [v] = await tx.insert(principalVariant).values({ principalId: p.id, variantKey, name, createdBy: aktor }).returning();
         const logs: Log[] = [{ entitas: "varian", kunci: `${p.id}:${variantKey}`, principalId: p.id, aksi: "buat", after: v }];
@@ -240,7 +240,7 @@ export async function tambahVarian(principalId: string, input: Baris, aktor: str
 }
 
 const aktifDari = (v: unknown) => {
-    if (typeof v !== "boolean") throw tolak(400, "TIDAK_SAH", "isActive wajib true/false.");
+    if (typeof v !== "boolean") throw tolak(400, "TIDAK_SAH", "Pilih aktif atau nonaktif.");
     return v;
 };
 
@@ -259,7 +259,7 @@ export async function ubahAktifPrincipal(principalId: string, isActive: unknown,
 
 export async function ubahAktifVarian(principalId: string, input: Baris, aktor: string) {
     const variantKey = varianDari(input.variantKey);
-    if (variantKey === null) throw tolak(400, "VARIAN_TIDAK_SAH", "variantKey wajib diisi (\"\" = varian dasar).");
+    if (variantKey === null) throw tolak(400, "VARIAN_TIDAK_SAH", "Isi kode varian atau pilih varian dasar.");
     const aktif = aktifDari(input.isActive);
     return db.transaction(async (tx) => {
         await cekDdl(tx);

@@ -165,7 +165,7 @@ test.describe("Rekonsiliasi", () => {
         await page.goto("/reconciliation", NAV);
         const main = page.locator("main");
         await expect(main.getByRole("heading", { level: 1, name: "Rekonsiliasi Faktur KINO" })).toBeVisible(NAV);
-        await expect(main.getByLabel("Stempel versi mapping")).toContainText("Versi 4");
+        await expect(main.getByLabel("Versi mapping aktif")).toContainText("Versi 4");
         const riwayat = main.getByRole("region", { name: "Riwayat rekonsiliasi" });
         await expect(riwayat).toContainText("Berhasil");
         await expect(riwayat).toContainText("Total 1226");
@@ -181,7 +181,7 @@ test.describe("Rekonsiliasi", () => {
         await expect(hasil).toContainText("Data KINO tidak ditemukan");
         await expect(hasil).not.toContainText("KN01387");
         await expect(main.getByLabel("Saring status")).toHaveValue("ISSUES_ONLY");
-        await main.getByRole("group", { name: "Saring hasil" }).getByRole("button", { name: /^Semua/ }).click();
+        await main.getByRole("group", { name: "Filter hasil" }).getByRole("button", { name: /^Semua/ }).click();
         await expect(hasil.getByRole("row")).toHaveCount(4);
         await page.screenshot({ path: "test-results/fiori-rekonsiliasi-hasil.png", fullPage: true });
 

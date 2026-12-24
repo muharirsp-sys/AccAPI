@@ -86,7 +86,7 @@ function resolverOf(
         if (lewatMapping) {
             const nama = internal.get(lewatMapping);
             return nama === undefined
-                ? { error: `${kode} dipetakan ke ${lewatMapping}, tetapi ${lewatMapping} tidak ada di master pelanggan` }
+                ? { error: `${kode} terhubung ke ${lewatMapping}, tetapi ${lewatMapping} tidak ada di master pelanggan` }
                 : { code: lewatMapping, name: nama, source: kode };
         }
         // Kode internal, dengan atau tanpa akhiran cabang.
@@ -94,7 +94,7 @@ function resolverOf(
             const nama = internal.get(calon);
             if (nama !== undefined) return { code: calon, name: nama, source: "" };
         }
-        return { error: `${kode} bukan kode internal yang ada di master pelanggan, dan bukan kode principal yang sudah dipetakan` };
+        return { error: `${kode} tidak ada di master pelanggan, dan belum dihubungkan di Mapping Principal` };
     };
 }
 
@@ -355,7 +355,7 @@ async function dariSurat(
     }
 
     let surat: LetterAttachment = readLetterOutlets(pages, distCode);
-    let sumberTeks = "lapisan teks";
+    let sumberTeks = "teks di berkasnya";
     let ocrPages = 0;
     const catatan: string[] = [];
 
@@ -370,16 +370,16 @@ async function dariSurat(
         if (!config.configured) {
             return NextResponse.json({
                 ok: false,
-                error: "Surat ini tidak punya lapisan teks (hasil scan) dan MISTRAL_API_KEY belum dikonfigurasi di server, jadi tidak ada yang bisa membacanya. Set kuncinya, atau unggah daftarnya sebagai berkas terpisah.",
+                error: "Surat ini hasil scan, dan pembaca gambar (OCR) belum dipasang di server. Minta IT memasangnya (MISTRAL_API_KEY), atau unggah daftarnya sebagai berkas terpisah.",
             }, { status: 422 });
         }
         let hasil: OcrLetterResult;
         try {
             hasil = await bacaDenganOcr(raw, sourceHash, principalOf(form), email);
         } catch (error) {
-            return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "OCR gagal" }, { status: 422 });
+            return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Surat gagal dibaca. Coba lagi." }, { status: 422 });
         }
-        sumberTeks = `Mistral ${hasil.model}`;
+        sumberTeks = "OCR";
         ocrPages = hasil.pageCount;
         surat = fromOcrRows(hasil.rows, letterHead(hasil.pages[0] ?? ""), distCode);
         catatan.push(...hasil.warnings.slice(0, 20));
@@ -409,7 +409,7 @@ async function dariSurat(
     // yang dikirim per distributor, tetapi WAJIB disebut: kalau ternyata ada kolomnya dan model
     // melewatkannya, kita baru saja memuat outlet milik distributor lain.
     if (surat.tanpaKodeDist) {
-        catatan.push("Lampiran ini tidak punya kolom distributor, jadi SELURUH barisnya dimuat sebagai peserta. Periksa sekali bahwa daftarnya memang khusus untuk kita.");
+        catatan.push("Lampiran ini tidak punya kolom distributor, jadi semua barisnya dimuat sebagai peserta. Periksa sekali bahwa daftarnya memang khusus untuk kita.");
     }
 
     const rows: (typeof promoOutlet.$inferInsert)[] = [];
@@ -456,7 +456,7 @@ async function dariSurat(
         catatan: [
             ...catatan,
             ...(!surat.kodeAju
-                ? [`Nomor surat tidak terbaca, jadi daftarnya dinamai "${listName}" dan TIDAK ada aturan yang ditunjuk otomatis. Tunjuk sendiri lewat kolom "Hanya untuk peserta daftar" pada aturannya.`]
+                ? [`Nomor surat tidak terbaca, jadi daftarnya dinamai "${listName}" dan tidak ada aturan yang ditunjuk otomatis. Tunjuk sendiri lewat kolom "Hanya untuk peserta daftar" pada aturannya.`]
                 : ditunjuk.length === 0
                     ? [`Aturan surat ${surat.kodeAju} belum dimuat, jadi belum ada yang bisa ditunjuk ke daftar ini. Muat aturannya dulu lewat Rekap Promo.`]
                     : []),
@@ -535,7 +535,7 @@ export async function POST(request: NextRequest) {
     if (beku) return beku;
     const principal = text(body.principal) || "KINO NON FOOD";
     const kode = String(body.codes ?? body.customerCode ?? "").split(/[\s,;]+/).map((value) => value.trim()).filter(Boolean);
-    if (!kode.length) return NextResponse.json({ ok: false, error: "Sebutkan kode outletnya" }, { status: 422 });
+    if (!kode.length) return NextResponse.json({ ok: false, error: "Isi kode outletnya dulu" }, { status: 422 });
     if (kode.length > 1000) return NextResponse.json({ ok: false, error: "Maksimal 1000 kode sekali tambah" }, { status: 413 });
 
     const { mapping, internal } = await lookups(principal);
@@ -633,7 +633,7 @@ export async function PATCH(request: NextRequest) {
         const listName = text(body?.listName).toUpperCase();
         const ids = Array.isArray(body?.ids) ? body.ids.map(Number).filter(Number.isFinite) : [];
         if (!listName && !ids.length) {
-            return NextResponse.json({ ok: false, error: "Sebutkan daftar atau anggotanya" }, { status: 400 });
+            return NextResponse.json({ ok: false, error: "Pilih daftar atau anggotanya dulu" }, { status: 400 });
         }
         const diubah = await db.update(promoOutlet)
             .set({ periodStart: mulai, periodEnd: sampai, importedBy: gate.email!, importedAt: new Date() })
@@ -644,7 +644,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     const id = Number(body?.id);
-    if (!body || !Number.isFinite(id)) return NextResponse.json({ ok: false, error: "id wajib diisi" }, { status: 400 });
+    if (!body || !Number.isFinite(id)) return NextResponse.json({ ok: false, error: "Pilih anggotanya dulu" }, { status: 400 });
 
     const changed = await db.update(promoOutlet).set({
         tier: text(body.tier),
@@ -666,7 +666,7 @@ export async function DELETE(request: NextRequest) {
     const ids = [...new Set([satu, ...(banyak ?? "").split(",")]
         .map((value) => Number(String(value ?? "").trim()))
         .filter((value) => Number.isFinite(value) && value > 0))];
-    if (!ids.length) return NextResponse.json({ ok: false, error: "Sebutkan id anggota yang mau dihapus" }, { status: 400 });
+    if (!ids.length) return NextResponse.json({ ok: false, error: "Pilih anggota yang mau dihapus" }, { status: 400 });
     if (ids.length > 1000) return NextResponse.json({ ok: false, error: "Maksimal 1000 anggota sekali hapus" }, { status: 413 });
 
     const beku = await tolakBeku("", ids);

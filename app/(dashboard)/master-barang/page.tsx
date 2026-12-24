@@ -159,7 +159,7 @@ export default function MasterBarangPage() {
         try {
             const data = await jsonFetch("/api/master-barang", { method: "POST", body: form });
             pakaiDetail(data.master); await loadList();
-            setPesan({ tone: "pos", teks: `${detail.principleName}: ${data.extracted} item diekstrak. Tinjau Kamus Kode dan QC.` });
+            setPesan({ tone: "pos", teks: `${detail.principleName}: ${data.extracted} item terbaca. Periksa Kamus Kode dan QC.` });
         } catch (error) { setPesan({ tone: "neg", teks: `${detail.principleName}: berkas belum terunggah. ${error instanceof Error ? error.message : sebabHttp(0)}` }); }
         finally { setBusy(""); }
     };
@@ -203,7 +203,7 @@ export default function MasterBarangPage() {
         try {
             const data = await jsonFetch("/api/master-barang", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "adapt_legacy" }) });
             setDialog(null);
-            setPesan({ tone: data.report.failed > 0 ? "warn" : "pos", teks: `Adaptasi selesai: ${data.report.adapted} file diadaptasi, ${data.report.unchanged} tetap, ${data.report.failed} gagal.` });
+            setPesan({ tone: data.report.failed > 0 ? "warn" : "pos", teks: `Penyesuaian selesai: ${data.report.adapted} file disesuaikan, ${data.report.unchanged} tetap, ${data.report.failed} gagal.` });
             await refresh();
         } finally { setBusy(""); }
     };
@@ -223,11 +223,11 @@ export default function MasterBarangPage() {
         <FioriScope>
             <div className="fi-page">
                 <header className="fi-page-head">
-                    <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Master Barang</span></li></ol></nav>
+                    <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Master Barang</span></li></ol></nav>
                     <div className="fi-page-bar">
                         <h1>Master Barang</h1>
                         <span className="fi-spacer" />
-                        <Button icon={<RefreshCcw className="fi-icon" aria-hidden />} disabled={Boolean(busy)} disabledReason="Tunggu proses yang sedang berjalan" onClick={() => setDialog("adaptasi")}>Adaptasi master lama…</Button>
+                        <Button icon={<RefreshCcw className="fi-icon" aria-hidden />} disabled={Boolean(busy)} disabledReason="Tunggu proses yang sedang berjalan" onClick={() => setDialog("adaptasi")}>Sesuaikan master lama…</Button>
                     </div>
                     <p>Daftar barang tiap principal. Form Fix disusun dari sumber dan Kamus Kode, jadi tidak diubah langsung.</p>
                 </header>
@@ -298,7 +298,7 @@ export default function MasterBarangPage() {
 
                                         {detail.status === "blocked_similarity" && similarity && (
                                             <MessageStrip tone="neg" title="Nama principal mirip master yang sudah ada.">
-                                                {similarity.candidates?.map((item) => `${item.principleName} (${Math.round(item.score * 100)}%)`).join(", ")}. Unggah sumber terkunci sampai 3 konfirmasi selesai. Konfirmasi {similarity.count} dari 3; tiap klik dicatat di audit.{" "}
+                                                {similarity.candidates?.map((item) => `${item.principleName} (${Math.round(item.score * 100)}%)`).join(", ")}. Sumber belum bisa diunggah sampai 3 konfirmasi selesai. Konfirmasi {similarity.count} dari 3; tiap klik dicatat di riwayat.{" "}
                                                 <Button variant="negative" busy={busy === "confirm_similarity"} onClick={() => void catatKonfirmasi("similarity")}>{`Saya tetap lanjut, tahap ${Math.min(3, similarity.count + 1)} dari 3`}</Button>
                                             </MessageStrip>
                                         )}
@@ -312,7 +312,7 @@ export default function MasterBarangPage() {
                                         </div>
 
                                         {tab === "form" && (
-                                            <Section title="Form Fix" subtitle="hanya baca, strukturnya diubah lewat Kamus Kode">
+                                            <Section title="Form Fix" subtitle="hanya bisa dilihat; ubah lewat Kamus Kode">
                                                 {detail.formRows.length === 0 ? <EmptyState title="Form Fix masih kosong" message="Unggah sumber atau tambah item manual di bagian Sumber." /> : (
                                                     <div className="fi-tablescroll" tabIndex={0} role="group" aria-label="Form Fix" style={GULIR_TABEL}>
                                                         <table className="fi-table">
@@ -345,7 +345,7 @@ export default function MasterBarangPage() {
                                                     {detail.sources.length === 0 ? <EmptyState title="Belum ada sumber" message="Unggah PDF, Excel, atau foto lewat tombol Unggah sumber di atas." /> : (
                                                         <div className="fi-dflow">
                                                             {detail.sources.map((source) => (
-                                                                <a key={source.id} className="fi-dnode" href={`/api/master-barang?id=${detail.id}&sourceId=${source.id}`} title={`Pembaca: ${String(source.extraction.engine || "adapter")}`}>
+                                                                <a key={source.id} className="fi-dnode" href={`/api/master-barang?id=${detail.id}&sourceId=${source.id}`} title={`Dibaca dengan: ${String(source.extraction.engine || "adapter")}`}>
                                                                     <b>{source.fileName}</b>
                                                                     <span>{source.sourceKind} · {(source.fileSize / 1024).toFixed(1)} KB</span>
                                                                 </a>
@@ -396,7 +396,7 @@ export default function MasterBarangPage() {
                                                     <div className="fi-tablescroll" tabIndex={0} role="group" aria-label="Kamus Kode" style={GULIR_TABEL}>
                                                         <table className="fi-table">
                                                             <caption className="sr-only">Kamus Kode</caption>
-                                                            <thead><tr><th scope="col">Tingkat</th><th scope="col">Cakupan</th><th scope="col">Nama sumber</th><th scope="col">Nama hasil</th><th scope="col">Kode</th></tr></thead>
+                                                            <thead><tr><th scope="col">Tingkat</th><th scope="col">Berlaku untuk</th><th scope="col">Nama sumber</th><th scope="col">Nama hasil</th><th scope="col">Kode</th></tr></thead>
                                                             <tbody>{codebookDraft.map((entry, index) => (
                                                                 <tr key={entry.key}>
                                                                     <td><span className="fi-mono">{entry.level}</span></td>
@@ -456,14 +456,14 @@ export default function MasterBarangPage() {
                     </div>
                 )}
 
-                <ConfirmDialog open={dialog === "adaptasi"} onClose={() => setDialog(null)} tag="Adaptasi" tone="negative" title="Adaptasi semua master lama?" confirmLabel="Adaptasi semua master"
-                    facts={[["Cakupan", `${masters.length} master`], ["Akibat", "Banyak berkas master ditulis ulang sekaligus"], ["Hasil", "Jumlah file yang diadaptasi, tetap, dan gagal ditampilkan sesudahnya"]]}
+                <ConfirmDialog open={dialog === "adaptasi"} onClose={() => setDialog(null)} tag="Sesuaikan" tone="negative" title="Sesuaikan semua master lama?" confirmLabel="Sesuaikan semua master"
+                    facts={[["Berlaku untuk", `${masters.length} master`], ["Akibat", "Banyak berkas master ditulis ulang sekaligus"], ["Hasil", "Jumlah file yang disesuaikan, tetap, dan gagal ditampilkan sesudahnya"]]}
                     factsAlign="start" onConfirm={adaptLegacy} />
                 <ConfirmDialog open={dialog === "finalisasi" && Boolean(detail)} onClose={() => setDialog(null)} tag="Finalisasi" title={`Finalisasi master ${detail?.principleName ?? ""}?`} confirmLabel="Finalisasi master"
                     facts={detail ? [["Master", `${detail.principleCode} · ${detail.principleName}`], ["Item", `${detail.formRows.length}`], ["Temuan QC", `${detail.qc.errors} error, ${detail.qc.warnings} peringatan`], ["Akibat", "Status master menjadi Siap"]] : []}
                     factsAlign="start" onConfirm={finalize} />
                 <ConfirmDialog open={dialog === "kamus" && Boolean(detail)} onClose={() => setDialog(null)} tag="Kamus Kode" title="Simpan Kamus Kode?" confirmLabel="Simpan kamus"
-                    facts={detail ? [["Master", `${detail.principleCode} · ${detail.principleName}`], ["Entri", `${codebookDraft.length}`], ["Akibat", "Form Fix dan QC dibuat ulang dari kamus ini"], ["Konfirmasi", `Konfirmasi nama lebih dari ${NAMA_WIN_MAX} karakter yang sudah dicatat dibatalkan`]] : []}
+                    facts={detail ? [["Master", `${detail.principleCode} · ${detail.principleName}`], ["Jumlah kode", `${codebookDraft.length}`], ["Akibat", "Form Fix dan QC dibuat ulang dari kamus ini"], ["Konfirmasi", `Konfirmasi nama lebih dari ${NAMA_WIN_MAX} karakter yang sudah dicatat dibatalkan`]] : []}
                     factsAlign="start" onConfirm={saveCodebook} />
             </div>
         </FioriScope>

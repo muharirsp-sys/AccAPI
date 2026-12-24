@@ -7,7 +7,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 
-const KEADAAN = [["default", "Default"], ["memuat", "Memuat"], ["kosong", "Kosong"], ["galat", "Galat"], ["sukses", "Sukses"], ["draf", "Draf"]] as const;
+const KEADAAN = [["default", "Default"], ["memuat", "Memuat"], ["kosong", "Kosong"], ["galat", "Gagal"], ["sukses", "Sukses"], ["draf", "Draf"]] as const;
 
 test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {

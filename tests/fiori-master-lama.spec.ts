@@ -275,13 +275,13 @@ test("Master Barang: galat bukan kosong, kosong, memuat; Finalisasi, Kamus Kode,
     expect(kirim[1]).toMatchObject({ action: "update_codebook", masterId: "mb1", codebook: [{ key: "k1", name: "KELOMPOK Z", code: "01" }] });
 
     // Adaptasi master lama: dialog dengan cakupan, hasil di strip.
-    await main.getByRole("button", { name: "Adaptasi master lama…" }).click();
+    await main.getByRole("button", { name: "Sesuaikan master lama…" }).click();
     dlg = page.getByRole("dialog");
-    await expect(dlg.getByRole("heading", { name: "Adaptasi semua master lama?" })).toBeVisible();
-    await dlg.getByRole("button", { name: "Adaptasi semua master" }).click();
+    await expect(dlg.getByRole("heading", { name: "Sesuaikan semua master lama?" })).toBeVisible();
+    await dlg.getByRole("button", { name: "Sesuaikan semua master" }).click();
     await expect(dlg).toBeHidden();
     expect(kirim.at(-1)).toEqual({ action: "adapt_legacy" });
-    await expect(main.getByRole("status").filter({ hasText: "Adaptasi selesai: 2 file diadaptasi, 5 tetap, 0 gagal." })).toBeVisible();
+    await expect(main.getByRole("status").filter({ hasText: "Penyesuaian selesai: 2 file disesuaikan, 5 tetap, 0 gagal." })).toBeVisible();
 
     mode = "kosong"; await page.reload();
     await expect(main.getByRole("heading", { name: "Belum ada master", exact: true })).toBeVisible(NAV);
