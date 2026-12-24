@@ -1,7 +1,7 @@
 /*
  * Tujuan: Parsing payload webhook Accurate (dipisah dari route supaya bisa diuji tanpa server).
  * Caller: app/api/webhook/accurate/route.ts, app/api/cron/webhook-backfill/route.ts, lib/form-kontrol/nota-db.ts (webhookTerakhir),
- *   tests/webhook-payload-parse.spec.ts.
+ *   app/(dashboard)/page.tsx (kabarBerhenti), tests/webhook-payload-parse.spec.ts.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -59,6 +59,67 @@ export function appKeyPelanggan(payload: unknown): Map<number, string> {
 export function flattenItemIds(payload: unknown): number[] {
     return flattenEventIds(payload, "ITEM", ["itemId", "id"]);
 }
+
+type Amplop = { databaseId?: unknown; type?: string; timestamp?: unknown; appKey?: unknown; data?: Array<Record<string, unknown>> };
+const amplopJenis = (payload: unknown, type: string) => ((Array.isArray(payload) ? payload : [payload]) as Array<Amplop | null | undefined>)
+    .filter((e): e is Amplop => e?.type === type && Array.isArray(e.data));
+
+/**
+ * Faktur yang piutangnya berubah (SALES_INVOICE_OWING) TANPA kiriman SALES_INVOICE di payload yang sama. Produksi 24 Des 2026: 74 dari 74
+ * datang berpasangan, jadi biasanya kosong; ini menjaga sisa tagihan bila Accurate hanya mengabarkan piutangnya.
+ */
+export function fakturDariPiutang(payload: unknown): SalesInvoiceEvent[] {
+    const ada = new Set(flattenSalesInvoiceIds(payload)), hasil = new Map<number, SalesInvoiceEvent>();
+    for (const e of amplopJenis(payload, "SALES_INVOICE_OWING")) {
+        for (const r of e.data!) {
+            const id = Number(r?.salesInvoiceId);
+            if (Number.isFinite(id) && id > 0 && !ada.has(id)) hasil.set(id, { id, action: "WRITE", appKey: typeof e.appKey === "string" ? e.appKey : "", savedAt: parseAccurateDateTime(e.timestamp) });
+        }
+    }
+    return [...hasil.values()];
+}
+
+/** Retur penjualan yang disimpan/dihapus: { salesReturnId, salesReturnNo, action } (bentuk nyata 24 Des 2026). Aksi terakhir per retur yang berlaku. */
+export const returDariWebhook = (payload: unknown): Array<{ id: number; dihapus: boolean }> => [...amplopJenis(payload, "SALES_RETURN")
+    .flatMap((e) => e.data!).reduce((m, r) => {
+        const id = Number(r?.salesReturnId);
+        return Number.isFinite(id) && id > 0 ? m.set(id, r.action === "DELETE") : m;
+    }, new Map<number, boolean>())].map(([id, dihapus]) => ({ id, dihapus }));
+
+/** Stok satu barang di satu gudang sesudah transaksi; `pada` = jam simpan Accurate (ms). */
+export type StokWebhook = { id: number; qty: number; pada: number };
+/**
+ * ITEM_QUANTITY -> stok barang di `gudang`. `quantity` = SISA stok gudang itu (satuan dasar) sesudah transaksi, bukan selisih: produksi 24 Des 2026,
+ * 34 dari 34 = stok kiriman sebelumnya + mutasinya, dan 59 dari 85 barang sama persis dengan `item.quantity` hasil sync 05.15.
+ * Nilainya ditulis langsung (tanpa membaca Accurate), jadi hanya amplop dari database `databaseId` yang dipakai, dan hanya yang baru: kiriman
+ * lebih tua dari STOK_BASI_MS (ulangan) bisa kalah baru dari hasil sync. Produksi 24 Des 2026: 65 kiriman stok tiba paling lama 2 detik sesudah disimpan.
+ */
+export const STOK_BASI_MS = 5 * 60_000;
+export function stokDariWebhook(payload: unknown, gudang: string, databaseId: string, kini = Date.now()): StokWebhook[] {
+    const hasil = new Map<number, StokWebhook>();
+    for (const e of amplopJenis(payload, "ITEM_QUANTITY")) {
+        if (!databaseId || String(e.databaseId ?? "") !== databaseId) continue;
+        const pada = parseAccurateDateTime(e.timestamp)?.getTime();
+        if (pada == null || kini - pada > STOK_BASI_MS) {
+            console.warn(`[WEBHOOK] ${e.data!.length} stok diabaikan: disimpan ${String(e.timestamp)}, lebih dari ${STOK_BASI_MS / 60_000} menit lalu`);
+            continue;
+        }
+        for (const r of e.data!) {
+            const id = Number(r?.itemId);
+            if (r?.warehouseName !== gudang || typeof r.quantity !== "number" || !Number.isFinite(r.quantity) || !(id > 0)) continue;
+            if ((hasil.get(id)?.pada ?? 0) <= pada) hasil.set(id, { id, qty: r.quantity, pada });
+        }
+    }
+    return [...hasil.values()];
+}
+
+/**
+ * Payload untuk webhook_events.log: tiga jenis yang besar dan bisa dihitung ulang (stok, mutasi, piutang) hanya dicatat jumlah barisnya. Tanpa ini
+ * log tumbuh ±5x sejak semua jenis dicentang (24 Des 2026), dan rotasinya bisa membuang jejak faktur 48 jam yang dipakai penambal.
+ */
+const RINGKAS_DI_LOG = new Set(["ITEM_QUANTITY", "STOCK_MUTATION", "SALES_INVOICE_OWING"]);
+export const payloadUntukLog = (payload: unknown): unknown => Array.isArray(payload) ? payload.map(payloadUntukLog)
+    : RINGKAS_DI_LOG.has(String((payload as Amplop | null)?.type)) ? { ...(payload as Amplop), data: undefined, jumlah: (payload as Amplop).data?.length ?? 0 } : payload;
 
 /** Satu event faktur dari amplop webhook. `appKey` '' = disimpan orang di layar Accurate (amplop tanpa appKey). */
 export type SalesInvoiceEvent = { id: number; action: string; appKey: string; savedAt: Date | null };
@@ -120,7 +181,11 @@ export function extractLoggedInvoiceIdsSince(logText: string, sinceMs: number): 
 /** Satu penyebutan faktur di log webhook: jam terima (NaN = tak terbaca), id, aksi. */
 export type EntriLogWebhook = { at: number; id: number; aksi: string };
 
-/** Teks log (baris utuh) -> entri berurutan seperti di berkas. Aturan per baris sama dengan uraian di atas. */
+/**
+ * Teks log (baris utuh) -> entri berurutan seperti di berkas. Aturan per baris sama dengan uraian di atas. Hanya amplop SALES_INVOICE dan penanda
+ * kita: SALES_INVOICE_OWING juga memuat salesInvoiceId (tanpa aksi), dan bila ikut terbaca ia menimpa GAGAL (faktur tidak dicoba lagi) atau
+ * DELETE (faktur terhapus diminta ulang tiap menit).
+ */
 export function uraiLogWebhook(logText: string): EntriLogWebhook[] {
     const entri: EntriLogWebhook[] = [];
     for (const line of logText.split("\n")) {
@@ -129,9 +194,12 @@ export function uraiLogWebhook(logText: string): EntriLogWebhook[] {
         const at = stamp ? new Date(stamp).getTime() : NaN;
         // `action` ada di objek yang sama dengan id-nya; `[^{}]` menjaga agar tidak meminjam
         // aksi milik objek berikutnya. Baris terpotong tanpa aksi dianggap WRITE (dicoba).
-        for (const m of line.matchAll(/"salesInvoiceId":\s*(\d+)(?:[^{}]*?"action":\s*"([A-Z_]+)")?/g)) {
-            const id = Number(m[1]);
-            if (Number.isFinite(id) && id > 0) entri.push({ at, id, aksi: m[2] ?? "WRITE" });
+        // `type` selalu mendahului `data` di amplop Accurate, jadi jenis yang terakhir terbaca = jenis baris itu.
+        let jenis = "SALES_INVOICE";
+        for (const m of line.matchAll(/"type":"([A-Z_]+)"|"salesInvoiceId":\s*(\d+)(?:[^{}]*?"action":\s*"([A-Z_]+)")?/g)) {
+            if (m[1]) { jenis = m[1]; continue; }
+            const id = Number(m[2]);
+            if ((jenis === "SALES_INVOICE" || jenis === "PENANDA_ACCAPI") && Number.isFinite(id) && id > 0) entri.push({ at, id, aksi: m[3] ?? "WRITE" });
         }
     }
     return entri;
@@ -171,6 +239,20 @@ export const folderLogWebhook = () => (fs.existsSync("/app/data") ? "/app/data" 
 export function webhookTerakhir(): number | null {
     const file = path.join(/*turbopackIgnore: true*/ folderLogWebhook(), "webhook_events.log");
     try { return fs.statSync(/*turbopackIgnore: true*/ file).mtimeMs; } catch { return null; }
+}
+
+/**
+ * Peringatan Beranda admin: jam kerja (Senin-Sabtu 09.00-17.00 WITA) tetapi tidak ada kiriman lebih dari 45 menit. null = wajar.
+ * Kiriman pernah berhenti 36 jam (22-24 Des 2026) tanpa ada yang tahu. Sela terlama pada jam kerja 21 Nov-22 Des 2026 = 8 menit.
+ * ponytail: jamnya dari jam ubah log, yang juga maju saat penambal menandai faktur pulih; peringatan paling lama tertunda 45 menit karenanya.
+ */
+export function kabarBerhenti(terakhir: number | null, kini = Date.now()): string | null {
+    const wita = new Date(kini + 8 * 3_600_000), jam = wita.getUTCHours();
+    if (terakhir == null || wita.getUTCDay() === 0 || jam < 9 || jam >= 17) return null;
+    const buka = Date.UTC(wita.getUTCFullYear(), wita.getUTCMonth(), wita.getUTCDate(), 1); // 09.00 WITA
+    if (kini - Math.max(terakhir, buka) <= 45 * 60_000) return null;
+    const sejak = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Makassar", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(terakhir);
+    return `Kiriman terakhir ${sejak} WITA. Wajar bila kantor libur. Bila tidak, faktur, sisa tagihan, dan stok di aplikasi baru ikut berubah saat sinkron terjadwal; periksa halaman Webhook di Accurate.`;
 }
 
 type CacheLog = { ino: number; offset: number; sisa: Buffer; entri: EntriLogWebhook[] };
