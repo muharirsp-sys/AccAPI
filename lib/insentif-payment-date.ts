@@ -2,7 +2,7 @@
  * Tujuan: Validasi tanggal bayar insentif pilihan pengguna (owner 8 Okt 2026, S4c-2).
  * Caller: app/api/insentif-sales/payments (POST), payments/[id] (PATCH), progress (DELETE).
  * Dependensi: tidak ada.
- * Main Functions: parsePaymentDate/resolvePaidAt (tanggal bayar WITA), perubahanLunas (audit timpa lunas),
+ * Main Functions: parsePaymentDate/resolvePaidAt (tanggal bayar WITA), tolakMundurLunas, tolakUbahNominalLunas, perubahanLunas (audit timpa lunas),
  *   bacaAlasan (alasan wajib hapus realisasi).
  * Side Effects: tidak ada.
  */
@@ -68,6 +68,16 @@ type JejakLunas = { paymentStatus: string | null; paymentDate: Date | null; paid
 export function tolakMundurLunas(statusLama: string | null | undefined, statusBaru: unknown): string | null {
     if (statusLama !== "lunas" || statusBaru === undefined || statusBaru === null || statusBaru === "" || statusBaru === "lunas") return null;
     return `Pembayaran ini sudah lunas; statusnya tidak bisa dikembalikan ke "${String(statusBaru)}".`;
+}
+
+/**
+ * null = boleh; selain itu alasan 409. Nominal baris yang SUDAH lunas = uang yang sudah dibayar: kiriman bernominal lain datang dari layar yang
+ * belum dimuat ulang, jadi ditolak, bukan ditimpakan.
+ */
+export function tolakUbahNominalLunas(lama: { paymentStatus: string | null; totalIncentive: number } | undefined, baru: number): string | null {
+    if (lama?.paymentStatus !== "lunas" || Math.round(lama.totalIncentive) === baru) return null;
+    const rp = (n: number) => `Rp ${Math.round(n).toLocaleString("id-ID")}`;
+    return `Pembayaran ini sudah lunas ${rp(lama.totalIncentive)}, bukan ${rp(baru)}. Muat ulang halaman ini.`;
 }
 
 /**

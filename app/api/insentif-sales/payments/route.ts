@@ -6,19 +6,20 @@
  *   dipakai strip "Rekap Pembayaran Tahunan"); POST create/update payment record.
  *   Baris SPV & SM ikut di tabel yang sama, ditandai sales_code berprefiks "SPV:"/"SM:"
  *   (lihat lib/insentif-payee.ts) — tanpa migrasi DB.
- * Side Effects: DB read + write.
+ *   Nominal baris yang sudah lunas tidak bisa ditimpa (409); nominal baris yang belum lunas boleh berubah dan jejaknya dicatat.
+ * Side Effects: DB read + write, kontrol_audit_log (relunas, ubah_nominal).
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { incentivePayments, kontrolAuditLog, salesTargets } from "@/db/schema";
 import { requirePermission } from "@/lib/rbac/resolve";
 import { getScopeForUser, getUserHierarchyIdentity, payeeInScope } from "@/lib/insentif-hierarchy-scope";
 import { parsePayee } from "@/lib/insentif-payee";
 import { isOfficeRow } from "@/lib/insentif-sm-calc";
-import { STATUS_BAYAR_INSENTIF, perubahanLunas, resolvePaidAt, tolakMundurLunas } from "@/lib/insentif-payment-date";
+import { STATUS_BAYAR_INSENTIF, perubahanLunas, resolvePaidAt, tolakMundurLunas, tolakUbahNominalLunas } from "@/lib/insentif-payment-date";
 import { tolakLunasTanpaKonstanta } from "@/lib/insentif-settings";
 
 export async function GET(req: NextRequest) {
@@ -178,16 +179,15 @@ export async function POST(req: NextRequest) {
     // Transaksi: baris yang SUDAH lunas lalu dilunasi lagi menimpa tanggal/pencatat — nilai lamanya
     // dicatat di kontrol_audit_log bersama penimpaannya (tinjauan PR #134).
     const row = await db.transaction(async (tx) => {
-        // Baris dikunci juga saat status dikirim selain lunas: baris yang SUDAH lunas tidak boleh mundur (tolakMundurLunas).
-        const [lama] = body.paymentStatus !== undefined
-            ? await tx.select({
-                paymentStatus: incentivePayments.paymentStatus,
-                paymentDate: incentivePayments.paymentDate,
-                paidBy: incentivePayments.paidBy,
-            }).from(incentivePayments).where(kunci).for("update")
-            : [];
-        const mundur = tolakMundurLunas(lama?.paymentStatus, body.paymentStatus);
-        if (mundur) return { mundur };
+        // Baris selalu dikunci: yang SUDAH lunas tidak boleh mundur (tolakMundurLunas) dan nominalnya tidak boleh ditimpa.
+        const [lama] = await tx.select({
+            paymentStatus: incentivePayments.paymentStatus,
+            totalIncentive: incentivePayments.totalIncentive,
+            paymentDate: incentivePayments.paymentDate,
+            paidBy: incentivePayments.paidBy,
+        }).from(incentivePayments).where(kunci).for("update");
+        const tolak = tolakMundurLunas(lama?.paymentStatus, body.paymentStatus) ?? tolakUbahNominalLunas(lama, totalIncentive);
+        if (tolak) return { tolak };
         const [hasil] = await tx
             .insert(incentivePayments)
             .values({
@@ -227,18 +227,24 @@ export async function POST(req: NextRequest) {
                     updatedAt: now,
                     // createdAt sengaja TIDAK di-set.
                 },
+                // Baris yang belum ada tidak bisa dikunci di atas: kiriman bersamaan yang melunasi duluan tidak boleh ditimpa.
+                setWhere: lama ? undefined : ne(incentivePayments.paymentStatus, "lunas"),
             })
             .returning({ id: incentivePayments.id, createdAt: incentivePayments.createdAt });
-        const ubah = markingLunas && paidAt ? perubahanLunas(lama, { paymentDate: paidAt, paidBy: actor }) : null;
+        if (!hasil) return { tolak: "Pembayaran ini baru saja ditandai lunas oleh orang lain. Muat ulang halaman ini." };
+        const relunas = markingLunas && paidAt ? perubahanLunas(lama, { paymentDate: paidAt, paidBy: actor }) : null;
+        // Baris lunas bernominal lain sudah ditolak di atas, jadi keduanya tidak pernah terisi bersamaan.
+        const ubah = relunas ?? (lama && lama.paymentStatus !== "lunas" && lama.totalIncentive !== totalIncentive
+            ? { totalIncentive: { lama: lama.totalIncentive, baru: totalIncentive } } : null);
         if (ubah) {
             await tx.insert(kontrolAuditLog).values({
-                id: randomUUID(), entity: "insentif_sales.payment", entityId: hasil.id, action: "relunas",
+                id: randomUUID(), entity: "insentif_sales.payment", entityId: hasil.id, action: relunas ? "relunas" : "ubah_nominal",
                 actorId: actor, actorName, payload: ubah, createdAt: now,
             });
         }
         return hasil;
     });
-    if ("mundur" in row) return NextResponse.json({ error: row.mundur }, { status: 409 });
+    if ("tolak" in row) return NextResponse.json({ error: row.tolak }, { status: 409 });
 
     const action = row.createdAt.getTime() === now.getTime() ? "created" : "updated";
     return NextResponse.json({ id: row.id, action }, { status: action === "created" ? 201 : 200 });
