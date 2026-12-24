@@ -1832,3 +1832,23 @@ test.describe("Layar cari penuh — ponsel 390 px", () => {
         await expect(lapisan, "panah 'berikutnya' / Tab ke luar menutup lapisan, tidak bertumpuk").toHaveCount(0);
     });
 });
+
+for (const url of ["/sales", "/orders/baru"]) {
+    test(`${url}: menghapus baris yang sedang "Ganti barang" tidak memindahkan kolom cari ke baris berikutnya`, async ({ page }) => {
+        const { opsi } = await mockOrderCabang(page, { peran: url === "/sales" ? "sales" : "petugas" });
+        await (url === "/sales" ? mockWebsales(page, { cabang: opsi }) : mockOrdersInternal(page));
+        await page.setViewportSize({ width: 1366, height: 900 });
+        await page.goto(url, NAV);
+        const main = page.locator("main");
+        await pilihPelanggan(main, "PELANG", "PELANGGAN A");
+        const baris = (n: number) => main.getByRole("listitem", { name: `Barang ${n}` });
+        await pilihBarang(baris(1), "A-1", "BARANG A");
+        await main.getByRole("button", { name: "Tambah barang" }).click();
+        await pilihBarang(baris(2), "A-4", "A-4");
+        await baris(1).getByRole("button", { name: "Ganti barang 1" }).click();
+        await baris(1).getByRole("button", { name: "Hapus barang 1" }).click();
+        await expect(baris(2)).toHaveCount(0);
+        await expect(main.getByRole("group", { name: "Barang 1 terpilih" })).toContainText("A-4");
+        await expect(baris(1).getByLabel("Cari barang")).toHaveCount(0);
+    });
+}

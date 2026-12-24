@@ -22,6 +22,7 @@ import { periksaTawaran } from "@/lib/form-kontrol/item-super";
 import { periksaRefOrder, periksaStok } from "@/lib/form-kontrol/order-kunjungan";
 import { cocokKodeRute, jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 const tolak = (status: number, kode: string, error: string) => NextResponse.json({ kode, error }, { status });
 const BACKEND = process.env.FASTAPI_BASE_URL || process.env.NEXT_PUBLIC_FASTAPI_BASE_URL || "http://localhost:8000";
@@ -99,7 +100,7 @@ export async function POST(req: Request) {
         });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         return NextResponse.json({ success: true, id: hasil.id });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("order-kunjungan POST", e);
     }
 }

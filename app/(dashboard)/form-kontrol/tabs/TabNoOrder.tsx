@@ -3,7 +3,7 @@
  *   per toko, disimpan per baris; galat muat ≠ kosong.
  * Caller: form-kontrol/FormKontrol.tsx (shell tab, default export `({ scope })`).
  * Dependensi: GET /api/form-kontrol/ao-control + /reasons, POST /api/form-kontrol/ao-control; ../shared (Scope, AoRow, Reason,
- *   principalAwal, penjelasanTanpaJks, hariIniWita); ../lapangan (bacaFk, kirimFk, keBarisRute); components/fiori/*; lib/rekapan-nota/ui (tanggalPanjang).
+ *   principalAwal, penjelasanTanpaJks, useDebounced); ../lapangan (bacaFk, kirimFk, keBarisRute); components/fiori/*; lib/rekapan-nota/ui (tanggalPanjang).
  * Main Functions: TabNoOrder.
  * Side Effects: HTTP GET; POST ao-control (status not_order + alasan) per toko — payload sama dengan kode lama.
  * FK-MSM3: 409 toko tidak lagi di rute → daftar dimuat ulang, penolakannya tampil di strip tingkat tab bernama toko (bertahan
@@ -17,7 +17,7 @@ import { Button, EmptyState, ErrorState, MessageStrip, Section, Skeleton, Status
 import { FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { TOKO_TUTUP_CODE } from "@/lib/form-kontrol/constants";
-import { type Scope, type AoRow, type Reason, penjelasanTanpaJks, principalAwal, useIzinFk } from "../shared";
+import { type Scope, type AoRow, type Reason, penjelasanTanpaJks, principalAwal, useDebounced, useIzinFk } from "../shared";
 import { bacaFk, ditolakBukanRute, keBarisRute, kirimFk, useHariBeku } from "../lapangan";
 
 type Alasan = { reasonCode: string; note: string };
@@ -46,7 +46,8 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
     const daftarPrincipal = scope.principles ?? [];
     const tanpaJks = penjelasanTanpaJks(scope);
     const [principle, setPrinciple] = useState(() => principalAwal(scope));
-    const [salesCode, setSalesCode] = useState(scope.salesCode ?? "");
+    const [kodeIsian, setKodeIsian] = useState(scope.salesCode ?? "");
+    const salesCode = useDebounced(kodeIsian.trim(), 400);
     const tanpaIzin = useIzinFk("submit");
 
     const loader = useCallback(async (): Promise<Load<Data>> => {
@@ -228,13 +229,13 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
                 )}
                 {!salesman && tim === null && (
                     <FormField label="Kode salesman">
-                        {(a) => <input {...a} className="fi-input fi-mono" value={salesCode} placeholder="mis. S01" onChange={(e) => setSalesCode(e.target.value)} />}
+                        {(a) => <input {...a} className="fi-input fi-mono" value={kodeIsian} placeholder="mis. S01" onChange={(e) => setKodeIsian(e.target.value)} />}
                     </FormField>
                 )}
                 {!salesman && tim !== null && tim.length > 0 && (
                     <FormField label="Salesman tim">
                         {(a) => (
-                            <select {...a} className="fi-input" value={salesCode} onChange={(e) => setSalesCode(e.target.value)}>
+                            <select {...a} className="fi-input" value={kodeIsian} onChange={(e) => setKodeIsian(e.target.value)}>
                                 <option value="">Pilih salesman</option>
                                 {tim.map((c) => <option key={c} value={c}>{c}</option>)}
                             </select>

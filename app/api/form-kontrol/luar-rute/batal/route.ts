@@ -13,6 +13,7 @@ import { requirePermissionH } from "@/lib/rbac/resolve";
 import { batalLuarRute, resolveScope } from "@/lib/form-kontrol";
 import { jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function POST(req: Request) {
     const gate = await requirePermissionH("form_kontrol.submit");
@@ -30,7 +31,7 @@ export async function POST(req: Request) {
             aktorNama: session.user.name ?? null });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         return NextResponse.json({ ok: true, row: hasil.row });
-    } catch {
-        return NextResponse.json({ ok: false, error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("luar-rute/batal POST", e, { ok: false, error: "Internal server error" });
     }
 }

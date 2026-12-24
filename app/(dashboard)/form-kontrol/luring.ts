@@ -6,7 +6,7 @@
  * Main Functions: simpanFotoLuring, antreLuring, daftarLuring, jalankanAntrean, kirimSusulan, tanggalKunci, buangAntreanKunjungan, useAntreanLuring, useSrcFoto,
  *   siapkanLuring.
  * Side Effects: IndexedDB "fk-luring"; POST /api/upload/form-kontrol + /api/form-kontrol/{checkin,stok,ao-control,checkout,susulan} saat antrean dikirim;
- *   localStorage (URL yang sudah disiapkan hari itu); postMessage ke service worker.
+ *   permintaan simpanan tetap ke browser (navigator.storage.persist); postMessage ke service worker.
  *
  * Urutan: kiriman dikirim satu per satu menurut waktu antre. Tanpa sinyal / jawaban tidak pasti / sesi berakhir (401) / 429 = berhenti, dicoba
  * lagi (30 dtk, saat online, saat layar dibuka). Kunjungan yang tanggalnya sudah lewat = seluruh langkahnya dikirim sekali sebagai kunjungan
@@ -227,30 +227,14 @@ export function useSrcFoto(url: string | null | undefined): string | null {
 
 /**
  * Siapkan rute hari ini di ponsel (owner 12 Des 2026): service worker menyimpan halaman kunjungan + data tiap toko supaya bisa dibuka tanpa
- * sinyal. Hanya URL yang belum disiapkan hari ini; yang berhasil dicatat di localStorage (dibalas service worker).
+ * sinyal. Service worker sendiri yang melewati URL yang salinannya sudah ada hari ini.
  */
-const disiapkan = new Set<string>();
+let mintaTetap = false;
 export function siapkanLuring(urls: string[]) {
     const sw = typeof navigator !== "undefined" ? navigator.serviceWorker?.controller : null;
     if (!sw || !navigator.onLine) return;
-    const kunci = `fk-luring-siap-${hariIniWita()}`;
-    let sudah: string[] = [];
-    try { sudah = JSON.parse(localStorage.getItem(kunci) ?? "[]") as string[]; } catch { /* rusak = mulai lagi */ }
-    const baru = [...new Set(urls)].filter((u) => !sudah.includes(u) && !disiapkan.has(u));
-    if (baru.length === 0) return;
-    baru.forEach((u) => disiapkan.add(u));
-    const lepas = () => baru.forEach((u) => disiapkan.delete(u));
-    const batas = setTimeout(lepas, 180_000);
-    const ch = new MessageChannel();
-    ch.port1.onmessage = (e: MessageEvent<{ ok?: string[] }>) => {
-        clearTimeout(batas);
-        lepas();
-        try {
-            for (const k of Object.keys(localStorage)) if (k.startsWith("fk-luring-siap-") && k !== kunci) localStorage.removeItem(k);
-            const kini = JSON.parse(localStorage.getItem(kunci) ?? "[]") as string[];
-            localStorage.setItem(kunci, JSON.stringify([...new Set([...kini, ...(e.data.ok ?? [])])]));
-        } catch { /* penyimpanan penuh: disiapkan ulang lain kali */ }
-    };
-    sw.postMessage({ tipe: "hangatkan", urls: baru }, [ch.port2]);
+    // Sekali per buka aplikasi: browser diminta tidak membuang simpanan rute dan antrean kunjungan saat memori ponsel penuh.
+    if (!mintaTetap) { mintaTetap = true; void navigator.storage?.persist?.().catch(() => {}); }
+    sw.postMessage({ tipe: "hangatkan", urls: [...new Set(urls)] });
 }
 

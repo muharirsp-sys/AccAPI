@@ -6,6 +6,8 @@ import { db } from "@/lib/db";
 import { salesProfile } from "@/db/schema";
 import { POLA_JKS, canAccessSales, getJksList, isiKoordinatLapangan, resolveScope, upsertJksRows, writeKontrolAudit } from "@/lib/form-kontrol";
 import { bacaJksWebLl, cariSheetWebLl, type PetaJks } from "@/lib/form-kontrol/jks-webll";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
+import { sebabGalat } from "@/lib/sebab-galat";
 
 export async function GET(req: Request) {
     const gate = await requirePermissionH("form_kontrol.view");
@@ -28,8 +30,8 @@ export async function GET(req: Request) {
         const salesCodes = scope.allowedSalesCodes ?? undefined;
         const result = await getJksList({ salesCode, salesCodes, principle, hariKunjungan, isActive: true }, limit, offset);
         return NextResponse.json({ ...result, page, limit });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("jks GET", e);
     }
 }
 
@@ -91,7 +93,7 @@ export async function POST(req: Request) {
             // JKS Web-LL (owner 13 Nov 2026): sheet "JKS semua sales" + peta salesman/principal pilihan Admin; SELALU mengganti JKS lama
             // principal itu ("Diganti per principal"), dan satu baris bermasalah = tidak ada yang ditulis.
             const sheetWebLl = cariSheetWebLl(wb.SheetNames);
-            if (sheetWebLl) return imporWebLl(XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[sheetWebLl], { defval: "" }),
+            if (sheetWebLl) return await imporWebLl(XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[sheetWebLl], { defval: "" }),
                 form.get("peta"), gate.session.user);
             const sheet = wb.Sheets[wb.SheetNames[0]];
             if (!sheet) return NextResponse.json({ error: "Sheet kosong" }, { status: 400 });
@@ -118,7 +120,8 @@ export async function POST(req: Request) {
         }
         return NextResponse.json({ success: true, ...result, ditolak: baris });
     } catch (e: unknown) {
-        return NextResponse.json({ error: e instanceof Error ? e.message : "Gagal import" }, { status: 500 });
+        // Sebabnya saja: pesan galat kueri memuat seluruh baris berkas.
+        return galatRute("jks POST", e, { error: sebabGalat(e) ?? "Gagal import" });
     }
 }
 
@@ -148,14 +151,19 @@ async function imporWebLl(rows: Record<string, unknown>[], petaMentah: FormDataE
             ? `Impor JKS dibatalkan, tidak ada yang ditulis: ${galat.length} baris bermasalah — ${contoh}${galat.length > 5 ? `; dan ${galat.length - 5} baris lain` : ""}. Perbaiki peta atau berkasnya lalu ulangi.`
             : "Berkas tidak berisi baris JKS." }, { status: 400 });
     }
-    const { ditolak, gantiBatal, ...hasil } = await upsertJksRows(baris, { ganti: true });
+    const principal = [...new Set(baris.map((b) => b.principle))];
+    // JKS, titik toko, dan catatan audit berhasil bersama atau batal bersama.
+    const { ditolak, gantiBatal, koordinatBaru, ...hasil } = await db.transaction(async (tx) => {
+        const h = await upsertJksRows(baris, { ganti: true }, tx);
+        if (h.gantiBatal) return { ...h, koordinatBaru: 0 };
+        const koordinatBaru = await isiKoordinatLapangan(koordinat, user.id, tx);
+        await writeKontrolAudit("jks", principal.join(","), "impor_webll", user.id, user.name ?? null,
+            { principal, baris: baris.length, dinonaktifkan: h.dinonaktifkan, koordinatBaru, peta }, tx);
+        return { ...h, koordinatBaru };
+    });
     if (gantiBatal) {
         return NextResponse.json({ kode: "GANTI_DIBATALKAN", ditolak: ditolak.map((d) => ({ baris: d.indeks + 2, kode: d.custCode, pesan: `Hari "${d.hari}" tidak dikenal.` })),
             error: "Impor JKS dibatalkan, tidak ada yang ditulis." }, { status: 400 });
     }
-    const koordinatBaru = await isiKoordinatLapangan(koordinat, user.id);
-    const principal = [...new Set(baris.map((b) => b.principle))];
-    await writeKontrolAudit("jks", principal.join(","), "impor_webll", user.id, user.name ?? null,
-        { principal, baris: baris.length, dinonaktifkan: hasil.dinonaktifkan, koordinatBaru, peta });
     return NextResponse.json({ success: true, format: "webll", ...hasil, ditolak: [], koordinatBaru });
 }

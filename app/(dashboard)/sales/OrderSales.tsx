@@ -5,9 +5,9 @@
  *   belum ditautkan ke karyawan salesman Accurate melihat penjelasan "hubungi Admin", bukan formulir kosong.
  * Caller: ./page.tsx (/sales; dibatasi izin `websales.create`, bukan `order.create`).
  * Dependensi: /api/customers/search, /api/customers/rute (toko rute -> pelanggan cabang), /api/items/search, /api/orders/preview (components/order/*; pratinjau membawa `sidik`), FastAPI
- *   /websales/orders (simpan WAJIB membawa `sidik` pratinjau terakhir; + /api/me untuk CSRF); ../form-kontrol/lapangan (ambilJson, PESAN_SINYAL, toko rute tersimpan); ../form-kontrol/shared (hariIniWita); components/fiori/*;
+ *   /websales/orders (simpan WAJIB membawa `sidik` pratinjau terakhir; lewat ../orders/order-ui fastapi, yang mengurus token CSRF); ../form-kontrol/lapangan (PESAN_SINYAL, toko rute tersimpan); ../form-kontrol/shared (hariIniWita); components/fiori/*;
  *   lib/promo-ui (rupiah); lib/tampil (KOSONG, tanggalWita, waktuWita).
- * Main Functions: OrderSales, send, csrfHeader.
+ * Main Functions: OrderSales.
  * Side Effects: HTTP; permintaan order masuk ke basis data Web Sales yang terpisah. Payload POST sama dengan halaman lama (tanggal
  *   order bawaan = hari ini WITA, bukan UTC); channel + kode pelanggan kini dari hasil pencarian master.
  *
@@ -38,19 +38,17 @@ import { BarisKurangStok, CatatanKurangStok, KurangTertunda, useStokOrder, type 
 import { KartuPromoBaris, PanelPromo, PromoBarisInfo } from "@/components/order/PanelPromo";
 import { alasanKunciBarang, galatDariJawaban, galatTidakDitemukan, hargaCabangDefault, kalimatGalat, kalimatPenolakan, kunciHarga, labelSatuan, jumlahSah, pecahSaran, pratinjauBerubah, tanggalSah, type BarangPilih, type Cakupan, type Galat, type PelangganPilih } from "@/components/order/order-cabang";
 import { bacaBarangKode, cocokkanTokoRute, hitungPratinjau, muatCakupan, type Pratinjau, type TokoRuteCocok } from "@/components/order/order-cabang-api";
-import { resolveApiBase } from "@/lib/apiBase";
 import { rupiah } from "@/lib/promo-ui";
 import { PILIHAN } from "@/lib/stok/aturan";
 import { sisipkanBaris } from "@/lib/riwayat-beli";
 import { RiwayatBeli } from "@/components/order/RiwayatBeli";
 import { KOSONG, tanggalWita, waktuWita } from "@/lib/tampil";
-import { PESAN_SINYAL, RUTE_TERSIMPAN, ambilJson, bacaRuteTersimpan, type Jawaban } from "../form-kontrol/lapangan";
+import { PESAN_SINYAL, RUTE_TERSIMPAN, bacaRuteTersimpan } from "../form-kontrol/lapangan";
 import { hariIniWita } from "../form-kontrol/shared";
-
-const API_BASE = resolveApiBase();
+import { fastapi } from "../orders/order-ui";
 
 /** `barang` null + `bacaan` null = baris baru (belum memilih barang); `bacaan` = barang dari draf sedang/gagal dibaca. */
-type Line = { code: string; unit: string; quantity: string; barang: BarangPilih | null; bacaan: BacaanBarang | null };
+type Line = { /** Penanda baris di layar saja (tidak dikirim, tidak ikut draf): baris terhapus tidak meninggalkan mode cari ke baris berikutnya. */ id: number; code: string; unit: string; quantity: string; barang: BarangPilih | null; bacaan: BacaanBarang | null };
 type RequestRow = { id: string; outlet: string; channel: string; order_date: string; status: string; created_at: string; customer_no?: string | null; reject_code?: string | null; reject_reason?: string | null };
 
 /** Alat untuk isi `sebelumBarang` mode kunjungan: menambah baris order dari stok toko / item super. */
@@ -77,28 +75,8 @@ type DataCakupan = { cakupan?: Cakupan; blokir?: Galat };
 const tanpaLangganan = () => () => {};
 const hariIniKlien = () => hariIniWita();
 
-let cachedCsrf = "";
-async function csrfHeader(): Promise<Record<string, string>> {
-    if (!cachedCsrf) {
-        try {
-            const res = await fetch(`${API_BASE}/api/me`, { credentials: "include", signal: AbortSignal.timeout(15_000) });
-            const data = await res.json().catch(() => ({}));
-            if (res.ok && data.csrf_token) cachedCsrf = String(data.csrf_token);
-        } catch { /* backend masih memeriksa same-origin bila token tidak tersedia */ }
-    }
-    return cachedCsrf ? { "X-CSRF-Token": cachedCsrf } : {};
-}
-
-/** FastAPI Web Sales. status 0 = tanpa sinyal; data null = badan bukan JSON. */
-async function send(method: string, path: string, body?: unknown): Promise<Jawaban> {
-    return ambilJson(`${API_BASE}${path}`, {
-        method, credentials: "include",
-        body: body === undefined ? undefined : JSON.stringify(body),
-        headers: { "Content-Type": "application/json", ...(await csrfHeader()) },
-    });
-}
-
-const emptyLine = (): Line => ({ code: "", unit: "", quantity: "1", barang: null, bacaan: null });
+let nomorId = 0;
+const emptyLine = (): Line => ({ id: ++nomorId, code: "", unit: "", quantity: "1", barang: null, bacaan: null });
 
 /** Satu satuan saja = dipilih otomatis; satuan lama dipertahankan bila masih ada; selain itu kosong (satuan tidak pernah ditebak: selisih bisa 72x). */
 const satuanAwal = (b: BarangPilih, lama: string) => (b.units.some((u) => u.unit === lama) ? lama : b.units.length === 1 ? b.units[0].unit : "");
@@ -175,8 +153,8 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
     // Web Sales menolak tanggal lain dengan TANGGAL_BUKAN_HARI_INI).
     const orderDate = hariIni;
     const [note, setNote] = useState("");
-    const [lines, setLines] = useState<Line[]>([emptyLine()]);
-    const barisBaru = (b: BarangPilih, unit: string, quantity: string): Line => ({ code: b.no, unit, quantity, barang: b, bacaan: null });
+    const [lines, setLines] = useState<Line[]>(() => [emptyLine()]);
+    const barisBaru = (b: BarangPilih, unit: string, quantity: string): Line => ({ ...emptyLine(), code: b.no, unit, quantity, barang: b });
     const stok = useStokOrder({ lines, setLines, barisBaru, kosong: emptyLine, toko: kodePel.trim() });
     const [hasil, setHasil] = useState<{ key: string; p: Pratinjau } | null>(null);
     const [ulangPratinjau, setUlangPratinjau] = useState(0);
@@ -218,7 +196,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
         setOutlet(d.outlet); setNote(d.note); setTidakPasti(d.tidakPasti); setSukses(""); stok.pulihkan(d.kurang, d.kunciKurang);
         acBarang.current?.abort();
         const { signal } = acBarang.current = new AbortController();
-        setLines(d.lines.map((l) => ({ ...l, barang: null, bacaan: l.code.trim() ? { jenis: "memuat", kode: l.code.trim() } : null })));
+        setLines(d.lines.map((l) => ({ ...emptyLine(), ...l, bacaan: l.code.trim() ? { jenis: "memuat", kode: l.code.trim() } : null })));
         const p = d.customerNo.trim() ? await pel.bacaKode(d.customerNo) : null;
         if (!p) {
             setLines((prev) => prev.map((l) => (l.bacaan ? { ...l, bacaan: { jenis: "galat", kode: l.code.trim(), galat: galatMenungguPelanggan(l.code.trim()) } } : l)));
@@ -230,7 +208,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
     function buangDraf() { hapusPonsel(kunciDraf); setDialog(null); setDiputuskan(true); }
 
     const muatOrder = useCallback(async (): Promise<Load<RequestRow[]>> => {
-        const j = await send("GET", "/websales/orders");
+        const j = await fastapi("GET", "/websales/orders");
         if (j.status >= 200 && j.status < 300 && j.data) return { status: "siap", data: (j.data.requests as RequestRow[]) ?? [] };
         return {
             status: "galat",
@@ -305,7 +283,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
     };
     const lepasBarang = (index: number) => {
         ubahIsian();
-        setLines((prev) => prev.map((line, i) => (i === index ? { ...emptyLine() } : line)));
+        setLines((prev) => prev.map((line, i) => (i === index ? { ...emptyLine(), id: line.id } : line)));
     };
 
     const lengkap = lines.filter(barisSiap);
@@ -362,7 +340,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
         try { await kirimSekali(isi, sidik, kurang); } finally { mengirim.current = false; }
     }
     async function kirimSekali(isi: Omit<DrafOrder, "disimpan" | "tidakPasti">, sidik: string, kurang: Awaited<ReturnType<typeof stok.periksa>>) {
-        const j = await send("POST", "/websales/orders", {
+        const j = await fastapi("POST", "/websales/orders", {
             outlet, channel, order_date: orderDate, note, customer_no: kodePel.trim(), sidik,
             lines: lengkap.map((line) => ({ code: line.code.trim(), unit: line.unit, quantity: line.quantity })),
         });
@@ -572,7 +550,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                                     const berlakuHarga = line.barang?.hargaUntuk === kunciHarga(pelanggan?.id, orderDate);
                                     return (
                                         // Nomor baris dibuat eksplisit: di layar HP baris kedua dan ketiga terlihat sama saja, dan sales mengoreksi baris yang salah.
-                                        <li key={index} className="fi-sect-in" style={{ borderBottom: "1px solid var(--line)" }} aria-label={`Barang ${index + 1}`}>
+                                        <li key={line.id} className="fi-sect-in" style={{ borderBottom: "1px solid var(--line)" }} aria-label={`Barang ${index + 1}`}>
                                             <div className="flex items-center justify-between gap-2">
                                                 <span className="fi-tag">Barang {index + 1}</span>
                                                 {lines.length > 1 && (

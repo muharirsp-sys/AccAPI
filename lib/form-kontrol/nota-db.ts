@@ -568,8 +568,9 @@ export async function muatFormTagihan(tanggal: string, salesCodes: string[] | nu
     const sisa = new Map((ids.length === 0 ? [] : await db.select({ id: salesInvoiceCache.id, sisa: salesInvoiceCache.outstanding })
         .from(salesInvoiceCache).where(inArray(salesInvoiceCache.id, ids))).map((r) => [Number(r.id), r.sisa == null ? null : Math.max(0, Number(r.sisa))]));
     const namaPer = new Map(nama.map((n) => [n.salesCode, n.salesName]));
-    // P0.4 (Q1089): uang yang sudah diterima kunjungan tetapi belum diposting, per nota (dibanding sisa cache sekarang).
-    const menunggu = await menungguPostingFaktur(new Map([...sisa].flatMap(([id, v]) => v == null ? [] : [[id, v] as [number, number]])), tanggal).catch(() => new Map<number, number>());
+    // P0.4 (Q1089): uang yang sudah diterima kunjungan tetapi belum diposting, per nota (dibanding sisa cache sekarang). Gagal dibaca = form
+    // gagal dibaca: tanpa angka ini nota yang sudah dibayar tampak belum dibayar.
+    const menunggu = await menungguPostingFaktur(new Map([...sisa].flatMap(([id, v]) => v == null ? [] : [[id, v] as [number, number]])), tanggal);
     return head.map((h) => {
         const k: KunjunganTagih[] = kunjungan.filter((x) => x.salesCode === h.salesCode);
         return { formId: h.id, salesCode: h.salesCode, salesName: namaPer.get(h.salesCode) ?? h.salesCode, dibuatPada: h.dibuatPada.toISOString(),

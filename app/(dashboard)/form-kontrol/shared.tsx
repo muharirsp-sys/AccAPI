@@ -1,19 +1,20 @@
 /*
  * Tujuan: Tipe, konstanta, dan helper bersama Form Kontrol (shell, tab tim, tab salesman, kunjungan).
  * Caller: form-kontrol/FormKontrol.tsx (shell), tabs/*, spv-dashboard/DashboardSpv.tsx, visit/[custCode]/*, supervisor-review/*.
- * Dependensi: React (context izin), components/fiori/interactive (tipe Load), lib/tampil (KOSONG, waktuWita).
- * Main Functions: TABS, hariIniWita, rentangWita, IzinFkCtx/useIzinFk/alasanIzinFk, ambilFk, tulisFk, useNooMenunggu, principalAwal, penjelasanTanpaJks,
- *   labelPola, compareRoute, visitDurationMin.
+ * Dependensi: React (context izin), components/fiori/interactive (tipe Load), lib/tampil (KOSONG, tanggalWita, waktuWita), header x-tersimpan
+ *   dari public/sw.js.
+ * Main Functions: TABS, hariIniWita, rentangWita, IzinFkCtx/useIzinFk/alasanIzinFk, ambilBertanda, dariSalinan, DataTersimpan, ambilFk, tulisFk,
+ *   useNooMenunggu, principalAwal, penjelasanTanpaJks, labelPola, compareRoute, visitDurationMin, useDebounced, bulanTerakhir.
  * Side Effects: ambilFk/tulisFk melakukan HTTP ke /api/form-kontrol/*; sisanya pure.
  */
 "use client";
 
-import { createContext, useCallback, useContext, useEffect } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { useLoad, type Load } from "@/components/fiori/interactive";
-import { StatusBadge } from "@/components/fiori/core";
+import { Button, MessageStrip, StatusBadge } from "@/components/fiori/core";
 import { lokasiPerkiraan, type StatusPelanggan } from "@/lib/form-kontrol/constants";
 import type { StatusNoo } from "@/lib/form-kontrol/noo-aturan";
-import { KOSONG, waktuWita } from "@/lib/tampil";
+import { KOSONG, tanggalWita, waktuWita } from "@/lib/tampil";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -227,6 +228,57 @@ export function useIzinFk(aksi: "view" | "submit" | "manage"): string | undefine
     return alasanIzinFk(useContext(IzinFkCtx), aksi);
 }
 
+/** Kode sales yang diketik dipakai sesudah berhenti mengetik, supaya data tidak dimuat tiap huruf. */
+export function useDebounced(value: string, ms: number) {
+    const [v, setV] = useState(value);
+    useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
+    return v;
+}
+
+const NAMA_BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+/** Pilihan bulan dari bulan `hari` (yyyy-mm-dd) mundur `n` bulan, terbaru dulu: melewati pergantian tahun. */
+export function bulanTerakhir(hari: string, n = 13): { nilai: string; label: string }[] {
+    const [tahun, bulan] = hari.split("-").map(Number);
+    return Array.from({ length: n }, (_, i) => {
+        const ke = tahun * 12 + bulan - 1 - i, t = Math.floor(ke / 12), b = ke % 12;
+        return { nilai: `${t}-${String(b + 1).padStart(2, "0")}`, label: `${NAMA_BULAN[b]} ${t}` };
+    });
+}
+
+/** Alamat data yang terakhir dijawab dari salinan ponsel (public/sw.js): jam simpannya dan layar yang memintanya. */
+const salinan = new Map<string, { waktu: string; layar: string }>();
+const pendengar = new Set<() => void>();
+const layarIni = () => globalThis.location?.href ?? "";
+
+/** fetch untuk baca data layar; jawaban dari salinan ponsel dicatat supaya DataTersimpan menyebut jamnya. */
+export async function ambilBertanda(url: string, init?: RequestInit): Promise<Response> {
+    const layar = layarIni();
+    const res = await fetch(url, init);
+    const waktu = res.headers.get("x-tersimpan");
+    if (waktu) salinan.set(url, { waktu, layar });
+    if (waktu || salinan.delete(url)) pendengar.forEach((f) => f());
+    return res;
+}
+/** true = bacaan terakhir alamat ini berasal dari salinan ponsel, bukan dari server. */
+export const dariSalinan = (url: string) => salinan.has(url);
+
+/** Strip "Data tersimpan jam 08.12" bila ada data layar ini yang berasal dari salinan ponsel (paling lama yang disebut). */
+export function DataTersimpan() {
+    const waktu = useSyncExternalStore(
+        (f) => { pendengar.add(f); return () => { pendengar.delete(f); }; },
+        () => [...salinan.values()].filter((s) => s.layar === layarIni()).map((s) => s.waktu).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? "",
+        () => "",
+    );
+    if (!waktu) return null;
+    const [tanggal, jam] = waktuWita(waktu).split(" ");
+    return (
+        <MessageStrip tone="warn" title={`Data tersimpan ${tanggal === tanggalWita(new Date()) ? "" : `${tanggal} `}jam ${jam}.`}>
+            Server belum menjawab, jadi isinya bisa sudah berubah. Muat ulang saat sinyal membaik.{" "}
+            <Button variant="tertiary" onClick={() => window.location.reload()}>Muat ulang</Button>
+        </MessageStrip>
+    );
+}
+
 async function bacaJson(res: Response): Promise<Record<string, unknown> | null> {
     const text = await res.text();
     if (!text) return {};
@@ -270,7 +322,7 @@ function pesanServer(res: Response, data: Record<string, unknown> | null): strin
 /** GET → Load. Galat jaringan/HTTP/badan bukan JSON jadi status galat berkalimat Indonesia — tidak pernah tampil sebagai kosong. */
 export async function ambilFk<T>(url: string, pick: (json: Record<string, unknown>) => T, umum: string): Promise<Load<T>> {
     try {
-        const res = await fetch(url, { cache: "no-store" });
+        const res = await ambilBertanda(url, { cache: "no-store" });
         const data = await bacaJson(res);
         if (!res.ok || data === null) return { status: "galat", error: `${umum}${pesanServer(res, data)}` };
         return { status: "siap", data: pick(data) };
@@ -325,7 +377,7 @@ export async function tulisFk(url: string, opsi: { method?: "POST" | "PUT"; body
         throw new TulisTidakPasti(PESAN_TIDAK_PASTI);
     }
     if (res.status >= 502 || data === null) throw new TulisTidakPasti(PESAN_TIDAK_PASTI);
-    // `status` ikut dibawa: 4xx = tidak ada yang ditulis; 500 bisa berarti sebagian sudah ditulis (mis. impor JKS per baris).
+    // `status` ikut dibawa: 4xx = tidak ada yang ditulis; 500 bisa berarti sebagian sudah ditulis (mis. unggah koordinat).
     if (!res.ok) throw Object.assign(new Error(`${opsi.gagal}${pesanServer(res, data)}`), { status: res.status });
     return data;
 }

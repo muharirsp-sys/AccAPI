@@ -9,6 +9,7 @@ import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { resolveScope, writeKontrolAudit } from "@/lib/form-kontrol";
 import { hapusAcuanWajah } from "@/lib/form-kontrol/wajah-db";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function POST(req: Request) {
     const gate = await requirePermissionH("form_kontrol.manage");
@@ -22,7 +23,7 @@ export async function POST(req: Request) {
         const dihapus = await hapusAcuanWajah(salesCode);
         if (dihapus) await writeKontrolAudit("wajah_acuan", salesCode, "hapus", session.user.id, session.user.name, { salesCode });
         return NextResponse.json({ success: true, dihapus });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("wajah-acuan POST", e);
     }
 }

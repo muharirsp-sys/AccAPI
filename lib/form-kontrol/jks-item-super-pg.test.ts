@@ -13,7 +13,7 @@ import { pasangKunjungan } from "./uji-skema.ts";
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
 const TABEL = ["user", "sales_profile", "jks_master", "ao_control_daily", "merchandising_check", "kontrol_audit_log", "customer", "branch",
-    "accurate_employee", "item"];
+    "accurate_employee", "item", "sm_control"];
 const skema = `uji_jksis_${randomUUID().slice(0, 8)}`;
 let admin: Pool;
 let pool: Pool;
@@ -95,4 +95,51 @@ test("PG merchandising + penawaran item super: satu transaksi, ON CONFLICT mempe
     const tolak = await fk.saveMerchandising({ ...kunci, custCode: "C-3", ...merch, tawaran: [{ kodeBarang: "C1", namaBarang: "C", ditawarkan: false, dipesan: null, alasan: "STOK_ADA", catatan: null }] });
     assert.ok("galat" in tolak);
     assert.equal((await pool.query(`SELECT 1 FROM tawaran_item_super WHERE cust_code = 'C-3'`)).rowCount, 0);
+});
+
+const barisImpor = (custCode: string, isi: Record<string, unknown> = {}) => ({ salesCode: "S-I", salesName: "SALES I", custCode, custName: `TOKO ${custCode}`, hariKunjungan: "Senin",
+    mingguPattern: "all", principle: "PRINCIPLE I", ...isi });
+const aktifImpor = async () => (await pool.query(`SELECT cust_code, cust_name FROM jks_master WHERE principle = 'PRINCIPLE I' AND is_active ORDER BY 1`)).rows
+    .map((r) => `${r.cust_code} ${r.cust_name}`);
+
+test("PG impor JKS: satu baris gagal = seluruh berkas batal, termasuk penonaktifan dan toko yang sudah sempat ditulis", { skip: pgSkip }, async () => {
+    await fk.upsertJksRows([barisImpor("I-1"), barisImpor("I-2")]);
+    const rusak = [barisImpor("I-1", { custName: "NAMA BARU" }), barisImpor("I-3"), barisImpor("I-4", { salesName: null })];
+    await assert.rejects(fk.upsertJksRows(rusak as Parameters<typeof fk.upsertJksRows>[0], { ganti: true }));
+    assert.deepEqual(await aktifImpor(), ["I-1 TOKO I-1", "I-2 TOKO I-2"]);
+});
+
+test("PG impor JKS: berkas besar dengan toko kembar = hitungan sama seperti per baris, baris terakhir yang menang", { skip: pgSkip }, async () => {
+    await pool.query("DELETE FROM jks_master WHERE principle = 'PRINCIPLE I'");
+    await fk.upsertJksRows([barisImpor("I-2")]);
+    const r = await fk.upsertJksRows([barisImpor("I-1", { custName: "LAMA" }), ...Array.from({ length: 1100 }, (_, i) => barisImpor(`J-${i}`)),
+        barisImpor("I-1", { custName: "TERAKHIR", hariKunjungan: "selasa" })], { ganti: true });
+    assert.deepEqual([r.imported, r.skipped, r.ditolak.length, r.dinonaktifkan], [1102, 0, 0, [{ salesCode: "S-I", principle: "PRINCIPLE I", jumlah: 1 }]]);
+    const aktif = await aktifImpor();
+    assert.equal(aktif.length, 1101);
+    assert.equal(aktif[0], "I-1 TERAKHIR");
+    assert.equal((await pool.query(`SELECT hari_kunjungan h FROM jks_master WHERE cust_code = 'I-1'`)).rows[0].h, "Selasa");
+});
+
+test("PG merchandising: dua simpan bersamaan = satu baris", { skip: pgSkip }, async () => {
+    const kunci = { salesCode: "S-B", custCode: "C-1", principle: "PRINCIPLE A", date: "2026-11-16" };
+    const merch = { produkJelas: true, displayRapi: true, dibersihkan: true, ditataulang: true, posisiMudah: true, semuaSku: true, dibuatOleh: "u2" };
+    // Tulis ditahan sampai kedua simpan sudah lewat pembacaannya: tanpa kunci, keduanya menyisipkan.
+    const penahan = await pool.connect();
+    await penahan.query("BEGIN; LOCK TABLE merchandising_check IN SHARE MODE");
+    const simpan = Promise.all([1, 2].map(() => fk.saveMerchandising({ ...kunci, ...merch })));
+    await new Promise((ok) => setTimeout(ok, 500));
+    await penahan.query("COMMIT");
+    penahan.release();
+    await simpan;
+    assert.equal((await pool.query(`SELECT count(*)::int n FROM merchandising_check WHERE cust_code = 'C-1'`)).rows[0].n, 1);
+});
+
+test("PG Kontrol SM: catatan terbaru hari itu yang tampil", { skip: pgSkip }, async () => {
+    for (const n of ["pertama", "kedua"]) await fk.saveSmControl({ smName: "SM A", date: "2026-11-16", coachingNote: n });
+    await pool.query(`UPDATE sm_control SET created_at = created_at + interval '1 second' WHERE coaching_note = 'kedua'`);
+    // Baris lama ditulis ulang supaya urutan simpan di tabel bukan urutan waktu.
+    await pool.query(`WITH x AS (DELETE FROM sm_control WHERE coaching_note = 'pertama' RETURNING *) INSERT INTO sm_control SELECT * FROM x`);
+    await pool.query(`WITH x AS (DELETE FROM sm_control WHERE coaching_note = 'kedua' RETURNING *) INSERT INTO sm_control SELECT * FROM x`);
+    assert.equal((await fk.getSmControl("SM A", "2026-11-16"))[0].coachingNote, "kedua");
 });

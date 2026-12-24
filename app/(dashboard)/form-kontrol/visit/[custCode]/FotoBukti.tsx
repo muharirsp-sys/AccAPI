@@ -2,7 +2,7 @@
  * Tujuan: Satu slot foto bukti kunjungan (check-in, butir merchandising, check-out) untuk wizard Kunjungan (Fiori S5, it05 #9):
  *   ambil foto → unggah → simpan lewat pemanggil; bila gagal (tanpa sinyal/server), foto TETAP di layar dengan Coba lagi dan Ambil ulang.
  * Caller: ./Kunjungan.tsx.
- * Dependensi: components/form-kontrol/camera-capture (kamera), lib/form-kontrol/location (GPS), ../../lapangan (kirimFk, GagalKirim),
+ * Dependensi: components/form-kontrol/camera-capture (kamera), lib/image/compress (kecilkanFoto), lib/form-kontrol/location (GPS), ../../lapangan (kirimFk, GagalKirim),
  *   components/fiori/*. `butir` (nama butir merchandising) dipakai sebagai nama aksesibel tombol supaya enam tombol "Foto" tidak kembar.
  * Main Functions: FotoBukti.
  * Side Effects: kamera + izin lokasi; POST /api/upload/form-kontrol (FormData sama dengan kode lama: file, salesName, custName, lat, lng);
@@ -27,6 +27,7 @@ import { MAKS_ALASAN, MIN_ALASAN, kalimatLuarRadius, periksaRadius, type TitikTo
 import { adalahFotoLuring } from "@/lib/form-kontrol/luring";
 import { simpanFotoLuring, useSrcFoto } from "../../luring";
 import CameraCapture from "@/components/form-kontrol/camera-capture";
+import { kecilkanFoto } from "@/lib/image/compress";
 import { PESAN_GPS_KUNJUNGAN, ambilLokasiKunjungan, getCurrentCoords, type GeoCoords } from "@/lib/form-kontrol/location";
 import { GagalKirim, PESAN_SINYAL, kirimFk } from "../../lapangan";
 
@@ -202,7 +203,7 @@ export default function FotoBukti({ label, judulGagal, akibat, existingUrl, buti
             {!kecil && disabledReason && <p className="fi-small fi-why">{disabledReason}</p>}
             {!kecil && <p className="fi-small fi-subtle">{wajibLokasi ? "Foto langsung dari kamera · GPS wajib menyala; lokasi dan waktu tercatat otomatis."
                 : "Foto langsung dari kamera · lokasi dan waktu tercatat otomatis."}</p>}
-            <CameraCapture open={kamera} onClose={() => setKamera(false)} onCapture={async (blob) => ambil(blob)}
+            <CameraCapture open={kamera} onClose={() => setKamera(false)} onCapture={async (blob) => ambil(await kecilkanFoto(blob))}
                 {...(selfie ? { judul: "Selfie check-in", kameraAwal: "user" as const } : {})} />
         </div>
     );

@@ -1,7 +1,7 @@
 /*
  * Tujuan: Bagian bersama layar Order Masuk Fiori (it06): tipe order FastAPI + antrean, panggilan FastAPI ber-CSRF, status order
  *   "sampai faktur" (status order FastAPI ditimpa status Antrean Faktur bila sudah antre), dan teks sumber/nomor order.
- * Caller: ./OrderMasuk.tsx (List Report), ./OrderBaru.tsx (form), ./OrderDetail.tsx (Object Page + dialog Antrekan).
+ * Caller: ./OrderMasuk.tsx (List Report), ./OrderBaru.tsx (form), ./OrderDetail.tsx (Object Page + dialog Antrekan), ../sales/OrderSales.tsx (fastapi).
  * Dependensi: lib/apiBase (FastAPI), lib/promo-ui (rupiah), lib/tampil (KOSONG), ../form-kontrol/lapangan (ambilJson, Jawaban),
  *   components/fiori/core (Tone).
  * Main Functions: fastapi, fastapiForm, nextApi, sukses, tidakPasti, pesanJawaban (+ kode O1), nomorOrder, sumberOrder, statusOrder, STATUS_ANTREAN, nilai,
@@ -32,8 +32,9 @@ export type OutboxRow = { orderId?: string; state: OutboxState; accurateNumber: 
 export type { PriceInfo } from "@/components/order/order-cabang";
 
 let cachedCsrf = "";
-async function csrfHeader(): Promise<Record<string, string>> {
-    if (!cachedCsrf) {
+async function csrfHeader(segar = false): Promise<Record<string, string>> {
+    if (!cachedCsrf || segar) {
+        cachedCsrf = "";
         try {
             const res = await fetch(`${API_BASE}/api/me`, { credentials: "include", signal: AbortSignal.timeout(15_000) });
             const data = await res.json().catch(() => ({}));
@@ -43,18 +44,24 @@ async function csrfHeader(): Promise<Record<string, string>> {
     return cachedCsrf ? { "X-CSRF-Token": cachedCsrf } : {};
 }
 
+/**
+ * Tulis ditolak 403 tanpa `kode` = diulang SEKALI dengan token baru: token kedaluwarsa sesudah 2 jam, dan FastAPI menolak token/izin
+ * sebelum menyimpan apa pun. Masih 403 = memang soal izin. Tulis tanpa jawaban pasti TIDAK diulang (order bisa dobel).
+ */
+async function kirimToken(path: string, init: RequestInit): Promise<Jawaban> {
+    const kirim = async (segar = false) => ambilJson(`${API_BASE}${path}`, { ...init, credentials: "include", headers: { ...init.headers, ...(await csrfHeader(segar)) } });
+    const j = await kirim();
+    return j.status === 403 && !j.data?.kode && init.method !== "GET" ? kirim(true) : j;
+}
+
 /** FastAPI order. status 0 = tidak sampai/tidak berjawab; data null = badan bukan JSON (mis. halaman galat proxy). */
 export async function fastapi(method: "GET" | "POST", path: string, body?: unknown): Promise<Jawaban> {
-    return ambilJson(`${API_BASE}${path}`, {
-        method, credentials: "include",
-        body: body === undefined ? undefined : JSON.stringify(body),
-        headers: { "Content-Type": "application/json", ...(await csrfHeader()) },
-    });
+    return kirimToken(path, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { "Content-Type": "application/json" } });
 }
 
 /** FastAPI dengan unggahan berkas (multipart); browser yang menulis batas multipart, jadi tanpa Content-Type. */
 export async function fastapiForm(path: string, form: FormData): Promise<Jawaban> {
-    return ambilJson(`${API_BASE}${path}`, { method: "POST", credentials: "include", body: form, headers: await csrfHeader() });
+    return kirimToken(path, { method: "POST", body: form });
 }
 
 /** Rute Next (/api/orders/…) dengan JSON; bentuk jawaban sama dengan `fastapi`. */

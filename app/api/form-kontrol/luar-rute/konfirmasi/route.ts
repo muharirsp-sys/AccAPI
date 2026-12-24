@@ -14,6 +14,7 @@ import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { konfirmasiLuarRute, periksaKeputusan, resolveScope } from "@/lib/form-kontrol";
 import { jawabGalat } from "@/lib/order-cabang";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function POST(req: Request) {
     const gate = await requirePermissionH("form_kontrol.submit");
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
         const hasil = await konfirmasiLuarRute({ id, salesCode, keputusan, aktorId: String(session.user.id), aktorNama: session.user.name ?? null });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         return NextResponse.json({ ok: true, row: hasil.row, jksLain: hasil.jksLain });
-    } catch {
-        return NextResponse.json({ ok: false, error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("luar-rute/konfirmasi POST", e, { ok: false, error: "Internal server error" });
     }
 }

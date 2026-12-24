@@ -22,6 +22,7 @@ import { getAllSalesProfiles, kunciNama, namaAkunPeran, pilihNamaAkun, resolveSc
 import { jawabGalat } from "@/lib/order-cabang";
 import { normalHp } from "@/lib/form-kontrol/noo-aturan";
 import { statusAcuanWajah } from "@/lib/form-kontrol/wajah-db";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 /** Satu opsi per nama (kunciNama); nama ganda tetap ditawarkan sekali — PUT menolaknya dengan NAMA_GANDA. */
 const unik = (nama: string[]) => [...new Map(nama.map((n) => [kunciNama(n), n])).values()];
@@ -38,8 +39,8 @@ export async function GET() {
         const acuan = await statusAcuanWajah(rows.map((r) => r.salesCode)).catch(() => null);
         return NextResponse.json({ rows: rows.map((r) => ({ ...r, wajahAcuan: acuan ? acuan.get(r.salesCode) ?? null : undefined })),
             spvOptions: unik(spv), smOptions: unik(sm) });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("sales-profiles GET", e);
     }
 }
 
@@ -79,7 +80,7 @@ export async function PUT(req: Request) {
             return jawabGalat({ status: 404, kode: "PROFIL_TIDAK_ADA", error: `Profil sales ${salesCode} tidak ditemukan; muat ulang Hierarki.` });
         }
         return NextResponse.json({ success: true, spvName: spvNama, smName: smNama, ...(adaHp && { noHp }), ...(adaSumber && { sumberOrder }) });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("sales-profiles PUT", e);
     }
 }

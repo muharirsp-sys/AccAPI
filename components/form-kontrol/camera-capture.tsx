@@ -29,6 +29,7 @@ export default function CameraCapture({ open, onClose, onCapture, judul = "Foto 
     const judulId = useId();
     const videoRef  = useRef<HTMLVideoElement>(null);
     const streamRef = useRef<MediaStream | null>(null);
+    const giliran = useRef(0); // kamera yang baru menyala sesudah dialog ditutup / kamera diganti langsung dimatikan
     const fileRef   = useRef<HTMLInputElement>(null);
     const [error, setError]     = useState<string | null>(null);
     const [preview, setPreview] = useState<string | null>(null); // object URL hasil capture
@@ -38,16 +39,19 @@ export default function CameraCapture({ open, onClose, onCapture, judul = "Foto 
     const [facing, setFacing]   = useState<"environment" | "user">(kameraAwal); // belakang default; check-in = depan
 
     const stopStream = useCallback(() => {
+        giliran.current++;
         streamRef.current?.getTracks().forEach(t => t.stop());
         streamRef.current = null;
     }, []);
 
     const startStream = useCallback(async () => {
+        const ini = ++giliran.current;
         setError(null); setStarting(true);
         try {
             const stream = await navigator.mediaDevices.getUserMedia({
                 video: { facingMode: { ideal: facing } }, audio: false,
             });
+            if (ini !== giliran.current) { stream.getTracks().forEach(t => t.stop()); return; }
             streamRef.current = stream;
             if (videoRef.current) {
                 videoRef.current.srcObject = stream;
@@ -55,8 +59,8 @@ export default function CameraCapture({ open, onClose, onCapture, judul = "Foto 
             }
         } catch {
             // ponytail: kamera gagal (izin ditolak / tak ada device) → fallback file input, jangan blok.
-            setError(PESAN_KAMERA);
-        } finally { setStarting(false); }
+            if (ini === giliran.current) setError(PESAN_KAMERA);
+        } finally { if (ini === giliran.current) setStarting(false); }
     }, [facing]); // ganti kamera → identitas berubah → effect restart stream dgn facingMode baru
 
     useEffect(() => {

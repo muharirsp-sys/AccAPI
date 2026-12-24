@@ -10,6 +10,7 @@ import { resolveRequestPermissions } from "@/lib/rbac/resolve";
 import { IZIN_TAGIHAN_KUNJUNGAN } from "@/lib/rbac";
 import { daftarTagihanKunjungan } from "@/lib/form-kontrol/nota-db";
 import { witaToday } from "@/lib/beranda";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function GET(req: Request) {
     const gate = await resolveRequestPermissions(req);
@@ -24,7 +25,7 @@ export async function GET(req: Request) {
     }
     try {
         return NextResponse.json({ ok: true, tanggal, rows: await daftarTagihanKunjungan(tanggal, hariIni) });
-    } catch {
-        return NextResponse.json({ ok: false, kode: "TAGIHAN_GAGAL", error: "Data tagihan kunjungan gagal dibaca." }, { status: 500 });
+    } catch (e) {
+        return galatRute("tagihan GET", e, { ok: false, kode: "TAGIHAN_GAGAL", error: "Data tagihan kunjungan gagal dibaca." });
     }
 }

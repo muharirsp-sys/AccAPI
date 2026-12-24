@@ -13,7 +13,7 @@ import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
 import CameraCapture from "@/components/form-kontrol/camera-capture";
 import { angkaIsian, keIsian } from "@/app/(dashboard)/pusat-barang/bersama";
 import { getCurrentCoords } from "@/lib/form-kontrol/location";
-import { compressEvidencePhoto } from "@/lib/image/compress";
+import { kecilkanFoto } from "@/lib/image/compress";
 import { ALASAN_GAGAL, ALASAN_TOLAK, LABEL_COD, fotoWajib, type IsianHasil, type MetodeCod } from "@/lib/pengiriman/aturan";
 import type { NotaRinci, SrbJalan } from "@/lib/pengiriman/db";
 import { angka, rp } from "./bersama";
@@ -22,8 +22,6 @@ import { angka, rp } from "./bersama";
 export type Laporan = { jenis: "nota" | "srb"; acuan: number; judul: string; data: Record<string, unknown>; foto: Blob | null };
 type Foto = { blob: Blob; url: string } | null;
 
-/** Dikecilkan di ponsel supaya hemat kuota; gagal dikecilkan = foto asli yang dipakai. */
-const kecilkan = async (b: Blob) => { try { const r = await compressEvidencePhoto(b, "kondisi"); return r.ok ? r.blob : b; } catch { return b; } };
 export function AmbilFoto({ foto, onFoto, judul, label, wajib }: { foto: Foto; onFoto: (f: Foto) => void; judul: string; label: string; wajib: boolean }) {
     const [buka, setBuka] = useState(false);
     return (
@@ -31,7 +29,7 @@ export function AmbilFoto({ foto, onFoto, judul, label, wajib }: { foto: Foto; o
             <span className="fi-label">{label}{wajib && <span className="fi-req" aria-hidden>*</span>}</span>
             {foto && <Image src={foto.url} alt={label} width={320} height={240} unoptimized style={{ width: "100%", maxHeight: 220, objectFit: "contain", borderRadius: "var(--r-md)", background: "var(--surface-2)" }} />}
             <span className="fi-btnrow"><Button icon={<Camera className="fi-icon" aria-hidden />} onClick={() => setBuka(true)}>{foto ? "Ambil ulang" : "Ambil foto"}</Button></span>
-            <CameraCapture open={buka} judul={judul} onClose={() => setBuka(false)} onCapture={async (b) => { const blob = await kecilkan(b); if (foto) URL.revokeObjectURL(foto.url); onFoto({ blob, url: URL.createObjectURL(blob) }); }} />
+            <CameraCapture open={buka} judul={judul} onClose={() => setBuka(false)} onCapture={async (b) => { const blob = await kecilkanFoto(b); if (foto) URL.revokeObjectURL(foto.url); onFoto({ blob, url: URL.createObjectURL(blob) }); }} />
         </div>
     );
 }

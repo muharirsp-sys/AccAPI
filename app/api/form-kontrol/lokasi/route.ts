@@ -17,6 +17,7 @@ import { witaToday } from "@/lib/beranda";
 import { SHEET_STATUS_TITIK, bacaStatusTitik } from "@/lib/form-kontrol/lokasi";
 import { antreanLokasi, daftarPengajuan, putuskanPengajuan, ringkasanLokasi, terapkanStatusTitik, tetapkanTitik } from "@/lib/form-kontrol/lokasi-db";
 import { BATAS_LAT, BATAS_LNG } from "@/lib/supervisor-review/ringkasan";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 const BATAS_BERKAS = 20 * 1024 * 1024;
 const STATUS_AJUAN = ["menunggu", "disetujui", "ditolak"] as const;
@@ -33,8 +34,8 @@ export async function GET(req: Request) {
         }
         if (bagian === "antrean") return NextResponse.json({ rows: await antreanLokasi(witaToday()) });
         return NextResponse.json({ ringkasan: await ringkasanLokasi() });
-    } catch {
-        return NextResponse.json({ error: "Data validasi lokasi belum berhasil dimuat." }, { status: 500 });
+    } catch (e) {
+        return galatRute("lokasi GET", e, { error: "Data validasi lokasi belum berhasil dimuat." });
     }
 }
 
@@ -94,7 +95,7 @@ export async function POST(req: Request) {
             return NextResponse.json({ success: true });
         }
         return NextResponse.json({ kode: "AKSI_TIDAK_DIKENAL", error: "Aksi tidak dikenal." }, { status: 400 });
-    } catch {
-        return NextResponse.json({ error: "Validasi lokasi gagal disimpan; tidak ada yang ditulis." }, { status: 500 });
+    } catch (e) {
+        return galatRute("lokasi POST", e, { error: "Validasi lokasi gagal disimpan; tidak ada yang ditulis." });
     }
 }

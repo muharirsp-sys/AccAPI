@@ -3,7 +3,7 @@
  *   tanpa sinyal, jawaban tidak pasti, dan penolakan server; normalisasi baris rute; daftar toko rute untuk Order Sales.
  * Caller: tabs/TabAo.tsx, tabs/TabNoOrder.tsx, tabs/TabLaporan.tsx, visit/[custCode]/Kunjungan.tsx, visit/[custCode]/FotoBukti.tsx,
  *   app/(dashboard)/sales/OrderSales.tsx (hanya RUTE_TERSIMPAN + bacaRuteTersimpan).
- * Dependensi: components/fiori/interactive (tipe Load), ./shared (AoRow).
+ * Dependensi: components/fiori/interactive (tipe Load), ./shared (AoRow, ambilBertanda).
  * Main Functions: ambilJson, bacaFk, kirimFk, GagalKirim, ditolakBukanRute, keBarisRute, useHariBeku, kemarinDari, simpanRute, bacaRuteTersimpan.
  * Side Effects: fetch (ambilJson/bacaFk/kirimFk); sessionStorage (simpanRute/bacaRuteTersimpan) — hanya tab peramban ini; interval 30 dtk
  *   + pendengar focus/visibilitychange (useHariBeku) untuk mendeteksi pergantian hari.
@@ -17,7 +17,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Load } from "@/components/fiori/interactive";
 import { LABEL_STATUS_NOO, type StatusNoo } from "@/lib/form-kontrol/noo-aturan";
 import { bacaStatusPelanggan } from "@/lib/form-kontrol/constants";
-import { hariIniWita, type AoRow } from "./shared";
+import { ambilBertanda, hariIniWita, type AoRow } from "./shared";
 
 export const PESAN_SINYAL = "Ponsel tidak tersambung ke server (tanpa sinyal).";
 
@@ -26,7 +26,7 @@ export type Jawaban = { status: number; data: Record<string, unknown> | null };
 
 export async function ambilJson(url: string, init?: RequestInit): Promise<Jawaban> {
     try {
-        const res = await fetch(url, { cache: "no-store", ...init });
+        const res = await ambilBertanda(url, { cache: "no-store", ...init });
         const text = await res.text();
         let data: Record<string, unknown> | null = null;
         try {

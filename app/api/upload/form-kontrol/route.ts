@@ -5,6 +5,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { UPLOAD_DIR, fotoTerbaca, labelWaktu, olahFoto } from "@/lib/form-kontrol/uploads";
 import { waktuFoto } from "@/lib/form-kontrol/luring";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 const MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024;
 
@@ -49,7 +50,7 @@ export async function POST(req: Request) {
         await writeFile(path.join(dir, filename), out);
 
         return NextResponse.json({ url: `/api/uploads/form-kontrol/${filename}` });
-    } catch {
-        return NextResponse.json({ error: "Upload failed" }, { status: 500 });
+    } catch (e) {
+        return galatRute("unggah-foto POST", e, { error: "Upload failed" });
     }
 }
