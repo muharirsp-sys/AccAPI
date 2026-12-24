@@ -42,6 +42,6 @@ test("status aturan: nonaktif mengalahkan masa berlaku; batas tanggal inklusif",
 test("beban: PRINCIPAL = klaim principal, selain itu beban distributor; kalimat artinya menyebutnya", () => {
     assert.equal(bebanDari("PRINCIPAL"), "principal");
     assert.equal(bebanDari("DISTRIBUTOR"), "distributor");
-    assert.match(artinya({ benefitBeban: "PRINCIPAL", benefitType: "DISC_PCT", benefitValue: "1.5", tierNo: 1, outletList: "LOYALTY", outletListMode: "EXCLUDE" }), /BUKAN peserta LOYALTY.*1,5%.*klaim principal/);
+    assert.match(artinya({ benefitBeban: "PRINCIPAL", benefitType: "DISC_PCT", benefitValue: "1.5", tierNo: 1, outletList: "LOYALTY", outletListMode: "EXCLUDE" }), /bukan peserta LOYALTY.*1,5%.*klaim principal/);
     assert.match(artinya({ benefitBeban: "DISTRIBUTOR", benefitType: "DISC_RP", benefitValue: "20000", customerCode: "C-AL0063" }), /^Outlet C-AL0063 dapat potongan Rp 20\.000.*beban distributor/);
 });

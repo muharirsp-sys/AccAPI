@@ -28,7 +28,7 @@ type Payload = { lists: ListInfo[]; members: Member[]; programs?: Program[]; dis
 type Tambah = { listName: string; codes: string; tier: string; periodStart: string; periodEnd: string; note: string };
 type Laporan = { tone: "pos" | "warn" | "neg"; judul: string; rincian: string[] };
 
-const modeLabel = (m: string) => (m === "EXCLUDE" ? "semua KECUALI peserta" : "hanya peserta");
+const modeLabel = (m: string) => (m === "EXCLUDE" ? "semua kecuali peserta" : "hanya peserta");
 
 /** Isian nama daftar yang memperlihatkan talinya ke aturan (datalist: promo berjalan bisa dipilih, daftar mandiri tetap bisa diketik). */
 function PilihDaftar({ id, label, value, onChange, lists, programs, onTunjuk, help, kunci, required }: {
@@ -47,11 +47,11 @@ function PilihDaftar({ id, label, value, onChange, lists, programs, onTunjuk, he
                 {lists.filter((e) => !programs.some((p) => p.suratProgram === e.name)).map((e) => <option key={`l-${e.name}`} value={e.name}>{`daftar yang sudah ada · ${e.members} toko`}</option>)}
             </datalist>
             {nama && (linked.length > 0
-                ? <p className="fi-small" style={{ color: "var(--pos)" }}>Tersambung ke {linked.map((l) => `${l.suratProgram} (${modeLabel(l.mode)}, ${l.rules} aturan)`).join("; ")}.</p>
-                : <MessageStrip tone="warn" title="Belum ada aturan promo yang menunjuk nama ini.">Selama begitu, daftarnya tidak memengaruhi gerbang mana pun.
+                ? <p className="fi-small" style={{ color: "var(--pos)" }}>Dipakai oleh {linked.map((l) => `${l.suratProgram} (${modeLabel(l.mode)}, ${l.rules} aturan)`).join("; ")}.</p>
+                : <MessageStrip tone="warn" title="Belum ada aturan promo yang memakai daftar ini.">Selama begitu, daftarnya tidak dipakai pemeriksaan faktur.
                     {onTunjuk && !kunci && programs.length > 0 && (
                         <span className="fi-page-bar" style={{ marginTop: 6 }}>
-                            <select className="fi-input" aria-label="Promo berjalan yang akan ditunjuk" value={pilihan} onChange={(e) => setTujuan(e.target.value)} style={{ width: "auto" }}>
+                            <select className="fi-input" aria-label="Promo berjalan yang akan memakai daftar ini" value={pilihan} onChange={(e) => setTujuan(e.target.value)} style={{ width: "auto" }}>
                                 <option value="">Pilih promo berjalan…</option>
                                 {programs.map((p) => <option key={p.suratProgram} value={p.suratProgram}>{`${p.suratProgram}${p.promoLabel ? ` · ${p.promoLabel}` : ""} (${p.rules} aturan)`}</option>)}
                             </select>
@@ -112,13 +112,13 @@ export default function DaftarOutlet({ bolehUbah }: { bolehUbah: boolean }) {
             const r = await kirim({ method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aksi: "tunjuk", listName: daftar, suratProgram: surat, paksa: denganPaksa }) });
             if (!r.ok) {
                 if (r.body.perluPaksa && !denganPaksa) { setPaksa({ nama: daftar, surat, pesan: String(r.body.error ?? "") }); return; }
-                if (denganPaksa) throw new Error(String(r.body.error ?? "Gagal menunjuk aturan ke daftar ini"));
-                setLaporan({ tone: "neg", judul: String(r.body.error ?? "Gagal menunjuk aturan ke daftar ini"), rincian: [] });
+                if (denganPaksa) throw new Error(String(r.body.error ?? "Aturan gagal dihubungkan ke daftar ini"));
+                setLaporan({ tone: "neg", judul: String(r.body.error ?? "Aturan gagal dihubungkan ke daftar ini"), rincian: [] });
                 return;
             }
             const sebelumnya = (r.body.sebelumnya as string[] | undefined) ?? [];
             setPaksa(null);
-            setLaporan({ tone: "pos", judul: `${r.body.aturanDitunjuk} aturan surat ${surat} kini menunjuk daftar ${daftar}${sebelumnya.length ? ` (sebelumnya ${sebelumnya.join(", ")})` : ""}.`, rincian: [] });
+            setLaporan({ tone: "pos", judul: `${r.body.aturanDitunjuk} aturan surat ${surat} kini memakai daftar ${daftar}${sebelumnya.length ? ` (sebelumnya ${sebelumnya.join(", ")})` : ""}.`, rincian: [] });
             muat();
         } finally {
             setSibuk(false);
@@ -154,7 +154,7 @@ export default function DaftarOutlet({ bolehUbah }: { bolehUbah: boolean }) {
             const ditolak = (b.ditolak as string[] | undefined) ?? [];
             setLaporan({
                 tone: ditolak.length ? "warn" : "pos",
-                judul: b.sumber === "surat" ? `Surat ${b.listName}: ${b.ditambah} outlet peserta dimuat${kembar}, ${b.aturanDitunjuk} aturan surat ini ditunjuk ke daftarnya${lewat}.` : `${b.ditambah} outlet masuk daftar ${b.listName}${kembar}.`,
+                judul: b.sumber === "surat" ? `Surat ${b.listName}: ${b.ditambah} outlet peserta dimuat${kembar}, ${b.aturanDitunjuk} aturan surat ini memakai daftarnya${lewat}.` : `${b.ditambah} outlet masuk daftar ${b.listName}${kembar}.`,
                 rincian: [...ditolak, ...((b.catatan as string[] | undefined) ?? [])],
             });
             muat();
@@ -227,7 +227,7 @@ export default function DaftarOutlet({ bolehUbah }: { bolehUbah: boolean }) {
                 </>}>
                 <div className="fi-sect-in">
                     <p className="fi-small fi-muted">Unggah surat yang mencetak daftar outletnya. Baris milik kode distributor kita diambil dan dipasang ke semua aturan surat itu.</p>
-            <details><summary>Daftar tidak tercetak, atau surat hasil scan</summary><p className="fi-small">Template dan berkas terpisah hanya untuk daftar yang tidak tercetak di surat, misalnya peserta loyalty kuartalan. Surat hasil scan dibaca OCR berbayar per halaman, hanya bila lapisan teksnya tidak menjawab.</p></details>
+            <details><summary>Daftar tidak tercetak, atau surat hasil scan</summary><p className="fi-small">Template dan berkas terpisah hanya untuk daftar yang tidak tercetak di surat, misalnya peserta loyalty kuartalan. Surat hasil scan dibaca OCR berbayar per halaman, hanya bila teksnya tidak bisa dibaca langsung.</p></details>
                     {bolehUbah && (
                         <div className="fi-formgrid">
                             <FormField label="Kode distributor kita" help="Tujuh angka di kolom KODE DIST lampiran surat.">{(a11y) => <input {...a11y} className="fi-input" placeholder="Tujuh angka" value={distCode} onChange={(e) => setDistCode(e.target.value)} />}</FormField>
@@ -258,11 +258,11 @@ export default function DaftarOutlet({ bolehUbah }: { bolehUbah: boolean }) {
                 {bolehUbah && list && <Button icon={<CalendarRange className="fi-icon" aria-hidden />} onClick={() => setPeriodeSemua({ periodStart: "", periodEnd: "" })} style={{ alignSelf: "end" }}>Ubah periode semua anggota {list} ({infoList?.members ?? members.length})…</Button>}
             </div>
             {lists.length > 0 && (
-                <ul className="fi-chips" aria-label="Daftar dan tali ke aturan">
+                <ul className="fi-chips" aria-label="Daftar dan aturan yang memakainya">
                     {lists.map((e) => (
                         <li key={e.name}>
                             <button type="button" className="fi-chip" aria-pressed={list === e.name} data-tone={e.linked.length ? undefined : "warn"} onClick={() => setList(list === e.name ? "" : e.name)}
-                                title={e.linked.length ? e.linked.map((l) => `${l.suratProgram}: ${modeLabel(l.mode)}, ${l.rules} aturan`).join("; ") : "Belum ada aturan promo yang menunjuk daftar ini"}>
+                                title={e.linked.length ? e.linked.map((l) => `${l.suratProgram}: ${modeLabel(l.mode)}, ${l.rules} aturan`).join("; ") : "Belum ada aturan promo yang memakai daftar ini"}>
                                 {e.name} · {e.members} toko · {e.linked.length ? e.linked.map((l) => `${l.suratProgram} ${l.mode === "EXCLUDE" ? "(kecuali)" : "(hanya)"}`).join(" · ") : "belum dipakai aturan"}
                             </button>
                         </li>
@@ -274,7 +274,7 @@ export default function DaftarOutlet({ bolehUbah }: { bolehUbah: boolean }) {
                 : data.status === "galat" && !data.data ? <div className="fi-panel"><ErrorState message={pesanGalat("Daftar outlet gagal dimuat.", data.error)} onRetry={muat} /></div>
                 : (
                     <ResponsiveTable<Member> title="Anggota daftar" count={members.length} columns={kolom} rows={members} rowKey={(m) => String(m.id)} status={data.status} error={data.error ? pesanGalat("Daftar outlet gagal dimuat.", data.error) : undefined} onRetry={muat}
-                        empty={{ title: "Belum ada outlet di daftar ini", message: "Selama daftarnya kosong, aturan yang menunjuknya tidak berlaku untuk siapa pun. Itu disengaja: lebih baik tertahan daripada lolos tanpa dasar." }}
+                        empty={{ title: "Belum ada outlet di daftar ini", message: "Selama daftarnya kosong, aturan yang memakainya tidak berlaku untuk toko mana pun, supaya tidak ada potongan yang lolos tanpa dasar." }}
                         mobileItem={(m) => <ListItem nama={m.customerName} title={m.customerCode} meta={`${m.listName} · ${tgl(m.periodStart) || "kapan pun"} – ${tgl(m.periodEnd) || "dikeluarkan"}`} badge={bolehUbah ? <Button variant="tertiary" onClick={() => setKeluarkan(m)}>Keluarkan…</Button> : undefined} />} />
                 )}
             {!data.data && data.status !== "memuat" && data.status !== "galat" && <EmptyState title="Belum ada daftar" />}
@@ -285,10 +285,10 @@ export default function DaftarOutlet({ bolehUbah }: { bolehUbah: boolean }) {
                     ["Berkas", berkas ? `${berkas.name} (${Math.max(1, Math.round(berkas.size / 1024))} KB)` : ""],
                     ["Kode distributor", distCode.trim() || "Belum diisi"],
                     ["Nama daftar", `${listName.trim() || "Belum diisi"}, dipakai bila berkas bukan surat; surat memakai nomornya sendiri`],
-                    ["Akibat", "Anggota masuk ke daftar. Bila berkas adalah surat, semua aturan surat itu ditunjuk ke daftarnya dan gerbang faktur mengikuti"],
+                    ["Akibat", "Anggota masuk ke daftar. Bila berkasnya surat, semua aturan surat itu memakai daftar ini dan pemeriksaan faktur mengikutinya"],
                 ]}
                 onConfirm={async () => { await unggah(berkas!); setBerkas(null); }} />
-            <ConfirmDialog open={paksa !== null} onClose={() => setPaksa(null)} tag="Ganti daftar" title={`Ganti daftar yang ditunjuk aturan ${paksa?.surat ?? ""}?`} confirmLabel="Ganti sekarang"
+            <ConfirmDialog open={paksa !== null} onClose={() => setPaksa(null)} tag="Ganti daftar" title={`Ganti daftar yang dipakai aturan ${paksa?.surat ?? ""}?`} confirmLabel="Ganti sekarang"
                 description={paksa?.pesan} onConfirm={() => tunjuk(paksa!.nama, paksa!.surat, true)}
                 facts={[["Daftar baru", paksa?.nama ?? ""], ["Akibat", "Peserta program ini berganti ke anggota daftar baru"]]} />
             <ConfirmDialog open={periodeSemua !== null} onClose={() => setPeriodeSemua(null)} tag="Periode" title={`Ubah periode ${infoList?.members ?? members.length} anggota daftar ${list}?`} confirmLabel="Ubah periode"
@@ -301,7 +301,7 @@ export default function DaftarOutlet({ bolehUbah }: { bolehUbah: boolean }) {
                 </div>
             </ConfirmDialog>
             <ConfirmDialog open={keluarkan !== null} onClose={() => setKeluarkan(null)} tag="Keluarkan" tone="negative" title={`Keluarkan ${keluarkan?.customerCode ?? ""} dari daftar ${keluarkan?.listName ?? ""}?`} confirmLabel="Keluarkan"
-                onConfirm={() => hapus(keluarkan!)} facts={[["Outlet", keluarkan?.customerName ?? ""], ["Akibat", "Aturan yang menunjuk daftar ini berhenti berlaku untuk outlet ini"]]} />
+                onConfirm={() => hapus(keluarkan!)} facts={[["Outlet", keluarkan?.customerName ?? ""], ["Akibat", "Aturan yang memakai daftar ini berhenti berlaku untuk outlet ini"]]} />
         </div>
     );
 }
