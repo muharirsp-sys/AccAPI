@@ -177,20 +177,24 @@ test("usulan G: tab Unggah Excel tanpa berkas = Kirim nonaktif dengan alasan ter
 });
 
 test("Format Pelunasan dengan retur yang tidak ketemu: strip + tombol Unduh retur manual, tanpa unduhan otomatis, nol POST", async ({ page }) => {
-    const proxy = await mockKonsol(page, () => ({ status: 200, body: { s: true, d: [], sp: { page: 1, pageCount: 1, rowCount: 0 } } }));
+    // Fakturnya ada (hanya INV/A/001); returnya tidak ada.
+    const proxy = await mockKonsol(page, (p) => ({ status: 200, body: { s: true, sp: { page: 1, pageCount: 1, rowCount: 1 },
+        d: p.endpointPath === "/api/sales-invoice/list.do" ? [{ number: "INV/A/001", primeOwing: 150000, customer: { customerNo: "PELANGGAN-A" }, branch: { name: "CABANG A" } }] : [] } }));
     const unduhan: string[] = [];
     page.on("download", (d) => unduhan.push(d.suggestedFilename()));
     await page.goto("/api-wrapper", NAV);
     await expect(page.getByRole("button", { name: KIRIM })).toBeEnabled(NAV);
     await page.getByLabel("Jenis data (endpoint API)").selectOption("salesReceiptBulkSave");
     await page.getByRole("button", { name: "Unggah Excel" }).click();
-    const ws = XLSX.utils.json_to_sheet([{ "Code Outlet": "PELANGGAN-A", "No. Nota": "INV/A/001", "Tunai": 100000, "No.SRB Rt Ktr": "SRB A.0001", "Pot.RT Ktr": 50000 }]);
+    const ws = XLSX.utils.json_to_sheet([{ "Code Outlet": "PELANGGAN-A", "No. Nota": "INV/A/001", "Tunai": 100000, "No.SRB Rt Ktr": "SRB A.0001", "Pot.RT Ktr": 50000 },
+        { "Code Outlet": "PELANGGAN-A", "No. Nota": "INV/A/002", "Tunai": 7000 }]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Pelunasan");
     await page.locator('input[type="file"]').setInputFiles({ name: "format-pelunasan.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         buffer: XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer });
     const strip = page.getByRole("status").filter({ hasText: "retur atau potongan lain yang belum diproses" });
     await expect(strip).toBeVisible(NAV);
+    await expect(page.getByRole("status").filter({ hasText: "1 baris berkas tidak ikut dikirim." })).toContainText("No. Nota tidak ditemukan di Accurate (pasti ditolak bila dikirim): baris data ke-2.");
     await page.waitForTimeout(2_000); // dulu setTimeout 800 ms mengunduh otomatis
     expect(unduhan).toEqual([]);
     const unduh = page.waitForEvent("download");

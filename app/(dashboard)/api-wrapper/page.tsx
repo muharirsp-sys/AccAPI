@@ -22,6 +22,8 @@ import type { Bebas } from "@/lib/pelunasan/sel";
 import Dialog from "@/components/ui/Dialog";
 import { deteksiFormatPelunasan, parsePelunasan } from "@/lib/pelunasan/parser";
 import { tanggalKemarin } from "@/lib/pelunasan/payload";
+import type { BarisDilewati } from "@/lib/pelunasan/alokasi";
+import { LABEL_DILEWATI } from "@/lib/pelunasan-wizard";
 import { pratinjauDuplikat, pratinjauRiwayatAccurate, type DuplicateConflictReason, type DuplicateReviewEntry } from "@/lib/pelunasan/pratinjau-ganda";
 import { workbookRouteParsers } from "./parsers";
 import { UKURAN_PAKET, kirimMassal, type NasibBaris } from "./kirim-massal";
@@ -111,6 +113,7 @@ export default function Home() {
   const [galatTinjau, setGalatTinjau] = useState<string | null>(null);
   const [logGalat, setLogGalat] = useState<Record<string, unknown>[] | null>(null);
   const [returManual, setReturManual] = useState<Record<string, unknown>[] | null>(null); // baris Retur Manual hasil parser Format Pelunasan
+  const [dilewati, setDilewati] = useState<BarisDilewati[]>([]); // baris Format Pelunasan yang tidak masuk kiriman
   const idTinjau = useId();
   const idAlasanKirim = useId();
 
@@ -139,6 +142,7 @@ export default function Home() {
     setResponseLog(null);
     setLogGalat(null);
     setReturManual(null);
+    setDilewati([]);
     setGalatPayload(null);
   };
 
@@ -214,6 +218,7 @@ export default function Home() {
             // Audit desain 001 (pola No 7): laporan Retur Manual tidak lagi diunduh otomatis lewat setTimeout; strip + tombol.
             const manualRows = hasil.manualRows;
             if (manualRows) setReturManual(manualRows);
+            setDilewati(hasil.counts.skipped);
             setPayloadStr(JSON.stringify(hasil.payload, null, 2));
             setInputMode("manual");
             e.target.value = '';
@@ -889,6 +894,14 @@ export default function Home() {
                     </div>
                   </MessageStrip>
                 )}
+                {dilewati.length > 0 && (
+                  <MessageStrip tone="warn" title={`${dilewati.length} baris berkas tidak ikut dikirim.`}>
+                    {[...new Set(dilewati.map((d) => d.reason))].map((alasan) => {
+                      const baris = dilewati.filter((d) => d.reason === alasan).map((d) => d.row);
+                      return <div key={alasan}>{LABEL_DILEWATI[alasan]}: baris data ke-{baris.slice(0, 20).join(", ")}{baris.length > 20 ? `, dan ${baris.length - 20} lainnya` : ""}.</div>;
+                    })}
+                  </MessageStrip>
+                )}
                 {galatPayload && (
                   <MessageStrip tone="neg" title="Payload JSON tidak valid." onClose={() => setGalatPayload(null)}>
                     Perbaiki di editor. Tidak ada yang dikirim.
@@ -940,7 +953,7 @@ export default function Home() {
                         <Button icon={<Download className="fi-icon" aria-hidden />} disabled={!adaTemplat} disabledReason="Jenis data ini belum punya template Excel." onClick={handleDownloadTemplate}>Unduh template Excel</Button>
                         <label className="fi-btn fi-btn--secondary" aria-disabled={membaca || undefined}>
                           <Upload className="fi-icon" aria-hidden />{membaca ? "Membaca berkas…" : "Unggah berkas"}
-                          <input type="file" className="sr-only" accept=".xlsx, .xls, .csv" disabled={membaca} onChange={(e) => { setLogGalat(null); setReturManual(null); handleFileUpload(e); }} />
+                          <input type="file" className="sr-only" accept=".xlsx, .xls, .csv" disabled={membaca} onChange={(e) => { setLogGalat(null); setReturManual(null); setDilewati([]); handleFileUpload(e); }} />
                         </label>
                       </div>
                       {!adaTemplat && <p className="fi-small fi-why">Jenis data ini belum punya template Excel; susun kolom sesuai nama parameter API Accurate.</p>}
