@@ -13,7 +13,7 @@ const barang = (baris: number, nama: string, dikirim: number, o: object = {}) =>
 const nota = (id: number, toko: string, o: object = {}) => ({ id, perjalananId: 7, fakturId: id, nomor: `INV/2610/AB${id}`, tanggalFaktur: "2026-10-05", customerNo: `C-AA0${id}-AB`, toko, alamat: `Jalan Contoh ${id}`, area: "UTARA", divisi: "DIVISI A", nilai: 1250000, batas: "2026-10-07", cod: false, aktif: true,
     hasil: "menunggu", alasan: null, catatan: null, penerima: null, foto: null, lat: null, lng: null, tibaPada: null, kejadianPada: null, masukPada: null, dicatatOleh: null, dicatatNama: null, kiriman: null, nota: "dibawa", notaCatatan: null, notaKembaliOleh: null, notaKembaliNama: null, notaKembaliPada: null,
     incasoOleh: null, incasoNama: null, incasoPada: null, codNominal: null, codMetode: null, codKasirOleh: null, codKasirNama: null, codKasirPada: null, tindakCatatan: null, tindakNama: null, tindakPada: null, barang: [barang(1, "SABUN CONTOH 80 G", 24), barang(2, "KECAP CONTOH 135 ML", 12)], titik: null, ...o });
-const SRB = { id: 3, nomor: "SRB/2610/00003", toko: "TOKO DUA", customerNo: "C-AA02-AB", principle: "DIVISI A", berlakuSampai: "2026-10-20", status: "terbit", baris: [{ returId: "r1", nama: "SAMPO CONTOH 170 ML", kode: "BRG-9", satuan: "PCS", disetujui: 6, diambil: 0, kondisi: "rusak", belumDiperiksa: 0 }] };
+const SRB = { id: 3, nomor: "SRB/2610/00003", toko: "TOKO DUA", customerNo: "C-AA02-AB", principle: "DIVISI A", berlakuSampai: "2026-10-20", status: "terbit", belumDiambil: true, baris: [{ returId: "r1", nama: "SAMPO CONTOH 170 ML", kode: "BRG-9", satuan: "PCS", disetujui: 6, diambil: 0, kondisi: "rusak", belumDiperiksa: 0 }] };
 const rinci = (o: object = {}) => ({ ok: true, id: 7, tanggal: H, status: "disusun", plat: "ZZ 1234 AA", jenis: "Mobil boks", kapasitasKg: 1000, kendaraanId: 1, driverId: "u-drv", driverNama: "DRIVER A", kernet: "", dibuatNama: "PETUGAS A", berangkatPada: null, kembaliPada: null, ditutupPada: null, ditutupNama: null,
     pengecualian: null, nota: [nota(1, "TOKO SATU"), nota(2, "TOKO DUA")], srb: [SRB], halangan: [], riwayat: [{ aksi: "susun", oleh: "PETUGAS A", pada: PADA, isi: null }], ...o });
 const ringkas = (id: number, status: string, o: object = {}) => ({ id, tanggal: H, status, plat: "ZZ 1234 AA", driver: "DRIVER A", nota: 12, nilai: 18500000, diterima: 0, sebagian: 0, gagal: 0, area: ["UTARA"], lewatBatas: 0, srb: 1, pengecualian: false, ...o });
@@ -102,11 +102,15 @@ test("rincian: memuat faktur, faktur di perjalanan lain tidak ditawarkan, lalu y
     await muat.getByRole("button", { name: /^Muat 1/ }).click();
     await expect(muat).toHaveCount(0);
     expect(kirim.at(-1)).toMatchObject({ aksi: "muat", id: 7, faktur: [11] });
-    isi = { status: "kembali", berangkatPada: PADA, kembaliPada: "2026-10-06T08:00:00.000Z", srb: [], halangan: [{ kunci: "nota", label: "Nota asli belum kembali", jumlah: 1, contoh: ["INV/2610/AB1"] }],
+    isi = { status: "kembali", berangkatPada: PADA, kembaliPada: "2026-10-06T08:00:00.000Z", srb: [SRB], halangan: [{ kunci: "ambil", label: "SRB belum ada catatan pengambilannya", jumlah: 1, contoh: ["SRB/2610/00003, TOKO DUA"] }, { kunci: "nota", label: "Nota asli belum kembali", jumlah: 1, contoh: ["INV/2610/AB1"] }],
         nota: [nota(1, "TOKO SATU", { hasil: "sebagian", penerima: "Ibu Contoh", kejadianPada: PADA, masukPada: PADA, dicatatNama: "DRIVER A", barang: [barang(1, "SABUN CONTOH 80 G", 24, { diterima: 20, alasan: "rusak" }), barang(2, "KECAP CONTOH 135 ML", 12, { diterima: 12 })] })] };
     await page.reload(NAV);
     await expect(main.getByText("Nota asli belum kembali").first()).toBeVisible(NAV);
     await potret(page, "rincian-kembali");
+    await main.getByRole("button", { name: "SRB/2610/00003 tidak jadi diambil" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Ya, tidak diambil" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(kirim.at(-1)).toMatchObject({ aksi: "srb", id: 7, srbId: 3, pasang: false });
     await main.getByRole("button", { name: "Tutup perjalanan" }).click();
     const tutup = page.getByRole("dialog"), ya = tutup.getByRole("button", { name: /^Tutup dengan/ });
     await expect(ya).toBeDisabled();

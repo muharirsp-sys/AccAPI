@@ -41,7 +41,7 @@ test("halangan penutupan: semua yang belum beres disebut, yang beres tidak", () 
     assert.deepEqual(kunci(n({ cod: true, codNominal: 5000 })), ["cod"]);
     assert.deepEqual(kunci(n({ cod: true, codNominal: 0 })), [], "toko belum membayar: tidak ada uang untuk diterima");
     assert.deepEqual(kunci(n({ cod: true, codNominal: 5000, codKasirPada: "x" })), []);
-    assert.deepEqual(halanganTutup([], ["SRB/1: SABUN"]).map((h) => h.kunci), ["retur"]);
+    assert.deepEqual(halanganTutup([], ["SRB/1: SABUN"], ["SRB/2"]).map((h) => [h.kunci, h.contoh]), [["ambil", ["SRB/2"]], ["retur", ["SRB/1: SABUN"]]]);
 });
 test("nota asli: Incaso hanya sesudah gudang; yang sudah kembali tidak bisa hilang lagi", () => {
     assert.equal(bolehNota("dibawa", "incaso"), false);

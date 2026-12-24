@@ -21,9 +21,9 @@ import { Gudang } from "./Gudang";
 import { MuatFaktur } from "./MuatFaktur";
 import { PilihSrb } from "./PilihSrb";
 
-type Tanya = { aksi: "berangkat" | "kembali" | "batalkan" | "tutup" } | { aksi: "batal_hasil"; nota: NotaRinci } | null;
+type Tanya = { aksi: "berangkat" | "kembali" | "batalkan" | "tutup" } | { aksi: "batal_hasil"; nota: NotaRinci } | { aksi: "srb_tidak_diambil"; srb: PerjalananRinci["srb"][number] } | null;
 const TAHAP = ["disusun", "berangkat", "kembali", "ditutup"] as const, NAMA_TAHAP = ["Disusun", "Di jalan", "Kembali", "Selesai"];
-const AKSI: Record<string, string> = { muat: "Faktur dimuat", keluarkan: "Faktur dikeluarkan", pasang_srb: "SRB ditambahkan", lepas_srb: "SRB dilepas", berangkat: "Berangkat", kembali: "Kembali ke gudang", terima_gudang: "Barang atau nota diterima gudang",
+const AKSI: Record<string, string> = { muat: "Faktur dimuat", keluarkan: "Faktur dikeluarkan", pasang_srb: "SRB ditambahkan", lepas_srb: "SRB dilepas", srb_tidak_diambil: "SRB tidak jadi diambil", berangkat: "Berangkat", kembali: "Kembali ke gudang", terima_gudang: "Barang atau nota diterima gudang",
     batalkan: "Dibatalkan", tutup: "Ditutup", tutup_pengecualian: "Ditutup dengan pengecualian", batal_hasil: "Hasil satu nota dibatalkan", isi_terima: "Jumlah diterima dilengkapi", izinkan_cod: "COD diizinkan", cabut_cod: "Izin COD dicabut", susun: "Perjalanan disusun", ubah: "Perjalanan diubah" };
 
 export default function Rincian({ id }: { id: number }) {
@@ -79,6 +79,7 @@ export default function Rincian({ id }: { id: number }) {
                         <div className="min-w-0" style={{ flex: "1 1 18rem" }}><b>{s.toko}</b><span className="fi-codes">{s.nomor}, {s.principle}, berlaku sampai {tanggalPendek(s.berlakuSampai)}</span>
                             {s.baris.map((b) => <span key={b.returId} className="fi-small" style={{ display: "block" }}>{b.nama}: {disusun ? `${angka(b.disetujui - b.diambil)} ${b.satuan}` : `diambil ${angka(b.diambil)} dari ${angka(b.disetujui)} ${b.satuan}`}{b.belumDiperiksa ? ", belum diperiksa gudang" : ""}</span>)}</div>
                         {disusun && atur && <Button variant="tertiary" aria-label={`Lepas ${s.nomor}`} onClick={() => void laku("srb", { srbId: s.id, pasang: false }, `${s.nomor} dilepas dari perjalanan ini.`).catch((e: Error) => setKabar(e.message))}>Lepas</Button>}
+                        {p.status === "kembali" && atur && s.belumDiambil && <Button aria-label={`${s.nomor} tidak jadi diambil`} onClick={() => setTanya({ aksi: "srb_tidak_diambil", srb: s })}>Tidak jadi diambil</Button>}
                     </li>))}</ul>}
                     {p.status === "kembali" && p.srb.some((s) => s.baris.some((b) => b.belumDiperiksa > 0)) && <MessageStrip tone="info">Barang retur diperiksa di layar <Link href="/retur">Retur dan SRB</Link>.</MessageStrip>}</div>
             </Section>}
@@ -90,6 +91,9 @@ export default function Rincian({ id }: { id: number }) {
             <ConfirmDialog open={tanya?.aksi === "berangkat"} onClose={() => setTanya(null)} title="Berangkatkan perjalanan ini?" description="Sesudah berangkat, muatannya tidak bisa diubah lagi." facts={[["Nota", angka(p.nota.length)], ["Nilai", rp(nilai)], ["SRB", angka(p.srb.length)]]} confirmLabel="Berangkatkan" onConfirm={() => laku("berangkat", {}, "Perjalanan berangkat. Driver sudah bisa mencatat hasil di ponselnya.")} />
             <ConfirmDialog open={tanya?.aksi === "kembali"} onClose={() => setTanya(null)} title="Kendaraan sudah kembali?" description={belum ? `${belum} nota belum ada hasilnya. Hasilnya masih bisa dicatat sesudah ini.` : "Sesudah ini gudang menghitung barang yang kembali dan menerima nota aslinya."} confirmLabel="Ya, sudah kembali" onConfirm={() => laku("kembali", {}, "Kendaraan dicatat kembali.")} />
             <ConfirmDialog open={tanya?.aksi === "batalkan"} onClose={() => setTanya(null)} title="Batalkan perjalanan ini?" description="Fakturnya kembali ke daftar yang belum dimuat." cancelLabel="Kembali" tone="negative" confirmLabel="Batalkan perjalanan" reason={{ label: "Alasan", min: 5 }} onConfirm={(a) => laku("batalkan", { alasan: a }, "Perjalanan dibatalkan.")} />
+            <ConfirmDialog open={tanya?.aksi === "srb_tidak_diambil"} onClose={() => setTanya(null)} title={`${tanya?.aksi === "srb_tidak_diambil" ? tanya.srb.nomor : ""} tidak jadi diambil?`} cancelLabel="Kembali" confirmLabel="Ya, tidak diambil"
+                description="Tanyakan driver dulu. Laporan pengambilan yang masih tertahan di ponselnya akan ditolak. SRB-nya bisa dibawa perjalanan lain selama masih berlaku."
+                onConfirm={() => (tanya?.aksi === "srb_tidak_diambil" ? laku("srb", { srbId: tanya.srb.id, pasang: false }, `${tanya.srb.nomor} tidak jadi diambil.`) : undefined)} />
             <ConfirmDialog open={tanya?.aksi === "batal_hasil"} onClose={() => setTanya(null)} title={`Batalkan hasil ${tanya?.aksi === "batal_hasil" ? tanya.nota.nomor : ""}?`} description="Hasil, hitungan barang, dan status notanya dikosongkan supaya bisa dicatat ulang. Isi lamanya tetap di riwayat." cancelLabel="Kembali" tone="negative" confirmLabel="Batalkan hasil" reason={{ label: "Alasan", min: 10 }}
                 onConfirm={(a) => (tanya?.aksi === "batal_hasil" ? laku("batal_hasil", { id: tanya.nota.id, alasan: a }, `Hasil ${tanya.nota.nomor} dibatalkan.`) : undefined)} />
             <ConfirmDialog open={tanya?.aksi === "tutup"} onClose={() => setTanya(null)} title={p.halangan.length ? "Tutup dengan pengecualian?" : "Tutup perjalanan ini?"} tone={p.halangan.length ? "negative" : "primary"} confirmLabel={p.halangan.length ? "Tutup dengan pengecualian" : "Tutup perjalanan"}

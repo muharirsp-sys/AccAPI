@@ -38,7 +38,7 @@ export function kirimAntrean(oleh: string): Promise<number> {
         for (const l of await daftar(oleh)) {
             if (l.gagal) continue;
             try { await kirimFk(`${URL_KIRIM}/hasil`, formLaporan(l, l.id), { ulangAman: true }); await simpanan("readwrite", (s) => s.delete(l.id)); n++; }
-            catch (e) { if (nanti(e)) break; await simpanan("readwrite", (s) => s.put({ ...l, gagal: (e as Error).message })); }
+            catch (e) { if (e instanceof GagalKirim && e.status === 500) continue; /* satu laporan bermasalah di server tidak menahan yang lain */ if (nanti(e)) break; await simpanan("readwrite", (s) => s.put({ ...l, gagal: (e as Error).message })); }
             kabari();
         }
         return n;

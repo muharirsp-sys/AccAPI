@@ -152,7 +152,8 @@ test("PG retur: barang yang belum tercatat dibeli ditelusuri Admin, kirim ulang 
     assert.equal(galat(await putus("dibatalkan", null, null, "S-LAIN")), "RETUR_TIDAK_ADA");
     assert.equal(galat(await putus("sebagian", 3, null)), "JUMLAH_TIDAK_VALID");
     assert.equal(galat(await putus("ditolak", null, "ya")), "ALASAN_KOSONG");
-    assert.equal(galat(await putus("sebagian", 2, null)), null);
+    assert.equal(galat(await putus("sebagian", 2, null)), "FAKTUR_ASAL_KOSONG", "ada calon faktur tetap harus dipilih atau diberi alasan");
+    assert.equal(galat(await putus("sebagian", 2, "Nota pembelian lama sudah hilang")), null);
     assert.equal(galat(await putus("ditolak", null, "tidak jadi")), "RETUR_SUDAH_DIPUTUS");
     assert.deepEqual((await rt.daftarRetur(null, undefined, T)).map((r) => [r.status, r.jumlahDisetujui]), [["sebagian", 2]]);
     assert.deepEqual(await rt.daftarRetur([], undefined, T), []);

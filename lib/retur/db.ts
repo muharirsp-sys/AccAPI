@@ -151,7 +151,11 @@ export async function ambilRetur(isi: IsianAmbil, foto: string, a: Aktor, hariIn
         const [p] = pid === null ? [] : await tx.select().from(kirimPerjalanan).where(eq(kirimPerjalanan.id, pid)).for("update"), [s] = await tx.select().from(S).where(eq(S.id, isi.srbId)).for("update"), atur = a.izin.has(IZIN_KIRIM.atur);
         const [sama] = await tx.select({ oleh: M.oleh }).from(M).where(and(eq(M.kiriman, isi.kiriman), eq(M.srbId, isi.srbId))).limit(1);
         if (sama && (sama.oleh === a.id || atur)) return { id: isi.srbId, ulang: true };
-        if (!s || (p?.driverId !== a.id && !atur)) return TIDAK_ADA;
+        if (!s || (p?.driverId !== a.id && !atur)) {
+            // SRB-nya sudah dilepas dari perjalanan driver ini sebelum laporannya sampai: katakan apa yang harus dilakukan dengan barangnya.
+            const [milik] = s && isi.perjalananId !== null ? await tx.select({ id: kirimPerjalanan.id }).from(kirimPerjalanan).where(and(eq(kirimPerjalanan.id, isi.perjalananId), eq(kirimPerjalanan.driverId, a.id))) : [];
+            return milik ? tolak(409, "TIDAK_DI_PERJALANAN", "SRB ini sudah dilepas dari perjalanan Anda, jadi laporannya tidak tercatat. Bila barangnya sudah Anda ambil, serahkan ke gudang dan hubungi petugas distribusi.") : TIDAK_ADA;
+        }
         if (s.status !== "terbit") return tolak(409, "SUDAH_SELESAI", "SRB ini sudah selesai atau dibatalkan. Jangan ambil barangnya.");
         if (!p || s.perjalananId !== p.id || (p.status !== "berangkat" && p.status !== "kembali")) return tolak(409, "TIDAK_DI_PERJALANAN", "SRB ini tidak sedang dibawa perjalanan yang berjalan. Hubungi petugas distribusi.");
         const jam = waktuFoto(isi.pada, kini), pada = jam && p.berangkatPada && jam >= p.berangkatPada ? jam : kini, hari = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(pada);
@@ -168,7 +172,7 @@ export async function ambilRetur(isi: IsianAmbil, foto: string, a: Aktor, hariIn
     });
 }
 
-/** Pemeriksaan di gudang (Q1079). Yang mengambil barang tidak memeriksanya sendiri. SRB selesai otomatis bila semuanya sudah diambil dan diperiksa. */
+/** Pemeriksaan di gudang (Q1079). Yang mengambil barang tidak memeriksanya sendiri, termasuk driver yang pengambilannya dicatatkan petugas. SRB selesai otomatis bila semuanya sudah diambil dan diperiksa. */
 export async function periksaAmbil(ambilId: number, d: { hasil: HasilPeriksaRetur; jumlah: number; catatan: string }, a: Aktor, kini = new Date()): Promise<Tolak | { id: number; selesai: boolean }> {
     const catatan = teks(d.catatan, 300);
     if (!Object.hasOwn(LABEL_PERIKSA, d.hasil) || !Number.isFinite(d.jumlah) || d.jumlah < 0) return tolak(400, "INPUT_SALAH", "Pilih hasil pemeriksaan dan isi jumlahnya.");
@@ -178,7 +182,8 @@ export async function periksaAmbil(ambilId: number, d: { hasil: HasilPeriksaRetu
         if (!s) return TIDAK_ADA;
         const [m] = await tx.select().from(M).where(eq(M.id, ambilId)).for("update");
         if (m.periksaPada) return tolak(409, "SUDAH_DIPERIKSA", `Barang ini sudah diperiksa oleh ${m.periksaNama}. Muat ulang layar.`);
-        if (m.oleh === a.id) return tolak(403, "PEMERIKSA_SAMA", "Yang mengambil barang tidak boleh memeriksanya sendiri.");
+        const [jalan] = m.perjalananId === null ? [] : await tx.select({ driverId: kirimPerjalanan.driverId }).from(kirimPerjalanan).where(eq(kirimPerjalanan.id, m.perjalananId));
+        if (m.oleh === a.id || jalan?.driverId === a.id) return tolak(403, "PEMERIKSA_SAMA", "Yang mengambil barang tidak boleh memeriksanya sendiri.");
         const beda = d.hasil === "sesuai" ? d.jumlah !== m.jumlah : d.hasil === "kurang" ? d.jumlah >= m.jumlah : d.hasil === "lebih" ? d.jumlah <= m.jumlah : false;
         if (beda) return tolak(400, "JUMLAH_TIDAK_COCOK", `Driver mencatat ${m.jumlah}. Jumlah yang dihitung tidak cocok dengan pilihan ${LABEL_PERIKSA[d.hasil]}.`);
         await tx.update(M).set({ periksaHasil: d.hasil, periksaJumlah: d.jumlah, periksaCatatan: catatan || null, periksaOleh: a.id, periksaNama: a.nama, periksaPada: kini }).where(eq(M.id, ambilId));

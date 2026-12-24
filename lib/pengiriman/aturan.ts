@@ -75,14 +75,15 @@ export type BarangTutup = { kode: string; nama: string; satuan: string; dikirim:
 export type NotaTutup = { nomor: string; hasil: HasilKirim; nota: NotaAsli; cod: boolean; codNominal: number | null; codKasirPada: unknown; barang: readonly BarangTutup[] };
 /** Yang seharusnya kembali ke gudang; null = driver belum melaporkan per barang. */
 export const kembaliBarang = (b: Pick<BarangTutup, "dikirim" | "diterima">) => (b.diterima === null ? null : Math.round((b.dikirim - b.diterima) * 10_000) / 10_000);
-export type Halangan = { kunci: "hasil" | "rincian" | "hitung" | "selisih" | "nota" | "cod" | "retur"; label: string; jumlah: number; contoh: string[] };
+export type Halangan = { kunci: "hasil" | "rincian" | "hitung" | "selisih" | "nota" | "cod" | "ambil" | "retur"; label: string; jumlah: number; contoh: string[] };
 export type PengecualianTutup = { penanggungJawab: string; alasan: string; halangan: Halangan[] };
 
-/** Q189/Q1075: semua yang harus beres sebelum perjalanan ditutup biasa. `returBelumDiperiksa` = barang retur yang diambil tetapi belum diperiksa gudang. */
-export function halanganTutup(nota: readonly NotaTutup[], returBelumDiperiksa: readonly string[] = []): Halangan[] {
+/** Q189/Q1075: semua yang harus beres sebelum perjalanan ditutup biasa. `returBelumDiperiksa` = barang retur yang diambil tetapi belum diperiksa gudang;
+ * `srbTanpaCatatan` = SRB yang dibawa tetapi belum ada catatan pengambilannya (laporannya bisa masih tertahan di ponsel driver). */
+export function halanganTutup(nota: readonly NotaTutup[], returBelumDiperiksa: readonly string[] = [], srbTanpaCatatan: readonly string[] = []): Halangan[] {
     const w = new Map<Halangan["kunci"], Halangan>();
     const LABEL: Record<Halangan["kunci"], string> = { hasil: "Nota belum ada hasil pengirimannya", rincian: "Jumlah diterima per barang belum terbaca", hitung: "Barang kembali belum dihitung gudang", selisih: "Barang kembali tidak sama dengan yang seharusnya",
-        nota: "Nota asli belum kembali", cod: "Uang COD belum diterima Kasir", retur: "Barang retur belum diperiksa gudang" };
+        nota: "Nota asli belum kembali", cod: "Uang COD belum diterima Kasir", ambil: "SRB belum ada catatan pengambilannya", retur: "Barang retur belum diperiksa gudang" };
     const isi = (kunci: Halangan["kunci"], contoh: string) => { const h = w.get(kunci) ?? { kunci, label: LABEL[kunci], jumlah: 0, contoh: [] }; h.jumlah++; if (h.contoh.length < 5) h.contoh.push(contoh); w.set(kunci, h); };
     for (const n of nota) {
         if (n.hasil === "menunggu") isi("hasil", n.nomor);
@@ -98,6 +99,7 @@ export function halanganTutup(nota: readonly NotaTutup[], returBelumDiperiksa: r
         if (n.nota === "dibawa") isi("nota", n.nomor);
         if (n.cod && (n.hasil === "diterima" || n.hasil === "sebagian") && n.codNominal !== 0 && !n.codKasirPada) isi("cod", n.nomor);
     }
+    for (const s of srbTanpaCatatan) isi("ambil", s);
     for (const r of returBelumDiperiksa) isi("retur", r);
     return [...w.values()];
 }

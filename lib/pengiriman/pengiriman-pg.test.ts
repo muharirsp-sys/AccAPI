@@ -202,3 +202,67 @@ test("SRB: terbit satu toko, menempel ke perjalanan, diambil tidak lebih dari iz
     assert.equal((await rt.antreanRetur(null)).map((r) => r.id).join(), "retur-aaaa3,retur-bbbb1");
     assert.deepEqual([await rt.hitungRetur(true, true), await rt.hitungRetur(false, true)], [2, 0]);
 });
+
+test("temuan pemeriksa: laporan terlambat, hasil dibatalkan, SRB pilihan petugas, SRB tanpa catatan, driver memeriksa sendiri", { skip: pgSkip }, async () => {
+    for (const [i, c] of [[21, "C-AA01-AB"], [22, "C-AA02-AB"], [23, "C-AA01-AB"]] as const) await FAKTUR(i, c, [["A01", "SABUN CONTOH", 3]]);
+    await q(`INSERT INTO retur_kunjungan (id, sales_code, cust_code, cust_name, principle, tanggal, kode_barang, nama_barang, satuan, jumlah, kondisi, foto_url, status, jumlah_disetujui, diputus_oleh, dibuat_oleh)
+        SELECT x, 'S01', CASE x WHEN 'retur-cccc1' THEN 'C-AA01' ELSE 'C-AA02' END, 'TOKO', 'DIVISI A', '2026-12-23', 'A01', 'SABUN CONTOH', 'PCS', 4, 'salah_order', '/x.jpg', 'disetujui', 4, 'u-atur', 'u-sales' FROM unnest(ARRAY['retur-cccc1', 'retur-dddd1']) x`);
+    const terbit = async (id: string) => { const s = await rt.terbitSrb([id], null, ATUR, HARI); assert.ok("id" in s, JSON.stringify(s)); return s; };
+    const s1 = await terbit("retur-cccc1"), s2 = await terbit("retur-dddd1");
+
+    // Mengeluarkan faktur hanya melepas SRB toko yang notanya habis dikeluarkan; SRB toko lain yang dipasang petugas tetap.
+    const susun = await perjalanan([21, 23]), isi = async () => (await rinci(susun)).srb.map((x) => x.id).sort();
+    assert.equal(kode(await kp.pasangSrb(susun, s2.id, true, ATUR)), undefined);
+    const nota = Object.fromEntries((await rinci(susun)).nota.map((x) => [x.fakturId, x.id]));
+    await kp.lepasNota(susun, [nota[23]], ATUR);
+    assert.deepEqual(await isi(), [s1.id, s2.id].sort(), "toko itu masih punya nota lain");
+    await kp.lepasNota(susun, [nota[21]], ATUR);
+    assert.deepEqual(await isi(), [s2.id]);
+    await kp.batalkan(susun, "Perjalanan uji selesai", ATUR);
+
+    // Laporan driver datang sesudah gudang menerima atau menyatakan hilang nota aslinya.
+    const id = await perjalanan([21, 22]), n = Object.fromEntries((await rinci(id)).nota.map((x) => [x.fakturId, x.id])), satu = async (i: number) => (await rinci(id)).nota.find((x) => x.id === n[i])!;
+    await kp.berangkat(id, DRV, JAM); await kp.kembali(id, DRV, JAM);
+    assert.equal(kode(await kp.terimaGudang(id, { barang: [], nota: [{ id: n[21], status: "kembali", catatan: "" }, { id: n[22], status: "hilang", catatan: "Jatuh di jalan" }] }, GDG, JAM)), undefined);
+    assert.equal(kode(await kp.terimaIncaso([n[21]], INC, JAM)), "SUDAH_BERUBAH", "belum ada hasil pengirimannya");
+    const telat = hasil({ notaId: n[21] });
+    assert.deepEqual(await kp.catatHasil(telat, "f.jpg", DRV, JAM), { id: n[21], ulang: false });
+    assert.equal(kode(await kp.catatHasil(hasil({ notaId: n[22], nota: "ditahan_toko", notaCatatan: "Ditinggal di toko" }), "f.jpg", DRV, JAM)), undefined);
+    assert.deepEqual([(await satu(21)).nota, (await satu(22)).nota, (await satu(22)).notaCatatan], ["kembali", "hilang", "Jatuh di jalan"]);
+
+    // Hasil yang dibatalkan tidak hidup lagi oleh kirim ulang laporan yang sama; laporan baru tetap bisa masuk.
+    assert.equal(kode(await kp.batalHasil(n[21], "Salah pilih nota toko", ATUR)), undefined);
+    assert.deepEqual(await kp.catatHasil(telat, "f.jpg", DRV, JAM), { id: n[21], ulang: true });
+    assert.equal((await satu(21)).hasil, "menunggu");
+    assert.equal(kode(await kp.catatHasil(hasil({ notaId: n[21], hasil: "gagal", alasan: "toko_tutup", penerima: null }), "f.jpg", DRV, JAM)), undefined);
+    assert.equal((await satu(21)).hasil, "gagal");
+
+    // SRB yang dibawa menahan penutupan sampai ada catatan pengambilan atau dinyatakan tidak jadi diambil.
+    const halangan = async () => (await rinci(id)).halangan.find((h) => h.kunci === "ambil")?.contoh;
+    assert.deepEqual((await halangan())?.length, 2);
+    const ambil = (srbId: number, returId: string, a: Aktor) => rt.ambilRetur({ kiriman: randomUUID(), srbId, perjalananId: id, catatan: null, pada: null, baris: [{ returId, jumlah: 2, kondisi: "sesuai" }] }, "ambil.jpg", a, HARI, JAM);
+    assert.equal(kode(await ambil(s1.id, "retur-cccc1", ATUR)), undefined, "dicatatkan petugas");
+    assert.equal(kode(await kp.pasangSrb(id, s1.id, false, ATUR)), "SUDAH_DIAMBIL");
+    assert.equal(kode(await kp.pasangSrb(id, s2.id, false, ATUR)), undefined);
+    assert.equal(await halangan(), undefined);
+    assert.equal(kode(await kp.pasangSrb(id, s2.id, true, ATUR)), "SUDAH_BERANGKAT", "sesudah kembali hanya bisa dilepas");
+    assert.equal(kode(await ambil(s2.id, "retur-dddd1", DRV)), "TIDAK_DI_PERJALANAN", "driver diberi tahu, bukan sekadar tidak ditemukan");
+    assert.equal(kode(await ambil(s2.id, "retur-dddd1", DRV2)), "TIDAK_ADA");
+
+    // Driver tidak memeriksa barang yang diambil di perjalanannya walau petugas yang mencatatkan.
+    const amb = (await rt.bacaSrb(s1.id, null))!.baris[0].ambil[0];
+    assert.equal(kode(await rt.periksaAmbil(amb.id, { hasil: "sesuai", jumlah: 2, catatan: "" }, { ...DRV, izin: new Set(["pengiriman.gudang"]) })), "PEMERIKSA_SAMA");
+    assert.equal(kode(await rt.periksaAmbil(amb.id, { hasil: "sesuai", jumlah: 2, catatan: "" }, GDG)), undefined);
+
+    // Foto pengambilan retur untuk Admin divisi: hanya Sales dalam cakupannya.
+    const spv = aktor("u-spv", "form_kontrol.manage");
+    assert.deepEqual([await kp.bolehFoto("ambil.jpg", spv, ["S01"]), await kp.bolehFoto("ambil.jpg", spv, ["S02"]), await kp.bolehFoto("ambil.jpg", spv)], [true, false, false]);
+
+    // Catatan petugas pada percobaan gagal tetap ada sesudah dimuat ulang lalu dikeluarkan lagi.
+    assert.equal(kode(await kp.selesaiTindak(n[21], "Toko minta dikirim minggu depan", ATUR)), undefined);
+    const lagi = await perjalanan([21]);
+    await kp.lepasNota(lagi, (await rinci(lagi)).nota.map((x) => x.id), ATUR);
+    const r = await satu(21);
+    assert.deepEqual([r.aktif, r.tindakCatatan, r.tindakNama], [true, "Toko minta dikirim minggu depan", ATUR.nama]);
+    await kp.batalkan(lagi, "Perjalanan uji selesai", ATUR);
+});

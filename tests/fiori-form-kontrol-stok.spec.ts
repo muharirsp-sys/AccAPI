@@ -96,7 +96,7 @@ test("Toko tutup: stok dilewati beralasan, kondisi toko wajib", async ({ page })
     const kartu = main.getByRole("region", { name: "Pengiriman dan retur toko ini" }); // Q1026: Sales melihat nota di jalan dan tahap retur
     await expect(kartu).toContainText("Dalam pengiriman", NAV); await expect(kartu).toContainText("Terlambat, batas 01/01/2020");
     await expect(kartu).toContainText("diterima 3 dari 5 PCS"); await expect(kartu).toContainText("SRB terbit, menunggu diambil");
-    await rapi(page, "pengiriman-toko-390");
+    await kartu.scrollIntoViewIfNeeded(); await rapi(page, "pengiriman-toko-390");
     await main.getByRole("button", { name: "Stok tidak bisa dihitung" }).click(NAV);
     await main.getByLabel("Alasan stok dilewati").selectOption("toko_tutup");
     await main.getByRole("button", { name: "Lewati stok" }).click();

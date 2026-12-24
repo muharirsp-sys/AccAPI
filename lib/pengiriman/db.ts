@@ -109,6 +109,7 @@ async function isiRincian(tx: Pick<Tx, "execute">, perjalananId: number) {
         ON CONFLICT DO NOTHING`);
 }
 
+const jadwalUlang = (perjalananId: number) => `Dijadwalkan ulang di perjalanan ${perjalananId}`;
 /** Muat faktur ke perjalanan yang sedang disusun. Faktur gagal kirim mendapat baris baru; SRB terbuka milik toko yang sama ikut ditempelkan. */
 export async function tambahNota(perjalananId: number, fakturIds: readonly number[], a: Aktor): Promise<Tolak | { ditambah: number; srb: number }> {
     const ids = [...new Set(fakturIds)].filter(Number.isSafeInteger);
@@ -122,7 +123,7 @@ export async function tambahNota(perjalananId: number, fakturIds: readonly numbe
         const lama = await tx.select({ id: N.id, nomor: N.nomor, hasil: N.hasil, status: P.status, perjalananId: P.id }).from(N).innerJoin(P, eq(P.id, N.perjalananId)).where(and(inArray(N.fakturId, ids), eq(N.aktif, true))).for("update", { of: N });
         const terpakai = lama.filter((x) => !(x.hasil === "gagal" && (x.status === "kembali" || x.status === "ditutup")));
         if (terpakai.length) return tolak(409, "FAKTUR_TERPAKAI", `${terpakai.length} faktur sudah ada di perjalanan lain: ${terpakai.slice(0, 3).map((x) => x.nomor).join(", ")}. Muat ulang daftarnya.`);
-        if (lama.length) await tx.update(N).set({ aktif: false, tindakCatatan: `Dijadwalkan ulang di perjalanan ${perjalananId}`, tindakNama: a.nama, tindakPada: new Date() }).where(inArray(N.id, lama.map((x) => x.id)));
+        if (lama.length) await tx.update(N).set({ aktif: false, tindakCatatan: sql`coalesce(${N.tindakCatatan}, ${jadwalUlang(perjalananId)})`, tindakNama: sql`coalesce(${N.tindakNama}, ${a.nama})`, tindakPada: sql`coalesce(${N.tindakPada}, now())` }).where(inArray(N.id, lama.map((x) => x.id)));
         const tua = faktur.reduce((m, f) => (f.tanggal < m ? f.tanggal : m), p.tanggal), kalender = await bacaKalender(tua, tambahHari(p.tanggal, 40));
         await tx.insert(N).values(faktur.map((f) => ({ perjalananId, fakturId: f.id, nomor: f.nomor, tanggalFaktur: f.tanggal, batas: batasKirim(f.tanggal, kalender), customerNo: f.customerNo, toko: f.toko, alamat: f.alamat, area: f.area, divisi: f.divisi, nilai: f.nilai, termin: f.termin })));
         await isiRincian(tx, perjalananId);
@@ -133,21 +134,24 @@ export async function tambahNota(perjalananId: number, fakturIds: readonly numbe
     });
 }
 
-/** Keluarkan nota yang belum berangkat. Percobaan gagal sebelumnya berlaku lagi, dan SRB toko yang tidak lagi disinggahi dilepas. */
+/** Keluarkan nota yang belum berangkat. Percobaan gagal sebelumnya berlaku lagi, dan SRB toko yang notanya baru habis dikeluarkan ikut dilepas; SRB toko lain (dipasang petugas) tetap. */
 async function keluarkan(tx: Tx, perjalananId: number, ids: readonly number[]) {
-    const n = await tx.delete(N).where(and(eq(N.perjalananId, perjalananId), inArray(N.id, [...ids]))).returning({ nomor: N.nomor, fakturId: N.fakturId });
-    if (n.length) await tx.execute(sql`UPDATE kirim_nota SET aktif = true, tindak_catatan = NULL, tindak_nama = NULL, tindak_pada = NULL WHERE id IN (SELECT DISTINCT ON (faktur_id) id FROM kirim_nota WHERE faktur_id = ANY(${angka(n.map((x) => x.fakturId))}) ORDER BY faktur_id, id DESC) AND hasil = 'gagal'`);
-    await tx.execute(sql`UPDATE srb s SET perjalanan_id = NULL WHERE s.perjalanan_id = ${perjalananId} AND s.status = 'terbit' AND ${kodeDasar(sql`s.customer_no`)} NOT IN (SELECT ${kodeDasar(sql`n.customer_no`)} FROM kirim_nota n WHERE n.perjalanan_id = ${perjalananId})`);
-    return n.map((x) => x.nomor);
+    const n = await tx.delete(N).where(and(eq(N.perjalananId, perjalananId), inArray(N.id, [...ids]))).returning({ nomor: N.nomor, fakturId: N.fakturId, customerNo: N.customerNo });
+    if (!n.length) return { faktur: [], srb: [] };
+    const kosong = sql`tindak_catatan IS NOT DISTINCT FROM ${jadwalUlang(perjalananId)}`; // catatan yang ditulis petugas sebelumnya tetap
+    await tx.execute(sql`UPDATE kirim_nota SET aktif = true, tindak_catatan = CASE WHEN NOT ${kosong} THEN tindak_catatan END, tindak_nama = CASE WHEN NOT ${kosong} THEN tindak_nama END, tindak_pada = CASE WHEN NOT ${kosong} THEN tindak_pada END WHERE id IN (SELECT DISTINCT ON (faktur_id) id FROM kirim_nota WHERE faktur_id = ANY(${angka(n.map((x) => x.fakturId))}) ORDER BY faktur_id, id DESC) AND hasil = 'gagal'`);
+    const dilepas = await baris<{ nomor: string }>(sql`UPDATE srb s SET perjalanan_id = NULL WHERE s.perjalanan_id = ${perjalananId} AND s.status = 'terbit' AND ${kodeDasar(sql`s.customer_no`)} IN (SELECT ${kodeDasar(sql`x.no`)} FROM jsonb_array_elements_text(${JSON.stringify(n.map((x) => x.customerNo))}::jsonb) x(no))
+        AND ${kodeDasar(sql`s.customer_no`)} NOT IN (SELECT ${kodeDasar(sql`n.customer_no`)} FROM kirim_nota n WHERE n.perjalanan_id = ${perjalananId}) RETURNING s.nomor`, tx);
+    return { faktur: n.map((x) => x.nomor), srb: dilepas.map((x) => x.nomor) };
 }
 export async function lepasNota(perjalananId: number, ids: readonly number[], a: Aktor): Promise<Tolak | { dilepas: number }> {
     return db.transaction(async (tx) => {
         const p = await kunciJalan(tx, perjalananId);
         if (!p) return TIDAK_ADA;
         if (p.status !== "disusun") return tolak(409, "SUDAH_BERANGKAT", "Perjalanan ini sudah berangkat, jadi muatannya tidak bisa diubah.");
-        const nomor = ids.length ? await keluarkan(tx, perjalananId, ids) : [];
-        if (nomor.length) await catat(tx, "kirim_perjalanan", perjalananId, "keluarkan", a, { faktur: nomor });
-        return { dilepas: nomor.length };
+        const k = ids.length ? await keluarkan(tx, perjalananId, ids) : { faktur: [], srb: [] };
+        if (k.faktur.length) await catat(tx, "kirim_perjalanan", perjalananId, "keluarkan", a, k);
+        return { dilepas: k.faktur.length };
     });
 }
 /** Q185: driver hanya menerima uang untuk nota yang diizinkan petugas. */
@@ -161,15 +165,16 @@ export async function aturCod(notaId: number, cod: boolean, a: Aktor): Promise<T
         return { id: notaId };
     });
 }
-/** Tempel atau lepas SRB dari perjalanan yang belum berangkat (pengambilan tanpa pengiriman, atau toko yang tidak jadi disinggahi). */
+/** Tempel atau lepas SRB dari perjalanan yang belum berangkat (pengambilan tanpa pengiriman, atau toko yang tidak jadi disinggahi). Sesudah kembali hanya bisa dilepas, bila tidak ada barangnya yang diambil. */
 export async function pasangSrb(perjalananId: number, srbId: number, pasang: boolean, a: Aktor): Promise<Tolak | { id: number }> {
     return db.transaction(async (tx) => {
         const p = await kunciJalan(tx, perjalananId), [s] = p ? await tx.select().from(srb).where(eq(srb.id, srbId)).for("update") : [];
         if (!p || !s) return TIDAK_ADA;
-        if (p.status !== "disusun") return tolak(409, "SUDAH_BERANGKAT", "Perjalanan ini sudah berangkat, jadi muatannya tidak bisa diubah.");
+        if (p.status !== "disusun" && (pasang || p.status !== "kembali")) return tolak(409, "SUDAH_BERANGKAT", "Perjalanan ini sudah berangkat, jadi muatannya tidak bisa diubah.");
+        if (p.status === "kembali" && (await baris(sql`SELECT 1 FROM srb_ambil WHERE srb_id = ${srbId} AND perjalanan_id = ${perjalananId} LIMIT 1`, tx)).length) return tolak(409, "SUDAH_DIAMBIL", "Barang SRB ini sudah diambil di perjalanan ini. Muat ulang layar.");
         if (s.status !== "terbit" || (pasang ? s.perjalananId !== null || s.berlakuSampai < p.tanggal : s.perjalananId !== perjalananId)) return tolak(409, "SRB_BERUBAH", "SRB ini tidak bisa dipasang: sudah selesai, sudah di perjalanan lain, atau lewat masa berlaku pada tanggal kirim.");
         await tx.update(srb).set({ perjalananId: pasang ? perjalananId : null }).where(eq(srb.id, srbId));
-        await catat(tx, "kirim_perjalanan", perjalananId, pasang ? "pasang_srb" : "lepas_srb", a, { srb: s.nomor });
+        await catat(tx, "kirim_perjalanan", perjalananId, pasang ? "pasang_srb" : p.status === "kembali" ? "srb_tidak_diambil" : "lepas_srb", a, { srb: s.nomor });
         return { id: srbId };
     });
 }
@@ -211,7 +216,7 @@ export async function batalkan(id: number, alasan: string, a: Aktor): Promise<To
         const p = await kunciJalan(tx, id);
         if (!p) return TIDAK_ADA;
         if (p.status !== "disusun") return tolak(409, "SUDAH_BERANGKAT", "Perjalanan yang sudah berangkat tidak bisa dibatalkan. Catat hasil tiap notanya.");
-        const ids = (await tx.select({ id: N.id }).from(N).where(eq(N.perjalananId, id))).map((x) => x.id), nomor = ids.length ? await keluarkan(tx, id, ids) : [];
+        const ids = (await tx.select({ id: N.id }).from(N).where(eq(N.perjalananId, id))).map((x) => x.id), nomor = ids.length ? (await keluarkan(tx, id, ids)).faktur : [];
         await tx.update(srb).set({ perjalananId: null }).where(eq(srb.perjalananId, id));
         await tx.update(P).set({ status: "dibatalkan" }).where(eq(P.id, id));
         await catat(tx, "kirim_perjalanan", id, "batalkan", a, { alasan: alasan.trim().slice(0, 300), faktur: nomor });
@@ -236,7 +241,8 @@ async function isiDiterima(tx: Tx, notaId: number, barang: IsianHasil["barang"])
 
 /**
  * Hasil satu nota dari driver perjalanan itu, atau dari petugas saat ponsel driver bermasalah. Kiriman yang sama aman diulang. Nota yang sudah punya hasil dari kiriman lain
- * ditolak supaya dua ponsel tidak saling menimpa (Q186); petugas membatalkan hasil lama dulu bila memang keliru.
+ * ditolak supaya dua ponsel tidak saling menimpa (Q186); petugas membatalkan hasil lama dulu bila memang keliru. Nota asli yang sudah diterima atau dinyatakan hilang/ditahan oleh gudang
+ * tidak ditimpa laporan yang datang terlambat.
  */
 export async function catatHasil(isi: IsianHasil, foto: string | null, a: Aktor, kini = new Date()): Promise<Tolak | { id: number; ulang: boolean }> {
     class Batal extends Error { constructor(readonly t: Tolak) { super(t.galat.error); } }
@@ -254,7 +260,7 @@ export async function catatHasil(isi: IsianHasil, foto: string | null, a: Aktor,
             // Jam ponsel dipakai bila masuk akal; jam server selalu disimpan terpisah.
             const jam = (v: string | null) => { const t = waktuFoto(v, kini); return t && t >= p.berangkatPada! ? t : null; }, pada = jam(isi.pada) ?? kini;
             await tx.update(N).set({ hasil: isi.hasil, alasan: isi.alasan, catatan: isi.catatan, penerima: isi.penerima, foto, lat: isi.lat, lng: isi.lng, tibaPada: jam(isi.tiba), kejadianPada: pada, masukPada: kini, dicatatOleh: a.id, dicatatNama: a.nama,
-                kiriman: isi.kiriman, nota: isi.nota, notaCatatan: isi.notaCatatan, codNominal: isi.cod?.nominal ?? null, codMetode: isi.cod?.metode ?? null }).where(eq(N.id, n.id));
+                kiriman: isi.kiriman, ...(n.nota === "dibawa" ? { nota: isi.nota, notaCatatan: isi.notaCatatan } : {}), codNominal: isi.cod?.nominal ?? null, codMetode: isi.cod?.metode ?? null }).where(eq(N.id, n.id));
             if (isi.hasil === "sebagian") { const g = await isiDiterima(tx, n.id, isi.barang); if (g) throw new Batal(g); }
             else await tx.update(B).set({ diterima: isi.hasil === "diterima" ? sql`${B.dikirim}` : 0 }).where(eq(B.notaId, n.id));
             await catat(tx, "kirim_nota", n.id, isi.hasil, a, { nomor: n.nomor, ...isi, foto });
@@ -278,7 +284,7 @@ export async function isiTerima(notaId: number, barang: IsianHasil["barang"], a:
         return { id: notaId };
     });
 }
-/** Hasil yang keliru dikembalikan ke belum ada hasil; isi lamanya tetap di jejak. Tidak bisa bila uangnya sudah diterima Kasir. */
+/** Hasil yang keliru dikembalikan ke belum ada hasil; isi lamanya tetap di jejak. Tidak bisa bila uangnya sudah diterima Kasir. `kiriman` dibiarkan supaya kirim ulang laporan yang sama tidak mencatatnya lagi. */
 export async function batalHasil(notaId: number, alasan: string, a: Aktor): Promise<Tolak | { id: number }> {
     if (alasan.trim().length < 10) return tolak(400, "ALASAN_KOSONG", "Tulis alasannya (minimal 10 huruf).");
     return db.transaction(async (tx) => {
@@ -287,7 +293,7 @@ export async function batalHasil(notaId: number, alasan: string, a: Aktor): Prom
         if (x.n.hasil === "menunggu" || x.p.status === "ditutup" || !x.n.aktif) return tolak(409, "TIDAK_BISA", "Hasil nota ini tidak bisa dibatalkan lagi. Muat ulang layar.");
         if (x.n.codKasirPada || x.n.nota === "incaso") return tolak(409, "SUDAH_DITERIMA", "Uang atau nota aslinya sudah diterima Kasir atau Incaso, jadi hasilnya tidak bisa dibatalkan.");
         await catat(tx, "kirim_nota", notaId, "batal_hasil", a, { alasan: alasan.trim().slice(0, 300), sebelum: x.n });
-        await tx.update(N).set({ hasil: "menunggu", alasan: null, catatan: null, penerima: null, foto: null, lat: null, lng: null, tibaPada: null, kejadianPada: null, masukPada: null, dicatatOleh: null, dicatatNama: null, kiriman: null, codNominal: null, codMetode: null,
+        await tx.update(N).set({ hasil: "menunggu", alasan: null, catatan: null, penerima: null, foto: null, lat: null, lng: null, tibaPada: null, kejadianPada: null, masukPada: null, dicatatOleh: null, dicatatNama: null, codNominal: null, codMetode: null,
             nota: "dibawa", notaCatatan: null, notaKembaliOleh: null, notaKembaliNama: null, notaKembaliPada: null, tindakCatatan: null, tindakNama: null, tindakPada: null }).where(eq(N.id, notaId));
         await tx.update(B).set({ diterima: null, alasan: null, fisik: null }).where(eq(B.notaId, notaId));
         return { id: notaId };
@@ -329,7 +335,7 @@ async function terimaKedua(ids: readonly number[], jenis: "cod" | "nota", a: Akt
     if (!ids.length || ids.length > 500) return tolak(400, "INPUT_SALAH", "Pilih 1 sampai 500 nota.");
     return db.transaction(async (tx) => {
         const n = await tx.select({ id: N.id, nomor: N.nomor, nota: N.nota, hasil: N.hasil, oleh: N.dicatatOleh, gudang: N.notaKembaliOleh, nominal: N.codNominal, kasir: N.codKasirPada, driver: P.driverId }).from(N).innerJoin(P, eq(P.id, N.perjalananId)).where(inArray(N.id, [...ids])).orderBy(N.id).for("update", { of: N });
-        const siap = n.filter((x) => (jenis === "cod" ? x.nominal !== null && x.nominal > 0 && !x.kasir : x.nota === "kembali" && x.hasil !== "gagal"));
+        const siap = n.filter((x) => (jenis === "cod" ? x.nominal !== null && x.nominal > 0 && !x.kasir : x.nota === "kembali" && (x.hasil === "diterima" || x.hasil === "sebagian")));
         if (siap.length !== new Set(ids).size) return tolak(409, "SUDAH_BERUBAH", "Sebagian sudah diterima atau berubah. Muat ulang daftarnya.");
         const sendiri = siap.find((x) => (jenis === "cod" ? x.driver === a.id || x.oleh === a.id : x.gudang === a.id || x.driver === a.id));
         if (sendiri) return tolak(403, "PENERIMA_SAMA", `Anda yang menyerahkan ${sendiri.nomor}. Penerimaannya harus dikonfirmasi orang lain.`);
@@ -356,10 +362,11 @@ export async function selesaiTindak(notaId: number, catatan: string, a: Aktor, k
 
 // ---- membaca
 export type BarangNota = Omit<typeof kirimBarang.$inferSelect, "notaId">;
-export type SrbJalan = { id: number; nomor: string; toko: string; customerNo: string; principle: string; berlakuSampai: string; status: string;
+export type SrbJalan = { id: number; nomor: string; toko: string; customerNo: string; principle: string; berlakuSampai: string; status: string; /** Dibawa perjalanan ini, tetapi belum ada catatan pengambilannya. */ belumDiambil: boolean;
     baris: { returId: string; nama: string; kode: string; satuan: string; disetujui: number; diambil: number; kondisi: string; belumDiperiksa: number }[] };
 /** SRB yang ditempel di perjalanan, ditambah yang barangnya diambil di perjalanan ini walau SRB-nya sudah dilepas saat perjalanan ditutup. */
 const srbJalan = (perjalananId: number, x: Pick<typeof db, "execute"> = db) => baris<SrbJalan>(sql`SELECT s.id::float8 AS id, s.nomor, s.toko, s.customer_no AS "customerNo", s.principle, s.berlaku_sampai::text AS "berlakuSampai", s.status,
+        s.perjalanan_id IS NOT DISTINCT FROM ${perjalananId} AND NOT EXISTS (SELECT 1 FROM srb_ambil m WHERE m.srb_id = s.id AND m.perjalanan_id = ${perjalananId}) AS "belumDiambil",
         coalesce((SELECT jsonb_agg(jsonb_build_object('returId', r.id, 'nama', r.nama_barang, 'kode', r.kode_barang, 'satuan', r.satuan, 'disetujui', r.jumlah_disetujui::float8, 'kondisi', r.kondisi,
             'diambil', (SELECT coalesce(sum(m.jumlah), 0)::float8 FROM srb_ambil m WHERE m.retur_id = r.id AND m.srb_id = s.id),
             'belumDiperiksa', (SELECT count(*)::int FROM srb_ambil m WHERE m.retur_id = r.id AND m.srb_id = s.id AND m.perjalanan_id = ${perjalananId} AND m.periksa_pada IS NULL)) ORDER BY r.nama_barang) FROM retur_kunjungan r WHERE r.srb_id = s.id), '[]'::jsonb) AS baris
@@ -377,7 +384,7 @@ async function notaRinci(tx: Pick<typeof db, "select" | "execute">, perjalananId
     return nota.map((n) => ({ ...n, tibaPada: jam(n.tibaPada), kejadianPada: jam(n.kejadianPada), masukPada: jam(n.masukPada), notaKembaliPada: jam(n.notaKembaliPada), incasoPada: jam(n.incasoPada), codKasirPada: jam(n.codKasirPada), tindakPada: jam(n.tindakPada),
         barang: per.get(n.id) ?? [], titik: letak.get(n.id) ?? null }));
 }
-const halangan = (nota: readonly NotaRinci[], retur: readonly SrbJalan[]) => halanganTutup(nota, retur.flatMap((s) => s.baris.filter((b) => b.belumDiperiksa > 0).map((b) => `${s.nomor}: ${b.nama}`)));
+const halangan = (nota: readonly NotaRinci[], retur: readonly SrbJalan[]) => halanganTutup(nota, retur.flatMap((s) => s.baris.filter((b) => b.belumDiperiksa > 0).map((b) => `${s.nomor}: ${b.nama}`)), retur.filter((s) => s.belumDiambil).map((s) => `${s.nomor}, ${s.toko}`));
 
 export type PerjalananRinci = { id: number; tanggal: string; status: StatusJalan; plat: string; jenis: string; kapasitasKg: number | null; kendaraanId: number; driverId: string; driverNama: string; kernet: string; dibuatNama: string; berangkatPada: string | null; kembaliPada: string | null;
     ditutupPada: string | null; ditutupNama: string | null; pengecualian: NonNullable<typeof kirimPerjalanan.$inferSelect["pengecualian"]> | null; nota: NotaRinci[]; srb: SrbJalan[]; halangan: Halangan[]; riwayat: { aksi: string; oleh: string; pada: string; isi: Record<string, unknown> | null }[] };
@@ -469,8 +476,9 @@ export const kirimToko = (customerNo: string, hariIni: string) => baris<KirimTok
     FROM kirim_nota n JOIN kirim_perjalanan p ON p.id = n.perjalanan_id WHERE n.customer_no = ${customerNo} AND n.aktif AND n.tanggal_faktur >= ${tambahHari(hariIni, -30)}::date ORDER BY n.tanggal_faktur DESC, n.nomor DESC LIMIT 20`);
 
 /** Foto bukti hanya untuk petugas pengiriman, dan untuk driver yang mencatatnya. */
-export async function bolehFoto(nama: string, a: Aktor): Promise<boolean> {
+export async function bolehFoto(nama: string, a: Aktor, kodeSales: readonly string[] = []): Promise<boolean> {
     if ([IZIN_KIRIM.lihat, IZIN_KIRIM.atur, IZIN_KIRIM.gudang].some((k) => a.izin.has(k))) return true;
-    const [r] = await baris<{ ada: boolean }>(sql`SELECT EXISTS (SELECT 1 FROM kirim_nota n JOIN kirim_perjalanan p ON p.id = n.perjalanan_id WHERE n.foto = ${nama} AND p.driver_id = ${a.id}) OR EXISTS (SELECT 1 FROM srb_ambil WHERE foto = ${nama} AND oleh = ${a.id}) AS ada`);
+    const [r] = await baris<{ ada: boolean }>(sql`SELECT EXISTS (SELECT 1 FROM kirim_nota n JOIN kirim_perjalanan p ON p.id = n.perjalanan_id WHERE n.foto = ${nama} AND p.driver_id = ${a.id}) OR EXISTS (SELECT 1 FROM srb_ambil WHERE foto = ${nama} AND oleh = ${a.id})
+        OR EXISTS (SELECT 1 FROM srb_ambil m JOIN retur_kunjungan r ON r.id = m.retur_id WHERE m.foto = ${nama} AND r.sales_code IN (SELECT jsonb_array_elements_text(${JSON.stringify(kodeSales)}::jsonb))) AS ada`);
     return r.ada;
 }
