@@ -63,7 +63,7 @@ test.describe("Laporan harian", () => {
         await expect(riwayat.getByRole("row", { name: /05\/10\/2026/ })).toContainText("Gagal");
         await expect(riwayat.getByRole("row", { name: /01\/10\/2026/ })).toContainText("Macet");
         // BL-29 (run macet tak bisa dilanjutkan) cukup di subjudul Riwayat kirim; satu catatan varian per layar (audit No 80).
-        await expect(main.getByRole("region", { name: "Riwayat kirim" })).toContainText("run macet lebih dari 10 menit belum bisa dilanjutkan");
+        await expect(main.getByRole("region", { name: "Riwayat kirim" })).toContainText("kiriman yang macet lebih dari 10 menit bisa dikirim ulang");
         await expect(main.getByLabel("Usulan BL-29")).toHaveCount(0);
         const footer = main.locator(".fi-ftb");
         await expect(footer.getByRole("button", { name: "Proses berkas" })).toBeDisabled();

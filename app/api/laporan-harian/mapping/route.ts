@@ -28,10 +28,10 @@ export async function PUT(req: NextRequest) {
     if (gate.response) return gate.response;
     let body: { recipients?: RecipientInput[] };
     try { body = await req.json(); } catch {
-        return NextResponse.json({ error: "Body JSON tidak valid" }, { status: 400 });
+        return NextResponse.json({ error: "Daftar penerima tidak terbaca. Muat ulang halaman lalu coba lagi." }, { status: 400 });
     }
     if (!Array.isArray(body.recipients)) {
-        return NextResponse.json({ error: "Format mapping tidak valid" }, { status: 400 });
+        return NextResponse.json({ error: "Daftar penerima tidak terbaca. Muat ulang halaman lalu coba lagi." }, { status: 400 });
     }
     const normalized = body.recipients.map((item) => ({
         keyword: String(item.keyword ?? "").trim().toUpperCase(),
@@ -39,10 +39,10 @@ export async function PUT(req: NextRequest) {
         active: item.active !== false,
     }));
     if (normalized.some((item) => !item.keyword || !item.emails)) {
-        return NextResponse.json({ error: "Keyword dan email wajib diisi" }, { status: 400 });
+        return NextResponse.json({ error: "Isi keyword dan email di semua baris." }, { status: 400 });
     }
     if (new Set(normalized.map((item) => item.keyword.toLowerCase())).size !== normalized.length) {
-        return NextResponse.json({ error: "Keyword penerima tidak boleh duplikat" }, { status: 400 });
+        return NextResponse.json({ error: "Ada keyword yang sama di dua baris. Satukan alamatnya dalam satu baris." }, { status: 400 });
     }
 
     const now = new Date();

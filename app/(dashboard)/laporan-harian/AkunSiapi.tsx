@@ -2,7 +2,7 @@
  * Tujuan: Akun SIAPI (siapi.id, portal ABC) yang dipakai robot laporan ABCPI — tampil tanpa password; isi/ganti lewat "Simpan & uji login".
  * Caller: app/(dashboard)/laporan-harian/LaporanHarian.tsx (bagian Laporan ABCPI, hanya laporan_harian.send).
  * Dependensi: GET/POST /api/laporan-harian/abcpi, components/fiori/{core,interactive}, form-kontrol/lapangan (ambilJson: putus tidak melempar).
- * Main Functions: AkunSiapi. Side Effects: POST {aksi:"akun"} = login uji ke SIAPI, lalu password disimpan terenkripsi di server.
+ * Main Functions: AkunSiapi. Side Effects: POST {aksi:"akun"} = login uji ke SIAPI, lalu password disimpan dengan aman di server.
  */
 "use client";
 
@@ -43,7 +43,7 @@ export default function AkunSiapi() {
     };
 
     return (
-        <Section id="akun-siapi" title="Akun SIAPI (ABC)" subtitle="dipakai robot ABCPI untuk masuk siapi.id, password disimpan terenkripsi"
+        <Section id="akun-siapi" title="Akun SIAPI (ABC)" subtitle="dipakai robot ABCPI untuk masuk siapi.id, password disimpan dengan aman"
             actions={a && !ganti ? <Button onClick={() => setGanti(true)}>Ganti akun</Button> : undefined}>
             <div className="fi-sect-in">
                 {akun.status === "galat" && <MessageStrip tone="neg" title="Akun SIAPI tidak terbaca.">{akun.error}</MessageStrip>}

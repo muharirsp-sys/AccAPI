@@ -43,13 +43,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ runId: str
     // GATE 1: konfirmasi eksplisit wajib
     if (body?.confirm !== true) {
         return NextResponse.json(
-            { error: "Konfirmasi wajib. Kirim body { \"confirm\": true } untuk mengirim email.", sent: 0 },
+            { error: "Pengiriman belum dikonfirmasi. Muat ulang halaman lalu kirim lagi.", sent: 0 },
             { status: 400 },
         );
     }
 
     const [run] = await db.select().from(reportRun).where(eq(reportRun.id, runId)).limit(1);
-    if (!run) return NextResponse.json({ error: "Run tidak ditemukan" }, { status: 404 });
+    if (!run) return NextResponse.json({ error: "Laporan tidak ditemukan. Muat ulang halaman." }, { status: 404 });
 
     const fileCache = new Map<string, Buffer | null>();
     const sebabGagal = new Map<string, string>();
@@ -60,7 +60,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ runId: str
             const resp = await fetch(url, { headers: { cookie: req.headers.get("cookie") ?? "" }, signal: AbortSignal.timeout(60_000) });
             if (!resp.ok) {
                 // 404 = berkasnya memang tidak ada; selain itu (mis. 401 sesi berakhir di tengah kiriman) boleh diulang.
-                if (resp.status !== 404) sebabGagal.set(fileName, `backend laporan menolak (HTTP ${resp.status}); masuk ulang lalu kirim lagi`);
+                if (resp.status !== 404) sebabGagal.set(fileName, `server laporan menolak (HTTP ${resp.status}); masuk ulang lalu kirim lagi`);
                 fileCache.set(fileName, null);
                 return null;
             }
@@ -78,7 +78,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ runId: str
     const requestedMode = body.isClosing === true ? "closing" : "daily";
     if (storedMode && storedMode !== requestedMode) {
         return NextResponse.json(
-            { error: `Run ini sebelumnya dikirim sebagai laporan ${storedMode}. Pilihan tidak boleh diubah saat retry.` },
+            { error: `Laporan ini sebelumnya dikirim sebagai laporan ${storedMode === "closing" ? "Closing" : "Harian"}. Pilihannya tidak bisa diubah saat kirim ulang.` },
             { status: 409 },
         );
     }
@@ -87,7 +87,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ runId: str
     const now = new Date();
     const macet = runMacet(run.status, run.note, run.createdAt, now);
     if (!canClaimReportRun(run.status, macet)) {
-        const error = run.status === "sent" ? "Run ini sudah pernah dikirim." : "Run ini sedang/tidak dapat dikirim.";
+        const error = run.status === "sent" ? "Laporan ini sudah pernah dikirim." : "Laporan ini sedang dikirim atau tidak bisa dikirim.";
         return NextResponse.json({ error, status: run.status }, { status: 409 });
     }
 
@@ -101,7 +101,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ runId: str
             run.note === null ? isNull(reportRun.note) : eq(reportRun.note, run.note),
         ));
     if (claimed.rowCount !== 1) {
-        return NextResponse.json({ error: "Status run berubah; muat ulang sebelum mengirim.", status: "conflict" }, { status: 409 });
+        return NextResponse.json({ error: "Status laporan baru saja berubah; muat ulang sebelum mengirim.", status: "conflict" }, { status: 409 });
     }
 
     let recips = await db
@@ -118,7 +118,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ runId: str
             return NextResponse.json({ ok: true, runId, status: "sent", emailsSent: 0, emailsFailed: 0, emailsSkipped: 0, files: 0 });
         }
         await db.update(reportRun).set({ status: "failed" }).where(eq(reportRun.id, runId));
-        return NextResponse.json({ error: "Tidak ada penerima pending/gagal untuk run ini." }, { status: 400 });
+        return NextResponse.json({ error: "Tidak ada penerima yang gagal atau tertunda untuk laporan ini." }, { status: 400 });
     }
 
     let skipped = 0;
@@ -137,7 +137,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ runId: str
         );
         if (selected.length === 0) {
             await db.update(reportRun).set({ status: "failed" }).where(eq(reportRun.id, runId));
-            return NextResponse.json({ error: "Pilih minimal satu penerima dari daftar mapping email." }, { status: 400 });
+            return NextResponse.json({ error: "Pilih minimal satu penerima." }, { status: 400 });
         }
         const selectedIds = new Set(selected.map((recipient) => recipient.id));
         const skippedIds = recips.filter((recipient) => !selectedIds.has(recipient.id)).map((recipient) => recipient.id);
@@ -166,7 +166,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ runId: str
         const file = await fetchFile(fileName);
         let ok = false, err: string | null = null;
         if (!file) {
-            err = sebabGagal.get(fileName) ?? "file laporan tidak ditemukan di backend";
+            err = sebabGagal.get(fileName) ?? "berkas laporan tidak ditemukan di server";
         } else {
             ok = await sendEmail({
                 to: grp.emails,
@@ -178,7 +178,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ runId: str
                     contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 }],
             });
-            if (!ok) err = "gagal kirim (cek konfigurasi SMTP)";
+            if (!ok) err = "email gagal terkirim; minta IT memeriksa pengaturan email";
         }
         for (const id of grp.ids) {
             await db.update(reportRunRecipient)
