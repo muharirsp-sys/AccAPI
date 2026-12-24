@@ -78,13 +78,13 @@ test("ponsel 390 px: tanpa gulir menyamping, tabel jadi daftar, saringan di bott
     const daftar = page.locator("#daftar");
     await expect(daftar.locator(".fi-tablescroll")).toBeHidden();
     await expect(daftar.getByRole("list", { name: "Faktur" }).getByText("INV/XXXX/0002")).toBeVisible();
-    await daftar.getByRole("button", { name: /Saringan/ }).click();
-    const sheet = page.getByRole("dialog", { name: "Saringan" });
+    await daftar.getByRole("button", { name: /Filter/ }).click();
+    const sheet = page.getByRole("dialog", { name: "Filter" });
     await expect(sheet).toBeVisible();
     await sheet.getByLabel("Status").selectOption("Gagal kirim");
     await sheet.getByRole("button", { name: "Tampilkan hasil" }).click();
     await expect(sheet).toBeHidden();
-    await expect(daftar.getByRole("button", { name: /Saringan\s*1/ })).toBeVisible();
+    await expect(daftar.getByRole("button", { name: /Filter\s*1/ })).toBeVisible();
     await expect(daftar.getByRole("list", { name: "Faktur" }).getByRole("listitem")).toHaveCount(1);
     await daftar.getByRole("button", { name: "Hapus semua" }).click();
     // FCL satu kolom: detail terbuka, Kembali menampilkan daftar.
@@ -145,7 +145,7 @@ test("mode gelap dan density bertahan setelah muat ulang", async ({ page }) => {
     await page.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Gelap" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-scheme", "dark");
     await expect(fiori).toHaveCSS("background-color", "rgb(13, 13, 15)");
-    await page.getByRole("group", { name: "Kerapatan" }).getByRole("button", { name: "Lega" }).click();
+    await page.getByRole("group", { name: "Jarak baris" }).getByRole("button", { name: "Lega" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-density", "cozy");
     await expect(page.locator("#tombol").getByRole("button", { name: "Ekspor" })).toHaveCSS("height", "44px");
     await page.reload();
@@ -155,7 +155,7 @@ test("mode gelap dan density bertahan setelah muat ulang", async ({ page }) => {
     await shotKit(page, "kit-default-1440-dark-cozy.png");
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Sistem" }).click();
-    await page.getByRole("group", { name: "Kerapatan" }).getByRole("button", { name: "Otomatis" }).click();
+    await page.getByRole("group", { name: "Jarak baris" }).getByRole("button", { name: "Otomatis" }).click();
     await expect(page.locator("html")).not.toHaveAttribute("data-scheme", /.+/);
     await expect(page.locator("html")).not.toHaveAttribute("data-density", /.+/);
     await expect(fiori).toHaveCSS("background-color", "rgb(246, 246, 247)");

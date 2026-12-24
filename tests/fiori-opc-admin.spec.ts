@@ -401,7 +401,7 @@ test("Log audit: koreksi lewat dialog (alasan wajib, payload, galat di dialog), 
     await main.locator(".fi-fbar-fields").getByLabel("Bulan").fill("2026-09");
     await expect(ekspor).toHaveAttribute("href", "/api/off-program-control/audit?format=csv&dateFrom=2026-09-01&dateTo=2026-09-30");
     await expect.poll(() => getAudit.at(-1)).toBe("?dateFrom=2026-09-01&dateTo=2026-09-30");
-    await main.getByRole("list", { name: "Saringan aktif" }).getByRole("button", { name: "Hapus semua" }).click();
+    await main.getByRole("list", { name: "Filter aktif" }).getByRole("button", { name: "Hapus semua" }).click();
 
     await log.getByRole("button", { name: "Koreksi log Mengirim ke SM 007/KINO/10/2026" }).click();
     const dlg = page.getByRole("dialog", { name: "Koreksi log Mengirim ke SM pada 007/KINO/10/2026?" });

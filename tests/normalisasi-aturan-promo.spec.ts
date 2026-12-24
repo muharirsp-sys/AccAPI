@@ -133,10 +133,10 @@ test("Aturan Promo: saringan bergabung dan bisa dihapus; tanggal dd/mm/yyyy; kos
     await page.getByRole("searchbox", { name: "Cari" }).fill("B&B");
     await expect.poll(() => diminta.at(-1)?.toString()).toContain("q=B%26B");
     expect(Object.fromEntries(diminta.at(-1)!)).toMatchObject({ principal: "KINO NON FOOD", beban: "PRINCIPAL", dari: "2026-09-01", sampai: "2026-09-30", q: "B&B" });
-    await expect(page.getByRole("list", { name: "Saringan aktif" })).toContainText("Berlaku: 01/09/2026 – 30/09/2026");
+    await expect(page.getByRole("list", { name: "Filter aktif" })).toContainText("Berlaku: 01/09/2026 – 30/09/2026");
 
     jawaban = "kosong";
-    await page.getByRole("button", { name: "Hapus saringan Berlaku: 01/09/2026 – 30/09/2026" }).click();
+    await page.getByRole("button", { name: "Hapus filter Berlaku: 01/09/2026 – 30/09/2026" }).click();
     await expect.poll(() => diminta.at(-1)?.has("dari")).toBe(false);
     expect(diminta.at(-1)?.get("principal")).toBe("KINO NON FOOD");
     await expect(page.getByText("Tidak ada aturan untuk “B&B”")).toBeVisible();
