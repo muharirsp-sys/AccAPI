@@ -24,6 +24,7 @@ import type { Fitur, Jawaban, Nilai as NilaiJawaban } from "../lib/super-ai/atur
 import type { HasilPanggil } from "../lib/super-ai/penyedia";
 import type { HasilKirim, MetodeCod, NotaAsli, PengecualianTutup, StatusJalan } from "../lib/pengiriman/aturan";
 import type { HasilPeriksaRetur, KondisiAmbil, StatusSrb } from "../lib/retur/aturan";
+import type { JenisTahan, Pilihan, StatusKurang } from "../lib/stok/aturan";
 import type { BridgeRow } from "../lib/summary-bridge";
 import type { Simulation } from "../lib/summary-simulation";
 
@@ -3830,3 +3831,78 @@ export const srbAmbil = pgTable("srb_ambil", {
     periksaNama: text("periksa_nama"),
     periksaPada: timestamp("periksa_pada", { withTimezone: true }),
 }, (t) => [unique("uq_srb_ambil").on(t.kiriman, t.returId), index("idx_srb_ambil_srb").on(t.srbId), index("idx_srb_ambil_periksa").on(t.id).where(sql`${t.periksaPada} IS NULL`)]);
+
+/** Stok yang bisa dipesan (owner Q168, Q326, Q1064, Q1065; 0069). Cermin baris Sales Order Accurate yang belum difakturkan, satuan dasar; ditulis hanya lib/stok/so.ts. */
+export const stokSo = pgTable("stok_so", {
+    soId: bigint("so_id", { mode: "number" }).notNull(),
+    barisId: bigint("baris_id", { mode: "number" }).notNull(),
+    soNo: text("so_no").notNull(),
+    tanggal: date("tanggal").notNull(),
+    customerNo: text("customer_no").notNull().default(""),
+    toko: text("toko").notNull().default(""),
+    itemNo: text("item_no").notNull(),
+    gudang: text("gudang").notNull().default(""),
+    sisa: numeric("sisa", { precision: 18, scale: 4, mode: "number" }).notNull(),
+    dibacaPada: timestamp("dibaca_pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ name: "stok_so_pkey", columns: [t.soId, t.barisId] }), index("idx_stok_so_barang").on(t.itemNo), check("stok_so_sisa", sql`${t.sisa} > 0`)]);
+
+/** Jumlah yang ditahan orang untuk satu barang; dilepas, bukan dihapus. */
+export const stokTahan = pgTable("stok_tahan", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    itemNo: text("item_no").notNull(),
+    jenis: text("jenis").$type<JenisTahan>().notNull(),
+    jumlah: numeric("jumlah", { precision: 18, scale: 4, mode: "number" }).notNull(),
+    alasan: text("alasan").notNull(),
+    sampai: date("sampai"),
+    dibuatOleh: text("dibuat_oleh").notNull(),
+    dibuatNama: text("dibuat_nama").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
+    dilepasNama: text("dilepas_nama"),
+    dilepasAlasan: text("dilepas_alasan"),
+    dilepasPada: timestamp("dilepas_pada", { withTimezone: true }),
+}, (t) => [index("idx_stok_tahan_aktif").on(t.itemNo).where(sql`${t.dilepasPada} IS NULL`)]);
+
+/** Order yang alokasinya dilepas orang sebelum masa berlakunya habis; aktif = false: pelepasannya dibatalkan. */
+export const stokLepas = pgTable("stok_lepas", {
+    dokumen: text("dokumen").primaryKey(),
+    nomor: text("nomor").notNull(),
+    aktif: boolean("aktif").notNull().default(true),
+    alasan: text("alasan").notNull(),
+    oleh: text("oleh").notNull(),
+    nama: text("nama").notNull(),
+    pada: timestamp("pada", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Barang yang diminta toko tetapi stoknya kurang, beserta penyelesaian yang dipilih (lib/stok/aturan PILIHAN). Jumlah dalam satuan dasar. */
+export const stokKurang = pgTable("stok_kurang", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    kunci: text("kunci").notNull(),
+    baris: integer("baris").notNull(),
+    itemNo: text("item_no").notNull(),
+    namaBarang: text("nama_barang").notNull(),
+    branchId: bigint("branch_id", { mode: "number" }).notNull(),
+    customerNo: text("customer_no").notNull(),
+    toko: text("toko").notNull(),
+    pesan: numeric("pesan", { precision: 18, scale: 4, mode: "number" }).notNull(),
+    kurang: numeric("kurang", { precision: 18, scale: 4, mode: "number" }).notNull(),
+    /** Harga satuan dasar saat dicatat; NULL = tidak punya harga master. */
+    harga: numeric("harga", { precision: 18, scale: 6, mode: "number" }),
+    pilihan: text("pilihan").$type<Pilihan>().notNull(),
+    gantiItem: text("ganti_item"),
+    /** Kosong = tanpa order, atau hasil kirimnya belum pasti. */
+    orderRef: text("order_ref").notNull().default(""),
+    status: text("status").$type<StatusKurang>().notNull().default("terbuka"),
+    dibuatOleh: text("dibuat_oleh").notNull(),
+    dibuatNama: text("dibuat_nama").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
+    ditutupNama: text("ditutup_nama"),
+    ditutupPada: timestamp("ditutup_pada", { withTimezone: true }),
+    catatan: text("catatan").notNull().default(""),
+}, (t) => [unique("stok_kurang_sekali").on(t.kunci, t.customerNo, t.orderRef, t.baris), index("idx_stok_kurang_status").on(t.status, t.dibuatPada)]);
+
+/** Rentang waktu barang laku kosong di gudang utama; selesai NULL = masih kosong. Ditulis hanya lib/stok/so.ts sapuKosong. */
+export const stokKosong = pgTable("stok_kosong", {
+    itemNo: text("item_no").notNull(),
+    mulai: timestamp("mulai", { withTimezone: true }).notNull().defaultNow(),
+    selesai: timestamp("selesai", { withTimezone: true }),
+}, (t) => [primaryKey({ name: "stok_kosong_pkey", columns: [t.itemNo, t.mulai] }), uniqueIndex("uq_stok_kosong_terbuka").on(t.itemNo).where(sql`${t.selesai} IS NULL`)]);

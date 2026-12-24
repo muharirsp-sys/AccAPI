@@ -87,7 +87,8 @@ test("stok GD01 mengikuti kiriman tanpa Accurate; gudang lain, database lain, ki
     try {
         assert.equal(await kirim(amplop("ITEM_QUANTITY", [stok(2, 8)], { timestamp: jam(-60) })), 200);
         assert.equal(await kirim(amplop("SALES_RECEIPT", [{ salesReceiptId: 3, action: "WRITE" }])), 200);
-        assert.equal(await kirim(amplop("SALES_INVOICE", [{ salesInvoiceId: 1, action: "WRITE" }])), 503);
+        assert.equal(await kirim(amplop("SALES_ORDER", [{ salesOrderId: 4, action: "WRITE" }])), 200, "SO diisi lagi oleh pencocokan terjadwal");
+        assert.equal(await kirim(amplop("SALES_INVOICE", [{ salesInvoiceId: 1, action: "WRITE" }]), amplop("SALES_ORDER", [{ salesOrderId: 4, action: "WRITE" }])), 503);
         assert.equal((await isiStok())[2][0], 8);
     } finally { process.env.ACCURATE_SYNC_USER_ID = "uji-wj"; }
     assert.equal(await kirim(amplop("ITEM_QUANTITY", [stok(1, 743), stok(2, 5.5), stok(1, 9, "GD0BS"), stok(99, 3)], { timestamp: jam(-30) }), amplop("STOCK_MUTATION", [{ id: 1, itemNo: "B1", mutation: 600, transactionId: 5, transactionType: "RI" }])), 200);

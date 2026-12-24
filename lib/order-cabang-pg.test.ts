@@ -199,6 +199,9 @@ before(async () => {
     await utama.pool.query(await berkas("../db/migrations/0042_gps_kunjungan.sql"));
     await utama.pool.query(await berkas("../db/migrations/0062_pusat_barang.sql")); // pencarian barang membaca nama lama/baru dan nama kemasan
     await pasangKunjungan(utama.pool);
+    // Pencarian barang menyebut sisa sesudah order berjalan (owner Q1065).
+    for (const t of ["invoice_outbox", "invoice_outbox_event"]) await utama.pool.query(`CREATE TABLE IF NOT EXISTS ${t} (LIKE public.${t} INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES)`);
+    await utama.pool.query(await berkas("../db/migrations/0069_stok_order.sql"));
     const p = utama.pool;
     for (const [id, name, def] of CABANG) await p.query("INSERT INTO branch (id, name, default_branch) VALUES ($1, $2, $3)", [id, name, def]);
     await p.query(`INSERT INTO accurate_employee (id, number, name, branch_id, salesman, suspended) VALUES
@@ -658,10 +661,13 @@ test("PG stok GD01 (31 Okt): item_stock hanya gudang GD01, barang yang hilang da
     assert.deepEqual(stok, { "K-01": [29, "1 KRT 5 PCS"], "K-03": [0, "0"], "K-04": [null, null] });
 
     sebagai("u-sa");
+    await utama.pool.query(`UPDATE item SET unit1_name = 'PCS', unit2_name = 'KRT', ratio2 = 24 WHERE no = 'K-01'`);
+    await utama.pool.query(`INSERT INTO stok_so (so_id, baris_id, so_no, tanggal, item_no, gudang, sisa) VALUES (1, 1, 'SO.UJI', (now() AT TIME ZONE 'Asia/Makassar')::date, 'K-01', 'GD01', 5)`);
+    (await import("./stok/db.ts")).lupakan();
     const r = await panggil(m.cariBarang.GET(req("GET", "/api/items/search?customerId=9001&tanggal=2026-10-12")));
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    const items = r.body.items as Array<{ no: string; stok: string | null; gudangStok: string }>;
-    assert.deepEqual(items.map((x) => [x.no, x.stok, x.gudangStok]).sort(), [["K-01", "1 KRT 5 PCS", "GD01"], ["K-03", "0", "GD01"], ["K-04", null, "GD01"]]);
+    const items = r.body.items as Array<{ no: string; stok: string | null; gudangStok: string; bisa: string | null }>;
+    assert.deepEqual(items.map((x) => [x.no, x.stok, x.gudangStok, x.bisa]).sort(), [["K-01", "1 KRT 5 PCS", "GD01", "1 KRT"], ["K-03", "0", "GD01", null], ["K-04", null, "GD01", null]], "sisa = stok dikurangi order berjalan; satuan yang belum diketahui tidak ditebak");
     assert.match(String(r.body.stokPer), /^\d{4}-\d{2}-\d{2}T/, "jam sinkron terakhir item_stock");
 });
 

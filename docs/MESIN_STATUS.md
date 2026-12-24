@@ -124,6 +124,8 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 |---|---|---|---|---|
 | Wave rekapan | `wave.status` (pgEnum) | draft, released, confirmed, cancelled | satu | `lib/rekapan-nota/wave-state.ts`. |
 | Exception wave | `wave_exception.status` (pgEnum) | open, diabaikan, selesai | tersebar | 2 route; buka-ulang lewat unggah. |
+| Barang kurang | `stok_kurang.status` | terbuka, dipenuhi, batal, diganti | satu | `lib/stok/aturan.ts` (`PILIHAN`, `bolehTutup`) + CHECK; penulis tunggal `lib/stok/db.ts`. Butir 17. |
+| Barang ditahan | `stok_tahan.dilepas_pada` | aktif, dilepas | satu | `lib/stok/db.ts` (`tambahTahan`, `lepasTahan`) + CHECK. Butir 17. |
 | Hari kasir | `kasir_hari_event.jenis` | tutup, kunci, buka | satu | `lib/kasir/rekonsiliasi.ts` (`statusHari`). |
 | Bagian penutupan hari | `tutup_hari_event.jenis` (append-only; status = kejadian terakhir + angka hari itu) | selesai, ajukan, setuju, tolak, buka per bagian; tampil belum_mulai, sedang, menunggu, selesai, pengecualian, terkunci, dibuka | satu | `lib/kasir/tutup-hari.ts` (`susunBagian`, `aksiBagian`) + CHECK 0066. |
 | Lembar giro | `giro_event.jenis` (append-only; status = lipatan event) | diterima (tanpa event), disetor, cair, ditolak; `batal` mundur satu langkah | satu | `lib/kasir/giro.ts` (`statusGiro`, `aksiSah`, `bolehAksi`) + CHECK. Penulis tunggal `lib/kasir/giro-db.ts` `tandaiGiro` (kunci `kasir:giro`). |
@@ -261,6 +263,16 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
    - Pengambilan (`srb_ambil`): boleh bertahap, tidak pernah melebihi jumlah disetujui, `kiriman` unik; diperiksa gudang oleh orang yang bukan pengambilnya dan bukan driver perjalanannya. SRB `selesai` sendiri saat semua barang diambil dan diperiksa, atau sisanya ditutup beralasan.
    - Accurate: **tidak ada yang ditulis**. `srb.retur_accurate` diisi manusia sesudah dokumennya dibuat; diterima hanya bila retur itu ada di data kita, milik toko dan divisi yang sama, dan belum dipakai SRB lain. Selisih pemeriksaan wajib keputusan tertulis.
    `tahapRetur` = satu-satunya kalimat tahap yang dilihat Sales. Uji: `lib/pengiriman/pengiriman-pg.test.ts`, `lib/form-kontrol/stok-pg.test.ts`, `tests/fiori-retur.spec.ts`.
+17. **Stok yang bisa dipesan (owner Q168, Q169, Q326, Q1023, Q1064, Q1065; 24 Des 2026).** Aturan murni `lib/stok/aturan.ts`, tulis `lib/stok/db.ts`.
+   - Alokasi order tidak disimpan sebagai status: dihitung saat dibaca dari Sales Order Accurate yang belum difakturkan (`stok_so`), Order Sales yang belum ditarik, Order Masuk, dan Antrean Faktur.
+     Berhenti sendiri saat difakturkan (stok Accurate sudah turun) atau `MASA_HARI` = 14 hari sesudah tanggal ordernya.
+   - Pelepasan (`stok_lepas.aktif`): benar = order itu berhenti mengurangi stok, salah = mengurangi lagi. Bolak-balik, selalu beralasan; ordernya sendiri tidak berubah.
+     Permintaan yang belum menjadi order tidak bisa dilepas karena nomornya akan berganti.
+   - Barang ditahan (`stok_tahan`): aktif → dilepas, sekali, beralasan; berhenti sendiri lewat tanggal `sampai`. Baris tidak pernah dihapus.
+   - Barang kurang (`stok_kurang.status`): `terbuka` → `dipenuhi` | `batal`, sekali. Pilihan "diganti barang lain" langsung `diganti` dan pilihan "sisanya batal" langsung `batal`. Satu isian formulir per toko = satu `kunci`, jadi kiriman ulang tidak dobel. `order_ref` kosong = tanpa order atau hasil kirimnya belum pasti; hanya catatan itu yang diganti seluruhnya oleh kiriman ulang isian yang sama. Yang sudah bernomor order atau sudah ditutup petugas tidak diganti.
+     Yang menutup: pemegang `stok.atur`, pemegang `order.edit`, atau orang yang mencatatnya.
+   - Barang kosong (`stok_kosong`): paling banyak satu rentang terbuka per barang; ditutup saat stoknya terisi lagi.
+   Stok TIDAK memblokir order di server: layar meminta keputusan, dan stok yang gagal dibaca tidak menahan order. Uji: `lib/stok/*.test.ts`, `tests/fiori-stok.spec.ts`.
 
 Belum terbukti dengan dijalankan (tidak ada Postgres lokal, tidak diuji di peramban): gerbang server butir 1, 3, 4, 5
 dan layar butir 4, 7 dibuktikan lewat baca kode, tsc, dan tes fungsi pure (`lib/mesin-status.test.ts`); butir 2

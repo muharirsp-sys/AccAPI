@@ -2,7 +2,7 @@
  * Tujuan: Data langkah Stok kunjungan (owner 22 Des 2026; Q1115–Q1121): barang yang diperiksa beserta kebutuhan harian, harga, stok gudang, program
  *   promo, dan jarak ke kunjungan berikutnya; simpan stok sebelum hasil kunjungan.
  * Caller: app/api/form-kontrol/stok/route.ts.
- * Dependensi: ./saran-stok (aturan murni), ./db (pelangganCabang, galatBukanRute), ./item-super-db, lib/item-price + lib/order-cabang (harga sah),
+ * Dependensi: ./saran-stok (aturan murni), ./db (pelangganCabang, galatBukanRute), ./item-super-db, lib/item-price + lib/order-cabang (harga sah), lib/stok/db (sisa sesudah order berjalan),
  *   lib/principal-validation (channel + peserta promo); tabel omzet_barang_hari, item, promo_rule, promo_outlet, stok_toko_kunjungan, ao_control_daily.
  * Main Functions: bacaBarangStok, simpanStokKunjungan.
  * Side Effects: simpan = UPSERT stok_toko_kunjungan + UPDATE ao_control_daily (stok_dicatat_pada, stok_lewat). Tidak memanggil Accurate.
@@ -13,6 +13,8 @@ import { db } from "@/lib/db";
 import { aoControlDaily, item, jksMaster, promoOutlet, promoRule, stokTokoKunjungan } from "@/db/schema";
 import { resolvePrices } from "@/lib/item-price";
 import { hargaSah } from "@/lib/order-cabang";
+import { sebabGalat } from "@/lib/sebab-galat";
+import { tersedia } from "@/lib/stok/db";
 import { channelAllowed, channelOutlet, outletAllowed, outletListsOn, triggerGroupKey } from "@/lib/principal-validation";
 import { BELUM_CHECKIN, galatBukanRute, pelangganCabang, type HasilTulisKunjungan, type KunciKunjungan } from "./db";
 import { muatSaranKunjungan } from "./item-super-db";
@@ -23,7 +25,7 @@ export type DataStok = {
     /** false = toko belum pelanggan cabang ini atau data omzet belum dihitung; stok tidak wajib (`alasan`). */
     siap: boolean; alasan: string | null;
     barang: BarangStok[]; program: ProgramStok[]; berikutnya: { hari: number; tanggal: string | null };
-    dicatat: boolean; lewat: string | null;
+    dicatat: boolean; lewat: string | null; /** Kalimat bila `stokGudang` belum dikurangi semua order yang berjalan. */ peringatan: string | null;
 };
 
 const HARI_JENDELA = 90;
@@ -44,7 +46,7 @@ export async function bacaBarangStok(k: { salesCode: string; custCode: string; p
             eq(jksMaster.custCode, k.custCode), eq(jksMaster.principle, k.principle), eq(jksMaster.isActive, true))).limit(1),
         muatSaranKunjungan({ salesCode: k.salesCode, custCode: k.custCode, principle: k.principle, tanggal: k.date }).catch(() => null),
     ]);
-    const dasar = { program: [], berikutnya: kunjunganBerikutnya(jadwal[0] ?? null, k.date), dicatat: Boolean(ao?.pada), lewat: ao?.lewat ?? null };
+    const dasar = { program: [], berikutnya: kunjunganBerikutnya(jadwal[0] ?? null, k.date), dicatat: Boolean(ao?.pada), lewat: ao?.lewat ?? null, peringatan: null };
     const pel = cari(k.custCode);
     if (!pel) return { ...dasar, siap: false, alasan: "Toko ini belum terbaca sebagai pelanggan principal ini, jadi belum ada riwayat pembelian.", barang: [] };
 
@@ -73,6 +75,8 @@ export async function bacaBarangStok(k: { salesCode: string; custCode: string; p
             r2: item.ratio2, r3: item.ratio3, r4: item.ratio4, r5: item.ratio5, suspended: item.suspended }).from(item).where(inArray(item.no, kode)),
         bacaProgram(k.principle, k.date, pel.customerNo, pel.kategori, kode),
     ]);
+    // Q1065: yang ditawarkan ke toko = sisa sesudah order berjalan; tidak bisa dihitung = stok Accurate seperti semula.
+    const sisa = await tersedia(kode, { semua: true }).catch((e) => { console.error("[stok kunjungan] sisa stok", sebabGalat(e)); return null; });
     const ada = new Map(master.map((m) => [m.no, m]));
     const satuan = new Map(kode.map((c) => { const m = ada.get(c); return [c, satuanBarang(m && { u1: m.u1, u: [m.u2, m.u3, m.u4, m.u5], r: [m.r2, m.r3, m.r4, m.r5] })]; }));
     // Harga daftar pelanggan yang sah (aturan order, hargaSah); satuan kecil dulu, bila tak ada = harga satuan besar ÷ isi.
@@ -95,13 +99,13 @@ export async function bacaBarangStok(k: { salesCode: string; custCode: string; p
         if (kodeSuper.has(c)) tanda.push("item_super");
         if (akhir && h.length >= 2 && selisihHari(akhir.tanggal, k.date) > 60) tanda.push("lama_tidak_beli");
         return { omzet: dalam.reduce((n, r) => n + r.dpp, 0), b: { kode: c, nama: m?.nama ?? c, satuan: satuan.get(c)!, pesan: satuanPesan(satuan.get(c)!, h.map((r) => r.qty)),
-            harian, terakhirBeli: akhir?.tanggal ?? "", utama: false, tanda, harga: harga.get(c) ?? null, stokGudang: m?.qty ?? null,
+            harian, terakhirBeli: akhir?.tanggal ?? "", utama: false, tanda, harga: harga.get(c) ?? null, stokGudang: sisa?.barang[c]?.bisa == null ? m?.qty ?? null : Math.max(0, sisa.barang[c].bisa!),
             perjalanan: h.filter((r) => r.tanggal >= kirim).reduce((n, r) => n + r.qty, 0), stok: stok.get(c) ?? null } satisfies BarangStok };
     // Barang nonaktif tetap tampil selama masih pernah dibeli (stoknya bisa ada di toko), tetapi bukan barang utama.
     }).sort((x, y) => y.omzet - x.omzet || y.b.tanda.length - x.b.tanda.length || x.b.nama.localeCompare(y.b.nama));
     let n = 0;
     const barang = urut.map(({ b, omzet }): BarangStok => ({ ...b, utama: omzet > 0 && ada.get(b.kode)?.suspended !== true && n++ < BARANG_UTAMA }));
-    return { ...dasar, siap: true, alasan: null, barang, program: program.berambang };
+    return { ...dasar, siap: true, alasan: null, barang, program: program.berambang, peringatan: sisa ? sisa.peringatan : "Stok gudang belum dikurangi order yang sedang berjalan." };
 }
 
 /**

@@ -4,7 +4,8 @@
  *   barang yang SEMUA satuannya tanpa harga sah — petugas Order Baru boleh, memakai harga petugas), dan "cabang tanpa barang" (flag server)
  *   dijelaskan, bukan daftar kosong polos. Barang terpilih tampil sebagai kartu (Ganti barang). Stok gudang GD01 hasil sinkron Accurate
  *   tampil di hasil sebagai info (tidak membatasi jumlah); kartu barang terpilih membaca stok GD01 TERKINI dari Accurate (12 Nov 2026:
- *   angka sync 4x sehari tertinggal), gagal = angka sync dengan keterangan "per sinkron".
+ *   angka sync 4x sehari tertinggal), gagal = angka sync dengan keterangan "per sinkron". Sisa sesudah order berjalan (owner Q1065)
+ *   disebut lebih dulu; keputusan bila kurang ada di ./KurangStok.
  * Caller: app/(dashboard)/sales/OrderSales.tsx, app/(dashboard)/orders/OrderBaru.tsx.
  * Dependensi: ./useCari, ./order-cabang(-api), lib/promo-ui (rupiah), lib/tampil (waktuWita), components/fiori/{core,interactive}.
  * Main Functions: PemilihBarang.
@@ -39,6 +40,9 @@ type Props = {
     onBacaUlang?: () => void;
     /** Alasan pemilih terkunci. */
     kunci?: string;
+    label?: string;
+    /** Sisa yang bisa dipesan menurut formulir; bawaan = angka hasil pencarian. */
+    bisa?: string | null;
 };
 
 type StokLive = { jenis: "memuat" } | { jenis: "siap"; stok: string; gudangStok: string; per: string } | { jenis: "galat" };
@@ -71,7 +75,7 @@ function BarisStok({ b, live }: { b: BarangPilih; live: StokLive | null }) {
     );
 }
 
-export function PemilihBarang({ nomor, pelanggan, tanggal, nilai, bacaan, peran, onPilih, onLepas, onBacaUlang, kunci }: Props) {
+export function PemilihBarang({ nomor, pelanggan, tanggal, nilai, bacaan, peran, onPilih, onLepas, onBacaUlang, kunci, label, bisa }: Props) {
     const [q, setQ] = useState("");
     // "Ganti barang" membuka pencarian TANPA melepas barang lama (seperti Ganti pelanggan): batal/Kembali = barang, satuan, dan jumlah utuh.
     const [mengganti, setMengganti] = useState(false);
@@ -100,6 +104,7 @@ export function PemilihBarang({ nomor, pelanggan, tanggal, nilai, bacaan, peran,
                     <div style={{ minWidth: 0 }}>
                         <b style={{ overflowWrap: "anywhere" }}>{nilai.name || nilai.no}</b>
                         <div className="fi-small fi-muted"><span className="fi-mono">{nilai.no}</span>{nilai.branchName ? ` · ${nilai.branchName}` : ""}</div>
+                        {(bisa ?? nilai.bisa) && <div className="fi-small">Bisa dipesan: <b>{bisa ?? nilai.bisa}</b></div>}
                         <BarisStok b={nilai} live={live} />
                     </div>
                     <Button variant="tertiary" disabled={Boolean(kunci)} disabledReason={kunci} aria-label={`Ganti barang ${nomor}`} onClick={() => { setMengganti(true); setLapisan(true); }}>Ganti barang</Button>
@@ -113,7 +118,7 @@ export function PemilihBarang({ nomor, pelanggan, tanggal, nilai, bacaan, peran,
     return (
         <div className="fi-cari" data-buka={lapisan || undefined} ref={refLapisan}>
             {lapisan && <div className="fi-cari-kepala"><Button variant="tertiary" icon={<ArrowLeft className="fi-icon" aria-hidden />} onClick={batalCari}>Kembali</Button></div>}
-            <FormField label={`Cari barang ${nomor}`} help={!pelanggan ? "Pilih pelanggan dulu; barang mengikuti cabang pelanggan."
+            <FormField label={label ?? `Cari barang ${nomor}`} help={!pelanggan ? "Pilih pelanggan dulu; barang mengikuti cabang pelanggan."
                 : kunci ? `Pencarian terkunci: ${kunci}.`
                     : `Ketik minimal ${MIN_HURUF} huruf kode atau nama barang.`}>
                 {(a) => (
@@ -150,7 +155,7 @@ export function PemilihBarang({ nomor, pelanggan, tanggal, nilai, bacaan, peran,
                             const tutup = tanpaDaftar || tanpaHargaSah;
                             return (
                                 <li key={b.id}>
-                                    <ListItem nama={b.name} amount={b.stok ? `Stok ${b.stok}` : undefined} title={b.no} meta={`${b.branchName ?? ""} · ${ringkas}`}
+                                    <ListItem nama={b.name} amount={b.bisa ? `Sisa ${b.bisa}` : b.stok ? `Stok ${b.stok}` : undefined} title={b.no} meta={`${b.branchName ?? ""} · ${ringkas}`}
                                         badge={tutup ? <StatusBadge tone="warn">Belum bisa dipilih</StatusBadge> : undefined}
                                         onClick={tutup ? undefined : () => {
                                             // Ganti = baris dikosongkan dulu (satuan + jumlah lama tidak terbawa ke barang baru), seperti sebelumnya.
@@ -163,7 +168,8 @@ export function PemilihBarang({ nomor, pelanggan, tanggal, nilai, bacaan, peran,
                         })}
                     </ul>
                 )}
-                {hasil.jenis === "siap" && items.some((b) => b.stok) && (
+                {hasil.jenis === "siap" && items.some((b) => b.bisa) && <p className="fi-small fi-muted">Sisa = stok gudang dikurangi order yang belum difakturkan.</p>}
+                {hasil.jenis === "siap" && items.some((b) => b.stok && !b.bisa) && (
                     <p className="fi-small fi-muted">Stok gudang {items.find((b) => b.gudangStok)?.gudangStok}{hasil.data.stokPer ? ` per sinkron Accurate ${waktuWita(hasil.data.stokPer)} WITA` : ""}. Hanya info; bisa berubah sebelum faktur dikirim.</p>
                 )}
                 {hasil.jenis === "siap" && items.length >= BATAS_HASIL && <p className="fi-small fi-muted">Menampilkan {BATAS_HASIL} teratas. Persempit pencarian dengan kode atau nama yang lebih lengkap.</p>}

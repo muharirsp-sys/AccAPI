@@ -326,6 +326,30 @@ def main():
     assert client.post("/orders/pull", headers=ADMIN, json={}).json()["imported"] == []
     with websales_store.connect() as db:
         db.execute("UPDATE order_request SET status='pending',pulled_at=NULL WHERE id=?", (request_id,))
+
+    # Order berjalan untuk stok yang bisa dipesan: hanya antar layanan, jumlah tanpa harga, bonus ikut, dan permintaan yang sudah menjadi
+    # order (tetapi masih bertanda pending, seperti di atas) tidak terhitung dua kali.
+    os.environ.pop("CRON_SECRET", None)
+    jalan = lambda secret="uji-rahasia", **q: client.get("/orders/berjalan", headers={"X-Cron-Secret": secret, **ADMIN}, params={"sejak": "2026-06-01", **q})
+    assert jalan().status_code == 503
+    os.environ["CRON_SECRET"] = "uji-rahasia"
+    assert jalan("salah").status_code == 403 and client.get("/orders/berjalan?sejak=2026-06-01", headers=ADMIN).status_code == 403
+    with connect() as db:
+        hasil_beku = json.loads(db.execute("SELECT result FROM sales_order WHERE id=?", (order_id,)).fetchone()[0])
+        db.execute("UPDATE sales_order SET result=? WHERE id=?", (json.dumps({**hasil_beku, "bonuses": [dict(code="B", unit="PCS", quantity="1", program="P")]}), order_id))
+        jumlah_order = db.execute("SELECT count(*) FROM sales_order").fetchone()[0]
+    menunggu = kirim(client, {**ask, "outlet": "TOKO MENUNGGU", "customer_no": "C-TUNGGU"}).json()["request"]["id"]
+    isi = {o["id"]: o for o in jalan().json()["orders"]}
+    with websales_store.connect() as db:
+        jam_minta = db.execute("SELECT created_at FROM order_request WHERE id=?", (request_id,)).fetchone()[0]
+    assert isi[order_id]["created_at"] > jam_minta
+    assert isi[order_id] == {**{k: isi[order_id][k] for k in ("created_at",)}, "id": order_id, "jenis": "order", "minta": request_id, "pada": jam_minta, "outlet": "TOKO SALES", "customer_no": "C-001", "order_date": "2026-06-15",
+                             "lines": [dict(code="A", unit="PCS", quantity="10"), dict(code="B", unit="PCS", quantity="1")]}, isi[order_id]
+    assert isi[menunggu]["jenis"] == "permintaan" and request_id not in isi and len(isi) == jumlah_order + 1, isi
+    # Kursor hanya menyaring order; permintaan selalu utuh. Tanggal di luar masa berlaku tidak ikut.
+    assert [o["id"] for o in jalan(sesudah="2999-01-01").json()["orders"]] == [menunggu]
+    assert jalan(sejak="2026-06-16").json()["orders"] == []
+    websales_store.mark_rejected(menunggu, "UJI", "dibersihkan uji")
     repeat = client.post("/orders/pull", headers=ADMIN, json={}).json()
     assert repeat["imported"] == [] and repeat["already_imported"] == [request_id], repeat
     with connect() as db:
