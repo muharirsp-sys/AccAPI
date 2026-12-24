@@ -4,7 +4,7 @@
  *   Pengganti Panel Data Klaim kode lama.
  * Caller: opc/peran/Klaim.tsx (kolomKedua KerjaPeran).
  * Dependensi: opc/Bersama (ambilOpc, tulisOpc, tanganiTulis, kontrak), components/fiori/{core,interactive}, lib/off-program-control/{constants,
- *   program-type,helpers} (daftar principal, tipe CLM, parseCurrency untuk total tampilan), lib/opc-ui, lib/promo-ui, lib/tampil (KOSONG, hariIniWita).
+ *   program-type,helpers} (daftar principal, tipe CLM, parseCurrency/galatNominal: pembaca nominal yang sama dengan server), lib/opc-ui, lib/promo-ui, lib/tampil (KOSONG, hariIniWita).
  * Main Functions: FormClm.
  * Side Effects: GET /api/off-program-control/batches/next-number?source=claim; POST /api/off-program-control/batches (payload SAMA
  *   dengan submitClmBatch kode lama), lalu muat ulang daftar. Jawaban tidak pasti: strip peringatan + muat ulang daftar.
@@ -16,7 +16,7 @@ import { FolderOpen, Plus, Save, Trash2 } from "lucide-react";
 import { Button, FooterToolbar, KeyValues, MessageStrip, ObjectPageHeader, Section } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import { offPaymentMethods, offPrinciples } from "@/lib/off-program-control/constants";
-import { parseCurrency } from "@/lib/off-program-control/helpers";
+import { galatNominal, galatNominalItem, parseCurrency } from "@/lib/off-program-control/helpers";
 import { OFF_CLM_PROGRAM_TYPES } from "@/lib/off-program-control/program-type";
 import { BANTUAN_KOLOM, periodeBatch } from "@/lib/opc-ui";
 import { rupiah } from "@/lib/promo-ui";
@@ -47,7 +47,7 @@ function syaratSimpan(rows: BarisClm[], tahun: string, principal: string): strin
     const tanpaRekening = rows.findIndex((r) => transfer(r) && !r.noRekening.trim());
     if (tanpaRekening >= 0) return `No Rekening item ${tanpaRekening + 1} wajib diisi untuk Transfer.`;
     if (!/^\d{4}$/.test(tahun)) return "Tahun harus 4 angka.";
-    return undefined;
+    return galatNominalItem(rows);
 }
 
 export function FormClm({ ctx, daftar, tutup }: { ctx: OpcKonteks; daftar: DaftarOpc; tutup: () => void }) {
@@ -200,7 +200,7 @@ export function FormClm({ ctx, daftar, tutup }: { ctx: OpcKonteks; daftar: Dafta
                                         <FormField label="Deadline" help={BANTUAN_KOLOM.deadline}>{(a) => <input {...a} className="fi-input" type="date" value={r.deadline} onChange={(e) => ubahBaris(idx, { deadline: e.target.value })} />}</FormField>
                                         <FormField label="Toko" help={BANTUAN_KOLOM.toko}>{(a) => <input {...a} className="fi-input" value={r.toko} onChange={(e) => ubahBaris(idx, { toko: e.target.value })} />}</FormField>
                                         <FormField label="Barang" help={BANTUAN_KOLOM.barang}>{(a) => <input {...a} className="fi-input" value={r.barang} onChange={(e) => ubahBaris(idx, { barang: e.target.value })} />}</FormField>
-                                        <FormField label="Nominal" help={BANTUAN_KOLOM.nominal}>{(a) => <input {...a} className="fi-input fi-tnum" inputMode="numeric" placeholder="0" value={r.nominal} onChange={(e) => ubahBaris(idx, { nominal: e.target.value })} />}</FormField>
+                                        <FormField label="Nominal" error={galatNominal(r.nominal)} help={BANTUAN_KOLOM.nominal}>{(a) => <input {...a} className="fi-input fi-tnum" inputMode="decimal" placeholder="0" value={r.nominal} onChange={(e) => ubahBaris(idx, { nominal: e.target.value })} />}</FormField>
                                         <FormField label="Cara bayar" help={BANTUAN_KOLOM.caraBayar}>{(a) => (
                                             <select {...a} className="fi-input" value={r.caraBayar}
                                                 onChange={(e) => ubahBaris(idx, { caraBayar: e.target.value, noRekening: e.target.value === "Transfer" ? r.noRekening : "" })}>

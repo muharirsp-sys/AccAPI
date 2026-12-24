@@ -9,7 +9,7 @@
  *   "1250000.5") hasil pengurai bersama, jadi payloadSelesai/perkiraanSelisih dan pemakai lain (Klaim.tsx) membaca angka yang sama
  *   seperti dulu. Masukan tidak sah disimpan apa adanya bersama `galatFix` dan menahan Selesaikan (kekuranganFinal). Tinjauan K3 S-1:
  *   pengurai ketat (titik hanya pemisah ribuan; "450.00" ditolak, bukan Rp 450) dan saat fokus isian menampilkan angka polos tanpa titik.
- * Main Functions: awalFinal, uangFinal, kekuranganFinal, payloadSelesai, perkiraanSelisih, BagianFinal.
+ * Main Functions: awalFinal, uangFinal, kekuranganFinal, fixDari (kosong = sama dengan dibayar, 0 = nol), payloadSelesai, perkiraanSelisih, BagianFinal.
  * Side Effects: Tidak ada; tulis dilakukan Klaim.tsx lewat dialog.
  */
 "use client";
@@ -79,11 +79,18 @@ const bacaFix = (t: string): Pick<IsianFinal, "nilaiFix" | "galatFix"> => {
 /** Tampilan `nilaiFix` kanonik berformat ribuan id-ID; yang tidak bisa dibaca bolak-balik tepat tampil apa adanya. */
 const tampilFix = (v: string) => (v.trim() ? isianNominal(Number(v)) ?? v : v);
 
+/** Nilai fix kanonik -> angka: kosong (atau tidak terbaca) = null, artinya sama dengan dibayar; "0" = nol, bukan kosong. */
+export function fixDari(nilaiFix: string): number | null {
+    const n = nilaiFix.trim() ? Number(nilaiFix.replace(/[^\d.]/g, "")) : NaN;
+    return Number.isFinite(n) ? n : null;
+}
+
 /**
  * Body POST /final-claim action=complete: SAMA dengan completeFinalClaim kode lama, plus `alasanSendiri` (BL-10, #132):
  * layar Fiori SELALU mengirimnya (kosong bila pelaku bukan pembuat batch) supaya server tidak memakai jalur transisi tanpa alasan.
  */
 export function payloadSelesai(data: DetailBatch, isian: IsianFinal, alasanSendiri: string) {
+    const fix = fixDari(isian.nilaiFix);
     const claimRefs = data.items.filter((i) => i.noSurat).map((i) => {
         const cl: Partial<CeklisFinal> = isian.ceklis[i.id] || {};
         return {
@@ -99,14 +106,13 @@ export function payloadSelesai(data: DetailBatch, isian: IsianFinal, alasanSendi
         alasanSendiri,
         claimRefs,
         // #17 Gap a: kirim nilai fix jika Claim mengubahnya dari default paidAmount.
-        ...(isian.nilaiFix.trim() ? { verifiedAmount: Number(isian.nilaiFix.replace(/[^\d.]/g, "")) || undefined } : {}),
+        ...(fix === null ? {} : { verifiedAmount: fix }),
     };
 }
 
 /** Perkiraan selisih yang akan dihitung server (final-claim: verifiedAmount kosong/tidak sah = dibayar; lebih = dibayar − nilai fix). */
 export function perkiraanSelisih(dibayar: number, nilaiFix: string) {
-    const fix = nilaiFix.trim() ? Number(nilaiFix.replace(/[^\d.]/g, "")) || undefined : undefined;
-    return Math.max(0, dibayar - (fix ?? dibayar));
+    return Math.max(0, dibayar - (fixDari(nilaiFix) ?? dibayar));
 }
 
 const labelCeklis = (cl: Partial<Record<KunciCeklis, boolean | null>>) => CEKLIS.filter(([k]) => cl[k]).map(([, l]) => l).join(", ") || KOSONG;
@@ -232,7 +238,7 @@ export function BagianFinal({ data, isian, ubah, kurang = [] }: BagianFinalProps
                         <b className="fi-tnum">{rupiah(u.dibayar)}</b>
                     </div>
                     <FormField label="Nilai fix (isi bila berbeda)" error={galatFix || undefined}
-                        help={`Isi bila realisasi klaim berbeda dari yang sudah dibayar Keuangan, mis. 1.500.000. Kosong berarti sama dengan ${rupiah(u.dibayar)}. Selisihnya dikembalikan SPV/SM.${u.bebanDistributor ? ` Nilai fix tetap MENCAKUP item DM ${rupiah(u.bebanDistributor)}; jangan dikurangi bagian DM walau tidak diklaim.` : ""}`}>
+                        help={`Isi bila realisasi klaim berbeda dari yang sudah dibayar Keuangan, mis. 1.500.000. Kosong berarti sama dengan ${rupiah(u.dibayar)}; isi 0 bila tidak ada yang dibayar principal. Selisihnya dikembalikan SPV/SM.${u.bebanDistributor ? ` Nilai fix tetap MENCAKUP item DM ${rupiah(u.bebanDistributor)}; jangan dikurangi bagian DM walau tidak diklaim.` : ""}`}>
                         {(a) => (
                             // type="text": roda mouse tidak mengubah nilai yang menentukan selisih, dan "1.500.000" terbaca sebagai ribuan.
                             <input {...a} className="fi-input fi-tnum" type="text" inputMode="numeric" autoComplete="off" value={teksFix}

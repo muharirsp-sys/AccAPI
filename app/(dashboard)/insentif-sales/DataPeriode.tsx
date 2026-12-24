@@ -8,7 +8,7 @@
  *   impor di pratinjau.
  * Caller: app/(dashboard)/insentif-sales/data-periode/page.tsx.
  * Dependensi: ./Rangka (InsentifRangka, usePeriode), ./DataPeriodeKualitas, components/fiori/{core,interactive},
- *   lib/insentif-sales-excel (parseTargetExcel) dan xlsx — dimuat saat dipakai, lib/excel-date, lib/insentif-value-source,
+ *   lib/insentif-sales-excel (parseTargetExcel, bacaLembarProgres, tanggalSel) — dimuat saat dipakai, lib/insentif-value-source,
  *   lib/insentif-ui (readApi, formatQty, LABEL_STATUS/LABEL_TIPE + labelStatus/labelTipe, halamanTerlihat), lib/rekapan-nota/ui (ambil, tanggalPendek),
  *   lib/promo-ui (rupiah), lib/tampil (KOSONG, sebabHttp).
  * Main Functions: DataPeriode (default), bacaTarget, bacaProgres, ringkasProgres.
@@ -27,7 +27,6 @@ import {
 import { ConfirmDialog, useLoad, useUnsavedGuard } from "@/components/fiori/interactive";
 import { ambil, tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { rupiah } from "@/lib/promo-ui";
-import { excelDateToIso } from "@/lib/excel-date";
 import { realisasiValue } from "@/lib/insentif-value-source";
 import { LABEL_STATUS, LABEL_TIPE, formatQty, halamanTerlihat, labelStatus, labelTipe, readApi } from "@/lib/insentif-ui";
 import { KOSONG, sebabHttp } from "@/lib/tampil";
@@ -106,7 +105,7 @@ const KOLOM_PROGRES: Array<[string, string]> = [
     ["SALESMAN", "nama salesman; membantu mengenali kode yang belum punya target"],
     ["PRINCIPAL", "wajib"],
     ["JENISPRODUK", "cabang; bila kosong diturunkan dari baris lain dengan principal yang sama"],
-    ["TANGGAL", "tanggal transaksi; kosong = tanggal 1 periode"],
+    ["TANGGAL", "tanggal transaksi, mis. 15/12/2026; kosong = tanggal 1 periode"],
     ["DPP", "nilai penjualan; retur bernilai minus"],
     ["NILAI_JUAL", "dipakai untuk cabang beracuan NILAI_JUAL (lihat Pengaturan)"],
     ["EC dan AO", "cacahan per baris"],
@@ -173,16 +172,12 @@ async function bacaProgres(file: File, month: number, year: number, branchNilaiJ
     // tanda kutip ("ABC PRESIDENT INDONESIA, PT" / alamat) yang bikin split manual geser kolom.
     // ponytail: dimuat saat dipakai. Import statis menyeret ~900 KB xlsx ke bundle route
     // ini untuk semua user, padahal cuma handler upload yang membutuhkannya.
-    const XLSX = await import("xlsx");
-    const { angkaSel, tandaiGalat } = await import("@/lib/insentif-sales-excel");
-    const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
-    // Sel galat rumus (#DIV/0!, #N/A) ditandai dulu: tanpa ini sheet_to_json menjadikannya kosong = 0.
-    const sheet = tandaiGalat(wb.Sheets[wb.SheetNames[0]], ["DPP", "NILAI_JUAL", "EC", "AO", "IA", "ITEM AKTIF"]);
-    const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
+    const { angkaSel, bacaLembarProgres, tanggalSel } = await import("@/lib/insentif-sales-excel");
+    const rawRows = bacaLembarProgres(await file.arrayBuffer());
     // Nama kolom file closing tidak seragam antar export — terima alias, case-insensitive.
     const norm = (k: string) => k.trim().toUpperCase();
 
-    const parsed = rawRows.map((rowObj) => {
+    const parsed = rawRows.map(({ nomor, isi: rowObj }) => {
         const byKey = new Map(Object.entries(rowObj).map(([k, v]) => [norm(k), v]));
         const mentah = (...names: string[]) => {
             for (const nm of names) {
@@ -196,12 +191,17 @@ async function bacaProgres(file: File, month: number, year: number, branchNilaiJ
         // kosong dan "-" = 0; terisi tapi bukan angka ("N/A", "(533.000.000)", galat rumus) = NaN, BUKAN 0 — realisasi adalah dasar
         // nominal insentif, jadi baris itu menahan seluruh impor di bawah (AM-017 / it07 #16).
         const num = (...names: string[]) => angkaSel(mentah(...names));
+        const tanggal = mentah("TANGGAL");
         return {
+            nomor,
             salesCode: get("KODE_SALESMAN"),
             salesName: get("SALESMAN"),
             principle: get("PRINCIPAL"),
             branch: get("JENISPRODUK"),
-            tanggal: get("TANGGAL"),
+            tanggal,
+            // Kosong → tanggal 1 periode itu (bukan hari ini, supaya unggah ulang di hari berbeda menghasilkan baris yang sama).
+            // Terisi tetapi tidak terbaca = null: menahan seluruh impor di bawah, bukan diam-diam menjadi tanggal 1.
+            date: String(tanggal).trim() ? tanggalSel(tanggal) : `${year}-${String(month).padStart(2, "0")}-01`,
             invoiceNumber: get("NO_INVOICE", "NO_NOTA") || undefined,
             spvName: get("GOLONGAN") || undefined,
             dpp: num("DPP"),
@@ -232,12 +232,6 @@ async function bacaProgres(file: File, month: number, year: number, branchNilaiJ
         return [...inner.entries()].sort((a, b) => b[1] - a[1])[0][0];
     };
 
-    // Tanggal transaksi asli dari file. Sel berformat tanggal datang sebagai Date
-    // (cellDates), sel berformat angka sebagai serial Excel "46235" — excelDateToIso
-    // menangani keduanya. Kosong → tanggal 1 periode itu (bukan hari ini, supaya upload
-    // ulang di hari berbeda tetap menghasilkan baris yang sama).
-    const isoDate = (raw: string) => excelDateToIso(raw) ?? `${year}-${String(month).padStart(2, "0")}-01`;
-
     // AGREGASI sebelum kirim. File closing berada di level baris barang (135 ribu baris
     // untuk 2 SM); sistem hanya memakai jumlah per periode, jadi menjumlahkan per
     // (sales, principal, cabang, tanggal) memberi angka identik dengan payload jauh
@@ -246,6 +240,7 @@ async function bacaProgres(file: File, month: number, year: number, branchNilaiJ
     let dibuang = 0;
     let nilaiDibuang = 0;
     const angkaSalah: string[] = [];
+    const tanggalSalah: string[] = [];
     for (const r of parsed) {
         const branch = branchOf(r.principle, r.branch);
         if (!r.salesCode || !r.principle || !branch) {
@@ -260,7 +255,11 @@ async function bacaProgres(file: File, month: number, year: number, branchNilaiJ
             angkaSalah.push(r.salesCode);
             continue;
         }
-        const date = isoDate(r.tanggal);
+        const date = r.date;
+        if (!date) {
+            tanggalSalah.push(`baris ${r.nomor} ("${String(r.tanggal).slice(0, 30)}")`);
+            continue;
+        }
         const k = `${r.salesCode}|${r.principle}|${branch}|${date}`;
         const cur = bucket.get(k) ?? {
             // Nama ikut dikirim supaya kode yang belum punya target tetap bisa
@@ -287,6 +286,8 @@ async function bacaProgres(file: File, month: number, year: number, branchNilaiJ
     const payload = [...bucket.values()];
     const masalah = angkaSalah.length
         ? `${angkaSalah.length} baris berisi angka tidak valid (mis. ${contohKode(angkaSalah)}). Sel kosong atau "-" dibaca 0; teks lain yang bukan angka tidak. Tidak ada yang diterapkan.`
+        : tanggalSalah.length
+        ? `Tanggal tidak terbaca di ${contohKode(tanggalSalah)}${tanggalSalah.length > 1 ? ` (${n(tanggalSalah.length)} baris)` : ""}. Tulis tanggal seperti 15/12/2026, lalu unggah lagi. Tidak ada yang diterapkan.`
         : payload.length === 0 ? "Tidak ada baris valid. Pastikan kolom KODE_SALESMAN dan PRINCIPAL terisi." : null;
     return { payload, barisBerkas: parsed.length, dibuang, nilaiDibuang, ambigu: [...ambigu], masalah };
 }

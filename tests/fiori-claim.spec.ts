@@ -237,6 +237,17 @@ test("Menunggu bayar: dialog Catat pembayaran mengirim badan yang sama; Batalkan
     await dv.getByRole("button", { name: "Batalkan pembayaran" }).click();
     await expect(dv).toBeHidden();
     expect(kirim[1]).toEqual({ url: "/api/claim-workflow/wf-sent/payments/p1/void", body: { reason: "salah alamat" } });
+
+    // Jawaban putus = belum pasti: dialog ditutup, riwayat dimuat ulang, tidak disuruh mencoba lagi begitu saja.
+    let dimuat = 0;
+    await page.route(path("/api/claim-workflow/wf-sent"), (r) => { dimuat++; return r.fulfill(json(sent)); });
+    await page.route(path("/api/claim-workflow/wf-sent/payments"), (r) => r.fulfill({ status: 504, contentType: "text/html", body: "<html>504</html>" }));
+    await bayar.getByLabel("Nominal").fill("1000000");
+    await bayar.getByRole("button", { name: "Catat pembayaran…" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Catat Rp 1.000.000" }).click();
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(bayar.getByRole("alert").filter({ hasText: "Belum pasti apakah pembayaran Rp 1.000.000 sudah tersimpan" })).toBeVisible();
+    await expect.poll(() => dimuat).toBeGreaterThan(0);
 });
 
 test("Lunas: daftar periksa delapan syarat, Tutup klaim lewat dialog dengan catatan", async ({ page }) => {

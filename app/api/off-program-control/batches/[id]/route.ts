@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { offBatch, offBatchItem, offPayment } from "@/db/schema";
-import { PESAN_ALASAN_LAINNYA, PESAN_CARA_BAYAR, bebanItem, catatanTipeLainnya, computeOffFinancePaymentSummary, computeOffPaymentSummary, findOffNoSuratConflicts, getNextOffBatchNumber, getPrincipleByCode, getPrincipleByName, getBatchWithItems, isOffPeriodClosedForBatch, normalizeOffPaymentMethod, parseCurrency, publicBatch, publicPayment, requireOffSession, resolveProgramTypeForSave, writeOffAudit } from "@/lib/off-program-control";
+import { PESAN_ALASAN_LAINNYA, PESAN_CARA_BAYAR, bebanItem, catatanTipeLainnya, computeOffFinancePaymentSummary, computeOffPaymentSummary, findOffNoSuratConflicts, galatNominalItem, getNextOffBatchNumber, getPrincipleByCode, getPrincipleByName, getBatchWithItems, isOffPeriodClosedForBatch, nilaiKembar, normalizeOffPaymentMethod, parseCurrency, publicBatch, publicPayment, requireOffSession, resolveProgramTypeForSave, writeOffAudit } from "@/lib/off-program-control";
 import { requirePermissionH, resolveRequestPermissionsH } from "@/lib/rbac/resolve";
 
 type Context = { params: Promise<{ id: string }> };
@@ -190,6 +190,8 @@ export async function PATCH(request: Request, context: Context) {
         const legacyMigrations: Array<{ rowNo: number; originalType: string; normalizedType: string; forced: boolean }> = [];
         if (Array.isArray(body.items)) {
             if (body.items.length === 0) return NextResponse.json({ ok: false, error: "Minimal satu item." }, { status: 400 });
+            const galat = galatNominalItem(body.items);
+            if (galat) return NextResponse.json({ ok: false, error: galat }, { status: 400 });
             // Validasi duplikat No Surat (per principle, kecuali batch yang sudah Cancelled by OM).
             const force = body.forceDuplicateNoSurat === true || body.forceDuplicateNoSurat === "true";
             const candidateNoSurats = (body.items as Array<Record<string, unknown>>)
@@ -322,6 +324,9 @@ export async function PATCH(request: Request, context: Context) {
         }
         if (message === PESAN_CARA_BAYAR || message === PESAN_ALASAN_LAINNYA || message === "No Rekening wajib diisi untuk baris Transfer.") {
             return NextResponse.json({ ok: false, error: message }, { status: 400 });
+        }
+        if (nilaiKembar(error, "no_pengajuan")) {
+            return NextResponse.json({ ok: false, error: "Nomor pengajuan ini baru saja dipakai orang lain. Perubahan belum tersimpan; simpan sekali lagi." }, { status: 409 });
         }
         return NextResponse.json({ ok: false, error: "Gagal menyimpan revisi batch." }, { status: 500 });
     }

@@ -25,6 +25,8 @@ interface ClaimRequestRow { id: string; salesCode: string; requestedBySpvName: s
 type Peran = "spv" | "sm" | "sales";
 interface UserIdentityRow { id: string; name: string; email: string; hierarchyRole: Peran | null; hierarchyName: string | null }
 
+/** Akibat tanpa tautan = lib/insentif-hierarchy-scope getScopeForUser (kosong, kecuali canSeeAllInsentif). */
+const TANPA_TAUTAN = "Akun ini tidak melihat data insentif sampai ditautkan lagi, kecuali punya izin lihat semua atau izin kelola.";
 const LABEL_PERAN: Record<Peran, string> = { spv: "SPV", sm: "SM", sales: "Sales" };
 const TANPA_IZIN = "Butuh izin kelola hierarki";
 
@@ -190,7 +192,7 @@ export function AkunTautan({ bolehHierarki }: { bolehHierarki: boolean }) {
     }
     async function cabut(u: UserIdentityRow) {
         await tulis("/api/insentif-sales/hierarchy/user-identity", "POST", { userId: u.id, hierarchyRole: null, hierarchyName: null });
-        setPesan(`Tautan ${u.name} dicabut. Akun ini kembali melihat semua data.`);
+        setPesan(`Tautan ${u.name} dicabut. ${TANPA_TAUTAN}`);
         setDialog(null); muat();
     }
 
@@ -219,7 +221,7 @@ export function AkunTautan({ bolehHierarki }: { bolehHierarki: boolean }) {
     return (
         <>
             {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
-            <Section id="akun" title="Akun belum ditautkan" subtitle="tanpa tautan, akun melihat seluruh data insentif">
+            <Section id="akun" title="Akun belum ditautkan" subtitle="tanpa tautan, akun tidak melihat data insentif, kecuali punya izin lihat semua atau izin kelola">
                 <div className="fi-sect-in">
                     <FormField label="Cari akun">{(a) => <input {...a} className="fi-input" type="search" value={cari} placeholder="Nama, email, atau identitas" onChange={(e) => setCari(e.target.value)} />}</FormField>
                     {/* BL-26: keterangan biasa (akibat tanpa tautan sudah di subjudul); satu catatan varian per layar = BL-33 Pengaturan (audit No 80). */}
@@ -233,7 +235,7 @@ export function AkunTautan({ bolehHierarki }: { bolehHierarki: boolean }) {
             <Section id="akun-tertaut" title="Akun tertaut" subtitle="hanya melihat data tim atau dirinya sendiri">
                 <ResponsiveTable<UserIdentityRow> title="Akun tertaut" count={users.data ? tertaut.length : undefined} columns={kolomTertaut} rows={tertaut.filter(cocok)} rowKey={(u) => u.id}
                     status={users.status} error={users.error ? `Daftar akun belum berhasil dimuat (${users.error}).` : undefined} onRetry={muat}
-                    empty={q && tertaut.length ? kosongCari : { title: "Belum ada akun yang ditautkan", message: "Secara bawaan semua akun melihat semua data." }}
+                    empty={q && tertaut.length ? kosongCari : { title: "Belum ada akun yang ditautkan", message: "Tautkan akun ke Sales, SPV, atau SM supaya bisa melihat data insentifnya." }}
                     mobileItem={(u) => <ListItem nama={u.name} title={`${LABEL_PERAN[u.hierarchyRole as Peran] ?? u.hierarchyRole} · ${u.hierarchyName}`} meta={u.email}
                         badge={<Button variant="negative" onClick={() => setDialog({ kind: "cabut", user: u })}>Cabut…</Button>} />} />
             </Section>
@@ -261,7 +263,7 @@ export function AkunTautan({ bolehHierarki }: { bolehHierarki: boolean }) {
                 onConfirm={() => (d?.kind === "cabut" ? cabut(d.user) : undefined)}
                 facts={d?.kind === "cabut" ? [
                     ["Tautan sekarang", `${LABEL_PERAN[d.user.hierarchyRole as Peran] ?? d.user.hierarchyRole} ${d.user.hierarchyName ?? ""}`],
-                    ["Akibat", "Akun kembali melihat seluruh data insentif (perilaku hari ini)"],
+                    ["Akibat", TANPA_TAUTAN],
                 ] : []} />
         </>
     );

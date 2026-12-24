@@ -35,7 +35,7 @@ import {
 } from "@/lib/claim-workflow-ui";
 
 import {
-    AlurDokumen, DialogBerkas, FormItemPonsel, PajakBerkas, TEKS_AKSI, aktif, isiItem, judulBerkas, kirimJson, persenTeks, tanpa,
+    AlurDokumen, DialogBerkas, FormItemPonsel, PajakBerkas, TEKS_AKSI, aktif, isiItem, judulBerkas, kirimJson, kirimPasti, persenTeks, tanpa,
     type AuditRow, type Bagian, type DetailResult, type Dlg, type DrafItem, type DrafNc, type Fakta, type Payment, type Submission, type WorkflowItem,
 } from "./klaim";
 
@@ -227,6 +227,13 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
     const tutupDialog = () => setDialog(null);
     const hasil = (di: Bagian, teks: string) => { setGalat(null); setPesan({ di, teks }); muat(); };
 
+    /** Jawaban putus: jangan bilang gagal. Dialog ditutup dan riwayat dimuat ulang supaya admin melihat keadaan sebenarnya. */
+    const belumPasti = (apa: string) => {
+        setDialog(null); setVoidPay(null); setPesan(null);
+        setGalat({ di: "bayar", teks: `Belum pasti apakah ${apa} sudah tersimpan karena jawaban server terputus. Lihat Riwayat pembayaran di bawah dulu; ulangi hanya bila di sana memang belum tercatat.` });
+        muat();
+    };
+
     async function jalankanAksi(aksi: AksiBerkas, berkas: Submission[], note: string) {
         const status = { siap: "mark_ready", draf: "return_to_draft", kirim: "submit_to_principal" } as const, tax = { kirim_tax: "kirim", setujui_tax: "setujui", kembalikan_tax: "kembalikan" } as const;
         const { res, data } = aksi in tax
@@ -353,13 +360,14 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
     }
     async function catatBayar() {
         const url = banyakBerkas && targetBayar ? `/api/claim-workflow/${id}/submissions/${targetBayar.id}/payments` : `/api/claim-workflow/${id}/payments`;
-        const { res, data } = await kirimJson(url, "POST", {
+        const jawab = await kirimPasti(url, {
             paymentDate: bayar.paymentDate,
             paymentAmount: nominal,
             paymentType: bayar.paymentType.trim() || null,
             paymentNote: bayar.paymentNote.trim() || null,
         });
-        if (!res.ok || !data.ok) throw new Error(data.error || "Gagal mencatat pembayaran.");
+        if (!jawab) { belumPasti(`pembayaran ${rupiah(nominal)}`); return; }
+        const { data } = jawab;
         setDialog(null);
         setBayar((b) => ({ paymentDate: witaToday(), paymentAmount: "", paymentType: b.paymentType, paymentNote: "" }));
         setBayarBerkas(""); // bawaan pindah ke berkas berikutnya yang masih bersisa
@@ -370,8 +378,9 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
         const sid = voidPay.claimSubmissionId || targetBayar?.id;
         if (banyakBerkas && !sid) throw new Error("Berkas pembayaran ini tidak diketahui.");
         const url = banyakBerkas ? `/api/claim-workflow/${id}/submissions/${sid}/payments/${voidPay.id}/void` : `/api/claim-workflow/${id}/payments/${voidPay.id}/void`;
-        const { res, data } = await kirimJson(url, "POST", { reason: alasan });
-        if (!res.ok || !data.ok) throw new Error(data.error || "Gagal membatalkan pembayaran.");
+        const jawab = await kirimPasti(url, { reason: alasan });
+        if (!jawab) { belumPasti(`pembatalan ${rupiah(voidPay.paymentAmount)}`); return; }
+        const { data } = jawab;
         setDialog(null); setVoidPay(null);
         hasil("bayar", `Pembayaran ${rupiah(voidPay.paymentAmount)} dibatalkan.${data.statusChanged ? ` Status klaim: ${statusKlaim(data.workflow?.status).label}.` : ""}`);
     }
@@ -797,7 +806,7 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
                     onKirim={(berkas, alasan) => jalankanAksi(dialog as AksiBerkas, berkas, alasan)} />
             )}
             <ConfirmDialog open={dialog === "bayar"} onClose={tutupDialog} title={`Catat pembayaran ${rupiah(Number.isFinite(nominal) ? nominal : 0)} dari ${wf.principleName}?`} tag="Pembayaran"
-                confirmLabel={`Catat ${rupiah(Number.isFinite(nominal) ? nominal : 0)}`} confirmDisabled={lebihBayar || undefined} onConfirm={catatBayar}
+                confirmLabel={`Catat ${rupiah(Number.isFinite(nominal) ? nominal : 0)}`} confirmDisabled={detail.status !== "siap" ? "Tunggu riwayat pembayaran terbaru dimuat" : lebihBayar || undefined} onConfirm={catatBayar}
                 description={<MessageStrip tone="info">Bila orang lain mencatat pembayaran klaim ini bersamaan, keduanya bisa tersimpan. Periksa riwayat pembayaran sesudahnya.</MessageStrip>}
                 facts={[
                     ["Klaim", <span key="k" className="fi-mono">{no}</span>],

@@ -28,6 +28,7 @@ import {
 } from "@/lib/claim-workflow";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { bebanItem } from "@/lib/off-program-control/constants";
+import { nilaiKembar } from "@/lib/off-program-control/helpers";
 import { recalcWorkflowAggregateWithPayments } from "@/lib/claim-workflow/submissions";
 
 type Context = { params: Promise<{ offBatchId: string }> };
@@ -263,8 +264,7 @@ export async function POST(request: NextRequest, context: Context) {
             },
         }, { status: 201 });
     } catch (error) {
-        const message = error instanceof Error ? error.message.toLowerCase() : "";
-        if (message.includes("unique") || message.includes("claim_workflow.off_batch_id")) {
+        if (nilaiKembar(error)) {
             return NextResponse.json({
                 ok: false,
                 code: "CLAIM_WORKFLOW_ALREADY_EXISTS",

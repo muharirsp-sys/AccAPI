@@ -1,35 +1,16 @@
 /*
  * Tujuan: Helper kalkulasi & akses data untuk modul Insentif Sales.
  * Caller: API routes app/api/insentif-sales/**.
- * Dependensi: Better Auth, Drizzle SQLite, db/schema.
- * Main Functions: requireSalesSession, getWorkdayProgress, lookupTierFromDb, computeMtdProgress,
+ * Dependensi: Drizzle, db/schema.
+ * Main Functions: getWorkdayProgress, computeMtdProgress, computeMtdByPrinciple,
  *   getTargetsForPeriod, getMergeMap.
  * Side Effects: DB read only dari helper; write dilakukan di route handler.
  */
 
-import { headers } from "next/headers";
 import { and, eq, sql } from "drizzle-orm";
-import { auth } from "@/lib/auth";
-import { isLocalAuthBypassEnabled } from "@/lib/local-dev-auth";
 import { db } from "@/lib/db";
-import { incentiveTiers, salesCodeMerge, salesDailyProgress, salesTargets } from "@/db/schema";
+import { salesCodeMerge, salesDailyProgress, salesTargets } from "@/db/schema";
 import { applyMergeMap } from "./sales-code-merge";
-
-export type KpiType = "value" | "ec" | "ao" | "ia";
-
-export async function requireSalesSession() {
-    const requestHeaders = await headers();
-    if (isLocalAuthBypassEnabled(requestHeaders)) {
-        return { id: "local-dev-admin", name: "LOCAL Admin", role: "admin" };
-    }
-    const session = await auth.api.getSession({ headers: requestHeaders });
-    if (!session) return null;
-    return {
-        id: session.user.id,
-        name: session.user.name || session.user.email || "Unknown",
-        role: (session.user as { role?: string }).role ?? "viewer",
-    };
-}
 
 export function getWorkdayProgress(ref: Date) {
     const year = ref.getFullYear();
@@ -53,32 +34,6 @@ export function pct(real: number, target: number): number {
 export function itemSuper(ia: number, ao: number): number {
     if (!ao) return 0;
     return Math.round((ia / ao) * 100) / 100;
-}
-
-/** Lookup nominal insentif dari DB tiers. Priority: exact match > principle match > ALL. */
-export async function lookupTierFromDb(
-    kpiType: KpiType,
-    achievementPct: number,
-    principle = "ALL",
-    branch = "ALL",
-): Promise<number> {
-    const rows = await db
-        .select()
-        .from(incentiveTiers)
-        .where(
-            and(
-                eq(incentiveTiers.kpiType, kpiType),
-                sql`${incentiveTiers.minPercentage} <= ${achievementPct}`,
-                sql`${incentiveTiers.maxPercentage} > ${achievementPct}`,
-            ),
-        );
-
-    const exact = rows.find((r) => r.principle === principle && r.branch === branch);
-    if (exact) return exact.incentiveAmount;
-    const byPrinciple = rows.find((r) => r.principle === principle && r.branch === "ALL");
-    if (byPrinciple) return byPrinciple.incentiveAmount;
-    const fallback = rows.find((r) => r.principle === "ALL" && r.branch === "ALL");
-    return fallback?.incentiveAmount ?? 0;
 }
 
 /**

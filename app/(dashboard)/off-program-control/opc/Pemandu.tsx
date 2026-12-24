@@ -9,7 +9,7 @@
  */
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { Compass, GraduationCap } from "lucide-react";
 import { Button, StatusBadge } from "@/components/fiori/core";
@@ -24,6 +24,9 @@ const baca = (k: string) => { try { return window.localStorage.getItem(k); } cat
 const tulis = (k: string, v: string | null) => {
     try { if (v === null) window.localStorage.removeItem(k); else window.localStorage.setItem(k, v); } catch { /* mode privat: abaikan */ }
 };
+
+/** onClick penjaga draf dari OpcApp: ada perubahan yang belum disimpan = tanya dulu, baru pindah. */
+type JagaDraf = (href: string) => (e: MouseEvent) => void;
 
 /** Satu pekerjaan di papan Misi: jumlah, label antrean, dan tautan ke tab + sub-tampilannya. */
 type Misi = { kunci: string; n: number; label: string; href: string };
@@ -44,9 +47,9 @@ const LANGKAH_PERAN: Partial<Record<OffRole, string>> = {
  * Papan Misi Anda: daftar antrean yang berisi pekerjaan untuk peran ini (dari predikat TAMPILAN yang sama dengan tab), jumlah yang
  * lewat batas waktu (lonceng), dan langkah berikutnya. <details> asli: bisa diciutkan, keadaannya diingat per peramban.
  */
-export function MisiAnda({ peran, boleh, daftar, hrefTab, onBukaBatch, aksi }: {
+export function MisiAnda({ peran, boleh, daftar, hrefTab, onBukaBatch, aksi, jaga }: {
     peran: OffRole; boleh: OffTab[]; daftar: DaftarOpc; hrefTab: (tab: OffTab, sub: string | null) => string;
-    onBukaBatch: (id: string) => void; aksi: ReactNode;
+    onBukaBatch: (id: string) => void; aksi: ReactNode; jaga: JagaDraf;
 }) {
     const tutup = useSyncExternalStore(() => () => undefined, () => baca("opc-misi-tutup") === "1", () => false);
     const [buka, setBuka] = useState<boolean | null>(null);
@@ -82,7 +85,7 @@ export function MisiAnda({ peran, boleh, daftar, hrefTab, onBukaBatch, aksi }: {
                     <ul className="fi-btnrow" style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Pekerjaan yang menunggu Anda">
                         {misi.map((m) => (
                             <li key={m.kunci}>
-                                <Link href={m.href} replace scroll={false} className="fi-btn fi-btn--secondary">
+                                <Link href={m.href} replace scroll={false} onClick={jaga(m.href)} className="fi-btn fi-btn--secondary">
                                     <b className="fi-tnum">{m.n}</b>&nbsp;{m.label}
                                 </Link>
                             </li>
@@ -160,11 +163,11 @@ export function useTurPertama(peran: OffRole, siap: boolean): [boolean, (buka: b
 }
 
 /** Tombol Panduan (mulai tur) + tautan mode latihan; tur dipasang hanya selama terbuka. */
-export function TombolPanduan({ peran, buka, setBuka }: { peran: OffRole; buka: boolean; setBuka: (b: boolean) => void }) {
+export function TombolPanduan({ peran, buka, setBuka, jaga }: { peran: OffRole; buka: boolean; setBuka: (b: boolean) => void; jaga: JagaDraf }) {
     return (
         <>
             <Button icon={<Compass className="fi-icon" aria-hidden />} onClick={() => setBuka(true)} data-tur="tombol-panduan">Panduan</Button>
-            <Link href={URL_LATIHAN} className="fi-btn fi-btn--tertiary" data-tur="tombol-latihan">
+            <Link href={URL_LATIHAN} onClick={jaga(URL_LATIHAN)} className="fi-btn fi-btn--tertiary" data-tur="tombol-latihan">
                 <GraduationCap className="fi-icon" aria-hidden /> Mode latihan
             </Link>
             {buka && <Tur langkah={langkahTurOpc(peran)} onTutup={() => setBuka(false)} label="Panduan OPC" />}

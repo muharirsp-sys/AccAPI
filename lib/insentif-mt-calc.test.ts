@@ -114,4 +114,14 @@ approx(computeMt({ ...full(), status: "distributor_principle", nilai_support_pri
     approx(r.total, 1_500_000, "total = pool");
 }
 
+// --- Target Value 0 (belum diisi) → tidak ada insentif, sama dengan GT dan SPV ---
+approx(computeMt({ ...full(), target_value: 0 }).total, 0, "target Value 0 → 0 walau EC/OA/IA tercapai");
+{
+    const satu = computeMtMix([{ nama: "MUSTIKA", ...full() }]);
+    const r = computeMtMix([{ nama: "MUSTIKA", ...full() }, { nama: "PRISKILA", ...full(), target_value: 0 }]);
+    assert.strictEqual(r.jumlah_valid, 1, "principal bertarget 0 tidak menambah jumlah principal");
+    approx(r.total, satu.total, "principal bertarget 0 tidak mengubah insentif principal lain");
+    assert.ok(!r.rincian.some((x) => x.nama === "PRISKILA"), "principal bertarget 0 tidak punya baris insentif");
+}
+
 console.log("OK insentif-mt-calc");

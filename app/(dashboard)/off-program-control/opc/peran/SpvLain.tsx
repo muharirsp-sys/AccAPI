@@ -4,7 +4,7 @@
  *   validasi = kode lama. Form ajukan pengembalian selisih kini satu komponen bersama di SmRefund.tsx (audit desain No 76).
  * Caller: opc/peran/Spv.tsx.
  * Dependensi: components/fiori/{core,interactive}, opc/Bersama (ambilOpc, tulisOpc, tanganiTulis, pesanTidakPasti, tipe),
- *   opc/peran/SpvForm (parseUiCurrency, kodePrincipal), lib/off-program-control/constants, lib/opc-ui, lib/promo-ui, lib/tampil (KOSONG).
+ *   opc/peran/SpvForm (kodePrincipal), lib/off-program-control/{constants,helpers}, lib/opc-ui, lib/promo-ui, lib/tampil (KOSONG).
  * Main Functions: PengingatKelengkapan, DiskonSpv.
  * Side Effects: GET + POST (FormData) /api/off-program-control/discount.
  */
@@ -14,11 +14,12 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column } from "@/components/fiori/core";
 import { ConfirmDialog, FilterBar, FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import { offPrinciples } from "@/lib/off-program-control/constants";
+import { galatNominal, parseCurrency } from "@/lib/off-program-control/helpers";
 import { tanggalOpc, waktuWita, type BatchOpc } from "@/lib/opc-ui";
 import { rupiah } from "@/lib/promo-ui";
 import { KOSONG } from "@/lib/tampil";
 import { ambilOpc, pesanTidakPasti, tanganiTulis, tulisOpc, type OpcKonteks } from "../Bersama";
-import { kodePrincipal, parseUiCurrency } from "./SpvForm";
+import { kodePrincipal } from "./SpvForm";
 
 /** Batch milik SPV yang ditandai Klaim "kelengkapan belum lengkap" (finalStatus Incomplete Documents). Kosong = tidak dirender. */
 export function PengingatKelengkapan({ batches, buka, href }: { batches: BatchOpc[]; buka: (id: string) => void; href: (id: string) => string }) {
@@ -148,7 +149,8 @@ function FormDiskon({ ctx, selesai, tidakPasti }: { ctx: OpcKonteks; selesai: (p
     const dirty = Boolean(toko || principleName || program || nominal || alasan || tanggal || catatan || docFile);
     const { setDraf } = ctx;
     useEffect(() => { setDraf(dirty); return () => setDraf(false); }, [dirty, setDraf]);
-    const kurang = !toko.trim() ? "Toko/customer wajib diisi." : !nominal.trim() ? "Nominal diskon wajib diisi." : undefined;
+    const galat = galatNominal(nominal);
+    const kurang = !toko.trim() ? "Toko/customer wajib diisi." : !nominal.trim() ? "Nominal diskon wajib diisi." : galat && "Betulkan nominal diskon dulu.";
     const reset = () => {
         setToko(""); setPrincipleName(""); setProgram(""); setNominal(""); setAlasan(""); setTanggal(""); setCatatan(""); setDocFile(null);
         setKunciFile((k) => k + 1);
@@ -166,7 +168,7 @@ function FormDiskon({ ctx, selesai, tidakPasti }: { ctx: OpcKonteks; selesai: (p
                         </select>
                     )}</FormField>
                     <FormField label="Program">{(a) => <input {...a} className="fi-input" value={program} onChange={(e) => setProgram(e.target.value)} />}</FormField>
-                    <FormField label="Nominal diskon" required>{(a) => <input {...a} className="fi-input fi-tnum" inputMode="decimal" placeholder="Rp 0" value={nominal} onChange={(e) => setNominal(e.target.value)} />}</FormField>
+                    <FormField label="Nominal diskon" required error={galat}>{(a) => <input {...a} className="fi-input fi-tnum" inputMode="decimal" placeholder="Rp 0" value={nominal} onChange={(e) => setNominal(e.target.value)} />}</FormField>
                     <FormField label="Tanggal">{(a) => <input {...a} className="fi-input" type="date" value={tanggal} onChange={(e) => setTanggal(e.target.value)} />}</FormField>
                     <FormField label="Dokumen pendukung (opsional)" help="PDF, PNG, atau JPG; maksimal 5 MB.">{(a) => (
                         <input {...a} key={kunciFile} className="fi-input" type="file" accept="application/pdf,image/png,image/jpeg" onChange={(e) => setDocFile(e.target.files?.[0] || null)} />
@@ -189,7 +191,7 @@ function FormDiskon({ ctx, selesai, tidakPasti }: { ctx: OpcKonteks; selesai: (p
                     ["Toko / customer", toko.trim()],
                     ["Principal", principleName || KOSONG],
                     ["Program", program || KOSONG],
-                    ["Nominal", rupiah(parseUiCurrency(nominal))],
+                    ["Nominal", rupiah(parseCurrency(nominal))],
                     ["Tanggal", tanggalOpc(tanggal)],
                     ["Dokumen", docFile?.name || "Tidak ada"],
                 ]}

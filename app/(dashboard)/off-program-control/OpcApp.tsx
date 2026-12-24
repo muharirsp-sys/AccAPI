@@ -12,7 +12,7 @@
  */
 "use client";
 
-import { useMemo, useState, useSyncExternalStore, type ComponentType } from "react";
+import { useMemo, useState, useSyncExternalStore, type ComponentType, type MouseEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { EmptyState, ErrorState, Skeleton } from "@/components/fiori/core";
@@ -81,6 +81,8 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
         if (draf) setTunda(url); else router.replace(url, { scroll: false });
     };
     const ubahUrl = (ubah: Record<string, string | null>) => ke(urlDengan(ubah));
+    /** onClick tautan yang membongkar form: ada draf = tanya dulu lewat dialog yang sama. */
+    const jaga = (href: string) => (e: MouseEvent) => { if (draf) { e.preventDefault(); ke(href); } };
 
     const ctx: OpcKonteks | null = tab ? {
         peran, perms, pengguna: { id: penggunaId, nama: user?.name || user?.email || "" }, tab,
@@ -122,7 +124,7 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
                         <span data-tur="lonceng" style={{ display: "inline-flex" }}>
                             <OffNotificationBell problems={daftar.masalah} onSelectBatch={(id) => ctx.bukaBatch(id)} hrefBatch={ctx.hrefBatch} muat={muat} />
                         </span>
-                        <TombolPanduan peran={peran} buka={turBuka} setBuka={setTurBuka} />
+                        <TombolPanduan peran={peran} buka={turBuka} setBuka={setTurBuka} jaga={jaga} />
                     </>
                 )}
             </div>
@@ -167,7 +169,7 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
     return (
         <div className="fi-page">
             {head}
-            <MisiAnda peran={peran} boleh={boleh} daftar={daftar} onBukaBatch={(id) => ctx.bukaBatch(id)}
+            <MisiAnda peran={peran} boleh={boleh} daftar={daftar} jaga={jaga} onBukaBatch={(id) => ctx.bukaBatch(id)}
                 hrefTab={(t, sub) => urlDengan({ tab: t, batch: null, claimView: t === "claim" ? sub : null, view: t === "claim" ? null : sub })} aksi={null} />
             {boleh.length > 1 && (
                 <nav className="fi-subnav" aria-label="Antrean OFF Program Control" data-tur="tab-peran">
@@ -176,7 +178,7 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
                         const n = nTab(t.key);
                         return (
                             <Link key={t.key} href={href} replace scroll={false} aria-current={t.key === ctx.tab ? "page" : undefined}
-                                onClick={(e) => { if (draf) { e.preventDefault(); ke(href); } }}>
+                                onClick={jaga(href)}>
                                 {t.label}{n ? ` (${n})` : ""}
                             </Link>
                         );

@@ -20,6 +20,7 @@
  * - KECUALI IA: ambangnya 80% (dikonfirmasi user 2026-09-03), khusus MT. KPI lain & seluruh GT
  *   tetap 90%.
  * - Support principle mengurangi pool sebelum dibagi 4 KPI (proporsional, sama seperti GT).
+ * - Baris bertarget Value 0 (belum diisi) tidak mendapat insentif dan tidak menambah jumlah principal, sama dengan GT/SPV.
  */
 
 import {
@@ -107,7 +108,8 @@ function fromPool(pool: number, input: MtInput, k: Konstanta): MtResult {
 
 /** Insentif MT untuk 1 principle. Pool = 1jt − support. */
 export function computeMt(input: MtInput, k: Konstanta = DEFAULT_KONSTANTA): MtResult {
-    if (!isSchemePrincipal(input.status)) return ZERO;
+    // Tidak ada target = tidak ada insentif (aturan yang sama dengan computeExclusive).
+    if (!isSchemePrincipal(input.status) || !(input.target_value > 0)) return ZERO;
     return fromPool(Math.max(0, k.gt.pool1 - effectiveSupport(input.status, input.nilai_support_principal)), input, k);
 }
 
@@ -135,7 +137,8 @@ export interface MtMixPrincipalInput extends MtInput {
  * Pool dibagi RATA per principle valid, lalu tiap baris dihitung 4 KPI dari porsinya.
  */
 export function computeMtMix(principals: MtMixPrincipalInput[], k: Konstanta = DEFAULT_KONSTANTA): MtMixResult {
-    const valid = principals.filter((p) => isSchemePrincipal(p.status));
+    // Sama dengan computeMix: principal tanpa target tidak dibayar dan tidak mengencerkan jatah principal lain.
+    const valid = principals.filter((p) => isSchemePrincipal(p.status) && p.target_value > 0);
     const jumlah = valid.length;
     const total_support = valid.reduce((s, p) => s + effectiveSupport(p.status, p.nilai_support_principal), 0);
     const konstanta = jumlah === 0 ? 0 : jumlah === 1 ? k.gt.pool1 : konstantaMix(jumlah, k);

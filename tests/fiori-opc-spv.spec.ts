@@ -321,9 +321,9 @@ test("No Surat duplikat lewat dialog; galat server tampil di dialog; konflik 409
 });
 
 test("Batch baru di kolom kedua: nomor otomatis per principal, validasi kode lama, Simpan draf (POST) lalu batch tersimpan terbuka", async ({ page }) => {
-    let sudahDikirim = true;
+    let nomorDipakai = true;
     const tulis = await mockSpv(page, {
-        post: () => (sudahDikirim ? json({ ok: false, code: "ALREADY_SUBMITTED", message: "No Pengajuan otomatis sedang dipakai. Silakan coba simpan ulang." }, 409) : null),
+        post: () => (nomorDipakai ? json({ ok: false, code: "NOMOR_DIPAKAI", message: "Nomor pengajuan ini baru saja dipakai orang lain. Pengajuan Anda belum tersimpan; simpan sekali lagi." }, 409) : null),
     });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/off-program-control", NAV);
@@ -354,17 +354,17 @@ test("Batch baru di kolom kedua: nomor otomatis per principal, validasi kode lam
     await expect(detail.getByRole("button", { name: "Simpan draf" })).toBeEnabled();
     await page.screenshot({ path: "test-results/fiori-opc-spv-baru.png", fullPage: true });
 
-    // ALREADY_SUBMITTED saat Kirim (old 3496–3511): pesan lama + ringkasan, submit TIDAK dipanggil, form tetap terbuka.
+    // Nomor direbut orang lain: DITOLAK (bukan "sudah pernah dikirim"), alasannya di dialog yang tetap terbuka, submit TIDAK dipanggil.
     await detail.getByRole("button", { name: "Kirim ke SM…" }).click();
     const dlg = page.getByRole("dialog", { name: `Kirim batch baru 004/KINO/${MM}/${YYYY} ke SM?` });
     await dlg.getByRole("button", { name: "Kirim ke SM" }).click();
+    await expect(dlg.getByRole("alert")).toContainText("belum tersimpan; simpan sekali lagi", NAV);
+    await expect(detail.getByText("sudah pernah dikirim")).toHaveCount(0);
+    await dlg.getByRole("button", { name: "Batal" }).click();
     await expect(dlg).toBeHidden(NAV);
-    await expect(detail.getByText("Pengajuan ini sudah pernah dikirim.")).toBeVisible();
-    await expect(detail.getByText("Silakan cek PDF atau lanjutkan alur persetujuan.")).toBeVisible();
-    await expect(detail.locator(".fi-panel").filter({ hasText: "Jumlah baris terkirim" })).toContainText(`004/KINO/${MM}/${YYYY}`);
     expect(tulis.map((t) => `${t.method} ${t.path}`)).toEqual(["POST /api/off-program-control/batches"]);
 
-    sudahDikirim = false;
+    nomorDipakai = false;
     await detail.getByRole("button", { name: "Simpan draf" }).click();
 
     // Tanpa dialog "Tinggalkan perubahan" (draf sudah tersimpan); batch baru terbuka dalam mode ubah.

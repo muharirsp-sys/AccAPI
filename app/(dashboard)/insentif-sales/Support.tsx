@@ -289,8 +289,7 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
     /**
      * Satu simpan untuk semua draf periode ini, berurutan: support sales → support SPV → status. Ketiga endpoint memvalidasi SELURUH
      * payload sebelum menulis (AM-043), jadi angka support tidak valid ditolak di langkah pertama dan tidak ada yang berubah. Payload
-     * tiap langkah sama dengan tombol lama: support = semua baris yang dimuat (bukan hanya yang berubah), status = baris yang berubah
-     * (endpoint status menerima daftar dan menulisnya dalam satu transaksi).
+     * tiap langkah hanya baris yang diubah: mengirim semua baris yang dimuat menimpa isian orang lain dengan nilai lama layar ini.
      * Status dulu tersimpan langsung per baris karena draf menampilkan status baru di sebelah nominal dari status LAMA; kini barisnya
      * ditandai "diubah" + nilai sebelumnya, dan kolom insentif berlabel hitung terakhir.
      */
@@ -300,21 +299,21 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
         let tidakDitemukan = 0;
         try {
             if (ubahSupport.length) {
-                const data = await kirim("/api/insentif-sales/support", "POST", gtRows.map((r) => ({
+                const data = await kirim("/api/insentif-sales/support", "POST", ubahSupport.map((r) => ({
                     salesCode: r.salesCode, principle: r.principle,
                     periodMonth: month, periodYear: year,
                     supportAmount: angka(nilaiSupport(r)),
                 })), "Gagal simpan support");
-                tersimpan.push(`support sales (${String(data.upserted ?? gtRows.length)} baris)`);
+                tersimpan.push(`support sales (${String(data.upserted ?? ubahSupport.length)} baris)`);
                 ubahDraf((x) => ({ ...x, support: tanpa(x.support, [...kunciSales]) }));
             }
             if (ubahSpv.length) {
-                const data = await kirim("/api/insentif-sales/spv-support", "POST", pairs.map((p) => ({
+                const data = await kirim("/api/insentif-sales/spv-support", "POST", ubahSpv.map((p) => ({
                     spvName: p.spvName, principle: p.principle,
                     periodMonth: month, periodYear: year,
                     supportAmount: angka(nilaiSpv(p)),
                 })), "Gagal simpan support SPV");
-                tersimpan.push(`support SPV (${String(data.upserted ?? pairs.length)} baris)`);
+                tersimpan.push(`support SPV (${String(data.upserted ?? ubahSpv.length)} baris)`);
                 ubahDraf((x) => ({ ...x, spv: tanpa(x.spv, [...kunciSpv]) }));
             }
             if (ubahStatus.length) {
@@ -543,8 +542,8 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
     ];
     const efek = [...new Set(ubahStatus.map((r) => EFEK_STATUS[nilaiStatus(r)]).filter(Boolean))];
     const dikirim = [
-        ubahSupport.length ? `support sales ${gtRows.length} baris yang dimuat (yang tidak berubah ikut dikirim ulang)` : "",
-        ubahSpv.length ? `support SPV ${pairs.length} pasangan` : "",
+        ubahSupport.length ? `support sales ${ubahSupport.length} baris` : "",
+        ubahSpv.length ? `support SPV ${ubahSpv.length} pasangan` : "",
         ubahStatus.length ? `status ${ubahStatus.length} baris` : "",
     ].filter(Boolean).join("; ");
     const ao = dlgAo;

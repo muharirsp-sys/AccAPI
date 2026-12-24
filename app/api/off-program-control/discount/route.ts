@@ -21,6 +21,7 @@ import {
   buildSearchHaystack,
   matchesSearch,
   normalizeOffRole,
+  galatNominal,
   parseCurrency,
   requireOffSession,
 } from "@/lib/off-program-control";
@@ -130,6 +131,8 @@ export async function POST(request: Request) {
     const doc = formData.get("document");
 
     if (!toko) return NextResponse.json({ ok: false, error: "Toko/customer wajib diisi." }, { status: 400 });
+    const galat = galatNominal(formData.get("nominal"));
+    if (galat) return NextResponse.json({ ok: false, error: `Nominal diskon belum benar. ${galat}` }, { status: 400 });
     if (!nominal || nominal <= 0) return NextResponse.json({ ok: false, error: "Nominal diskon wajib lebih dari 0." }, { status: 400 });
 
     const now = new Date();
