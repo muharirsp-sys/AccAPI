@@ -80,7 +80,7 @@ async function fromBackend(request: NextRequest, path: string) {
     const url = `${backendBase()}/summary/review${path}`;
     let response: Response;
     try {
-        response = await fetch(url, { headers: cookie ? { cookie } : {}, cache: "no-store" });
+        response = await fetch(url, { headers: cookie ? { cookie } : {}, cache: "no-store", signal: AbortSignal.timeout(60_000) });
     } catch {
         // Sebabnya disebut, bukan "fetch failed": yang membaca pesan ini bukan yang menulis
         // kodenya, dan "mesin Summary tidak menyala" adalah sesuatu yang bisa ia tindak lanjuti.

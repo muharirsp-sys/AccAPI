@@ -3,7 +3,7 @@
  *   diajukan (cermin validasi /payments/cart/create), izin aksi → alasan nonaktif, angka ketat, tanggal WITA, saringan rentang
  *   tanggal, dan pratinjau nomor SPPD. Tidak ada logic bisnis baru — server tetap penentu (kunci `locked_reason`, validasi, nomor).
  * Caller: app/(dashboard)/payments/**, payments-ui.test.ts.
- * Dependensi: lib/insentif-sales-excel (parseLocaleNumber = cermin parse_number_strict), lib/dateFilter (parseAnyDate), lib/tampil (KOSONG).
+ * Dependensi: lib/angka-lokal (parseLocaleNumber = cermin parse_number_strict), lib/dateFilter (parseAnyDate), lib/tampil (KOSONG).
  * Main Functions: statusRekaman, STATUS_REKAMAN, alasanHubungkanCbd, cbdBerjalan, kurangLengkap, bisaDiajukan, angka, ISIAN, nilaiAwal, galatIsian, izinPembayaran,
  *   tanggalTampil, keYmd, dalamRentang, hariIniWita, besokWita, namaAkun, pratinjauNomor, galatTemplat, statusFinance.
  * Side Effects: Tidak ada.

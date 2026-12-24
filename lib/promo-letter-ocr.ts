@@ -187,6 +187,10 @@ async function annotate(slice: string, index: number, apiKey: string, prompt: st
             },
             document_annotation_prompt: prompt,
         }),
+        signal: AbortSignal.timeout(180_000),
+    }).catch((e: unknown) => {
+        if (e instanceof Error && e.name === "TimeoutError") throw new Error(`Halaman ${index + 1} belum selesai dibaca dalam 3 menit. Coba lagi.`);
+        throw e;
     });
     if (!response.ok) {
         // Isi jawaban TIDAK ikut disebut: ia bisa memuat potongan dokumen dan kunci.
