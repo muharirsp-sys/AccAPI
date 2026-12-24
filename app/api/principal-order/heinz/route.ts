@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
         if (body?.aksi === "hubungkan") await hubungkanAkunAccurate(String(user?.id ?? ""), nama);
         else if (body?.aksi === "otomatis") await aturOtomatis(body.aktif === true, nama);
         else if (body?.aksi === "jalankan") await putaranFakturHeinz({ kirimSatu: body.uji === true });
-        else return NextResponse.json({ ok: false, error: "Aksi tidak dikenal" }, { status: 400 });
+        else return NextResponse.json({ ok: false, error: "Tindakan tidak dikenal. Muat ulang halaman." }, { status: 400 });
         return NextResponse.json({ ok: true, ...(await bacaFakturRobot()) });
     } catch (error) {
         return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Gagal" }, { status: 409 });

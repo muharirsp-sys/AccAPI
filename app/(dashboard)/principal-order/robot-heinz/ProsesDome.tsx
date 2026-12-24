@@ -29,7 +29,7 @@ const jenis = (p: Putaran) => p.kering ? "uji tanpa menyimpan" : p.slot ? `jadwa
 const ringkas = (p: Putaran) => {
     const kerja = p.langkah.filter((l) => l.dokumen.length || l.tolak?.length)
         .map((l) => `${l.judul} ${l.dokumen.length}${l.tolak?.length ? ` (tolak ${l.tolak.length})` : ""}`);
-    return [p.macet ? `MACET: ${p.macet}` : p.berhenti ? `Berhenti: ${p.berhenti}` : "", ...kerja].filter(Boolean).join(" · ") || "Tidak ada yang menunggu";
+    return [p.macet ? `Berhenti total: ${p.macet}` : p.berhenti ? `Berhenti: ${p.berhenti}` : "", ...kerja].filter(Boolean).join(" · ") || "Tidak ada yang menunggu";
 };
 
 const kirim = (body: Record<string, unknown>) => tulis(API, { body, gagal: "Permintaan ditolak robot Dome" });
@@ -71,19 +71,19 @@ export default function ProsesDome({ data, bolehUbah, bolehRobot, onBerubah }: {
                 {galat && <MessageStrip tone={galat.tone} title={galat.judul} onClose={() => setGalat(null)}>{galat.teks}</MessageStrip>}
                 {atur.macet && (
                     <MessageStrip tone="neg" title={`Robot Dome berhenti total sejak ${jam(atur.macet.waktu)}.`}>
-                        {atur.macet.pesan} Simpanan ke Dome tidak terbukti, jadi robot tidak mengulangnya sendiri. Periksa layar itu di Dome, selesaikan manual bila perlu, lalu tekan Lanjutkan.
+                        {atur.macet.pesan} Belum pasti tersimpan di Dome, jadi robot tidak mengulangnya sendiri. Periksa layar itu di Dome, selesaikan manual bila perlu, lalu tekan Lanjutkan.
                     </MessageStrip>
                 )}
                 {!atur.macet && t?.berhenti && (
-                    <MessageStrip tone="neg" title={`Putaran ${jam(t.waktu)} berhenti sebelum selesai.`}>
-                        {t.berhenti} Langkah yang tidak jalan dicoba lagi putaran berikutnya (layar Dome dibaca ulang dari awal).
+                    <MessageStrip tone="neg" title={`Proses ${jam(t.waktu)} berhenti sebelum selesai.`}>
+                        {t.berhenti} Langkah yang belum jalan dicoba lagi di proses berikutnya.
                     </MessageStrip>
                 )}
                 <KeyValues align="start" items={[
                     ["Status", atur.macet ? "Berhenti total menunggu pemeriksaan" : atur.aktif ? `Aktif${atur.oleh ? ` (diatur ${atur.oleh}, ${jam(atur.diperbarui)})` : ""}` : "Mati: robot tidak menekan apa pun di Dome"],
-                    ["Putaran penuh", `${atur.jam.join(", ")} WITA${data.berikut ? ` · berikutnya ${data.berikut}` : ""}: cek kredit, alokasi, approve (di bawah Rp75.000 ditolak), satu load plan untuk semua SO`],
+                    ["Proses lengkap", `${atur.jam.join(", ")} WITA${data.berikut ? ` · berikutnya ${data.berikut}` : ""}: cek kredit, alokasi, approve (di bawah Rp75.000 ditolak), satu load plan untuk semua SO`],
                     ["Gudang", "tiap 10 menit saat aktif: pick list konsolidasi, konfirmasi pick slip & pick list (invoice terbit), despatch"],
-                    ["Putaran terakhir", t ? `${jam(t.waktu)} · ${jenis(t)} · ${ringkas(t)}` : "belum pernah"],
+                    ["Proses terakhir", t ? `${jam(t.waktu)} · ${jenis(t)} · ${ringkas(t)}` : "belum pernah"],
                 ]} />
                 {(bolehUbah || bolehRobot) && (
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
@@ -101,7 +101,7 @@ export default function ProsesDome({ data, bolehUbah, bolehRobot, onBerubah }: {
                 )}
                 {bolehRobot && ubahJam !== null && (
                     <form onSubmit={(e) => { e.preventDefault(); void aksi("jam", { aksi: "proses-atur", jam: ubahJam }); }} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>
-                        <FormField label="Jam putaran penuh (WITA)" help="HH:MM antara 07:00 dan 21:59, pisahkan dengan koma. Jam yang sudah lewat hari ini tidak dijalankan.">
+                        <FormField label="Jam proses lengkap (WITA)" help="HH:MM antara 07:00 dan 21:59, pisahkan dengan koma. Jam yang sudah lewat hari ini tidak dijalankan.">
                             {(a) => <input {...a} className="fi-input" value={ubahJam} onChange={(e) => setUbahJam(e.target.value)} />}
                         </FormField>
                         <Button type="submit" variant="primary" busy={sibuk === "jam"} disabled={Boolean(sibuk)} disabledReason={sibuk ? "Robot sedang bekerja" : undefined}>Simpan jam</Button>
@@ -110,15 +110,15 @@ export default function ProsesDome({ data, bolehUbah, bolehRobot, onBerubah }: {
                 )}
                 {t && (
                     <ResponsiveTable<Langkah>
-                        title={`Putaran ${jam(t.waktu)} · ${jenis(t)}`} count={t.langkah.length}
+                        title={`Proses ${jam(t.waktu)} · ${jenis(t)}`} count={t.langkah.length}
                         columns={[
                             { key: "judul", header: "Langkah", cell: (r) => r.judul },
                             { key: "jumlah", header: t.kering ? "Akan dikerjakan" : "Dikerjakan", align: "end",
-                                cell: (r) => r.galat ? <StatusBadge tone="neg">galat</StatusBadge> : <span className="fi-tnum">{r.dokumen.length}</span> },
+                                cell: (r) => r.galat ? <StatusBadge tone="neg">gagal</StatusBadge> : <span className="fi-tnum">{r.dokumen.length}</span> },
                             { key: "rincian", header: "Rincian", cell: (r) => <span className="fi-small">{rincian(r)}</span> },
                         ]}
                         rows={t.langkah} rowKey={(r) => r.kode}
-                        mobileItem={(r) => <ListItem doc={r.judul} meta={rincian(r)} amount={r.galat ? "galat" : String(r.dokumen.length)} />}
+                        mobileItem={(r) => <ListItem doc={r.judul} meta={rincian(r)} amount={r.galat ? "gagal" : String(r.dokumen.length)} />}
                         empty={{ title: "Tidak ada langkah dijalankan" }}
                     />
                 )}
@@ -137,22 +137,22 @@ export default function ProsesDome({ data, bolehUbah, bolehRobot, onBerubah }: {
             <ConfirmDialog open={dialog === "aktif"} onClose={() => setDialog(null)} tag="Robot Dome" title="Aktifkan robot yang menulis di Dome?"
                 confirmLabel="Aktifkan robot" factsAlign="start"
                 facts={[
-                    ["Putaran penuh", `${atur.jam.join(", ")} WITA (jam yang sudah lewat hari ini tidak dijalankan)`],
+                    ["Proses lengkap", `${atur.jam.join(", ")} WITA (jam yang sudah lewat hari ini tidak dijalankan)`],
                     ["Yang dikerjakan", "setujui semua kredit, Auto Allocate, approve (di bawah Rp75.000 ditolak), satu load plan, lalu pick list sampai despatch"],
                     ["Gudang", "tiap 10 menit, juga LP yang dimulai admin"],
                     ["Peralihan", "admin berhenti memproses Dome dan mengimpor Heinz manual"],
                 ]}
                 onConfirm={() => konfirmasi({ aksi: "proses-atur", aktif: true })} />
-            <ConfirmDialog open={dialog === "jalankan"} onClose={() => setDialog(null)} tag="Robot Dome" title="Jalankan satu putaran penuh di Dome sekarang?"
+            <ConfirmDialog open={dialog === "jalankan"} onClose={() => setDialog(null)} tag="Robot Dome" title="Jalankan proses lengkap di Dome sekarang?"
                 confirmLabel="Jalankan sekarang" factsAlign="start"
                 description="Semua SO yang menunggu diproses dari cek kredit sampai despatch, dan invoice-nya terbit. Tidak bisa dibatalkan dari sini."
                 facts={[["Saran", "tekan Uji tanpa menyimpan dulu untuk melihat daftarnya"], ["Lama", "beberapa menit; jangan tutup halaman"]]}
                 onConfirm={() => konfirmasi({ aksi: "proses-jalankan" })} />
             <ConfirmDialog open={dialog === "lanjut"} onClose={() => setDialog(null)} tag="Robot Dome" title="Lanjutkan robot Dome?"
                 confirmLabel="Sudah diperiksa, lanjutkan" factsAlign="start"
-                description="Lanjutkan hanya bila layar Dome untuk simpanan yang tidak terbukti sudah diperiksa (dan dibereskan manual bila perlu)."
-                facts={[["Simpanan", atur.macet?.pesan ?? "-"], ["Sejak", jam(atur.macet?.waktu)],
-                    ["Sesudahnya", "gudang lanjut 10 menit lagi bila robot aktif; putaran penuh di jam berikutnya (Jalankan sekarang bila perlu segera)"]]}
+                description="Lanjutkan hanya bila layar Dome di bawah ini sudah diperiksa, dan dibereskan manual bila perlu."
+                facts={[["Yang belum pasti", atur.macet?.pesan ?? "-"], ["Sejak", jam(atur.macet?.waktu)],
+                    ["Sesudahnya", "gudang lanjut 10 menit lagi bila robot aktif; proses lengkap di jam berikutnya (Jalankan sekarang bila perlu segera)"]]}
                 onConfirm={() => konfirmasi({ aksi: "proses-lanjut" })} />
         </Section>
     );

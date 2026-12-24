@@ -28,16 +28,16 @@ const API = "/api/principal-order/heinz";
 const angka = (n: number) => n.toLocaleString("id-ID");
 const jam = (iso?: string) => iso ? `${new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Makassar", dateStyle: "medium", timeStyle: "short" })} WITA` : "-";
 const ringkas = (p: Putaran) => p.berhenti ? `Berhenti: ${p.berhenti}` : [
-    `ekspor ${p.diekspor}`, `antre ${p.diantrekan}`, `terkirim ${p.terkirim}`,
+    `diambil ${p.diekspor}`, `masuk antrean ${p.diantrekan}`, `terkirim ${p.terkirim}`,
     p.ditolak ? `ditolak ${p.ditolak}` : "", p.tidakPasti ? `tidak pasti ${p.tidakPasti}` : "",
-    p.ditahan.length ? `ditahan ${p.ditahan.length}` : "", p.galat.length ? `galat ${p.galat.length}` : "",
+    p.ditahan.length ? `ditahan ${p.ditahan.length}` : "", p.galat.length ? `gagal ${p.galat.length}` : "",
 ].filter(Boolean).join(" · ");
 
 async function muat(): Promise<Load<Data>> {
     try {
         const r = await fetch(API, { cache: "no-store" });
         const j = await r.json().catch(() => ({}));
-        return r.ok && j.ok ? { status: "siap", data: j as Data } : { status: "galat", error: j.error || `HTTP ${r.status}` };
+        return r.ok && j.ok ? { status: "siap", data: j as Data } : { status: "galat", error: j.error || `Server sedang bermasalah (HTTP ${r.status}). Coba lagi.` };
     } catch {
         return { status: "galat", error: "Server tidak dapat dihubungi" };
     }
@@ -73,13 +73,13 @@ export default function FakturHeinz({ bolehAntre }: { bolehAntre: boolean }) {
     );
 
     return (
-        <Section title="Faktur ke Accurate" subtitle={`robot mengekspor invoice Dome sejak ${d?.mulai ?? "-"} dan mengirimnya ke Accurate`}
+        <Section title="Faktur ke Accurate" subtitle={`robot mengambil invoice Dome sejak ${d?.mulai ?? "-"} dan mengirimnya ke Accurate`}
             actions={bolehAntre && d?.akun ? (d.akun.aktif ? tombol("jalankan", "Jalankan sekarang", () => void aksi("jalankan", { aksi: "jalankan" })) : tombol("uji", "Kirim 1 faktur (uji)", () => setDialog("uji"), true)) : undefined}>
             <div className="fi-sect-in" style={{ display: "grid", gap: "var(--stack)" }}>
                 {galat && <MessageStrip tone={galat.tone} title={galat.judul} onClose={() => setGalat(null)}>{galat.teks}</MessageStrip>}
-                {t?.berhenti && <MessageStrip tone="neg" title={`Putaran ${jam(t.waktu)} berhenti.`}>{t.berhenti}</MessageStrip>}
+                {t?.berhenti && <MessageStrip tone="neg" title={`Proses ${jam(t.waktu)} berhenti.`}>{t.berhenti}</MessageStrip>}
                 {t && t.galat.length > 0 && (
-                    <MessageStrip tone="neg" title={`Putaran ${jam(t.waktu)}: ${t.galat.length} galat.`}>
+                    <MessageStrip tone="neg" title={`Proses ${jam(t.waktu)}: ${t.galat.length} gagal.`}>
                         <ul style={{ paddingLeft: "1rem", listStyle: "disc" }}>{t.galat.map((g) => <li key={g}>{g}</li>)}</ul>
                     </MessageStrip>
                 )}
@@ -93,13 +93,13 @@ export default function FakturHeinz({ bolehAntre }: { bolehAntre: boolean }) {
                         <ul style={{ paddingLeft: "1rem", listStyle: "disc" }}>
                             {t.ditahan.map((x) => <li key={`${x.invoiceNo}-${x.reason}`}><span className="fi-mono">{x.invoiceNo} · {x.soNo || "-"}</span>: {x.reason}</li>)}
                         </ul>
-                        Robot mencoba lagi tiap putaran; perbaiki sebabnya (mis. perbarui Heinz.xlsx di bawah).
+                        Robot mencoba lagi di tiap proses; perbaiki sebabnya (misalnya perbarui Heinz.xlsx di bawah).
                     </MessageStrip>
                 )}
                 <KeyValues align="start" items={[
                     ["Akun Accurate robot", d?.akun ? `${d.akun.nama} · kirim otomatis ${d.akun.aktif ? "aktif" : "belum aktif"}` : "belum dihubungkan"],
-                    ["Pemetaan", d?.peta ? `${angka(d.peta.barang)} barang · ${angka(d.peta.pelanggan)} pelanggan · ${angka(d.peta.sales)} sales (${d.peta.berkas}, ${jam(d.peta.diperbarui)})` : "belum dimuat"],
-                    ["Putaran terakhir", t ? `${jam(t.waktu)} · ${ringkas(t)}` : "belum pernah"],
+                    ["Mapping", d?.peta ? `${angka(d.peta.barang)} barang · ${angka(d.peta.pelanggan)} pelanggan · ${angka(d.peta.sales)} sales (${d.peta.berkas}, ${jam(d.peta.diperbarui)})` : "belum dimuat"],
+                    ["Proses terakhir", t ? `${jam(t.waktu)} · ${ringkas(t)}` : "belum pernah"],
                 ]} />
                 {bolehAntre && (
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
@@ -108,7 +108,7 @@ export default function FakturHeinz({ bolehAntre }: { bolehAntre: boolean }) {
                             : tombol("aktif", "Aktifkan kirim otomatis", () => setDialog("aktif")))}
                         <Button variant="tertiary" busy={sibuk === "peta"} disabled={Boolean(sibuk)} disabledReason={sibuk ? "Robot sedang bekerja" : undefined}
                             onClick={() => pilihPeta.current?.click()}>
-                            {d?.peta ? "Perbarui pemetaan (Heinz.xlsx)" : "Muat pemetaan (Heinz.xlsx)"}
+                            {d?.peta ? "Perbarui mapping (Heinz.xlsx)" : "Muat mapping (Heinz.xlsx)"}
                         </Button>
                         <input ref={pilihPeta} type="file" accept=".xlsx" hidden aria-label="Pilih Heinz.xlsx"
                             onChange={(e) => { peta(e.target.files?.[0] ?? null); e.target.value = ""; }} />
@@ -119,7 +119,7 @@ export default function FakturHeinz({ bolehAntre }: { bolehAntre: boolean }) {
                 )}
                 {t?.faktur && t.faktur.length > 0 && (
                     <ResponsiveTable<NonNullable<Putaran["faktur"]>[number]>
-                        title={`Faktur putaran ${jam(t.waktu)}`} count={t.faktur.length}
+                        title={`Faktur proses ${jam(t.waktu)}`} count={t.faktur.length}
                         columns={[
                             { key: "invoice", header: "Invoice Dome", cell: (r) => <span className="fi-mono">{r.orderId.replace(/^HEINZ:/, "")}</span> },
                             { key: "status", header: "Status", cell: (r) => r.state },

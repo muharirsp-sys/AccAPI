@@ -120,7 +120,7 @@ export async function POST(request: NextRequest) {
     try {
         parsed = readOrderDetail(bytes, packs);
     } catch {
-        return NextResponse.json({ ok: false, error: "Berkas tidak bisa dibaca sebagai xlsx" }, { status: 422 });
+        return NextResponse.json({ ok: false, error: "Berkas tidak bisa dibaca. Pastikan berkasnya Excel (.xlsx)." }, { status: 422 });
     }
 
     const [existing] = await db.select({ id: principalOrderBatch.id, uploadedAt: principalOrderBatch.uploadedAt, fileName: principalOrderBatch.fileName })
@@ -140,7 +140,7 @@ export async function POST(request: NextRequest) {
     if (existing && !replace) {
         return NextResponse.json({
             ok: false,
-            error: `Berkas ini sudah pernah diunggah (${existing.fileName}, ${new Date(existing.uploadedAt).toLocaleString("id-ID")}). Centang "ganti batch lama" bila memang mau diulang.`,
+            error: `Berkas ini sudah pernah diunggah (${existing.fileName}, ${new Date(existing.uploadedAt).toLocaleString("id-ID")}). Pilih Ganti batch lama bila memang mau diulang.`,
             duplicateOf: existing.id,
         }, { status: 409 });
     }
@@ -180,7 +180,7 @@ export async function POST(request: NextRequest) {
         if (berkasBentrok(error)) {
             return NextResponse.json({
                 ok: false, code: "BERKAS_SUDAH_DISIMPAN",
-                error: "Berkas yang sama baru saja disimpan oleh unggahan lain (mis. dua Ganti bersamaan); muat ulang daftar batch. Batch terbarunya sudah ada.",
+                error: "Berkas yang sama baru saja disimpan orang lain. Muat ulang daftar batch; batch terbarunya sudah ada.",
             }, { status: 409 });
         }
         throw error;
@@ -195,7 +195,7 @@ export async function DELETE(request: NextRequest) {
         return NextResponse.json({ ok: false, error: "Akses hapus batch tidak diizinkan" }, { status: 403 });
     }
     const id = (request.nextUrl.searchParams.get("id") ?? "").trim();
-    if (!id) return NextResponse.json({ ok: false, error: "Parameter id wajib diisi" }, { status: 400 });
+    if (!id) return NextResponse.json({ ok: false, error: "Pilih batch dulu." }, { status: 400 });
     try {
         const removed = await db.transaction(async (tx) => {
             const batch = await kunciBatch(tx, id, "update");
