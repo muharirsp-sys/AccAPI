@@ -73,7 +73,7 @@ async function jsonFetch(url: string, init?: RequestInit) {
     if (response.status >= 500) {
         // Galat 5xx dari route bisa berisi teks teknis (mis. query SQL): rincian ke konsol, layar memakai kalimat sebab (audit desain 001, Fase 3).
         if (data.error) console.error(`master-barang ${url}:`, data.error);
-        throw new Error(sebabHttp(response.status));
+        throw new Error(response.status === 504 && data.error ? data.error : sebabHttp(response.status)); // 504 dari route = kalimat batas waktu kita sendiri
     }
     if (!response.ok || !data.ok) throw new Error(data.error || sebabHttp(response.status));
     return data;

@@ -1,7 +1,7 @@
 /*
  * Tujuan: Menyusun DAFTAR OUTLET peserta program — lihat isinya, tambah, ubah, hapus.
  * Caller: halaman Aturan Promo (/aturan-promo), panel "Daftar outlet peserta".
- * Dependensi: db (promo_outlet, principal_mapping, customer), rbac.
+ * Dependensi: db (promo_outlet, principal_mapping, customer), lib/beranda (witaToday), rbac.
  * Main Functions: GET, POST, PATCH, DELETE.
  * Side Effects: menulis `promo_outlet` — tabel yang dibaca gerbang validasi dan Rekap Promo.
  *
@@ -19,6 +19,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import * as XLSX from "xlsx";
+import { witaToday } from "@/lib/beranda";
 import { db } from "@/lib/db";
 import { customer, principalMapping, principalOrderBatch, promoLetterOcr, promoOutlet, promoRule } from "@/db/schema";
 import { resolveRequestPermissionsH } from "@/lib/rbac/resolve";
@@ -184,7 +185,7 @@ export async function GET(request: NextRequest) {
     // apa pun: daftarnya tersimpan rapi, aturannya tetap menunjuk nama lama, dan tidak ada yang
     // berlaku untuk siapa pun. Yang mengisi harus bisa MELIHAT tali itu tersambung, bukan
     // mempercayainya.
-    const hari = new Date().toISOString().slice(0, 10);
+    const hari = witaToday();
     const ruleRows = await db.select({
         outletList: promoRule.outletList, outletListMode: promoRule.outletListMode,
         suratProgram: promoRule.suratProgram, promoLabel: promoRule.promoLabel,

@@ -2,11 +2,12 @@
  * Tujuan: Daftar & pembuatan wave rekapan. Jumlah wave per hari BEBAS (Q5) — minimal
  *         Pagi, Siang (urgent), Sore; yang membedakan `urutan`, bukan dua shift hardcode.
  * Caller: UI /rekapan-nota.
- * Dependensi: requirePermission, lib/db (pool pg).
+ * Dependensi: requirePermission, lib/db (pool pg), lib/beranda (witaToday).
  * Main Functions: GET (daftar per tanggal), POST (buat wave).
  * Side Effects: INSERT wave + wave_event.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { witaToday } from "@/lib/beranda";
 import { pool } from "@/lib/db";
 import { requirePermission } from "@/lib/rbac/resolve";
 
@@ -17,7 +18,7 @@ export async function GET(req: NextRequest) {
     if (gate.response) return gate.response;
 
     const tanggal = new URL(req.url).searchParams.get("tanggal")
-        || new Date().toISOString().slice(0, 10);
+        || witaToday();
 
     const r = await pool.query(
         `SELECT w.id::int AS id, w.tanggal::text, w.urutan, w.nama, w.tipe::text, w.status::text,

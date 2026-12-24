@@ -3,7 +3,7 @@
  *   plus Riwayat kirim (Kirim ulang untuk run gagal; run macet disebut di subjudul, BL-29). Dialog Kirim menggantikan window.confirm.
  * Caller: app/(dashboard)/laporan-harian/page.tsx.
  * Dependensi: POST /api/laporan-harian/upload, GET /api/laporan-harian/[runId]/preview, POST /api/laporan-harian/[runId]/send,
- *   GET /api/laporan-harian/runs; components/fiori/{core,interactive}; lib/laporan-harian/ui; lib/tampil (KOSONG, sebabHttp, waktuWita).
+ *   GET /api/laporan-harian/runs; components/fiori/{core,interactive}; lib/laporan-harian/ui; form-kontrol/lapangan (ambilJson); lib/tampil (KOSONG, sebabHttp, waktuWita).
  * Main Functions: LaporanHarian.
  * Side Effects: HTTP unggah/baca/kirim email. Logic BL-29/58 tidak ditulis (varian berlabel). Galat jaringan dan HTTP tampil sebagai sebab + langkah (lib/tampil), tanpa kode status.
  */
@@ -20,6 +20,7 @@ import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactiv
 import { ambil, tanggalPanjang, tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { KOSONG, sebabHttp, waktuWita } from "@/lib/tampil";
 import { MACET_MENIT, modeDariNote, rupiah, statusRun } from "@/lib/laporan-harian/ui";
+import { ambilJson } from "../form-kontrol/lapangan";
 import AkunSiapi from "./AkunSiapi";
 import KirimPrincipal from "./KirimPrincipal";
 
@@ -112,8 +113,8 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
             if (stock) form.append("stock", stock);
             const res = await fetch("/api/laporan-harian/upload", { method: "POST", body: form });
             const data = await readJson<UploadResult & { error?: string; detail?: string }>(res);
-            // 5xx = galat server/proxy: pesan teknisnya (nama layanan, batas waktu) tidak ditampilkan; 4xx membawa kalimat tugas dari server.
-            if (!res.ok || !data.ok) { setGalatProses(res.status >= 500 ? sebabHttp(res.status) : [data.error, data.detail].filter(Boolean).join(": ") || sebabHttp(res.status)); return; }
+            // 5xx = galat server/proxy: pesan teknisnya (nama layanan, batas waktu) tidak ditampilkan; 4xx dan 504 dari route membawa kalimat tugas.
+            if (!res.ok || !data.ok) { setGalatProses(res.status >= 500 && res.status !== 504 ? sebabHttp(res.status) : [data.error, data.detail].filter(Boolean).join(": ") || sebabHttp(res.status)); return; }
             setHasil(data);
             setPilih(new Set(data.recipientsPreview.flatMap((r) => r.emails.map((e) => recipientKey(r.fileName, e)))));
             muatRiwayat();
@@ -139,10 +140,11 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
 
     /** Kirim run yang baru diproses (pilihan penerima dari langkah 3) atau kirim ulang run gagal dari riwayat. */
     async function kirim(runId: string, body: Record<string, unknown>) {
-        const res = await fetch(`/api/laporan-harian/${runId}/send`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true, ...body }) })
-            .catch(() => { throw new Error(`Pengiriman gagal. ${sebabHttp(0)}`); });
-        const data = await readJson<SendResult & { error?: string }>(res);
-        if (!res.ok) throw new Error(data.error || `Pengiriman gagal. ${sebabHttp(res.status)}`);
+        const { status, data: jawab } = await ambilJson(`/api/laporan-harian/${runId}/send`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true, ...body }) });
+        // Emailnya dikirim satu per satu di server: jawaban yang putus belum tentu gagal.
+        if (status === 0 || !jawab) { muatRiwayat(); throw new Error("Koneksi terputus sebelum selesai, jadi hasilnya belum pasti. Emailnya mungkin tetap terkirim. Cek riwayat kiriman beberapa menit lagi sebelum mengirim ulang."); }
+        const data = jawab as SendResult & { error?: string };
+        if (status < 200 || status >= 300) throw new Error(data.error || `Pengiriman gagal. ${sebabHttp(status)}`);
         setDialog(null); setRunUlang(null);
         setHasilKirim({ ...data, runId });
         if (runId !== hasil?.runId) setPesanRiwayat(`Kirim ulang selesai: ${n(data.emailsSent ?? 0)} terkirim${data.emailsFailed ? `, ${n(data.emailsFailed)} gagal` : ""}.`);
