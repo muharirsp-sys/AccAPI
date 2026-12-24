@@ -1,49 +1,12 @@
-import path from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
+/*
+ * Tujuan: Gambar surat klaim satu berkas (No Claim dan total sudah milik berkas itu) menjadi PDF A4.
+ * Caller: lib/claim-workflow/berkas-db.ts (buatDokumenBerkas). Dependensi: pdf-lib, lib/pdf-text.
+ * Side Effects: Tidak ada; penyimpanan file di berkas-db.
+ */
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { terbilangRupiah } from "@/lib/off-program-control/helpers";
 import { drawTextLetterhead, uppercasePageText } from "@/lib/pdf-text";
-import { claimDocumentTypes } from "./constants";
-import {
-    buildSubmissionDocumentFilePath,
-    formatDocumentTimestamp,
-} from "./document-paths";
-import type { ClaimSubmissionRow, ClaimWorkflowItemRow, ClaimWorkflowRow } from "./types";
-
-/**
- * Phase R7c — Documents per submission:
- * Builder PDF dapat di-panggil di dua mode:
- *   1. Workflow-level (legacy): hanya `workflow + items`, totals + noClaim
- *      mengikuti row workflow apa adanya. Path output di legacy dir
- *      `runtime/claim-workflow/letters/`.
- *   2. Submission-level (R7c): tambahan `submission` untuk override
- *      totals + noClaim + claim header. Items WAJIB sudah difilter
- *      oleh caller agar hanya berisi item yang ditugaskan ke submission.
- *      Path output di submission tree
- *      `runtime/claim-workflow/{workflowId}/submissions/{submissionId}/letter/`.
- *
- * Mode dipilih lewat optional argument `options.submission`. Tidak ada
- * breaking change untuk caller workflow-level lama.
- */
-type EffectiveWorkflowTotals = Pick<
-    ClaimWorkflowRow,
-    "noClaim" | "totalDpp" | "totalPpn" | "totalPph" | "totalClaim"
->;
-
-function applySubmissionOverrides<T extends ClaimWorkflowRow>(
-    workflow: T,
-    submission: ClaimSubmissionRow | null | undefined,
-): T {
-    if (!submission) return workflow;
-    const override: EffectiveWorkflowTotals = {
-        noClaim: submission.noClaim,
-        totalDpp: Number(submission.totalDpp || 0),
-        totalPpn: Number(submission.totalPpn || 0),
-        totalPph: Number(submission.totalPph || 0),
-        totalClaim: Number(submission.totalClaim || 0),
-    };
-    return { ...workflow, ...override };
-}
+import type { ClaimWorkflowItemRow, ClaimWorkflowRow } from "./types";
 
 const PAGE_WIDTH = 595.28;
 const PAGE_HEIGHT = 841.89;
@@ -173,7 +136,7 @@ function recipientName(workflow: ClaimWorkflowRow): string {
     return raw.length > 0 ? raw : "PRINCIPAL TERKAIT";
 }
 
-async function buildClaimLetterPdf(
+export async function buildClaimLetterPdf(
     workflow: ClaimWorkflowRow,
     items: ClaimWorkflowItemRow[],
     generatedAt: Date,
@@ -274,96 +237,4 @@ async function buildClaimLetterPdf(
     page.drawText("Distributor Makassar", { x: MARGIN, y: y - 195, size: 10, font });
 
     return Buffer.from(await pdfDoc.save());
-}
-
-function safeFileName(value: string): string {
-    const clean = asciiText(value).replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
-    return clean || "claim-workflow";
-}
-
-export async function generateClaimLetterPdf(
-    workflow: ClaimWorkflowRow,
-    items: ClaimWorkflowItemRow[],
-    generatedAt: Date,
-    options: { submission?: ClaimSubmissionRow | null } = {},
-) {
-    const submission = options.submission ?? null;
-    // Apply submission totals/noClaim ke "effective workflow" supaya
-    // builder existing tetap bisa render header/total tanpa perubahan
-    // signature internal yang besar. Items sudah difilter oleh caller.
-    const effectiveWorkflow = applySubmissionOverrides(workflow, submission);
-    const pdf = await buildClaimLetterPdf(effectiveWorkflow, items, generatedAt);
-    if (pdf.byteLength === 0) throw new Error("Claim Letter PDF output is empty.");
-
-    let filePath: string;
-    if (submission) {
-        filePath = buildSubmissionDocumentFilePath({
-            workflowId: workflow.id,
-            submissionId: submission.id,
-            type: claimDocumentTypes.letter,
-            noClaim: submission.noClaim,
-            generatedAt,
-        });
-        await mkdir(path.dirname(filePath), { recursive: true });
-    } else {
-        const directory = path.join(process.cwd(), "runtime", "claim-workflow", "letters");
-        await mkdir(directory, { recursive: true });
-        const timestamp = formatDocumentTimestamp(generatedAt);
-        filePath = path.join(directory, `${safeFileName(workflow.claimWorkflowNo)}-claim-letter-${timestamp}.pdf`);
-    }
-    await writeFile(filePath, pdf);
-    return { filePath, pdf };
-}
-
-// =============================================================================
-// Combined Claim Letter — 1 PDF gabungan workflow-level, banyak surat di dalamnya
-// =============================================================================
-
-type CombinedLetterEntry = {
-    submission: ClaimSubmissionRow;
-    items: ClaimWorkflowItemRow[];
-};
-
-/**
- * Generate 1 PDF Surat Claim gabungan untuk seluruh workflow. Setiap
- * submission aktif mendapat section surat sendiri (halaman baru) di
- * dalam PDF yang sama. Disimpan ke workflow.claimLetterPdfPath.
- */
-export async function generateCombinedClaimLetterPdf(
-    workflow: ClaimWorkflowRow,
-    entries: CombinedLetterEntry[],
-    generatedAt: Date,
-) {
-    const { PDFDocument: PDFDoc } = await import("pdf-lib");
-    // Build individual letter PDFs in memory, then merge pages.
-    const mergedDoc = await PDFDoc.create();
-    mergedDoc.setTitle(`Surat Claim Gabungan ${workflow.claimWorkflowNo}`);
-    mergedDoc.setSubject(`Claim Letter Gabungan - ${recipientName(workflow)}`);
-    mergedDoc.setCreator("AccAPI Claim Workflow");
-
-    for (const entry of entries) {
-        const effectiveWorkflow = applySubmissionOverrides(workflow, entry.submission);
-        const singlePdf = await buildClaimLetterPdf(effectiveWorkflow, entry.items, generatedAt);
-        const singleDoc = await PDFDoc.load(singlePdf);
-        const pageIndices = singleDoc.getPageIndices();
-        const copiedPages = await mergedDoc.copyPages(singleDoc, pageIndices);
-        for (const page of copiedPages) {
-            mergedDoc.addPage(page);
-        }
-    }
-
-    // Jika tidak ada entry, tetap buat 1 halaman kosong agar PDF valid.
-    if (entries.length === 0) {
-        mergedDoc.addPage([595.28, 841.89]);
-    }
-
-    const pdf = Buffer.from(await mergedDoc.save());
-    if (pdf.byteLength === 0) throw new Error("Combined Claim Letter PDF output is empty.");
-
-    const directory = path.join(process.cwd(), "runtime", "claim-workflow", "letters");
-    await mkdir(directory, { recursive: true });
-    const timestamp = formatDocumentTimestamp(generatedAt);
-    const filePath = path.join(directory, `${safeFileName(workflow.claimWorkflowNo)}-claim-letter-combined-${timestamp}.pdf`);
-    await writeFile(filePath, pdf);
-    return { filePath, pdf };
 }

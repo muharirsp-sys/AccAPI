@@ -1,32 +1,12 @@
 /*
- * Tujuan: Helper terpusat untuk path file dokumen klaim per submission
- *         (Phase R7c). Mengkonsolidasikan resolver folder, builder
- *         filename, slug No Claim, dan validator path supaya tidak ada
- *         duplikasi konstanta antar route generator/serve PDF.
- * Caller:
- *   - app/api/claim-workflow/[id]/submissions/[submissionId]/{letter,
- *     summary,receipt}/route.ts (R7c — generate + stream per submission).
- *   - app/api/claim-workflow/[id]/{claim-letter,summary,receipt}/route.ts
- *     (legacy workflow-level — re-pakai validator + legacy dir).
- *   - app/api/claim-workflow/[id]/status/route.ts (return_to_draft —
- *     invalidate file workflow + submission).
- * Dependensi: node:path. TIDAK akses DB atau filesystem di file ini.
- *             Caller bertanggung jawab `mkdir`/`writeFile`/`unlink`.
- * Side Effects: Tidak ada (pure helpers).
- *
- * Struktur path R7c:
- *   runtime/claim-workflow/
- *     {workflowId}/submissions/{submissionId}/{type}/{slug}-{type}-{ts}.pdf
- *     letters/   ← LEGACY workflow-level (pre-R7c)
- *     summaries/ ← LEGACY workflow-level
- *     receipts/  ← LEGACY workflow-level
- *
- * Folder utama submission selalu pakai `submissionId` (immutable). No
- * Claim hanya boleh masuk filename setelah disanitasi via
- * `slugifyNoClaim`. Saat noClaim diubah, folder tidak ikut bergerak.
+ * Tujuan: Lokasi file dokumen klaim per berkas: runtime/claim-workflow/{klaim}/submissions/{berkas}/{letter|summary|receipt}/{slug No Claim}-{jenis}-{waktu}.pdf,
+ *   dan penjaga supaya file di luar runtime/claim-workflow tidak pernah dibaca atau dihapus. Folder memakai id berkas, jadi tidak pindah saat No Claim diganti.
+ * Caller: lib/claim-workflow/berkas-db.ts.
+ * Main Functions: buildSubmissionDocumentFilePath, isPathInsideClaimDocumentRoot, slugifyNoClaim.
+ * Side Effects: Tidak ada.
  */
 import path from "node:path";
-import { claimDocumentTypes, type ClaimDocumentType } from "./constants";
+import type { ClaimDocumentType } from "./constants";
 
 /**
  * Root semua dokumen klaim. Semua path file claim-workflow yang valid
@@ -37,17 +17,6 @@ export const CLAIM_DOCUMENT_ROOT_DIR = path.resolve(
     "runtime",
     "claim-workflow",
 );
-
-/**
- * Folder legacy workflow-level (pra-R7c). Tetap valid sebagai cache
- * untuk single-submission workflow yang dimirror dari endpoint legacy.
- * Multi-submission workflow tidak menulis ke folder ini.
- */
-export const LEGACY_DOCUMENT_DIRS: Readonly<Record<ClaimDocumentType, string>> = {
-    [claimDocumentTypes.letter]: path.join(CLAIM_DOCUMENT_ROOT_DIR, "letters"),
-    [claimDocumentTypes.summary]: path.join(CLAIM_DOCUMENT_ROOT_DIR, "summaries"),
-    [claimDocumentTypes.receipt]: path.join(CLAIM_DOCUMENT_ROOT_DIR, "receipts"),
-} as const;
 
 const ID_SEGMENT_REGEX = /[^a-zA-Z0-9._-]+/g;
 const FILENAME_SLUG_REGEX = /[^a-zA-Z0-9._-]+/g;
@@ -141,36 +110,4 @@ export function isPathInsideClaimDocumentRoot(targetPath: string): boolean {
     const resolved = path.resolve(targetPath);
     return resolved === CLAIM_DOCUMENT_ROOT_DIR
         || resolved.startsWith(CLAIM_DOCUMENT_ROOT_DIR + path.sep);
-}
-
-/**
- * Cek apakah path berada di bawah folder legacy untuk tipe tertentu.
- * Dipakai oleh route legacy sebelum stream/unlink supaya hanya path
- * yang memang tertulis lewat route legacy yang ditangani.
- */
-export function isPathInsideLegacyDir(
-    targetPath: string,
-    type: ClaimDocumentType,
-): boolean {
-    if (!targetPath) return false;
-    const dir = LEGACY_DOCUMENT_DIRS[type];
-    const resolved = path.resolve(targetPath);
-    return resolved === dir || resolved.startsWith(dir + path.sep);
-}
-
-/**
- * Cek apakah path berada di bawah submission tree untuk satu workflow
- * + submission spesifik. Berguna sebagai narrow check di route serve
- * per submission (lebih ketat dari `isPathInsideClaimDocumentRoot`).
- */
-export function isPathInsideSubmissionDocumentDir(input: {
-    workflowId: string;
-    submissionId: string;
-    type: ClaimDocumentType;
-    targetPath: string;
-}): boolean {
-    if (!input.targetPath) return false;
-    const dir = getSubmissionDocumentDir(input.workflowId, input.submissionId, input.type);
-    const resolved = path.resolve(input.targetPath);
-    return resolved === dir || resolved.startsWith(dir + path.sep);
 }
