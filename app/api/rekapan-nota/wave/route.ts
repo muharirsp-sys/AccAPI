@@ -47,9 +47,9 @@ export async function POST(req: NextRequest) {
     const urutan = Number(body.urutan);
     const nama = String(body.nama ?? "").trim();
     const tipe = body.tipe === "kanvas" ? "kanvas" : "reguler";
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) return NextResponse.json({ error: "tanggal wajib YYYY-MM-DD" }, { status: 400 });
-    if (!Number.isInteger(urutan) || urutan < 1 || urutan > 20) return NextResponse.json({ error: "urutan 1-20" }, { status: 400 });
-    if (!nama) return NextResponse.json({ error: "nama wajib (mis. Pagi / Siang / Sore)" }, { status: 400 });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) return NextResponse.json({ error: "Pilih tanggal wave dulu." }, { status: 400 });
+    if (!Number.isInteger(urutan) || urutan < 1 || urutan > 20) return NextResponse.json({ error: "Urutan wave harus 1 sampai 20." }, { status: 400 });
+    if (!nama) return NextResponse.json({ error: "Isi nama wave dulu, misalnya Pagi, Siang, atau Sore." }, { status: 400 });
 
     const client = await pool.connect();
     try {

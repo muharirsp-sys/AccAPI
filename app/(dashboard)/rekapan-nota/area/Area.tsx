@@ -75,7 +75,7 @@ export default function Area({ permKeys }: { permKeys: string[] }) {
                 setGalat(msg); return;
             }
             setDialog(null);
-            setPesan(`${p.tersimpan ?? 0} outlet dipetakan ${waktuWita(new Date())}${p.gagal?.length ? `; ${p.gagal.length} gagal (${p.gagal.join(", ")})` : ""}. Notanya masuk lembar area mulai wave berikutnya; wave yang sudah berisi tetap memakai area saat nota masuk.`);
+            setPesan(`${p.tersimpan ?? 0} outlet disimpan areanya ${waktuWita(new Date())}${p.gagal?.length ? `; ${p.gagal.length} gagal (${p.gagal.join(", ")})` : ""}. Notanya masuk lembar area mulai wave berikutnya; wave yang sudah berisi tetap memakai area saat nota masuk.`);
             // Hanya draf yang tersimpan yang dibuang; baris lain (termasuk yang gagal) tetap jadi draf.
             const tersimpan = new Set(terima.map((t) => t.kode).filter((k) => !p.gagal?.includes(k)));
             setIsian((s) => Object.fromEntries(Object.entries(s).filter(([k]) => !tersimpan.has(k))));
@@ -104,9 +104,9 @@ export default function Area({ permKeys }: { permKeys: string[] }) {
     return (
         <div className="fi-page" style={{ paddingBottom: 0 }}>
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><Link href="/rekapan-nota">Rekapan Nota</Link></li><li><span aria-current="page">Mapping area</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><Link href="/rekapan-nota">Rekapan Nota</Link></li><li><span aria-current="page">Mapping area</span></li></ol></nav>
                 <h1>Mapping area</h1>
-                <p>Outlet di nota yang belum punya area. Notanya tidak muncul di lembar area mana pun sampai dipetakan. Periksa usulannya dulu: area yang salah mengirim barang ke rute keliru.</p>
+                <p>Outlet di nota yang belum punya area. Selama areanya kosong, notanya tidak muncul di lembar area mana pun. Periksa usulannya dulu: area yang salah membuat barang terkirim ke rute yang keliru.</p>
             </header>
 
             {galat && <MessageStrip tone="neg" title={galat} onClose={() => setGalat(null)} />}
@@ -116,12 +116,12 @@ export default function Area({ permKeys }: { permKeys: string[] }) {
             {memuatAwal ? (
                 <>
                     <MessageStrip tone="info" title="Menyusun usulan dari semua outlet berarea…"><Clock className="fi-icon" aria-hidden style={{ display: "inline", verticalAlign: "-3px" }} /> Bisa sampai 2 menit.</MessageStrip>
-                    <div className="fi-panel"><Skeleton rows={6} label="Memuat antrean mapping" /></div>
+                    <div className="fi-panel"><Skeleton rows={6} label="Memuat daftar outlet" /></div>
                 </>
             ) : data.status === "galat" && !data.data ? (
-                <div className="fi-panel"><ErrorState title="Antrean gagal dimuat" message={`${data.error}. Tidak ada yang berubah. Coba lagi; bila berulang, isi area lewat master outlet.`} onRetry={muat} /></div>
+                <div className="fi-panel"><ErrorState title="Daftar outlet gagal dimuat" message={`${data.error}. Tidak ada yang berubah. Coba lagi; bila berulang, isi area lewat master outlet.`} onRetry={muat} /></div>
             ) : outlet.length === 0 ? (
-                <div className="fi-panel"><EmptyState title="Semua outlet Heinz di nota sudah punya area" message="Outlet baru muncul di sini saat nota Heinz-nya masuk pool tanpa area. Area menentukan lembar HNZ per area; principal lain tidak memakai area." /></div>
+                <div className="fi-panel"><EmptyState title="Semua outlet Heinz di nota sudah punya area" message="Outlet baru muncul di sini saat nota Heinz-nya masuk daftar tunggu tanpa area. Area menentukan lembar HNZ per area; principal lain tidak memakai area." /></div>
             ) : (
                 <>
                     <div className="fi-panel" style={{ padding: 0, overflow: "clip" }}>
@@ -136,7 +136,7 @@ export default function Area({ permKeys }: { permKeys: string[] }) {
                     <datalist id="fi-area-list">{daftarArea.map((a) => <option key={a} value={a} />)}</datalist>
                     <ResponsiveTable<Baris> title="Outlet tanpa area" count={tersaring.length} columns={kolom} rows={tersaring} rowKey={(o) => o.kode}
                         status={data.status} error={data.error} onRetry={muat}
-                        empty={{ title: "Tidak ada outlet yang sesuai saringan", message: "Ubah kata kunci atau keyakinan." }}
+                        empty={{ title: "Tidak ada outlet yang sesuai filter", message: "Ubah kata kunci atau keyakinan." }}
                         mobileItem={(o) => <ListItem nama={o.nama} title={`${o.kode} · ${o.jumlah_nota} nota`} badge={badgeKy(o)}
                             meta={<>
                                 <span>{o.usulan ? `Usulan area ${o.usulan} · ` : ""}{o.alasan ?? ""}</span>
@@ -147,7 +147,7 @@ export default function Area({ permKeys }: { permKeys: string[] }) {
                                     </span>
                                 )}
                             </>} />} />
-                    <p className="fi-small fi-subtle">{ringkas(outlet)} · Nota = jumlah nota outlet ini di pool, semua tanggal.</p>
+                    <p className="fi-small fi-subtle">{ringkas(outlet)} · Nota = jumlah nota outlet ini di daftar tunggu, semua tanggal.</p>
                 </>
             )}
 
@@ -161,11 +161,11 @@ export default function Area({ permKeys }: { permKeys: string[] }) {
             <ConfirmDialog open={dialog === "terimaTinggi"} onClose={() => setDialog(null)} title={`Terima ${tinggi.length} usulan berkeyakinan Tinggi?`} tag="Master outlet" confirmLabel={`Terima ${tinggi.length} usulan`}
                 onConfirm={() => simpan(tinggi.map((o) => ({ kode: o.kode, area: o.usulan! })), "dialog", true)} factsAlign="start"
                 facts={[
-                    ["Ditulis ke", "Area di master outlet; berlaku untuk nota yang masuk wave setelah ini"],
+                    ["Disimpan ke", "Area di master outlet; berlaku untuk nota yang masuk wave setelah ini"],
                     ["Wave yang sudah berisi", "Tetap memakai area saat nota masuk"],
                 ]}>
                 {/* Semua outlet yang akan ditulis, bisa diperiksa satu per satu (gulir bila panjang). */}
-                <ul aria-label="Outlet yang akan dipetakan" tabIndex={0} className="fi-small" style={{ listStyle: "none", margin: 0, padding: 0, maxHeight: "8rem", overflow: "auto" }}>
+                <ul aria-label="Outlet yang akan disimpan areanya" tabIndex={0} className="fi-small" style={{ listStyle: "none", margin: 0, padding: 0, maxHeight: "8rem", overflow: "auto" }}>
                     {tinggi.map((o) => <li key={o.kode} style={{ padding: "2px 0" }}><span className="fi-mono">{o.kode}</span> {o.nama} · area <b>{o.usulan}</b></li>)}
                 </ul>
             </ConfirmDialog>
