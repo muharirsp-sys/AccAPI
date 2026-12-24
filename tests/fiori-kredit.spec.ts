@@ -88,7 +88,7 @@ for (const [sah, lebar] of [[false, 390], [true, 1366]] as const) test(`toko ${s
     await mockKredit(page, { sah }); await page.setViewportSize({ width: lebar, height: 900 }); await page.goto("/kredit?bagian=toko", NAV);
     const main = page.locator("main"); await main.getByText("TOKO MELATI CONTOH").first().click(NAV);
     await expect(main.getByRole("list", { name: "Piutang per principal" })).toContainText("nota tertua 96 hari");
-    await expect(main.getByText("Jumlah semua principal")).toHaveCount(sah ? 1 : 0); await expect(main.getByText("belum disahkan sebagai satu toko")).toHaveCount(sah ? 0 : 1);
+    await expect(main.getByText("Jumlah semua principal")).toHaveCount(sah ? 1 : 0); await expect(main.getByText("belum disetujui sebagai satu toko")).toHaveCount(sah ? 0 : 1);
     await main.getByRole("button", { name: "Tampilkan 11 nota" }).click(); await expect(main.getByText("INV/2609/1010")).toBeVisible(); await potret(page, `toko-${lebar}`); await rapi(page);
 });
 test("pengecualian yang lewat tanggal menagih pengembalian batas", async ({ page }) => {

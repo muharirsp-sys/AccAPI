@@ -29,7 +29,7 @@ export function RinciToko({ no, aksi, utama }: { no: string; aksi?: ReactNode; u
             <div className="fi-sect-in grid gap-4">
                 <PosisiDivisi divisi={t.divisi} utama={utama} />
                 {t.total ? t.divisi.length > 1 && <p>Jumlah semua principal <b className="fi-tnum">{rupiah(t.total.piutang)}</b>, lewat batas <b className="fi-tnum">{rupiah(t.total.lewat)}</b>.</p>
-                    : <p className="fi-small fi-muted">Tidak dijumlahkan: kode dan nama tokonya sama, tetapi belum disahkan sebagai satu toko.</p>}
+                    : <p className="fi-small fi-muted">Tidak dijumlahkan: kode dan nama tokonya sama, tetapi belum disetujui sebagai satu toko.</p>}
                 {t.nota.length > 0 && <section aria-label="Nota lewat batas hari"><h3 className="fi-label">Nota lewat batas hari</h3>
                     <DaftarNilai items={nota.map((n) => ({ key: n.nomor, nama: n.nomor, nilai: rupiah(n.sisa), ket: `${n.divisi}, ${tanggalWita(n.tanggal)}`, ketNilai: `${n.umur} hari` }))} />
                     {t.nota.length > nota.length && <Button variant="tertiary" onClick={() => setSemua(true)}>Tampilkan {t.nota.length} nota</Button>}</section>}
