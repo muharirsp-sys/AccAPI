@@ -283,7 +283,8 @@ export function saringPesan(v: unknown, rahasia: readonly string[] = []): string
 export type Jawaban = { status: number; teks: string } | { galat: unknown } | { kredensialAbsen: true };
 
 /**
- * (e) Kelas satu jawaban Accurate: sesi_sinkron (401 / kredensial absen), hak_akses (403), batas_laju (429), accurate_5xx (≥ 500),
+ * (e) Kelas satu jawaban Accurate: sesi_sinkron (401 / kredensial absen), hak_akses (403), batas_laju (429, atau penolakan
+ * "melebihi toleransi … request per detik" dengan HTTP 200, sama dengan lib/accurate-forward), accurate_5xx (≥ 500),
  * jaringan (fetch gagal), tidak_pasti (timeout / abort / bukan JSON), ditolak (`s:false` atau HTTP lain, pesan disaring). `kelas: null`
  * = sah (HTTP 200 + `s:true`). bentuk/nominal/terpotong dihasilkan pengurai, bukan di sini.
  */
@@ -299,13 +300,17 @@ export function kelasGalat(j: Jawaban, rahasia: readonly string[] = []): { kelas
     if (j.status === 403) return { kelas: "hak_akses", pesan: "Accurate HTTP 403: akun sinkron tidak berhak membaca pelunasan" };
     if (j.status === 429) return { kelas: "batas_laju", pesan: "Accurate HTTP 429 (batas laju)" };
     if (j.status >= 500) return { kelas: "accurate_5xx", pesan: `Accurate HTTP ${j.status}` };
+    const terlaluCepat = /melebihi toleransi|request per detik/i.test(j.teks);
+    const LAJU = { kelas: "batas_laju", pesan: "Accurate menolak karena terlalu banyak permintaan per detik" } as const;
     let body: Record<string, unknown> | null = null;
     try {
         body = obj(JSON.parse(j.teks));
     } catch {
+        if (terlaluCepat) return LAJU;
         return { kelas: "tidak_pasti", pesan: `jawaban Accurate bukan JSON (HTTP ${j.status})` };
     }
     if (j.status === 200 && body?.s === true) return { kelas: null, body };
+    if (terlaluCepat && body?.s !== true) return LAJU;
     return { kelas: "ditolak", pesan: `Accurate HTTP ${j.status}${body?.s === false ? " s:false" : ""}: ${saringPesan(body?.m ?? body?.d, rahasia)}` };
 }
 
