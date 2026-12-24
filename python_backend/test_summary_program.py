@@ -147,6 +147,16 @@ f = sp.jaga(d, "BUY 4 CS FREE 1 2 RENCENG", M, "2026-10-28", [benar, beda])
 assert [x["rule_id"] for x in f if "pembaca lain" in x["pesan"]] == ["R2"], f  # G7: R1 didukung, R2 (bonus 2) tidak
 assert not [x for x in f if "semua pembaca" in x["pesan"]], f                  # A3 hanya di satu pemeriksa: bukan mayoritas
 assert not sp.jaga(copy.deepcopy(d), "", M, "2026-10-28", [benar], frozenset(sp.fakta(d))), "fakta yang sudah disetujui tidak ditanya lagi"
+# baris tanpa kode barang tidak punya fakta untuk dicocokkan: tetap ditanya walau Summary lalu sudah disetujui
+kosong = doc(rule(), rule("R9", nama="ANLENE X", kode=(), mn=None))
+assert "R9" in [x["rule_id"] for x in sp.jaga(kosong, "BUY 4 CS FREE 1 RENCENG", M, "2026-10-28", (), frozenset(sp.fakta(kosong)))]
+# teks persen yang tercetak harus sama dengan komponennya, juga pada baris yang komponennya sudah disetujui bulan lalu
+for teks, komponen, tanda in (("10% + 5%", (10, 5), 0), ("8+3+1.5%", (8, 3, 1.5), 0), ("2,5%", (2.5,), 0), ("Rp3.000", (5,), 0), ("6+1 (CR 14.3%)", (), 0),
+                              ("10%", (10, 5), 1), ("8+3%", (8, 5), 1), ("5%", (), 1)):
+    x = doc(rule(tipe="diskon_persen" if komponen or teks == "5%" else "bonus_barang", komponen=[("Disc", n, "%") for n in komponen], bonus=None))
+    x["item_rules"][0]["benefit"]["teks_tampilan"] = teks
+    pesan = [f["pesan"] for f in sp.jaga(x, "", M, "2026-10-28", (), frozenset(sp.fakta(x))) if "berbeda" in f["pesan"]]
+    assert len(pesan) == tanda, (teks, komponen, pesan)
 lalu = copy.deepcopy(d)
 lalu["flags"] = [{"jenis": "ambigu", "tingkat": "perlu_cek", "program_id": "P1", "rule_id": "R1", "pesan": "model ragu"}]
 assert not sp.jaga(lalu, "", M, "2026-10-28", [beda, beda], frozenset(sp.fakta(d))) and not lalu["flags"],     "flag model di baris yang disetujui dan kode yang dulu juga diputuskan keluar (A3) tidak ditanya lagi"
