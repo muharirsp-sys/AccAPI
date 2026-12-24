@@ -104,7 +104,7 @@ function galatKunci(e: GalatKirim): { pesan: string; sesi?: boolean; basi?: stri
         case "DATABASE_REQUIRED": return { pesan: "Database Accurate pratinjau tidak terbaca; tekan Periksa ulang sesi.", sesi: true };
         case "ACCURATE_SESSION_INCOMPLETE": return { pesan: "Sesi Accurate belum lengkap; masuk lagi dan buka database di halaman Sesi Accurate.", sesi: true };
         case "database_changed": return { pesan: "Database Accurate sesi Anda berubah sejak pratinjau; buka lagi database pratinjau atau ulangi pratinjau.", sesi: true };
-        case "KEY_IDENTITY_MISMATCH": return { pesan: "Kunci baris tidak cocok dengan pelanggan dan tanggalnya (galat aplikasi); ulangi pratinjau, bila berulang laporkan ke IT." };
+        case "KEY_IDENTITY_MISMATCH": return { pesan: "Kunci baris tidak cocok dengan pelanggan dan tanggalnya (kesalahan aplikasi); ulangi pratinjau, bila berulang laporkan ke IT." };
         case "BLOCKED_KEYS": return { pesan: "Status ganda berubah sejak pratinjau.", basi: "Status ganda berubah sejak pratinjau; ulangi pratinjau." };
         case "NETWORK": case "LOCK_NOT_ISSUED": return { pesan: ragu, sesi: true, basi: `${ragu} Ulangi pratinjau sebelum mengirim.` };
         default:
@@ -219,7 +219,7 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
             const out = await kirimPelunasan(rencana.kirim, {
                 postJson, expectedDatabaseId: t.databaseId, ukuranPaket: UKURAN_PAKET, jedaUlang: JEDA_ULANG_MS,
                 akunSelisih: t.akunSelisih, sisaFaktur: bacaSisaTerkini, sisaAwal: t.sisaAwal,
-                tungguSepi: () => tungguSepi((detik) => setProgres((p) => ({ persen: p?.persen ?? 0, teks: `Menunggu menit sibuk Accurate lewat (penyegaran kasir), ±${detik} dtk…` }))),
+                tungguSepi: () => tungguSepi((detik) => setProgres((p) => ({ persen: p?.persen ?? 0, teks: `Menunggu menit sibuk Accurate lewat (data kasir sedang dimuat ulang), ±${detik} dtk…` }))),
                 override: rencana.perluAlasan ? { ...rencana.override, overrideReason: alasanIzin } : undefined,
                 cariRiwayat: (rows) => pratinjauRiwayatAccurate(rows, accurateFetch),
                 lapor: (p) => {
@@ -282,7 +282,7 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
         ["Baris", `${nKirim} dalam ${nPaket} paket (maks. ${UKURAN_PAKET} per paket; pasangan ayat silang tidak dipisah)`],
         ["Uang diterima", <b key="nilai">{rupiah(uang)}</b>],
         ["Ditahan", rencana.ditahan.length ? `${rencana.ditahan.length} potensi ganda (tidak dikirim)` : "tidak ada"],
-        ...(rencana.izin.length ? [["Diizinkan Finance", `${rencana.izin.length} baris${rencana.takeover.length ? ` (${rencana.takeover.length} kirim ulang terkendali)` : ""} · alasan: ${alasanIzin}`] as [string, ReactNode]] : []),
+        ...(rencana.izin.length ? [["Diizinkan Finance", `${rencana.izin.length} baris${rencana.takeover.length ? ` (${rencana.takeover.length} kirim ulang dengan izin)` : ""} · alasan: ${alasanIzin}`] as [string, ReactNode]] : []),
         ["Dipisah", t.manualRows.length ? `${t.manualRows.length} retur manual (Excel, tidak dikirim)` : "tidak ada retur manual"],
     ];
 
@@ -295,16 +295,16 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
             )}
             {dbBerubah && s && (
                 <MessageStrip tone="warn" title="Database Accurate berubah sejak pratinjau.">
-                    Pratinjau dibuat untuk {namaDatabase(t)}; sesi Anda kini {namaDatabase(s)}. Kirim dikunci sampai pratinjau diulang untuk database ini.{" "}
+                    Pratinjau dibuat untuk {namaDatabase(t)}; sesi Anda kini {namaDatabase(s)}. Kirim belum bisa dipakai sampai pratinjau diulang untuk database ini.{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" disabled={Boolean(menyiapkan)} onClick={onUlangi}>Ulangi pratinjau</button>
                 </MessageStrip>
             )}
             {basi && (
-                <MessageStrip tone="warn" title="Pratinjau usang.">
+                <MessageStrip tone="warn" title="Pratinjau sudah lama.">
                     {basi} <button type="button" className="fi-btn fi-btn--tertiary" disabled={Boolean(menyiapkan)} onClick={onUlangi}>Ulangi pratinjau</button>
                 </MessageStrip>
             )}
-            {galatSiap && <MessageStrip tone="neg" title="Pratinjau ulang gagal.">{galatSiap} Pratinjau sebelumnya tetap tampil; Kirim tetap terkunci bila database berubah.</MessageStrip>}
+            {galatSiap && <MessageStrip tone="neg" title="Pratinjau ulang gagal.">{galatSiap} Pratinjau sebelumnya tetap tampil; Kirim tetap tidak bisa dipakai bila database berubah.</MessageStrip>}
             {menyiapkan && <p className="fi-small" role="status">{menyiapkan}</p>}
             {t.peringatan.map((p) => <MessageStrip key={p} tone="warn" title="Catatan saat membaca Accurate.">{p}</MessageStrip>)}
             {takTerbaca.length > 0 && (
@@ -364,7 +364,7 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
                     <div className="fi-sect-in">
                         {rencana.ditahan.length > 0 && (
                             <MessageStrip tone="warn" title={`${rencana.ditahan.length} baris mirip pelunasan yang sudah ada.`}>
-                                Baris ini tidak ikut terkirim kecuali Finance mengizinkan dengan alasan. Server tetap menahan baris yang mirip riwayat Accurate saat dikirim.
+                                Baris ini tidak ikut terkirim kecuali Finance mengizinkan dengan alasan. Baris yang mirip riwayat Accurate tetap ditahan saat dikirim.
                             </MessageStrip>
                         )}
                         <ResponsiveTable<DuplicateReviewEntry> title="Potensi ganda" count={ganda.length} columns={kolomGanda} rows={ganda} rowKey={(r) => r.reviewId}
@@ -378,9 +378,9 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
                             mobileItem={(r) => <ListItem doc={r.invoiceNo || KOSONG} amount={rupiah(r.amount)} title={r.customerNo} meta={r.reasons.map((x) => LABEL_ALASAN[x]).join("; ")}
                                 badge={diizinkan.has(r.reviewId) ? <StatusBadge tone="info">Diizinkan</StatusBadge> : <StatusBadge tone="warn">Ditahan</StatusBadge>} />} />
                         {ganda.some(butuhTakeover) && (
-                            <p className="fi-small">Kiriman sebelumnya belum pasti, jadi periksa di Accurate dulu. Cicilan yang BELUM terkirim: centang, lalu Izinkan yang dicentang untuk kirim ulang terkendali (tercatat dengan alasan). Yang sudah terposting: selesaikan baris lamanya.</p>
+                            <p className="fi-small">Kiriman sebelumnya belum pasti, jadi periksa di Accurate dulu. Cicilan yang belum terkirim: centang, lalu tekan Izinkan yang dicentang untuk mengirim ulang (tercatat dengan alasan). Yang sudah terposting: selesaikan baris lamanya.</p>
                         )}
-                        {!izin.izinkan && <p className="fi-small fi-why">Izinkan nonaktif: {ALASAN.izinkan}</p>}
+                        {!izin.izinkan && <p className="fi-small fi-why">Izinkan tidak bisa dipakai: {ALASAN.izinkan}</p>}
                     </div>
                 </Section>
             )}
@@ -419,8 +419,8 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
             </FooterToolbar>
 
             <ConfirmDialog open={dialog === "izinkan"} onClose={() => setDialog(null)} tag="Hanya Finance"
-                title={dipilihTakeover.length === pilih.size && pilih.size > 0 ? `Kirim ulang terkendali ${pilih.size} baris?` : `Izinkan ${pilih.size} baris yang mirip pelunasan lain?`}
-                description={`Baris yang diizinkan ikut dikirim. Satu izin berlaku untuk satu kiriman dan tercatat di server dengan alasannya.${diizinkan.size ? ` Izin sebelumnya (${diizinkan.size} baris) tetap berlaku; alasan ini ditambahkan ke alasannya.` : ""}`}
+                title={dipilihTakeover.length === pilih.size && pilih.size > 0 ? `Izinkan kirim ulang ${pilih.size} baris?` : `Izinkan ${pilih.size} baris yang mirip pelunasan lain?`}
+                description={`Baris yang diizinkan ikut dikirim. Satu izin berlaku untuk satu kiriman dan tercatat dengan alasannya.${diizinkan.size ? ` Izin sebelumnya (${diizinkan.size} baris) tetap berlaku; alasan ini ditambahkan ke alasannya.` : ""}`}
                 facts={ganda.filter((r) => pilih.has(r.reviewId)).slice(0, 8).map((r) => [
                     `${r.invoiceNo || KOSONG} · ${r.customerNo}`,
                     `${rupiah(r.amount)} · ${r.reasons.map((x) => LABEL_ALASAN[x]).join("; ")}${r.matchedReceiptNumbers.length ? ` · ${r.matchedReceiptNumbers.join(", ")}` : ""}`,
@@ -434,8 +434,8 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
                     setPilih(new Set()); setDialog(null);
                 }}>
                 {dipilihTakeover.length > 0 && (
-                    <MessageStrip tone="warn" title={`Kirim ulang terkendali untuk ${dipilihTakeover.length} baris yang kiriman sebelumnya belum pasti atau sudah tercatat.`}>
-                        Pakai hanya bila Anda sudah memeriksa di Accurate bahwa baris itu BELUM terposting. Bila ternyata sudah, kiriman ini membuat pelunasan ganda. Izin tercatat atas nama Anda.
+                    <MessageStrip tone="warn" title={`Kiriman sebelumnya untuk ${dipilihTakeover.length} baris belum pasti atau sudah tercatat.`}>
+                        Pakai hanya bila Anda sudah memeriksa di Accurate bahwa baris itu belum terposting. Bila ternyata sudah, kiriman ini membuat pelunasan ganda. Izin tercatat atas nama Anda.
                     </MessageStrip>
                 )}
             </ConfirmDialog>
@@ -596,7 +596,7 @@ export function LangkahHasil({ tinjauan: t, hasil, izin, onBaru }: { tinjauan: T
                 <div className="fi-kc"><span>Dilewati</span><b>{hasil.ditahan.length + t.dilewati.length}</b><small>{hasil.ditahan.length} ganda · {t.dilewati.length} saat dibaca · {t.manualRows.length} retur manual</small></div>
                 <div className="fi-kc" data-tone={rekon ? "pos" : undefined}><span>Cocok dengan Accurate</span><b>{rekon ? cocok.length : KOSONG}</b>
                     <small>{rekon ? "baris berkas, sisa faktur sesuai" : acc.status === "memuat" ? `memeriksa ${acc.dibaca ?? 0}/${acc.total ?? "…"} faktur` : "belum dicek"}</small></div>
-                <div className="fi-kc" data-tone={belum.length ? "warn" : "pos"}><span>Belum selesai</span><b>{belum.length}</b><small>{rekon ? "menurut Accurate, beralasan" : "menurut status kiriman"}</small></div>
+                <div className="fi-kc" data-tone={belum.length ? "warn" : "pos"}><span>Belum selesai</span><b>{belum.length}</b><small>{rekon ? "menurut Accurate, dengan alasannya" : "menurut status kiriman"}</small></div>
                 <div className="fi-kc" data-tone={tanggalBeda.length ? "warn" : undefined}><span>Tanggal tidak sesuai</span><b>{tanggalBeda.length}</b><small>diinput sales/admin</small></div>
             </div>
 
@@ -623,7 +623,7 @@ export function LangkahHasil({ tinjauan: t, hasil, izin, onBaru }: { tinjauan: T
                     empty={{ title: "Tidak ada baris yang dikirim" }}
                     mobileItem={(b) => <ListItem doc={faktur(b.row)} amount={rupiah(Number(b.row.chequeAmount) || 0)} title={`${outlet(b.row)} · ${keterangan(b.h)}`} badge={<BadgeHasil h={b.h} />}
                         meta={tombol(b) ?? undefined} />} />
-                {!izin.selesaikan && nRagu > 0 && <p className="fi-small fi-why" style={{ padding: "8px 16px" }}>Selesaikan nonaktif: {ALASAN.selesaikan}</p>}
+                {!izin.selesaikan && nRagu > 0 && <p className="fi-small fi-why" style={{ padding: "8px 16px" }}>Selesaikan tidak bisa dipakai: {ALASAN.selesaikan}</p>}
             </Section>
 
             <FooterToolbar message={`${acc.status === "memuat" ? `Mencocokkan dengan Accurate ${persenCek}%` : semuaCocok ? "Selesai, semua cocok" : rekon ? `Belum selesai: ${belum.length} baris` : "Pencocokan gagal"}`

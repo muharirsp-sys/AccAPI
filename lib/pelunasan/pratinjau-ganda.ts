@@ -160,7 +160,7 @@ function cocokkan(group: Kelompok, struk: StrukAccurate[], cocok: Map<string, st
  * waktu tidak ada list.do/detail.do baru (jawaban yang sedang berjalan diabaikan pemanggil).
  */
 async function riwayatKelompok(group: Kelompok, accurateFetch: AccurateFetch, ketat: boolean, tidakTerbaca?: Set<string>, berhenti?: () => boolean): Promise<StrukAccurate[]> {
-    const cekWaktu = () => { if (berhenti?.()) throw new Error("batas waktu pembacaan riwayat terlampaui"); };
+    const cekWaktu = () => { if (berhenti?.()) throw new Error("riwayat terlalu lama dibaca, melewati batas waktu"); };
     let currentPage = 1;
     let pageCount = 1;
     const candidateReceipts: Bebas[] = [];
@@ -175,20 +175,20 @@ async function riwayatKelompok(group: Kelompok, accurateFetch: AccurateFetch, ke
             "sp.pageSize": 100,
             "sp.page": currentPage
         });
-        if (ketat && !(listRes?.s === true && Array.isArray(listRes.d))) throw new Error("daftar riwayat sales-receipt tidak terbaca");
+        if (ketat && !(listRes?.s === true && Array.isArray(listRes.d))) throw new Error("daftar pelunasan di Accurate tidak terbaca");
         // Tinjauan A2: tanpa jumlah halaman angka, "halaman 2" tak bisa dipastikan ada/tidak -> terpotong (fail-closed). Putaran 2:
         // teks angka ("1") diterima; 0 hanya sah bila daftarnya kosong (0 halaman + baris = tak konsisten = ditahan).
         if (ketat) {
             const pc = listRes.sp?.pageCount;
             const n = typeof pc === "number" || (typeof pc === "string" && pc.trim() !== "") ? Number(pc) : NaN;
             if (!(Number.isFinite(n) && (n >= 1 || (n === 0 && listRes.d.length === 0)))) {
-                throw new Error("daftar riwayat sales-receipt tanpa jumlah halaman (sp.pageCount), dianggap terpotong");
+                throw new Error("daftar pelunasan di Accurate tanpa jumlah halaman, dianggap belum lengkap");
             }
             // Susulan S6e (tinjauan A, RENDAH): halaman 1 `pageCount:3` lalu halaman 2 kosong `pageCount:0` dulu menyusutkan jumlah
             // halaman -> halaman 3 tak dibaca, lolos. Jumlah halaman tidak boleh turun (di bawah), dan halaman kosong sebelum
             // halaman terakhir yang diumumkan = gagal baca. Halaman terakhir yang kosong tetap sah (daftar menyusut).
             if (listRes.d.length === 0 && currentPage < Math.max(pageCount, n)) {
-                throw new Error("halaman riwayat sales-receipt kosong sebelum halaman terakhir yang diumumkan, dianggap gagal baca");
+                throw new Error("daftar pelunasan di Accurate terputus sebelum halaman terakhir, dianggap gagal dibaca");
             }
         }
 
@@ -198,7 +198,7 @@ async function riwayatKelompok(group: Kelompok, accurateFetch: AccurateFetch, ke
         pageCount = ketat ? Math.max(pageCount, umum) : umum; // pratinjau klien (golden) tetap perilaku lama
         currentPage += 1;
     } while (currentPage <= pageCount && currentPage <= 5 && candidateReceipts.length < 300);
-    if (ketat && currentPage <= pageCount) throw new Error("riwayat sales-receipt terpotong (> 5 halaman / 300 kandidat)");
+    if (ketat && currentPage <= pageCount) throw new Error("daftar pelunasan di Accurate terlalu panjang (lebih dari 5 halaman atau 300 pelunasan)");
 
     const struk: StrukAccurate[] = [];
     for (const candidate of candidateReceipts) {
@@ -206,13 +206,13 @@ async function riwayatKelompok(group: Kelompok, accurateFetch: AccurateFetch, ke
             cekWaktu();
             const detailRes = await accurateFetch('/api/sales-receipt/detail.do', 'GET', candidate?.id ? { id: candidate.id } : { number: candidate.number });
             if (ketat && !(detailRes?.s === true && detailRes.d && typeof detailRes.d === "object" && !Array.isArray(detailRes.d))) {
-                throw new Error(`detail sales-receipt ${candidate?.number ?? candidate?.id ?? "?"} tidak terbaca`);
+                throw new Error(`rincian pelunasan ${candidate?.number ?? candidate?.id ?? "?"} tidak terbaca`);
             }
             const detail = detailRes?.d || detailRes;
             if (!detail) continue;
 
             const s = strukDariDetail(detail, candidate?.number, group.transDate);
-            if (!s) throw new Error(`bentuk detail sales-receipt ${candidate?.number ?? candidate?.id ?? "?"} tidak dikenali`);
+            if (!s) throw new Error(`rincian pelunasan ${candidate?.number ?? candidate?.id ?? "?"} tidak dikenali`);
             struk.push(s);
         } catch (detailErr) {
             if (ketat) throw detailErr;
@@ -289,7 +289,7 @@ export async function periksaRiwayatAccurate(targets: TargetRiwayat[], accurateF
     for (const g of kelompok) {
         const s = selesai.get(g);
         if (s) cocokkan(g, s, cocok, mirip);
-        else g.targets.forEach((_, k) => gagal.set(k, galat.get(g) ?? "batas waktu pembacaan riwayat terlampaui"));
+        else g.targets.forEach((_, k) => gagal.set(k, galat.get(g) ?? "riwayat terlalu lama dibaca, melewati batas waktu"));
     }
     return { cocok, mirip, gagal };
 }

@@ -208,16 +208,16 @@ export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ 
         overrideReason: o.overrideReason ?? "",
         expectedDatabaseId: deps.expectedDatabaseId,
     }).catch((e: unknown) => {
-        throw new GalatKirim(`Gagal mengunci idempotency (${e instanceof Error ? e.message : String(e)}). Tidak ada yang dikirim.`, "NETWORK", 0);
+        throw new GalatKirim(`Baris gagal dikunci (${e instanceof Error ? e.message : String(e)}). Tidak ada yang dikirim.`, "NETWORK", 0);
     });
     const ld = lock.data as Data;
     if (lock.status < 200 || lock.status >= 300) {
-        throw new GalatKirim(teks(ld?.error) || "Gagal mengunci idempotency.", teks(ld?.code) || `HTTP_${lock.status}`, lock.status);
+        throw new GalatKirim(teks(ld?.error) || "Baris gagal dikunci sebelum dikirim.", teks(ld?.code) || `HTTP_${lock.status}`, lock.status);
     }
     if (Array.isArray(ld?.blockedKeys) && ld.blockedKeys.length > 0) {
-        throw new GalatKirim("Beberapa baris berubah status duplikat saat review. Buka ulang review lalu pilih kembali.", "BLOCKED_KEYS", lock.status);
+        throw new GalatKirim("Status ganda beberapa baris berubah saat ditinjau. Ulangi pratinjau lalu pilih kembali.", "BLOCKED_KEYS", lock.status);
     }
-    if (typeof ld?.lockId !== "string" || !ld.lockId) throw new GalatKirim("Lock idempotency tidak diterbitkan server. Tidak ada yang dikirim.", "LOCK_NOT_ISSUED", lock.status);
+    if (typeof ld?.lockId !== "string" || !ld.lockId) throw new GalatKirim("Kunci baris tidak diterima dari server. Tidak ada yang dikirim.", "LOCK_NOT_ISSUED", lock.status);
     const lockId = ld.lockId;
 
     // Status idempotency dicatat SERVER untuk baris yang diteruskan (SENDING → SUCCESS/UNKNOWN); laporan klien hanya menaikkan
@@ -302,7 +302,7 @@ export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ 
                     endpointPath: PATH, method: "POST", payload: bentuk(idx), idempotencyLockId: lockId, expectedDatabaseId: deps.expectedDatabaseId,
                 });
             } catch (e) {
-                galat = e instanceof Error ? e.message : String(e) || "galat jaringan";
+                galat = e instanceof Error ? e.message : String(e) || "koneksi putus";
             }
             const d = (jawab?.data ?? null) as Data;
             const code = teks(d?.code);
@@ -326,7 +326,7 @@ export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ 
                 const msg = teks(d?.error) || `HTTP ${jawab.status}`;
                 set(idx, paket, "tidak_pasti", `Tanpa jawaban server aplikasi (${sebabAwal}); kiriman ulang ditolak (${msg})`
                     + `${code === "SALES_RECEIPT_LOCK_REQUIRED" ? " karena baris sudah pernah diteruskan ke Accurate" : ""}. `
-                    + "Status tidak pasti: cek rekonsiliasi akhir / Accurate sebelum kirim ulang.", code ? { code } : {});
+                    + "Status tidak pasti: cek hasil pencocokan akhir atau Accurate sebelum kirim ulang.", code ? { code } : {});
                 await lapor(idx, "UNKNOWN");
                 if (BERHENTI.has(code) || jawab.status === 401 || jawab.status === 403) berhenti = { code: code || `HTTP_${jawab.status}`, message: msg };
                 idx = [];
@@ -341,7 +341,7 @@ export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ 
                     ditahan.add(i);
                     const nomor = Array.isArray(h.receiptNumbers) ? h.receiptNumbers.map(String) : [];
                     set([i], paket, "ditahan", h.reason === "ACCURATE_HISTORY_UNREADABLE"
-                        ? `Ditahan: riwayat Accurate gagal dibaca (${teks(h.detail) || "galat"}). Tidak dikirim; ulangi atau minta izin Finance.`
+                        ? `Ditahan: riwayat Accurate gagal dibaca (${teks(h.detail) || "tanpa keterangan"}). Tidak dikirim; ulangi atau minta izin Finance.`
                         : `Ditahan: mirip pelunasan di Accurate (${nomor.join(", ") || "tanpa nomor"}). Tidak dikirim; butuh izin Finance.`,
                     { code: teks(h.reason) || "ACCURATE_HISTORY", receiptNumbers: nomor });
                 }
@@ -359,7 +359,7 @@ export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ 
             if (jawab && ((ditolak4xx && d?.sent === false) || jawab.status === 401 || jawab.status === 403)) {
                 const msg = teks(d?.error) || `HTTP ${jawab.status}`;
                 set(idx, paket, "gagal", code === "SALES_RECEIPT_LOCK_REQUIRED"
-                    ? `${msg}. Tidak ada yang dikirim ke Accurate; kirim ulang butuh override Finance lewat tinjauan.`
+                    ? `${msg}. Tidak ada yang dikirim ke Accurate. Minta Finance mengizinkan kirim ulang baris ini di Tinjau, dengan alasan.`
                     : `${msg}. Tidak ada yang dikirim ke Accurate.`, code ? { code } : {});
                 await lapor(idx, "FAILED");
                 if (BERHENTI.has(code) || jawab.status === 401 || jawab.status === 403) berhenti = { code: code || `HTTP_${jawab.status}`, message: msg };
@@ -368,7 +368,7 @@ export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ 
             // Jawaban Accurate (200) atau galat proxy/jaringan (tanpa jawaban): hanya s:true per baris = terposting; sisanya TIDAK PASTI.
             const reports = jawab && jawab.status === 200
                 ? salesReceiptRowReports(idx.length, d)
-                : salesReceiptRowReports(idx.length, d ?? undefined, galat || (jawab ? `HTTP ${jawab.status}` : "galat jaringan"));
+                : salesReceiptRowReports(idx.length, d ?? undefined, galat || (jawab ? `HTTP ${jawab.status}` : "koneksi putus"));
             const ok = idx.filter((_, k) => reports[k].ok);
             const ragu = idx.filter((_, k) => !reports[k].ok);
             idx.forEach((i, k) => {
@@ -385,7 +385,7 @@ export async function kirimPelunasan(rows: Bebas[], deps: DepsKirim): Promise<{ 
                     const mirip = await deps.cariRiwayat(ragu.map((i) => rows[i]));
                     for (const i of ragu) {
                         const nomor = mirip.get(kunci[i].key) ?? [];
-                        if (nomor.length) hasil[i] = { ...hasil[i], receiptNumbers: nomor, message: `${hasil[i].message} | Ditemukan mirip di riwayat Accurate: ${nomor.join(", ")}` };
+                        if (nomor.length) hasil[i] = { ...hasil[i], receiptNumbers: nomor, message: `${hasil[i].message} | Pelunasan mirip di riwayat Accurate: ${nomor.join(", ")}` };
                     }
                 } catch { /* petunjuk opsional */ }
             }
