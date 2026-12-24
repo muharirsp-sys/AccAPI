@@ -13,7 +13,7 @@ import type { superAiPanduan, superAiUmpan } from "@/db/schema";
 import { NILAI } from "@/lib/super-ai/aturan";
 import { tanggalWita, waktuWita } from "@/lib/tampil";
 
-const URL_SOP = "/api/super-ai/panduan", NADA: Record<string, [Tone, string]> = { draf: ["warn", "Draf"], terbit: ["pos", "Disahkan"], dicabut: ["neu", "Dicabut"] };
+const URL_SOP = "/api/super-ai/panduan", NADA: Record<string, [Tone, string]> = { draf: ["warn", "Draf"], terbit: ["pos", "Disetujui"], dicabut: ["neu", "Dicabut"] };
 type Sop = Omit<typeof superAiPanduan.$inferSelect, "dibuatPada" | "disahkanPada"> & { dibuatPada: string; disahkanPada: string | null };
 type Data = { berlaku: { id: string; judul: string; isi: string; sumber: string }[]; semua: Sop[] | null };
 type Umpan = Omit<typeof superAiUmpan.$inferSelect, "pada" | "ditutupPada"> & { pada: string; ditutupPada: string | null };
@@ -23,16 +23,16 @@ export default function Panduan({ kelola }: { kelola: boolean }) {
     const [load, ulang] = useLoad(useCallback(() => baca(URL_SOP, (j) => j as unknown as Data, "SOP gagal dimuat."), [])), [tulis, setTulis] = useState<Sop | "baru" | null>(null), [putus, setPutus] = useState<{ s: Sop; aksi: "terbit" | "cabut" } | null>(null), [kabar, setKabar] = useState(""), d = load.data;
     if (!d) return load.status === "galat" ? <ErrorState title="SOP belum bisa ditampilkan" message={load.error} onRetry={ulang} /> : <Skeleton rows={6} label="Memuat SOP" />;
     const aksi = (s: Sop) => <span className="fi-btnrow">
-        {s.status === "draf" && <><Button variant="primary" aria-label={`Sahkan ${s.kode} versi ${s.versi}`} onClick={() => setPutus({ s, aksi: "terbit" })}>Baca dan sahkan…</Button><Button aria-label={`Ubah draf ${s.kode}`} onClick={() => setTulis(s)}>Ubah…</Button></>}
+        {s.status === "draf" && <><Button variant="primary" aria-label={`Setujui ${s.kode} versi ${s.versi}`} onClick={() => setPutus({ s, aksi: "terbit" })}>Baca dan setujui…</Button><Button aria-label={`Ubah draf ${s.kode}`} onClick={() => setTulis(s)}>Ubah…</Button></>}
         {s.status === "terbit" && <><Button aria-label={`Buat versi baru ${s.kode}`} onClick={() => setTulis(s)}>Versi baru…</Button><Button variant="tertiary" aria-label={`Cabut ${s.kode} versi ${s.versi}`} onClick={() => setPutus({ s, aksi: "cabut" })}>Cabut…</Button></>}
     </span>;
     return (
         <div className="grid gap-3">
             {kabar && <MessageStrip tone="pos" onClose={() => setKabar("")}>{kabar}</MessageStrip>}
             <Section id="berlaku" title="SOP yang berlaku" subtitle={`${d.berlaku.length} SOP`} actions={kelola && <Button variant="primary" onClick={() => setTulis("baru")}>Tulis SOP…</Button>}>
-                {d.berlaku.length === 0 ? <EmptyState title="Belum ada SOP yang disahkan" message="Sampai ada, SuPer AI menjawab dari Kamus KPI dan panduan bawaan aplikasi." /> : <div className="fi-sect-in fi-asisten-sop">{d.berlaku.map((a) => <details key={a.id}><summary>{a.judul}</summary><p style={{ whiteSpace: "pre-line" }}>{a.isi}</p><small className="fi-subtle">{a.sumber}</small></details>)}</div>}
+                {d.berlaku.length === 0 ? <EmptyState title="Belum ada SOP yang disetujui" message="Sampai ada, SuPer AI menjawab dari Kamus KPI dan panduan bawaan aplikasi." /> : <div className="fi-sect-in fi-asisten-sop">{d.berlaku.map((a) => <details key={a.id}><summary>{a.judul}</summary><p style={{ whiteSpace: "pre-line" }}>{a.isi}</p><small className="fi-subtle">{a.sumber}</small></details>)}</div>}
             </Section>
-            {d.semua && <Section id="versi" title="Semua versi" subtitle={`${d.semua.filter((s) => s.status === "draf").length} menunggu pengesahan`}>
+            {d.semua && <Section id="versi" title="Semua versi" subtitle={`${d.semua.filter((s) => s.status === "draf").length} menunggu persetujuan`}>
                 <ResponsiveTable<Sop> title="Semua versi" rows={d.semua} rowKey={(s) => String(s.id)} empty={{ title: "Belum ada SOP" }}
                     columns={[{ key: "judul", header: "SOP", cell: (s) => <><b>{s.judul}</b><span className="fi-small" style={{ display: "block" }}>{s.kode} versi {s.versi}, {s.bagian}</span></> }, { key: "masa", header: "Berlaku", cell: masa, secondary: true },
                         { key: "ai", header: "Dikirim ke AI", cell: (s) => (s.bolehAi ? "Boleh" : "Tidak"), secondary: true }, { key: "status", header: "Status", cell: (s) => <StatusBadge tone={NADA[s.status][0]}>{NADA[s.status][1]}</StatusBadge> }, { key: "aksi", header: "Tindakan", cell: aksi }]}
@@ -40,11 +40,11 @@ export default function Panduan({ kelola }: { kelola: boolean }) {
             </Section>}
             {kelola && <Laporan />}
             {tulis && <FormulirSop s={tulis === "baru" ? null : tulis} onTutup={() => setTulis(null)} onSelesai={(t) => { setTulis(null); setKabar(t); ulang(); }} />}
-            {putus && <ConfirmDialog open onClose={() => setPutus(null)} factsAlign="start" confirmLabel={putus.aksi === "terbit" ? "Sahkan" : "Cabut"} tone={putus.aksi === "cabut" ? "negative" : undefined}
-                title={putus.aksi === "terbit" ? `Sahkan ${putus.s.kode} versi ${putus.s.versi}?` : `Cabut ${putus.s.kode} versi ${putus.s.versi}?`}
+            {putus && <ConfirmDialog open onClose={() => setPutus(null)} factsAlign="start" confirmLabel={putus.aksi === "terbit" ? "Setujui" : "Cabut"} tone={putus.aksi === "cabut" ? "negative" : undefined}
+                title={putus.aksi === "terbit" ? `Setujui ${putus.s.kode} versi ${putus.s.versi}?` : `Cabut ${putus.s.kode} versi ${putus.s.versi}?`}
                 facts={putus.aksi === "terbit" ? [["Judul", putus.s.judul], ["Isi", <span key="isi" style={{ whiteSpace: "pre-line" }}>{putus.s.isi}</span>], ["Berlaku", masa(putus.s)], ["Dikirim ke AI", putus.s.bolehAi ? "Boleh. Isinya sudah dipastikan tanpa nama, dokumen asli, dan nominal" : "Tidak, hanya ditampilkan"], ["Ditulis", `${putus.s.dibuatNama}, ${waktuWita(putus.s.dibuatPada)}`], ["Akibat", "Menjadi jawaban resmi mulai tanggal berlakunya dan menggantikan versi sebelumnya"]]
                     : [["Akibat", "SuPer AI berhenti memakai versi ini. Bila versi sebelumnya masih berlaku, versi itu dipakai lagi"]]}
-                onConfirm={async () => { await kirimAi(URL_SOP, { id: putus.s.id, aksi: putus.aksi, dilihat: putus.s.dibuatPada }, "PATCH"); setKabar(`${putus.s.kode} versi ${putus.s.versi}: ${putus.aksi === "terbit" ? "disahkan" : "dicabut"}.`); setPutus(null); ulang(); }} />}
+                onConfirm={async () => { await kirimAi(URL_SOP, { id: putus.s.id, aksi: putus.aksi, dilihat: putus.s.dibuatPada }, "PATCH"); setKabar(`${putus.s.kode} versi ${putus.s.versi}: ${putus.aksi === "terbit" ? "disetujui" : "dicabut"}.`); setPutus(null); ulang(); }} />}
         </div>
     );
 }
@@ -53,7 +53,7 @@ function FormulirSop({ s, onTutup, onSelesai }: { s: Sop | null; onTutup: () => 
     const [f, setF] = useState({ kode: s?.kode ?? "", judul: s?.judul ?? "", bagian: s?.bagian ?? "", isi: s?.isi ?? "", berlakuMulai: s?.status === "draf" ? s.berlakuMulai : "", berlakuSampai: s?.status === "draf" ? s.berlakuSampai ?? "" : "", bolehAi: s?.status === "draf" ? s.bolehAi : false });
     const isi = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
     return <ConfirmDialog open onClose={onTutup} title={!s ? "Tulis SOP" : s.status === "draf" ? `Ubah draf ${s.kode}` : `Versi baru ${s.kode}`} confirmLabel="Simpan draf" facts={[]}
-        onConfirm={async () => { const h = await kirimAi(URL_SOP, f); onSelesai(`${f.kode.toUpperCase()} versi ${h.versi} tersimpan sebagai draf. Baca sekali lagi sebelum disahkan.`); }}>
+        onConfirm={async () => { const h = await kirimAi(URL_SOP, f); onSelesai(`${f.kode.toUpperCase()} versi ${h.versi} tersimpan sebagai draf. Baca sekali lagi sebelum disetujui.`); }}>
         <div className="grid gap-3">
             <FormField label="Kode" required help="Tetap sama untuk semua versinya, misalnya GDG-01.">{(a) => <input {...a} className="fi-input" maxLength={30} readOnly={Boolean(s)} value={f.kode} onChange={isi("kode")} />}</FormField>
             <FormField label="Judul" required help="Tulis seperti orang bertanya.">{(a) => <input {...a} className="fi-input" maxLength={120} value={f.judul} onChange={isi("judul")} />}</FormField>
