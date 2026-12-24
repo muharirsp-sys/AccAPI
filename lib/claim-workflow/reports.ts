@@ -66,7 +66,7 @@ export function escapeCsvCell(value: unknown): string {
 const waktuCsv = (iso: string) => new Date(Date.parse(iso) + 8 * 3_600_000).toISOString().slice(0, 16).replace("T", " ");
 const statusCsv = (status: string) => statusKlaim(status).label;
 /** Kolom yang isinya kode atau waktu UTC: ditulis seperti di layar. */
-const ISI_CSV: Record<string, (nilai: string) => string> = {
+const ISI_CSV: Record<string, ((nilai: string) => string) | undefined> = {
     submissionStatus: statusCsv, workflowAggregateStatus: statusCsv, scope: labelLingkup,
     submittedToPrincipalAt: waktuCsv, closedAt: waktuCsv, createdAt: waktuCsv, voidedAt: waktuCsv,
 };
