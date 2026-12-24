@@ -175,8 +175,7 @@ export function BagianFinal({ data, isian, ubah, kurang = [] }: BagianFinalProps
         <>
             <div className="fi-sect-in">
                 <MessageStrip tone="info" title="Yang diperiksa Klaim:">
-                    bukti pembayaran, kesesuaian total pembayaran, dan No Claim per No Surat. Bila kelengkapan belum lengkap, kirim pengingat ke SM dan SPV;
-                    bila sesuai, selesaikan pengajuan.
+                    bukti pembayaran, total pembayaran, dan No Claim per No Surat. Belum lengkap: kirim pengingat ke SM dan SPV. Sesuai: selesaikan pengajuan.
                 </MessageStrip>
                 {ringkas}
                 {u.sisa > 0 && <MessageStrip tone="neg" title="Pembayaran belum lunas.">Sisa {rupiah(u.sisa)}; verifikasi final belum bisa diselesaikan.</MessageStrip>}
@@ -233,7 +232,7 @@ export function BagianFinal({ data, isian, ubah, kurang = [] }: BagianFinalProps
                         <b className="fi-tnum">{rupiah(u.dibayar)}</b>
                     </div>
                     <FormField label="Nilai fix (isi bila berbeda)" error={galatFix || undefined}
-                        help={`Isi bila realisasi klaim berbeda dari total yang sudah dibayar Keuangan, mis. 1.500.000. Kosong berarti sama dengan ${rupiah(u.dibayar)}. Selisih masuk Data Selisih dan dikembalikan SPV/SM.${u.bebanDistributor ? ` Nilai fix tetap MENCAKUP item DM ${rupiah(u.bebanDistributor)}; jangan dikurangi bagian DM walau tidak diklaim.` : ""}`}>
+                        help={`Isi bila realisasi klaim berbeda dari yang sudah dibayar Keuangan, mis. 1.500.000. Kosong berarti sama dengan ${rupiah(u.dibayar)}. Selisihnya dikembalikan SPV/SM.${u.bebanDistributor ? ` Nilai fix tetap MENCAKUP item DM ${rupiah(u.bebanDistributor)}; jangan dikurangi bagian DM walau tidak diklaim.` : ""}`}>
                         {(a) => (
                             // type="text": roda mouse tidak mengubah nilai yang menentukan selisih, dan "1.500.000" terbaca sebagai ribuan.
                             <input {...a} className="fi-input fi-tnum" type="text" inputMode="numeric" autoComplete="off" value={teksFix}
@@ -254,7 +253,7 @@ export function BagianFinal({ data, isian, ubah, kurang = [] }: BagianFinalProps
                 )}</FormField>
                 {kurang.length > 0 && (
                     <MessageStrip tone="warn" title="Belum bisa diselesaikan:">
-                        <ul style={{ margin: 0, paddingLeft: 18 }}>{kurang.map((k) => <li key={k}>{k}</li>)}</ul>
+                        <ul className="fi-titik">{kurang.map((k) => <li key={k}>{k}</li>)}</ul>
                     </MessageStrip>
                 )}
             </div>

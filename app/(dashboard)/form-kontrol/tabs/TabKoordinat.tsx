@@ -134,6 +134,7 @@ export default function TabKoordinat() {
                     </div>
                 }
             >
+                <div className="fi-sect-in">
                 {load.status === "memuat" && !ringkasan && <Skeleton rows={2} label="Memuat ringkasan koordinat" />}
                 {load.status === "galat" && <ErrorState title="Ringkasan koordinat gagal dimuat" message={load.error} onRetry={muatUlang} />}
                 {ringkasan && (
@@ -143,6 +144,7 @@ export default function TabKoordinat() {
                         ["Belum berkoordinat", <span key="n" className="fi-tnum">{belum}</span>],
                     ]} />
                 )}
+                </div>
             </Section>
             {galatTemplat && <MessageStrip tone="neg" title="Templat gagal diunduh." onClose={() => setGalatTemplat("")}>{galatTemplat}</MessageStrip>}
             {ringkasan && belum > 0 && ringkasan.contohTanpaKoordinat.length > 0 && (
@@ -170,7 +172,7 @@ export default function TabKoordinat() {
                 onClose={() => setDialog(false)}
                 tag="Koordinat toko"
                 title="Terapkan berkas koordinat?"
-                description="Berkas dikirim apa adanya; server membaca kode toko, latitude, dan longitude lalu menyimpan per baris. Koordinat yang sudah ada untuk toko yang sama diganti."
+                description="Kode toko, latitude, dan longitude dibaca dari berkas. Koordinat lama untuk toko yang sama diganti."
                 confirmLabel="Terapkan"
                 confirmDisabled={blokir}
                 onConfirm={async () => {
@@ -212,7 +214,7 @@ export default function TabKoordinat() {
                         )}
                         {pratinjau.data.wajibHilang.length === 0 && pratinjau.data.tidakSah > 0 && (
                             <MessageStrip tone="warn" title={`${pratinjau.data.tidakSah} baris tampak tidak sah.`}>
-                                Kode toko kosong, atau latitude/longitude kosong, bukan angka, atau di luar rentang. Server menolak baris itu dan melaporkannya; baris lain tetap disimpan.
+                                Kode toko atau koordinatnya kosong, bukan angka, atau di luar rentang. Baris itu ditolak; baris lain tetap disimpan.
                             </MessageStrip>
                         )}
                     </>

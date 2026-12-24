@@ -55,9 +55,7 @@ function Kepala({ langkah, sesi, onPeriksa }: { langkah: number; sesi: Load<Sesi
                 {/* pelunasan.kirim (gerbang halaman ini) termasuk SESI_ACCURATE_KEYS — tautan selalu boleh dibuka. */}
                 <a className="fi-btn fi-btn--secondary" href="/sesi-accurate?returnTo=/pelunasan" target="_blank" rel="noopener"><ExternalLink className="fi-icon" aria-hidden />Masuk/ganti database Accurate</a>
             </div>
-            <p>Unggah Form Kerja Inc harian apa adanya (atau Format Pelunasan), periksa rekening dan akun per jenis pelunasan, tinjau kelompok, baris ganda,
-                dan retur manual, lalu kirim ke Accurate. Login Accurate dan
-                pilihan database di halaman Sesi Accurate (tab baru); kembali ke sini lalu tekan Periksa ulang sesi.</p>
+            <p>Unggah Form Kerja Inc atau Format Pelunasan, periksa, lalu kirim ke Accurate. Setelah masuk atau ganti database, tekan Periksa ulang sesi.</p>
             <Flow steps={steps} label="Langkah Pelunasan" />
         </header>
     );
@@ -243,7 +241,7 @@ export default function Pelunasan({ permKeys }: { permKeys: string[] }) {
         return (
             <div className="fi-page" style={{ paddingBottom: 0 }}>
                 {kepala}
-                <Section title="Berkas pelunasan" subtitle="sheet pelunasan dicari otomatis; tidak ada yang dikirim di langkah ini">
+                <Section title="Berkas pelunasan" subtitle="sheet pelunasan dicari otomatis, belum ada yang dikirim">
                     <div className="fi-sect-in">
                         <div className="fi-formgrid">
                             <FormField label="Tanggal transaksi" required
@@ -325,8 +323,7 @@ export default function Pelunasan({ permKeys }: { permKeys: string[] }) {
                         </FormField>
                     </div>
                     <p className="fi-small">
-                        Retur (RT Ktr, RT Gt, Pot. Lain bernomor RJN/SRT) tidak butuh akun: retur pelanggan yang sama menjadi baris retur negatif di pelunasan Kas,
-                        retur pelanggan/divisi lain menjadi pasangan ayat silang {namaRekening("110120")} (110120).
+                        Retur (RT Ktr, RT Gt, Pot. Lain bernomor RJN/SRT) tidak butuh akun. Retur pelanggan yang sama masuk pelunasan Kas; retur pelanggan atau divisi lain lewat ayat silang {namaRekening("110120")} (110120).
                         {tidakDipakai > 0 ? ` ${tidakDipakai} jenis lain tidak ada di berkas ini.` : ""}
                     </p>
                 </div>

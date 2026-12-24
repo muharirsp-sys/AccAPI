@@ -67,7 +67,7 @@ export default function KirimPrincipal({ kode, judul, subjudul, keterangan, tomb
             </div>
             <ResponsiveTable<Hasil> title={`Riwayat ${judul}`} columns={kolom} rows={riwayat.data ?? []} rowKey={(r) => `${r.waktu}-${r.tanggal}`}
                 status={riwayat.status} error={riwayat.error} onRetry={muat} empty={{ title: "Belum ada kiriman", message: "Riwayat terisi setelah kiriman pertama." }}
-                mobileItem={(r) => <ListItem doc={tanggalPendek(r.tanggal)} title={`${r.waktu ? waktuWita(r.waktu) : ""} · ${r.sumber}`} meta={r.galat.join(" · ")} badge={<StatusBadge tone={NADA[r.status] ?? "neu"}>{r.status}</StatusBadge>} />} />
+                mobileItem={(r) => <ListItem nama={tanggalPendek(r.tanggal)} title={`${r.waktu ? waktuWita(r.waktu) : ""} · ${r.sumber}`} meta={r.galat.join(" · ")} badge={<StatusBadge tone={NADA[r.status] ?? "neu"}>{r.status}</StatusBadge>} />} />
             {tombol && <ConfirmDialog open={dialog} onClose={() => setDialog(false)} title={`${konfirmasi} ${tanggalPendek(tanggal)}?`} tag="Kirim" confirmLabel={tombol}
                 onConfirm={kirim} facts={[["Data", `Bulan berjalan s.d. ${tanggalPendek(tanggal)}, ditarik ulang dari Accurate sekarang (±1–5 menit)`], ...fakta]} />}
         </Section>

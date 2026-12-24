@@ -272,7 +272,7 @@ export default function AturanPromo({ permKeys }: { permKeys: string[] }) {
                     {bolehUbah && tab === "aturan" && <Button icon={<Upload className="fi-icon" aria-hidden />} onClick={() => { setImpor({ principal: principal || "", file: null, pratinjau: null }); setDialog("impor"); }}>Impor Excel…</Button>}
                     {bolehUbah && tab === "aturan" && <Button variant="primary" icon={<Plus className="fi-icon" aria-hidden />} onClick={() => buka("baru")}>Aturan baru</Button>}
                 </div>
-                <p>Daftar potongan yang boleh muncul di faktur. Gerbang validasi menahan setiap potongan yang tidak ada di sini. Persetujuan dan Muat dari Summary kini ada di halaman Summary.</p>
+                <p>Potongan yang boleh muncul di faktur; selain ini ditahan validasi. Persetujuan dan Muat dari Summary ada di halaman Summary.</p>
                 <div className="fi-segs" role="group" aria-label="Bagian">
                     <button type="button" aria-pressed={tab === "aturan"} onClick={() => setTab("aturan")}>Aturan{data.data ? ` (${data.data.total})` : ""}</button>
                     <button type="button" aria-pressed={tab === "outlet"} onClick={() => setTab("outlet")}>Daftar outlet peserta</button>

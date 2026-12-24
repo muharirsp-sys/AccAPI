@@ -18,12 +18,13 @@
 
 import { useCallback, useState } from "react";
 import { Printer, RefreshCw } from "lucide-react";
-import { Button, ListItem, MessageStrip, ResponsiveTable, StatusBadge, type Column } from "@/components/fiori/core";
+import { Button, ListItem, MessageStrip, ResponsiveTable, StatusBadge, type Column, Nama } from "@/components/fiori/core";
 import { FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import { DIBUANG_REBUTAN, labelAlasanTagih, notaRebutanMenunggu } from "@/lib/form-kontrol/constants";
 import { rupiah } from "@/lib/promo-ui";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { KOSONG, sebabHttp, tanggalWita, waktuWita } from "@/lib/tampil";
+import { namaSaja } from "@/lib/nama";
 
 type Hasil = { hasil: "tertagih"; nominal: number } | { hasil: "tidak_tertagih"; alasan: string }
     | { hasil: "tidak_dibayar" | "tidak_dicatat" | "tidak_dikunjungi" };
@@ -134,7 +135,7 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
                 <ResponsiveTable title="Nota belum kembali" count={data.belumKembali.length} rows={data.belumKembali} rowKey={(n) => `${n.formId}-${n.fakturId}`}
                     actions={<span className="fi-small">Masih dipegang salesman dari form hari sebelumnya. Salesman lain tidak menerimanya sampai ditandai kembali.</span>}
                     columns={[
-                        { key: "toko", header: "Toko", cell: (n) => <><b>{n.custName ?? n.custCode}</b><div className="fi-small fi-subtle"><span className="fi-mono">{n.nomor}</span> · {n.principle}</div></> },
+                        { key: "toko", header: "Toko", cell: (n) => <><b><Nama>{n.custName ?? n.custCode}</Nama></b><div className="fi-small fi-subtle"><span className="fi-mono">{n.nomor}</span> · {n.principle}</div></> },
                         { key: "pegang", header: "Dipegang", cell: (n) => <>{n.salesName} ({n.salesCode})<div className="fi-small fi-subtle">sejak {tanggalWita(n.tanggal)}</div></> },
                         { key: "sisa", header: "Sisa sekarang", align: "end", cell: (n) => <span className="fi-tnum">{rupiah(n.sisaSekarang)}</span> },
                         ...(data.bolehUbah ? [{ key: "aksi", header: "Nota kembali", cell: (n: BelumKembali) => <Button busy={sibuk === `bk${n.formId}-${n.fakturId}`}
@@ -151,7 +152,7 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
                     actions={<span className="fi-small">Toko ini ada di rute beberapa salesman dan salesman faktur tidak di antaranya: nota tidak dibawa siapa pun
                         sampai Anda memilih{data.bolehUbah ? "" : " (Admin Incaso)"}.</span>}
                     columns={[
-                        { key: "toko", header: "Toko", cell: (r) => <><b>{r.custName ?? KOSONG}</b><div className="fi-small fi-subtle fi-mono">{r.nomor}</div></> },
+                        { key: "toko", header: "Toko", cell: (r) => <><b><Nama>{r.custName ?? KOSONG}</Nama></b><div className="fi-small fi-subtle fi-mono">{r.nomor}</div></> },
                         { key: "sisa", header: "Sisa", align: "end", cell: (r) => <span className="fi-tnum">{rupiah(r.sisa)}</span> },
                         { key: "pilih", header: "Dibawa oleh", cell: (r) => <span className="flex flex-wrap gap-2">{r.pengklaim.map((p) => data.bolehUbah
                             ? <Button key={p.formId} variant="tertiary" busy={sibuk === `r${p.formId}-${r.fakturId}`}
@@ -160,15 +161,15 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
                     ]}
                     mobileItem={(r) => <ListItem title={r.custName ?? r.nomor} doc={r.nomor} amount={rupiah(r.sisa)}
                         meta={<span className="flex flex-wrap gap-2">{r.pengklaim.map((p) => data.bolehUbah
-                            ? <Button key={p.formId} variant="tertiary" busy={sibuk === `r${p.formId}-${r.fakturId}`}
+                            ? <Button key={p.formId} variant="secondary" busy={sibuk === `r${p.formId}-${r.fakturId}`}
                                 onClick={() => void kirim(`r${p.formId}-${r.fakturId}`, { formId: p.formId, fakturId: r.fakturId, aksi: "pulihkan" })}>Bawa oleh {p.salesName}</Button>
-                            : <span key={p.formId}>{p.salesName}</span>)}</span>} />}
+                            : <span key={p.formId}><Nama>{p.salesName}</Nama></span>)}</span>} />}
                     empty={{ title: "Tidak ada nota rebutan", message: "" }} />
             )}
             {data.form.map((f) => {
                 const a = aktif(f);
                 const kolom: Column<NotaForm>[] = [
-                    { key: "toko", header: "Toko", cell: (n) => <><b>{n.custName ?? n.custCode}</b><div className="fi-small fi-subtle"><span className="fi-mono">{n.custCode}</span> · {n.principle}</div></> },
+                    { key: "toko", header: "Toko", cell: (n) => <><b><Nama tanpaKode>{n.custName ?? n.custCode}</Nama></b><div className="fi-small fi-subtle"><span className="fi-mono">{n.custCode}</span> · {n.principle}</div></> },
                     { key: "nota", header: "Nota", cell: (n) => <><span className="fi-mono">{n.nomor}</span>
                         <div className="fi-small fi-subtle">{n.tanggalFaktur ? tanggalWita(n.tanggalFaktur) : KOSONG}{n.jatuhTempo ? ` · jatuh tempo ${tanggalWita(n.jatuhTempo)}` : ""}
                             {n.ditambahOleh === "Area rute" ? " · Dekat rute, di luar JKS" : n.sumber === "tambahan" ? ` · ditambah ${n.ditambahOleh ?? ""}` : ""}</div></> },
@@ -189,7 +190,7 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
                             {n.dibuangPada ? "Pulihkan" : "Buang"}</Button>) }] : []),
                 ];
                 return (
-                    <ResponsiveTable<NotaForm> key={f.formId} title={`${f.salesName} (${f.salesCode})`} count={a.length} columns={kolom} rows={f.nota}
+                    <ResponsiveTable<NotaForm> key={f.formId} title={`${namaSaja(f.salesName)} (${f.salesCode})`} count={a.length} columns={kolom} rows={f.nota}
                         rowKey={(n) => String(n.fakturId)}
                         actions={<div className="flex flex-wrap items-end gap-2">
                             <span className="fi-small fi-tnum">Sisa {rupiah(total(a, (n) => Number(n.sisa)))} · tertagih {rupiah(total(a, tertagih))} · disusun {waktuWita(f.dibuatPada)}</span>

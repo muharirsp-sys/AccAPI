@@ -204,7 +204,7 @@ export default function OrderMasuk({ permKeys }: { permKeys: string[] }) {
 
             {antreanGalat && (
                 <MessageStrip tone="neg" title="Status Antrean Faktur gagal dimuat.">
-                    {antrean.error} Angka Siap diantrekan, Di antrean, Difakturkan, dan Tidak pasti tidak tampil. Ini bukan nol; order tersimpan ditandai “status antrean belum terbaca”.{" "}
+                    {antrean.error} Angka antrean disembunyikan, bukan nol. Order tersimpan ditandai “status antrean belum terbaca”.{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatAntrean}>Coba lagi</button>
                 </MessageStrip>
             )}

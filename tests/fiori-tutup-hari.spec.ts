@@ -117,7 +117,7 @@ test("ponsel: tanpa gulir menyamping, kembali ke daftar, berubah sejak selesai; 
     await main.getByRole("button", { name: /Coba lagi/ }).click();
     await main.getByRole("list", { name: "Hari kerja terakhir dan yang tertunda" }).getByRole("button").nth(1).click();
     const incaso = main.getByRole("region", { name: "Incaso", exact: true });
-    await expect(incaso).toContainText("Pelunasan Incaso: Rp 8.000.000 menjadi Rp 8.250.000");
+    await expect(incaso).toContainText("Pelunasan IncasoRp 8.000.000 jadi Rp 8.250.000");
     await expect(main.getByRole("region", { name: "Sales", exact: true })).toContainText("Target selesainya sudah lewat.");
     await expect(main.getByText("Pelunasan Accurate belum terbaca lengkap.")).toBeVisible();
     await expect(main.getByText("Minta Kasir atau OM menyegarkannya")).toBeVisible();

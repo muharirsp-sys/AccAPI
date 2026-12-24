@@ -279,6 +279,7 @@ test("Validasi: Ditahan utuh paling atas, harga Accurate & selisih, peringatan s
     await expect(tabel.locator("tbody tr").first()).toContainText("+5.000");
     await expect(main.getByRole("complementary", { name: /BL-45/ })).toBeVisible();
     await expect(page.getByRole("complementary", { name: /^Usulan BL/ })).toHaveCount(1); // audit No 80: satu catatan varian di layar Validasi
+    await main.getByText("Dasar harga dan posisi diskon").click(); // keterangan terlipat di bawah tabel
     await expect(main.getByText(/tanggal awal periode batch \(05\/10\/2026\)/)).toBeVisible();
     // Konfirmasi tercatat tetap tampil.
     await expect(main.getByRole("list", { name: "Konfirmasi bukan order ganda yang tercatat" })).toContainText("INV/2610/KN01412");
@@ -346,7 +347,7 @@ test("Calon faktur → dialog antreN (payload queue:true) → Diantrekan; Hapus 
     await expect(tabel.locator("tbody tr")).toHaveCount(2);
     await expect(tabel.locator("tbody tr").nth(1)).toContainText("tanpa sales");
     await expect(tabel.locator("tbody tr").nth(1)).toContainText("dicari dulu di Accurate saat diantrekan");
-    await expect(main.getByRole("status").filter({ hasText: "1 faktur akan terbit TANPA sales" })).toBeVisible();
+    await expect(main.getByRole("status").filter({ hasText: "1 faktur akan terbit tanpa sales" })).toBeVisible();
     await expect(main.getByRole("region", { name: "Tidak ikut" })).toContainText("1671-SOP-260013024: ada baris yang perlu ditinjau");
     await expect(main.getByRole("complementary", { name: /BL-23/ })).toBeVisible();
     await expect(page.getByRole("complementary", { name: /^Usulan BL/ })).toHaveCount(1); // audit No 80: satu catatan varian di layar Calon faktur

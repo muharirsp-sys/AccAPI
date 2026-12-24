@@ -3,7 +3,7 @@
  * Caller: Halaman yang sudah dimigrasi ke `.fiori` (lihat docs/UI_DESIGN_SYSTEM.md); app/(dashboard)/dev/ui-kit.
  * Dependensi: React, next/link, lucide-react, kelas `fi-*` di app/fiori.css.
  * Main Functions: Button, StatusBadge, MessageStrip, Tile, ListItem, ObjectPageHeader, Flow, AnchorBar, FooterToolbar,
- *   KeyValues, EmptyState, ErrorState, Skeleton, ResponsiveTable, FlexibleColumnLayout, Section, VariantNote.
+ *   KeyValues, DaftarNilai, Nama, EmptyState, ErrorState, Skeleton, ResponsiveTable, FlexibleColumnLayout, Section, VariantNote.
  * Side Effects: Tidak ada; aksi diteruskan ke callback pemanggil. Button nonaktif beralasan hanya menampilkan gelembung alasan.
  *   AnchorBar membaca posisi gulir untuk menandai bagian yang sedang dibaca. ResponsiveTable memegang state buka/tutup baris rincian; ListItem `href` + `onClick` = tautan nyata dengan klik biasa ke callback.
  */
@@ -13,6 +13,7 @@
 
 import { Fragment, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import Link from "next/link";
+import { pisahNama } from "@/lib/nama";
 import {
     ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, CircleDashed, CircleX,
     Inbox, Info, LoaderCircle, Pencil, RefreshCw, TriangleAlert, X,
@@ -106,7 +107,17 @@ export function Tile({ title, subtitle, icon, footer, value, unit, tone, href, o
     return href ? <Link href={href} className="fi-tile">{body}</Link> : <button type="button" className="fi-tile" onClick={onClick}>{body}</button>;
 }
 
-type ListItemProps = { doc: ReactNode; amount?: ReactNode; title?: ReactNode; meta?: ReactNode; badge?: ReactNode; current?: boolean; href?: string; onClick?: () => void };
+/** Nama dari Accurate membawa kodenya ("TOKO A {C-01}", "SALES A_ CS2"): nama dulu, kode kecil sesudahnya. Isi lain lewat apa adanya. */
+export function Nama({ children, tanpaKode }: { children: ReactNode; /** Kodenya sudah tampil di baris yang sama. */ tanpaKode?: boolean }) {
+    const { nama, kode } = typeof children === "string" ? pisahNama(children) : { nama: "", kode: "" };
+    if (!kode) return <>{children}</>;
+    return tanpaKode ? <>{nama}</> : <>{nama} <span className="fi-kode">{kode}</span></>;
+}
+
+type ListItemProps = {
+    /** Nomor dokumen atau kode (mono). Baris yang intinya orang atau toko memakai `nama`. */
+    doc?: ReactNode; nama?: ReactNode; amount?: ReactNode; title?: ReactNode; meta?: ReactNode; badge?: ReactNode; current?: boolean; href?: string; onClick?: () => void;
+};
 
 /** Klik kiri tanpa tombol pengubah: tautan ditangani navigasi klien; klik tengah/Ctrl/Shift/Alt/Cmd dibiarkan ke peramban (tab baru). */
 export const klikBiasa = (e: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }) =>
@@ -116,11 +127,14 @@ export const klikBiasa = (e: { button: number; metaKey: boolean; ctrlKey: boolea
  * Baris daftar ponsel dan item worklist (kolom pertama FCL). `href` + `onClick`: tautan nyata (bisa dibuka di tab baru dengan klik
  * tengah/Ctrl), sedangkan klik biasa memanggil `onClick` (navigasi klien pemanggil, mis. penjaga draf OPC).
  */
-export function ListItem({ doc, amount, title, meta, badge, current, href, onClick }: ListItemProps) {
+export function ListItem({ doc, nama, amount, title, meta, badge, current, href, onClick }: ListItemProps) {
+    const orang = nama != null, utama = orang ? nama : title;
+    const kode = typeof utama === "string" ? pisahNama(utama).kode : "", ada = (x: ReactNode) => typeof x === "string" && x.includes(kode);
+    const isiUtama = <Nama tanpaKode={kode !== "" && (ada(orang ? title : doc) || ada(meta))}>{utama}</Nama>;
     const inner = (
         <>
-            <span className="fi-li-r1"><span className="fi-li-doc">{doc}</span>{amount != null && <span className="fi-li-amt">{amount}</span>}</span>
-            {title != null && <span className="fi-li-title">{title}</span>}
+            <span className="fi-li-r1"><span className={orang ? "fi-li-title" : "fi-li-doc"}>{orang ? isiUtama : doc}</span>{amount != null && <span className="fi-li-amt">{amount}</span>}</span>
+            {title != null && <span className={orang ? "fi-li-sub" : "fi-li-title"}>{orang ? title : isiUtama}</span>}
             {(meta != null || badge != null) && <span className="fi-li-r3"><span>{meta}</span>{badge}</span>}
             {(href || onClick) && <ChevronRight className="fi-icon fi-chev" aria-hidden />}
         </>
@@ -142,7 +156,20 @@ export function ListItem({ doc, amount, title, meta, badge, current, href, onCli
 
 /** Nilai rata kanan tabular (angka). `align="start"` untuk nilai berupa kalimat, mis. fakta ConfirmDialog. */
 export function KeyValues({ items, align }: { items: Array<[string, ReactNode]>; align?: "start" }) {
-    return <dl className="fi-kv" data-align={align}>{items.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>;
+    return <dl className="fi-kv" data-align={align}>{items.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd><Nama>{v}</Nama></dd></Fragment>)}</dl>;
+}
+
+export type BarisNilai = { key: string; nama: ReactNode; ket?: ReactNode; nilai?: ReactNode; ketNilai?: ReactNode; nada?: "pos" | "neg" };
+/** Daftar pendek: nama di kiri, nilai di kanan, keterangan masing-masing di bawahnya. Pengganti butir "nama: angka (angka menjadi angka)". */
+export function DaftarNilai({ items, label }: { items: BarisNilai[]; label?: string }) {
+    return (
+        <ul className="fi-dn" aria-label={label}>{items.map((x) => (
+            <li key={x.key}>
+                <span className="fi-dn-1"><span><Nama>{x.nama}</Nama></span>{x.nilai != null && <b data-tone={x.nada}>{x.nilai}</b>}</span>
+                {(x.ket != null || x.ketNilai != null) && <span className="fi-dn-2"><span>{x.ket}</span>{x.ketNilai != null && <span>{x.ketNilai}</span>}</span>}
+            </li>
+        ))}</ul>
+    );
 }
 
 export type FlowStep = { label: string; state: "done" | "current" | "late" | "stop" | "todo" };
@@ -186,13 +213,13 @@ export function ObjectPageHeader({ breadcrumbs, title, status, draft, actions, a
             ) : null}
             <div className="fi-oph-title">
                 {/* tabIndex -1: tujuan fokus saat detail dibuka di ponsel (OPC, audit No 111); tidak masuk urutan Tab. */}
-                <Judul tabIndex={-1}>{title}</Judul>
+                <Judul tabIndex={-1}><Nama>{title}</Nama></Judul>
                 {status}
                 {draft && <span className="fi-draft"><Pencil className="fi-icon" aria-hidden />Draf belum disimpan</span>}
                 {actions && <div className="fi-oph-acts">{actions}</div>}
             </div>
             {attributes?.length ? (
-                <dl className="fi-attrs">{attributes.map((a) => <div key={a.label}><dt>{a.label}</dt><dd>{a.value}</dd></div>)}</dl>
+                <dl className="fi-attrs">{attributes.map((a) => <div key={a.label}><dt>{a.label}</dt><dd><Nama>{a.value}</Nama></dd></div>)}</dl>
             ) : null}
             {flow}
         </header>
@@ -297,6 +324,9 @@ type ResponsiveTableProps<T> = {
     foot?: { label: string; cells: Partial<Record<string, ReactNode>> };
 };
 
+/** Kolom berisi nama diberi lebar minimum (fiori.css .fi-kolnama): tanpa itu kolom kalimat di sebelahnya menjepitnya sampai nama patah per kata. */
+const KOLOM_NAMA = /^(Outlet|Toko|Pelanggan|Customer|Nama|Barang|Produk|Program|Sales|Salesman|Penerima|No Surat|SO)\b/;
+
 // ponytail: tabel desktop dan daftar ponsel dirender dua-duanya lalu dipilih lewat container query — DOM ganda.
 // Cukup untuk halaman berpaginasi (≤ ratusan baris); virtualisasi bila satu halaman memuat ribuan baris.
 export function ResponsiveTable<T>(props: ResponsiveTableProps<T>) {
@@ -314,7 +344,7 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>) {
         if (next.has(key)) next.delete(key); else next.add(key);
         onSelectedChange!(next);
     };
-    const cls = (c: Column<T>) => `${c.align === "end" ? "fi-end" : ""} ${c.secondary ? "fi-secondary" : ""}`;
+    const cls = (c: Column<T>) => `${c.align === "end" ? "fi-end" : KOLOM_NAMA.test(c.header) ? "fi-kolnama" : ""} ${c.secondary ? "fi-secondary" : ""}`;
     const nCol = columns.length + (selectable ? 1 : 0) + (rincian ? 1 : 0);
     const tombolRincian = (row: T, key: string, target: string) => (
         <Button variant="tertiary" aria-expanded={Boolean(buka[key])} aria-controls={buka[key] ? target : undefined} aria-label={`Rincian ${rincian!.nama(row)}`}
@@ -373,20 +403,20 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>) {
                             const target = `${id}-t${i}`;
                             return (
                                 <Fragment key={key}>
-                                    <tr data-selected={isSel || undefined}>
+                                    <tr data-selected={isSel || undefined} data-buka={(rincian && buka[key]) || undefined}>
                                         {/* Kotak pilih TIDAK ikut membuka rincian: satu klik di kolom ini berarti satu hal saja. */}
                                         {selectable && <td className="fi-sel"><label className="fi-selhit"><input type="checkbox" aria-label={rowLabel ? rowLabel(row) : `Pilih ${rincian ? rincian.nama(row) : key}`} checked={isSel} disabled={!pickable[i]} onChange={() => toggle(key)} /></label></td>}
                                         {columns.map((c, ci) => (
                                             <td key={c.key} className={cls(c)}>
-                                                {c.cell(row)}
+                                                <Nama>{c.cell(row)}</Nama>
                                                 {ci === 0 && secondaryCols.length > 0 && (
-                                                    <span className="fi-popin">{secondaryCols.map((s) => <span key={s.key}>{s.header}: {s.cell(row)} · </span>)}</span>
+                                                    <span className="fi-popin">{secondaryCols.map((s) => <span key={s.key}>{s.header}: <Nama>{s.cell(row)}</Nama></span>)}</span>
                                                 )}
                                             </td>
                                         ))}
                                         {rincian && <td className="fi-end">{tombolRincian(row, key, target)}</td>}
                                     </tr>
-                                    {rincian && buka[key] && <tr id={target}><td colSpan={nCol}>{rincian.isi(row)}</td></tr>}
+                                    {rincian && buka[key] && <tr id={target} className="fi-rinci"><td colSpan={nCol}>{rincian.isi(row)}</td></tr>}
                                 </Fragment>
                             );
                         })}
@@ -407,9 +437,9 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>) {
                     <li key={keys[i]}>
                         {mobileItem(row)}
                         {rincian && (
-                            <div className="px-2 pb-2">
+                            <div className="fi-li-rinci">
                                 {tombolRincian(row, keys[i], `${id}-m${i}`)}
-                                {buka[keys[i]] && <div id={`${id}-m${i}`} className="px-2 pt-2">{rincian.isi(row)}</div>}
+                                {buka[keys[i]] && <div id={`${id}-m${i}`}>{rincian.isi(row)}</div>}
                             </div>
                         )}
                     </li>
@@ -474,13 +504,12 @@ export function Section({ id, title, subtitle, actions, children, className = ""
     );
 }
 
-/** Catatan "varian berlabel": logic BL yang belum ada di main; layar menampilkan perilaku hari ini dan menyebut usulannya. */
+/** Catatan Admin (lipatan tertutup): batas perilaku hari ini dan usulannya untuk logic BL yang belum ada di main. */
 export function VariantNote({ bl, children }: { bl: string; children: ReactNode }) {
     // Hanya Admin yang melihat kotak ini (fiori.css); kode BL tinggal di nama aksesibel untuk menelusuri usulannya.
     return (
         <aside className="fi-varbox" aria-label={`Usulan ${bl}`}>
-            <span className="fi-tag" data-tone="info">Perilaku hari ini</span>
-            <p>{children}</p>
+            <details><summary>Catatan Admin</summary><p>{children}</p></details>
         </aside>
     );
 }

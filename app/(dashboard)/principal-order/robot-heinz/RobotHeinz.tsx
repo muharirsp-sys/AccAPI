@@ -153,7 +153,7 @@ export default function RobotHeinz({ bolehUbah, bolehAntre }: { bolehUbah: boole
         if (!d) return <ErrorState message={data.error} onRetry={muatUlang} />;
         if (!d.akun) {
             return (
-                <Section title="Hubungkan akun Dome" subtitle="sekali saja; password disimpan terenkripsi">
+                <Section title="Hubungkan akun Dome" subtitle="cukup sekali, password disimpan terenkripsi">
                     <div className="fi-sect-in">
                         {bolehUbah
                             ? <FormAkun onTersimpan={muatUlang} />
@@ -224,7 +224,7 @@ export default function RobotHeinz({ bolehUbah, bolehAntre }: { bolehUbah: boole
                             onClick={() => void bacaSekarang()}>Baca sekarang</Button>
                     )}
                 </div>
-                <p>Robot mengerjakan Dome dari cek kredit sampai despatch, lalu mengirim invoice-nya ke Accurate lewat Antrean Faktur. Pengguna cukup login; galat tampil di sini.</p>
+                <p>Robot mengerjakan Dome dari cek kredit sampai despatch, lalu mengirim invoice-nya ke Antrean Faktur. Galat tampil di sini.</p>
             </header>
             {isi()}
             <FakturHeinz bolehAntre={bolehAntre} />

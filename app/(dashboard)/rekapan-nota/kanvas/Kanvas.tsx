@@ -129,7 +129,7 @@ export default function Kanvas({ permKeys }: { permKeys: string[] }) {
             <header className="fi-page-head">
                 <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><Link href="/rekapan-nota">Rekapan Nota</Link></li><li><span aria-current="page">Nota kanvas</span></li></ol></nav>
                 <h1>Nota kanvas · {tanggalPanjang(tanggal)}</h1>
-                <p>Barang kanvas sudah keluar lewat pemindahan gudang; rekapannya dicetak setelah kanvaser pulang. Nota bertanda masuk wave kanvas, bukan wave reguler. Tanda melekat pada nomor nota, jadi selamat kalau file export diunggah ulang.</p>
+                <p>Nota bertanda masuk wave kanvas, bukan wave reguler; rekapannya dicetak setelah kanvaser pulang. Tanda melekat pada nomor nota, jadi aman bila berkas diunggah ulang.</p>
                 <div className="fi-page-bar">
                     <FormField label="Tanggal">{(a11y) => <input {...a11y} className="fi-input" type="date" value={tanggal} onChange={(e) => { if (e.target.value) { setTanggal(e.target.value); setPilih(new Set()); } }} />}</FormField>
                     <FormField label="Salesman">{(a11y) => <select {...a11y} className="fi-input" value={salesmanSaring} onChange={(e) => setSalesmanSaring(e.target.value)}><option value="">Semua salesman</option>{salesmanList.map(([k, n]) => <option key={k} value={k}>{k} · {n}</option>)}</select>}</FormField>

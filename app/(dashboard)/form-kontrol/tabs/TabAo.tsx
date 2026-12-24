@@ -51,6 +51,7 @@ import { kunciKunjungan, perluTindakan } from "@/lib/form-kontrol/luring";
 import { siapkanLuring, useAntreanLuring } from "../luring";
 import { KunjunganTertahan, SusulanSales } from "../Susulan";
 import { urlKunjungan } from "../visit/[custCode]/langkah";
+import { namaSaja } from "@/lib/nama";
 
 type Saring = "semua" | "belum" | "tidak" | "perhatian";
 /**
@@ -335,7 +336,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
                 // FK-MSM3: toko tidak lagi di rute (mis. kunjungan luar rute dibatalkan di layar lain) → rute dimuat ulang; kirim ulang memakai rute baru.
                 if (ditolakBukanRute(e)) muatUlang();
                 const belum = kiriman.slice(terkirim + 1).map((r) => r.custName);
-                throw new Error(`${sebab} Berhenti di ${row.custName}: ${terkirim} dari ${kiriman.length} toko sudah terkirim.${belum.length
+                throw new Error(`${sebab} Berhenti di ${namaSaja(row.custName)}: ${terkirim} dari ${kiriman.length} toko sudah terkirim.${belum.length
                     ? ` Belum dikirim: ${belum.join(", ")}.` : ""} Tekan Kirim status lagi untuk melanjutkan dari rute terbaru di server.`);
             }
             terkirim++;
@@ -487,7 +488,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
                                             disabled={Boolean(alasanBintang)} disabledReason={alasanBintang} onClick={() => tandai(r)}>
                                             <Star className="fi-icon" aria-hidden style={r.isPriority ? { fill: "var(--warn-solid)", color: "var(--warn-solid)" } : undefined} />
                                         </Button>
-                                        <ListItem href={`/form-kontrol/visit/${encodeURIComponent(r.custCode)}?${q}`} doc={r.custCode} title={r.custName}
+                                        <ListItem href={`/form-kontrol/visit/${encodeURIComponent(r.custCode)}?${q}`} nama={r.custName} title={r.custCode}
                                             amount={<StatusBadge tone={b.tone}>{b.label}</StatusBadge>}
                                             meta={<span className="grid gap-1.5">
                                                 {kunjunganToko(r) && <span style={{ color: sedang(r) ? "var(--info)" : "var(--ink-muted)" }}>{kunjunganToko(r)}</span>}
@@ -517,7 +518,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
                                                     kunci={tanpaIzin ?? (batalTakPasti ? "Hasil pembatalan terakhir belum pasti; muat ulang rute dulu."
                                                         : load.status !== "siap" ? "Menunggu rute selesai dimuat" : undefined)}
                                                     onTakPasti={() => setBatalTakPasti(true)}
-                                                    onBatal={() => { setSukses(`Kunjungan luar rute ${r.custName} dibatalkan.`); muatUlang(); }} />
+                                                    onBatal={() => { setSukses(`Kunjungan luar rute ${namaSaja(r.custName)} dibatalkan.`); muatUlang(); }} />
                                             )}
                                         </div>
                                     </li>
@@ -546,12 +547,12 @@ export default function TabAo({ scope }: { scope: Scope }) {
                 </p>
                 {salesCode && (
                     <p className="fi-small fi-muted" style={{ margin: 0 }}>
-                        {principle && <b style={{ color: "var(--ink)" }}>{principle}</b>}{principle ? " · " : ""}<span className="fi-mono">{salesCode}</span>{scope.salesName && salesman ? ` ${gantikan?.salesName ?? scope.salesName}` : ""}
+                        {principle && <b style={{ color: "var(--ink)" }}>{principle}</b>}{principle ? " · " : ""}<span className="fi-mono">{salesCode}</span>{scope.salesName && salesman ? ` ${namaSaja(gantikan?.salesName ?? scope.salesName)}` : ""}
                     </p>
                 )}
             </div>
 
-            {gantikan && <MessageStrip tone="info" title={`Menggantikan ${gantikan.salesName}`}>sampai {tanggalPendek(gantikan.sampai)}. Kunjungan tercatat atas nama Anda; toko dan nota tetap milik {gantikan.salesName}.</MessageStrip>}
+            {gantikan && <MessageStrip tone="info" title={`Menggantikan ${namaSaja(gantikan.salesName)}`}>sampai {tanggalPendek(gantikan.sampai)}. Kunjungan tercatat atas nama Anda; toko dan nota tetap milik {gantikan.salesName}.</MessageStrip>}
             <div className="fi-formgrid">
                 {salesman && Boolean(scope.menggantikan?.length) && (
                     <FormField label="Rute">
@@ -614,8 +615,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
             )}
             {tanpaJks && principalCabang && (
                 <MessageStrip tone="info" title={`${tanpaJks.title}.`}>
-                    Rute terjadwal kosong sampai Admin Sales mengimpor JKS Anda. Anda tetap bisa menambah kunjungan luar rute (principal {principalCabang},
-                    cabang Accurate Anda); di Laporan Kunjungan toko itu bisa Anda masukkan ke JKS.
+                    Rute kosong sampai Admin Sales mengimpor JKS Anda. Kunjungan luar rute tetap bisa ditambah (principal {principalCabang}, cabang Accurate Anda).
                 </MessageStrip>
             )}
             {karyawan && karyawan !== "aktif" && (
@@ -662,8 +662,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
             <Section title="Akhir hari" subtitle="setelah kunjungan terakhir">
                 <div className="fi-sect-in">
                     <p className="fi-small fi-muted">
-                        Kirim status rute mengirim status setiap toko di daftar ini apa adanya, termasuk tanda prioritas. Toko yang belum disentuh
-                        tercatat “tidak dikunjungi”. Laporan kunjungan (tindak lanjut untuk SPV) dikirim di tab Laporan Kunjungan.
+                        Yang dikirim: status setiap toko di daftar ini dan tanda prioritas. Toko yang belum disentuh tercatat “tidak dikunjungi”. Laporan untuk SPV dikirim di tab Laporan Kunjungan.
                     </p>
                     <div className="fi-btnrow">
                         <Button variant="primary" icon={<Send className="fi-icon" aria-hidden />} disabled={Boolean(kirimTerkunci)} disabledReason={kirimTerkunci}
@@ -682,7 +681,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
             </VariantNote>
 
             <ConfirmDialog open={dialog} onClose={() => setDialog(false)} title={`Kirim status ${rows.length} toko rute ${judulHari}?`}
-                description="Rute dibaca ulang dari server sesaat sebelum dikirim; status setiap toko dikirim dari bacaan itu, satu per satu, ditambah tanda prioritas dari layar ini. Toko yang belum disentuh tercatat “tidak dikunjungi”; Dashboard SPV menghitung rute dari kiriman ini."
+                description="Status terbaru setiap toko dan tanda prioritas di layar ini dikirim. Toko yang belum disentuh tercatat “tidak dikunjungi” dan ikut dihitung di Dashboard SPV."
                 facts={[
                     ["Tanggal", `${hariLabel} · WITA`],
                     ["Salesman · principal", `${salesCode} · ${principle}`],

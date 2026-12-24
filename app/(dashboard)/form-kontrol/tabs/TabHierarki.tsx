@@ -18,13 +18,14 @@
 
 import { useCallback, useState } from "react";
 import { Pencil, RefreshCw, Save } from "lucide-react";
-import { Button, EmptyState, ErrorState, MessageStrip, Skeleton } from "@/components/fiori/core";
+import { Button, EmptyState, ErrorState, MessageStrip, Skeleton, Nama } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { kunciNama } from "@/lib/form-kontrol/constants";
 import { normalHp } from "@/lib/form-kontrol/noo-aturan";
 import { KOSONG, tanggalWita } from "@/lib/tampil";
 import { ambilFk, tulisFk, useIzinFk, type Scope } from "../shared";
 import RingkasanWa from "./RingkasanWa";
+import { namaSaja } from "@/lib/nama";
 
 interface Profile { salesCode: string; salesName: string; principle: string; branch: string; spvName: string | null; smName: string | null; noHp?: string | null;
     sumberOrder?: SumberOrder;
@@ -93,7 +94,7 @@ export default function TabHierarki({ scope }: { scope: Scope }) {
                         <summary className="flex flex-wrap items-center gap-2 px-4" style={{ minHeight: 44, cursor: "pointer" }}>
                             <b>{k === TANPA_SPV ? "SPV belum diatur" : k}</b>
                             {sm && <span className="fi-small fi-subtle">SM: {sm}</span>}
-                            <span className="fi-small fi-subtle">· {anggota.length} salesman</span>
+                            <span className="fi-small fi-subtle">{anggota.length} salesman</span>
                         </summary>
                         <ul className="grid" style={{ listStyle: "none", margin: 0, padding: 0 }}>
                             {anggota.map((p) => {
@@ -102,13 +103,13 @@ export default function TabHierarki({ scope }: { scope: Scope }) {
                                 return (
                                     <li key={p.salesCode} className="grid items-end gap-3 border-t px-4 py-3 lg:grid-cols-[minmax(10rem,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]" style={{ borderColor: "var(--line)" }}>
                                         <div className="min-w-0">
-                                            <b className="fi-small">{p.salesName}</b>
+                                            <b className="fi-small"><Nama tanpaKode>{p.salesName}</Nama></b>
                                             <span className="fi-codes">{p.salesCode} · {p.principle}</span>
                                             {draf && <span className="fi-draft"><Pencil className="fi-icon" aria-hidden />Draf</span>}
                                             {p.wajahAcuan !== undefined && (
                                                 <span className="fi-small fi-subtle" style={{ display: "block" }}>
                                                     {p.wajahAcuan ? <>Wajah acuan {tanggalWita(p.wajahAcuan.dibuatPada)} · <a href={p.wajahAcuan.fotoUrl} target="_blank" rel="noopener noreferrer">lihat foto</a>
-                                                        {" · "}<button type="button" className="fi-btn fi-btn--tertiary" style={{ minHeight: 0, padding: 0, height: "auto" }}
+                                                        {" · "}<button type="button" className="fi-btn fi-btn--tertiary" style={{ padding: 0 }}
                                                             disabled={Boolean(izin)} onClick={() => setResetWajah(p)}>Kosongkan</button></>
                                                         : "Wajah acuan: dari selfie check-in berikutnya"}
                                                 </span>
@@ -167,7 +168,8 @@ export default function TabHierarki({ scope }: { scope: Scope }) {
                 <span className="fi-spacer" />
                 <Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} onClick={muatUlang}>Muat ulang</Button>
             </div>
-            <p className="fi-small fi-muted">SPV dan SM tiap salesman menentukan siapa yang bisa melihat data siapa (Dashboard SPV, Kontrol SM, cakupan Form Kontrol). Pilihan = nama akun SPV/SM aktif; akun dibuat di menu User dan Izin. Tipe input order: salesman yang menginput order di sistem principal diminta nomor order principal saat kunjungan, dan Supervisor Review memantau order mereka yang belum masuk faktur Accurate.</p>
+            <p className="fi-small fi-muted">SPV dan SM menentukan siapa yang bisa melihat data tiap salesman. Akun SPV dan SM dibuat di User dan Izin.</p>
+            <details><summary>Arti tipe input order</summary><p className="fi-small">Salesman yang menginput order di sistem principal diminta nomor order principal saat kunjungan. Supervisor Review memantau order mereka yang belum jadi faktur Accurate.</p></details>
             {kunci && <p className="fi-small fi-why">{kunci}</p>}
             {sukses && <MessageStrip tone="pos" title={sukses} onClose={() => setSukses("")} />}
             {isi}
@@ -175,9 +177,9 @@ export default function TabHierarki({ scope }: { scope: Scope }) {
             <ConfirmDialog
                 open={resetWajah !== null}
                 onClose={() => setResetWajah(null)}
-                title={`Kosongkan wajah acuan ${resetWajah?.salesName ?? ""}?`}
+                title={`Kosongkan wajah acuan ${namaSaja(resetWajah?.salesName ?? "")}?`}
                 description="Selfie check-in berwajah berikutnya dari salesman ini menjadi wajah acuan baru. Pastikan yang check-in berikutnya memang salesman ini."
-                facts={resetWajah ? [["Salesman", `${resetWajah.salesName} · ${resetWajah.salesCode}`],
+                facts={resetWajah ? [["Salesman", `${namaSaja(resetWajah.salesName)} · ${resetWajah.salesCode}`],
                     ["Acuan sekarang", resetWajah.wajahAcuan ? tanggalWita(resetWajah.wajahAcuan.dibuatPada) : KOSONG]] : []}
                 confirmLabel="Kosongkan acuan"
                 confirmDisabled={izin}
@@ -185,17 +187,17 @@ export default function TabHierarki({ scope }: { scope: Scope }) {
                     const p = resetWajah!;
                     await tulisFk("/api/form-kontrol/wajah-acuan", { body: { salesCode: p.salesCode }, gagal: "Wajah acuan belum dikosongkan." });
                     setResetWajah(null);
-                    setSukses(`Wajah acuan ${p.salesName} dikosongkan; selfie check-in berikutnya menjadi acuan.`);
+                    setSukses(`Wajah acuan ${namaSaja(p.salesName)} dikosongkan; selfie check-in berikutnya menjadi acuan.`);
                     muatUlang();
                 }}
             />
             <ConfirmDialog
                 open={simpan !== null}
                 onClose={() => setSimpan(null)}
-                title={`Ubah hierarki ${simpan?.salesName ?? ""}?`}
+                title={`Ubah hierarki ${namaSaja(simpan?.salesName ?? "")}?`}
                 description="Akibatnya langsung: SPV dan SM baru melihat data salesman ini; yang lama tidak lagi."
                 facts={simpan && target ? [
-                    ["Salesman", `${simpan.salesName} · ${simpan.salesCode}`],
+                    ["Salesman", `${namaSaja(simpan.salesName)} · ${simpan.salesCode}`],
                     ["SPV", `${simpan.spvName ?? KOSONG} → ${target.spvName.trim() || KOSONG}`],
                     ["SM", `${simpan.smName ?? KOSONG} → ${target.smName.trim() || KOSONG}`],
                     ...(noHpBerubah(simpan, target) ? [["No HP", `${simpan.noHp ?? KOSONG} → ${target.noHp.trim() || KOSONG}`] as [string, string]] : []),
@@ -224,7 +226,7 @@ export default function TabHierarki({ scope }: { scope: Scope }) {
                     }
                     setSimpan(null);
                     // Isian tidak dibuang: sampai daftar termuat ulang baris tetap menampilkan nilai baru (lalu tidak lagi "Draf").
-                    setSukses(`Hierarki ${p.salesName} tersimpan.`);
+                    setSukses(`Hierarki ${namaSaja(p.salesName)} tersimpan.`);
                     muatUlang();
                 }}
             />

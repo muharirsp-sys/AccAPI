@@ -127,7 +127,7 @@ export function FormClm({ ctx, daftar, tutup }: { ctx: OpcKonteks; daftar: Dafta
         <div style={{ display: "grid", gap: 12 }}>
             <ObjectPageHeader headingLevel={2} title="Batch CLM baru" draft={dirty}
                 attributes={[
-                    { label: "No Pengajuan (perkiraan)", value: <span className="fi-mono">{noTampil}</span> },
+                    { label: "No Pengajuan (perkiraan)", value: <span className={nomor.status === "siap" ? "fi-mono" : undefined}>{noTampil}</span> },
                     { label: "Item", value: <span className="fi-tnum">{rows.length}</span> },
                     { label: "Total", value: <span className="fi-tnum">{rupiah(total)}</span> },
                 ]} />
@@ -160,7 +160,7 @@ export function FormClm({ ctx, daftar, tutup }: { ctx: OpcKonteks; daftar: Dafta
                         </div>
                         <KeyValues items={[
                             ["Gelombang otomatis", <span key="g" className="fi-mono">{gelombang}</span>],
-                            ["No Pengajuan CLM (perkiraan)", <span key="n" className="fi-mono">{noTampil}</span>],
+                            ["No Pengajuan CLM (perkiraan)", <span key="n" className={nomor.status === "siap" ? "fi-mono" : undefined}>{noTampil}</span>],
                         ]} />
                         {nomor.status === "memuat" && <p className="fi-small fi-subtle" role="status">Memuat No Pengajuan CLM otomatis…</p>}
                         {nomor.status === "galat" && (kode

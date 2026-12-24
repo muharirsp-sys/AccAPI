@@ -424,7 +424,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
                 draft={dirty}
                 attributes={draft ? [{ label: "Surat", value: suratUnik.length }, { label: "Aturan tersusun", value: rules.length }, { label: "Periode", value: draftPeriod[0] ? `${tanggalWita(draftPeriod[0])} – ${tanggalWita(draftPeriod[1])}` : "dari baris" }, { label: "Draf", value: <span className="fi-mono">{draft.id.slice(0, 8)}</span> }] : undefined}
                 flow={<Flow steps={langkah} label="Siklus Summary" />}
-                actions={<><Link href="/summary/program" className="fi-btn fi-btn--tertiary">Summary Program (Mistral)</Link><Link href="/summary/settings" className="fi-btn fi-btn--tertiary">Pengaturan Summary</Link></>} />
+                actions={<><Link href="/summary/program" className="fi-btn fi-btn--tertiary">Summary Program</Link><Link href="/summary/settings" className="fi-btn fi-btn--tertiary">Pengaturan Summary</Link></>} />
             <AnchorBar anchors={[
                 { id: "surat", label: "Surat" }, ...(draft ? [{ id: "aturan", label: "Aturan" }] : []), ...(masterToken || rows.length ? [{ id: "baris", label: "Baris" }] : []),
                 ...(draft && bolehUbah ? [{ id: "simulasi", label: "Simulasi" }] : []), ...(draft ? [{ id: "dipakai", label: "Dipakai di mana" }] : []), { id: "gerbang", label: "Gerbang faktur" },
@@ -436,7 +436,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.teks} onClose={() => setPesan(null)}>{pesan.rincian}</MessageStrip>}
             {dirty && draft && <MessageStrip tone="info" title="Ada isian yang diubah, belum disimpan.">Simpan menyusun ulang aturan dan kode barang dari master. Membuka draf lain dan membaca surat menunggu sampai perubahan disimpan atau dibuang.</MessageStrip>}
 
-            <Section title="Principal dan master barang" subtitle="master dipakai membaca surat dan menyusun kode barang">
+            <Section title="Principal dan master barang" subtitle="dipakai membaca surat dan menyusun kode barang">
                 <div className="fi-sect-in">
                     {principles.status === "galat" && <MessageStrip tone="neg" title="Daftar principal tidak bisa dimuat.">{principles.error}</MessageStrip>}
                     <div className="fi-formgrid">
@@ -461,7 +461,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
 
             <Section id="surat" title="Surat" subtitle={draft ? `${suratUnik.length} surat · disusulkan ke draf ini selama belum terbit` : "surat pertama membuat draf baru"}>
                 <div className="fi-sect-in">
-                    {!draft && !rows.length && <EmptyState title={`Belum ada draf Summary${principleName ? ` ${principleName}` : ""}`} message="Pilih principal dan pakai master barangnya, lalu pilih surat promo (PDF). Surat berikutnya di bulan yang sama disusulkan ke Summary yang sama selama belum terbit." />}
+                    {!draft && !rows.length && <EmptyState title={`Belum ada draf Summary${principleName ? ` ${principleName}` : ""}`} message="Pilih principal dan master barangnya, lalu pilih surat promo (PDF). Surat berikutnya di bulan yang sama bisa disusulkan selama belum terbit." />}
                     {suratUnik.length > 0 && <ul className="fi-chips" aria-label="Surat di draf">{suratUnik.map((s) => <li key={s} className="fi-chip fi-mono">{s}</li>)}</ul>}
                     {bolehUbah && (masterToken ? (
                         <div className="fi-page-bar">
@@ -470,7 +470,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
                             <Button icon={<Upload className="fi-icon" aria-hidden />} busy={membaca} disabled={!pdfFile || st === "published" || (dirty && Boolean(draft))} disabledReason={st === "published" ? "Draf sudah terbit" : dirty && draft ? "Simpan atau buang perubahan dulu" : "Pilih surat dulu"} onClick={() => void bacaSurat()} style={{ alignSelf: "end" }}>{draft ? "Susulkan surat" : "Baca surat"}</Button>
                         </div>
                     ) : <p className="fi-small fi-subtle">Pakai master barang principal dulu untuk membaca surat.</p>)}
-                    {draft && <a className="fi-btn fi-btn--tertiary" href={`${API_BASE}/summary/library/${draft.id}/source`}><FileText className="fi-icon" aria-hidden />PDF sumber</a>}
+                    {draft && <a className="fi-btn fi-btn--tertiary" style={{ justifySelf: "start" }} href={`${API_BASE}/summary/library/${draft.id}/source`}><FileText className="fi-icon" aria-hidden />PDF sumber</a>}
                 </div>
             </Section>
 
@@ -484,10 +484,10 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
             )}
 
             {draft && (
-                <Section id="aturan" title="Aturan tersusun" subtitle="dari baris dan master barang; ALL VARIANT = semua varian kecuali yang dipegang baris lain di surat yang sama">
+                <Section id="aturan" title="Aturan tersusun" subtitle="ALL VARIANT berarti semua varian yang tidak disebut baris lain di surat ini">
                     <ResponsiveTable<RuleTersusun> title="Aturan tersusun" count={rules.length} columns={kolomAturan} rows={rules} rowKey={(r) => r.id}
                         empty={{ title: "Belum ada aturan tersusun", message: "Simpan draf untuk menyusun aturan dari baris di bawah." }}
-                        mobileItem={(r) => <ListItem doc={r.name} title={`${r.codes.length} barang · ${r.channel || "semua channel"}`} meta={`${tanggalWita(r.start)} – ${tanggalWita(r.end)}`} />} />
+                        mobileItem={(r) => <ListItem nama={r.name} title={`${r.codes.length} barang · ${r.channel || "semua channel"}`} meta={`${tanggalWita(r.start)} – ${tanggalWita(r.end)}`} />} />
                 </Section>
             )}
 
@@ -529,7 +529,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
             )}
 
             {draft && bolehUbah && (
-                <Section id="simulasi" title="Simulasi" subtitle="uji aturan sebelum terbit; tidak menulis apa pun">
+                <Section id="simulasi" title="Simulasi" subtitle="uji aturan sebelum terbit, tidak menyimpan apa pun">
                     <div className="fi-sect-in">
                         <div className="fi-page-bar">
                             <FormField label="Tanggal">{(a11y) => <input {...a11y} className="fi-input" type="date" value={simDate} onChange={(e) => setSimDate(e.target.value)} />}</FormField>
@@ -571,7 +571,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
             <LangkahGerbang publikasi={publikasi} muatUlang={muatPublikasi} draftAktif={draft?.id} bolehUbah={bolehUbah} />
 
             {masterToken && bolehBuat && (
-                <Section id="final" title={`Summary final ${bulanAktif}`} subtitle="semua surat principal ini yang terbit dan berlaku di bulan ini; baris grid ditambahkan di bawahnya">
+                <Section id="final" title={`Summary final ${bulanAktif}`} subtitle="semua surat principal ini yang berlaku bulan ini, baris dari grid ditambahkan di bawahnya">
                     <div className="fi-sect-in">
                         <div className="fi-page-bar">
                             <FormField label="Bulan Summary">{(a11y) => <input {...a11y} className="fi-input" type="month" value={bulanAktif} onChange={(e) => { setBulanSummary(e.target.value); setHasilFinal(null); }} />}</FormField>

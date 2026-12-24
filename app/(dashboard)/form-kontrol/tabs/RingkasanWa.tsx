@@ -12,6 +12,7 @@ import { useCallback, useState } from "react";
 import { Eye, RefreshCw, Save, Send } from "lucide-react";
 import { Button, MessageStrip, Section, Skeleton, StatusBadge } from "@/components/fiori/core";
 import { ConfirmDialog, useLoad, type Load } from "@/components/fiori/interactive";
+import { tanggalWita } from "@/lib/tampil";
 import { ambilFk, tulisFk, useIzinFk } from "../shared";
 
 type Grup = { id: string; nama: string };
@@ -49,7 +50,7 @@ export default function RingkasanWa() {
 
     // Saat memuat ulang data lama tetap tampil (useLoad); tanpa data sama sekali = galat atau kerangka.
     const d = load.data;
-    if (!d) return <Section title="Ringkasan WA 16.30">{load.status === "galat" ? <MessageStrip tone="neg" title={load.error ?? "Setelan Ringkasan WA belum berhasil dimuat."} /> : <Skeleton rows={3} />}</Section>;
+    if (!d) return <Section title="Ringkasan WA 16.30"><div className="fi-sect-in">{load.status === "galat" ? <MessageStrip tone="neg" title={load.error ?? "Setelan Ringkasan WA belum berhasil dimuat."} /> : <Skeleton rows={3} />}</div></Section>;
     const pilihan = draf ?? Object.fromEntries(Object.entries(d.grup).map(([k, v]) => [k, v.chatId]));
     const berubah = draf !== null && d.penerima.some((p) => (draf[p.kunci] ?? "") !== (d.grup[p.kunci]?.chatId ?? ""));
     const namaGrup = (id: string) => d.grupWa.find((g) => g.id === id)?.nama ?? Object.values(d.grup).find((g) => g.chatId === id)?.nama ?? id;
@@ -81,11 +82,12 @@ export default function RingkasanWa() {
                 <Button icon={<Send className="fi-icon" aria-hidden />} disabled={Boolean(alasanKirim)} disabledReason={alasanKirim}
                     onClick={() => setKirim(true)}>Kirim sekarang</Button>
             </>}>
+            <div className="fi-sect-in">
             <p className="fi-small">Nomor bot: <StatusBadge tone={siapKirim ? "pos" : "neg"}>{siapKirim ? "Tersambung" : d.status}</StatusBadge>{" "}
                 {!siapKirim && (KET_STATUS[d.status] ?? d.galat ?? "")}</p>
-            <p className="fi-small fi-muted">Masukkan nomor bot ke grup WhatsApp tim, lalu pilih grupnya di bawah. Grup SPV menerima rincian per salesman (kunjungan, order, tagih vs Form Tagihan, laporan sore); grup SM menerima satu baris per SPV.</p>
+            <p className="fi-small fi-muted">Masukkan nomor bot ke grup WhatsApp tim, lalu pilih grupnya. Grup SPV menerima rincian per salesman, grup SM satu baris per SPV.</p>
             {info && <MessageStrip tone={info.tone} title={info.teks} onClose={() => setInfo(null)} />}
-            <table className="fi-table">
+            <div className="overflow-x-auto"><table className="fi-table">
                 <thead><tr><th scope="col">Penerima</th><th scope="col">Grup WhatsApp</th><th scope="col"><span className="sr-only">Aksi</span></th></tr></thead>
                 <tbody>
                     {d.penerima.map((p) => {
@@ -106,23 +108,24 @@ export default function RingkasanWa() {
                         );
                     })}
                 </tbody>
-            </table>
-            {berubah && <Button variant="primary" icon={<Save className="fi-icon" aria-hidden />} busy={sibuk === "simpan"} disabled={Boolean(izin)} disabledReason={izin} onClick={simpan}>Simpan pemetaan grup</Button>}
-            {d.hasil && <p className="fi-small">Terakhir ({d.hasil.pemicu}, {jam(d.hasil.pada)}, ringkasan {d.hasil.tanggal}): terkirim {d.hasil.terkirim.length}
-                {d.hasil.lewati.length > 0 && `, tanpa salesman ${d.hasil.lewati.length}`}{d.hasil.gagal.length > 0 && `, GAGAL ${d.hasil.gagal.length}: ${d.hasil.gagal.map((g) => `${g.kunci} (${g.pesan})`).join("; ")}`}</p>}
+            </table></div>
+            {berubah && <Button variant="primary" className="justify-self-start" icon={<Save className="fi-icon" aria-hidden />} busy={sibuk === "simpan"} disabled={Boolean(izin)} disabledReason={izin} onClick={simpan}>Simpan pemetaan grup</Button>}
+            {d.hasil && <p className="fi-small">Terakhir ({d.hasil.pemicu}, {jam(d.hasil.pada)}, ringkasan {tanggalWita(d.hasil.tanggal)}): terkirim {d.hasil.terkirim.length}
+                {d.hasil.lewati.length > 0 && `, tanpa salesman ${d.hasil.lewati.length}`}{d.hasil.gagal.length > 0 && `, gagal ${d.hasil.gagal.length}: ${d.hasil.gagal.map((g) => `${g.kunci} (${g.pesan})`).join("; ")}`}</p>}
             {pesan && (
-                <div className="fi-sect">
-                    <Button variant="tertiary" onClick={() => setPesan(null)}>Tutup pratinjau</Button>
+                <div className="grid gap-3">
+                    <Button className="justify-self-start" onClick={() => setPesan(null)}>Tutup pratinjau</Button>
                     {pesan.map((m) => (
                         <figure key={m.kunci}>
                             <figcaption className="fi-small"><strong>{m.kunci.replace(":", " ")}</strong>{pilihan[m.kunci] ? ` → ${namaGrup(pilihan[m.kunci])}` : " (tidak dikirimi)"}</figcaption>
-                            <pre className="fi-small" style={{ whiteSpace: "pre-wrap" }}>{m.teks ?? "Tidak ada salesman berjadwal hari ini — tidak dikirim."}</pre>
+                            <pre className="fi-small" style={{ whiteSpace: "pre-wrap" }}>{m.teks ?? "Tidak ada salesman berjadwal hari ini, jadi tidak dikirim."}</pre>
                         </figure>
                     ))}
                 </div>
             )}
+            </div>
             <ConfirmDialog open={kirim} onClose={() => setKirim(false)} title="Kirim ringkasan hari ini sekarang?"
-                description="Pesan WhatsApp sungguhan dikirim ke grup terpilih. Pengiriman otomatis 16.30 tetap berjalan (bisa terkirim dua kali bila dikirim manual sebelum 16.30)."
+                description="Pesan WhatsApp sungguhan dikirim ke grup terpilih. Kiriman otomatis 16.30 tetap berjalan, jadi grup bisa menerima dua kali."
                 facts={[["Grup terpilih", String(nTerpeta)], ["Server WA", d.status]]} confirmLabel="Kirim sekarang" confirmDisabled={izin}
                 onConfirm={async () => {
                     const r = await fetch("/api/form-kontrol/ringkasan-wa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aksi: "kirim" }) });

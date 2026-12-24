@@ -13,12 +13,13 @@
 
 import { useCallback, useState } from "react";
 import { Check, MapPin, RefreshCw, Upload, X } from "lucide-react";
-import { Button, EmptyState, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column } from "@/components/fiori/core";
+import { Button, EmptyState, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column, Nama } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import { LABEL_STATUS_TITIK, type StatusTitik } from "@/lib/form-kontrol/radius";
-import { KOSONG, waktuWita } from "@/lib/tampil";
+import { KOSONG, tanggalWita, waktuWita } from "@/lib/tampil";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { ambilFk, tulisFk, useIzinFk, type Scope } from "../shared";
+import { namaSaja } from "@/lib/nama";
 
 const API = "/api/form-kontrol/lokasi";
 type Ringkasan = { tokoJks: number; fix: number; validasi: number; tanpaTitik: number; pengajuanMenunggu: number };
@@ -65,7 +66,7 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
 
     const r = ringkas.data;
     const kolomAjuan: Column<Ajuan>[] = [
-        { key: "t", header: "Toko · salesman", cell: (a) => <><b>{a.custName ?? a.custCode}</b><span className="fi-codes">{a.custCode} · {a.salesCode} · {a.principle}</span></> },
+        { key: "t", header: "Toko · salesman", cell: (a) => <><b><Nama tanpaKode>{a.custName ?? a.custCode}</Nama></b><span className="fi-codes">{a.custCode} · {a.salesCode} · {a.principle}</span></> },
         { key: "w", header: "Kunjungan", cell: (a) => <span className="grid">{TAHAP[a.tahap]} {tanggalPanjang(a.tanggal)}<span className="fi-small fi-muted">diajukan {waktuWita(a.diajukanPada)}</span></span> },
         { key: "j", header: "Jarak dari titik toko", cell: (a) => <span className="grid"><span className="fi-tnum">{angka(a.jarakM)} m (batas {a.radiusM} m)</span>
             <span className="fi-small fi-muted">{LABEL_STATUS_TITIK[a.statusTitik]} · akurasi GPS ±{angka(a.akurasi)} m</span></span> },
@@ -88,11 +89,9 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
                 <Button variant="primary" icon={<Upload className="fi-icon" aria-hidden />} disabled={Boolean(izin)} disabledReason={izin}
                     onClick={() => { setBerkas(null); setUnggah(true); }}>Unggah status titik</Button>
             </div>
-            <p className="fi-small fi-muted">
-                Check-in dan check-out salesman harus dekat titik toko: titik fix maks. 20 m, titik yang perlu validasi maks. 100 m. Di luar batas, salesman
-                mengajukan ke IT dengan alasan dan kunjungannya tetap berlanjut. Toko tanpa titik tidak dibatasi; titik check-in salesman dikumpulkan di
-                Antrean perbaikan lokasi untuk dipilih yang paling akurat.
-            </p>
+            <p className="fi-small fi-muted">Salesman check-in dan check-out dekat titik toko: maks. 20 m untuk titik fix, 100 m untuk titik yang perlu validasi.</p>
+            <details><summary>Di luar batas atau toko tanpa titik</summary><p className="fi-small">Di luar batas, salesman mengajukan ke IT dengan alasan dan kunjungannya tetap berlanjut. Toko tanpa titik tidak dibatasi; titik check-in-nya
+                dikumpulkan di Antrean perbaikan lokasi untuk dipilih yang paling akurat.</p></details>
             {hasil && <MessageStrip tone="pos" title="Tersimpan." onClose={() => setHasil("")}>{hasil}</MessageStrip>}
             {ringkas.status === "galat" && <MessageStrip tone="neg" title="Ringkasan gagal dimuat.">{ringkas.error}</MessageStrip>}
             {r && <KeyValues items={[["Toko JKS aktif", angka(r.tokoJks)], ["Titik fix (20 m)", angka(r.fix)], ["Perlu validasi (100 m)", angka(r.validasi)],
@@ -109,7 +108,7 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
                 <ResponsiveTable title="Pengajuan lokasi" count={ajuan.data?.length ?? 0} columns={kolomAjuan} rows={ajuan.data ?? []} rowKey={(a) => a.id}
                     status={ajuan.status} error={ajuan.error} onRetry={muatAjuan}
                     empty={{ title: "Tidak ada pengajuan", message: statusAjuan === "menunggu" ? "Semua check-in/check-out dalam batas titik toko." : "Belum ada pengajuan dengan status ini." }}
-                    mobileItem={(a) => <ListItem doc={a.custCode} title={a.custName ?? a.custCode} amount={<span className="fi-tnum">{angka(a.jarakM)} m</span>}
+                    mobileItem={(a) => <ListItem nama={a.custName ?? a.custCode} title={a.custName ? a.custCode : undefined} amount={<span className="fi-tnum">{angka(a.jarakM)} m</span>}
                         meta={`${TAHAP[a.tahap]} ${tanggalPanjang(a.tanggal)} · ${a.salesCode} · batas ${a.radiusM} m · ${a.alasan}`}
                         badge={<StatusBadge tone={TONE_AJUAN[a.status]}>{a.status}</StatusBadge>} />} />
             </Section>
@@ -121,7 +120,7 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
                     {(antrean.data ?? []).map((t) => (
                         <li key={t.custCode} className="grid gap-2 border-t px-4 py-3" style={{ borderColor: "var(--line)" }}>
                             <div className="flex flex-wrap items-center gap-2">
-                                <b>{t.custName}</b><span className="fi-codes">{t.custCode}</span>
+                                <b><Nama tanpaKode>{t.custName}</Nama></b><span className="fi-codes">{t.custCode}</span>
                                 <StatusBadge tone={t.titikSekarang ? "warn" : "neu"}>{t.titikSekarang ? LABEL_STATUS_TITIK[t.titikSekarang.status] : "Tanpa titik"}</StatusBadge>
                             </div>
                             <span className="fi-small fi-muted">{[t.alamat, t.kota].filter(Boolean).join(", ") || KOSONG}</span>
@@ -144,7 +143,7 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
                                             <span className="fi-mono">{c.salesCode}</span> {tanggalPanjang(c.tanggal)} · akurasi {c.akurasi === null ? KOSONG : `±${angka(c.akurasi)} m`}
                                             <Peta lat={c.lat} lng={c.lng} label="Lihat" nama={`${t.custName}, check-in ${c.salesCode}`} />
                                             <Button variant="tertiary" disabled={Boolean(izin)} disabledReason={izin}
-                                                onClick={() => setTetapkan({ toko: t, lat: c.lat, lng: c.lng, asal: `check-in ${c.salesCode} ${c.tanggal}` })}>Pakai titik ini…</Button>
+                                                onClick={() => setTetapkan({ toko: t, lat: c.lat, lng: c.lng, asal: `check-in ${c.salesCode} ${tanggalWita(c.tanggal)}` })}>Pakai titik ini…</Button>
                                         </li>
                                     ))}
                                 </ul>
@@ -155,7 +154,7 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
             </Section>
 
             <ConfirmDialog open={unggah} onClose={() => setUnggah(false)} tag="Validasi Lokasi" title="Terapkan status titik toko?"
-                description="Toko di sheet 1_SANGAT_BERBEDA, 2_BERBEDA, dan 3_ALAMAT_KELIRU menjadi perlu validasi (batas 100 m). Baris yang kolom LATITUDE BENAR dan LONGITUDE BENAR-nya sudah diisi menjadi titik fix (batas 20 m) dengan titik baru itu. Toko lain tidak berubah."
+                description="Toko di sheet 1_SANGAT_BERBEDA, 2_BERBEDA, dan 3_ALAMAT_KELIRU menjadi perlu validasi (100 m). Bila LATITUDE BENAR dan LONGITUDE BENAR terisi, titiknya diganti dan menjadi fix (20 m). Toko lain tidak berubah."
                 confirmLabel="Terapkan status" confirmDisabled={berkas ? undefined : "Pilih berkas dulu"}
                 onConfirm={async () => {
                     const fd = new FormData();
@@ -172,8 +171,8 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
             </ConfirmDialog>
 
             <ConfirmDialog open={setuju !== null} onClose={() => setSetuju(null)} tag="Pengajuan lokasi" title={`Setujui ${setuju ? TAHAP[setuju.tahap].toLowerCase() : ""} di luar batas?`}
-                description="Kunjungan dianggap sah. Pindahkan titik toko HANYA bila sudah dipastikan (peta / foto check-in) bahwa lokasi salesman adalah toko itu: titik baru menjadi titik fix (batas 20 m)."
-                facts={setuju ? [["Toko", `${setuju.custName ?? setuju.custCode} · ${setuju.custCode}`], ["Salesman", setuju.salesCode],
+                description="Kunjungan dianggap sah. Pindahkan titik toko hanya bila peta atau foto check-in memastikan salesman memang di toko itu. Titik baru menjadi fix (20 m)."
+                facts={setuju ? [["Toko", `${namaSaja(setuju.custName ?? setuju.custCode)} · ${setuju.custCode}`], ["Salesman", setuju.salesCode],
                     ["Jarak", `${angka(setuju.jarakM)} m dari titik toko (batas ${setuju.radiusM} m)`], ["Akurasi GPS salesman", `±${angka(setuju.akurasi)} m`]] : []}
                 confirmLabel="Setujui"
                 onConfirm={async () => {
@@ -192,7 +191,7 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
             <ConfirmDialog open={tolak !== null} onClose={() => setTolak(null)} tag="Pengajuan lokasi" tone="negative"
                 title={`Tolak ${tolak ? TAHAP[tolak.tahap].toLowerCase() : ""} di luar batas?`}
                 description="Kunjungan ini ditandai tidak sah di Supervisor Review. Titik toko tidak berubah."
-                facts={tolak ? [["Toko", `${tolak.custName ?? tolak.custCode} · ${tolak.custCode}`], ["Salesman", tolak.salesCode],
+                facts={tolak ? [["Toko", `${namaSaja(tolak.custName ?? tolak.custCode)} · ${tolak.custCode}`], ["Salesman", tolak.salesCode],
                     ["Jarak", `${angka(tolak.jarakM)} m dari titik toko (batas ${tolak.radiusM} m)`]] : []}
                 reason={{ label: "Alasan penolakan (dibaca salesman dan SPV)", min: 5 }}
                 confirmLabel="Tolak pengajuan"
@@ -206,13 +205,13 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
 
             <ConfirmDialog open={tetapkan !== null} onClose={() => setTetapkan(null)} tag="Antrean perbaikan lokasi" title="Tetapkan titik toko?"
                 description="Titik ini menjadi titik fix toko: check-in dan check-out berikutnya harus dalam 20 m."
-                facts={tetapkan ? [["Toko", `${tetapkan.toko.custName} · ${tetapkan.toko.custCode}`], ["Sumber", tetapkan.asal],
+                facts={tetapkan ? [["Toko", `${namaSaja(tetapkan.toko.custName)} · ${tetapkan.toko.custCode}`], ["Sumber", tetapkan.asal],
                     ["Titik", `${tetapkan.lat.toFixed(6)}, ${tetapkan.lng.toFixed(6)}`]] : []}
                 confirmLabel="Tetapkan titik"
                 onConfirm={async () => {
                     const t = tetapkan!;
                     await tulisFk(API, { body: { aksi: "tetapkan", custCode: t.toko.custCode, lat: t.lat, lng: t.lng }, gagal: "Titik toko belum tersimpan." });
-                    setHasil(`Titik ${t.toko.custName} ditetapkan (fix).`);
+                    setHasil(`Titik ${namaSaja(t.toko.custName)} ditetapkan (fix).`);
                     setTetapkan(null);
                     muatSemua();
                 }} />

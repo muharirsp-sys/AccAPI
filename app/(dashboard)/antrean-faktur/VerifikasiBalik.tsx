@@ -115,7 +115,7 @@ export default function VerifikasiBalik({ bolehUbah, load, muatUlang }: { bolehU
                             {r.status === "tak-terperiksa" && <span className="fi-small fi-why">{r.reason}</span>}
                             {r.foundWhileUnknown && <span className="fi-small fi-why">Fakturnya ada. Selesaikan baris Tidak pasti di antrean (Selesaikan…).</span>}
                             {r.findings.length > 0 && (
-                                <ul className="fi-small" style={{ margin: 0, paddingLeft: 18 }}>
+                                <ul className="fi-small fi-titik">
                                     {r.findings.map((f, i) => (
                                         <li key={i} className={f.dijelaskan ? "fi-subtle" : undefined}>
                                             {f.line ? `baris ${f.line} · ` : ""}<span title={f.field}>{labelField(f.field)}</span>: dikirim <span className="fi-mono">{f.expected}</span>, di Accurate <span className="fi-mono">{f.actual}</span>
@@ -166,7 +166,7 @@ export default function VerifikasiBalik({ bolehUbah, load, muatUlang }: { bolehU
                     : `Terima sales di Accurate untuk SO ${tanya.r.soNo ?? tanya.r.orderId}?`}
                 description={tanya?.cabut
                     ? "Selisihnya terbuka lagi dan kembali dihitung sebagai belum dijelaskan. Penjelasan lama dan alasan Anda tersimpan di jejak pencabutan. Tidak ada yang berubah di Accurate."
-                    : "Sales di faktur Accurate dianggap benar dan selisih sales ditandai dijelaskan atas nama Anda, dengan alasan di bawah. Selisih isi, bila ada, tetap terbuka. Tidak ada yang berubah di Accurate."}
+                    : "Sales di faktur Accurate dianggap benar, atas nama Anda dan dengan alasan di bawah. Selisih isi, bila ada, tetap terbuka. Tidak ada yang berubah di Accurate."}
                 facts={!tanya ? [] : [
                     ["Faktur", tanya.r.invoiceNumber || "belum ketemu di salinan"],
                     ["SO", tanya.r.soNo ?? tanya.r.orderId],

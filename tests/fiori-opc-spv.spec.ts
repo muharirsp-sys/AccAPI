@@ -389,7 +389,7 @@ test("Data selisih: ajukan pengembalian lewat dialog (payload kode lama); PDF su
     const main = page.locator("main");
     await main.getByRole("group", { name: "Tampilan antrean" }).getByRole("button", { name: /Data selisih/ }).click(NAV);
     await expect(page).toHaveURL(/view=selisih/);
-    await expect(main.getByText("Supervisor wajib mengajukan pengembalian dana")).toBeVisible();
+    await expect(main.getByText("Ajukan pengembalian dana supaya batch bisa ditutup")).toBeVisible();
     await expect(main.getByText("Rp 450.000 perlu kembali · Menunggu pengembalian")).toBeVisible(); // old 3786–3807
     await expect(antrean(page).getByRole("link")).toHaveCount(1);
     await antrean(page).getByRole("link", { name: /008\/HEINZ\/09\/2026/ }).click();

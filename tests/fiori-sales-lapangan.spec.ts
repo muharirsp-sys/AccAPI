@@ -76,6 +76,12 @@ for (const [w, nama] of [[390, "390"], [1366, "1366"]] as const) test(`Kinerja S
     await page.goto("/form-kontrol?tab=kinerja", NAV);
     const main = page.locator("main");
     await expect(main.getByText("1 dari 2 Sales belum punya target bulan ini.")).toBeVisible(NAV);
+    if (w === 390) { // garis pemisah di bawah tombol Rincian, bukan di atasnya: tombolnya milik Sales yang namanya di atas
+        const li = main.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Rincian SALES S-01" }) });
+        const garis = (el: Element) => parseFloat(getComputedStyle(el).borderBottomWidth);
+        expect(await li.evaluate(garis)).toBeGreaterThan(0);
+        expect(await li.locator(".fi-li").evaluate(garis)).toBe(0);
+    }
     await main.getByRole("button", { name: "Rincian SALES S-01" }).filter({ visible: true }).click();
     await expect(main.getByText("30 dari 32 (93,8%)").filter({ visible: true })).toBeVisible();
     await expect(main.getByText("Tinjau sesudah nota lunas").filter({ visible: true })).toBeVisible();

@@ -100,7 +100,7 @@ export default function DataPrincipal({ permKeys }: { permKeys: string[] }) {
                     <ul className="fi-list" style={{ display: "block" }} aria-label="Daftar principal">
                         {tampil.map((x) => (
                             <li key={x.id} className="fi-wl-row">
-                                <ListItem doc={x.code} title={x.name} meta={`${x.variants.length} varian · ${x.aliases.length} alias`}
+                                <ListItem nama={x.name} title={x.code} meta={`${x.variants.length} varian · ${x.aliases.length} alias`}
                                     badge={<StatusBadge tone={x.isActive ? "pos" : "neu"}>{x.isActive ? "Aktif" : "Nonaktif"}</StatusBadge>}
                                     current={x.id === pilihId} onClick={() => setPilihId(x.id)} />
                             </li>
@@ -159,7 +159,7 @@ export default function DataPrincipal({ permKeys }: { permKeys: string[] }) {
                 </div>
             </Section>
 
-            <Section id="p-alias" title="Alias" subtitle="ejaan yang dikenali sistem sebagai nama principal; satu ejaan = satu principal"
+            <Section id="p-alias" title="Alias" subtitle="ejaan lain nama principal, satu ejaan hanya untuk satu principal"
                 actions={bolehTulis ? <Button icon={<Plus className="fi-icon" aria-hidden />} disabled={Boolean(kunciPrincipal)} disabledReason={kunciPrincipal} onClick={() => buka({ jenis: "alias-baru" })}>Tambah alias…</Button> : undefined}>
                 <div className="fi-sect-in">
                     {p.aliases.length === 0 ? <p className="fi-muted">Belum ada alias.</p> : (
@@ -182,7 +182,7 @@ export default function DataPrincipal({ permKeys }: { permKeys: string[] }) {
                 </div>
             </Section>
 
-            <Section id="p-riwayat" title="Riwayat" subtitle="pembuatan, aktif/nonaktif, dan penghapusan alias, terbaru dulu">
+            <Section id="p-riwayat" title="Riwayat" subtitle="terbaru dulu">
                 <RiwayatPrincipal key={`${p.id}-${versi}`} id={p.id} />
             </Section>
 
@@ -221,7 +221,7 @@ export default function DataPrincipal({ permKeys }: { permKeys: string[] }) {
             </header>
             {!bolehTulis && (
                 <MessageStrip tone="info" title="Baca-saja.">
-                    Akun Anda punya izin Lihat Principles. Menambah principal, varian, alias, dan mengubah status butuh Upload Principles (menghapus alias: Hapus Principles).
+                    Akun Anda hanya bisa melihat. Menambah principal, varian, alias, dan mengubah status butuh izin Upload Principles; menghapus alias butuh Hapus Principles.
                 </MessageStrip>
             )}
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.teks} onClose={() => setPesan(null)} />}

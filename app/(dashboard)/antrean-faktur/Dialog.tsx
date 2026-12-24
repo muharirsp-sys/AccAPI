@@ -153,8 +153,7 @@ export function KirimDialog({ dipilih, tanggal, saringanAktif, onClose, onTerkir
                         </details>
                     )}
                     <MessageStrip tone="warn" title="Faktur yang terbentuk di Accurate tidak bisa ditarik dari aplikasi ini.">
-                        Setelah terkirim, isinya dibaca balik dan dibandingkan per baris. Bila Accurate tidak menjawab, faktur itu ditandai Tidak pasti dan
-                        pengiriman berhenti. Dikirim dengan sesi Accurate Anda; nama Anda tercatat sebagai pengirim.
+                        Isi faktur dibaca balik dan dibandingkan per baris. Bila Accurate tidak menjawab, faktur itu ditandai Tidak pasti dan pengiriman berhenti. Nama Anda tercatat sebagai pengirim.
                     </MessageStrip>
                 </>
             )}
@@ -200,8 +199,7 @@ function BlokPencarian({ cari }: { cari: HasilCari }) {
         <div className="fi-panel" style={{ boxShadow: "none", border: "1px solid var(--line)" }} role="status">
             <b>Tidak ditemukan di Accurate</b>
             <span className="fi-small fi-subtle">
-                {p.diperiksa} faktur pelanggan ini sejak SO masuk antrean diperiksa satu per satu; tidak satu pun membawa kunci SO ini.
-                Ini bukan bukti mutlak: faktur yang kuncinya terhapus tidak dikenali.
+                {p.diperiksa} faktur pelanggan ini sejak SO masuk antrean sudah diperiksa, tidak ada yang membawa kunci SO ini. Bukan bukti mutlak: faktur yang kuncinya terhapus tidak dikenali.
             </span>
             {p.calon_tanpa_kunci.length > 0 && (
                 <>
@@ -347,7 +345,7 @@ export function AntreUlangDialog({ row, onClose, onSelesai, onTidakPasti }: {
     };
     return (
         <ConfirmDialog open onClose={onClose} tag="Ditolak" title={`Antre ulang SO ${nomorSo(row)}?`} facts={faktaBaris(row)}
-            description="Sebelum diantrekan, server mencari faktur SO ini di Accurate dengan sesi Accurate Anda. Ketemu: baris menjadi Terposting dan tidak dikirim. Tidak ketemu: baris kembali Antre (belum dikirim). Pencarian gagal: tidak ada yang berubah."
+            description="Server mencari faktur SO ini di Accurate dulu. Ketemu: menjadi Terposting dan tidak dikirim. Tidak ketemu: kembali Antre. Pencarian gagal: tidak ada yang berubah."
             confirmLabel="Cari lalu antre ulang" onConfirm={jalankan} />
     );
 }
@@ -368,7 +366,7 @@ export function BuangDialog({ row, onClose, onSelesai, onTidakPasti }: {
     };
     return (
         <ConfirmDialog open onClose={onClose} tone="negative" tag="Buang baris" title="Buang 1 baris dari antrean?" facts={faktaBaris(row)}
-            description="Fakturnya belum ada di Accurate. Baris dihapus dari antrean; isinya dan alasan Anda tersimpan di riwayat. SO bisa diantrekan lagi dari Order Principal setelah angkanya diperbaiki; saat itu server mencari fakturnya di Accurate dulu."
+            description="Fakturnya belum ada di Accurate. Baris dihapus dari antrean; isinya dan alasan Anda tersimpan di riwayat. SO bisa diantrekan lagi dari Order Principal setelah angkanya diperbaiki."
             reason={{ label: "Alasan buang", placeholder: "mis. harga kategori di batch salah; diunggah ulang setelah diperbaiki" }}
             confirmLabel="Buang baris" onConfirm={jalankan} />
     );

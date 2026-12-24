@@ -11,7 +11,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column } from "@/components/fiori/core";
+import { DaftarNilai, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column } from "@/components/fiori/core";
 import { useLoad } from "@/components/fiori/interactive";
 import { BATAS_FAKTUR_HARI, MENIT_SINGKAT, type BarisKontrol } from "@/lib/supervisor-review/kontrol";
 import { JARAK_JAUH_M } from "@/lib/supervisor-review/kontrak";
@@ -20,6 +20,7 @@ import { angka, rp, tanggalPanjang } from "./bersama";
 
 type Jawaban = { tanggal: string; dari: string; salesman: BarisKontrol[]; pesan?: { kode: string; teks: string } };
 const TIPE = { accapi: "Input AccAPI", principal: "Input sistem principal" } as const;
+const meter = (m: number | null) => (m === null ? "–" : `${angka(m)} m`);
 const persen = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "–");
 
 export default function Kontrol({ tanggal, cabang, principle }: { tanggal: string; cabang: string; principle: string }) {
@@ -72,12 +73,9 @@ export default function Kontrol({ tanggal, cabang, principle }: { tanggal: strin
     return (
         <Section title="Kontrol bulan ini" subtitle={d ? `${tanggalPanjang(d.dari)} s.d. ${tanggalPanjang(d.tanggal)} · JKS, order, dan item super` : undefined}>
             <div className="grid gap-3 px-4 py-3">
-                <p className="fi-small fi-muted">
-                    Kunjungan berstatus ORDER di Form Kontrol harus punya faktur toko itu di Accurate bertanggal hari kunjungan yang sama, untuk Sales
-                    &quot;Input AccAPI&quot; maupun &quot;Input sistem principal&quot;. ORDER tanpa faktur di hari itu masuk daftar di bawah mulai keesokan harinya.
-                    Omzet faktur = total faktur termasuk PPN, dibandingkan dengan target toko dari JKS. Kunjungan GPS: titik check-in dan check-out
-                    dibandingkan dengan titik toko; lebih dari {JARAK_JAUH_M} m = jauh.
-                </p>
+                <p className="fi-small fi-muted">Kunjungan berstatus ORDER harus punya faktur Accurate toko itu di hari yang sama. Yang belum ada masuk daftar di bawah mulai keesokan harinya.</p>
+                <details><summary>Cara hitung</summary><p className="fi-small">Berlaku untuk Sales &quot;Input AccAPI&quot; maupun &quot;Input sistem principal&quot;. Omzet faktur adalah total faktur termasuk PPN, dibandingkan dengan target toko dari JKS.
+                    Kunjungan GPS membandingkan titik check-in dan check-out dengan titik toko; lebih dari {JARAK_JAUH_M} m = jauh.</p></details>
                 {d?.pesan && <MessageStrip tone="warn">{d.pesan.teks}</MessageStrip>}
                 {load.status === "galat" && d && (
                     <MessageStrip tone="neg" title="Gagal memuat ulang.">Yang tampil adalah hasil sebelumnya.{" "}
@@ -87,7 +85,7 @@ export default function Kontrol({ tanggal, cabang, principle }: { tanggal: strin
             <ResponsiveTable title="Kontrol per salesman" count={rows.length} columns={kolom} rows={rows} rowKey={(r) => r.salesCode}
                 status={d ? (load.status === "galat" ? "siap" : load.status) : load.status} error={load.error} onRetry={muatUlang}
                 empty={{ title: "Tidak ada salesman", message: d?.pesan?.teks ?? "Tidak ada salesman dalam cakupan dan saringan ini." }}
-                mobileItem={(r) => <ListItem doc={r.nama} title={`ORDER berfaktur ${angka(r.order.berfaktur)}/${angka(r.order.dilaporkan)} · item super ditawarkan ${angka(r.itemSuper.ditawarkan)}/${angka(r.itemSuper.saran)}`}
+                mobileItem={(r) => <ListItem nama={r.nama} title={`ORDER berfaktur ${angka(r.order.berfaktur)}/${angka(r.order.dilaporkan)} · item super ditawarkan ${angka(r.itemSuper.ditawarkan)}/${angka(r.itemSuper.saran)}`}
                     amount={r.target.target ? persen(r.target.realisasi, r.target.target) : undefined}
                     meta={[TIPE[r.sumberOrder], r.order.terlambat ? `${angka(r.order.terlambat)} order tanpa faktur` : "", r.order.gangguan ? `${angka(r.order.gangguan)} menunggu pemulihan` : "",
                         r.pindahan.total ? `pindahan ${angka(r.pindahan.order)}/${angka(r.pindahan.total)}` : "",
@@ -104,14 +102,8 @@ export default function Kontrol({ tanggal, cabang, principle }: { tanggal: strin
                         {terlambat.map((r) => (
                             <li key={r.salesCode} className="py-2">
                                 <b className="fi-small">{r.nama} · {TIPE[r.sumberOrder]}</b>
-                                <ul className="list-disc pl-5">
-                                    {r.orderTerlambat.map((o) => (
-                                        <li key={`${o.custCode}|${o.tanggal}`} className="fi-small">
-                                            {tanggalPanjang(o.tanggal)} · {o.namaToko} ({o.custCode}){o.nomorOrder ? ` · no. order principal ${o.nomorOrder}` : ""}
-                                        </li>
-                                    ))}
-                                    {r.order.terlambat > r.orderTerlambat.length && <li className="fi-small fi-muted">dan {angka(r.order.terlambat - r.orderTerlambat.length)} lainnya</li>}
-                                </ul>
+                                <DaftarNilai items={r.orderTerlambat.map((o) => ({ key: `${o.custCode}|${o.tanggal}`, nama: o.namaToko, ket: `${o.custCode}${o.nomorOrder ? `, no. order principal ${o.nomorOrder}` : ""}`, nilai: tanggalPanjang(o.tanggal) }))} />
+                                {r.order.terlambat > r.orderTerlambat.length && <p className="fi-small fi-muted">dan {angka(r.order.terlambat - r.orderTerlambat.length)} lainnya</p>}
                             </li>
                         ))}
                     </ul>
@@ -126,15 +118,8 @@ export default function Kontrol({ tanggal, cabang, principle }: { tanggal: strin
                         {jauh.map((r) => (
                             <li key={r.salesCode} className="py-2">
                                 <b className="fi-small">{r.nama}</b>
-                                <ul className="list-disc pl-5">
-                                    {r.kunjunganJauh.map((k, i) => (
-                                        <li key={`${k.custCode}|${k.tanggal}|${i}`} className="fi-small">
-                                            {tanggalPanjang(k.tanggal)} · {k.namaToko} ({k.custCode}) · check-in {k.masukM !== null ? `${angka(k.masukM)} m` : "–"}
-                                            {" "}· check-out {k.keluarM !== null ? `${angka(k.keluarM)} m` : "–"} dari toko
-                                        </li>
-                                    ))}
-                                    {(r.gps?.jauh ?? 0) > r.kunjunganJauh.length && <li className="fi-small fi-muted">dan {angka(r.gps.jauh - r.kunjunganJauh.length)} lainnya</li>}
-                                </ul>
+                                <DaftarNilai items={r.kunjunganJauh.map((k, i) => ({ key: `${k.custCode}|${k.tanggal}|${i}`, nama: k.namaToko, ket: k.custCode, nilai: tanggalPanjang(k.tanggal), ketNilai: `masuk ${meter(k.masukM)}, keluar ${meter(k.keluarM)} dari toko` }))} />
+                                {(r.gps?.jauh ?? 0) > r.kunjunganJauh.length && <p className="fi-small fi-muted">dan {angka(r.gps.jauh - r.kunjunganJauh.length)} lainnya</p>}
                             </li>
                         ))}
                     </ul>

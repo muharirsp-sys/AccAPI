@@ -238,7 +238,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                 <header className="fi-page-head">
                     <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><Link href="/orders" onClick={tahanKeluar}>Order Masuk</Link></li><li><span aria-current="page">Order baru</span></li></ol></nav>
                     <div className="fi-page-bar"><h1>Order baru</h1></div>
-                    <p>Harga terisi dari master Accurate menurut kategori dan cabang pelanggan (baca-saja). Diskon dan bonus dihitung server dari aturan promo terbit; angka yang tampil di pratinjau = angka yang dibekukan saat disimpan.</p>
+                    <p>Harga dari master Accurate menurut kategori dan cabang pelanggan. Diskon dan bonus dari aturan promo terbit; yang disimpan sama dengan angka di pratinjau.</p>
                 </header>
                 {!bolehBuat && <MessageStrip tone="warn" title="Akun Anda tidak berhak membuat order.">Minta admin menambahkan izin buat order ke grup akses Anda.</MessageStrip>}
                 {ragu && (
@@ -260,7 +260,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                 )}
                 {draf && nPetugas > 0 && <MessageStrip tone="info" title="Belum disimpan.">{nPetugas} barang memakai harga petugas (harga master belum ada).</MessageStrip>}
 
-                <Section title="Pelanggan" subtitle="cari nama atau kode; cabang, channel, dan kategori harga dari master">
+                <Section title="Pelanggan" subtitle="cari nama atau kode">
                     <div className="fi-sect-in">
                         <PemilihPelanggan state={pel.state} peran="petugas" saringCabang onPilih={pilihPelanggan} onLepas={pel.lepas}
                             onBacaUlang={(kode) => { void pel.bacaKode(kode); }} />
@@ -370,7 +370,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                 </Section>
 
                 {pratinjau?.status === "siap" && pratinjau.result && net !== null && (
-                    <Section title="Perkiraan" subtitle="pratinjau = yang dibekukan saat disimpan">
+                    <Section title="Perkiraan" subtitle="angka ini dikunci saat order disimpan">
                         <div className="fi-sect-in">
                             <PanelPromo result={pratinjau.result} suggestions={pratinjau.suggestions} nTanpaHarga={nTanpaHarga} saranRingkasan={saranRingkasan} namaBarang={namaBarang} ppn
                                 catatan={`Perkiraan memakai harga master${nPetugas ? `; ${nPetugas} barang memakai harga petugas (harga master belum ada)` : ""}. Angka akhir faktur dihitung Accurate saat Kirim.`} />
@@ -384,7 +384,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
             </FooterToolbar>
             <ConfirmDialog open={calon !== null && bedaCabang !== null} onClose={() => setCalon(null)} tone="negative" tag="Ganti pelanggan"
                 title={`Ganti pelanggan ke ${calon?.name ?? ""}?`}
-                description={`${calon?.name ?? "Pelanggan ini"} ada di cabang ${calon?.branchName ?? ""}. Pelanggan hanya bisa dipesankan barang cabangnya sendiri, jadi barang di order ini yang bukan milik cabang ${calon?.branchName ?? ""} dibuang. Yang sudah diisi di barisnya hilang.`}
+                description={`${calon?.name ?? "Pelanggan ini"} ada di cabang ${calon?.branchName ?? ""}. Barang yang bukan milik cabang itu dibuang dari order, termasuk isian di barisnya.`}
                 facts={[
                     ["Pelanggan sekarang", pelanggan ? `${pelanggan.name} · cabang ${pelanggan.branchName}` : KOSONG],
                     ["Barang dibuang", `${bedaCabang?.dibuang.length ?? 0} baris`],
@@ -395,7 +395,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                 title={dialog === "ulang" ? `Simpan lagi order untuk ${outlet || kodePel}?` : `Simpan order untuk ${outlet || kodePel}?`}
                 tone={dialog === "ulang" ? "negative" : "primary"}
                 description={dialog === "ulang"
-                    ? "Jawaban simpan sebelumnya tidak pasti. Bila order itu sudah tersimpan (periksa Order Masuk), simpanan ini bisa ditolak sebagai dugaan order ganda, atau tercatat dua kali bila barangnya berbeda."
+                    ? "Jawaban simpan sebelumnya tidak pasti. Periksa Order Masuk dulu: bila sudah tersimpan, simpanan ini bisa ditolak sebagai dugaan order ganda atau tercatat dua kali."
                     : berubahKini
                         ? `Angka berubah sejak pratinjau sebelumnya: netto ${berubahKini.lama !== null ? rupiah(berubahKini.lama) : KOSONG} menjadi ${rupiah(berubahKini.baru)}. Simpan hanya bila angka baru ini sudah Anda periksa. Diskon dan bonus dibekukan pada order; faktur belum dibuat.`
                         : "Diskon dan bonus dihitung server dari aturan promo terbit lalu dibekukan pada order, sama dengan pratinjau. Faktur belum dibuat; order diantrekan dari halamannya."}

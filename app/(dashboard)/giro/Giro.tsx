@@ -66,7 +66,7 @@ export default function Giro({ kunciAwal }: { kunciAwal: string | null }) {
         <header className="fi-page-head">
             <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">Giro</span></li></ol></nav>
             <div className="fi-page-bar"><h1>Giro</h1></div>
-            <p>Satu baris per lembar giro, disatukan dari laporan Sales, setoran Kasir, dan pelunasan Accurate menurut nomornya. Memuat giro yang jatuh tempo sejak 1 Desember 2026.</p>
+            <p>Satu baris per lembar giro yang jatuh tempo sejak 1 Desember 2026. Sumbernya laporan Sales, setoran Kasir, dan pelunasan Accurate.</p>
             <div className="flex flex-wrap items-end gap-3">
                 <FormField label="Status">
                     {(a) => (

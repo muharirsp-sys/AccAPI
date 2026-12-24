@@ -163,7 +163,7 @@ export function PemilihPelanggan({ state, peran, onPilih, onLepas, onBacaUlang, 
                     <ul className="fi-list" style={{ display: "block", border: "1px solid var(--line)", borderRadius: "var(--r-sm)", overflow: "hidden", margin: 0 }} aria-label="Hasil pencarian pelanggan">
                         {items.map((p) => (
                             <li key={p.id}>
-                                <ListItem doc={p.customerNo} title={p.name} onClick={() => pilihItem(p)}
+                                <ListItem nama={p.name} title={p.customerNo} onClick={() => pilihItem(p)}
                                     meta={`Cabang ${p.branchName} · ${p.channel ? `channel ${p.channel}` : "channel belum ada"}`}
                                     badge={p.priceCategoryName ? <span className="fi-small fi-muted">harga {p.priceCategoryName}</span> : undefined} />
                             </li>

@@ -17,7 +17,7 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Check, Pencil, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
-import { Button, ErrorState, FooterToolbar, ListItem, MessageStrip, ResponsiveTable, Section, Skeleton, StatusBadge, VariantNote, type Column, type Tone } from "@/components/fiori/core";
+import { Button, ErrorState, FooterToolbar, ListItem, MessageStrip, ResponsiveTable, Section, Skeleton, StatusBadge, VariantNote, type Column, type Tone, Nama } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard } from "@/components/fiori/interactive";
 import { DEFAULT_KONSTANTA } from "@/lib/insentif-konstanta";
 import { parsePaymentDate, todayWita } from "@/lib/insentif-payment-date";
@@ -235,7 +235,7 @@ export default function Pembayaran({ permKeys }: { permKeys: string[] }) {
     // Konstanta tersimpan tak terbaca: nominal di layar dihitung server dengan BAWAAN — tidak boleh ditandai lunas (route juga menolak).
     const konstantaSementara = dash.data?.konstantaSumber === "gagal_baca";
     const terkunci = memuat ? "Menunggu data selesai dimuat"
-        : konstantaSementara ? "Konstanta insentif gagal dibaca; nominal belum pasti. Muat ulang setelah Pengaturan terbaca"
+        : konstantaSementara ? "Pengaturan insentif gagal dibaca, jadi nominal belum pasti. Muat ulang setelah Pengaturan terbaca"
             : gagalMuat.length ? `Data ${gagalMuat.join(", ")} gagal dimuat; muat ulang dulu sebelum menandai` : undefined;
     const alasanTandai = !izinBayar ? "Butuh izin kelola pembayaran insentif"
         : terkunci ?? (dipilih.length === 0 ? "Pilih penerima yang belum dibayar dulu" : undefined);
@@ -327,7 +327,7 @@ export default function Pembayaran({ permKeys }: { permKeys: string[] }) {
     );
 
     const kolom: Column<Baris>[] = [
-        { key: "penerima", header: "Penerima", cell: (r) => <><b>{r.salesName}</b><span className="fi-sub"><span className="fi-mono">{r.salesCode}</span></span></> },
+        { key: "penerima", header: "Penerima", cell: (r) => <><b><Nama tanpaKode>{r.salesName}</Nama></b><span className="fi-sub"><span className="fi-mono">{r.salesCode}</span></span></> },
         { key: "peran", header: "Peran", cell: (r) => LABEL_PERAN[r.role] },
         { key: "principal", header: "Principal", secondary: true, cell: principal },
         { key: "bruto", header: "Bruto", align: "end", cell: (r) => <><b className="fi-tnum">{formatRp(r.total)}</b>{catatan(r)}</> },
@@ -361,7 +361,7 @@ export default function Pembayaran({ permKeys }: { permKeys: string[] }) {
                 </div>
                 {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
                 {konstantaSementara && (
-                    <MessageStrip tone="neg" title="Konstanta insentif tersimpan gagal dibaca.">
+                    <MessageStrip tone="neg" title="Pengaturan insentif gagal dibaca.">
                         Nominal di halaman ini dihitung dengan angka bawaan, jadi Tandai lunas dikunci.{" "}
                         <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatSemua}>Muat ulang</button>
                     </MessageStrip>
@@ -409,8 +409,8 @@ export default function Pembayaran({ permKeys }: { permKeys: string[] }) {
                     mobileItem={(r) => (
                         <div className="fi-wl-row">
                             {kotak(r)}
-                            <ListItem doc={r.salesCode} amount={`Netto ${formatRp(nettoInsentif(nominalLunas(r), k.pph.rate))}`}
-                                title={`${r.salesName} · ${LABEL_PERAN[r.role]}${r.role === "sales" ? ` · ${r.principle}` : ""}`}
+                            <ListItem nama={r.salesName} amount={`Netto ${formatRp(nettoInsentif(nominalLunas(r), k.pph.rate))}`}
+                                title={[r.salesCode, LABEL_PERAN[r.role], r.role === "sales" ? r.principle : ""].filter(Boolean).join(" · ")}
                                 meta={<>Bruto {formatRp(r.total)}{catatan(r)}</>} badge={status(r)} />
                         </div>
                     )}

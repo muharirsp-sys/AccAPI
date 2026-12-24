@@ -23,6 +23,7 @@ import { ambil } from "@/lib/rekapan-nota/ui";
 import { BEBAN, bulanWita, persen, rupiah, tgl, type BebanKey } from "@/lib/promo-ui";
 import { KOSONG, sebabHttp } from "@/lib/tampil";
 import { pesanGalat } from "@/lib/claim-workflow-ui";
+import { namaSaja } from "@/lib/nama";
 
 type Golongan = BebanKey;
 type Row = {
@@ -239,7 +240,8 @@ export default function Normalisasi({ permKeys, awal }: { permKeys: string[]; aw
                 <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><span aria-current="page">Normalisasi Diskon</span></li></ol></nav>
                 <h1>Normalisasi Diskon</h1>
                 <p className="fi-small fi-tnum">Faktur {tgl(from)} sampai {tgl(to)}{principal ? `, ${principal}` : ""}.</p>
-                <p>Potongan tak bertuan pada faktur Accurate, termasuk yang terbit lewat web. Satu baris = satu faktur, satu posisi. Golongkan sebagai Klaim principal atau Beban distributor dengan menunjuk aturan promo dasarnya. Faktur di Accurate tidak diubah; bila faktur atau aturannya berubah sesudah diputuskan, keputusannya tidak dipakai lagi dan muncul di Perlu diputuskan ulang.</p>
+                <p>Potongan di faktur Accurate yang belum jelas penanggungnya. Golongkan sebagai Klaim principal atau Beban distributor.</p>
+                <details><summary>Cara menggolongkan</summary><p className="fi-small">Satu baris berarti satu faktur, satu posisi diskon. Tunjuk aturan promo dasarnya. Faktur di Accurate tidak diubah. Bila faktur atau aturannya berubah sesudah diputuskan, barisnya muncul di Perlu diputuskan ulang.</p></details>
             </header>
 
             {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
@@ -270,7 +272,7 @@ export default function Normalisasi({ permKeys, awal }: { permKeys: string[]; aw
                 selected={bolehUbah ? pilih : undefined} onSelectedChange={bolehUbah ? setPilih : undefined} rowLabel={(g) => `Pilih ${g.invoiceNo} posisi ${g.positions}`}
                 empty={tab === "sudah" ? { title: "Belum ada yang digolongkan pada periode ini" } : tab === "ulang" ? { title: "Tidak ada keputusan lama yang perlu diulang" } : { title: "Tidak ada potongan tak bertuan pada periode ini", message: "Semua potongan punya aturan promo yang berlaku." }}
                 mobileItem={(g) => <ListItem doc={bolehUbah ? <label className="fi-check"><input type="checkbox" aria-label={`Pilih ${g.invoiceNo} posisi ${g.positions}`} checked={pilih.has(g.key)} onChange={() => setPilih((s) => { const n = new Set(s); if (n.has(g.key)) n.delete(g.key); else n.add(g.key); return n; })} />{g.invoiceNo}</label> : g.invoiceNo}
-                    amount={rupiah(g.amount)} title={`${g.customerName} · ${posisiLabel(g.positions)}${g.percent ? ` · ${persen(g.percent)}` : ""}`} meta={tab === "sudah" ? undefined : g.reason}
+                    amount={rupiah(g.amount)} title={`${namaSaja(g.customerName)} · ${posisiLabel(g.positions)}${g.percent ? ` · ${persen(g.percent)}` : ""}`} meta={tab === "sudah" ? undefined : g.reason}
                     badge={tab === "sudah" && BEBAN[g.bucket as Golongan] ? <StatusBadge tone={BEBAN[g.bucket as Golongan].tone}>{BEBAN[g.bucket as Golongan].label}</StatusBadge> : undefined} />} />
 
             {bolehUbah && terpilihGrup.length > 0 && (

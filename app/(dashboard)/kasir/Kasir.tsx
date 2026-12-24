@@ -253,8 +253,7 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
                         disabledReason={!izin.buka ? ALASAN.buka : kunciUmum} onClick={() => setDialog({ jenis: "buka" })}>Buka kembali…</Button>
                 )}
             </div>
-            <p>Tiga angka per orang per tanggal: laporan tagih Sales, setoran yang Anda terima, dan pelunasan yang diinput Admin Incaso ke Accurate. Klop = ketiganya
-                sama; setoran boleh dibulatkan ke atas ke Rp 100.</p>
+            <p>Klop berarti laporan tagih Sales, setoran, dan pelunasan Accurate sama. Setoran boleh dibulatkan ke atas ke Rp 100.</p>
             <div className="flex flex-wrap items-end gap-3">
                 <FormField label="Tanggal">
                     {(a) => <input {...a} className="fi-input" type="date" max={batasHari} value={tanggal} onChange={(e) => gantiTanggal(e.target.value)} />}
@@ -309,9 +308,9 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
                         {h.orang.map((o) => (
                             <li key={o.orang || "tanpa"}>
                                 {/* Nilai utama = nominal yang dipersoalkan; tiga sumber sebaris di judul supaya baris bisa dibandingkan sekilas. */}
-                                <ListItem current={pilih === o.orang} onClick={() => setPilih(o.orang)} doc={namaTampil(o)}
+                                <ListItem current={pilih === o.orang} onClick={() => setPilih(o.orang)} nama={namaTampil(o)}
                                     amount={o.status === "klop" ? "Klop" : o.beda === null ? KOSONG : rp(o.beda)}
-                                    title={`Sales ${o.laporan ? rp(o.laporan.total) : "tanpa laporan"} · Kasir ${o.setoran ? rp(o.setoran.total) : "belum setor"} · Incaso ${o.pelunasan === null ? "belum terbaca" : rp(o.pelunasan)}`}
+                                    title={<><span className="block">Sales {o.laporan ? rp(o.laporan.total) : "tanpa laporan"}</span><span className="block">Kasir {o.setoran ? rp(o.setoran.total) : "belum setor"}</span><span className="block">Incaso {o.pelunasan === null ? "belum terbaca" : rp(o.pelunasan)}</span></>}
                                     meta={o.pelunasan === null ? "Faktur belum terbaca" : `${o.jumlahFaktur ?? 0} faktur`}
                                     badge={badgeOrang(o)} />
                             </li>
@@ -351,7 +350,7 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
                 </Section>
             )}
             {(h.nonKas?.length ?? 0) > 0 && (
-                <Section title="Non-kas" subtitle="retur dan ayat silang; info, tidak dihitung">
+                <Section title="Non-kas" subtitle="retur dan ayat silang, tidak ikut dihitung">
                     <ul aria-label="Pelunasan non-kas" style={{ listStyle: "none", padding: 0, margin: 0 }}>
                         {h.nonKas!.map((x) => <li key={x.pelunasanId}><ListItem doc={x.nomor} amount={rp(x.chequeAmount)} meta={labelMetode(x.metode)} /></li>)}
                     </ul>
@@ -475,13 +474,13 @@ function TigaSumber({ b }: { b: BarisOrang }) {
             b.pelunasanPerBank && (b.pelunasanPerBank[x] ?? "0"), "bank"] as [string, string | null, string | null, string | null, "bank"]) : []),
     ]);
     return (
-        <div className="overflow-x-auto max-sm:[--cell-px:8px]" tabIndex={0} role="region" aria-label="Tabel tiga sumber">
+        <div className="overflow-x-auto max-sm:[--cell-px:6px]" tabIndex={0} role="region" aria-label="Tabel tiga sumber">
             <table className="fi-table" aria-label="Tiga sumber per metode">
                 <thead><tr><th scope="col">Metode</th>{["Sales", "Kasir", "Incaso"].map((x) => <th key={x} scope="col" style={{ textAlign: "end" }}>{x}</th>)}</tr></thead>
                 <tbody>
                     {isi.map(([label, l, k, i, bank]) => (
                         <tr key={`${bank ?? ""}${label}`}>
-                            <th scope="row" style={bank ? { paddingInlineStart: "1.5rem", fontWeight: 400 } : undefined}>{label}</th>
+                            <th scope="row" style={bank ? { paddingInlineStart: "1rem", fontWeight: 400 } : undefined}>{label}</th>
                             {[l, k, i].map((x, n) => <td key={n} className="fi-tnum" style={{ textAlign: "end" }}>{angka(x)}</td>)}
                         </tr>
                     ))}

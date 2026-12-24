@@ -35,7 +35,7 @@ export default function Tindak({ divisi, awal }: { divisi: string[]; awal: strin
                         columns={[{ key: "toko", header: "Toko", cell: (r) => <><Link href={alamatToko(r.no)}>{r.nama}</Link><span className="fi-codes">{r.no}{r.kategori ? `, ${r.kategori}` : ""}</span></> },
                             { key: "alasan", header: "Yang terjadi", cell: (r) => r.alasan }, { key: "kunjungan", header: "Kunjungan terakhir", secondary: true, cell: (r) => (r.kunjungan ? tanggalWita(r.kunjungan) : "Belum tercatat") },
                             { key: "biasa", header: "Belanja biasa per 30 hari", align: "end", cell: (r) => <span className="fi-tnum">{rp(r.biasa)}</span> }]}
-                        mobileItem={(r) => <ListItem href={alamatToko(r.no)} doc={r.nama} amount={rp(r.biasa)} title={r.alasan} meta={r.no} badge={pilih === "kembali" ? <Lencana k={r.kondisi} /> : undefined} />} />
+                        mobileItem={(r) => <ListItem href={alamatToko(r.no)} nama={r.nama} amount={rp(r.biasa)} title={r.alasan} meta={r.no} badge={pilih === "kembali" ? <Lencana k={r.kondisi} /> : undefined} />} />
                     {lagi}
                     {rows.length < jumlah(pilih) && <p className="fi-small fi-muted" style={{ margin: 0, padding: "0 12px 12px" }}>Yang dimuat {angka(rows.length)} toko dengan belanja terbesar.</p>}
                 </>}

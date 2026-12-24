@@ -106,7 +106,7 @@ export default function Audit({ ctx }: PeranProps) {
     return (
         <div style={{ display: "grid", gap: 12 }}>
             <MessageStrip tone="info" title="Koreksi tidak menghapus jejak.">
-                Klaim dan admin dapat membaca, mengekspor, dan mengoreksi log ini (Manager: membaca dan mengekspor); setiap koreksi tercatat sebagai riwayat baru yang menunjuk log asal.
+                Setiap koreksi tercatat sebagai riwayat baru yang menunjuk log asal. Klaim dan admin bisa mengoreksi; Manager hanya membaca dan mengekspor.
             </MessageStrip>
             {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
             {tidakPasti && <MessageStrip tone="warn" title="Hasil koreksi terakhir belum pasti." onClose={() => setTidakPasti(null)}>{tidakPasti}</MessageStrip>}

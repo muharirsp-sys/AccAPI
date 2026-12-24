@@ -105,7 +105,7 @@ export default function Area({ permKeys }: { permKeys: string[] }) {
             <header className="fi-page-head">
                 <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><Link href="/rekapan-nota">Rekapan Nota</Link></li><li><span aria-current="page">Mapping area</span></li></ol></nav>
                 <h1>Mapping area</h1>
-                <p>Outlet yang muncul di nota tetapi belum punya area. Usulan, bukan penetapan: area kosong ketahuan di antrean ini, area salah diam-diam mengirim barang ke rute keliru. Selama belum dipetakan, notanya tidak muncul di lembar area mana pun.</p>
+                <p>Outlet di nota yang belum punya area. Notanya tidak muncul di lembar area mana pun sampai dipetakan. Periksa usulannya dulu: area yang salah mengirim barang ke rute keliru.</p>
             </header>
 
             {galat && <MessageStrip tone="neg" title={galat} onClose={() => setGalat(null)} />}
@@ -136,7 +136,7 @@ export default function Area({ permKeys }: { permKeys: string[] }) {
                     <ResponsiveTable<Baris> title="Outlet tanpa area" count={tersaring.length} columns={kolom} rows={tersaring} rowKey={(o) => o.kode}
                         status={data.status} error={data.error} onRetry={muat}
                         empty={{ title: "Tidak ada outlet yang sesuai saringan", message: "Ubah kata kunci atau keyakinan." }}
-                        mobileItem={(o) => <ListItem doc={o.kode} title={`${o.nama} · ${o.jumlah_nota} nota`} badge={badgeKy(o)}
+                        mobileItem={(o) => <ListItem nama={o.nama} title={`${o.kode} · ${o.jumlah_nota} nota`} badge={badgeKy(o)}
                             meta={<>
                                 <span>{o.usulan ? `Usulan area ${o.usulan} · ` : ""}{o.alasan ?? ""}</span>
                                 {bolehKelola && (

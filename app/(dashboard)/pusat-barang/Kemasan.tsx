@@ -62,7 +62,7 @@ function GantiNama({ izin, otomatis, berubah }: Bersama) {
             {load.data && <ResponsiveTable<BarisGanti> title="Ganti nama" rows={load.data} rowKey={(x) => String(x.id)} empty={{ title: "Belum ada rencana ganti nama" }}
                 columns={[{ key: "nama", header: "Nama baru", cell: (x) => <><b>{x.namaBaru}</b><span className="fi-small" style={{ display: "block" }}>{x.itemNo}, sekarang {x.namaSekarang ?? "tidak ada di Accurate"}</span></> },
                     { key: "status", header: "Status", cell: (x) => <StatusBadge tone={NADA_G[x.status]}>{LABEL_GANTI[x.status]}</StatusBadge> }]}
-                mobileItem={(x) => <ListItem doc={x.itemNo} title={x.namaBaru} meta={`Nama lama ${x.namaLama}`} badge={<StatusBadge tone={NADA_G[x.status]}>{LABEL_GANTI[x.status]}</StatusBadge>} />}
+                mobileItem={(x) => <ListItem nama={x.namaBaru} title={x.itemNo} meta={`Nama lama ${x.namaLama}`} badge={<StatusBadge tone={NADA_G[x.status]}>{LABEL_GANTI[x.status]}</StatusBadge>} />}
                 rincian={{ nama: (x) => x.itemNo, isi: (x) => <RincianGanti key={`${x.id}-${x.status}-${versi}`} g={x} izin={izin} onBuka={(apa) => setBuka({ apa, g: x })} onPeriksa={() => periksa(x)} /> }} />}
             {usul && <DialogUsul onTutup={() => setUsul(false)} onSelesai={(t) => { setUsul(false); selesai(t); }} />}
             {atur && <ConfirmDialog open onClose={() => setAtur(false)} title={otomatis ? "Matikan ganti nama otomatis?" : "Nyalakan ganti nama otomatis?"} confirmLabel={otomatis ? "Matikan" : "Nyalakan"} factsAlign="start" reason={{ label: "Alasan", min: CATATAN_MIN }}

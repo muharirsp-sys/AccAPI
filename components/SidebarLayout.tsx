@@ -163,7 +163,7 @@ export default function SidebarLayout({ children, localAuthRole, permKeys, prima
             {drawerOpen && nav("Menu mobile", () => setDrawerOpen(false))}
         </Dialog>
         {/* `data-admin`: Admin = pemegang users.manage (definisi yang sama dengan penjaga "minimal satu admin" di lib/rbac/otorisasi). CSS `.fi-varbox`
-            (catatan "Perilaku hari ini · usulan BL-…", VariantNote) tersembunyi bawaan dan hanya tampil di bawah atribut ini; diputuskan di server
+            ("Catatan Admin", VariantNote) tersembunyi bawaan dan hanya tampil di bawah atribut ini; diputuskan di server
             (SSR) sehingga komponen server maupun klien tak perlu tahu perannya. */}
         <main id="workspace-content" tabIndex={-1} className="fi-shell-main" data-admin={keys.has("users.manage") ? "true" : undefined}>
             <LocalAuthRoleContext.Provider value={localAuthRole ?? null}><PermKeysContext.Provider value={keys}><UserIdContext.Provider value={userId}>{pathDiizinkan ? children : <AccessDenied />}</UserIdContext.Provider></PermKeysContext.Provider></LocalAuthRoleContext.Provider>

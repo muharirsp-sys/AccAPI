@@ -56,7 +56,7 @@ export default function Saya({ permKeys }: { permKeys: string[] }) {
         tampilLalu = false;
         const atur = terlihat.find((h) => h.key === "pengaturan");
         kiniBagian = <EmptyState title="Akun Anda belum ditautkan ke hierarki insentif"
-            message="Tidak ada data yang ditampilkan sampai Admin Sales menautkan akun ini ke identitas Sales Anda. Hubungi Admin Sales bila Anda seharusnya melihat insentif."
+            message="Data tampil sesudah Admin Sales menautkan akun ini. Hubungi Admin Sales bila Anda seharusnya melihat insentif."
             action={atur ? <Link className="fi-btn fi-btn--primary" href={`${atur.href}${bawa}`}>Buka Pengaturan</Link> : undefined} />;
     } else if (!sales) {
         tampilLalu = false;
@@ -72,7 +72,7 @@ export default function Saya({ permKeys }: { permKeys: string[] }) {
                 <div className="fi-kcards">
                     <div className="fi-kc"><span>Waktu berjalan (Time Gone)</span><b>{tg.pct}%</b><small>{tg.passed} dari {tg.total} hari kerja</small></div>
                     {/* Owner 8 Okt: yang sudah mencapai ambang langsung terhitung walau nilainya masih bisa berubah. */}
-                    <div className="fi-kc"><span>{berjalan ? "Insentif sementara" : "Insentif"}</span><b>{formatRp(rows.reduce((a, r) => a + r.incentive.total, 0))}</b>
+                    <div className="fi-kc"><span>{berjalan ? "Insentif sementara" : "Insentif"}</span><b className="fi-tnum">{formatRp(rows.reduce((a, r) => a + r.incentive.total, 0))}</b>
                         <small>{berjalan ? "bila ditutup hari ini · bisa berubah setiap hari sampai akhir bulan" : "bruto, sebelum PPh"}</small></div>
                 </div>
                 <KeteranganTimeGone tg={tg} label={label} />
@@ -96,7 +96,7 @@ export default function Saya({ permKeys }: { permKeys: string[] }) {
             )}
             {d?.konstantaSumber === "gagal_baca" && (
                 <MessageStrip tone="neg" title="Angka sementara.">
-                    Konstanta insentif tersimpan gagal dibaca; nominal di bawah dihitung dengan angka bawaan dan bisa berubah.
+                    Pengaturan insentif gagal dibaca, jadi nominal di bawah memakai angka bawaan dan bisa berubah.
                 </MessageStrip>
             )}
             {kiniBagian}

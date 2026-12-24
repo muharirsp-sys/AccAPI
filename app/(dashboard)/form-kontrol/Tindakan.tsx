@@ -6,7 +6,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { Button, EmptyState, ErrorState, Skeleton, StatusBadge, type Tone } from "@/components/fiori/core";
+import { Button, ErrorState, Nama, Skeleton, StatusBadge, type Tone } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import { LABEL_BANDING, LABEL_TINDAKAN, TEKS_MAKS, TEKS_MIN, teksUkuran, type AksiTindakan, type Banding, type Potret } from "@/lib/analisis-sales";
 import type { Temuan } from "@/lib/kpi-sales";
@@ -14,6 +14,7 @@ import type { BarisTindakan } from "@/lib/tindakan-sales-db";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { ambilJson, kirimFk, sebabGagal } from "./lapangan";
 import { hariIniWita } from "./shared";
+import { namaSaja } from "@/lib/nama";
 
 const ALAMAT = "/api/form-kontrol/tindakan";
 const geser = (t: string, n: number) => { const d = new Date(`${t}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -34,14 +35,14 @@ export function BuatTindakan({ salesCode, salesName, temuan, onTutup, onSimpan }
     const [judul, setJudul] = useState(""), [isi, setIsi] = useState(temuan?.tindakan ?? ""), [tenggat, setTenggat] = useState(() => geser(hariIniWita(), 3)), [tinjau, setTinjau] = useState(() => geser(hariIniWita(), 10));
     const kurang = !temuan && judul.trim().length < TEKS_MIN ? "Tulis judul singkat (minimal 5 huruf)" : isi.trim().length < TEKS_MIN ? "Tulis yang harus dikerjakan (minimal 5 huruf)" : kurangTanggal(tenggat, tinjau);
     return (
-        <ConfirmDialog open onClose={onTutup} title={`Tindakan untuk ${salesName}`} description={temuan ? `${temuan.judul}. ${temuan.isi}` : "Tugas yang Anda tulis sendiri, di luar temuan otomatis."} confirmLabel="Simpan tindakan" confirmDisabled={kurang}
+        <ConfirmDialog open onClose={onTutup} title={`Tindakan untuk ${namaSaja(salesName)}`} description={temuan ? `${temuan.judul}. ${temuan.isi}` : "Tugas yang Anda tulis sendiri, di luar temuan otomatis."} confirmLabel="Simpan tindakan" confirmDisabled={kurang}
             onConfirm={async () => { await kirimFk(ALAMAT, { salesCode, jenis, temuan: temuan?.kode ?? "", judul, isi, pic, tenggat, tinjauMulai: tinjau }); onSimpan(); }}>
             {!temuan && <FormField label="Judul" required>{(a) => <input {...a} className="fi-input" maxLength={120} value={judul} onChange={(e) => setJudul(e.target.value)} />}</FormField>}
             <div className="fi-formgrid">
                 <FormField label="Bentuk" required>{(a) => <select {...a} className="fi-input" value={jenis} onChange={(e) => { const j = e.target.value as typeof jenis; setJenis(j); setPic(j === "pendampingan" ? "saya" : "sales"); }}><option value="tugas">Tugas</option><option value="pendampingan">Pendampingan lapangan</option></select>}</FormField>
                 <FormField label="Penanggung jawab" required>{(a) => <select {...a} className="fi-input" value={pic} onChange={(e) => setPic(e.target.value)}><option value="sales">{salesName}</option><option value="saya">Saya sendiri</option><option value="spv">SPV Sales ini</option></select>}</FormField>
             </div>
-            <FormField label="Yang harus dikerjakan" required help={pic === "sales" || jenis === "pendampingan" ? `${salesName} dapat membaca ini. Bukti temuannya tidak ikut ditampilkan.` : `Tidak tampil untuk ${salesName}.`}>{(a) => <textarea {...a} className="fi-input" rows={3} maxLength={TEKS_MAKS} value={isi} onChange={(e) => setIsi(e.target.value)} />}</FormField>
+            <FormField label="Yang harus dikerjakan" required help={pic === "sales" || jenis === "pendampingan" ? `${namaSaja(salesName)} dapat membaca ini. Bukti temuannya tidak ikut ditampilkan.` : `Tidak tampil untuk ${namaSaja(salesName)}.`}>{(a) => <textarea {...a} className="fi-input" rows={3} maxLength={TEKS_MAKS} value={isi} onChange={(e) => setIsi(e.target.value)} />}</FormField>
             <Tanggal label={jenis === "pendampingan" ? "Hari pendampingan" : "Tenggat"} tenggat={tenggat} tinjau={tinjau} setTenggat={(v) => { setTenggat(v); if (tinjau < v) setTinjau(v); }} setTinjau={setTinjau} />
         </ConfirmDialog>
     );
@@ -57,7 +58,7 @@ function Aksi({ t, awal, onTutup, onSimpan }: { t: BarisTindakan; awal: AksiTind
     }, [meninjau, t.id, t.angkaAwal]));
     const kurang = aksi !== "berhasil" && catatan.trim().length < TEKS_MIN ? (aksi === "lapor" ? "Tulis hasilnya (minimal 5 huruf)" : "Tulis alasannya (minimal 5 huruf)") : aksi === "lanjutkan" ? kurangTanggal(tenggat, tinjau) : undefined;
     return (
-        <ConfirmDialog open onClose={onTutup} title={JUDUL_AKSI[awal][0]} description={`${t.salesName}: ${t.judul}`} confirmLabel={JUDUL_AKSI[aksi][1]} cancelLabel="Kembali" tone={aksi === "batalkan" ? "negative" : "primary"} confirmDisabled={kurang} factsAlign="start"
+        <ConfirmDialog open onClose={onTutup} title={JUDUL_AKSI[awal][0]} description={`${namaSaja(t.salesName)}: ${t.judul}`} confirmLabel={JUDUL_AKSI[aksi][1]} cancelLabel="Kembali" tone={aksi === "batalkan" ? "negative" : "primary"} confirmDisabled={kurang} factsAlign="start"
             facts={meninjau ? [["Yang dikerjakan", t.isi], ["Hasil", `${t.hasil ?? ""} (${t.hasilNama ?? ""})`], ...(t.angkaAwal?.ukuran ? [["Saat dibuat", teksUkuran(t.angkaAwal.ukuran)] as [string, string], ["Sekarang", load.data === undefined ? (load.status === "galat" ? "Gagal dibaca" : "Memuat") : `${teksUkuran(load.data?.angka?.ukuran)}, ${LABEL_BANDING[load.data?.banding ?? "belum_sebanding"].toLowerCase()}`] as [string, string]] : [])] : [["Yang dikerjakan", t.isi]]}
             onConfirm={async () => { await kirimFk(ALAMAT, { id: t.id, aksi, catatan, ...(aksi === "lanjutkan" ? { tenggat, tinjauMulai: tinjau } : {}) }); onSimpan(); }}>
             {meninjau && <FormField label="Putusan" required>{(a) => <select {...a} className="fi-input" value={aksi} onChange={(e) => setAksi(e.target.value as AksiTindakan)}><option value="berhasil">Berhasil</option><option value="lanjutkan">Belum, lanjutkan satu putaran lagi</option><option value="belum_berhasil">Belum berhasil, tutup</option></select>}</FormField>}
@@ -78,19 +79,19 @@ export function DaftarTindakan({ salesCode = "", kosong = "", tanpaIzin, muat = 
     const [aksi, setAksi] = useState<{ t: BarisTindakan; awal: AksiTindakan } | null>(null), [semua, setSemua] = useState(false);
     if (load.data === undefined) return judul && load.status !== "galat" ? null : load.status === "galat" ? <ErrorState title="Tugas dan pendampingan gagal dimuat" message={load.error} onRetry={ulang} /> : <Skeleton rows={2} label="Memuat tugas dan pendampingan" />;
     const rows = load.data;
-    if (rows.length === 0) return judul ? null : <EmptyState title="Belum ada tugas atau pendampingan" message={kosong} />;
+    if (rows.length === 0) return judul ? null : <p className="fi-small fi-muted" style={{ margin: 0 }}>Belum ada tugas atau pendampingan. {kosong}</p>;
     const isi = (
         <>
-            <ul aria-label="Tugas dan pendampingan" style={{ listStyle: "none", margin: 0, padding: 0 }}>{rows.slice(0, semua ? undefined : TAMPIL).map((t) => (
-                <li key={t.id} className="flex flex-wrap items-start justify-between gap-2" style={{ borderTop: "1px solid var(--line)", padding: "10px 0" }}>
-                    <div className="min-w-0 grid gap-1" style={{ flex: "1 1 18rem" }}>
+            <ul aria-label="Tugas dan pendampingan" className="fi-dn">{rows.slice(0, semua ? undefined : TAMPIL).map((t) => (
+                <li key={t.id} className="fi-dn-aksi">
+                    <div>
                         <b style={{ overflowWrap: "anywhere" }}>{t.judul}</b>
                         <span>{t.isi}</span>
-                        <span className="fi-small fi-muted">{t.jenis === "pendampingan" ? "Pendampingan" : "Tugas"} untuk {t.salesName}. Penanggung jawab {t.picNama}, {t.jenis === "pendampingan" ? "hari" : "tenggat"} {tanggalPendek(t.tenggat)}{t.putaran > 1 ? `, putaran ke-${t.putaran}` : ""}. Dari {t.dibuatNama}.</span>
+                        <span className="fi-small fi-muted">{t.jenis === "pendampingan" ? "Pendampingan" : "Tugas"} untuk <Nama>{t.salesName}</Nama>. Penanggung jawab <Nama>{t.picNama}</Nama>, {t.jenis === "pendampingan" ? "hari" : "tenggat"} {tanggalPendek(t.tenggat)}{t.putaran > 1 ? `, putaran ke-${t.putaran}` : ""}. Dari {t.dibuatNama}.</span>
                         {t.hasil && <span className="fi-small">Hasil dari {t.hasilNama}: {t.hasil}</span>}
                         {t.angkaAkhir?.ukuran && t.angkaAwal?.ukuran && <span className="fi-small">Angka temuan {teksUkuran(t.angkaAwal.ukuran)} menjadi {teksUkuran(t.angkaAkhir.ukuran)}.</span>}
                         {t.ditinjauNama && <span className="fi-small">{t.status === "dibatalkan" ? "Dibatalkan" : t.putusan === "berhasil" ? "Dinilai berhasil" : "Dinilai belum berhasil"} oleh {t.ditinjauNama}{t.ditinjauNama === t.picNama ? " (penanggung jawabnya sendiri)" : ""}{t.catatanTinjau ? `: ${t.catatanTinjau}` : ""}</span>}
-                        {t.riwayat.length > 0 && <details><summary className="fi-small">Putaran sebelumnya</summary><ul style={{ margin: 0, paddingLeft: 18 }}>{t.riwayat.map((r) => <li key={r.putaran} className="fi-small">Putaran {r.putaran}, {tanggalPendek(r.pada)}: {r.hasil}. {r.oleh}: {r.catatan}</li>)}</ul></details>}
+                        {t.riwayat.length > 0 && <details><summary>Putaran sebelumnya</summary><ul className="fi-dn">{t.riwayat.map((r) => <li key={r.putaran}><b>Putaran {r.putaran}, {tanggalPendek(r.pada)}</b><span>{r.hasil}</span><span className="fi-small fi-muted">{r.oleh}: {r.catatan}</span></li>)}</ul></details>}
                     </div>
                     <div className="grid justify-items-start gap-2 sm:justify-items-end">
                         <span className="flex flex-wrap gap-2 sm:justify-end">{t.lewat && <StatusBadge tone="neg">Lewat tenggat</StatusBadge>}{t.banding && <StatusBadge tone={NADA_BANDING[t.banding]}>{LABEL_BANDING[t.banding]}</StatusBadge>}<StatusBadge tone={NADA[t.status]}>{LABEL_TINDAKAN[t.status]}</StatusBadge></span>

@@ -236,7 +236,7 @@ export default function OrderPrincipal({ permKeys }: { permKeys: string[] }) {
     const kunciGantiTombol = !bolehUbah ? ALASAN_IZIN.ganti : basi ? "Hasil simpan sebelumnya belum pasti; periksa Batch terakhir, lalu Pratinjau ulang." : undefined;
 
     const kolomBatch: Column<Batch>[] = [
-        { key: "berkas", header: "Berkas", cell: (b) => <><b className="fi-mono">{b.fileName}</b><span className="fi-codes">{b.principal}</span></> },
+        { key: "berkas", header: "Berkas", cell: (b) => <><b>{b.fileName}</b><span className="fi-codes">{b.principal}</span></> },
         { key: "periode", header: "Periode", cell: (b) => tanggalSo(b.period) || KOSONG },
         { key: "baris", header: "Baris", align: "end", cell: (b) => <span className="fi-tnum">{angka(b.lineCount)}</span> },
         { key: "lewat", header: "Dilewati", align: "end", secondary: true, cell: (b) => <span className="fi-tnum">{b.skipped || KOSONG}</span> },
@@ -260,7 +260,7 @@ export default function OrderPrincipal({ permKeys }: { permKeys: string[] }) {
             <Kepala langkah={0} draf={berkas ? "Berkas belum disimpan" : undefined} />
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.title} onClose={() => setPesan(null)}>{pesan.body}</MessageStrip>}
 
-            <Section title="Berkas" subtitle="pratinjau dulu; tidak ada yang tersimpan sebelum ringkasannya dilihat">
+            <Section title="Berkas" subtitle="dipratinjau dulu sebelum disimpan">
                 <div className="fi-sect-in">
                     <div className="fi-formgrid">
                         {/* Satu-satunya principal yang terbaca ditulis sebagai teks, bukan pilihan berisi satu opsi sah (audit No 127). Nilai
@@ -288,7 +288,7 @@ export default function OrderPrincipal({ permKeys }: { permKeys: string[] }) {
                             <div className="fi-kc" data-tone="pos"><span>Siap disimpan</span><b>{angka(pratinjau.lineCount)}</b><small>baris</small></div>
                             <div className="fi-kc" data-tone={pratinjau.skipped ? "warn" : undefined}><span>Dilewati</span><b>{angka(pratinjau.skipped)}</b><small>baris saat dibaca</small></div>
                             <div className="fi-kc" data-tone={held.length ? "warn" : undefined}><span>Ditahan utuh</span><b>{held.length} SO</b><small>tidak disimpan, tidak jadi faktur</small></div>
-                            <div className="fi-kc" data-tone={belum.length ? "warn" : undefined}><span>Belum termapping</span><b>{belum.reduce((a, [, k]) => a + pratinjau[k].length, 0)}</b><small>kode produk/pelanggan/salesman</small></div>
+                            <div className="fi-kc" data-tone={belum.length ? "warn" : undefined}><span>Belum termapping</span><b>{belum.reduce((a, [, k]) => a + pratinjau[k].length, 0)}</b><small>kode belum terdaftar</small></div>
                         </div>
                         {dup && (
                             <MessageStrip tone="warn" title="Berkas ini sudah pernah diunggah.">

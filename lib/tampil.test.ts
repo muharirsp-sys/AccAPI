@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { KOSONG, hariIniWita, sebabHttp, tanggalWita, waktuWita } from "./tampil";
+import { KOSONG, hariIniWita, kecilAwal, sebabHttp, tanggalWita, waktuWita } from "./tampil";
 
 test("tanggal dan waktu tampil WITA, tanggal kalender tidak bergeser", () => {
     assert.equal(tanggalWita("2026-10-06"), "06/10/2026");
@@ -19,6 +19,11 @@ test("kosong dan tak valid jadi KOSONG, bukan em dash", () => {
     assert.equal(KOSONG, "-");
     assert.equal(tanggalWita(null), KOSONG);
     assert.equal(waktuWita("bukan tanggal"), KOSONG);
+});
+
+test("label status di tengah kalimat: singkatan tetap huruf besar", () => {
+    assert.equal(kecilAwal("Menunggu SM"), "menunggu SM");
+    assert.equal(kecilAwal(""), "");
 });
 
 test("sebab galat tanpa kode mentah", () => {

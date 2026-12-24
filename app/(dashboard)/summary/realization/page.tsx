@@ -91,7 +91,7 @@ export default function RealizationPage() {
             <p>Rencana berasal dari order. Realisasi diakui setelah isi faktur Accurate cocok. Angka ditampilkan sebelum retur; biaya barang bonus belum dihitung.</p>
         </header>
 
-        <Section title="Periode" subtitle="pemeriksaan ulang membaca Accurate dan tidak mengirim faktur">
+        <Section title="Periode" subtitle="membaca ulang Accurate, tidak mengirim faktur">
             <div className="fi-sect-in">
                 <div className="fi-formgrid">
                     <FormField label="Dari tanggal">{(a)=><input {...a} className="fi-input" type="date" value={from} onChange={e=>{setFrom(e.target.value);setRows([]);setNext(null);setSudahMuat(false);}} />}</FormField>
@@ -110,7 +110,7 @@ export default function RealizationPage() {
 
         {barisTotal.length>0 && <Section title="Total per program" subtitle="hanya order yang sudah diperiksa dan cocok">
             <ResponsiveTable<Total> title="Total per program" columns={kolomTotal} rows={barisTotal} rowKey={(p)=>p.id} empty={{title:"Belum ada total"}}
-                mobileItem={(p)=><ListItem doc={p.name} amount={rp(p.discount)} meta={p.bonus.join("; ")||undefined} />} />
+                mobileItem={(p)=><ListItem nama={p.name} amount={rp(p.discount)} meta={p.bonus.join("; ")||undefined} />} />
         </Section>}
 
         {(sudahMuat || busy || galatMuat) && <Section title="Order dan faktur" subtitle={sudahMuat?`${rows.length} order`:undefined}>

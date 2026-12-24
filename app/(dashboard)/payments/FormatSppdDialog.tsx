@@ -249,7 +249,7 @@ export function DialogRestore({ open, onClose, onSelesai, onTidakPasti, kunci }:
                 ["Nomor SPPD", sp ? `terakhir ${sp.last_sequence_before} → ${sp.last_sequence_after} (tertinggi di berkas ${sp.max_restored}); berikutnya ${sp.next_number}; tidak pernah turun` : KOSONG],
                 ["Konflik", daftar(lap.conflicts, 3)],
             ] : undefined}>
-            <FormField label="Berkas cadangan PAYMENTS (.xlsx)" required help="Berkas dari Unduh cadangan. Pemulihan hanya MENAMBAH rekaman; Record ID atau No. LPB yang sudah ada = seluruh berkas ditolak. Keranjang (draf) tidak ada di cadangan.">
+            <FormField label="Berkas cadangan PAYMENTS (.xlsx)" required help="Berkas dari Unduh cadangan. Hanya MENAMBAH rekaman; bila Record ID atau No. LPB sudah ada, seluruh berkas ditolak. Keranjang (draf) tidak ada di cadangan.">
                 {(a) => <input key={b.kunciInput} {...a} className="fi-input" type="file" accept=".xlsx,.xls" onChange={(e) => void b.pilih(e.target.files?.[0] ?? null)} />}
             </FormField>
             {b.p?.status === "memuat" && <MessageStrip tone="info" title="Membuat pratinjau…" />}

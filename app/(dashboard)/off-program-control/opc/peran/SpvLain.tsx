@@ -125,7 +125,7 @@ export function DiskonSpv({ ctx }: { ctx: OpcKonteks }) {
                         ? { title: "Tidak ada pengajuan diskon yang cocok dengan saringan", action: <Button onClick={hapusSaringan}>Hapus saringan</Button> }
                         : { title: "Belum ada pengajuan diskon." }}
                     mobileItem={(r) => (
-                        <ListItem doc={r.tanggal ? tanggalOpc(r.tanggal) : waktuWita(r.createdAt)} amount={rupiah(r.nominal)} title={r.toko}
+                        <ListItem nama={r.toko} amount={rupiah(r.nominal)} title={r.tanggal ? tanggalOpc(r.tanggal) : waktuWita(r.createdAt)}
                             meta={[r.principleName, r.program, r.alasan, r.createdByName].filter(Boolean).join(" · ")} badge={<StatusBadge tone="neu">{r.status}</StatusBadge>} />
                     )} />
             </div>

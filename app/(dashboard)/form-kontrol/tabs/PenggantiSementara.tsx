@@ -7,7 +7,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { Button, EmptyState, ErrorState, MessageStrip, Section, Skeleton, StatusBadge } from "@/components/fiori/core";
+import { Button, EmptyState, ErrorState, MessageStrip, Section, Skeleton, StatusBadge, Nama } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import { ALASAN_PENGGANTI, MAKS_HARI_PENGGANTI, labelAlasanPengganti } from "@/lib/form-kontrol/pengganti";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
@@ -34,12 +34,12 @@ export function PenggantiSementara() {
         <Section id="pengganti" title="Pengganti sementara" subtitle={d?.rows.length ? `${d.rows.length} penugasan berjalan atau terjadwal` : undefined}
             actions={d && <Button variant="primary" disabled={Boolean(tanpaIzin)} disabledReason={tanpaIzin} onClick={() => setIsian({ salesCode: "", petugasKode: "", dari: d.hariIni, sampai: d.hariIni, alasan: "" })}>Tugaskan pengganti</Button>}>
             <div className="fi-sect-in">
-            <MessageStrip tone="info">Pelanggan dan nota tetap milik Sales asal. Nota berpindah tangan hanya lewat Incaso. Bila tidak ada Sales yang bisa menggantikan, SPV mencatat kunjungan dengan akunnya sendiri.</MessageStrip>
+            <MessageStrip tone="info">Pelanggan dan nota tetap milik Sales asal; nota pindah hanya lewat Incaso. Bila tidak ada pengganti, SPV mencatat kunjungan dengan akunnya sendiri.</MessageStrip>
             {!d ? load.status === "galat" ? <ErrorState title="Daftar pengganti gagal dimuat" message={load.error} onRetry={ulang} /> : <Skeleton rows={2} label="Memuat pengganti" />
                 : d.rows.length === 0 ? <EmptyState title="Tidak ada penggantian" /> : (
                     <ul aria-label="Pengganti sementara" style={{ listStyle: "none", margin: 0, padding: 0 }}>{d.rows.map((r) => (
                         <li key={r.id} className="flex flex-wrap items-center justify-between gap-3" style={{ borderTop: "1px solid var(--line)", padding: "12px 0" }}>
-                            <div className="min-w-0" style={{ flex: "1 1 16rem" }}><b>{r.petugasNama}</b> <span className="fi-small">menggantikan {r.salesName}</span>
+                            <div className="min-w-0" style={{ flex: "1 1 16rem" }}><b><Nama>{r.petugasNama}</Nama></b> <span className="fi-small">menggantikan <Nama>{r.salesName}</Nama></span>
                                 <span className="fi-codes">{tanggalPendek(r.dari)} s/d {tanggalPendek(r.sampai)} · {labelAlasanPengganti(r.alasan)} · {r.kunjungan} kunjungan dicatat</span></div>
                             <div className="flex items-center gap-2"><StatusBadge tone={r.dari > d.hariIni ? "neu" : "info"}>{r.dari > d.hariIni ? "Terjadwal" : "Berjalan"}</StatusBadge>
                                 <Button disabled={Boolean(tanpaIzin)} disabledReason={tanpaIzin} aria-label={`Akhiri penggantian ${r.salesName}`} onClick={() => setAkhiri(r)}>Akhiri</Button></div>

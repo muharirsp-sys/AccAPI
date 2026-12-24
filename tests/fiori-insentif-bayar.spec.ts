@@ -327,11 +327,11 @@ test("Pembayaran: konstanta gagal dibaca → nominal dari angka bawaan, Tandai l
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/insentif-sales/pembayaran?month=9&year=2026", NAV);
     const main = page.locator("main");
-    await expect(main.getByRole("alert").filter({ hasText: "Konstanta insentif tersimpan gagal dibaca" }).first()).toBeVisible(NAV);
+    await expect(main.getByRole("alert").filter({ hasText: "Pengaturan insentif gagal dibaca" }).first()).toBeVisible(NAV);
     const tombol = main.locator(".fi-ftb").getByRole("button", { name: /^Tandai .*lunas…$/ });
     await expect(tombol).toBeDisabled();
-    await expect(tombol).toHaveAttribute("title", /Konstanta insentif gagal dibaca/);
-    await expect(main.locator(".fi-ftb")).toContainText("Konstanta insentif gagal dibaca");
+    await expect(tombol).toHaveAttribute("title", /Pengaturan insentif gagal dibaca/);
+    await expect(main.locator(".fi-ftb")).toContainText("Pengaturan insentif gagal dibaca");
     await expect(main.getByRole("checkbox", { name: "Pilih Andi Pratama KINO" })).toBeDisabled();
     await page.screenshot({ path: "test-results/fiori-insentif-bayar-konstanta-gagal.png", fullPage: true });
     expect(kirim).toHaveLength(0);

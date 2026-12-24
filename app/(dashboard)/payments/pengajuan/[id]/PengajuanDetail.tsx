@@ -136,8 +136,7 @@ export default function PengajuanDetail({ id, permKeys }: { id: string; permKeys
                             meta={r.accurate_purchase_payment_number || r.locked_reason || r.invoice_no} badge={<StatusBadge tone={st.tone}>{st.label}</StatusBadge>} />;
                     }} />
                 <p className="fi-small fi-subtle" style={{ padding: "8px 16px 12px" }}>
-                    Transfer, posting Purchase Payment, dan Ajukan Ulang dilakukan di <Link href="/finance">halaman Finance</Link>. Server menolak Ajukan Ulang
-                    bila Purchase Payment sudah terposting atau posting masih tidak pasti.
+                    Transfer, posting, dan Ajukan Ulang dilakukan di <Link href="/finance">halaman Finance</Link>. Ajukan Ulang ditolak bila Purchase Payment sudah terposting atau masih tidak pasti.
                 </p>
             </Section>
 

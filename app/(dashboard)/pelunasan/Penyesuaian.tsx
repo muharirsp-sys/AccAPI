@@ -45,7 +45,7 @@ export function LaporanPenyesuaian() {
     const lengkap = d?.cache?.status === "lengkap";
 
     return (
-        <Section title="Laporan penyesuaian" subtitle="cara bayar di Accurate berbeda dari berkas Excel · siapa pun yang menginput">
+        <Section title="Laporan penyesuaian" subtitle="cara bayar di Accurate berbeda dari berkas, siapa pun yang menginput">
             <div className="fi-sect-in">
                 <div className="fi-btnrow" style={{ alignItems: "end", flexWrap: "wrap" }}>
                     <label className="fi-small">Tanggal berkas{" "}

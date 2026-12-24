@@ -8,7 +8,7 @@
 
 import Link from "next/link";
 import { useCallback, useState, type ReactNode } from "react";
-import { Button, EmptyState, ErrorState, FlexibleColumnLayout, KeyValues, ListItem, MessageStrip, Section, Skeleton, StatusBadge } from "@/components/fiori/core";
+import { Button, DaftarNilai, EmptyState, ErrorState, FlexibleColumnLayout, KeyValues, ListItem, MessageStrip, Section, Skeleton, StatusBadge } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard } from "@/components/fiori/interactive";
 import { baca } from "@/app/(dashboard)/principal-order/bersama";
 import { LABEL_BAGIAN, LABEL_STATUS_BAGIAN, PERNYATAAN, PJ_BAGIAN, type AksiBagian, type Bagian, type Pengecualian } from "@/lib/kasir/tutup-hari";
@@ -33,7 +33,7 @@ export default function TutupHari({ tanggalAwal }: { tanggalAwal: string | null 
         <header className="fi-page-head">
             <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">Penutupan Hari</span></li></ol></nav>
             <div className="fi-page-bar"><h1>Penutupan Hari</h1></div>
-            <p>Satu hari ditutup lima bagian: Sales, Kasir, Incaso, Finance, dan Accounting. Tiap bagian selesai sendiri-sendiri; yang belum selesai menampilkan apa yang menahannya.</p>
+            <p>Satu hari ditutup lima bagian: Sales, Kasir, Incaso, Finance, dan Accounting. Yang belum selesai menampilkan apa yang menahannya.</p>
             <div className="flex flex-wrap items-end gap-3"><FormField label="Buka tanggal lain">
                 {(a) => <input {...a} className="fi-input" type="date" max={d?.hariIni} value={pilih ?? ""} onChange={(e) => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value) && (!d || e.target.value <= d.hariIni)) buka(e.target.value); }} />}
             </FormField></div>
@@ -45,7 +45,7 @@ export default function TutupHari({ tanggalAwal }: { tanggalAwal: string | null 
                 {d.hari.map((h) => {
                     const belum = h.bagian.filter((b) => !b.selesai), telat = belum.some((b) => b.terlambat), target = h.bagian.filter((b) => b.lewatTarget);
                     return (
-                        <li key={h.tanggal}><ListItem current={h.tanggal === pilih} onClick={() => buka(h.tanggal)} doc={`${tanggalPanjang(h.tanggal)}${h.tanggal === d.hariIni ? " (hari ini)" : ""}`}
+                        <li key={h.tanggal}><ListItem current={h.tanggal === pilih} onClick={() => buka(h.tanggal)} nama={`${tanggalPanjang(h.tanggal)}${h.tanggal === d.hariIni ? " (hari ini)" : ""}`}
                             title={belum.length ? `Belum selesai: ${belum.map((b) => LABEL_BAGIAN[b.bagian]).join(", ")}` : target.length ? `Target pengecualian lewat: ${target.map((b) => LABEL_BAGIAN[b.bagian]).join(", ")}` : "Kelima bagian selesai"}
                             meta={h.tugas.length ? `Menunggu Anda: ${h.tugas.map((b) => LABEL_BAGIAN[b]).join(", ")}` : `${5 - belum.length} dari 5 bagian selesai`}
                             badge={<StatusBadge tone={h.tugas.length ? "warn" : telat || target.length ? "neg" : belum.length ? "info" : "pos"}>{h.tugas.length ? "Perlu Anda" : telat ? "Lewat tenggat" : target.length ? "Lewat target" : belum.length ? "Berjalan" : "Selesai"}</StatusBadge>} /></li>
@@ -115,7 +115,7 @@ function BagianHari({ b, bank, onAksi }: { b: BagianRinci; bank: TutupHariRinci[
             {(b.perubahan.length > 0 || (b.terlambat && !beres)) && <div className="fi-sect-in">
                 {b.terlambat && !beres && <p className="fi-small fi-why">Lewat tenggat.</p>}
                 {b.perubahan.length > 0 && <MessageStrip tone="warn" title="Berubah sejak dinyatakan selesai.">
-                    <ul style={{ margin: 0, paddingLeft: 18 }}>{b.perubahan.map((p) => <li key={p.label}>{p.label}: {nilai(p.sebelum, p.uang)} menjadi {nilai(p.sesudah, p.uang)}</li>)}</ul></MessageStrip>}
+                    <KeyValues items={b.perubahan.map((p): [string, string] => [p.label, `${nilai(p.sebelum, p.uang)} jadi ${nilai(p.sesudah, p.uang)}`])} /></MessageStrip>}
             </div>}
             {b.pengajuan && <div className="fi-sect-in">
                 <MessageStrip tone="info" title={b.bagian === "kasir" ? "Kasir minta hari ini dibuka kembali." : "Pengecualian menunggu persetujuan OM atau Admin."}>“{b.pengajuan.alasan}” {b.pengajuan.oleh}, {jam(b.pengajuan.pada)}</MessageStrip>
@@ -144,7 +144,7 @@ function Syarat({ s }: { s: SyaratRinci }) {
             </div>
             {s.jumlah !== 0 && (s.rincian.length === 1 ? <p className="fi-small fi-muted">{baris(s.rincian[0])}</p> : s.rincian.length > 1 && (
                 <details><summary className="fi-small">Lihat {s.rincian.length.toLocaleString("id-ID")} rincian{s.rincian.length < s.jumlahRincian ? ` pertama dari ${s.jumlahRincian.toLocaleString("id-ID")}` : ""}</summary>
-                    <ul className="fi-small" style={{ margin: 0, paddingLeft: 18 }}>{s.rincian.map((r, i) => <li key={i}>{baris(r)}</li>)}</ul></details>
+                    <DaftarNilai label={`Rincian ${s.label}`} items={s.rincian.map((r, i) => ({ key: String(i), nama: r.teks, nilai: r.nilai === null ? undefined : rp(r.nilai) }))} /></details>
             ))}
         </li>
     );

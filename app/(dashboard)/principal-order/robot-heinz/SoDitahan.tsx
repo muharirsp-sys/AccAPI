@@ -68,8 +68,7 @@ export default function SoDitahan({ kelompok, dibaca, bolehRobot, onBerubah }: {
             <div className="fi-sect-in" style={{ display: "grid", gap: "var(--stack)" }}>
                 {galat && <MessageStrip tone="neg" title="Belum berhasil." onClose={() => setGalat(null)}>{galat}</MessageStrip>}
                 <p className="fi-small fi-subtle">
-                    SO dengan masalah kredit atau barang kurang/kosong tidak diproses robot sampai ada keputusan. Kirim capture ke sales lewat WA,
-                    lalu sesudah sales membalas tekan Lanjutkan atau Batalkan; robot mengerjakannya di putaran berikutnya (paling lama 10 menit saat aktif).
+                    SO bermasalah kredit atau stok menunggu keputusan. Kirim capture ke sales lewat WA, lalu tekan Lanjutkan atau Batalkan. Robot mengerjakannya paling lama 10 menit kemudian saat aktif.
                 </p>
                 {!jumlah && <EmptyState title="Tidak ada SO ditahan" message="SO tanpa masalah kredit dan stok diproses langsung oleh robot." />}
                 {kelompok.map((k) => (
@@ -106,7 +105,7 @@ export default function SoDitahan({ kelompok, dibaca, bolehRobot, onBerubah }: {
                                 ...(bolehRobot ? [{ key: "aksi", header: "Keputusan", cell: tombol }] : []),
                             ]}
                             rows={k.daftar} rowKey={(t) => `${t.jenis}-${t.soId}`}
-                            mobileItem={(t) => <ListItem doc={`${t.so} · ${t.toko}`} meta={`${t.jenis === "kredit" ? "Kredit" : "Barang kurang"} · ${rincian(t)}`} amount={rupiah(t.nilai)} badge={status(t)} />}
+                            mobileItem={(t) => <ListItem doc={t.so} title={t.toko} meta={`${t.jenis === "kredit" ? "Kredit" : "Barang kurang"} · ${rincian(t)}`} amount={rupiah(t.nilai)} badge={status(t)} />}
                             empty={{ title: "Tidak ada SO ditahan" }}
                         />
                     </div>

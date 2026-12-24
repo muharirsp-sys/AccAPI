@@ -186,7 +186,7 @@ export default function FakturPenjualan({ permKeys }: { permKeys: string[] }) {
                     <span className="fi-spacer" />
                     <TautanAntrean boleh={bolehAntrean} />
                 </div>
-                <p>Daftar dari cache faktur Accurate (sync berkala dan webhook). Barang dan ringkasan diambil langsung dari Accurate saat faktur dibuka. Faktur dibuat saat Kirim di Antrean Faktur; halaman ini hanya membaca.</p>
+                <p>Daftar diperbarui berkala dari Accurate; isi faktur diambil langsung saat dibuka. Faktur dibuat di Antrean Faktur.</p>
             </header>
             {daftar.status === "galat" && rows.length > 0 && (
                 <MessageStrip tone="neg" title="Gagal memuat ulang daftar faktur.">
@@ -267,7 +267,7 @@ function ObjekFaktur({ pilihan, baris, bolehAntrean }: { pilihan: Pilihan; baris
                         <ResponsiveTable title="Barang faktur" columns={KOLOM_BARANG} rows={items} rowKey={(i) => `${i.itemNo}-${i.urut}`}
                             status={memuat ? "memuat" : "siap"}
                             empty={{ title: "Accurate tidak mengembalikan baris barang untuk faktur ini." }}
-                            mobileItem={(i) => <ListItem doc={dash(i.itemNo)} amount={rupiah(i.total)} title={dash(i.itemName)}
+                            mobileItem={(i) => <ListItem nama={dash(i.itemName)} amount={rupiah(i.total)} title={dash(i.itemNo)}
                                 meta={`${angka.format(i.quantity)} ${i.unit} × ${rupiah(i.unitPrice)}${i.discount ? ` · diskon ${rupiah(i.discount)}` : ""}`} />} />
                     )}
                 </Section>

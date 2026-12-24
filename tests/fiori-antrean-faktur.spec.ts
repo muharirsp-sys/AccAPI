@@ -564,7 +564,7 @@ test("Antre ulang menampilkan hasil pencarian server; Buang wajib alasan (502 = 
 
     await main.getByRole("button", { name: "Antre ulang SO SO-B-002" }).click();
     dlg = page.getByRole("dialog", { name: "Antre ulang SO SO-B-002?" });
-    await expect(dlg).toContainText("server mencari faktur SO ini di Accurate");
+    await expect(dlg).toContainText("Server mencari faktur SO ini di Accurate dulu");
     await expect(dlg).toContainText("Pelanggan C-B-009 tidak ditemukan");
     await dlg.getByRole("button", { name: "Cari lalu antre ulang" }).click();
     // 409 gagal_cek: tidak ada yang berubah, pesan server di dialog, dialog tetap terbuka.
