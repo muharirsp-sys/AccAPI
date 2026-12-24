@@ -106,9 +106,9 @@ function berpacu(jaringan, salinan, cepat) {
 }
 
 // Data lapangan Form Kontrol yang boleh dibaca tanpa sinyal (GET saja; tulis lewat antrean halaman).
-// Termasuk perjalanan driver (?jalan=1, owner Q186).
+// Termasuk perjalanan driver (?jalan=1, owner Q186). Kecuali tagihan: layar uang Finance dan Kasir tidak boleh memakai angka lama.
 function isDataLuring(url) {
-  return url.pathname.startsWith("/api/form-kontrol/") || (url.pathname === "/api/pengiriman" && url.searchParams.has("jalan"));
+  return (url.pathname.startsWith("/api/form-kontrol/") && !/^\/api\/form-kontrol\/tagihan(\/|$)/.test(url.pathname)) || (url.pathname === "/api/pengiriman" && url.searchParams.has("jalan"));
 }
 
 // Jaringan dulu; berhasil = salinan disimpan. Tanpa sinyal = salinan terakhir, atau galat jaringan asli (halaman menyebutnya "tanpa sinyal").

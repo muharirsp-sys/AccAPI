@@ -95,6 +95,14 @@ test("angka kantor dan periksa langsung ke Accurate tetap menunggu server; nota 
     expect(biasa.salinan).toBe(true);
 });
 
+test("tagihan (layar uang) tidak pernah dijawab dari salinan; kunjungan tetap", async ({ page, context }) => {
+    for (const u of ["/api/form-kontrol/tagihan/kasir?tanggal=2026-12-25", "/api/form-kontrol/tagihan?tanggal=2026-12-25", "/api/form-kontrol/beranda"]) await ambil(page, u);
+    await context.setOffline(true);
+    expect((await ambil(page, "/api/form-kontrol/tagihan/kasir?tanggal=2026-12-25")).isi).toBe("GAGAL");
+    expect((await ambil(page, "/api/form-kontrol/tagihan?tanggal=2026-12-25")).isi).toBe("GAGAL");
+    expect((await ambil(page, "/api/form-kontrol/beranda")).salinan).toBe(true);
+});
+
 test("sesudah menyimpan, salinan yang lebih tua dari kiriman itu tidak dipakai menggantikan jawaban server", async ({ page }) => {
     const url = "/api/form-kontrol/ao-control?date=X";
     await ambil(page, url);
