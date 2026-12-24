@@ -58,7 +58,7 @@ test("cari toko sampai riwayatnya: kondisi, sebab, nota per divisi, barang yang 
     await page.getByLabel("Nama atau kode toko").fill("melati"); await page.getByRole("list", { name: "Hasil pencarian toko" }).getByRole("link", { name: /TOKO MELATI/ }).click();
     await expect(page.getByRole("heading", { level: 1, name: "TOKO MELATI" })).toBeVisible(MUAT);
     const k = page.locator("#kondisi"); await expect(k.getByText("Sekarang sudah 32 hari.").first()).toBeVisible(); await expect(k.getByText("1 dari 4 barang yang biasa dibeli sedang kosong.")).toBeVisible(); await expect(k.getByText("turun 20% dari tanggal yang sama bulan lalu")).toBeVisible();
-    await expect(k.getByRole("row", { name: /BETA/ })).toContainText("Stabil"); const retur = page.getByRole("list", { name: "Retur terakhir" }).getByRole("listitem"); await expect(retur.filter({ hasText: "RJN/2612/XA00001" })).toContainText("01/12/2026, ALFA"); await expect(retur.filter({ hasText: "SRT.2026.04.00001" })).toContainText("04/04/2026, divisi tidak tercantum"); await expect(k.getByRole("row", { name: /ALFA/ })).toContainText("Nonaktif di Accurate"); await expect(k.getByText("Kelompok toko sudah disahkan")).toBeVisible();
+    await expect(k.getByRole("row", { name: /BETA/ })).toContainText("Stabil"); const retur = page.getByRole("list", { name: "Retur terakhir" }).getByRole("listitem"); await expect(retur.filter({ hasText: "RJN/2612/XA00001" })).toContainText("01/12/2026, ALFA"); await expect(retur.filter({ hasText: "SRT.2026.04.00001" })).toContainText("04/04/2026, divisi tidak tercantum"); await expect(k.getByRole("row", { name: /ALFA/ })).toContainText("Nonaktif di Accurate"); await expect(k.getByText("Kelompok toko sudah disetujui")).toBeVisible();
     await expect(page.locator("#nota").getByText("Lewat 19 hari").first()).toBeVisible(); await expect(page.locator("#nota").getByText("Antre", { exact: true })).toBeVisible();
     await expect(page.locator("#barang").getByRole("table", { name: /Biasa dibeli, sekarang tidak/ })).toContainText("SABUN CONTOH"); await expect(page.locator("#barang").getByRole("table", { name: /Masih dibeli/ })).toContainText("KONDISIONER CONTOH");
     await expect(page.getByRole("list", { name: "Jadwal" }).getByRole("listitem").filter({ hasText: "SALES A" })).toHaveText("SALES ASeninALFAminggu genap, 2 kali sebulan"); await expect(page.locator("#kunjungan").getByText("Stok masih banyak")).toBeVisible();
@@ -89,8 +89,8 @@ test("tindak lanjut: angka per kondisi, kembali membeli, ganti divisi, dan tauta
     await page.screenshot({ path: "test-results/pelanggan-tindak.png" });
 });
 test("kelompok toko: sahkan semua mengirim angka yang dilihat; yang berbeda diputus dengan alasan", async ({ page }) => {
-    const kirim = await buka(page, "/pelanggan?lihat=grup"); await page.getByRole("button", { name: "Sahkan 5.322 toko…" }).click(); await page.getByRole("dialog").getByRole("button", { name: "Sahkan", exact: true }).click();
-    await expect(page.getByText("5.322 toko disahkan.")).toBeVisible(MUAT); expect(kirim[0]).toEqual({ aksi: "grup_cocok", jumlah: 5322 });
+    const kirim = await buka(page, "/pelanggan?lihat=grup"); await page.getByRole("button", { name: "Setujui 5.322 toko…" }).click(); await page.getByRole("dialog").getByRole("button", { name: "Setujui", exact: true }).click();
+    await expect(page.getByText("5.322 toko disetujui.")).toBeVisible(MUAT); expect(kirim[0]).toEqual({ aksi: "grup_cocok", jumlah: 5322 });
     const p = page.locator("#periksa"); await expect(p.getByText("2 toko", { exact: true })).toBeVisible(); await page.screenshot({ path: "test-results/pelanggan-kelompok.png" });
     await p.getByRole("checkbox", { name: "Pilih C-2" }).check(); await p.getByRole("button", { name: "Bukan toko yang sama (1)…" }).click();
     const d = page.getByRole("dialog"); await expect(d.getByText("TOKO MAWAR / TOKO KENANGA")).toBeVisible(); await expect(d.getByRole("button", { name: "Tandai" })).toBeDisabled(); await d.getByLabel("Dasar keputusan").fill("Alamatnya berbeda"); await d.getByRole("button", { name: "Tandai" }).click();
@@ -99,7 +99,7 @@ test("kelompok toko: sahkan semua mengirim angka yang dilihat; yang berbeda dipu
 });
 test("hasil peluang: yang belum cukup umur tidak ditulis 0%, pembanding dan pengusul tampil", async ({ page }) => {
     await buka(page, "/pelanggan?lihat=hasil"); const t = page.locator("#hasil").getByRole("table"); await expect(t.getByText("3 dari 4 (75%)")).toBeVisible(MUAT); await expect(t.getByText("Pembanding: 9 dari 10 (90%)")).toBeVisible(); await expect(t.getByText(/^Belum cukup umur/).filter({ visible: true }).first()).toBeVisible();
-    await expect(page.getByRole("list", { name: "Pengusul peluang" }).getByText("3 usulan, 1 sudah menjadi faktur")).toBeVisible(); await page.screenshot({ path: "test-results/pelanggan-hasil.png" });
+    await expect(page.getByRole("list", { name: "Yang mengusulkan peluang" }).getByText("3 usulan, 1 sudah menjadi faktur")).toBeVisible(); await page.screenshot({ path: "test-results/pelanggan-hasil.png" });
 });
 test("izin: Sales hanya melihat bagiannya; akun tanpa divisi dan toko divisi lain mendapat penjelasan", async ({ page }) => {
     await buka(page, "/pelanggan?lihat=grup", { izin: ["pelanggan.lihat"], divisi: ["ALFA"] }); const nav = page.getByRole("navigation", { name: "Bagian Pelanggan 360" }); await expect(nav.getByRole("link")).toHaveText(["Cari toko", "Perlu ditindaklanjuti"], MUAT); await expect(page.locator("#cari")).toBeVisible();

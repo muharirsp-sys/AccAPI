@@ -67,9 +67,9 @@ export async function buatTindakan(d: IsiTindakan, p: Pelaku, hariIni: string): 
     if (d.jenis !== "tugas" && d.jenis !== "pendampingan") return tolak(400, "JENIS_TIDAK_VALID", "Pilih tugas atau pendampingan.");
     const isi = d.isi.trim(), judul = d.judul.trim();
     if (isi.length < TEKS_MIN || isi.length > TEKS_MAKS) return tolak(400, "ISI_TIDAK_VALID", `Tulis yang harus dikerjakan (${TEKS_MIN} sampai ${TEKS_MAKS} huruf).`);
-    if (!tanggalSah(d.tenggat) || !tanggalSah(d.tinjauMulai)) return tolak(400, "TANGGAL_TIDAK_VALID", "Isi tenggat dan tanggal tinjauan.");
-    if (d.tenggat < hariIni || d.tenggat > tambahHari(hariIni, TENGGAT_MAKS)) return tolak(400, "TENGGAT_TIDAK_VALID", "Tenggat mulai hari ini sampai 3 bulan ke depan.");
-    if (d.tinjauMulai < d.tenggat || d.tinjauMulai > tambahHari(d.tenggat, TENGGAT_MAKS)) return tolak(400, "TINJAUAN_TIDAK_VALID", "Tanggal tinjauan tidak boleh sebelum tenggat.");
+    if (!tanggalSah(d.tenggat) || !tanggalSah(d.tinjauMulai)) return tolak(400, "TANGGAL_TIDAK_VALID", "Isi batas waktu dan tanggal tinjauan.");
+    if (d.tenggat < hariIni || d.tenggat > tambahHari(hariIni, TENGGAT_MAKS)) return tolak(400, "TENGGAT_TIDAK_VALID", "Batas waktu mulai hari ini sampai 3 bulan ke depan.");
+    if (d.tinjauMulai < d.tenggat || d.tinjauMulai > tambahHari(d.tenggat, TENGGAT_MAKS)) return tolak(400, "TINJAUAN_TIDAK_VALID", "Tanggal tinjauan tidak boleh sebelum batas waktu.");
     const [s] = (await db.execute(sql`SELECT sp.sales_name AS nama, sp.user_id AS "userId", coalesce(b.name, sp.principle, '') AS principle, sp.spv_name AS spv FROM sales_profile sp LEFT JOIN accurate_employee e ON e.number = sp.sales_code LEFT JOIN branch b ON b.id = e.branch_id WHERE sp.sales_code = ${d.salesCode} LIMIT 1`))
         .rows as { nama: string; userId: string | null; principle: string; spv: string | null }[];
     if (!s) return tolak(404, "TIDAK_ADA", "Sales ini tidak ditemukan.");
@@ -106,7 +106,7 @@ export async function ubahTindakan(id: string, d: IsiAksi, p: Pelaku, hariIni: s
     if (galat) return { galat };
     if ((d.aksi !== "berhasil" && catatan.length < TEKS_MIN) || catatan.length > TEKS_MAKS) return tolak(400, "CATATAN_TIDAK_VALID", d.aksi === "lapor" ? "Tulis hasilnya (minimal 5 huruf)." : "Tulis alasannya (minimal 5 huruf).");
     if (d.aksi === "lanjutkan" && (!tanggalSah(d.tenggat) || !tanggalSah(d.tinjauMulai) || d.tenggat < hariIni || d.tenggat > tambahHari(hariIni, TENGGAT_MAKS) || d.tinjauMulai < d.tenggat || d.tinjauMulai > tambahHari(d.tenggat, TENGGAT_MAKS)))
-        return tolak(400, "TENGGAT_TIDAK_VALID", "Isi tenggat baru mulai hari ini, dan tanggal tinjauan sesudahnya.");
+        return tolak(400, "TENGGAT_TIDAK_VALID", "Isi batas waktu baru mulai hari ini, dan tanggal tinjauan sesudahnya.");
     const nama = stripRoleSuffix(p.nama), jadi: StatusTindakan = d.aksi === "lapor" ? "dikerjakan" : d.aksi === "lanjutkan" ? "terbuka" : d.aksi === "batalkan" ? "dibatalkan" : "selesai";
     const angka = d.aksi === "berhasil" || d.aksi === "belum_berhasil" ? (await potret(t.salesCode, t.temuan, hariIni))?.angka ?? null : null;
     const lama: RiwayatPutaran = { putaran: t.putaran, tenggat: t.tenggat, hasil: t.hasil ?? "", catatan, oleh: nama, pada: hariIni };

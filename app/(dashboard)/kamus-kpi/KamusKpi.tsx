@@ -29,7 +29,7 @@ export default function KamusKpi({ angkaAwal }: { angkaAwal: boolean }) {
 
     const kepala = (
         <header className="fi-page-head">
-            <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Operasional Sales</span></li><li><span aria-current="page">Kamus KPI</span></li></ol></nav>
+            <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Operasional Sales</span></li><li><span aria-current="page">Kamus KPI</span></li></ol></nav>
             <div className="fi-page-bar"><h1>{angka ? "Rekonsiliasi KPI" : "Kamus KPI"}</h1>{(bolehAngka || angka) && <Button onClick={() => pindah(!angka)}>{angka ? "Lihat kamus" : "Lihat angka"}</Button>}</div>
             <p>{angka ? "Nilai penjualan dari tiap sumber, selisihnya, dan dokumen asalnya." : "Arti resmi setiap indikator: rumus, sumber, dan apa yang tidak dihitung."}</p>
         </header>
@@ -41,8 +41,8 @@ export default function KamusKpi({ angkaAwal }: { angkaAwal: boolean }) {
             {kepala}
             {kabar && <MessageStrip tone="pos" onClose={() => setKabar("")}>{kabar}</MessageStrip>}
             {load.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang.">{load.error} Yang tampil adalah hasil sebelumnya.</MessageStrip>}
-            {tugas > 0 && <MessageStrip tone="info" title={`${tugas} indikator menunggu pengesahan Anda.`}>Buka rinciannya, cocokkan dengan cara kerja yang berlaku, lalu sahkan atau minta perbaikan.</MessageStrip>}
-            <FormField label="Cari indikator" help={`${sah} dari ${d.rows.length} indikator sudah disahkan.`}>{(a) => <input {...a} type="search" className="fi-input" value={cari} onChange={(e) => setCari(e.target.value)} />}</FormField>
+            {tugas > 0 && <MessageStrip tone="info" title={`${tugas} indikator menunggu persetujuan Anda.`}>Buka rinciannya, cocokkan dengan cara kerja yang berlaku, lalu setujui atau minta perbaikan.</MessageStrip>}
+            <FormField label="Cari indikator" help={`${sah} dari ${d.rows.length} indikator sudah disetujui.`}>{(a) => <input {...a} type="search" className="fi-input" value={cari} onChange={(e) => setCari(e.target.value)} />}</FormField>
             {rows.length === 0 && <MessageStrip tone="info">Tidak ada indikator yang cocok dengan pencarian ini.</MessageStrip>}
             {(Object.keys(KELOMPOK) as Kelompok[]).map((k) => { const isi = rows.filter((x) => x.kelompok === k); return isi.length > 0 && (
                 <Section key={k} id={k} title={KELOMPOK[k]} subtitle={`${isi.length} indikator`}>
@@ -56,15 +56,15 @@ export default function KamusKpi({ angkaAwal }: { angkaAwal: boolean }) {
                         rincian={{ nama: (x) => x.nama, isi: (x) => (
                             <div className="grid gap-3" style={{ padding: "8px 0" }}>
                                 <KeyValues align="start" items={[["Rumus", x.rumus], ["Sumber", x.sumber], ["Periode", x.periode], ["Diperbarui", x.pembaruan], ["Pengecualian", x.pengecualian], ["Dipakai di", x.dipakai], ["Versi", `${x.versi}, berlaku ${tanggalWita(x.berlaku)}`],
-                                    ...(x.putusan ? [[x.status === "ditolak" ? "Diminta perbaikan oleh" : "Disahkan oleh", `${x.putusan.nama}, ${waktuWita(x.putusan.pada)}${x.putusan.catatan ? `. ${x.putusan.catatan}` : ""}`] as [string, string]] : [])]} />
-                                {boleh(x) && <span className="fi-btnrow">{x.status !== "disahkan" && <Button variant="primary" aria-label={`Sahkan ${x.nama}`} onClick={() => setPutus({ d: x, keputusan: "disahkan" })}>Sahkan</Button>}
+                                    ...(x.putusan ? [[x.status === "ditolak" ? "Diminta perbaikan oleh" : "Disetujui oleh", `${x.putusan.nama}, ${waktuWita(x.putusan.pada)}${x.putusan.catatan ? `. ${x.putusan.catatan}` : ""}`] as [string, string]] : [])]} />
+                                {boleh(x) && <span className="fi-btnrow">{x.status !== "disahkan" && <Button variant="primary" aria-label={`Setujui ${x.nama}`} onClick={() => setPutus({ d: x, keputusan: "disahkan" })}>Setujui</Button>}
                                     {x.status !== "ditolak" && <Button aria-label={`Minta perbaikan ${x.nama}`} onClick={() => setPutus({ d: x, keputusan: "ditolak" })}>Minta perbaikan…</Button>}</span>}
                             </div>) }} />
                 </Section>); })}
-            {putus && <ConfirmDialog open onClose={() => setPutus(null)} title={putus.keputusan === "disahkan" ? `Sahkan definisi ${putus.d.nama}?` : `Minta perbaikan ${putus.d.nama}?`} factsAlign="start"
-                facts={[["Rumus", putus.d.rumus], ["Pengecualian", putus.d.pengecualian], ["Akibat", putus.keputusan === "disahkan" ? "Definisi ini menjadi acuan resmi. Angkanya tidak berubah" : "Definisi ditandai perlu diperbaiki sampai versi barunya disahkan"]]}
-                reason={putus.keputusan === "ditolak" ? { label: "Yang perlu diperbaiki", min: CATATAN_MIN } : undefined} confirmLabel={putus.keputusan === "disahkan" ? "Sahkan" : "Minta perbaikan"}
-                onConfirm={async (catatan) => { await kirim("/api/kpi", { kode: putus.d.kode, versi: putus.d.versi, keputusan: putus.keputusan, catatan }); setKabar(`${putus.d.nama}: ${putus.keputusan === "disahkan" ? "disahkan" : "perbaikan diminta"}.`); setPutus(null); ulang(); }} />}
+            {putus && <ConfirmDialog open onClose={() => setPutus(null)} title={putus.keputusan === "disahkan" ? `Setujui definisi ${putus.d.nama}?` : `Minta perbaikan ${putus.d.nama}?`} factsAlign="start"
+                facts={[["Rumus", putus.d.rumus], ["Pengecualian", putus.d.pengecualian], ["Akibat", putus.keputusan === "disahkan" ? "Definisi ini menjadi acuan resmi. Angkanya tidak berubah" : "Definisi ditandai perlu diperbaiki sampai versi barunya disetujui"]]}
+                reason={putus.keputusan === "ditolak" ? { label: "Yang perlu diperbaiki", min: CATATAN_MIN } : undefined} confirmLabel={putus.keputusan === "disahkan" ? "Setujui" : "Minta perbaikan"}
+                onConfirm={async (catatan) => { await kirim("/api/kpi", { kode: putus.d.kode, versi: putus.d.versi, keputusan: putus.keputusan, catatan }); setKabar(`${putus.d.nama}: ${putus.keputusan === "disahkan" ? "disetujui" : "perbaikan diminta"}.`); setPutus(null); ulang(); }} />}
         </div>
     );
 }

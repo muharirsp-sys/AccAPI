@@ -38,7 +38,7 @@ test("SM: hanya yang menunggu dirinya tampil dulu; tabrakan wajib alasan; penola
     await expect(daftar.getByRole("listitem")).toHaveCount(1, NAV);
     await daftar.getByRole("button").first().click();
     await expect(page).toHaveURL(/\?id=7$/);
-    await expect(main.getByRole("list", { name: "Tabrakan" })).toContainText("SURAT-B/12 memberi 5%, surat ini 3%");
+    await expect(main.getByRole("list", { name: "Surat yang bentrok" })).toContainText("SURAT-B/12 memberi 5%, surat ini 3%");
     await expect(main.getByRole("region", { name: "Uji otomatis" })).toContainText("2 kelompok lulus");
     await expect(main.getByRole("list", { name: "Isi yang berubah" })).toContainText("2% menjadi 3%");
     await expect(main.getByRole("region", { name: "Faktur yang sudah terbit di periode ini" })).toContainText("tidak ada faktur yang diubah");
@@ -67,9 +67,9 @@ test("Accounting: langkah terakhir menyebut akibatnya; tanpa tabrakan catatan bo
     await expect(main.getByText("2 toko ditambah, 1 dikurangi")).toBeVisible();
     await main.getByRole("button", { name: "Setujui…" }).click();
     const dlg = page.getByRole("dialog");
-    await expect(dlg).toContainText("3 aturan langsung masuk gerbang faktur");
+    await expect(dlg).toContainText("3 aturan langsung dipakai pemeriksaan faktur");
     await dlg.getByRole("button", { name: "Setujui", exact: true }).click();
-    await expect(main.getByText("SURAT-A/12 disetujui. 3 aturan masuk gerbang faktur.")).toBeVisible();
+    await expect(main.getByText("SURAT-A/12 disetujui. 3 aturan dipakai pemeriksaan faktur.")).toBeVisible();
     expect(kirim).toEqual([{ id: 7, aksi: "setujui", catatan: "" }]);
 });
 
@@ -78,7 +78,7 @@ test("tanpa giliran: tombol tidak ada dan sebabnya tertulis; yang disetujui tamp
     await page.goto("/persetujuan-promo", NAV);
     const main = page.locator("main"), daftar = main.getByRole("list", { name: "Daftar pengajuan" });
     await daftar.getByRole("button").first().click(NAV);
-    await expect(main.getByText("Pengaju tidak bisa menyetujui pengajuannya sendiri")).toBeVisible();
+    await expect(main.getByText("Yang mengajukan tidak bisa menyetujui pengajuannya sendiri")).toBeVisible();
     await expect(main.getByRole("button", { name: "Setujui…" })).toHaveCount(0);
     await main.getByLabel("Tampilkan").selectOption("berlaku");
     await expect(daftar.getByRole("listitem")).toHaveCount(2);
@@ -99,7 +99,7 @@ test("kosong dan galat dibedakan; ponsel tanpa gulir menyamping", async ({ page 
     await pasang(page);
     await main.getByRole("button", { name: "Coba lagi" }).click();
     await main.getByRole("list", { name: "Daftar pengajuan" }).getByRole("button").first().click();
-    await expect(main.getByRole("list", { name: "Tabrakan" })).toBeVisible();
+    await expect(main.getByRole("list", { name: "Surat yang bentrok" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     await page.screenshot({ path: "test-results/persetujuan-promo-ponsel.png", fullPage: true });
 });

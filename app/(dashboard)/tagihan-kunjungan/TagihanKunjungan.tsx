@@ -104,7 +104,7 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman">
+                <nav aria-label="Lokasi halaman">
                     <ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">Tagihan Kunjungan</span></li></ol>
                 </nav>
                 <div className="fi-page-bar">
@@ -137,7 +137,7 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
                 {bagian === "form" && <FormTagihan tanggal={tanggal} />}
                 {bagian === "kasir" && <CocokKasir tanggal={tanggal} />}
                 {bagian === "hasil" && <>
-                <div className="fi-segs" role="group" aria-label="Saring kunjungan" style={{ justifySelf: "start", flexWrap: "nowrap", overflowX: "auto", maxWidth: "100%" }}>
+                <div className="fi-segs" role="group" aria-label="Filter kunjungan" style={{ justifySelf: "start", flexWrap: "nowrap", overflowX: "auto", maxWidth: "100%" }}>
                     {([["tanpa_hasil", "Tidak tertagih & tidak order"], ["tidak", "Tidak tertagih"], ["tertagih", "Tertagih"], ["semua", "Semua"]] as const).map(([k, label]) => (
                         <button key={k} type="button" aria-pressed={saring === k} onClick={() => setSaring(k)} style={{ flex: "none", whiteSpace: "nowrap" }}>
                             {label}<span className="fi-count">{n(k)}</span>
@@ -158,7 +158,7 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
                     )}
                     empty={rows.length === 0
                         ? { title: "Belum ada kunjungan bernota", message: `Belum ada salesman yang mencatat hasil tagih pada ${tanggalPanjang(tanggal)}.` }
-                        : { title: "Tidak ada yang cocok", message: "Pilih saringan lain di atas.", action: <Button onClick={() => setSaring("semua")}>Tampilkan semua</Button> }} />
+                        : { title: "Tidak ada yang cocok", message: "Pilih filter lain di atas.", action: <Button onClick={() => setSaring("semua")}>Tampilkan semua</Button> }} />
                 </>}
             </div>
         </div>

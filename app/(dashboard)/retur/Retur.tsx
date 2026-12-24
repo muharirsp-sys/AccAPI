@@ -25,7 +25,7 @@ export default function Retur({ awal }: { awal: string }) {
     const jumlah: Record<Bagian, number> = { permintaan: d?.antrean.length ?? 0, srb: jalan.length, periksa: periksa.length, accurate: accurate.length, selesai: 0 }, bagian = pilih ?? (d && d.boleh.gudang && !d.boleh.admin ? "periksa" : "permintaan");
     const kepala = (
         <header className="fi-page-head">
-            <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Gudang</span></li><li><span aria-current="page">Retur dan SRB</span></li></ol></nav>
+            <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Gudang</span></li><li><span aria-current="page">Retur dan SRB</span></li></ol></nav>
             <div className="fi-page-bar"><h1>Retur dan SRB</h1></div>
             <p>Barang diambil dari toko hanya dengan SRB. Dokumen returnya tetap dibuat orang di Accurate.</p>
             {d && <div className="fi-segs" role="group" aria-label="Bagian">{(Object.keys(BAGIAN) as Bagian[]).map((b) => <button key={b} type="button" aria-pressed={bagian === b} onClick={() => { setPilih(b); setKabar(""); window.history.replaceState(null, "", `/retur?bagian=${b}`); }}>{BAGIAN[b]}{jumlah[b] ? ` (${jumlah[b]})` : ""}</button>)}</div>}

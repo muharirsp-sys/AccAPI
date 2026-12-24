@@ -31,7 +31,7 @@ export async function muatKontrol(scope: UserScope, opsi: { tanggal: string; cab
     const dari = `${tanggal.slice(0, 8)}01`;
     const global = scope.allowedSalesCodes === null;
     if (!global && scope.allowedSalesCodes!.length === 0) {
-        return { tanggal, dari, salesman: [], pesan: { kode: "HIERARKI_BELUM_TERTAUT", teks: "Akun belum tertaut ke hierarki. Hubungi Admin." } };
+        return { tanggal, dari, salesman: [], pesan: { kode: "HIERARKI_BELUM_TERTAUT", teks: "Akun Anda belum terhubung ke struktur tim. Hubungi Admin." } };
     }
     const [profil, pegawai] = await Promise.all([
         db.select({ salesCode: salesProfile.salesCode, nama: salesProfile.salesName, principle: salesProfile.principle, branch: salesProfile.branch,

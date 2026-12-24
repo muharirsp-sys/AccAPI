@@ -13,10 +13,10 @@ export const DEFINISI_KPI: Record<Kpi, string> = { value: cariDefinisi("value")!
 export const teksSampai = (k: { sampai: string; jam: string | null; tuntas: string | null; hari: { lewat: number; total: number } }, tgl: (t: string) => string) => {
     const kerja = `hari kerja ${k.hari.lewat} dari ${k.hari.total}`;
     if (!k.jam) return `Faktur sampai ${tgl(k.sampai)}, ${kerja}`;
-    return `Faktur sampai ${tgl(k.sampai)} pukul ${k.jam}. ${k.tuntas ? `Laju dihitung sampai ${tgl(k.tuntas)}, ${kerja}` : "Laju mulai dihitung besok"}`;
+    return `Faktur sampai ${tgl(k.sampai)} pukul ${k.jam}. ${k.tuntas ? `Pencapaian dibanding target sampai ${tgl(k.tuntas)}, ${kerja}` : "Pencapaian mulai dinilai besok"}`;
 };
 export type Status = "sesuai" | "perhatian" | "tertinggal" | "belum";
-export const LABEL_STATUS: Record<Status, string> = { sesuai: "Sesuai laju", perhatian: "Perlu perhatian", tertinggal: "Tertinggal", belum: "Belum dapat dinilai" };
+export const LABEL_STATUS: Record<Status, string> = { sesuai: "Sesuai target", perhatian: "Perlu perhatian", tertinggal: "Tertinggal", belum: "Belum dapat dinilai" };
 
 /** Pencapaian terhadap laju yang seharusnya (persen); null = target atau hari kerja belum ada. */
 export function laju(nyata: number, target: number | null, lewat: number, total: number): number | null {
@@ -26,14 +26,14 @@ export const statusLaju = (p: number | null): Status => (p === null ? "belum" : 
 
 /** T = laju ≥ 100%, R = di bawahnya; urutan Value, AO, EC. */
 const MATRIKS: Record<string, string> = {
-    TTT: "Praktik kerja yang dapat dipelajari tim lain.",
-    TTR: "Pembelian besar dengan frekuensi transaksi terbatas.",
-    TRT: "Transaksi terkonsentrasi pada outlet tertentu.",
+    TTT: "Cara kerjanya bisa dicontoh tim lain.",
+    TTR: "Pembelian besar, tetapi jarang.",
+    TRT: "Transaksi terpusat di beberapa outlet.",
     TRR: "Bergantung pada sedikit transaksi bernilai besar.",
     RTT: "Nilai transaksi rata-rata rendah.",
     RTR: "Banyak outlet aktif dengan pembelian kecil atau jarang.",
-    RRT: "Transaksi berulang pada cakupan outlet terbatas.",
-    RRR: "Hambatan menyeluruh yang perlu ditelusuri.",
+    RRT: "Transaksi berulang di outlet yang itu-itu saja.",
+    RRR: "Semua ukuran di bawah target. Cari tahu penyebabnya.",
 };
 export function diagnosis(p: Record<Kpi, number | null>): { pola: string; hipotesis: string } | null {
     if (p.value === null || p.ao === null || p.ec === null) return null;

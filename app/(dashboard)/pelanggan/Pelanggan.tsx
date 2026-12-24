@@ -31,7 +31,7 @@ export default function Pelanggan() {
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Operasional Sales</span></li><li><span aria-current="page">Pelanggan 360</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Operasional Sales</span></li><li><span aria-current="page">Pelanggan 360</span></li></ol></nav>
                 <div className="fi-page-bar"><h1>Pelanggan 360</h1></div>
                 <p>{d?.sampai ? `Riwayat pembelian, kunjungan, dan nota satu toko di satu halaman. Pembelian dihitung sampai ${tanggalWita(d.sampai)}.` : "Riwayat pembelian, kunjungan, dan nota satu toko di satu halaman."}</p>
                 {boleh.length > 1 && <nav className="fi-subnav" aria-label="Bagian Pelanggan 360">{boleh.map((b) => <Link key={b} href={`/pelanggan?lihat=${b}`} aria-current={bagian === b ? "page" : undefined}>{BAGIAN[b]}</Link>)}</nav>}

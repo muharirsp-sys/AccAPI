@@ -303,7 +303,7 @@ export async function tindak(id: number, aksi: Aksi, x: IsiAksi & { pesan?: stri
         if (tolak) return gagal(409, tolak);
         const status = statusSesudah(aksi, x), alasan = x.alasan.trim().slice(0, 500), kini = sql`now()`, orang = { oleh: a.id, nama: a.nama };
         const asal = status === "pengecualian" ? (await batasPelanggan([k.customerNo], tx)).get(k.customerNo) : undefined;
-        if (status === "pengecualian" && !asal) return gagal(409, "Batas pelanggan ini tidak terbaca. Coba lagi sesudah datanya disegarkan.", "BATAS_TIDAK_ADA");
+        if (status === "pengecualian" && !asal) return gagal(409, "Batas pelanggan ini tidak terbaca. Muat ulang halaman, lalu coba lagi.", "BATAS_TIDAK_ADA");
         await tx.update(K).set({ status, langkahPada: kini, nilai,
             ...(aksi === "bukti" ? { diperiksaOleh: orang.oleh, diperiksaNama: orang.nama } : aksi === "verifikasi" ? { diverifikasiOleh: orang.oleh, diverifikasiNama: orang.nama } : {}),
             // Cocok hanya sesudah uangnya terbukti masuk (verifikasi); Admin Collection hanya bisa menyatakannya tidak cocok.

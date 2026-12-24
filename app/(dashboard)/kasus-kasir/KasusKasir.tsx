@@ -40,7 +40,7 @@ export default function KasusKasir({ nomorAwal }: { nomorAwal: string | null }) 
 
     const kepala = (
         <header className="fi-page-head">
-            <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">Kasus Kasir</span></li></ol></nav>
+            <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">Kasus Kasir</span></li></ol></nav>
             <div className="fi-page-bar"><h1>Kasus Kasir</h1></div>
             <p>Selisih dari Kasir yang belum tuntas.</p>
             <details><summary>Kapan kasus dianggap selesai</summary><p className="fi-small">Kasus selesai sendiri bila angkanya cocok tanpa ada laporan Sales yang diubah atau pelunasan yang berkurang. Selain itu penanggung jawabnya yang menyelesaikan. Yang dicatat: setoran, posting Accurate, metode atau bank, dan uang tak teralokasi.</p></details>

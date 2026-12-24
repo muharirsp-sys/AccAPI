@@ -86,7 +86,7 @@ type RuleLike = {
 /** Satu kalimat arti sebuah aturan, untuk orang yang tidak membaca kolom. */
 export function artinya(rule: RuleLike): string {
     const daftar = rule.outletList
-        ? rule.outletListMode === "EXCLUDE" ? ` yang BUKAN peserta ${rule.outletList}` : ` peserta ${rule.outletList}`
+        ? rule.outletListMode === "EXCLUDE" ? ` yang bukan peserta ${rule.outletList}` : ` peserta ${rule.outletList}`
         : "";
     const chan = rule.channel ? ` berkategori ${rule.channel === "GT" ? "TT (GT)" : rule.channel} di Accurate` : "";
     const siapa = rule.customerCode ? `Outlet ${rule.customerCode}` : `Semua outlet${chan}${daftar}`;
@@ -105,6 +105,6 @@ export function artinya(rule: RuleLike): string {
     if (rule.benefitType === "BONUS_QTY") return `${siapa}${ambang} dapat bonus barang ${rule.benefitValue ?? ""}. Bonus ini ${beban}.`;
     return `${siapa} dapat diskon ${persen(rule.benefitValue ?? "")} atas ${barang}${ambang ? ambang.replace(",", "") : ""}, `
         + ((rule.tierNo ?? 1) > 100
-            ? `komponen ke-${(rule.tierNo ?? 0) % 100} strata ${Math.floor((rule.tierNo ?? 0) / 100)} dari surat. Potongan ini ${beban}.`
+            ? `komponen ke-${(rule.tierNo ?? 0) % 100} tingkat ${Math.floor((rule.tierNo ?? 0) / 100)} dari surat. Potongan ini ${beban}.`
             : `tertulis di kolom DISC_${rule.tierNo ?? 1} pada laporan principal. Potongan ini ${beban}.`);
 }

@@ -29,7 +29,7 @@ const AKSI: Record<AksiPengajuan, { tombol: string; label: string; tone?: "neg" 
 const JEJAK: Record<Rinci["riwayat"][number]["aksi"], string> = { ajukan: "Diajukan", setujui: "Disetujui", kembalikan: "Dikembalikan", hentikan: "Dihentikan", lanjutkan: "Dilanjutkan", ganti: "Diganti" };
 const PERIKSA: Partial<Record<StatusPengajuan, string>> = {
     menunggu_sm: "SM memeriksa tujuan program, barang, toko peserta, dan target.",
-    menunggu_accounting: "Accounting memeriksa hitungan potongan, siapa yang menanggung, dan hak klaimnya. Begitu disetujui, aturannya langsung dipakai order dan gerbang faktur sesuai periodenya.",
+    menunggu_accounting: "Accounting memeriksa hitungan potongan, siapa yang menanggung, dan hak klaimnya. Begitu disetujui, aturannya langsung dipakai order dan pemeriksaan faktur sesuai periodenya.",
 };
 const manfaatDari = (x: string) => { const i = x.indexOf(":"); return i < 0 ? x : manfaat(x.slice(0, i), x.slice(i + 1)); };
 const UL = { listStyle: "none", padding: 0, margin: 0 } as const, TITIK = { margin: "4px 0 0", paddingLeft: "1rem" } as const;
@@ -51,7 +51,7 @@ export default function PersetujuanPromo({ idAwal }: { idAwal: number | null }) 
 
     const kepala = (
         <header className="fi-page-head">
-            <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><span aria-current="page">Persetujuan Promo</span></li></ol></nav>
+            <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><span aria-current="page">Persetujuan Promo</span></li></ol></nav>
             <div className="fi-page-bar"><h1>Persetujuan Promo</h1></div>
             <p>Admin Promo mengajukan dari Summary, SM memeriksa, lalu Accounting menyetujui. Sesudah itu aturannya dipakai order dan faktur. Aturan yang diketik di Aturan Promo tidak lewat sini.</p>
             <FormField label="Tampilkan">{(a) => <select {...a} className="fi-input" value={pakai} onChange={(e) => setSaring(e.target.value as Saring)}>{Object.entries(SARING).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</FormField>
@@ -83,7 +83,7 @@ function Rincian({ p, onSelesai }: { p: Baris; onSelesai: (teks: string) => void
     const [load, ulang] = useLoad(useCallback(() => baca(`${URL_API}?id=${p.id}`, (j) => j as unknown as Rinci, "Rincian pengajuan gagal dimuat."), [p.id]));
     const [aksi, setAksi] = useState<AksiPengajuan | null>(null), r = load.data;
     const uji = r ? [...r.ujiPeriode.map((u) => ({ k: `${u.surat}: ${tgl(u.mulai)} sampai ${tgl(u.akhir)}`, ok: !u.galat, v: u.galat ?? `${u.kasus.length} tanggal uji sesuai: ${u.kasus.map((x) => `${x.tanggal ? tgl(x.tanggal) : "tanpa tanggal"} ${x.jadi ? "berlaku" : "tidak"}`).join(", ")}` })),
-        ...r.ujiAmbang.map((u) => ({ k: `${u.kelompok}: ambang ${u.ambang}`, ok: !u.galat, v: u.galat ?? "Di bawah ambang tidak berhak, tepat di ambang berhak" }))] : [];
+        ...r.ujiAmbang.map((u) => ({ k: `${u.kelompok}: batas ${u.ambang}`, ok: !u.galat, v: u.galat ?? "Di bawah batas tidak berhak, tepat di batas berhak" }))] : [];
     return (
         <div className="grid gap-3 pb-4">
             <header className="fi-oph">
@@ -93,7 +93,7 @@ function Rincian({ p, onSelesai }: { p: Baris; onSelesai: (teks: string) => void
                     <div><dt>Principal</dt><dd>{p.principal}</dd></div>
                     <div><dt>Periode</dt><dd>{tgl(p.mulai)} sampai {tgl(p.akhir)}</dd></div>
                     <div><dt>Versi</dt><dd>{p.versi}, {p.jumlahAturan} aturan</dd></div>
-                    <div><dt>Pengaju</dt><dd>{p.diajukanNama}, {waktuWita(p.diajukanPada)}</dd></div>
+                    <div><dt>Diajukan oleh</dt><dd>{p.diajukanNama}, {waktuWita(p.diajukanPada)}</dd></div>
                 </dl>
             </header>
             {!r ? <div className="px-3">{load.status === "galat" ? <ErrorState title="Rincian belum bisa ditampilkan" message={load.error} onRetry={ulang} /> : <Skeleton rows={6} label="Memuat rincian pengajuan" />}</div> : (
@@ -104,12 +104,12 @@ function Rincian({ p, onSelesai }: { p: Baris; onSelesai: (teks: string) => void
                         <div className="fi-sect-in grid gap-2">
                             {PERIKSA[r.status] && <p style={{ margin: 0 }}>{PERIKSA[r.status]}</p>}
                             {r.aksi.length > 0 ? <div className="fi-btnrow">{r.aksi.map((a) => <Button key={a} variant={a === "setujui" ? "primary" : "secondary"} onClick={() => setAksi(a)}>{AKSI[a].tombol}</Button>)}</div>
-                                : <p className="fi-small fi-muted" style={{ margin: 0 }}>{["menunggu_sm", "menunggu_accounting"].includes(r.status) ? "Menunggu pemeriksa lain. Pengaju tidak bisa menyetujui pengajuannya sendiri, dan SM serta Accounting harus dua orang." : "Tidak ada tindakan untuk akun Anda."}</p>}
+                                : <p className="fi-small fi-muted" style={{ margin: 0 }}>{["menunggu_sm", "menunggu_accounting"].includes(r.status) ? "Menunggu pemeriksa lain. Yang mengajukan tidak bisa menyetujui pengajuannya sendiri, dan SM serta Accounting harus dua orang." : "Tidak ada tindakan untuk akun Anda."}</p>}
                         </div>
                     </Section>
                     {r.konflik.length > 0 && (
-                        <Section id="tabrakan" title="Bertabrakan dengan surat lain" subtitle="Barang, masa, dan toko yang sama punya potongan berbeda">
-                            <div className="fi-sect-in"><ul aria-label="Tabrakan" style={TITIK}>{r.konflik.map((k) => (
+                        <Section id="tabrakan" title="Bentrok dengan surat lain" subtitle="Barang, masa, dan toko yang sama punya potongan berbeda">
+                            <div className="fi-sect-in"><ul aria-label="Surat yang bentrok" style={TITIK}>{r.konflik.map((k) => (
                                 <li key={`${k.suratLain}|${k.dari}|${k.baru}|${k.lain}`}><b>{k.suratLain}</b> memberi {manfaatDari(k.lain)}, surat ini {manfaatDari(k.baru)}, pada {tgl(k.dari)} sampai {tgl(k.sampai)}.
                                     <span className="fi-codes">{k.barang.length} barang: {k.barang.slice(0, 8).join(", ")}{k.barang.length > 8 ? ", …" : ""}</span></li>))}</ul></div>
                         </Section>)}
@@ -147,7 +147,7 @@ function DialogAksi({ r, aksi, onTutup, onSelesai }: { r: Rinci; aksi: AksiPenga
     const [catatan, setCatatan] = useState("");
     const jalan = aksi === "hentikan" || aksi === "lanjutkan", surat = (jalan ? r.suratMilik : r.surat).join(", "), akhir = r.status === "menunggu_accounting", wajib = aksi !== "setujui" || r.konflik.length > 0;
     const akibat: Record<AksiPengajuan, string> = {
-        setujui: akhir ? `${r.jumlahAturan} aturan langsung masuk gerbang faktur dan berlaku dalam periodenya` : "Diteruskan ke Accounting; belum berlaku",
+        setujui: akhir ? `${r.jumlahAturan} aturan langsung dipakai pemeriksaan faktur dan berlaku dalam periodenya` : "Diteruskan ke Accounting; belum berlaku",
         kembalikan: "Kembali ke Admin Promo; aturan sekarang tidak berubah",
         hentikan: "Semua potongan surat ini berhenti mulai hari ini, termasuk sisa versi lamanya. Faktur yang sudah terbit sampai kemarin tetap dibenarkan",
         lanjutkan: "Isi versi ini berlaku lagi mulai hari ini, atau mulai tanggalnya bila belum tiba. Hari-hari saat dihentikan dan sisa versi lama tetap tanpa potongan",
@@ -157,12 +157,12 @@ function DialogAksi({ r, aksi, onTutup, onSelesai }: { r: Rinci; aksi: AksiPenga
         const j = await res.json().catch(() => ({})) as { error?: string; rincian?: string[]; status?: StatusPengajuan; aturan?: number };
         if (!res.ok) throw new Error([j.error ?? sebabHttp(res.status), ...(j.rincian ?? []).slice(0, 5)].join(" "));
         onTutup();
-        onSelesai(aksi === "setujui" ? j.status === "disetujui" ? `${surat} disetujui. ${j.aturan} aturan masuk gerbang faktur.` : `${surat} diteruskan ke Accounting.` : aksi === "kembalikan" ? `${surat} dikembalikan ke Admin Promo.` : aksi === "hentikan" ? `${surat} dihentikan.` : `${surat} berlaku lagi.`);
+        onSelesai(aksi === "setujui" ? j.status === "disetujui" ? `${surat} disetujui. ${j.aturan} aturan dipakai pemeriksaan faktur.` : `${surat} diteruskan ke Accounting.` : aksi === "kembalikan" ? `${surat} dikembalikan ke Admin Promo.` : aksi === "hentikan" ? `${surat} dihentikan.` : `${surat} berlaku lagi.`);
     }
     return (
         <ConfirmDialog open onClose={onTutup} tag={akhir && aksi === "setujui" ? "Langkah terakhir" : undefined} title={`${AKSI[aksi].label} ${surat}?`} confirmLabel={AKSI[aksi].label} onConfirm={kirim}
             confirmDisabled={wajib && catatan.trim().length < CATATAN_MIN ? `Tulis alasannya, minimal ${CATATAN_MIN} huruf` : undefined}
-            facts={[["Program", `${r.namaProgram || r.principal}, versi ${r.versi}`], ["Akibat", akibat[aksi]], ...(jalan && r.suratMilik.length < r.surat.length ? [["Tidak ikut", `${r.surat.filter((x) => !r.suratMilik.includes(x)).join(", ")}: sudah memakai versi lain`] as [string, string]] : []), ...(aksi === "setujui" && r.konflik.length ? [["Tabrakan", `${new Set(r.konflik.map((k) => k.suratLain)).size} surat lain; tulis dasar keputusannya`] as [string, ReactNode]] : [])]}>
+            facts={[["Program", `${r.namaProgram || r.principal}, versi ${r.versi}`], ["Akibat", akibat[aksi]], ...(jalan && r.suratMilik.length < r.surat.length ? [["Tidak ikut", `${r.surat.filter((x) => !r.suratMilik.includes(x)).join(", ")}: sudah memakai versi lain`] as [string, string]] : []), ...(aksi === "setujui" && r.konflik.length ? [["Bentrok", `${new Set(r.konflik.map((k) => k.suratLain)).size} surat lain; tulis dasar keputusannya`] as [string, ReactNode]] : [])]}>
             <FormField label={wajib ? "Alasan" : "Catatan"} required={wajib}>{(a) => <textarea {...a} className="fi-input" rows={3} maxLength={1000} value={catatan} onChange={(e) => setCatatan(e.target.value)} />}</FormField>
         </ConfirmDialog>
     );

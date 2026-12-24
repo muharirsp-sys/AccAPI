@@ -65,7 +65,7 @@ async function konflikSekarang(tx: Tx | typeof db, p: { principal: string; atura
 export type IsianPengajuan = { draftId: string; principal: string; namaProgram: string; rows: BridgeRow[]; outlet: AnggotaOutlet[]; simulasi: Simulation; catatan: string; /** surat -> barang yang belanjanya dihitung untuk potongan tingkat nota (barisnya sendiri tidak menyebut barang) */ barangNota?: Record<string, string[]> };
 export async function ajukanPromo(b: IsianPengajuan, oleh: Omit<Pelaku, "punya">) {
     const surat = [...new Set(b.rows.map((r) => r.suratProgram).filter(Boolean))].sort();
-    if (!surat.length) return galat(422, "Publikasi ini tidak menyebut nomor surat; aturan tanpa asal tidak boleh masuk gerbang.");
+    if (!surat.length) return galat(422, "Publikasi ini tidak menyebut nomor surat; aturan tanpa asal tidak boleh dipakai pemeriksaan faktur.");
     return db.transaction(async (tx) => {
         await kunci(tx, b.principal);
         const [bukti] = await tx.select({ benar: promoLetterApproval.confirmed, hash: promoLetterApproval.fileHash, ukuran: promoLetterApproval.fileSize }).from(promoLetterApproval).where(eq(promoLetterApproval.draftId, b.draftId));
@@ -81,7 +81,7 @@ export async function ajukanPromo(b: IsianPengajuan, oleh: Omit<Pelaku, "punya">
             const milik = rows.filter((r) => r.suratProgram === s);
             if (milik.some((r) => r.outletList)) continue;
             const pakai = [...new Set(sekarang.filter((r) => r.suratProgram === s && r.outletList).map((r) => `${daftarAsal(r.outletList)}|${r.outletListMode}`))];
-            if (pakai.length > 1) return galat(422, `Aturan surat ${s} yang berlaku sekarang menunjuk ${pakai.length} daftar outlet, sedangkan publikasi ini tidak menyebut daftar mana pun. Tulis pesertanya di Summary.`);
+            if (pakai.length > 1) return galat(422, `Aturan surat ${s} yang berlaku sekarang memakai ${pakai.length} daftar outlet, sedangkan publikasi ini tidak menyebut daftar mana pun. Tulis pesertanya di Summary.`);
             const [daftar, mode] = pakai[0]?.split("|") ?? (Object.values(await pesertaDari(tx, [{ ...milik[0], outletList: s }], [])).some((x) => x.length) ? [s.toUpperCase(), "INCLUDE"] : []);
             if (!daftar) continue;
             for (const r of milik) { r.outletList = daftar; r.outletListMode = mode; }
@@ -92,7 +92,7 @@ export async function ajukanPromo(b: IsianPengajuan, oleh: Omit<Pelaku, "punya">
         if (ketik) catatan.push(`${ketik} aturan surat ini yang diketik atau diimpor dari Excel ikut diganti isi pengajuan ini.`);
         for (const [n, isi] of Object.entries(b.barangNota ?? {})) catatan.push(`Surat ${n}: potongan per nota dihitung dari belanja ${isi.length} barang: ${isi.slice(0, 20).join(", ")}${isi.length > 20 ? ", …" : ""}.`);
         const [{ tarif }] = await tx.select({ tarif: sql<number>`count(*)::int` }).from(promoRule).where(and(eq(promoRule.principal, b.principal), inArray(promoRule.suratProgram, surat), ne(promoRule.customerCode, ""), eq(promoRule.active, true)));
-        if (tarif) catatan.push(`${tarif} tarif khusus toko pada surat ini tetap berlaku dan TIDAK ikut diganti atau dihentikan; lihat di Aturan Promo.`);
+        if (tarif) catatan.push(`${tarif} tarif khusus toko pada surat ini tetap berlaku dan tidak ikut diganti atau dihentikan; lihat di Aturan Promo.`);
         const gagal = [...ujiPeriode(rows).filter((u) => u.galat).map((u) => `${u.surat} ${u.mulai} s/d ${u.akhir}: ${u.galat}`), ...ujiAmbang(rows).filter((u) => u.galat).map((u) => `${u.surat} ${u.kelompok}: ${u.galat}`)];
         if (gagal.length) return galat(422, "Uji otomatis belum lulus, jadi belum bisa diajukan.", gagal);
 

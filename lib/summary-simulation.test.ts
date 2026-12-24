@@ -82,7 +82,7 @@ test("ambang diuji dengan cara yang SAMA dengan gerbangnya: per SO, per kelompok
     // SO lain yang belanjanya kurang tetap tertahan, dengan angka sebenarnya di kalimatnya.
     const kurang = simulateLetter(surat, [line({ soNo: "SO-8", quantity: 5 })]);
     assert.equal(kurang.trial.explained, 0);
-    assert.match(kurang.trial.unexplained[0].reason, /5 PCS, belum mencapai ambang 30 PCS/);
+    assert.match(kurang.trial.unexplained[0].reason, /5 PCS, belum mencapai batas beli 30 PCS/);
 });
 
 test("baris tanpa potongan dihitung terpisah, bukan dianggap gagal", () => {

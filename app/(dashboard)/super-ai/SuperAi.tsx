@@ -17,7 +17,7 @@ const BAGIAN = { percakapan: "Percakapan", ingatan: "Ingatan", panduan: "SOP", p
 type Bagian = keyof typeof BAGIAN;
 const ISI: Record<Bagian, string> = {
     percakapan: "Tanyakan pekerjaan, data, atau cara memakai layar. Jawabannya mengikuti izin akun Anda.", ingatan: "Cara SuPer AI membantu akun ini, dan apa saja yang diingatnya.",
-    panduan: "Aturan kerja resmi yang dipakai SuPer AI untuk menjawab pertanyaan cara kerja.", pemakaian: "Kuota token, sakelar tiap fitur, dan hasil yang didapat.",
+    panduan: "Aturan kerja resmi yang dipakai SuPer AI untuk menjawab pertanyaan cara kerja.", pemakaian: "Kuota token, tombol nyala/mati tiap fitur, dan hasil yang didapat.",
 };
 export default function SuperAi({ lihatAwal, percakapanAwal }: { lihatAwal: string | null; percakapanAwal: string | null }) {
     const keys = usePermKeys(), userId = useUserId(), kelola = keys.has(IZIN_SUPER_AI.kelola), ada = (Object.keys(BAGIAN) as Bagian[]).filter((b) => b !== "pemakaian" || kelola);
@@ -33,7 +33,7 @@ export default function SuperAi({ lihatAwal, percakapanAwal }: { lihatAwal: stri
     return (
         <div className={`fi-page${bagian === "percakapan" ? " fi-page--obrolan" : ""}`}>
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Operasional Sales</span></li><li><span aria-current="page">SuPer AI</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Operasional Sales</span></li><li><span aria-current="page">SuPer AI</span></li></ol></nav>
                 <div className="fi-page-bar"><h1>SuPer AI</h1><div className="fi-segs" role="group" aria-label="Bagian SuPer AI">{ada.map((b) => <button key={b} type="button" aria-pressed={bagian === b} onClick={() => pindah(b)}>{BAGIAN[b]}</button>)}</div></div>
                 <p>{ISI[bagian]}</p>
             </header>

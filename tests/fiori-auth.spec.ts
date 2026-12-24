@@ -165,8 +165,8 @@ test("lupa sandi: layar identik untuk semua jawaban server non-5xx, dengan kalim
         const r = await mockAuth(page, "request-password-reset", status, status === 200 ? { status: true, message: "If this email exists..." } : { code: "USER_NOT_FOUND", message: "not found" });
         await buka(page, "/forgot-password");
         await page.getByLabel("Email").fill(email);
-        await page.getByRole("button", { name: "Kirim tautan" }).click();
-        await expect(kartu(page)).toContainText("Bila email terdaftar, tautan dikirim.");
+        await page.getByRole("button", { name: "Kirim link" }).click();
+        await expect(kartu(page)).toContainText("Bila email terdaftar, link dikirim.");
         await expect(kartu(page)).toContainText("Tidak menerima email? Minta admin mengatur sandi Anda.");
         await expect(page.getByRole("heading", { level: 1, name: "Permintaan diterima" })).toBeFocused();
         expect(r).toHaveLength(1);
@@ -188,7 +188,7 @@ test("lupa sandi: jaringan putus atau 5xx â†’ galat dan form tetap; coba lagi â†
             putus ? route.abort("failed") : route.fulfill({ status: 503, json: { message: "RAHASIA-SERVER" } }));
         await buka(page, "/forgot-password");
         await page.getByLabel("Email").fill("andi@contoh.test");
-        await page.getByRole("button", { name: "Kirim tautan" }).click();
+        await page.getByRole("button", { name: "Kirim link" }).click();
         await expect(kartu(page).getByRole("alert")).toContainText("Server tidak dapat dihubungi");
         await expect(page.locator(":focus")).toContainText("Server tidak dapat dihubungi");
         await expect(kartu(page)).not.toContainText("Permintaan diterima");
@@ -196,7 +196,7 @@ test("lupa sandi: jaringan putus atau 5xx â†’ galat dan form tetap; coba lagi â†
         await expect(page.getByLabel("Email")).toHaveValue("andi@contoh.test");
     }
     await mockAuth(page, "request-password-reset", 200, { status: true });
-    await page.getByRole("button", { name: "Kirim tautan" }).click();
+    await page.getByRole("button", { name: "Kirim link" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Permintaan diterima" })).toBeFocused();
     await expect(kartu(page).getByRole("alert")).toHaveCount(0);
 });
@@ -204,11 +204,11 @@ test("lupa sandi: jaringan putus atau 5xx â†’ galat dan form tetap; coba lagi â†
 test("atur ulang tanpa token atau token tak berlaku: pesan + Minta tautan baru, bukan tombol mati", async ({ page }) => {
     for (const url of ["/reset-password", "/reset-password?error=INVALID_TOKEN", "/reset-password?token=t&error=INVALID_TOKEN"]) {
         await buka(page, url);
-        await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tautan tidak berlaku");
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("Link tidak berlaku");
         await expect(page.getByLabel("Sandi baru")).toHaveCount(0);
-        await expect(kartu(page).getByRole("link", { name: "Minta tautan baru" })).toHaveAttribute("href", "/forgot-password");
+        await expect(kartu(page).getByRole("link", { name: "Minta link baru" })).toHaveAttribute("href", "/forgot-password");
     }
-    await kartu(page).getByRole("link", { name: "Minta tautan baru" }).click();
+    await kartu(page).getByRole("link", { name: "Minta link baru" }).click();
     await expect(page).toHaveURL(/\/forgot-password$/);
 });
 
@@ -255,9 +255,9 @@ test("atur ulang: sandi pendek atau tidak sama mengunci Simpan; sama â†’ tersimp
     await page.getByLabel("Sandi baru", { exact: true }).fill("rahasia123");
     await page.getByLabel("Ketik ulang sandi baru").fill("rahasia123");
     await page.getByRole("button", { name: "Simpan sandi" }).click();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tautan tidak berlaku");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Link tidak berlaku");
     await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
-    await expect(kartu(page).getByRole("link", { name: "Minta tautan baru" })).toBeVisible();
+    await expect(kartu(page).getByRole("link", { name: "Minta link baru" })).toBeVisible();
 });
 
 test("pendaftaran: halaman statis ditutup di kerangka yang sama", async ({ page }) => {

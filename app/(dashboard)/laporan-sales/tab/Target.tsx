@@ -83,7 +83,7 @@ export default function Target({ bulan }: PropsTab) {
             />
             {/* Legenda ambang warna (audit No 97): ambang dan nada tidak diubah, hanya dijelaskan; tampil bila ada persen berwarna. */}
             {rows.some((b) => b.persen !== null) && (
-                <p className="fi-small fi-muted">Warna kolom %: hijau 100% ke atas, jingga 70% sampai di bawah 100%, merah di bawah 70%. Ambang ini penanda layar, bukan aturan insentif.</p>
+                <p className="fi-small fi-muted">Warna kolom %: hijau 100% ke atas, jingga 70% sampai di bawah 100%, merah di bawah 70%. Batas warna ini hanya penanda, bukan aturan insentif.</p>
             )}
         </div>
     );

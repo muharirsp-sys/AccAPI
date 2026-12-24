@@ -28,7 +28,7 @@ export default function Pengaturan({ onBerubah }: { onBerubah: (teks: string) =>
     return (
         <div className="grid gap-3">
             {load.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang.">{load.error} Yang tampil adalah hasil sebelumnya.</MessageStrip>}
-            {kosong.length > 0 && <MessageStrip tone="warn" title="Belum ada akun untuk divisi ini:">{kosong.map((v) => DIVISI[v]).join(", ")}. Kasusnya menumpuk di antrean sampai grupnya diberi izin Kasus Antarbagian di Kelola Akses Grup.</MessageStrip>}
+            {kosong.length > 0 && <MessageStrip tone="warn" title="Belum ada akun untuk divisi ini:">{kosong.map((v) => DIVISI[v]).join(", ")}. Kasusnya menumpuk di antrean sampai grupnya diberi izin Kasus Antar Bagian di Kelola Akses Grup.</MessageStrip>}
             <Section id="pemeriksaan" title="Pemeriksaan otomatis" subtitle={`${d.sapuan.filter((s) => s.aktif).length} dari ${d.sapuan.length} menyala`}>
                 <div className="fi-sect-in"><ul aria-label="Pemeriksaan otomatis" className="grid gap-3" style={UL}>{d.sapuan.map((s) => (
                     <li key={s.jenis} className="grid gap-1">
@@ -49,7 +49,7 @@ export default function Pengaturan({ onBerubah }: { onBerubah: (teks: string) =>
                         mobileItem={(p) => <div><ListItem nama={p.nama} title={DIVISI[p.divisi]} meta={`${p.principal || "Semua principal"}${masa(p) ? ` · pengganti ${masa(p)}` : ""}`} /><span className="fi-btnrow px-3"><Button variant="tertiary" onClick={() => setPetugas(p)}>Ubah…</Button><Button variant="tertiary" onClick={() => setHapus(p)}>Hapus…</Button></span></div>} />}
             </Section>
             <Section id="beban" title="Beban kerja" subtitle={`${d.beban.reduce((n, b) => n + b.terbuka, 0)} kasus terbuka`}>
-                {d.beban.length === 0 ? <EmptyState title="Tidak ada kasus terbuka" /> : <div className="fi-sect-in"><KeyValues items={d.beban.map((b) => [b.nama, `${b.terbuka} kasus${b.lewat ? `, ${b.lewat} lewat tenggat` : ""}${b.menunggu ? `, ${b.menunggu} menunggu` : ""}`])} /></div>}
+                {d.beban.length === 0 ? <EmptyState title="Tidak ada kasus terbuka" /> : <div className="fi-sect-in"><KeyValues items={d.beban.map((b) => [b.nama, `${b.terbuka} kasus${b.lewat ? `, ${b.lewat} lewat batas waktu` : ""}${b.menunggu ? `, ${b.menunggu} menunggu` : ""}`])} /></div>}
             </Section>
             {nyala && <DialogNyala s={nyala} onTutup={() => setNyala(null)} onSelesai={selesai} onGagal={ulang} />}
             {jeda && <ConfirmDialog open onClose={() => setJeda(null)} title={`Jeda ${JENIS[jeda.jenis].label.toLowerCase()}?`} confirmLabel="Jeda" reason={{ label: "Alasan", min: TEKS_MIN }}

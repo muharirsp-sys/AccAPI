@@ -96,8 +96,8 @@ export async function sapuSending(database: NodePgDatabase, actor: string): Prom
  * `sending`/`unknown` yang lahir dari token kedaluwarsa. Mengembalikan null bila sesi sah.
  */
 export async function cekSesiBacaSaja(session: SenderSession): Promise<string | null> {
-    const gagal = (sebab: string) => `Sesi Accurate perlu login ulang (pemeriksaan baca-saja branch/list.do: ${sebab}). `
-        + "Tidak ada faktur dikirim; masuk Accurate lagi di /sesi-accurate lalu ulangi.";
+    const gagal = (sebab: string) => `Sesi Accurate perlu login ulang (${sebab}). `
+        + "Tidak ada faktur dikirim; masuk Accurate lagi di layar Sesi Accurate, lalu ulangi.";
     try {
         const response = await fetch(`${session.sessionHost}/accurate/api/branch/list.do?fields=id&sp.pageSize=1`, {
             method: "GET",
@@ -174,7 +174,7 @@ export async function rencanaKirim(db: NodePgDatabase, options: { limit: number;
         // membuang rupiahnya (INV/2609/KN01376). Dibuang dari antrean lalu diantrekan ulang.
         const campur = barisPersenRupiah(hasil.payload);
         return campur.length && !hasil.error
-            ? { row, ...hasil, error: `${campur.length} baris persen + rupiah (Accurate membuang rupiahnya). Buang dari antrean lalu antrekan ulang` }
+            ? { row, ...hasil, error: `${campur.length} baris persen + rupiah (Accurate membuang rupiahnya). Buang dari antrean, lalu masukkan lagi` }
             : { row, ...hasil };
     });
     const ditolak = siap.filter((entry) => entry.error);
@@ -229,9 +229,9 @@ async function sebabDilewati(db: NodePgDatabase, row: BarisAntrean): Promise<str
         if (!cek) return "dibuang dari antrean sejak diperiksa. Muat ulang";
         if (cek.state !== "queued") return `sudah diambil proses lain (status ${cek.state}). Muat ulang`;
         if (cek.kredit) return DITAHAN_KREDIT;
-        return "payload berubah sejak diperiksa. Muat ulang";
+        return "isi fakturnya berubah sejak diperiksa. Muat ulang";
     } catch {
-        return "berubah sejak diperiksa (diambil proses lain atau payload berubah). Muat ulang";
+        return "berubah sejak diperiksa (diambil proses lain atau isi fakturnya berubah). Muat ulang";
     }
 }
 
@@ -385,7 +385,7 @@ export async function sendQueuedInvoices(
                 : await (async (): Promise<HasilLolos<typeof kirim>> => {
                     // Baca + lepas/pulih batas dengan sesi SISTEM (pemilik), bukan sesi penekan; kirim ulang tetap sesi penekan.
                     const sesi = await (sesiBatas ??= Promise.resolve().then(() => (deps.sesiBatas ?? sesiSistemBatas)(options.targetDb))
-                        .catch((e: unknown) => `galat: ${e instanceof Error ? e.message : String(e)}`));
+                        .catch((e: unknown) => `gagal dibuka: ${e instanceof Error ? e.message : String(e)}`));
                     if (typeof sesi === "string") return { dicoba: false, alasan: `sesi Accurate sistem untuk membuka batas tidak bisa dipakai: ${sesi}` };
                     return (deps.lolos ?? lolosBatasPiutang)(order, tolak,
                         { ...pelangganAccurate(sesi), kirimUlang: kirimSekali, tenggatLepas: mulai + BATAS_WAKTU_LEPAS_MS });

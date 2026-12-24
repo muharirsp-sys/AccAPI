@@ -138,7 +138,7 @@ export default function FakturPenjualan({ permKeys }: { permKeys: string[] }) {
         : rows.length === 0 ? (query
             ? <EmptyState title={`Tidak ada faktur yang cocok dengan “${query}”.`}
                 message={invOnly ? "Coba kata kunci lain, atau matikan “Hanya nomor INV” untuk memunculkan retur." : "Coba sebagian nomor (mis. KN01412) atau nama pelanggan."} />
-            : <EmptyState title="Belum ada faktur di cache." message="Faktur akan muncul otomatis begitu Accurate mengirim webhook atau sync berjalan." />)
+            : <EmptyState title="Belum ada faktur tersimpan." message="Faktur muncul otomatis setelah Accurate mengirim kabar atau sinkron berjalan." />)
         : (
             <ul className={`fi-list${memuat ? " fi-busy" : ""}`} style={{ display: "block" }} aria-label="Faktur">
                 {rows.map((r) => (
@@ -172,7 +172,7 @@ export default function FakturPenjualan({ permKeys }: { permKeys: string[] }) {
                 {/* Fakta tugas untuk semua akun (cara mencari); batasan BL-36 tetap hanya Admin dan hanya saat Object Page tertutup, supaya satu
                     catatan varian per layar (audit No 80 + tinjauan K2: audiens tetap). */}
                 <p className="fi-small fi-subtle">Cari menurut nomor faktur atau pelanggan; daftar memuat faktur bernomor INV.</p>
-                {!pilihan && <VariantNote bl="BL-36">Saringan periode, status (termasuk Dihapus di Accurate), dan asal faktur yang tersimpan per user belum ada.</VariantNote>}
+                {!pilihan && <VariantNote bl="BL-36">Filter periode, status (termasuk Dihapus di Accurate), dan asal faktur yang tersimpan per user belum ada.</VariantNote>}
             </div>
         </>
     );
@@ -180,7 +180,7 @@ export default function FakturPenjualan({ permKeys }: { permKeys: string[] }) {
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Penjualan</span></li><li><span aria-current="page">Faktur Penjualan</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Penjualan</span></li><li><span aria-current="page">Faktur Penjualan</span></li></ol></nav>
                 <div className="fi-page-bar">
                     <h1>Faktur Penjualan</h1>
                     <span className="fi-spacer" />
@@ -296,7 +296,7 @@ function ObjekFaktur({ pilihan, baris, bolehAntrean }: { pilihan: Pilihan; baris
                         {/* Satu catatan varian di Object Page (audit No 80); BL-22 ikut bila detail gagal dibaca. */}
                         <VariantNote bl={galat ? "BL-22, BL-35" : "BL-35"}>
                             Hari ini asal faktur (Order Sales, Order Masuk, atau SO Order Principal lewat Antrean Faktur) belum terbaca di layar ini, dan
-                            alurnya belum menaut ke order asal sampai pelunasan.
+                            alurnya belum terhubung ke order asal sampai pelunasan.
                             {galat && " Faktur yang sudah dihapus di Accurate tetap ada di daftar dan detailnya gagal dengan pesan Accurate seperti di atas; belum ada label Dihapus di Accurate."}
                         </VariantNote>
                         <div><TautanAntrean boleh={bolehAntrean}>Buka Antrean Faktur</TautanAntrean></div>

@@ -334,7 +334,7 @@ test("PG GET /api/supervisor-review: cakupan SPV / SM (tidak 403) / global, chec
     const g = await ringkas("u-admin");
     assert.equal(g.body.cakupan, "global");
     assert.deepEqual((g.body.salesman as Baris[]).map((r) => [r.cabang, r.salesCode, r.nama]), [["CABANG A", "M-SLA", "SALES A"], ["CABANG A", "M-SLB", "SALES B"],
-        ["CABANG A", "", "Tanpa salesman terpetakan"], ["CABANG B", "M-SLC", "SALES C"], ["CABANG B", "M-SLD", "SALES D"]]);
+        ["CABANG A", "", "Salesman belum dikenali"], ["CABANG B", "M-SLC", "SALES C"], ["CABANG B", "M-SLD", "SALES D"]]);
     assert.deepEqual(g.body.fakturBelumTerbaca, [{ cabang: "CABANG B", jumlah: 1 }]);
     assert.deepEqual([g.body.pilihanCabang, g.body.pilihanPrinciple], [["CABANG A", "CABANG B"], ["PRINCIPLE A", "PRINCIPLE B"]]);
     const tA = (g.body.totalCabang as Baris[]).find((t) => t.cabang === "CABANG A")!;

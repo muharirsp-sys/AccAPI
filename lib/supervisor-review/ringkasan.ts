@@ -38,7 +38,7 @@ export interface MasukanRingkasan {
 
 export type HasilRingkasan = Pick<JawabanSupervisorReview, "salesman" | "totalCabang" | "kunjungan" | "penanda" | "tokoTanpaKoordinat" | "fakturBelumTerbaca">;
 
-export const NAMA_TANPA_SALESMAN = "Tanpa salesman terpetakan";
+export const NAMA_TANPA_SALESMAN = "Salesman belum dikenali";
 const STATUS_ORDER = new Set(["ordered", "active"]);
 const MAKS_DAFTAR_WA = 15;
 const JAM = 3_600_000;

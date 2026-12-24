@@ -327,9 +327,9 @@ export function sebabDaftar(
     const catatan = kosong.length ? ` (Daftar ${sebut(kosong)} belum punya anggota, jadi dilewati.)` : "";
     if (String(rule.outletListMode ?? "").trim().toUpperCase() === "EXCLUDE") {
         const di = terisi.filter((satu) => pesertaDi(lists.get(satu)!, customerNo));
-        return `Outlet ini anggota daftar ${sebut(di)}, yang DIKECUALIKAN aturan ${rule.suratProgram}.${catatan}`;
+        return `Outlet ini anggota daftar ${sebut(di)}, yang dikecualikan aturan ${rule.suratProgram}.${catatan}`;
     }
-    return `Outlet ini bukan anggota daftar ${sebut(terisi)}, yang DISYARATKAN aturan ${rule.suratProgram}.${catatan}`;
+    return `Outlet ini bukan anggota daftar ${sebut(terisi)}, yang disyaratkan aturan ${rule.suratProgram}.${catatan}`;
 }
 
 /**
@@ -366,7 +366,7 @@ export function daftarKosong(
     return [...kurang].map(([nama, { surat, dilewati }]) =>
         `Daftar outlet "${nama}" tidak punya anggota pada tanggal ini, jadi aturan ${[...surat].sort().join(", ")} `
         + (dilewati
-            ? "BERJALAN TANPA daftar itu: outlet yang seharusnya masuk daftar ini belum diperlakukan berbeda. "
+            ? "tetap berlaku tanpa daftar itu: outlet yang seharusnya masuk daftar ini belum diperlakukan berbeda. "
             : "tidak berlaku untuk siapa pun dan barisnya ditahan. ")
         + "Muat daftarnya lewat Aturan Promo -> Daftar outlet peserta.");
 }
@@ -553,19 +553,19 @@ export function triggerReached(
     // CTN (bahasa surat) = KRT (bahasa faktur Accurate): satu karton. Dulu CTN jatuh ke perbandingan
     // satuan terkecil di bawah, jadi "Beli 5 CTN" dianggap terpenuhi oleh 5 PCS.
     if (unit === "KRT" || unit === "CTN") {
-        return { ok: false, reason: `Ambang ${sebut} tertulis ${ambang} ${unit}, dan isi karton berbeda tiap barang `
-            + "jadi tidak bisa diubah ke satuan terkecil tanpa menebak. Tulis ambangnya dalam satuan terkecil (PCS) "
-            + "di Aturan Promo supaya bisa ditegakkan." };
+        return { ok: false, reason: `Batas beli ${sebut} tertulis ${ambang} ${unit}, dan isi karton berbeda tiap barang `
+            + "jadi tidak bisa diubah ke satuan terkecil tanpa menebak. Tulis batas belinya dalam satuan terkecil (PCS) "
+            + "di Aturan Promo supaya bisa diperiksa." };
     }
     if (unit === "RP") {
         const denganPpn = cents(beli.value * (1 + PPN));
         if (denganPpn >= ambang) return { ok: true };
         return { ok: false, reason: `Belanja kelompok ${sebut} pada SO ini Rp ${beli.value.toLocaleString("id-ID")} `
-            + `(Rp ${denganPpn.toLocaleString("id-ID")} dengan PPN), belum mencapai ambang Rp ${ambang.toLocaleString("id-ID")}.` };
+            + `(Rp ${denganPpn.toLocaleString("id-ID")} dengan PPN), belum mencapai batas beli Rp ${ambang.toLocaleString("id-ID")}.` };
     }
     if (beli.qty >= ambang) return { ok: true };
     return { ok: false, reason: `Belanja kelompok ${sebut} pada SO ini ${beli.qty.toLocaleString("id-ID")} ${unit}, `
-        + `belum mencapai ambang ${ambang.toLocaleString("id-ID")} ${unit}.` };
+        + `belum mencapai batas beli ${ambang.toLocaleString("id-ID")} ${unit}.` };
 }
 
 /** Satu baris untuk pemeriksaan kuota bonus. `quantity` WAJIB dalam satuan TERKECIL. */
@@ -947,7 +947,7 @@ export function checkLine(line: LineInput): LineCheck {
 
     if (split.unowned > 0) {
         const posisi = line.discounts.filter((entry) => !OWNER[entry.position]).map((entry) => `DISC_${entry.position}`);
-        findings.push(`Diskon tak bertuan Rp ${split.unowned.toLocaleString("id-ID")} pada ${posisi.join(", ")}; `
+        findings.push(`Diskon yang belum dikenali Rp ${split.unowned.toLocaleString("id-ID")} pada ${posisi.join(", ")}; `
             + "posisi itu bukan tanggungan distributor maupun klaim principal.");
     }
     // Klaim principal wajib PUNYA PENJELASAN. Sebelumnya setiap klaim ditahan tanpa kecuali
@@ -1015,10 +1015,10 @@ export function checkLine(line: LineInput): LineCheck {
                 ? `posisi ${rule.tierNo} ${rule.benefitValue}% (${rule.suratProgram})`
                 : `${rule.benefitValue}% (${rule.suratProgram} ${rule.promoGroup})`)).join(", ");
             const lawan = percentRules.some((rule) => rule.customerCode) ? "aturan terbit" : "aturan terbit untuk barang ini";
-            findings.push(`${sebutan} ${actual}% tidak sama dengan ${lawan}: ${daftar}, jadi tak bertuan.`);
+            findings.push(`${sebutan} ${actual}% tidak sama dengan ${lawan}: ${daftar}, jadi belum dikenali.`);
         } else {
             findings.push(`${sebutan} Rp ${amount.toLocaleString("id-ID")} tidak punya aturan promo terbit, `
-                + `jadi dihitung tak bertuan sampai aturannya ada.`);
+                + `jadi dihitung belum dikenali sampai aturannya ada.`);
         }
     }
 
@@ -1035,7 +1035,7 @@ export function checkLine(line: LineInput): LineCheck {
     if (split.total > 0 && line.outletChannel && line.reportChannel
         && channelLaporan(line.reportChannel) && channelLaporan(line.reportChannel) !== keluargaLaporan(line.outletChannel)) {
         findings.push(`Laporan principal menyebut outlet ini ${line.reportChannel} (${channelLaporan(line.reportChannel)}), `
-            + `sedangkan master Accurate menyimpannya ${line.outletChannel}. Promo per channel diputuskan dari MASTER, `
+            + `sedangkan master Accurate menyimpannya ${line.outletChannel}. Promo per channel diputuskan dari master, `
             + "jadi betulkan kategorinya di Accurate atau tanyakan ke principal mana yang benar.");
     }
 

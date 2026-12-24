@@ -57,7 +57,7 @@ test("mobile Faktur keeps the empty state inside the visible panel", async ({ pa
 
     await page.goto("/faktur");
 
-    const emptyState = page.getByText("Belum ada faktur di cache.");
+    const emptyState = page.getByText("Belum ada faktur tersimpan.");
     await expect(emptyState).toBeVisible();
     const box = await emptyState.boundingBox();
     expect(box).not.toBeNull();

@@ -46,20 +46,20 @@ test("kamus: semua akun membaca arti; hanya penanggung jawab yang bisa mengesahk
     await page.goto("/kamus-kpi", NAV);
     const main = page.locator("main");
     await expect(main.getByRole("heading", { level: 1, name: "Kamus KPI" })).toBeVisible(NAV);
-    await expect(main.getByText(`1 dari ${KAMUS.length} indikator sudah disahkan.`)).toBeVisible();
+    await expect(main.getByText(`1 dari ${KAMUS.length} indikator sudah disetujui.`)).toBeVisible();
     await expect(main.getByRole("button", { name: "Lihat angka" })).toHaveCount(0);
     await main.getByLabel("Cari indikator").fill("outlet fisik");
     await main.getByRole("button", { name: "Rincian Outlet fisik unik" }).first().click();
     await expect(main.getByText("Kode yang namanya berbeda antar divisi").first()).toBeVisible();
-    await expect(main.getByRole("button", { name: /^Sahkan/ })).toHaveCount(0);
+    await expect(main.getByRole("button", { name: /^Setujui/ })).toHaveCount(0);
     await main.getByLabel("Cari indikator").fill("setelah diskon");
     await main.getByRole("button", { name: /^Rincian Value/ }).first().click();
-    await main.getByRole("button", { name: /^Sahkan Value/ }).first().click();
+    await main.getByRole("button", { name: /^Setujui Value/ }).first().click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("button", { name: "Sahkan" }).click();
+    await dialog.getByRole("button", { name: "Setujui" }).click();
     await expect(dialog.getByText("Definisinya sudah berganti versi.")).toBeVisible();
     tolak = false;
-    await dialog.getByRole("button", { name: "Sahkan" }).click();
+    await dialog.getByRole("button", { name: "Setujui" }).click();
     await expect(dialog).toHaveCount(0);
     await main.getByRole("button", { name: /^Minta perbaikan Value/ }).first().click();
     await expect(dialog.getByRole("button", { name: "Minta perbaikan" })).toBeDisabled();
@@ -92,7 +92,7 @@ test("rekonsiliasi: nilai dipisah, yang belum ada tidak dibaca nol, dan telusur 
     await expect(panel.getByRole("link", { name: "INV/1" }).first()).toHaveAttribute("href", "/faktur?q=INV%2F1");
     await expect(panel.getByText("Menampilkan 1 nilai terbesar.")).toBeVisible();
     expect(new URLSearchParams(minta.at(-1)).toString()).toBe(new URLSearchParams({ periode: new URLSearchParams(minta[0]).get("periode")!, sampai: "2026-12-22", telusur: "faktur", principal: "PRINCIPLE A", sales: "S-01", toko: "C-01-PA" }).toString());
-    await panel.getByRole("button", { name: "Naik satu tingkat" }).click();
+    await panel.getByRole("button", { name: "Kembali satu tingkat" }).click();
     await expect(panel.getByRole("button", { name: "Telusur TOKO CONTOH" }).first()).toBeVisible();
 });
 
@@ -120,7 +120,7 @@ test("ponsel: kamus dan angka tanpa gulir menyamping; kosong, galat, dan hak bac
     await page.goto("/kamus-kpi", NAV);
     const main = page.locator("main");
     await expect(main.getByRole("heading", { level: 1, name: "Kamus KPI" })).toBeVisible(NAV);
-    await main.getByRole("button", { name: "Rincian Laju pencapaian" }).last().click();
+    await main.getByRole("button", { name: "Rincian Pencapaian" }).last().click();
     expect(await menyamping(page)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: "test-results/kamus-kpi-390.png" });
     await main.getByRole("button", { name: "Lihat angka" }).click();

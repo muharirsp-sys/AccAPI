@@ -77,7 +77,7 @@ export default function VerifikasiBalik({ bolehUbah, load, muatUlang }: { bolehU
     const ringkas = v ? `${v.checked} diperiksa · ${v.summary.cocok ?? 0} cocok · ${v.summary.dijelaskan ?? 0} dijelaskan · ${v.summary["tak-terperiksa"] ?? 0} belum bisa diperiksa` : "";
     return (
         <Section id="verifikasi" title="Verifikasi balik"
-            subtitle={<>Dibandingkan dengan salinan faktur Accurate di aplikasi (diisi webhook dan sinkron), bukan Accurate langsung{ringkas ? ` · ${ringkas}` : ""}
+            subtitle={<>Dibandingkan dengan salinan faktur Accurate di aplikasi, bukan Accurate langsung{ringkas ? ` · ${ringkas}` : ""}
                 {(v?.summary.selisih ?? 0) > 0 && <> <StatusBadge tone="neg">{v!.summary.selisih} selisih belum dijelaskan</StatusBadge></>}
                 {draf && <> <StatusBadge tone="warn">Penjelasan belum disimpan</StatusBadge></>}</>}
             actions={<>
@@ -165,7 +165,7 @@ export default function VerifikasiBalik({ bolehUbah, load, muatUlang }: { bolehU
                     ? `Cabut penjelasan ${tanya.jenis === "sales" ? "sales" : "selisih isi"} SO ${tanya.r.soNo ?? tanya.r.orderId}?`
                     : `Terima sales di Accurate untuk SO ${tanya.r.soNo ?? tanya.r.orderId}?`}
                 description={tanya?.cabut
-                    ? "Selisihnya terbuka lagi dan kembali dihitung sebagai belum dijelaskan. Penjelasan lama dan alasan Anda tersimpan di jejak pencabutan. Tidak ada yang berubah di Accurate."
+                    ? "Selisihnya terbuka lagi dan kembali dihitung sebagai belum dijelaskan. Penjelasan lama dan alasan Anda tersimpan di riwayat. Tidak ada yang berubah di Accurate."
                     : "Sales di faktur Accurate dianggap benar, atas nama Anda dan dengan alasan di bawah. Selisih isi, bila ada, tetap terbuka. Tidak ada yang berubah di Accurate."}
                 facts={!tanya ? [] : [
                     ["Faktur", tanya.r.invoiceNumber || "belum ketemu di salinan"],
