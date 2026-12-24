@@ -480,12 +480,13 @@ def check_compiler():
     for teks in MINIMUM_40:
         for kalimat in (f"kelipatan 5 KRT, {teks}", f"{teks}, kelipatan 5 KRT"):
             assert threshold_of(kalimat) == ("quantity", "40", "KRT"), (kalimat, threshold_of(kalimat))
-    for kalimat, ambang in (("kelipatan setiap 5 KRT, minimal 40 KRT", ("40", "KRT")), ("kelipatan pembelian 5 KRT, minimal 40 KRT", ("40", "KRT")), ("minimal 40 KRT, kelipatan untuk setiap 5 KRT", ("40", "KRT")),
+    for kalimat, ambang in (("kelipatan setiap 5 KRT, minimal 40 KRT", ("40", "KRT")), ("kelipatan pembelian 5 KRT, minimal 40 KRT", ("40", "KRT")), ("minimal 40 KRT, kelipatan untuk setiap 5 KRT", ("40", "KRT")), ("Setiap kelipatan pengambilan 5 karton, minimal pengambilan 40 karton", ("40", "KRT")),
+                            ("Min. pengambilan 40 karton (960 pcs), berlaku kelipatan 5 karton", ("40", "KRT")), ("kelipatan 12 pcs (1 lusin)", ("12", "PCS")), ("kelipatan beli 5 KRT, minimal 40 KRT", ("40", "KRT")),
                             ("kelipatan 100 pcs, minimal pembelian 2000", ("2000", "PCS")), ("minimal 2000, maks 5000, kelipatan 100 pcs", ("2000", "PCS")), ("kelipatan (6 pcs), min 24 pcs", ("24", "PCS")), ("berkelipatan setiap 5 KRT, min 40 KRT", ("40", "KRT")), ("berlaku kelipatan setiap 5 KRT", ("5", "KRT")),
                             ("BELI 4 BOLEH MIX, KELIPATAN 4", ("4", "PCS")), ("Beli 30 OVALE kelipatan 30", ("30", "PCS")), ("Beli 1 KRT, kelipatan 12 PCS", ("1", "KRT"))):
         assert threshold_of(kalimat) == ("quantity", *ambang), (kalimat, threshold_of(kalimat))
     # Tidak jelas = ditahan, bukan ditebak.
-    for teks in ("minimal 40 KRT atau pembelian 10 PCS", "minimal pembelian 40 KRT per dus", "minimal 40 karton per pack", "beli 24 pcs per karton", "minimal pembelian per toko 24 pcs/box",
+    for teks in ("minimal 40 KRT atau pembelian 10 PCS", "minimal pembelian 40 KRT per dus", "minimal 40 karton per pack", "beli 24 pcs per karton", "minimal pembelian per toko 24 pcs/box", "order 24 pcs per box", "minimal pembelian 2 varian 24 pcs/box", "beli 5 KRT (40 KRT)",
                  "minimal pembelian 24 s/d 31 Desember", "minimal 40 KRT = 960 PCS", "minimal pembelian 40 OVALE", "minimal 40 produk", "minimal 12 item", "minimal 3 KRT per varian", "minimal 2 KRT/varian", "minimal 40-60 KRT", "beli 40 s/d 60 KRT",
                  "lebih dari 39 KRT", "minimal Rp 500.000", "minimal sesuai lampiran", "tidak berlaku untuk toko grosir minimal pembelian 40 KRT", "40 KRT", "kelipatan 10 KRT",
                  "beli 40 dessert", "beli 12 Marjan", "maksimal 1 toko pembelian 100 KRT", "tidak berlaku untuk pembelian 40 KRT", "dapat dibeli 40 KRT", "sampai akhir tahun 40 KRT"):

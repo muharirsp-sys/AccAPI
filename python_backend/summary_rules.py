@@ -551,7 +551,9 @@ def satuan_surat(kata):
 
 
 # ── Kalimat "kelipatan N" ──
-_LANGKAH = r"kelipatan[\s:=(]*(?:\b(?:untuk|setiap|tiap|per|dari|pembelian|sebanyak)\b\s*)*"
+_LANGKAH = r"kelipatan[\s:=(]*(?:\b(?:untuk|setiap|tiap|per|dari|pembelian|pengambilan|beli|sebanyak)\b\s*)*"
+# Padanan dalam kurung: "5 karton (120 pcs)", "12 pcs (1 lusin)".
+_PADANAN = re.compile(rf"((?<![\d.,])\d[\d.,]{{0,9}}\s?({_KATA_SATUAN}))\s?\(\s?=?\s?\d[\d.,]{{0,9}}\s?({_KATA_SATUAN})\s?\)", re.I)
 BERKELIPATAN = re.compile(_LANGKAH + r"\d", re.I)
 _BULAN = (r"(?:januari|februari|pebruari|maret|april|mei|juni|juli|agustus|september|oktober|november|nopember|desember"
           r"|jan|feb|peb|mar|apr|jun|jul|agu|ags|agt|agust|sept?|okt|nov|nop|des)\b")
@@ -580,7 +582,7 @@ _SAMBUNG = {
 _SAMBUNG["beli"] = _SAMBUNG["bawah"]
 _MINTA = r"(?<!\w)(?:min(?:imal|imum)?|paling sedikit|sedikitnya|(?:mem)?beli|>=|≥"
 # Yang dibuang ternyata tempat minimumnya: "minimal 24 pcs/box", "minimal pembelian 24 s/d 31 Desember".
-_MINIMUM_TERBUANG = re.compile(rf"{_MINTA})(?!\w){_SAMBUNG['bawah'].pattern.replace('¤', '')}‡|{_MINTA}|pembelian|pengambilan|setiap|tiap)(?!\w)[^\d,;()§‡¶¤]*¶")
+_MINIMUM_TERBUANG = re.compile(rf"{_MINTA})(?!\w){_SAMBUNG['bawah'].pattern.replace('¤', '')}‡|{_MINTA}|pembelian|pengambilan|ambil|order|target|syarat|setiap|tiap)(?!\w)[^\d,;()§‡¶]*¶")
 _AKHIR = {"", "dan", "atau", "per", "berlaku", "untuk", "dengan", "maks", "maksimal", "maksimum", "max", "min", "minimal", "minimum", "gratis", "bonus", "free",
           "dapat", "mendapat", "potongan", "diskon", "disc", "kelipatan", "mix", "campur", "boleh"}
 _BERAT = {"G", "GR", "GRAM", "KG", "ML", "CC", "L", "LTR", "LITER"}
@@ -595,7 +597,8 @@ def ambang_kelipatan(ketentuan):
     ditahan = "", "", ""
     # "§" = tanggal atau nomor yang dibuang; "‡" = "isi 24 pcs" atau "1 - 31 Desember"; "¶" = "24 pcs/karton"; "¤" = hitungan selain barang.
     # Tandanya tetap berdiri di situ supaya "s/d 31 Desember pembelian 40 KRT" tidak menjadi "s/d pembelian 40 KRT".
-    teks = " ".join(ISI_KEMASAN.sub(lambda m: " ‡ " if m.group().startswith("isi") else " ¶ ", ketentuan.lower()).split())
+    teks = _PADANAN.sub(lambda m: m[1] if satuan_surat(m[2]) != satuan_surat(m[3]) else m[0], " ".join(ketentuan.lower().split()))
+    teks = " ".join(ISI_KEMASAN.sub(lambda m: " ‡ " if m.group().startswith("isi") else " ¶ ", teks).split())
     teks = re.sub(r"\btdk\b", "tidak", re.sub(r"\bs\.d\b\.?", "s/d", teks))
     teks = _HITUNGAN.sub(" ¤ ", _BUKAN_JUMLAH.sub(lambda m: " ‡ " if re.match(r"\d\d?\s*(?:-|–|s)", m.group()) else " § ", _TANGGAL.sub(" § ", _EJAAN.sub(" ", teks))))
     teks = re.sub(r"kelipatan\s*\(", "kelipatan ", re.sub(r"\b(min|maks|max|tgl|no)\.", r"\1 ", teks))
