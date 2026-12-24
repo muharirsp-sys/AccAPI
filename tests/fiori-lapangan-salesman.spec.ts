@@ -559,7 +559,7 @@ test("Toko tidak order + Laporan harian: galat ≠ kosong/nol; simpan alasan per
     await page.goto("/form-kontrol?tab=laporan", NAV);
     const lap = page.getByRole("region", { name: "Laporan kunjungan" });
     await expect(lap.getByRole("alert")).toContainText("Laporan gagal dimuat", NAV);
-    await expect(lap.getByRole("alert")).toContainText("Angka tidak ditampilkan agar tidak terbaca sebagai nol.");
+    await expect(lap.getByRole("alert")).toContainText("Angkanya belum ditampilkan supaya tidak dikira nol.");
     await expect(lap.getByText("Total toko JKS")).toHaveCount(0);
 });
 

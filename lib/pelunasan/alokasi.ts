@@ -306,8 +306,8 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
                 const srbAda = Math.min(srbAmt, sisaReturHidup(returMap, customerNo, srbDesc));
                 const rjsAda = Math.min(rjsAmt, sisaReturHidup(returMap, customerNo, rjsDesc));
                 // Retur tersisa LEBIH BESAR dari sisa faktur = ada pembayaran lain yang tak jelas → tetap PERLU_CEK.
-                if (!sisaReturGelap(returMap, customerNo, srbDesc, srbAmt) && !sisaReturGelap(returMap, customerNo, rjsDesc, rjsAmt)
-                    && sisaRetur > TOLERANSI_SELISIH && sisaRetur <= srbAmt + rjsAmt + TOLERANSI_SELISIH
+                const gelap = sisaReturGelap(returMap, customerNo, srbDesc, srbAmt) || sisaReturGelap(returMap, customerNo, rjsDesc, rjsAmt);
+                if (!gelap && sisaRetur > TOLERANSI_SELISIH && sisaRetur <= srbAmt + rjsAmt + TOLERANSI_SELISIH
                     && srbAda + rjsAda > TOLERANSI_SELISIH && srbAda + rjsAda <= sisaRetur + TOLERANSI_SELISIH) {
                     hanyaRetur = true;
                     const kurang = sisaRetur - srbAda - rjsAda;
@@ -319,7 +319,7 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
                 } else {
                     dilewati.push({ row: indeks + 1, reason: "PERLU_CEK", invoiceNo: invNo,
                         detail: `Sisa piutang Accurate ${rp(accuratePrimeOwing)}; berkas: saldo ${rp(saldo)}, bayar ${rp(totalBerkas)}, sisa ${rp(sesudah)}. `
-                            + `Sudah masuk di Accurate ${rp(saldo - accuratePrimeOwing)}.` });
+                            + `Sudah masuk di Accurate ${rp(saldo - accuratePrimeOwing)}.${gelap ? " Sisa retur di berkas belum terbaca dari Accurate; ulangi pratinjau." : ""}` });
                     return;
                 }
             }
