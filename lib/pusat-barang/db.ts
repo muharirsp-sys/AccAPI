@@ -303,7 +303,7 @@ export async function catatSisa(p: { id: number; gudang: string; sisa: number; b
         const [g] = await tx.select({ status: G.status }).from(G).where(eq(G.id, p.id)).for("update");
         if (!g) return tolak(404, "TIDAK_ADA", "Rencana ganti nama tidak ditemukan.");
         // Temuan gudang tidak ditolak hanya karena nama sedang ditulis atau perlu diperiksa.
-        if (g.status === "usulan") return tolak(409, "STATUS_BERUBAH", "Cek gudang dicatat sesudah rencananya disahkan.");
+        if (g.status === "usulan") return tolak(409, "STATUS_BERUBAH", "Cek gudang dicatat sesudah rencananya disetujui.");
         if (g.status === "ditolak" || g.status === "batal") return tolak(409, "STATUS_BERUBAH", "Rencana ini sudah ditutup. Muat ulang dulu.");
         const [r] = await tx.insert(barangSisaLama).values({ gantiId: p.id, gudang, sisa: p.sisa, bersih: p.bersih, catatan: teks(p.catatan, 500), oleh: a.id, nama: a.nama }).returning({ id: barangSisaLama.id });
         return r;
@@ -338,7 +338,7 @@ export async function keadaanGanti(id: number, buka: () => Promise<Pintu> = pint
 export async function jalankanGanti(id: number, a: Aktor, buka: () => Promise<Pintu> = pintuAccurate, { otomatis = false, kini = new Date() } = {}): Promise<Tolak | { status: StatusGanti; pesan: string }> {
     const [g] = await db.select().from(G).where(eq(G.id, id));
     if (!g) return tolak(404, "TIDAK_ADA", "Rencana ganti nama tidak ditemukan.");
-    if (g.status !== "menunggu_stok") return tolak(409, "STATUS_BERUBAH", "Rencana ini belum disahkan atau sudah dijalankan. Muat ulang dulu.");
+    if (g.status !== "menunggu_stok") return tolak(409, "STATUS_BERUBAH", "Rencana ini belum disetujui atau sudah dijalankan. Muat ulang dulu.");
     let pintu: Pintu, sebelum: Record<string, unknown>;
     try { pintu = await buka(); sebelum = await pintu.rinci(g.itemId); } catch (e) { return tolak(502, "ACCURATE_GAGAL", `Accurate belum terbaca, jadi tidak ada yang dikirim: ${sebabGalat(e)}`); }
     if (sebelum.no !== g.itemNo || sebelum.name !== g.namaLama) return tolak(409, "BARANG_BERUBAH", `Di Accurate barang ini sekarang bernama "${String(sebelum.name ?? "")}" (${String(sebelum.no ?? "")}). Batalkan rencana ini lalu ajukan yang baru.`);
@@ -360,7 +360,7 @@ export async function jalankanGanti(id: number, a: Aktor, buka: () => Promise<Pi
     const sesudah = await pintu.rinci(g.itemId).catch(() => null);
     const beda = sesudah ? bedaRincian(sebelum, sesudah) : [], berganti = sesudah?.name === g.namaBaru;
     const status: StatusGanti = berganti && !beda.length ? "selesai" : "periksa";
-    const hasilnya = !sesudah ? "Hasilnya belum pasti: Accurate tidak terbaca sesudah penulisan." : !berganti ? `Nama di Accurate belum berubah (sekarang "${String(sesudah.name ?? "")}").`
+    const hasilnya = !sesudah ? "Hasilnya belum pasti: Accurate tidak terbaca sesudah nama dikirim." : !berganti ? `Nama di Accurate belum berubah (sekarang "${String(sesudah.name ?? "")}").`
         : beda.length ? `Nama sudah berubah, tetapi kolom lain ikut berubah: ${beda.join(", ")}.` : "Nama di Accurate sudah berubah dan kolom lain tetap sama.";
     const { tersimpan, pesan } = await db.transaction(async (tx) => {
         // Baris rencana dikunci lebih dulu supaya cek gudang yang masuk selagi menulis ikut terbaca dan disebut, bukan hilang diam-diam.
@@ -388,7 +388,7 @@ export async function periksaLagi(id: number, a: Aktor, buka: () => Promise<Pint
     const nama = String(d?.name ?? ""), beda = awal && d ? bedaRincian(awal.sebelum, d) : [], utuh = Boolean(awal && d) && !beda.length;
     const status: StatusGanti = utuh && nama === g.namaBaru ? "selesai" : utuh && nama === g.namaLama && g.status === "periksa" && !tunggu ? "menunggu_stok" : "periksa";
     const pesan = !d ? "Pengirimannya terputus dan Accurate belum terbaca." : status === "selesai" ? "Nama di Accurate sudah berubah dan kolom lain tetap sama." : status === "menunggu_stok" ? "Nama di Accurate masih yang lama. Rencana kembali menunggu dan bisa dijalankan lagi."
-        : `Nama di Accurate sekarang "${nama}".${beda.length ? ` Kolom lain yang berbeda dari sebelum ditulis: ${beda.join(", ")}.` : ""}${tunggu && nama === g.namaLama ? ` ${TUNGGU_DULU}, lalu periksa lagi.` : ""}`;
+        : `Nama di Accurate sekarang "${nama}".${beda.length ? ` Kolom lain yang berbeda dari sebelumnya: ${beda.join(", ")}.` : ""}${tunggu && nama === g.namaLama ? ` ${TUNGGU_DULU}, lalu periksa lagi.` : ""}`;
     // Bacaan yang lambat tidak boleh menilai klaim yang lebih baru, jadi klaimnya harus masih yang sama.
     const [ubah] = await db.transaction(async (tx) => {
         const x = await tx.update(G).set({ status, hasil: { ...(g.hasil ?? { jawaban: "", stok: [], otomatis: false }), beda, pesan }, diubahPada: kini }).where(and(eq(G.id, id), eq(G.status, g.status), eq(G.dijalankanPada, g.dijalankanPada!))).returning({ id: G.id });

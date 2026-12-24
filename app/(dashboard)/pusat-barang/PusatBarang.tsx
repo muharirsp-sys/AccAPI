@@ -33,7 +33,7 @@ export default function PusatBarang({ awal }: { awal: string }) {
     const hitung: Partial<Record<Bagian, number>> = r ? { beres: r.mapping + r.asing, baru: r.sementara, kemasan: r.kemasan + r.ganti, katalog: r.relasi } : {};
     const kepala = (
         <header className="fi-page-head">
-            <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Pusat Barang</span></li></ol></nav>
+            <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Pusat Barang</span></li></ol></nav>
             <div className="fi-page-bar"><h1>Pusat Barang</h1></div>
             <p>{r ? `${r.barang.toLocaleString("id-ID")} barang aktif, ${r.berbarcode.toLocaleString("id-ID")} di antaranya sudah punya barcode.` : "Identitas barang, kode principal, kemasan, dan hubungan antar produk."}</p>
             <div className="fi-segs" role="group" aria-label="Bagian">{(Object.keys(BAGIAN) as Bagian[]).map((b) => <button key={b} type="button" aria-pressed={bagian === b} onClick={() => pindah(b)}>{BAGIAN[b]}{hitung[b] ? ` (${hitung[b]})` : ""}</button>)}</div>
