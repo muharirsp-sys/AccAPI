@@ -109,6 +109,8 @@ async function isiRincian(tx: Pick<Tx, "execute">, perjalananId: number) {
         ON CONFLICT DO NOTHING`);
 }
 
+/** SRB `s` masih punya barang yang belum diambil. Yang sudah habis diambil tidak dibawa perjalanan lagi walau gudang belum memeriksanya. */
+const ADA_SISA = sql`EXISTS (SELECT 1 FROM retur_kunjungan r WHERE r.srb_id = s.id AND r.jumlah_disetujui > (SELECT coalesce(sum(m.jumlah), 0) FROM srb_ambil m WHERE m.retur_id = r.id AND m.srb_id = s.id))`;
 const jadwalUlang = (perjalananId: number) => `Dijadwalkan ulang di perjalanan ${perjalananId}`;
 /** Muat faktur ke perjalanan yang sedang disusun. Faktur gagal kirim mendapat baris baru; SRB terbuka milik toko yang sama ikut ditempelkan. */
 export async function tambahNota(perjalananId: number, fakturIds: readonly number[], a: Aktor): Promise<Tolak | { ditambah: number; srb: number }> {
@@ -127,7 +129,7 @@ export async function tambahNota(perjalananId: number, fakturIds: readonly numbe
         const tua = faktur.reduce((m, f) => (f.tanggal < m ? f.tanggal : m), p.tanggal), kalender = await bacaKalender(tua, tambahHari(p.tanggal, 40));
         await tx.insert(N).values(faktur.map((f) => ({ perjalananId, fakturId: f.id, nomor: f.nomor, tanggalFaktur: f.tanggal, batas: batasKirim(f.tanggal, kalender), customerNo: f.customerNo, toko: f.toko, alamat: f.alamat, area: f.area, divisi: f.divisi, nilai: f.nilai, termin: f.termin })));
         await isiRincian(tx, perjalananId);
-        const ditempel = await baris<{ nomor: string }>(sql`UPDATE srb s SET perjalanan_id = ${perjalananId} WHERE s.status = 'terbit' AND s.perjalanan_id IS NULL AND s.berlaku_sampai >= ${p.tanggal}::date
+        const ditempel = await baris<{ nomor: string }>(sql`UPDATE srb s SET perjalanan_id = ${perjalananId} WHERE s.status = 'terbit' AND s.perjalanan_id IS NULL AND s.berlaku_sampai >= ${p.tanggal}::date AND ${ADA_SISA}
             AND ${kodeDasar(sql`s.customer_no`)} IN (SELECT ${kodeDasar(sql`n.customer_no`)} FROM kirim_nota n WHERE n.perjalanan_id = ${perjalananId}) RETURNING s.nomor`, tx);
         await catat(tx, "kirim_perjalanan", perjalananId, "muat", a, { faktur: faktur.map((f) => f.nomor), srb: ditempel.map((s) => s.nomor) });
         return { ditambah: faktur.length, srb: ditempel.length };
@@ -173,6 +175,7 @@ export async function pasangSrb(perjalananId: number, srbId: number, pasang: boo
         if (p.status !== "disusun" && (pasang || p.status !== "kembali")) return tolak(409, "SUDAH_BERANGKAT", "Perjalanan ini sudah berangkat, jadi muatannya tidak bisa diubah.");
         if (p.status === "kembali" && (await baris(sql`SELECT 1 FROM srb_ambil WHERE srb_id = ${srbId} AND perjalanan_id = ${perjalananId} LIMIT 1`, tx)).length) return tolak(409, "SUDAH_DIAMBIL", "Barang SRB ini sudah diambil di perjalanan ini. Muat ulang layar.");
         if (s.status !== "terbit" || (pasang ? s.perjalananId !== null || s.berlakuSampai < p.tanggal : s.perjalananId !== perjalananId)) return tolak(409, "SRB_BERUBAH", "SRB ini tidak bisa dipasang: sudah selesai, sudah di perjalanan lain, atau lewat masa berlaku pada tanggal kirim.");
+        if (pasang && !(await baris(sql`SELECT 1 FROM srb s WHERE s.id = ${srbId} AND ${ADA_SISA}`, tx)).length) return tolak(409, "SRB_HABIS", "Semua barang SRB ini sudah diambil.");
         await tx.update(srb).set({ perjalananId: pasang ? perjalananId : null }).where(eq(srb.id, srbId));
         await catat(tx, "kirim_perjalanan", perjalananId, pasang ? "pasang_srb" : p.status === "kembali" ? "srb_tidak_diambil" : "lepas_srb", a, { srb: s.nomor });
         return { id: srbId };
@@ -251,7 +254,8 @@ export async function catatHasil(isi: IsianHasil, foto: string | null, a: Aktor,
             const x = await kunciNota(tx, isi.notaId);
             if (!x || (x.p.driverId !== a.id && !a.izin.has(IZIN_KIRIM.atur))) return TIDAK_ADA;
             const { p, n } = x;
-            if (n.kiriman === isi.kiriman) return { id: n.id, ulang: true };
+            // Laporan yang sudah dibatalkan petugas juga dianggap ulang, walau sesudahnya ada laporan lain.
+            if (n.kiriman === isi.kiriman || (n.kiriman && (await baris(sql`SELECT 1 FROM kontrol_audit_log WHERE entity = 'kirim_nota' AND entity_id = ${String(n.id)} AND action = 'batal_hasil' AND payload #>> '{sebelum,kiriman}' = ${isi.kiriman} LIMIT 1`, tx)).length)) return { id: n.id, ulang: true };
             if (p.status === "ditutup") return tolak(409, "PERJALANAN_DITUTUP", "Perjalanan ini sudah ditutup. Hubungi petugas distribusi.");
             if (p.status !== "berangkat" && p.status !== "kembali") return tolak(409, "BELUM_BERANGKAT", "Perjalanan ini belum berangkat. Tekan Berangkat dulu.");
             if (n.hasil !== "menunggu") return tolak(409, "SUDAH_ADA_HASIL", `Nota ${n.nomor} sudah dicatat oleh ${n.dicatatNama}. Bila keliru, minta petugas distribusi membatalkannya dulu.`);
@@ -362,11 +366,11 @@ export async function selesaiTindak(notaId: number, catatan: string, a: Aktor, k
 
 // ---- membaca
 export type BarangNota = Omit<typeof kirimBarang.$inferSelect, "notaId">;
-export type SrbJalan = { id: number; nomor: string; toko: string; customerNo: string; principle: string; berlakuSampai: string; status: string; /** Dibawa perjalanan ini, tetapi belum ada catatan pengambilannya. */ belumDiambil: boolean;
+export type SrbJalan = { id: number; nomor: string; toko: string; customerNo: string; principle: string; berlakuSampai: string; status: string; /** Dibawa perjalanan ini dan masih ada yang boleh diambil, tetapi belum ada catatan pengambilannya. */ belumDiambil: boolean;
     baris: { returId: string; nama: string; kode: string; satuan: string; disetujui: number; diambil: number; kondisi: string; belumDiperiksa: number }[] };
 /** SRB yang ditempel di perjalanan, ditambah yang barangnya diambil di perjalanan ini walau SRB-nya sudah dilepas saat perjalanan ditutup. */
 const srbJalan = (perjalananId: number, x: Pick<typeof db, "execute"> = db) => baris<SrbJalan>(sql`SELECT s.id::float8 AS id, s.nomor, s.toko, s.customer_no AS "customerNo", s.principle, s.berlaku_sampai::text AS "berlakuSampai", s.status,
-        s.perjalanan_id IS NOT DISTINCT FROM ${perjalananId} AND NOT EXISTS (SELECT 1 FROM srb_ambil m WHERE m.srb_id = s.id AND m.perjalanan_id = ${perjalananId}) AS "belumDiambil",
+        s.perjalanan_id IS NOT DISTINCT FROM ${perjalananId} AND s.status = 'terbit' AND ${ADA_SISA} AND NOT EXISTS (SELECT 1 FROM srb_ambil m WHERE m.srb_id = s.id AND m.perjalanan_id = ${perjalananId}) AS "belumDiambil",
         coalesce((SELECT jsonb_agg(jsonb_build_object('returId', r.id, 'nama', r.nama_barang, 'kode', r.kode_barang, 'satuan', r.satuan, 'disetujui', r.jumlah_disetujui::float8, 'kondisi', r.kondisi,
             'diambil', (SELECT coalesce(sum(m.jumlah), 0)::float8 FROM srb_ambil m WHERE m.retur_id = r.id AND m.srb_id = s.id),
             'belumDiperiksa', (SELECT count(*)::int FROM srb_ambil m WHERE m.retur_id = r.id AND m.srb_id = s.id AND m.perjalanan_id = ${perjalananId} AND m.periksa_pada IS NULL)) ORDER BY r.nama_barang) FROM retur_kunjungan r WHERE r.srb_id = s.id), '[]'::jsonb) AS baris

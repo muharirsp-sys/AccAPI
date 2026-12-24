@@ -252,7 +252,7 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
    - Nota asli (`kirim_nota.nota`): `dibawa` ↔ `ditahan_toko` | `hilang` → `kembali` (Gudang) → `incaso` (Incaso, orang lain; hanya nota yang diterima toko penuh atau sebagian).
      Laporan driver hanya mengisi nota yang masih `dibawa`, jadi laporan yang terlambat tidak menimpa catatan gudang.
    - COD (`cod_nominal`, `cod_kasir_*`): dicatat driver → diterima Kasir (orang lain). Tidak membuat pelunasan dan tidak masuk Penutupan Hari Kasir.
-   - Tutup perjalanan hanya bila `halanganTutup` kosong (hasil, hitungan barang kembali, nota, COD, SRB tanpa catatan pengambilan, retur belum diperiksa). Sesudah kembali, SRB yang tidak jadi diambil dilepas petugas dari perjalanan; pengecualian butuh penanggung jawab dan alasan, dan tetap tercatat.
+   - Tutup perjalanan hanya bila `halanganTutup` kosong (hasil, hitungan barang kembali, nota, COD, SRB tanpa catatan pengambilan, retur belum diperiksa). SRB hanya ikut perjalanan selama masih ada barang yang belum diambil; sesudah kembali, yang tidak jadi diambil dilepas petugas, dan SRB yang sisanya ditutup Admin lepas sendiri; pengecualian butuh penanggung jawab dan alasan, dan tetap tercatat.
    Uji: `lib/pengiriman/aturan.test.ts`, `lib/pengiriman/pengiriman-pg.test.ts`, `tests/fiori-pengiriman.spec.ts`.
 16. **Retur dan SRB (owner Q983, Q1016, Q1076–Q1079; 24 Des 2026).** Aturan murni `lib/retur/aturan.ts`, tulis `lib/retur/db.ts`.
    - Permintaan (`retur_kunjungan.status`): `diajukan` → `disetujui` | `sebagian` | `ditolak` | `dibatalkan`, sekali. Barang yang belum tercatat dibeli boleh diajukan; persetujuannya

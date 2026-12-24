@@ -123,7 +123,7 @@ const isiSrb = async (tx: Tx, id: number) => {
     return r.map((x) => ({ ...x, ambil: m.filter((y) => y.returId === x.id) }));
 };
 export type UbahSrb = { aksi: "batal" | "tutup" | "perpanjang"; alasan: string; sampai: string };
-/** Batal = belum ada yang diambil, barangnya bisa diterbitkan lagi. Tutup = sebagian sudah diambil dan sisanya tidak jadi. Perpanjang = tanggal baru (Q1078). */
+/** Batal = belum ada yang diambil, barangnya bisa diterbitkan lagi. Tutup = sebagian sudah diambil dan sisanya tidak jadi; perjalanan yang belum mengambil apa pun darinya tidak membawanya lagi. Perpanjang = tanggal baru (Q1078). */
 export async function ubahSrb(id: number, u: UbahSrb, a: Aktor, hariIni: string, kini = new Date()): Promise<Tolak | { id: number }> {
     const alasan = teks(u.alasan, 300);
     if (u.aksi !== "perpanjang" && alasan.length < 5) return tolak(400, "ALASAN_KOSONG", "Tulis alasannya (minimal 5 huruf).");
@@ -138,7 +138,7 @@ export async function ubahSrb(id: number, u: UbahSrb, a: Aktor, hariIni: string,
         if (u.aksi === "tutup" && !diambil) return tolak(409, "BELUM_DIAMBIL", "Belum ada barang yang diambil. Pakai Batalkan.");
         if (u.aksi === "tutup" && isi.some((b) => b.ambil.some((x) => !x.periksaPada))) return tolak(409, "BELUM_DIPERIKSA", "Gudang belum memeriksa semua barang yang sudah diambil.");
         if (u.aksi === "batal") await tx.update(R).set({ srbId: null }).where(eq(R.srbId, id));
-        await tx.update(S).set(u.aksi === "perpanjang" ? { berlakuSampai: u.sampai } : { status: u.aksi === "batal" ? "dibatalkan" : "selesai", alasan, selesaiNama: a.nama, selesaiPada: kini, ...(u.aksi === "batal" ? { perjalananId: null } : {}) }).where(eq(S.id, id));
+        await tx.update(S).set(u.aksi === "perpanjang" ? { berlakuSampai: u.sampai } : { status: u.aksi === "batal" ? "dibatalkan" : "selesai", alasan, selesaiNama: a.nama, selesaiPada: kini, ...(u.aksi === "batal" || !isi.some((b) => b.ambil.some((x) => x.perjalananId === s.perjalananId)) ? { perjalananId: null } : {}) }).where(eq(S.id, id));
         await catat(tx, "srb", id, u.aksi, a, { nomor: s.nomor, sebelum: s.berlakuSampai, ...(u.aksi === "perpanjang" ? { sampai: u.sampai } : { alasan, barang: isi.map((b) => b.id) }) });
         return { id };
     });

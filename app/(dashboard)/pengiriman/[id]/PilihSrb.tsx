@@ -8,12 +8,13 @@ import { useState } from "react";
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import { Tunggu } from "@/app/(dashboard)/pusat-barang/bersama";
 import { baca } from "@/app/(dashboard)/principal-order/bersama";
+import { sisaAmbil } from "@/lib/retur/aturan";
 import type { SrbRinci } from "@/lib/retur/db";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 
 const muat = () => baca("/api/retur", (j) => j.srb as SrbRinci[], "Daftar SRB gagal dimuat.");
 export function PilihSrb({ tanggal, onTutup, onPilih }: { tanggal: string; onTutup: () => void; onPilih: (s: SrbRinci) => Promise<void> }) {
-    const [load, ulang] = useLoad(muat), [id, setId] = useState(0), rows = (load.data ?? []).filter((s) => s.status === "terbit" && s.perjalananId === null && s.berlakuSampai >= tanggal), s = rows.find((x) => x.id === id);
+    const [load, ulang] = useLoad(muat), [id, setId] = useState(0), rows = (load.data ?? []).filter((s) => s.status === "terbit" && s.perjalananId === null && s.berlakuSampai >= tanggal && s.baris.some((b) => sisaAmbil(b) > 0)), s = rows.find((x) => x.id === id);
     return (
         <ConfirmDialog open onClose={onTutup} title="Tambah SRB" description="SRB yang belum dibawa perjalanan lain dan masih berlaku pada tanggal kirim ini." confirmLabel="Tambahkan" confirmDisabled={s ? undefined : rows.length || !load.data ? "Pilih SRB-nya" : "Tidak ada SRB yang bisa ditambahkan"} onConfirm={async () => { if (s) await onPilih(s); }}>
             <Tunggu load={load} ulang={ulang} label="Daftar SRB" />

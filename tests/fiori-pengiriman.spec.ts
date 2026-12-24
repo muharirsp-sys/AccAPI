@@ -178,6 +178,31 @@ test("driver di ponsel: tujuan berikutnya, hasil dengan foto, tersimpan tanpa si
     await expect(ditolak).toHaveCount(0);
 });
 
+test("antrean driver: satu laporan yang membuat server galat tidak menahan laporan sesudahnya", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    let luring = true; const masuk: number[] = [];
+    await pasang(page, { jalan: () => [{ id: 7, tanggal: H, status: "berangkat", plat: "ZZ 1234 AA", kernet: "", berangkatPada: PADA, kembaliPada: null, nota: [nota(1, "TOKO SATU"), nota(2, "TOKO DUA")], srb: [] }] });
+    await page.route("**/api/pengiriman/hasil", (r) => {
+        if (luring) return r.abort("internetdisconnected");
+        const id = Number(/"notaId":(\d+)/.exec(r.request().postData() ?? "")?.[1]);
+        if (id === 1) return r.fulfill(json({ ok: false, kode: "GAGAL", error: "Belum tersimpan. Coba lagi." }, 500));
+        masuk.push(id); return r.fulfill(json({ ok: true, id, ulang: false }));
+    });
+    await page.goto("/pengiriman/jalan", NAV);
+    const main = page.locator("main");
+    for (const [i, n] of ["INV/2610/AB1", "INV/2610/AB2"].entries()) {
+        await expect(main.getByRole("region", { name: "Tujuan berikutnya" })).toContainText(n, NAV);
+        const d = await bukaHasil(page, n, "Ibu Contoh");
+        await d.getByRole("button", { name: /Simpan/ }).click();
+        await expect(d).toHaveCount(0, NAV);
+        await expect(main.getByText(`${i + 1} laporan tersimpan di ponsel.`)).toBeVisible();
+    }
+    luring = false;
+    await main.getByRole("button", { name: "Kirim sekarang" }).click();
+    await expect(main.getByText("1 laporan tersimpan di ponsel.")).toBeVisible(NAV);
+    expect(masuk).toEqual([2]);
+});
+
 test("ponsel dan gelap: daftar petugas dan rincian tidak melebar; galat menyebut jalan keluar", async ({ page }) => {
     await pasang(page);
     await page.setViewportSize({ width: 390, height: 844 }); await page.emulateMedia({ colorScheme: "dark" });

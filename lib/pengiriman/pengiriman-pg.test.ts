@@ -204,7 +204,7 @@ test("SRB: terbit satu toko, menempel ke perjalanan, diambil tidak lebih dari iz
 });
 
 test("temuan pemeriksa: laporan terlambat, hasil dibatalkan, SRB pilihan petugas, SRB tanpa catatan, driver memeriksa sendiri", { skip: pgSkip }, async () => {
-    for (const [i, c] of [[21, "C-AA01-AB"], [22, "C-AA02-AB"], [23, "C-AA01-AB"]] as const) await FAKTUR(i, c, [["A01", "SABUN CONTOH", 3]]);
+    for (const [i, c] of [[21, "C-AA01-AB"], [22, "C-AA02-AB"], [23, "C-AA01-AB"], [24, "C-AA02-AB"]] as const) await FAKTUR(i, c, [["A01", "SABUN CONTOH", 3]]);
     await q(`INSERT INTO retur_kunjungan (id, sales_code, cust_code, cust_name, principle, tanggal, kode_barang, nama_barang, satuan, jumlah, kondisi, foto_url, status, jumlah_disetujui, diputus_oleh, dibuat_oleh)
         SELECT x, 'S01', CASE x WHEN 'retur-cccc1' THEN 'C-AA01' ELSE 'C-AA02' END, 'TOKO', 'DIVISI A', '2026-12-23', 'A01', 'SABUN CONTOH', 'PCS', 4, 'salah_order', '/x.jpg', 'disetujui', 4, 'u-atur', 'u-sales' FROM unnest(ARRAY['retur-cccc1', 'retur-dddd1']) x`);
     const terbit = async (id: string) => { const s = await rt.terbitSrb([id], null, ATUR, HARI); assert.ok("id" in s, JSON.stringify(s)); return s; };
@@ -234,6 +234,9 @@ test("temuan pemeriksa: laporan terlambat, hasil dibatalkan, SRB pilihan petugas
     assert.equal(kode(await kp.batalHasil(n[21], "Salah pilih nota toko", ATUR)), undefined);
     assert.deepEqual(await kp.catatHasil(telat, "f.jpg", DRV, JAM), { id: n[21], ulang: true });
     assert.equal((await satu(21)).hasil, "menunggu");
+    assert.equal(kode(await kp.catatHasil(hasil({ notaId: n[21] }), "f.jpg", ATUR, JAM)), undefined);
+    assert.equal(kode(await kp.batalHasil(n[21], "Salah pilih nota toko lagi", ATUR)), undefined);
+    assert.deepEqual([await kp.catatHasil(telat, "f.jpg", DRV, JAM), (await satu(21)).hasil], [{ id: n[21], ulang: true }, "menunggu"], "laporan pertama tetap batal walau sesudahnya ada laporan lain");
     assert.equal(kode(await kp.catatHasil(hasil({ notaId: n[21], hasil: "gagal", alasan: "toko_tutup", penerima: null }), "f.jpg", DRV, JAM)), undefined);
     assert.equal((await satu(21)).hasil, "gagal");
 
@@ -253,6 +256,23 @@ test("temuan pemeriksa: laporan terlambat, hasil dibatalkan, SRB pilihan petugas
     const amb = (await rt.bacaSrb(s1.id, null))!.baris[0].ambil[0];
     assert.equal(kode(await rt.periksaAmbil(amb.id, { hasil: "sesuai", jumlah: 2, catatan: "" }, { ...DRV, izin: new Set(["pengiriman.gudang"]) })), "PEMERIKSA_SAMA");
     assert.equal(kode(await rt.periksaAmbil(amb.id, { hasil: "sesuai", jumlah: 2, catatan: "" }, GDG)), undefined);
+
+    // SRB yang sisanya ditutup Admin, atau yang barangnya sudah habis diambil, tidak menahan perjalanan berikutnya.
+    const susul = async (srbId: number) => { const p = await perjalanan([]); return { p, k: kode(await kp.pasangSrb(p, srbId, true, ATUR)) }; }, kembalikan = async (p: number) => { await kp.berangkat(p, DRV, JAM); await kp.kembali(p, DRV, JAM); };
+    assert.equal(kode(await kp.tutup(id, { penanggungJawab: "Bapak Contoh", alasan: "Sisa barang masih dihitung gudang" }, ATUR, JAM)), undefined);
+    const b1 = await susul(s1.id); await kembalikan(b1.p);
+    assert.deepEqual([b1.k, (await rinci(b1.p)).halangan.map((h) => h.kunci)], [undefined, ["ambil"]], "sisa 2 dari 4");
+    assert.equal(kode(await rt.ubahSrb(s1.id, { aksi: "tutup", alasan: "Sisanya dijual toko", sampai: "" }, ATUR, HARI)), undefined);
+    assert.deepEqual([(await rinci(b1.p)).srb.length, (await rinci(b1.p)).halangan.length], [0, 0]);
+    assert.equal(kode(await kp.tutup(b1.p, null, ATUR, JAM)), undefined, "tanpa pengecualian");
+    const b2 = await susul(s2.id); await kembalikan(b2.p);
+    assert.equal(kode(await rt.ambilRetur({ kiriman: randomUUID(), srbId: s2.id, perjalananId: b2.p, catatan: null, pada: null, baris: [{ returId: "retur-dddd1", jumlah: 4, kondisi: "sesuai" }] }, "r.jpg", DRV, HARI, JAM)), undefined);
+    assert.equal(kode(await kp.tutup(b2.p, { penanggungJawab: "Bapak Contoh", alasan: "Retur diperiksa besok pagi" }, ATUR, JAM)), undefined);
+    const b3 = await susul(s2.id);
+    assert.equal(b3.k, "SRB_HABIS");
+    assert.equal(kode(await kp.tambahNota(b3.p, [24], ATUR)), undefined);
+    assert.equal((await rinci(b3.p)).srb.length, 0, "tidak menempel sendiri");
+    await kp.batalkan(b3.p, "Perjalanan uji selesai", ATUR);
 
     // Foto pengambilan retur untuk Admin divisi: hanya Sales dalam cakupannya.
     const spv = aktor("u-spv", "form_kontrol.manage");

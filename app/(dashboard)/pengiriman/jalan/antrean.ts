@@ -34,11 +34,11 @@ let berjalan: Promise<number> | null = null;
 /** Mengembalikan jumlah laporan yang terkirim. Tidak pernah melempar; navigator.locks mencegah dua tab mengirim bersamaan. */
 export function kirimAntrean(oleh: string): Promise<number> {
     const proses = async () => {
-        let n = 0;
+        let n = 0, bermasalah = 0;
         for (const l of await daftar(oleh)) {
             if (l.gagal) continue;
-            try { await kirimFk(`${URL_KIRIM}/hasil`, formLaporan(l, l.id), { ulangAman: true }); await simpanan("readwrite", (s) => s.delete(l.id)); n++; }
-            catch (e) { if (e instanceof GagalKirim && e.status === 500) continue; /* satu laporan bermasalah di server tidak menahan yang lain */ if (nanti(e)) break; await simpanan("readwrite", (s) => s.put({ ...l, gagal: (e as Error).message })); }
+            try { await kirimFk(`${URL_KIRIM}/hasil`, formLaporan(l, l.id), { ulangAman: true }); await simpanan("readwrite", (s) => s.delete(l.id)); n++; bermasalah = 0; }
+            catch (e) { if (e instanceof GagalKirim && e.status === 500 && ++bermasalah < 3) continue; /* satu laporan bermasalah tidak menahan yang lain; tiga berturut-turut = servernya, berhenti dulu */ if (nanti(e)) break; await simpanan("readwrite", (s) => s.put({ ...l, gagal: (e as Error).message })); }
             kabari();
         }
         return n;
