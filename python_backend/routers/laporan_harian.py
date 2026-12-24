@@ -19,12 +19,16 @@ from shared import (
     Optional,
     Request,
     UploadFile,
+    append_error_log,
     get_current_user,
     os,
+    read_upload_file_limited,
     user_has_permission,
+    wita_now,
 )
 
 router = APIRouter()
+LH_MAX_BYTES = 60 * 1024 * 1024  # per berkas; ekspor akhir bulan yang nyata sampai 28 MB
 
 
 def wajib_izin(*aksi: str):
@@ -72,17 +76,20 @@ async def laporan_harian_process(
     async def _save(uf, name):
         if uf is None:
             return None
-        p = _os.path.join(tmpdir, name)
+        p = _os.path.join(tmpdir, f"{name}.xlsx")
+        isi = await read_upload_file_limited(uf, max_bytes=LH_MAX_BYTES, label=f"File {name}")
         with open(p, "wb") as f:
-            f.write(await uf.read())
+            f.write(isi)
         return p
 
-    penj_path = await _save(penjualan, "penjualan.xlsx")
-    ret_path = await _save(retur, "retur.xlsx")
-    fix_path = await _save(fix, "fix.xlsx")
-    stock_path = await _save(stock, "stock.xlsx")
-
     try:
+        try:
+            penj_path = await _save(penjualan, "penjualan")
+            ret_path = await _save(retur, "retur")
+            fix_path = await _save(fix, "fix")
+            stock_path = await _save(stock, "stok")
+        except ValueError as exc:
+            return ORJSONResponse({"ok": False, "error": str(exc)}, status_code=400)
         lk = LH.load_lookups_json()   # master GOLONGAN/JENIS PRODUK/Mapping_PIC workbook lama
         try:
             fix_rows = LH.load_inputs(penj_path, ret_path, fix_path, lk)
@@ -127,9 +134,9 @@ async def laporan_harian_process(
         archive = None
         manager = None
         if write_files and run_id:
-            import json as _json, re as _re, datetime as _dt
+            import json as _json, re as _re
             safe_run = _re.sub(r"[^A-Za-z0-9_-]", "", str(run_id))[:64]
-            rdate = effective_report_date or _dt.date.today().strftime("%Y-%m-%d")
+            rdate = effective_report_date or wita_now().strftime("%Y-%m-%d")
             out_dir = _os.path.join(LH_RUNTIME_DIR, safe_run)
             try:
                 keywords = _json.loads(report_keywords or "[]")
@@ -172,8 +179,9 @@ async def laporan_harian_process(
             "unmatched_report_keywords": unmatched_report_keywords,
         })
     except Exception as e:
-        import traceback
-        return ORJSONResponse({"ok": False, "error": str(e), "trace": traceback.format_exc()[-1500:]}, status_code=500)
+        append_error_log("laporan_harian_process", e, {"run_id": run_id})
+        return ORJSONResponse({"ok": False, "error": "Laporan gagal diproses. Pastikan berkas yang diunggah adalah hasil "
+                               "ekspor Accurate berformat Excel, lalu coba lagi."}, status_code=500)
     finally:
         try:
             import shutil as _sh; _sh.rmtree(tmpdir, ignore_errors=True)

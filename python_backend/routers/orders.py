@@ -106,7 +106,8 @@ def aturan_dipakai(order_date=None):
 
 
 def duplicate_check(owner, outlet, channel, order_date, lines):
-    """Order lain milik outlet dan tanggal yang sama yang isinya MIRIP, atau None.
+    """Order lain milik outlet dan tanggal yang sama yang isinya MIRIP, atau None. Order buatan petugas mana pun ikut
+    dibandingkan; yang bukan milik `owner` disebut tanpa nomor order dan nama pembuatnya.
 
     Dijalankan sebelum order disimpan, dan menahan DUA jalur sekaligus karena keduanya lewat
     `store_order`: Order Sales (diketik) dan Order Masuk (tarikan Web Sales).
@@ -121,16 +122,16 @@ def duplicate_check(owner, outlet, channel, order_date, lines):
     # sama. Menyertakannya berarti menahan order MT hanya karena outletnya juga order GT hari itu.
     with connect() as db:
         rows = db.execute(
-            "SELECT id,outlet,order_date,lines FROM sales_order WHERE owner=? AND outlet=? AND channel=? "
+            "SELECT id,outlet,order_date,lines,owner FROM sales_order WHERE outlet=? AND channel=? "
             "AND order_date=? AND status<>'cancelled' ORDER BY rowid DESC LIMIT 200",
-            (owner, outlet[:160], channel[:80], order_date)).fetchall()
+            (outlet[:160], channel[:80], order_date)).fetchall()
     existing = []
     for row in rows:
         try:
             isi = json.loads(row[3]) or []
         except (ValueError, TypeError):
             continue
-        existing.append({"key": row[0], "outlet": row[1], "order_date": row[2],
+        existing.append({"key": row[0] if row[4] == owner else "order yang sudah dibuat petugas lain", "outlet": row[1], "order_date": row[2],
                          "item_codes": [str(line.get("code", "")).strip() for line in isi]})
     return find_duplicate(candidate, existing)
 

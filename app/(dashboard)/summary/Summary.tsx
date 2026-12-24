@@ -1,18 +1,19 @@
 /*
  * Tujuan: Summary promo bulanan (Fiori S4a) sebagai Object Page satu siklus surat: Dibaca → Ditinjau → Terbit → Diajukan → Berlaku (order dan gerbang faktur).
  *   Bagian berurutan mengikuti siklus: principal + master barang, surat (PDF), catatan baca, aturan tersusun, baris Summary, simulasi, dipakai di mana,
- *   gerbang faktur (LangkahGerbang), Summary final + email. Hanya aksi tahap aktif yang primary (footer: Terbitkan/Cabut publikasi; dialog,
- *   cabut = alasan wajib ≥ 5 karakter); aksi bagian lain secondary. Laporkan salah baca dan hapus baris lewat dialog.
+ *   gerbang faktur (LangkahGerbang), Summary final. Hanya aksi tahap aktif yang primary (footer: Terbitkan/Cabut publikasi; dialog,
+ *   cabut = alasan wajib ≥ 5 karakter); aksi bagian lain secondary. Hapus baris lewat dialog.
+ *   Mengubah kelompok/varian/gramasi/kemasan melepas kode barang lama baris itu; server menyusunnya lagi saat disimpan (kolom Barang).
  * Caller: app/(dashboard)/summary/page.tsx.
- * Dependensi: FastAPI /summary/* dan /api/principles (lib/apiBase, CSRF; send/csrfHeader dipakai juga SummaryProgram), /api/promo-rule/from-summary; components/fiori/*; LangkahGerbang; lib/tampil.
- * Main Functions: Summary, PilihBanyak.
- * Side Effects: HTTP ke FastAPI (draf, terbit, cabut, master, koreksi, Summary final, email); unduh berkas. Logic BL-51/52/53 tidak ditulis.
+ * Dependensi: FastAPI /summary/* dan /api/principles (lib/apiBase, CSRF; kirimApi/send dipakai juga SummaryProgram), /api/promo-rule/from-summary; components/fiori/*; LangkahGerbang; ./pilihan; lib/tampil.
+ * Main Functions: Summary, PilihBanyak, kirimApi (403 = token keamanan diambil ulang, dicoba sekali lagi), send.
+ * Side Effects: HTTP ke FastAPI (draf, terbit, cabut, master, Summary final); unduh berkas. Logic BL-51/52/53 tidak ditulis.
  */
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Download, FileText, Flag, Play, Plus, Send, Trash2, Undo2, Upload } from "lucide-react";
+import { Download, FileText, Play, Plus, Trash2, Undo2, Upload } from "lucide-react";
 import {
     AnchorBar, Button, EmptyState, Flow, FooterToolbar, ListItem, MessageStrip, ObjectPageHeader, ResponsiveTable, Section, StatusBadge,
     type Column, type FlowStep, type Tone,
@@ -23,20 +24,21 @@ import { ambil } from "@/lib/rekapan-nota/ui";
 import { KOSONG, hariIniWita, sebabHttp, tanggalWita, waktuWita } from "@/lib/tampil";
 import { persen } from "@/lib/promo-ui";
 import LangkahGerbang, { type Terbit } from "./LangkahGerbang";
+import { gabungTersimpan, pecahPilihan, type Opsi } from "./pilihan";
 
 type Principles = Record<string, { name: string; filename: string }>;
 type RowData = {
     id: string; no: string; principle: string; surat_program: string; nama_program: string; promo_group_id: string; channel_gtmt: string; channel_list: string;
     periode_start: string; periode_end: string; kelompok: string; variant: string; gramasi: string; kemasan: string; ketentuan: string; benefit_type: string;
-    benefit: string; syarat_claim: string; update: string; keterangan: string; kode_barangs?: string; periode?: string; _original?: Record<string, unknown>;
+    benefit: string; syarat_claim: string; update: string; keterangan: string; kode_barangs?: string; periode?: string;
 };
-type Opsi = { value: string; text: string };
+type Pilihan = { variants?: Opsi[]; gramasis?: Opsi[]; kemasans?: Opsi[] };
 type Tier = { minimum: string; percentages: string[]; rupiah: string; rupiah_mode?: string; bonus_code?: string; bonus_quantity?: string; bonus_unit?: string };
 type RuleTersusun = { id: string; name: string; channel: string; start: string; end: string; unit: string; codes: string[]; mix: boolean; stacking: boolean; threshold: string; tiers: Tier[] };
 type Draft = { id: string; revision: number; status: string; title: string };
 type DraftItem = { id: string; title: string; status: string; revision: number; updated_at: string };
 type SimResult = { gross: string; discount: string; net: string; applications?: { program_id: string; minimum: string; discount: string }[]; bonuses?: { program_id: string; quantity: string; unit: string; code: string }[] };
-type Dialog = "terbit" | "cabut" | "koreksi" | "hapusBaris" | null;
+type Dialog = "terbit" | "cabut" | "hapusBaris" | null;
 
 const API_BASE = resolveApiBase();
 const ALL_MASTER_SCOPE = "__ALL_MASTER__";
@@ -49,8 +51,8 @@ const JENIS_PROGRAM: { kunci: string; label: string }[] = [
 ];
 
 let cachedCsrf = "";
-export async function csrfHeader(): Promise<Record<string, string>> {
-    if (!cachedCsrf) {
+async function csrfHeader(segar: boolean): Promise<Record<string, string>> {
+    if (!cachedCsrf || segar) {
         try {
             const res = await fetch(`${API_BASE}/api/me`, { credentials: "include", signal: AbortSignal.timeout(15_000) });
             const data = (await res.json().catch(() => ({}))) as { csrf_token?: string };
@@ -60,16 +62,23 @@ export async function csrfHeader(): Promise<Record<string, string>> {
     return cachedCsrf ? { "X-CSRF-Token": cachedCsrf } : {};
 }
 
+/** Permintaan ke FastAPI Summary. Token keamanan halaman habis sesudah dua jam: 403 → ambil token baru, ulang SEKALI (403 ditolak sebelum apa pun ditulis). */
+export async function kirimApi(method: string, url: string, data?: unknown): Promise<Response> {
+    const isForm = data instanceof FormData;
+    const kirim = async (segar: boolean) => fetch(`${API_BASE}${url}`, {
+        method, credentials: "include",
+        body: data === undefined ? undefined : isForm ? data : JSON.stringify(data),
+        headers: { ...(isForm ? {} : { "Content-Type": "application/json" }), ...(method === "GET" ? {} : await csrfHeader(segar)) },
+    });
+    const res = await kirim(false);
+    return res.status === 403 && method !== "GET" ? kirim(true) : res;
+}
+
 /** Satu pintu HTTP ke FastAPI Summary: pesan galat backend dipertahankan, tidak pernah "Fetch failed". */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function send(method: string, url: string, data?: unknown): Promise<{ ok: boolean; body: any; error: string }> {
-    const isForm = data instanceof FormData;
     try {
-        const res = await fetch(`${API_BASE}${url}`, {
-            method, credentials: "include",
-            body: data === undefined ? undefined : isForm ? data : JSON.stringify(data),
-            headers: { ...(isForm ? {} : { "Content-Type": "application/json" }), ...(method === "GET" ? {} : await csrfHeader()) },
-        });
+        const res = await kirimApi(method, url, data);
         const body = await res.json().catch(() => ({}));
         const ok = res.ok && body?.ok !== false;
         // detail FastAPI bisa berupa daftar galat validasi; hanya teks yang ditampilkan, selain itu sebab dari status.
@@ -78,20 +87,24 @@ export async function send(method: string, url: string, data?: unknown): Promise
         return { ok: false, body: {}, error: "Server Summary tidak terhubung. Coba lagi sebentar lagi." };
     }
 }
-const pakaiId = (rows: Record<string, unknown>[] = []) => rows.map((r) => ({ ...r, id: String(r.id || crypto.randomUUID()), _original: r._original ?? { ...r } })) as RowData[];
+const pakaiId = (rows: Record<string, unknown>[] = []) => rows.map((r) => ({ ...r, id: String(r.id || crypto.randomUUID()) })) as RowData[];
+const SEMUA = /^all (variant|gramasi|kemasan)$/i;
 
 /** Pilihan banyak (kelompok/varian/gramasi/kemasan) sebagai popover <details> bawaan. */
 function PilihBanyak({ label, baris, options, value, onChange, kunci }: { label: string; baris: number; options: Opsi[]; value: string; onChange: (v: string) => void; kunci: boolean }) {
-    const terpilih = value ? value.split(/[,&]/).map((v) => v.trim()).filter(Boolean) : [];
+    const terpilih = pecahPilihan(value, options);
+    const semua = SEMUA.test(value.trim());
     const toggle = (v: string) => {
-        if (v === ALL_MASTER_SCOPE) { onChange(terpilih.includes(ALL_MASTER_SCOPE) ? "" : ALL_MASTER_SCOPE); return; }
-        let baru = terpilih.filter((x) => x !== ALL_MASTER_SCOPE);
-        baru = baru.includes(v) ? baru.filter((x) => x !== v) : [...baru, v];
-        const semua = options.filter((o) => o.value !== ALL_MASTER_SCOPE).length;
-        if (baru.length === semua && semua > 0 && (label === "Varian" || label === "Gramasi")) onChange(label === "Varian" ? "All Variant" : "All Gramasi");
-        else onChange(baru.join(" & "));
+        if (v === ALL_MASTER_SCOPE) { onChange(isAllMaster(value) ? "" : ALL_MASTER_SCOPE); return; }
+        if (SEMUA.test(v)) { onChange(semua ? "" : v); return; }
+        // "ALL …" dan "seluruh master" tidak boleh bercampur dengan nama satuan; semua nama tercentang = "ALL …".
+        const satuan = options.map((o) => o.value).filter((x) => x !== ALL_MASTER_SCOPE && !SEMUA.test(x));
+        const dasar = semua ? satuan : terpilih.filter((x) => !isAllMaster(x) && !SEMUA.test(x));
+        const baru = dasar.includes(v) ? dasar.filter((x) => x !== v) : [...dasar, v];
+        const pilihSemua = options.find((o) => SEMUA.test(o.value))?.value;
+        onChange(pilihSemua && satuan.length > 1 && satuan.every((x) => baru.includes(x)) ? pilihSemua : baru.join(" & "));
     };
-    const teks = isAllMaster(value) ? "Semua barang (seluruh master)" : /all (variant|gramasi)/i.test(value) ? value
+    const teks = isAllMaster(value) ? "Semua barang (seluruh master)" : semua ? value
         : terpilih.length ? (terpilih.length <= 2 ? terpilih.map((v) => options.find((o) => o.value === v)?.text ?? v).join(", ") : `${terpilih.length} dipilih`) : `Pilih ${label.toLowerCase()}`;
     return (
         // name = satu popover terbuka sekaligus (details eksklusif bawaan peramban).
@@ -101,8 +114,8 @@ function PilihBanyak({ label, baris, options, value, onChange, kunci }: { label:
                 <div className="fi-msel-pop" role="group" aria-label={label}>
                     {/* Nilai dari pembacaan surat sering BUKAN pilihan master; tanpa tombol ini ia menempel selamanya. */}
                     {value.trim() && <Button variant="tertiary" onClick={() => onChange("")}>Bersihkan pilihan</Button>}
-                    {options.length === 0 ? <p className="fi-small fi-subtle">Pilih kelompok dulu</p> : options.map((o) => {
-                        const on = o.value === ALL_MASTER_SCOPE ? isAllMaster(value) : terpilih.includes(o.value) || value === "All Variant" || value === "All Gramasi";
+                    {options.length === 0 ? <p className="fi-small fi-subtle">{label === "Kelompok" ? "Muat master barang dulu" : "Muat master barang dan pilih kelompok dulu"}</p> : options.map((o) => {
+                        const on = o.value === ALL_MASTER_SCOPE ? isAllMaster(value) : semua || terpilih.includes(o.value);
                         return <label key={o.value} className="fi-check"><input type="checkbox" checked={on} onChange={() => toggle(o.value)} />{o.text}</label>;
                     })}
                 </div>
@@ -114,11 +127,11 @@ function PilihBanyak({ label, baris, options, value, onChange, kunci }: { label:
 export default function Summary({ permKeys }: { permKeys: string[] }) {
     const keys = useMemo(() => new Set(permKeys), [permKeys]);
     const bolehUbah = keys.has("summary.edit");
-    // FastAPI menuntut summary.edit untuk baca surat, simulasi, dan koreksi; S7-1c (PK-2): unggah master = edit ∧ upload,
-    // Summary final = edit ∧ generate, email = edit ∧ email, unduh = view ∧ export.
+    // FastAPI menuntut summary.edit untuk baca surat dan simulasi; S7-1c (PK-2): unggah master = edit ∧ upload,
+    // Summary final = edit ∧ generate, unduh = view ∧ export.
     const bolehUnggah = bolehUbah && keys.has("summary.upload");
     const bolehBuat = bolehUbah && keys.has("summary.generate");
-    const bolehEmail = bolehUbah && keys.has("summary.email");
+
     const bolehEkspor = keys.has("summary.export");
 
     const [principles] = useLoad(useCallback(async (): Promise<Load<Principles>> => {
@@ -166,16 +179,22 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
     const [bulanSummary, setBulanSummary] = useState("");
     const [hasilFinal, setHasilFinal] = useState<{ fid: string } | null>(null);
     const [membuat, setMembuat] = useState<string | null>(null);
-    const [emailTarget, setEmailTarget] = useState("");
+
     const [dialog, setDialog] = useState<Dialog>(null);
     const [barisDialog, setBarisDialog] = useState<RowData | null>(null);
-    const [catatanKoreksi, setCatatanKoreksi] = useState("");
     useUnsavedGuard(dirty);
+    /** Hitungan suntingan: simpan membandingkannya sebelum dan sesudah permintaan supaya ketikan di antaranya tidak tertimpa. */
+    const suntingan = useRef(0);
+    const kelompokKini = useRef(new Map<string, string>());
+    function tandaiUbah() { suntingan.current += 1; setDirty(true); }
 
     const principalTerakhir = useRef("");
     async function pilihPrinciple(id: string) {
         setSelectedPrinciple(id); setSyaratClaim({}); setSyaratStatus(null);
         principalTerakhir.current = id;
+        // Master lama milik principal lama: membaca surat atau memilih varian dengannya akan memasang barang principal lain.
+        setMasterToken(""); setKelompokList([]); setVariantOptions({}); setGramasiOptions({}); setKemasanOptions({});
+        setMasterStatus(masterToken ? { tone: "info", teks: "Principal diganti, jadi master barang yang lama dilepas. Tekan “Pakai master principal ini” untuk memuat yang baru." } : null);
         const nama = principles.data?.[id]?.name;
         if (!nama) return;
         const r = await send("GET", `/summary/syarat-claim?principle=${encodeURIComponent(nama)}`);
@@ -194,12 +213,15 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
     function terimaMaster(body: { token: string; kelompok_list?: string[] }, asal: string) {
         setMasterToken(body.token); setKelompokList(body.kelompok_list || []);
         setMasterStatus({ tone: "pos", teks: `Master barang ${asal} dimuat: ${(body.kelompok_list || []).length} kelompok.` });
+        void muatPilihan(rows, body.token);
     }
     async function pakaiPrinciple() {
         if (!selectedPrinciple) return;
+        const id = selectedPrinciple;
         setSibuk("master"); setMasterStatus({ tone: "info", teks: "Memuat master barang…" });
-        const r = await send("POST", `/api/summary/manual/master/load_principle/${selectedPrinciple}`);
+        const r = await send("POST", `/api/summary/manual/master/load_principle/${id}`);
         setSibuk(null);
+        if (principalTerakhir.current !== id) return; // principal sudah diganti selagi memuat
         if (r.ok) terimaMaster(r.body, principleName); else setMasterStatus({ tone: "neg", teks: `Master gagal dimuat: ${r.error}` });
     }
     async function unggahMaster(file: File) {
@@ -210,29 +232,20 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
         if (r.ok) terimaMaster(r.body, `dari ${file.name}`); else setMasterStatus({ tone: "neg", teks: `Master gagal diunggah: ${r.error}` });
     }
 
-    async function fetchOptions(rowId: string, kel: string, currentVariant?: string, currentGramasi?: string) {
-        if (!masterToken || !kel || isAllMaster(kel)) return;
-        const r = await send("GET", `/summary/manual/master/options?token=${masterToken}&group=${encodeURIComponent(kel)}`);
-        if (!r.ok) return;
-        const variants: Opsi[] = r.body.variants || [], gramasis: Opsi[] = r.body.gramasis || [], kemasans: Opsi[] = r.body.kemasans || [];
-        setVariantOptions((p) => ({ ...p, [rowId]: variants })); setGramasiOptions((p) => ({ ...p, [rowId]: gramasis })); setKemasanOptions((p) => ({ ...p, [rowId]: kemasans }));
-        if (currentVariant || currentGramasi) {
-            setRows((prev) => prev.map((row) => {
-                if (row.id !== rowId) return row;
-                let v = row.variant, g = row.gramasi;
-                if (currentVariant && currentVariant !== "...") {
-                    const ada = currentVariant.split(",").map((x) => x.trim().toLowerCase());
-                    const cocok = variants.filter((o) => ada.includes(o.text.toLowerCase())).map((o) => o.value);
-                    if (cocok.length) v = cocok.join(", ");
-                }
-                if (currentGramasi && currentGramasi !== "...") {
-                    const ada = currentGramasi.split(",").map((x) => x.trim().toLowerCase());
-                    const cocok = gramasis.filter((o) => ada.includes(o.text.toLowerCase())).map((o) => o.value);
-                    if (cocok.length) g = cocok.join(", ");
-                }
-                return { ...row, variant: v, gramasi: g };
-            }));
-        }
+    async function ambilPilihan(kel: string, token = masterToken): Promise<Pilihan | null> {
+        if (!token || !kel || isAllMaster(kel)) return null;
+        const r = await send("GET", `/summary/manual/master/options?token=${token}&group=${encodeURIComponent(kel)}`);
+        return r.ok ? r.body : null;
+    }
+    function pasangPilihan(ids: string[], p: Pilihan) {
+        const isi = (o: Opsi[] = []) => (lama: Record<string, Opsi[]>) => ({ ...lama, ...Object.fromEntries(ids.map((id) => [id, o])) });
+        setVariantOptions(isi(p.variants)); setGramasiOptions(isi(p.gramasis)); setKemasanOptions(isi(p.kemasans));
+    }
+    /** Pilihan varian/gramasi/kemasan untuk baris yang sudah ada; satu permintaan per kelompok. */
+    async function muatPilihan(daftar: RowData[], token = masterToken) {
+        const per = new Map<string, string[]>();
+        for (const r of daftar) per.set(r.kelompok, [...(per.get(r.kelompok) ?? []), r.id]);
+        await Promise.all([...per].map(async ([kel, ids]) => { const p = await ambilPilihan(kel, token); if (p) pasangPilihan(ids, p); }));
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -261,7 +274,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
         setRules([]); setIssues([]); setReviewed(false); setSimResult(null); setDirty(false); setPdfFile(null);
         setPesan({ tone: "pos", teks: `${pdfFile.name} dibaca: ${parsed.length} baris dari ${data.draft?.content?.extraction?.page_count ?? "?"} halaman.`, rincian: "Simpan draf untuk menyusun aturan, lalu bandingkan dengan PDF sumber sebelum terbit." });
         muatDraftList();
-        for (const row of isiGrid) if (row.kelompok) void fetchOptions(row.id, row.kelompok, row.variant, row.gramasi);
+        void muatPilihan(isiGrid);
     }
 
     async function bukaDraf(id: string) {
@@ -270,8 +283,8 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
         const r = await send("GET", `/summary/library/${id}`);
         setSibuk(null);
         if (!r.ok) { setPesan({ tone: "neg", teks: `Draf gagal dibuka: ${r.error}` }); return; }
-        const content = r.body.draft?.content || {};
-        setRows(pakaiId(content.rows));
+        const content = r.body.draft?.content || {}, isi = pakaiId(content.rows);
+        setRows(isi); void muatPilihan(isi);
         setWarnings(content.extraction?.warnings || []);
         setDraftPeriod(Array.isArray(content.period) ? [content.period[0] || "", content.period[1] || ""] : ["", ""]);
         setReviewed(false); setSimResult(null); setDirty(false);
@@ -280,13 +293,23 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
 
     async function simpanDraf() {
         if (!draft) return;
+        const dikirim = rows, sebelum = suntingan.current;
         setSibuk("simpan"); setPesan(null);
         const r = await send("PUT", `/summary/library/${draft.id}`, { title: draft.title, rows, revision: draft.revision, period: draftPeriod });
         setSibuk(null);
         if (!r.ok) { setPesan({ tone: "neg", teks: `Draf tidak tersimpan: ${r.error}` }); return; }
         terapkanDraf(r.body);
         const resolved = r.body.draft?.content?.rows;
-        if (Array.isArray(resolved)) setRows(pakaiId(resolved));
+        if (Array.isArray(resolved)) {
+            const baru = pakaiId(resolved);
+            setRows((p) => gabungTersimpan(p, dikirim, baru));
+            const lama = new Map(dikirim.map((x) => [x.id, x.kelompok]));
+            void muatPilihan(baru.filter((x) => lama.get(x.id) !== x.kelompok));
+        }
+        if (suntingan.current !== sebelum) {
+            setPesan({ tone: "warn", teks: "Draf tersimpan, tetapi perubahan yang Anda ketik selagi menyimpan belum ikut.", rincian: "Perubahan itu masih ada di layar. Tekan Simpan draf sekali lagi." });
+            return;
+        }
         setDirty(false);
         setPesan(r.body.issues?.length ? { tone: "warn", teks: `Tersimpan dengan ${r.body.issues.length} catatan yang harus diperbaiki sebelum terbit.` } : { tone: "pos", teks: `Tersimpan; ${r.body.programs?.length || 0} aturan siap ditinjau.` });
     }
@@ -324,41 +347,36 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
             ketentuan: "", benefit_type: "DISC_PCT", benefit: "", syarat_claim: "", update: today, keterangan: "Manual" };
     }
     function ubahBaris(id: string, field: keyof RowData, val: string) {
-        setDirty(true);
-        setRows((p) => p.map((row) => {
-            if (row.id !== id) return row;
-            const baru = { ...row, [field]: val };
-            if (field === "kelompok") {
-                if (isAllMaster(val)) {
-                    baru.variant = "ALL VARIANT"; baru.gramasi = "ALL GRAMASI";
-                    setVariantOptions((x) => ({ ...x, [id]: [] })); setGramasiOptions((x) => ({ ...x, [id]: [] })); setKemasanOptions((x) => ({ ...x, [id]: [] }));
-                } else void fetchOptions(id, val, baru.variant, baru.gramasi);
-            }
-            return baru;
-        }));
+        tandaiUbah();
+        const semuaBarang = field === "kelompok" && isAllMaster(val);
+        // Kode barang lama milik pilihan lama; server menyusunnya lagi dari master saat disimpan.
+        const lepasKode = field === "kelompok" || field === "variant" || field === "gramasi" || field === "kemasan";
+        setRows((p) => p.map((row) => (row.id !== id ? row : {
+            ...row, [field]: val, ...(lepasKode ? { kode_barangs: "" } : {}), ...(semuaBarang ? { variant: "ALL VARIANT", gramasi: "ALL GRAMASI" } : {}),
+        })));
+        if (field === "kelompok") void gantiKelompok(id, val);
     }
-
-    async function kirimKoreksi() {
-        if (!barisDialog) return;
-        const { id: _id, _original, ...after } = barisDialog;
-        void _id;
-        const r = await send("POST", "/summary/manual/report_correction", { principle_name: principleName || "Priskila (Default)", before: _original || {}, after, note: catatanKoreksi });
-        if (!r.ok) throw new Error(r.error);
-        setDialog(null); setBarisDialog(null); setCatatanKoreksi("");
-        setPesan({ tone: "pos", teks: "Koreksi baca tersimpan.", rincian: "Menjadi petunjuk di pembacaan surat berikutnya dan penimpa pasti saat Summary final dibuat (kode barang sama)." });
+    /** Kelompok baru: pilihan baris itu dimuat ulang, dan varian/gramasi yang tidak ada di kelompok baru dilepas (bila tidak satu pun cocok, tulisan surat dibiarkan). */
+    async function gantiKelompok(id: string, kel: string) {
+        const lama = rows.find((r) => r.id === id);
+        kelompokKini.current.set(id, kel);
+        const p = await ambilPilihan(kel);
+        if (kelompokKini.current.get(id) !== kel) return; // kelompok sudah diganti lagi selagi memuat
+        pasangPilihan([id], p ?? {});
+        if (!p || !lama) return;
+        const cocok = (nilai: string, o: Opsi[] = []) => {
+            const semua = pecahPilihan(nilai, o), ada = semua.filter((v) => o.some((x) => x.value === v));
+            return ada.length && ada.length < semua.length ? ada.join(" & ") : nilai;
+        };
+        const variant = cocok(lama.variant, p.variants), gramasi = cocok(lama.gramasi, p.gramasis);
+        if (variant === lama.variant && gramasi === lama.gramasi) return;
+        tandaiUbah();
+        setRows((d) => d.map((r) => (r.id === id && r.kelompok === kel && r.variant === lama.variant && r.gramasi === lama.gramasi ? { ...r, variant, gramasi } : r)));
     }
 
     const bulanAktif = bulanSummary || String(rows.find((r) => r.periode_start)?.periode_start ?? "").slice(0, 7) || hariIniWita().slice(0, 7);
     const unduhUrl = (fid: string, jenis: "form" | "dataset") => `${API_BASE}/summary/manual/download/${fid}/${jenis}/file.${jenis === "form" ? "pdf" : "xlsx"}`;
 
-    async function tungguJob(jobId: string) {
-        const r = await send("GET", `/api/job_status/${jobId}`);
-        if (!r.ok) { setMembuat(null); setPesan({ tone: "neg", teks: `Status pembuatan tidak terbaca: ${r.error}` }); return; }
-        const st = r.body;
-        if (st.status === "done" && st.result?.file_id) { setHasilFinal({ fid: st.result.file_id }); setMembuat(null); setPesan({ tone: "pos", teks: "Summary final selesai dibuat." }); }
-        else if (st.status === "error") { setMembuat(null); setPesan({ tone: "neg", teks: `Summary final gagal dibuat: ${st.error}` }); }
-        else { setMembuat("Menyusun berkas Excel…"); setTimeout(() => void tungguJob(jobId), 1500); }
-    }
     // SATU Summary per principal per bulan: yang sudah terbit di bulan itu, lalu baris grid di BAWAHNYA (keputusan 2 Okt 2026).
     async function buatFinal() {
         if (!masterToken) return;
@@ -366,9 +384,8 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
         const cleanRows = rows.map(({ id: _id, ...rest }) => { void _id; return rest; });
         const r = await send("POST", "/summary/library/bulanan", { token: masterToken, principal: principleName, bulan: bulanAktif, rows: cleanRows });
         if (!r.ok) { setMembuat(null); setPesan({ tone: "neg", teks: `Summary final gagal: ${r.error}` }); return; }
-        if (r.body.file_id) { setHasilFinal({ fid: r.body.file_id }); setMembuat(null); setPesan({ tone: "pos", teks: `Summary ${bulanAktif}: ${r.body.baris} baris dari ${r.body.surat?.length ?? 0} surat.` }); }
-        else if (r.body.job_id) void tungguJob(r.body.job_id);
-        else setMembuat(null);
+        setMembuat(null);
+        if (r.body.file_id) { setHasilFinal({ fid: r.body.file_id }); setPesan({ tone: "pos", teks: `Summary ${bulanAktif}: ${r.body.baris} baris dari ${r.body.surat?.length ?? 0} surat.` }); }
     }
     async function unduh(url: string, nama: string) {
         try {
@@ -379,14 +396,6 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
             setTimeout(() => { a.remove(); URL.revokeObjectURL(blobUrl); }, 1000);
         } catch (e) { setPesan({ tone: "neg", teks: `Unduhan gagal: ${e instanceof Error && !(e instanceof TypeError) ? e.message : sebabHttp(0)}` }); }
     }
-    async function kirimEmail() {
-        if (!emailTarget || !hasilFinal) return;
-        setSibuk("email");
-        const r = await send("POST", "/summary/manual/email", { email: emailTarget, file_id: hasilFinal.fid });
-        setSibuk(null);
-        setPesan(r.ok ? { tone: "pos", teks: `Email ke ${emailTarget} dijadwalkan; cek kotak masuk beberapa menit lagi.` } : { tone: "neg", teks: `Email gagal: ${r.error}` });
-    }
-
     // Siklus surat dan "dipakai di mana" dari keadaan yang ada hari ini (tanpa logic baru).
     const terbitEntry = draft ? publikasi.data?.find((p) => p.draft_id === draft.id) : undefined;
     const gerbangTerbaca = publikasi.data !== undefined;
@@ -411,6 +420,12 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
         { key: "barang", header: "Barang", align: "end", cell: (r) => <span className="fi-tnum">{r.codes.length}</span> },
         { key: "tier", header: "Ketentuan · manfaat", cell: (r) => <span className="fi-small">{r.tiers.map((t, i) => <span key={i} style={{ display: "block" }}>{r.threshold === "value" ? "Nilai" : "Beli"} {t.minimum} {r.unit}{t.percentages.length > 0 && ` · diskon ${t.percentages.map(persen).join(" + ")}`}{t.rupiah !== "0" && ` · Rp ${t.rupiah}${t.rupiah_mode === "per_unit" ? "/satuan" : ""}`}{t.bonus_code && ` · bonus ${t.bonus_quantity} ${t.bonus_unit} ${t.bonus_code}`}</span>)}{r.mix ? " · campur varian" : ""}{r.stacking ? " · bertumpuk" : ""}</span> },
     ];
+    const daftarCatatan = (isi: string[]) => <ul style={{ margin: "4px 0 0", paddingLeft: "1rem" }}>{isi.slice(0, 20).map((n, i) => <li key={i}>{n}</li>)}{isi.length > 20 && <li>dan {isi.length - 20} catatan lain; bereskan yang di atas dulu.</li>}</ul>;
+    const jumlahBarang = (r: RowData) => {
+        const kode = (r.kode_barangs ?? "").split(",").filter((k) => k.trim());
+        return kode.length ? <span className="fi-small" title={kode.join(", ")}>{kode.length} barang</span>
+            : <span className="fi-small fi-subtle">{dirty || !draft || (!rules.length && !issues.length) ? "dicari saat disimpan" : "belum ada"}</span>;
+    };
     const kunciGrid = !bolehUbah || (draft !== null && draft.status !== "draft");
     const LABEL_KOLOM: Partial<Record<keyof RowData, string>> = { no: "No", principle: "Principal", surat_program: "Surat", nama_program: "Program", ketentuan: "Ketentuan", benefit: "Nilai manfaat" };
     const inp = (r: RowData, i: number, f: keyof RowData, w: string) => <input className="fi-input" aria-label={`${LABEL_KOLOM[f] ?? f} baris ${i + 1}`} disabled={kunciGrid} style={{ minWidth: w }} value={String(r[f] ?? "")} onChange={(e) => ubahBaris(r.id, f, e.target.value)} />;
@@ -477,8 +492,8 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
             {draft && (warnings.length > 0 || issues.length > 0) && (
                 <Section title="Catatan baca" subtitle="bandingkan dengan PDF sumber">
                     <div className="fi-sect-in">
-                        {issues.length > 0 && <MessageStrip tone="neg" title={`Perbaiki ${issues.length} hal sebelum terbit:`}><ul style={{ margin: "4px 0 0", paddingLeft: "1rem" }}>{issues.slice(0, 20).map((n, i) => <li key={i}>{n}</li>)}</ul></MessageStrip>}
-                        {warnings.length > 0 && <MessageStrip tone="warn" title={`${warnings.length} catatan pembacaan:`}><ul style={{ margin: "4px 0 0", paddingLeft: "1rem" }}>{warnings.slice(0, 20).map((n, i) => <li key={i}>{n}</li>)}</ul></MessageStrip>}
+                        {issues.length > 0 && <MessageStrip tone="neg" title={`Perbaiki ${issues.length} hal sebelum terbit:`}>{daftarCatatan(issues)}</MessageStrip>}
+                        {warnings.length > 0 && <MessageStrip tone="warn" title={`${warnings.length} catatan pembacaan:`}>{daftarCatatan(warnings)}</MessageStrip>}
                     </div>
                 </Section>
             )}
@@ -493,11 +508,11 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
 
             {(masterToken || rows.length > 0) && (
                 <Section id="baris" title="Baris Summary" subtitle={`${rows.length} baris${kunciGrid && draft ? " · terkunci setelah terbit" : ""}`}
-                    actions={!kunciGrid ? <Button icon={<Plus className="fi-icon" aria-hidden />} onClick={() => { setRows((p) => [...p, barisKosong()]); setDirty(true); }}>Tambah baris</Button> : undefined}>
+                    actions={!kunciGrid ? <Button icon={<Plus className="fi-icon" aria-hidden />} onClick={() => { setRows((p) => [...p, barisKosong()]); tandaiUbah(); }}>Tambah baris</Button> : undefined}>
                     {rows.length === 0 ? <EmptyState title="Belum ada baris" message="Tambahkan baris kosong atau baca surat (PDF)." /> : (
                         <div className="fi-tablescroll" tabIndex={0} role="group" aria-label="Baris Summary" style={{ display: "block" }}>
                             <table className="fi-table"><caption className="sr-only">Baris Summary</caption>
-                                <thead><tr>{["No", "Principal", "Surat", "Program", "Channel", "Kelompok", "Varian", "Gramasi", "Kemasan", "Ketentuan", "Bentuk manfaat", "Nilai", "Tindakan"].map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
+                                <thead><tr>{["No", "Principal", "Surat", "Program", "Channel", "Kelompok", "Varian", "Gramasi", "Kemasan", "Barang", "Ketentuan", "Bentuk manfaat", "Nilai", "Tindakan"].map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
                                 <tbody>{rows.map((r, i) => (
                                     <tr key={r.id}>
                                         <td>{inp(r, i, "no", "3rem")}</td><td>{inp(r, i, "principle", "7rem")}</td><td>{inp(r, i, "surat_program", "8rem")}</td><td>{inp(r, i, "nama_program", "9rem")}</td>
@@ -506,13 +521,11 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
                                         <td><PilihBanyak label="Varian" baris={i + 1} kunci={kunciGrid} options={variantOptions[r.id] || []} value={r.variant} onChange={(v) => ubahBaris(r.id, "variant", v)} /></td>
                                         <td><PilihBanyak label="Gramasi" baris={i + 1} kunci={kunciGrid} options={gramasiOptions[r.id] || []} value={r.gramasi} onChange={(v) => ubahBaris(r.id, "gramasi", v)} /></td>
                                         <td><PilihBanyak label="Kemasan" baris={i + 1} kunci={kunciGrid} options={kemasanOptions[r.id] || []} value={r.kemasan || ""} onChange={(v) => ubahBaris(r.id, "kemasan", v)} /></td>
+                                        <td>{jumlahBarang(r)}</td>
                                         <td>{inp(r, i, "ketentuan", "6rem")}</td>
                                         <td><select className="fi-input" aria-label={`Bentuk manfaat baris ${i + 1}`} disabled={kunciGrid} value={r.benefit_type} onChange={(e) => ubahBaris(r.id, "benefit_type", e.target.value)}><option value="DISC_PCT">Diskon persen</option><option value="DISC_RP">Potongan rupiah</option><option value="BONUS_QTY">Bonus barang</option></select></td>
                                         <td>{inp(r, i, "benefit", "5rem")}</td>
-                                        <td><span className="fi-btnrow" style={{ flexWrap: "nowrap" }}>
-                                            {bolehUbah && <Button variant="icon" aria-label={`Laporkan salah baca baris ${i + 1}`} title="Laporkan salah baca" onClick={() => { setBarisDialog(r); setCatatanKoreksi(""); setDialog("koreksi"); }}><Flag className="fi-icon" aria-hidden /></Button>}
-                                            {!kunciGrid && <Button variant="icon" aria-label={`Hapus baris ${i + 1}`} title="Hapus baris" onClick={() => { setBarisDialog(r); setDialog("hapusBaris"); }}><Trash2 className="fi-icon" aria-hidden /></Button>}
-                                        </span></td>
+                                        <td>{!kunciGrid && <Button variant="icon" aria-label={`Hapus baris ${i + 1}`} title="Hapus baris" onClick={() => { setBarisDialog(r); setDialog("hapusBaris"); }}><Trash2 className="fi-icon" aria-hidden /></Button>}</td>
                                     </tr>))}</tbody>
                             </table>
                         </div>
@@ -520,8 +533,8 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
                     {draft && (
                         <div className="fi-sect-in">
                             <div className="fi-page-bar">
-                                <FormField label="Periode draf mulai" help="Dipakai baris tanpa tanggal sendiri.">{(a11y) => <input {...a11y} className="fi-input" type="date" disabled={kunciGrid} value={draftPeriod[0]} onChange={(e) => { setDraftPeriod([e.target.value, draftPeriod[1]]); setDirty(true); }} />}</FormField>
-                                <FormField label="Periode draf selesai">{(a11y) => <input {...a11y} className="fi-input" type="date" disabled={kunciGrid} value={draftPeriod[1]} onChange={(e) => { setDraftPeriod([draftPeriod[0], e.target.value]); setDirty(true); }} />}</FormField>
+                                <FormField label="Periode draf mulai" help="Dipakai baris tanpa tanggal sendiri.">{(a11y) => <input {...a11y} className="fi-input" type="date" disabled={kunciGrid} value={draftPeriod[0]} onChange={(e) => { setDraftPeriod([e.target.value, draftPeriod[1]]); tandaiUbah(); }} />}</FormField>
+                                <FormField label="Periode draf selesai">{(a11y) => <input {...a11y} className="fi-input" type="date" disabled={kunciGrid} value={draftPeriod[1]} onChange={(e) => { setDraftPeriod([draftPeriod[0], e.target.value]); tandaiUbah(); }} />}</FormField>
                             </div>
                         </div>
                     )}
@@ -577,18 +590,10 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
                             <FormField label="Bulan Summary">{(a11y) => <input {...a11y} className="fi-input" type="month" value={bulanAktif} onChange={(e) => { setBulanSummary(e.target.value); setHasilFinal(null); }} />}</FormField>
                             <Button style={{ alignSelf: "end" }} icon={<FileText className="fi-icon" aria-hidden />} busy={Boolean(membuat)} onClick={() => void buatFinal()}>{membuat ?? "Buat Summary final"}</Button>
                         </div>
-                        {hasilFinal && (
-                            <>
-                                {bolehEkspor && <div className="fi-btnrow">
-                                    <Button icon={<Download className="fi-icon" aria-hidden />} onClick={() => void unduh(unduhUrl(hasilFinal.fid, "form"), "Form_Summary_Program.pdf")}>Form PDF</Button>
-                                    <Button icon={<Download className="fi-icon" aria-hidden />} onClick={() => void unduh(unduhUrl(hasilFinal.fid, "dataset"), "Dataset_Diskon_With_Channel.xlsx")}>Excel untuk impor</Button>
-                                </div>}
-                                {bolehEmail && <div className="fi-page-bar">
-                                    <FormField label="Kirim lewat email">{(a11y) => <input {...a11y} className="fi-input" type="email" placeholder="email divisi" value={emailTarget} onChange={(e) => setEmailTarget(e.target.value)} />}</FormField>
-                                    <Button style={{ alignSelf: "end" }} icon={<Send className="fi-icon" aria-hidden />} busy={sibuk === "email"} disabled={!emailTarget} disabledReason="Isi alamat email dulu" onClick={() => void kirimEmail()}>Kirim</Button>
-                                </div>}
-                            </>
-                        )}
+                        {hasilFinal && bolehEkspor && <div className="fi-btnrow">
+                            <Button icon={<Download className="fi-icon" aria-hidden />} onClick={() => void unduh(unduhUrl(hasilFinal.fid, "form"), "Form_Summary_Program.pdf")}>Form PDF</Button>
+                            <Button icon={<Download className="fi-icon" aria-hidden />} onClick={() => void unduh(unduhUrl(hasilFinal.fid, "dataset"), "Dataset_Diskon_With_Channel.xlsx")}>Excel untuk impor</Button>
+                        </div>}
                     </div>
                 </Section>
             )}
@@ -614,12 +619,8 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
                     reason={{ label: "Alasan cabut publikasi", placeholder: "Mis. principal merevisi surat; periode program berubah", min: 5 }}
                     facts={[["Order", "Berhenti memakai versi ini"], ["Gerbang faktur", terbitEntry?.sudahDimuat ? "Aturan yang sudah dimuat TIDAK ikut terhapus; hentikan di Persetujuan Promo, atau nonaktifkan di Aturan Promo bila suratnya dari sebelum ada persetujuan" : "Belum berlaku; tidak terpengaruh"], ["Status", "Dicabut; tidak bisa diterbitkan ulang dari versi ini"], ["Jejak", "Alasan, nama Anda, dan waktunya tersimpan di draf"]]} />
             )}
-            <ConfirmDialog open={dialog === "koreksi"} onClose={() => { setDialog(null); setBarisDialog(null); }} tag="Koreksi baca" title="Laporkan salah baca surat" confirmLabel="Kirim koreksi" onConfirm={kirimKoreksi}
-                facts={[["Baris", barisDialog ? `${barisDialog.surat_program || KOSONG} · ${barisDialog.kelompok || KOSONG} · ${barisDialog.benefit || KOSONG}` : ""], ["Dipakai", "Petunjuk pembacaan surat berikutnya dan penimpa pasti di Summary final (kode barang sama)"]]}>
-                <FormField label="Catatan koreksi" help="Opsional, mis. “PRODUK A 22ml seharusnya Beli 7 bukan Beli 4”.">{(a11y) => <textarea {...a11y} className="fi-input" rows={3} value={catatanKoreksi} onChange={(e) => setCatatanKoreksi(e.target.value)} />}</FormField>
-            </ConfirmDialog>
             <ConfirmDialog open={dialog === "hapusBaris"} onClose={() => { setDialog(null); setBarisDialog(null); }} tag="Hapus" tone="negative" title="Hapus baris ini dari draf?" confirmLabel="Hapus baris"
-                onConfirm={() => { if (barisDialog) { setRows((p) => p.filter((x) => x.id !== barisDialog.id)); setDirty(true); } setDialog(null); setBarisDialog(null); }}
+                onConfirm={() => { if (barisDialog) { setRows((p) => p.filter((x) => x.id !== barisDialog.id)); tandaiUbah(); } setDialog(null); setBarisDialog(null); }}
                 facts={[["Baris", barisDialog ? `${barisDialog.surat_program || KOSONG} · ${barisDialog.nama_program || barisDialog.kelompok || KOSONG}` : ""], ["Berlaku", "Setelah Simpan draf"]]} />
         </div>
     );

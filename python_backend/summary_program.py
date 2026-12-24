@@ -77,6 +77,7 @@ KATA_AREA = re.compile(r"\b(?:area|wilayah|pulau|regional|outlet|hanya|berlaku|u
 AREA_LAIN = re.compile(r"\b(?:aceh|sumut|sumbar|sumsel|sumbagut|sumbags?el|sumbagteng|sumatera|sumatra|medan|riau|jambi|palembang|lampung|jabodetabek|dki|jakarta|"
                        r"banten|jabar|jateng|jatim|jawa|bandung|surabaya|diy|yogyakarta|bali|nusra|nusa tenggara|ntb|ntt|kalimantan|kalbar|kalsel|kaltim|kalteng|"
                        r"maluku|papua)\b", re.I)
+PERSEN = re.compile(r"(?:\d+(?:[.,]\d+)?\s*%?\s*\+\s*)*\d+(?:[.,]\d+)?\s*%")  # "10% + 5%", "8+3+1.5%"
 CR = re.compile(r"^\s*(CR|COST\s*RATIO)\b", re.I)  # Gemini menamai kolom CR "Cost Ratio Promo" (Priskila 1 Nov 2026)
 LUAR_CAKUPAN = ("voucher", "gimmick", "sewa_display")  # pemilik 19 Jul 2026, L14; hanger permanent dikecualikan (29 Okt)
 KOLOM = ("kode_barang", "nama_barang", "kelompok_barang", "variant", "gramasi", "satuan_kecil", "isi_per_karton")
@@ -716,7 +717,8 @@ def jaga(d, teks, m, tanggal, lain=(), dikonfirmasi=frozenset()):
     ponytail: tanpa penjaga 'nama barang tertulis di surat' - surat memakai kode internal (F601), kategori (Beverages), harga (HET 1000)
     yang tak ada di master -> 30% alarm palsu; tebakan barang (Forisa 'DESSERT 1') tertangkap pembaca pemeriksa."""
     out = []
-    sah = {r["rule_id"] for r in d["item_rules"] if dikonfirmasi and set(fakta({"item_rules": [r]})) <= dikonfirmasi}
+    # baris tanpa kode barang tidak punya fakta, jadi tidak pernah "sudah disetujui"
+    sah = {r["rule_id"] for r in d["item_rules"] if (isi := set(fakta({"item_rules": [r]}))) and isi <= dikonfirmasi}
     rules = [r for r in d["item_rules"] if r["rule_id"] not in sah]
     # peringatan model sendiri pada baris yang sudah disetujui pemilik sudah dijawab bulan lalu (uji layar 30 Okt: URC R8)
     d["flags"] = [f for f in d["flags"] if not (f["rule_id"] in sah and f["tingkat"] in ("kritis", "perlu_cek"))]
@@ -746,6 +748,14 @@ def jaga(d, teks, m, tanggal, lain=(), dikonfirmasi=frozenset()):
                                                 if not syn & _kata(" ".join(x["nama_barang"] for x in m.get(kd, [])))]):
                 out.append(_flag("tidak_konsisten", "perlu_cek", r, f"surat menyebut {'/'.join(sorted(syn & _kata(nama)))}, "
                                  f"{len(salah)} kode bukan kemasan itu: {', '.join(salah[:5])}"))
+    # G11 persen di teks yang tercetak = persen komponen yang dihitung; baris yang sudah disetujui pun dicek (teks bukan bagian fakta)
+    for r in d["item_rules"]:
+        b = r["benefit"]
+        teks_persen = sorted(float(n.replace(",", ".")) for x in PERSEN.findall(re.sub(r"\([^)]*\)", "", b["teks_tampilan"] or "")) for n in re.findall(r"\d+(?:[.,]\d+)?", x))
+        komponen = sorted(float(x["nilai"]) for x in b["komponen"] if x["satuan"] == "%")
+        if teks_persen and teks_persen != komponen and (komponen or b["tipe"] == "diskon_persen"):
+            out.append(_flag("tidak_konsisten", "perlu_cek", r, f"tulisan \"{b['teks_tampilan']}\" berbeda dari diskon yang dihitung "
+                             f"({' + '.join(f'{n:g}%' for n in komponen) or 'kosong'}); samakan dengan surat"))
     # G8 nama barang yang sama di surat harus memakai kode yang sama di semua barisnya (Priskila Body Mist 100ml: 6 vs 12 kode)
     grup = {}
     for r in d["item_rules"]:

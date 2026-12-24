@@ -25,18 +25,11 @@
 #   python -m uvicorn main:app --reload --port 8000
 
 
-# `datetime` dipakai satu kali saja, saat mencatat tanggal unggah master principle — dan
-# selama ini TIDAK pernah di-import. Endpoint itu karena itu mustahil berhasil sejak ditulis;
-# cacatnya tidak pernah terlihat karena `open()` pada folder yang belum ada sudah mati lebih
-# dulu, satu baris di atasnya. Bug yang bersembunyi di balik bug.
-import datetime
-
 from shared import (
     _PAYMENTS_DB_LOCK,
     AUTH_COOKIE,
     AUTH_COOKIE_SECURE,
     Any,
-    BACKGROUND_JOBS,
     BANK_DATA_PATH,
     CORS_ALLOWED_ORIGINS,
     CSRF_COOKIE,
@@ -85,6 +78,7 @@ from shared import (
     user_has_permission,
     uuid,
     validate_csrf_request,
+    wita_now,
 )
 
 # Daftar alamat API tidak dibuka: /fastapi terjangkau dari internet dan halaman bawaan ini tidak meminta login.
@@ -494,7 +488,7 @@ async def add_principle(request: Request, name: str = Form(...), file: UploadFil
         with open(filepath, "wb") as f:
             f.write(content)
         ps = _load_principles()
-        ps[pid] = {"name": name, "filename": filename, "uploaded_by": user, "created_at": datetime.date.today().isoformat()}
+        ps[pid] = {"name": name, "filename": filename, "uploaded_by": user, "created_at": wita_now().date().isoformat()}
         _save_principles(ps)
     except Exception as e:
         # Berkas yang sudah telanjur ditulis TIDAK ditinggalkan: master yatim yang tidak
@@ -562,18 +556,6 @@ def load_principle_master(request: Request, pid: str):
         return {"ok": False, "error": f"Gagal membaca Excel: {str(e)}"}
 
 # --- RESTORED MISSING ROUTES ---
-
-@app.get("/api/job_status/{job_id}")
-async def get_job_status(job_id: str, request: Request):
-    user = get_current_user(request)
-    if not user:
-        return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
-    
-    job = BACKGROUND_JOBS.get(job_id)
-    if not job:
-        return JSONResponse(status_code=404, content={"ok": False, "error": "Job not found"})
-        
-    return JSONResponse(content={"ok": True, "status": job["status"], "result": job.get("result"), "error": job.get("error")})
 
 @app.get("/api/principles")
 def get_principles(request: Request):

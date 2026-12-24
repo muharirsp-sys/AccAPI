@@ -4,7 +4,7 @@
 # Main Functions: Helper dokumen/pembayaran/laporan; Summary memakai key-value SQLite atomik dan owner.
 # Side Effects: Membaca/menulis data runtime, file hasil, cache, dan melakukan integrasi eksternal.
 
-from fastapi import FastAPI, UploadFile, File, Request, Form, Response, Cookie, BackgroundTasks
+from fastapi import FastAPI, UploadFile, File, Request, Form, Response
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, RedirectResponse, ORJSONResponse
 import openpyxl
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -16,15 +16,11 @@ from dotenv import load_dotenv
 load_dotenv(override=False)
 import traceback
 import xml.etree.ElementTree as ET
-# Modul determinisme Summary Program (FASE 1-4): cache OCR, parser tier posisional,
-# resolusi varian tabel, correction store stable-key. Lihat SYSTEM_MAP.md.
+# Modul determinisme Summary Program: resolusi varian tabel, golden, dan keluaran byte-identik. Lihat SYSTEM_MAP.md.
 from variant_resolver import load_variant_mapping, resolve_variant
 from priskila_matcher import load_rules
-from correction_store import load_corrections as load_stable_corrections, apply_corrections as apply_stable_corrections, save_correction, correction_key
-from tier_parser import regroup_rows_by_tier
 from golden_store import canonical_signature, golden_check_and_freeze
 from deterministic_output import enable_pdf_determinism, finalize_xlsx
-from parse_cache import parse_cache_key, parse_cache_get, parse_cache_put
 _VARIANT_MAPPING = load_variant_mapping()
 # Kelompok yang aturannya MENGECUALIKAN dari program (mis. Casablanca Spray Cologne GLASS).
 # Dikumpulkan sekali dari `exclude_kelompok` tiap aturan variant_mapping, dan distrip di AWAL
@@ -48,11 +44,9 @@ from typing import List, Dict, Tuple, Optional, Set, Any
 from collections import Counter
 from urllib.parse import urlparse, unquote
 from auth import (
-    LoginRateLimiter,
     build_security_headers,
     enforce_non_default_auth_secret,
     is_production_env,
-    login_rate_key,
     parse_bool_env,
 )
 from validator_engine import extract_pdf_text_safe, read_upload_file_limited
@@ -61,53 +55,23 @@ from payments import (
 )
 from principle_matcher import (
     normalize_principle_name,
-    get_principle_match_key,
     find_best_match,
     build_normalized_key_map,
     generate_import_report,
 )
-try:
-    import bcrypt as _bcrypt  # type: ignore
-except Exception:
-    _bcrypt = None
-
-try:
-    from argon2 import PasswordHasher as _Argon2Hasher  # type: ignore
-    _ARGON2 = _Argon2Hasher()
-except Exception:
-    _ARGON2 = None
-
 PATCH_VERSION = "v15"
-PATCH_TITLE = "Channel lookup required + internal discount engine (expected internal + allocation)"
 
-REQUIRED_MISSING_MSG = "Data Penjualan masih kosong tuh, upload dulu dong adiks-adiks/kakaks-kakaks"
-
-# Nginx X-Accel-Redirect (optional)
-USE_X_ACCEL = str(os.getenv("USE_X_ACCEL", "1")).strip().lower() in ["1", "true", "yes", "y"]
-X_ACCEL_PREFIX = str(os.getenv("X_ACCEL_PREFIX", "/protected-downloads")).strip()
-
-# Auth (no storage) - set via env
-AUTH_USERS = str(os.getenv("AUTH_USERS", "admin:admin")).strip()
 AUTH_SECRET = str(os.getenv("AUTH_SECRET", "dev-secret")).strip()
 AUTH_COOKIE = str(os.getenv("AUTH_COOKIE", "dv_auth")).strip()
-AUTH_TTL_SECONDS = int(os.getenv("AUTH_TTL_SECONDS", "43200"))  # 12 hours
 AUTH_COOKIE_SECURE = str(os.getenv("AUTH_COOKIE_SECURE", "1")).strip().lower() in ["1", "true", "yes", "y"]
-AUTH_COOKIE_SAMESITE = str(os.getenv("AUTH_COOKIE_SAMESITE", "strict")).strip().lower()
-AUTH_PASSWORD_SCHEME = str(os.getenv("AUTH_PASSWORD_SCHEME", "auto")).strip().lower()
-AUTH_PBKDF2_ITERATIONS = int(os.getenv("AUTH_PBKDF2_ITERATIONS", "260000"))
-AUTH_BCRYPT_ROUNDS = int(os.getenv("AUTH_BCRYPT_ROUNDS", "12"))
 CSRF_COOKIE = str(os.getenv("CSRF_COOKIE", "dv_csrf")).strip()
 CSRF_COOKIE_SAMESITE = str(os.getenv("CSRF_COOKIE_SAMESITE", "lax")).strip().lower()
 CSRF_TTL_SECONDS = int(os.getenv("CSRF_TTL_SECONDS", "7200"))
 APP_ENV = str(os.getenv("APP_ENV", "development")).strip().lower()
 APP_DEBUG = parse_bool_env(os.getenv("APP_DEBUG"), default=False)
-# Audit F11: tarif PPN satu sumber (selaras lib/claim-workflow/calculations.ts yang parametrized).
-PPN_RATE = float(os.getenv("PPN_RATE", "0.11"))
 APP_IS_PRODUCTION = is_production_env(APP_ENV)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 BETTER_AUTH_DB_PATH = str(os.getenv("BETTER_AUTH_DB_PATH", os.path.join(BASE_DIR, "..", "sqlite.db"))).strip()
-LOGIN_BG_PATH = os.path.join(BASE_DIR, "login page", "bg.png")
-AUTH_USERS_JSON = str(os.getenv("AUTH_USERS_JSON", os.path.join(BASE_DIR, "users.json"))).strip()
 AUTH_ADMINS = set([u.strip() for u in str(os.getenv("AUTH_ADMINS", "admin")).split(",") if u.strip()])
 AUTH_FINANCE = set([u.strip() for u in str(os.getenv("AUTH_FINANCE", "")).split(",") if u.strip()])
 FAVICON_PATH = str(os.getenv("FAVICON_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "favicon.png"))).strip()
@@ -130,9 +94,6 @@ MAX_PDF_UPLOAD_BYTES = int(os.getenv("MAX_PDF_UPLOAD_BYTES", str(12 * 1024 * 102
 MAX_PDF_OCR_PAGES = int(os.getenv("MAX_PDF_OCR_PAGES", "8"))
 MAX_PDF_OCR_TIMEOUT_SECONDS = int(os.getenv("MAX_PDF_OCR_TIMEOUT_SECONDS", "20"))
 MAX_PDF_OCR_PAGE_TIMEOUT_SECONDS = int(os.getenv("MAX_PDF_OCR_PAGE_TIMEOUT_SECONDS", "4"))
-LOGIN_MAX_FAILED_ATTEMPTS = int(os.getenv("LOGIN_MAX_FAILED_ATTEMPTS", "5"))
-LOGIN_FAILED_WINDOW_SECONDS = int(os.getenv("LOGIN_FAILED_WINDOW_SECONDS", "300"))
-LOGIN_LOCKOUT_SECONDS = int(os.getenv("LOGIN_LOCKOUT_SECONDS", "300"))
 
 PERMISSION_MODULES = [
     "dashboard",
@@ -191,47 +152,6 @@ PERMISSION_ACTIONS = [
 if APP_IS_PRODUCTION:
     enforce_non_default_auth_secret(AUTH_SECRET)
 
-LOGIN_LIMITER = LoginRateLimiter(
-    max_attempts=LOGIN_MAX_FAILED_ATTEMPTS,
-    window_seconds=LOGIN_FAILED_WINDOW_SECONDS,
-    cooldown_seconds=LOGIN_LOCKOUT_SECONDS,
-)
-
-PATCH_NOTES_HTML = r"""
-<div class="rounded-2xl bg-[#EFEFEF] border border-[#8A4703] shadow-lg overflow-hidden">
-  <div class="p-5 border-b border-[#8A4703]">
-    <div class="flex items-start justify-between gap-3">
-      <div>
-        <div class="text-xs uppercase tracking-widest text-[#1D1F1E]">Patch Notes</div>
-        <div class="text-lg font-semibold text-[#1D1F1E]">PATCH v15</div>
-        <div class="mt-1 text-sm text-[#1D1F1E]">Channel lookup + hitung diskon Internal (Expected_Internal + FixClaim_Internal).</div>
-      </div>
-      <div class="shrink-0 rounded-xl px-3 py-2 bg-[#BD7401] text-[#EFEFEF] text-xs font-semibold">
-        Engine + UI
-      </div>
-    </div>
-  </div>
-
-  <div class="p-5 space-y-4">
-    <div class="rounded-xl bg-[#EFEFEF] border border-[#8A4703] p-4">
-      <div class="text-sm font-semibold text-[#1D1F1E]">Yang berubah di v15</div>
-      <ul class="mt-2 text-sm text-[#1D1F1E] list-disc pl-5 space-y-1">
-        <li><b>Internal aktif</b>: jika dataset diskon internal diupload, engine akan hitung <code>Expected_Internal</code>.</li>
-        <li><b>Alokasi claim</b>: Actual discount mengikuti urutan diskon di <code>MDSTRING</code> untuk
-          menentukan porsi <code>FixClaim_Pabrik</code> / <code>FixClaim_Internal</code>; sisanya <code>TanpaTuan</code>.
-        </li>
-        <li><b>Rule internal</b>: match by <code>CHANNEL</code> (hasil lookup SUB), optional by <code>SUB</code> dan <code>KODE_BARANG</code>, tier by <code>MIN_GROSS/MAX_GROSS</code>.</li>
-        <li>Dataset internal tetap optional (kalau kosong, Expected_Internal=0).</li>
-      </ul>
-    </div>
-  </div>
-</div>
-"""
-
-# ----- Background Jobs Storage -----
-# In a real enterprise app, use Redis/Celery. For now, in-memory dict mapped by job_id.
-BACKGROUND_JOBS: Dict[str, Dict[str, Any]] = {}
-
 # CORS allowlist — hanya origin frontend yang sah yang boleh memanggil API dengan
 # credentials. Mengganti pola lama `allow_origin_regex="^https?://.*$"` yang
 # mengizinkan SEMUA origin (celah pencurian data lintas-situs saat digabung
@@ -273,16 +193,6 @@ def s(x) -> str:
 
 def norm(x) -> str:
     return s(x).upper()
-
-def ensure_col(df: pd.DataFrame, col: str, default):
-    if col not in df.columns:
-        df[col] = default
-    return df
-
-def to_float_series(df: pd.DataFrame, cols: List[str]):
-    for c in cols:
-        df[c] = pd.to_numeric(df[c], errors="coerce").fillna(0.0)
-    return df
 
 def _parse_number_core(t: str) -> Optional[float]:
     """Inti parse_number_id atas teks non-kosong: float, atau None bila tak terbaca."""
@@ -374,119 +284,6 @@ def parse_number_strict(x, field: str = "angka") -> float:
     if v is None or not math.isfinite(v):
         raise ValueError(f"{field} tidak valid: {t!r}")
     return v
-
-def packaging_to_int(packaging: str) -> int:
-    packaging = s(packaging).upper()
-    m = re.search(r"(\d+)", packaging)
-    return int(m.group(1)) if m else 1
-
-def qty_in_unit(row: pd.Series, unit: str) -> float:
-    unit = norm(unit)
-    qty = float(row.get("QTY", 0) or 0.0)
-    qtypcs = float(row.get("QTYPCS", 0) or 0.0)
-    u = norm(row.get("UNIT", ""))
-    pack = packaging_to_int(row.get("PACKAGING", "")) or 1
-
-    if unit == "PCS":
-        if qtypcs > 0:
-            return qtypcs
-        if u in ["CTN", "KRT"]:
-            return qty * float(pack)
-        return qty
-
-    if unit in ["CTN", "KRT"]:
-        if u in ["CTN", "KRT"]:
-            return qty
-        pcs = qtypcs if qtypcs > 0 else qty
-        return float(pcs) / float(pack)
-
-    return qty
-
-def parse_pct_chain(value: str) -> List[float]:
-    value = s(value)
-    if not value:
-        return []
-    parts = re.split(r"\s*\+\s*", value.replace("%", ""))
-    out: List[float] = []
-    for p in parts:
-        p = p.strip()
-        if not p:
-            continue
-        try:
-            out.append(float(p))
-        except:
-            pass
-    return out
-
-def parse_mdstring_pct(md: str) -> List[float]:
-    md = s(md)
-    if not md:
-        return []
-    nums = re.findall(r"(-?\d+(?:\.\d+)?)\s*%", md)
-    if not nums:
-        return parse_pct_chain(md)
-    out = []
-    for n in nums:
-        try:
-            out.append(float(n))
-        except:
-            pass
-    return out
-
-def normalize_pct_list(pcts) -> List[float]:
-    if pcts is None:
-        return []
-    if isinstance(pcts, str):
-        raw = parse_pct_chain(pcts)
-    elif isinstance(pcts, (list, tuple, set)):
-        raw = list(pcts)
-    else:
-        raw = [pcts]
-    out: List[float] = []
-    for p in raw:
-        try:
-            f = float(p)
-        except:
-            continue
-        if abs(f) < 1e-9:
-            continue
-        out.append(round(f, 4))
-    return out
-
-def fmt_pct(p: float) -> str:
-    if abs(p - round(p)) < 1e-6:
-        return str(int(round(p)))
-    return f"{p:.2f}".rstrip("0").rstrip(".")
-
-def pct_list_str(pcts: List[float]) -> str:
-    if not pcts:
-        return ""
-    return "+".join([fmt_pct(p) for p in pcts])
-
-def pct_diff(md_parts: List[float], elig_parts: List[float]) -> Tuple[List[float], List[float]]:
-    remaining = list(elig_parts)
-    matched: List[float] = []
-    missing: List[float] = []
-    for p in md_parts:
-        found = False
-        for i, ep in enumerate(remaining):
-            if abs(ep - p) < 1e-6:
-                found = True
-                matched.append(p)
-                remaining.pop(i)
-                break
-        if not found:
-            missing.append(p)
-    return matched, missing
-
-def fmt_metric(value: float, unit: str = "") -> str:
-    v = float(value or 0.0)
-    u = norm(unit)
-    if u in ["PCS", "CTN", "KRT"]:
-        return str(int(round(v)))
-    if u == "GROSSAMOUNT":
-        return f"{v:,.0f}"
-    return f"{v:.2f}".rstrip("0").rstrip(".")
 
 def find_favicon_path() -> Optional[str]:
     path = s(FAVICON_PATH)
@@ -839,10 +636,6 @@ def get_auth_user_records() -> Dict[str, Dict[str, str]]:
     # dipertahankan agar pemanggil legacy aman; selalu kosong.
     return {}
 
-def get_auth_user_map() -> Dict[str, str]:
-    records = get_auth_user_records()
-    return {u: s(info.get("password", "")) for u, info in records.items() if s(info.get("password", ""))}
-
 def get_user_role(username: str) -> str:
     username = s(username)
     if not username:
@@ -876,27 +669,6 @@ def _normalize_samesite(value: str) -> str:
     if v in ["lax", "strict", "none"]:
         return v
     return "strict"
-
-
-def _pbkdf2_hash(password: str, iterations: Optional[int] = None, salt: Optional[bytes] = None) -> str:
-    iters = int(iterations or AUTH_PBKDF2_ITERATIONS)
-    salt_bytes = salt or os.urandom(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt_bytes, iters)
-    return f"pbkdf2${iters}${_b64url_encode(salt_bytes)}${_b64url_encode(dk)}"
-
-def _pbkdf2_verify(password: str, stored: str) -> bool:
-    parts = s(stored).split("$")
-    if len(parts) != 4:
-        return False
-    try:
-        iters = int(parts[1])
-        salt = _b64url_decode(parts[2])
-        expected = _b64url_decode(parts[3])
-    except Exception:
-        return False
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iters)
-    return hmac.compare_digest(dk, expected)
-
 
 
 def make_csrf_token() -> str:
@@ -987,6 +759,15 @@ _AUTH_VERIFY_CACHE: Dict[str, Tuple[float, Optional[str]]] = {}
 _AUTH_VERIFY_PERMS: Dict[str, Tuple[float, Any]] = {}
 _AUTH_VERIFY_TTL = 60.0
 _AUTH_VERIFY_PERMS_GRACE = 30.0  # izin > sesi: cek izin dalam request yang sesinya baru divalidasi tidak pernah kosong
+_AUTH_VERIFY_MAKS = 1000  # di atas ini entri kedaluwarsa dibuang saat ada sesi baru
+
+
+def _simpan_verify(cache, kunci, nilai):
+    if len(cache) > _AUTH_VERIFY_MAKS:
+        for basi in [k for k, (sampai, _) in list(cache.items()) if sampai <= time.time()]:
+            cache.pop(basi, None)
+    cache[kunci] = nilai
+
 
 def _verify_session_via_next(ba_token: str, raw_cookie: str) -> Optional[str]:
     import time
@@ -1022,11 +803,11 @@ def _verify_session_via_next(ba_token: str, raw_cookie: str) -> Optional[str]:
                     profile = data.get("permissions")
                 # Izin hidup sedikit lebih lama dari sesinya: selama sesi ter-cache valid, izinnya
                 # pasti ada. Profil hilang/kedaluwarsa ditolak (fail-closed) di _effective_permissions.
-                _AUTH_VERIFY_PERMS[s(data.get("email")).lower()] = (expires + _AUTH_VERIFY_PERMS_GRACE, profile)
+                _simpan_verify(_AUTH_VERIFY_PERMS, s(data.get("email")).lower(), (expires + _AUTH_VERIFY_PERMS_GRACE, profile))
     except Exception as e:
         print(f"[AUTH VERIFY] gagal panggil {AUTH_VERIFY_URL}: {e}")
         return None  # jangan cache kegagalan network — fallback sqlite di caller
-    _AUTH_VERIFY_CACHE[ba_token] = (expires, result)
+    _simpan_verify(_AUTH_VERIFY_CACHE, ba_token, (expires, result))
     return result
 
 
@@ -1219,18 +1000,6 @@ def user_has_permission(username: Optional[str], module: str, action: str) -> bo
         return is_finance_user(username)
     return True
 
-def format_permissions(perms: Optional[Dict[str, Set[str]]], defined: bool) -> str:
-    if not defined:
-        return "default"
-    if not perms:
-        return "none"
-    parts = []
-    for mod in PERMISSION_MODULES:
-        acts = sorted(perms.get(mod, set()))
-        if acts:
-            parts.append(f"{mod}:{','.join(acts)}")
-    return "; ".join(parts) if parts else "none"
-
 def append_audit_log(user: str, action: str, entity: str, details: Optional[Dict[str, Any]] = None) -> None:
     if not AUDIT_LOG_PATH:
         return
@@ -1309,32 +1078,6 @@ def save_payments_db(data: Dict[str, Any]) -> None:
     with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=True, indent=2)
     os.replace(tmp_path, PAYMENTS_DB_PATH)
-
-async def load_and_lock_payments_db():
-    """Acquire _PAYMENTS_DB_LOCK lalu load payments.json.
-
-    Gunakan sebagai async context manager di semua route yang melakukan
-    read-modify-write agar tidak ada dua request concurrent yang menulis
-    snapshot berbeda ke file yang sama (last-writer-wins silent data loss).
-
-    Contoh pemakaian:
-        async with load_and_lock_payments_db() as db:
-            db["lpb"][key] = rec
-            save_payments_db(db)
-    """
-    # ponytail: yield inside asyncio.Lock context — satu lock serializes semua
-    # mutation. Ceiling: throughput mutation routes turun jadi sequential.
-    # Upgrade: per-key optimistic locking jika contention terbukti tinggi.
-    class _Ctx:
-        def __init__(self):
-            self._db: Dict[str, Any] = {}
-        async def __aenter__(self) -> Dict[str, Any]:
-            await _PAYMENTS_DB_LOCK.acquire()
-            self._db = load_payments_db()
-            return self._db
-        async def __aexit__(self, exc_type, exc, tb):
-            _PAYMENTS_DB_LOCK.release()
-    return _Ctx()
 
 def empty_payments_db_preserving_config(db: Dict[str, Any]) -> Dict[str, Any]:
     db = db if isinstance(db, dict) else {}
@@ -1417,17 +1160,6 @@ def has_submitted_duplicate_payment(db: Dict[str, Any], current_key: str, rec: D
         if (not invoice_no or not other_invoice) and abs(float(other_paid or 0.0) - float(nilai_invoice or 0.0)) <= 1.0:
             return True
     return False
-
-def to_date_str(val) -> str:
-    if val is None or (isinstance(val, float) and pd.isna(val)):
-        return ""
-    try:
-        dt = pd.to_datetime(val, errors="coerce")
-        if pd.isna(dt):
-            return s(val)
-        return dt.strftime("%Y-%m-%d")
-    except Exception:
-        return s(val)
 
 def parse_sppd_date_ddmmyyyy(value) -> str:
     """Normalkan tanggal import Excel SPPD ke YYYY-MM-DD dengan asumsi urutan
@@ -1879,13 +1611,6 @@ def format_idr(val: float) -> str:
         return f"{float(val):,.0f}".replace(",", ".")
     except Exception:
         return "0"
-
-def format_idr_decimal(val: float) -> str:
-    try:
-        s = f"{float(val):,.2f}"
-        return s.replace(",", "_").replace(".", ",").replace("_", ".")
-    except Exception:
-        return "0,00"
 
 def format_id_date(dt: Optional[pd.Timestamp]) -> str:
     if dt is None or (isinstance(dt, float) and pd.isna(dt)):
@@ -3248,514 +2973,6 @@ def xml_escape(text: str) -> str:
         .replace("'", "&apos;")
     )
 
-def render_docx_template(template_path: str, out_path: str, replacements: Dict[str, str], append_rows: str = "") -> None:
-    if not os.path.exists(template_path):
-        raise FileNotFoundError("Template SPPD tidak ditemukan.")
-    with zipfile.ZipFile(template_path) as z:
-        data = {name: z.read(name) for name in z.namelist()}
-    if "word/document.xml" not in data:
-        raise ValueError("Template SPPD tidak valid.")
-    xml = data["word/document.xml"].decode("utf-8", errors="ignore")
-    replaced = xml
-    for k, v in replacements.items():
-        replaced = replaced.replace("{{" + k + "}}", xml_escape(v))
-
-    if "{{TRANSFER_ROWS}}" in replaced:
-        replaced = replaced.replace("{{TRANSFER_ROWS}}", xml_escape(append_rows))
-    elif append_rows:
-        insert = (
-            "<w:p><w:r><w:t>" + xml_escape(append_rows).replace("\n", "</w:t><w:br/><w:t>") + "</w:t></w:r></w:p>"
-        )
-        replaced = replaced.replace("</w:body>", insert + "</w:body>")
-
-    data["word/document.xml"] = replaced.encode("utf-8")
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as z:
-        for name, content in data.items():
-            z.writestr(name, content)
-
-def allocate_claim_by_mdstring(
-    gross_amount: float,
-    actual_discount: float,
-    mdstring: str,
-    rp_pabrik: float,
-    pct_pabrik,
-    pct_internal,
-) -> Optional[Tuple[float, float, float]]:
-    actual = float(actual_discount or 0.0)
-    rp = float(rp_pabrik or 0.0)
-    if actual <= 0:
-        return (0.0, 0.0, 0.0)
-    if actual < rp:
-        return (actual, 0.0, 0.0)
-
-    md_parts = normalize_pct_list(parse_mdstring_pct(mdstring))
-    if not md_parts:
-        return None
-
-    p_parts = normalize_pct_list(pct_pabrik)
-    i_parts = normalize_pct_list(pct_internal)
-
-    base = max(float(gross_amount or 0.0) - rp, 0.0)
-    rem = base
-    p_idx = 0
-    i_idx = 0
-    p_pct_total = 0.0
-    i_pct_total = 0.0
-    matched_any = False
-
-    for pct in md_parts:
-        disc = rem * (pct / 100.0)
-        p_next = p_parts[p_idx] if p_idx < len(p_parts) else None
-        i_next = i_parts[i_idx] if i_idx < len(i_parts) else None
-        p_match = (p_next is not None and abs(p_next - pct) < 1e-6)
-        i_match = (i_next is not None and abs(i_next - pct) < 1e-6)
-
-        if p_match and i_match:
-            if (len(p_parts) - p_idx) >= (len(i_parts) - i_idx):
-                p_pct_total += disc
-                p_idx += 1
-                matched_any = True
-            else:
-                i_pct_total += disc
-                i_idx += 1
-                matched_any = True
-        elif p_match:
-            p_pct_total += disc
-            p_idx += 1
-            matched_any = True
-        elif i_match:
-            i_pct_total += disc
-            i_idx += 1
-            matched_any = True
-        else:
-            return None
-
-        rem -= disc
-
-    if not matched_any:
-        return None
-
-    actual_pct_total = max(actual - rp, 0.0)
-    pct_alloc = p_pct_total + i_pct_total
-    if pct_alloc > 0:
-        scale = min(actual_pct_total / pct_alloc, 1.0)
-        p_pct_total *= scale
-        i_pct_total *= scale
-
-    p_total = rp + p_pct_total
-    i_total = i_pct_total
-    tanpat = max(actual - (p_total + i_total), 0.0)
-    return (p_total, i_total, tanpat)
-
-def sequential_pct_discount(base_amount: float, pct_parts: List[float]) -> float:
-    remaining = float(base_amount or 0.0)
-    total = 0.0
-    for pct in pct_parts:
-        disc = remaining * (pct / 100.0)
-        total += disc
-        remaining -= disc
-    return total
-
-
-def mdstring_is_bonus(md: str) -> bool:
-    """Bonus line: MDSTRING represents 100% discount (free goods)."""
-    parts = parse_mdstring_pct(md)
-    if not parts:
-        # sometimes users put plain "100" without %
-        md_s = s(md).strip()
-        return md_s == "100"
-    mx = max(parts)
-    if mx < 99.999:
-        return False
-    # allow 0% parts alongside 100%
-    others = [p for p in parts if abs(p - mx) > 1e-6]
-    return all(abs(p) < 1e-6 for p in others)
-
-def pct_parts_full_discount(pct_parts: List[float]) -> bool:
-    if not pct_parts:
-        return False
-    mx = max(pct_parts)
-    if mx < 99.999:
-        return False
-    others = [p for p in pct_parts if abs(p - mx) > 1e-6]
-    return all(abs(p) < 1e-6 for p in others)
-
-def compute_expected_bonus_from_rules(
-    sales_df: pd.DataFrame,
-    rules_df: pd.DataFrame,
-    channel_col: str,
-    expected_col: str,
-    debug_reason_prefix: str,
-    program_name_col: Optional[str] = None,
-):
-    """
-    Fill Expected bonus qty (PCS) per line.
-    - Expected bonus is only written to rows that are 'bonus lines' (MDSTRING=100%).
-    - For NON_GROUP: computed per line.
-    - For grouped programs: computed per invoice+program key using invoice-level trigger metric,
-      then allocated to bonus lines of the corresponding item(s).
-    """
-    if rules_df is None or rules_df.empty:
-        sales_df.loc[:, expected_col] = 0.0
-        return
-
-    # normalize rules columns
-    d = rules_df.copy()
-    for c in ["KODE_BARANG","NAMA_BARANG","PROMO_LABEL","PROMO_GROUP_ID","PROMO_GROUP","TIER_NO","TRIGGER_QTY","TRIGGER_UNIT","BENEFIT_TYPE","BENEFIT_VALUE","BENEFIT_UNIT","PROMO_ACTIVE"]:
-        if c not in d.columns:
-            d.loc[:, c] = None
-    d["KODE_BARANG"] = d["KODE_BARANG"].apply(s)
-    d["NAMA_BARANG"] = d["NAMA_BARANG"].apply(s)
-    d["_ALL_ITEM_RULE"] = (d["KODE_BARANG"] == "") & (d["NAMA_BARANG"] == "")
-
-    # focus bonus programs only
-    d = d[d["BENEFIT_TYPE"].astype(str).str.upper().isin(["BONUS_QTY","BONUSQTY","BONUS"])].copy()
-    if d.empty:
-        sales_df.loc[:, expected_col] = 0.0
-        return
-
-    # prep
-    sales_df.loc[:, expected_col] = 0.0
-    sales_df.loc[:, "_IS_BONUS_LINE"] = sales_df["MDSTRING"].apply(mdstring_is_bonus)
-
-    # iterate invoices to keep it fast enough
-    for inv, inv_df in sales_df.groupby("INVOICENO", sort=False):
-        inv_idx = inv_df.index.tolist()
-
-        # candidate rules for items present in this invoice
-        items = set(inv_df["BRG"].astype(str))
-        r0 = d[(d["KODE_BARANG"].astype(str).isin(items)) | (d["_ALL_ITEM_RULE"] == True)]
-        if r0.empty:
-            continue
-
-        # group by program key
-        for (pgid, plabel), pr in r0.groupby(["PROMO_GROUP_ID","PROMO_LABEL"], sort=False):
-            pgid_s = norm(pgid)
-            plabel_s = s(plabel)
-            program_key = f"{pgid_s}||{plabel_s}"
-
-            # channel filter (STD always allowed, otherwise must match effective channel)
-            pr_ok = pr[pr.apply(
-                lambda r: channel_ok(
-                    r.get("PROMO_GROUP", ""),
-                    inv_df.iloc[0].get(channel_col, ""),
-                    r.get("PROMO_GROUP_ID", ""),
-                    inv_df.iloc[0].get("SUB", "")
-                ),
-                axis=1
-            )]
-            if pr_ok.empty:
-                continue
-
-            # pick best tier (highest tier that passes trigger)
-            # we decide trigger metric based on chosen trigger unit
-            trigger_unit, _tu_source = choose_trigger_unit_satpam(pr_ok)
-            if not trigger_unit:
-                continue
-
-            inv_non_bonus = inv_df[~inv_df["_IS_BONUS_LINE"]].copy()
-
-            # Compute per-tier metrics to select highest satisfied tier
-            best = None
-            for tier_no in sorted(pr_ok["TIER_NO"].fillna(0).astype(int).unique(), reverse=True):
-                tier_rows = pr_ok[pr_ok["TIER_NO"].fillna(0).astype(int) == int(tier_no)]
-                if tier_rows.empty:
-                    continue
-
-                # trigger qty / benefit value (tier-level)
-                tq = float(pd.to_numeric(tier_rows["TRIGGER_QTY"], errors="coerce").fillna(0).max() or 0.0)
-                if tq <= 0:
-                    continue
-                bq = float(pd.to_numeric(tier_rows["BENEFIT_VALUE"], errors="coerce").fillna(0).max() or 0.0)
-                if bq <= 0:
-                    continue
-
-                if pgid_s == "NON_GROUP":
-                    # non-group: per item using non-bonus lines for trigger
-                    used_items: Set[str] = set()
-                    items_tier = [x for x in tier_rows["KODE_BARANG"].astype(str).unique().tolist() if s(x)]
-                    if bool(tier_rows["_ALL_ITEM_RULE"].any()):
-                        items_tier = sorted(set(items_tier).union(set(inv_non_bonus["BRG"].astype(str).tolist())))
-                    for item in items_tier:
-                        if item in used_items:
-                            continue
-                        rows_item = tier_rows[tier_rows["KODE_BARANG"].astype(str) == str(item)]
-                        if rows_item.empty:
-                            rows_item = tier_rows[tier_rows["_ALL_ITEM_RULE"] == True]
-                        if rows_item.empty:
-                            continue
-
-                        tq = float(pd.to_numeric(rows_item["TRIGGER_QTY"], errors="coerce").fillna(0).max() or 0.0)
-                        if tq <= 0:
-                            continue
-                        bq = float(pd.to_numeric(rows_item["BENEFIT_VALUE"], errors="coerce").fillna(0).max() or 0.0)
-                        if bq <= 0:
-                            continue
-
-                        if trigger_unit == "GROSSAMOUNT":
-                            metric = float(inv_non_bonus[inv_non_bonus["BRG"].astype(str) == str(item)]["GROSSAMOUNT"].astype(float).fillna(0).sum())
-                        else:
-                            metric = float(inv_non_bonus[inv_non_bonus["BRG"].astype(str) == str(item)].apply(lambda r: qty_in_unit(r, trigger_unit), axis=1).sum())
-
-                        if metric + 1e-9 < tq:
-                            continue
-
-                        total_exp = math.floor(metric / tq) * bq
-                        if total_exp <= 0:
-                            continue
-
-                        bonus_idxs = [i for i in inv_idx if (str(sales_df.at[i, "BRG"]) == str(item)) and bool(sales_df.at[i, "_IS_BONUS_LINE"])]
-                        if not bonus_idxs:
-                            best = ("NON_GROUP_NO_BONUS_LINE", tier_no)
-                            continue
-
-                        if "Bonus_TriggerUnit" in sales_df.columns:
-                            for i in bonus_idxs:
-                                sales_df.at[i, "Bonus_TriggerUnit"] = trigger_unit
-                                sales_df.at[i, "Bonus_TriggerQty"] = float(tq)
-                                sales_df.at[i, "Bonus_TriggerMetric"] = float(metric)
-                                sales_df.at[i, "Bonus_PickedTier"] = int(tier_no)
-
-                        remaining = float(total_exp)
-                        for i in bonus_idxs:
-                            if remaining <= 0:
-                                break
-                            act_qty = float(qty_in_unit(sales_df.loc[i], "PCS"))
-                            take = min(remaining, act_qty if act_qty > 0 else remaining)
-                            sales_df.at[i, expected_col] = float(take)
-                            remaining -= take
-                            if program_name_col:
-                                cur = s(sales_df.at[i, program_name_col])
-                                sales_df.at[i, program_name_col] = add_list_item(cur, plabel_s)
-
-                        used_items.add(item)
-                        best = ("NON_GROUP", tier_no)
-                    if used_items:
-                        break
-
-                # grouped program: invoice-level metric
-                if bool(tier_rows["_ALL_ITEM_RULE"].any()):
-                    elig_item_set = set(inv_non_bonus["BRG"].astype(str).tolist())
-                else:
-                    elig_item_set = set([x for x in tier_rows["KODE_BARANG"].astype(str).tolist() if s(x)])
-                if not elig_item_set:
-                    continue
-                if trigger_unit == "GROSSAMOUNT":
-                    metric = float(inv_non_bonus[inv_non_bonus["BRG"].astype(str).isin(elig_item_set)]["GROSSAMOUNT"].astype(float).fillna(0).sum())
-                else:
-                    metric = float(inv_non_bonus[inv_non_bonus["BRG"].astype(str).isin(elig_item_set)].apply(lambda r: qty_in_unit(r, trigger_unit), axis=1).sum())
-
-                if metric + 1e-9 < tq:
-                    continue
-
-                total_exp = math.floor(metric / tq) * bq
-                if total_exp <= 0:
-                    continue
-
-                # allocate to bonus lines for eligible items
-                bonus_idxs = [i for i in inv_idx if (str(sales_df.at[i,"BRG"]) in elig_item_set) and bool(sales_df.at[i,"_IS_BONUS_LINE"])]
-                if not bonus_idxs:
-                    # no bonus line present -> still mark debug but can't allocate
-                    best = ("GROUPED_NO_BONUS_LINE", tier_no)
-                    break
-
-                if "Bonus_TriggerUnit" in sales_df.columns:
-                    for i in bonus_idxs:
-                        sales_df.at[i, "Bonus_TriggerUnit"] = trigger_unit
-                        sales_df.at[i, "Bonus_TriggerQty"] = float(tq)
-                        sales_df.at[i, "Bonus_TriggerMetric"] = float(metric)
-                        sales_df.at[i, "Bonus_PickedTier"] = int(tier_no)
-
-                remaining = float(total_exp)
-                for i in bonus_idxs:
-                    if remaining <= 0:
-                        break
-                    # allocate up to actual bonus qty (pcs) on that line
-                    act_qty = float(qty_in_unit(sales_df.loc[i], "PCS"))
-                    take = min(remaining, act_qty if act_qty > 0 else remaining)
-                    sales_df.at[i, expected_col] = float(take)
-                    remaining -= take
-                    if program_name_col:
-                        cur = s(sales_df.at[i, program_name_col])
-                        sales_df.at[i, program_name_col] = add_list_item(cur, plabel_s)
-
-                best = ("GROUPED", tier_no)
-                break
-
-            # Debug: record if needed
-            if best:
-                for i in inv_idx:
-                    cur = s(sales_df.at[i, "Debug_SkipReason"]) if "Debug_SkipReason" in sales_df.columns else ""
-                    # keep it lightweight: only for bonus lines
-                    if bool(sales_df.at[i, "_IS_BONUS_LINE"]):
-                        msg = f"{debug_reason_prefix}:{program_key}:{best[0]}:tier{best[1]}"
-                        sales_df.at[i, "Debug_SkipReason"] = (cur + (" | " if cur else "") + msg)
-
-    # cleanup helper col
-    if "_IS_BONUS_LINE" in sales_df.columns:
-        sales_df.drop(columns=["_IS_BONUS_LINE"], inplace=True, errors="ignore")
-def dedupe_grouped_benefits(tier_rows: pd.DataFrame) -> pd.DataFrame:
-    if tier_rows.empty:
-        return tier_rows
-    cols = ["BENEFIT_TYPE", "BENEFIT_VALUE", "BENEFIT_UNIT", "TIER_NO", "TRIGGER_QTY", "TRIGGER_UNIT"]
-    for c in cols:
-        if c not in tier_rows.columns:
-            tier_rows.loc[:, c] = ""
-    return tier_rows.drop_duplicates(subset=cols).copy()
-
-
-# ---------------------------
-# Internal program helpers
-# ---------------------------
-def internal_channel_match(rule_channel: str, effective_sales_channel: str) -> bool:
-    rc = norm(rule_channel)
-    sc = norm(effective_sales_channel)
-    if rc in ("", "ALL", "STD", "GLOBAL"):
-        return True
-    if sc == "":
-        return False
-    return (rc == sc) or (rc in sc) or (sc in rc)
-
-def load_internal_rules(internal_bytes: Optional[bytes]) -> Optional[pd.DataFrame]:
-    if not internal_bytes:
-        return None
-    df = pd.read_excel(io.BytesIO(internal_bytes))
-    for c in ["CHANNEL","SUB","KODE_BARANG","RULE_TYPE","MIN_GROSS","MAX_GROSS","DISC_PCT","ACTIVE"]:
-        ensure_col(df, c, "")
-    df["CHANNEL"] = df["CHANNEL"].apply(s)
-    df["SUB"] = df["SUB"].apply(s)
-    df["KODE_BARANG"] = df["KODE_BARANG"].apply(s)
-    df["RULE_TYPE"] = df["RULE_TYPE"].apply(lambda x: norm(x))
-    df["DISC_PCT"] = df["DISC_PCT"].apply(s)
-    df["MIN_GROSS"] = df["MIN_GROSS"].apply(parse_number_id)
-    df["MAX_GROSS"] = df["MAX_GROSS"].apply(parse_number_id)
-
-    def is_active(v):
-        if pd.isna(v):
-            return True
-        if isinstance(v, bool):
-            return v
-        return str(v).strip().lower() in ["true","1","yes","y"]
-    df = df[df["ACTIVE"].apply(is_active)].copy()
-    return df
-
-def pick_internal_rule(rules: pd.DataFrame, invoice_gross: float) -> pd.DataFrame:
-    if rules is None or rules.empty:
-        return rules.iloc[0:0].copy()
-    ig = float(invoice_gross or 0.0)
-    d = rules.copy()
-    d = d[d["MIN_GROSS"].astype(float) <= ig]
-    d = d[(d["MAX_GROSS"].astype(float) <= 0) | (ig <= d["MAX_GROSS"].astype(float))]
-    if d.empty:
-        return d
-    d = d.sort_values(["MIN_GROSS","MAX_GROSS"], ascending=[False, True])
-    top_min = float(d["MIN_GROSS"].iloc[0])
-    return d[d["MIN_GROSS"].astype(float) == top_min].copy()
-
-# ---------------------------
-# Channel selection
-# ---------------------------
-def channel_ok(promo_group: str, effective_sales_channel: str, promo_group_id: str, sales_sub: str) -> bool:
-    """
-    promo_group is dataset column PROMO_GROUP
-    effective_sales_channel is computed from channel map (SUB->CHANNEL); fallback to sales field
-    """
-    pg = norm(promo_group)
-    sc = norm(effective_sales_channel)
-
-    # STD = global (all channels)
-    if pg == "STD":
-        return True
-
-    # Outlet special: require SUB match PROMO_GROUP_ID
-    if pg == "OUTLET":
-        return norm(sales_sub) != "" and norm(promo_group_id) != "" and norm(sales_sub) == norm(promo_group_id)
-
-    # Online vs non-online should not cross-match
-    if ("ONLINE" in pg or "ONLINE" in sc) and (("ONLINE" in pg) != ("ONLINE" in sc)):
-        return False
-
-    # Otherwise: match channel
-    if pg != "" and sc != "" and (pg == sc or pg in sc or sc in pg):
-        return True
-    return False
-
-# ---------------------------
-# Tier picking
-# ---------------------------
-def pick_best_tier(program_rows: pd.DataFrame, metric_value: float) -> Tuple[int, pd.DataFrame]:
-    if program_rows.empty:
-        return (0, program_rows)
-
-    d = program_rows.copy()
-    d.loc[:, "TIER_NO"] = pd.to_numeric(d["TIER_NO"], errors="coerce").fillna(0).astype(int)
-    d = d.sort_values(["TIER_NO", "TRIGGER_QTY"], ascending=[False, False])
-
-    mv = float(metric_value or 0.0)
-    picked = None
-    for _, r in d.iterrows():
-        if mv >= float(r["TRIGGER_QTY"]):
-            picked = int(r["TIER_NO"])
-            break
-    if picked is None:
-        return (0, d.iloc[0:0].copy())
-
-    return (picked, d[d["TIER_NO"] == picked].copy())
-
-# ---------------------------
-# SATPAM trigger-unit (v9)
-# ---------------------------
-VALID_UNITS = {"GROSSAMOUNT", "PCS", "CTN", "KRT"}
-
-def choose_trigger_unit_satpam(program_rows: pd.DataFrame) -> Tuple[Optional[str], str]:
-    if "TRIGGER_UNIT" in program_rows.columns:
-        tu = [norm(x) for x in program_rows["TRIGGER_UNIT"].tolist() if s(x)]
-        tu = [x for x in tu if x in VALID_UNITS]
-        if tu:
-            if "GROSSAMOUNT" in tu:
-                return ("GROSSAMOUNT", "TRIGGER_UNIT")
-            if any(x in ["CTN", "KRT"] for x in tu):
-                return ("CTN", "TRIGGER_UNIT")
-            if "PCS" in tu:
-                return ("PCS", "TRIGGER_UNIT")
-            return (tu[0], "TRIGGER_UNIT")
-
-    if "BENEFIT_UNIT" in program_rows.columns:
-        bu = [norm(x) for x in program_rows["BENEFIT_UNIT"].tolist() if s(x)]
-        bu = [x for x in bu if x in VALID_UNITS]
-        if bu:
-            if "GROSSAMOUNT" in bu:
-                return ("GROSSAMOUNT", "BENEFIT_UNIT")
-            if any(x in ["CTN", "KRT"] for x in bu):
-                return ("CTN", "BENEFIT_UNIT")
-            if "PCS" in bu:
-                return ("PCS", "BENEFIT_UNIT")
-            return (bu[0], "BENEFIT_UNIT")
-
-    return (None, "UNKNOWN")
-
-def add_reason(existing: str, reason: str) -> str:
-    existing = s(existing)
-    if not existing:
-        return reason
-    if reason in existing:
-        return existing
-    return existing + "; " + reason
-
-def add_list_item(existing: str, item: str, sep: str = "; ") -> str:
-    existing = s(existing)
-    item = s(item)
-    if not item:
-        return existing
-    if not existing:
-        return item
-    parts = [p.strip() for p in existing.split(";") if p.strip()]
-    if item in parts:
-        return existing
-    return existing + sep + item
-
-
 # ---------------------------
 # UI (v16 FIXED) — safe raw HTML string (no JS leaked into Python)
 # ---------------------------
@@ -3958,346 +3175,6 @@ def _can_access_draft(user: str, draft: Dict[str, Any]) -> bool:
         return True
     return s(draft.get("created_by", "")) == s(user)
 
-# ---------------------------
-# Finalize
-# ---------------------------
-def finalize(sales_df: pd.DataFrame, sales_cols_fixed: List[str]) -> pd.DataFrame:
-    # Ensure output columns exist before we reference them
-    sales_df = sales_df.copy()
-    for c, dv in [
-        ("Expected_Pabrik", 0.0),
-        ("Expected_Internal", 0.0),
-        ("Expected_Total", 0.0),
-        ("Actual_BonusQty", 0.0),
-        ("Expected_Bonus_Pabrik", 0.0),
-        ("Expected_Bonus_Internal", 0.0),
-        ("Expected_Bonus_Total", 0.0),
-        ("FixClaimBonus_Pabrik", 0.0),
-        ("FixClaimBonus_Internal", 0.0),
-        ("FixClaimBonus_TanpaTuan", 0.0),
-        ("Bonus_Selisih", 0.0),
-        ("FixClaim_Pabrik", 0.0),
-        ("FixClaim_Internal", 0.0),
-        ("FixClaim_TanpaTuan", 0.0),
-        ("Fix Claim", 0.0),
-        ("Selisih", 0.0),
-        ("StatusValidasi", ""),
-        ("PesanValidasi", ""),
-        ("HAS_ANY_PROGRAM", False),
-        ("HAS_ELIGIBLE_PROGRAM", False),
-        ("Program_Pabrik_Eligible", ""),
-        ("Program_Pabrik_Applied", ""),
-        ("Program_Bonus_Applied", ""),
-        ("Debug_TriggerQty", 0.0),
-        ("Bonus_TriggerUnit", ""),
-        ("Bonus_TriggerQty", 0.0),
-        ("Bonus_TriggerMetric", 0.0),
-        ("Bonus_PickedTier", 0),
-        ("Penjelasan_Claim", ""),
-        ("Penjelasan_Bonus", ""),
-    ]:
-        if c not in sales_df.columns:
-            sales_df.loc[:, c] = dv
-
-    actual = sales_df["LDISCAMOUNT"].astype(float).fillna(0.0)
-    exp_p = sales_df["Expected_Pabrik"].astype(float).fillna(0.0)
-    exp_i = sales_df["Expected_Internal"].astype(float).fillna(0.0)
-
-    sales_df.loc[:, "Expected_Total"] = exp_p + exp_i
-
-    use_mdstring_claim = all(
-        c in sales_df.columns
-        for c in ["_PCT_PARTS_PABRIK", "_PCT_PARTS_INTERNAL", "_RP_PABRIK"]
-    )
-
-    if use_mdstring_claim:
-        def alloc_row(r):
-            md_parts = normalize_pct_list(parse_mdstring_pct(r.get("MDSTRING", "")))
-            if not md_parts:
-                act = float(r.get("LDISCAMOUNT", 0.0) or 0.0)
-                exp_p_row = float(r.get("Expected_Pabrik", 0.0) or 0.0)
-                exp_i_row = float(r.get("Expected_Internal", 0.0) or 0.0)
-                fix_p_row = min(act, exp_p_row)
-                rem_row = max(act - fix_p_row, 0.0)
-                fix_i_row = min(rem_row, exp_i_row)
-                fix_t_row = max(rem_row - fix_i_row, 0.0)
-                return pd.Series([fix_p_row, fix_i_row, fix_t_row])
-
-            res = allocate_claim_by_mdstring(
-                gross_amount=r.get("GROSSAMOUNT", 0.0),
-                actual_discount=r.get("LDISCAMOUNT", 0.0),
-                mdstring=r.get("MDSTRING", ""),
-                rp_pabrik=r.get("_RP_PABRIK", 0.0),
-                pct_pabrik=r.get("_PCT_PARTS_PABRIK", []),
-                pct_internal=r.get("_PCT_PARTS_INTERNAL", []),
-            )
-            if res is None:
-                act = float(r.get("LDISCAMOUNT", 0.0) or 0.0)
-                exp_p_row = float(r.get("Expected_Pabrik", 0.0) or 0.0)
-                exp_i_row = float(r.get("Expected_Internal", 0.0) or 0.0)
-                fix_p_row = min(act, exp_p_row)
-                rem_row = max(act - fix_p_row, 0.0)
-                fix_i_row = min(rem_row, exp_i_row)
-                fix_t_row = max(rem_row - fix_i_row, 0.0)
-                return pd.Series([fix_p_row, fix_i_row, fix_t_row])
-
-            fix_p_row, fix_i_row, fix_t_row = res
-            return pd.Series([fix_p_row, fix_i_row, fix_t_row])
-
-        alloc = sales_df.apply(alloc_row, axis=1)
-        sales_df.loc[:, "FixClaim_Pabrik"] = alloc[0].values
-        sales_df.loc[:, "FixClaim_Internal"] = alloc[1].values
-        sales_df.loc[:, "FixClaim_TanpaTuan"] = alloc[2].values
-        sales_df.loc[:, "Fix Claim"] = sales_df["FixClaim_Pabrik"] + sales_df["FixClaim_Internal"]
-    else:
-        # Allocate Actual -> Pabrik -> Internal -> TanpaTuan (legacy)
-        fix_p = pd.concat([actual, exp_p], axis=1).min(axis=1)
-        rem = (actual - fix_p).clip(lower=0.0)
-        fix_i = pd.concat([rem, exp_i], axis=1).min(axis=1)
-        rem2 = (rem - fix_i).clip(lower=0.0)
-
-        sales_df.loc[:, "FixClaim_Pabrik"] = fix_p
-        sales_df.loc[:, "FixClaim_Internal"] = fix_i
-        sales_df.loc[:, "FixClaim_TanpaTuan"] = rem2
-        sales_df.loc[:, "Fix Claim"] = fix_p + fix_i
-
-    # ---------------------------
-    # Bonus allocation (PCS)
-    # Allocate Actual_BonusQty -> Expected_Bonus_Pabrik -> Expected_Bonus_Internal -> TanpaTuan
-    # ---------------------------
-    b_actual = sales_df["Actual_BonusQty"].astype(float).fillna(0.0)
-    b_exp_p = sales_df["Expected_Bonus_Pabrik"].astype(float).fillna(0.0)
-    b_exp_i = sales_df["Expected_Bonus_Internal"].astype(float).fillna(0.0)
-    sales_df.loc[:, "Expected_Bonus_Total"] = b_exp_p + b_exp_i
-
-    b_fix_p = pd.concat([b_actual, b_exp_p], axis=1).min(axis=1)
-    b_rem = (b_actual - b_fix_p).clip(lower=0.0)
-    b_fix_i = pd.concat([b_rem, b_exp_i], axis=1).min(axis=1)
-    b_rem2 = (b_rem - b_fix_i).clip(lower=0.0)
-
-    sales_df.loc[:, "FixClaimBonus_Pabrik"] = b_fix_p
-    sales_df.loc[:, "FixClaimBonus_Internal"] = b_fix_i
-    sales_df.loc[:, "FixClaimBonus_TanpaTuan"] = b_rem2
-    sales_df.loc[:, "Bonus_Selisih"] = sales_df["Expected_Bonus_Total"].astype(float).fillna(0.0) - b_actual
-
-    sales_df.loc[:, "Selisih"] = actual - (exp_p + exp_i)
-
-    TOL = 1.0
-
-    def status_row(r):
-        act = float(r["LDISCAMOUNT"] or 0.0)
-        exp = float(r["Expected_Total"] or 0.0)
-        anyp = bool(r.get("HAS_ANY_PROGRAM", False))
-        elig = bool(r.get("HAS_ELIGIBLE_PROGRAM", False))
-
-        if act <= 0 and exp <= 0:
-            return "C"
-        if (not anyp) and act > 0:
-            return "A"
-        if anyp and (not elig) and act > 0 and exp <= 0:
-            return "B"
-        if abs(act - exp) <= TOL:
-            return "C"
-        return "B"
-
-    sales_df.loc[:, "StatusValidasi"] = sales_df.apply(status_row, axis=1)
-
-    def pesan_row(r):
-        st = r["StatusValidasi"]
-        act = float(r["LDISCAMOUNT"] or 0.0)
-        exp = float(r["Expected_Total"] or 0.0)
-        if st == "A":
-            return "Tidak ada program yang cocok untuk item/outlet/channel ini (masuk TanpaTuan)"
-        if st == "B":
-            if bool(r.get("HAS_ANY_PROGRAM", False)) and (not bool(r.get("HAS_ELIGIBLE_PROGRAM", False))) and exp <= 0 and act > 0:
-                return "Ada program di dataset, tapi faktur tidak memenuhi trigger/tier (expected 0). Masuk TanpaTuan."
-            return f"Expected total {exp:.2f}, aktual {act:.2f}, selisih {(act-exp):.2f}. Selisih masuk TanpaTuan."
-        return "Sesuai (toleransi)"
-
-    sales_df.loc[:, "PesanValidasi"] = sales_df.apply(pesan_row, axis=1)
-
-    def explain_claim_row(r):
-        parts = []
-        fix_p = float(r.get("FixClaim_Pabrik", 0.0) or 0.0)
-        fix_i = float(r.get("FixClaim_Internal", 0.0) or 0.0)
-        fix_t = float(r.get("FixClaim_TanpaTuan", 0.0) or 0.0)
-
-        tu = s(r.get("Debug_TriggerUnit", ""))
-        tq = float(r.get("Debug_TriggerQty", 0.0) or 0.0)
-        metric = float(r.get("Debug_TriggerMetric", 0.0) or 0.0)
-        tier = int(r.get("Debug_PickedTier", 0) or 0)
-
-        trigger = ""
-        if tu and tq > 0:
-            trigger = f"trigger min {fmt_metric(tq, tu)} {tu}, tercapai {fmt_metric(metric, tu)} {tu}"
-            if tier > 0:
-                trigger += f", tier {tier}"
-
-        md_parts = normalize_pct_list(parse_mdstring_pct(r.get("MDSTRING", "")))
-        elig_parts = []
-        elig_parts.extend(normalize_pct_list(r.get("_PCT_PARTS_PABRIK", [])))
-        elig_parts.extend(normalize_pct_list(r.get("_PCT_PARTS_INTERNAL", [])))
-        md_sum = sum(md_parts) if md_parts else 0.0
-        elig_sum = sum(elig_parts) if elig_parts else 0.0
-        leftover = max(md_sum - elig_sum, 0.0) if md_parts else 0.0
-
-        if fix_p > 0:
-            msg = "Pabrik: memenuhi trigger"
-            if trigger:
-                msg = f"Pabrik: hanya mencukupi {trigger}"
-            if elig_sum > 0:
-                msg += f" (disc {fmt_pct(elig_sum)}%)"
-            parts.append(msg)
-
-        if fix_i > 0:
-            parts.append("Internal: rule match")
-
-        if fix_t > 0:
-            msg = "TanpaTuan: selisih diskon masuk TanpaTuan"
-            if md_parts:
-                md_s = pct_list_str(md_parts)
-                if elig_sum > 0 and leftover > 0:
-                    msg = f"TanpaTuan: sisa {fmt_pct(leftover)}% dari MDSTRING {fmt_pct(md_sum)}% masuk TanpaTuan"
-                elif elig_sum <= 0:
-                    msg = f"TanpaTuan: MDSTRING {md_s}% tidak ada program eligible; semua masuk TanpaTuan"
-            parts.append(msg)
-
-        return " | ".join([p for p in parts if p])
-
-    def explain_bonus_row(r):
-        actual = float(r.get("Actual_BonusQty", 0.0) or 0.0)
-        expected = float(r.get("Expected_Bonus_Total", 0.0) or 0.0)
-        if actual <= 0 and expected <= 0:
-            return ""
-        tanp = float(r.get("FixClaimBonus_TanpaTuan", 0.0) or 0.0)
-        prog = s(r.get("Program_Bonus_Applied", "")) or s(r.get("Program_Pabrik_Applied", ""))
-        tu = s(r.get("Bonus_TriggerUnit", ""))
-        tq = float(r.get("Bonus_TriggerQty", 0.0) or 0.0)
-        metric = float(r.get("Bonus_TriggerMetric", 0.0) or 0.0)
-        tier = int(r.get("Bonus_PickedTier", 0) or 0)
-
-        trigger = ""
-        if tu and tq > 0:
-            trigger = f"trigger min {fmt_metric(tq, tu)} {tu}, tercapai {fmt_metric(metric, tu)} {tu}"
-            if tier > 0:
-                trigger += f", tier {tier}"
-
-        if tanp > 0:
-            msg = f"Bonus eligible {fmt_metric(expected, 'PCS')} pcs, actual {fmt_metric(actual, 'PCS')} pcs; {fmt_metric(tanp, 'PCS')} pcs masuk TanpaTuan"
-        elif expected > actual + 1e-9:
-            diff = expected - actual
-            msg = f"Bonus eligible {fmt_metric(expected, 'PCS')} pcs, actual {fmt_metric(actual, 'PCS')} pcs (kurang {fmt_metric(diff, 'PCS')} pcs)"
-        else:
-            msg = f"Bonus sesuai {fmt_metric(actual, 'PCS')} pcs"
-
-        if trigger:
-            msg += f" ({trigger})"
-        return msg
-
-    sales_df.loc[:, "Penjelasan_Claim"] = sales_df.apply(explain_claim_row, axis=1)
-    sales_df.loc[:, "Penjelasan_Bonus"] = sales_df.apply(explain_bonus_row, axis=1)
-
-    def program_name_row(r):
-        name = s(r.get("Program_Pabrik_Applied", "")) or s(r.get("Program_Pabrik_Eligible", ""))
-        if not name and bool(r.get("_IS_BONUS_LINE_MAIN", False)):
-            name = s(r.get("Program_Bonus_Applied", ""))
-        return name
-
-    sales_df.loc[:, "Nama_Program_Pabrik"] = sales_df.apply(program_name_row, axis=1)
-
-    out_cols = sales_cols_fixed + [
-        "EffectiveChannel",
-        "Nama_Program_Pabrik",
-        "FixClaim_Pabrik", "FixClaim_Internal", "FixClaim_TanpaTuan",
-        "StatusValidasi",
-        "Penjelasan_Claim", "Penjelasan_Bonus",
-    ]
-    return sales_df[out_cols].copy()
-
-
-
-def write_excel(out_df: pd.DataFrame, out_path: str):
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with pd.ExcelWriter(out_path, engine="openpyxl") as writer:
-        out_df.to_excel(writer, index=False, sheet_name="RESULT")
-
-def accel_or_file_response(out_path: str, download_name: str):
-    if not os.path.exists(out_path):
-        return JSONResponse(status_code=404, content={"detail": "File not found"})
-
-    if USE_X_ACCEL:
-        prefix = X_ACCEL_PREFIX.rstrip("/") or "/protected-downloads"
-        accel_path = f"{prefix}/{os.path.basename(out_path)}"
-        headers = {
-            "X-Accel-Redirect": accel_path,
-            "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "Content-Disposition": f'attachment; filename="{download_name}"',
-        }
-        return Response(status_code=200, headers=headers)
-
-    return FileResponse(
-        out_path,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        filename=download_name
-    )
-
-# ---------------------------
-# Load channel mapping
-# ---------------------------
-def load_channel_map(channel_bytes: bytes) -> Dict[str, str]:
-    df = pd.read_excel(io.BytesIO(channel_bytes))
-    # accept either column names:
-    # - "KODE OUTLET" + "CHANNEL" (your current template)
-    # - "SUB" + "CHANNEL_CODE"
-    cols = {c.strip().upper(): c for c in df.columns}
-    sub_col = cols.get("KODE OUTLET") or cols.get("SUB")
-    ch_col = cols.get("CHANNEL") or cols.get("CHANNEL_CODE") or cols.get("CHANNELNAME") or cols.get("CHANNEL_NAME")
-    if not sub_col or not ch_col:
-        raise ValueError("Data Channel by SUB harus punya kolom 'KODE OUTLET'/'SUB' dan 'CHANNEL' (contoh: KODE OUTLET, CHANNEL).")
-    df[sub_col] = df[sub_col].apply(s)
-    df[ch_col] = df[ch_col].apply(s)
-    mp = {}
-    for _, r in df.iterrows():
-        if s(r[sub_col]) and s(r[ch_col]):
-            mp[s(r[sub_col])] = s(r[ch_col])
-    return mp
-
-class _PersistentDict(dict):
-    def __init__(self, path: str):
-        super().__init__()
-        self._path = path
-        try:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            if os.path.exists(path):
-                with open(path, "r", encoding="utf-8") as f:
-                    self.update(json.load(f))
-        except Exception as e:
-            print(f"[MANUAL CACHE] gagal load {path}: {e}")
-
-    def _flush(self) -> None:
-        # Persist gagal TIDAK boleh mematikan request — cache in-memory tetap benar.
-        try:
-            tmp = self._path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self, f, ensure_ascii=False, default=str)
-            os.replace(tmp, self._path)
-        except Exception as e:
-            print(f"[MANUAL CACHE] gagal persist {self._path}: {e}")
-
-    def __setitem__(self, key, value):
-        super().__setitem__(key, value)
-        self._flush()
-
-    def __delitem__(self, key):
-        super().__delitem__(key)
-        self._flush()
-
-    def pop(self, *args, **kwargs):
-        result = super().pop(*args, **kwargs)
-        self._flush()
-        return result
-
-_MANUAL_CACHE_DIR = os.path.join(BASE_DIR, "data", "manual_cache")
 from summary_store import JsonStore, identity
 # Legacy JSON files are preserved. Ownerless legacy tokens must be reloaded/uploaded.
 MANUAL_MASTER_CACHE = JsonStore("master")
@@ -4460,7 +3337,39 @@ def kemasan_of(nama_barang):
 _BANDED = re.compile(r"\b(BND|BDD)\b")
 
 
-def _apply_native_kelompok(rows_to_check, master_items):
+def gramasi_di(gramasi, teks):
+    """`gramasi` disebut di `teks` sebagai angka UTUH: "50ML" ada di "... 50MLX36", tidak di "150ML" atau "2.50ML"."""
+    g = " ".join(str(gramasi or "").split()).upper()
+    if not g:
+        return False
+    kiri = r"(?<!\d)(?<!\d[.,])" if g[0].isdigit() else ""
+    kanan = r"(?!\d)" if g[-1].isdigit() else ""
+    return re.search(kiri + re.escape(g) + kanan, " ".join(str(teks or "").split()).upper()) is not None
+
+
+def gramasi_cocok(gramasi, item):
+    """Gramasi baris Summary cocok dengan barang master: persis kolomnya, atau disebut utuh di namanya."""
+    g = " ".join(str(gramasi or "").split()).upper()
+    return g == " ".join(str(item.get("gramasi") or "").split()).upper() or (len(g) > 2 and gramasi_di(g, item.get("nama_barang")))
+
+
+def pecah_gabungan(teks, dikenal):
+    """Pilihan layar yang digabung " & " -> nama-nama yang ada di `dikenal`; None bila satu saja asing.
+
+    Nama yang memang memuat "&" ("SMOOTH & SHINY") tetap utuh karena yang terpanjang dicoba dulu.
+    """
+    kata, hasil = " ".join(str(teks or "").split()).upper().split(" & "), []
+    while kata:
+        n = next((n for n in range(len(kata), 0, -1) if " & ".join(kata[:n]) in dikenal), 0)
+        if not n:
+            return None
+        hasil.append(" & ".join(kata[:n]))
+        kata = kata[n:]
+    return hasil
+
+
+def _apply_native_kelompok(rows_to_check, master_items, dibuang=None):
+    # `dibuang`: list opsional, diisi baris surat yang sengaja tidak dimasukkan beserta alasannya.
     # ROUTER MATCHER DETERMINISTIK.
     #
     # Tiga jalur pasti dicoba lebih dulu, dipilih dari PENANDA BARIS yang distempel router
@@ -4493,7 +3402,7 @@ def _apply_native_kelompok(rows_to_check, master_items):
     try:
         if any(r.get("_gen_key") for r in rows_to_check):
             from generic_promo_pipeline import apply_generic_matching
-            return apply_generic_matching(rows_to_check, master_items)
+            return apply_generic_matching(rows_to_check, master_items, dibuang)
     except Exception as _gen_err:
         try:
             append_error_log("generic_pipeline_fallback", _gen_err,
@@ -4691,7 +3600,9 @@ def _apply_native_kelompok(rows_to_check, master_items):
             # Kelompok kosong justru keadaan NORMAL tiap baris sesudah ekstraksi (lihat
             # `baca_surat_rapi`), jadi gagal-terbuka di sini berarti setiap surat berpeluang
             # menerbitkan promo untuk seluruh katalog principal.
-            pool = [it for it in master_items if norm(it.get("kelompok")) == norm(kelompok)] if kelompok else []
+            # Beberapa kelompok yang dipilih di layar digabung " & "; tiap bagian wajib nama master.
+            _kel_dicari = pecah_gabungan(kelompok, {norm(it.get("kelompok")) for it in master_items} - {""}) or []
+            pool = [it for it in master_items if norm(it.get("kelompok")) in _kel_dicari]
 
             # Varian yang PERSIS ada di master kelompok ini (dipilih dari dropdown, dipisah koma)
             # dicocokkan persis, utuh — "SMOOTH & SHINY" tidak dipecah di "&". Hanya teks yang
@@ -4700,8 +3611,9 @@ def _apply_native_kelompok(rows_to_check, master_items):
             _pool_variants = {norm(it.get("variant")) for it in pool if norm(it.get("variant"))}
             _exact_v, _loose_v = set(), []
             for _part in str(r.get("variant", "")).split(","):
-                if norm(_part) in _pool_variants:
-                    _exact_v.add(norm(_part))
+                _utuh = pecah_gabungan(_part, _pool_variants)
+                if _utuh:
+                    _exact_v.update(_utuh)
                 else:
                     _loose_v += [norm(x) for x in _part.split("&") if x.strip()]
 
@@ -4736,7 +3648,6 @@ def _apply_native_kelompok(rows_to_check, master_items):
                             
                 if not variant_match: continue
                     
-                it_gramasi = norm(it.get("gramasi"))
                 gramasi_match = False
                 if g_all:
                     gramasi_match = True
@@ -4744,7 +3655,7 @@ def _apply_native_kelompok(rows_to_check, master_items):
                     for g in [norm(x) for x in glist]:
                         if "- gramasi -" in g.lower() or "all gramasi" in g.lower() or "bisa meleset" in g.lower():
                             gramasi_match = True; break
-                        if g == it_gramasi or (len(g) > 2 and g in it_nama):
+                        if gramasi_cocok(g, it):
                             gramasi_match = True; break
                             
                 if not gramasi_match: continue
@@ -4762,7 +3673,7 @@ def _apply_native_kelompok(rows_to_check, master_items):
                 # surat: "Untuk Klaim tidak berlaku Produk Banded". Master menaruh item banded
                 # di kelompok+gramasi+variant yg SAMA dgn non-banded (mis. Marie Jose ...011),
                 # jadi tanpa filter ini ekspansi All Variant akan keliru menambah SKU banded.
-                if "BND" in it_nama.split(): continue
+                if _BANDED.search(it_nama): continue
 
                 matched_items.append(it)
                     
@@ -4911,401 +3822,6 @@ def _terapkan_all_variant_eksklusif(rows):
         if r.get("_matched_items_cache"):
             r["_matched_items_cache"] = [it for it in r["_matched_items_cache"]
                                          if str(it.get("kode_barang", "")).strip() in set(sisa)]
-
-# ======================================================================================
-# ARSIP KOREKSI MANUAL (tombol Laporkan Salah di grid): report_correction menulis
-# before->after ke parse_corrections.jsonl. Dulu disuntikkan ke prompt parse_pdf_ai; jalur
-# prompt itu sudah mati sejak OCR pindah ke Mistral, jadi pembacanya ikut dihapus.
-# ======================================================================================
-CORRECTIONS_PATH = os.path.join(BASE_DIR, "data", "parse_corrections.jsonl")
-_CORRECTION_IGNORE_KEYS = {"id", "_matched_items_cache", "no"}
-
-
-# ==========================================================================================
-# TIDAK DIPANGGIL SIAPA PUN (diperiksa 2026-09-16: nol rujukan di seluruh python_backend).
-#
-# Ini salinan lama pembuat Form Summary + Dataset Excel. Yang BENAR-BENAR berjalan ada di
-# `routers/summary.py` (`summary_manual_generate`). Jangan menambal yang ini: perbaikan ambang
-# beli "3021" sempat mendarat di sini dan tidak mengubah apa pun di produksi — satu siklus
-# deploy terbuang sebelum ketahuan.
-#
-# Dibiarkan untuk sementara (bukan dihapus) karena penghapusan ~250 baris bukan bagian dari
-# pekerjaan yang sedang berjalan. Kalau ada yang menyentuh berkas ini lagi: hapus saja.
-# ==========================================================================================
-def process_summary_generation_job(job_id: str, token: str, rows: List[Dict[str, Any]], user: str):
-    try:
-        BACKGROUND_JOBS[job_id]["status"] = "processing"
-        cache = MANUAL_MASTER_CACHE[token]
-        items = cache.get("items", [])
-
-        def norm(x: object) -> str:
-            return " ".join(str(x or "").strip().split()).upper()
-
-        def smart_normalize(text: str) -> str:
-            t = norm(text)
-            aliases = {
-                "SHM": "SHAMPOO",
-                "F.WASH": "FACIAL WASH",
-                "COND.": "CONDITIONER",
-                "COND ": "CONDITIONER ",
-                "ALOVERA": "ALOE",
-                "ALOEVERA": "ALOE",
-                "ALOE VERA": "ALOE",
-                "ALOE VERE": "ALOE",
-                "HABBATS": "HABBATUSSAUDA",
-                "ANTI DANDRUFF": "TEA TREE",
-                "ANTIDANDRUFF": "TEA TREE",
-                "VIT ": "VITAMIN ",
-                "165ML": "160ML",
-                "BRIGHT&DC": "BRIGHTENING",
-                "CR&OC": "ACNE",
-                "EXTRACT": "",
-                "&": " ",
-                "OIL": ""
-            }
-            for k, v in aliases.items():
-                t = t.replace(k, v)
-            t = re.sub(r'[^A-Z0-9\s]', ' ', t)
-            return " ".join(t.split())
-
-        def split_list(val: str) -> List[str]:
-            return [x.strip() for x in str(val or "").split(",") if x.strip()]
-
-        def unit_from_text(text: str) -> str:
-            t = norm(text)
-            if "CTN" in t or "KRT" in t:
-                return "CTN"
-            return "PCS"
-
-        def has_number(text: str) -> bool:
-            return bool(re.search(r"\d", str(text or "")))
-
-        out_dir = os.path.join(BASE_DIR, "output", "summary_manual")
-        _ensure_dir(out_dir)
-        file_id = str(uuid.uuid4())
-
-        form_path = os.path.join(out_dir, f"{file_id}_Form_Summary_Program.pdf")
-        
-        from reportlab.lib import colors
-        from reportlab.lib.pagesizes import landscape, A4
-        from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
-        from reportlab.lib.units import cm
-        from reportlab.lib.styles import getSampleStyleSheet
-        from reportlab.lib.enums import TA_CENTER, TA_RIGHT
-        from reportlab.lib.units import inch
-        from datetime import datetime
-        
-        # Get current date formatted for Indonesia
-        now = datetime.now()
-        months = ["JANUARI", "FEBRUARI", "MARET", "APRIL", "MEI", "JUNI", "JULI", "AGUSTUS", "SEPTEMBER", "OKTOBER", "NOVEMBER", "DESEMBER"]
-        print_date = f"{now.month}/{now.day}/{now.year}"
-        dibuat_date = f"{now.day:02d} {months[now.month - 1]} {now.year}"
-
-        # TAHAP 2: Native Master DB Mapping (Injects Kelompok perfectly)
-        _apply_native_kelompok(rows, items)
-
-        # Kolom "Periode" pada Form Summary membaca `periode`, tetapi baris draft menyimpan
-        # `periode_start`/`periode_end` dan TIDAK ADA yang pernah menulis `periode` — jadi
-        # kolomnya selalu kosong di setiap Form Summary yang pernah dicetak. Diturunkan di sini,
-        # dan hanya bila belum diisi: yang sudah ditulis orang tidak ditimpa.
-        for _r in rows:
-            if not str(_r.get("periode", "")).strip():
-                _r["periode"] = _label_periode(_r.get("periode_start"), _r.get("periode_end"))
-            
-        def my_canvas(canvas_obj, doc_obj):
-            canvas_obj.saveState()
-            canvas_obj.setFont('Helvetica-Bold', 7)
-            # Top Left
-            canvas_obj.drawString(doc_obj.leftMargin, landscape(A4)[1] - 0.5*cm, f"Di Print Tgl : {print_date}")
-            # Top Right (Page Number)
-            page_str = f"Hal {doc_obj.page}"
-            canvas_obj.drawRightString(landscape(A4)[0] - doc_obj.rightMargin, landscape(A4)[1] - 0.5*cm, page_str)
-            
-            # Bottom of Header (Before Table Starts)
-            canvas_obj.setFont('Helvetica', 8)
-            canvas_obj.drawString(doc_obj.leftMargin, landscape(A4)[1] - 2*cm, f"Dibuat Tanggal : {dibuat_date}")
-            canvas_obj.setFont('Helvetica-Bold', 8)
-            canvas_obj.drawRightString(landscape(A4)[0] - doc_obj.rightMargin, landscape(A4)[1] - 2*cm, "(ON PRINCIPLE COKLAT)")
-            
-            canvas_obj.restoreState()
-
-        # FASE 6: PDF reproducible (CreationDate/ModDate/doc-id tetap) -> byte-identik antar-run
-        enable_pdf_determinism()
-        # Update margins to give space for the custom canvas headers
-        doc = SimpleDocTemplate(form_path, pagesize=landscape(A4), rightMargin=0.5*cm, leftMargin=0.5*cm, topMargin=2.2*cm, bottomMargin=0.5*cm)
-        elements = []
-        styles = getSampleStyleSheet()
-
-        # Add Title and Subtitle properly centered
-        title_style = styles["Heading3"].clone("TitleStyle")
-        title_style.alignment = TA_CENTER
-        title_style.fontSize = 12
-        elements.append(Paragraph("<b>SUMMARY PROGRAM ON FAKTUR BEBAN PRINCIPLE (COKLAT)</b>", title_style))
-        
-        sub_style = styles["Normal"].clone("SubStyle")
-        sub_style.alignment = TA_CENTER
-        sub_style.fontSize = 11
-        sub_style.fontName = 'Helvetica'
-        
-        # Determine Period globally from the first row if available
-        global_period = rows[0].get("periode", "") if rows else ""
-        period_text = f" PERIODE {global_period.upper()}" if global_period else ""
-        elements.append(Paragraph(f"CV. SURYA PERKASA {period_text}", sub_style))
-        elements.append(Spacer(1, 15))
-
-        headers_str = ["No", "Surat Program", "Nama Program", "Channel", "Periode", 
-                   "Kelompok Barang", "Variant", "Gramasi", "Ketentuan", "Benefit", "Syarat Claim", "Keterangan"]
-        
-        header_style = styles["Normal"].clone("HeaderStyle")
-        header_style.fontSize = 7
-        header_style.leading = 8
-        header_style.fontName = 'Helvetica-Bold'
-        header_style.alignment = TA_CENTER
-        header_style.textColor = colors.whitesmoke
-        
-        table_data = [[Paragraph(h, header_style) for h in headers_str]]
-
-        cell_style = styles["Normal"].clone("CellStyle")
-        cell_style.fontSize = 6
-        cell_style.leading = 7
-        cell_style.alignment = TA_CENTER
-
-        # ReportLab membaca teks Paragraph sebagai markup, jadi "B&B" tercetak "B&B;" dan satu
-        # "<" apa pun menggagalkan halaman. Nilai sel adalah data, bukan markup.
-        def sel(nilai):
-            return Paragraph(xml_escape(str(nilai)), cell_style)
-
-        for r in rows:
-            benefit_pdf_text = str(r.get("benefit",""))
-            benefit_kind = str(r.get("benefit_type","")).upper()
-            if benefit_kind == "DISC_RP":
-                if benefit_pdf_text and not benefit_pdf_text.lower().startswith("cut price"):
-                    benefit_pdf_text = f"cut price {benefit_pdf_text}"
-            elif benefit_kind == "DISC_PCT":
-                # "3" sendirian di kolom Benefit tidak berarti apa-apa pada surat yang diteken.
-                if benefit_pdf_text and not benefit_pdf_text.endswith("%"):
-                    benefit_pdf_text = f"{benefit_pdf_text}%"
-
-            table_data.append([
-                sel(r.get("no","")),
-                sel(r.get("surat_program","")),
-                sel(r.get("nama_program","")),
-                sel(r.get("channel_gtmt","")),
-                sel(r.get("periode","")),
-                sel(r.get("kelompok","")),
-                sel(r.get("variant","")),
-                sel(r.get("gramasi","")),
-                sel(r.get("ketentuan","")),
-                sel(benefit_pdf_text),
-                sel(r.get("syarat_claim","")),
-                sel(r.get("keterangan","")),
-            ])
-            
-        # Total A4 landscape width is ~842. Margins are 0.5cm each (approx 14 points each, total 28 pts margin)
-        # Usable width = 842 - 28 = 814 points
-        usable = landscape(A4)[0] - (1 * cm)
-        cw = [
-            usable * 0.03, # No
-            usable * 0.12, # Surat Program
-            usable * 0.12, # Nama Program
-            usable * 0.05, # Channel
-            usable * 0.08, # Periode
-            usable * 0.09, # Kelompok
-            usable * 0.14, # Variant
-            usable * 0.08, # Gramasi
-            usable * 0.08, # Ketentuan
-            usable * 0.08, # Benefit
-            usable * 0.07, # Syarat Claim
-            usable * 0.06  # Keterangan
-        ]
-            
-        t = Table(table_data, repeatRows=1, colWidths=cw)
-        t.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#9E7C85')), # Match the brownish pink header color
-            ('TEXTCOLOR', (0, 0), (-1, 0), colors.black),
-            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-            ('BOTTOMPADDING', (0, 0), (-1, 0), 6),
-            ('TOPPADDING', (0, 0), (-1, 0), 6),
-            ('BACKGROUND', (0, 1), (-1, -1), colors.white),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.black),
-            ('WORDWRAP', (0, 0), (-1, -1), True),
-        ]))
-        elements.append(t)
-        
-        # Add the Footer Signatures
-        elements.append(Spacer(1, 25))
-        
-        footer_style_left = styles["Normal"].clone("FooterLeft")
-        footer_style_left.fontSize = 8
-        footer_style_left.fontName = 'Helvetica-Bold'
-        
-        footer_style_right = styles["Normal"].clone("FooterRight")
-        footer_style_right.fontSize = 8
-        footer_style_right.fontName = 'Helvetica-Bold'
-        footer_style_right.alignment = TA_RIGHT
-
-        sig_data = [
-            [Paragraph(f"Makassar , {dibuat_date}", footer_style_left), ""],
-            [Paragraph("Diajukan Oleh,", footer_style_left), Paragraph("Disetujui Oleh,", footer_style_right)],
-            [Spacer(1, 40), Spacer(1, 40)], # Space for signature
-            [Paragraph("SM<br/>(.................................................)", footer_style_left), 
-             Paragraph("OPERATIONAL MANAGER<br/>(.................................................)", footer_style_right)]
-        ]
-        
-        # Table takes up full usable width so left is left, right is right
-        sig_table = Table(sig_data, colWidths=[usable/2.0, usable/2.0])
-        sig_table.setStyle(TableStyle([
-            ('ALIGN', (0, 0), (0, -1), 'LEFT'),
-            ('ALIGN', (1, 0), (1, -1), 'RIGHT'),
-            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-            ('LEFTPADDING', (0, 0), (-1, -1), 0),
-            ('RIGHTPADDING', (0, 0), (-1, -1), 0),
-        ]))
-        
-        elements.append(sig_table)
-        
-        doc.build(elements, onFirstPage=my_canvas, onLaterPages=my_canvas)
-
-        dataset_path = os.path.join(out_dir, f"{file_id}_Dataset_Diskon_With_Channel.xlsx")
-        wb2 = openpyxl.Workbook()
-        ws2 = wb2.active
-        ws2.title = "Dataset"
-        headers2 = [
-            "KODE_BARANG", "NAMA_BARANG", "PROMO_LABEL", "PROMO_GROUP_ID", "PROMO_GROUP",
-            "PERIODE", "PROMO_ACTIVE", "TIER_NO", "TRIGGER_QTY", "TRIGGER_UNIT",
-            "BENEFIT_TYPE", "BENEFIT_VALUE", "BENEFIT_UNIT", "BENEFIT_BEBAN"
-        ]
-        ws2.append(headers2)
-
-        tier_counter: Dict[Tuple[str, str, str, str], int] = {}
-        channel_group_counters: Dict[str, int] = {}
-        kelompok_group_map: Dict[Tuple[str, str, str], str] = {}
-
-        for r in rows:
-            kelompok = str(r.get("kelompok","") or "").strip()
-            vlist = split_list(r.get("variant",""))
-            glist = split_list(r.get("gramasi",""))
-            v_all = (not vlist) or any(norm(x) == "ALL VARIANT" for x in vlist)
-            g_all = (not glist) or any(norm(x) == "ALL GRAMASI" for x in glist)
-
-            ket = str(r.get("ketentuan","") or "").strip()
-            # Ambang beli dibaca dengan PEMBACA YANG SAMA dengan aturan terbit (`threshold_of`),
-            # bukan dengan `parse_number_id` atas seluruh kalimat.
-            #
-            # `parse_number_id` membuang semua non-angka dari kalimatnya, jadi
-            # "Setiap pembelian 30 PCS OVALE 2IN1 CLEANSER MIX VARIANT" menjadi "3021" —
-            # 30, lalu 2 dan 1 yang terkeruk dari "2IN1". Kolom TRIGGER_QTY pada Excel Detail
-            # adalah kolom yang sama yang dimuat ke `promo_rule`, jadi angka itu menjadi
-            # "beli 3021 PCS": aturannya tersimpan rapi, terlihat benar, dan tidak pernah cocok
-            # dengan potongan mana pun. Gagal tertutup, tetapi tanpa sebab yang bisa dilihat.
-            #
-            # Dua pembaca untuk satu ambang pada satu program akan berbeda suatu hari, dan yang
-            # satu akan menuduh yang lain. Sekarang tinggal satu.
-            trig_qty, trig_unit = "", ""
-            if ket:
-                from summary_rules import threshold_of
-                jenis, minimum, satuan = threshold_of(ket)
-                if jenis == "quantity":
-                    trig_qty, trig_unit = minimum, satuan
-                elif jenis == "value":
-                    trig_qty, trig_unit = minimum, "RP"
-            benefit_text_raw = str(r.get("benefit","") or "").strip()
-            benefit_type = str(r.get("benefit_type","") or "").strip()
-            
-            import re
-            # Extract only the numbers, avoiding capturing standalone periods like in "Pot."
-            nums = re.findall(r'\d[\d\.,]*', benefit_text_raw)
-            benefit_text = nums[0].replace(',', '.') if nums else benefit_text_raw
-                
-            benefit_unit = unit_from_text(benefit_text_raw) if benefit_text_raw else ""
-            benefit_beban = "PABRIK"
-
-            promo_label = str(r.get("nama_program","") or "").strip()
-            promo_group_id = str(r.get("promo_group_id","") or "").strip()
-            promo_group = str(r.get("channel_gtmt","") or "").strip()
-            periode = str(r.get("periode","") or "").strip()
-            
-            if not promo_group_id or promo_group_id.upper() == "NON_GROUP":
-                promo_group_id = promo_group
-
-            matched_items = r.get("_matched_items_cache", [])
-            
-            if not matched_items:
-                key_unmatched = (promo_label, promo_group_id, promo_group, "UNMATCHED")
-                tier_counter[key_unmatched] = tier_counter.get(key_unmatched, 0) + 1
-                tier_no = tier_counter[key_unmatched]
-                
-                ws2.append([
-                    "",
-                    "",
-                    promo_label,
-                    promo_group_id,
-                    promo_group,
-                    periode,
-                    True,
-                    tier_no,
-                    trig_qty,
-                    trig_unit,
-                    benefit_type,
-                    benefit_text,
-                    benefit_unit,
-                    benefit_beban,
-                ])
-                continue
-
-            for it in matched_items:
-                kb = str(it.get("kode_barang", ""))
-                real_kelompok = str(it.get("kelompok", "")).strip()
-                
-                # Determine native promo group id progressively based on original valid kelompok
-                base_pg_id = promo_group_id
-                map_key = (promo_label, base_pg_id, real_kelompok)
-                
-                if map_key not in kelompok_group_map:
-                    channel_group_counters[base_pg_id] = channel_group_counters.get(base_pg_id, 0) + 1
-                    kelompok_group_map[map_key] = f"{base_pg_id}_{channel_group_counters[base_pg_id]}"
-                
-                final_promo_group_id = kelompok_group_map[map_key]
-                
-                key_item = (promo_label, final_promo_group_id, promo_group, kb)
-                tier_counter[key_item] = tier_counter.get(key_item, 0) + 1
-                tier_no = tier_counter[key_item]
-                
-                ws2.append([
-                    kb,
-                    str(it.get("nama_barang", "")),
-                    promo_label,
-                    final_promo_group_id,
-                    promo_group,
-                    periode,
-                    True,
-                    tier_no,
-                    trig_qty,
-                    trig_unit,
-                    benefit_type,
-                    benefit_text,
-                    benefit_unit,
-                    benefit_beban,
-                ])
-        wb2.save(dataset_path)
-
-        MANUAL_OUTPUTS[file_id] = {"owner": identity(user), "form": form_path, "dataset": dataset_path}
-        
-        BACKGROUND_JOBS[job_id]["status"] = "done"
-        BACKGROUND_JOBS[job_id]["result"] = {
-            "file_id": file_id
-        }
-        
-    except Exception as e:
-        import traceback
-        with open(os.path.join(BASE_DIR, "debug_traceback.txt"), "w") as f:
-            traceback.print_exc(file=f)
-        BACKGROUND_JOBS[job_id]["status"] = "error"
-        BACKGROUND_JOBS[job_id]["error"] = str(e)
-        if hasattr(e, '__traceback__'):
-            append_error_log("background_summary_manual", e, {"user": user, "job_id": job_id})
 
 MASTERS_DIR = os.path.join(BASE_DIR, "data", "masters")
 

@@ -441,6 +441,47 @@ def check_compiler():
         programs, issues = compile_programs([bad])
         assert programs == [] and len(issues) == 1, (note, programs, issues)
 
+    # SATUAN SURAT. Padanan pasti dipetakan; satuan lain ditahan, tidak pernah diam-diam jadi PCS.
+    for teks, harap in [("Beli 5 KARTON", "KRT"), ("Beli 2 lusin", "LSN"), ("Beli 6 BOTOL", "BTL"), ("Beli 12 SACHET", "SCH"),
+                        ("Beli 3 CTN", "CTN"), ("Beli 4 Boleh Mix Kelompok dan Gramasi Barang Sama", "PCS"), ("Beli 30 OVALE", "PCS")]:
+        programs, issues = compiled([row(ketentuan=teks)])
+        assert issues == [] and programs[0].unit == harap, (teks, programs, issues)
+    for teks in ("Beli 5 DOS", "Beli 5 KALENG", "Setiap pembelian 3 bungkus"):
+        programs, issues = compile_programs([row(ketentuan=teks)])
+        assert programs == [] and len(issues) == 1 and "satuan" in issues[0], (teks, programs, issues)
+    programs, issues = compiled([row(ketentuan="22+2 LUSIN")])
+    assert issues == [] and (programs[0].unit, programs[0].tiers[0].bonus_unit) == ("LSN", "LSN"), (programs, issues)
+    programs, issues = compiled([row(benefit_type="BONUS_QTY", benefit="1 karton")])
+    assert issues == [] and programs[0].tiers[0].bonus_unit == "KRT", (programs, issues)
+    programs, issues = compile_programs([row(benefit_type="BONUS_QTY", benefit="1 DOS")])
+    assert programs == [] and "satuan" in issues[0], (programs, issues)
+
+    # "Kelipatan 5 KRT, minimal pembelian 40 KRT": langkahnya 5, ambangnya tetap 40.
+    for teks in ("Kelipatan 5 KRT, minimal pembelian 40 KRT", "Berlaku kelipatan 5 KARTON (min. 40 karton)", "Beli 40 KRT, kelipatan 5 KRT"):
+        programs, issues = compiled([row(ketentuan=teks, benefit_type="BONUS_QTY", benefit="1 KRT")])
+        assert issues == [] and (programs[0].unit, programs[0].tiers[0].minimum, programs[0].tiers[0].kelipatan) == ("KRT", "40", "5"), (teks, programs, issues)
+    programs, issues = compiled([row(ketentuan="Berlaku kelipatan 12 PCS", benefit_type="BONUS_QTY", benefit="1 PCS")])
+    assert issues == [] and programs[0].tiers[0].minimum == "12", (programs, issues)
+    programs, issues = compile_programs([row(ketentuan="Kelipatan 5 KRT, minimal sesuai lampiran")])
+    assert programs == [] and len(issues) == 1, (programs, issues)
+
+    # POTONGAN PER SATUAN LAIN. Rp 1.000 per PCS pada program KRT bukan Rp 1.000 per KRT; isi karton
+    # tidak ada di surat, jadi ditahan. Satuan yang sama (apa pun ejaannya) tetap dihitung.
+    for ubah in (dict(ketentuan="Beli 1 KRT, potongan per pcs"), dict(ketentuan="Beli 1 KRT", keterangan="Potongan Rp 1.000/pcs"),
+                 dict(ketentuan="Beli 12 PCS, potongan per karton")):
+        programs, issues = compile_programs([row(benefit_type="DISC_RP", benefit="1000", **ubah)])
+        assert programs == [] and len(issues) == 1 and "potongan" in issues[0].lower(), (ubah, programs, issues)
+    for ubah in (dict(ketentuan="Beli 1 KRT, potongan per karton"), dict(ketentuan="Beli 1 KRT, potongan per KRT", keterangan="asal Rp 1.000/pcs"),
+                 dict(ketentuan="Beli 1 PCS, potongan per PCS"), dict(ketentuan="Beli 3 CTN", keterangan="masing-masing SKU")):
+        programs, issues = compiled([row(benefit_type="DISC_RP", benefit="1000", **ubah)])
+        assert issues == [] and programs[0].tiers[0].rupiah_mode == "per_unit", (ubah, programs, issues)
+
+    # Baris yang diunggah/diketik dua kali: 5% dan 5% bukan 5+5.
+    programs, issues = compile_programs([row(no="1"), row(no="2")])
+    assert programs[0]["tiers"][0]["percentages"] == ["5"] and len(issues) == 1 and "Baris 2" in issues[0] and "Baris 1" in issues[0], (programs, issues)
+    programs, issues = compiled([row(no="1"), row(no="2", nama_program="Tambahan Promo A")])
+    assert issues == [] and programs[0].tiers[0].percentages == ["5", "5"], (programs, issues)
+
     # Angka ambigu tidak dipaksa menjadi nilai apa pun.
     assert compile_programs([row(benefit_type="DISC_RP", benefit="4,7000")])[0] == []
     print("summary compiler check: OK")
@@ -652,7 +693,8 @@ def check_conflict_guard_per_channel():
               ({"ketentuan": "Beli 1 BOX, berlaku kelipatan"}, "3.000/BOX"),
               ({"ketentuan": "Beli 6 RTG, berlaku kelipatan"}, "3.000/6 RTG"),
               ({"ketentuan": "Minimal belanja Rp 1.000.000"}, "3.000/NOTA"),
-              ({"ketentuan": "Beli 2 PCS", "keterangan": "potongan per pcs"}, "3.000/PCS")]
+              ({"ketentuan": "Beli 2 PCS", "keterangan": "potongan per pcs"}, "3.000/PCS"),
+              ({"ketentuan": "Beli 1 KRT, potongan per pcs"}, "3.000/PCS")]
     for baris, harap in contoh:
         assert label_rupiah(baris, "3.000") == harap, (baris, label_rupiah(baris, "3.000"))
     print("summary conflict-guard check: OK")

@@ -3,9 +3,9 @@
  *   per baris di samping kutipan surat (program periode lewat boleh dikeluarkan, L06) → pratinjau Form → Setujui (gerbang 0 peringatan,
  *   pemilik 28 Okt 2026) → Form final.
  * Caller: app/(dashboard)/summary/program/page.tsx.
- * Dependensi: FastAPI /summary/program/{ekstrak,form,setujui}, /api/principles, /api/summary/manual/master/load_principle (send/csrfHeader
- *   dari ../Summary); components/fiori/*.
- * Main Functions: SummaryProgram.
+ * Dependensi: FastAPI /summary/program/{ekstrak,form,setujui}, /api/principles, /api/summary/manual/master/load_principle (send/kirimApi
+ *   dari ../Summary); ../pilihan (bacaAngka); lib/angka-lokal; components/fiori/*.
+ * Main Functions: SummaryProgram, IsianAngka.
  * Side Effects: HTTP ke FastAPI (baca surat = Mistral berbayar; setujui menyimpan ingatan bulan berikutnya); membuka PDF Form di tab baru.
  *   Tidak menulis ke Accurate maupun aturan promo.
  */
@@ -15,9 +15,10 @@ import { useCallback, useMemo, useState } from "react";
 import { Check, FileText, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { Button, EmptyState, MessageStrip, ObjectPageHeader, ResponsiveTable, Section, StatusBadge, type Column } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
-import { resolveApiBase } from "@/lib/apiBase";
-import { hariIniWita } from "@/lib/tampil";
-import { csrfHeader, send } from "../Summary";
+import { isianPolos } from "@/lib/angka-lokal";
+import { hariIniWita, sebabHttp } from "@/lib/tampil";
+import { bacaAngka } from "../pilihan";
+import { kirimApi, send } from "../Summary";
 
 type Flag = { jenis: string; tingkat: "kritis" | "perlu_cek" | "info"; program_id: string | null; rule_id: string | null; pesan: string };
 type Komponen = { nama: string; nilai: number; satuan: string; beban: string };
@@ -30,9 +31,22 @@ type Rule = {
 };
 type Doc = { principal: string; programs: { program_id: string; no_surat: string; nama_program: string }[]; item_rules: Rule[]; flags: Flag[] };
 
-const API_BASE = resolveApiBase();
 const MENAHAN = (f: Flag) => f.tingkat === "kritis" || f.tingkat === "perlu_cek";
-const angka = (v: string) => (v.trim() === "" ? null : Number(v.replace(",", ".")));
+
+/** Isian angka: selama diketik yang disimpan tulisannya ("2," tetap "2,"); jadi angka saat isian ditinggalkan. Bukan angka = tidak dipakai, dan terlihat. */
+function IsianAngka({ label, nilai, satuan, disabled, onSelesai }: { label: string; nilai: number | null; satuan?: string; disabled: boolean; onSelesai: (v: number | null) => void }) {
+    const [teks, setTeks] = useState<string | null>(null);
+    const salah = teks !== null && Number.isNaN(bacaAngka(teks, satuan));
+    const selesai = () => {
+        if (teks === null || salah) return;
+        setTeks(null); onSelesai(bacaAngka(teks, satuan));
+    };
+    return (
+        <FormField label={label} error={salah ? (satuan === "%" ? "Tulis persen 0 sampai 100, mis. 2,5. Isian ini belum dipakai." : "Tulis angka saja, mis. 2,5. Isian ini belum dipakai.") : undefined}>
+            {(a) => <input {...a} className="fi-input" inputMode="decimal" disabled={disabled} value={teks ?? (nilai === null ? "" : isianPolos(String(nilai)))} onChange={(e) => setTeks(e.target.value)} onBlur={selesai} />}
+        </FormField>
+    );
+}
 
 export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
     const bolehUbah = useMemo(() => new Set(permKeys).has("summary.edit"), [permKeys]);
@@ -95,14 +109,11 @@ export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
         if (!doc) return;
         setSibuk("form");
         try {
-            const res = await fetch(`${API_BASE}/summary/program/form`, {
-                method: "POST", credentials: "include", headers: { "Content-Type": "application/json", ...(await csrfHeader()) },
-                body: JSON.stringify({ docs: [doc], token, dibuat: tanggal }),
-            });
-            if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+            const res = await kirimApi("POST", "/summary/program/form", { docs: [doc], token, dibuat: tanggal });
+            if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || sebabHttp(res.status));
             window.open(URL.createObjectURL(await res.blob()), "_blank", "noopener");
         } catch (e) {
-            setPesan({ tone: "neg", teks: `Form gagal dibuat: ${e instanceof Error ? e.message : e}` });
+            setPesan({ tone: "neg", teks: `Form gagal dibuat: ${e instanceof Error && !(e instanceof TypeError) ? e.message : sebabHttp(0)}` });
         } finally { setSibuk(null); }
     }
 
@@ -154,17 +165,17 @@ export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
                         {tahan.map((f, i) => {
                             const r = rule(f.rule_id);
                             return (
-                                <article key={i} className="fi-card" style={{ padding: 12, marginBottom: 8 }}>
+                                <article key={`${i}-${f.rule_id}`} className="fi-card" style={{ padding: 12, marginBottom: 8 }}>
                                     <p><StatusBadge tone={f.tingkat === "kritis" ? "neg" : "warn"}>{f.tingkat === "kritis" ? "Kritis" : "Perlu cek"}</StatusBadge>{" "}
                                         <span className="fi-mono fi-small">{noSurat(f.program_id)}{f.rule_id ? ` · ${f.rule_id}` : ""}</span> {f.pesan.replace(/^Penjaga: /, "")}</p>
                                     {r && (<>
                                         <p className="fi-small"><b>{r.barang.nama_di_surat}</b> · {r.barang.kode_barang.length} kode · surat hal. {r.sumber.halaman ?? "?"}: <i>“{r.sumber.kutipan}”</i></p>
                                         <div className="fi-formgrid">
-                                            <FormField label="Minimum">{(a) => <input {...a} className="fi-input" inputMode="decimal" disabled={!bolehUbah} value={r.ketentuan.min ?? ""} onChange={(e) => ubah(r.rule_id, (x) => ({ ...x, ketentuan: { ...x.ketentuan, min: angka(e.target.value) } }))} />}</FormField>
-                                            <FormField label="Maksimum">{(a) => <input {...a} className="fi-input" inputMode="decimal" disabled={!bolehUbah} value={r.ketentuan.max ?? ""} onChange={(e) => ubah(r.rule_id, (x) => ({ ...x, ketentuan: { ...x.ketentuan, max: angka(e.target.value) } }))} />}</FormField>
+                                            <IsianAngka label="Minimum" disabled={!bolehUbah} nilai={r.ketentuan.min} onSelesai={(v) => ubah(r.rule_id, (x) => ({ ...x, ketentuan: { ...x.ketentuan, min: v } }))} />
+                                            <IsianAngka label="Maksimum" disabled={!bolehUbah} nilai={r.ketentuan.max} onSelesai={(v) => ubah(r.rule_id, (x) => ({ ...x, ketentuan: { ...x.ketentuan, max: v } }))} />
                                             <FormField label="Satuan">{(a) => <input {...a} className="fi-input" disabled={!bolehUbah} value={r.ketentuan.satuan ?? ""} onChange={(e) => ubah(r.rule_id, (x) => ({ ...x, ketentuan: { ...x.ketentuan, satuan: e.target.value.toUpperCase() || null } }))} />}</FormField>
-                                            {r.benefit.komponen.map((k, j) => <FormField key={j} label={`${k.nama} (${k.satuan}, beban ${k.beban})`}>{(a) => <input {...a} className="fi-input" inputMode="decimal" disabled={!bolehUbah} value={k.nilai} onChange={(e) => ubah(r.rule_id, (x) => { x.benefit.komponen[j].nilai = angka(e.target.value) ?? 0; return x; })} />}</FormField>)}
-                                            {r.benefit.bonus && <FormField label={`Bonus (${r.benefit.bonus.satuan})`}>{(a) => <input {...a} className="fi-input" inputMode="decimal" disabled={!bolehUbah} value={r.benefit.bonus?.qty ?? ""} onChange={(e) => ubah(r.rule_id, (x) => { if (x.benefit.bonus) x.benefit.bonus.qty = angka(e.target.value) ?? 0; return x; })} />}</FormField>}
+                                            {r.benefit.komponen.map((k, j) => <IsianAngka key={j} label={`${k.nama} (${k.satuan}, beban ${k.beban})`} satuan={k.satuan} disabled={!bolehUbah} nilai={k.nilai} onSelesai={(v) => ubah(r.rule_id, (x) => { x.benefit.komponen[j].nilai = v ?? 0; return x; })} />)}
+                                            {r.benefit.bonus && <IsianAngka label={`Bonus (${r.benefit.bonus.satuan})`} disabled={!bolehUbah} nilai={r.benefit.bonus.qty} onSelesai={(v) => ubah(r.rule_id, (x) => { if (x.benefit.bonus) x.benefit.bonus.qty = v ?? 0; return x; })} />}
                                             {r.benefit.bonus && <FormField label="Satuan bonus">{(a) => <input {...a} className="fi-input" disabled={!bolehUbah} value={r.benefit.bonus?.satuan ?? ""} onChange={(e) => ubah(r.rule_id, (x) => { if (x.benefit.bonus) x.benefit.bonus.satuan = e.target.value.toUpperCase(); return x; })} />}</FormField>}
                                             <FormField label="Teks di Form">{(a) => <input {...a} className="fi-input" disabled={!bolehUbah} value={r.benefit.teks_tampilan} onChange={(e) => ubah(r.rule_id, (x) => ({ ...x, benefit: { ...x.benefit, teks_tampilan: e.target.value } }))} />}</FormField>
                                         </div>

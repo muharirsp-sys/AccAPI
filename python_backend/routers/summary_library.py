@@ -5,6 +5,7 @@ Main Functions: list/get/save/publish/withdraw/source/simulate; versi terbit ter
 Side Effects: SQLite read/write dan respons PDF privat; tidak menulis faktur.
 """
 import json
+import re
 from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import ValidationError
@@ -71,6 +72,26 @@ def resolve_kode_barangs(rows, content):
         satu["no"] = str(nomor)
         bersih.append(satu)
     return bersih
+
+
+def lepas_kode_lama(rows, tersimpan):
+    """Baris yang kelompok/varian/gramasi/kemasannya diubah tidak boleh membawa kode barang lamanya.
+
+    `resolve_kode_barangs` mendahulukan kode yang sudah ada, jadi varian yang dibetulkan di layar
+    tetap terbit dengan barang yang lama. Kode yang ikut diganti orang (berkas baris) dibiarkan.
+    """
+    def pilihan(row):
+        return [{" ".join(x.split()).upper() for x in re.split(r"[,&]", str(row.get(k) or "")) if x.strip()}
+                for k in ("kelompok", "variant", "gramasi", "kemasan")]
+
+    lama = {row["id"]: row for row in tersimpan or [] if row.get("id")}
+    hasil = []
+    for row in rows:
+        asal = lama.get(row.get("id"))
+        if asal and pilihan(row) != pilihan(asal) and str(row.get("kode_barangs") or "") == str(asal.get("kode_barangs") or ""):
+            row = {**row, "kode_barangs": ""}
+        hasil.append(row)
+    return hasil
 
 
 async def read_body(request):
@@ -182,7 +203,6 @@ def gabung_bulan(sumber, principal, awal, akhir):
 async def bulanan(request: Request):
     """Form Summary + Dataset SATU BULAN: publikasi principal itu ditambah baris editor di bawahnya."""
     import calendar
-    import re
     from datetime import date
 
     from routers.summary import summary_manual_generate
@@ -249,7 +269,7 @@ async def save(request: Request, draft_id: str):
         raise HTTPException(400, "Format baris draft tidak valid")
     content = draft["content"]
     simpan = [{key: row.get(key, "") for key in BARIS_DRAFT} for row in rows]
-    content["rows"] = resolve_kode_barangs(simpan, content)
+    content["rows"] = resolve_kode_barangs(lepas_kode_lama(simpan, content.get("rows")), content)
     content["period"] = period
     content.pop("programs", None)
     with connect() as db:

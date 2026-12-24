@@ -1,6 +1,6 @@
 /** Tujuan: Pengaturan Summary (Fiori): koreksi detail program, strata, SKU, dan syarat outlet dari paket Summary, lalu terbitkan aturan untuk order lewat dialog.
  * Caller: halaman Summary (tombol Pengaturan Summary) dan halaman Realisasi program. Dependensi: FastAPI /summary/review (lib/apiBase, CSRF dari /api/me), komponen Fiori, lib/tampil.
- * Main Functions: SettingsPage, request, save, terbitkan, download; ringkasan singkat dan detail terpisah; tombol paket rujukan dari GET /summary/review/reference.
+ * Main Functions: SettingsPage, IsianDaftar, request, save, terbitkan, download; ringkasan singkat dan detail terpisah; tombol paket rujukan dari GET /summary/review/reference.
  * Side Effects: HTTP impor/koreksi/publikasi eksplisit dan unduh paket lokal.
  */
 "use client";
@@ -13,6 +13,7 @@ import { Button, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, 
 import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
 import { resolveApiBase } from "@/lib/apiBase";
 import { KOSONG, sebabHttp } from "@/lib/tampil";
+import { pisahKoma } from "../pilihan";
 
 type Tier = Record<string, string | number | boolean | null>;
 type Settings = Record<string, string | number | boolean | null | string[] | number[] | Tier[]>;
@@ -46,6 +47,14 @@ async function request(url: string, method = "GET", payload?: unknown) {
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(typeof result.detail === "string" && result.detail ? result.detail : sebabHttp(response.status));
   return result;
+}
+
+/** Daftar berpisah koma: selama isinya sama, yang tampil tulisan pengetik ("A," tetap "A,"); kalau tidak, koma yang baru diketik langsung hilang. */
+function IsianDaftar({ nilai, onUbah, panjang, ...a }: { nilai: string[]; onUbah: (v: string[]) => void; panjang?: boolean; id: string }) {
+  const [teks,setTeks] = useState("");
+  const props = { ...a, className: "fi-input", value: teks && pisahKoma(teks).join() === nilai.join() ? teks : nilai.join(", "),
+    onChange: (e: { target: { value: string } }) => { setTeks(e.target.value); onUbah(pisahKoma(e.target.value)); } };
+  return panjang ? <textarea rows={3} {...props}/> : <input {...props}/>;
 }
 
 /** Gulir halus hanya bila pengguna tidak meminta gerak berkurang. */
@@ -203,14 +212,14 @@ export default function SettingsPage() {
         </div>
         <p className="fi-small fi-muted">Nilai persen ditulis sebagai angka persen, misalnya 5. Nilai yang kosong belum ditetapkan.</p>
         <div className="fi-formgrid">
-          {([['outlet_codes','Kode outlet'],['include_tags','Peserta wajib'],['exclude_tags','Peserta dikecualikan'],['region','Wilayah'],['exclusive_with','Tidak boleh digabung dengan']] as const).map(([key,label])=><FormField key={key} label={`${label} (pisahkan koma)`}>{(a)=><input {...a} className="fi-input" value={(detail.settings[key] as string[]||[]).join(', ')} onChange={e=>update(key,e.target.value.split(',').map(v=>v.trim()).filter(Boolean))}/>}</FormField>)}
+          {([['outlet_codes','Kode outlet'],['include_tags','Peserta wajib'],['exclude_tags','Peserta dikecualikan'],['region','Wilayah'],['exclusive_with','Tidak boleh digabung dengan']] as const).map(([key,label])=><FormField key={key} label={`${label} (pisahkan koma)`}>{(a)=><IsianDaftar {...a} nilai={detail.settings[key] as string[]||[]} onUbah={v=>update(key,v)}/>}</FormField>)}
         </div>
         <div className="fi-btnrow">
           {([['outlet_list_required','Wajib daftar outlet'],['history_required','Memerlukan riwayat pembelian']] as const).map(([key,label])=><label key={key} className="fi-check"><input type="checkbox" checked={detail.settings[key]===true} onChange={e=>update(key,e.target.checked)}/>{label}</label>)}
         </div>
         <details><summary className="fi-title-3" style={{cursor:"pointer"}}>SKU terpilih ({detail.kode_barang.length})</summary>
           <div style={{display:"grid",gap:10,marginTop:10}}>
-            <FormField label="Kode barang, pisahkan koma">{(a)=><textarea {...a} className="fi-input" rows={3} value={detail.kode_barang.join(', ')} onChange={e=>{setDetail({...detail,kode_barang:e.target.value.split(',').map(v=>v.trim()).filter(Boolean)});setDirty(true);}}/>}</FormField>
+            <FormField label="Kode barang, pisahkan koma">{(a)=><IsianDaftar {...a} panjang nilai={detail.kode_barang} onUbah={v=>{setDetail({...detail,kode_barang:v});setDirty(true);}}/>}</FormField>
             <ul className="fi-small" style={{maxHeight:"14rem",overflowY:"auto",listStyle:"none",padding:0}}>{detail.kode_barang.map(c=><li key={c}><span className="fi-mono">{c}</span>: {pack.content.master[c]?.name||'Kode belum dikenali'}</li>)}</ul>
           </div>
         </details>
