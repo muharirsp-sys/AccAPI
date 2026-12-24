@@ -104,6 +104,18 @@ test("sinkron izin grup: audit memuat added/removed terurut, kunci ganda dibuang
     assert.deepEqual(reads.filter((r) => r.table === groupPermission).map((r) => [r.via, r.where]), [["tx", PERMS_OF_G1]], "kunci lama wajib dibaca di dalam transaksi");
 });
 
+test("selisih: hanya yang diubah layar yang ditulis; izin yang baru ditambahkan admin lain tidak ikut tercabut", async () => {
+    // Layar melihat [finance.view, finance.approve]; sebelum disimpan, admin lain menambahkan payments.view.
+    const { status, writes, audit } = await patchAs({ ubahIzin: { tambah: ["finance.export"], cabut: ["finance.approve"] } }, ["finance.view", "finance.approve", "payments.view"]);
+    assert.equal(status, 200);
+    assert.deepEqual(audit?.detail, { keyCount: 3, added: ["finance.export"], removed: ["finance.approve"] });
+    assert.deepEqual((writes.find((w) => w.op === "insert" && w.table === groupPermission)?.values as { permissionKey: string }[]).map((r) => r.permissionKey), ["finance.view", "payments.view", "finance.export"]);
+    // Sudah dikerjakan admin lain: tidak ada yang berubah, dan jejaknya berkata begitu.
+    assert.deepEqual((await patchAs({ ubahIzin: { tambah: ["finance.view"], cabut: ["finance.approve"] } }, ["finance.view"])).audit?.detail, { keyCount: 1, added: [], removed: [] });
+    const salah = await patchAs({ ubahIzin: { tambah: ["finance.nope"], cabut: [] } }, ["finance.view"]);
+    assert.deepEqual([salah.status, salah.writes], [400, []]);
+});
+
 test("kosongkan izin: semua kunci lama tercatat dicabut, tanpa insert kosong", async () => {
     const { status, writes, audit } = await patchAs({ permissions: [] }, ["finance.view", "finance.approve"]);
     assert.equal(status, 200);

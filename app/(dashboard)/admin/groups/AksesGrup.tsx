@@ -31,7 +31,8 @@ import { CAPABILITY_KEYS, PERMISSION_MODULES, PERMISSION_REGISTRY, isValidPermis
 
 type Anggota = { userId: string; userName: string; userEmail: string; isPrimary: boolean };
 type DetailGrup = { group: { id: string; name: string; description: string | null; isPreset: boolean }; permissions: string[]; members: Anggota[] };
-type Draf = { name: string; description: string; perms: Set<string> };
+/** `dasar` = izin yang terlihat saat mulai diubah. Yang dikirim selisihnya, jadi izin yang ditambahkan admin lain sesudah itu tidak tercabut. */
+type Draf = { name: string; description: string; perms: Set<string>; dasar: Set<string> };
 type Dialog = "simpan" | "hapus" | "baru" | "buang" | "tambah" | { keluar: string };
 
 const AKSI = actionLabels as Record<string, string>;
@@ -61,12 +62,13 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
     const groups = grupL.data?.groups ?? [];
     const users = userL.data?.users ?? [];
     const det = detailL.data && detailL.data.group.id === pilihId ? detailL.data : null;
-    // Kunci di DB yang tak ada di registry (usang) tidak tampil dan tidak ikut draf: dikirim TANPA kunci itu (server menolak KUNCI_TIDAK_VALID),
-    // diumumkan di Object Page dan di dialog selisih, dan tercatat dicabut oleh server saat izin disimpan.
-    const asli: Draf | null = det ? { name: det.group.name, description: det.group.description ?? "", perms: new Set(det.permissions.filter(isValidPermissionKey)) } : null;
+    // Kunci di DB yang tak ada di registry (usang) tidak tampil dan tidak ikut draf: diumumkan di Object Page dan di dialog selisih, lalu ikut
+    // dicabut (dan tercatat) saat izin disimpan.
+    const izinAsli = new Set(det?.permissions.filter(isValidPermissionKey));
+    const asli: Draf | null = det ? { name: det.group.name, description: det.group.description ?? "", perms: izinAsli, dasar: izinAsli } : null;
     const usang = det ? det.permissions.filter((k) => !isValidPermissionKey(k)).sort() : [];
     const nilai = draf ?? asli;
-    const sel = asli && nilai ? selisihIzin(asli.perms, nilai.perms) : { ditambah: [], dicabut: [] };
+    const sel = nilai ? selisihIzin(nilai.dasar, nilai.perms) : { ditambah: [], dicabut: [] };
     const infoBerubah = Boolean(asli && nilai && (nilai.name.trim() !== asli.name || nilai.description.trim() !== asli.description));
     const izinBerubah = sel.ditambah.length + sel.dicabut.length > 0;
     const berubah = izinBerubah || infoBerubah;
@@ -367,7 +369,7 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                 onConfirm={() => jalankan(async () => {
                     if (!det || !nilai || !asli) return "";
                     await tulisAdmin(`/api/admin/groups/${det.group.id}`, "PATCH", {
-                        ...(izinBerubah ? { permissions: [...nilai.perms] } : {}),
+                        ...(izinBerubah ? { ubahIzin: { tambah: sel.ditambah, cabut: [...sel.dicabut, ...usang] } } : {}),
                         ...(infoBerubah ? { ...(det.group.isPreset ? {} : { name: nilai.name.trim() }), description: nilai.description.trim() } : {}),
                     });
                     setDraf(null);
@@ -396,7 +398,7 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                         <ul className="fi-titik" aria-label="Kunci usang dibuang">
                             {usang.map((k) => <li key={k} className="fi-small">− {permissionKeyLabel(k)} (usang, tidak dikenal registry)</li>)}
                         </ul>
-                        <p className="fi-small fi-subtle">Ada di grup ini tetapi sudah tidak terdaftar. Dikirim tanpa kunci itu; tercatat dicabut di riwayat.</p>
+                        <p className="fi-small fi-subtle">Ada di grup ini tetapi sudah tidak terdaftar. Ikut dicabut dan tercatat di riwayat.</p>
                     </div>
                 )}
                 {cabutKelola && (
