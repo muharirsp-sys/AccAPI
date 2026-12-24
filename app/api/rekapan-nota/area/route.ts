@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
     const terima = (body.terima ?? [])
         .map((t) => ({ kode: String(t.kode ?? "").trim(), area: String(t.area ?? "").trim().toUpperCase() }))
         .filter((t) => t.kode && t.area);
-    if (!terima.length) return NextResponse.json({ error: "terima[] {kode, area} wajib." }, { status: 400 });
+    if (!terima.length) return NextResponse.json({ error: "Pilih outlet dan areanya dulu." }, { status: 400 });
 
     // Satu kode outlet = semua baris customer berakhiran principal-nya (C-500003-HZ, -KN, ...): area lokasi toko.
     const r = await pool.query<{ kode: string }>(

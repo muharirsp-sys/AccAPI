@@ -89,7 +89,7 @@ async function mockFk(page: Page, opsi: Opsi) {
         if (p === "checkin" && opsi.checkinLuarRadius) {
             return route.fulfill(req.postDataJSON().alasanLuarRadius ? json({ success: true, id: "x", diajukanKeIt: true })
                 : json({ ok: false, kode: "DI_LUAR_RADIUS", jarakM: 85, radiusM: 20, statusTitik: "fix",
-                    error: "Lokasi check-in Anda ±85 m dari titik toko (batas 20 m untuk titik fix; akurasi GPS ±12 m). Pastikan Anda di depan toko lalu tekan Coba lagi, atau ajukan ke IT dengan alasan bila titik toko memang keliru." }, 409));
+                    error: "Lokasi check-in Anda ±85 m dari titik toko. Batasnya 20 m, ditambah 0 m karena akurasi GPS ponsel ±12 m. Pastikan Anda di depan toko, lalu tekan Coba lagi. Bila titik tokonya yang salah, ajukan ke IT dengan alasannya." }, 409));
         }
         if (req.method() === "POST" && opsi.tundaPostMs) await new Promise((r) => setTimeout(r, opsi.tundaPostMs));
         if (p === "reports" && req.method() === "GET") {
@@ -247,7 +247,7 @@ test("Kirim status hanya untuk salesman pemilik rute: SPV memilih salesman timny
     await expect(daftar.getByRole("listitem")).toHaveCount(4, NAV);
     const kirim = r.getByRole("button", { name: /Kirim status rute/ });
     await expect(kirim).toBeDisabled();
-    await expect(kirim).toHaveAttribute("title", "Hanya salesman pemilik rute yang mengirim status rute; tampilan ini baca-saja.");
+    await expect(kirim).toHaveAttribute("title", "Status rute hanya bisa dikirim salesman pemilik rute. Anda hanya bisa melihat.");
     await expect(daftar.getByRole("button", { name: "Prioritas TOKO B" })).toBeDisabled();
     expect(m.tulis).toHaveLength(0);
 });
@@ -258,7 +258,7 @@ test("Rute hari ini: galat ≠ kosong; tanpa sinyal disebut sinyal; kosong = tid
     await page.goto("/form-kontrol?tab=ao", NAV);
     const r = page.getByRole("region", { name: "Rute hari ini" });
     await expect(r.getByRole("alert")).toContainText("Rute gagal dimuat", NAV);
-    await expect(r.getByRole("alert")).toContainText("Ini bukan rute kosong");
+    await expect(r.getByRole("alert")).toContainText("Rutenya bukan kosong");
     await expect(r.getByText("Tidak ada rute terjadwal")).toHaveCount(0);
     await expect(r.getByRole("button", { name: "Kirim status rute…" })).toBeDisabled();
     opsi.ruteGagal = "putus";
@@ -310,7 +310,7 @@ test("Tanggal = WITA: 07.30 WITA (UTC masih kemarin) → rute, kirim status, lap
     await lap.getByRole("button", { name: "Lihat laporan kemarin" }).click();
     await expect(lap.getByText("Kamis, 8 Okt 2026 · WITA")).toBeVisible();
     await expect(lap.getByRole("button", { name: "Kirim laporan ke SPV…" })).toBeDisabled();
-    await expect(lap.getByText("Laporan kemarin tidak bisa dikirim mundur").first()).toBeVisible();
+    await expect(lap.getByText("Laporan kemarin tidak bisa dikirim hari ini").first()).toBeVisible();
     expect(postKe(m.tulis, "/reports")).toHaveLength(1);
     await lap.getByRole("button", { name: "Hari ini", exact: true }).click();
 
@@ -329,7 +329,7 @@ test("Kunjungan: status tersimpan tampil lagi, Kembali di setiap langkah; Mercha
     await expect(main.getByRole("heading", { level: 1, name: "TOKO C" })).toBeVisible(NAV);
     await expect(langkah).toContainText("Status");
     // #5: status tersimpan tampil lagi (tetap wajib dikonfirmasi).
-    await expect(main.getByRole("radio", { name: /TIDAK ORDER/ })).toBeChecked();
+    await expect(main.getByRole("radio", { name: /Tidak order/ })).toBeChecked();
     await expect(main.getByLabel("Alasan tidak order")).toHaveValue("R03");
     await expect(main.getByLabel("Catatan")).toHaveValue("stok lama");
     await main.getByRole("button", { name: "Kembali", exact: true }).click();
@@ -348,12 +348,12 @@ test("Kunjungan: status tersimpan tampil lagi, Kembali di setiap langkah; Mercha
     // P3: Kembali ke Status yang sudah dikonfirmasi lalu maju tanpa perubahan = Lanjut tanpa menulis ulang.
     await main.getByRole("button", { name: "Kembali", exact: true }).click();
     await expect(langkah).toContainText("Status");
-    await expect(main.getByText("Tersimpan: TIDAK ORDER.")).toBeVisible();
+    await expect(main.getByText("Tersimpan: Tidak order.")).toBeVisible();
     await expect(main.getByRole("button", { name: "Simpan & lanjut" })).toHaveCount(0);
     await main.getByRole("button", { name: "Lanjut", exact: true }).click();
     await expect(langkah).toContainText("Check-out");
     expect(postKe(m.tulis, "/ao-control")).toHaveLength(1);
-    await expect(main.getByText("TIDAK ORDER · R03 · Produk belum terpajang")).toBeVisible();
+    await expect(main.getByText("Tidak order · R03 · Produk belum terpajang")).toBeVisible();
     // Owner 16 Nov 2026: Merchandising nonaktif — tidak ada di alur, tidak ada POST merchandising, ringkasan tanpa baris Merchandising.
     await expect(main.getByRole("list", { name: "Langkah kunjungan" })).not.toContainText("Merchandising");
     await expect(main.getByRole("list", { name: "Merchandising" })).toHaveCount(0);
@@ -394,7 +394,7 @@ test.skip("Merchandising (nonaktif sejak 16 Nov 2026 — MERCHANDISING_AKTIF; ak
     await expect(langkah).toContainText("Check-out");
     const merch = postKe(m.tulis, "/merchandising");
     expect(merch.at(-1)).toEqual({ salesCode: "S-01", custCode: "C-03", principle: "GODREJ", date: HARI_INI, produkJelas: true, displayRapi: true, dibersihkan: true, ditataulang: true, posisiMudah: true, semuaSku: true, stepPhotos: null, note: null, itemSuper: [] });
-    await expect(main.getByText("TIDAK ORDER · R03 · Produk belum terpajang")).toBeVisible();
+    await expect(main.getByText("Tidak order · R03 · Produk belum terpajang")).toBeVisible();
     // Kembali dari Check-out → Merchandising tersimpan (Lanjut tanpa kirim ulang).
     await main.getByRole("button", { name: "Kembali", exact: true }).click();
     await expect(langkah).toContainText("Merchandising");
@@ -419,7 +419,7 @@ test("Kunjungan Toko tutup (R15, owner 8 Okt): merchandising dilewati, foto bukt
     await expect(main.getByRole("button", { name: "Simpan & lanjut" })).toBeDisabled(); // tanpa alasan = tidak bisa maju
     await main.getByLabel("Alasan tidak order").selectOption("R15");
     await main.getByLabel("Catatan").fill("Pintu tertutup sejak pagi");
-    await expect(main.getByRole("status").filter({ hasText: "Toko tutup:" })).toContainText("merchandising dilewati");
+    await expect(main.getByRole("status").filter({ hasText: "Toko tutup:" })).toContainText("Kunjungan selesai tanpa order");
     await expect(main.getByRole("button", { name: "Simpan & lanjut" })).toBeDisabled(); // kondisi toko wajib (owner 22 Des 2026)
     await main.getByLabel("Kondisi toko").selectOption("tutup_sementara");
     await main.getByRole("button", { name: "Simpan & lanjut" }).click();
@@ -428,7 +428,7 @@ test("Kunjungan Toko tutup (R15, owner 8 Okt): merchandising dilewati, foto bukt
     await expect(langkah).toContainText("Foto bukti & check-out");
     await expect(main.getByRole("list", { name: "Langkah kunjungan" })).not.toContainText("Merchandising"); // nonaktif sejak 16 Nov 2026
     await expect(main.getByRole("heading", { name: "Foto bukti toko tutup" })).toBeVisible();
-    await expect(main.getByText("TIDAK ORDER · R15 · Toko tutup")).toBeVisible();
+    await expect(main.getByText("Tidak order · R15 · Toko tutup")).toBeVisible();
     expect(postKe(m.tulis, "/ao-control")).toEqual([{ salesCode: "S-01", custCode: "C-03", principle: "GODREJ", date: HARI_INI, status: "not_order", noOrderReasonCode: "R15", noOrderNote: "Pintu tertutup sejak pagi", kondisiToko: "tutup_sementara", kondisiCatatan: "" }]);
     // Kembali dari foto bukti → Status (bukan Merchandising).
     await main.getByRole("button", { name: "Kembali", exact: true }).click();
@@ -497,7 +497,7 @@ test("Kunjungan di luar radius titik toko (owner 14 Nov 2026): jarak tampil, Cob
     const kamera = page.getByRole("dialog", { name: "Selfie check-in" });
     await kamera.locator('input[type="file"]').setInputFiles({ name: "toko.png", mimeType: "image/png", buffer: PNG });
     await kamera.getByRole("button", { name: /Gunakan/ }).click();
-    await expect(main.getByRole("alert")).toContainText("±85 m dari titik toko (batas 20 m");
+    await expect(main.getByRole("alert")).toContainText("±85 m dari titik toko. Batasnya 20 m");
     await expect(langkah).toContainText("Check-in");
     const ajukan = main.getByRole("button", { name: "Ajukan ke IT & lanjutkan" });
     await expect(ajukan).toBeDisabled();
@@ -505,10 +505,10 @@ test("Kunjungan di luar radius titik toko (owner 14 Nov 2026): jarak tampil, Cob
     await main.getByRole("button", { name: "Coba lagi" }).click();
     await expect(main.getByRole("alert")).toContainText("±85 m");
     expect(postKe(m.tulis, "/checkin")).toHaveLength(2);
-    await main.getByLabel(/Alasan untuk IT/).fill("titik toko di peta salah, toko di belakang pasar");
+    await main.getByLabel(/Kenapa lokasi Anda jauh/).fill("titik toko di peta salah, toko di belakang pasar");
     await ajukan.click();
     await expect(langkah).toContainText("Stok");
-    await expect(main.getByRole("status").filter({ hasText: "Diajukan ke IT." })).toContainText("Lokasi check-in Anda di luar radius titik toko");
+    await expect(main.getByRole("status").filter({ hasText: "Diajukan ke IT." })).toContainText("Lokasi check-in Anda jauh dari titik toko");
     const ci = postKe(m.tulis, "/checkin");
     expect(ci).toHaveLength(3);
     expect(ci[0].alasanLuarRadius).toBeUndefined();
@@ -526,7 +526,7 @@ test("Akun form_kontrol.view tanpa submit: tombol tulis nonaktif dengan alasan, 
     await expect(kirim).toHaveAttribute("title", /belum punya izin/);
     await page.goto(`/form-kontrol/visit/C-03?salesCode=S-01&principle=GODREJ&date=${HARI_INI}`, NAV);
     const main = page.locator("main");
-    await expect(main.getByRole("status").filter({ hasText: "Hanya lihat." })).toBeVisible(NAV);
+    await expect(main.getByRole("status").filter({ hasText: "Hanya bisa dilihat." })).toBeVisible(NAV);
     await expect(main.getByRole("button", { name: "Simpan & lanjut" })).toHaveAttribute("title", /belum punya izin/);
     expect(m.tulis).toHaveLength(0);
 });
@@ -559,7 +559,7 @@ test("Toko tidak order + Laporan harian: galat ≠ kosong/nol; simpan alasan per
     await page.goto("/form-kontrol?tab=laporan", NAV);
     const lap = page.getByRole("region", { name: "Laporan kunjungan" });
     await expect(lap.getByRole("alert")).toContainText("Laporan gagal dimuat", NAV);
-    await expect(lap.getByRole("alert")).toContainText("Angka tidak ditampilkan agar tidak terbaca sebagai nol.");
+    await expect(lap.getByRole("alert")).toContainText("Angkanya belum ditampilkan supaya tidak dikira nol.");
     await expect(lap.getByText("Total toko JKS")).toHaveCount(0);
 });
 
@@ -617,7 +617,7 @@ test("Order Sales: toko rute, harga per baris, satuan salah + harga belum ada di
     // Satuan PCS ditolak server untuk A-1 (SATUAN_SALAH per baris); harga A-4 hilang di server sesudah dipilih (HARGA_BELUM_ADA) — keduanya per baris.
     m.next.preview = (b) => {
         if (b.lines.some((l) => l.code === "A-1" && l.unit === "PCS")) {
-            return { status: 409, body: { ok: false, kode: "SATUAN_SALAH", error: "Satuan PCS tidak ada di master untuk A-1 (tersedia: KRT)", wrong_unit: [{ code: "A-1", unit: "PCS", known_units: ["KRT"] }] } };
+            return { status: 409, body: { ok: false, kode: "SATUAN_SALAH", error: "Satuan PCS tidak ada untuk A-1 di Accurate (yang ada: KRT)", wrong_unit: [{ code: "A-1", unit: "PCS", known_units: ["KRT"] }] } };
         }
         if (b.lines.some((l) => l.code === "A-4")) return { status: 409, body: { ok: false, kode: "HARGA_BELUM_ADA", error: "Harga belum tersedia dari Accurate untuk: A-4", missing: ["A-4"] } };
         return undefined;
@@ -719,7 +719,7 @@ test("Order Sales (P1): jawaban tidak pasti menahan Kirim → tepat 1 POST; Kiri
     await strip.getByRole("button", { name: "Kirim lagi…" }).click();
     const dlg = page.getByRole("dialog");
     await expect(dlg.getByRole("heading")).toHaveText("Kirim lagi order untuk PELANGGAN A?");
-    await expect(dlg).toContainText("DUA kali");
+    await expect(dlg).toContainText("dua kali");
     await dlg.getByRole("button", { name: "Batal" }).click();
     expect(m.kirim).toHaveLength(1);
     // Mengubah isian melepas tahanan.
@@ -740,7 +740,7 @@ test("Order Sales (owner 8 Okt): draf di ponsel — muat ulang menawarkan Pulihk
     const tawaran = main.getByRole("status").filter({ hasText: "Ada draf order di ponsel ini." });
     const { b1 } = await isiOrderSiap(page);
     await b1.getByLabel("Jumlah").fill("2");
-    await expect(main.getByText("tersimpan sebagai draf di ponsel ini, belum di server")).toBeVisible();
+    await expect(main.getByText("baru tersimpan sebagai draf di ponsel ini")).toBeVisible();
 
     // Muat ulang: tidak dipulihkan diam-diam; Pulihkan mengembalikan isian (tanggal tetap hari ini) dan membaca ulang master.
     await page.reload(NAV);
@@ -842,7 +842,7 @@ test.describe("ponsel 390 px (layar sentuh)", () => {
 
         await page.goto(`/form-kontrol/visit/C-03?salesCode=S-01&principle=GODREJ&date=${HARI_INI}`, NAV);
         const main = page.locator("main");
-        await expect(main.getByRole("radio", { name: /TIDAK ORDER/ })).toBeChecked(NAV);
+        await expect(main.getByRole("radio", { name: /Tidak order/ })).toBeChecked(NAV);
         await noOverflow(page);
         await target44(main);
         await page.screenshot({ path: "test-results/salesman/ponsel-kunjungan-status.png", fullPage: true });

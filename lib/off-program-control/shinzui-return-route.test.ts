@@ -89,7 +89,7 @@ assert.deepEqual(await missingResponse.json(), {
 
 for (const message of [
   "REM harus memuat tepat satu nomor invoice pada baris 5",
-  "Mapping KODE BARANG ambigu pada baris 7",
+  "Mapping KODE BARANG lebih dari satu pada baris 7",
 ] as const) {
   const response = await handler(() => {
     throw new Error(message);

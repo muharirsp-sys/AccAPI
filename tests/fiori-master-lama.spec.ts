@@ -275,13 +275,13 @@ test("Master Barang: galat bukan kosong, kosong, memuat; Finalisasi, Kamus Kode,
     expect(kirim[1]).toMatchObject({ action: "update_codebook", masterId: "mb1", codebook: [{ key: "k1", name: "KELOMPOK Z", code: "01" }] });
 
     // Adaptasi master lama: dialog dengan cakupan, hasil di strip.
-    await main.getByRole("button", { name: "Adaptasi master lama…" }).click();
+    await main.getByRole("button", { name: "Sesuaikan master lama…" }).click();
     dlg = page.getByRole("dialog");
-    await expect(dlg.getByRole("heading", { name: "Adaptasi semua master lama?" })).toBeVisible();
-    await dlg.getByRole("button", { name: "Adaptasi semua master" }).click();
+    await expect(dlg.getByRole("heading", { name: "Sesuaikan semua master lama?" })).toBeVisible();
+    await dlg.getByRole("button", { name: "Sesuaikan semua master" }).click();
     await expect(dlg).toBeHidden();
     expect(kirim.at(-1)).toEqual({ action: "adapt_legacy" });
-    await expect(main.getByRole("status").filter({ hasText: "Adaptasi selesai: 2 file diadaptasi, 5 tetap, 0 gagal." })).toBeVisible();
+    await expect(main.getByRole("status").filter({ hasText: "Penyesuaian selesai: 2 file disesuaikan, 5 tetap, 0 gagal." })).toBeVisible();
 
     mode = "kosong"; await page.reload();
     await expect(main.getByRole("heading", { name: "Belum ada master", exact: true })).toBeVisible(NAV);
@@ -300,13 +300,35 @@ test("Master Barang: galat bukan kosong, kosong, memuat; Finalisasi, Kamus Kode,
     await page.screenshot({ path: "test-results/fiori-master-lama-master-barang-360.png", fullPage: true });
 });
 
+test("Master Barang: selama rincian principal baru dimuat, tombol principal lama tidak ada; jawaban terlambat dibuang", async ({ page }) => {
+    let lepas!: () => void; const tahan = new Promise<void>((ok) => { lepas = ok; });
+    await page.route(path("/api/master-barang"), async (r) => {
+        const id = new URL(r.request().url()).searchParams.get("id");
+        if (!id) return r.fulfill(json({ ok: true, masters: ["A", "B", "C"].map((x) => ({ ...LIST_MB, id: x, principleName: `PRINCIPLE ${x}` })) }));
+        if (id === "B") await tahan;
+        return r.fulfill(json({ ok: true, master: detailMaster({ id, principleName: `PRINCIPLE ${id}` }) }));
+    });
+    await page.goto("/master-barang", NAV);
+    const main = page.locator("main"), daftar = main.getByRole("list", { name: "Daftar master barang" });
+    await expect(main.getByRole("heading", { level: 2, name: "PRINCIPLE A" })).toBeVisible(NAV);
+    await daftar.getByRole("button", { name: /PRINCIPLE B/ }).click();
+    await expect(main.getByRole("status").filter({ hasText: "Memuat master barang" })).toBeAttached();
+    await expect(main.getByRole("button", { name: "Finalisasi…" })).toHaveCount(0);
+    await daftar.getByRole("button", { name: /PRINCIPLE C/ }).click();
+    await expect(main.getByRole("heading", { level: 2, name: "PRINCIPLE C" })).toBeVisible();
+    const terlambat = page.waitForResponse((r) => r.url().includes("id=B"));
+    lepas(); await terlambat;
+    await expect(main.getByRole("heading", { level: 2, name: "PRINCIPLE C" })).toBeVisible();
+    await expect(main.getByRole("heading", { level: 2, name: "PRINCIPLE B" })).toHaveCount(0);
+});
+
 // ------------------------------------------------------------------------------------------------------ Laporan klaim
 const LAPORAN = {
     ok: true, rowCount: 2,
-    columns: [{ key: "claimWorkflowNo", label: "No Claim Workflow" }, { key: "status", label: "Status" }, { key: "totalClaim", label: "Total Claim" }, { key: "createdAt", label: "Dibuat" }],
+    columns: [{ key: "claimWorkflowNo", label: "No Claim Workflow" }, { key: "submissionStatus", label: "Status berkas" }, { key: "totalClaim", label: "Total klaim" }, { key: "createdAt", label: "Dibuat pada" }],
     rows: [
-        { claimWorkflowNo: "CLM/001/PA/10/2026", status: "Partially Paid", totalClaim: 12398750, createdAt: "2026-10-05T01:30:00Z" },
-        { claimWorkflowNo: "CLM/002/PA/10/2026", status: "Draft", totalClaim: 4700000, createdAt: "2026-10-04T06:00:00Z" },
+        { submissionId: "s1", claimWorkflowNo: "CLM/001/PA/10/2026", submissionStatus: "Partially Paid", totalClaim: 12398750, createdAt: "2026-10-05T01:30:00Z" },
+        { submissionId: "s2", claimWorkflowNo: "CLM/002/PA/10/2026", submissionStatus: "Draft", totalClaim: 4700000, createdAt: "2026-10-04T06:00:00Z" },
     ],
 };
 
@@ -350,14 +372,14 @@ test("Laporan klaim: memuat, kosong, galat tanpa pesan, bagian dan saringan, und
     const unduh = page.waitForEvent("download");
     await main.getByRole("button", { name: "Unduh CSV Ringkasan" }).click();
     expect((await unduh).suggestedFilename()).toBe("claim-summary-report.csv");
-    await expect(main.getByRole("status").filter({ hasText: "Unduhan CSV Ringkasan selesai." })).toBeVisible();
+    await expect(main.getByRole("status").filter({ hasText: "CSV Ringkasan sudah diunduh." })).toBeVisible();
 
     mode = "kosong"; await page.reload();
-    await expect(main.getByRole("heading", { name: "Tidak ada data untuk saringan ini" })).toBeVisible(NAV);
+    await expect(main.getByRole("heading", { name: "Tidak ada data yang cocok dengan filter" })).toBeVisible(NAV);
     mode = "galat"; await page.reload();
     await expect(main.getByRole("alert").filter({ hasText: "Server sedang bermasalah" })).toBeVisible(NAV);
     await expect(main.getByText(/Unexpected token/)).toHaveCount(0);
-    await expect(main.getByText("Tidak ada data untuk saringan ini")).toHaveCount(0); // galat bukan kosong
+    await expect(main.getByText("Tidak ada data yang cocok dengan filter")).toHaveCount(0); // galat bukan kosong
     mode = "kosongan"; await main.getByRole("button", { name: "Coba lagi" }).click();
     await expect(main.getByRole("alert").filter({ hasText: "Server sedang bermasalah" })).toBeVisible(NAV); // galat tanpa pesan tetap berisi
     mode = "data"; await main.getByRole("button", { name: "Coba lagi" }).click();
@@ -426,7 +448,7 @@ test("Pengaturan Summary: galat daftar bukan kosong, buka paket, koreksi, Terbit
     await main.getByRole("button", { name: "Periksa kelengkapan aturan" }).click();
     await expect(main.getByRole("status").filter({ hasText: "1 aturan siap ditinjau dan diterbitkan." })).toBeVisible();
     await expect(main.getByRole("button", { name: "Terbitkan untuk order…" })).toBeDisabled();
-    await main.getByLabel("Saya sudah memeriksa sumber, SKU, benefit, dan semua ketentuan.").check();
+    await main.getByLabel("Saya sudah memeriksa surat, SKU, manfaat, dan semua ketentuan.").check();
     await main.getByRole("button", { name: "Terbitkan untuk order…" }).click();
     const dlg = page.getByRole("dialog");
     await expect(dlg.getByRole("heading", { name: "Terbitkan aturan r1 untuk order?" })).toBeVisible();

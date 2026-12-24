@@ -165,7 +165,7 @@ export default function Rekonsiliasi({ permKeys }: { permKeys: string[] }) {
     return (
         <div className="fi-page" style={{ paddingBottom: 0 }}>
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">Rekonsiliasi</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">Rekonsiliasi</span></li></ol></nav>
                 <h1>Rekonsiliasi {labelJenis} {principal}</h1>
                 <p>{config.description} Tidak menulis ke Accurate.</p>
                 <Flow steps={langkah} label="Langkah rekonsiliasi" />
@@ -191,7 +191,7 @@ export default function Rekonsiliasi({ permKeys }: { permKeys: string[] }) {
                     {mapping.status === "memuat" && !mapping.data ? <Skeleton rows={2} label="Memuat mapping" />
                         : mapping.status === "galat" && !mapping.data ? <ErrorState title={`Mapping ${labelJenis} ${principal} gagal dimuat`} message={`${mapping.error}. Rekonsiliasi belum bisa dijalankan tanpa mapping.`} onRetry={muatMapping} />
                         : mapping.data?.active ? (
-                            <p className="fi-small" aria-label="Stempel versi mapping">Mapping aktif <b>Versi {mapping.data.active.version}</b> · <span>{mapping.data.active.originalName}</span> · <span>{mapping.data.active.uploadedByName}</span> · <span className="fi-subtle">{waktuWita(mapping.data.active.createdAt)}</span></p>
+                            <p className="fi-small" aria-label="Versi mapping aktif">Mapping aktif <b>Versi {mapping.data.active.version}</b> · <span>{mapping.data.active.originalName}</span> · <span>{mapping.data.active.uploadedByName}</span> · <span className="fi-subtle">{waktuWita(mapping.data.active.createdAt)}</span></p>
                         ) : <p className="fi-small fi-subtle">Belum ada mapping aktif.</p>}
                     {mapping.data && mapping.data.versions.length > 1 && (
                         <details className="fi-small" aria-label="Riwayat versi mapping">
@@ -201,7 +201,7 @@ export default function Rekonsiliasi({ permKeys }: { permKeys: string[] }) {
                     )}
                     {canManage && (
                         <div className="fi-page-bar">
-                            <FormField label="Ganti mapping" help="Workbook .xlsx, maksimal 10 MB.">{(a11y) => <input {...a11y} key={`map-${query}-${mapping.data?.versions.length ?? 0}`} className="fi-input" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => setMappingFile(e.target.files?.[0] ?? null)} />}</FormField>
+                            <FormField label="Ganti mapping" help="Berkas Excel (.xlsx), maksimal 10 MB.">{(a11y) => <input {...a11y} key={`map-${query}-${mapping.data?.versions.length ?? 0}`} className="fi-input" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => setMappingFile(e.target.files?.[0] ?? null)} />}</FormField>
                             {mappingFile && <Button variant="primary" icon={<Upload className="fi-icon" aria-hidden />} onClick={() => setDialog(true)} style={{ alignSelf: "end" }}>Aktifkan v{(mapping.data?.versions.reduce((m, v) => Math.max(m, v.version), 0) ?? 0) + 1}…</Button>}
                         </div>
                     )}
@@ -211,7 +211,7 @@ export default function Rekonsiliasi({ permKeys }: { permKeys: string[] }) {
 
             <Section title="3 · Berkas" subtitle={`${config.inputs.length} berkas wajib · format ${[...new Set(config.inputs.map((i) => i.extension))].join(" / ")}, maksimal 10 MB`}>
                 <div className="fi-sect-in">
-                    {!bolehJalankan && <MessageStrip tone="info" title="Baca saja.">{TANPA_IZIN}</MessageStrip>}
+                    {!bolehJalankan && <MessageStrip tone="info" title="Hanya bisa dilihat.">{TANPA_IZIN}</MessageStrip>}
                     <div className="fi-kcards">
                         {config.inputs.map((input) => { const f = fileFor(input.role); return (
                             <div key={input.role} className="fi-dropzone" data-ok={f ? "true" : undefined}>
@@ -241,7 +241,7 @@ export default function Rekonsiliasi({ permKeys }: { permKeys: string[] }) {
                             <div className="fi-kc" data-tone={hilang ? "neg" : undefined}><span>Tidak ditemukan</span><b>{number.format(hilang)}</b><small>di salah satu sisi</small></div>
                         </div>
                         <div className="fi-page-bar">
-                            <div className="fi-segs" role="group" aria-label="Saring hasil">
+                            <div className="fi-segs" role="group" aria-label="Filter hasil">
                                 <button type="button" aria-pressed={saring === "ISSUES_ONLY"} onClick={() => setSaring("ISSUES_ONLY")}>Masalah saja {number.format(masalah)}</button>
                                 <button type="button" aria-pressed={saring === "ALL"} onClick={() => setSaring("ALL")}>Semua {number.format(total)}</button>
                                 <button type="button" aria-pressed={saring === "MATCH_ONLY"} onClick={() => setSaring("MATCH_ONLY")}>Cocok {number.format(cocok)}</button>
@@ -249,24 +249,24 @@ export default function Rekonsiliasi({ permKeys }: { permKeys: string[] }) {
                                 {tidakImpor > 0 && <button type="button" aria-pressed={saring === "TIDAK_IMPOR"} onClick={() => setSaring("TIDAK_IMPOR")}>Tidak impor {number.format(tidakImpor)}</button>}
                                 {koreksi > 0 && <button type="button" aria-pressed={saring === "KOREKSI"} onClick={() => setSaring("KOREKSI")}>Koreksi {number.format(koreksi)}</button>}
                             </div>
-                            <FormField label="Saring status">{(a11y) => <select {...a11y} className="fi-input" value={saring} onChange={(e) => setSaring(e.target.value as Saring)}>
+                            <FormField label="Filter status">{(a11y) => <select {...a11y} className="fi-input" value={saring} onChange={(e) => setSaring(e.target.value as Saring)}>
                                 <option value="ISSUES_ONLY">Hanya bermasalah</option><option value="ALL">Semua status</option><option value="MATCH_ONLY">Hanya cocok</option>
                                 {statuses.filter((s) => s !== "MATCH").map((s) => <option key={s} value={s}>{statusLabel(s, principal)} ({number.format(count(s))})</option>)}
                             </select>}</FormField>
                         </div>
                     </div>
                     <ResponsiveTable<Row> title="Hasil rekonsiliasi" count={rows.length} columns={kolom} rows={rows} rowKey={(r) => `${dokumen(r)}|${produk(r)}|${"transactionClass" in r ? r.transactionClass : r.customerCode}|${r.status}|${r.status === "KOREKSI" && "principalSourceRows" in r ? r.principalSourceRows.join(",") : ""}`}
-                        empty={{ title: total === 0 ? "Tidak ada baris untuk dibandingkan" : masalah === 0 && saring === "ISSUES_ONLY" ? "Tidak ada masalah rekonsiliasi" : "Tidak ada hasil untuk saringan ini", message: total === 0 ? "Periksa berkas sumber dan daftar baris yang diabaikan." : masalah === 0 && saring === "ISSUES_ONLY" ? `${number.format(cocok)} baris cocok dan ${number.format(koreksi)} baris koreksi.` : "Ubah saringan status." }}
+                        empty={{ title: total === 0 ? "Tidak ada baris untuk dibandingkan" : masalah === 0 && saring === "ISSUES_ONLY" ? "Tidak ada masalah rekonsiliasi" : "Tidak ada hasil untuk filter ini", message: total === 0 ? "Periksa berkas sumber dan daftar baris yang diabaikan." : masalah === 0 && saring === "ISSUES_ONLY" ? `${number.format(cocok)} baris cocok dan ${number.format(koreksi)} baris koreksi.` : "Ubah filter status." }}
                         mobileItem={(r) => <ListItem doc={dokumen(r)} title={produk(r)} meta={penyebab(r).join(" · ")} badge={<StatusBadge tone={statusTone(r.status)}>{statusLabel(r.status, principal)}</StatusBadge>} />} />
                     <div className="fi-sect-in"><p className="fi-small fi-subtle">Kolom kelas transaksi, peringatan, pajak/total, dan baris sumber ikut di Ekspor XLSX.</p></div>
                 </Section>
             )}
 
-            <Section id="riwayat" title="Riwayat run" subtitle="20 per halaman" className="fi-region-riwayat">
+            <Section id="riwayat" title="Riwayat" subtitle="20 per halaman" className="fi-region-riwayat">
                 <div role="region" aria-label="Riwayat rekonsiliasi">
                     {riwayat.status === "memuat" && !riwayat.data ? <div className="fi-sect-in"><Skeleton rows={3} label="Memuat riwayat" /></div>
                         : riwayat.status === "galat" && !riwayat.data ? <div className="fi-sect-in"><ErrorState title="Riwayat belum termuat" message={riwayat.error} onRetry={muatRiwayat} /></div>
-                        : !riwayat.data?.length ? <EmptyState title={`Belum pernah dijalankan untuk ${labelJenis} ${principal}`} message={`Pilih ${config.inputs.length} berkas di atas. Hasil dan riwayat run muncul di sini.`} />
+                        : !riwayat.data?.length ? <EmptyState title={`Belum pernah dijalankan untuk ${labelJenis} ${principal}`} message={`Pilih ${config.inputs.length} berkas di atas. Hasil dan riwayatnya muncul di sini.`} />
                         : (
                             <>
                                 {riwayat.status === "galat" && <div className="fi-sect-in"><MessageStrip tone="neg" title="Gagal memuat ulang riwayat.">{riwayat.error} Yang tampil adalah hasil sebelumnya. <Button variant="tertiary" onClick={muatRiwayat}>Coba lagi</Button></MessageStrip></div>}
@@ -312,7 +312,7 @@ export default function Rekonsiliasi({ permKeys }: { permKeys: string[] }) {
                 facts={[
                     ["Sekarang", mapping.data?.active ? `v${mapping.data.active.version} · ${mapping.data.active.originalName} · ${mapping.data.active.uploadedByName}` : "Belum ada mapping aktif"],
                     ["Menjadi", mappingFile ? `${mappingFile.name} · ${fileSize(mappingFile.size)}` : ""],
-                    ["Riwayat run", "Tetap tercatat dengan versi mapping saat dijalankan"],
+                    ["Riwayat lama", "Tetap tercatat dengan versi mapping saat dijalankan"],
                 ]} />
         </div>
     );

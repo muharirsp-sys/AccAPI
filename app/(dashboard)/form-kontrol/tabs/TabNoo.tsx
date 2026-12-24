@@ -69,7 +69,7 @@ export default function TabNoo({ scope }: { scope: Scope }) {
     else if (rows.length === 0) {
         daftar = <EmptyState title="Belum ada pengajuan toko baru" message={salesman
             ? "Ajukan toko yang belum ada di Accurate dari Rute hari ini → Toko baru (NOO)."
-            : "Pengajuan salesman dalam cakupan Anda tampil di sini."} />;
+            : "Pengajuan dari salesman yang Anda pegang tampil di sini."} />;
     } else {
         daftar = (
             <div className="grid gap-4">
@@ -78,7 +78,7 @@ export default function TabNoo({ scope }: { scope: Scope }) {
                     <Section key={k} title={judul} subtitle={`${isi.length} toko${k !== "menunggu" && k !== "disetujui" && load.data?.selesaiTerpotong ? ` (${load.data.batasSelesai} terbaru)` : ""}`}>
                         {k !== "menunggu" && k !== "disetujui" && load.data?.selesaiTerpotong && (
                             <p className="fi-small fi-muted" style={{ padding: "8px 16px 0" }}>
-                                Hanya {load.data.batasSelesai} toko terdaftar/ditolak terbaru yang tampil; yang menunggu dan disetujui selalu tampil semua.
+                                Hanya {load.data.batasSelesai} toko terdaftar/ditolak terbaru yang tampil. Yang menunggu dan disetujui tampil semua.
                             </p>
                         )}
                         {isi.length === 0 ? <p className="fi-small fi-muted" style={{ padding: "8px 16px" }}>Tidak ada.</p> : (
@@ -104,7 +104,7 @@ export default function TabNoo({ scope }: { scope: Scope }) {
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="grid gap-1">
                     <h2 className="fi-title-2">Toko baru (NOO)</h2>
-                    <p className="fi-small fi-muted">Toko yang belum ada di Accurate: SPV menyetujui → Admin mendaftarkan di Accurate dan menautkan pelanggan → order bisa dibuat.</p>
+                    <p className="fi-small fi-muted">Toko yang belum ada di Accurate: SPV menyetujui → Admin mendaftarkan di Accurate dan menghubungkan pelanggannya → order bisa dibuat.</p>
                 </div>
                 <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={load.status === "memuat" && Boolean(load.data)} onClick={muatUlang}>Muat ulang</Button>
             </div>
@@ -156,7 +156,7 @@ function RincianNoo({ id, onBerubah }: { id: string; onBerubah: () => void }) {
             // Ditolak (mis. sudah diputuskan orang lain) atau tidak pasti → rincian & daftar dimuat ulang; dialog menampilkan kalimatnya.
             muatUlang(); onBerubah();
             throw e instanceof GagalKirim && e.tidakPasti
-                ? new Error(`Jawaban server belum pasti: belum diketahui tersimpan atau belum. Rincian dimuat ulang. Bila statusnya belum berubah, tekan ${tombol} lagi (aman, tidak tercatat dua kali).`)
+                ? new Error(`Jawaban server tidak jelas, jadi belum tentu tersimpan. Rincian dimuat ulang. Bila statusnya belum berubah, tekan ${tombol} lagi (aman, tidak tercatat dua kali).`)
                 : e;
         }
         setDialog(null); setPesan(berhasil); setGalat(""); muatUlang(); onBerubah();
@@ -174,7 +174,7 @@ function RincianNoo({ id, onBerubah }: { id: string; onBerubah: () => void }) {
         <div className="grid gap-4">
             {usang && (
                 <MessageStrip tone="neg" title="Gagal memuat ulang rincian.">
-                    {load.error} Yang tampil hasil sebelumnya. Status dan pilihan pelanggan bisa sudah berubah; aksi dikunci sampai muat ulang berhasil.{" "}
+                    {load.error} Yang tampil adalah hasil sebelumnya dan bisa sudah berubah. Tombol baru bisa dipakai sesudah berhasil dimuat ulang.{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatUlang}>Muat ulang</button>
                 </MessageStrip>
             )}
@@ -188,14 +188,14 @@ function RincianNoo({ id, onBerubah }: { id: string; onBerubah: () => void }) {
                 {galat && <MessageStrip tone="neg" title="Belum berhasil.">{galat}</MessageStrip>}
                 {r.status === "ditolak" && <MessageStrip tone="neg" title={`Ditolak ${r.diputuskanOlehNama ?? ""}`.trim()}>{r.alasanTolak}</MessageStrip>}
                 {r.status === "terdaftar" && <MessageStrip tone="pos" title={`Terdaftar sebagai ${r.customerNo}.`}>Order dan konfirmasi JKS memakai kode pelanggan ini (Kunjungan luar rute).</MessageStrip>}
-                {r.status === "disetujui" && !r.boleh.tautkan && <p className="fi-small fi-muted">Menunggu Admin mendaftarkan toko ini di Accurate lalu menautkannya.</p>}
+                {r.status === "disetujui" && !r.boleh.tautkan && <p className="fi-small fi-muted">Menunggu Admin mendaftarkan toko ini di Accurate lalu menghubungkannya.</p>}
             </div>
 
             {r.duplikat && (
                 <MessageStrip tone="warn" title={`NIK atau No. HP sama dengan ${r.duplikatDengan ?? "pengajuan toko baru lain"}.`}>
                     {pembanding ? `${pembanding.namaToko} (${LABEL_STATUS_NOO[pembanding.status]}, ${pembanding.salesCode}${pembanding.customerNo ? `, pelanggan ${pembanding.customerNo}` : ""}) · ${pembanding.alamat}. ` : ""}
                     Alasan salesman: {r.alasanDuplikat}
-                    {r.duplikatDikonfirmasi && " · Dikonfirmasi pemutus: pemilik sama."}
+                    {r.duplikatDikonfirmasi && " · SPV sudah memastikan pemiliknya sama."}
                 </MessageStrip>
             )}
 
@@ -203,7 +203,7 @@ function RincianNoo({ id, onBerubah }: { id: string; onBerubah: () => void }) {
                 <div className="fi-sect-in grid gap-3">
                     {fotoGagal ? (
                         <MessageStrip tone="warn" title="Foto toko gagal dimuat.">
-                            Foto ada di pengajuan ini tetapi belum terbaca (sinyal atau server).{" "}
+                            Foto ada di pengajuan ini, tetapi belum bisa dimuat (sinyal atau server).{" "}
                             <button type="button" className="fi-btn fi-btn--tertiary" onClick={() => { setFotoGagal(false); setFotoKe((n) => n + 1); }}>Muat ulang foto</button>
                         </MessageStrip>
                     ) : (
@@ -220,7 +220,7 @@ function RincianNoo({ id, onBerubah }: { id: string; onBerubah: () => void }) {
                         ["Cabang", r.branchName ?? KOSONG],
                         ["Diajukan", `${waktuWita(r.dibuatPada)} WITA`],
                         ...(r.diputuskanPada ? [[r.status === "ditolak" ? "Ditolak" : "Disetujui", `${r.diputuskanOlehNama ?? KOSONG} · ${waktuWita(r.diputuskanPada)} WITA`] as [string, ReactNode]] : []),
-                        ...(r.ditautkanPada ? [["Ditautkan", `${r.ditautkanOlehNama ?? KOSONG} · ${r.customerNo}`] as [string, ReactNode]] : []),
+                        ...(r.ditautkanPada ? [["Dihubungkan", `${r.ditautkanOlehNama ?? KOSONG} · ${r.customerNo}`] as [string, ReactNode]] : []),
                     ]} />
                 </div>
             </Section>
@@ -228,7 +228,7 @@ function RincianNoo({ id, onBerubah }: { id: string; onBerubah: () => void }) {
             <Section title="Lokasi GPS">
                 <div className="fi-sect-in grid gap-2">
                     <p className="fi-tnum">{r.lat.toFixed(6)}, {r.lng.toFixed(6)} · akurasi ± {Math.round(r.akurasi)} m</p>
-                    {r.gpsFlag && <MessageStrip tone="warn" title="Bendera GPS:">{r.gpsFlag.split(",").map((f) => BENDERA_GPS[f] ?? "tanda tidak dikenal").join(", ")}</MessageStrip>}
+                    {r.gpsFlag && <MessageStrip tone="warn" title="Catatan GPS:">{r.gpsFlag.split(",").map((f) => BENDERA_GPS[f] ?? "catatan tidak dikenal").join(", ")}</MessageStrip>}
                     <a className="fi-btn fi-btn--secondary" href={peta} target="_blank" rel="noopener noreferrer"><MapPin className="fi-icon" aria-hidden />Buka di peta</a>
                 </div>
             </Section>
@@ -241,7 +241,7 @@ function RincianNoo({ id, onBerubah }: { id: string; onBerubah: () => void }) {
                             <Button icon={<IdCard className="fi-icon" aria-hidden />} onClick={() => setKtpBuka(true)}>Lihat KTP</Button>
                             <span className="fi-small fi-muted">Membuka KTP lengkap tercatat atas nama Anda.</span>
                         </div>
-                    ) : <p className="fi-small fi-muted">KTP lengkap hanya untuk SPV/SM tim dan Admin.</p>}
+                    ) : <p className="fi-small fi-muted">KTP lengkap hanya bisa dibuka SPV/SM tim dan Admin.</p>}
                 </div>
             </Section>
 
@@ -260,10 +260,10 @@ function RincianNoo({ id, onBerubah }: { id: string; onBerubah: () => void }) {
             )}
 
             {r.boleh.tautkan && (
-                <Section title="Tautkan pelanggan Accurate" subtitle="sesudah Admin mendaftarkan toko di Accurate">
+                <Section title="Hubungkan pelanggan Accurate" subtitle="sesudah Admin mendaftarkan toko di Accurate">
                     <div className="fi-sect-in grid gap-3">
                         <p className="fi-small fi-muted">
-                            Daftarkan toko ini di Accurate (cabang {r.branchName ?? "NOO"}) memakai data di atas, tunggu sync pelanggan, lalu pilih pelanggannya di sini.
+                            Daftarkan toko ini di Accurate (cabang {r.branchName ?? "NOO"}) memakai data di atas, tunggu pelanggannya masuk ke aplikasi, lalu pilih di sini.
                         </p>
                         <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); setPilih(null); setCari(ketik.trim()); }}>
                             <FormField label="Cari nama atau kode pelanggan">
@@ -274,9 +274,9 @@ function RincianNoo({ id, onBerubah }: { id: string; onBerubah: () => void }) {
                         {usang ? (
                             <p className="fi-small fi-why">{cari ? `Pencarian "${cari}" gagal dimuat` : "Saran pelanggan gagal dimuat"}. Itu bukan berarti pelanggan belum ada. Muat ulang atau cari lagi.</p>
                         ) : load.status === "memuat" ? <Skeleton rows={2} label="Mencari pelanggan" /> : (<>
-                        <p className="fi-small">{load.data.cari ? `Hasil "${load.data.cari}" di cabang ${r.branchName ?? ""}:` : "Saran (pelanggan baru di sync, nama/alamat mirip):"}</p>
-                        {!saran?.length ? <p className="fi-small fi-muted">Belum ada pelanggan cocok. Bila baru didaftarkan, tunggu sync pelanggan lalu muat ulang, atau cari kodenya.</p> : (
-                            <div role="radiogroup" aria-label="Pelanggan untuk ditautkan" className="grid gap-2">
+                        <p className="fi-small">{load.data.cari ? `Hasil "${load.data.cari}" di cabang ${r.branchName ?? ""}:` : "Saran (pelanggan baru dengan nama/alamat mirip):"}</p>
+                        {!saran?.length ? <p className="fi-small fi-muted">Belum ada pelanggan yang cocok. Bila baru didaftarkan, tunggu sebentar lalu muat ulang, atau cari kodenya.</p> : (
+                            <div role="radiogroup" aria-label="Pelanggan untuk dihubungkan" className="grid gap-2">
                                 {saran.map((s) => (
                                     <label key={s.id} className="flex items-start gap-2" style={{ minHeight: 44 }}>
                                         <input type="radio" name={`tautan-${id}`} checked={pilih?.id === s.id} onChange={() => setPilih(s)} style={{ width: 20, height: 20, marginTop: 2 }} />
@@ -288,14 +288,14 @@ function RincianNoo({ id, onBerubah }: { id: string; onBerubah: () => void }) {
                         </>)}
                         <div className="fi-btnrow">
                             <Button variant="primary" icon={<Link2 className="fi-icon" aria-hidden />} disabled={!pilih || Boolean(kunciAksi)} disabledReason={kunciAksi ?? "Pilih pelanggan dulu"}
-                                onClick={() => setDialog("tautkan")}>Tautkan…</Button>
+                                onClick={() => setDialog("tautkan")}>Hubungkan…</Button>
                         </div>
                     </div>
                 </Section>
             )}
 
             <ConfirmDialog open={dialog === "setujui"} onClose={() => setDialog(null)} title={`Setujui toko baru ${r.namaToko}?`}
-                description="Toko masuk antrean Admin untuk didaftarkan di Accurate. Order baru bisa sesudah toko tertaut ke pelanggan Accurate."
+                description="Toko masuk antrean Admin untuk didaftarkan di Accurate. Order baru bisa dibuat sesudah toko terhubung ke pelanggan Accurate."
                 facts={[["Kode", r.kode], ["Salesman", r.salesName ?? r.salesCode], ["NIK", r.nikTersamar]]}
                 confirmLabel="Setujui" alasanTerlihat
                 confirmDisabled={r.duplikat && !pemilikSama ? "Centang konfirmasi pemilik sama dulu" : undefined}
@@ -308,13 +308,13 @@ function RincianNoo({ id, onBerubah }: { id: string; onBerubah: () => void }) {
                 )}
             </ConfirmDialog>
             <ConfirmDialog open={dialog === "tolak"} onClose={() => setDialog(null)} title={`Tolak toko baru ${r.namaToko}?`} tone="negative"
-                description="Salesman melihat alasan ini. Penolakan final; salesman bisa mengajukan toko baru lagi bila perlu."
+                description="Salesman melihat alasan ini. Penolakan tidak bisa diubah. Salesman bisa mengajukan toko baru lagi bila perlu."
                 reason={{ label: "Alasan penolakan", min: 5, placeholder: "mis. lokasi tidak sesuai foto" }} confirmLabel="Tolak"
                 onConfirm={(alasan) => kirim({ aksi: "tolak", alasan }, `${r.kode} ditolak.`, "Tolak")} />
-            <ConfirmDialog open={dialog === "tautkan" && Boolean(pilih)} onClose={() => setDialog(null)} title={`Tautkan ${r.kode} ke ${pilih?.customerNo ?? ""}?`}
-                description="Status menjadi terdaftar. Satu pelanggan Accurate hanya bisa tertaut ke satu toko baru; penautan tidak bisa dibatalkan dari layar ini."
+            <ConfirmDialog open={dialog === "tautkan" && Boolean(pilih)} onClose={() => setDialog(null)} title={`Hubungkan ${r.kode} ke ${pilih?.customerNo ?? ""}?`}
+                description="Status menjadi terdaftar. Satu pelanggan Accurate hanya untuk satu toko baru, dan ini tidak bisa dibatalkan dari layar ini."
                 facts={[["Toko baru", `${r.kode} · ${r.namaToko}`], ["Pelanggan", `${pilih?.customerNo ?? ""} · ${pilih?.name ?? ""}`], ["Cabang", r.branchName ?? KOSONG]]}
-                confirmLabel="Tautkan" onConfirm={() => kirim({ aksi: "tautkan", customerId: pilih?.id }, `${r.kode} terdaftar sebagai ${pilih?.customerNo}.`, "Tautkan")} />
+                confirmLabel="Hubungkan" onConfirm={() => kirim({ aksi: "tautkan", customerId: pilih?.id }, `${r.kode} terdaftar sebagai ${pilih?.customerNo}.`, "Hubungkan")} />
             <DialogKtp open={ktpBuka} id={id} kode={r.kode} onClose={() => setKtpBuka(false)} />
         </div>
     );
@@ -342,7 +342,7 @@ function IsiKtp({ id, kode }: { id: string; kode: string }) {
             const j = await res.json().catch(() => null) as Record<string, unknown> | null;
             if (res.ok && j && typeof j.nik === "string") return { status: "siap", data: { nik: j.nik, namaKtp: String(j.namaKtp ?? ""), foto: String(j.foto ?? "") } };
             return { status: "galat", error: typeof j?.error === "string" && j.kode ? j.error : res.status === 403 ? "Akun Anda tidak berhak membuka KTP ini." : "KTP gagal dibuka." };
-        } catch { return { status: "galat", error: "Server tidak terjangkau. Periksa sinyal, lalu buka lagi." }; }
+        } catch { return { status: "galat", error: "Server tidak menjawab. Periksa sinyal, lalu buka lagi." }; }
     }, [id]));
     return (
             <div className="fi-dialog-body grid gap-3">
@@ -353,7 +353,7 @@ function IsiKtp({ id, kode }: { id: string; kode: string }) {
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={load.data.foto} alt={`Foto KTP ${kode}`} style={{ width: "100%", borderRadius: "var(--r-md)" }} />
                         <KeyValues items={[["NIK", <span key="n" className="fi-mono">{load.data.nik}</span>], ["Nama sesuai KTP", load.data.namaKtp]]} />
-                        <p className="fi-small fi-muted">Pembukaan ini tercatat. Jangan memotret atau membagikan layar ini.</p>
+                        <p className="fi-small fi-muted">Nama Anda tercatat sebagai yang membuka KTP ini. Jangan memotret atau membagikan layar ini.</p>
                     </>
                 )}
             </div>

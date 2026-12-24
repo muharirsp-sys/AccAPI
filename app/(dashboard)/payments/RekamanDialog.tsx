@@ -59,7 +59,7 @@ export function DialogUnggah({ open, onClose, izin, kunci, onSelesai, onTidakPas
         const res = await tulis("/payments/upload?dry_run=1", fd);
         if (ke !== urut.current) return;
         if (res.ok) setPratinjau({ status: "siap", data: res.data as LaporanLpb, untuk: file });
-        else setPratinjau({ status: "galat", untuk: file, error: res.tidakPasti ? "Pratinjau tidak terbaca (koneksi atau server). Pilih berkasnya lagi untuk mencoba; belum ada yang ditulis." : res.error });
+        else setPratinjau({ status: "galat", untuk: file, error: res.tidakPasti ? "Pratinjau tidak terbaca (koneksi atau server). Pilih berkasnya lagi untuk mencoba; belum ada yang disimpan." : res.error });
     }
 
     // Hanya pratinjau milik berkas yang sedang dipilih yang berlaku.
@@ -80,7 +80,7 @@ export function DialogUnggah({ open, onClose, izin, kunci, onSelesai, onTidakPas
             const lengkap = Array.isArray(res.data.dilengkapi) ? res.data.dilengkapi.length : 0;
             const nama = berkas.name;
             tutup();
-            onSelesai({ pesan: `${n} LPB dari ${nama} tersimpan${lengkap ? `, ${lengkap} LPB dari Accurate dilengkapi` : ""}. Baris baru ditandai “Baru”: yang invoicenya lengkap ada di tile Siap diajukan, selebihnya di Draf.` });
+            onSelesai({ pesan: `${n} LPB dari ${nama} tersimpan${lengkap ? `, ${lengkap} LPB dari Accurate dilengkapi` : ""}. Baris baru ditandai “Baru”: yang invoicenya lengkap ada di kartu Siap diajukan, selebihnya di Draf.` });
             return;
         }
         if (res.tidakPasti) { setBelumPasti(true); onTidakPasti(); }
@@ -101,14 +101,14 @@ export function DialogUnggah({ open, onClose, izin, kunci, onSelesai, onTidakPas
                 ["Baris tidak valid", daftar(lap.invalid, 3)],
             ] : undefined}
         >
-            <FormField label="Berkas LPB (.xlsx/.xls)" required help="Pratinjau dibuat otomatis tanpa menulis apa pun. Berkas cadangan pembayaran tidak diunggah dari sini; pemulihan cadangan ada di Format SPPD.">
+            <FormField label="Berkas LPB (.xlsx/.xls)" required help="Pratinjau dibuat otomatis; belum ada yang disimpan. Berkas cadangan pembayaran tidak diunggah dari sini; pemulihan cadangan ada di Format SPPD.">
                 {(a) => <input key={kunciInput} {...a} className="fi-input" type="file" accept=".xlsx,.xls" onChange={(e) => void pilih(e.target.files?.[0] ?? null)} />}
             </FormField>
-            <p className="fi-small"><a href={unduhUrl("/payments/template")} target="_blank" rel="noopener noreferrer">Unduh templat LPB</a></p>
+            <p className="fi-small"><a href={unduhUrl("/payments/template")} target="_blank" rel="noopener noreferrer">Unduh template LPB</a></p>
             {segar?.status === "memuat" && <MessageStrip tone="info" title="Membuat pratinjau…" />}
             {segar?.status === "galat" && <MessageStrip tone="neg" title="Pratinjau gagal.">{segar.error}</MessageStrip>}
             {lap?.error && <MessageStrip tone="neg" title="Berkas ini belum bisa disimpan.">{lap.error}</MessageStrip>}
-            {lap && lap.can_apply && <MessageStrip tone="pos" title="Pratinjau bersih.">Semua baris akan disimpan sebagai rekaman baru; belum ada yang ditulis.</MessageStrip>}
+            {lap && lap.can_apply && <MessageStrip tone="pos" title="Berkas ini siap disimpan.">Semua baris akan disimpan sebagai rekaman baru; belum ada yang disimpan sekarang.</MessageStrip>}
         </ConfirmDialog>
     );
 }
@@ -242,7 +242,7 @@ export function RincianRekaman({ baris, onClose, draf, galat, izinUbah, izinHapu
                             </MessageStrip>
                         )}
                         {statusRekaman(r) === "cbd_lepas" && <MessageStrip tone="warn" title={`Ditandai ${r.accurate_cbd} di Accurate: sudah dibayar di muka.`}>LPB ini tidak bisa diajukan bayar. Buka rekaman CBD-nya lalu tekan Hubungkan LPB; bila tandanya salah, betulkan keterangan fakturnya di Accurate.</MessageStrip>}
-                        {!terkunci && izinUbah && <MessageStrip tone="info" title="Baca saja.">{izinUbah}</MessageStrip>}
+                        {!terkunci && izinUbah && <MessageStrip tone="info" title="Hanya bisa dilihat.">{izinUbah}</MessageStrip>}
                         {galat && <MessageStrip tone="neg" title="Simpan terakhir ditolak.">{galat}</MessageStrip>}
                         {r.sumber === "accurate" && <p className="fi-small fi-subtle">Dibuat otomatis dari Faktur Pembelian Accurate{r.dilengkapi_at ? "; isian invoice dilengkapi dari unggahan" : ""}. Tanggal setor kosong = dokumen LPB belum disetor (belum bisa diajukan).</p>}
                         <KeyValues items={[
@@ -250,7 +250,7 @@ export function RincianRekaman({ baris, onClose, draf, galat, izinUbah, izinHapu
                             ["Nilai WIN", r.nilai_win_display ? `Rp ${r.nilai_win_display}` : KOSONG],
                             ["Pengajuan · SPPD", [r.submission_id, r.sppd_no].filter(Boolean).join(" · ") || KOSONG],
                             ...(r.nomor_va ? [["No. VA tujuan", <span key="va" className="fi-mono">{r.nomor_va}</span>] as [string, ReactNode]] : []),
-                            ["Purchase Payment", r.accurate_purchase_payment_number || KOSONG],
+                            ["Pembayaran Pembelian", r.accurate_purchase_payment_number || KOSONG],
                         ]} />
                         <div className="fi-formgrid">
                             {ISIAN.filter((i) => ((i.key !== "tgl_setor" && i.key !== "tgl_terima_barang") || tipe === "LPB") && (tipe === "NON_LPB" || (i.key !== "jenis_dokumen" && i.key !== "nomor_dokumen") || nilaiAwal(r, i.key))).map((i) => {
@@ -273,7 +273,7 @@ export function RincianRekaman({ baris, onClose, draf, galat, izinUbah, izinHapu
                         {/* Isian sudah masuk draf saat diketik; tombol ini hanya menutup (pola Draf, No 64). */}
                         <Button variant="primary" onClick={onClose}>{bisaUbah ? "Terapkan ke draf" : "Selesai"}</Button>
                     </footer>
-                    {alasanHapus && <p className="fi-small fi-subtle" style={{ padding: "0 20px 12px" }}>Hapus nonaktif: {alasanHapus}</p>}
+                    {alasanHapus && <p className="fi-small fi-subtle" style={{ padding: "0 20px 12px" }}>Hapus tidak bisa dipakai: {alasanHapus}</p>}
                 </>
             )}
         </Dialog>
@@ -340,9 +340,9 @@ export function DialogHapus({ baris, onClose, kunci, onSelesai, onTidakPasti }: 
             confirmDisabled={kunci ?? (belumPasti ? KUNCI_PASTI : r?.locked_reason ? `Terkunci: ${r.locked_reason}` : undefined)} onConfirm={hapus}
             facts={r ? [
                 ["Dihapus", `${nama(r)} · ${r.principle || KOSONG} · ${Number.isNaN(angka(r.nilai_invoice)) ? String(r.nilai_invoice) : rupiah(angka(r.nilai_invoice))} · ${STATUS_REKAMAN[statusRekaman(r)].label}`],
-                ["Tidak bisa dihapus", "Rekaman yang sudah diajukan, ditransfer, atau terposting (dikunci server)."],
+                ["Tidak bisa dihapus", "Rekaman yang sudah diajukan, ditransfer, atau terposting."],
                 ["Akibat", "Permanen; rekaman hilang dari daftar dan tidak bisa diajukan."],
-                ["Alasan", "Tidak diminta; server belum menyimpan alasan penghapusan."],
+                ["Alasan", "Tidak diminta dan tidak dicatat."],
             ] : undefined} />
     );
 }

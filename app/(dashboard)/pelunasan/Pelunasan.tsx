@@ -46,7 +46,7 @@ function Kepala({ langkah, sesi, onPeriksa }: { langkah: number; sesi: Load<Sesi
                     : <StatusBadge tone="info">Database: {namaDatabase(s)}</StatusBadge>;
     return (
         <header className="fi-page-head">
-            <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">Pelunasan</span></li></ol></nav>
+            <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">Pelunasan</span></li></ol></nav>
             <div className="fi-page-bar">
                 <h1>Pelunasan</h1>
                 <span aria-live="polite">{badge}</span>
@@ -166,9 +166,9 @@ export default function Pelunasan({ permKeys }: { permKeys: string[] }) {
             }
             // Jejak untuk Hermes (pengecekan berkas vs Accurate): gagal simpan = catatan saja, pratinjau tetap jalan.
             const jejak = { id: crypto.randomUUID(), baris: barisUnggah(berkas.rows, out, akun) };
-            setMenyiapkan("Menyimpan jejak unggahan untuk pengecekan Hermes…");
+            setMenyiapkan("Mencatat unggahan untuk pengecekan otomatis…");
             const galatJejak = await simpanJejak("POST", { id: jejak.id, databaseId: s.databaseId, tanggal, namaBerkas: berkas.nama, baris: jejak.baris });
-            if (galatJejak) peringatan.push(`Jejak unggahan untuk Hermes tidak tersimpan (${galatJejak}); pengecekan otomatis Hermes untuk berkas ini tidak jalan.`);
+            if (galatJejak) peringatan.push(`Catatan unggahan tidak tersimpan (${galatJejak}); berkas ini tidak ikut pengecekan otomatis.`);
             setTinjauan({
                 payload: out.payload, manualRows: out.manualRows ?? [], review: cek?.reviewRows ?? [], peringatan,
                 dibaca: out.counts.read, dilewati: out.counts.skipped, tanggalBeda: out.counts.tanggalBeda, returIkutAccurate: out.counts.returIkutAccurate,
@@ -219,12 +219,12 @@ export default function Pelunasan({ permKeys }: { permKeys: string[] }) {
                                 <span className="fi-tile-s">Form Kerja Inc harian: Tunai, Transfer, BG, kwitansi, biaya, retur, PPN retur. Cek ganda dan retur manual.</span>
                                 <span className="fi-tile-f">Penerimaan Penjualan di Accurate · diinput Admin Incaso</span>
                             </button>
-                            <JenisLain judul="Retur pembelian" isi="Berkas retur dari principal. Belum menjadi wizard." ikon={<Undo2 className="fi-icon" />}
-                                href={bisaKonsol ? "/api-wrapper" : undefined} alasan={bisaKonsol ? "Lewat Konsol AOL (tab baru)" : `Nonaktif: ${ALASAN.konsol}`} />
+                            <JenisLain judul="Retur pembelian" isi="Berkas retur dari principal. Belum punya halaman sendiri." ikon={<Undo2 className="fi-icon" />}
+                                href={bisaKonsol ? "/api-wrapper" : undefined} alasan={bisaKonsol ? "Lewat Formulir Accurate (tab baru)" : `Tidak bisa dibuka: ${ALASAN.konsol}`} />
                             <JenisLain judul="Pembayaran pembelian" isi="Pembayaran ke principal dikunci dan dicatat per percobaan di Finance." ikon={<Wallet className="fi-icon" />}
-                                alasan="Nonaktif: diposting dari Finance, tidak tersedia di sini." />
-                            <JenisLain judul="Lainnya dari templat Excel" isi="Konsol endpoint untuk Admin/IT: templat 3 sheet, kolom = nama parameter API." ikon={<Code2 className="fi-icon" />}
-                                href={bisaKonsol ? "/api-wrapper" : undefined} alasan={bisaKonsol ? "Konsol AOL (tab baru)" : `Nonaktif: ${ALASAN.konsol}`} />
+                                alasan="Diposting dari Finance, tidak tersedia di sini." />
+                            <JenisLain judul="Lainnya dari template Excel" isi="Untuk Admin/IT: template 3 sheet dengan nama kolom persis seperti di Accurate (parameter API)." ikon={<Code2 className="fi-icon" />}
+                                href={bisaKonsol ? "/api-wrapper" : undefined} alasan={bisaKonsol ? "Formulir Accurate (tab baru)" : `Tidak bisa dibuka: ${ALASAN.konsol}`} />
                         </div>
                     </div>
                 </Section>

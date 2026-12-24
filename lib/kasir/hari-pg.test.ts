@@ -592,7 +592,7 @@ test("PG K2a batas nominal: dua orang di batas kolom aman; total hari > Rp 10 tr
         }
         await pool.query(`INSERT INTO kasir_setoran (tanggal, salesman_kode, revisi, tunai, transfer, giro, no_form_kasir, dicatat_oleh)
             VALUES ('2026-10-03', 'S-Y', 1, '9999999999999999.99', 0, 0, 'FK-L', 'impor')`);
-        await assert.rejects(muatHari("2026-10-03", { orang: null }, deps), (e: unknown) => galat("ANGKA_TIDAK_SAH")(e) && /tidak sah/.test((e as GalatKasir).message));
+        await assert.rejects(muatHari("2026-10-03", { orang: null }, deps), (e: unknown) => galat("ANGKA_TIDAK_SAH")(e) && /salah di data tersimpan/.test((e as GalatKasir).message));
     });
 });
 

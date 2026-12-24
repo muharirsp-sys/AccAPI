@@ -31,6 +31,11 @@ python_backend/__pycache__
 **/__pycache__
 *.pyc
 
+# Tidak disalin Dockerfile mana pun dan tidak dibaca aplikasi; perubahan di sini juga tidak perlu membangun ulang image.
+docs
+tests
+scratch
+
 # SQLite files — use persistent volumes, not baked into image
 *.db
 *.db-shm

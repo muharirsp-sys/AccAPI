@@ -4,7 +4,7 @@
  *   Pengganti Panel Data Klaim kode lama.
  * Caller: opc/peran/Klaim.tsx (kolomKedua KerjaPeran).
  * Dependensi: opc/Bersama (ambilOpc, tulisOpc, tanganiTulis, kontrak), components/fiori/{core,interactive}, lib/off-program-control/{constants,
- *   program-type,helpers} (daftar principal, tipe CLM, parseCurrency untuk total tampilan), lib/opc-ui, lib/promo-ui, lib/tampil (KOSONG, hariIniWita).
+ *   program-type,helpers} (daftar principal, tipe CLM, parseCurrency/galatNominal: pembaca nominal yang sama dengan server), lib/opc-ui, lib/promo-ui, lib/tampil (KOSONG, hariIniWita).
  * Main Functions: FormClm.
  * Side Effects: GET /api/off-program-control/batches/next-number?source=claim; POST /api/off-program-control/batches (payload SAMA
  *   dengan submitClmBatch kode lama), lalu muat ulang daftar. Jawaban tidak pasti: strip peringatan + muat ulang daftar.
@@ -16,7 +16,7 @@ import { FolderOpen, Plus, Save, Trash2 } from "lucide-react";
 import { Button, FooterToolbar, KeyValues, MessageStrip, ObjectPageHeader, Section } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import { offPaymentMethods, offPrinciples } from "@/lib/off-program-control/constants";
-import { parseCurrency } from "@/lib/off-program-control/helpers";
+import { galatNominal, galatNominalItem, parseCurrency } from "@/lib/off-program-control/helpers";
 import { OFF_CLM_PROGRAM_TYPES } from "@/lib/off-program-control/program-type";
 import { BANTUAN_KOLOM, periodeBatch } from "@/lib/opc-ui";
 import { rupiah } from "@/lib/promo-ui";
@@ -47,7 +47,7 @@ function syaratSimpan(rows: BarisClm[], tahun: string, principal: string): strin
     const tanpaRekening = rows.findIndex((r) => transfer(r) && !r.noRekening.trim());
     if (tanpaRekening >= 0) return `No Rekening item ${tanpaRekening + 1} wajib diisi untuk Transfer.`;
     if (!/^\d{4}$/.test(tahun)) return "Tahun harus 4 angka.";
-    return undefined;
+    return galatNominalItem(rows);
 }
 
 export function FormClm({ ctx, daftar, tutup }: { ctx: OpcKonteks; daftar: DaftarOpc; tutup: () => void }) {
@@ -70,7 +70,7 @@ export function FormClm({ ctx, daftar, tutup }: { ctx: OpcKonteks; daftar: Dafta
         if (!kode || !/^\d{4}$/.test(tahun)) return { status: "galat" as const, error: "Pilih principal dan isi tahun 4 angka untuk nomor otomatis." };
         const q = new URLSearchParams({ principleCode: kode, bulan, tahun, source: "claim" });
         return ambilOpc(`/api/off-program-control/batches/next-number?${q}`,
-            (j) => ({ gelombang: String(j.gelombang || "001"), noPengajuan: String(j.noPengajuan || "") }), "Gagal memuat No Pengajuan CLM otomatis.");
+            (j) => ({ gelombang: String(j.gelombang || "001"), noPengajuan: String(j.noPengajuan || "") }), "No pengajuan CLM otomatis gagal dimuat.");
     }, [kode, bulan, tahun, segar]));
     const gelombang = (nomor.data?.gelombang ?? "001").padStart(3, "0");
     const noPratinjau = nomor.data?.noPengajuan || `${gelombang}/CLM/${kode}/${bulan}/${tahun}`;
@@ -127,7 +127,7 @@ export function FormClm({ ctx, daftar, tutup }: { ctx: OpcKonteks; daftar: Dafta
         <div style={{ display: "grid", gap: 12 }}>
             <ObjectPageHeader headingLevel={2} title="Batch CLM baru" draft={dirty}
                 attributes={[
-                    { label: "No Pengajuan (perkiraan)", value: <span className={nomor.status === "siap" ? "fi-mono" : undefined}>{noTampil}</span> },
+                    { label: "No pengajuan (perkiraan)", value: <span className={nomor.status === "siap" ? "fi-mono" : undefined}>{noTampil}</span> },
                     { label: "Item", value: <span className="fi-tnum">{rows.length}</span> },
                     { label: "Total", value: <span className="fi-tnum">{rupiah(total)}</span> },
                 ]} />
@@ -138,8 +138,8 @@ export function FormClm({ ctx, daftar, tutup }: { ctx: OpcKonteks; daftar: Dafta
                         {tersimpan.id && <Button variant="tertiary" icon={<FolderOpen className="fi-icon" aria-hidden />} onClick={() => ctx.ubahUrl({ clm: null, batch: tersimpan.id })}>Buka batch</Button>}
                     </MessageStrip>
                 )}
-                {tidakPasti && <MessageStrip tone="warn" title="Hasil simpan terakhir belum pasti." onClose={() => setTidakPasti(null)}>{tidakPasti}</MessageStrip>}
-                {izinBuat && <MessageStrip tone="warn" title="Baca-saja:">{izinBuat}</MessageStrip>}
+                {tidakPasti && <MessageStrip tone="warn" title="Batch terakhir belum pasti tersimpan." onClose={() => setTidakPasti(null)}>{tidakPasti}</MessageStrip>}
+                {izinBuat && <MessageStrip tone="warn" title="Hanya bisa dilihat.">{izinBuat}</MessageStrip>}
                 <Section title="Pengajuan" subtitle="data dari direksi untuk divisi Klaim">
                     <div className="fi-sect-in">
                         <div className="fi-formgrid">
@@ -160,14 +160,14 @@ export function FormClm({ ctx, daftar, tutup }: { ctx: OpcKonteks; daftar: Dafta
                         </div>
                         <KeyValues items={[
                             ["Gelombang otomatis", <span key="g" className="fi-mono">{gelombang}</span>],
-                            ["No Pengajuan CLM (perkiraan)", <span key="n" className={nomor.status === "siap" ? "fi-mono" : undefined}>{noTampil}</span>],
+                            ["No pengajuan CLM (perkiraan)", <span key="n" className={nomor.status === "siap" ? "fi-mono" : undefined}>{noTampil}</span>],
                         ]} />
                         {nomor.status === "memuat" && <p className="fi-small fi-subtle" role="status">Memuat No Pengajuan CLM otomatis…</p>}
                         {nomor.status === "galat" && (kode
                             ? <p className="fi-msg" role="alert">{nomor.error}</p>
                             : <p className="fi-help">Pilih principal untuk melihat nomor otomatis.</p>)}
                         <p className="fi-small fi-subtle">
-                            Nomor final diberikan server saat disimpan (format <span className="fi-mono">xxx/CLM/KODE/MM/YYYY</span>). Tipe program: Insentif, Diskon Reguler,
+                            Nomor pastinya diberikan saat batch disimpan (format <span className="fi-mono">xxx/CLM/KODE/MM/YYYY</span>). Tipe program: Insentif, Diskon Reguler,
                             Insentif Distributor, Retur.
                         </p>
                     </div>
@@ -200,7 +200,7 @@ export function FormClm({ ctx, daftar, tutup }: { ctx: OpcKonteks; daftar: Dafta
                                         <FormField label="Deadline" help={BANTUAN_KOLOM.deadline}>{(a) => <input {...a} className="fi-input" type="date" value={r.deadline} onChange={(e) => ubahBaris(idx, { deadline: e.target.value })} />}</FormField>
                                         <FormField label="Toko" help={BANTUAN_KOLOM.toko}>{(a) => <input {...a} className="fi-input" value={r.toko} onChange={(e) => ubahBaris(idx, { toko: e.target.value })} />}</FormField>
                                         <FormField label="Barang" help={BANTUAN_KOLOM.barang}>{(a) => <input {...a} className="fi-input" value={r.barang} onChange={(e) => ubahBaris(idx, { barang: e.target.value })} />}</FormField>
-                                        <FormField label="Nominal" help={BANTUAN_KOLOM.nominal}>{(a) => <input {...a} className="fi-input fi-tnum" inputMode="numeric" placeholder="0" value={r.nominal} onChange={(e) => ubahBaris(idx, { nominal: e.target.value })} />}</FormField>
+                                        <FormField label="Nominal" error={galatNominal(r.nominal)} help={BANTUAN_KOLOM.nominal}>{(a) => <input {...a} className="fi-input fi-tnum" inputMode="decimal" placeholder="0" value={r.nominal} onChange={(e) => ubahBaris(idx, { nominal: e.target.value })} />}</FormField>
                                         <FormField label="Cara bayar" help={BANTUAN_KOLOM.caraBayar}>{(a) => (
                                             <select {...a} className="fi-input" value={r.caraBayar}
                                                 onChange={(e) => ubahBaris(idx, { caraBayar: e.target.value, noRekening: e.target.value === "Transfer" ? r.noRekening : "" })}>
@@ -218,22 +218,22 @@ export function FormClm({ ctx, daftar, tutup }: { ctx: OpcKonteks; daftar: Dafta
                     </ol>
                 </Section>
             </div>
-            <FooterToolbar message={dirty && syarat ? `Simpan nonaktif: ${syarat}` : dirty ? "Isian belum disimpan." : undefined}>
+            <FooterToolbar message={dirty && syarat ? `Belum bisa disimpan: ${syarat}` : dirty ? "Isian belum disimpan." : undefined}>
                 <Button variant="tertiary" onClick={tutup}>Tutup form</Button>
                 <Button variant="primary" icon={<Save className="fi-icon" aria-hidden />} disabled={Boolean(syarat)} disabledReason={syarat} onClick={() => setDialog(true)}>Simpan sebagai draf…</Button>
             </FooterToolbar>
             <ConfirmDialog open={dialog} onClose={() => setDialog(false)} title="Simpan batch CLM sebagai draf?" tag="Draf" confirmLabel="Simpan draf"
-                description="Batch tersimpan sebagai Draf milik divisi Klaim. Kirim ke SM dilakukan terpisah dari halaman batch."
+                description="Batch tersimpan sebagai draf milik divisi Klaim. Setelah itu, kirim ke SM dari halaman batchnya."
                 facts={[
                     ["Principal", `${principal} (${kode})`],
                     ["Periode", periodeBatch({ bulan, tahun })],
-                    ["No Pengajuan (perkiraan)", nomor.status === "siap" ? <span key="n" className="fi-mono">{noPratinjau}</span> : "Diberikan server saat disimpan"],
+                    ["No pengajuan (perkiraan)", nomor.status === "siap" ? <span key="n" className="fi-mono">{noPratinjau}</span> : "Diberikan saat batch disimpan"],
                     ["Item", <span key="i" className="fi-tnum">{rows.length} · {rupiah(total)}</span>],
                 ]}
                 onConfirm={simpan} />
             <ConfirmDialog open={hapusIdx !== null} onClose={() => setHapusIdx(null)} tone="negative" tag="Hapus item"
                 title={`Hapus item ${(hapusIdx ?? 0) + 1}?`} confirmLabel="Hapus item"
-                description="Isian item ini hilang dari form. Belum ada yang dikirim ke server."
+                description="Isian item ini hilang dari form. Batchnya sendiri belum disimpan."
                 facts={hapusIdx !== null && rows[hapusIdx] ? [
                     ["No Surat", rows[hapusIdx].noSurat || KOSONG],
                     ["Toko", rows[hapusIdx].toko || KOSONG],

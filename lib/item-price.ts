@@ -23,6 +23,7 @@
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { customer, item, itemSellingPrice } from "@/db/schema";
+import { hariIniWita } from "@/lib/tampil";
 
 export type PriceRequest = { code: string; unit: string };
 export type PriceResult = {
@@ -100,7 +101,7 @@ export async function customerPriceCategory(customerNo: string) {
 
 export async function resolvePrices(
     lines: PriceRequest[],
-    options: { orderDate: string; customerNo?: string; branchId?: number } = { orderDate: new Date().toISOString().slice(0, 10) },
+    options: { orderDate: string; customerNo?: string; branchId?: number } = { orderDate: hariIniWita() },
 ): Promise<PriceResult[]> {
     const codes = [...new Set(lines.map((line) => line.code.trim()).filter(Boolean))];
     if (codes.length === 0) return [];

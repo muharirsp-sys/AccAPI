@@ -40,7 +40,7 @@ export function statusLabel(status: UiStatus, principal: string): string {
     if (status === "TIDAK_IMPOR") return "Tidak impor";
     if (status === "MISSING_ACCURATE") return "Data Accurate tidak ditemukan";
     if (status === "MISSING_PRINCIPAL") return `Data ${principal} tidak ditemukan`;
-    if (status === "UNMAPPED_SKU" || status === "UNMAPPED") return `SKU ${principal} belum dipetakan`;
+    if (status === "UNMAPPED_SKU" || status === "UNMAPPED") return `SKU ${principal} belum ada di mapping`;
     if (status === "UNIT_CONVERSION_ERROR") return "Konversi satuan gagal";
     return FIXED_LABEL[status] ?? status;
 }
@@ -56,15 +56,15 @@ export function causeLines(row: ReconciliationResult, principal: string): string
     if (row.status === "MATCH") return ["Tidak ada selisih."];
     if (row.status === "MISSING_INTERNAL") return ["Data tidak ditemukan di Accurate."];
     if (row.status === "MISSING_PRINCIPAL") return [`Data tidak ditemukan di ${principal}.`];
-    if (row.status === "UNMAPPED_SKU") return [`SKU ${principal} belum memiliki pasangan produk Accurate.`];
-    if (row.status === "UNIT_CONVERSION_ERROR") return [`Konversi satuan gagal; periksa master ${principal} dan baris sumber.`];
-    if (row.status === "INVALID_DATA") return ["Data tidak dapat dibandingkan; periksa format sumber."];
+    if (row.status === "UNMAPPED_SKU") return [`SKU ${principal} belum punya pasangan produk di Accurate.`];
+    if (row.status === "UNIT_CONVERSION_ERROR") return [`Konversi satuan gagal. Periksa master ${principal} dan baris di berkas sumber.`];
+    if (row.status === "INVALID_DATA") return ["Data tidak bisa dibandingkan. Periksa format berkas sumbernya."];
     const causes: string[] = [];
     if (row.quantityDifference !== 0)
         causes.push(`Jumlah: Accurate ${number.format(row.accurateQuantity)}, ${principal} ${number.format(row.principalQuantity)} (${direction(row.quantityDifference, number.format(Math.abs(row.quantityDifference)))})`);
     for (const item of row.amountDifferences)
         causes.push(`${AMOUNT_LABEL[item.component]}: Accurate ${money(item.accurate)}, ${principal} ${money(item.kino)} (${direction(item.difference, money(Math.abs(item.difference)))})`);
-    causes.push(...row.warnings.map((w) => w === "UNMAPPED_CUSTOMER" ? `Pelanggan ${principal} belum dipetakan.` : w === "UNMAPPED_SALESMAN" ? `Salesman ${principal} belum dipetakan.` : w));
+    causes.push(...row.warnings.map((w) => w === "UNMAPPED_CUSTOMER" ? `Pelanggan ${principal} belum ada di mapping.` : w === "UNMAPPED_SALESMAN" ? `Salesman ${principal} belum ada di mapping.` : w));
     return causes;
 }
 
@@ -118,8 +118,8 @@ export function exportSheets(division: Division, principal: string, summary: Rec
         }))
         : (results as ReconciliationResult[]).map((row) => ({
             Status: excelText(row.status), Order: excelText(row.orderNumber), "Produk Internal": excelText(row.internalProductCode),
-            "Kelas Transaksi": excelText(row.transactionClass), "Qty Accurate": row.accurateQuantity, "Qty Prinsipal": row.principalQuantity,
-            "Selisih Qty": row.quantityDifference, "Net Accurate": row.accurateNet, "Net Prinsipal": row.principalNet,
+            "Kelas Transaksi": excelText(row.transactionClass), "Qty Accurate": row.accurateQuantity, "Qty Principal": row.principalQuantity,
+            "Selisih Qty": row.quantityDifference, "Net Accurate": row.accurateNet, "Net Principal": row.principalNet,
             "Selisih Net": row.valueDifference, Peringatan: excelText(row.warnings.join(", ")),
             "Baris Accurate": row.accurateSourceRows.join(", "), [`Baris ${principal}`]: row.principalSourceRows.join(", "),
         }));

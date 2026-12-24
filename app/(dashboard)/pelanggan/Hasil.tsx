@@ -29,8 +29,8 @@ export default function Hasil() {
                         { key: "o", header: "Omzet 90 hari pertama", align: "end", secondary: true, cell: (r) => <span className="fi-tnum">{rp(r.omzet)}</span> }]}
                     mobileItem={(r) => <ListItem nama={r.principle} amount={rp(r.omzet)} title={`${angka(r.berhasil)} berhasil dari ${angka(r.peluang)} peluang, ${angka(r.ditawarkan)} ditawarkan`} meta={`Beli lagi 30 hari: ${ulang(r, 30)}. Pembanding: ${ulang(r.banding, 30)}`} />} />}
             </Section>
-            <Section id="pengusul" title="Pengusul peluang" subtitle={d.pengusul.length ? `${angka(d.pengusul.length)} orang` : undefined}>
-                {d.pengusul.length === 0 ? <EmptyState title="Belum ada usulan" message="Usulan dibuat dari halaman toko." /> : <ul aria-label="Pengusul peluang" style={UL}>{d.pengusul.map((p) => <li key={p.nama}><ListItem nama={p.nama} title={`${angka(p.usulan)} usulan, ${angka(p.berhasil)} sudah menjadi faktur`} /></li>)}</ul>}
+            <Section id="pengusul" title="Yang mengusulkan peluang" subtitle={d.pengusul.length ? `${angka(d.pengusul.length)} orang` : undefined}>
+                {d.pengusul.length === 0 ? <EmptyState title="Belum ada usulan" message="Usulan dibuat dari halaman toko." /> : <ul aria-label="Yang mengusulkan peluang" style={UL}>{d.pengusul.map((p) => <li key={p.nama}><ListItem nama={p.nama} title={`${angka(p.usulan)} usulan, ${angka(p.berhasil)} sudah menjadi faktur`} /></li>)}</ul>}
             </Section>
         </>
     );

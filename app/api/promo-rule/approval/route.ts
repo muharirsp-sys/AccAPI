@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
     const gate = await gateOf(IZIN_LIHAT_PROMO);
     if (gate.response) return gate.response;
     const draftId = text(request.nextUrl.searchParams.get("draftId"));
-    if (!draftId) return NextResponse.json({ ok: false, error: "draftId wajib diisi" }, { status: 400 });
+    if (!draftId) return NextResponse.json({ ok: false, error: "Pilih publikasinya dulu" }, { status: 400 });
 
     const [row] = await db.select().from(promoLetterApproval).where(eq(promoLetterApproval.draftId, draftId));
     if (!row) return NextResponse.json({ ok: true, ada: false });
@@ -93,9 +93,9 @@ export async function POST(request: NextRequest) {
     if (gate.response) return gate.response;
 
     const form = await request.formData().catch(() => null);
-    if (!form) return NextResponse.json({ ok: false, error: "Kirim sebagai form-data" }, { status: 400 });
+    if (!form) return NextResponse.json({ ok: false, error: "Isian tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     const draftId = text(form.get("draftId"));
-    if (!draftId) return NextResponse.json({ ok: false, error: "draftId wajib diisi" }, { status: 400 });
+    if (!draftId) return NextResponse.json({ ok: false, error: "Pilih publikasinya dulu" }, { status: 400 });
 
     if (await buktiTerkunci(draftId)) return NextResponse.json({ ok: false, error: "Pengajuan promo ini sedang diperiksa atau sudah diputuskan. Bukti dan pernyataannya baru bisa diubah sesudah dikembalikan." }, { status: 409 });
 
@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
         // Hanya PDF: bukti yang bisa berupa apa saja akan suatu hari berupa tangkapan layar
         // WhatsApp, dan yang menandatanganinya tidak akan bisa dilacak dari situ.
         if (bytes.subarray(0, 5).toString("latin1") !== "%PDF-") {
-            return NextResponse.json({ ok: false, error: "Bukti harus berkas PDF surat bertanda tangan" }, { status: 415 });
+            return NextResponse.json({ ok: false, error: "Bukti harus berupa PDF surat yang sudah ditandatangani" }, { status: 415 });
         }
         hash = createHash("sha256").update(bytes).digest("hex");
     }
@@ -153,7 +153,7 @@ export async function DELETE(request: NextRequest) {
     const gate = await gateOf(["summary.edit"]);
     if (gate.response) return gate.response;
     const draftId = text(request.nextUrl.searchParams.get("draftId"));
-    if (!draftId) return NextResponse.json({ ok: false, error: "draftId wajib diisi" }, { status: 400 });
+    if (!draftId) return NextResponse.json({ ok: false, error: "Pilih publikasinya dulu" }, { status: 400 });
     if (await buktiTerkunci(draftId)) return NextResponse.json({ ok: false, error: "Pengajuan promo ini sedang diperiksa atau sudah diputuskan. Bukti dan pernyataannya baru bisa diubah sesudah dikembalikan." }, { status: 409 });
     const gone = await db.delete(promoLetterApproval)
         .where(eq(promoLetterApproval.draftId, draftId)).returning({ id: promoLetterApproval.draftId });

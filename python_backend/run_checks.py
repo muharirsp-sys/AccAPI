@@ -43,17 +43,13 @@ BUTUH_LAYANAN = {}
 # Sebagian modul ini belum masuk git (alat bantu lokal); yang tidak ada DILEWATI dengan
 # sebabnya, bukan menggagalkan gerbang — CI tidak boleh menuntut berkas yang tidak dikirim.
 SELF_CHECK_MODUL = [
-    "correction_store.py",
     "deterministic_output.py",
     "golden_store.py",
     "ocr_cache.py",
-    "ocr_text_compare.py",
-    "parse_cache.py",
     "build_master_fixmapping.py",
     "periode_surat.py",
     "self_correction.py",
     "syarat_claim.py",
-    "tier_parser.py",
     "variant_resolver.py",
 ]
 

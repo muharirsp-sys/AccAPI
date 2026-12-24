@@ -113,7 +113,7 @@ export async function GET(req: Request) {
                 sisaDetail: s.sisaDetail, ditolak: s.ditolak.length,
                 ...(kasus ? { kasus } : {}),
                 ...(sibuk ? penuh ? { kode: "PENUH_TERTUNDA", keterangan: "Baca penuh menunggu pembaca lain sampai batas waktu. Sudah dicatat; klaim berikutnya membaca penuh." }
-                    : { keterangan: "Dibaca pembaca lain (tombol/cron lain). Tanggal ini dilewati, bukan galat." } : {}) });
+                    : { keterangan: "Sedang dibaca proses lain. Tanggal ini dilewati, bukan gagal." } : {}) });
         }
         const lengkap = hasil.every((r) => r.status === "lengkap");
         // Cron biasa yang bertemu lease pemegang lain bukan galat (202); baca penuh yang menyerah sesudah menunggu = galat (PENUH_TERTUNDA).

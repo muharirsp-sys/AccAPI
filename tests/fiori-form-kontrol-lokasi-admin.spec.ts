@@ -57,12 +57,12 @@ test("Admin berizin lokasi_bebas: tanpa GPS, check-in + status + check-out jalan
     const tulis = await mockFk(page, true);
     await page.goto(URL_KUNJUNGAN, NAV);
     const main = page.locator("main");
-    await expect(main.getByText(/berizin check-in dan check-out di luar lokasi toko \(izin Admin\)/)).toBeVisible(NAV);
+    await expect(main.getByText(/boleh check-in dan check-out di luar lokasi toko \(izin Admin\)/)).toBeVisible(NAV);
     await expect(main.getByText(/GPS ponsel wajib menyala/)).toHaveCount(0);
     await foto(page, "Ambil selfie check-in", "Selfie check-in");
     await lanjutTanpaStok(main);
     await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
-    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
+    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Tidak order", { exact: true }).click();
     await main.getByLabel("Alasan tidak order").selectOption("R01");
     await main.getByRole("button", { name: "Simpan & lanjut" }).click();
     await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible(NAV);

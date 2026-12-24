@@ -217,20 +217,20 @@ test("Atur sandi: dialog bertopeng, sesi diakhiri; akun sendiri diperingatkan; s
     await bukaUser(page, "USER B");
     await page.getByRole("button", { name: "Atur sandi sementara…" }).click();
     const dlg = page.getByRole("dialog", { name: "Atur sandi sementara untuk USER B" });
-    await expect(dlg).toContainText("Semua sesi user ini diakhiri");
+    await expect(dlg).toContainText("User ini dikeluarkan dari semua perangkat");
     await dlg.getByLabel("Sandi sementara").fill(SANDI);
     await expect(dlg.getByRole("button", { name: "Simpan sandi" })).toBeDisabled();
     await expect(dlg).toContainText("Ketik ulang sandi");
     await dlg.getByLabel("Ketik ulang sandi").fill(SANDI);
     expect(await page.content()).not.toContain(SANDI);
     await dlg.getByRole("button", { name: "Simpan sandi" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Sandi USER B diatur; 2 sesi diakhiri" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Sandi USER B diatur; 2 login diakhiri" })).toBeVisible();
     expect(log.tulis).toEqual([{ method: "POST", path: "/api/admin/users/u-b/password", body: { password: SANDI } }]);
     expect(await page.content()).not.toContain(SANDI);
     // Akun sendiri: peringatan sesi ikut diakhiri.
     await bukaUser(page, "ADMIN LOKAL");
     await page.getByRole("button", { name: "Atur sandi sementara…" }).click();
-    await expect(page.getByRole("dialog", { name: "Atur sandi sementara untuk ADMIN LOKAL" })).toContainText("Sesi Anda juga diakhiri");
+    await expect(page.getByRole("dialog", { name: "Atur sandi sementara untuk ADMIN LOKAL" })).toContainText("Anda juga ikut keluar dan harus masuk lagi dengan sandi baru.");
     expect(log.native).toBe(0);
 });
 
@@ -245,7 +245,7 @@ test("Nonaktifkan: alasan opsional terkirim, sesi diakhiri; akun sendiri dicegah
     await expect(dlg).toContainText("User tidak dihapus");
     await dlg.getByLabel("Alasan (opsional)").fill("Pindah ke CABANG A");
     await dlg.getByRole("button", { name: "Nonaktifkan" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "USER B dinonaktifkan; 1 sesi diakhiri" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "USER B dinonaktifkan; 1 login diakhiri" })).toBeVisible();
     expect(log.tulis[0]).toEqual({ method: "POST", path: "/api/admin/users/u-b/status", body: { active: false, reason: "Pindah ke CABANG A" } });
 
     await bukaUser(page, "ADMIN LOKAL");
@@ -280,17 +280,17 @@ test("Bintang: lepas bintang Admin memperingatkan role → viewer (kontrak §4);
 
     await page.getByRole("button", { name: "Lepas bintang Admin" }).click();
     const dlg = page.getByRole("dialog", { name: "Lepas bintang Admin dari USER A?" });
-    await expect(dlg).toContainText("Role identitas lama akan menjadi Viewer");
-    await expect(dlg).toContainText("sinkron Accurate bila akun sinkron khusus belum diatur");
+    await expect(dlg).toContainText("Peran akun akan menjadi Viewer");
+    await expect(dlg).toContainText("sinkron Accurate (bila akun sinkron khusus belum diatur)");
     await expect(dlg).not.toContainText("ACCURATE_SYNC_USER_ID"); // nama variabel lingkungan tidak tampil (audit desain 001 No 30)
     await expect(dlg).toContainText("Admin → Viewer");
     await page.screenshot({ path: "test-results/fiori-s7a-03-lepas-bintang.png", fullPage: true });
     await dlg.getByRole("button", { name: "Lepas bintang" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Role identitas kini Viewer" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Peran akun kini Viewer" })).toBeVisible();
 
     await page.getByRole("button", { name: "Jadikan utama: Finance" }).click();
     const jd = page.getByRole("dialog", { name: "Jadikan Finance grup utama USER A?" });
-    await expect(jd).toContainText("Role identitas lama akan menjadi Finance");
+    await expect(jd).toContainText("Peran akun akan menjadi Finance");
     await jd.getByRole("button", { name: "Jadikan utama" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Grup utama USER A: Finance" })).toBeVisible();
     expect(log.tulis).toEqual([
@@ -348,7 +348,7 @@ test("Simpan izin: dialog SELISIH (+/−, anggota terkena) → PATCH kunci persi
     await expect(page.getByRole("status").filter({ hasText: "Grup Finance tersimpan: 1 ditambah, 1 dicabut; tercatat di riwayat" })).toBeVisible();
     expect(log.tulis[0].method).toBe("PATCH");
     expect(log.tulis[0].path).toBe("/api/admin/groups/g-fin");
-    expect((log.tulis[0].body?.permissions as string[]).sort()).toEqual(["finance.view", "payments.delete", "payments.view"]);
+    expect(log.tulis[0].body).toEqual({ ubahIzin: { tambah: ["payments.delete"], cabut: ["finance.approve"] } });
 
     // Grup custom: cabut users.manage = peringatan + tombol tegas, TANPA isian alasan (server tidak mencatatnya, jadi tidak boleh
     // diwajibkan); server menolak kunci tak dikenal -> kalimat jelas, draf tetap.
@@ -356,14 +356,14 @@ test("Simpan izin: dialog SELISIH (+/−, anggota terkena) → PATCH kunci persi
     await page.getByRole("checkbox", { name: "User dan Izin · Kelola" }).uncheck();
     await page.getByRole("button", { name: "Simpan izin…" }).click();
     const d2 = page.getByRole("dialog", { name: "Simpan izin grup Promo A?" });
-    await expect(d2).toContainText("Mencabut Kelola user (users.manage)");
+    await expect(d2).toContainText("Mencabut izin Kelola user");
     await expect(d2).toContainText("bukan alasannya");
     await expect(d2.getByRole("textbox")).toHaveCount(0);
     await expect(d2.getByRole("button", { name: "Simpan izin", exact: true })).toHaveCount(0); // tombol biasa diganti yang tegas
     await d2.getByRole("button", { name: "Simpan dan cabut Kelola user" }).click();
-    await expect(d2.getByRole("alert")).toContainText("kunci izin tidak dikenal (finance.reopen)");
+    await expect(d2.getByRole("alert")).toContainText("ada izin yang tidak dikenal (finance.reopen)");
     await expect(page.getByText("0 izin ditambah, 1 dicabut, belum disimpan")).toBeVisible();
-    expect(Object.keys(log.tulis[1].body ?? {})).toEqual(["permissions"]); // tidak ada field alasan yang dikirim/dibuang server
+    expect(Object.keys(log.tulis[1].body ?? {})).toEqual(["ubahIzin"]); // tidak ada field alasan yang dikirim/dibuang server
     expect(log.native).toBe(0);
 });
 
@@ -396,14 +396,14 @@ test("users.view: semua baca-saja dengan alasan terbaca; daftar grup tidak dimin
     await tanpaIzin(page, "/admin/users", "users.manage");
     const { log } = await pasang(page);
     await page.goto("/admin/users", NAV);
-    await expect(page.getByRole("status").filter({ hasText: "Baca-saja." })).toContainText("users.view");
+    await expect(page.getByRole("status").filter({ hasText: "Hanya bisa dilihat." })).toContainText("izin Lihat user");
     await expect(page.getByRole("button", { name: "Buat user…" })).toBeDisabled();
     await bukaUser(page, "USER A");
     await expect(page.getByRole("button", { name: "Atur sandi sementara…" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Nonaktifkan…" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Keluarkan dari Finance" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Lepas bintang Admin" })).toBeDisabled();
-    await expect(page.getByText("Terkunci: Baca-saja: butuh izin Kelola user (users.manage).").first()).toBeVisible();
+    await expect(page.getByText("Belum bisa diubah: Anda hanya bisa melihat; mengubah butuh izin Kelola user.").first()).toBeVisible();
     await expect(page.getByRole("list", { name: "Riwayat" })).toContainText("Ditambahkan ke grup"); // baca tetap jalan
     await page.screenshot({ path: "test-results/fiori-s7a-05-baca-saja.png", fullPage: true });
     expect(log.get.filter((g) => g.startsWith("/api/admin/groups"))).toEqual([]);
@@ -415,7 +415,7 @@ test("Galat ≠ kosong: daftar user 403/putus tampil sebagai galat beralasan; Co
     await pasang(page, { users: () => (mode === "403" ? json({ error: "Forbidden" }, 403) : mode === "putus" ? "putus" : undefined) });
     await page.goto("/admin/users", NAV);
     const galat = page.getByRole("alert").filter({ hasText: "Daftar user gagal dimuat" });
-    await expect(galat).toContainText("tidak berizin");
+    await expect(galat).toContainText("tidak punya izin melihat data ini");
     await expect(page.getByText("Belum ada user")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Buat user…" })).toBeDisabled();
     mode = "putus";
@@ -471,8 +471,8 @@ test("Aktifkan user nonaktif; user tanpa grup: aktivasi dicegah, Tambah ke grup 
     await expect(d).toContainText("Tambahkan USER D ke grup dulu");
     await d.getByRole("button", { name: "Batal" }).click();
 
-    await page.getByRole("combobox", { name: "Tambah ke grup" }).selectOption({ label: "Admin (preset)" });
-    await expect(page.getByText("Role identitas lama akan menjadi Admin (sekarang Viewer).")).toBeVisible();
+    await page.getByRole("combobox", { name: "Tambah ke grup" }).selectOption({ label: "Admin (bawaan)" });
+    await expect(page.getByText("Peran akun akan menjadi Admin (sekarang Viewer).")).toBeVisible();
     await page.screenshot({ path: "test-results/fiori-s7a-09-tanpa-grup.png", fullPage: true });
     // Tambah ke grup lewat dialog (audit desain 001 No 5): POST baru terkirim sesudah "Tambahkan".
     await page.getByRole("button", { name: "Tambah ke grup…", exact: true }).click();
@@ -560,7 +560,7 @@ for (const [nama, jawaban] of [
         await page.goto("/admin/users", NAV);
         await bukaUser(page, "USER B");
         await expect(page.getByRole("button", { name: "Buat user…" })).toBeEnabled();
-        await expect(page.getByRole("status").filter({ hasText: "Baca-saja." })).toHaveCount(0);
+        await expect(page.getByRole("status").filter({ hasText: "Hanya bisa dilihat." })).toHaveCount(0);
         const rscSebelum = izin.refresh, daftarSebelum = log.get.filter((g) => g === "/api/admin/users/permissions").length;
         izin.dicabut = true; // admin lain mencabut users.manage Anda sesudah halaman dimuat
         await page.getByRole("button", { name: "Nonaktifkan…" }).click();
@@ -568,7 +568,7 @@ for (const [nama, jawaban] of [
         await expect(page.getByRole("dialog")).toHaveCount(0);
         await expect.poll(() => izin.refresh, "router.refresh: permintaan RSC ke halaman").toBeGreaterThan(rscSebelum);
         await expect.poll(() => log.get.filter((g) => g === "/api/admin/users/permissions").length, "data dimuat ulang").toBeGreaterThan(daftarSebelum);
-        await expect(page.getByRole("status").filter({ hasText: "Baca-saja." })).toContainText("users.view"); // izin layout baru terbaca
+        await expect(page.getByRole("status").filter({ hasText: "Hanya bisa dilihat." })).toContainText("izin Lihat user"); // izin layout baru terbaca
         await expect(page.getByRole("button", { name: "Buat user…" })).toBeDisabled();
         await expect(page.getByRole("button", { name: "Atur sandi sementara…" })).toBeDisabled();
         await expect(page.getByRole("button", { name: "Nonaktifkan…" })).toBeDisabled();
@@ -582,9 +582,9 @@ test("Tambah anggota di Akses Group: perkiraan role + peringatan sebelum klik (u
     await page.getByRole("list", { name: "Daftar grup" }).getByRole("button", { name: /\bAdmin\b/ }).click();
     const pilih = page.getByRole("combobox", { name: "Tambah anggota" });
     await pilih.selectOption({ label: "USER B (user.b@contoh.test)" }); // USER B: 1 grup (Finance) -> utama tetap Finance, role tidak berubah
-    await expect(page.getByText(/Role identitas lama akan menjadi/)).toHaveCount(0);
+    await expect(page.getByText(/Peran akun akan menjadi/)).toHaveCount(0);
     await pilih.selectOption({ label: "USER D (user.d@contoh.test)" }); // USER D: tanpa grup, role viewer -> Admin menjadi utama -> role admin
-    await expect(page.getByText("Role identitas lama akan menjadi Admin (sekarang Viewer).")).toBeVisible();
+    await expect(page.getByText("Peran akun akan menjadi Admin (sekarang Viewer).")).toBeVisible();
     await page.screenshot({ path: "test-results/fiori-s7a-11-tambah-anggota-role.png", fullPage: true });
     // Tambah anggota lewat dialog (audit desain 001 No 5): fakta menyebut perubahan role; POST baru terkirim sesudah "Tambahkan".
     await page.getByRole("button", { name: "Tambah anggota…", exact: true }).click();
@@ -604,33 +604,31 @@ test("Hapus grup: dialog memperkirakan role identitas tiap anggota yang berubah 
     const dlg = page.getByRole("dialog", { name: "Hapus grup Promo C?" });
     await expect(dlg.getByRole("button", { name: "Hapus grup" })).toBeEnabled(); // USER E masih punya grup Admin
     await expect(dlg).toContainText("USER E: Viewer → Admin");
-    await expect(dlg).toContainText("Role identitas lama berubah");
+    await expect(dlg).toContainText("Peran akun berubah");
     await page.screenshot({ path: "test-results/fiori-s7a-12-hapus-grup-role.png", fullPage: true });
-    await expect(dlg.getByRole("list", { name: "Role identitas berubah" })).toHaveCount(1);
+    await expect(dlg.getByRole("list", { name: "Peran akun yang berubah" })).toHaveCount(1);
     await dlg.getByRole("button", { name: "Batal", exact: true }).click();
 });
 
-test("Kunci usang (ada di DB, tak ada di registry): tidak tampil tetapi diumumkan; dialog selisih mencantumkan 'dibuang'; PATCH tanpa kunci itu (server menolak KUNCI_TIDAK_VALID bila ikut)", async ({ page }) => {
+test("Kunci usang (ada di DB, tak ada di registry): tidak tampil tetapi diumumkan; dialog selisih mencantumkan 'dibuang'; PATCH mencabutnya", async ({ page }) => {
     const USANG = "finance.reopen_lama";
     const fin = DETAIL["g-fin"] as { permissions: string[] };
     const { log } = await pasang(page, {
         detail: (id) => (id === "g-fin" ? json({ ...fin, permissions: [...fin.permissions, USANG] }) : undefined),
-        tulis: (t) => (t.method === "PATCH" && (t.body?.permissions as string[] | undefined)?.includes(USANG)
-            ? json({ ok: false, code: "KUNCI_TIDAK_VALID", error: "x", invalid: [USANG] }, 400) : undefined),
     });
     await page.goto("/admin/groups", NAV);
     await page.getByRole("list", { name: "Daftar grup" }).getByRole("button", { name: /\bFinance\b/ }).click();
-    await expect(page.getByRole("status").filter({ hasText: /memuat 1 kunci usang/ })).toContainText(USANG);
+    await expect(page.getByRole("status").filter({ hasText: /memuat 1 izin lama/ })).toContainText(USANG);
     await expect(page.getByRole("button", { name: "Simpan izin…" })).toBeDisabled(); // kunci usang saja bukan draf
     await page.getByRole("checkbox", { name: "Pembayaran · Hapus" }).check();
     await page.getByRole("button", { name: "Simpan izin…" }).click();
     const dlg = page.getByRole("dialog", { name: "Simpan izin grup Finance?" });
-    await expect(dlg.getByRole("list", { name: "Kunci usang dibuang" })).toContainText(USANG);
+    await expect(dlg.getByRole("list", { name: "Izin lama dihapus" })).toContainText(USANG);
     await expect(dlg.getByRole("list", { name: "Izin ditambah" })).toContainText("+ Pembayaran · Hapus");
-    await expect(dlg).toContainText("tercatat dicabut");
+    await expect(dlg).toContainText("Ikut dicabut dan tercatat di riwayat.");
     await dlg.getByRole("button", { name: "Simpan izin", exact: true }).click();
-    await expect(page.getByRole("status").filter({ hasText: "1 kunci usang dibuang" })).toBeVisible();
-    expect((log.tulis[0].body?.permissions as string[]).sort()).toEqual(["finance.approve", "finance.view", "payments.delete", "payments.view"]);
+    await expect(page.getByRole("status").filter({ hasText: "1 izin lama dihapus" })).toBeVisible();
+    expect(log.tulis[0].body).toEqual({ ubahIzin: { tambah: ["payments.delete"], cabut: [USANG] } });
 });
 
 test("Draf izin: tautan dalam aplikasi (header, menu samping) tidak membuang draf diam-diam — dialog Buang perubahan; tautan hash tidak ditahan", async ({ page }) => {
@@ -668,7 +666,7 @@ test("User 'Sedang disiapkan' (pembuatan gagal sebagian): tidak bisa diaktifkan,
     const strip = page.getByRole("status").filter({ hasText: "belum selesai dibuat" });
     await expect(strip).toContainText("IT Support");
     await expect(strip).toContainText("u-f");
-    await expect(page.getByText("Terkunci: User ini setengah jadi")).toBeVisible();
+    await expect(page.getByText("Belum bisa diubah: User ini belum selesai dibuat")).toBeVisible();
     await page.screenshot({ path: "test-results/fiori-s7a-13-sedang-disiapkan.png", fullPage: true });
     // USER C nonaktif biasa tetap bisa diaktifkan.
     await bukaUser(page, "USER C");
@@ -743,9 +741,9 @@ test("Salesman Accurate: tautan sekarang + cabang + status; cari karyawan; yang 
     await expect(daftar.getByRole("listitem")).toHaveCount(4);
     // Sudah tertaut ke akun lain: ditandai, tidak bisa dipilih. Yang tertaut ke akun INI ditandai juga.
     const sudah = daftar.getByRole("listitem").filter({ hasText: "SALES B" });
-    await expect(sudah).toContainText("Sudah ditautkan ke USER C");
+    await expect(sudah).toContainText("Sudah terhubung ke USER C");
     await expect(sudah.getByRole("button")).toHaveCount(0);
-    await expect(daftar.getByRole("listitem").filter({ hasText: "SALES LAMA" })).toContainText("Tertaut ke akun ini");
+    await expect(daftar.getByRole("listitem").filter({ hasText: "SALES LAMA" })).toContainText("Terhubung ke akun ini");
     // Cari (nama / nomor / cabang).
     await b.getByLabel("Cari karyawan salesman").fill("cabang b");
     await expect(daftar.getByRole("listitem")).toHaveCount(1);
@@ -756,16 +754,16 @@ test("Salesman Accurate: tautan sekarang + cabang + status; cari karyawan; yang 
     await page.screenshot({ path: "test-results/fiori-o2-admin-salesman.png", fullPage: true });
 
     await daftar.getByRole("listitem").filter({ hasText: "SALES A" }).first().getByRole("button").click();
-    const dlg = page.getByRole("dialog", { name: "Tautkan USER B ke SALES A?" });
+    const dlg = page.getByRole("dialog", { name: "Hubungkan USER B ke SALES A?" });
     await expect(dlg).toContainText("Mengganti");
     await expect(dlg).toContainText("SALES LAMA · S-OLD");
     await expect(dlg).toContainText("Cabang salesman");
-    await expect(dlg).toContainText("Tautan lama diganti.");
+    await expect(dlg).toContainText("Karyawan lama diganti.");
     const getSebelum = n["s-u-b"];
-    await dlg.getByRole("button", { name: "Tautkan", exact: true }).click();
+    await dlg.getByRole("button", { name: "Hubungkan", exact: true }).click();
     await expect(dlg).toBeHidden();
     expect(log.tulis.filter((t) => t.path.endsWith("/salesman"))).toEqual([{ method: "PUT", path: "/api/admin/users/u-b/salesman", body: { employeeNumber: "M-SLA" } }]);
-    await expect(page.getByRole("status").filter({ hasText: "USER B ditautkan ke SALES A (M-SLA), cabang CABANG A." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "USER B dihubungkan ke SALES A (M-SLA), cabang CABANG A." })).toBeVisible();
     await expect.poll(() => n["s-u-b"]).toBeGreaterThan(getSebelum); // dibaca ulang dari server
     await expect(b.getByText("SALES A · M-SLA")).toBeVisible(NAV);
 });
@@ -780,33 +778,33 @@ test("Salesman Accurate: Lepas lewat dialog konfirmasi (akibat disebut) = DELETE
     await bukaUser(page, "USER B");
     const b = bagianSalesman(page);
     await expect(b.getByText("SALES LAMA · S-OLD")).toBeVisible(NAV);
-    await b.getByRole("button", { name: "Lepas tautan…" }).click();
-    const dlg = page.getByRole("dialog", { name: "Lepas tautan USER B dari karyawan Accurate?" });
-    await expect(dlg).toContainText("tidak bisa memakai Order Sales sampai ditautkan lagi");
+    await b.getByRole("button", { name: "Lepas karyawan…" }).click();
+    const dlg = page.getByRole("dialog", { name: "Lepas USER B dari karyawan Accurate?" });
+    await expect(dlg).toContainText("tidak bisa memakai Order Sales sampai dihubungkan lagi");
     await expect(dlg).toContainText("Order yang sudah dikirim tidak terpengaruh");
     expect(log.tulis.filter((t) => t.path.endsWith("/salesman"))).toHaveLength(0); // belum ada yang ditulis sebelum konfirmasi
-    await dlg.getByRole("button", { name: "Lepas tautan", exact: true }).click();
+    await dlg.getByRole("button", { name: "Lepas karyawan", exact: true }).click();
     await expect(dlg).toBeHidden();
     expect(log.tulis.filter((t) => t.path.endsWith("/salesman"))).toEqual([{ method: "DELETE", path: "/api/admin/users/u-b/salesman", body: null }]);
-    await expect(page.getByRole("status").filter({ hasText: "Tautan USER B ke karyawan Accurate dilepas (profil sales tetap)." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "USER B dilepas dari karyawan Accurate (profil sales tetap ada)." })).toBeVisible();
     await expect(b.getByText("Belum dihubungkan ke karyawan Accurate.")).toBeVisible(NAV);
-    await expect(b.getByRole("button", { name: "Lepas tautan…" })).toBeDisabled();
-    await expect(b.getByRole("button", { name: "Lepas tautan…" })).toHaveAttribute("title", "Belum ada tautan untuk dilepas");
+    await expect(b.getByRole("button", { name: "Lepas karyawan…" })).toBeDisabled();
+    await expect(b.getByRole("button", { name: "Lepas karyawan…" })).toHaveAttribute("title", "Belum terhubung ke karyawan mana pun");
 });
 
 test("Salesman Accurate: kode galat O1 → kalimat jelas (bukan kode); data berubah = dialog tertutup + muat ulang; kode baru = kalimat server di dialog", async ({ page }) => {
-    let jawab: Jawab | undefined = json({ ok: false, code: "KARYAWAN_SUDAH_TERHUBUNG", error: "Karyawan M-SLA sudah tertaut ke akun USER C.", terhubungKe: { userId: "u-c", name: "USER C" } }, 409);
+    let jawab: Jawab | undefined = json({ ok: false, code: "KARYAWAN_SUDAH_TERHUBUNG", error: "Karyawan M-SLA sudah terhubung ke akun USER C.", terhubungKe: { userId: "u-c", name: "USER C" } }, 409);
     const { n } = await pasang(page, { salesman: (id) => (id === "u-b" ? salesmanGet([]) : undefined), tulis: (t) => (t.path.endsWith("/salesman") ? jawab : undefined) });
     await page.goto("/admin/users", NAV);
     await bukaUser(page, "USER B");
     const b = bagianSalesman(page);
     const daftar = b.getByRole("list", { name: "Karyawan salesman Accurate" });
-    const pilihSalesA = async () => { await daftar.getByRole("listitem").filter({ hasText: "SALES A" }).first().getByRole("button").click(); await page.getByRole("dialog").getByRole("button", { name: "Tautkan", exact: true }).click(); };
+    const pilihSalesA = async () => { await daftar.getByRole("listitem").filter({ hasText: "SALES A" }).first().getByRole("button").click(); await page.getByRole("dialog").getByRole("button", { name: "Hubungkan", exact: true }).click(); };
     await expect(daftar).toBeVisible(NAV);
     const sebelum = n["s-u-b"];
     await pilihSalesA();
     await expect(page.getByRole("dialog")).toBeHidden();
-    const strip = page.getByRole("alert").filter({ hasText: "Karyawan itu sudah ditautkan ke akun USER C." });
+    const strip = page.getByRole("alert").filter({ hasText: "Karyawan itu sudah terhubung ke akun USER C." });
     await expect(strip).toBeVisible();
     await expect(strip).toContainText("Lepas dulu dari akun itu, atau pilih karyawan lain.");
     await expect(strip).not.toContainText("KARYAWAN_SUDAH_TERHUBUNG");
@@ -816,19 +814,19 @@ test("Salesman Accurate: kode galat O1 → kalimat jelas (bukan kode); data beru
     jawab = json({ ok: false, code: "LAPORAN_FORM_KONTROL_BERKODE", error: "Ada laporan Form Kontrol berkode S-OLD; tautan tidak bisa diganti." }, 409);
     await daftar.getByRole("listitem").filter({ hasText: "SALES A" }).first().getByRole("button").click();
     const dlg = page.getByRole("dialog");
-    await dlg.getByRole("button", { name: "Tautkan", exact: true }).click();
+    await dlg.getByRole("button", { name: "Hubungkan", exact: true }).click();
     await expect(dlg.getByRole("alert")).toHaveText("Ada laporan Form Kontrol berkode S-OLD; tautan tidak bisa diganti.");
     await dlg.getByRole("button", { name: "Batal" }).click();
 
     for (const [code, kalimat] of [
         ["KARYAWAN_BUKAN_SALESMAN_AKTIF", "Karyawan itu bukan salesman aktif di Accurate"],
         ["KARYAWAN_TANPA_CABANG", "Karyawan itu belum punya cabang di Accurate"],
-        ["KARYAWAN_TIDAK_ADA", "Karyawan itu tidak ada di master pegawai hasil sinkron Accurate"],
+        ["KARYAWAN_TIDAK_ADA", "Karyawan itu tidak ada di data pegawai dari Accurate."],
         ["PROFIL_GANDA", "Akun ini punya lebih dari satu profil sales"],
     ] as const) {
         jawab = json({ ok: false, code, error: "teks server" }, code === "KARYAWAN_TIDAK_ADA" ? 404 : 409);
         await daftar.getByRole("listitem").filter({ hasText: "SALES A" }).first().getByRole("button").click();
-        await page.getByRole("dialog").getByRole("button", { name: "Tautkan", exact: true }).click();
+        await page.getByRole("dialog").getByRole("button", { name: "Hubungkan", exact: true }).click();
         const baris = page.getByRole("alert").filter({ hasText: kalimat });
         await expect(baris.or(page.getByRole("dialog").getByRole("alert").filter({ hasText: kalimat })).first()).toBeVisible();
         if (await page.getByRole("dialog").isVisible()) await page.getByRole("dialog").getByRole("button", { name: "Batal" }).click();
@@ -849,18 +847,18 @@ test("Salesman Accurate: tautan tidak aktif dijelaskan sebabnya; galat muat ≠ 
     await page.goto("/admin/users", NAV);
     await bukaUser(page, "USER B");
     const b = bagianSalesman(page);
-    await expect(b.getByRole("heading", { name: "Tautan karyawan Accurate gagal dimuat" })).toBeVisible(NAV);
+    await expect(b.getByRole("heading", { name: "Karyawan Accurate gagal dimuat" })).toBeVisible(NAV);
     await expect(b.getByText("Belum dihubungkan ke karyawan Accurate.")).toHaveCount(0);
     gagal = null;
     await b.getByRole("button", { name: "Coba lagi" }).click();
     await expect(b.getByText("Tidak aktif", { exact: true })).toBeVisible(NAV);
     await expect(b).toContainText("karyawannya nonaktif di Accurate");
-    await expect(b).toContainText("Tautan ini belum bisa dipakai.");
+    await expect(b).toContainText("Karyawan ini belum bisa dipakai.");
 
     putus = true;
     const sebelum = n["s-u-b"];
     await b.getByRole("list", { name: "Karyawan salesman Accurate" }).getByRole("listitem").filter({ hasText: "SALES A" }).first().getByRole("button").click();
-    await page.getByRole("dialog").getByRole("button", { name: "Tautkan", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Hubungkan", exact: true }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect(page.getByRole("alert").or(page.getByRole("status")).filter({ hasText: "Hasilnya belum pasti" }).first()).toBeVisible();
     await expect.poll(() => n["s-u-b"]).toBeGreaterThan(sebelum);
@@ -873,9 +871,9 @@ test("Salesman Accurate: users.view = baca-saja (tautan terlihat, tidak ada pili
     await bukaUser(page, "USER B");
     const b = bagianSalesman(page);
     await expect(b.getByText("SALES LAMA · S-OLD")).toBeVisible(NAV);
-    await expect(b).toContainText("Baca-saja: menautkan atau melepas karyawan butuh izin Kelola user (users.manage).");
+    await expect(b).toContainText("Anda hanya bisa melihat. Menghubungkan atau melepas karyawan butuh izin Kelola user.");
     await expect(b.getByLabel("Cari karyawan salesman")).toHaveCount(0);
-    await expect(b.getByRole("button", { name: "Lepas tautan…" })).toHaveCount(0);
+    await expect(b.getByRole("button", { name: "Lepas karyawan…" })).toHaveCount(0);
 });
 
 test("Riwayat user: tautan salesman tercatat sebagai label + sebelum → sesudah + cabang", async ({ page }) => {
@@ -887,9 +885,9 @@ test("Riwayat user: tautan salesman tercatat sebagai label + sebelum → sesudah
     await page.goto("/admin/users", NAV);
     await bukaUser(page, "USER B");
     const r = page.getByRole("list", { name: "Riwayat" });
-    await expect(r.getByRole("listitem").first()).toContainText("Salesman Accurate ditautkan", NAV);
+    await expect(r.getByRole("listitem").first()).toContainText("Dihubungkan ke karyawan Accurate", NAV);
     await expect(r.getByRole("listitem").first()).toContainText("SALES LAMA (S-OLD) → SALES A (M-SLA) · cabang CABANG A");
-    await expect(r.getByRole("listitem").nth(1)).toContainText("Tautan salesman Accurate dilepas");
+    await expect(r.getByRole("listitem").nth(1)).toContainText("Dilepas dari karyawan Accurate");
     await expect(r.getByRole("listitem").nth(1)).toContainText("dilepas: SALES LAMA (S-OLD)");
 });
 
@@ -925,24 +923,24 @@ test("Salesman Accurate (tahap 2): Lepas hanya mematikan tautan — profil/kode/
     await bukaUser(page, "USER B");
     const b = bagianSalesman(page);
     await expect(b.getByText("SALES LAMA · S-OLD")).toBeVisible(NAV);
-    await b.getByRole("button", { name: "Lepas tautan…" }).click();
-    const dlg = page.getByRole("dialog", { name: "Lepas tautan USER B dari karyawan Accurate?" });
-    await expect(dlg).toContainText("Profil sales, kode, dan hierarki Form Kontrol tidak dihapus; hanya tautan ke karyawan Accurate yang dimatikan");
+    await b.getByRole("button", { name: "Lepas karyawan…" }).click();
+    const dlg = page.getByRole("dialog", { name: "Lepas USER B dari karyawan Accurate?" });
+    await expect(dlg).toContainText("Profil sales, kode, dan struktur tim Form Kontrol tidak dihapus; hanya hubungan ke karyawan Accurate yang dilepas");
     await expect(dlg).not.toContainText(/dihapus dari|hapus profil/i);
-    await dlg.getByRole("button", { name: "Lepas tautan", exact: true }).click();
+    await dlg.getByRole("button", { name: "Lepas karyawan", exact: true }).click();
     await expect(dlg).toBeHidden();
-    await expect(page.getByRole("status").filter({ hasText: "Tautan USER B ke karyawan Accurate dilepas (profil sales tetap)." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "USER B dilepas dari karyawan Accurate (profil sales tetap ada)." })).toBeVisible();
     expect(log.tulis.filter((t) => t.path.endsWith("/salesman"))).toEqual([{ method: "DELETE", path: "/api/admin/users/u-b/salesman", body: null }]);
     // Sesudah dilepas: belum terhubung, profil disebut TETAP ada; Lepas terkunci; menautkan ulang karyawan yang sama dimungkinkan.
     await expect(b.getByText("Belum dihubungkan ke karyawan Accurate.")).toBeVisible(NAV);
-    await expect(b).toContainText("Profil sales SALES LAMA (S-OLD) tetap ada (tautannya dilepas)");
-    await expect(b.getByRole("button", { name: "Lepas tautan…" })).toBeDisabled();
+    await expect(b).toContainText("Profil sales SALES LAMA (S-OLD) tetap ada (sudah dilepas)");
+    await expect(b.getByRole("button", { name: "Lepas karyawan…" })).toBeDisabled();
     const daftar = b.getByRole("list", { name: "Karyawan salesman Accurate" });
     const lama = daftar.getByRole("listitem").filter({ hasText: "SALES LAMA" });
     await expect(lama.getByRole("button")).toHaveCount(1); // profil akun ini yang dilepas: boleh ditautkan ulang
-    await expect(lama).not.toContainText("Tertaut ke akun ini");
+    await expect(lama).not.toContainText("Terhubung ke akun ini");
     const milikLain = daftar.getByRole("listitem").filter({ hasText: "SALES X" });
-    await expect(milikLain).toContainText("Kode dipegang profil lama USER C (tautan dilepas)");
+    await expect(milikLain).toContainText("Kodenya masih dipakai profil lama USER C (sudah dilepas)");
     await expect(milikLain).toContainText("Bisa dipindahkan"); // badge pendek, rincian di meta (audit desain 001 No 112)
     await expect(milikLain.getByRole("button")).toHaveCount(1); // kode unik, tetapi profilnya boleh dipindahkan (salesman ganti akun)
 });
@@ -962,7 +960,7 @@ test("Salesman Accurate (tahap 2): KODE_DIPAKAI_FORM_KONTROL = dialog konfirmasi
     const b = bagianSalesman(page);
     const daftar = b.getByRole("list", { name: "Karyawan salesman Accurate" });
     await expect(daftar).toBeVisible(NAV);
-    const pilih = async () => { await daftar.getByRole("listitem").filter({ hasText: "SALES A" }).first().getByRole("button").click(); await page.getByRole("dialog").getByRole("button", { name: "Tautkan", exact: true }).click(); };
+    const pilih = async () => { await daftar.getByRole("listitem").filter({ hasText: "SALES A" }).first().getByRole("button").click(); await page.getByRole("dialog").getByRole("button", { name: "Hubungkan", exact: true }).click(); };
     await pilih();
     const kode = page.getByRole("dialog", { name: "Ganti kode salesman USER B yang punya laporan Form Kontrol?" });
     await expect(kode).toBeVisible();
@@ -980,12 +978,12 @@ test("Salesman Accurate (tahap 2): KODE_DIPAKAI_FORM_KONTROL = dialog konfirmasi
     expect(log.tulis.filter((t) => t.path.endsWith("/salesman"))).toHaveLength(1);
     // Konfirmasi: PUT ulang membawa konfirmasiGantiKode.
     await pilih();
-    await page.getByRole("dialog", { name: /Ganti kode salesman USER B/ }).getByRole("button", { name: "Ganti kode dan tautkan" }).click();
+    await page.getByRole("dialog", { name: /Ganti kode salesman USER B/ }).getByRole("button", { name: "Ganti kode dan hubungkan" }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
     const put = log.tulis.filter((t) => t.path.endsWith("/salesman"));
     expect(put.at(-1)).toEqual({ method: "PUT", path: "/api/admin/users/u-b/salesman", body: { employeeNumber: "M-SLA", konfirmasiGantiKode: true } });
     expect(konfirmasi).toBe(true);
-    await expect(page.getByRole("status").filter({ hasText: "USER B ditautkan ke SALES A (M-SLA), cabang CABANG A." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "USER B dihubungkan ke SALES A (M-SLA), cabang CABANG A." })).toBeVisible();
 });
 
 test("Salesman Accurate (putaran 2): KODE_DIPAKAI_PROFIL_LAIN = dialog pindahkan profil (kode tetap, riwayat ikut) → PUT ulang pindahkanProfil:true; PROFIL_TUJUAN_ADA = kalimat jelas", async ({ page }) => {
@@ -998,21 +996,21 @@ test("Salesman Accurate (putaran 2): KODE_DIPAKAI_PROFIL_LAIN = dialog pindahkan
     await bukaUser(page, "USER B");
     const daftar = bagianSalesman(page).getByRole("list", { name: "Karyawan salesman Accurate" });
     await expect(daftar).toBeVisible(NAV);
-    const pilih = async () => { await daftar.getByRole("listitem").filter({ hasText: "SALES A" }).first().getByRole("button").click(); await page.getByRole("dialog").getByRole("button", { name: "Tautkan", exact: true }).click(); };
+    const pilih = async () => { await daftar.getByRole("listitem").filter({ hasText: "SALES A" }).first().getByRole("button").click(); await page.getByRole("dialog").getByRole("button", { name: "Hubungkan", exact: true }).click(); };
     await pilih();
     const pindah = page.getByRole("dialog", { name: "Pindahkan profil sales dari USER C ke USER B?" });
     await expect(pindah).toBeVisible();
-    await expect(pindah).toContainText("Kode M-SLA masih dipegang profil Form Kontrol akun USER C");
+    await expect(pindah).toContainText("Kode M-SLA masih dipakai profil Form Kontrol akun USER C");
     await expect(pindah).toContainText("Kode tetap persis, jadi riwayat Form Kontrol dan atasan SPV/SM profil itu ikut ke akun ini");
     await expect(page.getByRole("alert").filter({ hasText: "KODE_DIPAKAI_PROFIL_LAIN" })).toHaveCount(0);
     expect(log.tulis.filter((t) => t.path.endsWith("/salesman"))).toHaveLength(1);
     await pindah.getByRole("button", { name: "Batal" }).click();
     expect(log.tulis.filter((t) => t.path.endsWith("/salesman"))).toHaveLength(1);
     await pilih();
-    await page.getByRole("dialog", { name: /Pindahkan profil sales/ }).getByRole("button", { name: "Pindahkan profil dan tautkan" }).click();
+    await page.getByRole("dialog", { name: /Pindahkan profil sales/ }).getByRole("button", { name: "Pindahkan profil dan hubungkan" }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
     expect(log.tulis.filter((t) => t.path.endsWith("/salesman")).at(-1)).toEqual({ method: "PUT", path: "/api/admin/users/u-b/salesman", body: { employeeNumber: "M-SLA", pindahkanProfil: true } });
-    await expect(page.getByRole("status").filter({ hasText: "USER B ditautkan ke SALES A (M-SLA), cabang CABANG A." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "USER B dihubungkan ke SALES A (M-SLA), cabang CABANG A." })).toBeVisible();
 
 });
 
@@ -1031,9 +1029,9 @@ test("Salesman Accurate (putaran 2): PROFIL_TUJUAN_ADA di dialog pindah = kalima
     const daftar = bagianSalesman(page).getByRole("list", { name: "Karyawan salesman Accurate" });
     await expect(daftar).toBeVisible(NAV);
     await daftar.getByRole("listitem").filter({ hasText: "SALES A" }).first().getByRole("button").click();
-    await page.getByRole("dialog").getByRole("button", { name: "Tautkan", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Hubungkan", exact: true }).click();
     const dlg = page.getByRole("dialog", { name: /Pindahkan profil sales/ });
-    await dlg.getByRole("button", { name: "Pindahkan profil dan tautkan" }).click();
+    await dlg.getByRole("button", { name: "Pindahkan profil dan hubungkan" }).click();
     await expect(dlg.getByRole("alert")).toContainText("Akun ini sudah punya profil sales sendiri, jadi profil akun lain tidak bisa dipindahkan ke sini");
     await expect(dlg.getByRole("alert")).not.toContainText("PROFIL_TUJUAN_ADA");
 });
@@ -1046,6 +1044,6 @@ test("Riwayat user (putaran 2): profil dipindah dari akun lain tercatat dengan k
     await page.goto("/admin/users", NAV);
     await bukaUser(page, "USER B");
     const baris = page.getByRole("list", { name: "Riwayat" }).getByRole("listitem").first();
-    await expect(baris).toContainText("Salesman Accurate ditautkan", NAV);
+    await expect(baris).toContainText("Dihubungkan ke karyawan Accurate", NAV);
     await expect(baris).toContainText("profil dipindah dari akun USER C (kode M-SLA tetap)");
 });

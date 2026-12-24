@@ -1,7 +1,7 @@
 ﻿"""
 Tujuan: Matcher deterministik generik (0 API) untuk principle Fonterra/Natur.
 Caller: ``shared._apply_native_kelompok`` pada pipeline parse Summary Program.
-Dependensi: Python standard library dan master barang yang sudah diparsing.
+Dependensi: surat_struktur.awal_surat dan master barang yang sudah diparsing.
 Main Functions: ``match_line``, ``canonical_master_gram``, ``prepare_items``,
 dan ``apply_generic_matching``.
 Side Effects: tidak ada; dropped rows hanya ditambahkan ke list opsional caller.
@@ -20,6 +20,8 @@ Public API:
 """
 import re
 import uuid
+
+from surat_struktur import awal_surat
 
 GRAM_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(KG|GR|G|ML|LTR|L)\b", re.I)
 # Sel master kadang memuat DUA gramasi utk kode yang sama (repack), mis.
@@ -347,15 +349,14 @@ def apply_generic_matching(rows, master, dropped=None):
     rules = RULES.get(key) or DEFAULT_RULES
     items = prepare_items(master, rules)
 
-    _first = rows[0] if rows else {}
-    syarat = str(_first.get("syarat_claim", "") or "").strip()
-    meta = {k: _first.get(k, "") for k in META_FIELDS}
-    # Aturan user 2026-07-17: surat tanpa syarat klaim tidak boleh lolos diam-diam.
-    meta["keterangan"] = "" if syarat else \
-        "SYARAT KLAIM TIDAK DITEMUKAN DI SURAT -- wajib konfirmasi manual"
-
     out, seen = [], {}
-    for r in rows:
+    for r, awal in zip(rows, awal_surat(rows)):
+        # Kop dinyatakan sekali per surat, jadi diambil dari baris pertama SURAT ITU (satu PDF bisa
+        # memuat beberapa surat), bukan baris pertama berkas.
+        meta = {k: awal.get(k, "") for k in META_FIELDS}
+        # Aturan user 2026-07-17: surat tanpa syarat klaim tidak boleh lolos diam-diam.
+        meta["keterangan"] = "" if str(meta["syarat_claim"] or "").strip() else \
+            "SYARAT KLAIM TIDAK DITEMUKAN DI SURAT -- wajib konfirmasi manual"
         line = str(r.get("product_line_text", "") or "")
         if key == "FONTERRA":
             prod, ket, ben = _parse_fonterra_line(line)
@@ -371,23 +372,24 @@ def apply_generic_matching(rows, master, dropped=None):
         if key == "FONTERRA" and not re.search(r"\bGRATIS\b|\bDISC|%|POT\s+HARGA", line, re.I):
             if dropped is not None:
                 dropped.append({"produk": prod, "ketentuan": ket, "benefit": ben,
-                                "alasan": "bukan baris promo (bullet tak menyatakan hadiah/diskon)"})
+                                "alasan": "tidak menyebut hadiah atau diskon"})
             continue
 
         if not in_scope(ben, prod):
             if dropped is not None:
                 dropped.append({"produk": prod, "ketentuan": ket, "benefit": ben,
-                                "alasan": "di luar cakupan (bukan diskon/bonus barang/on-faktur)"})
+                                "alasan": "bukan diskon atau bonus barang"})
             continue
 
         # Baris identik setelah normalisasi satuan = program yang sama ditulis dua
         # kali (mis. surat approval memuat draft+final: "5 dus" & "5 CS" -> "5 KRT").
-        sig = (str(r.get("surat_program", "")), prod.upper(), ket.upper(),
+        # Nomor baris itu sendiri ikut: surat bernomor tanpa "/" ("F149SP", "F150SP") tidak dipisah oleh awal_surat.
+        sig = (str(meta["surat_program"]), str(r.get("surat_program", "")), prod.upper(), ket.upper(),
                " ".join(ben.upper().split()))
         if sig in seen:
             if dropped is not None:
                 dropped.append({"produk": prod, "ketentuan": ket, "benefit": ben,
-                                "alasan": "duplikat baris identik (setelah satuan disamakan)"})
+                                "alasan": "sudah tertulis di baris lain surat yang sama"})
             continue
         seen[sig] = True
 

@@ -199,6 +199,11 @@ test("kelasGalat: 401/kredensial = sesi_sinkron, 403, 429, 5xx, jaringan, timeou
     assert.equal(k({ galat: new DOMException("aborted", "AbortError") }), "tidak_pasti");
     assert.equal(k({ status: 200, teks: "<html>login</html>" }), "tidak_pasti");
     assert.equal(k({ status: 404, teks: JSON.stringify({ s: false, d: ["tidak ada"] }) }), "ditolak");
+    // Accurate juga menolak karena terlalu cepat dengan HTTP 200 (bentuk nyata, lib/accurate-forward): diulang, bukan "ditolak".
+    const cepat = "Jumlah request API melebihi toleransi yang diperbolehkan. Batas maksimum 8 proses paralel per Token dan 8 request per detik.";
+    assert.equal(k({ status: 200, teks: JSON.stringify({ s: false, d: [cepat] }) }), "batas_laju");
+    assert.equal(k({ status: 200, teks: cepat }), "batas_laju");
+    assert.equal(k({ status: 200, teks: JSON.stringify({ s: true, d: [{ description: cepat }] }) }), null, "data sah yang memuat kalimat itu tetap sah");
     const tolak = kelasGalat({ status: 200, teks: JSON.stringify({ s: false, m: "Token RAHASIA-SESI-123 / Bearer abc.def ditolak" }) }, ["RAHASIA-SESI-123"]);
     assert.equal(tolak.kelas, "ditolak");
     assert.ok(tolak.kelas && !/RAHASIA|abc\.def/.test(tolak.pesan), `pesan disaring: ${tolak.kelas && tolak.pesan}`);
@@ -233,7 +238,7 @@ test("statusAkhir: lengkap ⇔ daftar lengkap ∧ semua id cocok ∧ tanpa ditol
         { status: "sebagian", sebab: null, pesan: "Membaca 1/2", jumlahDaftar: 2, sisaDetail: 1 });
     const tolak = statusAkhir({ galat: null, daftar, cacheAkhir: new Map([[1, "a"]]), ditolak: [{ id: 2, nomor: "SR/2", sebab: "nominal", pesan: "3 desimal" }] });
     assert.deepEqual([tolak.status, tolak.sebab, tolak.sisaDetail], ["gagal", "nominal", 1]);
-    assert.match(tolak.pesan!, /1 pelunasan ditolak.*SR\/2 \(nominal/);
+    assert.match(tolak.pesan!, /1 pelunasan tidak bisa dibaca.*SR\/2 \(3 desimal/);
     const sesi = statusAkhir({ galat: { kelas: "sesi_sinkron", pesan: PESAN_SESI_SINKRON }, daftar, cacheAkhir: cocok, ditolak: [] });
     assert.deepEqual([sesi.status, sesi.sebab], ["gagal", "sesi_sinkron"], "galat menang walau cache kebetulan cocok");
     assert.deepEqual(statusAkhir({ galat: null, daftar: null, cacheAkhir: cocok, ditolak: [] }).status, "sebagian");

@@ -53,12 +53,12 @@ test("Rekap: kartu beban, Tak bertuan menuju Normalisasi dengan periode, rincian
     const main = page.locator("main");
     await expect(main.getByRole("button", { name: /Klaim principal/ })).toContainText("Rp 18.250.000,50", NAV);
     await expect(main.getByRole("button", { name: /Beban distributor/ })).toContainText("Rp 2.500.000");
-    const tak = main.getByRole("link", { name: /Tak bertuan/ });
+    const tak = main.getByRole("link", { name: /Belum dikenali/ });
     await expect(tak).toHaveAttribute("href", /\/normalisasi-diskon\?from=\d{4}-\d{2}-\d{2}&to=/);
     await expect(main.getByText("Rp 17.735 potongan belum bisa dipertanggungjawabkan.")).toBeVisible();
     await expect(main.getByRole("region", { name: "Tarif yang tidak terpakai" })).toContainText("2,25% di kolom 4"); // kolom setengah lebar: tabel tampil sebagai daftar
     await main.getByRole("button", { name: "Lihat rincian", exact: true }).click();
-    await expect(main.getByRole("region", { name: "Rincian Tak bertuan" })).toContainText("2 baris");
+    await expect(main.getByRole("region", { name: "Rincian Belum dikenali" })).toContainText("2 baris");
     await page.screenshot({ path: "test-results/fiori-rekap-promo.png", fullPage: true });
     gagal = true;
     await page.reload();
@@ -74,10 +74,10 @@ test("Normalisasi: tiga kelompok, Golongkan lewat dialog mengirim aturan dasar; 
     await page.goto("/normalisasi-diskon?from=2026-10-01&to=2026-10-31", NAV);
     const main = page.locator("main");
     const segs = main.getByRole("group", { name: "Kelompok potongan" });
-    await expect(segs).toContainText("Tak bertuan 1", NAV);
+    await expect(segs).toContainText("Belum dikenali 1", NAV);
     await expect(segs).toContainText("Perlu diputuskan ulang 1");
     await expect(segs).toContainText("Sudah digolongkan 1");
-    const tabel = main.getByRole("table", { name: "Tak bertuan" });
+    const tabel = main.getByRole("table", { name: "Belum dikenali" });
     await expect(tabel).toContainText("web");
     await tabel.getByRole("checkbox", { name: /Pilih i1|Pilih unowned/ }).or(tabel.locator("tbody input[type=checkbox]").first()).first().check();
     await main.getByRole("button", { name: "Golongkan…" }).click();
@@ -153,7 +153,7 @@ test("Daftar outlet: tali daftar terlihat; keluarkan anggota lewat dialog", asyn
     await page.goto("/aturan-promo", NAV);
     const main = page.locator("main");
     await main.getByRole("group", { name: "Bagian" }).getByRole("button", { name: "Daftar outlet peserta" }).click(NAV);
-    const chips = main.getByRole("list", { name: "Daftar dan tali ke aturan" });
+    const chips = main.getByRole("list", { name: "Daftar dan aturan yang memakainya" });
     await expect(chips).toContainText("BP2610009097 (hanya)");
     await expect(chips).toContainText("belum dipakai aturan");
     // Nama daftar awal = daftar pertama dari server, bukan nama bawaan literal (owner 27 Okt, audit No 79).
@@ -180,7 +180,7 @@ test("Daftar outlet: unggah dua langkah (pilih berkas lalu dialog dengan berkas,
     await expect(dlg.getByRole("heading", { name: "Muat peserta-a.xlsx ke daftar outlet?" })).toBeVisible(NAV);
     await expect(dlg).toContainText("0000001");
     await expect(dlg).toContainText("DAFTAR A, dipakai bila berkas bukan surat"); // daftar pertama dari server (No 79)
-    await expect(dlg).toContainText("semua aturan surat itu ditunjuk ke daftarnya");
+    await expect(dlg).toContainText("semua aturan surat itu memakai daftar ini");
     expect(kirim).toEqual([]);
     await dlg.getByRole("button", { name: "Batal" }).click();
     expect(kirim).toEqual([]);
@@ -237,7 +237,7 @@ test("Summary: buka draf, siklus, Terbitkan butuh centang; gerbang faktur menung
     await expect(main.getByText("Belum ada draf Summary")).toBeVisible(NAV);
     await main.getByLabel("Buka draf tersimpan").selectOption(draft.id);
     await expect(main.getByRole("heading", { level: 1, name: draft.title })).toBeVisible();
-    await expect(main.getByRole("list", { name: "Siklus Summary" }).locator('[aria-current="step"]')).toContainText("Terbit");
+    await expect(main.getByRole("list", { name: "Tahapan Summary" }).locator('[aria-current="step"]')).toContainText("Terbit");
     await expect(main.getByText("1 catatan pembacaan:")).toBeVisible();
     // Urutan bagian mengikuti siklus (Surat di atas Gerbang faktur) dan hanya aksi tahap aktif yang primary (Terbitkan di footer).
     const yAtas = async (nama: string) => (await main.getByRole("region", { name: nama }).boundingBox())!.y;
@@ -259,7 +259,7 @@ test("Summary: buka draf, siklus, Terbitkan butuh centang; gerbang faktur menung
 
     const gerbang = main.getByRole("region", { name: "Langkah berikutnya: persetujuan" });
     await gerbang.getByRole("table", { name: "Publikasi Summary" }).getByRole("button", { name: "Simulasikan" }).click();
-    await expect(gerbang).toContainText("Diuji atas faktur nyata");
+    await expect(gerbang).toContainText("Diuji dengan faktur nyata");
     const muat = gerbang.getByRole("button", { name: "Ajukan ke SM…" });
     await expect(muat).toBeDisabled();
     await expect(muat).toHaveAttribute("title", "Lengkapi bukti tanda tangan dan pernyataan");

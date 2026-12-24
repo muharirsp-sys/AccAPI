@@ -31,7 +31,7 @@ export default function Kredit({ bagianAwal, idAwal, tokoAwal, lapor }: { bagian
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">Pemeriksaan Kredit</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">Pemeriksaan Kredit</span></li></ol></nav>
                 <div className="fi-page-bar"><h1>Pemeriksaan Kredit</h1><span className="fi-spacer" />
                     {izin?.ajukan && !izin.rincian && <Button variant="primary" onClick={() => setAjuan({ sebab: izin.petugas ? ["sudah_bayar", "batas"] : ["sudah_bayar"], petugas: izin.petugas })}>{izin.petugas ? "Ajukan pemeriksaan" : "Toko sudah bayar"}</Button>}</div>
                 <p>{izin?.rincian ? "Piutang toko di semua principal, dan order yang menunggu putusan." : izin?.periksa ? "Bukti bayar yang menunggu Anda periksa." : "Toko yang Anda laporkan sudah bayar, dan hasil pemeriksaannya."}</p>

@@ -8,7 +8,7 @@ import { Pool } from "pg";
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
 const TABEL = ["user", "branch", "customer", "accurate_employee", "sales_profile", "jks_master", "omzet_barang_hari", "omzet_hari_status", "item", "item_super", "promo_rule", "sales_invoice", "sales_return", "ao_control_daily", "no_order_reason",
-    "invoice_outbox", "peluang_jual", "barang_katalog", "barang_relasi"];
+    "invoice_outbox", "peluang_jual", "barang_katalog", "barang_relasi", "kontrol_audit_log"];
 const skema = `uji_pelanggan_${randomUUID().slice(0, 8)}`, INI = "2026-12-23", A = { id: "u1", nama: "PETUGAS A" }, B = { id: "u2", nama: "PETUGAS B" };
 let admin: Pool, pool: Pool, pel: typeof import("./db.ts"), pl: typeof import("../form-kontrol/peluang-db.ts"), th: (iso: string, n: number) => string;
 const q = async (t: string, v?: unknown[]) => (await pool.query(t, v)).rows;

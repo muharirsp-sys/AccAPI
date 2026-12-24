@@ -53,7 +53,7 @@ async function bukaDialogUnggah(page: Page) {
     await page.route(path("/api/rekapan-nota/wave"), (r) => r.fulfill(json({ wave: [] })));
     await page.route(path("/api/rekapan-nota/pool"), (r) => r.fulfill(json({ tanggal: "2026-10-06", tipe: "reguler", jumlahNota: 0, kanvasNihilOleh: null, tanpaArea: 0, disembunyikan: 0, nota: [] })));
     await page.goto("/rekapan-nota", NAV);
-    await page.locator("main").getByRole("button", { name: "Unggah file export…" }).click(NAV);
+    await page.locator("main").getByRole("button", { name: "Unggah file export…" }).first().click(NAV);
     const dlg = page.getByRole("dialog");
     const berkas = dlg.getByLabel(/File export/);
     await expect(berkas).toBeVisible();

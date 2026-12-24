@@ -87,7 +87,7 @@ test("Rute hari ini: tanpa nomor urut, limit kredit + sisa (lewat limit disebut)
     await expect(a).toContainText("sisa 900 rb");
     await expect(a).toContainText("25% · 1 faktur");
     await expect(daftar.getByRole("listitem").filter({ hasText: "PELANGGAN B" })).toContainText("lewat 250 rb");
-    const saring = page.getByRole("group", { name: "Saring toko" });
+    const saring = page.getByRole("group", { name: "Filter toko" });
     await saring.getByRole("button", { name: /Belum selesai/ }).click();
     await expect(saring.getByRole("button", { name: /Belum selesai/ })).toHaveAttribute("aria-pressed", "true");
     await noOverflow(page);
@@ -105,7 +105,7 @@ test("Salesman sistem principal: ORDER membuka halaman order; stok + item super 
     await lanjutTanpaStok(main);
     await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
     await expect(main.getByText("Limit kredit")).toBeVisible();
-    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("ORDER", { exact: true }).click();
+    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Order", { exact: true }).click();
     await expect(main.getByRole("status").filter({ hasText: "Berikutnya halaman order" })).toContainText("Sudah input order");
     await main.getByRole("button", { name: "Simpan & buka order" }).click();
 
@@ -182,7 +182,7 @@ test("Salesman AccAPI: isian order terkunci sampai stok + item super; Kirim orde
     const main = page.locator("main");
     await expect(main.getByText("Langkah 4 dari 5 · Order · input di AccAPI")).toBeVisible(NAV);
     await expect(main.getByRole("group", { name: "Pelanggan terpilih" })).toContainText("PELANGGAN A", NAV);
-    await expect(main.getByText("Isian order terkunci.")).toBeVisible();
+    await expect(main.getByText("Barang belum bisa diisi.")).toBeVisible();
     await expect(main.getByLabel("Cari barang")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Kirim order/ })).toHaveAttribute("aria-disabled", "true");
 
@@ -194,7 +194,7 @@ test("Salesman AccAPI: isian order terkunci sampai stok + item super; Kirim orde
     await is.getByRole("radiogroup", { name: "Ditawarkan?" }).getByText("Ya").click();
     await is.getByRole("radiogroup", { name: "Dipesan toko?" }).getByText("Tidak").click();
     await is.getByLabel("Alasan tidak dipesan").selectOption({ index: 1 });
-    await expect(main.getByText("Isian order terkunci.")).toHaveCount(0);
+    await expect(main.getByText("Barang belum bisa diisi.")).toHaveCount(0);
     await main.getByRole("button", { name: "Tambah 14 PCS BARANG A ke order" }).click();
     await expect(main.getByRole("list", { name: "Barang", exact: true }).getByRole("listitem").first()).toContainText("BARANG A", NAV);
     await expect(main.getByRole("list", { name: "Barang", exact: true }).getByLabel("Jumlah")).toHaveValue("14");
@@ -217,14 +217,14 @@ test("Salesman AccAPI: isian order terkunci sampai stok + item super; Kirim orde
     expect(ws.kirim[0]).toMatchObject({ customer_no: "C-01", lines: [{ code: "A-1", unit: "PCS", quantity: "14" }] });
 });
 
-test("Wizard: TIDAK ORDER melewati langkah Order dan (Merchandising nonaktif, owner 16 Nov 2026) langsung ke Check-out tanpa item super", async ({ page }) => {
+test("Wizard: Tidak order melewati langkah Order dan (Merchandising nonaktif, owner 16 Nov 2026) langsung ke Check-out tanpa item super", async ({ page }) => {
     const k: Kunjungan = { sumber: "accapi", status: "not_visited", orderRef: null, dicatat: null, tersimpan: [] };
     await mockFk(page, k);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(URL_KUNJUNGAN, NAV);
     const main = page.locator("main");
     await lanjutTanpaStok(main);
-    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
+    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Tidak order", { exact: true }).click();
     await main.getByLabel("Alasan tidak order").selectOption("R01");
     await main.getByRole("button", { name: "Simpan & lanjut" }).click();
     await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible(NAV);

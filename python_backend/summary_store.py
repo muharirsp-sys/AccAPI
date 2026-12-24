@@ -50,6 +50,7 @@ def connect():
           updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), PRIMARY KEY(surat_program,code));
         CREATE INDEX IF NOT EXISTS sales_order_owner ON sales_order(owner,created_at DESC,id);
         CREATE INDEX IF NOT EXISTS sales_order_status ON sales_order(status,created_at DESC,id);
+        CREATE INDEX IF NOT EXISTS sales_order_outlet ON sales_order(outlet,order_date);
         """)
         # Kunci anti-ganda untuk order hasil pull; NULL (input internal langsung) tidak bertabrakan.
         columns = {row[1] for row in db.execute("PRAGMA table_info(sales_order)")}
@@ -154,7 +155,7 @@ def append_rows(draft_id, user, rows, master=None, warnings=None):
     # penjaga ini tidak menunggu sebab itu ketemu, dan tetap benar setelah ia ketemu.
     #
     # Jati diri satu baris program: surat + ketentuan + benefit + BARANGNYA (kode dan kutipan
-    # baris surat). Bukan `id` (baris dari pembaca surat belum punya), dan bukan kelompoknya
+    # baris surat). Bukan `id` (dibuat baru tiap kali surat dibaca), dan bukan kelompoknya
     # (justru itu yang sedang dikoreksi orang).
     #
     # Barang WAJIB ikut. Sampai 24 September 2026 jati dirinya tanpa barang, dan surat DAHLIA

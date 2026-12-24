@@ -17,9 +17,9 @@ export type StatusUsulan = "usulan" | "sah" | "ditolak";
 export type StatusGanti = "usulan" | "menunggu_stok" | "dijalankan" | "selesai" | "periksa" | "ditolak" | "batal";
 export type Hubungan = "pelengkap" | "pengganti" | "kategori_sama";
 export const LABEL_SEMENTARA: Record<StatusSementara, string> = { menunggu: "Menunggu master", final: "Sudah terhubung", batal: "Dibatalkan" };
-export const LABEL_USULAN: Record<StatusUsulan, string> = { usulan: "Usulan", sah: "Disahkan", ditolak: "Ditolak" };
+export const LABEL_USULAN: Record<StatusUsulan, string> = { usulan: "Usulan", sah: "Disetujui", ditolak: "Ditolak" };
 export const LABEL_GANTI: Record<StatusGanti, string> = {
-    usulan: "Menunggu pengesahan", menunggu_stok: "Menunggu stok lama habis", dijalankan: "Sedang dijalankan", selesai: "Selesai",
+    usulan: "Menunggu persetujuan", menunggu_stok: "Menunggu stok lama habis", dijalankan: "Sedang dijalankan", selesai: "Selesai",
     periksa: "Perlu diperiksa", ditolak: "Ditolak", batal: "Dibatalkan",
 };
 export const LABEL_HUBUNGAN: Record<Hubungan, string> = { pelengkap: "Pelengkap", pengganti: "Pengganti", kategori_sama: "Kategori sama" };
@@ -81,7 +81,7 @@ export type BarangBaru = { nama: string; barcode: string; kodePrincipal: string;
 export type BarangAda = { no: string; nama: string; nonaktif: boolean; barcode: string[]; kodeResmi: string[]; isi: number | null; harga: number | null; stok: number | null };
 export type Tingkat = "sama" | "ganti_nama" | "bertentangan" | "ukuran_lain" | "mirip";
 export const LABEL_TINGKAT: Record<Tingkat, string> = {
-    sama: "Sudah terdaftar", ganti_nama: "Mungkin ganti nama atau kemasan", bertentangan: "Bukti bertentangan", ukuran_lain: "Produk sama, ukuran lain", mirip: "Nama mirip",
+    sama: "Sudah terdaftar", ganti_nama: "Mungkin ganti nama atau kemasan", bertentangan: "Datanya bertentangan", ukuran_lain: "Produk sama, ukuran lain", mirip: "Nama mirip",
 };
 const URUT: Tingkat[] = ["sama", "bertentangan", "ganti_nama", "mirip", "ukuran_lain"];
 export type Banding = { no: string; nama: string; nonaktif: boolean; stok: number | null; tingkat: Tingkat; skor: number; sama: string[]; beda: string[] };

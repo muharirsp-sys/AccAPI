@@ -27,7 +27,7 @@ import { KOSONG } from "@/lib/tampil";
 import { KerjaPeran, kirimTulis, pesanTidakPasti, tanganiTulis, tulisOpc, type DetailProps, type PeranProps } from "../Bersama";
 import { ObjectPageBatch, type BagianTambahan } from "../ObjectPageBatch";
 import { FormClm } from "./KlaimClm";
-import { BagianFinal, awalFinal, kekuranganFinal, payloadSelesai, perkiraanSelisih, uangFinal, type IsianFinal } from "./KlaimFinal";
+import { BagianFinal, awalFinal, fixDari, kekuranganFinal, payloadSelesai, perkiraanSelisih, uangFinal, type IsianFinal } from "./KlaimFinal";
 
 const enc = encodeURIComponent;
 
@@ -118,12 +118,12 @@ function DetailKlaim(props: DetailProps) {
     // Selama detail dimuat ulang (mis. sesudah aksi) atau gagal dimuat ulang (yang tampil = hasil sebelumnya), semua aksi status terkunci.
     const kunci = data.uji ? "Batch data uji (mock) tidak bisa diproses."
         : detail.status === "memuat" ? "Menunggu detail batch selesai dimuat ulang."
-            : detail.status === "galat" ? "Detail batch gagal dimuat ulang; status di layar bisa usang. Muat ulang dulu."
+            : detail.status === "galat" ? "Detail batch gagal dimuat ulang, jadi status di layar mungkin sudah lama. Muat ulang dulu."
                 : undefined;
     const muatSemua = () => { daftar.muatUlang(); muatUlang(); };
     const tangani = tanganiTulis(props.laporTidakPasti, tutup); // hasil tidak pasti: dialog tertutup, strip bertahan (No 22)
     // Dialog yang masih terbuka sesudah muat ulang (mis. hasil tidak pasti): aksi hanya berlaku bila batch masih di mode yang sama.
-    const bukanMode = (m: typeof mode) => (mode === m ? undefined : "Status batch sudah berubah; aksi ini tidak berlaku lagi.");
+    const bukanMode = (m: typeof mode) => (mode === m ? undefined : "Status batch sudah berubah, jadi ini tidak bisa dilakukan lagi.");
     const cwId = b.claimWorkflowId ?? ringkas?.claimWorkflowId ?? null;
     // Claim Workflow boleh dibuat setelah OM menyetujui (aturan route from-off-batch); batch dibatalkan tidak (BL-06).
     const cwBoleh = b.omStatus === "Approved" && tahap !== "dibatalkan";
@@ -134,8 +134,8 @@ function DetailKlaim(props: DetailProps) {
     const alasanV = izinReview ?? kunci;
     const syaratSetuju = alasanV ?? (!nilai.tanggal ? "Isi tanggal diajukan ke principal dulu."
         : !nilai.deadline ? "Isi deadline klaim dulu."
-            : nilai.kelengkapan !== "Lengkap" ? "Kelengkapan harus Lengkap untuk menyetujui; bila kurang atau perlu revisi, kembalikan batch."
-                : !nilai.catatan.trim() ? "Keterangan kelengkapan wajib diisi sebelum Setujui klaim." : undefined);
+            : nilai.kelengkapan !== "Lengkap" ? "Batch hanya bisa disetujui bila kelengkapannya Lengkap. Bila kurang atau perlu revisi, kembalikan batch."
+                : !nilai.catatan.trim() ? "Isi keterangan kelengkapan dulu." : undefined);
     const setujui = async (alasanSendiri: string) => {
         await tulisOpc(`${dasar}/claim-review`, {
             gagal: "Gagal menyetujui klaim.",
@@ -161,13 +161,14 @@ function DetailKlaim(props: DetailProps) {
     const syaratIngat = izinFinal ?? kunci ?? (!nilaiF?.catatan.trim() ? "Isi catatan verifikasi final dulu." : undefined);
     const uang = uangFinal(data);
     const lebih = nilaiF ? perkiraanSelisih(uang.dibayar, nilaiF.nilaiFix) : 0;
+    const fix = nilaiF ? fixDari(nilaiF.nilaiFix) : null;
     const selesaikan = async (alasanSendiri: string) => {
         const hasil = await tulisOpc(`${dasar}/final-claim`, { gagal: "Gagal menyelesaikan verifikasi final.", body: payloadSelesai(data, nilaiF!, sendiri ? alasanSendiri : "") })
             .catch(tangani);
         tutup();
         setIsianF(null);
         const sisaSelisih = Number(hasil.overpaidAmount || 0);
-        selesai(sisaSelisih > 0 ? `Verifikasi final ${no} selesai; selisih ${rupiah(sisaSelisih)} perlu dikembalikan.` : `Verifikasi final ${no} selesai.`);
+        selesai(sisaSelisih > 0 ? `Verifikasi final ${no} selesai. Selisih ${rupiah(sisaSelisih)} perlu dikembalikan.` : `Verifikasi final ${no} selesai.`);
     };
     const ingatkan = async () => {
         await tulisOpc(`${dasar}/final-claim`, { gagal: "Gagal mengirim pengingat kelengkapan.", body: { action: "remind_incomplete_documents", note: nilaiF!.catatan } })
@@ -198,7 +199,7 @@ function DetailKlaim(props: DetailProps) {
         </MessageStrip>
     ) : cwBoleh ? (
         <MessageStrip tone="info" title="Claim Workflow:">
-            {cwId ? "sudah dibuat untuk batch ini; No Claim diisi di sana. " : "belum dibuat untuk batch ini. "}
+            {cwId ? "sudah dibuat untuk batch ini. No Claim diisi di sana. " : "belum dibuat untuk batch ini. "}
             <Button variant="tertiary" icon={<ExternalLink className="fi-icon" aria-hidden />} onClick={klikCw}>{cwId ? "Buka Claim Workflow" : "Buat Claim Workflow…"}</Button>
         </MessageStrip>
     ) : null;
@@ -213,7 +214,7 @@ function DetailKlaim(props: DetailProps) {
                     onClick={() => setDialog(sendiri ? "sendiri" : "claimok")}>Setujui…</Button>
             </>
         );
-        pesanFooter = syaratSetuju ? `Setujui nonaktif: ${syaratSetuju}` : drafV ? "Isian validasi belum dikirim." : undefined;
+        pesanFooter = syaratSetuju ? `Belum bisa disetujui: ${syaratSetuju}` : drafV ? "Isian validasi belum dikirim." : undefined;
     } else if (mode === "final") {
         aksi = (
             <>
@@ -221,26 +222,26 @@ function DetailKlaim(props: DetailProps) {
                 <Button variant="primary" icon={<Check className="fi-icon" aria-hidden />} disabled={Boolean(syaratSelesai)} disabledReason={syaratSelesai} onClick={() => setDialog("selesai")}>Selesaikan…</Button>
             </>
         );
-        pesanFooter = syaratSelesai ? `Selesaikan nonaktif: ${syaratSelesai}` : drafF ? "Isian verifikasi final belum dikirim." : undefined;
+        pesanFooter = syaratSelesai ? `Belum bisa diselesaikan: ${syaratSelesai}` : drafF ? "Isian verifikasi final belum dikirim." : undefined;
     } else if (mode === "clm") {
         const alasanKirim = izinKirim ?? kunci;
         aksi = <Button variant="primary" icon={<Send className="fi-icon" aria-hidden />} disabled={Boolean(alasanKirim)} disabledReason={alasanKirim} onClick={() => setDialog("kirimclm")}>Kirim ke SM…</Button>;
-        pesanFooter = alasanKirim ? `Kirim nonaktif: ${alasanKirim}` : "Draf CLM: kirim ke Sales Manager bila sudah lengkap.";
+        pesanFooter = alasanKirim ? `Belum bisa dikirim: ${alasanKirim}` : "Draf CLM: kirim ke Sales Manager bila sudah lengkap.";
     }
 
-    if (mode === "validasi" && kunci && !izinReview) pesanFooter = `Aksi terkunci: ${kunci}`;
+    if (mode === "validasi" && kunci && !izinReview) pesanFooter = `Belum bisa diproses: ${kunci}`;
     const terminal = ["om", "bayar", "final", "selesai", "dibatalkan"].includes(tahapBatch(usang ? ringkas! : b));
     const strip = mode === "baca" && !data.uji ? (
         <>
             {stripCw}
             {usang ? (
                 <MessageStrip tone="warn" title="Status batch berubah.">
-                    Daftar terbaru menunjukkan batch ini di tahap {infoTahap(ringkas!).label}; detail di layar usang, jadi aksi Klaim tidak ditampilkan.{" "}
+                    Batch ini sekarang di tahap {infoTahap(ringkas!).label}. Detail di layar sudah lama, jadi tombol Klaim tidak ditampilkan.{" "}
                     <Button variant="tertiary" onClick={muatSemua}>Muat ulang</Button>
                 </MessageStrip>
             ) : (
-                <MessageStrip tone="info" title="Baca-saja:">
-                    Batch ini di tahap {infoTahap(b).label}. Aksi Klaim hanya untuk batch yang menunggu validasi setelah SM, verifikasi final, atau draf CLM.
+                <MessageStrip tone="info" title="Hanya bisa dilihat.">
+                    Batch ini di tahap {infoTahap(b).label}. Klaim hanya memproses batch yang menunggu validasi setelah SM, verifikasi final, atau draf CLM.
                 </MessageStrip>
             )}
         </>
@@ -252,14 +253,14 @@ function DetailKlaim(props: DetailProps) {
             id: "opc-isi-validasi", label: "Isi validasi", letak: "awal",
             isi: (
                 <div className="fi-sect-in">
-                    <MessageStrip tone="warn" title="Checklist Supervisor bukan persetujuan.">Klaim wajib melakukan verifikasi nyata sebelum menyetujui.</MessageStrip>
+                    <MessageStrip tone="warn" title="Centang dari Supervisor bukan persetujuan.">Klaim wajib memeriksa berkasnya langsung sebelum menyetujui.</MessageStrip>
                     {/* #12: catatan Sales Manager tampil agar Klaim tahu keterangan SM. */}
                     {b.smNote && <MessageStrip tone="info" title="Catatan Sales Manager:">{b.smNote}</MessageStrip>}
                     <div className="fi-formgrid">
                         <FormField label="Tanggal diajukan ke principal" required help="Tanggal berkas klaim dikirim atau akan dikirim ke principal.">{(a) => (
                             <input {...a} className="fi-input" type="date" value={nilai.tanggal} onChange={(e) => ubah({ tanggal: e.target.value })} />
                         )}</FormField>
-                        <FormField label="Deadline klaim" required help="Batas akhir principal menerima klaim, sesuai surat program. Alarm keterlambatan dihitung dari tanggal ini.">{(a) => (
+                        <FormField label="Deadline klaim" required help="Batas akhir principal menerima klaim, sesuai surat program. Peringatan terlambat dihitung dari tanggal ini.">{(a) => (
                             <input {...a} className="fi-input" type="date" value={nilai.deadline} onChange={(e) => ubah({ deadline: e.target.value })} />
                         )}</FormField>
                     </div>
@@ -272,9 +273,9 @@ function DetailKlaim(props: DetailProps) {
                                 </label>
                             ))}
                         </div>
-                        {nilai.kelengkapan !== "Lengkap" && <p className="fi-help">Hanya &quot;Lengkap&quot; yang bisa disetujui; bila berkas kurang atau perlu revisi, kembalikan batch.</p>}
+                        {nilai.kelengkapan !== "Lengkap" && <p className="fi-help">Hanya &quot;Lengkap&quot; yang bisa disetujui. Bila berkas kurang atau perlu revisi, kembalikan batch.</p>}
                     </div>
-                    <FormField label="Keterangan kelengkapan" required help="Wajib diisi sebelum Setujui klaim. Saat mengembalikan, isian ini menjadi usulan alasan.">{(a) => (
+                    <FormField label="Keterangan kelengkapan" required help="Wajib diisi sebelum menyetujui. Bila batch dikembalikan, isian ini dipakai sebagai alasan awal.">{(a) => (
                         <textarea {...a} className="fi-input" rows={3} value={nilai.catatan} onChange={(e) => ubah({ catatan: e.target.value })} />
                     )}</FormField>
                 </div>
@@ -303,20 +304,20 @@ function DetailKlaim(props: DetailProps) {
             <ObjectPageBatch {...props} bagian={bagian} strip={strip} aksi={aksi} pesanFooter={pesanFooter} draf={dirty}
                 // Satu catatan varian per layar (audit No 80), digabung ke catatan Object Page.
                 varian={mode === "validasi"
-                    ? { bl: "BL-06", isi: "Kembalikan/Setujui hanya tampil untuk batch yang menunggu validasi Klaim; server saat ini hanya memeriksa \"sudah disetujui SM\". Usulan: server menolak transisi ilegal dengan aturan yang sama." }
+                    ? { bl: "BL-06", isi: "Tombol Kembalikan dan Setujui hanya tampil untuk batch yang menunggu validasi Klaim, sedangkan server saat ini hanya memeriksa \"sudah disetujui SM\". Usulan: server memakai syarat yang sama." }
                     : mode === "baca" && !data.uji && terminal
-                        ? { bl: "BL-06", isi: "Untuk batch yang sudah disetujui OM, dibayar, selesai, atau dibatalkan, Kembalikan/Setujui tidak ditampilkan; server saat ini hanya memeriksa \"sudah disetujui SM\". Usulan: satu aturan transisi untuk UI dan server, transisi ilegal ditolak server." }
+                        ? { bl: "BL-06", isi: "Tombol Kembalikan dan Setujui tidak ditampilkan untuk batch yang sudah disetujui OM, dibayar, selesai, atau dibatalkan, sedangkan server saat ini hanya memeriksa \"sudah disetujui SM\". Usulan: layar dan server memakai syarat yang sama." }
                         : undefined} />
             <ConfirmDialog open={dialog === "claimok"} onClose={tutup} tag="Setujui" title={`Setujui klaim ${no}?`} confirmLabel="Setujui"
-                description="Batch dikunci dan diteruskan ke Operational Manager." facts={faktaSetuju} confirmDisabled={kunci ?? bukanMode("validasi")} onConfirm={() => setujui("")} />
+                description="Batch tidak bisa diubah lagi dan diteruskan ke Operational Manager." facts={faktaSetuju} confirmDisabled={kunci ?? bukanMode("validasi")} onConfirm={() => setujui("")} />
             <ConfirmDialog open={dialog === "sendiri"} onClose={tutup} tag="Setuju sendiri" title="Setujui batch yang Anda buat sendiri?" confirmLabel="Setujui"
-                description="Pembuat dan penyetuju batch ini orang yang sama."
+                description="Batch ini dibuat dan disetujui oleh orang yang sama."
                 facts={[["Batch", <span key="b" className="fi-mono">{no}</span>], ["Dibuat oleh", `Anda${ctx.pengguna.nama ? ` (${ctx.pengguna.nama})` : ""}`], ...faktaSetuju]}
                 reason={alasanSendiri} confirmDisabled={kunci ?? bukanMode("validasi")} onConfirm={setujui}>
-                <MessageStrip tone="info" title="Persetujuan sendiri:">tim belum cukup untuk memisahkan pembuat dan penyetuju. Tulis alasannya; tersimpan di Riwayat batch ini atas nama Anda.</MessageStrip>
+                <MessageStrip tone="info" title="Setuju sendiri:">sebaiknya batch disetujui orang lain. Bila tidak ada, tulis alasannya. Alasan tersimpan di Riwayat batch ini atas nama Anda.</MessageStrip>
             </ConfirmDialog>
             <ConfirmDialog open={dialog === "kembali"} onClose={tutup} tone="negative" tag="Alasan wajib" title={`Kembalikan ${no} untuk diperbaiki?`} confirmLabel="Kembalikan"
-                description={`Batch dibuka lagi untuk ${pembuat}. Alasan tampil di atas batch dan tercatat di Riwayat.`}
+                description={`Batch dibuka lagi untuk ${pembuat}. Alasannya tampil di atas batch dan tercatat di Riwayat.`}
                 facts={[["Item", <span key="i" className="fi-tnum">{itemFakta}</span>], ["Kelengkapan", nilai.kelengkapan]]}
                 confirmDisabled={kunci ?? bukanMode("validasi") ?? (alasan.trim() ? undefined : "Isi alasan pengembalian dulu")} onConfirm={kembalikan}>
                 <FormField label="Alasan pengembalian" required help="Disimpan sebagai catatan Klaim.">{(a) => (
@@ -326,23 +327,23 @@ function DetailKlaim(props: DetailProps) {
             {/* Owner 8 Okt: verifikasi final batch buatan sendiri juga wajib Alasan setuju sendiri (BL-10, #132), sama seperti Setujui klaim. */}
             <ConfirmDialog open={dialog === "selesai"} onClose={tutup} tag={sendiri ? "Setuju sendiri" : "Verifikasi final"}
                 title={sendiri ? `Selesaikan verifikasi final ${no} yang Anda buat sendiri?` : `Selesaikan verifikasi final ${no}?`} confirmLabel="Selesaikan"
-                description={sendiri ? "Pembuat batch dan pemeriksa final orang yang sama. No Claim dan checklist final per item disimpan bersama hasil verifikasi."
-                    : "No Claim dan checklist final per item disimpan bersama hasil verifikasi."}
+                description={sendiri ? "Batch ini dibuat dan diverifikasi oleh orang yang sama. No Claim dan kelengkapan final per item ikut disimpan."
+                    : "No Claim dan kelengkapan final per item ikut disimpan."}
                 facts={[
                     ...(sendiri ? [["Dibuat oleh", `Anda${ctx.pengguna.nama ? ` (${ctx.pengguna.nama})` : ""}`] as [string, ReactNode]] : []),
                     ["Dibayar Keuangan", <span key="d" className="fi-tnum">{rupiah(uang.dibayar)}</span>],
-                    ["Nilai fix", nilaiF?.nilaiFix.trim() ? <span key="f" className="fi-tnum">{rupiah(Number(nilaiF.nilaiFix.replace(/[^\d.]/g, "")) || uang.dibayar)}</span> : "Sama dengan dibayar"],
+                    ["Nilai fix", fix === null ? "Sama dengan dibayar" : <span key="f" className="fi-tnum">{rupiah(fix)}{fix === 0 && " (nol: seluruh pembayaran harus dikembalikan)"}</span>],
                     ["No Claim", `${data.items.filter((i) => i.noSurat).length} No Surat terisi`],
-                    ["Akibat", lebih > 0 ? `Selisih ${rupiah(lebih)} masuk Data Selisih; batch menunggu pengembalian selisih.` : "Batch selesai."],
+                    ["Akibat", lebih > 0 ? `Selisih ${rupiah(lebih)} masuk Data selisih dan batch menunggu pengembaliannya.` : "Batch selesai."],
                 ]}
                 reason={sendiri ? alasanSendiri : undefined} confirmDisabled={kunci ?? bukanMode("final")} onConfirm={selesaikan}>
                 {sendiri && (
-                    <MessageStrip tone="info" title="Persetujuan sendiri:">Anda boleh menyelesaikan verifikasi final batch buatan sendiri dengan alasan; hasil dan alasannya
+                    <MessageStrip tone="info" title="Setuju sendiri:">Anda boleh menyelesaikan verifikasi final batch buatan sendiri asal menulis alasannya. Hasil dan alasannya
                         tersimpan di Riwayat batch ini atas nama Anda.</MessageStrip>
                 )}
             </ConfirmDialog>
             <ConfirmDialog open={dialog === "ingatkan"} onClose={tutup} tag="Pengingat" title={`Kirim pengingat kelengkapan ${no}?`} confirmLabel="Kirim pengingat"
-                description="Sales Manager dan Supervisor melihat pengingat ini di web; batch tetap menunggu verifikasi final. No Claim dan checklist yang sudah diisi belum ikut tersimpan."
+                description="Sales Manager dan Supervisor melihat pengingat ini di aplikasi. Batch tetap menunggu verifikasi final. No Claim dan kelengkapan yang sudah diisi belum ikut tersimpan."
                 facts={[["Catatan", nilaiF?.catatan || KOSONG], ["Status setelahnya", "Berkas belum lengkap"]]}
                 confirmDisabled={kunci ?? bukanMode("final")} onConfirm={ingatkan} />
             <ConfirmDialog open={dialog === "kirimclm"} onClose={tutup} tag="Kirim" title={`Kirim ${no} ke SM?`} confirmLabel="Kirim ke SM"

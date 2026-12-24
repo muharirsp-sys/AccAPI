@@ -87,9 +87,9 @@ export default function TabLaporan({ scope }: { scope: Scope }) {
 
     // Owner 16 Nov 2026: "Salesman tidak boleh input apa pun mundur tanggal" — laporan kemarin hanya dilihat (server 409 TANGGAL_BUKAN_HARI_INI).
     const terkunci = !salesCode ? "Profil salesman belum terdaftar" : tanpaIzin ? tanpaIzin
-        : pilih === "kemarin" ? "Laporan kemarin tidak bisa dikirim mundur"
+        : pilih === "kemarin" ? "Laporan kemarin tidak bisa dikirim hari ini"
         : load.status !== "siap" ? (load.status === "galat" ? "Laporan gagal dimuat; muat ulang dulu" : "Menunggu laporan dimuat")
-            : !lap ? "Laporan tanggal ini tidak terbaca"
+            : !lap ? "Laporan tanggal ini belum terbaca"
                 : terkirim ? "Laporan tanggal ini sudah terkirim"
                     : !teks.trim() ? "Isi tindak lanjut dulu" : undefined;
 
@@ -104,15 +104,15 @@ export default function TabLaporan({ scope }: { scope: Scope }) {
 
     let isi: ReactNode;
     if (!salesCode) {
-        isi = <EmptyState title="Akun belum tertaut ke profil salesman"
+        isi = <EmptyState title="Akun belum terhubung ke profil salesman"
             message="Laporan kunjungan dikirim oleh salesman. SPV membaca dan menandai laporan di Dashboard SPV. Hubungi admin bila akun ini seharusnya salesman." />;
     } else if (load.status === "galat" && !data) {
-        isi = <ErrorState title="Laporan gagal dimuat" message={`${load.error} Angka tidak ditampilkan agar tidak terbaca sebagai nol.`} onRetry={muatUlang} />;
+        isi = <ErrorState title="Laporan gagal dimuat" message={`${load.error} Angkanya belum ditampilkan supaya tidak dikira nol.`} onRetry={muatUlang} />;
     } else if (!data) {
         isi = <Skeleton rows={4} label="Memuat laporan" />;
     } else if (!lap) {
         isi = <ErrorState title="Laporan gagal dimuat"
-            message={pilih === "kemarin" && kemarinGalat ? "Laporan kemarin tidak terbaca. Angka tidak ditampilkan agar tidak terbaca sebagai nol." : "Server tidak mengirim ringkasan."}
+            message={pilih === "kemarin" && kemarinGalat ? "Laporan kemarin belum terbaca. Angkanya belum ditampilkan supaya tidak dikira nol." : "Ringkasan laporan belum diterima dari server."}
             onRetry={muatUlang} />;
     } else {
         isi = (
@@ -135,12 +135,12 @@ export default function TabLaporan({ scope }: { scope: Scope }) {
                         <div key={l} className="fi-kc"><span>{l}</span><b className="fi-tnum" style={{ font: "var(--fs-title-2)" }}>{v}</b></div>
                     ))}
                 </div>
-                <p className="fi-small fi-muted">{terkirim ? "Angka saat laporan dikirim." : "Angka terisi otomatis dan langsung dari Rute hari ini; dihitung ulang server saat dikirim."}
-                    {" "}Order, Aktif, Tidak order, dan Tidak dikunjungi termasuk kunjungan luar rute; Total toko JKS hanya toko terjadwal JKS.</p>
+                <p className="fi-small fi-muted">{terkirim ? "Angka saat laporan dikirim." : "Angka terisi otomatis dari Rute hari ini dan dihitung ulang saat dikirim."}
+                    {" "}Order, Aktif, Tidak order, dan Tidak dikunjungi termasuk kunjungan luar rute. Total toko JKS hanya toko yang dijadwalkan.</p>
                 <KonfirmasiLuarRute salesCode={salesCode} tanggal={tanggal} onMenunggu={setLuarMenunggu} onDikunjungi={setLuarDikunjungi} />
                 <Section title="Tindak lanjut" subtitle="wajib">
                     <div className="fi-sect-in">
-                        <FormField label="Tindak lanjut untuk SPV" required help="Toko yang belum order, rencana kunjungan ulang, eskalasi ke SPV, dll.">
+                        <FormField label="Tindak lanjut untuk SPV" required help="Toko yang belum order, rencana kunjungan ulang, hal yang perlu bantuan SPV, dll.">
                             {(a) => <textarea {...a} className="fi-input" rows={5} readOnly={terkirim} value={teks}
                                 onChange={(e) => { const tgl = tanggal; const v = e.target.value; setKetikan((k) => ({ ...k, [tgl]: v })); }} />}
                         </FormField>
@@ -175,21 +175,21 @@ export default function TabLaporan({ scope }: { scope: Scope }) {
             )}
             {beku.berganti && (
                 <MessageStrip tone="warn" title="Tanggal sudah berganti.">
-                    Laporan dan isian yang tampil masih untuk {tanggalPanjang(beku.hari)}; tidak ada yang dibuang.{" "}
+                    Laporan dan isian di layar masih untuk {tanggalPanjang(beku.hari)}. Tidak ada yang dibuang.{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={() => { setPilih("hari"); beku.pakaiHariBaru(); }}>Muat {tanggalPanjang(beku.hariBaru)}</button>
                 </MessageStrip>
             )}
             {pilih === "hari" && kemarinTertunda && (
                 <MessageStrip tone="warn" title="Laporan kemarin belum terkirim.">
-                    {tanggalPanjang(kemarin)} tidak dilaporkan dan tidak bisa dikirim mundur; sampaikan langsung ke SPV.{" "}
+                    {tanggalPanjang(kemarin)} tidak dilaporkan dan sudah tidak bisa dikirim. Sampaikan langsung ke SPV.{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={() => setPilih("kemarin")}>Lihat laporan kemarin</button>
                 </MessageStrip>
             )}
             {isi}
-            <VariantNote bl="BL-28">Tanggal laporan = hari ini atau kemarin dalam WITA menurut jam ponsel. Usulan: server yang menetapkan tanggal laporan.</VariantNote>
+            <VariantNote bl="BL-28">Tanggal laporan (hari ini atau kemarin) mengikuti jam ponsel, WITA.</VariantNote>
             {lap && (
                 <ConfirmDialog open={dialog} onClose={() => setDialog(false)} title={`Kirim laporan kunjungan ${pilih === "hari" ? "hari ini" : "kemarin"} ke SPV?`}
-                    description="Laporan tanggal ini dikirim sekali; kelima angka dihitung ulang server dari status kunjungan terakhir."
+                    description="Laporan tanggal ini hanya bisa dikirim sekali. Angkanya dihitung ulang dari status kunjungan terakhir."
                     facts={[
                         ["Tanggal", `${tanggalPanjang(tanggal)} · WITA`],
                         ["Total toko JKS", String(lap.totalJks)],

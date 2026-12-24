@@ -8,7 +8,7 @@
  */
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, PackagePlus, RefreshCcw, Save, TriangleAlert, Upload, CircleCheck } from "lucide-react";
 import { FioriScope } from "@/components/fiori/Scope";
 import {
@@ -73,7 +73,7 @@ async function jsonFetch(url: string, init?: RequestInit) {
     if (response.status >= 500) {
         // Galat 5xx dari route bisa berisi teks teknis (mis. query SQL): rincian ke konsol, layar memakai kalimat sebab (audit desain 001, Fase 3).
         if (data.error) console.error(`master-barang ${url}:`, data.error);
-        throw new Error(sebabHttp(response.status));
+        throw new Error(response.status === 504 && data.error ? data.error : sebabHttp(response.status)); // 504 dari route = kalimat batas waktu kita sendiri
     }
     if (!response.ok || !data.ok) throw new Error(data.error || sebabHttp(response.status));
     return data;
@@ -82,7 +82,10 @@ async function jsonFetch(url: string, init?: RequestInit) {
 export default function MasterBarangPage() {
     const [masters, setMasters] = useState<MasterListItem[]>([]);
     const [selectedId, setSelectedId] = useState("");
-    const [detail, setDetail] = useState<MasterDetail | null>(null);
+    const [muatan, setMuatan] = useState<MasterDetail | null>(null);
+    // Rincian hanya dipakai bila milik principal yang sedang dipilih: selama yang baru dimuat, tombol principal lama tidak tampil.
+    const detail = muatan?.id === selectedId ? muatan : null;
+    const pilihan = useRef(""); // principal terpilih TERKINI, dibaca sesudah menunggu server
     const [tab, setTab] = useState<Tab>("form");
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState("");
@@ -97,34 +100,41 @@ export default function MasterBarangPage() {
     const [pesan, setPesan] = useState<Pesan | null>(null);
     const [dialog, setDialog] = useState<Dialog>(null);
 
-    const loadList = async (preferId?: string) => {
+    const pilih = (id: string) => {
+        if (id !== pilihan.current) setGalatDetail(null);
+        pilihan.current = id;
+        setSelectedId(id);
+    };
+    /** Jawaban yang datang sesudah pindah principal dibuang, supaya tidak menimpa rincian principal yang sekarang. */
+    const pakaiDetail = (master: MasterDetail) => {
+        if (master.id !== pilihan.current) return;
+        setMuatan(master);
+        setCodebookDraft(master.codebook || []);
+        setGalatDetail(null);
+    };
+    const loadList = async () => {
         const data = await jsonFetch("/api/master-barang");
         setMasters(data.masters || []);
-        const next = preferId || selectedId || data.masters?.[0]?.id || "";
-        if (next) setSelectedId(next);
+        const next = pilihan.current || data.masters?.[0]?.id || "";
+        if (next) pilih(next);
         return next;
     };
-    const loadDetail = async (id: string) => {
-        if (!id) { setDetail(null); return; }
-        const data = await jsonFetch(`/api/master-barang?id=${encodeURIComponent(id)}`);
-        setDetail(data.master);
-        setCodebookDraft(data.master.codebook || []);
-    };
-    const refresh = async (id?: string) => {
+    const loadDetail = async (id: string) => pakaiDetail((await jsonFetch(`/api/master-barang?id=${encodeURIComponent(id)}`)).master);
+    const bukaDetail = (id: string) => loadDetail(id).catch((error) => { if (id === pilihan.current) setGalatDetail(error.message); });
+    const refresh = async () => {
         setLoading(true);
-        try { const next = await loadList(id); if (next) await loadDetail(next); setGalatMuat(null); }
+        try { const next = await loadList(); if (next) await bukaDetail(next); setGalatMuat(null); }
         catch (error) { setGalatMuat(error instanceof Error ? error.message : "Master barang gagal dimuat."); }
         finally { setLoading(false); }
     };
 
     useEffect(() => { void refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-    useEffect(() => { if (selectedId) void loadDetail(selectedId).then(() => setGalatDetail(null)).catch((error) => setGalatDetail(error.message)); }, [selectedId]);
 
     const post = async (action: string, payload: Record<string, unknown> = {}) => {
         setBusy(action);
         try {
             const data = await jsonFetch("/api/master-barang", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...payload }) });
-            if (data.master) { setDetail(data.master); setCodebookDraft(data.master.codebook || []); await loadList(data.master.id); }
+            if (data.master) { if (action === "create") pilih(data.master.id); pakaiDetail(data.master); await loadList(); }
             return data;
         } finally { setBusy(""); }
     };
@@ -134,7 +144,7 @@ export default function MasterBarangPage() {
         if (!newName.trim()) { setGalatBuat("Nama principal wajib diisi."); return; }
         try {
             const data = await post("create", { principleName: newName, principleCode: newCode });
-            setNewName(""); setNewCode(""); setSelectedId(data.master.id);
+            setNewName(""); setNewCode("");
             setPesan(data.master.status === "blocked_similarity"
                 ? { tone: "warn", teks: "Nama mirip ditemukan. Selesaikan 3 konfirmasi." }
                 : { tone: "pos", teks: "Draf master barang dibuat." });
@@ -148,9 +158,9 @@ export default function MasterBarangPage() {
         const form = new FormData(); form.append("masterId", detail.id); form.append("file", file);
         try {
             const data = await jsonFetch("/api/master-barang", { method: "POST", body: form });
-            setDetail(data.master); setCodebookDraft(data.master.codebook || []); await loadList(detail.id);
-            setPesan({ tone: "pos", teks: `${data.extracted} item diekstrak. Tinjau Kamus Kode dan QC.` });
-        } catch (error) { setPesan({ tone: "neg", teks: `Berkas belum terunggah. ${error instanceof Error ? error.message : sebabHttp(0)}` }); }
+            pakaiDetail(data.master); await loadList();
+            setPesan({ tone: "pos", teks: `${detail.principleName}: ${data.extracted} item terbaca. Periksa Kamus Kode dan QC.` });
+        } catch (error) { setPesan({ tone: "neg", teks: `${detail.principleName}: berkas belum terunggah. ${error instanceof Error ? error.message : sebabHttp(0)}` }); }
         finally { setBusy(""); }
     };
 
@@ -169,7 +179,7 @@ export default function MasterBarangPage() {
         try {
             const action = kind === "similarity" ? "confirm_similarity" : kind === "len50" ? "confirm_len50" : "confirm_gramasi";
             const data = await post(action, { masterId: detail.id });
-            await loadDetail(detail.id); await loadList(detail.id);
+            await loadDetail(detail.id); await loadList();
             setPesan({ tone: "pos", teks: `Konfirmasi ${data.confirmation.count} dari 3 dicatat${data.confirmation.complete ? ". Selesai." : "."}` });
         } catch (error) { setPesan({ tone: "neg", teks: `Konfirmasi belum tercatat. ${error instanceof Error ? error.message : sebabHttp(0)}` }); }
     };
@@ -193,7 +203,7 @@ export default function MasterBarangPage() {
         try {
             const data = await jsonFetch("/api/master-barang", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "adapt_legacy" }) });
             setDialog(null);
-            setPesan({ tone: data.report.failed > 0 ? "warn" : "pos", teks: `Adaptasi selesai: ${data.report.adapted} file diadaptasi, ${data.report.unchanged} tetap, ${data.report.failed} gagal.` });
+            setPesan({ tone: data.report.failed > 0 ? "warn" : "pos", teks: `Penyesuaian selesai: ${data.report.adapted} file disesuaikan, ${data.report.unchanged} tetap, ${data.report.failed} gagal.` });
             await refresh();
         } finally { setBusy(""); }
     };
@@ -213,11 +223,11 @@ export default function MasterBarangPage() {
         <FioriScope>
             <div className="fi-page">
                 <header className="fi-page-head">
-                    <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Master Barang</span></li></ol></nav>
+                    <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Master Barang</span></li></ol></nav>
                     <div className="fi-page-bar">
                         <h1>Master Barang</h1>
                         <span className="fi-spacer" />
-                        <Button icon={<RefreshCcw className="fi-icon" aria-hidden />} disabled={Boolean(busy)} disabledReason="Tunggu proses yang sedang berjalan" onClick={() => setDialog("adaptasi")}>Adaptasi master lama…</Button>
+                        <Button icon={<RefreshCcw className="fi-icon" aria-hidden />} disabled={Boolean(busy)} disabledReason="Tunggu proses yang sedang berjalan" onClick={() => setDialog("adaptasi")}>Sesuaikan master lama…</Button>
                     </div>
                     <p>Daftar barang tiap principal. Form Fix disusun dari sumber dan Kamus Kode, jadi tidak diubah langsung.</p>
                 </header>
@@ -257,7 +267,7 @@ export default function MasterBarangPage() {
                                                     <li key={master.id} className="fi-wl-row">
                                                         <ListItem nama={master.principleName} title={master.principleCode}
                                                             meta={`${master.itemCount} item · revisi ${master.revision}${master.errors > 0 || master.warnings > 0 ? ` · ${master.errors} error, ${master.warnings} peringatan` : ""}`}
-                                                            badge={<StatusBadge tone={s.tone} wrap>{s.label}</StatusBadge>} current={selectedId === master.id} onClick={() => setSelectedId(master.id)} />
+                                                            badge={<StatusBadge tone={s.tone} wrap>{s.label}</StatusBadge>} current={selectedId === master.id} onClick={() => { if (master.id !== selectedId) { pilih(master.id); void bukaDetail(master.id); } }} />
                                                     </li>
                                                 );
                                             })}
@@ -267,8 +277,8 @@ export default function MasterBarangPage() {
                         </div>
 
                         <div className="grid min-w-0 gap-4">
-                            {loading && !detail ? <div className="fi-panel"><Skeleton rows={6} label="Memuat master barang" /></div>
-                                : galatDetail ? <MessageStrip tone="neg" title="Master ini gagal dimuat.">{galatDetail} <Button variant="tertiary" onClick={() => void loadDetail(selectedId).then(() => setGalatDetail(null)).catch((error) => setGalatDetail(error.message))}>Coba lagi</Button></MessageStrip>
+                            {galatDetail ? <MessageStrip tone="neg" title="Master ini gagal dimuat.">{galatDetail} <Button variant="tertiary" onClick={() => void bukaDetail(selectedId)}>Coba lagi</Button></MessageStrip>
+                                : !detail && (loading || selectedId) ? <div className="fi-panel"><Skeleton rows={6} label="Memuat master barang" /></div>
                                 : !detail || !status ? <div className="fi-panel"><EmptyState title="Belum ada master yang dipilih" message="Pilih master di daftar, atau buat principal baru." /></div>
                                 : (
                                     <>
@@ -288,7 +298,7 @@ export default function MasterBarangPage() {
 
                                         {detail.status === "blocked_similarity" && similarity && (
                                             <MessageStrip tone="neg" title="Nama principal mirip master yang sudah ada.">
-                                                {similarity.candidates?.map((item) => `${item.principleName} (${Math.round(item.score * 100)}%)`).join(", ")}. Unggah sumber terkunci sampai 3 konfirmasi selesai. Konfirmasi {similarity.count} dari 3; tiap klik dicatat di audit.{" "}
+                                                {similarity.candidates?.map((item) => `${item.principleName} (${Math.round(item.score * 100)}%)`).join(", ")}. Sumber belum bisa diunggah sampai 3 konfirmasi selesai. Konfirmasi {similarity.count} dari 3; tiap klik dicatat di riwayat.{" "}
                                                 <Button variant="negative" busy={busy === "confirm_similarity"} onClick={() => void catatKonfirmasi("similarity")}>{`Saya tetap lanjut, tahap ${Math.min(3, similarity.count + 1)} dari 3`}</Button>
                                             </MessageStrip>
                                         )}
@@ -302,7 +312,7 @@ export default function MasterBarangPage() {
                                         </div>
 
                                         {tab === "form" && (
-                                            <Section title="Form Fix" subtitle="hanya baca, strukturnya diubah lewat Kamus Kode">
+                                            <Section title="Form Fix" subtitle="hanya bisa dilihat; ubah lewat Kamus Kode">
                                                 {detail.formRows.length === 0 ? <EmptyState title="Form Fix masih kosong" message="Unggah sumber atau tambah item manual di bagian Sumber." /> : (
                                                     <div className="fi-tablescroll" tabIndex={0} role="group" aria-label="Form Fix" style={GULIR_TABEL}>
                                                         <table className="fi-table">
@@ -335,7 +345,7 @@ export default function MasterBarangPage() {
                                                     {detail.sources.length === 0 ? <EmptyState title="Belum ada sumber" message="Unggah PDF, Excel, atau foto lewat tombol Unggah sumber di atas." /> : (
                                                         <div className="fi-dflow">
                                                             {detail.sources.map((source) => (
-                                                                <a key={source.id} className="fi-dnode" href={`/api/master-barang?id=${detail.id}&sourceId=${source.id}`} title={`Pembaca: ${String(source.extraction.engine || "adapter")}`}>
+                                                                <a key={source.id} className="fi-dnode" href={`/api/master-barang?id=${detail.id}&sourceId=${source.id}`} title={`Dibaca dengan: ${String(source.extraction.engine || "adapter")}`}>
                                                                     <b>{source.fileName}</b>
                                                                     <span>{source.sourceKind} · {(source.fileSize / 1024).toFixed(1)} KB</span>
                                                                 </a>
@@ -386,7 +396,7 @@ export default function MasterBarangPage() {
                                                     <div className="fi-tablescroll" tabIndex={0} role="group" aria-label="Kamus Kode" style={GULIR_TABEL}>
                                                         <table className="fi-table">
                                                             <caption className="sr-only">Kamus Kode</caption>
-                                                            <thead><tr><th scope="col">Tingkat</th><th scope="col">Cakupan</th><th scope="col">Nama sumber</th><th scope="col">Nama hasil</th><th scope="col">Kode</th></tr></thead>
+                                                            <thead><tr><th scope="col">Tingkat</th><th scope="col">Berlaku untuk</th><th scope="col">Nama sumber</th><th scope="col">Nama hasil</th><th scope="col">Kode</th></tr></thead>
                                                             <tbody>{codebookDraft.map((entry, index) => (
                                                                 <tr key={entry.key}>
                                                                     <td><span className="fi-mono">{entry.level}</span></td>
@@ -446,14 +456,14 @@ export default function MasterBarangPage() {
                     </div>
                 )}
 
-                <ConfirmDialog open={dialog === "adaptasi"} onClose={() => setDialog(null)} tag="Adaptasi" tone="negative" title="Adaptasi semua master lama?" confirmLabel="Adaptasi semua master"
-                    facts={[["Cakupan", `${masters.length} master`], ["Akibat", "Banyak berkas master ditulis ulang sekaligus"], ["Hasil", "Jumlah file yang diadaptasi, tetap, dan gagal ditampilkan sesudahnya"]]}
+                <ConfirmDialog open={dialog === "adaptasi"} onClose={() => setDialog(null)} tag="Sesuaikan" tone="negative" title="Sesuaikan semua master lama?" confirmLabel="Sesuaikan semua master"
+                    facts={[["Berlaku untuk", `${masters.length} master`], ["Akibat", "Banyak berkas master ditulis ulang sekaligus"], ["Hasil", "Jumlah file yang disesuaikan, tetap, dan gagal ditampilkan sesudahnya"]]}
                     factsAlign="start" onConfirm={adaptLegacy} />
                 <ConfirmDialog open={dialog === "finalisasi" && Boolean(detail)} onClose={() => setDialog(null)} tag="Finalisasi" title={`Finalisasi master ${detail?.principleName ?? ""}?`} confirmLabel="Finalisasi master"
                     facts={detail ? [["Master", `${detail.principleCode} · ${detail.principleName}`], ["Item", `${detail.formRows.length}`], ["Temuan QC", `${detail.qc.errors} error, ${detail.qc.warnings} peringatan`], ["Akibat", "Status master menjadi Siap"]] : []}
                     factsAlign="start" onConfirm={finalize} />
                 <ConfirmDialog open={dialog === "kamus" && Boolean(detail)} onClose={() => setDialog(null)} tag="Kamus Kode" title="Simpan Kamus Kode?" confirmLabel="Simpan kamus"
-                    facts={detail ? [["Master", `${detail.principleCode} · ${detail.principleName}`], ["Entri", `${codebookDraft.length}`], ["Akibat", "Form Fix dan QC dibuat ulang dari kamus ini"], ["Konfirmasi", `Konfirmasi nama lebih dari ${NAMA_WIN_MAX} karakter yang sudah dicatat dibatalkan`]] : []}
+                    facts={detail ? [["Master", `${detail.principleCode} · ${detail.principleName}`], ["Jumlah kode", `${codebookDraft.length}`], ["Akibat", "Form Fix dan QC dibuat ulang dari kamus ini"], ["Konfirmasi", `Konfirmasi nama lebih dari ${NAMA_WIN_MAX} karakter yang sudah dicatat dibatalkan`]] : []}
                     factsAlign="start" onConfirm={saveCodebook} />
             </div>
         </FioriScope>

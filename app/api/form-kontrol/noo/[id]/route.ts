@@ -18,9 +18,10 @@ import { getJksPrinciples } from "@/lib/form-kontrol";
 import { aksesNoo, ambilNoo, hakNoo, kunjungiNoo, lihatPembanding, putuskanNoo, ringkasPembanding, saranPelanggan, tampilanNoo, tautkanNoo } from "@/lib/form-kontrol/noo";
 import { cakupanCabang, jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 type Konteks = { params: Promise<{ id: string }> };
-const TIDAK_ADA = { status: 404, kode: "NOO_TIDAK_ADA", error: "Pengajuan toko baru ini tidak ditemukan dalam cakupan Anda; muat ulang daftarnya." };
+const TIDAK_ADA = { status: 404, kode: "NOO_TIDAK_ADA", error: "Pengajuan toko baru ini tidak ditemukan atau bukan milik tim Anda. Muat ulang daftarnya." };
 const IZIN_AKSI = { setujui: "form_kontrol.noo_setujui", tolak: "form_kontrol.noo_setujui", tautkan: "form_kontrol.noo_tautkan", kunjungi: "form_kontrol.submit" } as const;
 
 export async function GET(req: Request, { params }: Konteks) {
@@ -37,8 +38,8 @@ export async function GET(req: Request, { params }: Konteks) {
             ok: true, row: tampilanNoo(r, a, true), pembanding: lihatPembanding(a, r.duplikatSalesCode) ? await ringkasPembanding(r.duplikatDengan) : null,
             saran: hakNoo(a, r).tautkan ? await saranPelanggan(r, cari) : null,
         }, { headers: { "Cache-Control": "private, no-store" } });
-    } catch {
-        return NextResponse.json({ ok: false, error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("noo/[id] GET", e, { ok: false, error: "Internal server error" });
     }
 }
 
@@ -49,7 +50,7 @@ export async function POST(req: Request, { params }: Konteks) {
         // Tetap di belakang sesi: tanpa gerbang izin yang dikenal, minta izin baca dulu supaya 401/403 tidak bocor sebagai 400.
         const g = await requirePermissionH("form_kontrol.view");
         if (g.response) return g.response;
-        return jawabGalat({ status: 400, kode: "AKSI_TIDAK_DIKENAL", error: "Aksi harus setujui, tolak, tautkan, atau kunjungi." });
+        return jawabGalat({ status: 400, kode: "AKSI_TIDAK_DIKENAL", error: "Permintaan tidak dikenal. Muat ulang halaman." });
     }
     const gate = await requirePermissionH(IZIN_AKSI[aksi as keyof typeof IZIN_AKSI]);
     if (gate.response) return gate.response;
@@ -66,15 +67,15 @@ export async function POST(req: Request, { params }: Konteks) {
         }
         if (aksi === "tautkan") {
             const customerId = typeof body?.customerId === "number" && Number.isSafeInteger(body.customerId) ? body.customerId : null;
-            if (customerId === null) return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Pilih pelanggan hasil sync yang akan ditautkan." });
+            if (customerId === null) return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Pilih pelanggan Accurate yang akan dihubungkan." });
             const hasil = await tautkanNoo({ id, customerId, a, aktorNama });
             if ("galat" in hasil) return jawabGalat(hasil.galat);
             return NextResponse.json({ ok: true, row: tampilanNoo(hasil.row, a, true) });
         }
         // kunjungi: principal = JKS aktif / cabang Accurate salesman (sama dengan luar rute); tanggal = hari ini WITA server.
         const principle = typeof body?.principle === "string" ? body.principle.trim() : "";
-        if (!principle) return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Principal kunjungan wajib." });
-        if (!a.scope.salesCode) return jawabGalat({ status: 403, kode: "BUKAN_PEMILIK", error: "Hanya salesman pengaju yang menambahkan kunjungan toko baru ini." });
+        if (!principle) return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Pilih principal kunjungannya." });
+        if (!a.scope.salesCode) return jawabGalat({ status: 403, kode: "BUKAN_PEMILIK", error: "Kunjungan toko baru ini hanya bisa ditambahkan salesman yang mengajukannya." });
         const c = await cakupanCabang(String(session.user.id), gate.perms!);
         if ("galat" in c) return jawabGalat(c.galat);
         const jks = await getJksPrinciples([a.scope.salesCode]);
@@ -85,7 +86,7 @@ export async function POST(req: Request, { params }: Konteks) {
         const hasil = await kunjungiNoo({ id, principle, tanggal: witaToday(), a, aktorNama });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         return NextResponse.json({ ok: true, baru: hasil.baru, row: hasil.row }, { status: hasil.baru ? 201 : 200 });
-    } catch {
-        return NextResponse.json({ ok: false, error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("noo/[id] POST", e, { ok: false, error: "Internal server error" });
     }
 }

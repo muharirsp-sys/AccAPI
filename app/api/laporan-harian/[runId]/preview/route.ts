@@ -34,12 +34,12 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ runId: stri
 
     const { runId } = await ctx.params;
     const [run] = await db.select().from(reportRun).where(eq(reportRun.id, runId)).limit(1);
-    if (!run) return NextResponse.json({ error: "Run tidak ditemukan" }, { status: 404 });
+    if (!run) return NextResponse.json({ error: "Laporan tidak ditemukan. Muat ulang halaman." }, { status: 404 });
 
     const fileName = req.nextUrl.searchParams.get("file");
     if (fileName) {
         if (!isAllowedReviewFile(fileName, run.reportDate)) {
-            return NextResponse.json({ error: "Nama file review tidak valid" }, { status: 400 });
+            return NextResponse.json({ error: "Berkas ini tidak dikenali. Muat ulang halaman." }, { status: 400 });
         }
         const query = `run=${encodeURIComponent(runId)}&name=${encodeURIComponent(fileName)}`;
         const isDownload = req.nextUrl.searchParams.get("download") === "1";
@@ -50,22 +50,25 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ runId: stri
         const range = req.headers.get("range");
         if (isDownload && range) requestHeaders.set("range", range);
 
+        // Batasnya hanya sampai backend mulai menjawab: unduhan besar di koneksi lambat boleh berjalan lebih lama.
+        const batas = new AbortController();
+        const jam = setTimeout(() => batas.abort(new DOMException("Backend laporan tidak menjawab", "TimeoutError")), 60_000);
         try {
             const response = await fetch(
                 `${fastapiBase()}/laporan-harian/${endpoint}?${query}`,
-                { cache: "no-store", headers: requestHeaders },
-            );
+                { cache: "no-store", headers: requestHeaders, signal: batas.signal },
+            ).finally(() => clearTimeout(jam));
             if (!response.ok) {
                 const detail = await backendError(response);
                 return NextResponse.json(
-                    { error: detail || (response.status === 404 ? "File hasil tidak ditemukan" : "Backend laporan tidak merespons dengan benar") },
+                    { error: detail || (response.status === 404 ? "Berkas hasil tidak ditemukan. Proses ulang laporannya." : "Server laporan sedang bermasalah. Coba lagi.") },
                     { status: response.status === 404 ? 404 : 502 },
                 );
             }
 
             if (isDownload || isManagerHtml) {
                 if (!response.body) {
-                    return NextResponse.json({ error: "Backend tidak mengirim isi file" }, { status: 502 });
+                    return NextResponse.json({ error: "Berkasnya kosong dari server laporan. Coba lagi." }, { status: 502 });
                 }
                 const headers = new Headers({
                     "Content-Type": isManagerHtml ? "text/html; charset=utf-8" : fileName.endsWith(".zip")
@@ -91,8 +94,11 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ runId: stri
             });
         } catch (error) {
             console.error("[laporan-harian/preview] Backend request gagal", error);
+            if ((error as Error)?.name === "TimeoutError") {
+                return NextResponse.json({ error: "Berkas belum bisa dibuka karena server laporan tidak menjawab dalam 1 menit. Coba lagi sebentar lagi." }, { status: 504 });
+            }
             return NextResponse.json(
-                { error: "Review file gagal dimuat dari backend laporan" },
+                { error: "Berkas gagal dimuat dari server laporan. Coba lagi." },
                 { status: 502 },
             );
         }

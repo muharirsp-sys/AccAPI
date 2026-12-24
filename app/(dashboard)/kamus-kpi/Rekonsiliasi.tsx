@@ -35,7 +35,7 @@ function PanelTelusur({ periode, sampai, awal, onTutup }: { periode: string; sam
     const nama = (x: BarisTelusur): ReactNode => { const l = lanjut(x); return l ? <Button variant="tertiary" aria-label={`Telusur ${x.nama}`} onClick={() => setJejak([...jejak, l])}>{x.nama}</Button> : <b>{x.nama}</b>; };
     return (
         <Section id="telusur" title={`Telusur: ${jejak.map((x) => x.judul).join(" / ")}`} subtitle={d ? `${angka(d.jumlah)} baris, ${rp(d.nilai)}${nilaiPajak ? " termasuk PPN" : " sebelum PPN"}` : undefined}
-            actions={<>{jejak.length > 1 && <Button onClick={() => setJejak(jejak.slice(0, -1))}>Naik satu tingkat</Button>}<Button variant="tertiary" onClick={onTutup}>Tutup telusur</Button></>}>
+            actions={<>{jejak.length > 1 && <Button onClick={() => setJejak(jejak.slice(0, -1))}>Kembali satu tingkat</Button>}<Button variant="tertiary" onClick={onTutup}>Tutup telusur</Button></>}>
             {d && d.jumlah > d.baris.length && <div className="fi-sect-in"><MessageStrip tone="info">Menampilkan {d.baris.length} nilai terbesar. Jumlah di atas dihitung dari semuanya.</MessageStrip></div>}
             <ResponsiveTable<BarisTelusur> title="Rincian" rows={d?.baris ?? []} rowKey={(x) => x.kode || "-"} status={load.status} error={load.error} onRetry={ulang} empty={{ title: "Tidak ada rincian untuk pilihan ini" }}
                 columns={[{ key: "nama", header: dokumen || kini.jenis === "retur" ? "Dokumen" : "Nama", cell: (x) => <>{dokumen ? <a href={`/faktur?q=${encodeURIComponent(x.kode)}`} target="_blank" rel="noreferrer">{x.kode}</a> : nama(x)}<span className="fi-codes">{dokumen ? x.nama : x.kode}</span></> },
@@ -54,7 +54,7 @@ function PanelTerbitan({ id, kini, onTutup }: { id: number; kini: Data; onTutup:
     return (
         <div className="grid gap-3" style={{ padding: "8px 0" }}>
             <KeyValues items={[["Value saat terbit", rp(t.isi.total.dpp)], ["Penjualan bersih saat terbit", rp(a.bersih)], ["Data sampai", tanggalWita(t.sampai)], ["Kelengkapan saat terbit", persen(persenLengkap(t.isi.kelengkapan)) || BELUM],
-                ["Definisi yang dipakai", belumSah ? `${t.definisi.length} indikator, ${belumSah} belum disahkan` : `${t.definisi.length} indikator, semua disahkan`]]} />
+                ["Definisi yang dipakai", belumSah ? `${t.definisi.length} indikator, ${belumSah} belum disetujui` : `${t.definisi.length} indikator, semua disetujui`]]} />
             {t.catatan && <p className="fi-small" style={{ margin: 0 }}>Catatan: {t.catatan}</p>}
             <ResponsiveTable<Beda> title="Perubahan sejak terbit" count={beda.length} rows={beda} rowKey={(b) => `${b.principal}|${b.kolom}`} empty={{ title: "Belum ada angka yang berubah sejak laporan ini terbit" }}
                 columns={[{ key: "p", header: "Principal", cell: (b) => <>{namaP(b)}<span className="fi-codes">{KOLOM_BANDING[b.kolom]}</span></> }, { key: "lama", header: "Saat terbit", align: "end", cell: (b) => <span className="fi-tnum">{nilai(b, b.lama)}</span> },
@@ -92,7 +92,7 @@ export default function Rekonsiliasi() {
                         ...(b.nilaiTanpaRincian > 0 ? [["Faktur tanpa rincian", rp(b.nilaiTanpaRincian)] as [string, ReactNode]] : []), ["Nilai faktur termasuk PPN", rp(b.total)], [`Retur ${persen(t.persenRetur)}`.trim(), `- ${rp(b.retur)}`], ["Penjualan bersih termasuk PPN", <b key="b">{rp(t.bersih)}</b>],
                         [b.closing && !b.closing.lengkap ? `Realisasi target (file closing belum lengkap, sampai ${tanggalWita(b.closing.sampai)})` : "Realisasi target (file closing)", rp(b.realisasi)], ["Penerimaan kas", rp(b.penerimaan)]]} /></div>
                 </Section>
-                <Section id="cakupan" title="Cakupan target" subtitle={d.targetDari === "jks" ? "Target JKS, karena target resmi bulan ini belum diunggah" : d.targetDari === "resmi" ? "Target yang diunggah di Insentif Sales" : d.targetDari === "campuran" ? "Target yang diunggah di Insentif Sales, dan target JKS untuk Sales yang belum punya" : "Bulan ini belum punya target"}>
+                <Section id="cakupan" title="Value menurut target" subtitle={d.targetDari === "jks" ? "Target JKS, karena target resmi bulan ini belum diunggah" : d.targetDari === "resmi" ? "Target yang diunggah di Insentif Sales" : d.targetDari === "campuran" ? "Target yang diunggah di Insentif Sales, dan target JKS untuk Sales yang belum punya" : "Bulan ini belum punya target"}>
                     <div className="fi-sect-in"><KeyValues items={d.targetDari === null ? [["Value total", rp(b.dppBarang)], ["Pembagian target", BELUM]] : [["Sales bertarget", `${rp(b.bertarget)} (${persen(t.persenBertarget) || BELUM})`], ["Sales tanpa target", rp(b.tanpaTarget)], ["Akun kantor dan tanpa Sales", rp(b.kantor)], ["Jumlah", <b key="j">{rp(b.bertarget + b.tanpaTarget + b.kantor)}</b>]]} /></div>
                 </Section>
                 <Section id="distribusi" title="Toko dan transaksi" actions={b.outletPeriksa > 0 && semua ? <Button onClick={() => mulai("outlet_periksa", "", "Toko yang perlu diperiksa")}>Lihat toko yang perlu diperiksa</Button> : undefined}>

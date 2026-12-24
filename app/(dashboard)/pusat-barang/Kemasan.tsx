@@ -21,7 +21,7 @@ type Keadaan = { namaSekarang: string; stok: StokGudang[] | null; siap: boolean;
 export default function Kemasan(p: Bersama) {
     const { izin, berubah } = p, [load, ulang] = useBagian<BarisKemasan>("kemasan"), [putus, setPutus] = useState<{ k: BarisKemasan; keputusan: "sah" | "ditolak" } | null>(null);
     const boleh = izin.includes(IZIN_PB.sahkan), { tampil, lagi } = useSebagian(load.data ?? [], "");
-    const tombol = (k: BarisKemasan) => boleh && k.status === "usulan" ? <span className="fi-btnrow"><Button aria-label={`Sahkan ${k.nama}`} onClick={() => setPutus({ k, keputusan: "sah" })}>Sahkan…</Button><Button variant="tertiary" aria-label={`Tolak ${k.nama}`} onClick={() => setPutus({ k, keputusan: "ditolak" })}>Tolak…</Button></span> : null;
+    const tombol = (k: BarisKemasan) => boleh && k.status === "usulan" ? <span className="fi-btnrow"><Button aria-label={`Setujui ${k.nama}`} onClick={() => setPutus({ k, keputusan: "sah" })}>Setujui…</Button><Button variant="tertiary" aria-label={`Tolak ${k.nama}`} onClick={() => setPutus({ k, keputusan: "ditolak" })}>Tolak…</Button></span> : null;
     return (
         <div className="grid gap-3">
             <GantiNama {...p} />
@@ -34,7 +34,7 @@ export default function Kemasan(p: Bersama) {
                     mobileItem={(k) => <div><ListItem doc={k.kodePrincipal} title={k.nama} meta={`${k.itemNo} ${k.namaBarang ?? ""}`} badge={<StatusBadge tone={NADA_U[k.status]}>{LABEL_USULAN[k.status]}</StatusBadge>} />{tombol(k) && <div className="px-3">{tombol(k)}</div>}</div>} />}
                 {lagi}
             </Section>
-            {putus && <ConfirmDialog open onClose={() => setPutus(null)} title={putus.keputusan === "sah" ? "Sahkan kemasan ini?" : "Tolak kemasan ini?"} confirmLabel={putus.keputusan === "sah" ? "Sahkan" : "Tolak"} factsAlign="start" reason={putus.keputusan === "ditolak" ? { label: "Alasan", min: CATATAN_MIN } : undefined}
+            {putus && <ConfirmDialog open onClose={() => setPutus(null)} title={putus.keputusan === "sah" ? "Setujui kemasan ini?" : "Tolak kemasan ini?"} confirmLabel={putus.keputusan === "sah" ? "Setujui" : "Tolak"} factsAlign="start" reason={putus.keputusan === "ditolak" ? { label: "Alasan", min: CATATAN_MIN } : undefined}
                 facts={[["Kemasan", putus.k.nama], ["Kode principal", `${putus.k.kodePrincipal} (${putus.k.principal})`], ["Barcode", putus.k.barcode || "Tidak ada"], ["Barang di Accurate", `${putus.k.itemNo} ${putus.k.namaBarang ?? ""}`], ["Diusulkan", putus.k.dibuatNama],
                     ...(putus.keputusan === "sah" ? [["Hitungan pesanan", `Satuan ${putus.k.satuanOrder || "belum diketahui"}, ${putus.k.isiOrder ? `${putus.k.isiOrder.toLocaleString("id-ID")} per karton` : "isi per karton belum diketahui"}`] as [string, string]] : []),
                     ["Akibat", putus.keputusan === "sah" ? "Kode principal ini menunjuk barang tersebut, jadi pesanan dan promonya dihitung bersama kemasan lain" : "Kode principalnya tidak dihubungkan"]]}
@@ -53,7 +53,7 @@ function GantiNama({ izin, otomatis, berubah }: Bersama) {
     return (
         <Section id="ganti" title="Ganti nama di Accurate" subtitle="Nama lama dipakai sampai kemasan lama habis di semua gudang" actions={izin.includes(IZIN_PB.usul) ? <Button onClick={() => setUsul(true)}>Ajukan ganti nama…</Button> : undefined}>
             <div className="fi-sect-in grid gap-2">
-                <span className="fi-btnrow" style={{ justifyContent: "space-between" }}><span className="fi-small">{otomatis ? "Otomatis menyala: rencana yang sudah disahkan dan lolos semua cek gudang dijalankan sendiri, 07.00 sampai 20.59." : "Otomatis mati: setiap ganti nama dijalankan lewat tombol."}</span>
+                <span className="fi-btnrow" style={{ justifyContent: "space-between" }}><span className="fi-small">{otomatis ? "Otomatis menyala: rencana yang sudah disetujui dan lolos semua cek gudang dijalankan sendiri, 07.00 sampai 20.59." : "Otomatis mati: setiap ganti nama dijalankan lewat tombol."}</span>
                     {izin.includes(IZIN_PB.gantiNama) && <Button variant="tertiary" onClick={() => setAtur(true)}>{otomatis ? "Matikan otomatis…" : "Nyalakan otomatis…"}</Button>}</span>
                 {perluPeriksa > 0 && <MessageStrip tone="neg" title={`${perluPeriksa} ganti nama perlu diperiksa.`}>Buka rinciannya dan cocokkan dengan Accurate.{otomatis ? " Yang otomatis berhenti sampai semuanya beres." : ""}</MessageStrip>}
                 {galat && <MessageStrip tone="neg" title="Belum bisa diperiksa." onClose={() => setGalat("")}>{galat}</MessageStrip>}
@@ -66,7 +66,7 @@ function GantiNama({ izin, otomatis, berubah }: Bersama) {
                 rincian={{ nama: (x) => x.itemNo, isi: (x) => <RincianGanti key={`${x.id}-${x.status}-${versi}`} g={x} izin={izin} onBuka={(apa) => setBuka({ apa, g: x })} onPeriksa={() => periksa(x)} /> }} />}
             {usul && <DialogUsul onTutup={() => setUsul(false)} onSelesai={(t) => { setUsul(false); selesai(t); }} />}
             {atur && <ConfirmDialog open onClose={() => setAtur(false)} title={otomatis ? "Matikan ganti nama otomatis?" : "Nyalakan ganti nama otomatis?"} confirmLabel={otomatis ? "Matikan" : "Nyalakan"} factsAlign="start" reason={{ label: "Alasan", min: CATATAN_MIN }}
-                facts={[["Akibat", otomatis ? "Rencana yang sudah siap menunggu dijalankan lewat tombol" : "Nama barang di Accurate diubah tanpa menunggu orang, hanya untuk rencana yang sudah disahkan dan semua cek gudangnya lolos. Berhenti sendiri bila ada satu yang perlu diperiksa"]]}
+                facts={[["Akibat", otomatis ? "Rencana yang sudah siap menunggu dijalankan lewat tombol" : "Nama barang di Accurate diubah tanpa menunggu orang, hanya untuk rencana yang sudah disetujui dan semua cek gudangnya lolos. Berhenti sendiri bila ada satu yang perlu diperiksa"]]}
                 onConfirm={async (alasan) => { await tindak("ganti_otomatis", { nyala: !otomatis, alasan }); setAtur(false); berubah(`Ganti nama otomatis ${otomatis ? "dimatikan" : "dinyalakan"}.`); }} />}
             {g && buka.apa === "cek" && <DialogCek g={g} onTutup={tutup} onSelesai={selesai} />}
             {g && buka.apa === "jalan" && <DialogJalan g={g} onTutup={tutup} onSelesai={selesai} />}
@@ -79,13 +79,13 @@ function RincianGanti({ g, izin, onBuka, onPeriksa }: { g: BarisGanti; izin: rea
     const sah = izin.includes(IZIN_PB.sahkan), jalan = izin.includes(IZIN_PB.gantiNama), menunggu = g.status === "menunggu_stok";
     return (
         <div className="grid gap-3" style={{ padding: "8px 0" }}>
-            <KeyValues align="start" items={[["Nama lama", g.namaLama], ["Alasan", g.alasan], ["Diajukan", `${g.dibuatNama}, ${waktuWita(g.dibuatPada)}`], ...(g.disahkanNama ? [["Disahkan", g.disahkanNama] as [string, string]] : []),
+            <KeyValues align="start" items={[["Nama lama", g.namaLama], ["Alasan", g.alasan], ["Diajukan", `${g.dibuatNama}, ${waktuWita(g.dibuatPada)}`], ...(g.disahkanNama ? [["Disetujui", g.disahkanNama] as [string, string]] : []),
                 ...(g.dijalankanNama ? [["Dijalankan", `${g.dijalankanNama}, ${waktuWita(g.dijalankanPada)}`] as [string, string]] : []), ...(g.hasil ? [["Hasil", g.hasil.pesan] as [string, string]] : []), ...(g.status === "periksa" && g.hasil?.jawaban ? [["Jawaban Accurate", g.hasil.jawaban] as [string, string]] : []), ...(g.catatan ? [["Catatan", g.catatan] as [string, string]] : [])]} />
             {g.cek.length > 0 && <div><b className="fi-small">Kemasan lama per gudang</b><ul className="fi-berkas">{g.cek.map((c) => <li key={c.gudang} className="fi-small"><span><b>{c.gudang}</b>: {c.sisa === 0 ? "habis" : `sisa ${c.sisa.toLocaleString("id-ID")}`}{!c.bersih && ", masih ada mutasi atau retur yang belum diterima"} · {c.nama}, {waktuWita(c.pada)}{c.catatan && ` · ${c.catatan}`}</span></li>)}</ul>
                 {menunggu && g.terjual !== null && <span className="fi-small fi-muted">Terjual {g.terjual.toLocaleString("id-ID")} sejak pengecekan terakhir (semua kemasan). Ini hanya petunjuk kapan perlu dicek lagi.</span>}</div>}
             {menunggu && <StokSekarang id={g.id} />}
             <span className="fi-btnrow">
-                {g.status === "usulan" && sah && <><Button variant="primary" onClick={() => onBuka("sah")}>Sahkan…</Button><Button onClick={() => onBuka("ditolak")}>Tolak…</Button></>}
+                {g.status === "usulan" && sah && <><Button variant="primary" onClick={() => onBuka("sah")}>Setujui…</Button><Button onClick={() => onBuka("ditolak")}>Tolak…</Button></>}
                 {(menunggu || g.status === "periksa" || g.status === "selesai") && izin.includes(IZIN_PB.gudang) && <Button onClick={() => onBuka("cek")}>Catat cek gudang…</Button>}
                 {menunggu && jalan && <Button variant="primary" onClick={() => onBuka("jalan")}>Ganti nama di Accurate…</Button>}
                 {(g.status === "periksa" || g.status === "dijalankan") && jalan && <Button onClick={onPeriksa}>Periksa lagi</Button>}
@@ -108,7 +108,7 @@ function DialogUsul({ onTutup, onSelesai }: { onTutup: () => void; onSelesai: (t
     const [barang, setBarang] = useState<PilihanBarang | null>(null), [nama, setNama] = useState("");
     return (
         <ConfirmDialog open onClose={onTutup} title="Ajukan ganti nama barang" confirmLabel="Ajukan" confirmDisabled={!barang ? "Pilih barangnya dulu" : nama.trim().length < 5 ? "Isi nama barunya" : undefined} factsAlign="start" reason={{ label: "Alasan", min: CATATAN_MIN }}
-            facts={[["Sesudah ini", "Admin Master mengesahkan, gudang mengecek sisa kemasan lama, baru namanya diganti di Accurate"]]}
+            facts={[["Sesudah ini", "Admin Master menyetujui, gudang mengecek sisa kemasan lama, baru namanya diganti di Accurate"]]}
             onConfirm={async (alasan) => { await tindak("ganti_usul", { itemNo: barang!.no, namaBaru: nama, alasan }); onSelesai(`Ganti nama ${barang!.no} diajukan.`); }}>
             <PilihBarang nilai={barang} onUbah={(b) => { setBarang(b); if (b && !nama) setNama(b.nama); }} />
             <FormField label="Nama baru" required help={`Paling banyak ${NAMA_MAKS} huruf. Ukuran harus tetap sama; ukuran lain berarti barang lain.`}>{(a) => <input {...a} className="fi-input" maxLength={NAMA_MAKS} value={nama} onChange={(e) => setNama(e.target.value)} />}</FormField>
@@ -116,7 +116,7 @@ function DialogUsul({ onTutup, onSelesai }: { onTutup: () => void; onSelesai: (t
     );
 }
 const PUTUSAN = {
-    sah: ["Sahkan ganti nama ini?", "Sahkan", "Nama baru dipakai sesudah gudang memastikan kemasan lama habis. Belum ada yang berubah di Accurate sekarang", "Disahkan"],
+    sah: ["Setujui ganti nama ini?", "Setujui", "Nama baru dipakai sesudah gudang memastikan kemasan lama habis. Belum ada yang berubah di Accurate sekarang", "Disetujui"],
     ditolak: ["Tolak ganti nama ini?", "Tolak", "Nama barang tidak berubah", "Ditolak"],
     batal: ["Batalkan rencana ini?", "Batalkan", "Rencananya ditutup. Nama di Accurate dibiarkan seperti sekarang", "Dibatalkan"],
     selesai: ["Tandai sudah beres?", "Tandai beres", "Nama di Accurate dibaca dulu; rencananya hanya ditutup bila sudah nama baru. Pastikan kolom lainnya juga sudah benar", "Ditandai beres"],

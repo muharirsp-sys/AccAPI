@@ -13,6 +13,7 @@
 
 import { KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, Tile, type Column, type Tone } from "@/components/fiori/core";
 import type { OffTab } from "@/lib/off-program-control/access";
+import { lewatBatasKlaim } from "@/lib/off-program-control/problematic";
 import { PREDIKAT, infoTahap, waktuWita, type BatchOpc } from "@/lib/opc-ui";
 import { rupiah } from "@/lib/promo-ui";
 import { KOSONG } from "@/lib/tampil";
@@ -39,12 +40,8 @@ function umurHari(b: BatchOpc) {
     const t = waktuBatch(b);
     return t ? Math.max(0, Math.floor((Date.now() - t) / 86_400_000)) : 0;
 }
-/** isOverdueBatch: batas klaim lewat dan batch belum selesai/batal. */
-function lewatBatasKlaim(b: BatchOpc) {
-    if (!b.claimDeadline || selesaiAtauBatal(b)) return false;
-    const d = Date.parse(b.claimDeadline);
-    return Number.isFinite(d) && d < Date.now();
-}
+/** isOverdueBatch: batas klaim lewat (tanggal WITA) dan batch belum selesai/batal. */
+const klaimTerlambat = (b: BatchOpc) => !selesaiAtauBatal(b) && lewatBatasKlaim(b.claimDeadline);
 
 /** buildAdminQueueStats: antrean per divisi (predikat aksi kode lama) + tab tujuan. */
 const DIVISI: Array<{ key: string; label: string; desc: string; antrean: (b: BatchOpc) => boolean; tab: OffTab; claimView?: string }> = [
@@ -53,7 +50,7 @@ const DIVISI: Array<{ key: string; label: string; desc: string; antrean: (b: Bat
     { key: "claim", label: "Klaim", desc: "Menunggu validasi klaim.", antrean: PREDIKAT.klaimAntrean, tab: "claim" },
     { key: "om", label: "Operational Manager", desc: "Menunggu persetujuan Operational Manager.", antrean: PREDIKAT.omAntrean, tab: "om" },
     { key: "finance", label: "Keuangan", desc: "Menunggu pembayaran.", antrean: PREDIKAT.keuanganBisaBayar, tab: "finance" },
-    { key: "final", label: "Final Klaim", desc: "Sudah dibayar, menunggu konfirmasi dokumen akhir.", antrean: sudahBayarBelumFinal, tab: "claim", claimView: "after-finance" },
+    { key: "final", label: "Verifikasi final", desc: "Sudah dibayar, menunggu verifikasi final Klaim.", antrean: sudahBayarBelumFinal, tab: "claim", claimView: "after-finance" },
 ];
 
 export type HitungAdmin = ReturnType<typeof hitungAdmin>;
@@ -63,7 +60,7 @@ export function hitungAdmin(batches: BatchOpc[]) {
     const divisi = DIVISI.map((d) => ({ ...d, n: batches.filter(d.antrean).length }));
     const bottleneck = [...divisi].sort((a, b) => b.n - a.n)[0];
     const aktif = batches.filter((b) => !selesaiAtauBatal(b));
-    const lewat = batches.filter(lewatBatasKlaim);
+    const lewat = batches.filter(klaimTerlambat);
     const tertahan = aktif.filter((b) => umurHari(b) >= 7);
     const bayarBelumFinal = batches.filter(sudahBayarBelumFinal);
     const kembali = batches.filter(dikembalikanAtauKoreksi);
@@ -74,12 +71,12 @@ export function hitungAdmin(batches: BatchOpc[]) {
 export function AngkaAdmin({ h }: { h: HitungAdmin }) {
     const nilai = (n: number, ket: string) => <span className="fi-tnum">{n}<span className="fi-sub">{ket}</span></span>;
     return (
-        <Section title="Kesehatan proses">
-            <div className="fi-sect-in" role="group" aria-label="Kesehatan proses" style={{ maxWidth: "36rem" }}>
+        <Section title="Kondisi pengajuan">
+            <div className="fi-sect-in" role="group" aria-label="Kondisi pengajuan" style={{ maxWidth: "36rem" }}>
                 <KeyValues items={[
-                    ["Pengajuan aktif", nilai(h.aktif.length, "belum selesai atau dibatalkan")],
+                    ["Pengajuan aktif", nilai(h.aktif.length, "belum selesai dan tidak dibatalkan")],
                     ["Antrean terpanjang", nilai(h.bottleneck?.n || 0, h.bottleneck?.n ? `menunggu ${h.bottleneck.label}` : "Tidak ada")],
-                    ["Lewat batas klaim", h.lewat.length
+                    ["Lewat deadline klaim", h.lewat.length
                         ? <span className="fi-tnum"><StatusBadge tone="neg">{h.lewat.length}</StatusBadge><span className="fi-sub">{h.tertahan.length} tertahan 7+ hari</span></span>
                         : nilai(0, `${h.tertahan.length} tertahan 7+ hari`)],
                 ]} />
@@ -96,9 +93,9 @@ type Masalah = { b: BatchOpc; ket: string };
  */
 export function ButuhPerhatian({ ctx, h }: PeranProps & { h: HitungAdmin }) {
     const perhatian: Array<{ judul: string; ket: string; n: number; tone: Tone }> = [
-        ...(h.lewat.length ? [{ judul: "Lewat batas klaim", ket: "Deadline klaim sudah lewat.", n: h.lewat.length, tone: "neg" as const }] : []),
-        ...(h.tertahan.length ? [{ judul: "Terlalu lama diproses", ket: "Aktif dan tidak berubah 7 hari atau lebih.", n: h.tertahan.length, tone: "warn" as const }] : []),
-        ...(h.bayarBelumFinal.length ? [{ judul: "Sudah dibayar, belum final", ket: "Menunggu verifikasi final Klaim.", n: h.bayarBelumFinal.length, tone: "info" as const }] : []),
+        ...(h.lewat.length ? [{ judul: "Lewat deadline klaim", ket: "Belum selesai, padahal deadline klaimnya sudah lewat.", n: h.lewat.length, tone: "neg" as const }] : []),
+        ...(h.tertahan.length ? [{ judul: "Terlalu lama diproses", ket: "Tidak ada perubahan selama 7 hari atau lebih.", n: h.tertahan.length, tone: "warn" as const }] : []),
+        ...(h.bayarBelumFinal.length ? [{ judul: "Sudah dibayar, belum diverifikasi final", ket: "Menunggu verifikasi final Klaim.", n: h.bayarBelumFinal.length, tone: "info" as const }] : []),
         ...(h.banding.submittedCount > 0 && !h.banding.isMatched
             ? [{ judul: "Pengajuan dan klaim belum sesuai", ket: `Selisih ${rupiah(Math.abs(h.banding.difference))} dari ${h.banding.submittedCount} pengajuan.`, n: h.banding.submittedCount, tone: "warn" as const }] : []),
         ...(h.bottleneck && h.bottleneck.n > 0 ? [{ judul: "Antrean terpanjang", ket: h.bottleneck.label, n: h.bottleneck.n, tone: "info" as const }] : []),
@@ -106,15 +103,15 @@ export function ButuhPerhatian({ ctx, h }: PeranProps & { h: HitungAdmin }) {
     // Urutan dan batas kode lama (problemBatches): gabungan unik, terbaru dulu, enam teratas; jumlah penuh disebut di subjudul.
     const peta = new Map<string, Masalah>();
     const tambah = (rows: BatchOpc[], ket: (b: BatchOpc) => string) => { for (const b of rows) if (!peta.has(b.id)) peta.set(b.id, { b, ket: ket(b) }); };
-    tambah(h.lewat, () => "Lewat batas klaim");
+    tambah(h.lewat, () => "Lewat deadline klaim");
     tambah(h.tertahan, (b) => `Tertahan ${umurHari(b)} hari`);
-    tambah(h.bayarBelumFinal, () => "Dibayar, belum final");
+    tambah(h.bayarBelumFinal, () => "Dibayar, belum diverifikasi final");
     tambah(h.kembali, (b) => (b.financeStatus === "Need Correction" ? "Perlu koreksi bayar" : "Dikembalikan"));
     const bermasalah = [...peta.values()].sort((a, b) => waktuBatch(b.b) - waktuBatch(a.b)).slice(0, 6);
     const kolomMasalah: Column<Masalah>[] = [
         { key: "no", header: "No pengajuan", cell: ({ b }) => <><span className="fi-mono">{b.noPengajuan}</span><span className="fi-sub">{b.supervisorName || KOSONG}</span></> },
         { key: "principal", header: "Principal", secondary: true, cell: ({ b }) => b.principleName || KOSONG },
-        { key: "noklaim", header: "No klaim", secondary: true, cell: ({ b }) => (b.noClaim ? <span className="fi-mono">{b.noClaim}</span> : KOSONG) },
+        { key: "noklaim", header: "No Claim", secondary: true, cell: ({ b }) => (b.noClaim ? <span className="fi-mono">{b.noClaim}</span> : KOSONG) },
         { key: "tahap", header: "Tahap", cell: ({ b }) => { const i = infoTahap(b); return <StatusBadge tone={i.tone}>{i.label}</StatusBadge>; } },
         { key: "ket", header: "Keterangan", cell: (m) => m.ket },
         { key: "buka", header: "Batch", cell: ({ b }) => <TautanBatch ctx={ctx} id={b.id} label={`Buka ${b.noPengajuan}`}>Buka</TautanBatch> },
@@ -122,7 +119,7 @@ export function ButuhPerhatian({ ctx, h }: PeranProps & { h: HitungAdmin }) {
     return (
         <Section title="Butuh perhatian" subtitle={`${perhatian.length} hal`}>
             {perhatian.length === 0
-                ? <div className="fi-sect-in"><MessageStrip tone="pos" title="Tidak ada masalah prioritas">pada data yang sedang dimuat.</MessageStrip></div>
+                ? <div className="fi-sect-in"><MessageStrip tone="pos" title="Tidak ada yang perlu perhatian.">Dari pengajuan yang sedang tampil.</MessageStrip></div>
                 : (
                     <ul className="fi-hist" aria-label="Butuh perhatian">
                         {perhatian.map((p) => (
@@ -137,7 +134,7 @@ export function ButuhPerhatian({ ctx, h }: PeranProps & { h: HitungAdmin }) {
                 <h3 className="fi-caption">
                     Perlu ditinjau admin{peta.size > bermasalah.length ? `: ${bermasalah.length} teratas dari ${peta.size}` : ""}
                 </h3>
-                <p className="fi-small fi-subtle">Lewat batas klaim, tertahan 7+ hari, dibayar belum final, atau dikembalikan; terbaru dulu.</p>
+                <p className="fi-small fi-subtle">Lewat deadline klaim, tertahan 7+ hari, dibayar tetapi belum diverifikasi final, atau dikembalikan. Terbaru di atas.</p>
             </div>
             <ResponsiveTable title="Perlu ditinjau admin" count={bermasalah.length} columns={kolomMasalah} rows={bermasalah} rowKey={(m) => m.b.id}
                 empty={{ title: "Tidak ada pengajuan yang perlu ditinjau" }}
@@ -152,7 +149,7 @@ export function BagianAdmin({ ctx, daftar, h }: PeranProps & { h: HitungAdmin })
     const bukaDivisi = (d: (typeof DIVISI)[number]) => ctx.ubahUrl({ tab: d.tab, view: null, batch: null, claimView: d.claimView ?? null });
     return (
         <>
-            <Section title="Antrean per divisi" subtitle="aksi yang menunggu tiap divisi, tekan untuk membukanya">
+            <Section title="Antrean per divisi" subtitle="pekerjaan yang menunggu tiap divisi, tekan untuk membukanya">
                 <div className="fi-sect-in">
                     <div className="fi-tiles" role="group" aria-label="Antrean per divisi">
                         {h.divisi.map((d) => <Tile key={d.key} title={d.label} subtitle={d.desc} value={d.n} onClick={() => bukaDivisi(d)} footer="Buka antrean" />)}

@@ -34,7 +34,7 @@ export const SOURCES = {
     // Tugas dari temuan Kinerja Sales (P1.4): yang jatuh tempo milik akun ini atau laporan yang menunggu tinjauannya.
     tindakanSales: { perm: "form_kontrol.view", url: () => "/api/form-kontrol/tindakan?hitung=1", label: "Tugas dan pendampingan", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
     // Kasus antarbagian (P1.5): `perm` = kepala bagian, `anyOf` = petugas divisi mana pun; angkanya dihitung server per akun.
-    kasus: { perm: IZIN_ATUR, anyOf: IZIN_KASUS, url: () => "/api/kasus?jumlah=1", label: "Kasus antarbagian", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    kasus: { perm: IZIN_ATUR, anyOf: IZIN_KASUS, url: () => "/api/kasus?jumlah=1", label: "Kasus antar bagian", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
     // Penutupan harian bertingkat (P0.4 4B): bagian milik akun ini yang sudah bisa dikerjakan, dan pengajuan yang menunggu putusannya.
     // Pengiriman (Q174-Q190) dan retur (Q1077-Q1079): angkanya dihitung server menurut izin akun.
     pengiriman: { perm: IZIN_KIRIM.atur, anyOf: [IZIN_KIRIM.gudang, IZIN_COD, IZIN_NOTA_INCASO], url: () => "/api/pengiriman?jumlah=1", label: "Pengiriman", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
@@ -84,7 +84,7 @@ const str = (value: unknown) => (typeof value === "string" ? value : "");
 
 /** Nol = "semua beres" (positif), bukan kosong tanpa makna — kecuali sumbernya terpotong. */
 function count(value: number, unit: string, footer: string, tone: Tone, more = false): TileValue {
-    if (more) return { value, unit, tone: tone === "pos" ? "info" : tone, footer: "Daftar sumber terpotong; buka layarnya untuk semua", more };
+    if (more) return { value, unit, tone: tone === "pos" ? "info" : tone, footer: "Belum semua terhitung; buka layarnya untuk melihat semua", more };
     return value === 0 ? { value, unit, tone: "pos", footer: "Tidak ada yang tertunda" } : { value, unit, tone, footer };
 }
 
@@ -101,7 +101,7 @@ const financeActionable = (b: Row) => b.omStatus === "Approved" && ["Waiting Pay
 
 /** K3: Incaso belum lengkap / sesi sinkron tak ada -> "belum terbaca" (value null), BUKAN nol. */
 const belumTerbaca = (d: Row): TileValue => ({ value: null, unit: "belum terbaca", tone: "neu",
-    footer: obj(d.incaso).sebab === "SESI_SINKRON" ? "Sesi Accurate akun sinkron belum tersedia" : "Incaso belum lengkap; segarkan di Kasir" });
+    footer: obj(d.incaso).sebab === "SESI_SINKRON" ? "Sesi Accurate akun sinkron belum tersedia" : "Incaso belum lengkap; muat ulang di Kasir" });
 const tanggalPendek = (iso: string) => new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
 
 export const rupiahRingkas = (value: number) => value >= 1_000_000
@@ -148,7 +148,7 @@ export const TILES = {
         count(opcBatches(data).filter(smActionable).length, "pengajuan", "Menunggu keputusan Anda", "warn", opcCapped(data)) },
     promoSm: { title: "Persetujuan promo", subtitle: "Menunggu Sales Manager", href: "/persetujuan-promo", source: "promoSm", icon: "clipboard", pick: promoMenunggu },
     promoAccounting: { title: "Persetujuan promo", subtitle: "Menunggu Accounting", href: "/persetujuan-promo", source: "promoAccounting", icon: "clipboard", pick: promoMenunggu },
-    kasus: { title: "Kasus antarbagian", subtitle: "Milik Anda atau antrean divisi", href: "/kasus", source: "kasus", icon: "alert", pick: (data) => count(num(obj(data).jumlah), "kasus", "Menunggu tindakan Anda", "warn") },
+    kasus: { title: "Kasus antar bagian", subtitle: "Milik Anda atau antrean divisi", href: "/kasus", source: "kasus", icon: "alert", pick: (data) => count(num(obj(data).jumlah), "kasus", "Menunggu tindakan Anda", "warn") },
     pengiriman: { title: "Pengiriman", subtitle: "Tindak lanjut, barang kembali, nota, dan COD", href: "/pengiriman", source: "pengiriman", icon: "truck", pick: (data) => count(num(obj(data).jumlah), "pekerjaan", "Menunggu Anda", "warn") },
     jalan: { title: "Jalan hari ini", subtitle: "Nota yang harus diantar", href: "/pengiriman/jalan", source: "jalan", icon: "truck", pick: (data) => count(num(obj(data).jalan), "nota", "Belum diantar", "warn") },
     retur: { title: "Retur", subtitle: "Putusan, SRB, dan pemeriksaan barang", href: "/retur", source: "retur", icon: "undo", pick: (data) => count(num(obj(data).jumlah), "barang", "Menunggu Anda", "warn") },
@@ -171,12 +171,12 @@ export const TILES = {
         const u = obj(d.uncertain);
         const macet = num(d.processingStale);
         // sendingStale = SENDING ≥ 2 mnt (ambang Selesaikan); staleMinutes hanya untuk kunci PROCESSING (kontrak §6).
-        const footer = [num(u.unknown) && `${num(u.unknown)} tidak pasti`, num(u.sendingStale) && `${num(u.sendingStale)} mengirim macet`,
-            macet && `${macet} proses terhenti > ${num(d.staleMinutes) || 15} mnt (tak terkirim)`].filter(Boolean).join(" · ") || "Jangan unggah ulang; Finance menyelesaikan";
+        const footer = [num(u.unknown) && `${num(u.unknown)} tidak pasti`, num(u.sendingStale) && `${num(u.sendingStale)} kiriman macet`,
+            macet && `${macet} proses terhenti lebih dari ${num(d.staleMinutes) || 15} menit (belum terkirim)`].filter(Boolean).join(" · ") || "Jangan unggah ulang; Finance menyelesaikan";
         return count(num(u.total) + macet, "baris", footer, "warn");
     } },
     pelunasanGagal: { title: "Gagal, boleh diulang", subtitle: "Tidak terkirim ke Accurate", href: "/pelunasan", source: "pelunasan", icon: "undo", pick: (data) =>
-        count(num(obj(data).retryable), "baris", "Perbaiki lalu unggah ulang lewat wizard", "neg") },
+        count(num(obj(data).retryable), "baris", "Perbaiki lalu unggah ulang di Pelunasan", "neg") },
     // K3 (owner 17 Okt): tiga tile profil Kasir. Angka = angka layar /kasir (lib/kasir/ringkasan memakai rumus KPI layar yang sama).
     kasirSelisih: { title: "Selisih belum dijelaskan", subtitle: "Hari ini: orang dan uang tak teralokasi", href: "/kasir", source: "kasir", icon: "alert", pick: (data) => {
         const d = obj(data);
@@ -201,7 +201,7 @@ export const TILES = {
         const lampau = tanggal.some((t) => t !== str(d.tanggal));
         return count(num(hari.jumlah), "hari", `${hariIni ? "Termasuk hari ini · terlama" : "Terlama"} ${tanggal[0] ? tanggalPendek(tanggal[0]) : "-"}${lampau ? " · perlu dibuka OM/Admin" : ""}`, "warn");
     } },
-    userTanpaGrup: { title: "User tanpa grup", subtitle: "Masih memakai akses role lama", href: "/admin/users", source: "users", icon: "users", pick: (data) =>
+    userTanpaGrup: { title: "User tanpa grup", subtitle: "Masih memakai hak akses lama", href: "/admin/users", source: "users", icon: "users", pick: (data) =>
         count(rows(obj(data).users).filter((u) => !u.groupId && !u.banned).length, "user", "Tetapkan grup akses", "info") },
 } satisfies Record<string, TileSpec>;
 export type TileId = keyof typeof TILES;
@@ -230,8 +230,8 @@ export const PROFILE_TILES: Record<string, TileId[]> = {
 export type LinkTile = { title: string; subtitle: string; href?: string; icon: string; footer: string };
 export const PROFILE_LINKS: Record<string, LinkTile[]> = {
     incaso: [
-        { title: "Unggah pelunasan", subtitle: "Wizard langkah 1", href: "/pelunasan", icon: "upload", footer: "Format Pelunasan Internal ke Accurate" },
-        { title: "Cek incaso", subtitle: "Aplikasi desktop", icon: "monitor", footer: "AR Incaso Checker di PC Anda; hasilnya Excel lokal, tanpa angka di sini" },
+        { title: "Unggah pelunasan", subtitle: "Langkah 1 di Pelunasan", href: "/pelunasan", icon: "upload", footer: "Format Pelunasan Internal ke Accurate" },
+        { title: "Cek incaso", subtitle: "Aplikasi desktop", icon: "monitor", footer: "Buka AR Incaso Checker di komputer Anda; hasilnya berkas Excel" },
     ],
 };
 export const linksFor = (profileId: string | undefined, permKeys: ReadonlySet<string>) =>

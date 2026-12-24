@@ -134,7 +134,7 @@ test("Unggah: galat daftar bukan kosong; principal lain nonaktif; pratinjau → 
     // Principal tunggal tampil sebagai teks (audit desain 001 No 127): tidak ada pilihan principal lain yang bisa dipilih.
     await expect(main.getByRole("definition").filter({ hasText: `${PRINCIPAL} · format Order Detail Kino` })).toBeVisible();
     await expect(main.getByRole("combobox", { name: "Principal" })).toHaveCount(0);
-    await expect(main.getByText("Principal lain belum didukung")).toBeVisible();
+    await expect(main.getByText("Principal lain belum bisa")).toBeVisible();
     const pratinjau = page.locator(".fi-ftb").getByRole("button", { name: "Pratinjau" });
     await expect(pratinjau).toBeDisabled();
     await expect(pratinjau).toHaveAttribute("title", "Pilih berkas Order Detail dulu.");
@@ -144,7 +144,7 @@ test("Unggah: galat daftar bukan kosong; principal lain nonaktif; pratinjau → 
     await pratinjau.click();
     const ringkas = main.getByRole("region", { name: "Pratinjau berkas" });
     await expect(ringkas.getByRole("status").filter({ hasText: "1 SO ditahan utuh" })).toContainText("SO 1671-SOP-260013025");
-    await expect(ringkas.getByRole("status").filter({ hasText: "Belum termapping" })).toContainText("Salesman (1): (kosong). SO-nya tertahan di Validasi");
+    await expect(ringkas.getByRole("status").filter({ hasText: "Belum ada di mapping" })).toContainText("Salesman (1): (kosong). SO-nya tertahan di Validasi");
     await expect(ringkas.getByRole("link", { name: "Mapping Principal" }).first()).toHaveAttribute("href", "/principal-mapping");
     await expect(ringkas).toContainText("Baris 9: QTY 0; baris dilewati.");
     expect(field(kirim[0].body as string, "apply")).toBe("false");
@@ -271,7 +271,7 @@ test("Validasi: Ditahan utuh paling atas, harga Accurate & selisih, peringatan s
     await expect(main.getByRole("list", { name: "Langkah Order Principal" }).locator('[aria-current="step"]')).toContainText("Validasi", NAV);
     // Bagian pertama sesudah KPI = Ditahan utuh.
     const bagian = main.locator("section.fi-section");
-    await expect(bagian.first()).toHaveAttribute("aria-label", "Ditahan utuh: produk belum termapping");
+    await expect(bagian.first()).toHaveAttribute("aria-label", "Ditahan utuh: produk belum ada di mapping");
     await expect(bagian.first().getByRole("link", { name: "Mapping Principal" })).toHaveAttribute("href", "/principal-mapping");
     await expect(bagian.first()).toContainText("BRG-A9");
     const tabel = main.getByRole("table", { name: "Baris perlu ditinjau" });
@@ -319,11 +319,11 @@ test("Validasi: Ditahan utuh paling atas, harga Accurate & selisih, peringatan s
 
     // Segarkan harga = prices=1; Memuat: validasi berjalan, aksi terkunci.
     lambat = true;
-    await page.locator(".fi-ftb").getByRole("button", { name: "Segarkan harga…" }).click();
-    await page.getByRole("dialog", { name: /Segarkan harga Accurate lalu validasi/ }).getByRole("button", { name: "Segarkan dan validasi" }).click();
-    await expect(main.getByRole("status").filter({ hasText: "Menyegarkan harga Accurate lalu memvalidasi…" })).toBeVisible();
+    await page.locator(".fi-ftb").getByRole("button", { name: "Muat ulang harga…" }).click();
+    await page.getByRole("dialog", { name: /Muat ulang harga Accurate lalu validasi/ }).getByRole("button", { name: "Muat ulang dan validasi" }).click();
+    await expect(main.getByRole("status").filter({ hasText: "Memuat ulang harga Accurate lalu memvalidasi…" })).toBeVisible();
     await expect(page.locator(".fi-ftb").getByRole("button", { name: "Lanjut ke calon faktur" })).toBeDisabled();
-    await expect(main.getByRole("status").filter({ hasText: "Harga disegarkan: 3 barang, 12 baris harga." })).toBeVisible();
+    await expect(main.getByRole("status").filter({ hasText: "Harga dimuat ulang: 3 barang, 12 baris harga." })).toBeVisible();
     expect(kirim.filter((k) => k.path === "/api/principal-order/validate").at(-1)?.query).toBe("?id=b1&prices=1");
 });
 
@@ -341,31 +341,31 @@ test("Calon faktur → dialog antreN (payload queue:true) → Diantrekan; Hapus 
     const main = page.locator("main");
     await page.locator(".fi-ftb").getByRole("button", { name: "Lanjut ke calon faktur" }).click(NAV);
     await expect(main.getByRole("list", { name: "Langkah Order Principal" }).locator('[aria-current="step"]')).toContainText("Calon faktur");
-    await expect(main.getByText("Calon faktur belum diantrekan")).toBeVisible();
+    await expect(main.getByText("Calon faktur belum masuk antrean")).toBeVisible();
     expect(kirim.find((k) => k.path === "/api/principal-order/queue")?.body).toEqual({ queue: false });
     const tabel = main.getByRole("table", { name: "Calon faktur" });
     await expect(tabel.locator("tbody tr")).toHaveCount(2);
     await expect(tabel.locator("tbody tr").nth(1)).toContainText("tanpa sales");
-    await expect(tabel.locator("tbody tr").nth(1)).toContainText("dicari dulu di Accurate saat diantrekan");
+    await expect(tabel.locator("tbody tr").nth(1)).toContainText("dicari dulu di Accurate saat masuk antrean");
     await expect(main.getByRole("status").filter({ hasText: "1 faktur akan terbit tanpa sales" })).toBeVisible();
     await expect(main.getByRole("region", { name: "Tidak ikut" })).toContainText("1671-SOP-260013024: ada baris yang perlu ditinjau");
     await expect(main.getByRole("complementary", { name: /BL-23/ })).toBeVisible();
     await expect(page.getByRole("complementary", { name: /^Usulan BL/ })).toHaveCount(1); // audit No 80: satu catatan varian di layar Calon faktur
     await page.screenshot({ path: "test-results/fiori-order-principal-calon.png", fullPage: true });
 
-    await page.locator(".fi-ftb").getByRole("button", { name: "Antrekan 2 faktur…" }).click();
+    await page.locator(".fi-ftb").getByRole("button", { name: "Masukkan 2 faktur ke antrean…" }).click();
     const dlg = page.getByRole("dialog");
-    await expect(dlg.getByRole("heading", { name: `Antrekan 2 faktur dari batch ${FILE}?` })).toBeVisible();
+    await expect(dlg.getByRole("heading", { name: `Masukkan 2 faktur dari batch ${FILE} ke antrean?` })).toBeVisible();
     await expect(dlg).toContainText("Netto Rp 770.400 + PPN 11% ≈ Rp 855.144");
     await expect(dlg).toContainText("1 faktur (1671-SOP-260013026)");
     await expect(dlg).toContainText("2 SO (lihat daftar Tidak ikut)");
     await expect(dlg).toContainText("1 SO dicari dulu di Accurate");
     await page.screenshot({ path: "test-results/fiori-order-principal-dialog-antre.png" });
-    await dlg.getByRole("button", { name: "Antrekan 2 faktur", exact: true }).click();
+    await dlg.getByRole("button", { name: "Masukkan 2 faktur", exact: true }).click();
     await expect(dlg).toBeHidden();
     expect(kirim.filter((k) => k.path === "/api/principal-order/queue").at(-1)?.body).toEqual({ queue: true });
 
-    await expect(main.getByRole("list", { name: "Langkah Order Principal" }).locator('[aria-current="step"]')).toContainText("Diantrekan");
+    await expect(main.getByRole("list", { name: "Langkah Order Principal" }).locator('[aria-current="step"]')).toContainText("Antrean");
     await expect(main.getByRole("status").filter({ hasText: "2 faktur masuk Antrean Faktur." })).toBeVisible();
     const status = main.getByRole("table", { name: "Status antrean batch ini" });
     await expect(status).toContainText("Antre");
@@ -391,18 +391,18 @@ test("Jawaban tidak pasti: antre 502 HTML → belum pasti di dialog, antrean dim
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/principal-order?batch=b1", NAV);
     await page.locator(".fi-ftb").getByRole("button", { name: "Lanjut ke calon faktur" }).click(NAV);
-    await page.locator(".fi-ftb").getByRole("button", { name: "Antrekan 2 faktur…" }).click();
+    await page.locator(".fi-ftb").getByRole("button", { name: "Masukkan 2 faktur ke antrean…" }).click();
     const dlg = page.getByRole("dialog");
     const sebelum = bacaAntrean;
-    await dlg.getByRole("button", { name: "Antrekan 2 faktur", exact: true }).click();
+    await dlg.getByRole("button", { name: "Masukkan 2 faktur", exact: true }).click();
     await expect(dlg.getByRole("alert")).toContainText("hasilnya belum pasti");
     await expect(dlg).not.toContainText("Bad Gateway");
-    await expect(dlg.getByRole("button", { name: "Antrekan 2 faktur", exact: true })).toBeDisabled();
+    await expect(dlg.getByRole("button", { name: "Masukkan 2 faktur", exact: true })).toBeDisabled();
     await expect.poll(() => bacaAntrean).toBeGreaterThan(sebelum);
     await dlg.getByRole("button", { name: "Batal" }).click();
     const main = page.locator("main");
     await expect(main.getByRole("status").filter({ hasText: "Hasil antre sebelumnya belum pasti." })).toBeVisible();
-    const antre = page.locator(".fi-ftb").getByRole("button", { name: "Antrekan 2 faktur…" });
+    const antre = page.locator(".fi-ftb").getByRole("button", { name: "Masukkan 2 faktur ke antrean…" });
     await expect(antre).toBeDisabled();
     await expect(antre).toHaveAttribute("title", "Hasil antre sebelumnya belum pasti; siapkan ulang calon faktur dulu.");
     await page.locator(".fi-ftb").getByRole("button", { name: "Siapkan ulang" }).click();
@@ -521,7 +521,7 @@ test("Validasi 409 (batch dihapus/diganti saat divalidasi) → muat ulang 404: l
 });
 
 test("Ganti/Simpan 409 BERKAS_SUDAH_DISIMPAN (unggahan lain baru menyimpan berkas sama): daftar dimuat ulang, pratinjau usang dibuang", async ({ page }) => {
-    const BENTROK = "Berkas yang sama baru saja disimpan oleh unggahan lain (mis. dua Ganti bersamaan); muat ulang daftar batch. Batch terbarunya sudah ada.";
+    const BENTROK = "Berkas yang sama baru saja disimpan orang lain. Muat ulang daftar batch; batch terbarunya sudah ada.";
     let bacaDaftar = 0;
     let dup = true;
     const kirim = await pasang(page, {
@@ -578,10 +578,10 @@ test("Antrekan queued:0 (semua SO tertolak di bawah kunci batch) = peringatan de
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/principal-order?batch=b1", NAV);
     await page.locator(".fi-ftb").getByRole("button", { name: "Lanjut ke calon faktur" }).click(NAV);
-    await page.locator(".fi-ftb").getByRole("button", { name: "Antrekan 2 faktur…" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Antrekan 2 faktur", exact: true }).click();
+    await page.locator(".fi-ftb").getByRole("button", { name: "Masukkan 2 faktur ke antrean…" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Masukkan 2 faktur", exact: true }).click();
     const main = page.locator("main");
-    const strip = main.getByRole("status").filter({ hasText: "Tidak ada faktur yang diantrekan." });
+    const strip = main.getByRole("status").filter({ hasText: "Tidak ada faktur yang masuk antrean." });
     await expect(strip).toBeVisible();
     await expect(strip).toHaveAttribute("data-tone", "warn");
     await expect(strip).toContainText(`${HILANG} (SO 1671-SOP-260013022, 1671-SOP-260013026)`);

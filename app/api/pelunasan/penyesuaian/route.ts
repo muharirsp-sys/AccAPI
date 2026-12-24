@@ -20,7 +20,7 @@ export async function GET(request: Request) {
     const access = await resolveRequestPermissions(request);
     if (access.response) return access.response;
     if (!access.perms!.has("pelunasan.kirim") && !access.perms!.has("finance.view")) {
-        return NextResponse.json({ ok: false, code: "forbidden", error: "Laporan penyesuaian butuh izin pelunasan.kirim atau finance.view." }, { status: 403 });
+        return NextResponse.json({ ok: false, code: "forbidden", error: "Akun Anda belum punya izin melihat laporan penyesuaian (pelunasan.kirim atau finance.view)." }, { status: 403 });
     }
     try {
         const q = new URL(request.url).searchParams;

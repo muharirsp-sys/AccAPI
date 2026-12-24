@@ -62,7 +62,7 @@ async def payments_sppd_upload(request: Request, file: UploadFile = File(None)):
     if not validate_csrf_request(request, csrf_token):
         return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
     if file is None:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "File Excel belum diupload."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Berkas Excel belum diunggah."})
     dry_run = dry_run_flag(request)
     if dry_run is None:
         return JSONResponse(status_code=400, content={"ok": False, "error": DRY_RUN_INVALID})
@@ -75,7 +75,7 @@ async def payments_sppd_upload(request: Request, file: UploadFile = File(None)):
         )
         rows, ignored_columns, blocked_columns = parse_sppd_excel_rows(content)
         if not rows:
-            return JSONResponse(status_code=400, content={"ok": False, "error": "Tidak ada baris valid untuk diupdate."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": "Tidak ada baris yang bisa diperbarui."})
         # AM-012: satu lock untuk semua penulis ledger (salinan per request -> tanpa lock = lost update).
         async with _PAYMENTS_DB_LOCK:
             db = load_payments_db()
@@ -98,7 +98,7 @@ async def payments_sppd_upload(request: Request, file: UploadFile = File(None)):
             if report["locked"]:
                 return JSONResponse(status_code=409, content={**body, "ok": False, "error": payment_lock_message("Unggahan Excel SPPD", report["locked"])})
             if not report["updated"] and not report["unchanged"]:
-                return JSONResponse(status_code=400, content={"ok": False, "error": "Tidak ada record yang cocok untuk diupdate.", "not_found": report["not_found"][:20]})
+                return JSONResponse(status_code=400, content={"ok": False, "error": "Tidak ada rekaman yang cocok untuk diperbarui.", "not_found": report["not_found"][:20]})
             if report["updated"]:
                 save_payments_db(db)
             append_audit_log(user, "payments_sppd_excel_upload", "lpb", {
@@ -113,7 +113,7 @@ async def payments_sppd_upload(request: Request, file: UploadFile = File(None)):
         return JSONResponse(status_code=400, content={"ok": False, "error": str(e)})
     except Exception as e:
         append_error_log("payments_sppd_upload", e, {"user": user})
-        return JSONResponse(status_code=500, content={"ok": False, "error": "Gagal memproses upload Excel SPPD."})
+        return JSONResponse(status_code=500, content={"ok": False, "error": "Excel SPPD gagal diproses."})
 
 @router.get("/payments/sppd/settings")
 def payments_sppd_settings_get(request: Request):
@@ -174,7 +174,7 @@ async def payments_sppd_settings_save(request: Request):
             if not matches:
                 return JSONResponse(status_code=409, content={
                     "ok": False, "current_last_sequence": current.get("last_sequence"),
-                    "error": f"Urutan SPPD sudah {current.get('last_sequence')} (halaman basi atau gagal dimuat). Muat ulang lalu ulangi.",
+                    "error": f"Urutan SPPD sudah {current.get('last_sequence')} (isi halaman sudah lama atau gagal dimuat). Muat ulang lalu ulangi.",
                 })
             try:
                 requested = int(payload["last_sequence"])
@@ -282,18 +282,18 @@ async def payments_sppd_restore_backup(request: Request, file: UploadFile = File
     if not validate_csrf_request(request, csrf_token):
         return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
     if file is None:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "File backup belum diupload."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Berkas cadangan belum diunggah."})
     dry_run = dry_run_flag(request)
     if dry_run is None:
         return JSONResponse(status_code=400, content={"ok": False, "error": DRY_RUN_INVALID})
     try:
-        content = await read_upload_file_limited(file, max_bytes=MAX_EXCEL_UPLOAD_BYTES, allowed_exts=(".xlsx", ".xls"), label="File backup")
+        content = await read_upload_file_limited(file, max_bytes=MAX_EXCEL_UPLOAD_BYTES, allowed_exts=(".xlsx", ".xls"), label="Berkas cadangan")
         head = pd.read_excel(io.BytesIO(content), nrows=1)
         if not looks_like_payments_backup({str(c).strip().upper(): c for c in head.columns}):
-            return JSONResponse(status_code=400, content={"ok": False, "error": "Berkas ini bukan backup PAYMENTS (unduh lewat Ekspor backup)."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": "Berkas ini bukan cadangan PAYMENTS (berkas dari Unduh cadangan)."})
         rows = parse_payments_backup_upload(content)
         if not rows:
-            return JSONResponse(status_code=400, content={"ok": False, "error": "Data backup PAYMENTS kosong."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": "Data cadangan PAYMENTS kosong."})
         now = wita_now()
         async with _PAYMENTS_DB_LOCK:
             db = load_payments_db()
@@ -302,7 +302,7 @@ async def payments_sppd_restore_backup(request: Request, file: UploadFile = File
                 return JSONResponse({"ok": True, "dry_run": True, "can_apply": not plan["conflicts"], **plan})
             if plan["conflicts"]:
                 return JSONResponse(status_code=400, content={"ok": False, "dry_run": False, **plan,
-                                                              "error": "Restore backup dibatalkan: " + "; ".join(plan["conflicts"][:5])})
+                                                              "error": "Pulihkan cadangan dibatalkan: " + "; ".join(plan["conflicts"][:5])})
             for key, rec in rows:
                 db["lpb"][key] = rec
             rebuild_payment_submissions(db)
@@ -311,9 +311,9 @@ async def payments_sppd_restore_backup(request: Request, file: UploadFile = File
             save_payments_db(db)
         append_audit_log(user, "payments_restore_backup", "lpb", {"added": len(rows), "sppd": plan["sppd"]})
         return JSONResponse({"ok": True, "dry_run": False, "mode": "restore_backup", "added": len(rows), **plan,
-                             "message": f"Restore backup berhasil: {len(rows)} record."})
+                             "message": f"Cadangan dipulihkan: {len(rows)} rekaman."})
     except ValueError as e:
         return JSONResponse(status_code=400, content={"ok": False, "error": str(e)})
     except Exception as e:
         append_error_log("payments_sppd_restore_backup", e, {"user": user})
-        return JSONResponse(status_code=500, content={"ok": False, "error": "Gagal memproses restore backup."})
+        return JSONResponse(status_code=500, content={"ok": False, "error": "Cadangan gagal dipulihkan."})

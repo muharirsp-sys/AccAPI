@@ -5,14 +5,17 @@
  * Main Functions: syncModule (kunci per modul, coba ulang per halaman, log galat), upsertSalesInvoiceById, upsertMasterById, upsertSalesReturnById dan
  *   simpanStokWebhook (webhook Accurate), sisaBelumLunasAccurate + calonHantuSisa + selisihSisa + catatSapuanSisa/bacaSapuanSisa (sapuan sisa tagihan, webhook-backfill ?hantu=sisa).
  * Side Effects: HTTP baca, cache (faktur/retur yang terbukti dihapus di Accurate ikut dibuang) dan verifikasi realisasi.
- * Catatan Audit F3: dulu onConflictDoNothing (data lama tak pernah ter-update) — kini upsert penuh.
- * ponytail: full resync tiap run (throttled 150ms/halaman); delta sync via lastUpdate kalau volume mulai berat.
+ * Catatan Audit F3: dulu onConflictDoNothing (data lama tak pernah ter-update) — kini upsert penuh; faktur, pelanggan, dan retur
+ *   yang isinya sama tidak ditulis ulang.
+ * Faktur (baca penuh lebih dari satu jam): satu putaran PENUH per hari, putaran sesudahnya hanya yang berubah sejak itu
+ *   (sejakSapuanPenuh). Modul lain selalu penuh; semuanya di bawah 5 menit.
  */
 import { db, pool } from "./db";
 import { syncState, branch, accurateAutoNumber, accurateUnit, accurateEmployee, item, customer, salesInvoiceCache, salesReturnCache, salesInvoiceLineChange } from "../db/schema";
-import { parseAccurateDateTime } from "./accurate-invoice";
+import { keWaktuAccurate, parseAccurateDateTime } from "./accurate-invoice";
 import { matchBranchAutoNumbers } from "./branch-auto-number";
-import { and, eq, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { recordInvoiceRealization } from "./program-realization-store";
 import { GUDANG_STOK, cabangDariTag, normalNama, petaCabang, rasioSatuan, teksStok } from "./order-cabang";
 import { redactAccurateSecrets } from "./accurate-redact";
@@ -103,7 +106,7 @@ async function bacaHalaman(creds: AccurateCredentials, jalur: string, halaman: n
                 const pesan = redactAccurateSecrets(String(data.m || JSON.stringify(data)));
                 // Bentuk penolakan batas laju yang sama dengan lib/accurate-forward (kenaBatasLaju); s:false lain = bukan sementara.
                 if (!/melebihi toleransi|request per detik/i.test(pesan)) throw new Error(`Accurate API returned logical error: ${pesan}`);
-                alasan = `batas laju: ${pesan.slice(0, 120)}`;
+                alasan = `Accurate membatasi jumlah permintaan: ${pesan.slice(0, 120)}`;
             } else {
                 await response.body?.cancel().catch(() => {});
                 if (response.status !== 429 && response.status < 500) throw new Error(`Accurate API Error: HTTP ${response.status}`);
@@ -190,6 +193,16 @@ export function alamatAccurate(row: Record<string, unknown>): string | null {
 
 const bumpSyncedAt = (table: string) =>
     sql.raw(`CASE WHEN ${table}.raw_data IS DISTINCT FROM excluded.raw_data THEN now() ELSE ${table}.synced_at END`);
+
+/**
+ * Pelanggan dan retur: baris hanya ditulis bila isinya berubah, seperti faktur di bawah (dulu ±80 ribu baris ditulis ulang tiap putaran).
+ * Kolom turunan ikut dibandingkan, bukan raw_data saja, supaya pemetaan yang dibetulkan di sini tetap sampai ke baris lama. `last_update`
+ * tidak dibandingkan: berisi jam simpan bila jawabannya tanpa lastUpdate, dan bila ada nilainya sudah termasuk raw_data.
+ */
+const barisBerubah = (tabel: typeof customer | typeof salesReturnCache, isi: Record<string, SQL>) => {
+    const kolom: Record<string, AnyPgColumn> = getTableColumns(tabel);
+    return or(sql`${tabel.rawData} IS DISTINCT FROM excluded."raw_data"`, ...Object.entries(isi).map(([k, v]) => sql`${kolom[k]} IS DISTINCT FROM ${v}`));
+};
 
 /**
  * Faktur BERUBAH = baris ditulis dan synced_at maju (P0.1, owner 21 Des 2026). Membandingkan raw_data utuh seperti bumpSyncedAt keliru
@@ -566,40 +579,39 @@ const SYNC_MODULES: Record<SyncModuleName, {
                 rawData: JSON.stringify(row),
                 lastUpdate: str(row.lastUpdate) ?? new Date().toISOString(),
             }));
+            const isi = {
+                customerNo: sql`excluded."customerNo"`,
+                name: sql`excluded."name"`,
+                balance: sql`excluded."balance"`,
+                creditLimitEnabled: sql`excluded."credit_limit_enabled"`,
+                creditLimitAmount: sql`excluded."credit_limit_amount"`,
+                creditAgeLimitEnabled: sql`excluded."credit_age_limit_enabled"`,
+                creditAgeLimitDays: sql`excluded."credit_age_limit_days"`,
+                priceCategoryId: sql`excluded."price_category_id"`,
+                categoryId: sql`excluded."category_id"`,
+                categoryName: sql`excluded."category_name"`,
+                // COALESCE, bukan timpa: jawaban yang tidak membawa cabang tidak boleh
+                // MENGHAPUS cabang yang sudah benar. Bentuk jawaban Accurate berbeda antar
+                // endpoint, dan pelajaran yang sama sudah dibayar dua kali hari ini —
+                // raw_data faktur dan cabang pelanggan. Kosong berarti "tidak tahu",
+                // bukan "tidak punya".
+                branchId: sql`coalesce(excluded."branch_id", customer.branch_id)`,
+                branchName: sql`coalesce(nullif(excluded."branch_name", ''), customer.branch_name)`,
+                priceCategoryName: sql`excluded."price_category_name"`,
+                suspended: suspendedBila("customer"),
+                // ISI KALAU KOSONG, tidak pernah menimpa. Alamat dari `Master Area Heinz`
+                // sudah dinormalkan tangan dan memuat `Kel./Kec.` yang dibaca parseKelKec();
+                // yang dari Accurate mentah dan sering tanpa keduanya. Menimpa = menukar
+                // sinyal bagus dengan sinyal buruk, diam-diam, 4x sehari.
+                // nullif: alamat Accurate yang kosong tidak boleh "mengisi" apa pun.
+                alamat: sql`CASE WHEN coalesce(customer.alamat, '') = ''
+                                 THEN nullif(excluded."alamat", '')
+                                 ELSE customer.alamat END`,
+            };
             await db.insert(customer).values(payloads).onConflictDoUpdate({
                 target: customer.id,
-                set: {
-                    customerNo: sql`excluded."customerNo"`,
-                    name: sql`excluded."name"`,
-                    balance: sql`excluded."balance"`,
-                    creditLimitEnabled: sql`excluded."credit_limit_enabled"`,
-                    creditLimitAmount: sql`excluded."credit_limit_amount"`,
-                    creditAgeLimitEnabled: sql`excluded."credit_age_limit_enabled"`,
-                    creditAgeLimitDays: sql`excluded."credit_age_limit_days"`,
-                    priceCategoryId: sql`excluded."price_category_id"`,
-                    categoryId: sql`excluded."category_id"`,
-                    categoryName: sql`excluded."category_name"`,
-                    // COALESCE, bukan timpa: jawaban yang tidak membawa cabang tidak boleh
-                    // MENGHAPUS cabang yang sudah benar. Bentuk jawaban Accurate berbeda antar
-                    // endpoint, dan pelajaran yang sama sudah dibayar dua kali hari ini —
-                    // raw_data faktur dan cabang pelanggan. Kosong berarti "tidak tahu",
-                    // bukan "tidak punya".
-                    branchId: sql`coalesce(excluded."branch_id", customer.branch_id)`,
-                    branchName: sql`coalesce(nullif(excluded."branch_name", ''), customer.branch_name)`,
-                    priceCategoryName: sql`excluded."price_category_name"`,
-                    suspended: suspendedBila("customer"),
-                    // ISI KALAU KOSONG, tidak pernah menimpa. Alamat dari `Master Area Heinz`
-                    // sudah dinormalkan tangan dan memuat `Kel./Kec.` yang dibaca parseKelKec();
-                    // yang dari Accurate mentah dan sering tanpa keduanya. Menimpa = menukar
-                    // sinyal bagus dengan sinyal buruk, diam-diam, 4x sehari.
-                    // nullif: alamat Accurate yang kosong tidak boleh "mengisi" apa pun.
-                    alamat: sql`CASE WHEN coalesce(customer.alamat, '') = ''
-                                     THEN nullif(excluded."alamat", '')
-                                     ELSE customer.alamat END`,
-                    rawData: sql`excluded."raw_data"`,
-                    lastUpdate: sql`excluded."last_update"`,
-                    syncedAt: bumpSyncedAt("customer"),
-                },
+                set: { ...isi, rawData: sql`excluded."raw_data"`, lastUpdate: sql`excluded."last_update"`, syncedAt: sql`now()` },
+                setWhere: barisBerubah(customer, isi),
             });
             await amatiHalamanPelanggan(rows, lamaHendra); // tidak pernah melempar
         },
@@ -631,19 +643,18 @@ const SYNC_MODULES: Record<SyncModuleName, {
                 rawData: JSON.stringify(row),
                 lastUpdate: str(row.lastUpdate) ?? new Date().toISOString(),
             }));
+            const isi = {
+                number: sql`excluded."number"`,
+                transDate: sql`excluded."trans_date"`,
+                customerNo: sql`excluded."customer_no"`,
+                customerName: sql`excluded."customer_name"`,
+                totalAmount: sql`excluded."total_amount"`,
+                status: sql`excluded."status"`,
+            };
             await db.insert(salesReturnCache).values(payloads).onConflictDoUpdate({
                 target: salesReturnCache.id,
-                set: {
-                    number: sql`excluded."number"`,
-                    transDate: sql`excluded."trans_date"`,
-                    customerNo: sql`excluded."customer_no"`,
-                    customerName: sql`excluded."customer_name"`,
-                    totalAmount: sql`excluded."total_amount"`,
-                    status: sql`excluded."status"`,
-                    rawData: sql`excluded."raw_data"`,
-                    lastUpdate: sql`excluded."last_update"`,
-                    syncedAt: bumpSyncedAt("sales_return"),
-                },
+                set: { ...isi, rawData: sql`excluded."raw_data"`, lastUpdate: sql`excluded."last_update"`, syncedAt: sql`now()` },
+                setWhere: barisBerubah(salesReturnCache, isi),
             });
         },
     },
@@ -940,6 +951,23 @@ async function linkBranchAutoNumbers() {
  */
 const kunciModul = (moduleName: SyncModuleName) => `sync-modul:${moduleName}`;
 
+/** Baris sync_state: jam MULAI sapuan penuh faktur terakhir; `idle` = sapuannya tuntas. Bukan modul syncModule. */
+const MODUL_FAKTUR_PENUH = "sales_invoice_penuh";
+
+/**
+ * Batas bawah lastUpdate untuk putaran faktur yang hanya membaca perubahan, atau null = putaran ini harus penuh.
+ * Putaran pertama sesudah pukul 05.00 WITA selalu penuh (jadwal 05.15), sisanya hanya perubahan (11.15, 17.15, 23.15). Umur faktur (age) dan
+ * status yang bergeser karena tanggal ikut putaran penuh, karena lastUpdate-nya tidak maju.
+ * Selalu dihitung dari awal sapuan penuh (bukan dari putaran terakhir) supaya putaran yang gagal di tengah tertutup putaran berikutnya.
+ * −10 menit = selisih jam server Accurate, sama dengan jendelaCari (lib/invoice-search).
+ */
+export function sejakSapuanPenuh(penuh: { lastSyncTimestamp: string | null; status: string | null } | undefined, kini: Date): string | null {
+    const mulai = Date.parse(penuh?.lastSyncTimestamp ?? "");
+    const jam5 = kini.getTime() - ((kini.getTime() - 21 * 3_600_000) % 86_400_000); // pukul 05.00 WITA terakhir = 21.00 UTC
+    if (penuh?.status !== "idle" || !(mulai >= jam5)) return null;
+    return keWaktuAccurate(new Date(mulai - 10 * 60_000));
+}
+
 // 3. syncModule: orchestrator dengan checkpoint per halaman + watermark selesai. `tunggu` disuntik untuk uji.
 export async function syncModule(moduleName: SyncModuleName, creds: AccurateCredentials, tunggu: (ms: number) => Promise<void> = delay) {
     const mod = SYNC_MODULES[moduleName];
@@ -988,11 +1016,26 @@ async function jalankanModul(moduleName: SyncModuleName, mod: (typeof SYNC_MODUL
     // dan sapuan nol, padahal lastSyncTimestamp tetap dicap baru — "per sinkron HH:MM" di pemilih barang lebih segar dari isinya (12 Nov 2026).
     // `terlihat` = id yang muncul di daftar GD01 putaran ini.
     const terlihat = moduleName === "item_stock" ? new Set<number>() : null;
-    const mulai = terlihat ? 1 : state.lastPage ?? 1;
+    let mulai = terlihat ? 1 : state.lastPage ?? 1;
+    let endpoint = mod.endpoint;
+    let sejak: string | null = null;
+    if (moduleName === "sales_invoice") {
+        const [penuh] = await db.select().from(syncState).where(eq(syncState.module, MODUL_FAKTUR_PENUH)).limit(1);
+        sejak = sejakSapuanPenuh(penuh, new Date(startedAt));
+        if (sejak) {
+            mulai = 1; // daftar perubahan selalu dibaca dari awal; nomor halaman tersimpan milik daftar lain
+            endpoint += `?${new URLSearchParams({ "filter.lastUpdate.op": "GREATER_EQUAL_THAN", "filter.lastUpdate.val": sejak, "sp.sort": "id|asc" })}`;
+        } else if (mulai === 1 || penuh?.status !== "syncing") {
+            // Sapuan penuh baru. Lanjutan sapuan yang terputus tetap memakai jam mulai aslinya.
+            mulai = 1;
+            const isi = { lastSyncTimestamp: new Date(startedAt).toISOString(), status: "syncing", updatedAt: new Date() };
+            await db.insert(syncState).values({ module: MODUL_FAKTUR_PENUH, ...isi }).onConflictDoUpdate({ target: syncState.module, set: isi });
+        }
+    }
     // Halaman yang sedang dibaca/diproses — dilaporkan bila gagal (dulu penyebab tidak tercatat di mana pun: cron `curl -f` membuang badan 502).
     let halaman = mulai;
     try {
-        const paginator = AccuratePaginator(mod.endpoint, creds, mulai, mod.fields, tunggu);
+        const paginator = AccuratePaginator(endpoint, creds, mulai, mod.fields, tunggu);
         for await (const chunk of paginator) {
             halaman = chunk.page;
             if (chunk.data.length > 0) {
@@ -1021,6 +1064,9 @@ async function jalankanModul(moduleName: SyncModuleName, mod: (typeof SYNC_MODUL
             ? await linkBranchAutoNumbers()
             : 0;
 
+        if (moduleName === "sales_invoice" && !sejak) {
+            await db.update(syncState).set({ status: "idle", updatedAt: new Date() }).where(eq(syncState.module, MODUL_FAKTUR_PENUH));
+        }
         await db.update(syncState).set({
             status: "idle",
             lastPage: 1,
@@ -1032,7 +1078,7 @@ async function jalankanModul(moduleName: SyncModuleName, mod: (typeof SYNC_MODUL
         if (takDikenal.tagTakDikenal) console.warn(`[sync] ${moduleName}: tag charField2 tanpa cabang -> tidak bisa diorder: ${JSON.stringify(tagTakDikenal)}`);
         const durationMs = Date.now() - startedAt;
         // Putaran yang mulai di halaman > 1 menyambung putaran sebelumnya yang gagal: halaman awalnya dibaca pada putaran itu, bukan sekarang.
-        console.log(`[sync] ${moduleName} selesai: halaman ${mulai}-${halaman - 1}, ${totalRows} baris, ${durationMs} ms${mulai > 1 ? " (lanjutan putaran sebelumnya)" : ""}`);
+        console.log(`[sync] ${moduleName} selesai: halaman ${mulai}-${halaman - 1}, ${totalRows} baris, ${durationMs} ms${mulai > 1 ? " (lanjutan putaran sebelumnya)" : ""}${sejak ? ` (hanya yang berubah sejak ${sejak})` : ""}`);
         return { success: true, message: `Sync ${moduleName} selesai`, rows: totalRows, durationMs, ...(matched ? { branchAutoNumberLinked: matched } : {}), ...takDikenal };
     } catch (e) {
         // sebab(): alasan Postgres didahulukan — pesan Drizzle "Failed query ... params:" memuat data faktur/pelanggan.

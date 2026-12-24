@@ -4,6 +4,7 @@
  * Side Effects: Tidak ada; penyimpanan file di berkas-db.
  */
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { statusKlaim } from "@/lib/claim-workflow-ui";
 import { drawTextLetterhead, uppercasePageText } from "@/lib/pdf-text";
 import type { ClaimWorkflowItemRow, ClaimWorkflowRow } from "./types";
 
@@ -204,23 +205,23 @@ export async function buildClaimSummaryPdf(
     generatedAt: Date,
 ): Promise<Buffer> {
     const pdfDoc = await PDFDocument.create();
-    pdfDoc.setTitle(`Claim Summary ${workflow.claimWorkflowNo}`);
-    pdfDoc.setSubject(`Claim Summary - ${workflow.principleName}`);
+    pdfDoc.setTitle(`Ringkasan Klaim ${workflow.claimWorkflowNo}`);
+    pdfDoc.setSubject(`Ringkasan Klaim - ${workflow.principleName}`);
     pdfDoc.setCreator("AccAPI Claim Workflow");
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
     let page = uppercasePageText(pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]));
     drawTextLetterhead(page, { bold, regular: font }, { x: MARGIN, topY: PAGE_HEIGHT - 44, width: CONTENT_WIDTH });
-    page.drawText("CLAIM SUMMARY", { x: MARGIN, y: PAGE_HEIGHT - 96, size: 18, font: bold, color: rgb(0.08, 0.19, 0.3) });
-    drawRightText(page, `Generated: ${generatedDateText(generatedAt)}`, PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 96, 9, font);
+    page.drawText("RINGKASAN KLAIM", { x: MARGIN, y: PAGE_HEIGHT - 96, size: 18, font: bold, color: rgb(0.08, 0.19, 0.3) });
+    drawRightText(page, `Dibuat: ${generatedDateText(generatedAt)}`, PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 96, 9, font);
 
     // Header info block (2 kolom label + value).
     const headerLines: Array<[string, string]> = [
-        ["Claim Workflow No", asciiText(workflow.claimWorkflowNo)],
+        ["No Claim Workflow", asciiText(workflow.claimWorkflowNo)],
         ["No Claim", asciiText(workflow.noClaim || "-")],
-        ["Principle", asciiText(workflow.principleName || "-")],
-        ["Status", asciiText(workflow.status || "-")],
+        ["Principal", asciiText(workflow.principleName || "-")],
+        ["Status", asciiText(statusKlaim(workflow.status).label)],
     ];
     const headerStartY = PAGE_HEIGHT - 136;
     headerLines.forEach(([label, value], idx) => {
@@ -239,7 +240,7 @@ export async function buildClaimSummaryPdf(
         if (y < MARGIN + 90) {
             // Page break: header tabel diulang di halaman berikut supaya mudah dibaca.
             page = uppercasePageText(pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]));
-            page.drawText("CLAIM SUMMARY (lanjutan)", {
+            page.drawText("RINGKASAN KLAIM (lanjutan)", {
                 x: MARGIN,
                 y: PAGE_HEIGHT - 60,
                 size: 14,
@@ -261,7 +262,7 @@ export async function buildClaimSummaryPdf(
     drawTotalRow(page, y, workflow, font, bold);
     y -= 32;
 
-    page.drawText("Dokumen ini ringkasan internal Claim Workflow untuk pengajuan klaim ke principal.", {
+    page.drawText("Dokumen ini ringkasan internal untuk pengajuan klaim ke principal.", {
         x: MARGIN,
         y: y - 6,
         size: 8,

@@ -11,9 +11,9 @@ import { Camera } from "lucide-react";
 import { Button, MessageStrip } from "@/components/fiori/core";
 import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
 import CameraCapture from "@/components/form-kontrol/camera-capture";
-import { angkaIsian } from "@/app/(dashboard)/pusat-barang/bersama";
+import { angkaIsian, keIsian } from "@/app/(dashboard)/pusat-barang/bersama";
 import { getCurrentCoords } from "@/lib/form-kontrol/location";
-import { compressEvidencePhoto } from "@/lib/image/compress";
+import { kecilkanFoto } from "@/lib/image/compress";
 import { ALASAN_GAGAL, ALASAN_TOLAK, LABEL_COD, fotoWajib, type IsianHasil, type MetodeCod } from "@/lib/pengiriman/aturan";
 import type { NotaRinci, SrbJalan } from "@/lib/pengiriman/db";
 import { angka, rp } from "./bersama";
@@ -22,8 +22,6 @@ import { angka, rp } from "./bersama";
 export type Laporan = { jenis: "nota" | "srb"; acuan: number; judul: string; data: Record<string, unknown>; foto: Blob | null };
 type Foto = { blob: Blob; url: string } | null;
 
-/** Dikecilkan di ponsel supaya hemat kuota; gagal dikecilkan = foto asli yang dipakai. */
-const kecilkan = async (b: Blob) => { try { const r = await compressEvidencePhoto(b, "kondisi"); return r.ok ? r.blob : b; } catch { return b; } };
 export function AmbilFoto({ foto, onFoto, judul, label, wajib }: { foto: Foto; onFoto: (f: Foto) => void; judul: string; label: string; wajib: boolean }) {
     const [buka, setBuka] = useState(false);
     return (
@@ -31,7 +29,7 @@ export function AmbilFoto({ foto, onFoto, judul, label, wajib }: { foto: Foto; o
             <span className="fi-label">{label}{wajib && <span className="fi-req" aria-hidden>*</span>}</span>
             {foto && <Image src={foto.url} alt={label} width={320} height={240} unoptimized style={{ width: "100%", maxHeight: 220, objectFit: "contain", borderRadius: "var(--r-md)", background: "var(--surface-2)" }} />}
             <span className="fi-btnrow"><Button icon={<Camera className="fi-icon" aria-hidden />} onClick={() => setBuka(true)}>{foto ? "Ambil ulang" : "Ambil foto"}</Button></span>
-            <CameraCapture open={buka} judul={judul} onClose={() => setBuka(false)} onCapture={async (b) => { const blob = await kecilkan(b); if (foto) URL.revokeObjectURL(foto.url); onFoto({ blob, url: URL.createObjectURL(blob) }); }} />
+            <CameraCapture open={buka} judul={judul} onClose={() => setBuka(false)} onCapture={async (b) => { const blob = await kecilkanFoto(b); if (foto) URL.revokeObjectURL(foto.url); onFoto({ blob, url: URL.createObjectURL(blob) }); }} />
         </div>
     );
 }
@@ -43,7 +41,7 @@ const HASIL = { diterima: "Diterima semua", sebagian: "Sebagian", gagal: "Gagal 
 export function HasilNota({ nota, tiba, onTutup, onSimpan }: { nota: NotaRinci; tiba?: string | null; onTutup: () => void; onSimpan: (l: Laporan) => Promise<void> }) {
     const [hasil, setHasil] = useState<IsianHasil["hasil"] | "">(""), [penerima, setPenerima] = useState(""), [alasan, setAlasan] = useState(""), [catatan, setCatatan] = useState(""), [foto, setFoto] = useState<Foto>(null);
     const [barang, setBarang] = useState<Record<number, { diterima: string; alasan: string }>>({}), [ditahan, setDitahan] = useState(false), [ketNota, setKetNota] = useState(""), [uang, setUang] = useState(""), [metode, setMetode] = useState<MetodeCod>("tunai");
-    const isi = nota.barang.map((b) => { const x = barang[b.baris], n = x ? angkaIsian(x.diterima) : b.dikirim; return { b, n, teks: x?.diterima ?? String(b.dikirim), alasan: x?.alasan ?? "", kurang: n !== null && n < b.dikirim }; }), kurang = isi.filter((x) => x.kurang);
+    const isi = nota.barang.map((b) => { const x = barang[b.baris], n = x ? angkaIsian(x.diterima) : b.dikirim; return { b, n, teks: x?.diterima ?? keIsian(b.dikirim), alasan: x?.alasan ?? "", kurang: n !== null && n < b.dikirim }; }), kurang = isi.filter((x) => x.kurang);
     const wajib = hasil !== "" && fotoWajib({ hasil, alasan }), sampai = hasil === "diterima" || hasil === "sebagian", cod = nota.cod && sampai, nominal = rupiah(uang);
     const perluCatatan = (hasil === "gagal" && alasan === "lain") || (hasil === "sebagian" && (isi.length === 0 || kurang.some((x) => x.alasan === "lain")));
     const salah = !hasil ? "Pilih hasil pengirimannya" : sampai && penerima.trim().length < 2 ? "Tulis nama penerima" : hasil === "gagal" && !alasan ? "Pilih alasan gagal kirim"
@@ -87,7 +85,7 @@ export function HasilNota({ nota, tiba, onTutup, onSimpan }: { nota: NotaRinci; 
 
 export function AmbilRetur({ srb, perjalananId, onTutup, onSimpan }: { srb: SrbJalan; perjalananId: number; onTutup: () => void; onSimpan: (l: Laporan) => Promise<void> }) {
     const [isi, setIsi] = useState<Record<string, { jumlah: string; beda: boolean }>>({}), [catatan, setCatatan] = useState(""), [foto, setFoto] = useState<Foto>(null);
-    const baris = srb.baris.map((b) => { const sisa = Math.max(0, b.disetujui - b.diambil), x = isi[b.returId] ?? { jumlah: String(sisa), beda: false }; return { b, sisa, ...x, n: angkaIsian(x.jumlah) }; }).filter((x) => x.sisa > 0), diambil = baris.filter((x) => (x.n ?? 0) > 0);
+    const baris = srb.baris.map((b) => { const sisa = Math.max(0, b.disetujui - b.diambil), x = isi[b.returId] ?? { jumlah: keIsian(sisa), beda: false }; return { b, sisa, ...x, n: angkaIsian(x.jumlah) }; }).filter((x) => x.sisa > 0), diambil = baris.filter((x) => (x.n ?? 0) > 0);
     const salah = baris.some((x) => x.n === null || !Number.isInteger(x.n) || x.n < 0) ? "Jumlah harus angka bulat" : baris.some((x) => x.n! > x.sisa) ? "Jumlah melebihi yang tertulis di SRB" : !diambil.length ? "Isi jumlah barang yang diambil"
         : diambil.some((x) => x.beda) && catatan.trim().length < 5 ? "Tulis perbedaan kondisinya (minimal 5 huruf)" : !foto ? "Ambil foto barangnya" : undefined;
     return (

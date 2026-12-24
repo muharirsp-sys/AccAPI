@@ -65,25 +65,25 @@ export async function databaseLockBerbeda(db: NodePgDatabase, lockId: string, us
 /** Pemeriksaan murni (tanpa DB/sesi/jaringan). null = lanjut; teks = alasan penolakan (409). */
 export function checkSalesReceiptWrite(input: Omit<SalesReceiptWrite, "userId">): string | null {
     if (typeof input.lockId !== "string" || !input.lockId) {
-        return "Tulis sales-receipt hanya lewat unggah API Wrapper (bulk-save) dengan lock idempotency. Proxy generik menolak kiriman tanpa lock.";
+        return "Pelunasan hanya bisa dikirim lewat unggah di API Wrapper, supaya tidak tercatat dua kali. Kiriman ini tidak dikirim ke Accurate.";
     }
     // Re-review d60433f2 LOW: GET mengubah payload menjadi query (yang diperiksa ≠ yang dikirim).
-    if (String(input.method).toUpperCase() !== "POST") return "Tulis sales-receipt hanya dengan method POST.";
+    if (String(input.method).toUpperCase() !== "POST") return "Pelunasan tidak dikirim ke Accurate: cara kirimnya harus POST.";
     // Re-review 5cf065b0 M1: bentuk kabel ditentukan path MENTAH (flatten hanya bila mengandung "bulk-save.do"
     // dan payload array). Varian path (huruf besar, %2D) atau bentuk payload lain = yang diperiksa di sini
     // berbeda dari yang dikirim -> hanya path kanonik katalog, dengan bentuk yang sesuai.
     const kind = Object.hasOwn(CANONICAL_PATHS, input.endpointPath) ? CANONICAL_PATHS[input.endpointPath] : undefined;
-    if (!kind) return "Path tulis sales-receipt harus persis /api/sales-receipt/bulk-save.do atau /api/sales-receipt/save.do.";
+    if (!kind) return "Pelunasan tidak dikirim ke Accurate: alamatnya harus persis /api/sales-receipt/bulk-save.do atau /api/sales-receipt/save.do.";
     if (kind === "bulk" ? !Array.isArray(input.payload) : Array.isArray(input.payload)) {
-        return "Bentuk payload tidak sesuai endpoint: bulk-save = daftar baris, save = satu objek.";
+        return "Pelunasan tidak dikirim ke Accurate: bulk-save harus berisi daftar pelunasan, save harus berisi satu pelunasan.";
     }
     // Yang diperiksa HARUS sama dengan yang dikirim (review e641e571 HIGH): flattenPayload menulis kunci
     // literal "detailInvoice[0].invoiceNo" / "data[0].x" ke kabel dan menimpa nilai bersarang yang diperiksa
     // di sini. Kunci ber-titik/kurung ditolak di kedalaman mana pun; detailInvoice wajib array.
-    if (hasFlatKey(input.payload)) return "Payload sales-receipt tidak boleh memuat kunci ber-titik/kurung (bentuk rata).";
+    if (hasFlatKey(input.payload)) return "Pelunasan tidak dikirim ke Accurate: nama kolomnya tidak boleh memuat titik atau kurung.";
     const list = Array.isArray(input.payload) ? input.payload : [input.payload];
     if (!list.length || list.some(badRow)) {
-        return "Payload sales-receipt tidak valid: setiap baris objek, detailInvoice/detailDiscount daftar objek, field identitas & nominal skalar.";
+        return "Pelunasan tidak dikirim ke Accurate: isinya tidak lengkap atau salah bentuk (detailInvoice dan detailDiscount harus berupa daftar).";
     }
     return null;
 }
@@ -106,7 +106,7 @@ export async function authorizeSalesReceiptWrite(
     const rowKeys = [...new Set(rows.map((r) => buildSalesReceiptIdempotencyPayload(r).key))];
     const ownLock = and(eq(idempotencyLog.lockId, lockId), eq(idempotencyLog.lockedBy, userId));
 
-    let result: string | SalesReceiptDispatch | SalesReceiptHeld = "Ada baris sales-receipt yang tidak terkunci oleh lock ini (atau izin kirim ulangnya sudah terpakai). Ulangi unggah dari API Wrapper.";
+    let result: string | SalesReceiptDispatch | SalesReceiptHeld = "Ada pelunasan yang belum disiapkan oleh unggahan ini, atau izin kirim ulangnya sudah terpakai. Ulangi unggah dari API Wrapper.";
     await db.transaction(async (tx) => {
         const owned = await tx
             .select({ key: idempotencyLog.key, customerNo: idempotencyLog.customerNo, transDate: idempotencyLog.transDate, invoiceNo: idempotencyLog.invoiceNo })

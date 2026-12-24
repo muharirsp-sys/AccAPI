@@ -21,8 +21,8 @@ type Saring = keyof typeof SARING;
 type Daftar = { rows: BarisKasus[]; atur: boolean };
 type Dokumen = RincianKasus["dokumen"][number];
 const UL = { listStyle: "none", padding: 0, margin: 0 } as const, DOKUMEN_AWAL = 20;
-const TINGKAT: Record<number, [Tone, string]> = { 1: ["warn", "Mendekati tenggat"], 2: ["neg", "Lewat tenggat"], 3: ["neg", "Lewat sehari kerja"], 4: ["neg", "Menghambat divisi lain"] };
-const UNTUK = { kerja: "Milik Anda", ambil: "Antrean divisi Anda", jawab: "Menunggu jawaban Anda", awasi: "Lewat tenggat" } as const;
+const TINGKAT: Record<number, [Tone, string]> = { 1: ["warn", "Mendekati batas waktu"], 2: ["neg", "Lewat batas waktu"], 3: ["neg", "Lewat sehari kerja"], 4: ["neg", "Menghambat divisi lain"] };
+const UNTUK = { kerja: "Milik Anda", ambil: "Antrean divisi Anda", jawab: "Menunggu jawaban Anda", awasi: "Lewat batas waktu" } as const;
 const JEJAK: Record<string, string> = { dibuat: "Ditemukan", diperiksa: "Diperiksa ulang", selesai: "Selesai", dibuka_lagi: "Dibuka lagi", eskalasi: "Diteruskan", ditempatkan: "Ditempatkan", ambil: "Dikerjakan", catatan: "Catatan", minta_bantuan: "Minta bantuan", jawab_bantuan: "Bantuan dijawab",
     serahkan: "Diserahkan", terima_serah: "Diterima", tolak_serah: "Penyerahan ditolak", tarik_serah: "Penyerahan ditarik", tunggu: "Menunggu", lanjut: "Dilanjutkan", tugaskan: "Ditugaskan", prioritas: "Prioritas diubah", kecualikan: "Dikecualikan", batal_kecuali: "Pengecualian dibatalkan" };
 
@@ -50,8 +50,8 @@ export default function Kasus({ idAwal, aturAwal }: { idAwal: number | null; atu
 
     const kepala = (
         <header className="fi-page-head">
-            <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Operasional Sales</span></li><li><span aria-current="page">Kasus Antarbagian</span></li></ol></nav>
-            <div className="fi-page-bar"><h1>Kasus Antarbagian</h1>{(d?.atur || atur) && <Button onClick={() => alamat(null, !atur)}>{atur ? "Kembali ke daftar" : "Petugas dan pemeriksaan"}</Button>}</div>
+            <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Operasional Sales</span></li><li><span aria-current="page">Kasus Antar Bagian</span></li></ol></nav>
+            <div className="fi-page-bar"><h1>Kasus Antar Bagian</h1>{(d?.atur || atur) && <Button onClick={() => alamat(null, !atur)}>{atur ? "Kembali ke daftar" : "Petugas dan pemeriksaan"}</Button>}</div>
             <p>{atur ? "Tentukan siapa yang mengerjakan tiap divisi, siapa penggantinya saat cuti, dan pemeriksaan mana yang berjalan." : "Satu kasus untuk satu sebab, lengkap dengan dokumen yang terdampak. Kasus selesai sendiri begitu pemeriksaan ulang tidak menemukan masalahnya lagi."}</p>
             {!atur && <FormField label="Tampilkan">{(a) => <select {...a} className="fi-input" value={pakai} onChange={(e) => { setSaring(e.target.value as Saring); setPilih(null); }}>{Object.entries(SARING).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>}</FormField>}
         </header>
@@ -65,7 +65,7 @@ export default function Kasus({ idAwal, aturAwal }: { idAwal: number | null; atu
                 message={pakai === "terbuka" ? "Kasus dibuat dari pemeriksaan otomatis yang dinyalakan kepala bagian." : undefined} /> : (
                 <ul aria-label="Daftar kasus" style={UL}>{rows.map((x) => (
                     <li key={x.id}><ListItem current={x.id === pilih} onClick={() => alamat(x.id, false)} doc={x.nomor} amount={PRIORITAS[x.prioritas].label} title={x.judul} badge={<Badge k={x} />}
-                        meta={[x.masalah ? `${x.masalah} dokumen` : `${x.dokumen} dokumen beres`, x.untuk ? UNTUK[x.untuk] : x.picNama ?? DIVISI[x.divisi], x.tenggat && `tenggat ${waktuWita(x.tenggat)}`].filter(Boolean).join(" · ")} /></li>))}</ul>
+                        meta={[x.masalah ? `${x.masalah} dokumen` : `${x.dokumen} dokumen beres`, x.untuk ? UNTUK[x.untuk] : x.picNama ?? DIVISI[x.divisi], x.tenggat && `batas waktu ${waktuWita(x.tenggat)}`].filter(Boolean).join(" · ")} /></li>))}</ul>
             )}
         </Section>
     );
@@ -157,9 +157,9 @@ function Rincian({ id, putaran, onBerubah }: { id: number; putaran: number; onBe
 }
 
 const AKIBAT: Partial<Record<Aksi, string>> = {
-    ambil: "Anda menjadi penanggung jawab. Tenggat penyelesaiannya dihitung sejak kasus dibuka, bukan sejak diambil", minta_bantuan: "Anda tetap penanggung jawabnya. Divisi itu bisa melihat kasus ini dan menjawabnya",
+    ambil: "Anda menjadi penanggung jawab. Batas waktunya dihitung sejak kasus dibuka, bukan sejak diambil", minta_bantuan: "Anda tetap penanggung jawabnya. Divisi itu bisa melihat kasus ini dan menjawabnya",
     serahkan: "Anda tetap penanggung jawab sampai divisi itu menerimanya", terima_serah: "Kasus ini pindah ke divisi Anda, dan Anda penanggung jawabnya", tolak_serah: "Kasus tetap di penanggung jawab sekarang", tarik_serah: "Kasus tetap di penanggung jawab sekarang",
-    tunggu: "Tenggat penyelesaian dijeda, tetapi umur kasus tetap dihitung", lanjut: "Tenggat penyelesaian berjalan lagi", prioritas: "Tenggatnya dihitung ulang dari sekarang",
+    tunggu: "Batas waktunya berhenti dulu, tetapi umur kasus tetap dihitung", lanjut: "Batas waktunya berjalan lagi", prioritas: "Batas waktunya dihitung ulang dari sekarang",
     kecualikan: "Dokumen ini tidak dihitung lagi di kasus ini, walaupun masih bermasalah. Bila tidak ada yang tersisa, kasusnya ditutup pemeriksaan berikutnya", batal_kecuali: "Dokumen ini dinilai lagi di pemeriksaan berikutnya",
 };
 const TANPA_CATATAN: Aksi[] = ["ambil", "lanjut", "terima_serah", "tugaskan"];

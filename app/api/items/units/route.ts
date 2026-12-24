@@ -23,11 +23,11 @@ export async function GET(request: NextRequest) {
     const gate = await resolveRequestPermissionsH();
     if (gate.response) return gate.response;
     if (!gate.perms?.has("order.create") && !gate.perms?.has("websales.create")) {
-        return NextResponse.json({ ok: false, error: "Akses master barang tidak diizinkan" }, { status: 403 });
+        return NextResponse.json({ ok: false, error: "Akun Anda belum punya izin melihat data barang." }, { status: 403 });
     }
 
     const code = (request.nextUrl.searchParams.get("code") ?? "").trim();
-    if (!code) return NextResponse.json({ ok: false, error: "Parameter code wajib diisi" }, { status: 400 });
+    if (!code) return NextResponse.json({ ok: false, error: "Kode barang wajib diisi." }, { status: 400 });
 
     const [master] = await db.select({ no: item.no, name: item.name }).from(item).where(eq(item.no, code)).limit(1);
     const units = (await itemUnits([code])).get(code) ?? [];

@@ -72,7 +72,7 @@ async function mockKlaim(page: Page, opsi: Opsi = {}) {
     })));
     await page.route((u) => u.pathname.startsWith("/api/claim-workflow/from-off-batch/"), (r) => {
         kirim.push({ method: r.request().method(), path: new URL(r.request().url()).pathname, body: r.request().postDataJSON() });
-        return r.fulfill(json({ ok: false, code: "CLAIM_WORKFLOW_ALREADY_EXISTS", error: "Claim Workflow untuk OFF batch ini sudah ada.", workflow: { id: "wf-9" } }, 409));
+        return r.fulfill(json({ ok: false, code: "CLAIM_WORKFLOW_ALREADY_EXISTS", error: "Klaim untuk pengajuan OFF ini sudah ada.", workflow: { id: "wf-9" } }, 409));
     });
     await page.route((u) => u.pathname.startsWith("/api/off-program-control/"), (r) => {
         const req = r.request();
@@ -168,7 +168,7 @@ test("Validasi setelah SM: isian + draf, Setujui klaim lewat dialog (payload cla
     await expect(antrean(page)).not.toContainText("008/KINO/10/2026");
 
     const isi = detail.getByRole("region", { name: "Isi validasi" });
-    await expect(isi.getByText("Checklist Supervisor bukan persetujuan.")).toBeVisible();
+    await expect(isi.getByText("Centang dari Supervisor bukan persetujuan.")).toBeVisible();
     await expect(isi.getByText("Foto display sudah dicek SM.")).toBeVisible();
     await expect(isi.getByRole("radio", { name: "Lengkap" })).toBeChecked();
     await expect(detail.getByLabel(/^Usulan BL-06/)).toBeVisible(); // satu catatan varian di akhir Object Page (audit No 80, tinjauan K2)
@@ -176,17 +176,17 @@ test("Validasi setelah SM: isian + draf, Setujui klaim lewat dialog (payload cla
     const footer = detail.locator(".fi-ftb");
     const setuju = footer.getByRole("button", { name: "Setujui…" });
     await expect(setuju).toBeDisabled();
-    await expect(footer).toContainText("Setujui nonaktif: Isi tanggal diajukan ke principal dulu.");
+    await expect(footer).toContainText("Belum bisa disetujui: Isi tanggal diajukan ke principal dulu.");
     await expect(footer.getByRole("button", { name: "Kembalikan…" })).toBeEnabled();
 
     await isi.getByLabel("Tanggal diajukan ke principal").fill("2026-10-06");
     await expect(detail.getByText("Draf belum disimpan")).toBeVisible();
     await isi.getByLabel("Deadline klaim").fill("2026-11-06");
-    await expect(footer).toContainText("Keterangan kelengkapan wajib diisi sebelum Setujui klaim.");
+    await expect(footer).toContainText("Isi keterangan kelengkapan dulu.");
     await isi.getByLabel("Keterangan kelengkapan").fill("Berkas lengkap, faktur pajak menyusul.");
     await isi.getByRole("radio", { name: "Kurang" }).check();
     await expect(setuju).toBeDisabled();
-    await expect(footer).toContainText("Kelengkapan harus Lengkap untuk menyetujui");
+    await expect(footer).toContainText("Batch hanya bisa disetujui bila kelengkapannya Lengkap");
     await isi.getByRole("radio", { name: "Lengkap" }).check();
     await expect(setuju).toBeEnabled();
     await expect(footer).toContainText("Isian validasi belum dikirim.");
@@ -200,7 +200,7 @@ test("Validasi setelah SM: isian + draf, Setujui klaim lewat dialog (payload cla
     await expect(dlg).toContainText("2 item · Rp 4.300.000");
     await expect(dlg).toContainText("Persetujuan Operational Manager");
     // BL-11 kini keterangan biasa di bagian Validasi klaim (satu catatan varian per layar, audit No 80).
-    await expect(detail.getByText("Kelengkapan yang dipilih Klaim saat menyetujui belum tersimpan di batch")).toBeVisible();
+    await expect(detail.getByText("Kelengkapan yang dipilih Klaim saat menyetujui belum tersimpan")).toBeVisible();
     await page.screenshot({ path: "test-results/fiori-opc-klaim-claimok.png" });
     await dlg.getByRole("button", { name: "Setujui", exact: true }).click();
     await expect(dlg).toBeHidden();
@@ -212,7 +212,7 @@ test("Validasi setelah SM: isian + draf, Setujui klaim lewat dialog (payload cla
     }]);
     await expect(main.getByRole("status").filter({ hasText: "Klaim 005/GDI/10/2026 disetujui dan diteruskan ke OM." })).toBeVisible();
     await expect(detail.getByText("Menunggu OM").first()).toBeVisible(NAV);
-    await expect(detail.getByText("Baca-saja:")).toBeVisible();
+    await expect(detail.getByText("Hanya bisa dilihat.")).toBeVisible();
     await expect(detail.getByRole("button", { name: "Setujui…" })).toHaveCount(0);
     await expect(detail.getByText("Draf belum disimpan")).toHaveCount(0);
     await expect(antrean(page).getByRole("link")).toHaveCount(1);
@@ -225,7 +225,7 @@ test("Kembalikan: alasan wajib di dialog, galat server tampil di dialog tanpa me
         gagal: (p) => {
             if (!p.endsWith("/claim-review") || !tolak) return null;
             tolak = false;
-            return json({ ok: false, error: "Periode ini sudah ditutup dan tidak dapat diubah." }, 409);
+            return json({ ok: false, error: "Periode ini sudah ditutup, jadi tidak bisa diubah." }, 409);
         },
     });
     await page.setViewportSize({ width: 1366, height: 900 });
@@ -253,7 +253,7 @@ test("Kembalikan: alasan wajib di dialog, galat server tampil di dialog tanpa me
     await expect(dlg.getByRole("button", { name: "Kembalikan" })).toBeDisabled();
     await alasan.fill("Faktur pajak item 2 belum ada; lengkapi lalu kirim ulang.");
     await dlg.getByRole("button", { name: "Kembalikan" }).click();
-    await expect(dlg.getByRole("alert")).toContainText("Periode ini sudah ditutup dan tidak dapat diubah.");
+    await expect(dlg.getByRole("alert")).toContainText("Periode ini sudah ditutup, jadi tidak bisa diubah.");
     await expect(alasan).toHaveValue("Faktur pajak item 2 belum ada; lengkapi lalu kirim ulang.");
     await page.screenshot({ path: "test-results/fiori-opc-klaim-kembali-galat.png" });
     await dlg.getByRole("button", { name: "Kembalikan" }).click();
@@ -292,7 +292,7 @@ test("Setujui batch buatan sendiri (BL-10, #132): alasan wajib ≥ 5 karakter �
     await expect(dlg.getByRole("heading", { name: "Setujui batch yang Anda buat sendiri?" })).toBeVisible();
     await expect(dlg).toContainText("Anda (Rina Amalia)");
     await expect(dlg).toContainText("001/CLM/GDI/10/2026");
-    await expect(dlg).toContainText("Tulis alasannya; tersimpan di Riwayat batch ini atas nama Anda");
+    await expect(dlg).toContainText("Alasan tersimpan di Riwayat batch ini atas nama Anda");
     await expect(dlg.getByLabel("Usulan BL-10")).toHaveCount(0);
     const tombol = dlg.getByRole("button", { name: "Setujui", exact: true });
     const alasan = dlg.getByLabel("Alasan setuju sendiri");
@@ -329,7 +329,7 @@ test("Selesaikan verifikasi final batch buatan sendiri (BL-10, #132): alasan waj
     await page.goto("/off-program-control?tab=claim&claimView=after&batch=b-fs", NAV);
     const detail = kolomBatch(page);
     await expect(detail.getByRole("heading", { level: 2, name: "001/CLM/PRA/09/2026" })).toBeVisible(NAV);
-    const riwayat = detail.getByRole("list", { name: "Riwayat aksi" });
+    const riwayat = detail.getByRole("list", { name: "Riwayat batch" });
     await expect(riwayat).toContainText("Alasan setuju sendiri: Tim Klaim hanya satu orang");
     await expect(riwayat).toContainText("Disetujui sendiri tanpa alasan (sebelum alasan diwajibkan)");
 
@@ -342,7 +342,7 @@ test("Selesaikan verifikasi final batch buatan sendiri (BL-10, #132): alasan waj
     await detail.locator(".fi-ftb").getByRole("button", { name: "Selesaikan…" }).click();
     const dlg = page.getByRole("dialog");
     await expect(dlg.getByRole("heading", { name: "Selesaikan verifikasi final 001/CLM/PRA/09/2026 yang Anda buat sendiri?" })).toBeVisible();
-    await expect(dlg).toContainText("hasil dan alasannya tersimpan di Riwayat batch ini");
+    await expect(dlg).toContainText("Hasil dan alasannya tersimpan di Riwayat batch ini");
     await expect(dlg.getByLabel("Usulan BL-10")).toHaveCount(0);
     const tombol = dlg.getByRole("button", { name: "Selesaikan" });
     const alasan = dlg.getByLabel("Alasan setuju sendiri");
@@ -366,7 +366,7 @@ test("Batch terminal tanpa aksi Klaim (BL-06): disetujui OM, dibayar, dibatalkan
     for (const [id, no] of [["b-om", "002/KINO/10/2026"], ["b-bayar", "004/URC/09/2026"], ["b-batal", "008/KINO/10/2026"], ["b-selesai", "003/GDI/09/2026"]]) {
         await page.goto(`/off-program-control?tab=claim&batch=${id}`, NAV);
         await expect(detail.getByRole("heading", { level: 2, name: no })).toBeVisible(NAV);
-        await expect(detail.getByText("Baca-saja:")).toBeVisible();
+        await expect(detail.getByText("Hanya bisa dilihat.")).toBeVisible();
         for (const nama of ["Setujui…", "Kembalikan…", "Selesaikan…", "Ingatkan kelengkapan…", "Kirim ke SM…"]) {
             await expect(detail.getByRole("button", { name: nama })).toHaveCount(0);
         }
@@ -399,7 +399,7 @@ test("Detail usang (BL-06): daftar terbaru menunjukkan batch sudah lewat tahap �
     await page.goto("/off-program-control?tab=claim&batch=b-klaim", NAV);
     await expect(detail.getByRole("heading", { level: 2, name: "005/GDI/10/2026" })).toBeVisible(NAV);
     const usang = detail.getByRole("status").filter({ hasText: "Status batch berubah." });
-    await expect(usang).toContainText("Daftar terbaru menunjukkan batch ini di tahap Verifikasi final");
+    await expect(usang).toContainText("Batch ini sekarang di tahap Verifikasi final");
     for (const nama of ["Setujui…", "Kembalikan…"]) await expect(detail.getByRole("button", { name: nama })).toHaveCount(0);
     await expect(detail.getByRole("region", { name: "Isi validasi" })).toHaveCount(0);
     await expect(usang.getByRole("button", { name: "Muat ulang" })).toBeVisible();
@@ -426,7 +426,7 @@ test("Verifikasi final (claimView=after): No Claim + checklist per item, Ingatka
     await expect(final).toContainText("Transfer BCA");
     const footer = detail.locator(".fi-ftb");
     await expect(footer.getByRole("button", { name: "Selesaikan…" })).toBeDisabled();
-    await expect(footer).toContainText("Selesaikan nonaktif: No Claim wajib diisi untuk No Surat: RB/PRG/0931, RB/PRG/0932.");
+    await expect(footer).toContainText("Belum bisa diselesaikan: No Claim wajib diisi untuk No Surat: RB/PRG/0931, RB/PRG/0932.");
     await expect(footer.getByRole("button", { name: "Ingatkan kelengkapan…" })).toBeDisabled();
 
     // Ingatkan kelengkapan: catatan wajib; isian No Claim yang sudah diketik tetap (tidak ikut tersimpan).
@@ -445,7 +445,7 @@ test("Verifikasi final (claimView=after): No Claim + checklist per item, Ingatka
     const pengingat = main.getByRole("status").filter({ hasText: "Pengingat kelengkapan 001/RB/09/2026" });
     await expect(pengingat).toContainText("Batch tetap menunggu verifikasi final Klaim.");
     await expect(pengingat).not.toContainText("pindah ke antrean");
-    await expect(footer).toContainText("Detail batch gagal dimuat ulang; status di layar bisa usang.", NAV);
+    await expect(footer).toContainText("Detail batch gagal dimuat ulang, jadi status di layar mungkin sudah lama.", NAV);
     await expect(footer.getByRole("button", { name: "Selesaikan…" })).toBeDisabled();
     await expect(footer.getByRole("button", { name: "Ingatkan kelengkapan…" })).toBeDisabled();
     detailGagal.delete("b-final");
@@ -457,7 +457,7 @@ test("Verifikasi final (claimView=after): No Claim + checklist per item, Ingatka
     await item1.getByRole("checkbox", { name: "KWT" }).check();
     await expect(footer).toContainText("No Claim wajib diisi untuk No Surat: RB/PRG/0932.");
     await item2.getByLabel("No Claim").fill("CLM-RB-002");
-    await expect(footer).toContainText("Checklist kelengkapan final wajib diisi minimal satu untuk No Surat: RB/PRG/0932.");
+    await expect(footer).toContainText("Centang minimal satu kelengkapan final untuk No Surat: RB/PRG/0932.");
     await expect(item2.getByLabel("Keterangan lainnya")).toBeDisabled();
     await item2.getByRole("checkbox", { name: "Foto" }).check();
     await item2.getByRole("checkbox", { name: "Lainnya" }).check();
@@ -467,11 +467,11 @@ test("Verifikasi final (claimView=after): No Claim + checklist per item, Ingatka
     const fix = final.getByLabel("Nilai fix (isi bila berbeda)");
     await expect(fix).toHaveAttribute("type", "text");
     await fix.fill("4.000.000,555");
-    await expect(footer).toContainText("Nilai fix belum sah: Maksimal 2 angka di belakang koma.");
+    await expect(footer).toContainText("Nilai fix belum benar: Maksimal 2 angka di belakang koma.");
     await expect(footer.getByRole("button", { name: "Selesaikan…" })).toBeDisabled();
     // Tinjauan K3 S-1: titik bukan kelompok ribuan ("4.000.00" = sisa sunting "4.000.000") ditolak dengan pesan, bukan Rp 4.000.
     await fix.fill("4.000.00");
-    await expect(footer).toContainText("Nilai fix belum sah: Titik hanya pemisah ribuan");
+    await expect(footer).toContainText("Nilai fix belum benar: Titik hanya pemisah ribuan");
     await expect(footer.getByRole("button", { name: "Selesaikan…" })).toBeDisabled();
     await fix.fill("4.000.000");
     await fix.blur();
@@ -480,7 +480,7 @@ test("Verifikasi final (claimView=after): No Claim + checklist per item, Ingatka
     await expect(fix).toHaveValue("4000000"); // saat fokus angka polos
     await fix.blur();
     await expect(fix).toHaveValue("4.000.000");
-    await expect(final.getByRole("status").filter({ hasText: "Selisih Rp 300.000." })).toContainText("Akan masuk Data Selisih");
+    await expect(final.getByRole("status").filter({ hasText: "Selisih Rp 300.000." })).toContainText("Akan masuk Data selisih");
     await expect(footer.getByRole("button", { name: "Selesaikan…" })).toBeEnabled();
     await page.screenshot({ path: "test-results/fiori-opc-klaim-final.png", fullPage: true });
 
@@ -488,7 +488,7 @@ test("Verifikasi final (claimView=after): No Claim + checklist per item, Ingatka
     dlg = page.getByRole("dialog");
     await expect(dlg.getByRole("heading", { name: "Selesaikan verifikasi final 001/RB/09/2026?" })).toBeVisible();
     await expect(dlg).toContainText("Rp 4.000.000");
-    await expect(dlg).toContainText("Selisih Rp 300.000 masuk Data Selisih");
+    await expect(dlg).toContainText("Selisih Rp 300.000 masuk Data selisih");
     await dlg.getByRole("button", { name: "Selesaikan" }).click();
     await expect(dlg).toBeHidden();
 
@@ -509,7 +509,7 @@ test("Verifikasi final (claimView=after): No Claim + checklist per item, Ingatka
             },
         },
     ]);
-    await expect(main.getByRole("status").filter({ hasText: "Verifikasi final 001/RB/09/2026 selesai; selisih Rp 300.000 perlu dikembalikan." })).toBeVisible();
+    await expect(main.getByRole("status").filter({ hasText: "Verifikasi final 001/RB/09/2026 selesai. Selisih Rp 300.000 perlu dikembalikan." })).toBeVisible();
     await expect(detail.getByText("Menunggu pengembalian selisih").first()).toBeVisible(NAV);
     await expect(detail.getByRole("table", { name: "Hasil verifikasi final per item" })).toContainText("CLM-RB-002");
 
@@ -548,7 +548,7 @@ test("Batch CLM: form di kolom kedua (clm=baru), nomor otomatis, Simpan draf lew
     await b1.getByLabel("Nama program").fill("Insentif Q3");
     await b1.getByLabel("Toko").fill("TK Mulia");
     await b1.getByLabel("Nominal").fill("1.500.000");
-    await expect(footer).toContainText("Simpan nonaktif: Tipe program item 1 belum dipilih.");
+    await expect(footer).toContainText("Belum bisa disimpan: Tipe program item 1 belum dipilih.");
     await b1.getByLabel("Tipe program (CLM)").selectOption("Insentif");
     await expect(footer).toContainText("No Rekening item 1 wajib diisi untuk Transfer.");
     await b1.getByLabel("No rekening").fill("BRI 0231");

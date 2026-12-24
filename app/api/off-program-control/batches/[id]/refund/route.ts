@@ -2,7 +2,8 @@
  * Tujuan: API pengembalian dana selisih (refund) saat realisasi klaim < dana yang dikeluarkan Finance.
  * Caller: Halaman OFF Program Control tab Finance/Claim.
  * Dependensi: Better Auth OFF session, Drizzle SQLite, helper OFF.
- * Main Functions: GET daftar refund per batch, POST submit refund, PATCH verify/reject refund.
+ * Main Functions: GET daftar refund per batch, POST submit refund, PATCH verify/reject refund. POST dan PATCH membaca, memeriksa, dan
+ *   menulis dalam satu transaksi di bawah kunci baris batch: dua kiriman bersamaan tidak bisa melebihi selisih.
  * Side Effects: DB read/write SQLite, audit log OFF, update refundStatus batch.
  */
 
@@ -22,6 +23,13 @@ import {
 import { requirePermissionH, resolveRequestPermissionsH } from "@/lib/rbac/resolve";
 
 type Context = { params: Promise<{ id: string }> };
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Kunci baris batch, lalu baca batch, item, dan pembayarannya di bawah kunci itu. */
+async function kunciBatch(tx: Tx, id: string) {
+    await tx.select({ id: offBatch.id }).from(offBatch).where(eq(offBatch.id, id)).for("no key update");
+    return getBatchWithItems(id, tx);
+}
 
 function computeRefundSummary(
     paidAmount: number,
@@ -57,7 +65,7 @@ function resolveRefundStatus(overpaidAmount: number, totalRefunded: number): str
 export async function GET(_request: Request, context: Context) {
     const actor = await requireOffSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const gate = await requirePermissionH("off_program_control.view");
     if (gate.response) return gate.response;
@@ -96,7 +104,7 @@ export async function GET(_request: Request, context: Context) {
 export async function POST(request: Request, context: Context) {
     const actor = await requireOffSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const access = await resolveRequestPermissionsH();
     if (access.response) return access.response;
@@ -107,7 +115,7 @@ export async function POST(request: Request, context: Context) {
         perms.has("off_program_control.finance_payment") ||
         actor.role === "admin";
     if (!canSubmit) {
-        return NextResponse.json({ ok: false, error: "Anda tidak memiliki akses untuk submit pengembalian dana." }, { status: 403 });
+        return NextResponse.json({ ok: false, error: "Akun Anda belum punya izin untuk mengajukan pengembalian dana." }, { status: 403 });
     }
 
     const { id } = await context.params;
@@ -120,14 +128,14 @@ export async function POST(request: Request, context: Context) {
         return NextResponse.json({ ok: false, error: "Batch tidak ditemukan." }, { status: 404 });
     }
     if (actor.role !== "admin" && await isOffPeriodClosedForBatch(data.batch)) {
-        return NextResponse.json({ ok: false, error: "Periode ini sudah ditutup dan tidak dapat diubah." }, { status: 409 });
+        return NextResponse.json({ ok: false, error: "Periode ini sudah ditutup, jadi tidak bisa diubah." }, { status: 409 });
     }
 
     // Hanya batch yang sudah dibayar bisa refund
     const itemSummary = computeOffPaymentSummary(data.items);
     const paymentSummary = computeOffFinancePaymentSummary(itemSummary.total, data.payments);
     if (paymentSummary.totalPaid <= 0) {
-        return NextResponse.json({ ok: false, error: "Batch belum ada pembayaran, tidak bisa submit refund." }, { status: 409 });
+        return NextResponse.json({ ok: false, error: "Batch ini belum dibayar, jadi pengembalian belum bisa diajukan." }, { status: 409 });
     }
 
     const body = await request.json().catch(() => ({}));
@@ -138,86 +146,92 @@ export async function POST(request: Request, context: Context) {
     const receiverBank = String(body.receiverBank || "").trim();
     const note = String(body.note || "").trim();
 
-    if (refundAmount <= 0) {
+    if (!(refundAmount > 0)) {
         return NextResponse.json({ ok: false, error: "Jumlah pengembalian harus lebih dari 0." }, { status: 400 });
     }
     if (!["Transfer", "Tunai", "Kompensasi Batch Lain"].includes(refundMethod)) {
-        return NextResponse.json({ ok: false, error: "Metode pengembalian tidak valid. Pilih Transfer, Tunai, atau Kompensasi Batch Lain." }, { status: 400 });
+        return NextResponse.json({ ok: false, error: "Pilih cara pengembalian: Transfer, Tunai, atau Kompensasi Batch Lain." }, { status: 400 });
     }
     if (!refundDate) {
         return NextResponse.json({ ok: false, error: "Tanggal pengembalian wajib diisi." }, { status: 400 });
     }
 
-    // Hitung selisih existing
-    const verifiedAmount = data.batch.verifiedAmount ?? paymentSummary.totalPaid;
-    const overpaidAmount = Math.max(0, paymentSummary.totalPaid - verifiedAmount);
-    const existingRefunds = await db.select().from(offRefund).where(eq(offRefund.batchId, id));
-    const totalRefundedSoFar = existingRefunds
-        .filter((r) => r.status === "Verified" || r.status === "Pending")
-        .reduce((sum, r) => sum + r.refundAmount, 0);
+    return db.transaction(async (tx) => {
+        // Dibaca ulang di bawah kunci: pengembalian lain, verifikasi, atau tutup periode bisa masuk sesudah cek di atas.
+        const terkini = await kunciBatch(tx, id);
+        if (!terkini || (actor.role !== "admin" && await isOffPeriodClosedForBatch(terkini.batch, tx))) {
+            return NextResponse.json({ ok: false, error: "Periode ini sudah ditutup, jadi tidak bisa diubah." }, { status: 409 });
+        }
+        const { totalPaid } = computeOffFinancePaymentSummary(computeOffPaymentSummary(terkini.items).total, terkini.payments);
+        // Hitung selisih existing
+        const existingRefunds = await tx.select().from(offRefund).where(eq(offRefund.batchId, id));
+        const { overpaidAmount, totalRefunded, pendingRefund } = computeRefundSummary(
+            totalPaid, terkini.batch.verifiedAmount ?? totalPaid, existingRefunds);
+        const totalRefundedSoFar = totalRefunded + pendingRefund;
 
-    if (overpaidAmount <= 0) {
+        if (overpaidAmount <= 0) {
+            return NextResponse.json({
+                ok: false,
+                error: "Tidak ada selisih dana yang perlu dikembalikan.",
+            }, { status: 409 });
+        }
+
+        if (refundAmount + totalRefundedSoFar > overpaidAmount + 100) {
+            // Toleransi 100 untuk pembulatan
+            return NextResponse.json({
+                ok: false,
+                error: `Total pengembalian (Rp ${(refundAmount + totalRefundedSoFar).toLocaleString("id-ID")}) melebihi selisih yang harus dikembalikan (Rp ${overpaidAmount.toLocaleString("id-ID")}).`,
+            }, { status: 400 });
+        }
+
+        const now = new Date();
+        const refundNo = existingRefunds.length + 1;
+        const refundId = randomUUID();
+
+        await tx.insert(offRefund).values({
+            id: refundId,
+            batchId: id,
+            refundNo,
+            refundAmount,
+            refundMethod,
+            refundDate,
+            senderName: senderName || actor.name || null,
+            receiverBank: receiverBank || null,
+            note: note || null,
+            status: "Pending",
+            createdBy: actor.id,
+            createdAt: now,
+            updatedAt: now,
+        });
+
+        // Status batch hanya menghitung yang sudah diverifikasi Finance (sama dengan PATCH), bukan yang masih menunggu.
+        const newRefundStatus = resolveRefundStatus(overpaidAmount, totalRefunded);
+        await tx.update(offBatch).set({
+            refundStatus: newRefundStatus,
+            refundAmount: overpaidAmount,
+            updatedAt: now,
+        }).where(eq(offBatch.id, id));
+
+        await writeOffAudit({
+            batchId: id,
+            actor,
+            action: "submit_refund",
+            note: `Pengembalian #${refundNo}: Rp ${refundAmount.toLocaleString("id-ID")} via ${refundMethod}. ${note}`.trim(),
+            metadata: { refundId, refundAmount, refundMethod, refundDate },
+        }, tx);
+
         return NextResponse.json({
-            ok: false,
-            error: "Tidak ada selisih dana yang perlu dikembalikan.",
-        }, { status: 409 });
-    }
-
-    if (refundAmount + totalRefundedSoFar > overpaidAmount + 100) {
-        // Toleransi 100 untuk pembulatan
-        return NextResponse.json({
-            ok: false,
-            error: `Total pengembalian (Rp ${(refundAmount + totalRefundedSoFar).toLocaleString("id-ID")}) melebihi selisih yang harus dikembalikan (Rp ${overpaidAmount.toLocaleString("id-ID")}).`,
-        }, { status: 400 });
-    }
-
-    const now = new Date();
-    const refundNo = existingRefunds.length + 1;
-    const refundId = randomUUID();
-
-    await db.insert(offRefund).values({
-        id: refundId,
-        batchId: id,
-        refundNo,
-        refundAmount,
-        refundMethod,
-        refundDate,
-        senderName: senderName || actor.name || null,
-        receiverBank: receiverBank || null,
-        note: note || null,
-        status: "Pending",
-        createdBy: actor.id,
-        createdAt: now,
-        updatedAt: now,
-    });
-
-    // Update batch refund status
-    const newRefundStatus = resolveRefundStatus(overpaidAmount, totalRefundedSoFar);
-    await db.update(offBatch).set({
-        refundStatus: newRefundStatus,
-        refundAmount: overpaidAmount,
-        updatedAt: now,
-    }).where(eq(offBatch.id, id));
-
-    await writeOffAudit({
-        batchId: id,
-        actor,
-        action: "submit_refund",
-        note: `Pengembalian #${refundNo}: Rp ${refundAmount.toLocaleString("id-ID")} via ${refundMethod}. ${note}`.trim(),
-        metadata: { refundId, refundAmount, refundMethod, refundDate },
-    });
-
-    return NextResponse.json({
-        ok: true,
-        message: `Pengembalian dana #${refundNo} sebesar Rp ${refundAmount.toLocaleString("id-ID")} berhasil disubmit. Menunggu verifikasi Finance.`,
-        refundId,
+            ok: true,
+            message: `Pengembalian dana #${refundNo} sebesar Rp ${refundAmount.toLocaleString("id-ID")} berhasil diajukan dan menunggu verifikasi Keuangan.`,
+            refundId,
+        });
     });
 }
 
 export async function PATCH(request: Request, context: Context) {
     const actor = await requireOffSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const access = await resolveRequestPermissionsH();
     if (access.response) return access.response;
@@ -226,7 +240,7 @@ export async function PATCH(request: Request, context: Context) {
     const canVerify =
         perms.has("off_program_control.finance_payment") || actor.role === "admin";
     if (!canVerify) {
-        return NextResponse.json({ ok: false, error: "Hanya Finance atau Admin yang dapat memverifikasi pengembalian." }, { status: 403 });
+        return NextResponse.json({ ok: false, error: "Hanya Keuangan atau Admin yang bisa memverifikasi pengembalian." }, { status: 403 });
     }
 
     const { id } = await context.params;
@@ -236,44 +250,44 @@ export async function PATCH(request: Request, context: Context) {
     const verificationNote = String(body.note || "").trim();
 
     if (!refundId) {
-        return NextResponse.json({ ok: false, error: "refundId wajib diisi." }, { status: 400 });
+        return NextResponse.json({ ok: false, error: "Pilih pengembalian yang akan diverifikasi." }, { status: 400 });
     }
     if (!["verify", "reject"].includes(action)) {
-        return NextResponse.json({ ok: false, error: "Action harus 'verify' atau 'reject'." }, { status: 400 });
+        return NextResponse.json({ ok: false, error: "Pilih verifikasi atau tolak." }, { status: 400 });
     }
 
-    const data = await getBatchWithItems(id);
-    if (!data) {
-        return NextResponse.json({ ok: false, error: "Batch tidak ditemukan." }, { status: 404 });
-    }
-    if (actor.role !== "admin" && await isOffPeriodClosedForBatch(data.batch)) {
-        return NextResponse.json({ ok: false, error: "Periode ini sudah ditutup dan tidak dapat diubah." }, { status: 409 });
-    }
+    return db.transaction(async (tx) => {
+        const data = await kunciBatch(tx, id);
+        if (!data) {
+            return NextResponse.json({ ok: false, error: "Batch tidak ditemukan." }, { status: 404 });
+        }
+        if (actor.role !== "admin" && await isOffPeriodClosedForBatch(data.batch, tx)) {
+            return NextResponse.json({ ok: false, error: "Periode ini sudah ditutup, jadi tidak bisa diubah." }, { status: 409 });
+        }
 
-    const [refundRecord] = await db.select().from(offRefund)
-        .where(and(eq(offRefund.id, refundId), eq(offRefund.batchId, id)));
+        const [refundRecord] = await tx.select().from(offRefund)
+            .where(and(eq(offRefund.id, refundId), eq(offRefund.batchId, id)));
 
-    if (!refundRecord) {
-        return NextResponse.json({ ok: false, error: "Data refund tidak ditemukan." }, { status: 404 });
-    }
-    if (refundRecord.status !== "Pending") {
-        return NextResponse.json({ ok: false, error: `Refund sudah ${refundRecord.status}, tidak bisa diubah lagi.` }, { status: 409 });
-    }
+        if (!refundRecord) {
+            return NextResponse.json({ ok: false, error: "Data pengembalian tidak ditemukan." }, { status: 404 });
+        }
+        if (refundRecord.status !== "Pending") {
+            return NextResponse.json({ ok: false, error: `Pengembalian ini sudah ${refundRecord.status === "Verified" ? "diverifikasi" : "ditolak"}, jadi tidak bisa diubah lagi.` }, { status: 409 });
+        }
 
-    const now = new Date();
-    const newStatus = action === "verify" ? "Verified" : "Rejected";
+        const now = new Date();
+        const newStatus = action === "verify" ? "Verified" : "Rejected";
 
-    await db.update(offRefund).set({
-        status: newStatus,
-        verifiedBy: actor.id,
-        verifiedAt: now,
-        verificationNote: verificationNote || null,
-        updatedAt: now,
-    }).where(eq(offRefund.id, refundId));
+        await tx.update(offRefund).set({
+            status: newStatus,
+            verifiedBy: actor.id,
+            verifiedAt: now,
+            verificationNote: verificationNote || null,
+            updatedAt: now,
+        }).where(eq(offRefund.id, refundId));
 
-    // Recalculate batch refund status
-    if (data) {
-        const allRefunds = await db.select().from(offRefund).where(eq(offRefund.batchId, id));
+        // Recalculate batch refund status
+        const allRefunds = await tx.select().from(offRefund).where(eq(offRefund.batchId, id));
         const itemSummary = computeOffPaymentSummary(data.items);
         const paymentSummary = computeOffFinancePaymentSummary(itemSummary.total, data.payments);
         const verifiedAmount = data.batch.verifiedAmount ?? paymentSummary.totalPaid;
@@ -294,7 +308,7 @@ export async function PATCH(request: Request, context: Context) {
             batchStatusUpdate.status = "Completed";
             batchStatusUpdate.finalStatus = "Fully Refunded";
         }
-        await db.update(offBatch).set(batchStatusUpdate).where(eq(offBatch.id, id));
+        await tx.update(offBatch).set(batchStatusUpdate).where(eq(offBatch.id, id));
 
         // If fully refunded and batch was waiting, allow completion
         if (newBatchRefundStatus === "Fully Refunded") {
@@ -302,24 +316,24 @@ export async function PATCH(request: Request, context: Context) {
                 batchId: id,
                 actor,
                 action: "refund_settled",
-                note: `Selisih dana telah dikembalikan seluruhnya (Rp ${totalRefunded.toLocaleString("id-ID")}). Status batch menjadi Completed.`,
+                note: `Selisih dana sudah dikembalikan semua (Rp ${totalRefunded.toLocaleString("id-ID")}). Status batch menjadi Selesai.`,
                 metadata: { totalRefunded, overpaidAmount },
-            });
+            }, tx);
         }
-    }
 
-    await writeOffAudit({
-        batchId: id,
-        actor,
-        action: action === "verify" ? "verify_refund" : "reject_refund",
-        note: `Refund #${refundRecord.refundNo} ${action === "verify" ? "diverifikasi" : "ditolak"}. ${verificationNote}`.trim(),
-        metadata: { refundId, refundAmount: refundRecord.refundAmount, action },
-    });
+        await writeOffAudit({
+            batchId: id,
+            actor,
+            action: action === "verify" ? "verify_refund" : "reject_refund",
+            note: `Pengembalian #${refundRecord.refundNo} ${action === "verify" ? "diverifikasi" : "ditolak"}. ${verificationNote}`.trim(),
+            metadata: { refundId, refundAmount: refundRecord.refundAmount, action },
+        }, tx);
 
-    return NextResponse.json({
-        ok: true,
-        message: action === "verify"
-            ? `Pengembalian #${refundRecord.refundNo} berhasil diverifikasi.`
-            : `Pengembalian #${refundRecord.refundNo} ditolak.${verificationNote ? ` Alasan: ${verificationNote}` : ""}`,
+        return NextResponse.json({
+            ok: true,
+            message: action === "verify"
+                ? `Pengembalian #${refundRecord.refundNo} berhasil diverifikasi.`
+                : `Pengembalian #${refundRecord.refundNo} ditolak.${verificationNote ? ` Alasan: ${verificationNote}` : ""}`,
+        });
     });
 }

@@ -6,18 +6,19 @@
  *   tetapkan titik tengah atau satu titik check-in).
  * Caller: form-kontrol/FormKontrol.tsx (tab "lokasi").
  * Dependensi: GET/POST /api/form-kontrol/lokasi, ../shared (ambilFk, tulisFk, useIzinFk), components/fiori/{core,interactive}, lib/form-kontrol/{radius,peta},
- *   lib/tampil (KOSONG, waktuWita).
+ *   lib/tampil (KOSONG, waktuWita), pengiriman/bersama (BarisPonsel).
  * Main Functions: TabLokasi (default). Side Effects: HTTP; tautan Google Maps di tab baru.
  */
 "use client";
 
 import { useCallback, useState } from "react";
 import { Check, MapPin, RefreshCw, Upload, X } from "lucide-react";
-import { Button, EmptyState, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column, Nama } from "@/components/fiori/core";
+import { Button, EmptyState, KeyValues, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column, Nama } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import { LABEL_STATUS_TITIK, type StatusTitik } from "@/lib/form-kontrol/radius";
 import { KOSONG, tanggalWita, waktuWita } from "@/lib/tampil";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
+import { BarisPonsel } from "@/app/(dashboard)/pengiriman/bersama";
 import { ambilFk, tulisFk, useIzinFk, type Scope } from "../shared";
 import { namaSaja } from "@/lib/nama";
 
@@ -38,6 +39,7 @@ type Antrean = {
 const peta = (lat: number, lng: number) => `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
 const angka = (n: number) => new Intl.NumberFormat("id-ID").format(Math.round(n));
 const TAHAP = { checkin: "Check-in", checkout: "Check-out" } as const;
+const LABEL_AJUAN = { menunggu: "Menunggu", disetujui: "Disetujui", ditolak: "Ditolak" } as const;
 const TONE_AJUAN = { menunggu: "warn", disetujui: "pos", ditolak: "neg" } as const;
 
 function Peta({ lat, lng, label, nama }: { lat: number; lng: number; label: string; nama: string }) {
@@ -48,7 +50,7 @@ function Peta({ lat, lng, label, nama }: { lat: number; lng: number; label: stri
 export default function TabLokasi({ scope }: { scope: Scope }) {
     const izin = useIzinFk("manage");
     // Memutus pengajuan = Admin (IT) saja (server menolak 403 HANYA_IT); Manager / Admin Sales melihat dan mengelola titik.
-    const kunciPutus = izin ?? (scope.role === "admin" ? undefined : "Hanya Admin (IT) yang memutus pengajuan lokasi.");
+    const kunciPutus = izin ?? (scope.role === "admin" ? undefined : "Hanya Admin (IT) yang bisa memutuskan pengajuan lokasi.");
     const [statusAjuan, setStatusAjuan] = useState<StatusAjuan>("menunggu");
     const [ringkas, muatRingkas] = useLoad(useCallback(() => ambilFk(`${API}?bagian=ringkasan`, (j) => j.ringkasan as Ringkasan, "Ringkasan lokasi belum berhasil dimuat."), []));
     const [ajuan, muatAjuan] = useLoad(useCallback(() => ambilFk(`${API}?bagian=pengajuan&status=${statusAjuan}`, (j) => (j.rows ?? []) as Ajuan[],
@@ -65,19 +67,20 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
     const [tetapkan, setTetapkan] = useState<{ toko: Antrean; lat: number; lng: number; asal: string } | null>(null);
 
     const r = ringkas.data;
+    const petaAjuan = (a: Ajuan) => <><Peta lat={a.lat} lng={a.lng} label="Titik salesman" nama={a.custName ?? a.custCode} />
+        <Peta lat={a.titikLat} lng={a.titikLng} label="Titik toko" nama={a.custName ?? a.custCode} /></>;
+    const putuskan = (a: Ajuan) => a.status === "menunggu" && <>
+        <Button icon={<Check className="fi-icon" aria-hidden />} disabled={Boolean(kunciPutus)} disabledReason={kunciPutus} onClick={() => { setPindah(false); setSetuju(a); }}>Setujui…</Button>
+        <Button variant="tertiary" icon={<X className="fi-icon" aria-hidden />} disabled={Boolean(kunciPutus)} disabledReason={kunciPutus} onClick={() => setTolak(a)}>Tolak…</Button></>;
     const kolomAjuan: Column<Ajuan>[] = [
         { key: "t", header: "Toko · salesman", cell: (a) => <><b><Nama tanpaKode>{a.custName ?? a.custCode}</Nama></b><span className="fi-codes">{a.custCode} · {a.salesCode} · {a.principle}</span></> },
         { key: "w", header: "Kunjungan", cell: (a) => <span className="grid">{TAHAP[a.tahap]} {tanggalPanjang(a.tanggal)}<span className="fi-small fi-muted">diajukan {waktuWita(a.diajukanPada)}</span></span> },
         { key: "j", header: "Jarak dari titik toko", cell: (a) => <span className="grid"><span className="fi-tnum">{angka(a.jarakM)} m (batas {a.radiusM} m)</span>
             <span className="fi-small fi-muted">{LABEL_STATUS_TITIK[a.statusTitik]} · akurasi GPS ±{angka(a.akurasi)} m</span></span> },
         { key: "a", header: "Alasan salesman", cell: (a) => <span style={{ overflowWrap: "anywhere" }}>{a.alasan}{a.catatanPutusan && <span className="block fi-small fi-muted">IT: {a.catatanPutusan}</span>}</span> },
-        { key: "p", header: "Peta", cell: (a) => <span className="flex flex-wrap gap-1"><Peta lat={a.lat} lng={a.lng} label="Titik salesman" nama={a.custName ?? a.custCode} />
-            <Peta lat={a.titikLat} lng={a.titikLng} label="Titik toko" nama={a.custName ?? a.custCode} /></span> },
-        { key: "k", header: "Keputusan", cell: (a) => a.status === "menunggu" ? (
-            <span className="flex flex-wrap gap-1">
-                <Button icon={<Check className="fi-icon" aria-hidden />} disabled={Boolean(kunciPutus)} disabledReason={kunciPutus} onClick={() => { setPindah(false); setSetuju(a); }}>Setujui…</Button>
-                <Button variant="tertiary" icon={<X className="fi-icon" aria-hidden />} disabled={Boolean(kunciPutus)} disabledReason={kunciPutus} onClick={() => setTolak(a)}>Tolak…</Button>
-            </span>) : <StatusBadge tone={TONE_AJUAN[a.status]}>{a.status === "disetujui" ? (a.titikDipindah ? "Disetujui · titik dipindah" : "Disetujui") : "Ditolak"}</StatusBadge> },
+        { key: "p", header: "Peta", cell: (a) => <span className="flex flex-wrap gap-1">{petaAjuan(a)}</span> },
+        { key: "k", header: "Keputusan", cell: (a) => a.status === "menunggu" ? <span className="flex flex-wrap gap-1">{putuskan(a)}</span>
+            : <StatusBadge tone={TONE_AJUAN[a.status]}>{a.status === "disetujui" ? (a.titikDipindah ? "Disetujui · titik dipindah" : "Disetujui") : "Ditolak"}</StatusBadge> },
     ];
 
     return (
@@ -90,27 +93,27 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
                     onClick={() => { setBerkas(null); setUnggah(true); }}>Unggah status titik</Button>
             </div>
             <p className="fi-small fi-muted">Salesman check-in dan check-out dekat titik toko: maks. 20 m untuk titik fix, 100 m untuk titik yang perlu validasi.</p>
-            <details><summary>Di luar batas atau toko tanpa titik</summary><p className="fi-small">Di luar batas, salesman mengajukan ke IT dengan alasan dan kunjungannya tetap berlanjut. Toko tanpa titik tidak dibatasi; titik check-in-nya
-                dikumpulkan di Antrean perbaikan lokasi untuk dipilih yang paling akurat.</p></details>
+            <details><summary>Di luar batas atau toko tanpa titik</summary><p className="fi-small">Di luar batas, salesman mengajukan alasan ke IT dan kunjungannya tetap berlanjut. Toko tanpa titik tidak dibatasi; titik check-in-nya
+                dikumpulkan di Antrean perbaikan lokasi untuk dipilih yang paling tepat.</p></details>
             {hasil && <MessageStrip tone="pos" title="Tersimpan." onClose={() => setHasil("")}>{hasil}</MessageStrip>}
             {ringkas.status === "galat" && <MessageStrip tone="neg" title="Ringkasan gagal dimuat.">{ringkas.error}</MessageStrip>}
             {r && <KeyValues items={[["Toko JKS aktif", angka(r.tokoJks)], ["Titik fix (20 m)", angka(r.fix)], ["Perlu validasi (100 m)", angka(r.validasi)],
                 ["Tanpa titik", angka(r.tanpaTitik)], ["Pengajuan menunggu IT", angka(r.pengajuanMenunggu)]]} />}
 
             <Section title="Pengajuan lokasi ke IT" subtitle="check-in / check-out di luar batas titik toko">
-                <div className="flex flex-wrap gap-2 px-4 pt-3" role="group" aria-label="Saring status pengajuan">
+                <div className="flex flex-wrap gap-2 px-4 pt-3" role="group" aria-label="Filter status pengajuan">
                     {(["menunggu", "disetujui", "ditolak"] as const).map((s) => (
                         <Button key={s} variant={statusAjuan === s ? "primary" : "secondary"} aria-pressed={statusAjuan === s} onClick={() => setStatusAjuan(s)}>
-                            {s === "menunggu" ? "Menunggu" : s === "disetujui" ? "Disetujui" : "Ditolak"}
+                            {LABEL_AJUAN[s]}
                         </Button>
                     ))}
                 </div>
                 <ResponsiveTable title="Pengajuan lokasi" count={ajuan.data?.length ?? 0} columns={kolomAjuan} rows={ajuan.data ?? []} rowKey={(a) => a.id}
                     status={ajuan.status} error={ajuan.error} onRetry={muatAjuan}
                     empty={{ title: "Tidak ada pengajuan", message: statusAjuan === "menunggu" ? "Semua check-in/check-out dalam batas titik toko." : "Belum ada pengajuan dengan status ini." }}
-                    mobileItem={(a) => <ListItem nama={a.custName ?? a.custCode} title={a.custName ? a.custCode : undefined} amount={<span className="fi-tnum">{angka(a.jarakM)} m</span>}
+                    mobileItem={(a) => <BarisPonsel aksi={<>{putuskan(a)}{petaAjuan(a)}</>} nama={a.custName ?? a.custCode} title={a.custName ? a.custCode : undefined} amount={<span className="fi-tnum">{angka(a.jarakM)} m</span>}
                         meta={`${TAHAP[a.tahap]} ${tanggalPanjang(a.tanggal)} · ${a.salesCode} · batas ${a.radiusM} m · ${a.alasan}`}
-                        badge={<StatusBadge tone={TONE_AJUAN[a.status]}>{a.status}</StatusBadge>} />} />
+                        badge={<StatusBadge tone={TONE_AJUAN[a.status]}>{LABEL_AJUAN[a.status]}</StatusBadge>} />} />
             </Section>
 
             <Section title="Antrean perbaikan lokasi" subtitle="toko tanpa titik fix, dengan titik check-in salesman 90 hari terakhir">
@@ -159,7 +162,7 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
                 onConfirm={async () => {
                     const fd = new FormData();
                     fd.append("file", berkas!);
-                    const d = await tulisFk(API, { body: fd, gagal: "Status titik belum tersimpan; tidak ada yang ditulis." });
+                    const d = await tulisFk(API, { body: fd, gagal: "Status titik belum tersimpan, tidak ada yang berubah." });
                     setHasil(`${angka(Number(d.ditandaiValidasi ?? 0))} titik ditandai perlu validasi, ${angka(Number(d.ditetapkanFix ?? 0))} titik fix dari kolom BENAR; `
                         + `${angka(Number(d.tanpaTitik ?? 0))} toko di berkas belum punya titik (tetap tanpa batas).`);
                     setUnggah(false);
@@ -171,7 +174,7 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
             </ConfirmDialog>
 
             <ConfirmDialog open={setuju !== null} onClose={() => setSetuju(null)} tag="Pengajuan lokasi" title={`Setujui ${setuju ? TAHAP[setuju.tahap].toLowerCase() : ""} di luar batas?`}
-                description="Kunjungan dianggap sah. Pindahkan titik toko hanya bila peta atau foto check-in memastikan salesman memang di toko itu. Titik baru menjadi fix (20 m)."
+                description="Kunjungan dianggap sah. Pindahkan titik toko hanya bila peta atau foto check-in menunjukkan salesman memang di toko itu. Titik baru menjadi fix (20 m)."
                 facts={setuju ? [["Toko", `${namaSaja(setuju.custName ?? setuju.custCode)} · ${setuju.custCode}`], ["Salesman", setuju.salesCode],
                     ["Jarak", `${angka(setuju.jarakM)} m dari titik toko (batas ${setuju.radiusM} m)`], ["Akurasi GPS salesman", `±${angka(setuju.akurasi)} m`]] : []}
                 confirmLabel="Setujui"
@@ -204,7 +207,7 @@ export default function TabLokasi({ scope }: { scope: Scope }) {
                 }} />
 
             <ConfirmDialog open={tetapkan !== null} onClose={() => setTetapkan(null)} tag="Antrean perbaikan lokasi" title="Tetapkan titik toko?"
-                description="Titik ini menjadi titik fix toko: check-in dan check-out berikutnya harus dalam 20 m."
+                description="Titik ini menjadi titik fix toko. Check-in dan check-out berikutnya harus dalam 20 m."
                 facts={tetapkan ? [["Toko", `${namaSaja(tetapkan.toko.custName)} · ${tetapkan.toko.custCode}`], ["Sumber", tetapkan.asal],
                     ["Titik", `${tetapkan.lat.toFixed(6)}, ${tetapkan.lng.toFixed(6)}`]] : []}
                 confirmLabel="Tetapkan titik"

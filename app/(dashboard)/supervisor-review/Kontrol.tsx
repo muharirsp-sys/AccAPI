@@ -84,7 +84,7 @@ export default function Kontrol({ tanggal, cabang, principle }: { tanggal: strin
             </div>
             <ResponsiveTable title="Kontrol per salesman" count={rows.length} columns={kolom} rows={rows} rowKey={(r) => r.salesCode}
                 status={d ? (load.status === "galat" ? "siap" : load.status) : load.status} error={load.error} onRetry={muatUlang}
-                empty={{ title: "Tidak ada salesman", message: d?.pesan?.teks ?? "Tidak ada salesman dalam cakupan dan saringan ini." }}
+                empty={{ title: "Tidak ada salesman", message: d?.pesan?.teks ?? "Tidak ada salesman yang Anda pegang untuk filter ini." }}
                 mobileItem={(r) => <ListItem nama={r.nama} title={`ORDER berfaktur ${angka(r.order.berfaktur)}/${angka(r.order.dilaporkan)} · item super ditawarkan ${angka(r.itemSuper.ditawarkan)}/${angka(r.itemSuper.saran)}`}
                     amount={r.target.target ? persen(r.target.realisasi, r.target.target) : undefined}
                     meta={[TIPE[r.sumberOrder], r.order.terlambat ? `${angka(r.order.terlambat)} order tanpa faktur` : "", r.order.gangguan ? `${angka(r.order.gangguan)} menunggu pemulihan` : "",

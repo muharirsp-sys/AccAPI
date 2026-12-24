@@ -21,6 +21,7 @@ import {
   buildSearchHaystack,
   matchesSearch,
   normalizeOffRole,
+  galatNominal,
   parseCurrency,
   requireOffSession,
 } from "@/lib/off-program-control";
@@ -56,12 +57,12 @@ function publicSubmission(row: typeof offDiscountSubmission.$inferSelect) {
 
 export async function GET(request: Request) {
   const actor = await requireOffSession();
-  if (!actor) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
   const access = await resolveRequestPermissionsH();
   if (access.response) return access.response;
   const perms = access.perms!;
   if (!perms.has("off_program_control.discount_view")) {
-    return NextResponse.json({ ok: false, error: "Role Anda tidak memiliki akses dashboard diskon SPV." }, { status: 403 });
+    return NextResponse.json({ ok: false, error: "Akun Anda belum punya izin membuka pengajuan diskon SPV." }, { status: 403 });
   }
 
   const url = new URL(request.url);
@@ -103,19 +104,19 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     console.error("[OFF DISCOUNT LIST ERROR]", error);
-    return NextResponse.json({ ok: false, error: "Gagal mengambil pengajuan diskon." }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Pengajuan diskon gagal dimuat." }, { status: 500 });
   }
 }
 
 export async function POST(request: Request) {
   try {
     const actor = await requireOffSession();
-    if (!actor) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     const access = await resolveRequestPermissionsH();
     if (access.response) return access.response;
     const perms = access.perms!;
     if (!perms.has("off_program_control.discount_manage")) {
-      return NextResponse.json({ ok: false, error: "Hanya Supervisor yang dapat membuat pengajuan diskon." }, { status: 403 });
+      return NextResponse.json({ ok: false, error: "Hanya Supervisor yang bisa mencatat pengajuan diskon." }, { status: 403 });
     }
 
     const formData = await request.formData();
@@ -129,7 +130,9 @@ export async function POST(request: Request) {
     const catatan = String(formData.get("catatan") || "").trim();
     const doc = formData.get("document");
 
-    if (!toko) return NextResponse.json({ ok: false, error: "Toko/customer wajib diisi." }, { status: 400 });
+    if (!toko) return NextResponse.json({ ok: false, error: "Toko wajib diisi." }, { status: 400 });
+    const galat = galatNominal(formData.get("nominal"));
+    if (galat) return NextResponse.json({ ok: false, error: `Nominal diskon belum benar. ${galat}` }, { status: 400 });
     if (!nominal || nominal <= 0) return NextResponse.json({ ok: false, error: "Nominal diskon wajib lebih dari 0." }, { status: 400 });
 
     const now = new Date();
@@ -141,8 +144,8 @@ export async function POST(request: Request) {
     let documentMime: string | null = null;
     let documentSize: number | null = null;
     if (doc instanceof File && doc.size > 0) {
-      if (!docMimeOk(doc.type)) return NextResponse.json({ ok: false, error: "Dokumen harus PDF/PNG/JPG/JPEG." }, { status: 400 });
-      if (doc.size > 5 * 1024 * 1024) return NextResponse.json({ ok: false, error: "Ukuran dokumen maksimal 5MB." }, { status: 400 });
+      if (!docMimeOk(doc.type)) return NextResponse.json({ ok: false, error: "Dokumen harus PDF, PNG, JPG, atau JPEG." }, { status: 400 });
+      if (doc.size > 5 * 1024 * 1024) return NextResponse.json({ ok: false, error: "Ukuran dokumen maksimal 5 MB." }, { status: 400 });
       const dir = path.join(process.cwd(), "runtime", "off-program-control", "discount-docs", id);
       fs.mkdirSync(dir, { recursive: true });
       const storedName = `${sanitizeFileName(toko)}-${sanitizeFileName(doc.name)}`;
@@ -187,9 +190,9 @@ export async function POST(request: Request) {
       createdAt: now,
     });
 
-    return NextResponse.json({ ok: true, id, message: "Pengajuan diskon tercatat sebagai jejak digital." });
+    return NextResponse.json({ ok: true, id, message: "Pengajuan diskon tercatat." });
   } catch (error) {
     console.error("[OFF DISCOUNT CREATE ERROR]", error);
-    return NextResponse.json({ ok: false, error: "Gagal menyimpan pengajuan diskon." }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Gagal mencatat pengajuan diskon." }, { status: 500 });
   }
 }

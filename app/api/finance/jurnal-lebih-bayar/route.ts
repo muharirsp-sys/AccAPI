@@ -25,7 +25,7 @@ const tolak = (status: number, error: string, code?: string) => NextResponse.jso
 export async function POST(request: Request) {
     const gate = await requirePermission(request, "finance.update");
     if (gate.response) return gate.response;
-    if (!gate.perms!.has("finance.post_accurate")) return tolak(403, "Forbidden: butuh permission finance.post_accurate");
+    if (!gate.perms!.has("finance.post_accurate")) return tolak(403, "Akun Anda belum punya izin posting ke Accurate (finance.post_accurate).");
     const body = await request.json().catch(() => null) as { invoiceNos?: unknown; expectedDatabaseId?: unknown } | null;
     const faktur = Array.isArray(body?.invoiceNos) ? body.invoiceNos.map((x) => String(x ?? "").trim()).filter(Boolean) : [];
     const databaseId = String(body?.expectedDatabaseId ?? "").trim();
@@ -34,15 +34,15 @@ export async function POST(request: Request) {
     try {
         const userId = String(gate.session.user.id);
         const session = await getAccurateSession(userId);
-        if (!session?.sessionHost || !session.sessionId || !session.accessToken || !session.databaseId) return tolak(400, "Sesi Accurate belum lengkap. Login dan open database Accurate dulu.");
-        if (!isAllowedAccurateHost(session.sessionHost)) return tolak(400, "Session host Accurate tidak diizinkan");
+        if (!session?.sessionHost || !session.sessionId || !session.accessToken || !session.databaseId) return tolak(400, "Sesi Accurate belum lengkap. Masuk dan buka database Accurate dulu.");
+        if (!isAllowedAccurateHost(session.sessionHost)) return tolak(400, "Alamat server Accurate di sesi ini tidak dikenali.");
         if (String(session.databaseId) !== databaseId) return tolak(409, "Database Accurate berganti sejak halaman dimuat. Tidak ada yang dikirim ke Accurate; muat ulang dulu.", "database_changed");
         const target = { sessionHost: session.sessionHost, sessionId: session.sessionId, accessToken: session.accessToken };
 
         const subjekBayar = purchasePaymentSubject({ detailInvoice: faktur.map((invoiceNo) => ({ invoiceNo, paymentAmount: 0 })) });
         const bayar = (await latestAttemptsBySubject(db, PURCHASE_PAYMENT_OPERATION, [subjekBayar])).get(subjekBayar);
-        if (!bayar || bayar.state !== "posted" || !bayar.accurateNumber) return tolak(409, "Purchase Payment pengajuan ini belum terposting lewat aplikasi; jurnalnya belum bisa dibuat.");
-        if (bayar.targetDbId !== databaseId) return tolak(409, "Purchase Payment pengajuan ini ada di database Accurate lain. Buka database itu dulu.");
+        if (!bayar || bayar.state !== "posted" || !bayar.accurateNumber) return tolak(409, "Pembayaran Pembelian pengajuan ini belum terposting lewat aplikasi; jurnalnya belum bisa dibuat.");
+        if (bayar.targetDbId !== databaseId) return tolak(409, "Pembayaran Pembelian pengajuan ini ada di database Accurate lain. Buka database itu dulu.");
         const lebihBayar = lebihTercatat(bayar.outcome);
         if (!lebihBayar) return NextResponse.json({ state: "tidak_perlu", number: "", lebihBayar: 0 });
 

@@ -1,7 +1,7 @@
 /*
  * Tujuan: Bagian bersama layar Order Masuk Fiori (it06): tipe order FastAPI + antrean, panggilan FastAPI ber-CSRF, status order
  *   "sampai faktur" (status order FastAPI ditimpa status Antrean Faktur bila sudah antre), dan teks sumber/nomor order.
- * Caller: ./OrderMasuk.tsx (List Report), ./OrderBaru.tsx (form), ./OrderDetail.tsx (Object Page + dialog Antrekan).
+ * Caller: ./OrderMasuk.tsx (List Report), ./OrderBaru.tsx (form), ./OrderDetail.tsx (Object Page + dialog Antrekan), ../sales/OrderSales.tsx (fastapi).
  * Dependensi: lib/apiBase (FastAPI), lib/promo-ui (rupiah), lib/tampil (KOSONG), ../form-kontrol/lapangan (ambilJson, Jawaban),
  *   components/fiori/core (Tone).
  * Main Functions: fastapi, fastapiForm, nextApi, sukses, tidakPasti, pesanJawaban (+ kode O1), nomorOrder, sumberOrder, statusOrder, STATUS_ANTREAN, nilai,
@@ -32,8 +32,9 @@ export type OutboxRow = { orderId?: string; state: OutboxState; accurateNumber: 
 export type { PriceInfo } from "@/components/order/order-cabang";
 
 let cachedCsrf = "";
-async function csrfHeader(): Promise<Record<string, string>> {
-    if (!cachedCsrf) {
+async function csrfHeader(segar = false): Promise<Record<string, string>> {
+    if (!cachedCsrf || segar) {
+        cachedCsrf = "";
         try {
             const res = await fetch(`${API_BASE}/api/me`, { credentials: "include", signal: AbortSignal.timeout(15_000) });
             const data = await res.json().catch(() => ({}));
@@ -43,18 +44,24 @@ async function csrfHeader(): Promise<Record<string, string>> {
     return cachedCsrf ? { "X-CSRF-Token": cachedCsrf } : {};
 }
 
+/**
+ * Tulis ditolak 403 tanpa `kode` = diulang SEKALI dengan token baru: token kedaluwarsa sesudah 2 jam, dan FastAPI menolak token/izin
+ * sebelum menyimpan apa pun. Masih 403 = memang soal izin. Tulis tanpa jawaban pasti TIDAK diulang (order bisa dobel).
+ */
+async function kirimToken(path: string, init: RequestInit): Promise<Jawaban> {
+    const kirim = async (segar = false) => ambilJson(`${API_BASE}${path}`, { ...init, credentials: "include", headers: { ...init.headers, ...(await csrfHeader(segar)) } });
+    const j = await kirim();
+    return j.status === 403 && !j.data?.kode && init.method !== "GET" ? kirim(true) : j;
+}
+
 /** FastAPI order. status 0 = tidak sampai/tidak berjawab; data null = badan bukan JSON (mis. halaman galat proxy). */
 export async function fastapi(method: "GET" | "POST", path: string, body?: unknown): Promise<Jawaban> {
-    return ambilJson(`${API_BASE}${path}`, {
-        method, credentials: "include",
-        body: body === undefined ? undefined : JSON.stringify(body),
-        headers: { "Content-Type": "application/json", ...(await csrfHeader()) },
-    });
+    return kirimToken(path, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { "Content-Type": "application/json" } });
 }
 
 /** FastAPI dengan unggahan berkas (multipart); browser yang menulis batas multipart, jadi tanpa Content-Type. */
 export async function fastapiForm(path: string, form: FormData): Promise<Jawaban> {
-    return ambilJson(`${API_BASE}${path}`, { method: "POST", credentials: "include", body: form, headers: await csrfHeader() });
+    return kirimToken(path, { method: "POST", body: form });
 }
 
 /** Rute Next (/api/orders/…) dengan JSON; bentuk jawaban sama dengan `fastapi`. */
@@ -73,7 +80,7 @@ export const sukses = (j: Jawaban): j is { status: number; data: Record<string, 
  */
 export const tidakPasti = (j: Jawaban) => galatDariJawaban(j).tidakPasti;
 
-export const BELUM_PASTI = "Server tidak memberi jawaban yang pasti, jadi hasilnya belum pasti. Data dimuat ulang; periksa dulu sebelum mengulang.";
+export const BELUM_PASTI = "Jawaban server tidak jelas, jadi hasilnya belum pasti. Data dimuat ulang; periksa dulu sebelum mengulang.";
 
 /** Jeda penjadwal tarik otomatis Order Sales (cron 5 menit, python_backend/routers/orders.py); hanya untuk teks layar. */
 export const JEDA_TARIK_MENIT = 5;
@@ -85,11 +92,11 @@ export const JEDA_TARIK_MENIT = 5;
 export function pesanJawaban(j: Jawaban, umum: string): string {
     const g = galatDariJawaban(j, "petugas");
     if (kodeDikenal(g.kode)) return kalimatPenolakan(g);
-    if (j.status === 0) return `${umum} Server tidak dapat dihubungi.`;
-    if (j.status === 401) return "Sesi login berakhir; masuk ulang lalu coba lagi.";
+    if (j.status === 0) return `${umum} Server tidak menjawab. Periksa sinyal, lalu coba lagi.`;
+    if (j.status === 401) return "Sesi login berakhir. Masuk ulang, lalu coba lagi.";
     const d = j.data ?? {};
     const teks = typeof d.detail === "string" ? d.detail : typeof d.error === "string" ? d.error : "";
-    if (j.status === 403) return teks || "Akun Anda tidak berhak atas aksi ini.";
+    if (j.status === 403) return teks || "Akun Anda tidak berhak melakukan ini.";
     return teks || umum;
 }
 
@@ -113,9 +120,9 @@ export type StatusOrder = { key: StatusKey; label: string; tone: Tone; busy?: bo
 
 /**
  * Status "sampai faktur": begitu order punya baris Antrean Faktur, status antrean yang berlaku (Di antrean → Difakturkan / Tidak pasti /
- * Ditolak). Tanpa baris antrean: status FastAPI (needs_price = Butuh harga, draft = Siap diantrekan). `outbox` undefined = status antrean
- * BELUM TERBACA (memuat / gagal) — kunci "belum", dipisahkan dari null (memang belum antre) dan TIDAK dihitung "Siap diantrekan",
- * supaya order yang sudah difakturkan tidak pernah tampil siap diantrekan.
+ * Ditolak). Tanpa baris antrean: status FastAPI (needs_price = Butuh harga, draft = Siap masuk antrean). `outbox` undefined = status antrean
+ * BELUM TERBACA (memuat / gagal) — kunci "belum", dipisahkan dari null (memang belum antre) dan TIDAK dihitung "Siap masuk antrean",
+ * supaya order yang sudah difakturkan tidak pernah tampil siap masuk antrean.
  */
 export function statusOrder(o: Pick<OrderRow, "status" | "result">, outbox: OutboxRow | null | undefined, memuat = false): StatusOrder {
     if (outbox) {
@@ -125,7 +132,7 @@ export function statusOrder(o: Pick<OrderRow, "status" | "result">, outbox: Outb
     }
     if (o.status === "needs_price" || o.result?.pending_price) return { key: "butuh", label: "Butuh harga", tone: "warn" };
     if (o.status === "draft") {
-        if (outbox === null) return { key: "siap", label: "Siap diantrekan", tone: "info" };
+        if (outbox === null) return { key: "siap", label: "Siap masuk antrean", tone: "info" };
         return memuat ? { key: "belum", label: "Memeriksa Antrean Faktur…", tone: "neu", busy: true } : { key: "belum", label: "Tersimpan · status antrean belum terbaca", tone: "neu" };
     }
     return { key: "lain", label: "Status tidak dikenal", tone: "neu" };

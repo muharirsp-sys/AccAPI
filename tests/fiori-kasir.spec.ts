@@ -185,7 +185,7 @@ test("Default: KPI, daftar orang (Tanpa salesman terlihat), tak teralokasi, non-
     await expect(m.locator(".fi-page-head")).toContainText("Lengkap");
     await expect(m.locator(".fi-page-head")).toContainText("akun sinkron ADMIN SINKRON");
     await expect(kpi(page, "Pelunasan Incaso")).toContainText("Rp 25.480.050");
-    await expect(kpi(page, "Klop")).toContainText("1 dari 4");
+    await expect(kpi(page, "Cocok")).toContainText("1 dari 4");
     await expect(kpi(page, "Tak teralokasi")).toContainText("1 belum dijelaskan");
     const daftar = m.getByRole("list", { name: "Daftar orang" });
     await expect(daftar.getByRole("button")).toHaveCount(4);
@@ -203,7 +203,7 @@ test("Default: KPI, daftar orang (Tanpa salesman terlihat), tak teralokasi, non-
     await daftar.getByRole("button", { name: /SALES-B/ }).click();
     const d = m.getByRole("region", { name: "Rincian orang" });
     await expect(d).toContainText("Berbeda Rp 400.050.");
-    const tabel = d.getByRole("table", { name: "Tiga sumber per metode" });
+    const tabel = d.getByRole("table", { name: "Sales, Kasir, dan Incaso per metode" });
     await expect(tabel.getByRole("row", { name: /^Tunai/ })).toHaveText(/Tunai\s*(—|-)\s*8\.750\.000\s*9\.150\.050/);
     await expect(d.getByRole("list", { name: "Rincian faktur" })).toContainText("INV/2610/KN01355", NAV);
     expect(log.get.some((s) => s.includes("orang=SALES-B"))).toBe(true);
@@ -234,7 +234,7 @@ test("Galat: GET 500 = galat (bukan kosong) + Coba lagi; Incaso belum terbaca = 
     // Mode dev (StrictMode) memanggil GET dua kali saat pasang: gagal sampai tes menekan Coba lagi.
     let gagal = true;
     await pasang(page, { get: () => gagal ? json({ ok: false, kode: "GALAT_INTERNAL", error: "Gagal memuat hari Kasir." }, 500)
-        : json(hari({ baca: null, incaso: { lengkap: false, sebab: "SESI_SINKRON", pesan: "Sesi Accurate akun sinkron kedaluwarsa. Admin login ulang di /sesi-accurate lalu pilih database" } })) });
+        : json(hari({ baca: null, incaso: { lengkap: false, sebab: "SESI_SINKRON", pesan: "Login Accurate untuk akun sinkron sudah habis. Minta Admin login ulang di halaman Sesi Accurate, lalu pilih database" } })) });
     await page.goto("/kasir", NAV);
     const m = main(page);
     await expect(m.getByRole("alert").filter({ hasText: "Data Kasir belum bisa ditampilkan" })).toContainText("Gagal memuat hari Kasir.", NAV);
@@ -242,14 +242,14 @@ test("Galat: GET 500 = galat (bukan kosong) + Coba lagi; Incaso belum terbaca = 
     gagal = false;
     await m.getByRole("button", { name: "Coba lagi" }).click();
     await expect(m.getByText("Angka Incaso belum terbaca.")).toBeVisible();
-    await expect(m.getByRole("alert").filter({ hasText: "Angka Incaso belum terbaca." })).toContainText("Sesi Accurate akun sinkron kedaluwarsa");
-    for (const label of ["Pelunasan Incaso", "Selisih", "Klop", "Tak teralokasi", "Non-kas"]) {
+    await expect(m.getByRole("alert").filter({ hasText: "Angka Incaso belum terbaca." })).toContainText("Login Accurate untuk akun sinkron sudah habis");
+    for (const label of ["Pelunasan Incaso", "Selisih", "Cocok", "Tak teralokasi", "Non-kas"]) {
         await expect(kpi(page, label)).toContainText("belum terbaca · bukan nol");
         await expect(kpi(page, label)).not.toContainText("Rp 0");
     }
     await expect(m.getByRole("list", { name: "Daftar orang" })).toContainText("Incaso belum terbaca");
     await expect(page.getByRole("button", { name: "Tutup hari…" })).toBeDisabled();
-    await expect(footer(page)).toContainText("Sesi Accurate akun sinkron belum tersedia");
+    await expect(footer(page)).toContainText("Accurate belum tersambung");
     await expect(page.getByRole("button", { name: "Setoran…" })).toBeEnabled();
     await page.screenshot({ path: `${process.env.PW_SHOT ?? "test-results"}/fiori-kasir-4-galat-incaso.png`, fullPage: true });
 });
@@ -323,10 +323,10 @@ test("Koreksi setoran: revisi lama tampil, dasar dikirim balik; 409 SETORAN_BERU
     await expect(dlg.getByLabel("Tunai")).toHaveValue("8.750.000");
     await expect(dlg.getByLabel("Nomor Form Kasir")).toHaveValue("FK-0411");
     await dlg.getByLabel("Tunai").fill("9.150.100");
-    await expect(dlg).toContainText("Klop");
+    await expect(dlg).toContainText("Cocok");
     const nGet = log.get.length;
     await dlg.getByRole("button", { name: "Simpan setoran" }).click();
-    await expect(dlg.getByRole("alert")).toContainText("Setoran orang ini sudah berubah. Kiriman ini BELUM tercatat. Data dimuat ulang");
+    await expect(dlg.getByRole("alert")).toContainText("Setoran orang ini sudah berubah. Setoran ini belum tercatat. Data dimuat ulang");
     expect(log.setoran[0].type).toContain("application/json");
     const isi = JSON.parse(log.setoran[0].body) as Obj;
     expect(isi).toMatchObject({ orang: "SALES-B", tunai: "9150100", transfer: "0", giro: "0", ganti: "k-b", dasar: [{ kode: "SALES-B", revisi: 1 }] });
@@ -355,9 +355,9 @@ for (const milikSendiri of [true, false]) test(`Tidak pasti: koneksi putus = 'be
     await expect(dlg).toBeHidden();
     const strip = main(page).getByRole("status").filter({ hasText: "belum pasti" });
     await expect(strip).toContainText("Hasil setoran SALES-C · SALES C belum pasti.");
-    await expect(strip).toContainText("tidak diulang otomatis");
+    await expect(strip).toContainText("Jangan catat ulang dulu");
     await expect(strip).toContainText(milikSendiri ? "Tersimpan: setoran SALES-C · SALES C yang Anda kirim sudah tercatat. Jangan catat lagi."
-        : "kiriman Anda belum tercatat. Periksa daftar Setoran diterima");
+        : "setoran Anda belum tercatat. Periksa daftar Setoran diterima");
     await page.waitForTimeout(1500);
     expect(log.setoran).toHaveLength(1);
     await page.screenshot({ path: `${process.env.PW_SHOT ?? "test-results"}/fiori-kasir-7-tidak-pasti.png`, fullPage: true });
@@ -402,15 +402,55 @@ test("Segarkan: SEDANG_DIBACA diulang berjeda + Batal; 502 BACA_GAGAL = jawaban 
             : json({ ok: false, kode: "BACA_GAGAL", error: "Accurate menjawab 500 untuk list.do.", status: BACA_LENGKAP({ status: "gagal", sebab: "accurate_5xx" }) }, 502),
     });
     await page.goto("/kasir", NAV);
-    await page.getByRole("button", { name: "Segarkan", exact: true }).click(NAV);
-    await expect(main(page).getByText(/Sedang dibaca pembaca lain/)).toBeVisible();
+    await page.getByRole("button", { name: "Muat ulang pelunasan", exact: true }).click(NAV);
+    await expect(main(page).getByText(/Sedang dibaca orang lain/)).toBeVisible();
     await main(page).getByRole("button", { name: "Batal" }).click();
     await page.clock.runFor(7_000);
     expect(log.segarkan).toHaveLength(1);
-    await page.getByRole("button", { name: "Segarkan", exact: true }).click();
+    await page.getByRole("button", { name: "Muat ulang pelunasan", exact: true }).click();
     await expect(main(page).getByRole("alert").filter({ hasText: "Accurate menjawab 500 untuk list.do." })).toBeVisible();
     await expect(main(page)).not.toContainText("belum pasti");
     expect(log.segarkan).toHaveLength(2);
+});
+
+test("Baca penuh saat pembaca lain sedang jalan: percobaan berikutnya tetap baca penuh", async ({ page }) => {
+    await page.clock.install({ time: new Date() });
+    const log = await pasang(page, {
+        segarkan: (n) => n === 1 ? json({ ok: false, kode: "SEDANG_DIBACA", error: "Sedang dibaca.", status: BACA_LENGKAP({ status: "berjalan", aktif: true }) }, 409) : json({ ok: true, status: BACA_LENGKAP() }),
+    });
+    await page.goto("/kasir", NAV);
+    await page.getByRole("button", { name: "Baca ulang semua" }).click(NAV);
+    await expect(main(page).getByText(/Sedang dibaca orang lain/)).toBeVisible();
+    await page.clock.runFor(7_000);
+    await expect.poll(() => log.segarkan.map((x) => x.penuh)).toEqual([true, true]);
+});
+
+test("Penyegaran untuk Tutup yang selesai saat setoran sedang diisi tidak membuang isiannya", async ({ page }) => {
+    let lepas!: () => void; const tahan = new Promise<void>((ok) => { lepas = ok; });
+    let segar = false; // mode dev memuat halaman dua kali: jawaban mengikuti kejadian, bukan hitungan GET
+    const log = await pasang(page, { get: () => json(SIAP({ segarUntukTutup: segar })) });
+    await page.route((u) => u.pathname === "/api/kasir/segarkan", async (r) => { await tahan; segar = true; return r.fulfill(json({ ok: true, status: BACA_LENGKAP() })); });
+    await page.goto("/kasir", NAV);
+    await footer(page).getByRole("button", { name: "Tutup hari…", exact: true }).click(NAV);
+    await footer(page).getByRole("button", { name: "Catat setoran…", exact: true }).click();
+    const dlg = page.getByRole("dialog");
+    await dlg.getByLabel("Tunai").fill("1.250.000"); // diketik sebelum memilih pegawai
+    const sebelum = log.get.length;
+    lepas();
+    await expect.poll(() => log.get.length).toBeGreaterThan(sebelum);
+    await expect(main(page).getByText("Memuat ulang pelunasan sebelum Tutup hari.")).toHaveCount(0);
+    await dlg.getByLabel("Pegawai").selectOption("SALES-D");
+    await expect(dlg.getByLabel("Tunai")).toHaveValue("1.250.000");
+});
+
+test("Satu pelunasan dengan dua sisa tak teralokasi: tiap tombol Jelaskan membawa sisanya sendiri", async ({ page }) => {
+    const log = await pasang(page, { get: () => json(hari({ takTeralokasi: [{ ...EMBER, alasan: "nominal_negatif", arah: "kredit", sisa: "-70000.00" }, EMBER] })) });
+    await page.goto("/kasir", NAV);
+    await main(page).getByRole("list", { name: "Uang tak teralokasi" }).getByRole("button", { name: "Jelaskan…" }).nth(1).click(NAV);
+    const dlg = page.getByRole("dialog");
+    await dlg.getByLabel("Penjelasan").fill("Lebih bayar menunggu nota retur.");
+    await dlg.getByRole("button", { name: "Simpan penjelasan" }).click();
+    await expect.poll(() => log.jelaskan[0]).toMatchObject({ pelunasanId: 501, angka: { sisa: "100000.00" } });
 });
 
 const MASSAL = BACA_LENGKAP({ status: "gagal", sebab: "hapus_massal", pesan: "Penghapusan massal ditahan.", ditolak: [
@@ -419,13 +459,13 @@ const MASSAL = BACA_LENGKAP({ status: "gagal", sebab: "hapus_massal", pesan: "Pe
 test("Hapus massal: nomor terlihat; pemegang Buka (OM/Admin) mengonfirmasi → POST konfirmasiHapus", async ({ page }) => {
     const log = await pasang(page, { get: () => json(hari({ baca: MASSAL, incaso: { lengkap: false, sebab: "BACA_BELUM_LENGKAP", pesan: "Pelunasan Incaso gagal dibaca. Angka Incaso belum ditampilkan (bukan nol)." } })) });
     await page.goto("/kasir", NAV);
-    const strip = main(page).getByRole("status").filter({ hasText: "Pembaca menahan penghapusan 2 pelunasan" });
+    const strip = main(page).getByRole("status").filter({ hasText: "2 pelunasan tidak ada lagi di Accurate" });
     await expect(strip).toContainText("SR/2610/0101, SR/2610/0102", NAV);
-    await expect(footer(page)).toContainText("Penghapusan pelunasan dari cache menunggu konfirmasi OM/Admin");
+    await expect(footer(page)).toContainText("penghapusannya menunggu konfirmasi OM/Admin");
     await strip.getByRole("button", { name: "Konfirmasi hapus…" }).click();
     const dlg = page.getByRole("dialog");
     await expect(dlg).toContainText("SR/2610/0101, SR/2610/0102");
-    await dlg.getByRole("button", { name: "Hapus 2 dari cache" }).click();
+    await dlg.getByRole("button", { name: "Hapus 2 pelunasan" }).click();
     await expect.poll(() => log.segarkan.length).toBe(1);
     expect(log.segarkan[0]).toMatchObject({ konfirmasiHapus: true });
 });
@@ -434,10 +474,10 @@ test("Hapus massal tanpa izin Buka: 'Minta OM/Admin mengonfirmasi', tanpa tombol
     await tanpaIzin(page, ["kasir.buka", "kasir.catat", "kasir.tutup"]);
     const log = await pasang(page, { get: () => json(hari({ baca: MASSAL, incaso: { lengkap: false, sebab: "BACA_BELUM_LENGKAP", pesan: "Pelunasan Incaso gagal dibaca. Angka Incaso belum ditampilkan (bukan nol)." } })) });
     await page.goto("/kasir", NAV);
-    const strip = main(page).getByRole("status").filter({ hasText: "Pembaca menahan penghapusan" });
+    const strip = main(page).getByRole("status").filter({ hasText: "pelunasan tidak ada lagi di Accurate" });
     await expect(strip).toContainText("Minta OM/Admin mengonfirmasi", NAV);
     await expect(strip.getByRole("button")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Baca penuh" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Baca ulang semua" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Setoran…" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Tutup hari…" })).toBeDisabled();
     await expect(footer(page)).toContainText("belum berhak menutup hari Kasir");
@@ -451,12 +491,12 @@ test("Pelunasan DITOLAK pembaca: nomor + 'perbaiki di Accurate', Tutup terhalang
         baca: BACA_LENGKAP({ status: "gagal", sebab: "bentuk", pesan: "1 pelunasan ditolak.", ditolak: [{ id: 7, nomor: "SR/2610/0777", sebab: "bentuk", pesan: "invoicePayment absen" }] }),
         incaso: { lengkap: false, sebab: "BACA_BELUM_LENGKAP", pesan: "Pelunasan Incaso gagal dibaca: 1 pelunasan ditolak. Angka Incaso belum ditampilkan (bukan nol)." } })) });
     await page.goto("/kasir", NAV);
-    const strip = main(page).getByRole("alert").filter({ hasText: "pelunasan ditolak pembaca" });
+    const strip = main(page).getByRole("alert").filter({ hasText: "pelunasan tidak bisa dibaca" });
     await expect(strip).toContainText("SR/2610/0777 (invoicePayment absen)", NAV);
-    await expect(strip).toContainText("Perbaiki di Accurate; hari tak bisa ditutup");
+    await expect(strip).toContainText("Perbaiki di Accurate; hari tidak bisa ditutup");
     await expect(strip.getByRole("button")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Tutup hari…" })).toBeDisabled();
-    await expect(footer(page)).toContainText("Ada pelunasan ditolak pembaca");
+    await expect(footer(page)).toContainText("Ada pelunasan yang tidak bisa dibaca");
 });
 
 test("Terkunci 20.00 WITA (page.clock): lewat kunciBerikutnya → muat ulang sendiri, tulis terkunci beralasan; Buka kembali (alasan ≥ 15) → terbuka", async ({ page }) => {
@@ -542,19 +582,19 @@ test("Ponsel 390 px: satu kolom, tanpa gulir menyamping, detail + Kembali, kaki 
 
 // ── Putaran 2 (tinjauan B 15 Okt): S-1 kaki, S-2 bukti tersembunyi, S-3 jam miring, R-8 celah uji ─────────────────────────────
 
-test("Kaki: Incaso belum terbaca = bukan 'Klop 0 … siap ditutup'; lengkap tapi basi = 'akan disegarkan dulu'", async ({ page }) => {
+test("Kaki: Incaso belum terbaca = bukan 'Cocok 0 … siap ditutup'; lengkap tapi lama = 'akan dimuat ulang dulu'", async ({ page }) => {
     let lengkap = false;
     await pasang(page, { get: () => lengkap
         ? json(SIAP({ segarUntukTutup: false, baca: BACA_LENGKAP({ lengkapPada: menitLalu(20) }) }))
         : json(hari({ baca: BACA_LENGKAP({ status: "sebagian", jumlahDaftar: 9, sisaDetail: 4 }), incaso: { lengkap: false, sebab: "BACA_BELUM_LENGKAP", pesan: "Pelunasan Incaso baru terbaca sebagian (5/9). Angka Incaso belum ditampilkan (bukan nol)." } })) });
     await page.goto("/kasir", NAV);
-    await expect(footer(page)).toContainText("Angka Incaso belum terbaca; Tutup hari… menyegarkan pelunasan dulu.", NAV);
+    await expect(footer(page)).toContainText("Angka Incaso belum terbaca; Tutup hari… memuat ulang pelunasan dulu.", NAV);
     await expect(footer(page)).not.toContainText("siap ditutup");
-    await expect(footer(page)).not.toContainText("Klop 0");
+    await expect(footer(page)).not.toContainText("Cocok 0");
     await expect(page.getByRole("button", { name: "Tutup hari…" })).toBeEnabled();
     lengkap = true;
     await page.reload();
-    await expect(footer(page)).toContainText("Klop 1 dari 1 · pelunasan akan disegarkan dulu sebelum ditutup", NAV);
+    await expect(footer(page)).toContainText("Cocok 1 dari 1 · pelunasan akan dimuat ulang dulu sebelum ditutup", NAV);
 });
 
 test("Setoran: galat bukti dari kolom Transfer yang dikosongkan tidak mengunci Simpan; berkas tidak dikirim", async ({ page }) => {
@@ -594,7 +634,7 @@ test("Jam peramban 6 menit lebih cepat dari server (page.clock): tulis TIDAK ter
     await expect(main(page).locator(".fi-page-head")).toContainText("Terbuka sampai 05/10/2026 20.00 WITA");
     await page.clock.runFor(5 * 60_000); // peramban 20.01, server 19.55
     await expect(footer(page).getByRole("button", { name: "Catat setoran…", exact: true })).toBeEnabled();
-    await expect(footer(page)).not.toContainText("20.00 WITA terlewati");
+    await expect(footer(page)).not.toContainText("lewat pukul 20.00 WITA");
     await page.waitForTimeout(1_000);
     expect(nGet).toBe(1); // timer dari jam SERVER: belum berbunyi, tidak ada muat ulang dini
     terkunci = true;
@@ -623,13 +663,32 @@ test("Belum pasti: 504 JSON tanpa kode dan 502 TIDAK_PASTI = belum pasti (bukan 
         const strip = main(page).getByRole("status").filter({ hasText: "belum pasti" });
         await expect(strip).toContainText("Memuat ulang untuk memeriksa…");
         await expect(footer(page).getByRole("button", { name: "Catat setoran…", exact: true })).toBeDisabled();
-        await expect(footer(page)).toContainText("Hasil aksi sebelumnya belum pasti");
+        await expect(footer(page)).toContainText("Hasil penyimpanan sebelumnya belum pasti");
         lepas(); tahan = null;
         await expect(strip).toContainText("Belum tersimpan: revisi setoran SALES-C · SALES C masih sama");
         await expect(footer(page).getByRole("button", { name: "Catat setoran…", exact: true })).toBeEnabled();
         await strip.getByRole("button", { name: "Tutup pesan" }).click();
     }
     expect(log.setoran).toHaveLength(2);
+});
+
+test("Belum pasti dan pemeriksaannya gagal: strip tidak bisa ditutup, setoran tetap terkunci sampai Periksa lagi berhasil", async ({ page }) => {
+    let putus = false; // hanya GET pertama sesudah setoran yang putus
+    await pasang(page, { setoran: () => { putus = true; return "putus"; }, get: () => { const p = putus; putus = false; return p ? "putus" : json(hari()); } });
+    await page.goto("/kasir", NAV);
+    await main(page).getByRole("list", { name: "Daftar orang" }).getByRole("button", { name: /SALES-C/ }).click(NAV);
+    await main(page).getByRole("region", { name: "Rincian orang" }).getByRole("button", { name: "Catat setoran…" }).click();
+    const dlg = page.getByRole("dialog");
+    await dlg.getByLabel("Tunai").fill("3.600.000");
+    await dlg.getByLabel("Nomor Form Kasir").fill("FK-0499");
+    await dlg.getByRole("button", { name: "Simpan setoran" }).click();
+    const strip = main(page).getByRole("status").filter({ hasText: "belum pasti" });
+    await expect(strip).toContainText("belum bisa dimuat ulang untuk memeriksa");
+    await expect(strip.getByRole("button", { name: "Tutup pesan" })).toHaveCount(0);
+    await expect(footer(page).getByRole("button", { name: "Catat setoran…", exact: true })).toBeDisabled();
+    await strip.getByRole("button", { name: "Periksa lagi" }).click();
+    await expect(strip).toContainText("Belum tersimpan");
+    await expect(footer(page).getByRole("button", { name: "Catat setoran…", exact: true })).toBeEnabled();
 });
 
 test("Bukti lama: transfer berbeda wajib unggah; transfer sama = JSON buktiLama:true", async ({ page }) => {
@@ -837,10 +896,10 @@ test("P0.4 setoran kembar: 409 walau totalnya kebetulan sama = BELUM tercatat da
     await dlg.getByLabel("Tunai").fill("250.000");
     await dlg.getByLabel("Nomor Form Kasir").fill("FK-9");
     await dlg.getByRole("button", { name: "Simpan setoran" }).click();
-    await expect(dlg.getByRole("alert")).toContainText("Kiriman ini BELUM tercatat.");
+    await expect(dlg.getByRole("alert")).toContainText("Setoran ini belum tercatat.");
     await expect(dlg.getByLabel("Tunai")).toHaveValue("250.000");
     await dlg.getByRole("button", { name: "Simpan setoran" }).click();
-    await expect(main(page).getByRole("status").filter({ hasText: "sudah tercatat (klik ganda); tidak dicatat dua kali." })).toBeVisible();
+    await expect(main(page).getByRole("status").filter({ hasText: "sudah tercatat sebelumnya, jadi tidak dicatat dua kali." })).toBeVisible();
     const id = log.setoran.map((x) => (JSON.parse(x.body) as Obj).kiriman);
     expect(id[0]).toMatch(/^[0-9a-f-]{36}$/);
     expect(id[1]).toBe(id[0]);

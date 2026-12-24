@@ -26,14 +26,14 @@ type Context = { params: Promise<{ id: string }> };
 export async function POST(request: Request, context: Context) {
   try {
     const actor = await requireOffSession();
-    if (!actor) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     const gate = await requirePermissionH("off_program_control.audit_correct");
     if (gate.response) return gate.response;
 
     const { id } = await context.params;
     const [original] = await db.select().from(offAuditLog).where(eq(offAuditLog.id, id));
     if (!original) {
-      return NextResponse.json({ ok: false, error: "Audit log tidak ditemukan." }, { status: 404 });
+      return NextResponse.json({ ok: false, error: "Log audit tidak ditemukan." }, { status: 404 });
     }
 
     const body = await request.json().catch(() => ({}));
@@ -85,12 +85,12 @@ export async function POST(request: Request, context: Context) {
 
     return NextResponse.json({
       ok: true,
-      message: "Koreksi tercatat sebagai riwayat baru tanpa menghapus jejak lama.",
+      message: "Koreksi tersimpan sebagai catatan baru. Catatan lama tidak dihapus.",
       correctionId,
       parentAuditLogId: id,
     });
   } catch (error) {
     console.error("[OFF AUDIT CORRECTION ERROR]", error);
-    return NextResponse.json({ ok: false, error: "Gagal menyimpan koreksi audit log." }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Gagal menyimpan koreksi log audit." }, { status: 500 });
   }
 }

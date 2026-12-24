@@ -60,7 +60,7 @@ export const pesanPeringatanRetur = (unresolvedReturWarnings: PeringatanRetur[])
         .join(", ");
     const galat = unresolvedReturWarnings.filter((item) => item.tidakTerbaca).length;
     return `${unresolvedReturWarnings.length} baris retur yang belum ditemukan di Accurate dilewati sementara. Contoh: ${sample}`
-        + (galat ? `. ${galat} di antaranya GAGAL DIBACA dari Accurate (Accurate sibuk/timeout), belum tentu tidak ada: ulangi pratinjau di luar menit `
+        + (galat ? `. ${galat} di antaranya gagal dibaca dari Accurate (Accurate sibuk atau tidak menjawab), belum tentu tidak ada: ulangi pratinjau di luar menit `
             + ":00/:15/:30/:45 sebelum input manual." : "");
 };
 
@@ -77,6 +77,6 @@ export const susunBarisManual = (unresolvedReturWarnings: PeringatanRetur[]) => 
     "Biaya Tetap Diproses": item.biayaBg,
     "Ket. All Trx": item.ketAllTrx,
     "Aksi Manual": item.tidakTerbaca
-        ? "Retur GAGAL DIBACA dari Accurate (belum tentu tidak ada): ulangi pratinjau di menit sepi sebelum input manual"
+        ? "Retur gagal dibaca dari Accurate (belum tentu tidak ada): ulangi pratinjau di menit sepi sebelum input manual"
         : "Retur/Pot.Lain perlu diproses manual di Accurate"
 }));

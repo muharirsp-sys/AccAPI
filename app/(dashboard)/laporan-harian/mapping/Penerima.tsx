@@ -72,7 +72,7 @@ export default function Penerima({ permKeys }: { permKeys: string[] }) {
             if (!res.ok) { setGalat(`Tidak tersimpan: ${p.error ?? sebabHttp(res.status)}`); return; }
             const ditambah = draf.filter((r) => !server.some((s) => s.id === r.id)).length;
             const dinonaktifkan = draf.filter((r) => !r.active && server.find((s) => s.id === r.id)?.active).length;
-            setPesan(`Tersimpan ${waktuWita(new Date())}.${ditambah ? ` ${ditambah} penerima ditambah.` : ""}${dinonaktifkan ? ` ${dinonaktifkan} dinonaktifkan.` : ""} Berlaku untuk unggahan berikutnya; run yang sudah dibuat tetap memakai penerima lamanya.`);
+            setPesan(`Tersimpan ${waktuWita(new Date())}.${ditambah ? ` ${ditambah} penerima ditambah.` : ""}${dinonaktifkan ? ` ${dinonaktifkan} dinonaktifkan.` : ""} Berlaku untuk unggahan berikutnya; laporan yang sudah dibuat tetap memakai penerima lamanya.`);
             setDraf(null); muat();
         } catch (e) {
             setGalat(`Tidak tersimpan: ${e instanceof TypeError ? sebabHttp(0) : e instanceof Error ? e.message : sebabHttp(500)}`);
@@ -92,7 +92,7 @@ export default function Penerima({ permKeys }: { permKeys: string[] }) {
     return (
         <div className="fi-page" style={{ paddingBottom: 0 }}>
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><Link href="/laporan-harian">Laporan Harian</Link></li><li><span aria-current="page">Penerima laporan</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><Link href="/laporan-harian">Laporan Harian</Link></li><li><span aria-current="page">Penerima laporan</span></li></ol></nav>
                 <div className="fi-page-bar">
                     <h1>Penerima laporan</h1>
                     <span className="fi-spacer" />
@@ -112,7 +112,7 @@ export default function Penerima({ permKeys }: { permKeys: string[] }) {
             {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
             {data.status === "galat" && data.data && <MessageStrip tone="neg" title="Gagal memuat ulang.">{data.error} Yang tampil adalah hasil sebelumnya. <Button variant="tertiary" onClick={muat}>Coba lagi</Button></MessageStrip>}
 
-            {!bolehKelola ? <div className="fi-panel"><EmptyState title="Butuh izin kelola Laporan Harian" message="Daftar penerima hanya bisa dilihat dan diubah oleh pemegang izin kelola. Minta admin menambahkan izin bila Anda bertugas mengelolanya." /></div>
+            {!bolehKelola ? <div className="fi-panel"><EmptyState title="Butuh izin kelola Laporan Harian" message="Daftar penerima hanya bisa dilihat dan diubah oleh yang punya izin kelola. Minta admin menambahkan izin bila Anda bertugas mengelolanya." /></div>
                 : data.status === "memuat" && !data.data ? <div className="fi-panel"><Skeleton rows={5} label="Memuat penerima" /></div>
                 : data.status === "galat" && !data.data ? <div className="fi-panel"><ErrorState message={data.error} onRetry={muat} /></div>
                 : rows.length === 0 ? <div className="fi-panel"><EmptyState title="Belum ada penerima aktif" message="Unggahan Laporan Harian ditolak sampai ada minimal satu penerima aktif. Tambahkan keyword sesuai nama berkas, misalnya SPV ANI." action={bolehKelola ? <Button variant="primary" icon={<Plus className="fi-icon" aria-hidden />} onClick={() => setDraf([{ id: `baru#${Date.now()}`, keyword: "", emails: "", active: true }])}>Tambah penerima</Button> : undefined} /></div>
@@ -139,7 +139,7 @@ export default function Penerima({ permKeys }: { permKeys: string[] }) {
                 facts={[
                     ["Akibat", `Berkas ${nonaktifkan?.keyword ?? ""} di laporan berikutnya tidak punya penerima dan tidak dikirim`],
                     ["Data", "Baris tetap tersimpan sebagai nonaktif; bisa diaktifkan lagi"],
-                    ["Run yang sudah dibuat", "Tidak berubah"],
+                    ["Laporan yang sudah dibuat", "Tidak berubah"],
                     ["Berlaku", "Setelah Simpan perubahan"],
                 ]} />
         </div>

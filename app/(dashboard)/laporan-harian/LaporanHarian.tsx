@@ -3,7 +3,7 @@
  *   plus Riwayat kirim (Kirim ulang untuk run gagal; run macet disebut di subjudul, BL-29). Dialog Kirim menggantikan window.confirm.
  * Caller: app/(dashboard)/laporan-harian/page.tsx.
  * Dependensi: POST /api/laporan-harian/upload, GET /api/laporan-harian/[runId]/preview, POST /api/laporan-harian/[runId]/send,
- *   GET /api/laporan-harian/runs; components/fiori/{core,interactive}; lib/laporan-harian/ui; lib/tampil (KOSONG, sebabHttp, waktuWita).
+ *   GET /api/laporan-harian/runs; components/fiori/{core,interactive}; lib/laporan-harian/ui; form-kontrol/lapangan (ambilJson); lib/tampil (KOSONG, sebabHttp, waktuWita).
  * Main Functions: LaporanHarian.
  * Side Effects: HTTP unggah/baca/kirim email. Logic BL-29/58 tidak ditulis (varian berlabel). Galat jaringan dan HTTP tampil sebagai sebab + langkah (lib/tampil), tanpa kode status.
  */
@@ -20,6 +20,7 @@ import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactiv
 import { ambil, tanggalPanjang, tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { KOSONG, sebabHttp, waktuWita } from "@/lib/tampil";
 import { MACET_MENIT, modeDariNote, rupiah, statusRun } from "@/lib/laporan-harian/ui";
+import { ambilJson } from "../form-kontrol/lapangan";
 import AkunSiapi from "./AkunSiapi";
 import KirimPrincipal from "./KirimPrincipal";
 
@@ -112,8 +113,8 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
             if (stock) form.append("stock", stock);
             const res = await fetch("/api/laporan-harian/upload", { method: "POST", body: form });
             const data = await readJson<UploadResult & { error?: string; detail?: string }>(res);
-            // 5xx = galat server/proxy: pesan teknisnya (nama layanan, batas waktu) tidak ditampilkan; 4xx membawa kalimat tugas dari server.
-            if (!res.ok || !data.ok) { setGalatProses(res.status >= 500 ? sebabHttp(res.status) : [data.error, data.detail].filter(Boolean).join(": ") || sebabHttp(res.status)); return; }
+            // 5xx = galat server/proxy: pesan teknisnya (nama layanan, batas waktu) tidak ditampilkan; 4xx dan 504 dari route membawa kalimat tugas.
+            if (!res.ok || !data.ok) { setGalatProses(res.status >= 500 && res.status !== 504 ? sebabHttp(res.status) : [data.error, data.detail].filter(Boolean).join(": ") || sebabHttp(res.status)); return; }
             setHasil(data);
             setPilih(new Set(data.recipientsPreview.flatMap((r) => r.emails.map((e) => recipientKey(r.fileName, e)))));
             muatRiwayat();
@@ -139,10 +140,11 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
 
     /** Kirim run yang baru diproses (pilihan penerima dari langkah 3) atau kirim ulang run gagal dari riwayat. */
     async function kirim(runId: string, body: Record<string, unknown>) {
-        const res = await fetch(`/api/laporan-harian/${runId}/send`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true, ...body }) })
-            .catch(() => { throw new Error(`Pengiriman gagal. ${sebabHttp(0)}`); });
-        const data = await readJson<SendResult & { error?: string }>(res);
-        if (!res.ok) throw new Error(data.error || `Pengiriman gagal. ${sebabHttp(res.status)}`);
+        const { status, data: jawab } = await ambilJson(`/api/laporan-harian/${runId}/send`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true, ...body }) });
+        // Emailnya dikirim satu per satu di server: jawaban yang putus belum tentu gagal.
+        if (status === 0 || !jawab) { muatRiwayat(); throw new Error("Koneksi terputus sebelum selesai, jadi hasilnya belum pasti. Emailnya mungkin tetap terkirim. Cek riwayat kiriman beberapa menit lagi sebelum mengirim ulang."); }
+        const data = jawab as SendResult & { error?: string };
+        if (status < 200 || status >= 300) throw new Error(data.error || `Pengiriman gagal. ${sebabHttp(status)}`);
         setDialog(null); setRunUlang(null);
         setHasilKirim({ ...data, runId });
         if (runId !== hasil?.runId) setPesanRiwayat(`Kirim ulang selesai: ${n(data.emailsSent ?? 0)} terkirim${data.emailsFailed ? `, ${n(data.emailsFailed)} gagal` : ""}.`);
@@ -183,7 +185,7 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
     return (
         <div className="fi-page" style={{ paddingBottom: 0 }}>
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Operasional Sales</span></li><li><span aria-current="page">Laporan Harian</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Operasional Sales</span></li><li><span aria-current="page">Laporan Harian</span></li></ol></nav>
                 <div className="fi-page-bar">
                     <h1>{hasil ? `Laporan Harian · data ${tanggalPanjang(hasil.reportDate)}` : "Laporan Harian"}</h1>
                     {hasil && (sudahDikirim ? <StatusBadge tone="pos">Terkirim</StatusBadge> : hasilKirim?.runId === hasil.runId && hasilKirim?.emailsFailed ? <StatusBadge tone="neg">{hasilKirim.emailsFailed} email gagal</StatusBadge> : <StatusBadge tone="neu">Belum dikirim</StatusBadge>)}
@@ -199,11 +201,11 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
             {memproses && <MessageStrip tone="info" title={`Mengolah ${[penjualan, retur, stock].filter(Boolean).length} berkas…`}>Setelah selesai, dashboard dan progres insentif langsung diperbarui; email baru terkirim di langkah Kirim.</MessageStrip>}
             {hasilKirim && hasil && hasilKirim.runId === hasil.runId && (
                 hasilKirim.emailsFailed
-                    ? <MessageStrip tone="warn" title={`${n(hasilKirim.emailsSent ?? 0)} dari ${n((hasilKirim.emailsSent ?? 0) + hasilKirim.emailsFailed)} email terkirim.`}>{hasilKirim.emailsFailed} gagal; periksa SMTP lalu Kirim ulang dari riwayat.</MessageStrip>
+                    ? <MessageStrip tone="warn" title={`${n(hasilKirim.emailsSent ?? 0)} dari ${n((hasilKirim.emailsSent ?? 0) + hasilKirim.emailsFailed)} email terkirim.`}>{hasilKirim.emailsFailed} gagal; tekan Kirim ulang di riwayat. Bila tetap gagal, minta IT memeriksa pengaturan email.</MessageStrip>
                     : <MessageStrip tone="pos" title={`${n(hasilKirim.emailsSent ?? 0)} email terkirim.`}>{hasilKirim.emailsSkipped ? `${hasilKirim.emailsSkipped} penerima dilewati.` : ""}</MessageStrip>
             )}
 
-            <Section title="1 · Unggah ekspor Accurate" subtitle={hasil ? "berkas sudah diproses; unggah lagi untuk run baru" : "Penjualan wajib; retur dan stock opsional"}>
+            <Section title="1 · Unggah ekspor Accurate" subtitle={hasil ? "berkas sudah diproses; unggah lagi untuk membuat laporan baru" : "Penjualan wajib; retur dan stock opsional"}>
                 <div className="fi-sect-in">
                     {memproses ? <Skeleton rows={3} label="Mengolah berkas" /> : (
                         <div className="fi-kcards">
@@ -230,7 +232,7 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
                             {hasil.incentiveFeed.ready
                                 ? <MessageStrip tone="pos" title="Pencapaian tersambung ke Insentif Sales.">{n(hasil.incentiveFeed.matchedKeys)} dari {n(hasil.incentiveFeed.progressKeys)} kombinasi salesman dan principal cocok dengan target.</MessageStrip>
                                 : <MessageStrip tone="warn" title="Pencapaian tersimpan, tetapi target periode belum cocok.">{!hasil.incentiveFeed.targetKeys ? "Target bulan ini masih kosong; unggah target agar pencapaian tampil." : `${n(hasil.incentiveFeed.unmatchedKeys)} kombinasi belum memiliki target.`} <Link href="/insentif-sales">Buka Insentif Sales</Link></MessageStrip>}
-                            {!!hasil.unmappedProgress?.rows && <MessageStrip tone="warn" title={`${n(hasil.unmappedProgress.rows)} baris tanpa kode salesman (${rupiah(hasil.unmappedProgress.achievedValueDpp)})`}>tidak ikut progres insentif ({hasil.unmappedProgress.branches.join(", ")}). <Link href="/insentif-sales">Petakan di Insentif Sales</Link></MessageStrip>}
+                            {!!hasil.unmappedProgress?.rows && <MessageStrip tone="warn" title={`${n(hasil.unmappedProgress.rows)} baris tanpa kode salesman (${rupiah(hasil.unmappedProgress.achievedValueDpp)})`}>tidak ikut progres insentif ({hasil.unmappedProgress.branches.join(", ")}). <Link href="/insentif-sales">Hubungkan di Insentif Sales</Link></MessageStrip>}
                             {!!hasil.unmatchedReportKeywords?.length && <MessageStrip tone="warn" title={`Berkas ${hasil.unmatchedReportKeywords.join(", ")} tidak punya penerima.`}>Berkas dan emailnya tidak disiapkan. {bolehKelola && <Link href="/laporan-harian/mapping">Tambah di Penerima laporan</Link>}</MessageStrip>}
                         </div>
                         <ResponsiveTable<Summary> title="Ringkasan per SPV" columns={kolomSpv} rows={hasil.summary} rowKey={(r) => r.spv} empty={{ title: "Tidak ada ringkasan SPV" }}
@@ -265,11 +267,11 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
                                 <button type="button" aria-pressed={mode === "all"} disabled={sudahDikirim} onClick={() => setMode("all")}>Semua penerima ({n(hasil.totalRecipients)})</button>
                                 <button type="button" aria-pressed={mode === "selected"} disabled={sudahDikirim} onClick={() => setMode("selected")}>Pilih tertentu</button>
                             </div>
-                            <label className="fi-check"><input type="checkbox" checked={closing} disabled={sudahDikirim} onChange={(e) => setClosing(e.target.checked)} />Laporan closing (mode terkunci setelah kirim pertama)</label>
+                            <label className="fi-check"><input type="checkbox" checked={closing} disabled={sudahDikirim} onChange={(e) => setClosing(e.target.checked)} />Laporan closing (tidak bisa diganti setelah kiriman pertama)</label>
                             {mode === "selected" && dilewati > 0 && (
                                 <>
-                                    <MessageStrip tone="warn" title={`${dilewati} penerima yang tidak dipilih akan berstatus dilewati`}>dan tidak bisa dikirim lagi dari run ini.</MessageStrip>
-                                    <VariantNote bl="BL-58">Usulan: penerima yang dilewati tetap bisa dikirimi belakangan dari run yang sama, dan kirim kedua untuk tanggal yang sudah terkirim wajib alasan.</VariantNote>
+                                    <MessageStrip tone="warn" title={`${dilewati} penerima yang tidak dipilih akan berstatus dilewati`}>dan tidak bisa dikirim lagi dari laporan ini.</MessageStrip>
+                                    <VariantNote bl="BL-58">Pilih sekarang semua penerima yang perlu menerima laporan ini.</VariantNote>
                                 </>
                             )}
                         </div>
@@ -284,19 +286,19 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
             {bolehKirim && <KirimPrincipal kode="abcpi" judul="Laporan ABCPI (SIAPI + email)" subjudul="otomatis tiap hari 20.00 WITA · akhir bulan ditahan, kirim di sini"
                 keterangan="Faktur INV dan retur RJN cabang ABC (tanpa RSJ) bulan berjalan, ditambah stok per tanggal laporan. Data periode itu di SIAPI dihapus, lalu diganti kedua CSV ini. Penerima keyword ABCPI menerima Excel dan CSV."
                 tombol="Kirim ke SIAPI dan email" konfirmasi="Kirim laporan ABCPI"
-                fakta={[["Tujuan", "SIAPI periode bulan itu (SP_…_SALES.csv & SP_…_STOCK.csv) dan email penerima keyword ABCPI"], ["Kirim ulang", "Data periode di SIAPI dihapus lalu diganti utuh; email terkirim lagi"]]} />}
+                fakta={[["Tujuan", "SIAPI periode bulan itu (SP_…_SALES.csv & SP_…_STOCK.csv) dan email penerima keyword ABCPI"], ["Kirim ulang", "Data periode di SIAPI dihapus lalu diganti seluruhnya; email terkirim lagi"]]} />}
             {bolehKirim && <AkunSiapi />}
-            {bolehKirim && <KirimPrincipal kode="enigma" judul="Laporan Enigma (Marketama Indah)" subjudul="otomatis tiap hari 20.30 WITA ke portal Enesis · akhir bulan ditahan, unggah di sini · validation_error dilaporkan ke email admin"
+            {bolehKirim && <KirimPrincipal kode="enigma" judul="Laporan Enigma (Marketama Indah)" subjudul="otomatis tiap hari 20.30 WITA ke portal Enesis · akhir bulan ditahan, unggah di sini · hasil yang ditolak dikirim ke email admin"
                 keterangan="Faktur INV dan retur cabang MIX FOOD (tanpa RSJ) untuk barang PT Marketama Indah, bulan berjalan. Harga dari Tabel1 BARANG, bruto = harga × qty, netto = bruto − potongan."
                 tombol="Unggah ke Enigma" konfirmasi="Unggah laporan Enigma"
-                fakta={[["Tujuan", "Portal enigma.enesis.com (ID distributor 1000718) sebagai template_enigma.xlsx"], ["Hasil", "Status success/validation_error dibaca dari Riwayat Upload dan dikirim ke email admin"]]} />}
+                fakta={[["Tujuan", "Portal enigma.enesis.com (ID distributor 1000718) sebagai template_enigma.xlsx"], ["Hasil", "Diterima atau ditolak dibaca dari Riwayat Upload di portal, lalu dikirim ke email admin"]]} />}
             {bolehKirim && <KirimPrincipal kode="unitama" judul="Laporan Unitama Sari Mas (lapdis)" subjudul="diunggah robot di laptop owner tiap malam 19.30 WITA (data s.d. hari itu) · akhir bulan ditahan · semua hasil dikirim ke email admin"
                 keterangan="Faktur INV dan retur cabang MIX NON FOOD (tanpa RSJ) untuk barang UNITAMA SARI MAS, bulan berjalan, 50 kolom. Unggah ke lapdis.unitamasarimas.com hanya bisa dari laptop owner karena butuh sertifikat komputer." />}
 
-            <Section id="riwayat" title="Riwayat kirim" subtitle={`run per unggahan · run macet lebih dari ${MACET_MENIT} menit bisa dikirim ulang; yang sudah terkirim dilewati`}>
+            <Section id="riwayat" title="Riwayat kirim" subtitle={`satu baris per unggahan · kiriman yang macet lebih dari ${MACET_MENIT} menit bisa dikirim ulang; yang sudah terkirim dilewati`}>
                 <ResponsiveTable<Run> title="Riwayat kirim" columns={kolomRun} rows={riwayat.data ?? []} rowKey={(r) => r.id}
                     status={riwayat.status} error={riwayat.error} onRetry={muatRiwayat}
-                    empty={{ title: "Belum ada run laporan", message: "Riwayat terisi setelah berkas pertama diproses." }}
+                    empty={{ title: "Belum ada laporan", message: "Riwayat terisi setelah berkas pertama diproses." }}
                     mobileItem={(r) => { const s = statusRun(r.status, r.createdAt, undefined, r.note); return <ListItem nama={tanggalPendek(r.reportDate)} title={`${waktuWita(r.createdAt)} · ${r.fileCount} berkas / ${r.emailCount} email`} meta={bolehKirim && bisaUlang(r) ? <Button variant="tertiary" onClick={() => { setRunUlang(r); setDialog("kirimUlang"); }}>Kirim ulang…</Button> : catatanRun(r)} badge={<StatusBadge tone={s.tone}>{s.label}</StatusBadge>} />; }} />
                 {/* BL-29 (ditutup 17 Nov 2026): run Macet bisa dikirim ulang; aturannya di lib/laporan-harian/send-state.ts. */}
             </Section>
@@ -320,7 +322,7 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
                     onConfirm={() => kirim(hasil.runId, { isClosing: closing, recipientMode: mode, selectedRecipients: mode === "selected" ? terpilih.map((r) => ({ fileName: r.fileName, email: r.email })) : undefined })}
                     facts={[
                         ["Tanggal laporan", `${tanggalPanjang(hasil.reportDate)} (tanggal penjualan terakhir di berkas)`],
-                        ["Mode", `${closing ? "Closing" : "Harian"} · terkunci setelah kirim pertama`],
+                        ["Mode", `${closing ? "Closing" : "Harian"} · tidak bisa diganti setelah kiriman pertama`],
                         ["Penerima", `${berkasTerpilih} berkas · ${terpilih.length} alamat${dilewati ? `; ${dilewati} dilewati` : ""}${hasil.unmatchedReportKeywords?.length ? `; ${hasil.unmatchedReportKeywords.join(", ")} tidak dikirim` : ""}`],
                         ["Dashboard", "Sudah diperbarui saat diproses; tidak berubah lagi"],
                     ]} />
@@ -328,7 +330,7 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
             <ConfirmDialog open={dialog === "kirimUlang"} onClose={() => { setDialog(null); setRunUlang(null); }} title={`Kirim ulang ${gagalPenerima} email yang gagal?`} tag="Kirim ulang" confirmLabel={`Kirim ulang ${gagalPenerima} email`}
                 onConfirm={() => runUlang ? kirim(runUlang.id, { isClosing: modeDariNote(runUlang.note) === "closing", recipientMode: "all" }) : undefined}
                 facts={[
-                    ["Run", runUlang ? `Laporan ${tanggalPendek(runUlang.reportDate)} · ${runUlang.penerima.sent ?? 0} terkirim` : ""],
+                    ["Laporan", runUlang ? `${tanggalPendek(runUlang.reportDate)} · ${runUlang.penerima.sent ?? 0} terkirim` : ""],
                     ["Dikirim ulang", "Penerima berstatus gagal atau tertunda"],
                     ["Yang sudah terkirim", "Dilewati"],
                 ]} />

@@ -77,7 +77,7 @@ export async function getNextOffBatchNumber(input: {
     const tahun = String(input.tahun || "").trim();
     const source = normalizeOffNumberSource(input.createdByRole);
     if (!principleCode || !bulan || !tahun) {
-        throw new Error("Principle, bulan, dan tahun wajib diisi untuk membuat No Pengajuan otomatis.");
+        throw new Error("Principal, bulan, dan tahun wajib diisi untuk membuat No pengajuan otomatis.");
     }
 
     const rows = await db
@@ -170,11 +170,12 @@ export function canActorAccessOffData(actor: OffActor | null) {
     return Boolean(actor && actor.role !== "unknown" && actor.role !== "sales");
 }
 
-export async function getBatchWithItems(batchId: string) {
-    const [batch] = await db.select().from(offBatch).where(eq(offBatch.id, batchId));
+// executor = tx: dibaca ulang di bawah kunci baris batch (refund).
+export async function getBatchWithItems(batchId: string, executor: Pick<typeof db, "select"> = db) {
+    const [batch] = await executor.select().from(offBatch).where(eq(offBatch.id, batchId));
     if (!batch) return null;
-    const items = await db.select().from(offBatchItem).where(eq(offBatchItem.batchId, batchId)).orderBy(asc(offBatchItem.itemNo));
-    const payments = await db.select().from(offPayment).where(eq(offPayment.batchId, batchId)).orderBy(asc(offPayment.paymentNo));
+    const items = await executor.select().from(offBatchItem).where(eq(offBatchItem.batchId, batchId)).orderBy(asc(offBatchItem.itemNo));
+    const payments = await executor.select().from(offPayment).where(eq(offPayment.batchId, batchId)).orderBy(asc(offPayment.paymentNo));
     return { batch, items, payments };
 }
 

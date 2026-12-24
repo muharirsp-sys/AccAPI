@@ -72,15 +72,15 @@ export default function KuotaPromo({ permKeys }: { permKeys: string[] }) {
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Penjualan</span></li><li><Link href="/orders">Order Masuk</Link></li><li><span aria-current="page">Kuota Promo</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Penjualan</span></li><li><Link href="/orders">Order Masuk</Link></li><li><span aria-current="page">Kuota Promo</span></li></ol></nav>
                 <div className="fi-page-bar"><h1>Kuota Promo</h1></div>
                 <p>Diskon dari pembelian hanya boleh keluar sebanyak barang yang dibeli dengan diskon itu.</p>
-                <details><summary>Cara kuota dipotong</summary><p className="fi-small">Tiap order (Order Baru, Order Sales, tarikan) memotong sisa. Baris yang melebihi sisa tidak mendapat diskon, dan bonus yang melebihi sisa tidak diberikan. Program berkuota adalah baris Summary yang keterangannya memuat &quot;kuota beli&quot;.</p></details>
+                <details><summary>Cara kuota dipotong</summary><p className="fi-small">Setiap order baru (dari petugas atau Order Sales) memotong sisa kuota. Baris yang melebihi sisa tidak mendapat diskon, dan bonus yang melebihi sisa tidak diberikan. Program berkuota adalah baris Summary yang keterangannya berisi &quot;kuota beli&quot;.</p></details>
             </header>
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.teks} onClose={() => setPesan(null)} />}
 
             {data.status === "galat" && !daftar ? (
-                <MessageStrip tone="neg" title="Kuota promo tidak terbaca.">{data.error} <button type="button" className="fi-btn fi-btn--tertiary" onClick={muat}>Coba lagi</button></MessageStrip>
+                <MessageStrip tone="neg" title="Kuota promo gagal dimuat.">{data.error} <button type="button" className="fi-btn fi-btn--tertiary" onClick={muat}>Coba lagi</button></MessageStrip>
             ) : !daftar ? <Skeleton rows={4} label="Memuat kuota promo" /> : daftar.surat.length === 0 ? (
                 <MessageStrip tone="warn" title="Belum ada program berkuota yang terbit.">Terbitkan Summary dengan keterangan &quot;kuota beli&quot; pada baris programnya.</MessageStrip>
             ) : daftar.surat.map((s) => {
@@ -114,9 +114,9 @@ export default function KuotaPromo({ permKeys }: { permKeys: string[] }) {
             {daftar && daftar.surat.length > 0 && (
                 <section className="fi-panel" aria-label="Hitung budget">
                     <h2>Hitung budget dari Accurate</h2>
-                    {!bolehAtur ? <p className="fi-small fi-why">Mengatur budget butuh izin ubah Summary.</p> : (
+                    {!bolehAtur ? <p className="fi-small fi-why">Anda hanya bisa melihat. Mengatur budget butuh izin ubah Summary.</p> : (
                         <>
-                            <p className="fi-small fi-muted">Unggah Rincian Faktur Pembelian dan Rincian Faktur Penjualan cabang principal, dengan kolom Diskon %. Budget = qty beli berdiskon sesuai surat, dikurangi qty yang terjual dengan diskon sama sebelum program mulai.</p>
+                            <p className="fi-small fi-muted">Unggah Rincian Faktur Pembelian dan Rincian Faktur Penjualan cabang principal, dengan kolom Diskon %. Budget = jumlah yang dibeli dengan diskon sesuai surat, dikurangi jumlah yang terjual dengan diskon sama sebelum program mulai.</p>
                             <div className="flex flex-wrap items-end gap-3">
                                 <FormField label="Surat program" required>{(a) => (
                                     <select {...a} className="fi-input" value={pilihan} onChange={(e) => { setSurat(e.target.value); setHitung(null); }}>
@@ -127,7 +127,7 @@ export default function KuotaPromo({ permKeys }: { permKeys: string[] }) {
                                 <FormField label="Rincian Faktur Penjualan (.xlsx)" required>{(a) => (
                                     <input {...a} type="file" accept=".xlsx" onChange={(e) => { setJual(e.target.files?.[0] ?? null); setHitung(null); }} />)}</FormField>
                                 <Button variant="primary" busy={kerja === "hitung"} disabled={!beli || !jual || Boolean(kerja)}
-                                    disabledReason={!beli || !jual ? "Pilih kedua berkas ekspor Accurate" : undefined} onClick={hitungBudget}>Hitung</Button>
+                                    disabledReason={!beli || !jual ? "Pilih kedua berkas dari Accurate" : undefined} onClick={hitungBudget}>Hitung</Button>
                             </div>
                         </>
                     )}
@@ -135,11 +135,11 @@ export default function KuotaPromo({ permKeys }: { permKeys: string[] }) {
                         <>
                             <div className="fi-tablescroll" tabIndex={0} role="group" aria-label="Pratinjau budget">
                                 <table className="fi-table"><caption className="sr-only">Pratinjau budget {hitung.surat_program}</caption>
-                                    <thead><tr><th>Barang</th><th className="text-right">Dibeli berdiskon surat</th><th className="text-right">Sudah keluar (sebelum {hitung.sebelum})</th><th className="text-right">Budget</th></tr></thead>
+                                    <thead><tr><th>Barang</th><th className="text-right">Dibeli dengan diskon surat</th><th className="text-right">Sudah keluar (sebelum {hitung.sebelum})</th><th className="text-right">Budget</th></tr></thead>
                                     <tbody>
                                         {hitung.baris.map((b) => (
                                             <tr key={b.kode}>
-                                                <td><span className="fi-mono">{b.kode}</span><span className="fi-sub">{b.nama || "tidak ada pembelian berdiskon surat"}</span>
+                                                <td><span className="fi-mono">{b.kode}</span><span className="fi-sub">{b.nama || "tidak ada pembelian dengan diskon surat"}</span>
                                                     {b.tak_terhitung.length > 0 && <span className="fi-sub fi-why">Tidak terhitung (satuan): {b.tak_terhitung.join("; ")}</span>}</td>
                                                 <td className="text-right fi-tnum">{b.satuan ? qty(b.beli, b.satuan, b.isi) : KOSONG}<span className="fi-sub">{pola(b.pola_beli)}</span></td>
                                                 <td className="text-right fi-tnum">{b.satuan ? qty(b.keluar, b.satuan, b.isi) : KOSONG}<span className="fi-sub">{pola(b.pola_keluar)}</span></td>
@@ -150,7 +150,7 @@ export default function KuotaPromo({ permKeys }: { permKeys: string[] }) {
                                 </table>
                             </div>
                             <Button variant="primary" busy={kerja === "simpan"} disabled={Boolean(kerja)} onClick={simpan}>Simpan budget {hitung.surat_program}</Button>
-                            <p className="fi-small fi-muted">Simpan mengganti budget surat ini; order yang sudah tersimpan tetap memotongnya.</p>
+                            <p className="fi-small fi-muted">Budget lama surat ini diganti. Order yang sudah tersimpan tetap memotong kuotanya.</p>
                         </>
                     )}
                 </section>

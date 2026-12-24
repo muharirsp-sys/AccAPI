@@ -32,13 +32,13 @@ const VOID_REASON_MAX = 500;
 export async function POST(request: Request, context: Context) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     if (actor.role !== "admin" && actor.role !== "claim") {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_PAYMENT_FORBIDDEN",
-            error: "Hanya role admin atau claim yang dapat void pembayaran.",
+            error: "Hanya admin atau tim Klaim yang bisa membatalkan pembayaran.",
         }, { status: 403 });
     }
 
@@ -50,7 +50,7 @@ export async function POST(request: Request, context: Context) {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_PAYMENT_VOID_REASON_INVALID",
-            error: "Alasan void harus berupa teks.",
+            error: "Alasan pembatalan tidak terbaca. Tulis ulang.",
         }, { status: 400 });
     }
     const reason = body.reason.trim().slice(0, VOID_REASON_MAX);
@@ -58,7 +58,7 @@ export async function POST(request: Request, context: Context) {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_PAYMENT_VOID_REASON_REQUIRED",
-            error: "Alasan void wajib diisi.",
+            error: "Alasan pembatalan wajib diisi.",
         }, { status: 400 });
     }
 
@@ -76,7 +76,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 404,
                         code: "CLAIM_SUBMISSION_NOT_FOUND",
-                        message: "Claim Submission tidak ditemukan untuk workflow ini.",
+                        message: "Berkas klaim tidak ditemukan. Muat ulang halaman.",
                     },
                 } as const;
             }
@@ -85,7 +85,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 409,
                         code: "CLAIM_PAYMENT_VOID_SUBMISSION_CLOSED",
-                        message: "Submission sudah Closed; payment tidak dapat di-void.",
+                        message: "Berkas ini sudah ditutup, jadi pembayarannya tidak bisa dibatalkan.",
                     },
                 } as const;
             }
@@ -102,7 +102,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 404,
                         code: "CLAIM_PAYMENT_NOT_FOUND",
-                        message: "Pembayaran tidak ditemukan untuk submission ini.",
+                        message: "Pembayaran tidak ditemukan di berkas ini.",
                     },
                 } as const;
             }
@@ -111,7 +111,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 409,
                         code: "CLAIM_PAYMENT_ALREADY_VOIDED",
-                        message: "Pembayaran ini sudah pernah di-void.",
+                        message: "Pembayaran ini sudah dibatalkan.",
                     },
                 } as const;
             }
@@ -128,7 +128,7 @@ export async function POST(request: Request, context: Context) {
                     error: {
                         status: 409,
                         code: "CLAIM_PAYMENT_VOID_CLOSED",
-                        message: "Tidak dapat void pembayaran pada workflow yang sudah Closed.",
+                        message: "Klaim ini sudah ditutup, jadi pembayarannya tidak bisa dibatalkan.",
                     },
                 } as const;
             }
@@ -273,7 +273,7 @@ export async function POST(request: Request, context: Context) {
         console.error("[CLAIM SUBMISSION PAYMENT VOID ERROR]", error);
         return NextResponse.json({
             ok: false,
-            error: "Gagal void pembayaran submission.",
+            error: "Pembayaran gagal dibatalkan. Coba lagi.",
         }, { status: 500 });
     }
 }

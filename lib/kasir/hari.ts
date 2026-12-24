@@ -218,7 +218,7 @@ async function angkaAman<T>(apa: string, fn: () => Promise<T>): Promise<T> {
         return await fn();
     } catch (e) {
         if (!(e instanceof RangeError)) throw e;
-        throw new GalatKasir(422, "ANGKA_TIDAK_SAH", `Nominal ${apa} tersimpan tidak sah (${e.message}). Hari ini tidak bisa dihitung. Minta IT memeriksa data tersimpan.`);
+        throw new GalatKasir(422, "ANGKA_TIDAK_SAH", `Ada nominal ${apa} yang salah di data tersimpan (${e.message}). Hari ini tidak bisa dihitung. Minta IT memeriksanya.`);
     }
 }
 
@@ -230,7 +230,7 @@ export async function muatDalam(tx: Db | Tx, tanggal: string, databaseId: string
     const tk = databaseId ? await tx.select().from(kasirTakTeralokasiCatatan)
         .where(and(eq(kasirTakTeralokasiCatatan.tanggal, tanggal), eq(kasirTakTeralokasiCatatan.databaseId, databaseId)))
         .orderBy(asc(kasirTakTeralokasiCatatan.id)) : [];
-    const cache = databaseId ? await angkaAman("cache pelunasan", () => muatPelunasanDalam(tx, databaseId, tanggal))
+    const cache = databaseId ? await angkaAman("pelunasan", () => muatPelunasanDalam(tx, databaseId, tanggal))
         : { status: null, pelunasan: [] as Pelunasan[] };
     const orang = await muatPetaOrang(tx, tanggal);
     const laporan = await angkaAman("laporan Sales", () => muatLaporan(tx, tanggal));
@@ -251,13 +251,13 @@ export async function muatDalam(tx: Db | Tx, tanggal: string, databaseId: string
     const terakhir = new Map<string, BarisSetoran>();
     for (const s of setoran) if ((terakhir.get(s.salesmanKode)?.revisi ?? 0) < s.revisi) terakhir.set(s.salesmanKode, s);
     const jumlah = (xs: number[]) => xs.reduce((a, x) => a + Math.abs(x), 0);
-    for (const [apa, n] of [["setoran (revisi terakhir)", jumlah([...terakhir.values()].map((s) => s.tunai + s.transfer + s.giro))],
+    for (const [apa, n] of [["setoran", jumlah([...terakhir.values()].map((s) => s.tunai + s.transfer + s.giro))],
         ["laporan Sales", jumlah(laporan.flatMap((l) => l.bagian.map((b) => b.sen)))],
-        ["pelunasan (chequeAmount)", jumlah(cache.pelunasan.map((p) => p.chequeAmount))],
-        ["baris faktur (invoicePayment)", jumlah(cache.pelunasan.flatMap((p) => p.faktur.map((f) => f.invoicePayment)))]] as const) {
+        ["pelunasan", jumlah(cache.pelunasan.map((p) => p.chequeAmount))],
+        ["baris faktur", jumlah(cache.pelunasan.flatMap((p) => p.faktur.map((f) => f.invoicePayment)))]] as const) {
         if (n > BATAS_HARI_SEN) {
             throw new GalatKasir(422, "ANGKA_TIDAK_SAH", `Jumlah ${apa} tanggal ${tanggal} melebihi batas aman Rp 10 triliun. Hari ini tidak bisa dihitung. `
-                + "Minta IT memeriksa data tersimpan (tabel jejak append-only, perbaikan oleh role pemilik).");
+                + "Minta IT memeriksa data tersimpan.");
         }
     }
     const hasil = rekonsiliasiHari({ tanggal, pelunasan: cache.pelunasan, peta: orang.peta, laporan,
@@ -357,8 +357,8 @@ const TAK_DIKENAL = "(akun tak dikenal)";
 function pesanBelumLengkap(b: StatusBaca): string {
     const n = b.jumlahDaftar !== null && b.sisaDetail !== null ? ` (${b.jumlahDaftar - b.sisaDetail}/${b.jumlahDaftar})` : "";
     const sebab = {
-        belum_dibaca: "Pelunasan Incaso tanggal ini belum pernah dibaca. Tekan Segarkan.",
-        berjalan: b.aktif ? "Pelunasan Incaso sedang dibaca." : "Pembaca pelunasan Incaso terhenti. Tekan Segarkan.",
+        belum_dibaca: "Pelunasan Incaso tanggal ini belum pernah dibaca. Tekan Muat ulang pelunasan.",
+        berjalan: b.aktif ? "Pelunasan Incaso sedang dibaca." : "Pembacaan pelunasan Incaso terhenti. Tekan Muat ulang pelunasan.",
         sebagian: `Pelunasan Incaso baru terbaca sebagian${n}.`,
         gagal: `Pelunasan Incaso gagal dibaca${b.pesan ? `: ${b.pesan}` : "."}`,
         lengkap: "",
@@ -510,13 +510,13 @@ export async function muatHari(tanggal: string, o: { orang: string | null }, dep
 // ---------------------------------------------------------------------------------------------------------------------
 
 const objek = (raw: unknown): Record<string, unknown> => {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw salah("badan", "Badan permintaan harus objek JSON.");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw salah("badan", "Isian tidak terbaca. Muat ulang halaman lalu coba lagi.");
     return raw as Record<string, unknown>;
 };
 
 /** Tanggal sah YYYY-MM-DD, tanggal yang ada, tidak di masa depan WITA (jam server). */
 export function uraiTanggal(t: unknown, sekarang: Date): string {
-    if (!tanggalSah(t)) throw salah("tanggal", "Tanggal wajib YYYY-MM-DD dan tanggal yang ada.");
+    if (!tanggalSah(t)) throw salah("tanggal", "Tanggal tidak benar. Pilih tanggalnya lagi.");
     const hariIni = todayWita(sekarang);
     if (t > hariIni) throw salah("tanggal", `Tanggal ${t} belum tiba (hari ini ${hariIni} WITA).`);
     return t;
@@ -526,15 +526,15 @@ export function uraiTanggal(t: unknown, sekarang: Date): string {
 function uraiNominal(v: unknown, field: string, bertanda = false, maks = BATAS_HARI_SEN): Sen {
     const t = typeof v === "string" ? v.trim() : null;
     if (t === null || !(bertanda ? /^-?\d+(\.\d{1,2})?$/ : /^\d+(\.\d{1,2})?$/).test(t)) {
-        throw salah(field, `Nominal ${field} tidak sah: teks angka${bertanda ? "" : " tidak negatif"}, maks. 2 desimal, tanpa pemisah ribuan (contoh "1250000").`);
+        throw salah(field, `Nominal ${field.replace("angka.", "")} tidak terbaca. Isi angka${bertanda ? "" : " tanpa tanda minus"}, paling banyak 2 angka di belakang koma.`);
     }
     let sen: Sen;
     try {
         sen = keSen(t);
     } catch {
-        throw salah(field, `Nominal ${field} di luar batas.`);
+        throw salah(field, `Nominal ${field.replace("angka.", "")} terlalu besar.`);
     }
-    if (Math.abs(sen) > maks) throw salah(field, `Nominal ${field} melebihi batas ${rupiahSen(maks)}.`);
+    if (Math.abs(sen) > maks) throw salah(field, `Nominal ${field.replace("angka.", "")} melebihi batas ${rupiahSen(maks)}.`);
     return sen;
 }
 const rupiahSen = (sen: Sen) => `Rp ${(sen / 100).toLocaleString("id-ID")}`;
@@ -542,18 +542,20 @@ const rupiahSen = (sen: Sen) => `Rp ${(sen / 100).toLocaleString("id-ID")}`;
 /** Panjang = CODE POINT (sama dengan char_length Postgres), bukan unit UTF-16 `.length`: 8 emoji = 8, bukan 16 (tinjauan A RENDAH 6). */
 const panjang = (t: string) => [...t].length;
 
+const LABEL_ISIAN: Record<string, string> = { noFormKasir: "Nomor Form Kasir", giroNomor: "Nomor BG", bank: "Bank", ganti: "Setoran yang dikoreksi", catatan: "Catatan" };
+
 function teksOpsional(v: unknown, field: string, maks: number): string | null {
     if (v === undefined || v === null) return null;
-    if (typeof v !== "string") throw salah(field, `${field} harus teks.`);
+    if (typeof v !== "string") throw salah(field, `${LABEL_ISIAN[field] ?? field} tidak terbaca. Isi ulang.`);
     const t = v.trim();
-    if (panjang(t) > maks) throw salah(field, `${field} maksimal ${maks} huruf.`);
+    if (panjang(t) > maks) throw salah(field, `${LABEL_ISIAN[field] ?? field} maksimal ${maks} karakter.`);
     return t || null;
 }
 
 function teksWajib(v: unknown, field: string, min: number, maks: number, apa: string): string {
     const t = typeof v === "string" ? v.trim() : "";
-    if (panjang(t) < min) throw salah(field, `${apa} wajib diisi minimal ${min} huruf.`);
-    if (panjang(t) > maks) throw salah(field, `${apa} maksimal ${maks} huruf.`);
+    if (panjang(t) < min) throw salah(field, `${apa} wajib diisi minimal ${min} karakter.`);
+    if (panjang(t) > maks) throw salah(field, `${apa} maksimal ${maks} karakter.`);
     return t;
 }
 
@@ -586,7 +588,7 @@ export interface IsianSetoran {
 export function uraiSetoran(raw: unknown, sekarang: Date, adaBerkas: boolean): IsianSetoran {
     const r = objek(raw);
     const tanggal = uraiTanggal(r.tanggal, sekarang);
-    if (typeof r.orang !== "string") throw salah("orang", "Orang (kode salesman) wajib diisi.");
+    if (typeof r.orang !== "string") throw salah("orang", "Pilih pegawai dulu.");
     const orang = r.orang.trim();
     if (orang === TANPA_SALESMAN) throw salah("orang", "Setoran tidak bisa dicatat untuk Tanpa salesman. Pilih pegawai.");
     if (panjang(orang) > 100) throw salah("orang", "Kode orang terlalu panjang.");
@@ -598,7 +600,7 @@ export function uraiSetoran(raw: unknown, sekarang: Date, adaBerkas: boolean): I
     if (total > 0 && !noFormKasir) throw salah("noFormKasir", "Nomor Form Kasir wajib diisi untuk setoran lebih dari 0.");
     const giroNomor = teksOpsional(r.giroNomor, "giroNomor", 100);
     const jt = r.giroJatuhTempo === undefined || r.giroJatuhTempo === null || r.giroJatuhTempo === "" ? null : r.giroJatuhTempo;
-    if (jt !== null && !tanggalSah(jt)) throw salah("giroJatuhTempo", "Tanggal jatuh tempo Giro wajib YYYY-MM-DD dan tanggal yang ada.");
+    if (jt !== null && !tanggalSah(jt)) throw salah("giroJatuhTempo", "Tanggal jatuh tempo Giro tidak benar. Pilih tanggalnya lagi.");
     if (jt !== null) {
         const bawah = geserHari(tanggal, -GIRO_MUNDUR_HARI);
         const atas = `${Number(tanggal.slice(0, 4)) + 1}${tanggal.slice(4)}`; // 29 Feb -> "YYYY-02-29" tahun depan: batas teks tetap benar
@@ -613,22 +615,22 @@ export function uraiSetoran(raw: unknown, sekarang: Date, adaBerkas: boolean): I
     const ganti = teksOpsional(r.ganti, "ganti", 100);
     const kiriman = typeof r.kiriman === "string" ? r.kiriman.toLowerCase() : "";
     if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(kiriman)) throw salah("kiriman", "Halaman Kasir sudah diperbarui. Muat ulang halaman lalu catat lagi.");
-    if (r.buktiLama !== undefined && typeof r.buktiLama !== "boolean") throw salah("buktiTransfer", "buktiLama harus true/false.");
+    if (r.buktiLama !== undefined && typeof r.buktiLama !== "boolean") throw salah("buktiTransfer", "Pilihan bukti tidak terbaca. Muat ulang halaman lalu coba lagi.");
     const buktiLama = r.buktiLama === true;
     if (transfer > 0 && !adaBerkas && !buktiLama) throw salah("buktiTransfer", "Bukti transfer (foto/PDF) wajib diunggah untuk setoran Transfer.");
     if (transfer === 0 && (adaBerkas || buktiLama)) throw salah("buktiTransfer", "Bukti transfer hanya untuk setoran Transfer lebih dari 0.");
     if (buktiLama && ganti === null) throw salah("buktiTransfer", "Bukti sebelumnya hanya untuk koreksi setoran. Setoran baru butuh bukti baru.");
-    if (adaBerkas && buktiLama) throw salah("buktiTransfer", "Pilih salah satu: unggah bukti baru ATAU pakai bukti revisi sebelumnya.");
+    if (adaBerkas && buktiLama) throw salah("buktiTransfer", "Pilih salah satu: unggah bukti baru, atau pakai bukti sebelumnya.");
     const catatan = teksOpsional(r.catatan, "catatan", 500);
-    if (!Array.isArray(r.dasar) || r.dasar.length > 50) throw salah("dasar", "dasar wajib larik { kode, revisi } dari GET /api/kasir.");
+    if (!Array.isArray(r.dasar) || r.dasar.length > 50) throw salah("dasar", "Data di layar sudah lama. Muat ulang halaman lalu coba lagi.");
     const dasar = r.dasar.map((d) => {
         const x = d as { kode?: unknown; revisi?: unknown } | null;
         if (!x || typeof x.kode !== "string" || !x.kode.trim() || !Number.isSafeInteger(x.revisi) || (x.revisi as number) < 1) {
-            throw salah("dasar", "dasar wajib larik { kode, revisi } dari GET /api/kasir.");
+            throw salah("dasar", "Data di layar sudah lama. Muat ulang halaman lalu coba lagi.");
         }
         return { kode: x.kode.trim(), revisi: x.revisi as number };
     });
-    if (new Set(dasar.map((d) => d.kode)).size !== dasar.length) throw salah("dasar", "dasar memuat kode ganda.");
+    if (new Set(dasar.map((d) => d.kode)).size !== dasar.length) throw salah("dasar", "Data di layar sudah lama. Muat ulang halaman lalu coba lagi.");
     return { tanggal, kiriman, orang, tunai, transfer, giro, noFormKasir, giroNomor, giroJatuhTempo: jt as string | null, bank, ganti, buktiLama, catatan, dasar };
 }
 
@@ -641,28 +643,28 @@ export function uraiJelaskan(raw: unknown, sekarang: Date): IsianJelaskan {
     const tanggal = uraiTanggal(r.tanggal, sekarang);
     const angka = (r.angka && typeof r.angka === "object" ? r.angka : {}) as Record<string, unknown>;
     if (r.jenis === "selisih") {
-        if (typeof r.orang !== "string" || panjang(r.orang) > 100) throw salah("orang", "Orang (kode salesman; \"\" = Tanpa salesman) wajib diisi.");
+        if (typeof r.orang !== "string" || panjang(r.orang) > 100) throw salah("orang", "Pilih orang yang selisihnya dijelaskan.");
         const pelunasan = uraiNominal(angka.pelunasan, "angka.pelunasan");
         const setoran = uraiNominal(angka.setoran, "angka.setoran");
         const laporan = angka.laporan === undefined || angka.laporan === null ? null : uraiNominal(angka.laporan, "angka.laporan");
         const penjelasan = teksWajib(r.penjelasan, "penjelasan", ALASAN_BUKA_MIN, PENJELASAN_MAKS, "Penjelasan");
-        if (!TINDAK_LANJUT.includes(r.tindakLanjut as TindakLanjut)) throw salah("tindakLanjut", "Tindak lanjut wajib dipilih (setor susulan / koreksi Incaso / lapor OM).");
+        if (!TINDAK_LANJUT.includes(r.tindakLanjut as TindakLanjut)) throw salah("tindakLanjut", "Pilih tindak lanjut: setor susulan, pelunasan Incaso dikoreksi, atau lapor ke OM.");
         return { tanggal, jenis: "selisih", orang: r.orang.trim(), pelunasan, setoran, laporan, penjelasan, tindakLanjut: r.tindakLanjut as TindakLanjut };
     }
     if (r.jenis === "tak_teralokasi") {
-        if (!Number.isSafeInteger(r.pelunasanId) || (r.pelunasanId as number) <= 0) throw salah("pelunasanId", "pelunasanId wajib bilangan bulat positif.");
+        if (!Number.isSafeInteger(r.pelunasanId) || (r.pelunasanId as number) <= 0) throw salah("pelunasanId", "Pelunasan tidak dikenali. Muat ulang halaman.");
         const sisa = uraiNominal(angka.sisa, "angka.sisa", true);
         if (sisa === 0) throw salah("angka.sisa", "Sisa tak teralokasi tidak boleh 0.");
         const penjelasan = teksWajib(r.penjelasan, "penjelasan", ALASAN_BUKA_MIN, PENJELASAN_MAKS, "Penjelasan");
         return { tanggal, jenis: "tak_teralokasi", pelunasanId: r.pelunasanId as number, sisa, penjelasan };
     }
-    throw salah("jenis", "jenis wajib \"selisih\" atau \"tak_teralokasi\".");
+    throw salah("jenis", "Yang dijelaskan tidak dikenali. Muat ulang halaman.");
 }
 
 export function uraiTutup(raw: unknown, sekarang: Date): { tanggal: string; sidik: string } {
     const r = objek(raw);
     const tanggal = uraiTanggal(r.tanggal, sekarang);
-    if (typeof r.sidik !== "string" || !/^[0-9a-f]{16}$/.test(r.sidik)) throw salah("sidik", "sidik wajib dari GET /api/kasir (muat ulang halaman).");
+    if (typeof r.sidik !== "string" || !/^[0-9a-f]{16}$/.test(r.sidik)) throw salah("sidik", "Data di layar sudah lama. Muat ulang halaman lalu tutup lagi.");
     return { tanggal, sidik: r.sidik };
 }
 
@@ -718,7 +720,7 @@ export async function catatSetoran(isian: IsianSetoran & { buktiBaru: string | n
             const sama = sekarangDasar.length === isian.dasar.length
                 && sekarangDasar.every((x) => isian.dasar.some((d) => d.kode === x.kode && d.revisi === x.revisi));
             if (!sama) {
-                throw new GalatKasir(409, "SETORAN_BERUBAH", "Setoran orang ini sudah berubah sejak halaman dimuat (klik ganda atau user lain). Periksa revisi terbaru.", {
+                throw new GalatKasir(409, "SETORAN_BERUBAH", "Setoran orang ini sudah berubah sejak halaman dimuat. Periksa isi terbarunya.", {
                     keadaan: { orang, dasar: sekarangDasar, setoranPerKode: baris.setoranPerKode.map((x) => ({ kode: x.kode, revisi: x.revisi, tunai: T(x.tunai),
                         transfer: T(x.transfer), giro: T(x.giro), total: T(x.total) })),
                     setoran: baris.setoran ? { tunai: T(baris.setoran.tunai), transfer: T(baris.setoran.transfer), giro: T(baris.setoran.giro),
@@ -765,7 +767,7 @@ export async function catatSetoran(isian: IsianSetoran & { buktiBaru: string | n
         });
     } catch (e) {
         if (!(e instanceof GalatKasir) && kodePg(e) === "23505") {
-            throw new GalatKasir(409, "SETORAN_BERUBAH", "Setoran orang ini baru saja dicatat user lain. Muat ulang dan periksa revisi terbaru.", { keadaan: null });
+            throw new GalatKasir(409, "SETORAN_BERUBAH", "Setoran orang ini baru saja dicatat orang lain. Muat ulang dan periksa isi terbarunya.", { keadaan: null });
         }
         throw e;
     }
@@ -788,12 +790,12 @@ export async function jelaskan(isian: IsianJelaskan, oleh: string, deps: DepsHar
             const orang = isian.orang ? orangDariKode(isian.orang, isian.tanggal, m.peta) : TANPA_SALESMAN;
             const b = m.hasil.baris.find((x) => x.orang === orang);
             if (!b || !menghalangi(b.status)) {
-                throw new GalatKasir(409, "TIDAK_PERLU_DIJELASKAN", "Baris ini sudah klop atau tidak ada lagi, jadi tidak perlu dijelaskan.", { keadaan: { status: b?.status ?? null } });
+                throw new GalatKasir(409, "TIDAK_PERLU_DIJELASKAN", "Baris ini sudah cocok atau tidak ada lagi, jadi tidak perlu dijelaskan.", { keadaan: { status: b?.status ?? null } });
             }
             const setoran = b.setoran?.total ?? 0;
             const laporan = b.laporan?.total ?? null;
             if (b.pelunasan !== isian.pelunasan || setoran !== isian.setoran || laporan !== isian.laporan) {
-                throw new GalatKasir(409, "ANGKA_BERUBAH", "Angka laporan/pelunasan/setoran sudah berubah sejak halaman dimuat. Periksa angka terbaru lalu jelaskan lagi.", {
+                throw new GalatKasir(409, "ANGKA_BERUBAH", "Angka laporan, pelunasan, atau setoran sudah berubah sejak halaman dimuat. Periksa angka terbaru lalu jelaskan lagi.", {
                     keadaan: { angka: { pelunasan: T(b.pelunasan), setoran: T(setoran), laporan: laporan === null ? null : T(laporan) }, status: b.status } });
             }
             const akhir = m.catatan.filter((c) => orangDariKode(c.salesmanKode, isian.tanggal, m.peta) === orang && c.pelunasan === b.pelunasan
@@ -840,10 +842,10 @@ export async function tutupHari(isian: { tanggal: string; sidik: string }, oleh:
             if (!databaseId || m.baca === null) throw new GalatKasir(503, "SESI_SINKRON", PESAN_SESI_SINKRON);
             if (!segarUntukTutup(m.baca, sekarang)) {
                 throw new GalatKasir(409, "BACA_BELUM_SEGAR", m.baca.status === "lengkap"
-                    ? "Pelunasan Incaso terakhir dibaca lebih dari 15 menit lalu. Segarkan dulu sebelum menutup hari."
+                    ? "Pelunasan Incaso terakhir dibaca lebih dari 15 menit lalu. Muat ulang pelunasan dulu sebelum menutup hari."
                     : m.baca.status === "gagal" && m.baca.ditolak.length
-                        ? "Ada pelunasan yang ditolak pembaca. Perbaiki di Accurate; hari tidak bisa ditutup sampai terbaca lengkap."
-                        : "Pelunasan Incaso belum terbaca lengkap. Segarkan dulu sebelum menutup hari.",
+                        ? "Ada pelunasan yang tidak bisa dibaca. Perbaiki di Accurate; hari tidak bisa ditutup sampai terbaca lengkap."
+                        : "Pelunasan Incaso belum terbaca lengkap. Muat ulang pelunasan dulu sebelum menutup hari.",
                     { keadaan: { baca: await publikkan(m.baca, { nama: deps.nama }), segarUntukTutup: false } });
             }
             await deps.jeda("tutup:sesudah-baca");

@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
     if (gate.response) return gate.response;
     const bulan = Number(req.nextUrl.searchParams.get("month"));
     const tahun = Number(req.nextUrl.searchParams.get("year"));
-    if (!periodeSah(bulan, tahun)) return NextResponse.json({ error: "Periode tidak valid." }, { status: 400 });
+    if (!periodeSah(bulan, tahun)) return NextResponse.json({ error: "Periode salah." }, { status: 400 });
     return NextResponse.json({ ikut: await getDaftar(spvIkutKey(bulan, tahun), []) });
 }
 
@@ -32,14 +32,14 @@ export async function PATCH(req: NextRequest) {
     // Tombol ini MENAIKKAN nominal SPV. SPV/SM yang ter-scope tidak boleh menyalakannya untuk
     // dirinya sendiri — hanya pemegang izin lihat-semua (admin/Finance).
     if (!canSeeAllInsentif(gate.perms)) {
-        return NextResponse.json({ error: "Hanya admin/Finance yang boleh mengubah hitungan principal SPV." }, { status: 403 });
+        return NextResponse.json({ error: "Hanya admin atau Finance yang boleh mengubah hitungan SPV." }, { status: 403 });
     }
 
     let body: Record<string, unknown>;
     try {
         body = (await req.json()) ?? {};
     } catch {
-        return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+        return NextResponse.json({ error: "Data yang dikirim tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
     const spvName = typeof body.spvName === "string" ? body.spvName.trim() : "";
     const principle = typeof body.principle === "string" ? body.principle.trim() : "";
@@ -49,9 +49,9 @@ export async function PATCH(req: NextRequest) {
     if (!spvName || !principle) {
         return NextResponse.json({ error: "Nama SPV dan Principal wajib diisi." }, { status: 400 });
     }
-    if (!periodeSah(bulan, tahun)) return NextResponse.json({ error: "Periode tidak valid." }, { status: 400 });
+    if (!periodeSah(bulan, tahun)) return NextResponse.json({ error: "Periode salah." }, { status: 400 });
     // Boolean ketat: "false" (string) yang lolos sebagai truthy akan MENYALAKAN tombolnya.
-    if (typeof ikut !== "boolean") return NextResponse.json({ error: "ikut harus true/false." }, { status: 400 });
+    if (typeof ikut !== "boolean") return NextResponse.json({ error: "Pilihan hitung untuk SPV tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
 
     const hasil = await toggleDaftar(spvIkutKey(bulan, tahun), pasanganKey(spvName, principle), ikut, gate.session.user.id);
     return NextResponse.json({ ikut: hasil });

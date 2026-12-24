@@ -17,17 +17,17 @@ def masa_disetujui():
         return _CACHE["masa"]
     secret = os.getenv("CRON_SECRET")
     if not secret:
-        raise ChannelKonfigurasi("CRON_SECRET belum di-set, jadi persetujuan promo tidak bisa ditanyakan ke Next")
+        raise ChannelKonfigurasi("Pengaturan server belum lengkap (CRON_SECRET), jadi persetujuan promo tidak bisa diperiksa. Hubungi Admin.")
     try:
         import requests
         response = requests.get(f"{_base_url()}/api/promo-rule/disetujui", headers={"Authorization": f"Bearer {secret}"}, timeout=5)
         data = response.json() if response.status_code == 200 else {}
     except Exception:  # jaringan, DNS, timeout, jawaban rusak
-        raise ChannelTidakPasti("Tidak bisa menanyakan persetujuan promo ke Next. Coba lagi.") from None
+        raise ChannelTidakPasti("Persetujuan promo tidak bisa diperiksa sekarang. Coba lagi.") from None
     if response.status_code in (401, 403):
-        raise ChannelKonfigurasi("Konfigurasi server: Next menolak kunci layanan FastAPI saat menanyakan persetujuan promo. Hubungi admin sistem.")
+        raise ChannelKonfigurasi("Pengaturan server salah (CRON_SECRET ditolak), jadi persetujuan promo tidak bisa diperiksa. Hubungi Admin.")
     if data.get("ok") is not True or not isinstance(data.get("program"), list):
-        raise ChannelTidakPasti(f"Next tidak menjawab persetujuan promo (HTTP {response.status_code})")
+        raise ChannelTidakPasti(f"Persetujuan promo tidak bisa diperiksa sekarang (kode {response.status_code}). Coba lagi.")
     masa = {}
     for x in data["program"]:
         masa.setdefault(f"{x['draft'][:8]}:{x['program']}"[:80], []).append((x["mulai"] or "", x["akhir"] or "9999-12-31"))

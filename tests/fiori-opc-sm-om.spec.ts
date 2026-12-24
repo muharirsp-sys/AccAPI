@@ -83,8 +83,8 @@ async function mockOpc(page: Page, opsi: Opsi = {}) {
             const id = decodeURIComponent(m[1]);
             if (aksi === "sm-approve") {
                 ubah(id, { status: "Approved by SM", smStatus: "Approved by SM", smNote: body.note, locked: true, omStatus: "Notify OM", smApprovedAt: kini });
-                return r.fulfill(json({ ok: true, message: "Pengajuan disetujui Sales Manager dan notifikasi OM dibuat.", notification: {
-                    to: "operational.manager@company.local", subject: "Pengajuan OFF Approved by SM", status: "sent_mock",
+                return r.fulfill(json({ ok: true, message: "Pengajuan disetujui Sales Manager dan notifikasi untuk OM dicatat.", notification: {
+                    to: "operational.manager@company.local", subject: "Pengajuan OFF disetujui Sales Manager", status: "sent_mock",
                     message: "Ada batch pengajuan OFF yang sudah disetujui Sales Manager dan siap ditinjau OM." } }));
             }
             if (aksi === "sm-return") {
@@ -97,7 +97,7 @@ async function mockOpc(page: Page, opsi: Opsi = {}) {
                     : { status: "OM Approved", omStatus: "Approved", financeStatus: "Waiting Payment", omNote: body.note, locked: true });
                 return r.fulfill(json({ ok: true, message: "ok" }));
             }
-            if (aksi === "refund") return r.fulfill(json({ ok: true, message: "Pengembalian dana #1 berhasil disubmit.", refundId: "rf-1" }));
+            if (aksi === "refund") return r.fulfill(json({ ok: true, message: "Pengembalian dana #1 berhasil diajukan.", refundId: "rf-1" }));
             return r.fulfill(json({ ok: false, error: "tidak dimock" }, 404));
         }
         if (p === "/api/off-program-control/batches") return r.fulfill(opsi.daftar ? opsi.daftar() : json({ ok: true, batches }));
@@ -106,7 +106,7 @@ async function mockOpc(page: Page, opsi: Opsi = {}) {
         if (m[2] === "refund") return r.fulfill(json({ ok: true, refunds: [], summary: id === "b-lebih" ? REFUND_LEBIH : REFUND_KOSONG }));
         if (m[2] === "audit") return r.fulfill(json({ ok: true, audit: [] }));
         const b = batches.find((x) => x.id === id);
-        if (!b) return r.fulfill(json({ ok: false, error: "Batch not found" }, 404));
+        if (!b) return r.fulfill(json({ ok: false, error: "Batch tidak ditemukan." }, 404));
         return r.fulfill(json({
             ok: true, batch: b, items: [item(`${id}-i1`, 1, "TK Mulia", 2_200_000), item(`${id}-i2`, 2, "UD Sejahtera", 2_100_000, { caraBayar: "Tunai", others: false, othersText: null })],
             payments: [], summary: { totalRows: 2, totalNominal: 4_300_000, transfer: 2_200_000, tunai: 2_100_000 },
@@ -140,7 +140,7 @@ test("SM: ringkasan, kelengkapan awal, catatan = draf (penjaga pindah batch), Se
     const detail = detailOf(page);
     await expect(detail.getByRole("heading", { level: 2, name: "007/KINO/10/2026" })).toBeVisible(NAV);
     // Satu angka inti per peran (owner 27 Okt, audit No 104): "Menunggu Anda" dan jumlah semua di pilihan antrean; sisanya label-nilai kecil.
-    const cakupan = main.getByRole("group", { name: "Cakupan antrean" });
+    const cakupan = main.getByRole("group", { name: "Pilih antrean" });
     await expect(cakupan.getByRole("button", { name: /^Menunggu Anda/ })).toHaveText("Menunggu Anda (2)");
     await expect(cakupan.getByRole("button", { name: /^Semua/ })).toHaveText("Semua (7)");
     const angka = main.getByRole("group", { name: "Ringkasan Sales Manager" });
@@ -178,8 +178,8 @@ test("SM: ringkasan, kelengkapan awal, catatan = draf (penjaga pindah batch), Se
     await expect(dlg).toBeHidden();
     expect(tulis).toEqual([{ method: "POST", path: "/api/off-program-control/batches/b-sm1/sm-approve", body: { note: "Cek ulang nominal TK Mulia" } }]);
     await expect(main.getByText("007/KINO/10/2026 disetujui dan diteruskan ke Klaim.")).toBeVisible();
-    await expect(detail.getByText("Notifikasi OM belum terkirim (tiruan).")).toBeVisible();
-    await expect(detail.getByText(/tiruan, tidak dikirim lewat email/)).toBeVisible();
+    await expect(detail.getByText("Notifikasi ke OM belum benar-benar dikirim.")).toBeVisible();
+    await expect(detail.getByText(/hanya dicatat, tidak dikirim lewat email/)).toBeVisible();
     await expect(detail.getByText("Menunggu Klaim").first()).toBeVisible(NAV);
     await expect(detail.getByRole("button", { name: /Setujui…/ })).toHaveCount(0);
     await expect(detail.getByText("Draf belum disimpan")).toHaveCount(0);
@@ -192,7 +192,7 @@ test("SM: ringkasan, kelengkapan awal, catatan = draf (penjaga pindah batch), Se
 });
 
 test("SM Kembalikan: alasan wajib menahan tombol; galat server tampil di dialog dan alasan tetap; payload alasan ter-trim", async ({ page }) => {
-    const tulis = await mockOpc(page, { gagalSekali: { "sm-return": "Batch tidak lagi menunggu review Sales Manager." } });
+    const tulis = await mockOpc(page, { gagalSekali: { "sm-return": "Batch tidak lagi menunggu tinjauan Sales Manager." } });
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/off-program-control?tab=sales&batch=b-sm2", NAV);
     const main = page.locator("main");
@@ -207,7 +207,7 @@ test("SM Kembalikan: alasan wajib menahan tombol; galat server tampil di dialog 
     await dlg.getByRole("textbox", { name: "Alasan pengembalian" }).fill("  Foto display TK Mulia belum ada  ");
     await expect(tombol).toBeEnabled();
     await tombol.click();
-    await expect(dlg.getByRole("alert")).toHaveText("Batch tidak lagi menunggu review Sales Manager.");
+    await expect(dlg.getByRole("alert")).toHaveText("Batch tidak lagi menunggu tinjauan Sales Manager.");
     await expect(dlg.getByRole("textbox", { name: "Alasan pengembalian" })).toHaveValue("  Foto display TK Mulia belum ada  ");
     await page.screenshot({ path: "test-results/fiori-opc-sm-kembali-galat.png" });
     await tombol.click();
@@ -233,7 +233,7 @@ test("SM: batch di tahap lain tanpa aksi tinjauan; pengembalian selisih diajukan
     await expect(detail.getByRole("button", { name: /Setujui|Kembalikan/ })).toHaveCount(0);
     await expect(detail.getByRole("region", { name: "Catatan untuk SPV" })).toHaveCount(0);
     await expect(detail.getByRole("region", { name: "Ajukan pengembalian selisih" })).toHaveCount(0);
-    await expect(footer(page)).toContainText("Tidak ada aksi untuk Anda di batch ini.");
+    await expect(footer(page)).toContainText("Tidak ada yang perlu Anda kerjakan di batch ini.");
 
     await page.goto("/off-program-control?tab=sales&batch=b-lebih", NAV);
     await expect(detail.getByRole("heading", { level: 2, name: "008/HEINZ/09/2026" })).toBeVisible(NAV);
@@ -255,7 +255,7 @@ test("SM: batch di tahap lain tanpa aksi tinjauan; pengembalian selisih diajukan
     await expect(dlg).toBeHidden();
     expect(tulis).toEqual([{ method: "POST", path: "/api/off-program-control/batches/b-lebih/refund", body: {
         refundAmount: 450000, refundMethod: "Transfer", refundDate: "2026-10-07", senderName: "", receiverBank: "BCA 0231", note: "" } }]);
-    await expect(detail.getByText("Pengembalian Rp 450.000 untuk 008/HEINZ/09/2026 diajukan; menunggu verifikasi Keuangan.")).toBeVisible();
+    await expect(detail.getByText("Pengembalian Rp 450.000 untuk 008/HEINZ/09/2026 diajukan dan menunggu verifikasi Keuangan.")).toBeVisible();
     await expect(detail.getByText("Draf belum disimpan")).toHaveCount(0);
     await expect(main.getByText("Batch pindah ke antrean tahap berikutnya.")).toHaveCount(0);
 });
@@ -268,7 +268,7 @@ test("OM: ringkasan antrean langsung, ringkasan persetujuan, catatan = draf, Set
     const detail = detailOf(page);
     await expect(detail.getByRole("heading", { level: 2, name: "002/KINO/10/2026" })).toBeVisible(NAV);
     // Label-nilai kecil, bukan tujuh kartu KPI 36 px (audit No 104).
-    const langsung = main.getByRole("group", { name: "Ringkasan antrean langsung" });
+    const langsung = main.getByRole("group", { name: "Ringkasan antrean semua tahap" });
     await expect(langsung.locator(".fi-kc")).toHaveCount(0);
     await expect(langsung.locator("dt")).toHaveCount(7);
     await expect(langsung).toContainText("Menunggu persetujuan OM1");
@@ -310,7 +310,7 @@ test("OM Batalkan: alasan wajib menahan tombol, galat server di dialog (alasan t
     await expect(detail.getByRole("heading", { level: 2, name: "002/KINO/10/2026" })).toBeVisible(NAV);
     await footer(page).getByRole("button", { name: "Batalkan…" }).click();
     const dlg = page.getByRole("dialog", { name: "Batalkan 002/KINO/10/2026?" });
-    await expect(dlg).toContainText("Pembatalan bersifat akhir.");
+    await expect(dlg).toContainText("Pembatalan tidak bisa diurungkan.");
     const tombol = dlg.getByRole("button", { name: "Batalkan batch" });
     await expect(tombol).toBeDisabled();
     await dlg.getByRole("textbox", { name: "Alasan pembatalan" }).fill("Program dihentikan principal per 3 Okt");
@@ -367,7 +367,7 @@ test("AM-026 peran Manager dari sesi: 8 tab baca, tombol tulis nonaktif beralasa
     await page.goto("/off-program-control?tab=sales&batch=b-sm1", NAV);
     const main = page.locator("main");
     await expect(main.getByText("Peran Anda: Manager.")).toBeVisible(NAV);
-    await expect(main.getByText(/Baca semua antrean dan log audit/)).toBeVisible();
+    await expect(main.getByText(/Anda bisa melihat semua antrean dan log audit/)).toBeVisible();
     await expect(main.getByRole("navigation", { name: "Antrean OFF Program Control" }).getByRole("link"))
         .toHaveText([/^Ringkasan/, /^Supervisor/, /^Sales Manager/, /^Klaim/, /^Operational Manager/, /^Keuangan/, /^Potong Tagihan/, /^Log audit/]);
     await expect(detailOf(page).getByRole("heading", { level: 2, name: "007/KINO/10/2026" })).toBeVisible(NAV);
@@ -380,7 +380,7 @@ test("AM-026 peran Manager dari sesi: 8 tab baca, tombol tulis nonaktif beralasa
     await expect(detailOf(page).getByRole("heading", { level: 2, name: "002/KINO/10/2026" })).toBeVisible(NAV);
     for (const nama of ["Setujui…", "Batalkan…"]) await expect(footer(page).getByRole("button", { name: nama })).toBeDisabled();
     await page.goto("/off-program-control?tab=audit", NAV);
-    const ekspor = main.getByRole("link", { name: "Ekspor CSV" });
+    const ekspor = main.getByRole("link", { name: "Unduh CSV" });
     await expect(ekspor).toBeVisible(NAV);
     await expect(ekspor).toHaveAttribute("href", /\/api\/off-program-control\/audit\?format=csv/);
     await expect(main.getByRole("button", { name: /^Koreksi log/ }).first()).toBeDisabled();
@@ -395,7 +395,7 @@ test("galat daftar tidak tampil sebagai kosong atau angka nol; antrean kosong pu
     const main = page.locator("main");
     for (const [tab, ringkas, kosong] of [
         ["sales", "Ringkasan Sales Manager", "Tidak ada batch yang menunggu tinjauan Anda."],
-        ["om", "Ringkasan antrean langsung", "Tidak ada batch yang menunggu persetujuan OM."],
+        ["om", "Ringkasan antrean semua tahap", "Tidak ada batch yang menunggu persetujuan OM."],
     ] as const) {
         gagal = true;
         await page.goto(`/off-program-control?tab=${tab}`, NAV);
@@ -433,7 +433,7 @@ test("ponsel 390 px: SM dan OM — aksi di footer, dialog, tanpa gulir menyampin
     await dlg.getByRole("button", { name: "Batal", exact: true }).click();
 
     await page.goto("/off-program-control?tab=om", NAV);
-    await expect(main.getByRole("group", { name: "Ringkasan antrean langsung" })).toBeVisible(NAV);
+    await expect(main.getByRole("group", { name: "Ringkasan antrean semua tahap" })).toBeVisible(NAV);
     await noOverflow(page);
     await antrean(page).getByRole("link", { name: /002\/KINO/ }).click();
     await expect(detail.getByRole("heading", { level: 2, name: "002/KINO/10/2026" })).toBeVisible(NAV);

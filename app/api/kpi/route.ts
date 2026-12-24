@@ -22,7 +22,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
     const gate = await resolveRequestPermissions(req);
     if (gate.response) return gate.response;
-    if (!gate.perms.has(IZIN_KPI.finance) && !gate.perms.has(IZIN_KPI.sales)) return NextResponse.json({ kode: "FORBIDDEN", error: "Akun Anda belum diberi izin mengesahkan definisi." }, { status: 403 });
+    if (!gate.perms.has(IZIN_KPI.finance) && !gate.perms.has(IZIN_KPI.sales)) return NextResponse.json({ kode: "FORBIDDEN", error: "Akun Anda belum diberi izin menyetujui definisi." }, { status: 403 });
     const b = await req.json().catch(() => null) as Record<string, unknown> | null, u = gate.session.user;
     try {
         const h = await sahkan({ kode: teks(b?.kode), versi: Number(b?.versi), keputusan: teks(b?.keputusan), catatan: teks(b?.catatan) }, gate.perms, { id: u.id, nama: u.name ?? u.id });

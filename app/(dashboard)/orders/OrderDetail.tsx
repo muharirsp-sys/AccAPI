@@ -1,5 +1,5 @@
 /*
- * Tujuan: Object Page satu order internal (Fiori S6d, it06): kepala + tahap (Butuh harga → Siap diantrekan → Di antrean → Difakturkan),
+ * Tujuan: Object Page satu order internal (Fiori S6d, it06): kepala + tahap (Butuh harga → Siap masuk antrean → Di antrean → Difakturkan),
  *   Barang dengan harga order vs harga master, Pemeriksaan sebelum antre, Promo dibekukan, Alur dokumen, Riwayat; aksi Antrekan faktur
  *   lewat dialog (salesman wajib, C7). Bagian dimuat terpisah: galat satu bagian tidak mengganti seluruh halaman.
  * Caller: ./[id]/page.tsx (/orders/[id]); dari daftar Order Masuk dan setelah Order baru disimpan (`?baru=1`).
@@ -34,7 +34,7 @@ type Harga = { prices: PriceInfo[]; tanpaHarga: string[] };
 type Baris = { key: string; code: string; unit: string; quantity: string; price: string; bonus?: string; hasil?: ResultLine; master?: PriceInfo | null };
 type Cek = { tone: "pos" | "warn" | "neg" | "neu"; label: string };
 
-const TAHAP = ["Butuh harga", "Siap diantrekan", "Di antrean", "Difakturkan"];
+const TAHAP = ["Butuh harga", "Siap masuk antrean", "Di antrean", "Difakturkan"];
 
 /** Harga master per baris order lewat pratinjau server (harga ketikan diabaikan server). 409 `missing` → ulang dari baris berharga. */
 async function muatHargaMaster(o: OrderFull): Promise<Load<Harga>> {
@@ -131,13 +131,13 @@ export default function OrderDetail({ id, baru, permKeys }: { id: string; baru: 
         state: idx < 0 ? (i === 0 && status.key === "belum" ? "done" : "todo")
             : i < idx ? "done" : i > idx ? "todo" : status.key === "masalah" ? (outbox?.state === "rejected" ? "stop" : "late") : "current",
     }));
-    const kunciAntre = !bolehAntre ? "Hanya petugas pemegang izin ubah order yang boleh mengantrekan faktur"
+    const kunciAntre = !bolehAntre ? "Hanya petugas yang punya izin ubah order yang bisa memasukkan faktur ke antrean"
         : order.status === "memuat" ? "Order sedang dimuat ulang"
             : antrean.status === "memuat" ? "Status Antrean Faktur sedang dimuat"
                 : antrean.status === "galat" ? "Status Antrean Faktur belum terbaca; muat ulang dulu"
                     : outbox ? `Order ini sudah di Antrean Faktur (${status.label.toLowerCase()})`
-                        : status.key === "butuh" ? "Order masih Butuh harga; harga belum bisa diisi dari layar ini"
-                            : status.key !== "siap" ? "Status order ini tidak bisa diantrekan" : undefined;
+                        : status.key === "butuh" ? "Order masih Butuh harga, dan harganya belum bisa diisi dari layar ini"
+                            : status.key !== "siap" ? "Order dengan status ini tidak bisa masuk antrean" : undefined;
 
     function selesai(h: HasilAntre) {
         setDialog(false);
@@ -173,22 +173,22 @@ export default function OrderDetail({ id, baru, permKeys }: { id: string; baru: 
                     ]}
                     flow={<Flow steps={steps} label="Tahap order" />} />
 
-                {pesanBaru && <MessageStrip tone="pos" title="Order tersimpan dengan aturan promo yang dibekukan." onClose={() => setPesanBaru(false)}>Periksa harga dan promo di bawah, lalu antrekan fakturnya.</MessageStrip>}
+                {pesanBaru && <MessageStrip tone="pos" title="Order tersimpan. Promonya tidak berubah lagi." onClose={() => setPesanBaru(false)}>Periksa harga dan promo di bawah, lalu masukkan fakturnya ke antrean.</MessageStrip>}
                 {hasil?.jenis === "antre" && (
                     <MessageStrip tone="pos" title={`${nomorOrder(o.id)} masuk Antrean Faktur.`} onClose={() => setHasil(null)}>
-                        Faktur dibuat saat Fakturist menekan Kirim di <Link href="/antrean-faktur">Antrean Faktur</Link>; sebelum itu barisnya bisa dibuang di sana.
+                        Faktur dibuat saat Fakturist menekan Kirim di <Link href="/antrean-faktur">Antrean Faktur</Link>. Sebelum itu barisnya bisa dibuang di sana.
                     </MessageStrip>
                 )}
                 {hasil?.jenis === "terposting" && <MessageStrip tone="info" title="Tidak dikirim ulang." onClose={() => setHasil(null)}>{hasil.pesan}</MessageStrip>}
-                {hasil?.jenis === "ragu" && <MessageStrip tone="warn" title="Hasil antre belum pasti." onClose={() => setHasil(null)}>{BELUM_PASTI}</MessageStrip>}
+                {hasil?.jenis === "ragu" && <MessageStrip tone="warn" title="Belum pasti masuk antrean." onClose={() => setHasil(null)}>{BELUM_PASTI}</MessageStrip>}
                 {antrean.status === "galat" && (
                     <MessageStrip tone="neg" title="Status Antrean Faktur belum terbaca.">
-                        {antrean.error} Antrekan dikunci sampai statusnya terbaca. <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatAntrean}>Coba lagi</button>
+                        {antrean.error} Faktur baru bisa dimasukkan ke antrean sesudah statusnya terbaca. <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatAntrean}>Coba lagi</button>
                     </MessageStrip>
                 )}
                 {status.key === "butuh" && (
                     <MessageStrip tone="warn" title="Order ini masih Butuh harga.">
-                        Order dari Order Sales tersimpan tanpa harga; harga master tampil di kolom Harga master, tetapi belum bisa disimpan ke order dari layar ini.
+                        Order dari Order Sales tersimpan tanpa harga. Harganya tampil di kolom Harga master, tetapi belum bisa disimpan ke order dari layar ini.
                     </MessageStrip>
                 )}
 
@@ -207,31 +207,31 @@ export default function OrderDetail({ id, baru, permKeys }: { id: string; baru: 
                         }} />
                     {harga.status === "galat" && (
                         <div className="fi-sect-in">
-                            <MessageStrip tone="warn" title="Harga master tidak terbaca.">
-                                {harga.error} Kolom Harga master kosong; ini bukan berarti harganya sama.{" "}
+                            <MessageStrip tone="warn" title="Harga master belum terbaca.">
+                                {harga.error} Kolom Harga master kosong bukan berarti harganya sama.{" "}
                                 {bolehHarga && <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatHarga}>Coba lagi</button>}
                             </MessageStrip>
                         </div>
                     )}
                 </Section>
 
-                <Section id="pemeriksaan" title="Pemeriksaan sebelum antre" subtitle="dijalankan lagi di dialog Antrekan">
+                <Section id="pemeriksaan" title="Pemeriksaan sebelum masuk antrean" subtitle="diperiksa lagi saat dimasukkan ke antrean">
                     <div className="fi-sect-in">
                         <ul className="fi-chkl">
-                            <Butir ok={beda === 0} teks={beda === null ? "Harga master belum terbaca" : beda === 0 ? "Harga semua barang sama dengan master" : `${beda} barang beda dari master (belum menahan antre)`} />
+                            <Butir ok={beda === 0} teks={beda === null ? "Harga master belum terbaca" : beda === 0 ? "Harga semua barang sama dengan master" : `${beda} barang beda dari master (tetap bisa masuk antrean)`} />
                             <Butir ok={antrean.status === "siap" && !outbox} teks={antrean.status !== "siap" ? "Status antrean belum terbaca" : outbox ? `Sudah di Antrean Faktur: ${status.label}` : "Belum ada di Antrean Faktur"} />
-                            <Butir ok={Boolean(o.customer_no)} teks={o.customer_no ? "Pelanggan punya kode Accurate; cabang & seri faktur diperiksa di dialog" : "Order tanpa kode pelanggan tidak bisa difakturkan"} />
+                            <Butir ok={Boolean(o.customer_no)} teks={o.customer_no ? "Pelanggan punya kode Accurate; cabang dan seri faktur diperiksa berikutnya" : "Order tanpa kode pelanggan tidak bisa difakturkan"} />
                             {/* Bukan pemeriksaan: salesman dipilih di dialog, jadi tanpa centang hijau (audit No 62). */}
-                            <Butir teks="Salesman dipilih di dialog Antrekan: satu per order, disalin ke setiap baris faktur" />
+                            <Butir teks="Salesman dipilih saat faktur dimasukkan ke antrean, satu per order" />
                         </ul>
                     </div>
                 </Section>
 
-                <Section id="promo" title="Promo dibekukan" subtitle={`dibekukan ${waktuWita(o.created_at)} WITA saat order disimpan`}>
+                <Section id="promo" title="Promo order ini" subtitle={`ditetapkan ${waktuWita(o.created_at)} WITA saat order disimpan`}>
                     <div className="fi-sect-in">
-                        {o.result?.pending_price ? <p className="fi-small fi-muted">Aturan promo belum dibekukan: order belum berharga.</p> : (
+                        {o.result?.pending_price ? <p className="fi-small fi-muted">Promo belum ditetapkan karena order belum berharga.</p> : (
                             <KeyValues items={[
-                                ["Aturan", o.rules.length ? o.rules.map((r) => r.name || r.id).join("; ") : "Tidak ada aturan terbit saat disimpan"],
+                                ["Aturan", o.rules.length ? o.rules.map((r) => r.name || r.id).join("; ") : "Tidak ada promo yang terbit saat disimpan"],
                                 ["Potongan", (o.result?.applications ?? []).length ? (o.result?.applications ?? []).map((a) => `${a.program_id}: min. ${rupiah(a.minimum)} → ${rupiah(a.discount)}`).join("; ") : KOSONG],
                                 ["Bonus", (o.result?.bonuses ?? []).length ? (o.result?.bonuses ?? []).map((b) => `${b.quantity} ${b.unit} ${b.code || "(pilih SKU)"} · ${b.program_id}`).join("; ") : KOSONG],
                                 ["Bruto · diskon · netto", `${nilai(o.result?.gross)} · ${nilai(o.result?.discount)} · ${nilai(o.result?.net)}`],
@@ -260,21 +260,20 @@ export default function OrderDetail({ id, baru, permKeys }: { id: string; baru: 
                         <KeyValues items={[
                             ["Dibuat", `${waktuWita(o.created_at)} WITA · ${o.owner || KOSONG}`],
                             ["Catatan", o.note?.trim() || KOSONG],
-                            ["Antrean", outbox ? `${status.label}${outbox.updatedAt ? ` · diperbarui ${waktuWita(outbox.updatedAt)} WITA` : ""}${outbox.lastError ? ` · ${kalimatAccurate(outbox.lastError).slice(0, 160)}` : ""}` : antrean.status === "siap" ? "belum diantrekan" : "belum terbaca"],
+                            ["Antrean", outbox ? `${status.label}${outbox.updatedAt ? ` · diperbarui ${waktuWita(outbox.updatedAt)} WITA` : ""}${outbox.lastError ? ` · ${kalimatAccurate(outbox.lastError).slice(0, 160)}` : ""}` : antrean.status === "siap" ? "belum masuk antrean" : "belum terbaca"],
                         ]} align="start" />
                     </div>
                 </Section>
                 {/* Satu catatan varian per layar (audit No 80), termasuk dua yang dulu di dialog Antrekan; kode BL di nama aksesibelnya. */}
                 <VariantNote bl="BL-18, BL-19, BL-20, BL-23, BL-33">
-                    Order belum bisa dibatalkan dan Butuh harga belum bisa diisi dari master di layar ini. Dugaan order ganda (outlet sama, barang
-                    mirip, tanggal sama) hanya diperiksa saat order disimpan, belum saat antre. Harga beda master belum menahan antrean. Limit
-                    toko di divisi ini diperiksa Accurate, jadi penolakannya baru ketahuan saat Kirim. Riwayat per aksi (siapa, kapan, nilai
-                    lama dan baru) belum dicatat untuk order.
+                    Di layar ini order belum bisa dibatalkan dan harganya belum bisa diisi. Order ganda (outlet sama, barang mirip, tanggal sama)
+                    hanya diperiksa saat order disimpan. Harga yang beda dari master tetap bisa masuk antrean. Limit toko diperiksa Accurate, jadi
+                    penolakannya baru ketahuan saat Kirim. Riwayat perubahan order (siapa, kapan, nilai lama dan baru) belum dicatat.
                 </VariantNote>
             </div>
-            <FooterToolbar message={kunciAntre ?? `Siap diantrekan · netto ${nilai(o.result?.net)}`}>
+            <FooterToolbar message={kunciAntre ?? `Siap masuk antrean · netto ${nilai(o.result?.net)}`}>
                 {outbox && <Link className="fi-btn fi-btn--secondary" href="/antrean-faktur">Buka Antrean Faktur</Link>}
-                <Button variant="primary" icon={<Send className="fi-icon" aria-hidden />} disabled={Boolean(kunciAntre)} disabledReason={kunciAntre} onClick={() => { setHasil(null); setDialog(true); }}>Antrekan faktur…</Button>
+                <Button variant="primary" icon={<Send className="fi-icon" aria-hidden />} disabled={Boolean(kunciAntre)} disabledReason={kunciAntre} onClick={() => { setHasil(null); setDialog(true); }}>Masukkan ke antrean…</Button>
             </FooterToolbar>
             {dialog && <AntreFaktur order={o} hargaBeda={beda} admin={keys.has("users.manage")} onClose={() => setDialog(false)} onSelesai={selesai} onMuatUlang={muatAntrean} />}
         </div>

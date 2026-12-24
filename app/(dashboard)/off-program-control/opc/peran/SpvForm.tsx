@@ -6,9 +6,9 @@
  *   bukan JSON) diklasifikasi kirimTulis dan dilaporkan sebagai "belum pasti", bukan gagal.
  * Caller: opc/peran/Spv.tsx (UbahBatch di Object Page, BatchBaru di kolom kedua).
  * Dependensi: components/fiori/{core,interactive}, opc/Bersama (kirimTulis, TulisTidakPasti, pesanTidakPasti, tanganiTulis),
- *   lib/off-program-control/{constants,program-type,problematic}, lib/opc-ui, lib/promo-ui (rupiah), lib/tampil (KOSONG).
- * Main Functions: useFormSpv, SetupBatch, EditorItem, AksiForm, pesanFooter, StripDraf, DialogForm, barisDariItem, barisKosong,
- *   parseUiCurrency, kodePrincipal, gelombangDariNomor.
+ *   lib/off-program-control/{constants,helpers (parseCurrency, galatNominal: sama dengan server),program-type,problematic}, lib/opc-ui, lib/promo-ui (rupiah), lib/tampil (KOSONG).
+ * Main Functions: useFormSpv, SetupBatch, EditorItem, AksiForm, KunciIsian, pesanFooter, StripDraf, DialogForm, barisDariItem, barisKosong,
+ *   kodePrincipal, gelombangDariNomor.
  * Side Effects: GET /batches/next-number; Simpan draf = POST /batches (baru) atau PATCH /batches/[id]; Kirim ke SM = POST/PATCH
  *   yang sama LALU POST /batches/[id]/submit (dua panggilan berurutan, kode lama).
  */
@@ -19,7 +19,7 @@ import { Pencil, Plus, Send, Trash2 } from "lucide-react";
 import { Button, ListItem, MessageStrip, ResponsiveTable, StatusBadge, type Column } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import { OFF_BEBAN, offPaymentMethods, offPrinciples } from "@/lib/off-program-control/constants";
-import { getPrincipleByName } from "@/lib/off-program-control/helpers";
+import { galatNominal, galatNominalItem, getPrincipleByName, parseCurrency } from "@/lib/off-program-control/helpers";
 import { computeOffPaymentSummary, normalizePaymentMethod, type OffRingkasBayar } from "@/lib/off-program-control/payments";
 import { SLA_DAYS } from "@/lib/off-program-control/problematic";
 import { INFO_TIPE, OFF_PROGRAM_TYPES, TIPE_LAINNYA, labelTipe, resolveProgramType } from "@/lib/off-program-control/program-type";
@@ -41,8 +41,8 @@ export type Setup = { supervisorName: string; principleName: string; bulan: stri
 /** Nomor batch yang sudah tersimpan (editingOriginalNumber kode lama): selama principal/bulan/tahun sama, nomor tidak dihitung ulang. */
 export type NomorAsli = { noPengajuan: string; gelombang: string; principleCode: string; bulan: string; tahun: string };
 export type Pesan = { tone: "pos" | "neg" | "info" | "warn"; judul: string; isi?: ReactNode };
-/** Hasil kirim (submitResult kode lama). `sudahAda` = jawaban ALREADY_SUBMITTED: pengajuan ini sudah pernah dikirim (kode lama). */
-export type HasilKirim = { batchId: string; noPengajuan: string; rowCount: number; bayar: OffRingkasBayar; pdfUrl: string; sudahAda?: boolean };
+/** Hasil kirim (submitResult kode lama). */
+export type HasilKirim = { batchId: string; noPengajuan: string; rowCount: number; bayar: OffRingkasBayar; pdfUrl: string };
 type KonflikNoSurat = { noSurat: string; batchId: string; noPengajuan: string; principleCode: string; principleName: string; status: string };
 type Duplikat = { mode: "draft" | "submit"; principleName: string; conflicts: KonflikNoSurat[] };
 type Isi = { setup: Setup; rows: Baris[] };
@@ -58,26 +58,12 @@ export function gelombangDariNomor(no: string) {
     return /^\d+$/.test(first) ? first.padStart(3, "0") : "";
 }
 
-/** parseUiCurrency (kode lama): "Rp 1.200.000" → 1200000; desimal koma/titik dikenali. */
-export function parseUiCurrency(value: string | number) {
-    if (typeof value === "number") return Number.isFinite(value) ? value : 0;
-    const cleaned = String(value || "").replace(/[^\d,.-]/g, "");
-    if (!cleaned) return 0;
-    if (cleaned.includes(".") && cleaned.includes(",")) {
-        const dec = cleaned.lastIndexOf(",") > cleaned.lastIndexOf(".") ? "," : ".";
-        return Number(cleaned.replace(new RegExp(`\\${dec === "," ? "." : ","}`, "g"), "").replace(dec, ".")) || 0;
-    }
-    if (cleaned.includes(".")) return Number(cleaned.replace(/\./g, "")) || 0;
-    if (cleaned.includes(",")) return Number(cleaned.replace(/,/g, "")) || 0;
-    return Number(cleaned) || 0;
-}
-
 /** normalizeUiPaymentMethod (kode lama) + Potong Tagihan: nilai lain apa adanya. */
 const caraBayar = (value: string) => normalizePaymentMethod(value);
 
 /** computeUiPaymentSummary (kode lama): nominal teks diurai dulu, lalu ringkasan bersama (cara bayar + beban DM). */
 const ringkasBayar = (items: Array<{ nominal: string | number; caraBayar: string; beban?: string }>) =>
-    computeOffPaymentSummary(items.map((i) => ({ nominal: parseUiCurrency(i.nominal), caraBayar: i.caraBayar, beban: i.beban })));
+    computeOffPaymentSummary(items.map((i) => ({ nominal: parseCurrency(i.nominal), caraBayar: i.caraBayar, beban: i.beban })));
 
 // ponytail: id baris baru dari penghitung modul (bukan Date.now() saat render); hanya kunci React, tidak dikirim ke server.
 let urutBaris = 0;
@@ -98,7 +84,7 @@ export function barisDariItem(item: ItemOpc, index: number): Baris {
     return {
         id: item.id || `returned-row-${index + 1}`,
         noSurat: item.noSurat || "", namaProgram: item.namaProgram || "", periodeAwal, periodeAkhir, toko: item.toko || "", barang: item.barang || "",
-        nominal: item.nominal ? `Rp ${Number(item.nominal).toLocaleString("id-ID")}` : "",
+        nominal: item.nominal ? `Rp ${Number(item.nominal).toLocaleString("id-ID", { maximumFractionDigits: 2 })}` : "",
         caraBayar: item.caraBayar || "Transfer", noRekening: item.noRekening || "",
         type: resolved.forcedToFallback ? "" : resolved.normalizedType,
         originalType: item.originalType || String(item.type || ""),
@@ -153,7 +139,7 @@ function galatIsian(rows: Baris[], mode: "draft" | "submit"): string | undefined
     if (l !== -1) return `Alasan tipe Lainnya pada item ${l + 1} wajib diisi.`;
     const r = rows.findIndex(butuhRekening);
     if (r !== -1) return `No Rekening pada item ${r + 1} wajib diisi karena Cara Bayar adalah Transfer.`;
-    return undefined;
+    return galatNominalItem(rows);
 }
 
 /** Bulan "01".."12" dan tahun empat angka: satu aturan untuk syarat simpan dan untuk mengunci isian periode (tinjauan K2 R-4). */
@@ -167,14 +153,15 @@ function galatSetup(s: Setup): string | undefined {
 }
 
 /** Tanda per item (Default it03: "satu item ditandai") dari aturan validasi yang sama. */
-function masalahBaris(r: Baris): { tipe?: string; rekening?: string; alasan?: string } {
+function masalahBaris(r: Baris): { tipe?: string; rekening?: string; alasan?: string; nominal?: string } {
     return {
         tipe: TIPE.includes(r.type) ? undefined : r.originalType ? `Tipe lama "${r.originalType}" perlu dipilih ulang.` : "Pilih tipe program.",
         rekening: butuhRekening(r) ? "Wajib diisi karena cara bayar Transfer." : undefined,
         alasan: butuhAlasan(r) ? "Wajib diisi untuk tipe Lainnya." : undefined,
+        nominal: galatNominal(r.nominal),
     };
 }
-const adaMasalah = (r: Baris) => { const m = masalahBaris(r); return Boolean(m.tipe || m.rekening || m.alasan); };
+const adaMasalah = (r: Baris) => { const m = masalahBaris(r); return Boolean(m.tipe || m.rekening || m.alasan || m.nominal); };
 /** Item berisi (bukan baris kosong bawaan): hapusnya ditanya dulu. */
 const terisi = (r: Baris) => Object.entries(r).some(([k, v]) => k !== "id" && v !== "" && v !== false && !(k === "caraBayar" && v === "Transfer") && !(k === "beban" && v === "CL"));
 
@@ -224,12 +211,12 @@ function useNomorOtomatis(kode: string, bulan: string, tahun: string, excludeBat
         try {
             const res = await fetch(`/api/off-program-control/batches/next-number?${params.toString()}`, { credentials: "include" });
             const data = await bacaJson(res);
-            if (!data.ok) throw new Error(String(data.error || "Gagal memuat No Pengajuan otomatis."));
+            if (!data.ok) throw new Error(String(data.error || "No pengajuan otomatis gagal dimuat."));
             const gelombang = String(data.gelombang || "001");
             return { status: "siap", data: { gelombang, noPengajuan: String(data.noPengajuan || "") || `${gelombang}/${kode}/${bulan}/${tahun}` } };
         } catch (e) {
             // TypeError = koneksi putus ("Failed to fetch"): pesan umum, bukan teks peramban.
-            return { status: "galat", error: e instanceof Error && !(e instanceof TypeError) ? e.message : "Gagal memuat No Pengajuan otomatis. Periksa koneksi, lalu coba lagi." };
+            return { status: "galat", error: e instanceof Error && !(e instanceof TypeError) ? e.message : "No pengajuan otomatis gagal dimuat. Periksa koneksi, lalu coba lagi." };
         }
     }, [kode, bulan, tahun, excludeBatchId, cocokAsli, noAsli, gelAsli]));
     return load;
@@ -249,8 +236,6 @@ type OpsiForm = {
     /** Jawaban simpan tidak pasti (putus, ≥ 502, bukan JSON): batch mungkin sudah tersimpan. Pemanggil menampilkan strip + memuat ulang. */
     onTidakPasti: (pesan: string) => void;
     onTerkirim: (h: HasilKirim) => void;
-    /** POST menjawab ALREADY_SUBMITTED: tampilkan hasil + PDF yang ada, tanpa memanggil submit (kode lama). */
-    onSudahDikirim: (h: HasilKirim) => void;
 };
 
 /**
@@ -337,7 +322,7 @@ export function useFormSpv(o: OpsiForm) {
         const dup = duplikatDari(res, data, "draft");
         if (dup) {
             setDuplikat(dup);
-            o.onPesan({ tone: "warn", judul: "Beberapa No Surat sudah pernah dipakai pada principal yang sama. Mohon konfirmasi." });
+            o.onPesan({ tone: "warn", judul: "Beberapa No Surat sudah pernah dipakai pada principal yang sama. Pastikan bukan pengajuan ganda." });
             return;
         }
         if (!res.ok || !data.ok) {
@@ -377,16 +362,7 @@ export function useFormSpv(o: OpsiForm) {
         if (dup) {
             setDialogKirim(false);
             setDuplikat(dup);
-            o.onPesan({ tone: "warn", judul: "Beberapa No Surat sudah pernah dipakai pada principal yang sama. Mohon konfirmasi sebelum dikirim ke SM." });
-            return;
-        }
-        if (saveData.code === "ALREADY_SUBMITTED") {
-            // kode lama: hasil kirim dari jawaban server + ringkasan lokal; submit TIDAK dipanggil.
-            setDialogKirim(false);
-            o.onSudahDikirim({
-                batchId: String(saveData.existingBatchId || ""), noPengajuan: String(saveData.noPengajuan || generatedNo), rowCount: items.length,
-                bayar: lokal, pdfUrl: String(saveData.pdfUrl || ""), sudahAda: true,
-            });
+            o.onPesan({ tone: "warn", judul: "Beberapa No Surat sudah pernah dipakai pada principal yang sama. Pastikan bukan pengajuan ganda sebelum dikirim ke SM." });
             return;
         }
         if (!saveRes.ok || !saveData.ok) {
@@ -401,8 +377,10 @@ export function useFormSpv(o: OpsiForm) {
         // Fetch submit sama dengan kode lama (POST tanpa badan); kirimTulis memisahkan "tidak pasti" dari "gagal".
         let jawaban: Awaited<ReturnType<typeof kirimTulis>>;
         try {
-            jawaban = await kirimTulis(() => fetch(`/api/off-program-control/batches/${savedBatchId}/submit`, { method: "POST", credentials: "include" }),
-                pesanTidakPasti("pengiriman ke Sales Manager", "status batch"));
+            const ragu = pesanTidakPasti("pengiriman ke Sales Manager", "status batch");
+            jawaban = await kirimTulis(() => fetch(`/api/off-program-control/batches/${savedBatchId}/submit`, { method: "POST", credentials: "include" }), ragu);
+            // Server menandai "terkirim" SEBELUM membuat PDF: 500 bisa berarti sudah terkirim, jadi belum pasti, bukan ditolak.
+            if (jawaban.res.status >= 500) throw new TulisTidakPasti(ragu);
         } catch (e) {
             if (!(e instanceof TulisTidakPasti)) throw e;
             tutupDialog();
@@ -459,7 +437,7 @@ export function SetupBatch({ f, catatan }: { f: FormSpv; catatan: string }) {
             <div className="fi-field">
                 <span className="fi-caption">{f.nomorTetap ? "No pengajuan" : "No pengajuan (perkiraan)"}</span>
                 <span className={f.nomorSiap ? "fi-mono fi-title-3" : "fi-title-3"} aria-live="polite">{f.nomorTampil}</span>
-                {f.nomor.status === "memuat" && <span className="fi-help">Memuat No Pengajuan otomatis…</span>}
+                {f.nomor.status === "memuat" && <span className="fi-help">Memuat No pengajuan otomatis…</span>}
                 {f.nomor.status === "galat" && <span className="fi-msg">{f.nomor.error}</span>}
             </div>
             <p className="fi-small fi-subtle">{catatan}</p>
@@ -500,7 +478,7 @@ export function EditorItem({ f }: { f: FormSpv }) {
             ),
         },
         { key: "toko", header: "Toko", cell: (x) => x.toko || KOSONG },
-        { key: "nominal", header: "Nominal", align: "end", cell: (x) => <span className="fi-tnum">{rupiah(parseUiCurrency(x.nominal))}</span> },
+        { key: "nominal", header: "Nominal", align: "end", cell: (x) => <span className="fi-tnum">{rupiah(parseCurrency(x.nominal))}</span> },
         { key: "bayar", header: "Bayar · tipe · beban", secondary: true, cell: (x) => `${x.caraBayar || KOSONG} · ${x.type ? labelTipe(x.type) : "tipe belum dipilih"} · ${x.beban}` },
         { key: "lengkap", header: "Kelengkapan", secondary: true, cell: (x) => kelengkapanItem(x) },
         {
@@ -523,7 +501,7 @@ export function EditorItem({ f }: { f: FormSpv }) {
             </div>
             <ResponsiveTable title="Daftar item" columns={kolom} rows={f.rows} rowKey={(x) => x.id} empty={{ title: "Belum ada item" }}
                 mobileItem={(x) => (
-                    <ListItem doc={`Item ${nomor.get(x.id)} · ${x.noSurat || "tanpa No Surat"}`} amount={rupiah(parseUiCurrency(x.nominal))} title={x.toko || "Toko belum diisi"}
+                    <ListItem doc={`Item ${nomor.get(x.id)} · ${x.noSurat || "tanpa No Surat"}`} amount={rupiah(parseCurrency(x.nominal))} title={x.toko || "Toko belum diisi"}
                         meta={[x.namaProgram, x.caraBayar, x.type ? labelTipe(x.type) : "tipe belum dipilih", x.beban === "DM" ? "DM, tidak diklaim" : ""].filter(Boolean).join(" · ")} badge={tanda(x)}
                         current={x.id === r.id} onClick={() => pilih(x.id)} />
                 )} />
@@ -541,7 +519,7 @@ export function EditorItem({ f }: { f: FormSpv }) {
                     <FormField label="Periode akhir" help={BANTUAN_KOLOM.periodeAkhir}>{(a) => <input {...a} className="fi-input" type="date" value={r.periodeAkhir} onChange={(e) => f.ubahBaris(r.id, "periodeAkhir", e.target.value)} />}</FormField>
                     <FormField label="Toko" help={BANTUAN_KOLOM.toko}>{(a) => <input {...a} className="fi-input" value={r.toko} onChange={(e) => f.ubahBaris(r.id, "toko", e.target.value)} />}</FormField>
                     <FormField label="Barang" help={BANTUAN_KOLOM.barang}>{(a) => <input {...a} className="fi-input" value={r.barang} onChange={(e) => f.ubahBaris(r.id, "barang", e.target.value)} />}</FormField>
-                    <FormField label="Nominal" help={BANTUAN_KOLOM.nominal}>{(a) => <input {...a} className="fi-input fi-tnum" inputMode="decimal" placeholder="Rp 0" value={r.nominal} onChange={(e) => f.ubahBaris(r.id, "nominal", e.target.value)} />}</FormField>
+                    <FormField label="Nominal" error={m.nominal} help={BANTUAN_KOLOM.nominal}>{(a) => <input {...a} className="fi-input fi-tnum" inputMode="decimal" placeholder="Rp 0" value={r.nominal} onChange={(e) => f.ubahBaris(r.id, "nominal", e.target.value)} />}</FormField>
                     <FormField label="Cara bayar" help={BANTUAN_KOLOM.caraBayar}>{(a) => (
                         <select {...a} className="fi-input" value={r.caraBayar} onChange={(e) => f.ubahBaris(r.id, "caraBayar", e.target.value)}>
                             {offPaymentMethods.map((x) => <option key={x} value={x}>{x}</option>)}
@@ -589,12 +567,12 @@ export function EditorItem({ f }: { f: FormSpv }) {
                     <p className="fi-help">{BANTUAN_KOLOM.kelengkapan}</p>
                 </fieldset>
                 <FormField label="Dokumen lainnya" help={BANTUAN_KOLOM.othersText}>{(a) => <input {...a} className="fi-input" placeholder="Sebutkan dokumen lainnya" value={r.othersText} onChange={(e) => f.ubahBaris(r.id, "othersText", e.target.value)} />}</FormField>
-                <p className="fi-small fi-subtle">Kelengkapan yang diisi Supervisor adalah informasi awal. Validasi aman/tidaknya tetap ditentukan oleh Klaim.</p>
+                <p className="fi-small fi-subtle">Kelengkapan dari Supervisor hanya informasi awal. Klaim yang menentukan lengkap atau tidaknya.</p>
             </section>
             <ConfirmDialog open={hapus !== null} onClose={() => setHapus(null)} tone="negative" tag="Hapus item"
                 title={`Hapus item ${hapus ? nomor.get(hapus.id) ?? "" : ""}?`} confirmLabel="Hapus item"
-                description="Isian item ini hilang dari form. Belum ada yang dikirim; perubahan baru tersimpan saat Simpan draf atau Kirim ke SM."
-                facts={hapus ? [["No Surat", hapus.noSurat || KOSONG], ["Toko", hapus.toko || KOSONG], ["Nominal", rupiah(parseUiCurrency(hapus.nominal))]] : []}
+                description="Isian item ini hilang dari form. Perubahan baru tersimpan saat Anda menekan Simpan draf atau Kirim ke SM."
+                facts={hapus ? [["No Surat", hapus.noSurat || KOSONG], ["Toko", hapus.toko || KOSONG], ["Nominal", rupiah(parseCurrency(hapus.nominal))]] : []}
                 onConfirm={() => { if (hapus) f.hapus(hapus.id); setHapus(null); }} />
         </>
     );
@@ -605,7 +583,7 @@ export function StripDraf({ f }: { f: FormSpv }) {
     if (!f.dirty) return null;
     return (
         <MessageStrip tone="warn" title="Perubahan belum disimpan:">
-            {f.perubahan.length ? `${f.perubahan.length} perubahan` : "isian berubah"}. Pindah batch, pindah tab, atau menutup halaman akan meminta konfirmasi.
+            {f.perubahan.length ? `${f.perubahan.length} perubahan` : "isian berubah"}. Anda akan ditanya dulu bila pindah batch, pindah tab, atau menutup halaman.
         </MessageStrip>
     );
 }
@@ -624,10 +602,15 @@ export function AksiForm({ f, izinDraf, izinKirim, konflik }: { f: FormSpv; izin
     );
 }
 
+/** Isian dikunci selama menyimpan dan memuat ulang: ketikan pada saat itu akan tertimpa versi server. */
+export function KunciIsian({ kunci, children }: { kunci: boolean; children: ReactNode }) {
+    return <fieldset disabled={kunci} style={{ display: "contents" }}>{children}</fieldset>;
+}
+
 export function pesanFooter(f: FormSpv, konflik: boolean): string {
     if (konflik) return "Perubahan Anda belum disimpan. Muat ulang batch untuk melihat versi terbaru.";
-    if (f.galatKirim) return `Kirim nonaktif: ${f.galatKirim}`;
-    return f.dirty ? `Draf belum disimpan · ${f.perubahan.length} perubahan.` : "Belum ada perubahan sejak dibuka.";
+    if (f.galatKirim) return `Belum bisa dikirim: ${f.galatKirim}`;
+    return f.dirty ? `${f.perubahan.length} perubahan belum disimpan.` : "Belum ada perubahan sejak dibuka.";
 }
 
 /** Dialog `kirimsm` (ringkasan perubahan, BL-09) dan dialog No Surat duplikat (DuplicateNoSuratPrompt kode lama). */
@@ -648,12 +631,12 @@ export function DialogForm({ f, baru }: { f: FormSpv; baru: boolean }) {
                 tag="Kirim ke SM"
                 // Nomor rakitan lokal tidak masuk judul sebelum nomor server siap.
                 title={baru ? `Kirim batch baru${f.nomorSiap ? ` ${f.generatedNo}` : ""} ke SM?` : `Kirim ${f.nomorSiap ? f.generatedNo : "batch ini"} ke SM?`}
-                description="Isian disimpan dulu, lalu batch dikirim ke Sales Manager dan PDF surat dibuat. Setelah terkirim, batch terkunci untuk Supervisor sampai dikembalikan."
+                description="Isian disimpan dulu, lalu batch dikirim ke Sales Manager dan PDF surat dibuat. Setelah terkirim, Supervisor tidak bisa mengubah batch ini sampai dikembalikan."
                 facts={[
                     ["Principal", `${f.setup.principleName} (${f.kode})`],
                     ["Item", <span key="i" className="fi-tnum">{f.rows.length} · {rupiah(f.bayar.total)}</span>],
                     ...faktaBayar(f.bayar),
-                    ["Perubahan sejak dibuka", baru ? "Batch baru" : daftar.length === 0 ? "Tidak ada; dikirim apa adanya" : (
+                    ["Perubahan sejak dibuka", baru ? "Batch baru" : daftar.length === 0 ? "Tidak ada perubahan" : (
                         <ul key="p" style={{ margin: 0, paddingLeft: "1.1em", textAlign: "left", fontWeight: 400 }}>
                             {daftar.map((p) => <li key={p}>{p}</li>)}
                             {sisa > 0 && <li>dan {sisa} perubahan lain</li>}
@@ -669,7 +652,7 @@ export function DialogForm({ f, baru }: { f: FormSpv; baru: boolean }) {
                 onClose={() => {
                     const mode = dup?.mode;
                     f.setDuplikat(null);
-                    f.onPesan({ tone: "info", judul: mode === "submit" ? "Pengiriman dibatalkan oleh Supervisor." : "Penyimpanan draf dibatalkan oleh Supervisor." });
+                    f.onPesan({ tone: "info", judul: mode === "submit" ? "Batch tidak jadi dikirim." : "Draf tidak jadi disimpan." });
                 }}
                 tag="No Surat sudah dipakai"
                 tone="negative"

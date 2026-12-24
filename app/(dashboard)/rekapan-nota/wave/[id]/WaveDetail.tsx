@@ -5,7 +5,7 @@
  * Caller: app/(dashboard)/rekapan-nota/wave/[id]/page.tsx.
  * Dependensi: GET|PATCH /api/rekapan-nota/wave/[id], POST|PATCH /api/rekapan-nota/wave/[id]/nota, PATCH /api/rekapan-nota/wave/[id]/exception,
  *   GET /api/rekapan-nota/pool;
- *   components/fiori/{core,interactive}, lib/rekapan-nota/ui, lib/tampil (KOSONG, sebabHttp, waktuWita).
+ *   components/fiori/{core,interactive}, ../../kirim (kirimJson), lib/rekapan-nota/ui, lib/tampil (KOSONG, sebabHttp, waktuWita).
  * Main Functions: WaveDetail.
  * Side Effects: HTTP baca/tulis di atas. BL-24/25 dijaga server (409 tampil di layar dan detail dimuat ulang); BL-56/57 masih varian berlabel.
  */
@@ -24,6 +24,7 @@ import {
     type PoolFilter, type WaveStatusKode,
 } from "@/lib/rekapan-nota/ui";
 import { KOSONG, sebabHttp, waktuWita } from "@/lib/tampil";
+import { kirimJson } from "../../kirim";
 
 type Wave = { id: number; tanggal: string; urutan: number; nama: string; tipe: string; status: WaveStatusKode };
 type NotaWave = {
@@ -47,7 +48,7 @@ type SaringIsi = "semua" | "urgent" | "pareto" | "dilepas";
 const TIPE_LABEL: Record<string, string> = { reguler: "Reguler", kanvas: "Kanvas" };
 /** Jenis rujukan exception dari server dalam bahasa tugas; kode di luar daftar tidak ditampilkan mentah. */
 const REF_TIPE: Record<string, string> = { item: "Barang", customer: "Outlet", principal: "Principal" };
-const rujukan = (e: Pick<Exception, "ref_tipe" | "ref_kode">) => `${REF_TIPE[e.ref_tipe] ?? "Rujukan"} ${e.ref_kode}`;
+const rujukan = (e: Pick<Exception, "ref_tipe" | "ref_kode">) => `${REF_TIPE[e.ref_tipe] ?? "Kode"} ${e.ref_kode}`;
 const jenisLabel = (jenis: string | undefined) => EXCEPTION_LABEL[jenis ?? ""] ?? "Jenis tidak dikenal";
 const sama = (a: ReadonlySet<number>, b: ReadonlySet<number>) => a.size === b.size && [...a].every((x) => b.has(x));
 
@@ -59,12 +60,6 @@ function petunjukMaster(e: Exception): string {
 }
 const penutupan = (e: Exception) =>
     [`${e.status === "selesai" ? "Selesai" : "Diabaikan"}${e.resolved_at ? ` ${waktuWita(e.resolved_at)}` : ""}`, e.resolved_oleh, e.alasan].filter(Boolean).join(" · ");
-
-async function kirimJson(url: string, method: string, body: unknown) {
-    const res = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown> & { error?: string };
-    return { ok: res.ok, status: res.status, payload };
-}
 
 export default function WaveDetail({ id, permKeys }: { id: string; permKeys: string[] }) {
     const keys = useMemo(() => new Set(permKeys), [permKeys]);
@@ -135,7 +130,7 @@ export default function WaveDetail({ id, permKeys }: { id: string; permKeys: str
             const r = await kirimJson(`/api/rekapan-nota/wave/${id}/nota`, "POST", { noNota, prioritas });
             const ditolak = (r.payload.ditolak as string[] | undefined) ?? [];
             const pemilik = (r.payload.pemilik as Array<{ no_nota: string; nama: string; tanggal: string }> | undefined) ?? [];
-            if (!r.ok && !ditolak.length) { setGalat(r.payload.error ?? "Nota tidak bisa ditambahkan."); return; }
+            if (!r.ok && !ditolak.length) { setGalat(r.payload.error ?? "Nota tidak bisa ditambahkan."); muat(); return; }
             const masuk = (r.payload.masuk as string[] | undefined) ?? [];
             if (ditolak.length) {
                 // Jawaban "kenapa nota ini tidak ada di rekapan sore?" — langsung di layar.
@@ -168,7 +163,7 @@ export default function WaveDetail({ id, permKeys }: { id: string; permKeys: str
         setDialog(null); setGalat(null);
         setPesan(aksi === "release" ? `Wave ${wave?.nama} dirilis. Nota tidak bisa ditambah lagi; keluarkan lewat Lepas dengan alasan.`
             : aksi === "confirm" ? `Wave ${wave?.nama} dikonfirmasi. Isi dan grup cetak terkunci; kertas tetap bisa dicetak ulang.`
-            : `Wave ${wave?.nama} dibatalkan; ${Number(r.payload.notaKembali ?? 0)} nota kembali ke pool.`);
+            : `Wave ${wave?.nama} dibatalkan; ${Number(r.payload.notaKembali ?? 0)} nota kembali ke daftar tunggu.`);
         muat();
     }
 
@@ -198,7 +193,7 @@ export default function WaveDetail({ id, permKeys }: { id: string; permKeys: str
         const r = await kirimJson(`/api/rekapan-nota/wave/${id}/nota`, "PATCH", { aksi: "takeout", noNota: notaLepas.no_nota, alasan });
         if (!r.ok) { muat(); throw new Error(r.payload.error ?? sebabHttp(r.status)); }
         setDialog(null); setNotaLepas(null); setGalat(null);
-        setPesan(`${notaLepas.no_nota} dilepas dan kembali ke pool.`);
+        setPesan(`${notaLepas.no_nota} dilepas dan kembali ke daftar tunggu.`);
         muat();
     }
 
@@ -233,7 +228,7 @@ export default function WaveDetail({ id, permKeys }: { id: string; permKeys: str
     const anchors = [
         ...(data.exception.length ? [{ id: "exception", label: "Masalah" }] : []),
         { id: "cetak", label: "Grup cetak dan kertas" }, { id: "isi", label: "Isi wave" },
-        ...(draft ? [{ id: "pool", label: "Pool" }] : []), { id: "riwayat", label: "Riwayat" },
+        ...(draft ? [{ id: "pool", label: "Daftar tunggu" }] : []), { id: "riwayat", label: "Riwayat" },
     ];
 
     const bolehTutup = bolehKelola && wave.status !== "cancelled";
@@ -301,7 +296,7 @@ export default function WaveDetail({ id, permKeys }: { id: string; permKeys: str
             {galat && <MessageStrip tone="neg" title={galat} onClose={() => setGalat(null)}><Button variant="tertiary" onClick={muat}>Muat ulang</Button></MessageStrip>}
             {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
             {detail.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang.">{detail.error} Yang tampil adalah hasil sebelumnya. <Button variant="tertiary" onClick={muat}>Coba lagi</Button></MessageStrip>}
-            {draft && aktif.length === 0 && <MessageStrip tone="info" title="Wave ini belum berisi nota.">Pilih nota dari pool di bawah. Setelah dirilis, nota hanya bisa dikeluarkan lewat Lepas dengan alasan.</MessageStrip>}
+            {draft && aktif.length === 0 && <MessageStrip tone="info" title="Wave ini belum berisi nota.">Pilih nota dari daftar tunggu di bawah. Setelah dirilis, nota hanya bisa dikeluarkan lewat Lepas dengan alasan.</MessageStrip>}
 
             {data.exception.length > 0 && (
                 <Section id="exception" title={exceptionOpen.length ? "Masalah terbuka" : "Masalah"}
@@ -353,7 +348,7 @@ export default function WaveDetail({ id, permKeys }: { id: string; permKeys: str
                         {bolehCetak && <Link className="fi-btn fi-btn--secondary" href={cetakUrl} target="_blank"><Printer className="fi-icon" aria-hidden />Lembar rekapan<ExternalLink className="fi-icon" aria-hidden /></Link>}
                         {bolehCetak && <Link className="fi-btn fi-btn--secondary" href={`/rekapan-nota/wave/${id}/ttf`} target="_blank"><Printer className="fi-icon" aria-hidden />TTF<ExternalLink className="fi-icon" aria-hidden /></Link>}
                     </div>
-                    {!draft && <VariantNote bl="BL-56">Kertas belum mencatat cetak ke-berapa, jam, dan pencetaknya; tanda “Cetak ulang” dihitung dari tanggal. Usulan: kop “Cetak ke-n · jam · oleh”, TTF menulis status wave, cetak tercatat di Riwayat.</VariantNote>}
+                    {!draft && <VariantNote bl="BL-56">Kertas belum menyebut cetakan ke berapa, jam, dan pencetaknya. Tanda “Cetak ulang” hanya dilihat dari tanggal, dan cetak belum tercatat di Riwayat.</VariantNote>}
                 </div>
             </Section>
 
@@ -361,14 +356,14 @@ export default function WaveDetail({ id, permKeys }: { id: string; permKeys: str
                 <div className="fi-sect-in">
                     <div className="fi-page-bar">
                         <input className="fi-input" type="search" aria-label="Cari nota atau outlet di wave" placeholder="Cari nota atau outlet" value={cariIsi} onChange={(e) => setCariIsi(e.target.value)} />
-                        <div className="fi-segs" role="group" aria-label="Saring isi wave">
+                        <div className="fi-segs" role="group" aria-label="Filter isi wave">
                             {([["semua", `Semua ${aktif.length}`], ["urgent", `Urgent ${aktif.filter((n) => n.prioritas === "urgent").length}`], ["pareto", `Pareto ${aktif.filter((n) => n.snap_pareto).length}`], ["dilepas", `Dilepas ${dilepas.length}`]] as const)
                                 .map(([k, label]) => <button key={k} type="button" aria-pressed={saringIsi === k} onClick={() => setSaringIsi(k)}>{label}</button>)}
                         </div>
                     </div>
                 </div>
                 <ResponsiveTable<NotaWave> title="Isi wave" columns={kolomIsi} rows={isiTersaring} rowKey={(n) => n.no_nota}
-                    empty={data.nota.length === 0 ? { title: "Belum ada nota di wave ini", message: draft ? "Pilih nota dari pool di bawah." : undefined } : { title: "Tidak ada nota yang sesuai saringan", message: "Ubah kata kunci atau saringan." }}
+                    empty={data.nota.length === 0 ? { title: "Belum ada nota di wave ini", message: draft ? "Pilih nota dari daftar tunggu di bawah." : undefined } : { title: "Tidak ada nota yang sesuai filter", message: "Ubah kata kunci atau filter." }}
                     mobileItem={(n) => <ListItem doc={<span className={n.dilepas ? "fi-subtle" : undefined}>{n.no_nota}</span>} amount={`${formatKarton(n.snap_total_krt)} krt`}
                         title={`${n.customer ?? KOSONG} · area ${n.snap_area ?? "belum ada"}${n.snap_pareto ? " · pareto" : ""}`}
                         meta={n.dilepas ? `Dilepas ${n.dilepas_at ? waktuWita(n.dilepas_at) : ""}${n.dilepas_oleh ? ` · ${n.dilepas_oleh}` : ""} · ${n.dilepas_alasan}` : bolehLepas && !terkunci ? <Button variant="tertiary" onClick={() => { setNotaLepas(n); setDialog("takeout"); }}>Lepas…</Button> : undefined}
@@ -377,17 +372,17 @@ export default function WaveDetail({ id, permKeys }: { id: string; permKeys: str
             </Section>
 
             {draft && (
-                <Section id="pool" title={`Pool nota ${TIPE_LABEL[wave.tipe]?.toLowerCase() ?? wave.tipe} ${tanggalPendek(wave.tanggal)}`}
+                <Section id="pool" title={`Daftar tunggu nota ${TIPE_LABEL[wave.tipe]?.toLowerCase() ?? wave.tipe} ${tanggalPendek(wave.tanggal)}`}
                     subtitle={pool.data ? `${poolRows.length} nota belum masuk wave · ${wave.tipe === "kanvas" ? "hanya nota bertanda kanvas" : "nota bertanda kanvas masuk wave kanvas"}` : undefined}>
                     <div className="fi-sect-in">
                         {pool.data && wave.tipe === "reguler" && (
                             <p className="fi-small fi-subtle">
                                 {pool.data.kanvasNihilOleh ? `Kanvas hari ini dinyatakan tidak ada oleh ${pool.data.kanvasNihilOleh}.`
-                                    : pool.data.disembunyikan ? <>{pool.data.disembunyikan} nota bertanda kanvas tidak ikut pool ini. <Link href="/rekapan-nota/kanvas">Periksa penandaannya</Link>.</>
+                                    : pool.data.disembunyikan ? <>{pool.data.disembunyikan} nota bertanda kanvas tidak ikut daftar ini. <Link href="/rekapan-nota/kanvas">Periksa penandaannya</Link>.</>
                                     : <>Kanvas hari ini <b>belum diperiksa</b>. <Link href="/rekapan-nota/kanvas">Periksa sekarang</Link>.</>}
                             </p>
                         )}
-                        <FilterBar title="Saring pool" activeCount={saringAktif} onReset={() => setSaring({ cari: "", salesman: "", area: "", pareto: false })}
+                        <FilterBar title="Filter daftar tunggu" activeCount={saringAktif} onReset={() => setSaring({ cari: "", salesman: "", area: "", pareto: false })}
                             search={<FormField label="Cari">{(a11y) => <input {...a11y} className="fi-input" type="search" placeholder="Nota atau outlet" value={saring.cari} onChange={(e) => setSaring((s) => ({ ...s, cari: e.target.value }))} />}</FormField>}
                             fields={<>
                                 <FormField label="Salesman">{(a11y) => <select {...a11y} className="fi-input" value={saring.salesman} onChange={(e) => setSaring((s) => ({ ...s, salesman: e.target.value }))}><option value="">Semua salesman</option>{salesmanList.map((s) => <option key={s}>{s}</option>)}</select>}</FormField>
@@ -400,10 +395,10 @@ export default function WaveDetail({ id, permKeys }: { id: string; permKeys: str
                                 ...(saring.pareto ? [{ label: "Hanya pareto", onRemove: () => setSaring((s) => ({ ...s, pareto: false })) }] : []),
                             ]} />
                     </div>
-                    <ResponsiveTable<NotaPool> title="Pool" count={poolTersaring.length} columns={kolomPool} rows={poolTersaring} rowKey={(p) => p.no_nota}
+                    <ResponsiveTable<NotaPool> title="Daftar tunggu" count={poolTersaring.length} columns={kolomPool} rows={poolTersaring} rowKey={(p) => p.no_nota}
                         status={pool.status} error={pool.error} onRetry={muat}
                         selected={bolehKelola ? pilih : undefined} onSelectedChange={bolehKelola ? setPilih : undefined}
-                        empty={poolRows.length === 0 ? { title: "Pool kosong", message: "Semua nota tanggal ini sudah masuk wave, atau file export belum diunggah." } : { title: "Tidak ada nota yang sesuai saringan", message: "Pilih semua hanya memilih yang terlihat setelah disaring." }}
+                        empty={poolRows.length === 0 ? { title: "Daftar tunggu kosong", message: "Semua nota tanggal ini sudah masuk wave, atau file export belum diunggah." } : { title: "Tidak ada nota yang sesuai filter", message: "Ubah kata kunci atau filter. Pilih semua hanya memilih nota yang terlihat." }}
                         mobileItem={(p) => <ListItem
                             doc={bolehKelola ? <label className="fi-check"><input type="checkbox" aria-label={`Pilih ${p.no_nota}`} checked={pilih.has(p.no_nota)} onChange={() => togglePilih(p.no_nota)} />{p.no_nota}</label> : p.no_nota}
                             amount={`${formatKarton(p.total_krt)} krt`} title={`${p.customer ?? KOSONG} · area ${p.area ?? "belum ada"}`} meta={`${p.salesman ?? "–"} · ${p.jumlah_baris} baris`}
@@ -411,7 +406,7 @@ export default function WaveDetail({ id, permKeys }: { id: string; permKeys: str
                 </Section>
             )}
 
-            <Section id="riwayat" title="Riwayat" subtitle="dari catatan kejadian wave">
+            <Section id="riwayat" title="Riwayat" subtitle="siapa mengubah apa, dan kapan">
                 {data.riwayat?.length ? (
                     <ul className="fi-hist">
                         {data.riwayat.map((r, i) => { const l = labelEvent(r.event, r.payload); return (
@@ -456,23 +451,23 @@ export default function WaveDetail({ id, permKeys }: { id: string; permKeys: str
                 reason={{ label: "Alasan", placeholder: "Mis. mobil rute utara rusak; nota dipindah ke wave sore" }} onConfirm={(alasan) => transisi("cancel", alasan)}
                 description={wave.status === "released" ? <MessageStrip tone="warn" title="Wave sudah dirilis:">lembar rekapan dan TTF mungkin sudah di gudang. Tarik kertasnya sebelum nota disusun ulang.</MessageStrip> : undefined}
                 facts={[
-                    ["Kembali ke pool", `${aktif.length} nota; bisa masuk wave lain hari ini`],
+                    ["Kembali ke daftar tunggu", `${aktif.length} nota; bisa masuk wave lain hari ini`],
                     ["Setelah batal", "Wave tidak bisa dirilis ulang; buat wave baru"],
                 ]} />
             <ConfirmDialog open={dialog === "takeout"} onClose={() => { setDialog(null); setNotaLepas(null); }} title={`Lepas ${notaLepas?.no_nota ?? ""} dari Wave ${wave.nama}?`} tag="Lepas" confirmLabel="Lepas nota"
-                reason={{ label: "Alasan (minimal 5 huruf)", placeholder: "Mis. toko minta kirim besok; gudang toko penuh" }} onConfirm={lepas}
+                reason={{ label: "Alasan (minimal 5 karakter)", placeholder: "Mis. toko minta kirim besok; gudang toko penuh" }} onConfirm={lepas}
                 description={wave.status === "released" ? <MessageStrip tone="warn" title="Wave sudah dirilis:">barangnya mungkin sudah diambil dari rak. Kembalikan barangnya sebelum nota dilepas.</MessageStrip> : undefined}
                 facts={[
                     ["Outlet", `${notaLepas?.customer ?? KOSONG} · ${formatKarton(notaLepas?.snap_total_krt)} karton`],
-                    ["Kembali ke", `Pool ${TIPE_LABEL[wave.tipe]?.toLowerCase() ?? wave.tipe} ${tanggalPendek(wave.tanggal)}`],
+                    ["Kembali ke", `Daftar tunggu ${TIPE_LABEL[wave.tipe]?.toLowerCase() ?? wave.tipe} ${tanggalPendek(wave.tanggal)}`],
                     ["Izin", "Setujui lepas nota"],
                 ]} />
-            <ConfirmDialog open={dialog === "isi"} onClose={() => { setDialog(null); setIsiSimpan(null); }} tag="Master konversi" confirmLabel="Simpan isi" factsAlign="start"
+            <ConfirmDialog open={dialog === "isi"} onClose={() => { setDialog(null); setIsiSimpan(null); }} tag="Master barang" confirmLabel="Simpan isi" factsAlign="start"
                 title={`Simpan isi ${isiSimpan?.n ?? ""} per karton untuk ${isiSimpan?.e.ref_kode ?? "barang ini"}?`}
                 facts={isiSimpan ? [
                     ["Barang", `${isiSimpan.e.ref_kode}${isiSimpan.e.nama_ref ? ` · ${isiSimpan.e.nama_ref}` : ""}`],
                     ["Isi per karton", `${isiSimpan.e.master_saat_ini ?? "belum ada"} → ${isiSimpan.n}`],
-                    ["Berlaku", "Master konversi barang: semua wave berikutnya dan cetak ulang lembar memakai isi ini"],
+                    ["Berlaku", "Master barang: semua wave berikutnya dan cetak ulang lembar memakai isi ini"],
                 ] : []}
                 onConfirm={async () => { const d = isiSimpan!; await simpanIsi(d.e, d.n); setDialog(null); setIsiSimpan(null); }} />
             <ConfirmDialog open={dialog === "selesai"} onClose={() => { setDialog(null); setExcSelesai(null); }} tag="Selesai" confirmLabel="Tandai selesai" factsAlign="start"
@@ -480,7 +475,7 @@ export default function WaveDetail({ id, permKeys }: { id: string; permKeys: str
                 facts={excSelesai ? [
                     ["Referensi", rujukan(excSelesai)],
                     ["Masalah", excSelesai.keterangan ?? KOSONG],
-                    ["Konfirmasi wave", menahanKonfirmasi(excSelesai.jenis, excSelesai.status) ? "Tidak lagi ditahan masalah ini" : "Tidak terpengaruh (masalah informasi)"],
+                    ["Konfirmasi wave", menahanKonfirmasi(excSelesai.jenis, excSelesai.status) ? "Tidak lagi ditahan masalah ini" : "Tidak terpengaruh (hanya informasi)"],
                     ["Dicatat", "Selesai, atas nama Anda dengan jam saat ini"],
                 ] : []}
                 onConfirm={async () => { await tutupException(excSelesai!, "selesai"); setDialog(null); setExcSelesai(null); }} />
@@ -492,7 +487,7 @@ export default function WaveDetail({ id, permKeys }: { id: string; permKeys: str
                     ["Referensi", excAbaikan ? rujukan(excAbaikan) : ""],
                     ["Masalah", excAbaikan?.keterangan ?? KOSONG],
                     ...(excAbaikan && petunjukMaster(excAbaikan) ? [["Petunjuk", petunjukMaster(excAbaikan)] as [string, string]] : []),
-                    ["Konfirmasi", excAbaikan && menahanKonfirmasi(excAbaikan.jenis, excAbaikan.status) ? "Tidak lagi ditahan masalah ini" : "Tidak terpengaruh (masalah informasi)"],
+                    ["Konfirmasi", excAbaikan && menahanKonfirmasi(excAbaikan.jenis, excAbaikan.status) ? "Tidak lagi ditahan masalah ini" : "Tidak terpengaruh (hanya informasi)"],
                 ]} />
         </div>
     );

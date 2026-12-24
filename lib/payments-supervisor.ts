@@ -232,7 +232,7 @@ export function saranKeranjang({ baris, tanggal, hariIni, panin, rekening }: {
             // VA: tujuan = No. VA tiap invoice (bukan nomor master); nominal persis per invoice.
             if ((b.vaKurang ?? 0) > 0) out.push({
                 id: `va:${b.group_key}`, tingkat: "blokir", judul: `${b.principle}: ${b.vaKurang} invoice belum punya No. VA yang sah.`,
-                isi: "Isi No. VA tiap invoice (8–30 digit, dari tagihan principal) di rincian di bawah; satu VA boleh untuk beberapa invoice. Server menolak SPPD VA tanpa nomor.",
+                isi: "Isi No. VA tiap invoice (8–30 digit, dari tagihan principal) di rincian di bawah; satu VA boleh untuk beberapa invoice. SPPD VA tanpa nomor ditolak.",
             });
             if (b.potongan > 0) out.push({
                 id: `vapot:${b.group_key}`, tingkat: "blokir", judul: `${b.principle}: potongan tidak bisa dipakai untuk VA.`,
@@ -245,14 +245,14 @@ export function saranKeranjang({ baris, tanggal, hariIni, panin, rekening }: {
         if (rek.vaPerTransaksi) {
             out.push({
                 id: `vapt:${b.group_key}`, tingkat: "blokir", judul: `${b.principle} dibayar ke virtual account yang berbeda tiap transaksi.`,
-                isi: `Jenis ${b.jenis || "kosong"} akan memakai nomor rekening master sebagai tujuan; server menolaknya. Pilih VA lalu isi No. VA setiap invoice.`,
+                isi: `Jenis ${b.jenis || "kosong"} akan memakai nomor rekening master sebagai tujuan; pengajuannya ditolak. Pilih VA lalu isi No. VA setiap invoice.`,
                 aksi: { jenis: "jenisBayar", group: b.group_key, nilai: "VA", label: "Ubah ke VA" },
             });
             continue;
         }
         if (rek.kosong && b.jenis === "TRF") out.push({
             id: `trf:${b.group_key}`, tingkat: "blokir", judul: `${b.principle}: nomor rekening kosong di master, jenis TRF.`,
-            isi: "SPPD akan tercetak tanpa nomor rekening dan Bank Panin tidak bisa mentransfer; server menolak pengajuan ini. Lengkapi rekening di Format SPPD, atau pilih DF/VA bila memang tanpa rekening.",
+            isi: "SPPD akan tercetak tanpa nomor rekening dan Bank Panin tidak bisa mentransfer; pengajuan ini ditolak. Lengkapi rekening di Format SPPD, atau pilih DF/VA bila memang tanpa rekening.",
             aksi: { jenis: "tautan", href: "/payments/sppd#rekening", label: "Buka data rekening" },
         });
         else if (rek.kosong && b.jenis === "DF") out.push({

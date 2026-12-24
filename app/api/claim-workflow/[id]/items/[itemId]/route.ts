@@ -43,7 +43,7 @@ function numericField(
 export async function PATCH(request: Request, context: Context) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const gate = await requirePermissionH("claim_workflow.edit");
     if (gate.response) return gate.response;
@@ -53,7 +53,7 @@ export async function PATCH(request: Request, context: Context) {
         const body = await request.json().catch(() => ({})) as Record<string, unknown>;
         const [workflow] = await db.select().from(claimWorkflow).where(eq(claimWorkflow.id, id));
         if (!workflow) {
-            return NextResponse.json({ ok: false, error: "Claim Workflow not found" }, { status: 404 });
+            return NextResponse.json({ ok: false, error: "Klaim tidak ditemukan." }, { status: 404 });
         }
 
         const [item] = await db
@@ -61,7 +61,7 @@ export async function PATCH(request: Request, context: Context) {
             .from(claimWorkflowItem)
             .where(and(eq(claimWorkflowItem.id, itemId), eq(claimWorkflowItem.claimWorkflowId, id)));
         if (!item) {
-            return NextResponse.json({ ok: false, error: "Claim Workflow item not found" }, { status: 404 });
+            return NextResponse.json({ ok: false, error: "Item klaim tidak ditemukan. Muat ulang halaman." }, { status: 404 });
         }
 
         // Optimistic locking (strict): client WAJIB mengirim versi item yang ia muat (expectedUpdatedAt).
@@ -70,7 +70,7 @@ export async function PATCH(request: Request, context: Context) {
         if (expectedRaw === undefined || expectedRaw === null || String(expectedRaw).trim() === "") {
             return NextResponse.json({
                 ok: false,
-                error: "Versi item (updatedAt) wajib disertakan. Muat ulang halaman lalu coba lagi.",
+                error: "Data item di layar sudah lama. Muat ulang halaman, lalu coba lagi.",
                 code: "VERSION_REQUIRED",
             }, { status: 400 });
         }
@@ -78,14 +78,14 @@ export async function PATCH(request: Request, context: Context) {
         if (!Number.isFinite(expectedMs)) {
             return NextResponse.json({
                 ok: false,
-                error: "Format versi item (updatedAt) tidak valid.",
+                error: "Data item di layar tidak terbaca. Muat ulang halaman, lalu coba lagi.",
                 code: "VERSION_INVALID",
             }, { status: 400 });
         }
         if (!item.updatedAt || expectedMs !== item.updatedAt.getTime()) {
             return NextResponse.json({
                 ok: false,
-                error: "Item ini sudah diubah user lain. Muat ulang halaman untuk melihat versi terbaru sebelum menyimpan.",
+                error: "Item ini sudah diubah orang lain. Muat ulang halaman, lalu ubah lagi bila masih perlu.",
                 code: "CONFLICT",
                 currentUpdatedAt: item.updatedAt ?? null,
             }, { status: 409 });
@@ -96,16 +96,16 @@ export async function PATCH(request: Request, context: Context) {
         const ppnRate = numericField(body, "ppnRate", Number(item.ppnRate || 0));
         const pphRate = numericField(body, "pphRate", Number(item.pphRate || 0));
         if (dpp === null || dpp < 0) {
-            return NextResponse.json({ ok: false, error: "DPP harus berupa angka minimal 0." }, { status: 400 });
+            return NextResponse.json({ ok: false, error: "DPP harus angka, paling kecil 0." }, { status: 400 });
         }
         if (ppnRate === null || ppnRate < 0 || ppnRate > 100) {
-            return NextResponse.json({ ok: false, error: "PPN Rate harus berupa angka antara 0 dan 100." }, { status: 400 });
+            return NextResponse.json({ ok: false, error: "PPN % harus angka 0 sampai 100." }, { status: 400 });
         }
         if (pphRate === null || pphRate < 0 || pphRate > 100) {
-            return NextResponse.json({ ok: false, error: "PPH Rate harus berupa angka antara 0 dan 100." }, { status: 400 });
+            return NextResponse.json({ ok: false, error: "PPh % harus angka 0 sampai 100." }, { status: 400 });
         }
         if (body.note !== undefined && body.note !== null && typeof body.note !== "string") {
-            return NextResponse.json({ ok: false, error: "Catatan harus berupa teks." }, { status: 400 });
+            return NextResponse.json({ ok: false, error: "Catatan tidak terbaca. Tulis ulang." }, { status: 400 });
         }
 
         const amount = calculateClaimAmount(dpp, ppnRate, pphRate);
@@ -165,16 +165,16 @@ export async function PATCH(request: Request, context: Context) {
         });
     } catch (error) {
         if (error instanceof BerkasTerkunciError) {
-            return NextResponse.json({ ok: false, code: "CLAIM_SUBMISSION_LOCKED", error: "Berkas item ini sudah ditandai siap atau dikirim; pajaknya hanya bisa diubah saat Draf atau Perlu revisi." }, { status: 409 });
+            return NextResponse.json({ ok: false, code: "CLAIM_SUBMISSION_LOCKED", error: "Berkas item ini sudah ditandai siap atau dikirim. Pajaknya hanya bisa diubah saat Draf atau Perlu revisi." }, { status: 409 });
         }
         if (error instanceof OptimisticLockError) {
             return NextResponse.json({
                 ok: false,
-                error: "Item ini sudah diubah user lain. Muat ulang halaman untuk melihat versi terbaru sebelum menyimpan.",
+                error: "Item ini sudah diubah orang lain. Muat ulang halaman, lalu ubah lagi bila masih perlu.",
                 code: "CONFLICT",
             }, { status: 409 });
         }
         console.error("[CLAIM WORKFLOW ITEM TAX UPDATE ERROR]", error);
-        return NextResponse.json({ ok: false, error: "Gagal memperbarui pajak item Claim Workflow." }, { status: 500 });
+        return NextResponse.json({ ok: false, error: "Pajak item gagal disimpan. Coba lagi." }, { status: 500 });
     }
 }

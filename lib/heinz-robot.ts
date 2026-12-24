@@ -97,13 +97,13 @@ export async function simpanPetaHeinz(bytes: Uint8Array, berkas: string, oleh: s
 /** Sesi Accurate milik `userId` yang sah untuk MENULIS faktur: lengkap, host Accurate, database faktur, dan hidup (baca-saja). */
 async function sesiRobot(userId: string): Promise<{ sesi?: { sessionHost: string; sessionId: string; accessToken: string }; targetDb: string; galat?: string }> {
     const targetDb = String(process.env.ACCURATE_INVOICE_DB_ID || "").trim();
-    if (!targetDb) return { targetDb, galat: "ACCURATE_INVOICE_DB_ID belum di-set di server" };
+    if (!targetDb) return { targetDb, galat: "Database faktur Accurate belum diatur di server. Minta IT mengaturnya" };
     const s = await getAccurateSession(userId).catch(() => null);
     if (!s?.accessToken || !s.sessionHost || !s.sessionId || !isAllowedAccurateHost(s.sessionHost)) {
-        return { targetDb, galat: "Sesi Accurate akun robot tidak ada atau tidak lengkap. Masuk Accurate di /sesi-accurate, lalu hubungkan lagi di Robot Heinz" };
+        return { targetDb, galat: "Sesi Accurate akun robot tidak ada atau tidak lengkap. Masuk Accurate di halaman Sesi Accurate, lalu hubungkan lagi di Robot Heinz" };
     }
     if (String(s.databaseId ?? "") !== targetDb) {
-        return { targetDb, galat: `Sesi Accurate akun robot terbuka pada database ${s.databaseId ?? "?"}, bukan database faktur. Masuk ulang di /sesi-accurate dan pilih database faktur` };
+        return { targetDb, galat: `Sesi Accurate akun robot terbuka pada database ${s.databaseId ?? "?"}, bukan database faktur. Masuk ulang di halaman Sesi Accurate dan pilih database faktur` };
     }
     const sesi = { sessionHost: s.sessionHost, sessionId: s.sessionId, accessToken: s.accessToken };
     const mati = await cekSesiBacaSaja(sesi);
@@ -162,7 +162,7 @@ async function antrekanZip(nama: string, ekspor: ReturnType<typeof bacaEksporZip
 
     const entries = [];
     for (const c of baru) {
-        if (dibuang.has(c.key)) { tahan(c, "pernah dibuang dari Antrean Faktur; robot tidak mengantrekannya lagi"); continue; }
+        if (dibuang.has(c.key)) { tahan(c, "pernah dibuang dari Antrean Faktur; robot tidak memasukkannya lagi"); continue; }
         const luar = faktur.filter((row) => row.customerNo === c.customerNo && fakturLuarAntrean(row.raw, c.invoiceNo, c.key))
             .map((row) => row.number || "(tanpa nomor)");
         if (luar.length) { tahan(c, `sudah difakturkan di Accurate di luar antrean: ${luar.join(", ")}`); continue; }
@@ -203,7 +203,7 @@ async function jalankan(opsi: { kirimSatu?: boolean }): Promise<HasilPutaran> {
         return hasil;
     };
     const peta = await bacaJson<PetaSimpan>("peta.json");
-    if (!peta) return selesai("Pemetaan Heinz.xlsx belum dimuat");
+    if (!peta) return selesai("Mapping Heinz.xlsx belum dimuat");
     const akun = await bacaJson<AkunAccurate>("akun-accurate.json");
     if (!akun) return selesai("Akun Accurate robot belum dihubungkan");
     // Sesi diperiksa SEBELUM ekspor: ekspor menandai invoice di Dome, jadi jangan mengekspor bila faktur pasti tidak bisa dikirim.
@@ -216,7 +216,7 @@ async function jalankan(opsi: { kirimSatu?: boolean }): Promise<HasilPutaran> {
     try {
         zip = await eksporInvoiceDome(MULAI_ROBOT, hariWita());
     } catch (error) {
-        hasil.galat.push(`Ekspor invoice Dome: ${pesanGalat(error)}`);
+        hasil.galat.push(`Mengambil invoice Dome: ${pesanGalat(error)}`);
     }
     if (zip) {
         const isi = zip;

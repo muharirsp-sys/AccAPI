@@ -48,7 +48,7 @@ const ymdTampil = (ymd: string) => ymd.split("-").reverse().join("/");
 const principal = (r: Baris) => (r.principle === PAYEE_PRINCIPLE_ALL ? NILAI_KOSONG : r.principle);
 const namaBaris = (r: Baris) => (r.role === "sales" ? `${r.salesName} ${r.principle}` : `${LABEL_PERAN[r.role]} ${r.salesName}`);
 /** "HTTP 500" mentah tidak tampil (aturan 5 brief); pesan server tetap. */
-const sebabMuat = (e?: string) => (e && !/^HTTP \d+$/.test(e) ? e : "Server tidak memberi jawaban yang valid.");
+const sebabMuat = (e?: string) => (e && !/^HTTP \d+$/.test(e) ? e : "Jawaban server tidak terbaca.");
 /**
  * Nominal yang BENAR-BENAR menjadi lunas. Baris tanpa catatan dibuat (POST) dengan nominal hitung ulang di layar; baris yang sudah punya
  * catatan (belum/tunggakan) hanya diubah statusnya (PATCH {paymentStatus}) — server tidak menyentuh totalIncentive, jadi yang lunas
@@ -56,7 +56,7 @@ const sebabMuat = (e?: string) => (e && !/^HTTP \d+$/.test(e) ? e : "Server tida
  */
 const nominalLunas = (r: Baris) => (r.paymentId ? r.bayar?.totalIncentive ?? r.total : Math.round(r.total));
 const bedaTercatat = (r: Baris) => r.paymentId !== null && r.status !== "lunas" && r.bayar !== undefined && Math.abs(r.bayar.totalIncentive - r.total) >= 1;
-const PUTUS = "koneksi terputus; hasilnya tidak pasti. Muat ulang untuk memeriksa";
+const PUTUS = "koneksi terputus, jadi belum pasti tersimpan. Muat ulang untuk memeriksa";
 /** Baris yang bisa ditandai lunas: belum lunas dan ada yang dibayar. Rp 0 tidak masuk daftar bayar; sebabnya tampil di baris. */
 const bisaDibayar = (r: Baris) => r.status !== "lunas" && r.total > 0;
 
@@ -135,7 +135,7 @@ const STATUS_UBIN: Partial<Record<RingkasBulan["status"], { tone: Tone; label: s
 function UbinBulan({ ringkas, month, year, pilih, tersaring }: { ringkas: RingkasBulan[]; month: number; year: number; pilih: (m: number) => void; tersaring: boolean }) {
     return (
         <Section title={`Rekap pembayaran ${year}`}
-            subtitle={`Bulan terpilih dihitung ulang dari Dashboard; bulan lain hanya dari catatan pembayaran ("?" = belum pernah dihitung).${tersaring ? " Ubin menjumlah semua principal, SPV, dan SM tanpa saringan." : ""}`}>
+            subtitle={`Bulan terpilih dihitung ulang dari Dashboard; bulan lain hanya dari catatan pembayaran ("?" = belum ada catatan).${tersaring ? " Kotak bulan menjumlah semua principal, SPV, dan SM, tidak ikut filter." : ""}`}>
             <div className="fi-sect-in">
                 <div role="group" aria-label={`Pilih bulan ${year}`} className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
                     {ringkas.map((m) => {
@@ -148,7 +148,7 @@ function UbinBulan({ ringkas, month, year, pilih, tersaring }: { ringkas: Ringka
                                     : m.belumDibayar > 0 && m.status !== "lunas" ? <small className="fi-tnum">belum: {formatShortRp(m.belumDibayar)}</small> : null}
                                 {st && <span className="justify-self-start"><StatusBadge tone={st.tone}>{st.label}</StatusBadge></span>}
                                 {!m.belumDihitung && !m.ini && <small>Catatan: {m.catatanLunas} dari {m.catatan} lunas</small>}
-                                {m.ini && !st && m.belumDibayar === 0 && <small>Tidak ada yang terutang</small>}
+                                {m.ini && !st && m.belumDibayar === 0 && <small>Tidak ada yang belum dibayar</small>}
                             </button>
                         );
                     })}
@@ -235,8 +235,8 @@ export default function Pembayaran({ permKeys }: { permKeys: string[] }) {
     // Konstanta tersimpan tak terbaca: nominal di layar dihitung server dengan BAWAAN — tidak boleh ditandai lunas (route juga menolak).
     const konstantaSementara = dash.data?.konstantaSumber === "gagal_baca";
     const terkunci = memuat ? "Menunggu data selesai dimuat"
-        : konstantaSementara ? "Pengaturan insentif gagal dibaca, jadi nominal belum pasti. Muat ulang setelah Pengaturan terbaca"
-            : gagalMuat.length ? `Data ${gagalMuat.join(", ")} gagal dimuat; muat ulang dulu sebelum menandai` : undefined;
+        : konstantaSementara ? "Ketentuan insentif gagal dibaca, jadi nominal belum pasti. Muat ulang dulu"
+            : gagalMuat.length ? `Data ${gagalMuat.join(", ")} gagal dimuat. Muat ulang dulu sebelum menandai lunas` : undefined;
     const alasanTandai = !izinBayar ? "Butuh izin kelola pembayaran insentif"
         : terkunci ?? (dipilih.length === 0 ? "Pilih penerima yang belum dibayar dulu" : undefined);
     const bolehPilih = (r: Baris) => izinBayar && !terkunci && bisaDibayar(r);
@@ -290,8 +290,8 @@ export default function Pembayaran({ permKeys }: { permKeys: string[] }) {
         }
         const rincian = gagal.slice(0, 5).join("; ") + (gagal.length > 5 ? `; dan ${gagal.length - 5} lainnya` : "");
         throw new Error(berhasil.size === 0
-            ? `Semua ${gagal.length} pembayaran gagal diperbarui. Pilihan tetap dipertahankan. ${rincian}`
-            : `${berhasil.size} pembayaran berhasil, ${gagal.length} gagal. Pilihan yang gagal tetap dipertahankan. ${rincian}`);
+            ? `Semua ${gagal.length} pembayaran gagal diperbarui. Pilihan Anda tidak hilang. ${rincian}`
+            : `${berhasil.size} pembayaran berhasil, ${gagal.length} gagal. Yang gagal masih terpilih. ${rincian}`);
     }
 
     const sebab = (r: Baris) => {
@@ -310,9 +310,9 @@ export default function Pembayaran({ permKeys }: { permKeys: string[] }) {
         const s = sebab(r);
         return <>
             {s && <span className="fi-sub">Rp 0 · {s}</span>}
-            {bedaTercatat(r) && <span className="fi-sub fi-why">tercatat {formatRp(nominalLunas(r))}; nominal ini yang ditandai lunas</span>}
+            {bedaTercatat(r) && <span className="fi-sub fi-why">tercatat {formatRp(nominalLunas(r))}, nominal ini yang ditandai lunas</span>}
             {r.drift !== 0 && (
-                <span className="fi-sub fi-why" title="Angka dibayar berbeda dari hasil hitung ulang: support atau target berubah setelah pembayaran.">
+                <span className="fi-sub fi-why" title="Yang dibayar berbeda dari hasil hitung ulang karena support atau target berubah setelah pembayaran.">
                     hitung ulang: {formatRp(r.total + r.drift)}
                 </span>
             )}
@@ -348,9 +348,9 @@ export default function Pembayaran({ permKeys }: { permKeys: string[] }) {
     // Gagal memuat status pembayaran — juga muat ulang dengan data lama — mengganti seluruh tampilan, seperti kode lama: status usang
     // akan menampilkan baris yang baru saja lunas sebagai "Belum dibayar".
     if (bayarLoad.status === "galat") {
-        isi = <ErrorState title="Data pembayaran belum berhasil dimuat." message={`${sebabMuat(bayarLoad.error)} Status belum ditampilkan agar kegagalan tidak terlihat sebagai belum dibayar.`} onRetry={muatBayar} />;
+        isi = <ErrorState title="Data pembayaran belum berhasil dimuat." message={`${sebabMuat(bayarLoad.error)} Statusnya tidak ditampilkan supaya tidak terbaca sebagai belum dibayar.`} onRetry={muatBayar} />;
     } else if (dash.status === "galat" && !d) {
-        isi = <ErrorState title={dash.error} message="Data kosong tidak ditampilkan karena server belum memberikan hasil yang valid." onRetry={muatDash} />;
+        isi = <ErrorState title={dash.error} message="Datanya belum terbaca, jadi tidak ditampilkan." onRetry={muatDash} />;
     } else if (!d || !bayarLoad.data) {
         isi = <><Skeleton rows={3} label="Memuat status pembayaran" /><Skeleton rows={6} label="Memuat penerima" /></>;
     } else {
@@ -361,8 +361,8 @@ export default function Pembayaran({ permKeys }: { permKeys: string[] }) {
                 </div>
                 {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
                 {konstantaSementara && (
-                    <MessageStrip tone="neg" title="Pengaturan insentif gagal dibaca.">
-                        Nominal di halaman ini dihitung dengan angka bawaan, jadi Tandai lunas dikunci.{" "}
+                    <MessageStrip tone="neg" title="Ketentuan insentif gagal dibaca.">
+                        Nominal di halaman ini dihitung dengan angka bawaan, jadi Tandai lunas belum bisa dipakai.{" "}
                         <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatSemua}>Muat ulang</button>
                     </MessageStrip>
                 )}
@@ -373,8 +373,8 @@ export default function Pembayaran({ permKeys }: { permKeys: string[] }) {
                     </MessageStrip>
                 ))}
                 {tersembunyi.length > 0 && (
-                    <MessageStrip tone="info" title={`${tersembunyi.length} penerima terpilih tidak terlihat karena saringan:`}>
-                        {nama(tersembunyi)}.{tersembunyi.some((r) => r.role !== "sales") && " SPV dan SM tidak berprincipal dan tidak bercabang."} Mereka ikut ditandai lunas.{" "}
+                    <MessageStrip tone="info" title={`${tersembunyi.length} penerima terpilih tidak terlihat karena filter:`}>
+                        {nama(tersembunyi)}.{tersembunyi.some((r) => r.role !== "sales") && " SPV dan SM tidak punya principal dan cabang."} Mereka ikut ditandai lunas.{" "}
                         <button type="button" className="fi-btn fi-btn--tertiary" onClick={hapusSaringan}>Tampilkan</button>
                     </MessageStrip>
                 )}
@@ -392,8 +392,8 @@ export default function Pembayaran({ permKeys }: { permKeys: string[] }) {
                         </div>
                     }
                     empty={detailRows.length === 0
-                        ? { title: `Belum ada insentif ${label}`, message: "Insentif periode ini belum dihitung: target atau progres belum diunggah. Pilih bulan lain di ubin di atas." }
-                        : { title: "Tidak ada penerima untuk saringan ini", message: `${detailRows.length} penerima lain tersembunyi oleh saringan.`, action: <Button onClick={hapusSaringan}>Hapus saringan</Button> }}
+                        ? { title: `Belum ada insentif ${label}`, message: "Insentif periode ini belum dihitung: target atau progres belum diunggah. Pilih bulan lain pada kotak bulan di atas." }
+                        : { title: "Tidak ada penerima untuk filter ini", message: `${detailRows.length} penerima lain tidak tampil karena filter.`, action: <Button onClick={hapusSaringan}>Hapus filter</Button> }}
                     rincian={{
                         nama: namaBaris,
                         isi: (r) => {
@@ -403,7 +403,7 @@ export default function Pembayaran({ permKeys }: { permKeys: string[] }) {
                             return sales ? <SalesBreakdown r={sales} semuaBaris={apiRows} />
                                 : spv ? <SpvBreakdown rincian={spv.rincian} />
                                     : sm ? <SmBreakdown r={sm} />
-                                        : <p className="fi-small fi-muted">Rincian hanya tersedia untuk periode yang dihitung ulang ({label}). Catatan pembayaran menyimpan nominalnya saja, bukan target dan realisasinya.</p>;
+                                        : <p className="fi-small fi-muted">Rincian hanya ada untuk periode yang dihitung ulang ({label}). Catatan pembayaran menyimpan nominalnya saja, bukan target dan realisasinya.</p>;
                         },
                     }}
                     mobileItem={(r) => (
@@ -416,11 +416,11 @@ export default function Pembayaran({ permKeys }: { permKeys: string[] }) {
                     )}
                 />
                 <VariantNote bl="BL-27">
-                    Lunas belum bisa dibatalkan dari layar ini. Bila BL-27 masuk, baris lunas mendapat aksi Batalkan lunas dengan alasan wajib, dan
-                    status kembali Belum dibayar di daftar ini.
+                    Status lunas belum bisa dibatalkan dari layar ini. Usulan: baris lunas mendapat tombol Batalkan lunas dengan alasan wajib, lalu
+                    statusnya kembali Belum dibayar.
                 </VariantNote>
                 <FooterToolbar message={dipilih.length > 0
-                    ? <span className="fi-sum"><b>{dipilih.length} dipilih</b> · Bruto {formatRp(bruto)} · {labelPph(k.pph.rate)} -{formatRp(bruto - netto)} · Netto <b>{formatRp(netto)}</b>{tersembunyi.length > 0 && ` · ${tersembunyi.length} di luar saringan`}{terkunci && <span className="fi-why"> · {terkunci}</span>}</span>
+                    ? <span className="fi-sum"><b>{dipilih.length} dipilih</b> · Bruto {formatRp(bruto)} · {labelPph(k.pph.rate)} -{formatRp(bruto - netto)} · Netto <b>{formatRp(netto)}</b>{tersembunyi.length > 0 && ` · ${tersembunyi.length} tidak terlihat karena filter`}{terkunci && <span className="fi-why"> · {terkunci}</span>}</span>
                     : alasanTandai}>
                     {dipilih.length > 0 && <Button variant="tertiary" onClick={() => pilih(KOSONG)}>Kosongkan pilihan</Button>}
                     <Button variant="primary" icon={<Check className="fi-icon" aria-hidden />} disabled={Boolean(alasanTandai)} disabledReason={alasanTandai} onClick={bukaDialog}>
@@ -461,16 +461,16 @@ export default function Pembayaran({ permKeys }: { permKeys: string[] }) {
                         ["Netto dibayar", <b key="n">{formatRp(netto)}</b>],
                         ["Tanggal bayar", galatTanggal ? NILAI_KOSONG : `${ymdTampil(tanggalBayar)} (WITA) · dicatat bersama nama Anda`],
                         // Fakta hari ini (dulu VariantNote BL-27/BL-47 di dalam dialog; No 80): nominal yang dicatat dan bukti transfer.
-                        ["Nominal dicatat", "Penerima tanpa catatan dicatat dengan nominal hitung ulang di layar ini; yang sudah punya catatan memakai nominal tercatat."],
+                        ["Nominal dicatat", "Penerima yang belum punya catatan memakai nominal hitung ulang di layar ini. Yang sudah punya catatan memakai nominal tercatat."],
                         ["Bukti transfer", "Belum disimpan dari layar ini."],
-                        ...(tercatatBeda.length > 0 ? [["Nominal tercatat", `${tercatatBeda.length} penerima sudah punya catatan; yang lunas adalah nominal tercatat, bukan hitung ulang: `
+                        ...(tercatatBeda.length > 0 ? [["Nominal tercatat", `${tercatatBeda.length} penerima sudah punya catatan. Yang ditandai lunas adalah nominal tercatat, bukan hitung ulang: `
                             + tercatatBeda.slice(0, 5).map((r) => `${r.salesName} tercatat ${formatRp(nominalLunas(r))}, hitung ulang ${formatRp(r.total)}`).join("; ")] as [string, string]] : []),
-                        ...(tersembunyi.length > 0 ? [["Di luar saringan", `${tersembunyi.length} ikut ditandai: ${nama(tersembunyi)}`] as [string, string]] : []),
+                        ...(tersembunyi.length > 0 ? [["Tidak terlihat karena filter", `${tersembunyi.length} ikut ditandai: ${nama(tersembunyi)}`] as [string, string]] : []),
                     ]}
                     onConfirm={tandaiLunas}
                 >
                     <FormField label="Tanggal bayar" required error={tanggalBayar && galatTanggal ? galatTanggal : undefined}
-                        help={`Tanggal transfer menurut WITA; bawaan hari ini. Boleh mundur sampai ${ymdTampil(awalPeriode)}, tidak boleh melewati hari ini.`}>
+                        help={`Tanggal transfer (WITA), terisi hari ini. Boleh mundur sampai ${ymdTampil(awalPeriode)}, tidak boleh melewati hari ini.`}>
                         {(a) => <input {...a} className="fi-input" type="date" min={awalPeriode} max={hariIni} value={tanggalBayar} onChange={(e) => setTanggalBayar(e.target.value)} />}
                     </FormField>
                 </ConfirmDialog>

@@ -17,6 +17,7 @@ sekali, bukan satu per surat.
 Dibuat Juli 2026 di `feat/urc-deterministic-matcher`, terbukti benar pada Priskila (golden 118
 baris), lalu tidak pernah sampai ke jalur produksi. Disalin ke sini apa adanya.
 """
+import re
 
 
 def jalur(principle_name):
@@ -211,6 +212,27 @@ PROMPT["FORISA"] = PROMPT["FONTERRA"]
 BIDANG["FORISA"] = BIDANG["FONTERRA"]
 
 
+def nomor_nyata(nomor):
+    """Bentuk nomor surat: >= 2 '/' dan ada huruf ("002/PPM/NSPM/X/2026", bukan "01/10/2026")."""
+    nomor = str(nomor or "").strip()
+    return nomor.count("/") >= 2 and any(c.isalpha() for c in nomor)
+
+
+def awal_surat(rows):
+    """Untuk tiap baris: baris PERTAMA surat yang memuatnya, sumber nomor/periode/syarat klaim.
+
+    Surat baru dimulai hanya oleh nomor yang bentuknya nyata; nilai lain ("2", kosong) ikut surat
+    yang sedang berjalan, karena itu karangan model pada halaman tanpa kop.
+    """
+    pertama, kini, hasil = {}, rows[0] if rows else {}, []
+    for urut, row in enumerate(rows):
+        nomor = str(row.get("surat_program") or "")
+        if nomor_nyata(nomor) or re.fullmatch(r"[A-Z]{1,2}\d{3}[A-Z]{2}", nomor.strip().upper()):  # "F149SP" (Fonterra)
+            kini = pertama.setdefault("".join(c for c in nomor.upper() if c.isalnum()), row if urut else kini)
+        hasil.append(kini)
+    return hasil
+
+
 def nomor_terbawa(rows):
     """Satu unggahan, satu nomor surat per halaman yang tak mencetaknya.
 
@@ -220,11 +242,10 @@ def nomor_terbawa(rows):
     sebelumnya (nomor asli pertama di halaman itu sendiri didahulukan). Nomor asli tidak pernah
     ditimpa, jadi PDF berisi beberapa surat tetap terpisah. Mengembalikan jumlah baris yang
     diisi, supaya pemanggil menampilkannya sebagai peringatan -- isian bukan bacaan.
-    ponytail: "bentuk nomor" = >= 2 '/' dan ada huruf ("002/PPM/NSPM/X/2026", bukan "01/10/2026");
-    nomor tanpa '/' (Fonterra "F149SP") tidak dibawa -- tambah pola bila suratnya berhalaman banyak.
+    ponytail: "bentuk nomor" = `nomor_nyata`; nomor tanpa '/' (Fonterra "F149SP") tidak dibawa --
+    tambah pola bila suratnya berhalaman banyak.
     """
-    def nyata(nomor):
-        return nomor.count("/") >= 2 and any(c.isalpha() for c in nomor)
+    nyata = nomor_nyata
 
     def halaman(row):
         return row.get("source_page") or 0

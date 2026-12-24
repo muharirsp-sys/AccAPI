@@ -2,8 +2,8 @@
  * Tujuan: Tipe respons dan helper murni Object Page Claim Workflow (dipisah dari ClaimDetail.tsx supaya berkas komponen ringkas).
  * Caller: app/(dashboard)/claim-workflow/[id]/ClaimDetail.tsx.
  * Dependensi: lib/claim-workflow-ui, lib/claim-workflow/tax, lib/promo-ui (rupiah), lib/tampil, components/fiori/{core,interactive}.
- * Main Functions: kirimJson, tanpa, isiItem, persenTeks, judulBerkas, aktif, FormItemPonsel, AlurDokumen, PajakBerkas, DialogBerkas.
- * Side Effects: kirimJson melakukan fetch tulis (dipanggil komponen klien); sisanya pure.
+ * Main Functions: kirimJson, kirimPasti, tanpa, isiItem, persenTeks, judulBerkas, aktif, FormItemPonsel, AlurDokumen, PajakBerkas, DialogBerkas.
+ * Side Effects: kirimJson dan kirimPasti melakukan fetch tulis (dipanggil komponen klien); sisanya pure.
  */
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -60,6 +60,16 @@ export async function kirimJson(url: string, method: string, body: unknown) {
     const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => { throw new Error(sebabHttp(0)); });
     const data = (await res.json().catch(() => ({}))) as Jawab;
     return { res, data };
+}
+/**
+ * Kirim yang tidak boleh diulang begitu saja (uang). null = BELUM PASTI: koneksi putus, server 5xx, atau jawaban terpotong, jadi bisa
+ * sudah tersimpan. Tolakan server (4xx) dilempar sebagai Error dengan kalimatnya.
+ */
+export async function kirimPasti(url: string, body: unknown): Promise<{ data: Jawab } | null> {
+    const hasil = await kirimJson(url, "POST", body).catch(() => null);
+    if (!hasil || hasil.res.status >= 500 || (hasil.res.ok && !hasil.data.ok)) return null;
+    if (!hasil.res.ok) throw new Error(hasil.data.error || sebabHttp(hasil.res.status));
+    return { data: hasil.data };
 }
 export function tanpa<T>(rec: Record<string, T>, key: string) { const n = { ...rec }; delete n[key]; return n; }
 /** Nilai baris yang sedang diubah: draf menimpa nilai server per isian (isian lain tetap nilai server). */
@@ -160,19 +170,19 @@ const jumlahPdf = (b: Submission[]) => b.reduce((n, s) => n + DOKUMEN.filter((d)
 
 export const TEKS_AKSI: Record<AksiBerkas, TeksAksi> = {
     kirim_tax: { judul: (s) => `Kirim ${s} ke Tax?`, tag: "Pemeriksaan Tax", tombol: "Kirim ke Tax", fakta: pajak,
-        isi: "Dokumen bisa dibuat setelah Tax menyetujui. Mengubah pajak atau isi berkas sesudah ini berarti mengirim ulang." },
+        isi: "Dokumen bisa dibuat setelah Tax menyetujui. Bila pajak atau isi berkas diubah sesudah ini, berkas harus dikirim ulang." },
     setujui_tax: { judul: (s) => `Setujui PPN dan PPh ${s}?`, tag: "Pemeriksaan Tax", tombol: "Setujui pajak", fakta: pajak,
-        isi: "Persetujuan berlaku untuk nilai yang Anda lihat sekarang. Bila isinya berubah, berkas kembali terkunci dan harus dikirim ulang." },
-    kembalikan_tax: { judul: (s) => `Kembalikan ${s} ke Claim?`, tag: "Catatan wajib", tombol: "Kembalikan ke Claim", tone: "negative", fakta: pajak,
+        isi: "Persetujuan berlaku untuk nilai yang Anda lihat sekarang. Bila isinya berubah, berkas harus dikirim ulang ke Tax." },
+    kembalikan_tax: { judul: (s) => `Kembalikan ${s} ke tim Klaim?`, tag: "Catatan wajib", tombol: "Kembalikan ke tim Klaim", tone: "negative", fakta: pajak,
         alasan: { label: "Yang harus diperbaiki", placeholder: "Mis. PPh item 2 seharusnya 2%, bukan 1,5%." } },
     siap: { judul: (s) => `Tandai ${s} siap dikirim?`, tag: "Tahap", tombol: "Tandai siap dikirim",
         isi: "Setelah ditandai, item, pajak, dan No Claim berkas itu tidak bisa diubah kecuali dikembalikan ke draf.",
         fakta: (b) => [["No Claim", noClaims(b)], ["Total klaim", jumlah(b, "totalClaim")], ["Dokumen", `${jumlahPdf(b)} PDF`]] },
     draf: { judul: (s) => `Kembalikan ${s} ke draf?`, tag: "Alasan wajib", tombol: "Kembalikan ke draf", tone: "negative",
-        alasan: { label: "Alasan", placeholder: "Mis. PPN item 3 salah tarif; principal minta dipisah." },
-        fakta: (b) => [["Status", "Siap dikirim → Draf"], ["Dokumen dihapus", `${jumlahPdf(b)} PDF; buat ulang setelah perbaikan`], ["Setelah ini", "Item, pajak, dan No Claim bisa diubah lagi"]] },
+        alasan: { label: "Alasan", placeholder: "Mis. tarif PPN item 3 salah." },
+        fakta: (b) => [["Status", "Siap dikirim → Draf"], ["Dokumen dihapus", `${jumlahPdf(b)} PDF, buat ulang setelah diperbaiki`], ["Setelah ini", "Item, pajak, dan No Claim bisa diubah lagi"]] },
     kirim: { judul: (s) => `Kirim ${s} ke principal?`, tag: "Tahap", tombol: "Kirim ke principal",
-        isi: "Setelah dikirim, item dan pajak terkunci. Belum ada jalan revisi atau batal sesudahnya.",
+        isi: "Setelah dikirim, item dan pajak tidak bisa diubah, dan klaim belum bisa direvisi atau dibatalkan.",
         fakta: (b) => [["No Claim", noClaims(b)], ["Total klaim", jumlah(b, "totalClaim")], ["Dokumen", `${jumlahPdf(b)} PDF`], ["Tanggal kirim", `${tanggalWita(witaToday())} (umur tagihan dihitung dari sini)`]] },
 };
 
@@ -202,7 +212,7 @@ export function DialogBerkas({ aksi, no, banyak, bisa, tahan, onClose, onKirim }
             )}
             {tahan.length > 0 && (
                 <div>
-                    <b className="fi-small">Tertinggal</b>
+                    <b className="fi-small">Belum bisa ikut</b>
                     <ul className="fi-small fi-muted fi-titik">{tahan.map(({ b, alasan }) => <li key={b.id}>{b.noClaim || judulBerkas(b)} {alasan}</li>)}</ul>
                 </div>
             )}

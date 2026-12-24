@@ -1,7 +1,7 @@
 /* Uji murni mode luring kunjungan (owner 12 Des 2026): waktu perangkat sah, foto luring, antrean -> keadaan kunjungan. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fotoLuring, gantiFotoLuring, idFotoLuring, terapkanAntrean, waktuLuring, type ItemLuring } from "./luring";
+import { fotoLuring, gantiFotoLuring, idFotoLuring, terapkanAntrean, tungguPelengkap, waktuLuring, type ItemLuring } from "./luring";
 
 test("waktuLuring: hanya tanggal kunjungan (WITA) dan tidak di masa depan (toleransi 2 menit)", () => {
     const kini = new Date("2026-12-12T08:00:00Z"); // 16.00 WITA
@@ -44,4 +44,12 @@ test("terapkanAntrean: check-in, status + tagih, check-out di atas keadaan serve
     assert.equal(server.status, "ordered", "masukan tidak diubah");
     assert.equal(terapkanAntrean(server, [item("ao-control", { status: "ordered", tagihan: null })])?.tagihStatus, null, "tagihan null = dihapus");
     assert.equal(terapkanAntrean(null, []), null);
+});
+
+test("tungguPelengkap: data pelengkap yang macet tidak menahan layar; yang tiba tepat waktu dipakai", async () => {
+    const macet = new Promise<string>(() => {}), wajib = Promise.resolve("data toko");
+    assert.equal(await tungguPelengkap(wajib, macet, null, 20), null);
+    assert.equal(await tungguPelengkap(wajib, new Promise((ok) => setTimeout(() => ok("saran"), 5)), null, 200), "saran");
+    // Batas dihitung sejak data wajib tiba, bukan sejak permintaan dikirim: sinyal lambat merata tidak membuang pelengkapnya.
+    assert.equal(await tungguPelengkap(new Promise((ok) => setTimeout(ok, 60)), new Promise((ok) => setTimeout(() => ok("stok"), 70)), null, 40), "stok");
 });

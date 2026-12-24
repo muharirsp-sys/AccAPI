@@ -97,7 +97,7 @@ export type InvoicePayload = {
 export function toAccurateDate(ymd: string): string {
     // Pola diperiksa penuh: "08-09-2026" yang dipecah begitu saja menghasilkan "2026/09/08"
     // — tanggal yang salah tanpa satu pun galat. Ditemukan oleh testnya sendiri.
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(ymd))) throw new Error(`Tanggal order tidak baku: ${ymd}`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(ymd))) throw new Error(`Tanggal order tidak terbaca: ${ymd}`);
     const [year, month, day] = String(ymd).split("-");
     return `${day}/${month}/${year}`;
 }
@@ -182,10 +182,10 @@ export function buildInvoicePayload(
     options: { unitIds: Map<string, number>; branchId: number; typeAutoNumber: number; label?: string;
         masterSalesmanId?: number; salesmanNumber?: string },
 ): InvoicePayload {
-    if (!order.customer_no?.trim()) throw new Error("Order tanpa kode pelanggan Accurate tidak bisa difakturkan");
-    if (order.result?.pending_price) throw new Error("Order berstatus needs_price; isi harga dulu sebelum difakturkan");
+    if (!order.customer_no?.trim()) throw new Error("Order tanpa kode pelanggan Accurate tidak bisa dibuat faktur");
+    if (order.result?.pending_price) throw new Error("Harga order ini belum lengkap; isi harganya dulu sebelum dibuat faktur");
     const resultLines = order.result?.lines ?? [];
-    if (resultLines.length === 0) throw new Error("Order tidak punya baris hasil yang dibekukan");
+    if (resultLines.length === 0) throw new Error("Order tidak punya baris hasil hitungan yang tersimpan");
 
     const frozen = new Map(order.lines.map((line) => [`${line.code}|${line.unit}`, line]));
     // Sales PER BARIS, bukan hanya di kepala faktur. Layar Accurate menyimpan sales per baris
@@ -201,18 +201,18 @@ export function buildInvoicePayload(
         // memuat item+satuan yang SAMA dua kali (baris biasa dan baris bonus berdiskon 100%),
         // jadi peta `code|unit` tidak cukup untuk menemukan harganya.
         const unitPrice = line.price ?? input?.price;
-        if (unitPrice === undefined) throw new Error(`Baris hasil ${key} tidak ada pada baris order; angka beku tidak konsisten`);
+        if (unitPrice === undefined) throw new Error(`Baris hasil hitungan ${key} tidak ada pada baris order; angka yang tersimpan tidak cocok`);
         const unitId = options.unitIds.get(line.unit.trim().toUpperCase());
         // Satuan TIDAK boleh ditebak: satu item bisa berselisih 72x antar satuan.
         if (!unitId) throw new Error(`Satuan ${line.unit} tidak ada di master satuan Accurate`);
-        const gross = money(line.gross, `gross baris ${key}`);
-        const net = money(line.net, `net baris ${key}`);
+        const gross = money(line.gross, `bruto baris ${key}`);
+        const net = money(line.net, `netto baris ${key}`);
         const discount = Number((gross - net).toFixed(2));
-        if (discount < 0) throw new Error(`Baris ${key} punya netto lebih besar dari bruto`);
+        if (discount < 0) throw new Error(`Netto baris ${key} lebih besar dari brutonya`);
         const percents = (line.percents ?? []).map((p) => String(p).trim()).filter(Boolean);
         let cash = line.cash === undefined ? discount : money(line.cash, `diskon rupiah baris ${key}`);
         if (cash < 0 || cash > discount + 0.01) {
-            throw new Error(`Baris ${key} punya diskon rupiah ${cash} di luar total diskon ${discount}`);
+            throw new Error(`Baris ${key} punya diskon rupiah ${cash}, melebihi total diskonnya ${discount}`);
         }
         // Accurate TIDAK menjumlahkan `itemDiscPercent` dan `itemCashDiscount`: begitu persen
         // terisi, potongan baris dihitung dari persen saja dan rupiahnya dibuang. Terbukti pada
@@ -238,8 +238,8 @@ export function buildInvoicePayload(
             const angka = `netto SO Rp ${net.toFixed(2)}, netto hasil ${rantai} Rp ${netto.toFixed(2)}, `
                 + `selisih Rp ${Math.abs(netto - net).toFixed(2)}`;
             throw new Error(`Barang ${line.code} (${line.unit}): ${angka}. SO ditahan utuh: ${dilipat
-                ? "potongan rupiah baris terlalu besar untuk dipersenkan 6 desimal"
-                : "rantai diskon beku tidak menghasilkan netto SO"}. Buat faktur ini manual di Accurate atau minta perbaikan.`);
+                ? "potongan rupiah baris terlalu besar untuk diubah menjadi persen 6 desimal"
+                : "diskon yang tersimpan tidak menghasilkan netto SO"}. Buat faktur ini manual di Accurate atau minta perbaikan.`);
         }
         return {
             itemNo: line.code,
@@ -255,10 +255,10 @@ export function buildInvoicePayload(
     });
 
     for (const bonus of order.result.bonuses ?? []) {
-        if (!bonus.code?.trim()) throw new Error(`Pilih SKU bonus program ${bonus.program_id} sebelum membuat faktur`);
+        if (!bonus.code?.trim()) throw new Error(`Pilih barang bonus program ${bonus.program_id} sebelum membuat faktur`);
         const unitId = options.unitIds.get(bonus.unit.trim().toUpperCase());
         const quantity = money(bonus.quantity, "Jumlah bonus");
-        if (!unitId || quantity <= 0 || !Number.isInteger(quantity)) throw new Error("Satuan/jumlah bonus tidak valid");
+        if (!unitId || quantity <= 0 || !Number.isInteger(quantity)) throw new Error("Satuan atau jumlah bonus tidak benar");
         const harga = bonus.price === undefined ? 0 : money(bonus.price, "Harga bonus");
         if (harga < 0) throw new Error(`Harga bonus ${bonus.code} negatif`);
         // Baris bonus berharga 0 tidak punya rantai persen sama sekali — dikirim kosong, bukan

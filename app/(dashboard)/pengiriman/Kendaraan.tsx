@@ -8,7 +8,7 @@ import { useCallback, useState } from "react";
 import { Plus } from "lucide-react";
 import { Button, ListItem, ResponsiveTable, StatusBadge } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
-import { Tunggu, angkaIsian } from "@/app/(dashboard)/pusat-barang/bersama";
+import { Tunggu, angkaIsian, keIsian } from "@/app/(dashboard)/pusat-barang/bersama";
 import type { dataSusun } from "@/lib/pengiriman/db";
 import { bacaKirim, tindakKirim } from "./bersama";
 
@@ -19,7 +19,7 @@ const BARU: Isi = { plat: "", jenis: "", kapasitas: "", driverId: "", catatan: "
 export default function Kendaraan({ onKabar }: { onKabar: (t: string) => void }) {
     const [load, ulang] = useLoad(useCallback(() => bacaKirim<Susun>("?bagian=susun", "Daftar kendaraan gagal dimuat."), [])), [x, setX] = useState<Isi | null>(null), d = load.data;
     if (!d) return <Tunggu load={load} ulang={ulang} label="Kendaraan" />;
-    const nama = (id: string | null) => d.driver.find((v) => v.id === id)?.nama ?? "Belum ditentukan", buka = (k: Baris) => setX({ id: k.id, plat: k.plat, jenis: k.jenis, kapasitas: k.kapasitasKg === null ? "" : String(k.kapasitasKg), driverId: k.driverId ?? "", catatan: k.catatan, aktif: k.aktif });
+    const nama = (id: string | null) => d.driver.find((v) => v.id === id)?.nama ?? "Belum ditentukan", buka = (k: Baris) => setX({ id: k.id, plat: k.plat, jenis: k.jenis, kapasitas: k.kapasitasKg === null ? "" : keIsian(k.kapasitasKg), driverId: k.driverId ?? "", catatan: k.catatan, aktif: k.aktif });
     const kg = x?.kapasitas.trim() ? angkaIsian(x.kapasitas) : null, salah = !x ? undefined : x.plat.trim().length < 4 ? "Isi nomor kendaraan" : !x.jenis.trim() ? "Isi jenis kendaraan" : x.kapasitas.trim() && !(kg! > 0) ? "Kapasitas harus angka lebih dari 0" : undefined;
     const lencana = (k: Baris) => <StatusBadge tone={k.aktif ? "pos" : "neu"}>{k.aktif ? "Aktif" : "Tidak dipakai"}</StatusBadge>, muatan = (k: Baris) => (k.kapasitasKg === null ? "Belum diisi" : `${k.kapasitasKg.toLocaleString("id-ID")} kg`);
     return (

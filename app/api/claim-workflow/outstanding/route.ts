@@ -54,7 +54,7 @@ function bucketDays(days: number | null): string {
 export async function GET(request: Request) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const gate = await requirePermissionH("claim_workflow.view");
     if (gate.response) return gate.response;
@@ -172,7 +172,7 @@ export async function GET(request: Request) {
         console.error("[CLAIM WORKFLOW OUTSTANDING ERROR]", error);
         return NextResponse.json({
             ok: false,
-            error: "Gagal mengambil daftar outstanding Claim Workflow.",
+            error: "Daftar klaim Belum lunas gagal dimuat.",
         }, { status: 500 });
     }
 }

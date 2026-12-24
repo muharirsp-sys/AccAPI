@@ -20,6 +20,7 @@ import { rupiah } from "@/lib/promo-ui";
 import { ambilJson, sebabGagal } from "./form-kontrol/lapangan";
 import { urlKunjungan } from "./form-kontrol/visit/[custCode]/langkah";
 import { DaftarTindakan } from "./form-kontrol/Tindakan";
+import { DataTersimpan } from "./form-kontrol/shared";
 import { namaSaja } from "@/lib/nama";
 
 const NADA_STATUS: Record<Status, Tone> = { sesuai: "pos", perhatian: "warn", tertinggal: "neg", belum: "neu" };
@@ -69,6 +70,7 @@ export default function BerandaSales() {
     const n = (f: (t: TokoRute) => boolean) => d.besok.toko.filter(f).length;
     return (
         <>
+            <DataTersimpan />
             {d.menggantikan.map((g) => <MessageStrip key={g.salesName} tone="info" title={`Anda menggantikan ${namaSaja(g.salesName)}`}>sampai {tanggalPendek(g.sampai)}. Tokonya ikut di angka dan rute di bawah.</MessageStrip>)}
             <section className="fi-home-blk" aria-labelledby="beranda-rute">
                 <h2 id="beranda-rute" className="fi-title-3">Rute hari ini</h2>

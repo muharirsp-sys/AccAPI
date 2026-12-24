@@ -8,8 +8,8 @@ header (not a per-row "paket" tier cell), and applies it to every SKU listed.
 Two grammars seen so far:
   - "BUY N GET M FREE ..."  -> same shape as Priskila's bonus-qty benefit,
     so it reuses BONUS_QTY (no new benefit_type needed).
-  - "DISKON P% ..."         -> new benefit_type DISC_PCT (flat percentage,
-    no bonus product).
+  - "DISKON P% ..."         -> new benefit_type DISC_PCT (percentage, no bonus
+    product); "10% + 5%" dan "2,5%" disalin utuh.
 
 Public API:
     parse_program_benefit(nama_program: str) -> dict(tier, benefit_type, benefit)
@@ -19,7 +19,9 @@ import re
 from typing import Dict
 
 _BTGO_RE = re.compile(r"BUY\s*(\d+)\s*GET\s*(\d+)\s*FREE", re.IGNORECASE)
-_DISC_PCT_RE = re.compile(r"DISKON\s*(\d+)\s*%", re.IGNORECASE)
+_ANGKA = r"\d+(?:[.,]\d+)?\s*%?"
+# Wajib berakhir di '%': "10% + 1 PCS" tidak terbaca sebagai 10 + 1 persen.
+_DISC_PCT_RE = re.compile(rf"DISKON\s*({_ANGKA}(?:\s*\+\s*{_ANGKA})*)(?<=%)", re.IGNORECASE)
 
 
 def parse_program_benefit(nama_program: str) -> Dict[str, str]:
@@ -31,7 +33,7 @@ def parse_program_benefit(nama_program: str) -> Dict[str, str]:
 
     m = _DISC_PCT_RE.search(text)
     if m:
-        return {"tier": "Beli 1", "benefit_type": "DISC_PCT", "benefit": f"{m.group(1)}%"}
+        return {"tier": "Beli 1", "benefit_type": "DISC_PCT", "benefit": re.sub(r"\s+%", "%", m.group(1))}
 
     return {"tier": "Beli 1", "benefit_type": "", "benefit": ""}
 

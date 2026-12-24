@@ -72,7 +72,7 @@ function Formulir({ d, set, kunci }: { d: Partial<Rule>; set: (patch: Partial<Ru
     };
     return (
         <>
-            <Grup title="Asal aturan" help="Tanpa ini tidak ada yang bisa menjawab “kenapa boleh potong?”">
+            <Grup title="Asal aturan" help="Supaya alasan potongannya selalu bisa ditelusuri.">
                 <FormField label="Principal" required>{inp("principal", "mis. PRINCIPLE A")}</FormField>
                 <FormField label="Surat / program" help="Asal aturannya.">{inp("suratProgram")}</FormField>
                 <FormField label="Kelompok" help="Pengelompokan di dalam surat.">{inp("promoGroup")}</FormField>
@@ -84,7 +84,7 @@ function Formulir({ d, set, kunci }: { d: Partial<Rule>; set: (patch: Partial<Ru
                 <FormField label="Kode barang">{inp("itemCode", "kosong = semua barang")}</FormField>
                 <FormField label="Channel (Type Of Promo)" help="GT dicocokkan dengan outlet berkategori TT di Accurate.">{(a11y) => <select {...a11y} className="fi-input" disabled={kunci} value={d.channel ?? ""} onChange={(e) => set({ channel: e.target.value })}><option value="">Semua channel</option><option value="GT">GT (outlet TT)</option><option value="MT">MT</option><option value="NKA">NKA</option></select>}</FormField>
                 <FormField label="Daftar peserta" help="Nama daftar di tab Daftar outlet peserta, mis. DAFTAR A.">{(a11y) => <input {...a11y} className="fi-input" disabled={kunci} placeholder="kosong = semua outlet" value={d.outletList ?? ""} onChange={(e) => set({ outletList: e.target.value.toUpperCase(), outletListMode: e.target.value ? d.outletListMode || "INCLUDE" : "" })} />}</FormField>
-                <FormField label="Arah daftar">{(a11y) => <select {...a11y} className="fi-input" disabled={kunci || !d.outletList} value={d.outletListMode ?? ""} onChange={(e) => set({ outletListMode: e.target.value })}><option value="">Tanpa daftar</option><option value="INCLUDE">Hanya peserta daftar</option><option value="EXCLUDE">Semua KECUALI peserta daftar</option></select>}</FormField>
+                <FormField label="Arah daftar">{(a11y) => <select {...a11y} className="fi-input" disabled={kunci || !d.outletList} value={d.outletListMode ?? ""} onChange={(e) => set({ outletListMode: e.target.value })}><option value="">Tanpa daftar</option><option value="INCLUDE">Hanya peserta daftar</option><option value="EXCLUDE">Semua toko, kecuali peserta daftar</option></select>}</FormField>
             </Grup>
             <Grup title="Potongan" help="Berapa, dalam bentuk apa, di kolom mana, dan siapa yang menanggung.">
                 <FormField label="Beban" help="Klaim principal bisa ditagihkan; beban distributor jadi biaya sendiri; sell-in sudah dibayar principal lewat harga beli.">{(a11y) => <select {...a11y} className="fi-input" disabled={kunci} value={d.benefitBeban ?? "PRINCIPAL"} onChange={(e) => set({ benefitBeban: e.target.value })}><option value="PRINCIPAL">{BEBAN.principal.label}</option><option value="DISTRIBUTOR">{BEBAN.distributor.label}</option><option value="SELLIN">{BEBAN.sellin.label}</option></select>}</FormField>
@@ -98,7 +98,7 @@ function Formulir({ d, set, kunci }: { d: Partial<Rule>; set: (patch: Partial<Ru
                 <FormField label="Berlaku mulai" help="Kosong = sejak kapan pun.">{(a11y) => <input {...a11y} className="fi-input" type="date" disabled={kunci} value={d.periodStart ?? ""} onChange={(e) => set({ periodStart: e.target.value })} />}</FormField>
                 <FormField label="Berlaku sampai" help="Kosong = sampai dicabut.">{(a11y) => <input {...a11y} className="fi-input" type="date" disabled={kunci} value={d.periodEnd ?? ""} onChange={(e) => set({ periodEnd: e.target.value })} />}</FormField>
                 <FormField label="Catatan">{inp("note")}</FormField>
-                <label className="fi-check" style={{ alignSelf: "end" }}><input type="checkbox" disabled={kunci} checked={d.active !== false} onChange={(e) => set({ active: e.target.checked })} />Aktif · dimatikan = diabaikan gerbang faktur dan Rekap</label>
+                <label className="fi-check" style={{ alignSelf: "end" }}><input type="checkbox" disabled={kunci} checked={d.active !== false} onChange={(e) => set({ active: e.target.checked })} />Aktif. Bila dimatikan, tidak dipakai pemeriksaan faktur dan Rekap Promo</label>
             </Grup>
             {isTarif && d.benefitType === "DISC_PCT" && <MessageStrip tone="warn" title="Nomor kolom menentukan siapa yang menanggung.">Kolom 1–3 beban distributor, 4–5 klaim principal; beban yang tidak cocok dengan kolomnya ditolak saat disimpan.</MessageStrip>}
         </>
@@ -160,7 +160,7 @@ export default function AturanPromo({ permKeys }: { permKeys: string[] }) {
             const res = await minta("/api/promo-rule", { method: tampil.id ? "PATCH" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(tampil) });
             const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; rule?: { id: number }; id?: number };
             if (!res.ok || !body.ok) { setGalatSimpan(body.error ?? `Aturan belum tersimpan. ${sebabHttp(res.status)}`); return; }
-            setPesan(tampil.id ? `Aturan #${tampil.id} tersimpan. Gerbang faktur dan Rekap memakainya mulai sekarang.` : "Aturan baru tersimpan.");
+            setPesan(tampil.id ? `Aturan #${tampil.id} tersimpan. Pemeriksaan faktur dan Rekap Promo memakainya mulai sekarang.` : "Aturan baru tersimpan.");
             setDraf(null);
             if (!tampil.id) setTerpilihId(body.rule?.id ?? body.id ?? null);
             muat();
@@ -177,7 +177,7 @@ export default function AturanPromo({ permKeys }: { permKeys: string[] }) {
         if (!res.ok || !body.ok) throw new Error(body.error ?? `Aturan belum terhapus. ${sebabHttp(res.status)}`);
         setDialog(null); setPilih(new Set());
         if (typeof terpilihId === "number" && ids.includes(terpilihId)) { setTerpilihId(null); setDraf(null); }
-        setPesan(`${body.deleted ?? ids.length} aturan dihapus. Potongan yang tadinya dijelaskan aturan itu kembali tertahan gerbang validasi.`);
+        setPesan(`${body.deleted ?? ids.length} aturan dihapus. Potongan yang tadinya dijelaskan aturan itu kembali tertahan di pemeriksaan faktur.`);
         muat();
     }
 
@@ -216,7 +216,7 @@ export default function AturanPromo({ permKeys }: { permKeys: string[] }) {
             <header>{bolehUbah && rules.length > 0 && <input type="checkbox" aria-label="Pilih semua aturan yang tampil" checked={rules.every((r) => pilih.has(r.id))} onChange={(e) => setPilih(e.target.checked ? new Set(rules.map((r) => r.id)) : new Set())} />}<h2>Aturan</h2><span>{rules.length}{data.data?.truncated ? ` dari ${data.data.total}+` : ""}{data.status === "memuat" && data.data ? " · memperbarui…" : ""}</span></header>
             {memuatAwal ? <div className="fi-sect-in"><Skeleton rows={6} label="Memuat aturan promo" /></div>
                 : data.status === "galat" && !data.data ? <ErrorState message={pesanGalat("Aturan promo gagal dimuat.", data.error)} onRetry={muat} />
-                : rules.length === 0 ? <EmptyState title={cari ? `Tidak ada aturan untuk “${cari}”` : "Tidak ada aturan yang sesuai saringan"} message="Coba kode outlet tanpa akhiran cabang, atau ubah saringan status." />
+                : rules.length === 0 ? <EmptyState title={cari ? `Tidak ada aturan untuk “${cari}”` : "Tidak ada aturan yang sesuai filter"} message="Coba kode outlet tanpa akhiran cabang, atau ubah filter status." />
                 : (
                     <ul className="fi-list" style={{ display: "block" }} aria-label="Daftar aturan">
                         {rules.map((r) => (
@@ -225,13 +225,13 @@ export default function AturanPromo({ permKeys }: { permKeys: string[] }) {
                                 <button type="button" className="fi-li" aria-current={terpilihId === r.id || undefined} onClick={() => buka(r.id)}>
                                     <span className="fi-li-r1"><span className="fi-li-doc">#{r.id} · {bentukAturan(r).label}</span><StatusBadge tone={statusOf(r).tone}>{statusOf(r).label}</StatusBadge></span>
                                     <span className="fi-li-title">{r.itemCode ? `${r.itemCode} ${r.itemName}`.trim() : r.customerCode || "semua barang"} · {manfaat(r.benefitType, r.benefitValue)}</span>
-                                    <span className="fi-li-r3"><span>{asalLabel(r)} · {r.customerCode || (r.outletList ? `${r.outletListMode === "EXCLUDE" ? "semua KECUALI" : "hanya"} ${r.outletList}` : "semua outlet")}{r.channel ? ` · ${r.channel}` : ""}</span><StatusBadge tone={BEBAN[bebanDari(r.benefitBeban)].tone}>{BEBAN[bebanDari(r.benefitBeban)].label}</StatusBadge></span>
+                                    <span className="fi-li-r3"><span>{asalLabel(r)} · {r.customerCode || (r.outletList ? `${r.outletListMode === "EXCLUDE" ? "semua kecuali" : "hanya"} ${r.outletList}` : "semua outlet")}{r.channel ? ` · ${r.channel}` : ""}</span><StatusBadge tone={BEBAN[bebanDari(r.benefitBeban)].tone}>{BEBAN[bebanDari(r.benefitBeban)].label}</StatusBadge></span>
                                 </button>
                             </li>
                         ))}
                     </ul>
                 )}
-            {!!data.data?.truncated && <div className="fi-sect-in"><p className="fi-small fi-subtle">Ditampilkan 500 aturan pertama; persempit dengan saringan.</p></div>}
+            {!!data.data?.truncated && <div className="fi-sect-in"><p className="fi-small fi-subtle">Ditampilkan 500 aturan pertama; persempit dengan filter.</p></div>}
         </div>
     );
 
@@ -249,7 +249,7 @@ export default function AturanPromo({ permKeys }: { permKeys: string[] }) {
                     <VariantNote bl="BL-52">Aturan belum mencatat bahwa ia diubah manual, dan muat ulang dari Summary belum bisa melewatinya.</VariantNote>
                 </>
             )}
-            <MessageStrip tone="info" title="Artinya:">{artinya(tampil)}{tampil.id && asli && !asli.active ? " Aturan ini nonaktif, jadi gerbang faktur mengabaikannya dan potongannya terhitung tak bertuan." : ""}</MessageStrip>
+            <MessageStrip tone="info" title="Artinya:">{artinya(tampil)}{tampil.id && asli && !asli.active ? " Aturan ini nonaktif, jadi pemeriksaan faktur tidak memakainya dan potongannya dihitung belum dikenali." : ""}</MessageStrip>
             <Formulir d={tampil} kunci={!bolehUbah} set={(patch) => setDraf({ ...(draf ?? awal!), ...patch })} />
             {bolehUbah && (
                 <FooterToolbar message={berubah ? "Perubahan belum disimpan" : undefined}>
@@ -265,7 +265,7 @@ export default function AturanPromo({ permKeys }: { permKeys: string[] }) {
     return (
         <div className="fi-page" style={{ paddingBottom: 0 }}>
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><span aria-current="page">Aturan Promo</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><span aria-current="page">Aturan Promo</span></li></ol></nav>
                 <div className="fi-page-bar">
                     <h1>Aturan Promo</h1>
                     <span className="fi-spacer" />
@@ -284,7 +284,7 @@ export default function AturanPromo({ permKeys }: { permKeys: string[] }) {
                     {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
                     {data.status === "galat" && data.data && <MessageStrip tone="neg" title="Gagal memperbarui aturan promo.">{pesanGalat("Aturan promo gagal dimuat.", data.error)} Daftar masih hasil sebelumnya. <Button variant="tertiary" onClick={muat}>Coba lagi</Button></MessageStrip>}
                     <div className="fi-panel" style={{ padding: 0, overflow: "clip" }}>
-                        <FilterBar title="Saringan" activeCount={saringAktif} onReset={() => { setPrincipal(""); setJenis(""); setBeban(""); setStatus("hidup"); setDari(""); setSampai(""); }}
+                        <FilterBar title="Filter" activeCount={saringAktif} onReset={() => { setPrincipal(""); setJenis(""); setBeban(""); setStatus("hidup"); setDari(""); setSampai(""); }}
                             search={<FormField label="Cari">{(a11y) => <input {...a11y} className="fi-input" type="search" placeholder="Kode outlet, barang, atau surat" value={cari} onChange={(e) => setCari(e.target.value)} />}</FormField>}
                             fields={<>
                                 <FormField label="Principal">{(a11y) => <select {...a11y} className="fi-input" value={principal} onChange={(e) => setPrincipal(e.target.value)}><option value="">Semua principal</option>{(data.data?.principals ?? []).map((p) => <option key={p}>{p}</option>)}</select>}</FormField>
@@ -317,14 +317,14 @@ export default function AturanPromo({ permKeys }: { permKeys: string[] }) {
                 onConfirm={() => hapus(dialog === "hapusSatu" && tampil?.id ? [tampil.id] : terpilihRules.map((r) => r.id))}
                 facts={[
                     ["Aturan", dialog === "hapusSatu" && tampil ? `${asalLabel(tampil)} · ${tampil.customerCode || tampil.itemCode || "seluruh nota"} · ${manfaat(tampil.benefitType ?? "", tampil.benefitValue ?? "")}` : terpilihRules.slice(0, 3).map((r) => `#${r.id}`).join(", ") + (terpilihRules.length > 3 ? ` dan ${terpilihRules.length - 3} lain` : "")],
-                    ["Akibat", "Potongan yang tadinya dijelaskan aturan ini kembali tertahan gerbang validasi; fakturnya tidak bisa dikirim sampai ada aturan pengganti"],
+                    ["Akibat", "Potongan yang tadinya dijelaskan aturan ini kembali tertahan di pemeriksaan faktur; fakturnya tidak bisa dikirim sampai ada aturan pengganti"],
                 ]} />
             <ConfirmDialog open={dialog === "buang"} onClose={() => { setDialog(null); setPindahKe(undefined); }} tag="Perubahan" tone="negative" title={`Buang perubahan pada aturan #${tampil?.id ?? "baru"}?`}
                 confirmLabel="Buang perubahan" onConfirm={() => { setDialog(null); if (pindahKe !== undefined) pindah(pindahKe); setPindahKe(undefined); }}
                 facts={[["Akibat", "Isian yang diubah dikembalikan ke nilai tersimpan"]]} />
             <ConfirmDialog open={dialog === "salin"} onClose={() => setDialog(null)} tag="Salin tarif" title={asli ? `Salin tarif ${manfaat(asli.benefitType, asli.benefitValue)} dari ${asli.customerCode} ke outlet lain?` : "Salin tarif"}
                 confirmLabel="Salin tarif" confirmDisabled={salinKode.trim() ? undefined : "Isi kode outlet dulu"} onConfirm={salin}
-                facts={[["Disimpan", "Satu baris per kode outlet; pencocokan per pelanggan"], ["Kolom", asli ? `DISC_${asli.tierNo} · ${BEBAN[bebanDari(asli.benefitBeban)].label}` : ""]]}>
+                facts={[["Disimpan", "Satu baris per kode outlet, dicocokkan per pelanggan"], ["Kolom", asli ? `DISC_${asli.tierNo} · ${BEBAN[bebanDari(asli.benefitBeban)].label}` : ""]]}>
                 <FormField label="Kode outlet tujuan" required help="Pisahkan dengan koma, spasi, atau baris baru, mis. C-KODE-A, C-KODE-B.">{(a11y) => <textarea {...a11y} className="fi-input" rows={3} value={salinKode} onChange={(e) => setSalinKode(e.target.value)} />}</FormField>
             </ConfirmDialog>
             <ConfirmDialog open={dialog === "impor"} onClose={() => setDialog(null)} tag="Impor"

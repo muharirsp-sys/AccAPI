@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { getReasons } from "@/lib/form-kontrol";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function GET() {
     const gate = await requirePermissionH("form_kontrol.view");
@@ -9,7 +10,7 @@ export async function GET() {
     try {
         const rows = await getReasons();
         return NextResponse.json({ rows });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("reasons GET", e);
     }
 }

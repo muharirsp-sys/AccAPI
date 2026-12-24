@@ -32,7 +32,7 @@ export default function Katalog({ izin, berubah, ringkas }: Bersama) {
             <KelompokProduk key={`k${versi}`} boleh={boleh} berubah={berubah} />
             <Hubungan key={`h${versi}`} boleh={boleh} berubah={berubah} />
             {unggah && <ConfirmDialog open onClose={() => { setUnggah(false); setBerkas(null); }} title="Unggah katalog produk" confirmLabel="Unggah" confirmDisabled={berkas ? undefined : "Pilih berkasnya dulu"} factsAlign="start"
-                facts={[["Isi berkas", "Lembar Master (satu baris per kode Accurate) dan lembar Relasi"], ["Akibat", "Semua masuk sebagai usulan. Yang sudah disahkan atau ditolak tidak berubah"]]} onConfirm={kirim}>
+                facts={[["Isi berkas", "Lembar Master (satu baris per kode Accurate) dan lembar Relasi"], ["Akibat", "Semua masuk sebagai usulan. Yang sudah disetujui atau ditolak tidak berubah"]]} onConfirm={kirim}>
                 <FormField label="Berkas Excel" required>{(a) => <input {...a} type="file" accept=".xlsx" className="fi-input" onChange={(e) => setBerkas(e.target.files?.[0] ?? null)} />}</FormField>
             </ConfirmDialog>}
         </div>
@@ -42,7 +42,7 @@ export default function Katalog({ izin, berubah, ringkas }: Bersama) {
 function KelompokProduk({ boleh, berubah }: { boleh: boolean; berubah: (t: string) => void }) {
     const [load, ulang] = useBagian<Kelompok>("kelompok"), [principal, setPrincipal] = useState(""), [putus, setPutus] = useState<{ k: Kelompok; keputusan: Putus } | null>(null);
     const semua = load.data ?? [], rows = semua.filter((k) => !principal || k.principal === principal), { tampil, lagi } = useSebagian(rows, principal);
-    const tombol = (k: Kelompok) => { const s = statusKelompok(k); return boleh ? <span className="fi-btnrow">{s !== "sah" && <Button aria-label={`Sahkan ${k.jenis} ${k.principal}`} onClick={() => setPutus({ k, keputusan: "sah" })}>Sahkan…</Button>}{s !== "ditolak" && <Button variant="tertiary" aria-label={`Tolak ${k.jenis} ${k.principal}`} onClick={() => setPutus({ k, keputusan: "ditolak" })}>Tolak…</Button>}</span> : null; };
+    const tombol = (k: Kelompok) => { const s = statusKelompok(k); return boleh ? <span className="fi-btnrow">{s !== "sah" && <Button aria-label={`Setujui ${k.jenis} ${k.principal}`} onClick={() => setPutus({ k, keputusan: "sah" })}>Setujui…</Button>}{s !== "ditolak" && <Button variant="tertiary" aria-label={`Tolak ${k.jenis} ${k.principal}`} onClick={() => setPutus({ k, keputusan: "ditolak" })}>Tolak…</Button>}</span> : null; };
     return (
         <Section id="kelompok" title="Jenis produk" subtitle={load.data ? `${semua.length} kelompok, ${semua.filter((k) => k.usulan > 0).length} belum diputus` : undefined}>
             <Tunggu load={load} ulang={ulang} label="Jenis produk" />
@@ -52,7 +52,7 @@ function KelompokProduk({ boleh, berubah }: { boleh: boolean; berubah: (t: strin
                     { key: "status", header: "Status", cell: (k) => <StatusBadge tone={NADA[statusKelompok(k)]}>{LABEL_USULAN[statusKelompok(k)]}</StatusBadge> }, ...(boleh ? [{ key: "aksi", header: "Tindakan", cell: tombol }] : [])]}
                 mobileItem={(k) => <div><ListItem nama={k.principal} title={k.jenis} meta={`${k.barang} barang`} badge={<StatusBadge tone={NADA[statusKelompok(k)]}>{LABEL_USULAN[statusKelompok(k)]}</StatusBadge>} />{boleh && <div className="px-3">{tombol(k)}</div>}</div>} />}
             {lagi}
-            {putus && <ConfirmDialog open onClose={() => setPutus(null)} title={`${putus.keputusan === "sah" ? "Sahkan" : "Tolak"} jenis ${putus.k.jenis}?`} confirmLabel={putus.keputusan === "sah" ? "Sahkan" : "Tolak"} factsAlign="start" reason={putus.keputusan === "ditolak" ? { label: "Alasan", min: CATATAN_MIN } : undefined}
+            {putus && <ConfirmDialog open onClose={() => setPutus(null)} title={`${putus.keputusan === "sah" ? "Setujui" : "Tolak"} jenis ${putus.k.jenis}?`} confirmLabel={putus.keputusan === "sah" ? "Setujui" : "Tolak"} factsAlign="start" reason={putus.keputusan === "ditolak" ? { label: "Alasan", min: CATATAN_MIN } : undefined}
                 facts={[["Principal", putus.k.principal], ["Barang", `${putus.k.barang}, misalnya ${putus.k.contoh}`], ["Kategori", putus.k.kategori || "Belum diisi"], ["Akibat", putus.keputusan === "sah" ? "Semua barang di kelompok ini memakai jenis tersebut" : "Kelompok ini tidak dipakai untuk saran produk"]]}
                 onConfirm={async (catatan) => { const h = await tindak("kelompok_putus", { principal: putus.k.principal, jenis: putus.k.jenis, keputusan: putus.keputusan, catatan }); setPutus(null); ulang(); berubah(`${putus.k.jenis}: ${h.jumlah} barang ${LABEL_USULAN[putus.keputusan].toLowerCase()}.`); }} />}
         </Section>
@@ -71,15 +71,15 @@ function Hubungan({ boleh, berubah }: { boleh: boolean; berubah: (t: string) => 
                 <PilihPrincipal daftar={[...new Set(semua.map((r) => r.principalAsal))]} nilai={asal} onUbah={(v) => ganti(() => setAsal(v))} semua="Semua principal" />
                 <FormField label="Status">{(a) => <select {...a} className="fi-input" value={status} onChange={(e) => ganti(() => setStatus(e.target.value as StatusUsulan | ""))}><option value="">Semua status</option>{Object.entries(LABEL_USULAN).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>}</FormField>
             </div>}
-            {terpilih.length > 0 && <div className="fi-sect-in"><span className="fi-btnrow"><Button variant="primary" onClick={() => setPutus("sah")}>Sahkan {terpilih.length}…</Button><Button onClick={() => setPutus("ditolak")}>Tolak {terpilih.length}…</Button></span></div>}
-            {load.data && <ResponsiveTable<Relasi> title="Hubungan produk" rows={tampil} rowKey={(r) => String(r.id)} empty={semua.length ? { title: "Tidak ada hubungan yang sesuai saringan" } : { title: "Belum ada hubungan produk" }}
+            {terpilih.length > 0 && <div className="fi-sect-in"><span className="fi-btnrow"><Button variant="primary" onClick={() => setPutus("sah")}>Setujui {terpilih.length}…</Button><Button onClick={() => setPutus("ditolak")}>Tolak {terpilih.length}…</Button></span></div>}
+            {load.data && <ResponsiveTable<Relasi> title="Hubungan produk" rows={tampil} rowKey={(r) => String(r.id)} empty={semua.length ? { title: "Tidak ada hubungan yang sesuai filter" } : { title: "Belum ada hubungan produk" }}
                 {...(boleh ? { selected: pilih, onSelectedChange: setPilih, rowLabel: (r: Relasi) => `Pilih ${r.jenisAsal} dengan ${r.jenisTujuan}` } : {})}
                 columns={[{ key: "asal", header: "Bila membeli", cell: (r) => <><b>{r.jenisAsal}</b><span className="fi-small" style={{ display: "block" }}>{r.principalAsal}</span></> }, { key: "tujuan", header: "Tawarkan", cell: (r) => <><b>{r.jenisTujuan}</b><span className="fi-small" style={{ display: "block" }}>{r.principalTujuan}</span></> },
                     { key: "alasan", header: "Alasan", secondary: true, cell: (r) => <>{LABEL_HUBUNGAN[r.hubungan]}. {r.alasan}<span className="fi-small" style={{ display: "block" }}>{jumlah(r)}</span></> },
                     { key: "status", header: "Status", cell: (r) => <><StatusBadge tone={NADA[r.status]}>{LABEL_USULAN[r.status]}</StatusBadge>{r.diputusNama && <span className="fi-small" style={{ display: "block" }}>{r.diputusNama}</span>}</> }]}
                 mobileItem={(r) => <ListItem nama={`${r.principalAsal} ke ${r.principalTujuan}`} title={`${r.jenisAsal}, tawarkan ${r.jenisTujuan}`} meta={`${LABEL_HUBUNGAN[r.hubungan]} · ${jumlah(r)}`} badge={<StatusBadge tone={NADA[r.status]}>{LABEL_USULAN[r.status]}</StatusBadge>} />} />}
             {lagi}
-            {putus && <ConfirmDialog open onClose={() => setPutus(null)} title={`${putus === "sah" ? "Sahkan" : "Tolak"} ${terpilih.length} hubungan?`} confirmLabel={putus === "sah" ? "Sahkan" : "Tolak"} factsAlign="start" reason={putus === "ditolak" ? { label: "Alasan", min: CATATAN_MIN } : undefined}
+            {putus && <ConfirmDialog open onClose={() => setPutus(null)} title={`${putus === "sah" ? "Setujui" : "Tolak"} ${terpilih.length} hubungan?`} confirmLabel={putus === "sah" ? "Setujui" : "Tolak"} factsAlign="start" reason={putus === "ditolak" ? { label: "Alasan", min: CATATAN_MIN } : undefined}
                 facts={[["Contoh", terpilih.slice(0, 5).map((r) => `${r.jenisAsal} dengan ${r.jenisTujuan}`).join("; ")], ["Akibat", putus === "sah" ? "Boleh dipakai sebagai saran penawaran. Kode barang tidak digabung" : "Tidak dipakai sebagai saran penawaran"]]}
                 onConfirm={async (catatan) => { const h = await tindak("relasi_putus", { id: terpilih.map((r) => r.id), keputusan: putus, catatan }); setPutus(null); setPilih(new Set()); ulang(); berubah(`${h.jumlah} hubungan ${LABEL_USULAN[putus].toLowerCase()}.`); }} />}
         </Section>

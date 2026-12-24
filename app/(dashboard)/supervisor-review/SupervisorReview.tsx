@@ -62,7 +62,7 @@ export default function SupervisorReview({ hariIni }: { hariIni: string }) {
                 <span className="fi-spacer" />
                 <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={load.status === "memuat"} onClick={muatUlang}>Muat ulang</Button>
             </div>
-            <p>Ringkasan harian per salesman dalam cakupan Anda: kunjungan Form Kontrol digabung dengan faktur Accurate. Nilai Order = DPP sebelum PPN.</p>
+            <p>Ringkasan harian per salesman yang Anda pegang: kunjungan Form Kontrol digabung dengan faktur Accurate. Nilai Order = DPP sebelum PPN.</p>
             <div className="flex flex-wrap items-end gap-3">
                 <FormField label="Tanggal">
                     {(a) => <input {...a} className="fi-input" type="date" max={hariIni} value={tanggal} onChange={(e) => gantiTanggal(e.target.value)} />}
@@ -135,7 +135,7 @@ export default function SupervisorReview({ hariIni }: { hariIni: string }) {
     let isi;
     if (h.salesman.length === 0) {
         isi = <EmptyState title={h.pesan ? "Belum ada data untuk ditampilkan" : "Tidak ada salesman untuk ditampilkan"}
-            message={h.pesan?.teks ?? "Tidak ada salesman dalam cakupan dan saringan ini pada tanggal tersebut."} />;
+            message={h.pesan?.teks ?? "Tidak ada salesman yang Anda pegang untuk filter ini pada tanggal tersebut."} />;
     } else if (desktop) {
         isi = (
             <>
@@ -172,7 +172,7 @@ export default function SupervisorReview({ hariIni }: { hariIni: string }) {
                                         })}
                                         {t && (
                                             <tr style={{ background: "var(--brand-tint)", fontWeight: 700 }}>
-                                                <th scope="row" style={{ ...TEMPEL_TH, background: "var(--brand-tint)", color: "inherit" }}>TOTAL {nmCabang}</th>
+                                                <th scope="row" style={{ ...TEMPEL_TH, background: "var(--brand-tint)", color: "inherit" }}>Total {nmCabang}</th>
                                                 <td />
                                                 {KOLOM.map((c) => <td key={c.key} className="fi-end">{c.teks(t)}</td>)}
                                                 <td />
@@ -184,12 +184,12 @@ export default function SupervisorReview({ hariIni }: { hariIni: string }) {
                         </table>
                     </div>
                     {h.salesman.some((b) => b.salesCode !== "" && !b.waUrl) && (
-                        <p className="fi-small fi-why" style={{ padding: "8px 16px" }}>WhatsApp nonaktif untuk salesman yang No HP-nya belum diisi. Admin mengisinya di tab Hierarki Sales.</p>
+                        <p className="fi-small fi-why" style={{ padding: "8px 16px" }}>WhatsApp belum bisa dipakai untuk salesman yang No HP-nya belum diisi. Admin mengisinya di tab Struktur Tim.</p>
                     )}
                 </Section>
                 {/* Bertumpuk di bawah 1280 px: rincian 8 kolom dan peta masing-masing butuh lebar penuh. */}
                 <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-                    <Section title="Peta kunjungan" subtitle={kodePeta ? namaBaris(terpilih!) : "semua salesman dalam cakupan"}
+                    <Section title="Peta kunjungan" subtitle={kodePeta ? namaBaris(terpilih!) : "semua salesman yang Anda pegang"}
                         actions={terpilih && <Button variant="tertiary" onClick={() => pilihSalesman(null)}>Lihat semua salesman</Button>}>
                         {petaUntuk}
                     </Section>

@@ -3,14 +3,14 @@
  *   petugas mengerjakan, menyerahkan, meminta bantuan, atau menunggu; kepala bagian membagi tugas, menetapkan petugas, dan menyalakan pemeriksaan.
  *   Kasus tidak punya tombol "selesai": hanya pemeriksaan ulang yang menutupnya (Q53), juga sesudah semua dokumennya dikecualikan kepala bagian.
  * Caller: app/api/kasus/route.ts, app/api/kasus/atur/route.ts, instrumentation.ts (mulaiJadwalKasus). Uji: ./kasus-pg.test.ts.
- * Dependensi: ./aturan, ./sumber, lib/kpi-sales-db (bacaKalender), db/schema.
+ * Dependensi: ./aturan, ./sumber, lib/kpi-sales-db (bacaKalender), lib/pemulihan/jejak (audit satu transaksi), db/schema.
  * Main Functions: sapu, pratinjau, daftarKasus, rincianKasus, tindakKasus, periksaUlang, dataAtur, simpanPetugas, hapusPetugas, aturSapuan, catatEskalasi, mulaiJadwalKasus.
  * Side Effects: INSERT/UPDATE kasus*, DELETE kasus_petugas, INSERT kontrol_audit_log. Tidak mengubah dokumen sumbernya dan tidak memanggil Accurate.
  */
 import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { groupPermission, kasus, kasusBantuan, kasusDokumen, kasusEvent, kasusPetugas, kasusSapuan, user, userGroup } from "@/db/schema";
-import { writeKontrolAudit } from "@/lib/form-kontrol/db";
+import { tulisJejak } from "@/lib/pemulihan/jejak";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { bacaKalender } from "@/lib/kpi-sales-db";
 import { sebabGalat } from "@/lib/sebab-galat";
@@ -367,34 +367,34 @@ export async function simpanPetugas(b: Isi, a: Aktor, kini = new Date()): Promis
     const [nama, penggantiNama] = await Promise.all([petugasSah(userId, divisi), penggantiId ? petugasSah(penggantiId, divisi) : null]);
     if (!nama || (penggantiId && !penggantiNama)) return tolak(400, `Petugas dan penggantinya harus sudah punya izin ${DIVISI[divisi]}.`);
     const isi = { userId, nama, penggantiId, penggantiNama, penggantiDari: penggantiId ? dari : null, penggantiSampai: penggantiId ? sampai : null, diubahOleh: a.id, diubahNama: a.nama, diubahPada: kini };
-    const r = await db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
         await giliranPetugas(tx);
         const [p] = await tx.insert(P).values({ divisi, principal, ...isi }).onConflictDoUpdate({ target: [P.divisi, P.principal], set: isi }).returning({ id: P.id });
         await isiPetugas(tx, kini);
+        await tulisJejak(tx, "kasus_petugas", `${divisi}|${principal}`, "simpan", a, { userId, nama, penggantiId, penggantiNama, dari: isi.penggantiDari, sampai: isi.penggantiSampai });
         return p;
     });
-    await writeKontrolAudit("kasus_petugas", `${divisi}|${principal}`, "simpan", a.id, a.nama, { userId, nama, penggantiId, penggantiNama, dari: isi.penggantiDari, sampai: isi.penggantiSampai });
-    return r;
 }
 export async function hapusPetugas(id: number, a: Aktor, kini = new Date()): Promise<Tolak | { id: number }> {
-    const p = await db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
         await giliranPetugas(tx);
-        const [x] = await tx.delete(P).where(eq(P.id, id)).returning();
-        if (x) await isiPetugas(tx, kini);
-        return x;
+        const [p] = await tx.delete(P).where(eq(P.id, id)).returning();
+        if (!p) return tolak(404, "Petugas ini sudah dihapus. Muat ulang.");
+        await isiPetugas(tx, kini);
+        await tulisJejak(tx, "kasus_petugas", `${p.divisi}|${p.principal}`, "hapus", a, { userId: p.userId, nama: p.nama });
+        return { id };
     });
-    if (!p) return tolak(404, "Petugas ini sudah dihapus. Muat ulang.");
-    await writeKontrolAudit("kasus_petugas", `${p.divisi}|${p.principal}`, "hapus", a.id, a.nama, { userId: p.userId, nama: p.nama });
-    return { id };
 }
 /** Menyalakan langsung memeriksa sekali; menjeda wajib beralasan dan tidak menutup kasus yang sudah ada (Q842). `dilihat` = kasus baru di pratinjau yang disetujui kepala bagian (Q841). */
 export async function aturSapuan(jenis: Jenis, aktif: boolean, alasan: string, a: Aktor, kini = new Date(), dilihat = 0): Promise<Tolak | { aktif: boolean }> {
     if (!aktif && alasan.length < TEKS_MIN) return tolak(400, `Tulis alasan menjeda, minimal ${TEKS_MIN} huruf.`);
     const ubah = { nama: a.nama, alasan, pada: kini.toISOString() };
-    await db.insert(S).values({ jenis, aktif, ubah }).onConflictDoUpdate({ target: S.jenis, set: { aktif, ubah } });
-    await writeKontrolAudit("kasus_sapuan", jenis, aktif ? "nyala" : "jeda", a.id, a.nama, { alasan, dilihat });
+    await db.transaction(async (tx) => {
+        await tx.insert(S).values({ jenis, aktif, ubah }).onConflictDoUpdate({ target: S.jenis, set: { aktif, ubah } });
+        await tulisJejak(tx, "kasus_sapuan", jenis, aktif ? "nyala" : "jeda", a, { alasan, dilihat });
+    });
     if (aktif) {
-        const h = await sapu(jenis, kini, undefined, { maks: Math.max(BARU_MAKS, dilihat) }).catch((e) => { console.error(`[kasus] pemeriksaan ${jenis} gagal`, sebabGalat(e)); return tolak(502, "Pemeriksaan sudah menyala, tetapi putaran pertamanya gagal. Sebabnya tertulis di daftar pemeriksaan."); });
+        const h = await sapu(jenis, kini, undefined, { maks: Math.max(BARU_MAKS, dilihat) }).catch((e) => { console.error(`[kasus] pemeriksaan ${jenis} gagal`, sebabGalat(e)); return tolak(502, "Pemeriksaan sudah menyala, tetapi pemeriksaan pertamanya gagal. Sebabnya tertulis di daftar pemeriksaan."); });
         if ("galat" in h) return h;
     }
     return { aktif };

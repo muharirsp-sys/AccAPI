@@ -9,7 +9,7 @@
  */
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { Compass, GraduationCap } from "lucide-react";
 import { Button, StatusBadge } from "@/components/fiori/core";
@@ -25,6 +25,9 @@ const tulis = (k: string, v: string | null) => {
     try { if (v === null) window.localStorage.removeItem(k); else window.localStorage.setItem(k, v); } catch { /* mode privat: abaikan */ }
 };
 
+/** onClick penjaga draf dari OpcApp: ada perubahan yang belum disimpan = tanya dulu, baru pindah. */
+type JagaDraf = (href: string) => (e: MouseEvent) => void;
+
 /** Satu pekerjaan di papan Misi: jumlah, label antrean, dan tautan ke tab + sub-tampilannya. */
 type Misi = { kunci: string; n: number; label: string; href: string };
 
@@ -37,16 +40,16 @@ const LANGKAH_PERAN: Partial<Record<OffRole, string>> = {
     finance: "Pengajuan yang disetujui OM akan menunggu pembayaran di tab Keuangan.",
     incaso: "Item Potong Tagihan dari pengajuan yang disetujui OM akan menunggu di tab Potong Tagihan.",
     admin: "Pantau semua antrean dari tab Ringkasan.",
-    manager: "Pantau semua antrean dari tab Ringkasan; aksi tulis milik peran masing-masing.",
+    manager: "Pantau semua antrean dari tab Ringkasan. Anda tidak bisa mengubah data di sini.",
 };
 
 /**
  * Papan Misi Anda: daftar antrean yang berisi pekerjaan untuk peran ini (dari predikat TAMPILAN yang sama dengan tab), jumlah yang
  * lewat batas waktu (lonceng), dan langkah berikutnya. <details> asli: bisa diciutkan, keadaannya diingat per peramban.
  */
-export function MisiAnda({ peran, boleh, daftar, hrefTab, onBukaBatch, aksi }: {
+export function MisiAnda({ peran, boleh, daftar, hrefTab, onBukaBatch, aksi, jaga }: {
     peran: OffRole; boleh: OffTab[]; daftar: DaftarOpc; hrefTab: (tab: OffTab, sub: string | null) => string;
-    onBukaBatch: (id: string) => void; aksi: ReactNode;
+    onBukaBatch: (id: string) => void; aksi: ReactNode; jaga: JagaDraf;
 }) {
     const tutup = useSyncExternalStore(() => () => undefined, () => baca("opc-misi-tutup") === "1", () => false);
     const [buka, setBuka] = useState<boolean | null>(null);
@@ -82,7 +85,7 @@ export function MisiAnda({ peran, boleh, daftar, hrefTab, onBukaBatch, aksi }: {
                     <ul className="fi-btnrow" style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Pekerjaan yang menunggu Anda">
                         {misi.map((m) => (
                             <li key={m.kunci}>
-                                <Link href={m.href} replace scroll={false} className="fi-btn fi-btn--secondary">
+                                <Link href={m.href} replace scroll={false} onClick={jaga(m.href)} className="fi-btn fi-btn--secondary">
                                     <b className="fi-tnum">{m.n}</b>&nbsp;{m.label}
                                 </Link>
                             </li>
@@ -110,9 +113,9 @@ export function langkahTurOpc(peran: OffRole): LangkahTur[] {
             isi: "Di sini pengajuan biaya promo berjalan dari Supervisor sampai uangnya kembali dari principal, tanpa Excel dan bisa dibuka dari mana saja. Tur ini menunjukkan bagian penting halaman dalam satu menit.",
         },
         { target: "misi", judul: "Misi Anda", isi: "Kotak ini selalu menunjukkan pekerjaan yang menunggu Anda dan yang sudah lewat batas waktu. Tekan salah satu pekerjaan untuk langsung membukanya." },
-        { target: "tab-peran", judul: "Satu tab untuk setiap meja", isi: "Pengajuan berpindah dari meja ke meja: Supervisor, Sales Manager, Klaim, Operational Manager, lalu Keuangan. Angka di samping tab adalah jumlah yang menunggu." },
+        { target: "tab-peran", judul: "Satu tab untuk setiap bagian", isi: "Pengajuan berpindah dari satu bagian ke bagian berikutnya: Supervisor, Sales Manager, Klaim, Operational Manager, lalu Keuangan. Angka di samping tab adalah jumlah yang menunggu." },
         { target: "cari", judul: "Cari pengajuan", isi: "Ketik nomor pengajuan, principal, atau nama Supervisor. Tekan tombol garis miring ( / ) untuk langsung mencari." },
-        { target: "lonceng", judul: "Lonceng lewat batas waktu", isi: "Pengajuan yang terlambat di meja mana pun muncul di sini, lengkap dengan alasannya. Batas waktu dihitung dengan hari kerja." },
+        { target: "lonceng", judul: "Lonceng lewat batas waktu", isi: "Pengajuan yang terlambat di bagian mana pun muncul di sini, lengkap dengan alasannya. Batas waktu dihitung dalam hari kerja." },
     ];
     const khusus: Partial<Record<OffRole, LangkahTur[]>> = {
         supervisor: [
@@ -129,9 +132,9 @@ export function langkahTurOpc(peran: OffRole): LangkahTur[] {
         ],
         operational_manager: [{ target: "antrean", judul: "Persetujuan OM", isi: "Pengajuan di sini sudah diperiksa Klaim. Setujui supaya Keuangan bisa membayar, atau batalkan dengan alasan." }],
         finance: [{ target: "antrean", judul: "Pembayaran", isi: "Buka pengajuan, centang item dengan cara bayar yang sama (Transfer atau Tunai), lalu catat tanggal bayar. Item Potong Tagihan dicatat Incaso." }],
-        incaso: [{ target: "antrean", judul: "Potong Tagihan", isi: "Buka pengajuan, centang item Potong Tagihan, lalu tulis nomor faktur toko yang dipotong. Satu item boleh dari beberapa faktur; faktur harus milik toko yang sama dan sisa tagihannya cukup." }],
+        incaso: [{ target: "antrean", judul: "Potong Tagihan", isi: "Buka pengajuan, centang item Potong Tagihan, lalu tulis nomor faktur toko yang dipotong. Satu item boleh dari beberapa faktur. Fakturnya harus milik toko yang sama dan sisa tagihannya cukup." }],
         admin: [{ target: "antrean", judul: "Semua pengajuan", isi: "Sebagai admin Anda bisa membuka pengajuan mana pun dan melihat riwayatnya." }],
-        manager: [{ target: "antrean", judul: "Semua pengajuan", isi: "Anda bisa membaca semua antrean dan log audit. Aksi tulis milik peran masing-masing." }],
+        manager: [{ target: "antrean", judul: "Semua pengajuan", isi: "Anda bisa melihat semua antrean dan log audit, tetapi tidak mengubah datanya." }],
     };
     const penutup: LangkahTur[] = [
         { target: "progres", judul: "Bar progres pengajuan", isi: "Di setiap pengajuan terlihat sudah sampai tahap ke berapa dan berapa item yang berkasnya sudah ada." },
@@ -160,11 +163,11 @@ export function useTurPertama(peran: OffRole, siap: boolean): [boolean, (buka: b
 }
 
 /** Tombol Panduan (mulai tur) + tautan mode latihan; tur dipasang hanya selama terbuka. */
-export function TombolPanduan({ peran, buka, setBuka }: { peran: OffRole; buka: boolean; setBuka: (b: boolean) => void }) {
+export function TombolPanduan({ peran, buka, setBuka, jaga }: { peran: OffRole; buka: boolean; setBuka: (b: boolean) => void; jaga: JagaDraf }) {
     return (
         <>
             <Button icon={<Compass className="fi-icon" aria-hidden />} onClick={() => setBuka(true)} data-tur="tombol-panduan">Panduan</Button>
-            <Link href={URL_LATIHAN} className="fi-btn fi-btn--tertiary" data-tur="tombol-latihan">
+            <Link href={URL_LATIHAN} onClick={jaga(URL_LATIHAN)} className="fi-btn fi-btn--tertiary" data-tur="tombol-latihan">
                 <GraduationCap className="fi-icon" aria-hidden /> Mode latihan
             </Link>
             {buka && <Tur langkah={langkahTurOpc(peran)} onTutup={() => setBuka(false)} label="Panduan OPC" />}

@@ -132,7 +132,7 @@ export default function PrincipleManagementPage() {
         <FioriScope>
             <div className="fi-page">
                 <header className="fi-page-head">
-                    <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Master Principal</span></li></ol></nav>
+                    <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Master Principal</span></li></ol></nav>
                     <h1>Master Principal</h1>
                     <p>Unggah dan kelola master Excel rujukan per principal. Summary Promo memakainya untuk membaca surat dan menyusun kode barang.</p>
                 </header>

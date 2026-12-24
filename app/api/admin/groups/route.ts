@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({}));
     const name = String(body.name || "").trim();
     const description = String(body.description || "").trim();
-    if (!name) return galat(400, "INPUT_TIDAK_VALID", "Nama group wajib diisi");
+    if (!name) return galat(400, "INPUT_TIDAK_VALID", "Isi nama grup dulu.");
 
     const id = randomUUID();
     const now = new Date();

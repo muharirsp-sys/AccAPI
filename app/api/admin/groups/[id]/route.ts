@@ -15,7 +15,7 @@ export async function GET(request: NextRequest, context: Context) {
 
     const { id } = await context.params;
     const [group] = await db.select().from(accessGroup).where(eq(accessGroup.id, id)).limit(1);
-    if (!group) return NextResponse.json({ error: "Group tidak ditemukan" }, { status: 404 });
+    if (!group) return NextResponse.json({ error: "Grup tidak ditemukan." }, { status: 404 });
 
     const permissions = await db
         .select({ key: groupPermission.permissionKey })
@@ -31,7 +31,7 @@ export async function GET(request: NextRequest, context: Context) {
     return NextResponse.json({ group, permissions: permissions.map((p) => p.key), members });
 }
 
-const tidakAda = () => new GalatOtorisasi(404, "GRUP_TIDAK_ADA", "Group tidak ditemukan");
+const tidakAda = () => new GalatOtorisasi(404, "GRUP_TIDAK_ADA", "Grup tidak ditemukan.");
 
 /** Baris grup dikunci FOR UPDATE di dalam transaksi (AM-057); terhapus sesudah permintaan dibuat -> 404. */
 async function kunciGrup(tx: Tx, id: string) {
@@ -51,13 +51,18 @@ export async function PATCH(request: NextRequest, context: Context) {
 
     // Semua validasi SEBELUM tulis apa pun (AM-057 LOW: dulu nama tersimpan lalu izin ditolak).
     const ubahNama = body.name !== undefined || body.description !== undefined;
-    if (ubahNama && body.name !== undefined && !String(body.name ?? "").trim()) return galat(400, "INPUT_TIDAK_VALID", "Nama group wajib diisi");
+    if (ubahNama && body.name !== undefined && !String(body.name ?? "").trim()) return galat(400, "INPUT_TIDAK_VALID", "Isi nama grup dulu.");
     // S7-1b: kunci pensiun (KUNCI_PENSIUN) dibuang dari kiriman tanpa 400 — layar Akses Group mengirim ulang SEMUA kunci grup, termasuk
     // kunci lama yang masih ada di DB sebelum RBAC_S7_1B_PENSIUN.sql; penghapusannya tercatat di `removed` audit di bawah.
-    const keys = Array.isArray(body.permissions) ? [...new Set(body.permissions as unknown[])].filter((k) => !(typeof k === "string" && KUNCI_PENSIUN.has(k))) : null;
+    // `ubahIzin` { tambah, cabut } = selisih terhadap yang dilihat layar: izin yang baru ditambahkan admin lain tidak ikut tercabut.
+    // `permissions` (daftar penuh, menimpa semua) tetap diterima untuk layar yang masih terbuka sejak sebelum pembaruan.
+    const unik = (v: unknown) => (Array.isArray(v) ? [...new Set(v as unknown[])] : []);
+    const cabut = body.ubahIzin ? new Set(unik(body.ubahIzin.cabut)) : null;
+    const kiriman = cabut ? unik(body.ubahIzin.tambah) : Array.isArray(body.permissions) ? unik(body.permissions) : null;
+    const keys = kiriman && kiriman.filter((k) => !(typeof k === "string" && KUNCI_PENSIUN.has(k)));
     if (keys) {
         const invalid = keys.filter((k) => typeof k !== "string" || !isValidPermissionKey(k)).map(String);
-        if (invalid.length > 0) return galat(400, "KUNCI_TIDAK_VALID", `Key tidak valid: ${invalid.join(", ")}`, { invalid });
+        if (invalid.length > 0) return galat(400, "KUNCI_TIDAK_VALID", `Izin tidak dikenal: ${invalid.join(", ")}`, { invalid });
     }
 
     try {
@@ -68,7 +73,7 @@ export async function PATCH(request: NextRequest, context: Context) {
                 const name = String(body.name ?? locked.name).trim();
                 const description = String(body.description ?? locked.description ?? "").trim();
                 if (locked.isPreset && name !== locked.name) {
-                    throw new GalatOtorisasi(409, "PRESET_NAMA_TERKUNCI", "Nama grup preset tidak bisa diubah.");
+                    throw new GalatOtorisasi(409, "PRESET_NAMA_TERKUNCI", "Nama grup bawaan tidak bisa diubah.");
                 }
                 await tx.update(accessGroup).set({ name, description, updatedAt: now }).where(eq(accessGroup.id, id));
                 await tx.insert(permissionAuditLog).values({
@@ -77,11 +82,11 @@ export async function PATCH(request: NextRequest, context: Context) {
                 });
             }
             if (keys) {
-                const next = keys as string[];
                 // AM-057: kunci lama dibaca SESUDAH baris grup terkunci -> audit added/removed pasti.
                 const before = new Set((await tx.select({ key: groupPermission.permissionKey }).from(groupPermission).where(eq(groupPermission.groupId, id))).map((r) => r.key));
+                const next = cabut ? [...new Set([...before, ...(keys as string[])])].filter((k) => !cabut.has(k)) : keys as string[];
                 if (locked.isPreset && locked.name === "Admin" && !next.includes("users.manage")) {
-                    throw new GalatOtorisasi(409, "ADMIN_PRESET_TERKUNCI", "Kunci users.manage pada grup preset Admin tidak bisa dicabut.");
+                    throw new GalatOtorisasi(409, "ADMIN_PRESET_TERKUNCI", "Izin Kelola user pada grup bawaan Admin tidak bisa dicabut.");
                 }
                 const added = next.filter((k) => !before.has(k)).sort();
                 const removed = [...before].filter((k) => !next.includes(k)).sort();
@@ -109,7 +114,7 @@ export async function DELETE(request: NextRequest, context: Context) {
     try {
         await transaksiOtorisasi(actor.id, async (tx) => {
             const existing = await kunciGrup(tx, id);
-            if (existing.isPreset) throw new GalatOtorisasi(409, "PRESET_TIDAK_BISA_DIHAPUS", "Preset group tidak bisa dihapus");
+            if (existing.isPreset) throw new GalatOtorisasi(409, "PRESET_TIDAK_BISA_DIHAPUS", "Grup bawaan tidak bisa dihapus.");
             tolakGrupTerakhir(await anggotaTunggal(tx, id));
             // Semua anggota: grup utama efektif + role dihitung ulang di transaksi yang sama (peninjau S7-0 #2).
             const members = await tx.select({ userId: userGroup.userId, name: user.name }).from(userGroup).innerJoin(user, eq(user.id, userGroup.userId)).where(eq(userGroup.groupId, id));

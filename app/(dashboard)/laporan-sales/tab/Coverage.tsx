@@ -18,7 +18,7 @@ import { ambilFk } from "../../form-kontrol/shared";
 const UMUM = "Coverage Ganda belum berhasil dimuat.";
 const angka = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 // ponytail: penolakan dikenali dari kalimat ambilFk (403 tanpa izin / HIERARKI_BELUM_TERTAUT) — mengulang tidak membantu, jadi tanpa "Coba lagi".
-const DITOLAK = /tidak punya izin|belum tertaut ke hierarki/;
+const DITOLAK = /tidak punya izin|belum terhubung ke struktur tim/;
 
 /** Jawaban + principal yang diminta: label ringkasan harus ikut DATA-nya, bukan pilihan terbaru (data lama dipertahankan selagi memuat/galat). */
 type Hasil = JawabanCoverage & { principle: string };
@@ -63,8 +63,8 @@ export default function Coverage() {
                     rows={h?.baris ?? []} rowKey={(b) => `${b.custCode}|${b.principle}`}
                     status={load.status} error={load.error} onRetry={muatUlang}
                     empty={h && h.totalToko === 0
-                        ? { title: "Belum ada toko JKS", message: "Tidak ada toko JKS aktif dalam cakupan Anda untuk pilihan ini." }
-                        : { title: "Tidak ada toko ganda", message: "Setiap toko JKS dalam cakupan Anda dilayani satu salesman per principal." }}
+                        ? { title: "Belum ada toko JKS", message: "Tidak ada toko JKS aktif yang Anda pegang untuk pilihan ini." }
+                        : { title: "Tidak ada toko ganda", message: "Setiap toko JKS yang Anda pegang dilayani satu salesman per principal." }}
                     columns={[
                         { key: "toko", header: "Toko", cell: (b) => <><b>{b.custName || b.custCode}</b><br /><span className="fi-small fi-muted">{b.custCode}</span></> },
                         { key: "principle", header: "Principal", cell: (b) => b.principle },

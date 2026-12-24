@@ -127,7 +127,7 @@ test("Pembayaran: ubin 12 bulan + total, pilih semua yang belum dibayar, Tandai 
     await expect(tabel.locator("tbody tr").filter({ hasText: "Rizal Fahmi" })).toContainText("Lunas");
     await expect(tabel.locator("tbody tr").filter({ hasText: "Rizal Fahmi" })).toContainText("03/10/2026 · Dewi Lestari");
     await expect(tabel.locator("tbody tr").filter({ hasText: "Rudi Hartono" })).toContainText("Rp 0 · belum 90,0%");
-    await expect(tabel.locator("tbody tr").filter({ hasText: "Sinta Dewi" })).toContainText("tercatat Rp 900.000; nominal ini yang ditandai lunas");
+    await expect(tabel.locator("tbody tr").filter({ hasText: "Sinta Dewi" })).toContainText("tercatat Rp 900.000, nominal ini yang ditandai lunas");
     await expect(main.getByRole("checkbox", { name: "Pilih Rudi Hartono GODREJ" })).toBeDisabled();
     await expect(main.getByRole("checkbox", { name: "Pilih Rizal Fahmi URC" })).toBeDisabled();
     await expect(main.getByText("Upload")).toHaveCount(0);
@@ -152,7 +152,7 @@ test("Pembayaran: ubin 12 bulan + total, pilih semua yang belum dibayar, Tandai 
     await expect(dlg).toContainText(`${tampil(HARI_INI)} (WITA) · dicatat bersama nama Anda`);
     // VariantNote tidak lagi di dalam dialog tulis uang (No 80); perilaku hari ini tampil sebagai fakta.
     await expect(dlg.getByRole("complementary")).toHaveCount(0);
-    await expect(dlg).toContainText("yang sudah punya catatan memakai nominal tercatat");
+    await expect(dlg).toContainText("Yang sudah punya catatan memakai nominal tercatat");
     await expect(dlg).toContainText("Belum disimpan dari layar ini.");
     await page.screenshot({ path: "test-results/fiori-insentif-bayar-dialog.png" });
     await dlg.getByRole("button", { name: "Tandai lunas" }).click();
@@ -232,7 +232,7 @@ test("Tanggal bayar (owner 8 Okt): bawaan hari ini WITA, batas awal periode..har
 });
 
 test("Pembayaran: pilih semua hanya di saringan aktif; terpilih di luar saringan disebut namanya + Tampilkan; gagal sebagian tampil di dialog", async ({ page }) => {
-    const kirim = await mockBayar(page, { gagalPost: (kode) => (kode === "SPV:YARMAN" ? json({ error: "SPV:YARMAN: di luar cakupan Anda." }, 403) : null) });
+    const kirim = await mockBayar(page, { gagalPost: (kode) => (kode === "SPV:YARMAN" ? json({ error: "SPV:YARMAN: tidak termasuk tim Anda." }, 403) : null) });
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/insentif-sales/pembayaran?month=9&year=2026&principle=KINO", NAV);
     const main = page.locator("main");
@@ -249,19 +249,19 @@ test("Pembayaran: pilih semua hanya di saringan aktif; terpilih di luar saringan
     await main.getByRole("checkbox", { name: "Pilih SM HENDRIK" }).check();
     await main.locator(".fi-fbar").getByLabel("Principal", { exact: true }).selectOption("KINO");
     await expect(page).toHaveURL(/principle=KINO/);
-    const info = main.getByRole("status").filter({ hasText: "3 penerima terpilih tidak terlihat karena saringan" });
+    const info = main.getByRole("status").filter({ hasText: "3 penerima terpilih tidak terlihat karena filter" });
     await expect(info).toContainText("ANI, YARMAN, HENDRIK");
-    await expect(info).toContainText("SPV dan SM tidak berprincipal");
+    await expect(info).toContainText("SPV dan SM tidak punya principal");
     await expect(main.locator(".fi-ftb")).toContainText("5 dipilih");
-    await expect(main.locator(".fi-ftb")).toContainText("3 di luar saringan");
+    await expect(main.locator(".fi-ftb")).toContainText("3 tidak terlihat karena filter");
     await page.screenshot({ path: "test-results/fiori-insentif-bayar-luar-saringan.png", fullPage: true });
 
     await main.locator(".fi-ftb").getByRole("button", { name: "Tandai 5 lunas…" }).click();
     const dlg = page.getByRole("dialog");
     await expect(dlg).toContainText("3 ikut ditandai: ANI, YARMAN, HENDRIK");
     await dlg.getByRole("button", { name: "Tandai lunas" }).click();
-    await expect(dlg.getByRole("alert")).toContainText("4 pembayaran berhasil, 1 gagal. Pilihan yang gagal tetap dipertahankan.");
-    await expect(dlg.getByRole("alert")).toContainText("YARMAN: SPV:YARMAN: di luar cakupan Anda.");
+    await expect(dlg.getByRole("alert")).toContainText("4 pembayaran berhasil, 1 gagal. Yang gagal masih terpilih.");
+    await expect(dlg.getByRole("alert")).toContainText("YARMAN: SPV:YARMAN: tidak termasuk tim Anda.");
     await expect(dlg.getByRole("heading", { name: "Tandai 1 penerima September 2026 lunas?" })).toBeVisible();
     expect(kirim).toHaveLength(5);
     await page.screenshot({ path: "test-results/fiori-insentif-bayar-gagal-sebagian.png" });
@@ -282,7 +282,7 @@ test("Pembayaran: galat pembayaran/SPV bukan kosong dan mengunci penandaan; pons
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/insentif-sales/pembayaran?month=9&year=2026", NAV);
     const main = page.locator("main");
-    await expect(main.getByRole("alert").filter({ hasText: "Data pembayaran belum berhasil dimuat." })).toContainText("tidak terlihat sebagai belum dibayar", NAV);
+    await expect(main.getByRole("alert").filter({ hasText: "Data pembayaran belum berhasil dimuat." })).toContainText("tidak terbaca sebagai belum dibayar", NAV);
     await expect(main.getByText(/Belum ada insentif/)).toHaveCount(0);
 
     mode = "spv";
@@ -291,7 +291,7 @@ test("Pembayaran: galat pembayaran/SPV bukan kosong dan mengunci penandaan; pons
     await expect(main.getByRole("table", { name: "Insentif September 2026" }).locator("tbody tr").filter({ hasText: "ANI" })).toHaveCount(0);
     // Sumber gagal → kotak pilih dan Tandai lunas terkunci; ubin bulan ini "Belum lengkap", bukan Lunas.
     await expect(main.getByRole("checkbox", { name: "Pilih Andi Pratama KINO" })).toBeDisabled();
-    await expect(main.locator(".fi-ftb")).toContainText("Data insentif SPV gagal dimuat; muat ulang dulu sebelum menandai");
+    await expect(main.locator(".fi-ftb")).toContainText("Data insentif SPV gagal dimuat. Muat ulang dulu sebelum menandai lunas");
     await expect(main.locator(".fi-ftb").getByRole("button", { name: "Tandai lunas…" })).toBeDisabled();
     await expect(main.getByRole("group", { name: "Pilih bulan 2026" }).getByRole("button", { name: /September/ })).toContainText("Belum lengkap");
 
@@ -314,7 +314,7 @@ test("Pembayaran: muat ulang status gagal setelah Tandai lunas → tampilan diga
     await main.getByRole("checkbox", { name: "Pilih Andi Pratama KINO" }).check(NAV);
     await main.locator(".fi-ftb").getByRole("button", { name: "Tandai 1 lunas…" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Tandai lunas" }).click();
-    await expect(main.getByRole("alert").filter({ hasText: "Data pembayaran belum berhasil dimuat." })).toContainText("tidak terlihat sebagai belum dibayar", NAV);
+    await expect(main.getByRole("alert").filter({ hasText: "Data pembayaran belum berhasil dimuat." })).toContainText("tidak terbaca sebagai belum dibayar", NAV);
     await expect(main.getByText(/HTTP \d+/)).toHaveCount(0);
     await expect(main.getByRole("checkbox")).toHaveCount(0);
     await expect(main.getByRole("button", { name: /Tandai/ })).toHaveCount(0);
@@ -327,11 +327,11 @@ test("Pembayaran: konstanta gagal dibaca → nominal dari angka bawaan, Tandai l
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/insentif-sales/pembayaran?month=9&year=2026", NAV);
     const main = page.locator("main");
-    await expect(main.getByRole("alert").filter({ hasText: "Pengaturan insentif gagal dibaca" }).first()).toBeVisible(NAV);
+    await expect(main.getByRole("alert").filter({ hasText: "Ketentuan insentif gagal dibaca" }).first()).toBeVisible(NAV);
     const tombol = main.locator(".fi-ftb").getByRole("button", { name: /^Tandai .*lunas…$/ });
     await expect(tombol).toBeDisabled();
-    await expect(tombol).toHaveAttribute("title", /Pengaturan insentif gagal dibaca/);
-    await expect(main.locator(".fi-ftb")).toContainText("Pengaturan insentif gagal dibaca");
+    await expect(tombol).toHaveAttribute("title", /Ketentuan insentif gagal dibaca/);
+    await expect(main.locator(".fi-ftb")).toContainText("Ketentuan insentif gagal dibaca");
     await expect(main.getByRole("checkbox", { name: "Pilih Andi Pratama KINO" })).toBeDisabled();
     await page.screenshot({ path: "test-results/fiori-insentif-bayar-konstanta-gagal.png", fullPage: true });
     expect(kirim).toHaveLength(0);
@@ -400,7 +400,7 @@ test("Support: draf per baris → Simpan & hitung ulang lewat dialog (payload su
     await expect(sales.locator("tbody tr").filter({ hasText: "MKS-07" })).toContainText("diubah");
     await expect(sales.locator("tbody tr").filter({ hasText: "MKS-07" })).toContainText("sebelumnya Rp 0");
     await expect(sales.locator("tbody tr").filter({ hasText: "MKS-21" })).toContainText("sebelumnya Distributor");
-    await expect(main.getByText("Draf belum disimpan")).toBeVisible();
+    await expect(main.getByText("Perubahan belum disimpan")).toBeVisible();
     await expect(main.locator(".fi-ftb")).toContainText("2 perubahan di 2 baris belum disimpan");
     await page.screenshot({ path: "test-results/fiori-insentif-support-draf.png", fullPage: true });
 
@@ -409,19 +409,16 @@ test("Support: draf per baris → Simpan & hitung ulang lewat dialog (payload su
     await expect(dlg.getByRole("heading", { name: "Simpan 2 perubahan dan hitung ulang September 2026?" })).toBeVisible();
     await expect(dlg).toContainText("Support Rp 0 → Rp 250.000");
     await expect(dlg).toContainText("Status Distributor → Distributor + Principle");
-    await expect(dlg).toContainText("support principle dikurangkan dari pool");
-    await expect(dlg).toContainText("Hanya nilai terakhir dan pengisinya yang tersimpan; nilai lama tidak dicatat."); // fakta pengganti VariantNote BL-33 (No 80)
+    await expect(dlg).toContainText("support principal dikurangkan dari dana insentif");
+    await expect(dlg).toContainText("Hanya nilai terakhir dan pengisinya yang tersimpan. Nilai lama tidak dicatat."); // fakta pengganti VariantNote BL-33 (No 80)
     await page.screenshot({ path: "test-results/fiori-insentif-support-dialog.png" });
     await dlg.getByRole("button", { name: "Simpan & hitung ulang" }).click();
     await expect(dlg).toBeHidden();
 
     expect(kirim.map((k) => `${k.method} ${k.url}`)).toEqual(["POST /api/insentif-sales/support", "PATCH /api/insentif-sales/targets/status"]);
     expect(kirim[0].body).toEqual([
+        // Hanya baris yang diubah: baris lain mungkin sudah diisi orang lain sejak layar ini dibuka.
         { salesCode: "MKS-07", principle: "KINO", periodMonth: 9, periodYear: 2026, supportAmount: 250_000 },
-        { salesCode: "MKS-21", principle: "GODREJ", periodMonth: 9, periodYear: 2026, supportAmount: 300_000 },
-        { salesCode: "MKS-30", principle: "VINDA", periodMonth: 9, periodYear: 2026, supportAmount: 0 },
-        { salesCode: "MKS-40", principle: "MOTASA", periodMonth: 9, periodYear: 2026, supportAmount: 0 },
-        { salesCode: "MKS-12", principle: "KINO", periodMonth: 9, periodYear: 2026, supportAmount: 0 },
     ]);
     expect(kirim[1].body).toEqual([{ salesCode: "MKS-21", principle: "GODREJ", periodMonth: 9, periodYear: 2026, statusInsentif: "distributor_principle" }]);
     await expect(main.getByRole("status").filter({ hasText: "2 perubahan tersimpan" })).toContainText("insentif September 2026 dihitung ulang");
@@ -430,7 +427,7 @@ test("Support: draf per baris → Simpan & hitung ulang lewat dialog (payload su
 
 test("Support: galat 400 server tampil di dialog dan halaman, tidak ada yang berubah, draf tetap; jaringan putus = hasil tidak pasti", async ({ page }) => {
     let putus = false;
-    const kirim = await mockSup(page, { support: () => (putus ? "putus" : json({ error: "Support tidak valid: MKS-07/KINO (5)" }, 400)) });
+    const kirim = await mockSup(page, { support: () => (putus ? "putus" : json({ error: "Nominal support salah: MKS-07/KINO (5)." }, 400)) });
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/insentif-sales/support?month=9&year=2026", NAV);
     const main = page.locator("main");
@@ -440,7 +437,7 @@ test("Support: galat 400 server tampil di dialog dan halaman, tidak ada yang ber
     await main.locator(".fi-ftb").getByRole("button", { name: "Simpan & hitung ulang…" }).click();
     const dlg = page.getByRole("dialog");
     await dlg.getByRole("button", { name: "Simpan & hitung ulang" }).click();
-    await expect(dlg.getByRole("alert")).toContainText("Support tidak valid: MKS-07/KINO (5) Tidak ada yang diubah.");
+    await expect(dlg.getByRole("alert")).toContainText("Nominal support salah: MKS-07/KINO (5). Tidak ada yang diubah.");
     expect(kirim.map((k) => k.url)).toEqual(["/api/insentif-sales/support"]); // status tidak dikirim
     await page.screenshot({ path: "test-results/fiori-insentif-support-galat.png" });
     await dlg.getByRole("button", { name: "Batal" }).click();
@@ -451,7 +448,7 @@ test("Support: galat 400 server tampil di dialog dan halaman, tidak ada yang ber
     putus = true;
     await main.locator(".fi-ftb").getByRole("button", { name: "Simpan & hitung ulang…" }).click();
     await dlg.getByRole("button", { name: "Simpan & hitung ulang" }).click();
-    await expect(dlg.getByRole("alert")).toContainText("hasilnya tidak pasti. Muat ulang untuk memeriksa");
+    await expect(dlg.getByRole("alert")).toContainText("belum pasti tersimpan. Muat ulang untuk memeriksa");
     await expect(dlg.getByRole("alert")).not.toContainText("Tidak ada yang diubah");
     await expect(dlg.getByRole("alert")).not.toContainText("Failed to fetch");
     expect(kirim.map((k) => k.url)).toEqual(["/api/insentif-sales/support", "/api/insentif-sales/support"]);
@@ -480,21 +477,21 @@ test("Support: isian bukan angka tidak diam-diam jadi Rp 0 — Simpan dikunci, t
     await isi.pressSequentially("1e");
     await expect(simpan).toBeDisabled();
     await expect(simpan).toHaveAttribute("title", /bukan angka/);
-    await expect(baris21).toContainText("Isi angka rupiah yang sah");
+    await expect(baris21).toContainText("Isi angka rupiah yang benar");
     // Pembaca layar mendengar alasannya pada isian itu sendiri (7c).
     await expect(isi).toHaveAttribute("aria-invalid", "true");
-    await expect(isi).toHaveAccessibleDescription(/Isi angka rupiah yang sah/);
+    await expect(isi).toHaveAccessibleDescription(/Isi angka rupiah yang benar/);
     await isi.press("Backspace"); // "1" sah lagi
-    await expect(baris21).not.toContainText("Isi angka rupiah yang sah");
+    await expect(baris21).not.toContainText("Isi angka rupiah yang benar");
     // "" → "e": tetap bukan angka, tidak terkirim sebagai 0.
     await isi.fill("");
     await isi.pressSequentially("e");
     await expect(simpan).toBeDisabled();
-    await expect(baris21).toContainText("Isi angka rupiah yang sah");
+    await expect(baris21).toContainText("Isi angka rupiah yang benar");
     expect(kirim).toHaveLength(0);
     // Dikosongkan = 0 (kebijakan kolom kosong) tetap boleh disimpan.
     await isi.press("Backspace");
-    await expect(baris21).not.toContainText("Isi angka rupiah yang sah");
+    await expect(baris21).not.toContainText("Isi angka rupiah yang benar");
     await expect(simpan).toBeEnabled();
     await simpan.click();
     await page.getByRole("dialog").getByRole("button", { name: "Simpan & hitung ulang" }).click();
@@ -521,7 +518,7 @@ test("Support: Excel — baris di luar periode tidak membatalkan impor, \"-\" = 
     await expect(main.getByRole("textbox", { name: "Support MKS-21 GODREJ" })).toHaveValue("0");
     // Baris periode dengan teks bukan angka tetap menolak seluruh berkas.
     await input.setInputFiles(berkas([["MKS-07", "", "KINO", 300000], ["MKS-12", "", "KINO", "N/A"]]));
-    await expect(main.getByRole("alert").filter({ hasText: "bernilai tidak valid (mis. MKS-12/KINO)" })).toBeVisible();
+    await expect(main.getByRole("alert").filter({ hasText: "nominalnya salah (mis. MKS-12/KINO)" })).toBeVisible();
     await expect(main.getByRole("textbox", { name: "Support MKS-07 KINO" })).toHaveValue("250.000");
     expect(kirim).toHaveLength(0);
 });
@@ -545,15 +542,15 @@ test("Support: hitung untuk SPV dan penyebut AO lewat dialog yang menyebut akiba
     await expect(dlg).toBeHidden();
     expect(kirim[0]).toEqual({ method: "PATCH", url: "/api/insentif-sales/spv-ikut", body: { spvName: "ANI", principle: "MOTASA", periodMonth: 9, periodYear: 2026, ikut: true } });
 
-    await main.getByRole("button", { name: "Pakai target file (180) untuk MKS-21 GODREJ…" }).click();
+    await main.getByRole("button", { name: "Pakai target di berkas (180) untuk MKS-21 GODREJ…" }).click();
     dlg = page.getByRole("dialog");
-    await expect(dlg.getByRole("heading", { name: "Nilai AO MKS-21 / GODREJ terhadap Target AO file?" })).toBeVisible();
-    await expect(dlg).toContainText("÷ 240 → ÷ 180");
+    await expect(dlg.getByRole("heading", { name: "Hitung AO MKS-21 / GODREJ dengan target di berkas?" })).toBeVisible();
+    await expect(dlg).toContainText("240 → 180 outlet");
     await expect(dlg).toContainText("nominal AO-nya dihitung ulang");
-    await dlg.getByRole("button", { name: "Pakai target file" }).click();
+    await dlg.getByRole("button", { name: "Pakai target di berkas" }).click();
     await expect(dlg).toBeHidden();
     expect(kirim[1]).toEqual({ method: "PATCH", url: "/api/insentif-sales/targets/ao-file", body: { salesCode: "MKS-21", principle: "GODREJ", periodMonth: 9, periodYear: 2026, pakaiFile: true } });
-    await expect(main.getByRole("status").filter({ hasText: "AO MKS-21/GODREJ → ÷ 180" })).toBeVisible();
+    await expect(main.getByRole("status").filter({ hasText: "Target AO MKS-21/GODREJ sekarang 180 outlet" })).toBeVisible();
 });
 
 test("Support: kosong = target belum diunggah; galat dashboard/support SPV bukan kosong; ponsel 390 px", async ({ page }) => {
@@ -575,7 +572,7 @@ test("Support: kosong = target belum diunggah; galat dashboard/support SPV bukan
 
     mode = "isi";
     await page.reload(NAV);
-    await expect(main.getByRole("alert").filter({ hasText: "Support SPV belum berhasil dimuat." })).toContainText("tidak tertimpa nol", NAV);
+    await expect(main.getByRole("alert").filter({ hasText: "Support SPV belum berhasil dimuat." })).toContainText("tidak terganti nol", NAV);
     await expect(main.getByRole("textbox", { name: /Support SPV/ })).toHaveCount(0);
 
     await page.setViewportSize({ width: 390, height: 844 });

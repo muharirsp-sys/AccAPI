@@ -110,7 +110,7 @@ async function mockOpc(page: Page, opsi: Opsi = {}) {
                     ? { status: "Paid", financeStatus: "Paid", finalStatus: "Waiting Claim Final Verification" }
                     : { status: "Partial Paid", financeStatus: "Partial Paid" });
                 if (t) return r.fulfill(jawabTolak(t));
-                return r.fulfill(json({ ok: true, message: ps.isFullyPaid ? "Pembayaran lunas dan dikirim ke Claim Final Verification." : "Pembayaran berhasil dicatat. Pengajuan masih Partial Paid di Keuangan.", payment: bayar, paymentSummary: ps }));
+                return r.fulfill(json({ ok: true, message: ps.isFullyPaid ? "Pembayaran lunas dan dikirim ke verifikasi final Klaim." : "Pembayaran tercatat. Pengajuan masih dibayar sebagian di Keuangan.", payment: bayar, paymentSummary: ps }));
             }
             if (x[2] === "refund" && req.method() === "PATCH") {
                 const body = req.postDataJSON() as { refundId: string; action: string; note: string };
@@ -127,7 +127,7 @@ async function mockOpc(page: Page, opsi: Opsi = {}) {
                 const body = req.postDataJSON() as Over;
                 m.ajukan.push(body);
                 s.refunds.push({ id: `rf-${s.refunds.length + 1}`, batchId: id, refundNo: s.refunds.length + 1, ...body, status: "Pending" });
-                return r.fulfill(json({ ok: true, message: "Refund berhasil disubmit." }));
+                return r.fulfill(json({ ok: true, message: "Pengembalian berhasil diajukan." }));
             }
             return r.fulfill(json({ ok: false, error: "tidak dimock" }, 405));
         }
@@ -184,7 +184,7 @@ test("Catat pembayaran: pilih item satu cara bayar, draf, dialog dengan FormData
     const tabel = detail.getByRole("table", { name: "Item batch" });
     await expect(tabel.getByRole("checkbox", { name: /TK Abadi/ })).toBeDisabled(); // sudah dibayar
     await expect(tabel.getByRole("row", { name: /TK Abadi/ })).toContainText("Dibayar");
-    await expect(detail.getByText("Batch ini memiliki lebih dari satu cara bayar.")).toBeVisible();
+    await expect(detail.getByText("Batch ini memakai lebih dari satu cara bayar.")).toBeVisible();
 
     // "Pilih semua" pada batch Transfer + Tunai ditolak seperti toggle lama.
     await tabel.getByRole("checkbox", { name: "Pilih semua baris" }).click();
@@ -198,7 +198,7 @@ test("Catat pembayaran: pilih item satu cara bayar, draf, dialog dengan FormData
     // Lampiran divalidasi seperti kode lama (jenis berkas), pesan sama.
     const lampiran = detail.getByLabel("Lampiran bank (opsional)");
     await lampiran.setInputFiles({ name: "catatan.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
-    await expect(detail.getByText("File bukti pembayaran harus PDF/PNG/JPG/JPEG.").first()).toBeVisible();
+    await expect(detail.getByText("Berkas harus PDF, PNG, JPG, atau JPEG.").first()).toBeVisible();
     await lampiran.setInputFiles(PDF);
     await detail.getByLabel("Tanggal bayar").fill("2026-10-06");
     await detail.getByLabel("Bank pengirim").fill("BCA");
@@ -218,7 +218,7 @@ test("Catat pembayaran: pilih item satu cara bayar, draf, dialog dengan FormData
     await catat.click();
     const dlg = page.getByRole("dialog", { name: "Catat pembayaran 004/URC/09/2026?" });
     await expect(dlg).toBeVisible();
-    for (const t of ["1 dari 2 item yang belum dibayar", "Transfer", "Rp 2.200.000", "06/10/2026", "BCA", "bukti_urc.pdf · divalidasi, tidak disimpan", "Rp 4.300.000"]) await expect(dlg).toContainText(t);
+    for (const t of ["1 dari 2 item yang belum dibayar", "Transfer", "Rp 2.200.000", "06/10/2026", "BCA", "bukti_urc.pdf · hanya dicatat namanya, berkasnya tidak disimpan", "Rp 4.300.000"]) await expect(dlg).toContainText(t);
     await expect(detail.getByLabel("Usulan BL-08")).toBeVisible();
     await page.screenshot({ path: "test-results/fiori-opc-keuangan-dialog.png" });
     await dlg.getByRole("button", { name: "Batal" }).click();
@@ -310,7 +310,7 @@ test("pengembalian selisih: Tolak wajib alasan dan Batal tidak mengirim; Verifik
     await bagian.getByRole("button", { name: "Tolak pengembalian ke-1" }).click();
     const tolak = page.getByRole("dialog", { name: "Tolak pengembalian Rp 450.000?" });
     await expect(tolak).toBeVisible();
-    await expect(tolak).toContainText("Batal menutup dialog tanpa mengubah apa pun.");
+    await expect(tolak).toContainText("Tombol Batal tidak mengubah apa pun.");
     const kirimTolak = tolak.getByRole("button", { name: "Tolak pengembalian" });
     await expect(kirimTolak).toBeDisabled(); // alasan wajib
     await tolak.getByLabel("Alasan penolakan").fill("Dana belum masuk");
@@ -390,8 +390,8 @@ test("jawaban 504 HTML proxy sesudah tersimpan = hasil tidak pasti tanpa HTML; m
     await dlg.getByRole("button", { name: "Catat Rp 2.200.000" }).click();
     // Hasil tidak pasti (owner 27 Okt, audit No 22): dialog tertutup, strip bertahan, muat ulang; tanpa HTML mentah.
     await expect(dlg).toBeHidden(NAV);
-    const strip = detail.getByRole("status").filter({ hasText: "Hasil aksi terakhir belum pasti." });
-    await expect(strip).toContainText("Server tidak memberi jawaban yang pasti");
+    const strip = detail.getByRole("status").filter({ hasText: "Hasil terakhir belum pasti tersimpan." });
+    await expect(strip).toContainText("Server tidak menjawab dengan jelas");
     await expect(strip).not.toContainText("<");
     await expect(strip).not.toContainText("nginx");
     // Server ternyata menyimpan: sesudah muat ulang TK Mulia lunas dan keluar dari pilihan → Catat tidak bisa diulang.
@@ -411,8 +411,8 @@ test("jawaban 502 HTML pada verifikasi pengembalian = hasil tidak pasti tanpa HT
     await dlg.getByRole("button", { name: "Verifikasi pengembalian" }).click();
     // Dialog tertutup, strip bertahan, detail dimuat ulang (audit No 22).
     await expect(dlg).toBeHidden(NAV);
-    const strip = detail.getByRole("status").filter({ hasText: "Hasil aksi terakhir belum pasti." });
-    await expect(strip).toContainText("Server tidak memberi jawaban yang pasti");
+    const strip = detail.getByRole("status").filter({ hasText: "Hasil terakhir belum pasti tersimpan." });
+    await expect(strip).toContainText("Server tidak menjawab dengan jelas");
     await expect(strip).not.toContainText("<");
     await expect.poll(() => m.getDetail).toBeGreaterThan(getSebelum);
     expect(m.tulis).toEqual(["PATCH /api/off-program-control/batches/b-lebih/refund"]);

@@ -36,7 +36,7 @@ export default function Stok({ awal, barangAwal }: { awal: string; barangAwal: s
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Gudang</span></li><li><span aria-current="page">Stok</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Gudang</span></li><li><span aria-current="page">Stok</span></li></ol></nav>
                 <div className="fi-page-bar"><h1>Stok</h1></div>
                 <p>Sisa yang bisa dipesan: stok gudang utama dikurangi order yang belum difakturkan dan barang yang ditahan.</p>
                 <div className="fi-segs" role="group" aria-label="Bagian">{boleh.map((b) => <button key={b} type="button" aria-pressed={bagian === b} onClick={() => pindah(b)}>{BAGIAN[b]}</button>)}</div>

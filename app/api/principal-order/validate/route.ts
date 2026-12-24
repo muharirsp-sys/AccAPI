@@ -1,7 +1,7 @@
 /*
  * Tujuan: Validasi tahap 1 satu batch — item, pelanggan, harga, dan pecahan diskon.
  * Caller: halaman Order Principal, tombol "Validasi".
- * Dependensi: lib/principal-validation, lib/item-price, lib/invoice-outbox-actions (kunciBatch), db/schema, rbac.
+ * Dependensi: lib/principal-validation, lib/item-price, lib/invoice-outbox-actions (kunciBatch), lib/beranda (witaToday), db/schema, rbac.
  *
  * Harga dicari per pelanggan DAN per cabang pelanggan; lihat catatan di dekat `branchOf`.
  * Main Functions: POST.
@@ -15,6 +15,7 @@
 import { fakturDalamRentang } from "@/lib/tgl-faktur";
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { witaToday } from "@/lib/beranda";
 import { db } from "@/lib/db";
 import { customer, invoiceOutbox, item, orderDupeAck, principalMapping, principalOrderBatch, principalOrderLine, promoOutlet, promoRule,
     salesInvoiceCache } from "@/db/schema";
@@ -48,7 +49,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ ok: false, error: "Akses validasi batch tidak diizinkan" }, { status: 403 });
     }
     const id = (request.nextUrl.searchParams.get("id") ?? "").trim();
-    if (!id) return NextResponse.json({ ok: false, error: "Parameter id wajib diisi" }, { status: 400 });
+    if (!id) return NextResponse.json({ ok: false, error: "Pilih batch dulu." }, { status: 400 });
 
     const [batch] = await db.select().from(principalOrderBatch).where(eq(principalOrderBatch.id, id));
     if (!batch) return NextResponse.json({ ok: false, error: "Batch tidak ditemukan" }, { status: 404 });
@@ -71,7 +72,7 @@ export async function POST(request: NextRequest) {
     // dari satu tanggal SO, dan aturan bisa berganti di antaranya — menyaring sekali di muka
     // berarti seluruh batch dinilai dengan aturan tanggal yang salah, diam-diam. Aturannya
     // ratusan baris saja, jadi disaring per baris memakai `so_date` miliknya sendiri.
-    const batchDate = String(batch.period).slice(0, 10) || new Date().toISOString().slice(0, 10);
+    const batchDate = String(batch.period).slice(0, 10) || witaToday();
     const dateOf = (line: { soDate: string | null }) => String(line.soDate ?? "").slice(0, 10) || batchDate;
     const publishedRules = await db.select({
         suratProgram: promoRule.suratProgram, promoGroup: promoRule.promoGroup, itemCode: promoRule.itemCode,
@@ -211,7 +212,7 @@ export async function POST(request: NextRequest) {
         } catch (error) {
             // Gagal menyegarkan BUKAN alasan membatalkan validasi: harga lama tetap dipakai
             // dan barisnya tetap tertahan bila berselisih — gagal tertutup, seperti biasa.
-            priceRefresh = { ok: false, error: error instanceof Error ? error.message : "penyegaran harga gagal" };
+            priceRefresh = { ok: false, error: error instanceof Error ? error.message : "harga gagal dimuat ulang" };
         }
     }
 
@@ -250,7 +251,7 @@ export async function POST(request: NextRequest) {
     }
     for (const [customerNo, wanted] of grouped) {
         const results = await resolvePrices(wanted, {
-            orderDate: String(batch.period).slice(0, 10) || new Date().toISOString().slice(0, 10),
+            orderDate: batchDate,
             customerNo,
             branchId: branchOf.get(customerNo),
         });

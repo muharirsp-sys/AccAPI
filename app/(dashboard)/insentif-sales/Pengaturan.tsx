@@ -44,7 +44,7 @@ type FieldDaftar = "branchNilaiJual" | "smBerhak";
 
 /** PATCH konstanta dijawab 409 KONSTANTA_BERUBAH: admin lain menyimpan sejak editor dimuat (AM-045). */
 class KonstantaBerubah extends Error {}
-const BELUM_PASTI = "Hasilnya belum pasti: server tidak memberi jawaban yang jelas. Setelan dimuat ulang; periksa angkanya sebelum menyimpan lagi.";
+const BELUM_PASTI = "Belum pasti tersimpan karena server tidak menjawab dengan jelas. Pengaturan dimuat ulang. Periksa angkanya sebelum menyimpan lagi.";
 
 /**
  * Setelan berbentuk DAFTAR (cabang beracuan NILAI_JUAL, SM yang ikut skema insentif). Keduanya dulu konstanta di kode:
@@ -53,14 +53,14 @@ const BELUM_PASTI = "Hasilnya belum pasti: server tidak memberi jawaban yang jel
  */
 const DAFTAR: ReadonlyArray<{ field: FieldDaftar; id: string; judul: string; desc: string; contoh: string; catatan: string }> = [
     {
-        field: "branchNilaiJual", id: "nilai-jual", judul: "Cabang beracuan NILAI_JUAL",
-        desc: "Cabang (kolom JENISPRODUK di file closing) yang realisasi Value-nya diambil dari NILAI_JUAL. Cabang di luar daftar ini memakai DPP.",
+        field: "branchNilaiJual", id: "nilai-jual", judul: "Cabang yang memakai NILAI_JUAL",
+        desc: "Cabang (kolom JENISPRODUK di berkas closing) yang realisasi Value-nya diambil dari NILAI_JUAL. Cabang di luar daftar ini memakai DPP.",
         contoh: "CABANG A\nCABANG B",
-        catatan: "Berlaku untuk unggahan closing BERIKUTNYA. Periode yang sudah masuk harus dihapus lalu diunggah ulang agar angkanya ikut berubah.",
+        catatan: "Berlaku untuk closing yang diunggah sesudah ini. Closing yang sudah masuk harus dihapus lalu diunggah ulang supaya angkanya ikut berubah.",
     },
     {
-        field: "smBerhak", id: "sm-skema", judul: "SM yang ikut skema insentif",
-        desc: "Nama SM yang berhak atas insentif SM (strata flat berbasis Value). Dicocokkan sebagai kata utuh, jadi SM A tidak akan cocok dengan SM AB.",
+        field: "smBerhak", id: "sm-skema", judul: "SM yang ikut insentif",
+        desc: "Nama SM yang mendapat insentif SM (nominal tetap menurut tingkat pencapaian Value). Nama dicocokkan per kata utuh, jadi SM A tidak sama dengan SM AB.",
         contoh: "SM A",
         catatan: "Langsung mengubah nominal insentif SM periode mana pun yang dihitung setelah ini.",
     },
@@ -89,9 +89,9 @@ export default function Pengaturan({ permKeys }: { permKeys: string[] }) {
     const [baru, setBaru] = useState<Setelan | null>(null);
     const setelan = baru ?? load.data ?? null;
     // Tulis hanya dari setelan segar: saat dimuat ulang atau gagal dimuat ulang (data lama tetap tampil), semua tombol simpan terkunci.
-    const alasanKunci = !setelan ? "Terkunci sampai setelan berhasil dibaca"
-        : baru === null && load.status === "memuat" ? "Setelan sedang dimuat ulang"
-            : baru === null && load.status === "galat" ? "Setelan gagal dimuat ulang; coba lagi dulu" : undefined;
+    const alasanKunci = !setelan ? "Belum bisa diubah sampai pengaturan terbaca"
+        : baru === null && load.status === "memuat" ? "Pengaturan sedang dimuat ulang"
+            : baru === null && load.status === "galat" ? "Pengaturan gagal dimuat ulang. Coba lagi dulu" : undefined;
     const gagalBacaKonst = setelan?.konstantaSumber === "gagal_baca";
     // AM-020: angka dari "gagal_baca" adalah bawaan — bukan dasar draf, bukan "tersimpan".
     const tersimpan = useMemo(() => (setelan && setelan.konstantaSumber !== "gagal_baca" ? parseKonstanta(setelan.konstanta) : null), [setelan]);
@@ -137,8 +137,8 @@ export default function Pengaturan({ permKeys }: { permKeys: string[] }) {
         // Putus / ≥ 502 / bukan JSON: perubahan mungkin sudah tertulis → "belum pasti" dan muat ulang (tulis terkunci sampai terbaca).
         const data = res && res.status < 502 ? await readApi(res).catch(() => null) : null;
         if (!res || !data) { muatUlang(); throw new Error(BELUM_PASTI); }
-        if (res.status === 409 && data.code === "KONSTANTA_BERUBAH") throw new KonstantaBerubah(String(data.error ?? "Konstanta sudah diubah admin lain."));
-        if (!res.ok) throw new Error(String(data.error ?? "Gagal menyimpan setelan."));
+        if (res.status === 409 && data.code === "KONSTANTA_BERUBAH") throw new KonstantaBerubah(String(data.error ?? "Ketentuan insentif sudah diubah admin lain."));
+        if (!res.ok) throw new Error(String(data.error ?? "Gagal menyimpan pengaturan."));
         const s = data as unknown as Setelan;
         setBaru(s);
         return s;
@@ -158,7 +158,7 @@ export default function Pengaturan({ permKeys }: { permKeys: string[] }) {
             return;
         }
         gantiDraf(null); setDialog(null);
-        setPesan(`Konstanta tersimpan (${jumlah} angka berubah). Berlaku untuk perhitungan sesudah ini; pembayaran yang sudah tercatat tidak berubah.`);
+        setPesan(`Ketentuan insentif tersimpan (${jumlah} angka berubah). Berlaku untuk perhitungan sesudah ini. Pembayaran yang sudah tercatat tidak berubah.`);
     }
 
     /** Konflik: draf basi dibuang, editor menampilkan angka terbaru; perubahan diulang dari sana. */
@@ -171,23 +171,23 @@ export default function Pengaturan({ permKeys }: { permKeys: string[] }) {
         const judul = DAFTAR.find((d) => d.field === f)?.judul ?? f;
         const s = await patch({ [f]: daftarNilai(f) });
         setTeks((t) => ({ ...t, [f]: null })); setDialog(null);
-        setPesan(`${judul} tersimpan (${s[f].length} entri).`);
+        setPesan(`${judul} tersimpan (${s[f].length} nama).`);
     }
 
     async function gantiAo(mode: "fixed240" | "file") {
         await patch({ gtAoMode: mode });
         setDialog(null);
-        setPesan("Penyebut AO diperbarui. Nominal baru tampil saat Dashboard dimuat ulang.");
+        setPesan("Target AO GT/TT tersimpan. Nominal baru tampil saat Dashboard dimuat ulang.");
     }
 
     // Konstanta tak terbaca: ambang AO bawaan tidak dipakai sebagai label.
     const aoAmbang = tersimpan ? String(tersimpan.gt.aoAmbang) : null;
-    const labelAoTetap = aoAmbang ? `${aoAmbang} (tetap)` : "Ambang tetap";
-    const alasanKonst = !setelan ? "Editor konstanta terkunci"
-        : gagalBacaKonst ? "Editor konstanta terkunci: konstanta tersimpan gagal dibaca"
-            : alasanKunci ?? (konflik ? "Konstanta sudah diubah admin lain; muat ulang dulu" : undefined);
-    const alasanSimpan = alasanKonst ?? tanpaIzin ?? (rpSalah ? `${rpSalah} isian rupiah belum sah; perbaiki dulu`
-        : berubah.length ? undefined : "Belum ada perubahan konstanta");
+    const labelAoTetap = aoAmbang ? `${aoAmbang} outlet untuk semua` : "Sama untuk semua";
+    const alasanKonst = !setelan ? "Ketentuan insentif belum bisa diubah"
+        : gagalBacaKonst ? "Ketentuan insentif belum bisa diubah karena gagal dibaca"
+            : alasanKunci ?? (konflik ? "Ketentuan insentif sudah diubah admin lain. Muat ulang dulu" : undefined);
+    const alasanSimpan = alasanKonst ?? tanpaIzin ?? (rpSalah ? `${rpSalah} isian rupiah salah. Perbaiki dulu`
+        : berubah.length ? undefined : "Belum ada perubahan ketentuan");
     const teksVersi = (v: string | null | undefined) => (v ? `tersimpan ${waktuWita(v)} WITA` : "belum pernah disimpan");
     const versiTeks = gagalBacaKonst ? "gagal dibaca" : teksVersi(setelan?.konstantaVersi);
     const dlgDaftar = dialog?.kind === "daftar" ? DAFTAR.find((x) => x.field === dialog.field) : undefined;
@@ -195,50 +195,50 @@ export default function Pengaturan({ permKeys }: { permKeys: string[] }) {
     const hilang = dlgDaftar && setelan ? setelan[dlgDaftar.field].filter((v) => !daftarNilai(dlgDaftar.field).includes(v)) : [];
 
     const memuatAwal = load.status === "memuat" && !setelan;
-    const galatBaca = load.status === "galat" && !setelan ? `Setelan belum berhasil dibaca (${load.error}).` : null;
+    const galatBaca = load.status === "galat" && !setelan ? `Pengaturan belum berhasil dibaca (${load.error}).` : null;
     const galatMuatUlang = load.status === "galat" && Boolean(load.data) && baru === null;
 
     return (
         <InsentifRangka halaman="pengaturan" permKeys={permKeys} saringan={false}
             deskripsi="Angka dan daftar di halaman ini berlaku untuk semua periode yang dihitung sesudah disimpan."
-            aksi={adaDraf ? <span className="fi-draft"><Pencil className="fi-icon" aria-hidden />Draf belum disimpan</span> : undefined}>
+            aksi={adaDraf ? <span className="fi-draft"><Pencil className="fi-icon" aria-hidden />Perubahan belum disimpan</span> : undefined}>
             <AnchorBar anchors={[
-                { id: "konstanta", label: "Konstanta" }, { id: "penyebut-ao", label: "Penyebut AO" }, { id: "nilai-jual", label: "Cabang NILAI_JUAL" },
-                { id: "sm-skema", label: "SM dalam skema" }, { id: "hierarki", label: "Hierarki" }, { id: "akun", label: "Akun belum ditautkan" }, { id: "riwayat", label: "Riwayat" },
+                { id: "konstanta", label: "Ketentuan insentif" }, { id: "penyebut-ao", label: "Target AO GT/TT" }, { id: "nilai-jual", label: "Cabang NILAI_JUAL" },
+                { id: "sm-skema", label: "SM yang ikut insentif" }, { id: "hierarki", label: "Struktur tim" }, { id: "akun", label: "Akun belum terhubung" }, { id: "riwayat", label: "Riwayat" },
             ]} />
             {setelan && (
                 <dl className="fi-attrs">
-                    <div><dt>Versi konstanta</dt><dd>{versiTeks}</dd></div>
-                    <div><dt>Penyebut AO GT/TT</dt><dd>{setelan.gtAoMode === "file" ? "Target AO dari berkas" : labelAoTetap}</dd></div>
-                    <div><dt>SM dalam skema</dt><dd>{setelan.smBerhak.join(", ") || KOSONG}</dd></div>
+                    <div><dt>Ketentuan insentif</dt><dd>{versiTeks}</dd></div>
+                    <div><dt>Target AO GT/TT</dt><dd>{setelan.gtAoMode === "file" ? "Target AO di berkas" : labelAoTetap}</dd></div>
+                    <div><dt>SM yang ikut insentif</dt><dd>{setelan.smBerhak.join(", ") || KOSONG}</dd></div>
                     <div><dt>Cabang NILAI_JUAL</dt><dd>{setelan.branchNilaiJual.length} cabang</dd></div>
                 </dl>
             )}
             {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
             {(galatBaca || gagalBacaKonst) && (
-                <MessageStrip tone="neg" title="Konstanta tersimpan gagal dibaca; editor dikunci agar angka bawaan tidak ikut tersimpan.">
-                    {galatBaca ? `${galatBaca} Bagian hierarki dan akun di halaman ini tetap bisa dipakai.` : "Muat ulang nanti. Bagian lain di halaman ini tetap bisa dipakai."}
+                <MessageStrip tone="neg" title="Ketentuan insentif gagal dibaca, jadi belum bisa diubah.">
+                    {galatBaca ? `${galatBaca} Bagian struktur tim dan akun tetap bisa dipakai.` : "Muat ulang nanti. Bagian lain di halaman ini tetap bisa dipakai."}
                 </MessageStrip>
             )}
             {galatMuatUlang && (
-                <MessageStrip tone="neg" title="Setelan gagal dimuat ulang.">
-                    {load.error} Yang tampil adalah hasil sebelumnya; menyimpan dikunci sampai setelan terbaca.{" "}
+                <MessageStrip tone="neg" title="Pengaturan gagal dimuat ulang.">
+                    {load.error} Yang tampil adalah hasil sebelumnya. Belum bisa menyimpan sampai pengaturan terbaca.{" "}
                     <Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} onClick={muatUlang}>Coba lagi</Button>
                 </MessageStrip>
             )}
             {konflik && (
-                <MessageStrip tone="warn" title="Konstanta sudah diubah admin lain.">
-                    {konflik.jumlah} angka Anda belum disimpan dan tidak dikirim dari angka lama.{" "}
+                <MessageStrip tone="warn" title="Ketentuan insentif sudah diubah admin lain.">
+                    {konflik.jumlah} angka yang Anda ubah belum disimpan. Muat ulang, lalu ulangi dari angka terbaru.{" "}
                     <Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} onClick={muatUlangKonflik}>Muat ulang</Button>
                 </MessageStrip>
             )}
 
-            <Section id="konstanta" title="Konstanta skema" subtitle={tersimpan ? "pool, bobot, ambang bayar, rate SPV, strata SM, tarif PPh" : "terkunci"}
-                actions={<Button variant="tertiary" disabled={Boolean(alasanKonst || tanpaIzin)} disabledReason={alasanKonst ?? tanpaIzin} onClick={() => gantiDraf(bawaan)}>Isi dengan bawaan</Button>}>
+            <Section id="konstanta" title="Ketentuan insentif" subtitle={tersimpan ? "dana insentif, bobot, batas bayar, rate SPV, tingkat SM, tarif PPh" : "belum bisa diubah"}
+                actions={<Button variant="tertiary" disabled={Boolean(alasanKonst || tanpaIzin)} disabledReason={alasanKonst ?? tanpaIzin} onClick={() => gantiDraf(bawaan)}>Isi dengan angka bawaan</Button>}>
                 <div className="fi-sect-in">
-                    {memuatAwal ? <Skeleton rows={6} label="Memuat konstanta" />
-                        : !nilaiK || !tersimpan ? <ErrorState title="Konstanta gagal dibaca; editor dikunci"
-                            message={`${galatBaca ?? "Server hanya bisa mengirim angka bawaan, jadi angka itu tidak ditampilkan sebagai tersimpan."} Muat ulang untuk mengubah konstanta.`} onRetry={muatUlang} />
+                    {memuatAwal ? <Skeleton rows={6} label="Memuat ketentuan insentif" />
+                        : !nilaiK || !tersimpan ? <ErrorState title="Ketentuan insentif gagal dibaca"
+                            message={`${galatBaca ?? "Angka yang tersimpan belum terbaca, jadi tidak ditampilkan dan belum bisa diubah."} Muat ulang untuk mencoba lagi.`} onRetry={muatUlang} />
                             : GRUP.map((g) => (
                                 <div key={g} className="grid gap-2">
                                     <h3 className="fi-title-3">{g}</h3>
@@ -295,27 +295,27 @@ export default function Pengaturan({ permKeys }: { permKeys: string[] }) {
                                 </div>
                             ))}
                     <p className="fi-small fi-why">
-                        Angka baru langsung berlaku untuk insentif SEMUA orang, termasuk periode lampau yang belum dibayar. Pembayaran yang sudah tercatat tidak berubah.
+                        Angka baru langsung berlaku untuk insentif semua orang, termasuk periode lampau yang belum dibayar. Pembayaran yang sudah tercatat tidak berubah.
                     </p>
                 </div>
             </Section>
 
-            <Section id="penyebut-ao" title="Penyebut AO GT/TT" subtitle="pembagi pencapaian AO di GT dan TT, ikut mengubah nominal yang dibayar">
+            <Section id="penyebut-ao" title="Target AO GT/TT" subtitle="pembanding realisasi AO di GT dan TT, ikut mengubah nominal yang dibayar">
                 <div className="fi-sect-in">
-                    {memuatAwal ? <Skeleton rows={2} label="Memuat setelan" /> : !setelan ? <p className="fi-small fi-subtle">Terkunci sampai setelan berhasil dibaca.</p> : (
+                    {memuatAwal ? <Skeleton rows={2} label="Memuat pengaturan" /> : !setelan ? <p className="fi-small fi-subtle">Belum bisa diubah sampai pengaturan terbaca.</p> : (
                         <>
-                            <div className="fi-segs" role="group" aria-label="Penyebut AO GT/TT">
+                            <div className="fi-segs" role="group" aria-label="Target AO GT/TT">
                                 <button type="button" aria-pressed={setelan.gtAoMode !== "file"} disabled={Boolean(tanpaIzin || alasanKunci)} title={tanpaIzin ?? alasanKunci}
                                     onClick={() => { if (setelan.gtAoMode === "file") setDialog({ kind: "ao", mode: "fixed240" }); }}>{labelAoTetap}</button>
                                 <button type="button" aria-pressed={setelan.gtAoMode === "file"} disabled={Boolean(tanpaIzin || alasanKunci)} title={tanpaIzin ?? alasanKunci}
-                                    onClick={() => { if (setelan.gtAoMode !== "file") setDialog({ kind: "ao", mode: "file" }); }}>Target AO dari berkas</button>
+                                    onClick={() => { if (setelan.gtAoMode !== "file") setDialog({ kind: "ao", mode: "file" }); }}>Target AO di berkas</button>
                             </div>
                             {/* No 50: alasan pilihan nonaktif terlihat, bukan hanya di title. */}
-                            {(tanpaIzin || alasanKunci) && <p className="fi-small fi-why">Ubah penyebut AO: {tanpaIzin ?? alasanKunci}.</p>}
+                            {(tanpaIzin || alasanKunci) && <p className="fi-small fi-why">Ubah target AO: {tanpaIzin ?? alasanKunci}.</p>}
                             <p className="fi-small fi-subtle">
                                 {setelan.gtAoMode === "file"
-                                    ? "Tiap sales GT/TT dinilai terhadap Target AO barisnya sendiri di berkas target."
-                                    : `Semua sales GT/TT dinilai terhadap ${aoAmbang ?? "ambang tetap di konstanta"}, kecuali baris yang tombol "Pakai target file"-nya dinyalakan di halaman Support principal.`}
+                                    ? "AO tiap sales GT/TT dibandingkan dengan Target AO miliknya di berkas target."
+                                    : `AO semua sales GT/TT dibandingkan dengan ${aoAmbang ? `${aoAmbang} outlet` : "satu angka yang sama"}, kecuali baris yang memakai target di berkas (tombolnya di halaman Support principal).`}
                             </p>
                         </>
                     )}
@@ -328,16 +328,16 @@ export default function Pengaturan({ permKeys }: { permKeys: string[] }) {
                 return (
                     <Section key={d.field} id={d.id} title={d.judul} subtitle={d.desc}>
                         <div className="fi-sect-in">
-                            {memuatAwal ? <Skeleton rows={2} label="Memuat setelan" /> : (
+                            {memuatAwal ? <Skeleton rows={2} label="Memuat pengaturan" /> : (
                                 <>
-                                    <textarea aria-label={d.judul} className="fi-input fi-mono" rows={5} spellCheck={false} placeholder={setelan ? d.contoh : "Terkunci sampai setelan berhasil dibaca"}
+                                    <textarea aria-label={d.judul} className="fi-input fi-mono" rows={5} spellCheck={false} placeholder={setelan ? d.contoh : "Belum bisa diubah sampai pengaturan terbaca"}
                                         value={teks[d.field] ?? (setelan?.[d.field] ?? []).join("\n")} disabled={Boolean(alasanKunci || tanpaIzin)}
                                         onChange={(e) => { const v = e.target.value; setTeks((t) => ({ ...t, [d.field]: v })); }} />
                                     <div className="fi-btnrow">
                                         <Button disabled={Boolean(alasanKunci || tanpaIzin) || !ubah} disabledReason={alasanKunci ?? tanpaIzin ?? "Belum ada perubahan"}
                                             onClick={() => setDialog({ kind: "daftar", field: d.field })}>Simpan…</Button>
                                         {teks[d.field] !== null && <Button variant="tertiary" icon={<RotateCcw className="fi-icon" aria-hidden />} onClick={() => setTeks((t) => ({ ...t, [d.field]: null }))}>Batalkan perubahan</Button>}
-                                        <span className="fi-small fi-subtle">{nilai.length} entri · satu per baris · huruf besar/kecil dan spasi ganda diabaikan{ubah ? " · belum disimpan" : ""}</span>
+                                        <span className="fi-small fi-subtle">{nilai.length} nama · satu per baris · huruf besar/kecil dan spasi ganda diabaikan{ubah ? " · belum disimpan" : ""}</span>
                                     </div>
                                     <p className="fi-small fi-why">{d.catatan}</p>
                                 </>
@@ -353,48 +353,48 @@ export default function Pengaturan({ permKeys }: { permKeys: string[] }) {
             <Section id="riwayat" title="Riwayat" subtitle="nilai lama → baru">
                 <div className="fi-sect-in">
                     <VariantNote bl="BL-33">
-                        Hari ini hanya nilai terakhir yang tersimpan; nilai lama konstanta, daftar, dan tautan akun tidak dicatat. Usulan: riwayat
-                        bersama yang mencatat siapa, kapan, dan nilai lama → baru untuk setiap perubahan di halaman ini.
+                        Sekarang hanya nilai terakhir yang tersimpan. Nilai lama ketentuan, daftar, dan hubungan akun tidak dicatat. Usulan: catat siapa
+                        yang mengubah, kapan, dan nilai lama → baru untuk setiap perubahan di halaman ini.
                     </VariantNote>
                 </div>
             </Section>
 
             {/* No 59: kaki hanya menyimpan konstanta; draf daftar disebut supaya tidak terbaca "tidak ada perubahan". */}
-            <FooterToolbar message={alasanKonst ?? (tanpaIzin ? "Hanya pemegang izin kelola insentif yang dapat mengubah konstanta"
-                : `${rpSalah ? `${rpSalah} isian rupiah belum sah; perbaiki dulu. ` : ""}${berubah.length ? `${berubah.length} konstanta diubah, belum disimpan` : "Belum ada perubahan konstanta"}${nDaftarDraf ? `; ${nDaftarDraf} daftar belum disimpan di seksinya` : ""}`)}>
+            <FooterToolbar message={alasanKonst ?? (tanpaIzin ? "Hanya yang punya izin kelola insentif yang bisa mengubah ketentuan"
+                : `${rpSalah ? `${rpSalah} isian rupiah salah. Perbaiki dulu. ` : ""}${berubah.length ? `${berubah.length} ketentuan diubah, belum disimpan` : "Belum ada perubahan ketentuan"}${nDaftarDraf ? ` · ${nDaftarDraf} daftar belum disimpan di bagiannya` : ""}`)}>
                 {berubah.length > 0 && <Button variant="tertiary" icon={<RotateCcw className="fi-icon" aria-hidden />} onClick={() => gantiDraf(null)}>Batalkan perubahan</Button>}
                 <Button variant="primary" disabled={Boolean(alasanSimpan)} disabledReason={alasanSimpan} onClick={() => setDialog({ kind: "simpanKonst" })}>
                     {berubah.length ? `Simpan ${berubah.length} perubahan…` : "Simpan"}
                 </Button>
             </FooterToolbar>
 
-            <ConfirmDialog open={dialog?.kind === "simpanKonst"} onClose={() => setDialog(null)} tag="Konstanta"
-                title={`Simpan ${berubah.length} perubahan konstanta?`} confirmLabel="Simpan" confirmDisabled={alasanSimpan} onConfirm={simpanKonst}
+            <ConfirmDialog open={dialog?.kind === "simpanKonst"} onClose={() => setDialog(null)} tag="Ketentuan insentif"
+                title={`Simpan ${berubah.length} perubahan ketentuan insentif?`} confirmLabel="Simpan" confirmDisabled={alasanSimpan} onConfirm={simpanKonst}
                 facts={[
                     ...berubah.map((f): [string, string] => [`${f.grup} · ${f.label}`, `${tampil(getField(tersimpan ?? DEFAULT_KONSTANTA, f.path), f.kind)} → ${tampil(getField(draf ?? DEFAULT_KONSTANTA, f.path), f.kind)}`]),
-                    ["Versi dasar", `${drafDasar ? teksVersi(drafDasar.versi) : versiTeks}; ditolak bila admin lain menyimpan sesudahnya`],
+                    ["Angka sekarang", `${drafDasar ? teksVersi(drafDasar.versi) : versiTeks}. Ditolak bila admin lain menyimpan lebih dulu`],
                     ["Berlaku untuk", "Setiap perhitungan sesudah disimpan: semua sales, SPV, dan SM, termasuk periode lampau yang belum dibayar"],
-                    ["Tidak berubah", "Pembayaran yang sudah tercatat tetap memakai bruto tersimpan"],
+                    ["Tidak berubah", "Pembayaran yang sudah tercatat tetap memakai bruto yang tercatat"],
                 ]} />
-            <ConfirmDialog open={dialog?.kind === "konflik"} onClose={() => setDialog(null)} tag="Konstanta"
-                title="Konstanta sudah diubah admin lain" confirmLabel="Muat ulang" cancelLabel="Tutup" onConfirm={muatUlangKonflik}
+            <ConfirmDialog open={dialog?.kind === "konflik"} onClose={() => setDialog(null)} tag="Ketentuan insentif"
+                title="Ketentuan insentif sudah diubah admin lain" confirmLabel="Muat ulang" cancelLabel="Tutup" onConfirm={muatUlangKonflik}
                 description={konflik?.pesan}
                 facts={konflik ? [
                     ["Perubahan Anda", `${konflik.jumlah} angka, belum disimpan`],
-                    ["Muat ulang", "Draf dibuang dan editor menampilkan angka terbaru; ulangi perubahan dari angka itu"],
+                    ["Muat ulang", "Perubahan Anda dibuang dan angka terbaru ditampilkan. Ulangi perubahan dari angka itu"],
                 ] : []} />
-            <ConfirmDialog open={dialog?.kind === "daftar"} onClose={() => setDialog(null)} tag="Setelan"
+            <ConfirmDialog open={dialog?.kind === "daftar"} onClose={() => setDialog(null)} tag="Pengaturan"
                 title={`Simpan perubahan ${dlgDaftar?.judul ?? ""}?`} confirmLabel="Simpan"
                 onConfirm={() => (dialog?.kind === "daftar" ? simpanDaftar(dialog.field) : undefined)}
                 facts={dlgDaftar ? [
                     ["Ditambah", tambah.join(", ") || KOSONG],
                     ["Dihapus", hilang.join(", ") || KOSONG],
-                    ["Jumlah entri", String(daftarNilai(dlgDaftar.field).length)],
+                    ["Jumlah nama", String(daftarNilai(dlgDaftar.field).length)],
                     ["Akibat", dlgDaftar.catatan],
                 ] : []} />
-            <ConfirmDialog open={dialog?.kind === "ao"} onClose={() => setDialog(null)} tag="Penyebut AO"
-                title={dialog?.kind === "ao" ? (dialog.mode === "fixed240" ? `Ubah penyebut AO GT/TT ke ${aoAmbang ?? "ambang tetap"} untuk SEMUA sales?` : "Ubah penyebut AO GT/TT ke Target AO di berkas target?") : ""}
-                confirmLabel="Ubah penyebut AO" onConfirm={() => (dialog?.kind === "ao" ? gantiAo(dialog.mode) : undefined)}
+            <ConfirmDialog open={dialog?.kind === "ao"} onClose={() => setDialog(null)} tag="Target AO"
+                title={dialog?.kind === "ao" ? (dialog.mode === "fixed240" ? `Ubah target AO GT/TT menjadi ${aoAmbang ? `${aoAmbang} outlet` : "satu angka yang sama"} untuk semua sales?` : "Ubah target AO GT/TT menjadi Target AO di berkas?") : ""}
+                confirmLabel="Ubah target AO" onConfirm={() => (dialog?.kind === "ao" ? gantiAo(dialog.mode) : undefined)}
                 facts={[["Akibat", "Nominal insentif AO semua sales GT/TT dihitung ulang pada perhitungan berikutnya"], ["Tidak berubah", "Pembayaran yang sudah tercatat"]]} />
         </InsentifRangka>
     );

@@ -3,14 +3,14 @@
  *   diajukan (cermin validasi /payments/cart/create), izin aksi → alasan nonaktif, angka ketat, tanggal WITA, saringan rentang
  *   tanggal, dan pratinjau nomor SPPD. Tidak ada logic bisnis baru — server tetap penentu (kunci `locked_reason`, validasi, nomor).
  * Caller: app/(dashboard)/payments/**, payments-ui.test.ts.
- * Dependensi: lib/insentif-sales-excel (parseLocaleNumber = cermin parse_number_strict), lib/dateFilter (parseAnyDate), lib/tampil (KOSONG).
+ * Dependensi: lib/angka-lokal (parseLocaleNumber = cermin parse_number_strict), lib/dateFilter (parseAnyDate), lib/tampil (KOSONG).
  * Main Functions: statusRekaman, STATUS_REKAMAN, alasanHubungkanCbd, cbdBerjalan, kurangLengkap, bisaDiajukan, angka, ISIAN, nilaiAwal, galatIsian, izinPembayaran,
  *   tanggalTampil, keYmd, dalamRentang, hariIniWita, besokWita, namaAkun, pratinjauNomor, galatTemplat, statusFinance.
  * Side Effects: Tidak ada.
  */
 import type { Tone } from "@/components/fiori/core";
 import { parseAnyDate } from "@/lib/dateFilter";
-import { parseLocaleNumber } from "@/lib/insentif-sales-excel";
+import { parseLocaleNumber } from "@/lib/angka-lokal";
 import { KOSONG } from "@/lib/tampil";
 
 /** Baris GET /payments/data (payments.json bagian lpb). Angka uang datang sebagai teks rupiah ("12.500.000") atau angka. */
@@ -196,7 +196,7 @@ const KUNCI: Record<AksiPembayaran, [string | string[], string]> = {
     unduhSppd: ["sppd.download", "mengunduh dokumen SPPD"],
     buatUlangSppd: [["payments.edit", "sppd.download"], "membuat ulang Word SPPD"],
     ekspor: [["payments.view", "payments.export"], "mengunduh cadangan pembayaran"],
-    segarkanAccurate: ["payments.edit", "menyegarkan status lunas dari Accurate"],
+    segarkanAccurate: ["payments.edit", "memuat ulang status lunas dari Accurate"],
 };
 
 /** Alasan nonaktif per aksi (undefined = boleh). Kalimat tugas, tanpa nama kunci mentah. */

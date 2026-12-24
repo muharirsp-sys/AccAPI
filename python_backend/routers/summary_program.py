@@ -7,14 +7,14 @@ Side Effects: ekstrak memanggil Mistral (berbayar); setujui menyimpan Summary ya
               sebagai ingatan bulan berikutnya. Tidak menulis ke Accurate maupun promo_rule.
 """
 import re
-from datetime import date, datetime
+from datetime import date
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 
 import summary_program as sp
 import summary_program_form as spf
-from shared import MANUAL_MASTER_CACHE, MAX_PDF_UPLOAD_BYTES
+from shared import MANUAL_MASTER_CACHE, MAX_PDF_UPLOAD_BYTES, wita_now
 from summary_store import JsonStore, identity, owned
 from validator_engine import read_upload_file_limited
 
@@ -31,7 +31,7 @@ def _master(token, user):
     """Master principal yang dimuat pengguna di layar Summary (cache 'master', milik pengguna itu)."""
     master = MANUAL_MASTER_CACHE.get(token)
     if not owned(master, user):
-        raise ValueError("Master tidak tersedia. Muat master kembali.")
+        raise ValueError("Master barang perlu dimuat lagi. Tekan “Pakai master principal ini”.")
     return [{"kode_barang": str(x.get("kode_barang", "")).strip(), "nama_barang": str(x.get("nama_barang") or ""),
              "kelompok_barang": str(x.get("kelompok_barang") or x.get("kelompok") or ""), "variant": str(x.get("variant") or ""),
              "gramasi": str(x.get("gramasi") or "")} for x in master.get("items", []) if str(x.get("kode_barang", "")).strip()]
@@ -51,9 +51,9 @@ async def ekstrak(request: Request, token: str = Form(...), principal: str = For
     user = _user(request, True)
     try:
         master = _master(token, user)
-        tanggal = date.fromisoformat(tanggal).isoformat() if tanggal else date.today().isoformat()
+        tanggal = date.fromisoformat(tanggal).isoformat() if tanggal else wita_now().date().isoformat()
         if not principal.strip() or not 1 <= len(surat) <= 10:
-            raise ValueError("Pilih principal dan unggah 1-10 surat program")
+            raise ValueError("Pilih principal dan unggah 1 sampai 10 surat program")
         berkas = [(f.filename or f"surat-{i}", await read_upload_file_limited(f, max_bytes=MAX_PDF_UPLOAD_BYTES, allowed_exts=(".pdf", ".jpg", ".jpeg", ".png"),
                                                                              label="Surat program")) for i, f in enumerate(surat, 1)]
         lalu = DISETUJUI.get(_kunci(principal))  # baris yang sama dengan Summary terakhir yang disetujui tidak ditanya lagi
@@ -63,7 +63,7 @@ async def ekstrak(request: Request, token: str = Form(...), principal: str = For
     except ValueError as error:
         return _gagal(422, str(error))
     except Exception:
-        return _gagal(500, "Ekstraksi Summary Program gagal; tidak ada yang disimpan.")
+        return _gagal(500, "Surat gagal dibaca, jadi tidak ada yang disimpan. Coba lagi.")
 
 
 @router.post("/summary/program/form")
@@ -73,10 +73,10 @@ async def form(request: Request):
     try:
         body = await request.json()
         urut = {x["kode_barang"]: i for i, x in enumerate(_master(body["token"], user))} if body.get("token") else {}
-        dibuat = date.fromisoformat(body["dibuat"]) if body.get("dibuat") else date.today()
+        dibuat = date.fromisoformat(body["dibuat"]) if body.get("dibuat") else wita_now().date()
         pdf = spf.form_pdf([(d, urut) for d in body["docs"]], dibuat)
     except (ValueError, KeyError, TypeError) as error:
-        return _gagal(422, f"Form tidak dapat dirakit: {error}")
+        return _gagal(422, f"Form belum bisa dibuat: {error}")
     return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": 'inline; filename="Form_Summary_Program.pdf"'})
 
 
@@ -92,9 +92,9 @@ async def setujui(request: Request):
         if err or sisa:
             return _gagal(422, f"Belum bisa disetujui: {len(sisa)} peringatan belum dijawab" + (f"; {err[0]}" if err else ""))
         DISETUJUI[_kunci(body.get("principal") or doc["principal"])] = {"doc": doc, "oleh": identity(user),
-                                                                        "pada": datetime.now().isoformat(timespec="seconds")}
+                                                                        "pada": wita_now().isoformat(timespec="seconds")}
     except ValueError as error:
         return _gagal(422, str(error))
     except (KeyError, TypeError) as error:
-        return _gagal(422, f"Summary tidak lengkap: {error}")
+        return _gagal(422, f"Isi Summary belum lengkap: {error}")
     return {"ok": True}

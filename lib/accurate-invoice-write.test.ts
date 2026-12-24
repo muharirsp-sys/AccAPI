@@ -63,7 +63,7 @@ test("payload memakai angka beku dan tidak pernah mengarang nomor faktur", () =>
     // Sebabnya dasar yang salah (10% + 5% + Rp 8.960 ≠ diskon 10%), bukan batas desimal.
     assert.throws(() => buildInvoicePayload(meleset, { unitIds: UNITS, branchId: 150, typeAutoNumber: 1702 }), (error: Error) => {
         assert.match(error.message, /Barang M5012001000740 \(KRT\): netto SO Rp 2060640\.00, netto hasil diskon 10\+5 \+ Rp 8960 Rp 1948648\.00, selisih Rp 111992\.00/);
-        assert.match(error.message, /SO ditahan utuh: rantai diskon beku tidak menghasilkan netto SO/);
+        assert.match(error.message, /SO ditahan utuh: diskon yang tersimpan tidak menghasilkan netto SO/);
         assert.doesNotMatch(error.message, /desimal/);
         return true;
     });
@@ -77,7 +77,7 @@ test("payload memakai angka beku dan tidak pernah mengarang nomor faktur", () =>
     const raksasa = order({ lines: [{ code: "M5012001000740", unit: "KRT", quantity: "1", price: "5000000000" }] });
     raksasa.result.lines = [{ code: "M5012001000740", unit: "KRT", quantity: "1", gross: "5000000000.00", net: "4828765432.11", percents: ["2"], cash: "71234567.89" }];
     assert.throws(() => buildInvoicePayload(raksasa, { unitIds: UNITS, branchId: 150, typeAutoNumber: 1702 }),
-        /selisih Rp 15\.11\. SO ditahan utuh: potongan rupiah baris terlalu besar untuk dipersenkan 6 desimal/);
+        /selisih Rp 15\.11\. SO ditahan utuh: potongan rupiah baris terlalu besar untuk diubah menjadi persen 6 desimal/);
 
     // Bagian rupiah tidak boleh melebihi total diskon baris.
     const salah = order();
@@ -90,7 +90,7 @@ test("payload memakai angka beku dan tidak pernah mengarang nomor faktur", () =>
 
 test("menolak, bukan menebak, saat ada yang tidak pasti", () => {
     assert.throws(() => buildInvoicePayload(order({ customer_no: "" }), { unitIds: UNITS, branchId: 150, typeAutoNumber: 1702 }), /pelanggan/);
-    assert.throws(() => buildInvoicePayload(order({ result: { pending_price: true } }), { unitIds: UNITS, branchId: 150, typeAutoNumber: 1702 }), /needs_price/);
+    assert.throws(() => buildInvoicePayload(order({ result: { pending_price: true } }), { unitIds: UNITS, branchId: 150, typeAutoNumber: 1702 }), /Harga order ini belum lengkap/);
     assert.throws(() => buildInvoicePayload(order(), { unitIds: new Map(), branchId: 150, typeAutoNumber: 1702 }), /master satuan/);
     // Satuan yang tidak ada di master satuan Accurate: satu item bisa berselisih 72x.
     assert.throws(() => buildInvoicePayload(order({
@@ -100,7 +100,7 @@ test("menolak, bukan menebak, saat ada yang tidak pasti", () => {
     // Baris hasil yang tidak punya pasangan baris masukan = angka beku tidak konsisten.
     assert.throws(() => buildInvoicePayload(order({
         result: { lines: [{ code: "LAIN", unit: "KRT", quantity: "1", gross: "1", net: "1" }] },
-    }), { unitIds: UNITS, branchId: 150, typeAutoNumber: 1702 }), /tidak konsisten/);
+    }), { unitIds: UNITS, branchId: 150, typeAutoNumber: 1702 }), /angka yang tersimpan tidak cocok/);
     assert.throws(() => buildInvoicePayload(order({ result: { lines: [] } }), { unitIds: UNITS, branchId: 150, typeAutoNumber: 1702 }), /baris hasil/);
 });
 

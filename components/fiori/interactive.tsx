@@ -91,7 +91,7 @@ function ConfirmBody({ onClose, title, tag, description, facts, factsAlign, reas
         try {
             await onConfirm(text.trim());
         } catch (e) {
-            setFailure(e instanceof Error ? e.message : "Aksi gagal. Coba lagi.");
+            setFailure(e instanceof Error ? e.message : "Gagal diproses. Coba lagi.");
         } finally {
             inFlight.current = false;
             setBusy(false);
@@ -116,7 +116,7 @@ function ConfirmBody({ onClose, title, tag, description, facts, factsAlign, reas
                         <label className="fi-label" htmlFor={reasonId}>{reason.label}<span className="fi-req" aria-hidden>*</span></label>
                         <textarea id={reasonId} className="fi-input" required value={text} placeholder={reason.placeholder} onChange={(e) => setText(e.target.value)}
                             aria-describedby={min > 1 ? `${reasonId}-min` : undefined} />
-                        {min > 1 && <p className="fi-help" id={`${reasonId}-min`}>Minimal {min} karakter; tersimpan bersama aksi ini.</p>}
+                        {min > 1 && <p className="fi-help" id={`${reasonId}-min`}>Minimal {min} karakter, ikut tersimpan.</p>}
                     </div>
                 )}
                 {(error || failure) && <p ref={alertRef} tabIndex={-1} className="fi-msg" role="alert"><TriangleAlert className="fi-icon" aria-hidden />{error || failure}</p>}
@@ -174,13 +174,13 @@ export function FilterBar({ title, fields, search, activeCount, chips, onReset, 
             <div className="fi-fbar-fields">{search}{fields}</div>
             <div className="fi-fbar-mobile">
                 <div style={{ flex: 1, minWidth: 0 }}>{search}</div>
-                <Button icon={<SlidersHorizontal className="fi-icon" aria-hidden />} count={activeCount || undefined} onClick={() => setSheetOpen(true)}>Saringan</Button>
+                <Button icon={<SlidersHorizontal className="fi-icon" aria-hidden />} count={activeCount || undefined} onClick={() => setSheetOpen(true)}>Filter</Button>
             </div>
             {chips?.length ? (
-                <ul className="fi-chips" aria-label="Saringan aktif">
+                <ul className="fi-chips" aria-label="Filter aktif">
                     {chips.map((c) => (
                         <li key={c.label} className="fi-chip">{c.label}
-                            <button type="button" aria-label={`Hapus saringan ${c.label}`} onClick={c.onRemove}><X className="fi-icon" aria-hidden /></button>
+                            <button type="button" aria-label={`Hapus filter ${c.label}`} onClick={c.onRemove}><X className="fi-icon" aria-hidden /></button>
                         </li>
                     ))}
                     <li><Button variant="tertiary" onClick={onReset}>Hapus semua</Button></li>
@@ -190,7 +190,7 @@ export function FilterBar({ title, fields, search, activeCount, chips, onReset, 
                 {sheetOpen && (
                     <>
                         <header>
-                            <h2 id={sheetTitle}>Saringan</h2>
+                            <h2 id={sheetTitle}>Filter</h2>
                             <button type="button" className="fi-btn fi-btn--icon" aria-label="Tutup" onClick={() => setSheetOpen(false)}><X className="fi-icon" aria-hidden /></button>
                         </header>
                         <div className="fi-dialog-body">{fields}</div>
@@ -246,7 +246,7 @@ export function SchemeSwitcher() {
                     </button>
                 ))}
             </div>
-            <span id={`${id}-density`} className="fi-caption">Kerapatan</span>
+            <span id={`${id}-density`} className="fi-caption">Jarak baris</span>
             <div className="fi-segs" role="group" aria-labelledby={`${id}-density`}>
                 {DENSITIES.map(([value, label]) => (
                     <button key={value} type="button" aria-pressed={density === value} onClick={() => savePref("data-density", FIORI_DENSITY_KEY, value, "auto")}>{label}</button>

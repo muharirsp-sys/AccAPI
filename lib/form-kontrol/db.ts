@@ -1,4 +1,4 @@
-import { and, asc, eq, getTableColumns, inArray, isNotNull, isNull, like, sql, type AnyColumn } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull, like, sql, type AnyColumn } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import {
@@ -95,7 +95,8 @@ export async function getJksPrinciples(salesCodes: string[] | null): Promise<str
 }
 
 /**
- * Tulis JKS per baris (kunci sales_code + cust_code + principle). Hari disimpan dalam bentuk BAKU ("SENIN"/"jum'at" → "Senin"/"Jumat");
+ * Tulis JKS satu berkas dalam SATU transaksi (kunci baris sales_code + cust_code + principle): gagal di mana pun = tidak ada yang berubah, dan
+ * rute tidak pernah terbaca setengah jadi. `q` = transaksi pemanggil bila ada tulisan lain yang harus ikut berhasil. Hari disimpan dalam bentuk BAKU ("SENIN"/"jum'at" → "Senin"/"Jumat");
  * hari tak dikenal (mis. "Minggu", salah ketik) → baris TIDAK ditulis dan dilaporkan di `ditolak` (indeks baris masukan, 0-based).
  * Unggah TIDAK menghapus/menonaktifkan baris yang tidak ada di berkas — termasuk baris tambahan salesman (FK-MSM2 butir 4). Satu-satunya
  * pengecualian (FK-MSM2): baris tambahan salesman berkode LENGKAP (C-1-CBA) yang tokonya ada di berkas dengan kode JKS lain yang cocok
@@ -114,7 +115,7 @@ export async function upsertJksRows(rows: {
     /** JKS Web-LL (lib/form-kontrol/jks-webll.ts); tidak ada = NULL (JKS berformat lama). */
     urutan?: number | null; kategori?: string | null; kelasA?: boolean | null; targetToko?: number | null; omzetRata?: number | null;
     statusJks?: string | null; salesSebelum?: string | null; lokasiDari?: string | null;
-}[], opsi: { ganti?: boolean } = {}) {
+}[], opsi: { ganti?: boolean } = {}, q: Pick<typeof db, "transaction"> = db) {
     const now = new Date();
     let imported = 0, skipped = 0;
     const ditolak: { indeks: number; custCode: string; hari: string }[] = [];
@@ -128,6 +129,8 @@ export async function upsertJksRows(rows: {
     }
     /** salesCode + principal → kode toko (huruf besar) yang ditulis berkas ini. */
     const tertulis = new Map<string, Set<string>>();
+    /** Toko yang sama dua kali di berkas: baris terakhir yang menang (satu INSERT tidak boleh menyentuh baris yang sama dua kali). */
+    const tulis = new Map<string, typeof jksMaster.$inferInsert>();
     for (const [indeks, r] of rows.entries()) {
         if (!r.salesCode || !r.custCode || !r.principle) { skipped++; continue; }
         const hari = hariBaku(r.hariKunjungan);
@@ -140,7 +143,7 @@ export async function upsertJksRows(rows: {
             urutan: r.urutan ?? null, kategori: r.kategori ?? null, kelasA: r.kelasA ?? null, targetToko: r.targetToko ?? null,
             omzetRata: r.omzetRata ?? null, statusJks: r.statusJks ?? null, salesSebelum: r.salesSebelum ?? null, lokasiDari: r.lokasiDari ?? null,
         };
-        await db.insert(jksMaster).values({
+        tulis.set(`${r.salesCode}\u0000${r.custCode}\u0000${r.principle}`, {
             id: randomUUID(), salesCode: r.salesCode, salesName: r.salesName,
             custCode: r.custCode, custName: r.custName, market: r.market ?? null,
             alamat: r.alamat ?? null, kota: r.kota ?? null,
@@ -148,15 +151,6 @@ export async function upsertJksRows(rows: {
             area: r.area ?? null, rayon: r.rayon ?? null, principle: r.principle,
             channel: r.channel ?? "TT", visitFrequency: freq,
             isActive: true, createdAt: now, updatedAt: now, ...info,
-        }).onConflictDoUpdate({
-            target: [jksMaster.salesCode, jksMaster.custCode, jksMaster.principle],
-            set: {
-                salesName: r.salesName, custName: r.custName, market: r.market ?? null,
-                alamat: r.alamat ?? null, kota: r.kota ?? null,
-                hariKunjungan: hari || null, mingguPattern: pattern,
-                area: r.area ?? null, rayon: r.rayon ?? null, channel: r.channel ?? "TT",
-                visitFrequency: freq, isActive: true, updatedAt: now, ...info,
-            },
         });
         imported++;
         const k = `${r.salesCode}\u0000${r.principle}`;
@@ -164,33 +158,45 @@ export async function upsertJksRows(rows: {
         if (hari) tertulis.set(k, (tertulis.get(k) ?? new Set()).add(String(r.custCode).trim().toUpperCase()));
     }
     const digantikan: { salesCode: string; principle: string; custCode: string; custName: string; kodeBerkas: string }[] = [];
-    for (const [k, kode] of tertulis) {
-        const [salesCode, principle] = k.split("\u0000");
-        const tambahan = await db.select({ id: jksMaster.id, custCode: jksMaster.custCode, custName: jksMaster.custName }).from(jksMaster)
-            .where(and(eq(jksMaster.salesCode, salesCode), eq(jksMaster.principle, principle), eq(jksMaster.isActive, true),
-                sql`EXISTS (SELECT 1 FROM ${kunjunganLuarRute} k WHERE k.jks_id = jks_master.id AND k.konfirmasi = 'jks')`));
-        for (const t of tambahan) {
-            if (kode.has(t.custCode.trim().toUpperCase())) continue;
-            const kodeBerkas = [...kode].find((u) => cocokKodeRute(u, t.custCode));
-            if (!kodeBerkas) continue;
-            await db.update(jksMaster).set({ isActive: false, updatedAt: now }).where(eq(jksMaster.id, t.id));
-            digantikan.push({ salesCode, principle, custCode: t.custCode, custName: t.custName, kodeBerkas });
+    // Kunci baris dan waktu dibuat tidak ditimpa; sisanya mengikuti berkas.
+    const timpa = Object.fromEntries(Object.entries(getTableColumns(jksMaster))
+        .filter(([k]) => !["id", "salesCode", "custCode", "principle", "createdAt"].includes(k)).map(([k, c]) => [k, sql.raw(`excluded."${c.name}"`)]));
+    await q.transaction(async (tx) => {
+        // Dua impor bersamaan diantrekan, bukan saling mengunci baris.
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('jks_master:impor'))`);
+        const daftar = [...tulis.values()];
+        for (let i = 0; i < daftar.length; i += 500) {
+            await tx.insert(jksMaster).values(daftar.slice(i, i + 500))
+                .onConflictDoUpdate({ target: [jksMaster.salesCode, jksMaster.custCode, jksMaster.principle], set: timpa });
         }
-    }
-    if (opsi.ganti) {
-        const diBerkas = new Set(rows.map((r) => `${r.salesCode}\u0000${r.custCode}\u0000${r.principle}`));
-        for (const principle of new Set(rows.map((r) => r.principle))) {
-            const lama = await db.select({ id: jksMaster.id, salesCode: jksMaster.salesCode, custCode: jksMaster.custCode }).from(jksMaster)
-                .where(and(eq(jksMaster.principle, principle), eq(jksMaster.isActive, true),
-                    sql`NOT EXISTS (SELECT 1 FROM ${kunjunganLuarRute} k WHERE k.jks_id = jks_master.id AND k.konfirmasi = 'jks')`))
-                .orderBy(asc(jksMaster.salesCode));
-            const buang = lama.filter((l) => !diBerkas.has(`${l.salesCode}\u0000${l.custCode}\u0000${principle}`));
-            if (buang.length) await db.update(jksMaster).set({ isActive: false, updatedAt: now }).where(inArray(jksMaster.id, buang.map((b) => b.id)));
-            const per = new Map<string, number>();
-            for (const b of buang) per.set(b.salesCode, (per.get(b.salesCode) ?? 0) + 1);
-            for (const [salesCode, jumlah] of per) dinonaktifkan.push({ salesCode, principle, jumlah });
+        for (const [k, kode] of tertulis) {
+            const [salesCode, principle] = k.split("\u0000");
+            const tambahan = await tx.select({ id: jksMaster.id, custCode: jksMaster.custCode, custName: jksMaster.custName }).from(jksMaster)
+                .where(and(eq(jksMaster.salesCode, salesCode), eq(jksMaster.principle, principle), eq(jksMaster.isActive, true),
+                    sql`EXISTS (SELECT 1 FROM ${kunjunganLuarRute} k WHERE k.jks_id = jks_master.id AND k.konfirmasi = 'jks')`));
+            for (const t of tambahan) {
+                if (kode.has(t.custCode.trim().toUpperCase())) continue;
+                const kodeBerkas = [...kode].find((u) => cocokKodeRute(u, t.custCode));
+                if (!kodeBerkas) continue;
+                await tx.update(jksMaster).set({ isActive: false, updatedAt: now }).where(eq(jksMaster.id, t.id));
+                digantikan.push({ salesCode, principle, custCode: t.custCode, custName: t.custName, kodeBerkas });
+            }
         }
-    }
+        if (opsi.ganti) {
+            const diBerkas = new Set(rows.map((r) => `${r.salesCode}\u0000${r.custCode}\u0000${r.principle}`));
+            for (const principle of new Set(rows.map((r) => r.principle))) {
+                const lama = await tx.select({ id: jksMaster.id, salesCode: jksMaster.salesCode, custCode: jksMaster.custCode }).from(jksMaster)
+                    .where(and(eq(jksMaster.principle, principle), eq(jksMaster.isActive, true),
+                        sql`NOT EXISTS (SELECT 1 FROM ${kunjunganLuarRute} k WHERE k.jks_id = jks_master.id AND k.konfirmasi = 'jks')`))
+                    .orderBy(asc(jksMaster.salesCode));
+                const buang = lama.filter((l) => !diBerkas.has(`${l.salesCode}\u0000${l.custCode}\u0000${principle}`));
+                if (buang.length) await tx.update(jksMaster).set({ isActive: false, updatedAt: now }).where(inArray(jksMaster.id, buang.map((b) => b.id)));
+                const per = new Map<string, number>();
+                for (const b of buang) per.set(b.salesCode, (per.get(b.salesCode) ?? 0) + 1);
+                for (const [salesCode, jumlah] of per) dinonaktifkan.push({ salesCode, principle, jumlah });
+            }
+        }
+    });
     return { imported, skipped, ditolak, digantikan, dinonaktifkan, gantiBatal: false };
 }
 
@@ -230,10 +236,10 @@ export async function hapusJks(o: { principle: string | null; pertahankanTambaha
  * Titik GPS LAPANGAN dari berkas JKS Web-LL -> toko_koordinat, HANYA untuk toko yang belum berkoordinat (ON CONFLICT DO NOTHING): koordinat
  * unggahan Admin (tab Koordinat Toko) tidak pernah ditimpa. Lokasi perkiraan tidak sampai ke sini (jks-webll.ts LOKASI_LAPANGAN).
  */
-export async function isiKoordinatLapangan(titik: { custCode: string; lat: number; lng: number }[], oleh: string): Promise<number> {
+export async function isiKoordinatLapangan(titik: { custCode: string; lat: number; lng: number }[], oleh: string, q: Pick<typeof db, "insert"> = db): Promise<number> {
     let baru = 0;
     for (let i = 0; i < titik.length; i += 500) {
-        const r = await db.insert(tokoKoordinat).values(titik.slice(i, i + 500).map((t) => ({ ...t, diperbaruiOleh: oleh })))
+        const r = await q.insert(tokoKoordinat).values(titik.slice(i, i + 500).map((t) => ({ ...t, diperbaruiOleh: oleh })))
             .onConflictDoNothing({ target: tokoKoordinat.custCode }).returning({ c: tokoKoordinat.custCode });
         baru += r.length;
     }
@@ -755,6 +761,8 @@ export async function saveMerchandising(data: KunciKunjungan & {
     };
 
     return db.transaction(async (tx) => {
+        // Dua simpan kunjungan yang sama bersamaan (ketuk dua kali, antrean + layar): yang kedua menunggu lalu memperbarui baris yang sama.
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('merchandising'), hashtext(${[data.salesCode, data.custCode, data.principle, data.date].join("|")}))`);
         const galat = await galatBukanRute(tx, data);
         if (galat) return { galat };
         await tulisTawaran(tx, data, data.tawaran ?? [], data.dibuatOleh ?? "");
@@ -819,7 +827,7 @@ export async function simpanOrderKunjungan(data: KunciKunjungan & {
             .from(aoControlDaily).where(kunci).for("update").limit(1);
         if (!ao || (ao.status !== "ordered" && ao.status !== "active")) {
             return { galat: { status: 409, kode: "STATUS_BUKAN_ORDER",
-                error: "Hasil kunjungan toko ini belum tersimpan sebagai ORDER, jadi halaman order tidak dicatat. Kembali ke langkah Status lalu simpan ORDER." } };
+                error: "Hasil kunjungan toko ini belum tersimpan sebagai Order, jadi ordernya belum dicatat. Kembali ke langkah Status, pilih Order, lalu simpan." } };
         }
         await tulisTawaran(tx, data, data.tawaran, data.dibuatOleh);
         for (const s of data.stok) {
@@ -1077,7 +1085,7 @@ export async function getSmControl(smName: string, dateStr: string) {
     if (!kunciNama(smName)) return [];
     return db.select().from(smControl).where(
         and(samaNama(smControl.smName, smName), eq(smControl.date, dateStr))
-    ).limit(1);
+    ).orderBy(desc(smControl.createdAt)).limit(1);
 }
 
 // ── Frequency ────────────────────────────────────────────────────────────────
@@ -1465,9 +1473,9 @@ export async function getSpvDashboard(spvName: string, dateStr: string) {
 
 export async function writeKontrolAudit(
     entity: string, entityId: string, action: string,
-    actorId: string | null, actorName: string | null, payload?: unknown
+    actorId: string | null, actorName: string | null, payload?: unknown, q: Pick<typeof db, "insert"> = db
 ) {
-    await db.insert(kontrolAuditLog).values({
+    await q.insert(kontrolAuditLog).values({
         id: randomUUID(), entity, entityId, action,
         actorId, actorName, payload: payload ?? null,
         createdAt: new Date(),

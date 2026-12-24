@@ -84,10 +84,10 @@ test("JKS Web-LL: M1..M4 -> pola, F8 dua baris -> satu baris dua hari, status pi
     assert.deepEqual(r.koordinat.map((k) => k.custCode).sort(), ["C-1", "C-2"]); // C-3 = perkiraan, tidak ditulis
 });
 
-test("JKS Web-LL: salesman belum dipetakan / hari bentrok = galat (impor dibatalkan pemanggil)", () => {
+test("JKS Web-LL: salesman belum dihubungkan / hari bentrok = galat (impor dibatalkan pemanggil)", () => {
     const r = bacaJksWebLl([barisJks({ SALESMAN: "X_ASING" }), barisJks({ "KODE OUTLET": "C-9" }), barisJks({ "KODE OUTLET": "C-9" })], peta);
     assert.equal(r.galat.length, 2);
-    assert.match(r.galat[0].pesan, /belum dipetakan/);
+    assert.match(r.galat[0].pesan, /belum dihubungkan/);
     assert.match(r.galat[1].pesan, /bentrok/);
 });
 

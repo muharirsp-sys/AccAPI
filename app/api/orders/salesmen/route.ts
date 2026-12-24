@@ -21,10 +21,10 @@ export async function GET(request: NextRequest) {
     const gate = await resolveRequestPermissions(request);
     if (gate.response) return gate.response;
     if (!gate.perms?.has("order.edit")) {
-        return NextResponse.json({ ok: false, error: "Hanya petugas yang boleh memilih salesman faktur" }, { status: 403 });
+        return NextResponse.json({ ok: false, error: "Akun Anda belum punya izin memilih salesman faktur." }, { status: 403 });
     }
     const branchId = angkaQuery(request.nextUrl.searchParams.get("branchId"));
-    if (branchId === undefined) return NextResponse.json({ ok: false, kode: "INPUT_TIDAK_VALID", error: "branchId harus angka" }, { status: 400 });
+    if (branchId === undefined) return NextResponse.json({ ok: false, kode: "INPUT_TIDAK_VALID", error: "Cabang tidak terbaca. Muat ulang halaman." }, { status: 400 });
     const syarat: SQL[] = [eq(accurateEmployee.salesman, true), eq(accurateEmployee.suspended, false)];
     if (branchId !== null) syarat.push(eq(accurateEmployee.branchId, branchId));
     const rows = await db.select({ number: accurateEmployee.number, name: accurateEmployee.name, branchId: accurateEmployee.branchId })

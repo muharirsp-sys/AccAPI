@@ -73,7 +73,7 @@ export function galatIsianNoo(ambil: (k: string) => unknown): { isian: IsianNoo 
     for (const k of Object.keys(BATAS) as (keyof typeof BATAS)[]) {
         const v = String(ambil(k) ?? "").replace(/\s+/g, " ").trim();
         if (!v) galat[k] = { kode: "ISIAN_WAJIB", error: `${LABEL[k]} wajib diisi.` };
-        else if (v.length > BATAS[k]) galat[k] = { kode: "ISIAN_TERLALU_PANJANG", error: `${LABEL[k]} maksimal ${BATAS[k]} karakter.` };
+        else if (v.length > BATAS[k]) galat[k] = { kode: "ISIAN_TERLALU_PANJANG", error: `${LABEL[k]} maksimal ${BATAS[k]} huruf.` };
         teks[k] = v;
     }
     const noHp = normalHp(ambil("noHp"));
@@ -82,9 +82,9 @@ export function galatIsianNoo(ambil: (k: string) => unknown): { isian: IsianNoo 
     if (!nik) galat.nik = { kode: "NIK_TIDAK_SAH", error: "NIK harus tepat 16 angka sesuai KTP." };
     const lat = angka(ambil("lat")), lng = angka(ambil("lng")), akurasi = angka(ambil("akurasi"));
     if (lat === null || lng === null || akurasi === null) {
-        galat.gps = { kode: "GPS_WAJIB", error: "Lokasi GPS toko wajib. Nyalakan izin lokasi di peramban lalu ambil lokasi lagi." };
+        galat.gps = { kode: "GPS_WAJIB", error: "Lokasi GPS toko wajib. Izinkan lokasi di browser, lalu ambil lokasi lagi." };
     } else if (lat < -90 || lat > 90 || lng < -180 || lng > 180 || akurasi < 0) {
-        galat.gps = { kode: "GPS_TIDAK_SAH", error: "Koordinat GPS tidak sah; ambil lokasi lagi." };
+        galat.gps = { kode: "GPS_TIDAK_SAH", error: "Lokasi salah terbaca. Ambil lokasi lagi." };
     }
     const ada = URUTAN_ISIAN.some((k) => galat[k]);
     return { galat, isian: ada ? null : { ...teks, noHp: noHp!, nik: nik!, lat: lat!, lng: lng!, akurasi: akurasi! } };

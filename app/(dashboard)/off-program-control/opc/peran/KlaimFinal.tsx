@@ -9,7 +9,7 @@
  *   "1250000.5") hasil pengurai bersama, jadi payloadSelesai/perkiraanSelisih dan pemakai lain (Klaim.tsx) membaca angka yang sama
  *   seperti dulu. Masukan tidak sah disimpan apa adanya bersama `galatFix` dan menahan Selesaikan (kekuranganFinal). Tinjauan K3 S-1:
  *   pengurai ketat (titik hanya pemisah ribuan; "450.00" ditolak, bukan Rp 450) dan saat fokus isian menampilkan angka polos tanpa titik.
- * Main Functions: awalFinal, uangFinal, kekuranganFinal, payloadSelesai, perkiraanSelisih, BagianFinal.
+ * Main Functions: awalFinal, uangFinal, kekuranganFinal, fixDari (kosong = sama dengan dibayar, 0 = nol), payloadSelesai, perkiraanSelisih, BagianFinal.
  * Side Effects: Tidak ada; tulis dilakukan Klaim.tsx lewat dialog.
  */
 "use client";
@@ -64,9 +64,9 @@ export function kekuranganFinal(data: DetailBatch, isian: IsianFinal): string[] 
     const tanpaNoClaim = bersurat.filter((i) => labelBeban(i.beban) === "CL" && !String(isian.refs[i.id] || "").trim());
     if (tanpaNoClaim.length) kurang.push(`No Claim wajib diisi untuk No Surat: ${tanpaNoClaim.map((i) => i.noSurat).join(", ")}.`);
     const tanpaCeklis = bersurat.filter((i) => { const cl = isian.ceklis[i.id]; return !cl || !hasMinimalFinalChecklist(cl); });
-    if (tanpaCeklis.length) kurang.push(`Checklist kelengkapan final wajib diisi minimal satu untuk No Surat: ${tanpaCeklis.map((i) => i.noSurat).join(", ")}.`);
+    if (tanpaCeklis.length) kurang.push(`Centang minimal satu kelengkapan final untuk No Surat: ${tanpaCeklis.map((i) => i.noSurat).join(", ")}.`);
     // No 122: nilai fix yang tidak terbaca tidak boleh diam-diam menjadi "sama dengan dibayar".
-    if (isian.galatFix) kurang.push(`Nilai fix belum sah: ${isian.galatFix}`);
+    if (isian.galatFix) kurang.push(`Nilai fix belum benar: ${isian.galatFix}`);
     return kurang;
 }
 
@@ -79,11 +79,18 @@ const bacaFix = (t: string): Pick<IsianFinal, "nilaiFix" | "galatFix"> => {
 /** Tampilan `nilaiFix` kanonik berformat ribuan id-ID; yang tidak bisa dibaca bolak-balik tepat tampil apa adanya. */
 const tampilFix = (v: string) => (v.trim() ? isianNominal(Number(v)) ?? v : v);
 
+/** Nilai fix kanonik -> angka: kosong (atau tidak terbaca) = null, artinya sama dengan dibayar; "0" = nol, bukan kosong. */
+export function fixDari(nilaiFix: string): number | null {
+    const n = nilaiFix.trim() ? Number(nilaiFix.replace(/[^\d.]/g, "")) : NaN;
+    return Number.isFinite(n) ? n : null;
+}
+
 /**
  * Body POST /final-claim action=complete: SAMA dengan completeFinalClaim kode lama, plus `alasanSendiri` (BL-10, #132):
  * layar Fiori SELALU mengirimnya (kosong bila pelaku bukan pembuat batch) supaya server tidak memakai jalur transisi tanpa alasan.
  */
 export function payloadSelesai(data: DetailBatch, isian: IsianFinal, alasanSendiri: string) {
+    const fix = fixDari(isian.nilaiFix);
     const claimRefs = data.items.filter((i) => i.noSurat).map((i) => {
         const cl: Partial<CeklisFinal> = isian.ceklis[i.id] || {};
         return {
@@ -99,14 +106,13 @@ export function payloadSelesai(data: DetailBatch, isian: IsianFinal, alasanSendi
         alasanSendiri,
         claimRefs,
         // #17 Gap a: kirim nilai fix jika Claim mengubahnya dari default paidAmount.
-        ...(isian.nilaiFix.trim() ? { verifiedAmount: Number(isian.nilaiFix.replace(/[^\d.]/g, "")) || undefined } : {}),
+        ...(fix === null ? {} : { verifiedAmount: fix }),
     };
 }
 
 /** Perkiraan selisih yang akan dihitung server (final-claim: verifiedAmount kosong/tidak sah = dibayar; lebih = dibayar − nilai fix). */
 export function perkiraanSelisih(dibayar: number, nilaiFix: string) {
-    const fix = nilaiFix.trim() ? Number(nilaiFix.replace(/[^\d.]/g, "")) || undefined : undefined;
-    return Math.max(0, dibayar - (fix ?? dibayar));
+    return Math.max(0, dibayar - (fixDari(nilaiFix) ?? dibayar));
 }
 
 const labelCeklis = (cl: Partial<Record<KunciCeklis, boolean | null>>) => CEKLIS.filter(([k]) => cl[k]).map(([, l]) => l).join(", ") || KOSONG;
@@ -178,7 +184,7 @@ export function BagianFinal({ data, isian, ubah, kurang = [] }: BagianFinalProps
                     bukti pembayaran, total pembayaran, dan No Claim per No Surat. Belum lengkap: kirim pengingat ke SM dan SPV. Sesuai: selesaikan pengajuan.
                 </MessageStrip>
                 {ringkas}
-                {u.sisa > 0 && <MessageStrip tone="neg" title="Pembayaran belum lunas.">Sisa {rupiah(u.sisa)}; verifikasi final belum bisa diselesaikan.</MessageStrip>}
+                {u.sisa > 0 && <MessageStrip tone="neg" title="Pembayaran belum lunas.">Sisa {rupiah(u.sisa)}, jadi verifikasi final belum bisa diselesaikan.</MessageStrip>}
             </div>
             <ol aria-label="Item verifikasi final" style={{ listStyle: "none", margin: 0, padding: 0 }}>
                 {data.items.length === 0 && <li className="fi-sect-in fi-small fi-subtle">{data.uji ? "Item tidak dimuat untuk data uji." : "Batch ini tidak punya item."}</li>}
@@ -196,7 +202,7 @@ export function BagianFinal({ data, isian, ubah, kurang = [] }: BagianFinalProps
                                 </p>
                                 <div className="fi-formgrid">
                                     <FormField label="No Claim" required={Boolean(i.noSurat) && labelBeban(i.beban) === "CL"}
-                                        help={labelBeban(i.beban) === "DM" ? "DM: dananya sudah ada di distributor, tidak diklaim; No Claim tidak wajib." : "Nomor klaim dari Claim Workflow untuk item ini."}>{(a) => (
+                                        help={labelBeban(i.beban) === "DM" ? "DM: dananya sudah ada di distributor dan tidak diklaim, jadi No Claim tidak wajib." : "Nomor klaim dari Claim Workflow untuk item ini."}>{(a) => (
                                         <input {...a} className="fi-input fi-mono" value={isian.refs[i.id] || ""} placeholder={labelBeban(i.beban) === "DM" ? "Tidak wajib" : "Isi No Claim"}
                                             onChange={(e) => { const v = e.target.value; ubah((x) => ({ ...x, refs: { ...x.refs, [i.id]: v } })); }} />
                                     )}</FormField>
@@ -232,7 +238,7 @@ export function BagianFinal({ data, isian, ubah, kurang = [] }: BagianFinalProps
                         <b className="fi-tnum">{rupiah(u.dibayar)}</b>
                     </div>
                     <FormField label="Nilai fix (isi bila berbeda)" error={galatFix || undefined}
-                        help={`Isi bila realisasi klaim berbeda dari yang sudah dibayar Keuangan, mis. 1.500.000. Kosong berarti sama dengan ${rupiah(u.dibayar)}. Selisihnya dikembalikan SPV/SM.${u.bebanDistributor ? ` Nilai fix tetap MENCAKUP item DM ${rupiah(u.bebanDistributor)}; jangan dikurangi bagian DM walau tidak diklaim.` : ""}`}>
+                        help={`Isi bila realisasi klaim berbeda dari yang sudah dibayar Keuangan, mis. 1.500.000. Bila dikosongkan, dianggap sama dengan ${rupiah(u.dibayar)}. Isi 0 bila tidak ada yang dibayar principal. Selisihnya dikembalikan SPV/SM.${u.bebanDistributor ? ` Item DM ${rupiah(u.bebanDistributor)} tetap ikut dihitung di nilai fix, jangan dikurangi walau tidak diklaim.` : ""}`}>
                         {(a) => (
                             // type="text": roda mouse tidak mengubah nilai yang menentukan selisih, dan "1.500.000" terbaca sebagai ribuan.
                             <input {...a} className="fi-input fi-tnum" type="text" inputMode="numeric" autoComplete="off" value={teksFix}
@@ -245,10 +251,10 @@ export function BagianFinal({ data, isian, ubah, kurang = [] }: BagianFinalProps
                 </div>
                 {tampilSelisih && (
                     <MessageStrip tone="warn" title={`Selisih ${rupiah(Math.abs(u.dibayar - fixAngka))}.`}>
-                        {u.dibayar > fixAngka ? `Akan masuk Data Selisih dan memerlukan pengembalian ${rupiah(lebih)}.` : "Nilai fix lebih besar dari pembayaran."}
+                        {u.dibayar > fixAngka ? `Akan masuk Data selisih dan perlu dikembalikan ${rupiah(lebih)}.` : "Nilai fix lebih besar dari pembayaran."}
                     </MessageStrip>
                 )}
-                <FormField label="Catatan verifikasi final" help="Wajib bila mengirim pengingat kelengkapan belum lengkap.">{(a) => (
+                <FormField label="Catatan verifikasi final" help="Wajib diisi bila mengirim pengingat kelengkapan belum lengkap.">{(a) => (
                     <textarea {...a} className="fi-input" rows={3} value={isian.catatan} onChange={(e) => { const v = e.target.value; ubah((x) => ({ ...x, catatan: v })); }} />
                 )}</FormField>
                 {kurang.length > 0 && (

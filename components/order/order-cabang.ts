@@ -158,12 +158,12 @@ const ATURAN: Record<string, Aturan> = {
     },
     SALESMAN_BELUM_TERHUBUNG: {
         judul: "Akun Anda belum dihubungkan ke karyawan Accurate",
-        pesan: () => "Akun ini belum ditautkan ke karyawan salesman di Accurate, jadi cabang Anda belum diketahui dan order belum bisa dibuat.",
-        tindakan: "Hubungi Admin untuk menautkan akun Anda ke karyawan salesman Accurate (layar User).", menolak: true, blokirSales: true,
+        pesan: () => "Cabang Anda belum diketahui, jadi order belum bisa dibuat.",
+        tindakan: "Hubungi Admin untuk menghubungkan akun Anda ke karyawan salesman Accurate (layar User).", menolak: true, blokirSales: true,
     },
     SALESMAN_TIDAK_AKTIF: {
         judul: "Karyawan Accurate Anda tidak aktif",
-        pesan: () => "Karyawan yang ditautkan ke akun ini nonaktif, bukan salesman, atau belum punya cabang di Accurate.",
+        pesan: () => "Karyawan yang terhubung ke akun ini nonaktif, bukan salesman, atau belum punya cabang di Accurate.",
         tindakan: "Hubungi Admin untuk memeriksa data karyawan Anda di Accurate.", menolak: true, blokirSales: true,
     },
     CABANG_DI_LUAR_CAKUPAN: {
@@ -175,11 +175,11 @@ const ATURAN: Record<string, Aturan> = {
     // O3 (GET /api/customers/riwayat-beli 500): tak ada isian yang bisa diperiksa; panel menambahkan sendiri "bukan berarti toko belum pernah beli".
     RIWAYAT_GAGAL: { judul: "Riwayat beli toko belum termuat", pesan: () => "Riwayat beli toko belum berhasil dimuat.", tindakan: "Coba lagi; bila terulang, hubungi Admin." },
     PELANGGAN_TIDAK_ADA: {
-        judul: "Pelanggan tidak ada di master", pesan: (d) => dariServer(d, "Pelanggan tidak ada di master Accurate hasil sinkron."),
-        tindakan: { sales: "Cari ulang namanya. Bila memang baru, minta Admin menyinkronkan master pelanggan.", petugas: "Cari ulang namanya, atau sinkronkan master pelanggan dari Accurate." }, menolak: true,
+        judul: "Pelanggan belum ada di data Accurate", pesan: (d) => dariServer(d, "Pelanggan belum ada di data Accurate yang sudah disinkronkan."),
+        tindakan: { sales: "Cari ulang namanya. Bila memang baru, minta Admin menyinkronkan data pelanggan.", petugas: "Cari ulang namanya, atau sinkronkan data pelanggan dari Accurate." }, menolak: true,
     },
     PELANGGAN_SUSPENDED: {
-        judul: "Pelanggan nonaktif di Accurate", pesan: (d) => dariServer(d, "Pelanggan nonaktif (suspended) di Accurate; tidak bisa diorder."),
+        judul: "Pelanggan nonaktif di Accurate", pesan: (d) => dariServer(d, "Pelanggan nonaktif di Accurate, jadi tidak bisa diorder."),
         tindakan: { sales: "Pilih pelanggan lain, atau minta Admin mengaktifkannya kembali di Accurate.", petugas: "Pilih pelanggan lain, atau aktifkan kembali di Accurate lalu sinkronkan." }, menolak: true,
     },
     PELANGGAN_TANPA_CABANG: {
@@ -187,11 +187,11 @@ const ATURAN: Record<string, Aturan> = {
         tindakan: { sales: "Minta Admin mengisi cabang pelanggan di Accurate.", petugas: "Isi cabang pelanggan di Accurate, lalu sinkronkan." }, menolak: true,
     },
     BARANG_TIDAK_ADA: {
-        judul: "Barang tidak ada di master", pesan: (d) => dariServer(d, "Barang tidak ada di master Accurate."),
+        judul: "Barang tidak ada di Accurate", pesan: (d) => dariServer(d, "Barang tidak ada di data Accurate."),
         tindakan: "Hapus barang itu dari order, atau cari barang lain.", menolak: true,
     },
     BARANG_SUSPENDED: {
-        judul: "Barang nonaktif di Accurate", pesan: (d) => dariServer(d, "Barang nonaktif (suspended) di Accurate."),
+        judul: "Barang nonaktif di Accurate", pesan: (d) => dariServer(d, "Barang nonaktif di Accurate."),
         tindakan: "Hapus barang itu dari order, atau cari barang lain.", menolak: true,
     },
     BARANG_BEDA_CABANG: {
@@ -199,7 +199,7 @@ const ATURAN: Record<string, Aturan> = {
         tindakan: "Hapus barang itu, lalu cari barang yang milik cabang pelanggan.", menolak: true,
     },
     SATUAN_SALAH: {
-        judul: "Satuan tidak cocok dengan master", pesan: (d) => dariServer(d, "Satuan tidak ada di master untuk barang ini."),
+        judul: "Satuan barang tidak cocok", pesan: (d) => dariServer(d, "Satuan ini tidak ada untuk barang tersebut di Accurate."),
         tindakan: "Pilih salah satu satuan yang tersedia di barisnya.", menolak: true,
     },
     HARGA_BELUM_ADA: {
@@ -209,9 +209,9 @@ const ATURAN: Record<string, Aturan> = {
             petugas: "Isi harga barangnya manual di barisnya, atau lengkapi daftar harga di Accurate lalu sinkronkan.",
         }, menolak: true,
     },
-    INPUT_TIDAK_VALID: { judul: "Isian tidak valid", pesan: (d) => dariServer(d, "Isian tidak sesuai aturan server."), tindakan: "Periksa isiannya lalu coba lagi." },
+    INPUT_TIDAK_VALID: { judul: "Isian tidak valid", pesan: (d) => dariServer(d, "Ada isian yang salah."), tindakan: "Periksa isiannya lalu coba lagi." },
     TIDAK_DIIZINKAN: {
-        judul: "Akun Anda tidak berizin", pesan: (d) => dariServer(d, "Akun ini tidak punya izin untuk layar ini."),
+        judul: "Akun Anda belum punya izin", pesan: (d) => dariServer(d, "Akun ini belum punya izin untuk layar ini."),
         tindakan: "Minta Admin menambahkan izinnya ke grup akses Anda.", menolak: true,
     },
     // Antre Faktur (kontrak O1 §2): kalimat server apa adanya + tindakan.
@@ -220,39 +220,39 @@ const ATURAN: Record<string, Aturan> = {
         tindakan: "Pilih salesman dari daftar (hanya salesman cabang pelanggan).", menolak: true,
     },
     IZIN_TIDAK_KONSISTEN: {
-        judul: "Izin akun tidak konsisten", pesan: (d) => dariServer(d, "Akun ini punya izin Order Sales dan Lihat order tanpa Buat order."),
+        judul: "Izin akun belum lengkap", pesan: (d) => dariServer(d, "Akun ini punya izin Order Sales dan Lihat order, tetapi belum punya izin Buat order."),
         tindakan: "Hubungi Admin untuk membetulkan grup akses akun Anda.", menolak: true,
     },
     // ---- Promo / simpan (kontrak O1 §4.3): pratinjau = tersimpan.
     SIDIK_WAJIB: {
-        judul: "Pratinjau belum dihitung", pesan: () => "Order hanya disimpan bila angkanya sama dengan pratinjau, dan pratinjau yang terbaru belum ada.",
+        judul: "Pratinjau belum dihitung", pesan: () => "Order baru bisa disimpan sesudah pratinjau yang terbaru selesai dihitung.",
         tindakan: "Tunggu perkiraan harga dan promo selesai (atau muat ulang halaman), lalu simpan lagi.", menolak: true,
     },
     PRATINJAU_BERUBAH: {
-        judul: "Hitungan berubah sejak pratinjau", pesan: () => "Harga atau promo berubah sejak Anda melihat pratinjau (aturan terbit, harga master, atau kelas outlet), jadi order belum disimpan.",
+        judul: "Hitungan berubah sejak pratinjau", pesan: () => "Harga atau promo berubah sejak Anda melihat pratinjau, jadi order belum disimpan.",
         tindakan: "Periksa angka yang baru, lalu simpan lagi.", menolak: true,
     },
     CHANNEL_BEDA_MASTER: {
-        judul: "Channel berbeda dari master", pesan: (d) => dariServer(d, "Channel order berbeda dari channel pelanggan di master Accurate."),
-        tindakan: "Channel mengikuti master dan tidak bisa diubah di order. Pilih ulang pelanggan, atau betulkan kategori outlet di Accurate.", menolak: true,
+        judul: "Channel berbeda dari Accurate", pesan: (d) => dariServer(d, "Channel order berbeda dari channel pelanggan di Accurate."),
+        tindakan: "Channel mengikuti Accurate dan tidak bisa diubah di order. Pilih ulang pelanggan, atau betulkan kategori outlet di Accurate.", menolak: true,
     },
     ORDER_GANDA: {
         judul: "Diduga order ganda", pesan: (d) => dariServer(d, "Order dengan outlet, tanggal, dan barang yang mirip sudah ada."),
         tindakan: {
             sales: "Periksa Order saya. Bila itu order yang sama, tidak perlu dikirim lagi; bila memang berbeda, minta petugas memprosesnya.",
-            petugas: "Periksa Order Masuk dulu. Bila memang BUKAN order ganda, centang konfirmasi di dialog lalu simpan lagi.",
+            petugas: "Periksa Order Masuk dulu. Bila memang bukan order ganda, centang konfirmasinya, lalu simpan lagi.",
         }, menolak: true,
     },
     ATURAN_BELUM_TERBIT: {
-        judul: "Belum ada aturan promo yang terbit", pesan: (d) => dariServer(d, "Belum ada aturan promo terbit; order belum bisa dihitung."),
+        judul: "Belum ada aturan promo yang terbit", pesan: (d) => dariServer(d, "Belum ada promo yang terbit, jadi order belum bisa dihitung."),
         tindakan: "Minta tim Promo menerbitkan Summary lebih dulu, lalu coba lagi.", menolak: true,
     },
     ATURAN_BELUM_DISETUJUI: {
-        judul: "Aturan promo belum disetujui", pesan: (d) => dariServer(d, "Aturan promo yang terbit belum disetujui SM dan Accounting; order belum bisa dihitung."),
+        judul: "Aturan promo belum disetujui", pesan: (d) => dariServer(d, "Promo yang terbit belum disetujui SM dan Accounting, jadi order belum bisa dihitung."),
         tindakan: "Minta SM dan Accounting memeriksanya di Persetujuan Promo, lalu coba lagi.", menolak: true,
     },
     DATA_TIDAK_VALID: {
-        judul: "Data order tidak valid", pesan: (d) => dariServer(d, "Isi order tidak sesuai aturan server."),
+        judul: "Data order tidak valid", pesan: (d) => dariServer(d, "Ada isian order yang salah."),
         tindakan: "Periksa tanggal, jumlah, dan satuan di barisnya, lalu coba lagi.", menolak: true,
     },
     HARGA_TIDAK_VALID: {
@@ -260,8 +260,8 @@ const ATURAN: Record<string, Aturan> = {
         tindakan: "Betulkan harga di barisnya (angka lebih dari 0, desimal pakai titik, maksimal 4 digit), atau kosongkan untuk memakai harga master.", menolak: true,
     },
     KONFIGURASI_SERVER: {
-        judul: "Konfigurasi server bermasalah", pesan: () => "Layanan order tidak bisa memeriksa harga dan aturan karena konfigurasi server (bukan karena sesi login Anda).",
-        tindakan: "Order belum tersimpan. Hubungi Admin untuk memperbaiki konfigurasi server, lalu coba lagi.",
+        judul: "Pengaturan server bermasalah", pesan: () => "Harga dan promo belum bisa diperiksa karena pengaturan server. Bukan karena isian atau login Anda.",
+        tindakan: "Order belum tersimpan. Hubungi Admin, lalu coba lagi.",
     },
     // Barang bonus promo wajib secabang pelanggan, aktif, dan bisa diorder (O1 putaran 2): 409 `bonus: [{code, name, alasan}]`.
     BONUS_TIDAK_BISA_DIORDER: {
@@ -276,20 +276,20 @@ const ATURAN: Record<string, Aturan> = {
                 ? `Program promo untuk barang bonus ${bonus.slice(0, 5).join("; ")} tidak bisa dipakai: barang bonus harus barang cabang pelanggan, aktif, dan bisa diorder.`
                 : dariServer(d, "Barang bonus program promo tidak bisa diorder.");
         },
-        tindakan: "Order belum bisa dihitung. Hubungi Admin untuk memeriksa barang bonus di Summary Promo (atau master barang), lalu coba lagi.", menolak: true,
+        tindakan: "Order belum bisa dihitung. Hubungi Admin untuk memeriksa barang bonus di Summary Promo (atau data barang), lalu coba lagi.", menolak: true,
     },
     // Harga petugas HANYA untuk baris tanpa harga master sah (owner sesi 13): 409 `barang: [{code, unit, hargaMaster}]`.
     HARGA_PETUGAS_TIDAK_DIIZINKAN: {
-        judul: "Harga petugas tidak diizinkan", pesan: (d) => dariServer(d, "Barang ini sudah punya harga master; harga petugas hanya untuk barang tanpa harga master."),
-        tindakan: "Kosongkan harga di barisnya; harga master dipakai dan tidak bisa diubah.", menolak: true,
+        judul: "Harga petugas tidak diizinkan", pesan: (d) => dariServer(d, "Barang ini sudah punya harga master. Harga petugas hanya untuk barang tanpa harga master."),
+        tindakan: "Kosongkan harga di barisnya. Harga master yang dipakai dan tidak bisa diubah.", menolak: true,
     },
     // Keadaan SERVER (aturan promo terbit rusak), bukan kesalahan order — global: tarikan berhenti, permintaan tetap menunggu.
     ATURAN_TERBIT_RUSAK: {
-        judul: "Aturan promo terbit rusak", pesan: (d) => dariServer(d, "Salah satu aturan promo yang terbit tidak lolos validasi."),
-        tindakan: "Order belum bisa dihitung (bukan karena isian Anda). Hubungi Admin/tim Promo untuk memperbaiki publikasi di Summary.", menolak: true,
+        judul: "Ada promo terbit yang salah", pesan: (d) => dariServer(d, "Salah satu promo yang terbit tidak lolos pemeriksaan."),
+        tindakan: "Order belum bisa dihitung, bukan karena isian Anda. Hubungi Admin atau tim Promo untuk memperbaikinya di Summary.", menolak: true,
     },
     LAYANAN_TIDAK_PASTI: {
-        judul: "Hasilnya belum pasti", pesan: () => "Layanan harga dan promo tidak menjawab dengan jelas.",
+        judul: "Hasilnya belum pasti", pesan: () => "Jawaban server tidak jelas.",
         tindakan: "Muat ulang, lalu periksa (Order saya / Order Masuk) sebelum mengulang.", tidakPasti: true,
     },
 };
@@ -334,7 +334,7 @@ export function galatDariJawaban(j: Jawaban, peran: Peran = "petugas"): Galat {
     const dasar = { menolak: false, blokirSales: false, perBarang: {} as Record<string, string> };
     if (j.status === 0) {
         return { ...dasar, kode: "TANPA_SINYAL", judul: "Tidak tersambung ke server", tidakPasti: true,
-            pesan: "Permintaan tidak sampai ke server, jadi hasilnya belum pasti.", tindakan: "Periksa sinyal, lalu coba lagi." };
+            pesan: "Sinyal terputus, jadi hasilnya belum pasti.", tindakan: "Periksa sinyal, lalu coba lagi." };
     }
     const d = j.data;
     const kode = d ? (typeof d.kode === "string" ? d.kode : typeof d.code === "string" ? d.code : "") : "";
@@ -344,7 +344,7 @@ export function galatDariJawaban(j: Jawaban, peran: Peran = "petugas"): Galat {
     const duaXXTanpaOk = j.status >= 200 && j.status < 300 && d !== null && d.ok !== false && d.ok !== true;
     if (d === null || (!a && (j.status >= 502 || duaXXTanpaOk))) {
         return { ...dasar, kode: "BELUM_PASTI", judul: "Hasilnya belum pasti", tidakPasti: true,
-            pesan: "Server tidak memberi jawaban yang jelas (sibuk atau mati sebentar).", tindakan: "Muat ulang data, lalu periksa sebelum mengulang." };
+            pesan: "Jawaban server tidak jelas (mungkin sedang sibuk).", tindakan: "Muat ulang data, lalu periksa sebelum mengulang." };
     }
     if (a) {
         const perBarang = Object.fromEntries(kodeBarangDari(d, kode).map((b) => [b.kode, b.baris]));
@@ -355,11 +355,11 @@ export function galatDariJawaban(j: Jawaban, peran: Peran = "petugas"): Galat {
         return { ...dasar, kode: "SESI_BERAKHIR", judul: "Sesi login berakhir", tidakPasti: false, pesan: "Sesi Anda sudah berakhir.", tindakan: "Masuk ulang, lalu coba lagi." };
     }
     if (j.status === 403) {
-        return { ...dasar, kode: kode || "TIDAK_DIIZINKAN", judul: "Akun Anda tidak berizin", tidakPasti: false, menolak: true,
-            pesan: dariServer(d, "Akun ini tidak punya izin untuk layar ini."), tindakan: "Minta Admin menambahkan izinnya ke grup akses Anda." };
+        return { ...dasar, kode: kode || "TIDAK_DIIZINKAN", judul: "Akun Anda belum punya izin", tidakPasti: false, menolak: true,
+            pesan: dariServer(d, "Akun ini belum punya izin untuk layar ini."), tindakan: "Minta Admin menambahkan izinnya ke grup akses Anda." };
     }
-    return { ...dasar, kode: kode || "GALAT", judul: "Permintaan ditolak server", tidakPasti: false,
-        pesan: dariServer(d, "Server menolak permintaan ini."), tindakan: "Periksa isiannya lalu coba lagi; bila terulang, hubungi Admin." };
+    return { ...dasar, kode: kode || "GALAT", judul: "Belum berhasil", tidakPasti: false,
+        pesan: dariServer(d, "Server menolak permintaan ini."), tindakan: "Periksa isiannya, lalu coba lagi. Bila terulang, hubungi Admin." };
 }
 
 /** Alasan kunci Simpan/Kirim untuk baris barang bermasalah (BARANG_*, HARGA_PETUGAS_TIDAK_DIIZINKAN): tindakan yang tepat per kode. */
@@ -411,7 +411,7 @@ export function galatTidakDitemukan(jenis: "pelanggan" | "barang", kode: string,
     const dasar = { tidakPasti: false, blokirSales: false, perBarang: {} as Record<string, string> };
     if (jenis === "pelanggan") {
         return { ...dasar, kode: "PELANGGAN_TIDAK_ADA", menolak: true, judul: "Pelanggan tidak ditemukan",
-            pesan: `Pelanggan ${kode} tidak ditemukan. Mungkin sudah nonaktif, ${peran === "sales" ? "di luar cabang Anda, " : ""}atau belum ada di master Accurate hasil sinkron.`,
+            pesan: `Pelanggan ${kode} tidak ditemukan. Mungkin sudah nonaktif, ${peran === "sales" ? "di luar cabang Anda, " : ""}atau belum ada di data Accurate yang sudah disinkronkan.`,
             tindakan: "Cari pelanggan lain dengan nama atau kodenya." };
     }
     return { ...dasar, kode: "BARANG_TIDAK_ADA", menolak: true, judul: "Barang tidak ditemukan",

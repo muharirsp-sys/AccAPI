@@ -85,7 +85,7 @@ export default function OrderPrincipal({ permKeys }: { permKeys: string[] }) {
         try {
             setPratinjau(await kirimBerkas(false, false) as unknown as Pratinjau);
         } catch (e) {
-            setPesan({ tone: "neg", title: "Pratinjau gagal.", body: e instanceof TidakPasti ? "Server tidak memberi jawaban yang pasti. Pratinjau tidak menyimpan apa pun; coba lagi." : pesanDari(e, "Unggah gagal.") });
+            setPesan({ tone: "neg", title: "Pratinjau gagal.", body: e instanceof TidakPasti ? "Server tidak memberi jawaban yang pasti. Belum ada yang tersimpan; coba lagi." : pesanDari(e, "Unggah gagal.") });
         } finally {
             setProses(null);
         }
@@ -171,7 +171,7 @@ export default function OrderPrincipal({ permKeys }: { permKeys: string[] }) {
 
     const nCek = cek.data ?? 0;
     const kunciCek = (apa: string) => cek.status === "memuat" ? `Memeriksa status antrean batch ${apa}…`
-        : cek.status === "galat" ? `Status antrean batch ${apa} belum terbaca; aksi dinonaktifkan.`
+        : cek.status === "galat" ? `Status antrean batch ${apa} belum terbaca, jadi belum bisa dilanjutkan.`
             : nCek > 0 ? `${nCek} SO batch ${apa} sudah di Antrean Faktur; batch tidak bisa ${apa === "lama" ? "diganti" : "dihapus"}. Buang dulu di Antrean Faktur bila memang harus diulang.` : undefined;
     const kunciHapus = !bolehUbah ? ALASAN_IZIN.ubah : kunciCek("ini");
     const kunciGanti = !bolehUbah ? ALASAN_IZIN.ganti : basi ? "Hasil sebelumnya belum pasti; tutup, periksa Batch terakhir, lalu Pratinjau ulang." : kunciCek("lama");
@@ -179,7 +179,7 @@ export default function OrderPrincipal({ permKeys }: { permKeys: string[] }) {
 
     const dialogHapus = dialog?.jenis === "hapus" ? dialog.batch : null;
     const dup = pratinjau?.duplicateOf ?? null;
-    const statusCek = cek.status === "memuat" ? "memeriksa…" : cek.status === "galat" ? "belum terbaca" : nCek > 0 ? `${nCek} SO, dikunci` : "0 SO";
+    const statusCek = cek.status === "memuat" ? "memeriksa…" : cek.status === "galat" ? "belum terbaca" : nCek > 0 ? `${nCek} SO, tidak bisa diubah` : "0 SO";
     const galatCek = cek.status === "galat" && (
         <MessageStrip tone="neg" title="Status antrean belum terbaca.">
             {cek.error}{" "}<button type="button" className="fi-btn fi-btn--tertiary" onClick={muatCek}>Coba lagi</button>
@@ -267,7 +267,7 @@ export default function OrderPrincipal({ permKeys }: { permKeys: string[] }) {
                             yang dikirim tetap PRINCIPAL_DIDUKUNG di kirimBerkas. */}
                         <div>
                             <KeyValues align="start" items={[["Principal", `${PRINCIPAL_DIDUKUNG} · format Order Detail Kino`]]} />
-                            <p className="fi-small fi-subtle">Principal lain belum didukung: hari ini pembaca berkas hanya mengenal Order Detail Kino.</p>
+                            <p className="fi-small fi-subtle">Principal lain belum bisa; saat ini hanya berkas Order Detail Kino yang terbaca.</p>
                         </div>
                         <div className="fi-dropzone" data-ok={berkas ? "true" : undefined}>
                             <label className="fi-label" htmlFor="order-principal-berkas">Berkas Order Detail<span className="fi-req" aria-hidden>*</span></label>
@@ -288,11 +288,11 @@ export default function OrderPrincipal({ permKeys }: { permKeys: string[] }) {
                             <div className="fi-kc" data-tone="pos"><span>Siap disimpan</span><b>{angka(pratinjau.lineCount)}</b><small>baris</small></div>
                             <div className="fi-kc" data-tone={pratinjau.skipped ? "warn" : undefined}><span>Dilewati</span><b>{angka(pratinjau.skipped)}</b><small>baris saat dibaca</small></div>
                             <div className="fi-kc" data-tone={held.length ? "warn" : undefined}><span>Ditahan utuh</span><b>{held.length} SO</b><small>tidak disimpan, tidak jadi faktur</small></div>
-                            <div className="fi-kc" data-tone={belum.length ? "warn" : undefined}><span>Belum termapping</span><b>{belum.reduce((a, [, k]) => a + pratinjau[k].length, 0)}</b><small>kode belum terdaftar</small></div>
+                            <div className="fi-kc" data-tone={belum.length ? "warn" : undefined}><span>Belum ada di mapping</span><b>{belum.reduce((a, [, k]) => a + pratinjau[k].length, 0)}</b><small>kode belum terdaftar</small></div>
                         </div>
                         {dup && (
                             <MessageStrip tone="warn" title="Berkas ini sudah pernah diunggah.">
-                                {dup.fileName}, {waktuWita(dup.uploadedAt)} WITA. Simpan dinonaktifkan; pilih Ganti batch lama bila memang mau diulang.{" "}
+                                {dup.fileName}, {waktuWita(dup.uploadedAt)} WITA. Pilih Ganti batch lama bila memang mau diulang.{" "}
                                 <Link href={`/principal-order?batch=${encodeURIComponent(dup.id)}`}>Buka batch lama</Link>
                             </MessageStrip>
                         )}
@@ -303,7 +303,7 @@ export default function OrderPrincipal({ permKeys }: { permKeys: string[] }) {
                             </MessageStrip>
                         )}
                         {belum.length > 0 && (
-                            <MessageStrip tone="warn" title="Belum termapping. Lengkapi di Mapping Principal.">
+                            <MessageStrip tone="warn" title="Belum ada di mapping. Lengkapi di Mapping Principal.">
                                 <ul style={{ paddingLeft: "1rem", listStyle: "disc" }}>
                                     {belum.map(([label, k, akibat]) => (
                                         <li key={label}><b>{label} ({pratinjau[k].length}):</b> <span className="fi-mono">{pratinjau[k].slice(0, 12).join(", ")}{pratinjau[k].length > 12 && ` … (+${pratinjau[k].length - 12})`}</span>. {akibat}</li>
@@ -331,13 +331,13 @@ export default function OrderPrincipal({ permKeys }: { permKeys: string[] }) {
                     empty={{ title: "Belum ada batch", message: "Unggah berkas Order Detail di atas." }}
                     mobileItem={(b) => <ListItem doc={b.fileName} amount={`${angka(b.lineCount)} baris`} title={`${b.principal} · periode ${tanggalSo(b.period) || KOSONG}`}
                         meta={aksiBatch(b)} badge={<BadgeValidasi batch={b} />} />} />
-                {!bolehUbah && <p className="fi-small fi-why" style={{ padding: "8px 16px" }}>Hapus batch nonaktif: {ALASAN_IZIN.ubah}</p>}
+                {!bolehUbah && <p className="fi-small fi-why" style={{ padding: "8px 16px" }}>Batch tidak bisa dihapus: {ALASAN_IZIN.ubah}</p>}
             </Section>
             {/* Satu catatan varian per layar, di luar dialog tulis (audit No 80); kode BL di nama aksesibelnya. */}
             <VariantNote bl={pratinjau && (dup || held.length > 0) ? "BL-21, BL-44" : "BL-21"}>
-                Server menolak hapus dan ganti batch bila ada SO batch itu di Antrean Faktur, tetapi alasan hapus atau ganti belum bisa dikirim dan
+                Batch tidak bisa dihapus atau diganti bila ada SO-nya di Antrean Faktur. Alasan menghapus atau mengganti
                 belum tercatat di riwayat.
-                {pratinjau && (dup || held.length > 0) && " SO yang ditahan utuh hanya bisa dilepas lewat Ganti batch lama selama belum ada SO batch itu di Antrean Faktur; sesudahnya tidak ada jalan di layar."}
+                {pratinjau && (dup || held.length > 0) && " SO yang ditahan utuh hanya bisa dilepas lewat Ganti batch lama selama belum ada SO batch itu di Antrean Faktur."}
             </VariantNote>
 
             <FooterToolbar message={kunciPratinjau ?? (pratinjau ? (dup ? (kunciGantiTombol ? `Berkas sama dengan batch yang sudah ada. ${kunciGantiTombol}` : "Berkas sama dengan batch yang sudah ada") : kunciSimpan ?? `${angka(pratinjau.lineCount)} baris akan disimpan`) : "Pratinjau berkas dulu")}>
@@ -374,6 +374,6 @@ export default function OrderPrincipal({ permKeys }: { permKeys: string[] }) {
 
 function BadgeValidasi({ batch }: { batch: Batch }) {
     return batch.validatedAt
-        ? <StatusBadge tone={batch.reviewCount > 0 ? "warn" : "pos"}>{batch.okCount} cocok · {batch.reviewCount} ditinjau</StatusBadge>
+        ? <StatusBadge tone={batch.reviewCount > 0 ? "warn" : "pos"}>{batch.okCount} cocok · {batch.reviewCount} perlu ditinjau</StatusBadge>
         : <StatusBadge tone="neu">Belum divalidasi</StatusBadge>;
 }

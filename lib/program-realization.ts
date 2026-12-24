@@ -25,10 +25,10 @@ export function verifyRealization(order: InvoiceOrder, payload: InvoicePayload, 
     try {
         const invoice = obj(raw);
         if (String(invoice.id ?? "") !== invoiceId || String(obj(invoice.customer).customerNo ?? "") !== order.customer_no)
-            throw new Error("Identitas faktur/pelanggan tidak cocok dengan order");
+            throw new Error("Faktur atau pelanggannya tidak cocok dengan order");
         if (String(invoice.transDate ?? "") !== payload.transDate) throw new Error("Tanggal faktur berubah dari order");
         if (payload.branchId && numeric(invoice.branchId) !== payload.branchId) throw new Error("Cabang faktur tidak cocok");
-        if (!Array.isArray(invoice.detailItem) || !invoice.detailItem.length) throw new Error("Detail item faktur belum tersedia");
+        if (!Array.isArray(invoice.detailItem) || !invoice.detailItem.length) throw new Error("Rincian barang di faktur belum tersedia");
         const expected = new Map<string, { quantity: number; discount: number }>();
         const actual = new Map<string, { quantity: number; discount: number }>();
         const add = (map: typeof expected, code: string, unit: unknown, price: unknown, quantity: unknown, discount: unknown) => {
@@ -42,35 +42,35 @@ export function verifyRealization(order: InvoiceOrder, payload: InvoicePayload, 
             const line = obj(rawLine);
             add(actual, String(line.itemNo ?? ""), obj(line.itemUnit).id, line.unitPrice, line.quantity, line.itemCashDiscount);
         }
-        if (actual.size !== expected.size) throw new Error("Jumlah jenis barang/satuan/harga faktur berubah");
+        if (actual.size !== expected.size) throw new Error("Jumlah jenis barang, satuan, atau harga di faktur berubah");
         let deviation = 0;
         for (const [key, value] of expected) {
             const found = actual.get(key);
-            if (!found || Math.abs(found.quantity - value.quantity) > 1e-8) throw new Error("SKU, satuan, harga atau jumlah faktur berubah");
+            if (!found || Math.abs(found.quantity - value.quantity) > 1e-8) throw new Error("Barang, satuan, harga, atau jumlah di faktur berubah");
             deviation += Math.abs(found.discount - value.discount);
         }
-        if (deviation > 100 || cents(invoice.cashDiscount) !== 0) throw new Error("Diskon faktur berbeda dari order (toleransi total Rp1)");
+        if (deviation > 100 || cents(invoice.cashDiscount) !== 0) throw new Error("Diskon faktur berbeda dari order (selisih yang boleh: total Rp 1)");
         const programs = new Map<string, { id: string; name: string; discount: number }>();
         let planned = 0;
         for (const a of order.result.applications ?? []) {
             const rule = order.rules?.find(p => p.id === a.program_id);
-            if (!rule) throw new Error("Versi program pada order tidak lengkap");
+            if (!rule) throw new Error("Data program pada order tidak lengkap");
             const amount = cents(a.discount);
-            if (amount < 0) throw new Error("Potongan program negatif");
+            if (amount < 0) throw new Error("Potongan program bernilai minus");
             planned += amount;
             const old = programs.get(a.program_id);
             programs.set(a.program_id, { id: a.program_id, name: rule.name, discount: (old?.discount ?? 0) + amount / 100 });
         }
-        if (Math.abs(planned - cents(order.result.discount)) > 0) throw new Error("Alokasi program tidak sama dengan potongan order");
+        if (Math.abs(planned - cents(order.result.discount)) > 0) throw new Error("Pembagian per program tidak sama dengan potongan order");
         const totalActual = [...actual.values()].reduce((n, r) => n + r.discount, 0);
-        if (Math.abs(totalActual - planned) > 100) throw new Error("Total potongan aktual tidak cocok");
+        if (Math.abs(totalActual - planned) > 100) throw new Error("Total potongan di faktur tidak cocok dengan order");
         // Attribusi tidak mengarang pembagian selisih pembulatan antarprogram.
-        if (totalActual !== planned) throw new Error("Selisih pembulatan perlu dialokasikan sebelum diakui per program");
+        if (totalActual !== planned) throw new Error("Selisih pembulatan perlu dibagi dulu sebelum dihitung per program");
         const bonuses = (order.result.bonuses ?? []).map(b => {
-            if (!b.code || !programs.has(b.program_id)) throw new Error("Jejak SKU/program bonus belum lengkap");
+            if (!b.code || !programs.has(b.program_id)) throw new Error("Barang atau program bonusnya belum lengkap");
             return { programId: b.program_id, code: b.code, unit: b.unit, quantity: numeric(b.quantity), cost: null };
         });
-        return { status: "verified", reason: "Cocok dengan faktur Accurate. Nilai sebelum penyesuaian retur; biaya bonus belum tersedia.",
+        return { status: "verified", reason: "Cocok dengan faktur Accurate. Nilainya belum dikurangi retur; biaya bonus belum tersedia.",
             discount: totalActual / 100, programs: [...programs.values()], bonuses };
     } catch (error) {
         return { ...unavailable(error instanceof Error ? error.message : "Faktur belum cocok"), status: "mismatch" };

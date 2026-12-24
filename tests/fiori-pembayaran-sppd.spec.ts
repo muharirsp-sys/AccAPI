@@ -167,7 +167,7 @@ test("Format SPPD: master rekening kosong = EmptyState (bukan galat), galat reke
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: "test-results/s6a-format-ponsel.png", fullPage: true });
     kosong = false;
-    await main.getByRole("button", { name: "Muat ulang" }).click();
+    await main.getByRole("button", { name: "Muat ulang", exact: true }).click();
     await expect(main.getByText("Data rekening gagal dimuat")).toBeVisible();
     await expect(main.getByText("Data rekening tidak ditemukan")).toHaveCount(0);
 });
@@ -188,7 +188,7 @@ test("Format SPPD: pendamping kesehatan rekening (1-klik Samakan nama, 6 per hal
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/payments/sppd", NAV);
     const main = page.locator("main");
-    const pendamping = main.getByRole("region", { name: "Kesehatan data rekening SPPD" });
+    const pendamping = main.getByRole("region", { name: "Pemeriksaan data rekening SPPD" });
     await expect(pendamping.getByText("1 principal di rekaman tidak cocok dengan master rekening.")).toBeVisible(NAV);
     await expect(pendamping.getByText("1 principal cocok dengan lebih dari satu rekening.")).toBeVisible();
     await expect(pendamping.getByText("Tampilkan 1 saran lain")).toBeVisible(); // maks 3 terlihat
@@ -234,7 +234,7 @@ test("Keranjang: pendamping 1-klik (hari ini, potongan), TRF tanpa rekening dibl
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/payments/cart/7f3c91ab", NAV);
     const main = page.locator("main");
-    const pendamping = main.getByRole("region", { name: "Pendamping keranjang" });
+    const pendamping = main.getByRole("region", { name: "Saran untuk keranjang" });
     await expect(pendamping.getByText("Tanggal bayar sudah lewat (05/01/2026).")).toBeVisible(NAV);
     await pendamping.getByRole("button", { name: "Pakai hari ini (WITA)" }).click();
     await expect(main.getByLabel("Tanggal bayar Finance")).toHaveValue(hariIni());
@@ -310,12 +310,12 @@ test("Pengajuan: Buat ulang Word SPPD — berkas hilang, nomor sama, perubahan m
     });
     await page.goto("/payments/pengajuan/1f2e3d4c", NAV);
     const main = page.locator("main");
-    await expect(main.getByText("Berkas Word SPPD tidak ada di server; buat ulang dengan nomor yang sama.")).toBeVisible(NAV);
+    await expect(main.getByText("Berkas Word SPPD tidak ditemukan; buat ulang dengan nomor yang sama.")).toBeVisible(NAV);
     await expect(main.getByRole("link", { name: "Unduh Word SPPD (A4)" })).toHaveCount(0);
     await main.getByRole("button", { name: "Buat ulang Word SPPD…" }).click();
     const dlg = page.getByRole("dialog");
     await expect(dlg.getByText("031/SPA/PDSB/X/2026 (tetap; urutan tidak naik)")).toBeVisible();
-    await expect(dlg.getByText("dari master rekening SAAT INI")).toBeVisible();
+    await expect(dlg.getByText("dari master rekening saat ini")).toBeVisible();
     await page.waitForTimeout(400);
     await page.screenshot({ path: "test-results/sppd-buat-ulang-dialog.png" });
     await dlg.getByRole("button", { name: "Buat ulang" }).click();
@@ -340,20 +340,20 @@ test("Rekaman: pendamping — 1-klik pilih kelompok principal + tanggal bayar pa
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/payments", NAV);
     const main = page.locator("main");
-    const pendamping = main.getByRole("region", { name: "Pendamping rekaman" });
+    const pendamping = main.getByRole("region", { name: "Saran untuk rekaman" });
     await expect(pendamping.getByText("1 rekaman siap punya selisih WIN ≥ Rp 1.000.")).toBeVisible(NAV);
     await expect(pendamping.getByText("3 rekaman PRINCIPLE A tanggal bayar pabrik 01/12/2026 siap diajukan bersama.")).toBeVisible();
     await page.screenshot({ path: "test-results/sppd-rekaman-pendamping.png", fullPage: true });
 
     await pendamping.getByRole("button", { name: "Pilih kelompok ini" }).click();
-    await expect(main.getByText("Saran pendamping: 3 rekaman")).toBeVisible();
+    await expect(main.getByText("Saran: 3 rekaman")).toBeVisible();
     await expect(main.getByText("3 dipilih")).toBeVisible();
     await expect(main.getByRole("table", { name: "Rekaman" }).getByText("LPB-B-1")).toHaveCount(0);
     await expect(main.getByRole("button", { name: "Buat keranjang…" })).toBeEnabled();
     await expect(pendamping.getByText("3 rekaman PRINCIPLE A tanggal bayar pabrik", { exact: false })).toHaveCount(0); // sudah terpilih utuh
 
     await pendamping.getByRole("button", { name: "Tampilkan yang berselisih" }).click();
-    await expect(main.getByText("Saran pendamping: 1 rekaman")).toBeVisible();
+    await expect(main.getByText("Saran: 1 rekaman")).toBeVisible();
     await expect(main.getByRole("table", { name: "Rekaman" }).getByText("LPB-A-2")).toBeVisible();
     await expect(main.getByRole("table", { name: "Rekaman" }).getByText("LPB-A-1")).toHaveCount(0);
 
@@ -385,7 +385,7 @@ test("Keranjang VA per transaksi (Forisa MT): wajib VA, No. VA per invoice (waji
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/payments/cart/7f3c91ab", NAV);
     const main = page.locator("main");
-    const pendamping = main.getByRole("region", { name: "Pendamping keranjang" });
+    const pendamping = main.getByRole("region", { name: "Saran untuk keranjang" });
     await expect(main.getByText("VA per transaksi", { exact: true })).toBeVisible(NAV);
     await expect(pendamping.getByText(`${FMT} dibayar ke virtual account yang berbeda tiap transaksi.`)).toBeVisible();
     await pendamping.getByRole("button", { name: "Ubah ke VA" }).click();

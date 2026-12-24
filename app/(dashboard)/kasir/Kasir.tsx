@@ -40,22 +40,22 @@ type Proses = { tujuan: "segarkan" | "tutup"; percobaan: number; teks: string };
 type Pesan = { tone: "neg" | "warn" | "info"; teks: string };
 
 const SEBAB_BACA: Record<string, string> = {
-    sesi_sinkron: "sesi Accurate akun sinkron kedaluwarsa", hak_akses: "akun sinkron tidak berhak", batas_laju: "Accurate membatasi laju",
-    accurate_5xx: "Accurate sedang galat", jaringan: "jaringan ke Accurate putus", tidak_pasti: "jawaban Accurate tidak pasti",
-    ditolak: "ada pelunasan ditolak", bentuk: "ada pelunasan berbentuk tak dikenal", nominal: "ada nominal tidak sah", terpotong: "daftar Accurate terpotong",
+    sesi_sinkron: "login Accurate untuk akun sinkron sudah habis", hak_akses: "akun sinkron tidak punya izin", batas_laju: "Accurate sedang membatasi permintaan",
+    accurate_5xx: "Accurate sedang bermasalah", jaringan: "koneksi ke Accurate putus", tidak_pasti: "jawaban Accurate tidak jelas",
+    ditolak: "ada pelunasan yang tidak bisa dibaca", bentuk: "ada pelunasan yang isinya tidak dikenali", nominal: "ada nominal yang salah", terpotong: "daftar dari Accurate tidak lengkap",
     hapus_massal: "penghapusan menunggu konfirmasi OM/Admin",
 };
 const DITOLAK_PEMBACA = new Set(["ditolak", "bentuk", "nominal"]);
 
 function statusBaca(b: StatusBaca | null): { tone: Tone; teks: string } {
-    if (!b) return { tone: "neg", teks: "Sesi Accurate akun sinkron belum tersedia" };
+    if (!b) return { tone: "neg", teks: "Accurate belum tersambung" };
     const n = b.jumlahDaftar !== null && b.sisaDetail !== null ? `${b.jumlahDaftar - b.sisaDetail}/${b.jumlahDaftar}` : "";
-    const tunda = b.penuhTertundaPada ? ` · baca penuh tertunda sejak ${waktuWita(b.penuhTertundaPada)} WITA` : "";
+    const tunda = b.penuhTertundaPada ? ` · baca ulang semua tertunda sejak ${waktuWita(b.penuhTertundaPada)} WITA` : "";
     const dasar: { tone: Tone; teks: string } = b.status === "lengkap" ? { tone: "pos", teks: `Lengkap ${waktuWita(b.lengkapPada)} WITA${b.akun ? ` · akun sinkron ${b.akun}` : ""}` }
         : b.status === "sebagian" ? { tone: "info", teks: `Membaca ${n || "sebagian"}` }
-        : b.status === "berjalan" ? (b.aktif ? { tone: "info", teks: "Sedang dibaca" } : { tone: "warn", teks: "Pembaca terhenti; tekan Segarkan" })
+        : b.status === "berjalan" ? (b.aktif ? { tone: "info", teks: "Sedang dibaca" } : { tone: "warn", teks: "Pembacaan terhenti; tekan Muat ulang pelunasan" })
         : b.status === "gagal" ? { tone: "neg", teks: `Gagal dibaca: ${SEBAB_BACA[b.sebab ?? ""] ?? "sebab tidak dikenal"}${b.pesan ? `. ${b.pesan}` : ""}` }
-        : { tone: "warn", teks: "Belum dibaca; tekan Segarkan" };
+        : { tone: "warn", teks: "Belum dibaca; tekan Muat ulang pelunasan" };
     return { ...dasar, teks: dasar.teks + tunda };
 }
 
@@ -162,17 +162,18 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
         for (let i = 1; i <= MAKS_SEGARKAN; i++) {
             setProses({ tujuan, percobaan: i, teks });
             const j = await segarkan(t, pertama);
-            pertama = {};
+            // Ditolak karena pembaca lain sedang jalan = permintaan ini belum dikerjakan: "Baca penuh" / "Konfirmasi hapus" ikut di percobaan berikutnya.
+            if (j.jenis !== "tolak" || j.kode !== "SEDANG_DIBACA") pertama = {};
             if (tk.batal) return;
             const st = (j.jenis === "ragu" ? null : j.data.status ?? null) as StatusBaca | null;
             const nN = st && st.jumlahDaftar !== null && st.sisaDetail !== null ? ` ${st.jumlahDaftar - st.sisaDetail}/${st.jumlahDaftar}` : "";
             if (j.jenis === "ok" && st?.status !== "sebagian") { lengkap = st?.status === "lengkap"; if (!lengkap) hasil = { tone: "warn", teks: statusBaca(st).teks }; break; }
             if (j.jenis === "ok") teks = `Membaca${nN || " sebagian"}`;
-            else if (j.jenis === "tolak" && j.kode === "SEDANG_DIBACA") teks = `Sedang dibaca pembaca lain${nN}…`;
+            else if (j.jenis === "tolak" && j.kode === "SEDANG_DIBACA") teks = `Sedang dibaca orang lain${nN}…`;
             else {
                 // 502 BACA_GAGAL / 503 SESI_SINKRON / 409 HAPUS_MASSAL = jawaban PASTI dari pembaca baca-saja: berhenti, tampilkan sebabnya.
                 hasil = j.jenis === "ragu"
-                    ? { tone: "warn", teks: "Jawaban pembaca pelunasan belum pasti (koneksi atau server). Pembacaan ini baca-saja; tekan Segarkan lagi bila perlu." }
+                    ? { tone: "warn", teks: "Pelunasan belum tentu terbaca karena koneksi atau server bermasalah. Tekan Muat ulang pelunasan lagi; tidak ada data yang berubah." }
                     : { tone: j.kode === "HAPUS_MASSAL" ? "warn" : "neg", teks: j.pesan };
                 break;
             }
@@ -189,9 +190,9 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
             if (l.status === "siap" && l.data) {
                 const p = l.data.penghalangTutup;
                 if (l.data.hari.terkunci) hasil = { tone: "info", teks: statusHari(l.data).teks };
-                else if (!l.data.segarUntukTutup) hasil = { tone: "warn", teks: "Pelunasan belum segar (dibaca > 15 menit lalu); tekan Tutup hari lagi." };
+                else if (!l.data.segarUntukTutup) hasil = { tone: "warn", teks: "Pelunasan terakhir dibaca lebih dari 15 menit lalu; tekan Tutup hari lagi." };
                 else if (!p || !p.bisaDitutup) hasil = { tone: "warn", teks: `Hari belum bisa ditutup: ${(p?.alasan ?? ["angka Incaso belum lengkap."]).join(" ")}` };
-                else setDialog({ jenis: "tutup" });
+                else setDialog((d) => d ?? { jenis: "tutup" }); // dialog lain yang sedang diisi (mis. setoran) tidak diganti
             } else hasil = { tone: "neg", teks: l.error ?? "Data hari gagal dimuat." };
         } else muatRef.current();
         setPesanBaca(hasil);
@@ -204,25 +205,25 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
     const usang = Boolean(h && lewat && lewat.kb === h.hari.kunciBerikutnya && (lewat.sekarang === h.sekarang || Date.parse(h.sekarang) >= Date.parse(lewat.kb)));
     const kunciUmum = load.status === "memuat" ? (h ? "Data hari sedang dimuat ulang…" : "Data hari sedang dimuat…")
         : load.status === "galat" ? "Data hari gagal dimuat ulang; muat ulang dulu."
-            : usang ? "Pukul 20.00 WITA terlewati; data dimuat ulang…"
-                : ragu && ragu.status !== "selesai" ? "Hasil aksi sebelumnya belum pasti; tunggu pemeriksaan sesudah muat ulang."
+            : usang ? "Sudah lewat pukul 20.00 WITA; data dimuat ulang…"
+                : ragu && ragu.status !== "selesai" ? "Hasil penyimpanan sebelumnya belum pasti; tunggu sampai selesai diperiksa."
                     : undefined;
     const kunciHari = !h ? undefined : h.hari.terkunci
         ? (h.hari.sebab === "tutup" ? "Hari sudah ditutup; setoran dan penjelasan terkunci. Membuka kembali hanya OM/Admin."
             : "Hari terkunci otomatis 20.00 WITA; setoran dan penjelasan terkunci. Membuka kembali hanya OM/Admin.")
         : undefined;
     const kunciSetoran = !izin.catat ? ALASAN.catat : kunciUmum ?? kunciHari;
-    const kunciJelaskan = kunciSetoran ?? (!h?.baca ? "Sesi Accurate akun sinkron belum tersedia; minta admin login ulang di Sesi Accurate."
-        : !h.incaso.lengkap ? "Angka Incaso belum terbaca lengkap; tekan Segarkan dulu." : undefined);
+    const kunciJelaskan = kunciSetoran ?? (!h?.baca ? "Accurate belum tersambung; minta admin login ulang di halaman Sesi Accurate."
+        : !h.incaso.lengkap ? "Angka Incaso belum terbaca lengkap; tekan Muat ulang pelunasan dulu." : undefined);
     const ditolak = h?.baca && h.baca.sebab !== "hapus_massal" ? h.baca.ditolak.filter((d) => DITOLAK_PEMBACA.has(d.sebab) || h.baca?.sebab === "ditolak") : [];
     const hapusMassal = h?.baca?.status === "gagal" && h.baca.sebab === "hapus_massal";
     const penghalang = h?.incaso.lengkap && h.penghalangTutup && !h.penghalangTutup.bisaDitutup ? h.penghalangTutup.alasan : null;
     const kunciTutup = !izin.tutup ? ALASAN.tutup : kunciUmum ?? (!h ? undefined
         : h.hari.terkunci ? (h.hari.sebab === "tutup" ? "Hari sudah ditutup." : "Hari terkunci otomatis 20.00 WITA; buka kembali dulu (OM/Admin).")
             : proses ? "Sedang membaca pelunasan Accurate…"
-                : !h.baca ? "Sesi Accurate akun sinkron belum tersedia; minta admin login ulang di Sesi Accurate."
-                    : hapusMassal ? "Penghapusan pelunasan dari cache menunggu konfirmasi OM/Admin."
-                        : ditolak.length ? "Ada pelunasan ditolak pembaca; perbaiki di Accurate dulu. Hari tak bisa ditutup."
+                : !h.baca ? "Accurate belum tersambung; minta admin login ulang di halaman Sesi Accurate."
+                    : hapusMassal ? "Ada pelunasan yang hilang di Accurate; penghapusannya menunggu konfirmasi OM/Admin."
+                        : ditolak.length ? "Ada pelunasan yang tidak bisa dibaca; perbaiki dulu di Accurate."
                             : penghalang ? `${penghalang.length} hal belum dijelaskan: ${penghalang[0]}`
                                 : undefined);
 
@@ -237,23 +238,23 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
     const sb = h ? statusBaca(h.baca) : null;
     const kepala = (
         <header className="fi-page-head">
-            <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">Kasir dan Incaso</span></li></ol></nav>
+            <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">Kasir dan Incaso</span></li></ol></nav>
             <div className="fi-page-bar">
                 <h1>Kasir dan Incaso</h1>
                 {sh && <span aria-live="polite"><StatusBadge tone={sh.tone} wrap>{sh.teks}</StatusBadge></span>}
                 <span className="fi-spacer" />
                 <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={proses?.tujuan === "segarkan"} disabled={Boolean(proses) || !h}
-                    disabledReason={proses ? "Sedang membaca pelunasan" : "Data hari belum dimuat"} onClick={() => void bacaPelunasan("segarkan")}>Segarkan</Button>
+                    disabledReason={proses ? "Sedang membaca pelunasan" : "Data hari belum dimuat"} onClick={() => void bacaPelunasan("segarkan")}>Muat ulang pelunasan</Button>
                 {izin.buka && (
                     <Button variant="tertiary" icon={<RotateCcw className="fi-icon" aria-hidden />} disabled={Boolean(proses) || !h}
-                        disabledReason={proses ? "Sedang membaca pelunasan" : "Data hari belum dimuat"} onClick={() => void bacaPelunasan("segarkan", { penuh: true })}>Baca penuh</Button>
+                        disabledReason={proses ? "Sedang membaca pelunasan" : "Data hari belum dimuat"} onClick={() => void bacaPelunasan("segarkan", { penuh: true })}>Baca ulang semua</Button>
                 )}
                 {h?.hari.terkunci && (
                     <Button icon={<LockKeyholeOpen className="fi-icon" aria-hidden />} disabled={!izin.buka || Boolean(kunciUmum)}
                         disabledReason={!izin.buka ? ALASAN.buka : kunciUmum} onClick={() => setDialog({ jenis: "buka" })}>Buka kembali…</Button>
                 )}
             </div>
-            <p>Klop berarti laporan tagih Sales, setoran, dan pelunasan Accurate sama. Setoran boleh dibulatkan ke atas ke Rp 100.</p>
+            <p>Cocok berarti laporan tagih Sales, setoran Kasir, dan pelunasan Accurate sama. Setoran boleh dibulatkan ke atas ke Rp 100.</p>
             <div className="flex flex-wrap items-end gap-3">
                 <FormField label="Tanggal">
                     {(a) => <input {...a} className="fi-input" type="date" max={batasHari} value={tanggal} onChange={(e) => gantiTanggal(e.target.value)} />}
@@ -291,7 +292,7 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
         ["Setoran Kasir", rp(h.total.setoran), <small key="s">{h.orang.filter((o) => o.setoran).length} orang mencatat setoran</small>],
         ["Selisih", L ? `${nPerlu} belum dijelaskan` : KOSONG, L ? <small>{nSelisih} selisih · {nBelum} belum setor</small> : belum, L && nPerlu ? "neg" : undefined],
         ["Menunggu posting", L ? rp(h.total.menungguPosting) : KOSONG, L ? <small>{h.orang.filter((o) => o.status === "menunggu_posting").length} orang · Incaso belum input</small> : belum],
-        ["Klop", L ? `${h.total.klop} dari ${h.total.jumlahOrang}` : KOSONG, L ? <small>orang</small> : belum, "pos"],
+        ["Cocok", L ? `${h.total.klop} dari ${h.total.jumlahOrang}` : KOSONG, L ? <small>orang</small> : belum, "pos"],
         ["Tak teralokasi", L ? `${h.total.takTeralokasiBelumDijelaskan} belum dijelaskan` : KOSONG, L ? <small>{rp(h.total.takTeralokasi)}</small> : belum, L && h.total.takTeralokasiBelumDijelaskan ? "warn" : undefined],
         ["Non-kas", L ? rp(h.total.nonKas) : KOSONG, L ? <small>{h.nonKas?.length ?? 0} pelunasan · info</small> : belum],
     ];
@@ -302,14 +303,14 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
             <Section title="Orang" subtitle={`${h.orang.length} orang`}>
                 {h.orang.length === 0 ? (
                     L ? <EmptyState title={`Belum ada pelunasan Incaso untuk ${tanggalPanjang(tanggal)}`} message="Baris muncul per orang begitu Admin Incaso menginput pelunasan ke Accurate. Setoran tetap bisa dicatat lebih dulu lewat Catat setoran…." />
-                        : <EmptyState title="Belum ada setoran tercatat" message="Pelunasan Incaso belum terbaca lengkap, jadi daftar belum bisa disimpulkan kosong. Setoran tetap bisa dicatat lewat Catat setoran…." />
+                        : <EmptyState title="Belum ada setoran tercatat" message="Pelunasan Incaso belum terbaca lengkap, jadi daftar ini belum tentu kosong. Setoran tetap bisa dicatat lewat Catat setoran…." />
                 ) : (
                     <ul aria-label="Daftar orang" style={{ listStyle: "none", padding: 0, margin: 0 }}>
                         {h.orang.map((o) => (
                             <li key={o.orang || "tanpa"}>
                                 {/* Nilai utama = nominal yang dipersoalkan; tiga sumber sebaris di judul supaya baris bisa dibandingkan sekilas. */}
                                 <ListItem current={pilih === o.orang} onClick={() => setPilih(o.orang)} nama={namaTampil(o)}
-                                    amount={o.status === "klop" ? "Klop" : o.beda === null ? KOSONG : rp(o.beda)}
+                                    amount={o.status === "klop" ? "Cocok" : o.beda === null ? KOSONG : rp(o.beda)}
                                     title={<><span className="block">Sales {o.laporan ? rp(o.laporan.total) : "tanpa laporan"}</span><span className="block">Kasir {o.setoran ? rp(o.setoran.total) : "belum setor"}</span><span className="block">Incaso {o.pelunasan === null ? "belum terbaca" : rp(o.pelunasan)}</span></>}
                                     meta={o.pelunasan === null ? "Faktur belum terbaca" : `${o.jumlahFaktur ?? 0} faktur`}
                                     badge={badgeOrang(o)} />
@@ -319,7 +320,7 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
                 )}
             </Section>
             {(h.takTeralokasi?.length ?? 0) > 0 && (
-                <Section title="Uang tak teralokasi" subtitle="wajib dijelaskan sebelum Tutup">
+                <Section title="Uang tak teralokasi" subtitle="uang pelunasan yang belum masuk ke faktur; wajib dijelaskan sebelum Tutup hari">
                     <ul className="fi-berkas" aria-label="Uang tak teralokasi">
                         {h.takTeralokasi!.map((e) => {
                             const catat = h.riwayat.penjelasan.filter((p) => p.jenis === "tak_teralokasi" && p.pelunasanId === e.pelunasanId).at(-1);
@@ -334,7 +335,7 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
                                     {catat && <span className="fi-small fi-muted">“{catat.penjelasan}” oleh {catat.oleh}, {waktuWita(catat.pada)} WITA{catat.berlaku === false ? " (tidak berlaku lagi: angka berubah)" : ""}</span>}
                                     <div className="fi-btnrow">
                                         <Button disabled={Boolean(kunciJelaskan)} disabledReason={kunciJelaskan}
-                                            onClick={() => setDialog({ jenis: "jelaskan", target: { jenis: "tak_teralokasi", pelunasanId: e.pelunasanId } })}>
+                                            onClick={() => setDialog({ jenis: "jelaskan", target: { jenis: "tak_teralokasi", pelunasanId: e.pelunasanId, alasan: e.alasan } })}>
                                             {e.dijelaskan ? "Jelaskan ulang…" : "Jelaskan…"}</Button>
                                         {kunciJelaskan && <span className="fi-small fi-why">{kunciJelaskan}</span>}
                                     </div>
@@ -350,7 +351,7 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
                 </Section>
             )}
             {(h.nonKas?.length ?? 0) > 0 && (
-                <Section title="Non-kas" subtitle="retur dan ayat silang, tidak ikut dihitung">
+                <Section title="Non-kas" subtitle="pelunasan tanpa uang (retur dan ayat silang), tidak ikut dihitung">
                     <ul aria-label="Pelunasan non-kas" style={{ listStyle: "none", padding: 0, margin: 0 }}>
                         {h.nonKas!.map((x) => <li key={x.pelunasanId}><ListItem doc={x.nomor} amount={rp(x.chequeAmount)} meta={labelMetode(x.metode)} /></li>)}
                     </ul>
@@ -363,7 +364,7 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
         ? <DetailOrang key={`${tanggal}:${baris.orang}`} h={h} b={baris} tanggal={tanggal} kunciSetoran={kunciSetoran} kunciJelaskan={kunciJelaskan}
             onSetoran={(ganti) => setDialog({ jenis: "setoran", orang: baris.orang, ganti })}
             onJelaskan={() => setDialog({ jenis: "jelaskan", target: { jenis: "selisih", orang: baris.orang } })} />
-        : <EmptyState title="Pilih orang di daftar" message="Tiga sumber per metode, setoran yang diterima, rincian faktur, dan penjelasan tampil di sini." />;
+        : <EmptyState title="Pilih orang di daftar" message="Angka Sales, Kasir, dan Incaso, setoran yang diterima, rincian faktur, dan penjelasannya tampil di sini." />;
 
     const kunciDialog = dialog?.jenis === "tutup" ? kunciTutup : dialog?.jenis === "buka" ? (!izin.buka ? ALASAN.buka : kunciUmum)
         : dialog?.jenis === "hapus" ? (!izin.buka ? ALASAN.hapus : kunciUmum) : dialog?.jenis === "jelaskan" ? kunciJelaskan : kunciSetoran;
@@ -380,16 +381,16 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
                 </MessageStrip>
             )}
             {ragu && (
-                <MessageStrip tone="warn" title={`Hasil ${ragu.aksi} belum pasti.`} onClose={ragu.status === "memeriksa" ? undefined : () => setRagu(null)}>
-                    Server tidak memberi jawaban yang pasti; tidak diulang otomatis.{" "}
+                <MessageStrip tone="warn" title={`Hasil ${ragu.aksi} belum pasti.`} onClose={ragu.status === "selesai" ? () => setRagu(null) : undefined}>
+                    Jawaban server tidak jelas, jadi belum tentu tersimpan. Jangan catat ulang dulu.{" "}
                     {ragu.status === "memeriksa" ? "Memuat ulang untuk memeriksa…"
-                        : ragu.status === "selesai" ? <b>Pemeriksaan sesudah muat ulang: {ragu.teks}</b>
+                        : ragu.status === "selesai" ? <b>Hasil pemeriksaan: {ragu.teks}</b>
                             : <>Data belum bisa dimuat ulang untuk memeriksa ({ragu.teks}).{" "}
                                 <button type="button" className="fi-btn fi-btn--tertiary" onClick={() => void periksaRagu(ragu.aksi, ragu.periksa)}>Periksa lagi</button></>}
                 </MessageStrip>
             )}
             {proses && (
-                <MessageStrip tone="info" title={proses.tujuan === "tutup" ? "Menyegarkan pelunasan sebelum Tutup hari." : "Menyegarkan pelunasan."}>
+                <MessageStrip tone="info" title={proses.tujuan === "tutup" ? "Memuat ulang pelunasan sebelum Tutup hari." : "Memuat ulang pelunasan."}>
                     {proses.teks} · percobaan {proses.percobaan} dari {MAKS_SEGARKAN} (jeda {JEDA_SEGARKAN_MS / 1000} detik).{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={batalBaca}>Batal</button>
                 </MessageStrip>
@@ -397,7 +398,7 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
             {pesanBaca && <MessageStrip tone={pesanBaca.tone} onClose={() => setPesanBaca(null)}>{pesanBaca.teks}</MessageStrip>}
             {load.status === "galat" && (
                 <MessageStrip tone="neg" title="Gagal memuat ulang.">
-                    {load.error} Yang tampil adalah hasil sebelumnya; tulis dikunci. <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatUlang}>Coba lagi</button>
+                    {load.error} Yang tampil adalah hasil sebelumnya; belum bisa mencatat apa pun. <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatUlang}>Coba lagi</button>
                 </MessageStrip>
             )}
             {!L && (
@@ -406,13 +407,13 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
                 </MessageStrip>
             )}
             {ditolak.length > 0 && (
-                <MessageStrip tone="neg" title={`${ditolak.length} pelunasan ditolak pembaca:`}>
-                    {ditolak.map((d) => `${d.nomor || `id ${d.id}`} (${d.pesan || SEBAB_BACA[d.sebab] || "sebab tidak dikenal"})`).join("; ")}. Perbaiki di Accurate; hari tak bisa ditutup sampai terbaca.
+                <MessageStrip tone="neg" title={`${ditolak.length} pelunasan tidak bisa dibaca:`}>
+                    {ditolak.map((d) => `${d.nomor || `id ${d.id}`} (${d.pesan || SEBAB_BACA[d.sebab] || "sebab tidak dikenal"})`).join("; ")}. Perbaiki di Accurate; hari tidak bisa ditutup sampai terbaca.
                 </MessageStrip>
             )}
             {hapusMassal && (
-                <MessageStrip tone="warn" title={`Pembaca menahan penghapusan ${h.baca!.ditolak.length} pelunasan dari cache:`}>
-                    {h.baca!.ditolak.map((d) => d.nomor || `id ${d.id}`).join(", ")}. Hari tak bisa ditutup sampai dikonfirmasi.{" "}
+                <MessageStrip tone="warn" title={`${h.baca!.ditolak.length} pelunasan tidak ada lagi di Accurate:`}>
+                    {h.baca!.ditolak.map((d) => d.nomor || `id ${d.id}`).join(", ")}. Belum dihapus dari Kasir; hari tidak bisa ditutup sampai dikonfirmasi.{" "}
                     {izin.buka
                         ? <Button variant="tertiary" disabled={Boolean(proses || kunciUmum)} disabledReason={kunciUmum ?? "Sedang membaca pelunasan"} onClick={() => setDialog({ jenis: "hapus" })}>Konfirmasi hapus…</Button>
                         : <b>{ALASAN.hapus}</b>}
@@ -431,8 +432,8 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
             <FlexibleColumnLayout list={daftar} detail={detail} detailOpen={baris !== null} onBack={() => setPilih(null)} listLabel="Daftar orang dan uang" detailLabel="Rincian orang" />
             {/* Kaki memuat satu alasan (Tutup hari); alasan setoran yang berbeda tampil di sini supaya tetap terbaca di ponsel. */}
             {kunciSetoran && kunciSetoran !== kunciTutup && <p className="fi-small fi-why">Catat setoran: {kunciSetoran}</p>}
-            <FooterToolbar message={kunciTutup ?? (!L ? "Angka Incaso belum terbaca; Tutup hari… menyegarkan pelunasan dulu."
-                : `Klop ${h.total.klop} dari ${h.total.jumlahOrang} · ${h.segarUntukTutup ? "siap ditutup" : "pelunasan akan disegarkan dulu sebelum ditutup"}`)}>
+            <FooterToolbar message={kunciTutup ?? (!L ? "Angka Incaso belum terbaca; Tutup hari… memuat ulang pelunasan dulu."
+                : `Cocok ${h.total.klop} dari ${h.total.jumlahOrang} · ${h.segarUntukTutup ? "siap ditutup" : "pelunasan akan dimuat ulang dulu sebelum ditutup"}`)}>
                 <Button icon={<HandCoins className="fi-icon" aria-hidden />} disabled={Boolean(kunciSetoran)} disabledReason={kunciSetoran}
                     onClick={() => setDialog({ jenis: "setoran", orang: null })}>Catat setoran…</Button>
                 <Button variant="primary" icon={<Lock className="fi-icon" aria-hidden />} disabled={Boolean(kunciTutup)} disabledReason={kunciTutup} onClick={mulaiTutup}>Tutup hari…</Button>
@@ -453,11 +454,11 @@ const SETOR: Record<Metode, "tunai" | "transfer" | "giro"> = { CASH_OTHER: "tuna
 /** Kalimat arti status (aturan P0.4), tanpa menghitung ulang di klien. */
 function ARTI_STATUS(b: BarisOrang): string {
     const beda = b.beda === null ? "" : rp(b.beda).replace("−", "");
-    if (b.status === null) return "Status terbaca sesudah pelunasan Incaso terbaca lengkap.";
-    if (b.status === "klop") return "Ketiga sumber cocok (setoran boleh dibulatkan ke atas ke Rp 100).";
-    if (b.status === "metode_beda") return `Total cocok, tetapi ${beda} tercatat dengan metode atau bank berbeda. Tidak menahan Tutup; saat Tutup menjadi kasus untuk Finance.`;
+    if (b.status === null) return "Status tampil sesudah pelunasan Incaso terbaca lengkap.";
+    if (b.status === "klop") return "Angka Sales, Kasir, dan Incaso cocok (setoran boleh dibulatkan ke atas ke Rp 100).";
+    if (b.status === "metode_beda") return `Total cocok, tetapi ${beda} tercatat dengan metode atau bank berbeda. Hari tetap bisa ditutup; sesudah itu menjadi kasus untuk Finance.`;
     if (b.status === "menunggu_posting") {
-        return `Setoran sama dengan laporan Sales; ${beda} belum diinput Incaso ke Accurate. Tidak menahan Tutup; menjadi kasus bila belum masuk sampai hari kerja berikutnya 20.00 WITA.${b.metodeBeda ? " Metode atau bank juga berbeda." : ""}`;
+        return `Setoran sama dengan laporan Sales; ${beda} belum diinput Incaso ke Accurate. Hari tetap bisa ditutup; menjadi kasus bila belum masuk sampai hari kerja berikutnya 20.00 WITA.${b.metodeBeda ? " Metode atau bank juga berbeda." : ""}`;
     }
     if (b.status === "belum_setor") return `Belum ada setoran Kasir, padahal ${beda} dilaporkan atau sudah diinput. Catat setoran atau jelaskan sebelum Tutup.`;
     if (b.status === "setoran_tanpa_pelunasan") return "Ada setoran tanpa laporan Sales dan tanpa pelunasan. Wajib dijelaskan sebelum Tutup.";
@@ -474,8 +475,8 @@ function TigaSumber({ b }: { b: BarisOrang }) {
             b.pelunasanPerBank && (b.pelunasanPerBank[x] ?? "0"), "bank"] as [string, string | null, string | null, string | null, "bank"]) : []),
     ]);
     return (
-        <div className="overflow-x-auto max-sm:[--cell-px:6px]" tabIndex={0} role="region" aria-label="Tabel tiga sumber">
-            <table className="fi-table" aria-label="Tiga sumber per metode">
+        <div className="overflow-x-auto max-sm:[--cell-px:6px]" tabIndex={0} role="region" aria-label="Tabel Sales, Kasir, dan Incaso">
+            <table className="fi-table" aria-label="Sales, Kasir, dan Incaso per metode">
                 <thead><tr><th scope="col">Metode</th>{["Sales", "Kasir", "Incaso"].map((x) => <th key={x} scope="col" style={{ textAlign: "end" }}>{x}</th>)}</tr></thead>
                 <tbody>
                     {isi.map(([label, l, k, i, bank]) => (
@@ -541,9 +542,9 @@ function DetailOrang({ h, b, tanggal, kunciSetoran, kunciJelaskan, onSetoran, on
                     <MessageStrip tone="warn" title="Salesman faktur tak dikenal:">ID Accurate {b.salesmanIdTakDikenal!.join(", ")} belum ada di data pegawai; pelunasannya masuk Tanpa salesman.</MessageStrip>
                 )}
                 {b.orang === "" && (
-                    <MessageStrip tone="info" title="Tanpa salesman.">Faktur yang dilunasi tidak bersalesman. Setoran tidak bisa dicatat untuk Tanpa salesman; jelaskan, atau perbaiki salesman faktur di Accurate.</MessageStrip>
+                    <MessageStrip tone="info" title="Tanpa salesman.">Faktur yang dilunasi tidak punya salesman. Setoran tidak bisa dicatat untuk Tanpa salesman; jelaskan, atau perbaiki salesman faktur di Accurate.</MessageStrip>
                 )}
-                <Section title="Tiga sumber per metode" subtitle="dalam rupiah">
+                <Section title="Sales, Kasir, dan Incaso per metode" subtitle="dalam rupiah">
                     <TigaSumber b={b} />
                     <div className="fi-sect-in grid gap-2">
                         <p className="fi-small fi-muted">{ARTI_STATUS(b)}</p>

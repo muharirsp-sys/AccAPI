@@ -21,16 +21,16 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     const body = await req.json().catch(() => ({})) as { exceptionId?: number; aksi?: string; alasan?: string; isi?: number };
     const exceptionId = Number(body.exceptionId);
     if (!Number.isInteger(id) || !Number.isInteger(exceptionId))
-        return NextResponse.json({ error: "id wave dan exceptionId wajib angka." }, { status: 400 });
+        return NextResponse.json({ error: "Masalah tidak dikenali. Muat ulang halaman." }, { status: 400 });
     if (body.aksi !== "selesai" && body.aksi !== "abaikan" && body.aksi !== "isi")
-        return NextResponse.json({ error: "aksi harus selesai | abaikan | isi" }, { status: 400 });
+        return NextResponse.json({ error: "Tindakan tidak dikenal. Muat ulang halaman." }, { status: 400 });
     const isi = Number(body.isi);
     if (body.aksi === "isi" && !(Number.isInteger(isi) && isi >= 1 && isi <= 10000))
-        return NextResponse.json({ error: "isi per karton wajib bilangan bulat 1-10000." }, { status: 400 });
+        return NextResponse.json({ error: "Isi per karton harus angka bulat 1 sampai 10000." }, { status: 400 });
     const alasan = body.aksi === "isi" ? `isi per karton diisi ${isi}` : String(body.alasan ?? "").trim();
     // Mengabaikan = menerima angka yang dipertanyakan; tanpa alasan, jejaknya tidak bisa dipertanggungjawabkan.
     if (body.aksi === "abaikan" && alasan.length < 5)
-        return NextResponse.json({ error: "alasan wajib diisi (min 5 karakter)." }, { status: 400 });
+        return NextResponse.json({ error: "Isi alasan minimal 5 karakter." }, { status: 400 });
     const status = body.aksi === "abaikan" ? "diabaikan" : "selesai";
     const aktor = gate.session!.user.id;
 
@@ -58,14 +58,14 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
                 `SELECT status::text FROM wave_exception WHERE id = $1 AND wave_id = $2`, [exceptionId, id]);
             await client.query("ROLLBACK");
             return ada.rowCount
-                ? NextResponse.json({ error: `Exception sudah ditandai ${ada.rows[0].status} di layar lain. Muat ulang halaman.` }, { status: 409 })
-                : NextResponse.json({ error: "Exception tidak ada di wave ini." }, { status: 404 });
+                ? NextResponse.json({ error: `Masalah ini sudah ditandai ${ada.rows[0].status} di layar lain. Muat ulang halaman.` }, { status: 409 })
+                : NextResponse.json({ error: "Masalah ini tidak ada di wave ini." }, { status: 404 });
         }
         const e = r.rows[0];
         if (body.aksi === "isi") {
             if (e.jenis !== "KONVERSI_TIDAK_ADA") {
                 await client.query("ROLLBACK");
-                return NextResponse.json({ error: "Isi per karton hanya untuk exception \"Isi per karton belum ada\"." }, { status: 400 });
+                return NextResponse.json({ error: "Isi per karton hanya bisa diisi untuk masalah \"Isi per karton belum ada\"." }, { status: 400 });
             }
             // Hanya mengisi yang KOSONG: nilai master yang sudah ada tidak pernah ditimpa dari layar ini.
             const it = await client.query<{ isi: number | null }>(
@@ -83,7 +83,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
         return NextResponse.json({ ok: true, status });
     } catch (e) {
         await client.query("ROLLBACK").catch(() => {});
-        return NextResponse.json({ error: "Gagal menutup exception", detail: String(e) }, { status: 500 });
+        return NextResponse.json({ error: "Gagal menutup masalah", detail: String(e) }, { status: 500 });
     } finally {
         client.release();
     }

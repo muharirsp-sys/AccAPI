@@ -41,7 +41,7 @@ const LABEL: Record<Kunci, string> = { nomor: "Nomor surat terakhir", template: 
 const bulat = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
 /** Lompatan nomor sebesar ini wajib diketik ulang: nomor tidak bisa diturunkan lagi bulan ini (D-05), jadi salah ketik 310 untuk 31 permanen. */
 const LOMPAT_KETIK_ULANG = 50;
-const KUNCI_OP = "Hasil operasi terakhir belum pasti; tunggu data dimuat ulang sebelum mengulang atau menyimpan.";
+const KUNCI_OP = "Hasil perubahan terakhir belum pasti. Tunggu data dimuat ulang sebelum mengulang atau menyimpan.";
 
 export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
     const izin = izinPembayaran(permKeys);
@@ -75,7 +75,7 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
         // Bulan baru: urutan tersimpan masih milik bulan lalu (efektif ≠ tersimpan). Server membuang nomor yang SAMA dengan urutan
         // tersimpan sebagai "tidak berubah" (sppd.py), jadi isian itu tidak akan pernah berlaku — tolak sebelum Simpan.
         // ponytail: perbaikan tuntas = server membandingkan dengan urutan BERLAKU bulan ini (lintas slice).
-        else if (no === s.settings.last_sequence && no !== s.efektif) galat.nomor = `Nomor ${String(no).padStart(3, "0")} sama dengan nomor terakhir ${periodeTersimpan(s)}; server membacanya sebagai “tidak berubah”, jadi nomor terakhir ${bulanIni} tetap ${String(s.efektif).padStart(3, "0")}. Isi nomor lain, atau kembalikan ke ${s.efektif} bila hanya ingin menyimpan isian lain.`;
+        else if (no === s.settings.last_sequence && no !== s.efektif) galat.nomor = `Nomor ${String(no).padStart(3, "0")} sama dengan nomor terakhir ${periodeTersimpan(s)}; ini dianggap tidak berubah, jadi nomor terakhir ${bulanIni} tetap ${String(s.efektif).padStart(3, "0")}. Isi nomor lain, atau kembalikan ke ${s.efektif} bila hanya ingin menyimpan isian lain.`;
         galat.template = galatTemplat(nilai("template"));
         if (!/^\d{4}-\d{2}-\d{2}$/.test(nilai("jaminan"))) galat.jaminan = "Isi tanggal jaminan yang valid.";
         const jt = bulat(nilai("jatuhTempo"));
@@ -144,7 +144,7 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
     };
     const tidakPasti = (nomor?: boolean) => {
         setKunciOp(nomor ? { lap: lap.data, set: set.data } : { lap: lap.data });
-        setPesan({ tone: "warn", judul: "Hasil operasi belum pasti.", isi: "Data dimuat ulang; periksa hasilnya sebelum mengulang. Operasi data dan Simpan dikunci sampai data terbaca ulang." });
+        setPesan({ tone: "warn", judul: "Hasilnya belum pasti.", isi: "Data dimuat ulang; periksa hasilnya sebelum mengulang. Ubah data dan Simpan belum bisa dipakai sampai data terbaca ulang." });
         muatLap(); if (nomor) muatSet();
     };
 
@@ -174,11 +174,11 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
     );
 
     let setelan: ReactNode;
-    if (set.status === "galat" && !s) setelan = <ErrorState title="Setelan SPPD gagal dimuat" message={`${set.error} Simpan dikunci agar nomor tidak mundur; isian tidak ditampilkan karena bukan nilai tersimpan.`} onRetry={muatSet} />;
+    if (set.status === "galat" && !s) setelan = <ErrorState title="Setelan SPPD gagal dimuat" message={`${set.error} Simpan belum bisa dipakai agar nomor tidak mundur.`} onRetry={muatSet} />;
     else if (!s) setelan = <Skeleton rows={5} label="Memuat setelan" />;
     else setelan = (
         <div className={set.status === "memuat" ? "fi-sect-in fi-busy" : "fi-sect-in"}>
-            {set.status === "galat" && <MessageStrip tone="neg" title="Setelan gagal dimuat ulang.">{set.error} Yang tampil hasil sebelumnya; Simpan dikunci. <Button variant="tertiary" onClick={muatSet}>Coba lagi</Button></MessageStrip>}
+            {set.status === "galat" && <MessageStrip tone="neg" title="Setelan gagal dimuat ulang.">{set.error} Yang tampil hasil sebelumnya; Simpan belum bisa dipakai. <Button variant="tertiary" onClick={muatSet}>Coba lagi</Button></MessageStrip>}
             <div className="fi-formgrid">
                 {bidang("nomor", { help: `Nomor tertinggi yang sudah terbit ${bulanIni}: ${String(s.efektif).padStart(3, "0")}. Urutan diulang tiap bulan menurut tanggal bayar (bulan baru mulai 001); di bulan yang sama hanya boleh naik, dan nomor di antaranya tidak akan terbit.${s.efektif !== s.settings.last_sequence ? ` Urutan ${periodeTersimpan(s)} berakhir di ${s.settings.last_sequence}.` : ""}` })}
                 {bidang("template", { mono: true, type: "text", help: "Isian: {seq:03d} nomor urut, {roman_month} bulan Romawi, {year} tahun." })}
@@ -186,7 +186,7 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
                 {bidang("jatuhTempo", { help: "1–24" })}
                 {bidang("perHalaman", { help: "1–20 penerima, lalu pindah halaman manual. Halaman 1 (bersama kepala surat) muat ±6." })}
             </div>
-            <KeyValues items={[["Pratinjau nomor berikutnya", <b key="p" className="fi-mono">{pratinjau || KOSONG}</b>], ["Penandatangan dan kop", "mengikuti templat DOCX Bank Panin; tidak diubah dari sini"]]} />
+            <KeyValues items={[["Pratinjau nomor berikutnya", <b key="p" className="fi-mono">{pratinjau || KOSONG}</b>], ["Penandatangan dan kop", "mengikuti template Word Bank Panin; tidak diubah dari sini"]]} />
             <div className="fi-btnrow" role="group" aria-label="Tes unduh contoh Word">
                 {galatContoh ? (
                     <>
@@ -201,7 +201,7 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
                 )}
                 <span className="fi-small fi-subtle">Penerima contoh, nomor bertanda CONTOH-; nomor urut tidak terpakai. Isian yang belum disimpan ikut dipakai.</span>
             </div>
-            {izin.setelan && <MessageStrip tone="info" title="Baca saja.">{izin.setelan}</MessageStrip>}
+            {izin.setelan && <MessageStrip tone="info" title="Hanya bisa dilihat.">{izin.setelan}</MessageStrip>}
         </div>
     );
 
@@ -221,10 +221,10 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
                             <div className="fi-kcards" role="group" aria-label="Kecocokan nama principal">
                                 <div className="fi-kc" style={{ cursor: "default" }}><span>Cocok</span><b>{lap.data.matched.length}</b></div>
                                 <div className="fi-kc" style={{ cursor: "default" }}><span>Tidak cocok</span><b>{lap.data.unmatched.length}</b></div>
-                                <div className="fi-kc" style={{ cursor: "default" }}><span>Ambigu</span><b>{lap.data.ambiguous.length}</b></div>
+                                <div className="fi-kc" style={{ cursor: "default" }}><span>Lebih dari satu cocok</span><b>{lap.data.ambiguous.length}</b></div>
                                 <div className="fi-kc" style={{ cursor: "default" }}><span>Rekening kosong</span><b>{lap.data.empty_rekening.length}</b></div>
                             </div>
-                            {[...lap.data.unmatched.map((n) => [n, "tidak cocok dengan master"]), ...lap.data.ambiguous.map((n) => [n, "ambigu · lebih dari satu rekening cocok"])].map(([n, k]) => (
+                            {[...lap.data.unmatched.map((n) => [n, "tidak cocok dengan master"]), ...lap.data.ambiguous.map((n) => [n, "lebih dari satu rekening cocok"])].map(([n, k]) => (
                                 <div key={n} className="fi-page-bar">
                                     <span><b>{n}</b> <span className="fi-small fi-subtle">{k}</span></span><span className="fi-spacer" />
                                     <Button disabled={Boolean(izin.gantiNama) || opTerkunci} disabledReason={izin.gantiNama ?? KUNCI_OP} onClick={() => { setNamaLama(n); setDialog("ganti"); }}>Samakan nama…</Button>
@@ -255,7 +255,7 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
 
     return (
         <RangkaPembayaran halaman="format" judul="Format SPPD Bank Panin" permKeys={permKeys}
-            deskripsi="Nomor dan setelan Surat Perintah Penarikan Dana (SPPD) Bank Panin, data rekening principal, dan operasi data yang selalu dipratinjau dulu."
+            deskripsi="Nomor dan setelan Surat Perintah Penarikan Dana (SPPD) Bank Panin, data rekening principal, dan perubahan data yang selalu dipratinjau dulu."
             aksi={<>
                 {berubah.length > 0 && <span className="fi-draft">Draf belum disimpan</span>}
                 <Button variant="icon" aria-label="Muat ulang" icon={<RefreshCw className="fi-icon" aria-hidden />} busy={set.status === "memuat" && Boolean(s)} onClick={() => { muatSet(); muatBank(); muatLap(); }} />
@@ -264,15 +264,15 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
                 <div><dt>Nomor berikutnya</dt><dd className="fi-mono">{s ? (pratinjau || KOSONG) : KOSONG}</dd></div>
                 <div><dt>Terakhir diubah oleh</dt><dd>{s?.settings.updated_by ? namaAkun(s.settings.updated_by) : KOSONG}</dd></div>
             </dl>
-            <AnchorBar anchors={[{ id: "nomor", label: "Nomor & surat" }, { id: "rekening", label: "Data rekening" }, { id: "operasi", label: "Operasi data" }, { id: "riwayat", label: "Riwayat" }]} />
+            <AnchorBar anchors={[{ id: "nomor", label: "Nomor & surat" }, { id: "rekening", label: "Data rekening" }, { id: "operasi", label: "Ubah data" }, { id: "riwayat", label: "Riwayat" }]} />
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.judul} onClose={() => setPesan(null)}>{pesan.isi}</MessageStrip>}
             {saran.length > 0
-                ? <Pendamping saran={saran} onAksi={onAksi} label="Kesehatan data rekening SPPD" />
+                ? <Pendamping saran={saran} onAksi={onAksi} label="Pemeriksaan data rekening SPPD" />
                 : lap.status === "siap" && lap.data && bank.data?.length ? <MessageStrip tone="pos" title={`${lap.data.matched.length} principal di rekaman cocok dengan master rekening.`}>Pengajuan Bank Panin siap dibuat.</MessageStrip> : null}
 
             <Section id="nomor" title="Nomor & surat">{setelan}</Section>
             <Section id="rekening" title="Data rekening principal" subtitle="master Excel “Data No Rekening Principle”" actions={<Database className="fi-icon" aria-hidden />}>{rekening}</Section>
-            <Section id="operasi" title="Operasi data" subtitle="selalu Pratinjau → Terapkan">
+            <Section id="operasi" title="Ubah data" subtitle="selalu pratinjau dulu, baru Terapkan">
                 <div className="fi-sect-in">
                     <div className="fi-btnrow">
                         {operasi.map((o) => <Button key={o.k} icon={o.ikon} disabled={Boolean(o.alasan) || opTerkunci} disabledReason={o.alasan ?? KUNCI_OP} onClick={() => { setNamaLama(""); setDialog(o.k); }}>{o.label}</Button>)}
@@ -285,8 +285,7 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
             </Section>
             <Section id="riwayat" title="Riwayat" subtitle="nilai lama → baru" actions={<History className="fi-icon" aria-hidden />}>
                 <div className="fi-sect-in">
-                    <VariantNote bl="BL-33">Riwayat setelan belum disimpan server (hanya catatan audit internal). Setelah simpan, layar ini menampilkan nilai lama → baru
-                        sekali di pesan sukses; bila BL-33 masuk, daftar riwayat dengan nomor lama dan baru tampil di sini.</VariantNote>
+                    <VariantNote bl="BL-33">Riwayat perubahan setelan belum bisa dilihat di sini. Nilai lama → baru hanya tampil sekali di pesan berhasil sesudah Simpan.</VariantNote>
                 </div>
             </Section>
 

@@ -502,7 +502,7 @@ test("PG O1 pratinjau: harga dari cabang PELANGGAN (branch_id badan diabaikan); 
         const ditolak = await pratinjau("u-admin", { ...ORDER("C-A001-KN", []), lines: [{ code: "K-04", unit: "PCS", quantity: "1", price: "9000" }, baris] });
         assert.deepEqual([ditolak.status, ditolak.body.kode], [409, "HARGA_PETUGAS_TIDAK_DIIZINKAN"], JSON.stringify(ditolak.body));
         assert.deepEqual(ditolak.body.barang, [{ code: baris.code, unit: baris.unit, hargaMaster }]);
-        assert.match(String(ditolak.body.error), /Harga petugas hanya untuk barang TANPA harga master/);
+        assert.match(String(ditolak.body.error), /Harga petugas hanya untuk barang tanpa harga master/);
     }
     // Petugas internal (order.view) = semua cabang: pelanggan HEINZ diterima dengan harga HEINZ (bukan default 11500).
     const adm = await pratinjau("u-admin", ORDER("C-C003-HZ", [["H-01", "PCS"]]));
@@ -564,7 +564,7 @@ test("PG O1 /api/orders/harga: CRON = semua cabang + harga beku -> payload faktu
     const payload = m.faktur.buildInvoicePayload(order, { unitIds: new Map([["PCS", 50]]), branchId: 101, typeAutoNumber: 7 });
     assert.equal(payload.detailItem[0].unitPrice, 7207);
     assert.throws(() => m.faktur.buildInvoicePayload({ ...order, result: { pending_price: true } }, { unitIds: new Map([["PCS", 50]]), branchId: 101, typeAutoNumber: 7 }),
-        /needs_price/, "order tanpa harga tetap tidak bisa difakturkan");
+        /Harga order ini belum lengkap/, "order tanpa harga tetap tidak bisa difakturkan");
 });
 
 // =========================================================================== pencarian
@@ -1029,7 +1029,7 @@ test("PG O1 putaran 2: /api/orders/harga mode bonus — barang bonus = syarat ba
     const cron = { authorization: "Bearer rahasia-o1" };
     const tanya = (bonus: unknown, lines: unknown[] = []) => panggil(m.hargaRoute.POST(req("POST", "/api/orders/harga",
         { customer_no: "C-A001-KN", order_date: "2026-10-12", lines, bonus }, cron)));
-    for (const [kode, alasan] of [["H-01", /barang cabang HEINZ/], ["K-02", /suspended/], ["A-01", /tanpa cabang \(tag "ASSET"/], ["NOPE", /tidak ada di master/]] as const) {
+    for (const [kode, alasan] of [["H-01", /barang cabang HEINZ/], ["K-02", /nonaktif di Accurate/], ["A-01", /tanpa cabang \(tag "ASSET"/], ["NOPE", /tidak ada di data Accurate/]] as const) {
         const r = await tanya([kode]);
         assert.deepEqual([r.status, r.body.kode], [409, "BONUS_TIDAK_BISA_DIORDER"], kode);
         assert.match(String((r.body.bonus as Array<{ alasan: string }>)[0].alasan), alasan, kode);

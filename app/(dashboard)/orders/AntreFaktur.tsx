@@ -1,5 +1,5 @@
 /*
- * Tujuan: Dialog "Antrekan faktur untuk Order …?" (it06 `antre1`, pengganti JSON payload + "Masukkan ke antrean faktur"): pelanggan,
+ * Tujuan: Dialog "Masukkan faktur Order … ke antrean?" (it06 `antre1`, pengganti JSON payload + "Masukkan ke antrean faktur"): pelanggan,
  *   cabang/seri faktur, tanggal faktur, nilai + PPN, hasil cek harga, dan SALESMAN WAJIB dipilih (C7: satu per order, disalin ke setiap
  *   baris faktur). Payload teknis di bagian terlipat hanya untuk Admin (pemegang users.manage, sama dengan catatan varian).
  * Caller: ./OrderDetail.tsx (dipasang hanya saat dibuka, sehingga setiap pembukaan memuat ulang pratinjau).
@@ -31,7 +31,7 @@ async function pratinjau(id: string, salesman: string): Promise<{ load: Load<Pra
     const j = await nextApi(`/api/orders/${encodeURIComponent(id)}/invoice`, { queue: false, ...(salesman ? { salesman } : {}) });
     if (!sukses(j)) {
         const kode = galatDariJawaban(j).kode;
-        return { load: { status: "galat", error: pesanJawaban(j, "Payload faktur gagal dibuat.") }, kode: kodeDikenal(kode) ? kode : undefined };
+        return { load: { status: "galat", error: pesanJawaban(j, "Isi faktur gagal disiapkan.") }, kode: kodeDikenal(kode) ? kode : undefined };
     }
     return { load: { status: "siap", data: { payload: (j.data.payload ?? {}) as Record<string, unknown>, branch: (j.data.branch ?? null) as Pratinjau["branch"], salesman: (j.data.salesman ?? null) as Pratinjau["salesman"] } } };
 }
@@ -87,10 +87,10 @@ export function AntreFaktur({ order, hargaBeda, admin = false, onClose, onSelesa
         : daftarDibaca?.untuk === cabangId && daftarDibaca.versi === versiDaftar ? daftarDibaca.load : { status: "memuat" };
     const net = Number(order.result?.net ?? NaN);
     const tutupAlasan = daftar.status === "memuat" ? "Daftar salesman sedang dimuat"
-        : daftar.status === "galat" ? "Daftar salesman gagal dimuat; tutup lalu coba lagi"
+        : daftar.status === "galat" ? "Daftar salesman gagal dimuat; tutup, lalu coba lagi"
             : !salesman ? "Pilih salesman dulu"
-                : cekKini.status === "memuat" ? "Pemeriksaan payload sedang berjalan"
-                    : cekKini.status === "galat" ? "Payload faktur belum lulus pemeriksaan" : undefined;
+                : cekKini.status === "memuat" ? "Isi faktur sedang diperiksa"
+                    : cekKini.status === "galat" ? "Isi faktur belum lolos pemeriksaan" : undefined;
 
     async function antrekan() {
         const j = await nextApi(`/api/orders/${encodeURIComponent(order.id)}/invoice`, { queue: true, salesman });
@@ -99,25 +99,25 @@ export function AntreFaktur({ order, hargaBeda, admin = false, onClose, onSelesa
         if (!sukses(j)) {
             // 409 = keadaan di server berbeda dari yang dilihat layar (mis. order sudah diantrekan dari tab lain): baca ulang status.
             if (j.status === 409) onMuatUlang?.();
-            throw new Error(pesanJawaban(j, "Order tidak diantrekan."));
+            throw new Error(pesanJawaban(j, "Faktur belum masuk antrean."));
         }
         if (j.data.queued === false && j.data.posted) { onSelesai({ jenis: "terposting", pesan: String(j.data.pesan ?? "Faktur order ini sudah ada di Accurate.") }); return; }
         onSelesai({ jenis: "antre" });
     }
 
     return (
-        <ConfirmDialog open onClose={onClose} tag="Order Masuk · Antrean Faktur" title={`Antrekan faktur untuk ${nomorOrder(order.id)}?`}
-            description="Faktur belum dibuat. Fakturist mengirimnya dari Antrean Faktur; sebelum dikirim barisnya masih bisa dibuang di sana."
+        <ConfirmDialog open onClose={onClose} tag="Order Masuk · Antrean Faktur" title={`Masukkan faktur ${nomorOrder(order.id)} ke antrean?`}
+            description="Faktur belum dibuat. Fakturist mengirimnya dari Antrean Faktur. Sebelum dikirim, barisnya masih bisa dibuang di sana."
             facts={[
                 ["Pelanggan", `${order.outlet} · ${order.customer_no}`],
                 ["Cabang", terakhir?.branch?.branchName ? `${terakhir.branch.branchName} · seri faktur cabang ini` : cekKini.status === "memuat" ? "memeriksa…" : KOSONG],
                 ["Tanggal faktur", `${tanggalWita(order.order_date)} (tanggal order; bisa diganti saat Kirim)`],
                 ["Nilai", Number.isFinite(net) ? `Netto ${rupiah(net)} + PPN ${Math.round(PPN * 100)}% = ${rupiah(Math.round(net * (1 + PPN)))} (estimasi)` : KOSONG],
-                ["Harga", hargaBeda === null ? "harga master tidak terbaca" : hargaBeda === 0 ? "sama dengan master" : `${hargaBeda} barang beda dari master, tetap diantrekan`],
+                ["Harga", hargaBeda === null ? "harga master tidak terbaca" : hargaBeda === 0 ? "sama dengan master" : `${hargaBeda} barang beda dari master, tetap masuk antrean`],
                 ["Salesman", cekKini.status === "siap" && cekKini.data?.salesman ? `${cekKini.data.salesman.number} · ${cekKini.data.salesman.name}, di setiap baris faktur` : salesman ? "memeriksa…" : "belum dipilih"],
             ]}
-            confirmLabel="Antrekan" confirmDisabled={tutupAlasan} onConfirm={antrekan}>
-            <FormField label="Salesman" required help={`${cabangNama ? `Hanya salesman cabang ${cabangNama} (cabang pelanggan order ini). ` : ""}Satu salesman untuk seluruh order, disalin ke setiap baris faktur (Accurate menyimpan sales per baris).`}>
+            confirmLabel="Masukkan ke antrean" confirmDisabled={tutupAlasan} onConfirm={antrekan}>
+            <FormField label="Salesman" required help={`${cabangNama ? `Hanya salesman cabang ${cabangNama} (cabang pelanggan order ini). ` : ""}Satu salesman untuk seluruh order, dipakai di setiap baris faktur.`}>
                 {(a) => daftar.status === "memuat" ? <Skeleton rows={1} label="Memuat daftar salesman" /> : (
                     <select {...a} className="fi-input" value={salesman} disabled={daftar.status !== "siap"} onChange={(e) => setSalesman(e.target.value)}>
                         <option value="">Pilih salesman</option>
@@ -128,17 +128,17 @@ export function AntreFaktur({ order, hargaBeda, admin = false, onClose, onSelesa
             {daftar.status === "galat" && <MessageStrip tone="neg" title="Daftar salesman gagal dimuat.">{daftar.error}{" "}{cabangId !== null && <Button variant="tertiary" onClick={() => setVersiDaftar((v) => v + 1)}>Coba lagi</Button>}</MessageStrip>}
             {daftar.status === "siap" && (daftar.data ?? []).length === 0 && (
                 <MessageStrip tone="warn" title={cabangNama ? `Belum ada salesman aktif di cabang ${cabangNama}.` : "Belum ada salesman aktif di cabang pelanggan."}>
-                    Faktur harus memakai salesman cabang pelanggan. Tambahkan atau aktifkan karyawan itu di Accurate, lalu sinkronkan master pegawai.
+                    Faktur harus memakai salesman cabang pelanggan. Tambahkan atau aktifkan karyawan itu di Accurate, lalu sinkronkan data pegawai.
                 </MessageStrip>
             )}
             {cekKini.status === "galat" && (cek?.kode
-                ? <MessageStrip tone="neg" title="Salesman ini ditolak server.">{cekKini.error}</MessageStrip>
-                : <MessageStrip tone="neg" title="Payload faktur belum lulus pemeriksaan.">{cekKini.error}</MessageStrip>)}
+                ? <MessageStrip tone="neg" title="Salesman ini tidak bisa dipakai.">{cekKini.error}</MessageStrip>
+                : <MessageStrip tone="neg" title="Isi faktur belum lolos pemeriksaan.">{cekKini.error}</MessageStrip>)}
             {/* Catatan varian BL-19/BL-23 dipindah ke badan halaman order (audit No 80: tidak di dalam dialog tulis). */}
             {admin && terakhir && (
 
                 <details className="fi-small">
-                    <summary>Lihat payload teknis</summary>
+                    <summary>Lihat isi kiriman (untuk IT)</summary>
                     <pre className="fi-mono" style={{ maxHeight: "16rem", overflow: "auto", whiteSpace: "pre", maxWidth: "100%" }}>{JSON.stringify(terakhir.payload, null, 2)}</pre>
                 </details>
             )}

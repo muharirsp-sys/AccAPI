@@ -41,23 +41,23 @@ function parseItemIds(formData: FormData) {
 export async function POST(request: Request, context: Context) {
     try {
         const actor = await requireOffSession();
-        if (!actor) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
         // Owner 3 Nov 2026: Potong Tagihan dicatat Incaso (potong_tagihan), cara bayar lain oleh Keuangan (finance_payment).
         // Di sini cukup salah satu; kunci yang tepat dicek setelah cara bayar item terpilih diketahui.
         const gate = await resolveRequestPermissionsH();
         if (gate.response) return gate.response;
-        if (!gate.perms.has(IZIN_BAYAR) && !gate.perms.has(IZIN_POTONG)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        if (!gate.perms.has(IZIN_BAYAR) && !gate.perms.has(IZIN_POTONG)) return NextResponse.json({ error: "Akun Anda belum punya izin untuk tindakan ini." }, { status: 403 });
         const { id } = await context.params;
         const data = await getBatchWithItems(id);
-        if (!data) return NextResponse.json({ ok: false, error: "Batch not found" }, { status: 404 });
+        if (!data) return NextResponse.json({ ok: false, error: "Batch tidak ditemukan." }, { status: 404 });
         if (actor.role !== "admin" && await isOffPeriodClosedForBatch(data.batch)) {
-            return NextResponse.json({ ok: false, error: "Periode ini sudah ditutup dan tidak dapat diubah." }, { status: 409 });
+            return NextResponse.json({ ok: false, error: "Periode ini sudah ditutup, jadi tidak bisa diubah." }, { status: 409 });
         }
         if (data.batch.smStatus !== "Approved by SM" || data.batch.claimStatus !== "Approved") {
-            return NextResponse.json({ ok: false, error: "Batch belum lengkap approval SM dan Claim." }, { status: 409 });
+            return NextResponse.json({ ok: false, error: "Batch belum disetujui SM dan Klaim." }, { status: 409 });
         }
         if (data.batch.omStatus !== "Approved") {
-            return NextResponse.json({ ok: false, error: "Batch belum Approved by OM." }, { status: 409 });
+            return NextResponse.json({ ok: false, error: "Batch belum disetujui OM." }, { status: 409 });
         }
         if (!canProcessFinancePayment(data.batch)) {
             return NextResponse.json({ ok: false, error: "Batch tidak sedang menunggu pembayaran Keuangan." }, { status: 409 });
@@ -75,7 +75,7 @@ export async function POST(request: Request, context: Context) {
 
         const selectedItems = data.items.filter((item) => itemIds.includes(item.id));
         if (selectedItems.length !== itemIds.length) {
-            return NextResponse.json({ ok: false, error: "Item pembayaran tidak valid untuk batch ini." }, { status: 400 });
+            return NextResponse.json({ ok: false, error: "Ada item yang bukan dari batch ini. Muat ulang, lalu pilih lagi." }, { status: 400 });
         }
         const alreadyPaid = selectedItems.filter((item) => item.financePaymentStatus === "paid" || item.financePaymentId);
         if (alreadyPaid.length > 0) {
@@ -88,13 +88,13 @@ export async function POST(request: Request, context: Context) {
         const paymentMethod = methods[0];
         const potong = paymentMethod === "Potong Tagihan";
         if (!gate.perms.has(potong ? IZIN_POTONG : IZIN_BAYAR)) {
-            return NextResponse.json({ ok: false, error: potong ? "Item Potong Tagihan dicatat oleh Incaso." : "Item ini dibayar oleh Keuangan; Incaso hanya mencatat Potong Tagihan." }, { status: 403 });
+            return NextResponse.json({ ok: false, error: potong ? "Item Potong Tagihan dicatat oleh Incaso." : "Item ini dibayar oleh Keuangan. Incaso hanya mencatat Potong Tagihan." }, { status: 403 });
         }
         let alokasi: AlokasiPotong[] = [];
         let nomorResmi = new Map<string, string>(); // kunci nomor -> nomor faktur resmi (huruf sesuai Accurate) untuk PDF
         const itemPotong = selectedItems.map((item) => ({ id: item.id, itemNo: item.itemNo, toko: item.toko, nominal: Number(item.nominal || 0) }));
         if (potong) {
-            try { alokasi = parseAlokasi(formData.get("alokasi")); } catch { return NextResponse.json({ ok: false, error: "Rincian faktur tidak valid." }, { status: 400 }); }
+            try { alokasi = parseAlokasi(formData.get("alokasi")); } catch { return NextResponse.json({ ok: false, error: "Rincian faktur tidak terbaca. Periksa lagi, lalu coba lagi." }, { status: 400 }); }
             const nomor = alokasi.map((a) => a.nomorFaktur);
             const faktur = await cariFakturPotong(nomor);
             const hasil = periksaAlokasi({ items: itemPotong, alokasi, faktur, terpakai: await potonganTerpakai(nomor) });
@@ -108,8 +108,8 @@ export async function POST(request: Request, context: Context) {
         let uploadedProofName: string | null = null;
         if (hasProof) {
             const proofFile = proof as File;
-            if (!proofMimeOk(proofFile.type)) return NextResponse.json({ ok: false, error: "File bukti pembayaran harus PDF/PNG/JPG/JPEG." }, { status: 400 });
-            if (proofFile.size > 5 * 1024 * 1024) return NextResponse.json({ ok: false, error: "Ukuran file maksimal 5MB." }, { status: 400 });
+            if (!proofMimeOk(proofFile.type)) return NextResponse.json({ ok: false, error: "Bukti pembayaran harus PDF, PNG, JPG, atau JPEG." }, { status: 400 });
+            if (proofFile.size > 5 * 1024 * 1024) return NextResponse.json({ ok: false, error: "Ukuran berkas maksimal 5 MB." }, { status: 400 });
             uploadedProofName = proofFile.name;
         }
 
@@ -249,8 +249,8 @@ export async function POST(request: Request, context: Context) {
             message: potong
                 ? (isFullyPaid ? "Potong tagihan dicatat. Pengajuan lunas dan dikirim ke verifikasi final Klaim." : "Potong tagihan dicatat. Item lain pengajuan ini masih menunggu pembayaran.")
                 : isFullyPaid
-                ? "Pembayaran lunas dan dikirim ke Claim Final Verification."
-                : "Pembayaran berhasil dicatat. Pengajuan masih Partial Paid di Keuangan.",
+                ? "Pembayaran lunas dan dikirim ke verifikasi final Klaim."
+                : "Pembayaran tercatat. Pengajuan masih dibayar sebagian di Keuangan.",
             batch: updated ? publicBatch(updated.batch) : null,
             payment: publicPayment(payment),
             payments: updated?.payments.map(publicPayment) || [],
@@ -260,7 +260,7 @@ export async function POST(request: Request, context: Context) {
         const message = error instanceof Error ? error.message : "";
         if (message === OFF_PAYMENT_CONFLICT) {
             // Review AM-022/023 LOW: konflik juga bisa dari status/periode yang berubah, bukan hanya pembayaran lain.
-            return NextResponse.json({ ok: false, error: "Pengajuan ini baru saja berubah: pembayaran lain tercatat, atau status/periode berubah. Muat ulang lalu pilih item lagi." }, { status: 409 });
+            return NextResponse.json({ ok: false, error: "Pengajuan ini baru saja berubah karena ada pembayaran lain, atau status dan periodenya berubah. Muat ulang, lalu pilih item lagi." }, { status: 409 });
         }
         if (message.startsWith(OFF_POTONG_INVALID)) {
             return NextResponse.json({ ok: false, error: message.slice(OFF_POTONG_INVALID.length) }, { status: 409 });

@@ -157,7 +157,7 @@ export function rp(t: Uang | number | null | undefined): string {
 }
 export const rpSen = (sen: number) => rp(sen / 100);
 
-/** Klop = sama persis ATAU sama dengan pelunasan dibulatkan ke atas ke kelipatan Rp 100 (owner 7 Okt). */
+/** Cocok = sama persis ATAU sama dengan pelunasan dibulatkan ke atas ke kelipatan Rp 100 (owner 7 Okt). */
 export const bulatAtas100 = (sen: number) => Math.ceil(sen / 10_000) * 10_000;
 
 /** YYYY-MM-DD -> "Senin, 5 Okt 2026". */
@@ -171,7 +171,7 @@ export function tanggalPanjang(ymd: string) {
 export const panjang = (s: string) => [...s.trim()].length;
 
 export const LABEL_STATUS: Record<StatusOrang, { label: string; tone: Tone }> = {
-    klop: { label: "Klop", tone: "pos" },
+    klop: { label: "Cocok", tone: "pos" },
     selisih: { label: "Selisih", tone: "warn" },
     belum_setor: { label: "Belum setor", tone: "neg" },
     setoran_tanpa_pelunasan: { label: "Setoran tanpa pelunasan", tone: "warn" },

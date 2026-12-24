@@ -27,7 +27,7 @@ async function proses(req: Request) {
         const q = new URL(req.url).searchParams;
         const salesCode = q.get("salesCode")?.trim() ?? "", custCode = q.get("custCode")?.trim() ?? "", principle = q.get("principle")?.trim() ?? "";
         if (!salesCode || !custCode || !principle) {
-            return NextResponse.json({ ok: false, kode: "INPUT_TIDAK_VALID", error: "salesCode, custCode, dan principle wajib." }, { status: 400 });
+            return NextResponse.json({ ok: false, kode: "INPUT_TIDAK_VALID", error: "Data toko belum lengkap. Muat ulang halaman." }, { status: 400 });
         }
         if (!await divisiSalesSah(await resolveScope(gate.session), salesCode, principle)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         // diForm (owner 11 Des 2026): faktur di Form Tagihan salesman hari ini = nota yang dibawa; gagal dibaca = tanpa penanda.
@@ -42,6 +42,6 @@ async function proses(req: Request) {
         const susulan = nota ? await uangSusulanMenunggu(custCode, principle).catch(() => ({})) : {};
         return NextResponse.json({ ok: true, nota, diForm, menunggu: Object.fromEntries(menunggu), susulan });
     } catch {
-        return NextResponse.json({ ok: false, kode: "NOTA_TIDAK_TERBACA", error: "Nota belum lunas tidak terbaca dari Accurate maupun data sinkron." }, { status: 503 });
+        return NextResponse.json({ ok: false, kode: "NOTA_TIDAK_TERBACA", error: "Nota belum lunas toko ini gagal dibaca. Coba lagi sebentar lagi." }, { status: 503 });
     }
 }

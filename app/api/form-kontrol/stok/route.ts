@@ -24,7 +24,7 @@ export async function GET(req: Request) {
     if (gate.response) return gate.response;
     try {
         const p = new URL(req.url).searchParams, k = kunci((x) => p.get(x));
-        if (!sah(k)) return tolak(400, "INPUT_TIDAK_VALID", "salesCode, custCode, principle, dan date wajib.");
+        if (!sah(k)) return tolak(400, "INPUT_TIDAK_VALID", "Data kunjungan belum lengkap. Muat ulang halaman.");
         if (!await divisiSalesSah(await resolveScope(gate.session), k.salesCode, k.principle, k.date)) return tolak(403, "FORBIDDEN", "Forbidden");
         return NextResponse.json(await bacaBarangStok(k));
     } catch (e) {
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
     if (gate.response) return gate.response;
     try {
         const body = await req.json().catch(() => null) as Record<string, unknown> | null, k = kunci((x) => body?.[x]);
-        if (!body || !sah(k)) return tolak(400, "INPUT_TIDAK_VALID", "salesCode, custCode, principle, dan date wajib.");
+        if (!body || !sah(k)) return tolak(400, "INPUT_TIDAK_VALID", "Data kunjungan belum lengkap. Muat ulang halaman.");
         const scope = await resolveScope(gate.session);
         if (!await divisiSalesSah(scope, k.salesCode, k.principle, k.date)) return tolak(403, "FORBIDDEN", "Forbidden");
         const mundur = galatTanggalSalesman(scope, k.date, witaToday());

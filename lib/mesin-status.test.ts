@@ -73,9 +73,9 @@ test("Claim Workflow: transisi manual hanya Draft/Need Revision <-> Ready -> Sub
     assert.equal(claimWorkflowTransitions.return_to_draft.ke, S.draft);
     assert.equal(claimWorkflowTransitions.submit_to_principal.ke, S.submittedToPrincipal);
     // Pesan 409 yang dibaca pengguna ikut dikunci: tertukar antar-aksi = tes gagal.
-    assert.match(claimWorkflowTransitions.mark_ready.tolak, /^Mark Ready .*Draft atau Need Revision\.$/);
-    assert.match(claimWorkflowTransitions.return_to_draft.tolak, /^Return to Draft .*Ready to Submit\.$/);
-    assert.match(claimWorkflowTransitions.submit_to_principal.tolak, /^Submit to Principal .*Ready to Submit\.$/);
+    assert.match(claimWorkflowTransitions.mark_ready.tolak, /^hanya berkas Draf atau Perlu revisi .*siap dikirim\.$/);
+    assert.match(claimWorkflowTransitions.return_to_draft.tolak, /^hanya berkas Siap dikirim .*dikembalikan ke draf\.$/);
+    assert.match(claimWorkflowTransitions.submit_to_principal.tolak, /^hanya berkas Siap dikirim .*dikirim ke principal\.$/);
     // Status pembayaran dan penutupan tidak pernah ditulis dari tabel ini.
     const tujuan: string[] = Object.values(claimWorkflowTransitions).map((t) => t.ke);
     for (const s of [S.partiallyPaid, S.paid, S.closed, S.cancelled]) assert.equal(tujuan.includes(s), false, s);

@@ -12,7 +12,7 @@
  */
 "use client";
 
-import { useMemo, useState, useSyncExternalStore, type ComponentType } from "react";
+import { useMemo, useState, useSyncExternalStore, type ComponentType, type MouseEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { EmptyState, ErrorState, Skeleton } from "@/components/fiori/core";
@@ -81,6 +81,8 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
         if (draf) setTunda(url); else router.replace(url, { scroll: false });
     };
     const ubahUrl = (ubah: Record<string, string | null>) => ke(urlDengan(ubah));
+    /** onClick tautan yang membongkar form: ada draf = tanya dulu lewat dialog yang sama. */
+    const jaga = (href: string) => (e: MouseEvent) => { if (draf) { e.preventDefault(); ke(href); } };
 
     const ctx: OpcKonteks | null = tab ? {
         peran, perms, pengguna: { id: penggunaId, nama: user?.name || user?.email || "" }, tab,
@@ -101,7 +103,7 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
     const judulTab = TAB_OPC.find((t) => t.key === tab)?.label;
     const head = (
         <header className="fi-page-head">
-            <nav aria-label="Jejak halaman">
+            <nav aria-label="Lokasi halaman">
                 <ol className="fi-crumb">
                     <li><span>Promo &amp; Klaim</span></li>
                     <li><span>OFF Program Control</span></li>
@@ -122,15 +124,15 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
                         <span data-tur="lonceng" style={{ display: "inline-flex" }}>
                             <OffNotificationBell problems={daftar.masalah} onSelectBatch={(id) => ctx.bukaBatch(id)} hrefBatch={ctx.hrefBatch} muat={muat} />
                         </span>
-                        <TombolPanduan peran={peran} buka={turBuka} setBuka={setTurBuka} />
+                        <TombolPanduan peran={peran} buka={turBuka} setBuka={setTurBuka} jaga={jaga} />
                     </>
                 )}
             </div>
             {siap && !sesiGagal && (
                 <p>
-                    {peran === "admin" ? "Pantau semua antrean lalu buka batch untuk melihat detailnya."
-                        : peran === "manager" ? "Baca semua antrean dan log audit (ekspor CSV boleh); aksi tulis milik Supervisor, Sales Manager, Klaim, OM, dan Keuangan."
-                        : "Kerjakan batch di antrean Anda; batch terbuka tampil di kolom kanan."}
+                    {peran === "admin" ? "Pantau semua antrean, lalu buka batch untuk melihat detailnya."
+                        : peran === "manager" ? "Anda bisa melihat semua antrean dan log audit, dan mengunduh CSV-nya. Yang bisa mengubah data hanya Supervisor, Sales Manager, Klaim, OM, dan Keuangan."
+                        : "Kerjakan batch di antrean Anda. Batch yang dibuka tampil di kolom kanan."}
                     {" "}Peran Anda: {LABEL_PERAN[peran]}.
                 </p>
             )}
@@ -138,14 +140,14 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
     );
 
     if (!siap) {
-        return <div className="fi-page">{head}<Skeleton rows={4} label="Menyiapkan akses OFF Program Control" /></div>;
+        return <div className="fi-page">{head}<Skeleton rows={4} label="Memuat OFF Program Control" /></div>;
     }
     if (sesiGagal) {
         return (
             <div className="fi-page">
                 {head}
-                <ErrorState title="Sesi gagal diperiksa"
-                    message="Pemeriksaan sesi gagal, jadi peran Anda belum terbaca. Ini bukan berarti akun Anda tanpa akses. Periksa koneksi, lalu coba lagi."
+                <ErrorState title="Login Anda gagal diperiksa"
+                    message="Peran Anda belum terbaca. Ini bukan berarti akun Anda tidak punya akses. Periksa koneksi, lalu coba lagi."
                     onRetry={() => void refetch()} />
             </div>
         );
@@ -155,7 +157,7 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
             <div className="fi-page">
                 {head}
                 <EmptyState
-                    title={peran === "sales" ? "Peran Sales belum dikonfigurasi untuk OFF Program Control" : "Anda belum memiliki akses OFF Program Control"}
+                    title={peran === "sales" ? "Peran Sales belum bisa memakai OFF Program Control" : "Anda belum punya akses OFF Program Control"}
                     message="Hubungi admin untuk menambahkan peran OFF (Supervisor, Sales Manager, Klaim, Operational Manager, atau Keuangan) ke akun Anda."
                 />
             </div>
@@ -167,7 +169,7 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
     return (
         <div className="fi-page">
             {head}
-            <MisiAnda peran={peran} boleh={boleh} daftar={daftar} onBukaBatch={(id) => ctx.bukaBatch(id)}
+            <MisiAnda peran={peran} boleh={boleh} daftar={daftar} jaga={jaga} onBukaBatch={(id) => ctx.bukaBatch(id)}
                 hrefTab={(t, sub) => urlDengan({ tab: t, batch: null, claimView: t === "claim" ? sub : null, view: t === "claim" ? null : sub })} aksi={null} />
             {boleh.length > 1 && (
                 <nav className="fi-subnav" aria-label="Antrean OFF Program Control" data-tur="tab-peran">
@@ -176,7 +178,7 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
                         const n = nTab(t.key);
                         return (
                             <Link key={t.key} href={href} replace scroll={false} aria-current={t.key === ctx.tab ? "page" : undefined}
-                                onClick={(e) => { if (draf) { e.preventDefault(); ke(href); } }}>
+                                onClick={jaga(href)}>
                                 {t.label}{n ? ` (${n})` : ""}
                             </Link>
                         );
@@ -186,7 +188,7 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
             <Modul key={ctx.tab} ctx={ctx} daftar={daftar} />
             <ConfirmDialog open={tunda !== null} onClose={() => setTunda(null)} tag="Draf" tone="negative"
                 title="Tinggalkan perubahan yang belum disimpan?" confirmLabel="Tinggalkan" cancelLabel="Tetap di sini"
-                description="Perubahan yang belum disimpan hilang bila batch atau form yang sedang diubah tertutup karena perpindahan ini."
+                description="Perubahan yang belum disimpan akan hilang bila Anda pindah sekarang."
                 // Draf TIDAK dimatikan di sini: editor yang benar-benar dibongkar mematikannya sendiri (cleanup setDraf(false)).
                 // Bila perpindahan tidak membongkar editor (mis. ganti tampilan dengan batch yang sama), penjaga tetap hidup.
                 onConfirm={() => { const url = tunda; setTunda(null); if (url) router.replace(url, { scroll: false }); }} />

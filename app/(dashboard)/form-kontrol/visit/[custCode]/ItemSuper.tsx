@@ -153,7 +153,7 @@ export function ItemSuperBlok({ info, jawaban, ubah, terkunci, isKurang, aksiDip
             </div>
             <p className="fi-small fi-muted">
                 {pengantar ?? "Tawarkan item super yang belum dibeli toko ini. Catat apakah ditawarkan dan dipesan; bila tidak dipesan, pilih alasannya."}
-                {!info.riwayatTerbaca && " Riwayat beli toko sedang tidak terbaca, jadi saran diurut menurut peringkat saja."}
+                {!info.riwayatTerbaca && " Riwayat beli toko belum terbaca, jadi saran diurutkan menurut peringkat saja."}
             </p>
             {info.wajib.length === 0
                 ? <MessageStrip tone="pos" title="Toko ini sudah membeli semua item super dalam 3 bulan terakhir.">Tidak ada penawaran wajib.</MessageStrip>

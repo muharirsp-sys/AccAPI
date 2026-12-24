@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
         const raw = await req.json();
         body = Array.isArray(raw) ? raw : [raw];
     } catch {
-        return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+        return NextResponse.json({ error: "Data yang dikirim tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
 
     const now = new Date();
@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
         const amount = s.supportAmount as unknown;
         if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) {
             return NextResponse.json(
-                { error: `${spvName}/${principle}: nilai support tidak valid` },
+                { error: `${spvName}/${principle}: nominal support salah.` },
                 { status: 400 },
             );
         }
@@ -91,7 +91,7 @@ export async function POST(req: NextRequest) {
         const luar = prepared.find((p) => !(identity?.role === "spv" && identity.name === p.spvName));
         if (luar) {
             return NextResponse.json(
-                { error: `Support SPV ${luar.spvName}: di luar cakupan Anda.` },
+                { error: `Support SPV ${luar.spvName}: tidak termasuk tim Anda.` },
                 { status: 403 },
             );
         }

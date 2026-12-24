@@ -17,7 +17,7 @@ type Context = { params: Promise<{ id: string }> };
 
 export async function POST(_request: Request, context: Context) {
     const actor = await requireClaimSession();
-    if (!actor) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     const gate = await requirePermissionH("claim_workflow.update");
     if (gate.response) return gate.response;
     try {

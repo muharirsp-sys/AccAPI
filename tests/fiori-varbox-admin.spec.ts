@@ -40,7 +40,7 @@ test("Catatan varian (usulan BL) hanya untuk Admin: Admin melihat, non-Admin tid
     await expect(main.getByRole("complementary", { name: "Usulan BL-32" })).toBeVisible();
     await expect(main.getByRole("complementary", { name: "Usulan BL-32" })).toContainText("Catatan Admin");
     await expect(main.getByRole("complementary", { name: "Usulan BL-18" })).toHaveCount(0);
-    await expect(main.getByRole("complementary", { name: "Usulan BL-32, BL-18" })).toContainText("salesman belum bisa membatalkan order yang belum ditarik");
+    await expect(main.getByRole("complementary", { name: "Usulan BL-32, BL-18" })).toContainText("Salesman belum bisa membatalkan order yang sudah terkirim");
     await expect(main.locator("aside.fi-varbox").first()).toBeVisible();
     const nAdmin = await main.locator("aside.fi-varbox").count();
     expect(nAdmin).toBe(1);
@@ -54,5 +54,5 @@ test("Catatan varian (usulan BL) hanya untuk Admin: Admin melihat, non-Admin tid
     await expect(main.locator("aside.fi-varbox").first()).toBeHidden();
     await expect(main.getByRole("complementary", { name: /Usulan BL-/ })).toHaveCount(0);
     await expect(main.locator("aside.fi-varbox:visible")).toHaveCount(0); // satu pun tak terlihat
-    await expect(main.getByText("salesman belum bisa membatalkan order yang belum ditarik")).toBeHidden(); // batasan BL-18 tetap hanya Admin (tinjauan K2)
+    await expect(main.getByText("Salesman belum bisa membatalkan order yang sudah terkirim")).toBeHidden(); // batasan BL-18 tetap hanya Admin (tinjauan K2)
 });

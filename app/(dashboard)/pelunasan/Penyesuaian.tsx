@@ -26,7 +26,7 @@ type Data = {
 };
 
 const STATUS: Record<string, string> = {
-    diproses: "dikirim menu", terposting: "dikirim menu", sudah_di_accurate: "diinput sales/admin", perlu_cek: "perlu cek",
+    diproses: "dikirim dari sini", terposting: "dikirim dari sini", sudah_di_accurate: "diinput sales/admin", perlu_cek: "perlu cek",
     retur_manual: "retur manual", gagal: "gagal", tidak_pasti: "tidak pasti", ditahan: "ditahan",
 };
 

@@ -137,8 +137,8 @@ test("Putaran 2 B-1: catatan Finance unknown + attempt posted milik sendiri — 
     const kosong = statusPosting({ accurate_post_status: "" }, posted, MILIK);
     assert.equal(kunciBaris({ posting: kosong, izin: izinFinance(new Set(PENUH.filter((k) => k !== "finance.resolve_unknown"))) }).posting, undefined);
     // Galat server yang memuat nama kunci izin tidak menampilkannya.
-    assert.equal(saringCatatan("Penyelesaian status posting TIDAK PASTI hanya untuk kewenangan Finance (finance.resolve_unknown)."),
-        "Penyelesaian status posting TIDAK PASTI hanya untuk kewenangan Finance.");
+    assert.equal(saringCatatan("Hanya Finance yang boleh menyelesaikan posting yang tidak pasti (finance.resolve_unknown)."),
+        "Hanya Finance yang boleh menyelesaikan posting yang tidak pasti.");
 });
 
 test("'Tidak ada di Accurate' hanya setelah percobaan basi ≥ 2 menit; tanpa attempt server boleh", () => {
@@ -167,7 +167,7 @@ test("catatan lama disaring: tanpa 'Coba lagi' dan tanpa alamat server lokal", (
     // Audit desain 001 No 30: kode status dari catatan lama tidak tampil; kalimatnya tetap.
     assert.equal(saringCatatan("Command posting menolak sebelum kirim (HTTP 409)."), "Command posting menolak sebelum kirim.");
     const n = catatanPosting("tidak_pasti", "Accurate tidak merespons (timeout). Coba lagi.", "failed");
-    assert.match(n, /^TIDAK PASTI/);
+    assert.match(n, /^Tidak pasti/);
     assert.doesNotMatch(n, /Coba lagi/);
     assert.match(catatanPosting("gagal", "dicek manual: tidak ada di Accurate", "failed"), /Boleh diposting ulang/);
 });

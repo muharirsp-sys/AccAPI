@@ -44,7 +44,7 @@ const get = (qs: string) => new NextRequest(`http://app.test/api/finance/purchas
 test("attempts: tanpa finance.view -> 403 {ok:false} berpesan Indonesia; parameter kosong -> 400 sebelum DB; DB gagal -> 503", async () => {
     const denied = await asUserWith(["finance.update", "finance.resolve_unknown"], () => getAttempts(get("?invoices=INV-1")));
     assert.equal(denied.status, 403);
-    assert.deepEqual(await denied.json(), { ok: false, error: "Butuh izin finance.view." });
+    assert.deepEqual(await denied.json(), { ok: false, error: "Akun Anda belum punya izin melihat Finance." });
 
     const empty = await asUserWith(["finance.view"], () => getAttempts(get("?invoices=%20,%20")));
     assert.equal(empty.status, 400);

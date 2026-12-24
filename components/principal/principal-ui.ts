@@ -67,7 +67,7 @@ export function ringkasLog(l: Log): { apa: string; rinci: string } {
 
 /** Pelaku riwayat: nama akun dari API (`actorName`, audit desain 001 No 87); benih `benih:S7-2` -> "benih S7-2"; id akun hanya cadangan. */
 export const aktorTeks = (aktor: string, actorName?: string | null) =>
-    (actorName?.trim() ? actorName.trim() : aktor.startsWith("benih:") ? `benih ${aktor.slice(6)}` : `akun ${aktor}`);
+    (actorName?.trim() ? actorName.trim() : aktor.startsWith("benih:") ? `data awal ${aktor.slice(6)}` : `akun ${aktor}`);
 
 // ---------------------------------------------------------------------------------------------------------- jaringan
 
@@ -89,7 +89,7 @@ const pesanServer = (data: Jawab["data"]) => (typeof data?.error === "string" &&
 export async function baca<T>(url: string, pick: (j: Record<string, unknown>) => T, umum: string): Promise<Load<T>> {
     const { status, data } = await minta(url);
     if (status >= 200 && status < 300 && data?.ok === true) return { status: "siap", data: pick(data) };
-    const sebab = status === 0 || data === null ? "Server tidak terjangkau atau tidak menjawab dengan jelas; coba lagi."
+    const sebab = status === 0 || data === null ? "Server tidak bisa dihubungi atau jawabannya tidak jelas; coba lagi."
         : status === 401 ? "Sesi login berakhir; masuk ulang lalu coba lagi."
         : status === 403 ? "Akun Anda belum berhak melihat Data Principal (izin Lihat Principles); minta admin menambahkannya ke grup akses."
         : pesanServer(data) || "Server gagal memproses permintaan.";
@@ -109,7 +109,9 @@ export async function tulis(url: string, method: "POST" | "PATCH" | "DELETE", bo
     if (status >= 200 && status < 300 && data?.ok === true) return data;
     if (status === 0 || status === 502 || status === 504 || data === null) throw new GalatTulis(BELUM_PASTI, status, true);
     const pesan = pesanServer(data) || "Server menolak permintaan.";
-    const teks = status === 401 ? `${pesan.replace(/[.\s]+$/, "")}. Sesi login berakhir; masuk ulang lalu coba lagi.`
-        : status === 403 ? `${pesan.replace(/[.\s]+$/, "")}. Akun Anda belum berhak atas aksi ini; minta admin menambahkan izinnya.` : pesan;
+    // "Forbidden"/"Unauthorized" dari pemeriksaan izin tidak menambah keterangan apa pun bagi pembaca.
+    const awalan = /^(forbidden|unauthorized)\b/i.test(pesan) ? "" : `${pesan.replace(/[.\s]+$/, "")}. `;
+    const teks = status === 401 ? `${awalan}Sesi login berakhir; masuk ulang lalu coba lagi.`
+        : status === 403 ? `${awalan}Akun Anda belum berhak melakukan ini; minta admin menambahkan izinnya.` : pesan;
     throw new GalatTulis(teks, status, false, typeof data.code === "string" ? data.code : undefined);
 }

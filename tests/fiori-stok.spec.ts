@@ -161,7 +161,7 @@ test("kiriman terputus karena halaman tertutup: kekurangannya baru dicatat saat 
     await page.evaluate((s) => { localStorage.clear(); for (const [k, v] of Object.entries(JSON.parse(s) as Record<string, string>)) localStorage.setItem(k, v); }, simpanan); await page.reload(NAV); kirim.length = 0;
     await main.getByRole("button", { name: "Pulihkan draf" }).click();
     await main.getByRole("button", { name: "Sudah masuk…" }).click(); await page.getByRole("dialog").getByRole("button", { name: "Kosongkan isian" }).click();
-    await expect.poll(() => kirim.length).toBe(1); expect(kirim[0]).toMatchObject({ orderRef: "", baris: [{ code: "A-1", pilihan: "menyusul", quantity: "5" }] }); await expect(main.getByText("Kiriman order ini terputus")).toHaveCount(0);
+    await expect.poll(() => kirim.length).toBe(1); expect(kirim[0]).toMatchObject({ orderRef: "", baris: [{ code: "A-1", pilihan: "menyusul", quantity: "5" }] }); await expect(main.getByText("Sinyal terputus saat order ini dikirim")).toHaveCount(0);
 });
 
 test("Order baru petugas: keputusan yang sama, lalu order tersimpan dan rinciannya menyebut stok yang tidak cukup", async ({ page }) => {

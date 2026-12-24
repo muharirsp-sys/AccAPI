@@ -91,10 +91,10 @@ export function useJagaPindah(kotor: boolean) {
 }
 
 export const PESAN_LOKASI: Record<GalatLokasi, string> = {
-    ditolak: "Izin lokasi ditolak. Nyalakan: ketuk ikon gembok/info di bilah alamat peramban → Izin situs → Lokasi → Izinkan, pastikan GPS ponsel menyala, lalu ketuk Ambil lokasi lagi.",
+    ditolak: "Izin lokasi ditolak. Nyalakan: ketuk ikon gembok/info di samping alamat web → Izin situs → Lokasi → Izinkan, pastikan GPS ponsel menyala, lalu ketuk Ambil lokasi lagi.",
     tidak_tersedia: "Lokasi belum terbaca. Nyalakan GPS/Lokasi ponsel (mode akurasi tinggi), pindah ke tempat terbuka, lalu ambil lagi.",
-    waktu_habis: "Lokasi terlalu lama terbaca. Pastikan GPS menyala dan coba lagi di tempat terbuka.",
-    tidak_didukung: "Peramban ini tidak bisa membaca lokasi. Pakai Chrome atau Edge terbaru di ponsel.",
+    waktu_habis: "Lokasi belum terbaca juga. Pastikan GPS menyala, pindah ke tempat terbuka, lalu ambil lagi.",
+    tidak_didukung: "Browser ini tidak bisa membaca lokasi. Buka lewat Chrome atau Edge terbaru di ponsel.",
 };
 
 // ponytail: perkecil di ponsel lewat canvas (≤ 1600 px, JPEG 0.85) supaya dua foto muat ≤ 5 MB tiap berkas di sinyal lemah; server tetap
@@ -234,7 +234,7 @@ export function TambahNoo({ salesCode, principle, onDiajukan, kunci }: Props) {
                 return;
             }
             if (j.status === 0 || j.status >= 502 || !d) {
-                setGalat(`${j.status === 0 ? PESAN_SINYAL : "Server tidak memberi jawaban yang pasti."} Pengajuan belum dipastikan tersimpan; kirim lagi. Mengulang aman: pengajuan yang sama tidak menjadi dua.`);
+                setGalat(`${j.status === 0 ? PESAN_SINYAL : "Jawaban server tidak jelas."} Pengajuan belum tentu tersimpan. Kirim lagi; pengajuan yang sama tidak tercatat dua kali.`);
                 return;
             }
             if (d.kode === "NOO_DUPLIKAT" && Array.isArray(d.pembanding)) setPembanding(d.pembanding as Pembanding[]);
@@ -246,7 +246,7 @@ export function TambahNoo({ salesCode, principle, onDiajukan, kunci }: Props) {
         <Section title="Toko baru (NOO)" subtitle="belum ada di Accurate">
             <div className="fi-sect-in">
                 <p className="fi-small fi-muted">
-                    Untuk toko yang belum jadi pelanggan. Toko masuk kunjungan hari ini bertanda NOO, tanpa order, sampai SPV menyetujui dan Admin mendaftarkannya.
+                    Untuk toko yang belum jadi pelanggan. Toko masuk kunjungan hari ini dengan tanda NOO. Order baru bisa dibuat sesudah SPV menyetujui dan Admin mendaftarkannya.
                 </p>
                 {sukses && <MessageStrip tone="pos" onClose={() => setSukses("")}>{sukses}</MessageStrip>}
                 {!buka ? (
@@ -283,7 +283,7 @@ export function TambahNoo({ salesCode, principle, onDiajukan, kunci }: Props) {
                         </div>
                         <fieldset className="grid gap-3" style={{ border: "1px solid var(--line)", borderRadius: "var(--r-md)", padding: 12 }}>
                             <legend className="fi-label" style={{ padding: "0 4px" }}>KTP pemilik (data pribadi)</legend>
-                            <p className="fi-small fi-muted">Hanya SPV/SM tim dan Admin yang bisa membuka KTP lengkap; setiap pembukaan tercatat.</p>
+                            <p className="fi-small fi-muted">Hanya SPV/SM tim dan Admin yang bisa membuka KTP lengkap, dan siapa yang membuka tercatat.</p>
                             <FormField label="NIK (16 angka)" required error={galatDi("nik")}>
                                 {(a) => <input {...a} data-isian="nik" className="fi-input fi-mono" inputMode="numeric" autoComplete="off" value={isi.nik} maxLength={19} onChange={ubah("nik")} onBlur={() => sentuh("nik")} />}
                             </FormField>
@@ -295,7 +295,7 @@ export function TambahNoo({ salesCode, principle, onDiajukan, kunci }: Props) {
                                 <ul className="fi-titik">
                                     {pembanding.map((p) => <li key={p.kode}><span className="fi-mono">{p.kode}</span> {p.namaToko} · {p.cocok.join(" & ")} sama</li>)}
                                 </ul>
-                                Perbaiki isian bila salah ketik. Bila pemiliknya memang sama (toko lain), ajukan sebagai permintaan konfirmasi SPV.
+                                Perbaiki isian bila salah ketik. Bila pemiliknya memang sama (toko lain), centang di bawah supaya SPV yang memeriksa.
                             </MessageStrip>
                         )}
                         {pembanding && (

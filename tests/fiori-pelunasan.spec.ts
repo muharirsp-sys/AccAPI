@@ -187,7 +187,7 @@ test("Jenis → Unggah → Akun: pembelian nonaktif beralasan, berkas lain koson
     await page.goto("/pelunasan", NAV);
     const pembelian = page.getByRole("button", { name: /Pembayaran pembelian/ });
     await expect(pembelian).toBeDisabled();
-    await expect(pembelian).toContainText("diposting dari Finance");
+    await expect(pembelian).toContainText("Diposting dari Finance");
     await page.screenshot({ path: "test-results/fiori-pelunasan-1-jenis.png", fullPage: true });
     await page.getByRole("button", { name: /Pelunasan penjualan/ }).click();
 
@@ -291,11 +291,11 @@ test("Tinjau → izin Finance → Kirim 2 paket: paket 1 terposting, paket 2 put
     await page.screenshot({ path: "test-results/fiori-pelunasan-5-tinjau.png", fullPage: true });
 
     // Izin Finance: dialog alasan ≥ 15, baris ikut dikirim dengan override lock.
-    await expect(ganda).toContainText("untuk kirim ulang terkendali (tercatat dengan alasan)");
+    await expect(ganda).toContainText("untuk mengirim ulang (tercatat dengan alasan)");
     await ganda.getByRole("checkbox", { name: "Pilih INV/A/001" }).check();
     await ganda.getByRole("button", { name: "Izinkan yang dicentang…" }).click();
-    const izinDlg = page.getByRole("dialog", { name: "Kirim ulang terkendali 1 baris?" });
-    await expect(izinDlg).toContainText("Kirim ulang terkendali untuk 1 baris");
+    const izinDlg = page.getByRole("dialog", { name: "Izinkan kirim ulang 1 baris?" });
+    await expect(izinDlg).toContainText("Kiriman sebelumnya untuk 1 baris belum pasti atau sudah tercatat");
     await izinDlg.getByLabel("Alasan mengizinkan").fill("terlalu pendek");
     await expect(izinDlg.getByRole("button", { name: "Izinkan 1 baris" })).toBeDisabled();
     await expect(izinDlg).toContainText("minimal 15 karakter");
@@ -308,7 +308,7 @@ test("Tinjau → izin Finance → Kirim 2 paket: paket 1 terposting, paket 2 put
     const kirim = page.getByRole("dialog", { name: "Kirim 31 pelunasan ke Accurate?" });
     await expect(kirim).toContainText("PT CONTOH (id 77) · sama dengan sesi Anda");
     await expect(kirim).toContainText("31 dalam 2 paket (maks. 20 per paket; pasangan ayat silang tidak dipisah)");
-    await expect(kirim).toContainText("1 baris (1 kirim ulang terkendali) · alasan: Pelunasan kedua untuk cicilan");
+    await expect(kirim).toContainText("1 baris (1 kirim ulang dengan izin) · alasan: Pelunasan kedua untuk cicilan");
     await page.screenshot({ path: "test-results/fiori-pelunasan-6-dialog-kirim.png", fullPage: true });
     // Klik ganda tidak mengirim dua kali.
     await kirim.getByRole("button", { name: "Kirim 31 pelunasan" }).dblclick();
@@ -360,7 +360,7 @@ test("Tinjau → izin Finance → Kirim 2 paket: paket 1 terposting, paket 2 put
     await expect(sel).toContainText("Pelunasan PR.2026.10.00120 Rp 16.000 ≠ baris ini Rp 21.000 (selisih Rp 5.000); bisa jadi cicilan lain.");
     await expect(sel).toContainText("unggah ulang baris ini lewat Mulai pelunasan baru");
     await expect(sel).toContainText("Izinkan yang dicentang…");
-    await expect(sel).not.toContainText("Akun Anda tidak berhak mengizinkannya");
+    await expect(sel).not.toContainText("Akun Anda belum punya izin itu");
     await expect(simpan).toBeDisabled();
     await expect(sel.locator("footer .fi-why")).toContainText("Centang konfirmasi selisih nominal dulu");
     await sel.getByRole("checkbox", { name: /adalah kiriman baris ini/ }).check();
@@ -515,7 +515,7 @@ test("Galat kunci menurut code: 403 PERMISSION_REQUIRED dengan teks server tanpa
     const dlg = page.getByRole("dialog", { name: "Kirim 4 pelunasan ke Accurate?" });
     await dlg.getByRole("button", { name: "Kirim 4 pelunasan" }).click();
     await expect(dlg.getByRole("alert")).toContainText("Tidak ada yang dikirim ke Accurate.");
-    await expect(dlg.getByRole("alert")).toContainText("belum berhak mengirim pelunasan");
+    await expect(dlg.getByRole("alert")).toContainText("belum punya izin mengirim pelunasan");
     await expect(dlg).not.toContainText("pelunasan.kirim");
     expect(log.tulis).toHaveLength(0);
     await dlg.getByRole("button", { name: "Batal" }).click();
@@ -547,7 +547,7 @@ test("Galat kunci tak pasti (putus) dan BLOCKED_KEYS: belum pasti/usang, Kirim t
     await expect(dlg.getByRole("alert")).toContainText("Tidak ada yang dikirim ke Accurate.");
     await expect(dlg.getByRole("button", { name: "Kirim 4 pelunasan" })).toBeDisabled();
     await dlg.getByRole("button", { name: "Batal" }).click();
-    await expect(page.getByText("Pratinjau usang.")).toBeVisible();
+    await expect(page.getByText("Pratinjau sudah lama.")).toBeVisible();
     await expect(kirim).toBeDisabled();
     await expect(footer(page)).toContainText("Ulangi pratinjau sebelum mengirim.");
     await page.screenshot({ path: "test-results/fiori-pelunasan-12-kunci-ragu.png", fullPage: true });
@@ -630,7 +630,7 @@ test("Selesaikan tidak_ada: 409 database_unknown = pilihan ditutup; 502 = belum 
     await sel.getByRole("button", { name: "Tetapkan tidak ada" }).click();
     await expect(sel.getByRole("alert")).toContainText("hasilnya belum pasti");
     await expect.poll(() => log.resolve.length).toBe(cariSebelum + 1);
-    await expect(sel).toContainText("sudah tercatat tidak terkirim di server");
+    await expect(sel).toContainText("sudah tercatat tidak terkirim");
     await expect(sel.getByRole("button", { name: "Tetapkan terposting" })).toBeDisabled();
     await sel.getByRole("button", { name: "Batal" }).click();
     await expect(hasil).toContainText("Gagal1");
@@ -641,7 +641,7 @@ test("Selesaikan tidak_ada: 409 database_unknown = pilihan ditutup; 502 = belum 
     await isi(/Tetapkan tidak ada/);
     await sel.getByRole("button", { name: "Tetapkan tidak ada" }).click();
     await expect(sel.getByRole("alert")).toContainText("menyentuh faktur INV/A/003");
-    await expect(sel.getByRole("alert")).toContainText("Bila baris ini cicilan yang BELUM terkirim, jangan diselesaikan di sini");
+    await expect(sel.getByRole("alert")).toContainText("Bila baris ini cicilan yang belum terkirim, jangan diselesaikan di sini");
     await expect(sel.getByRole("list", { name: "Pelunasan yang menyentuh faktur ini" })).toContainText("PR.2026.10.00077 · 09/10/2026 · faktur INV/A/003 · Rp 250.000 (baris Rp 300.000)");
     await expect(sel.getByRole("radio", { name: /Tetapkan tidak ada/ })).toBeDisabled();
     await sel.getByRole("radio", { name: /Tetapkan terposting sebagai PR.2026.10.00077/ }).check();
@@ -688,7 +688,7 @@ test("Tanpa izin Selesaikan: tombol di daftar dan di Hasil terkunci dengan alasa
     await page.goto("/pelunasan", NAV);
     const daftar = page.getByRole("region", { name: "Perlu tindakan" });
     await expect(daftar.getByRole("button", { name: /^Selesaikan INV\/Z\/009/ })).toBeDisabled();
-    await expect(daftar).toContainText("Selesaikan nonaktif: Hanya Finance");
+    await expect(daftar).toContainText("Selesaikan tidak bisa dipakai: Hanya Finance");
     await page.getByRole("button", { name: /Pelunasan penjualan/ }).click();
     await unggahSampaiTinjau(page);
     await page.getByRole("button", { name: "Kirim 4 pelunasan…" }).click();
@@ -696,7 +696,7 @@ test("Tanpa izin Selesaikan: tombol di daftar dan di Hasil terkunci dengan alasa
     await majuSampaiHasil(page);
     await expect(page.getByLabel("Ringkasan hasil")).toContainText("Tidak pasti4");
     await expect(page.getByRole("button", { name: /^Selesaikan INV\/A\/001/ })).toBeDisabled();
-    await expect(page.getByRole("region", { name: "Hasil per baris" })).toContainText("Selesaikan nonaktif: Hanya Finance yang dapat menyelesaikan baris tidak pasti.");
+    await expect(page.getByRole("region", { name: "Hasil per baris" })).toContainText("Selesaikan tidak bisa dipakai: Hanya Finance yang dapat menyelesaikan baris tidak pasti.");
     await expect(page.locator("main")).not.toContainText("finance.resolve_unknown");
     expect(log.resolve).toHaveLength(0);
     expect(log.selesai).toHaveLength(0);
@@ -732,7 +732,7 @@ test("Daftar Perlu tindakan: galat ≠ kosong; baris lama tanpa database tidak m
     expect(log.summary.every((q) => q.includes("database=77"))).toBe(true);
     mode = "tanpaGema";
     await daftar.getByRole("button", { name: "Coba lagi" }).click();
-    await expect(daftar.getByRole("alert")).toContainText("Server tidak menyaring ke database yang diminta.");
+    await expect(daftar.getByRole("alert")).toContainText("Isinya bukan dari database yang diminta.");
     mode = "ok";
     await daftar.getByRole("button", { name: "Coba lagi" }).click();
     const tabel = daftar.getByRole("table", { name: "Perlu tindakan" });
@@ -741,10 +741,10 @@ test("Daftar Perlu tindakan: galat ≠ kosong; baris lama tanpa database tidak m
     await daftar.getByLabel("Tampilkan").selectOption("semua");
     await expect(tabel).toContainText("INV/Z/009");
     expect(log.summary.at(-1)).not.toContain("database=");
-    await expect(tabel).toContainText("tidak tercatat (kiriman sebelum pembaruan)");
+    await expect(tabel).toContainText("tidak tercatat (kiriman lama)");
     await expect(tabel).toContainText("PT CONTOH (id 77) · database aktif");
-    await expect(tabel).toContainText("Tidak pasti · kunci macet");
-    await expect(tabel).toContainText("Unggah ulang lewat wizard");
+    await expect(tabel).toContainText("Tidak pasti · proses terhenti");
+    await expect(tabel).toContainText("Unggah ulang lewat Pelunasan baru");
     await expect(daftar.getByRole("button", { name: /^Selesaikan INV\/Y\/001/ })).toBeEnabled();
     await expect(daftar).toContainText("Daftar dipotong: 200 baris terbaru ditampilkan.");
     await page.screenshot({ path: "test-results/fiori-pelunasan-16-daftar.png", fullPage: true });
@@ -766,14 +766,14 @@ test("Daftar Perlu tindakan: galat ≠ kosong; baris lama tanpa database tidak m
         await expect(sel.getByRole("radio", { name: /Tetapkan tidak ada/ })).toBeDisabled();
         await sel.getByRole("radio", { name: /Tetapkan terposting sebagai PR.2026.10.00009/ }).check();
         await expect(sel).toContainText("Pelunasan PR.2026.10.00009 Rp 80.000 ≠ baris ini Rp 90.000; bisa jadi cicilan lain.");
-        await expect(sel).toContainText("Akun Anda tidak berhak mengizinkannya; minta Finance yang berhak.");
+        await expect(sel).toContainText("Akun Anda belum punya izin itu; minta Finance yang mengizinkan.");
         await sel.getByRole("checkbox", { name: /PR.2026.10.00009 adalah kiriman baris ini/ }).check();
         await sel.getByLabel("Diperiksa di").fill("Accurate › Penerimaan Penjualan, PELANGGAN-Y 08/10/2026");
         await sel.getByRole("textbox", { name: "Alasan", exact: true }).fill("Pelunasan terbentuk di Accurate, nilai dan faktur cocok.");
     };
     await isiY();
     await sel.getByRole("button", { name: "Tetapkan terposting" }).click();
-    await expect(sel.getByRole("alert")).toContainText("Server menolak: akun Anda tidak (lagi) berhak menyelesaikan");
+    await expect(sel.getByRole("alert")).toContainText("Ditolak: akun Anda belum punya izin menyelesaikan");
     await expect(sel.getByRole("button", { name: "Tetapkan terposting" })).toBeDisabled();
     await expect(sel).toContainText("minta admin menambahkan izinnya"); // alasan sudah di isi dialog; kaki tidak mengulang (alasan ganda)
     await sel.getByRole("button", { name: "Batal" }).click();
@@ -795,10 +795,10 @@ test("Tanpa izin Finance (Admin Incaso): Izinkan nonaktif dengan alasan terlihat
     await pasang(page, { blok: (key) => (key.includes("PELANGGAN-A_") ? "ALREADY_SUCCESS" : undefined) });
     await sampaiTinjau(page);
     await expect(page.getByRole("button", { name: /^Kirim 3 pelunasan/ })).toBeEnabled();
-    await expect(footer(page)).not.toContainText("belum berhak mengirim pelunasan");
+    await expect(footer(page)).not.toContainText("belum punya izin mengirim pelunasan");
     const ganda = page.getByRole("region", { name: "Potensi ganda" });
     await expect(ganda.getByRole("button", { name: "Izinkan yang dicentang…" })).toBeDisabled();
-    await expect(ganda).toContainText("Izinkan nonaktif: Hanya Finance");
+    await expect(ganda).toContainText("Izinkan tidak bisa dipakai: Hanya Finance");
     await expect(ganda.getByRole("checkbox")).toHaveCount(0);
     await expect(page.locator("main")).not.toContainText(/finance\.|pelunasan\.kirim/);
     await page.screenshot({ path: "test-results/fiori-pelunasan-11-tanpa-izin.png", fullPage: true });
@@ -829,11 +829,11 @@ test("Susulan 2b #1: server sudah SUCCESS saat dicari = Terposting tanpa nomor k
     await sampaiHasilRagu(page);
     await page.getByRole("button", { name: /^Selesaikan INV\/A\/001/ }).click();
     const sel = page.getByRole("dialog", { name: "Selesaikan pelunasan tidak pasti" });
-    await expect(sel).toContainText("sudah tercatat terposting di server; nomor pelunasan Accurate lihat jejak penyelesaian.");
+    await expect(sel).toContainText("sudah tercatat terposting; nomor pelunasannya ada di riwayat penyelesaian.");
     await sel.getByRole("button", { name: "Batal" }).click();
     await expect(page.getByLabel("Ringkasan hasil")).toContainText("Terposting1");
     const tabel = page.getByRole("table", { name: "Hasil per baris" });
-    await expect(tabel).toContainText("Diselesaikan: terposting (nomor pelunasan Accurate: lihat jejak penyelesaian)");
+    await expect(tabel).toContainText("Diselesaikan: terposting (nomor pelunasannya ada di riwayat penyelesaian)");
     await expect(tabel).not.toContainText("PR.2026.10.00055");
 });
 
@@ -860,11 +860,11 @@ test("Susulan 2b #2/#8: POST Selesaikan 500 berbadan kosong = belum pasti + cari
 
     // #8: pencarian 403 (izin dicabut sesudah halaman dibuka) = alasan izin; tidak menawarkan Coba lagi / Cari lagi.
     await page.getByRole("button", { name: /^Selesaikan INV\/A\/002/ }).click();
-    await expect(sel.getByRole("alert")).toContainText("Server menolak: akun Anda tidak (lagi) berhak menyelesaikan baris tidak pasti");
+    await expect(sel.getByRole("alert")).toContainText("Ditolak: akun Anda belum punya izin menyelesaikan baris tidak pasti");
     await expect(sel.getByRole("button", { name: "Coba lagi" })).toHaveCount(0);
     await expect(sel.getByRole("button", { name: "Cari lagi" })).toHaveCount(0);
     await sel.getByRole("textbox", { name: "Alasan", exact: true }).fill("Tidak ada pelunasan untuk faktur ini di Accurate.");
-    await expect(sel).toContainText("Server menolak"); // alasan sudah di isi dialog; kaki tidak mengulang (alasan ganda)
+    await expect(sel).toContainText("Ditolak: akun Anda"); // alasan sudah di isi dialog; kaki tidak mengulang (alasan ganda)
 });
 
 test("Susulan 2b #4/#8: database berganti SELAMA pratinjau = pratinjau dibuang beralasan; Ulangi pratinjau saat sesi tak terbaca = alasan, bukan diam", async ({ page }) => {
@@ -911,7 +911,7 @@ async function izinkan(page: Page, faktur: string, alasan: string) {
     const ganda = page.getByRole("region", { name: "Potensi ganda" });
     await ganda.getByRole("checkbox", { name: `Pilih ${faktur}` }).check();
     await ganda.getByRole("button", { name: "Izinkan yang dicentang…" }).click();
-    const dlg = page.getByRole("dialog", { name: "Kirim ulang terkendali 1 baris?" });
+    const dlg = page.getByRole("dialog", { name: "Izinkan kirim ulang 1 baris?" });
     await dlg.getByLabel("Alasan mengizinkan").fill(alasan);
     await dlg.getByRole("button", { name: "Izinkan 1 baris" }).click();
     await expect(dlg).toBeHidden();
@@ -943,7 +943,7 @@ test("Susulan 2b #6: Izinkan kedua MENAMBAH izin pertama (bukan menimpa); alasan
     const ganda = page.getByRole("region", { name: "Potensi ganda" });
     await ganda.getByRole("checkbox", { name: "Pilih INV/A/002" }).check();
     await ganda.getByRole("button", { name: "Izinkan yang dicentang…" }).click();
-    const dlg = page.getByRole("dialog", { name: "Kirim ulang terkendali 1 baris?" });
+    const dlg = page.getByRole("dialog", { name: "Izinkan kirim ulang 1 baris?" });
     await expect(dlg).toContainText("Izin sebelumnya (1 baris) tetap berlaku; alasan ini ditambahkan ke alasannya.");
     await dlg.getByLabel("Alasan mengizinkan").fill("Cicilan kedua outlet B belum masuk Accurate");
     await dlg.getByRole("button", { name: "Izinkan 1 baris" }).click();

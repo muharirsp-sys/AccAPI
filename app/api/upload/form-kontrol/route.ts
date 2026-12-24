@@ -5,6 +5,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { UPLOAD_DIR, fotoTerbaca, labelWaktu, olahFoto } from "@/lib/form-kontrol/uploads";
 import { waktuFoto } from "@/lib/form-kontrol/luring";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 const MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024;
 
@@ -40,7 +41,7 @@ export async function POST(req: Request) {
         const perangkat = formData.get("waktuPerangkat");
         const waktu = typeof perangkat === "string" ? waktuFoto(perangkat, new Date()) : null;
         const cap = typeof perangkat === "string"
-            ? `${waktu ? labelWaktu("Asia/Jakarta", waktu) : "jam ponsel tidak sah"} (luring, tiba ${labelWaktu("Asia/Jakarta").slice(waktu && labelWaktu("Asia/Jakarta", waktu).slice(0, 10) === labelWaktu("Asia/Jakarta").slice(0, 10) ? -5 : 0)})`
+            ? `${waktu ? labelWaktu("Asia/Jakarta", waktu) : "jam ponsel tidak sah"} (tanpa sinyal, tiba ${labelWaktu("Asia/Jakarta").slice(waktu && labelWaktu("Asia/Jakarta", waktu).slice(0, 10) === labelWaktu("Asia/Jakarta").slice(0, 10) ? -5 : 0)})`
             : labelWaktu("Asia/Jakarta");
         const foto = Buffer.from(await file.arrayBuffer());
         // 400 hanya bila berkasnya sendiri tidak terbaca; gangguan server tetap 500 supaya antrean ponsel mencoba lagi.
@@ -49,7 +50,7 @@ export async function POST(req: Request) {
         await writeFile(path.join(dir, filename), out);
 
         return NextResponse.json({ url: `/api/uploads/form-kontrol/${filename}` });
-    } catch {
-        return NextResponse.json({ error: "Upload failed" }, { status: 500 });
+    } catch (e) {
+        return galatRute("unggah-foto POST", e, { error: "Upload failed" });
     }
 }

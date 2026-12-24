@@ -221,8 +221,8 @@ export function pilihNamaAkun(nama: unknown, akun: readonly string[], peran: "SP
     const cocok = akun.filter((a) => kunciNama(a) === k);
     if (cocok.length === 1) return { nama: cocok[0] };
     return cocok.length === 0
-        ? { galat: { status: 400, kode: `${peran}_TIDAK_DIKENAL`, error: `${peran} "${teks}" tidak cocok dengan akun ${peran} aktif mana pun; pilih dari daftar akun.` } }
-        : { galat: { status: 409, kode: "NAMA_GANDA", error: `Ada ${cocok.length} akun ${peran} aktif bernama "${cocok[0]}"; cakupan akan terbagi ke semuanya. Ubah nama salah satu akun dulu.` } };
+        ? { galat: { status: 400, kode: `${peran}_TIDAK_DIKENAL`, error: `${peran} "${teks}" tidak cocok dengan akun ${peran} aktif mana pun. Pilih dari daftar akun.` } }
+        : { galat: { status: 409, kode: "NAMA_GANDA", error: `Ada ${cocok.length} akun ${peran} aktif bernama "${cocok[0]}", jadi timnya akan terlihat oleh semuanya. Ubah nama salah satu akun dulu.` } };
 }
 
 // FK-MSM2: kunjungan luar rute.
@@ -296,7 +296,7 @@ export const KALIMAT_KARYAWAN: Record<Exclude<StatusKaryawan, "aktif">, string> 
     nonaktif: "Karyawan Accurate salesman ini nonaktif: riwayat beli dan order tidak tersedia. Kunjungan tetap bisa dicatat. Hubungi SPV atau Admin User.",
     bukan_salesman: "Karyawan Accurate ini tidak bertanda salesman: riwayat beli dan order tidak tersedia. Hubungi Admin User.",
     tanpa_karyawan: "Kode salesman ini tidak ada di karyawan Accurate: riwayat beli dan order tidak tersedia. Hubungi Admin User.",
-    tidak_terhubung: "Profil salesman ini belum ditautkan ke karyawan Accurate: riwayat beli dan order tidak tersedia. Hubungi Admin User.",
+    tidak_terhubung: "Salesman ini belum dihubungkan ke karyawan Accurate: riwayat beli dan order tidak tersedia. Hubungi Admin User.",
 };
 
 /**

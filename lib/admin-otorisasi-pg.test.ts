@@ -21,7 +21,6 @@ async function muat() {
     const grup = await import("../app/api/admin/groups/route.ts");
     const grupId = await import("../app/api/admin/groups/[id]/route.ts");
     const anggota = await import("../app/api/admin/groups/[id]/members/route.ts");
-    const userGrup = await import("../app/api/admin/users/[id]/group/route.ts");
     const users = await import("../app/api/admin/users/route.ts");
     const sandi = await import("../app/api/admin/users/[id]/password/route.ts");
     const status = await import("../app/api/admin/users/[id]/status/route.ts");
@@ -30,7 +29,7 @@ async function muat() {
     const daftar = await import("../app/api/admin/users/permissions/route.ts");
     const riwayatUser = await import("../app/api/admin/users/[id]/history/route.ts");
     const riwayatGrup = await import("../app/api/admin/groups/[id]/history/route.ts");
-    return { db, pool, auth, adminAktif, grup, grupId, anggota, userGrup, users, sandi, status, bootstrap, bintang, daftar, riwayatUser, riwayatGrup };
+    return { db, pool, auth, adminAktif, grup, grupId, anggota, users, sandi, status, bootstrap, bintang, daftar, riwayatUser, riwayatGrup };
 }
 
 let m: Modul;
@@ -223,8 +222,6 @@ test("GRUP_TERAKHIR + DELETE grup: keluarkan dari satu-satunya grup / hapus grup
         assert.deepEqual(await w.audit(), []);
     });
 });
-
-// Celah 1 (route lama "ganti semua" users/[id]/group): ditutup dengan PENSIUN semantik — lihat uji BL-63 "route lama".
 
 test("balapan: dua admin saling mencabut BERSAMAAN -> tepat satu berhasil, tersisa satu admin (kunci global dalam transaksi)", { skip: pgSkip }, async () => {
     await dunia(async (w) => {
@@ -539,25 +536,6 @@ test("BL-63 hapus grup custom: SEMUA anggota dihitung ulang (utama + role) dalam
     });
 });
 
-test("BL-63 route lama users/[id]/group DIPENSIUNKAN: tambah + bintang (grup lain tetap), role preset turun; aktor admin tidak terkunci", { skip: pgSkip }, async () => {
-    await dunia(async (w) => {
-        const adm = await w.grup("kelola", ["users.manage"]);
-        const gv = await w.grup("lihat", ["dashboard.view"]);
-        const mgr = await preset(w, "Manager");
-        const a = await w.user("a");
-        await w.masuk(a, adm);
-        // Dulu (celah 1): "ganti semua" mengeluarkan aktor dari grup kelola. Kini grup lain tetap -> 200, aktor tetap admin.
-        assert.deepEqual(await (await panggil(m.userGrup.POST, a, "POST", a, { groupId: gv })).json(), { ok: true, role: "viewer", primaryGroupId: gv });
-        assert.deepEqual(await w.grupUser(a), [adm, gv].sort());
-        assert.deepEqual(await w.admin(), [a]);
-        const u = await w.user("u");
-        await w.masuk(u, gv);
-        assert.deepEqual(await (await panggil(m.userGrup.POST, a, "POST", u, { groupId: mgr })).json(), { ok: true, role: "manager", primaryGroupId: mgr });
-        assert.deepEqual(await w.grupUser(u), [gv, mgr].sort());
-        assert.deepEqual(await bintangDb(u), [mgr]);
-    });
-});
-
 test("BL-63 buat user: grup utama preset menurunkan role; >1 grup tanpa primaryGroupId = tanpa bintang (role bawaan)", { skip: pgSkip }, async () => {
     await dunia(async (w) => {
         const ga = await w.grup("kelola", ["users.manage"]);
@@ -807,7 +785,7 @@ test("perbaikan #6: IZIN_BERUBAH sejati — aktor ber-users.manage yang sudah ba
     });
 });
 
-test("perbaikan #7: audit bintang hanya bila bintang tersimpan BERUBAH — lepas pada user 1 grup / tandai grup yang sudah berbintang / route lama ke grup berbintang = tanpa audit", { skip: pgSkip }, async () => {
+test("perbaikan #7: audit bintang hanya bila bintang tersimpan BERUBAH — lepas pada user 1 grup / tandai grup yang sudah berbintang = tanpa audit", { skip: pgSkip }, async () => {
     await dunia(async (w) => {
         const ga = await w.grup("kelola", ["users.manage"]);
         const a = await w.user("a");
@@ -820,12 +798,11 @@ test("perbaikan #7: audit bintang hanya bila bintang tersimpan BERUBAH — lepas
         assert.deepEqual(await (await panggil(m.bintang.DELETE, a, "DELETE", u)).json(), { ok: true, changed: false, primaryGroupId: mgr, role: "manager", roleChanged: false });
         assert.deepEqual(await bintangDb(u), [mgr], "1 grup: bintang tetap");
         assert.deepEqual(await (await panggil(m.bintang.PUT, a, "PUT", u, { groupId: mgr })).json(), { ok: true, changed: false, primaryGroupId: mgr, role: "manager", roleChanged: false });
-        assert.equal((await panggil(m.userGrup.POST, a, "POST", u, { groupId: mgr })).status, 200);
         assert.deepEqual(await audit(), [], "tanpa perubahan = tanpa audit");
 
         await w.masuk(u, cus);
         assert.equal(((await (await panggil(m.bintang.PUT, a, "PUT", u, { groupId: cus })).json()) as { changed: boolean }).changed, true);
-        assert.equal((await panggil(m.userGrup.POST, a, "POST", u, { groupId: cus })).status, 200);
+        assert.equal(((await (await panggil(m.bintang.PUT, a, "PUT", u, { groupId: cus })).json()) as { changed: boolean }).changed, false);
         assert.deepEqual(await audit(), ["user_group.star"], "satu perubahan nyata = satu audit");
     });
 });

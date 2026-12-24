@@ -5,7 +5,7 @@
  *         Summary, Paid (transaction-based), Outstanding.
  * Caller: app/api/claim-workflow/reports/* (JSON + CSV) dan UI report
  *         page. Helper tidak menulis DB.
- * Dependensi: drizzle-orm, lib/claim-workflow/{calculations,berkas-db,tax}. Kolom Status Tax di Summary = tahap Tax berkas hari ini.
+ * Dependensi: drizzle-orm, lib/claim-workflow/{calculations,berkas-db,tax}, lib/claim-workflow-ui (kata status), lib/tampil. Kolom Status Tax di Summary = tahap Tax berkas hari ini.
  * Side Effects: Tidak ada (read-only).
  *
  * Phase R7e — Reports per submission:
@@ -17,6 +17,8 @@
  *   - `totalPaid` per submission di-recalc dari `claim_payment` aktif
  *     (voidedAt NULL) yang link ke `claim_submission_id`.
  *   - `remainingAmount = max(totalClaim - totalPaid, 0)` (helper R3).
+ *   - Batas tanggal = hari WITA. CSV: status dan lingkup memakai kata yang sama dengan layar, waktu WITA, dan teks yang diawali
+ *     = + - @ diberi tanda petik supaya tidak dijalankan Excel sebagai rumus. Nominal tetap angka polos supaya bisa dijumlah.
  *   - Hanya status production yang masuk report. Legacy PEKA/EC/CN tidak
  *     boleh memperluas dataset.
  */
@@ -35,6 +37,8 @@ import {
     claimWorkflowStatuses,
 } from "./constants";
 import { LABEL_TAX } from "./tax";
+import { labelLingkup, statusKlaim } from "@/lib/claim-workflow-ui";
+import { hariIniWita } from "@/lib/tampil";
 
 // =============================================================================
 // CSV serializer
@@ -52,11 +56,20 @@ export function escapeCsvCell(value: unknown): string {
         text = value ? "true" : "false";
     } else {
         text = String(value);
+        if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
     }
     const needsQuote = /[",\r\n]/.test(text) || /^\s|\s$/.test(text);
     if (!needsQuote) return text;
     return `"${text.replace(/"/g, '""')}"`;
 }
+
+const waktuCsv = (iso: string) => new Date(Date.parse(iso) + 8 * 3_600_000).toISOString().slice(0, 16).replace("T", " ");
+const statusCsv = (status: string) => statusKlaim(status).label;
+/** Kolom yang isinya kode atau waktu UTC: ditulis seperti di layar. */
+const ISI_CSV: Record<string, ((nilai: string) => string) | undefined> = {
+    submissionStatus: statusCsv, workflowAggregateStatus: statusCsv, scope: labelLingkup,
+    submittedToPrincipalAt: waktuCsv, closedAt: waktuCsv, createdAt: waktuCsv, voidedAt: waktuCsv,
+};
 
 export function rowsToCsv<T extends Record<string, unknown>>(
     columns: ReadonlyArray<{ key: keyof T & string; label: string }>,
@@ -64,18 +77,17 @@ export function rowsToCsv<T extends Record<string, unknown>>(
 ): string {
     const header = columns.map((col) => escapeCsvCell(col.label)).join(",");
     const body = rows
-        .map((row) => columns.map((col) => escapeCsvCell(row[col.key])).join(","))
+        .map((row) => columns.map((col) => {
+            const nilai: unknown = row[col.key], isi = ISI_CSV[col.key];
+            return escapeCsvCell(isi && typeof nilai === "string" ? isi(nilai) : nilai);
+        }).join(","))
         .join("\r\n");
     const csv = body.length > 0 ? `${header}\r\n${body}\r\n` : `${header}\r\n`;
     return `\uFEFF${csv}`;
 }
 
 export function todayStamp(): string {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}${m}${day}`;
+    return hariIniWita().replaceAll("-", "");
 }
 
 // =============================================================================
@@ -101,15 +113,10 @@ export type OutstandingReportFilters = Pick<CommonReportFilters, "status" | "pri
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-function parseIsoDateStartOfDay(value: string | null | undefined): Date | null {
+/** Awal atau akhir hari WITA dari "yyyy-mm-dd"; kosong atau bukan tanggal = null (tanpa batas). */
+export function batasHariWita(value: string | null | undefined, sisi: "awal" | "akhir"): Date | null {
     if (!value || !ISO_DATE_RE.test(value)) return null;
-    const date = new Date(`${value}T00:00:00.000Z`);
-    return Number.isFinite(date.getTime()) ? date : null;
-}
-
-function parseIsoDateEndOfDay(value: string | null | undefined): Date | null {
-    if (!value || !ISO_DATE_RE.test(value)) return null;
-    const date = new Date(`${value}T23:59:59.999Z`);
+    const date = new Date(`${value}T${sisi === "awal" ? "00:00:00.000" : "23:59:59.999"}+08:00`);
     return Number.isFinite(date.getTime()) ? date : null;
 }
 
@@ -226,8 +233,8 @@ export async function buildSummaryReport(filters: SummaryReportFilters): Promise
     if (filters.principleCode) {
         conditions.push(eq(claimWorkflow.principleCode, filters.principleCode));
     }
-    const dateFrom = parseIsoDateStartOfDay(filters.dateFrom ?? null);
-    const dateTo = parseIsoDateEndOfDay(filters.dateTo ?? null);
+    const dateFrom = batasHariWita(filters.dateFrom, "awal");
+    const dateTo = batasHariWita(filters.dateTo, "akhir");
     if (dateFrom) conditions.push(gte(claimSubmission.createdAt, dateFrom));
     if (dateTo) conditions.push(lte(claimSubmission.createdAt, dateTo));
     if (filters.onlyOpen) {
@@ -290,29 +297,29 @@ export async function buildSummaryReport(filters: SummaryReportFilters): Promise
 }
 
 export const SUMMARY_REPORT_COLUMNS: ReadonlyArray<{ key: keyof SummaryReportRow & string; label: string }> = [
-    { key: "claimWorkflowNo", label: "Claim Workflow No" },
-    { key: "sourceType", label: "Source Type" },
-    { key: "submissionId", label: "Submission Id" },
+    { key: "claimWorkflowNo", label: "No Claim Workflow" },
+    { key: "sourceType", label: "Sumber" },
+    { key: "submissionId", label: "ID berkas" },
     { key: "noClaim", label: "No Claim" },
-    { key: "scope", label: "Scope" },
-    { key: "scopeLabel", label: "Scope Label" },
-    { key: "submissionStatus", label: "Submission Status" },
-    { key: "workflowAggregateStatus", label: "Workflow Aggregate Status" },
+    { key: "scope", label: "Pembagian berkas" },
+    { key: "scopeLabel", label: "Nama berkas" },
+    { key: "submissionStatus", label: "Status berkas" },
+    { key: "workflowAggregateStatus", label: "Status klaim" },
     { key: "taxStatus", label: "Status Tax" },
-    { key: "principleCode", label: "Principle Code" },
-    { key: "principleName", label: "Principle Name" },
+    { key: "principleCode", label: "Kode principal" },
+    { key: "principleName", label: "Nama principal" },
     { key: "totalDpp", label: "Total DPP" },
     { key: "totalPpn", label: "Total PPN" },
-    { key: "totalPph", label: "Total PPH" },
-    { key: "totalClaim", label: "Total Claim" },
-    { key: "totalPaid", label: "Total Paid" },
-    { key: "remainingAmount", label: "Remaining Amount" },
-    { key: "itemCount", label: "Item Count" },
-    { key: "submittedToPrincipalAt", label: "Submitted To Principal At" },
-    { key: "closedAt", label: "Closed At" },
-    { key: "createdAt", label: "Created At" },
-    { key: "offBatchId", label: "OFF Batch Id" },
-    { key: "offNoPengajuan", label: "OFF No Pengajuan" },
+    { key: "totalPph", label: "Total PPh" },
+    { key: "totalClaim", label: "Total klaim" },
+    { key: "totalPaid", label: "Total dibayar" },
+    { key: "remainingAmount", label: "Sisa" },
+    { key: "itemCount", label: "Jumlah item" },
+    { key: "submittedToPrincipalAt", label: "Dikirim ke principal" },
+    { key: "closedAt", label: "Ditutup pada" },
+    { key: "createdAt", label: "Dibuat pada" },
+    { key: "offBatchId", label: "ID pengajuan OFF" },
+    { key: "offNoPengajuan", label: "No pengajuan OFF" },
 ];
 
 // =============================================================================
@@ -422,28 +429,28 @@ export async function buildPaidReport(filters: PaidReportFilters): Promise<PaidR
 }
 
 export const PAID_REPORT_COLUMNS: ReadonlyArray<{ key: keyof PaidReportRow & string; label: string }> = [
-    { key: "paymentId", label: "Payment Id" },
-    { key: "claimWorkflowNo", label: "Claim Workflow No" },
-    { key: "sourceType", label: "Source Type" },
-    { key: "submissionId", label: "Submission Id" },
+    { key: "paymentId", label: "ID pembayaran" },
+    { key: "claimWorkflowNo", label: "No Claim Workflow" },
+    { key: "sourceType", label: "Sumber" },
+    { key: "submissionId", label: "ID berkas" },
     { key: "noClaim", label: "No Claim" },
-    { key: "scope", label: "Scope" },
-    { key: "scopeLabel", label: "Scope Label" },
-    { key: "principleCode", label: "Principle Code" },
-    { key: "principleName", label: "Principle Name" },
-    { key: "paymentDate", label: "Payment Date" },
-    { key: "paymentAmount", label: "Payment Amount" },
-    { key: "paymentType", label: "Payment Type" },
-    { key: "paymentNote", label: "Payment Note" },
-    { key: "submissionTotalClaim", label: "Submission Total Claim" },
-    { key: "submissionTotalPaid", label: "Submission Total Paid" },
-    { key: "submissionRemainingAmount", label: "Submission Remaining Amount" },
-    { key: "submissionStatus", label: "Submission Status" },
-    { key: "createdBy", label: "Created By" },
-    { key: "createdAt", label: "Created At" },
-    { key: "voidedAt", label: "Voided At" },
-    { key: "voidedBy", label: "Voided By" },
-    { key: "voidReason", label: "Void Reason" },
+    { key: "scope", label: "Pembagian berkas" },
+    { key: "scopeLabel", label: "Nama berkas" },
+    { key: "principleCode", label: "Kode principal" },
+    { key: "principleName", label: "Nama principal" },
+    { key: "paymentDate", label: "Tanggal diterima" },
+    { key: "paymentAmount", label: "Nominal" },
+    { key: "paymentType", label: "Cara bayar principal" },
+    { key: "paymentNote", label: "Catatan" },
+    { key: "submissionTotalClaim", label: "Total klaim berkas" },
+    { key: "submissionTotalPaid", label: "Total dibayar berkas" },
+    { key: "submissionRemainingAmount", label: "Sisa berkas" },
+    { key: "submissionStatus", label: "Status berkas" },
+    { key: "createdBy", label: "Dicatat oleh" },
+    { key: "createdAt", label: "Dibuat pada" },
+    { key: "voidedAt", label: "Dibatalkan pada" },
+    { key: "voidedBy", label: "Dibatalkan oleh" },
+    { key: "voidReason", label: "Alasan batal" },
 ];
 
 // =============================================================================
@@ -560,22 +567,22 @@ export async function buildOutstandingReport(filters: OutstandingReportFilters):
 }
 
 export const OUTSTANDING_REPORT_COLUMNS: ReadonlyArray<{ key: keyof OutstandingReportRow & string; label: string }> = [
-    { key: "claimWorkflowNo", label: "Claim Workflow No" },
-    { key: "sourceType", label: "Source Type" },
-    { key: "submissionId", label: "Submission Id" },
+    { key: "claimWorkflowNo", label: "No Claim Workflow" },
+    { key: "sourceType", label: "Sumber" },
+    { key: "submissionId", label: "ID berkas" },
     { key: "noClaim", label: "No Claim" },
-    { key: "scope", label: "Scope" },
-    { key: "scopeLabel", label: "Scope Label" },
-    { key: "submissionStatus", label: "Submission Status" },
-    { key: "principleCode", label: "Principle Code" },
-    { key: "principleName", label: "Principle Name" },
-    { key: "totalClaim", label: "Total Claim" },
-    { key: "totalPaid", label: "Total Paid" },
-    { key: "remainingAmount", label: "Remaining Amount" },
-    { key: "submittedToPrincipalAt", label: "Submitted To Principal At" },
-    { key: "latestPaymentDate", label: "Latest Payment Date" },
-    { key: "daysOutstanding", label: "Days Outstanding" },
-    { key: "agingBucket", label: "Aging Bucket" },
-    { key: "offBatchId", label: "OFF Batch Id" },
-    { key: "offNoPengajuan", label: "OFF No Pengajuan" },
+    { key: "scope", label: "Pembagian berkas" },
+    { key: "scopeLabel", label: "Nama berkas" },
+    { key: "submissionStatus", label: "Status berkas" },
+    { key: "principleCode", label: "Kode principal" },
+    { key: "principleName", label: "Nama principal" },
+    { key: "totalClaim", label: "Total klaim" },
+    { key: "totalPaid", label: "Total dibayar" },
+    { key: "remainingAmount", label: "Sisa" },
+    { key: "submittedToPrincipalAt", label: "Dikirim ke principal" },
+    { key: "latestPaymentDate", label: "Pembayaran terakhir" },
+    { key: "daysOutstanding", label: "Umur (hari)" },
+    { key: "agingBucket", label: "Kelompok umur" },
+    { key: "offBatchId", label: "ID pengajuan OFF" },
+    { key: "offNoPengajuan", label: "No pengajuan OFF" },
 ];

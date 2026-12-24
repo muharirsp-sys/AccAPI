@@ -4,7 +4,7 @@
  *   validasi = kode lama. Form ajukan pengembalian selisih kini satu komponen bersama di SmRefund.tsx (audit desain No 76).
  * Caller: opc/peran/Spv.tsx.
  * Dependensi: components/fiori/{core,interactive}, opc/Bersama (ambilOpc, tulisOpc, tanganiTulis, pesanTidakPasti, tipe),
- *   opc/peran/SpvForm (parseUiCurrency, kodePrincipal), lib/off-program-control/constants, lib/opc-ui, lib/promo-ui, lib/tampil (KOSONG).
+ *   opc/peran/SpvForm (kodePrincipal), lib/off-program-control/{constants,helpers}, lib/opc-ui, lib/promo-ui, lib/tampil (KOSONG).
  * Main Functions: PengingatKelengkapan, DiskonSpv.
  * Side Effects: GET + POST (FormData) /api/off-program-control/discount.
  */
@@ -14,11 +14,12 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column } from "@/components/fiori/core";
 import { ConfirmDialog, FilterBar, FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import { offPrinciples } from "@/lib/off-program-control/constants";
+import { galatNominal, parseCurrency } from "@/lib/off-program-control/helpers";
 import { tanggalOpc, waktuWita, type BatchOpc } from "@/lib/opc-ui";
 import { rupiah } from "@/lib/promo-ui";
 import { KOSONG } from "@/lib/tampil";
 import { ambilOpc, pesanTidakPasti, tanganiTulis, tulisOpc, type OpcKonteks } from "../Bersama";
-import { kodePrincipal, parseUiCurrency } from "./SpvForm";
+import { kodePrincipal } from "./SpvForm";
 
 /** Batch milik SPV yang ditandai Klaim "kelengkapan belum lengkap" (finalStatus Incomplete Documents). Kosong = tidak dirender. */
 export function PengingatKelengkapan({ batches, buka, href }: { batches: BatchOpc[]; buka: (id: string) => void; href: (id: string) => string }) {
@@ -69,7 +70,7 @@ export function DiskonSpv({ ctx }: { ctx: OpcKonteks }) {
         }
         const q = params.toString();
         return ambilOpc(`/api/off-program-control/discount${q ? `?${q}` : ""}`, (j) => (Array.isArray(j.submissions) ? (j.submissions as Diskon[]) : []),
-            "Pengajuan diskon belum berhasil dimuat.");
+            "Pengajuan diskon gagal dimuat.");
     }, [cari, bulan, dari, sampai]), { pertahankan: true });
     const [pesan, setPesan] = useState<string | null>(null);
     const [tidakPasti, setTidakPasti] = useState<string | null>(null);
@@ -79,7 +80,7 @@ export function DiskonSpv({ ctx }: { ctx: OpcKonteks }) {
 
     const kolom: Column<Diskon>[] = [
         { key: "tgl", header: "Tanggal", cell: (r) => (r.tanggal ? tanggalOpc(r.tanggal) : waktuWita(r.createdAt)) },
-        { key: "toko", header: "Toko/customer", cell: (r) => r.toko },
+        { key: "toko", header: "Toko", cell: (r) => r.toko },
         { key: "principal", header: "Principal", cell: (r) => r.principleName || KOSONG },
         { key: "nominal", header: "Nominal", align: "end", cell: (r) => <span className="fi-tnum">{rupiah(r.nominal)}</span> },
         { key: "program", header: "Program", secondary: true, cell: (r) => r.program || KOSONG },
@@ -93,18 +94,18 @@ export function DiskonSpv({ ctx }: { ctx: OpcKonteks }) {
         <div style={{ display: "grid", gap: 12 }}>
             <MessageStrip tone="info" title="Pengajuan diskon SPV:">
                 {ctx.peran === "admin"
-                    ? "Halaman ini adalah jejak digital pengajuan diskon SPV dan belum menjadi workflow approval resmi."
-                    : "Modul ini hanya jejak digital pengajuan diskon. Workflow approval belum aktif dan data tidak memengaruhi alur OFF Program Control."}
+                    ? "Halaman ini hanya mencatat pengajuan diskon SPV. Belum ada alur persetujuannya."
+                    : "Halaman ini hanya mencatat pengajuan diskon. Belum ada alur persetujuannya, dan isinya tidak memengaruhi alur OFF Program Control."}
             </MessageStrip>
             {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
-            {tidakPasti && <MessageStrip tone="warn" title="Hasil pencatatan terakhir belum pasti." onClose={() => setTidakPasti(null)}>{tidakPasti}</MessageStrip>}
+            {tidakPasti && <MessageStrip tone="warn" title="Pengajuan terakhir belum pasti tercatat." onClose={() => setTidakPasti(null)}>{tidakPasti}</MessageStrip>}
             {bisaKelola && (
                 <FormDiskon ctx={ctx} selesai={(p) => { setTidakPasti(null); setPesan(p); muatUlang(); }}
                     tidakPasti={(p) => { setTidakPasti(p); muatUlang(); }} />
             )}
             <div className="fi-panel" style={{ padding: 0, overflow: "clip" }}>
                 <FilterBar
-                    title="Saringan pengajuan diskon"
+                    title="Filter pengajuan diskon"
                     activeCount={nSaringan}
                     onReset={hapusSaringan}
                     search={<FormField label="Cari diskon">{(a) => <input {...a} className="fi-input" type="search" placeholder="Toko, principal, program, alasan" value={cari} onChange={(e) => setCari(e.target.value)} />}</FormField>}
@@ -122,8 +123,8 @@ export function DiskonSpv({ ctx }: { ctx: OpcKonteks }) {
                 <ResponsiveTable title="Daftar pengajuan diskon" count={load.data ? rows.length : undefined} columns={kolom} rows={rows} rowKey={(r) => r.id}
                     status={load.status} error={load.error} onRetry={muatUlang}
                     empty={nSaringan > 0
-                        ? { title: "Tidak ada pengajuan diskon yang cocok dengan saringan", action: <Button onClick={hapusSaringan}>Hapus saringan</Button> }
-                        : { title: "Belum ada pengajuan diskon." }}
+                        ? { title: "Tidak ada pengajuan diskon yang cocok dengan filter", action: <Button onClick={hapusSaringan}>Hapus filter</Button> }
+                        : { title: "Belum ada pengajuan diskon" }}
                     mobileItem={(r) => (
                         <ListItem nama={r.toko} amount={rupiah(r.nominal)} title={r.tanggal ? tanggalOpc(r.tanggal) : waktuWita(r.createdAt)}
                             meta={[r.principleName, r.program, r.alasan, r.createdByName].filter(Boolean).join(" · ")} badge={<StatusBadge tone="neu">{r.status}</StatusBadge>} />
@@ -148,17 +149,18 @@ function FormDiskon({ ctx, selesai, tidakPasti }: { ctx: OpcKonteks; selesai: (p
     const dirty = Boolean(toko || principleName || program || nominal || alasan || tanggal || catatan || docFile);
     const { setDraf } = ctx;
     useEffect(() => { setDraf(dirty); return () => setDraf(false); }, [dirty, setDraf]);
-    const kurang = !toko.trim() ? "Toko/customer wajib diisi." : !nominal.trim() ? "Nominal diskon wajib diisi." : undefined;
+    const galat = galatNominal(nominal);
+    const kurang = !toko.trim() ? "Toko wajib diisi." : !nominal.trim() ? "Nominal diskon wajib diisi." : galat && "Betulkan nominal diskon dulu.";
     const reset = () => {
         setToko(""); setPrincipleName(""); setProgram(""); setNominal(""); setAlasan(""); setTanggal(""); setCatatan(""); setDocFile(null);
         setKunciFile((k) => k + 1);
     };
 
     return (
-        <Section title="Catat pengajuan diskon" subtitle="jejak digital, belum approval">
+        <Section title="Catat pengajuan diskon" subtitle="hanya dicatat, belum ada persetujuan">
             <div className="fi-sect-in">
                 <div className="fi-formgrid">
-                    <FormField label="Toko / customer" required>{(a) => <input {...a} className="fi-input" value={toko} onChange={(e) => setToko(e.target.value)} />}</FormField>
+                    <FormField label="Toko" required>{(a) => <input {...a} className="fi-input" value={toko} onChange={(e) => setToko(e.target.value)} />}</FormField>
                     <FormField label="Principal">{(a) => (
                         <select {...a} className="fi-input" value={principleName} onChange={(e) => setPrincipleName(e.target.value)}>
                             <option value="">Pilih principal…</option>
@@ -166,9 +168,9 @@ function FormDiskon({ ctx, selesai, tidakPasti }: { ctx: OpcKonteks; selesai: (p
                         </select>
                     )}</FormField>
                     <FormField label="Program">{(a) => <input {...a} className="fi-input" value={program} onChange={(e) => setProgram(e.target.value)} />}</FormField>
-                    <FormField label="Nominal diskon" required>{(a) => <input {...a} className="fi-input fi-tnum" inputMode="decimal" placeholder="Rp 0" value={nominal} onChange={(e) => setNominal(e.target.value)} />}</FormField>
+                    <FormField label="Nominal diskon" required error={galat}>{(a) => <input {...a} className="fi-input fi-tnum" inputMode="decimal" placeholder="Rp 0" value={nominal} onChange={(e) => setNominal(e.target.value)} />}</FormField>
                     <FormField label="Tanggal">{(a) => <input {...a} className="fi-input" type="date" value={tanggal} onChange={(e) => setTanggal(e.target.value)} />}</FormField>
-                    <FormField label="Dokumen pendukung (opsional)" help="PDF, PNG, atau JPG; maksimal 5 MB.">{(a) => (
+                    <FormField label="Dokumen pendukung (opsional)" help="PDF, PNG, atau JPG, maksimal 5 MB.">{(a) => (
                         <input {...a} key={kunciFile} className="fi-input" type="file" accept="application/pdf,image/png,image/jpeg" onChange={(e) => setDocFile(e.target.files?.[0] || null)} />
                     )}</FormField>
                 </div>
@@ -182,14 +184,14 @@ function FormDiskon({ ctx, selesai, tidakPasti }: { ctx: OpcKonteks; selesai: (p
             <ConfirmDialog
                 open={dialog}
                 onClose={() => setDialog(false)}
-                tag="Jejak digital"
+                tag="Hanya dicatat"
                 title={`Catat pengajuan diskon untuk ${toko.trim()}?`}
-                description="Hanya jejak digital: belum ada alur persetujuan dan tidak memengaruhi alur OFF Program Control."
+                description="Pengajuan ini hanya dicatat. Belum ada alur persetujuannya, dan tidak memengaruhi alur OFF Program Control."
                 facts={[
-                    ["Toko / customer", toko.trim()],
+                    ["Toko", toko.trim()],
                     ["Principal", principleName || KOSONG],
                     ["Program", program || KOSONG],
-                    ["Nominal", rupiah(parseUiCurrency(nominal))],
+                    ["Nominal", rupiah(parseCurrency(nominal))],
                     ["Tanggal", tanggalOpc(tanggal)],
                     ["Dokumen", docFile?.name || "Tidak ada"],
                 ]}
@@ -207,11 +209,11 @@ function FormDiskon({ ctx, selesai, tidakPasti }: { ctx: OpcKonteks; selesai: (p
                     formData.append("catatan", catatan);
                     if (docFile) formData.append("document", docFile);
                     await tulisOpc("/api/off-program-control/discount", {
-                        body: formData, gagal: "Gagal menyimpan pengajuan diskon.", putus: pesanTidakPasti("pengajuan diskon ini", "daftar pengajuan diskon"),
+                        body: formData, gagal: "Gagal mencatat pengajuan diskon.", putus: pesanTidakPasti("pengajuan diskon ini", "daftar pengajuan diskon"),
                     }).catch(tanganiTulis(tidakPasti, () => setDialog(false)));
                     reset();
                     setDialog(false);
-                    selesai("Pengajuan diskon tercatat sebagai jejak digital.");
+                    selesai("Pengajuan diskon tercatat.");
                 }}
             />
         </Section>

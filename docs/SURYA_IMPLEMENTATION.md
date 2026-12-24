@@ -507,7 +507,7 @@ Dokumen ini adalah checkpoint di disk, bukan bukti seluruh proyek selesai. Perba
   `lib/off-program-control/sales-reconciliation.ts` + test-nya, `CLAUDE.md`,
   `docker-compose.metabase.yml`, `docs/form-kerja/`, `dashboard-generator/`,
   `docs/handover/*` lama, dan eksperimen OCR lama (`ab_*.py`, `chandra_ocr_adapter.py`,
-  `mistral_ocr_adapter.py`, `ocr_text_compare.py`, `python_backend/data/`).
+  `mistral_ocr_adapter.py`, `python_backend/data/`).
 - `python_backend/api_key_mistral.txt` dimasukkan ke `.gitignore` pada commit ini. File aslinya
   TIDAK dihapus; hanya dicegah masuk repo. Temuan pengemasan `.next` tetap harus dibereskan
   sebelum deployment.

@@ -1,6 +1,6 @@
 """Tujuan: Draft yang disimpan menurunkan kode barang dan kelompok kanonik dari MASTER.
 Caller: pytest python_backend/test_draft_resolve_kode.py. Dependensi: routers.summary_library.
-Main Functions: tiga test. Side Effects: tidak ada; murni, tanpa HTTP dan tanpa SQLite.
+Main Functions: test per aturan resolusi. Side Effects: tidak ada; murni, tanpa HTTP dan tanpa SQLite.
 
 Kenapa tes ini ada: `_apply_native_kelompok` sudah lama benar, tetapi hanya dipanggil saat
 men-generate PDF Summary. Draft di grid karena itu memegang keluaran mentah LLM — `kode_barangs`
@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from routers.summary_library import resolve_kode_barangs
+from routers.summary_library import lepas_kode_lama, resolve_kode_barangs
 
 MASTER = {"master": {"items": [
     {"kode_barang": "K1330001006010", "nama_barang": "KNF OVALE FACIAL LOTION ANTI ACNE 60ML X 36 BTL",
@@ -125,3 +125,49 @@ def test_simpan_ulang_pasangan_spray_cologne_tidak_beranak():
     bentuk = lambda rows: [(r["id"], r["kelompok"], r["kode_barangs"]) for r in rows]
     assert [r["kode_barangs"] for r in satu] == ["P2049101010010", "P2038101010010"], bentuk(satu)
     assert bentuk(dua) == bentuk(satu), bentuk(dua)
+
+
+def _simpan(baris, tersimpan):
+    """Dua langkah yang sama dengan PUT /summary/library/{id}."""
+    return resolve_kode_barangs(lepas_kode_lama(baris, tersimpan), MASTER)
+
+
+def test_membetulkan_varian_menyusun_ulang_kode_barang():
+    """Kode lama menang diam-diam: baris diganti ke EXTRA MILD, faktur tetap memberi ANTI ACNE."""
+    lama = _baris(variant="ANTI ACNE", kode_barangs="K1330001006010,K1330001010010")
+    for ubah, kode in ((dict(variant="EXTRA MILD"), "K1330002006010"),
+                       (dict(gramasi="60ML"), "K1330001006010"),
+                       (dict(kelompok="ABSTRACT EYELASH", variant="ALL VARIANT"), "K9990001000010")):
+        assert _simpan([{**lama, **ubah}], [lama])[0]["kode_barangs"] == kode, ubah
+
+
+def test_kode_yang_diganti_orang_atau_baris_yang_tidak_berubah_tetap():
+    """Kode yang diketik orang menang; ejaan pilihan yang ditulis ulang layar bukan perubahan."""
+    lama = _baris(variant="ANTI ACNE,EXTRA MILD", kode_barangs="K1330001006010")
+    assert _simpan([{**lama, "variant": "Extra Mild, Anti Acne"}], [lama])[0]["kode_barangs"] == "K1330001006010"
+    assert _simpan([{**lama, "ketentuan": "Beli 12 PCS"}], [lama])[0]["kode_barangs"] == "K1330001006010"
+    diketik = {**lama, "variant": "EXTRA MILD", "kode_barangs": "K1330001010010"}
+    assert _simpan([diketik], [lama])[0]["kode_barangs"] == "K1330001010010"
+
+
+def test_beberapa_kelompok_dan_varian_pilihan_layar():
+    """Layar menggabung pilihan dengan " & ". Kelompok gabungan dulu tidak mencocok apa pun."""
+    hasil = resolve_kode_barangs([_baris(kelompok="OVALE FACIAL LOTION & ABSTRACT EYELASH", gramasi="60ML")], MASTER)
+    assert sorted(k for r in hasil for k in r["kode_barangs"].split(",")) == ["K1330001006010", "K1330002006010"], hasil
+    satu = resolve_kode_barangs([_baris(variant="EXTRA MILD & ANTI ACNE", gramasi="100ML")], MASTER)
+    assert [r["kode_barangs"] for r in satu] == ["K1330001010010"]
+    # Satu bagian saja yang bukan nama master: tetap tidak menebak.
+    asing = resolve_kode_barangs([_baris(kelompok="OVALE FACIAL LOTION & OVALE LAIN")], MASTER)
+    assert [r["kode_barangs"] for r in asing] == [""]
+
+
+def test_gramasi_dicocokkan_sebagai_angka_utuh():
+    """"50ML" menarik "150ML" karena dicari sebagai potongan teks di nama barang."""
+    items = [{"kode_barang": k, "nama_barang": n, "kelompok": "SHAMPOO", "variant": "V", "gramasi": g} for k, n, g in (
+        ("S50", "KNF SHAMPOO V 50ML X 36 BTL", "50ML"), ("S150", "KNF SHAMPOO V 150ML X 24 BTL", "150ML"),
+        ("S25", "KNF SHAMPOO V 2.50ML X 24 BTL", "2.50ML"), ("S5R", "KNF SHAMPOO V 50MLX72PCS", ""),
+        ("S5B", "KNF SHAMPOO V-BDD 50ML X 36 BTL", "50ML"), ("S5T", "KNF SHAMPOO V 50ML BND X 12 BTL", "50ML"))]
+    items.append({**items[0], "kode_barang": "LAIN", "kelompok": "LAIN"})
+    hasil = resolve_kode_barangs([_baris(kelompok="SHAMPOO", gramasi="50ML")], {"master": {"items": items}})
+    # Banded ("BND" maupun "-BDD") tidak pernah ikut promo.
+    assert [r["kode_barangs"] for r in hasil] == ["S50,S5R"], hasil

@@ -1,4 +1,4 @@
-/** Tujuan: Realisasi program (Fiori): rencana potongan dan benefit dari order lawan potongan yang terverifikasi pada faktur Accurate.
+/** Tujuan: Realisasi program (Fiori): rencana potongan dan bonus dari order lawan potongan yang cocok pada faktur Accurate.
  * Caller: Pengaturan Summary (tautan Lihat realisasi order dan faktur). Dependensi: API summary/realization (GET daftar, POST periksa ulang), sesi dashboard, komponen Fiori, lib/tampil.
  * Main Functions: RealizationPage, load, verify, download (CSV), tautan faktur dengan database+ID.
  * Side Effects: HTTP baca/verifikasi (pemeriksaan ulang membaca Accurate dan tidak mengirim faktur); unduh CSV di peramban.
@@ -61,7 +61,7 @@ export default function RealizationPage() {
     const barisTotal: Total[] = [...totals].map(([id,p]) => ({ id, ...p }));
     function download() {
         const cell=(x:unknown)=>`"${String(x??"").replace(/^[=+@-]/,"'$&").replaceAll('"','""')}"`;
-        const table=[["Order","Pelanggan","Tanggal","Faktur","Status","Rencana diskon","Realisasi diskon sebelum retur","Diperiksa"],...rows.map(r=>[r.orderId,r.customer,r.date,r.invoiceNumber,r.realization?.status||r.state,r.plannedDiscount,r.realization?.discount,r.checkedAt])];
+        const table=[["Order","Pelanggan","Tanggal","Faktur","Status","Rencana diskon","Realisasi diskon sebelum retur","Diperiksa"],...rows.map(r=>[r.orderId,r.customer,r.date,r.invoiceNumber,r.realization?STATUS_REALISASI[r.realization.status].label:statusFaktur(r.state).label,r.plannedDiscount,r.realization?.discount,r.checkedAt])];
         const url=URL.createObjectURL(new Blob(["﻿"+table.map(r=>r.map(cell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
         const a=document.createElement("a");a.href=url;a.download=`Realisasi Program ${from} ${to}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     }
@@ -69,7 +69,7 @@ export default function RealizationPage() {
     const lencanaRealisasi = (r: Row) => { const s = r.realization ? STATUS_REALISASI[r.realization.status] : { label: "Belum diperiksa", tone: "neu" as Tone }; return <StatusBadge tone={s.tone} wrap>{s.label}</StatusBadge>; };
     const kolomTotal: Column<Total>[] = [
         { key: "program", header: "Program", cell: (p) => p.name },
-        { key: "diskon", header: "Potongan terverifikasi", align: "end", cell: (p) => rp(p.discount) },
+        { key: "diskon", header: "Potongan sesuai faktur", align: "end", cell: (p) => rp(p.discount) },
         { key: "bonus", header: "Barang bonus", cell: (p) => p.bonus.join("; ") || KOSONG },
     ];
     const kolom: Column<Row>[] = [
@@ -82,13 +82,13 @@ export default function RealizationPage() {
     return <FioriScope>
     <div className="fi-page">
         <header className="fi-page-head">
-            <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><Link href="/summary">Summary Promo</Link></li><li><span aria-current="page">Realisasi program</span></li></ol></nav>
+            <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><Link href="/summary">Summary Promo</Link></li><li><span aria-current="page">Realisasi program</span></li></ol></nav>
             <div className="fi-page-bar">
                 <h1>Realisasi program</h1>
                 <span className="fi-spacer" />
                 <Link href="/summary/settings" className="fi-btn fi-btn--tertiary"><ArrowLeft className="fi-icon" aria-hidden />Pengaturan Summary</Link>
             </div>
-            <p>Rencana berasal dari order. Realisasi diakui setelah isi faktur Accurate cocok. Angka ditampilkan sebelum retur; biaya barang bonus belum dihitung.</p>
+            <p>Rencana berasal dari order. Realisasi dihitung bila isi faktur Accurate cocok dengan rencananya. Angkanya belum dikurangi retur, dan biaya barang bonus belum dihitung.</p>
         </header>
 
         <Section title="Periode" subtitle="membaca ulang Accurate, tidak mengirim faktur">
@@ -119,7 +119,7 @@ export default function RealizationPage() {
                 mobileItem={(r)=><ListItem doc={r.orderId} amount={rp(r.realization?.discount??null)} title={r.customer} meta={`${tanggalWita(r.date)} · ${r.invoiceNumber||"Belum terbit"} · ${statusFaktur(r.state).label}`}
                     badge={<span className="fi-btnrow">{lencanaRealisasi(r)}{tombolPeriksa(r)}</span>} />} />
         </Section>}
-        {next&&<div className="fi-btnrow"><Button disabled={busy} onClick={()=>load(true)}>Muat berikutnya</Button></div>}
+        {next&&<div className="fi-btnrow"><Button disabled={busy} onClick={()=>load(true)}>Muat halaman berikutnya</Button></div>}
     </div>
     </FioriScope>;
 }

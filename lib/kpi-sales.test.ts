@@ -56,7 +56,7 @@ test("mutasi tengah bulan: awal, sekarang, dan tanggal perubahan terakhir; tetap
 });
 test("umur angka: penjualan termasuk hari ini, laju berhenti kemarin, dan tanggal 1 belum punya laju", () => {
     const k = { sampai: "2026-12-24", jam: "14.10", tuntas: "2026-12-23", hari: { lewat: 19, total: 25 } }, t = (x: string) => x.slice(8);
-    assert.equal(teksSampai(k, t), "Faktur sampai 24 pukul 14.10. Laju dihitung sampai 23, hari kerja 19 dari 25");
+    assert.equal(teksSampai(k, t), "Faktur sampai 24 pukul 14.10. Pencapaian dibanding target sampai 23, hari kerja 19 dari 25");
     assert.equal(teksSampai({ ...k, sampai: "2026-12-23", jam: null }, t), "Faktur sampai 23, hari kerja 19 dari 25");
-    assert.equal(teksSampai({ ...k, tuntas: null }, t), "Faktur sampai 24 pukul 14.10. Laju mulai dihitung besok");
+    assert.equal(teksSampai({ ...k, tuntas: null }, t), "Faktur sampai 24 pukul 14.10. Pencapaian mulai dinilai besok");
 });

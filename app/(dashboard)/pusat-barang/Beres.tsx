@@ -27,7 +27,7 @@ export default function Beres({ izin, berubah, onCek }: Bersama & { onCek?: (k: 
         <div className="grid gap-3">
             <Section id="asing" title="Kode pesanan yang belum dikenal" subtitle="Dari berkas order principal 30 hari terakhir">
                 <Tunggu load={asing} ulang={ulangAsing} label="Kode pesanan" />
-                {asing.data && <ResponsiveTable<KodeAsing> title="Kode pesanan yang belum dikenal" rows={asing.data} rowKey={(k) => `${k.principal}|${k.kode}`} empty={{ title: "Semua kode pesanan sudah dikenal", message: "Kode baru dari berkas order muncul di sini sampai dipetakan atau dibuatkan barang sementara." }}
+                {asing.data && <ResponsiveTable<KodeAsing> title="Kode pesanan yang belum dikenal" rows={asing.data} rowKey={(k) => `${k.principal}|${k.kode}`} empty={{ title: "Semua kode pesanan sudah dikenal", message: "Kode baru dari berkas order muncul di sini sampai dihubungkan atau dibuatkan barang sementara." }}
                     columns={[{ key: "kode", header: "Kode principal", cell: (k) => <><b>{k.kode}</b><span className="fi-small" style={{ display: "block" }}>{k.nama}</span></> }, { key: "principal", header: "Principal", cell: (k) => k.principal, secondary: true },
                         { key: "baris", header: "Baris pesanan", align: "end", cell: (k) => k.baris }, { key: "terakhir", header: "Terakhir", cell: (k) => tanggalWita(k.terakhir), secondary: true },
                         ...(onCek ? [{ key: "aksi", header: "Tindakan", cell: (k: KodeAsing) => <Button aria-label={`Cek ${k.kode}`} onClick={() => onCek(k)}>Cek barang</Button> }] : [])]}
@@ -38,7 +38,7 @@ export default function Beres({ izin, berubah, onCek }: Bersama & { onCek?: (k: 
                 {load.data && load.data.length > 0 && <div className="fi-sect-in grid gap-2">
                     <MessageStrip tone="info">Order yang memakai kode ini akan ditahan. Hubungkan ke barang yang benar, atau hapus bila kode principalnya memang sudah tidak dipakai.</MessageStrip>
                     <FormField label="Cari kode, principal, atau nama">{(a) => <input {...a} type="search" className="fi-input" value={cari} onChange={(e) => setCari(e.target.value)} />}</FormField>
-                    {terpilih.length > 0 && <span className="fi-btnrow"><Button disabledReason={satuPrincipal ? undefined : "Pilih kode dari satu principal saja"} onClick={() => setHapus(terpilih)}>Hapus {terpilih.length} mapping…</Button></span>}
+                    {terpilih.length > 0 && <span className="fi-btnrow"><Button disabled={!satuPrincipal} disabledReason={satuPrincipal ? undefined : "Pilih kode dari satu principal saja"} onClick={() => setHapus(terpilih)}>Hapus {terpilih.length} mapping…</Button></span>}
                 </div>}
                 {load.data && <ResponsiveTable<MappingRusak> title="Mapping yang barangnya hilang" rows={tampil} rowKey={kunci} empty={load.data.length ? { title: "Tidak ada yang cocok dengan pencarian ini" } : { title: "Semua mapping menunjuk barang aktif" }}
                     {...(boleh ? { selected: pilih, onSelectedChange: setPilih, selectableRow: (m: MappingRusak) => m.masalah === "tidak_ada", rowLabel: (m: MappingRusak) => `Pilih ${m.sourceCode}` } : {})}

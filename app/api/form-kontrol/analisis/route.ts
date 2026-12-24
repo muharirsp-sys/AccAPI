@@ -35,7 +35,7 @@ export async function GET(req: Request) {
             if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periode) || periode > hariIni.slice(0, 7)) return NextResponse.json({ kode: "PERIODE_TIDAK_VALID", error: "Pilih bulan ini atau bulan sebelumnya." }, { status: 400 });
             return NextResponse.json({ ok: true, ...await hasilPromo(semua, periode, hariIni) });
         }
-        return NextResponse.json({ kode: "INPUT_TIDAK_VALID", error: "lihat wajib tim, omzet, promo, atau frekuensi." }, { status: 400 });
+        return NextResponse.json({ kode: "INPUT_TIDAK_VALID", error: "Pilihan tampilan tidak dikenal. Muat ulang halaman." }, { status: 400 });
     } catch (e) {
         console.error("[analisis-sales] gagal membaca", sebabGalat(e));
         return NextResponse.json({ error: "Analisis Sales gagal dibaca." }, { status: 500 });
@@ -49,13 +49,13 @@ export async function POST(req: Request) {
         const b = await req.json().catch(() => null) as Record<string, unknown> | null, scope = await resolveScope(gate.session), hariIni = witaToday();
         const d = { id: teks(b?.id), putusan: teks(b?.putusan), catatan: teks(b?.catatan) };
         if (!bolehMenugaskan(scope)) return DITOLAK();
-        if (!d.id) return NextResponse.json({ kode: "INPUT_TIDAK_VALID", error: "id wajib." }, { status: 400 });
+        if (!d.id) return NextResponse.json({ kode: "INPUT_TIDAK_VALID", error: "Data yang diputuskan tidak terbaca. Muat ulang halaman." }, { status: 400 });
         const hasil = await putuskanTinjauan({ ...d, oleh: gate.session.user.id, kode: scope.allowedSalesCodes, sampai: await fakturTerakhir(hariIni) });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         await writeKontrolAudit("usulan_frekuensi", hasil.id, `tinjau_${d.putusan}`, gate.session.user.id, gate.session.user.name, { ...d, salesCode: hasil.salesCode });
         return NextResponse.json({ success: true, id: hasil.id });
     } catch (e) {
         console.error("[analisis-sales] gagal menyimpan", sebabGalat(e));
-        return NextResponse.json({ kode: "GAGAL_DISIMPAN", error: "Putusan belum tersimpan. Coba lagi." }, { status: 500 });
+        return NextResponse.json({ kode: "GAGAL_DISIMPAN", error: "Keputusan belum tersimpan. Coba lagi." }, { status: 500 });
     }
 }

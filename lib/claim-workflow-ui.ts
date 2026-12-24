@@ -165,7 +165,7 @@ const AKSI: Record<string, string> = {
     claim_submission_updated: "Mengubah berkas klaim",
     claim_submission_merged: "Menggabungkan berkas klaim",
     claim_submission_items_assigned: "Memindahkan item ke berkas lain",
-    claim_submission_status_synced: "Menyelaraskan status berkas",
+    claim_submission_status_synced: "Menyamakan status berkas",
     payment_created: "Mencatat pembayaran",
     payment_voided: "Membatalkan pembayaran",
     payment_status_recalculated: "Menghitung ulang status pembayaran",
@@ -193,7 +193,7 @@ export function kalimatAudit(e: AuditLike): { apa: string; ubah?: string } {
 export const polaTerbaca = (pattern: string) =>
     pattern.replace(/\{seq\}/g, "{urut}").replace(/\{month\}/g, "{bulan}").replace(/\{year4\}/g, "{tahun}").replace(/\{year2\}/g, "{tahun 2 digit}");
 
-const LINGKUP: Record<string, string> = { per_pengajuan: "Per pengajuan", per_program: "Per program", per_toko: "Per toko", per_item: "Per item", custom: "Kustom" };
+const LINGKUP: Record<string, string> = { per_pengajuan: "Per pengajuan", per_program: "Per program", per_toko: "Per toko", per_item: "Per item", custom: "Atur sendiri" };
 export const labelLingkup = (scope: string | null | undefined) => (scope ? LINGKUP[scope] ?? "Berkas klaim" : "Berkas klaim");
 
 /** Timestamp → dd/mm/yyyy menurut WITA; kosong atau tidak terbaca → "-". Satu sumber dengan lib/tampil. */

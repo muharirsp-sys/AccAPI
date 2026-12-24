@@ -2,7 +2,7 @@
  * Tujuan: API daftar dan pembuatan pengajuan OFF Program Control.
  * Caller: Halaman OFF Program Control tab overview/supervisor/claim/OM/finance.
  * Dependensi: Better Auth OFF session, Drizzle SQLite, Elasticsearch optional, helper workflow OFF.
- * Main Functions: GET daftar pengajuan dengan pencarian/filter, POST buat pengajuan.
+ * Main Functions: GET daftar pengajuan dengan pencarian/filter, POST buat pengajuan (batch + item + audit satu transaksi).
  * Side Effects: DB read/write SQLite, audit log OFF, HTTP call Elasticsearch bila pencarian aktif dan env tersedia.
  */
 
@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { offBatch, offBatchItem, offPayment, claimWorkflow, claimSubmission } from "@/db/schema";
-import { PESAN_ALASAN_LAINNYA, PESAN_CARA_BAYAR, bebanItem, buildSearchHaystack, catatanTipeLainnya, computeOffFinancePaymentSummary, computeOffPaymentSummary, findOffNoSuratConflicts, getNextOffBatchNumber, getPrincipleByCode, getPrincipleByName, matchesSearch, normalizeOffPaymentMethod, parseCurrency, publicBatch, publicPayment, requireOffSession, resolveProgramTypeForSave, searchOffBatchIdsWithElasticsearch, writeOffAudit, type OffSearchDocument } from "@/lib/off-program-control";
+import { PESAN_ALASAN_LAINNYA, PESAN_CARA_BAYAR, bebanItem, buildSearchHaystack, catatanTipeLainnya, computeOffFinancePaymentSummary, computeOffPaymentSummary, findOffNoSuratConflicts, galatNominalItem, getNextOffBatchNumber, getPrincipleByCode, getPrincipleByName, matchesSearch, nilaiKembar, normalizeOffPaymentMethod, parseCurrency, publicBatch, publicPayment, requireOffSession, resolveProgramTypeForSave, searchOffBatchIdsWithElasticsearch, writeOffAudit, type OffSearchDocument } from "@/lib/off-program-control";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 
 // PPh masih HOLD. NOTE: PPh disiapkan nullable di level item/toko, tetapi
@@ -232,7 +232,7 @@ function buildElasticsearchDocument(
 
 export async function GET(request: Request) {
     const actor = await requireOffSession();
-    if (!actor) return NextResponse.json({ ok: false, error: "Anda tidak memiliki akses untuk melakukan tindakan ini." }, { status: 401 });
+    if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     const gate = await requirePermissionH("off_program_control.view");
     if (gate.response) return gate.response;
     // Revisi C/D: filter periode + pencarian dilakukan di backend bila parameter dikirim.
@@ -477,20 +477,20 @@ export async function GET(request: Request) {
         });
     } catch (error) {
         console.error("[OFF BATCH LIST ERROR]", error);
-        return NextResponse.json({ ok: false, error: "Data pengajuan belum berhasil dimuat. Silakan coba lagi." }, { status: 500 });
+        return NextResponse.json({ ok: false, error: "Data pengajuan gagal dimuat. Coba lagi." }, { status: 500 });
     }
 }
 
 export async function POST(request: Request) {
     const actor = await requireOffSession();
-    if (!actor) return NextResponse.json({ ok: false, error: "Anda tidak memiliki akses untuk melakukan tindakan ini." }, { status: 401 });
+    if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     const gate = await requirePermissionH("off_program_control.create_batch");
     if (gate.response) return gate.response;
 
     try {
         const body = await request.json();
         const principle = getPrincipleByName(String(body.principleName || ""));
-        if (!principle) return NextResponse.json({ ok: false, error: "Principal tidak valid." }, { status: 400 });
+        if (!principle) return NextResponse.json({ ok: false, error: "Principal tidak dikenali." }, { status: 400 });
         const principleFromCode = body.principleCode ? getPrincipleByCode(String(body.principleCode)) : principle;
         if (!principleFromCode || principleFromCode.code !== principle.code) {
             return NextResponse.json({ ok: false, error: "Kode principal tidak sesuai dengan principal yang dipilih." }, { status: 400 });
@@ -502,8 +502,10 @@ export async function POST(request: Request) {
             return NextResponse.json({ ok: false, error: "Periode dan tahun wajib diisi." }, { status: 400 });
         }
 
+        const galat = galatNominalItem(Array.isArray(body.items) ? body.items : []);
+        if (galat) return NextResponse.json({ ok: false, error: galat }, { status: 400 });
         const items = normalizeItems(Array.isArray(body.items) ? body.items : []);
-        if (items.length === 0) return NextResponse.json({ ok: false, error: "Minimal satu data pengajuan wajib diisi." }, { status: 400 });
+        if (items.length === 0) return NextResponse.json({ ok: false, error: "Isi minimal satu item." }, { status: 400 });
 
         // Validasi duplikat No Surat (per principle, kecuali batch yang sudah Cancelled by OM).
         const force = body.forceDuplicateNoSurat === true || body.forceDuplicateNoSurat === "true";
@@ -525,7 +527,7 @@ export async function POST(request: Request) {
                 return NextResponse.json({
                     ok: false,
                     code: "DUPLICATE_NO_SURAT",
-                    message: `Nomor surat berikut sudah pernah dipakai pada principal ${principle.name}: ${Array.from(conflictMap.keys()).join(", ")}. Konfirmasi ulang jika ingin tetap melanjutkan.`,
+                    message: `Nomor surat berikut sudah pernah dipakai pada principal ${principle.name}: ${Array.from(conflictMap.keys()).join(", ")}. Pastikan bukan pengajuan ganda sebelum melanjutkan.`,
                     principleCode: principle.code,
                     principleName: principle.name,
                     conflicts,
@@ -551,50 +553,51 @@ export async function POST(request: Request) {
             noPengajuan = nextNumber.noPengajuan;
             gelombang = nextNumber.gelombang;
             try {
-                await db.insert(offBatch).values({
-                    id: batchId,
-                    noPengajuan,
-                    gelombang,
-                    principleCode: principle.code,
-                    principleName: principle.name,
-                    bulan,
-                    tahun,
-                    supervisorName: String(body.supervisorName || actor.name || "Supervisor"),
-                    noRekening: null,
-                    // Penanda asal pengajuan (#1-3): "claim" bila dibuat oleh divisi Claim,
-                    // "supervisor" untuk pengajuan normal SPV.
-                    createdByRole: clmCreatedByRole,
-                    status: "Draft",
-                    smStatus: "Not Started",
-                    claimStatus: "Not Started",
-                    omStatus: "Not Started",
-                    financeStatus: "Not Started",
-                    finalStatus: "Not Started",
-                    locked: false,
-                    pdfStatus: "pending",
-                    createdBy: actor.id,
-                    createdAt: now,
-                    updatedAt: now,
+                // Satu transaksi per percobaan: item atau audit gagal = batch ikut batal (tidak ada pengajuan kosong yang memakai nomor).
+                await db.transaction(async (tx) => {
+                    await tx.insert(offBatch).values({
+                        id: batchId,
+                        noPengajuan,
+                        gelombang,
+                        principleCode: principle.code,
+                        principleName: principle.name,
+                        bulan,
+                        tahun,
+                        supervisorName: String(body.supervisorName || actor.name || "Supervisor"),
+                        noRekening: null,
+                        // Penanda asal pengajuan (#1-3): "claim" bila dibuat oleh divisi Claim,
+                        // "supervisor" untuk pengajuan normal SPV.
+                        createdByRole: clmCreatedByRole,
+                        status: "Draft",
+                        smStatus: "Not Started",
+                        claimStatus: "Not Started",
+                        omStatus: "Not Started",
+                        financeStatus: "Not Started",
+                        finalStatus: "Not Started",
+                        locked: false,
+                        pdfStatus: "pending",
+                        createdBy: actor.id,
+                        createdAt: now,
+                        updatedAt: now,
+                    });
+                    await tx.insert(offBatchItem).values(items.map((item) => ({ ...item, batchId })));
+                    await writeOffAudit({ batchId, actor, action: "create_batch", toStatus: "Draft", metadata: { itemCount: items.length } }, tx);
                 });
                 inserted = true;
                 break;
             } catch (insertError) {
                 lastInsertError = insertError;
-                const message = insertError instanceof Error ? insertError.message.toLowerCase() : "";
-                if (!message.includes("unique") && !message.includes("no_pengajuan")) throw insertError;
+                if (!nilaiKembar(insertError, "no_pengajuan")) throw insertError;
             }
         }
         if (!inserted) {
             console.error("[OFF CREATE BATCH NUMBER RETRY ERROR]", lastInsertError);
             return NextResponse.json({
                 ok: false,
-                code: "ALREADY_SUBMITTED",
-                message: "No Pengajuan otomatis sedang dipakai. Silakan coba simpan ulang.",
+                code: "NOMOR_DIPAKAI",
+                message: "Nomor pengajuan ini baru saja dipakai orang lain. Pengajuan Anda belum tersimpan. Simpan sekali lagi.",
             }, { status: 409 });
         }
-
-        await db.insert(offBatchItem).values(items.map((item) => ({ ...item, batchId })));
-        await writeOffAudit({ batchId, actor, action: "create_batch", toStatus: "Draft", metadata: { itemCount: items.length } });
 
         return NextResponse.json({ ok: true, batchId, noPengajuan, gelombang });
     } catch (error) {
@@ -602,14 +605,7 @@ export async function POST(request: Request) {
         if (message === PESAN_CARA_BAYAR || message === PESAN_ALASAN_LAINNYA || message === "No Rekening wajib diisi untuk baris Transfer.") {
             return NextResponse.json({ ok: false, error: message }, { status: 400 });
         }
-        if (message.toLowerCase().includes("unique") || message.toLowerCase().includes("no_pengajuan")) {
-            return NextResponse.json({
-                ok: false,
-                code: "ALREADY_SUBMITTED",
-                message: "Pengajuan ini sudah pernah disubmit.",
-            }, { status: 409 });
-        }
         console.error("[OFF CREATE BATCH ERROR]", error);
-        return NextResponse.json({ ok: false, error: "Pengajuan belum berhasil dibuat. Silakan coba lagi." }, { status: 500 });
+        return NextResponse.json({ ok: false, error: "Pengajuan gagal dibuat. Coba lagi." }, { status: 500 });
     }
 }

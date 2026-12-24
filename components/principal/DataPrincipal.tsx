@@ -94,8 +94,8 @@ export default function DataPrincipal({ permKeys }: { permKeys: string[] }) {
             <header><h2>Principal</h2><span>{daftar.data ? `${tampil.length} dari ${semua.length}` : ""}{daftar.status === "memuat" && daftar.data ? " · memperbarui…" : ""}</span></header>
             {memuatAwal ? <div className="fi-sect-in"><Skeleton rows={6} label="Memuat principal" /></div>
                 : daftar.status === "galat" && !daftar.data ? <ErrorState title="Daftar principal gagal dimuat" message={daftar.error} onRetry={segarkan} />
-                : semua.length === 0 ? <EmptyState title="Belum ada principal" message={bolehTulis ? "Tambahkan principal pertama lewat tombol Tambah principal." : "Principal resmi belum didaftarkan."} />
-                : tampil.length === 0 ? <EmptyState title={cari.trim() ? `Tidak ada principal “${cari.trim()}”` : "Tidak ada principal yang sesuai saringan"} message="Cari dengan kode, nama, atau ejaan alias lain, atau ubah saringan status." />
+                : semua.length === 0 ? <EmptyState title="Belum ada principal" message={bolehTulis ? "Tambahkan principal pertama lewat tombol Tambah principal." : "Belum ada principal yang didaftarkan."} />
+                : tampil.length === 0 ? <EmptyState title={cari.trim() ? `Tidak ada principal “${cari.trim()}”` : "Tidak ada principal yang sesuai filter"} message="Cari dengan kode, nama, atau ejaan alias lain, atau ubah filter status." />
                 : (
                     <ul className="fi-list" style={{ display: "block" }} aria-label="Daftar principal">
                         {tampil.map((x) => (
@@ -112,7 +112,7 @@ export default function DataPrincipal({ permKeys }: { permKeys: string[] }) {
 
     // ---------- Object Page ----------
     const dipakai = DIPAKAI.filter((x) => canAccessPathWithKeys(x.href, keys));
-    const terkunci = (alasan: string | undefined) => (alasan ? <p className="fi-small fi-why">Terkunci: {alasan}.</p> : null);
+    const terkunci = (alasan: string | undefined) => (alasan ? <p className="fi-small fi-why">Belum bisa diubah: {alasan}.</p> : null);
     const detail = !p ? (
         pilihId && daftar.status === "memuat"
             ? <div className="fi-sect-in"><Skeleton rows={5} label="Memuat principal" /></div> // pilihan baru (mis. principal yang baru dibuat) belum ada di data lama
@@ -139,7 +139,7 @@ export default function DataPrincipal({ permKeys }: { permKeys: string[] }) {
                 actions={bolehTulis ? <Button icon={<Plus className="fi-icon" aria-hidden />} disabled={Boolean(kunciPrincipal)} disabledReason={kunciPrincipal} onClick={() => buka({ jenis: "varian-baru" })}>Tambah varian…</Button> : undefined}>
                 <div className="fi-sect-in">
                     {bolehTulis && terkunci(kunciPrincipal)}
-                    {p.variants.length === 0 ? <p className="fi-muted">Principal ini dirujuk utuh (tanpa varian). Varian dipakai bila satu principal punya beberapa lini, mis. NON_FOOD.</p> : (
+                    {p.variants.length === 0 ? <p className="fi-muted">Principal ini dipakai utuh (tanpa varian). Varian dipakai bila satu principal punya beberapa lini, mis. NON_FOOD.</p> : (
                         <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }} aria-label={`Varian ${p.name}`}>
                             {p.variants.map((v) => (
                                 <li key={v.variantKey} className="fi-btnrow" style={BARIS}>
@@ -191,7 +191,7 @@ export default function DataPrincipal({ permKeys }: { permKeys: string[] }) {
                     {dipakai.length === 0 ? <p className="fi-muted">Akun Anda belum berhak membuka layar-layar yang memakai data principal.</p> : (
                         <>
                             <div className="fi-tiles">{dipakai.map((x) => <Tile key={x.href} title={x.judul} subtitle={x.ket} href={x.href} />)}</div>
-                            <p className="fi-small fi-subtle">Layar-layar ini belum menerima saringan principal lewat tautan; pilih {p.name} di layar tujuan.</p>
+                            <p className="fi-small fi-subtle">Sesudah membuka salah satu layar ini, pilih {p.name} di sana.</p>
                         </>
                     )}
                 </div>
@@ -211,7 +211,7 @@ export default function DataPrincipal({ permKeys }: { permKeys: string[] }) {
     return (
         <div className="fi-page" style={{ paddingBottom: 0 }}>
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Data Principal</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Data Principal</span></li></ol></nav>
                 <div className="fi-page-bar">
                     <h1>Data Principal</h1>
                     <span className="fi-spacer" />
@@ -220,16 +220,16 @@ export default function DataPrincipal({ permKeys }: { permKeys: string[] }) {
                 <p>Daftar resmi principal beserta varian dan ejaan (alias) yang dikenali sistem. {nAktif} dari {semua.length} principal aktif.</p>
             </header>
             {!bolehTulis && (
-                <MessageStrip tone="info" title="Baca-saja.">
+                <MessageStrip tone="info" title="Hanya bisa dilihat.">
                     Menambah principal, varian, alias, dan mengubah status butuh izin Upload Principles; menghapus alias butuh Hapus Principles.
                 </MessageStrip>
             )}
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.teks} onClose={() => setPesan(null)} />}
             {daftar.status === "galat" && daftar.data && (
-                <MessageStrip tone="neg" title="Gagal memuat ulang principal.">{daftar.error} Yang tampil hasil sebelumnya; aksi tulis terkunci. <Button variant="tertiary" onClick={segarkan}>Coba lagi</Button></MessageStrip>
+                <MessageStrip tone="neg" title="Gagal memuat ulang principal.">{daftar.error} Yang tampil hasil sebelumnya; data belum bisa diubah. <Button variant="tertiary" onClick={segarkan}>Coba lagi</Button></MessageStrip>
             )}
             <div className="fi-panel" style={{ padding: 0, overflow: "clip" }}>
-                <FilterBar title="Saringan" activeCount={status !== "semua" ? 1 : 0} onReset={() => { setStatus("semua"); setCari(""); }}
+                <FilterBar title="Filter" activeCount={status !== "semua" ? 1 : 0} onReset={() => { setStatus("semua"); setCari(""); }}
                     search={<FormField label="Cari">{(a11y) => <input {...a11y} className="fi-input" type="search" placeholder="Kode, nama, atau alias" value={cari} onChange={(e) => setCari(e.target.value)} />}</FormField>}
                     fields={
                         <div className="fi-field">
@@ -308,7 +308,7 @@ export default function DataPrincipal({ permKeys }: { permKeys: string[] }) {
 
             <ConfirmDialog open={dialog?.jenis === "alias-baru" && Boolean(p)} onClose={() => setDialog(null)} tag="Tambah" title={`Tambah alias ke ${nama}?`} confirmLabel="Tambah alias"
                 confirmDisabled={alasanAlias} alasanTerlihat
-                facts={[["Principal", p ? `${p.code} · ${p.name}` : ""], ["Penulisan", "Huruf besar-kecil dan tanda baca OCR dirapikan server"], ["Bentrok", "Ejaan yang sudah dipakai principal lain ditolak, tidak ditimpa"]]}
+                facts={[["Principal", p ? `${p.code} · ${p.name}` : ""], ["Penulisan", "Huruf besar-kecil dan tanda baca dirapikan otomatis"], ["Bentrok", "Ejaan yang sudah dipakai principal lain ditolak, tidak ditimpa"]]}
                 onConfirm={() => jalankan(async () => {
                     if (!p) return "";
                     const untuk = f.untuk === "*" ? undefined : f.untuk.slice(2);

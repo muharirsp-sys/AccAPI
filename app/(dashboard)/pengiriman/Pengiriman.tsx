@@ -32,7 +32,7 @@ export default function Pengiriman({ awal }: { awal: string }) {
     const pindah = (b: Bagian) => { setPilih(b); setKabar(""); window.history.replaceState(null, "", `/pengiriman?bagian=${b}`); };
     const kepala = (
         <header className="fi-page-head">
-            <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Gudang</span></li><li><span aria-current="page">Pengiriman</span></li></ol></nav>
+            <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Gudang</span></li><li><span aria-current="page">Pengiriman</span></li></ol></nav>
             <div className="fi-page-bar"><h1>Pengiriman</h1>{atur && <Button variant="primary" icon={<Plus className="fi-icon" aria-hidden />} onClick={() => setSusun(true)}>Susun perjalanan</Button>}</div>
             <p>Dari faktur Accurate sampai barang, nota asli, dan uangnya kembali ke kantor.</p>
             {d && boleh.length > 1 && <div className="fi-segs" role="group" aria-label="Bagian">{boleh.map((b) => <button key={b} type="button" aria-pressed={bagian === b} onClick={() => pindah(b)}>{BAGIAN[b]}</button>)}</div>}

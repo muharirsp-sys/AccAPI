@@ -3,7 +3,7 @@
  *   per toko, disimpan per baris; galat muat ≠ kosong.
  * Caller: form-kontrol/FormKontrol.tsx (shell tab, default export `({ scope })`).
  * Dependensi: GET /api/form-kontrol/ao-control + /reasons, POST /api/form-kontrol/ao-control; ../shared (Scope, AoRow, Reason,
- *   principalAwal, penjelasanTanpaJks, hariIniWita); ../lapangan (bacaFk, kirimFk, keBarisRute); components/fiori/*; lib/rekapan-nota/ui (tanggalPanjang).
+ *   principalAwal, penjelasanTanpaJks, useDebounced, dariSalinan); ../lapangan (bacaFk, kirimFk, keBarisRute); components/fiori/*; lib/rekapan-nota/ui (tanggalPanjang).
  * Main Functions: TabNoOrder.
  * Side Effects: HTTP GET; POST ao-control (status not_order + alasan) per toko — payload sama dengan kode lama.
  * FK-MSM3: 409 toko tidak lagi di rute → daftar dimuat ulang, penolakannya tampil di strip tingkat tab bernama toko (bertahan
@@ -17,11 +17,12 @@ import { Button, EmptyState, ErrorState, MessageStrip, Section, Skeleton, Status
 import { FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { TOKO_TUTUP_CODE } from "@/lib/form-kontrol/constants";
-import { type Scope, type AoRow, type Reason, penjelasanTanpaJks, principalAwal, useIzinFk } from "../shared";
+import { type Scope, type AoRow, type Reason, dariSalinan, penjelasanTanpaJks, principalAwal, useDebounced, useIzinFk } from "../shared";
 import { bacaFk, ditolakBukanRute, keBarisRute, kirimFk, useHariBeku } from "../lapangan";
 
 type Alasan = { reasonCode: string; note: string };
-type Data = { rows: AoRow[]; reasons: Reason[] };
+/** `lama` = daftarnya dari simpanan ponsel: toko di dalamnya bisa sudah order sejak disimpan. */
+type Data = { rows: AoRow[]; reasons: Reason[]; lama?: boolean };
 type Isian = { dari?: Data; kunci?: string; ubah: Record<string, Alasan>; simpan: Record<string, Alasan> };
 
 /**
@@ -32,6 +33,7 @@ const dasar = (i: Isian, data: Data | undefined, kunci: string): Isian => (data 
     dari: data, kunci, simpan: {},
     ubah: i.kunci === kunci && data ? Object.fromEntries(Object.entries(i.ubah).filter(([c]) => data.rows.some((r) => r.custCode === c))) : {},
 });
+const alamatRute = (salesCode: string, principle: string, date: string) => `/api/form-kontrol/ao-control?${new URLSearchParams({ date, principle, salesCode })}`;
 const tersimpanDi = (i: Isian, r: AoRow): Alasan => i.simpan[r.custCode] ?? { reasonCode: r.noOrderReasonCode ?? "", note: r.noOrderNote ?? "" };
 
 export default function TabNoOrder({ scope }: { scope: Scope }) {
@@ -46,20 +48,19 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
     const daftarPrincipal = scope.principles ?? [];
     const tanpaJks = penjelasanTanpaJks(scope);
     const [principle, setPrinciple] = useState(() => principalAwal(scope));
-    const [salesCode, setSalesCode] = useState(scope.salesCode ?? "");
+    const [kodeIsian, setKodeIsian] = useState(scope.salesCode ?? "");
+    const salesCode = useDebounced(kodeIsian.trim(), 400);
     const tanpaIzin = useIzinFk("submit");
 
     const loader = useCallback(async (): Promise<Load<Data>> => {
         if (!salesCode || !principle) return { status: "siap", data: { rows: [], reasons: [] } };
-        const p = new URLSearchParams({ date: tanggal, principle });
-        p.set("salesCode", salesCode);
         const [ao, alasan] = await Promise.all([
-            bacaFk(`/api/form-kontrol/ao-control?${p}`, (d) => keBarisRute(d.rows, principle).filter((r) => r.status === "not_order" && !r.tujuan)),
+            bacaFk(alamatRute(salesCode, principle, tanggal), (d) => keBarisRute(d.rows, principle).filter((r) => r.status === "not_order" && !r.tujuan)),
             bacaFk("/api/form-kontrol/reasons", (d) => (Array.isArray(d.rows) ? d.rows : []) as Reason[]),
         ]);
         if (ao.status !== "siap") return { status: "galat", error: `Toko tidak order gagal dimuat. ${ao.error ?? ""}`.trim() };
         if (alasan.status !== "siap") return { status: "galat", error: `Daftar alasan gagal dimuat. ${alasan.error ?? ""}`.trim() };
-        return { status: "siap", data: { rows: ao.data!, reasons: alasan.data! } };
+        return { status: "siap", data: { rows: ao.data!, reasons: alasan.data!, lama: dariSalinan(alamatRute(salesCode, principle, tanggal)) } };
     }, [tanggal, principle, salesCode]);
     const [load, muatUlang] = useLoad(loader);
     const data = load.data;
@@ -98,6 +99,13 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
         setMenyimpan(r.custCode);
         setGalat((g) => ({ ...g, [r.custCode]: "" }));
         try {
+            if (data?.lama) {
+                // Status tokonya dipastikan dulu ke server: alasan ini akan menimpa hasil ORDER yang tercatat sesudah daftar disimpan.
+                const alamat = alamatRute(salesCode, principle, tanggal);
+                const segar = await bacaFk(alamat, (d) => keBarisRute(d.rows, principle));
+                if (segar.status !== "siap" || dariSalinan(alamat)) throw new Error("Server belum menjawab. Isian Anda tetap di layar; coba lagi saat sinyal membaik.");
+                if (segar.data!.some((x) => x.custCode === r.custCode && x.status !== "not_order")) throw new Error("Hasil kunjungan toko ini sudah berubah. Muat ulang daftarnya.");
+            }
             await kirimFk("/api/form-kontrol/ao-control", {
                 salesCode: r.salesCode,
                 custCode: r.custCode,
@@ -131,16 +139,16 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
 
     let isi: ReactNode;
     if (!salesCode && tim !== null && tim.length === 0) {
-        isi = <EmptyState title="Belum ada salesman di tim Anda" message="Salesman muncul setelah Admin Sales mengisi SPV/SM mereka di Hierarki Sales." />;
+        isi = <EmptyState title="Belum ada salesman di tim Anda" message="Salesman muncul sesudah Admin Sales mengisi SPV/SM mereka di tab Struktur Tim." />;
     } else if (tanpaJks) {
         isi = <EmptyState title={tanpaJks.title} message={tanpaJks.message} />;
     } else if (!salesCode) {
         isi = tim === null ? <EmptyState title="Isi kode salesman" message="Toko tidak order tampil per salesman." />
             : <EmptyState title="Pilih salesman tim Anda" message="Toko tidak order tampil per salesman." />;
     } else if (!principle) {
-        isi = <EmptyState title="Pilih principal" message={`JKS dalam cakupan Anda memuat ${daftarPrincipal.length} principal; toko tidak order tampil per principal.`} />;
+        isi = <EmptyState title="Pilih principal" message={`JKS yang Anda pegang berisi ${daftarPrincipal.length} principal. Toko tidak order tampil per principal.`} />;
     } else if (load.status === "galat" && rows.length === 0) {
-        isi = <ErrorState title="Data gagal dimuat" message={`${load.error} Ini bukan daftar kosong.`} onRetry={muatUlang} />;
+        isi = <ErrorState title="Data gagal dimuat" message={`${load.error} Daftarnya belum tentu kosong.`} onRetry={muatUlang} />;
     } else if (!data) {
         isi = <Skeleton rows={4} label="Memuat toko tidak order" />;
     } else if (rows.length === 0) {
@@ -154,7 +162,7 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
                         <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatUlang}>Coba lagi</button>
                     </MessageStrip>
                 )}
-                {tanpaAlasan > 0 && <MessageStrip tone="warn" title={`${tanpaAlasan} toko belum punya alasan tersimpan.`}>Setiap toko tidak order wajib beralasan.</MessageStrip>}
+                {tanpaAlasan > 0 && <MessageStrip tone="warn" title={`${tanpaAlasan} toko belum punya alasan tersimpan.`}>Setiap toko tidak order wajib diisi alasannya.</MessageStrip>}
                 <Section title="Toko tidak order" subtitle={`${rows.length} toko`}>
                     <ul aria-label="Toko tidak order" style={{ listStyle: "none", padding: 0 }}>
                         {rows.map((r) => {
@@ -192,10 +200,10 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
                                     <div className="fi-btnrow">
                                         <Button variant={draf ? "primary" : "secondary"} icon={<Save className="fi-icon" aria-hidden />} busy={menyimpan === r.custCode}
                                             disabled={Boolean(tanpaIzin) || !a.reasonCode || (menyimpan !== null && menyimpan !== r.custCode)}
-                                            disabledReason={tanpaIzin ?? (!a.reasonCode ? "Pilih alasan dulu" : "Menunggu simpanan lain selesai")}
+                                            disabledReason={tanpaIzin ?? (!a.reasonCode ? "Pilih alasan dulu" : "Tunggu alasan toko lain selesai disimpan")}
                                             onClick={() => void simpan(r)}>Simpan alasan</Button>
                                     </div>
-                                    {(tanpaIzin || (menyimpan !== null && menyimpan !== r.custCode)) && <p className="fi-small fi-why">{tanpaIzin ?? "Menunggu simpanan toko lain selesai."}</p>}
+                                    {(tanpaIzin || (menyimpan !== null && menyimpan !== r.custCode)) && <p className="fi-small fi-why">{tanpaIzin ?? "Tunggu alasan toko lain selesai disimpan."}</p>}
                                 </li>
                             );
                         })}
@@ -213,7 +221,7 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
                     <CalendarDays className="fi-icon" aria-hidden /><span>{tanggalPanjang(tanggal)} · WITA</span>
                     {salesCode && <span><span className="fi-mono">{salesCode}</span>{principle ? ` · ${principle}` : ""}</span>}
                 </p>
-                <p className="fi-small fi-muted">Tidak boleh ada toko tanpa alasan. Setiap toko tidak order wajib terdokumentasi.</p>
+                <p className="fi-small fi-muted">Setiap toko tidak order wajib diisi alasannya.</p>
             </div>
             <div className="fi-formgrid">
                 {daftarPrincipal.length > 1 && (
@@ -228,13 +236,13 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
                 )}
                 {!salesman && tim === null && (
                     <FormField label="Kode salesman">
-                        {(a) => <input {...a} className="fi-input fi-mono" value={salesCode} placeholder="mis. S01" onChange={(e) => setSalesCode(e.target.value)} />}
+                        {(a) => <input {...a} className="fi-input fi-mono" value={kodeIsian} placeholder="mis. S01" onChange={(e) => setKodeIsian(e.target.value)} />}
                     </FormField>
                 )}
                 {!salesman && tim !== null && tim.length > 0 && (
                     <FormField label="Salesman tim">
                         {(a) => (
-                            <select {...a} className="fi-input" value={salesCode} onChange={(e) => setSalesCode(e.target.value)}>
+                            <select {...a} className="fi-input" value={kodeIsian} onChange={(e) => setKodeIsian(e.target.value)}>
                                 <option value="">Pilih salesman</option>
                                 {tim.map((c) => <option key={c} value={c}>{c}</option>)}
                             </select>
@@ -254,7 +262,7 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
             </div>
             {salesman && beku.berganti && (
                 <MessageStrip tone="warn" title="Tanggal sudah berganti.">
-                    Toko dan isian yang tampil masih untuk {tanggalPanjang(tanggal)}; tidak ada yang dibuang.{" "}
+                    Toko dan isian di layar masih untuk {tanggalPanjang(tanggal)}. Tidak ada yang dibuang.{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={beku.pakaiHariBaru}>Muat {tanggalPanjang(beku.hariBaru)}</button>
                 </MessageStrip>
             )}
@@ -267,7 +275,7 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
             {nDraf > 0 && <p className="fi-draft" role="status">{nDraf} alasan belum disimpan.</p>}
             {isi}
             {/* Owner 8 Okt (#132): "Toko tutup" kini kode R15 sendiri; foto buktinya diambil di wizard Kunjungan (check-out), bukan di daftar ini. */}
-            <p className="fi-small fi-subtle">Toko tutup (R15): selesaikan lewat Kunjungan tokonya. Foto bukti toko tutup wajib, tanpa merchandising.</p>
+            <p className="fi-small fi-subtle">Toko tutup (R15): selesaikan lewat Kunjungan tokonya, dengan foto bukti toko tutup.</p>
         </section>
     );
 }

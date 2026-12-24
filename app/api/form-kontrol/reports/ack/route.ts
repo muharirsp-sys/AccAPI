@@ -8,6 +8,7 @@
 import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { acknowledgeReport, resolveScope } from "@/lib/form-kontrol";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function POST(req: Request) {
     const gate = await requirePermissionH("form_kontrol.submit");
@@ -20,7 +21,7 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Missing salesCode/date" }, { status: 400 });
         }
         if (ack !== undefined && typeof ack !== "boolean") {
-            return NextResponse.json({ error: "ack harus true/false" }, { status: 400 });
+            return NextResponse.json({ error: "Permintaan tidak dikenal. Muat ulang halaman." }, { status: 400 });
         }
         const scope = await resolveScope(session);
         const ok = await acknowledgeReport({
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
         });
         if (!ok) return NextResponse.json({ error: "Tidak berhak atau laporan belum disubmit" }, { status: 403 });
         return NextResponse.json({ success: true });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("reports/ack POST", e);
     }
 }

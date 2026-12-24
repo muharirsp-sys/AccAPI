@@ -17,7 +17,7 @@ export default async function AdminUsersPage() {
     const { session, perms } = await resolveRequestPermissionsH();
     if (!session || !perms) redirect("/login");
     if (!perms.has("users.view") && !perms.has("users.manage")) {
-        return <AccessDenied message="Halaman ini butuh izin Lihat user (users.view) atau Kelola user (users.manage)." />;
+        return <AccessDenied message="Halaman ini butuh izin Lihat user atau Kelola user. Minta admin menambahkannya ke grup Anda." />;
     }
     return <FioriScope><Pengguna permKeys={[...perms]} aktorId={session.user.id} /></FioriScope>;
 }

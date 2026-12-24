@@ -19,7 +19,7 @@ import { sebabGalat } from "@/lib/sebab-galat";
 
 const teksDaftar = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 200) : []);
 const pilihan = (v: unknown): PilihanPelunasan | null => { const p = v && typeof v === "object" ? v as Record<string, unknown> : null; return p ? { dilihat: teksDaftar(p.dilihat), milik: teksDaftar(p.milik) } : null; };
-const BUKAN_PEMERIKSA = { status: 403, kode: "FORBIDDEN", error: "Kunjungan susulan diperiksa SPV, SM, atau Admin." };
+const BUKAN_PEMERIKSA = { status: 403, kode: "FORBIDDEN", error: "Kunjungan susulan hanya bisa diperiksa SPV, SM, atau Admin." };
 
 export async function GET(req: Request) {
     const gate = await requirePermissionH("form_kontrol.view");
@@ -47,7 +47,7 @@ export async function POST(req: Request) {
         const oleh = { id: gate.session.user.id, nama: gate.session.user.name ?? gate.session.user.id }, hariIni = witaToday();
         if (!body) return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Isian tidak terbaca." });
         if (body.putusan !== undefined) {
-            if ((body.putusan !== "disahkan" && body.putusan !== "ditolak") || typeof body.id !== "string") return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Putusan tidak dikenal." });
+            if ((body.putusan !== "disahkan" && body.putusan !== "ditolak") || typeof body.id !== "string") return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Permintaan tidak dikenal. Muat ulang halaman." });
             if (!bolehMenugaskan(scope)) return jawabGalat(BUKAN_PEMERIKSA);
             const h = await putuskanSusulan({ id: body.id, putusan: body.putusan, versi: typeof body.versi === "string" ? body.versi : "", catatan: typeof body.catatan === "string" ? body.catatan.slice(0, 300) : null,
                 tanpaTagih: body.tanpaTagih === true, pelunasan: pilihan(body.pelunasan) },

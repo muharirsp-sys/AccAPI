@@ -127,7 +127,7 @@ test("Daftar: kartu = saringan, jawaban Accurate terbaca, mengirim > 15 mnt, gal
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/antrean-faktur", NAV);
     const main = page.locator("main");
-    const tabel = main.getByRole("table", { name: "Antrean" });
+    const tabel = main.getByRole("table", { name: "Antrean", exact: true });
     await expect(tabel.getByRole("columnheader", { name: "Jawaban Accurate" })).toBeVisible(NAV);
     // Kalimat, bukan JSON mentah / catatan teknis.
     // Kolom Jawaban Accurate (salinan pop-in tersembunyi di kolom pertama tidak dihitung).
@@ -140,9 +140,9 @@ test("Daftar: kartu = saringan, jawaban Accurate terbaca, mengirim > 15 mnt, gal
     await expect(tabel.getByRole("checkbox", { name: "Pilih SO SO-A-003" })).toBeDisabled();
     await expect(tabel.getByRole("checkbox", { name: "Pilih SO SO-A-002" })).toBeEnabled();
     await expect(main.getByRole("status").filter({ hasText: "3 masalah lewat 2 jam" })).toBeVisible();
-    await expect(main.getByRole("table", { name: "Batch belum diantrekan" })).toContainText("ORDER_PRINCIPLE_A_PAGI.xlsx");
+    await expect(main.getByRole("table", { name: "Batch belum masuk antrean" })).toContainText("ORDER_PRINCIPLE_A_PAGI.xlsx");
 
-    const kartu = main.getByRole("group", { name: "Saring menurut status" });
+    const kartu = main.getByRole("group", { name: "Filter menurut status" });
     await kartu.getByRole("button", { name: /Ditolak/ }).click();
     await expect(kartu.getByRole("button", { name: /Ditolak/ })).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => getKe(log, "/api/invoice-outbox").at(-1)?.query).toBe("?state=rejected");
@@ -153,7 +153,7 @@ test("Daftar: kartu = saringan, jawaban Accurate terbaca, mengirim > 15 mnt, gal
     opsi.list = (r) => r.fulfill(json({ ok: false, error: "Server antrean tidak menjawab" }, 500));
     await main.getByRole("button", { name: "Muat ulang" }).first().click();
     await expect(main.getByText("Gagal memuat ulang.")).toBeVisible();
-    await expect(main.getByText("Kirim nonaktif: Muat ulang dulu: antrean belum terbaru.")).toBeVisible();
+    await expect(main.getByText("Belum bisa kirim: Muat ulang dulu: antrean belum terbaru.")).toBeVisible();
     await expect(main.getByRole("button", { name: /^Kirim .*faktur…$/ })).toBeDisabled();
 
     // Pemuatan pertama gagal: ErrorState, BUKAN "tidak ada faktur".
@@ -173,7 +173,7 @@ test("Daftar: kartu = saringan, jawaban Accurate terbaca, mengirim > 15 mnt, gal
     opsi.list = undefined;
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/antrean-faktur", NAV);
-    await expect(main.getByRole("list", { name: "Antrean" })).toContainText("SO-B-002", NAV);
+    await expect(main.getByRole("list", { name: "Antrean", exact: true })).toContainText("SO-B-002", NAV);
     await expect(main.getByRole("button", { name: "Selesaikan SO SO-A-003" }).last()).toBeVisible();
     await noOverflow(page);
     await page.screenshot({ path: "test-results/antrean-faktur/ponsel.png", fullPage: true });
@@ -187,7 +187,7 @@ test("Kirim: dialog dari pratinjau server; yang dikirim = orderIds HASIL PRATINJ
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/antrean-faktur", NAV);
     const main = page.locator("main");
-    await expect(main.getByRole("table", { name: "Antrean" })).toBeVisible(NAV);
+    await expect(main.getByRole("table", { name: "Antrean", exact: true })).toBeVisible(NAV);
 
     // Pilihan satu baris → pratinjau menerima orderId itu + tanggal faktur.
     await main.getByRole("checkbox", { name: "Pilih SO SO-A-002" }).check();
@@ -252,7 +252,7 @@ test("Kirim: pilihan hanya dari baris yang tampil — Cari/principal mengosongka
     await main.getByLabel("Cari").first().fill("TOKO");
     await main.getByRole("button", { name: "Kirim 2 faktur…" }).click();
     const dlg = page.getByRole("dialog", { name: "Kirim 2 faktur ke Accurate?" });
-    await expect(dlg).toContainText("Saringan di layar tidak membatasi Kirim");
+    await expect(dlg).toContainText("Filter di layar tidak membatasi Kirim");
     expect(getKe(log, "/api/invoice-outbox/send/preview").at(-1)?.query).toBe("");
 });
 
@@ -288,7 +288,7 @@ test("Hasil Kirim: 503 JSON server = pasti (galat di dialog); ditolak, berhenti 
         sentBy: "admin@contoh", results, verified: [], ...over });
     const opsi: Opsi = {
         preview: (r) => r.fulfill(json(tiga)),
-        send: (r) => r.fulfill(json({ ok: false, error: "Sesi Accurate Anda tidak lengkap. Masuk Accurate dan buka database dulu di /sesi-accurate, lalu coba lagi." }, 503)),
+        send: (r) => r.fulfill(json({ ok: false, error: "Sesi Accurate Anda tidak lengkap. Masuk Accurate dan buka database dulu di halaman Sesi Accurate, lalu coba lagi." }, 503)),
     };
     const log = await mock(page, opsi);
     await page.setViewportSize({ width: 1366, height: 900 });
@@ -383,7 +383,7 @@ test("Kirim: sesi tidak cocok = nonaktif berlasan; 502 HTML = 'belum pasti' + mu
     await expect.poll(() => getKe(log, "/api/invoice-outbox").length).toBeGreaterThan(sebelum);
     // Kunci: selama antrean terbaru belum terbaca, Kirim dan tindakan tulis nonaktif.
     await expect(main.getByRole("button", { name: /^Kirim .*faktur…$/ })).toBeDisabled();
-    await expect(main.getByText(/Kirim nonaktif: Hasil tindakan terakhir belum pasti/)).toBeVisible();
+    await expect(main.getByText(/Belum bisa kirim: Hasil tindakan terakhir belum pasti/)).toBeVisible();
     lepas();
     await expect(main.getByRole("button", { name: "Kirim 2 faktur…" })).toBeEnabled();
     expect(tulisKe(log, "/api/invoice-outbox/send")).toHaveLength(1);
@@ -668,5 +668,5 @@ test("Verifikasi balik: selisih terbuka terlihat; Terima sales/Cabut tetap; draf
     await page.goto("/antrean-faktur", NAV);
     await expect(sek.getByRole("alert")).toContainText("Salinan faktur tidak terbaca", NAV);
     await expect(sek).not.toContainText("Tidak ada selisih");
-    await expect(main.getByRole("table", { name: "Antrean" })).toContainText("SO-A-001");
+    await expect(main.getByRole("table", { name: "Antrean", exact: true })).toContainText("SO-A-001");
 });

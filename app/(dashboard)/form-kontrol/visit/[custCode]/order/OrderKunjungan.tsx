@@ -29,7 +29,7 @@ import { cocokkanTokoRute, bacaBarangKode } from "@/components/order/order-caban
 import { galatDariJawaban, kalimatGalat, type PelangganPilih } from "@/components/order/order-cabang";
 import OrderSales, { type ApiOrderKunjungan } from "../../../../sales/OrderSales";
 import { GagalKirim, PESAN_SINYAL, ambilJson, ditolakBukanRute, kirimFk, sebabGagal } from "../../../lapangan";
-import { alasanIzinFk } from "../../../shared";
+import { DataTersimpan, alasanIzinFk } from "../../../shared";
 import { ItemSuperBlok, ambilSaran, isianTawaran, jawabanAwal, jumlahBelum, ringkasItemSuper, ubahJawabanDi, type ItemSuperInfo, type Jawaban, type SaranItem } from "../ItemSuper";
 import { L, LANGKAH_TAMPIL, SESUDAH_ORDER, TeksLimit, bacaLimit, urlKunjungan } from "../langkah";
 import { PanelSaran, ambilDataStok, angkaStok, isianAwal, type DataStok } from "../StokSaran";
@@ -74,7 +74,7 @@ export default function OrderKunjungan(props: Props) {
             pelanggan: cocok?.pelanggan ?? null,
             potensi: !cocok?.pelanggan && (v.data.store as Store).kategori === "OUTLET POTENSI",
             alasanPelanggan: cocok?.pelanggan ? null : (v.data.store as Store).kategori === "OUTLET POTENSI"
-                ? `Toko ini belum menjadi pelanggan ${(v.data.store as Store).principle} di Accurate, jadi belum ada riwayat pengambilan. Bila toko mau order, minta admin mendaftarkannya sebagai pelanggan ${(v.data.store as Store).principle}.`
+                ? `Toko ini belum menjadi pelanggan ${(v.data.store as Store).principle} di Accurate, jadi belum ada riwayat beli. Bila toko mau order, minta admin mendaftarkannya sebagai pelanggan ${(v.data.store as Store).principle}.`
                 : cocok ? cocok.alasan : !c.ok && !("batal" in c) ? `${c.galat.judul}. ${kalimatGalat(c.galat)}` : "Toko belum terbaca sebagai pelanggan cabang Anda.",
         } };
     }, [salesCode, custCode, principle, date]);
@@ -98,7 +98,8 @@ export default function OrderKunjungan(props: Props) {
             <div>
                 <ObjectPageHeader breadcrumbs={crumbs} title={d.store.custName} attributes={[{ label: "Tanggal", value: `${tanggalPanjang(date)} · WITA` }]} />
                 <div className="fi-page" style={{ maxWidth: "48rem" }}>
-                    <EmptyState title="Hasil kunjungan belum ORDER" message="Halaman order dibuka sesudah hasil kunjungan toko ini disimpan sebagai ORDER di langkah Status."
+                    <DataTersimpan />
+                    <EmptyState title="Hasil kunjungan belum Order" message="Simpan dulu hasil kunjungan toko ini sebagai Order di langkah Status, lalu buka halaman ini lagi."
                         action={<Link className="fi-btn fi-btn--secondary" href={kembaliKe}><ArrowLeft className="fi-icon" aria-hidden />Kembali ke kunjungan</Link>} />
                 </div>
             </div>
@@ -141,7 +142,7 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
     const kurangStok = wajibStok.filter((x) => bacaStok(stok[kunciBaris(x.code, x.unit)]) === null).length;
     const salahStok = Object.values(stok).some((v) => v.trim() !== "" && bacaStok(v) === null);
     const kunci = tanpaIzin
-        ?? (!d.stokLangkah && pelanggan && riwayat.status === "memuat" && !riwayat.data ? "Menunggu riwayat pengambilan toko" : undefined)
+        ?? (!d.stokLangkah && pelanggan && riwayat.status === "memuat" && !riwayat.data ? "Menunggu riwayat beli toko" : undefined)
         ?? (salahStok ? "Perbaiki isian stok yang bukan angka" : kurangStok > 0 ? `Isi stok ${kurangStok} barang lagi` : undefined)
         ?? (!saranIs ? "Muat ulang saran item super dulu" : isKurang > 0 ? `Tawarkan ${isKurang} item super dulu` : undefined);
 
@@ -164,7 +165,7 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
             setUbah(false);
         } catch (e) {
             if (e instanceof GagalKirim && e.kode === "ITEM_SUPER_BELUM_LENGKAP" && await muatUlangSaran()) {
-                throw new Error("Daftar item super berubah sejak halaman dibuka. Jawab item yang belum terisi, lalu coba lagi.");
+                throw new Error("Daftar item super berubah. Jawab item yang belum terisi, lalu coba lagi.");
             }
             if (ditolakBukanRute(e)) throw new Error(`${e.message} Kembali ke Rute hari ini.`);
             throw e instanceof Error ? e : new Error("Gagal menyimpan.");
@@ -175,7 +176,7 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
         setMencatat(true); setGalat("");
         simpan({ ref: refWebsales(id) })
             .then(() => { setTercatat((t) => (t.includes(id) ? t : [...t, id])); router.replace(kembaliKe); })
-            .catch((e: unknown) => setGalat(`Order #${id.slice(0, 8)} sudah terkirim, tetapi belum tercatat di kunjungan ini. ${e instanceof Error ? e.message : ""} Tekan "Catat ke kunjungan ini" di daftar order toko ini; order tidak dikirim ulang.`))
+            .catch((e: unknown) => setGalat(`Order #${id.slice(0, 8)} sudah terkirim, tetapi belum tercatat di kunjungan ini. ${e instanceof Error ? e.message : ""} Tekan "Catat ke kunjungan ini" di daftar order toko ini; ordernya tidak terkirim dua kali.`))
             .finally(() => setMencatat(false));
     }
 
@@ -185,7 +186,8 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
     const tercatatSudah = d.dicatat;
     const ringkas = (
         <>
-            {tanpaIzin && <MessageStrip tone="warn" title="Hanya lihat.">{tanpaIzin}</MessageStrip>}
+            <DataTersimpan />
+            {tanpaIzin && <MessageStrip tone="warn" title="Hanya bisa dilihat.">{tanpaIzin}</MessageStrip>}
             {tercatatSudah && (
                 <MessageStrip tone="pos" title="Order kunjungan ini sudah tercatat.">
                     {principal ? "Anda sudah menandai order diinput di sistem principal." : !INPUT_WEB_JKS ? "Hasil kunjungan tercatat." : `Order ${nomorDariRef(d.orderRef).join(", ")} tercatat.`}{" "}
@@ -257,7 +259,7 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
                     <p className="fi-small">
                         Input order toko ini di aplikasi {d.store.principle}, lalu tekan <b>Sudah input order</b> untuk lanjut ke {SESUDAH_ORDER}. Halaman ini tidak mengirim order ke Accurate.
                     </p>
-                    <FormField label={`Nomor order di sistem ${d.store.principle}`} help="Boleh kosong. Dipakai SPV mencocokkan order dengan faktur yang masuk sesudah laporan principal ditarik.">
+                    <FormField label={`Nomor order di sistem ${d.store.principle}`} help="Boleh kosong. Dipakai SPV untuk mencocokkan order dengan fakturnya.">
                         {(a) => <input {...a} className="fi-input" value={nomor} maxLength={60} autoComplete="off" placeholder="Nomor dari aplikasi principal" disabled={Boolean(tanpaIzin)}
                             onChange={(e) => { setNomor(e.target.value); setUbah(true); }} />}
                     </FormField>

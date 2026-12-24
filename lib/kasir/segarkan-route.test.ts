@@ -199,7 +199,7 @@ test("segarkan: `penuh` / `konfirmasiHapus` hanya pemegang kasir.buka (OM/Admin)
     for (const body of [{ tanggal: D, penuh: true }, { tanggal: D, konfirmasiHapus: true }]) {
         const r = await dengan({ izin: ["kasir.view", "kasir.catat", "kasir.tutup"] }, () => postSegarkan(post(body)));
         assert.equal(r.status, 403, JSON.stringify(body));
-        assert.match(String((await r.json() as { error: string }).error), /kasir\.buka/);
+        assert.match(String((await r.json() as { error: string }).error), /OM\/Admin/);
     }
     let opsiTerima: unknown = null;
     const t = toko();
@@ -257,7 +257,7 @@ test("cron: cron biasa bertemu lease tombol = 202 berketerangan (bukan galat); p
     assert.equal(biasa.status, 202);
     const bb = await biasa.json() as { ok: boolean; hasil: { status: string; keterangan: string; kode?: string }[] };
     assert.deepEqual([bb.ok, bb.hasil[0].status, bb.hasil[0].kode], [true, "sedang_dibaca", undefined]);
-    assert.match(bb.hasil[0].keterangan, /bukan galat/);
+    assert.match(bb.hasil[0].keterangan, /bukan gagal/);
 
     const jam = { t: 0 };
     let percobaan = 0;

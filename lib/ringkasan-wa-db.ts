@@ -48,7 +48,7 @@ export async function simpanGrupWa(grup: Record<string, { chatId: string; nama: 
     for (const [k, v] of Object.entries(grup)) {
         if (!/^(SPV|SM):.+/.test(k) || !v) continue;
         const chatId = String(v.chatId ?? "").trim();
-        if (!/^[0-9-]+@g\.us$/.test(chatId)) throw new Error(`Grup untuk ${k} tidak sah.`);
+        if (!/^[0-9-]+@g\.us$/.test(chatId)) throw new Error(`Grup untuk ${k} tidak terbaca. Pilih ulang grupnya.`);
         bersih[k] = { chatId, nama: String(v.nama ?? "").slice(0, 120) };
     }
     await tulis(K_GRUP, bersih, oleh);

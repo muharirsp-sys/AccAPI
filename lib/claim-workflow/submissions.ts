@@ -308,13 +308,13 @@ export async function assertSubmissionBelongsToWorkflow(
         .from(claimSubmission)
         .where(eq(claimSubmission.id, submissionId));
     if (!row) {
-        throw Object.assign(new Error("Claim Submission not found"), {
+        throw Object.assign(new Error("Berkas klaim tidak ditemukan. Muat ulang halaman."), {
             code: "CLAIM_SUBMISSION_NOT_FOUND",
             status: 404,
         });
     }
     if (row.claimWorkflowId !== workflowId) {
-        throw Object.assign(new Error("Claim Submission tidak milik workflow ini."), {
+        throw Object.assign(new Error("Berkas ini bukan milik klaim yang sedang dibuka."), {
             code: "CLAIM_SUBMISSION_WRONG_WORKFLOW",
             status: 409,
         });
@@ -383,7 +383,7 @@ export async function recalcSubmissionPaymentTotals(
         .from(claimSubmission)
         .where(eq(claimSubmission.id, submissionId));
     if (!submission) {
-        throw Object.assign(new Error("Claim Submission not found"), {
+        throw Object.assign(new Error("Berkas klaim tidak ditemukan. Muat ulang halaman."), {
             code: "CLAIM_SUBMISSION_NOT_FOUND",
             status: 404,
         });

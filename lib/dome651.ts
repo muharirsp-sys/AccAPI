@@ -231,7 +231,7 @@ export async function bacaDome(jalur: string, opsi: Opsi = {}, refresh?: URLSear
     const jawabMasuk = await mintaDome("/login", akun, toples, opsi, isian);
     const kedua = await mintaDome(jalur, akun, toples, opsi, refresh);
     if (SESI_GANDA.test(jawabMasuk) || SESI_GANDA.test(kedua)) {
-        throw new GalatDome(`Akun Dome "${akun.user}" sedang dipakai di tempat lain (Dome hanya mengizinkan satu sesi per user). Log out dulu dari Dome di peramban, atau pakai akun khusus robot.`, 409);
+        throw new GalatDome(`Akun Dome "${akun.user}" sedang dipakai di tempat lain (Dome hanya mengizinkan satu sesi per user). Log out dulu dari Dome di browser, atau pakai akun khusus robot.`, 409);
     }
     if (FORM_MASUK.test(kedua)) throw new GalatDome(`Dome menolak login aplikasi untuk user "${akun.user}". Periksa user dan password Dome.`);
     return kedua;

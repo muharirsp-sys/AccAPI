@@ -79,7 +79,7 @@ export function IsianStok({ data, isian, ubah, terkunci }: { data: DataStok; isi
                 {salah && <p id={`${id}-galat`} className="fi-small fi-msg" role="alert" style={{ margin: 0 }}>Isi angka bulat 0 atau lebih.</p>}
                 {typeof n === "number" && !salah && (
                     <p className="fi-small fi-tnum" style={{ margin: 0 }}>
-                        {hari === null ? "Kebutuhan harian belum diketahui." : <>Cukup ±{hari} hari. {saran > 0 ? <>Saran order <b>{teksJumlah(saran, b.satuan)}</b>.</> : "Belum perlu order."}</>}
+                        {hari === null ? "Rata-rata laku per hari belum diketahui." : <>Cukup ±{hari} hari. {saran > 0 ? <>Saran order <b>{teksJumlah(saran, b.satuan)}</b>.</> : "Belum perlu order."}</>}
                         {b.perjalanan > 0 && <span className="fi-muted"> Sudah dikurangi {teksJumlah(b.perjalanan, b.satuan)} yang baru difakturkan.</span>}
                     </p>
                 )}
@@ -113,7 +113,7 @@ export function PanelSaran({ data, stok: mentah }: { data: DataStok; stok: Recor
     const pilihan = [
         { kode: "minimum" as const, label: "Minimum", tujuan: "Barang utama tidak kosong sampai kunjungan berikutnya.", isi: p.minimum },
         { kode: "ideal" as const, label: "Ideal", tujuan: "Cukup sampai kunjungan berikutnya, dengan cadangan 2 hari.", isi: p.ideal },
-        ...(p.promo ? [{ kode: "promo" as const, label: "Optimal promo", tujuan: `${p.promo.manfaat} dari ${p.promo.program}. Tambahan ${p.promo.barang} habis dalam ±${p.promo.hari} hari.`, isi: p.promo }] : []),
+        ...(p.promo ? [{ kode: "promo" as const, label: "Dapat promo", tujuan: `${p.promo.manfaat} dari ${p.promo.program}. Tambahan ${p.promo.barang} habis dalam ±${p.promo.hari} hari.`, isi: p.promo }] : []),
     ];
     const kini = pilihan.find((x) => x.kode === buka) ?? pilihan[1];
     const daftar = data.barang.filter((b) => (kini.isi.jumlah[b.kode] ?? 0) > 0);
@@ -122,7 +122,7 @@ export function PanelSaran({ data, stok: mentah }: { data: DataStok; stok: Recor
             <h2 className="fi-title-3" id="judul-saran">Saran order</h2>
             <KeyValues items={[
                 ["Nilai stok toko", `${rupiah(n.nilai)} (perkiraan harga distributor)`],
-                ["Cakupan", `${n.diperiksa} dari ${n.total} barang${n.tanpaHarga > 0 ? `, ${n.tanpaHarga} belum ada harga` : ""}`],
+                ["Barang yang dihitung", `${n.diperiksa} dari ${n.total} barang${n.tanpaHarga > 0 ? `, ${n.tanpaHarga} belum ada harga` : ""}`],
                 ["Kunjungan berikutnya", data.berikutnya.tanggal ? `${tanggalPendek(data.berikutnya.tanggal)} (${data.berikutnya.hari} hari lagi)` : `tanpa jadwal, dihitung ${data.berikutnya.hari} hari`],
             ]} />
             <div className="grid gap-2" role="radiogroup" aria-label="Pilihan saran">

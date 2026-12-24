@@ -189,7 +189,7 @@ test.describe("ponsel 390 px (layar sentuh)", () => {
         await page.screenshot({ path: "test-results/fkmsm2/ponsel-tanpa-jks-luar-rute.png", fullPage: true });
 
         const m2 = await mockFk(page, { scope: { ...SALESMAN, principles: [], principalCabang: null,
-            alasanCabang: "Akun Anda belum terhubung ke karyawan salesman Accurate. Minta admin menautkannya di menu User; sampai itu order tidak bisa dibuat." } });
+            alasanCabang: "Akun Anda belum terhubung ke karyawan salesman Accurate, jadi order belum bisa dibuat. Minta Admin menghubungkannya di layar User." } });
         await page.goto("/form-kontrol?tab=ao", NAV);
         await expect(r.getByText("Belum ada JKS aktif untuk Anda")).toBeVisible(NAV);
         await expect(r).toContainText("Akun Anda belum terhubung ke karyawan salesman Accurate");
@@ -204,7 +204,7 @@ test.describe("ponsel 390 px (layar sentuh)", () => {
         await expect(page.getByText("Luar rute", { exact: true })).toBeVisible();
         // Check-in sudah tercatat (mock) → wizard langsung di langkah Status, sama dengan toko JKS.
         await lanjutTanpaStok(page.locator("main"));
-        await page.getByRole("radio", { name: "TIDAK ORDER" }).check();
+        await page.getByRole("radio", { name: "Tidak order" }).check();
         await page.getByLabel("Alasan tidak order").selectOption("R01");
         await page.getByRole("button", { name: "Simpan & lanjut" }).click();
         // Merchandising nonaktif (owner 16 Nov 2026): langsung foto check-out.
@@ -221,7 +221,7 @@ test.describe("ponsel 390 px (layar sentuh)", () => {
         await page.goto(`/form-kontrol/visit/C-100002-CBA?salesCode=S-01&principle=PRINCIPLE+A&date=${HARI_INI}`, NAV);
         await expect(page.getByRole("heading", { name: "PELANGGAN B" })).toBeVisible(NAV);
         await lanjutTanpaStok(page.locator("main"));
-        await page.getByRole("radio", { name: "TIDAK ORDER" }).check();
+        await page.getByRole("radio", { name: "Tidak order" }).check();
         await page.getByLabel("Alasan tidak order").selectOption("R01");
         await page.getByRole("button", { name: "Simpan & lanjut" }).click();
         const isi = page.locator(".fi-page");
@@ -279,11 +279,11 @@ test.describe("ponsel 390 px (layar sentuh)", () => {
         await daftar.getByRole("button", { name: "Batalkan kunjungan PELANGGAN C" }).click();
         const d2 = page.getByRole("dialog", { name: "Batalkan kunjungan PELANGGAN C?" });
         await d2.getByRole("button", { name: "Batalkan kunjungan" }).click();
-        await expect(d2.getByRole("alert")).toContainText("hasil pembatalan belum pasti", NAV);
+        await expect(d2.getByRole("alert")).toContainText("jadi belum pasti batal", NAV);
         await expect(d2.getByRole("alert")).not.toContainText("Bad Gateway");
         await expect(d2.getByRole("button", { name: "Batalkan kunjungan" })).toBeDisabled();
         await d2.getByRole("button", { name: "Kembali" }).click();
-        const strip = page.getByRole("status").filter({ hasText: "Hasil pembatalan terakhir belum pasti." });
+        const strip = page.getByRole("status").filter({ hasText: "Pembatalan terakhir belum pasti berhasil." });
         await expect(strip).toBeVisible();
         await expect(daftar.getByRole("button", { name: "Batalkan kunjungan PELANGGAN C" })).toBeDisabled();
         await strip.getByRole("button", { name: "Muat ulang" }).click();
@@ -539,7 +539,7 @@ test.describe("peninjau B — ponsel 390 px", () => {
         const sebelum = nBaca(m.baca, "/ao-control");
         await sek.getByLabel("Alasan kunjungan luar rute").selectOption("TOKO_MINTA");
         await sek.getByRole("button", { name: "Tambah ke kunjungan" }).click();
-        await expect(sek.getByRole("alert")).toContainText("belum dipastikan", NAV);
+        await expect(sek.getByRole("alert")).toContainText("belum tentu tersimpan", NAV);
         await expect(sek.getByRole("alert")).not.toContainText("Bad Gateway");
         await expect.poll(() => nBaca(m.baca, "/ao-control"), NAV).toBeGreaterThan(sebelum);
         await expect(daftar.getByRole("listitem").filter({ hasText: "PELANGGAN C" })).toContainText("Luar rute", NAV);
@@ -671,7 +671,7 @@ test.describe("peninjau B — ponsel 390 px", () => {
         await expect(item("PELANGGAN D")).toContainText("Tidak dimasukkan JKS", NAV);
         expect(postKe(m.tulis, "/luar-rute/konfirmasi").length - nPost, "klik ganda = satu POST").toBe(1);
         const strip = sek.getByRole("alert").filter({ hasText: "Gagal memuat ulang daftar toko luar rute." });
-        await expect(strip).toContainText("Yang tampil hasil sebelumnya", NAV);
+        await expect(strip).toContainText("Yang tampil adalah hasil sebelumnya", NAV);
         await expect(a.getByRole("button", { name: "Jangan masukkan JKS" })).toBeDisabled();
         await expect(a.locator("p.fi-why", { hasText: "Daftar gagal dimuat ulang; tekan Coba lagi dulu" })).toBeVisible();
         await page.screenshot({ path: "test-results/fkmsm2/ponsel-konfirmasi-muat-ulang-gagal.png", fullPage: true });
@@ -1002,10 +1002,10 @@ test.describe("peninjau B — ponsel 390 px", () => {
         await expect(c.getByText("Draf")).toHaveCount(0);
         await main.getByLabel("SPV SALES C").selectOption("SPV B");
         await c.getByRole("button", { name: "Simpan" }).click();
-        const d = page.getByRole("dialog", { name: "Ubah hierarki SALES C?" });
-        await d.getByRole("button", { name: "Simpan hierarki" }).click();
+        const d = page.getByRole("dialog", { name: "Ubah struktur tim SALES C?" });
+        await d.getByRole("button", { name: "Simpan" }).click();
         await expect(d).toBeHidden(NAV);
-        await expect(main.getByText("Hierarki SALES C tersimpan.")).toBeVisible();
+        await expect(main.getByText("Struktur tim SALES C tersimpan.")).toBeVisible();
         await expect.poll(() => m.baca.filter((u) => u.pathname.endsWith("/sales-profiles")).length).toBeGreaterThanOrEqual(2);
         await expect(c.getByText("Draf")).toHaveCount(0, NAV);
         await expect(c.getByRole("button", { name: "Simpan" })).toBeDisabled();

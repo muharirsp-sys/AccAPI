@@ -4,13 +4,15 @@
  *   kurang/kosong (layar Approve) ditahan robot. Per sales: tombol Kirim WA (pesan capture siap kirim, No HP diisi di sini), lalu
  *   sesudah sales membalas, admin menekan Lanjutkan / Batalkan per SO — robot mengerjakannya di putaran berikutnya.
  * Caller: RobotHeinz.tsx (data `ditahan` dari /api/principal-order/dome/robot).
- * Dependensi: /api/principal-order/dome/robot, components/fiori.
+ * Dependensi: /api/principal-order/dome/robot, components/fiori, ../bersama (tulis), ./kabar.
  * Main Functions: SoDitahan. Side Effects: POST tahan-putus / sales-hp (izin order.robot_dome); keputusan dikerjakan robot di Dome.
  */
 import { useState } from "react";
 import { MessageCircle } from "lucide-react";
 import { Button, EmptyState, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge } from "@/components/fiori/core";
 import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
+import { TidakPasti, tulis } from "../bersama";
+import { kabarGagal, type Kabar } from "./kabar";
 
 type Kurang = { sku: string; asli: number; pesan: number; dapat: number; nama?: string };
 type Putusan = { aksi: "lanjut" | "batal"; oleh: string; waktu: string };
@@ -21,16 +23,9 @@ const API = "/api/principal-order/dome/robot";
 const jam = (iso?: string) => iso ? `${new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Makassar", dateStyle: "medium", timeStyle: "short" })} WITA` : "-";
 const rupiah = (n: number) => `Rp${Math.round(n).toLocaleString("id-ID")}`;
 
-async function kirim(body: Record<string, unknown>): Promise<void> {
-    let r: Response;
-    try {
-        r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    } catch {
-        throw new Error("Server tidak dapat dihubungi");
-    }
-    const j = await r.json().catch(() => ({}));
-    if (!(r.ok && j.ok)) throw new Error(j.error || `HTTP ${r.status}`);
-}
+const kirim = (body: Record<string, unknown>) => tulis(API, { body, gagal: "Permintaan ditolak robot Dome" });
+/** Keputusan dan No HP terlihat di daftar SO ditahan, bukan di riwayat putaran. */
+const kabar = (e: unknown) => kabarGagal(e, undefined, "Cek daftar di bawah");
 
 /** Rincian satu SO: baris kredit, atau barang kurang dengan nama (SKU bila nama tidak dikenal). */
 function rincian(t: Tahan) {
@@ -42,13 +37,13 @@ function rincian(t: Tahan) {
 export default function SoDitahan({ kelompok, dibaca, bolehRobot, onBerubah }: { kelompok: KelompokDitahan[]; dibaca: string; bolehRobot: boolean; onBerubah: () => void }) {
     const [dialog, setDialog] = useState<{ t: Tahan; aksi: "lanjut" | "batal" } | null>(null);
     const [ubahHp, setUbahHp] = useState<{ sales: string; hp: string } | null>(null);
-    const [galat, setGalat] = useState<string | null>(null);
+    const [galat, setGalat] = useState<Kabar | null>(null);
     const [sibuk, setSibuk] = useState<string | null>(null);
     const jumlah = kelompok.reduce((n, k) => n + k.daftar.length, 0);
 
     const aksi = async (nama: string, body: Record<string, unknown>, sesudah?: () => void) => {
         setSibuk(nama); setGalat(null);
-        try { await kirim(body); sesudah?.(); } catch (e) { setGalat(e instanceof Error ? e.message : String(e)); }
+        try { await kirim(body); sesudah?.(); } catch (e) { setGalat(kabar(e)); }
         setSibuk(null);
         onBerubah();
     };
@@ -66,9 +61,9 @@ export default function SoDitahan({ kelompok, dibaca, bolehRobot, onBerubah }: {
         <Section title="SO ditahan" subtitle={`menunggu jawaban sales${dibaca ? ` · dibaca ${jam(dibaca)}` : ""}`}
             actions={jumlah ? <StatusBadge tone="warn">{jumlah} SO</StatusBadge> : undefined}>
             <div className="fi-sect-in" style={{ display: "grid", gap: "var(--stack)" }}>
-                {galat && <MessageStrip tone="neg" title="Belum berhasil." onClose={() => setGalat(null)}>{galat}</MessageStrip>}
+                {galat && <MessageStrip tone={galat.tone} title={galat.judul} onClose={() => setGalat(null)}>{galat.teks}</MessageStrip>}
                 <p className="fi-small fi-subtle">
-                    SO bermasalah kredit atau stok menunggu keputusan. Kirim capture ke sales lewat WA, lalu tekan Lanjutkan atau Batalkan. Robot mengerjakannya paling lama 10 menit kemudian saat aktif.
+                    SO bermasalah kredit atau stok menunggu keputusan. Kirim tangkapan layarnya ke sales lewat WA, lalu tekan Lanjutkan atau Batalkan. Robot mengerjakannya paling lama 10 menit kemudian saat aktif.
                 </p>
                 {!jumlah && <EmptyState title="Tidak ada SO ditahan" message="SO tanpa masalah kredit dan stok diproses langsung oleh robot." />}
                 {kelompok.map((k) => (
@@ -121,9 +116,9 @@ export default function SoDitahan({ kelompok, dibaca, bolehRobot, onBerubah }: {
                     ["Yang dikerjakan robot", dialog.aksi === "lanjut"
                         ? (dialog.t.jenis === "kredit" ? "kredit disetujui di Dome, lalu SO lanjut ke alokasi/approve" : "SO di-approve dengan barang yang ada (tetap ditolak bila nilainya di bawah Rp75.000)")
                         : (dialog.t.jenis === "kredit" ? "SO ditolak di Cek kredit (803 Outstanding Invoice)" : "SO ditolak di Approve (907 Out of stock)")],
-                    ["Kapan", "putaran robot berikutnya (paling lama 10 menit saat aktif)"],
+                    ["Kapan", "proses robot berikutnya (paling lama 10 menit saat aktif)"],
                 ] : []}
-                onConfirm={async () => { if (!dialog) return; try { await kirim({ aksi: "tahan-putus", soId: dialog.t.soId, jenis: dialog.t.jenis, putusan: dialog.aksi }); setDialog(null); } finally { onBerubah(); } }} />
+                onConfirm={async () => { if (!dialog) return; try { await kirim({ aksi: "tahan-putus", soId: dialog.t.soId, jenis: dialog.t.jenis, putusan: dialog.aksi }); setDialog(null); } catch (e) { if (!(e instanceof TidakPasti)) throw e; setGalat(kabar(e)); setDialog(null); } finally { onBerubah(); } }} />
         </Section>
     );
 }

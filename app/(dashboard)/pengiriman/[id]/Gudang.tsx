@@ -6,7 +6,7 @@
 
 import { useState } from "react";
 import { Button, MessageStrip, Section } from "@/components/fiori/core";
-import { angkaIsian } from "@/app/(dashboard)/pusat-barang/bersama";
+import { angkaIsian, keIsian } from "@/app/(dashboard)/pusat-barang/bersama";
 import { ALASAN_TOLAK, LABEL_NOTA, kembaliBarang, type NotaAsli } from "@/lib/pengiriman/aturan";
 import type { NotaRinci, PerjalananRinci } from "@/lib/pengiriman/db";
 import { angka, tindakKirim } from "../bersama";
@@ -31,7 +31,7 @@ function Simpan({ label, salah, laku }: { label: string; salah?: string; laku: (
 const BARIS = { borderTop: "1px solid var(--line)", padding: "10px 0" }, DAFTAR = { listStyle: "none", margin: 0, padding: 0 };
 
 function Hitung({ id, rows, boleh, onJadi }: { id: number; rows: { n: NotaRinci; b: NotaRinci["barang"][number]; k: string; harus: number }[]; boleh: boolean; onJadi: (t: string) => void }) {
-    const [x, setX] = useState<Record<string, string>>({}), nilai = (r: typeof rows[number]) => x[r.k] ?? (r.b.fisik === null ? "" : String(r.b.fisik)), berubah = rows.filter((r) => x[r.k] !== undefined && x[r.k].trim() !== "" && angkaIsian(x[r.k]) !== r.b.fisik), rusak = berubah.some((r) => !((angkaIsian(x[r.k]) ?? -1) >= 0));
+    const [x, setX] = useState<Record<string, string>>({}), nilai = (r: typeof rows[number]) => x[r.k] ?? (r.b.fisik === null ? "" : keIsian(r.b.fisik)), berubah = rows.filter((r) => x[r.k] !== undefined && x[r.k].trim() !== "" && angkaIsian(x[r.k]) !== r.b.fisik), rusak = berubah.some((r) => !((angkaIsian(x[r.k]) ?? -1) >= 0));
     return (
         <Section id="hitung" title="Hitung barang yang kembali" subtitle={`${rows.filter((r) => r.b.fisik === null).length} dari ${rows.length} belum dihitung`}>
             <div className="fi-sect-in">
@@ -70,7 +70,7 @@ function Nota({ id, rows, boleh, onJadi }: { id: number; rows: NotaRinci[]; bole
 
 /** Driver melapor sebagian saat rincian fakturnya belum terbaca: petugas mengisi jumlahnya dari catatan driver. */
 function Lengkapi({ n, onJadi }: { n: NotaRinci; onJadi: (t: string) => void }) {
-    const [x, setX] = useState<Record<number, { terima: string; alasan: string }>>({}), isi = n.barang.map((b) => { const v = x[b.baris] ?? { terima: String(b.dikirim), alasan: "" }; return { b, ...v, a: angkaIsian(v.terima) }; }), kurang = isi.filter((r) => r.a !== null && r.a < r.b.dikirim);
+    const [x, setX] = useState<Record<number, { terima: string; alasan: string }>>({}), isi = n.barang.map((b) => { const v = x[b.baris] ?? { terima: keIsian(b.dikirim), alasan: "" }; return { b, ...v, a: angkaIsian(v.terima) }; }), kurang = isi.filter((r) => r.a !== null && r.a < r.b.dikirim);
     const salah = isi.some((r) => r.a === null || r.a < 0 || r.a > r.b.dikirim) ? "Jumlah diterima harus 0 sampai jumlah yang dikirim" : !kurang.length ? "Isi barang yang tidak diterima penuh" : kurang.some((r) => !r.alasan) ? "Pilih alasan tiap barang yang kurang" : undefined;
     return (
         <Section id={`lengkapi-${n.id}`} title={`Lengkapi jumlah diterima ${n.nomor}`} subtitle={n.toko}>

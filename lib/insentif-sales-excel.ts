@@ -1,6 +1,7 @@
 /** Client-safe Excel helpers for target input — no server-only imports. */
 import * as XLSX from "xlsx";
 import { parseLocaleNumber } from "./angka-lokal";
+import { excelDateToIso } from "./excel-date";
 
 /** Buat template Excel untuk input target. */
 export function generateTargetTemplate() {
@@ -68,6 +69,27 @@ export function tandaiGalat(sheet: XLSX.WorkSheet, kolomAngka: readonly string[]
         }
     }
     return sheet;
+}
+
+/**
+ * Lembar pertama laporan penjualan (XLSX/XLS/CSV) dengan nomor baris berkasnya. `raw` hanya berlaku untuk berkas teks: tanpa itu SheetJS
+ * menebak isi CSV memakai aturan Amerika ("533.000" = 533, 03/12/2026 = 12 Maret, kode "0012" = 12). Sel .xlsx tidak terpengaruh.
+ */
+export function bacaLembarProgres(buf: ArrayBuffer): { nomor: number; isi: Record<string, unknown> }[] {
+    const wb = XLSX.read(buf, { type: "array", cellDates: true, raw: true });
+    // Sel galat rumus (#DIV/0!, #N/A) ditandai dulu: tanpa ini sheet_to_json menjadikannya kosong = 0.
+    const sheet = tandaiGalat(wb.Sheets[wb.SheetNames[0]], ["DPP", "NILAI_JUAL", "EC", "AO", "IA", "ITEM AKTIF"]);
+    return XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" })
+        .map((isi) => ({ nomor: (isi as { __rowNum__?: number }).__rowNum__! + 1, isi }));
+}
+
+/** Tanggal sel laporan -> "YYYY-MM-DD"; teks "15/12/2026" (juga 15-12-2026, 15/12/26) dibaca hari lebih dulu. null = tidak terbaca. */
+export function tanggalSel(v: unknown): string | null {
+    const m = typeof v === "string" ? /^\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})(?:\s.*)?$/.exec(v) : null;
+    if (!m) return excelDateToIso(typeof v === "string" ? v.trim() : v);
+    const iso = `${m[3].padStart(4, "20")}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+    const d = new Date(`${iso}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : null;
 }
 
 /**

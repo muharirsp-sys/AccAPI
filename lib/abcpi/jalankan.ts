@@ -233,7 +233,7 @@ async function catat(hasil: HasilAbcpi, adminEmail: string) {
         text: [`Tanggal laporan: ${hasil.tanggal} (bulan berjalan s.d. tanggal ini)`, `Sumber: ${hasil.sumber}`, `Status: ${hasil.status}`,
             hasil.baris && `Baris: ${hasil.baris.sales} penjualan (${hasil.baris.faktur} faktur, ${hasil.baris.retur} retur), ${hasil.baris.stok} stok`,
             hasil.portal, hasil.email && `Email ABCPI: ${hasil.email}`,
-            ...hasil.galat.map((g) => `Galat: ${g}`), ...hasil.peringatan.map((p) => `Peringatan: ${p}`),
+            ...hasil.galat.map((g) => `Gagal: ${g}`), ...hasil.peringatan.map((p) => `Peringatan: ${p}`),
             hasil.status !== "terkirim" && `Cron mengulang pukul 21.00 dan 22.00 WITA untuk kanal yang gagal, atau kirim manual dari ${WEB}.`,
         ].filter(Boolean).join("\n") }).catch(() => undefined);
 }

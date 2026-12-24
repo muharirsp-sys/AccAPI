@@ -111,7 +111,7 @@ test("pengaturan: menyalakan hanya lewat pratinjau; pemeriksaan gagal terbaca; p
     await dlg.getByRole("button", { name: "Nyalakan" }).click();
     await expect(dlg).toBeHidden();
     expect(kirim.at(-1)).toEqual({ apa: "sapuan", jenis: "order_ditahan", aktif: true, dilihat: 2 });
-    await expect(main.getByRole("region", { name: "Beban kerja" })).toContainText("4 kasus, 1 lewat tenggat");
+    await expect(main.getByRole("region", { name: "Beban kerja" })).toContainText("4 kasus, 1 lewat batas waktu");
     await expect(cek.getByRole("button", { name: "Lihat dampak Toko atau Sales di rute" })).toHaveText("Lihat dampak dan periksa lagi…");
     await main.getByRole("button", { name: "Tambah petugas…" }).click();
     await dlg.getByLabel("Divisi").selectOption("master");

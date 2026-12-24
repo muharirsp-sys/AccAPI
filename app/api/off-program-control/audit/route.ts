@@ -52,7 +52,7 @@ function csvEscape(value: unknown): string {
 
 export async function GET(request: Request) {
   const actor = await requireOffSession();
-  if (!actor) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
   const gate = await requirePermissionH("off_program_control.audit_read");
   if (gate.response) return gate.response;
 
@@ -65,7 +65,7 @@ export async function GET(request: Request) {
   if (format === "csv" && !gate.perms!.has("off_program_control.audit_export")) {
     return NextResponse.json({
       ok: false, code: "PERMISSION_REQUIRED", permission: "off_program_control.audit_export",
-      error: "Ekspor log audit OFF butuh izin OFF Program Control · Ekspor Audit (off_program_control.audit_export).",
+      error: "Untuk mengunduh riwayat, akun Anda perlu izin OFF Program Control · Unduh Riwayat. Minta admin menambahkannya.",
     }, { status: 403 });
   }
 
@@ -117,18 +117,18 @@ export async function GET(request: Request) {
 
     if (format === "csv") {
       const header = [
-        "id",
-        "noPengajuan",
-        "principleName",
-        "action",
-        "actorName",
-        "actorRole",
-        "fromStatus",
-        "toStatus",
-        "note",
-        "correctionReason",
-        "parentAuditLogId",
-        "createdAt",
+        "ID log",
+        "No pengajuan",
+        "Principal",
+        "Aksi",
+        "Nama pelaku",
+        "Peran pelaku",
+        "Status sebelum",
+        "Status sesudah",
+        "Catatan",
+        "Alasan koreksi",
+        "ID log yang dikoreksi",
+        "Waktu (UTC)",
       ];
       const lines = [header.join(",")];
       for (const row of filtered) {
@@ -163,6 +163,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ ok: true, audit: filtered });
   } catch (error) {
     console.error("[OFF AUDIT GLOBAL ERROR]", error);
-    return NextResponse.json({ ok: false, error: "Gagal mengambil audit log." }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Log audit gagal dimuat." }, { status: 500 });
   }
 }

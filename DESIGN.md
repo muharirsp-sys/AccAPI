@@ -325,9 +325,13 @@ layar; implementasinya `components/fiori/core.tsx` dan `components/fiori/interac
 
 ### Do:
 - **Do** bangun layar dari komponen `components/fiori/*` di dalam `<FioriScope>`.
-- **Do** tampilkan memuat, kosong, dan galat sebagai tiga keadaan yang berbeda; muat ulang tidak mengosongkan data lama.
+- **Do** tampilkan memuat, kosong, dan gagal sebagai tiga keadaan yang berbeda; muat ulang tidak mengosongkan data lama.
 - **Do** tulis tanggal `dd/mm/yyyy` WITA, nominal rata kanan tabular, nomor dokumen mono.
 - **Do** pakai bahasa tugas Indonesia; istilah Accurate dan principal dipertahankan apa adanya.
+- **Do** pakai kata yang diucapkan orang kantor sehari-hari (pemilik, 25 Des 2026: "gunakan bahasa umum, kenapa pencapaian jadi Laju"). Pakai: pencapaian,
+  pemeriksaan, kesalahan, browser, template, filter, muat ulang, batas waktu, batas, cocok, belum dikenali, ketentuan, tingkat, sudah lama, riwayat, struktur tim,
+  tanpa sinyal. Jangan: laju, gerbang, galat, peramban, templat, saringan, segarkan, tenggat, ambang, klop, tak bertuan, konstanta, strata, usang, jejak, hierarki,
+  luring. Istilah kerja tim tetap: AO, EC, JKS, SRB, wave, mapping, closing, Time Gone. Dijaga `lib/bahasa-umum.test.ts`.
 - **Do** tulis teks layar satu atau dua kalimat pendek; aturan rinci masuk lipatan ("Cara hitung"). Satu baris satu fakta, angka di kanan.
 - **Do** pakai data contoh generik (PRINCIPLE A, CABANG A, SALES A) di templat, mock, dan kit.
 

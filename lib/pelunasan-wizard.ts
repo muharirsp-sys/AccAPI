@@ -285,7 +285,7 @@ export function terapkanPenyelesaian(h: BarisHasil | undefined, index: number, s
     return s.status === "SUCCESS"
         // nomor kosong = server sudah SUCCESS tanpa keputusan di dialog ini: nomornya hanya di jejak penyelesaian (kandidat pencarian bukan nomor itu).
         ? { index, paket, outcome: "terposting", code: KODE_DISELESAIKAN, receiptNumbers: s.nomor,
-            message: `Diselesaikan: terposting${s.nomor.length ? ` ${s.nomor.join(", ")}` : " (nomor pelunasan Accurate: lihat jejak penyelesaian)"}` }
+            message: `Diselesaikan: terposting${s.nomor.length ? ` ${s.nomor.join(", ")}` : " (nomor pelunasannya ada di riwayat penyelesaian)"}` }
         : { index, paket, outcome: "gagal", code: KODE_DISELESAIKAN, message: "Diselesaikan: tidak ada di Accurate, jadi boleh dikirim ulang lewat Pelunasan baru." };
 }
 
@@ -460,7 +460,7 @@ export function rekonsiliasi(baris: BarisUnggah[], acc: Map<string, FakturAccura
         }
         return sisa > seharusnya
             ? jadi("Sebagian", `${angka}; kurang ${rp(sisa - seharusnya)} belum masuk. ${kenapa}`)
-            : jadi("Lebih", `${angka}; lebih ${rp(seharusnya - sisa)} — dugaan input dobel atau pelunasan lain. Cek pelunasan faktur ini di Accurate.`);
+            : jadi("Lebih", `${angka}; lebih ${rp(seharusnya - sisa)}, mungkin diinput dua kali atau ada pelunasan lain. Cek pelunasan faktur ini di Accurate.`);
     });
 }
 

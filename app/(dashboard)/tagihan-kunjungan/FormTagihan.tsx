@@ -128,7 +128,7 @@ export default function FormTagihan({ tanggal }: { tanggal: string }) {
             {hariIni && !data.data.berlaku && <MessageStrip tone="warn" title="Sisa tagihan perlu dicocokkan lagi dengan Accurate.">
                 {data.data.sapuan ? `Terakhir dicocokkan ${waktuWita(data.data.sapuan.mulai)} WITA.` : "Belum pernah dicocokkan."} Angka di form bisa tertinggal dari pelunasan terakhir.
             </MessageStrip>}
-            {!data.bolehUbah && data.form.length > 0 && <MessageStrip tone="info" title="Baca-saja.">Mengubah form hanya untuk Admin Incaso dan Admin Sales.</MessageStrip>}
+            {!data.bolehUbah && data.form.length > 0 && <MessageStrip tone="info" title="Hanya bisa dilihat.">Mengubah form hanya untuk Admin Incaso dan Admin Sales.</MessageStrip>}
             {galat && <MessageStrip tone="neg" title="Gagal menyimpan." onClose={() => setGalat("")}>{galat}</MessageStrip>}
             {load.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang.">{load.error} Yang tampil adalah hasil sebelumnya.</MessageStrip>}
             {data.belumKembali.length > 0 && (

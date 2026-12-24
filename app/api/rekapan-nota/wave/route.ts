@@ -2,11 +2,12 @@
  * Tujuan: Daftar & pembuatan wave rekapan. Jumlah wave per hari BEBAS (Q5) — minimal
  *         Pagi, Siang (urgent), Sore; yang membedakan `urutan`, bukan dua shift hardcode.
  * Caller: UI /rekapan-nota.
- * Dependensi: requirePermission, lib/db (pool pg).
+ * Dependensi: requirePermission, lib/db (pool pg), lib/beranda (witaToday).
  * Main Functions: GET (daftar per tanggal), POST (buat wave).
  * Side Effects: INSERT wave + wave_event.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { witaToday } from "@/lib/beranda";
 import { pool } from "@/lib/db";
 import { requirePermission } from "@/lib/rbac/resolve";
 
@@ -17,7 +18,7 @@ export async function GET(req: NextRequest) {
     if (gate.response) return gate.response;
 
     const tanggal = new URL(req.url).searchParams.get("tanggal")
-        || new Date().toISOString().slice(0, 10);
+        || witaToday();
 
     const r = await pool.query(
         `SELECT w.id::int AS id, w.tanggal::text, w.urutan, w.nama, w.tipe::text, w.status::text,
@@ -46,9 +47,9 @@ export async function POST(req: NextRequest) {
     const urutan = Number(body.urutan);
     const nama = String(body.nama ?? "").trim();
     const tipe = body.tipe === "kanvas" ? "kanvas" : "reguler";
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) return NextResponse.json({ error: "tanggal wajib YYYY-MM-DD" }, { status: 400 });
-    if (!Number.isInteger(urutan) || urutan < 1 || urutan > 20) return NextResponse.json({ error: "urutan 1-20" }, { status: 400 });
-    if (!nama) return NextResponse.json({ error: "nama wajib (mis. Pagi / Siang / Sore)" }, { status: 400 });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) return NextResponse.json({ error: "Pilih tanggal wave dulu." }, { status: 400 });
+    if (!Number.isInteger(urutan) || urutan < 1 || urutan > 20) return NextResponse.json({ error: "Urutan wave harus 1 sampai 20." }, { status: 400 });
+    if (!nama) return NextResponse.json({ error: "Isi nama wave dulu, misalnya Pagi, Siang, atau Sore." }, { status: 400 });
 
     const client = await pool.connect();
     try {

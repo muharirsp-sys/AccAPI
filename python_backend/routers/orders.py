@@ -46,7 +46,7 @@ def require_user(request, create=False):
     if not user_has_permission(user, "order", "create" if create else "view"):
         raise HTTPException(403, "Akses order tidak diizinkan")
     if create and not validate_csrf_request(request, request.headers.get("X-CSRF-Token", "")):
-        raise HTTPException(403, "Permintaan lintas situs ditolak")
+        raise HTTPException(403, "Permintaan ditolak. Muat ulang halaman, lalu coba lagi.")
     return user
 
 
@@ -76,8 +76,8 @@ def published_rules():
             except (ValidationError, KeyError, TypeError) as error:
                 # Keadaan SERVER (aturan terbit rusak), bukan kesalahan order: galat berkode GLOBAL — tarikan berhenti dan permintaan
                 # tetap pending, bukan ditolak permanen satu per satu sebagai DATA_TIDAK_VALID (putaran 2, butir 6).
-                raise Ditolak(409, "ATURAN_TERBIT_RUSAK", f"Aturan terbit {row['id'][:8]} program {program.get('id', '?')} tidak lolos "
-                              f"validasi: {public_error(error)[:300]}. Tarik/perbaiki publikasinya di Summary.") from None
+                raise Ditolak(409, "ATURAN_TERBIT_RUSAK", f"Aturan terbit {row['id'][:8]} program {program.get('id', '?')} tidak bisa "
+                              f"dihitung: {public_error(error)[:300]}. Betulkan atau cabut publikasinya di Summary Promo.") from None
     return programs, sources
 
 
@@ -90,7 +90,7 @@ def aturan_dipakai(order_date=None):
     """
     programs, sources = published_rules()
     if not programs:
-        raise Ditolak(409, "ATURAN_BELUM_TERBIT", "Belum ada aturan promo terbit; terbitkan Summary sebelum order dihitung")
+        raise Ditolak(409, "ATURAN_BELUM_TERBIT", "Belum ada aturan promo yang terbit. Terbitkan Summary dulu, baru order bisa dihitung.")
     try:
         masa = promo_disetujui.masa_disetujui()
     except outlet_channel.ChannelTidakPasti as error:
@@ -98,7 +98,7 @@ def aturan_dipakai(order_date=None):
         raise TidakPasti(str(error), kode=kode) from None
     programs = [program for program in programs if program.id in masa]
     if not programs:
-        raise Ditolak(409, "ATURAN_BELUM_DISETUJUI", "Aturan promo yang terbit belum disetujui SM dan Accounting; order dihitung sesudah disetujui")
+        raise Ditolak(409, "ATURAN_BELUM_DISETUJUI", "Aturan promo yang terbit belum disetujui SM dan Accounting, jadi order belum bisa dihitung.")
     if order_date:
         programs = [program for program in programs if any(mulai <= str(order_date) <= akhir for mulai, akhir in masa[program.id])]
     awalan = {program.id.split(":", 1)[0] for program in programs}
@@ -106,7 +106,8 @@ def aturan_dipakai(order_date=None):
 
 
 def duplicate_check(owner, outlet, channel, order_date, lines):
-    """Order lain milik outlet dan tanggal yang sama yang isinya MIRIP, atau None.
+    """Order lain milik outlet dan tanggal yang sama yang isinya MIRIP, atau None. Order buatan petugas mana pun ikut
+    dibandingkan; yang bukan milik `owner` disebut tanpa nomor order dan nama pembuatnya.
 
     Dijalankan sebelum order disimpan, dan menahan DUA jalur sekaligus karena keduanya lewat
     `store_order`: Order Sales (diketik) dan Order Masuk (tarikan Web Sales).
@@ -121,16 +122,16 @@ def duplicate_check(owner, outlet, channel, order_date, lines):
     # sama. Menyertakannya berarti menahan order MT hanya karena outletnya juga order GT hari itu.
     with connect() as db:
         rows = db.execute(
-            "SELECT id,outlet,order_date,lines FROM sales_order WHERE owner=? AND outlet=? AND channel=? "
+            "SELECT id,outlet,order_date,lines,owner FROM sales_order WHERE outlet=? AND channel=? "
             "AND order_date=? AND status<>'cancelled' ORDER BY rowid DESC LIMIT 200",
-            (owner, outlet[:160], channel[:80], order_date)).fetchall()
+            (outlet[:160], channel[:80], order_date)).fetchall()
     existing = []
     for row in rows:
         try:
             isi = json.loads(row[3]) or []
         except (ValueError, TypeError):
             continue
-        existing.append({"key": row[0], "outlet": row[1], "order_date": row[2],
+        existing.append({"key": row[0] if row[4] == owner else "order yang sudah dibuat petugas lain", "outlet": row[1], "order_date": row[2],
                          "item_codes": [str(line.get("code", "")).strip() for line in isi]})
     return find_duplicate(candidate, existing)
 
@@ -212,10 +213,10 @@ def cocokkan(hasil, sidik):
     """Pratinjau = tersimpan: sidik pratinjau WAJIB sama dengan hitungan simpan. Beda -> ditolak, pratinjau baru ikut dikirim."""
     sidik = str(sidik or "").strip()
     if not sidik:
-        raise Ditolak(400, "SIDIK_WAJIB", "Hitung pratinjau order dulu; order disimpan hanya bila angkanya sama dengan pratinjau.")
+        raise Ditolak(400, "SIDIK_WAJIB", "Hitung pratinjau order dulu. Order hanya disimpan bila angkanya sama dengan pratinjau.")
     if not hmac.compare_digest(sidik.encode("utf-8"), hasil["sidik"].encode("utf-8")):
         raise Ditolak(409, "PRATINJAU_BERUBAH",
-                      "Harga atau promo berubah sejak pratinjau (aturan terbit, harga master, atau kelas outlet). Periksa angka baru lalu simpan ulang.",
+                      "Harga atau promo berubah sejak pratinjau (aturan promo, harga master, atau kelas outlet). Periksa angka yang baru, lalu simpan lagi.",
                       {"pratinjau": {key: hasil[key] for key in ("lines", "result", "sources", "sidik")}})
 
 
@@ -258,7 +259,7 @@ def store_order(owner, outlet, channel, order_date, note, lines, request_id=None
                      or Fraction(Decimal(entri["quantity"])) > sisa[(entri["surat_program"], entri["code"])][0]]
             if habis:
                 raise Ditolak(409, "KUOTA_BERUBAH", "Kuota promo " + ", ".join(entri["code"] for entri in habis)
-                              + " sudah terpakai order lain sejak pratinjau. Hitung pratinjau ulang lalu simpan.")
+                              + " sudah dipakai order lain sejak pratinjau. Hitung ulang pratinjaunya, lalu simpan lagi.")
         db.execute("INSERT INTO sales_order(id,owner,outlet,channel,order_date,status,note,lines,rules,sources,"
                    "result,request_id,customer_no) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                    (order_id, owner, outlet[:160], channel[:80], order_date, "draft", note,
@@ -270,7 +271,8 @@ def store_order(owner, outlet, channel, order_date, note, lines, request_id=None
 
 def public_error(error):
     if isinstance(error, ValidationError):
-        return "; ".join(".".join(map(str, entry["loc"])) + ": " + entry["msg"] for entry in error.errors()[:8])
+        return "; ".join(entry["msg"].removeprefix("Value error, ") if entry["type"] == "value_error"
+                         else ".".join(map(str, entry["loc"])) + ": " + entry["msg"] for entry in error.errors()[:8])
     return str(error)
 
 
@@ -294,24 +296,24 @@ def baris_bersih(line):
 async def read_order_body(request, limit):
     raw = await request.body()
     if len(raw) > limit:
-        raise HTTPException(413, "Permintaan terlalu besar")
+        raise HTTPException(413, "Order terlalu besar. Bagi menjadi beberapa order.")
     try:
         body = json.loads(raw)
         if not isinstance(body, dict):
             raise ValueError()
     except (ValueError, TypeError):
-        raise HTTPException(400, "Format permintaan tidak valid") from None
+        raise HTTPException(400, "Isian tidak terbaca. Muat ulang halaman, lalu coba lagi.") from None
     channel = str(body.get("channel", "")).strip().upper()
     order_date = str(body.get("order_date", "")).strip()
     lines = body.get("lines")
     if not channel or not order_date:
-        raise HTTPException(400, "Channel dan tanggal order wajib diisi")
+        raise HTTPException(400, "Isi channel dan tanggal order")
     if not isinstance(lines, list) or not 1 <= len(lines) <= 500:
-        raise HTTPException(400, "Order harus memiliki 1–500 baris")
+        raise HTTPException(400, "Order harus berisi 1 sampai 500 baris")
     clean = []
     for line in lines:
         if not isinstance(line, dict):
-            raise HTTPException(400, "Baris order tidak valid")
+            raise HTTPException(400, "Ada baris order yang tidak terbaca. Muat ulang halaman, lalu coba lagi.")
         clean.append(baris_bersih(line))
     return body, channel, order_date, clean
 
@@ -334,10 +336,10 @@ async def preview_order(request: Request):
     if not (user_has_permission(user, "order", "create") or user_has_permission(user, "websales", "create")):
         raise HTTPException(403, "Akses pratinjau order tidak diizinkan")
     if not validate_csrf_request(request, request.headers.get("X-CSRF-Token", "")):
-        raise HTTPException(403, "Permintaan lintas situs ditolak")
+        raise HTTPException(403, "Permintaan ditolak. Muat ulang halaman, lalu coba lagi.")
     body, channel, order_date, clean = await read_order_body(request, 512 * 1024)
     if any(not line["price"] for line in clean):
-        raise HTTPException(400, "Setiap baris pratinjau butuh harga dari server")
+        raise HTTPException(400, "Ada barang yang harganya belum terbaca. Muat ulang halaman, lalu coba lagi.")
     # Kelayakan outlet ikut dihitung di pratinjau (customer_no diteruskan Next): sales harus melihat angka yang sama
     # dengan yang nanti dibekukan pada order, termasuk promo yang TIDAK berlaku untuknya.
     customer_no = str(body.get("customer_no", "")).strip()
@@ -367,29 +369,29 @@ async def create_order(request: Request):
     user = require_user(request, True)
     raw = await request.body()
     if len(raw) > 512 * 1024:
-        raise HTTPException(413, "Order maksimal 512 KB")
+        raise HTTPException(413, "Order terlalu besar (paling besar 512 KB). Bagi menjadi beberapa order.")
     try:
         body = json.loads(raw)
         if not isinstance(body, dict):
             raise ValueError()
     except (ValueError, TypeError):
-        raise HTTPException(400, "Format permintaan tidak valid") from None
+        raise HTTPException(400, "Isian tidak terbaca. Muat ulang halaman, lalu coba lagi.") from None
     outlet, channel = str(body.get("outlet", "")).strip(), str(body.get("channel", "")).strip().upper()
     order_date, note = str(body.get("order_date", "")).strip(), str(body.get("note", ""))[:500]
     customer_no = str(body.get("customer_no", "")).strip()
     lines = body.get("lines")
     if not outlet or not channel or not order_date:
-        raise HTTPException(400, "Outlet, channel, dan tanggal order wajib diisi")
+        raise HTTPException(400, "Isi outlet, channel, dan tanggal order")
     # `customerNo` adalah field WAJIB sales-invoice/save.do dan nomor faktur milik Accurate;
     # order tanpa pelanggan tidak akan pernah bisa menjadi faktur, jadi ditolak di sini.
     if not customer_no:
         raise HTTPException(400, "Kode pelanggan Accurate wajib diisi")
     if not isinstance(lines, list) or not 1 <= len(lines) <= 500:
-        raise HTTPException(400, "Order harus memiliki 1–500 baris")
+        raise HTTPException(400, "Order harus berisi 1 sampai 500 baris")
     clean = []
     for line in lines:
         if not isinstance(line, dict):
-            raise HTTPException(400, "Baris order tidak valid")
+            raise HTTPException(400, "Ada baris order yang tidak terbaca. Muat ulang halaman, lalu coba lagi.")
         clean.append(baris_bersih(line))
     try:
         order_id = store_order(identity(user), outlet, channel, order_date, note, clean,
@@ -523,9 +525,9 @@ async def set_connection(request: Request):
         if not isinstance(body, dict):
             raise ValueError()
     except (ValueError, TypeError):
-        raise HTTPException(400, "Format permintaan tidak valid") from None
+        raise HTTPException(400, "Isian tidak terbaca. Muat ulang halaman, lalu coba lagi.") from None
     if not isinstance(body.get("enabled"), bool):
-        raise HTTPException(400, "Kirim enabled true atau false")
+        raise HTTPException(400, "Pilih koneksi dinyalakan atau dimatikan")
     state = connection_state()
     # Order hasil tarik otomatis dimiliki petugas yang menyalakan koneksi — itu yang
     # membuatnya terlihat di "Milik saya" dan jelas siapa yang bertanggung jawab.
@@ -580,7 +582,7 @@ async def pull_cron(request: Request):
         return {"ok": True, "skipped": "koneksi Web Sales dimatikan", "imported": [],
                 "already_imported": [], "failed": [], "rejected": []}
     if not state["owner"]:
-        raise HTTPException(409, "Koneksi aktif tanpa pemilik; nyalakan ulang dari halaman Order Masuk")
+        raise HTTPException(409, "Pemilik koneksi belum tercatat. Matikan lalu nyalakan lagi koneksinya di Order Masuk.")
     try:
         result = pull_once(state["owner"])
     except (Ditolak, TidakPasti) as error:
@@ -597,9 +599,9 @@ def require_kuota_editor(request):
     if not user:
         raise HTTPException(401, "Silakan login")
     if not user_has_permission(user, "summary", "edit"):
-        raise HTTPException(403, "Mengatur kuota promo butuh izin Summary (ubah)")
+        raise HTTPException(403, "Untuk mengatur kuota promo, akun Anda perlu izin ubah Summary. Hubungi Admin.")
     if not validate_csrf_request(request, request.headers.get("X-CSRF-Token", "")):
-        raise HTTPException(403, "Permintaan lintas situs ditolak")
+        raise HTTPException(403, "Permintaan ditolak. Muat ulang halaman, lalu coba lagi.")
     return user
 
 
@@ -653,7 +655,7 @@ async def kuota_hitung(request: Request, surat_program: str = Form(...), beli: U
         return jawab(error)
     surat = surat_program.strip().upper()
     if surat not in per_surat:
-        raise HTTPException(404, "Surat itu belum terbit sebagai program berkuota (tulis 'kuota beli' di keterangan baris Summary-nya)")
+        raise HTTPException(404, "Surat ini belum punya program berkuota yang terbit. Tulis 'kuota beli' di keterangan baris Summary-nya, lalu terbitkan.")
     try:
         data_beli = await read_upload_file_limited(beli, BATAS_EKSPOR, [".xlsx"], "Rincian Faktur Pembelian")
         data_jual = await read_upload_file_limited(jual, BATAS_EKSPOR, [".xlsx"], "Rincian Faktur Penjualan")
@@ -680,19 +682,19 @@ async def kuota_simpan(request: Request):
     try:
         body = await request.json()
     except ValueError:
-        raise HTTPException(400, "Format permintaan tidak valid") from None
+        raise HTTPException(400, "Isian tidak terbaca. Muat ulang halaman, lalu coba lagi.") from None
     if not isinstance(body, dict):
-        raise HTTPException(400, "Format permintaan tidak valid")
+        raise HTTPException(400, "Isian tidak terbaca. Muat ulang halaman, lalu coba lagi.")
     try:
         per_surat = program_kuota()
     except Ditolak as error:
         return jawab(error)
     surat, rows = str(body.get("surat_program") or "").strip().upper(), body.get("rows")
     if surat not in per_surat:
-        raise HTTPException(404, "Surat itu belum terbit sebagai program berkuota")
+        raise HTTPException(404, "Surat ini belum punya program berkuota yang terbit")
     codes = {code for program in per_surat[surat] for code in program.codes}
     if not isinstance(rows, list) or not 1 <= len(rows) <= 2000:
-        raise HTTPException(400, "Isi 1-2000 baris kuota")
+        raise HTTPException(400, "Kuota harus berisi 1 sampai 2.000 baris")
     bersih, dilihat = [], set()
     for row in rows:
         code = str((row or {}).get("code") or "").strip() if isinstance(row, dict) else ""
@@ -702,7 +704,7 @@ async def kuota_simpan(request: Request):
         except Exception:
             jumlah = Decimal(-1)
         if code not in codes or code in dilihat or not unit.isalpha() or len(unit) > 20 or not jumlah.is_finite() or jumlah < 0:
-            raise HTTPException(400, f"Baris kuota tidak valid: {code or '(tanpa kode)'} (kode milik surat, satuan huruf, jumlah >= 0, tanpa ganda)")
+            raise HTTPException(400, f"Baris kuota {code or '(tanpa kode)'} belum benar. Kodenya harus ada di surat dan hanya sekali, satuannya huruf (mis. KRT), dan jumlahnya 0 atau lebih.")
         dilihat.add(code)
         bersih.append({"code": code, "quantity": jumlah, "unit": unit, "isi": str(row.get("isi") or "")[:10]})
     with connect() as db:

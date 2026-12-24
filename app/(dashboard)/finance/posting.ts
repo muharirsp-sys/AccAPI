@@ -115,7 +115,7 @@ function toAccurateDate(ymd: string) {
 /** Galat FastAPI menurut KODE status (sebagian pesan warisan berbahasa Inggris: "Forbidden", "CSRF token invalid"). */
 function galatFastapi(status: number, error: unknown, umum: string): string {
     if (status === 401) return "Sesi berakhir. Masuk ulang lalu ulangi.";
-    if (status === 403) return "Akun Anda belum berwenang untuk aksi ini, atau token keamanan kedaluwarsa (muat ulang halaman).";
+    if (status === 403) return "Akun Anda belum punya izin untuk ini, atau halaman sudah terlalu lama terbuka. Muat ulang halaman lalu ulangi.";
     const teks = saringCatatan(typeof error === "string" ? error : "");
     return teks || `${umum} (HTTP ${status}).`;
 }
@@ -139,7 +139,7 @@ async function getBackendCsrfToken(forceRefresh = false): Promise<string> {
         throw new Error(`${SERVER_DIAM} Tidak ada yang diubah.`);
     }
     const data = await bacaTeks(res);
-    if (!res.ok || !data?.csrf_token) throw new Error("Token keamanan server Pembayaran tidak tersedia; muat ulang halaman lalu ulangi.");
+    if (!res.ok || !data?.csrf_token) throw new Error("Sambungan ke server Pembayaran belum siap; muat ulang halaman lalu ulangi.");
     cachedCsrfToken = String(data.csrf_token);
     return cachedCsrfToken;
 }
@@ -226,11 +226,11 @@ async function bacaAttempts(rows: FinanceRecord[]): Promise<{ map: Map<string, A
             const d = await bacaTeks(res);
             const isi = d?.data as Array<{ attempt: AttemptFinance | null }> | undefined;
             if (!res.ok || d?.ok !== true || !Array.isArray(isi) || isi.length !== bagian.length) {
-                return { map, galat: saringCatatan(typeof d?.error === "string" ? d.error : "") || `Status posting dari server tidak terbaca. ${sebabHttp(res.status)}` };
+                return { map, galat: saringCatatan(typeof d?.error === "string" ? d.error : "") || `Status posting tidak terbaca. ${sebabHttp(res.status)}` };
             }
             bagian.forEach((r, j) => map.set(recordKey(r), isi[j]?.attempt ?? null));
         } catch {
-            return { map, galat: "Status posting dari server tidak terbaca (koneksi putus)." };
+            return { map, galat: "Status posting tidak terbaca (koneksi putus)." };
         }
     }
     return { map };
@@ -562,7 +562,7 @@ export async function postingPurchasePayment(p: {
         if (conflictNotSent(res.status, out)) {
             // 409 SEBELUM klaim dengan kode terdaftar (database sesi berganti, tinjauan A-1) = pasti belum terkirim; 409 lain = tidak pasti.
             notSent = true;
-            throw new Error(out?.error || "Server posting menolak sebelum mengirim ke Accurate.");
+            throw new Error(out?.error || "Posting ditolak sebelum dikirim ke Accurate.");
         }
         const conflict = res.status === 409 ? purchasePaymentConflict(out) : null;
         if (conflict === "in_flight") {
@@ -585,7 +585,7 @@ export async function postingPurchasePayment(p: {
             notSent = certainlyNotSent(res.status, out);
             // "(HTTP nnn)" tetap di catatan: python_backend/shared.py AMBIGUOUS_POST_ERROR membaca "HTTP 50x" pada catatan "failed"
             // (5xx claimed:false) sebagai TIDAK PASTI. Layar menyaringnya lewat saringCatatan (audit desain 001 No 30).
-            throw new Error(out?.error || `Server posting tidak berhasil (HTTP ${res.status}).`);
+            throw new Error(out?.error || `Posting tidak berhasil (HTTP ${res.status}).`);
         } else {
             accurateRes = out.response;
             if (out.state !== "posted") {
@@ -633,7 +633,7 @@ async function catatHasilTerposting(p: { record: FinanceRecord; transferDate: st
     const { map, galat } = await bacaAttempts([record]);
     const a = map.get(recordKey(record));
     if (galat || !a || a.state !== "posted" || !a.accurateNumber || a.clientRef !== recordKey(record)) {
-        throw new Error(`Server belum mencatat posting terposting untuk pengajuan ini${galat ? ` (${galat})` : ""}; muat ulang lalu periksa statusnya. Tidak ada yang dikirim.`);
+        throw new Error(`Belum ada posting yang tercatat berhasil untuk pengajuan ini${galat ? ` (${galat})` : ""}; muat ulang lalu periksa statusnya. Tidak ada yang dikirim.`);
     }
     const proof = await uploadProof(p.proofFile, record.transfer_proof);
     const catatan = `Percobaan server ${a.attemptId} sudah terposting: ${a.accurateNumber}`;
@@ -673,7 +673,7 @@ const PESAN_RESOLVE: Record<string, string> = {
     wrong_database: "Percobaan ini dikirim ke database Accurate lain. Buka database itu, periksa di sana, lalu selesaikan.",
     in_flight: "Percobaan baru saja dikirim; Accurate mungkin masih memproses. Tunggu 2 menit lalu periksa lagi.",
     changed: "Percobaan berubah saat diselesaikan. Muat ulang lalu periksa lagi.",
-    already_posted: "Server sudah mencatat percobaan ini TERPOSTING. Pilih “Ada di Accurate” dengan nomor Purchase Payment-nya.",
+    already_posted: "Percobaan ini sudah tercatat terposting. Pilih “Ada di Accurate” lalu isi nomor Pembayaran Pembelian-nya.",
 };
 
 /**
@@ -685,7 +685,7 @@ export async function selesaikanTidakPasti(p: { record: FinanceRecord; date: str
     const { record } = p;
     let number = p.ada ? p.nomor.trim() : "";
     // Tinjauan A-5: "Ada" tanpa nomor dulu terkirim sebagai "absent" — membuka posting ulang untuk pembayaran yang ADA.
-    if (p.ada && !number) throw new Error("Isi nomor Purchase Payment yang Anda lihat di Accurate.");
+    if (p.ada && !number) throw new Error("Isi nomor Pembayaran Pembelian yang Anda lihat di Accurate.");
     let r: Response;
     try {
         r = await fetch("/api/finance/purchase-payment/resolve", {
@@ -709,14 +709,14 @@ export async function selesaikanTidakPasti(p: { record: FinanceRecord; date: str
         // Server sudah mencatat TERPOSTING: catatan Finance hanya boleh memakai nomor yang sama dengan attempt server (tinjauan A-5).
         const { map, galat } = await bacaAttempts([record]);
         const nomorServer = map.get(recordKey(record))?.accurateNumber ?? "";
-        if (galat) throw new Error(`Server sudah mencatat percobaan ini TERPOSTING, tetapi nomornya tidak terbaca (${galat}). Muat ulang lalu periksa lagi.`);
+        if (galat) throw new Error(`Percobaan ini sudah tercatat terposting, tetapi nomornya tidak terbaca (${galat}). Muat ulang lalu periksa lagi.`);
         if (nomorServer.trim().toUpperCase() !== number.toUpperCase()) {
-            throw new Error(`Server mencatat percobaan ini TERPOSTING sebagai ${nomorServer || "(tanpa nomor)"}, berbeda dengan nomor yang Anda isi (${number}). Periksa lagi di Accurate.`);
+            throw new Error(`Percobaan ini sudah tercatat terposting sebagai ${nomorServer || "(tanpa nomor)"}, berbeda dengan nomor yang Anda isi (${number}). Periksa lagi di Accurate.`);
         }
         number = nomorServer.trim(); // ejaan server yang dicatat
     } else if (!serverOk) {
         const pesan = r.status === 401 ? "Sesi berakhir. Masuk ulang lalu ulangi."
-            : r.status === 403 ? "Hanya Finance yang berwenang menyelesaikan posting tidak pasti."
+            : r.status === 403 ? "Hanya Finance yang boleh menyelesaikan posting tidak pasti."
             : (out.code && PESAN_RESOLVE[out.code]) || saringCatatan(out.error) || `Penyelesaian ditolak server. ${sebabHttp(r.status)}`;
         throw new Error(pesan);
     }
@@ -735,7 +735,7 @@ export async function selesaikanTidakPasti(p: { record: FinanceRecord; date: str
         if (e instanceof TidakPasti) throw e;
         // Tinjauan B-4: attempt server sudah selesai, catatan Finance ditolak (mis. 400 tanggal transfer/bukti belum ada di rekaman lama).
         // Mengulang dari dialog yang sama akan ditolak lagi — penanggung jawab memeriksa status setelah dimuat ulang.
-        throw new SeparuhJalan(`Penyelesaian tercatat di server posting, tetapi catatan Finance gagal disimpan: ${e instanceof Error ? e.message : ""}`);
+        throw new SeparuhJalan(`Penyelesaian sudah tercatat, tetapi catatan Finance gagal disimpan: ${e instanceof Error ? e.message : ""}`);
     }
     return number;
 }

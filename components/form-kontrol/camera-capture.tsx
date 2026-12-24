@@ -16,7 +16,7 @@ import { MessageStrip } from "@/components/fiori/core";
 
 /** Tombol bulat di atas latar hitam: permukaan token terang dengan tinta gelap, kontrasnya terjaga di mode terang maupun gelap. */
 const BULAT: CSSProperties = { background: "var(--surface-3)", color: "var(--ink)" };
-const PESAN_KAMERA = "Izin kamera ditolak atau kamera tidak ada. Izinkan kamera di pengaturan situs, atau ketuk Pilih Foto.";
+const PESAN_KAMERA = "Kamera belum bisa dibuka. Izinkan kamera di pengaturan browser lalu buka lagi, atau ketuk Pilih Foto.";
 
 export default function CameraCapture({ open, onClose, onCapture, judul = "Foto Bukti Kunjungan", kameraAwal = "environment" }: {
     open: boolean;
@@ -29,6 +29,7 @@ export default function CameraCapture({ open, onClose, onCapture, judul = "Foto 
     const judulId = useId();
     const videoRef  = useRef<HTMLVideoElement>(null);
     const streamRef = useRef<MediaStream | null>(null);
+    const giliran = useRef(0); // kamera yang baru menyala sesudah dialog ditutup / kamera diganti langsung dimatikan
     const fileRef   = useRef<HTMLInputElement>(null);
     const [error, setError]     = useState<string | null>(null);
     const [preview, setPreview] = useState<string | null>(null); // object URL hasil capture
@@ -38,16 +39,19 @@ export default function CameraCapture({ open, onClose, onCapture, judul = "Foto 
     const [facing, setFacing]   = useState<"environment" | "user">(kameraAwal); // belakang default; check-in = depan
 
     const stopStream = useCallback(() => {
+        giliran.current++;
         streamRef.current?.getTracks().forEach(t => t.stop());
         streamRef.current = null;
     }, []);
 
     const startStream = useCallback(async () => {
+        const ini = ++giliran.current;
         setError(null); setStarting(true);
         try {
             const stream = await navigator.mediaDevices.getUserMedia({
                 video: { facingMode: { ideal: facing } }, audio: false,
             });
+            if (ini !== giliran.current) { stream.getTracks().forEach(t => t.stop()); return; }
             streamRef.current = stream;
             if (videoRef.current) {
                 videoRef.current.srcObject = stream;
@@ -55,8 +59,8 @@ export default function CameraCapture({ open, onClose, onCapture, judul = "Foto 
             }
         } catch {
             // ponytail: kamera gagal (izin ditolak / tak ada device) → fallback file input, jangan blok.
-            setError(PESAN_KAMERA);
-        } finally { setStarting(false); }
+            if (ini === giliran.current) setError(PESAN_KAMERA);
+        } finally { if (ini === giliran.current) setStarting(false); }
     }, [facing]); // ganti kamera → identitas berubah → effect restart stream dgn facingMode baru
 
     useEffect(() => {
@@ -164,7 +168,7 @@ export default function CameraCapture({ open, onClose, onCapture, judul = "Foto 
                             <span className="flex h-16 w-16 items-center justify-center rounded-full" style={{ background: "var(--primary)", color: "var(--on-primary)" }}>
                                 {submitting ? <Loader2 size={28} className="animate-spin" aria-hidden /> : <Check size={28} aria-hidden />}
                             </span>
-                            <span className="text-xs">{submitting ? "Menyimpan..." : "Gunakan"}</span>
+                            <span className="text-xs">{submitting ? "Menyimpan…" : "Gunakan"}</span>
                         </button>
                     </>
                 ) : !error && (

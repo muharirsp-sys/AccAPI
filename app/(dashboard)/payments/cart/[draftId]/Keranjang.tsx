@@ -192,7 +192,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
         perHalaman: nomor.data.perHalaman,
         penerima: baris.flatMap((b) => {
             const d = rek.data?.[b.it.principle]?.data;
-            const atasNama = d?.penerima ?? (izin.lihatSppd ? "(dicek server saat Ajukan)" : "");
+            const atasNama = d?.penerima ?? (izin.lihatSppd ? "(dicek saat Ajukan)" : "");
             // Jenis VA: satu blok per nomor VA; invoice yang VA-nya belum sah tetap tampil sebagai blok sendiri.
             if (b.v.jenis === "VA") return [
                 ...transferVa(b.it).map((t) => ({ bank: d?.bank ?? "", rekening: t.va, penerima: atasNama, jumlah: t.jumlah })),
@@ -234,6 +234,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
             return;
         }
         if (res.tidakPasti) { setKunciPada(cart.data); muatCart(); }
+        else if (res.data?.kode === "REKAMAN_BERUBAH") muatCart(); // rekaman berubah selama Accurate dicek: tampilkan nilai terbaru, isian tetap
         throw new Error(res.error);
     }
 
@@ -254,10 +255,10 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                 </MessageStrip>
                 {tercatat.status === "siap" && typeof tercatat.data === "number" && Number.isFinite(tercatat.data) ? (
                     <>
-                        <p className="fi-small">Nilai bayar tercatat di server: <b className="fi-tnum">{rupiah(tercatat.data)}</b></p>
+                        <p className="fi-small">Nilai bayar tercatat: <b className="fi-tnum">{rupiah(tercatat.data)}</b></p>
                         {Math.abs(tercatat.data - hasil.tampil) >= 1 && (
                             <MessageStrip tone="warn" title={`Nilai bayar tercatat ${rupiah(tercatat.data)} berbeda dari ${rupiah(hasil.tampil)} yang tampil sebelum Ajukan.`}>
-                                Server menghitung dari rekaman terkini; rekaman berubah sejak keranjang dibuat. Periksa pengajuan sebelum Finance mentransfer.
+                                Nilainya dihitung dari rekaman terbaru, dan rekaman berubah sejak keranjang dibuat. Periksa pengajuan sebelum Finance mentransfer.
                             </MessageStrip>
                         )}
                     </>
@@ -303,7 +304,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                         <span aria-hidden>→</span>
                         <span className="fi-dnode" data-off="true"><b>Finance</b><span>{tanggalTampil(hasil.tanggal)}</span></span>
                         <span aria-hidden>→</span>
-                        <span className="fi-dnode" data-off="true"><b>Purchase Payment</b><span>belum</span></span>
+                        <span className="fi-dnode" data-off="true"><b>Pembayaran Pembelian</b><span>belum</span></span>
                     </div>
                 </Section>
                 <FooterToolbar message="Pengajuan selesai; rekamannya terkunci sampai Finance mengembalikannya (Ajukan Ulang).">
@@ -337,23 +338,23 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
         const c2 = cart.data;
         isi_ = (
             <div className={cart.status === "memuat" ? "fi-busy grid gap-4" : "grid gap-4"} aria-busy={cart.status === "memuat" || undefined}>
-                {cart.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang keranjang.">{cart.error} Yang tampil adalah hasil sebelumnya; Ajukan dikunci. <Button variant="tertiary" onClick={muatCart}>Coba lagi</Button></MessageStrip>}
+                {cart.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang keranjang.">{cart.error} Yang tampil adalah hasil sebelumnya; Ajukan belum bisa dipakai. <Button variant="tertiary" onClick={muatCart}>Coba lagi</Button></MessageStrip>}
                 {tidakPasti && <MessageStrip tone="warn" title="Hasil pengajuan sebelumnya belum pasti.">
-                    {masihTerkunci ? BELUM_PASTI : "Draf masih ada saat dimuat ulang. Bila server masih memproses kiriman tadi, pengajuan kedua ditolak server (tidak ganda). Periksa Pengajuan & SPPD sebelum mengajukan lagi."}{" "}
+                    {masihTerkunci ? BELUM_PASTI : "Draf masih ada saat dimuat ulang. Bila kiriman tadi masih diproses, pengajuan kedua ditolak (tidak ganda). Periksa Pengajuan & SPPD sebelum mengajukan lagi."}{" "}
                     <Link href="/payments/pengajuan">Pengajuan & SPPD</Link>
                 </MessageStrip>}
                 {rekeningGagal.length > 0 && <MessageStrip tone="neg" title={`Rekening ${rekeningGagal.join(", ")} tidak ditemukan di master rekening.`}>
                     SPPD Bank Panin butuh rekening setiap principal. Samakan namanya di Format SPPD › Data rekening, atau ajukan lewat rute Non Panin di keranjang baru.{" "}
                     <Button variant="tertiary" onClick={muatRek}>Cek ulang rekening</Button>
                 </MessageStrip>}
-                {panin && !izin.lihatSppd && rek.status === "galat" && <MessageStrip tone="neg" title="Rekening belum bisa dicek.">{rek.error} Ajukan dikunci sampai rekening terbaca. <Button variant="tertiary" onClick={muatRek}>Coba lagi</Button></MessageStrip>}
+                {panin && !izin.lihatSppd && rek.status === "galat" && <MessageStrip tone="neg" title="Rekening belum bisa dicek.">{rek.error} Ajukan belum bisa dipakai sampai rekening terbaca. <Button variant="tertiary" onClick={muatRek}>Coba lagi</Button></MessageStrip>}
                 <Section title="Rute & tanggal">
                     <div className="fi-sect-in">
                         <KeyValues items={[
                             ["Rute", panin ? "Bank Panin: satu SPPD untuk semua principal di keranjang" : "Non Panin: tanpa SPPD; berkas invoice per principal"],
                             ...(panin ? [["Nomor SPPD bila diajukan", izin.lihatSppd ? <span key="n" className="fi-small fi-subtle">{izin.lihatSppd}</span>
                                 : nomor.status === "galat" ? <span key="n" className="fi-why">Nomor belum bisa dibaca ({nomor.error}) <Button variant="tertiary" onClick={muatNomor}>Coba lagi</Button></span>
-                                    : nomor.data ? <span key="n"><b className="fi-mono">{nomor.data.preview}</b> <span className="fi-small fi-subtle">perkiraan dari Format SPPD · terakhir {String(nomor.data.terakhir).padStart(3, "0")}; nomor final ditetapkan saat diajukan</span></span>
+                                    : nomor.data ? <span key="n"><b className="fi-mono">{nomor.data.preview}</b> <span className="fi-small fi-subtle">perkiraan dari Format SPPD · terakhir {String(nomor.data.terakhir).padStart(3, "0")}; nomor pastinya ditetapkan saat diajukan</span></span>
                                         : "…"] as [string, ReactNode]] : []),
                         ]} />
                         <FormField label="Tanggal bayar Finance" required help={`Finance melihat pengajuan ini di halaman Finance pada tanggal ini (Finance membuka tanggal hari ini ${tanggalTampil(hariIniWita())} WITA).${panin ? " Surat SPPD juga bertanggal ini." : ""}`}>
@@ -367,7 +368,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                         )}
                     </div>
                 </Section>
-                <Pendamping saran={saran} onAksi={onAksi} label="Pendamping keranjang" />
+                <Pendamping saran={saran} onAksi={onAksi} label="Saran untuk keranjang" />
                 <Section title="Rincian" subtitle={`${items.length} principal · ${rupiah(totalInvoice)}`}>
                     <div className="fi-sect-in">
                         {baris.map(({ it, v, galat, galatIsian, bayar, pot }) => {
@@ -384,7 +385,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                                     </div>
                                     <span className="fi-codes">{it.invoice_concat || KOSONG}</span>
                                     {panin && r?.data && <span className="fi-small fi-subtle">{[r.data.bank, r.data.rekening, r.data.penerima].filter(Boolean).join(" · ")}</span>}
-                                    {panin && r && r.status !== "matched" && <span className="fi-small fi-why">{r.status === "ambiguous" ? "Ambigu: lebih dari satu rekening cocok di master." : "Nama ini tidak cocok dengan master rekening."}</span>}
+                                    {panin && r && r.status !== "matched" && <span className="fi-small fi-why">{r.status === "ambiguous" ? "Lebih dari satu rekening cocok di master." : "Nama ini tidak cocok dengan master rekening."}</span>}
                                     <div className="fi-formgrid">
                                         {berjenis(it) ? JENIS_POTONGAN.map(([k, l]) => (
                                             <FormField key={k} label={`${l} ${it.principle}`} error={galatIsian[k]} help={`Akun ${AKUN_POTONGAN[k].no} ${AKUN_POTONGAN[k].nama}`}>
@@ -434,7 +435,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                             );
                         })}
                         <KeyValues items={[["Total invoice", rupiah(totalInvoice)], ["Potongan", rupiah(totalPotongan)], ["Nilai pembayaran", <b key="b">{rupiah(totalBayar)}</b>]]} />
-                        {panin && izin.lihatSppd && <MessageStrip tone="info" title="Rekening tidak bisa dicek dari akun ini.">{izin.lihatSppd} Server tetap memeriksa rekening saat Ajukan.</MessageStrip>}
+                        {panin && izin.lihatSppd && <MessageStrip tone="info" title="Rekening tidak bisa dicek dari akun ini.">{izin.lihatSppd} Rekening tetap diperiksa saat Ajukan.</MessageStrip>}
                     </div>
                 </Section>
             </div>
@@ -492,7 +493,7 @@ function DialogSurat({ open, onClose, surat }: { open: boolean; onClose: () => v
                             ["Jaminan tertanggal", surat.jaminan || KOSONG], ["Jatuh tempo bank", surat.jatuhTempo || KOSONG],
                             ["Perkiraan cetak", `${surat.halaman} lembar A4 · ${surat.penerima.length} penerima`],
                         ]} />
-                        {surat.penerima.some((p) => !p.rekening) && <MessageStrip tone="warn" title="Ada penerima tanpa nomor rekening.">Ditandai merah di lembar; jenis TRF ditolak server, DF/VA wajib dikonfirmasi.</MessageStrip>}
+                        {surat.penerima.some((p) => !p.rekening) && <MessageStrip tone="warn" title="Ada penerima tanpa nomor rekening.">Ditandai merah di lembar; jenis TRF ditolak, DF/VA wajib dikonfirmasi.</MessageStrip>}
                         <LembarSppd surat={surat} />
                     </div>
                 </>

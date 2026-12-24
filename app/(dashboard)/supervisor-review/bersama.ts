@@ -12,9 +12,9 @@ import { rupiah } from "@/lib/promo-ui";
 import type { Angka, BarisSalesman, JawabanSupervisorReview, StatusSalesman } from "@/lib/supervisor-review/kontrak";
 import { ambilFk } from "../form-kontrol/shared";
 
-export const TANPA_HP = "No HP belum diisi. Admin mengisinya di tab Hierarki Sales.";
-export const TANPA_SALESMAN = "Tanpa salesman terpetakan";
-export const TANPA_RINCIAN = "Faktur tanpa salesman terpetakan tidak dipecah per toko. Periksa kode salesman faktur di Accurate.";
+export const TANPA_HP = "No HP belum diisi. Admin mengisinya di tab Struktur Tim.";
+export const TANPA_SALESMAN = "Salesman belum dikenali";
+export const TANPA_RINCIAN = "Faktur yang salesmannya belum dikenali tidak dirinci per toko. Periksa kode salesman faktur di Accurate.";
 
 const NF = [0, 1, 2].map((maks) => new Intl.NumberFormat("id-ID", { maximumFractionDigits: maks }));
 /** 1234.5 → "1.234,5" (maks. `maks` desimal, koma desimal). */

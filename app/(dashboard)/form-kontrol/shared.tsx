@@ -1,19 +1,20 @@
 /*
  * Tujuan: Tipe, konstanta, dan helper bersama Form Kontrol (shell, tab tim, tab salesman, kunjungan).
  * Caller: form-kontrol/FormKontrol.tsx (shell), tabs/*, spv-dashboard/DashboardSpv.tsx, visit/[custCode]/*, supervisor-review/*.
- * Dependensi: React (context izin), components/fiori/interactive (tipe Load), lib/tampil (KOSONG, waktuWita).
- * Main Functions: TABS, hariIniWita, rentangWita, IzinFkCtx/useIzinFk/alasanIzinFk, ambilFk, tulisFk, useNooMenunggu, principalAwal, penjelasanTanpaJks,
- *   labelPola, compareRoute, visitDurationMin.
+ * Dependensi: React (context izin), components/fiori/interactive (tipe Load), lib/tampil (KOSONG, tanggalWita, waktuWita), header x-tersimpan
+ *   dari public/sw.js.
+ * Main Functions: TABS, hariIniWita, rentangWita, IzinFkCtx/useIzinFk/alasanIzinFk, ambilBertanda, dariSalinan, DataTersimpan, ambilFk, tulisFk,
+ *   useNooMenunggu, principalAwal, penjelasanTanpaJks, labelPola, compareRoute, visitDurationMin, useDebounced, bulanTerakhir.
  * Side Effects: ambilFk/tulisFk melakukan HTTP ke /api/form-kontrol/*; sisanya pure.
  */
 "use client";
 
-import { createContext, useCallback, useContext, useEffect } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { useLoad, type Load } from "@/components/fiori/interactive";
-import { StatusBadge } from "@/components/fiori/core";
+import { Button, MessageStrip, StatusBadge } from "@/components/fiori/core";
 import { lokasiPerkiraan, type StatusPelanggan } from "@/lib/form-kontrol/constants";
 import type { StatusNoo } from "@/lib/form-kontrol/noo-aturan";
-import { KOSONG, waktuWita } from "@/lib/tampil";
+import { KOSONG, tanggalWita, waktuWita } from "@/lib/tampil";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -159,7 +160,7 @@ export const TABS: { key: TabKey; label: string; roles: string[] }[] = [
     { key: "briefing", label: "Briefing SPV", roles: ["spv", "sm", "admin", "manager"] },
     { key: "sm-control", label: "Kontrol SM", roles: ["sm", "admin", "manager"] },
     { key: "frekuensi", label: "Frekuensi Kunjungan", roles: ["admin", "manager", "admin_sales", "sm"] },
-    { key: "hierarki", label: "Hierarki Sales", roles: ["admin", "manager"] },
+    { key: "hierarki", label: "Struktur Tim", roles: ["admin", "manager"] },
     // NOO (owner 13 Okt 2026): isi per hak dari server (pengajuan saya / persetujuan SPV-SM / antrean Admin).
     { key: "noo", label: "Toko Baru (NOO)", roles: ["salesman", "spv", "sm", "admin", "manager", "admin_sales"] },
 ];
@@ -185,10 +186,10 @@ export function rentangWita(mulai: string | null | undefined, selesai: string | 
 
 /** Pola minggu JKS dari server (ganjil, genap, all) dalam bahasa tugas; nilai di luar daftar tidak ditampilkan mentah. */
 export const LABEL_MINGGU: Record<string, string> = { ganjil: "Minggu ganjil", genap: "Minggu genap", all: "Setiap minggu",
-    m1: "Minggu ke-1 siklus (M1)", m2: "Minggu ke-2 siklus (M2)", m3: "Minggu ke-3 siklus (M3)", m4: "Minggu ke-4 siklus (M4)",
+    m1: "Minggu ke-1 (M1)", m2: "Minggu ke-2 (M2)", m3: "Minggu ke-3 (M3)", m4: "Minggu ke-4 (M4)",
     // Toko F3 (owner 14 Nov 2026): tiga dari empat minggu siklus.
-    m123: "Minggu ke-1, 2, 3 siklus (M1+M2+M3)", m124: "Minggu ke-1, 2, 4 siklus (M1+M2+M4)",
-    m134: "Minggu ke-1, 3, 4 siklus (M1+M3+M4)", m234: "Minggu ke-2, 3, 4 siklus (M2+M3+M4)" };
+    m123: "Minggu ke-1, 2, 3 (M1+M2+M3)", m124: "Minggu ke-1, 2, 4 (M1+M2+M4)",
+    m134: "Minggu ke-1, 3, 4 (M1+M3+M4)", m234: "Minggu ke-2, 3, 4 (M2+M3+M4)" };
 export const labelPola = (m: string | null | undefined): string => LABEL_MINGGU[m ?? ""] ?? "Tidak dikenal";
 
 /**
@@ -221,10 +222,61 @@ export const IzinFkCtx = createContext<ReadonlySet<string>>(new Set());
  */
 export function alasanIzinFk(izin: ReadonlySet<string>, aksi: "view" | "submit" | "manage"): string | undefined {
     if (izin.has(`form_kontrol.${aksi}`) || ![...izin].some((k) => k.startsWith("form_kontrol."))) return undefined;
-    return "Akun Anda belum punya izin untuk aksi ini; minta admin menambahkannya ke grup akses.";
+    return "Akun Anda belum punya izin untuk ini. Minta admin menambahkannya di grup akses.";
 }
 export function useIzinFk(aksi: "view" | "submit" | "manage"): string | undefined {
     return alasanIzinFk(useContext(IzinFkCtx), aksi);
+}
+
+/** Kode sales yang diketik dipakai sesudah berhenti mengetik, supaya data tidak dimuat tiap huruf. */
+export function useDebounced(value: string, ms: number) {
+    const [v, setV] = useState(value);
+    useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
+    return v;
+}
+
+const NAMA_BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+/** Pilihan bulan dari bulan `hari` (yyyy-mm-dd) mundur `n` bulan, terbaru dulu: melewati pergantian tahun. */
+export function bulanTerakhir(hari: string, n = 13): { nilai: string; label: string }[] {
+    const [tahun, bulan] = hari.split("-").map(Number);
+    return Array.from({ length: n }, (_, i) => {
+        const ke = tahun * 12 + bulan - 1 - i, t = Math.floor(ke / 12), b = ke % 12;
+        return { nilai: `${t}-${String(b + 1).padStart(2, "0")}`, label: `${NAMA_BULAN[b]} ${t}` };
+    });
+}
+
+/** Alamat data yang terakhir dijawab dari salinan ponsel (public/sw.js): jam simpannya dan layar yang memintanya. */
+const salinan = new Map<string, { waktu: string; layar: string }>();
+const pendengar = new Set<() => void>();
+const layarIni = () => globalThis.location?.href ?? "";
+
+/** fetch untuk baca data layar; jawaban dari salinan ponsel dicatat supaya DataTersimpan menyebut jamnya. */
+export async function ambilBertanda(url: string, init?: RequestInit): Promise<Response> {
+    const layar = layarIni();
+    const res = await fetch(url, init);
+    const waktu = res.headers.get("x-tersimpan");
+    if (waktu) salinan.set(url, { waktu, layar });
+    if (waktu || salinan.delete(url)) pendengar.forEach((f) => f());
+    return res;
+}
+/** true = bacaan terakhir alamat ini berasal dari salinan ponsel, bukan dari server. */
+export const dariSalinan = (url: string) => salinan.has(url);
+
+/** Strip "Data tersimpan jam 08.12" bila ada data layar ini yang berasal dari salinan ponsel (paling lama yang disebut). */
+export function DataTersimpan() {
+    const waktu = useSyncExternalStore(
+        (f) => { pendengar.add(f); return () => { pendengar.delete(f); }; },
+        () => [...salinan.values()].filter((s) => s.layar === layarIni()).map((s) => s.waktu).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? "",
+        () => "",
+    );
+    if (!waktu) return null;
+    const [tanggal, jam] = waktuWita(waktu).split(" ");
+    return (
+        <MessageStrip tone="warn" title={`Data tersimpan ${tanggal === tanggalWita(new Date()) ? "" : `${tanggal} `}jam ${jam}.`}>
+            Server belum menjawab, jadi isinya bisa sudah berubah. Muat ulang saat sinyal membaik.{" "}
+            <Button variant="tertiary" onClick={() => window.location.reload()}>Muat ulang</Button>
+        </MessageStrip>
+    );
 }
 
 async function bacaJson(res: Response): Promise<Record<string, unknown> | null> {
@@ -244,7 +296,7 @@ async function bacaJson(res: Response): Promise<Record<string, unknown> | null> 
  * (`{ kode, error }`, mis. Hierarki SPV_TIDAK_DIKENAL / NAMA_GANDA) membawa kalimat Indonesia dari server — diteruskan apa adanya.
  */
 const PESAN_SERVER: Record<string, string> = {
-    "SPV name not found": "Akun Anda belum tertaut ke nama SPV di Hierarki Sales.",
+    "SPV name not found": "Akun Anda belum terhubung ke nama SPV di tab Struktur Tim.",
     "session must be pagi or sore": "Sesi briefing harus pagi atau sore.",
     "No file provided": "Berkas belum terkirim.",
     "Only image files allowed": "Hanya berkas gambar yang diterima.",
@@ -252,7 +304,7 @@ const PESAN_SERVER: Record<string, string> = {
     "Upload failed": "Unggahan gagal.",
     "salesCode, custCode and principle are required": "Kode sales, kode toko, dan principal wajib diisi.",
     "File tidak ditemukan": "Berkas tidak ikut terkirim.",
-    "Sheet kosong": "Sheet pertama berkas kosong.",
+    "Sheet kosong": "Lembar pertama berkas kosong.",
     "Tidak ada baris untuk diimport": "Berkas tidak berisi baris untuk diimpor.",
     "Tidak berhak atau laporan belum disubmit": "Anda tidak berhak atas laporan ini, atau laporan belum dikirim salesman.",
     "Ukuran file maksimal 5MB.": "Ukuran berkas maksimal 5 MB.",
@@ -270,7 +322,7 @@ function pesanServer(res: Response, data: Record<string, unknown> | null): strin
 /** GET → Load. Galat jaringan/HTTP/badan bukan JSON jadi status galat berkalimat Indonesia — tidak pernah tampil sebagai kosong. */
 export async function ambilFk<T>(url: string, pick: (json: Record<string, unknown>) => T, umum: string): Promise<Load<T>> {
     try {
-        const res = await fetch(url, { cache: "no-store" });
+        const res = await ambilBertanda(url, { cache: "no-store" });
         const data = await bacaJson(res);
         if (!res.ok || data === null) return { status: "galat", error: `${umum}${pesanServer(res, data)}` };
         return { status: "siap", data: pick(data) };
@@ -302,7 +354,7 @@ export function useNooMenunggu(aktif: boolean): number | "galat" | null {
     return load.status === "siap" ? load.data ?? null : null;
 }
 
-export const PESAN_TIDAK_PASTI = "Server tidak memberi jawaban yang pasti, jadi hasilnya belum pasti. Muat ulang untuk memeriksa sebelum mengulang.";
+export const PESAN_TIDAK_PASTI = "Jawaban server tidak jelas, jadi hasilnya belum pasti. Muat ulang dan periksa dulu sebelum mengulang.";
 /** Dilempar tulisFk bila hasil tulis TIDAK PASTI (koneksi putus, status ≥ 502, badan bukan JSON). */
 export class TulisTidakPasti extends Error {}
 
@@ -325,7 +377,7 @@ export async function tulisFk(url: string, opsi: { method?: "POST" | "PUT"; body
         throw new TulisTidakPasti(PESAN_TIDAK_PASTI);
     }
     if (res.status >= 502 || data === null) throw new TulisTidakPasti(PESAN_TIDAK_PASTI);
-    // `status` ikut dibawa: 4xx = tidak ada yang ditulis; 500 bisa berarti sebagian sudah ditulis (mis. impor JKS per baris).
+    // `status` ikut dibawa: 4xx = tidak ada yang ditulis; 500 bisa berarti sebagian sudah ditulis (mis. unggah koordinat).
     if (!res.ok) throw Object.assign(new Error(`${opsi.gagal}${pesanServer(res, data)}`), { status: res.status });
     return data;
 }
@@ -342,7 +394,7 @@ export function penjelasanTanpaJks(scope: Scope): { title: string; message: stri
     if (scope.principles?.length) return null;
     if (scope.salesCode) {
         return { title: "Belum ada JKS aktif untuk Anda", message: `Rute, toko tidak order, dan frekuensi dibaca dari JKS kode sales ${scope.salesCode}. `
-            + `Minta Admin Sales mengimpor JKS Anda (kolom Kode Sales = ${scope.salesCode}); sampai itu tidak ada toko yang tampil.` };
+            + `Minta Admin Sales mengimpor JKS Anda (kolom Kode Sales = ${scope.salesCode}); sebelum itu tidak ada toko yang tampil.` };
     }
     if (scope.allowedSalesCodes === null) return { title: "Belum ada JKS aktif", message: "Impor JKS di tab Kontrol JKS lebih dulu; rute, toko tidak order, dan frekuensi dibaca dari JKS." };
     return { title: "Belum ada JKS aktif untuk tim Anda", message: "Rute salesman tim dibaca dari JKS. Minta Admin Sales mengimpor JKS tim Anda di tab Kontrol JKS." };

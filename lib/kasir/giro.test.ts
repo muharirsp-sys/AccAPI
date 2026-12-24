@@ -36,7 +36,7 @@ test("satu pelunasan dua giro: dua lembar tanpa nilai, ditandai; sumber yang ber
     const dua = susun({ pelunasan: [pel(1, "ZXA500602, ZXA500601", 5 * JT)] });
     assert.deepEqual(dua.map((l) => [l.kunci, l.nominal, l.pelunasan[0].gabungan, l.periksa.length]), [["ZXA500601", null, true, 1], ["ZXA500602", null, true, 1]]);
     const [l] = susun({ pelunasan: [pel(1, "ZX100200", 2 * JT)], kasir: [lap("ZX100200", 5 * JT)], sales: [lap("ZX100200", 4 * JT, { jatuhTempo: "2026-12-23" })] });
-    assert.deepEqual(l.periksa, ["Nilai laporan Sales berbeda dari setoran Kasir", "Belum semua nilai giro diinput ke Accurate", "Tanggal jatuh tempo berbeda antarsumber"]);
+    assert.deepEqual(l.periksa, ["Nilai laporan Sales berbeda dari setoran Kasir", "Belum semua nilai giro diinput ke Accurate", "Tanggal jatuh tempo berbeda antara catatan Sales, Kasir, dan Accurate"]);
     assert.match(susun({ pelunasan: [pel(1, "ZX100200 (1,000,000)", 2 * JT)] })[0].periksa[0], /melebihi nilai giro/);
 });
 

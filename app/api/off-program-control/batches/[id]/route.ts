@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { offBatch, offBatchItem, offPayment } from "@/db/schema";
-import { PESAN_ALASAN_LAINNYA, PESAN_CARA_BAYAR, bebanItem, catatanTipeLainnya, computeOffFinancePaymentSummary, computeOffPaymentSummary, findOffNoSuratConflicts, getNextOffBatchNumber, getPrincipleByCode, getPrincipleByName, getBatchWithItems, isOffPeriodClosedForBatch, normalizeOffPaymentMethod, parseCurrency, publicBatch, publicPayment, requireOffSession, resolveProgramTypeForSave, writeOffAudit } from "@/lib/off-program-control";
+import { PESAN_ALASAN_LAINNYA, PESAN_CARA_BAYAR, bebanItem, catatanTipeLainnya, computeOffFinancePaymentSummary, computeOffPaymentSummary, findOffNoSuratConflicts, galatNominalItem, getNextOffBatchNumber, getPrincipleByCode, getPrincipleByName, getBatchWithItems, isOffPeriodClosedForBatch, nilaiKembar, normalizeOffPaymentMethod, parseCurrency, publicBatch, publicPayment, requireOffSession, resolveProgramTypeForSave, writeOffAudit } from "@/lib/off-program-control";
 import { requirePermissionH, resolveRequestPermissionsH } from "@/lib/rbac/resolve";
 
 type Context = { params: Promise<{ id: string }> };
@@ -88,22 +88,22 @@ function batchSummary(items: Array<typeof offBatchItem.$inferSelect>) {
 
 export async function GET(_request: Request, context: Context) {
     const actor = await requireOffSession();
-    if (!actor) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     const access = await resolveRequestPermissionsH();
     if (access.response) return access.response;
     const perms = access.perms!;
     if (!perms.has("off_program_control.view")) {
-        return NextResponse.json({ ok: false, error: "Role Anda tidak memiliki akses OFF Program Control." }, { status: 403 });
+        return NextResponse.json({ ok: false, error: "Akun Anda belum punya akses OFF Program Control." }, { status: 403 });
     }
 
     try {
         const { id } = await context.params;
         const data = await getBatchWithItems(id);
-        if (!data) return NextResponse.json({ ok: false, error: "Batch not found" }, { status: 404 });
+        if (!data) return NextResponse.json({ ok: false, error: "Batch tidak ditemukan." }, { status: 404 });
         // Isolasi per-supervisor: SPV tidak boleh membaca detail pengajuan milik SPV lain
         // (tutup celah akses langsung via API). Role lain tidak terpengaruh.
         if (actor.role === "supervisor" && data.batch.createdBy !== actor.id) {
-            return NextResponse.json({ ok: false, error: "Batch not found" }, { status: 404 });
+            return NextResponse.json({ ok: false, error: "Batch tidak ditemukan." }, { status: 404 });
         }
         const summary = batchSummary(data.items);
         // No Rekening item hanya terlihat oleh Finance/Admin, atau Supervisor pemilik
@@ -128,7 +128,7 @@ export async function GET(_request: Request, context: Context) {
 export async function PATCH(request: Request, context: Context) {
     try {
         const actor = await requireOffSession();
-        if (!actor) return NextResponse.json({ ok: false, error: "Anda tidak memiliki akses untuk melakukan tindakan ini." }, { status: 401 });
+        if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
         const gate = await requirePermissionH("off_program_control.edit_returned_batch");
         if (gate.response) return gate.response;
 
@@ -136,19 +136,19 @@ export async function PATCH(request: Request, context: Context) {
         const data = await getBatchWithItems(id);
         if (!data) return NextResponse.json({ ok: false, error: "Pengajuan tidak ditemukan." }, { status: 404 });
         if (actor.role !== "admin" && await isOffPeriodClosedForBatch(data.batch)) {
-            return NextResponse.json({ ok: false, error: "Periode ini sudah ditutup dan tidak dapat diubah." }, { status: 409 });
+            return NextResponse.json({ ok: false, error: "Periode ini sudah ditutup, jadi tidak bisa diubah." }, { status: 409 });
         }
-        if (data.batch.locked) return NextResponse.json({ ok: false, error: "Batch sudah approved oleh SM dan terkunci untuk Supervisor." }, { status: 409 });
+        if (data.batch.locked) return NextResponse.json({ ok: false, error: "Batch sudah disetujui SM dan terkunci untuk Supervisor." }, { status: 409 });
         if (!isPatchableStatus(data.batch)) {
-            return NextResponse.json({ ok: false, error: "Batch hanya bisa diedit saat Draft atau Returned/Rejected dan belum terkunci." }, { status: 409 });
+            return NextResponse.json({ ok: false, error: "Batch hanya bisa diedit saat berstatus Draf atau Dikembalikan dan belum terkunci." }, { status: 409 });
         }
 
         const body = await request.json().catch(() => ({}));
         const now = new Date();
         const nextPrinciple = body.principleName ? getPrincipleByName(String(body.principleName)) : getPrincipleByCode(data.batch.principleCode);
-        if (!nextPrinciple) return NextResponse.json({ ok: false, error: "Principle tidak valid." }, { status: 400 });
+        if (!nextPrinciple) return NextResponse.json({ ok: false, error: "Principal tidak dikenali." }, { status: 400 });
         if (body.principleCode && String(body.principleCode) !== nextPrinciple.code) {
-            return NextResponse.json({ ok: false, error: "Kode Principle tidak sesuai dengan Principle." }, { status: 400 });
+            return NextResponse.json({ ok: false, error: "Kode principal tidak sesuai dengan principal yang dipilih." }, { status: 400 });
         }
 
         const bulan = body.bulan ? String(body.bulan).padStart(2, "0") : data.batch.bulan;
@@ -189,7 +189,9 @@ export async function PATCH(request: Request, context: Context) {
         let itemValues: Array<typeof offBatchItem.$inferInsert> | null = null;
         const legacyMigrations: Array<{ rowNo: number; originalType: string; normalizedType: string; forced: boolean }> = [];
         if (Array.isArray(body.items)) {
-            if (body.items.length === 0) return NextResponse.json({ ok: false, error: "Minimal satu item." }, { status: 400 });
+            if (body.items.length === 0) return NextResponse.json({ ok: false, error: "Isi minimal satu item." }, { status: 400 });
+            const galat = galatNominalItem(body.items);
+            if (galat) return NextResponse.json({ ok: false, error: galat }, { status: 400 });
             // Validasi duplikat No Surat (per principle, kecuali batch yang sudah Cancelled by OM).
             const force = body.forceDuplicateNoSurat === true || body.forceDuplicateNoSurat === "true";
             const candidateNoSurats = (body.items as Array<Record<string, unknown>>)
@@ -211,7 +213,7 @@ export async function PATCH(request: Request, context: Context) {
                     return NextResponse.json({
                         ok: false,
                         code: "DUPLICATE_NO_SURAT",
-                        message: `No Surat berikut sudah pernah dipakai pada principle ${nextPrinciple.name}: ${Array.from(conflictMap.keys()).join(", ")}. Konfirmasi ulang jika ingin tetap melanjutkan.`,
+                        message: `No Surat berikut sudah pernah dipakai pada principal ${nextPrinciple.name}: ${Array.from(conflictMap.keys()).join(", ")}. Pastikan bukan pengajuan ganda sebelum melanjutkan.`,
                         principleCode: nextPrinciple.code,
                         principleName: nextPrinciple.name,
                         conflicts,
@@ -294,7 +296,7 @@ export async function PATCH(request: Request, context: Context) {
                         action: "legacy_type_migrated",
                         fromStatus: fresh.status,
                         toStatus: fresh.status,
-                        note: `Migrasi tipe legacy otomatis untuk ${legacyMigrations.length} item.`,
+                        note: `Tipe program lama disesuaikan otomatis untuk ${legacyMigrations.length} item.`,
                         metadata: { migrations: legacyMigrations },
                     }, tx);
                 }
@@ -315,14 +317,17 @@ export async function PATCH(request: Request, context: Context) {
         const message = error instanceof Error ? error.message : "";
         if (message === OFF_BATCH_PAID_CONFLICT) {
             // "terkunci" dicocokkan KONFLIK_STATUS di SpvForm.tsx (dialog muat ulang).
-            return NextResponse.json({ ok: false, error: "Batch sudah memiliki pembayaran Keuangan dan terkunci: item tidak dapat diedit lagi. Muat ulang halaman." }, { status: 409 });
+            return NextResponse.json({ ok: false, error: "Batch sudah dibayar Keuangan dan terkunci, jadi item tidak bisa diedit lagi. Muat ulang halaman." }, { status: 409 });
         }
         if (message === OFF_BATCH_EDIT_CONFLICT) {
-            return NextResponse.json({ ok: false, error: "Status batch baru saja berubah (terkunci/diproses/periode ditutup). Muat ulang sebelum mengedit." }, { status: 409 });
+            return NextResponse.json({ ok: false, error: "Status batch baru saja berubah (terkunci, diproses, atau periodenya ditutup). Muat ulang sebelum mengedit." }, { status: 409 });
         }
         if (message === PESAN_CARA_BAYAR || message === PESAN_ALASAN_LAINNYA || message === "No Rekening wajib diisi untuk baris Transfer.") {
             return NextResponse.json({ ok: false, error: message }, { status: 400 });
         }
-        return NextResponse.json({ ok: false, error: "Gagal menyimpan revisi batch." }, { status: 500 });
+        if (nilaiKembar(error, "no_pengajuan")) {
+            return NextResponse.json({ ok: false, error: "Nomor pengajuan ini baru saja dipakai orang lain. Perubahan belum tersimpan. Simpan sekali lagi." }, { status: 409 });
+        }
+        return NextResponse.json({ ok: false, error: "Gagal menyimpan perubahan batch." }, { status: 500 });
     }
 }

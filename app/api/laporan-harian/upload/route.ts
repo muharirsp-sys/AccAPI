@@ -3,7 +3,7 @@
  *         (sales_daily_progress, batch) + catat report_run + PREVIEW penerima email (DRY-RUN).
  *         TIDAK mengirim email. Kirim email = endpoint terpisah /send (Tahap 4, gated).
  * Caller: UI modul Laporan Harian (browser, multipart).
- * Dependensi: requirePermission, recipient aktif, FastAPI /laporan-harian/process, normalisasi ingest,
+ * Dependensi: requirePermission, recipient aktif, FastAPI /laporan-harian/process (batas 280 dtk), normalisasi ingest, lib/beranda (witaToday),
  *             db/schema (reportRun, reportRecipient, reportRunRecipient).
  * Main Functions: POST (proses + dry-run, verifikasi feed insentif, dan hasil Pak Fahdhar download-only).
  * Side Effects: HTTP call ke FastAPI; DB write (report_run, report_run_recipient, sales_daily_progress).
@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
+import { witaToday } from "@/lib/beranda";
 import { db } from "@/lib/db";
 import { reportRun, reportRecipient, reportRunRecipient } from "@/db/schema";
 import { requirePermission } from "@/lib/rbac/resolve";
@@ -43,7 +44,7 @@ export async function POST(req: NextRequest) {
     try {
         form = await req.formData();
     } catch {
-        return NextResponse.json({ error: "Body harus multipart/form-data" }, { status: 400 });
+        return NextResponse.json({ error: "Berkas tidak terbaca. Unggah lagi." }, { status: 400 });
     }
     // Model 3-file mentah Accurate: penjualan (wajib) + retur (opsional) + stock (opsional).
     // Backward-compat: masih menerima 'fix' (FIX LAP PENJ jadi) bila dikirim.
@@ -53,26 +54,26 @@ export async function POST(req: NextRequest) {
     const stock = form.get("stock");
     if (!(penjualan instanceof File) && !(fix instanceof File)) {
         return NextResponse.json(
-            { error: "Upload file 'penjualan' (rincian faktur INV); retur & stock opsional." },
+            { error: "Pilih berkas penjualan (rincian faktur INV) dulu. Retur dan stock boleh kosong." },
             { status: 400 },
         );
     }
 
     // runId & tanggal dulu supaya FastAPI menyimpan file per-target run-scoped (dipakai saat /send)
     const runId = randomUUID();
-    const reportDate = new Date().toISOString().slice(0, 10);
+    const reportDate = witaToday();
     let recips: (typeof reportRecipient.$inferSelect)[];
     try {
         recips = await db.select().from(reportRecipient).where(eq(reportRecipient.active, true));
     } catch (e) {
         return NextResponse.json(
-            { error: "Gagal membaca mapping penerima laporan", detail: String(e) },
+            { error: "Daftar penerima laporan gagal dibaca. Coba lagi.", detail: String(e) },
             { status: 500 },
         );
     }
     if (recips.length === 0) {
         return NextResponse.json(
-            { error: "Mapping penerima laporan masih kosong. Sinkronkan mapping SPV, SM, dan Principal terlebih dahulu." },
+            { error: "Daftar penerima laporan masih kosong. Isi dulu di Penerima laporan." },
             { status: 422 },
         );
     }
@@ -92,13 +93,17 @@ export async function POST(req: NextRequest) {
     try {
         const resp = await fetch(`${fastapiBase()}/laporan-harian/process`, {
             method: "POST", body: fwd, headers: { cookie: req.headers.get("cookie") ?? "" },
+            signal: AbortSignal.timeout(280_000), // wajarnya beberapa menit; sedikit di bawah maxDuration supaya sebabnya sempat dijawab
         });
         result = await resp.json();
         if (!resp.ok || !result?.ok) {
-            return NextResponse.json({ error: "Proses FastAPI gagal", detail: result?.error ?? result?.detail ?? null }, { status: 502 });
+            return NextResponse.json({ error: "Berkas gagal diolah server laporan.", detail: result?.error ?? result?.detail ?? null }, { status: 502 });
         }
     } catch (e) {
-        return NextResponse.json({ error: "Tidak bisa menghubungi FastAPI backend", detail: String(e) }, { status: 502 });
+        if ((e as Error)?.name === "TimeoutError") {
+            return NextResponse.json({ error: "Laporan belum selesai diproses setelah hampir 5 menit, jadi dihentikan. Belum ada yang tersimpan atau terkirim. Coba proses lagi beberapa menit lagi." }, { status: 504 });
+        }
+        return NextResponse.json({ error: "Server laporan tidak bisa dihubungi. Coba lagi.", detail: String(e) }, { status: 502 });
     }
 
     const { month, year } = (result.period ?? {}) as { month?: number; year?: number };
@@ -127,7 +132,7 @@ export async function POST(req: NextRequest) {
     if (generatedFiles.length === 0) {
         return NextResponse.json(
             {
-                error: "Tidak ada file laporan yang berhasil dibuat dari mapping aktif.",
+                error: "Tidak ada laporan yang bisa dibuat dari daftar penerima aktif.",
                 unmatchedReportKeywords,
             },
             { status: 422 },
@@ -196,7 +201,7 @@ export async function POST(req: NextRequest) {
             runId,
             reportDate: effectiveReportDate,
             dryRun: true,
-            message: "Proses selesai (DRY-RUN). Email BELUM dikirim. Review daftar penerima lalu panggil /send.",
+            message: "Berkas selesai diolah. Email belum dikirim; periksa penerimanya lalu kirim.",
             period: { month, year },
             dashboardFed: fed,
             incentiveFeed,
@@ -214,7 +219,7 @@ export async function POST(req: NextRequest) {
         });
     } catch (e) {
         return NextResponse.json(
-            { error: "Proses FastAPI berhasil tapi gagal simpan ke database", detail: String(e) },
+            { error: "Laporan selesai diolah tetapi gagal disimpan. Proses ulang berkasnya.", detail: String(e) },
             { status: 500 },
         );
     }

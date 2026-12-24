@@ -184,7 +184,7 @@ test("401 Accurate (insiden 22 Nov 2026): badan yang menggemakan token tidak dit
                 assert.equal(res.status, 200, "seperti jawaban Accurate lain yang diteruskan");
                 assert.equal(json.code, code);
                 assert.equal(json.s, false, "amplop ditolak: lib/apiFetcher menganggapnya tidak terkirim");
-                assert.ok(Array.isArray(json.d) && /\/sesi-accurate/.test(String(json.d[0])));
+                assert.ok(Array.isArray(json.d) && /halaman Sesi Accurate/.test(String(json.d[0])));
                 assert.ok(!JSON.stringify(json).includes(RAHASIA), JSON.stringify(json));
             }
         }
@@ -193,6 +193,22 @@ test("401 Accurate (insiden 22 Nov 2026): badan yang menggemakan token tidak dit
     }
     assert.ok(logs.length > 0);
     assert.ok(!logs.join("|").includes(RAHASIA), logs.join("|"));
+});
+
+test("jawaban Accurate bukan JSON: potongan yang diteruskan ke peramban disamarkan seperti log, sebelum dipotong 1000 huruf", async () => {
+    const RAHASIA = "0d4c5a6e-1111-4222-8333-944455556666";
+    const asli = console.error;
+    console.error = () => {};
+    try {
+        // Token kedua terpotong batas 1000 huruf: harus disamarkan dulu, baru dipotong.
+        const badan = `<html>Gangguan. sesi ${RAHASIA} ${"x".repeat(930)} ${RAHASIA}</html>`;
+        const { res, json } = await proxySebagai([], { endpointPath: "/api/customer/list.do", method: "GET", payload: {} }, { jawab: () => new Response(badan, { status: 200 }) });
+        assert.equal(res.status, 502);
+        assert.match(String(json.detail), /Gangguan/);
+        assert.ok(!/0d4c5a6e/.test(JSON.stringify(json)) && String(json.detail).length <= 1000, String(json.detail).slice(-60));
+    } finally {
+        console.error = asli;
+    }
 });
 
 test("S7-1b: GET save.do / delete.do / tak dikenal / varian path = tulis -> butuh execute; dengan execute di luar katalog = 403 ENDPOINT_TIDAK_DIIZINKAN", async () => {

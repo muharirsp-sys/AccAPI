@@ -10,7 +10,6 @@ import { adminDariBaris, evaluasiPenjaga, jawabGalat, pilihUtama, roleSisa, role
 import * as grup from "../app/api/admin/groups/route.ts";
 import * as grupId from "../app/api/admin/groups/[id]/route.ts";
 import * as anggota from "../app/api/admin/groups/[id]/members/route.ts";
-import * as userGrup from "../app/api/admin/users/[id]/group/route.ts";
 import * as daftar from "../app/api/admin/users/permissions/route.ts";
 import * as buatUser from "../app/api/admin/users/route.ts";
 import * as sandi from "../app/api/admin/users/[id]/password/route.ts";
@@ -54,7 +53,6 @@ const TULIS: Array<[string, Handler, string]> = [
     ["DELETE groups/[id]", grupId.DELETE, "DELETE"],
     ["POST members", anggota.POST, "POST"],
     ["DELETE members", anggota.DELETE, "DELETE"],
-    ["POST users/[id]/group", userGrup.POST, "POST"],
     ["POST users", buatUser.POST as unknown as Handler, "POST"],
     ["POST users/[id]/password", sandi.POST, "POST"],
     ["POST users/[id]/status", status.POST, "POST"],
@@ -101,7 +99,7 @@ test("baca daftar user: users.view cukup (D-01 §E), tanpa keduanya 403", async 
 test("400 sebelum transaksi: kunci izin tak terdaftar (berkode + daftar), userId kosong, nama grup kosong", async () => {
     const k = await sebagai(["users.manage"], () => grupId.PATCH(req("PATCH", { name: "Baru", permissions: ["finance.view", "finance.nope", 5] }), ctx));
     assert.equal(k.status, 400);
-    assert.deepEqual(await k.json(), { ok: false, code: "KUNCI_TIDAK_VALID", error: "Key tidak valid: finance.nope, 5", invalid: ["finance.nope", "5"] });
+    assert.deepEqual(await k.json(), { ok: false, code: "KUNCI_TIDAK_VALID", error: "Izin tidak dikenal: finance.nope, 5", invalid: ["finance.nope", "5"] });
     for (const h of [anggota.POST, anggota.DELETE]) {
         const r = await sebagai(["users.manage"], () => h(req(h === anggota.POST ? "POST" : "DELETE", { userId: "  " }), ctx));
         assert.equal(r.status, 400);
@@ -116,7 +114,7 @@ test("400 sebelum transaksi: kunci izin tak terdaftar (berkode + daftar), userId
     const pensiun = await sebagai(["users.manage"], () => grupId.PATCH(req("PATCH", { permissions: ["finance.view", "users.create_user", "off_program_control.export"] }), ctx));
     assert.notEqual(pensiun.status, 400);
     const campur = await sebagai(["users.manage"], () => grupId.PATCH(req("PATCH", { permissions: ["users.set_role", "finance.nope"] }), ctx));
-    assert.deepEqual(await campur.json(), { ok: false, code: "KUNCI_TIDAK_VALID", error: "Key tidak valid: finance.nope", invalid: ["finance.nope"] });
+    assert.deepEqual(await campur.json(), { ok: false, code: "KUNCI_TIDAK_VALID", error: "Izin tidak dikenal: finance.nope", invalid: ["finance.nope"] });
 });
 
 test("plugin admin Better Auth ditutup dari browser: SEMUA endpoint /admin/* plugin -> HTTP 404 (cocok persis, juga ?query)", async () => {

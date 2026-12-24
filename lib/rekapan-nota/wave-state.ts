@@ -31,7 +31,7 @@ export function transisiWave(dari: WaveStatus, aksi: WaveAksi, ctx: KonteksTrans
     const izin = IZIN[aksi];
     if (!izin) return { ok: false, alasan: `Aksi tidak dikenal: ${aksi}` };
     if (!izin.dari.includes(dari))
-        return { ok: false, alasan: `Wave berstatus "${dari}" tidak bisa di-${aksi}.` };
+        return { ok: false, alasan: `Wave ${STATUS_KATA[dari] ?? dari}, jadi tidak bisa ${AKSI_KATA[aksi]}.` };
 
     if (aksi === "release" && ctx.jumlahNota === 0)
         return { ok: false, alasan: "Wave belum berisi nota apa pun." };
@@ -41,7 +41,7 @@ export function transisiWave(dari: WaveStatus, aksi: WaveAksi, ctx: KonteksTrans
     if (aksi === "confirm" && ctx.konversiOpen > 0)
         return {
             ok: false,
-            alasan: `Masih ada ${ctx.konversiOpen} exception konversi berstatus open. ` +
+            alasan: `Masih ada ${ctx.konversiOpen} masalah isi per karton yang belum selesai. ` +
                 `Tutup dulu, atau tandai diabaikan.`,
         };
 
@@ -58,8 +58,10 @@ const BOLEH_UBAH: Record<UbahIsi, { dari: WaveStatus[]; akibat: string }> = {
     prioritas: { dari: ["draft", "released"], akibat: "prioritas tidak bisa diubah" },
     set_grup: { dari: ["draft", "released"], akibat: "grup cetak tidak bisa diubah" },
     // Selisih file (BL-54) bisa muncul setelah konfirmasi dan tetap perlu ditutup; wave batal tidak punya pekerjaan lagi.
-    tutup_exception: { dari: ["draft", "released", "confirmed"], akibat: "exception tidak bisa ditutup" },
+    tutup_exception: { dari: ["draft", "released", "confirmed"], akibat: "masalah tidak bisa ditutup" },
 };
+
+const AKSI_KATA: Record<WaveAksi, string> = { release: "dirilis", confirm: "dikonfirmasi", cancel: "dibatalkan" };
 
 const STATUS_KATA: Record<WaveStatus, string> = {
     draft: "masih draf", released: "sudah dirilis", confirmed: "sudah dikonfirmasi", cancelled: "sudah dibatalkan",

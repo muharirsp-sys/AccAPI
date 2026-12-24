@@ -7,6 +7,7 @@
  */
 
 import type { OffRole } from "./access";
+import { hariIniWita } from "../tampil";
 import { isBusinessDay } from "./holidays";
 
 // --- SLA Configuration (hari kerja: exclude weekend + tanggal merah) ---
@@ -133,6 +134,11 @@ function parseDateString(value: string | null | undefined): number {
     return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/** Batas klaim ("yyyy-mm-dd") lewat mulai hari BERIKUTNYA di WITA; di hari itu sendiri belum lewat. */
+export function lewatBatasKlaim(deadline: string | null | undefined, now: number = Date.now()): boolean {
+    return /^\d{4}-\d{2}-\d{2}/.test(deadline ?? "") && String(deadline).slice(0, 10) < hariIniWita(new Date(now));
+}
+
 function isCompleted(batch: ProblemDetectionBatch): boolean {
     return (
         batch.status === "Completed" ||
@@ -178,8 +184,7 @@ export function detectProblematicBatches(
 
         // --- 1. Sudah deadline claim, berkas belum lengkap ---
         if (
-            claimDeadline &&
-            claimDeadline < now &&
+            lewatBatasKlaim(batch.claimDeadline, now) &&
             !berkasLengkap &&
             !["Paid", "Completed"].includes(batch.status)
         ) {
@@ -191,7 +196,7 @@ export function detectProblematicBatches(
                 code: "DEADLINE_BERKAS_BELUM_LENGKAP",
                 severity: days > 7 ? "critical" : "danger",
                 title: "Deadline terlewat: berkas belum lengkap",
-                message: `Sudah ${days} hari melewati deadline claim. Berkas dari SPV/SM belum dilengkapi.`,
+                message: `Sudah ${days} hari melewati deadline klaim. Berkas dari SPV/SM belum dilengkapi.`,
                 daysPastDue: days,
                 notifyRoles: ["supervisor", "sales_manager", "admin"],
             });
@@ -211,8 +216,8 @@ export function detectProblematicBatches(
                 principleName: batch.principleName,
                 code: "PEMBAYARAN_TERLAMBAT",
                 severity: days > 14 ? "critical" : "danger",
-                title: "Pembayaran belum direalisasi",
-                message: `Sudah ${days} hari dari deadline claim. Keuangan belum memproses pembayaran.`,
+                title: "Belum dibayar Keuangan",
+                message: `Sudah ${days} hari sejak deadline klaim. Keuangan belum memproses pembayaran.`,
                 daysPastDue: days - SLA_DAYS.paymentAfterDeadline,
                 notifyRoles: ["finance", "admin"],
             });
@@ -232,8 +237,8 @@ export function detectProblematicBatches(
                 principleName: batch.principleName,
                 code: "SM_LAMBAT_APPROVE",
                 severity: days > 5 ? "danger" : "warning",
-                title: "Sales Manager belum review",
-                message: `Sudah ${days} hari sejak SPV ajukan. SM belum memberikan tinjauan.`,
+                title: "Sales Manager belum meninjau",
+                message: `Sudah ${days} hari sejak diajukan SPV. SM belum meninjau.`,
                 daysPastDue: days - SLA_DAYS.smApproval,
                 notifyRoles: ["sales_manager", "admin"],
             });
@@ -255,8 +260,8 @@ export function detectProblematicBatches(
                     principleName: batch.principleName,
                     code: "CLAIM_LAMBAT_APPROVE",
                     severity: days > 5 ? "danger" : "warning",
-                    title: "Claim belum memproses",
-                    message: `Sudah ${days} hari sejak SM approve. Berkas lengkap, tapi Claim belum validasi.`,
+                    title: "Klaim belum memproses",
+                    message: `Sudah ${days} hari sejak disetujui SM. Berkas lengkap, tetapi Klaim belum memeriksa.`,
                     daysPastDue: days - SLA_DAYS.claimApproval,
                     notifyRoles: ["claim", "admin"],
                 });
@@ -268,8 +273,8 @@ export function detectProblematicBatches(
                     principleName: batch.principleName,
                     code: "CLAIM_TERHAMBAT_BERKAS",
                     severity: days > 5 ? "danger" : "warning",
-                    title: "Claim tertahan: berkas belum lengkap",
-                    message: `Sudah ${days} hari sejak SM approve. Claim tidak bisa proses karena berkas SPV belum dilengkapi.`,
+                    title: "Klaim tertahan: berkas belum lengkap",
+                    message: `Sudah ${days} hari sejak disetujui SM. Klaim tidak bisa memproses karena berkas SPV belum lengkap.`,
                     daysPastDue: days - SLA_DAYS.claimApproval,
                     notifyRoles: ["supervisor", "sales_manager", "admin"],
                 });
@@ -291,8 +296,8 @@ export function detectProblematicBatches(
                 principleName: batch.principleName,
                 code: "OM_LAMBAT_KEPUTUSAN",
                 severity: days > 5 ? "danger" : "warning",
-                title: "OM belum ambil keputusan",
-                message: `Sudah ${days} hari sejak Claim approve. Operational Manager belum approve/reject.`,
+                title: "OM belum memutuskan",
+                message: `Sudah ${days} hari sejak disetujui Klaim. Operational Manager belum menyetujui atau membatalkan.`,
                 daysPastDue: days - SLA_DAYS.omDecision,
                 notifyRoles: ["operational_manager", "admin"],
             });
@@ -314,8 +319,8 @@ export function detectProblematicBatches(
                 principleName: batch.principleName,
                 code: "SPV_LAMBAT_REVISI",
                 severity: days > 7 ? "danger" : "warning",
-                title: "Revisi terlambat setelah dikembalikan",
-                message: `Sudah ${days} hari sejak batch dikembalikan. SPV belum melakukan perbaikan.`,
+                title: "Belum diperbaiki setelah dikembalikan",
+                message: `Sudah ${days} hari sejak batch dikembalikan. SPV belum memperbaikinya.`,
                 daysPastDue: days - SLA_DAYS.revisionAfterReturn,
                 notifyRoles: ["supervisor", "sales_manager", "admin"],
             });
@@ -339,7 +344,7 @@ export function detectProblematicBatches(
                     code: "VERIFIKASI_FINAL_LAMBAT",
                     severity: days > 10 ? "critical" : "danger",
                     title: "Verifikasi final terlambat",
-                    message: `Sudah ${days} hari sejak pembayaran. Berkas lengkap, tapi Claim belum verifikasi final.`,
+                    message: `Sudah ${days} hari sejak pembayaran. Berkas lengkap, tetapi Klaim belum menyelesaikan verifikasi final.`,
                     daysPastDue: days - SLA_DAYS.finalVerificationAfterPayment,
                     notifyRoles: ["claim", "admin"],
                 });
@@ -351,7 +356,7 @@ export function detectProblematicBatches(
                     code: "VERIFIKASI_TERHAMBAT_BERKAS",
                     severity: days > 10 ? "critical" : "danger",
                     title: "Verifikasi final tertahan: berkas belum lengkap",
-                    message: `Sudah ${days} hari sejak pembayaran. Dana sudah keluar tapi SPV belum serahkan dokumen final.`,
+                    message: `Sudah ${days} hari sejak pembayaran. Dana sudah keluar, tetapi SPV belum menyerahkan dokumen final.`,
                     daysPastDue: days - SLA_DAYS.finalVerificationAfterPayment,
                     notifyRoles: ["supervisor", "sales_manager", "admin"],
                 });
@@ -373,7 +378,7 @@ export function detectProblematicBatches(
                     principleName: batch.principleName,
                     code: "REFUND_BELUM_LUNAS",
                     severity: days > 14 ? "critical" : "danger",
-                    title: "Pengembalian selisih belum lunas",
+                    title: "Selisih belum dikembalikan semua",
                     message: `Sudah ${days} hari. Ada kelebihan bayar yang belum dikembalikan.`,
                     daysPastDue: days - SLA_DAYS.refundCompletion,
                     notifyRoles: ["finance", "supervisor", "admin"],
@@ -394,8 +399,8 @@ export function detectProblematicBatches(
                 principleName: batch.principleName,
                 code: "DRAFT_TERBENGKALAI",
                 severity: days > 10 ? "danger" : "warning",
-                title: "Draft tidak diajukan",
-                message: `Sudah ${days} hari sejak dibuat tapi belum diajukan. Kemungkinan terbengkalai.`,
+                title: "Draf belum diajukan",
+                message: `Sudah ${days} hari sejak dibuat, tetapi belum diajukan. Mungkin terlupa.`,
                 daysPastDue: days - SLA_DAYS.draftIdle,
                 notifyRoles: ["supervisor", "admin"],
             });
@@ -421,8 +426,8 @@ export function detectProblematicBatches(
                     principleName: batch.principleName,
                     code: "PARSIAL_BAYAR_MACET",
                     severity: days > 10 ? "danger" : "warning",
-                    title: "Pembayaran parsial tanpa kelanjutan",
-                    message: `Sudah ${days} hari sejak pembayaran terakhir. Sisa pembayaran belum dilanjutkan.`,
+                    title: "Sisa pembayaran belum dilanjutkan",
+                    message: `Sudah ${days} hari sejak pembayaran terakhir. Batch baru dibayar sebagian.`,
                     daysPastDue: days - SLA_DAYS.partialPaymentStall,
                     notifyRoles: ["finance", "admin"],
                 });

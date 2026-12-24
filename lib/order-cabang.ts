@@ -127,18 +127,18 @@ export async function cakupanCabang(userId: string, perms: ReadonlySet<string>, 
     const rows = res.rows as Array<{ sales_code: string; employee_id: number | null; branch_id: number | string | null;
         salesman: boolean | null; suspended: boolean | null; branch_name: string | null; divisi_nonaktif: boolean | null }>;
     const belum = (alasan: string): { galat: GalatOrder } => ({ galat: { status: 403, kode: "SALESMAN_BELUM_TERHUBUNG",
-        error: `Akun Anda belum terhubung ke karyawan salesman Accurate${alasan}. Minta admin menautkannya di menu User; sampai itu order tidak bisa dibuat.` } });
+        error: `Akun Anda belum terhubung ke karyawan salesman Accurate${alasan}, jadi order belum bisa dibuat. Minta Admin menghubungkannya di layar User.` } });
     const kode = [...new Set(rows.map((r) => r.sales_code))];
     if (kode.length === 0) return belum("");
-    if (kode.length > 1) return belum(` (akun punya ${kode.length} profil sales: ${kode.join(", ")})`);
+    if (kode.length > 1) return belum(` (akun punya ${kode.length} kode salesman: ${kode.join(", ")})`);
     if (!rows.some((r) => r.employee_id !== null)) return belum(` (kode ${kode[0]} tidak ada di karyawan Accurate)`);
     const aktif = rows.filter((r) => r.salesman === true && r.suspended !== true && r.branch_id !== null && r.branch_name && r.divisi_nonaktif !== true);
     if (aktif.length !== 1) {
-        const sebab = aktif.length > 1 ? "lebih dari satu karyawan aktif bernomor itu"
-            : rows.some((r) => r.suspended) ? "karyawan nonaktif (suspended) di Accurate"
+        const sebab = aktif.length > 1 ? "ada lebih dari satu karyawan aktif bernomor itu"
+            : rows.some((r) => r.suspended) ? "karyawan nonaktif di Accurate"
             : rows.some((r) => r.salesman !== true) ? "karyawan bukan salesman di Accurate" : "karyawan belum punya cabang di Accurate";
         return { galat: { status: 403, kode: "SALESMAN_TIDAK_AKTIF",
-            error: `Karyawan Accurate ${kode[0]} yang tertaut ke akun Anda tidak bisa dipakai untuk order: ${sebab}. Hubungi admin.` } };
+            error: `Karyawan Accurate ${kode[0]} yang terhubung ke akun Anda tidak bisa dipakai untuk order: ${sebab}. Hubungi Admin.` } };
     }
     const r = aktif[0];
     return { cakupan: { semua: false, branchId: Number(r.branch_id), branchName: r.branch_name ?? "", salesCode: kode[0] } };
@@ -152,8 +152,8 @@ export async function cakupanCabang(userId: string, perms: ReadonlySet<string>, 
 export function tripwireIzin(perms: ReadonlySet<string>): GalatOrder | null {
     if (!perms.has("websales.create") || !perms.has("order.view") || perms.has("order.create")) return null;
     return { status: 403, kode: "IZIN_TIDAK_KONSISTEN",
-        error: "Akun Anda punya izin Order Sales sekaligus lihat Order Masuk tanpa izin membuat order, jadi cakupan cabang tidak bisa dipastikan. "
-            + "Minta admin membetulkan grup akses (sales: hanya websales.*; petugas: order.create)." };
+        error: "Akun Anda punya izin Order Sales dan Lihat order, tetapi belum punya izin Buat order, jadi cabang Anda tidak bisa dipastikan. "
+            + "Minta Admin membetulkan grup akses Anda: salesman cukup izin Order Sales, petugas perlu izin Buat order." };
 }
 
 // ---------------------------------------------------------------- toko rute JKS -> pelanggan cabang (FK-MSM butir 6, murni)
@@ -223,7 +223,7 @@ export function hargaSah(row: PriceResult, branchId: number): boolean {
 /** Kenapa harga master tidak sah — untuk kalimat galat `HARGA_BELUM_ADA`. */
 export function alasanHarga(row: PriceResult, branchId: number): string {
     if (row.source === "missing" || row.price === null) return "belum ada";
-    if (row.source === "standard") return "hanya harga standar barang (bukan daftar harga Accurate per satuan)";
+    if (row.source === "standard") return "baru ada harga standar barang, belum ada di daftar harga Accurate";
     if (!(row.price > 0)) return `harga ${row.price}`;
     if (row.branchId !== branchId && row.defaultBranch !== true) return `harga cabang lain (${row.branchName || row.branchId})`;
     return "tidak sah";
@@ -292,8 +292,8 @@ type BarisBarang = { no: string; name: string; branchId: number | null; suspende
  * bisa diorder). null = boleh. Murni — satu keputusan untuk pratinjau dan simpan/tarik.
  */
 export function alasanBonus(row: BarisBarang | undefined, branchId: number): string | null {
-    if (!row) return "tidak ada di master Accurate";
-    if (row.suspended) return "nonaktif (suspended) di Accurate";
+    if (!row) return "tidak ada di data Accurate";
+    if (row.suspended) return "nonaktif di Accurate";
     if (row.branchId === null) return `tanpa cabang${row.tag ? ` (tag "${row.tag}" tidak bisa diorder)` : ""}`;
     if (row.branchId !== branchId) return `barang cabang ${row.branchName ?? row.branchId}`;
     return null;
@@ -314,8 +314,8 @@ export async function periksaBonus(pelanggan: { branchId: number; branchName: st
     if (!buruk.length) return null;
     return { status: 409, kode: "BONUS_TIDAK_BISA_DIORDER",
         error: `Barang bonus promo tidak bisa diorder untuk pelanggan cabang ${pelanggan.branchName || pelanggan.branchId}: `
-            + `${buruk.slice(0, 5).map((b) => `${b.code} (${b.alasan})`).join("; ")}. Perbaiki aturan promo (Summary) atau master barang; `
-            + "order tidak disimpan tanpa bonusnya.", bonus: buruk };
+            + `${buruk.slice(0, 5).map((b) => `${b.code} (${b.alasan})`).join("; ")}. Perbaiki aturan promo di Summary atau data barangnya. `
+            + "Order tidak disimpan tanpa bonusnya.", bonus: buruk };
 }
 export type HasilPeriksa = { ok: true; pelanggan: PelangganOrder; harga: HargaBaris[] } | ({ ok: false } & GalatOrder);
 
@@ -338,9 +338,9 @@ export async function periksaOrder(input: { customerNo: string; orderDate: strin
         branchName: sql<string | null>`coalesce(${branch.name}, ${customer.branchName})`, suspended: customer.suspended,
         categoryName: customer.categoryName,
     }).from(customer).leftJoin(branch, eq(branch.id, customer.branchId)).where(eq(customer.customerNo, customerNo)).limit(1);
-    if (!p) return tolak(409, "PELANGGAN_TIDAK_ADA", `Pelanggan ${customerNo} tidak ada di master Accurate hasil sync.`);
-    if (p.suspended) return tolak(409, "PELANGGAN_SUSPENDED", `Pelanggan ${customerNo} (${p.name}) nonaktif (suspended) di Accurate; tidak bisa diorder.`);
-    if (p.branchId === null) return tolak(409, "PELANGGAN_TANPA_CABANG", `Pelanggan ${customerNo} belum punya cabang di Accurate; cabang order tidak bisa ditentukan.`);
+    if (!p) return tolak(409, "PELANGGAN_TIDAK_ADA", `Pelanggan ${customerNo} belum ada di data Accurate yang sudah disinkronkan.`);
+    if (p.suspended) return tolak(409, "PELANGGAN_SUSPENDED", `Pelanggan ${customerNo} (${p.name}) nonaktif di Accurate, jadi tidak bisa diorder.`);
+    if (p.branchId === null) return tolak(409, "PELANGGAN_TANPA_CABANG", `Pelanggan ${customerNo} belum punya cabang di Accurate, jadi cabang ordernya belum bisa ditentukan.`);
     const luar = tolakCabangLain(input.cakupan, p.branchId, `Pelanggan ${customerNo}`);
     if (luar) return { ok: false, ...luar };
     const pelanggan: PelangganOrder = { id: p.id, customerNo: p.customerNo, name: p.name, branchId: p.branchId,
@@ -357,9 +357,9 @@ export async function periksaOrder(input: { customerNo: string; orderDate: strin
     }).from(item).leftJoin(branch, eq(branch.id, item.branchId)).where(inArray(item.no, codes)) : [];
     const barang = new Map(rows.map((r) => [r.no, r]));
     const tidakAda = codes.filter((c) => !barang.has(c));
-    if (tidakAda.length) return tolak(409, "BARANG_TIDAK_ADA", `Barang tidak ada di master Accurate: ${tidakAda.slice(0, 5).join(", ")}`, { barang: tidakAda });
+    if (tidakAda.length) return tolak(409, "BARANG_TIDAK_ADA", `Barang tidak ada di data Accurate: ${tidakAda.slice(0, 5).join(", ")}`, { barang: tidakAda });
     const nonaktif = codes.filter((c) => barang.get(c)!.suspended);
-    if (nonaktif.length) return tolak(409, "BARANG_SUSPENDED", `Barang nonaktif (suspended) di Accurate: ${nonaktif.slice(0, 5).join(", ")}`, { barang: nonaktif });
+    if (nonaktif.length) return tolak(409, "BARANG_SUSPENDED", `Barang nonaktif di Accurate: ${nonaktif.slice(0, 5).join(", ")}`, { barang: nonaktif });
     const beda = codes.map((c) => barang.get(c)!).filter((b) => b.branchId !== p.branchId);
     if (beda.length) {
         const ket = (b: (typeof beda)[number]) => b.branchId === null
@@ -373,7 +373,7 @@ export async function periksaOrder(input: { customerNo: string; orderDate: strin
     const hargaBuruk = input.lines.filter((l, i) => petugas[i] !== "" && hargaPetugasSah(petugas[i]) === null);
     if (hargaBuruk.length) {
         return tolak(400, "HARGA_TIDAK_VALID", `Harga ${hargaBuruk.slice(0, 5).map((l) => l.code).join(", ")} harus angka lebih dari 0 `
-            + "(maks 4 desimal, tanpa titik ribuan). Kosongkan untuk memakai harga master.", { barang: hargaBuruk.map((l) => l.code) });
+            + "(paling banyak 4 desimal, tanpa titik ribuan). Kosongkan untuk memakai harga master.", { barang: hargaBuruk.map((l) => l.code) });
     }
 
     const harga = await resolvePrices(input.lines.map((l) => ({ code: l.code.trim(), unit: l.unit.trim().toUpperCase() })), {
@@ -383,7 +383,7 @@ export async function periksaOrder(input: { customerNo: string; orderDate: strin
     const wrongUnit = harga.filter((row) => row.knownUnits?.length);
     if (wrongUnit.length) {
         return tolak(409, "SATUAN_SALAH", wrongUnit.slice(0, 3)
-            .map((row) => `Satuan ${row.unit} tidak ada di master untuk ${row.code} (tersedia: ${row.knownUnits!.join(", ")})`).join("; "),
+            .map((row) => `Satuan ${row.unit} tidak ada untuk ${row.code} di Accurate (yang ada: ${row.knownUnits!.join(", ")})`).join("; "),
         { wrong_unit: wrongUnit.map((row) => ({ code: row.code, unit: row.unit, known_units: row.knownUnits })) });
     }
     const putusan = harga.map((row, i) => putusanHarga(petugas[i], row, pelanggan.branchId));
@@ -392,13 +392,13 @@ export async function periksaOrder(input: { customerNo: string; orderDate: strin
     if (ditimpa.length) {
         return tolak(409, "HARGA_PETUGAS_TIDAK_DIIZINKAN", `Harga master cabang ${pelanggan.branchName || p.branchId} sudah ada untuk: `
             + ditimpa.slice(0, 5).map(({ row, hargaMaster }) => `${row.code} ${row.unit} (Rp ${hargaMaster})`).join("; ")
-            + ". Harga petugas hanya untuk barang TANPA harga master; kosongkan harganya.",
+            + ". Harga petugas hanya untuk barang tanpa harga master. Kosongkan harganya.",
         { barang: ditimpa.map(({ row, hargaMaster }) => ({ code: row.code, unit: row.unit, hargaMaster })) });
     }
     const tanpaHarga = harga.filter((_, i) => putusan[i].jenis === "belum_ada" || putusan[i].jenis === "petugas_tidak_valid");
     if (tanpaHarga.length) {
         const ket = tanpaHarga.slice(0, 5).map((row) => `${row.code} ${row.unit}: ${alasanHarga(row, pelanggan.branchId)}`).join("; ");
-        return tolak(409, "HARGA_BELUM_ADA", `Harga master cabang ${pelanggan.branchName || p.branchId} belum sah untuk: ${ket}`,
+        return tolak(409, "HARGA_BELUM_ADA", `Harga master cabang ${pelanggan.branchName || p.branchId} belum bisa dipakai untuk: ${ket}`,
             { missing: tanpaHarga.map((row) => row.code) });
     }
     return {

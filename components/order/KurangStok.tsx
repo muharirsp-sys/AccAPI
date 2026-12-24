@@ -21,7 +21,7 @@ async function bacaStok<T>(kueri: URLSearchParams | string, batasMs = 8_000): Pr
     try {
         const r = await fetch(`${URL_STOK}?${kueri}`, { cache: "no-store", signal: AbortSignal.timeout(batasMs) }), j = await r.json().catch(() => null) as (T & { ok?: boolean; error?: string }) | null;
         return r.ok && j?.ok ? { status: "siap", data: j } : { status: "galat", error: j?.error ?? "Stok belum bisa dibaca." };
-    } catch { return { status: "galat", error: "Stok belum bisa dibaca karena sinyal terputus." }; }
+    } catch { return { status: "galat", error: "Stok belum bisa dibaca karena sinyal terputus. Coba lagi saat ada sinyal." }; }
 }
 const cekStok = (kode: readonly string[], untuk?: string) => bacaStok<Cek>(new URLSearchParams([["bagian", "cek"], ...(untuk ? [["untuk", untuk]] : []), ...kode.map((k) => ["kode", k])]));
 
@@ -166,7 +166,7 @@ async function kirimTertunda(): Promise<Gagal> {
         const r = await fetch(URL_STOK, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aksi: "kurang_catat", ...c }), signal: AbortSignal.timeout(15_000) }).catch(() => null);
         // Dibandingkan isinya: isian yang sama bisa sudah diganti catatan yang lebih baru selama menunggu jawaban.
         if (r?.ok) { tulisTertunda(bacaTertunda().filter((x) => JSON.stringify(x) !== JSON.stringify(c))); continue; }
-        h.sebab = !r ? "Sinyal terputus." : r.status === 401 ? "Sesi login berakhir; masuk ulang, lalu coba lagi." : String((await r.json().catch(() => null) as { error?: string } | null)?.error ?? "Server belum menjawab dengan benar.");
+        h.sebab = !r ? "Sinyal terputus." : r.status === 401 ? "Sesi login berakhir. Masuk ulang, lalu coba lagi." : String((await r.json().catch(() => null) as { error?: string } | null)?.error ?? "Server belum menjawab dengan benar.");
         if (r && r.status >= 400 && r.status < 500 && ![401, 408, 429].includes(r.status)) h.ditolak.push(JSON.stringify(c));
     }
     return h;

@@ -89,11 +89,11 @@ test("Tanpa sinyal: check-in, tagih per nota + foto, check-out antre di ponsel; 
     // Nota dari salinan data sinkron.
     await expect(main.getByText("1 nota belum lunas · sisa")).toBeVisible(NAV);
     await main.getByText("1 nota belum lunas · sisa").click();
-    await expect(main.getByText(/tanpa sinyal\. Ini data tersimpan .* 07\.00 WITA, dicocokkan dengan Accurate .* 05\.00 WITA; bisa tertinggal/).first()).toBeVisible();
+    await expect(main.getByText(/tanpa sinyal\. Ini data .* 07\.00 WITA, dicocokkan dengan Accurate .* 05\.00 WITA, jadi bisa belum yang terbaru/).first()).toBeVisible();
 
     await expect(main.getByText(/Uang Rp.?250\.000 sudah dilaporkan di kunjungan susulan, menunggu SPV\./)).toBeVisible();
 
-    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("TIDAK ORDER", { exact: true }).click();
+    await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Tidak order", { exact: true }).click();
     await main.getByLabel("Alasan tidak order").selectOption("R01");
     await main.getByRole("radiogroup", { name: "Hasil tagih nota" }).getByText("Tertagih", { exact: true }).click();
     await main.getByLabel("Nota INV/2610/KN0001 dibayar").check();
@@ -266,9 +266,9 @@ test("Tanpa sinyal + di luar radius titik toko: diperiksa di ponsel, alasan untu
     await page.goto(URL_KUNJUNGAN, NAV);
     const main = page.locator("main");
     await foto(page, "Ambil selfie check-in", "Selfie check-in");
-    await expect(main.getByText(/Diperiksa di ponsel, tanpa sinyal\./)).toBeVisible(NAV);
+    await expect(main.getByText(/Diperiksa di ponsel karena tanpa sinyal\./)).toBeVisible(NAV);
     await expect(main.getByText("Langkah 1 dari 5 · Check-in")).toBeVisible();
-    await main.getByLabel(/Alasan untuk IT/).fill("titik toko di peta salah, toko di belakang pasar");
+    await main.getByLabel(/Kenapa lokasi Anda jauh/).fill("titik toko di peta salah, toko di belakang pasar");
     await main.getByRole("button", { name: "Ajukan ke IT & lanjutkan" }).click();
     await lanjutTanpaStok(main);
     await expect(main.getByText("Langkah 3 dari 5 · Status")).toBeVisible(NAV);
