@@ -82,8 +82,8 @@ export function kalimatAccurate(teks: string): string {
     if (http === "401" || http === "403") return "Accurate menolak sesi atau izin; belum terbukti tidak diproses.";
     if (http?.startsWith("5")) return "Server Accurate bermasalah; fakturnya mungkin sudah terbentuk.";
     const nonJson = /^respons non-JSON \((\d+)\)/.exec(t)?.[1];
-    if (nonJson) return "Jawaban bukan dari Accurate (mis. halaman gateway); fakturnya mungkin sudah terbentuk.";
-    if (t.startsWith("respons tanpa amplop")) return "Jawaban tanpa format Accurate (mungkin dari gateway); fakturnya mungkin sudah terbentuk.";
+    if (nonJson) return "Jawaban yang diterima bukan dari Accurate; fakturnya mungkin sudah terbentuk.";
+    if (t.startsWith("respons tanpa amplop")) return "Jawaban yang diterima mungkin bukan dari Accurate; fakturnya mungkin sudah terbentuk.";
     if (t.startsWith("penolakan tanpa daftar pesan")) return "Accurate menolak tanpa pesan yang jelas; fakturnya mungkin sudah terbentuk.";
     if (t.startsWith("sukses tanpa id")) return "Accurate menjawab berhasil tanpa nomor faktur yang sah; periksa di Accurate.";
     if (/timeout|timed out|aborted/i.test(t)) return "Accurate tidak menjawab dalam 60 detik; fakturnya mungkin sudah terbentuk.";

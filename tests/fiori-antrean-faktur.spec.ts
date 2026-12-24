@@ -140,9 +140,9 @@ test("Daftar: kartu = saringan, jawaban Accurate terbaca, mengirim > 15 mnt, gal
     await expect(tabel.getByRole("checkbox", { name: "Pilih SO SO-A-003" })).toBeDisabled();
     await expect(tabel.getByRole("checkbox", { name: "Pilih SO SO-A-002" })).toBeEnabled();
     await expect(main.getByRole("status").filter({ hasText: "3 masalah lewat 2 jam" })).toBeVisible();
-    await expect(main.getByRole("table", { name: "Batch belum diantrekan" })).toContainText("ORDER_PRINCIPLE_A_PAGI.xlsx");
+    await expect(main.getByRole("table", { name: "Batch belum masuk antrean" })).toContainText("ORDER_PRINCIPLE_A_PAGI.xlsx");
 
-    const kartu = main.getByRole("group", { name: "Saring menurut status" });
+    const kartu = main.getByRole("group", { name: "Filter menurut status" });
     await kartu.getByRole("button", { name: /Ditolak/ }).click();
     await expect(kartu.getByRole("button", { name: /Ditolak/ })).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => getKe(log, "/api/invoice-outbox").at(-1)?.query).toBe("?state=rejected");
@@ -153,7 +153,7 @@ test("Daftar: kartu = saringan, jawaban Accurate terbaca, mengirim > 15 mnt, gal
     opsi.list = (r) => r.fulfill(json({ ok: false, error: "Server antrean tidak menjawab" }, 500));
     await main.getByRole("button", { name: "Muat ulang" }).first().click();
     await expect(main.getByText("Gagal memuat ulang.")).toBeVisible();
-    await expect(main.getByText("Kirim nonaktif: Muat ulang dulu: antrean belum terbaru.")).toBeVisible();
+    await expect(main.getByText("Belum bisa kirim: Muat ulang dulu: antrean belum terbaru.")).toBeVisible();
     await expect(main.getByRole("button", { name: /^Kirim .*faktur…$/ })).toBeDisabled();
 
     // Pemuatan pertama gagal: ErrorState, BUKAN "tidak ada faktur".
@@ -252,7 +252,7 @@ test("Kirim: pilihan hanya dari baris yang tampil — Cari/principal mengosongka
     await main.getByLabel("Cari").first().fill("TOKO");
     await main.getByRole("button", { name: "Kirim 2 faktur…" }).click();
     const dlg = page.getByRole("dialog", { name: "Kirim 2 faktur ke Accurate?" });
-    await expect(dlg).toContainText("Saringan di layar tidak membatasi Kirim");
+    await expect(dlg).toContainText("Filter di layar tidak membatasi Kirim");
     expect(getKe(log, "/api/invoice-outbox/send/preview").at(-1)?.query).toBe("");
 });
 
@@ -383,7 +383,7 @@ test("Kirim: sesi tidak cocok = nonaktif berlasan; 502 HTML = 'belum pasti' + mu
     await expect.poll(() => getKe(log, "/api/invoice-outbox").length).toBeGreaterThan(sebelum);
     // Kunci: selama antrean terbaru belum terbaca, Kirim dan tindakan tulis nonaktif.
     await expect(main.getByRole("button", { name: /^Kirim .*faktur…$/ })).toBeDisabled();
-    await expect(main.getByText(/Kirim nonaktif: Hasil tindakan terakhir belum pasti/)).toBeVisible();
+    await expect(main.getByText(/Belum bisa kirim: Hasil tindakan terakhir belum pasti/)).toBeVisible();
     lepas();
     await expect(main.getByRole("button", { name: "Kirim 2 faktur…" })).toBeEnabled();
     expect(tulisKe(log, "/api/invoice-outbox/send")).toHaveLength(1);

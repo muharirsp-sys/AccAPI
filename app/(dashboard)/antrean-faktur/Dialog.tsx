@@ -141,7 +141,7 @@ export function KirimDialog({ dipilih, tanggal, saringanAktif, onClose, onTerkir
                     {lebih > 0 && <MessageStrip tone="info">Anda memilih {dipilih.length} baris; maks. {p.maksPerTekan} per tekan, jadi {lebih} sisanya tidak ikut kali ini.</MessageStrip>}
                     {keluar > 0 && <MessageStrip tone="info">{keluar} baris pilihan tidak lagi berstatus Antre dan tidak ikut dikirim.</MessageStrip>}
                     {!dipilih.length && saringanAktif && (
-                        <MessageStrip tone="info" title="Saringan di layar tidak membatasi Kirim.">Tanpa pilihan, yang antre paling lama ikut. Periksa daftar di bawah, atau batalkan lalu pilih barisnya.</MessageStrip>
+                        <MessageStrip tone="info" title="Filter di layar tidak membatasi Kirim.">Tanpa pilihan, yang antre paling lama ikut. Periksa daftar di bawah, atau batalkan lalu pilih barisnya.</MessageStrip>
                     )}
                     {!dipilih.length && p.antreanMenunggu > p.jumlah && (
                         <MessageStrip tone="info">{p.antreanMenunggu - p.jumlah} faktur lainnya tetap antre (maks. {p.maksPerTekan} per tekan).</MessageStrip>
@@ -250,7 +250,7 @@ export function SelesaikanDialog({ row, onClose, onSelesai, onTidakPasti }: {
             if (status === 200 && data.ok) {
                 onSelesai(data.state === "posted"
                     ? `SO ${nomorSo(row)} ditetapkan terposting sebagai ${String(data.number || data.accurateId)}. Baris ikut verifikasi balik.`
-                    : `SO ${nomorSo(row)} ditetapkan tidak terposting dan kini berstatus Ditolak. Antre ulang akan mencari fakturnya lagi sebelum mengantrekan.`);
+                    : `SO ${nomorSo(row)} ditetapkan tidak terposting dan kini berstatus Ditolak. Antre ulang akan mencari fakturnya lagi sebelum masuk antrean.`);
                 return;
             }
             if (status === 409 && cari && load.data && (data.pencarian || typeof data.sisaMenit === "number")) {
@@ -272,7 +272,7 @@ export function SelesaikanDialog({ row, onClose, onSelesai, onTidakPasti }: {
         { k: "terposting", judul: p?.hasil === "ketemu" ? `Tetapkan terposting sebagai ${p.number || p.id}` : "Tetapkan terposting",
             ket: "Baris pindah ke Terposting dan ikut verifikasi balik.", tidak: alasanYa },
         { k: "tidak_terposting", judul: "Tetapkan tidak terposting",
-            ket: "Baris menjadi Ditolak; Antre ulang mencari fakturnya lagi sebelum mengantrekan.", tidak: alasanTidak },
+            ket: "Baris menjadi Ditolak; Antre ulang mencari fakturnya lagi sebelum masuk antrean.", tidak: alasanTidak },
     ];
 
     return (
@@ -366,7 +366,7 @@ export function BuangDialog({ row, onClose, onSelesai, onTidakPasti }: {
     };
     return (
         <ConfirmDialog open onClose={onClose} tone="negative" tag="Buang baris" title="Buang 1 baris dari antrean?" facts={faktaBaris(row)}
-            description="Fakturnya belum ada di Accurate. Baris dihapus dari antrean; isinya dan alasan Anda tersimpan di riwayat. SO bisa diantrekan lagi dari Order Principal setelah angkanya diperbaiki."
+            description="Fakturnya belum ada di Accurate. Baris dihapus dari antrean; isinya dan alasan Anda tersimpan di riwayat. SO bisa dimasukkan lagi ke antrean dari Order Principal setelah angkanya diperbaiki."
             reason={{ label: "Alasan buang", placeholder: "mis. harga kategori di batch salah; diunggah ulang setelah diperbaiki" }}
             confirmLabel="Buang baris" onConfirm={jalankan} />
     );
