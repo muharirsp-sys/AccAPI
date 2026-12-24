@@ -50,6 +50,7 @@ def connect():
           updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), PRIMARY KEY(surat_program,code));
         CREATE INDEX IF NOT EXISTS sales_order_owner ON sales_order(owner,created_at DESC,id);
         CREATE INDEX IF NOT EXISTS sales_order_status ON sales_order(status,created_at DESC,id);
+        CREATE INDEX IF NOT EXISTS sales_order_outlet ON sales_order(outlet,order_date);
         """)
         # Kunci anti-ganda untuk order hasil pull; NULL (input internal langsung) tidak bertabrakan.
         columns = {row[1] for row in db.execute("PRAGMA table_info(sales_order)")}

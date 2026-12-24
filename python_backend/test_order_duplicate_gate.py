@@ -50,11 +50,11 @@ def periksa_internal(customer_no, order_date, lines, cookie=None):
     return [{**line, "sumber_harga": "petugas"} for line in lines]
 
 
-def simpan(client, body):
+def simpan(client, body, headers=USER):
     """Alur layar Order Baru: pratinjau dulu, simpan membawa sidiknya (O1 putaran 1: pratinjau = tersimpan)."""
-    lihat = client.post("/orders/preview", json=body, headers=USER)
+    lihat = client.post("/orders/preview", json=body, headers=headers)
     assert lihat.status_code == 200, lihat.text
-    return client.post("/orders", json={**body, "sidik": lihat.json()["sidik"]}, headers=USER)
+    return client.post("/orders", json={**body, "sidik": lihat.json()["sidik"]}, headers=headers)
 
 
 def main():
@@ -82,6 +82,12 @@ def main():
     mirip = simpan(client, order([line("A", "5"), line("B", "5"), line("C", "5"), line("D")]))
     assert mirip.status_code == 409, mirip.text
     assert "bukan order ganda" in mirip.json()["detail"] and mirip.json()["kode"] == "ORDER_GANDA", mirip.text
+
+    # Petugas LAIN mengetik ulang order outlet yang sama: tetap ditahan, tanpa menyebut nomor order atau siapa pembuatnya.
+    orang_lain = simpan(client, order([line("A"), line("B"), line("C")]), {"X-Test-User": "admin2@surya.local"})
+    assert orang_lain.status_code == 409 and orang_lain.json()["kode"] == "ORDER_GANDA", orang_lain.text
+    pesan = orang_lain.json()["detail"]
+    assert "petugas lain" in pesan and first.json()["order"]["id"] not in pesan and "sales@surya.local" not in pesan, pesan
 
     # Konfirmasi manusia meloloskannya, dan jejaknya ikut tersimpan pada catatan ordernya.
     ok = simpan(client, order([line("A", "5"), line("B", "5"), line("C", "5"), line("D")], confirm_duplicate=True))
