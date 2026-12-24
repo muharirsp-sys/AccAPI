@@ -1,92 +1,96 @@
 ---
-name: AccAPI — Fiori Biru SP
+name: AccAPI — Kaca Tenang
 description: Ruang kerja operasional distributor CV. Surya Perkasa di atas Accurate Online; padat, tenang, jujur soal status.
 colors:
-  primary: "#004c97"
-  primary-hover: "#003f7e"
-  primary-active: "#033265"
+  primary: "#0071e3"
+  primary-hover: "#0064cb"
+  primary-active: "#0056b0"
   on-primary: "#ffffff"
-  brand-tint: "#e8f0fa"
-  brand-tint-strong: "#d4e3f6"
-  canvas: "#f4f6f9"
+  brand-text: "#005fc4"
+  logo: "#004c97"
+  track: "#e9e9ec"
+  brand-tint: "#e6f1fe"
+  brand-tint-strong: "#d3e6fd"
+  canvas: "#f6f6f7"
   surface: "#ffffff"
-  surface-2: "#eef2f7"
-  surface-3: "#e4e9f0"
-  line: "#dde3ea"
-  line-strong: "#c4cdd8"
-  field-border: "#7d8a9b"
-  ink: "#18212d"
-  ink-muted: "#4a586a"
-  ink-subtle: "#5f6d7e"
-  ink-disabled: "#9aa5b3"
-  pos: "#1b6b3a"
-  pos-bg: "#e6f4ec"
-  warn: "#8a4a00"
-  warn-bg: "#fff2d9"
-  neg: "#b3261e"
-  neg-bg: "#fdeceb"
-  info: "#4b3db8"
-  info-bg: "#efedfc"
-  neu: "#4a586a"
-  neu-bg: "#edf0f4"
+  surface-2: "#f1f1f3"
+  surface-3: "#e7e7ea"
+  line: "#e9e9ec"
+  line-strong: "#d5d5da"
+  field-border: "#8c8c93"
+  ink: "#151517"
+  ink-muted: "#55555d"
+  ink-subtle: "#66666e"
+  ink-disabled: "#a3a3ab"
+  pos: "#176b32"
+  pos-bg: "#e2f6e8"
+  warn: "#8f4a00"
+  warn-bg: "#fff1dc"
+  neg: "#c0271d"
+  neg-bg: "#fdeae8"
+  info: "#4b45b8"
+  info-bg: "#eeedfd"
+  neu: "#55555d"
+  neu-bg: "#ededf0"
 typography:
   display:
-    fontFamily: "Plus Jakarta Sans, Segoe UI, system-ui, sans-serif"
+    fontFamily: "Inter, system-ui, Segoe UI, sans-serif"
     fontSize: "2rem"
-    fontWeight: 600
-    lineHeight: "2.5rem"
-    letterSpacing: "-0.02em"
-  kpi:
-    fontFamily: "Plus Jakarta Sans, Segoe UI, system-ui, sans-serif"
-    fontSize: "2.25rem"
     fontWeight: 700
     lineHeight: "2.5rem"
+    letterSpacing: "-0.028em"
+  kpi:
+    fontFamily: "Inter, system-ui, Segoe UI, sans-serif"
+    fontSize: "1.875rem"
+    fontWeight: 650
+    lineHeight: "2.25rem"
+    letterSpacing: "-0.03em"
     fontFeature: "tnum"
   headline:
-    fontFamily: "Plus Jakarta Sans, Segoe UI, system-ui, sans-serif"
+    fontFamily: "Inter, system-ui, Segoe UI, sans-serif"
     fontSize: "1.5rem"
     fontWeight: 700
     lineHeight: "2rem"
-    letterSpacing: "-0.015em"
+    letterSpacing: "-0.022em"
   title:
-    fontFamily: "Plus Jakarta Sans, Segoe UI, system-ui, sans-serif"
-    fontSize: "1.25rem"
+    fontFamily: "Inter, system-ui, Segoe UI, sans-serif"
+    fontSize: "1.1875rem"
     fontWeight: 650
-    lineHeight: "1.75rem"
+    lineHeight: "1.625rem"
   title-small:
-    fontFamily: "Plus Jakarta Sans, Segoe UI, system-ui, sans-serif"
-    fontSize: "1rem"
-    fontWeight: 650
-    lineHeight: "1.5rem"
+    fontFamily: "Inter, system-ui, Segoe UI, sans-serif"
+    fontSize: "0.9375rem"
+    fontWeight: 620
+    lineHeight: "1.375rem"
   body:
-    fontFamily: "Plus Jakarta Sans, Segoe UI, system-ui, sans-serif"
+    fontFamily: "Inter, system-ui, Segoe UI, sans-serif"
     fontSize: "0.875rem"
     fontWeight: 400
     lineHeight: "1.25rem"
   body-touch:
-    fontFamily: "Plus Jakarta Sans, Segoe UI, system-ui, sans-serif"
+    fontFamily: "Inter, system-ui, Segoe UI, sans-serif"
     fontSize: "0.9375rem"
     fontWeight: 400
     lineHeight: "1.375rem"
   small:
-    fontFamily: "Plus Jakarta Sans, Segoe UI, system-ui, sans-serif"
+    fontFamily: "Inter, system-ui, Segoe UI, sans-serif"
     fontSize: "0.8125rem"
     fontWeight: 400
     lineHeight: "1.125rem"
   label:
-    fontFamily: "Plus Jakarta Sans, Segoe UI, system-ui, sans-serif"
+    fontFamily: "Inter, system-ui, Segoe UI, sans-serif"
     fontSize: "0.75rem"
-    fontWeight: 600
+    fontWeight: 500
     lineHeight: "1rem"
   mono:
     fontFamily: "Geist Mono, ui-monospace, Cascadia Mono, Consolas, monospace"
     fontSize: "0.92em"
 rounded:
-  xs: "4px"
-  sm: "6px"
-  md: "8px"
-  lg: "12px"
-  xl: "16px"
+  xs: "6px"
+  sm: "9px"
+  md: "10px"
+  lg: "18px"
+  xl: "26px"
   pill: "999px"
 spacing:
   half: "2px"
@@ -111,14 +115,14 @@ components:
     backgroundColor: "{colors.primary-hover}"
   button-secondary:
     backgroundColor: "{colors.surface}"
-    textColor: "{colors.primary}"
+    textColor: "{colors.ink}"
     rounded: "{rounded.md}"
     height: "32px"
     padding: "0 12px"
   button-secondary-hover:
-    backgroundColor: "{colors.brand-tint}"
+    backgroundColor: "{colors.surface-2}"
   button-negative:
-    backgroundColor: "{colors.surface}"
+    backgroundColor: "{colors.neg-bg}"
     textColor: "{colors.neg}"
     rounded: "{rounded.md}"
     height: "32px"
@@ -131,12 +135,12 @@ components:
   badge-pos:
     backgroundColor: "{colors.pos-bg}"
     textColor: "{colors.pos}"
-    rounded: "{rounded.pill}"
+    rounded: "8px"
     height: "22px"
   badge-neg:
     backgroundColor: "{colors.neg-bg}"
     textColor: "{colors.neg}"
-    rounded: "{rounded.pill}"
+    rounded: "8px"
     height: "22px"
   panel:
     backgroundColor: "{colors.surface}"
@@ -152,7 +156,7 @@ Main Functions: token (frontmatter), arah, aturan bernama, larangan.
 Side Effects: Tidak ada. Bila app/fiori.css berubah, frontmatter ini ikut diperbarui.
 -->
 
-# Design System: AccAPI — Fiori Biru SP
+# Design System: AccAPI — Kaca Tenang
 
 ## Overview
 
@@ -160,33 +164,40 @@ Side Effects: Tidak ada. Bila app/fiori.css berubah, frontmatter ini ikut diperb
 
 AccAPI adalah meja kerja, bukan etalase. Setiap layar dipakai berjam-jam oleh fakturist, kasir, admin klaim, finance,
 dan supervisor untuk memindahkan dokumen yang berakibat akuntansi nyata di Accurate. Karena itu sistemnya tenang dan
-padat: satu aksen biru logo, permukaan putih di kanvas abu-abu dingin, tipografi Plus Jakarta Sans yang rapat, dan angka
-tabular. Ekspresi merek ada di presisi, bukan dekorasi. Acuannya pola SAP Fiori (List Report, Object Page, Worklist,
+padat: satu aksen biru, kartu putih bulat di kanvas abu netral, tipografi Inter yang rapat, dan angka tabular. Ekspresi merek ada di presisi, bukan dekorasi. Acuannya pola SAP Fiori (List Report, Object Page, Worklist,
 Flexible Column Layout) yang disetujui owner pada 6 Okt 2026.
 
 Yang paling keras dalam sistem ini adalah kejujuran status: memuat, kosong, dan galat tidak pernah tampil sama; status
 selalu ikon + label + warna; aksi tulis selalu lewat dialog yang menyebut jumlah, nilai, dan tujuannya. Penolakan visual
-yang sudah dikonfirmasi owner: tema Neon, Office Calm, dan iOS pensiun (6 Okt 2026); pola dasbor AI generik dilarang
+yang sudah dikonfirmasi owner: tema Neon dan Office Calm pensiun (6 Okt 2026); pola dasbor AI generik dilarang
 (`CLAUDE.md` › UI/UX Rule).
 
+**Revisi 23 Des 2026 (Kaca Tenang).** Arah rupa diganti mengikuti gambar referensi komponen yang diminta 23 Des 2026: kanvas netral,
+kartu 18 px berbayang lembut, kontrol segmen berpil putih, tombol utama berpijar, dan lapisan kaca. Ini menggantikan larangan gaya iOS
+dan kaca dari 6 Okt 2026. Yang tidak berubah: pola halaman Fiori, kerapatan (kontrol 32 px, baris 36 px), kejujuran status, dialog untuk
+semua aksi tulis, dan kontras AA.
+
 **Key Characteristics:**
-- Satu aksen (Biru SP `#004c97`), semantik terpisah dari merek.
+- Satu aksen biru (aksi `#0071e3`, teks `#005fc4`; logo dan panel masuk tetap Biru SP `#004c97`), semantik terpisah dari merek.
 - Padat di mouse (kontrol 32 px), lega di layar sentuh (44 px) lewat kerapatan Otomatis.
-- Datar; kedalaman dari garis rambut dan permukaan berlapis, bayangan hanya untuk lapisan mengambang.
+- Kartu diam berbayang tipis; kaca (tembus + kabur) hanya untuk lapisan yang dilewati isi saat digulir.
 - Angka tabular dan nomor dokumen mono; nominal rata kanan.
 - Terang dan gelap setara; mode mengikuti sistem kecuali dipilih.
 
 ## Colors
 
-Palet dingin dan tertahan: satu biru logo, netral abu-biru, dan lima nada semantik yang tidak pernah dipinjam merek.
+Palet netral dan tertahan: satu biru, abu tanpa rona, dan lima nada semantik yang tidak pernah dipinjam merek.
 
 ### Primary
-- **Biru SP** (`primary`): warna logo CV. Surya Perkasa. Tombol utama (satu per kelompok aksi), tautan, cincin fokus,
-  langkah aktif. Hover dan tekan menggelap (`primary-hover`, `primary-active`).
-- **Biru Kabut** (`brand-tint`, `brand-tint-strong`): latar hover tombol sekunder/tersier, baris terpilih, navigasi aktif.
+- **Biru Aksi** (`primary`): isi tombol utama (satu per kelompok aksi), cincin fokus, langkah aktif, kotak centang. Hover dan tekan
+  menggelap (`primary-hover`, `primary-active`).
+- **Biru Teks** (`brand-text`, token CSS `--brand`): tautan dan teks biru; lebih gelap supaya tetap ≥ 4,5:1 di atas Biru Kabut.
+- **Biru SP** (`logo`, token CSS `--brand-600`): logo, panel merek halaman masuk, warna PWA. Tidak dipakai untuk kontrol.
+- **Biru Kabut** (`brand-tint`, `brand-tint-strong`): latar hover tombol tersier, baris terpilih, navigasi aktif, ikon tile.
 
 ### Neutral
-- **Kanvas Abu Dingin** (`canvas`): latar halaman di belakang panel.
+- **Kanvas** (`canvas`): latar halaman, bilah atas, dan di belakang menu samping.
+- **Trek** (`track`): alas kontrol segmen; pilihan aktifnya pil putih.
 - **Kertas** (`surface`), **Kertas Bayang** (`surface-2`, `surface-3`): panel, sel kepala tabel, isian baca-saja.
 - **Tinta** (`ink`), **Tinta Redup** (`ink-muted`), **Tinta Halus** (`ink-subtle`): teks utama, label, meta.
   `ink-disabled` hanya untuk kontrol nonaktif, tidak untuk teks yang harus dibaca.
@@ -198,7 +209,7 @@ Palet dingin dan tertahan: satu biru logo, netral abu-biru, dan lima nada semant
   **Abu Netral** (`neu`): belum mulai, nonaktif. Masing-masing punya `-bg` (latar badge/strip) dan `-solid` (ikon, grafik).
 
 ### Named Rules
-**The One Voice Rule.** Biru SP adalah satu-satunya aksen. Tidak ada gradien, tidak ada aksen kedua, tidak ada ungu
+**The One Voice Rule.** Biru adalah satu-satunya aksen. Tidak ada gradien, tidak ada aksen kedua, tidak ada ungu
 dekoratif. Nila `info` hanya muncul sebagai nada status.
 
 **The Brand ≠ Status Rule.** Status tidak pernah memakai biru merek, dan tombol tidak pernah memakai hijau/merah kecuali
@@ -208,20 +219,20 @@ aksi merusak (`negative`).
 
 ## Typography
 
-**Body Font:** Plus Jakarta Sans (fallback Segoe UI, system-ui)
+**Body Font:** Inter (fallback system-ui, Segoe UI)
 **Label/Mono Font:** Geist Mono (fallback ui-monospace, Cascadia Mono, Consolas)
 
-**Character:** Satu keluarga sans yang hangat tapi rapat untuk semua hal; mono hanya untuk identitas dokumen. Hierarki
-dibangun dari bobot (600–700) dan ukuran, bukan dari warna.
+**Character:** Satu keluarga sans netral dengan angka tabular yang rapat untuk semua hal; mono hanya untuk identitas dokumen. Hierarki
+dibangun dari bobot (550–700) dan ukuran, bukan dari warna.
 
 ### Hierarchy
-- **Display** (600, 2rem/2.5rem, −0.02em): judul Beranda saja.
-- **KPI** (700, 2.25rem/2.5rem, tabular): angka tile hanya bila angka itu inti tugas.
-- **Headline** (700, 1.5rem/2rem, −0.015em): `h1` Object Page dan judul halaman.
-- **Title** (650, 1.25rem/1.75rem) dan **Title small** (650, 1rem/1.5rem): judul seksi dan panel.
+- **Display** (700, 2rem/2.5rem, −0.028em): judul Beranda saja.
+- **KPI** (650, 1.875rem/2.25rem, −0.03em, tabular; 1.375rem di kartu ringkas ponsel): angka tile hanya bila angka itu inti tugas.
+- **Headline** (700, 1.5rem/2rem, −0.022em): `h1` Object Page dan judul halaman.
+- **Title** (650, 1.1875rem/1.625rem) dan **Title small** (620, 0.9375rem/1.375rem): judul seksi dan panel.
 - **Body** (400, 0.875rem/1.25rem; 0.9375rem/1.375rem di layar sentuh): isi, sel tabel, isian.
 - **Small** (400, 0.8125rem/1.125rem): bantuan isian, meta daftar.
-- **Label** (600, 0.75rem/1rem, `ink-muted`): label isian, kepala kolom, `dt`.
+- **Label** (500, 0.75rem/1rem, `ink-muted`): label isian, kepala kolom, `dt`.
 - **Mono** (0.92em): nomor faktur/SO/klaim, kode barang, kode outlet.
 
 ### Named Rules
@@ -242,24 +253,33 @@ Kerapatan: Padat (kontrol 32 px, baris 36 px) untuk mouse; Lega (44/48 px) otoma
 Nama teknisnya `html[data-density="compact|cozy"]`; label di layar selalu Otomatis / Padat / Lega. Ponsel
 360–400 px tidak boleh menggulir menyamping; gulir menyamping hanya di dalam wadah tabel.
 
+Ponsel < 600 px: kartu ringkas/saringan (`.fi-kcards`) dua kolom, tugas Beranda berupa baris (ikon, judul, angka di kanan), supaya daftar
+kerja terlihat tanpa menggulir dua layar. Desktop: menu samping bisa disembunyikan (tombol di kiri logo, diingat per peramban) sehingga
+tabel memakai lebar penuh.
+
 ## Elevation & Depth
 
-Datar secara bawaan. Kedalaman di permukaan diam berasal dari garis rambut 1 px dan perbedaan kanvas/kertas; bayangan
-hanya untuk benda yang mengambang di atas isi. Di mode gelap bayangan diganti garis.
+Kartu diam punya garis rambut dan bayangan sangat tipis di kanvas netral; bayangan jelas hanya untuk benda yang mengambang di atas isi.
+Di mode gelap bayangan kartu diganti garis.
 
 ### Shadow Vocabulary
-- **Rambut** (`--shadow-1`: 1–2 px samar + cincin 1 px `line`): panel dan kartu diam.
-- **Mengambang** (`--shadow-2`: 8/24 px): popover, menu, bottom sheet.
-- **Dialog** (`--shadow-3`: 20/52 px): dialog modal di atas scrim.
-- **Bilah** (`--shadow-bar`): footer aksi dan navigasi bawah yang lengket.
+- **Kartu** (`--shadow-1`: cincin 1 px + 8/24 px samar): panel dan kartu diam, menu samping.
+- **Kontrol** (`--shadow-ctl`): tombol sekunder, pil aktif di trek segmen, kotak cari.
+- **Pijar** (`--glow`): tombol utama saja.
+- **Mengambang** (`--shadow-2`: 14/40 px): navigasi bawah ponsel, kartu masuk.
+- **Dialog** (`--shadow-3`: 28/80 px): dialog modal dan menu.
+- **Bilah** (`--shadow-bar`): footer aksi yang lengket.
 
 ### Named Rules
-**The Flat-At-Rest Rule.** Panel diam tidak terangkat; hover tidak menambah bayangan.
+**The Flat-At-Rest Rule.** Hover tidak menambah bayangan; hanya latar yang berubah.
+
+**The Glass-Only-When-Passing Rule.** Kaca (`--glass`, `--glass-track`, 88% pekat + `--blur`) hanya untuk lapisan yang benar-benar dilewati
+isi: footer aksi, anchor bar, menu. Kartu, tabel, isian, dan dialog selalu pekat. `prefers-reduced-transparency` membuat semuanya pekat.
 
 ## Shapes
 
-Lengkung lembut dan konsisten: kontrol 8 px (`md`), isian 6 px (`sm`), panel 12 px (`lg`), sheet 16 px (`xl`), badge
-pil. Tidak ada tepi tebal berwarna di satu sisi kartu; penekanan memakai badge atau strip pesan.
+Lengkung lembut dan konsisten: kontrol 10 px (`md`; 13 px di layar sentuh), isian 9 px (`sm`; 12 px), panel 18 px (`lg`), dialog 22 px,
+sheet 26 px (`xl`), badge 8 px, strip pesan 14 px, tombol ikon bulat. Tidak ada tepi tebal berwarna di satu sisi kartu; penekanan memakai badge atau strip pesan.
 
 ## Components
 
@@ -267,25 +287,33 @@ Aturan perilaku lengkap (varian, keadaan, a11y) ada di `docs/UI_DESIGN_SYSTEM.md
 layar; implementasinya `components/fiori/core.tsx` dan `components/fiori/interactive.tsx`. Ringkasnya:
 
 ### Buttons
-- **Shape:** 8 px, tinggi = `--ctl-h` (32/44 px).
-- **Primary:** Biru SP, teks putih, satu per kelompok aksi; label kata kerja.
-- **Secondary / Tertiary:** kertas + garis kuat / transparan; hover Biru Kabut.
-- **Negative:** teks merah di kertas, hanya untuk aksi merusak.
+- **Shape:** 10 px, tinggi = `--ctl-h` (32/44 px); ditekan menyusut ke 97%.
+- **Primary:** Biru Aksi berpijar, teks putih, satu per kelompok aksi; label kata kerja.
+- **Secondary / Tertiary:** kertas bertinta hitam + bayangan kontrol / teks biru transparan.
+- **Negative:** teks merah di latar merah muda, hanya untuk aksi merusak.
 - **Busy / Disabled:** ikon berputar; nonaktif selalu disertai alasan tertulis.
 
 ### Chips (badge status)
-- **Style:** pil, latar `-bg`, teks nada, selalu ikon + label. Tidak pernah warna saja.
+- **Style:** 8 px, latar `-bg`, teks nada, selalu ikon + label. Tidak pernah warna saja.
 
 ### Cards / Containers
-- **Corner Style:** 12 px. **Background:** kertas. **Shadow Strategy:** Rambut. **Internal Padding:** 16 px.
+- **Corner Style:** 18 px. **Background:** kertas. **Shadow Strategy:** Kartu. **Internal Padding:** 16–18 px. Kepala tabel berupa pil abu
+  di dalam kartunya.
+
+### Segmented (anchor bar, navigasi modul, pengalih)
+- Trek abu, pilihan aktif = pil putih berbayang kontrol. Anchor bar menandai bagian yang sedang dibaca (`aria-current="location"`).
+
+### Alur status
+- Satu baris "✓ Draf — 2 Kirim — 3 Selesai" di wadah ≥ 560 px; angka di atas label di wadah lebih sempit supaya semua tahap terlihat.
 
 ### Inputs / Fields
-- **Style:** garis `field-border`, 6 px, label di atas (Label), tanda wajib merah.
-- **Focus:** garis + cincin 1 px Biru SP. **Error:** garis merah + garis bawah 2 px + pesan berikon.
+- **Style:** garis `field-border`, 9 px, label di atas (Label), tanda wajib merah.
+- **Focus:** garis + cincin 1 px Biru Aksi + lingkar lembut 4 px. **Error:** garis merah + garis bawah 2 px + pesan berikon.
 
 ### Navigation
-- Shell bar 52/56 px dengan logo resmi, cari menu (Ctrl K), menu profil (Mode, Kerapatan, Bantuan, Keluar); navigasi
-  samping berkelompok dari izin; ponsel: drawer + navigasi bawah (Beranda + 3 pintasan peran + Menu).
+- Shell bar 52/56 px di atas kanvas dengan tombol menu samping, logo resmi, cari menu (Ctrl K), menu profil (Mode, Kerapatan, Bantuan, Keluar); navigasi
+  samping berkelompok dari izin berupa kartu mengambang; ponsel: drawer + navigasi bawah berupa pil (Beranda + 3 pintasan peran) dan
+  tombol Menu bulat terpisah, tetap di alur halaman (tidak menutupi isi).
 
 ### Message Strip (signature)
 - Strip berikon dengan nada semantik untuk informasi yang harus terbaca di halaman; galat `role="alert"`.
@@ -303,7 +331,7 @@ layar; implementasinya `components/fiori/core.tsx` dan `components/fiori/interac
 - **Do** pakai data contoh generik (PRINCIPLE A, CABANG A, SALES A) di templat, mock, dan kit.
 
 ### Don't:
-- **Don't** pakai gradien, glassmorphism, neon, glow, atau aksen ungu/sian dekoratif (tema Neon sudah pensiun).
+- **Don't** pakai gradien, neon, kaca di kartu/tabel/isian, pijar selain di tombol utama, atau aksen ungu/sian dekoratif.
 - **Don't** pakai `window.confirm`, `alert`, atau toast untuk galat validasi.
 - **Don't** tampilkan kode status mentah, nama model AI, atau endpoint ke pengguna.
 - **Don't** campur kelas warna Tailwind lama (`text-slate-*`, `bg-[#…]`) di halaman Fiori, atau kelas `fi-*` di halaman lama.

@@ -1,11 +1,11 @@
 /*
- * Tujuan: Shell Fiori ruang kerja: shell bar (logo resmi, cari menu Ctrl K, menu profil), navigasi samping dari izin,
- *   drawer + navigasi bawah ponsel per peran (profil dari ★ grup utama, fallback tebakan izin — S7-3).
+ * Tujuan: Shell Fiori ruang kerja: shell bar (sembunyikan menu samping, logo resmi, cari menu Ctrl K, menu profil), navigasi samping dari
+ *   izin, drawer + navigasi bawah ponsel per peran (profil dari ★ grup utama, fallback tebakan izin — S7-3).
  * Caller: app/(dashboard)/layout.tsx.
- * Dependensi: Better Auth client, RBAC, katalog workspace-navigation, components/fiori (token, SchemeSwitcher), components/super-ai (tombol, panel dimuat saat pertama dibuka).
+ * Dependensi: Better Auth client, RBAC, katalog workspace-navigation, components/fiori (token, SchemeSwitcher, NavToggle), components/super-ai (tombol, panel dimuat saat pertama dibuka).
  * Main Functions: SidebarLayout, useLocalAuthRole, usePermKeys, useUserId; drawer menutup saat kembali ke desktop.
  * Side Effects: Navigasi, sign-out (gagal = pesan di menu profil, tanpa pindah halaman), membuka panel SuPer AI;
- *   preferensi mode/kerapatan lewat SchemeSwitcher.
+ *   preferensi mode/kerapatan lewat SchemeSwitcher, menu samping lewat NavToggle.
  */
 "use client";
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -18,7 +18,7 @@ import { canAccessPathWithKeys } from "@/lib/rbac";
 import { HOME_ITEM, activeNavigationItem, navigationForPermissions, profileFor, roleShortcuts, type WorkspaceGroup, type WorkspaceItem } from "@/config/workspace-navigation";
 import { fioriClass } from "@/components/fiori/Scope";
 import { MessageStrip } from "@/components/fiori/core";
-import { SchemeSwitcher } from "@/components/fiori/interactive";
+import { NavToggle, SchemeSwitcher } from "@/components/fiori/interactive";
 import Dialog from "@/components/ui/Dialog";
 import { BUKA_SUPER_AI, bukaSuperAi, type BukaSuperAi } from "@/components/super-ai/buka";
 import { TombolSuperAi } from "@/components/super-ai/Tombol";
@@ -101,12 +101,13 @@ export default function SidebarLayout({ children, localAuthRole, permKeys, prima
         <SideNav label={label} home={home} groups={groups} activeHref={active?.href} userName={userName} roleLabel={roleLabel} onNavigate={onNavigate} />
     );
 
-    return <div className="fi-shell">
+    return <div className={`${fioriClass} fi-shell`}>
         <a className={`${fioriClass} fi-skip`} href="#workspace-content">Langsung ke konten</a>
         <header className={`${fioriClass} fi-shellbar`}>
             <button type="button" className="fi-btn fi-btn--icon fi-shell-menubtn" aria-label="Buka menu navigasi" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}>
                 <Menu className="fi-icon" aria-hidden />
             </button>
+            <NavToggle />
             <Link href="/" prefetch={false} className="fi-logo" aria-label="CV. Surya Perkasa, ke Beranda" />
             <span className="fi-apptitle">Ruang Kerja</span>
             <button type="button" className="fi-shell-search" popoverTarget="fi-menu-search" aria-keyshortcuts="Control+K">
@@ -169,12 +170,14 @@ export default function SidebarLayout({ children, localAuthRole, permKeys, prima
         </main>
         {asisten && <PermKeysContext.Provider value={keys}><PanelSuperAi userId={userId} tampil={asistenTampil} minta={asisten.minta} onTutup={tutupAsisten} /></PermKeysContext.Provider>}
         <nav className={`${fioriClass} fi-bnav`} aria-label="Navigasi utama">
-            {[...home, ...roleShortcuts(keys, items, 3, profile)].map(item => {
-                const Icon = item.icon;
-                return <Link key={item.href} href={item.href} prefetch={false} title={item.name} aria-current={active?.href === item.href ? "page" : undefined}>
-                    <Icon className="fi-icon" aria-hidden /><span>{item.short ?? item.name.split(" ")[0]}</span>
-                </Link>;
-            })}
+            <div className="fi-bnav-tabs">
+                {[...home, ...roleShortcuts(keys, items, 3, profile)].map(item => {
+                    const Icon = item.icon;
+                    return <Link key={item.href} href={item.href} prefetch={false} title={item.name} aria-current={active?.href === item.href ? "page" : undefined}>
+                        <Icon className="fi-icon" aria-hidden /><span>{item.short ?? item.name.split(" ")[0]}</span>
+                    </Link>;
+                })}
+            </div>
             <button type="button" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><Menu className="fi-icon" aria-hidden /><span>Menu</span></button>
         </nav>
     </div>;
