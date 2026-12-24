@@ -6,11 +6,12 @@
  *   simpanStokWebhook (webhook Accurate), sisaBelumLunasAccurate + calonHantuSisa + selisihSisa + catatSapuanSisa/bacaSapuanSisa (sapuan sisa tagihan, webhook-backfill ?hantu=sisa).
  * Side Effects: HTTP baca, cache (faktur/retur yang terbukti dihapus di Accurate ikut dibuang) dan verifikasi realisasi.
  * Catatan Audit F3: dulu onConflictDoNothing (data lama tak pernah ter-update) — kini upsert penuh.
- * ponytail: full resync tiap run (throttled 150ms/halaman); delta sync via lastUpdate kalau volume mulai berat.
+ * Faktur (baca penuh lebih dari satu jam): satu putaran PENUH per hari, putaran sesudahnya hanya yang berubah sejak itu
+ *   (sejakSapuanPenuh). Modul lain selalu penuh; semuanya di bawah 5 menit.
  */
 import { db, pool } from "./db";
 import { syncState, branch, accurateAutoNumber, accurateUnit, accurateEmployee, item, customer, salesInvoiceCache, salesReturnCache, salesInvoiceLineChange } from "../db/schema";
-import { parseAccurateDateTime } from "./accurate-invoice";
+import { keWaktuAccurate, parseAccurateDateTime } from "./accurate-invoice";
 import { matchBranchAutoNumbers } from "./branch-auto-number";
 import { and, eq, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { recordInvoiceRealization } from "./program-realization-store";
@@ -940,6 +941,23 @@ async function linkBranchAutoNumbers() {
  */
 const kunciModul = (moduleName: SyncModuleName) => `sync-modul:${moduleName}`;
 
+/** Baris sync_state: jam MULAI sapuan penuh faktur terakhir; `idle` = sapuannya tuntas. Bukan modul syncModule. */
+const MODUL_FAKTUR_PENUH = "sales_invoice_penuh";
+
+/**
+ * Batas bawah lastUpdate untuk putaran faktur yang hanya membaca perubahan, atau null = putaran ini harus penuh.
+ * Putaran pertama sesudah pukul 05.00 WITA selalu penuh (jadwal 05.15), sisanya hanya perubahan (11.15, 17.15, 23.15). Umur faktur (age) dan
+ * status yang bergeser karena tanggal ikut putaran penuh, karena lastUpdate-nya tidak maju.
+ * Selalu dihitung dari awal sapuan penuh (bukan dari putaran terakhir) supaya putaran yang gagal di tengah tertutup putaran berikutnya.
+ * −10 menit = selisih jam server Accurate, sama dengan jendelaCari (lib/invoice-search).
+ */
+export function sejakSapuanPenuh(penuh: { lastSyncTimestamp: string | null; status: string | null } | undefined, kini: Date): string | null {
+    const mulai = Date.parse(penuh?.lastSyncTimestamp ?? "");
+    const jam5 = kini.getTime() - ((kini.getTime() - 21 * 3_600_000) % 86_400_000); // pukul 05.00 WITA terakhir = 21.00 UTC
+    if (penuh?.status !== "idle" || !(mulai >= jam5)) return null;
+    return keWaktuAccurate(new Date(mulai - 10 * 60_000));
+}
+
 // 3. syncModule: orchestrator dengan checkpoint per halaman + watermark selesai. `tunggu` disuntik untuk uji.
 export async function syncModule(moduleName: SyncModuleName, creds: AccurateCredentials, tunggu: (ms: number) => Promise<void> = delay) {
     const mod = SYNC_MODULES[moduleName];
@@ -988,11 +1006,26 @@ async function jalankanModul(moduleName: SyncModuleName, mod: (typeof SYNC_MODUL
     // dan sapuan nol, padahal lastSyncTimestamp tetap dicap baru — "per sinkron HH:MM" di pemilih barang lebih segar dari isinya (12 Nov 2026).
     // `terlihat` = id yang muncul di daftar GD01 putaran ini.
     const terlihat = moduleName === "item_stock" ? new Set<number>() : null;
-    const mulai = terlihat ? 1 : state.lastPage ?? 1;
+    let mulai = terlihat ? 1 : state.lastPage ?? 1;
+    let endpoint = mod.endpoint;
+    let sejak: string | null = null;
+    if (moduleName === "sales_invoice") {
+        const [penuh] = await db.select().from(syncState).where(eq(syncState.module, MODUL_FAKTUR_PENUH)).limit(1);
+        sejak = sejakSapuanPenuh(penuh, new Date(startedAt));
+        if (sejak) {
+            mulai = 1; // daftar perubahan selalu dibaca dari awal; nomor halaman tersimpan milik daftar lain
+            endpoint += `?${new URLSearchParams({ "filter.lastUpdate.op": "GREATER_EQUAL_THAN", "filter.lastUpdate.val": sejak, "sp.sort": "id|asc" })}`;
+        } else if (mulai === 1 || penuh?.status !== "syncing") {
+            // Sapuan penuh baru. Lanjutan sapuan yang terputus tetap memakai jam mulai aslinya.
+            mulai = 1;
+            const isi = { lastSyncTimestamp: new Date(startedAt).toISOString(), status: "syncing", updatedAt: new Date() };
+            await db.insert(syncState).values({ module: MODUL_FAKTUR_PENUH, ...isi }).onConflictDoUpdate({ target: syncState.module, set: isi });
+        }
+    }
     // Halaman yang sedang dibaca/diproses — dilaporkan bila gagal (dulu penyebab tidak tercatat di mana pun: cron `curl -f` membuang badan 502).
     let halaman = mulai;
     try {
-        const paginator = AccuratePaginator(mod.endpoint, creds, mulai, mod.fields, tunggu);
+        const paginator = AccuratePaginator(endpoint, creds, mulai, mod.fields, tunggu);
         for await (const chunk of paginator) {
             halaman = chunk.page;
             if (chunk.data.length > 0) {
@@ -1021,6 +1054,9 @@ async function jalankanModul(moduleName: SyncModuleName, mod: (typeof SYNC_MODUL
             ? await linkBranchAutoNumbers()
             : 0;
 
+        if (moduleName === "sales_invoice" && !sejak) {
+            await db.update(syncState).set({ status: "idle", updatedAt: new Date() }).where(eq(syncState.module, MODUL_FAKTUR_PENUH));
+        }
         await db.update(syncState).set({
             status: "idle",
             lastPage: 1,
@@ -1032,7 +1068,7 @@ async function jalankanModul(moduleName: SyncModuleName, mod: (typeof SYNC_MODUL
         if (takDikenal.tagTakDikenal) console.warn(`[sync] ${moduleName}: tag charField2 tanpa cabang -> tidak bisa diorder: ${JSON.stringify(tagTakDikenal)}`);
         const durationMs = Date.now() - startedAt;
         // Putaran yang mulai di halaman > 1 menyambung putaran sebelumnya yang gagal: halaman awalnya dibaca pada putaran itu, bukan sekarang.
-        console.log(`[sync] ${moduleName} selesai: halaman ${mulai}-${halaman - 1}, ${totalRows} baris, ${durationMs} ms${mulai > 1 ? " (lanjutan putaran sebelumnya)" : ""}`);
+        console.log(`[sync] ${moduleName} selesai: halaman ${mulai}-${halaman - 1}, ${totalRows} baris, ${durationMs} ms${mulai > 1 ? " (lanjutan putaran sebelumnya)" : ""}${sejak ? ` (hanya yang berubah sejak ${sejak})` : ""}`);
         return { success: true, message: `Sync ${moduleName} selesai`, rows: totalRows, durationMs, ...(matched ? { branchAutoNumberLinked: matched } : {}), ...takDikenal };
     } catch (e) {
         // sebab(): alasan Postgres didahulukan — pesan Drizzle "Failed query ... params:" memuat data faktur/pelanggan.

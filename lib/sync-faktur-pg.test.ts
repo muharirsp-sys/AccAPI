@@ -2,7 +2,7 @@
  * sync_state disalin `LIKE public.*` + kolom 0036 sales_invoice + 0051, DROP di akhir). Accurate dipalsukan lewat globalThis.fetch; titik masuk ASLI
  * lib/sync.ts syncModule. Dibuktikan: list.do yang sama tidak menulis ulang baris (xmin tetap) dan synced_at tidak maju — termasuk faktur
  * yang raw_data-nya dari detail.do (dulu SELALU dianggap berubah: 303 rb baris/putaran di produksi); sisa/umur berubah = ditulis + rincian
- * dipertahankan; putaran kedua modul yang sama dilewati tanpa menyentuh sync_state; halaman gagal tercatat di log dan sync_state.
+ * dipertahankan; sesudah sapuan penuh hari itu hanya faktur yang berubah yang diminta; putaran kedua modul yang sama dilewati tanpa menyentuh sync_state; halaman gagal tercatat di log dan sync_state.
  * Data contoh generik. Tanpa env dilewati. */
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -38,7 +38,11 @@ function palsukan(halaman: Array<Array<Record<string, unknown>>>, gagal?: number
     }) as typeof fetch;
     return diminta;
 }
-const jalan = () => sync.syncModule("sales_invoice", CREDS, tanpaJeda);
+/** Satu putaran PENUH: tanda sapuan hari ini dihapus dulu, kecuali sapuannya terputus (harus dilanjutkan). */
+const jalan = async () => {
+    await pool.query(`DELETE FROM sync_state WHERE module = 'sales_invoice_penuh' AND status = 'idle'`);
+    return sync.syncModule("sales_invoice", CREDS, tanpaJeda);
+};
 const jejak = async (id: number) => (await pool.query(`SELECT xmin::text AS xmin, synced_at, outstanding::float AS sisa, age, jumlah_item,
     (raw_data #>> '{}') LIKE '%detailItem%' AS rinci FROM sales_invoice WHERE id = $1`, [id])).rows[0];
 const status = async () => (await pool.query(`SELECT status, last_page FROM sync_state WHERE module = 'sales_invoice'`)).rows[0];
@@ -157,4 +161,62 @@ test("halaman gagal: tercatat di log dan sync_state, putaran berikut melanjutkan
     } finally {
         console.error = errAsli; console.warn = warnAsli; console.log = logAsli;
     }
+});
+
+test("sejakSapuanPenuh: putaran pertama sesudah 05.00 WITA penuh, sisanya hanya perubahan", { skip: pgSkip }, () => {
+    const s = (mulai: string | null, kini: string, status = "idle") => sync.sejakSapuanPenuh({ lastSyncTimestamp: mulai, status }, new Date(kini));
+    const pagi = "2026-12-24T21:15:00.000Z"; // 25 Des 05.15 WITA
+    assert.equal(s(pagi, "2026-12-25T03:15:00Z"), "25/12/2026 04:05:00", "11.15 WITA: sejak 05.05 WITA = 04.05 WIB");
+    assert.equal(s(pagi, "2026-12-25T15:15:00Z"), "25/12/2026 04:05:00", "23.15 WITA");
+    assert.equal(s(pagi, "2026-12-25T21:15:00Z"), null, "05.15 WITA besoknya penuh lagi");
+    assert.equal(s("2026-12-25T03:15:00.000Z", "2026-12-25T21:15:00Z"), null, "sapuan penuh yang sempat telat ke siang kembali ke pagi");
+    assert.equal(s(pagi, "2026-12-25T03:15:00Z", "syncing"), null, "sapuan penuh belum tuntas");
+    assert.equal(s(null, "2026-12-25T03:15:00Z"), null);
+    assert.equal(sync.sejakSapuanPenuh(undefined, new Date()), null);
+});
+
+test("sesudah sapuan penuh: hanya perubahan yang diminta; sapuan yang terputus dilanjutkan dengan jam mulai aslinya", { skip: pgSkip }, async () => {
+    const penuh = async () => (await pool.query(`SELECT status, last_sync_timestamp AS mulai FROM sync_state WHERE module = 'sales_invoice_penuh'`)).rows[0];
+    const url: URL[] = [];
+    const rekam = (halaman: Array<Array<Record<string, unknown>>>, gagal?: number) => {
+        palsukan(halaman, gagal);
+        const palsu = globalThis.fetch;
+        url.length = 0;
+        globalThis.fetch = (async (u: string | URL) => { url.push(new URL(String(u))); return palsu(u); }) as typeof fetch;
+    };
+    const biasa = () => sync.syncModule("sales_invoice", CREDS, tanpaJeda);
+    await pool.query(`DELETE FROM sync_state`);
+
+    const errAsli = console.error, warnAsli = console.warn;
+    console.error = console.warn = () => {};
+    try {
+        rekam([[baris(1, 40_000, 23)], [baris(2, 0, 3)]], 2);
+        assert.equal((await biasa()).success, false);
+        const awal = await penuh();
+        assert.equal(awal.status, "syncing");
+        rekam([[baris(1, 40_000, 23)], [baris(2, 0, 3)]]);
+        assert.equal((await biasa()).success, true);
+        assert.deepEqual(url.map((u) => u.searchParams.get("sp.page")), ["2"], "lanjut dari halaman gagal");
+        assert.equal(url[0].searchParams.has("filter.lastUpdate.val"), false);
+        assert.deepEqual(await penuh(), { status: "idle", mulai: awal.mulai }, "jam mulai = saat halaman 1 dibaca, bukan saat dilanjutkan");
+
+        // Putaran perubahan yang gagal di halaman 2 tidak boleh membuat putaran berikutnya melewati halaman 1.
+        rekam([[baris(1, 0, 23)], [baris(5, 9_000, 0)]], 2);
+        assert.equal((await biasa()).success, false);
+        rekam([[baris(1, 0, 23)], [baris(5, 9_000, 0)]]);
+        assert.equal((await biasa()).success, true);
+        assert.deepEqual(url.map((u) => u.searchParams.get("sp.page")), ["1", "2"]);
+        assert.equal(url[0].searchParams.get("filter.lastUpdate.op"), "GREATER_EQUAL_THAN");
+        assert.equal(url[0].searchParams.get("filter.lastUpdate.val"), sync.sejakSapuanPenuh({ lastSyncTimestamp: awal.mulai, status: "idle" }, new Date(awal.mulai)));
+        assert.equal((await jejak(1)).sisa, 0);
+        assert.equal((await jejak(5)).sisa, 9_000);
+
+        // Gagal di tengah putaran perubahan lalu hari berganti: sapuan penuh mulai dari halaman 1, bukan dari nomor halaman daftar perubahan.
+        await pool.query(`UPDATE sync_state SET last_page = 2, status = 'error' WHERE module = 'sales_invoice'`);
+        await pool.query(`UPDATE sync_state SET last_sync_timestamp = '2026-01-01T00:00:00.000Z' WHERE module = 'sales_invoice_penuh'`);
+        rekam([[baris(1, 0, 24)], [baris(2, 0, 4)]]);
+        assert.equal((await biasa()).success, true);
+        assert.deepEqual(url.map((u) => u.searchParams.get("sp.page")), ["1", "2"]);
+        assert.equal(url[0].searchParams.has("filter.lastUpdate.val"), false);
+    } finally { console.error = errAsli; console.warn = warnAsli; }
 });
