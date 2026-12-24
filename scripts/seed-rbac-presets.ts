@@ -93,6 +93,12 @@ const PRESETS: Array<{ name: string; desc: string; keys: string[] }> = [
         ],
     },
     {
+        name: "Tax", desc: "Tim Tax: periksa dan putuskan PPN/PPh berkas klaim", keys: [
+            ...k("dashboard", ["view"]),
+            ...k("claim_workflow", ["view", "tax_review"]),
+        ],
+    },
+    {
         name: "OM", desc: "Operational Manager — approve akhir OPC", keys: [
             ...k("dashboard", ["view"]),
             ...k("off_program_control", ["view", "om_approve", "om_cancel"]),

@@ -1,8 +1,8 @@
 /*
  * Tujuan: List + Create Claim Submission untuk Phase R7b.
  *         Read access mengikuti `canActorReadClaimWorkflow`. Create
- *         hanya admin/claim, dan hanya saat workflow status
- *         `Draft` / `Need Revision`.
+ *         hanya admin/claim, dan hanya selagi masih ada berkas
+ *         `Draft` / `Need Revision` (kunci per berkas, Q236).
  * Caller: UI claim-workflow detail page (R7b dan ke depan), serta
  *         tooling internal yang ingin mempersiapkan multi-submission
  *         tanpa menunggu UI.
@@ -13,8 +13,7 @@
  *          submission tunggal di workflow.
  *
  * Phase R7b — Submission grouping + item assignment:
- *   - Dokumen / payment / close TIDAK pindah ke level submission di R7b.
- *     Route ini hanya menambah container No Claim baru.
+ *   - Route ini hanya menambah berkas (No Claim) kosong.
  *   - Default submission yang dibuat oleh migration R7a tetap valid;
  *     POST baru hanya menambah submission tambahan.
  *   - Item belum di-link ke submission baru saat create. Assignment
@@ -31,12 +30,13 @@ import {
     claimSubmissionScopes,
     claimSubmissionStatuses,
     claimWorkflowStatuses,
-    isSubmissionEditableWorkflowStatus,
+    lockClaimWorkflow,
     NO_CLAIM_MAX_LENGTH,
     requireClaimSession,
     SCOPE_LABEL_MAX_LENGTH,
     writeClaimAudit,
 } from "@/lib/claim-workflow";
+import { berkasTerbuka } from "@/lib/claim-workflow/tax";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 
 type Context = { params: Promise<{ id: string }> };
@@ -172,6 +172,7 @@ export async function POST(request: Request, context: Context) {
         const { id } = await context.params;
 
         const result = await db.transaction(async (tx) => {
+            await lockClaimWorkflow(tx, id);
             const [workflow] = await tx
                 .select()
                 .from(claimWorkflow)
@@ -188,12 +189,14 @@ export async function POST(request: Request, context: Context) {
                     },
                 } as const;
             }
-            if (!isSubmissionEditableWorkflowStatus(workflow.status)) {
+            // Berkas baru hanya berguna selagi masih ada isi yang bisa dipindah ke sana.
+            const statusBerkas = await tx.select({ status: claimSubmission.status }).from(claimSubmission).where(eq(claimSubmission.claimWorkflowId, id));
+            if (statusBerkas.length && !statusBerkas.some((b) => berkasTerbuka(b.status))) {
                 return {
                     error: {
                         status: 409,
-                        code: "CLAIM_SUBMISSION_WORKFLOW_LOCKED",
-                        message: "Submission baru hanya dapat dibuat saat workflow Draft atau Need Revision.",
+                        code: "CLAIM_SUBMISSION_LOCKED",
+                        message: "Semua berkas klaim ini sudah ditandai siap atau dikirim; berkas baru tidak bisa dibuat.",
                     },
                 } as const;
             }

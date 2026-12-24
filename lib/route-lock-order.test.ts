@@ -27,9 +27,8 @@ const CLAIM_ROUTES = [
     `${SUB}/payments/[paymentId]/void/route.ts`,
     `${SUB}/close/route.ts`,
     `${SUB}/route.ts`,
-    `${SUB}/claim-letter/route.ts`,
-    `${SUB}/receipt/route.ts`,
-    `${SUB}/summary/route.ts`,
+    `${CW}/no-claim/route.ts`,
+    `${CW}/submissions/route.ts`,
     `${CW}/submissions/from-items/route.ts`,
     `${SUB}/items/route.ts`,
     `${CW}/items/[itemId]/route.ts`,
@@ -63,6 +62,22 @@ for (const [routes, lock] of [[CLAIM_ROUTES, CLAIM_LOCK], [OFF_ROUTES, OFF_LOCK]
         });
     }
 }
+
+// Status, dokumen, dan putusan Tax per berkas ditulis di lib (rutenya hanya memanggil).
+for (const [berkas, jumlah, lock] of [
+    ["lib/claim-workflow/berkas-db.ts", 2, /^const \{ workflow, berkas \} = await kunciKlaim\(tx, workflowId\);/],
+    ["lib/claim-workflow/tax-db.ts", 1, /^await lockClaimWorkflow\(tx, workflowId\);/],
+] as const) {
+    test(`kunci klaim = pernyataan pertama transaksi: ${berkas}`, () => {
+        const firsts = firstStatements(readFileSync(`${ROOT}${berkas}`, "utf8"));
+        assert.equal(firsts.length, jumlah, "daftar penjaga basi?");
+        firsts.forEach((first, i) => assert.match(first, lock, `transaksi #${i + 1} dimulai dengan: ${first}`));
+    });
+}
+test("kunciKlaim mengunci klaim sebelum membaca apa pun", () => {
+    const src = readFileSync(`${ROOT}lib/claim-workflow/berkas-db.ts`, "utf8");
+    assert.match(src, /async function kunciKlaim\([^\n]+\{\r?\n\s+await lockClaimWorkflow\(tx, workflowId\);/);
+});
 
 test(`kunci batch = pernyataan pertama transaksi: ${BATCH_ROUTE}`, () => {
     const firsts = firstStatements(readFileSync(`${ROOT}${BATCH_ROUTE}`, "utf8"));

@@ -58,6 +58,7 @@ async function sebagai<T>(role: string, keys: string[], fn: () => Promise<T>, op
         // detail Claim Workflow = from(claimWorkflow).leftJoin(offBatch).where().
         leftJoin: () => ({ where: async () => (t === claimWorkflow ? [{ workflow: WF, offNoPengajuan: "001/PA/09/2026" }] : grup),
             orderBy: () => ({ limit: async () => (t === offAuditLog ? audit : []) }) }),
+        innerJoin: () => ({ where: () => baris([]) }), // berkas klaim (muatBerkas): klaim uji ini tanpa berkas
         where: () => baris(isi(t)),
     }) }) });
     Object.defineProperty(db, "transaction", { configurable: true, value: () => { throw new Error("TIDAK BOLEH menulis DB"); } });

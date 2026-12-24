@@ -374,9 +374,6 @@ export async function GET(request: Request) {
                     id: claimWorkflow.id,
                     offBatchId: claimWorkflow.offBatchId,
                     status: claimWorkflow.status,
-                    claimLetterPdfPath: claimWorkflow.claimLetterPdfPath,
-                    summaryPdfPath: claimWorkflow.summaryPdfPath,
-                    receiptPdfPath: claimWorkflow.receiptPdfPath,
                 })
                 .from(claimWorkflow)
                 .where(inArray(claimWorkflow.offBatchId, allBatchIds));
@@ -391,6 +388,9 @@ export async function GET(request: Request) {
                         claimWorkflowId: claimSubmission.claimWorkflowId,
                         noClaim: claimSubmission.noClaim,
                         totalClaim: claimSubmission.totalClaim,
+                        claimLetterPdfPath: claimSubmission.claimLetterPdfPath,
+                        summaryPdfPath: claimSubmission.summaryPdfPath,
+                        receiptPdfPath: claimSubmission.receiptPdfPath,
                         itemCount: sql<number>`(SELECT COUNT(*) FROM claim_workflow_item WHERE claim_submission_id = ${claimSubmission.id})`,
                     })
                     .from(claimSubmission)
@@ -421,7 +421,7 @@ export async function GET(request: Request) {
                 const activeSubs = subs.filter((s) => Number(s.totalClaim || 0) > 0 || Number(s.itemCount || 0) > 0);
                 const noClaimFilled = activeSubs.filter((s) => String(s.noClaim || "").trim().length > 0);
                 const uniqueNoClaims = [...new Set(noClaimFilled.map((s) => String(s.noClaim || "").trim()).filter(Boolean))];
-                const hasDocs = Boolean(wf.claimLetterPdfPath && wf.summaryPdfPath && wf.receiptPdfPath);
+                const hasDocs = activeSubs.length > 0 && activeSubs.every((s) => s.claimLetterPdfPath && s.summaryPdfPath && s.receiptPdfPath);
                 claimAggregateMap.set(row.id, {
                     claimWorkflowId: wf.id,
                     claimWorkflowStatus: wf.status,

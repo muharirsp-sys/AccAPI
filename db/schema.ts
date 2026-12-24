@@ -1523,6 +1523,30 @@ export const claimSubmission = pgTable("claim_submission", {
     statusIdx: index("idx_claim_submission_status").on(table.status),
 }));
 
+// Pemeriksaan Tax per berkas klaim (0067, owner 6 Nov 2026, Q236/Q237): kirim = versi baru + potret isinya; setujui/kembalikan menunjuk versi itu. Append-only;
+// tahap dihitung lib/claim-workflow/tax.ts, tidak disimpan. claim_submission_id tanpa FK karena berkas asal dihapus saat dua berkas digabung.
+export const claimTaxReview = pgTable("claim_tax_review", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    claimWorkflowId: text("claim_workflow_id").notNull().references(() => claimWorkflow.id),
+    claimSubmissionId: text("claim_submission_id").notNull(),
+    versi: integer("versi").notNull(),
+    jenis: text("jenis").$type<"kirim" | "setujui" | "kembalikan">().notNull(),
+    sidik: text("sidik").notNull(),
+    isi: jsonb("isi"), // hanya kirim: lib/claim-workflow/tax IsiTax
+    catatan: text("catatan"),
+    oleh: text("oleh").notNull(),
+    olehNama: text("oleh_nama"),
+    pada: timestamp("pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+    index("idx_claim_tax_review_workflow").on(t.claimWorkflowId, t.id),
+    uniqueIndex("uq_claim_tax_review_kirim").on(t.claimSubmissionId, t.versi).where(sql`jenis = 'kirim'`),
+    uniqueIndex("uq_claim_tax_review_putusan").on(t.claimSubmissionId, t.versi).where(sql`jenis <> 'kirim'`),
+    check("claim_tax_review_jenis", sql`${t.jenis} IN ('kirim', 'setujui', 'kembalikan') AND ${t.versi} >= 1`),
+    check("claim_tax_review_isi", sql`(${t.jenis} = 'kirim') = (${t.isi} IS NOT NULL) AND (${t.isi} IS NULL OR coalesce(${t.isi} @? '$.items[0]', false))`),
+    check("claim_tax_review_catatan", sql`${t.jenis} <> 'kembalikan' OR btrim(coalesce(${t.catatan}, '')) <> ''`),
+    check("claim_tax_review_pelaku", sql`btrim(${t.oleh}) <> '' AND btrim(${t.sidik}) <> ''`),
+]);
+
 // ============================================================
 // Insentif Sales Module — new tables (add-on)
 // ============================================================

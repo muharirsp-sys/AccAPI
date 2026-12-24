@@ -83,8 +83,9 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 | Pengajuan OPC | `off_batch.status` + `sm_status`, `claim_status`, `om_status`, `finance_status`, `final_status`, `locked` | lihat `lib/off-program-control/constants.ts` | sebagian | Gerbang server di `lib/off-program-control/workflow.ts` (`canSubmitBatch`, `canReviewSm`, `canReviewClaim`, `canDecideOm`, `canProcessFinancePayment`, `canOpenFinalClaim`). Tulisnya masih baca-lalu-tulis per route. Antrean Klaim di layar memakai `canReviewClaim` yang sama; predikat SM/OM di `lib/opc-ui.ts` masih salinan. |
 | Refund OPC | `off_refund.status`, `off_batch.refund_status` | Pending → Verified / Rejected | tersebar | `app/api/off-program-control/**/refund/route.ts`. |
 | Tutup periode | `off_period_closure.status` | Terbuka, Ditutup | tersebar | `app/api/off-program-control/periods/route.ts`. |
-| Claim Workflow | `claim_workflow.status` | Draft, Need Revision, Ready to Submit, Submitted to Principal, Partially Paid, Paid, Outstanding, Closed, Cancelled | sebagian | Transisi manual: `claimWorkflowTransitions` di `lib/claim-workflow/constants.ts`. Status bayar: `lib/claim-workflow/submissions.ts`. Closed: route close. Need Revision/Outstanding/Cancelled tidak punya penulis. |
-| Submission klaim | `claim_submission.status` | sama dengan Claim Workflow | sebagian | `lib/claim-workflow/submissions.ts`. |
+| Claim Workflow | `claim_workflow.status` | Draft, Ready to Submit, Submitted to Principal, Partially Paid, Paid, Closed (Need Revision, Outstanding, Cancelled tidak punya penulis) | satu | Tidak pernah ditulis langsung: diturunkan dari berkasnya oleh `deriveWorkflowAggregateStatus` (`lib/claim-workflow/submissions.ts`). Ada berkas di principal = Submitted to Principal; dibayar sebagian = Partially Paid; Paid/Closed hanya bila semua berkas begitu; selain itu tahap berkas yang paling tertinggal. |
+| Berkas klaim (No Claim) | `claim_submission.status` | Draft → Ready to Submit → Submitted to Principal → Partially Paid / Paid → Closed; Ready to Submit → Draft | satu | Transisi manual: `claimWorkflowTransitions` (`lib/claim-workflow/constants.ts`) lewat `ubahStatusBerkas` (`berkas-db.ts`), semua di bawah kunci baris klaim. Status bayar: `recalcSubmissionPaymentTotals`. Closed: route close. Item, No Claim, dan pajak hanya bisa diubah selagi berkasnya Draft / Need Revision. |
+| Pemeriksaan Tax berkas klaim | kejadian di `claim_tax_review` (append-only), tahap diturunkan | tidak perlu; belum dikirim → menunggu → disetujui / dikembalikan; isi berubah = berubah (terkunci, kirim ulang = versi baru) | satu | `lib/claim-workflow/tax.ts` (`tahapTax`, `AKSI_TAX`, `bolehAksiTax`) + unik per versi di DB; tulis di `tax-db.ts` `aksiTax`; uji `lib/claim-workflow/tax{,-pg}.test.ts`. |
 | Permintaan klaim SPV | `spv_sales_claim_request.status` | pending, approved, rejected | tersebar | `app/api/insentif-sales/**/requests/route.ts`. |
 
 ### Lapangan (Form Kontrol)
@@ -233,7 +234,17 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
    (`izin_jurnal`); pembayarannya tetap terposting dan tombol "Buat Jurnal Umum…" muncul. Pembayaran yang diposting sebelum fitur ini
    tidak punya catatan lebih_bayar, jadi tidak pernah dijurnal otomatis. Uji: `lib/jurnal-lebih-bayar.test.ts`,
    `lib/accurate-write-attempt.test.ts` (Postgres), `tests/fiori-finance.spec.ts`.
-14. **Pengiriman: empat status yang berdiri sendiri (owner Q174–Q190, Q1071, Q1074, Q1075; 24 Des 2026).** Aturan murni `lib/pengiriman/aturan.ts`,
+14. **Pemeriksaan Tax dan jalan per berkas di Claim Workflow (owner 6 Nov dan 24 Des 2026; Q236, Q237).** Berkas ber-PPN/PPh dikirim Claim ke
+   Tax; dokumen, Siap dikirim, dan pengiriman berkas itu ditolak (409 `CLAIM_TAX_BELUM_DISETUJUI`) sampai disetujui. Persetujuan mengikat
+   sidik isi (pihak, item, DPP, tarif, nilai PPN/PPh, nilai klaim): isi berubah = tahap "berubah", PDF dihapus, kirim ulang sebagai versi baru;
+   versi lama tetap terbaca. Tax menyetujui isi yang dilihatnya; isi yang sudah berubah = 409 `CLAIM_TAX_BERUBAH`. Mengembalikan wajib catatan.
+   Berkas yang pernah dikirim tetap wajib Tax walau pajaknya dinolkan, dan aturan itu ikut itemnya bila dipindah atau digabung. Yang memutus hanya
+   pemegang `claim_workflow.tax_review` yang bukan Admin, bukan pengelola klaim, bukan pengirim, dan bukan pengubah pajak berkas itu.
+   Status, kunci edit, dokumen, dan pembayaran kini per berkas: satu berkas tertinggal di Draf tidak menahan berkas lain. Berkas yang sudah Siap
+   dikirim atau terkirim tidak ditahan Tax, tetapi pengiriman tetap menuntut No Claim dan tiga PDF. No Claim berganti hanya melepas PDF, bukan persetujuan. PDF gabungan dirakit saat diunduh; rute
+   pembuat PDF satu per satu dihapus. Uji: `lib/claim-workflow/tax.test.ts`, `lib/claim-workflow/tax-pg.test.ts` (Postgres),
+   `lib/claim-workflow-ui.test.ts`, `lib/route-lock-order.test.ts`, `tests/fiori-claim.spec.ts`.
+15. **Pengiriman: empat status yang berdiri sendiri (owner Q174–Q190, Q1071, Q1074, Q1075; 24 Des 2026).** Aturan murni `lib/pengiriman/aturan.ts`,
    tulis `lib/pengiriman/db.ts` (baris perjalanan dikunci `FOR UPDATE` lebih dulu, lalu notanya), tabel 0068.
    - Perjalanan (`kirim_perjalanan.status`): `disusun` → `berangkat` → `kembali` → `ditutup`; `dibatalkan` hanya dari `disusun`. Muatan dibekukan saat berangkat.
    - Hasil kirim (`kirim_nota.hasil`): `menunggu` → `diterima` | `sebagian` | `gagal`. Laporan membawa `kiriman` (id dari ponsel): kiriman ulang = jawaban yang sama,
@@ -242,7 +253,7 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
    - COD (`cod_nominal`, `cod_kasir_*`): dicatat driver → diterima Kasir (orang lain). Tidak membuat pelunasan dan tidak masuk Penutupan Hari Kasir.
    - Tutup perjalanan hanya bila `halanganTutup` kosong (hasil, hitungan barang kembali, nota, COD); pengecualian butuh penanggung jawab dan alasan, dan tetap tercatat.
    Uji: `lib/pengiriman/aturan.test.ts`, `lib/pengiriman/pengiriman-pg.test.ts`, `tests/fiori-pengiriman.spec.ts`.
-15. **Retur dan SRB (owner Q983, Q1016, Q1076–Q1079; 24 Des 2026).** Aturan murni `lib/retur/aturan.ts`, tulis `lib/retur/db.ts`.
+16. **Retur dan SRB (owner Q983, Q1016, Q1076–Q1079; 24 Des 2026).** Aturan murni `lib/retur/aturan.ts`, tulis `lib/retur/db.ts`.
    - Permintaan (`retur_kunjungan.status`): `diajukan` → `disetujui` | `sebagian` | `ditolak` | `dibatalkan`, sekali. Barang yang belum tercatat dibeli boleh diajukan; persetujuannya
      memilih faktur asal toko itu, atau menulis alasan (≥ 10 huruf) bila tidak ada fakturnya.
    - SRB (`srb.status`): `terbit` → `selesai` | `dibatalkan` (hanya bila belum ada yang diambil). Lewat masa berlaku dihitung dari tanggal, tidak disimpan. Satu SRB = satu toko, satu divisi, satu Sales.

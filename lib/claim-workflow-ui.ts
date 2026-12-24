@@ -3,14 +3,15 @@
  *   pratinjau pajak dengan pembulatan yang sama dengan server, daftar periksa penutupan, kalimat riwayat, pola No Claim terbaca,
  *   dan pesan galat muat. Tidak ada logic bisnis baru, hanya penyajian.
  * Caller: app/(dashboard)/claim-workflow/ClaimList.tsx, app/(dashboard)/claim-workflow/[id]/ClaimDetail.tsx, claim-workflow-ui.test.ts.
- * Dependensi: lib/claim-workflow/{constants,calculations} (pure); lib/tampil (tanggalWita, sebabHttp).
- * Main Functions: statusKlaim, tahapKlaim, alurKlaim, umurHari, hitungBaris, syaratTutup, kalimatAudit, polaTerbaca, labelLingkup,
+ * Dependensi: lib/claim-workflow/{constants,calculations,tax} (pure); lib/tampil (tanggalWita, sebabHttp).
+ * Main Functions: statusKlaim, tahapKlaim, alurKlaim, umurHari, hitungBaris, syaratTutup, alasanAksi, pilahBerkas, ringkasStatus, teksBeda, kalimatAudit, polaTerbaca, labelLingkup,
  *   tanggalWita (= lib/tampil), pesanGalat, DOKUMEN.
  * Side Effects: Tidak ada.
  */
 import type { FlowStep, Tone } from "@/components/fiori/core";
-import { claimWorkflowStatuses as S, isLegacyPekaStatus } from "@/lib/claim-workflow/constants";
+import { claimWorkflowStatuses as S, claimWorkflowTransitions, isLegacyPekaStatus } from "@/lib/claim-workflow/constants";
 import { calculateClaimAmount } from "@/lib/claim-workflow/calculations";
+import { berkasTerbuka, bolehAksiTax, type BedaItem, type TahapTax } from "@/lib/claim-workflow/tax";
 import { rupiah } from "@/lib/promo-ui";
 import { sebabHttp, tanggalWita as tanggalWitaBersama } from "@/lib/tampil";
 
@@ -97,6 +98,43 @@ export function syaratTutup(b: BerkasTutup, pembayaranAktif: number): Array<{ la
     ];
 }
 
+/** Satu set badge tahap Tax; labelnya LABEL_TAX (lib/claim-workflow/tax). */
+export const NADA_TAX: Record<TahapTax, Tone> = { tidak_perlu: "neu", belum_dikirim: "warn", menunggu: "info", dikembalikan: "neg", disetujui: "pos", berubah: "warn" };
+
+export type AksiBerkas = "setujui_tax" | "kembalikan_tax" | "kirim_tax" | "siap" | "draf" | "kirim";
+/** Alasan dihitung server (lib/claim-workflow/berkas-db): isi = item dan No Claim, dokumen = isi + Tax, siap = dokumen + tiga PDF; "" = lolos. */
+export type SyaratBerkas = { status: string; tahap: TahapTax; alasan: { isi: string; dokumen: string; siap: string }; alasanPutus: string | null };
+
+const dariStatus = (aksi: keyof typeof claimWorkflowTransitions, status: string) => (claimWorkflowTransitions[aksi].dari as readonly string[]).includes(status);
+
+/** "" = berkas bisa ikut aksi ini, teks = tertahan karena itu, null = bukan tahapnya (tidak disebut). Server memeriksa ulang. */
+export function alasanAksi(aksi: AksiBerkas, b: SyaratBerkas): string | null {
+    if (aksi === "setujui_tax" || aksi === "kembalikan_tax") return b.alasanPutus;
+    if (aksi === "kirim_tax") return berkasTerbuka(b.status) && bolehAksiTax("kirim", b.tahap) ? b.alasan.isi : null;
+    if (aksi === "siap") return dariStatus("mark_ready", b.status) ? b.alasan.siap : null;
+    if (aksi === "kirim") return dariStatus("submit_to_principal", b.status) ? b.alasan.siap : null;
+    return dariStatus("return_to_draft", b.status) ? "" : null;
+}
+
+export function pilahBerkas<T extends SyaratBerkas>(aksi: AksiBerkas, berkas: readonly T[]): { bisa: T[]; tahan: Array<{ b: T; alasan: string }> } {
+    const nilai = berkas.map((b) => ({ b, alasan: alasanAksi(aksi, b) }));
+    return { bisa: nilai.filter((x) => x.alasan === "").map((x) => x.b), tahan: nilai.flatMap(({ b, alasan }) => (alasan ? [{ b, alasan }] : [])) };
+}
+
+const hitung = (teks: readonly string[]) => [...Map.groupBy(teks, (t) => t)].map(([t, isi]) => [t, isi.length] as const);
+/** "2 berkas sedang diperiksa Tax · 1 berkas belum punya No Claim". */
+export const ringkasAlasan = (tahan: ReadonlyArray<{ alasan: string }>) => hitung(tahan.map((t) => t.alasan)).map(([t, n]) => `${n} berkas ${t}`).join(" · ");
+/** "4 Dikirim · 1 Draf" untuk klaim yang berkasnya tidak seragam. */
+export const ringkasStatus = (berkas: ReadonlyArray<{ status: string }>) => hitung(berkas.map((b) => statusKlaim(b.status).label)).map(([t, n]) => `${n} ${t}`).join(" · ");
+
+const RUPIAH_BEDA = new Set(["DPP", "nilai klaim"]);
+/** Satu perubahan antar versi Tax sebagai kalimat: "SRT/1 · TK Cahaya: DPP Rp 1.000 → Rp 2.000". */
+export function teksBeda({ item, jenis, ubah }: BedaItem): string {
+    const nama = [item.noSurat, item.outlet].filter(Boolean).join(" · ") || "Item";
+    if (jenis !== "ubah") return `${nama}: ${jenis === "baru" ? "item baru" : "item keluar"} (${rupiah(item.nilaiKlaim)})`;
+    return `${nama}: ${ubah.map((u) => { const t = (v: unknown) => (v == null || v === "" ? "-" : RUPIAH_BEDA.has(u.kolom) ? rupiah(Number(v)) : typeof v === "number" ? v.toLocaleString("id-ID") : String(v)); return `${u.kolom} ${t(u.dari)} → ${t(u.ke)}`; }).join(", ")}`;
+}
+
 export const DOKUMEN = [
     { key: "claim-letter", label: "Surat klaim", path: "claimLetterPdfPath", at: "claimLetterGeneratedAt" },
     { key: "summary", label: "Ringkasan", path: "summaryPdfPath", at: "summaryGeneratedAt" },
@@ -109,6 +147,9 @@ const AKSI: Record<string, string> = {
     return_to_draft: "Mengembalikan ke draf",
     submit_to_principal: "Mengirim ke principal",
     update_item_tax: "Mengubah pajak item",
+    tax_dikirim: "Mengirim ke Tax untuk pemeriksaan PPN/PPh",
+    tax_disetujui: "Menyetujui PPN/PPh (Tax)",
+    tax_dikembalikan: "Mengembalikan ke Claim (Tax)",
     claim_documents_generated_all: "Membuat surat klaim, ringkasan, dan kwitansi",
     claim_letter_generated: "Membuat surat klaim",
     claim_letter_combined_generated: "Membuat surat klaim gabungan",
@@ -131,12 +172,16 @@ const AKSI: Record<string, string> = {
     claim_closed: "Menutup klaim",
 };
 
+const AKSI_PER_BERKAS = new Set(["mark_ready", "return_to_draft", "submit_to_principal", "claim_documents_generated_all", "tax_dikirim", "tax_disetujui", "tax_dikembalikan"]);
+
 type AuditLike = { action: string; note?: string | null; fromStatus?: string | null; toStatus?: string | null; metadata?: unknown };
 
 /** Baris riwayat sebagai kalimat (bukan kode aksi) + perubahan singkat: status lama → baru, nominal, catatan. */
 export function kalimatAudit(e: AuditLike): { apa: string; ubah?: string } {
     const meta = (e.metadata && typeof e.metadata === "object" ? e.metadata : {}) as Record<string, unknown>;
     const bagian: string[] = [];
+    // Status, dokumen, dan Tax dicatat per berkas; sebut berkas yang mana.
+    if (AKSI_PER_BERKAS.has(e.action) && typeof meta.noClaim === "string" && meta.noClaim) bagian.push(`Berkas ${meta.noClaim}`);
     if (e.fromStatus && e.toStatus && e.fromStatus !== e.toStatus) bagian.push(`${statusKlaim(e.fromStatus).label} → ${statusKlaim(e.toStatus).label}`);
     if (e.action === "update_item_tax" && meta.dpp !== undefined) bagian.push(`DPP ${rupiah(Number(meta.dpp))} · PPN ${meta.ppnRate}% · PPh ${meta.pphRate}%`);
     if (typeof meta.paymentAmount === "number" || typeof meta.paymentAmount === "string") bagian.push(rupiah(Number(meta.paymentAmount)));

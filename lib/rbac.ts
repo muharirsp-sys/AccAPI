@@ -139,6 +139,8 @@ export const permissionActions = [
     "sm", "accounting",
     // Penutupan harian bertingkat (P0.4 4B): label saja, kapabilitas registry kasir; preset role lama tidak berubah.
     "tutup_accounting",
+    // Pemeriksaan Tax klaim (owner 6 Nov 2026): label saja, kapabilitas registry claim_workflow; preset role lama (termasuk admin) tidak mendapatkannya.
+    "tax_review",
     // Kasus antarbagian (P1.5): label saja (registry kasus; bukan AppModule).
     "jks", "master", "order", "promo", "incaso", "finance", "atur",
     // Kamus KPI (P0.6): label saja (registry kpi; bukan AppModule).
@@ -225,6 +227,7 @@ export const actionLabels: Record<PermissionAction, string> = {
     sm: "Setujui sebagai Sales Manager",
     accounting: "Setujui sebagai Accounting dan Berlakukan",
     tutup_accounting: "Selesaikan Bagian Accounting di Penutupan Hari",
+    tax_review: "Setujui atau Kembalikan Pajak Klaim (hanya tim Tax)",
     ...DIVISI,
     atur: "Kepala Bagian: bagi tugas, petugas, dan pemeriksaan",
     lihat: "Lihat (Kamus KPI: angka seluruh perusahaan; Pelanggan 360: divisi sesuai tugas)",

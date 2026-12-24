@@ -52,7 +52,10 @@ export const PERMISSION_REGISTRY = {
         // Owner 3 Nov 2026: item Potong Tagihan dicatat Incaso (nomor faktur), bukan Keuangan; salesman memantau pengajuan principalnya.
         "potong_tagihan", "pantau_sales",
     ],
-    claim_workflow: ["view", "create", "edit", "update", "submit", "approve", "export"],
+    // tax_review (owner 6 Nov 2026) = tim Tax memutus berkas klaim ber-PPN/PPh sebelum dokumennya dibuat. KAPABILITAS: centang modul Claim Workflow tidak
+    //   memberinya. Pengelola klaim dan Admin tetap ditolak server walau tercentang (lib/claim-workflow/tax alasanBukanPemeriksa). Grup "Tax" lewat
+    //   docs/handover/RBAC_PRESET_CLAIM_TAX.sql.
+    claim_workflow: ["view", "create", "edit", "update", "submit", "approve", "export", "tax_review"],
     // S7-1b: create_user/edit_user/delete_user/set_role/set_permission DIPENSIUNKAN -> users.manage (KUNCI_PENSIUN).
     users: ["view", "manage"],
     // Modul yang sebelumnya TIDAK terdaftar di RBAC (temuan Fase 3 — page-guard gap):
@@ -152,12 +155,14 @@ export const KUNCI_PENSIUN: ReadonlySet<string> = new Set([
 /** Kunci kapabilitas yang membuka kiriman ulang ke Accurate (D-14/D-15/D-18), menetapkan nasib faktur
  * tidak pasti (order.resolve_unknown, S6-0d E6), membuka kembali hari Kasir yang terkunci (kasir.buka, K1a), atau membuka DATA PRIBADI
  * KTP semua NOO (form_kontrol.noo_ktp, owner 13 Okt 2026), atau menautkan NOO ke pelanggan Accurate (form_kontrol.noo_tautkan, hanya grup Admin),
- * atau check-in/check-out di luar lokasi toko (form_kontrol.lokasi_bebas, owner 12 Des 2026, hanya grup Admin).
+ * atau check-in/check-out di luar lokasi toko (form_kontrol.lokasi_bebas, owner 12 Des 2026, hanya grup Admin),
+ * atau memutus pajak klaim (claim_workflow.tax_review, owner 6 Nov 2026, hanya grup Tax).
  * UI grup tidak menyalakannya lewat centang modul — harus dicentang satu per satu (AM-057). UI bukan otoritas;
  * backend tetap menegakkan. */
 export const CAPABILITY_KEYS: ReadonlySet<string> = new Set([
     "finance.resolve_unknown", "finance.override_duplicate", "finance.repost_payment", "order.resolve_unknown", "order.robot_dome",
     "kasir.buka", "kasir.tutup_accounting", "form_kontrol.noo_ktp", "form_kontrol.noo_tautkan", "form_kontrol.lokasi_bebas",
+    "claim_workflow.tax_review",
 ]);
 
 const moduleKeys = (mod: PermissionModule) => PERMISSION_REGISTRY[mod].map((a) => `${mod}.${a}`);

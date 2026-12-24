@@ -279,7 +279,7 @@ select.fi-input { appearance:none; background-image:var(--chev); background-posi
 .fi-ftb { position:sticky; bottom:10px; z-index:var(--z-sticky); border-radius:calc(var(--r-md) + 8px); background:var(--glass); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur); box-shadow:var(--shadow-bar); display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px 8px 8px 16px; }
 :is(.fi-fcl, .fi-panel, .fi-sect) .fi-ftb { margin:8px 10px 10px; }
 .fi-ftb-msg { flex:1 1 12rem; font:var(--fs-small); color:var(--ink-subtle); display:flex; align-items:center; gap:6px; min-width:0; }
-@media (max-width:599px) { .fi-ftb { padding:8px; } .fi-ftb-msg { padding:2px 6px 0; } .fi-ftb-msg:empty { display:none; } .fi-ftb .fi-btn--primary { flex:1; } .fi-ftb-msg { flex-basis:100%; } /* pesan di baris sendiri; tombol tidak terjepit sampai meluap */ }
+@media (max-width:599px) { .fi-ftb { padding:8px; } .fi-ftb-msg { padding:2px 6px 0; } .fi-ftb-msg:empty { display:none; } .fi-ftb .fi-btn--primary { flex:1; min-width:max-content; } .fi-ftb-msg { flex-basis:100%; } /* pesan di baris sendiri; tombol utama turun ke baris sendiri bila tulisannya tidak muat */ }
 
 /* ===== Filter bar + bottom sheet ===== */
 .fi-fbar { background:var(--surface); border-radius:var(--r-lg); box-shadow:var(--shadow-1); padding:14px 18px 16px; display:grid; gap:12px; }

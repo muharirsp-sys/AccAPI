@@ -8,7 +8,8 @@
  *   - Update `claim_workflow_item.claim_submission_id` untuk item
  *     terdaftar.
  *   - Recalc totals untuk submission target dan submission lama
- *     (yang ditinggalkan).
+ *     (yang ditinggalkan), dan lepas PDF keduanya karena isinya berubah.
+ *   - Berkas asal dan tujuan harus Draft / Need Revision (kunci per berkas).
  *   - Recalc cache aggregate `claim_workflow` totals dari sum
  *     submissions.
  *   - Sync `noClaim` submission target ke `off_batch_item.noClaim`
@@ -28,14 +29,14 @@ import {
 } from "@/db/schema";
 import {
     claimAuditScopes,
-    claimWorkflowStatuses,
-    isSubmissionEditableWorkflowStatus,
     recalcSubmissionTotals,
-    recalcWorkflowAggregateFromSubmissions,
+    recalcWorkflowAggregateWithPayments,
     requireClaimSession,
     writeClaimAudit,
     lockClaimWorkflow,
 } from "@/lib/claim-workflow";
+import { hapusBerkasPdf, kosongkanDokumenBerkas } from "@/lib/claim-workflow/berkas-db";
+import { berkasTerbuka } from "@/lib/claim-workflow/tax";
 
 type Context = { params: Promise<{ id: string; submissionId: string }> };
 
@@ -89,25 +90,6 @@ export async function POST(request: Request, context: Context) {
             if (!workflow) {
                 return { error: { status: 404, code: "CLAIM_WORKFLOW_NOT_FOUND", message: "Claim Workflow not found" } } as const;
             }
-            if (workflow.status === claimWorkflowStatuses.closed) {
-                return {
-                    error: {
-                        status: 409,
-                        code: "CLAIM_SUBMISSION_WORKFLOW_CLOSED",
-                        message: "Claim Workflow sudah Closed; item tidak dapat dipindah.",
-                    },
-                } as const;
-            }
-            if (!isSubmissionEditableWorkflowStatus(workflow.status)) {
-                return {
-                    error: {
-                        status: 409,
-                        code: "CLAIM_SUBMISSION_WORKFLOW_LOCKED",
-                        message: "Item submission hanya dapat diubah saat workflow Draft atau Need Revision.",
-                    },
-                } as const;
-            }
-
             const [submission] = await tx
                 .select()
                 .from(claimSubmission)
@@ -161,6 +143,19 @@ export async function POST(request: Request, context: Context) {
                 ),
             );
 
+            const terkait = await tx.select({ id: claimSubmission.id, status: claimSubmission.status, noClaim: claimSubmission.noClaim })
+                .from(claimSubmission).where(inArray(claimSubmission.id, [submissionId, ...previousSubmissionIds]));
+            const terkunci = terkait.find((b) => !berkasTerbuka(b.status));
+            if (terkunci) {
+                return {
+                    error: {
+                        status: 409,
+                        code: "CLAIM_SUBMISSION_LOCKED",
+                        message: `Berkas ${terkunci.noClaim || "ini"} sudah ditandai siap atau dikirim; itemnya tidak bisa dipindah.`,
+                    },
+                } as const;
+            }
+
             const now = new Date();
 
             // Update assignment.
@@ -183,7 +178,10 @@ export async function POST(request: Request, context: Context) {
             }
 
             // Recalc workflow cache aggregate dari sum submissions.
-            const aggregate = await recalcWorkflowAggregateFromSubmissions(tx, id, now);
+            const aggregate = await recalcWorkflowAggregateWithPayments(tx, id, now);
+            // Item yang sudah di berkas tujuan tidak mengubah apa pun; dokumennya tetap berlaku.
+            const pdfLama = previousSubmissionIds.length || items.some((row) => !row.claimSubmissionId)
+                ? await kosongkanDokumenBerkas(tx, [submissionId, ...previousSubmissionIds], now) : [];
 
             // Sync noClaim submission target ke off_batch_item untuk
             // item yang baru pindah saja. Bila submission target belum
@@ -221,6 +219,7 @@ export async function POST(request: Request, context: Context) {
                     syncedItemCount,
                     submissionNoClaim: submission.noClaim,
                     workflowAggregate: aggregate,
+                    ...(pdfLama.length ? { invalidatedPdfPaths: pdfLama } : {}),
                 },
             }, tx);
 
@@ -229,6 +228,7 @@ export async function POST(request: Request, context: Context) {
                 syncedItemCount,
                 previousSubmissionIds,
                 aggregate,
+                pdfLama,
             } as const;
         });
 
@@ -238,6 +238,8 @@ export async function POST(request: Request, context: Context) {
                 { status: result.error.status },
             );
         }
+
+        await hapusBerkasPdf(result.pdfLama);
 
         const { id: workflowId, submissionId: submissionParamId } = await context.params;
         const [updatedSubmission] = await db
