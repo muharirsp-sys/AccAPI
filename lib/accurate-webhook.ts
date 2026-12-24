@@ -100,7 +100,10 @@ export function stokDariWebhook(payload: unknown, gudang: string, databaseId: st
     for (const e of amplopJenis(payload, "ITEM_QUANTITY")) {
         if (!databaseId || String(e.databaseId ?? "") !== databaseId) continue;
         const pada = parseAccurateDateTime(e.timestamp)?.getTime();
-        if (pada == null || kini - pada > STOK_BASI_MS) continue;
+        if (pada == null || kini - pada > STOK_BASI_MS) {
+            console.warn(`[WEBHOOK] ${e.data!.length} stok diabaikan: disimpan ${String(e.timestamp)}, lebih dari ${STOK_BASI_MS / 60_000} menit lalu`);
+            continue;
+        }
         for (const r of e.data!) {
             const id = Number(r?.itemId);
             if (r?.warehouseName !== gudang || typeof r.quantity !== "number" || !Number.isFinite(r.quantity) || !(id > 0)) continue;
@@ -241,6 +244,7 @@ export function webhookTerakhir(): number | null {
 /**
  * Peringatan Beranda admin: jam kerja (Senin-Sabtu 09.00-17.00 WITA) tetapi tidak ada kiriman lebih dari 45 menit. null = wajar.
  * Kiriman pernah berhenti 36 jam (22-24 Des 2026) tanpa ada yang tahu. Sela terlama pada jam kerja 21 Nov-22 Des 2026 = 8 menit.
+ * ponytail: jamnya dari jam ubah log, yang juga maju saat penambal menandai faktur pulih; peringatan paling lama tertunda 45 menit karenanya.
  */
 export function kabarBerhenti(terakhir: number | null, kini = Date.now()): string | null {
     const wita = new Date(kini + 8 * 3_600_000), jam = wita.getUTCHours();

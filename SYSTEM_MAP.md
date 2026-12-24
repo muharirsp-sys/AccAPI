@@ -311,6 +311,8 @@ Sesi user BACA (bacaAccurate + GET baca kanonik /api/proxy) -> forwardAccurateBa
      Finance) = tidak ke Accurate, token null
 Beranda (role admin) -> peringatanKredensialSistem (token sistem diperiksa, cache 5 menit per proses, dikosongkan saat masuk ulang)
   -> strip merah "Accurate terputus." + tautan Sesi Accurate; galat DB/jaringan = tanpa peringatan
+Beranda (role admin) -> kabarBerhenti(webhookTerakhir()) (lib/accurate-webhook; jam ubah webhook_events.log, Senin-Sabtu 09.00-17.00 WITA,
+  > 45 menit diam) -> strip kuning "Kabar otomatis dari Accurate berhenti." (24 Des 2026: kiriman pernah berhenti 36 jam tanpa ada yang tahu)
 ```
 **Gerbang halaman Konsol (S7-sesi).** `proxy.ts` memasang `x-current-path` yang dibaca layout. Matcher lama `(?!api|…)` ikut melewatkan
 halaman `/api-wrapper`, sehingga layout menilai "/" dan `dashboard.view` cukup membuka Konsol. Kini hanya `/api` dan `/api/...`
