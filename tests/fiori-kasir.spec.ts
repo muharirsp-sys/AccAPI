@@ -427,16 +427,18 @@ test("Baca penuh saat pembaca lain sedang jalan: percobaan berikutnya tetap baca
 
 test("Penyegaran untuk Tutup yang selesai saat setoran sedang diisi tidak membuang isiannya", async ({ page }) => {
     let lepas!: () => void; const tahan = new Promise<void>((ok) => { lepas = ok; });
-    const log = await pasang(page, { get: (n) => json(SIAP({ segarUntukTutup: n > 1 })) });
-    await page.route((u) => u.pathname === "/api/kasir/segarkan", async (r) => { await tahan; return r.fulfill(json({ ok: true, status: BACA_LENGKAP() })); });
+    let segar = false; // mode dev memuat halaman dua kali: jawaban mengikuti kejadian, bukan hitungan GET
+    const log = await pasang(page, { get: () => json(SIAP({ segarUntukTutup: segar })) });
+    await page.route((u) => u.pathname === "/api/kasir/segarkan", async (r) => { await tahan; segar = true; return r.fulfill(json({ ok: true, status: BACA_LENGKAP() })); });
     await page.goto("/kasir", NAV);
     await footer(page).getByRole("button", { name: "Tutup hari…", exact: true }).click(NAV);
     await footer(page).getByRole("button", { name: "Catat setoran…", exact: true }).click();
     const dlg = page.getByRole("dialog");
     await dlg.getByLabel("Tunai").fill("1.250.000"); // diketik sebelum memilih pegawai
+    const sebelum = log.get.length;
     lepas();
-    await expect.poll(() => log.get.length).toBeGreaterThan(1);
-    await expect(main(page).getByText("Menyegarkan pelunasan sebelum Tutup hari.")).toHaveCount(0);
+    await expect.poll(() => log.get.length).toBeGreaterThan(sebelum);
+    await expect(main(page).getByText("Memuat ulang pelunasan sebelum Tutup hari.")).toHaveCount(0);
     await dlg.getByLabel("Pegawai").selectOption("SALES-D");
     await expect(dlg.getByLabel("Tunai")).toHaveValue("1.250.000");
 });
@@ -580,13 +582,13 @@ test("Ponsel 390 px: satu kolom, tanpa gulir menyamping, detail + Kembali, kaki 
 
 // ── Putaran 2 (tinjauan B 15 Okt): S-1 kaki, S-2 bukti tersembunyi, S-3 jam miring, R-8 celah uji ─────────────────────────────
 
-test("Kaki: Incaso belum terbaca = bukan 'Klop 0 … siap ditutup'; lengkap tapi basi = 'akan disegarkan dulu'", async ({ page }) => {
+test("Kaki: Incaso belum terbaca = bukan 'Cocok 0 … siap ditutup'; lengkap tapi lama = 'akan dimuat ulang dulu'", async ({ page }) => {
     let lengkap = false;
     await pasang(page, { get: () => lengkap
         ? json(SIAP({ segarUntukTutup: false, baca: BACA_LENGKAP({ lengkapPada: menitLalu(20) }) }))
         : json(hari({ baca: BACA_LENGKAP({ status: "sebagian", jumlahDaftar: 9, sisaDetail: 4 }), incaso: { lengkap: false, sebab: "BACA_BELUM_LENGKAP", pesan: "Pelunasan Incaso baru terbaca sebagian (5/9). Angka Incaso belum ditampilkan (bukan nol)." } })) });
     await page.goto("/kasir", NAV);
-    await expect(footer(page)).toContainText("Angka Incaso belum terbaca; Tutup hari… menyegarkan pelunasan dulu.", NAV);
+    await expect(footer(page)).toContainText("Angka Incaso belum terbaca; Tutup hari… memuat ulang pelunasan dulu.", NAV);
     await expect(footer(page)).not.toContainText("siap ditutup");
     await expect(footer(page)).not.toContainText("Cocok 0");
     await expect(page.getByRole("button", { name: "Tutup hari…" })).toBeEnabled();
@@ -671,7 +673,8 @@ test("Belum pasti: 504 JSON tanpa kode dan 502 TIDAK_PASTI = belum pasti (bukan 
 });
 
 test("Belum pasti dan pemeriksaannya gagal: strip tidak bisa ditutup, setoran tetap terkunci sampai Periksa lagi berhasil", async ({ page }) => {
-    await pasang(page, { setoran: () => "putus", get: (n) => (n === 2 ? "putus" : json(hari())) });
+    let putus = false; // hanya GET pertama sesudah setoran yang putus
+    await pasang(page, { setoran: () => { putus = true; return "putus"; }, get: () => { const p = putus; putus = false; return p ? "putus" : json(hari()); } });
     await page.goto("/kasir", NAV);
     await main(page).getByRole("list", { name: "Daftar orang" }).getByRole("button", { name: /SALES-C/ }).click(NAV);
     await main(page).getByRole("region", { name: "Rincian orang" }).getByRole("button", { name: "Catat setoran…" }).click();

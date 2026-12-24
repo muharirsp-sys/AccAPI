@@ -132,6 +132,14 @@ test("uang sudah diinput admin dan sisa salah satu returnya tidak terbaca: baris
         { trxDate: "2026-12-24", peta: PETA, returMap: peta("DOC|RJN/1,RJN/2", [rjn("RJN/1", -20000, "C-X0001-SZ"), tanpaSisa]),
             invoiceBranchMap: new Map<string, Record<string, unknown>>([faktur("INV/A", 30000)]), invoiceLookupDebugMap: new Map() });
     assert.deepEqual([semua(out), out.hanyaReturBaris, out.dilewati.map((d) => [d.row, d.reason])], [[], [], [[1, "PERLU_CEK"]]]);
+    // Dua referensi, satu terbaca dan satu tidak (dokumen tanpa sisa, atau pencariannya gagal).
+    for (const gelap of [{ isArray: true, number: "RJN/2", outstanding: 0, customerNo: "C-X0001-SZ", returns: [tanpaSisa] }, { number: "NOT_FOUND", tidakTerbaca: true }]) {
+        const dua = alokasikan([{ "Code Outlet": "C-X0001", "No. Nota": "INV/A", "Saldo": 100000, "Trf": 70000, "Ket. Trf": "TF MAYBANK 24/12", "Pot. RT Gt": 20000, "No.RJS RT Gt": "RJN/1",
+            "Pot.RT Ktr": 10000, "No.SRB Rt Ktr": "RJN/2" }],
+            { trxDate: "2026-12-24", peta: PETA, returMap: new Map<string, Record<string, unknown>>([...peta("DOC|RJN/1", [rjn("RJN/1", -20000, "C-X0001-SZ")]), ["DOC|RJN/2", gelap]]),
+                invoiceBranchMap: new Map<string, Record<string, unknown>>([faktur("INV/A", 30000)]), invoiceLookupDebugMap: new Map() });
+        assert.deepEqual([semua(dua), dua.hanyaReturBaris, dua.returIkutAccurate, dua.dilewati.map((d) => [d.row, d.reason])], [[], [], [], [[1, "PERLU_CEK"]]]);
+    }
 });
 
 test("baris hanya retur dengan retur habis: tidak ada pelunasan, tetapi barisnya tetap terlihat di laporan", () => {

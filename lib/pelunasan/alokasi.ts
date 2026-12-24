@@ -86,13 +86,17 @@ type Bayar = { type: "TUNAI" | "TRF" | "BG" | "PPN" | "RETUR_ONLY"; amt: number;
  * jadi TIDAK ADA RJN yang pernah dipakai dan semua retur RJN jatuh ke retur manual. Besarnya = nilai mutlak; 0 = Lunas/terpakai.
  */
 const sisaDok = (d: Bebas) => Math.abs(Number(d?.primeOwing) || 0);
-/** Sisa retur HIDUP satu referensi berkas (berkurang saat baris sebelumnya memakai dokumen yang sama); tak ketemu, atau ada dokumen
- *  yang sisanya tidak diketahui = 0, sama seperti `kapasitasRetur` (tidak ada bagian retur yang dikirim). */
+/** Sisa retur HIDUP satu referensi berkas (berkurang saat baris sebelumnya memakai dokumen yang sama); tak ketemu = 0. */
 function sisaReturHidup(returMap: Map<string, Bebas>, customerNo: string, desc: string) {
     const retData = desc ? returMap.get(buildReturLookupKey(customerNo.trim(), desc.trim())) : undefined;
     if (!retData || retData.number === "NOT_FOUND") return 0;
-    if (Array.isArray(retData.returns) && retData.returns.some((d: Bebas) => d?.primeOwing == null)) return 0;
     return Array.isArray(retData.returns) ? retData.returns.reduce((s: number, d: Bebas) => s + sisaDok(d), 0) : Math.abs(Number(retData.outstanding) || 0);
+}
+/** Retur yang dokumen atau sisanya gagal diketahui: tidak boleh dihitung "sudah sesuai Accurate". */
+function sisaReturGelap(returMap: Map<string, Bebas>, customerNo: string, desc: string, amt: number) {
+    const retData = amt > 0 && desc ? returMap.get(buildReturLookupKey(customerNo.trim(), desc.trim())) : undefined;
+    return retData?.number === "NOT_FOUND" ? retData.tidakTerbaca === true
+        : Array.isArray(retData?.returns) && retData.returns.some((d: Bebas) => d?.primeOwing == null);
 }
 /** Keterangan pelunasan memuat daftar retur berkas, yang di NKA bisa ratusan nomor RJN (±2.600 huruf): dipotong. */
 const ringkasRef = (s: string) => (s.length > 120 ? `${s.slice(0, 117)}…` : s);
@@ -302,7 +306,8 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
                 const srbAda = Math.min(srbAmt, sisaReturHidup(returMap, customerNo, srbDesc));
                 const rjsAda = Math.min(rjsAmt, sisaReturHidup(returMap, customerNo, rjsDesc));
                 // Retur tersisa LEBIH BESAR dari sisa faktur = ada pembayaran lain yang tak jelas → tetap PERLU_CEK.
-                if (sisaRetur > TOLERANSI_SELISIH && sisaRetur <= srbAmt + rjsAmt + TOLERANSI_SELISIH
+                if (!sisaReturGelap(returMap, customerNo, srbDesc, srbAmt) && !sisaReturGelap(returMap, customerNo, rjsDesc, rjsAmt)
+                    && sisaRetur > TOLERANSI_SELISIH && sisaRetur <= srbAmt + rjsAmt + TOLERANSI_SELISIH
                     && srbAda + rjsAda > TOLERANSI_SELISIH && srbAda + rjsAda <= sisaRetur + TOLERANSI_SELISIH) {
                     hanyaRetur = true;
                     const kurang = sisaRetur - srbAda - rjsAda;
