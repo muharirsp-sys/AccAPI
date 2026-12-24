@@ -300,6 +300,28 @@ test("Master Barang: galat bukan kosong, kosong, memuat; Finalisasi, Kamus Kode,
     await page.screenshot({ path: "test-results/fiori-master-lama-master-barang-360.png", fullPage: true });
 });
 
+test("Master Barang: selama rincian principal baru dimuat, tombol principal lama tidak ada; jawaban terlambat dibuang", async ({ page }) => {
+    let lepas!: () => void; const tahan = new Promise<void>((ok) => { lepas = ok; });
+    await page.route(path("/api/master-barang"), async (r) => {
+        const id = new URL(r.request().url()).searchParams.get("id");
+        if (!id) return r.fulfill(json({ ok: true, masters: ["A", "B", "C"].map((x) => ({ ...LIST_MB, id: x, principleName: `PRINCIPLE ${x}` })) }));
+        if (id === "B") await tahan;
+        return r.fulfill(json({ ok: true, master: detailMaster({ id, principleName: `PRINCIPLE ${id}` }) }));
+    });
+    await page.goto("/master-barang", NAV);
+    const main = page.locator("main"), daftar = main.getByRole("list", { name: "Daftar master barang" });
+    await expect(main.getByRole("heading", { level: 2, name: "PRINCIPLE A" })).toBeVisible(NAV);
+    await daftar.getByRole("button", { name: /PRINCIPLE B/ }).click();
+    await expect(main.getByRole("status").filter({ hasText: "Memuat master barang" })).toBeAttached();
+    await expect(main.getByRole("button", { name: "Finalisasi…" })).toHaveCount(0);
+    await daftar.getByRole("button", { name: /PRINCIPLE C/ }).click();
+    await expect(main.getByRole("heading", { level: 2, name: "PRINCIPLE C" })).toBeVisible();
+    const terlambat = page.waitForResponse((r) => r.url().includes("id=B"));
+    lepas(); await terlambat;
+    await expect(main.getByRole("heading", { level: 2, name: "PRINCIPLE C" })).toBeVisible();
+    await expect(main.getByRole("heading", { level: 2, name: "PRINCIPLE B" })).toHaveCount(0);
+});
+
 // ------------------------------------------------------------------------------------------------------ Laporan klaim
 const LAPORAN = {
     ok: true, rowCount: 2,

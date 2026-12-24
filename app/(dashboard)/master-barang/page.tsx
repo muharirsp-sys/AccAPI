@@ -8,7 +8,7 @@
  */
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, PackagePlus, RefreshCcw, Save, TriangleAlert, Upload, CircleCheck } from "lucide-react";
 import { FioriScope } from "@/components/fiori/Scope";
 import {
@@ -82,7 +82,10 @@ async function jsonFetch(url: string, init?: RequestInit) {
 export default function MasterBarangPage() {
     const [masters, setMasters] = useState<MasterListItem[]>([]);
     const [selectedId, setSelectedId] = useState("");
-    const [detail, setDetail] = useState<MasterDetail | null>(null);
+    const [muatan, setMuatan] = useState<MasterDetail | null>(null);
+    // Rincian hanya dipakai bila milik principal yang sedang dipilih: selama yang baru dimuat, tombol principal lama tidak tampil.
+    const detail = muatan?.id === selectedId ? muatan : null;
+    const pilihan = useRef(""); // principal terpilih TERKINI, dibaca sesudah menunggu server
     const [tab, setTab] = useState<Tab>("form");
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState("");
@@ -97,34 +100,41 @@ export default function MasterBarangPage() {
     const [pesan, setPesan] = useState<Pesan | null>(null);
     const [dialog, setDialog] = useState<Dialog>(null);
 
-    const loadList = async (preferId?: string) => {
+    const pilih = (id: string) => {
+        if (id !== pilihan.current) setGalatDetail(null);
+        pilihan.current = id;
+        setSelectedId(id);
+    };
+    /** Jawaban yang datang sesudah pindah principal dibuang, supaya tidak menimpa rincian principal yang sekarang. */
+    const pakaiDetail = (master: MasterDetail) => {
+        if (master.id !== pilihan.current) return;
+        setMuatan(master);
+        setCodebookDraft(master.codebook || []);
+        setGalatDetail(null);
+    };
+    const loadList = async () => {
         const data = await jsonFetch("/api/master-barang");
         setMasters(data.masters || []);
-        const next = preferId || selectedId || data.masters?.[0]?.id || "";
-        if (next) setSelectedId(next);
+        const next = pilihan.current || data.masters?.[0]?.id || "";
+        if (next) pilih(next);
         return next;
     };
-    const loadDetail = async (id: string) => {
-        if (!id) { setDetail(null); return; }
-        const data = await jsonFetch(`/api/master-barang?id=${encodeURIComponent(id)}`);
-        setDetail(data.master);
-        setCodebookDraft(data.master.codebook || []);
-    };
-    const refresh = async (id?: string) => {
+    const loadDetail = async (id: string) => pakaiDetail((await jsonFetch(`/api/master-barang?id=${encodeURIComponent(id)}`)).master);
+    const bukaDetail = (id: string) => loadDetail(id).catch((error) => { if (id === pilihan.current) setGalatDetail(error.message); });
+    const refresh = async () => {
         setLoading(true);
-        try { const next = await loadList(id); if (next) await loadDetail(next); setGalatMuat(null); }
+        try { const next = await loadList(); if (next) await bukaDetail(next); setGalatMuat(null); }
         catch (error) { setGalatMuat(error instanceof Error ? error.message : "Master barang gagal dimuat."); }
         finally { setLoading(false); }
     };
 
     useEffect(() => { void refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-    useEffect(() => { if (selectedId) void loadDetail(selectedId).then(() => setGalatDetail(null)).catch((error) => setGalatDetail(error.message)); }, [selectedId]);
 
     const post = async (action: string, payload: Record<string, unknown> = {}) => {
         setBusy(action);
         try {
             const data = await jsonFetch("/api/master-barang", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...payload }) });
-            if (data.master) { setDetail(data.master); setCodebookDraft(data.master.codebook || []); await loadList(data.master.id); }
+            if (data.master) { if (action === "create") pilih(data.master.id); pakaiDetail(data.master); await loadList(); }
             return data;
         } finally { setBusy(""); }
     };
@@ -134,7 +144,7 @@ export default function MasterBarangPage() {
         if (!newName.trim()) { setGalatBuat("Nama principal wajib diisi."); return; }
         try {
             const data = await post("create", { principleName: newName, principleCode: newCode });
-            setNewName(""); setNewCode(""); setSelectedId(data.master.id);
+            setNewName(""); setNewCode("");
             setPesan(data.master.status === "blocked_similarity"
                 ? { tone: "warn", teks: "Nama mirip ditemukan. Selesaikan 3 konfirmasi." }
                 : { tone: "pos", teks: "Draf master barang dibuat." });
@@ -148,9 +158,9 @@ export default function MasterBarangPage() {
         const form = new FormData(); form.append("masterId", detail.id); form.append("file", file);
         try {
             const data = await jsonFetch("/api/master-barang", { method: "POST", body: form });
-            setDetail(data.master); setCodebookDraft(data.master.codebook || []); await loadList(detail.id);
-            setPesan({ tone: "pos", teks: `${data.extracted} item diekstrak. Tinjau Kamus Kode dan QC.` });
-        } catch (error) { setPesan({ tone: "neg", teks: `Berkas belum terunggah. ${error instanceof Error ? error.message : sebabHttp(0)}` }); }
+            pakaiDetail(data.master); await loadList();
+            setPesan({ tone: "pos", teks: `${detail.principleName}: ${data.extracted} item diekstrak. Tinjau Kamus Kode dan QC.` });
+        } catch (error) { setPesan({ tone: "neg", teks: `${detail.principleName}: berkas belum terunggah. ${error instanceof Error ? error.message : sebabHttp(0)}` }); }
         finally { setBusy(""); }
     };
 
@@ -169,7 +179,7 @@ export default function MasterBarangPage() {
         try {
             const action = kind === "similarity" ? "confirm_similarity" : kind === "len50" ? "confirm_len50" : "confirm_gramasi";
             const data = await post(action, { masterId: detail.id });
-            await loadDetail(detail.id); await loadList(detail.id);
+            await loadDetail(detail.id); await loadList();
             setPesan({ tone: "pos", teks: `Konfirmasi ${data.confirmation.count} dari 3 dicatat${data.confirmation.complete ? ". Selesai." : "."}` });
         } catch (error) { setPesan({ tone: "neg", teks: `Konfirmasi belum tercatat. ${error instanceof Error ? error.message : sebabHttp(0)}` }); }
     };
@@ -257,7 +267,7 @@ export default function MasterBarangPage() {
                                                     <li key={master.id} className="fi-wl-row">
                                                         <ListItem nama={master.principleName} title={master.principleCode}
                                                             meta={`${master.itemCount} item · revisi ${master.revision}${master.errors > 0 || master.warnings > 0 ? ` · ${master.errors} error, ${master.warnings} peringatan` : ""}`}
-                                                            badge={<StatusBadge tone={s.tone} wrap>{s.label}</StatusBadge>} current={selectedId === master.id} onClick={() => setSelectedId(master.id)} />
+                                                            badge={<StatusBadge tone={s.tone} wrap>{s.label}</StatusBadge>} current={selectedId === master.id} onClick={() => { if (master.id !== selectedId) { pilih(master.id); void bukaDetail(master.id); } }} />
                                                     </li>
                                                 );
                                             })}
@@ -267,8 +277,8 @@ export default function MasterBarangPage() {
                         </div>
 
                         <div className="grid min-w-0 gap-4">
-                            {loading && !detail ? <div className="fi-panel"><Skeleton rows={6} label="Memuat master barang" /></div>
-                                : galatDetail ? <MessageStrip tone="neg" title="Master ini gagal dimuat.">{galatDetail} <Button variant="tertiary" onClick={() => void loadDetail(selectedId).then(() => setGalatDetail(null)).catch((error) => setGalatDetail(error.message))}>Coba lagi</Button></MessageStrip>
+                            {galatDetail ? <MessageStrip tone="neg" title="Master ini gagal dimuat.">{galatDetail} <Button variant="tertiary" onClick={() => void bukaDetail(selectedId)}>Coba lagi</Button></MessageStrip>
+                                : !detail && (loading || selectedId) ? <div className="fi-panel"><Skeleton rows={6} label="Memuat master barang" /></div>
                                 : !detail || !status ? <div className="fi-panel"><EmptyState title="Belum ada master yang dipilih" message="Pilih master di daftar, atau buat principal baru." /></div>
                                 : (
                                     <>
