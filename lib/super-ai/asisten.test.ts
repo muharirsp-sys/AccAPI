@@ -67,18 +67,18 @@ test("SOP tidak terbaca: jawabannya diberi peringatan, bukan diam-diam memakai p
     assert.equal(r.jawaban.status, "jawab"); assert.match(r.jawaban.peringatan[0], /SOP perusahaan sedang tidak terbaca/);
 });
 test("data gagal dibaca dan pertanyaan tanpa jawaban tidak ditebak", async () => {
-    const g = await tanyaSuperAi(t("kasus menunggu saya"), alat(null, { kerja: async () => { throw new Error("db"); } }).a); assert.equal(g.jawaban.status, "tidak_tahu"); assert.match(g.jawaban.kalimat[0], /gagal dibaca/); assert.deepEqual(g.jawaban.tautan, [{ label: "Buka Kasus Antarbagian", href: "/kasus" }]);
+    const g = await tanyaSuperAi(t("kasus menunggu saya"), alat(null, { kerja: async () => { throw new Error("db"); } }).a); assert.equal(g.jawaban.status, "tidak_tahu"); assert.match(g.jawaban.kalimat[0], /gagal dibaca/); assert.deepEqual(g.jawaban.tautan, [{ label: "Buka Kasus Antar Bagian", href: "/kasus" }]);
     const k = await tanyaSuperAi(t("resep rendang padang", { halaman: "/kasus" }), alat().a); assert.equal(k.jawaban.status, "tidak_tahu"); assert.match(k.jawaban.kalimat[1], /atasan/);
     const p = await tanyaSuperAi(t("resep rendang padang", { halaman: "/form-kontrol" }), alat().a); assert.match(p.jawaban.kalimat[1], /Petugas Uji/);
 });
 test("perintah mengubah data tidak dijawab dengan data; \"bagaimana pencapaian\" tetap dianggap menanyakan data", async () => {
     const x = alat(), r = await tanyaSuperAi(t("tolong hapus semua kasus"), x.a);
-    assert.equal(r.jawaban.status, "tidak_tahu"); assert.match(r.jawaban.kalimat[0], /hanya membaca/); assert.equal(x.dibuka.length, 0); assert.equal(x.kirim.length, 0); assert.deepEqual(r.jawaban.tautan, [{ label: "Buka Kasus Antarbagian", href: "/kasus" }]);
+    assert.equal(r.jawaban.status, "tidak_tahu"); assert.match(r.jawaban.kalimat[0], /hanya membaca/); assert.equal(x.dibuka.length, 0); assert.equal(x.kirim.length, 0); assert.deepEqual(r.jawaban.tautan, [{ label: "Buka Kasus Antar Bagian", href: "/kasus" }]);
     const y = alat(), b = await tanyaSuperAi(t("bagaimana kasus saya"), y.a); assert.equal(b.jawaban.keahlian, "kasus"); assert.equal(y.dibuka.length, 1);
     const z = alat(null, { sop: async () => [sop("K-1", "Tutup kasus", "Isi hasilnya dulu.")] }), s = await tanyaSuperAi(t("tolong tutup kasus"), z.a); assert.deepEqual(s.jawaban.kalimat, ["Isi hasilnya dulu."]); assert.equal(z.dibuka.length, 0);
 });
 test("menu: hanya halaman yang boleh dibuka akun", async () => {
-    assert.deepEqual((await tanyaSuperAi(t("buka kasus antarbagian"), alat().a)).jawaban.tautan, [{ label: "Buka Kasus Antarbagian", href: "/kasus" }]);
+    for (const ejaan of ["buka kasus antarbagian", "buka kasus antar bagian"]) assert.deepEqual((await tanyaSuperAi(t(ejaan), alat().a)).jawaban.tautan, [{ label: "Buka Kasus Antar Bagian", href: "/kasus" }]);
     assert.ok((await tanyaSuperAi(t("buka user dan izin"), alat().a)).jawaban.tautan.every((x) => x.href !== "/admin/users"));
 });
 test("log server tidak memuat isi pertanyaan saat kueri gagal", async () => {

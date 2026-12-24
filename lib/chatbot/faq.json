@@ -24,7 +24,7 @@
       "submit batch"
     ],
     "question": "Bagaimana cara mengajukan OFF Program?",
-    "answer": "1. Buka OFF Program Control.\n2. Buat pengajuan baru: pilih principal, bulan, dan tahun.\n3. Tambahkan barisnya: nomor surat, nama program, toko, barang, dan nominal.\n4. Pilih tipe programnya.\n5. Unggah dokumennya: kwitansi, SKP, faktur pajak, bukti klaim, foto, dan rekap.\n6. Kirim ke Sales Manager. Sesudah dikirim, pengajuan terkunci.",
+    "answer": "1. Buka OFF Program Control.\n2. Buat pengajuan baru: pilih principal, bulan, dan tahun.\n3. Tambahkan barisnya: nomor surat, nama program, toko, barang, dan nominal.\n4. Pilih tipe programnya.\n5. Unggah dokumennya: kwitansi, SKP, faktur pajak, bukti klaim, foto, dan rekap.\n6. Kirim ke Sales Manager. Sesudah dikirim, pengajuan tidak bisa diubah.",
     "links": [
       {
         "label": "Buka OFF Program Control",
@@ -316,7 +316,7 @@
       "validasi order"
     ],
     "question": "Bagaimana memproses order dari principal?",
-    "answer": "1. Buka Order Principal dan unggah berkas ordernya.\n2. Periksa baris yang perlu ditinjau: barang atau toko yang belum dipetakan, satuan, harga, atau batas kredit.\n3. Sesudah semua baris satu order beres, masukkan ke antrean faktur.",
+    "answer": "1. Buka Order Principal dan unggah berkas ordernya.\n2. Periksa baris yang perlu ditinjau: barang atau toko yang belum ada di mapping, satuan, harga, atau batas kredit.\n3. Sesudah semua baris satu order beres, masukkan ke antrean faktur.",
     "links": [
       {
         "label": "Buka Order Principal",
@@ -329,9 +329,10 @@
       "mapping principal",
       "mapping barang",
       "mapping toko",
-      "kode belum dipetakan"
+      "kode belum dipetakan",
+      "kode belum ada di mapping"
     ],
-    "question": "Bagaimana memetakan kode barang atau toko principal?",
+    "question": "Bagaimana menghubungkan kode barang atau toko principal ke Accurate?",
     "answer": "Buka Mapping Principal, pilih principalnya, lalu hubungkan kode dari principal ke kode di Accurate. Order yang tertahan karena kode itu bisa diperiksa lagi sesudah hubungannya disimpan.",
     "links": [
       {
@@ -365,7 +366,7 @@
       "koordinat"
     ],
     "question": "Bagaimana bila lokasi GPS tidak terbaca atau di luar lokasi?",
-    "answer": "Nyalakan lokasi di ponsel, izinkan peramban memakainya, lalu coba lagi di tempat terbuka. Bila tetap di luar lokasi, ikuti pilihan yang muncul di layar dan tulis alasannya supaya bisa ditinjau.",
+    "answer": "Nyalakan lokasi di ponsel, izinkan browser memakainya, lalu coba lagi di tempat terbuka. Bila tetap di luar lokasi, ikuti pilihan yang muncul di layar dan tulis alasannya supaya bisa ditinjau.",
     "links": [
       {
         "label": "Buka Form Kontrol",
@@ -497,15 +498,16 @@
   {
     "keywords": [
       "kasus antarbagian",
+      "kasus antar bagian",
       "kasus",
       "serahkan kasus",
       "pic kasus"
     ],
-    "question": "Apa itu Kasus Antarbagian?",
-    "answer": "Kasus Antarbagian mengumpulkan masalah yang butuh bagian lain, dikelompokkan per sebab.\n1. Petugas bagian mengambil kasusnya.\n2. Kerjakan, serahkan ke bagian lain, atau minta bantuan.\n3. Tulis hasilnya, lalu selesaikan. Kasus dibuka lagi bila masalahnya masih ada.",
+    "question": "Apa itu Kasus Antar Bagian?",
+    "answer": "Kasus Antar Bagian mengumpulkan masalah yang butuh bagian lain, dikelompokkan per sebab.\n1. Petugas bagian mengambil kasusnya.\n2. Kerjakan, serahkan ke bagian lain, atau minta bantuan.\n3. Tulis hasilnya, lalu selesaikan. Kasus dibuka lagi bila masalahnya masih ada.",
     "links": [
       {
-        "label": "Buka Kasus Antarbagian",
+        "label": "Buka Kasus Antar Bagian",
         "href": "/kasus"
       }
     ]
@@ -513,14 +515,15 @@
   {
     "keywords": [
       "tenggat kasus",
+      "batas waktu kasus",
       "sla kasus",
       "prioritas kasus"
     ],
-    "question": "Berapa lama tenggat kasus?",
-    "answer": "Tenggat dihitung dalam jam kerja menurut prioritasnya: Kritis, Tinggi, Normal, atau Rendah. Yang lewat tenggat naik ke kepala bagian. Tenggat tiap kasus terlihat di daftar dan rinciannya.",
+    "question": "Berapa lama batas waktu kasus?",
+    "answer": "Batas waktu dihitung dalam jam kerja menurut prioritasnya: Kritis, Tinggi, Normal, atau Rendah. Yang lewat batas waktu naik ke kepala bagian. Batas waktu tiap kasus terlihat di daftar dan rinciannya.",
     "links": [
       {
-        "label": "Buka Kasus Antarbagian",
+        "label": "Buka Kasus Antar Bagian",
         "href": "/kasus"
       }
     ]
@@ -631,7 +634,7 @@
       "masuk akun"
     ],
     "question": "Bagaimana cara masuk atau mengganti sandi?",
-    "answer": "Akun dibuat oleh Admin. Di halaman masuk, pakai email dan sandi Anda; pilih Lupa sandi untuk menerima tautan penggantian lewat email. Terlalu banyak percobaan membuat halaman masuk terkunci sebentar. Bila emailnya tidak diterima, hubungi Admin."
+    "answer": "Akun dibuat oleh Admin. Di halaman masuk, pakai email dan sandi Anda; pilih Lupa sandi untuk menerima link penggantian lewat email. Bila terlalu sering salah, halaman masuk berhenti menerima percobaan sebentar. Bila emailnya tidak diterima, hubungi Admin."
   },
   {
     "keywords": [
@@ -657,7 +660,7 @@
       "kerapatan"
     ],
     "question": "Bagaimana mengganti tampilan gelap atau kerapatan?",
-    "answer": "Buka menu profil di kanan atas, lalu pilih Mode (Sistem, Terang, atau Gelap) dan Kerapatan (Otomatis, Padat, atau Lega). Pilihannya tersimpan di peramban ini."
+    "answer": "Buka menu profil di kanan atas, lalu pilih Mode (Sistem, Terang, atau Gelap) dan Kerapatan (Otomatis, Padat, atau Lega). Pilihannya tersimpan di browser ini."
   },
   {
     "keywords": [
