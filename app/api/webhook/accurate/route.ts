@@ -1,19 +1,23 @@
 /*
- * Tujuan: Terima webhook Accurate dan segarkan cache faktur penjualan (Accurate -> sales_invoice).
- * Caller: Accurate Online (push, bukan request user). Modul yang dilanggan: Faktur Penjualan,
- *         Pelanggan, dan Barang — master adalah SALINAN, dan perubahan di Accurate harus
- *         menyusul saat itu juga, bukan menunggu cron 4x sehari.
+ * Tujuan: Terima webhook Accurate dan segarkan salinan data kita saat itu juga, bukan menunggu cron 4x sehari.
+ * Caller: Accurate Online (push, bukan request user). Owner mencentang SEMUA jenis pada 24 Des 2026. Yang diolah = yang punya salinan di sini:
+ *         Faktur Penjualan, Perubahan Piutang, Pelanggan, Barang (dibaca ulang dari Accurate), Retur Penjualan (sama), Stok Barang GD01
+ *         (nilainya dipakai langsung). Jenis lain hanya dicatat: pelunasan dan LPB sudah punya jadwal baca sendiri (15 dan 30 menit),
+ *         sisanya tidak punya salinan di aplikasi.
  * Dependensi: lib/accurate-session (kredensial non-interaktif), lib/sync (upsert faktur),
  *             lib/accurate-webhook (parser payload).
  * Side Effects: append webhook_events.log (kiriman + penanda GAGAL untuk faktur yang tidak sempat disegarkan; dicoba lagi tiap menit oleh
- *   cron webhook-backfill) + upsert tabel sales_invoice, customer, dan item.
+ *   cron webhook-backfill) + upsert tabel sales_invoice, customer, item, dan sales_return.
  */
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import { resolveSyncCredentials } from '@/lib/accurate-session';
-import { AccurateInvoiceGoneError, upsertMasterById, upsertSalesInvoiceById } from '@/lib/sync';
-import { appKeyPelanggan, barisPenandaFaktur, flattenCustomerIds, folderLogWebhook, flattenItemIds, salesInvoiceEvents } from '@/lib/accurate-webhook';
+import { AccurateInvoiceGoneError, simpanStokWebhook, upsertMasterById, upsertSalesInvoiceById, upsertSalesReturnById } from '@/lib/sync';
+import { GUDANG_STOK } from '@/lib/order-cabang';
+import {
+    appKeyPelanggan, barisPenandaFaktur, fakturDariPiutang, flattenCustomerIds, folderLogWebhook, flattenItemIds, payloadUntukLog, returDariWebhook, salesInvoiceEvents, stokDariWebhook,
+} from '@/lib/accurate-webhook';
 
 const MAX_LOG_BYTES = 20 * 1024 * 1024;
 
@@ -43,7 +47,7 @@ export async function POST(request: Request) {
         const logEntry = {
             receivedAt: timestamp,
             clientIp,
-            payload
+            payload: payloadUntukLog(payload)
         };
 
         // Cap per-entry agar payload jumbo tak membengkakkan disk dalam satu hit.
@@ -63,11 +67,13 @@ export async function POST(request: Request) {
         fs.appendFileSync(logFilePath, (entry.length > 100_000 ? entry.slice(0, 100_000) : entry) + "\n", 'utf8');
         console.log(`[+] Disimpan ke webhook_events.log`);
 
-        const invoiceEvents = salesInvoiceEvents(payload);
+        const invoiceEvents = [...salesInvoiceEvents(payload), ...fakturDariPiutang(payload)];
         const customerIds = flattenCustomerIds(payload);
         const itemIds = flattenItemIds(payload);
-        console.log(`>> ${invoiceEvents.length} faktur, ${customerIds.length} pelanggan, ${itemIds.length} barang terdeteksi`);
-        if (invoiceEvents.length + customerIds.length + itemIds.length === 0) {
+        const retur = returDariWebhook(payload);
+        const stok = stokDariWebhook(payload, GUDANG_STOK, String(process.env.ACCURATE_INVOICE_DB_ID || "").trim());
+        console.log(`>> ${invoiceEvents.length} faktur, ${customerIds.length} pelanggan, ${itemIds.length} barang, ${retur.length} retur, ${stok.length} stok terdeteksi`);
+        if (invoiceEvents.length + customerIds.length + itemIds.length + retur.length + stok.length === 0) {
             // Bukan galat: Accurate juga mengirim tipe lain. Dicatat supaya tipe yang belum
             // dikenali ketahuan dari log, bukan hilang diam-diam.
             const tipe = (Array.isArray(payload) ? payload : [payload])
@@ -81,6 +87,11 @@ export async function POST(request: Request) {
             try { fs.appendFileSync(logFilePath, barisPenandaFaktur(ids, "GAGAL"), "utf8"); }
             catch (e) { console.error(`[WEBHOOK] Penanda gagal tidak tertulis (${ids.join(", ")}): ${e instanceof Error ? e.message : e}`); }
         };
+        // Stok lebih dulu: tanpa panggilan Accurate, jadi tidak menunggu faktur dan tetap jalan saat sesi Accurate mati. Gagal = sync terjadwal yang mengisi.
+        if (stok.length) {
+            try { console.log(`[+] Stok ${GUDANG_STOK}: ${await simpanStokWebhook(stok)} dari ${stok.length} barang berubah`); }
+            catch (e) { console.error(`[WEBHOOK] Stok tidak tersimpan: ${e instanceof Error ? (e.cause instanceof Error ? e.cause.message : e.message) : e}`); }
+        }
         const accurate = await resolveSyncCredentials().catch((e: unknown) => ({ creds: undefined, error: e instanceof Error ? e.message : String(e) }));
         if (!accurate.creds) {
             tandaiGagal(invoiceEvents.map((e) => e.id));
@@ -88,9 +99,8 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: accurate.error }, { status: 503 });
         }
 
-        // ponytail: sekuensial tanpa antrean. Satu event = satu detail.do (~<1s), dan hanya
-        // "Faktur Penjualan" yang aktif — jadi burst-nya kecil. Pindah ke worker/outbox kalau
-        // nanti batch per webhook membesar atau modul lain ikut diaktifkan.
+        // ponytail: sekuensial tanpa antrean. Satu event faktur/pelanggan/barang/retur = satu detail.do (~<1s); jenis lain tidak
+        // memanggil Accurate. Produksi 24 Des 2026: paling banyak 23 faktur per kiriman. Pindah ke worker/outbox kalau membesar.
         const processed: unknown[] = [];
         const failed: Array<{ id: number; error: string }> = [];
         for (const { id, appKey, savedAt } of invoiceEvents) {
@@ -129,6 +139,18 @@ export async function POST(request: Request) {
                     console.error(`[WEBHOOK] Gagal segarkan ${kind} ${id}: ${message}`);
                     failed.push({ id, error: message });
                 }
+            }
+        }
+
+        for (const { id, dihapus } of retur) {
+            try {
+                const summary = await upsertSalesReturnById(id, dihapus, accurate.creds);
+                console.log(`[+] Retur tersegarkan: ${summary.code} (id ${id})`);
+                processed.push(summary);
+            } catch (e) {
+                const message = e instanceof Error ? e.message : String(e);
+                console.error(`[WEBHOOK] Gagal segarkan retur ${id}: ${message}`);
+                failed.push({ id, error: message });
             }
         }
 

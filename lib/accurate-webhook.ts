@@ -60,6 +60,61 @@ export function flattenItemIds(payload: unknown): number[] {
     return flattenEventIds(payload, "ITEM", ["itemId", "id"]);
 }
 
+type Amplop = { databaseId?: unknown; type?: string; timestamp?: unknown; appKey?: unknown; data?: Array<Record<string, unknown>> };
+const amplopJenis = (payload: unknown, type: string) => ((Array.isArray(payload) ? payload : [payload]) as Array<Amplop | null | undefined>)
+    .filter((e): e is Amplop => e?.type === type && Array.isArray(e.data));
+
+/**
+ * Faktur yang piutangnya berubah (SALES_INVOICE_OWING) TANPA kiriman SALES_INVOICE di payload yang sama. Produksi 24 Des 2026: 74 dari 74
+ * datang berpasangan, jadi biasanya kosong; ini menjaga sisa tagihan bila Accurate hanya mengabarkan piutangnya.
+ */
+export function fakturDariPiutang(payload: unknown): SalesInvoiceEvent[] {
+    const ada = new Set(flattenSalesInvoiceIds(payload)), hasil = new Map<number, SalesInvoiceEvent>();
+    for (const e of amplopJenis(payload, "SALES_INVOICE_OWING")) {
+        for (const r of e.data!) {
+            const id = Number(r?.salesInvoiceId);
+            if (Number.isFinite(id) && id > 0 && !ada.has(id)) hasil.set(id, { id, action: "WRITE", appKey: typeof e.appKey === "string" ? e.appKey : "", savedAt: parseAccurateDateTime(e.timestamp) });
+        }
+    }
+    return [...hasil.values()];
+}
+
+/** Retur penjualan yang disimpan/dihapus: { salesReturnId, salesReturnNo, action } (bentuk nyata 24 Des 2026). Aksi terakhir per retur yang berlaku. */
+export const returDariWebhook = (payload: unknown): Array<{ id: number; dihapus: boolean }> => [...amplopJenis(payload, "SALES_RETURN")
+    .flatMap((e) => e.data!).reduce((m, r) => {
+        const id = Number(r?.salesReturnId);
+        return Number.isFinite(id) && id > 0 ? m.set(id, r.action === "DELETE") : m;
+    }, new Map<number, boolean>())].map(([id, dihapus]) => ({ id, dihapus }));
+
+/** Stok satu barang di satu gudang sesudah transaksi; `pada` = jam simpan Accurate (ms). */
+export type StokWebhook = { id: number; qty: number; pada: number };
+/**
+ * ITEM_QUANTITY -> stok barang di `gudang`. `quantity` = SISA stok gudang itu (satuan dasar) sesudah transaksi, bukan selisih: produksi 24 Des 2026,
+ * 34 dari 34 = stok kiriman sebelumnya + mutasinya, dan 59 dari 85 barang sama persis dengan `item.quantity` hasil sync 05.15.
+ * Nilainya ditulis langsung (tanpa membaca Accurate), jadi hanya amplop dari database `databaseId` yang dipakai.
+ */
+export function stokDariWebhook(payload: unknown, gudang: string, databaseId: string, kini = Date.now()): StokWebhook[] {
+    const hasil = new Map<number, StokWebhook>();
+    for (const e of amplopJenis(payload, "ITEM_QUANTITY")) {
+        if (!databaseId || String(e.databaseId ?? "") !== databaseId) continue;
+        const pada = parseAccurateDateTime(e.timestamp)?.getTime() ?? kini;
+        for (const r of e.data!) {
+            const id = Number(r?.itemId);
+            if (r?.warehouseName !== gudang || typeof r.quantity !== "number" || !Number.isFinite(r.quantity) || !(id > 0)) continue;
+            if ((hasil.get(id)?.pada ?? 0) <= pada) hasil.set(id, { id, qty: r.quantity, pada });
+        }
+    }
+    return [...hasil.values()];
+}
+
+/**
+ * Payload untuk webhook_events.log: tiga jenis yang besar dan bisa dihitung ulang (stok, mutasi, piutang) hanya dicatat jumlah barisnya. Tanpa ini
+ * log tumbuh ±5x sejak semua jenis dicentang (24 Des 2026), dan rotasinya bisa membuang jejak faktur 48 jam yang dipakai penambal.
+ */
+const RINGKAS_DI_LOG = new Set(["ITEM_QUANTITY", "STOCK_MUTATION", "SALES_INVOICE_OWING"]);
+export const payloadUntukLog = (payload: unknown): unknown => Array.isArray(payload) ? payload.map(payloadUntukLog)
+    : RINGKAS_DI_LOG.has(String((payload as Amplop | null)?.type)) ? { ...(payload as Amplop), data: undefined, jumlah: (payload as Amplop).data?.length ?? 0 } : payload;
+
 /** Satu event faktur dari amplop webhook. `appKey` '' = disimpan orang di layar Accurate (amplop tanpa appKey). */
 export type SalesInvoiceEvent = { id: number; action: string; appKey: string; savedAt: Date | null };
 
@@ -120,7 +175,11 @@ export function extractLoggedInvoiceIdsSince(logText: string, sinceMs: number): 
 /** Satu penyebutan faktur di log webhook: jam terima (NaN = tak terbaca), id, aksi. */
 export type EntriLogWebhook = { at: number; id: number; aksi: string };
 
-/** Teks log (baris utuh) -> entri berurutan seperti di berkas. Aturan per baris sama dengan uraian di atas. */
+/**
+ * Teks log (baris utuh) -> entri berurutan seperti di berkas. Aturan per baris sama dengan uraian di atas. Hanya amplop SALES_INVOICE dan penanda
+ * kita: SALES_INVOICE_OWING juga memuat salesInvoiceId (tanpa aksi), dan bila ikut terbaca ia menimpa GAGAL (faktur tidak dicoba lagi) atau
+ * DELETE (faktur terhapus diminta ulang tiap menit).
+ */
 export function uraiLogWebhook(logText: string): EntriLogWebhook[] {
     const entri: EntriLogWebhook[] = [];
     for (const line of logText.split("\n")) {
@@ -129,9 +188,12 @@ export function uraiLogWebhook(logText: string): EntriLogWebhook[] {
         const at = stamp ? new Date(stamp).getTime() : NaN;
         // `action` ada di objek yang sama dengan id-nya; `[^{}]` menjaga agar tidak meminjam
         // aksi milik objek berikutnya. Baris terpotong tanpa aksi dianggap WRITE (dicoba).
-        for (const m of line.matchAll(/"salesInvoiceId":\s*(\d+)(?:[^{}]*?"action":\s*"([A-Z_]+)")?/g)) {
-            const id = Number(m[1]);
-            if (Number.isFinite(id) && id > 0) entri.push({ at, id, aksi: m[2] ?? "WRITE" });
+        // `type` selalu mendahului `data` di amplop Accurate, jadi jenis yang terakhir terbaca = jenis baris itu.
+        let jenis = "SALES_INVOICE";
+        for (const m of line.matchAll(/"type":"([A-Z_]+)"|"salesInvoiceId":\s*(\d+)(?:[^{}]*?"action":\s*"([A-Z_]+)")?/g)) {
+            if (m[1]) { jenis = m[1]; continue; }
+            const id = Number(m[2]);
+            if ((jenis === "SALES_INVOICE" || jenis === "PENANDA_ACCAPI") && Number.isFinite(id) && id > 0) entri.push({ at, id, aksi: m[3] ?? "WRITE" });
         }
     }
     return entri;

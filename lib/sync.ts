@@ -12,15 +12,16 @@ import { db, pool } from "./db";
 import { syncState, branch, accurateAutoNumber, accurateUnit, accurateEmployee, item, customer, salesInvoiceCache, salesReturnCache, salesInvoiceLineChange } from "../db/schema";
 import { parseAccurateDateTime } from "./accurate-invoice";
 import { matchBranchAutoNumbers } from "./branch-auto-number";
-import { and, eq, ne, notInArray, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 import { recordInvoiceRealization } from "./program-realization-store";
-import { GUDANG_STOK, cabangDariTag, normalNama, petaCabang } from "./order-cabang";
+import { GUDANG_STOK, cabangDariTag, normalNama, petaCabang, rasioSatuan, teksStok } from "./order-cabang";
 import { redactAccurateSecrets } from "./accurate-redact";
 import { SesiAccurateHabis, galat401, tokenMati } from "./accurate-401";
 import { ringkasFaktur } from "./supervisor-review/ringkas-faktur";
 import { BACKFILL, deletedInvoiceLines, diffInvoiceLines, type ChangeContext, type LineChangeRow } from "./sales-invoice-change";
 import { amatiHalamanPelanggan, bacaSalinanLama } from "./pelanggan-hendra";
 import { lepasTerlindungi } from "./pelanggan-terlindungi";
+import type { StokWebhook } from "./accurate-webhook";
 
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -767,6 +768,51 @@ export async function upsertMasterById(
         console.warn(`[sync] webhook item ${code}: tag charField2 tanpa cabang -> tidak bisa diorder: ${JSON.stringify(takDikenal)}`);
     }
     return { kind, id, code };
+}
+
+/**
+ * Jam simpan Accurate dari stok terakhir yang dipakai, per barang: kiriman yang tiba terlambat tidak menimpa stok yang lebih baru.
+ * ponytail: ingatan per proses (satu kontainer web). Tersisa: dua kiriman yang ditulis bersamaan bisa bertukar; sync 4x sehari membetulkannya.
+ */
+const jamStok = new Map<number, number>();
+/** Stok GD01 dari webhook -> `item` (kolom yang sama dengan modul item_stock). Barang yang belum ada di cache dilewati. Mengembalikan jumlah baris berubah. */
+export async function simpanStokWebhook(stok: readonly StokWebhook[]): Promise<number> {
+    const baru = stok.filter((s) => (jamStok.get(s.id) ?? 0) <= s.pada);
+    if (!baru.length) return 0;
+    const satuan = new Map((await db.select({ id: item.id, unit1Name: item.unit1Name, unit2Name: item.unit2Name, unit3Name: item.unit3Name, unit4Name: item.unit4Name, unit5Name: item.unit5Name,
+        ratio2: item.ratio2, ratio3: item.ratio3, ratio4: item.ratio4, ratio5: item.ratio5 }).from(item).where(inArray(item.id, baru.map((s) => s.id)))).map((r) => [r.id, r]));
+    let berubah = 0;
+    // Satu UPDATE per barang: tidak pernah memegang kunci dua baris, jadi tidak saling kunci dengan sync atau kiriman lain.
+    for (const { id, qty, pada } of baru) {
+        const s = satuan.get(id);
+        if (!s || (jamStok.get(id) ?? 0) > pada) continue;
+        jamStok.set(id, pada);
+        const r = await db.update(item).set({ quantity: qty, quantityInAllUnit: teksStok(qty, rasioSatuan(s)), syncedAt: new Date() })
+            .where(and(eq(item.id, id), sql`${item.quantity} IS DISTINCT FROM ${qty}`)).returning({ id: item.id });
+        berubah += r.length;
+    }
+    return berubah;
+}
+
+/**
+ * Satu retur dari webhook -> cache sales_return (kolom yang sama dengan list.do, tanpa rincian). Baris dibuang hanya dengan dua bukti: Accurate
+ * mengabarkan DELETE DAN detail.do pada database faktur tidak lagi mengembalikannya. Selain itu, tanpa data = galat biasa (dicoba sync berikutnya).
+ */
+export async function upsertSalesReturnById(id: number, dihapus: boolean, creds: AccurateCredentials): Promise<{ kind: "sales_return"; id: number; code: string }> {
+    const res = await fetchAccurate(creds, `/sales-return/detail.do?id=${id}`);
+    if (!res.ok) throw new Error(`detail.do retur ${id}: HTTP ${res.status}`);
+    const body = await res.json() as { s?: unknown; d?: unknown } | null;
+    const row = body?.s === true && body.d ? body.d as Record<string, unknown> : null;
+    if (!row) {
+        const dbFaktur = String(process.env.ACCURATE_INVOICE_DB_ID || "").trim();
+        if (!dihapus || typeof body?.s !== "boolean" || !dbFaktur || String(creds.databaseId ?? "") !== dbFaktur) throw new Error(`detail.do retur ${id}: respons tanpa data`);
+        const [lama] = await db.delete(salesReturnCache).where(eq(salesReturnCache.id, id)).returning({ number: salesReturnCache.number });
+        return { kind: "sales_return", id, code: `${lama?.number ?? id} dibuang` };
+    }
+    const code = str(row.number);
+    if (!code) throw new Error(`detail.do retur ${id}: tanpa nomor; tidak ditulis`);
+    await SYNC_MODULES.sales_return.upsertPage([{ id, number: code, customer: row.customer, customerNo: row.customerNo, totalAmount: row.totalAmount, transDate: row.transDate, lastUpdate: row.lastUpdate }]);
+    return { kind: "sales_return", id, code };
 }
 
 /** Kunci per faktur di dalam transaksi: dua event untuk faktur yang sama tidak membaca isi lama yang sama (spec 2026-10-23 §8). */
