@@ -4491,7 +4491,8 @@ def pecah_gabungan(teks, dikenal):
     return hasil
 
 
-def _apply_native_kelompok(rows_to_check, master_items):
+def _apply_native_kelompok(rows_to_check, master_items, dibuang=None):
+    # `dibuang`: list opsional, diisi baris surat yang sengaja tidak dimasukkan beserta alasannya.
     # ROUTER MATCHER DETERMINISTIK.
     #
     # Tiga jalur pasti dicoba lebih dulu, dipilih dari PENANDA BARIS yang distempel router
@@ -4524,7 +4525,7 @@ def _apply_native_kelompok(rows_to_check, master_items):
     try:
         if any(r.get("_gen_key") for r in rows_to_check):
             from generic_promo_pipeline import apply_generic_matching
-            return apply_generic_matching(rows_to_check, master_items)
+            return apply_generic_matching(rows_to_check, master_items, dibuang)
     except Exception as _gen_err:
         try:
             append_error_log("generic_pipeline_fallback", _gen_err,

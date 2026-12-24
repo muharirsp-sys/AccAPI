@@ -1562,23 +1562,31 @@ async def summary_manual_parse_pdf_ai(request: Request, token: str = Form(...), 
         # sekali: barisnya langsung diserahkan ke `_apply_native_kelompok`, yang memilih matcher
         # dari penanda barisnya. Kino dan principal lain tetap di jalur lama, tidak berubah.
         jalur_det = surat_struktur.jalur(principle_name)
+        catatan = []  # yang harus dilihat peninjau; ditaruh di depan catatan pembaca surat
         if baris is not None:
             pass  # baris disusun manusia: tidak dirapikan/dicocokkan ulang; kodenya diturunkan saat Simpan draf
         elif jalur_det:
             if surat_struktur.nomor_terbawa(result["rows"]):
-                result["warnings"] = [*(result.get("warnings") or []),
-                                      "Nomor surat diisi dari halaman sebelumnya pada baris yang halamannya "
-                                      "tidak mencetak nomor; periksa sebelum publikasi."]
+                catatan.append("Nomor surat diisi dari halaman sebelumnya pada baris yang halamannya "
+                               "tidak mencetak nomor; periksa sebelum publikasi.")
+            nomor = {re.sub(r"\W", "", n).upper(): n for n in (str(r.get("surat_program") or "").strip() for r in result["rows"])
+                     if len(n) > 4 and re.search(r"\d", n) and re.search(r"[A-Za-z]", n)}
+            if len(nomor) > 1:
+                catatan.append(f"Berkas ini memuat {len(nomor)} nomor surat: {', '.join(nomor.values())}. Periksa nomor surat "
+                               "tiap baris. Bila ada yang tertukar, unggah suratnya satu per satu.")
             if jalur_det in ("FONTERRA", "NATUR", "ADNA", "FORISA"):
                 # Penanda distempel DI SINI, bukan oleh model: baris satu principal tidak boleh
                 # bisa nyasar ke matcher principal lain hanya karena modelnya salah menulis.
                 for baris_gen in result["rows"]:
                     baris_gen["_gen_key"] = jalur_det
-            result["rows"] = _apply_native_kelompok(result["rows"], (master or {}).get("items") or [])
+            dibuang, sebab = [], {}
+            result["rows"] = _apply_native_kelompok(result["rows"], (master or {}).get("items") or [], dibuang)
+            for d in dibuang:
+                sebab.setdefault(d["alasan"], []).append(f"{d['produk'] or 'tanpa nama barang'} ({d['benefit']})")
+            catatan += [f"{len(isi)} baris surat tidak dimasukkan karena {alasan}: {'; '.join(isi)}"[:4000] for alasan, isi in sebab.items()]
         else:
-            catatan = []
             result["rows"] = rapikan_baris(result["rows"], (master or {}).get("items") or [], principle_name, catatan)
-            result["warnings"] = [*(result.get("warnings") or []), *catatan]
+        result["warnings"] = [*catatan, *(result.get("warnings") or [])]
         # Baris diberi id di sini supaya simpan PERTAMA pun bisa membandingkan pilihan baris dengan
         # hasil baca surat (`summary_library.lepas_kode_lama`).
         for baris_baru in result["rows"]:
