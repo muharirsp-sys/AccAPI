@@ -92,7 +92,7 @@ const satuanAwal = (b: BarangPilih, lama: string) => (b.units.some((u) => u.unit
  * listener `storage` bila itu terjadi di lapangan.
  */
 const DRAF_ORDER = "accapi.order-sales.draf.v1";
-const TERPUTUS = "Kiriman order ini terputus sebelum ada jawaban server. Order mungkin sudah masuk; periksa Order saya sebelum mengirim ulang.";
+const TERPUTUS = "Sinyal terputus saat order ini dikirim. Order mungkin sudah masuk; periksa Order saya sebelum mengirim ulang.";
 type BarisDraf = { code: string; unit: string; quantity: string };
 type DrafOrder = { customerNo: string; outlet: string; note: string; lines: BarisDraf[]; tidakPasti: string; disimpan: string; kurang: KurangDicatat[]; kunciKurang: string };
 function bacaDrafOrder(raw: string | null): DrafOrder | null {
@@ -212,8 +212,8 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
         if (j.status >= 200 && j.status < 300 && j.data) return { status: "siap", data: (j.data.requests as RequestRow[]) ?? [] };
         return {
             status: "galat",
-            error: j.status === 0 ? `${PESAN_SINYAL} Ini bukan daftar kosong.` : j.status === 401 ? "Sesi login berakhir; masuk ulang lalu coba lagi."
-                : j.status === 403 ? "Akun Anda belum punya izin melihat order sales." : "Server order sales tidak menjawab dengan benar.",
+            error: j.status === 0 ? `${PESAN_SINYAL} Order yang sudah terkirim tidak hilang.` : j.status === 401 ? "Sesi login berakhir. Masuk ulang, lalu coba lagi."
+                : j.status === 403 ? "Akun Anda belum punya izin melihat order sales." : "Daftar order belum bisa dibaca. Coba lagi sebentar lagi.",
         };
     }, []);
     const [orderSaya, muatUlangOrder] = useLoad(muatOrder);
@@ -300,18 +300,18 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                     : pel.state.jenis === "memuat" ? "Membaca data pelanggan"
                         : pel.state.jenis === "galat" ? "Data pelanggan belum terbaca; pilih pelanggan lagi"
                             : !outlet.trim() ? "Isi nama outlet"
-                                : !channel.trim() ? (channelMasalah || "Channel outlet belum dipastikan dari master")
+                                : !channel.trim() ? (channelMasalah || "Channel outlet belum terbaca dari Accurate")
                                     : !tanggalSah(orderDate) ? "Isi tanggal order"
                                     : filled.length === 0 ? "Cari dan pilih barang"
                                         : menunggu >= 0 ? `Menunggu data barang ${menunggu + 1}`
                                             : tidakLengkap >= 0 ? `Lengkapi satuan dan jumlah barang ${tidakLengkap + 1}`
                                                 : salahSatuan >= 0 ? `Perbaiki satuan barang ${salahSatuan + 1}`
                                                     : salahBarang >= 0 && pratinjau?.status === "barang" ? alasanKunciBarang(pratinjau.galat, salahBarang + 1)
-                                                        : pratinjau?.status === "galat" ? (pratinjau.galat.menolak ? `${pratinjau.galat.judul}. ${pratinjau.galat.tindakan}` : "Perkiraan harga belum tersedia; hitung ulang dulu")
+                                                        : pratinjau?.status === "galat" ? (pratinjau.galat.menolak ? `${pratinjau.galat.judul}. ${pratinjau.galat.tindakan}` : "Perkiraan harga belum ada; hitung ulang dulu")
                                                             : tanpaHargaIdx >= 0 ? `Harga barang ${tanpaHargaIdx + 1} belum ada di Accurate untuk cabang ini; belum bisa dikirim`
                                                                 : pratinjau?.status === "memuat" ? "Menunggu harga dihitung"
                                                                     : pratinjau?.status === "siap" && pratinjau.channelMasalah ? pratinjau.channelMasalah
-                                                                        : pratinjau?.status === "siap" && !pratinjau.sidik ? "Pratinjau lengkap belum tersedia; hitung ulang dulu" : stok.kunci;
+                                                                        : pratinjau?.status === "siap" && !pratinjau.sidik ? "Pratinjau belum lengkap; hitung ulang dulu" : stok.kunci;
     const terkunci = tidakPasti ? "Periksa Order saya dulu; order terakhir mungkin sudah masuk" : kunjungan?.kunci ?? terkunciIsian;
     // Draf = barang/catatan yang belum dikirim (pelanggan saja tidak dijaga: tetap terisi setelah kirim seperti halaman lama).
     const draf = Boolean(note.trim() || filled.length > 0 || stok.dicatat.length > 0);
@@ -330,7 +330,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
     async function kirim() {
         // Sidik pratinjau TERAKHIR untuk isian yang sekarang; tombol Kirim sudah terkunci bila tidak ada, ini sabuk pengaman.
         const sidik = pratinjau?.status === "siap" ? pratinjau.sidik : null;
-        if (!sidik) throw new Error("Pratinjau harga dan promo belum tersedia untuk isian ini. Tunggu perkiraan selesai atau hitung ulang, lalu kirim lagi.");
+        if (!sidik) throw new Error("Pratinjau harga dan promo belum siap. Tunggu sebentar atau hitung ulang, lalu kirim lagi.");
         const kurang = await stok.periksa();
         // Mode kunjungan: stok toko + item super tersimpan dulu (idempoten); gagal = order TIDAK dikirim, galat tampil di dialog.
         if (kunjungan) await kunjungan.sebelumKirim();
@@ -350,7 +350,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
             // Order Web Sales TIDAK idempoten: jawaban tidak pasti → Kirim ditahan (terkunci) sampai isian diubah atau "Kirim lagi" eksplisit.
             setDialog(null);
             stok.catat(kurang, "", orderDate); // permintaan tokonya nyata, order masuk atau tidak
-            setTidakPasti(`${j.status === 0 ? PESAN_SINYAL : "Server tidak memberi jawaban yang pasti."} Order mungkin sudah masuk. Periksa Order saya di bawah sebelum mengirim ulang; isian tidak dihapus.`);
+            setTidakPasti(`${j.status === 0 ? PESAN_SINYAL : "Jawaban server tidak jelas."} Order mungkin sudah masuk. Periksa Order saya di bawah sebelum mengirim ulang. Isian Anda tidak dihapus.`);
             muatUlangOrder();
             return;
         }
@@ -365,7 +365,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                 return;
             }
             const g = galatDariJawaban(j, "sales");
-            throw new Error(kalimatPenolakan(g) || "Order ditolak server.");
+            throw new Error(kalimatPenolakan(g) || "Order belum terkirim.");
         }
         const req = ((j.data as Record<string, unknown>).request ?? {}) as { id?: string };
         hapusPonsel(kunciDraf); // langsung, bukan lewat efek: tetap terhapus walau halaman sudah ditinggalkan
@@ -415,7 +415,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                 {!kunjungan && (
                     <div className="fi-page-head">
                         <h1>Order Sales</h1>
-                        <p>Kirim jumlah barang; harga cabang pelanggan, diskon, dan bonus dihitung server dari master Accurate dan promo yang berlaku.</p>
+                        <p>Isi jumlah barang saja. Harga, diskon, dan bonus dihitung otomatis.</p>
                     </div>
                 )}
                 {kunjungan?.sebelumBarang({ pelanggan, tanggal: orderDate, baris: lines, tambah: tambahBaris })}
@@ -438,21 +438,21 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                         {[tawaran.customerNo.trim() || "Tanpa kode pelanggan", tawaran.outlet.trim(), `${tawaran.lines.filter((l) => l.code.trim()).length} barang`].filter(Boolean).join(" · ")}
                         {tawaran.disimpan && ` · disimpan ${waktuWita(tawaran.disimpan)} WITA`}.
                         {tawaran.tidakPasti && " Kiriman terakhirnya belum pasti; periksa Order saya sebelum mengirim lagi."}
-                        {" "}Tanggal order kembali ke hari ini; pelanggan dan barang dibaca ulang dari master. Mulai mengisi akan menggantinya.{" "}
+                        {" "}Bila dipulihkan, tanggalnya menjadi hari ini. Bila Anda mulai mengisi order baru, draf ini diganti.{" "}
                         <Button variant="tertiary" onClick={() => void pulihkan()}>Pulihkan draf</Button>{" "}
                         <Button variant="tertiary" onClick={() => setDialog("buang")}>Buang…</Button>
                     </MessageStrip>
                 )}
                 {draf && !sukses && !blokir && <p className="fi-draft" role="status">{simpanPonsel
-                    ? "Isian belum dikirim. Tersimpan sebagai draf di ponsel ini, belum di server."
-                    : "Isian belum dikirim. Belum tersimpan di server maupun di ponsel; jangan tutup halaman ini."}</p>}
+                    ? "Isian belum dikirim, baru tersimpan sebagai draf di ponsel ini."
+                    : "Isian belum dikirim dan belum tersimpan. Jangan tutup halaman ini."}</p>}
 
                 {blokir ? (
                     <Section title="Order belum bisa dibuat">
                         <div className="fi-sect-in">
                             <MessageStrip tone="warn" title={`${blokir.judul}.`}>{blokir.pesan}</MessageStrip>
                             <p>{blokir.tindakan}</p>
-                            <p className="fi-small fi-muted">Sesudah Admin menautkan akun Anda, buka ulang halaman ini. Order yang sudah pernah Anda kirim tetap terlihat di bawah.</p>
+                            <p className="fi-small fi-muted">Sesudah Admin menghubungkan akun Anda, buka ulang halaman ini. Order yang sudah pernah Anda kirim tetap terlihat di bawah.</p>
                         </div>
                     </Section>
                 ) : (
@@ -471,7 +471,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                                                 ) : !ruteL.data ? <Skeleton rows={1} label="Mencocokkan toko rute dengan pelanggan cabang Anda" /> : (
                                                     <>
                                                         {ruteBisa.length > 0 && (
-                                                            <FormField label="Toko di rute hari ini" help="Dari Rute hari ini yang terakhir dibuka di ponsel ini; hanya toko yang terdaftar sebagai pelanggan cabang Anda.">
+                                                            <FormField label="Toko di rute hari ini" help="Dari Rute hari ini di ponsel ini. Hanya toko yang terdaftar sebagai pelanggan cabang Anda.">
                                                                 {(a) => (
                                                                     <select {...a} className="fi-input" value={ruteBisa.find((r) => r.pelanggan.customerNo === kodePel)?.kode ?? ""}
                                                                         onChange={(e) => {
@@ -508,7 +508,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                                                     <FormField label="Outlet" required help={pelanggan ? undefined : "Terisi dari nama pelanggan yang dipilih."}>
                                                         {(a) => <input {...a} className="fi-input" value={outlet} placeholder="Nama outlet" onChange={(e) => { ubahIsian(); setOutlet(e.target.value); }} />}
                                                     </FormField>
-                                                    <FormField label="Tanggal order" help="Selalu hari ini (WITA); order tidak bisa diberi tanggal mundur.">
+                                                    <FormField label="Tanggal order" help="Selalu hari ini (WITA).">
                                                         {(a) => <input {...a} type="date" className="fi-input" value={orderDate} readOnly aria-readonly="true" tabIndex={-1} />}
                                                     </FormField>
                                                     <FormField label="Catatan">
@@ -524,9 +524,9 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                                                     <MessageStrip tone="neg" title={`${pratinjau.galat.judul}.`}>{pratinjau.galat.pesan} {pratinjau.galat.tindakan}</MessageStrip>
                                                 )}
                                                 {pratinjau?.status === "siap" && pratinjau.channelMasalah && (
-                                                    <MessageStrip tone="warn" title="Channel pelanggan berbeda dari master.">{pratinjau.channelMasalah} Order ini akan ditolak sampai channel pelanggan dibetulkan di Accurate.</MessageStrip>
+                                                    <MessageStrip tone="warn" title="Channel pelanggan berbeda dari Accurate.">{pratinjau.channelMasalah} Order ini akan ditolak sampai channel pelanggan dibetulkan di Accurate.</MessageStrip>
                                                 )}
-                                                <VariantNote bl="BL-32, BL-18">Pencarian pelanggan dan barang sudah per cabang karyawan Accurate Anda. Belum dibatasi ke toko di JKS Anda. Status hanya “menunggu ditarik” atau “sudah ditarik petugas”; butuh harga, difakturkan, dan dibatalkan belum terlihat, dan salesman belum bisa membatalkan order yang belum ditarik.</VariantNote>
+                                                <VariantNote bl="BL-32, BL-18">Pencarian menampilkan semua pelanggan dan barang di cabang salesman, tidak hanya toko di JKS-nya. Status yang terlihat hanya “menunggu ditarik”, “sudah ditarik petugas”, dan “ditolak petugas”. Salesman belum bisa membatalkan order yang sudah terkirim.</VariantNote>
                                             </>
                                         )}
                             </div>
@@ -536,7 +536,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                         <Section title={kunjungan ? "Barang order" : "Barang"} subtitle={`${lines.length} baris${cabangPelanggan ? ` · barang cabang ${cabangPelanggan}` : ""}`}>
                             {kunjungan?.kunci ? (
                                 <div className="fi-sect-in">
-                                    <MessageStrip tone="info" title="Isian order terkunci.">{kunjungan.kunci}. Sesudah itu barang bisa ditambah dari stok toko, item super, atau pencarian.</MessageStrip>
+                                    <MessageStrip tone="info" title="Barang belum bisa diisi.">{kunjungan.kunci}. Sesudah itu barang bisa ditambah dari stok toko, item super, atau pencarian.</MessageStrip>
                                 </div>
                             ) : (<>
                             <ul aria-label="Barang" style={{ listStyle: "none", padding: 0 }}>
@@ -585,8 +585,8 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                                                 <div className="flex flex-wrap items-center gap-2 fi-small" aria-live="polite">
                                                     {pratinjau.status === "memuat" && <StatusBadge tone="info" busy>Menghitung harga…</StatusBadge>}
                                                     {price && <><StatusBadge tone="pos">Harga ada</StatusBadge><span className="fi-muted fi-tnum">{price.priceCategoryName || "standar"} {rupiah(price.price ?? 0)} per {price.unit} (estimasi)</span>
-                                                        {hargaCabangDefault(price) && <StatusBadge tone="neu">harga cabang default{price.branchName ? ` · ${price.branchName}` : ""}</StatusBadge>}</>}
-                                                    {tanpaHarga && <><StatusBadge tone="neg">Harga belum ada</StatusBadge><span className="fi-muted">Belum bisa dikirim: harga barang ini belum ada di Accurate untuk cabang pelanggan. Minta petugas melengkapinya.</span></>}
+                                                        {hargaCabangDefault(price) && <StatusBadge tone="neu">harga bawaan cabang{price.branchName ? ` · ${price.branchName}` : ""}</StatusBadge>}</>}
+                                                    {tanpaHarga && <><StatusBadge tone="neg">Harga belum ada</StatusBadge><span className="fi-muted">Belum bisa dikirim. Minta petugas mengisi harga barang ini di Accurate.</span></>}
                                                 </div>
                                             )}
                                             {lengkapBaris && <PromoBarisInfo result={hasilPratinjau} code={code} unit={line.unit} nomor={index + 1} saran={saranServer} />}
@@ -607,20 +607,20 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                                     </MessageStrip>
                                 )}
                                 {pratinjau?.status === "galat" && !pratinjau.galat.menolak && (
-                                    <MessageStrip tone="warn" title="Perkiraan harga tidak tersedia.">
-                                        {pratinjau.galat.pesan} {pratinjau.galat.tindakan} Order baru bisa dikirim sesudah perkiraan tersedia.{" "}
+                                    <MessageStrip tone="warn" title="Harga belum bisa dihitung.">
+                                        {pratinjau.galat.pesan} {pratinjau.galat.tindakan} Order baru bisa dikirim sesudah harganya muncul.{" "}
                                         <Button variant="tertiary" onClick={hitungUlang}>Hitung ulang</Button>
                                     </MessageStrip>
                                 )}
-                                {pratinjau?.status === "satuan" && <MessageStrip tone="neg" title="Satuan tidak cocok dengan master.">Perbaiki satuan di barisnya; nilai order dihitung setelah semua satuan cocok.</MessageStrip>}
+                                {pratinjau?.status === "satuan" && <MessageStrip tone="neg" title="Satuan barang tidak cocok.">Perbaiki satuan di barisnya. Nilai order dihitung sesudah semua satuan cocok.</MessageStrip>}
                                 {pratinjau?.status === "barang" && <MessageStrip tone="neg" title={`${pratinjau.galat.judul}.`}>{pratinjau.galat.tindakan}</MessageStrip>}
-                                {pratinjau?.status === "siap" && pratinjau.catatan && <MessageStrip tone="warn" title="Perkiraan tidak tersedia.">{kalimatGalat(pratinjau.catatan)}{" "}<Button variant="tertiary" onClick={hitungUlang}>Hitung ulang</Button></MessageStrip>}
+                                {pratinjau?.status === "siap" && pratinjau.catatan && <MessageStrip tone="warn" title="Perkiraan belum bisa dihitung.">{kalimatGalat(pratinjau.catatan)}{" "}<Button variant="tertiary" onClick={hitungUlang}>Hitung ulang</Button></MessageStrip>}
                                 {pratinjau?.status === "siap" && pratinjau.result && (
                                     <PanelPromo result={pratinjau.result} suggestions={pratinjau.suggestions} nTanpaHarga={nTanpaHarga} saranRingkasan={saranRingkasan} namaBarang={namaBarang}
-                                        catatan="Perkiraan memakai aturan promo yang terbit sekarang; angka final dibekukan petugas saat order ditarik." />
+                                        catatan="Perkiraan memakai promo yang berlaku sekarang. Angka akhirnya ditetapkan saat order ditarik petugas." />
                                 )}
                                 {pratinjau?.status === "siap" && !pratinjau.result && nTanpaHarga > 0 && (
-                                    <p className="fi-small fi-why">{nTanpaHarga} barang belum berharga; netto estimasi belum bisa dihitung.</p>
+                                    <p className="fi-small fi-why">{nTanpaHarga} barang belum berharga, jadi netto belum bisa dihitung.</p>
                                 )}
                             </div>
                             </>)}
@@ -656,7 +656,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                                                     : row.status === "rejected" ? <StatusBadge tone="neg">Ditolak petugas</StatusBadge> : <StatusBadge tone="info">Menunggu ditarik petugas</StatusBadge>} />
                                             {row.status === "rejected" && (
                                                 <p className="fi-small fi-why" style={{ padding: "0 14px 10px" }}>
-                                                    {kalimatPenolakan(galatDariJawaban({ status: 409, data: { kode: row.reject_code ?? "", error: row.reject_reason ?? "" } }, "sales")) || "Ditolak saat ditarik."} Order ini tidak akan diproses; buat order baru dengan isian yang sudah dibetulkan.
+                                                    {kalimatPenolakan(galatDariJawaban({ status: 409, data: { kode: row.reject_code ?? "", error: row.reject_reason ?? "" } }, "sales")) || "Ditolak saat ditarik."} Order ini tidak akan diproses. Betulkan isiannya, lalu buat order baru.
                                                 </p>
                                             )}
                                             {/* Order terkirim tetapi pencatatan ke kunjungan terputus (sinyal / halaman dimuat ulang): catat tanpa kirim ulang. */}
@@ -689,9 +689,9 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                 title={dialog === "ulang" ? `Kirim lagi order untuk ${outlet || kodePel}?` : `Kirim order untuk ${outlet || kodePel}?`}
                 tone={dialog === "ulang" ? "negative" : "primary"}
                 description={dialog === "ulang"
-                    ? "Jawaban kiriman sebelumnya tidak pasti. Bila order itu sudah masuk (periksa Order saya), kiriman ini mencatat order yang sama DUA kali dan belum bisa dibatalkan dari ponsel."
-                    : berubahKini ? `Netto berubah dari ${berubahKini.lama ?? KOSONG} menjadi ${berubahKini.baru} sejak pratinjau sebelumnya. Periksa dulu; order yang sudah terkirim belum bisa dibatalkan dari ponsel.`
-                        : "Order masuk antrean petugas; harga dan promo final dibekukan saat ditarik. Order yang sudah terkirim belum bisa dibatalkan dari ponsel."}
+                    ? "Belum pasti apakah order tadi sudah masuk. Periksa Order saya dulu. Bila sudah masuk, mengirim lagi membuat order tercatat dua kali dan belum bisa dibatalkan dari ponsel."
+                    : berubahKini ? `Netto berubah dari ${berubahKini.lama ?? KOSONG} menjadi ${berubahKini.baru} sejak pratinjau sebelumnya. Periksa dulu. Order yang sudah terkirim belum bisa dibatalkan dari ponsel.`
+                        : "Order diproses petugas. Harga dan promo akhirnya ditetapkan saat itu. Order yang sudah terkirim belum bisa dibatalkan dari ponsel."}
                 facts={[
                     ["Pelanggan", `${kodePel.trim()}${pelanggan ? ` · ${pelanggan.name}` : ""}`],
                     ["Cabang", cabangPelanggan || KOSONG],
