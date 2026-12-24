@@ -72,7 +72,7 @@ export async function kirimMassal(rows: unknown[], route: { path: string; method
     if (!terkirim) {
       const pesan = nasib[0].pesan;
       hasil.push(...rows.slice(awal).map((): NasibBaris => ({ status: "tidak_terkirim", pesan })));
-      return { hasil, dihentikan: `Dihentikan di tahap ${p + 1}: ${pesan} Tahap ${p + 1} sampai ${totalPaket} TIDAK terkirim.` };
+      return { hasil, dihentikan: `Dihentikan di tahap ${p + 1}: ${pesan} Tahap ${p + 1} sampai ${totalPaket} tidak terkirim.` };
     }
     if (galat) console.error(`Kiriman massal tahap ${p + 1} gagal:`, nasib.find((h) => h.status !== "masuk")?.pesan);
     if (galat && paket.length > 1 && nasib.every((h) => h.status === "masuk" || h.status === "ditolak")) {

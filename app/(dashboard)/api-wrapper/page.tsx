@@ -5,7 +5,7 @@
  * Caller: App Router dashboard `app/(dashboard)/api-wrapper/page.tsx` dan interaksi user di halaman API Wrapper.
  * Dependensi: `accurateRoutes`, `accurateFetch`, parser workbook per-route, Accurate OAuth/session dari browser, parser `xlsx`, toast `sonner`, route idempotency Next, `Dialog` native bersama, komponen Fiori (`components/fiori/*`), `lib/tampil` (KOSONG), `lib/pelunasan/*` (parser Format Pelunasan, retur, cari faktur, alokasi, payload, pratinjau duplikat — dipindah dari halaman ini di S6e-1; kirim sales-receipt `lib/pelunasan/kirim.ts`, S6e-2), `./kirim-massal` (endpoint lain).
  * Main Functions: `Home`, `terapkanSesi` (kartu `SesiAccurate` bersama /sesi-accurate: masuk ber-`state`, pilih database, keluar — S7-sesi), `handleDownloadTemplate`, `handleExecute` (dipanggil sesudah `bukaKirim` + ConfirmDialog), `handleConfirmDuplicateReview` + `kirimHasilTinjauan`.
- * Side Effects: HTTP call ke Accurate route handler/proxy, baca file Excel lokal, dispatch parser workbook khusus per route, deteksi format pelunasan walau `Total.Trx` kosong, normalisasi lookup invoice/retur termasuk variasi SRB tanpa spasi, susun payload bulk-save, laporan manual follow-up retur/pot.lain yang gagal diproses lewat strip + tombol "Unduh retur manual" (tidak otomatis), preview/lock idempotency SQLite, cek histori sales receipt Accurate, kiriman massal selain pelunasan lewat `kirim-massal.ts` (hanya baris yang ditolak yang dikirim ulang; tanpa jawaban = TIDAK DIKETAHUI), tampilkan review duplicate, unduh Excel log galat lewat tombol "Unduh log galat" (tidak lagi otomatis, audit desain 001 No 7), logging debug ke response UI.
+ * Side Effects: HTTP call ke Accurate route handler/proxy, baca file Excel lokal, dispatch parser workbook khusus per route, deteksi format pelunasan walau `Total.Trx` kosong, normalisasi lookup invoice/retur termasuk variasi SRB tanpa spasi, susun payload bulk-save, laporan manual follow-up retur/pot.lain yang gagal diproses lewat strip + tombol "Unduh retur manual" (tidak otomatis), preview/lock idempotency SQLite, cek histori sales receipt Accurate, kiriman massal selain pelunasan lewat `kirim-massal.ts` (hanya baris yang ditolak yang dikirim ulang; tanpa jawaban = TIDAK DIKETAHUI), tampilkan review duplicate, unduh Excel log galat lewat tombol "Unduh daftar yang gagal" (tidak lagi otomatis, audit desain 001 No 7), logging debug ke response UI.
  *   Tab Unggah Excel tanpa berkas termuat: Kirim nonaktif beralasan, tidak ada jalur yang mengirim contoh payload bawaan endpoint (audit desain 001 usulan G).
  */
 "use client";
@@ -147,7 +147,7 @@ export default function Home() {
     if (!file) return;
 
     if (workbookRouteParsers[selectedRoute] && !isKeySaved) {
-      toast.error("Masuk Accurate dan buka database dulu. Berkas endpoint ini dibaca dengan data Accurate.");
+      toast.error("Masuk Accurate dan buka database dulu. Berkas ini dibaca dengan data Accurate.");
       e.target.value = "";
       return;
     }
@@ -336,11 +336,11 @@ export default function Home() {
     const isBulk = routeConfig.isBulk;
     
     if (!headersConfig || headersConfig.length === 0) {
-      toast.error("Endpoint ini belum punya templat Excel.");
+      toast.error("Jenis data ini belum punya template Excel.");
       return;
     }
 
-    const tId = toast.loading("Menyiapkan templat Excel dan mengambil contoh data dari Accurate…");
+    const tId = toast.loading("Menyiapkan template Excel dan mengambil contoh data dari Accurate…");
     let realData: any[] = [];
     
     try {
@@ -416,7 +416,7 @@ export default function Home() {
         "Nama Kolom API": h.key,
         "Wajib Diisi?": h.required ? "Ya (*wajib)" : "Opsional",
         "Tipe Data": h.type,
-        "Keterangan Lengkap": h.description || "Tidak terdokumentasi."
+        "Keterangan Lengkap": h.description || "Belum ada keterangan."
     }));
     const ws2 = XLSX.utils.json_to_sheet(infoRows);
 
@@ -473,7 +473,7 @@ export default function Home() {
     }
     
     if (refRows.length === 0) {
-        refRows.push({"Info": "Tidak ada data referensi khusus (seperti Branch/Currency) yang dibutuhkan atau ditemukan untuk template ini."});
+        refRows.push({"Info": "Template ini tidak butuh data referensi (mis. cabang atau mata uang), atau datanya tidak ditemukan."});
     }
 
     const ws3 = XLSX.utils.json_to_sheet(refRows);
@@ -485,7 +485,7 @@ export default function Home() {
 
     const fileName = `Template_${selectedRoute}.xlsx`;
     XLSX.writeFile(wb, fileName);
-    toast.success(`Templat ${fileName} diunduh (3 sheet: Data Upload, Penjelasan Kolom, Referensi ID).`, { id: tId });
+    toast.success(`Template ${fileName} diunduh (3 sheet: Data Upload, Penjelasan Kolom, Referensi ID).`, { id: tId });
   };
 
   const getDuplicateReasonLabel = (reason: DuplicateConflictReason) => {
@@ -510,7 +510,7 @@ export default function Home() {
         body: JSON.stringify({ keys: keysPayload, preview: true })
       });
       const previewData = await previewRes.json();
-      if (!previewRes.ok) throw new Error(previewData.error || "Gagal membaca kandidat duplikat.");
+      if (!previewRes.ok) throw new Error(previewData.error || "Pemeriksaan pelunasan ganda gagal.");
       return previewData;
     },
   });
@@ -535,9 +535,9 @@ export default function Home() {
       return;
     }
     const STATUS: Record<Exclude<BarisHasil["outcome"], "terposting">, string> = {
-      gagal: "GAGAL: TIDAK TERKIRIM (boleh diulang)",
-      tidak_pasti: "TIDAK PASTI (butuh pemeriksaan Finance)",
-      ditahan: "DITAHAN: MIRIP RIWAYAT ACCURATE (butuh izin Finance)",
+      gagal: "Gagal: tidak terkirim (boleh diulang)",
+      tidak_pasti: "Tidak pasti (butuh pemeriksaan Finance)",
+      ditahan: "Ditahan: mirip riwayat Accurate (butuh izin Finance)",
     };
     const combinedResults: unknown[] = [];
     const errorLogForExcel: Record<string, unknown>[] = [];
@@ -548,10 +548,10 @@ export default function Home() {
       const row = rows[h.index];
       errorLogForExcel.push({
         "Paket/Batch": `Tahap ${h.paket}`, "Baris Ke": h.index + 1,
-        "Ref / Invoice No": row.invoiceNo || row.customerNo || `Baris Eksekusi ${h.index + 1}`,
-        "Status": h.code === "SALES_RECEIPT_LOCK_REQUIRED" ? "DITOLAK PENJAGA DUPLIKAT (tidak dikirim)"
-          : h.outcome === "tidak_pasti" && h.receiptNumbers?.length ? "TIDAK PASTI (ditemukan mirip di riwayat Accurate)" : STATUS[h.outcome],
-        "Pesan Error Accurate": h.message,
+        "Ref / Invoice No": row.invoiceNo || row.customerNo || `Baris ke-${h.index + 1}`,
+        "Status": h.code === "SALES_RECEIPT_LOCK_REQUIRED" ? "Ditolak pemeriksaan ganda (tidak dikirim)"
+          : h.outcome === "tidak_pasti" && h.receiptNumbers?.length ? "Tidak pasti (ada yang mirip di riwayat Accurate)" : STATUS[h.outcome],
+        "Pesan Accurate": h.message,
       });
     }
     const errorCount = paketGagal.size;
@@ -560,8 +560,8 @@ export default function Home() {
       toast.success(`${combinedResults.length} data terkirim ke Accurate.`, { id: 'exec' });
       return;
     }
-    // Audit desain 001 No 7: log galat tidak diunduh otomatis; strip neg di Hasil bertahan dengan tombol "Unduh log galat".
-    setResponseLog({ status: "error", message: `Selesai dengan ${errorCount} tahap gagal. Data yang berhasil: ${combinedResults.length}. Rincian per baris ada di log galat: tekan Unduh log galat.` });
+    // Audit desain 001 No 7: log galat tidak diunduh otomatis; strip neg di Hasil bertahan dengan tombol "Unduh daftar yang gagal".
+    setResponseLog({ status: "error", message: `Selesai dengan ${errorCount} tahap gagal. Data yang berhasil: ${combinedResults.length}. Untuk rincian per baris, tekan Unduh daftar yang gagal.` });
     toast.error(`Selesai dengan ${errorCount} tahap gagal.`, { id: 'exec' });
     setLogGalat(errorLogForExcel);
   };
@@ -591,15 +591,15 @@ export default function Home() {
     const STATUS: Record<Exclude<NasibBaris["status"], "masuk">, string> = {
       ditolak: "Gagal: ditolak Accurate",
       tidak_terkirim: "Gagal: tidak terkirim",
-      // Pembaca Status: awalan "TIDAK DIKETAHUI" dibaca spec Konsol; jangan diubah tanpa mengubah pembacanya.
-      tidak_pasti: "TIDAK DIKETAHUI (cek Accurate sebelum kirim ulang)",
+      // Pembaca Status: awalan "Tidak diketahui" dibaca spec Konsol; jangan diubah tanpa mengubah pembacanya.
+      tidak_pasti: "Tidak diketahui (cek Accurate sebelum kirim ulang)",
     };
     const errorLogForExcel = hasil.flatMap((h, i) => h.status === "masuk" ? [] : [{
       "Paket/Batch": `Tahap ${Math.floor(i / UKURAN_PAKET) + 1}`,
       "Baris Ke": i + 1,
       "Ref / Invoice No": rows[i].invoiceNo || rows[i].customerNo || rows[i].bankNo || rows[i].description || `Baris ke-${i + 1}`,
       "Status": STATUS[h.status],
-      "Pesan Error Accurate": h.pesan,
+      "Pesan Accurate": h.pesan,
     }]);
 
     if (errorLogForExcel.length === 0) {
@@ -610,14 +610,14 @@ export default function Home() {
     // Baris yang hasilnya tak diketahui (tanpa jawaban Accurate) WAJIB terlihat di layar, bukan hanya di Excel: kirim ulang buta = ganda.
     const errorCount = new Set(errorLogForExcel.map((r) => r["Paket/Batch"])).size;
     const tidakPasti = hasil.filter((h) => h.status === "tidak_pasti").length;
-    // Audit desain 001 No 7: log galat tidak diunduh otomatis; strip neg di Hasil bertahan dengan tombol "Unduh log galat".
+    // Audit desain 001 No 7: log galat tidak diunduh otomatis; strip neg di Hasil bertahan dengan tombol "Unduh daftar yang gagal".
     setResponseLog({ status: "error", message: [
       dihentikan,
-      `Selesai dengan ${errorCount} tahap gagal. Data yang berhasil: ${masuk.length} dari ${rows.length} baris. Rincian per baris ada di log galat: tekan Unduh log galat.`,
+      `Selesai dengan ${errorCount} tahap gagal. Data yang berhasil: ${masuk.length} dari ${rows.length} baris. Untuk rincian per baris, tekan Unduh daftar yang gagal.`,
       masuk.length ? "Kirim ulang hanya baris yang gagal. Baris yang berhasil sudah tersimpan di Accurate." : "",
-      tidakPasti ? `${tidakPasti} baris TIDAK DIKETAHUI. Cek di Accurate sebelum kirim ulang (lihat log galat).` : "",
+      tidakPasti ? `${tidakPasti} baris tidak diketahui hasilnya. Cek di Accurate sebelum kirim ulang (barisnya ada di daftar yang gagal).` : "",
     ].filter(Boolean).join("\n") });
-    toast.error(`${masuk.length} dari ${rows.length} baris terkirim${tidakPasti ? `, ${tidakPasti} baris TIDAK DIKETAHUI` : ""}. Lihat log galat.`, { id: 'exec' });
+    toast.error(`${masuk.length} dari ${rows.length} baris terkirim${tidakPasti ? `, ${tidakPasti} baris tidak diketahui hasilnya` : ""}. Unduh daftar yang gagal.`, { id: 'exec' });
     setLogGalat(errorLogForExcel);
   };
 
@@ -789,8 +789,8 @@ export default function Home() {
     if (!logGalat) return;
     const XLSX = await import("xlsx");
     const wbErr = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wbErr, XLSX.utils.json_to_sheet(logGalat), "Error Log");
-    XLSX.writeFile(wbErr, `Laporan_Error_Upload_${new Date().toISOString().replace(/[:.]/g, '-')}.xlsx`);
+    XLSX.utils.book_append_sheet(wbErr, XLSX.utils.json_to_sheet(logGalat), "Yang gagal");
+    XLSX.writeFile(wbErr, `Daftar_Gagal_Kirim_${new Date().toISOString().replace(/[:.]/g, '-')}.xlsx`);
   };
 
   // Unduh laporan Retur Manual lewat tombol; isi, nama sheet, dan pola nama berkas sama dengan unduhan otomatis lama.
@@ -839,9 +839,9 @@ export default function Home() {
     <FioriScope>
       <div className="fi-page">
         <header className="fi-page-head">
-          <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Formulir Accurate (AOL)</span></li></ol></nav>
+          <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">Formulir Accurate (AOL)</span></li></ol></nav>
           <h1>Formulir Accurate (AOL)</h1>
-          <p>Alat admin: kirim payload dan unggah massal ke Accurate. Kiriman yang diterima Accurate menjadi jurnal nyata dan tidak bisa ditarik dari aplikasi ini.</p>
+          <p>Alat Admin/IT: kirim data ke Accurate satu per satu (payload) atau banyak sekaligus dari Excel. Kiriman yang diterima Accurate menjadi jurnal nyata dan tidak bisa ditarik dari aplikasi ini.</p>
         </header>
 
         <div className="grid items-start gap-4 lg:grid-cols-12">
@@ -849,9 +849,9 @@ export default function Home() {
             {/* Kartu Sesi Accurate: komponen yang sama dengan /sesi-accurate (masuk, pilih database, keluar). */}
             <SesiAccurate returnTo="/api-wrapper" kabar={kabarUrl} onStatus={terapkanSesi} />
 
-            <Section title="Endpoint" subtitle={menulis ? <StatusBadge tone="warn">Menulis ke Accurate</StatusBadge> : <StatusBadge tone="neu">Hanya membaca</StatusBadge>}>
+            <Section title="Jenis data" subtitle={menulis ? <StatusBadge tone="warn">Menulis ke Accurate</StatusBadge> : <StatusBadge tone="neu">Hanya membaca</StatusBadge>}>
               <div className="fi-sect-in" inert={terkunci}>
-                <FormField label="Endpoint API">
+                <FormField label="Jenis data (endpoint API)">
                   {(a11y) => (
                     <select {...a11y} className="fi-input" value={selectedRoute} onChange={handleChangeRoute} disabled={membaca}>
                       {(Object.keys(accurateRoutes) as RouteKey[]).map((key) => (
@@ -868,7 +868,7 @@ export default function Home() {
           <div className="grid min-w-0 content-start gap-4 lg:col-span-8">
             {sesiDibaca && terkunci && (
               <MessageStrip tone="warn" title="Masuk Accurate dan buka database dulu.">
-                Endpoint, isi kiriman, dan unggah berkas terkunci sampai database aktif di kartu Sesi Accurate.
+                Jenis data, isi kiriman, dan unggah berkas belum bisa dipakai sampai database dibuka di kartu Sesi Accurate.
               </MessageStrip>
             )}
 
@@ -882,7 +882,7 @@ export default function Home() {
               <div className="fi-sect-in" inert={terkunci}>
                 {returManual && (
                   <MessageStrip tone="warn" title={`${returManual.length} baris punya retur atau potongan lain yang belum diproses.`}>
-                    Referensi returnya belum ketemu di Accurate, jadi nominal retur dan potongan lainnya tidak masuk payload; tunai, transfer,
+                    Referensi returnya belum ketemu di Accurate, jadi nominal retur dan potongan lainnya tidak ikut dikirim; tunai, transfer,
                     dan BG tetap diproses. Unduh daftarnya untuk diproses manual di Accurate.
                     <div className="mt-2">
                       <Button icon={<Download className="fi-icon" aria-hidden />} onClick={() => void unduhReturManual()}>Unduh retur manual (Excel)</Button>
@@ -896,13 +896,13 @@ export default function Home() {
                   </MessageStrip>
                 )}
                 {inputMode === "manual" ? (
-                  <FormField label="Payload JSON" help="Isi permintaan apa adanya ke Accurate. Hasil unggah Excel juga dimuat ke sini untuk diperiksa sebelum dikirim.">
+                  <FormField label="Payload JSON (isi kiriman)" help="Dikirim ke Accurate persis seperti tertulis. Hasil unggah Excel juga dimuat ke sini untuk diperiksa sebelum dikirim.">
                     {(a11y) => <textarea {...a11y} className="fi-input fi-mono" rows={16} value={payloadStr} onChange={(e) => setPayloadStr(e.target.value)} spellCheck={false} />}
                   </FormField>
                 ) : (
                   <div className="grid gap-4">
                     <div className="max-w-60">
-                      <FormField label="Tanggal transaksi" help="Bawaan H-1 (WITA). Dipakai untuk semua tagihan dari berkas.">
+                      <FormField label="Tanggal transaksi" help="Terisi kemarin (WITA). Dipakai untuk semua tagihan dari berkas.">
                         {(a11y) => <input {...a11y} type="date" className="fi-input" value={trxDate} onChange={(e) => setTrxDate(e.target.value)} />}
                       </FormField>
                     </div>
@@ -932,18 +932,18 @@ export default function Home() {
                         <h3 className="fi-title-3">Berkas Excel atau CSV</h3>
                         <p className="fi-small fi-muted">
                           {adaParser
-                            ? "Endpoint ini punya pembaca berkas khusus. Hasilnya dimuat ke Payload JSON untuk diperiksa; belum ada yang dikirim."
-                            : "Baris pertama berisi nama kolom yang sama persis dengan nama parameter API Accurate (pakai templat). Isi berkas dimuat ke Payload JSON untuk diperiksa; belum ada yang dikirim."}
+                            ? "Jenis data ini punya pembaca berkas khusus. Hasilnya dimuat ke Payload JSON untuk diperiksa; belum ada yang dikirim."
+                            : "Baris pertama berisi nama kolom yang sama persis dengan nama parameter API Accurate (pakai template). Isi berkas dimuat ke Payload JSON untuk diperiksa; belum ada yang dikirim."}
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        <Button icon={<Download className="fi-icon" aria-hidden />} disabled={!adaTemplat} disabledReason="Endpoint ini belum punya templat Excel." onClick={handleDownloadTemplate}>Unduh templat Excel</Button>
+                        <Button icon={<Download className="fi-icon" aria-hidden />} disabled={!adaTemplat} disabledReason="Jenis data ini belum punya template Excel." onClick={handleDownloadTemplate}>Unduh template Excel</Button>
                         <label className="fi-btn fi-btn--secondary" aria-disabled={membaca || undefined}>
                           <Upload className="fi-icon" aria-hidden />{membaca ? "Membaca berkas…" : "Unggah berkas"}
                           <input type="file" className="sr-only" accept=".xlsx, .xls, .csv" disabled={membaca} onChange={(e) => { setLogGalat(null); setReturManual(null); handleFileUpload(e); }} />
                         </label>
                       </div>
-                      {!adaTemplat && <p className="fi-small fi-why">Endpoint ini belum punya templat Excel; susun kolom sesuai parameter API.</p>}
+                      {!adaTemplat && <p className="fi-small fi-why">Jenis data ini belum punya template Excel; susun kolom sesuai nama parameter API Accurate.</p>}
                     </div>
                   </div>
                 )}
@@ -972,7 +972,7 @@ export default function Home() {
                       <span className="whitespace-pre-wrap break-words">{responseLog.message}</span>
                     </MessageStrip>
                     {logGalat && (
-                      <div><Button icon={<Download className="fi-icon" aria-hidden />} onClick={() => void unduhLogGalat()}>Unduh log galat</Button></div>
+                      <div><Button icon={<Download className="fi-icon" aria-hidden />} onClick={() => void unduhLogGalat()}>Unduh daftar yang gagal</Button></div>
                     )}
                   </>
                 ) : (
@@ -1046,7 +1046,7 @@ export default function Home() {
             </>
           }
           facts={k ? [
-            ["Endpoint", <span key="endpoint" className="fi-mono">{k.path}</span>],
+            ["Alamat (endpoint)", <span key="endpoint" className="fi-mono">{k.path}</span>],
             ["Isi", k.massal ? `${k.baris} baris, ${Math.ceil(k.baris / 100)} tahap (maks. 100 baris per tahap)` : "1 permintaan"],
             ["Sumber", "Payload JSON di editor"],
             ["Database aktif", dbTampil],
@@ -1088,12 +1088,12 @@ export default function Home() {
                   yang tidak dicentang tidak dikirim.
                 </p>
                 <p className="fi-small">
-                  {tinjau.reviewRows.length} kandidat perlu ditinjau, {dipilihTinjau} dipilih. {tinjau.passthroughRows.length} baris lain tanpa tanda ganda ikut dikirim.
+                  {tinjau.reviewRows.length} baris perlu ditinjau, {dipilihTinjau} dipilih. {tinjau.passthroughRows.length} baris lain tanpa tanda ganda ikut dikirim.
                 </p>
                 {galatTinjau && <MessageStrip tone="neg">{galatTinjau}</MessageStrip>}
                 <div className="fi-tablescroll max-h-[55vh] rounded-[var(--r-md)] border border-line">
                   <table className="fi-table">
-                    <caption className="sr-only">Kandidat pelunasan ganda</caption>
+                    <caption className="sr-only">Baris yang mungkin ganda</caption>
                     <thead>
                       <tr>
                         <th scope="col" className="fi-sel"><span className="sr-only">Pilih</span></th>
@@ -1142,7 +1142,7 @@ export default function Home() {
                                   {item.matchedReceiptNumbers.length > 5 && <div className="fi-small fi-subtle">dan {item.matchedReceiptNumbers.length - 5} pelunasan lain</div>}
                                 </div>
                               ) : (
-                                <span className="fi-small fi-muted">Catatan lokal saja</span>
+                                <span className="fi-small fi-muted">Hanya ada di catatan aplikasi</span>
                               )}
                             </td>
                           </tr>
@@ -1163,19 +1163,19 @@ export default function Home() {
           open={Boolean(override)}
           onClose={() => setOverride(null)}
           tone="negative"
-          tag="Override duplikat, kewenangan Finance"
-          title={`Kirim ulang ${override?.blok ?? 0} blok yang ditandai ganda?`}
-          description="Baris ini mirip kiriman sebelumnya atau riwayat Accurate. Mengirimnya bisa membuat pelunasan ganda di Accurate. Alasan tercatat di jejak override."
+          tag="Hanya Finance"
+          title={`Tetap kirim ${override?.blok ?? 0} kelompok yang ditandai ganda?`}
+          description="Baris ini mirip kiriman sebelumnya atau riwayat Accurate. Mengirimnya bisa membuat pelunasan ganda di Accurate. Alasannya tercatat."
           facts={override ? [
-            ["Blok di-override", String(override.blok)],
+            ["Kelompok yang tetap dikirim", String(override.blok)],
             ["Baris bertanda yang dipilih", String(override.baris.length)],
             ["Nilai baris itu", rupiah(override.baris.reduce((jumlah, item) => jumlah + item.amount, 0))],
             ["Invoice", daftarRingkas(override.baris.map((item) => item.invoiceNo || KOSONG))],
             ["Pelanggan", daftarRingkas(Array.from(new Set(override.baris.map((item) => item.customerNo || KOSONG))), 3)],
             ["Total dikirim", `${override.finalRows.length} baris`],
           ] : undefined}
-          reason={{ label: "Alasan override", min: 15 }}
-          confirmLabel="Override dan kirim"
+          reason={{ label: "Alasan tetap kirim", min: 15 }}
+          confirmLabel="Tetap kirim"
           onConfirm={(alasan) => {
             const o = override;
             if (!o) return;
