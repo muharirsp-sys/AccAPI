@@ -254,7 +254,7 @@ const enrichReturDetails = async (accurateFetch: AccurateFetch, returns: Bebas[]
             enriched.push(merged);
         } catch (detailErr) {
             xrayLogs.push(`Detail_${lookupNumber || lookupId}_ERR:${detailErr instanceof Error ? detailErr.message : String(detailErr)}`);
-            enriched.push(retItem);
+            enriched.push(retItem?.primeOwing == null ? { ...retItem, sisaGagalDibaca: true } : retItem);
         }
     }
     return enriched;

@@ -126,6 +126,14 @@ test("retur ketemu tetapi sisanya tidak terbaca: retur manual bertanda gagal dib
     }
 });
 
+test("uang sudah diinput admin dan sisa salah satu returnya tidak terbaca: barisnya perlu dicek, bukan tercatat 'hanya retur' tanpa kiriman", () => {
+    const tanpaSisa = { number: "RJN/2", customer: { customerNo: "C-X0001-SZ" }, branch: { id: 9, name: "DIV" }, sisaGagalDibaca: true };
+    const out = alokasikan([{ "Code Outlet": "C-X0001", "No. Nota": "INV/A", "Saldo": 100000, "Trf": 70000, "Ket. Trf": "TF MAYBANK 24/12", "Pot. RT Gt": 30000, "No.RJS RT Gt": "RJN/1,RJN/2" }],
+        { trxDate: "2026-12-24", peta: PETA, returMap: peta("DOC|RJN/1,RJN/2", [rjn("RJN/1", -20000, "C-X0001-SZ"), tanpaSisa]),
+            invoiceBranchMap: new Map<string, Record<string, unknown>>([faktur("INV/A", 30000)]), invoiceLookupDebugMap: new Map() });
+    assert.deepEqual([semua(out), out.hanyaReturBaris, out.dilewati.map((d) => [d.row, d.reason])], [[], [], [[1, "PERLU_CEK"]]]);
+});
+
 test("baris hanya retur dengan retur habis: tidak ada pelunasan, tetapi barisnya tetap terlihat di laporan", () => {
     const out = returHabis(100000, {});
     assert.deepEqual(bayar(out), []);

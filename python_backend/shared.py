@@ -2640,18 +2640,18 @@ def render_sppd_docx(
     ke tanda tangan, pindah halaman manual tiap `items_per_page` penerima hanya bila masih ada penerima berikutnya. Ditulis atomik
     (berkas lama utuh bila render gagal)."""
     if not os.path.exists(template_path):
-        raise FileNotFoundError("Templat SPPD tidak ada di server. Hubungi Admin.")
+        raise FileNotFoundError("Template SPPD tidak ada di server. Hubungi Admin.")
     with zipfile.ZipFile(template_path) as z:
         data = {name: z.read(name) for name in z.namelist()}
     if "word/document.xml" not in data:
-        raise ValueError("Templat SPPD di server rusak. Hubungi Admin.")
+        raise ValueError("Template SPPD di server rusak. Hubungi Admin.")
 
     namespace_map = _docx_register_namespaces(data["word/document.xml"])
     ns = {"w": _W_NS}
     root = ET.fromstring(data["word/document.xml"])
     body = root.find(".//w:body", ns)
     if body is None:
-        raise ValueError("Templat SPPD di server rusak. Hubungi Admin.")
+        raise ValueError("Template SPPD di server rusak. Hubungi Admin.")
     settings = normalize_sppd_settings(settings or {})
     _docx_clear_highlights(root, ns)
     _docx_remove_tags(root, "proofErr")
