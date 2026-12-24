@@ -30,8 +30,8 @@ export function proyeksi(nyata: number, target: number | null, hari: Hari, jenis
 // ── Penyebab omzet berubah (Q73) ─────────────────────────────────────────────
 export type SebabOmzet = "toko_baru" | "toko_berhenti" | "pindah_masuk" | "pindah_keluar" | "barang_baru" | "barang_berhenti" | "jumlah" | "harga";
 export const LABEL_SEBAB: Record<SebabOmzet, string> = {
-    toko_baru: "Toko baru beli bulan ini", toko_berhenti: "Toko belum beli lagi", pindah_masuk: "Toko masuk dari Sales lain", pindah_keluar: "Toko pindah ke Sales lain",
-    barang_baru: "Barang baru dibeli toko", barang_berhenti: "Barang tidak dibeli lagi", jumlah: "Jumlah beli per barang", harga: "Harga dan diskon" };
+    toko_baru: "Toko yang bulan lalu tidak beli", toko_berhenti: "Toko belum beli lagi", pindah_masuk: "Toko masuk dari Sales lain", pindah_keluar: "Toko pindah ke Sales lain",
+    barang_baru: "Barang yang bulan lalu tidak dibeli", barang_berhenti: "Barang tidak dibeli lagi", jumlah: "Jumlah beli per barang", harga: "Harga dan diskon" };
 export type PerubahanOmzet = { kini: number; lalu: number; sampai: string; /** Hari kerja yang sama di bulan lalu; null = beberapa principal dengan kalender berbeda. */ pembanding: string | null; hariKe: number;
     sebab: { jenis: SebabOmzet; nilai: number }[]; toko: { kode: string; nama: string; kini: number; lalu: number }[]; barang: { kode: string; nama: string; kini: number; lalu: number; harga: number; /** Perubahan harga bersih per satuan (persen); null = tidak dibeli di kedua bulan. */ persenHarga: number | null }[] };
 /** Satu kalimat: arah perubahan dan sebab terbesar yang searah. */

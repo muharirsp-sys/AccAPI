@@ -282,7 +282,7 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
             )}
 
             {bolehKirim && <KirimPrincipal kode="abcpi" judul="Laporan ABCPI (SIAPI + email)" subjudul="otomatis tiap hari 20.00 WITA · akhir bulan ditahan, kirim di sini"
-                keterangan="Faktur INV dan retur RJN cabang ABC (tanpa RSJ) bulan berjalan, ditambah stok per tanggal laporan. SIAPI menerima kedua CSV; penerima keyword ABCPI menerima Excel dan CSV."
+                keterangan="Faktur INV dan retur RJN cabang ABC (tanpa RSJ) bulan berjalan, ditambah stok per tanggal laporan. Data periode itu di SIAPI dihapus, lalu diganti kedua CSV ini. Penerima keyword ABCPI menerima Excel dan CSV."
                 tombol="Kirim ke SIAPI dan email" konfirmasi="Kirim laporan ABCPI"
                 fakta={[["Tujuan", "SIAPI periode bulan itu (SP_…_SALES.csv & SP_…_STOCK.csv) dan email penerima keyword ABCPI"], ["Kirim ulang", "Data periode di SIAPI dihapus lalu diganti utuh; email terkirim lagi"]]} />}
             {bolehKirim && <AkunSiapi />}

@@ -149,7 +149,7 @@ export function PeringatanTanggalLampau({ tanggal }: { tanggal: string }) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal) || tanggal >= hariIni) return null;
     return (
         <MessageStrip tone="warn" title={`Tanggal bayar sudah lewat (${tanggalTampil(tanggal)}).`}>
-            Finance membuka tanggal hari ini ({tanggalTampil(hariIni)} WITA), jadi pengajuan ini tidak muncul di antreannya. Pakai hari ini atau tanggal sesudahnya.
+            Finance membuka tanggal hari ini ({tanggalTampil(hariIni)} WITA). Pengajuan ini baru terlihat kalau Finance memilih tanggal itu. Pakai hari ini atau tanggal sesudahnya.
         </MessageStrip>
     );
 }

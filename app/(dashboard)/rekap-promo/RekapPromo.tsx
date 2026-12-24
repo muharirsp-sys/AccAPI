@@ -162,7 +162,7 @@ export default function RekapPromo() {
                                     actions={<><Button icon={<Download className="fi-icon" aria-hidden />} disabled={!rincian.length} onClick={unduh}>Unduh CSV</Button><Button variant="tertiary" onClick={() => setBuka(null)}>Tutup</Button></>}>
                                     <ResponsiveTable<DetailRow & { _k: string }> title={judulRincian} columns={kolomRincian} rows={rincian.slice(0, 500).map((row, i) => ({ ...row, _k: `${row.invoiceNo}|${row.itemCode}|${row.positions}|${i}` }))} rowKey={(row) => row._k}
                                         empty={{ title: "Tidak ada baris" }}
-                                        mobileItem={(row) => <ListItem doc={row.invoiceNo} amount={rupiah(row.amount)} title={`${namaSaja(row.customerName)} · ${row.itemName || "seluruh nota"}`} meta={row.reason || `${row.suratProgram} · ${row.promoGroup}`} />} />
+                                        mobileItem={(row) => <ListItem doc={row.invoiceNo} amount={rupiah(row.amount)} title={`${namaSaja(row.customerName)} · ${row.itemName || "seluruh nota"}`} meta={`${row.customerNo} · ${row.reason || `${row.suratProgram} · ${row.promoGroup}`}`} />} />
                                     {rincian.length > 500 && <div className="fi-sect-in"><p className="fi-small fi-subtle">Ditampilkan 500 baris teratas. Unduhan CSV memuat seluruh {rincian.length} baris.</p></div>}
                                 </Section>
                             )}

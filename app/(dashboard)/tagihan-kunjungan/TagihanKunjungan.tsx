@@ -87,7 +87,7 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
             </ul>
             <span>{(b.tagihNota ?? []).map((x) => `${x.nomor} ${rupiah(Number(x.nominal))}`).join(", ")}
                 {b.tagihFotoUrl && <> · <a href={b.tagihFotoUrl} target="_blank" rel="noreferrer">Foto bukti</a></>}</span>
-            {(b.buktiGanda ?? []).map((g) => <StatusBadge key={g} tone="warn" wrap>Periksa: {g.replace(/(\d{4})-(\d\d)-(\d\d)/g, "$3/$2/$1")}</StatusBadge>)}
+            {(b.buktiGanda ?? []).map((g) => <StatusBadge key={g} tone="warn" wrap>Periksa: {g.replace(/ · (\d{4})-(\d\d)-(\d\d)(?=;|$)/g, " · $3/$2/$1")}</StatusBadge>)}
         </div>
     );
     const teksNota = (x: Ringkas | null) => !x ? KOSONG : x.jumlah === 0 ? "Lunas sekarang"

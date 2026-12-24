@@ -221,7 +221,7 @@ export default function DataPrincipal({ permKeys }: { permKeys: string[] }) {
             </header>
             {!bolehTulis && (
                 <MessageStrip tone="info" title="Baca-saja.">
-                    Akun Anda hanya bisa melihat. Menambah principal, varian, alias, dan mengubah status butuh izin Upload Principles; menghapus alias butuh Hapus Principles.
+                    Menambah principal, varian, alias, dan mengubah status butuh izin Upload Principles; menghapus alias butuh Hapus Principles.
                 </MessageStrip>
             )}
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.teks} onClose={() => setPesan(null)} />}

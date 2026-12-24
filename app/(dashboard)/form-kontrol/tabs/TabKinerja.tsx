@@ -161,7 +161,7 @@ export default function TabKinerja() {
                         ...KPI.map((k) => ({ key: k as string, header: NAMA[k], align: "end" as const, sortable: true, cell: (b: BarisKinerja) => <SelKpi b={b} k={k} /> })),
                         { key: "dugaan", header: "Dugaan awal", secondary: true, cell: (b) => b.diagnosis?.hipotesis ?? "Belum dapat dinilai" },
                     ]}
-                    mobileItem={(b) => <ListItem nama={b.salesName} amount={rupiah(b.nyata.value)} title={b.diagnosis?.hipotesis} meta={`${b.principle} · AO ${nilai("ao", b.nyata.ao)} · EC ${nilai("ec", b.nyata.ec)}`} badge={<StatusBadge tone={NADA[b.status.value]}>{teksLaju(b.laju.value)}</StatusBadge>} />}
+                    mobileItem={(b) => <ListItem nama={b.salesName} amount={rupiah(b.nyata.value)} title={b.diagnosis ? `Dugaan awal: ${b.diagnosis.hipotesis}` : undefined} meta={`${b.principle} · AO ${nilai("ao", b.nyata.ao)} · EC ${nilai("ec", b.nyata.ec)}`} badge={<StatusBadge tone={NADA[b.status.value]}>{teksLaju(b.laju.value)}</StatusBadge>} />}
                     rincian={{ isi: (b) => <RincianKinerja b={b} />, nama: (b) => b.salesName }} />
             </Section>
             <Kalender principal={principal} sesudah={ulang} />

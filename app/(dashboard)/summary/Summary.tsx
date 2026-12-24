@@ -571,7 +571,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
             <LangkahGerbang publikasi={publikasi} muatUlang={muatPublikasi} draftAktif={draft?.id} bolehUbah={bolehUbah} />
 
             {masterToken && bolehBuat && (
-                <Section id="final" title={`Summary final ${bulanAktif}`} subtitle="semua surat principal ini yang berlaku bulan ini, baris dari grid ditambahkan di bawahnya">
+                <Section id="final" title={`Summary final ${bulanAktif}`} subtitle="semua surat principal ini yang sudah terbit dan berlaku bulan ini, baris dari grid ditambahkan di bawahnya">
                     <div className="fi-sect-in">
                         <div className="fi-page-bar">
                             <FormField label="Bulan Summary">{(a11y) => <input {...a11y} className="fi-input" type="month" value={bulanAktif} onChange={(e) => { setBulanSummary(e.target.value); setHasilFinal(null); }} />}</FormField>

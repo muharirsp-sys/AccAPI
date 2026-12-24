@@ -347,7 +347,7 @@ export default function WaveDetail({ id, permKeys }: { id: string; permKeys: str
                             <span className="fi-small fi-subtle">Rekapan lalu TTF. Satu lembar per divisi; Heinz per area (HNZ1–6, tanpa area HNZ-ALL); key account dan MT GDI lembar sendiri.</span>
                         </div>
                     )}
-                    <p className="fi-small fi-subtle">Kode lembar <span className="fi-mono">{kodeLembar}</span>. Tanpa pilihan, semua nota di wave ikut tercetak. Pilih area dan volume sekaligus untuk mencetak nota yang memenuhi keduanya.</p>
+                    <p className="fi-small fi-subtle">Kode lembar <span className="fi-mono">{kodeLembar}</span>. Tanpa pilihan, semua nota di wave ikut tercetak. Dua pilihan di kelompok yang sama: nota cukup memenuhi salah satunya. Pilihan di kelompok berbeda: nota harus memenuhi semuanya.</p>
                     <div className="fi-btnrow">
                         {bolehKelola && !terkunci && <Button busy={sibuk === "grup"} disabled={!grupBerubah} disabledReason="Belum ada perubahan" onClick={simpanGrup}>Simpan grup</Button>}
                         {bolehCetak && <Link className="fi-btn fi-btn--secondary" href={cetakUrl} target="_blank"><Printer className="fi-icon" aria-hidden />Lembar rekapan<ExternalLink className="fi-icon" aria-hidden /></Link>}

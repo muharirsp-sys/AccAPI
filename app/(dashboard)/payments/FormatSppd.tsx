@@ -280,7 +280,7 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
                     </div>
                     {operasi.filter((o) => o.alasan).map((o) => <p key={o.k} className="fi-small fi-subtle">{o.label.replace("…", "")}: {o.alasan}</p>)}
                     {opTerkunci && <p className="fi-small fi-why">{KUNCI_OP}</p>}
-                    <p className="fi-small fi-subtle">Rekaman yang sudah diajukan, ditransfer, atau terposting tidak ikut diubah. Pulihkan cadangan hanya menambah rekaman; nomor SPPD tidak pernah turun.</p>
+                    <p className="fi-small fi-subtle">Rekaman yang sudah diajukan, ditransfer, atau terposting tidak ikut diubah. Pulihkan cadangan menambah rekaman dan bisa menaikkan nomor SPPD, tidak pernah menurunkannya.</p>
                 </div>
             </Section>
             <Section id="riwayat" title="Riwayat" subtitle="nilai lama → baru" actions={<History className="fi-icon" aria-hidden />}>

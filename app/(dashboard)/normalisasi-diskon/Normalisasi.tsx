@@ -272,7 +272,7 @@ export default function Normalisasi({ permKeys, awal }: { permKeys: string[]; aw
                 selected={bolehUbah ? pilih : undefined} onSelectedChange={bolehUbah ? setPilih : undefined} rowLabel={(g) => `Pilih ${g.invoiceNo} posisi ${g.positions}`}
                 empty={tab === "sudah" ? { title: "Belum ada yang digolongkan pada periode ini" } : tab === "ulang" ? { title: "Tidak ada keputusan lama yang perlu diulang" } : { title: "Tidak ada potongan tak bertuan pada periode ini", message: "Semua potongan punya aturan promo yang berlaku." }}
                 mobileItem={(g) => <ListItem doc={bolehUbah ? <label className="fi-check"><input type="checkbox" aria-label={`Pilih ${g.invoiceNo} posisi ${g.positions}`} checked={pilih.has(g.key)} onChange={() => setPilih((s) => { const n = new Set(s); if (n.has(g.key)) n.delete(g.key); else n.add(g.key); return n; })} />{g.invoiceNo}</label> : g.invoiceNo}
-                    amount={rupiah(g.amount)} title={`${namaSaja(g.customerName)} · ${posisiLabel(g.positions)}${g.percent ? ` · ${persen(g.percent)}` : ""}`} meta={tab === "sudah" ? undefined : g.reason}
+                    amount={rupiah(g.amount)} title={`${namaSaja(g.customerName)} · ${posisiLabel(g.positions)}${g.percent ? ` · ${persen(g.percent)}` : ""}`} meta={tab === "sudah" || !g.reason ? g.customerNo : `${g.customerNo} · ${g.reason}`}
                     badge={tab === "sudah" && BEBAN[g.bucket as Golongan] ? <StatusBadge tone={BEBAN[g.bucket as Golongan].tone}>{BEBAN[g.bucket as Golongan].label}</StatusBadge> : undefined} />} />
 
             {bolehUbah && terpilihGrup.length > 0 && (

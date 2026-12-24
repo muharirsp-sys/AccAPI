@@ -378,7 +378,7 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
                             mobileItem={(r) => <ListItem doc={r.invoiceNo || KOSONG} amount={rupiah(r.amount)} title={r.customerNo} meta={r.reasons.map((x) => LABEL_ALASAN[x]).join("; ")}
                                 badge={diizinkan.has(r.reviewId) ? <StatusBadge tone="info">Diizinkan</StatusBadge> : <StatusBadge tone="warn">Ditahan</StatusBadge>} />} />
                         {ganda.some(butuhTakeover) && (
-                            <p className="fi-small">Periksa di Accurate dulu. Cicilan yang BELUM terkirim: centang, lalu Izinkan yang dicentang untuk kirim ulang terkendali (tercatat dengan alasan). Yang sudah terposting: selesaikan baris lamanya.</p>
+                            <p className="fi-small">Kiriman sebelumnya belum pasti, jadi periksa di Accurate dulu. Cicilan yang BELUM terkirim: centang, lalu Izinkan yang dicentang untuk kirim ulang terkendali (tercatat dengan alasan). Yang sudah terposting: selesaikan baris lamanya.</p>
                         )}
                         {!izin.izinkan && <p className="fi-small fi-why">Izinkan nonaktif: {ALASAN.izinkan}</p>}
                     </div>
