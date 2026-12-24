@@ -38,6 +38,7 @@ import {
 } from "@/lib/claim-workflow";
 import { hapusBerkasPdf, kosongkanDokumenBerkas } from "@/lib/claim-workflow/berkas-db";
 import { berkasTerbuka } from "@/lib/claim-workflow/tax";
+import { nilaiKembar } from "@/lib/off-program-control/helpers";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 
 type Context = { params: Promise<{ id: string; submissionId: string }> };
@@ -521,8 +522,7 @@ export async function PATCH(request: Request, context: Context) {
             },
         });
     } catch (error) {
-        const message = error instanceof Error ? error.message.toLowerCase() : "";
-        if (message.includes("unique") && message.includes("no_claim")) {
+        if (nilaiKembar(error, "no_claim")) {
             return NextResponse.json({
                 ok: false,
                 code: "NO_CLAIM_ALREADY_USED_IN_OTHER_WORKFLOW",

@@ -36,6 +36,17 @@ export function sanitizePdfFileName(noPengajuan: string) {
     return `${noPengajuan.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "")}.pdf`;
 }
 
+/**
+ * Galat Postgres 23505 (nilai kembar) pada `kolom` (kosong = kolom mana pun). Drizzle membungkus galat aslinya di `cause` dan pesan luarnya
+ * memuat SELURUH nama kolom perintah, jadi jangan mencocokkan teks pesan.
+ */
+export function nilaiKembar(error: unknown, kolom = ""): boolean {
+    for (let e = error as { code?: unknown; constraint?: unknown; detail?: unknown; cause?: unknown } | undefined; e; e = e.cause as typeof e) {
+        if (e.code === "23505") return `${e.constraint ?? ""} ${e.detail ?? ""}`.includes(kolom);
+    }
+    return false;
+}
+
 /** Nominal ketikan id-ID ("Rp 1.500.000,50") atau angka -> rupiah. Tidak terbaca = 0, jadi cek galatNominal sebelum menyimpan. */
 export function parseCurrency(value: unknown) {
     if (typeof value === "number") return Number.isFinite(value) ? value : 0;

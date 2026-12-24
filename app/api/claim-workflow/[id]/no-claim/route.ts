@@ -45,6 +45,7 @@ import {
 } from "@/lib/claim-workflow";
 import { hapusBerkasPdf, kosongkanDokumenBerkas } from "@/lib/claim-workflow/berkas-db";
 import { berkasTerbuka } from "@/lib/claim-workflow/tax";
+import { nilaiKembar } from "@/lib/off-program-control/helpers";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 
 type Context = { params: Promise<{ id: string }> };
@@ -347,11 +348,8 @@ export async function PATCH(request: Request, context: Context) {
             },
         });
     } catch (error) {
-        // SQLite UNIQUE constraint dari partial unique index. Defensif:
-        // walaupun sudah dicek di atas, race condition antar request tetap
-        // mungkin meraih constraint sebelum response sampai ke client.
-        const message = error instanceof Error ? error.message.toLowerCase() : "";
-        if (message.includes("unique") && message.includes("no_claim")) {
+        // Penjaga cadangan bila dua permintaan lolos cek di atas bersamaan; hanya bekerja selama ada indeks unik no_claim di database.
+        if (nilaiKembar(error, "no_claim")) {
             return NextResponse.json(
                 {
                     ok: false,
