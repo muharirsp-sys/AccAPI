@@ -285,6 +285,16 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
    - Pengecualian = nominal (tidak kurang dari nilai order yang sedang antre) + tanggal akhir (paling lama 30 hari) + alasan. Tanggalnya mengikat batas toko di Accurate, bukan order yang sudah dilepas. Aplikasi tidak mengubah batas di Accurate; keadaannya (belum dibuka, berlaku, harus dikembalikan, selesai) dibaca dari salinan pelanggan.
    Uji: `lib/kredit/*.test.ts`, `lib/invoice-sender.test.ts`, `tests/fiori-kredit.spec.ts`.
 
+19. **Perbaikan audit (25 Des 2026).**
+   - Pembayaran: Ajukan ditolak 409 `REKAMAN_BERUBAH` bila rekaman berubah selama Accurate dicek; draf tetap ada, tidak ada yang ditulis.
+   - Insentif (`incentive_payments`): nominal baris yang sudah `lunas` tidak bisa ditimpa lewat POST (409). Perubahan nominal baris yang belum lunas dicatat `ubah_nominal`.
+   - OPC: refund, verifikasi final, dan pengajuan baru masing-masing satu transaksi; refund dan verifikasi final di bawah kunci baris `off_batch`. Verifikasi final pada
+     batch yang sudah selesai = 409. Nomor surat yang sudah dipakai = 409 `NOMOR_DIPAKAI` (belum tersimpan). `off_batch.refund_status` hanya menghitung refund `Verified`.
+   - Klaim: jawaban pembayaran yang putus (0/5xx) = belum pasti; riwayat dimuat ulang sebelum boleh mencoba lagi. Batas klaim lewat mulai 00.00 WITA hari berikutnya.
+   - Pemulihan, Kasus, SuPer AI, dan kelompok toko menulis riwayatnya di transaksi yang sama dengan perubahannya (`lib/pemulihan/jejak.ts`).
+   - Kasir: keterangan "belum pasti" baru bisa ditutup sesudah pemeriksaan ke Accurate berhasil.
+   - Konsol: baris yang nasibnya tidak pasti tidak pernah dikirim ulang otomatis.
+
 Belum terbukti dengan dijalankan (tidak ada Postgres lokal, tidak diuji di peramban): gerbang server butir 1, 3, 4, 5
 dan layar butir 4, 7 dibuktikan lewat baca kode, tsc, dan tes fungsi pure (`lib/mesin-status.test.ts`); butir 2
 lewat `python_backend/test_finance_bl49.py`.

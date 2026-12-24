@@ -735,6 +735,8 @@ Browser -> NEXT_PUBLIC_FASTAPI_BASE_URL (port 8000)
         -> payment_lock_reason: accurate_status lunas = "sudah lunas di Accurate (dd/mm/yyyy)"
         -> cart/create + cart/submit: cek LANGSUNG ke Accurate (LPB saja): lunas = 409 LUNAS_DI_ACCURATE (dicatat),
            tak terjawab = 424 STATUS_ACCURATE_TIDAK_PASTI, ledger tidak berubah
+        -> cart/submit membandingkan lagi isi rekaman di kunci kedua: berubah atau terhapus = 409 REKAMAN_BERUBAH, tidak ada
+           yang ditulis; cart-info menghitung total dari rekaman sekarang; rekaman kembar dihitung sekali
      -> LPB DARI ACCURATE (tahap 2, owner 10 Des 2026): sinkron yang sama -> shared.buat_lpb_dari_accurate: Faktur Pembelian
         LPB/ belum lunas yang belum ada -> rekaman baru (sumber accurate; Tgl/JT/Nilai WIN dari Accurate; principal = riwayat admin
         per kode nomor + vendor, lalu per vendor, lalu nama vendor Accurate; RBL/, RI., PRT., lunas, draf dilewati); tgl_setor
@@ -1160,7 +1162,6 @@ AccAPI/_github_clean/
 │       │   │   ├── summary/route.ts
 │       │   │   ├── status/route.ts
 │       │   │   ├── close/route.ts
-│       │   │   ├── no-claim/route.ts
 │       │   │   ├── audit/route.ts
 │       │   │   ├── documents/generate-all/route.ts
 │       │   │   └── submissions/        # Multi No Claim (Phase R7+)
@@ -1182,7 +1183,6 @@ AccAPI/_github_clean/
 │                   └── members/route.ts # POST add / DELETE remove user dari group
 ├── components/
 │   ├── SidebarLayout.tsx               # Shell navigasi dashboard
-│   ├── DataTable.tsx                   # TanStack Table reusable; caption, loading/live status, kolom, pagination aksesibel
 │   ├── AccessDenied.tsx                # Pesan "Akses ditolak" eksplisit (guard layout + page admin)
 │   ├── PWAInstallPrompt.tsx
 │   ├── ServiceWorkerRegistration.tsx
@@ -1247,14 +1247,7 @@ AccAPI/_github_clean/
 │   ├── principle_matcher.py            # Fuzzy matcher nama principal
 │   └── prompts/                        # prompt_summary_program.md + summary_program.schema.json + summary_program_referensi.md (ekstraksi surat program → JSON; dipanggil summary_program.py)
 ├── scripts/
-│   ├── init-db.mjs                     # Inisialisasi tabel SQLite pertama kali
-│   ├── migrate-local.mjs               # Migrasi lokal (dev)
-│   ├── migrate-opc-columns.mjs         # Migrasi kolom OPC
-│   ├── seed-opc-dummy.mjs              # Seed 1.275 dummy batch OPC (testing)
-│   ├── test-phase0-ui-guards.mjs        # Regression guard trust/persistence UI Fase 0
-│   ├── test-phase5-build-guards.mjs     # Guard dashboard dinamis + standalone tidak menyalin seluruh project root
-│   ├── test-phase7-interaction-guards.mjs # Guard target sentuh, keyboard kalender, dan shell Laporan Harian
-│   └── test-r7*.mjs                    # Test script Phase R7 claim workflow
+│   └── uji-pg.mjs                      # Semua uji yang butuh Postgres (npm run test:pg, CI uji-database); uji dilewati = gagal
 ├── config/                             # Konfigurasi static (principles, dll)
 ├── public/                             # Static assets, icons, SW
 ├── .env.example                        # Template env lengkap
@@ -1302,14 +1295,13 @@ AccAPI/_github_clean/
 | `app/api/auth/[...all]/route.ts` | Better Auth catch-all | Mount semua endpoint auth Better Auth |
 | `app/api/admin/bootstrap/route.ts` | `POST` | One-time setup akun admin pertama via token |
 | `app/api/admin/groups/route.ts` | `GET`, `POST` | List + buat Access Group; gate: `users.manage` |
-| `app/api/admin/groups/[id]/route.ts` | `GET`, `PATCH`, `DELETE` | Detail + sync permission + hapus group (satu transaksi + penjaga BL-61; preset tak bisa diganti nama, `users.manage` preset Admin terkunci; hapus grup menghitung ulang grup utama/role tiap anggota); tulis `permission_audit_log` |
+| `app/api/admin/groups/[id]/route.ts` | `GET`, `PATCH`, `DELETE` | Detail + sync permission + hapus group (satu transaksi + penjaga BL-61; preset tak bisa diganti nama, `users.manage` preset Admin terkunci; hapus grup menghitung ulang grup utama/role tiap anggota); tulis `permission_audit_log`. PATCH menerima `ubahIzin {tambah, cabut}` yang diterapkan pada izin terkini; `permissions` penuh tetap diterima dari tab lama |
 | `app/api/admin/groups/[id]/members/route.ts` | `POST`, `DELETE` | Assign/remove user dari group; penjaga BL-61 + grup utama/role satu transaksi; tulis `permission_audit_log` |
 | `app/api/admin/groups/[id]/history/route.ts` | `GET` | Riwayat grup (`users.manage` \| `users.view`) |
 | `app/api/admin/users/route.ts` | `POST` | BL-62 buat user: `auth.api.createUser` server-side (banned "sedang disiapkan") -> transaksi app (grup, bintang, role, buka ban, audit) -> kompensasi bila gagal |
 | `app/api/admin/users/[id]/password/route.ts` | `POST` | Atur sandi (hasher Better Auth), cabut semua sesi, audit tanpa sandi |
 | `app/api/admin/users/[id]/status/route.ts` | `POST` | Aktif/nonaktif (ban + cabut sesi; tidak menghapus) |
 | `app/api/admin/users/[id]/primary-group/route.ts` | `PUT`, `DELETE` | BL-63 tandai/lepas bintang grup utama (dua langkah) -> `user.role` dari grup preset |
-| `app/api/admin/users/[id]/group/route.ts` | `POST` | LAMA, dipensiunkan: kini tambah + bintang (bukan "ganti semua") |
 | `app/api/admin/users/[id]/history/route.ts` | `GET` | Riwayat user (`users.manage` \| `users.view`) |
 | `app/api/admin/users/permissions/route.ts` | `GET` | Daftar user + semua grup + grup utama efektif (`users.manage` \| `users.view`) |
 
@@ -1330,7 +1322,7 @@ AccAPI/_github_clean/
 | `app/api/off-program-control/batches/[id]/sm-approve/route.ts` | `POST` | Persetujuan SM |
 | `app/api/off-program-control/batches/[id]/claim-review/route.ts` | `POST` | Review & approve Claim |
 | `app/api/off-program-control/batches/[id]/finance-payment/route.ts` | `POST` | Input pembayaran Finance |
-| `app/api/off-program-control/batches/[id]/refund/route.ts` | `POST` | Submit refund kelebihan bayar |
+| `app/api/off-program-control/batches/[id]/refund/route.ts` | `GET`, `POST`, `PATCH` | Refund kelebihan bayar: catat dan verifikasi, satu transaksi di bawah kunci baris batch (jumlah tidak bisa melebihi selisih) |
 | `app/api/off-program-control/periods/route.ts` | `GET`, `POST` | GET (audit desain 001 No 27): status penutupan `off_period_closure` per `?bulan=&tahun=[&principleCode=]` (sesi OPC + `off_program_control.view`; bulan/tahun tidak sah 400; baca-saja: status, penutup/pembuka + nama dari `user`, waktu) dipakai Ringkasan › Tutup periode (status nyata, Buka kunci untuk periode tertutup di server). POST close/unlock tidak berubah (izin `period_close`/`period_unlock`, total pengajuan = total klaim, audit per batch) |
 | `app/(dashboard)/off-program-control/page.tsx` | `OffProgramControlPage` | Rute Fiori S4d: izin server (`resolveRequestPermissionsH`) + `FioriScope` → `OpcApp` |
 | `app/(dashboard)/off-program-control/OpcApp.tsx` | `OpcApp` | Peran OPC sama dengan kode lama (sesi + `useLocalAuthRole` → `resolveOffRole`, SM hanya tab Sales Manager); navigasi `?tab=` lama; lonceng + pencarian membuka `?batch=` di kolom kedua untuk peran apa pun; `?mock=N` fixture dev; dialog "Tinggalkan perubahan?" + `useUnsavedGuard` |
@@ -1368,7 +1360,6 @@ AccAPI/_github_clean/
 | `lib/sales-invoice-change.ts` + tabel `sales_invoice_line_change` (0037) (pencatat perubahan rincian faktur, owner 23 Okt 2026; spec `docs/superpowers/specs/2026-10-23-perubahan-rincian-faktur-design.md`; zona §3 skema + sinkron) | `diffInvoiceLines`, `deletedInvoiceLines` (murni), `parsePrintedView` | `lib/sync.ts upsertSalesInvoiceById(id, creds, ctx)` (webhook / webhook-backfill / invoice-outbox/send) dalam SATU transaksi `pg_advisory_xact_lock(hashtextextended('sales_invoice:'||id,0))`: baca `raw_data` lama -> upsert -> INSERT selisih baris INV (kunci id baris + kode barang; `removed`/`added`/`changed`, faktur tiada -> `invoice_deleted`) di SAVEPOINT (gagal = log `[perubahan-faktur]`, cache tetap). `app_key` dari amplop webhook (`''` = orang di layar Accurate, NULL = penambal/kirim), `saved_at` = `timestamp` amplop (WIB), `printed_at` = `printedTimeView` (WIB), `base_qty_delta` = qty×rasio baru − lama (negatif = stok Accurate naik). Kolom pembanding: qty, satuan, rasio, harga, diskon %, diskon Rp, gudang. Uji: `lib/sales-invoice-change{,-pg}.test.ts` |
 | `lib/laporan-sales/kontrak.ts` + `app/(dashboard)/laporan-sales/{page,LaporanSales}.tsx` + `tab/*.tsx` + `app/api/laporan-sales/<tab>/route.ts` + `lib/laporan-sales/<tab>.ts` (Laporan Sales, owner 20 Okt 2026; padanan fungsi EskaLink DMS3SFA `scratch/eskalink-dms3sfa/PETA-LAYAR-2026-10-20.md`) | `TAB`, `tabTerlihat`, `bulanSah`, `rentangBulan` (murni) | Satu halaman, enam tab, satu slice per tab; izin = kunci LAMA per tab (halaman `anyOf` IZIN_HALAMAN, `lib/rbac.ts`): Top 30 + Drop Size `sales_history.view` (Top 30 = SQLite History Penjualan; Drop Size = faktur INV `sales_invoice.dpp` × `customer.category_name`), Target vs Realisasi `insentif_sales.view_all` (target + progres insentif per cabang × principal, hitungan `lib/insentif-sales`), Monitoring Harian / Coverage Ganda / Tidak Order `supervisor_review.view` + cakupan `resolveScope` (faktur INV per pelanggan D1–D31; JKS aktif dilayani > 1 salesman; `ao_control_daily` tanpa order per `no_order_reason`). `?bulan=YYYY-MM`; cabang = cabang Accurate (= divisi principal). Baca-saja. Uji: `lib/laporan-sales/*.test.ts` |
 | `components/ui/Dialog.tsx` | `Dialog` | Primitive modal native bersama: focus trap/restoration browser, Escape, label/deskripsi, dan backdrop opsional |
-| `components/DataTable.tsx` | `DataTable` | Tabel generik dengan caption, status live, loading skeleton, empty state eksplisit, sorting semantik, kontrol kolom/pagination aksesibel, sticky header, dan density baris konsisten |
 | `components/off-program-control/OffGlobalSearch.tsx` | `OffGlobalSearch` | Pencarian pengajuan OFF lewat "/" (diabaikan saat mengetik di isian atau dialog modal terbuka; Ctrl K milik cari menu shell); combobox/listbox mendukung Arrow, Home/End, Enter, dan Escape (hanya saat isian fokus); hasil membuka batch di kolom kedua tab aktif |
 | `components/off-program-control/OffNotificationBell.tsx` | `OffNotificationBell` | Tombol berjumlah + popover masalah SLA per peran; "Buka pengajuan" = tautan nyata `?batch=` (tab baru bisa), klik biasa membuka batch di kolom kedua; Sembunyikan berlaku sampai muat ulang |
 | `app/(dashboard)/insentif-sales/**` (Fiori S4c) | `InsentifSalesPage`, `InsentifRangka`, `usePeriode`, `useDashboard`, `aksesInsentif`, `halamanTerlihat` | Enam rute (Dashboard, `/saya`, `/pembayaran`, `/data-periode`, `/support`, `/pengaturan`); navigasi dari izin + identitas hierarki (server); periode/principal/cabang di query URL untuk semua halaman; `?view=` lama dialihkan; enam keadaan per layar, aksi tulis lewat ConfirmDialog |
@@ -1428,7 +1419,8 @@ AccAPI/_github_clean/
 | `app/api/webhook/accurate/route.ts` | `POST` | Terima webhook Accurate, SEMUA jenis dicentang sejak 24 Des 2026 (IP whitelist fail-closed + log rotasi). Diolah: `SALES_INVOICE` dan `SALES_INVOICE_OWING` tanpa pasangannya (`detail.do` -> `sales_invoice` + catat perubahan rincian INV ke `sales_invoice_line_change` dengan appKey/timestamp amplop), `CUSTOMER`, `ITEM`, `SALES_RETURN` (`detail.do` -> `sales_return`; dibuang hanya bila aksi DELETE dan Accurate tidak lagi mengembalikannya), `ITEM_QUANTITY` GD01 (nilainya langsung ke `item.quantity`, tanpa `detail.do`, sebelum yang lain). Jenis lain hanya dicatat. |
 | `app/api/cron/webhook-backfill/route.ts` | `GET` | Membaca log hanya dari runtime path; dynamic file probe diabaikan oleh Turbopack tracing agar standalone image tidak menyalin seluruh repository. `?hantu=sisa` (P0.1, 21 Des 2026): calon hantu = faktur belum lunas di cache yang tidak ada di daftar belum lunas Accurate (`sisaBelumLunasAccurate`, list.do `outstandingFilter`); pagar `calonHantuSisa` (> 50 / > 2 % = berhenti, tanpa detail.do); vonis detail.do per faktur (tiada = cache dibuang, hidup = disegarkan); database sesi wajib = `ACCURATE_INVOICE_DB_ID`; faktur yang sisanya beda (`selisihSisa`: beda > 0,50, lunas di cache, belum ada) ikut disegarkan detail.do, maks 1.000 per putaran, yang gagal diulang sekali, 5 gagal berturut-turut = berhenti; tuntas = `catatSapuanSisa` (jam mulai), tidak tuntas = HTTP 503, jawaban `tuntas`/`beda`/`disegarkan`; tanpa `hantu`/tanggal = faktur dari log webhook yang hilang, tanpa rincian, atau bertanda GAGAL; `?check=1` hanya melapor |
 | `app/(dashboard)/api-wrapper/page.tsx` | UI | Antarmuka manual query/bulk-submit ke Accurate. Audit desain 001 (No 7/78/29, usulan G, 27 Okt 2026): log galat dan laporan Retur Manual tidak lagi diunduh otomatis (strip bertahan + tombol "Unduh log galat" / "Unduh retur manual (Excel)"; isi, sheet, nama berkas sama); tab Unggah Excel = Kirim nonaktif beralasan sampai berkas diunggah (tidak ada kiriman contoh payload bawaan endpoint); jalur Payload JSON (URL, method, body, urutan, idempotensi, override duplikat) tidak berubah |
-| `app/(dashboard)/api-wrapper/parsers/` | `parsePurchaseReturnBulkSave` | Parse Excel ke payload bulk API Accurate |
+| `app/(dashboard)/api-wrapper/parsers/` | `parsePurchaseReturnBulkSave` | Parse Excel ke payload bulk API Accurate; stok GD0BS retur pembelian dikurangi lintas baris dan sheet |
+| `app/(dashboard)/api-wrapper/kirim-massal.ts` | `kirimMassal` | Kiriman massal Konsol selain pelunasan: nasib dibaca per baris, hanya baris yang jelas ditolak yang dikirim ulang; ada baris tidak pasti = paket itu tidak dikirim ulang |
 
 ### Python FastAPI Backend
 
@@ -1737,12 +1729,8 @@ Status Lifecycle wave:
 
 | File | Fungsi |
 |---|---|
-| `scripts/init-db.mjs` | Buat semua tabel SQLite dari schema (dev pertama kali) |
-| `scripts/migrate-local.mjs` | Jalankan migrasi drizzle-kit lokal |
-| `scripts/migrate-opc-columns.mjs` | Migrasi tambahan kolom OPC |
 | `db/migrations/` | Output drizzle-kit (SQL migration files) |
-| `scripts/seed-opc-dummy.mjs` | 1.275 batch dummy OPC (51 batch x 25 principal, semua 12 problem code) |
-| `scripts/migrate-rbac-groups.mjs` | Buat tabel Dynamic RBAC (access_group, group_permission, user_group, permission_audit_log) — additive & idempotent |
+| `scripts/uji-pg.mjs` | Menjalankan semua uji yang butuh Postgres (`npm run test:pg`, CI `uji-database`); uji dilewati = gagal. Uji yang mengatur hak peran didaftarkan di `SENDIRI` supaya jalan sendirian. |
 | `scripts/seed-rbac-presets.ts` | Sinkron preset Dynamic RBAC termasuk `manage_hierarchy` dan Laporan Harian + backfill user_group (`node --experimental-strip-types`) — PostgreSQL; MENGGANTI izin grup preset (izin manual via UI hilang), wajib `RBAC_PRESET_SYNC=reset-preset-groups` |
 | `db/migrations/0002_rekapan_nota.sql` | DDL modul Rekapan Nota (10 tabel + 6 enum + kolom item/customer) + seed 17 pick_group & 3 app_setting; idempoten |
 | `scripts/apply-rekapan-migration.mjs` | Terapkan 0002 ke PostgreSQL LOKAL dalam satu transaksi (guard hostname; produksi manual dengan role ber-DDL) |
@@ -1823,7 +1811,6 @@ Route: `dashboard`, `spv-dashboard`, `sm-dashboard`, `progress`, `targets`, `tar
 | **MT** — 4 KPI bobot nominal: VALUE 350rb, EC 150rb, OA 150rb, IA 350rb | channel `MT` | `calculateInsentifMT` | `lib/insentif-mt-calc.ts` |
 | **SPV** — murni Value, rate per principal | per `spv_name` | `calculateInsentifSPV` | `lib/insentif-spv-calc.ts` |
 | **SM** — murni Value, strata FLAT (nominal, tidak dikali %) | per `sm_name`, whitelist | `calculateInsentifSM` | `lib/insentif-sm-calc.ts` |
-| **Strata-DB** (4 KPI rata-rata) | **tidak dipakai lagi** untuk insentif; achievement 4-KPI tetap jalan | `lookupTierFromDb` (`incentive_tiers`) | `lib/insentif-sales.ts` |
 
 **GT/TT:** pengali `<0.90→0`, `0.90–1.00→aktual`, `>1.00→cap 1.00`. Target AO konstan **240**
 (khusus GT, bukan kolom AO target). Distributor bayar = `konstanta − total_support` (floor 0),
@@ -1996,8 +1983,6 @@ Full rebuild besar memakai `scripts/build-sales-history-staging.mjs`: strategi l
 | `app/api/sales-history/years/route.ts` | `GET` | Daftar Tahun (cascade L1) dari invoice_map. Guard `sales_history.view` |
 | `app/api/sales-history/principals/route.ts` | `GET` | Daftar Principal (cascade L2), opsional filter tahun. Guard `sales_history.view` |
 | `app/api/sales-history/customers/route.ts` | `GET` | Customer per Tahun/Principal (cascade L3), join customer_map (nama/alamat fresh). Guard `sales_history.view` |
-| `app/api/sales-history/invoices/route.ts` | `GET` | Tabel faktur dari invoice_map+customer_map+agregat item, filter tahun/principal/kodeCust/product. Product search: Elasticsearch lalu SQLite fallback. Guard `sales_history.view` |
-| `app/api/sales-history/items/route.ts` | `GET` | Detail item per REFERENSI (equality terindeks). Guard `sales_history.view` |
 | `app/api/sales-history/search-index/route.ts` | `GET`, `POST` | Backend operasional Elasticsearch: status index dan bulk indexing cursor-based dari `sales-history-inv.db`. Guard `sales_history.manage` |
 | `scripts/build-sales-history-staging.mjs` | script | Full rebuild DBA-grade: latest-wins, filter hanya `INV/`, skip duplikat lama sebelum insert item, lalu create index di akhir; output timestamped di `runtime/sales-history-build*`. |
 | `scripts/import-sales-mapping.mjs` | script | Legacy/incremental backfill customer_map, invoice_map, sales_history_item untuk referensi `INV/` saja, termasuk satuan item; opsional bulk index Elasticsearch. Bisa dibatasi dengan `SALES_HISTORY_IMPORT_YEAR` / `SALES_HISTORY_IMPORT_FILE`, tapi tidak dipakai untuk rebuild penuh jutaan baris. |
@@ -2260,9 +2245,9 @@ suggested-tests: Scan the rebuilt image for the old secret without printing it, 
 | **Python backend integrasi Next.js** | Tidak ada shared session antar Next.js dan FastAPI. FastAPI punya auth sendiri (`auth.py`); sinkronisasi user hanya via filesystem/env, bukan DB shared. |
 | **Elasticsearch optional** | Jika env tidak di-set, search fallback ke in-memory fuzzy. Perilaku ini tidak eksplisit diuji di test script. |
 | **PPh HOLD** | Kolom PPh disiapkan di schema tapi perhitungan final ditahan (`// PPh HOLD` tersebar di beberapa file). Belum aktif secara bisnis. |
-| **Phase R7 (Multi No Claim)** | Fitur `claim_submission` tabel (R7a+) masih dalam rollout bertahap. Phase R7b-R7k tercakup di `scripts/test-r7*.mjs` tapi belum semua route production-ready. |
+| **Phase R7 (Multi No Claim)** | Fitur `claim_submission` tabel (R7a+) masih dalam rollout bertahap. Skrip uji R7 lama dan rute tanpa pemanggil (`[id]/no-claim`, `[id]/submissions`, `submissions/from-items`) dihapus 25 Des 2026. |
 | **Webhook Accurate** | (Dikoreksi 2026-08-18) HIDUP, bukan lagi logger buntu. IP whitelist fail-closed; payload di-parse `lib/accurate-webhook.ts` (bentuk asli terbukti live 2026-08-11: array envelope `type: "SALES_INVOICE"` + `data[].salesInvoiceId`), tiap faktur di-`detail.do` lalu upsert lewat `upsertSalesInvoiceById`. Gagal sebagian -> 502 supaya Accurate retry (upsert idempoten). `webhook_events.log` dirotasi 1 slot pada 20 MB. Diagnostik: `GET /api/admin/accurate-webhook-history` (from/to wajib, jendela maks 24 jam). Perpanjangan masa aktif: `GET /api/cron/accurate-webhook-renew` -> `webhook-renew.do` tanpa parameter, balas `{s:true, d:"dd/MM/yyyy"}` = tanggal kedaluwarsa baru. **Masa aktif webhook hanya 7 hari** (terverifikasi live 2026-08-19), jadi cron VPS-nya HARIAN 04:00 — mingguan tidak punya margin kalau satu run gagal. Sejak 24 Des 2026 semua jenis dicentang (tabel route di atas). `ITEM_QUANTITY`, `STOCK_MUTATION`, dan `SALES_INVOICE_OWING` di log hanya jumlah barisnya (`payloadUntukLog`), dan penambal hanya membaca amplop `SALES_INVOICE` + penanda kita. `SALES_RECEIPT` tidak diolah: pelunasan dibaca cron kasir tiap 15 menit; pembelian dibaca jadwal LPB. Uji: `lib/webhook-jenis-pg.test.ts`. Nomor `RJN/*` (retur) ikut masuk lewat kanal `SALES_INVOICE` yang sama dan tersimpan di tabel `sales_invoice` — ini DISENGAJA (dikonfirmasi 2026-08-19): retur mengurangi piutang, jadi total piutang baru benar kalau keduanya satu tabel. Jangan 'perbaiki' dengan memfilternya keluar; halaman /faktur hanya menyembunyikannya di tampilan lewat filter INV. **Jenis dokumen di tabel `sales_invoice`** (hitungan live 2026-08-19): `INV` faktur penjualan 168.571 baris (+84,89 M), `RJN` retur 24.636 (-2,93 M), `SRT` **retur penjualan juga**, hanya beda penomoran (dikonfirmasi user 2026-08-19): 14.577 baris (-1,60 M), `DFT.*` draft 105 baris (nilai 0/null). Sisa tagihan ada di kolom `outstanding` (dari `primeOwing`); retur bernilai NEGATIF sehingga `sum(outstanding)` langsung = piutang bersih. Cross-check 2026-08-19: cache 80,37 M vs laporan Accurate 79,2 M (selisih 1,5%, sedang ditelusuri). **PENTING — nomor faktur TIDAK unik:** Accurate memakai ulang nomor faktur setelah faktur dihapus. Dibuktikan 2026-08-19: `INV/2608/MS01107` ada 2 baris — id 307620 (ZAKI TK, sudah dihapus di Accurate) dan id 311801 (NAYA TK, sah). Identitas yang bisa dipercaya hanya kolom `id`; jangan pakai `number` untuk join/matching. **Baris yatim:** `syncModule` hanya upsert, TIDAK pernah delete — faktur yang dihapus di Accurate menetap di cache (166 baris per 2026-08-19, dibersihkan manual, cadangan di tabel `sales_invoice_yatim_20260819`). Deteksinya: bandingkan `count(*)` cache dengan `sp.rowCount` dari list.do. |
-| **`lib/sync.ts`** | (Fix F2/F3 2026-07-12) Hidup: registry 4 modul (item/customer/sales_invoice/sales_return), upsert `onConflictDoUpdate`, watermark `lastSyncTimestamp`. P0.1 (21 Des 2026): coba ulang per halaman list.do 3× (2/4/8 dtk; timeout, 429 + Retry-After, 5xx, batas laju s:false — tidak untuk 401/4xx/s:false lain), kunci advisory sesi per modul (putaran kedua `dilewati`, sync_state tidak disentuh), log `[sync] <modul> selesai: halaman a-b` / `GAGAL di halaman n` (pesan disaring), dan faktur hanya ditulis bila `fakturBerubah` (kolom layar/feed + raw detail.do; dulu raw list.do vs detail.do selalu beda -> 303 rb baris/putaran). Dipicu `GET /api/cron/sync-accurate` (Bearer CRON_SECRET) via cron VPS 4×/hari; sesudah modul customer sukses, route yang sama menjalankan pemulih limit pelanggan "Hendra" (`lib/pelanggan-hendra.ts`). Field customer memuat `notes` (17 Nov 2026) supaya `raw_data` dari sync tidak membuang catatan yang dibawa webhook. **Prasyarat: minimal 1 login OAuth Accurate oleh user ber-role `admin`** atau set `ACCURATE_SYNC_USER_ID` — fallback `resolveSyncCredentials()` hanya memilih sesi terbaru milik admin (insiden 2026-09-19: sesi fakturist merebut identitas cron, retur berhenti tersinkron). |
+| **`lib/sync.ts`** | (25 Des 2026) Faktur: putaran pertama sesudah 05.00 WITA membaca semua faktur, putaran berikutnya hanya yang `lastUpdate`-nya sejak awal putaran penuh itu (`sejakSapuanPenuh`, sync_state `sales_invoice_penuh`). Pelanggan dan retur, seperti faktur, hanya ditulis bila isinya berubah. (Fix F2/F3 2026-07-12) Hidup: registry 4 modul (item/customer/sales_invoice/sales_return), upsert `onConflictDoUpdate`, watermark `lastSyncTimestamp`. P0.1 (21 Des 2026): coba ulang per halaman list.do 3× (2/4/8 dtk; timeout, 429 + Retry-After, 5xx, batas laju s:false — tidak untuk 401/4xx/s:false lain), kunci advisory sesi per modul (putaran kedua `dilewati`, sync_state tidak disentuh), log `[sync] <modul> selesai: halaman a-b` / `GAGAL di halaman n` (pesan disaring), dan faktur hanya ditulis bila `fakturBerubah` (kolom layar/feed + raw detail.do; dulu raw list.do vs detail.do selalu beda -> 303 rb baris/putaran). Dipicu `GET /api/cron/sync-accurate` (Bearer CRON_SECRET) via cron VPS 4×/hari; sesudah modul customer sukses, route yang sama menjalankan pemulih limit pelanggan "Hendra" (`lib/pelanggan-hendra.ts`). Field customer memuat `notes` (17 Nov 2026) supaya `raw_data` dari sync tidak membuang catatan yang dibawa webhook. **Prasyarat: minimal 1 login OAuth Accurate oleh user ber-role `admin`** atau set `ACCURATE_SYNC_USER_ID` — fallback `resolveSyncCredentials()` hanya memilih sesi terbaru milik admin (insiden 2026-09-19: sesi fakturist merebut identitas cron, retur berhenti tersinkron). |
 | **`config/`** | Folder berisi data statik (principles, dll) — tidak ter-trace penuh karena bukan TypeScript eksportabel; kemungkinan JSON/YAML. |
 | **`runtime/` path** | `GET /api/cron/cleanup-runtime` membersihkan artefak regenerable dengan retensi terdaftar; arsip PDF OPC/claim sengaja dikecualikan. Production tetap memerlukan scheduler eksternal dan `CRON_SECRET`. |
 | **`app/(dashboard)/finance/page.tsx`** | Memanggil Python FastAPI backend langsung via `NEXT_PUBLIC_FASTAPI_BASE_URL`. Jika backend mati, halaman finance tidak berfungsi. |
