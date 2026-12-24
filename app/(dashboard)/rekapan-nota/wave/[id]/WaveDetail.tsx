@@ -5,7 +5,7 @@
  * Caller: app/(dashboard)/rekapan-nota/wave/[id]/page.tsx.
  * Dependensi: GET|PATCH /api/rekapan-nota/wave/[id], POST|PATCH /api/rekapan-nota/wave/[id]/nota, PATCH /api/rekapan-nota/wave/[id]/exception,
  *   GET /api/rekapan-nota/pool;
- *   components/fiori/{core,interactive}, lib/rekapan-nota/ui, lib/tampil (KOSONG, sebabHttp, waktuWita).
+ *   components/fiori/{core,interactive}, ../../kirim (kirimJson), lib/rekapan-nota/ui, lib/tampil (KOSONG, sebabHttp, waktuWita).
  * Main Functions: WaveDetail.
  * Side Effects: HTTP baca/tulis di atas. BL-24/25 dijaga server (409 tampil di layar dan detail dimuat ulang); BL-56/57 masih varian berlabel.
  */
@@ -24,6 +24,7 @@ import {
     type PoolFilter, type WaveStatusKode,
 } from "@/lib/rekapan-nota/ui";
 import { KOSONG, sebabHttp, waktuWita } from "@/lib/tampil";
+import { kirimJson } from "../../kirim";
 
 type Wave = { id: number; tanggal: string; urutan: number; nama: string; tipe: string; status: WaveStatusKode };
 type NotaWave = {
@@ -59,12 +60,6 @@ function petunjukMaster(e: Exception): string {
 }
 const penutupan = (e: Exception) =>
     [`${e.status === "selesai" ? "Selesai" : "Diabaikan"}${e.resolved_at ? ` ${waktuWita(e.resolved_at)}` : ""}`, e.resolved_oleh, e.alasan].filter(Boolean).join(" · ");
-
-async function kirimJson(url: string, method: string, body: unknown) {
-    const res = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown> & { error?: string };
-    return { ok: res.ok, status: res.status, payload };
-}
 
 export default function WaveDetail({ id, permKeys }: { id: string; permKeys: string[] }) {
     const keys = useMemo(() => new Set(permKeys), [permKeys]);
@@ -135,7 +130,7 @@ export default function WaveDetail({ id, permKeys }: { id: string; permKeys: str
             const r = await kirimJson(`/api/rekapan-nota/wave/${id}/nota`, "POST", { noNota, prioritas });
             const ditolak = (r.payload.ditolak as string[] | undefined) ?? [];
             const pemilik = (r.payload.pemilik as Array<{ no_nota: string; nama: string; tanggal: string }> | undefined) ?? [];
-            if (!r.ok && !ditolak.length) { setGalat(r.payload.error ?? "Nota tidak bisa ditambahkan."); return; }
+            if (!r.ok && !ditolak.length) { setGalat(r.payload.error ?? "Nota tidak bisa ditambahkan."); muat(); return; }
             const masuk = (r.payload.masuk as string[] | undefined) ?? [];
             if (ditolak.length) {
                 // Jawaban "kenapa nota ini tidak ada di rekapan sore?" — langsung di layar.

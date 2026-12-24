@@ -1,7 +1,7 @@
 /*
  * Tujuan: API tunggal Master Barang untuk list/detail, create, upload/extract, input manual, Kamus Kode, konfirmasi 3 tahap, adaptasi legacy, finalisasi, dan export.
  * Caller: app/(dashboard)/master-barang/page.tsx dan script/operator migrasi.
- * Dependensi: RBAC resolve, service/legacy Master Barang, FastAPI /master-barang/extract, filesystem runtime.
+ * Dependensi: RBAC resolve, service/legacy Master Barang, FastAPI /master-barang/extract (batas 280 dtk), filesystem runtime.
  * Main Functions: GET dan POST.
  * Side Effects: DB read/write, file read/write, HTTP call ke FastAPI, dan download XLSX/source.
  */
@@ -84,6 +84,7 @@ export async function POST(request: NextRequest) {
             const response = await fetch(`${fastapiBase()}/master-barang/extract`, {
                 method: "POST", body: forwarded,
                 headers: { cookie: request.headers.get("cookie") || "" },
+                signal: AbortSignal.timeout(280_000), // membaca PDF/foto wajarnya bermenit-menit; sedikit di bawah maxDuration
             });
             const extracted = await response.json() as { ok?: boolean; error?: string; detail?: string; items?: SourceItem[]; extraction?: Record<string, unknown>; sourceKind?: string };
             if (!response.ok || !extracted.ok) return NextResponse.json({ ok: false, error: extracted.error || "Ekstraksi FastAPI gagal.", detail: extracted.detail || null }, { status: response.status >= 400 && response.status < 500 ? response.status : 502 });
@@ -91,6 +92,9 @@ export async function POST(request: NextRequest) {
             const detail = await appendSource({ masterId, fileName: file.name, mimeType: file.type || "application/octet-stream", bytes, sourceKind: extracted.sourceKind || "upload", extractedItems: Array.isArray(extracted.items) ? extracted.items : [], extraction: extracted.extraction || {} }, gate.session!.user.id);
             return NextResponse.json({ ok: true, master: detail, extracted: extracted.items?.length || 0 });
         } catch (error) {
+            if ((error as Error)?.name === "TimeoutError") {
+                return NextResponse.json({ ok: false, error: "Berkas belum selesai dibaca setelah hampir 5 menit, jadi dihentikan. Belum ada yang tersimpan. Coba lagi, atau pecah berkasnya menjadi lebih kecil." }, { status: 504 });
+            }
             return errorResponse(error);
         }
     }

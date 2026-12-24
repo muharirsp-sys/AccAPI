@@ -158,7 +158,8 @@ export function DialogSetoran({ hari, tanggal, kunci, kabar, orangAwal, ganti }:
         <FormField label="Pegawai" required help={orangAwal === null ? "Pilih salesman; bisa juga pegawai tanpa pelunasan hari ini (setoran tanpa pelunasan)." : undefined}>
             {(a) => (
                 <select {...a} className="fi-input" value={pilih} disabled={orangAwal !== null}
-                    onChange={(e) => { setPilih(e.target.value); setIsi(isiDari(null)); setBukti(null); }}>
+                    // Isian milik pegawai lain dibuang; yang diketik sebelum memilih pegawai tetap ada.
+                    onChange={(e) => { setPilih(e.target.value); if (pilih) { setIsi(isiDari(null)); setBukti(null); } }}>
                     <option value="">Pilih pegawai…</option>
                     {pilihan.map((p) => <option key={p.orang} value={p.orang}>{namaTampil(p)}</option>)}
                 </select>
@@ -247,7 +248,8 @@ export function DialogSetoran({ hari, tanggal, kunci, kabar, orangAwal, ganti }:
 
 // ── Jelaskan ─────────────────────────────────────────────────────────────────────────────────────────────
 
-export type TargetJelaskan = { jenis: "selisih"; orang: string } | { jenis: "tak_teralokasi"; pelunasanId: number };
+/** Satu pelunasan bisa punya dua sisa tak teralokasi (bagian negatif + selisih jumlah), dibedakan `alasan`. */
+export type TargetJelaskan = { jenis: "selisih"; orang: string } | { jenis: "tak_teralokasi"; pelunasanId: number; alasan: Ember["alasan"] };
 
 function Penjelasan({ nilai, ubah }: { nilai: string; ubah: (v: string) => void }) {
     const n = panjang(nilai);
@@ -264,7 +266,7 @@ export function DialogJelaskan({ hari, tanggal, kunci, kabar, target }: Umum & {
     const [tindak, setTindak] = useState<TindakLanjut | "">("");
     useUnsavedGuard(teks.trim() !== "" || tindak !== "");
     const b = target.jenis === "selisih" ? hari.orang.find((o) => o.orang === target.orang) : undefined;
-    const e: Ember | undefined = target.jenis === "tak_teralokasi" ? hari.takTeralokasi?.find((x) => x.pelunasanId === target.pelunasanId) : undefined;
+    const e: Ember | undefined = target.jenis === "tak_teralokasi" ? hari.takTeralokasi?.find((x) => x.pelunasanId === target.pelunasanId && x.alasan === target.alasan) : undefined;
     const blok = kunci ?? (!b && !e ? "Baris ini tidak ada lagi di data terbaru" : blokTeks(teks, "Penjelasan")
         ?? (b && !tindak ? "Pilih tindak lanjut" : undefined));
     const sebelum = hari.riwayat.penjelasan.map((p) => p.id);

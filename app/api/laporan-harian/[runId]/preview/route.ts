@@ -50,11 +50,14 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ runId: stri
         const range = req.headers.get("range");
         if (isDownload && range) requestHeaders.set("range", range);
 
+        // Batasnya hanya sampai backend mulai menjawab: unduhan besar di koneksi lambat boleh berjalan lebih lama.
+        const batas = new AbortController();
+        const jam = setTimeout(() => batas.abort(new DOMException("Backend laporan tidak menjawab", "TimeoutError")), 60_000);
         try {
             const response = await fetch(
                 `${fastapiBase()}/laporan-harian/${endpoint}?${query}`,
-                { cache: "no-store", headers: requestHeaders },
-            );
+                { cache: "no-store", headers: requestHeaders, signal: batas.signal },
+            ).finally(() => clearTimeout(jam));
             if (!response.ok) {
                 const detail = await backendError(response);
                 return NextResponse.json(
@@ -91,6 +94,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ runId: stri
             });
         } catch (error) {
             console.error("[laporan-harian/preview] Backend request gagal", error);
+            if ((error as Error)?.name === "TimeoutError") {
+                return NextResponse.json({ error: "Berkas belum bisa dibuka karena server laporan tidak menjawab dalam 1 menit. Coba lagi sebentar lagi." }, { status: 504 });
+            }
             return NextResponse.json(
                 { error: "Review file gagal dimuat dari backend laporan" },
                 { status: 502 },

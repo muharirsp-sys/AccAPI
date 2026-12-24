@@ -348,7 +348,7 @@ test("Simpan izin: dialog SELISIH (+/−, anggota terkena) → PATCH kunci persi
     await expect(page.getByRole("status").filter({ hasText: "Grup Finance tersimpan: 1 ditambah, 1 dicabut; tercatat di riwayat" })).toBeVisible();
     expect(log.tulis[0].method).toBe("PATCH");
     expect(log.tulis[0].path).toBe("/api/admin/groups/g-fin");
-    expect((log.tulis[0].body?.permissions as string[]).sort()).toEqual(["finance.view", "payments.delete", "payments.view"]);
+    expect(log.tulis[0].body).toEqual({ ubahIzin: { tambah: ["payments.delete"], cabut: ["finance.approve"] } });
 
     // Grup custom: cabut users.manage = peringatan + tombol tegas, TANPA isian alasan (server tidak mencatatnya, jadi tidak boleh
     // diwajibkan); server menolak kunci tak dikenal -> kalimat jelas, draf tetap.
@@ -363,7 +363,7 @@ test("Simpan izin: dialog SELISIH (+/−, anggota terkena) → PATCH kunci persi
     await d2.getByRole("button", { name: "Simpan dan cabut Kelola user" }).click();
     await expect(d2.getByRole("alert")).toContainText("kunci izin tidak dikenal (finance.reopen)");
     await expect(page.getByText("0 izin ditambah, 1 dicabut, belum disimpan")).toBeVisible();
-    expect(Object.keys(log.tulis[1].body ?? {})).toEqual(["permissions"]); // tidak ada field alasan yang dikirim/dibuang server
+    expect(Object.keys(log.tulis[1].body ?? {})).toEqual(["ubahIzin"]); // tidak ada field alasan yang dikirim/dibuang server
     expect(log.native).toBe(0);
 });
 
@@ -610,13 +610,11 @@ test("Hapus grup: dialog memperkirakan role identitas tiap anggota yang berubah 
     await dlg.getByRole("button", { name: "Batal", exact: true }).click();
 });
 
-test("Kunci usang (ada di DB, tak ada di registry): tidak tampil tetapi diumumkan; dialog selisih mencantumkan 'dibuang'; PATCH tanpa kunci itu (server menolak KUNCI_TIDAK_VALID bila ikut)", async ({ page }) => {
+test("Kunci usang (ada di DB, tak ada di registry): tidak tampil tetapi diumumkan; dialog selisih mencantumkan 'dibuang'; PATCH mencabutnya", async ({ page }) => {
     const USANG = "finance.reopen_lama";
     const fin = DETAIL["g-fin"] as { permissions: string[] };
     const { log } = await pasang(page, {
         detail: (id) => (id === "g-fin" ? json({ ...fin, permissions: [...fin.permissions, USANG] }) : undefined),
-        tulis: (t) => (t.method === "PATCH" && (t.body?.permissions as string[] | undefined)?.includes(USANG)
-            ? json({ ok: false, code: "KUNCI_TIDAK_VALID", error: "x", invalid: [USANG] }, 400) : undefined),
     });
     await page.goto("/admin/groups", NAV);
     await page.getByRole("list", { name: "Daftar grup" }).getByRole("button", { name: /\bFinance\b/ }).click();
@@ -627,10 +625,10 @@ test("Kunci usang (ada di DB, tak ada di registry): tidak tampil tetapi diumumka
     const dlg = page.getByRole("dialog", { name: "Simpan izin grup Finance?" });
     await expect(dlg.getByRole("list", { name: "Kunci usang dibuang" })).toContainText(USANG);
     await expect(dlg.getByRole("list", { name: "Izin ditambah" })).toContainText("+ Pembayaran · Hapus");
-    await expect(dlg).toContainText("tercatat dicabut");
+    await expect(dlg).toContainText("Ikut dicabut dan tercatat di riwayat.");
     await dlg.getByRole("button", { name: "Simpan izin", exact: true }).click();
     await expect(page.getByRole("status").filter({ hasText: "1 kunci usang dibuang" })).toBeVisible();
-    expect((log.tulis[0].body?.permissions as string[]).sort()).toEqual(["finance.approve", "finance.view", "payments.delete", "payments.view"]);
+    expect(log.tulis[0].body).toEqual({ ubahIzin: { tambah: ["payments.delete"], cabut: [USANG] } });
 });
 
 test("Draf izin: tautan dalam aplikasi (header, menu samping) tidak membuang draf diam-diam — dialog Buang perubahan; tautan hash tidak ditahan", async ({ page }) => {

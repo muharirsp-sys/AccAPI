@@ -54,7 +54,12 @@ export async function PATCH(request: NextRequest, context: Context) {
     if (ubahNama && body.name !== undefined && !String(body.name ?? "").trim()) return galat(400, "INPUT_TIDAK_VALID", "Nama group wajib diisi");
     // S7-1b: kunci pensiun (KUNCI_PENSIUN) dibuang dari kiriman tanpa 400 — layar Akses Group mengirim ulang SEMUA kunci grup, termasuk
     // kunci lama yang masih ada di DB sebelum RBAC_S7_1B_PENSIUN.sql; penghapusannya tercatat di `removed` audit di bawah.
-    const keys = Array.isArray(body.permissions) ? [...new Set(body.permissions as unknown[])].filter((k) => !(typeof k === "string" && KUNCI_PENSIUN.has(k))) : null;
+    // `ubahIzin` { tambah, cabut } = selisih terhadap yang dilihat layar: izin yang baru ditambahkan admin lain tidak ikut tercabut.
+    // `permissions` (daftar penuh, menimpa semua) tetap diterima untuk layar yang masih terbuka sejak sebelum pembaruan.
+    const unik = (v: unknown) => (Array.isArray(v) ? [...new Set(v as unknown[])] : []);
+    const cabut = body.ubahIzin ? new Set(unik(body.ubahIzin.cabut)) : null;
+    const kiriman = cabut ? unik(body.ubahIzin.tambah) : Array.isArray(body.permissions) ? unik(body.permissions) : null;
+    const keys = kiriman && kiriman.filter((k) => !(typeof k === "string" && KUNCI_PENSIUN.has(k)));
     if (keys) {
         const invalid = keys.filter((k) => typeof k !== "string" || !isValidPermissionKey(k)).map(String);
         if (invalid.length > 0) return galat(400, "KUNCI_TIDAK_VALID", `Key tidak valid: ${invalid.join(", ")}`, { invalid });
@@ -77,9 +82,9 @@ export async function PATCH(request: NextRequest, context: Context) {
                 });
             }
             if (keys) {
-                const next = keys as string[];
                 // AM-057: kunci lama dibaca SESUDAH baris grup terkunci -> audit added/removed pasti.
                 const before = new Set((await tx.select({ key: groupPermission.permissionKey }).from(groupPermission).where(eq(groupPermission.groupId, id))).map((r) => r.key));
+                const next = cabut ? [...new Set([...before, ...(keys as string[])])].filter((k) => !cabut.has(k)) : keys as string[];
                 if (locked.isPreset && locked.name === "Admin" && !next.includes("users.manage")) {
                     throw new GalatOtorisasi(409, "ADMIN_PRESET_TERKUNCI", "Kunci users.manage pada grup preset Admin tidak bisa dicabut.");
                 }

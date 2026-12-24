@@ -57,7 +57,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ runId: str
         if (fileCache.has(fileName)) return fileCache.get(fileName)!;
         try {
             const url = `${fastapiBase()}/laporan-harian/file?run=${encodeURIComponent(runId)}&name=${encodeURIComponent(fileName)}`;
-            const resp = await fetch(url, { headers: { cookie: req.headers.get("cookie") ?? "" } });
+            const resp = await fetch(url, { headers: { cookie: req.headers.get("cookie") ?? "" }, signal: AbortSignal.timeout(60_000) });
             if (!resp.ok) {
                 // 404 = berkasnya memang tidak ada; selain itu (mis. 401 sesi berakhir di tengah kiriman) boleh diulang.
                 if (resp.status !== 404) sebabGagal.set(fileName, `backend laporan menolak (HTTP ${resp.status}); masuk ulang lalu kirim lagi`);
@@ -68,6 +68,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ runId: str
             fileCache.set(fileName, buf);
             return buf;
         } catch {
+            sebabGagal.set(fileName, "server laporan tidak menjawab saat berkas diambil; coba kirim lagi");
             fileCache.set(fileName, null);
             return null;
         }

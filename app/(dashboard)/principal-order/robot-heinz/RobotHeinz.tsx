@@ -5,14 +5,16 @@
  *   riwayat putaran pantau, dan akun satu baris. Audit anti-slop 001 (30 Nov 2026) no. 1–12.
  *   Di bawahnya: FakturHeinz (Ekspor invoice Dome -> Antrean Faktur).
  * Caller: app/(dashboard)/principal-order/robot-heinz/page.tsx.
- * Dependensi: /api/principal-order/dome/robot, components/fiori, ./ProsesDome, ./SoDitahan, ./FakturHeinz.
+ * Dependensi: /api/principal-order/dome/robot, components/fiori, ../bersama (tulis), ./kabar, ./ProsesDome, ./SoDitahan, ./FakturHeinz.
  * Main Functions: RobotHeinz. Side Effects: POST akun (uji login Dome), POST baca (satu putaran pantau); tombol ProsesDome.
  */
 import { useState } from "react";
 import { KeyRound, RefreshCw } from "lucide-react";
 import { Button, EmptyState, ErrorState, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, Skeleton, StatusBadge } from "@/components/fiori/core";
 import { FormField, useLoad, type Load } from "@/components/fiori/interactive";
+import { tulis } from "../bersama";
 import FakturHeinz from "./FakturHeinz";
+import { kabarGagal, type Kabar } from "./kabar";
 import ProsesDome, { type DataProses } from "./ProsesDome";
 import SoDitahan, { type KelompokDitahan } from "./SoDitahan";
 
@@ -43,15 +45,7 @@ async function muat(): Promise<Load<Data>> {
     }
 }
 
-async function kirim(body: Record<string, string>): Promise<string | null> {
-    try {
-        const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-        const j = await r.json().catch(() => ({}));
-        return r.ok && j.ok ? null : (j.error || `HTTP ${r.status}`);
-    } catch {
-        return "Server tidak dapat dihubungi";
-    }
-}
+const kirim = (body: Record<string, string>) => tulis(API, { body, gagal: "Permintaan ditolak robot Dome" });
 
 /**
  * Satu putaran riwayat sebagai satu kalimat pendek: sebab berhenti, langkah yang menunggu, atau "tidak ada yang menunggu".
@@ -73,17 +67,18 @@ function FormAkun({ onTersimpan, onBatal }: { onTersimpan: () => void; onBatal?:
     const [userServer, setUserServer] = useState("");
     const [passServer, setPassServer] = useState("");
     const [sibuk, setSibuk] = useState(false);
-    const [galat, setGalat] = useState<string | null>(null);
+    const [galat, setGalat] = useState<Kabar | null>(null);
     const kurang = !user.trim() || !pass ? "Isi user dan password Dome dulu"
         : beda && (!userServer.trim() || !passServer) ? "Isi user dan password pintu server, atau hilangkan centangnya" : undefined;
 
     const simpan = async () => {
         setSibuk(true);
         setGalat(null);
-        const pesan = await kirim({ aksi: "akun", user, pass, ...(beda ? { userServer, passServer } : {}) });
+        try {
+            await kirim({ aksi: "akun", user, pass, ...(beda ? { userServer, passServer } : {}) });
+            onTersimpan();
+        } catch (e) { setGalat(kabarGagal(e, "Login belum diterima Dome.", "Muat ulang halaman untuk melihat apakah akunnya sudah tersimpan")); }
         setSibuk(false);
-        if (pesan) { setGalat(pesan); return; }
-        onTersimpan();
     };
 
     return (
@@ -110,9 +105,9 @@ function FormAkun({ onTersimpan, onBatal }: { onTersimpan: () => void; onBatal?:
                     </FormField>
                 </div>
             )}
-            {galat && <MessageStrip tone="neg" title="Login belum diterima Dome." onClose={() => setGalat(null)}>{galat} Akun tidak disimpan.</MessageStrip>}
+            {galat && <MessageStrip tone={galat.tone} title={galat.judul} onClose={() => setGalat(null)}>{galat.teks}{galat.tone === "neg" ? " Akun tidak disimpan." : ""}</MessageStrip>}
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                <Button type="submit" variant="primary" icon={<KeyRound className="fi-icon" aria-hidden />} busy={sibuk} disabledReason={sibuk ? "Sedang menguji login ke Dome" : kurang}>
+                <Button type="submit" variant="primary" icon={<KeyRound className="fi-icon" aria-hidden />} busy={sibuk} disabled={Boolean(kurang)} disabledReason={sibuk ? "Sedang menguji login ke Dome" : kurang}>
                     Simpan &amp; uji login
                 </Button>
                 {onBatal && <Button variant="tertiary" onClick={onBatal} disabled={sibuk}>Batal</Button>}
@@ -126,15 +121,14 @@ export default function RobotHeinz({ bolehUbah, bolehAntre }: { bolehUbah: boole
     const [data, muatUlang] = useLoad(muat);
     const [gantiAkun, setGantiAkun] = useState(false);
     const [membaca, setMembaca] = useState(false);
-    const [galatBaca, setGalatBaca] = useState<string | null>(null);
+    const [galatBaca, setGalatBaca] = useState<Kabar | null>(null);
     const d = data.data;
 
     const bacaSekarang = async () => {
         setMembaca(true);
         setGalatBaca(null);
-        const pesan = await kirim({ aksi: "baca" });
+        try { await kirim({ aksi: "baca" }); } catch (e) { setGalatBaca(kabarGagal(e, "Antrean belum terbaca.")); }
         setMembaca(false);
-        if (pesan) setGalatBaca(pesan);
         muatUlang();
     };
 
@@ -170,7 +164,7 @@ export default function RobotHeinz({ bolehUbah, bolehAntre }: { bolehUbah: boole
                         {d.terakhir.berhenti}{loginDitolak && bolehUbah ? " Ganti akun di bagian bawah, atau tekan Baca sekarang untuk mencoba lagi." : ""}
                     </MessageStrip>
                 )}
-                {galatBaca && <MessageStrip tone="neg" title="Antrean belum terbaca." onClose={() => setGalatBaca(null)}>{galatBaca}</MessageStrip>}
+                {galatBaca && <MessageStrip tone={galatBaca.tone} title={galatBaca.judul} onClose={() => setGalatBaca(null)}>{galatBaca.teks}</MessageStrip>}
                 <ProsesDome data={d.proses} bolehUbah={bolehUbah} bolehRobot={d.bolehRobot} onBerubah={muatUlang} />
                 <SoDitahan kelompok={d.ditahan} dibaca={d.ditahanDibaca} bolehRobot={d.bolehRobot} onBerubah={muatUlang} />
                 <ResponsiveTable<Langkah>
@@ -220,7 +214,7 @@ export default function RobotHeinz({ bolehUbah, bolehAntre }: { bolehUbah: boole
                     <StatusBadge tone={d?.proses.atur.aktif ? "pos" : "info"}>{d?.proses.atur.aktif ? "Robot Dome aktif" : "Mode baca"}</StatusBadge>
                     <span className="fi-spacer" />
                     {bolehUbah && d?.akun && (
-                        <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={membaca} disabledReason={membaca ? "Sedang membaca Dome" : undefined}
+                        <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={membaca} disabled={membaca} disabledReason={membaca ? "Sedang membaca Dome" : undefined}
                             onClick={() => void bacaSekarang()}>Baca sekarang</Button>
                     )}
                 </div>

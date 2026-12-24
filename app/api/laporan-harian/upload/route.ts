@@ -3,7 +3,7 @@
  *         (sales_daily_progress, batch) + catat report_run + PREVIEW penerima email (DRY-RUN).
  *         TIDAK mengirim email. Kirim email = endpoint terpisah /send (Tahap 4, gated).
  * Caller: UI modul Laporan Harian (browser, multipart).
- * Dependensi: requirePermission, recipient aktif, FastAPI /laporan-harian/process, normalisasi ingest,
+ * Dependensi: requirePermission, recipient aktif, FastAPI /laporan-harian/process (batas 280 dtk), normalisasi ingest, lib/beranda (witaToday),
  *             db/schema (reportRun, reportRecipient, reportRunRecipient).
  * Main Functions: POST (proses + dry-run, verifikasi feed insentif, dan hasil Pak Fahdhar download-only).
  * Side Effects: HTTP call ke FastAPI; DB write (report_run, report_run_recipient, sales_daily_progress).
@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
+import { witaToday } from "@/lib/beranda";
 import { db } from "@/lib/db";
 import { reportRun, reportRecipient, reportRunRecipient } from "@/db/schema";
 import { requirePermission } from "@/lib/rbac/resolve";
@@ -60,7 +61,7 @@ export async function POST(req: NextRequest) {
 
     // runId & tanggal dulu supaya FastAPI menyimpan file per-target run-scoped (dipakai saat /send)
     const runId = randomUUID();
-    const reportDate = new Date().toISOString().slice(0, 10);
+    const reportDate = witaToday();
     let recips: (typeof reportRecipient.$inferSelect)[];
     try {
         recips = await db.select().from(reportRecipient).where(eq(reportRecipient.active, true));
@@ -92,12 +93,16 @@ export async function POST(req: NextRequest) {
     try {
         const resp = await fetch(`${fastapiBase()}/laporan-harian/process`, {
             method: "POST", body: fwd, headers: { cookie: req.headers.get("cookie") ?? "" },
+            signal: AbortSignal.timeout(280_000), // wajarnya beberapa menit; sedikit di bawah maxDuration supaya sebabnya sempat dijawab
         });
         result = await resp.json();
         if (!resp.ok || !result?.ok) {
             return NextResponse.json({ error: "Proses FastAPI gagal", detail: result?.error ?? result?.detail ?? null }, { status: 502 });
         }
     } catch (e) {
+        if ((e as Error)?.name === "TimeoutError") {
+            return NextResponse.json({ error: "Laporan belum selesai diproses setelah hampir 5 menit, jadi dihentikan. Belum ada yang tersimpan atau terkirim. Coba proses lagi beberapa menit lagi." }, { status: 504 });
+        }
         return NextResponse.json({ error: "Tidak bisa menghubungi FastAPI backend", detail: String(e) }, { status: 502 });
     }
 

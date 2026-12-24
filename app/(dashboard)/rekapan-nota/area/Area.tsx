@@ -3,7 +3,7 @@
  *   area final per baris (draf; Simpan per baris lewat dialog ringkas lama → baru; footer "Simpan N outlet" memakai pola Draf dengan ringkasan
  *   lama → baru), dialog "Terima N usulan Tinggi" (pengganti tulis langsung ke master; semua outlet terdaftar di dialog).
  * Caller: app/(dashboard)/rekapan-nota/area/page.tsx.
- * Dependensi: GET|POST /api/rekapan-nota/area; components/fiori/{core,interactive}; lib/rekapan-nota/ui; lib/tampil (KOSONG, sebabHttp, waktuWita).
+ * Dependensi: GET|POST /api/rekapan-nota/area; components/fiori/{core,interactive}; ../kirim; lib/rekapan-nota/ui; lib/tampil (KOSONG, sebabHttp, waktuWita).
  * Main Functions: Area.
  * Side Effects: HTTP baca/tulis customer.area (lewat API yang ada). Tidak ada logic baru.
  */
@@ -16,6 +16,7 @@ import { Button, EmptyState, ErrorState, FooterToolbar, ListItem, MessageStrip, 
 import { ConfirmDialog, FilterBar, FormField, useLoad, useUnsavedGuard } from "@/components/fiori/interactive";
 import { ambil } from "@/lib/rekapan-nota/ui";
 import { KOSONG, sebabHttp, waktuWita } from "@/lib/tampil";
+import { kirimJson } from "../kirim";
 
 type Keyakinan = "TINGGI" | "SEDANG" | "RENDAH";
 type Baris = { kode: string; nama: string; alamat: string | null; jumlah_nota: number; usulan: string | null; keyakinan: Keyakinan | null; alasan: string | null };
@@ -66,10 +67,10 @@ export default function Area({ permKeys }: { permKeys: string[] }) {
         if (!terima.length) return;
         setSibuk(kunci); setGalat(null); setPesan(null);
         try {
-            const res = await fetch("/api/rekapan-nota/area", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ terima }) });
-            const p = (await res.json().catch(() => ({}))) as { tersimpan?: number; gagal?: string[]; error?: string };
-            if (!res.ok) {
-                const msg = p.error ?? `Area tidak tersimpan. ${sebabHttp(res.status)}`;
+            const { ok, status, payload: p } = await kirimJson<{ tersimpan: number; gagal: string[] }>("/api/rekapan-nota/area", "POST", { terima });
+            if (!ok) {
+                const msg = p.error ?? `Area tidak tersimpan. ${sebabHttp(status)}`;
+                muat();
                 if (dariDialog) throw new Error(msg);
                 setGalat(msg); return;
             }

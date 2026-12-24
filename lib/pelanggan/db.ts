@@ -1,9 +1,9 @@
 /*
  * Tujuan: Data Pelanggan 360 (P1.6; owner Q10, Q63-Q66, Q1158-Q1159): cari toko, isi satu toko, daftar yang perlu ditindaklanjuti, catatan lapangan, dan pengesahan kelompok toko.
  *   Setiap kueri disaring divisi akun: baris divisi lain tidak dibaca, bukan disembunyikan di layar.
- * Caller: app/api/pelanggan/route.ts. Dependensi: lib/db, ./aturan, lib/form-kontrol/{scope,peluang-db,nota,saran-stok}, lib/retur-divisi, tabel customer, omzet_barang_hari, sales_invoice, sales_return, ao_control_daily, jks_master.
+ * Caller: app/api/pelanggan/route.ts. Dependensi: lib/db, ./aturan, lib/form-kontrol/{scope,peluang-db,nota,saran-stok}, lib/retur-divisi, lib/pemulihan/jejak, tabel customer, omzet_barang_hari, sales_invoice, sales_return, ao_control_daily, jks_master.
  * Main Functions: cakupanPelanggan, cariToko, bolehToko, bacaToko, tindakLanjut, tambahCatatan, tarikCatatan, usulPeluang, daftarGrup, putusGrup, sahkanCocok.
- * Side Effects: tulis toko_grup dan toko_catatan. Tidak memanggil Accurate dan tidak mengubah pelanggan.
+ * Side Effects: tulis toko_grup (beserta kontrol_audit_log dalam satu transaksi) dan toko_catatan. Tidak memanggil Accurate dan tidak mengubah pelanggan.
  * ponytail: kondisi toko dihitung saat dibuka dari omzet_barang_hari, tidak disimpan; bila daftar per divisi melambat, simpan hasilnya di jadwal malam.
  */
 import { sql, TransactionRollbackError, type SQL } from "drizzle-orm";
@@ -14,6 +14,7 @@ import { notaDariBaris, ringkasNota, type Nota, type RingkasanNota } from "@/lib
 import { selisihHari, tambahHari } from "@/lib/form-kontrol/saran-stok";
 import type { HariBeli } from "@/lib/form-kontrol/pola-beli";
 import { polaLike, type GalatOrder } from "@/lib/order-cabang";
+import { tulisJejak } from "@/lib/pemulihan/jejak";
 import { divisiRetur } from "@/lib/retur-divisi";
 import { batasRisiko, IZIN_PEL, JENIS_BERSAMA, kondisiToko, periksaCatatan, sebabMungkin, type HasilKondisi, type JenisCatatan, type Kondisi } from "./aturan";
 
@@ -227,16 +228,23 @@ export async function putusGrup(p: { toko: { kode: string; nama: string[] }[]; k
     if (!p.toko.length || p.toko.length > 200) return tolak(400, "ISI_KURANG", "Pilih 1 sampai 200 toko.");
     if (catatan.length < 5) return tolak(400, "ALASAN_KURANG", "Tulis dasar keputusannya (minimal 5 huruf).");
     const isi = JSON.stringify(p.toko.map((t) => ({ kode: t.kode, nama: [...new Set(t.nama)].sort().join("|") })));
-    const r = await baca(sql`WITH ${CALON} INSERT INTO toko_grup (kode_toko, keputusan, nama_sah, catatan, oleh, oleh_nama) SELECT k.toko, ${p.keputusan}, k.nms, ${catatan}, ${a.id}, ${a.nama} FROM k
+    return db.transaction(async (tx) => {
+        const { rows: r } = await tx.execute(sql`WITH ${CALON} INSERT INTO toko_grup (kode_toko, keputusan, nama_sah, catatan, oleh, oleh_nama) SELECT k.toko, ${p.keputusan}, k.nms, ${catatan}, ${a.id}, ${a.nama} FROM k
         JOIN (SELECT DISTINCT kode, nama FROM jsonb_to_recordset(${isi}::jsonb) AS x(kode text, nama text)) x ON x.kode = k.toko AND (SELECT string_agg(n, '|' ORDER BY n COLLATE "C") FROM unnest(k.nms) n) = x.nama WHERE k.n > 1
         ON CONFLICT (kode_toko) DO UPDATE SET keputusan = excluded.keputusan, nama_sah = excluded.nama_sah, catatan = excluded.catatan, oleh = excluded.oleh, oleh_nama = excluded.oleh_nama, pada = now() RETURNING kode_toko`);
-    return r.length ? { jumlah: r.length, lewat: p.toko.length - r.length } : tolak(409, "SUDAH_BERUBAH", "Nama toko di Accurate sudah berubah. Muat ulang daftarnya dulu.");
+        if (!r.length) return tolak(409, "SUDAH_BERUBAH", "Nama toko di Accurate sudah berubah. Muat ulang daftarnya dulu.");
+        const h = { jumlah: r.length, lewat: p.toko.length - r.length };
+        // Putusan baru menimpa baris yang lama, jadi riwayatnya hanya ada di jejak ini.
+        await tulisJejak(tx, "toko_grup", p.toko.map((t) => t.kode).join(",").slice(0, 200), "grup_putus", a, { keputusan: p.keputusan, catatan: p.catatan, ...h });
+        return h;
+    });
 }
 /** Semua toko yang kode, nama, dan jenisnya sama di setiap divisi. `jumlah` = angka yang dilihat petugas saat menyetujui. */
 export async function sahkanCocok(jumlah: number, a: Aktor): Promise<{ galat: GalatOrder } | { jumlah: number }> {
     return db.transaction(async (tx) => {
         const r = await tx.execute(sql`WITH ${CALON} INSERT INTO toko_grup (kode_toko, keputusan, nama_sah, catatan, oleh, oleh_nama) SELECT k.toko, 'satu_toko', k.nms, 'Kode, nama, dan jenis toko sama di semua divisi', ${a.id}, ${a.nama} FROM k WHERE ${COCOK} ON CONFLICT (kode_toko) DO NOTHING RETURNING kode_toko`);
         if (r.rows.length !== jumlah) tx.rollback();
+        await tulisJejak(tx, "toko_grup", "semua", "grup_cocok", a, { jumlah: r.rows.length });
         return { jumlah: r.rows.length };
     }).catch((e: unknown) => { if (e instanceof TransactionRollbackError) return tolak(409, "SUDAH_BERUBAH", "Jumlah toko yang cocok sudah berubah. Muat ulang dulu."); throw e; });
 }
