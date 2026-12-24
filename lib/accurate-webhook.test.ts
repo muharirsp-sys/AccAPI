@@ -3,7 +3,7 @@
    dikenali wajib dilewati, bukan ditebak. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bacaEntriLogWebhook, barisPenandaFaktur, idFakturDariEntriLog, idFakturGagal, uraiLogWebhook, extractLoggedInvoiceIdsSince, flattenCustomerIds, flattenItemIds, flattenSalesInvoiceIds, salesInvoiceEvents } from "./accurate-webhook.ts";
+import { bacaEntriLogWebhook, barisPenandaFaktur, idFakturDariEntriLog, idFakturGagal, uraiLogWebhook, extractLoggedInvoiceIdsSince, flattenCustomerIds, flattenItemIds, flattenSalesInvoiceIds, kabarBerhenti, salesInvoiceEvents } from "./accurate-webhook.ts";
 
 test("envelope faktur dibaca seperti bentuk nyata produksi", () => {
     const payload = [{
@@ -122,4 +122,16 @@ test("log webhook dibaca BERTAHAP: hanya tambahan yang diurai, baris belum lengk
         assert.deepEqual(idFakturDariEntriLog(bacaEntriLogWebhook(file, sejak, hitung), sejak), [7]);
         assert.deepEqual(idFakturDariEntriLog([...bacaEntriLogWebhook(file + ".1", sejak, hitung), ...bacaEntriLogWebhook(file, sejak, hitung)], sejak).sort(), [1, 3, 7]);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("kabarBerhenti: hanya jam kerja Senin-Sabtu WITA, sesudah 45 menit tanpa kiriman", () => {
+    const w = (t: string) => Date.parse(`2026-12-${t}:00+08:00`);
+    assert.match(kabarBerhenti(w("22T21:09"), w("23T09:46")) ?? "", /^Kiriman terakhir 22 Desember.*21[.:]09 WITA\./);
+    assert.equal(kabarBerhenti(w("22T21:09"), w("23T09:44")), null, "baru buka: diberi 45 menit");
+    assert.equal(kabarBerhenti(w("23T10:00"), w("23T10:45")), null);
+    assert.ok(kabarBerhenti(w("23T10:00"), w("23T10:46")));
+    assert.equal(kabarBerhenti(w("22T21:09"), w("23T08:59")), null, "belum jam kerja");
+    assert.equal(kabarBerhenti(w("22T21:09"), w("23T17:00")), null, "sudah tutup");
+    assert.equal(kabarBerhenti(w("26T16:00"), w("27T11:00")), null, "Minggu");
+    assert.equal(kabarBerhenti(null, w("23T11:00")), null, "belum pernah ada log");
 });

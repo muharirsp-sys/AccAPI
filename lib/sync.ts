@@ -2,9 +2,9 @@
  * Tujuan: Sync terjadwal data Accurate -> cache SQLite lokal (item, customer, sales_invoice, sales_return).
  * Caller: app/api/cron/sync-accurate/route.ts (dipicu scheduler eksternal, bukan request user).
  * Dependensi: Drizzle, sync_state, program-realization-store untuk jejak benefit faktur aktual.
- * Main Functions: syncModule (kunci per modul, coba ulang per halaman, log galat), upsertSalesInvoiceById, sisaBelumLunasAccurate +
- *   calonHantuSisa + selisihSisa + catatSapuanSisa/bacaSapuanSisa (sapuan sisa tagihan, webhook-backfill ?hantu=sisa).
- * Side Effects: HTTP baca, cache dan verifikasi realisasi.
+ * Main Functions: syncModule (kunci per modul, coba ulang per halaman, log galat), upsertSalesInvoiceById, upsertMasterById, upsertSalesReturnById dan
+ *   simpanStokWebhook (webhook Accurate), sisaBelumLunasAccurate + calonHantuSisa + selisihSisa + catatSapuanSisa/bacaSapuanSisa (sapuan sisa tagihan, webhook-backfill ?hantu=sisa).
+ * Side Effects: HTTP baca, cache (faktur/retur yang terbukti dihapus di Accurate ikut dibuang) dan verifikasi realisasi.
  * Catatan Audit F3: dulu onConflictDoNothing (data lama tak pernah ter-update) — kini upsert penuh.
  * ponytail: full resync tiap run (throttled 150ms/halaman); delta sync via lastUpdate kalau volume mulai berat.
  */
@@ -12,15 +12,16 @@ import { db, pool } from "./db";
 import { syncState, branch, accurateAutoNumber, accurateUnit, accurateEmployee, item, customer, salesInvoiceCache, salesReturnCache, salesInvoiceLineChange } from "../db/schema";
 import { parseAccurateDateTime } from "./accurate-invoice";
 import { matchBranchAutoNumbers } from "./branch-auto-number";
-import { and, eq, ne, notInArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { recordInvoiceRealization } from "./program-realization-store";
-import { GUDANG_STOK, cabangDariTag, normalNama, petaCabang } from "./order-cabang";
+import { GUDANG_STOK, cabangDariTag, normalNama, petaCabang, rasioSatuan, teksStok } from "./order-cabang";
 import { redactAccurateSecrets } from "./accurate-redact";
 import { SesiAccurateHabis, galat401, tokenMati } from "./accurate-401";
 import { ringkasFaktur } from "./supervisor-review/ringkas-faktur";
 import { BACKFILL, deletedInvoiceLines, diffInvoiceLines, type ChangeContext, type LineChangeRow } from "./sales-invoice-change";
 import { amatiHalamanPelanggan, bacaSalinanLama } from "./pelanggan-hendra";
 import { lepasTerlindungi } from "./pelanggan-terlindungi";
+import type { StokWebhook } from "./accurate-webhook";
 
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -727,12 +728,13 @@ export class AccurateInvoiceGoneError extends Error {
  *   dengan nomor sama, id baru), probe produksi 15 Okt 2026: 164 baris hantu, sisa ±Rp 86 jt.
  * Selain itu (sesi mati, galat lain, `s:false` tanpa pesan) BUKAN bukti: pemanggil menghapus baris
  * cache atas dasar ini, jadi yang ragu jatuh ke galat biasa dan dicoba lagi.
+ * `jenis` = nama dokumen di pesan Accurate; "Retur Penjualan tidak tepat" dibaca live 24 Des 2026.
  */
-export function fakturSudahTiada(body: unknown): boolean {
+export function fakturSudahTiada(body: unknown, jenis: "Faktur Penjualan" | "Retur Penjualan" = "Faktur Penjualan"): boolean {
     const b = body as { s?: unknown; d?: unknown } | null;
     if (b?.s === true && !b.d) return true;
     return b?.s === false && Array.isArray(b.d)
-        && b.d.some((m) => typeof m === "string" && /^Faktur Penjualan tidak tepat\.?$/i.test(m.trim()));
+        && b.d.some((m) => typeof m === "string" && m.trim().replace(/\.$/, "").toLowerCase() === `${jenis} tidak tepat`.toLowerCase());
 }
 
 /**
@@ -767,6 +769,54 @@ export async function upsertMasterById(
         console.warn(`[sync] webhook item ${code}: tag charField2 tanpa cabang -> tidak bisa diorder: ${JSON.stringify(takDikenal)}`);
     }
     return { kind, id, code };
+}
+
+/**
+ * Jam simpan Accurate dari stok terakhir yang dipakai, per barang: kiriman yang tiba terlambat tidak menimpa stok yang lebih baru.
+ * ponytail: ingatan per proses (satu kontainer web); sesudah restart, kiriman lama ditahan STOK_BASI_MS. Tersisa: dua kiriman yang ditulis
+ * bersamaan, atau halaman item_stock yang dibaca sesaat sebelum transaksi, bisa menang; transaksi atau sync berikutnya membetulkannya.
+ */
+const jamStok = new Map<number, number>();
+/** Stok GD01 dari webhook -> `item` (kolom yang sama dengan modul item_stock). Barang yang belum ada di cache dilewati. Mengembalikan jumlah baris berubah. */
+export async function simpanStokWebhook(stok: readonly StokWebhook[]): Promise<number> {
+    const baru = stok.filter((s) => (jamStok.get(s.id) ?? 0) <= s.pada);
+    if (!baru.length) return 0;
+    const satuan = new Map((await db.select({ id: item.id, unit1Name: item.unit1Name, unit2Name: item.unit2Name, unit3Name: item.unit3Name, unit4Name: item.unit4Name, unit5Name: item.unit5Name,
+        ratio2: item.ratio2, ratio3: item.ratio3, ratio4: item.ratio4, ratio5: item.ratio5 }).from(item).where(inArray(item.id, baru.map((s) => s.id)))).map((r) => [r.id, r]));
+    let berubah = 0;
+    // Satu UPDATE per barang: tidak pernah memegang kunci dua baris, jadi tidak saling kunci dengan sync atau kiriman lain.
+    for (const { id, qty, pada } of baru) {
+        const s = satuan.get(id);
+        if (!s || (jamStok.get(id) ?? 0) > pada) continue;
+        jamStok.set(id, pada);
+        const r = await db.update(item).set({ quantity: qty, quantityInAllUnit: teksStok(qty, rasioSatuan(s)), syncedAt: new Date() })
+            .where(and(eq(item.id, id), sql`${item.quantity} IS DISTINCT FROM ${qty}`)).returning({ id: item.id });
+        berubah += r.length;
+    }
+    return berubah;
+}
+
+/**
+ * Satu retur dari webhook -> cache sales_return (kolom yang sama dengan list.do, tanpa rincian). Baris dibuang hanya dengan dua bukti: Accurate
+ * mengabarkan DELETE DAN detail.do pada database faktur menyatakan retur itu tidak ada. Selain itu, tanpa data = galat biasa.
+ * ponytail: retur tidak punya penanda coba-lagi seperti faktur. Simpan yang gagal diisi sync 4x sehari; hapus yang gagal meninggalkan barisnya
+ * (seperti sebelum ada webhook retur). Tambah penanda bila baris sisa seperti itu benar-benar muncul.
+ */
+export async function upsertSalesReturnById(id: number, dihapus: boolean, creds: AccurateCredentials): Promise<{ kind: "sales_return"; id: number; code: string }> {
+    const res = await fetchAccurate(creds, `/sales-return/detail.do?id=${id}`);
+    if (!res.ok) throw new Error(`detail.do retur ${id}: HTTP ${res.status}`);
+    const body = await res.json() as { s?: unknown; d?: unknown } | null;
+    const row = body?.s === true && body.d ? body.d as Record<string, unknown> : null;
+    if (!row) {
+        const dbFaktur = String(process.env.ACCURATE_INVOICE_DB_ID || "").trim();
+        if (!dihapus || !fakturSudahTiada(body, "Retur Penjualan") || !dbFaktur || String(creds.databaseId ?? "") !== dbFaktur) throw new Error(`detail.do retur ${id}: respons tanpa data`);
+        const [lama] = await db.delete(salesReturnCache).where(eq(salesReturnCache.id, id)).returning({ number: salesReturnCache.number });
+        return { kind: "sales_return", id, code: `${lama?.number ?? id} dibuang` };
+    }
+    const code = str(row.number);
+    if (!code || !str(row.transDate) || num(row.totalAmount) == null) throw new Error(`detail.do retur ${id}: tanpa nomor, tanggal, atau nilai; tidak ditulis`);
+    await SYNC_MODULES.sales_return.upsertPage([{ id, number: code, customer: row.customer, customerNo: row.customerNo, totalAmount: row.totalAmount, transDate: row.transDate, lastUpdate: row.lastUpdate }]);
+    return { kind: "sales_return", id, code };
 }
 
 /** Kunci per faktur di dalam transaksi: dua event untuk faktur yang sama tidak membaca isi lama yang sama (spec 2026-10-23 §8). */
@@ -957,10 +1007,11 @@ async function jalankanModul(moduleName: SyncModuleName, mod: (typeof SYNC_MODUL
             halaman = chunk.page + 1;
         }
         // Barang yang tak lagi ada di daftar GD01 (atau dulu terisi agregat semua gudang) jangan menyimpan stok lama.
+        // Yang berubah selama putaran ini (webhook stok) dibiarkan: barang itu bisa baru berstok sesudah halamannya dibaca.
         // ponytail: NOT IN satu parameter per id — batas Postgres 65.535; pakai `<> ALL($1::bigint[])` bila barang berstok mendekatinya.
         if (terlihat?.size) {
             await db.update(item).set({ quantity: 0, quantityInAllUnit: "0", syncedAt: new Date() })
-                .where(and(ne(item.quantity, 0), notInArray(item.id, [...terlihat])));
+                .where(and(ne(item.quantity, 0), notInArray(item.id, [...terlihat]), or(isNull(item.syncedAt), lt(item.syncedAt, new Date(startedAt)))));
         }
 
         // Pemasangan cabang <-> seri penomoran Faktur Penjualan dijalankan ulang setiap kali

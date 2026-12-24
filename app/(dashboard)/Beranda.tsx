@@ -3,7 +3,7 @@
  * Caller: app/(dashboard)/page.tsx.
  * Dependensi: lib/beranda (katalog tile), config/workspace-navigation (profil dari ★ grup utama / izin, katalog menu), lib/rbac,
  *   lib/tampil (KOSONG), components/fiori/core.
- * Main Functions: Beranda. `peringatanAccurate` (admin, dihitung server) = strip merah kredensial Accurate sistem mati.
+ * Main Functions: Beranda. `peringatanAccurate` (admin, dihitung server) = strip merah kredensial Accurate sistem mati; `peringatanKabar` = webhook Accurate diam.
  * Side Effects: GET ke endpoint sumber tile (sekali per sumber per muat, ulang per sumber lewat Coba lagi); tidak menulis data.
  */
 "use client";
@@ -31,9 +31,11 @@ const ICONS: Record<string, LucideIcon> = {
 
 type Load = SourceLoad;
 
-export default function Beranda({ peringatanAccurate, permKeys, primaryGroup, firstName, greeting, dateLabel, previewProfile }: {
+export default function Beranda({ peringatanAccurate, peringatanKabar, permKeys, primaryGroup, firstName, greeting, dateLabel, previewProfile }: {
     /** Kredensial Accurate sistem (cron, webhook, stok live) mati — hanya dikirim untuk admin; null = sehat / tidak terperiksa. */
     peringatanAccurate?: string | null;
+    /** Webhook Accurate diam pada jam kerja — hanya untuk admin; null = wajar. */
+    peringatanKabar?: string | null;
     /** Nama ★ grup utama (S7-3): menentukan profil; null = tebakan dari izin. */
     permKeys: string[]; primaryGroup: string | null; firstName: string; greeting: string; dateLabel: string;
     /** Hanya development: pratinjau Beranda peran lain (?peran=). */
@@ -94,6 +96,8 @@ export default function Beranda({ peringatanAccurate, permKeys, primaryGroup, fi
                     <Link className="fi-btn fi-btn--tertiary" href="/sesi-accurate" prefetch={false}>Buka Sesi Accurate</Link>
                 </MessageStrip>
             )}
+
+            {peringatanKabar && <MessageStrip tone="warn" title="Kabar otomatis dari Accurate berhenti.">{peringatanKabar}</MessageStrip>}
 
             {failed.length > 0 && (
                 <MessageStrip tone="neg" title={`${failed.map((k) => SOURCES[k].label).join(", ")} gagal dimuat.`}>
