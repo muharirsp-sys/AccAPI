@@ -45,7 +45,7 @@ export type KonteksTulis = {
 type Isi = Record<string, unknown> & { salesCode: string; custCode: string; principle: string; date: string; lat?: unknown; lng?: unknown; accuracy?: unknown };
 type Tolak = { galat: GalatOrder };
 const tolak = (status: number, kode: string, error: string): Tolak => ({ galat: { status, kode, error } });
-const FOTO_BELUM = tolak(400, "FOTO_BELUM_TERUNGGAH", "Foto belum terunggah; kirim ulang saat ada sinyal.");
+const FOTO_BELUM = tolak(400, "FOTO_BELUM_TERUNGGAH", "Foto belum terunggah. Kirim ulang saat ada sinyal.");
 const ALASAN_SUSULAN = "Kunjungan susulan tanpa sinyal, disahkan SPV";
 /** Mode luring (owner 12 Des 2026): waktuPerangkat = kiriman tertunda; jam ponsel yang sah dipakai, jam tiba dicatat. */
 const luringDari = (b: Isi, c: KonteksTulis): { waktu: Date | null; tiba?: Date } | undefined => c.susulan ? { waktu: jamSusulan(b.waktuPerangkat, b.date, c.susulan.diterima) ?? c.susulan.diterima, tiba: c.susulan.diterima }
@@ -117,11 +117,11 @@ export async function tulisStatus(body: Isi, c: KonteksTulis, aktor: { id: strin
             if (c.susulan) {
                 const faktur = await bacaFakturBayar({ custCode, principle, sejak: date, fakturId: dibayar.map((n) => n.fakturId) });
                 const bagian = bagianDiposting(faktur.map((f) => ({ fakturId: f.id, nomor: f.nomor, sisa: f.sisa, pelunasan: f.pelunasan, nominal: dibayar.find((n) => n.fakturId === f.id)?.nominal ?? 0 })), c.susulan.pelunasan);
-                if (!bagian) return tolak(409, "PELUNASAN_BERUBAH", "Pelunasan nota ini di Accurate berbeda dari yang tampil. Buka lagi pengesahan ini, lalu pilih pelunasan yang berasal dari uang ini.");
+                if (!bagian) return tolak(409, "PELUNASAN_BERUBAH", "Pelunasan nota ini di Accurate berbeda dari yang tampil. Buka lagi kunjungan ini, lalu pilih pelunasan yang berasal dari uang ini.");
                 diposting = bagian;
                 dasar = notaDariBaris(faktur.map((f) => ({ ...f.baris, primeOwing: f.sisa + (bagian.get(f.id) ?? 0) })), c.hariIni);
                 const lunas = faktur.find((f) => !dasar.some((n) => n.id === f.id));
-                if (lunas) return tolak(409, "NOTA_SUDAH_LUNAS", `Nota ${lunas.nomor} sudah lunas di Accurate, tetapi tidak ada pelunasan yang dipilih sebagai uang ini. Pilih pelunasannya, atau sahkan tanpa uang.`);
+                if (lunas) return tolak(409, "NOTA_SUDAH_LUNAS", `Nota ${lunas.nomor} sudah lunas di Accurate, tetapi tidak ada pelunasan yang dipilih sebagai uang ini. Pilih pelunasannya, atau tekan Setujui tanpa uang.`);
                 sisaDicek = "accurate";
             } else {
                 const milik = await bacaNotaToko(custCode, principle, c.hariIni, { baca: "accurate" });
@@ -130,7 +130,7 @@ export async function tulisStatus(body: Isi, c: KonteksTulis, aktor: { id: strin
                 sisaDicek = milik?.sumber;
             }
         } catch {
-            return tolak(503, "NOTA_TIDAK_TERBACA", c.susulan ? "Nota tidak terbaca dari Accurate. Coba lagi sebentar, atau sahkan tanpa uang."
+            return tolak(503, "NOTA_TIDAK_TERBACA", c.susulan ? "Nota tidak terbaca dari Accurate. Coba lagi sebentar, atau tekan Setujui tanpa uang."
                 : "Nota toko tidak terbaca dari Accurate maupun data sinkron. Coba lagi sebentar.");
         }
         // P0.4 (Q1089): batas = dasar tagih (sisa Accurate − uang kunjungan lain, hari apa pun, yang belum diposting), bukan hanya hari ini.
@@ -161,7 +161,7 @@ export async function tulisStatus(body: Isi, c: KonteksTulis, aktor: { id: strin
     let cekOutlet: CekOutlet[] | null = null;
     if (body.cekOutlet != null) {
         const k = periksaCekOutlet(body.cekOutlet);
-        if ("error" in k || status !== "not_order") return tolak(400, "CEK_OUTLET_TIDAK_VALID", "error" in k ? k.error : "Cek outlet tidak disimpan sebagai ORDER.");
+        if ("error" in k || status !== "not_order") return tolak(400, "CEK_OUTLET_TIDAK_VALID", "error" in k ? k.error : "Cek outlet tidak disimpan sebagai Order.");
         cekOutlet = k.baris;
     }
     // Kondisi toko (Q1048): tidak dikirim = tidak diubah.

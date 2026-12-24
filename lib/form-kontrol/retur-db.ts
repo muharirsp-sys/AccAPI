@@ -53,8 +53,8 @@ export async function putuskanRetur(p: PutusanRetur & { oleh: string; salesCode:
     return db.transaction(async (tx) => {
         const [r] = await tx.select().from(returKunjungan).where(eq(returKunjungan.id, p.id)).for("update");
         if (!r || (p.salesCode !== null && !(p.salesCode[0] === r.salesCode || (p.salesCode.includes(r.salesCode) && r.dibuatOleh === p.oleh)))) return tolak(404, "RETUR_TIDAK_ADA", "Permintaan retur tidak ditemukan.");
-        if (r.status !== "diajukan") return tolak(409, "RETUR_SUDAH_DIPUTUS", "Permintaan retur ini sudah diputus. Muat ulang daftar.");
-        if (p.putusan !== "dibatalkan" && r.dibuatOleh === p.oleh) return tolak(409, "PEMUTUS_SAMA", "Pengaju tidak boleh memutus permintaannya sendiri. Minta Admin lain.");
+        if (r.status !== "diajukan") return tolak(409, "RETUR_SUDAH_DIPUTUS", "Permintaan retur ini sudah diputuskan. Muat ulang daftar.");
+        if (p.putusan !== "dibatalkan" && r.dibuatOleh === p.oleh) return tolak(409, "PEMUTUS_SAMA", "Anda tidak bisa memutuskan permintaan Anda sendiri. Minta Admin lain.");
         const setuju = p.putusan === "disetujui" ? r.jumlah : p.putusan === "sebagian" ? p.jumlah : p.putusan === "ditolak" ? 0 : null;
         if (p.putusan === "sebagian" && !(setuju !== null && Number.isInteger(setuju) && setuju > 0 && setuju < r.jumlah)) return tolak(400, "JUMLAH_TIDAK_VALID", `Jumlah disetujui harus 1 sampai ${r.jumlah - 1}.`);
         if (p.putusan === "ditolak" && (p.catatan ?? "").trim().length < 5) return tolak(400, "ALASAN_KOSONG", "Tulis alasan penolakan (minimal 5 huruf).");

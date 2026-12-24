@@ -105,7 +105,7 @@ type Pemeriksa = { kode: string[] | null; oleh: { id: string; nama: string } };
 async function barisDiperiksa(id: string, o: Pemeriksa): Promise<Tolak | { r: Baris }> {
     const [r] = await db.select().from(t).where(eq(t.id, id));
     if (!r || (o.kode !== null && !o.kode.includes(r.salesCode))) return tolak(404, "SUSULAN_TIDAK_ADA", "Kunjungan susulan tidak ditemukan.");
-    if (r.status !== "menunggu") return tolak(409, "SUDAH_DIPUTUS", "Kunjungan ini sudah diputus. Muat ulang daftar.");
+    if (r.status !== "menunggu") return tolak(409, "SUDAH_DIPUTUS", "Kunjungan ini sudah diputuskan. Muat ulang daftar.");
     return r.dibuatOleh === o.oleh.id ? tolak(409, "PEMERIKSA_SAMA", "Kunjungan ini kiriman Anda sendiri. Pemeriksanya harus orang lain.") : { r };
 }
 /** Pelunasan yang sudah diakui kunjungan susulan lain -> "TOKO 2026-12-22". */
@@ -143,7 +143,7 @@ export async function putuskanSusulan(p: PutusanSusulan, o: Pemeriksa & { hariIn
     if ("galat" in h) return h;
     const klaim = new Date();
     const [r] = await db.update(t).set({ dikerjakanPada: klaim }).where(and(eq(t.id, p.id), eq(t.status, "menunggu"), tidakDikerjakan(klaim))).returning();
-    if (!r) return tolak(409, "SEDANG_DIPROSES", "Kunjungan ini sedang atau baru saja diputus orang lain. Muat ulang daftar.");
+    if (!r) return tolak(409, "SEDANG_DIPROSES", "Kunjungan ini sedang atau baru saja diputuskan orang lain. Muat ulang daftar.");
     try {
         if (r.diterimaPada.toISOString() !== p.versi) return tolak(409, "SUSULAN_BERUBAH", "Sales menambah langkah sesudah Anda membuka daftar. Muat ulang, periksa lagi, lalu putuskan.");
         return await jalankanPutusan(r, p, o);
@@ -158,7 +158,7 @@ async function jalankanPutusan(r: Baris, p: PutusanSusulan, o: Pemeriksa & { har
     const selesai = async (status: "disahkan" | "ditolak", hasil: HasilLangkah[]): Promise<HasilPutusan> => {
         const kena = await db.update(t).set({ status, hasil, catatan, diputusOleh: o.oleh.id, diputusNama: o.oleh.nama, diputusPada: new Date() })
             .where(and(eq(t.id, r.id), eq(t.status, "menunggu"), eq(t.dikerjakanPada, r.dikerjakanPada!))).returning({ id: t.id });
-        if (!kena.length) return tolak(409, "SUDAH_DIPUTUS", "Kunjungan ini baru saja diputus orang lain. Muat ulang daftar.");
+        if (!kena.length) return tolak(409, "SUDAH_DIPUTUS", "Kunjungan ini baru saja diputuskan orang lain. Muat ulang daftar.");
         await writeKontrolAudit("susulan", r.id, status, o.oleh.id, o.oleh.nama, { salesCode: r.salesCode, custCode: r.custCode, principle: r.principle, tanggal: r.tanggal, hasil, catatan, tanpaTagih: Boolean(p.tanpaTagih),
             pelunasan: p.pelunasan?.milik ?? [] });
         return { id: r.id, status, hasil };
@@ -166,12 +166,12 @@ async function jalankanPutusan(r: Baris, p: PutusanSusulan, o: Pemeriksa & { har
     if (p.putusan === "ditolak") {
         // Uangnya sudah tercatat pada percobaan sebelumnya: menolak tidak menghapusnya, jadi harus diselesaikan, bukan ditolak.
         return r.hasil?.some((x) => (x.ditulis?.uang ?? 0) > 0)
-            ? tolak(409, "UANG_TERCATAT", "Uang kunjungan ini sudah tercatat pada percobaan sebelumnya, jadi tidak bisa ditolak. Tekan Sahkan untuk menyelesaikan sisanya.") : selesai("ditolak", r.hasil ?? []);
+            ? tolak(409, "UANG_TERCATAT", "Uang kunjungan ini sudah tercatat pada percobaan sebelumnya, jadi tidak bisa ditolak. Tekan Setujui untuk menyelesaikan sisanya.") : selesai("ditolak", r.hasil ?? []);
     }
 
     const kunci = { salesCode: r.salesCode, custCode: r.custCode, principle: r.principle, date: r.tanggal };
     const ao = await aoKunjungan(r), rencana = rencanaSusulan(r, ao), kurang = kurangBukti(rencana, r);
-    if (kurang.length && !beralasan) return tolak(400, "ALASAN_KOSONG", `Bukti kurang: ${kurang.join(", ")}. Tulis alasan Anda mengesahkannya (minimal 5 huruf).`);
+    if (kurang.length && !beralasan) return tolak(400, "ALASAN_KOSONG", `Bukti kurang: ${kurang.join(", ")}. Tulis alasan Anda tetap menyetujuinya (minimal 5 huruf).`);
     const profil = await getScopeForUser(r.dibuatOleh);
     const susulan = { diterima: r.diterimaPada, pelunasan: p.pelunasan ?? null };
     const c: KonteksTulis = { petugas: { id: r.dibuatOleh, nama: r.dibuatNama }, hariIni: o.hariIni, pemilik: false, susulan, lokasiBebas: r.lokasiBebas,
@@ -192,7 +192,7 @@ async function jalankanPutusan(r: Baris, p: PutusanSusulan, o: Pemeriksa & { har
         if (l.nasib === "sudah_ada") { catat("sudah_ada"); continue; }
         if (tanpa && (l.nasib === "beda_uang" || l.nasib === "uang_saja")) { catat("tanpa_tagih"); continue; }
         if (l.nasib === "beda_uang") {
-            catat("gagal", `Server sudah mencatat uang ${rp(Number(ao?.tagihNominal ?? 0))} untuk kunjungan ini, kiriman ini ${uangLangkah(l) > 0 ? rp(uangLangkah(l)) : "tidak tertagih"}. Cocokkan dengan Kasir, lalu sahkan tanpa uang kiriman ini`);
+            catat("gagal", `Server sudah mencatat uang ${rp(Number(ao?.tagihNominal ?? 0))} untuk kunjungan ini, kiriman ini ${uangLangkah(l) > 0 ? rp(uangLangkah(l)) : "tidak tertagih"}. Cocokkan dengan Kasir, lalu tekan Setujui tanpa uang`);
             berhenti = true;
             continue;
         }
@@ -212,7 +212,7 @@ async function jalankanPutusan(r: Baris, p: PutusanSusulan, o: Pemeriksa & { har
             // Galat bisa muncul SESUDAH uangnya tertulis (mis. jejak audit gagal): bila server kini memuat uang kiriman ini, itu tulisan baris ini.
             console.error("Kunjungan susulan: langkah gagal ditulis", l.jalur, sebabGalat(e));
             const kini = uang > 0 && !tanpa ? await aoKunjungan(r).catch(() => undefined) : undefined;
-            catat("gagal", "Server bermasalah saat menyimpan langkah ini. Sahkan lagi sebentar", kini && samaUang(l, kini) ? ditulis : dulu?.ditulis);
+            catat("gagal", "Server bermasalah saat menyimpan langkah ini. Tekan Setujui lagi sebentar lagi", kini && samaUang(l, kini) ? ditulis : dulu?.ditulis);
             berhenti = true;
         }
         // Dicatat sesudah tiap langkah: bila proses mati di tengah, percobaan berikutnya tahu apa yang sudah tertulis.

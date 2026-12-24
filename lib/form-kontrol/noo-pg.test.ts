@@ -403,7 +403,7 @@ test("Lihat KTP: pengaju (menunggu), SPV tim, SM pengganti, Admin = 200 + audit 
     for (const r of rows) assert.deepEqual(r.payload, { kode: KODE_A }, "audit hanya kode NOO (tanpa NIK/foto)");
     const ktpAdms = await lihatKtp("u-adms", ID_A);
     assert.deepEqual([ktpAdms.body.kode], ["KTP_TIDAK_BOLEH"], "Admin Sales tidak melihat KTP");
-    assert.match(String(ktpAdms.body.error), /SPV dan SM tim pengaju serta Admin/, "pesan 403 menyebut SPV, SM, dan Admin (peninjau A R-A3)");
+    assert.match(String(ktpAdms.body.error), /SPV dan SM salesman yang mengajukan serta Admin/, "pesan 403 menyebut SPV, SM, dan Admin (peninjau A R-A3)");
     assert.deepEqual([(await lihatKtp("u-mgr", ID_A)).body.kode], ["KTP_TIDAK_BOLEH"], "Manager melihat NOO, KTP tidak (owner 13 Okt malam)");
     assert.equal((await lihatKtp("u-sma", ID_B)).status, 404, "SM A: NOO tim SM B tidak terlihat");
     assert.deepEqual([(await lihatKtp("u-spvb", ID_A)).status, (await lihatKtp("u-vw", ID_A)).status, (await lihatKtp("u-slb", ID_A)).status], [404, 404, 404]);

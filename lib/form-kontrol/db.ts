@@ -827,7 +827,7 @@ export async function simpanOrderKunjungan(data: KunciKunjungan & {
             .from(aoControlDaily).where(kunci).for("update").limit(1);
         if (!ao || (ao.status !== "ordered" && ao.status !== "active")) {
             return { galat: { status: 409, kode: "STATUS_BUKAN_ORDER",
-                error: "Hasil kunjungan toko ini belum tersimpan sebagai ORDER, jadi halaman order tidak dicatat. Kembali ke langkah Status lalu simpan ORDER." } };
+                error: "Hasil kunjungan toko ini belum tersimpan sebagai Order, jadi ordernya belum dicatat. Kembali ke langkah Status, pilih Order, lalu simpan." } };
         }
         await tulisTawaran(tx, data, data.tawaran, data.dibuatOleh);
         for (const s of data.stok) {

@@ -265,7 +265,7 @@ export function periksaTagihan(v: unknown): { tagihan: Tagihan | null | undefine
             }
             // Instrumen bermetode sama (dua transfer / dua giro) wajib berbukti sendiri supaya Incaso bisa memeriksanya satu per satu.
             const ulang = pembayaran.filter(b => b.cara !== "tunai" && pembayaran.filter(y => y.cara === b.cara).length > 1);
-            if (ulang.some(b => !b.fotoUrl)) return { error: `Setiap ${ulang[0].cara === "giro" ? "giro" : "transfer"} wajib foto buktinya sendiri bila lebih dari satu.` };
+            if (ulang.some(b => !b.fotoUrl)) return { error: `Setiap ${ulang[0].cara === "giro" ? "giro" : "transfer"} harus punya foto buktinya sendiri bila lebih dari satu.` };
             if (new Set(ulang.map(b => b.fotoUrl)).size !== ulang.length) return { error: "Foto bukti tiap transfer/giro harus berbeda." };
         }
         // CHECK lama mengharuskan cara=giro jika BG diisi. Rincian per nota + daftar instrumen menjadi acuan bagi Incaso dan Kasir.

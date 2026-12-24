@@ -291,7 +291,7 @@ export async function ringkasPembanding(kode: string | null) {
     return r ?? null;
 }
 
-const TIDAK_ADA = galat(404, "NOO_TIDAK_ADA", "Pengajuan toko baru ini tidak ditemukan dalam cakupan Anda; muat ulang daftarnya.");
+const TIDAK_ADA = galat(404, "NOO_TIDAK_ADA", "Pengajuan toko baru ini tidak ditemukan atau bukan milik tim Anda. Muat ulang daftarnya.");
 
 // ---------------------------------------------------------------- keputusan SPV/SM/Admin
 
@@ -310,12 +310,12 @@ export async function putuskanNoo(d: { id: string; keputusan: "setujui" | "tolak
             return galat(409, "SUDAH_DIPUTUSKAN", `${r.kode} ${r.namaToko} sudah ${r.status === "ditolak" ? "ditolak" : "disetujui"}${r.diputuskanOlehNama ? ` oleh ${r.diputuskanOlehNama}` : ""}; muat ulang daftarnya.`);
         }
         if (!hakNoo(d.a, r).putuskan) {
-            return galat(403, "BUKAN_PEMUTUS", r.dibuatOleh === d.a.userId ? "Pengaju tidak bisa memutuskan pengajuannya sendiri."
-                : "Akun Anda tidak berhak menyetujui/menolak toko baru ini (SPV tim, SM di atasnya, atau Admin).");
+            return galat(403, "BUKAN_PEMUTUS", r.dibuatOleh === d.a.userId ? "Anda tidak bisa memutuskan pengajuan Anda sendiri."
+                : "Akun Anda tidak berhak memutuskan toko baru ini. Yang bisa: SPV tim, SM di atasnya, atau Admin.");
         }
         const alasan = d.alasan.replace(/\s+/g, " ").trim();
         if (d.keputusan === "tolak" && alasan.length < 5) return galat(400, "ALASAN_WAJIB", "Alasan penolakan wajib diisi (minimal 5 huruf).");
-        if (alasan.length > 500) return galat(400, "ALASAN_TERLALU_PANJANG", "Alasan maksimal 500 karakter.");
+        if (alasan.length > 500) return galat(400, "ALASAN_TERLALU_PANJANG", "Alasan maksimal 500 huruf.");
         if (d.keputusan === "setujui" && r.duplikatDengan && !d.konfirmasiPemilikSama) {
             return galat(409, "KONFIRMASI_DUPLIKAT_WAJIB", `${r.kode} memakai NIK/No. HP yang sama dengan ${r.duplikatDengan}. Centang konfirmasi "pemilik toko memang sama" untuk menyetujui, atau tolak.`);
         }
@@ -325,7 +325,7 @@ export async function putuskanNoo(d: { id: string; keputusan: "setujui" | "tolak
             status: d.keputusan === "setujui" ? "disetujui" : "ditolak", diputuskanOleh: d.a.userId, diputuskanOlehNama: d.aktorNama, diputuskanPada: now,
             alasanTolak: d.keputusan === "tolak" ? alasan : null, duplikatDikonfirmasi: d.keputusan === "setujui" && Boolean(r.duplikatDengan),
         }).where(and(eq(nooToko.id, r.id), eq(nooToko.status, "menunggu_spv"))).returning();
-        if (!row) return galat(409, "SUDAH_DIPUTUSKAN", `${r.kode} ${r.namaToko} baru saja diputuskan user lain; muat ulang daftarnya.`);
+        if (!row) return galat(409, "SUDAH_DIPUTUSKAN", `${r.kode} ${r.namaToko} baru saja diputuskan pengguna lain. Muat ulang daftarnya.`);
         await tx.insert(kontrolAuditLog).values({ id: randomUUID(), entity: "noo", entityId: r.id, action: d.keputusan, actorId: d.a.userId,
             actorName: d.aktorNama, createdAt: now, payload: { kode: r.kode, salesCode: r.salesCode, peran: d.a.scope.role,
                 duplikatDengan: r.duplikatDengan, duplikatDikonfirmasi: row.duplikatDikonfirmasi } });
@@ -344,24 +344,24 @@ export async function tautkanNoo(d: { id: string; customerId: number; a: AksesNo
         return await db.transaction(async (tx) => {
             const [r] = await tx.select().from(nooToko).where(eq(nooToko.id, d.id)).for("update").limit(1);
             if (!r || !bolehBacaNoo(d.a, r.salesCode)) return TIDAK_ADA;
-            if (r.status === "terdaftar") return galat(409, "SUDAH_TERDAFTAR", `${r.kode} sudah tertaut ke pelanggan ${r.customerNo}.`);
-            if (r.status !== "disetujui") return galat(409, "BELUM_DISETUJUI", `${r.kode} belum disetujui SPV (status: ${r.status}); hanya NOO disetujui yang ditautkan.`);
-            if (!hakNoo(d.a, r).tautkan) return galat(403, "BUKAN_ADMIN", "Penautan pelanggan hanya oleh grup Admin (izin tautkan NOO).");
+            if (r.status === "terdaftar") return galat(409, "SUDAH_TERDAFTAR", `${r.kode} sudah dihubungkan ke pelanggan ${r.customerNo}.`);
+            if (r.status !== "disetujui") return galat(409, "BELUM_DISETUJUI", `${r.kode} belum disetujui SPV. Hanya toko baru yang sudah disetujui yang bisa dihubungkan.`);
+            if (!hakNoo(d.a, r).tautkan) return galat(403, "BUKAN_ADMIN", "Hanya grup Admin yang bisa menghubungkan pelanggan.");
             const [c] = await tx.select({ id: customer.id, customerNo: customer.customerNo, name: customer.name, branchId: customer.branchId,
                 suspended: customer.suspended }).from(customer).where(eq(customer.id, d.customerId)).limit(1);
-            if (!c) return galat(404, "PELANGGAN_TIDAK_DITEMUKAN", "Pelanggan itu belum ada di data sync; tunggu sync pelanggan berikutnya lalu cari lagi.");
-            if (c.suspended) return galat(409, "PELANGGAN_NONAKTIF", `${c.customerNo} ${c.name} nonaktif (suspended) di Accurate.`);
+            if (!c) return galat(404, "PELANGGAN_TIDAK_DITEMUKAN", "Pelanggan itu belum ada di data sinkron. Tunggu sinkron pelanggan berikutnya, lalu cari lagi.");
+            if (c.suspended) return galat(409, "PELANGGAN_NONAKTIF", `${c.customerNo} ${c.name} nonaktif di Accurate.`);
             if (Number(c.branchId) !== Number(r.branchId)) {
-                return galat(409, "CABANG_BERBEDA", `${c.customerNo} ${c.name} bukan pelanggan cabang ${r.branchName || r.branchId}; tautkan pelanggan cabang yang sama.`);
+                return galat(409, "CABANG_BERBEDA", `${c.customerNo} ${c.name} bukan pelanggan cabang ${r.branchName || r.branchId}. Hubungkan pelanggan cabang yang sama.`);
             }
             const [lain] = await tx.select({ kode: nooToko.kode }).from(nooToko).where(and(eq(nooToko.customerId, c.id), ne(nooToko.id, r.id))).limit(1);
-            if (lain) return galat(409, "PELANGGAN_SUDAH_TERTAUT", `${c.customerNo} sudah tertaut ke ${lain.kode}.`);
+            if (lain) return galat(409, "PELANGGAN_SUDAH_TERTAUT", `${c.customerNo} sudah dihubungkan ke ${lain.kode}.`);
             const now = new Date();
             // Peninjau A S1: UPDATE BERSYARAT status (lapis kedua di samping FOR UPDATE).
             const [row] = await tx.update(nooToko).set({ status: "terdaftar", customerId: Number(c.id), customerNo: c.customerNo,
                 ditautkanOleh: d.a.userId, ditautkanOlehNama: d.aktorNama, ditautkanPada: now })
                 .where(and(eq(nooToko.id, r.id), eq(nooToko.status, "disetujui"))).returning();
-            if (!row) return galat(409, "SUDAH_TERDAFTAR", `${r.kode} baru saja ditautkan user lain; muat ulang.`);
+            if (!row) return galat(409, "SUDAH_TERDAFTAR", `${r.kode} baru saja dihubungkan pengguna lain. Muat ulang daftarnya.`);
             await tx.insert(kontrolAuditLog).values({ id: randomUUID(), entity: "noo", entityId: r.id, action: "tautkan", actorId: d.a.userId,
                 actorName: d.aktorNama, createdAt: now, payload: { kode: r.kode, customerId: Number(c.id), customerNo: c.customerNo } });
             return { row };
@@ -369,7 +369,7 @@ export async function tautkanNoo(d: { id: string; customerId: number; a: AksesNo
     } catch (e) {
         // UNIQUE idx_noo_customer: penautan serentak pelanggan yang sama ke NOO lain menang lebih dulu.
         if ((e as { code?: string; cause?: { code?: string } })?.code === "23505" || (e as { cause?: { code?: string } })?.cause?.code === "23505") {
-            return galat(409, "PELANGGAN_SUDAH_TERTAUT", "Pelanggan itu baru saja ditautkan ke NOO lain; muat ulang.");
+            return galat(409, "PELANGGAN_SUDAH_TERTAUT", "Pelanggan itu baru saja dihubungkan ke toko baru lain. Muat ulang daftarnya.");
         }
         throw e;
     }
@@ -414,7 +414,7 @@ export async function kunjungiNoo(d: { id: string; principle: string; tanggal: s
         return galat(409, "SUDAH_TERDAFTAR", `${r.namaToko} sudah terdaftar sebagai ${r.customerNo}; tambahkan lewat Kunjungan luar rute dengan kode pelanggan itu (order bisa dibuat).`);
     }
     if (r.status === "ditolak") return galat(409, "NOO_DITOLAK", `${r.kode} ${r.namaToko} ditolak; ajukan toko baru bila perlu.`);
-    if (!hakNoo(d.a, r).kunjungi) return galat(403, "BUKAN_PEMILIK", "Hanya salesman pengaju yang menambahkan kunjungan toko baru ini.");
+    if (!hakNoo(d.a, r).kunjungi) return galat(403, "BUKAN_PEMILIK", "Kunjungan toko baru ini hanya bisa ditambahkan salesman yang mengajukannya.");
     const kunci = and(eq(kunjunganLuarRute.salesCode, r.salesCode), eq(kunjunganLuarRute.custCode, r.kode), eq(kunjunganLuarRute.principle, d.principle),
         eq(kunjunganLuarRute.tanggal, d.tanggal), isNull(kunjunganLuarRute.dibatalkanPada));
     return db.transaction(async (tx) => {
@@ -441,11 +441,11 @@ export async function lihatKtp(d: { id: string; a: AksesNoo; aktorNama: string |
     if (!r || !bolehBacaNoo(d.a, r.salesCode)) return TIDAK_ADA;
     if (!hakNoo(d.a, r).ktp) {
         return galat(403, "KTP_TIDAK_BOLEH", r.dibuatOleh === d.a.userId
-            ? "KTP hanya bisa dibuka pengaju selama menunggu persetujuan SPV."
-            : "KTP lengkap hanya untuk SPV dan SM tim pengaju serta Admin; tampilan NIK tetap tersamar.");
+            ? "KTP hanya bisa dibuka salesman yang mengajukan, selama menunggu persetujuan SPV."
+            : "KTP lengkap hanya untuk SPV dan SM salesman yang mengajukan serta Admin. NIK di layar tetap disamarkan.");
     }
     let foto: Buffer;
-    try { foto = await readFile(jalurBerkas(r.fotoKtp)); } catch { return galat(404, "BERKAS_KTP_HILANG", "Berkas foto KTP tidak ditemukan di server; hubungi Admin."); }
+    try { foto = await readFile(jalurBerkas(r.fotoKtp)); } catch { return galat(404, "BERKAS_KTP_HILANG", "Foto KTP tidak ditemukan di server. Hubungi Admin."); }
     await db.insert(kontrolAuditLog).values({ id: randomUUID(), entity: "noo", entityId: r.id, action: "lihat_ktp", actorId: d.a.userId,
         actorName: d.aktorNama, createdAt: new Date(), payload: { kode: r.kode } });
     return { nik: r.nik, namaKtp: r.namaKtp, foto, kode: r.kode };
@@ -470,8 +470,8 @@ export async function galatOrderNoo(custCode: unknown, status: unknown): Promise
         .where(eq(nooToko.kode, custCode as string)).limit(1);
     if (!r) return null;
     const sesudah = r.status === "terdaftar" && r.customerNo
-        ? ` Toko ini sudah terdaftar sebagai ${r.customerNo}: kunjungi lewat Kunjungan luar rute dengan kode itu untuk mencatat ORDER.`
-        : " ORDER bisa dicatat sesudah toko didaftarkan Admin di Accurate dan tertaut.";
+        ? ` Toko ini sudah terdaftar sebagai ${r.customerNo}: kunjungi lewat Kunjungan luar rute dengan kode itu untuk mencatat order.`
+        : " Order bisa dicatat sesudah Admin mendaftarkan toko ini di Accurate.";
     return { status: 409, kode: "NOO_BELUM_TERDAFTAR",
-        error: `${r.namaToko} adalah toko baru (NOO) tanpa kode pelanggan Accurate; hasil kunjungan hanya "Tidak order" dengan alasan.${sesudah}` };
+        error: `${r.namaToko} adalah toko baru (NOO) tanpa kode pelanggan Accurate, jadi hasil kunjungannya hanya "Tidak order" dengan alasan.${sesudah}` };
 }
