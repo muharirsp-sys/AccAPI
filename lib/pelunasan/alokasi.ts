@@ -17,6 +17,7 @@
  *   baris yang uangnya sudah diinput tetapi returnya belum (sisa Accurate = retur yang belum terpakai) dikirim bagian returnya saja.
  *   Baris ber-Saldo yang sisa piutang fakturnya tak terbaca (galat/429) ditahan FAKTUR_TAK_TERBACA, bukan dikirim tanpa cek.
  *   30 Nov 2026: baris yang sudah diinput sales/admin dengan tanggal pelunasan Accurate ≠ tanggal berkas dicatat (`tanggalBeda`), tidak diubah.
+ *   25 Des 2026: retur yang ketemu tetapi sisanya 0 tidak lagi mengurangi uang yang diterima (dulu transfer 70.000 tercatat 40.000).
  *   Urutan alokasi per baris tetap: Potongan → Retur → Uang; batas atas = Total.Trx (atau jumlah kolom) dan sisa piutang Accurate.
  * Caller: lib/pelunasan/parser.ts (parsePelunasan).
  * Main Functions: alokasikan.
@@ -123,8 +124,7 @@ function kapasitasRetur(returMap: Map<string, Bebas>, customerNo: string, desc: 
     const retOut = Math.abs(Number(rawOut));
     r.outstanding = retOut;
     if (Math.abs(amt - retOut) <= TOLERANSI_SELISIH) { r.avail = retOut; r.kompensasi = retOut - amt; }
-    else if (retOut < 0.01) r.avail = amt; // ANTI-GHOSTING RETUR: jangan bunuh baris bila API membaca retur sudah lunas
-    else r.avail = Math.min(amt, retOut);
+    else r.avail = Math.min(amt, retOut); // retur habis = 0: tidak mengambil jatah uang yang diterima (25 Des 2026)
     // Sisa retur di Accurate lebih kecil dari nilai di berkas: dilunasi sesuai Accurate (aturan pemilik 28 Nov 2026), kekurangannya dicatat
     // sebagai info di Tinjau, bukan retur manual. Dulu (23NKA, M101032 retur Rp25,6 jt, sisa RJN Rp57 rb) masuk retur manual.
     if (amt - r.avail > TOLERANSI_SELISIH) r.kurang = amt - r.avail;
@@ -559,7 +559,10 @@ export function alokasikan(cleanedData: Bebas[], ctx: {
         }
         // Retur ketemu, tetapi sisanya di Accurate kurang / sudah terpakai baris lain: bagian itu tidak dilunasi (sesuai Accurate) dan
         // dicatat sebagai info — bukan retur manual (aturan pemilik 28 Nov 2026).
+        // Bila fakturnya sudah tertutup (retur itu sudah memotong faktur ini di Accurate), yang dicatat hanya sisa faktur yang nyata.
         kurangIkut += srb.kurang + rjs.kurang + kurangRetur.srb + kurangRetur.rjs;
+        const sisaFaktur = accuratePrimeOwing === undefined ? Infinity : Math.max(0, accuratePrimeOwing - terlunasi);
+        if (kurangIkut - sisaFaktur > TOLERANSI_SELISIH) kurangIkut = sisaFaktur;
         if (invNo && kurangIkut > TOLERANSI_SELISIH) {
             returIkutAccurate.push({ row: indeks + 1, invoiceNo: invNo, refs: [srbDesc, rjsDesc].filter(Boolean), kurang: kurangIkut });
         }

@@ -199,6 +199,11 @@ test("kelasGalat: 401/kredensial = sesi_sinkron, 403, 429, 5xx, jaringan, timeou
     assert.equal(k({ galat: new DOMException("aborted", "AbortError") }), "tidak_pasti");
     assert.equal(k({ status: 200, teks: "<html>login</html>" }), "tidak_pasti");
     assert.equal(k({ status: 404, teks: JSON.stringify({ s: false, d: ["tidak ada"] }) }), "ditolak");
+    // Accurate juga menolak karena terlalu cepat dengan HTTP 200 (bentuk nyata, lib/accurate-forward): diulang, bukan "ditolak".
+    const cepat = "Jumlah request API melebihi toleransi yang diperbolehkan. Batas maksimum 8 proses paralel per Token dan 8 request per detik.";
+    assert.equal(k({ status: 200, teks: JSON.stringify({ s: false, d: [cepat] }) }), "batas_laju");
+    assert.equal(k({ status: 200, teks: cepat }), "batas_laju");
+    assert.equal(k({ status: 200, teks: JSON.stringify({ s: true, d: [{ description: cepat }] }) }), null, "data sah yang memuat kalimat itu tetap sah");
     const tolak = kelasGalat({ status: 200, teks: JSON.stringify({ s: false, m: "Token RAHASIA-SESI-123 / Bearer abc.def ditolak" }) }, ["RAHASIA-SESI-123"]);
     assert.equal(tolak.kelas, "ditolak");
     assert.ok(tolak.kelas && !/RAHASIA|abc\.def/.test(tolak.pesan), `pesan disaring: ${tolak.kelas && tolak.pesan}`);

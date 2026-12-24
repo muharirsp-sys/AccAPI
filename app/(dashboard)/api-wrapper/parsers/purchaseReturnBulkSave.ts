@@ -1,5 +1,5 @@
 /**
- * Tujuan: Parser workbook multi-sheet khusus purchase return dengan prioritas format sederhana berbasis kolom eksplisit branch/vendor, plus fallback layout lama yang masih resolve dari item pertama, lalu preflight stok gudang yang efisien via `item/list-stock.do` dengan fallback `item/get-stock.do`.
+ * Tujuan: Parser workbook multi-sheet khusus purchase return dengan prioritas format sederhana berbasis kolom eksplisit branch/vendor, plus fallback layout lama yang masih resolve dari item pertama, lalu preflight stok gudang yang efisien via `item/list-stock.do` dengan fallback `item/get-stock.do` (selalu menyebut gudang). Stok dikurangi setiap kali dipakai, lintas baris dan sheet.
  * Caller: Registry parser workbook dan upload Excel di `app/(dashboard)/api-wrapper/page.tsx`.
  * Dependensi: `xlsx`, `accurateFetch`, master item/vendor/warehouse Accurate, dan endpoint stok `item/get-stock.do`.
  * Main Functions: `parsePurchaseReturnBulkSaveWorkbook`.
@@ -76,6 +76,7 @@ const STOCK_QTY_KEYS = [
   "balance",
   "endBalance",
   "controlQuantity",
+  "availableStock",
 ];
 
 const normalizeText = (value: unknown) =>
@@ -619,7 +620,6 @@ const tryGetStock = async (
   const payloadVariants = [
     { no: itemNo, warehouseName: warehouse.name },
     { no: itemNo, warehouseName: warehouse.code },
-    { no: itemNo },
   ];
   let lastError: Error | null = null;
 
@@ -716,11 +716,15 @@ const prefetchSheetStocks = async (
 const adjustSheetQuantitiesByStock = (
   sheetItems: ParsedSheetItem[],
   stockMap: Map<string, number>,
+  sisaStok: Map<string, number>,
 ) =>
   sheetItems.map((item) => {
-    const quantityStock = Number(stockMap.get(item.itemNo) ?? 0);
+    // Stok yang belum dipakai baris atau sheet sebelumnya, supaya total retur satu barang tidak melebihi stok gudang.
+    const key = normalizeKey(item.itemNo);
+    const quantityStock = sisaStok.get(key) ?? Number(stockMap.get(item.itemNo) ?? 0);
     const quantityAdjusted = Math.max(0, Math.min(item.quantityExcel, quantityStock));
     const quantityRemaining = Math.max(0, item.quantityExcel - quantityAdjusted);
+    sisaStok.set(key, quantityStock - quantityAdjusted);
     return {
       ...item,
       quantityStock,
@@ -795,6 +799,7 @@ export const parsePurchaseReturnBulkSaveWorkbook: WorkbookRouteParser = async ({
   const warehouse = await resolveTargetWarehouse(accurateFetch);
   const itemContextCache = new Map<string, SheetContext>();
   const stockCache = new Map<string, number>();
+  const sisaStok = new Map<string, number>(); // dipakai bersama semua sheet
   const payload: any[] = [];
   const warnings: string[] = [];
   const reportRows: Record<string, unknown>[] = [];
@@ -861,7 +866,7 @@ export const parsePurchaseReturnBulkSaveWorkbook: WorkbookRouteParser = async ({
         stockCache,
         warehouseStockIndex,
       );
-      const adjustedItems = adjustSheetQuantitiesByStock(extraction.items, stockMap);
+      const adjustedItems = adjustSheetQuantitiesByStock(extraction.items, stockMap, sisaStok);
       reportRows.push(...buildSheetAdjustmentReport(sheetName, adjustedItems, context));
 
       const doc = buildPurchaseReturnDocFromSheet(

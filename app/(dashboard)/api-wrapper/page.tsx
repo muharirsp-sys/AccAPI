@@ -3,9 +3,9 @@
  *   Tampilan Fiori (audit desain 001 M1): tiap kiriman tulis lewat ConfirmDialog (endpoint, jumlah baris, database aktif),
  *   hasil analisis berkas dibedakan dari jawaban Accurate, override duplikat lewat ConfirmDialog beralasan (min 15).
  * Caller: App Router dashboard `app/(dashboard)/api-wrapper/page.tsx` dan interaksi user di halaman API Wrapper.
- * Dependensi: `accurateRoutes`, `accurateFetch`, parser workbook per-route, Accurate OAuth/session dari browser, parser `xlsx`, toast `sonner`, route idempotency Next, `Dialog` native bersama, komponen Fiori (`components/fiori/*`), `lib/tampil` (KOSONG), `lib/pelunasan/*` (parser Format Pelunasan, retur, cari faktur, alokasi, payload, pratinjau duplikat — dipindah dari halaman ini di S6e-1; kirim sales-receipt `lib/pelunasan/kirim.ts`, S6e-2).
+ * Dependensi: `accurateRoutes`, `accurateFetch`, parser workbook per-route, Accurate OAuth/session dari browser, parser `xlsx`, toast `sonner`, route idempotency Next, `Dialog` native bersama, komponen Fiori (`components/fiori/*`), `lib/tampil` (KOSONG), `lib/pelunasan/*` (parser Format Pelunasan, retur, cari faktur, alokasi, payload, pratinjau duplikat — dipindah dari halaman ini di S6e-1; kirim sales-receipt `lib/pelunasan/kirim.ts`, S6e-2), `./kirim-massal` (endpoint lain).
  * Main Functions: `Home`, `terapkanSesi` (kartu `SesiAccurate` bersama /sesi-accurate: masuk ber-`state`, pilih database, keluar — S7-sesi), `handleDownloadTemplate`, `handleExecute` (dipanggil sesudah `bukaKirim` + ConfirmDialog), `handleConfirmDuplicateReview` + `kirimHasilTinjauan`.
- * Side Effects: HTTP call ke Accurate route handler/proxy, baca file Excel lokal, dispatch parser workbook khusus per route, deteksi format pelunasan walau `Total.Trx` kosong, normalisasi lookup invoice/retur termasuk variasi SRB tanpa spasi, susun payload bulk-save, laporan manual follow-up retur/pot.lain yang gagal diproses lewat strip + tombol "Unduh retur manual" (tidak otomatis), preview/lock idempotency SQLite, cek histori sales receipt Accurate, konfirmasi hasil error ke histori Accurate HANYA untuk jenis dokumen yang sama (`pemastiRiwayatTulis`; jenis lain tetap TIDAK DIKETAHUI), tampilkan review duplicate, unduh Excel log galat lewat tombol "Unduh log galat" (tidak lagi otomatis, audit desain 001 No 7), logging debug ke response UI.
+ * Side Effects: HTTP call ke Accurate route handler/proxy, baca file Excel lokal, dispatch parser workbook khusus per route, deteksi format pelunasan walau `Total.Trx` kosong, normalisasi lookup invoice/retur termasuk variasi SRB tanpa spasi, susun payload bulk-save, laporan manual follow-up retur/pot.lain yang gagal diproses lewat strip + tombol "Unduh retur manual" (tidak otomatis), preview/lock idempotency SQLite, cek histori sales receipt Accurate, kiriman massal selain pelunasan lewat `kirim-massal.ts` (hanya baris yang ditolak yang dikirim ulang; tanpa jawaban = TIDAK DIKETAHUI), tampilkan review duplicate, unduh Excel log galat lewat tombol "Unduh log galat" (tidak lagi otomatis, audit desain 001 No 7), logging debug ke response UI.
  *   Tab Unggah Excel tanpa berkas termuat: Kirim nonaktif beralasan, tidak ada jalur yang mengirim contoh payload bawaan endpoint (audit desain 001 usulan G).
  */
 "use client";
@@ -14,16 +14,17 @@ import { useState, useEffect, useId } from "react";
 import { Download, FileJson, FileSpreadsheet, Send, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { accurateRoutes } from "@/config/accurateRoutes";
-import { accurateFetch, classifyWriteError } from "@/lib/apiFetcher";
+import { accurateFetch } from "@/lib/apiFetcher";
 import { buildSalesReceiptIdempotencyPayload } from "@/lib/sales-receipt-fingerprint";
 import { overrideKeysNeeded } from "@/lib/sales-receipt-upload";
 import { kirimPelunasan, type BarisHasil, type OverrideKirim } from "@/lib/pelunasan/kirim";
 import type { Bebas } from "@/lib/pelunasan/sel";
 import Dialog from "@/components/ui/Dialog";
 import { deteksiFormatPelunasan, parsePelunasan } from "@/lib/pelunasan/parser";
-import { normalizePayloadMoney, tanggalKemarin } from "@/lib/pelunasan/payload";
-import { pemastiRiwayatTulis, pratinjauDuplikat, pratinjauRiwayatAccurate, type DuplicateConflictReason, type DuplicateReviewEntry } from "@/lib/pelunasan/pratinjau-ganda";
+import { tanggalKemarin } from "@/lib/pelunasan/payload";
+import { pratinjauDuplikat, pratinjauRiwayatAccurate, type DuplicateConflictReason, type DuplicateReviewEntry } from "@/lib/pelunasan/pratinjau-ganda";
 import { workbookRouteParsers } from "./parsers";
+import { UKURAN_PAKET, kirimMassal, type NasibBaris } from "./kirim-massal";
 import { FioriScope } from "@/components/fiori/Scope";
 import { Button, EmptyState, KeyValues, MessageStrip, Section, Skeleton, StatusBadge } from "@/components/fiori/core";
 import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
@@ -575,357 +576,49 @@ export default function Home() {
     // pernah berjalan. Yang menentukan adalah endpoint yang dieksekusi.
     const isSalesReceipt = routeConfig.path.includes('/sales-receipt/');
     // S6e-2 butir 7: kirim sales-receipt = lib/pelunasan/kirim.ts (lock → paket 100 → hasil per baris → complete).
-    // Jalur di bawah (self-heal, mode individual) hanya untuk route NON-sales-receipt.
+    // Di bawah: endpoint lain (kirim-massal.ts), tanpa penguncian dan tanpa koreksi nominal otomatis.
     if (isSalesReceipt) {
       await kirimSalesReceipt(rows, duplicateOptions);
       return;
     }
-    const idempotencyLockId: string | null = null;
-
     if (rows.length === 0) {
       toast.dismiss('exec');
       return;
     }
 
-    const totalRows = rows.length;
-    const chunkSize = 100;
-    const totalChunks = Math.ceil(totalRows / chunkSize);
-
-    if (totalChunks > 1) {
-      toast.loading(`Mengirim ${totalRows} baris dalam ${totalChunks} tahap…`, { id: 'exec' });
-    } else {
-      toast.loading(`Mengirim ${totalRows} baris…`, { id: 'exec' });
-    }
-
-    let combinedResults: any[] = [];
-    let errorLogForExcel: any[] = [];
-    let errorCount = 0;
-    let dihentikan = "";
-    const confirmedReceiptNumbersByKey = new Map<string, string[]>();
-
-    // outcome "UNKNOWN": galat tanpa jawaban Accurate (timeout/jaringan) — kiriman MUNGKIN sudah tersimpan,
-    // jadi upload berikutnya diblokir sampai manusia mengecek (dulu FAILED -> dicoba ulang otomatis).
-    const markIdempotency = async (row: any, outcome: boolean | "UNKNOWN") => {
-      if (!isSalesReceipt) return;
-      try {
-        const rowKey = buildSalesReceiptIdempotencyPayload(row).key;
-        // AM-025: key yang di-override kini dikunci ulang oleh lock, jadi hasilnya WAJIB dicatat;
-        // SUCCESS yang dikirim ulang tidak tersentuh (complete hanya menaikkan, tak pernah menurunkan).
-        fetch('/api/idempotency/complete', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ keys: [rowKey], lockId: idempotencyLockId, status: outcome === "UNKNOWN" ? 'UNKNOWN' : outcome ? 'SUCCESS' : 'FAILED' })
-        });
-      } catch (e) {}
+    const { hasil, dihentikan } = await kirimMassal(rows, routeConfig, (pesan) => { toast.loading(pesan, { id: 'exec' }); });
+    const masuk = hasil.filter((h) => h.status === "masuk");
+    const STATUS: Record<Exclude<NasibBaris["status"], "masuk">, string> = {
+      ditolak: "Gagal: ditolak Accurate",
+      tidak_terkirim: "Gagal: tidak terkirim",
+      // Pembaca Status: awalan "TIDAK DIKETAHUI" dibaca spec Konsol; jangan diubah tanpa mengubah pembacanya.
+      tidak_pasti: "TIDAK DIKETAHUI (cek Accurate sebelum kirim ulang)",
     };
+    const errorLogForExcel = hasil.flatMap((h, i) => h.status === "masuk" ? [] : [{
+      "Paket/Batch": `Tahap ${Math.floor(i / UKURAN_PAKET) + 1}`,
+      "Baris Ke": i + 1,
+      "Ref / Invoice No": rows[i].invoiceNo || rows[i].customerNo || rows[i].bankNo || rows[i].description || `Baris ke-${i + 1}`,
+      "Status": STATUS[h.status],
+      "Pesan Error Accurate": h.pesan,
+    }]);
 
-    // Review S7-1b: riwayat hanya bukti untuk jenis dokumen yang SAMA dengan endpoint tulis — retur/PO/dll. tidak punya
-    // pencocok (null) sehingga barisnya tetap TIDAK DIKETAHUI/Gagal, tak pernah "TERKONFIRMASI" dari riwayat sales-receipt.
-    const cariRiwayatSejenis = pemastiRiwayatTulis(routeConfig.path, accurateFetch);
-    const confirmRowsPostedInAccurate = async (rowsToCheck: any[]) => {
-      const uncheckedRows = rowsToCheck.filter((row) => !confirmedReceiptNumbersByKey.has(buildSalesReceiptIdempotencyPayload(row).key));
-      if (!cariRiwayatSejenis || uncheckedRows.length === 0) return confirmedReceiptNumbersByKey;
-
-      const matchedMap = await cariRiwayatSejenis(uncheckedRows);
-      uncheckedRows.forEach((row) => {
-        const rowKey = buildSalesReceiptIdempotencyPayload(row).key;
-        confirmedReceiptNumbersByKey.set(rowKey, matchedMap.get(rowKey) || []);
-      });
-
-      return confirmedReceiptNumbersByKey;
-    };
-
-    const getConfirmedReceiptNumbers = async (row: any) => {
-      const rowKey = buildSalesReceiptIdempotencyPayload(row).key;
-      if (!confirmedReceiptNumbersByKey.has(rowKey)) {
-        await confirmRowsPostedInAccurate([row]);
-      }
-      return confirmedReceiptNumbersByKey.get(rowKey) || [];
-    };
-
-    for (let i = 0; i < totalChunks; i++) {
-      const start = i * chunkSize;
-      const end = Math.min(start + chunkSize, totalRows);
-      const chunkPayload = rows.slice(start, end);
-
-      toast.loading(`Tahap ${i+1} dari ${totalChunks}: mengirim baris ${start+1} sampai ${end}…`, { id: 'exec' });
-
-      try {
-        const data = await accurateFetch(routeConfig.path, routeConfig.method, chunkPayload, { idempotencyLockId });
-
-        if (Array.isArray(data)) {
-          combinedResults = combinedResults.concat(data);
-          data.forEach((r, idx) => {
-            markIdempotency(chunkPayload[idx], !!r.s);
-          });
-        } else if (data && data.d && Array.isArray(data.d)) {
-          combinedResults = combinedResults.concat(data.d);
-          data.d.forEach((r: any, idx: number) => {
-            markIdempotency(chunkPayload[idx], !!r.s);
-          });
-        } else if (data && data.s === true) {
-          combinedResults.push(data);
-          chunkPayload.forEach((r: any) => markIdempotency(r, true));
-        } else {
-          combinedResults.push(data);
-          chunkPayload.forEach((r: any) => markIdempotency(r, !!data?.s));
-        }
-      } catch (chunkErr: any) {
-        console.error(`Chunk ${i+1} Failed:`, chunkErr);
-        // S7-1b: proxy menolak SEBELUM meneruskan (4xx + sent:false — mis. tanpa api_wrapper.execute, endpoint di luar katalog,
-        // sesi Accurate belum lengkap) = tahap ini dan berikutnya TIDAK terkirim (tanpa cek riwayat). Baris-barisnya dicatat
-        // "Gagal — tidak terkirim" lalu loop berhenti (`break`, bukan `return`): ringkasan + Excel tahap sebelumnya (termasuk baris
-        // TIDAK DIKETAHUI) tetap keluar — tinjauan A, kirim ulang buta bisa menggandakan tahap yang tidak pasti.
-        if (classifyWriteError(chunkErr).kind === "rejected" && chunkErr?.rawErrorObject?.sent === false) {
-          for (let idx = start; idx < totalRows; idx++) {
-            const row = rows[idx];
-            errorLogForExcel.push({
-              "Paket/Batch": `Tahap ${Math.floor(idx / chunkSize) + 1}`,
-              "Baris Ke": idx + 1,
-              "Ref / Invoice No": row.invoiceNo || row.customerNo || row.bankNo || row.description || `Baris Asli ke-${idx + 1}`,
-              "Status": "Gagal: tidak terkirim",
-              "Pesan Error Accurate": chunkErr.message,
-            });
-          }
-          errorCount += totalChunks - i;
-          dihentikan = `Dihentikan di tahap ${i + 1}: ${chunkErr.message} Tahap ${i + 1} sampai ${totalChunks} TIDAK terkirim.`;
-          break;
-        }
-        let chunkHadUnresolvedFailure = false;
-
-        if (chunkErr.rawDetails && Array.isArray(chunkErr.rawDetails)) {
-          const isSingleOverallError = chunkErr.rawDetails.length === 1 && chunkPayload.length > 1;
-
-          const extractReasonStr = (resultObj: any, fallbackStr: string) => {
-            if (!resultObj || !resultObj.d) return fallbackStr;
-            if (Array.isArray(resultObj.d)) {
-              const firstItem = resultObj.d[0];
-              if (typeof firstItem === 'object' && firstItem !== null) {
-                if (firstItem.d && Array.isArray(firstItem.d)) {
-                  return String(firstItem.d[0]);
-                }
-                return JSON.stringify(firstItem);
-              }
-              return String(firstItem);
-            }
-            return String(resultObj.d || fallbackStr);
-          };
-
-          if (isSingleOverallError) {
-            const singleResult = chunkErr.rawDetails[0];
-            const reasonStr = extractReasonStr(singleResult, chunkErr.message);
-
-            toast.loading(`Tahap ${i+1} ditolak utuh. Mengirim ulang per baris…`, { id: 'exec' });
-
-            for (let idx = 0; idx < chunkPayload.length; idx++) {
-              const row = chunkPayload[idx];
-              try {
-                const indData = await accurateFetch(routeConfig.path, routeConfig.method, [row], { idempotencyLockId });
-                // Hasil PER ITEM: amplop bulk-save bisa s:true dengan item d[0].s:false (H09).
-                const indItem = Array.isArray(indData) ? indData[0] : Array.isArray(indData?.d) ? indData.d[0] : indData;
-                const isSuccess = !!indItem?.s;
-
-                if (isSuccess) {
-                  combinedResults.push(indItem);
-                  markIdempotency(row, true); // AM-041 review: tanpa ini baris sukses tertahan PROCESSING
-                } else {
-                  const indReasonStr = extractReasonStr(Array.isArray(indData) ? indData[0] : indData, "Error validasi individual");
-                  const match = indReasonStr.match(/"([^"]+)"/);
-                  await processAutoHeal(row, match ? match[1] : null, indReasonStr, i, start, idx, false);
-                }
-              } catch (indErr: any) {
-                const indReasonStr = indErr.rawDetails && indErr.rawDetails.length > 0 ? extractReasonStr(indErr.rawDetails[0], indErr.message) : indErr.message;
-                const match = indReasonStr.match(/"([^"]+)"/);
-                await processAutoHeal(row, match ? match[1] : null, indReasonStr, i, start, idx, false, classifyWriteError(indErr).kind === "unknown");
-              }
-            }
-          } else {
-            for (let idx = 0; idx < chunkPayload.length; idx++) {
-              const row = chunkPayload[idx];
-              const result = chunkErr.rawDetails[idx];
-
-              if (result && result.s === false) {
-                const reasonStr = extractReasonStr(result, chunkErr.message);
-                const match = reasonStr.match(/"([^"]+)"/);
-                const failedInvoiceNo = match ? match[1] : null;
-
-                await processAutoHeal(row, failedInvoiceNo, reasonStr, i, start, idx, false);
-              }
-            }
-          }
-
-          // noAnswer: kiriman baris ini gagal TANPA jawaban Accurate (timeout/jaringan) — hasil tak diketahui.
-          async function processAutoHeal(row: any, failedInvoiceNo: string | null, reasonStr: string, chunkIdx: number, startIdx: number, rowIdx: number, isOverall: boolean, noAnswer = false) {
-            const mainId = row.invoiceNo || row.customerNo || row.bankNo || row.description || `Baris Eksekusi ${startIdx + rowIdx + 1}`;
-            let isHealed = false;
-            let unknownOutcome = noAnswer;
-            let repostAttempted = false;
-
-            if (failedInvoiceNo && reasonStr.includes("melebihi nilai piutang")) {
-              toast.loading(`Mencoba koreksi otomatis untuk ${failedInvoiceNo}…`, { id: `heal-${failedInvoiceNo}` });
-              try {
-                const invoiceCheck = await accurateFetch('/api/sales-invoice/list.do', 'GET', {
-                  fields: "id,number,primeOwing",
-                  "filter.number.op": "EQUAL",
-                  "filter.number.val": failedInvoiceNo
-                });
-
-                if (invoiceCheck && invoiceCheck.d && invoiceCheck.d.length > 0) {
-                  const actualPrimeOwing = invoiceCheck.d[0].primeOwing || 0;
-
-                  let userAmount = 0;
-                  if (row.detailInvoice && Array.isArray(row.detailInvoice)) {
-                    const detail = row.detailInvoice.find((d: any) => d.invoiceNo === failedInvoiceNo);
-                    if (detail) userAmount = Number(detail.paymentAmount) || 0;
-                  }
-                  if (userAmount === 0) userAmount = Number(row.chequeAmount) || 0;
-
-                  const diff = Math.abs(userAmount - actualPrimeOwing);
-                  if (diff > 0 && diff <= 100) {
-                    const healedRow = JSON.parse(JSON.stringify(row));
-                    const amountToDeduct = userAmount - actualPrimeOwing;
-                    const currentChequeAmount = Number(healedRow.chequeAmount) || 0;
-                    healedRow.chequeAmount = normalizePayloadMoney(currentChequeAmount - amountToDeduct);
-
-                    if (healedRow.detailInvoice && Array.isArray(healedRow.detailInvoice)) {
-                      const detail = healedRow.detailInvoice.find((d: any) => d.invoiceNo === failedInvoiceNo);
-                      if (detail) {
-                        detail.paymentAmount = normalizePayloadMoney(actualPrimeOwing);
-                      }
-                    } else if (!healedRow.detailInvoice || healedRow.detailInvoice.length === 0) {
-                      healedRow.chequeAmount = normalizePayloadMoney(actualPrimeOwing);
-                    }
-
-                    repostAttempted = true;
-                    const retryData = await accurateFetch(routeConfig.path, routeConfig.method, [healedRow], { idempotencyLockId });
-                    // Hasil PER ITEM seperti mode individu (H09): amplop s:true bisa membawa d[0].s:false —
-                    // dulu dibaca sukses -> baris ditandai SUCCESS padahal koreksi ditolak (review AM-025 M1).
-                    const retryItem = Array.isArray(retryData) ? retryData[0] : Array.isArray(retryData?.d) ? retryData.d[0] : retryData;
-                    const isRetrySuccess = !!retryItem?.s;
-
-                    if (isRetrySuccess) {
-                      isHealed = true;
-                      combinedResults.push(retryItem);
-                      markIdempotency(row, true);
-                      toast.success(`Koreksi otomatis berhasil: ${failedInvoiceNo} dikoreksi ke ${actualPrimeOwing}`, { id: `heal-${failedInvoiceNo}` });
-
-                      errorLogForExcel.push({
-                        "Paket/Batch": `Tahap ${chunkIdx+1}`,
-                        "Baris Ke": startIdx + rowIdx + 1,
-                        "Ref / Invoice No": mainId,
-                        "Status": "BERHASIL (DIKOREKSI OTOMATIS)",
-                        "Pesan Error Accurate": `Awalnya gagal selisih Rp ${normalizePayloadMoney(diff)} (Tertulis: ${normalizePayloadMoney(userAmount)}, AOL: ${normalizePayloadMoney(actualPrimeOwing)}). Dikoreksi PWA.`
-                      });
-                    } else {
-                      toast.error(`Koreksi otomatis ditolak Accurate untuk ${failedInvoiceNo}`, { id: `heal-${failedInvoiceNo}` });
-                    }
-                  } else {
-                    toast.error(`Selisih terlalu besar (Rp ${normalizePayloadMoney(diff)}) untuk ${failedInvoiceNo}. Koreksi otomatis dibatalkan.`, { id: `heal-${failedInvoiceNo}` });
-                  }
-                }
-              } catch (healErr) {
-                // Kiriman koreksi yang gagal tanpa jawaban bisa SUDAH tersimpan (review AM-025 F4).
-                if (repostAttempted && classifyWriteError(healErr).kind === "unknown") unknownOutcome = true;
-                console.error("Self-healing error:", healErr);
-                toast.error(`Gagal mengecek referensi invoice ${failedInvoiceNo}`, { id: `heal-${failedInvoiceNo}` });
-              }
-            }
-
-            if (!isHealed) {
-              const matchedReceiptNumbers = await getConfirmedReceiptNumbers(row);
-              if (matchedReceiptNumbers.length > 0) {
-                markIdempotency(row, true);
-                combinedResults.push({
-                  s: true,
-                  _confirmedFromHistory: true,
-                  _matchedReceiptNumbers: matchedReceiptNumbers,
-                  _originalError: reasonStr
-                });
-                errorLogForExcel.push({
-                  "Paket/Batch": `Tahap ${chunkIdx+1}`,
-                  "Baris Ke": startIdx + rowIdx + 1 + (isOverall ? " (Penyebab Blok)" : ""),
-                  "Ref / Invoice No": mainId,
-                  "Status": "BERHASIL (TERKONFIRMASI HISTORI ACCURATE)",
-                  "Pesan Error Accurate": `${reasonStr} | Receipt ditemukan: ${matchedReceiptNumbers.join(", ")}`
-                });
-                return;
-              }
-
-              markIdempotency(row, unknownOutcome ? "UNKNOWN" : false);
-              chunkHadUnresolvedFailure = true;
-              errorLogForExcel.push({
-                "Paket/Batch": `Tahap ${chunkIdx+1}`,
-                "Baris Ke": startIdx + rowIdx + 1 + (isOverall ? " (Penyebab Blok)" : ""),
-                "Ref / Invoice No": mainId,
-                "Status": unknownOutcome ? "TIDAK DIKETAHUI (cek Accurate sebelum kirim ulang)" : "Gagal",
-                "Pesan Error Accurate": reasonStr
-              });
-            }
-          }
-        } else {
-          const confirmedMap = await confirmRowsPostedInAccurate(chunkPayload);
-          chunkPayload.forEach((row: any, idx: number) => {
-            const mainId = row.invoiceNo || row.customerNo || row.bankNo || row.description || `Baris Asli ke-${start + idx + 1}`;
-            const rowKey = buildSalesReceiptIdempotencyPayload(row).key;
-            const matchedReceiptNumbers = confirmedMap.get(rowKey) || [];
-
-            if (matchedReceiptNumbers.length > 0) {
-              markIdempotency(row, true);
-              combinedResults.push({
-                s: true,
-                _confirmedFromHistory: true,
-                _matchedReceiptNumbers: matchedReceiptNumbers,
-                _originalError: chunkErr.message || "Unknown error parsing chunk return"
-              });
-              errorLogForExcel.push({
-                "Paket/Batch": `Tahap ${i+1}`,
-                "Baris Ke": start + idx + 1,
-                "Ref / Invoice No": mainId,
-                "Status": "BERHASIL (TERKONFIRMASI HISTORI ACCURATE)",
-                "Pesan Error Accurate": `${chunkErr.message || "Unknown error parsing chunk return"} | Receipt ditemukan: ${matchedReceiptNumbers.join(", ")}`
-              });
-              return;
-            }
-
-            // AM-025 review F4: tanpa jawaban Accurate dan tidak ada di histori (yang dibatasi & bisa ikut
-            // gagal) bukan bukti gagal — tandai UNKNOWN agar upload ulang menunggu pengecekan manusia.
-            // Penolakan beramplop (s:false + d) = pasti tidak tersimpan -> FAILED (review re-review LOW).
-            const tanpaJawaban = classifyWriteError(chunkErr).kind === "unknown";
-            markIdempotency(row, tanpaJawaban ? "UNKNOWN" : false);
-            chunkHadUnresolvedFailure = true;
-            errorLogForExcel.push({
-              "Paket/Batch": `Tahap ${i+1}`,
-              "Baris Ke": start + idx + 1,
-              "Ref / Invoice No": mainId,
-              "Status": tanpaJawaban ? "TIDAK DIKETAHUI (cek Accurate sebelum kirim ulang)" : "Gagal",
-              "Pesan Error Accurate": chunkErr.message || "Unknown error parsing chunk return"
-            });
-          });
-        }
-
-        if (chunkHadUnresolvedFailure) {
-          errorCount++;
-        }
-      }
+    if (errorLogForExcel.length === 0) {
+      setResponseLog({ status: "success", data: { s: true, d: [...new Set(masuk.map((h) => h.item))], _note: "Digabung dari beberapa kiriman per tahap." } });
+      toast.success(`${masuk.length} data terkirim ke Accurate.`, { id: 'exec' });
+      return;
     }
-
-    if (errorCount === 0) {
-      setResponseLog({ status: "success", data: { s: true, d: combinedResults, _note: "Digabung dari beberapa kiriman per tahap." } });
-      toast.success(`${combinedResults.length} data terkirim ke Accurate.`, { id: 'exec' });
-    } else {
-      // Baris yang hasilnya tak diketahui (tanpa jawaban Accurate) WAJIB terlihat di layar, bukan hanya di Excel: kirim ulang buta = ganda.
-      // Pembaca Status: awalan "TIDAK DIKETAHUI" di sini dan di spec; jangan diubah tanpa mengubah pembacanya.
-      const tidakPasti = errorLogForExcel.filter((r) => String(r.Status).startsWith("TIDAK DIKETAHUI")).length;
-      // Audit desain 001 No 7: log galat tidak diunduh otomatis; strip neg di Hasil bertahan dengan tombol "Unduh log galat".
-      setResponseLog({ status: "error", message: [
-        dihentikan,
-        `Selesai dengan ${errorCount} tahap gagal. Data yang berhasil: ${combinedResults.length}.${errorLogForExcel.length > 0 ? " Rincian per baris ada di log galat: tekan Unduh log galat." : ""}`,
-        tidakPasti ? `${tidakPasti} baris TIDAK DIKETAHUI. Cek di Accurate sebelum kirim ulang (lihat log galat).` : "",
-      ].filter(Boolean).join("\n") });
-      toast.error(`Selesai dengan ${errorCount} tahap gagal${tidakPasti ? `, ${tidakPasti} baris TIDAK DIKETAHUI` : ""}.`, { id: 'exec' });
-
-      if (errorLogForExcel.length > 0) setLogGalat(errorLogForExcel);
-    }
+    // Baris yang hasilnya tak diketahui (tanpa jawaban Accurate) WAJIB terlihat di layar, bukan hanya di Excel: kirim ulang buta = ganda.
+    const errorCount = new Set(errorLogForExcel.map((r) => r["Paket/Batch"])).size;
+    const tidakPasti = hasil.filter((h) => h.status === "tidak_pasti").length;
+    // Audit desain 001 No 7: log galat tidak diunduh otomatis; strip neg di Hasil bertahan dengan tombol "Unduh log galat".
+    setResponseLog({ status: "error", message: [
+      dihentikan,
+      `Selesai dengan ${errorCount} tahap gagal. Data yang berhasil: ${masuk.length} dari ${rows.length} baris. Rincian per baris ada di log galat: tekan Unduh log galat.`,
+      masuk.length ? "Kirim ulang hanya baris yang gagal. Baris yang berhasil sudah tersimpan di Accurate." : "",
+      tidakPasti ? `${tidakPasti} baris TIDAK DIKETAHUI. Cek di Accurate sebelum kirim ulang (lihat log galat).` : "",
+    ].filter(Boolean).join("\n") });
+    toast.error(`${masuk.length} dari ${rows.length} baris terkirim${tidakPasti ? `, ${tidakPasti} baris TIDAK DIKETAHUI` : ""}. Lihat log galat.`, { id: 'exec' });
+    setLogGalat(errorLogForExcel);
   };
 
   const handleDuplicateSelectionChange = (reviewId: string, checked: boolean) => {
@@ -1288,7 +981,7 @@ export default function Home() {
                       <MessageStrip tone="info" title="Berkas dianalisis, belum dikirim ke Accurate.">
                         Hasilnya sudah dimuat ke Payload JSON. Periksa, lalu tekan Kirim ke Accurate.
                       </MessageStrip>
-                    ) : data?.s === true ? (
+                    ) : data?.s === true && ditolakD === 0 ? (
                       <MessageStrip tone="pos" title={menulis ? "Accurate menerima kiriman." : "Accurate menjawab."}>{catatan}</MessageStrip>
                     ) : (
                       <MessageStrip tone="info" title="Jawaban Accurate.">Periksa isinya di bawah.</MessageStrip>

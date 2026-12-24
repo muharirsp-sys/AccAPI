@@ -203,7 +203,7 @@ export async function POST(req: NextRequest) {
         }
         if (!json) {
             console.error("[ACCURATE API RETURNED NON-JSON]", redactAccurateSecrets(rawText));
-            return NextResponse.json({ error: "Accurate mengembalikan respons non-JSON (Gagal)", detail: rawText.substring(0, 1000) }, { status: 502 });
+            return NextResponse.json({ error: "Accurate mengembalikan respons non-JSON (Gagal)", detail: redactAccurateSecrets(rawText).substring(0, 1000) }, { status: 502 });
         }
 
         // SERVER LOG FOR DEBUGGING
