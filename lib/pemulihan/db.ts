@@ -2,7 +2,7 @@
  * Tujuan: Pusat Pemulihan di Postgres (owner 23 Des 2026; Q962, Q971, Q974, Q978, Q979, Q1099, Q1144): pesan nomor formulir, catat isi formulir dengan
  *   jam kejadian aslinya, cari kemungkinan duplikat di catatan yang sudah ada, putusan pemeriksa, dan gangguan resmi (buka, pulih, tutup).
  * Caller: app/api/pemulihan/route.ts, app/api/pemulihan/foto/route.ts, lib/supervisor-review/kontrol-db.ts (insidenPeriode). Uji: ./pemulihan-pg.test.ts.
- * Dependensi: ./aturan, lib/form-kontrol/db (writeKontrolAudit), db/schema. Main Functions: pesanNomor, catatDokumen, tandaiDokumen, simpanFoto, fotoDokumen,
+ * Dependensi: ./aturan, ./jejak (audit satu transaksi), db/schema. Main Functions: pesanNomor, catatDokumen, tandaiDokumen, simpanFoto, fotoDokumen,
  *   kandidatDuplikat, putuskanDokumen, bukaInsiden, pulihkanInsiden, tutupInsiden, daftarPemulihan, insidenPeriode.
  * Side Effects: INSERT/UPDATE dokumen_manual + insiden_gangguan, kontrol_audit_log. Hanya membaca tabel lain. Tidak menulis Accurate: yang belum ada
  *   diinput petugas lewat alur biasa, lalu nomor hasilnya ditulis di sini.
@@ -11,7 +11,7 @@ import { and, desc, eq, inArray, like, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { dokumenManual, insidenGangguan } from "@/db/schema";
 import type { GalatOrder } from "@/lib/order-cabang";
-import { writeKontrolAudit } from "@/lib/form-kontrol/db";
+import { tulisJejak } from "./jejak";
 import { kodeJksUntuk } from "@/lib/form-kontrol/constants";
 import { BELUM_SELESAI, FORMULIR_SAH, JENIS_GANGGUAN, JUMLAH_CETAK_MAKS, PUTUSAN, TANPA_ISI, awalanNomor, bolehKe, galatTutup, nomorFormulir, unitSah, type InsidenRingkas, type StatusDokumen } from "./aturan";
 
@@ -35,9 +35,9 @@ export async function pesanNomor(b: Isi, tanggal: string, oleh: Oleh): Promise<T
         const [a] = await tx.select({ n: sql<number>`coalesce(max(right(${D.nomor}, 5)::int), 0)::int` }).from(D).where(like(D.nomor, `${awalan}%`));
         const baru = Array.from({ length: jumlah }, (_, i) => nomorFormulir(awalan, a.n + 1 + i));
         await tx.insert(D).values(baru.map((n) => ({ nomor: n, formulir, unit, dicetakOleh: oleh.id, dicetakNama: oleh.nama, pemegang })));
+        await tulisJejak(tx, "dokumen_manual", baru[0], "cetak", oleh, { sampai: baru[baru.length - 1], jumlah, pemegang });
         return baru;
     });
-    await writeKontrolAudit("dokumen_manual", nomor[0], "cetak", oleh.id, oleh.nama, { sampai: nomor[nomor.length - 1], jumlah, pemegang });
     return { nomor };
 }
 
@@ -49,7 +49,7 @@ export async function catatDokumen(b: Isi, oleh: Oleh, kini = new Date()): Promi
     if (!pelaku) return tolak(400, "PELAKU_KOSONG", "Isi nama petugas yang mengerjakan.");
     if (mentah !== null && (!Number.isFinite(mentah) || mentah < 0 || mentah > 1e14)) return tolak(400, "NILAI_TIDAK_VALID", "Nilai rupiah tidak terbaca.");
     const isi = { kejadianPada, pelaku, nilai: mentah, custCode: teks(b.custCode, 40)?.toUpperCase() ?? null, custName: teks(b.custName, 120), referensi: teks(b.referensi, 80), isi: teks(b.isi, 2000), insidenId };
-    const h = await db.transaction(async (tx): Promise<Tolak | { nomor: string }> => {
+    return db.transaction(async (tx): Promise<Tolak | { nomor: string }> => {
         if (insidenId !== null) {
             const [i] = await tx.select({ tutup: I.ditutupPada }).from(I).where(eq(I.id, insidenId)).for("share");
             if (!i) return tolak(404, "GANGGUAN_TIDAK_ADA", "Gangguan yang dipilih tidak ditemukan.");
@@ -60,10 +60,9 @@ export async function catatDokumen(b: Isi, oleh: Oleh, kini = new Date()): Promi
         const perbaiki = d.status === "dicatat" && d.dicatatOleh === oleh.id;
         if (!perbaiki && !bolehKe(d.status, "dicatat")) return tolak(409, "SUDAH_DICATAT", d.status === "dicatat" ? `Formulir ini sudah dicatat ${d.dicatatNama}.` : "Formulir ini sudah selesai.");
         await tx.update(D).set({ ...isi, status: "dicatat", dicatatOleh: oleh.id, dicatatNama: oleh.nama, dicatatPada: kini, catatan: null }).where(eq(D.nomor, nomor));
+        await tulisJejak(tx, "dokumen_manual", nomor, "catat", oleh, isi);
         return { nomor };
     });
-    if ("nomor" in h) await writeKontrolAudit("dokumen_manual", nomor, "catat", oleh.id, oleh.nama, isi);
-    return h;
 }
 
 /** Formulir kosong yang batal, rusak, atau hilang tetap dipertanggungjawabkan (Q962). */
@@ -71,11 +70,13 @@ export async function tandaiDokumen(b: Isi, oleh: Oleh): Promise<Tolak | { nomor
     const nomor = String(b.nomor ?? ""), status = String(b.status ?? ""), catatan = teks(b.catatan, 300);
     if (!(TANPA_ISI as readonly string[]).includes(status)) return tolak(400, "STATUS_TIDAK_VALID", "Pilih batal, rusak, atau hilang.");
     if ((catatan ?? "").length < 5) return tolak(400, "ALASAN_KOSONG", "Tulis alasannya (minimal 5 huruf).");
-    const kena = await db.update(D).set({ status: status as StatusDokumen, catatan, dicatatOleh: oleh.id, dicatatNama: oleh.nama, dicatatPada: new Date() })
-        .where(and(eq(D.nomor, nomor), eq(D.status, "dicetak"))).returning({ nomor: D.nomor });
-    if (!kena.length) return tolak(409, "SUDAH_DICATAT", "Formulir ini sudah dicatat atau nomornya tidak ada.");
-    await writeKontrolAudit("dokumen_manual", nomor, status, oleh.id, oleh.nama, { catatan });
-    return { nomor };
+    return db.transaction(async (tx) => {
+        const kena = await tx.update(D).set({ status: status as StatusDokumen, catatan, dicatatOleh: oleh.id, dicatatNama: oleh.nama, dicatatPada: new Date() })
+            .where(and(eq(D.nomor, nomor), eq(D.status, "dicetak"))).returning({ nomor: D.nomor });
+        if (!kena.length) return tolak(409, "SUDAH_DICATAT", "Formulir ini sudah dicatat atau nomornya tidak ada.");
+        await tulisJejak(tx, "dokumen_manual", nomor, status, oleh, { catatan });
+        return { nomor };
+    });
 }
 
 /** Putusan pemeriksa sesudah mencari di Accurate dan AccAPI (Q971): sudah ada, diinput ulang lewat alur biasa, atau belum pasti. */
@@ -83,24 +84,25 @@ export async function putuskanDokumen(b: Isi, oleh: Oleh): Promise<Tolak | { nom
     const nomor = String(b.nomor ?? ""), ke = String(b.putusan ?? ""), hasilNomor = teks(b.hasilNomor, 80), catatan = teks(b.catatan, 500);
     if (!(PUTUSAN as readonly string[]).includes(ke)) return tolak(400, "PUTUSAN_TIDAK_VALID", "Pilih hasil pemeriksaannya.");
     if (ke === "tidak_pasti" ? (catatan ?? "").length < 5 : !hasilNomor) return tolak(400, "BUKTI_KOSONG", ke === "tidak_pasti" ? "Tulis apa yang belum pasti (minimal 5 huruf)." : "Tulis nomor dokumen hasilnya di Accurate atau AccAPI.");
-    const h = await db.transaction(async (tx): Promise<Tolak | { nomor: string }> => {
+    return db.transaction(async (tx): Promise<Tolak | { nomor: string }> => {
         const [d] = await tx.select({ status: D.status, oleh: D.dicatatOleh }).from(D).where(eq(D.nomor, nomor)).for("update");
         if (!d) return tolak(404, "NOMOR_TIDAK_ADA", "Nomor formulir tidak ditemukan.");
         if (!bolehKe(d.status, ke)) return tolak(409, "SUDAH_DIPUTUS", "Formulir ini tidak sedang menunggu pemeriksaan. Muat ulang daftar.");
         if (d.oleh === oleh.id) return tolak(409, "PEMERIKSA_SAMA", "Anda yang mencatat formulir ini. Pemeriksanya harus orang lain.");
         await tx.update(D).set({ status: ke as StatusDokumen, hasilNomor: ke === "tidak_pasti" ? null : hasilNomor, catatan, diperiksaOleh: oleh.id, diperiksaNama: oleh.nama, diperiksaPada: new Date() }).where(eq(D.nomor, nomor));
+        await tulisJejak(tx, "dokumen_manual", nomor, ke, oleh, { hasilNomor, catatan });
         return { nomor };
     });
-    if ("nomor" in h) await writeKontrolAudit("dokumen_manual", nomor, ke, oleh.id, oleh.nama, { hasilNomor, catatan });
-    return h;
 }
 
 /** Foto formulir: hanya selama belum selesai diperiksa, supaya bukti yang sudah diputus tidak berganti. */
 export async function simpanFoto(nomor: string, foto: string, oleh: Oleh): Promise<Tolak | { nomor: string }> {
-    const kena = await db.update(D).set({ foto }).where(and(eq(D.nomor, nomor), inArray(D.status, [...BELUM_SELESAI]))).returning({ nomor: D.nomor });
-    if (!kena.length) return tolak(409, "TIDAK_BISA_DIGANTI", "Catat isi formulirnya dulu. Formulir yang sudah selesai diperiksa tidak bisa diganti fotonya.");
-    await writeKontrolAudit("dokumen_manual", nomor, "foto", oleh.id, oleh.nama, { foto });
-    return kena[0];
+    return db.transaction(async (tx) => {
+        const kena = await tx.update(D).set({ foto }).where(and(eq(D.nomor, nomor), inArray(D.status, [...BELUM_SELESAI]))).returning({ nomor: D.nomor });
+        if (!kena.length) return tolak(409, "TIDAK_BISA_DIGANTI", "Catat isi formulirnya dulu. Formulir yang sudah selesai diperiksa tidak bisa diganti fotonya.");
+        await tulisJejak(tx, "dokumen_manual", nomor, "foto", oleh, { foto });
+        return kena[0];
+    });
 }
 export const fotoDokumen = async (nomor: string) => (await db.select({ foto: D.foto }).from(D).where(eq(D.nomor, nomor)))[0]?.foto ?? null;
 
@@ -144,10 +146,12 @@ export async function bukaInsiden(b: Isi, oleh: Oleh, kini = new Date()): Promis
     if (!Object.hasOwn(JENIS_GANGGUAN, jenis)) return tolak(400, "JENIS_TIDAK_VALID", "Pilih jenis gangguannya.");
     if ((keterangan ?? "").length < 5) return tolak(400, "KETERANGAN_KOSONG", "Tulis apa yang terganggu (minimal 5 huruf).");
     if (!mulai || mulai.getTime() > kini.getTime() + 120_000) return tolak(400, "JAM_MULAI", "Isi jam mulai gangguan, tidak boleh di masa depan.");
-    const [r] = await db.insert(I).values({ jenis, keterangan: keterangan!, mulai, dibuatOleh: oleh.id, dibuatNama: oleh.nama }).onConflictDoNothing().returning({ id: I.id });
-    if (!r) return tolak(409, "MASIH_BERJALAN", "Gangguan jenis ini masih berjalan. Isi jam pulihnya dulu.");
-    await writeKontrolAudit("insiden_gangguan", String(r.id), "buka", oleh.id, oleh.nama, { jenis, keterangan, mulai });
-    return r;
+    return db.transaction(async (tx) => {
+        const [r] = await tx.insert(I).values({ jenis, keterangan: keterangan!, mulai, dibuatOleh: oleh.id, dibuatNama: oleh.nama }).onConflictDoNothing().returning({ id: I.id });
+        if (!r) return tolak(409, "MASIH_BERJALAN", "Gangguan jenis ini masih berjalan. Isi jam pulihnya dulu.");
+        await tulisJejak(tx, "insiden_gangguan", String(r.id), "buka", oleh, { jenis, keterangan, mulai });
+        return r;
+    });
 }
 
 export async function pulihkanInsiden(b: Isi, oleh: Oleh, kini = new Date()): Promise<Tolak | { id: number }> {
@@ -156,10 +160,12 @@ export async function pulihkanInsiden(b: Isi, oleh: Oleh, kini = new Date()): Pr
     const [i] = await db.select({ mulai: I.mulai, pulih: I.pulih }).from(I).where(eq(I.id, id));
     if (!i) return tolak(404, "GANGGUAN_TIDAK_ADA", "Gangguan tidak ditemukan.");
     if (pulih < i.mulai) return tolak(400, "JAM_PULIH", "Jam pulih harus sesudah jam mulai.");
-    const kena = await db.update(I).set({ pulih, pulihOleh: oleh.id }).where(and(eq(I.id, id), sql`${I.pulih} IS NULL`)).returning({ id: I.id });
-    if (!kena.length) return tolak(409, "SUDAH_PULIH", "Jam pulih gangguan ini sudah diisi.");
-    await writeKontrolAudit("insiden_gangguan", String(id), "pulih", oleh.id, oleh.nama, { pulih });
-    return { id };
+    return db.transaction(async (tx) => {
+        const kena = await tx.update(I).set({ pulih, pulihOleh: oleh.id }).where(and(eq(I.id, id), sql`${I.pulih} IS NULL`)).returning({ id: I.id });
+        if (!kena.length) return tolak(409, "SUDAH_PULIH", "Jam pulih gangguan ini sudah diisi.");
+        await tulisJejak(tx, "insiden_gangguan", String(id), "pulih", oleh, { pulih });
+        return { id };
+    });
 }
 
 /** Yang masih menahan penutupan: formulir belum selesai + kunjungan susulan yang tanggalnya di masa gangguan. */
@@ -171,16 +177,15 @@ const sisaInsiden = (tx: Pick<typeof db, "execute">, id: number) => tx.execute(s
 export async function tutupInsiden(b: Isi, oleh: Oleh): Promise<Tolak | { id: number }> {
     const id = Number(b.id), evaluasi = teks(b.evaluasi, 1000);
     if ((evaluasi ?? "").length < 10) return tolak(400, "EVALUASI_KOSONG", "Tulis penyebab dan pencegahannya (minimal 10 huruf).");
-    const h = await db.transaction(async (tx): Promise<Tolak | { id: number }> => {
+    return db.transaction(async (tx): Promise<Tolak | { id: number }> => {
         const [i] = await tx.select().from(I).where(eq(I.id, id)).for("update");
         if (!i) return tolak(404, "GANGGUAN_TIDAK_ADA", "Gangguan tidak ditemukan.");
         const galat = galatTutup(i, await sisaInsiden(tx, id));
         if (galat) return tolak(409, "BELUM_BISA_DITUTUP", galat);
         await tx.update(I).set({ ditutupPada: new Date(), ditutupOleh: oleh.id, ditutupNama: oleh.nama, evaluasi }).where(eq(I.id, id));
+        await tulisJejak(tx, "insiden_gangguan", String(id), "tutup", oleh, { evaluasi });
         return { id };
     });
-    if ("id" in h) await writeKontrolAudit("insiden_gangguan", String(id), "tutup", oleh.id, oleh.nama, { evaluasi });
-    return h;
 }
 
 export type BarisInsiden = InsidenRingkas & { keterangan: string; dibuatNama: string; ditutupNama: string | null; evaluasi: string | null; dokumen: number; selesai: number; susulan: number };

@@ -54,12 +54,16 @@ export async function POST(req: Request) {
     if (!b || !["catatan_tambah", "catatan_tarik", "peluang_usul", "grup_putus", "grup_cocok"].includes(aksi)) return galat(400, "Tindakan tidak dikenal.");
     if (aksi.startsWith("grup_") && !sahkan) return galat(403, "Anda belum diberi izin mengesahkan kelompok toko.");
     try {
-        const catat = async (h: object, apa: string, isi: object) => { if (!("galat" in h)) await writeKontrolAudit(aksi.startsWith("grup_") ? "toko_grup" : aksi === "peluang_usul" ? "peluang_jual" : "toko_catatan", apa, aksi, g.aktor.id, g.aktor.nama, isi); return jawab(h); };
-        if (aksi === "grup_cocok") { const h = await pel.sahkanCocok(typeof b.jumlah === "number" ? b.jumlah : -1, g.aktor); return catat(h, "semua", h); }
+        // Kelompok toko: jejaknya ditulis bersama putusannya (lib/pelanggan/db). Di sini datanya sudah tersimpan dan barisnya sendiri menyimpan siapa dan kapan,
+        // jadi jejak tambahan yang gagal hanya masuk log, bukan dilaporkan sebagai "belum tersimpan".
+        const catat = async (h: object, apa: string, isi: object) => {
+            if (!("galat" in h)) await writeKontrolAudit(aksi === "peluang_usul" ? "peluang_jual" : "toko_catatan", apa, aksi, g.aktor.id, g.aktor.nama, isi).catch((e) => console.error("[pelanggan] jejak audit gagal", aksi, apa, sebabGalat(e)));
+            return jawab(h);
+        };
+        if (aksi === "grup_cocok") return jawab(await pel.sahkanCocok(typeof b.jumlah === "number" ? b.jumlah : -1, g.aktor));
         if (aksi === "grup_putus") {
             const toko = (Array.isArray(b.toko) ? b.toko : []).flatMap((t: { kode?: unknown; nama?: unknown } | null) => (typeof t?.kode === "string" && Array.isArray(t.nama) && t.nama.every((n) => typeof n === "string") ? [{ kode: t.kode, nama: t.nama as string[] }] : []));
-            const h = await pel.putusGrup({ toko, keputusan: teks(b.keputusan), catatan: teks(b.catatan) }, g.aktor);
-            return catat(h, toko.map((t) => t.kode).join(",").slice(0, 200), { keputusan: b.keputusan, catatan: b.catatan, ...h });
+            return jawab(await pel.putusGrup({ toko, keputusan: teks(b.keputusan), catatan: teks(b.catatan) }, g.aktor));
         }
         if (aksi === "catatan_tarik") return catat(await pel.tarikCatatan(id, sahkan, g.aktor), String(id), {});
         const no = teks(b.no).trim(), c = await pel.cakupanPelanggan(g.session, g.perms);

@@ -1,6 +1,6 @@
 /*
  * Tujuan: Simpanan SuPer AI di Postgres (P1.3): sakelar dan kuota, catatan token, preferensi per akun dan peran, riwayat percakapan, laporan jawaban, dan SOP per versi.
- * Caller: app/api/super-ai/**, ./asisten, ./penyedia (tahan, catatPakai). Dependensi: ./aturan, ./panduan (Artikel), db/schema, lib/form-kontrol/db (writeKontrolAudit).
+ * Caller: app/api/super-ai/**, ./asisten, ./penyedia (tahan, catatPakai). Dependensi: ./aturan, ./panduan (Artikel), db/schema, lib/pemulihan/jejak (tulisJejak).
  * Main Functions: bacaSetelan, simpanSetelan, tahan, catatPakai, ringkasPemakaian, bacaPreferensi, simpanPreferensi, hapusPreferensi, simpanPesan, daftarPercakapan, bacaPercakapan,
  *   hapusPercakapan, kirimUmpan, daftarUmpan, tutupUmpan, panduanBerlaku, daftarPanduan, simpanPanduan, putuskanPanduan, petugasBagian. Uji: ./super-ai-pg.test.ts.
  * Side Effects: INSERT/UPDATE super_ai_* dan app_setting 'super_ai', DELETE hanya riwayat dan preferensi milik akun itu sendiri, INSERT kontrol_audit_log. Tidak memanggil Accurate.
@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { appSetting, kasusPetugas, superAiPanduan, superAiPemakaian, superAiPercakapan, superAiPesan, superAiPreferensi, superAiUmpan } from "@/db/schema";
-import { writeKontrolAudit } from "@/lib/form-kontrol/db";
+import { tulisJejak } from "@/lib/pemulihan/jejak";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { BELAJAR, FITUR, KEAHLIAN, NILAI, PREFERENSI_BAWAAN, SETELAN_BAWAAN, bagianHalaman, bolehKeahlian, cariKeahlian, kuota, periksaPreferensi, perkiraanHabis, tahanFitur, type Fitur, type Jawaban, type Keaktifan, type KodeKeahlian, type Mode, type Nilai, type Setelan } from "./aturan";
 import type { Artikel } from "./panduan";
@@ -68,8 +68,10 @@ export async function simpanSetelan(b: Record<string, unknown>, a: Akun, kini = 
         }
     }
     const isi = { key: KUNCI, value: JSON.stringify(baru), updatedBy: a.nama, updatedAt: kini };
-    await db.insert(appSetting).values(isi).onConflictDoUpdate({ target: appSetting.key, set: isi });
-    await writeKontrolAudit("super_ai", KUNCI, "ubah_setelan", a.id, a.nama, { lama, baru });
+    await db.transaction(async (tx) => {
+        await tx.insert(appSetting).values(isi).onConflictDoUpdate({ target: appSetting.key, set: isi });
+        await tulisJejak(tx, "super_ai", KUNCI, "ubah_setelan", a, { lama, baru });
+    });
     simpanan = null;
     return { setelan: baru };
 }
@@ -225,12 +227,14 @@ export async function simpanPanduan(a: Akun, b: Record<string, unknown>): Promis
 /** terbit = disahkan apa adanya (`dilihat` = waktu simpan draf yang dibaca pengesah); cabut = tidak dipakai lagi, tetap tersimpan. */
 export async function putuskanPanduan(a: Akun, id: number, aksi: "terbit" | "cabut", dilihat: unknown = null): Promise<Tolak | { id: number }> {
     const kini = new Date();
-    const [r] = aksi === "terbit"
-        ? await db.update(G).set({ status: "terbit", disahkanNama: a.nama, disahkanPada: kini }).where(and(eq(G.id, id), eq(G.status, "draf"), sql`date_trunc('milliseconds', ${G.dibuatPada}) = ${teks(dilihat, 40) || null}::timestamptz`)).returning({ id: G.id, kode: G.kode, versi: G.versi })
-        : await db.update(G).set({ status: "dicabut" }).where(and(eq(G.id, id), eq(G.status, "terbit"))).returning({ id: G.id, kode: G.kode, versi: G.versi });
-    if (!r) return tolak(409, "SOP ini sudah berubah sejak Anda membukanya. Muat ulang, baca lagi, lalu putuskan.");
-    await writeKontrolAudit("super_ai_panduan", String(id), aksi, a.id, a.nama, { kode: r.kode, versi: r.versi });
-    return { id: r.id };
+    return db.transaction(async (tx) => {
+        const [r] = aksi === "terbit"
+            ? await tx.update(G).set({ status: "terbit", disahkanNama: a.nama, disahkanPada: kini }).where(and(eq(G.id, id), eq(G.status, "draf"), sql`date_trunc('milliseconds', ${G.dibuatPada}) = ${teks(dilihat, 40) || null}::timestamptz`)).returning({ id: G.id, kode: G.kode, versi: G.versi })
+            : await tx.update(G).set({ status: "dicabut" }).where(and(eq(G.id, id), eq(G.status, "terbit"))).returning({ id: G.id, kode: G.kode, versi: G.versi });
+        if (!r) return tolak(409, "SOP ini sudah berubah sejak Anda membukanya. Muat ulang, baca lagi, lalu putuskan.");
+        await tulisJejak(tx, "super_ai_panduan", String(id), aksi, a, { kode: r.kode, versi: r.versi });
+        return { id: r.id };
+    });
 }
 
 /** Petugas resmi (daftar Kasus) yang bisa ditanya bila panduannya belum ada. */
