@@ -125,7 +125,7 @@ test("Nota dari data kita: jam cocok tampil, periksa langsung ke Accurate; sisa 
     const main = page.locator("main");
     await lanjutTanpaStok(main);
     await main.getByText("2 nota belum lunas · sisa").click(NAV);
-    await expect(main.getByText(/Data dicocokkan dengan Accurate .* 05\.00 WITA\. Pelunasan sesudahnya biasanya masuk otomatis; bila toko mengaku sudah bayar, periksa langsung ke Accurate\./)).toBeVisible();
+    await expect(main.getByText(/Data dicocokkan dengan Accurate .* 05\.00 WITA\. Bila toko mengaku sudah bayar, periksa langsung ke Accurate\./)).toBeVisible();
     const periksa = main.getByRole("button", { name: "Periksa langsung ke Accurate" });
     await noOverflow(page);
     await page.setViewportSize({ width: 390, height: 1300 });
@@ -399,7 +399,7 @@ test("P0.4 Incaso: instrumen per baris (bank, referensi, BG, bukti) dan tanda re
     await expect(cara).toContainText("Transfer Maybank");
     await expect(cara).toContainText("Transfer BCA");
     await expect(cara).toContainText("ref FT9");
-    await expect(cara).toContainText("BG BG-7, jatuh tempo 2027-01-15");
-    await expect(main.getByText("Periksa: Referensi BCA FT9 juga dicatat di S-02 · PELANGGAN B · 2026-12-20").filter({ visible: true })).toHaveCount(1);
+    await expect(cara).toContainText("BG BG-7, jatuh tempo 15/01/2027");
+    await expect(main.getByText("Periksa: Referensi BCA FT9 juga dicatat di S-02 · PELANGGAN B · 20/12/2026").filter({ visible: true })).toHaveCount(1);
     await page.screenshot({ path: `${process.env.SHOT_DIR ?? "test-results/nota-tagihan"}/p04-incaso-1280.png`, fullPage: true });
 });

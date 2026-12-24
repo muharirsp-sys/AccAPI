@@ -15,6 +15,7 @@ import dynamic from "next/dynamic";
 import { usePathname, useSearchParams } from "next/navigation";
 import { BarChart3 } from "lucide-react";
 import { EmptyState, ErrorState, MessageStrip, Skeleton, StatusBadge } from "@/components/fiori/core";
+import { namaSaja } from "@/lib/nama";
 import { useLoad, type Load } from "@/components/fiori/interactive";
 import { IzinFkCtx, TABS, ambilFk, useNooMenunggu, type Scope, type TabKey } from "./shared";
 
@@ -97,7 +98,7 @@ export default function FormKontrol({ permKeys }: { permKeys: string[] }) {
                 )}
             </div>
             {scope?.allowedSalesCodes && scope.allowedSalesCodes.length > 0 && (
-                <p>Tampilan terkunci ke data Anda{scope.salesName || scope.salesCode ? ` (${scope.salesName ?? scope.salesCode})` : ""}.</p>
+                <p>Tampilan terkunci ke data Anda{scope.salesName || scope.salesCode ? ` (${namaSaja(scope.salesName ?? scope.salesCode)})` : ""}.</p>
             )}
         </header>
     );

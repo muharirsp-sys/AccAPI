@@ -309,17 +309,14 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
             {t.peringatan.map((p) => <MessageStrip key={p} tone="warn" title="Catatan saat membaca Accurate.">{p}</MessageStrip>)}
             {takTerbaca.length > 0 && (
                 <MessageStrip tone="warn" title={`${takTerbaca.length} faktur tidak terbaca dari Accurate, tidak dikirim.`}>
-                    Sisa piutangnya gagal dibaca (biasanya Accurate sibuk saat penyegaran kasir menit :00/:15/:30/:45), jadi belum bisa dipastikan sudah
-                    diinput atau belum: {takTerbaca.slice(0, 5).map((d) => d.invoiceNo).join(", ")}{takTerbaca.length > 5 ? ", …" : ""}. Baris lain aman dikirim;
-                    sesudahnya ulangi pratinjau untuk faktur ini (yang sudah terkirim akan terbaca &quot;Sudah di Accurate&quot;).{" "}
+                    Sisa piutangnya gagal dibaca, jadi belum pasti sudah diinput atau belum: {takTerbaca.slice(0, 5).map((d) => d.invoiceNo).join(", ")}{takTerbaca.length > 5 ? ", …" : ""}. Baris lain aman dikirim. Sesudahnya ulangi pratinjau untuk faktur ini.{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" disabled={Boolean(menyiapkan)} onClick={onUlangi}>Ulangi pratinjau</button>
                 </MessageStrip>
             )}
             {tanpaSaldo.length > 0 && (
                 <MessageStrip tone="warn" title={`${tanpaSaldo.length} baris tanpa kolom Saldo: belum dicek apakah sudah diinput di Accurate.`}>
-                    Tanpa Saldo, aplikasi tidak bisa membedakan pelunasan yang sudah diinput sales/admin dari yang belum; baris ini dikirim sesuai berkas
-                    ({tanpaSaldo.slice(0, 5).map((b) => b.faktur).join(", ")}{tanpaSaldo.length > 5 ? ", …" : ""}). Pakai Form Kerja Inc / P.dd-mm-yyyy
-                    yang berkolom Saldo, atau pastikan di Accurate bahwa faktur ini belum dilunasi sebelum Kirim.
+                    Tanpa Saldo, pelunasan yang sudah diinput tidak bisa dikenali, jadi baris ini dikirim sesuai berkas
+                    ({tanpaSaldo.slice(0, 5).map((b) => b.faktur).join(", ")}{tanpaSaldo.length > 5 ? ", …" : ""}). Sebelum Kirim, pastikan di Accurate fakturnya belum dilunasi, atau pakai berkas yang berkolom Saldo.
                 </MessageStrip>
             )}
             {placeholder && <MessageStrip tone="neg" title="Akun potongan belum lengkap.">Ada baris dengan potongan tanpa akun. Kembali ke langkah Akun dan isi akunnya; tidak ada yang dikirim.</MessageStrip>}
@@ -336,10 +333,9 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
             </div>
 
             {perluCek.length > 0 && (
-                <Section title="Perlu dicek di Accurate" subtitle="tidak dikirim: sisa piutang di Accurate tidak sama dengan saldo berkas maupun sesudah bayar">
+                <Section title="Perlu dicek di Accurate" subtitle="tidak dikirim, sisa piutang di Accurate tidak cocok dengan berkas sebelum maupun sesudah bayar">
                     <div className="fi-sect-in">
-                        <p className="fi-small">Biasanya sebagian baris sudah diinput (mis. transfer sudah, retur belum), atau ada pembayaran lain untuk faktur yang sama.
-                            Selesaikan di Accurate secara manual.</p>
+                        <p className="fi-small">Biasanya sebagian sudah diinput (mis. transfer sudah, retur belum) atau ada pembayaran lain. Selesaikan manual di Accurate.</p>
                         <ul className="fi-small" style={{ listStyle: "disc", paddingLeft: "2rem" }}>
                             {perluCek.slice(0, 50).map((d) => <li key={`${d.row}-${d.invoiceNo}`}>Baris {d.row} · <b className="fi-mono">{d.invoiceNo}</b>: {d.detail}</li>)}
                             {perluCek.length > 50 && <li>… dan {perluCek.length - 50} baris lain (lihat Excel)</li>}
@@ -364,7 +360,7 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
             )}
 
             {ganda.length > 0 && (
-                <Section title="Potensi ganda" subtitle="kunci aplikasi dan kemiripan riwayat Accurate">
+                <Section title="Potensi ganda" subtitle="pernah dikirim dari sini atau mirip pelunasan yang ada di Accurate">
                     <div className="fi-sect-in">
                         {rencana.ditahan.length > 0 && (
                             <MessageStrip tone="warn" title={`${rencana.ditahan.length} baris mirip pelunasan yang sudah ada.`}>
@@ -382,8 +378,7 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
                             mobileItem={(r) => <ListItem doc={r.invoiceNo || KOSONG} amount={rupiah(r.amount)} title={r.customerNo} meta={r.reasons.map((x) => LABEL_ALASAN[x]).join("; ")}
                                 badge={diizinkan.has(r.reviewId) ? <StatusBadge tone="info">Diizinkan</StatusBadge> : <StatusBadge tone="warn">Ditahan</StatusBadge>} />} />
                         {ganda.some(butuhTakeover) && (
-                            <p className="fi-small">Kiriman sebelumnya belum pasti tetapi ternyata cicilan yang BELUM terkirim: centang, lalu Izinkan yang dicentang… untuk
-                                kirim ulang terkendali (tercatat dengan alasan). Periksa di Accurate dulu; bila sudah terposting, selesaikan baris lamanya.</p>
+                            <p className="fi-small">Kiriman sebelumnya belum pasti, jadi periksa di Accurate dulu. Cicilan yang BELUM terkirim: centang, lalu Izinkan yang dicentang untuk kirim ulang terkendali (tercatat dengan alasan). Yang sudah terposting: selesaikan baris lamanya.</p>
                         )}
                         {!izin.izinkan && <p className="fi-small fi-why">Izinkan nonaktif: {ALASAN.izinkan}</p>}
                     </div>
@@ -425,7 +420,7 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
 
             <ConfirmDialog open={dialog === "izinkan"} onClose={() => setDialog(null)} tag="Hanya Finance"
                 title={dipilihTakeover.length === pilih.size && pilih.size > 0 ? `Kirim ulang terkendali ${pilih.size} baris?` : `Izinkan ${pilih.size} baris yang mirip pelunasan lain?`}
-                description={`Baris yang diizinkan ikut dikirim. Izin tercatat per baris di server saat baris dikunci (siapa, alasan, status sebelumnya); satu izin berlaku untuk satu kiriman.${diizinkan.size ? ` Izin sebelumnya (${diizinkan.size} baris) tetap berlaku; alasan ini ditambahkan ke alasannya.` : ""}`}
+                description={`Baris yang diizinkan ikut dikirim. Satu izin berlaku untuk satu kiriman dan tercatat di server dengan alasannya.${diizinkan.size ? ` Izin sebelumnya (${diizinkan.size} baris) tetap berlaku; alasan ini ditambahkan ke alasannya.` : ""}`}
                 facts={ganda.filter((r) => pilih.has(r.reviewId)).slice(0, 8).map((r) => [
                     `${r.invoiceNo || KOSONG} · ${r.customerNo}`,
                     `${rupiah(r.amount)} · ${r.reasons.map((x) => LABEL_ALASAN[x]).join("; ")}${r.matchedReceiptNumbers.length ? ` · ${r.matchedReceiptNumbers.join(", ")}` : ""}`,
@@ -440,8 +435,7 @@ export function LangkahTinjau({ tinjauan: t, sesi, muatSesi, izin, menyiapkan, g
                 }}>
                 {dipilihTakeover.length > 0 && (
                     <MessageStrip tone="warn" title={`Kirim ulang terkendali untuk ${dipilihTakeover.length} baris yang kiriman sebelumnya belum pasti atau sudah tercatat.`}>
-                        Pakai hanya bila Anda sudah memeriksa di Accurate bahwa baris itu (mis. cicilan lain) BELUM terposting. Bila ternyata sudah, kiriman ini
-                        membuat pelunasan ganda. Izin tercatat atas nama Anda; server tetap menahan baris yang mirip riwayat Accurate kecuali ikut diizinkan di sini.
+                        Pakai hanya bila Anda sudah memeriksa di Accurate bahwa baris itu BELUM terposting. Bila ternyata sudah, kiriman ini membuat pelunasan ganda. Izin tercatat atas nama Anda.
                     </MessageStrip>
                 )}
             </ConfirmDialog>
@@ -560,7 +554,7 @@ export function LangkahHasil({ tinjauan: t, hasil, izin, onBaru }: { tinjauan: T
         <>
             {pesan && <MessageStrip tone="pos" title="Status baris diperbarui." onClose={() => setPesan(null)}>{pesan}</MessageStrip>}
             {acc.status === "memuat" && (
-                <MessageStrip tone="info" title={`Langkah 2 dari 2 · Mencocokkan dengan Accurate ${persenCek}% — belum selesai.`}>
+                <MessageStrip tone="info" title={`Langkah 2 dari 2 · Mencocokkan dengan Accurate ${persenCek}%, belum selesai.`}>
                     <progress className="fi-progress" max={100} value={persenCek} aria-label="Kemajuan pencocokan dengan Accurate" />
                     {acc.tahap ?? "Menyiapkan"}: {acc.dibaca ?? 0} dari {acc.total ?? "…"} faktur. Hasil baru final sesudah semua faktur terbaca; jangan tutup halaman.
                 </MessageStrip>
@@ -575,14 +569,12 @@ export function LangkahHasil({ tinjauan: t, hasil, izin, onBaru }: { tinjauan: T
             {hasil.terputus && <MessageStrip tone="warn" title="Hasil kiriman belum pasti.">{PESAN_TERPUTUS}</MessageStrip>}
             {kodeSesi === "database_changed" && (
                 <MessageStrip tone="warn" title="Database Accurate berubah saat mengirim.">
-                    Sesi Anda tidak lagi membuka {namaDatabase(t)} (database pratinjau dan kunci baris). Server menolak {daftarPaket(paketDari(ditolakSesi, "gagal"))} sebelum
-                    meneruskannya: {ditolakSesi.length} baris Gagal, tidak terkirim, boleh diulang. Buka lagi database itu (Periksa ulang sesi), lalu mulai pelunasan baru untuk baris yang gagal.
+                    Sesi Anda tidak lagi membuka {namaDatabase(t)}. Kiriman {daftarPaket(paketDari(ditolakSesi, "gagal"))} ditolak: {ditolakSesi.length} baris Gagal, tidak terkirim, boleh diulang. Buka lagi database itu (Periksa ulang sesi), lalu mulai pelunasan baru untuk baris yang gagal.
                 </MessageStrip>
             )}
             {raguDb.length > 0 && (
                 <MessageStrip tone="warn" title="Database Accurate berubah saat mengirim; hasilnya belum pasti.">
-                    Server menjawab database berubah untuk {daftarPaket(paketDari(raguDb, "tidak_pasti"))} tanpa menjamin tidak ada yang diteruskan: {raguDb.length} baris
-                    tetap Tidak pasti. Jangan unggah ulang; Finance mencocokkan di Accurate ({namaDatabase(t)}) lalu menyelesaikannya.
+                    Kiriman {daftarPaket(paketDari(raguDb, "tidak_pasti"))} mungkin sudah masuk: {raguDb.length} baris tetap Tidak pasti. Jangan unggah ulang; Finance mencocokkan di Accurate ({namaDatabase(t)}) lalu menyelesaikannya.
                 </MessageStrip>
             )}
             {kodeSesi && kodeSesi !== "database_changed" && (

@@ -16,7 +16,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { Link2, Link2Off, RefreshCw } from "lucide-react";
+import { Link2Off, RefreshCw } from "lucide-react";
 import { KOSONG } from "@/lib/tampil";
 import { Button, EmptyState, ErrorState, KeyValues, ListItem, MessageStrip, Skeleton, StatusBadge } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
@@ -163,7 +163,7 @@ export function TautanSalesman({ user, bolehKelola, kunciTulis, jalankan }: Prop
                                     return (
                                         <li key={p.id}>
                                             {/* Badge pendek; rinciannya di meta supaya tidak melebar di 360 px (audit No 112). */}
-                                            <ListItem doc={p.number} title={p.name}
+                                            <ListItem nama={p.name} title={p.number}
                                                 meta={`Cabang ${p.branchName ?? "belum ada"}${lain ? ` · ${lama ? `Kode dipegang profil lama ${lain.name ?? "akun lain"} (tautan dilepas)` : `Sudah ditautkan ke ${lain.name ?? "akun lain"}`}` : ""}`}
                                                 badge={lain
                                                     ? <StatusBadge tone="warn" wrap>{lama ? "Bisa dipindahkan" : "Dipegang akun lain"}</StatusBadge>
@@ -202,7 +202,7 @@ export function TautanSalesman({ user, bolehKelola, kunciTulis, jalankan }: Prop
 
             <ConfirmDialog open={dialog?.jenis === "kode"} onClose={() => setDialog(null)} tag="Ganti kode" tone="negative" confirmLabel="Ganti kode dan tautkan"
                 title={`Ganti kode salesman ${user.name} yang punya laporan Form Kontrol?`} confirmDisabled={kunci} alasanTerlihat
-                description={`Akun ini punya ${angka(dialog?.jenis === "kode" ? dialog.laporan.total : 0)} laporan Form Kontrol berkode ${sekarang?.salesCode ?? "salesman lama"}. Mengganti kode ke ${dialogP?.number ?? "kode baru"} berarti laporan itu tidak lagi berada di bawah kode yang sama dengan akun ini. Lanjutkan hanya bila memang disengaja; server menolak bila tidak dikonfirmasi.`}
+                description={`Akun ini punya ${angka(dialog?.jenis === "kode" ? dialog.laporan.total : 0)} laporan Form Kontrol berkode ${sekarang?.salesCode ?? "salesman lama"}. Setelah kode diganti ke ${dialogP?.number ?? "kode baru"}, laporan itu tidak lagi sekode dengan akun ini. Lanjutkan hanya bila memang disengaja.`}
                 facts={dialog?.jenis === "kode" ? [
                     ["Laporan harian", String(angka(dialog.laporan.laporanHarian))],
                     ["Kontrol AO", String(angka(dialog.laporan.ao))],
@@ -215,7 +215,7 @@ export function TautanSalesman({ user, bolehKelola, kunciTulis, jalankan }: Prop
 
             <ConfirmDialog open={dialog?.jenis === "pindah"} onClose={() => setDialog(null)} tag="Pindah profil" tone="negative" confirmLabel="Pindahkan profil dan tautkan"
                 title={`Pindahkan profil sales dari ${dialog?.jenis === "pindah" ? dialog.dari : ""} ke ${user.name}?`} confirmDisabled={kunci} alasanTerlihat
-                description={`Kode ${dialogP?.number ?? ""} masih dipegang profil Form Kontrol akun ${dialog?.jenis === "pindah" ? dialog.dari : "lain"} (tautan Accurate-nya sudah dilepas). Pakai ini bila salesman berganti akun: profil itu dipindahkan apa adanya ke akun ${user.name}, kodenya tetap sama, dan tautan ke ${dialogP?.name ?? "karyawan"} dinyalakan.`}
+                description={`Kode ${dialogP?.number ?? ""} masih dipegang profil Form Kontrol akun ${dialog?.jenis === "pindah" ? dialog.dari : "lain"} (tautan Accurate-nya sudah dilepas). Pakai ini bila salesman berganti akun: profilnya pindah ke akun ${user.name}, kodenya tetap, dan tautan ke ${dialogP?.name ?? "karyawan"} dinyalakan.`}
                 facts={[
                     ["Dari akun", dialog?.jenis === "pindah" ? dialog.dari : ""],
                     ["Ke akun", user.name],
@@ -242,7 +242,7 @@ export function TautanSalesman({ user, bolehKelola, kunciTulis, jalankan }: Prop
                     });
                     setDialog(null);
                 }} />
-            <p className="fi-small fi-subtle"><Link2 className="fi-icon" aria-hidden style={{ verticalAlign: "-0.15em" }} /> Cabang salesman tidak diketik: selalu cabang karyawan di Accurate.</p>
+            <p className="fi-small fi-subtle">Cabang salesman mengikuti cabang karyawannya di Accurate.</p>
         </div>
     );
 }

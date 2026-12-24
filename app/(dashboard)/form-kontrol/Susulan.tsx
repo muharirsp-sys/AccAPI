@@ -9,7 +9,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button, EmptyState, ErrorState, MessageStrip, Section, Skeleton, StatusBadge, type Tone } from "@/components/fiori/core";
+import { Button, EmptyState, ErrorState, MessageStrip, Section, Skeleton, StatusBadge, type Tone, Nama } from "@/components/fiori/core";
 import { ConfirmDialog, useLoad, type Load } from "@/components/fiori/interactive";
 import { SUSULAN_COBA_LAGI, type ItemLuring } from "@/lib/form-kontrol/luring";
 import { LABEL_JALUR, bagianDiposting, bolehBuangAntrean, uangLangkah, type FakturSusulan } from "@/lib/form-kontrol/susulan";
@@ -20,6 +20,7 @@ import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { LURING_BERUBAH, buangAntreanKunjungan, kirimSusulan, tanggalKunci } from "./luring";
 import { ambilJson, kirimFk, sebabGagal } from "./lapangan";
 import { hariIniWita } from "./shared";
+import { namaSaja } from "@/lib/nama";
 
 type Data = { rows: BarisSusulan[]; bolehPutus: boolean; saya: string };
 const STATUS: Record<string, { label: string; tone: Tone }> = { menunggu: { label: "Menunggu SPV", tone: "warn" }, disahkan: { label: "Disahkan", tone: "pos" }, ditolak: { label: "Ditolak", tone: "neg" } };
@@ -71,8 +72,8 @@ export function SusulanSales() {
     const rows = load.data?.rows ?? [], tunggu = rows.filter((r) => r.status === "menunggu"), tolak = rows.filter((r) => r.status === "ditolak");
     return (
         <>
-            {tunggu.length > 0 && <MessageStrip tone="info" title={`${tunggu.length} kunjungan menunggu pemeriksaan SPV.`}>{tunggu.map((r) => `${r.custName} (${tanggalPendek(r.tanggal)})`).join(", ")}. Tidak perlu diisi ulang.</MessageStrip>}
-            {tolak.map((r) => <MessageStrip key={r.id} tone="neg" title={`Kunjungan ${r.custName} ${tanggalPendek(r.tanggal)} ditolak SPV.`}>{r.catatan}</MessageStrip>)}
+            {tunggu.length > 0 && <MessageStrip tone="info" title={`${tunggu.length} kunjungan menunggu pemeriksaan SPV.`}>{tunggu.map((r) => `${namaSaja(r.custName)} (${tanggalPendek(r.tanggal)})`).join(", ")}. Tidak perlu diisi ulang.</MessageStrip>}
+            {tolak.map((r) => <MessageStrip key={r.id} tone="neg" title={`Kunjungan ${namaSaja(r.custName)} ${tanggalPendek(r.tanggal)} ditolak SPV.`}>{r.catatan}</MessageStrip>)}
         </>
     );
 }
@@ -141,8 +142,8 @@ export function SusulanSpv() {
                     <ul aria-label="Kunjungan susulan" style={{ listStyle: "none", margin: 0, padding: 0 }}>{rows.map((r) => (
                         <li key={r.id} className="grid gap-2" style={{ borderTop: "1px solid var(--line)", padding: "12px 0" }}>
                             <div className="flex flex-wrap items-start justify-between gap-2">
-                                <div className="min-w-0"><b style={{ overflowWrap: "anywhere" }}>{r.custName}</b>
-                                    <span className="fi-codes">{r.custCode} · {r.principle} · {r.salesName} · {tanggalPendek(r.tanggal)}</span>
+                                <div className="min-w-0"><b style={{ overflowWrap: "anywhere" }}><Nama tanpaKode>{r.custName}</Nama></b>
+                                    <span className="fi-codes">{r.custCode} · {r.principle} · <Nama>{r.salesName}</Nama> · {tanggalPendek(r.tanggal)}</span>
                                     <span className="fi-small fi-muted">Kejadian {jam(r.kejadianPada)}, tiba di server {jam(r.diterimaPada)} WITA. {r.sebab === "lewat_hari" ? "Terkirim sesudah harinya lewat." : "Ditolak server pada harinya."}</span></div>
                                 <StatusBadge tone={STATUS[r.status]?.tone ?? "neu"}>{STATUS[r.status]?.label ?? r.status}</StatusBadge>
                             </div>
@@ -163,7 +164,7 @@ export function SusulanSpv() {
                 )}
             </div>
             <ConfirmDialog open={putus !== null} onClose={() => setPutus(null)} tone={putus?.aksi === "tolak" ? "negative" : "primary"}
-                title={putus?.aksi === "tolak" ? `Tolak kunjungan ${putus.r.custName}?` : `Sahkan kunjungan ${putus?.r.custName ?? ""}?`}
+                title={putus?.aksi === "tolak" ? `Tolak kunjungan ${namaSaja(putus.r.custName)}?` : `Sahkan kunjungan ${namaSaja(putus?.r.custName ?? "")}?`}
                 description={putus?.aksi === "tolak" ? `${putus.r.hasil?.some((h) => h.hasil === "tersimpan") ? "Langkah yang sudah tersimpan pada percobaan sebelumnya tetap tercatat; sisanya tidak dicatat." : "Kunjungan tidak dicatat."} Kiriman dan fotonya tetap tersimpan.` : putus?.aksi === "tanpaTagih" ? "Kunjungan dicatat tanpa hasil tagihnya. Telusuri uangnya bersama Kasir dan Incaso."
                     : "Kunjungan dicatat pada tanggal dan jam kejadiannya."}
                 confirmLabel={putus?.aksi === "tolak" ? "Tolak" : putus?.aksi === "tanpaTagih" ? "Sahkan tanpa uang" : "Sahkan"} reason={putus && (putus.aksi !== "sahkan" || putus.r.kurang.length > 0) ? { label: "Alasan", min: 5 } : undefined}
@@ -172,7 +173,7 @@ export function SusulanSpv() {
                     if (!putus) return;
                     const h = await kirimFk("/api/form-kontrol/susulan", { id: putus.r.id, versi: putus.r.diterimaPada, putusan: putus.aksi === "tolak" ? "ditolak" : "disahkan", catatan: alasan || null, tanpaTagih: putus.aksi === "tanpaTagih",
                         pelunasan: putus.pel?.status === "siap" ? { dilihat: semuaKunci(putus.pel.faktur), milik } : null });
-                    setSisa(h.status === "menunggu" ? `${putus.r.custName}: lihat sebabnya di baris itu, lalu sahkan lagi atau tolak.` : "");
+                    setSisa(h.status === "menunggu" ? `${namaSaja(putus.r.custName)}: lihat sebabnya di baris itu, lalu sahkan lagi atau tolak.` : "");
                     setPutus(null); ulang();
                 }}>
                 {putus?.pel && <PilihPelunasan p={putus.pel} tanggal={putus.r.tanggal} milik={milik} ubah={setMilik} ulang={() => void sahkan(putus.r)} />}

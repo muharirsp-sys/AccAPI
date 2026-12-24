@@ -169,7 +169,7 @@ export default function ClaimList({ permKeys, ditutup }: { permKeys: string[]; d
                     <span className="fi-spacer" />
                     {keys.has("claim_workflow.export") && <Link className="fi-btn fi-btn--secondary" href="/claim-workflow/reports"><FileBarChart className="fi-icon" aria-hidden />Laporan klaim</Link>}
                 </div>
-                <p>Pengajuan klaim ke principal setelah OFF Program Control: isi No Claim dan buat dokumen, kirim, catat pembayaran, lalu tutup. Pilih kartu untuk menyaring tahap.</p>
+                <p>Klaim ke principal setelah OFF Program Control: isi No Claim, kirim, catat pembayaran, lalu tutup.</p>
             </header>
 
             {pesanTutup && <MessageStrip tone="pos" title={`${pesanTutup} ditutup.`} onClose={() => setPesanTutup(undefined)}>Angka kartu sudah memakai data terbaru.</MessageStrip>}
@@ -230,7 +230,7 @@ export default function ClaimList({ permKeys, ditutup }: { permKeys: string[]; d
                         meta={umurBaris(r) != null ? `dikirim ${umurTeks(umurBaris(r))} lalu` : "sisa tagihan"}
                         badge={<StatusBadge tone={statusKlaim(r.status).tone}>{statusKlaim(r.status).label}</StatusBadge>} />} />
             )}
-            <p className="fi-small fi-subtle">Umur = hari sejak dikirim ke principal. Setiap baris membuka klaimnya. Belum lunas dan Menunggu Tax dihitung per No Claim dari server; klaim yang berkasnya berbeda tahap muncul di setiap kartu tahapnya.</p>
+            <p className="fi-small fi-subtle">Umur dihitung sejak dikirim ke principal. Belum lunas dan Menunggu Tax dihitung per No Claim. Klaim yang berkasnya berbeda tahap muncul di setiap kartu tahapnya.</p>
             {daftar.data?.hasMore && (
                 <VariantNote bl="BL-13">Yang tampil adalah {semua.length} klaim terbaru; kartu (selain Belum lunas dan Menunggu Tax) dan pencarian hanya menghitung klaim yang tampil. Saringan, pencarian, dan halaman belum dikerjakan di database.</VariantNote>
             )}

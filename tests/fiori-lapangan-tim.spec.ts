@@ -185,7 +185,7 @@ test("Dashboard SPV: Default per salesman, Tandai sudah dibaca lewat dialog (pay
     await expect(main.getByRole("article", { name: "SALES B" }).getByText("Belum kirim laporan")).toBeVisible();
     await expect(main.getByRole("article", { name: "SALES B" }).getByRole("button", { name: "Tandai sudah dibaca" })).toHaveCount(0);
     // it05 #15 kini keterangan biasa; satu catatan varian per layar = BL-28 (audit No 80).
-    await expect(main.getByText("Persentase dihitung dari status rute yang tercatat hari itu")).toBeVisible();
+    await expect(main.getByText("Persentase hanya menghitung toko yang status rutenya sudah tercatat hari itu")).toBeVisible();
     await expect(main.locator("aside.fi-varbox")).toHaveCount(1);
 
     const tombol = andi.getByRole("button", { name: "Tandai sudah dibaca" });

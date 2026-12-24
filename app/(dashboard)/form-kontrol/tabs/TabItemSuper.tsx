@@ -81,11 +81,9 @@ export default function TabItemSuper() {
                 <Button variant="primary" icon={<Calculator className="fi-icon" aria-hidden />} busy={memulai || berjalan} disabled={Boolean(izin) || berjalan}
                     disabledReason={izin ?? (berjalan ? "Hitungan sedang berjalan" : undefined)} onClick={() => void hitung()}>Hitung ulang</Button>
             </div>
-            <p className="fi-small fi-muted">
-                Item super adalah barang yang bersama-sama membentuk {AMBANG_OMZET * 100}% omzet 6 bulan penuh terakhir, dihitung per principal, lalu per channel
-                (GT, MT, Office), lalu per salesman. Office berisi akun salesman kantor dan toko NKA. Salesman dengan kurang dari {MIN_TRANSAKSI_SALES} transaksi
-                memakai daftar channel. Sumbernya faktur Accurate sebelum dikurangi retur; daftar berganti otomatis tiap awal bulan.
-            </p>
+            <p className="fi-small fi-muted">Barang yang bersama-sama membentuk {AMBANG_OMZET * 100}% omzet 6 bulan penuh terakhir. Berganti otomatis tiap awal bulan.</p>
+            <details><summary>Cara hitung</summary><p className="fi-small">Dihitung per principal, lalu per channel (GT, MT, Office), lalu per salesman. Office berisi akun salesman kantor dan toko NKA. Salesman dengan
+                kurang dari {MIN_TRANSAKSI_SALES} transaksi memakai daftar channel. Sumbernya faktur Accurate sebelum dikurangi retur.</p></details>
             {st && (
                 <p className="fi-small fi-tnum">
                     Periode {st.periode}: {angka(st.faktur)} faktur terhitung{st.tanpaRincian > 0 ? `, ${angka(st.tanpaRincian)} di antaranya tanpa rincian barang` : ""}.
@@ -104,7 +102,7 @@ export default function TabItemSuper() {
             {galat && <MessageStrip tone="neg" title="Belum dimulai.">{galat}</MessageStrip>}
             <ResponsiveTable title="Daftar per principal dan channel" count={ringkas.length} columns={kolomRingkas} rows={ringkas}
                 rowKey={(r) => `${r.principle}|${r.channel}`} status={muat.status} error={muat.error} onRetry={muatUlang}
-                mobileItem={(r) => <ListItem doc={r.channel} title={r.principle} amount={<span className="fi-tnum">{r.jumlahChannel} item</span>}
+                mobileItem={(r) => <ListItem nama={r.principle} title={r.channel} amount={<span className="fi-tnum">{r.jumlahChannel} item</span>}
                     meta={`${r.periode}${r.jumlahSales ? ` · ${r.jumlahSales} daftar per salesman` : ""} · dihitung ${waktuWita(r.diunggahPada)}`} />}
                 empty={{ title: "Belum ada item super", message: "Tekan Hitung ulang, atau tunggu hitungan otomatis malam ini." }} />
             {daftarPrincipal.length > 0 && (
@@ -116,7 +114,7 @@ export default function TabItemSuper() {
                     )}</FormField>
                     <ResponsiveTable title={`Item super ${principal}`} count={isi.data?.length ?? 0} columns={kolomIsi} rows={isi.data ?? []}
                         rowKey={(r) => `${r.channel}|${r.salesCode}|${r.kodeBarang}`} status={isi.status} error={isi.error} onRetry={muatIsi}
-                        mobileItem={(r) => <ListItem doc={<span className="fi-mono">{r.kodeBarang}</span>} title={r.namaBarang} amount={<span className="fi-tnum">#{r.peringkat}</span>}
+                        mobileItem={(r) => <ListItem nama={r.namaBarang} title={r.kodeBarang} amount={<span className="fi-tnum">#{r.peringkat}</span>}
                             meta={`${r.channel}${r.salesCode ? ` · sales ${r.salesCode}` : ""} · ${rupiah(r.omzetRata)}/bln${r.kodeLain.length ? ` · varian ${r.kodeLain.join(", ")}` : ""}`} />}
                         empty={{ title: "Tidak ada item", message: "Principal ini belum punya daftar." }} />
                 </>

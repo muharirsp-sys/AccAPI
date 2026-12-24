@@ -150,7 +150,7 @@ test("Ringkasan admin: kesehatan proses, per tahap, per divisi, bermasalah, akti
     await expect(main.getByLabel("Usulan BL-11, BL-13")).toHaveCount(1); // BL-11 dan BL-13 satu catatan (audit No 80)
     // No 80: catatan BL-12 di Tutup periode kini keterangan biasa (catatan varian layar ini milik Ringkasan); isinya tetap terbaca.
     await expect(main.getByLabel(/^Usulan .*BL-12/)).toHaveCount(0);
-    await expect(main.getByRole("region", { name: "Tutup periode" })).toContainText("Refund tertunda belum menahan penutupan");
+    await expect(main.getByRole("region", { name: "Tutup periode" })).toContainText("refund tertunda tidak menahan");
     // Kerangka menggulir di dalam <main>: tangkapan seluruh halaman lewat viewport tinggi.
     await page.setViewportSize({ width: 1366, height: 3000 });
     await page.screenshot({ path: "test-results/fiori-opc-admin-ringkasan.png" });

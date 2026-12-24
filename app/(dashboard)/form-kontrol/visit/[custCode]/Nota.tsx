@@ -17,7 +17,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ReceiptText, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { Button, MessageStrip, StatusBadge } from "@/components/fiori/core";
 import { FormField } from "@/components/fiori/interactive";
 import { ALASAN_TIDAK_TERTAGIH } from "@/lib/form-kontrol/constants";
@@ -80,7 +80,7 @@ export function useNota(k: { salesCode: string; custCode: string; principle: str
 function kalimatSumber(n: NotaToko): string {
     if (n.sumber === "accurate") return `Langsung dari Accurate, ${waktuWita(n.dibacaPada)} WITA.`;
     const cocok = n.dicocokkan ? `dicocokkan dengan Accurate ${waktuWita(n.dicocokkan)} WITA` : "belum dicocokkan dengan Accurate";
-    if (n.sumber === "data") return `Data ${cocok}. Pelunasan sesudahnya biasanya masuk otomatis; bila toko mengaku sudah bayar, periksa langsung ke Accurate.`;
+    if (n.sumber === "data") return `Data ${cocok}. Bila toko mengaku sudah bayar, periksa langsung ke Accurate.`;
     return `Accurate tidak terbaca atau tanpa sinyal. Ini data tersimpan ${waktuWita(n.dibacaPada)} WITA, ${cocok}; bisa tertinggal. Nominal tagih diperiksa ulang server saat terkirim.`;
 }
 
@@ -100,7 +100,7 @@ export function PanelNota({ m, onUlang, memeriksa }: { m: MuatNota; onUlang: (la
     const sumber = kalimatSumber(n);
     const gagal = m.gagalPeriksa && <MessageStrip tone="warn" title="Accurate belum bisa diperiksa.">{m.gagalPeriksa} Yang tampil adalah bacaan sebelumnya.</MessageStrip>;
     if (n.ringkas.jumlah === 0) {
-        return <div className="grid gap-2"><p className="fi-small"><ReceiptText className="fi-icon" aria-hidden style={{ verticalAlign: "-3px" }} /> Tidak ada nota belum lunas. <span className="fi-subtle">{sumber}</span></p>{gagal}</div>;
+        return <div className="grid gap-2"><p className="fi-small">Tidak ada nota belum lunas. <span className="fi-subtle">{sumber}</span></p>{gagal}</div>;
     }
     const r = n.ringkas;
     const bayarPer = new Map<number, BayarNota[]>();
@@ -108,12 +108,15 @@ export function PanelNota({ m, onUlang, memeriksa }: { m: MuatNota; onUlang: (la
     return (
         <details className="fi-panel" style={{ gap: 8 }}>
             <summary style={{ cursor: "pointer", listStyle: "revert" }}>
-                <b>{r.jumlah} nota belum lunas · sisa {rupiah(r.sisa)}</b>
-                <span className="fi-small"> · tertua {r.umurMaks} hari</span>
-                {r.lewatTempo > 0 && <> <StatusBadge tone="neg">{r.lewatTempo} lewat jatuh tempo</StatusBadge></>}
+                <span className="grid gap-1">
+                    <b>{r.jumlah} nota belum lunas · sisa {rupiah(r.sisa)}</b>
+                    <span className="fi-small flex flex-wrap items-center gap-2">
+                        Tertua {r.umurMaks} hari{r.lewatTempo > 0 && <StatusBadge tone="neg">{r.lewatTempo} lewat jatuh tempo</StatusBadge>}
+                    </span>
+                </span>
             </summary>
             <p className="fi-small fi-tnum" style={{ marginTop: 8 }}>
-                Keluar {rupiah(r.nilai)} · tertagih {rupiah(r.tertagih)} · sisa <b>{rupiah(r.sisa)}</b>
+                Keluar {rupiah(r.nilai)} · tertagih {rupiah(r.tertagih)}
             </p>
             <ul aria-label="Nota belum lunas" style={{ listStyle: "none", padding: 0, margin: 0 }}>
                 {n.nota.map((x) => (
@@ -136,7 +139,7 @@ export function PanelNota({ m, onUlang, memeriksa }: { m: MuatNota; onUlang: (la
                     </li>
                 ))}
             </ul>
-            <p className="fi-small fi-subtle">{sumber}{n.terpotong ? " Daftar dari Accurate terpotong (lebih dari 300 nota); angka bisa kurang." : ""} Pembayaran = pelunasan yang sudah diinput Incaso.</p>
+            <p className="fi-small fi-subtle">{sumber}{n.terpotong ? " Daftar dari Accurate terpotong (lebih dari 300 nota); angka bisa kurang." : ""} Pembayaran yang tampil sudah diinput Incaso.</p>
             {n.sumber !== "accurate" && <div><Button variant="tertiary" busy={memeriksa} icon={<RefreshCw className="fi-icon" aria-hidden />}
                 onClick={() => onUlang(true)}>Periksa langsung ke Accurate</Button></div>}
             {gagal}
@@ -239,7 +242,7 @@ export function kurangTagih(t: IsiTagih, nota: readonly Nota[]): string | undefi
 
 const tombolPilih = (aktif: boolean, tone: "pos" | "neg" | "neu") => ({ height: "auto", minHeight: 52, gap: 8, whiteSpace: "normal" as const,
     ...(aktif ? { background: `var(--${tone}-bg)`, borderColor: `var(--${tone === "neu" ? "primary" : tone})`, color: `var(--${tone === "neu" ? "primary" : tone})` } : {}) });
-const radio = { width: 20, height: 20, minHeight: 0, minWidth: 0, margin: 0, accentColor: "var(--primary)" };
+const radio = { flex: "none", width: 20, height: 20, minHeight: 0, minWidth: 0, margin: 0, accentColor: "var(--primary)" };
 
 /**
  * Pertanyaan hasil tagih (langkah Status). `wajib` false = nota tidak terbaca: boleh dilewati. `nota` null = daftar nota tidak terbaca (tertagih

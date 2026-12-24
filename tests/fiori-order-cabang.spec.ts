@@ -770,7 +770,7 @@ test("Order Sales (sidik): PRATINJAU_BERUBAH = BELUM terkirim, angka baru tampil
     await expect(kirim).toBeEnabled(NAV);
     await kirim.click();
     const dlg = page.getByRole("dialog");
-    await expect(dlg).toContainText("Angka berubah sejak pratinjau sebelumnya: netto Rp 1.036.800 menjadi Rp 1.041.800.");
+    await expect(dlg).toContainText("Netto berubah dari Rp 1.036.800 menjadi Rp 1.041.800 sejak pratinjau sebelumnya.");
     await dlg.getByRole("button", { name: "Kirim order" }).click();
     await expect(dlg).toBeHidden();
     expect(ws.kirim).toHaveLength(2);

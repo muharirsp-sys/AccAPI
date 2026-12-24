@@ -352,7 +352,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
                 <div className="fi-kcards" role="group" aria-label="Saring menurut status">
                     {urutStatus.map((s) => (
                         <button key={s} type="button" className="fi-kc" aria-pressed={tile === s} onClick={() => ubahSaring(() => setTile(tile === s ? null : s))}
-                            style={STATUS_REKAMAN[s].tone === "warn" ? ({ "--tf": "var(--warn)" } as CSSProperties) : undefined}>
+                            style={STATUS_REKAMAN[s].tone === "warn" && jumlahTile[s] > 0 ? ({ "--tf": "var(--warn)" } as CSSProperties) : undefined}>
                             <span>{STATUS_REKAMAN[s].label}</span>
                             <b>{load.data === undefined ? NILAI_KOSONG : jumlahTile[s]}</b>
                             <small>{STATUS_REKAMAN[s].catatan}</small>
@@ -433,7 +433,7 @@ export default function Rekaman({ permKeys }: { permKeys: string[] }) {
                 )}
             />
             {nIsian > 0 && <p className="fi-small fi-subtle">Tiap rekaman disimpan sendiri; isian yang ditolak server tetap di layar.</p>}
-            <p className="fi-small fi-subtle">Pilih semua hanya memilih baris di halaman tabel ini yang berstatus Siap diajukan. Pilihan tidak disimpan ke rekaman dan hilang bila saringan menyembunyikannya.{disaring && dipilih.length < pilihan.size ? ` ${pilihan.size - dipilih.length} pilihan lain tidak ikut karena tersembunyi saringan.` : ""}</p>
+            <p className="fi-small fi-subtle">Pilih semua hanya memilih baris Siap diajukan di halaman ini. Pilihan hilang bila tersembunyi oleh saringan.{disaring && dipilih.length < pilihan.size ? ` ${pilihan.size - dipilih.length} pilihan lain tidak ikut karena tersembunyi saringan.` : ""}</p>
 
             {nIsian > 0 ? (
                 <FooterToolbar message={alasanSimpan ? <span className="fi-why">{alasanSimpan}</span> : `${nIsian} isian di ${idDraf.length} rekaman belum disimpan. ${contohUbah}`}>

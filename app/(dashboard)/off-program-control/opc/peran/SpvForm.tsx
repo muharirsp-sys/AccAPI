@@ -458,7 +458,7 @@ export function SetupBatch({ f, catatan }: { f: FormSpv; catatan: string }) {
             </div>
             <div className="fi-field">
                 <span className="fi-caption">{f.nomorTetap ? "No pengajuan" : "No pengajuan (perkiraan)"}</span>
-                <span className="fi-mono fi-title-3" aria-live="polite">{f.nomorTampil}</span>
+                <span className={f.nomorSiap ? "fi-mono fi-title-3" : "fi-title-3"} aria-live="polite">{f.nomorTampil}</span>
                 {f.nomor.status === "memuat" && <span className="fi-help">Memuat No Pengajuan otomatis…</span>}
                 {f.nomor.status === "galat" && <span className="fi-msg">{f.nomor.error}</span>}
             </div>

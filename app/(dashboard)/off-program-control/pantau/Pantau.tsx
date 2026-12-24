@@ -16,7 +16,7 @@ import { FilterBar, FormField, useLoad, type Load } from "@/components/fiori/int
 import { formatPeriodForPrint } from "@/lib/off-program-control/helpers";
 import { ALUR_TAHAP, periodeBatch, tanggalOpc } from "@/lib/opc-ui";
 import { rupiah } from "@/lib/promo-ui";
-import { KOSONG, sebabHttp, tanggalWita } from "@/lib/tampil";
+import { KOSONG, kecilAwal, sebabHttp, tanggalWita } from "@/lib/tampil";
 
 // Bentuk respons GET /api/off-program-control/pantau.
 type ItemPantau = {
@@ -136,8 +136,7 @@ export default function Pantau() {
                     <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={load.status === "memuat" && Boolean(data)} onClick={muatUlang}>Muat ulang</Button>
                 </div>
                 <p>
-                    Pengajuan promo untuk principal yang Anda tangani: sudah sampai tahap mana, sudah dibayar atau belum, dan bukti bayarnya.
-                    Halaman ini hanya untuk melihat; tidak ada yang bisa diubah dari sini.
+                    Tahap, status bayar, dan bukti bayar pengajuan promo principal Anda. Halaman ini hanya untuk melihat.
                 </p>
             </header>
             {isi}
@@ -158,7 +157,7 @@ function KartuPengajuan({ b, kunci }: { b: PengajuanPantau; kunci: string }) {
     const dari = ALUR_TAHAP.length;
     const ke = b.tahap.posisi + 1;
     const teksTahap = batal ? "Pengajuan dibatalkan dan tidak dilanjutkan."
-        : selesai ? `Selesai, tahap ${dari} dari ${dari}.` : `Tahap ${ke} dari ${dari}: ${b.tahap.label.toLowerCase()}.`;
+        : selesai ? `Selesai, tahap ${dari} dari ${dari}.` : `Tahap ${ke} dari ${dari}: ${kecilAwal(b.tahap.label)}.`;
     const bayar = ringkasBayar(b);
     const cocokToko = kunci ? b.items.filter((i) => kecil(i.toko).includes(kunci)).length : 0;
     return (

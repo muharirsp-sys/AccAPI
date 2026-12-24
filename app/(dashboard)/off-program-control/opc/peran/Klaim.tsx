@@ -313,8 +313,7 @@ function DetailKlaim(props: DetailProps) {
                 description="Pembuat dan penyetuju batch ini orang yang sama."
                 facts={[["Batch", <span key="b" className="fi-mono">{no}</span>], ["Dibuat oleh", `Anda${ctx.pengguna.nama ? ` (${ctx.pengguna.nama})` : ""}`], ...faktaSetuju]}
                 reason={alasanSendiri} confirmDisabled={kunci ?? bukanMode("validasi")} onConfirm={setujui}>
-                <MessageStrip tone="info" title="Persetujuan sendiri:">tim belum cukup untuk memisahkan pembuat dan penyetuju. Anda boleh menyetujui sendiri dengan alasan;
-                    persetujuan dan alasannya tersimpan di Riwayat batch ini atas nama Anda.</MessageStrip>
+                <MessageStrip tone="info" title="Persetujuan sendiri:">tim belum cukup untuk memisahkan pembuat dan penyetuju. Tulis alasannya; tersimpan di Riwayat batch ini atas nama Anda.</MessageStrip>
             </ConfirmDialog>
             <ConfirmDialog open={dialog === "kembali"} onClose={tutup} tone="negative" tag="Alasan wajib" title={`Kembalikan ${no} untuk diperbaiki?`} confirmLabel="Kembalikan"
                 description={`Batch dibuka lagi untuk ${pembuat}. Alasan tampil di atas batch dan tercatat di Riwayat.`}
@@ -343,7 +342,7 @@ function DetailKlaim(props: DetailProps) {
                 )}
             </ConfirmDialog>
             <ConfirmDialog open={dialog === "ingatkan"} onClose={tutup} tag="Pengingat" title={`Kirim pengingat kelengkapan ${no}?`} confirmLabel="Kirim pengingat"
-                description="Pengingat tampil di web untuk Sales Manager dan Supervisor; batch tetap menunggu verifikasi final Klaim. No Claim dan checklist yang sudah diisi belum ikut tersimpan."
+                description="Sales Manager dan Supervisor melihat pengingat ini di web; batch tetap menunggu verifikasi final. No Claim dan checklist yang sudah diisi belum ikut tersimpan."
                 facts={[["Catatan", nilaiF?.catatan || KOSONG], ["Status setelahnya", "Berkas belum lengkap"]]}
                 confirmDisabled={kunci ?? bukanMode("final")} onConfirm={ingatkan} />
             <ConfirmDialog open={dialog === "kirimclm"} onClose={tutup} tag="Kirim" title={`Kirim ${no} ke SM?`} confirmLabel="Kirim ke SM"

@@ -128,7 +128,7 @@ export function AntreFaktur({ order, hargaBeda, admin = false, onClose, onSelesa
             {daftar.status === "galat" && <MessageStrip tone="neg" title="Daftar salesman gagal dimuat.">{daftar.error}{" "}{cabangId !== null && <Button variant="tertiary" onClick={() => setVersiDaftar((v) => v + 1)}>Coba lagi</Button>}</MessageStrip>}
             {daftar.status === "siap" && (daftar.data ?? []).length === 0 && (
                 <MessageStrip tone="warn" title={cabangNama ? `Belum ada salesman aktif di cabang ${cabangNama}.` : "Belum ada salesman aktif di cabang pelanggan."}>
-                    Faktur order ini harus memakai salesman cabang pelanggan. Tambahkan atau aktifkan karyawan salesman cabang itu di Accurate, lalu sinkronkan master pegawai.
+                    Faktur harus memakai salesman cabang pelanggan. Tambahkan atau aktifkan karyawan itu di Accurate, lalu sinkronkan master pegawai.
                 </MessageStrip>
             )}
             {cekKini.status === "galat" && (cek?.kode

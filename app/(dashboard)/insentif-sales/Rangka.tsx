@@ -145,10 +145,10 @@ export function InsentifRangka({ halaman, permKeys, deskripsi, saringan, saringa
         <div className="fi-field" role="group" aria-labelledby={idPeriode}>
             <span className="fi-label" id={idPeriode}>Periode</span>
             <div style={{ display: "flex", gap: 8 }}>
-                <select className="fi-input" aria-label="Bulan" value={month} onChange={(e) => ubah({ year: String(year), month: e.target.value })}>
+                <select className="fi-input" aria-label="Bulan" style={{ minWidth: "7.25rem" }} value={month} onChange={(e) => ubah({ year: String(year), month: e.target.value })}>
                     {MONTH_LABELS.map((l, i) => <option key={l} value={i + 1}>{l}</option>)}
                 </select>
-                <select className="fi-input" aria-label="Tahun" style={{ maxWidth: "7rem" }} value={year} onChange={(e) => ubah({ year: e.target.value, month: String(month) })}>
+                <select className="fi-input" aria-label="Tahun" style={{ maxWidth: "5.5rem" }} value={year} onChange={(e) => ubah({ year: e.target.value, month: String(month) })}>
                     {opsiTahun.map((y) => <option key={y} value={y}>{y}</option>)}
                 </select>
             </div>

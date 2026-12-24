@@ -69,14 +69,13 @@ export default function ProsesDome({ data, bolehUbah, bolehRobot, onBerubah }: {
     const tunggu = sibuk ? "Robot sedang bekerja" : atur.macet ? "Robot Dome berhenti total; periksa lalu tekan Lanjutkan" : undefined;
 
     return (
-        <Section title="Kerjakan Dome" subtitle="cek kredit sampai despatch, lalu invoice-nya diambil robot faktur di bawah"
+        <Section title="Kerjakan Dome" subtitle="cek kredit sampai despatch, fakturnya diambil robot di bawah"
             actions={<StatusBadge tone={atur.macet ? "neg" : atur.aktif ? "pos" : "neu"}>{atur.macet ? "Berhenti total" : atur.aktif ? "Aktif" : "Mati"}</StatusBadge>}>
             <div className="fi-sect-in" style={{ display: "grid", gap: "var(--stack)" }}>
                 {galat && <MessageStrip tone="neg" title="Belum berhasil." onClose={() => setGalat(null)}>{galat}</MessageStrip>}
                 {atur.macet && (
                     <MessageStrip tone="neg" title={`Robot Dome berhenti total sejak ${jam(atur.macet.waktu)}.`}>
-                        {atur.macet.pesan} Simpanan ini sudah dikirim ke Dome tetapi tidak terbukti, jadi robot tidak mengulangnya sendiri. Periksa layar itu di Dome
-                        (selesaikan manual bila perlu), lalu tekan Lanjutkan.
+                        {atur.macet.pesan} Simpanan ke Dome tidak terbukti, jadi robot tidak mengulangnya sendiri. Periksa layar itu di Dome, selesaikan manual bila perlu, lalu tekan Lanjutkan.
                     </MessageStrip>
                 )}
                 {!atur.macet && t?.berhenti && (

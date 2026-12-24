@@ -174,7 +174,7 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                     <ul className="fi-list" style={{ display: "block" }} aria-label="Daftar grup">
                         {tampil.map((g) => (
                             <li key={g.id} className="fi-wl-row">
-                                <ListItem doc={`${g.permCount} izin · ${g.memberCount} anggota`} title={g.name} meta={g.description || undefined} current={g.id === pilihId} onClick={() => buka(g.id)}
+                                <ListItem nama={g.name} title={`${g.permCount} izin, ${g.memberCount} anggota`} meta={g.description || undefined} current={g.id === pilihId} onClick={() => buka(g.id)}
                                     badge={<StatusBadge tone={g.isPreset ? "neu" : "info"}>{g.isPreset ? "Preset" : "Custom"}</StatusBadge>} />
                             </li>
                         ))}
@@ -222,9 +222,9 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                     ]} />
                 <AnchorBar anchors={[{ id: "g-izin", label: "Izin" }, { id: "g-anggota", label: "Anggota" }, { id: "g-info", label: "Info" }, { id: "g-riwayat", label: "Riwayat" }]} />
                 {detailL.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang detail grup.">{detailL.error} Yang tampil hasil sebelumnya; simpan terkunci. <Button variant="tertiary" onClick={muatDetail}>Coba lagi</Button></MessageStrip>}
-                {det.group.isPreset && <MessageStrip tone="info">Grup preset: izinnya bisa diubah di sini, tetapi kembali ke bawaan bila seed preset dijalankan dengan reset.</MessageStrip>}
+                {det.group.isPreset && <MessageStrip tone="info">Grup bawaan: izinnya bisa diubah di sini, tetapi kembali seperti semula bila IT menyetel ulang grup bawaan.</MessageStrip>}
 
-                <Section id="g-izin" title="Izin" subtitle={`${nilai.perms.size} kunci aktif · label tugas; garis putus = kunci kapabilitas, dicentang satu per satu`}>
+                <Section id="g-izin" title="Izin" subtitle={`${nilai.perms.size} izin aktif. Izin bergaris putus-putus dicentang satu per satu.`}>
                     <div className="fi-sect-in">
                         {kunciSimpan && <p className="fi-small fi-why">Terkunci: {kunciSimpan}.</p>}
                         {usang.length > 0 && (
@@ -323,12 +323,12 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                     </div>
                 </Section>
 
-                <Section id="g-riwayat" title="Riwayat" subtitle="izin ditambah/dicabut, anggota, info; terbaru dulu">
+                <Section id="g-riwayat" title="Riwayat" subtitle="terbaru dulu">
                     <Riwayat key={`${det.group.id}-${versi}`} url={`/api/admin/groups/${det.group.id}/history`} sudut="grup" />
                 </Section>
 
                 <FooterToolbar message={berubah
-                    ? <span className="fi-sum"><b>+{sel.ditambah.length} −{sel.dicabut.length}</b> belum disimpan{infoBerubah ? " · info grup" : ""}</span>
+                    ? <span className="fi-sum"><b>{sel.ditambah.length} izin ditambah, {sel.dicabut.length} dicabut</b>, belum disimpan{infoBerubah ? " · info grup" : ""}</span>
                     : kunciSimpan ? <span className="fi-why">{kunciSimpan}</span> : undefined}>
                     {berubah && <Button variant="tertiary" onClick={() => setDraf(null)}>Batal perubahan</Button>}
                     <Button variant="primary" icon={<Save className="fi-icon" aria-hidden />} disabled={!berubah || Boolean(kunciSimpan) || (infoBerubah && !nilai.name.trim())}
@@ -347,7 +347,7 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                     <Link className="fi-btn fi-btn--secondary" href="/admin/users">User dan Izin</Link>
                     <Button variant="primary" icon={<Plus className="fi-icon" aria-hidden />} onClick={() => { setBaru({ nama: "", deskripsi: "" }); setDialog("baru"); }}>Grup baru…</Button>
                 </div>
-                <p>Izin per modul untuk setiap grup. Izin user = gabungan semua grupnya. Selisih izin ditampilkan sebelum disimpan dan tercatat di riwayat.</p>
+                <p>Izin setiap user adalah gabungan izin semua grupnya. Perubahan ditampilkan sebelum disimpan dan tercatat di riwayat.</p>
             </header>
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.teks} onClose={() => setPesan(null)} />}
             {grupL.status === "galat" && grupL.data && <MessageStrip tone="neg" title="Gagal memuat ulang grup.">{grupL.error} Daftar masih hasil sebelumnya. <Button variant="tertiary" onClick={cobaLagi}>Coba lagi</Button></MessageStrip>}
@@ -377,7 +377,7 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                 {sel.ditambah.length > 0 && (
                     <div>
                         <b className="fi-small">Ditambah ({sel.ditambah.length})</b>
-                        <ul aria-label="Izin ditambah" style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                        <ul className="fi-titik" aria-label="Izin ditambah">
                             {sel.ditambah.map((k) => <li key={k} className="fi-small">+ {permissionKeyLabel(k)}{CAPABILITY_KEYS.has(k) ? " (kunci kapabilitas)" : ""}</li>)}
                         </ul>
                     </div>
@@ -385,7 +385,7 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                 {sel.dicabut.length > 0 && (
                     <div>
                         <b className="fi-small">Dicabut ({sel.dicabut.length})</b>
-                        <ul aria-label="Izin dicabut" style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                        <ul className="fi-titik" aria-label="Izin dicabut">
                             {sel.dicabut.map((k) => <li key={k} className="fi-small">− {permissionKeyLabel(k)}</li>)}
                         </ul>
                     </div>
@@ -393,7 +393,7 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                 {izinBerubah && usang.length > 0 && (
                     <div>
                         <b className="fi-small">Kunci usang dibuang ({usang.length})</b>
-                        <ul aria-label="Kunci usang dibuang" style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                        <ul className="fi-titik" aria-label="Kunci usang dibuang">
                             {usang.map((k) => <li key={k} className="fi-small">− {permissionKeyLabel(k)} (usang, tidak dikenal registry)</li>)}
                         </ul>
                         <p className="fi-small fi-subtle">Ada di grup ini tetapi sudah tidak terdaftar. Dikirim tanpa kunci itu; tercatat dicabut di riwayat.</p>
@@ -401,7 +401,7 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                 )}
                 {cabutKelola && (
                     <MessageStrip tone="warn" title="Mencabut Kelola user (users.manage).">
-                        Anggota grup ini kehilangan pengelolaan user kecuali dari grup lain. Server menolak bila tidak tersisa admin aktif, atau bila akses Anda sendiri ikut hilang. Riwayat mencatat kunci yang dicabut dan siapa yang mencabutnya, bukan alasannya.
+                        Anggota grup ini kehilangan pengelolaan user kecuali dari grup lain. Server menolak bila tidak tersisa admin aktif atau akses Anda sendiri ikut hilang. Riwayat mencatat pencabutnya, bukan alasannya.
                     </MessageStrip>
                 )}
             </ConfirmDialog>
@@ -424,8 +424,8 @@ export default function AksesGrup({ aktorId }: { aktorId: string }) {
                 })}>
                 {perubahanRole.length > 0 && (
                     <MessageStrip tone="warn" title={`Role identitas lama berubah untuk ${perubahanRole.length} anggota.`}>
-                        <ul aria-label="Role identitas berubah" style={{ margin: "4px 0", paddingLeft: 18, listStyle: "disc" }}>{perubahanRole.map((t) => <li key={t}>{t}</li>)}</ul>
-                        Gerbang berbasis role (OPC, Klaim, Form Kontrol, dan sinkron Accurate bila akun sinkron khusus belum diatur) ikut berubah. Izin dari grup lain tidak berubah.
+                        <ul className="fi-titik" aria-label="Role identitas berubah">{perubahanRole.map((t) => <li key={t}>{t}</li>)}</ul>
+                        Akses OPC, Klaim, Form Kontrol, dan sinkron Accurate (bila akun sinkron khusus belum diatur) ikut berubah. Izin dari grup lain tetap.
                     </MessageStrip>
                 )}
             </ConfirmDialog>

@@ -18,7 +18,7 @@ import { useCallback, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CheckCheck, RefreshCw, Undo2 } from "lucide-react";
-import { Button, EmptyState, ErrorState, KeyValues, MessageStrip, Section, Skeleton, StatusBadge, VariantNote, type Tone } from "@/components/fiori/core";
+import { Button, EmptyState, ErrorState, KeyValues, MessageStrip, Section, Skeleton, StatusBadge, VariantNote, type Tone, Nama } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import { tanggalPanjang, tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { alasanIzinFk, ambilFk, hariIniWita, rentangWita, tulisFk, useNooMenunggu, type Scope } from "../shared";
@@ -26,6 +26,7 @@ import { isKodeNoo } from "@/lib/form-kontrol/noo-aturan";
 // Owner 16 Nov 2026: Merchandising nonaktif → angka "Merch 0/6" per kunjungan tidak ditampilkan (menyesatkan).
 import { MERCHANDISING_AKTIF } from "@/lib/form-kontrol/constants";
 import { KOSONG, waktuWita } from "@/lib/tampil";
+import { namaSaja } from "@/lib/nama";
 
 interface VisitRow {
     custCode: string; custName: string; status: string;
@@ -215,15 +216,14 @@ export default function DashboardSpv({ permKeys }: { permKeys: string[] }) {
                     <div className="fi-kc" data-tone={totals.submitted === rows.length ? "pos" : "warn"}><span>Laporan masuk</span><b>{totals.submitted}/{rows.length}</b></div>
                 </div>
                 <p className="fi-small fi-subtle">
-                    Diperbarui {waktuWita(data.diperbarui)} WITA ·{" "}
+                    Diperbarui {waktuWita(data.diperbarui)} WITA{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={() => { setSukses(""); muatDash(); }}>
                         <RefreshCw className="fi-icon" aria-hidden />Muat ulang
                     </button>
                 </p>
                 {/* Fakta tugas untuk SPV (cara membaca persentase); batasan "belum dari rute JKS" hanya di catatan varian Admin BL-28 (audit No 80, tinjauan K2). */}
                 <p className="fi-small fi-subtle">
-                    Persentase dihitung dari status rute yang tercatat hari itu (kunjungan dan &quot;Kirim status rute hari ini&quot;); toko yang belum disentuh
-                    dan belum dikirim statusnya tidak ikut terhitung.
+                    Persentase hanya menghitung toko yang status rutenya sudah tercatat hari itu.
                 </p>
                 {belumKirim.length === 0
                     ? <MessageStrip tone="pos" title="Semua salesman sudah mengirim laporan.">Data siap untuk briefing sore.</MessageStrip>
@@ -234,7 +234,7 @@ export default function DashboardSpv({ permKeys }: { permKeys: string[] }) {
                 {rows.some((r) => r.notOrder > 0) && (
                     <Section title="Bahan briefing sore" subtitle="toko tidak order hari ini">
                         <div className="fi-sect-in">
-                            <KeyValues items={rows.filter((r) => r.notOrder > 0).map((r) => [`${r.salesName} · ${r.salesCode}`, `${r.notOrder} toko`])} />
+                            <KeyValues items={rows.filter((r) => r.notOrder > 0).map((r) => [`${namaSaja(r.salesName)} · ${r.salesCode}`, `${r.notOrder} toko`])} />
                             <p className="fi-small fi-subtle">Total {totals.notOrder} toko tidak order. Wajib dibahas saat briefing.</p>
                         </div>
                     </Section>
@@ -280,8 +280,8 @@ export default function DashboardSpv({ permKeys }: { permKeys: string[] }) {
             <ConfirmDialog
                 open={ack !== null}
                 onClose={() => setAck(null)}
-                title={`Tandai laporan ${ack?.salesName ?? ""} sudah dibaca?`}
-                description="Salesman dan SM melihat bahwa laporan ini sudah Anda baca. Bila keliru, tanda ini bisa dibatalkan dari kartu salesman; keduanya tercatat atas nama Anda."
+                title={`Tandai laporan ${namaSaja(ack?.salesName ?? "")} sudah dibaca?`}
+                description="Salesman dan SM melihat laporan ini sudah Anda baca. Tercatat atas nama Anda dan bisa dibatalkan dari kartu salesman."
                 facts={ack ? [
                     ["Salesman", <span key="s">{ack.salesName} · <span className="fi-mono">{ack.salesCode}</span></span>],
                     ["Tanggal laporan", tanggalPendek(date)],
@@ -294,7 +294,7 @@ export default function DashboardSpv({ permKeys }: { permKeys: string[] }) {
                     const r = ack!;
                     await tulisFk("/api/form-kontrol/reports/ack", { body: { salesCode: r.salesCode, date }, gagal: "Laporan belum ditandai dibaca." });
                     setAck(null);
-                    setSukses(`Laporan ${r.salesName} ditandai sudah dibaca.`);
+                    setSukses(`Laporan ${namaSaja(r.salesName)} ditandai sudah dibaca.`);
                     muatDash();
                 }}
             />
@@ -303,7 +303,7 @@ export default function DashboardSpv({ permKeys }: { permKeys: string[] }) {
                 onClose={() => setBatal(null)}
                 tone="negative"
                 tag="Batalkan"
-                title={`Batalkan tanda dibaca laporan ${batal?.salesName ?? ""}?`}
+                title={`Batalkan tanda dibaca laporan ${namaSaja(batal?.salesName ?? "")}?`}
                 description="Laporan kembali berstatus Menunggu dibaca untuk salesman dan SM. Pembatalan tercatat atas nama Anda, bersama tanda dibaca sebelumnya."
                 facts={batal ? [
                     ["Salesman", <span key="s">{batal.salesName} · <span className="fi-mono">{batal.salesCode}</span></span>],
@@ -318,7 +318,7 @@ export default function DashboardSpv({ permKeys }: { permKeys: string[] }) {
                     const r = batal!;
                     await tulisFk("/api/form-kontrol/reports/ack", { body: { salesCode: r.salesCode, date, ack: false }, gagal: "Tanda dibaca belum dibatalkan." });
                     setBatal(null);
-                    setSukses(`Tanda dibaca laporan ${r.salesName} dibatalkan.`);
+                    setSukses(`Tanda dibaca laporan ${namaSaja(r.salesName)} dibatalkan.`);
                     muatDash();
                 }}
             />
@@ -349,7 +349,7 @@ function KartuSalesman({ r, kunci, onTandai, onBatal }: { r: SalesmanRow; kunci?
         <article className="fi-panel content-start" aria-label={r.salesName}>
             <header className="flex flex-wrap items-center gap-2">
                 <div className="min-w-0 flex-1">
-                    <h3 className="fi-title-3">{r.salesName}</h3>
+                    <h3 className="fi-title-3"><Nama tanpaKode>{r.salesName}</Nama></h3>
                     <span className="fi-mono fi-subtle">{r.salesCode}</span>
                 </div>
                 <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
@@ -384,7 +384,7 @@ function KartuSalesman({ r, kunci, onTandai, onBatal }: { r: SalesmanRow; kunci?
                                         ))}
                                     </span>
                                     <span className="min-w-0">
-                                        <b>{v.custName}</b>{v.luarRute && <> <StatusBadge tone="info">{isKodeNoo(v.custCode) ? "Toko baru (NOO)" : "Luar rute"}</StatusBadge></>}
+                                        <b><Nama>{v.custName}</Nama></b>{v.luarRute && <> <StatusBadge tone="info">{isKodeNoo(v.custCode) ? "Toko baru (NOO)" : "Luar rute"}</StatusBadge></>}
                                         {v.luarRute && v.alasanLuarRute && <span className="fi-sub">Alasan luar rute: {v.alasanLuarRute}</span>}
                                         <span className="fi-sub">
                                             {rentangWita(v.checkinAt, v.checkoutAt)} WITA · {v.durationMinutes !== null ? `${v.durationMinutes} mnt` : KOSONG}{MERCHANDISING_AKTIF ? ` · Merch ${v.merchDone}/${v.merchTotal}` : ""}

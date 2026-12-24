@@ -34,8 +34,7 @@ export default async function SesiAccuratePage({ searchParams }: { searchParams:
                             <a className="fi-btn fi-btn--secondary" href={returnTo}><ArrowLeft className="fi-icon" aria-hidden />Kembali ke {LABEL_RETURN_TO[returnTo]}</a>
                         )}
                     </div>
-                    <p>Masuk ke Accurate dengan akun Anda dan buka database tempat Anda bekerja. Faktur, pelunasan, dan posting yang Anda kirim
-                        memakai sesi ini atas nama Anda.</p>
+                    <p>Masuk ke Accurate dan buka database tempat Anda bekerja. Faktur, pelunasan, dan posting dikirim atas nama Anda.</p>
                 </header>
                 <SesiAccurate returnTo={returnTo} judul="Akun dan database" kabar={{ accurate: satu(sp.accurate), alasan: satu(sp.alasan) }} />
             </div>

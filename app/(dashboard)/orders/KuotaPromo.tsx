@@ -12,7 +12,7 @@ import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { Button, MessageStrip, Skeleton } from "@/components/fiori/core";
 import { FormField, useLoad, type Load } from "@/components/fiori/interactive";
-import { KOSONG, waktuWita } from "@/lib/tampil";
+import { KOSONG, tanggalWita, waktuWita } from "@/lib/tampil";
 import { fastapi, fastapiForm, pesanJawaban, sukses } from "./order-ui";
 
 type Surat = { surat_program: string; mulai: string; selesai: string; programs: { id: string; name: string; codes: string[] }[] };
@@ -74,9 +74,8 @@ export default function KuotaPromo({ permKeys }: { permKeys: string[] }) {
             <header className="fi-page-head">
                 <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Penjualan</span></li><li><Link href="/orders">Order Masuk</Link></li><li><span aria-current="page">Kuota Promo</span></li></ol></nav>
                 <div className="fi-page-bar"><h1>Kuota Promo</h1></div>
-                <p>Diskon sell-in yang sudah diterima saat membeli dari principal hanya boleh keluar sebanyak barang yang dibeli dengan diskon itu.
-                    Tiap order (Order Baru, Order Sales, tarikan) memotong sisa; baris yang melebihi sisa tidak mendapat diskon, bonus yang melebihi sisa tidak diberikan.
-                    Program berkuota = baris Summary yang keterangannya memuat &quot;kuota beli&quot;.</p>
+                <p>Diskon dari pembelian hanya boleh keluar sebanyak barang yang dibeli dengan diskon itu.</p>
+                <details><summary>Cara kuota dipotong</summary><p className="fi-small">Tiap order (Order Baru, Order Sales, tarikan) memotong sisa. Baris yang melebihi sisa tidak mendapat diskon, dan bonus yang melebihi sisa tidak diberikan. Program berkuota adalah baris Summary yang keterangannya memuat &quot;kuota beli&quot;.</p></details>
             </header>
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.teks} onClose={() => setPesan(null)} />}
 
@@ -89,7 +88,7 @@ export default function KuotaPromo({ permKeys }: { permKeys: string[] }) {
                 const tanpa = [...new Set(s.programs.flatMap((p) => p.codes))].filter((c) => !baris.some((k) => k.code === c));
                 return (
                     <section key={s.surat_program} className="fi-panel" aria-label={`Kuota ${s.surat_program}`}>
-                        <h2>{s.surat_program} <span className="fi-small fi-muted">{s.mulai} s.d. {s.selesai} · {s.programs.map((p) => p.name).join(", ")}</span></h2>
+                        <h2>{s.surat_program} <span className="fi-small fi-muted">{tanggalWita(s.mulai)} s.d. {tanggalWita(s.selesai)} · {s.programs.map((p) => p.name).join(", ")}</span></h2>
                         <div className="fi-tablescroll" tabIndex={0} role="group" aria-label={`Kuota ${s.surat_program}`}>
                             <table className="fi-table"><caption className="sr-only">Kuota per SKU</caption>
                                 <thead><tr><th>Kode</th><th className="text-right">Budget</th><th className="text-right">Terpakai</th><th className="text-right">Sisa</th><th>Sumber</th></tr></thead>
@@ -117,8 +116,7 @@ export default function KuotaPromo({ permKeys }: { permKeys: string[] }) {
                     <h2>Hitung budget dari Accurate</h2>
                     {!bolehAtur ? <p className="fi-small fi-why">Mengatur budget butuh izin ubah Summary.</p> : (
                         <>
-                            <p className="fi-small fi-muted">Unggah Rincian Faktur Pembelian dan Rincian Faktur Penjualan (cabang principal, dengan kolom Diskon %).
-                                Budget = qty beli yang diskonnya sesuai surat - qty jual berdiskon sama sebelum program mulai.</p>
+                            <p className="fi-small fi-muted">Unggah Rincian Faktur Pembelian dan Rincian Faktur Penjualan cabang principal, dengan kolom Diskon %. Budget = qty beli berdiskon sesuai surat, dikurangi qty yang terjual dengan diskon sama sebelum program mulai.</p>
                             <div className="flex flex-wrap items-end gap-3">
                                 <FormField label="Surat program" required>{(a) => (
                                     <select {...a} className="fi-input" value={pilihan} onChange={(e) => { setSurat(e.target.value); setHitung(null); }}>

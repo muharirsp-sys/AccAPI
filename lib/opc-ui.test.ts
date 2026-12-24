@@ -191,7 +191,7 @@ test("progres pengajuan: nomor tahap sama dengan Flow; berkas awal sebelum final
     assert.equal(draf.berkasAda, 1);
     const bayar = progresBatch(b({ status: "OM Approved", ...disetujuiOm, financeStatus: "Waiting Payment" }), [item({ kwt: true })]);
     assert.equal(bayar.tahap, 5); // Flow: Draf 1, SM 2, Klaim 3, OM 4, Bayar 5
-    assert.match(bayar.teksTahap, /^Tahap 5 dari 7/);
+    assert.match(bayar.teksTahap, /^Tahap 5 dari 7: menunggu bayar$/);
     const final = progresBatch(b({ status: "Paid", ...disetujuiOm, financeStatus: "Paid", finalStatus: "Waiting Claim Final Verification" }), [item({ kwt: true })]);
     assert.equal(final.berkasAda, 0); // ceklis final belum diisi Klaim, walau berkas awal ada
     assert.equal(progresBatch(b({ status: "Cancelled by OM", omStatus: "Cancelled" }), []).teksTahap, "Dibatalkan");

@@ -765,7 +765,7 @@ test("P0.4 tiga sumber: status Metode berbeda + Menunggu posting tidak wajib dij
     const m = main(page);
     const daftar = m.getByRole("list", { name: "Daftar orang" });
     await expect(daftar.getByRole("button", { name: /KDJ/ })).toContainText("Metode berbeda", NAV);
-    await expect(daftar.getByRole("button", { name: /KDR/ })).toContainText("Sales Rp 6.000.000 · Kasir Rp 6.000.000 · Incaso Rp 5.000.000");
+    await expect(daftar.getByRole("button", { name: /KDR/ })).toContainText("Sales Rp 6.000.000Kasir Rp 6.000.000Incaso Rp 5.000.000");
     await expect(kpi(page, "Laporan Sales")).toContainText("Rp 11.000.000");
     await expect(kpi(page, "Menunggu posting")).toContainText("Rp 1.000.000");
     await expect(kpi(page, "Selisih")).toContainText("0 belum dijelaskan");

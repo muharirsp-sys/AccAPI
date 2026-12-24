@@ -43,7 +43,7 @@ export default function Coverage() {
 
     return (
         <div className="space-y-4">
-            <p className="fi-small fi-muted">Toko JKS aktif yang dilayani lebih dari satu salesman untuk principal yang sama. Rute JKS berlaku sekarang, jadi pilihan bulan tidak berpengaruh di tab ini.</p>
+            <p className="fi-small fi-muted">Toko JKS aktif yang dilayani lebih dari satu salesman untuk principal yang sama. Memakai JKS sekarang, jadi pilihan bulan tidak berpengaruh.</p>
             <div className="flex flex-wrap items-end gap-3">
                 <FormField label="Principal">
                     {(a) => (
@@ -71,7 +71,7 @@ export default function Coverage() {
                         { key: "salesman", header: "Salesman", cell: (b) => <ul>{b.salesman.map((s) => <li key={s.salesCode}>{teksSalesman(s)}</li>)}</ul> },
                     ]}
                     mobileItem={(b) => (
-                        <ListItem doc={b.custName || b.custCode} meta={`${b.custCode} · ${b.principle}`} amount={`${b.salesman.length} salesman`}
+                        <ListItem nama={b.custName || b.custCode} meta={`${b.custCode} · ${b.principle}`} amount={`${b.salesman.length} salesman`}
                             title={<>{b.salesman.map((s) => <span key={s.salesCode} className="block">{teksSalesman(s)}</span>)}</>} />
                     )}
                 />

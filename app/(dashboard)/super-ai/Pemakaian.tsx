@@ -39,7 +39,7 @@ export default function Pemakaian() {
                     columns={[{ key: "nama", header: "Fitur", cell: (f) => FITUR[f].nama }, { key: "jadi", header: "Jadi bulan ini", align: "end", cell: (f) => angka(per(f)?.jadi ?? 0) }, { key: "token", header: "Per hasil", align: "end", secondary: true, cell: (f) => perHasil(per(f) ?? { jadi: 0, token: 0 }) },
                         { key: "status", header: "Status", cell: (f) => <StatusBadge tone={s.fitur[f] ? "pos" : "neu"}>{s.fitur[f] ? "Menyala" : "Mati"}</StatusBadge> },
                         { key: "aksi", header: "Tindakan", cell: (f) => <Button aria-label={`${s.fitur[f] ? "Matikan" : "Nyalakan"} ${FITUR[f].nama}`} onClick={() => setUbah(f)}>{s.fitur[f] ? "Matikan…" : "Nyalakan…"}</Button> }]}
-                    mobileItem={(f) => <div><ListItem doc={FITUR[f].nama} title="" meta={`${angka(per(f)?.jadi ?? 0)} jadi bulan ini`} badge={<StatusBadge tone={s.fitur[f] ? "pos" : "neu"}>{s.fitur[f] ? "Menyala" : "Mati"}</StatusBadge>} /><span className="fi-btnrow px-3"><Button aria-label={`${s.fitur[f] ? "Matikan" : "Nyalakan"} ${FITUR[f].nama}`} onClick={() => setUbah(f)}>{s.fitur[f] ? "Matikan…" : "Nyalakan…"}</Button></span></div>} />
+                    mobileItem={(f) => <div><ListItem nama={FITUR[f].nama} meta={`${angka(per(f)?.jadi ?? 0)} jadi bulan ini`} badge={<StatusBadge tone={s.fitur[f] ? "pos" : "neu"}>{s.fitur[f] ? "Menyala" : "Mati"}</StatusBadge>} /><span className="fi-btnrow px-3"><Button aria-label={`${s.fitur[f] ? "Matikan" : "Nyalakan"} ${FITUR[f].nama}`} onClick={() => setUbah(f)}>{s.fitur[f] ? "Matikan…" : "Nyalakan…"}</Button></span></div>} />
             </Section>
             <Section id="hasil" title="Hasil bulan ini" subtitle={`${angka(d.sebab.reduce((n, x) => n + x.n, 0))} permintaan`}><div className="fi-sect-in grid gap-3">
                 {d.sebab.length === 0 ? <p className="fi-small fi-muted">Belum ada permintaan ke AI bulan ini.</p> : <KeyValues items={[...d.sebab].sort((a, z) => z.n - a.n).map((x) => [SEBAB[x.hasil] ?? x.hasil, angka(x.n)])} />}
@@ -47,7 +47,7 @@ export default function Pemakaian() {
             </div></Section>
             {d.peran.length > 0 && <Section id="peran" title="Menurut peran bulan ini">
                 <ResponsiveTable<Data["peran"][number]> title="Menurut peran" rows={d.peran} rowKey={(p) => p.peran} empty={{ title: "Belum ada pemakaian" }} columns={[{ key: "peran", header: "Peran", cell: (p) => p.peran }, { key: "jadi", header: "Penjelasan jadi", align: "end", cell: (p) => angka(p.jadi) }, { key: "token", header: "Token", align: "end", cell: (p) => angka(p.token) }]}
-                    mobileItem={(p) => <ListItem doc={p.peran} title="" meta={`${angka(p.jadi)} penjelasan`} amount={`${angka(p.token)} token`} />} />
+                    mobileItem={(p) => <ListItem nama={p.peran} meta={`${angka(p.jadi)} penjelasan`} amount={`${angka(p.token)} token`} />} />
             </Section>}
             {ubah && <ConfirmDialog open onClose={() => setUbah(null)} title={`${s.fitur[ubah] ? "Matikan" : "Nyalakan"} ${FITUR[ubah].nama.toLowerCase()}?`} factsAlign="start" confirmLabel={s.fitur[ubah] ? "Matikan" : "Nyalakan"}
                 facts={s.fitur[ubah] ? [["Akibat", "Layarnya tetap jalan. Penjelasannya memakai aturan AccAPI, tanpa AI"]] : [["Yang dikirim", "Angka dan pertanyaan yang sudah disamarkan. Nama orang, toko, kontak, dan nomor dokumen diganti kode"], ["Akibat", "Memakai kuota token perusahaan"]]}

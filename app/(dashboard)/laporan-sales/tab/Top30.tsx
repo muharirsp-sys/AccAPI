@@ -40,7 +40,7 @@ function Tabel({ judul, judulKode, rows, memuat }: { judul: string; judulKode: s
         <ResponsiveTable
             title={judul} count={memuat && rows.length === 0 ? undefined : rows.length} columns={kolom(judulKode)} rows={rows} rowKey={(r) => `${r.kode}|${r.nama}`}
             status={memuat ? "memuat" : "siap"} empty={{ title: "Tidak ada data" }}
-            mobileItem={(r) => <ListItem doc={`#${r.peringkat} · ${r.kode}`} amount={rp(r.nilai)} title={r.nama} meta={`${qtyTeks(r)} · ${angka(r.faktur)} faktur`} />}
+            mobileItem={(r) => <ListItem nama={`${r.peringkat}. ${r.nama}`} amount={rp(r.nilai)} title={r.kode} meta={`${qtyTeks(r)} · ${angka(r.faktur)} faktur`} />}
         />
     );
 }
@@ -89,9 +89,8 @@ export default function Top30({ bulan }: PropsTab) {
             )}
             {principle && <p className="fi-help">Principal faktur: faktur campur principal dihitung utuh pada satu principal, jadi produk principal lain di faktur yang sama ikut terhitung.</p>}
             {data && tidakSetara > 0 && (
-                <MessageStrip tone="info" title="Sebagian qty belum setara KRT">
-                    Qty dikonversi ke KRT memakai satuan master barang Accurate. {angka(data.tidakSetaraKrt.produk)} produk dan {angka(data.tidakSetaraKrt.pelanggan)} pelanggan
-                    tidak punya satuan KRT atau satuannya tak dikenal di master, jadi qty-nya apa adanya dan tidak ikut urut Qty.
+                <MessageStrip tone="info" title="Sebagian qty belum setara KRT.">
+                    {angka(data.tidakSetaraKrt.produk)} produk dan {angka(data.tidakSetaraKrt.pelanggan)} pelanggan tidak punya satuan KRT di master barang. Qty-nya tampil apa adanya dan tidak ikut urut Qty.
                 </MessageStrip>
             )}
             {kosong && urut === "qty" && tidakSetara > 0 ? (

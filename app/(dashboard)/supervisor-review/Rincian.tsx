@@ -10,7 +10,7 @@
 
 import type { Ref } from "react";
 import { MessageCircle } from "lucide-react";
-import { Button, EmptyState, StatusBadge } from "@/components/fiori/core";
+import { Button, EmptyState, StatusBadge, Nama } from "@/components/fiori/core";
 import { JARAK_JAUH_M, type BarisSalesman, type Kunjungan } from "@/lib/supervisor-review/kontrak";
 import { KOSONG, waktuWita } from "@/lib/tampil";
 import { rentangWita } from "../form-kontrol/shared";
@@ -78,7 +78,7 @@ function LabelKunjungan({ k }: { k: Kunjungan }) {
     );
 }
 
-const Toko = ({ k }: { k: Kunjungan }) => <><b className="fi-small">{k.namaToko}</b><span className="fi-codes">{k.custCode}</span><LabelKunjungan k={k} /></>;
+const Toko = ({ k }: { k: Kunjungan }) => <><b className="fi-small"><Nama tanpaKode>{k.namaToko}</Nama></b><span className="fi-codes">{k.custCode}</span><LabelKunjungan k={k} /></>;
 const Ec = ({ k }: { k: Kunjungan }) => (k.ec ? <span role="img" aria-label="EC">✓</span> : <span className="fi-subtle">{KOSONG}</span>);
 
 /** Rincian kunjungan satu salesman: tabel (desktop) atau kartu (ponsel) + subtotal. `rows` sudah disaring per salesCode. */

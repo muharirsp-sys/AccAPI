@@ -7,7 +7,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { Button, EmptyState, ErrorState, MessageStrip, Section, Skeleton, StatusBadge } from "@/components/fiori/core";
+import { Button, EmptyState, ErrorState, MessageStrip, Section, Skeleton, StatusBadge, Nama } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import { BUTIR_OUTLET, labelKondisi, labelKondisiRetur, type AlasanDicek, type CekOutlet } from "@/lib/form-kontrol/saran-stok";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
@@ -30,7 +30,7 @@ export default function TabTindakLanjut() {
 /** P1.4: tugas dan pendampingan dari temuan Kinerja Sales. Dibuat di rincian Sales, ditinjau di sini. */
 function TindakanTim() {
     return (
-        <Section id="tindakan-tim" title="Tugas dan pendampingan" subtitle="Dibuat dari rincian Sales di tab Kinerja Sales. Yang berjalan lebih dulu, lalu yang ditutup 60 hari terakhir.">
+        <Section id="tindakan-tim" title="Tugas dan pendampingan" subtitle="Dibuat di Kinerja Sales. Yang masih berjalan lebih dulu.">
             <div className="fi-sect-in"><DaftarTindakan tanpaIzin={useIzinFk("submit")} kosong="Buka rincian Sales di tab Kinerja Sales untuk membuatnya." /></div>
         </Section>
     );
@@ -57,7 +57,7 @@ function DaftarTindakLanjut() {
                             <div className="min-w-0 grid gap-0.5" style={{ flex: "1 1 18rem" }}>
                                 <b style={{ overflowWrap: "anywhere" }}>{r.namaBarang}</b>
                                 <span className="fi-small">{r.jumlah} {r.satuan}, {labelKondisiRetur(r.kondisi).toLowerCase()}{r.kedaluwarsa ? `, kedaluwarsa ${tanggalPendek(r.kedaluwarsa)}` : ""}{r.batch ? `, batch ${r.batch}` : ""}</span>
-                                <span className="fi-codes">{r.custName} · {r.principle} · {r.salesCode} · {tanggalPendek(r.tanggal)}</span>
+                                <span className="fi-codes"><Nama>{r.custName}</Nama> · {r.principle} · {r.salesCode} · {tanggalPendek(r.tanggal)}</span>
                                 {r.keterangan && <span className="fi-small">{r.keterangan}</span>}
                                 <span className="fi-small fi-muted">Faktur yang memuat barang ini: {r.kandidatFaktur.join(", ") || "tidak ditemukan"}. <a href={r.fotoUrl} target="_blank" rel="noopener noreferrer">Lihat foto</a></span>
                                 {r.jumlahDisetujui !== null && <span className="fi-small">Disetujui {r.jumlahDisetujui} dari {r.jumlah} {r.satuan}{r.catatanPutusan ? `. ${r.catatanPutusan}` : ""}</span>}
@@ -73,7 +73,7 @@ function DaftarTindakLanjut() {
                 {d.toko.length === 0 ? <EmptyState title="Tidak ada toko yang perlu ditinjau" /> : (
                     <ul aria-label="Toko perlu ditinjau" style={{ listStyle: "none", margin: 0, padding: 0 }}>{d.toko.map((t) => (
                         <li key={`${t.salesCode}|${t.custCode}|${t.principle}`} className="flex flex-wrap items-center justify-between gap-2" style={{ borderTop: "1px solid var(--line)", padding: "12px 0" }}>
-                            <div className="min-w-0"><b>{t.custName}</b><span className="fi-codes">{t.custCode} · {t.principle} · {t.salesName} · {tanggalPendek(t.terakhir)}</span>{t.catatan && <span className="fi-small" style={{ display: "block" }}>{t.catatan}</span>}</div>
+                            <div className="min-w-0"><b><Nama tanpaKode>{t.custName}</Nama></b><span className="fi-codes">{t.custCode} · {t.principle} · <Nama>{t.salesName}</Nama> · {tanggalPendek(t.terakhir)}</span>{t.catatan && <span className="fi-small" style={{ display: "block" }}>{t.catatan}</span>}</div>
                             <StatusBadge tone="warn">{labelKondisi(t.kondisi)}{t.kali > 1 ? `, ${t.kali} kali` : ""}</StatusBadge>
                         </li>))}</ul>
                 )}
@@ -84,7 +84,7 @@ function DaftarTindakLanjut() {
                 {d.outlet.length === 0 ? <EmptyState title="Tidak ada outlet yang perlu tindakan" /> : (
                     <ul aria-label="Outlet perlu tindakan" style={{ listStyle: "none", margin: 0, padding: 0 }}>{d.outlet.map((o) => (
                         <li key={`${o.salesCode}|${o.custCode}|${o.principle}|${o.tanggal}`} style={{ borderTop: "1px solid var(--line)", padding: "12px 0" }}>
-                            <b>{o.custName}</b><span className="fi-codes">{o.custCode} · {o.principle} · {o.salesName} · {tanggalPendek(o.tanggal)}</span>
+                            <b><Nama tanpaKode>{o.custName}</Nama></b><span className="fi-codes">{o.custCode} · {o.principle} · <Nama>{o.salesName}</Nama> · {tanggalPendek(o.tanggal)}</span>
                             {o.isi.filter((x) => x.hasil === "perlu_tindakan").map((x) => <p key={x.butir} className="fi-small" style={{ margin: "4px 0 0" }}>{BUTIR_OUTLET.find((b) => b.kode === x.butir)?.label}: {x.catatan}{x.fotoUrl && <> <a href={x.fotoUrl} target="_blank" rel="noopener noreferrer">Lihat foto</a></>}</p>)}
                         </li>))}</ul>
                 )}
@@ -94,7 +94,7 @@ function DaftarTindakLanjut() {
                 <div className="fi-sect-in">
                 {(d.alasan ?? []).length === 0 ? <EmptyState title="Tidak ada alasan yang perlu dicek" /> : (
                     <ul aria-label="Alasan perlu dicek" style={{ listStyle: "none", margin: 0, padding: 0 }}>{d.alasan!.map((a) => (
-                        <li key={`${a.salesCode}|${a.jenis}`} style={{ borderTop: "1px solid var(--line)", padding: "12px 0" }}><b>{a.jenis}</b><span className="fi-codes">{a.salesName}</span><span className="fi-small">{a.kalimat}</span></li>))}</ul>)}
+                        <li key={`${a.salesCode}|${a.jenis}`} style={{ borderTop: "1px solid var(--line)", padding: "12px 0" }}><b>{a.jenis}</b><span className="fi-codes"><Nama>{a.salesName}</Nama></span><span className="fi-small">{a.kalimat}</span></li>))}</ul>)}
                 </div>
             </Section>
             <ConfirmDialog open={putus !== null} onClose={() => setPutus(null)} title={`Putuskan retur ${putus?.r.namaBarang ?? ""}`} description={`${putus?.r.custName ?? ""} mengajukan ${putus?.r.jumlah ?? 0} ${putus?.r.satuan ?? ""}. Isi 0 untuk menolak.`}

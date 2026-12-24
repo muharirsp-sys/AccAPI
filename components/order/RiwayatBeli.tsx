@@ -182,8 +182,7 @@ function Panel({ pelanggan, tanggal, peran, baris, onTambah }: Props) {
                     <p className="fi-small fi-muted" style={{ margin: "8px 0 0" }}>
                         Rata-rata = jumlah dibeli ÷ {angka(r.jendela.bulanTeramati)} bulan
                         {r.ringkasan.dataSejak && r.ringkasan.dataSejak > r.jendela.dari ? ` (data toko ini baru ada sejak ${tanggalPendek(r.ringkasan.dataSejak)})` : ` (sejak ${sejak})`}.
-                        Bonus promo tidak dihitung; retur belum dikurangkan. Saran Tambah = rata-rata per bulan − stok toko (satuan yang sama),
-                        dibulatkan ke atas{wajibStok ? "; stok toko wajib diisi, 0 bila habis" : "; stok toko kosong = 0"}. Jumlahnya bisa diubah di baris order.
+                        Bonus promo tidak dihitung; retur belum dikurangkan. Saran Tambah = rata-rata − stok toko, dibulatkan ke atas{wajibStok ? "; stok toko wajib diisi, 0 bila habis" : "; stok toko kosong = 0"}. Jumlahnya bisa diubah di baris order.
                     </p>
                 )}
             </div>

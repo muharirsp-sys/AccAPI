@@ -52,7 +52,7 @@ export default function KamusKpi({ angkaAwal }: { angkaAwal: boolean }) {
                             { key: "pemilik", header: "Penanggung jawab", secondary: true, cell: (x) => PEMILIK[x.pemilik] },
                             { key: "status", header: "Status", cell: (x) => <StatusBadge tone={NADA[x.status]}>{LABEL_DEFINISI[x.status]}</StatusBadge> },
                         ]}
-                        mobileItem={(x) => <ListItem doc={x.nama} title={x.arti} meta={PEMILIK[x.pemilik]} badge={<StatusBadge tone={NADA[x.status]}>{LABEL_DEFINISI[x.status]}</StatusBadge>} />}
+                        mobileItem={(x) => <ListItem nama={x.nama} title={x.arti} meta={PEMILIK[x.pemilik]} badge={<StatusBadge tone={NADA[x.status]}>{LABEL_DEFINISI[x.status]}</StatusBadge>} />}
                         rincian={{ nama: (x) => x.nama, isi: (x) => (
                             <div className="grid gap-3" style={{ padding: "8px 0" }}>
                                 <KeyValues align="start" items={[["Rumus", x.rumus], ["Sumber", x.sumber], ["Periode", x.periode], ["Diperbarui", x.pembaruan], ["Pengecualian", x.pengecualian], ["Dipakai di", x.dipakai], ["Versi", `${x.versi}, berlaku ${tanggalWita(x.berlaku)}`],

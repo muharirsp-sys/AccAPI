@@ -444,7 +444,7 @@ test.describe("putaran 2 — salesman 390 px", () => {
         await page.goto("/form-kontrol?tab=ao", NAV);
         await page.getByRole("button", { name: "Batalkan kunjungan TOKO BARU A" }).click(NAV);
         const d = page.getByRole("dialog", { name: "Batalkan kunjungan TOKO BARU A?" });
-        await expect(d).toContainText("pengajuan toko baru TETAP menunggu SPV");
+        await expect(d).toContainText("Pengajuan toko barunya tetap menunggu SPV");
         await expect(d).toContainText("Toko baru (NOO) · hari ini");
         await expect(d).not.toContainText("Luar rute · hari ini");
     });

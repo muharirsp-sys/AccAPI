@@ -39,7 +39,7 @@ export default function AkunSiapi() {
     };
 
     return (
-        <Section id="akun-siapi" title="Akun SIAPI (ABC)" subtitle="robot ABCPI login ke siapi.id dengan akun ini · password disimpan terenkripsi"
+        <Section id="akun-siapi" title="Akun SIAPI (ABC)" subtitle="dipakai robot ABCPI untuk masuk siapi.id, password disimpan terenkripsi"
             actions={a && !ganti ? <Button onClick={() => setGanti(true)}>Ganti akun</Button> : undefined}>
             <div className="fi-sect-in">
                 {akun.status === "galat" && <MessageStrip tone="neg" title="Akun SIAPI tidak terbaca.">{akun.error}</MessageStrip>}

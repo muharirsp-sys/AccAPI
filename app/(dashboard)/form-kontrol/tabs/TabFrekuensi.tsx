@@ -116,8 +116,8 @@ export default function TabFrekuensi({ scope }: { scope: Scope }) {
                     onRetry={muatUlang}
                     empty={{ title: "Tidak ada toko JKS aktif untuk salesman dan principal ini", message: "Periksa kode sales atau impor JKS lebih dulu." }}
                     mobileItem={(r) => (
-                        <ListItem doc={<span className="fi-mono">{r.custCode}</span>} amount={<span className="fi-tnum">{r.actualVisits}× / {r.visitFrequency}×</span>}
-                            title={r.custName} meta={labelPola(r.mingguPattern)}
+                        <ListItem nama={r.custName} amount={<span className="fi-tnum">{r.actualVisits}× / {r.visitFrequency}×</span>}
+                            title={r.custCode} meta={labelPola(r.mingguPattern)}
                             badge={r.overVisit ? <StatusBadge tone="warn">Kunjungan berlebih</StatusBadge> : <StatusBadge tone="pos">Normal</StatusBadge>} />
                     )}
                 />

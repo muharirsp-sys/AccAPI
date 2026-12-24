@@ -41,7 +41,7 @@ function PanelTelusur({ periode, sampai, awal, onTutup }: { periode: string; sam
                 columns={[{ key: "nama", header: dokumen || kini.jenis === "retur" ? "Dokumen" : "Nama", cell: (x) => <>{dokumen ? <a href={`/faktur?q=${encodeURIComponent(x.kode)}`} target="_blank" rel="noreferrer">{x.kode}</a> : nama(x)}<span className="fi-codes">{dokumen ? x.nama : x.kode}</span></> },
                     { key: "rincian", header: "Keterangan", secondary: true, cell: (x) => <>{x.rincian}{x.golongan && <> <StatusBadge tone={x.golongan === "bertarget" ? "pos" : "neu"}>{GOLONGAN[x.golongan]}</StatusBadge></>}</> },
                     { key: "nilai", header: nilaiPajak ? "Nilai termasuk PPN" : "Value", align: "end", cell: (x) => <span className="fi-tnum">{rp(x.nilai)}</span> }]}
-                mobileItem={(x) => { const l = lanjut(x); return <ListItem doc={dokumen ? x.kode : x.nama} amount={rp(x.nilai)} title={dokumen ? x.nama : undefined} meta={x.rincian} {...(l ? { onClick: () => setJejak([...jejak, l]) } : dokumen ? { href: `/faktur?q=${encodeURIComponent(x.kode)}` } : {})} />; }} />
+                mobileItem={(x) => { const l = lanjut(x); return <ListItem {...(dokumen ? { doc: x.kode, title: x.nama } : { nama: x.nama })} amount={rp(x.nilai)} meta={x.rincian} {...(l ? { onClick: () => setJejak([...jejak, l]) } : dokumen ? { href: `/faktur?q=${encodeURIComponent(x.kode)}` } : {})} />; }} />
         </Section>
     );
 }
@@ -59,7 +59,7 @@ function PanelTerbitan({ id, kini, onTutup }: { id: number; kini: Data; onTutup:
             <ResponsiveTable<Beda> title="Perubahan sejak terbit" count={beda.length} rows={beda} rowKey={(b) => `${b.principal}|${b.kolom}`} empty={{ title: "Belum ada angka yang berubah sejak laporan ini terbit" }}
                 columns={[{ key: "p", header: "Principal", cell: (b) => <>{namaP(b)}<span className="fi-codes">{KOLOM_BANDING[b.kolom]}</span></> }, { key: "lama", header: "Saat terbit", align: "end", cell: (b) => <span className="fi-tnum">{nilai(b, b.lama)}</span> },
                     { key: "kini", header: "Sekarang", align: "end", cell: (b) => <span className="fi-tnum">{nilai(b, b.kini)}</span> }, { key: "beda", header: "Dampak", align: "end", cell: (b) => <span className="fi-tnum">{b.lama === null || b.kini === null ? BELUM : nilai(b, b.kini - b.lama)}</span> }]}
-                mobileItem={(b) => <ListItem doc={namaP(b)} amount={nilai(b, b.kini)} title={KOLOM_BANDING[b.kolom]} meta={`Saat terbit ${nilai(b, b.lama)}`} />} />
+                mobileItem={(b) => <ListItem nama={namaP(b)} amount={nilai(b, b.kini)} title={KOLOM_BANDING[b.kolom]} meta={`Saat terbit ${nilai(b, b.lama)}`} />} />
             <span><Button onClick={onTutup}>Tutup laporan</Button></span>
         </div>
     );
@@ -108,13 +108,13 @@ export default function Rekonsiliasi() {
                         columns={[{ key: "p", header: "Principal", cell: (x) => <Button variant="tertiary" aria-label={`Buka ${namaP(x)}`} onClick={() => { setPrincipal(x.principal); setTelusur(null); }}>{namaP(x)}</Button> }, { key: "value", header: "Value", align: "end", cell: (x) => <span className="fi-tnum">{rp(x.dpp)}</span> },
                             { key: "retur", header: "Retur", align: "end", secondary: true, cell: (x) => <span className="fi-tnum">{rp(x.retur)}</span> }, { key: "bersih", header: "Bersih termasuk PPN", align: "end", secondary: true, cell: (x) => <span className="fi-tnum">{rp(turunan(x).bersih)}</span> },
                             { key: "ao", header: "AO", align: "end", cell: (x) => <span className="fi-tnum">{angka(x.ao)}</span> }, { key: "tumbuh", header: "Dibanding bulan lalu", align: "end", secondary: true, cell: (x) => <span className="fi-tnum">{tumbuh(turunan(x).tumbuh)}</span> }]}
-                        mobileItem={(x) => <ListItem doc={namaP(x)} amount={rp(x.dpp)} title={`AO ${angka(x.ao)}, retur ${rp(x.retur)}`} meta="Dibanding bulan lalu" badge={<span>{tumbuh(turunan(x).tumbuh)}</span>} onClick={() => { setPrincipal(x.principal); setTelusur(null); }} />} />
+                        mobileItem={(x) => <ListItem nama={namaP(x)} amount={rp(x.dpp)} title={`AO ${angka(x.ao)}, retur ${rp(x.retur)}`} meta="Dibanding bulan lalu" badge={<span>{tumbuh(turunan(x).tumbuh)}</span>} onClick={() => { setPrincipal(x.principal); setTelusur(null); }} />} />
                 </Section>}
                 {!semua && b.principal && !telusur && <span className="fi-btnrow"><Button variant="primary" onClick={() => mulai("sales", b.principal, namaP(b))}>Telusur Value sampai faktur</Button>{b.dokumenRetur > 0 && <Button onClick={() => mulai("retur", b.principal, `Retur ${namaP(b)}`)}>Lihat {angka(b.dokumenRetur)} dokumen retur</Button>}</span>}
                 {telusur && <PanelTelusur key={`${periode}|${telusur.jenis}|${telusur.principal}`} periode={periode} sampai={d.sampai} awal={telusur} onTutup={() => setTelusur(null)} />}
                 <Section id="terbitan" title="Laporan terbit" subtitle={j.terbitan.length ? `${j.terbitan.length} terbitan untuk ${namaBulan(periode)}` : undefined} actions={j.bolehTerbit ? <Button onClick={() => setTerbit(true)}>Terbitkan laporan…</Button> : undefined}>
                     {j.terbitan.length === 0 ? <EmptyState title="Belum ada laporan terbit" message="Laporan yang terbit menyimpan angka dan definisi saat itu, jadi koreksi sesudahnya tetap kelihatan." />
-                        : <ul aria-label="Laporan terbit" style={{ listStyle: "none", padding: 0, margin: 0 }}>{j.terbitan.map((x) => <li key={x.id}><ListItem doc={`Terbitan ${x.ke}`} title={`${x.nama}, ${waktuWita(x.pada)}`} meta={`Data sampai ${tanggalWita(x.sampai)}`} current={buka === x.id} onClick={() => setBuka(buka === x.id ? null : x.id)} />
+                        : <ul aria-label="Laporan terbit" style={{ listStyle: "none", padding: 0, margin: 0 }}>{j.terbitan.map((x) => <li key={x.id}><ListItem nama={`Terbitan ${x.ke}`} title={`${x.nama}, ${waktuWita(x.pada)}`} meta={`Data sampai ${tanggalWita(x.sampai)}`} current={buka === x.id} onClick={() => setBuka(buka === x.id ? null : x.id)} />
                             {buka === x.id && <div className="fi-sect-in"><PanelTerbitan id={x.id} kini={d} onTutup={() => setBuka(null)} /></div>}</li>)}</ul>}
                 </Section>
             </div>

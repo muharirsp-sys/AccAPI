@@ -17,7 +17,7 @@ import { labelTipe } from "@/lib/off-program-control/program-type";
 import { canReviewClaim } from "@/lib/off-program-control/workflow";
 import { matchesSearch, normalizeSearchText } from "@/lib/off-program-control/search";
 import { rupiah } from "@/lib/promo-ui";
-import { KOSONG } from "@/lib/tampil";
+import { KOSONG, kecilAwal } from "@/lib/tampil";
 
 export { waktuWita } from "@/lib/tampil";
 
@@ -541,8 +541,8 @@ export function progresBatch(b: Parameters<typeof infoTahap>[0], items: ItemOpc[
     const ke = info.posisi + 1;
     const teksTahap = info.kunci === "dibatalkan" ? "Dibatalkan"
         : info.kunci === "selesai" ? `Selesai, tahap ${dari} dari ${dari}`
-        : info.posisi === 0 ? `Tahap 1 dari ${dari}: ${info.label.toLowerCase()}, belum dikirim ke Sales Manager`
-        : `Tahap ${ke} dari ${dari}: ${info.label.toLowerCase()}`;
+        : info.posisi === 0 ? `Tahap 1 dari ${dari}: ${kecilAwal(info.label)}, belum dikirim ke Sales Manager`
+        : `Tahap ${ke} dari ${dari}: ${kecilAwal(info.label)}`;
     const final = ["final", "selesai"].includes(info.kunci);
     const punya = (i: ItemOpc) => (final
         ? Boolean(i.finalKwt || i.finalSkp || i.finalFp || i.finalPc || i.finalFoto || i.finalRekap || i.finalOthers)

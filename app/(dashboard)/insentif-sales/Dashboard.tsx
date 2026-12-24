@@ -13,7 +13,7 @@
 import { useMemo, type ReactNode } from "react";
 import Link from "next/link";
 import { RefreshCw } from "lucide-react";
-import { Button, EmptyState, ErrorState, ListItem, MessageStrip, ResponsiveTable, Section, Skeleton, type Column } from "@/components/fiori/core";
+import { Button, EmptyState, ErrorState, ListItem, MessageStrip, ResponsiveTable, Section, Skeleton, type Column, Nama } from "@/components/fiori/core";
 import { FormField, type Load } from "@/components/fiori/interactive";
 import { DEFAULT_KONSTANTA, type Konstanta } from "@/lib/insentif-konstanta";
 import { HALAMAN, halamanTerlihat, sebabNol, formatPctText, formatQty, formatRatio, type ApiRow } from "@/lib/insentif-ui";
@@ -64,8 +64,7 @@ export default function Dashboard({ permKeys }: { permKeys: string[] }) {
     // Konstanta tersimpan tak terbaca: server menghitung dengan BAWAAN (konstantaSumber "gagal_baca") — angka tampil, berlabel sementara.
     const stripSementara = d?.konstantaSumber === "gagal_baca" && (
         <MessageStrip tone="neg" title="Angka sementara.">
-            Konstanta insentif tersimpan gagal dibaca; nominal di halaman ini dihitung dengan angka bawaan dan bisa berubah setelah Pengaturan
-            terbaca. Jangan dipakai untuk membayar.
+            Pengaturan insentif gagal dibaca, jadi nominal memakai angka bawaan dan bisa berubah. Jangan dipakai untuk membayar.
         </MessageStrip>
     );
     let isi: ReactNode;
@@ -139,7 +138,7 @@ function Kosong({ d, label, saringanAktif, hrefData, reset }: { d: DashboardData
     }
     if (cakupan.dibatasi && !cakupan.jumlahKode) {
         return <EmptyState title="Belum ada salesman dalam cakupan Anda"
-            message={`Identitas hierarki Anda: ${cakupan.identitas?.role?.toUpperCase() ?? "-"} "${cakupan.identitas?.name ?? "belum diisi"}". Tidak ada kode sales yang cocok untuk periode ini. Pastikan penulisannya sama persis dengan kolom SPV/SM di file target.`} />;
+            message={`Akun Anda tercatat sebagai ${cakupan.identitas?.role?.toUpperCase() ?? "-"} "${cakupan.identitas?.name ?? "belum diisi"}", tetapi tidak ada kode sales yang cocok untuk periode ini. Samakan penulisannya dengan kolom SPV/SM di file target.`} />;
     }
     const keData = hrefData ? <Link className="fi-btn fi-btn--primary" href={hrefData}>Buka Data periode</Link> : undefined;
     if (progressFeed?.progressKeys && !progressFeed.targetKeys) {
@@ -195,9 +194,7 @@ function Ringkasan({ rows, tg, label, spv, sm, month, year, saringanAktif }: {
             <CatatanTimeGone tg={tg} label={label} />
             {berjalan && (
                 <MessageStrip tone="info" title="Periode berjalan: nilai sementara.">
-                    Insentif sudah dihitung bagi yang mencapai ambang (sales minimal {formatPctText(k.gt.ambangBayar * 100)} per komponen, SPV{" "}
-                    {formatPctText(k.spv.ambang * 100)} per principal, SM {formatPctText(k.sm.ambang1 * 100)} total); nilainya bisa berubah setiap hari
-                    sampai akhir bulan.
+                    Yang dihitung baru yang mencapai ambang: sales {formatPctText(k.gt.ambangBayar * 100)} per komponen, SPV {formatPctText(k.spv.ambang * 100)} per principal, SM {formatPctText(k.sm.ambang1 * 100)} total. Nilainya bisa berubah sampai akhir bulan.
                 </MessageStrip>
             )}
         </>
@@ -247,7 +244,7 @@ function CapaianSpv({ rows, tg }: { rows: ApiRow[]; tg: WorkdayProgress }) {
             <div className="fi-sect-in"><LegendaLaju timeGone={tg.pct} /></div>
             <ResponsiveTable<GrupSpv> title="Capaian per SPV" columns={kolom} rows={grup} rowKey={(g) => g.spv}
                 empty={{ title: "Tidak ada baris untuk SM ini", message: "Pilih SM lain atau hapus saringan SM." }}
-                mobileItem={(g) => <ListItem doc={nama(g)} amount={<Laju nilai={pct(g.rv, g.tv)} timeGone={tg.pct} />}
+                mobileItem={(g) => <ListItem nama={nama(g)} amount={<Laju nilai={pct(g.rv, g.tv)} timeGone={tg.pct} />}
                     title={`${formatShortRp(g.rv)} dari ${formatShortRp(g.tv)}`} meta={`${g.n} salesman · Aktif Outlet TT ${formatPctText(pct(g.aoTtReal, g.aoTtTarget))}`} />} />
         </Section>
     );
@@ -263,7 +260,7 @@ function InsentifSales({ rows, total, smAktif, hapusSm }: { rows: ApiRow[]; tota
     const k = useKonstanta();
     const grand = jumlah(rows, (r) => r.incentive.total);
     const kolom: Column<ApiRow>[] = [
-        { key: "nama", header: "Penerima", cell: (r) => <><b>{r.salesName}</b><span className="fi-sub"><span className="fi-mono">{r.salesCode}</span> · {r.principle}</span></> },
+        { key: "nama", header: "Penerima", cell: (r) => <><b><Nama tanpaKode>{r.salesName}</Nama></b><span className="fi-sub"><span className="fi-mono">{r.salesCode}</span> · {r.principle}</span></> },
         { key: "channel", header: "Channel", secondary: true, cell: (r) => r.channel },
         { key: "capaian", header: "Capaian", align: "end", cell: (r) => <span className="fi-tnum">{formatPctText(r.pct.value)}</span> },
         {
@@ -282,7 +279,7 @@ function InsentifSales({ rows, total, smAktif, hapusSm }: { rows: ApiRow[]; tota
                 rincian={{ isi: (r) => <SalesBreakdown r={r} semuaBaris={rows} />, nama: (r) => `${r.salesName} ${r.principle}` }}
                 empty={{ title: "Tidak ada baris untuk SM ini", message: `${total} baris lain tersembunyi oleh saringan SM.`, action: <Button onClick={hapusSm}>Hapus saringan SM</Button> }}
                 foot={{ label: smAktif === "ALL" ? "Total" : `Total ${rows.length} dari ${total} baris`, cells: { total: <b>{formatRp(grand)}</b>, ...kakiPph(k, grand) } }}
-                mobileItem={(r) => <ListItem doc={r.salesCode} amount={formatRp(r.incentive.total)} title={`${r.salesName} · ${r.principle}`}
+                mobileItem={(r) => <ListItem nama={r.salesName} amount={formatRp(r.incentive.total)} title={`${r.salesCode} · ${r.principle}`}
                     meta={sebabNol(r, k) ?? `Capaian ${formatPctText(r.pct.value)} · ${r.channel}`}
                     badge={r.incentive.total > 0 || r.paymentStatus !== "belum" ? <StatusBayar status={r.paymentStatus} /> : undefined} />} />
         </Section>
@@ -313,7 +310,7 @@ function InsentifSpv({ load, onRetry, label }: { load: Load<SpvIncentiveRow[]>; 
                 rincian={{ isi: (r) => <SpvBreakdown rincian={r.rincian} />, nama: (r) => r.spvName }}
                 empty={{ title: `Belum ada insentif SPV ${label}`, message: "Belum ada baris target dengan SPV di periode ini." }}
                 foot={{ label: "Total", cells: { total: <b>{formatRp(grand)}</b>, ...kakiPph(k, grand) } }}
-                mobileItem={(r) => <ListItem doc={r.spvName} amount={formatRp(r.total)} title={`${r.jumlahValid} principal valid · rate ${formatRp(r.ratePerPrincipal)}`}
+                mobileItem={(r) => <ListItem nama={r.spvName} amount={formatRp(r.total)} title={`${r.jumlahValid} principal valid · rate ${formatRp(r.ratePerPrincipal)}`}
                     meta={sebabNolSpv(r, k) ?? undefined} />} />
         </Section>
     );
@@ -345,7 +342,7 @@ function InsentifSm({ load, onRetry, label }: { load: Load<SmIncentiveRow[]>; on
                 rincian={{ isi: (r) => <SmBreakdown r={r} />, nama: (r) => r.smName }}
                 empty={{ title: `Belum ada insentif SM ${label}`, message: "Belum ada baris target dengan SM di periode ini." }}
                 foot={{ label: "Total", cells: { total: <b>{formatRp(grand)}</b>, ...kakiPph(k, grand) } }}
-                mobileItem={(r) => <ListItem doc={r.smName} amount={formatRp(r.total)} title={`Capaian ${formatPctText(capaianSm(r))} · ${r.jumlahBaris} baris sales`}
+                mobileItem={(r) => <ListItem nama={r.smName} amount={formatRp(r.total)} title={`Capaian ${formatPctText(capaianSm(r))} · ${r.jumlahBaris} baris sales`}
                     meta={sebabNolSm(r, k) ?? undefined} />} />
         </Section>
     );

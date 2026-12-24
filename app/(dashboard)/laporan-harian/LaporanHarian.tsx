@@ -207,9 +207,9 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
                 <div className="fi-sect-in">
                     {memproses ? <Skeleton rows={3} label="Mengolah berkas" /> : (
                         <div className="fi-kcards">
-                            <FilePick id="laporan-penjualan" label="Penjualan (INV)" help="Rincian faktur penjualan INV atau workbook 1. Paste Data · .xlsx · wajib" required file={penjualan} onChange={setPenjualan} disabled={!bolehUnggah} />
-                            <FilePick id="laporan-retur" label="Retur (RJN)" help="Rincian retur penjualan (yang biasa ditempel ke Paste Lap. Retur) · .xlsx · opsional" file={retur} onChange={setRetur} disabled={!bolehUnggah} />
-                            <FilePick id="laporan-stock" label="Stock" help="3. Stock atau kuantitas barang per gudang · .xlsx · opsional" file={stock} onChange={setStock} disabled={!bolehUnggah} />
+                            <FilePick id="laporan-penjualan" label="Penjualan (INV)" help="Rincian faktur penjualan (INV) atau berkas 1. Paste Data. Format .xlsx." required file={penjualan} onChange={setPenjualan} disabled={!bolehUnggah} />
+                            <FilePick id="laporan-retur" label="Retur (RJN)" help="Rincian retur penjualan, yang biasa ditempel ke Paste Lap. Retur. Format .xlsx." file={retur} onChange={setRetur} disabled={!bolehUnggah} />
+                            <FilePick id="laporan-stock" label="Stock" help="Berkas 3. Stock atau kuantitas barang per gudang. Format .xlsx." file={stock} onChange={setStock} disabled={!bolehUnggah} />
                         </div>
                     )}
                     {!hasil && !memproses && <p className="fi-small fi-subtle">Memproses langsung memperbarui dashboard dan progres insentif. Email baru terkirim di langkah terakhir.</p>}
@@ -222,10 +222,10 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
                         <div className="fi-sect-in">
                             {/* Dua kolom di ponsel dengan angka sedang: empat kartu satu kolom menumpuk jauh sebelum penerima. */}
                             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                                <div className="fi-kc"><span>Periode</span><b className="fi-tnum" style={{ font: "var(--fs-title-2)" }}>{hasil.period.month}/{hasil.period.year}</b><small>data sampai {tanggalPendek(hasil.reportDate)}</small></div>
-                                <div className="fi-kc"><span>Baris penjualan</span><b className="fi-tnum" style={{ font: "var(--fs-title-2)" }}>{n(hasil.salesRows)}</b><small>baris INV</small></div>
-                                <div className="fi-kc"><span>Net DPP</span><b className="fi-tnum" style={{ font: "var(--fs-title-2)" }}>{rupiah(hasil.netDpp)}</b><small>bulan berjalan</small></div>
-                                <div className="fi-kc"><span>Progres tersimpan</span><b className="fi-tnum" style={{ font: "var(--fs-title-2)" }}>{n(hasil.dashboardFed.inserted)}</b><small>baris ke dashboard insentif</small></div>
+                                <div className="fi-kc"><span>Periode</span><b className="fi-tnum">{hasil.period.month}/{hasil.period.year}</b><small>data sampai {tanggalPendek(hasil.reportDate)}</small></div>
+                                <div className="fi-kc"><span>Baris penjualan</span><b className="fi-tnum">{n(hasil.salesRows)}</b><small>baris INV</small></div>
+                                <div className="fi-kc"><span>Net DPP</span><b className="fi-tnum">{rupiah(hasil.netDpp)}</b><small>bulan berjalan</small></div>
+                                <div className="fi-kc"><span>Progres tersimpan</span><b className="fi-tnum">{n(hasil.dashboardFed.inserted)}</b><small>baris ke dashboard insentif</small></div>
                             </div>
                             {hasil.incentiveFeed.ready
                                 ? <MessageStrip tone="pos" title="Pencapaian tersambung ke Insentif Sales.">{n(hasil.incentiveFeed.matchedKeys)} dari {n(hasil.incentiveFeed.progressKeys)} kombinasi salesman dan principal cocok dengan target.</MessageStrip>
@@ -234,7 +234,7 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
                             {!!hasil.unmatchedReportKeywords?.length && <MessageStrip tone="warn" title={`Berkas ${hasil.unmatchedReportKeywords.join(", ")} tidak punya penerima.`}>Berkas dan emailnya tidak disiapkan. {bolehKelola && <Link href="/laporan-harian/mapping">Tambah di Penerima laporan</Link>}</MessageStrip>}
                         </div>
                         <ResponsiveTable<Summary> title="Ringkasan per SPV" columns={kolomSpv} rows={hasil.summary} rowKey={(r) => r.spv} empty={{ title: "Tidak ada ringkasan SPV" }}
-                            mobileItem={(r) => <ListItem doc={r.spv} amount={rupiah(r.dpp)} title={`${n(r.rows)} baris · AO ${n(r.ao)} · EC ${n(r.ec)} · item aktif ${n(r.ia)}`} />} />
+                            mobileItem={(r) => <ListItem nama={r.spv} amount={rupiah(r.dpp)} title={`${n(r.rows)} baris · AO ${n(r.ao)} · EC ${n(r.ec)} · item aktif ${n(r.ia)}`} />} />
                         <div className="fi-sect-in">
                             <div className="fi-page-bar">
                                 <FormField label="Tinjau berkas">{(a11y) => <select {...a11y} className="fi-input" value={tinjau?.fileName ?? ""} onChange={(e) => void muatTinjau(e.target.value)}><option value="">Pilih berkas…</option>{hasil.generatedFiles.map((f) => <option key={f.fileName} value={f.fileName}>{f.keyword} · {f.groupType.toUpperCase()} ({n(f.rows)} baris)</option>)}</select>}</FormField>
@@ -282,22 +282,22 @@ export default function LaporanHarian({ permKeys }: { permKeys: string[] }) {
             )}
 
             {bolehKirim && <KirimPrincipal kode="abcpi" judul="Laporan ABCPI (SIAPI + email)" subjudul="otomatis tiap hari 20.00 WITA · akhir bulan ditahan, kirim di sini"
-                keterangan="Faktur INV + retur RJN cabang ABC (tanpa RSJ) bulan berjalan sampai tanggal laporan dan stok per tanggal itu, ditarik langsung dari Accurate. SIAPI (siapi.id › Aplikasi Distributor › Accurate) menerima kedua CSV lewat Validasi, Hapus Data Periode, Simpan ke Temporary; penerima keyword ABCPI menerima Excel (template ABCPI) + CSV."
+                keterangan="Faktur INV dan retur RJN cabang ABC (tanpa RSJ) bulan berjalan, ditambah stok per tanggal laporan. Data periode itu di SIAPI dihapus, lalu diganti kedua CSV ini. Penerima keyword ABCPI menerima Excel dan CSV."
                 tombol="Kirim ke SIAPI dan email" konfirmasi="Kirim laporan ABCPI"
                 fakta={[["Tujuan", "SIAPI periode bulan itu (SP_…_SALES.csv & SP_…_STOCK.csv) dan email penerima keyword ABCPI"], ["Kirim ulang", "Data periode di SIAPI dihapus lalu diganti utuh; email terkirim lagi"]]} />}
             {bolehKirim && <AkunSiapi />}
             {bolehKirim && <KirimPrincipal kode="enigma" judul="Laporan Enigma (Marketama Indah)" subjudul="otomatis tiap hari 20.30 WITA ke portal Enesis · akhir bulan ditahan, unggah di sini · validation_error dilaporkan ke email admin"
-                keterangan="Faktur INV + retur cabang MIX FOOD (tanpa RSJ) untuk barang berpemasok PT Marketama Indah, bulan berjalan sampai tanggal laporan. Harga = Tabel1 BARANG (KRT: harga karton, selain itu harga pcs), bruto = harga × qty, netto = bruto − potongan."
+                keterangan="Faktur INV dan retur cabang MIX FOOD (tanpa RSJ) untuk barang PT Marketama Indah, bulan berjalan. Harga dari Tabel1 BARANG, bruto = harga × qty, netto = bruto − potongan."
                 tombol="Unggah ke Enigma" konfirmasi="Unggah laporan Enigma"
                 fakta={[["Tujuan", "Portal enigma.enesis.com (ID distributor 1000718) sebagai template_enigma.xlsx"], ["Hasil", "Status success/validation_error dibaca dari Riwayat Upload dan dikirim ke email admin"]]} />}
             {bolehKirim && <KirimPrincipal kode="unitama" judul="Laporan Unitama Sari Mas (lapdis)" subjudul="diunggah robot di laptop owner tiap malam 19.30 WITA (data s.d. hari itu) · akhir bulan ditahan · semua hasil dikirim ke email admin"
-                keterangan="Faktur INV + retur cabang MIX NON FOOD (tanpa RSJ) untuk barang principal UNITAMA SARI MAS, bulan berjalan sampai tanggal laporan, 50 kolom seperti berkas admin; TANGGAL dan TGL_JT bertipe tanggal pendek. Unggah ke lapdis.unitamasarimas.com butuh sertifikat komputer, jadi hanya bisa dari laptop owner." />}
+                keterangan="Faktur INV dan retur cabang MIX NON FOOD (tanpa RSJ) untuk barang UNITAMA SARI MAS, bulan berjalan, 50 kolom. Unggah ke lapdis.unitamasarimas.com hanya bisa dari laptop owner karena butuh sertifikat komputer." />}
 
             <Section id="riwayat" title="Riwayat kirim" subtitle={`run per unggahan · run macet lebih dari ${MACET_MENIT} menit bisa dikirim ulang; yang sudah terkirim dilewati`}>
                 <ResponsiveTable<Run> title="Riwayat kirim" columns={kolomRun} rows={riwayat.data ?? []} rowKey={(r) => r.id}
                     status={riwayat.status} error={riwayat.error} onRetry={muatRiwayat}
                     empty={{ title: "Belum ada run laporan", message: "Riwayat terisi setelah berkas pertama diproses." }}
-                    mobileItem={(r) => { const s = statusRun(r.status, r.createdAt, undefined, r.note); return <ListItem doc={tanggalPendek(r.reportDate)} title={`${waktuWita(r.createdAt)} · ${r.fileCount} berkas / ${r.emailCount} email`} meta={bolehKirim && bisaUlang(r) ? <Button variant="tertiary" onClick={() => { setRunUlang(r); setDialog("kirimUlang"); }}>Kirim ulang…</Button> : catatanRun(r)} badge={<StatusBadge tone={s.tone}>{s.label}</StatusBadge>} />; }} />
+                    mobileItem={(r) => { const s = statusRun(r.status, r.createdAt, undefined, r.note); return <ListItem nama={tanggalPendek(r.reportDate)} title={`${waktuWita(r.createdAt)} · ${r.fileCount} berkas / ${r.emailCount} email`} meta={bolehKirim && bisaUlang(r) ? <Button variant="tertiary" onClick={() => { setRunUlang(r); setDialog("kirimUlang"); }}>Kirim ulang…</Button> : catatanRun(r)} badge={<StatusBadge tone={s.tone}>{s.label}</StatusBadge>} />; }} />
                 {/* BL-29 (ditutup 17 Nov 2026): run Macet bisa dikirim ulang; aturannya di lib/laporan-harian/send-state.ts. */}
             </Section>
 

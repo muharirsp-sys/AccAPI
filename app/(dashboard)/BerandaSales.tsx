@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { MapPin, Navigation } from "lucide-react";
-import { Button, EmptyState, ErrorState, MessageStrip, Skeleton, StatusBadge, type Tone } from "@/components/fiori/core";
+import { Button, EmptyState, ErrorState, MessageStrip, Skeleton, StatusBadge, type Tone, Nama } from "@/components/fiori/core";
 import { useLoad, type Load } from "@/components/fiori/interactive";
 import type { BerandaSales as Data, TokoHariIni, TokoRute } from "@/lib/form-kontrol/beranda-sales";
 import { LABEL_STATUS, type Kpi, type Status } from "@/lib/kpi-sales";
@@ -20,6 +20,7 @@ import { rupiah } from "@/lib/promo-ui";
 import { ambilJson, sebabGagal } from "./form-kontrol/lapangan";
 import { urlKunjungan } from "./form-kontrol/visit/[custCode]/langkah";
 import { DaftarTindakan } from "./form-kontrol/Tindakan";
+import { namaSaja } from "@/lib/nama";
 
 const NADA_STATUS: Record<Status, Tone> = { sesuai: "pos", perhatian: "warn", tertinggal: "neg", belum: "neu" };
 const LABEL_KPI: Record<Kpi, string> = { value: "Value", ao: "AO", ec: "EC" };
@@ -68,7 +69,7 @@ export default function BerandaSales() {
     const n = (f: (t: TokoRute) => boolean) => d.besok.toko.filter(f).length;
     return (
         <>
-            {d.menggantikan.map((g) => <MessageStrip key={g.salesName} tone="info" title={`Anda menggantikan ${g.salesName}`}>sampai {tanggalPendek(g.sampai)}. Tokonya ikut di angka dan rute di bawah.</MessageStrip>)}
+            {d.menggantikan.map((g) => <MessageStrip key={g.salesName} tone="info" title={`Anda menggantikan ${namaSaja(g.salesName)}`}>sampai {tanggalPendek(g.sampai)}. Tokonya ikut di angka dan rute di bawah.</MessageStrip>)}
             <section className="fi-home-blk" aria-labelledby="beranda-rute">
                 <h2 id="beranda-rute" className="fi-title-3">Rute hari ini</h2>
                 {h.total === 0 ? <EmptyState title="Tidak ada toko terjadwal hari ini" message="Kunjungan luar rute bisa ditambah dari Rute Hari Ini." /> : (
@@ -79,7 +80,7 @@ export default function BerandaSales() {
                     </dl>)}
                 {ber && (
                     <article className="fi-panel grid gap-3" aria-label="Toko berikutnya">
-                        <div className="min-w-0"><span className="fi-small fi-muted">Toko berikutnya</span><h3 className="fi-title-3" style={{ margin: 0, overflowWrap: "anywhere" }}>{ber.custName}</h3>
+                        <div className="min-w-0"><span className="fi-small fi-muted">Toko berikutnya</span><h3 className="fi-title-3" style={{ margin: 0, overflowWrap: "anywhere" }}><Nama>{ber.custName}</Nama></h3>
                             <span className="fi-small">{[m !== null ? teksJarak(m) : null, ber.principle, ber.itemSuper ? `${ber.itemSuper} item super untuk ditawarkan` : null].filter(Boolean).join(" · ")}</span>
                             <KetToko t={ber} /></div>
                         <div className="flex flex-wrap gap-2"><Tanda t={ber} /></div>
@@ -106,7 +107,7 @@ export default function BerandaSales() {
                         <p style={{ margin: 0 }}><b>{d.besok.toko.length} toko.</b> {n((t) => (t.nota ?? 0) > 0)} punya nota, {n((t) => t.repeat)} waktunya beli lagi, {n((t) => t.turun !== null)} pembeliannya turun.</p>
                         <ul aria-label="Toko rute berikutnya" style={{ listStyle: "none", margin: 0, padding: 0 }}>{penting.slice(0, semua ? undefined : TAMPIL).map((t) => (
                             <li key={`${t.salesCode}|${t.principle}|${t.custCode}`} className="grid gap-1" style={{ borderTop: "1px solid var(--line)", padding: "10px 0" }}>
-                                <div className="flex flex-wrap items-center justify-between gap-2"><b className="min-w-0" style={{ overflowWrap: "anywhere" }}>{t.custName}</b><span className="flex flex-wrap gap-1"><Tanda t={t} /></span></div><KetToko t={t} /></li>))}</ul>
+                                <div className="flex flex-wrap items-center justify-between gap-2"><b className="min-w-0" style={{ overflowWrap: "anywhere" }}><Nama>{t.custName}</Nama></b><span className="flex flex-wrap gap-1"><Tanda t={t} /></span></div><KetToko t={t} /></li>))}</ul>
                         {penting.length > TAMPIL && <div><Button variant="tertiary" aria-expanded={semua} onClick={() => setSemua((v) => !v)}>{semua ? "Ringkas" : `Lihat ${penting.length - TAMPIL} toko lain`}</Button></div>}
                     </div>)}
             </section>

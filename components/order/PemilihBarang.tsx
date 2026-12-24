@@ -115,7 +115,7 @@ export function PemilihBarang({ nomor, pelanggan, tanggal, nilai, bacaan, peran,
             {lapisan && <div className="fi-cari-kepala"><Button variant="tertiary" icon={<ArrowLeft className="fi-icon" aria-hidden />} onClick={batalCari}>Kembali</Button></div>}
             <FormField label={`Cari barang ${nomor}`} help={!pelanggan ? "Pilih pelanggan dulu; barang mengikuti cabang pelanggan."
                 : kunci ? `Pencarian terkunci: ${kunci}.`
-                    : `Ketik kode atau nama, minimal ${MIN_HURUF} huruf. Hanya barang cabang ${cabang}; harga mengikuti pelanggan.`}>
+                    : `Ketik minimal ${MIN_HURUF} huruf kode atau nama barang.`}>
                 {(a) => (
                     // autoFocus hanya sesudah "Ganti barang" (lapisan sudah terbuka saat kolom ini muncul), bukan untuk baris baru.
                     <input {...a} type="search" className="fi-input" autoComplete="off" value={q} placeholder="mis. BARANG A atau A-1"
@@ -137,7 +137,7 @@ export function PemilihBarang({ nomor, pelanggan, tanggal, nilai, bacaan, peran,
                 )}
                 {hasil.jenis === "siap" && items.length === 0 && (hasil.data.cabangKosong
                     ? <EmptyState title={`Cabang ${cabang} belum punya barang yang bisa diorder`}
-                        message="Master barang cabang ini belum tersinkron dari Accurate, atau semua barangnya nonaktif / bukan barang jual. Hubungi Admin untuk menyinkronkan master barang." />
+                        message="Master barang cabang ini belum tersinkron, atau semua barangnya nonaktif. Hubungi Admin untuk menyinkronkan master barang." />
                     : <EmptyState title={`Tidak ada barang “${q.trim()}” di cabang ${cabang}`}
                         message="Pencarian hanya menampilkan barang cabang pelanggan; barang nonaktif tidak ikut. Coba kode atau kata lain." />)}
                 {hasil.jenis === "siap" && items.length > 0 && (
@@ -150,7 +150,7 @@ export function PemilihBarang({ nomor, pelanggan, tanggal, nilai, bacaan, peran,
                             const tutup = tanpaDaftar || tanpaHargaSah;
                             return (
                                 <li key={b.id}>
-                                    <ListItem doc={b.no} amount={b.stok ? `Stok ${b.stok}` : undefined} title={b.name} meta={`${b.branchName ?? ""} · ${ringkas}`}
+                                    <ListItem nama={b.name} amount={b.stok ? `Stok ${b.stok}` : undefined} title={b.no} meta={`${b.branchName ?? ""} · ${ringkas}`}
                                         badge={tutup ? <StatusBadge tone="warn">Belum bisa dipilih</StatusBadge> : undefined}
                                         onClick={tutup ? undefined : () => {
                                             // Ganti = baris dikosongkan dulu (satuan + jumlah lama tidak terbawa ke barang baru), seperti sebelumnya.

@@ -30,7 +30,7 @@ export default function Cari({ awal }: { awal: string }) {
                 <div role="status" className="fi-small">{!siap ? "" : !h ? "Mencari…" : h.status === "galat" ? h.error : ""}</div>
             </div>
             {h?.data && (rows.length === 0 ? <EmptyState title="Tidak ada toko yang cocok" message="Yang dicari hanya toko aktif di divisi yang boleh Anda lihat." />
-                : <ul aria-label="Hasil pencarian toko" style={UL}>{rows.map((r) => <li key={r.no}><ListItem href={alamatToko(r.no)} doc={r.nama} title={`${r.no}${r.alamat ? `, ${r.alamat}` : ""}`} meta={r.divisi.length > 3 ? `${r.divisi.slice(0, 3).join(", ")}, dan ${r.divisi.length - 3} divisi lain` : r.divisi.join(", ")} /></li>)}</ul>)}
+                : <ul aria-label="Hasil pencarian toko" style={UL}>{rows.map((r) => <li key={r.no}><ListItem href={alamatToko(r.no)} nama={r.nama} title={`${r.no}${r.alamat ? `, ${r.alamat}` : ""}`} meta={r.divisi.length > 3 ? `${r.divisi.slice(0, 3).join(", ")}, dan ${r.divisi.length - 3} divisi lain` : r.divisi.join(", ")} /></li>)}</ul>)}
         </Section>
     );
 }

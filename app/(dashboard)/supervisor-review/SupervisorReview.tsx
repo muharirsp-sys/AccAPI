@@ -232,7 +232,7 @@ export default function SupervisorReview({ hariIni }: { hariIni: string }) {
                             <ul aria-label={`Salesman ${nmCabang}`} style={{ listStyle: "none", margin: 0, padding: 0 }}>
                                 {rows.map((b) => (
                                     <li key={kunciBaris(b)}>
-                                        <ListItem onClick={() => pilihSalesman(b)} doc={namaBaris(b)} amount={rp(b.nilaiOrder)}
+                                        <ListItem onClick={() => pilihSalesman(b)} nama={namaBaris(b)} amount={rp(b.nilaiOrder)}
                                             title={`EC / Call Plan: ${angka(b.ec)} / ${angka(b.callPlan)}`} meta={<LabelStatus status={b.status} />} />
                                         {b.salesCode !== "" && <div className="flex flex-wrap items-center gap-2 px-4 pb-3"><Wa b={b} petunjuk /></div>}
                                     </li>

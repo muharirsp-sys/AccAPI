@@ -98,7 +98,7 @@ export default function Penerima({ permKeys }: { permKeys: string[] }) {
                     <span className="fi-spacer" />
                     {bolehKelola && <Button variant="primary" icon={<Plus className="fi-icon" aria-hidden />} disabled={data.status === "memuat" && !data.data} onClick={() => { setDraf((d) => [...(d ?? server), { id: `baru#${Date.now()}`, keyword: "", emails: "", active: true }]); setTab("aktif"); }}>Tambah penerima</Button>}
                 </div>
-                <p>Nama berkas laporan dicocokkan persis (huruf besar) ke keyword. Satu email per berkas, ke semua alamat di barisnya. Baris yang dinonaktifkan tetap tersimpan, tidak hilang.</p>
+                <p>Nama berkas harus persis sama dengan keyword (huruf besar). Satu berkas jadi satu email ke semua alamat di barisnya. Baris nonaktif tetap tersimpan.</p>
                 <div className="fi-page-bar">
                     <FormField label="Cari">{(a11y) => <input {...a11y} className="fi-input" type="search" placeholder="Keyword atau email" value={cari} onChange={(e) => setCari(e.target.value)} />}</FormField>
                     <div className="fi-segs" role="group" aria-label="Status" style={{ alignSelf: "end" }}>

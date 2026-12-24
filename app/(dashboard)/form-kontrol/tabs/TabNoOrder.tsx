@@ -13,7 +13,7 @@
 
 import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
 import { CalendarDays, RefreshCw, Save } from "lucide-react";
-import { Button, EmptyState, ErrorState, MessageStrip, Section, Skeleton, StatusBadge } from "@/components/fiori/core";
+import { Button, EmptyState, ErrorState, MessageStrip, Section, Skeleton, StatusBadge, Nama } from "@/components/fiori/core";
 import { FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { TOKO_TUTUP_CODE } from "@/lib/form-kontrol/constants";
@@ -165,7 +165,7 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
                                 <li key={r.custCode} className="fi-sect-in" style={{ borderBottom: "1px solid var(--line)" }} aria-label={r.custName}>
                                     <div className="flex flex-wrap items-start justify-between gap-2">
                                         <div className="min-w-0">
-                                            <b className="fi-title-3" style={{ overflowWrap: "anywhere" }}>{r.custName}</b>
+                                            <b className="fi-title-3" style={{ overflowWrap: "anywhere" }}><Nama tanpaKode>{r.custName}</Nama></b>
                                             <span className="fi-sub fi-mono">{r.custCode}</span>
                                         </div>
                                         {draf ? <StatusBadge tone="warn">Belum disimpan</StatusBadge>
@@ -209,9 +209,9 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
         <section aria-labelledby={judulId} className="grid gap-4">
             <div className="grid gap-1">
                 <h2 id={judulId} className="fi-title-2" tabIndex={-1}>Toko tidak order</h2>
-                <p className="fi-small fi-muted flex flex-wrap items-center gap-x-2">
+                <p className="fi-small fi-muted flex flex-wrap items-center gap-x-3">
                     <CalendarDays className="fi-icon" aria-hidden /><span>{tanggalPanjang(tanggal)} · WITA</span>
-                    {salesCode && <span>· <span className="fi-mono">{salesCode}</span>{principle ? ` · ${principle}` : ""}</span>}
+                    {salesCode && <span><span className="fi-mono">{salesCode}</span>{principle ? ` · ${principle}` : ""}</span>}
                 </p>
                 <p className="fi-small fi-muted">Tidak boleh ada toko tanpa alasan. Setiap toko tidak order wajib terdokumentasi.</p>
             </div>

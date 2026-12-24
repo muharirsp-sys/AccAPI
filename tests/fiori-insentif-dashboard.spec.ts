@@ -123,7 +123,7 @@ test("Dashboard: konstanta gagal dibaca → peringatan angka sementara; SPV/SM t
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/insentif-sales?month=9&year=2026", NAV);
     const main = page.locator("main");
-    await expect(main.getByRole("alert").filter({ hasText: "Angka sementara" })).toContainText("Konstanta insentif tersimpan gagal dibaca", NAV);
+    await expect(main.getByRole("alert").filter({ hasText: "Angka sementara" })).toContainText("Pengaturan insentif gagal dibaca", NAV);
     await expect(main.getByRole("region", { name: "Insentif SPV" }).getByRole("alert")).toContainText("konstanta");
     await expect(main.locator(".fi-kc").filter({ hasText: "Taksiran insentif" })).toContainText("SPV/SM gagal dimuat");
     await page.screenshot({ path: "test-results/fiori-insentif-dashboard-konstanta-gagal.png", fullPage: true });

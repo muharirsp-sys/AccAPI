@@ -145,7 +145,7 @@ export default function OpcApp({ permKeys }: { permKeys: string[] }) {
             <div className="fi-page">
                 {head}
                 <ErrorState title="Sesi gagal diperiksa"
-                    message="Peran Anda di OFF Program Control belum bisa dibaca karena pemeriksaan sesi gagal. Ini bukan berarti akun Anda tanpa akses. Periksa koneksi, lalu coba lagi."
+                    message="Pemeriksaan sesi gagal, jadi peran Anda belum terbaca. Ini bukan berarti akun Anda tanpa akses. Periksa koneksi, lalu coba lagi."
                     onRetry={() => void refetch()} />
             </div>
         );

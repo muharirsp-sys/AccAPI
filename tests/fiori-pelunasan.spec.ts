@@ -121,6 +121,21 @@ async function pasang(page: Page, o: Opsi = {}) {
 
 async function noOverflow(page: Page) {
     expect(await page.evaluate(() => { const m = document.querySelector("main"); return document.documentElement.scrollWidth <= innerWidth && (!m || m.scrollWidth <= m.clientWidth + 1); })).toBe(true);
+    // Tulisan tombol kaki muat di dalam tombolnya, di ukuran biasa dan ukuran sentuh ponsel (390 px: "Mulai pelunasan baru" dulu keluar dari
+    // tombol di samping "Laporan per baris (Excel)").
+    expect(await page.evaluate(() => {
+        const html = document.documentElement, semula = html.dataset.density;
+        const keluar = (["compact", "cozy"] as const).flatMap((ukuran) => {
+            html.dataset.density = ukuran;
+            return [...document.querySelectorAll<HTMLElement>(".fi-ftb .fi-btn")].filter((b) => {
+                const isi = document.createRange(), g = getComputedStyle(b);
+                isi.selectNodeContents(b);
+                return isi.getBoundingClientRect().width > b.clientWidth - parseFloat(g.paddingLeft) - parseFloat(g.paddingRight) + 1;
+            }).map((b) => `${ukuran}: ${b.textContent}`);
+        });
+        if (semula === undefined) delete html.dataset.density; else html.dataset.density = semula;
+        return keluar;
+    }), "tulisan keluar dari tombol kaki").toEqual([]);
 }
 const footer = (page: Page) => page.locator(".fi-ftb");
 

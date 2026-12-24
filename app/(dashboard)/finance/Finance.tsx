@@ -401,7 +401,7 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
                     <Button icon={<Download className="fi-icon" aria-hidden />} disabled={Boolean(izin.ekspor)} disabledReason={izin.ekspor}
                         onClick={() => window.open(urlBerkas(`/payments/finance/export?from=${encodeURIComponent(data?.date || tanggal)}&to=${encodeURIComponent(data?.date || tanggal)}`), "_blank")}>Ekspor Excel</Button>
                 </div>
-                <p>Pengajuan pembayaran ke principal per tanggal bayar. Transfer ditandai di sini dan Purchase Payment diposting ke Accurate dalam satu langkah lewat server (dicatat per percobaan; posting ganda ditolak).</p>
+                <p>Pengajuan pembayaran ke principal per tanggal bayar. Tandai transfer dan posting Purchase Payment ke Accurate dilakukan sekaligus di sini; posting ganda ditolak.</p>
                 {izin.ekspor && <p className="fi-small fi-why">{izin.ekspor}</p>}
             </header>
 
@@ -852,7 +852,7 @@ function DialogPosting(p: {
                 ? <MessageStrip tone="info" title={`Server sudah mencatat posting ${p.b.posting.nomor}.`}>Tombol ini hanya mencatat hasilnya ke Finance; server menolak kiriman kedua.</MessageStrip>
                 : <MessageStrip tone="warn" title="Purchase Payment yang terposting tidak bisa ditarik dari aplikasi ini.">Bila Accurate tidak menjawab, pengajuan dikunci sebagai Tidak pasti sampai Finance mencocokkannya.</MessageStrip>}
             {ok && ok.baris.some((x) => x.potongan > 0 || x.pembulatan > 0 || x.lebih >= 0.01) && (
-                <ul className="fi-small" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 4 }} aria-label="Potongan per faktur">
+                <ul className="fi-small fi-titik" aria-label="Potongan per faktur">
                     {ok.baris.filter((x) => x.potongan > 0 || x.pembulatan > 0 || x.lebih >= 0.01).map((x) => (
                         <li key={x.invoiceNo}>
                             <span className="fi-mono">{x.invoiceNo}</span> · sisa {rupiah(x.sisa)} = bayar {rupiah(x.bayar)}

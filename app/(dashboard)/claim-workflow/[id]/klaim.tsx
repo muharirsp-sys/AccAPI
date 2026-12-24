@@ -203,7 +203,7 @@ export function DialogBerkas({ aksi, no, banyak, bisa, tahan, onClose, onKirim }
             {tahan.length > 0 && (
                 <div>
                     <b className="fi-small">Tertinggal</b>
-                    <ul className="fi-small fi-muted" style={{ margin: 0, paddingLeft: 18 }}>{tahan.map(({ b, alasan }) => <li key={b.id}>{b.noClaim || judulBerkas(b)} {alasan}</li>)}</ul>
+                    <ul className="fi-small fi-muted fi-titik">{tahan.map(({ b, alasan }) => <li key={b.id}>{b.noClaim || judulBerkas(b)} {alasan}</li>)}</ul>
                 </div>
             )}
         </ConfirmDialog>

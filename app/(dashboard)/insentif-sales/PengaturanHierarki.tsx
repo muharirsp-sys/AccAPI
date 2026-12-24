@@ -110,7 +110,7 @@ export function Hierarki({ bolehHierarki }: { bolehHierarki: boolean }) {
                 <ResponsiveTable<SmSpvRow> title="Hierarki SPV → SM" count={smSpv.data?.length} columns={kolomSm} rows={smSpv.data ?? []} rowKey={(r) => r.id}
                     status={smSpv.status} error={smSpv.error ? `Hierarki SPV → SM belum berhasil dimuat (${smSpv.error}).` : undefined} onRetry={muatSm}
                     empty={{ title: "Belum ada SPV yang ditempatkan di bawah SM" }}
-                    mobileItem={(r) => <ListItem doc={r.spvName} title={`SM ${r.smName}`} badge={tombolHapus(() => setDialog({ kind: "hapusSm", row: r }))} />} />
+                    mobileItem={(r) => <ListItem nama={r.spvName} title={`SM ${r.smName}`} badge={tombolHapus(() => setDialog({ kind: "hapusSm", row: r }))} />} />
             </Section>
             <Section id="hierarki-sales" title="Hierarki Sales → SPV" subtitle="pembatasan akses hanya berlaku untuk akun yang ditautkan"
                 actions={<Button icon={<Plus className="fi-icon" aria-hidden />} disabled={Boolean(tanpaIzin)} disabledReason={tanpaIzin} onClick={() => setDialog({ kind: "tambahSales" })}>Tambah Sales → SPV…</Button>}>
@@ -219,7 +219,7 @@ export function AkunTautan({ bolehHierarki }: { bolehHierarki: boolean }) {
     return (
         <>
             {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
-            <Section id="akun" title="Akun belum ditautkan" subtitle="tanpa tautan, akun melihat seluruh data insentif (perilaku hari ini)">
+            <Section id="akun" title="Akun belum ditautkan" subtitle="tanpa tautan, akun melihat seluruh data insentif">
                 <div className="fi-sect-in">
                     <FormField label="Cari akun">{(a) => <input {...a} className="fi-input" type="search" value={cari} placeholder="Nama, email, atau identitas" onChange={(e) => setCari(e.target.value)} />}</FormField>
                     {/* BL-26: keterangan biasa (akibat tanpa tautan sudah di subjudul); satu catatan varian per layar = BL-33 Pengaturan (audit No 80). */}
@@ -228,13 +228,13 @@ export function AkunTautan({ bolehHierarki }: { bolehHierarki: boolean }) {
                 <ResponsiveTable<UserIdentityRow> title="Akun belum ditautkan" count={users.data ? belum.length : undefined} columns={kolomBelum} rows={belum.filter(cocok)} rowKey={(u) => u.id}
                     status={users.status} error={users.error ? `Daftar akun belum berhasil dimuat (${users.error}).` : undefined} onRetry={muat}
                     empty={q && belum.length ? kosongCari : { title: "Semua akun sudah ditautkan", message: "Setiap akun sudah punya identitas Sales, SPV, atau SM." }}
-                    mobileItem={(u) => <ListItem doc={u.name} title={u.email} badge={<Button onClick={() => bukaTautkan(u)}>Tautkan…</Button>} />} />
+                    mobileItem={(u) => <ListItem nama={u.name} title={u.email} badge={<Button onClick={() => bukaTautkan(u)}>Tautkan…</Button>} />} />
             </Section>
             <Section id="akun-tertaut" title="Akun tertaut" subtitle="hanya melihat data tim atau dirinya sendiri">
                 <ResponsiveTable<UserIdentityRow> title="Akun tertaut" count={users.data ? tertaut.length : undefined} columns={kolomTertaut} rows={tertaut.filter(cocok)} rowKey={(u) => u.id}
                     status={users.status} error={users.error ? `Daftar akun belum berhasil dimuat (${users.error}).` : undefined} onRetry={muat}
                     empty={q && tertaut.length ? kosongCari : { title: "Belum ada akun yang ditautkan", message: "Secara bawaan semua akun melihat semua data." }}
-                    mobileItem={(u) => <ListItem doc={u.name} title={`${LABEL_PERAN[u.hierarchyRole as Peran] ?? u.hierarchyRole} · ${u.hierarchyName}`} meta={u.email}
+                    mobileItem={(u) => <ListItem nama={u.name} title={`${LABEL_PERAN[u.hierarchyRole as Peran] ?? u.hierarchyRole} · ${u.hierarchyName}`} meta={u.email}
                         badge={<Button variant="negative" onClick={() => setDialog({ kind: "cabut", user: u })}>Cabut…</Button>} />} />
             </Section>
 

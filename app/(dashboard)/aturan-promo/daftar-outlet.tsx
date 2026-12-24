@@ -218,7 +218,7 @@ export default function DaftarOutlet({ bolehUbah }: { bolehUbah: boolean }) {
                     {laporan.rincian.length ? <ul style={{ margin: "4px 0 0", paddingLeft: "1rem" }}>{laporan.rincian.slice(0, 20).map((x) => <li key={x}>{x}</li>)}</ul> : null}
                 </MessageStrip>
             )}
-            <Section title="Daftar outlet peserta" subtitle="dipakai gerbang untuk “khusus peserta” dan “semua kecuali peserta”; satu daftar bisa dipakai beberapa surat"
+            <Section title="Daftar outlet peserta" subtitle="untuk aturan “khusus peserta” dan “semua kecuali peserta”"
                 actions={<>
                     <a className="fi-btn fi-btn--tertiary" href="/api/promo-outlet?template=1"><Download className="fi-icon" aria-hidden />Template daftar</a>
                     <a className="fi-btn fi-btn--tertiary" href="/api/promo-recap?template=1"><Download className="fi-icon" aria-hidden />Template aturan &amp; tarif MT</a>
@@ -226,7 +226,8 @@ export default function DaftarOutlet({ bolehUbah }: { bolehUbah: boolean }) {
                     {bolehUbah && <Button variant="primary" icon={<Plus className="fi-icon" aria-hidden />} onClick={() => setTambah({ listName: list || lists[0]?.name || "", codes: "", tier: "", periodStart: "", periodEnd: "", note: "" })}>Ketik manual</Button>}
                 </>}>
                 <div className="fi-sect-in">
-                    <p className="fi-small fi-muted">Daftar yang tercetak di surat: unggah suratnya. Sistem mengambil baris milik kode distributor kita dan langsung menunjuk semua aturan surat itu ke daftarnya. Template dan berkas terpisah hanya untuk daftar yang tidak tercetak di surat (mis. peserta loyalty kuartalan). Surat hasil scan dibaca OCR berbayar per halaman, hanya bila lapisan teksnya tidak menjawab.</p>
+                    <p className="fi-small fi-muted">Unggah surat yang mencetak daftar outletnya. Baris milik kode distributor kita diambil dan dipasang ke semua aturan surat itu.</p>
+            <details><summary>Daftar tidak tercetak, atau surat hasil scan</summary><p className="fi-small">Template dan berkas terpisah hanya untuk daftar yang tidak tercetak di surat, misalnya peserta loyalty kuartalan. Surat hasil scan dibaca OCR berbayar per halaman, hanya bila lapisan teksnya tidak menjawab.</p></details>
                     {bolehUbah && (
                         <div className="fi-formgrid">
                             <FormField label="Kode distributor kita" help="Tujuh angka di kolom KODE DIST lampiran surat.">{(a11y) => <input {...a11y} className="fi-input" placeholder="Tujuh angka" value={distCode} onChange={(e) => setDistCode(e.target.value)} />}</FormField>
@@ -245,7 +246,7 @@ export default function DaftarOutlet({ bolehUbah }: { bolehUbah: boolean }) {
                             <FormField label="Ikut mulai" help="Kosong = sejak kapan pun.">{(a11y) => <input {...a11y} className="fi-input" type="date" value={tambah.periodStart} onChange={(e) => setTambah({ ...tambah, periodStart: e.target.value })} />}</FormField>
                             <FormField label="Ikut sampai" help="Kosong = sampai dikeluarkan.">{(a11y) => <input {...a11y} className="fi-input" type="date" value={tambah.periodEnd} onChange={(e) => setTambah({ ...tambah, periodEnd: e.target.value })} />}</FormField>
                         </div>
-                        <FormField label="Kode outlet" required help="Kode internal Accurate (mis. C-KODE-A) atau kode pelanggan principal (mis. 00000001), dipisah koma, spasi, atau baris baru. Yang tidak dikenali ditolak satu per satu.">{(a11y) => <textarea {...a11y} className="fi-input" rows={4} value={tambah.codes} onChange={(e) => setTambah({ ...tambah, codes: e.target.value })} />}</FormField>
+                        <FormField label="Kode outlet" required help="Kode Accurate (mis. C-KODE-A) atau kode pelanggan principal (mis. 00000001), dipisah koma, spasi, atau baris baru.">{(a11y) => <textarea {...a11y} className="fi-input" rows={4} value={tambah.codes} onChange={(e) => setTambah({ ...tambah, codes: e.target.value })} />}</FormField>
                         <FormField label="Catatan">{(a11y) => <input {...a11y} className="fi-input" value={tambah.note} onChange={(e) => setTambah({ ...tambah, note: e.target.value })} />}</FormField>
                     </div>
                 </Section>
@@ -274,7 +275,7 @@ export default function DaftarOutlet({ bolehUbah }: { bolehUbah: boolean }) {
                 : (
                     <ResponsiveTable<Member> title="Anggota daftar" count={members.length} columns={kolom} rows={members} rowKey={(m) => String(m.id)} status={data.status} error={data.error ? pesanGalat("Daftar outlet gagal dimuat.", data.error) : undefined} onRetry={muat}
                         empty={{ title: "Belum ada outlet di daftar ini", message: "Selama daftarnya kosong, aturan yang menunjuknya tidak berlaku untuk siapa pun. Itu disengaja: lebih baik tertahan daripada lolos tanpa dasar." }}
-                        mobileItem={(m) => <ListItem doc={m.customerCode} title={m.customerName} meta={`${m.listName} · ${tgl(m.periodStart) || "kapan pun"} – ${tgl(m.periodEnd) || "dikeluarkan"}`} badge={bolehUbah ? <Button variant="tertiary" onClick={() => setKeluarkan(m)}>Keluarkan…</Button> : undefined} />} />
+                        mobileItem={(m) => <ListItem nama={m.customerName} title={m.customerCode} meta={`${m.listName} · ${tgl(m.periodStart) || "kapan pun"} – ${tgl(m.periodEnd) || "dikeluarkan"}`} badge={bolehUbah ? <Button variant="tertiary" onClick={() => setKeluarkan(m)}>Keluarkan…</Button> : undefined} />} />
                 )}
             {!data.data && data.status !== "memuat" && data.status !== "galat" && <EmptyState title="Belum ada daftar" />}
 
