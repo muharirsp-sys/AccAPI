@@ -10,7 +10,7 @@
  */
 import type { Tone } from "@/components/fiori/core";
 import { parseAnyDate } from "@/lib/dateFilter";
-import { parseLocaleNumber } from "@/lib/insentif-sales-excel";
+import { parseLocaleNumber } from "@/lib/angka-lokal";
 import { KOSONG } from "@/lib/tampil";
 
 /** Baris GET /payments/data (payments.json bagian lpb). Angka uang datang sebagai teks rupiah ("12.500.000") atau angka. */
