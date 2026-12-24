@@ -38,7 +38,7 @@ export default function Beres({ izin, berubah, onCek }: Bersama & { onCek?: (k: 
                 {load.data && load.data.length > 0 && <div className="fi-sect-in grid gap-2">
                     <MessageStrip tone="info">Order yang memakai kode ini akan ditahan. Hubungkan ke barang yang benar, atau hapus bila kode principalnya memang sudah tidak dipakai.</MessageStrip>
                     <FormField label="Cari kode, principal, atau nama">{(a) => <input {...a} type="search" className="fi-input" value={cari} onChange={(e) => setCari(e.target.value)} />}</FormField>
-                    {terpilih.length > 0 && <span className="fi-btnrow"><Button disabledReason={satuPrincipal ? undefined : "Pilih kode dari satu principal saja"} onClick={() => setHapus(terpilih)}>Hapus {terpilih.length} mapping…</Button></span>}
+                    {terpilih.length > 0 && <span className="fi-btnrow"><Button disabled={!satuPrincipal} disabledReason={satuPrincipal ? undefined : "Pilih kode dari satu principal saja"} onClick={() => setHapus(terpilih)}>Hapus {terpilih.length} mapping…</Button></span>}
                 </div>}
                 {load.data && <ResponsiveTable<MappingRusak> title="Mapping yang barangnya hilang" rows={tampil} rowKey={kunci} empty={load.data.length ? { title: "Tidak ada yang cocok dengan pencarian ini" } : { title: "Semua mapping menunjuk barang aktif" }}
                     {...(boleh ? { selected: pilih, onSelectedChange: setPilih, selectableRow: (m: MappingRusak) => m.masalah === "tidak_ada", rowLabel: (m: MappingRusak) => `Pilih ${m.sourceCode}` } : {})}

@@ -26,7 +26,8 @@ export default function CekBaru({ izin, principal, berubah, asal }: Bersama & { 
     const [f, setF] = useState<Isian>(() => asal ? { ...KOSONG, principal: principal.find((p) => p.toUpperCase() === asal.principal) ?? "", nama: asal.nama, kodePrincipal: asal.kode } : KOSONG);
     const [cek, setCek] = useState<{ f: Isian; h: Hasil } | null>(null), [sibuk, setSibuk] = useState(false), [galat, setGalat] = useState(""), [kemasan, setKemasan] = useState<Banding | null>(null), [buat, setBuat] = useState(false), [putaran, setPutaran] = useState(0);
     const isi = (k: keyof Isian) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }), usul = izin.includes(IZIN_PB.usul);
-    const kurang = !f.principal ? "Pilih principalnya" : f.nama.trim().length < 3 ? "Isi nama barang" : !f.kodePrincipal.trim() ? "Isi kode principal" : undefined, segar = cek !== null && DIBANDINGKAN.every((k) => cek.f[k] === f[k]);
+    const kurang = !f.principal ? "Pilih principalnya" : f.nama.trim().length < 3 ? "Isi nama barang" : !f.kodePrincipal.trim() ? "Isi kode principal"
+        : f.isi.trim() && angkaIsian(f.isi) === null ? "Isi per karton harus angka" : f.harga.trim() && angkaIsian(f.harga) === null ? "Harga harus angka" : undefined, segar = cek !== null && DIBANDINGKAN.every((k) => cek.f[k] === f[k]);
     const jalan = async (e: FormEvent) => {
         e.preventDefault(); setSibuk(true); setGalat("");
         try { setCek({ f, h: await tindak("cek", { principal: f.principal, nama: f.nama, barcode: f.barcode, kodePrincipal: f.kodePrincipal, isi: angkaIsian(f.isi), harga: angkaIsian(f.harga) }) as Hasil }); }
@@ -46,7 +47,7 @@ export default function CekBaru({ izin, principal, berubah, asal }: Bersama & { 
                         <FormField label="Harga jual per satuan terkecil">{(a) => <input {...a} inputMode="decimal" className="fi-input" value={f.harga} onChange={isi("harga")} />}</FormField>
                     </div>
                     {galat && <MessageStrip tone="neg" title="Belum bisa diperiksa.">{galat}</MessageStrip>}
-                    <span className="fi-btnrow"><Button type="submit" variant="primary" busy={sibuk} disabledReason={kurang}>Bandingkan</Button></span>
+                    <span className="fi-btnrow"><Button type="submit" variant="primary" busy={sibuk} disabled={Boolean(kurang)} disabledReason={kurang}>Bandingkan</Button></span>
                 </form>
             </Section>
             {cek && <Section id="hasil" title="Hasil perbandingan" subtitle={`${cek.h.hasil.length} barang perlu dilihat dari ${cek.h.diperiksa.toLocaleString("id-ID")}`}>
@@ -60,7 +61,7 @@ export default function CekBaru({ izin, principal, berubah, asal }: Bersama & { 
                             <span className="fi-small">{h.sama.join(", ")}{h.beda.length > 0 && <span className="fi-why">{h.sama.length ? ". " : ""}{h.beda.join(", ")}</span>}{h.nonaktif && ". Nonaktif di Accurate"}</span>
                             {usul && segar && !h.nonaktif && <span><Button aria-label={`Kemasan dari ${h.no}`} onClick={() => setKemasan(h)}>Ini kemasan barang tersebut…</Button></span>}
                         </li>))}</ul>
-                    {usul && <span className="fi-btnrow"><Button variant="primary" disabledReason={segar ? undefined : "Bandingkan lagi dulu"} onClick={() => setBuat(true)}>Memang barang baru…</Button></span>}
+                    {usul && <span className="fi-btnrow"><Button variant="primary" disabled={!segar} disabledReason={segar ? undefined : "Bandingkan lagi dulu"} onClick={() => setBuat(true)}>Memang barang baru…</Button></span>}
                 </div>
             </Section>}
             <Sementara key={putaran} izin={izin} berubah={berubah} />

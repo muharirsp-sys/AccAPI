@@ -1,6 +1,7 @@
 /*
  * Tujuan: Bagian yang dipakai semua layar Pusat Barang: baca satu bagian, kirim tindakan, pilih barang Accurate, daftar principal, dan tabel yang dibuka bertahap.
- * Caller: PusatBarang, Beres, CekBaru, Kemasan, Katalog. Dependensi: GET|POST /api/pusat-barang, components/fiori. Main Functions: useBagian, tindak, PilihBarang, PilihPrincipal, useSebagian.
+ * Caller: PusatBarang, Beres, CekBaru, Kemasan, Katalog; angkaIsian juga Stok, Pengiriman, Retur, Kredit. Dependensi: GET|POST /api/pusat-barang, components/fiori, lib/angka-lokal.
+ * Main Functions: useBagian, tindak, angkaIsian, PilihBarang, PilihPrincipal, useSebagian.
  * Side Effects: HTTP.
  */
 "use client";
@@ -10,6 +11,7 @@ import { Button, ErrorState, MessageStrip, Skeleton } from "@/components/fiori/c
 import { FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import { baca } from "@/app/(dashboard)/principal-order/bersama";
 import { kirim } from "@/app/(dashboard)/kasus/Kasus";
+import { parseLocaleNumber } from "@/lib/angka-lokal";
 import type { PilihanBarang, Ringkasan } from "@/lib/pusat-barang/db";
 
 export const URL_PB = "/api/pusat-barang";
@@ -17,8 +19,8 @@ export const URL_PB = "/api/pusat-barang";
 export type Bersama = { izin: readonly string[]; otomatis: boolean; ringkas: Ringkasan; principal: readonly string[]; berubah: (teks: string) => void };
 export const tindak = (aksi: string, isi: Record<string, unknown>) => kirim(URL_PB, { aksi, ...isi });
 export const useBagian = <T,>(bagian: string) => useLoad(useCallback(() => baca(`${URL_PB}?bagian=${bagian}`, (j) => j.rows as T[], "Data gagal dimuat."), [bagian]));
-/** Angka dari isian; kosong = null. Koma Indonesia diterima. */
-export const angkaIsian = (s: string) => { const n = Number(s.trim().replace(",", ".")); return s.trim() && Number.isFinite(n) ? n : null; };
+/** Angka dari isian: titik = pemisah ribuan ("12.500" = 12500), koma = desimal ("1,125" = 1,125); kosong atau bukan angka = null. */
+export const angkaIsian = (s: string) => { const t = s.trim(), n = /^\d+,\d+$/.test(t) ? Number(t.replace(",", ".")) : parseLocaleNumber(t); return /\d/.test(t) && Number.isFinite(n) ? n : null; };
 
 /** Kerangka memuat/galat; `null` = data siap ditampilkan. */
 export function Tunggu({ load, ulang, label }: { load: Load<unknown>; ulang: () => void; label: string }) {
