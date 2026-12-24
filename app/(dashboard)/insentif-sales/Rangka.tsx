@@ -158,7 +158,7 @@ export function InsentifRangka({ halaman, permKeys, deskripsi, saringan, saringa
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Operasional Sales</span></li><li><span>Insentif Sales</span></li><li><span aria-current="page">{judul}</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Operasional Sales</span></li><li><span>Insentif Sales</span></li><li><span aria-current="page">{judul}</span></li></ol></nav>
                 <div className="fi-page-bar"><h1>{judul}</h1><span className="fi-spacer" />{ini && aksi}</div>
                 {ini && deskripsi && <p>{deskripsi}</p>}
             </header>
@@ -170,14 +170,14 @@ export function InsentifRangka({ halaman, permKeys, deskripsi, saringan, saringa
             {!ini ? (
                 <EmptyState
                     title="Halaman ini tidak tersedia untuk akun Anda"
-                    message="Izin insentif akun Anda tidak mencakup halaman ini. Minta admin menambahkan izinnya bila Anda memang mengerjakannya."
+                    message="Akun Anda belum punya izin untuk halaman ini. Bila Anda memang mengerjakannya, minta admin menambahkan izinnya."
                     action={<Link className="fi-btn fi-btn--primary" href={`${terlihat[0].href}${bawa}`}>Buka {terlihat[0].label}</Link>}
                 />
             ) : (
                 <>
                     {saringan ? (
                         <FilterBar
-                            title="Periode dan saringan"
+                            title="Periode dan filter"
                             activeCount={aktif}
                             chips={chips}
                             onReset={() => ubah({ principle: "ALL", branch: "ALL", sm: "ALL" })}

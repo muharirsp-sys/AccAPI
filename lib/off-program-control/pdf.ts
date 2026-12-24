@@ -62,10 +62,10 @@ async function buildPdf(batch: OffBatchRow, items: OffItemRow[]) {
     "Barang",
     "Nominal",
     "Cara Bayar",
-    "Type",
+    "Tipe",
     "Deadline",
     "Kelengkapan",
-    "Others",
+    "Lainnya",
   ];
   const tableX = margin;
   const tableWidth = widths.reduce(
@@ -111,7 +111,7 @@ async function buildPdf(batch: OffBatchRow, items: OffItemRow[]) {
       "Dokumen ringkasan pengajuan program OFF - CV. Surya Perkasa",
       { x: margin + 20, y: 531, size: 7.5, font, color: rgb(0.18, 0.22, 0.3) },
     );
-    pdfPage.drawText(`Page ${page + 1} / ${totalPages}`, {
+    pdfPage.drawText(`Halaman ${page + 1} / ${totalPages}`, {
       x: pageWidth - margin - 70,
       y: 548,
       size: 7.5,
@@ -121,13 +121,13 @@ async function buildPdf(batch: OffBatchRow, items: OffItemRow[]) {
 
     const leftInfo: Array<[string, string]> = [
       ["No Pengajuan", batch.noPengajuan],
-      ["Principle", batch.principleName],
-      ["Kode Principle", batch.principleCode],
+      ["Principal", batch.principleName],
+      ["Kode Principal", batch.principleCode],
       ["Bulan/Tahun", `${batch.bulan}/${batch.tahun}`],
     ];
     const rightInfo: Array<[string, string]> = [
       ["Supervisor", batch.supervisorName],
-      ["Tanggal Submit", new Date(batch.updatedAt).toLocaleString("id-ID")],
+      ["Tanggal Diajukan", new Date(batch.updatedAt).toLocaleString("id-ID")],
       ["Total Nominal", money(total)],
     ];
     leftInfo.forEach(([label, value], index) => {
@@ -235,7 +235,7 @@ async function buildPdf(batch: OffBatchRow, items: OffItemRow[]) {
         borderColor: rgb(0.15, 0.18, 0.24),
         color: rgb(0.93, 0.95, 0.98),
       });
-      pdfPage.drawText("Summary Pembayaran", {
+      pdfPage.drawText("Ringkasan Pembayaran", {
         x: summaryX + 10,
         y: summaryY + 72,
         size: 8,
@@ -277,7 +277,7 @@ async function buildPdf(batch: OffBatchRow, items: OffItemRow[]) {
       const signerGap = (contentWidth - signWidth * 3) / 4;
       const signers: Array<[string, number]> = [
         ["Sales Manager", margin + signerGap],
-        ["Claim", margin + signerGap * 2 + signWidth],
+        ["Klaim", margin + signerGap * 2 + signWidth],
         ["Operational Manager", margin + signerGap * 3 + signWidth * 2],
       ];
       signers.forEach(([label, sx]) => {
@@ -833,7 +833,7 @@ async function generatePrintWorkbook(batch: OffBatchRow, items: OffItemRow[]) {
   const buffer = fs.readFileSync(templatePath);
   const workbook = XLSX.read(buffer, { type: "buffer", cellStyles: true });
   const ws = workbook.Sheets.PRINT;
-  if (!ws) throw new Error("Template sheet PRINT not found");
+  if (!ws) throw new Error("Sheet PRINT tidak ada di template surat.");
   const summary = computeOffPaymentSummary(items);
   const submitDate = new Date(batch.updatedAt)
     .toLocaleDateString("id-ID", {
@@ -909,15 +909,15 @@ async function generatePrintWorkbook(batch: OffBatchRow, items: OffItemRow[]) {
     });
     fs.writeFileSync(workbookPath, workbookBuffer);
     if (!fs.existsSync(workbookPath)) {
-      throw new Error("output file was not created");
+      throw new Error("berkas tidak terbentuk");
     }
     const stats = fs.statSync(workbookPath);
     if (stats.size <= 0) {
-      throw new Error("output file is empty");
+      throw new Error("berkasnya kosong");
     }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`Cannot save generated print workbook: ${detail}`);
+    throw new Error(`Berkas surat gagal disimpan: ${detail}`);
   }
   return workbookPath;
 }
@@ -944,9 +944,9 @@ async function tryConvertWorkbookToPdf(workbookPath: string) {
 
 export async function generateOffBatchPdf(batchId: string) {
   const data = await getBatchWithItems(batchId);
-  if (!data) throw new Error("Batch not found");
+  if (!data) throw new Error("Batch tidak ditemukan.");
   if (data.items.length === 0)
-    throw new Error("Cannot generate PDF: batch has no items");
+    throw new Error("PDF surat tidak bisa dibuat karena batch belum punya item.");
   const workbookPath = await generatePrintWorkbook(data.batch, data.items);
   if (workbookPath) {
     const convertedPdfPath = await tryConvertWorkbookToPdf(workbookPath);
@@ -956,7 +956,7 @@ export async function generateOffBatchPdf(batchId: string) {
   const filePath = await uniquePdfPath(data.batch.noPengajuan);
   const pdf = await buildPdf(data.batch, data.items);
   if (pdf.byteLength === 0)
-    throw new Error("Cannot generate PDF: output is empty");
+    throw new Error("PDF surat gagal dibuat karena hasilnya kosong. Coba lagi.");
   await writeFile(filePath, pdf);
   return filePath;
 }
@@ -966,9 +966,9 @@ export async function generateOffBatchReceiptPdf(
   options: { persist?: boolean } = {},
 ) {
   const data = await getBatchWithItems(batchId);
-  if (!data) throw new Error("Batch not found");
+  if (!data) throw new Error("Batch tidak ditemukan.");
   if (data.items.length === 0)
-    throw new Error("Cannot generate receipt PDF: batch has no items");
+    throw new Error("Kwitansi tidak bisa dibuat karena batch belum punya item.");
   const invalidItem = data.items.find(
     (item) =>
       Number(item.nominal || 0) <= 0 ||
@@ -978,12 +978,12 @@ export async function generateOffBatchReceiptPdf(
   );
   if (invalidItem)
     throw new Error(
-      `Cannot generate receipt PDF: invalid item ${invalidItem.itemNo}`,
+      `Kwitansi tidak bisa dibuat karena isian item ${invalidItem.itemNo} belum lengkap.`,
     );
 
   const pdf = await buildReceiptPdf(data.batch, data.items);
   if (pdf.byteLength === 0)
-    throw new Error("Cannot generate receipt PDF: output is empty");
+    throw new Error("Kwitansi gagal dibuat karena hasilnya kosong. Coba lagi.");
   if (!options.persist) return { pdf, filePath: null };
 
   const filePath = await uniqueReceiptPdfPath(data.batch.noPengajuan);
@@ -999,7 +999,7 @@ export async function generateOffPaymentProofPdf(input: PaymentProofInput) {
   );
   const pdf = await buildPaymentProofPdf(input);
   if (pdf.byteLength === 0)
-    throw new Error("Cannot generate payment proof PDF: output is empty");
+    throw new Error("Bukti pembayaran gagal dibuat karena hasilnya kosong. Coba lagi.");
   // AM-023: dua pembayaran bersamaan menghitung path yang sama (cek-lalu-tulis tidak atomik) — tulis
   // EKSKLUSIF agar bukti pembayaran lain tidak pernah ditimpa; bila sudah ada, beri akhiran unik.
   try {
@@ -1013,7 +1013,7 @@ export async function generateOffPaymentProofPdf(input: PaymentProofInput) {
   // SELURUH proyek (docs/, evidence/, Dockerfile …) ke output standalone.
   const stats = await stat(/*turbopackIgnore: true*/ filePath);
   if (stats.size <= 0)
-    throw new Error("Cannot generate payment proof PDF: saved file is empty");
+    throw new Error("Bukti pembayaran gagal disimpan karena berkasnya kosong. Coba lagi.");
   return {
     filePath,
     fileName: path.basename(filePath),

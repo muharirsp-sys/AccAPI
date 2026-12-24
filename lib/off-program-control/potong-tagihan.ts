@@ -33,7 +33,7 @@ export function cocokPelanggan(toko: string | null | undefined, customerNo: stri
 /** Muatan form `alokasi` (JSON larik). Baris kosong dibuang; nominal teks/angka diurai. Melempar bila bukan larik. */
 export function parseAlokasi(raw: unknown): AlokasiPotong[] {
     const data = typeof raw === "string" ? JSON.parse(raw || "[]") : raw;
-    if (!Array.isArray(data)) throw new Error("Rincian faktur tidak valid.");
+    if (!Array.isArray(data)) throw new Error("Rincian faktur tidak terbaca. Periksa lagi, lalu coba lagi.");
     return data.map((r) => ({
         itemId: String(r?.itemId || "").trim(),
         nomorFaktur: String(r?.nomorFaktur || "").trim(),
@@ -67,7 +67,7 @@ export function periksaAlokasi(input: {
         if (milik.length === 0) return { ok: false, error: `Item ${item.itemNo}: isi minimal satu nomor faktur.` };
         for (const a of milik) {
             const kunci = `${item.id}|${nomorFakturKunci(a.nomorFaktur)}`;
-            if (perFakturItem.has(kunci)) return { ok: false, error: `Item ${item.itemNo}: faktur ${a.nomorFaktur} ditulis dua kali; gabungkan nominalnya.` };
+            if (perFakturItem.has(kunci)) return { ok: false, error: `Item ${item.itemNo}: faktur ${a.nomorFaktur} ditulis dua kali. Gabungkan nominalnya.` };
             perFakturItem.add(kunci);
         }
         const jumlah = milik.reduce((t, a) => t + sen(a.nominal), 0);
@@ -79,8 +79,8 @@ export function periksaAlokasi(input: {
     for (const a of alokasi) {
         const kunci = nomorFakturKunci(a.nomorFaktur);
         const hasil = faktur.get(kunci) ?? [];
-        if (hasil.length === 0) return { ok: false, error: `Faktur ${a.nomorFaktur} tidak ditemukan di data faktur Accurate yang tersinkron.` };
-        if (new Set(hasil.map((f) => f.id)).size > 1) return { ok: false, error: `Faktur ${a.nomorFaktur} tercatat ganda di data tersinkron. Hubungi admin.` };
+        if (hasil.length === 0) return { ok: false, error: `Faktur ${a.nomorFaktur} tidak ditemukan di data faktur Accurate.` };
+        if (new Set(hasil.map((f) => f.id)).size > 1) return { ok: false, error: `Faktur ${a.nomorFaktur} tercatat dua kali di data faktur. Hubungi admin.` };
         const f = hasil[0];
         const item = byId.get(a.itemId)!;
         if (!cocokPelanggan(item.toko, f.customerNo, f.customerName)) {
@@ -90,7 +90,7 @@ export function periksaAlokasi(input: {
     }
     for (const [kunci, jumlah] of perFaktur) {
         const f = faktur.get(kunci)![0];
-        if (f.outstanding == null) return { ok: false, error: `Sisa tagihan faktur ${f.number} belum diketahui. Segarkan data faktur lalu coba lagi.` };
+        if (f.outstanding == null) return { ok: false, error: `Sisa tagihan faktur ${f.number} belum diketahui. Muat ulang data faktur, lalu coba lagi.` };
         // ponytail: sisa = sisa tagihan tersinkron − potongan OPC yang sudah tercatat. Bila Incaso sudah membukukan potongan
         // itu di Accurate tetapi fakturnya belum lunas, potongan terhitung dua kali (terlalu ketat, tidak pernah terlalu longgar).
         const sisa = sen(f.outstanding) - sen(terpakai.get(kunci) ?? 0);

@@ -24,7 +24,7 @@ export async function GET(request: Request) {
         });
     } catch (err) {
         return NextResponse.json(
-            { error: err instanceof Error ? err.message : "Failed to generate template" },
+            { error: err instanceof Error ? err.message : "Template gagal dibuat." },
             { status: 500 }
         );
     }

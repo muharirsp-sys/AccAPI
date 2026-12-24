@@ -98,7 +98,7 @@ test("AM-042 baris 2: CSV tanpa audit_export -> 403 berkode; JSON tetap 200 (aud
         assert.equal(csv.status, 403, role);
         assert.deepEqual(await csv.json(), {
             ok: false, code: "PERMISSION_REQUIRED", permission: "off_program_control.audit_export",
-            error: "Ekspor log audit OFF butuh izin OFF Program Control · Ekspor Audit (off_program_control.audit_export).",
+            error: "Untuk mengunduh log audit, akun Anda perlu izin OFF Program Control · Ekspor Audit. Minta admin menambahkannya.",
         });
         assert.equal((await sebagai(role, keys, () => m.audit.GET(req("/api/off-program-control/audit")))).status, 200, `${role} JSON`);
     }
@@ -125,7 +125,7 @@ test("Manager tidak lolos periode tutup (dulu dipetakan ke admin); admin tetap l
     const adm = await sebagai("admin", ["off_program_control.view"],
         () => m.refund.POST(req("/api/off-program-control/batches/b1/refund", "POST", { refundAmount: 1 }), ctx), { periodeTutup: true });
     assert.equal(adm.status, 409);
-    assert.match(String((await adm.json() as { error: string }).error), /belum ada pembayaran/);
+    assert.match(String((await adm.json() as { error: string }).error), /belum dibayar/);
 });
 
 test("owner 12 Okt: Claim Workflow TETAP memperlakukan Manager seperti sebelum S7-1b (kelola + close/items/void); peran lain tetap ditolak", async () => {

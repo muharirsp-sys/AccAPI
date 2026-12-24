@@ -73,7 +73,7 @@ function deriveItemScopeLabel(item: {
 export async function POST(request: NextRequest, context: Context) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const gate = await requirePermissionH("claim_workflow.create");
     if (gate.response) return gate.response;
@@ -89,7 +89,7 @@ export async function POST(request: NextRequest, context: Context) {
         const { offBatchId } = await context.params;
         const [batch] = await db.select().from(offBatch).where(eq(offBatch.id, offBatchId));
         if (!batch) {
-            return NextResponse.json({ ok: false, error: "OFF batch not found" }, { status: 404 });
+            return NextResponse.json({ ok: false, error: "Pengajuan OFF tidak ditemukan." }, { status: 404 });
         }
         // Phase R1: Claim Workflow boleh dibuat setelah OFF OM Approved.
         // Tidak perlu menunggu Finance Paid atau Final Completed lagi.
@@ -98,7 +98,7 @@ export async function POST(request: NextRequest, context: Context) {
         if (batch.omStatus !== claimWorkflowOffRequirements.omStatus) {
             return NextResponse.json({
                 ok: false,
-                error: "Claim Workflow hanya dapat dibuat setelah OFF OM Approved.",
+                error: "Klaim baru bisa dibuat setelah pengajuan OFF disetujui OM.",
             }, { status: 409 });
         }
 
@@ -110,7 +110,7 @@ export async function POST(request: NextRequest, context: Context) {
             return NextResponse.json({
                 ok: false,
                 code: "CLAIM_WORKFLOW_ALREADY_EXISTS",
-                error: "Claim Workflow untuk OFF batch ini sudah ada.",
+                error: "Klaim untuk pengajuan OFF ini sudah ada.",
                 workflow: existing,
             }, { status: 409 });
         }
@@ -268,10 +268,10 @@ export async function POST(request: NextRequest, context: Context) {
             return NextResponse.json({
                 ok: false,
                 code: "CLAIM_WORKFLOW_ALREADY_EXISTS",
-                error: "Claim Workflow untuk OFF batch ini sudah ada.",
+                error: "Klaim untuk pengajuan OFF ini sudah ada.",
             }, { status: 409 });
         }
         console.error("[CLAIM WORKFLOW CREATE FROM OFF ERROR]", error);
-        return NextResponse.json({ ok: false, error: "Gagal membuat Claim Workflow dari OFF batch." }, { status: 500 });
+        return NextResponse.json({ ok: false, error: "Klaim gagal dibuat dari pengajuan OFF. Coba lagi." }, { status: 500 });
     }
 }

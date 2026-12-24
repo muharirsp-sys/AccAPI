@@ -80,21 +80,21 @@ test("Dashboard: Taksiran sales+SPV+SM, capaian per SPV berwarna laju, alasan Rp
     await expect(main.getByRole("table", { name: "Insentif sales" })).toBeVisible(NAV);
     await page.screenshot({ path: "test-results/fiori-insentif-dashboard-atas.png" });
 
-    const taksiran = main.locator(".fi-kc").filter({ hasText: "Taksiran insentif" });
+    const taksiran = main.locator(".fi-kc").filter({ hasText: "Perkiraan insentif" });
     await expect(taksiran).toContainText("Rp 9,6 Jt");
     await expect(taksiran).toContainText("Sales Rp 2,9 Jt · SPV Rp 5,2 Jt · SM Rp 1,5 Jt");
     await expect(main.getByRole("complementary", { name: "Usulan BL-48" })).toBeVisible(); // kode BL hanya di nama aksesibel (No 32)
 
-    const capaian = main.getByRole("region", { name: "Capaian per SPV" });
-    await expect(capaian.getByText("di atas laju (≥ 100%)")).toBeVisible();
-    await expect(capaian.getByText("tertinggal (< 80%)")).toBeVisible();
-    const tabelSpv = capaian.getByRole("table", { name: "Capaian per SPV" });
+    const capaian = main.getByRole("region", { name: "Pencapaian per SPV" });
+    await expect(capaian.getByText("sesuai target (≥ 100%)")).toBeVisible();
+    await expect(capaian.getByText("di bawah target (< 80%)")).toBeVisible();
+    const tabelSpv = capaian.getByRole("table", { name: "Pencapaian per SPV" });
     await expect(tabelSpv.locator("tbody tr")).toHaveCount(3);
-    await expect(tabelSpv.locator('tbody tr').filter({ hasText: "MARTEN" }).locator(".fi-badge").first()).toHaveAttribute("title", "mendekati laju");
+    await expect(tabelSpv.locator('tbody tr').filter({ hasText: "MARTEN" }).locator(".fi-badge").first()).toHaveAttribute("title", "hampir sesuai target");
 
     const sales = main.getByRole("table", { name: "Insentif sales" });
     await expect(sales.locator("tbody tr").filter({ hasText: "Rudi Hartono" })).toContainText("belum 90,0%");
-    await expect(sales.locator("tbody tr").filter({ hasText: "Yusuf Amir" })).toContainText("ditanggung principle");
+    await expect(sales.locator("tbody tr").filter({ hasText: "Yusuf Amir" })).toContainText("ditanggung principal");
     await expect(sales.locator("tbody tr").filter({ hasText: "Sinta Dewi" })).toContainText("Lunas");
     await expect(sales.locator("tfoot")).toContainText("Rp 2.922.500");
     await expect(main.getByText("MT belum ada aturan")).toHaveCount(0);
@@ -105,11 +105,11 @@ test("Dashboard: Taksiran sales+SPV+SM, capaian per SPV berwarna laju, alasan Rp
     await expect(sales.getByText("Item Aktif (bobot Rp 350.000)")).toBeVisible();
 
     const spv = main.getByRole("region", { name: "Insentif SPV" });
-    await expect(spv.getByRole("table", { name: "Insentif SPV" }).locator("tbody tr").filter({ hasText: "MARTEN" })).toContainText("ditanggung principle");
+    await expect(spv.getByRole("table", { name: "Insentif SPV" }).locator("tbody tr").filter({ hasText: "MARTEN" })).toContainText("ditanggung principal");
     await spv.getByRole("button", { name: "Rincian ANI" }).click();
     await expect(spv.getByRole("table", { name: "Rincian per principal" })).toContainText("URC");
     const sm = main.getByRole("region", { name: "Insentif SM" });
-    await expect(sm.locator("tbody tr").filter({ hasText: "DARMA" })).toContainText("tidak ikut skema insentif SM");
+    await expect(sm.locator("tbody tr").filter({ hasText: "DARMA" })).toContainText("tidak ikut insentif SM");
     await expect(sm).toContainText("≥ 110,0% Rp 3,5 Jt");
     await page.screenshot({ path: "test-results/fiori-insentif-dashboard.png", fullPage: true });
 });
@@ -123,9 +123,9 @@ test("Dashboard: konstanta gagal dibaca → peringatan angka sementara; SPV/SM t
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/insentif-sales?month=9&year=2026", NAV);
     const main = page.locator("main");
-    await expect(main.getByRole("alert").filter({ hasText: "Angka sementara" })).toContainText("Pengaturan insentif gagal dibaca", NAV);
-    await expect(main.getByRole("region", { name: "Insentif SPV" }).getByRole("alert")).toContainText("konstanta");
-    await expect(main.locator(".fi-kc").filter({ hasText: "Taksiran insentif" })).toContainText("SPV/SM gagal dimuat");
+    await expect(main.getByRole("alert").filter({ hasText: "Angka sementara" })).toContainText("Ketentuan insentif gagal dibaca", NAV);
+    await expect(main.getByRole("region", { name: "Insentif SPV" }).getByRole("alert")).toContainText("ketentuan insentif gagal dibaca");
+    await expect(main.locator(".fi-kc").filter({ hasText: "Perkiraan insentif" })).toContainText("SPV/SM gagal dimuat");
     await page.screenshot({ path: "test-results/fiori-insentif-dashboard-konstanta-gagal.png", fullPage: true });
 });
 
@@ -141,14 +141,14 @@ test("Dashboard: galat tabel SPV tampil sebagai galat (bukan kosong) dan Taksira
     const spv = main.getByRole("region", { name: "Insentif SPV" });
     await expect(spv.getByRole("alert")).toContainText("Insentif SPV belum berhasil dimuat (Koneksi database terputus).", NAV);
     await expect(spv.getByText("Belum ada insentif SPV")).toHaveCount(0);
-    await expect(main.locator(".fi-kc").filter({ hasText: "Taksiran insentif" })).toContainText("SPV gagal dimuat");
+    await expect(main.locator(".fi-kc").filter({ hasText: "Perkiraan insentif" })).toContainText("SPV gagal dimuat");
     await expect(main.getByRole("region", { name: "Insentif SM" }).locator("tbody tr")).toHaveCount(2);
 
     dashGagal = true;
     await page.reload(NAV);
     await expect(main.getByRole("alert").filter({ hasText: "Data insentif belum berhasil dimuat" })).toBeVisible(NAV);
-    await expect(main.getByText("Data kosong tidak ditampilkan karena server belum memberikan hasil yang valid.")).toBeVisible();
-    await expect(main.getByText(/Belum ada data insentif|Tidak ada data untuk saringan/)).toHaveCount(0);
+    await expect(main.getByText("Datanya belum terbaca, jadi tidak ditampilkan.")).toBeVisible();
+    await expect(main.getByText(/Belum ada data insentif|Tidak ada data untuk filter/)).toHaveCount(0);
 });
 
 test("Dashboard: periode kosong lalu Muat ulang gagal → alert 'hasil sebelumnya', bukan kosong diam-diam", async ({ page }) => {
@@ -182,7 +182,7 @@ test("Dashboard: ganti ke periode yang gagal → galat, tidak pernah angka perio
     await expect(page).toHaveURL(/month=7/, NAV);
     await expect(spv.getByRole("alert")).toContainText("Insentif SPV belum berhasil dimuat", NAV);
     await expect(spv.locator("tbody tr").filter({ hasText: "ANI" })).toHaveCount(0);
-    const taksiran = main.locator(".fi-kc").filter({ hasText: "Taksiran" });
+    const taksiran = main.locator(".fi-kc").filter({ hasText: "Perkiraan" });
     await expect(taksiran).toContainText("SPV gagal dimuat; angka tidak lengkap");
     await expect(taksiran).toHaveAttribute("data-tone", "warn");
     await expect(taksiran).not.toContainText("SPV Rp");
@@ -204,12 +204,12 @@ test("Dashboard kosong: target belum diunggah (tautan Data periode) ≠ tidak co
     await page.goto("/insentif-sales?month=9&year=2026", NAV);
     const main = page.locator("main");
     await expect(main.getByRole("heading", { name: "Target periode ini belum diunggah" })).toBeVisible(NAV);
-    await expect(main.getByText("12 kombinasi pencapaian sudah diterima.", { exact: false })).toBeVisible();
+    await expect(main.getByText("12 data penjualan (salesman dan principal) sudah diterima.", { exact: false })).toBeVisible();
     await expect(main.getByRole("link", { name: "Buka Data periode" })).toHaveAttribute("href", "/insentif-sales/data-periode?month=9&year=2026");
 
     await page.goto("/insentif-sales?month=9&year=2026&principle=GODREJ", NAV);
-    await expect(main.getByRole("heading", { name: "Tidak ada data untuk saringan ini" })).toBeVisible(NAV);
-    await main.getByRole("button", { name: "Hapus saringan", exact: true }).click();
+    await expect(main.getByRole("heading", { name: "Tidak ada data untuk filter ini" })).toBeVisible(NAV);
+    await main.getByRole("button", { name: "Hapus filter", exact: true }).click();
     await expect(page).toHaveURL(/\/insentif-sales\?month=9&year=2026$/, NAV);
 });
 
@@ -218,8 +218,8 @@ test("Dashboard: akun tanpa tautan hierarki (BL-26) → 'belum ditautkan', tanpa
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/insentif-sales?month=9&year=2026", NAV);
     const main = page.locator("main");
-    await expect(main.getByRole("heading", { name: "Akun Anda belum ditautkan ke hierarki insentif" })).toBeVisible(NAV);
-    await expect(main.getByText("Kelola Hierarki", { exact: false })).toBeVisible();
+    await expect(main.getByRole("heading", { name: "Akun Anda belum terhubung ke struktur tim insentif" })).toBeVisible(NAV);
+    await expect(main.getByText("bagian Struktur tim", { exact: false })).toBeVisible();
     await expect(main.getByText("seluruh perusahaan", { exact: false })).toHaveCount(0);
 });
 
@@ -235,10 +235,10 @@ test("Dashboard saringan SM: disaring di klien, tabel SPV/SM tidak ikut disaring
     await expect(sales.locator("tbody tr")).toHaveCount(1);
     await expect(sales.locator("tbody tr")).toContainText("Yusuf Amir");
     await expect(sales.locator("tfoot")).toContainText("Total 1 dari 5 baris");
-    await expect(main.getByRole("table", { name: "Capaian per SPV" }).locator("tbody tr")).toHaveCount(1);
+    await expect(main.getByRole("table", { name: "Pencapaian per SPV" }).locator("tbody tr")).toHaveCount(1);
     await expect(main.getByRole("region", { name: "Insentif SPV" }).locator("tbody tr")).toHaveCount(3);
     await expect(main.getByRole("region", { name: "Insentif SM" }).locator("tbody tr")).toHaveCount(2);
-    await expect(main.locator(".fi-kc").filter({ hasText: "Taksiran insentif" })).toContainText("SPV dan SM tanpa saringan");
+    await expect(main.locator(".fi-kc").filter({ hasText: "Perkiraan insentif" })).toContainText("SPV dan SM tidak ikut filter");
     expect(diminta.every((q) => !q.includes("sm="))).toBe(true);
 });
 
@@ -274,7 +274,7 @@ test("Insentif saya (ponsel): identitas sales → capaian berjalan, syarat dari 
     await page.goto("/insentif-sales/saya?month=10&year=2026", NAV);
     const main = page.locator("main");
     await expect(main.getByRole("heading", { level: 1, name: "Insentif saya" })).toBeVisible(NAV);
-    const capaian = main.getByRole("region", { name: "Capaian Oktober 2026" });
+    const capaian = main.getByRole("region", { name: "Pencapaian Oktober 2026" });
     await expect(capaian).toContainText("Value · bobot 30,0%", NAV);
     await expect(capaian).toContainText("52 dari 240 outlet");
     // Owner 8 Okt: insentif periode berjalan dihitung (sementara), bukan ditunda ke akhir bulan; di bawah ambang = Rp 0 dari server.
@@ -296,7 +296,7 @@ test("Insentif saya: akun tanpa identitas hierarki → belum ditautkan, tidak ad
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/insentif-sales/saya?month=10&year=2026", NAV);
     const main = page.locator("main");
-    await expect(main.getByRole("heading", { name: "Akun Anda belum ditautkan ke hierarki insentif" })).toBeVisible(NAV);
+    await expect(main.getByRole("heading", { name: "Akun Anda belum terhubung ke struktur tim insentif" })).toBeVisible(NAV);
     await expect(main.getByRole("link", { name: "Buka Pengaturan" })).toHaveAttribute("href", "/insentif-sales/pengaturan?month=10&year=2026");
     for (const nama of ["Andi Pratama", "Rudi Hartono", "Rp 1.000.000"]) await expect(main.getByText(nama)).toHaveCount(0);
     await noOverflow(page);
@@ -319,7 +319,7 @@ test("Insentif saya: galat memuat tidak tampil sebagai Rp 0 (periode berjalan ma
 
     gagalSemua = false;
     await main.getByRole("alert").filter({ hasText: "Data insentif belum berhasil dimuat" }).getByRole("button", { name: "Coba lagi" }).click();
-    await expect(main.getByRole("region", { name: "Capaian Oktober 2026" })).toBeVisible(NAV);
+    await expect(main.getByRole("region", { name: "Pencapaian Oktober 2026" })).toBeVisible(NAV);
     const sept = main.getByRole("region", { name: "Insentif September 2026" });
     await expect(sept.getByRole("alert")).toContainText("Insentif September 2026 belum berhasil dimuat");
     await expect(sept.locator("dd")).toHaveCount(0);

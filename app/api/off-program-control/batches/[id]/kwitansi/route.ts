@@ -33,13 +33,13 @@ function canPrintWithoutSaving(batch: typeof offBatch.$inferSelect) {
 }
 
 function validateReceiptItems(data: Awaited<ReturnType<typeof getBatchWithItems>>) {
-    if (!data) return "Batch not found";
-    if (data.items.length === 0) return "Kwitansi tidak dapat dibuat: batch belum memiliki item.";
+    if (!data) return "Batch tidak ditemukan.";
+    if (data.items.length === 0) return "Kwitansi tidak bisa dibuat: batch belum memiliki item.";
     for (const item of data.items) {
-        if (Number(item.nominal || 0) <= 0) return `Kwitansi tidak dapat dibuat: nominal item ${item.itemNo} harus lebih dari 0.`;
-        if (!String(item.toko || "").trim()) return `Kwitansi tidak dapat dibuat: toko item ${item.itemNo} wajib diisi.`;
-        if (!String(item.namaProgram || "").trim()) return `Kwitansi tidak dapat dibuat: nama program item ${item.itemNo} wajib diisi.`;
-        if (!String(item.noSurat || "").trim()) return `Kwitansi tidak dapat dibuat: no. surat item ${item.itemNo} wajib diisi.`;
+        if (Number(item.nominal || 0) <= 0) return `Kwitansi tidak bisa dibuat: nominal item ${item.itemNo} harus lebih dari 0.`;
+        if (!String(item.toko || "").trim()) return `Kwitansi tidak bisa dibuat: toko item ${item.itemNo} wajib diisi.`;
+        if (!String(item.namaProgram || "").trim()) return `Kwitansi tidak bisa dibuat: nama program item ${item.itemNo} wajib diisi.`;
+        if (!String(item.noSurat || "").trim()) return `Kwitansi tidak bisa dibuat: no. surat item ${item.itemNo} wajib diisi.`;
     }
     return null;
 }
@@ -47,7 +47,7 @@ function validateReceiptItems(data: Awaited<ReturnType<typeof getBatchWithItems>
 export async function POST(_request: Request, context: Context) {
     try {
         const actor = await requireOffSession();
-        if (!actor) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
         const gate = await requirePermissionH("off_program_control.submit_batch");
         if (gate.response) return gate.response;
 
@@ -56,16 +56,16 @@ export async function POST(_request: Request, context: Context) {
             return NextResponse.json({
                 ok: false,
                 code: "KWITANSI_DISABLED",
-                error: `${OFF_KWITANSI_DISABLED_MESSAGE}. Fitur kwitansi ditahan karena format/nilai dapat berubah setelah pembayaran dari Keuangan.`,
+                error: `${OFF_KWITANSI_DISABLED_MESSAGE}. Kwitansi belum bisa dibuat karena format dan nilainya masih bisa berubah setelah pembayaran dari Keuangan.`,
             }, { status: 503 });
         }
 
         const { id } = await context.params;
         const data = await getBatchWithItems(id);
-        if (!data) return NextResponse.json({ ok: false, error: "Batch not found" }, { status: 404 });
+        if (!data) return NextResponse.json({ ok: false, error: "Batch tidak ditemukan." }, { status: 404 });
         // Isolasi per-supervisor: SPV hanya boleh membuat kwitansi batch miliknya sendiri.
         if (actor.role === "supervisor" && data.batch.createdBy !== actor.id) {
-            return NextResponse.json({ ok: false, error: "Batch not found" }, { status: 404 });
+            return NextResponse.json({ ok: false, error: "Batch tidak ditemukan." }, { status: 404 });
         }
         const validationError = validateReceiptItems(data);
         if (validationError) return NextResponse.json({ ok: false, error: validationError }, { status: 400 });
@@ -102,23 +102,23 @@ export async function POST(_request: Request, context: Context) {
         });
     } catch (error) {
         console.error("[OFF RECEIPT PDF ERROR]", error);
-        const message = error instanceof Error ? error.message : "Gagal membuat PDF kwitansi.";
+        const message = error instanceof Error ? error.message : "PDF kwitansi gagal dibuat.";
         return NextResponse.json({ ok: false, error: message }, { status: 500 });
     }
 }
 
 export async function GET(_request: Request, context: Context) {
     const actor = await requireOffSession();
-    if (!actor) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     const gate = await requirePermissionH("off_program_control.view");
     if (gate.response) return gate.response;
 
     const { id } = await context.params;
     const data = await getBatchWithItems(id);
-    if (!data) return NextResponse.json({ ok: false, error: "Batch not found" }, { status: 404 });
+    if (!data) return NextResponse.json({ ok: false, error: "Batch tidak ditemukan." }, { status: 404 });
     // Isolasi per-supervisor: SPV hanya boleh mengunduh kwitansi batch miliknya sendiri.
     if (actor.role === "supervisor" && data.batch.createdBy !== actor.id) {
-        return NextResponse.json({ ok: false, error: "Batch not found" }, { status: 404 });
+        return NextResponse.json({ ok: false, error: "Batch tidak ditemukan." }, { status: 404 });
     }
     if (!data.batch.receiptPdfPath) return NextResponse.json({ ok: false, error: "PDF kwitansi belum pernah disimpan." }, { status: 404 });
 
@@ -131,6 +131,6 @@ export async function GET(_request: Request, context: Context) {
             },
         });
     } catch {
-        return NextResponse.json({ ok: false, error: "File PDF kwitansi tidak ditemukan." }, { status: 404 });
+        return NextResponse.json({ ok: false, error: "Berkas PDF kwitansi tidak ditemukan." }, { status: 404 });
     }
 }

@@ -232,7 +232,7 @@ function buildElasticsearchDocument(
 
 export async function GET(request: Request) {
     const actor = await requireOffSession();
-    if (!actor) return NextResponse.json({ ok: false, error: "Anda tidak memiliki akses untuk melakukan tindakan ini." }, { status: 401 });
+    if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     const gate = await requirePermissionH("off_program_control.view");
     if (gate.response) return gate.response;
     // Revisi C/D: filter periode + pencarian dilakukan di backend bila parameter dikirim.
@@ -477,20 +477,20 @@ export async function GET(request: Request) {
         });
     } catch (error) {
         console.error("[OFF BATCH LIST ERROR]", error);
-        return NextResponse.json({ ok: false, error: "Data pengajuan belum berhasil dimuat. Silakan coba lagi." }, { status: 500 });
+        return NextResponse.json({ ok: false, error: "Data pengajuan gagal dimuat. Coba lagi." }, { status: 500 });
     }
 }
 
 export async function POST(request: Request) {
     const actor = await requireOffSession();
-    if (!actor) return NextResponse.json({ ok: false, error: "Anda tidak memiliki akses untuk melakukan tindakan ini." }, { status: 401 });
+    if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     const gate = await requirePermissionH("off_program_control.create_batch");
     if (gate.response) return gate.response;
 
     try {
         const body = await request.json();
         const principle = getPrincipleByName(String(body.principleName || ""));
-        if (!principle) return NextResponse.json({ ok: false, error: "Principal tidak valid." }, { status: 400 });
+        if (!principle) return NextResponse.json({ ok: false, error: "Principal tidak dikenali." }, { status: 400 });
         const principleFromCode = body.principleCode ? getPrincipleByCode(String(body.principleCode)) : principle;
         if (!principleFromCode || principleFromCode.code !== principle.code) {
             return NextResponse.json({ ok: false, error: "Kode principal tidak sesuai dengan principal yang dipilih." }, { status: 400 });
@@ -505,7 +505,7 @@ export async function POST(request: Request) {
         const galat = galatNominalItem(Array.isArray(body.items) ? body.items : []);
         if (galat) return NextResponse.json({ ok: false, error: galat }, { status: 400 });
         const items = normalizeItems(Array.isArray(body.items) ? body.items : []);
-        if (items.length === 0) return NextResponse.json({ ok: false, error: "Minimal satu data pengajuan wajib diisi." }, { status: 400 });
+        if (items.length === 0) return NextResponse.json({ ok: false, error: "Isi minimal satu item." }, { status: 400 });
 
         // Validasi duplikat No Surat (per principle, kecuali batch yang sudah Cancelled by OM).
         const force = body.forceDuplicateNoSurat === true || body.forceDuplicateNoSurat === "true";
@@ -527,7 +527,7 @@ export async function POST(request: Request) {
                 return NextResponse.json({
                     ok: false,
                     code: "DUPLICATE_NO_SURAT",
-                    message: `Nomor surat berikut sudah pernah dipakai pada principal ${principle.name}: ${Array.from(conflictMap.keys()).join(", ")}. Konfirmasi ulang jika ingin tetap melanjutkan.`,
+                    message: `Nomor surat berikut sudah pernah dipakai pada principal ${principle.name}: ${Array.from(conflictMap.keys()).join(", ")}. Pastikan bukan pengajuan ganda sebelum melanjutkan.`,
                     principleCode: principle.code,
                     principleName: principle.name,
                     conflicts,
@@ -595,7 +595,7 @@ export async function POST(request: Request) {
             return NextResponse.json({
                 ok: false,
                 code: "NOMOR_DIPAKAI",
-                message: "Nomor pengajuan ini baru saja dipakai orang lain. Pengajuan Anda belum tersimpan; simpan sekali lagi.",
+                message: "Nomor pengajuan ini baru saja dipakai orang lain. Pengajuan Anda belum tersimpan. Simpan sekali lagi.",
             }, { status: 409 });
         }
 
@@ -606,6 +606,6 @@ export async function POST(request: Request) {
             return NextResponse.json({ ok: false, error: message }, { status: 400 });
         }
         console.error("[OFF CREATE BATCH ERROR]", error);
-        return NextResponse.json({ ok: false, error: "Pengajuan belum berhasil dibuat. Silakan coba lagi." }, { status: 500 });
+        return NextResponse.json({ ok: false, error: "Pengajuan gagal dibuat. Coba lagi." }, { status: 500 });
     }
 }

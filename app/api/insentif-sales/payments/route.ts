@@ -79,20 +79,20 @@ export async function POST(req: NextRequest) {
     try {
         body = await req.json();
     } catch {
-        return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+        return NextResponse.json({ error: "Data yang dikirim tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
 
     if (!body.salesCode || !body.periodMonth || !body.periodYear) {
-        return NextResponse.json({ error: "salesCode, periodMonth, periodYear required" }, { status: 400 });
+        return NextResponse.json({ error: "Kode sales dan periode wajib diisi." }, { status: 400 });
     }
     // Periode ikut menentukan batas awal tanggal bayar; bulan -1 atau 13 tidak boleh lolos.
     if (!Number.isInteger(body.periodMonth) || body.periodMonth < 1 || body.periodMonth > 12
         || !Number.isInteger(body.periodYear) || body.periodYear < 2020 || body.periodYear > 2100) {
-        return NextResponse.json({ error: "Periode tidak valid (periodMonth 1-12, periodYear 2020-2100)." }, { status: 400 });
+        return NextResponse.json({ error: "Periode salah. Bulan 1–12, tahun 2020–2100." }, { status: 400 });
     }
     // Nominal adalah uang yang akan dibayarkan — tolak NaN/Infinity/negatif di trust boundary.
     if (!Number.isFinite(Number(body.totalIncentive)) || Number(body.totalIncentive) < 0) {
-        return NextResponse.json({ error: "totalIncentive tidak valid" }, { status: 400 });
+        return NextResponse.json({ error: "Nominal insentif salah. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
     // Dibulatkan ke rupiah: transfer bank tidak bisa berisi sen, dan total rekap yang
     // dijumlahkan dari nilai pecahan tidak akan sama dengan jumlah baris yang ditampilkan.
@@ -104,7 +104,7 @@ export async function POST(req: NextRequest) {
     const STATUS_SAH = STATUS_BAYAR_INSENTIF;
     if (body.paymentStatus !== undefined && !STATUS_SAH.includes(body.paymentStatus)) {
         return NextResponse.json(
-            { error: `paymentStatus harus salah satu dari: ${STATUS_SAH.join(", ")}` },
+            { error: `Status pembayaran harus salah satu dari: ${STATUS_SAH.join(", ")}.` },
             { status: 400 },
         );
     }
@@ -136,7 +136,7 @@ export async function POST(req: NextRequest) {
             .limit(1);
         if (!target) {
             return NextResponse.json(
-                { error: `${body.salesCode}/${body.principle}: tidak ada target periode ini, jadi bukan penerima yang sah.` },
+                { error: `${body.salesCode}/${body.principle}: tidak punya target di periode ini, jadi tidak bisa dicatat sebagai penerima.` },
                 { status: 400 },
             );
         }
@@ -150,7 +150,7 @@ export async function POST(req: NextRequest) {
     const identity = await getUserHierarchyIdentity(gate.session.user.id);
     if (!payeeInScope(scope, identity, body.salesCode)) {
         return NextResponse.json(
-            { error: `${body.salesCode}: di luar cakupan Anda.` },
+            { error: `${body.salesCode}: tidak termasuk tim Anda.` },
             { status: 403 },
         );
     }

@@ -51,7 +51,7 @@ function isValidScope(value: unknown): value is typeof claimSubmissionScopeList[
 export async function GET(_request: Request, context: Context) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const gate = await requirePermissionH("claim_workflow.view");
     if (gate.response) return gate.response;
@@ -66,7 +66,7 @@ export async function GET(_request: Request, context: Context) {
             return NextResponse.json({
                 ok: false,
                 code: err.code || "CLAIM_SUBMISSION_NOT_FOUND",
-                error: err.message || "Claim Submission not found",
+                error: err.message || "Berkas klaim tidak ditemukan. Muat ulang halaman.",
             }, { status: err.status || 404 });
         }
 
@@ -88,7 +88,7 @@ export async function GET(_request: Request, context: Context) {
         console.error("[CLAIM SUBMISSION DETAIL ERROR]", error);
         return NextResponse.json({
             ok: false,
-            error: "Gagal mengambil detail Claim Submission.",
+            error: "Detail berkas klaim gagal dimuat.",
         }, { status: 500 });
     }
 }
@@ -96,7 +96,7 @@ export async function GET(_request: Request, context: Context) {
 export async function PATCH(request: Request, context: Context) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const gate = await requirePermissionH("claim_workflow.update");
     if (gate.response) return gate.response;
@@ -111,21 +111,21 @@ export async function PATCH(request: Request, context: Context) {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_SUBMISSION_INVALID_SCOPE",
-            error: `Scope tidak valid. Pilih dari: ${claimSubmissionScopeList.join(", ")}.`,
+            error: `Pembagian berkas tidak dikenal. Pilih salah satu: ${claimSubmissionScopeList.join(", ")}.`,
         }, { status: 400 });
     }
     if (body.scopeLabel !== undefined && body.scopeLabel !== null && typeof body.scopeLabel !== "string") {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_SUBMISSION_INVALID_SCOPE_LABEL",
-            error: "scopeLabel harus berupa string atau null.",
+            error: "Nama berkas tidak terbaca. Tulis ulang.",
         }, { status: 400 });
     }
     if (body.noClaim !== undefined && body.noClaim !== null && typeof body.noClaim !== "string") {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_SUBMISSION_INVALID_NO_CLAIM",
-            error: "noClaim harus berupa string atau null.",
+            error: "No Claim tidak terbaca. Tulis ulang.",
         }, { status: 400 });
     }
 
@@ -139,14 +139,14 @@ export async function PATCH(request: Request, context: Context) {
                 return NextResponse.json({
                     ok: false,
                     code: "CLAIM_SUBMISSION_NO_CLAIM_EMPTY",
-                    error: "noClaim tidak boleh string kosong. Kirim null untuk menghapus.",
+                    error: "No Claim tidak boleh kosong.",
                 }, { status: 400 });
             }
             if (trimmed.length > NO_CLAIM_MAX_LENGTH) {
                 return NextResponse.json({
                     ok: false,
                     code: "CLAIM_SUBMISSION_NO_CLAIM_TOO_LONG",
-                    error: `noClaim maksimal ${NO_CLAIM_MAX_LENGTH} karakter.`,
+                    error: `No Claim maksimal ${NO_CLAIM_MAX_LENGTH} karakter.`,
                 }, { status: 400 });
             }
             nextNoClaim = trimmed;
@@ -171,7 +171,7 @@ export async function PATCH(request: Request, context: Context) {
         return NextResponse.json({
             ok: false,
             code: "CLAIM_SUBMISSION_NO_CHANGES",
-            error: "Tidak ada perubahan. Berikan scope, scopeLabel, atau noClaim.",
+            error: "Belum ada yang diubah.",
         }, { status: 400 });
     }
 
@@ -185,7 +185,7 @@ export async function PATCH(request: Request, context: Context) {
                 .from(claimWorkflow)
                 .where(eq(claimWorkflow.id, id));
             if (!workflow) {
-                return { error: { status: 404, code: "CLAIM_WORKFLOW_NOT_FOUND", message: "Claim Workflow not found" } } as const;
+                return { error: { status: 404, code: "CLAIM_WORKFLOW_NOT_FOUND", message: "Klaim tidak ditemukan." } } as const;
             }
             const [submission] = await tx
                 .select()
@@ -196,7 +196,7 @@ export async function PATCH(request: Request, context: Context) {
                     error: {
                         status: 404,
                         code: "CLAIM_SUBMISSION_NOT_FOUND",
-                        message: "Claim Submission tidak ditemukan untuk workflow ini.",
+                        message: "Berkas klaim tidak ditemukan. Muat ulang halaman.",
                     },
                 } as const;
             }
@@ -206,7 +206,7 @@ export async function PATCH(request: Request, context: Context) {
                     error: {
                         status: 409,
                         code: "CLAIM_SUBMISSION_LOCKED",
-                        message: "Berkas ini sudah ditandai siap atau dikirim; hanya berkas Draf atau Perlu revisi yang bisa diubah.",
+                        message: "Berkas ini sudah ditandai siap atau dikirim. Hanya berkas Draf atau Perlu revisi yang bisa diubah.",
                     },
                 } as const;
             }
@@ -224,7 +224,7 @@ export async function PATCH(request: Request, context: Context) {
                         error: {
                             status: 409,
                             code: "OFF_FINANCE_NOT_PAID_FOR_NO_CLAIM",
-                            message: offFinanceGate.reason || "Menunggu validasi keuangan OFF Program. No Claim baru bisa dibuat setelah Finance OFF Paid.",
+                            message: offFinanceGate.reason || "No Claim baru bisa dibuat setelah Keuangan melunasi pengajuan OFF ini.",
                         },
                     } as const;
                 }
@@ -248,7 +248,7 @@ export async function PATCH(request: Request, context: Context) {
                         error: {
                             status: 409,
                             code: "NO_CLAIM_ALREADY_USED_IN_OTHER_WORKFLOW",
-                            message: `noClaim "${nextNoClaim}" sudah dipakai di workflow lain (${crossWorkflowDuplicate.claimWorkflowId}).`,
+                            message: `No Claim "${nextNoClaim}" sudah dipakai di klaim lain.`,
                         },
                     } as const;
                 }
@@ -269,7 +269,7 @@ export async function PATCH(request: Request, context: Context) {
                         error: {
                             status: 409,
                             code: "CLAIM_SUBMISSION_LOCKED",
-                            message: `Berkas ${nextNoClaim} sudah ditandai siap atau dikirim; item tidak bisa digabung ke sana.`,
+                            message: `Berkas ${nextNoClaim} sudah ditandai siap atau dikirim, jadi item tidak bisa digabung ke sana.`,
                         },
                     } as const;
                 }
@@ -513,7 +513,7 @@ export async function PATCH(request: Request, context: Context) {
             success: true,
             submission: updated,
             warning: result.pdfLama.length > 0
-                ? "No Claim berubah, dokumen lama dikosongkan dan perlu dibuat ulang."
+                ? "No Claim berubah. Dokumen lama dihapus dan perlu dibuat ulang."
                 : undefined,
             sync: {
                 syncedItemCount: result.syncedItemCount,
@@ -526,13 +526,13 @@ export async function PATCH(request: Request, context: Context) {
             return NextResponse.json({
                 ok: false,
                 code: "NO_CLAIM_ALREADY_USED_IN_OTHER_WORKFLOW",
-                error: "noClaim sudah dipakai di workflow lain.",
+                error: "No Claim sudah dipakai di klaim lain.",
             }, { status: 409 });
         }
         console.error("[CLAIM SUBMISSION UPDATE ERROR]", error);
         return NextResponse.json({
             ok: false,
-            error: "Gagal memperbarui Claim Submission.",
+            error: "Berkas klaim gagal disimpan. Coba lagi.",
         }, { status: 500 });
     }
 }

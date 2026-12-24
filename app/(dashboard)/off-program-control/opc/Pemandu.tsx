@@ -40,7 +40,7 @@ const LANGKAH_PERAN: Partial<Record<OffRole, string>> = {
     finance: "Pengajuan yang disetujui OM akan menunggu pembayaran di tab Keuangan.",
     incaso: "Item Potong Tagihan dari pengajuan yang disetujui OM akan menunggu di tab Potong Tagihan.",
     admin: "Pantau semua antrean dari tab Ringkasan.",
-    manager: "Pantau semua antrean dari tab Ringkasan; aksi tulis milik peran masing-masing.",
+    manager: "Pantau semua antrean dari tab Ringkasan. Anda tidak bisa mengubah data di sini.",
 };
 
 /**
@@ -113,9 +113,9 @@ export function langkahTurOpc(peran: OffRole): LangkahTur[] {
             isi: "Di sini pengajuan biaya promo berjalan dari Supervisor sampai uangnya kembali dari principal, tanpa Excel dan bisa dibuka dari mana saja. Tur ini menunjukkan bagian penting halaman dalam satu menit.",
         },
         { target: "misi", judul: "Misi Anda", isi: "Kotak ini selalu menunjukkan pekerjaan yang menunggu Anda dan yang sudah lewat batas waktu. Tekan salah satu pekerjaan untuk langsung membukanya." },
-        { target: "tab-peran", judul: "Satu tab untuk setiap meja", isi: "Pengajuan berpindah dari meja ke meja: Supervisor, Sales Manager, Klaim, Operational Manager, lalu Keuangan. Angka di samping tab adalah jumlah yang menunggu." },
+        { target: "tab-peran", judul: "Satu tab untuk setiap bagian", isi: "Pengajuan berpindah dari satu bagian ke bagian berikutnya: Supervisor, Sales Manager, Klaim, Operational Manager, lalu Keuangan. Angka di samping tab adalah jumlah yang menunggu." },
         { target: "cari", judul: "Cari pengajuan", isi: "Ketik nomor pengajuan, principal, atau nama Supervisor. Tekan tombol garis miring ( / ) untuk langsung mencari." },
-        { target: "lonceng", judul: "Lonceng lewat batas waktu", isi: "Pengajuan yang terlambat di meja mana pun muncul di sini, lengkap dengan alasannya. Batas waktu dihitung dengan hari kerja." },
+        { target: "lonceng", judul: "Lonceng lewat batas waktu", isi: "Pengajuan yang terlambat di bagian mana pun muncul di sini, lengkap dengan alasannya. Batas waktu dihitung dalam hari kerja." },
     ];
     const khusus: Partial<Record<OffRole, LangkahTur[]>> = {
         supervisor: [
@@ -132,9 +132,9 @@ export function langkahTurOpc(peran: OffRole): LangkahTur[] {
         ],
         operational_manager: [{ target: "antrean", judul: "Persetujuan OM", isi: "Pengajuan di sini sudah diperiksa Klaim. Setujui supaya Keuangan bisa membayar, atau batalkan dengan alasan." }],
         finance: [{ target: "antrean", judul: "Pembayaran", isi: "Buka pengajuan, centang item dengan cara bayar yang sama (Transfer atau Tunai), lalu catat tanggal bayar. Item Potong Tagihan dicatat Incaso." }],
-        incaso: [{ target: "antrean", judul: "Potong Tagihan", isi: "Buka pengajuan, centang item Potong Tagihan, lalu tulis nomor faktur toko yang dipotong. Satu item boleh dari beberapa faktur; faktur harus milik toko yang sama dan sisa tagihannya cukup." }],
+        incaso: [{ target: "antrean", judul: "Potong Tagihan", isi: "Buka pengajuan, centang item Potong Tagihan, lalu tulis nomor faktur toko yang dipotong. Satu item boleh dari beberapa faktur. Fakturnya harus milik toko yang sama dan sisa tagihannya cukup." }],
         admin: [{ target: "antrean", judul: "Semua pengajuan", isi: "Sebagai admin Anda bisa membuka pengajuan mana pun dan melihat riwayatnya." }],
-        manager: [{ target: "antrean", judul: "Semua pengajuan", isi: "Anda bisa membaca semua antrean dan log audit. Aksi tulis milik peran masing-masing." }],
+        manager: [{ target: "antrean", judul: "Semua pengajuan", isi: "Anda bisa melihat semua antrean dan log audit, tetapi tidak mengubah datanya." }],
     };
     const penutup: LangkahTur[] = [
         { target: "progres", judul: "Bar progres pengajuan", isi: "Di setiap pengajuan terlihat sudah sampai tahap ke berapa dan berapa item yang berkasnya sudah ada." },

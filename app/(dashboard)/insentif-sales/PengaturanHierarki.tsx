@@ -26,9 +26,9 @@ type Peran = "spv" | "sm" | "sales";
 interface UserIdentityRow { id: string; name: string; email: string; hierarchyRole: Peran | null; hierarchyName: string | null }
 
 /** Akibat tanpa tautan = lib/insentif-hierarchy-scope getScopeForUser (kosong, kecuali canSeeAllInsentif). */
-const TANPA_TAUTAN = "Akun ini tidak melihat data insentif sampai ditautkan lagi, kecuali punya izin lihat semua atau izin kelola.";
+const TANPA_TAUTAN = "Akun ini tidak melihat data insentif sampai dihubungkan lagi, kecuali punya izin lihat semua atau izin kelola.";
 const LABEL_PERAN: Record<Peran, string> = { spv: "SPV", sm: "SM", sales: "Sales" };
-const TANPA_IZIN = "Butuh izin kelola hierarki";
+const TANPA_IZIN = "Butuh izin kelola struktur tim";
 
 async function tulis(url: string, method: "POST" | "DELETE", body?: unknown) {
     const res = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
@@ -64,7 +64,7 @@ export function Hierarki({ bolehHierarki }: { bolehHierarki: boolean }) {
     async function tambahSales() {
         const { status } = await tulis("/api/insentif-sales/hierarchy/spv-sales", "POST", { salesCode: isian.a.trim(), spvName: isian.b.trim() });
         setPesan(status === 202
-            ? { tone: "info", teks: `Salesman ${isian.a.trim()} sudah ditangani SPV lain. Permintaan klaim dikirim untuk persetujuan admin.` }
+            ? { tone: "info", teks: `Salesman ${isian.a.trim()} sudah ditangani SPV lain. Permintaan pindah dikirim ke admin untuk disetujui.` }
             : { tone: "pos", teks: `Sales ${isian.a.trim()} → SPV ${isian.b.trim()} tersimpan.` });
         tutup(); muatSales(); muatKlaim();
     }
@@ -75,7 +75,7 @@ export function Hierarki({ bolehHierarki }: { bolehHierarki: boolean }) {
     }
     async function putuskan(row: ClaimRequestRow, decision: "approve" | "reject") {
         await tulis("/api/insentif-sales/hierarchy/spv-sales/requests", "POST", { requestId: row.id, decision });
-        setPesan({ tone: "pos", teks: decision === "approve" ? `Klaim ${row.salesCode} disetujui.` : `Klaim ${row.salesCode} ditolak.` });
+        setPesan({ tone: "pos", teks: decision === "approve" ? `Permintaan pindah ${row.salesCode} disetujui.` : `Permintaan pindah ${row.salesCode} ditolak.` });
         tutup(); muatKlaim(); muatSales();
     }
 
@@ -107,54 +107,54 @@ export function Hierarki({ bolehHierarki }: { bolehHierarki: boolean }) {
     return (
         <>
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.teks} onClose={() => setPesan(null)} />}
-            <Section id="hierarki" title="Hierarki SPV → SM" subtitle="dipakai untuk pengelompokan insentif SPV dan SM"
-                actions={<Button icon={<Plus className="fi-icon" aria-hidden />} disabled={Boolean(tanpaIzin)} disabledReason={tanpaIzin} onClick={() => setDialog({ kind: "tambahSm" })}>Tambah SPV → SM…</Button>}>
-                <ResponsiveTable<SmSpvRow> title="Hierarki SPV → SM" count={smSpv.data?.length} columns={kolomSm} rows={smSpv.data ?? []} rowKey={(r) => r.id}
-                    status={smSpv.status} error={smSpv.error ? `Hierarki SPV → SM belum berhasil dimuat (${smSpv.error}).` : undefined} onRetry={muatSm}
-                    empty={{ title: "Belum ada SPV yang ditempatkan di bawah SM" }}
+            <Section id="hierarki" title="SPV dan SM-nya" subtitle="menentukan SPV mana masuk tim SM mana pada insentif"
+                actions={<Button icon={<Plus className="fi-icon" aria-hidden />} disabled={Boolean(tanpaIzin)} disabledReason={tanpaIzin} onClick={() => setDialog({ kind: "tambahSm" })}>Tambah SPV ke SM…</Button>}>
+                <ResponsiveTable<SmSpvRow> title="SPV dan SM-nya" count={smSpv.data?.length} columns={kolomSm} rows={smSpv.data ?? []} rowKey={(r) => r.id}
+                    status={smSpv.status} error={smSpv.error ? `Daftar SPV dan SM belum berhasil dimuat (${smSpv.error}).` : undefined} onRetry={muatSm}
+                    empty={{ title: "Belum ada SPV yang dimasukkan ke tim SM" }}
                     mobileItem={(r) => <ListItem nama={r.spvName} title={`SM ${r.smName}`} badge={tombolHapus(() => setDialog({ kind: "hapusSm", row: r }))} />} />
             </Section>
-            <Section id="hierarki-sales" title="Hierarki Sales → SPV" subtitle="pembatasan akses hanya berlaku untuk akun yang ditautkan"
-                actions={<Button icon={<Plus className="fi-icon" aria-hidden />} disabled={Boolean(tanpaIzin)} disabledReason={tanpaIzin} onClick={() => setDialog({ kind: "tambahSales" })}>Tambah Sales → SPV…</Button>}>
-                <ResponsiveTable<SpvSalesRow> title="Hierarki Sales → SPV" count={spvSales.data?.length} columns={kolomSales} rows={spvSales.data ?? []} rowKey={(r) => r.id}
-                    status={spvSales.status} error={spvSales.error ? `Hierarki Sales → SPV belum berhasil dimuat (${spvSales.error}).` : undefined} onRetry={muatSales}
-                    empty={{ title: "Belum ada salesman yang ditempatkan di bawah SPV" }}
+            <Section id="hierarki-sales" title="Salesman dan SPV-nya" subtitle="menentukan tim SPV; akses dibatasi hanya untuk akun yang sudah dihubungkan"
+                actions={<Button icon={<Plus className="fi-icon" aria-hidden />} disabled={Boolean(tanpaIzin)} disabledReason={tanpaIzin} onClick={() => setDialog({ kind: "tambahSales" })}>Tambah salesman ke SPV…</Button>}>
+                <ResponsiveTable<SpvSalesRow> title="Salesman dan SPV-nya" count={spvSales.data?.length} columns={kolomSales} rows={spvSales.data ?? []} rowKey={(r) => r.id}
+                    status={spvSales.status} error={spvSales.error ? `Daftar salesman dan SPV belum berhasil dimuat (${spvSales.error}).` : undefined} onRetry={muatSales}
+                    empty={{ title: "Belum ada salesman yang dimasukkan ke tim SPV" }}
                     mobileItem={(r) => <ListItem doc={r.salesCode} title={`SPV ${r.spvName}`} badge={tombolHapus(() => setDialog({ kind: "hapusSales", row: r }))} />} />
             </Section>
-            <Section id="klaim-tertunda" title="Klaim salesman tertunda" subtitle="SPV meminta salesman yang sedang dipegang SPV lain">
+            <Section id="klaim-tertunda" title="Permintaan pindah salesman" subtitle="SPV meminta salesman yang sedang dipegang SPV lain">
                 {!bolehHierarki ? (
-                    <div className="fi-sect-in"><p className="fi-small fi-subtle">Hanya pemegang izin kelola hierarki yang melihat dan memutuskan klaim.</p></div>
+                    <div className="fi-sect-in"><p className="fi-small fi-subtle">Hanya yang punya izin kelola struktur tim yang bisa melihat dan memutuskan permintaan ini.</p></div>
                 ) : (
-                    <ResponsiveTable<ClaimRequestRow> title="Klaim salesman tertunda" count={klaim.data?.length} columns={kolomKlaim} rows={klaim.data ?? []} rowKey={(r) => r.id}
-                        status={klaim.status} error={klaim.error ? `Klaim belum berhasil dimuat (${klaim.error}).` : undefined} onRetry={muatKlaim}
-                        empty={{ title: "Tidak ada klaim tertunda" }}
+                    <ResponsiveTable<ClaimRequestRow> title="Permintaan pindah salesman" count={klaim.data?.length} columns={kolomKlaim} rows={klaim.data ?? []} rowKey={(r) => r.id}
+                        status={klaim.status} error={klaim.error ? `Permintaan belum berhasil dimuat (${klaim.error}).` : undefined} onRetry={muatKlaim}
+                        empty={{ title: "Tidak ada permintaan yang menunggu" }}
                         mobileItem={(r) => <ListItem doc={r.salesCode} title={`${r.previousSpvName ?? KOSONG} → ${r.requestedBySpvName}`} meta={tombolKlaim(r)} />} />
                 )}
             </Section>
 
-            <ConfirmDialog open={d?.kind === "tambahSm"} onClose={tutup} tag="Hierarki" title="Tambah SPV di bawah SM?" confirmLabel="Simpan"
+            <ConfirmDialog open={d?.kind === "tambahSm"} onClose={tutup} tag="Struktur tim" title="Tambah SPV ke tim SM?" confirmLabel="Simpan"
                 confirmDisabled={isian.a.trim() && isian.b.trim() ? undefined : "Isi nama SPV dan SM dulu"} onConfirm={tambahSm}
                 facts={[["Akibat", "Bila SPV ini sudah punya SM, SM-nya diganti"]]}>
                 <FormField label="Nama SPV" required>{(a) => <input {...a} className="fi-input" value={isian.a} onChange={(e) => setIsian((s) => ({ ...s, a: e.target.value }))} />}</FormField>
                 <FormField label="Nama SM" required>{(a) => <input {...a} className="fi-input" value={isian.b} onChange={(e) => setIsian((s) => ({ ...s, b: e.target.value }))} />}</FormField>
             </ConfirmDialog>
-            <ConfirmDialog open={d?.kind === "tambahSales"} onClose={tutup} tag="Hierarki" title="Tempatkan salesman di bawah SPV?" confirmLabel="Simpan"
+            <ConfirmDialog open={d?.kind === "tambahSales"} onClose={tutup} tag="Struktur tim" title="Tambah salesman ke tim SPV?" confirmLabel="Simpan"
                 confirmDisabled={isian.a.trim() && isian.b.trim() ? undefined : "Isi kode sales dan nama SPV dulu"} onConfirm={tambahSales}
                 facts={[["Akibat", "Bila salesman ini sudah punya SPV, SPV-nya diganti"]]}>
                 <FormField label="Kode sales" required>{(a) => <input {...a} className="fi-input" value={isian.a} onChange={(e) => setIsian((s) => ({ ...s, a: e.target.value }))} />}</FormField>
                 <FormField label="Nama SPV" required>{(a) => <input {...a} className="fi-input" value={isian.b} onChange={(e) => setIsian((s) => ({ ...s, b: e.target.value }))} />}</FormField>
             </ConfirmDialog>
             <ConfirmDialog open={d?.kind === "hapusSm"} onClose={tutup} tone="negative" tag="Hapus" confirmLabel="Hapus"
-                title={d?.kind === "hapusSm" ? `Hapus SPV ${d.row.spvName} dari SM ${d.row.smName}?` : ""}
-                onConfirm={() => (d?.kind === "hapusSm" ? hapus("sm-spv", d.row.id, `SPV ${d.row.spvName} dilepas dari SM ${d.row.smName}.`) : undefined)}
-                facts={[["Akibat", "SPV ini tidak lagi dikelompokkan di bawah SM tersebut pada perhitungan berikutnya"]]} />
+                title={d?.kind === "hapusSm" ? `Hapus SPV ${d.row.spvName} dari tim SM ${d.row.smName}?` : ""}
+                onConfirm={() => (d?.kind === "hapusSm" ? hapus("sm-spv", d.row.id, `SPV ${d.row.spvName} dihapus dari tim SM ${d.row.smName}.`) : undefined)}
+                facts={[["Akibat", "SPV ini tidak lagi masuk tim SM tersebut pada perhitungan berikutnya"]]} />
             <ConfirmDialog open={d?.kind === "hapusSales"} onClose={tutup} tone="negative" tag="Hapus" confirmLabel="Hapus"
-                title={d?.kind === "hapusSales" ? `Hapus ${d.row.salesCode} dari SPV ${d.row.spvName}?` : ""}
-                onConfirm={() => (d?.kind === "hapusSales" ? hapus("spv-sales", d.row.id, `${d.row.salesCode} dilepas dari SPV ${d.row.spvName}.`) : undefined)}
-                facts={[["Akibat", "Salesman ini tidak lagi masuk tim SPV tersebut untuk pembatasan akses dan pengelompokan"]]} />
-            <ConfirmDialog open={d?.kind === "klaim"} onClose={tutup} tone={d?.kind === "klaim" && d.decision === "reject" ? "negative" : "primary"} tag="Klaim"
-                title={d?.kind === "klaim" ? `${d.decision === "approve" ? "Setujui" : "Tolak"} klaim ${d.row.requestedBySpvName} atas ${d.row.salesCode}?` : ""}
-                confirmLabel={d?.kind === "klaim" && d.decision === "reject" ? "Tolak klaim" : "Setujui klaim"}
+                title={d?.kind === "hapusSales" ? `Hapus ${d.row.salesCode} dari tim SPV ${d.row.spvName}?` : ""}
+                onConfirm={() => (d?.kind === "hapusSales" ? hapus("spv-sales", d.row.id, `${d.row.salesCode} dihapus dari tim SPV ${d.row.spvName}.`) : undefined)}
+                facts={[["Akibat", "Salesman ini tidak lagi masuk tim SPV tersebut, baik untuk akses data maupun pengelompokan insentif"]]} />
+            <ConfirmDialog open={d?.kind === "klaim"} onClose={tutup} tone={d?.kind === "klaim" && d.decision === "reject" ? "negative" : "primary"} tag="Permintaan pindah"
+                title={d?.kind === "klaim" ? `${d.decision === "approve" ? "Setujui" : "Tolak"} permintaan ${d.row.requestedBySpvName} untuk ${d.row.salesCode}?` : ""}
+                confirmLabel={d?.kind === "klaim" && d.decision === "reject" ? "Tolak permintaan" : "Setujui permintaan"}
                 onConfirm={() => (d?.kind === "klaim" ? putuskan(d.row, d.decision) : undefined)}
                 facts={d?.kind === "klaim" ? [
                     ["SPV sekarang", d.row.previousSpvName ?? KOSONG],
@@ -187,33 +187,33 @@ export function AkunTautan({ bolehHierarki }: { bolehHierarki: boolean }) {
 
     async function tautkan(u: UserIdentityRow) {
         await tulis("/api/insentif-sales/hierarchy/user-identity", "POST", { userId: u.id, hierarchyRole: peran, hierarchyName: nama.trim() });
-        setPesan(`${u.name} ditautkan ke ${LABEL_PERAN[peran]} ${nama.trim()}. Pembatasan akses aktif untuk akun ini.`);
+        setPesan(`${u.name} dihubungkan ke ${LABEL_PERAN[peran]} ${nama.trim()}. Data yang terlihat di akun ini sekarang dibatasi.`);
         setDialog(null); muat();
     }
     async function cabut(u: UserIdentityRow) {
         await tulis("/api/insentif-sales/hierarchy/user-identity", "POST", { userId: u.id, hierarchyRole: null, hierarchyName: null });
-        setPesan(`Tautan ${u.name} dicabut. ${TANPA_TAUTAN}`);
+        setPesan(`Akun ${u.name} dilepas. ${TANPA_TAUTAN}`);
         setDialog(null); muat();
     }
 
     const kolomBelum: Column<UserIdentityRow>[] = [
         { key: "nama", header: "Akun", cell: (u) => <b>{u.name}</b> },
         { key: "email", header: "Email", secondary: true, cell: (u) => u.email },
-        { key: "aksi", header: "Tindakan", cell: (u) => <Button onClick={() => bukaTautkan(u)}>Tautkan…</Button> },
+        { key: "aksi", header: "Tindakan", cell: (u) => <Button onClick={() => bukaTautkan(u)}>Hubungkan…</Button> },
     ];
     const kolomTertaut: Column<UserIdentityRow>[] = [
         { key: "nama", header: "Akun", cell: (u) => <b>{u.name}</b> },
         { key: "email", header: "Email", secondary: true, cell: (u) => u.email },
         { key: "peran", header: "Peran", cell: (u) => <StatusBadge tone="info">{LABEL_PERAN[u.hierarchyRole as Peran] ?? u.hierarchyRole}</StatusBadge> },
         { key: "identitas", header: "Identitas", cell: (u) => <span className={u.hierarchyRole === "sales" ? "fi-mono" : undefined}>{u.hierarchyName}</span> },
-        { key: "aksi", header: "Tindakan", cell: (u) => <div className="fi-btnrow"><Button variant="tertiary" onClick={() => bukaTautkan(u)}>Ubah…</Button><Button variant="negative" onClick={() => setDialog({ kind: "cabut", user: u })}>Cabut…</Button></div> },
+        { key: "aksi", header: "Tindakan", cell: (u) => <div className="fi-btnrow"><Button variant="tertiary" onClick={() => bukaTautkan(u)}>Ubah…</Button><Button variant="negative" onClick={() => setDialog({ kind: "cabut", user: u })}>Lepas…</Button></div> },
     ];
     const kosongCari = { title: "Tidak ada akun yang cocok dengan pencarian", message: "Ubah atau hapus kata pencarian." };
 
     if (!bolehHierarki) {
         return (
-            <Section id="akun" title="Akun belum ditautkan" subtitle="tautan akun ke identitas Sales, SPV, atau SM">
-                <EmptyState title="Butuh izin kelola hierarki" message="Daftar akun dan tautannya hanya terlihat oleh pemegang izin kelola hierarki insentif." />
+            <Section id="akun" title="Akun belum terhubung" subtitle="hubungkan akun ke Sales, SPV, atau SM">
+                <EmptyState title="Butuh izin kelola struktur tim" message="Daftar akun hanya bisa dilihat oleh yang punya izin kelola struktur tim insentif." />
             </Section>
         );
     }
@@ -221,32 +221,32 @@ export function AkunTautan({ bolehHierarki }: { bolehHierarki: boolean }) {
     return (
         <>
             {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
-            <Section id="akun" title="Akun belum ditautkan" subtitle="tanpa tautan, akun tidak melihat data insentif, kecuali punya izin lihat semua atau izin kelola">
+            <Section id="akun" title="Akun belum terhubung" subtitle="akun ini tidak melihat data insentif, kecuali punya izin lihat semua atau izin kelola">
                 <div className="fi-sect-in">
                     <FormField label="Cari akun">{(a) => <input {...a} className="fi-input" type="search" value={cari} placeholder="Nama, email, atau identitas" onChange={(e) => setCari(e.target.value)} />}</FormField>
                     {/* BL-26: keterangan biasa (akibat tanpa tautan sudah di subjudul); satu catatan varian per layar = BL-33 Pengaturan (audit No 80). */}
                     <p className="fi-small fi-subtle">Daftar ini memuat semua akun aplikasi, termasuk yang tidak memakai insentif.</p>
                 </div>
-                <ResponsiveTable<UserIdentityRow> title="Akun belum ditautkan" count={users.data ? belum.length : undefined} columns={kolomBelum} rows={belum.filter(cocok)} rowKey={(u) => u.id}
+                <ResponsiveTable<UserIdentityRow> title="Akun belum terhubung" count={users.data ? belum.length : undefined} columns={kolomBelum} rows={belum.filter(cocok)} rowKey={(u) => u.id}
                     status={users.status} error={users.error ? `Daftar akun belum berhasil dimuat (${users.error}).` : undefined} onRetry={muat}
-                    empty={q && belum.length ? kosongCari : { title: "Semua akun sudah ditautkan", message: "Setiap akun sudah punya identitas Sales, SPV, atau SM." }}
-                    mobileItem={(u) => <ListItem nama={u.name} title={u.email} badge={<Button onClick={() => bukaTautkan(u)}>Tautkan…</Button>} />} />
+                    empty={q && belum.length ? kosongCari : { title: "Semua akun sudah terhubung", message: "Setiap akun sudah punya identitas Sales, SPV, atau SM." }}
+                    mobileItem={(u) => <ListItem nama={u.name} title={u.email} badge={<Button onClick={() => bukaTautkan(u)}>Hubungkan…</Button>} />} />
             </Section>
-            <Section id="akun-tertaut" title="Akun tertaut" subtitle="hanya melihat data tim atau dirinya sendiri">
-                <ResponsiveTable<UserIdentityRow> title="Akun tertaut" count={users.data ? tertaut.length : undefined} columns={kolomTertaut} rows={tertaut.filter(cocok)} rowKey={(u) => u.id}
+            <Section id="akun-tertaut" title="Akun terhubung" subtitle="hanya melihat data tim atau dirinya sendiri">
+                <ResponsiveTable<UserIdentityRow> title="Akun terhubung" count={users.data ? tertaut.length : undefined} columns={kolomTertaut} rows={tertaut.filter(cocok)} rowKey={(u) => u.id}
                     status={users.status} error={users.error ? `Daftar akun belum berhasil dimuat (${users.error}).` : undefined} onRetry={muat}
-                    empty={q && tertaut.length ? kosongCari : { title: "Belum ada akun yang ditautkan", message: "Tautkan akun ke Sales, SPV, atau SM supaya bisa melihat data insentifnya." }}
+                    empty={q && tertaut.length ? kosongCari : { title: "Belum ada akun yang terhubung", message: "Hubungkan akun ke Sales, SPV, atau SM supaya bisa melihat data insentifnya." }}
                     mobileItem={(u) => <ListItem nama={u.name} title={`${LABEL_PERAN[u.hierarchyRole as Peran] ?? u.hierarchyRole} · ${u.hierarchyName}`} meta={u.email}
-                        badge={<Button variant="negative" onClick={() => setDialog({ kind: "cabut", user: u })}>Cabut…</Button>} />} />
+                        badge={<Button variant="negative" onClick={() => setDialog({ kind: "cabut", user: u })}>Lepas…</Button>} />} />
             </Section>
 
-            <ConfirmDialog open={d?.kind === "tautkan"} onClose={() => setDialog(null)} tag="Tautan akun" confirmLabel="Tautkan"
-                title={d?.kind === "tautkan" ? `Tautkan akun ${d.user.name}?` : ""}
+            <ConfirmDialog open={d?.kind === "tautkan"} onClose={() => setDialog(null)} tag="Hubungkan akun" confirmLabel="Hubungkan"
+                title={d?.kind === "tautkan" ? `Hubungkan akun ${d.user.name}?` : ""}
                 confirmDisabled={nama.trim() ? undefined : "Isi identitas dulu"}
                 onConfirm={() => (d?.kind === "tautkan" ? tautkan(d.user) : undefined)}
                 facts={d?.kind === "tautkan" ? [
                     ["Akun", `${d.user.name} · ${d.user.email}`],
-                    ...(d.user.hierarchyRole ? [["Tautan sekarang", `${LABEL_PERAN[d.user.hierarchyRole]} ${d.user.hierarchyName ?? ""}`] as [string, string]] : []),
+                    ...(d.user.hierarchyRole ? [["Terhubung ke", `${LABEL_PERAN[d.user.hierarchyRole]} ${d.user.hierarchyName ?? ""}`] as [string, string]] : []),
                     ["Akibat", "Akun ini hanya melihat data identitas tersebut di Dashboard dan Insentif saya"],
                 ] : []}>
                 <FormField label="Peran" required>{(a) => (
@@ -258,11 +258,11 @@ export function AkunTautan({ bolehHierarki }: { bolehHierarki: boolean }) {
                     {(a) => <input {...a} className="fi-input" value={nama} onChange={(e) => setNama(e.target.value)} />}
                 </FormField>
             </ConfirmDialog>
-            <ConfirmDialog open={d?.kind === "cabut"} onClose={() => setDialog(null)} tone="negative" tag="Akses" confirmLabel="Cabut tautan"
-                title={d?.kind === "cabut" ? `Cabut tautan ${d.user.name}?` : ""}
+            <ConfirmDialog open={d?.kind === "cabut"} onClose={() => setDialog(null)} tone="negative" tag="Akses" confirmLabel="Lepas akun"
+                title={d?.kind === "cabut" ? `Lepas akun ${d.user.name}?` : ""}
                 onConfirm={() => (d?.kind === "cabut" ? cabut(d.user) : undefined)}
                 facts={d?.kind === "cabut" ? [
-                    ["Tautan sekarang", `${LABEL_PERAN[d.user.hierarchyRole as Peran] ?? d.user.hierarchyRole} ${d.user.hierarchyName ?? ""}`],
+                    ["Terhubung ke", `${LABEL_PERAN[d.user.hierarchyRole as Peran] ?? d.user.hierarchyRole} ${d.user.hierarchyName ?? ""}`],
                     ["Akibat", TANPA_TAUTAN],
                 ] : []} />
         </>

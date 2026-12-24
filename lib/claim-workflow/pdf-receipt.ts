@@ -107,8 +107,8 @@ export async function buildClaimReceiptPdf(
     generatedAt: Date,
 ): Promise<Buffer> {
     const pdfDoc = await PDFDocument.create();
-    pdfDoc.setTitle(`Kwitansi Claim ${workflow.claimWorkflowNo}`);
-    pdfDoc.setSubject(`Kwitansi Claim - ${recipientName(workflow)}`);
+    pdfDoc.setTitle(`Kwitansi Klaim ${workflow.claimWorkflowNo}`);
+    pdfDoc.setSubject(`Kwitansi Klaim - ${recipientName(workflow)}`);
     pdfDoc.setCreator("AccAPI Claim Workflow");
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -140,7 +140,7 @@ export async function buildClaimReceiptPdf(
         font: bold,
         color: rgb(1, 1, 1),
     });
-    page.drawText("Dokumen klaim untuk principal (pre-submission)", {
+    page.drawText("Dokumen pengajuan klaim untuk principal", {
         x: MARGIN + 16,
         y: PAGE_HEIGHT - MARGIN - 54,
         size: 9,
@@ -152,7 +152,7 @@ export async function buildClaimReceiptPdf(
     let y = PAGE_HEIGHT - MARGIN - 92;
     const noClaim = asciiText(workflow.noClaim || "-");
     y = drawLabelValueRow(page, "No. Claim", noClaim, y, font, bold);
-    y = drawLabelValueRow(page, "Claim Workflow No", asciiText(workflow.claimWorkflowNo), y, font, bold);
+    y = drawLabelValueRow(page, "No. Claim Workflow", asciiText(workflow.claimWorkflowNo), y, font, bold);
     y = drawLabelValueRow(page, "Diajukan kepada", recipientName(workflow), y, font, bold);
     y = drawLabelValueRow(page, "Rincian Klaim", summarizeItems(items), y, font, bold);
     y = drawLabelValueRow(
@@ -242,7 +242,7 @@ export async function buildClaimReceiptPdf(
     // Catatan kecil di kiri bawah agar tidak tertukar dengan kwitansi
     // pembayaran principal.
     page.drawText(
-        "Kwitansi ini adalah dokumen klaim pre-submission, bukan tanda terima",
+        "Kwitansi ini adalah dokumen pengajuan klaim, bukan tanda terima",
         { x: MARGIN + 16, y: MARGIN + 60, size: 8, font, color: rgb(0.4, 0.45, 0.5) },
     );
     page.drawText(
@@ -394,8 +394,8 @@ export async function buildCombinedClaimReceiptPdf(
     entries: CombinedReceiptEntry[],
 ): Promise<Buffer> {
     const pdfDoc = await PDFDocument.create();
-    pdfDoc.setTitle(`Kwitansi Claim Gabungan ${workflow.claimWorkflowNo}`);
-    pdfDoc.setSubject(`Kwitansi Claim Gabungan - ${recipientName(workflow)}`);
+    pdfDoc.setTitle(`Kwitansi Klaim Gabungan ${workflow.claimWorkflowNo}`);
+    pdfDoc.setSubject(`Kwitansi Klaim Gabungan - ${recipientName(workflow)}`);
     pdfDoc.setCreator("AccAPI Claim Workflow");
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);

@@ -218,7 +218,7 @@ export function safeParserMessage(error: unknown): string | null {
       "i",
     ),
     returnMessage =
-      /^(?:File XLSX rusak atau tidak valid\.|(?:KODE PELANGGAN INDUK|KODE BARANG|INV NUM|ID PRODUK|ID PELANGGAN LAMA) kosong pada baris \d+|(?:QTY SMALL|DPP INV|PPN INV|TOTAL INV) tidak valid pada baris \d+|REM harus memuat tepat satu nomor invoice pada baris \d+|Mapping KODE BARANG ambigu pada baris \d+|(?:KODE PELANGGAN INDUK|SALE RETURN NO\.|CUSTOMER) harus memuat tepat satu token pada baris \d+|(?:Quantity\(Units\)|Amount) (?:kosong|tidak valid) pada baris \d+|Mapping produk GODREJ konflik: [A-Z0-9._/-]+(?:, [A-Z0-9._/-]+)*|line_count harus bilangan bulat non-negatif pada baris \d+)$/;
+      /^(?:File XLSX rusak atau tidak valid\.|(?:KODE PELANGGAN INDUK|KODE BARANG|INV NUM|ID PRODUK|ID PELANGGAN LAMA) kosong pada baris \d+|(?:QTY SMALL|DPP INV|PPN INV|TOTAL INV) tidak valid pada baris \d+|REM harus memuat tepat satu nomor invoice pada baris \d+|Mapping KODE BARANG lebih dari satu pada baris \d+|(?:KODE PELANGGAN INDUK|SALE RETURN NO\.|CUSTOMER) harus memuat tepat satu token pada baris \d+|(?:Quantity\(Units\)|Amount) (?:kosong|tidak valid) pada baris \d+|Mapping produk GODREJ konflik: [A-Z0-9._/-]+(?:, [A-Z0-9._/-]+)*|line_count harus bilangan bulat non-negatif pada baris \d+)$/;
   const headerMatch = /^Header wajib tidak ditemukan: (.+)$/.exec(error.message),
     knownHeaders = new Set([
       ...kinoHeaders,
@@ -385,13 +385,13 @@ export function createKinoSalesPostHandler(deps: HandlerDependencies) {
     try {
       const files = validateUploadForm(
         await request.formData().catch(() => {
-          throw new UploadError("Form upload tidak valid.", 400);
+          throw new UploadError("Berkas gagal dibaca. Pilih ulang berkasnya, lalu coba lagi.", 400);
         }),
         deps.principalUpload,
         deps.headerUpload,
       );
       if (files.reduce((total, file) => total + file.size, 0) > MAX_TOTAL_FILE_BYTES)
-        throw new UploadError("Total file upload melebihi batas 30 MB.", 413);
+        throw new UploadError("Total ukuran berkas melebihi batas 30 MB.", 413);
       const buffers = await Promise.all(
         files.map((file) => file.arrayBuffer()),
       ).then((values) => values.map((value) => new Uint8Array(value)));
@@ -403,7 +403,7 @@ export function createKinoSalesPostHandler(deps: HandlerDependencies) {
           !isZip(buffers[1]))
       )
         throw new UploadError(
-          "File upload bukan workbook XLSX yang valid.",
+          "Berkas bukan Excel XLSX yang bisa dibaca.",
           422,
         );
       const csvBuffers = deps.headerUpload
@@ -414,7 +414,7 @@ export function createKinoSalesPostHandler(deps: HandlerDependencies) {
       for (const csv of csvBuffers) {
         if (!csv.length) throw new UploadError("File CSV kosong", 422);
         if (csv.includes(0))
-          throw new UploadError("File CSV mengandung karakter NUL.", 422);
+          throw new UploadError("Berkas CSV rusak. Unduh ulang dari sumbernya, lalu coba lagi.", 422);
       }
       const mappingResult = await deps.readMapping();
       const mapping = mappingResult instanceof Uint8Array

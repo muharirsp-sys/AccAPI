@@ -56,7 +56,7 @@ function DetailSm(props: DetailProps) {
     const alasanKembali = alasanUji ?? ctx.izin("sm_return");
     // Dialog yang masih terbuka sesudah hasil tidak pasti: konfirmasi terkunci selama detail dimuat ulang atau bila batch sudah pindah tahap.
     const kunciDialog = detail.status === "memuat" ? "Menunggu detail batch selesai dimuat ulang."
-        : detail.status === "galat" ? "Detail batch gagal dimuat ulang; status di layar bisa usang. Muat ulang dulu."
+        : detail.status === "galat" ? "Detail batch gagal dimuat ulang, jadi status di layar mungkin sudah lama. Muat ulang dulu."
             : !bisa ? "Batch tidak lagi menunggu tinjauan Sales Manager." : undefined;
     const n = data.items.length || jumlahItem(b);
     const total = Number(data.summary?.totalNominal ?? totalBatch(b));
@@ -68,7 +68,7 @@ function DetailSm(props: DetailProps) {
             id: "opc-sm-catatan", label: "Catatan untuk SPV",
             isi: (
                 <div className="fi-sect-in">
-                    <FormField label="Catatan Sales Manager" help="Wajib bila batch dikembalikan ke SPV; boleh kosong saat menyetujui. Saat disetujui, catatan tampil untuk Klaim dan OM sebagai Catatan SM.">
+                    <FormField label="Catatan Sales Manager" help="Wajib bila batch dikembalikan ke SPV. Boleh kosong saat menyetujui. Bila disetujui, catatan ini terlihat oleh Klaim dan OM sebagai Catatan SM.">
                         {(a) => <textarea {...a} className="fi-input" rows={3} value={catatan} disabled={Boolean(alasanSetuju && alasanKembali)}
                             placeholder="Tulis alasan bila batch dikembalikan" onChange={(e) => setCatatan(e.target.value)} />}
                     </FormField>
@@ -103,7 +103,7 @@ function DetailSm(props: DetailProps) {
     } else {
         const berikut = daftar.batches.find((x) => x.id !== batchId && PREDIKAT.smAntrean(x));
         if (berikut) {
-            pesanFooter = "Tidak ada aksi untuk Anda di batch ini.";
+            pesanFooter = "Tidak ada yang perlu Anda kerjakan di batch ini.";
             aksi = <Button icon={<ChevronRight className="fi-icon" aria-hidden />} onClick={() => ctx.bukaBatch(berikut.id)}>Batch berikutnya</Button>;
         }
     }
@@ -113,8 +113,8 @@ function DetailSm(props: DetailProps) {
             {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan(null)} />}
             {notif && (
                 // Pemberitahuan tiruan (sent_mock): OM belum menerima apa pun, jadi bukan nada sukses.
-                <MessageStrip tone="warn" title="Notifikasi OM belum terkirim (tiruan)." onClose={() => setNotif(null)}>
-                    {[notif.subject, notif.to && `ke ${notif.to}`, notif.status === "sent_mock" ? "tiruan, tidak dikirim lewat email" : labelStatus(notif.status)].filter(Boolean).join(" · ")}.
+                <MessageStrip tone="warn" title="Notifikasi ke OM belum benar-benar dikirim." onClose={() => setNotif(null)}>
+                    {[notif.subject, notif.to && `ke ${notif.to}`, notif.status === "sent_mock" ? "hanya dicatat, tidak dikirim lewat email" : labelStatus(notif.status)].filter(Boolean).join(" · ")}.
                     {notif.message ? ` ${notif.message}` : ""}
                 </MessageStrip>
             )}
@@ -130,18 +130,18 @@ function DetailSm(props: DetailProps) {
     return (
         <>
             <ObjectPageBatch {...props} bagian={bagian} strip={strip} aksi={aksi} pesanFooter={pesanFooter} draf={dirty}
-                varian={bisa ? { bl: "BL-06", isi: "Tombol tinjauan hanya tampil untuk batch yang dikirim ke SM dan masih menunggu tinjauan; server memeriksa tahapnya dengan aturannya sendiri. Usulan: satu aturan transisi dipakai layar dan server." } : undefined} />
+                varian={bisa ? { bl: "BL-06", isi: "Tombol tinjauan hanya tampil untuk batch yang dikirim ke SM dan masih menunggu tinjauan, sedangkan server memakai syaratnya sendiri. Usulan: layar dan server memakai syarat yang sama." } : undefined} />
             <ConfirmDialog
                 open={dialog === "smok"}
                 onClose={() => setDialog(null)}
                 tag="Tinjauan SM"
                 title={`Setujui ${no} dan teruskan ke Klaim?`}
-                description="Setelah disetujui, batch terkunci untuk SPV. Perubahan hanya lewat pengembalian oleh Klaim."
+                description="Setelah disetujui, SPV tidak bisa mengubah batch ini kecuali Klaim mengembalikannya."
                 facts={[
                     ...faktaBatch,
                     ["Catatan SM", catatan.trim() || "Tanpa catatan"],
                     ["Langkah berikutnya", `Validasi Klaim, batas ${SLA_DAYS.claimApproval} hari kerja`],
-                    ["Notifikasi", "Dicatat sebagai tiruan untuk Operational Manager; tidak dikirim lewat email"],
+                    ["Notifikasi", "Hanya dicatat untuk Operational Manager, tidak dikirim lewat email"],
                 ]}
                 confirmLabel="Setujui"
                 confirmDisabled={kunciDialog}
@@ -161,7 +161,7 @@ function DetailSm(props: DetailProps) {
                 tag="Alasan wajib"
                 tone="negative"
                 title={`Kembalikan ${no} ke SPV?`}
-                description="Batch dibuka lagi untuk SPV pembuatnya. Alasan tampil di atas batch dan tercatat di Riwayat."
+                description="SPV pembuatnya bisa mengubah batch ini lagi. Alasannya tampil di atas batch dan tercatat di Riwayat."
                 facts={faktaBatch}
                 confirmLabel="Kembalikan ke SPV"
                 confirmDisabled={kunciDialog ?? (catatan.trim() ? undefined : "Isi alasan pengembalian dulu")}

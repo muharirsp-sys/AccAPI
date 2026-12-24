@@ -186,7 +186,7 @@ export function parseMappings(buffer: Buffer | Uint8Array): Mappings {
     if (!units)
       throw new Error(`ISI/CTN harus lebih dari nol pada baris ${index + 1}`);
     if (existing && existing !== units)
-      throw new Error(`ISI/CTN ambigu untuk ${code}: ${existing}, ${units}`);
+      throw new Error(`ISI/CTN untuk ${code} ada lebih dari satu: ${existing}, ${units}`);
     unitsByCode.set(code, units);
   }
   for (let index = headerRow + 1; index < allRows.length; index++) {
@@ -292,10 +292,10 @@ function parsePrincipal(
     const mapping = namedMappings.length === 1 ? namedMappings[0] : undefined,
       mappingReason =
         namedMappings.length > 1
-          ? `Mapping nama ambigu ${name}: ${namedMappings.map((item) => item.code).join(", ")}`
+          ? `Mapping nama ${name} cocok dengan lebih dari satu kode: ${namedMappings.map((item) => item.code).join(", ")}`
           : mapping
             ? null
-            : `Produk tidak terpetakan: ${name}`;
+            : `Produk belum ada di mapping: ${name}`;
     let approved = 0,
       total = 0,
       invalidReason =
@@ -480,10 +480,10 @@ function parseKinoPurchasePrincipal(
         !order || !sj
           ? `No. Order dan No. SJ wajib pada baris ${sourceRowNumber}`
           : namedMappings.length > 1
-            ? `Mapping KINO Purchase ambigu ${principalCode}: ${namedMappings.map((item) => item.code).join(", ")}`
+            ? `Mapping KINO Purchase ${principalCode} cocok dengan lebih dari satu kode: ${namedMappings.map((item) => item.code).join(", ")}`
             : mapping
               ? null
-              : `Produk tidak terpetakan: ${principalCode}`;
+              : `Produk belum ada di mapping: ${principalCode}`;
     try {
       quantity = number(row[indexes.Kirim], "Kirim", sourceRowNumber);
       number(row[indexes.Price], "Price", sourceRowNumber);
@@ -602,7 +602,7 @@ function uniqueForisaMapping(
   return candidates.length === 1
     ? { mapping: candidates[0] }
     : candidates.length > 1
-      ? { invalidReason: `Mapping FORISA ambigu untuk ${label}` }
+      ? { invalidReason: `Mapping FORISA untuk ${label} ada lebih dari satu` }
       : {};
 }
 
@@ -620,7 +620,7 @@ function resolveForisaAccurate(
     loose = uniqueForisaMapping(mappings.byLooseName.get(looseName) ?? [], productName);
   return loose.mapping || loose.invalidReason
     ? loose
-    : { invalidReason: `Produk Accurate tidak terpetakan: ${productCode || productName}` };
+    : { invalidReason: `Produk Accurate belum ada di mapping: ${productCode || productName}` };
 }
 
 function forisaDocumentNumber(filename: string): string {
@@ -703,9 +703,9 @@ function parseForisaPrincipal(
       dpp = 0,
       tax = 0,
       total = 0,
-      invalidReason = mapped.invalidReason ?? (mapped.mapping ? null : `Produk tidak terpetakan: ${principalCode}`);
+      invalidReason = mapped.invalidReason ?? (mapped.mapping ? null : `Produk belum ada di mapping: ${principalCode}`);
     if (!invalidReason && actual.length > 1)
-      invalidReason = `Mapping FORISA ambigu untuk kode Accurate ${principalCode}`;
+      invalidReason = `Mapping FORISA ke kode Accurate untuk ${principalCode} ada lebih dari satu`;
     try {
       quantity = number(row[indexes["Qty (CB)"]], "Qty (CB)", sourceRowNumber);
       const price = number(row[indexes.Price], "Price", sourceRowNumber),
@@ -871,10 +871,10 @@ function parseReckittPrincipal(
         !options.principalInvoicePattern.test(invoiceNumber)
           ? `Invoice No tidak valid pada baris ${sourceRowNumber}`
           : namedMappings.length > 1
-            ? `Mapping kode ambigu ${principalProductCode}: ${namedMappings.map((item) => item.code).join(", ")}`
+            ? `Mapping kode ${principalProductCode} cocok dengan lebih dari satu kode: ${namedMappings.map((item) => item.code).join(", ")}`
             : mapping
               ? mapping.invalidReason ?? null
-              : `Produk tidak terpetakan: ${principalProductCode}`;
+              : `Produk belum ada di mapping: ${principalProductCode}`;
     const uom = text(row[indexes["UOM Code"]]).toUpperCase(),
       defaultUom = text(row[indexes["Default UOM"]]).toUpperCase();
     if (!invalidReason && !options.allowedUoms.includes(uom))
@@ -1050,7 +1050,7 @@ function reconcile(
     );
   for (const invalid of aggregate(
     principalLines.filter(
-      (line) => line.invalidReason && !line.invalidReason.startsWith("Produk tidak terpetakan"),
+      (line) => line.invalidReason && !line.invalidReason.startsWith("Produk belum ada di mapping"),
     ),
   ).values())
     results.push(result(undefined, invalid, "INVALID_DATA"));
@@ -1058,7 +1058,7 @@ function reconcile(
     principalLines.filter(
       (line) =>
         !line.accurateProductCode &&
-        line.invalidReason?.startsWith("Produk tidak terpetakan"),
+        line.invalidReason?.startsWith("Produk belum ada di mapping"),
     ),
   ).values())
     results.push(result(undefined, unmapped, "UNMAPPED"));
@@ -1140,7 +1140,7 @@ function cussonsCodeMappings(mappings: CussonsMappings): ReckittMappings {
       ...(mapped.mappingStatus === "OK"
         ? {}
         : {
-            invalidReason: `Mapping kode konflik atau invalid ${principalCode}`,
+            invalidReason: `Mapping kode ${principalCode} bentrok atau tidak valid`,
           }),
     };
     byPrincipalCode.set(principalCode, [mapping]);

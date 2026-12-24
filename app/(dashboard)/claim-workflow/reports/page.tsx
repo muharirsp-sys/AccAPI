@@ -190,7 +190,7 @@ export default function ClaimWorkflowReportsPage() {
             link.click();
             link.remove();
             URL.revokeObjectURL(objectUrl);
-            setPesan(`Unduhan CSV ${TAB_LABEL[tab]} selesai.`);
+            setPesan(`CSV ${TAB_LABEL[tab]} sudah diunduh.`);
         } catch (exportError) {
             setGalatEkspor(exportError instanceof Error ? exportError.message : sebabHttp(0));
         } finally {
@@ -209,13 +209,13 @@ export default function ClaimWorkflowReportsPage() {
         <FioriScope>
             <div className="fi-page">
                 <header className="fi-page-head">
-                    <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><Link href="/claim-workflow">Claim Workflow</Link></li><li><span aria-current="page">Laporan klaim</span></li></ol></nav>
+                    <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><Link href="/claim-workflow">Claim Workflow</Link></li><li><span aria-current="page">Laporan klaim</span></li></ol></nav>
                     <div className="fi-page-bar">
                         <h1>Laporan klaim</h1>
                         <span className="fi-spacer" />
-                        <Link className="fi-btn fi-btn--tertiary" href="/off-program-control?tab=claim&claimView=after-finance"><ArrowLeft className="fi-icon" aria-hidden />Kembali ke Validasi Keuangan</Link>
+                        <Link className="fi-btn fi-btn--tertiary" href="/off-program-control?tab=claim&claimView=after-finance"><ArrowLeft className="fi-icon" aria-hidden />Kembali ke OFF Program Control</Link>
                     </div>
-                    <p>Rekap dan ekspor CSV pengganti sheet Excel SUMMARY, PAID, dan MONITOR OUTSTANDING. Pilih bagian, atur saringan, lalu unduh CSV.</p>
+                    <p>Pengganti sheet Excel SUMMARY, PAID, dan MONITOR OUTSTANDING. Pilih jenis laporan, atur filter, lalu unduh CSV.</p>
                 </header>
 
                 <div className="fi-segs" role="group" aria-label="Jenis laporan">
@@ -225,7 +225,7 @@ export default function ClaimWorkflowReportsPage() {
                 </div>
 
                 <div className="fi-panel" style={{ padding: 0, overflow: "clip" }}>
-                    <FilterBar title="Saringan" activeCount={saringAktif} onReset={() => setFilters(FILTER_AWAL)}
+                    <FilterBar title="Filter" activeCount={saringAktif} onReset={() => setFilters(FILTER_AWAL)}
                         actions={<>
                             <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={loading} onClick={() => void loadReport()}>Muat ulang</Button>
                             <Button variant="primary" icon={<Download className="fi-icon" aria-hidden />} busy={exporting} onClick={() => void handleExport()}>{`Unduh CSV ${TAB_LABEL[tab]}`}</Button>
@@ -245,7 +245,7 @@ export default function ClaimWorkflowReportsPage() {
                                 </>
                             )}
                             {tab === "summary" && (
-                                <label className="fi-check"><input type="checkbox" checked={filters.onlyOpen} onChange={(event) => setFilters({ ...filters, onlyOpen: event.target.checked })} />Hanya klaim terbuka (belum Lunas, Ditutup, atau Dibatalkan)</label>
+                                <label className="fi-check"><input type="checkbox" checked={filters.onlyOpen} onChange={(event) => setFilters({ ...filters, onlyOpen: event.target.checked })} />Hanya klaim yang belum Lunas, Ditutup, atau Dibatalkan</label>
                             )}
                             {tab === "paid" && (
                                 <label className="fi-check"><input type="checkbox" checked={filters.includeVoided} onChange={(event) => setFilters({ ...filters, includeVoided: event.target.checked })} />Sertakan pembayaran yang dibatalkan</label>
@@ -255,21 +255,21 @@ export default function ClaimWorkflowReportsPage() {
                             ...(filters.status ? [{ label: `Status: ${statusKlaim(filters.status).label}`, onRemove: () => setFilters({ ...filters, status: "" }) }] : []),
                             ...(filters.principleCode.trim() ? [{ label: `Kode principal: ${filters.principleCode.trim()}`, onRemove: () => setFilters({ ...filters, principleCode: "" }) }] : []),
                             ...(tab !== "outstanding" && (filters.dateFrom || filters.dateTo) ? [{ label: `${tab === "paid" ? "Tanggal bayar" : "Dibuat"}: ${filters.dateFrom || "..."} sampai ${filters.dateTo || "..."}`, onRemove: () => setFilters({ ...filters, dateFrom: "", dateTo: "" }) }] : []),
-                            ...(tab === "summary" && filters.onlyOpen ? [{ label: "Hanya klaim terbuka", onRemove: () => setFilters({ ...filters, onlyOpen: false }) }] : []),
-                            ...(tab === "paid" && filters.includeVoided ? [{ label: "Termasuk pembayaran dibatalkan", onRemove: () => setFilters({ ...filters, includeVoided: false }) }] : []),
+                            ...(tab === "summary" && filters.onlyOpen ? [{ label: "Hanya klaim yang belum selesai", onRemove: () => setFilters({ ...filters, onlyOpen: false }) }] : []),
+                            ...(tab === "paid" && filters.includeVoided ? [{ label: "Termasuk pembayaran yang dibatalkan", onRemove: () => setFilters({ ...filters, includeVoided: false }) }] : []),
                         ]} />
                 </div>
 
                 {pesan && <MessageStrip tone="pos" title={pesan} onClose={() => setPesan("")} />}
-                {galatEkspor && <MessageStrip tone="neg" title="Unduhan CSV belum berhasil." onClose={() => setGalatEkspor("")}>{galatEkspor}</MessageStrip>}
+                {galatEkspor && <MessageStrip tone="neg" title="CSV gagal diunduh." onClose={() => setGalatEkspor("")}>{galatEkspor}</MessageStrip>}
 
-                <Section title={`Pratinjau ${TAB_LABEL[tab].toLowerCase()}`} subtitle={loading ? "memuat..." : error ? undefined : `${rowCount} baris. Tabel menampilkan paling banyak ${PREVIEW_LIMIT} baris pertama; unduhan CSV memuat seluruh data.`}>
+                <Section title={`Pratinjau ${TAB_LABEL[tab].toLowerCase()}`} subtitle={loading ? "memuat..." : error ? undefined : `${rowCount} baris. Tabel menampilkan paling banyak ${PREVIEW_LIMIT} baris pertama. CSV berisi semuanya.`}>
                     {truncated && !loading && (
-                        <div className="fi-sect-in"><MessageStrip tone="warn" title={`Tabel hanya menampilkan ${previewRows.length} dari ${rowCount} baris.`}>Pakai tombol Unduh CSV untuk data lengkap.</MessageStrip></div>
+                        <div className="fi-sect-in"><MessageStrip tone="warn" title={`Tabel hanya menampilkan ${previewRows.length} dari ${rowCount} baris.`}>Unduh CSV untuk melihat semuanya.</MessageStrip></div>
                     )}
                     {loading && !adaDataLama ? <div className="fi-sect-in"><Skeleton rows={5} label="Memuat laporan" /></div>
                         : error ? <ErrorState title="Laporan gagal dimuat" message={error} onRetry={() => void loadReport()} />
-                        : rows.length === 0 ? <EmptyState title="Tidak ada data untuk saringan ini" message="Ubah atau hapus saringan." />
+                        : rows.length === 0 ? <EmptyState title="Tidak ada data yang cocok dengan filter" message="Ubah atau hapus filter." />
                         : (
                             <div className={`min-w-0${loading ? " fi-busy" : ""}`} aria-busy={loading || undefined}>
                                 <div className="fi-tablescroll" tabIndex={0} role="group" aria-label={`Pratinjau laporan klaim ${TAB_LABEL[tab].toLowerCase()}`} style={{ maxHeight: "640px", position: "relative" }}>

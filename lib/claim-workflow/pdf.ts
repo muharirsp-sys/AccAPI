@@ -116,12 +116,12 @@ function drawTableHeader(page: PDFPage, y: number, bold: PDFFont) {
         color: rgb(0.12, 0.19, 0.3),
     });
     page.drawText("No.", { x: MARGIN + 9, y: y - 15, size: 9, font: bold, color: rgb(1, 1, 1) });
-    page.drawText("RINCIAN CLAIM", { x: MARGIN + 48, y: y - 15, size: 9, font: bold, color: rgb(1, 1, 1) });
+    page.drawText("RINCIAN KLAIM", { x: MARGIN + 48, y: y - 15, size: 9, font: bold, color: rgb(1, 1, 1) });
     page.drawText("TOTAL (Rp)", { x: MARGIN + 408, y: y - 15, size: 9, font: bold, color: rgb(1, 1, 1) });
 }
 
 function drawContinuationHeading(page: PDFPage, workflow: ClaimWorkflowRow, pageNo: number, font: PDFFont, bold: PDFFont) {
-    page.drawText("Lampiran Rincian Claim", { x: MARGIN, y: PAGE_HEIGHT - 65, size: 14, font: bold });
+    page.drawText("Lampiran Rincian Klaim", { x: MARGIN, y: PAGE_HEIGHT - 65, size: 14, font: bold });
     page.drawText(fitText(`Referensi: ${workflow.claimWorkflowNo}`, 70), {
         x: MARGIN,
         y: PAGE_HEIGHT - 84,
@@ -143,8 +143,8 @@ export async function buildClaimLetterPdf(
 ): Promise<Buffer> {
     const principle = recipientName(workflow);
     const pdfDoc = await PDFDocument.create();
-    pdfDoc.setTitle(`Surat Claim ${workflow.claimWorkflowNo}`);
-    pdfDoc.setSubject(`Claim Letter - ${principle}`);
+    pdfDoc.setTitle(`Surat Klaim ${workflow.claimWorkflowNo}`);
+    pdfDoc.setSubject(`Surat Klaim - ${principle}`);
     pdfDoc.setCreator("AccAPI Claim Workflow");
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);

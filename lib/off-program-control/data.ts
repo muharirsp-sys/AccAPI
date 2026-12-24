@@ -77,7 +77,7 @@ export async function getNextOffBatchNumber(input: {
     const tahun = String(input.tahun || "").trim();
     const source = normalizeOffNumberSource(input.createdByRole);
     if (!principleCode || !bulan || !tahun) {
-        throw new Error("Principle, bulan, dan tahun wajib diisi untuk membuat No Pengajuan otomatis.");
+        throw new Error("Principal, bulan, dan tahun wajib diisi untuk membuat No pengajuan otomatis.");
     }
 
     const rows = await db

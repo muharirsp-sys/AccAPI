@@ -21,7 +21,7 @@ type Context = { params: Promise<{ id: string }> };
 export async function POST(_request: Request, context: Context) {
     try {
         const actor = await requireOffSession();
-        if (!actor) return NextResponse.json({ ok: false, error: "Anda tidak memiliki akses untuk melakukan tindakan ini." }, { status: 401 });
+        if (!actor) return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
         const gate = await requirePermissionH("off_program_control.submit_batch");
         if (gate.response) return gate.response;
 
@@ -33,13 +33,13 @@ export async function POST(_request: Request, context: Context) {
             return NextResponse.json({ ok: false, error: "Pengajuan tidak ditemukan." }, { status: 404 });
         }
         if (actor.role !== "admin" && await isOffPeriodClosedForBatch(data.batch)) {
-            return NextResponse.json({ ok: false, error: "Periode ini sudah ditutup dan tidak dapat diubah." }, { status: 409 });
+            return NextResponse.json({ ok: false, error: "Periode ini sudah ditutup, jadi tidak bisa diubah." }, { status: 409 });
         }
-        if (data.batch.locked) return NextResponse.json({ ok: false, error: "Pengajuan ini sudah terkunci." }, { status: 409 });
+        if (data.batch.locked) return NextResponse.json({ ok: false, error: "Pengajuan ini sudah dikirim dan terkunci." }, { status: 409 });
         if (!canSubmitBatch(data.batch)) {
-            return NextResponse.json({ ok: false, error: "Batch hanya bisa disubmit saat Draft atau Returned/Rejected dan belum terkunci." }, { status: 409 });
+            return NextResponse.json({ ok: false, error: "Batch hanya bisa dikirim saat berstatus Draf atau Dikembalikan dan belum terkunci." }, { status: 409 });
         }
-        if (data.items.length === 0) return NextResponse.json({ ok: false, error: "Cannot generate PDF: batch has no items" }, { status: 400 });
+        if (data.items.length === 0) return NextResponse.json({ ok: false, error: "PDF surat tidak bisa dibuat karena batch belum punya item." }, { status: 400 });
         const summary = computeOffPaymentSummary(data.items);
 
         const now = new Date();
@@ -60,7 +60,7 @@ export async function POST(_request: Request, context: Context) {
         const pdfPath = await generateOffBatchPdf(id);
         const pdfStats = await stat(pdfPath);
         if (pdfStats.size <= 0) {
-            return NextResponse.json({ ok: false, error: "Cannot generate PDF: output file is empty" }, { status: 500 });
+            return NextResponse.json({ ok: false, error: "PDF surat gagal dibuat karena hasilnya kosong. Coba lagi." }, { status: 500 });
         }
         const pdfGeneratedAt = new Date();
         await db.update(offBatch).set({
@@ -82,7 +82,7 @@ export async function POST(_request: Request, context: Context) {
             batch,
         });
     } catch (error) {
-        const message = error instanceof Error ? error.message : "Failed to submit OFF batch";
+        const message = error instanceof Error ? error.message : "Gagal mengirim batch.";
         console.error("[OFF SUBMIT ERROR]", error);
         return NextResponse.json({ ok: false, error: message }, { status: 500 });
     }

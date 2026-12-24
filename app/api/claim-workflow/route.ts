@@ -16,6 +16,7 @@ import { berkasAktif, muatBerkas } from "@/lib/claim-workflow/berkas-db";
 import { berkasTerbuka } from "@/lib/claim-workflow/tax";
 import { antreanTax } from "@/lib/claim-workflow/tax-db";
 import { offFinanceStatuses } from "@/lib/off-program-control/constants";
+import { labelStatus } from "@/lib/opc-ui";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 
 const DEFAULT_LIMIT = 50;
@@ -36,7 +37,7 @@ function parseCursor(value: string | null): Date | null {
 export async function GET(request: NextRequest) {
     const actor = await requireClaimSession();
     if (!actor) {
-        return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+        return NextResponse.json({ ok: false, error: "Sesi login berakhir. Masuk ulang, lalu coba lagi." }, { status: 401 });
     }
     const gate = await requirePermissionH("claim_workflow.view");
     if (gate.response) return gate.response;
@@ -127,11 +128,11 @@ export async function GET(request: NextRequest) {
 
             let noClaimGateReason: string | null = null;
             if (!isPaid) {
-                noClaimGateReason = `Menunggu validasi keuangan OFF Program. No Claim baru bisa dibuat setelah Finance OFF Paid. Status saat ini: ${financeStatus}.`;
+                noClaimGateReason = `No Claim baru bisa dibuat setelah Keuangan melunasi pengajuan OFF ini. Status saat ini: ${labelStatus(financeStatus)}.`;
             } else if (!adaTerbuka) {
-                noClaimGateReason = "Semua berkas sudah ditandai siap atau dikirim; No Claim terkunci.";
+                noClaimGateReason = "Semua berkas sudah ditandai siap atau dikirim, jadi No Claim tidak bisa diubah.";
             } else if (activeSubsMissingNoClaim.length === 0) {
-                noClaimGateReason = "Semua berkas aktif sudah memiliki No Claim.";
+                noClaimGateReason = "Semua berkas aktif sudah punya No Claim.";
             }
 
             return {
@@ -177,6 +178,6 @@ export async function GET(request: NextRequest) {
         });
     } catch (error) {
         console.error("[CLAIM WORKFLOW LIST ERROR]", error);
-        return NextResponse.json({ ok: false, error: "Gagal mengambil daftar Claim Workflow." }, { status: 500 });
+        return NextResponse.json({ ok: false, error: "Daftar klaim gagal dimuat." }, { status: 500 });
     }
 }

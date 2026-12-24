@@ -72,7 +72,7 @@ type Pratinjau = { month: number; year: number; fileName: string; masalah: strin
 type Hasil = { jenis: Jenis; month: number; year: number; judul: string; isi: string };
 type Dlg = { kind: "terapkan" } | { kind: "hapusReal" } | { kind: "hapusTarget"; row: TargetRow } | null;
 
-const PUTUS_HAPUS = "Server tidak menjawab dengan jelas; periksa Realisasi di Data tersimpan sebelum mengulang.";
+const PUTUS_HAPUS = "Server tidak menjawab dengan jelas. Periksa Realisasi di Data tersimpan sebelum mengulang.";
 const kunciTarget = (r: { salesCode: string; principle: string }) => `${r.salesCode}|${r.principle}`;
 const n = (v: number) => v.toLocaleString("id-ID");
 /** Contoh kode sales untuk pesan masalah: tiga kode berbeda pertama. */
@@ -85,8 +85,8 @@ const contohKode = (kode: string[]) => {
 const KOLOM_TARGET: Array<[string, string]> = [
     ["Kode Salesman", "wajib"],
     ["Nama Salesman", "wajib"],
-    ["Principal", "wajib; ikut kunci baris (satu baris per salesman × principal)"],
-    ["Cabang", "wajib; menentukan acuan Value (DPP atau NILAI_JUAL)"],
+    ["Principal", "wajib; satu baris untuk tiap salesman dan principal"],
+    ["Cabang", "wajib; menentukan Value dihitung dari DPP atau NILAI_JUAL"],
     ["Channel", "GT, TT, atau MT; kosong = TT"],
     ["SPV", "nama SPV"],
     ["SM", "nama SM"],
@@ -95,7 +95,7 @@ const KOLOM_TARGET: Array<[string, string]> = [
     ["Target AO", "angka"],
     ["Target IA", "angka; boleh pecahan"],
     ["SPLM Value", "boleh kosong"],
-    ["Tipe Sales", "Exclusive atau Mix; kosong = Exclusive; satu kode sales satu tipe"],
+    ["Tipe Sales", "Exclusive atau Mix; kosong = Exclusive; satu kode sales hanya satu tipe"],
     ["Status Insentif", "Distributor + Principle, Distributor, atau Principle; kosong = Distributor + Principle"],
 ];
 
@@ -104,14 +104,14 @@ const KOLOM_PROGRES: Array<[string, string]> = [
     ["KODE_SALESMAN", "wajib"],
     ["SALESMAN", "nama salesman; membantu mengenali kode yang belum punya target"],
     ["PRINCIPAL", "wajib"],
-    ["JENISPRODUK", "cabang; bila kosong diturunkan dari baris lain dengan principal yang sama"],
+    ["JENISPRODUK", "cabang; bila kosong diambil dari baris lain dengan principal yang sama"],
     ["TANGGAL", "tanggal transaksi, mis. 15/12/2026; kosong = tanggal 1 periode"],
     ["DPP", "nilai penjualan; retur bernilai minus"],
-    ["NILAI_JUAL", "dipakai untuk cabang beracuan NILAI_JUAL (lihat Pengaturan)"],
-    ["EC dan AO", "cacahan per baris"],
-    ["IA atau ITEM AKTIF", "cacahan per baris"],
-    ["NO_INVOICE atau NO_NOTA", "opsional; satu nota contoh per hari disimpan untuk penelusuran"],
-    ["GOLONGAN", "opsional; nama SPV di laporan, dibandingkan dengan SPV di target"],
+    ["NILAI_JUAL", "dipakai untuk cabang yang memakai NILAI_JUAL (lihat Pengaturan)"],
+    ["EC dan AO", "jumlah per baris"],
+    ["IA atau ITEM AKTIF", "jumlah per baris"],
+    ["NO_INVOICE atau NO_NOTA", "boleh kosong; satu nota contoh per hari disimpan supaya bisa dicari lagi"],
+    ["GOLONGAN", "boleh kosong; nama SPV di laporan, dibandingkan dengan SPV di target"],
 ];
 
 /** Baca berkas target + pemeriksaan klien yang sama dengan unggah lama. Tidak menulis apa pun. */
@@ -147,7 +147,7 @@ async function bacaTarget(file: File): Promise<{ rows: TargetRow[]; masalah: str
     if (invalid.length) return { rows, masalah: `${invalid.length} baris tidak punya kode/nama salesman.` };
     // Satu angka tidak valid membatalkan SELURUH impor (it07 #16, AM-017/D-19): sebagian target tersimpan = nominal salah.
     const angkaSalah = rows.filter((r) => [r.targetValue, r.targetEc, r.targetAo, r.targetIa, r.splmValue].some((x) => !Number.isFinite(x) || x < 0));
-    if (angkaSalah.length) return { rows, masalah: `${angkaSalah.length} baris berisi angka target tidak valid (mis. ${contohKode(angkaSalah.map((r) => r.salesCode))}). Tidak ada yang diterapkan.` };
+    if (angkaSalah.length) return { rows, masalah: `${angkaSalah.length} baris berisi angka target yang salah (mis. ${contohKode(angkaSalah.map((r) => r.salesCode))}). Tidak ada yang disimpan.` };
     // Principal ikut kunci upsert (salesCode+principle+periode) dan Cabang menentukan
     // acuan Value (DPP vs NILAI_JUAL, lib/insentif-value-source). Keduanya tidak boleh
     // ditebak — baris tanpa Principal biasanya baris pemisah/subtotal di Excel.
@@ -158,7 +158,7 @@ async function bacaTarget(file: File): Promise<{ rows: TargetRow[]; masalah: str
     }
     // Kalau SEMUA baris bertarget 0, hampir pasti header kolomnya tidak terbaca —
     // bukan target yang benar-benar nol. Tolak daripada menimpa target lama dengan nol.
-    if (rows.every((r) => !r.targetValue)) return { rows, masalah: "Semua baris bertarget 0; cek nama kolom 'Target Value (Rp)' di berkas." };
+    if (rows.every((r) => !r.targetValue)) return { rows, masalah: "Target semua baris 0. Periksa nama kolom 'Target Value (Rp)' di berkas." };
     return { rows, masalah: null };
 }
 
@@ -285,10 +285,10 @@ async function bacaProgres(file: File, month: number, year: number, branchNilaiJ
     }
     const payload = [...bucket.values()];
     const masalah = angkaSalah.length
-        ? `${angkaSalah.length} baris berisi angka tidak valid (mis. ${contohKode(angkaSalah)}). Sel kosong atau "-" dibaca 0; teks lain yang bukan angka tidak. Tidak ada yang diterapkan.`
+        ? `${angkaSalah.length} baris berisi angka yang salah (mis. ${contohKode(angkaSalah)}). Sel kosong atau "-" dibaca 0, teks lain yang bukan angka ditolak. Tidak ada yang disimpan.`
         : tanggalSalah.length
-        ? `Tanggal tidak terbaca di ${contohKode(tanggalSalah)}${tanggalSalah.length > 1 ? ` (${n(tanggalSalah.length)} baris)` : ""}. Tulis tanggal seperti 15/12/2026, lalu unggah lagi. Tidak ada yang diterapkan.`
-        : payload.length === 0 ? "Tidak ada baris valid. Pastikan kolom KODE_SALESMAN dan PRINCIPAL terisi." : null;
+        ? `Tanggal tidak terbaca di ${contohKode(tanggalSalah)}${tanggalSalah.length > 1 ? ` (${n(tanggalSalah.length)} baris)` : ""}. Tulis tanggal seperti 15/12/2026, lalu unggah lagi. Tidak ada yang disimpan.`
+        : payload.length === 0 ? "Tidak ada baris yang bisa dibaca. Pastikan kolom KODE_SALESMAN dan PRINCIPAL terisi." : null;
     return { payload, barisBerkas: parsed.length, dibuang, nilaiDibuang, ambigu: [...ambigu], masalah };
 }
 
@@ -370,7 +370,7 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
     const namaJenis = jenis === "target" ? "target" : "progres";
     const alasanLanjut = !jenis ? "Pilih jenis data"
         : !izinJenis ? `Akun Anda tidak punya izin unggah ${namaJenis}`
-            : jenis === "progres" && !setelan.data ? (setelan.status === "galat" ? "Setelan cabang NILAI_JUAL gagal dimuat" : "Menunggu setelan cabang NILAI_JUAL")
+            : jenis === "progres" && !setelan.data ? (setelan.status === "galat" ? "Pengaturan cabang NILAI_JUAL gagal dimuat" : "Menunggu pengaturan cabang NILAI_JUAL")
                 : !berkas ? "Pilih berkas dulu" : undefined;
     const alasanTerapkan = !p ? undefined
         : p.masalah || galatTerapkan?.tertolak ? "Perbaiki berkas lalu baca ulang"
@@ -380,7 +380,7 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
         { label: "Jenis & periode", state: h || membaca || p ? "done" : "current" },
         { label: "Unggah", state: h || p ? "done" : membaca ? "current" : "todo" },
         { label: "Pratinjau", state: h ? "done" : p ? "current" : "todo" },
-        { label: "Terapkan", state: h ? "done" : "todo" },
+        { label: "Simpan", state: h ? "done" : "todo" },
     ];
 
     function pilihJenis(j: Jenis) {
@@ -427,15 +427,15 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
         if (!res.ok) {
             // Route targets & progress memvalidasi SELURUH payload sebelum menulis, lalu menulis dalam satu transaksi:
             // 4xx = tidak ada baris yang ditulis (AM-017/AM-043). Galat lain (502 proxy) belum tentu begitu.
-            const msg = String(data.error ?? "Server menolak impor.");
+            const msg = String(data.error ?? "Server menolak berkas ini.");
             const tertolak = res.status >= 400 && res.status < 500;
             setGalatTerapkan({ pesan: msg, tertolak });
-            throw new Error(tertolak ? `${msg} Tidak ada baris yang ditulis.` : msg);
+            throw new Error(tertolak ? `${msg} Tidak ada baris yang disimpan.` : msg);
         }
         const isi = p.jenis === "target"
-            ? `${n(Number(data.upserted ?? 0))} baris target ${label} tersimpan. Dashboard, Support principal, dan Pembayaran memakai target ini pada hitungan berikutnya.`
+            ? `${n(Number(data.upserted ?? 0))} baris target ${label} disimpan. Dashboard, Support principal, dan Pembayaran memakai target ini pada hitungan berikutnya.`
             : `${n(p.barisBerkas)} baris berkas diringkas jadi ${n(Number(data.inserted ?? 0))} baris harian${Number(data.replaced) ? `, mengganti ${n(Number(data.replaced))} baris lama` : ""}. Dashboard dan Pembayaran ${label} dihitung ulang dari realisasi baru.`;
-        setHasil({ jenis: p.jenis, month: p.month, year: p.year, judul: p.jenis === "target" ? `Target ${label} diterapkan.` : `Progres ${label} diterapkan.`, isi });
+        setHasil({ jenis: p.jenis, month: p.month, year: p.year, judul: p.jenis === "target" ? `Target ${label} tersimpan.` : `Progres ${label} tersimpan.`, isi });
         setPratinjau(null); setBerkas(null); setInputKey((k) => k + 1); setGalatTerapkan(null); setDialog(null);
         muatTargets(); muatProgres(); setVersiKualitas((v) => v + 1);
     }
@@ -473,7 +473,7 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
         const data = await readApi(res);
         if (!res.ok) throw new Error(String(data.error ?? "Gagal menghapus baris target."));
         setPesan(Number(data.deleted ?? 0) === 0
-            ? { tone: "info", teks: `${r.salesCode}/${r.principle} sudah tidak ada di database.` }
+            ? { tone: "info", teks: `${r.salesCode}/${r.principle} sudah tidak ada.` }
             : { tone: "pos", teks: `Baris target ${r.salesCode}/${r.principle} ${label} dihapus.` });
         setDialog(null);
         muatTargets(); setVersiKualitas((v) => v + 1);
@@ -485,7 +485,7 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
             const res = await fetch("/api/insentif-sales/targets/template");
             if (!res.ok) {
                 const data = await readApi(res).catch((): Record<string, unknown> => ({}));
-                throw new Error(String(data.error ?? `Templat gagal diunduh. ${sebabHttp(res.status)}`));
+                throw new Error(String(data.error ?? `Template gagal diunduh. ${sebabHttp(res.status)}`));
             }
             const url = URL.createObjectURL(await res.blob());
             const a = document.createElement("a");
@@ -557,16 +557,16 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
             </>
         );
     } else if (membaca) {
-        langkahIsi = <><Skeleton rows={3} label={`Membaca ${berkas?.name ?? "berkas"}`} /><p className="fi-small fi-subtle">Membaca {berkas?.name} di peramban; belum ada yang ditulis.</p></>;
+        langkahIsi = <><Skeleton rows={3} label={`Membaca ${berkas?.name ?? "berkas"}`} /><p className="fi-small fi-subtle">Membaca {berkas?.name}. Belum ada yang disimpan.</p></>;
     } else if (p) {
         langkahIsi = (
             <>
                 {galatTerapkan && (
-                    <MessageStrip tone="neg" title={galatTerapkan.tertolak ? "Impor ditolak; tidak ada baris yang ditulis." : "Gagal menerapkan."}>
-                        {galatTerapkan.pesan} {galatTerapkan.tertolak ? "Perbaiki berkas lalu unggah ulang; baris lain tidak disimpan sebagian." : "Periksa Data tersimpan di bawah sebelum mengulang."}
+                    <MessageStrip tone="neg" title={galatTerapkan.tertolak ? "Berkas ditolak, tidak ada baris yang disimpan." : "Gagal menyimpan."}>
+                        {galatTerapkan.pesan} {galatTerapkan.tertolak ? "Perbaiki berkas lalu unggah ulang." : "Periksa Data tersimpan di bawah sebelum mengulang."}
                     </MessageStrip>
                 )}
-                {p.masalah && <MessageStrip tone="neg" title="Berkas tidak bisa diterapkan.">{p.masalah} Perbaiki berkas lalu baca ulang.</MessageStrip>}
+                {p.masalah && <MessageStrip tone="neg" title="Berkas tidak bisa disimpan.">{p.masalah} Perbaiki berkas lalu baca ulang.</MessageStrip>}
                 {p.jenis === "target" ? (
                     <>
                         <div className="fi-kcards">
@@ -574,10 +574,10 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
                             <div className="fi-kc"><span>Baru</span><b>{targets.data ? n(baru) : KOSONG}</b><small>belum ada di {label}</small></div>
                             <div className="fi-kc"><span>Mengganti</span><b>{targets.data ? n(p.rows.length - baru) : KOSONG}</b><small>salesman × principal yang sudah tersimpan</small></div>
                             <div className="fi-kc"><span>Tetap tersimpan</span><b>{targets.data ? n(tetap) : KOSONG}</b><small>tidak ada di berkas, tidak dihapus</small></div>
-                            <div className="fi-kc"><span>Target Value</span><b className="fi-tnum">{rupiah(p.rows.reduce((a, b) => a + b.r.targetValue, 0))}</b><small>jumlah berkas</small></div>
+                            <div className="fi-kc"><span>Target Value</span><b className="fi-tnum">{rupiah(p.rows.reduce((a, b) => a + b.r.targetValue, 0))}</b><small>jumlah di berkas</small></div>
                         </div>
-                        {targets.status === "galat" && !targets.data && <MessageStrip tone="warn" title="Target tersimpan gagal dimuat.">Jumlah baru dan mengganti belum diketahui; unggahan tetap menimpa per salesman × principal.</MessageStrip>}
-                        {tetap > 0 && <MessageStrip tone="info" title={`${n(tetap)} baris target tersimpan tidak ada di berkas.`}>Unggahan tidak menghapusnya; baris itu tetap dihitung. Hapus lewat tabel Target tersimpan bila memang tidak berlaku.</MessageStrip>}
+                        {targets.status === "galat" && !targets.data && <MessageStrip tone="warn" title="Target tersimpan gagal dimuat.">Jumlah baru dan mengganti belum diketahui. Baris dengan salesman dan principal yang sama tetap diganti.</MessageStrip>}
+                        {tetap > 0 && <MessageStrip tone="info" title={`${n(tetap)} baris target tersimpan tidak ada di berkas.`}>Baris itu tidak terhapus dan tetap dihitung. Bila memang tidak berlaku, hapus lewat tabel Target tersimpan.</MessageStrip>}
                     </>
                 ) : (
                     <>
@@ -586,10 +586,10 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
                             <div className="fi-kc"><span>Diringkas</span><b>{n(p.payload.length)}</b><small>baris harian</small></div>
                             <div className="fi-kc"><span>Tanggal</span><b className="fi-tnum">{tanggal ? `${tanggalPendek(tanggal[0])}–${tanggalPendek(tanggal[1])}` : KOSONG}</b><small>harus di {label}</small></div>
                             <div className="fi-kc"><span>Dilewati</span><b>{n(p.dibuang)}</b><small>{p.dibuang ? rupiah(Math.round(p.nilaiDibuang)) : "baris tanpa kode/principal/cabang"}</small></div>
-                            <div className="fi-kc"><span>Realisasi tersimpan</span><b className="fi-tnum">{progres.data ? rupiah(Math.round(totalProgres)) : KOSONG}</b><small>baris bertanggal sama diganti; tanggal lain tetap</small></div>
+                            <div className="fi-kc"><span>Realisasi tersimpan</span><b className="fi-tnum">{progres.data ? rupiah(Math.round(totalProgres)) : KOSONG}</b><small>tanggal yang sama diganti, tanggal lain tetap</small></div>
                         </div>
                         {p.dibuang > 0 && <MessageStrip tone="warn" title={`${n(p.dibuang)} baris dilewati (kode sales/principal/cabang kosong),`}>total nilai {rupiah(Math.round(p.nilaiDibuang))}.</MessageStrip>}
-                        {p.ambigu.length > 0 && <MessageStrip tone="warn" title="Cabang diturunkan dari principal yang punya lebih dari satu cabang:">{p.ambigu.join(", ")}. Periksa hasilnya.</MessageStrip>}
+                        {p.ambigu.length > 0 && <MessageStrip tone="warn" title="Cabang yang kosong diisi dari principal yang punya lebih dari satu cabang:">{p.ambigu.join(", ")}. Periksa hasilnya.</MessageStrip>}
                     </>
                 )}
             </>
@@ -597,8 +597,8 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
     } else {
         langkahIsi = (
             <>
-                {targets.data && targets.data.length === 0 && <MessageStrip tone="warn" title={`Target ${label} belum diunggah.`}>Capaian dan insentif periode ini belum bisa dihitung sampai target diterapkan.</MessageStrip>}
-                {pratinjau && !p && <MessageStrip tone="info" title="Periode di saringan berganti.">Pratinjau {pratinjau.fileName} dibuat untuk periode lain; tekan Lanjut untuk membaca ulang berkas untuk {label}.</MessageStrip>}
+                {targets.data && targets.data.length === 0 && <MessageStrip tone="warn" title={`Target ${label} belum diunggah.`}>Pencapaian dan insentif periode ini belum bisa dihitung sampai targetnya disimpan.</MessageStrip>}
+                {pratinjau && !p && <MessageStrip tone="info" title="Periode di filter berganti.">Pratinjau {pratinjau.fileName} dibuat untuk periode lain. Tekan Lanjut untuk membaca ulang berkas untuk {label}.</MessageStrip>}
                 {galatBaca && <MessageStrip tone="neg" title="Berkas tidak terbaca." onClose={() => setGalatBaca(null)}>{galatBaca}</MessageStrip>}
                 <div className="fi-segs" role="group" aria-label="Jenis data">
                     <button type="button" aria-pressed={jenis === "target"} disabled={!bolehTarget} title={bolehTarget ? undefined : "Butuh izin unggah target"} onClick={() => pilihJenis("target")}>Target bulanan</button>
@@ -609,13 +609,13 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
                     <p className="fi-small fi-why">{[!bolehTarget && "Target bulanan: butuh izin unggah target.", !bolehProgres && "Progres harian: butuh izin unggah progres."].filter(Boolean).join(" ")}</p>
                 )}
                 <p className="fi-small fi-subtle">
-                    {jenis === "target" ? "Satu baris per salesman × principal × cabang: target Value, EC, AO, IA, tipe sales, dan status insentif. Menimpa baris tersimpan dengan salesman dan principal yang sama."
-                        : jenis === "progres" ? "Laporan penjualan (XLSX/CSV) diringkas per salesman × principal × cabang × tanggal; mengganti progres bertanggal sama di periode ini."
-                            : `Pilih data yang akan diunggah untuk ${label}. Periode mengikuti saringan di atas.`}
+                    {jenis === "target" ? "Satu baris per salesman × principal × cabang: target Value, EC, AO, IA, tipe sales, dan status insentif. Baris tersimpan dengan salesman dan principal yang sama diganti."
+                        : jenis === "progres" ? "Laporan penjualan (XLSX/CSV) diringkas per salesman × principal × cabang × tanggal. Progres dengan tanggal yang sama di periode ini diganti."
+                            : `Pilih data yang akan diunggah untuk ${label}. Periode mengikuti filter di atas.`}
                 </p>
                 {jenis === "progres" && setelan.status === "galat" && !setelan.data && (
-                    <MessageStrip tone="neg" title="Setelan cabang NILAI_JUAL gagal dimuat.">
-                        Progres tidak dibaca dengan aturan bawaan. {setelan.error} <Button variant="tertiary" onClick={muatSetelan}>Coba lagi</Button>
+                    <MessageStrip tone="neg" title="Pengaturan cabang NILAI_JUAL gagal dimuat.">
+                        Progres belum bisa dibaca sampai pengaturan ini termuat. {setelan.error} <Button variant="tertiary" onClick={muatSetelan}>Coba lagi</Button>
                     </MessageStrip>
                 )}
                 {jenis && (
@@ -624,27 +624,27 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
                         <KeyValues items={jenis === "target" ? KOLOM_TARGET : KOLOM_PROGRES} />
                         <p className="fi-small fi-subtle">
                             {jenis === "target"
-                                ? "Baris pertama = judul kolom (huruf besar/kecil diabaikan). Angka boleh 1.250.000; sel kosong atau \"-\" dibaca 0, teks lain yang bukan angka membatalkan seluruh impor."
-                                : `Angka 1,234,567.89 maupun 1.234.567,89 terbaca; sel kosong atau "-" dibaca 0, teks lain yang bukan angka membatalkan seluruh impor. Tanggal harus di ${label}.`}
+                                ? "Baris pertama = judul kolom (huruf besar/kecil diabaikan). Angka boleh 1.250.000. Sel kosong atau \"-\" dibaca 0. Bila ada teks lain yang bukan angka, seluruh berkas ditolak."
+                                : `Angka 1,234,567.89 maupun 1.234.567,89 terbaca. Sel kosong atau "-" dibaca 0. Bila ada teks lain yang bukan angka, seluruh berkas ditolak. Tanggal harus di ${label}.`}
                         </p>
                         {/* No 83: rincian aturan dipindah ke pengungkapan supaya paragraf utama ≤ 2 kalimat. */}
                         <details className="fi-small fi-subtle">
                             <summary style={{ cursor: "pointer" }}>Penjelasan</summary>
                             {jenis === "target"
-                                ? "Spasi di judul kolom juga diabaikan. Satu baris yang ditolak server (channel, tipe, atau status tak dikenal; angka negatif; salesman × principal ganda; tipe berbeda dalam satu kode) membatalkan seluruh impor."
-                                : `Judul kolom tidak peka huruf besar/kecil. Tanggal 1 bulan sesudah ${label} juga diterima; satu baris yang ditolak server membatalkan seluruh impor.`}
+                                ? "Spasi di judul kolom juga diabaikan. Seluruh berkas ditolak bila satu baris salah: channel, tipe, atau status tidak dikenal; angka negatif; salesman × principal ganda; atau satu kode sales punya dua tipe."
+                                : `Huruf besar/kecil di judul kolom diabaikan. Tanggal 1 bulan sesudah ${label} juga diterima. Seluruh berkas ditolak bila satu baris salah.`}
                         </details>
                         {jenis === "target" && (
                             <>
                                 <div className="fi-btnrow">
-                                    <Button icon={<Download className="fi-icon" aria-hidden />} busy={templat.memuat} onClick={() => void unduhTemplat()}>Unduh templat</Button>
+                                    <Button icon={<Download className="fi-icon" aria-hidden />} busy={templat.memuat} onClick={() => void unduhTemplat()}>Unduh template</Button>
                                 </div>
-                                {templat.galat && <MessageStrip tone="neg" title="Templat gagal diunduh." onClose={() => setTemplat({ memuat: false, galat: null })}>{templat.galat}</MessageStrip>}
+                                {templat.galat && <MessageStrip tone="neg" title="Template gagal diunduh." onClose={() => setTemplat({ memuat: false, galat: null })}>{templat.galat}</MessageStrip>}
                             </>
                         )}
                         <div className="fi-dropzone" data-ok={berkas ? "true" : undefined}>
                             <label className="fi-label" htmlFor="data-periode-berkas">Berkas {jenis === "target" ? "target" : "progres"} {label}<span className="fi-req" aria-hidden>*</span></label>
-                            <span>{berkas ? <b>{berkas.name}</b> : jenis === "target" ? ".xlsx · satu sheet" : ".xlsx atau .csv · satu sheet"}</span>
+                            <span>{berkas ? <b>{berkas.name}</b> : jenis === "target" ? ".xlsx · satu lembar" : ".xlsx atau .csv · satu lembar"}</span>
                             <input key={inputKey} id="data-periode-berkas" className="fi-input" type="file" accept={jenis === "target" ? ".xlsx,.xls" : ".xlsx,.xls,.csv"} disabled={!izinJenis}
                                 onChange={(e) => { setBerkas(e.target.files?.[0] ?? null); setPratinjau(null); setGalatBaca(null); setGalatTerapkan(null); }} />
                         </div>
@@ -657,7 +657,7 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
     let footer: ReactNode;
     if (h) {
         footer = (
-            <FooterToolbar message="Data sudah diterapkan.">
+            <FooterToolbar message="Data sudah tersimpan.">
                 <Button variant="primary" icon={<Upload className="fi-icon" aria-hidden />} onClick={() => setHasil(null)}>Unggah berkas lain</Button>
             </FooterToolbar>
         );
@@ -666,7 +666,7 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
             <FooterToolbar message={alasanTerapkan ?? "Kode mirip dan SPV tidak sinkron boleh diputuskan nanti."}>
                 <Button variant="tertiary" icon={<ArrowLeft className="fi-icon" aria-hidden />} onClick={() => { setPratinjau(null); setGalatTerapkan(null); }}>Kembali</Button>
                 <Button variant="primary" disabled={Boolean(alasanTerapkan)} disabledReason={alasanTerapkan} onClick={() => setDialog({ kind: "terapkan" })}>
-                    {p.jenis === "target" ? "Terapkan target…" : "Terapkan progres…"}
+                    {p.jenis === "target" ? "Simpan target…" : "Simpan progres…"}
                 </Button>
             </FooterToolbar>
         );
@@ -681,11 +681,11 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
     const dialogTerapkan = p && dialog?.kind === "terapkan";
     return (
         <InsentifRangka halaman="data" permKeys={permKeys}
-            deskripsi="Unggah target bulanan atau progres harian untuk periode di saringan. Berkas dipratinjau dulu; tidak ada yang ditulis sebelum Terapkan."
-            aksi={draf ? <span className="fi-draft"><Pencil className="fi-icon" aria-hidden />Draf belum diterapkan</span> : undefined}>
+            deskripsi="Unggah target bulanan atau progres harian untuk periode di filter. Isi berkas ditampilkan dulu, belum ada yang disimpan sebelum Anda menekan Simpan."
+            aksi={draf ? <span className="fi-draft"><Pencil className="fi-icon" aria-hidden />Berkas belum disimpan</span> : undefined}>
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.teks} onClose={() => setPesan(null)} />}
 
-            <Section id="unggah" title="Unggah data periode" subtitle={`${label} · periode mengikuti saringan, bukan pemilih sendiri`}>
+            <Section id="unggah" title="Unggah data periode" subtitle={`${label} · periode mengikuti filter di atas`}>
                 <div className="fi-sect-in">
                     <Flow steps={langkah} label="Langkah unggah data" />
                     {langkahIsi}
@@ -698,17 +698,17 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
                 )}
                 {p?.jenis === "progres" && !membaca && !h && (
                     <ResponsiveTable<RingkasProgres> title={`Pratinjau progres ${label} per salesman × principal`} count={ringkas.length} columns={kolomProgres} rows={ringkas} rowKey={(r) => r.key}
-                        empty={{ title: "Tidak ada baris yang akan ditulis" }}
+                        empty={{ title: "Tidak ada baris yang akan disimpan" }}
                         mobileItem={(r) => <ListItem nama={r.salesName || r.salesCode} amount={rupiah(Math.round(r.value))} title={r.salesName ? r.salesCode : undefined} meta={`${r.principle} · ${r.branch} · ${r.hari} hari`} />} />
                 )}
             </Section>
 
-            <Section id="tersimpan" title={`Data tersimpan ${label}`} subtitle="yang dipakai dashboard dan pembayaran saat ini"
+            <Section id="tersimpan" title={`Data tersimpan ${label}`} subtitle="yang dipakai Dashboard dan Pembayaran saat ini"
                 actions={<Button variant="negative" icon={<Trash2 className="fi-icon" aria-hidden />} disabled={Boolean(alasanHapusReal)} disabledReason={alasanHapusReal} onClick={() => setDialog({ kind: "hapusReal" })}>Hapus realisasi {label}…</Button>}>
                 <div className="fi-sect-in">
                     <KeyValues items={[["Target", ringkasTarget], ["Realisasi", ringkasRealisasi]]} />
                     <p className="fi-small fi-subtle">
-                        Unggah ulang hanya menimpa baris bertanggal sama. Bila closing lama memakai aturan berbeda, hapus realisasi dulu supaya tidak terhitung dua kali. Target dan catatan pembayaran tidak ikut terhapus.
+                        Unggah ulang hanya mengganti baris dengan tanggal yang sama. Bila closing lama memakai aturan berbeda, hapus realisasi dulu supaya tidak terhitung dua kali. Target dan catatan pembayaran tidak ikut terhapus.
                     </p>
                     {progres.status === "galat" && <MessageStrip tone="neg" title="Realisasi gagal dimuat.">{progres.error} <Button variant="tertiary" onClick={muatProgres}>Coba lagi</Button></MessageStrip>}
                 </div>
@@ -717,7 +717,7 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
             <Section id="target-tersimpan" title={`Target tersimpan ${label}`} subtitle="baris yang tidak ada di berkas tidak dihapus">
                 <ResponsiveTable<TargetRow> title={`Target tersimpan ${label}`} count={targets.data?.length} columns={kolomTersimpan} rows={targets.data ?? []} rowKey={kunciTarget}
                     status={targets.status} error={targets.error ? `Target belum berhasil dimuat (${targets.error}).` : undefined} onRetry={muatTargets}
-                    empty={{ title: `Target ${label} belum diunggah`, message: "Pilih Target bulanan di langkah 1 untuk mengunggah." }}
+                    empty={{ title: `Target ${label} belum diunggah`, message: "Pilih Target bulanan di atas untuk mengunggah." }}
                     mobileItem={(r) => <ListItem nama={r.salesName} amount={rupiah(r.targetValue)} title={r.salesCode}
                         meta={<>{r.principle} · {r.branch} · {r.channel} · {labelStatus(r.statusInsentif)}{aksiTarget(r)}</>} />} />
             </Section>
@@ -728,31 +728,31 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
             {footer}
 
             <ConfirmDialog open={Boolean(dialogTerapkan)} onClose={() => setDialog(null)} tag={p?.jenis === "target" ? "Target" : "Progres"}
-                title={p?.jenis === "target" ? `Terapkan target ${label}?` : `Terapkan progres ${label}?`}
-                confirmLabel="Terapkan" confirmDisabled={alasanTerapkan} onConfirm={terapkan}
+                title={p?.jenis === "target" ? `Simpan target ${label}?` : `Simpan progres ${label}?`}
+                confirmLabel={p?.jenis === "target" ? "Simpan target" : "Simpan progres"} confirmDisabled={alasanTerapkan} onConfirm={terapkan}
                 facts={!p ? [] : p.jenis === "target" ? [
                     ["Berkas", p.fileName],
-                    ["Ditulis", `${n(p.rows.length)} baris target${targets.data ? ` (${n(baru)} baru, ${n(p.rows.length - baru)} mengganti)` : ""}`],
-                    ["Tetap tersimpan", targets.data ? `${n(tetap)} baris yang tidak ada di berkas; tidak dihapus` : "belum diketahui"],
+                    ["Disimpan", `${n(p.rows.length)} baris target${targets.data ? ` (${n(baru)} baru, ${n(p.rows.length - baru)} mengganti)` : ""}`],
+                    ["Tetap tersimpan", targets.data ? `${n(tetap)} baris yang tidak ada di berkas, tidak dihapus` : "belum diketahui"],
                     ["Target Value", rupiah(p.rows.reduce((a, b) => a + b.r.targetValue, 0))],
                     ["Ikut berubah", `Dashboard, Support principal, dan Pembayaran ${label} pada hitungan berikutnya`],
                 ] : [
                     ["Berkas", `${p.fileName} · ${n(p.barisBerkas)} baris`],
-                    ["Ditulis", `${n(p.payload.length)} baris harian${tanggal ? ` · ${tanggalPendek(tanggal[0])}–${tanggalPendek(tanggal[1])}` : ""}`],
+                    ["Disimpan", `${n(p.payload.length)} baris harian${tanggal ? ` · ${tanggalPendek(tanggal[0])}–${tanggalPendek(tanggal[1])}` : ""}`],
                     ["Diganti", "Baris tersimpan dengan salesman, principal, dan tanggal yang sama"],
-                    ["Tetap", "Tanggal lain yang sudah tersimpan tidak disentuh"],
+                    ["Tetap", "Tanggal lain yang sudah tersimpan tidak berubah"],
                     ["Dilewati", p.dibuang ? `${n(p.dibuang)} baris · ${rupiah(Math.round(p.nilaiDibuang))}` : "tidak ada"],
                     ["Ikut dihitung ulang", `Dashboard dan Pembayaran ${label}`],
                 ]}
-                description="Kode mirip dan SPV tidak sinkron tidak memblokir; keduanya bisa diputuskan sesudahnya." />
+                description="Kode mirip dan SPV tidak sinkron tidak menghalangi. Keduanya bisa diputuskan sesudah ini." />
             <ConfirmDialog open={dialog?.kind === "hapusReal"} onClose={() => setDialog(null)} tone="negative" tag="Hapus"
                 title={`Hapus realisasi ${label}?`} confirmLabel="Hapus realisasi" onConfirm={hapusRealisasi}
-                reason={{ label: "Alasan hapus realisasi", placeholder: "Mis. closing diunggah dengan aturan cabang lama; unggah ulang", min: 5 }}
+                reason={{ label: "Alasan hapus realisasi", placeholder: "Mis. closing diunggah dengan aturan cabang lama, akan diunggah ulang", min: 5 }}
                 facts={[
                     ["Dihapus", `Seluruh realisasi closing ${label}${progres.data?.length ? ` · ${n(progres.data.length)} kode sales · ${rupiah(Math.round(totalProgres))}` : ""}`],
                     ["Tidak ikut terhapus", "Target dan catatan pembayaran"],
-                    ["Akibat", `Capaian ${label} kosong sampai closing-nya diunggah ulang`],
-                    ["Jejak", "Alasan, nama Anda, dan jumlah baris tercatat bersama penghapusan"],
+                    ["Akibat", `Pencapaian ${label} kosong sampai closing-nya diunggah ulang`],
+                    ["Riwayat", "Alasan, nama Anda, dan jumlah baris yang dihapus tercatat"],
                 ]} />
             <ConfirmDialog open={dialog?.kind === "hapusTarget"} onClose={() => setDialog(null)} tone="negative" tag="Hapus"
                 title={dialog?.kind === "hapusTarget" ? `Hapus target ${dialog.row.salesCode} / ${dialog.row.principle}?` : ""}
@@ -761,7 +761,7 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
                     ["Periode", label],
                     ["Salesman", `${dialog.row.salesCode} · ${namaSaja(dialog.row.salesName)}`],
                     ["Target Value", rupiah(dialog.row.targetValue)],
-                    ["Akibat", "Hilang dari agregat SPV/SM dan tidak lagi dihitung sebagai principal di penyebut mix salesman ini"],
+                    ["Akibat", "Tidak lagi masuk hitungan SPV dan SM, dan tidak lagi dihitung sebagai principal salesman ini (tipe Mix)"],
                 ] : []} />
         </InsentifRangka>
     );
