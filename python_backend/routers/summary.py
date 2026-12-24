@@ -8,8 +8,6 @@ from shared import (
     APP_DEBUG,
     Any,
     BASE_DIR,
-    BackgroundTasks,
-    CORRECTIONS_PATH,
     Dict,
     File,
     FileResponse,
@@ -24,15 +22,11 @@ from shared import (
     Tuple,
     UploadFile,
     _BANDED,
-    _CORRECTION_IGNORE_KEYS,
     _apply_native_kelompok,
     _ensure_dir,
     _parse_master_barang_xlsx,
     _parse_master_customer_xlsx,
-    accel_or_file_response,
     append_error_log,
-    apply_stable_corrections,
-    asyncio,
     build_summary_rows,
     canonical_signature,
     enable_pdf_determinism,
@@ -44,21 +38,16 @@ from shared import (
     gramasi_di,
     is_admin_user,
     json,
-    load_stable_corrections,
     openpyxl,
     os,
-    parse_cache_get,
-    parse_cache_key,
-    parse_cache_put,
-    parse_number_id,
     pecah_gabungan,
     re,
     read_upload_file_limited,
-    regroup_rows_by_tier,
     s,
     user_has_permission,
     uuid,
     validate_csrf_request,
+    wita_now,
     write_summary_excel,
 )
 
@@ -730,10 +719,8 @@ def summary_manual_generate(request: Request, token: str = Form(...), rows_json:
         from reportlab.lib.styles import getSampleStyleSheet
         from reportlab.lib.enums import TA_CENTER, TA_RIGHT
         from reportlab.lib.units import inch
-        from datetime import datetime
-        
-        # Get current date formatted for Indonesia
-        now = datetime.now()
+
+        now = wita_now()  # tanggal tercetak = tanggal kerja WITA, bukan jam UTC kontainer
         months = ["JANUARI", "FEBRUARI", "MARET", "APRIL", "MEI", "JUNI", "JULI", "AGUSTUS", "SEPTEMBER", "OKTOBER", "NOVEMBER", "DESEMBER"]
         print_date = f"{now.month}/{now.day}/{now.year}"
         dibuat_date = f"{now.day:02d} {months[now.month - 1]} {now.year}"
@@ -1038,7 +1025,7 @@ def summary_manual_generate(request: Request, token: str = Form(...), rows_json:
         # ponytail: guard V4 -- 1 kode fisik tidak boleh nyantol di >1 baris-surat (tier beda) dlm SURAT &
         # channel yg sama (terbukti live: "Pmd Wtr Bas" muncul di baris 4+1 DAN 7+1 sekaligus).
         # Akurasi finansial wajib -> JANGAN menebak salah satu benar, buang dari SEMUA sisi (Excel
-        # & PDF) dan wajib direview manusia lewat tombol Laporkan Salah.
+        # & PDF) dan wajib dibetulkan manusia pada baris suratnya.
         #
         # POTONGAN SETINGKAT NOTA TIDAK IKUT DIUJI, dan itu bukan pelonggaran.
         #
@@ -1375,13 +1362,6 @@ def summary_manual_generate(request: Request, token: str = Form(...), rows_json:
         ]
         ws2.append(headers2)
 
-        # FASE 4b: override koreksi manusia (stable key kode_barang+channel+no_surat) --
-        # menang atas HASIL APA PUN (parser posisional, variant_resolver, atau LLM lama).
-        # Key TIDAK PERNAH pakai posisi/index baris -> aman walau urutan OCR run berikutnya beda.
-        for _er in excel_rows:
-            _er["no_surat"] = pdf_meta.get(_er.get("pdf_key"), {}).get("surat_program", "")
-        excel_rows, _correction_log = apply_stable_corrections(excel_rows, load_stable_corrections())
-
         # excel_rows sudah dihitung SEKALI di atas (dipakai jg utk PDF) -- di sini cuma tulis ke sheet.
         excel_tier_counter: Dict[Tuple[str, str, str, str], int] = {}
         for er in excel_rows:
@@ -1603,7 +1583,8 @@ async def summary_manual_parse_pdf_ai(request: Request, token: str = Form(...), 
         # yang sudah terbit tidak boleh berubah di belakang punggung yang menandatanganinya.
         # Surat yang datang setelah publikasi memulai Summary berikutnya.
         from summary_store import append_rows, find_open_draft
-        judul = judul_summary(principle_name, result["rows"] or result.get("abaikan") or [result.get("periode") or {}])
+        judul = judul_summary(principle_name, result["rows"] or result.get("abaikan") or [result.get("periode") or {}],
+                              wita_now().date().isoformat())
         berjalan = find_open_draft(user, judul)
         if berjalan is not None:
             sebelum = len(berjalan["content"].get("rows") or [])
@@ -1628,70 +1609,3 @@ async def summary_manual_parse_pdf_ai(request: Request, token: str = Form(...), 
     except Exception as e:
         append_error_log("summary_manual_parse_pdf_ai", e, {"user": user, "principle": principle_name})
         return JSONResponse(status_code=500, content={"ok": False, "error": "Surat gagal dibaca. Draf tidak berubah; coba lagi atau ketik barisnya manual."})
-
-@router.post("/summary/manual/report_correction")
-async def summary_manual_report_correction(request: Request):
-    user = get_current_user(request)
-    if not user:
-        return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
-    if not user_has_permission(user, "summary", "edit"):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden"})
-    csrf_token = request.headers.get("X-CSRF-Token", "")
-    if not validate_csrf_request(request, csrf_token):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
-    try:
-        body = await request.json()
-        before = body.get("before") if isinstance(body.get("before"), dict) else {}
-        after = body.get("after") if isinstance(body.get("after"), dict) else {}
-        if not before and not after:
-            return {"ok": False, "error": "Data before/after kosong."}
-        from datetime import datetime
-        entry = {
-            "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "user": user,
-            "principle_name": s(body.get("principle_name", "")),
-            "before": {k: v for k, v in before.items() if k not in _CORRECTION_IGNORE_KEYS},
-            "after": {k: v for k, v in after.items() if k not in _CORRECTION_IGNORE_KEYS},
-            "note": s(body.get("note", "")),
-        }
-        _ensure_dir(os.path.join(BASE_DIR, "data"))
-        with open(CORRECTIONS_PATH, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-        return {"ok": True}
-    except Exception as e:
-        append_error_log("summary_manual_report_correction", e, {"user": user})
-        return {"ok": False, "error": "Gagal menyimpan koreksi."}
-
-@router.post("/summary/manual/email")
-async def summary_manual_email(
-    request: Request,
-    background_tasks: BackgroundTasks,
-    email: str = Form(...),
-    file_id: str = Form(...)
-):
-    user = get_current_user(request)
-    if not user:
-        return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
-    
-    if not user_has_permission(user, "summary", "edit") or not owned(MANUAL_OUTPUTS.get(file_id), user):
-        return JSONResponse(status_code=404, content={"ok": False, "error": "Generated files not found."})
-    if not user_has_permission(user, "summary", "email"):  # S7-1c: lama ∧ baru (PK-2)
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission summary.email"})
-
-    csrf_token = request.headers.get("X-CSRF-Token", "")
-    if not validate_csrf_request(request, csrf_token):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
-
-    from shared import EMAIL_USER, EMAIL_PASSWORD, send_email_background
-    if not EMAIL_USER or not EMAIL_PASSWORD:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Fitur email belum dikonfigurasi di server (EMAIL_USER / EMAIL_PASSWORD kosong)."})
-
-    email = email.strip()
-    if not email or "@" not in email:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Format email tidak valid."})
-        
-    try:
-        background_tasks.add_task(send_email_background, user, email, file_id)
-        return JSONResponse({"ok": True})
-    except Exception as e:
-         return JSONResponse(status_code=500, content={"ok": False, "error": "Gagal memulai tugas pengiriman email."})

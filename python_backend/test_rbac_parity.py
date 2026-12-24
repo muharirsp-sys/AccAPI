@@ -71,6 +71,14 @@ def check_fail_closed():
     odd = identity("odd", role="admin", permissions="{}", effectivePermissions="payments.edit")
     assert not has(odd, "payments", "edit"), "effectivePermissions bukan list diperlakukan legacy"
 
+    # Ingatan sesi tidak tumbuh tanpa batas: yang kedaluwarsa dibuang begitu isinya banyak, yang masih hidup tetap.
+    for simpanan in (shared._AUTH_VERIFY_CACHE, shared._AUTH_VERIFY_PERMS):
+        simpanan.update({f"basi{i}": (0.0, None) for i in range(shared._AUTH_VERIFY_MAKS + 1)})
+    hidup = identity("hidup", role="viewer", effectivePermissions=["payments.view"])
+    for simpanan in (shared._AUTH_VERIFY_CACHE, shared._AUTH_VERIFY_PERMS):
+        assert not [k for k in simpanan if k.startswith("basi")], len(simpanan)
+    assert has(hidup, "payments", "view") and "hidup" in shared._AUTH_VERIFY_CACHE
+
     # Verify 5xx (mis. DB Next sesaat gagal) tidak boleh di-cache 60 s sebagai 'sesi invalid'.
     VERIFY["blip"] = (503, {"ok": False})
     assert current("blip") is None
@@ -299,7 +307,7 @@ PASANGAN_1C = [
     ("finance.view", ["finance.export"]),
     ("payments.edit", ["payments.create", "payments.upload", "payments.submit", "sppd.generate"]),
     ("payments.view", ["payments.export"]),
-    ("summary.edit", ["summary.upload", "summary.generate", "summary.email"]),
+    ("summary.edit", ["summary.upload", "summary.generate"]),
     ("summary.view", ["summary.export"]),
 ]
 
@@ -328,7 +336,7 @@ def check_s7_1c():
     dataset = os.path.join(TMP, "s71c.xlsx")
     open(dataset, "wb").write(b"x")
     summary.MANUAL_OUTPUTS["S71C"] = {"owner": email, "dataset": dataset, "form": dataset}
-    shared.EMAIL_USER, shared.EMAIL_PASSWORD, shared.send_email_background = "", "", None  # rute email: tanpa kirim nyata
+
     draft = {"created_by": user, "target_payment_date": "2026-10-20", "items": {}}
     with open(shared.PAYMENTS_DB_PATH, "w", encoding="utf-8") as f:
         json.dump({"lpb": {}, "drafts": {"DP": {**draft, "method": "BANK_PANIN"}, "DN": {**draft, "method": "NON_PANIN"}}}, f)
@@ -348,7 +356,7 @@ def check_s7_1c():
         ("post", "/summary/manual/master/upload", {"files": {"master": ("m.xlsx", b"x", xlsx)}}, "summary.edit", "summary.upload"),
         ("post", "/summary/manual/generate", {"data": {"token": "-", "rows_json": "[]"}}, "summary.edit", "summary.generate"),
         ("post", "/summary/manual", {"data": {"engine": "manual"}}, "summary.edit", "summary.generate"),  # tinjauan A #1
-        ("post", "/summary/manual/email", {"data": {"email": "a@x.test", "file_id": "S71C"}}, "summary.edit", "summary.email"),
+
         ("get", "/summary_download/S71C", {}, "summary.view", "summary.export"),
         ("get", "/summary/manual/download/S71C/dataset", {}, "summary.view", "summary.export"),
     ]
