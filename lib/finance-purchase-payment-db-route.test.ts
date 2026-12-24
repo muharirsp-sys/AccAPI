@@ -122,7 +122,7 @@ test("A-1: database sesi saat POST berbeda dari yang dilihat Finance -> 409 data
 });
 
 test("cabang (kejadian 15 Des 2026): tanpa branchId / beda dengan cabang faktur di Accurate -> 400 claimed:false, tanpa klaim, tanpa kiriman", async () => {
-    for (const [branchId, pola] of [[undefined, /branchId/], [350, /milik cabang ID 850, bukan 350/]] as const) {
+    for (const [branchId, pola] of [[undefined, /cabang faktur belum terbaca/], [350, /milik cabang ID 850, bukan 350/]] as const) {
         const r = await kirim(ALUR, "1001", { ...BODY, payload: [{ ...PAYLOAD[0], branchId }], expectedDatabaseId: "1001" });
         assert.deepEqual([r.status, r.klaim, r.jaringan, r.body.claimed], [400, 0, 0, false], String(branchId));
         assert.match(String(r.body.error), pola);

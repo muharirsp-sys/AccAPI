@@ -57,7 +57,7 @@ export async function GET(request: Request) {
     const gate = await requirePermission(request, "finance.view");
     if (gate.response) {
         const status = gate.response.status;
-        return NextResponse.json({ ok: false, error: status === 401 ? "Sesi berakhir. Masuk ulang." : "Butuh izin finance.view." }, { status });
+        return NextResponse.json({ ok: false, error: status === 401 ? "Sesi berakhir. Masuk ulang." : "Akun Anda belum punya izin melihat Finance." }, { status });
     }
     const groups = new URL(request.url).searchParams.getAll("invoices")
         .map((raw) => [...new Set(raw.split(",").map((x) => x.trim()).filter(Boolean))])

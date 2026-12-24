@@ -90,7 +90,7 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
     // Tulis terkunci saat sumber memuat ulang, gagal dimuat ulang, atau status posting server tidak terbaca.
     const sumber = load.status === "memuat" && data ? "Data sedang dimuat ulang; tunggu sebentar."
         : load.status === "galat" && data ? "Data gagal dimuat ulang; yang tampil hasil sebelumnya. Muat ulang dulu."
-        : data?.attemptsGalat ? "Status posting dari server tidak terbaca; muat ulang dulu."
+        : data?.attemptsGalat ? "Status posting tidak terbaca; muat ulang dulu."
         : undefined;
 
     // Tahap 3: bawaan tujuan = pemasok Faktur Pembelian di Accurate (sinkron Pembayaran) + rekening menurut rute — Bank Panin (SPPD) =
@@ -208,11 +208,11 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
                 // Putaran 2 B-1: tanpa izin selesaikan, catatan Finance yang sudah Tidak pasti hanya bisa dicatat Finance — jangan suruh
                 // menekan tombol yang akan ditolak server.
                 const catat = izin.selesaikan
-                    ? "setelah dimuat ulang, hasil ini dicatat lewat Catat hasil posting tanpa kiriman baru; bila catatan Finance sudah Tidak pasti, hanya Finance yang berwenang mencatatnya."
+                    ? "setelah dimuat ulang, hasil ini dicatat lewat Catat hasil posting tanpa kiriman baru; bila catatan Finance sudah Tidak pasti, hanya Finance yang boleh mencatatnya."
                     : "setelah dimuat ulang, tekan Catat hasil posting.";
-                setHasil({ tone: "warn", judul: `Hasilnya belum pasti: ${b.r.draft_label} dikunci.`, isi: `Accurate menjawab Purchase Payment ${h.nomor}, tetapi catatan Finance belum tersimpan (${h.pesan}). Jangan posting ulang: ${catat}` });
+                setHasil({ tone: "warn", judul: `Hasilnya belum pasti: ${b.r.draft_label} dikunci.`, isi: `Accurate menjawab Pembayaran Pembelian ${h.nomor}, tetapi catatan Finance belum tersimpan (${h.pesan}). Jangan posting ulang: ${catat}` });
             } else if (h.jenis === "tidak_pasti") {
-                setHasil({ tone: "warn", judul: `Hasilnya belum pasti: ${b.r.draft_label} dikunci.`, isi: `${h.pesan} Jangan posting ulang: Finance memeriksa Purchase Payment di Accurate lalu menyelesaikannya.` });
+                setHasil({ tone: "warn", judul: `Hasilnya belum pasti: ${b.r.draft_label} dikunci.`, isi: `${h.pesan} Jangan posting ulang: Finance memeriksa Pembayaran Pembelian di Accurate lalu menyelesaikannya.` });
             } else if (h.jenis === "gagal") {
                 // C11: Accurate tidak pernah "menolak" di sini — `gagal` = koneksi ke Accurate tak pernah terbentuk (not_sent).
                 setHasil({ tone: "neg", judul: `Posting ${b.r.draft_label} tidak sampai ke Accurate.`, isi: `${h.pesan} Tidak ada yang tersimpan di Accurate; boleh diposting ulang setelah diperbaiki.` });
@@ -342,7 +342,7 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
             {memuatAwal ? <div className="fi-sect-in"><Skeleton rows={6} label="Memuat pengajuan" /></div>
                 : load.status === "galat" && !data ? <ErrorState title="Server Pembayaran tidak menjawab" message={`${load.error ?? ""} Data di Accurate tidak berubah.`} onRetry={muatUlang} />
                 : kosongHari ? <EmptyState title={`Tidak ada pengajuan untuk ${tanggalPanjang(data.date)}`} message="Pengajuan muncul di sini setelah diajukan dari Pembayaran dan SPPD dengan tanggal bayar ini. Ganti tanggal untuk melihat hari lain." />
-                : tampil.length === 0 ? <EmptyState title="Tidak ada pengajuan yang sesuai saringan" message="Ubah kata kunci atau pilih kartu Semua." />
+                : tampil.length === 0 ? <EmptyState title="Tidak ada pengajuan yang sesuai filter" message="Ubah kata kunci atau pilih kartu Semua." />
                 : (
                     <ul className="fi-list" style={{ display: "block" }} aria-label="Daftar pengajuan">
                         {tampil.map((b) => {
@@ -353,7 +353,7 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
                                     <ListItem current={pilihKey === b.key} onClick={() => pilih(b.key)}
                                         doc={b.r.draft_label} amount={<span className="fi-tnum">{rupiah(b.r.total_nilai)}</span>}
                                         title={`${b.r.principle} · ${b.r.tipe_pengajuan} · ${b.r.sppd_no || "tanpa SPPD"} · ${b.r.detail_invoices?.length ?? 0} faktur`}
-                                        meta={`${statusTransfer(b.r.status_pembayaran, b.r.transfer_date).label}${t.vendorNo && t.bankNo ? "" : " · tujuan belum dipetakan"}${b.r.tipe_pengajuan === "CBD" && !b.r.lpb_terhubung ? " · menunggu LPB" : ""}${drafBaris(b) ? " · draf" : ""}`}
+                                        meta={`${statusTransfer(b.r.status_pembayaran, b.r.transfer_date).label}${t.vendorNo && t.bankNo ? "" : " · tujuan belum dipilih"}${b.r.tipe_pengajuan === "CBD" && !b.r.lpb_terhubung ? " · menunggu LPB" : ""}${drafBaris(b) ? " · draf" : ""}`}
                                         badge={<StatusBadge tone={pt.tone} busy={b.posting.kode === "sedang"}>{pt.label}{b.posting.nomor ? ` ${b.posting.nomor}` : ""}</StatusBadge>} />
                                 </li>
                             );
@@ -388,7 +388,7 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
     return (
         <div className="fi-page" style={{ paddingBottom: 0 }}>
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">Finance</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">Finance</span></li></ol></nav>
                 <div className="fi-page-bar">
                     <h1>Finance</h1>
                     {sesi?.tersambung
@@ -401,7 +401,7 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
                     <Button icon={<Download className="fi-icon" aria-hidden />} disabled={Boolean(izin.ekspor)} disabledReason={izin.ekspor}
                         onClick={() => window.open(urlBerkas(`/payments/finance/export?from=${encodeURIComponent(data?.date || tanggal)}&to=${encodeURIComponent(data?.date || tanggal)}`), "_blank")}>Ekspor Excel</Button>
                 </div>
-                <p>Pengajuan pembayaran ke principal per tanggal bayar. Tandai transfer dan posting Purchase Payment ke Accurate dilakukan sekaligus di sini; posting ganda ditolak.</p>
+                <p>Pengajuan pembayaran ke principal per tanggal bayar. Tandai transfer dan posting Pembayaran Pembelian ke Accurate dilakukan sekaligus di sini; posting ganda ditolak.</p>
                 {izin.ekspor && <p className="fi-small fi-why">{izin.ekspor}</p>}
             </header>
 
@@ -426,11 +426,11 @@ export default function Finance({ permKeys, hariIni, jamServerMs }: { permKeys: 
                     {data.lpbLepas.slice(0, 5).map((x) => `${x.no_lpb} ${x.principle} (${x.cbd}${x.diajukan ? ", terlanjur diajukan" : ""})`).join(", ")}{data.lpbLepas.length > 5 ? `, dan ${data.lpbLepas.length - 5} lainnya` : ""}. Buka pengajuan CBD-nya lalu tekan Hubungkan LPB{data.lpbLepas.some((x) => x.diajukan) ? "; yang terlanjur diajukan dikembalikan ke Pembayaran dulu" : ""}.
                 </MessageStrip>
             )}
-            {load.status === "galat" && data && <MessageStrip tone="neg" title="Gagal memuat ulang pengajuan.">{load.error} Yang tampil hasil sebelumnya; aksi tulis dikunci. <Button variant="tertiary" onClick={muatUlang}>Coba lagi</Button></MessageStrip>}
-            {data?.attemptsGalat && <MessageStrip tone="warn" title="Status posting dari server tidak terbaca.">{data.attemptsGalat} Posting dan penyelesaian dikunci sampai statusnya terbaca. <Button variant="tertiary" onClick={muatUlang}>Muat ulang</Button></MessageStrip>}
+            {load.status === "galat" && data && <MessageStrip tone="neg" title="Gagal memuat ulang pengajuan.">{load.error} Yang tampil hasil sebelumnya; ubah status dan posting belum bisa dipakai. <Button variant="tertiary" onClick={muatUlang}>Coba lagi</Button></MessageStrip>}
+            {data?.attemptsGalat && <MessageStrip tone="warn" title="Status posting tidak terbaca.">{data.attemptsGalat} Posting dan penyelesaian belum bisa dipakai sampai statusnya terbaca. <Button variant="tertiary" onClick={muatUlang}>Muat ulang</Button></MessageStrip>}
 
             {memuatAwal ? <div className="fi-panel"><Skeleton rows={2} label="Memuat ringkasan" /></div> : load.status === "galat" && !data ? null : (
-                <div className="fi-kcards" role="group" aria-label="Saring menurut status">
+                <div className="fi-kcards" role="group" aria-label="Filter status">
                     {kartu.map((k) => (
                         <button key={k.k} type="button" className="fi-kc" aria-pressed={saring === k.k} data-tone={k.tone} onClick={() => setSaring(k.k)}>
                             <span>{k.label}</span><b>{k.n ?? KOSONG}</b>{k.kecil && <small>{k.kecil}</small>}
@@ -548,8 +548,8 @@ function Detail(p: DetailProps) {
     // Catatan tertinggal = Accurate sudah terposting walau ledger belum: pembagian tidak boleh berubah lagi.
     const alasanBagi = kode === "terposting" ? "Sudah terposting di Accurate; pembagian potongan tidak diubah lagi." : kunci.posting;
     const lama = r.mapping ?? KOSONG_MAP;
-    const pemasokTeks = (m: FinanceMapping) => (m.vendorNo ? `${m.vendorNo} · ${m.vendorName || ""}` : "Belum dipetakan");
-    const rekeningTeks = (m: FinanceMapping) => (m.bankNo ? `${m.bankNo} · ${m.bankName || ""}` : "Belum dipetakan");
+    const pemasokTeks = (m: FinanceMapping) => (m.vendorNo ? `${m.vendorNo} · ${m.vendorName || ""}` : "Belum dipilih");
+    const rekeningTeks = (m: FinanceMapping) => (m.bankNo ? `${m.bankNo} · ${m.bankName || ""}` : "Belum dipilih");
     const alasanSimpan = tujuanTerkunci ?? (!p.tujuanBerubah ? "belum ada perubahan tujuan." : !p.tujuan.vendorNo || !p.tujuan.bankNo ? "pilih pemasok dan rekening dulu." : undefined);
     const postingTerkunci = Boolean(kunci.posting) && !(kode === "terposting" && b.posting.catatanTertinggal);
     const catatan = catatanPosting(kode, r.accurate_post_error || a?.message || "", r.accurate_post_status_raw || "");
@@ -578,7 +578,7 @@ function Detail(p: DetailProps) {
     if (p.izin.tujuan || !sesi?.tersambung || !p.masterAktif) {
         tujuanIsi = (
             <>
-                <KeyValues items={[["Pemasok", p.tujuan.vendorNo ? `${p.tujuan.vendorNo} · ${p.tujuan.vendorName || ""}` : "Belum dipetakan"], ["Rekening bank", p.tujuan.bankNo ? `${p.tujuan.bankNo} · ${p.tujuan.bankName || ""}` : "Belum dipetakan"]]} />
+                <KeyValues items={[["Pemasok", p.tujuan.vendorNo ? `${p.tujuan.vendorNo} · ${p.tujuan.vendorName || ""}` : "Belum dipilih"], ["Rekening bank", p.tujuan.bankNo ? `${p.tujuan.bankNo} · ${p.tujuan.bankName || ""}` : "Belum dipilih"]]} />
                 <p className="fi-small fi-why">{p.izin.tujuan ?? (!sesi?.tersambung ? "Pilihan pemasok dan rekening butuh database Accurate yang terbuka." : "")}</p>
             </>
         );
@@ -636,7 +636,7 @@ function Detail(p: DetailProps) {
 
             {kode === "tidak_pasti" && (
                 <MessageStrip tone="warn" title="Posting tidak pasti; pengajuan dikunci.">
-                    {catatan || "Hasil posting terakhir belum pasti."} Jangan posting ulang sebelum Finance memeriksa Purchase Payment di Accurate.
+                    {catatan || "Hasil posting terakhir belum pasti."} Jangan posting ulang sebelum Finance memeriksa Pembayaran Pembelian di Accurate.
                 </MessageStrip>
             )}
             {kode === "sedang" && <MessageStrip tone="info" title="Sedang diposting dari sesi atau tab lain.">{a ? `Dimulai ${a.createdAtWita} WITA oleh ${a.actorName || "user lain"}.` : ""} Muat ulang beberapa saat lagi.</MessageStrip>}
@@ -726,7 +726,7 @@ function Detail(p: DetailProps) {
                 <Section title="Posting">
                     <div className="fi-sect-in">
                         <KeyValues items={[
-                            ...(b.posting.nomor ? [["Purchase Payment", <span key="n" className="fi-mono">{b.posting.nomor}</span>] as [string, ReactNode]] : []),
+                            ...(b.posting.nomor ? [["Pembayaran Pembelian", <span key="n" className="fi-mono">{b.posting.nomor}</span>] as [string, ReactNode]] : []),
                             ...(kode === "terposting" ? [
                                 ["Oleh", (b.posting.catatanTertinggal ? a?.actorName : orang(r.accurate_posted_by)) || a?.actorName || KOSONG],
                                 ["Kapan", b.posting.catatanTertinggal ? `${a?.updatedAtWita ?? ""} WITA` : r.accurate_posted_at ? `${r.accurate_posted_at} WITA` : KOSONG],
@@ -742,7 +742,7 @@ function Detail(p: DetailProps) {
                 </Section>
             )}
 
-            {alasanLain.length > 0 && <ul className="fi-small fi-subtle" aria-label="Alasan aksi nonaktif">{alasanLain.map((x) => <li key={x}>{x}</li>)}</ul>}
+            {alasanLain.length > 0 && <ul className="fi-small fi-subtle" aria-label="Alasan tombol tidak bisa dipakai">{alasanLain.map((x) => <li key={x}>{x}</li>)}</ul>}
             <FooterToolbar message={p.alasanPosting ? <span className="fi-why">{p.alasanPosting}</span> : p.tujuanBerubah ? "Tujuan belum disimpan; ikut tersimpan saat posting." : undefined}>
                 <Button variant="tertiary" icon={<Undo2 className="fi-icon" aria-hidden />} disabled={Boolean(kunci.status) || sudahBelum}
                     disabledReason={kunci.status ?? "Status sudah Belum transfer"} onClick={() => p.onDialog("belum")}>Tandai belum transfer</Button>
@@ -829,7 +829,7 @@ function DialogPosting(p: {
     const blokir = p.blokir ?? alasanDb() ?? alasanRencana();
     return (
         <ConfirmDialog open={p.open} onClose={p.onClose} tag="Tulis ke Accurate" confirmDisabled={blokir} onConfirm={() => p.onConfirm(db!, ok?.jejak ?? "")}
-            title={catatHasil ? "Catat hasil posting yang sudah ada?" : "Posting Purchase Payment ke Accurate?"}
+            title={catatHasil ? "Catat hasil posting yang sudah ada?" : "Posting Pembayaran Pembelian ke Accurate?"}
             confirmLabel={catatHasil ? "Catat hasil posting" : `Posting ${rupiah(ditransfer)}`}
             facts={[
                 ["Database", namaDb],
@@ -849,8 +849,8 @@ function DialogPosting(p: {
                 ["Bukti", r.transfer_proof?.proof_id ? `${r.transfer_proof.original_filename || r.transfer_proof.stored_filename} (tersimpan)` : p.bukti?.name || KOSONG],
             ]}>
             {catatHasil
-                ? <MessageStrip tone="info" title={`Server sudah mencatat posting ${p.b.posting.nomor}.`}>Tombol ini hanya mencatat hasilnya ke Finance; server menolak kiriman kedua.</MessageStrip>
-                : <MessageStrip tone="warn" title="Purchase Payment yang terposting tidak bisa ditarik dari aplikasi ini.">Bila Accurate tidak menjawab, pengajuan dikunci sebagai Tidak pasti sampai Finance mencocokkannya.</MessageStrip>}
+                ? <MessageStrip tone="info" title={`Posting ${p.b.posting.nomor} sudah berhasil sebelumnya.`}>Tombol ini hanya mencatat hasilnya ke Finance; pembayarannya tidak dikirim lagi.</MessageStrip>
+                : <MessageStrip tone="warn" title="Pembayaran Pembelian yang terposting tidak bisa ditarik dari aplikasi ini.">Bila Accurate tidak menjawab, pengajuan dikunci sebagai Tidak pasti sampai Finance mencocokkannya.</MessageStrip>}
             {ok && ok.baris.some((x) => x.potongan > 0 || x.pembulatan > 0 || x.lebih >= 0.01) && (
                 <ul className="fi-small fi-titik" aria-label="Potongan per faktur">
                     {ok.baris.filter((x) => x.potongan > 0 || x.pembulatan > 0 || x.lebih >= 0.01).map((x) => (
@@ -905,7 +905,7 @@ function DialogSelesai(p: {
         : undefined;
     const blokir = p.blokir ?? dbCocok
         ?? (!hasil ? "Pilih hasil pemeriksaan" : undefined)
-        ?? (hasil === "ada" && !nomor.trim() ? "Isi nomor Purchase Payment" : undefined)
+        ?? (hasil === "ada" && !nomor.trim() ? "Isi nomor Pembayaran Pembelian" : undefined)
         ?? (hasil === "tidak_ada" ? tidakAda : undefined)
         ?? (!sumber.trim() ? "Isi tempat Anda memeriksa" : undefined);
     // Alasan nonaktif TERLIHAT; yang sudah tampil sebagai strip database / bantuan "Tidak ada" tidak diulang.
@@ -914,20 +914,20 @@ function DialogSelesai(p: {
     return (
         <ConfirmDialog open={p.open} onClose={p.onClose} tag="Hanya Finance" title="Selesaikan posting tidak pasti" confirmLabel="Simpan penyelesaian"
             reason={{ label: "Alasan", min: 15, placeholder: "Apa yang Anda lihat di Accurate dan mengapa" }} confirmDisabled={blokir}
-            description={`${r.draft_label} · ${r.principle} · ${rupiah(r.total_nilai)} · ${a ? `dicoba ${a.createdAtWita} WITA oleh ${a.actorName || KOSONG}` : "tanpa catatan percobaan di server (status lama)"}.`}
+            description={`${r.draft_label} · ${r.principle} · ${rupiah(r.total_nilai)} · ${a ? `dicoba ${a.createdAtWita} WITA oleh ${a.actorName || KOSONG}` : "tanpa catatan percobaan (status lama)"}.`}
             onConfirm={(alasan) => p.onConfirm({ ada: hasil === "ada", nomor, sumber, alasan })}>
             <fieldset className="fi-field" style={{ border: 0, padding: 0, margin: 0 }}>
                 <legend className="fi-label">Hasil pemeriksaan<span className="fi-req" aria-hidden>*</span></legend>
                 <label className="fi-check"><input type="radio" name={nama} checked={hasil === "ada"} onChange={() => setHasil("ada")} /> Ada di Accurate</label>
                 {hasil === "ada" && (
-                    <FormField label="Nomor Purchase Payment" required>
+                    <FormField label="Nomor Pembayaran Pembelian" required>
                         {(a11y) => <input {...a11y} className="fi-input fi-mono" value={nomor} onChange={(e) => setNomor(e.target.value)} placeholder="mis. PP/XXXX/0001" />}
                     </FormField>
                 )}
                 <label className="fi-check" title={tidakAda}><input type="radio" name={nama} checked={hasil === "tidak_ada"} disabled={Boolean(tidakAda)} onChange={() => setHasil("tidak_ada")} /> Tidak ada di Accurate</label>
                 <p className="fi-help">{tidakAda ?? "Pengajuan dibuka lagi untuk posting."}</p>
             </fieldset>
-            <FormField label="Diperiksa di" required help="Mis. Accurate › Pembayaran Pembelian, saring tanggal dan pemasok.">
+            <FormField label="Diperiksa di" required help="Mis. Accurate › Pembayaran Pembelian, filter tanggal dan pemasok.">
                 {(a11y) => <input {...a11y} className="fi-input" value={sumber} onChange={(e) => setSumber(e.target.value)} />}
             </FormField>
             {dbCocok

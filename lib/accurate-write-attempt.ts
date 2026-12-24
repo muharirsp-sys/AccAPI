@@ -57,7 +57,7 @@ export function normalizePurchasePaymentPayload(payload: unknown): { item: Purch
     if (!Array.isArray(payload) || payload.length !== 1) return { error: "payload wajib array berisi tepat 1 purchase-payment" };
     const p = (payload[0] ?? {}) as Record<string, unknown>;
     if (!isText(p.bankNo) || !isText(p.vendorNo)) return { error: "bankNo dan vendorNo wajib teks" };
-    if (!isPositive(p.branchId) || !Number.isInteger(p.branchId)) return { error: "branchId (cabang faktur) wajib ada; muat ulang halaman Finance" };
+    if (!isPositive(p.branchId) || !Number.isInteger(p.branchId)) return { error: "cabang faktur belum terbaca; muat ulang halaman Finance" };
     if (!isPositive(p.chequeAmount)) return { error: "chequeAmount wajib angka > 0" };
     if (typeof p.transDate !== "string" || !DMY.test(p.transDate) || typeof p.chequeDate !== "string" || !DMY.test(p.chequeDate)) {
         return { error: "transDate/chequeDate wajib dd/mm/yyyy" };
@@ -72,7 +72,7 @@ export function normalizePurchasePaymentPayload(payload: unknown): { item: Purch
         if (typeof invoiceNo !== "string" || !invoiceNo.trim() || invoiceNo.trim().toUpperCase() === "BELUM ADA") {
             return { error: "invoiceNo wajib teks, bukan kosong/BELUM ADA" };
         }
-        if (dilihat.has(invoiceNo.trim().toUpperCase())) return { error: `invoiceNo ${invoiceNo.trim()} ganda dalam satu pembayaran` };
+        if (dilihat.has(invoiceNo.trim().toUpperCase())) return { error: `faktur ${invoiceNo.trim()} ganda dalam satu pembayaran` };
         dilihat.add(invoiceNo.trim().toUpperCase());
         if (!isPositive(raw.paymentAmount)) return { error: `paymentAmount ${invoiceNo} wajib angka > 0` };
         const baris: PurchasePaymentItem["detailInvoice"][number] = { invoiceNo: invoiceNo.trim(), paymentAmount: raw.paymentAmount as number };
@@ -178,13 +178,13 @@ export function classifyProviderReply(reply: ProviderReply): Classified {
     try {
         data = JSON.parse(text);
     } catch {
-        return result("unknown", `respons non-JSON (HTTP ${status})`);
+        return result("unknown", `jawaban Accurate tidak terbaca (HTTP ${status})`);
     }
     const top = data as { s?: unknown; d?: unknown } | null;
     if (!Array.isArray(data) && top?.s === false && top.d !== undefined) {
         return result("unknown", `Accurate menolak (HTTP ${status}), belum terbukti tidak tersimpan: ${JSON.stringify(top.d)}`);
     }
-    if (status < 200 || status >= 300) return result("unknown", `HTTP ${status} tanpa amplop penolakan: ${text.slice(0, 200)}`);
+    if (status < 200 || status >= 300) return result("unknown", `HTTP ${status} tanpa alasan penolakan: ${text.slice(0, 200)}`);
     const o = classifyBulkSaveResponse(data);
     if (o.kind === "posted") return result("posted", "", o.id, o.number);
     return result("unknown", o.kind === "rejected" ? `Accurate menolak, belum terbukti tidak tersimpan: ${o.message}` : o.message);
@@ -349,16 +349,16 @@ export type ResolveResult =
 export async function resolveAttempt(input: ResolveInput): Promise<ResolveResult> {
     const { db, operation, subjectKey, decision } = input;
     if (input.reason.trim().length < 15) return { ok: false, code: "invalid", message: "alasan minimal 15 karakter" };
-    if (!input.checkedSource.trim()) return { ok: false, code: "invalid", message: "sumber pemeriksaan wajib diisi" };
-    if (decision === "posted" && !input.accurateNumber.trim()) return { ok: false, code: "invalid", message: "nomor purchase-payment wajib untuk keputusan posted" };
+    if (!input.checkedSource.trim()) return { ok: false, code: "invalid", message: "tempat Anda memeriksa wajib diisi" };
+    if (decision === "posted" && !input.accurateNumber.trim()) return { ok: false, code: "invalid", message: "nomor pembayaran di Accurate wajib diisi bila dinyatakan sudah terposting" };
 
     // D-14 per generasi (ADR-004): hanya attempt generasi terkini yang bisa diselesaikan; posted generasi lama tak tersentuh.
     const generation = await currentGeneration(db, operation, subjectKey);
     const live = await findLive(db, operation, subjectKey, generation);
-    if (!live) return { ok: false, code: "no_open_attempt", message: "tidak ada attempt terbuka untuk subjek ini" };
-    if (live.state === "posted") return { ok: false, code: "already_posted", message: `sudah posted ${live.accurateNumber}`, live };
+    if (!live) return { ok: false, code: "no_open_attempt", message: "tidak ada posting yang perlu diselesaikan untuk faktur ini" };
+    if (live.state === "posted") return { ok: false, code: "already_posted", message: `sudah terposting ${live.accurateNumber}`, live };
     if (live.targetDbId !== input.resolverDbId) {
-        return { ok: false, code: "wrong_database", message: `attempt ini dikirim ke database Accurate ${live.targetDbId}; buka database itu lalu periksa di sana`, live };
+        return { ok: false, code: "wrong_database", message: `percobaan ini dikirim ke database Accurate ${live.targetDbId}; buka database itu lalu periksa di sana`, live };
     }
     const needsStale = live.state === "sending" || decision === "absent";
 
@@ -388,6 +388,6 @@ export async function resolveAttempt(input: ResolveInput): Promise<ResolveResult
     if (rows.length) return { ok: true, attemptId: live.id, state: next };
     const again = await findLive(db, operation, subjectKey, generation);
     return again?.id === live.id && again.state === live.state
-        ? { ok: false, code: "in_flight", message: "attempt baru saja dikirim. Accurate mungkin masih memproses; tunggu 2 menit lalu periksa lagi", live }
-        : { ok: false, code: "changed", message: "attempt berubah saat diselesaikan. Muat ulang" };
+        ? { ok: false, code: "in_flight", message: "percobaan ini baru saja dikirim. Accurate mungkin masih memproses; tunggu 2 menit lalu periksa lagi", live }
+        : { ok: false, code: "changed", message: "percobaan ini berubah saat diselesaikan. Muat ulang" };
 }

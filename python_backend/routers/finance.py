@@ -332,11 +332,11 @@ def payments_finance_export(request: Request):
     from_date = _normalize_yyyy_mm_dd(from_q) if from_q else ""
     to_date = _normalize_yyyy_mm_dd(to_q) if to_q else ""
     if from_q and not from_date:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Format tanggal 'from' tidak valid (YYYY-MM-DD)."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Tanggal awal tidak valid."})
     if to_q and not to_date:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Format tanggal 'to' tidak valid (YYYY-MM-DD)."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Tanggal akhir tidak valid."})
     if from_date and to_date and from_date > to_date:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Tanggal 'from' tidak boleh lebih besar dari 'to'."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Tanggal awal tidak boleh sesudah tanggal akhir."})
 
     db = load_payments_db()
     rows: List[Dict[str, Any]] = []
@@ -457,9 +457,9 @@ async def payments_finance_mapping_save(request: Request):
     vendor_no = s(payload.get("vendorNo", ""))
     bank_no = s(payload.get("bankNo", ""))
     if not principle:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Principle wajib diisi."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Principal wajib diisi."})
     if not vendor_no or not bank_no:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Vendor No dan Bank No Accurate wajib diisi."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Pemasok dan rekening bank Accurate wajib dipilih."})
     # AM-012: satu lock untuk semua penulis ledger (salinan per request -> tanpa lock = lost update).
     async with _PAYMENTS_DB_LOCK:
         db = load_payments_db()
@@ -490,7 +490,7 @@ async def payments_finance_proof_upload(request: Request, file: UploadFile = Fil
     if not validate_csrf_request(request, csrf_token):
         return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
     if file is None:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Bukti transfer wajib diupload."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Bukti transfer wajib diunggah."})
     try:
         content = await read_upload_file_limited(
             file,
@@ -607,9 +607,9 @@ async def payments_finance_update(request: Request):
     if not isinstance(items, list):
         return JSONResponse(status_code=400, content={"ok": False, "error": "Format data tidak valid."})
     if not items:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Data finance yang akan diupdate tidak boleh kosong."})
-    resolve_only_error = ("Tanpa finance.update + finance.transfer hanya boleh menyelesaikan posting TIDAK PASTI: status Sudah Transfer, "
-                          "hasil posted/failed, dan catatan pemeriksaan minimal 15 karakter.")
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Tidak ada data Finance yang dikirim untuk diubah."})
+    resolve_only_error = ("Tanpa izin ubah dan transfer Finance, Anda hanya boleh menyelesaikan posting yang tidak pasti: status Sudah Transfer, "
+                          "hasil pemeriksaan, dan catatan minimal 15 karakter.")
     if resolve_only and any(not isinstance(it, dict) or s(it.get("status_pembayaran", "")) != "Sudah Transfer"
                             or s(it.get("accurate_post_status", "")) not in ("posted", "failed")
                             or len(s(it.get("resolution_note", ""))) < 15 for it in items):
@@ -642,7 +642,7 @@ async def payments_finance_update(request: Request):
                 if not transfer_date:
                     return JSONResponse(status_code=400, content={"ok": False, "error": "Tanggal transfer wajib diisi untuk status Sudah Transfer."})
                 if not proof_id or not isinstance(proof_meta, dict) or not proof_meta:
-                    return JSONResponse(status_code=400, content={"ok": False, "error": "Bukti transfer wajib diupload sebelum status Sudah Transfer."})
+                    return JSONResponse(status_code=400, content={"ok": False, "error": "Bukti transfer wajib diunggah sebelum status Sudah Transfer."})
 
             def never_submitted(rec: Dict[str, Any]) -> bool:
                 """Belum pernah diajukan dari Pembayaran: tanpa pengajuan, tanpa jam ajuan, status transfer masih kosong.
@@ -660,7 +660,7 @@ async def payments_finance_update(request: Request):
                         no = s(rec.get('accurate_purchase_payment_number', '')) or s(rec.get('accurate_purchase_payment_id', ''))
                         return f"LPB {s(rec.get('no_lpb', ''))} sudah terposting di Accurate ({no}); status tidak bisa dikembalikan ke {status}."
                     if current == "unknown":
-                        return (f"Posting Accurate LPB {s(rec.get('no_lpb', ''))} TIDAK PASTI; selesaikan dulu (periksa Accurate) "
+                        return (f"Posting Accurate LPB {s(rec.get('no_lpb', ''))} belum pasti; periksa di Accurate dan selesaikan dulu "
                                 f"sebelum mengembalikan ke {status}.")
                     if status == "Ajukan Ulang" and normalize_pengajuan_type(rec.get("tipe_pengajuan", "LPB")) == "CBD":
                         # Owner 16 Des 2026: uang CBD bisa sudah keluar jauh sebelum postingnya; mengajukannya ulang = membayar dua kali.
@@ -671,17 +671,17 @@ async def payments_finance_update(request: Request):
                             return f"CBD ini masih terhubung ke {len(grup['lpb'])} LPB; lepas hubungannya dulu, baru dikembalikan ke Pembayaran."
                     return None
                 if current == "posted":
-                    return f"LPB {s(rec.get('no_lpb', ''))} sudah posted ke Accurate ({s(rec.get('accurate_purchase_payment_number', '')) or s(rec.get('accurate_purchase_payment_id', ''))}); status tidak bisa diubah dari sini."
+                    return f"LPB {s(rec.get('no_lpb', ''))} sudah terposting di Accurate ({s(rec.get('accurate_purchase_payment_number', '')) or s(rec.get('accurate_purchase_payment_id', ''))}); status tidak bisa diubah dari sini."
                 if current == "unknown" and accurate_post_status != "unknown":
                     # D-14 (owner 2026-09-30): keluar dari unknown = menyelesaikan posting tidak pasti -> hanya
                     # Finance (finance.resolve_unknown), sama dengan /api/finance/purchase-payment/resolve. Tanpa ini
                     # unknown lama (tanpa attempt server) bisa diselesaikan pemegang finance.update saja.
                     if not user_has_permission(user, "finance", "resolve_unknown"):
-                        return "Penyelesaian status posting TIDAK PASTI hanya untuk kewenangan Finance (finance.resolve_unknown)."
+                        return "Hanya Finance yang boleh menyelesaikan posting yang tidak pasti (finance.resolve_unknown)."
                     # Review #3: keluar dari unknown hanya ke posted/failed yang EKSPLISIT dengan catatan
                     # pemeriksaan yang bermakna — bukan string kosong/sekadar isi.
                     if accurate_post_status not in ("posted", "failed") or len(resolution_note) < 15:
-                        return f"Status posting LPB {s(rec.get('no_lpb', ''))} TIDAK PASTI: cek purchase-payment di Accurate, lalu selesaikan sebagai posted/failed dengan catatan pemeriksaan."
+                        return f"Status posting LPB {s(rec.get('no_lpb', ''))} belum pasti: cek Pembayaran Pembelian di Accurate, lalu tekan Selesaikan dan isi alasannya."
                 return None
 
             def apply_finance_update(rec: Dict[str, Any]) -> None:
@@ -759,7 +759,7 @@ async def payments_finance_update(request: Request):
                             return JSONResponse(status_code=409, content={"ok": False, "error": conflict})
                         apply_finance_update(db["lpb"][k])
         if updated_count <= 0:
-            return JSONResponse(status_code=404, content={"ok": False, "error": "Tidak ada data finance yang cocok untuk diupdate."})
+            return JSONResponse(status_code=404, content={"ok": False, "error": "Tidak ada pengajuan yang cocok untuk diubah; muat ulang."})
         save_payments_db(db)
         append_audit_log(user, "payments_finance_update", "lpb", {"count": updated_count, "items": len(items)})
         return JSONResponse({"ok": True, "updated": updated_count})
