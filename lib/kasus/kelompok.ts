@@ -41,7 +41,7 @@ export function kelompokOrder(baris: readonly BarisTahan[], petaDari: (principal
         const kode = [["item", "Kode barang", b.productCode, b.productName, "Kode produk "], ["customer", "Kode outlet", b.customerCode, b.customerName, "Kode outlet "], ["salesman", "Kode salesman", b.salesmanCode, "", "Kode salesman "]] as const;
         const belum = kode.filter(([jenis, , nilai]) => !peta[jenis].has(nilai));
         for (const [jenis, sebut, nilai, nama] of belum) {
-            w.isi(`mapping|${p}|${jenis}|${nilai}`, { judul: `${sebut} ${nilai || "(kosong)"}${nama ? ` ${nama}` : ""} belum dipetakan`, divisi: "master", principal: p }, dok(""));
+            w.isi(`mapping|${p}|${jenis}|${nilai}`, { judul: `${sebut} ${nilai || "(kosong)"}${nama ? ` ${nama}` : ""} belum ada di mapping`, divisi: "master", principal: p }, dok(""));
         }
         if (belum.length) continue;
         const f = b.findings, awal = (...x: string[]) => f.filter((t) => x.some((y) => t.startsWith(y)));
@@ -84,7 +84,7 @@ export function kelompokPelunasan(baris: readonly { ref: string; customerNo: str
     return w.semua();
 }
 
-const KASIR: Record<string, string> = { selisih_setoran: "Selisih setoran", posting_terlambat: "Setoran belum diposting", metode_beda: "Metode atau bank berbeda", tak_teralokasi: "Uang belum teralokasi", giro_ditolak: "Giro ditolak" };
+const KASIR: Record<string, string> = { selisih_setoran: "Selisih setoran", posting_terlambat: "Setoran belum diposting", metode_beda: "Metode atau bank berbeda", tak_teralokasi: "Uang tak teralokasi", giro_ditolak: "Giro ditolak" };
 /** Kasus Kasir tetap diputuskan di layarnya sendiri; di sini hanya dikumpulkan per tanggal supaya punya tenggat dan eskalasi yang sama (Q1134). */
 export function kelompokKasir(baris: readonly { nomor: string; tanggal: string; jenis: string; pic: "incaso" | "finance"; orang: string; nominal: string }[]): Masalah[] {
     const w = wadah();
