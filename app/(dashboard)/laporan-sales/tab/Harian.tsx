@@ -55,7 +55,7 @@ export default function Harian({ bulan }: PropsTab) {
     const kosong = d && d.baris.length === 0 && d.fakturTanpaDpp > 0
         ? { title: "Belum ada faktur yang terbaca rinciannya", message: "Nilainya muncul setelah rincian faktur tersinkron dari Accurate." }
         : d && d.baris.length === 0 && !cabang
-            ? { title: "Belum ada faktur bulan ini", message: "Tidak ada faktur penjualan (INV) pada bulan ini dalam cakupan Anda." }
+            ? { title: "Belum ada faktur bulan ini", message: "Tidak ada faktur penjualan (INV) pada bulan ini untuk tim yang Anda pegang." }
             : { title: "Tidak ada yang cocok", message: "Ubah kata pencarian atau pilihan cabang." };
 
     return (
@@ -77,7 +77,7 @@ export default function Harian({ bulan }: PropsTab) {
             </div>
             {d && d.fakturTanpaDpp > 0 && (
                 <MessageStrip tone="warn" title="Faktur belum lengkap.">
-                    {NF.format(d.fakturTanpaDpp)} faktur belum terbaca rinciannya (DPP kosong); nilainya belum masuk tabel.
+                    {NF.format(d.fakturTanpaDpp)} faktur belum terbaca rinciannya; nilainya belum masuk tabel.
                 </MessageStrip>
             )}
             <ResponsiveTable title={d && d.bulan !== bulan ? `Monitoring harian (${d.bulan})` : "Monitoring harian"} count={tersaring.length} columns={kolom} rows={tersaring.slice(awal, awal + PER_HALAMAN)}
