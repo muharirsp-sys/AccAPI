@@ -410,7 +410,7 @@ test("Data selisih: ajukan pengembalian lewat dialog (payload kode lama); PDF su
     await expect(dlg).toContainText("07/10/2026");
     await dlg.getByRole("button", { name: "Ajukan pengembalian" }).click();
     await expect(dlg).toBeHidden(NAV);
-    await expect(detail.getByText("Pengembalian Rp 450.000 untuk 008/HEINZ/09/2026 diajukan; menunggu verifikasi Keuangan.")).toBeVisible();
+    await expect(detail.getByText("Pengembalian Rp 450.000 untuk 008/HEINZ/09/2026 diajukan dan menunggu verifikasi Keuangan.")).toBeVisible();
     expect(tulis).toEqual([{ method: "POST", path: "/api/off-program-control/batches/b-sel/refund",
         body: { refundAmount: 450000, refundMethod: "Transfer", refundDate: "2026-10-07", senderName: "", receiverBank: "BCA", note: "" } }]);
 
@@ -437,7 +437,7 @@ test("Diskon SPV: daftar, galat ≠ kosong, catat lewat dialog (FormData kode la
     await expect(main.getByText("Belum ada pengajuan diskon")).toBeVisible(NAV);
     const form = main.getByRole("region", { name: "Catat pengajuan diskon" });
     await expect(form.getByRole("button", { name: "Catat pengajuan diskon…" })).toBeDisabled();
-    await form.getByLabel("Toko / customer").fill("TK Diskon");
+    await form.getByLabel("Toko").fill("TK Diskon");
     await form.getByLabel("Principal").selectOption("KINO INDONESIA TBK, PT");
     await form.getByLabel("Nominal diskon").fill("Rp 125.000");
     await form.getByRole("button", { name: "Catat pengajuan diskon…" }).click();

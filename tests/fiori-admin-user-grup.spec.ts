@@ -230,7 +230,7 @@ test("Atur sandi: dialog bertopeng, sesi diakhiri; akun sendiri diperingatkan; s
     // Akun sendiri: peringatan sesi ikut diakhiri.
     await bukaUser(page, "ADMIN LOKAL");
     await page.getByRole("button", { name: "Atur sandi sementara…" }).click();
-    await expect(page.getByRole("dialog", { name: "Atur sandi sementara untuk ADMIN LOKAL" })).toContainText("Sesi Anda juga diakhiri");
+    await expect(page.getByRole("dialog", { name: "Atur sandi sementara untuk ADMIN LOKAL" })).toContainText("Anda juga ikut keluar dan harus masuk lagi dengan sandi baru.");
     expect(log.native).toBe(0);
 });
 
@@ -281,7 +281,7 @@ test("Bintang: lepas bintang Admin memperingatkan role → viewer (kontrak §4);
     await page.getByRole("button", { name: "Lepas bintang Admin" }).click();
     const dlg = page.getByRole("dialog", { name: "Lepas bintang Admin dari USER A?" });
     await expect(dlg).toContainText("Peran akun akan menjadi Viewer");
-    await expect(dlg).toContainText("sinkron Accurate bila akun sinkron khusus belum diatur");
+    await expect(dlg).toContainText("sinkron Accurate (bila akun sinkron khusus belum diatur)");
     await expect(dlg).not.toContainText("ACCURATE_SYNC_USER_ID"); // nama variabel lingkungan tidak tampil (audit desain 001 No 30)
     await expect(dlg).toContainText("Admin → Viewer");
     await page.screenshot({ path: "test-results/fiori-s7a-03-lepas-bintang.png", fullPage: true });
@@ -415,7 +415,7 @@ test("Galat ≠ kosong: daftar user 403/putus tampil sebagai galat beralasan; Co
     await pasang(page, { users: () => (mode === "403" ? json({ error: "Forbidden" }, 403) : mode === "putus" ? "putus" : undefined) });
     await page.goto("/admin/users", NAV);
     const galat = page.getByRole("alert").filter({ hasText: "Daftar user gagal dimuat" });
-    await expect(galat).toContainText("tidak berizin");
+    await expect(galat).toContainText("tidak punya izin melihat data ini");
     await expect(page.getByText("Belum ada user")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Buat user…" })).toBeDisabled();
     mode = "putus";
@@ -821,7 +821,7 @@ test("Salesman Accurate: kode galat O1 → kalimat jelas (bukan kode); data beru
     for (const [code, kalimat] of [
         ["KARYAWAN_BUKAN_SALESMAN_AKTIF", "Karyawan itu bukan salesman aktif di Accurate"],
         ["KARYAWAN_TANPA_CABANG", "Karyawan itu belum punya cabang di Accurate"],
-        ["KARYAWAN_TIDAK_ADA", "Karyawan itu tidak ada di master pegawai hasil sinkron Accurate"],
+        ["KARYAWAN_TIDAK_ADA", "Karyawan itu tidak ada di data pegawai dari Accurate."],
         ["PROFIL_GANDA", "Akun ini punya lebih dari satu profil sales"],
     ] as const) {
         jawab = json({ ok: false, code, error: "teks server" }, code === "KARYAWAN_TIDAK_ADA" ? 404 : 409);
@@ -1000,7 +1000,7 @@ test("Salesman Accurate (putaran 2): KODE_DIPAKAI_PROFIL_LAIN = dialog pindahkan
     await pilih();
     const pindah = page.getByRole("dialog", { name: "Pindahkan profil sales dari USER C ke USER B?" });
     await expect(pindah).toBeVisible();
-    await expect(pindah).toContainText("Kode M-SLA masih dipegang profil Form Kontrol akun USER C");
+    await expect(pindah).toContainText("Kode M-SLA masih dipakai profil Form Kontrol akun USER C");
     await expect(pindah).toContainText("Kode tetap persis, jadi riwayat Form Kontrol dan atasan SPV/SM profil itu ikut ke akun ini");
     await expect(page.getByRole("alert").filter({ hasText: "KODE_DIPAKAI_PROFIL_LAIN" })).toHaveCount(0);
     expect(log.tulis.filter((t) => t.path.endsWith("/salesman"))).toHaveLength(1);

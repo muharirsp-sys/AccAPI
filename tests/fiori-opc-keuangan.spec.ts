@@ -218,7 +218,7 @@ test("Catat pembayaran: pilih item satu cara bayar, draf, dialog dengan FormData
     await catat.click();
     const dlg = page.getByRole("dialog", { name: "Catat pembayaran 004/URC/09/2026?" });
     await expect(dlg).toBeVisible();
-    for (const t of ["1 dari 2 item yang belum dibayar", "Transfer", "Rp 2.200.000", "06/10/2026", "BCA", "bukti_urc.pdf · divalidasi, tidak disimpan", "Rp 4.300.000"]) await expect(dlg).toContainText(t);
+    for (const t of ["1 dari 2 item yang belum dibayar", "Transfer", "Rp 2.200.000", "06/10/2026", "BCA", "bukti_urc.pdf · hanya dicatat namanya, berkasnya tidak disimpan", "Rp 4.300.000"]) await expect(dlg).toContainText(t);
     await expect(detail.getByLabel("Usulan BL-08")).toBeVisible();
     await page.screenshot({ path: "test-results/fiori-opc-keuangan-dialog.png" });
     await dlg.getByRole("button", { name: "Batal" }).click();

@@ -114,7 +114,7 @@ test("tiap tab membuka antreannya (predikat kode lama); Ringkasan per tahap; Log
     await expect(main.getByRole("group", { name: "Batch per tahap" }).getByRole("button", { name: /Menunggu SM/ })).toContainText("2", NAV);
     await expect(main.getByText("1 lewat SLA")).toBeVisible();
     const nav = main.getByRole("navigation", { name: "Antrean OFF Program Control" });
-    await expect(nav.getByRole("link")).toHaveCount(7);
+    await expect(nav.getByRole("link")).toHaveCount(8); // termasuk Potong Tagihan
     await page.screenshot({ path: "test-results/fiori-opc-ringkasan.png", fullPage: true });
 
     const harap: Array<[string, string[]]> = [
@@ -138,6 +138,7 @@ test("tiap tab membuka antreannya (predikat kode lama); Ringkasan per tahap; Log
     await expect(antrean(page)).toContainText("001/RB/09/2026");
     // "Semua" = daftar tab lama (pemantauan): Keuangan memuat juga batch yang sudah dibayar.
     await nav.getByRole("link", { name: /^Keuangan/ }).click();
+    await expect(antrean(page)).toContainText("004/URC/09/2026", NAV); // tab Klaim sudah berganti; "Semua" di sana bukan yang diuji
     await main.getByRole("group", { name: "Pilih antrean" }).getByRole("button", { name: /Semua/ }).click();
     await expect(antrean(page)).toContainText("001/RB/09/2026");
     await expect(antrean(page)).toContainText("003/GDI/09/2026");

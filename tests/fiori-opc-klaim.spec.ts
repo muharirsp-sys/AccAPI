@@ -488,7 +488,7 @@ test("Verifikasi final (claimView=after): No Claim + checklist per item, Ingatka
     dlg = page.getByRole("dialog");
     await expect(dlg.getByRole("heading", { name: "Selesaikan verifikasi final 001/RB/09/2026?" })).toBeVisible();
     await expect(dlg).toContainText("Rp 4.000.000");
-    await expect(dlg).toContainText("Selisih Rp 300.000 masuk Data Selisih");
+    await expect(dlg).toContainText("Selisih Rp 300.000 masuk Data selisih");
     await dlg.getByRole("button", { name: "Selesaikan" }).click();
     await expect(dlg).toBeHidden();
 
@@ -509,7 +509,7 @@ test("Verifikasi final (claimView=after): No Claim + checklist per item, Ingatka
             },
         },
     ]);
-    await expect(main.getByRole("status").filter({ hasText: "Verifikasi final 001/RB/09/2026 selesai; selisih Rp 300.000 perlu dikembalikan." })).toBeVisible();
+    await expect(main.getByRole("status").filter({ hasText: "Verifikasi final 001/RB/09/2026 selesai. Selisih Rp 300.000 perlu dikembalikan." })).toBeVisible();
     await expect(detail.getByText("Menunggu pengembalian selisih").first()).toBeVisible(NAV);
     await expect(detail.getByRole("table", { name: "Hasil verifikasi final per item" })).toContainText("CLM-RB-002");
 

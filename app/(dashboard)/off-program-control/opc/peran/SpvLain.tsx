@@ -188,7 +188,7 @@ function FormDiskon({ ctx, selesai, tidakPasti }: { ctx: OpcKonteks; selesai: (p
                 title={`Catat pengajuan diskon untuk ${toko.trim()}?`}
                 description="Pengajuan ini hanya dicatat. Belum ada alur persetujuannya, dan tidak memengaruhi alur OFF Program Control."
                 facts={[
-                    ["Toko / customer", toko.trim()],
+                    ["Toko", toko.trim()],
                     ["Principal", principleName || KOSONG],
                     ["Program", program || KOSONG],
                     ["Nominal", rupiah(parseCurrency(nominal))],

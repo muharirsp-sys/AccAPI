@@ -255,7 +255,7 @@ test("SM: batch di tahap lain tanpa aksi tinjauan; pengembalian selisih diajukan
     await expect(dlg).toBeHidden();
     expect(tulis).toEqual([{ method: "POST", path: "/api/off-program-control/batches/b-lebih/refund", body: {
         refundAmount: 450000, refundMethod: "Transfer", refundDate: "2026-10-07", senderName: "", receiverBank: "BCA 0231", note: "" } }]);
-    await expect(detail.getByText("Pengembalian Rp 450.000 untuk 008/HEINZ/09/2026 diajukan; menunggu verifikasi Keuangan.")).toBeVisible();
+    await expect(detail.getByText("Pengembalian Rp 450.000 untuk 008/HEINZ/09/2026 diajukan dan menunggu verifikasi Keuangan.")).toBeVisible();
     await expect(detail.getByText("Draf belum disimpan")).toHaveCount(0);
     await expect(main.getByText("Batch pindah ke antrean tahap berikutnya.")).toHaveCount(0);
 });
