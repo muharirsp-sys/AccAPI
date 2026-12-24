@@ -2,8 +2,8 @@
  * Tujuan: Tipe respons dan helper murni Object Page Claim Workflow (dipisah dari ClaimDetail.tsx supaya berkas komponen ringkas).
  * Caller: app/(dashboard)/claim-workflow/[id]/ClaimDetail.tsx.
  * Dependensi: lib/claim-workflow-ui, lib/claim-workflow/tax, lib/promo-ui (rupiah), lib/tampil, components/fiori/{core,interactive}.
- * Main Functions: kirimJson, tanpa, isiItem, persenTeks, judulBerkas, aktif, FormItemPonsel, AlurDokumen, PajakBerkas, DialogBerkas.
- * Side Effects: kirimJson melakukan fetch tulis (dipanggil komponen klien); sisanya pure.
+ * Main Functions: kirimJson, kirimPasti, tanpa, isiItem, persenTeks, judulBerkas, aktif, FormItemPonsel, AlurDokumen, PajakBerkas, DialogBerkas.
+ * Side Effects: kirimJson dan kirimPasti melakukan fetch tulis (dipanggil komponen klien); sisanya pure.
  */
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -60,6 +60,16 @@ export async function kirimJson(url: string, method: string, body: unknown) {
     const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => { throw new Error(sebabHttp(0)); });
     const data = (await res.json().catch(() => ({}))) as Jawab;
     return { res, data };
+}
+/**
+ * Kirim yang tidak boleh diulang begitu saja (uang). null = BELUM PASTI: koneksi putus, server 5xx, atau jawaban terpotong, jadi bisa
+ * sudah tersimpan. Tolakan server (4xx) dilempar sebagai Error dengan kalimatnya.
+ */
+export async function kirimPasti(url: string, body: unknown): Promise<{ data: Jawab } | null> {
+    const hasil = await kirimJson(url, "POST", body).catch(() => null);
+    if (!hasil || hasil.res.status >= 500 || (hasil.res.ok && !hasil.data.ok)) return null;
+    if (!hasil.res.ok) throw new Error(hasil.data.error || sebabHttp(hasil.res.status));
+    return { data: hasil.data };
 }
 export function tanpa<T>(rec: Record<string, T>, key: string) { const n = { ...rec }; delete n[key]; return n; }
 /** Nilai baris yang sedang diubah: draf menimpa nilai server per isian (isian lain tetap nilai server). */

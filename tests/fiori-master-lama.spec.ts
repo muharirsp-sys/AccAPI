@@ -303,10 +303,10 @@ test("Master Barang: galat bukan kosong, kosong, memuat; Finalisasi, Kamus Kode,
 // ------------------------------------------------------------------------------------------------------ Laporan klaim
 const LAPORAN = {
     ok: true, rowCount: 2,
-    columns: [{ key: "claimWorkflowNo", label: "No Claim Workflow" }, { key: "status", label: "Status" }, { key: "totalClaim", label: "Total Claim" }, { key: "createdAt", label: "Dibuat" }],
+    columns: [{ key: "claimWorkflowNo", label: "No Claim Workflow" }, { key: "submissionStatus", label: "Submission Status" }, { key: "totalClaim", label: "Total Claim" }, { key: "createdAt", label: "Dibuat" }],
     rows: [
-        { claimWorkflowNo: "CLM/001/PA/10/2026", status: "Partially Paid", totalClaim: 12398750, createdAt: "2026-10-05T01:30:00Z" },
-        { claimWorkflowNo: "CLM/002/PA/10/2026", status: "Draft", totalClaim: 4700000, createdAt: "2026-10-04T06:00:00Z" },
+        { submissionId: "s1", claimWorkflowNo: "CLM/001/PA/10/2026", submissionStatus: "Partially Paid", totalClaim: 12398750, createdAt: "2026-10-05T01:30:00Z" },
+        { submissionId: "s2", claimWorkflowNo: "CLM/002/PA/10/2026", submissionStatus: "Draft", totalClaim: 4700000, createdAt: "2026-10-04T06:00:00Z" },
     ],
 };
 

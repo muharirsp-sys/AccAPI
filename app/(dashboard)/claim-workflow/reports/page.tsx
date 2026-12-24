@@ -16,7 +16,7 @@ import { FioriScope } from "@/components/fiori/Scope";
 import { Button, EmptyState, ErrorState, MessageStrip, Section, Skeleton, StatusBadge } from "@/components/fiori/core";
 import { FilterBar, FormField } from "@/components/fiori/interactive";
 import { claimWorkflowStatusList } from "@/lib/claim-workflow/constants";
-import { statusKlaim } from "@/lib/claim-workflow-ui";
+import { labelLingkup, statusKlaim } from "@/lib/claim-workflow-ui";
 import { KOSONG, sebabHttp, waktuWita } from "@/lib/tampil";
 
 type ReportTab = "summary" | "paid" | "outstanding";
@@ -46,11 +46,11 @@ const PREVIEW_LIMIT = 200;
 const FILTER_AWAL: FilterState = { status: "", principleCode: "", dateFrom: "", dateTo: "", onlyOpen: false, includeVoided: false };
 const KOLOM_NOMINAL = new Set([
     "totalDpp", "totalPpn", "totalPph", "totalClaim", "totalPaid",
-    "remainingAmount", "paymentAmount", "workflowTotalClaim",
-    "workflowTotalPaid", "workflowRemainingAmount",
+    "remainingAmount", "paymentAmount", "submissionTotalClaim",
+    "submissionTotalPaid", "submissionRemainingAmount",
 ]);
 const KOLOM_WAKTU = new Set(["submittedToPrincipalAt", "closedAt", "createdAt", "voidedAt"]);
-const KOLOM_STATUS = new Set(["status", "workflowStatus"]);
+const KOLOM_STATUS = new Set(["submissionStatus", "workflowAggregateStatus"]);
 // Kolom angka rata kanan dan tabular supaya bisa dibandingkan antarbaris.
 const KOLOM_ANGKA = new Set([...KOLOM_NOMINAL, "daysOutstanding", "itemCount"]);
 
@@ -80,6 +80,7 @@ function formatCell(column: ReportColumn, raw: unknown): ReactNode {
         const s = statusKlaim(String(raw));
         return <StatusBadge tone={s.tone} wrap>{s.label}</StatusBadge>;
     }
+    if (column.key === "scope") return labelLingkup(String(raw));
     if (KOLOM_WAKTU.has(column.key)) {
         const date = new Date(String(raw));
         if (Number.isNaN(date.getTime())) return String(raw);
@@ -283,7 +284,7 @@ export default function ClaimWorkflowReportsPage() {
                                         </thead>
                                         <tbody>
                                             {previewRows.map((row, idx) => {
-                                                const rowKey = String(row.paymentId || row.claimWorkflowNo || `${tab}-${idx}`);
+                                                const rowKey = String(row.paymentId || row.submissionId || `${tab}-${idx}`);
                                                 return (
                                                     <tr key={rowKey}>
                                                         {columns.map((col) => (
