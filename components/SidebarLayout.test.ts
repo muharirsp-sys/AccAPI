@@ -53,8 +53,8 @@ test("all existing modules appear exactly once across six groups", () => {
     // 42 sejak Pusat Barang (P1.2): mapping, barang baru, kemasan, ganti nama, dan katalog.
     // 43 sejak SuPer AI (P1.3): percakapan lengkap, ingatan, SOP, dan pemakaian.
     // 44 sejak Pelanggan 360 (P1.6): riwayat satu toko, tindak lanjut, dan kelompok toko. 45 sejak Penutupan Hari (P0.4 4B).
-    // 49 sejak Stok (Q168, Q1065); sebelumnya 48 dengan Pengiriman, Jalan Hari Ini, dan Retur dan SRB.
-    assert.equal(items.length, 49);
+    // 50 sejak Pemeriksaan Kredit (Q1062). 49 sejak Stok (Q168, Q1065); sebelumnya 48 dengan Pengiriman, Jalan Hari Ini, dan Retur dan SRB.
+    assert.equal(items.length, 50);
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "settings")?.items.find(item => item.href === "/data-principal")?.name, "Data Principal");
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "operations")?.items.find(item => item.href === "/supervisor-review")?.name, "Supervisor Review");
     assert.ok(items.some(item => item.href === "/pelunasan"));

@@ -20,7 +20,7 @@ const STORE = { id: "j1", salesCode: "S-01", salesName: "SALES A", custCode: "C-
     principle: "CABANG A", visitFrequency: 4, targetToko: 2_000_000 };
 const URL_KUNJUNGAN = `/form-kontrol/visit/C-01?salesCode=S-01&principle=CABANG+A&date=${HARI_INI}`;
 const NOTA = {
-    sumber: "accurate", dibacaPada: jam("08:12"), dicocokkan: null, terpotong: false,
+    sumber: "accurate", dibacaPada: jam("08:12"), dicocokkan: null, terpotong: false, customerNo: "C-01-A",
     nota: [
         { id: 11, nomor: "INV/2610/KN0001", tanggal: "2026-10-02", jatuhTempo: "2026-11-01", nilai: 2_000_000, tertagih: 500_000, sisa: 1_500_000, umur: 45, lewatTempo: 15 },
         { id: 12, nomor: "INV/2611/KN0009", tanggal: "2026-11-10", jatuhTempo: "2026-12-10", nilai: 800_000, tertagih: 0, sisa: 800_000, umur: 6, lewatTempo: null },
@@ -134,6 +134,7 @@ test("Nota dari data kita: jam cocok tampil, periksa langsung ke Accurate; sisa 
     await expect(main.getByText(/Langsung dari Accurate, .* 08\.12 WITA\./)).toBeVisible();
     await expect(periksa).toHaveCount(0);
     expect(diminta.at(-1)).toBe("accurate");
+    await expect(main.getByRole("link", { name: "Laporkan buktinya" })).toHaveAttribute("href", "/kredit?lapor=C-01-A");
 
     // Incaso menginput pelunasan sesudah daftar dibaca: server menolak, layar menampilkan sisa terbaru tanpa membuang isian.
     sisaBaru = true;

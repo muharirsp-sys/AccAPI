@@ -16,6 +16,8 @@ export type Row = {
     orderId: string; soNo: string | null; source: string; customerNo: string; outlet: string; salesman: string;
     orderDate: string; state: State; attempts: number; lastError: string; accurateNumber: string;
     queuedBy: string; createdAt: string; updatedAt: string; ageMinutes: number; overdue: boolean;
+    /** Pemeriksaan kreditnya belum diputus: tidak ikut terkirim. */
+    tahanKredit: boolean;
 };
 
 export type Batch = {
@@ -24,7 +26,7 @@ export type Batch = {
 };
 
 export type Antrean = {
-    escalateAfterMinutes: number; summary: Partial<Record<State, number>>; overdue: number; overdueQueue: number;
+    escalateAfterMinutes: number; summary: Partial<Record<State, number>>; ditahanKredit: number; overdue: number; overdueQueue: number;
     overdueBatches: number; reviewLinesOverdue: number; pendingBatches: Batch[]; rows: Row[];
     /** Jam klien saat jawaban diterima (dipasang loader, bukan server) — dasar "mengirim > 15 menit" tanpa Date.now() di render. */
     diambil: number;

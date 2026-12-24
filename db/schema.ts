@@ -25,6 +25,7 @@ import type { HasilPanggil } from "../lib/super-ai/penyedia";
 import type { HasilKirim, MetodeCod, NotaAsli, PengecualianTutup, StatusJalan } from "../lib/pengiriman/aturan";
 import type { HasilPeriksaRetur, KondisiAmbil, StatusSrb } from "../lib/retur/aturan";
 import type { JenisTahan, Pilihan, StatusKurang } from "../lib/stok/aturan";
+import type { Batas as BatasKredit, Sebab as SebabKredit, Status as StatusKredit } from "../lib/kredit/aturan";
 import type { BridgeRow } from "../lib/summary-bridge";
 import type { Simulation } from "../lib/summary-simulation";
 
@@ -186,6 +187,8 @@ export const invoiceOutbox = pgTable("invoice_outbox", {
     accurateNumber: text("accurate_number").notNull().default(""),
     attempts: integer("attempts").notNull().default(0),
     lastError: text("last_error").notNull().default(""),
+    /** Benar = pemeriksaan kredit order ini belum diputus atau diputus ditahan (0070): pengirim melewatinya. Diubah lib/kredit/db dan antrekan saja. */
+    tahanKredit: boolean("tahan_kredit").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
@@ -3906,3 +3909,58 @@ export const stokKosong = pgTable("stok_kosong", {
     mulai: timestamp("mulai", { withTimezone: true }).notNull().defaultNow(),
     selesai: timestamp("selesai", { withTimezone: true }),
 }, (t) => [primaryKey({ name: "stok_kosong_pkey", columns: [t.itemNo, t.mulai] }), uniqueIndex("uq_stok_kosong_terbuka").on(t.itemNo).where(sql`${t.selesai} IS NULL`)]);
+
+// ── Kredit lintas principal (0070) ───────────────────────────────────────────
+/** Satu pengajuan pemeriksaan kredit (lib/kredit/aturan). Tidak pernah dihapus. */
+export const kreditPeriksa = pgTable("kredit_periksa", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    sebab: text("sebab").$type<SebabKredit>().notNull(),
+    status: text("status").$type<StatusKredit>().notNull(),
+    customerNo: text("customer_no").notNull(),
+    kodeToko: text("kode_toko").notNull(),
+    toko: text("toko").notNull(),
+    divisi: text("divisi").notNull(),
+    /** Kunci invoice_outbox.order_id; kosong = tanpa order. */
+    orderRef: text("order_ref").notNull().default(""),
+    nilai: numeric("nilai", { precision: 18, scale: 2, mode: "number" }),
+    catatan: text("catatan").notNull(),
+    buktiRef: text("bukti_ref").notNull().default(""),
+    buktiNominal: numeric("bukti_nominal", { precision: 18, scale: 2, mode: "number" }),
+    buktiTanggal: date("bukti_tanggal"),
+    buktiBerkas: text("bukti_berkas"),
+    buktiHasil: text("bukti_hasil").$type<"cocok" | "tidak_cocok">(),
+    diajukanOleh: text("diajukan_oleh").notNull(),
+    diajukanNama: text("diajukan_nama").notNull(),
+    diajukanPada: timestamp("diajukan_pada", { withTimezone: true }).notNull().defaultNow(),
+    langkahPada: timestamp("langkah_pada", { withTimezone: true }).notNull().defaultNow(),
+    diperiksaOleh: text("diperiksa_oleh"),
+    diperiksaNama: text("diperiksa_nama"),
+    diverifikasiOleh: text("diverifikasi_oleh"),
+    diverifikasiNama: text("diverifikasi_nama"),
+    diputusOleh: text("diputus_oleh"),
+    diputusNama: text("diputus_nama"),
+    diputusPada: timestamp("diputus_pada", { withTimezone: true }),
+    /** Alasan putusan untuk Credit Control; `pesan` = kalimat yang boleh dibaca pengaju. */
+    alasan: text("alasan").notNull().default(""),
+    pesan: text("pesan").notNull().default(""),
+    izinNilai: numeric("izin_nilai", { precision: 18, scale: 2, mode: "number" }),
+    izinSampai: date("izin_sampai"),
+    batasAsal: jsonb("batas_asal").$type<BatasKredit>(),
+}, (t) => [
+    index("idx_kredit_periksa_status").on(t.status, t.langkahPada),
+    index("idx_kredit_periksa_order").on(t.orderRef).where(sql`${t.orderRef} <> ''`),
+    index("idx_kredit_periksa_toko").on(t.kodeToko),
+    uniqueIndex("uq_kredit_periksa_order").on(t.orderRef).where(sql`${t.orderRef} <> '' AND ${t.status} IN ('bukti', 'verifikasi', 'putusan', 'ditahan')`),
+    uniqueIndex("uq_kredit_periksa_bukti").on(t.customerNo, sql`upper(${t.buktiRef})`).where(sql`${t.buktiRef} <> '' AND ${t.status} IN ('bukti', 'verifikasi', 'putusan', 'ditahan')`),
+]);
+/** Semua langkah pengajuan, hanya bertambah. */
+export const kreditPeriksaJejak = pgTable("kredit_periksa_jejak", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    periksaId: bigint("periksa_id", { mode: "number" }).notNull().references(() => kreditPeriksa.id),
+    aksi: text("aksi").notNull(),
+    status: text("status").$type<StatusKredit>().notNull(),
+    isi: text("isi").notNull().default(""),
+    oleh: text("oleh").notNull(),
+    nama: text("nama").notNull(),
+    pada: timestamp("pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("idx_kredit_periksa_jejak").on(t.periksaId, t.id)]);

@@ -273,6 +273,17 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
      Yang menutup: pemegang `stok.atur`, pemegang `order.edit`, atau orang yang mencatatnya.
    - Barang kosong (`stok_kosong`): paling banyak satu rentang terbuka per barang; ditutup saat stoknya terisi lagi.
    Stok TIDAK memblokir order di server: layar meminta keputusan, dan stok yang gagal dibaca tidak menahan order. Uji: `lib/stok/*.test.ts`, `tests/fiori-stok.spec.ts`.
+18. **Pemeriksaan kredit (owner Q1025, Q1037, Q1038, Q1061-Q1063; 24 Des 2026).** Aturan murni `lib/kredit/aturan.ts`, tulis `lib/kredit/db.ts`, tabel 0070.
+   - Pengajuan (`kredit_periksa.status`): `sudah_bayar` mulai di `bukti` (Admin Collection) → `verifikasi` (Kasir, Incaso, atau Finance) → `putusan` (Credit Control); bukti yang tidak cocok
+     langsung ke `putusan`. `lintas` dan `batas` mulai di `putusan`. Akhirnya `diteruskan` | `ditahan` | `pengecualian`, atau `batal` oleh pengajunya selama belum diputus. `ditahan` masih bisa diputus ulang.
+   - Pengaju, pemeriksa bukti, verifikator, dan pemutus adalah orang yang berbeda. Tiap langkah menambah satu baris `kredit_periksa_jejak`; tidak ada yang dihapus.
+   - Tunggakan di divisi lain hanya peringatan. Yang menahan faktur adalah pengajuan yang masih `bukti`, `verifikasi`, `putusan`, atau `ditahan`: `invoice_outbox.tahan_kredit` benar, dan klaim pengirim
+     melewatinya. Pengajuan, putusan, dan pengantrean bergiliran lewat satu kunci (`KUNCI_KREDIT`), jadi order yang diajukan sebelum masuk antrean ikut tertahan. Yang sedang dikirim tidak ditarik kembali.
+   - `lintas` hanya boleh ditahan dengan menuliskan kebijakan perusahaannya, dan tidak bisa diberi pengecualian karena ordernya memenuhi batas divisinya sendiri.
+   - Tiap tindakan membawa `versi` = langkah terakhir yang dilihat di layar; sudah ada langkah baru = 409 `SUDAH_BERUBAH`, jadi putusan orang lain tidak tertimpa.
+   - Mengajukan ditolak (409 `BELUM_ADA_PEMERIKSA`) bila langkah yang tersisa tidak bisa diisi orang yang berbeda-beda selain pengajunya, jadi order yang ditahan selalu punya yang memutus.
+   - Pengecualian = nominal (tidak kurang dari nilai order yang sedang antre) + tanggal akhir (paling lama 30 hari) + alasan. Tanggalnya mengikat batas toko di Accurate, bukan order yang sudah dilepas. Aplikasi tidak mengubah batas di Accurate; keadaannya (belum dibuka, berlaku, harus dikembalikan, selesai) dibaca dari salinan pelanggan.
+   Uji: `lib/kredit/*.test.ts`, `lib/invoice-sender.test.ts`, `tests/fiori-kredit.spec.ts`.
 
 Belum terbukti dengan dijalankan (tidak ada Postgres lokal, tidak diuji di peramban): gerbang server butir 1, 3, 4, 5
 dan layar butir 4, 7 dibuktikan lewat baca kode, tsc, dan tes fungsi pure (`lib/mesin-status.test.ts`); butir 2

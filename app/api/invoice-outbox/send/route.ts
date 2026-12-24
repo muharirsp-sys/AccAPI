@@ -21,7 +21,7 @@
  *   - hanya baris `queued` yang terkirim; `rejected` menunggu manusia, `unknown` tidak pernah.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { invoiceOutbox, salesInvoiceCache } from "@/db/schema";
 import { resolveRequestPermissionsH } from "@/lib/rbac/resolve";
@@ -120,7 +120,7 @@ export async function POST(request: NextRequest) {
     const clean = verified.filter((row) => row.status === "cocok").length;
 
     const stillQueued = await db.select({ orderId: invoiceOutbox.orderId })
-        .from(invoiceOutbox).where(inArray(invoiceOutbox.state, ["queued"]));
+        .from(invoiceOutbox).where(and(eq(invoiceOutbox.state, "queued"), eq(invoiceOutbox.tahanKredit, false)));
 
     return NextResponse.json({
         ok: outcome.unknown === 0 && mismatched === 0 && !outcome.gagalPulih,

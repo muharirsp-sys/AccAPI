@@ -125,6 +125,9 @@ export const PERMISSION_REGISTRY = {
     // Stok yang bisa dipesan (owner Q168, Q1064, Q1065): lihat = semua divisi, perkiraan penjualan hilang, dan SO lama; atur = menahan barang dan melepas order yang tidak jadi.
     //   Tanpa izin ini, Sales dan Admin Order tetap melihat sisa barang di formulir order dan di halaman Stok (lib/stok/aturan IZIN_STOK_HALAMAN).
     stok: ["lihat", "atur"],
+    // Pemeriksaan kredit (owner Q1025, Q1061-Q1063): lihat = piutang satu toko di SEMUA principal; putus = Credit Control, memutus pengajuan dan memberi pengecualian;
+    //   periksa_bukti = Admin Collection. Memastikan uangnya masuk = kasir.catat, pelunasan.kirim, atau finance.update (lib/kredit/aturan). Tanpa izin ini, Admin Order hanya tahu ada risiko.
+    kredit: ["lihat", "periksa_bukti", "putus"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

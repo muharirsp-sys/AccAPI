@@ -12,6 +12,7 @@ import { IZIN_PEL_SEMUA } from "./pelanggan/aturan";
 import { IZIN_JALAN, IZIN_PENGIRIMAN } from "./pengiriman/aturan";
 import { IZIN_RETUR } from "./retur/aturan";
 import { IZIN_STOK_HALAMAN } from "./stok/aturan";
+import { IZIN_KREDIT_HALAMAN } from "./kredit/aturan";
 import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
 import type { PermissionModule } from "./rbac/registry";
 import { IZIN_HALAMAN as IZIN_LAPORAN_SALES } from "./laporan-sales/kontrak";
@@ -154,6 +155,8 @@ export const permissionActions = [
     "semua_divisi", "sahkan_toko",
     // Pengiriman (Q174-Q190): label saja (registry pengiriman; bukan AppModule). `lihat`, `atur`, `gudang` dipakai bersama modul lain.
     "driver",
+    // Pemeriksaan kredit: Admin Collection dan Credit Control (lib/kredit/aturan).
+    "periksa_bukti", "putus",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
 
@@ -243,6 +246,8 @@ export const actionLabels: Record<PermissionAction, string> = {
     semua_divisi: "Lihat Pelanggan Semua Divisi dan Hasil Peluang (BD)",
     sahkan_toko: "Sahkan Beberapa Kode sebagai Satu Toko",
     driver: "Driver: Bukti dari Toko",
+    periksa_bukti: "Periksa Bukti Bayar (Admin Collection)",
+    putus: "Credit Control: Putuskan Pengajuan dan Beri Pengecualian",
 };
 
 /** SATU sumber label modul untuk layar grup/izin (S7a): semua modul registry, termasuk `form_kontrol` dan `pemulihan` yang bukan AppModule. */
@@ -258,6 +263,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     pelanggan: "Pelanggan 360",
     pengiriman: "Pengiriman",
     stok: "Stok",
+    kredit: "Pemeriksaan Kredit",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -491,6 +497,8 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/retur", module: "users", action: "manage", anyOf: IZIN_RETUR },
     // Stok yang bisa dipesan (Q1065): isinya menurut divisi dan izin akun (API).
     { prefix: "/stok", module: "users", action: "manage", anyOf: IZIN_STOK_HALAMAN },
+    // Pemeriksaan kredit (Q1062, Q1063): piutang semua principal hanya Credit Control; yang lain melihat pengajuannya sendiri atau langkahnya (API).
+    { prefix: "/kredit", module: "users", action: "manage", anyOf: IZIN_KREDIT_HALAMAN },
     { prefix: "/principles", module: "principles", action: "view" },
     // Data Principal (S7b). Tanpa entri ini /data-principal jatuh ke "/" = dashboard.view.
     { prefix: "/data-principal", module: "principles", action: "view" },

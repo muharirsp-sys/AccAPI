@@ -20,6 +20,7 @@ import {
 } from "@/components/fiori/core";
 import { useLoad, type Load } from "@/components/fiori/interactive";
 import { KurangTertunda, StokOrderTersimpan } from "@/components/order/KurangStok";
+import { PeriksaKredit } from "@/components/order/PeriksaKredit";
 import { rupiah } from "@/lib/promo-ui";
 import { KOSONG, tanggalWita, waktuWita } from "@/lib/tampil";
 import { kalimatAccurate } from "../antrean-faktur/bersama";
@@ -192,6 +193,7 @@ export default function OrderDetail({ id, baru, permKeys }: { id: string; baru: 
                 )}
 
                 <KurangTertunda />
+                {antrean.status === "siap" && outbox?.state !== "posted" && keys.has("order.view") && o.customer_no && <PeriksaKredit key={outbox?.state ?? ""} id={o.id} nomor={o.id.slice(0, 8)} customerNo={o.customer_no} bolehAjukan={bolehAntre} />}
                 {outbox?.state !== "posted" && <StokOrderTersimpan id={o.id} lines={[...o.lines, ...(o.result?.bonuses ?? [])]} />}
                 <Section id="barang" title="Barang" subtitle={`${o.lines.length} barang${o.result?.pending_price ? " · belum berharga" : ` · netto ${nilai(o.result?.net)}`}`}>
                     <ResponsiveTable<Baris> title="Barang order" columns={kolom} rows={baris} rowKey={(b) => b.key}
@@ -265,8 +267,8 @@ export default function OrderDetail({ id, baru, permKeys }: { id: string; baru: 
                 {/* Satu catatan varian per layar (audit No 80), termasuk dua yang dulu di dialog Antrekan; kode BL di nama aksesibelnya. */}
                 <VariantNote bl="BL-18, BL-19, BL-20, BL-23, BL-33">
                     Order belum bisa dibatalkan dan Butuh harga belum bisa diisi dari master di layar ini. Dugaan order ganda (outlet sama, barang
-                    mirip, tanggal sama) hanya diperiksa saat order disimpan, belum saat antre. Harga beda master belum menahan antrean, dan limit
-                    kredit serta stok belum diperiksa sebelum antre; penolakannya baru ketahuan saat Kirim. Riwayat per aksi (siapa, kapan, nilai
+                    mirip, tanggal sama) hanya diperiksa saat order disimpan, belum saat antre. Harga beda master belum menahan antrean. Limit
+                    toko di divisi ini diperiksa Accurate, jadi penolakannya baru ketahuan saat Kirim. Riwayat per aksi (siapa, kapan, nilai
                     lama dan baru) belum dicatat untuk order.
                 </VariantNote>
             </div>

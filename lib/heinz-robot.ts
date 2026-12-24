@@ -258,7 +258,7 @@ async function jalankan(opsi: { kirimSatu?: boolean }): Promise<HasilPutaran> {
     // 3. Kirim baris HEINZ yang menunggu — hanya bila diaktifkan, atau uji satu faktur dari layar.
     if (!akun.aktif && !opsi.kirimSatu) return selesai();
     const antre = await db.select({ orderId: invoiceOutbox.orderId }).from(invoiceOutbox)
-        .where(and(eq(invoiceOutbox.state, "queued"), like(invoiceOutbox.orderId, "HEINZ:%")))
+        .where(and(eq(invoiceOutbox.state, "queued"), eq(invoiceOutbox.tahanKredit, false), like(invoiceOutbox.orderId, "HEINZ:%")))
         .orderBy(asc(invoiceOutbox.createdAt)).limit(opsi.kirimSatu ? 1 : BATAS_KIRIM);
     if (antre.length) {
         const kirim = await sendQueuedInvoices(sesi, { targetDb, limit: antre.length, orderIds: antre.map((row) => row.orderId), actor: `robot-heinz:${akun.nama}` });

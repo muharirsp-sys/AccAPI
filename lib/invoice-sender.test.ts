@@ -106,7 +106,7 @@ test("A-RENDAH: yang dikirim = payload HASIL KLAIM (RETURNING), dan klaim mensya
     const { klaim, kirim } = tiruan(t, [antre("", 0)], { status: 200, body: JSON.stringify({ s: true, r: { id: 5, number: "INV/5" } }) });
     await sendQueuedInvoices(SESI, { targetDb: "1", limit: 20, actor: "p" }, { refresh: async () => undefined });
     const { sql: claimSql, params } = klaim()[0];
-    assert.match(claimSql, /WHERE order_id = \$\d+ AND state = 'queued' AND payload = \$\d+::jsonb/);
+    assert.match(claimSql, /WHERE order_id = \$\d+ AND state = 'queued' AND NOT tahan_kredit AND payload = \$\d+::jsonb/);
     assert.match(claimSql, /SELECT order_id, payload FROM c/);
     assert.ok(params.includes(JSON.stringify(antre("", 0).payload)), "klaim harus mencocokkan payload yang diperiksa rencanaKirim");
     const save = kirim.mock.calls.find((c) => String(c.arguments[0]).includes("/save.do"));

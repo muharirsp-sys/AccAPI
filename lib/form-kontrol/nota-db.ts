@@ -104,7 +104,7 @@ export async function bacaNotaToko(custCode: string, principle: string, hariIni:
     const nota = notaDariBaris(rows, hariIni);
     // Pembayaran = tambahan; gagal dibaca tidak menggagalkan daftar nota.
     const bayar = await bacaBayar(nota, databaseId).catch(() => []);
-    return { sumber, dibacaPada: new Date().toISOString(), dicocokkan, nota, ringkas: ringkasNota(nota), bayar, terpotong };
+    return { sumber, dibacaPada: new Date().toISOString(), dicocokkan, nota, ringkas: ringkasNota(nota), bayar, terpotong, customerNo: pel.customerNo };
 }
 
 /** Faktur menurut Accurate saat ini: `baris` = kolom untuk notaDariBaris (sisa = primeOwing), `pelunasan` = yang bertanggal `sejak` atau sesudahnya. */
