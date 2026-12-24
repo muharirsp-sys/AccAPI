@@ -5,14 +5,16 @@
  * Main Functions: syncModule (kunci per modul, coba ulang per halaman, log galat), upsertSalesInvoiceById, upsertMasterById, upsertSalesReturnById dan
  *   simpanStokWebhook (webhook Accurate), sisaBelumLunasAccurate + calonHantuSisa + selisihSisa + catatSapuanSisa/bacaSapuanSisa (sapuan sisa tagihan, webhook-backfill ?hantu=sisa).
  * Side Effects: HTTP baca, cache (faktur/retur yang terbukti dihapus di Accurate ikut dibuang) dan verifikasi realisasi.
- * Catatan Audit F3: dulu onConflictDoNothing (data lama tak pernah ter-update) — kini upsert penuh.
+ * Catatan Audit F3: dulu onConflictDoNothing (data lama tak pernah ter-update) — kini upsert penuh; faktur, pelanggan, dan retur
+ *   yang isinya sama tidak ditulis ulang.
  * ponytail: full resync tiap run (throttled 150ms/halaman); delta sync via lastUpdate kalau volume mulai berat.
  */
 import { db, pool } from "./db";
 import { syncState, branch, accurateAutoNumber, accurateUnit, accurateEmployee, item, customer, salesInvoiceCache, salesReturnCache, salesInvoiceLineChange } from "../db/schema";
 import { parseAccurateDateTime } from "./accurate-invoice";
 import { matchBranchAutoNumbers } from "./branch-auto-number";
-import { and, eq, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { recordInvoiceRealization } from "./program-realization-store";
 import { GUDANG_STOK, cabangDariTag, normalNama, petaCabang, rasioSatuan, teksStok } from "./order-cabang";
 import { redactAccurateSecrets } from "./accurate-redact";
@@ -190,6 +192,16 @@ export function alamatAccurate(row: Record<string, unknown>): string | null {
 
 const bumpSyncedAt = (table: string) =>
     sql.raw(`CASE WHEN ${table}.raw_data IS DISTINCT FROM excluded.raw_data THEN now() ELSE ${table}.synced_at END`);
+
+/**
+ * Pelanggan dan retur: baris hanya ditulis bila isinya berubah, seperti faktur di bawah (dulu ±80 ribu baris ditulis ulang tiap putaran).
+ * Kolom turunan ikut dibandingkan, bukan raw_data saja, supaya pemetaan yang dibetulkan di sini tetap sampai ke baris lama. `last_update`
+ * tidak dibandingkan: berisi jam simpan bila jawabannya tanpa lastUpdate, dan bila ada nilainya sudah termasuk raw_data.
+ */
+const barisBerubah = (tabel: typeof customer | typeof salesReturnCache, isi: Record<string, SQL>) => {
+    const kolom: Record<string, AnyPgColumn> = getTableColumns(tabel);
+    return or(sql`${tabel.rawData} IS DISTINCT FROM excluded."raw_data"`, ...Object.entries(isi).map(([k, v]) => sql`${kolom[k]} IS DISTINCT FROM ${v}`));
+};
 
 /**
  * Faktur BERUBAH = baris ditulis dan synced_at maju (P0.1, owner 21 Des 2026). Membandingkan raw_data utuh seperti bumpSyncedAt keliru
@@ -566,40 +578,39 @@ const SYNC_MODULES: Record<SyncModuleName, {
                 rawData: JSON.stringify(row),
                 lastUpdate: str(row.lastUpdate) ?? new Date().toISOString(),
             }));
+            const isi = {
+                customerNo: sql`excluded."customerNo"`,
+                name: sql`excluded."name"`,
+                balance: sql`excluded."balance"`,
+                creditLimitEnabled: sql`excluded."credit_limit_enabled"`,
+                creditLimitAmount: sql`excluded."credit_limit_amount"`,
+                creditAgeLimitEnabled: sql`excluded."credit_age_limit_enabled"`,
+                creditAgeLimitDays: sql`excluded."credit_age_limit_days"`,
+                priceCategoryId: sql`excluded."price_category_id"`,
+                categoryId: sql`excluded."category_id"`,
+                categoryName: sql`excluded."category_name"`,
+                // COALESCE, bukan timpa: jawaban yang tidak membawa cabang tidak boleh
+                // MENGHAPUS cabang yang sudah benar. Bentuk jawaban Accurate berbeda antar
+                // endpoint, dan pelajaran yang sama sudah dibayar dua kali hari ini —
+                // raw_data faktur dan cabang pelanggan. Kosong berarti "tidak tahu",
+                // bukan "tidak punya".
+                branchId: sql`coalesce(excluded."branch_id", customer.branch_id)`,
+                branchName: sql`coalesce(nullif(excluded."branch_name", ''), customer.branch_name)`,
+                priceCategoryName: sql`excluded."price_category_name"`,
+                suspended: suspendedBila("customer"),
+                // ISI KALAU KOSONG, tidak pernah menimpa. Alamat dari `Master Area Heinz`
+                // sudah dinormalkan tangan dan memuat `Kel./Kec.` yang dibaca parseKelKec();
+                // yang dari Accurate mentah dan sering tanpa keduanya. Menimpa = menukar
+                // sinyal bagus dengan sinyal buruk, diam-diam, 4x sehari.
+                // nullif: alamat Accurate yang kosong tidak boleh "mengisi" apa pun.
+                alamat: sql`CASE WHEN coalesce(customer.alamat, '') = ''
+                                 THEN nullif(excluded."alamat", '')
+                                 ELSE customer.alamat END`,
+            };
             await db.insert(customer).values(payloads).onConflictDoUpdate({
                 target: customer.id,
-                set: {
-                    customerNo: sql`excluded."customerNo"`,
-                    name: sql`excluded."name"`,
-                    balance: sql`excluded."balance"`,
-                    creditLimitEnabled: sql`excluded."credit_limit_enabled"`,
-                    creditLimitAmount: sql`excluded."credit_limit_amount"`,
-                    creditAgeLimitEnabled: sql`excluded."credit_age_limit_enabled"`,
-                    creditAgeLimitDays: sql`excluded."credit_age_limit_days"`,
-                    priceCategoryId: sql`excluded."price_category_id"`,
-                    categoryId: sql`excluded."category_id"`,
-                    categoryName: sql`excluded."category_name"`,
-                    // COALESCE, bukan timpa: jawaban yang tidak membawa cabang tidak boleh
-                    // MENGHAPUS cabang yang sudah benar. Bentuk jawaban Accurate berbeda antar
-                    // endpoint, dan pelajaran yang sama sudah dibayar dua kali hari ini —
-                    // raw_data faktur dan cabang pelanggan. Kosong berarti "tidak tahu",
-                    // bukan "tidak punya".
-                    branchId: sql`coalesce(excluded."branch_id", customer.branch_id)`,
-                    branchName: sql`coalesce(nullif(excluded."branch_name", ''), customer.branch_name)`,
-                    priceCategoryName: sql`excluded."price_category_name"`,
-                    suspended: suspendedBila("customer"),
-                    // ISI KALAU KOSONG, tidak pernah menimpa. Alamat dari `Master Area Heinz`
-                    // sudah dinormalkan tangan dan memuat `Kel./Kec.` yang dibaca parseKelKec();
-                    // yang dari Accurate mentah dan sering tanpa keduanya. Menimpa = menukar
-                    // sinyal bagus dengan sinyal buruk, diam-diam, 4x sehari.
-                    // nullif: alamat Accurate yang kosong tidak boleh "mengisi" apa pun.
-                    alamat: sql`CASE WHEN coalesce(customer.alamat, '') = ''
-                                     THEN nullif(excluded."alamat", '')
-                                     ELSE customer.alamat END`,
-                    rawData: sql`excluded."raw_data"`,
-                    lastUpdate: sql`excluded."last_update"`,
-                    syncedAt: bumpSyncedAt("customer"),
-                },
+                set: { ...isi, rawData: sql`excluded."raw_data"`, lastUpdate: sql`excluded."last_update"`, syncedAt: sql`now()` },
+                setWhere: barisBerubah(customer, isi),
             });
             await amatiHalamanPelanggan(rows, lamaHendra); // tidak pernah melempar
         },
@@ -631,19 +642,18 @@ const SYNC_MODULES: Record<SyncModuleName, {
                 rawData: JSON.stringify(row),
                 lastUpdate: str(row.lastUpdate) ?? new Date().toISOString(),
             }));
+            const isi = {
+                number: sql`excluded."number"`,
+                transDate: sql`excluded."trans_date"`,
+                customerNo: sql`excluded."customer_no"`,
+                customerName: sql`excluded."customer_name"`,
+                totalAmount: sql`excluded."total_amount"`,
+                status: sql`excluded."status"`,
+            };
             await db.insert(salesReturnCache).values(payloads).onConflictDoUpdate({
                 target: salesReturnCache.id,
-                set: {
-                    number: sql`excluded."number"`,
-                    transDate: sql`excluded."trans_date"`,
-                    customerNo: sql`excluded."customer_no"`,
-                    customerName: sql`excluded."customer_name"`,
-                    totalAmount: sql`excluded."total_amount"`,
-                    status: sql`excluded."status"`,
-                    rawData: sql`excluded."raw_data"`,
-                    lastUpdate: sql`excluded."last_update"`,
-                    syncedAt: bumpSyncedAt("sales_return"),
-                },
+                set: { ...isi, rawData: sql`excluded."raw_data"`, lastUpdate: sql`excluded."last_update"`, syncedAt: sql`now()` },
+                setWhere: barisBerubah(salesReturnCache, isi),
             });
         },
     },
