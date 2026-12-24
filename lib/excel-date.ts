@@ -1,6 +1,6 @@
 /*
  * Tujuan: Ubah tanggal sel Excel menjadi "YYYY-MM-DD" tanpa meleset satu hari.
- * Caller: lib/insentif-sales-excel (tanggalSel: unggah progres harian), lib/rekapan-nota/parse, lib/pelunasan-wizard.
+ * Caller: app/(dashboard)/insentif-sales/page.tsx (upload progress harian).
  * Dependensi: Tidak ada.
  * Main Functions: excelDateToIso.
  * Side Effects: Tidak ada; fungsi murni.

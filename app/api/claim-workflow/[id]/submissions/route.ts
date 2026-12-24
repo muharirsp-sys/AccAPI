@@ -37,7 +37,6 @@ import {
     writeClaimAudit,
 } from "@/lib/claim-workflow";
 import { berkasTerbuka } from "@/lib/claim-workflow/tax";
-import { nilaiKembar } from "@/lib/off-program-control/helpers";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 
 type Context = { params: Promise<{ id: string }> };
@@ -301,7 +300,8 @@ export async function POST(request: Request, context: Context) {
             submission: created,
         }, { status: 201 });
     } catch (error) {
-        if (nilaiKembar(error, "no_claim")) {
+        const message = error instanceof Error ? error.message.toLowerCase() : "";
+        if (message.includes("unique") && message.includes("no_claim")) {
             return NextResponse.json({
                 ok: false,
                 code: "NO_CLAIM_ALREADY_USED_IN_OTHER_WORKFLOW",
