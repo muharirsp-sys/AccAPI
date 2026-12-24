@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { alokasikan } from "./alokasi.ts";
+import { rekonsiliasi, type BarisUnggah } from "../pelunasan-wizard.ts";
 
 const PETA = { mapTunaiAutoNum: "", mapTunaiBank: "", mapTrfAutoNum: "", mapTrfBank: "", mapBgAutoNum: "", mapBgBank: "", mapPot1Account: "", mapPot2Account: "", mapPot3Account: "" };
 const faktur = (no: string, sisa: number) => [no, { invoiceNo: no, customerNo: "C-X0001-SZ", branchId: 1, branchName: "B", outstanding: sisa }] as const;
@@ -87,6 +88,37 @@ const peta = (key: string, returns: ReturnType<typeof rjn>[]) => new Map<string,
     isArray: true, number: returns[0].number, outstanding: returns.reduce((s, r) => s + Math.abs(r.primeOwing), 0), customerNo: returns[0].customer.customerNo, returns,
 }]]);
 const semua = (out: ReturnType<typeof alokasikan>) => [...out.groupedMap.values(), ...out.ayatSilangDocs];
+
+/* 25 Des 2026: dokumen retur ketemu tetapi sisanya 0. Dulu nilai retur di berkas tetap mengambil jatah faktur, lalu dibuang, sehingga uang yang
+ * diterima tercatat kurang (transfer 70.000 → 40.000). Uang harus utuh; kekurangan retur hanya dicatat bila fakturnya memang masih bersisa. */
+const returHabis = (sisaFaktur: number, kolom: Record<string, unknown>) => alokasikan(
+    [{ "Code Outlet": "C-X0001", "No. Nota": "INV/A", "Ket. Trf": "TF MAYBANK 24/12", "Pot. RT Gt": 30000, "No.RJS RT Gt": "RJN/1", ...kolom }],
+    { trxDate: "2026-12-24", peta: PETA, returMap: peta("DOC|RJN/1", [rjn("RJN/1", 0, "C-X0001-SZ")]),
+        invoiceBranchMap: new Map<string, Record<string, unknown>>([faktur("INV/A", sisaFaktur)]), invoiceLookupDebugMap: new Map() });
+const bayar = (out: ReturnType<typeof alokasikan>) => semua(out).filter((d) => d.detailInvoice.length > 0).map((d) => [d.bankNo, d.chequeAmount, d.detailInvoice]);
+
+test("retur habis sudah memotong faktur (sisa 70.000): transfer 70.000 tercatat penuh, dengan atau tanpa kolom Saldo; pencocokan akhir = Cocok", () => {
+    for (const saldo of [{}, { Saldo: 70000 }]) {
+        const out = returHabis(70000, { Trf: 70000, ...saldo });
+        assert.deepEqual(bayar(out), [["110105", 70000, [{ invoiceNo: "INV/A", paymentAmount: 70000 }]]], JSON.stringify(saldo));
+        assert.deepEqual(out.returIkutAccurate, [], "faktur lunas oleh transfernya: tidak ada sisa piutang yang perlu dilaporkan");
+        const [r] = rekonsiliasi([{ baris: 1, faktur: "INV/A", outlet: "C-X0001", saldo: 70000, total: 100000, status: "terposting" } as unknown as BarisUnggah],
+            new Map([["INV/A", { sisa: 0, tanggal: "24/12/2026" }]]), { dilewati: [], manual: [], kurang: new Map(out.returIkutAccurate.map((x) => [x.row, x.kurang])) });
+        assert.equal(r.status, "Cocok", r.keterangan);
+    }
+});
+
+test("retur habis dipakai faktur lain (faktur utuh 100.000): transfer 70.000 penuh, sisa 30.000 tetap piutang dan tetap dilaporkan", () => {
+    const out = returHabis(100000, { Trf: 70000 });
+    assert.deepEqual(bayar(out), [["110105", 70000, [{ invoiceNo: "INV/A", paymentAmount: 70000 }]]]);
+    assert.deepEqual(out.returIkutAccurate, [{ row: 1, invoiceNo: "INV/A", refs: ["RJN/1"], kurang: 30000 }]);
+});
+
+test("baris hanya retur dengan retur habis: tidak ada pelunasan, tetapi barisnya tetap terlihat di laporan", () => {
+    const out = returHabis(100000, {});
+    assert.deepEqual(bayar(out), []);
+    assert.deepEqual(out.returIkutAccurate, [{ row: 1, invoiceNo: "INV/A", refs: ["RJN/1"], kurang: 30000 }]);
+});
 
 test("RJN primeOwing negatif dipakai: divisi sama = baris negatif di pelunasan Kas, divisi lain = ayat silang 110120 (26/11 C-CIT036 & C-BA0003)", () => {
     const rows = [{ "Code Outlet": "C-CIT036", "No. Nota": "INV/2611/CS00066", "Saldo": 1640824.2, "Trf": 1509511.2, "Ket. Trf": "TF MAYBANK 26/11",
