@@ -24,6 +24,7 @@ import { canAccessSales, daftarLuarRute, getJksPrinciples, resolveScope, tambahL
 import { periksaAlasanLuarRute } from "@/lib/form-kontrol/constants";
 import { cakupanCabang, jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 const TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -37,8 +38,8 @@ export async function GET(req: Request) {
         if (!salesCode || !TANGGAL.test(date)) return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Kode sales dan tanggal (YYYY-MM-DD) wajib." });
         if (!canAccessSales(await resolveScope(gate.session), salesCode)) return jawabGalat({ status: 403, kode: "LUAR_CAKUPAN", error: "Kode sales ini di luar cakupan Anda." });
         return NextResponse.json({ ok: true, rows: await daftarLuarRute(salesCode, date), date });
-    } catch {
-        return NextResponse.json({ ok: false, error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("luar-rute GET", e, { ok: false, error: "Internal server error" });
     }
 }
 
@@ -84,7 +85,7 @@ export async function POST(req: Request) {
             aktorId: String(session.user.id), aktorNama: session.user.name ?? null, alasan: alasan.alasan, alasanCatatan: alasan.catatan });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         return NextResponse.json({ ok: true, baru: hasil.baru, row: hasil.row }, { status: hasil.baru ? 201 : 200 });
-    } catch {
-        return NextResponse.json({ ok: false, error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("luar-rute POST", e, { ok: false, error: "Internal server error" });
     }
 }

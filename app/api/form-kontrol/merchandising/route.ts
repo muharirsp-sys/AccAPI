@@ -5,6 +5,7 @@ import { jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
 import { muatSaranKunjungan } from "@/lib/form-kontrol/item-super-db";
 import { periksaTawaran } from "@/lib/form-kontrol/item-super";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function GET(req: Request) {
     const gate = await requirePermissionH("form_kontrol.view");
@@ -28,8 +29,8 @@ export async function GET(req: Request) {
         }
         const rows = await getMerchandisingForDate(salesCode, principle, dateStr);
         return NextResponse.json({ rows, total: rows.length });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("merchandising GET", e);
     }
 }
 
@@ -72,7 +73,7 @@ export async function POST(req: Request) {
         });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         return NextResponse.json({ success: true, id: hasil.id });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("merchandising POST", e);
     }
 }

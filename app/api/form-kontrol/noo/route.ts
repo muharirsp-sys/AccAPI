@@ -25,6 +25,7 @@ import { BATAS_SELESAI, aksesNoo, bolehBacaNoo, buatNoo, daftarNoo, tampilanNoo 
 import { periksaIsianNoo, type StatusNoo } from "@/lib/form-kontrol/noo-aturan";
 import { cakupanCabang, jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const STATUS: readonly StatusNoo[] = ["menunggu_spv", "disetujui", "ditolak", "terdaftar"];
@@ -49,8 +50,8 @@ export async function GET(req: Request) {
         const { rows, selesaiTerpotong } = await daftarNoo(a, { status: status as StatusNoo[], salesCode: salesCode || undefined });
         return NextResponse.json({ ok: true, rows: rows.map((r) => tampilanNoo(r, a)), selesaiTerpotong, batasSelesai: BATAS_SELESAI },
             { headers: { "Cache-Control": "private, no-store" } });
-    } catch {
-        return NextResponse.json({ ok: false, error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("noo GET", e, { ok: false, error: "Internal server error" });
     }
 }
 
@@ -131,7 +132,7 @@ export async function POST(req: Request) {
         });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         return NextResponse.json({ ok: true, baru: hasil.baru, row: tampilanNoo(hasil.row, a, true) }, { status: hasil.baru ? 201 : 200 });
-    } catch {
-        return NextResponse.json({ ok: false, error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("noo POST", e, { ok: false, error: "Internal server error" });
     }
 }

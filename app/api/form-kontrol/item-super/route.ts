@@ -9,6 +9,7 @@ import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { writeKontrolAudit } from "@/lib/form-kontrol";
 import { daftarItemSuper, hitungUlangItemSuper, ringkasanItemSuper, statusHitung } from "@/lib/form-kontrol/item-super-db";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function GET(req: Request) {
     const gate = await requirePermissionH("form_kontrol.view");
@@ -18,8 +19,8 @@ export async function GET(req: Request) {
         if (principle) return NextResponse.json({ rows: await daftarItemSuper(principle) });
         const [ringkasan, status] = await Promise.all([ringkasanItemSuper(), statusHitung()]);
         return NextResponse.json({ ringkasan, status });
-    } catch {
-        return NextResponse.json({ error: "Data item super belum berhasil dimuat." }, { status: 500 });
+    } catch (e) {
+        return galatRute("item-super GET", e, { error: "Data item super belum berhasil dimuat." });
     }
 }
 
@@ -32,7 +33,7 @@ export async function POST() {
         await writeKontrolAudit("item_super", s.periode, "hitung_ulang", gate.session.user.id, gate.session.user.name ?? null, { periode: s.periode });
         void hitungUlangItemSuper(gate.session.user.id);
         return NextResponse.json({ success: true, periode: s.periode }, { status: 202 });
-    } catch {
-        return NextResponse.json({ error: "Hitungan belum bisa dimulai. Coba lagi." }, { status: 500 });
+    } catch (e) {
+        return galatRute("item-super POST", e, { error: "Hitungan belum bisa dimulai. Coba lagi." });
     }
 }

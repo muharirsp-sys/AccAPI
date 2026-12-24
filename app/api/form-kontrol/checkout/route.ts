@@ -7,6 +7,7 @@ import { sedangMenggantikan } from "@/lib/form-kontrol/scope";
 import { tulisCheckout } from "@/lib/form-kontrol/tulis";
 import { IZIN_LOKASI_BEBAS } from "@/lib/form-kontrol/gps";
 import { jawabGalat } from "@/lib/order-cabang";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function POST(req: Request) {
     return ukurJks("checkout", req, async () => {
@@ -31,8 +32,8 @@ export async function POST(req: Request) {
                 menggantikan: sedangMenggantikan(scope, salesCode), lokasiBebas: gate.perms?.has(IZIN_LOKASI_BEBAS) === true });
             if ("galat" in hasil) return jawabGalat(hasil.galat);
             return NextResponse.json({ success: true, diajukanKeIt: hasil.diajukanKeIt });
-        } catch {
-            return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+        } catch (e) {
+            return galatRute("checkout POST", e);
         }
     });
 }

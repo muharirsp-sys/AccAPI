@@ -7,6 +7,7 @@ import { jawabGalat } from "@/lib/order-cabang";
 import { IZIN_LOKASI_BEBAS } from "@/lib/form-kontrol/gps";
 import { witaToday } from "@/lib/beranda";
 import { tulisCheckin } from "@/lib/form-kontrol/tulis";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function POST(req: Request) {
     return ukurJks("checkin", req, async () => {
@@ -36,8 +37,8 @@ export async function POST(req: Request) {
                 wajah: scope.salesCode && (scope.salesCode === salesCode || menggantikan) ? { acuanSales: scope.salesCode, cookie: req.headers.get("cookie") } : undefined });
             if ("galat" in hasil) return jawabGalat(hasil.galat);
             return NextResponse.json({ success: true, id: hasil.id, diajukanKeIt: hasil.diajukanKeIt, wajah: hasil.wajah });
-        } catch {
-            return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+        } catch (e) {
+            return galatRute("checkin POST", e);
         }
     });
 }

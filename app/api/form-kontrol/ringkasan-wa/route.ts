@@ -13,6 +13,8 @@ import { requirePermissionH } from "@/lib/rbac/resolve";
 import { namaAkunPeran, resolveScope } from "@/lib/form-kontrol";
 import { jawabGalat } from "@/lib/order-cabang";
 import { bacaSetelanWa, daftarGrupWa, hariIniWita, jalankanRingkasan, muatBarisRingkasan, pesanUntuk, simpanGrupWa, statusWa, waSiap } from "@/lib/ringkasan-wa-db";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
+import { sebabGalat } from "@/lib/sebab-galat";
 
 const TGL = /^\d{4}-\d{2}-\d{2}$/;
 const pesanGalat = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -43,8 +45,8 @@ export async function GET() {
             catch (e) { status = "TIDAK TERJANGKAU"; galat = pesanGalat(e); }
         }
         return NextResponse.json({ siap: waSiap(), status, galat, grupWa, penerima: daftar, ...setelan });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("ringkasan-wa GET", e);
     }
 }
 
@@ -76,6 +78,7 @@ export async function POST(req: Request) {
         if (!waSiap()) return jawabGalat({ status: 503, kode: "WA_BELUM_DIPASANG", error: "Server WA belum dipasang (WA_URL kosong)." });
         return NextResponse.json(await jalankanRingkasan(tanggal, { hanya, pemicu: `manual ${g.session.user.name ?? g.session.user.id}` }));
     } catch (e) {
+        console.error("[form-kontrol] ringkasan-wa POST", sebabGalat(e));
         return jawabGalat({ status: 500, kode: "RINGKASAN_GAGAL", error: pesanGalat(e) });
     }
 }

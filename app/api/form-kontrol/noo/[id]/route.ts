@@ -18,6 +18,7 @@ import { getJksPrinciples } from "@/lib/form-kontrol";
 import { aksesNoo, ambilNoo, hakNoo, kunjungiNoo, lihatPembanding, putuskanNoo, ringkasPembanding, saranPelanggan, tampilanNoo, tautkanNoo } from "@/lib/form-kontrol/noo";
 import { cakupanCabang, jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 type Konteks = { params: Promise<{ id: string }> };
 const TIDAK_ADA = { status: 404, kode: "NOO_TIDAK_ADA", error: "Pengajuan toko baru ini tidak ditemukan dalam cakupan Anda; muat ulang daftarnya." };
@@ -37,8 +38,8 @@ export async function GET(req: Request, { params }: Konteks) {
             ok: true, row: tampilanNoo(r, a, true), pembanding: lihatPembanding(a, r.duplikatSalesCode) ? await ringkasPembanding(r.duplikatDengan) : null,
             saran: hakNoo(a, r).tautkan ? await saranPelanggan(r, cari) : null,
         }, { headers: { "Cache-Control": "private, no-store" } });
-    } catch {
-        return NextResponse.json({ ok: false, error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("noo/[id] GET", e, { ok: false, error: "Internal server error" });
     }
 }
 
@@ -85,7 +86,7 @@ export async function POST(req: Request, { params }: Konteks) {
         const hasil = await kunjungiNoo({ id, principle, tanggal: witaToday(), a, aktorNama });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         return NextResponse.json({ ok: true, baru: hasil.baru, row: hasil.row }, { status: hasil.baru ? 201 : 200 });
-    } catch {
-        return NextResponse.json({ ok: false, error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("noo/[id] POST", e, { ok: false, error: "Internal server error" });
     }
 }

@@ -8,6 +8,7 @@ import { getTodayRoute, getAoForDate, resolveScope, canAccessSales, galatTanggal
 import { pastikanFormTagihan, ringkasNotaRute, tagihanHariIni } from "@/lib/form-kontrol/nota-db";
 import { jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function GET(req: Request) {
     return ukurJks("rute", req, proses);
@@ -65,8 +66,8 @@ async function proses(req: Request) {
             else if (r.aoStatus === "priority") summary.priority++;
         }
         return NextResponse.json({ rows: route, summary, date: dateStr, tagihan, karyawan });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("ao-control GET", e);
     }
 }
 
@@ -93,7 +94,7 @@ export async function POST(req: Request) {
             menggantikan: sedangMenggantikan(scope, salesCode) }, { id: session.user.id, nama: session.user.name ?? null });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
         return NextResponse.json({ success: true, id: hasil.id });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("ao-control POST", e);
     }
 }

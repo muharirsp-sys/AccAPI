@@ -10,14 +10,15 @@
 import { NextResponse } from "next/server";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { KATA_HAPUS_JKS, hapusJks, ringkasanJksAktif, writeKontrolAudit } from "@/lib/form-kontrol";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function GET() {
     const gate = await requirePermissionH("form_kontrol.manage");
     if (gate.response) return gate.response;
     try {
         return NextResponse.json({ rows: await ringkasanJksAktif() });
-    } catch {
-        return NextResponse.json({ error: "Ringkasan JKS belum berhasil dimuat." }, { status: 500 });
+    } catch (e) {
+        return galatRute("jks/hapus GET", e, { error: "Ringkasan JKS belum berhasil dimuat." });
     }
 }
 
@@ -34,8 +35,8 @@ export async function POST(req: Request) {
         const pertahankanTambahan = body.pertahankanTambahan !== false;
         // Satu UPDATE (atomik): galat di sini = tidak ada baris yang berubah.
         let hasil: Awaited<ReturnType<typeof hapusJks>>;
-        try { hasil = await hapusJks({ principle, pertahankanTambahan }); } catch {
-            return NextResponse.json({ error: "JKS belum berhasil dihapus; tidak ada yang berubah. Coba lagi." }, { status: 500 });
+        try { hasil = await hapusJks({ principle, pertahankanTambahan }); } catch (e) {
+            return galatRute("jks/hapus POST", e, { error: "JKS belum berhasil dihapus; tidak ada yang berubah. Coba lagi." });
         }
         // Jejak audit gagal tidak membatalkan hapus yang sudah tersimpan (layar tetap menerima hasilnya).
         let jejak = true;
@@ -44,7 +45,7 @@ export async function POST(req: Request) {
                 { principle, pertahankanTambahan, ...hasil });
         } catch { jejak = false; }
         return NextResponse.json({ success: true, ...hasil, jejakAudit: jejak });
-    } catch {
-        return NextResponse.json({ error: "Permintaan hapus JKS tidak terbaca; tidak ada yang berubah." }, { status: 500 });
+    } catch (e) {
+        return galatRute("jks/hapus POST", e, { error: "Permintaan hapus JKS tidak terbaca; tidak ada yang berubah." });
     }
 }

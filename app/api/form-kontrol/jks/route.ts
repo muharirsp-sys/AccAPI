@@ -6,6 +6,8 @@ import { db } from "@/lib/db";
 import { salesProfile } from "@/db/schema";
 import { POLA_JKS, canAccessSales, getJksList, isiKoordinatLapangan, resolveScope, upsertJksRows, writeKontrolAudit } from "@/lib/form-kontrol";
 import { bacaJksWebLl, cariSheetWebLl, type PetaJks } from "@/lib/form-kontrol/jks-webll";
+import { galatRute } from "@/lib/form-kontrol/galat-rute";
+import { sebabGalat } from "@/lib/sebab-galat";
 
 export async function GET(req: Request) {
     const gate = await requirePermissionH("form_kontrol.view");
@@ -28,8 +30,8 @@ export async function GET(req: Request) {
         const salesCodes = scope.allowedSalesCodes ?? undefined;
         const result = await getJksList({ salesCode, salesCodes, principle, hariKunjungan, isActive: true }, limit, offset);
         return NextResponse.json({ ...result, page, limit });
-    } catch {
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    } catch (e) {
+        return galatRute("jks GET", e);
     }
 }
 
@@ -91,7 +93,7 @@ export async function POST(req: Request) {
             // JKS Web-LL (owner 13 Nov 2026): sheet "JKS semua sales" + peta salesman/principal pilihan Admin; SELALU mengganti JKS lama
             // principal itu ("Diganti per principal"), dan satu baris bermasalah = tidak ada yang ditulis.
             const sheetWebLl = cariSheetWebLl(wb.SheetNames);
-            if (sheetWebLl) return imporWebLl(XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[sheetWebLl], { defval: "" }),
+            if (sheetWebLl) return await imporWebLl(XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[sheetWebLl], { defval: "" }),
                 form.get("peta"), gate.session.user);
             const sheet = wb.Sheets[wb.SheetNames[0]];
             if (!sheet) return NextResponse.json({ error: "Sheet kosong" }, { status: 400 });
@@ -118,7 +120,8 @@ export async function POST(req: Request) {
         }
         return NextResponse.json({ success: true, ...result, ditolak: baris });
     } catch (e: unknown) {
-        return NextResponse.json({ error: e instanceof Error ? e.message : "Gagal import" }, { status: 500 });
+        // Sebabnya saja: pesan galat kueri memuat seluruh baris berkas.
+        return galatRute("jks POST", e, { error: sebabGalat(e) ?? "Gagal import" });
     }
 }
 
