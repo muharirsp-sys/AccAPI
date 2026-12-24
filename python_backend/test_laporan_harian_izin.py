@@ -81,6 +81,21 @@ def main() -> None:
             assert panggil("GET", intip, "kirim") == 403
             assert panggil("POST", "/laporan-harian/process", "lihat", **unggah) == 403
             assert panggil("POST", "/laporan-harian/process", "unggah", **unggah) not in (401, 403)
+
+            # Galat tak terduga: jejaknya hanya di log server, tidak ikut jawaban.
+            log = []
+            asli_log, route.append_error_log = route.append_error_log, lambda di, galat, konteks=None: log.append((di, str(galat)))
+            headers = {"cookie": "__Secure-better-auth.session_token=unggah"}
+            jawab = klien.post("/laporan-harian/process", headers=headers, **unggah)
+            route.append_error_log = asli_log
+            assert jawab.status_code == 500 and "trace" not in jawab.json() and "Traceback" not in jawab.text, jawab.text
+            assert len(log) == 1 and log[0][0] == "laporan_harian_process" and log[0][1] not in jawab.text, log
+
+            # Berkas melewati batas ditolak dengan pesan yang bisa dipahami, bukan dibaca seluruhnya.
+            batas, route.LH_MAX_BYTES = route.LH_MAX_BYTES, 5
+            jawab = klien.post("/laporan-harian/process", headers=headers, **unggah)
+            route.LH_MAX_BYTES = batas
+            assert jawab.status_code == 400 and "terlalu besar" in jawab.json()["error"], jawab.text
         finally:
             route.LH_RUNTIME_DIR = asli
 

@@ -198,10 +198,11 @@ def summarize(sales: pd.DataFrame) -> pd.DataFrame:
     d = sales.copy()
     for c in ("DPP", "AO", "EC", "Item Aktif"):
         d[c] = pd.to_numeric(d[c], errors="coerce").fillna(0)
-    return (d.groupby("GOLONGAN", dropna=True)
+    # Jenis produk yang belum punya SPV di master tetap tampil sebagai kelompok sendiri: jumlah ringkasan = Net DPP.
+    return (d.groupby("GOLONGAN", dropna=False)
              .agg(rows=("NO_NOTA", "size"), dpp=("DPP", "sum"), ao=("AO", "sum"), ec=("EC", "sum"),
                   ia=("Item Aktif", "sum"))
-             .reset_index().sort_values("GOLONGAN"))
+             .reset_index().sort_values("GOLONGAN").fillna({"GOLONGAN": "Tanpa golongan"}))
 
 
 def fix_frame(fix_rows: list) -> pd.DataFrame:
