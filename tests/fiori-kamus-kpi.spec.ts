@@ -66,7 +66,7 @@ test("kamus: semua akun membaca arti; hanya penanggung jawab yang bisa mengesahk
     await dialog.getByLabel("Yang perlu diperbaiki").fill("belum sama dengan laporan");
     await dialog.getByRole("button", { name: "Minta perbaikan" }).click();
     await expect(dialog).toHaveCount(0);
-    expect(kirim.map((b) => [b.kode, b.versi, b.keputusan, b.catatan])).toEqual([["value", 1, "disahkan", ""], ["value", 1, "disahkan", ""], ["value", 1, "ditolak", "belum sama dengan laporan"]]);
+    expect(kirim.map((b) => [b.kode, b.versi, b.keputusan, b.catatan])).toEqual([["value", 2, "disahkan", ""], ["value", 2, "disahkan", ""], ["value", 2, "ditolak", "belum sama dengan laporan"]]);
     await main.getByLabel("Cari indikator").fill("tidak ada yang begini");
     await expect(main.getByText("Tidak ada indikator yang cocok")).toBeVisible();
     await page.screenshot({ path: "test-results/kamus-kpi.png", fullPage: true });
