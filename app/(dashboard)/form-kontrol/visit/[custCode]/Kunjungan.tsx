@@ -56,7 +56,7 @@ import { adalahFotoLuring, idFotoLuring, kunciKunjungan, terapkanAntrean, type I
 import { antreLuring, daftarLuring, useAntreanLuring, useSrcFoto } from "../../luring";
 import { KunjunganTertahan } from "../../Susulan";
 import { KOSONG, waktuWita } from "@/lib/tampil";
-import { alasanIzinFk, hariIniWita, rentangWita } from "../../shared";
+import { DataTersimpan, alasanIzinFk, hariIniWita, rentangWita } from "../../shared";
 import FotoBukti from "./FotoBukti";
 import { KONDISI_TOKO, STOK_LEWAT, bahanAlasan, labelKondisi, periksaAlasan, periksaCekOutlet, saranAlasan, type CekOutlet } from "@/lib/form-kontrol/saran-stok";
 import { SuperAi } from "../../SuperAi";
@@ -241,6 +241,7 @@ export default function Kunjungan(props: Props) {
             <div>
                 <ObjectPageHeader breadcrumbs={crumbs} title={load.data?.store?.custName ?? custCode} attributes={[{ label: "Tanggal", value: `${tanggalPanjang(date)} · WITA` }]} />
                 <div className="fi-page" style={{ maxWidth: "46rem" }} ref={fokusBukanRute} tabIndex={-1}>
+                    <DataTersimpan />
                     <EmptyState title={judul} message={`${bukanRute.pesan} ${isian}`}
                         action={<Link className="fi-btn fi-btn--secondary" href="/form-kontrol?tab=ao#luar-rute"><ArrowLeft className="fi-icon" aria-hidden />Rute hari ini</Link>} />
                 </div>
@@ -918,6 +919,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                 flow={step < L.selesai ? <><Flow steps={flow} label="Langkah kunjungan" /><span className="fi-small fi-subtle">Langkah {posisiLangkah + 1} dari {langkahTampil.length} · {LANGKAH[step]}</span></> : undefined}
             />
             <div className="fi-page" style={{ maxWidth: "46rem" }}>
+                <DataTersimpan />
                 {tanpaIzin && <MessageStrip tone="warn" title="Hanya lihat.">{tanpaIzin}</MessageStrip>}
                 {gagalLuring ? <KunjunganTertahan kunci={kunci} antrean={antrean} sesudah={() => window.location.reload()} />
                     : antrean.length > 0 && (

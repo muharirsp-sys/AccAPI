@@ -3,7 +3,7 @@
  *   per peran (TABS × scope.role, sama dengan hari ini; `?tab=` di URL), tautan Dashboard SPV, lalu merender tab aktif dengan
  *   kontrak `({ scope })`. Izin akun diteruskan ke tab lewat IzinFkCtx.
  * Caller: app/(dashboard)/form-kontrol/page.tsx.
- * Dependensi: ./shared (TABS, Scope, IzinFkCtx, ambilFk), ./tabs/* (dimuat saat dipakai), components/fiori/{core,interactive}.
+ * Dependensi: ./shared (TABS, Scope, IzinFkCtx, ambilFk, DataTersimpan), ./tabs/* (dimuat saat dipakai), components/fiori/{core,interactive}.
  * Main Functions: FormKontrol (default).
  * Side Effects: GET /api/form-kontrol/my-scope; navigasi tab = router.replace lewat <Link replace>.
  */
@@ -17,7 +17,7 @@ import { BarChart3 } from "lucide-react";
 import { EmptyState, ErrorState, MessageStrip, Skeleton, StatusBadge } from "@/components/fiori/core";
 import { namaSaja } from "@/lib/nama";
 import { useLoad, type Load } from "@/components/fiori/interactive";
-import { IzinFkCtx, TABS, ambilFk, useNooMenunggu, type Scope, type TabKey } from "./shared";
+import { DataTersimpan, IzinFkCtx, TABS, ambilFk, useNooMenunggu, type Scope, type TabKey } from "./shared";
 
 const MemuatTab = () => <Skeleton rows={4} label="Memuat modul" />;
 // next/dynamic mewajibkan objek opsi literal per panggilan. Tab L (ao, no-order, laporan) dan tab T dirender dengan kontrak yang sama: default export `({ scope }: { scope: Scope })`.
@@ -118,6 +118,7 @@ export default function FormKontrol({ permKeys }: { permKeys: string[] }) {
         <IzinFkCtx.Provider value={izin}>
             <div className="fi-page">
                 {kepala}
+                <DataTersimpan />
                 {scope.allowedSalesCodes && scope.allowedSalesCodes.length === 0 && (
                     <MessageStrip tone="warn" title="Belum ada data sales yang tertaut ke akun Anda.">
                         Rute, laporan, dan tim tidak akan tampil sampai admin mengisi profil Anda di Hierarki Sales.

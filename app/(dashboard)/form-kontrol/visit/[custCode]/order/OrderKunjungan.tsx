@@ -29,7 +29,7 @@ import { cocokkanTokoRute, bacaBarangKode } from "@/components/order/order-caban
 import { galatDariJawaban, kalimatGalat, type PelangganPilih } from "@/components/order/order-cabang";
 import OrderSales, { type ApiOrderKunjungan } from "../../../../sales/OrderSales";
 import { GagalKirim, PESAN_SINYAL, ambilJson, ditolakBukanRute, kirimFk, sebabGagal } from "../../../lapangan";
-import { alasanIzinFk } from "../../../shared";
+import { DataTersimpan, alasanIzinFk } from "../../../shared";
 import { ItemSuperBlok, ambilSaran, isianTawaran, jawabanAwal, jumlahBelum, ringkasItemSuper, ubahJawabanDi, type ItemSuperInfo, type Jawaban, type SaranItem } from "../ItemSuper";
 import { L, LANGKAH_TAMPIL, SESUDAH_ORDER, TeksLimit, bacaLimit, urlKunjungan } from "../langkah";
 import { PanelSaran, ambilDataStok, angkaStok, isianAwal, type DataStok } from "../StokSaran";
@@ -98,6 +98,7 @@ export default function OrderKunjungan(props: Props) {
             <div>
                 <ObjectPageHeader breadcrumbs={crumbs} title={d.store.custName} attributes={[{ label: "Tanggal", value: `${tanggalPanjang(date)} · WITA` }]} />
                 <div className="fi-page" style={{ maxWidth: "48rem" }}>
+                    <DataTersimpan />
                     <EmptyState title="Hasil kunjungan belum ORDER" message="Halaman order dibuka sesudah hasil kunjungan toko ini disimpan sebagai ORDER di langkah Status."
                         action={<Link className="fi-btn fi-btn--secondary" href={kembaliKe}><ArrowLeft className="fi-icon" aria-hidden />Kembali ke kunjungan</Link>} />
                 </div>
@@ -185,6 +186,7 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
     const tercatatSudah = d.dicatat;
     const ringkas = (
         <>
+            <DataTersimpan />
             {tanpaIzin && <MessageStrip tone="warn" title="Hanya lihat.">{tanpaIzin}</MessageStrip>}
             {tercatatSudah && (
                 <MessageStrip tone="pos" title="Order kunjungan ini sudah tercatat.">
