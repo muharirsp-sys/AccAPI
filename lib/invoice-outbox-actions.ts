@@ -15,7 +15,7 @@
  *   tidak ketemu  -> boleh diantrekan (dicatat bersama hasil pencariannya);
  *   gagal/tak pasti -> aksi DITOLAK dengan pesan, tidak ada yang berubah.
  */
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { invoiceOutbox, principalOrderBatch, salesInvoiceCache } from "@/db/schema";
 import { DISCARDABLE_STATES, discardable, resendable, type InvoicePayload, type OutboxState } from "@/lib/accurate-invoice-write";
@@ -270,9 +270,12 @@ export async function antrekan(
         // Baris antrean + event `antre` dalam SATU transaksi (BL-17): yang masuk antrean selalu berjejak.
         const inserted = await database.transaction(async (tx) => {
             if (input.batchId && !batchSah(await kunciBatch(tx, input.batchId, "key share"), input.batchVersi)) return null;
+            // Bergiliran dengan pengajuan pemeriksaan kredit (lib/kredit/db KUNCI_KREDIT): order yang sudah diajukan masuk antrean dalam keadaan ditahan.
+            await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtextextended('kredit:antrean', 0))`);
             const rows = await tx.insert(invoiceOutbox).values(biasa.map(({ entry }) => ({
                 orderId: entry.orderId, customerNo: entry.customerNo, orderDate: entry.orderDate, state: "queued" as const,
                 payload: entry.payload, programSnapshot: entry.programSnapshot ?? null, queuedBy: input.actor,
+                tahanKredit: sql`EXISTS (SELECT 1 FROM kredit_periksa k WHERE k.order_ref = ${entry.orderId} AND k.status IN ('bukti', 'verifikasi', 'putusan', 'ditahan'))`,
             }))).onConflictDoNothing().returning({ orderId: invoiceOutbox.orderId });
             const pencarianOf = new Map(biasa.map(({ entry, pencarian }) => [entry.orderId, pencarian]));
             await catatEvent(tx, ...rows.map((row) => ({

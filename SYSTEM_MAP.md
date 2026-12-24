@@ -141,6 +141,16 @@ Bisa dipesan = stok gudang utama (`item.quantity`, webhook + sync) - order yang 
 - `/stok` (`app/(dashboard)/stok/Stok.tsx`, `?bagian=`, `?barang=`): Sisa barang (tahan, lepas, cek gudang lain dari Accurate), Barang kurang, Penjualan hilang (perkiraan), Sales Order lama. Izin `stok.lihat` dan `stok.atur`; Sales melihat barang divisinya tanpa nama toko pemesan lain, dan hanya kekurangan yang ia catat.
 - Uji: `lib/stok/*.test.ts`, `python_backend/test_websales_pull.py`, `tests/fiori-stok.spec.ts`.
 
+### Pemeriksaan kredit lintas principal (24 Des 2026, owner Q1025, Q1037, Q1038, Q1061-Q1063)
+
+Piutang satu toko di semua divisi untuk Credit Control, dan jalan pengajuan saat ordernya perlu dilihat. Status dan penjaganya: `docs/MESIN_STATUS.md` butir 18. Tabel: `db/migrations/0070_kredit_periksa.sql`. Tidak menulis Accurate.
+- Toko yang sama = kode dasar pelanggan yang sama dan namanya cocok, atau disahkan di `toko_grup`. Jumlah semua principal hanya ditampilkan untuk yang disahkan. Angka dari cache `sales_invoice` + `customer` (webhook), dihitung saat dibuka (`lib/kredit/db.ts` `SETOKO`).
+- `/kredit` (`app/(dashboard)/kredit/{Kredit,Toko}.tsx`, `?bagian=`, `?id=`, `?lapor=<kode pelanggan>`): Pengajuan, Order berisiko, Toko, Pengecualian. Rincian piutang divisi lain hanya untuk `kredit.lihat` dan `kredit.putus`; yang lain hanya melihat pengajuannya sendiri atau yang menunggu langkahnya.
+- `GET/POST /api/kredit`, `GET /api/kredit/bukti`. Admin Order mendapat tanda ya/tidak saja (`bagian=antre`, `bagian=cek`) di Antrean Faktur dan Order Masuk (`components/order/PeriksaKredit.tsx`), tanpa nama principal dan angka.
+- Faktur yang diajukan tidak dikirim: `invoice_outbox.tahan_kredit`, dibaca `lib/invoice-sender.ts` (antrean dan klaim), diisi `lib/kredit/db.ts` dan `lib/invoice-outbox-actions.ts` `antrekan`.
+- Sales melapor "toko sudah bayar" dari panel nota kunjungan atau `/kredit`; bukti (JPG, PNG, PDF, paling besar 5 MB) disimpan bersama bukti Kasir (`lib/kasir/bukti.ts`) dan disajikan lewat `/api/kredit/bukti`.
+- Uji: `lib/kredit/*.test.ts` (`kredit-pg` butuh Postgres), `tests/fiori-kredit.spec.ts`.
+
 ### Pengiriman, bukti terima, dan SRB (24 Des 2026, owner Q102-Q107, Q174-Q190, Q1026, Q1070-Q1079)
 Tidak menulis Accurate, tidak membuat pelunasan, dan tidak mengubah stok. Status dan penjaganya: `docs/MESIN_STATUS.md` butir 15-16. Tabel: `db/migrations/0068_pengiriman_srb.sql`.
 - `/pengiriman` (petugas; tab Perjalanan, Tindak lanjut, Nota dan uang, Kendaraan; `?bagian=`) dan `/pengiriman/[id]` -> `GET|POST /api/pengiriman` (`{ aksi }`, izin tiap aksi di route) -> `lib/pengiriman/db.ts`. Izin: `pengiriman.lihat`, `.atur` (susun, berangkat, tutup), `.gudang` (hitung barang dan nota kembali, periksa retur), `.driver`; COD diterima pemegang `kasir.catat`, nota asli diterima pemegang `pelunasan.kirim`.

@@ -143,6 +143,8 @@ export function PanelNota({ m, onUlang, memeriksa }: { m: MuatNota; onUlang: (la
             {n.sumber !== "accurate" && <div><Button variant="tertiary" busy={memeriksa} icon={<RefreshCw className="fi-icon" aria-hidden />}
                 onClick={() => onUlang(true)}>Periksa langsung ke Accurate</Button></div>}
             {gagal}
+            {/* Q1063. Tab baru: isian kunjungan yang belum disimpan tidak hilang. */}
+            {n.customerNo && <p className="fi-small">Toko sudah bayar, tetapi notanya masih ada? <a href={`/kredit?lapor=${encodeURIComponent(n.customerNo)}`} target="_blank" rel="noreferrer">Laporkan buktinya</a></p>}
         </details>
     );
 }

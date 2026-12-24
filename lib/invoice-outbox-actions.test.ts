@@ -21,6 +21,8 @@ function dbTiruan(pilih: unknown[][]) {
         return c;
     };
     const tx = {
+        // Kunci giliran dengan pengajuan pemeriksaan kredit (lib/kredit/db).
+        execute: async () => ({ rows: [] }),
         update: () => ({ set: (nilai: unknown) => { tulis.push({ op: "update", nilai }); return chain([]); } }),
         insert: () => ({ values: (nilai: unknown) => { tulis.push({ op: "insert", nilai }); return chain([]); } }),
         delete: () => { tulis.push({ op: "delete" }); return chain([]); },

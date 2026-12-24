@@ -30,6 +30,7 @@
  * - `sending` yang tertinggal (proses mati di tengah kirim) TIDAK PERNAH kembali ke antrean:
  *   penyapu menjadikannya `unknown` setelah 15 menit (BL-16), di awal setiap Kirim dan cron.
  * - Nomor faktur milik Accurate (`typeAutoNumber`); identitas = database + record id.
+ * - `tahan_kredit` = pemeriksaan kredit order itu belum diputus (lib/kredit): tidak diambil, dan klaimnya ditolak bila diajukan di sela-sela pratinjau dan kirim.
  */
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -156,9 +157,7 @@ type BarisAntrean = typeof invoiceOutbox.$inferSelect;
 async function ambilAntreanKirim(db: NodePgDatabase, options: { limit: number; orderIds?: string[] }): Promise<BarisAntrean[]> {
     const picked = (options.orderIds ?? []).map((id) => id.trim()).filter(Boolean);
     return db.select().from(invoiceOutbox)
-        .where(picked.length
-            ? and(eq(invoiceOutbox.state, "queued"), inArray(invoiceOutbox.orderId, picked))
-            : eq(invoiceOutbox.state, "queued"))
+        .where(and(eq(invoiceOutbox.state, "queued"), eq(invoiceOutbox.tahanKredit, false), picked.length ? inArray(invoiceOutbox.orderId, picked) : undefined))
         .orderBy(asc(invoiceOutbox.createdAt), asc(invoiceOutbox.orderId)).limit(options.limit);
 }
 
@@ -220,14 +219,16 @@ export async function pratinjauKirim(db: NodePgDatabase, options: { limit: numbe
     };
 }
 
+const DITAHAN_KREDIT = "sedang diperiksa Credit Control. Dikirim sesudah diputus";
 /** Sebab klaim tidak mendapat baris: dibuang, diambil proses lain, atau payload berubah sejak diperiksa. */
 async function sebabDilewati(db: NodePgDatabase, row: BarisAntrean): Promise<string> {
     try {
         const [cek] = (await db.execute(sql`
-            SELECT state, payload = ${JSON.stringify(row.payload)}::jsonb AS sama FROM invoice_outbox WHERE order_id = ${row.orderId}`))
-            .rows as { state: string; sama: boolean }[];
+            SELECT state, tahan_kredit AS kredit, payload = ${JSON.stringify(row.payload)}::jsonb AS sama FROM invoice_outbox WHERE order_id = ${row.orderId}`))
+            .rows as { state: string; kredit: boolean; sama: boolean }[];
         if (!cek) return "dibuang dari antrean sejak diperiksa. Muat ulang";
         if (cek.state !== "queued") return `sudah diambil proses lain (status ${cek.state}). Muat ulang`;
+        if (cek.kredit) return DITAHAN_KREDIT;
         return "payload berubah sejak diperiksa. Muat ulang";
     } catch {
         return "berubah sejak diperiksa (diambil proses lain atau payload berubah). Muat ulang";
@@ -292,12 +293,16 @@ export async function sendQueuedInvoices(
     if (rencana.error) return { results: [], sent: 0, unknown: 0, rejected: 0, error: rencana.error };
     const siap = rencana.siap;
 
-    if (siap.length === 0) return { results: [], sent: 0, unknown: 0, rejected: 0 };
+    // Yang dipilih petugas tetapi ditahan Credit Control sejak pratinjau: dilaporkan, bukan hilang dari hasil.
+    const ada = new Set(siap.map(({ row }) => row.orderId)), dipilih = (options.orderIds ?? []).map((id) => id.trim()).filter((id) => id && !ada.has(id));
+    const ditahan: SendResult[] = dipilih.length === 0 ? [] : (await db.select({ orderId: invoiceOutbox.orderId }).from(invoiceOutbox)
+        .where(and(eq(invoiceOutbox.state, "queued"), eq(invoiceOutbox.tahanKredit, true), inArray(invoiceOutbox.orderId, dipilih)))).map(({ orderId }) => ({ orderId, state: "dilewati", error: DITAHAN_KREDIT }));
+    if (siap.length === 0) return { results: ditahan, sent: 0, unknown: 0, rejected: 0 };
     // E7: sesi pengirim dibuktikan hidup SEBELUM klaim pertama; gagal = batal tanpa satu klaim pun.
     const sesiMati = await cekSesiBacaSaja(session);
     if (sesiMati) return { results: [], sent: 0, unknown: 0, rejected: 0, error: sesiMati };
 
-    const results: SendResult[] = [];
+    const results: SendResult[] = [...ditahan];
     let diperiksa = 0;
     /** Sesi sistem untuk lepas/pulih batas GT Hit List: dicari sekali per kiriman, hanya bila dibutuhkan. */
     let sesiBatas: Promise<AccurateTarget | string> | null = null;
@@ -328,7 +333,7 @@ export async function sendQueuedInvoices(
             WITH c AS (
                 UPDATE invoice_outbox SET state = 'sending', attempts = attempts + 1, updated_at = now(),
                     payload = CASE WHEN ${options.invoiceDate ? 1 : 0} = 1 THEN ${JSON.stringify(payload)}::jsonb ELSE payload END
-                WHERE order_id = ${row.orderId} AND state = 'queued' AND payload = ${JSON.stringify(row.payload)}::jsonb
+                WHERE order_id = ${row.orderId} AND state = 'queued' AND NOT tahan_kredit AND payload = ${JSON.stringify(row.payload)}::jsonb
                 RETURNING order_id, attempts, payload),
             e AS (
                 INSERT INTO invoice_outbox_event (order_id, jenis, state_from, state_to, actor, detail)

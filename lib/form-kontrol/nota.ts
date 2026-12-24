@@ -47,6 +47,8 @@ export type NotaToko = {
     bayar: BayarNota[];
     /** Daftar dari Accurate lebih panjang dari batas baca — angka mungkin kurang. */
     terpotong: boolean;
+    /** Kode pelanggan Accurate toko ini di divisi rutenya. */
+    customerNo?: string;
 };
 
 export const SISA_MIN = 0.5;
