@@ -17,8 +17,8 @@ const RINGKASAN_KASIR = { ok: true, tanggal: "2026-10-17", sekarang: "2026-10-17
     hariBelumDitutup: { jumlah: 3, tanggal: ["2026-10-14", "2026-10-16", "2026-10-17"], jendela: [] } };
 const VERIFY = { ok: true, checked: 100, summary: { cocok: 98, selisih: 1, dijelaskan: 1, "tak-terperiksa": 0 }, rows: [] };
 
-/** Uang COD (Kasir), nota asli (Incaso), dan tindak lanjut (OM): paket pengiriman Q174-Q190. */
-const mockPengiriman = (page: Page) => page.route((url) => url.pathname === "/api/pengiriman", (route) => route.fulfill(json({ ok: true, jumlah: 0, jalan: 0 })));
+/** Pengiriman (uang COD Kasir, nota asli Incaso, tindak lanjut OM; Q174-Q190) dan Penutupan hari: nol, tanpa menunggu server. */
+const mockTugasNol = (page: Page) => page.route((url) => ["/api/pengiriman", "/api/tutup-hari"].includes(url.pathname), (route) => route.fulfill(json({ ok: true, jumlah: 0, jalan: 0 })));
 
 async function mockFakturist(page: Page, verify: () => ReturnType<typeof json>) {
     await page.route("**/api/invoice-outbox", (route) => route.fulfill(json(OUTBOX)));
@@ -94,7 +94,7 @@ test("mobile: two-column tiles, shortcuts and no horizontal scroll", async ({ pa
 test("S7-3: profil Beranda mengikuti ★ grup utama (SPV, OM, Kasir, Manager); grup custom / tanpa grup = tebakan izin", async ({ page }) => {
     await page.route("**/api/off-program-control/batches", (route) => route.fulfill(json({ batches: [{ noPengajuan: "OFF-A-1", principleName: "PRINCIPLE A", supervisorName: "SPV A", status: "Submitted to SM", smStatus: "Waiting Review" }] })));
     await page.route("**/api/admin/users/permissions", (route) => route.fulfill(json({ users: [] })));
-    await mockPengiriman(page);
+    await mockTugasNol(page);
     const tugas = page.getByRole("region", { name: /Perlu tindakan/ });
     const buka = async (query: string) => {
         await page.goto(`/${query}`);
@@ -128,7 +128,7 @@ test("K3: profil Kasir — tiga tile dari ringkasan; belum terbaca bukan 0 dan b
     const urls: string[] = [];
     let jawab: () => ReturnType<typeof json> = () => json(RINGKASAN_KASIR);
     await page.route((url) => url.pathname === "/api/kasir/ringkasan", (route) => { urls.push(route.request().url()); return route.fulfill(jawab()); });
-    await mockPengiriman(page);
+    await mockTugasNol(page);
     const tugas = page.getByRole("region", { name: /Perlu tindakan/ });
     const tile = (nama: RegExp) => tugas.getByRole("link", { name: nama });
 
