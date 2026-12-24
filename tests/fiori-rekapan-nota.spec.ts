@@ -144,7 +144,7 @@ test.describe("Wave harian", () => {
             const ok = main.getByRole("status").filter({ hasText: "87 nota baru masuk daftar tunggu 06/10/2026" });
             await expect(ok).toBeVisible();
             await expect(ok).toContainText("315 nota di file · 225 sudah ada di daftar tunggu, dilewati · 1 berubah sebelum masuk wave, diganti isi terbaru");
-            await expect(ok).toContainText("File ini pernah diunggah; diproses ulang per nota.");
+            await expect(ok).toContainText("File ini sudah pernah diunggah; notanya diperiksa lagi satu per satu.");
             await expect(ok).toContainText("2 sudah terisi dari file yang lebih baru, tidak ditimpa");
             const selisih = main.getByText("2 nota berubah setelah masuk wave.");
             await expect(selisih).toBeVisible();

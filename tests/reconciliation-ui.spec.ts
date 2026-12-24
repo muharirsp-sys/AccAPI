@@ -211,7 +211,7 @@ test("runs GODREJ, RECKITT, and CUSSONS Pembelian reconciliation, resets princip
   await page.getByLabel("GRN Status Report GODREJ").setInputFiles(csv("grn-status.csv"));
   await page.getByRole("button", { name: "Jalankan rekonsiliasi" }).click();
   expect(purchaseCalled).toBe(true);
-  await expect(page.getByLabel("Saring status")).toHaveValue("ISSUES_ONLY");
+  await expect(page.getByLabel("Filter status")).toHaveValue("ISSUES_ONLY");
   await expect(page.getByText("INVGTS2505-0098-00877", { exact: true })).toBeVisible();
   await expect(page.getByText("INVGTS2505-0098-00876", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Qty: Accurate 3, GODREJ 5 (Accurate kurang 2)", { exact: true })).toBeVisible();
@@ -257,7 +257,7 @@ test("runs GODREJ, RECKITT, and CUSSONS Pembelian reconciliation, resets princip
   await reckittFile.setInputFiles(csv("txn-compinv-dtl.csv"));
   await page.getByRole("button", { name: "Jalankan rekonsiliasi" }).click();
   expect(reckittCalled).toBe(true);
-  await expect(page.getByLabel("Saring status")).toHaveValue("ISSUES_ONLY");
+  await expect(page.getByLabel("Filter status")).toHaveValue("ISSUES_ONLY");
   await expect(page.getByText("2100000077", { exact: true })).toBeVisible();
   await expect(page.getByText("2100000076", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Qty: Accurate 3, RECKITT 5 (Accurate kurang 2)", { exact: true })).toBeVisible();
@@ -317,7 +317,7 @@ test("runs GODREJ, RECKITT, and CUSSONS Pembelian reconciliation, resets princip
   await cussonsFile.setInputFiles(csv("txn-compinv-dtl-cussons.csv"));
   await page.getByRole("button", { name: "Jalankan rekonsiliasi" }).click();
   expect(cussonsCalled).toBe(true);
-  await expect(page.getByLabel("Saring status")).toHaveValue("ISSUES_ONLY");
+  await expect(page.getByLabel("Filter status")).toHaveValue("ISSUES_ONLY");
   await expect(page.getByText("110000077", { exact: true })).toBeVisible();
   await expect(page.getByText("110000076", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Qty: Accurate 3, CUSSONS 5 (Accurate kurang 2)", { exact: true })).toBeVisible();
@@ -373,7 +373,7 @@ test("runs SHINZUI Return reconciliation with focused issues and export", async 
   await page.getByLabel("PenjualanInvoice SHINZUI").setInputFiles(xlsx("penjualan-invoice.xlsx"));
   await page.getByRole("button", { name: "Jalankan rekonsiliasi" }).click();
   expect(returnCalled).toBe(true);
-  await expect(page.getByLabel("Saring status")).toHaveValue("ISSUES_ONLY");
+  await expect(page.getByLabel("Filter status")).toHaveValue("ISSUES_ONLY");
   await expect(page.getByText("INVGTS2505-0098-00877", { exact: true })).toBeVisible();
   await expect(page.getByText("CUST-02", { exact: true })).toBeVisible();
   await expect(page.getByText("ACC-02 / SHZ-02", { exact: true })).toBeVisible();
@@ -474,7 +474,7 @@ test("runs KINO, GODREJ, and CUSSONS Return reconciliation and resets when switc
   await page.getByRole("button", { name: "Jalankan rekonsiliasi" }).click();
 
   expect(returnCalled).toBe(true);
-  await expect(page.getByLabel("Saring status")).toHaveValue("ISSUES_ONLY");
+  await expect(page.getByLabel("Filter status")).toHaveValue("ISSUES_ONLY");
   await expect(page.getByText("INVGTS2505-0098-00877", { exact: true })).toBeVisible();
   await expect(page.getByText("INVGTS2505-0098-00876", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("columnheader", { name: "Pajak KINO" })).toBeVisible();
@@ -559,7 +559,7 @@ test("runs KINO, GODREJ, and CUSSONS Return reconciliation and resets when switc
   await page.getByRole("button", { name: "Jalankan rekonsiliasi" }).click();
 
   expect(godrejReturnCalled).toBe(true);
-  await expect(page.getByLabel("Saring status")).toHaveValue("ISSUES_ONLY");
+  await expect(page.getByLabel("Filter status")).toHaveValue("ISSUES_ONLY");
   await expect(page.getByText("INVGTS2505-0098-00877", { exact: true })).toBeVisible();
   await expect(page.getByText("INVGTS2505-0098-00876", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("columnheader", { name: "Pajak GODREJ" })).toBeVisible();
@@ -632,7 +632,7 @@ test("runs KINO, GODREJ, and CUSSONS Return reconciliation and resets when switc
   await runButton.click();
 
   expect(cussonsReturnCalled).toBe(true);
-  await expect(page.getByLabel("Saring status")).toHaveValue("ISSUES_ONLY");
+  await expect(page.getByLabel("Filter status")).toHaveValue("ISSUES_ONLY");
   await expect(page.getByText("CN26000123", { exact: true })).toBeVisible();
   await expect(page.getByText("Data tidak ditemukan di CUSSONS.", { exact: true })).toBeVisible();
   await expect(page.getByText("INVGTS2505-0098-00876", { exact: true })).toHaveCount(0);
@@ -705,7 +705,7 @@ test("runs HEINZ Return with HEADER and DETAIL then resets all three files", asy
 
   await run.click();
   expect(heinzCalled).toBe(true);
-  await expect(page.getByLabel("Saring status")).toHaveValue("ISSUES_ONLY");
+  await expect(page.getByLabel("Filter status")).toHaveValue("ISSUES_ONLY");
   await expect(page.getByText("CN-024277", { exact: true })).toBeVisible();
   await expect(page.getByText("Qty: Accurate 3, HEINZ 5 (Accurate kurang 2)", { exact: true })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Pajak HEINZ" })).toBeVisible();
@@ -785,7 +785,7 @@ test("shows the progressive reconciliation workflow", async ({
     page.getByRole("columnheader", { name: "Kelas transaksi" }),
   ).toHaveCount(0);
   await expect(page.getByText(/baris dipilih/)).toHaveCount(0);
-  await expect(page.getByLabel("Saring status")).toHaveValue("ISSUES_ONLY");
+  await expect(page.getByLabel("Filter status")).toHaveValue("ISSUES_ONLY");
   await expect(
     page.getByRole("heading", { name: "Temuan yang perlu diperiksa" }),
   ).toBeVisible();
@@ -807,9 +807,9 @@ test("shows the progressive reconciliation workflow", async ({
   await expect(
     page.getByText("Accurate: 3 · KINO: 6", { exact: true }),
   ).toBeVisible();
-  await page.getByLabel("Saring status").selectOption("ALL");
+  await page.getByLabel("Filter status").selectOption("ALL");
   await expect(page.getByText("KINO-OK", { exact: true })).toBeVisible();
-  await page.getByLabel("Saring status").selectOption("INVALID_DATA");
+  await page.getByLabel("Filter status").selectOption("INVALID_DATA");
   await expect(
     page.getByText("Tidak ada hasil untuk filter ini."),
   ).toBeVisible();
@@ -843,7 +843,7 @@ test("shows the progressive reconciliation workflow", async ({
     .setInputFiles(xlsx("accurate.xlsx"));
   await page.getByLabel("Sales Detail KINO").setInputFiles(xlsx("kino.xlsx"));
   await page.getByRole("button", { name: "Jalankan rekonsiliasi" }).click();
-  await expect(page.getByLabel("Saring status")).toHaveValue("ALL");
+  await expect(page.getByLabel("Filter status")).toHaveValue("ALL");
   await expect(
     page.getByRole("heading", { name: "Semua data cocok" }),
   ).toBeVisible();
@@ -934,7 +934,7 @@ test("shows the progressive reconciliation workflow", async ({
   await expect(
     page.getByText("Accurate: 3 · MOTASA: 6", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByLabel("Saring status")).toHaveValue("ISSUES_ONLY");
+  await expect(page.getByLabel("Filter status")).toHaveValue("ISSUES_ONLY");
   await expect(
     page.getByText("Jumlah: Accurate 3, MOTASA 6 (Accurate kurang 3)", {
       exact: true,
@@ -1002,7 +1002,7 @@ test("shows the progressive reconciliation workflow", async ({
     route.fulfill({ json: cussonsResult }),
   );
   await page.getByRole("button", { name: "Jalankan rekonsiliasi" }).click();
-  await expect(page.getByLabel("Saring status")).toHaveValue("ISSUES_ONLY");
+  await expect(page.getByLabel("Filter status")).toHaveValue("ISSUES_ONLY");
   await expect(page.getByText("TI125941", { exact: true })).toBeVisible();
   await expect(
     page.getByText("Data tidak ditemukan di CUSSONS.", { exact: true }),
@@ -1024,6 +1024,6 @@ test("shows the progressive reconciliation workflow", async ({
     "1671-SOP-260000001",
     "TI125941",
   ]);
-  await page.getByLabel("Saring status").selectOption("ALL");
+  await page.getByLabel("Filter status").selectOption("ALL");
   await expect(page.getByText("KINO-OK", { exact: true })).toBeVisible();
 });

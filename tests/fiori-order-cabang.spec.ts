@@ -60,7 +60,7 @@ test("Order Sales: cari pelanggan (jeda 300 ms, min 2 huruf, hanya cabang sendir
     await expect(main.getByText("cabang CABANG A").first()).toBeVisible(NAV); // cakupan dari karyawan Accurate tertaut
     const cari = main.getByLabel("Cari pelanggan");
     await expect(cari).toBeVisible();
-    await expect(main.getByText("Hanya pelanggan cabang CABANG A")).toBeVisible();
+    await expect(main.getByText("Hanya pelanggan cabang Anda, CABANG A.")).toBeVisible();
 
     // Satu huruf: tidak ada permintaan, ada petunjuk.
     await cari.fill("P");
@@ -1468,7 +1468,7 @@ test("Order baru (putaran 2 peninjau #1): dua baris kode+satuan+jumlah sama = am
     await expect(ringkas).toBeVisible(NAV);
     await expect(ringkas.getByRole("progressbar")).toHaveCount(1); // saran kembar digabung
     await expect(ringkas).toContainText("3 / 5 KRT");
-    await expect(ringkas).toContainText("barang yang sama ada di baris 1, 2");
+    await expect(ringkas).toContainText("Barang yang sama ada di baris 1, 2");
     await expect(ringkas.getByRole("button")).toHaveCount(0);
     await expect(b1.getByRole("group", { name: "Promo hampir tercapai barang 1" })).toHaveCount(0);
     await expect(b2.getByRole("group", { name: "Promo hampir tercapai barang 2" })).toHaveCount(0);

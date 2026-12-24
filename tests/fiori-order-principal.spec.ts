@@ -321,7 +321,7 @@ test("Validasi: Ditahan utuh paling atas, harga Accurate & selisih, peringatan s
     lambat = true;
     await page.locator(".fi-ftb").getByRole("button", { name: "Muat ulang harga…" }).click();
     await page.getByRole("dialog", { name: /Muat ulang harga Accurate lalu validasi/ }).getByRole("button", { name: "Muat ulang dan validasi" }).click();
-    await expect(main.getByRole("status").filter({ hasText: "Menyegarkan harga Accurate lalu memvalidasi…" })).toBeVisible();
+    await expect(main.getByRole("status").filter({ hasText: "Memuat ulang harga Accurate lalu memvalidasi…" })).toBeVisible();
     await expect(page.locator(".fi-ftb").getByRole("button", { name: "Lanjut ke calon faktur" })).toBeDisabled();
     await expect(main.getByRole("status").filter({ hasText: "Harga dimuat ulang: 3 barang, 12 baris harga." })).toBeVisible();
     expect(kirim.filter((k) => k.path === "/api/principal-order/validate").at(-1)?.query).toBe("?id=b1&prices=1");

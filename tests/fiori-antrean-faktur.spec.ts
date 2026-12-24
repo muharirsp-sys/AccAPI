@@ -127,7 +127,7 @@ test("Daftar: kartu = saringan, jawaban Accurate terbaca, mengirim > 15 mnt, gal
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/antrean-faktur", NAV);
     const main = page.locator("main");
-    const tabel = main.getByRole("table", { name: "Antrean" });
+    const tabel = main.getByRole("table", { name: "Antrean", exact: true });
     await expect(tabel.getByRole("columnheader", { name: "Jawaban Accurate" })).toBeVisible(NAV);
     // Kalimat, bukan JSON mentah / catatan teknis.
     // Kolom Jawaban Accurate (salinan pop-in tersembunyi di kolom pertama tidak dihitung).
@@ -173,7 +173,7 @@ test("Daftar: kartu = saringan, jawaban Accurate terbaca, mengirim > 15 mnt, gal
     opsi.list = undefined;
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/antrean-faktur", NAV);
-    await expect(main.getByRole("list", { name: "Antrean" })).toContainText("SO-B-002", NAV);
+    await expect(main.getByRole("list", { name: "Antrean", exact: true })).toContainText("SO-B-002", NAV);
     await expect(main.getByRole("button", { name: "Selesaikan SO SO-A-003" }).last()).toBeVisible();
     await noOverflow(page);
     await page.screenshot({ path: "test-results/antrean-faktur/ponsel.png", fullPage: true });
@@ -187,7 +187,7 @@ test("Kirim: dialog dari pratinjau server; yang dikirim = orderIds HASIL PRATINJ
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto("/antrean-faktur", NAV);
     const main = page.locator("main");
-    await expect(main.getByRole("table", { name: "Antrean" })).toBeVisible(NAV);
+    await expect(main.getByRole("table", { name: "Antrean", exact: true })).toBeVisible(NAV);
 
     // Pilihan satu baris → pratinjau menerima orderId itu + tanggal faktur.
     await main.getByRole("checkbox", { name: "Pilih SO SO-A-002" }).check();
@@ -668,5 +668,5 @@ test("Verifikasi balik: selisih terbuka terlihat; Terima sales/Cabut tetap; draf
     await page.goto("/antrean-faktur", NAV);
     await expect(sek.getByRole("alert")).toContainText("Salinan faktur tidak terbaca", NAV);
     await expect(sek).not.toContainText("Tidak ada selisih");
-    await expect(main.getByRole("table", { name: "Antrean" })).toContainText("SO-A-001");
+    await expect(main.getByRole("table", { name: "Antrean", exact: true })).toContainText("SO-A-001");
 });

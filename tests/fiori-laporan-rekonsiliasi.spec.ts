@@ -180,7 +180,7 @@ test.describe("Rekonsiliasi", () => {
         await expect(hasil.getByRole("row")).toHaveCount(3); // 2 masalah (saringan bawaan)
         await expect(hasil).toContainText("Data KINO tidak ditemukan");
         await expect(hasil).not.toContainText("KN01387");
-        await expect(main.getByLabel("Saring status")).toHaveValue("ISSUES_ONLY");
+        await expect(main.getByLabel("Filter status")).toHaveValue("ISSUES_ONLY");
         await main.getByRole("group", { name: "Filter hasil" }).getByRole("button", { name: /^Semua/ }).click();
         await expect(hasil.getByRole("row")).toHaveCount(4);
         await page.screenshot({ path: "test-results/fiori-rekonsiliasi-hasil.png", fullPage: true });
