@@ -16,7 +16,7 @@ import { Check, FileText, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { Button, EmptyState, MessageStrip, ObjectPageHeader, ResponsiveTable, Section, StatusBadge, type Column } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { isianPolos } from "@/lib/angka-lokal";
-import { hariIniWita, sebabHttp } from "@/lib/tampil";
+import { hariIniWita, sebabHttp, tanggalWita } from "@/lib/tampil";
 import { bacaAngka } from "../pilihan";
 import { kirimApi, send } from "../Summary";
 
@@ -90,7 +90,7 @@ export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
         const d = r.body.doc as Doc;
         setDoc(d);
         setPesan({ tone: "pos", teks: `${surat.length} surat dibaca: ${d.item_rules.length} baris aturan, ${d.flags.filter(MENAHAN).length} peringatan perlu dijawab`
-            + (r.body.pembanding ? `; baris yang sama dengan Summary disetujui ${r.body.pembanding.pada.slice(0, 10)} tidak ditanya lagi.` : ".") });
+            + (r.body.pembanding ? `; baris yang sama dengan Summary yang disetujui ${tanggalWita(r.body.pembanding.pada)} tidak ditanyakan lagi.` : ".") });
     }
 
     /** Ubah satu rule (nilai dari surat) tanpa mengubah rule lain; peringatan baru hilang bila pemilik menekan "Sudah benar". */
@@ -121,7 +121,7 @@ export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
         setSibuk("setujui");
         const r = await send("POST", "/summary/program/setujui", { doc, token, principal: nama });
         setSibuk(null);
-        if (r.ok) { setDisetujui(true); setPesan({ tone: "pos", teks: "Summary disetujui. Unduh Form final; baris yang sama tidak ditanya lagi bulan depan." }); }
+        if (r.ok) { setDisetujui(true); setPesan({ tone: "pos", teks: "Summary disetujui. Unduh Form final; baris yang sama tidak ditanyakan lagi bulan depan." }); }
         else setPesan({ tone: "neg", teks: r.error });
     }
 
@@ -129,7 +129,7 @@ export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
         { key: "surat", header: "Surat", secondary: true, cell: (r) => <span className="fi-mono fi-small">{noSurat(r.program_id)}</span> },
         { key: "barang", header: "Barang", cell: (r) => <>{r.barang.nama_di_surat}<div className="fi-small fi-subtle">{r.barang.kode_barang.length} kode · {r.barang.kelompok_barang}</div></> },
         { key: "ketentuan", header: "Ketentuan", cell: (r) => `${r.ketentuan.min ?? "tanpa minimum"}${r.ketentuan.max ? `–${r.ketentuan.max}` : ""} ${r.ketentuan.satuan ?? ""}` },
-        { key: "benefit", header: "Benefit", cell: (r) => r.benefit.teks_tampilan },
+        { key: "benefit", header: "Manfaat", cell: (r) => r.benefit.teks_tampilan },
         { key: "tanda", header: "Peringatan", align: "end", cell: (r) => { const n = tahan.filter((f) => f.rule_id === r.rule_id).length; return n ? <StatusBadge tone="warn">{n}</StatusBadge> : null; } },
     ];
     const status = !doc ? <StatusBadge tone="neu">Belum dibaca</StatusBadge> : disetujui ? <StatusBadge tone="pos">Disetujui</StatusBadge>
@@ -141,17 +141,17 @@ export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
                 title={`Summary Program On Faktur${nama ? ` · ${nama}` : ""}`} status={status}
                 attributes={doc ? [{ label: "Surat", value: new Set(doc.programs.map((p) => p.no_surat)).size }, { label: "Baris aturan", value: doc.item_rules.length },
                     { label: "Peringatan", value: tahan.length }] : undefined} />
-            {sibuk === "baca" && <MessageStrip tone="info" title="Membaca surat…">Tiga pembaca membaca setiap surat; surat besar dibaca per halaman. Bisa beberapa menit; jangan tutup halaman ini.</MessageStrip>}
+            {sibuk === "baca" && <MessageStrip tone="info" title="Membaca surat…">Setiap surat dibaca tiga kali lalu hasilnya dibandingkan. Bisa beberapa menit, jangan tutup halaman ini.</MessageStrip>}
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.teks} onClose={() => setPesan(null)} />}
 
-            <Section title="Principal dan surat" subtitle="master barang principal dipakai memilih kode barang">
+            <Section title="Principal dan surat" subtitle="master barang principal dipakai untuk mencari kode barang">
                 <div className="fi-sect-in">
                     {principles.status === "galat" && <MessageStrip tone="neg" title="Daftar principal tidak bisa dimuat.">{principles.error}</MessageStrip>}
                     <div className="fi-formgrid">
                         <FormField label="Principal">{(a11y) => <select {...a11y} className="fi-input" value={principal} onChange={(e) => { setPrincipal(e.target.value); setToken(""); }}><option value="">Pilih principal</option>{Object.entries(principles.data ?? {}).map(([id, p]) => <option key={id} value={id}>{p.name}</option>)}</select>}</FormField>
                         <div style={{ alignSelf: "end" }}><Button busy={sibuk === "master"} disabled={!principal || !bolehUbah} disabledReason={bolehUbah ? "Pilih principal dulu" : "Butuh izin ubah Summary"} onClick={() => void pakaiMaster()}>Pakai master principal ini</Button></div>
                         <FormField label="Surat program (PDF / JPG / PNG, boleh beberapa)">{(a11y) => <input {...a11y} className="fi-input" type="file" multiple accept="application/pdf,image/jpeg,image/png" disabled={!token || sibuk === "baca"} onChange={(e) => setSurat([...(e.target.files ?? [])])} />}</FormField>
-                        <FormField label="Tanggal proses" help="Menentukan program yang sudah lewat dan tenggat klaim.">{(a11y) => <input {...a11y} className="fi-input" type="date" value={tanggal} onChange={(e) => setTanggal(e.target.value)} />}</FormField>
+                        <FormField label="Tanggal proses" help="Menentukan program yang sudah lewat dan batas waktu klaim.">{(a11y) => <input {...a11y} className="fi-input" type="date" value={tanggal} onChange={(e) => setTanggal(e.target.value)} />}</FormField>
                     </div>
                     <div className="fi-btnrow"><Button variant="primary" icon={<Upload className="fi-icon" aria-hidden />} busy={sibuk === "baca"} disabled={!token || !surat.length || !bolehUbah}
                         disabledReason={!token ? "Pakai master principal dulu" : "Pilih surat dulu"} onClick={() => void baca()}>Baca surat</Button></div>
@@ -159,7 +159,7 @@ export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
             </Section>
 
             {doc && (
-                <Section title="Peringatan" subtitle={tahan.length ? "jawab semua sebelum Setujui: betulkan nilainya bila salah, lalu tekan Sudah benar" : "tidak ada yang perlu dijawab"}>
+                <Section title="Peringatan" subtitle={tahan.length ? "jawab semuanya sebelum menyetujui: betulkan nilai yang salah, lalu tekan Sudah benar" : "tidak ada yang perlu dijawab"}>
                     <div className="fi-sect-in">
                         {!tahan.length && <EmptyState title="Semua peringatan sudah dijawab" message="Periksa pratinjau Form, lalu Setujui." />}
                         {tahan.map((f, i) => {
@@ -185,7 +185,7 @@ export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
                                 </article>
                             );
                         })}
-                        {info.length > 0 && <details><summary className="fi-small" style={{ cursor: "pointer" }}>{info.length} catatan info (tidak menahan)</summary><ul className="fi-small">{info.map((f, i) => <li key={i}>{f.pesan}</li>)}</ul></details>}
+                        {info.length > 0 && <details><summary className="fi-small" style={{ cursor: "pointer" }}>{info.length} catatan lain (tidak perlu dijawab)</summary><ul className="fi-small">{info.map((f, i) => <li key={i}>{f.pesan}</li>)}</ul></details>}
                     </div>
                 </Section>
             )}
@@ -196,7 +196,7 @@ export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
             )}
 
             {doc && (
-                <Section title="Form" subtitle={disetujui ? "sudah disetujui" : tahan.length ? `Setujui terkunci: ${tahan.length} peringatan belum dijawab` : "siap disetujui"}>
+                <Section title="Form" subtitle={disetujui ? "sudah disetujui" : tahan.length ? `belum bisa disetujui: ${tahan.length} peringatan belum dijawab` : "siap disetujui"}>
                     <div className="fi-sect-in fi-btnrow">
                         <Button icon={<FileText className="fi-icon" aria-hidden />} busy={sibuk === "form"} onClick={() => void bukaForm()}>{disetujui ? "Unduh Form final" : "Pratinjau Form"}</Button>
                         {!disetujui && <Button variant="primary" icon={<ShieldCheck className="fi-icon" aria-hidden />} busy={sibuk === "setujui"} disabled={!bolehUbah || tahan.length > 0}
@@ -207,7 +207,7 @@ export default function SummaryProgram({ permKeys }: { permKeys: string[] }) {
 
             {doc && (
                 <ConfirmDialog open={keluar !== null} onClose={() => setKeluar(null)} tag="Periode lewat" tone="negative" title={`Keluarkan ${noSurat(keluar)} dari Summary ini?`}
-                    description="Program periode lalu tanpa surat perpanjangan tidak ikut Form dan Setujui bulan ini."
+                    description="Program ini tidak akan masuk Form bulan ini. Keluarkan bila tidak ada surat perpanjangannya."
                     facts={[["Program", doc.programs.find((p) => p.program_id === keluar)?.nama_program ?? ""],
                         ["Baris aturan dibuang", doc.item_rules.filter((r) => r.program_id === keluar).length],
                         ["Peringatan dibuang", doc.flags.filter((f) => f.program_id === keluar).length]]}
