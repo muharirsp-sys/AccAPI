@@ -41,12 +41,12 @@ export async function POST(req: NextRequest) {
     try {
         body = await req.json();
     } catch {
-        return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+        return NextResponse.json({ error: "Data yang dikirim tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
     const spvName = body.spvName?.trim();
     const smName = body.smName?.trim();
     if (!spvName || !smName) {
-        return NextResponse.json({ error: "spvName dan smName wajib diisi" }, { status: 400 });
+        return NextResponse.json({ error: "Nama SPV dan nama SM wajib diisi." }, { status: 400 });
     }
 
     const now = new Date();
@@ -70,7 +70,7 @@ export async function DELETE(req: NextRequest) {
     if (gate.response) return gate.response;
 
     const id = req.nextUrl.searchParams.get("id");
-    if (!id) return NextResponse.json({ error: "id wajib diisi" }, { status: 400 });
+    if (!id) return NextResponse.json({ error: "Baris yang dihapus tidak dikenali. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
 
     await db.delete(smSpvAssignment).where(eq(smSpvAssignment.id, id));
     return NextResponse.json({ ok: true });

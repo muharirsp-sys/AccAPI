@@ -107,12 +107,12 @@ export async function POST(req: NextRequest) {
     try {
         body = await req.json();
     } catch {
-        return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+        return NextResponse.json({ error: "Data yang dikirim tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
 
     const spvName = body.spvName?.trim();
     if (!body.salesCode || !body.principle || !body.periodMonth || !body.periodYear || !spvName) {
-        return NextResponse.json({ error: "salesCode, principle, periodMonth, periodYear, spvName wajib" }, { status: 400 });
+        return NextResponse.json({ error: "Kode sales, principal, periode, dan nama SPV wajib diisi." }, { status: 400 });
     }
 
     const now = new Date();
@@ -158,7 +158,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (syncedCount === 0) {
-        return NextResponse.json({ error: "Baris target tidak ditemukan" }, { status: 404 });
+        return NextResponse.json({ error: "Baris target tidak ditemukan. Muat ulang halaman." }, { status: 404 });
     }
 
     return NextResponse.json({ synced: syncedCount, spvName });

@@ -70,19 +70,19 @@ const isiDraf = (d: Draf) => Object.keys(d.support).length + Object.keys(d.statu
 const statusLama = (r: ApiRow) => r.statusInsentif ?? "distributor_principle";
 const labelStatus = (s: string) => LABEL_STATUS[s] ?? s;
 /** "HTTP 500" mentah tidak tampil (aturan 5 brief); pesan server tetap. */
-const sebabMuat = (e?: string) => (e && !/^HTTP \d+$/.test(e) ? e : "Server tidak memberi jawaban yang valid.");
+const sebabMuat = (e?: string) => (e && !/^HTTP \d+$/.test(e) ? e : "Jawaban server tidak terbaca.");
 
 /** Akibat tiap Status Insentif (pesan konfirmasi lama): efeknya bukan cuma baris itu. */
 const EFEK_STATUS: Record<string, string> = {
-    principle: "Principle: insentif baris itu jadi Rp 0 dan keluar dari penyebut mix, sehingga nominal principal LAIN pada salesman yang sama ikut naik.",
-    distributor: "Distributor: support principle diabaikan untuk baris itu; distributor bayar penuh.",
-    distributor_principle: "Distributor + Principle: baris itu ikut skema dan support principle dikurangkan dari pool.",
+    principle: "Principle: insentif baris itu jadi Rp 0 dan principal itu tidak ikut dihitung lagi, sehingga nominal principal lain pada salesman yang sama ikut naik.",
+    distributor: "Distributor: support principal tidak dikurangkan untuk baris itu, distributor membayar penuh.",
+    distributor_principle: "Distributor + Principle: baris itu ikut insentif dan support principal dikurangkan dari dana insentif.",
 };
 
 /** Server MENJAWAB menolak: endpoint memvalidasi seluruh payload sebelum menulis, jadi tidak ada yang berubah. */
 class Ditolak extends Error {}
 /** Tanpa jawaban (jaringan putus): permintaan mungkin sudah sampai dan tertulis — hasilnya tidak pasti. */
-const PUTUS = "Koneksi ke server terputus sebelum ada jawaban; hasilnya tidak pasti. Muat ulang untuk memeriksa sebelum menyimpan lagi.";
+const PUTUS = "Koneksi terputus sebelum server menjawab, jadi belum pasti tersimpan. Muat ulang untuk memeriksa sebelum menyimpan lagi.";
 
 async function kirim(url: string, method: "POST" | "PATCH", body: unknown, cadangan: string) {
     const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
@@ -135,7 +135,7 @@ function ExcelSupport({ kind, templateRows, fileName, knownKeys, disabledReason,
             // dilewati (tidak ada di periode) tidak ditulis, jadi angkanya tidak boleh membatalkan impor (sama dengan progres).
             const bad = parsed.filter((r) => knownKeys.has(`${r.key}|${r.principle}`) && (!Number.isFinite(r.supportAmount) || r.supportAmount < 0));
             if (bad.length) {
-                onPesan({ tone: "neg", teks: `${bad.length} baris di Excel support ${apa} bernilai tidak valid (mis. ${bad[0].key}/${bad[0].principle}). Tidak ada yang diisi.` });
+                onPesan({ tone: "neg", teks: `${bad.length} baris di Excel support ${apa} nominalnya salah (mis. ${bad[0].key}/${bad[0].principle}). Tidak ada yang diisi.` });
                 return;
             }
             const values: Record<string, string> = {};
@@ -146,13 +146,13 @@ function ExcelSupport({ kind, templateRows, fileName, knownKeys, disabledReason,
                 else unknown.push(k);
             }
             if (Object.keys(values).length === 0) {
-                onPesan({ tone: "neg", teks: `Tidak ada baris Excel support ${apa} yang cocok dengan periode ini. Cek kolom kunci dan Principal, atau unduh templatenya dulu.` });
+                onPesan({ tone: "neg", teks: `Tidak ada baris Excel support ${apa} yang cocok dengan periode ini. Periksa kolom ${kind === "sales" ? "Kode Salesman" : "Nama SPV"} dan Principal, atau unduh templatenya dulu.` });
                 return;
             }
             onLoaded(values);
             onPesan({
                 tone: "info",
-                teks: `${Object.keys(values).length} baris support ${apa} terisi dari Excel sebagai draf; periksa lalu Simpan & hitung ulang.`
+                teks: `${Object.keys(values).length} baris support ${apa} terisi dari Excel dan belum disimpan. Periksa, lalu tekan Simpan & hitung ulang.`
                     + (unknown.length ? ` ${unknown.length} baris dilewati (tidak ada di periode ini).` : ""),
             });
         } catch (err) {
@@ -273,12 +273,12 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
     const kunciIsiSupport = !izinSupport ? "Butuh izin isi support" : memuat ? tunggu : undefined;
     const kunciIsiStatus = !izinTarget ? "Butuh izin unggah target" : memuat ? tunggu : undefined;
     const kunciIsiSpv = !izinSupport ? "Butuh izin isi support" : memuat || spvLoad.status === "memuat" ? tunggu : undefined;
-    const kunciIkut = !izinTarget || !izinLihatSemua ? "Hanya admin/Finance dengan izin unggah target yang boleh mengubah hitungan principal SPV"
+    const kunciIkut = !izinTarget || !izinLihatSemua ? "Hanya admin atau Finance yang punya izin unggah target yang boleh mengubah hitungan SPV"
         : ikutLoad.status === "galat" && !ikutLoad.data ? "Status hitungan SPV belum berhasil dimuat"
             : memuat || ikutLoad.status === "memuat" ? tunggu : undefined;
     const isianSalah = gtRows.filter((r) => Number.isNaN(angka(nilaiSupport(r)))).length + pairs.filter((p) => Number.isNaN(angka(nilaiSpv(p)))).length;
     const alasanSimpan = nPerubahan === 0 ? "Belum ada perubahan"
-        : isianSalah ? `${isianSalah} isian support bukan angka; perbaiki atau kosongkan (= Rp 0) dulu`
+        : isianSalah ? `${isianSalah} isian support bukan angka. Perbaiki atau kosongkan (= Rp 0) dulu`
             : memuat || spvLoad.status === "memuat" ? tunggu : undefined;
 
     const [dlgSimpan, setDlgSimpan] = useState(false);
@@ -331,16 +331,16 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
             const sudah = tersimpan.length ? ` Yang sudah tersimpan: ${tersimpan.join(", ")}.` : "";
             // Hanya penolakan server yang pasti "tidak ada yang diubah"; tanpa jawaban, langkah terakhir mungkin tertulis.
             const teks = ditolak
-                ? (tersimpan.length ? `${sebab}${sudah} Sisanya tetap draf.` : `${sebab} Tidak ada yang diubah.`)
-                : `${sebab}${sudah} Isian tetap draf sampai Anda memeriksanya.`;
+                ? (tersimpan.length ? `${sebab}${sudah} Sisanya belum disimpan dan isiannya tidak hilang.` : `${sebab} Tidak ada yang diubah.`)
+                : `${sebab}${sudah} Isian Anda tidak hilang.`;
             if (tersimpan.length || !ditolak) { muatDash(); muatSpvSup(); }
             setPesan({ tone: "neg", teks });
             throw new Error(teks);
         }
         setDlgSimpan(false);
         setPesan(tidakDitemukan > 0
-            ? { tone: "warn", teks: `Tersimpan ${waktuWita(new Date())} WITA, tetapi ${tidakDitemukan} baris tidak punya target periode ini; statusnya tidak tersimpan. Insentif ${label} dihitung ulang.` }
-            : { tone: "pos", teks: `${n} perubahan tersimpan ${waktuWita(new Date())} WITA; insentif ${label} dihitung ulang.` });
+            ? { tone: "warn", teks: `Tersimpan ${waktuWita(new Date())} WITA, tetapi ${tidakDitemukan} baris tidak punya target periode ini, jadi statusnya tidak tersimpan. Insentif ${label} dihitung ulang.` }
+            : { tone: "pos", teks: `${n} perubahan tersimpan ${waktuWita(new Date())} WITA, insentif ${label} dihitung ulang.` });
         toast.success("Support tersimpan, dihitung ulang");
         muatDash();
         if (ubahSpv.length) muatSpvSup();
@@ -351,9 +351,9 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
         const pakaiFile = !r.aoFile;
         const ke = formatQty(pakaiFile ? r.target.ao : k.gt.aoAmbang);
         await kirim("/api/insentif-sales/targets/ao-file", "PATCH",
-            { salesCode: r.salesCode, principle: r.principle, periodMonth: month, periodYear: year, pakaiFile }, "Gagal mengubah ambang AO.");
+            { salesCode: r.salesCode, principle: r.principle, periodMonth: month, periodYear: year, pakaiFile }, "Gagal mengubah target AO.");
         setDlgAo(null);
-        setPesan({ tone: "pos", teks: `AO ${r.salesCode}/${r.principle} → ÷ ${ke}. Insentif dihitung ulang.` });
+        setPesan({ tone: "pos", teks: `Target AO ${r.salesCode}/${r.principle} sekarang ${ke} outlet. Insentif dihitung ulang.` });
         muatDash();
     }
 
@@ -366,7 +366,7 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
         await kirim("/api/insentif-sales/spv-ikut", "PATCH",
             { spvName: p.spvName, principle: p.principle, periodMonth: month, periodYear: year, ikut: nyala }, "Gagal mengubah hitungan SPV.");
         setDlgIkut(null);
-        setPesan({ tone: "pos", teks: `${p.spvName} / ${p.principle}: ${nyala ? "ikut dihitung" : "dikeluarkan"}. Insentif SPV dihitung ulang.` });
+        setPesan({ tone: "pos", teks: `${p.spvName} / ${p.principle}: ${nyala ? "ikut dihitung untuk SPV" : "tidak dihitung lagi untuk SPV"}. Insentif SPV dihitung ulang.` });
         muatSpvSup(); muatIkut(); muatDash();
     }
 
@@ -396,14 +396,14 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
     );
     const penyebutAo = (r: ApiRow) => (
         <>
-            <span className="fi-tnum">÷ {formatQty(r.ambangAo)}</span>
-            {r.channel === "MT" ? <span className="fi-sub">target baris</span>
-                : !(r.target.ao > 0) ? <span className="fi-sub">Target AO file kosong</span>
-                    : !r.aoFile && r.ambangAo === r.target.ao ? <span className="fi-sub">sudah = target file</span>
+            <span className="fi-tnum">{formatQty(r.ambangAo)} outlet</span>
+            {r.channel === "MT" ? <span className="fi-sub">target baris ini</span>
+                : !(r.target.ao > 0) ? <span className="fi-sub">Target AO di berkas kosong</span>
+                    : !r.aoFile && r.ambangAo === r.target.ao ? <span className="fi-sub">sama dengan target di berkas</span>
                         : (
                             <Button variant="tertiary" aria-pressed={r.aoFile} disabled={Boolean(kunciIsiStatus)} disabledReason={kunciIsiStatus} onClick={() => setDlgAo(r)}
-                                aria-label={`${r.aoFile ? `Kembali ke ${formatQty(k.gt.aoAmbang)}` : `Pakai target file (${formatQty(r.target.ao)})`} untuk ${r.salesCode} ${r.principle}…`}>
-                                {r.aoFile ? `Kembali ke ${formatQty(k.gt.aoAmbang)}…` : `Pakai target file (${formatQty(r.target.ao)})…`}
+                                aria-label={`${r.aoFile ? `Kembali ke ${formatQty(k.gt.aoAmbang)}` : `Pakai target di berkas (${formatQty(r.target.ao)})`} untuk ${r.salesCode} ${r.principle}…`}>
+                                {r.aoFile ? `Kembali ke ${formatQty(k.gt.aoAmbang)}…` : `Pakai target di berkas (${formatQty(r.target.ao)})…`}
                             </Button>
                         )}
         </>
@@ -426,10 +426,10 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
         if (!semuaPrinciple.get(keySpv(p)) && !on) return <span className="fi-small fi-subtle">Otomatis (ada sales Distributor)</span>;
         return (
             <Button variant="secondary" aria-pressed={on} icon={on ? <Check className="fi-icon" aria-hidden /> : undefined} disabled={Boolean(kunciIkut)} disabledReason={kunciIkut}
-                title="Semua sales pasangan ini berstatus Principle, jadi principal ini tidak dihitung untuk SPV kecuali tombol ini dinyalakan."
-                aria-label={`${on ? "Dihitung untuk SPV" : "Hitung untuk SPV"}: ${p.principle} untuk ${p.spvName} walau sales-nya Principle…`}
+                title="Semua sales SPV ini untuk principal ini berstatus Principle, jadi principal ini tidak dihitung untuk SPV kecuali tombol ini dinyalakan."
+                aria-label={`${on ? "Dihitung untuk SPV" : "Hitung untuk SPV"}: ${p.principle} untuk ${p.spvName} walau status sales-nya Principle…`}
                 onClick={() => setDlgIkut(p)}>
-                {on ? "Dihitung untuk SPV…" : "Sales Principle · hitung untuk SPV…"}
+                {on ? "Dihitung untuk SPV…" : "Status sales Principle · hitung untuk SPV…"}
             </Button>
         );
     };
@@ -439,7 +439,7 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
         { key: "principal", header: "Principal", cell: (r) => r.principle },
         { key: "tipe", header: "Tipe", secondary: true, cell: (r) => labelTipe(r.tipeSales) },
         { key: "status", header: "Status insentif", cell: selStatus },
-        { key: "ao", header: "Penyebut Aktif Outlet (AO)", cell: penyebutAo },
+        { key: "ao", header: "Target Aktif Outlet (AO) yang dipakai", cell: penyebutAo },
         { key: "support", header: "Support (Rp)", align: "end", cell: isiSupport },
         { key: "insentif", header: "Insentif (hitung terakhir)", align: "end", cell: insentif },
     ];
@@ -457,7 +457,7 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
             </div>
             <label className="fi-field"><span className="fi-label">Status insentif</span>{selStatus(r)}</label>
             <label className="fi-field"><span className="fi-label">Support (Rp)</span>{isiSupport(r)}</label>
-            <div className="fi-small">Penyebut Aktif Outlet (AO) {penyebutAo(r)}</div>
+            <div className="fi-small">Target Aktif Outlet (AO) yang dipakai {penyebutAo(r)}</div>
         </div>
     );
     const ponselSpv = (p: Pasangan) => (
@@ -475,14 +475,14 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
     const terisiSpv = pairs.filter((p) => angka(nilaiSpv(p)) > 0).length;
     let isi: ReactNode;
     if (!d && dash.status === "galat") {
-        isi = <ErrorState title={dash.error} message="Data kosong tidak ditampilkan karena server belum memberikan hasil yang valid." onRetry={muatDash} />;
+        isi = <ErrorState title={dash.error} message="Datanya belum terbaca, jadi tidak ditampilkan." onRetry={muatDash} />;
     } else if (!d) {
         isi = <Skeleton rows={6} label="Memuat baris support" />;
     } else if (apiRows.length === 0) {
         isi = d.cakupan.dibatasi && !d.cakupan.jumlahKode
-            ? <EmptyState title="Belum ada salesman dalam cakupan Anda" message={`Identitas hierarki Anda: ${d.cakupan.identitas?.role?.toUpperCase() ?? "-"} "${d.cakupan.identitas?.name ?? "belum diisi"}". Tidak ada kode sales yang cocok untuk periode ini.`} />
+            ? <EmptyState title="Belum ada salesman di tim Anda" message={`Akun Anda tercatat sebagai ${d.cakupan.identitas?.role?.toUpperCase() ?? "-"} "${d.cakupan.identitas?.name ?? "belum diisi"}". Tidak ada kode sales yang cocok untuk periode ini.`} />
             : saringanAktif
-                ? <EmptyState title="Tidak ada baris support untuk saringan ini" message="Ubah principal atau cabang, lalu periksa kembali hasilnya." action={<Button onClick={hapusSaringan}>Hapus saringan</Button>} />
+                ? <EmptyState title="Tidak ada baris support untuk filter ini" message="Ubah principal atau cabang, lalu periksa kembali hasilnya." action={<Button onClick={hapusSaringan}>Hapus filter</Button>} />
                 : <EmptyState title={`Target ${label} belum diunggah`} message="Support diisi per baris target, jadi belum ada baris support. Unggah target di Data periode, lalu kembali ke sini."
                     action={hrefData ? <Link className="fi-btn fi-btn--primary" href={hrefData}>Buka Data periode</Link> : undefined} />;
     } else {
@@ -490,11 +490,11 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
             <>
                 {/* No 50: alasan isian nonaktif karena izin TERLIHAT, bukan hanya di title kontrol. */}
                 {(!izinSupport || !izinTarget) && (
-                    <MessageStrip tone="info" title="Sebagian isian baca saja.">
-                        {[!izinSupport && "Support: butuh izin isi support.", !izinTarget && "Status insentif dan penyebut AO: butuh izin unggah target."].filter(Boolean).join(" ")}
+                    <MessageStrip tone="info" title="Sebagian isian hanya bisa dilihat.">
+                        {[!izinSupport && "Support: butuh izin isi support.", !izinTarget && "Status insentif dan target AO: butuh izin unggah target."].filter(Boolean).join(" ")}
                     </MessageStrip>
                 )}
-                <Section title="Support sales" subtitle={`${gtRows.length} baris · ${terisi} bersupport · support memotong pool insentif sebelum persentase pencapaian dikalikan`}
+                <Section title="Support sales" subtitle={`${gtRows.length} baris · ${terisi} sudah diisi · support dikurangkan dari dana insentif, baru dikalikan persen pencapaian`}
                     actions={
                         <ExcelSupport kind="sales" fileName={`support_sales_${month}_${year}.xlsx`} knownKeys={kunciSales} disabledReason={kunciIsiSupport} onPesan={setPesan}
                             templateRows={gtRows.map((r) => ({ key: r.salesCode, label: r.salesName, principle: r.principle, supportAmount: Number(nilaiSupport(r)) || 0 }))}
@@ -502,10 +502,10 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
                     }>
                     <ResponsiveTable<ApiRow> title="Support sales" columns={kolomSales} rows={gtRows} rowKey={keySales} mobileItem={ponselSales}
                         status={dash.status} error={dash.error} onRetry={muatDash}
-                        empty={{ title: "Tidak ada baris GT, TT, atau MT", message: "Support hanya diisi untuk baris berchannel GT, TT, atau MT." }} />
+                        empty={{ title: "Tidak ada baris GT, TT, atau MT", message: "Support hanya diisi untuk baris dengan channel GT, TT, atau MT." }} />
                 </Section>
                 <Section title="Support SPV"
-                    subtitle={savedSpv ? `${pairs.length} pasangan · ${terisiSpv} bersupport. Principal yang rate-nya ditutup penuh keluar dari hitungan SPV dan tidak dibayar distributor; rate principal lain naik` : "per SPV × principal"}
+                    subtitle={savedSpv ? `${pairs.length} pasangan · ${terisiSpv} sudah diisi. Principal yang rate-nya ditutup penuh oleh support tidak dihitung untuk SPV dan tidak dibayar distributor, sehingga rate principal lain naik` : "per SPV × principal"}
                     actions={savedSpv && pairs.length > 0 ? (
                         <ExcelSupport kind="spv" fileName={`support_spv_${month}_${year}.xlsx`} knownKeys={kunciSpv} disabledReason={kunciIsiSpv} onPesan={setPesan}
                             templateRows={pairs.map((p) => ({ key: p.spvName, principle: p.principle, supportAmount: Number(nilaiSpv(p)) || 0 }))}
@@ -514,14 +514,14 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
                     {ikutLoad.status === "galat" && (
                         <div className="fi-sect-in">
                             <MessageStrip tone="neg" title="Status “hitung untuk SPV” belum berhasil dimuat.">
-                                {sebabMuat(ikutLoad.error)} Tombolnya dikunci sampai statusnya terbaca.{" "}
+                                {sebabMuat(ikutLoad.error)} Tombolnya belum bisa dipakai sampai statusnya terbaca.{" "}
                                 <button type="button" className="fi-btn fi-btn--tertiary" onClick={muatIkut}>Coba lagi</button>
                             </MessageStrip>
                         </div>
                     )}
                     {!savedSpv && spvLoad.status === "galat" ? (
                         // Galat bukan nol: menampilkan isian 0 di sini lalu menyimpan akan menimpa support SPV yang sebenarnya.
-                        <ErrorState title="Support SPV belum berhasil dimuat." message={`${sebabMuat(spvLoad.error)} Isian tidak ditampilkan agar nilai tersimpan tidak tertimpa nol.`} onRetry={muatSpvSup} />
+                        <ErrorState title="Support SPV belum berhasil dimuat." message={`${sebabMuat(spvLoad.error)} Isian tidak ditampilkan supaya nilai yang tersimpan tidak terganti nol.`} onRetry={muatSpvSup} />
                     ) : !savedSpv ? <div className="fi-sect-in"><Skeleton rows={3} label="Memuat support SPV" /></div>
                         : (
                             <ResponsiveTable<Pasangan> title="Support SPV" columns={kolomSpv} rows={pairs} rowKey={keySpv} mobileItem={ponselSpv}
@@ -553,11 +553,11 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
         <InsentifRangka
             halaman="support"
             permKeys={permKeys}
-            deskripsi="Support yang ditanggung principal memotong insentif sales dan SPV. Support dan status disimpan sekaligus; penyebut AO dan hitungan SPV tersimpan per baris."
+            deskripsi="Support yang ditanggung principal memotong insentif sales dan SPV. Support dan status disimpan sekaligus. Target AO dan hitungan SPV langsung tersimpan per baris."
             saringan={{ principals: dengan(d?.opsiFilter.principles ?? [], principle), branches: dengan(d?.opsiFilter.branches ?? [], branch) }}
             aksi={
                 <>
-                    {nPerubahan > 0 && <span className="fi-draft"><Pencil className="fi-icon" aria-hidden />Draf belum disimpan</span>}
+                    {nPerubahan > 0 && <span className="fi-draft"><Pencil className="fi-icon" aria-hidden />Perubahan belum disimpan</span>}
                     <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={memuat && Boolean(d)} onClick={() => { muatDash(); muatSpvSup(); muatIkut(); }}>Muat ulang</Button>
                 </>
             }
@@ -579,8 +579,8 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
                 </MessageStrip>
             )}
             {drafTersembunyi > 0 && (
-                <MessageStrip tone="info" title={`${drafTersembunyi} isian draf ada di baris yang tersembunyi saringan dan belum ikut disimpan.`}>
-                    <button type="button" className="fi-btn fi-btn--tertiary" onClick={hapusSaringan}>Hapus saringan</button>
+                <MessageStrip tone="info" title={`${drafTersembunyi} isian belum disimpan ada di baris yang tidak tampil karena filter, jadi tidak ikut tersimpan.`}>
+                    <button type="button" className="fi-btn fi-btn--tertiary" onClick={hapusSaringan}>Hapus filter</button>
                 </MessageStrip>
             )}
             {isi}
@@ -603,10 +603,10 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
                     ...daftarUbah.slice(0, 8),
                     ...(daftarUbah.length > 8 ? [["Lainnya", `${daftarUbah.length - 8} baris lagi`] as [string, ReactNode]] : []),
                     ["Dikirim", dikirim],
-                    ["Bila ditolak", "Server memeriksa seluruh angka sebelum menulis; langkah yang ditolak tidak mengubah apa pun dan isiannya tetap draf."],
-                    ["Akibat", `Insentif ${label} dihitung ulang. Pembayaran yang sudah lunas tetap memakai nominal yang dibayar; selisihnya ditandai di Pembayaran.`],
+                    ["Bila ditolak", "Semua angka diperiksa sebelum disimpan. Bagian yang ditolak tidak mengubah apa pun dan isiannya tidak hilang."],
+                    ["Akibat", `Insentif ${label} dihitung ulang. Pembayaran yang sudah lunas tetap memakai nominal yang dibayar, selisihnya ditandai di Pembayaran.`],
                     // Fakta hari ini (dulu VariantNote BL-33 di dalam dialog; No 80).
-                    ["Riwayat", "Hanya nilai terakhir dan pengisinya yang tersimpan; nilai lama tidak dicatat."],
+                    ["Riwayat", "Hanya nilai terakhir dan pengisinya yang tersimpan. Nilai lama tidak dicatat."],
                 ]}
                 onConfirm={simpan}
             />
@@ -614,13 +614,13 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
             <ConfirmDialog
                 open={ao !== null}
                 onClose={() => setDlgAo(null)}
-                title={ao ? `Nilai AO ${ao.salesCode} / ${ao.principle} terhadap ${ao.aoFile ? "ambang tetap" : "Target AO file"}?` : ""}
-                tag="Penyebut AO"
-                confirmLabel={ao?.aoFile ? `Kembali ke ${formatQty(k.gt.aoAmbang)}` : "Pakai target file"}
+                title={ao ? `Hitung AO ${ao.salesCode} / ${ao.principle} dengan ${ao.aoFile ? "target tetap" : "target di berkas"}?` : ""}
+                tag="Target AO"
+                confirmLabel={ao?.aoFile ? `Kembali ke ${formatQty(k.gt.aoAmbang)}` : "Pakai target di berkas"}
                 facts={ao ? [
-                    ["Penyebut AO", `÷ ${formatQty(ao.ambangAo)} → ÷ ${formatQty(ao.aoFile ? k.gt.aoAmbang : ao.target.ao)}`],
-                    ["Periode", `${label} saja; periode lain dan bulan yang sudah dibayar tidak bergeser`],
-                    ["Akibat", "Penyebut AO baris ini berubah dan nominal AO-nya dihitung ulang. Tersimpan langsung, bukan draf."],
+                    ["Target AO", `${formatQty(ao.ambangAo)} → ${formatQty(ao.aoFile ? k.gt.aoAmbang : ao.target.ao)} outlet`],
+                    ["Periode", `${label} saja. Periode lain dan bulan yang sudah dibayar tidak berubah`],
+                    ["Akibat", "Pencapaian AO baris ini dihitung dengan target baru dan nominal AO-nya dihitung ulang. Langsung tersimpan."],
                 ] : []}
                 onConfirm={() => (ao ? gantiAo(ao) : undefined)}
             />
@@ -634,12 +634,12 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
                 tag="Support SPV"
                 confirmLabel={nyala ? "Hitung untuk SPV" : "Keluarkan dari hitungan"}
                 facts={dlgIkut ? [
-                    ["Dasar", "Semua sales pasangan ini berstatus Principle (sales dibayar principal)"],
+                    ["Dasar", "Semua sales SPV ini untuk principal ini berstatus Principle (dibayar principal)"],
                     ["Akibat", nyala
-                        ? "Principal ini dihitung untuk SPV walau sales-nya Principle. Jumlah principal SPV ini bertambah, sehingga rate per principal-nya ikut berubah."
+                        ? "Principal ini dihitung untuk SPV walau status sales-nya Principle. Jumlah principal SPV ini bertambah, sehingga rate per principal-nya ikut berubah."
                         : "Jumlah principal SPV ini berkurang, sehingga rate per principal-nya ikut berubah."],
-                    ["Periode", `${label} saja; periode lain tidak berubah`],
-                    ["Disimpan", "Langsung, bukan draf"],
+                    ["Periode", `${label} saja. Periode lain tidak berubah`],
+                    ["Disimpan", "Langsung, tanpa menekan Simpan"],
                 ] : []}
                 onConfirm={() => (dlgIkut ? gantiIkut(dlgIkut) : undefined)}
             />

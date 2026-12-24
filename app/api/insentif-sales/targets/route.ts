@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
         const raw = await req.json();
         body = Array.isArray(raw) ? raw : [raw];
     } catch {
-        return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+        return NextResponse.json({ error: "Data yang dikirim tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
 
     // Periode diambil dari payload — semua baris satu upload selalu satu periode.
@@ -117,7 +117,7 @@ export async function POST(req: NextRequest) {
         // (DPP vs NILAI_JUAL). Keduanya tidak boleh ditebak dari default.
         if (!t.principle?.trim() || !t.branch?.trim()) {
             return NextResponse.json(
-                { error: `Baris ${t.salesCode}: Principal & Cabang wajib diisi.` },
+                { error: `Baris ${t.salesCode}: Principal dan Cabang wajib diisi.` },
                 { status: 400 },
             );
         }
@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
             if (field === "splmValue" && raw === undefined) continue;
             if (!finiteNonNeg(raw)) {
                 return NextResponse.json(
-                    { error: `Baris ${t.salesCode}/${t.principle}: ${label} tidak valid (${String(raw)}).` },
+                    { error: `Baris ${t.salesCode}/${t.principle}: ${label} salah (${String(raw)}).` },
                     { status: 400 },
                 );
             }
@@ -136,7 +136,7 @@ export async function POST(req: NextRequest) {
             channel = normalizeChannel(t.channel ?? "TT");
         } catch (e) {
             return NextResponse.json(
-                { error: `Baris ${t.salesCode}: ${e instanceof Error ? e.message : "Channel tidak valid"}` },
+                { error: `Baris ${t.salesCode}: ${e instanceof Error ? e.message : "Channel salah."}` },
                 { status: 400 },
             );
         }
@@ -146,7 +146,7 @@ export async function POST(req: NextRequest) {
             tipeSales = normalizeTipe(t.tipeSales ?? "exclusive");
             statusInsentif = normalizeStatus(t.statusInsentif ?? "distributor_principle");
         } catch (e) {
-            const msg = e instanceof Error ? e.message : "Nilai tidak valid";
+            const msg = e instanceof Error ? e.message : "Tipe atau status salah.";
             return NextResponse.json({ error: `Baris ${t.salesCode}/${t.principle}: ${msg}` }, { status: 400 });
         }
         prepared.push({
@@ -194,7 +194,7 @@ export async function POST(req: NextRequest) {
         if (sebelumnya !== undefined && sebelumnya !== tipeSales) {
             return NextResponse.json(
                 {
-                    error: `${t.salesCode}: tipe sales tidak konsisten antar baris `
+                    error: `${t.salesCode}: tipe sales berbeda antar baris `
                         + `("${sebelumnya}" dan "${tipeSales}"). Satu kode sales harus satu tipe.`,
                 },
                 { status: 400 },
@@ -213,14 +213,14 @@ export async function POST(req: NextRequest) {
             if (scope.has(t.salesCode) || claimed.has(t.salesCode)) continue;
             if (identity?.role !== "spv" || !spvOwnerOf) {
                 return NextResponse.json(
-                    { error: `Baris ${t.salesCode}: di luar cakupan tim Anda.` },
+                    { error: `Baris ${t.salesCode}: tidak termasuk tim Anda.` },
                     { status: 403 },
                 );
             }
             const owner = spvOwnerOf.get(t.salesCode) ?? null;
             if (owner && owner !== identity.name) {
                 return NextResponse.json(
-                    { error: `Baris ${t.salesCode}: sudah milik SPV lain (${owner}). Ajukan klaim lewat Kelola Hierarki.` },
+                    { error: `Baris ${t.salesCode}: sudah dipegang SPV lain (${owner}). Minta pindah lewat Data periode, bagian Tambah salesman ke tim saya.` },
                     { status: 403 },
                 );
             }
@@ -330,13 +330,13 @@ export async function DELETE(req: NextRequest) {
 
     if (!salesCode || !principle) {
         return NextResponse.json(
-            { error: "salesCode dan principle wajib diisi." },
+            { error: "Kode sales dan principal wajib diisi." },
             { status: 400 },
         );
     }
     if (!Number.isInteger(periodMonth) || periodMonth < 1 || periodMonth > 12
         || !Number.isInteger(periodYear) || periodYear < 2020 || periodYear > 2100) {
-        return NextResponse.json({ error: "Periode tidak valid." }, { status: 400 });
+        return NextResponse.json({ error: "Periode salah." }, { status: 400 });
     }
 
     // Kepemilikan. Tanpa ini SPV/SM ter-scope bisa menghapus target siapa pun se-perusahaan.
@@ -347,7 +347,7 @@ export async function DELETE(req: NextRequest) {
     );
     if (scope !== null && !scope.has(salesCode)) {
         return NextResponse.json(
-            { error: `${salesCode}: di luar cakupan tim Anda.` },
+            { error: `${salesCode}: tidak termasuk tim Anda.` },
             { status: 403 },
         );
     }
@@ -369,8 +369,8 @@ export async function DELETE(req: NextRequest) {
     if (lunas) {
         return NextResponse.json(
             {
-                error: `${salesCode}/${principle} sudah ditandai LUNAS periode ini. `
-                    + `Batalkan status pembayarannya dulu di tab Verifikasi Finance sebelum target ini dihapus.`,
+                error: `${salesCode}/${principle} sudah ditandai lunas di periode ini. `
+                    + `Status lunasnya harus dibatalkan dulu oleh Finance sebelum target ini bisa dihapus.`,
             },
             { status: 409 },
         );

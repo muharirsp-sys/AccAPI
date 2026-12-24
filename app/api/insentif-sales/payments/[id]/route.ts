@@ -33,14 +33,14 @@ export async function PATCH(
     try {
         body = await req.json();
     } catch {
-        return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+        return NextResponse.json({ error: "Data yang dikirim tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
 
     // Nilai status asing ditolak, bukan disimpan apa adanya (audit 2026-08-28, M5).
     const STATUS_SAH: readonly string[] = STATUS_BAYAR_INSENTIF;
     if (body.paymentStatus !== undefined && !STATUS_SAH.includes(body.paymentStatus)) {
         return NextResponse.json(
-            { error: `paymentStatus harus salah satu dari: ${STATUS_SAH.join(", ")}` },
+            { error: `Status pembayaran harus salah satu dari: ${STATUS_SAH.join(", ")}.` },
             { status: 400 },
         );
     }
@@ -60,7 +60,7 @@ export async function PATCH(
         .where(eq(incentivePayments.id, id))
         .limit(1);
 
-    if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (!existing) return NextResponse.json({ error: "Catatan pembayaran tidak ditemukan. Muat ulang halaman." }, { status: 404 });
 
     // Kepemilikan diperiksa dari baris yang BENAR-BENAR ada di DB, bukan dari body: id
     // pembayaran orang lain tidak boleh bisa dilunasi hanya karena pemanggil punya izin
@@ -70,7 +70,7 @@ export async function PATCH(
         getUserHierarchyIdentity(gate.session.user.id),
     ]);
     if (!payeeInScope(scope, identity, existing.salesCode)) {
-        return NextResponse.json({ error: `${existing.salesCode}: di luar cakupan Anda.` }, { status: 403 });
+        return NextResponse.json({ error: `${existing.salesCode}: tidak termasuk tim Anda.` }, { status: 403 });
     }
 
     const now = new Date();

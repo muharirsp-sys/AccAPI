@@ -27,14 +27,14 @@ import { useKonstanta } from "./Rangka";
 
 // ── Warna laju (#7) ─────────────────────────────────────────────────────────
 const LAJU: Record<PaceLevel, { tone: "pos" | "warn" | "neg"; Icon: typeof Check; teks: string; rentang: string }> = {
-    green: { tone: "pos", Icon: Check, teks: "di atas laju", rentang: "≥ 100%" },
-    yellow: { tone: "warn", Icon: Clock, teks: "mendekati laju", rentang: "80–99%" },
-    red: { tone: "neg", Icon: TriangleAlert, teks: "tertinggal", rentang: "< 80%" },
+    green: { tone: "pos", Icon: Check, teks: "sesuai target", rentang: "≥ 100%" },
+    yellow: { tone: "warn", Icon: Clock, teks: "hampir sesuai target", rentang: "80–99%" },
+    red: { tone: "neg", Icon: TriangleAlert, teks: "di bawah target", rentang: "< 80%" },
 };
 
 /**
  * Capaian dibanding Time Gone (data.paceStatus): warna + ikon + teks, bukan warna latar saja (WCAG 1.4.1).
- * `teks` = tampilkan kalimat lajunya ("di atas laju") sebagai label, bukan angkanya.
+ * `teks` = tampilkan kalimat lajunya ("sesuai target") sebagai label, bukan angkanya.
  */
 export function Laju({ nilai, timeGone, teks }: { nilai: number; timeGone: number; teks?: boolean }) {
     const l = LAJU[paceStatus(nilai, timeGone)];
@@ -49,7 +49,7 @@ export function Laju({ nilai, timeGone, teks }: { nilai: number; timeGone: numbe
 export function LegendaLaju({ timeGone }: { timeGone: number }) {
     return (
         <div className="fi-small fi-muted flex flex-wrap items-center gap-2">
-            <span>Warna = capaian dibanding waktu berjalan (Time Gone) {timeGone}%:</span>
+            <span>Warna = pencapaian dibanding target sampai hari ini (Time Gone {timeGone}%):</span>
             {(["green", "yellow", "red"] as const).map((lvl) => {
                 const l = LAJU[lvl];
                 return <span key={lvl} className="fi-badge" data-tone={l.tone}><l.Icon className="fi-icon" aria-hidden />{l.teks} ({l.rentang})</span>;
@@ -62,15 +62,15 @@ export function LegendaLaju({ timeGone }: { timeGone: number }) {
 export function CatatanTimeGone({ tg, label }: { tg: WorkdayProgress; label: string }) {
     return (
         <VariantNote bl="BL-48">
-            Time Gone {label}: {tg.passed} dari {tg.total} hari kerja ({tg.pct}%), dihitung Senin sampai Jumat tanpa libur nasional. Usulan: Sabtu ikut
-            dihitung dan libur nasional dikecualikan; persen Time Gone dan warna laju akan bergeser.
+            Time Gone {label}: {tg.passed} dari {tg.total} hari kerja ({tg.pct}%). Hari kerja = Senin sampai Jumat, libur nasional ikut
+            dihitung. Usulan: Sabtu ikut dihitung dan libur nasional tidak. Bila dipakai, persen Time Gone dan warna pencapaian berubah.
         </VariantNote>
     );
 }
 
 /** Keterangan Time Gone untuk layar salesman: fakta hari ini saja, tanpa catatan usulan (audit desain 001 No 80). */
 export function KeteranganTimeGone({ tg, label }: { tg: WorkdayProgress; label: string }) {
-    return <p className="fi-small fi-muted">Time Gone {label}: {tg.passed} dari {tg.total} hari kerja ({tg.pct}%), dihitung Senin sampai Jumat tanpa libur nasional.</p>;
+    return <p className="fi-small fi-muted">Time Gone {label}: {tg.passed} dari {tg.total} hari kerja ({tg.pct}%). Hari kerja = Senin sampai Jumat, libur nasional ikut dihitung.</p>;
 }
 
 const STATUS_BAYAR: Record<string, { tone: Tone; label: string }> = {
@@ -169,15 +169,15 @@ export const capaianSm = (r: SmIncentiveRow) => (Math.round(r.pctValue * 1e6) / 
 /** Kenapa baris SPV Rp 0 (#6). Urutan mengikuti calculateInsentifSPV: tanpa principal valid → ditanggung penuh → di bawah ambang. */
 export function sebabNolSpv(r: SpvIncentiveRow, k: Konstanta): string | null {
     if (r.total > 0) return null;
-    if (r.rincian.length === 0) return "tidak ada principal valid";
-    if (r.rincian.every((d) => (d.porsiDistributor ?? d.rate) <= 0)) return "ditanggung principle";
+    if (r.rincian.length === 0) return "tidak ada principal yang dihitung";
+    if (r.rincian.every((d) => (d.porsiDistributor ?? d.rate) <= 0)) return "ditanggung principal";
     return `belum ${formatPctText(k.spv.ambang * 100)} per principal`;
 }
 
 /** Kenapa baris SM Rp 0 (#6): di luar daftar SM yang ikut skema, atau capaian di bawah strata terendah. */
 export function sebabNolSm(r: SmIncentiveRow, k: Konstanta): string | null {
     if (r.total > 0) return null;
-    if (!r.berhak) return "tidak ikut skema insentif SM";
+    if (!r.berhak) return "tidak ikut insentif SM";
     if (!(r.targetValue > 0)) return "target belum diisi";
     return `belum ${formatPctText(k.sm.ambang1 * 100)}`;
 }
@@ -240,15 +240,15 @@ export function SalesBreakdown({ r, semuaBaris }: { r: ApiRow; semuaBaris?: ApiR
                 ["Pencapaian", formatPctText(r.pct.value)],
             ]} />
             <Grup title="Aktif Outlet (AO)" items={[
-                [isMt ? "Target" : "Target (file)", formatQty(r.target.ao)],
+                [isMt ? "Target" : "Target di berkas", formatQty(r.target.ao)],
                 ["Realisasi", formatQty(r.real.ao)],
                 ["Pencapaian", formatPctText(r.pct.ao)],
                 // GT/TT membayar AO terhadap ambang skema (240), BUKAN target di file target — kecuali baris ini dipindah ke target
                 // file (tombol per baris / setelan global). Tanpa baris ini, pencapaian 18% di layar tidak akan pernah cocok dengan
                 // nominal yang dibayar.
                 ...(isMt || ambangAo === r.target.ao ? [] : [
-                    ["Ambang skema", redup(formatQty(ambangAo))] as [string, ReactNode],
-                    ["Pencapaian dibayar", formatPctText(ambangAo > 0 ? (r.real.ao / ambangAo) * 100 : 0)] as [string, ReactNode],
+                    ["Target AO yang dipakai", redup(formatQty(ambangAo))] as [string, ReactNode],
+                    ["Pencapaian yang dihitung", formatPctText(ambangAo > 0 ? (r.real.ao / ambangAo) * 100 : 0)] as [string, ReactNode],
                 ]),
             ]} />
             <Grup title="Effective Call (EC) dan Item Aktif per outlet (ISQ)" items={[
@@ -262,14 +262,14 @@ export function SalesBreakdown({ r, semuaBaris }: { r: ApiRow; semuaBaris?: ApiR
             <Grup title="Dasar perhitungan" items={[
                 ["Tipe sales", redup(labelTipe(r.tipeSales))],
                 ["Status insentif", redup(labelStatus(r.statusInsentif))],
-                ["Support principle", formatRp(r.support ?? 0)],
+                ["Support principal", formatRp(r.support ?? 0)],
             ]} />
             <Grup title={isMt ? "Komponen insentif (MT)" : "Komponen insentif"} items={komponen} />
             {gabungan && (
                 <Grup title={`Dasar Value gabungan (${gabungan.jumlah} principal)`} items={[
                     ["Target gabungan", formatRp(gabungan.target)],
                     ["Realisasi gabungan", formatRp(gabungan.real)],
-                    ["Pencapaian dipakai", formatPctText(gabungan.pct)],
+                    ["Pencapaian yang dihitung", formatPctText(gabungan.pct)],
                 ]} />
             )}
             <Grup title="Wilayah" items={[
@@ -287,7 +287,7 @@ export function SpvBreakdown({ rincian }: { rincian: SpvIncentiveDetail[] }) {
     // pctValue SPV adalah PENGALI (0 atau 1 sejak ambang 100% berlaku), bukan pencapaian. Menampilkannya apa adanya membuat setiap baris
     // terbaca 0% atau 100% dan pencapaian sebenarnya hilang, justru di tempat orang mencarinya.
     const pencapaian = (d: SpvIncentiveDetail) => (d.targetValue > 0 ? (d.realisasiValue / d.targetValue) * 100 : 0);
-    if (rincian.length === 0) return <p className="fi-small fi-muted">Tidak ada principal valid untuk SPV ini.</p>;
+    if (rincian.length === 0) return <p className="fi-small fi-muted">Tidak ada principal yang dihitung untuk SPV ini.</p>;
     return (
         <div className="overflow-x-auto">
             <table className="fi-table">
@@ -318,7 +318,7 @@ export function SpvBreakdown({ rincian }: { rincian: SpvIncentiveDetail[] }) {
                                     // Label lama selalu berbunyi "belum 100%" — termasuk untuk baris berpencapaian 130% yang nol karena support
                                     // menutup penuh rate.
                                     : <span className="fi-muted">{(d.porsiDistributor ?? d.rate) <= 0
-                                        ? "Rp 0 · ditanggung principle"
+                                        ? "Rp 0 · ditanggung principal"
                                         : `Rp 0 · belum ${formatPctText(k.spv.ambang * 100)}`}</span>}
                             </td>
                         </tr>
@@ -342,21 +342,21 @@ export function SmBreakdown({ r }: { r: SmIncentiveRow }) {
                 <Grup title="Value wilayah" items={[
                     ["Target", formatRp(r.targetValue)],
                     ["Realisasi", formatRp(r.realisasiValue)],
-                    [selisih >= 0 ? "Surplus" : "Kurang", formatRp(Math.abs(selisih))],
+                    [selisih >= 0 ? "Lebih" : "Kurang", formatRp(Math.abs(selisih))],
                 ]} />
                 <Grup title="Dasar perhitungan" items={[
                     ["Pencapaian", formatPctText(capaian)],
-                    ["Strata", kena.label],
+                    ["Tingkat pencapaian", kena.label],
                     ["Baris sales dihitung", formatQty(r.jumlahBaris)],
                 ]} />
                 <Grup title="Hasil" items={[
-                    ["Nominal strata", formatRp(kena.nominal)],
-                    ["Ikut skema", redup(r.berhak ? "Ya" : "Tidak")],
+                    ["Nominal tingkat ini", formatRp(kena.nominal)],
+                    ["Ikut insentif SM", redup(r.berhak ? "Ya" : "Tidak")],
                     ["Bruto", <b key="b">{formatRp(r.total)}</b>],
                     ...itemsPph(r.total, k),
                 ]} />
             </div>
-            <p className="fi-small fi-muted">Strata FLAT: nominal tidak dikali persentase. Semua status principal ikut dihitung, termasuk principle. Baris _OFFICE dibuang.</p>
+            <p className="fi-small fi-muted">Nominal tetap per tingkat, tidak dikali persen pencapaian. Semua baris target SM ini ikut dihitung, termasuk yang berstatus Principle. Baris _OFFICE tidak dihitung.</p>
         </div>
     );
 }
@@ -368,7 +368,7 @@ export function SmBreakdown({ r }: { r: SmIncentiveRow }) {
 function muatBaris<T>(url: string, apa: string) {
     return async (): Promise<Load<T[]>> => {
         const r = await ambil(url, (j) => {
-            if ((j as { konstantaSumber?: string }).konstantaSumber === "gagal_baca") throw new Error("konstanta insentif tersimpan gagal dibaca; angka bawaan tidak ditampilkan");
+            if ((j as { konstantaSumber?: string }).konstantaSumber === "gagal_baca") throw new Error("ketentuan insentif gagal dibaca, jadi angkanya tidak ditampilkan");
             return (j as { rows?: T[] }).rows ?? [];
         });
         return r.status === "galat" ? { ...r, error: `Insentif ${apa} belum berhasil dimuat${r.error && !/^HTTP \d+$/.test(r.error) ? ` (${r.error})` : ""}.` } : r;

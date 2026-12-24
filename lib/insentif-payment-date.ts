@@ -34,7 +34,7 @@ export function parsePaymentDate(
     // Date.parse menggulirkan 02-30 ke 03-02 dan memberi NaN untuk 02-32; keduanya ditolak.
     const ms = typeof input === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input) ? Date.parse(`${input}T00:00:00Z`) : NaN;
     if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== input) {
-        return { error: "Tanggal bayar harus berformat YYYY-MM-DD dan tanggal yang ada." };
+        return { error: "Tanggal bayar salah. Isi tanggal yang benar, misalnya 2026-12-15." };
     }
     const hariIni = todayWita(now);
     if (input > hariIni) return { error: `Tanggal bayar ${input} di masa depan (hari ini ${hariIni} WITA).` };

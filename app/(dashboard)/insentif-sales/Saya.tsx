@@ -55,17 +55,17 @@ export default function Saya({ permKeys }: { permKeys: string[] }) {
     } else if (!identitas) {
         tampilLalu = false;
         const atur = terlihat.find((h) => h.key === "pengaturan");
-        kiniBagian = <EmptyState title="Akun Anda belum ditautkan ke hierarki insentif"
-            message="Data tampil sesudah Admin Sales menautkan akun ini. Hubungi Admin Sales bila Anda seharusnya melihat insentif."
+        kiniBagian = <EmptyState title="Akun Anda belum terhubung ke struktur tim insentif"
+            message="Data tampil sesudah Admin Sales menghubungkan akun ini. Bila Anda seharusnya melihat insentif, hubungi Admin Sales."
             action={atur ? <Link className="fi-btn fi-btn--primary" href={`${atur.href}${bawa}`}>Buka Pengaturan</Link> : undefined} />;
     } else if (!sales) {
         tampilLalu = false;
         const dash = terlihat.find((h) => h.key === "dashboard");
         kiniBagian = <EmptyState title="Insentif saya hanya untuk salesman"
-            message={`Akun Anda tertaut sebagai ${identitas.role.toUpperCase()} "${identitas.name}". Capaian dan insentif tim Anda ada di Dashboard.`}
+            message={`Akun Anda terhubung sebagai ${identitas.role.toUpperCase()} "${identitas.name}". Pencapaian dan insentif tim Anda ada di Dashboard.`}
             action={dash ? <Link className="fi-btn fi-btn--primary" href={`${dash.href}${bawa}`}>Buka Dashboard</Link> : undefined} />;
     } else if (rows.length === 0) {
-        kiniBagian = <EmptyState title={`Belum ada target untuk kode ${identitas.name} di ${label}`} message="Capaian dan insentif tampil setelah target periode ini diunggah." />;
+        kiniBagian = <EmptyState title={`Belum ada target untuk kode ${identitas.name} di ${label}`} message="Pencapaian dan insentif tampil setelah target periode ini diunggah." />;
     } else {
         kiniBagian = (
             <>
@@ -73,10 +73,10 @@ export default function Saya({ permKeys }: { permKeys: string[] }) {
                     <div className="fi-kc"><span>Waktu berjalan (Time Gone)</span><b>{tg.pct}%</b><small>{tg.passed} dari {tg.total} hari kerja</small></div>
                     {/* Owner 8 Okt: yang sudah mencapai ambang langsung terhitung walau nilainya masih bisa berubah. */}
                     <div className="fi-kc"><span>{berjalan ? "Insentif sementara" : "Insentif"}</span><b className="fi-tnum">{formatRp(rows.reduce((a, r) => a + r.incentive.total, 0))}</b>
-                        <small>{berjalan ? "bila ditutup hari ini · bisa berubah setiap hari sampai akhir bulan" : "bruto, sebelum PPh"}</small></div>
+                        <small>{berjalan ? "dihitung sampai hari ini · bisa berubah setiap hari sampai akhir bulan" : "bruto, sebelum PPh"}</small></div>
                 </div>
                 <KeteranganTimeGone tg={tg} label={label} />
-                <Section title={`Capaian ${label}`} subtitle="dihitung untuk insentif">
+                <Section title={`Pencapaian ${label}`} subtitle="angka yang dipakai menghitung insentif">
                     <div className="fi-sect-in">
                         <LegendaLaju timeGone={tg.pct} />
                         {rows.map((r) => <CapaianBaris key={r.principle} r={r} tg={tg} banyak={rows.length > 1} />)}
@@ -96,7 +96,7 @@ export default function Saya({ permKeys }: { permKeys: string[] }) {
             )}
             {d?.konstantaSumber === "gagal_baca" && (
                 <MessageStrip tone="neg" title="Angka sementara.">
-                    Pengaturan insentif gagal dibaca, jadi nominal di bawah memakai angka bawaan dan bisa berubah.
+                    Ketentuan insentif gagal dibaca, jadi nominal di bawah memakai angka bawaan dan bisa berubah.
                 </MessageStrip>
             )}
             {kiniBagian}
@@ -132,7 +132,7 @@ function CapaianBaris({ r, tg, banyak }: { r: ApiRow; tg: WorkdayProgress; banya
         : [
             [`Value · bobot ${formatPctText(k.gt.bobotValue * 100)}`, kpi(r.pct.value, `${formatRp(r.real.value)} dari ${formatRp(r.target.value)}`)],
             [`Aktif Outlet · bobot ${formatPctText(k.gt.bobotAo * 100)}`, kpi(pctAo, `${formatQty(r.real.ao)} dari ${formatQty(r.ambangAo)} outlet`)],
-            ["Effective Call · dipantau", kpi(r.pct.ec, `${formatQty(r.real.ec)} dari ${formatQty(r.target.ec)}`)],
+            ["Effective Call · hanya dipantau, tidak dibayar", kpi(r.pct.ec, `${formatQty(r.real.ec)} dari ${formatQty(r.target.ec)}`)],
         ];
     return (
         <div className="grid gap-2">
@@ -150,15 +150,15 @@ function CaraDihitung({ rows }: { rows: ApiRow[] }) {
     const mt = rows.some((r) => r.channel === "MT");
     const butir = [
         ...(gt ? [
-            `Jatah ${formatRp(k.gt.pool1)} untuk satu principal; sales mix ${formatRp(k.gt.mix2)}–${formatRp(k.gt.mix5)} menurut jumlah principal. `
+            `Dana insentif ${formatRp(k.gt.pool1)} untuk satu principal. Sales Mix ${formatRp(k.gt.mix2)}–${formatRp(k.gt.mix5)} menurut jumlah principal. `
             + `Aktif Outlet ${p(k.gt.bobotAo)} + Value ${p(k.gt.bobotValue)}.`,
-            `Masing-masing minimal ${p(k.gt.ambangBayar)}: ${p(k.gt.ambangBayar)}–100% dibayar sesuai capaian; di atas 100% dibayar penuh.`,
+            `Masing-masing minimal ${p(k.gt.ambangBayar)}: ${p(k.gt.ambangBayar)}–100% dibayar sesuai persen pencapaian, di atas 100% dibayar penuh.`,
         ] : []),
         ...(mt ? [
             `MT: Value ${formatRp(k.mt.bobotValue)}, Effective Call ${formatRp(k.mt.bobotEc)}, Aktif Outlet ${formatRp(k.mt.bobotAo)}, Item Aktif ${formatRp(k.mt.bobotIa)}.`,
-            `MT: tiap komponen minimal ${p(k.gt.ambangBayar)} (Item Aktif ${p(k.mt.ambangIa)}); di atas 100% dibayar penuh.`,
+            `MT: tiap komponen minimal ${p(k.gt.ambangBayar)} (Item Aktif ${p(k.mt.ambangIa)}), di atas 100% dibayar penuh.`,
         ] : []),
-        "Support dari principal mengurangi jatah yang dibayar distributor.",
+        "Support dari principal mengurangi dana insentif yang dibayar distributor.",
         `Dipotong ${labelPph(k.pph.rate)} sebelum dibayar.`,
     ];
     return (

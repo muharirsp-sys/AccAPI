@@ -40,7 +40,7 @@ export async function PATCH(req: NextRequest) {
         const raw = await req.json();
         body = Array.isArray(raw) ? raw : [raw];
     } catch {
-        return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+        return NextResponse.json({ error: "Data yang dikirim tidak terbaca. Muat ulang halaman, lalu coba lagi." }, { status: 400 });
     }
 
     // ── PASS 1: validasi seluruh payload sebelum menyentuh DB ────────────────────
@@ -59,7 +59,7 @@ export async function PATCH(req: NextRequest) {
         if (!Number.isInteger(bulan) || bulan < 1 || bulan > 12
             || !Number.isInteger(tahun) || tahun < 2020 || tahun > 2100) {
             return NextResponse.json(
-                { error: `Baris ${t.salesCode}/${t.principle}: periode tidak valid.` },
+                { error: `Baris ${t.salesCode}/${t.principle}: periode salah.` },
                 { status: 400 },
             );
         }
@@ -71,7 +71,7 @@ export async function PATCH(req: NextRequest) {
             status = normalizeStatus(t.statusInsentif ?? "");
         } catch (e) {
             return NextResponse.json(
-                { error: `Baris ${t.salesCode}/${t.principle}: ${e instanceof Error ? e.message : "Status tidak valid"}` },
+                { error: `Baris ${t.salesCode}/${t.principle}: ${e instanceof Error ? e.message : "Status salah."}` },
                 { status: 400 },
             );
         }
@@ -92,7 +92,7 @@ export async function PATCH(req: NextRequest) {
         const luar = prepared.find((p) => !scope.has(p.row.salesCode));
         if (luar) {
             return NextResponse.json(
-                { error: `Baris ${luar.row.salesCode}: di luar cakupan tim Anda.` },
+                { error: `Baris ${luar.row.salesCode}: tidak termasuk tim Anda.` },
                 { status: 403 },
             );
         }
