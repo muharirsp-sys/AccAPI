@@ -1,8 +1,8 @@
 /*
  * Tujuan: Kompresi foto bukti di sisi browser tanpa merusak keterbacaan — resize bertahap, tangga kualitas, EXIF orientation, dan hash integritas.
- * Caller: components/form-kontrol/camera-capture.tsx (jalur kamera dan jalur pilih-file). Wajib dipakai modul Delivery/Incaso saat dibangun.
+ * Caller: app/(dashboard)/pengiriman/Bukti.tsx, app/(dashboard)/form-kontrol/visit/[custCode]/FotoBukti.tsx (foto kamera maupun Pilih Foto).
  * Dependensi: lib/image/compress-plan.ts (keputusan murni), API browser createImageBitmap/OffscreenCanvas/crypto.subtle.
- * Main Functions: compressEvidencePhoto, CompressResult, CompressMeta.
+ * Main Functions: compressEvidencePhoto, kecilkanFoto, CompressResult, CompressMeta.
  * Side Effects: Membuat canvas sementara di memori dan menutup ImageBitmap. Tidak menulis DB/file/jaringan.
  *
  * PRINSIP: floor keras, ceiling lunak. Foto di bawah ambang keterbacaan DITOLAK
@@ -206,4 +206,9 @@ export async function compressEvidencePhoto(
             sha256: await sha256Hex(output),
         },
     };
+}
+
+/** Foto kondisi untuk dikirim dari ponsel, dikecilkan supaya hemat kuota dan muat batas unggah; terlalu kecil atau gagal dibaca = foto aslinya. */
+export async function kecilkanFoto(b: Blob): Promise<Blob> {
+    try { const r = await compressEvidencePhoto(b, "kondisi"); return r.ok ? r.blob : b; } catch { return b; }
 }
