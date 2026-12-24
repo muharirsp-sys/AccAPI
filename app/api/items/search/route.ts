@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
     const gate = await resolveRequestPermissions(request);
     if (gate.response) return gate.response;
     if (!gate.perms?.has("websales.create") && !gate.perms?.has("order.create")) {
-        return galat(403, "TIDAK_DIIZINKAN", "Akses master barang tidak diizinkan");
+        return galat(403, "TIDAK_DIIZINKAN", "Akun Anda belum punya izin melihat data barang.");
     }
     const p = request.nextUrl.searchParams;
     const q = (p.get("q") ?? "").trim().slice(0, 80);
@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
     const limit = angkaQuery(p.get("limit")) ?? 20;
     const tanggal = (p.get("tanggal") ?? "").trim() || todayWita(new Date());
     if (branchId === undefined || customerId === undefined || limit === undefined || limit < 1 || limit > 50 || !/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) {
-        return galat(400, "INPUT_TIDAK_VALID", "branchId/customerId harus angka; limit 1–50; tanggal YYYY-MM-DD");
+        return galat(400, "INPUT_TIDAK_VALID", "Pelanggan, cabang, atau tanggal order tidak terbaca. Pilih ulang pelanggannya.");
     }
 
     const scope = await cakupanCabang(String(gate.session?.user?.id ?? ""), gate.perms);
@@ -57,13 +57,13 @@ export async function GET(request: NextRequest) {
     if (customerId !== null) {
         const [c] = await db.select({ customerNo: customer.customerNo, branchId: customer.branchId, suspended: customer.suspended })
             .from(customer).where(eq(customer.id, customerId)).limit(1);
-        if (!c) return galat(409, "PELANGGAN_TIDAK_ADA", `Pelanggan id ${customerId} tidak ada di master Accurate hasil sync.`);
-        if (c.suspended) return galat(409, "PELANGGAN_SUSPENDED", `Pelanggan ${c.customerNo} nonaktif (suspended) di Accurate; tidak bisa diorder.`);
+        if (!c) return galat(409, "PELANGGAN_TIDAK_ADA", `Pelanggan ini belum ada di data Accurate yang sudah disinkronkan.`);
+        if (c.suspended) return galat(409, "PELANGGAN_SUSPENDED", `Pelanggan ${c.customerNo} nonaktif di Accurate, jadi tidak bisa diorder.`);
         if (c.branchId === null) return galat(409, "PELANGGAN_TANPA_CABANG", `Pelanggan ${c.customerNo} belum punya cabang di Accurate.`);
         const luar = tolakCabangLain(cakupan, c.branchId, `Pelanggan ${c.customerNo}`);
         if (luar) return jawabGalat(luar);
         if (branchId !== null && branchId !== c.branchId) {
-            return galat(400, "INPUT_TIDAK_VALID", `branchId ${branchId} bukan cabang pelanggan ${c.customerNo}; barang mengikuti cabang pelanggan.`);
+            return galat(400, "INPUT_TIDAK_VALID", `Cabang yang dipilih bukan cabang pelanggan ${c.customerNo}. Barang mengikuti cabang pelanggan.`);
         }
         cabang = c.branchId;
         pelanggan = { customerNo: c.customerNo, branchId: c.branchId };
