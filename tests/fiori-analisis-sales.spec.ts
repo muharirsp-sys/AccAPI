@@ -56,7 +56,7 @@ for (const [w, nama] of [[390, "390"], [1366, "1366"]] as const) test(`Analisis 
     for (const t of ["Penjualan", "Distribusi", "Aktivitas"]) await expect(tim.getByRole("heading", { name: t, exact: true }).first()).toBeVisible();
     await expect(tim.getByText("120 dari 400 (30%)").first()).toBeVisible();
     await expect(tim.getByText(/122\.000\.000 sampai/).first()).toBeVisible(); // perkiraan selalu bersama kisarannya
-    await expect(tim.getByText("Toko yang belum membeli lagi").first()).toBeVisible();
+    await expect(tim.getByText("Toko belum beli lagi").first()).toBeVisible();
     await expect(tim.getByText("Belum ada SPV").filter({ visible: true })).toBeVisible();
     await tim.getByText("Simulasi strategi").first().click();
     const toko = tim.getByLabel("Toko aktif (%)").first();
@@ -74,7 +74,8 @@ for (const [w, nama] of [[390, "390"], [1366, "1366"]] as const) test(`Analisis 
     await d.getByRole("button", { name: "Kembalikan", exact: true }).click();
     await expect.poll(() => tulis).toEqual([{ jalur: "analisis", body: { id: "2", putusan: "kembalikan", catatan: "Toko libur sebulan" } }]);
     const pr = main.locator("#hasil-promo");
-    await expect(pr.getByText("Barang promo +50%, barang lain +20%. Selisihnya +25%.", { exact: false })).toBeVisible();
+    for (const [k, v] of [["Barang promo", "+50%"], ["Barang lain", "+20%"], ["Selisih", "+25%"]])
+        await expect(pr.locator("dt", { hasText: new RegExp(`^${k}$`) }).locator("xpath=following-sibling::dd[1]")).toHaveText(v);
     await expect(pr.getByText("Potongan dari nilai nota, tidak menyebut barangnya.")).toBeVisible();
     await page.setViewportSize({ width: w, height: w === 390 ? 3600 : 2000 }); // seluruh tab dalam satu tangkapan
     await rapi(page, `analisis-${nama}`);
@@ -151,8 +152,9 @@ test("Briefing SPV memuat Sales yang tertinggal dan tugas yang jatuh tempo", asy
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/form-kontrol?tab=briefing", NAV);
     const b = page.locator("#bahan-briefing");
-    await expect(b.getByText("SALES A: 72,2% laju", { exact: false })).toBeVisible(NAV);
-    await expect(b.getByText("SALES A: Tertahan nota", { exact: false })).toBeVisible();
+    const baris = b.getByRole("listitem").filter({ hasText: "SALES A" });
+    await expect(baris.filter({ hasText: "Laju 72,2%" })).toBeVisible(NAV);
+    await expect(baris.filter({ hasText: "Tertahan nota" })).toBeVisible();
     await expect(b.getByText("Belum waktunya")).toHaveCount(0);
     await rapi(page, "briefing-390");
 });

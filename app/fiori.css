@@ -181,6 +181,9 @@ html[data-density="cozy"] .fiori {
 .fi-strip { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:10px; align-items:start; padding:11px 14px; border-radius:14px; background:var(--tb); color:var(--ink); }
 .fi-strip > .fi-icon { color:var(--tf); margin-top:2px; }
 .fi-strip b { color:var(--tf); }
+.fi-strip > div .fi-btn { margin-inline-end:10px; }
+.fi-strip > div .fi-btn--tertiary { padding-inline:0; } /* turun ke baris baru = rata dengan teksnya, tidak menjorok */
+.fi-strip > div .fi-btn--tertiary:hover { background:none; text-decoration:underline; }
 .fi-strip .fi-btn--icon { height:24px; width:24px; margin:-2px -4px 0 0; }
 @media (pointer: coarse) { .fi-strip .fi-btn--icon { height:44px; width:44px; margin:-12px -12px -12px 0; } } /* sasaran sentuh 44 px; margin negatif = tinggi strip tetap (peninjau B FK-MSM3 R-5) */
 
@@ -229,10 +232,12 @@ select.fi-input { appearance:none; background-image:var(--chev); background-posi
 .fi-crumb li + li::before { content:"/"; margin-right:6px; color:var(--ink-disabled); }
 .fi-oph-title { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
 .fi-oph-title :is(h1,h2) { font:var(--fs-title-1); letter-spacing:var(--ls-title); overflow-wrap:anywhere; }
+.fiori .fi-oph-title :is(h1,h2) .fi-mono { font:inherit; font-variant-numeric:tabular-nums; } /* mono hanya untuk ukuran teks, bukan judul */
 .fi-oph-acts { margin-left:auto; display:flex; flex-wrap:wrap; gap:8px; }
 .fi-draft { display:inline-flex; align-items:center; gap:6px; font:var(--fs-small); color:var(--warn); }
 .fi-attrs { display:flex; flex-wrap:wrap; gap:6px 24px; }
-.fi-attrs div { display:grid; gap:1px; min-width:0; }
+@media (max-width:599px) { .fi-attrs { display:grid; grid-template-columns:repeat(auto-fill, minmax(8rem, 1fr)); gap:10px 16px; } } /* ponsel: dua kolom segaris, bukan deret yang patah di tempat berbeda */
+.fi-attrs div { display:grid; gap:1px; align-content:start; min-width:0; }
 .fi-attrs dt { font:var(--fs-caption); color:var(--ink-subtle); }
 .fi-attrs dd { font:600 .875rem/1.25rem var(--font-sans); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 /* Alur status. Wadah lebar: satu baris "✓ Draf — 2 Kirim — 3 Selesai". Wadah < 560 px: angka di atas label supaya semua tahap tetap terlihat. */
@@ -255,8 +260,6 @@ select.fi-input { appearance:none; background-image:var(--chev); background-posi
   .fi-flow li, .fi-flow li:first-child { flex:1 1 0; min-width:52px; flex-direction:column; gap:5px; position:relative; padding:0 2px; font-size:.75rem; line-height:1rem; text-align:center; white-space:normal; }
   .fi-flow li::before { position:absolute; top:11px; left:calc(-50% + 16px); right:calc(50% + 16px); margin:0; }
 }
-/* Alur berlabel panjang (wizard Kunjungan 5 langkah): label tidak bertumpuk; di layar sempit alur bergeser menyamping di dalam dirinya. */
-.fi-flow-lega { min-width:0; } .fi-flow-lega .fi-flow li { min-width:max-content; padding-inline:6px; }
 /* Trek segmen: anchor bar, navigasi modul, dan pengalih memakai rupa yang sama (trek abu, pil putih = yang aktif). */
 .fi-anchors, .fi-subnav { display:flex; gap:2px; overflow-x:auto; scrollbar-width:none; padding:3px; border-radius:calc(var(--r-md) + 3px); width:fit-content; max-width:100%; }
 .fi-anchors { position:sticky; top:8px; z-index:var(--z-sticky); background:var(--glass-track); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur); }
@@ -301,6 +304,9 @@ select.fi-input { appearance:none; background-image:var(--chev); background-posi
   .fi-fbar { padding:12px 14px; }
   .fi-fbar .fi-fbar-fields { display:none; }
   .fi-fbar-mobile { display:flex; gap:8px; }
+  /* Tanpa kolom cari dan tanpa tombol lain: judul dan tombol Saringan cukup satu baris. */
+  .fi-fbar:has(.fi-fbar-mobile > div:empty):has(.fi-fbar-top > h2:only-child) { grid-template-columns:minmax(0, 1fr) auto; align-items:center; }
+  .fi-fbar > .fi-chips { grid-column:1 / -1; }
 }
 dialog.fi-dialog { border:0; padding:0; border-radius:22px; background:var(--surface); color:var(--ink); box-shadow:var(--shadow-3); width:min(560px, calc(100vw - 32px)); max-height:calc(100dvh - 48px); }
 dialog.fi-dialog::backdrop { background:var(--scrim, rgba(14,20,28,.45)); backdrop-filter:none; }
@@ -316,9 +322,11 @@ dialog.fi-dialog.fi-sheet[open] { animation:fi-sheet-in 360ms var(--ease-settle)
 @keyframes fi-sheet-in { from { transform:translateY(100%); } }
 .fi-sheet footer .fi-btn { flex:1; }
 .fi-tag { display:inline-block; font:600 .75rem/1rem var(--font-sans); color:var(--tf, var(--ink-subtle)); }
+/* Lebar dibatasi: di layar lebar nilai tidak terpisah jauh dari labelnya. */
+.fi-kv, .fi-dn { max-width:36rem; }
 .fi-kv { display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 16px; }
 .fi-kv dt { color:var(--ink-muted); }
-.fi-kv dd { font-weight:600; text-align:right; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.fi-kv dd { font-weight:600; text-align:right; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; text-wrap:balance; } /* balance: "Rp" tidak terpisah dari angkanya */
 .fi-kv[data-align="start"] dd { text-align:left; } /* nilai berupa kalimat (fakta dialog) dibaca dari kiri */
 @media (max-width:599px) { .fi-kv { grid-template-columns:fit-content(45%) minmax(0,1fr); } } /* label panjang ("Netto estimasi (sebelum PPN)") membungkus, nama pelanggan tidak terpotong di tengah kata */
 
@@ -332,6 +340,11 @@ dialog.fi-dialog.fi-sheet[open] { animation:fi-sheet-in 360ms var(--ease-settle)
 .fi-table { width:100%; border-collapse:separate; border-spacing:0; font:var(--fs-body); }
 .fi-table caption { text-align:left; }
 .fi-table th { font:var(--fs-caption); color:var(--ink-muted); text-align:left; padding:8px var(--cell-px); background:var(--surface-2); white-space:nowrap; position:sticky; top:0; }
+/* Tombol-tautan di sel tabel rata dengan judul kolomnya, tidak menjorok sebesar padding tombol. */
+.fi-table td > .fi-btn--tertiary:first-child { margin-left:calc(-1 * var(--ctl-px)); }
+/* Judul baris (th di badan tabel) sebaris dengan isinya: tanpa latar kepala kolom, tidak ikut menempel di atas saat digulir. */
+.fi-table :is(tbody, tfoot) th[scope="row"] { background:none; top:auto; color:var(--ink); padding:var(--cell-py) var(--cell-px); border-bottom:1px solid var(--line); }
+.fi-table > :last-child > tr:last-child > th { border-bottom:0; }
 .fi-table thead tr > :first-child { border-radius:10px 0 0 10px; } .fi-table thead tr > :last-child { border-radius:0 10px 10px 0; } .fi-table thead tr > :only-child { border-radius:10px; }
 .fi-table th[aria-sort] { color:var(--ink); } .fi-table th[aria-sort] .fi-icon { color:var(--brand); }
 .fi-table th button { all:unset; cursor:pointer; display:inline-flex; align-items:center; gap:4px; }
@@ -345,23 +358,71 @@ dialog.fi-dialog.fi-sheet[open] { animation:fi-sheet-in 360ms var(--ease-settle)
 .fi-table .fi-end { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .fi-table .fi-sel { width:40px; }
 .fi-table .fi-popin { display:none; font:var(--fs-small); color:var(--ink-subtle); margin-top:2px; }
+.fi-popin > span { display:inline-block; margin-right:14px; }
+/* Rincian terbuka menyatu dengan barisnya: latar sama, tanpa garis di antaranya; garis baru muncul sesudah isinya. */
+.fi-table tbody tr[data-buka] > td { border-bottom:0; background:var(--surface-2); }
+.fi-table tbody tr.fi-rinci > td { background:var(--surface-2); padding:4px var(--cell-px) 18px; }
 .fi-busy { opacity:.6; transition:opacity var(--dur-base); }
-.fi-list { list-style:none; padding:0; background:var(--surface); display:none; }
+.fi-list { list-style:none; padding:0; background:var(--surface); border-radius:0 0 var(--r-lg) var(--r-lg); display:none; }
+.fi-list > :last-child, .fi-list > :last-child > .fi-li:last-child { border-radius:inherit; }
 @container (max-width:759px) { .fi-table .fi-secondary { display:none; } .fi-table .fi-popin { display:block; } }
 @container (max-width:599px) { .fi-tablescroll { display:none; } .fi-list { display:block; } }
-.fi-li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; padding:var(--li-py) 16px; border-bottom:1px solid var(--line); text-decoration:none; color:inherit; min-height:64px; width:100%; background:none; border-left:0; border-right:0; border-top:0; text-align:left; font:inherit; cursor:pointer; }
+@container (min-width:760px) { .fi-table th.fi-kolnama { min-width:8.5rem; } } /* nama toko, orang, dan barang tidak patah per kata */
+.fi-li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; padding:var(--li-py) 16px; text-decoration:none; color:inherit; min-height:64px; width:100%; background:none; border:0; text-align:left; font:inherit; cursor:pointer; }
 .fi-li > * { min-width:0; overflow-wrap:anywhere; }
 .fi-li:hover { background:var(--surface-2); }
 .fi-li:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
 .fi-li[aria-current="true"] { background:var(--brand-tint); }
-:is(.fi-list, .fi-tablebox .fi-list) > li:last-child > :is(.fi-li, .fi-wl-row):last-child { border-bottom:0; }
+/* Garis milik <li>, bukan milik .fi-li: apa pun yang ikut baris itu (tombol Rincian, aksi) berada di atas garisnya. */
+li:is(.fi-list > *, :has(> .fi-li)):not(:last-child) { border-bottom:1px solid var(--line); }
+.fi-li-rinci { padding:0 16px 10px; margin-top:-6px; }
+.fi-li-rinci > .fi-btn { margin-left:calc(-1 * var(--ctl-px)); }
+.fi-li-rinci > div { padding-top:4px; }
 /* Nilai kanan (jumlah / stok) turun ke baris sendiri bila tak muat, bukan memotong kode dokumen di tengah (ponsel 320 px). */
 .fi-li-r1 { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 8px; grid-column:1; }
+.fi-li-r1:has(.fi-check) { align-items:center; } /* kotak centang setinggi area ketuk; jumlahnya sejajar tengah */
 .fi-li-doc { font:500 .8125rem/1.25rem var(--font-mono); }
 .fi-li-amt { margin-left:auto; font:700 .9375rem/1.25rem var(--font-sans); font-variant-numeric:tabular-nums; white-space:nowrap; }
 .fi-li-title { grid-column:1; font:600 .9375rem/1.375rem var(--font-sans); }
+.fi-li-sub { grid-column:1; font:var(--fs-small); color:var(--ink-muted); }
 .fi-li-r3 { grid-column:1; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; font:var(--fs-small); color:var(--ink-subtle); }
 .fi-li > .fi-chev { grid-column:2; grid-row:1 / 4; align-self:center; color:var(--ink-subtle); }
+.fi-kode { font:500 .75rem/1rem var(--font-mono); color:var(--ink-subtle); white-space:nowrap; }
+/* Daftar pendek nama | nilai (DaftarNilai). Tiap baris fleks sendiri supaya nilai yang panjang turun utuh, tidak patah di tengah angka. */
+.fi-dn { list-style:none; margin:0; padding:0; }
+.fi-dn > li { padding:8px 0; display:grid; gap:1px; }
+.fi-dn > li:not(:last-child) { border-bottom:1px solid var(--line); }
+.fi-dn-1, .fi-dn-2 { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:0 12px; }
+.fi-dn-1 > :first-child { flex:1 1 9rem; min-width:0; overflow-wrap:anywhere; font-weight:550; }
+.fi-dn-1 > b { margin-left:auto; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.fi-dn-1 > b[data-tone="pos"] { color:var(--pos); }
+.fi-dn-1 > b[data-tone="neg"] { color:var(--neg); }
+.fi-dn-2 { font:var(--fs-small); color:var(--ink-subtle); }
+.fi-dn-2 > :first-child { min-width:0; overflow-wrap:anywhere; }
+.fi-dn-2 > :nth-child(2) { margin-left:auto; text-align:right; font-variant-numeric:tabular-nums; }
+/* Temuan atau usulan dengan satu aksi: teks bertingkat di kiri, tombol di kanan; di wadah sempit tombol turun ke bawah teksnya. */
+.fi-dn > li.fi-dn-aksi { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; padding:12px 0; }
+.fi-dn-aksi > div { display:grid; gap:2px; flex:1 1 15rem; min-width:0; overflow-wrap:anywhere; }
+/* Butir kalimat (bukan angka: itu .fi-dn). */
+.fi-titik { list-style:disc; margin:0; padding-left:18px; display:grid; gap:4px; }
+/* Pokok di dalam baris rincian. */
+.fi-pokok { display:grid; gap:8px; min-width:0; }
+.fi-pokok > * { min-width:0; max-width:48rem; } /* label dan nilainya tetap berdekatan di layar lebar */
+.fi-pokok > .fi-btn { justify-self:start; }
+.fi-pokok + .fi-pokok { border-top:1px solid var(--line-strong); padding-top:16px; }
+/* Lipatan: satu rupa untuk semua <details>: label di kiri, panah di kanan. Yang polos mendapat kotaknya sendiri; yang berkelas wadah hanya panahnya. */
+.fiori details:not(.fi-msel) > summary { list-style:none; cursor:pointer; display:flex; align-items:center; gap:8px; min-height:var(--ctl-h); }
+.fiori details:not(.fi-msel) > summary::-webkit-details-marker { display:none; }
+.fiori details:not(.fi-msel) > summary::after { content:""; flex:none; width:7px; height:7px; margin:-3px 3px 0 auto; border:solid var(--ink-subtle); border-width:0 1.75px 1.75px 0; transform:rotate(45deg); transition:transform var(--dur-fast); }
+.fiori details[open]:not(.fi-msel) > summary::after { transform:rotate(225deg); margin-top:4px; }
+.fiori details > summary:focus-visible { outline:2px solid var(--focus); outline-offset:2px; border-radius:var(--r-sm); }
+.fiori details:is(:not([class]), .fi-small, .fi-lipat) { border:1px solid var(--line); border-radius:var(--r-md); padding:0 12px; background:var(--surface); min-width:0; }
+.fiori details:is(:not([class]), .fi-small, .fi-lipat)[open] { padding-bottom:12px; }
+/* Beberapa lipatan berurutan jadi satu kotak bergaris pemisah. */
+.fi-lipatan { border:1px solid var(--line); border-radius:var(--r-md); min-width:0; }
+.fiori .fi-lipatan > details { border:0; border-radius:0; background:none; }
+.fiori .fi-lipatan > details + details { border-top:1px solid var(--line); }
+.fiori details:is(:not([class]), .fi-small, .fi-lipat) > summary { font:550 .8125rem/1.25rem var(--font-sans); color:var(--ink); }
 /* Pemilih pelanggan/barang (components/order). Di ponsel, mengetuk kolom cari membuka layar cari penuh: hasil tepat di bawah kolom, tidak
    tertutup keyboard, bilah Kirim, dan navigasi bawah, dan halaman di belakangnya tidak melompat sesudah memilih. Hanya daftar hasil yang
    bergulir: kolom cari dan Kembali tetap di atas. Ponsel mendatar (layar pendek, sentuh) ikut. Layar lebar tetap sebaris. */
@@ -408,13 +469,14 @@ dialog.fi-dialog.fi-sheet[open] { animation:fi-sheet-in 360ms var(--ease-settle)
 .fi-fcl-list > ul { list-style:none; padding:0; overflow:auto; }
 /* Baris daftar di kolom pertama = pil: yang terbuka terlihat sebagai satu blok biru muda, tanpa garis pemisah. */
 .fi-fcl-list ul:has(> li > .fi-li) { padding:6px; display:grid; gap:2px; align-content:start; }
-.fi-fcl-list .fi-li { border-bottom:0; border-radius:13px; padding-inline:12px; }
+.fi-fcl-list li:has(> .fi-li) { border-bottom:0; }
+.fi-fcl-list .fi-li { border-radius:13px; padding-inline:12px; }
 .fi-fcl-detail { display:flex; flex-direction:column; min-width:0; }
 .fi-fcl-back { display:none; }
 @media (max-width:1023px) {
   .fi-fcl { grid-template-columns:minmax(0, 1fr); }
   .fi-fcl[data-detail-open="true"] .fi-fcl-list, .fi-fcl[data-detail-open="false"] .fi-fcl-detail { display:none; }
-  .fi-fcl-back { display:inline-flex; align-self:flex-start; margin:8px 8px 0; }
+  .fi-fcl-back { display:inline-flex; align-self:flex-start; margin:8px 8px 0 calc(14px - var(--ctl-px)); }
   /* Isi di atas FCL (KPI, strip, saringan) bertanda .fi-fcl-atas disembunyikan saat detail terbuka, supaya detail langsung terlihat di ponsel. */
   :has(> .fi-fcl[data-detail-open="true"]) > .fi-fcl-atas { display:none; }
 }
@@ -446,16 +508,20 @@ dialog.fi-dialog.fi-sheet[open] { animation:fi-sheet-in 360ms var(--ease-settle)
 :is(a, button).fi-kc:hover { background:var(--surface-2); }
 .fi-kc > span { font:var(--fs-small); color:var(--ink-subtle); }
 .fi-kc > b { font:var(--fs-kpi); letter-spacing:var(--ls-kpi); font-variant-numeric:tabular-nums; color:var(--tf, var(--ink)); }
+/* Kartu rupiah: angka mengecil mengikuti lebar kartu, supaya "Rp" tidak tertinggal sendiri di baris atas. */
+.fi-kcards > .fi-kc { container-type:inline-size; }
+.fi-kcards > .fi-kc > b.fi-tnum { font-size:clamp(.9375rem, 10.5cqi, 1.25rem); white-space:nowrap; }
 .fi-kc > small { font:var(--fs-caption); color:var(--ink-subtle); overflow-wrap:anywhere; }
 .fi-sect { background:var(--surface); border-radius:var(--r-lg); box-shadow:var(--shadow-1); display:grid; min-width:0; }
 .fi-sect > header { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; padding:14px 18px 8px; }
 .fi-sect > header h2 { font:var(--fs-title-3); }
 .fi-sect > header > span { font:var(--fs-small); color:var(--ink-subtle); }
+.fi-sect > header > span::first-letter { text-transform:uppercase; }
 .fi-sect > header > .fi-sect-acts { margin-left:auto; display:flex; flex-wrap:wrap; gap:8px; }
 .fi-sect-in { padding:8px 18px 16px; display:grid; gap:10px; min-width:0; }
 .fi-sect > .fi-tablebox { box-shadow:none; border-radius:0 0 var(--r-lg) var(--r-lg); }
 .fi-sect > .fi-tablebox > .fi-tbar { display:none; } /* judul sudah di kepala bagian; caption tabel tetap ada untuk pembaca layar */
-.fi-codes { display:block; font:var(--fs-caption); font-family:var(--font-mono); color:var(--ink-subtle); }
+.fi-codes { display:block; font:var(--fs-caption); font-variant-numeric:tabular-nums; color:var(--ink-subtle); } /* bukan mono: isinya campuran kode, nama, dan tanggal */
 .fi-sub { display:block; font:var(--fs-caption); color:var(--ink-subtle); }
 .fi-why { color:var(--warn); }
 .fi-hist { list-style:none; margin:0; padding:0; display:grid; }
@@ -463,10 +529,9 @@ dialog.fi-dialog.fi-sheet[open] { animation:fi-sheet-in 360ms var(--ease-settle)
 .fi-hist li:last-child { border-bottom:0; }
 .fi-hist time { color:var(--ink-subtle); font-variant-numeric:tabular-nums; }
 .fi-hist .fi-chg { grid-column:2; color:var(--ink-subtle); }
-.fi-varbox { border-radius:14px; padding:11px 14px; display:none; gap:4px; background:var(--info-bg); }
+.fi-varbox { display:none; }
 /* Catatan varian (usulan BL) hanya untuk Admin: SidebarLayout memberi data-admin="true" pada <main> bila akun memegang users.manage. */
 [data-admin="true"] .fi-varbox { display:grid; }
-.fi-varbox > .fi-tag { justify-self:start; }
 .fi-varbox p { font:var(--fs-small); color:var(--ink-muted); }
 .fi-chipgrid { display:grid; gap:8px; }
 .fi-chipgrid > div { display:grid; grid-template-columns:7rem minmax(0,1fr); gap:6px 10px; align-items:start; }
@@ -488,9 +553,8 @@ dialog.fi-dialog.fi-sheet[open] { animation:fi-sheet-in 360ms var(--ease-settle)
 .fi-input[type="file"]:not(:disabled):hover::file-selector-button { background:var(--surface-3); }
 .fi-input[type="file"]:disabled::file-selector-button { background:var(--surface-3); color:var(--ink-disabled); cursor:default; }
 .fi-dropzone, .fi-kc { min-width:0; overflow-wrap:anywhere; }
-.fi-wl-row { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:0 4px; padding-left:12px; border-bottom:1px solid var(--line); }
-.fi-wl-row:not(:has(> input)) { grid-template-columns:minmax(0,1fr); padding-left:0; }
-.fi-wl-row > .fi-li { border-bottom:0; }
+.fi-wl-row { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:0 4px; padding-left:12px; }
+.fi-wl-row:not(:has(> input, > .fi-selhit, > .fi-check)) { grid-template-columns:minmax(0,1fr); padding-left:0; }
 .fi-fcl-list .fi-list { max-height:70vh; overflow:auto; }
 .fi-msel { position:relative; min-width:8rem; }
 .fi-msel > summary { list-style:none; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:12rem; display:flex; align-items:center; }
@@ -508,6 +572,7 @@ button.fi-chip { cursor:pointer; font:600 .75rem/1.2 var(--font-sans); height:au
   .fi-kcards { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; }
   .fi-kc { padding:10px 12px 11px; border-radius:16px; }
   .fi-kc > b { font-size:1.375rem; line-height:1.75rem; }
+  .fi-kcards:has(> .fi-dropzone) { grid-template-columns:minmax(0, 1fr); } /* tombol pilih berkas dan nama berkasnya butuh lebar penuh */
   .fi-kcards > .fi-kc:last-child:nth-child(odd) { grid-column:1 / -1; }
 }
 @media (max-width:767px) { .fi-page { padding:16px 16px 24px; } :has(> .fi-page) > .fi-oph { margin:12px 16px 0; } :has(> .fi-page) > .fi-ftb { margin-inline:10px; } .fi-hist li { grid-template-columns:minmax(0,1fr); } .fi-hist .fi-chg { grid-column:1; } .fi-chipgrid > div { grid-template-columns:minmax(0,1fr); } }
@@ -723,10 +788,7 @@ dialog.fi-drawer .fi-sidenav { margin:0; border-radius:0; box-shadow:none; }
 .fi-tur-titik span { width:6px; height:6px; border-radius:3px; background:var(--line-strong); }
 .fi-tur-titik span[data-aktif] { width:16px; background:var(--primary); }
 @media (prefers-reduced-motion: reduce) { .fi-tur-sorot { transition:none; } }
-.fi-misi > summary { cursor:pointer; list-style:none; display:flex; flex-wrap:wrap; align-items:center; gap:8px; font:600 .875rem/1.25rem var(--font-sans); }
-.fi-misi > summary::-webkit-details-marker { display:none; }
-.fi-misi > summary::before { content:"▸"; color:var(--ink-subtle); transition:transform var(--dur-fast); }
-.fi-misi[open] > summary::before { transform:rotate(90deg); }
+.fiori .fi-misi > summary { flex-wrap:wrap; font:600 .875rem/1.25rem var(--font-sans); }
 .fi-progress { width:100%; max-width:220px; height:8px; accent-color:var(--primary); vertical-align:middle; }
 .fi-progress { appearance:none; border:0; border-radius:4px; background:var(--surface-3); overflow:hidden; }
 .fi-progress::-webkit-progress-bar { background:var(--surface-3); }

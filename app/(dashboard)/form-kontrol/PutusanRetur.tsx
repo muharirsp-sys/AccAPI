@@ -11,6 +11,7 @@ import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactiv
 import { baca } from "@/app/(dashboard)/principal-order/bersama";
 import { Tunggu } from "@/app/(dashboard)/pusat-barang/bersama";
 import { labelKondisiRetur } from "@/lib/form-kontrol/saran-stok";
+import { namaSaja } from "@/lib/nama";
 import type { Telusur } from "@/lib/retur/db";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { kirimFk } from "./lapangan";
@@ -24,7 +25,7 @@ export function PutusanRetur({ r, onTutup, onJadi }: { r: BarisRetur; onTutup: (
         : asal === null ? "Pilih faktur asal, atau Tanpa faktur asal" : asal === "" && catatan.trim().length < 10 ? "Tulis alasan persetujuan tanpa faktur (minimal 10 huruf)" : undefined;
     const pilihan = (nilai: string, isi: React.ReactNode) => <label key={nilai || "-"} className="flex items-start gap-2" style={{ borderTop: "1px solid var(--line)", padding: "8px 0", minHeight: 44 }}><input type="radio" name="faktur-asal" style={{ marginTop: 4 }} checked={asal === nilai} onChange={() => setAsal(nilai)} /><span className="min-w-0">{isi}</span></label>;
     return (
-        <ConfirmDialog open onClose={onTutup} title={`Putuskan retur ${r.namaBarang}`} description={`${r.custName} mengajukan ${r.jumlah} ${r.satuan}. Isi 0 untuk menolak.`} confirmLabel={tolak ? "Tolak retur" : "Setujui retur"} confirmDisabled={salah}
+        <ConfirmDialog open onClose={onTutup} title={`Putuskan retur ${r.namaBarang}`} description={`${namaSaja(r.custName)} mengajukan ${r.jumlah} ${r.satuan}. Isi 0 untuk menolak.`} confirmLabel={tolak ? "Tolak retur" : "Setujui retur"} confirmDisabled={salah}
             onConfirm={async () => {
                 if (salah) return;
                 await kirimFk("/api/form-kontrol/retur", { id: r.id, putusan: tolak ? "ditolak" : n < r.jumlah ? "sebagian" : "disetujui", jumlah: n, catatan, fakturAsal: tolak ? "" : asal });

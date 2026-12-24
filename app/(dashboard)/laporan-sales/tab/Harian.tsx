@@ -82,7 +82,7 @@ export default function Harian({ bulan }: PropsTab) {
             )}
             <ResponsiveTable title={d && d.bulan !== bulan ? `Monitoring harian (${d.bulan})` : "Monitoring harian"} count={tersaring.length} columns={kolom} rows={tersaring.slice(awal, awal + PER_HALAMAN)}
                 rowKey={(b) => `${b.custNo}|${b.salesCode ?? ""}`} status={load.status} error={load.error} onRetry={muatUlang} empty={kosong}
-                mobileItem={(b) => <ListItem doc={b.custNama} amount={rupiah(Math.round(b.mtd))} title={salesman(b)} meta={b.cabang} />} />
+                mobileItem={(b) => <ListItem nama={b.custNama} amount={rupiah(Math.round(b.mtd))} title={salesman(b)} meta={b.cabang} />} />
             {tersaring.length > PER_HALAMAN && (
                 <nav className="flex flex-wrap items-center justify-between gap-3" aria-label="Halaman tabel">
                     <span className="fi-small fi-muted" aria-live="polite">Baris {NF.format(awal + 1)}–{NF.format(Math.min(awal + PER_HALAMAN, tersaring.length))} dari {NF.format(tersaring.length)}</span>

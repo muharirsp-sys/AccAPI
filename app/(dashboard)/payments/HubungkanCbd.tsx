@@ -53,7 +53,7 @@ export function DialogHubungkanCbd({ submissionId, principle, alasan, onClose, o
 
     return (
         <ConfirmDialog open onClose={onClose} tag="CBD" title={`Hubungkan CBD ${principle} ke LPB?`} confirmLabel="Simpan hubungan" confirmDisabled={blokir} onConfirm={simpan}
-            description="Pilih LPB yang barangnya dibayar lewat CBD ini. LPB terhubung tidak bisa diajukan bayar lagi; pelunasannya lewat Transfer & posting CBD ini di Finance."
+            description="Pilih LPB yang dibayar lewat CBD ini. LPB terhubung tidak bisa diajukan bayar lagi; pelunasannya lewat Transfer & posting CBD di Finance."
             facts={c ? [
                 ["CBD", `${c.draft_id || c.submission_id} · ${c.performa.join(", ") || KOSONG}`],
                 ["Tanggal", c.transfer_date ? `ditransfer ${tanggalTampil(c.transfer_date)}` : `tanggal bayar ${tanggalTampil(c.tanggal)}, belum ditandai ditransfer`],

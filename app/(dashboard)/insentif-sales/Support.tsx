@@ -19,7 +19,7 @@ import { useCallback, useMemo, useRef, useState, type ChangeEvent, type ReactNod
 import Link from "next/link";
 import { Check, Download, Pencil, RefreshCw, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { Button, EmptyState, ErrorState, FooterToolbar, MessageStrip, ResponsiveTable, Section, Skeleton, type Column } from "@/components/fiori/core";
+import { Button, EmptyState, ErrorState, FooterToolbar, MessageStrip, ResponsiveTable, Section, Skeleton, type Column, Nama } from "@/components/fiori/core";
 import { ConfirmDialog, useLoad, useUnsavedGuard } from "@/components/fiori/interactive";
 import { isianNominal, isianPolos, nominalKeTeks } from "@/lib/angka-lokal";
 import { DEFAULT_KONSTANTA } from "@/lib/insentif-konstanta";
@@ -436,7 +436,7 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
     };
 
     const kolomSales: Column<ApiRow>[] = [
-        { key: "sales", header: "Salesman", cell: (r) => <><span className="fi-mono">{r.salesCode}</span>{(supportBerubah(r) || statusBerubah(r)) && <> {diubah}</>}<span className="fi-sub">{r.salesName}</span></> },
+        { key: "sales", header: "Salesman", cell: (r) => <><b><Nama tanpaKode>{r.salesName}</Nama></b>{(supportBerubah(r) || statusBerubah(r)) && <> {diubah}</>}<span className="fi-sub"><span className="fi-mono">{r.salesCode}</span></span></> },
         { key: "principal", header: "Principal", cell: (r) => r.principle },
         { key: "tipe", header: "Tipe", secondary: true, cell: (r) => labelTipe(r.tipeSales) },
         { key: "status", header: "Status insentif", cell: selStatus },
@@ -453,7 +453,7 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
     const ponselSales = (r: ApiRow) => (
         <div className="grid gap-2 px-4 py-3">
             <div className="flex items-start justify-between gap-2">
-                <span><span className="fi-mono">{r.salesCode}</span>{(supportBerubah(r) || statusBerubah(r)) && <> {diubah}</>}<span className="fi-sub">{r.salesName} · {r.principle} · {labelTipe(r.tipeSales)}</span></span>
+                <span><b><Nama tanpaKode>{r.salesName}</Nama></b>{(supportBerubah(r) || statusBerubah(r)) && <> {diubah}</>}<span className="fi-sub">{r.salesCode} · {r.principle} · {labelTipe(r.tipeSales)}</span></span>
                 <span className="text-right">{insentif(r)}</span>
             </div>
             <label className="fi-field"><span className="fi-label">Status insentif</span>{selStatus(r)}</label>
@@ -506,7 +506,7 @@ export default function Support({ permKeys }: { permKeys: string[] }) {
                         empty={{ title: "Tidak ada baris GT, TT, atau MT", message: "Support hanya diisi untuk baris berchannel GT, TT, atau MT." }} />
                 </Section>
                 <Section title="Support SPV"
-                    subtitle={savedSpv ? `${pairs.length} pasangan · ${terisiSpv} bersupport · support yang menutup penuh rate mengeluarkan principal itu dari hitungan SPV: rate per principal naik dan principal itu tidak dibayar distributor` : "per SPV × principal"}
+                    subtitle={savedSpv ? `${pairs.length} pasangan · ${terisiSpv} bersupport. Principal yang rate-nya ditutup penuh keluar dari hitungan SPV dan tidak dibayar distributor; rate principal lain naik` : "per SPV × principal"}
                     actions={savedSpv && pairs.length > 0 ? (
                         <ExcelSupport kind="spv" fileName={`support_spv_${month}_${year}.xlsx`} knownKeys={kunciSpv} disabledReason={kunciIsiSpv} onPesan={setPesan}
                             templateRows={pairs.map((p) => ({ key: p.spvName, principle: p.principle, supportAmount: Number(nilaiSpv(p)) || 0 }))}

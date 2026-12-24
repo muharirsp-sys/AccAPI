@@ -219,7 +219,7 @@ export default function MasterBarangPage() {
                         <span className="fi-spacer" />
                         <Button icon={<RefreshCcw className="fi-icon" aria-hidden />} disabled={Boolean(busy)} disabledReason="Tunggu proses yang sedang berjalan" onClick={() => setDialog("adaptasi")}>Adaptasi master lama…</Button>
                     </div>
-                    <p>Satu principal, satu ruang kerja. Form Fix selalu turunan dari sumber dan Kamus Kode, jadi tidak diubah langsung.</p>
+                    <p>Daftar barang tiap principal. Form Fix disusun dari sumber dan Kamus Kode, jadi tidak diubah langsung.</p>
                 </header>
 
                 {pesan && <MessageStrip tone={pesan.tone} title={pesan.teks} onClose={() => setPesan(null)} />}
@@ -255,7 +255,7 @@ export default function MasterBarangPage() {
                                                 const s = statusMaster(master.status);
                                                 return (
                                                     <li key={master.id} className="fi-wl-row">
-                                                        <ListItem doc={master.principleCode} title={master.principleName}
+                                                        <ListItem nama={master.principleName} title={master.principleCode}
                                                             meta={`${master.itemCount} item · revisi ${master.revision}${master.errors > 0 || master.warnings > 0 ? ` · ${master.errors} error, ${master.warnings} peringatan` : ""}`}
                                                             badge={<StatusBadge tone={s.tone} wrap>{s.label}</StatusBadge>} current={selectedId === master.id} onClick={() => setSelectedId(master.id)} />
                                                     </li>
@@ -302,7 +302,7 @@ export default function MasterBarangPage() {
                                         </div>
 
                                         {tab === "form" && (
-                                            <Section title="Form Fix" subtitle="hanya baca; ubah struktur lewat Kamus Kode">
+                                            <Section title="Form Fix" subtitle="hanya baca, strukturnya diubah lewat Kamus Kode">
                                                 {detail.formRows.length === 0 ? <EmptyState title="Form Fix masih kosong" message="Unggah sumber atau tambah item manual di bagian Sumber." /> : (
                                                     <div className="fi-tablescroll" tabIndex={0} role="group" aria-label="Form Fix" style={GULIR_TABEL}>
                                                         <table className="fi-table">
@@ -412,7 +412,7 @@ export default function MasterBarangPage() {
                                                     </div>
                                                     {detail.qc.gramasiNearDup > 0 && (
                                                         <MessageStrip tone="warn" title="Gramasi mirip perlu dikonfirmasi.">
-                                                            {detail.qc.gramasiNearDup} pasangan item punya nama sama tetapi gramasinya beda kurang dari 30% (mis. 850 vs 825 GR). Kemungkinan itu perubahan gramasi produk yang sama, bukan SKU baru. Konfirmasi berlaku untuk seluruh revisi; beda 30% atau lebih tidak ditandai. Konfirmasi {gramasi?.count || 0} dari 3.{" "}
+                                                            {detail.qc.gramasiNearDup} pasangan item bernama sama, gramasinya beda kurang dari 30% (mis. 850 vs 825 GR). Mungkin gramasinya berubah, bukan SKU baru. Konfirmasi berlaku untuk seluruh revisi. Konfirmasi {gramasi?.count || 0} dari 3.{" "}
                                                             <Button variant="secondary" disabled={Boolean(gramasi?.complete)} busy={busy === "confirm_gramasi"} onClick={() => void catatKonfirmasi("gramasi")}>{gramasi?.complete ? "Konfirmasi selesai" : `Terapkan ke seluruh revisi, tahap ${Math.min(3, (gramasi?.count || 0) + 1)} dari 3`}</Button>
                                                         </MessageStrip>
                                                     )}

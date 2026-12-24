@@ -10,8 +10,8 @@
  */
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
-import { ChevronDown, Download, GitCompareArrows, Upload } from "lucide-react";
+import { Fragment, useCallback, useMemo, useState } from "react";
+import { Download, GitCompareArrows, Upload } from "lucide-react";
 import {
     Button, EmptyState, ErrorState, Flow, FooterToolbar, ListItem, MessageStrip, ResponsiveTable, Section, Skeleton, StatusBadge, type Column, type FlowStep,
 } from "@/components/fiori/core";
@@ -40,6 +40,8 @@ type Saring = "ISSUES_ONLY" | "ALL" | "MATCH_ONLY" | UiStatus;
 const DIVISI: Array<[Division, string, "sales" | "purchases" | "returns"]> = [["FAKTUR", "Faktur", "sales"], ["PEMBELIAN", "Pembelian", "purchases"], ["RETURN", "Return", "returns"]];
 const apiDivision = (d: Division) => DIVISI.find((x) => x[0] === d)![2];
 const principalsFor = (d: Division) => Object.values(RECONCILIATION_CONFIG).filter((c) => c.division === apiDivision(d)).map((c) => c.principal);
+/** Hitungan khusus di riwayat; hanya disebut bila ada isinya. */
+const HIST_LAIN = [["KOREKSI", "Koreksi"], ["TIDAK_IMPOR", "Tidak impor"], ["DOUBLE", "Double"]] as const;
 const HIST_STATUS = { processing: ["Diproses", "info"], success: ["Berhasil", "pos"], failed: ["Gagal", "neg"] } as const;
 const TANPA_IZIN = "Akun Anda belum berhak menjalankan rekonsiliasi; minta admin menambahkan izinnya.";
 
@@ -145,8 +147,8 @@ export default function Rekonsiliasi({ permKeys }: { permKeys: string[] }) {
         { key: "status", header: "Status", cell: (r) => <StatusBadge tone={statusTone(r.status)}>{statusLabel(r.status, principal)}</StatusBadge> },
         { key: "dok", header: division === "FAKTUR" ? "Order" : division === "PEMBELIAN" ? "Dokumen Pembelian" : "Invoice", cell: (r) => <span className="fi-mono">{dokumen(r)}</span> },
         ...(division !== "FAKTUR" ? [{ key: "cust", header: division === "PEMBELIAN" ? "Supplier" : "Pelanggan", cell: (r: Row) => (r as ReturnReconciliationResult).customerCode } as Column<Row>] : []),
-        { key: "produk", header: "Produk", cell: (r) => <span className="fi-mono fi-small">{produk(r)}</span> },
-        { key: "sebab", header: "Keterangan", cell: (r) => <ul className="fi-small" style={{ margin: 0, paddingLeft: "1rem", minWidth: "16rem" }}>{penyebab(r).map((c) => <li key={c}>{c}</li>)}</ul> },
+        { key: "produk", header: "Kode produk", cell: (r) => <span className="fi-mono fi-small">{produk(r)}</span> },
+        { key: "sebab", header: "Keterangan", cell: (r) => <ul className="fi-small" style={{ margin: 0, minWidth: "16rem" }}>{penyebab(r).map((c) => <li key={c}>{c}</li>)}</ul> },
         { key: "qty", header: `Qty Accurate / ${principal}`, align: "end", secondary: true, cell: (r) => <span className="fi-tnum">{number.format(r.accurateQuantity)} / {number.format(r.principalQuantity)}</span> },
         { key: "nilai", header: division === "FAKTUR" ? `Net Accurate / ${principal}` : `DPP Accurate / ${principal}`, align: "end", secondary: true, cell: (r) => <span className="fi-tnum">{"accurateNet" in r ? `${currency.format(r.accurateNet)} / ${currency.format(r.principalNet)}` : `${currency.format(r.accurateDpp)} / ${currency.format(r.principalDpp)}`}</span> },
         { key: "selisih", header: division === "FAKTUR" ? "Selisih net" : "Selisih DPP", align: "end", cell: (r) => { if (r.status === "KOREKSI" || r.status === "TIDAK_IMPOR" || r.status === "DOUBLE") return <span>{KOSONG}</span>; const v = "valueDifference" in r ? r.valueDifference : r.dppDifference; return <span className={`fi-tnum${v < 0 ? " fi-why" : ""}`}>{currency.format(v)}</span>; } },
@@ -193,7 +195,7 @@ export default function Rekonsiliasi({ permKeys }: { permKeys: string[] }) {
                         ) : <p className="fi-small fi-subtle">Belum ada mapping aktif.</p>}
                     {mapping.data && mapping.data.versions.length > 1 && (
                         <details className="fi-small" aria-label="Riwayat versi mapping">
-                            <summary style={{ cursor: "pointer" }}>Riwayat versi ({mapping.data.versions.length}) <ChevronDown className="fi-icon" aria-hidden style={{ display: "inline", verticalAlign: "-3px" }} /></summary>
+                            <summary>Riwayat versi ({mapping.data.versions.length})</summary>
                             <ul className="fi-hist" style={{ marginTop: 6 }}>{mapping.data.versions.map((v) => <li key={v.id}><time dateTime={v.createdAt}>{waktuWita(v.createdAt)}</time><span><b>Versi {v.version}</b> · {v.originalName} · {v.uploadedByName}{v.isActive ? " · aktif" : ""}</span></li>)}</ul>
                         </details>
                     )}
@@ -276,7 +278,7 @@ export default function Rekonsiliasi({ permKeys }: { permKeys: string[] }) {
                                             <li key={run.id}>
                                                 <time dateTime={run.startedAt}>{waktuWita(run.startedAt)}</time>
                                                 <span><b>{run.uploadedByName}</b> · <span>{v ? `Versi ${v}` : "Versi tidak tersedia"}</span> · <StatusBadge tone={tone}>{label}</StatusBadge></span>
-                                                <span className="fi-chg">{run.inputFiles.map((f) => f.name).join(", ")} · {run.durationMs === null ? "Durasi -" : `${number.format(run.durationMs / 1000)} detik`} · <span>Total {tot}</span> · <span>Cocok {match}</span> · <span>Koreksi {run.summary?.KOREKSI ?? 0}</span> · <span>Tidak impor {run.summary?.TIDAK_IMPOR ?? 0}</span> · <span>Double {run.summary?.DOUBLE ?? 0}</span> · <span>Masalah {tot - match - (run.summary?.KOREKSI ?? 0) - (run.summary?.TIDAK_IMPOR ?? 0) - (run.summary?.DOUBLE ?? 0)}</span></span>
+                                                <span className="fi-chg">{run.inputFiles.map((f) => f.name).join(", ")} · {run.durationMs === null ? "Durasi -" : `${number.format(run.durationMs / 1000)} detik`} · <span>Total {tot}</span> · <span>Cocok {match}</span>{HIST_LAIN.filter(([k]) => run.summary?.[k]).map(([k, teks]) => <Fragment key={k}> · <span>{teks} {run.summary![k]}</span></Fragment>)} · <span>Masalah {tot - match - (run.summary?.KOREKSI ?? 0) - (run.summary?.TIDAK_IMPOR ?? 0) - (run.summary?.DOUBLE ?? 0)}</span></span>
                                                 {(run.error || run.issues?.length) ? (
                                                     <details className="fi-chg"><summary aria-label={`Lihat rincian ${run.id}`} style={{ cursor: "pointer" }}>Lihat penyebab</summary>
                                                         {run.error && <p>{run.error}</p>}

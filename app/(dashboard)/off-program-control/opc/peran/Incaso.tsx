@@ -159,8 +159,7 @@ function DetailIncaso(props: DetailProps) {
         isi: (
             <div className="fi-sect-in" style={{ display: "grid", gap: 16 }}>
                 <p className="fi-small fi-subtle">
-                    Centang item di atas, lalu tulis nomor faktur toko itu yang dipotong. Satu item boleh dipotong dari beberapa faktur:
-                    tambah baris faktur sampai jumlahnya sama dengan nominal item. Faktur harus milik toko yang sama dan sisa tagihannya cukup.
+                    Centang item di atas, lalu tulis faktur toko itu yang dipotong. Boleh beberapa faktur sampai jumlahnya sama dengan nominal item. Sisa tagihan fakturnya harus cukup.
                 </p>
                 {dipilih.length === 0 && <MessageStrip tone="info" title="Belum ada item yang dipilih." />}
                 {dipilih.map((i) => {

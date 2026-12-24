@@ -176,7 +176,7 @@ export default function SettingsPage() {
     {pack&&<Section title="Ringkasan program" subtitle={`${pack.content.summary.length} program`}>
       <ResponsiveTable<Brief> title="Ringkasan program" columns={kolomRingkasan} rows={pack.content.summary} rowKey={(s)=>s.summary_id}
         empty={{title:"Paket ini belum punya ringkasan program"}}
-        mobileItem={(s)=><ListItem doc={s.principal} title={s.ketentuan} meta={`${s.benefit} · ${s.kelompok} · ${s.channel}`} badge={<Button variant="tertiary" disabled={dirty||busy} disabledReason={alasanBerpindah} aria-label={`Buka detail ${s.principal} ${s.kelompok}`} onClick={()=>bukaDetail(s)}>Buka detail</Button>} />} />
+        mobileItem={(s)=><ListItem nama={s.principal} title={s.ketentuan} meta={`${s.benefit} · ${s.kelompok} · ${s.channel}`} badge={<Button variant="tertiary" disabled={dirty||busy} disabledReason={alasanBerpindah} aria-label={`Buka detail ${s.principal} ${s.kelompok}`} onClick={()=>bukaDetail(s)}>Buka detail</Button>} />} />
     </Section>}
 
     {pack&&detail&&<div className="grid items-start gap-4 lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)]">

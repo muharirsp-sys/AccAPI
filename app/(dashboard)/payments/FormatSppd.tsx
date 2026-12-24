@@ -209,7 +209,7 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
     // Galat memuat ulang di atas daftar kosong tetap galat — jangan jatuh ke "belum dipasang".
     if (bank.status === "galat" && !bank.data?.length) rekening = <ErrorState title="Data rekening gagal dimuat" message={bank.error} onRetry={muatBank} />;
     else if (!bank.data) rekening = <Skeleton rows={3} label="Memuat data rekening" />;
-    else if (bank.data.length === 0) rekening = <EmptyState title="Data rekening tidak ditemukan" message="Master rekening principal belum dipasang di server. Tanpa master, pengajuan rute Bank Panin selalu ditolak. Hubungi admin untuk memasang master rekening." />;
+    else if (bank.data.length === 0) rekening = <EmptyState title="Data rekening tidak ditemukan" message="Tanpa master rekening, pengajuan rute Bank Panin selalu ditolak. Hubungi admin untuk memasangnya." />;
     else rekening = (
         <div className="fi-sect-in">
             {bank.status === "galat" && <MessageStrip tone="neg" title="Data rekening gagal dimuat ulang.">{bank.error} Yang tampil hasil sebelumnya. <Button variant="tertiary" onClick={muatBank}>Coba lagi</Button></MessageStrip>}
@@ -241,7 +241,7 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
                     { key: "r", header: "No. rekening", cell: (r) => <span className="fi-mono">{r.rekening || "(kosong)"}</span> },
                     { key: "n", header: "Penerima", secondary: true, cell: (r) => r.penerima || KOSONG },
                 ]} rows={bank.data} rowKey={(r) => `${r.principle}|${r.rekening}`} empty={{ title: "Kosong" }}
-                    mobileItem={(r) => <ListItem doc={r.principle} title={`${r.bank} · ${r.rekening || "(kosong)"}`} meta={r.penerima} />} />
+                    mobileItem={(r) => <ListItem nama={r.principle} title={`${r.bank} · ${r.rekening || "(kosong)"}`} meta={r.penerima} />} />
             )}
         </div>
     );
@@ -280,7 +280,7 @@ export default function FormatSppd({ permKeys }: { permKeys: string[] }) {
                     </div>
                     {operasi.filter((o) => o.alasan).map((o) => <p key={o.k} className="fi-small fi-subtle">{o.label.replace("…", "")}: {o.alasan}</p>)}
                     {opTerkunci && <p className="fi-small fi-why">{KUNCI_OP}</p>}
-                    <p className="fi-small fi-subtle">Rekaman yang sudah diajukan, ditransfer, atau terposting tidak ikut diubah. Pulihkan cadangan hanya menambah rekaman dan menaikkan nomor SPPD bila perlu; nomor tidak pernah turun.</p>
+                    <p className="fi-small fi-subtle">Rekaman yang sudah diajukan, ditransfer, atau terposting tidak ikut diubah. Pulihkan cadangan menambah rekaman dan bisa menaikkan nomor SPPD, tidak pernah menurunkannya.</p>
                 </div>
             </Section>
             <Section id="riwayat" title="Riwayat" subtitle="nilai lama → baru" actions={<History className="fi-icon" aria-hidden />}>

@@ -5,7 +5,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { AnchorBar, Button, EmptyState, ErrorState, KeyValues, ListItem, MessageStrip, ObjectPageHeader, ResponsiveTable, Section, Skeleton, StatusBadge, type Tone } from "@/components/fiori/core";
+import { AnchorBar, Button, DaftarNilai, EmptyState, ErrorState, KeyValues, ListItem, MessageStrip, ObjectPageHeader, ResponsiveTable, Section, Skeleton, StatusBadge, type Tone } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import { LABEL_MINGGU } from "@/app/(dashboard)/form-kontrol/shared";
 import { baca, labelAntrean } from "@/app/(dashboard)/principal-order/bersama";
@@ -49,7 +49,7 @@ function DaftarBarang({ judul, rows, kosong, divisi }: { judul: string; rows: Pr
         <ResponsiveTable<Produk> title={judul} count={rows.length} rows={rows} rowKey={(p) => `${p.kode}|${p.divisi}`} empty={{ title: kosong }}
             columns={[{ key: "nama", header: "Barang", cell: (p) => <>{p.nama}<span className="fi-codes">{p.kode}{divisi ? `, ${p.divisi}` : ""}</span>{p.kosong && <StatusBadge tone="warn">Stok kosong</StatusBadge>}</> }, { key: "kali", header: "Hari belanja", align: "end", secondary: true, cell: (p) => <span className="fi-tnum">{angka(p.kali)}</span> },
                 { key: "terakhir", header: "Terakhir dibeli", cell: (p) => tanggalWita(p.terakhir) }, { key: "nilai", header: "Value 90 hari", align: "end", cell: (p) => <span className="fi-tnum">{rp(p.dpp90)}</span> }]}
-            mobileItem={(p) => <ListItem doc={p.nama} amount={rp(p.dpp90)} title={`${p.kode}${divisi ? `, ${p.divisi}` : ""}`} meta={`Terakhir ${tanggalWita(p.terakhir)}`} badge={p.kosong ? <StatusBadge tone="warn">Stok kosong</StatusBadge> : undefined} />} />
+            mobileItem={(p) => <ListItem nama={p.nama} amount={rp(p.dpp90)} title={`${p.kode}${divisi ? `, ${p.divisi}` : ""}`} meta={`Terakhir ${tanggalWita(p.terakhir)}`} badge={p.kosong ? <StatusBadge tone="warn">Stok kosong</StatusBadge> : undefined} />} />
     );
 }
 
@@ -70,13 +70,13 @@ export default function Toko({ no, izin }: { no: string; izin: string[] }) {
             <Section id="kondisi" title="Kondisi pembelian" subtitle={t.sampai ? `Data sampai ${tanggalWita(t.sampai)}` : "Data penjualan belum dihitung"}>
                 <div className="fi-sect-in grid gap-3">
                     <p style={{ margin: 0 }}><b>{KONDISI[t.kondisi.kondisi].label}.</b> {t.kondisi.alasan}</p>
-                    {t.sebab.length > 0 && <div><p className="fi-small" style={{ margin: "0 0 4px" }}>Periksa ini dulu sebelum menyimpulkan toko berhenti:</p><ul aria-label="Kemungkinan sebab" style={{ margin: 0, paddingLeft: 20, listStyle: "disc" }}>{t.sebab.map((s) => <li key={s}>{s}</li>)}</ul></div>}
+                    {t.sebab.length > 0 && <div><p className="fi-small" style={{ margin: "0 0 4px" }}>Periksa ini dulu sebelum menyimpulkan toko berhenti:</p><ul className="fi-titik" aria-label="Kemungkinan sebab">{t.sebab.map((s) => <li key={s}>{s}</li>)}</ul></div>}
                     <KeyValues items={[["Value bulan ini", nilai(t.omzet.bulanIni)], ["Value bulan lalu sampai tanggal yang sama", nilai(t.omzet.bulanLalu)], ...(tren ? [["Perubahan", tren] as [string, string]] : []), ["Value 90 hari", nilai(t.omzet.hari90)], ["Jenis barang 30 hari terakhir", t.sampai ? angka(t.omzet.barang30) : "Belum dihitung"]]} />
                 </div>
                 {t.anggota.length > 1 && <ResponsiveTable<Anggota> title="Per divisi" count={t.anggota.length} rows={t.anggota} rowKey={(a) => a.no} empty={{ title: "Tidak ada divisi" }}
                     columns={[{ key: "d", header: "Divisi", cell: (a) => <><b>{a.divisi}</b><span className="fi-codes">{a.no}{a.nama !== t.nama ? `, ${a.nama}` : ""}</span>{a.nonaktif && <Ket>Nonaktif di Accurate</Ket>}</> }, { key: "k", header: "Kondisi", cell: (a) => <><Lencana k={a.kondisi.kondisi} /><Ket>{a.kondisi.alasan}</Ket></> },
                         { key: "v", header: "Value 90 hari", align: "end", cell: (a) => <span className="fi-tnum">{rp(a.dpp90)}</span> }, { key: "s", header: "Belum dibayar", align: "end", cell: (a) => <span className="fi-tnum">{rp(a.nota?.sisa ?? 0)}</span> }]}
-                    mobileItem={(a) => <ListItem doc={a.nonaktif ? `${a.divisi} (nonaktif)` : a.divisi} amount={rp(a.dpp90)} title={a.kondisi.alasan} meta={`Belum dibayar ${rp(a.nota?.sisa ?? 0)}`} badge={<Lencana k={a.kondisi.kondisi} />} />} />}
+                    mobileItem={(a) => <ListItem nama={a.nonaktif ? `${a.divisi} (nonaktif)` : a.divisi} amount={rp(a.dpp90)} title={a.kondisi.alasan} meta={`Belum dibayar ${rp(a.nota?.sisa ?? 0)}`} badge={<Lencana k={a.kondisi.kondisi} />} />} />}
                 {t.grup && <div className="fi-sect-in"><span><StatusBadge tone={GRUP[t.grup][0]} wrap>{GRUP[t.grup][1]}</StatusBadge></span></div>}
             </Section>
             <Section id="nota" title="Nota belum lunas" subtitle={n.jumlah ? `${angka(n.jumlah)} nota, ${rp(n.sisa)}${n.lewatTempo ? `, ${angka(n.lewatTempo)} lewat jatuh tempo` : ""}` : undefined}>
@@ -86,8 +86,8 @@ export default function Toko({ no, izin }: { no: string; izin: string[] }) {
                     mobileItem={(x) => <ListItem doc={x.nomor} amount={rp(x.sisa)} title={`${tanggalWita(x.tanggal)}, umur ${angka(x.umur)} hari`} meta={banyak ? x.divisi : undefined} badge={x.lewatTempo ? <StatusBadge tone="neg">Lewat {angka(x.lewatTempo)} hari</StatusBadge> : undefined} />} />}
                 <div className="fi-sect-in grid gap-3">
                     {t.tertunda.length > 0 && <div><h3 className="fi-title-3">Order belum menjadi faktur</h3><ul style={UL}>{t.tertunda.map((x, i) => <li key={i}>{tanggalWita(x.tanggal)}, {x.divisi} <StatusBadge tone={labelAntrean(x.status).tone}>{labelAntrean(x.status).label}</StatusBadge></li>)}</ul></div>}
-                    <div><h3 className="fi-title-3">Faktur terakhir</h3>{t.faktur.length === 0 ? <p className="fi-muted" style={{ margin: 0 }}>Belum ada faktur.</p> : <ul style={UL}>{t.faktur.map((x) => <li key={x.nomor}>{tanggalWita(x.tanggal)}, {x.nomor}{banyak ? `, ${x.divisi}` : ""}: <b className="fi-tnum">{rp(x.total)}</b>{x.sisa > 0.5 ? `, sisa ${rp(x.sisa)}` : ", lunas"}</li>)}</ul>}</div>
-                    {t.retur.length > 0 && <div><h3 className="fi-title-3">Retur terakhir</h3><ul style={UL}>{t.retur.map((x) => <li key={x.nomor}>{tanggalWita(x.tanggal)}, {x.nomor}{banyak ? `, ${x.divisi || "divisi tidak tercantum"}` : ""}: <b className="fi-tnum">{rp(x.total)}</b></li>)}</ul></div>}
+                    <div><h3 className="fi-title-3">Faktur terakhir</h3>{t.faktur.length === 0 ? <p className="fi-muted" style={{ margin: 0 }}>Belum ada faktur.</p> : <DaftarNilai label="Faktur terakhir" items={t.faktur.map((x) => ({ key: x.nomor, nama: x.nomor, ket: `${tanggalWita(x.tanggal)}${banyak ? `, ${x.divisi}` : ""}`, nilai: rp(x.total), ketNilai: x.sisa > 0.5 ? `sisa ${rp(x.sisa)}` : "lunas" }))} />}</div>
+                    {t.retur.length > 0 && <div><h3 className="fi-title-3">Retur terakhir</h3><DaftarNilai label="Retur terakhir" items={t.retur.map((x) => ({ key: x.nomor, nama: x.nomor, ket: `${tanggalWita(x.tanggal)}${banyak ? `, ${x.divisi || "divisi tidak tercantum"}` : ""}`, nilai: rp(x.total) }))} /></div>}
                 </div>
             </Section>
             <Section id="barang" title="Barang yang dibeli" subtitle="6 bulan terakhir">
@@ -95,8 +95,8 @@ export default function Toko({ no, izin }: { no: string; izin: string[] }) {
                 <DaftarBarang judul="Masih dibeli" rows={rutin} kosong="Belum ada pembelian dalam 6 bulan terakhir" divisi={banyak} />
             </Section>
             <Section id="kunjungan" title="Kunjungan" subtitle={t.jadwal.length ? undefined : "Belum ada jadwal kunjungan"}>
-                {t.jadwal.length > 0 && <div className="fi-sect-in"><h3 className="fi-title-3">Jadwal</h3><ul style={UL}>{t.jadwal.map((j, i) => <li key={i}>{j.sales}, {j.divisi}: {j.hari ?? "hari belum diisi"}{LABEL_MINGGU[j.minggu] ? `, ${LABEL_MINGGU[j.minggu].toLowerCase()}` : ""}, {angka(j.frekuensi)} kali sebulan</li>)}</ul></div>}
-                {t.kunjungan.length === 0 ? <EmptyState title="Belum ada kunjungan yang tercatat" message="Kunjungan muncul setelah Sales check-in dari aplikasi." /> : <ul aria-label="Kunjungan terakhir" style={UL}>{t.kunjungan.map((k, i) => <li key={i}><ListItem doc={tanggalWita(k.tanggal)} title={`${k.sales}${banyak ? `, ${k.divisi}` : ""}`} meta={[k.alasan, k.kondisi].filter(Boolean).join(", ") || undefined} badge={<StatusBadge tone={STATUS_KUNJUNGAN[k.status] === "Ada order" ? "pos" : "neu"}>{STATUS_KUNJUNGAN[k.status] ?? "Dikunjungi"}</StatusBadge>} /></li>)}</ul>}
+                {t.jadwal.length > 0 && <div className="fi-sect-in"><h3 className="fi-title-3">Jadwal</h3><DaftarNilai label="Jadwal" items={t.jadwal.map((j, i) => ({ key: String(i), nama: j.sales, ket: j.divisi, nilai: j.hari ?? "Hari belum diisi", ketNilai: `${LABEL_MINGGU[j.minggu] ? `${LABEL_MINGGU[j.minggu].toLowerCase()}, ` : ""}${angka(j.frekuensi)} kali sebulan` }))} /></div>}
+                {t.kunjungan.length === 0 ? <EmptyState title="Belum ada kunjungan yang tercatat" message="Kunjungan muncul setelah Sales check-in dari aplikasi." /> : <ul aria-label="Kunjungan terakhir" style={UL}>{t.kunjungan.map((k, i) => <li key={i}><ListItem nama={tanggalWita(k.tanggal)} title={`${k.sales}${banyak ? `, ${k.divisi}` : ""}`} meta={[k.alasan, k.kondisi].filter(Boolean).join(", ") || undefined} badge={<StatusBadge tone={STATUS_KUNJUNGAN[k.status] === "Ada order" ? "pos" : "neu"}>{STATUS_KUNJUNGAN[k.status] ?? "Dikunjungi"}</StatusBadge>} /></li>)}</ul>}
             </Section>
             <Section id="catatan" title="Catatan lapangan" subtitle={t.catatan.length ? `${angka(t.catatan.length)} catatan` : undefined}>
                 {t.catatan.length === 0 ? <EmptyState title="Belum ada catatan" message="Tulis jam kunjungan, hari penerimaan barang, atau kendala pengiriman supaya kunjungan berikutnya lebih mudah." />
@@ -105,7 +105,7 @@ export default function Toko({ no, izin }: { no: string; izin: string[] }) {
                         {(c.milik || izin.includes(IZIN_PEL.sahkan)) && <Button variant="tertiary" aria-label={`Tarik catatan ${JENIS_CATATAN[c.jenis].label}`} onClick={() => setTarik(c)}>Tarik…</Button>}</li>)}</ul>}
             </Section>
             <Section id="peluang" title="Peluang bulan ini" subtitle={t.peluang.length ? `${angka(t.peluang.length)} peluang` : undefined}>
-                {t.peluang.length === 0 ? <EmptyState title="Belum ada peluang untuk divisi yang Anda lihat" /> : <ul aria-label="Peluang bulan ini" style={UL}>{t.peluang.map((p) => <li key={p.id}><ListItem doc={p.principle} title={p.kalimat} meta={p.barang.length ? `Tawarkan: ${p.barang.map((b) => b.nama).join(", ")}` : undefined} badge={<StatusBadge tone={p.status === "berhasil" ? "pos" : p.status === "ditolak" || p.status === "dibuang" ? "neu" : "info"}>{STATUS_PELUANG[p.status]}</StatusBadge>} /></li>)}</ul>}
+                {t.peluang.length === 0 ? <EmptyState title="Belum ada peluang untuk divisi yang Anda lihat" /> : <ul aria-label="Peluang bulan ini" style={UL}>{t.peluang.map((p) => <li key={p.id}><ListItem nama={p.principle} title={p.kalimat} meta={p.barang.length ? `Tawarkan: ${p.barang.map((b) => b.nama).join(", ")}` : undefined} badge={<StatusBadge tone={p.status === "berhasil" ? "pos" : p.status === "ditolak" || p.status === "dibuang" ? "neu" : "info"}>{STATUS_PELUANG[p.status]}</StatusBadge>} /></li>)}</ul>}
             </Section>
             {buka === "catatan" && <FormCatatan no={t.no} onTutup={() => setBuka(null)} onBeres={beres} />}
             {buka === "usul" && <FormUsulan no={t.no} onTutup={() => setBuka(null)} onBeres={beres} />}

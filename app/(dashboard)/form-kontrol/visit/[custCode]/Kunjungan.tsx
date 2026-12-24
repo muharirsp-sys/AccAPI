@@ -265,7 +265,7 @@ export default function Kunjungan(props: Props) {
                 <ObjectPageHeader breadcrumbs={crumbs} title={custCode} attributes={[{ label: "Tanggal", value: `${tanggalPanjang(date)} · WITA` }]} />
                 <div className="fi-page" style={{ maxWidth: "46rem" }}>
                     <EmptyState title="Toko ini tidak ada di JKS Anda"
-                        message={`Kunjungan hanya bisa dibuat untuk toko di JKS ${salesCode || "salesman"} untuk ${principle || "principal ini"}, atau toko yang ditambahkan sebagai kunjungan luar rute pada tanggal ini. Kembali ke Rute hari ini lalu tambahkan lewat Kunjungan luar rute.`}
+                        message={`Kunjungan hanya untuk toko di JKS ${salesCode || "salesman"} (${principle || "principal ini"}) atau toko luar rute pada tanggal ini. Tambahkan lewat Kunjungan luar rute di Rute hari ini.`}
                         action={<Link className="fi-btn fi-btn--secondary" href="/form-kontrol?tab=ao#luar-rute"><ArrowLeft className="fi-icon" aria-hidden />Rute hari ini</Link>} />
                 </div>
             </div>
@@ -665,7 +665,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                     )}
                     <div className={`grid ${noo ? "grid-cols-1" : data.nka ? "grid-cols-3" : "grid-cols-2"} gap-3`} role="radiogroup" aria-label="Hasil kunjungan">
                         {pilihanHasil.map((s) => (
-                            <label key={s} className="fi-btn fi-btn--secondary" style={{ height: "auto", minHeight: 64, flexDirection: "column", gap: 6, whiteSpace: "normal",
+                            <label key={s} className="fi-btn fi-btn--secondary" style={{ height: "auto", minHeight: 64, padding: "10px 12px", flexDirection: "column", gap: 6, whiteSpace: "normal",
                                 ...(orderStatus === s ? { background: s !== "not_order" ? "var(--pos-bg)" : "var(--neg-bg)", borderColor: s !== "not_order" ? "var(--pos)" : "var(--neg)", color: s !== "not_order" ? "var(--pos)" : "var(--neg)" } : {}) }}>
                                 <input type="radio" name="hasil-kunjungan" value={s} checked={orderStatus === s} onChange={() => { setOrderStatus(s); setGalat(""); }}
                                     style={{ width: 20, height: 20, minHeight: 0, minWidth: 0, margin: 0, accentColor: "var(--primary)" }} />
@@ -712,8 +712,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                             )}
                             {nomorDariRef(ao?.orderRef).length > 0 && (
                                 <MessageStrip tone="warn" title="Order kunjungan ini sudah terkirim.">
-                                    Order {nomorDariRef(ao?.orderRef).join(", ")} sudah masuk antrean petugas. Mengubah hasil ke TIDAK ORDER tidak membatalkannya;
-                                    minta petugas membatalkan order itu bila memang tidak jadi.
+                                    Order {nomorDariRef(ao?.orderRef).join(", ")} sudah masuk antrean petugas. Hasil TIDAK ORDER tidak membatalkannya; minta petugas membatalkan bila tidak jadi.
                                 </MessageStrip>
                             )}
                         </>
@@ -916,7 +915,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                     // Owner 14 Nov 2026: limit kredit toko di cabang principal (sisa = limit − piutang sinkron terakhir).
                     ...(data.limit ? [{ label: "Limit kredit", value: <TeksLimit l={data.limit} /> }] : []),
                 ]}
-                flow={step < L.selesai ? <><div className="fi-flow-lega"><Flow steps={flow} label="Langkah kunjungan" /></div><span className="fi-small fi-subtle">Langkah {posisiLangkah + 1} dari {langkahTampil.length} · {LANGKAH[step]}</span></> : undefined}
+                flow={step < L.selesai ? <><Flow steps={flow} label="Langkah kunjungan" /><span className="fi-small fi-subtle">Langkah {posisiLangkah + 1} dari {langkahTampil.length} · {LANGKAH[step]}</span></> : undefined}
             />
             <div className="fi-page" style={{ maxWidth: "46rem" }}>
                 {tanpaIzin && <MessageStrip tone="warn" title="Hanya lihat.">{tanpaIzin}</MessageStrip>}

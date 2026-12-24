@@ -68,14 +68,14 @@ export function MisiAnda({ peran, boleh, daftar, hrefTab, onBukaBatch, aksi }: {
     const nTugas = misi.reduce((t, m) => t + m.n, 0);
     const siap = daftar.load.status === "siap" || Boolean(daftar.load.data);
     const ringkas = !siap ? (daftar.load.status === "galat" ? "jumlah pekerjaan belum bisa dihitung" : "menghitung pekerjaan…")
-        : nTugas || lewat.length ? `${nTugas} menunggu Anda${lewat.length ? `, ${lewat.length} lewat batas waktu` : ""}` : "tidak ada yang menunggu Anda";
+        : nTugas || lewat.length ? `${nTugas} menunggu Anda` : "tidak ada yang menunggu Anda";
     return (
         <details className="fi-panel fi-misi" open={terbuka} data-tur="misi"
             onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; setBuka(o); tulis("opc-misi-tutup", o ? null : "1"); }}>
             <summary>
                 <span>Misi Anda</span>
                 <span className="fi-small fi-subtle" style={{ fontWeight: 400 }}>{ringkas}</span>
-                {lewat.length > 0 && <StatusBadge tone="warn">{lewat.length} lewat batas</StatusBadge>}
+                {lewat.length > 0 && <StatusBadge tone="warn">{lewat.length} lewat batas waktu</StatusBadge>}
             </summary>
             <div style={{ display: "grid", gap: 10 }}>
                 {siap && misi.length > 0 && (
@@ -90,11 +90,10 @@ export function MisiAnda({ peran, boleh, daftar, hrefTab, onBukaBatch, aksi }: {
                     </ul>
                 )}
                 {siap && lewat.length > 0 && (
-                    <p className="fi-small">
-                        Lewat batas waktu: <b className="fi-mono">{lewat[0].noPengajuan}</b>, {lewat[0].title}.{" "}
-                        <Button variant="tertiary" onClick={() => onBukaBatch(lewat[0].batchId)}>Buka pengajuannya</Button>
-                        {lewat.length > 1 ? ` Sisanya ada di lonceng di kanan atas.` : ""}
-                    </p>
+                    <div className="fi-pokok fi-small">
+                        <p>Lewat batas waktu: <b className="fi-mono">{lewat[0].noPengajuan}</b>, {lewat[0].title}.{lewat.length > 1 ? " Sisanya ada di lonceng di kanan atas." : ""}</p>
+                        <Button onClick={() => onBukaBatch(lewat[0].batchId)}>Buka pengajuannya</Button>
+                    </div>
                 )}
                 {siap && !misi.length && !lewat.length && <p className="fi-small">{LANGKAH_PERAN[peran] ?? "Tidak ada pekerjaan yang menunggu Anda."}</p>}
                 <div className="fi-btnrow">{aksi}</div>

@@ -143,7 +143,7 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
                             const s = statusAkun(x);
                             return (
                                 <li key={x.id} className="fi-wl-row">
-                                    <ListItem doc={x.email} title={x.name} meta={grupTeks(x)} badge={<StatusBadge tone={s.tone}>{s.label}</StatusBadge>}
+                                    <ListItem nama={x.name} title={x.email} meta={grupTeks(x)} badge={<StatusBadge tone={s.tone}>{s.label}</StatusBadge>}
                                         current={x.id === pilihId} onClick={() => setPilihId(x.id)} />
                                 </li>
                             );
@@ -174,7 +174,7 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
                 ]} />
             <AnchorBar anchors={[{ id: "u-grup", label: "Grup" }, { id: "u-salesman", label: "Salesman" }, { id: "u-keamanan", label: "Keamanan" }, { id: "u-riwayat", label: "Riwayat" }]} />
 
-            <Section id="u-grup" title="Grup" subtitle="izin = gabungan semua grup; ★ utama menentukan Beranda">
+            <Section id="u-grup" title="Grup" subtitle="Izin user adalah gabungan semua grupnya. Grup utama (★) menentukan isi Beranda.">
                 <div className="fi-sect-in">
                     {terkunci(kunciTulis)}
                     {u.groups.length === 0 ? (
@@ -220,7 +220,7 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
                 </div>
             </Section>
 
-            <Section id="u-salesman" title="Karyawan Accurate (salesman)" subtitle="cabang salesman = cabang karyawan di Accurate; menentukan pelanggan dan barang Order Sales">
+            <Section id="u-salesman" title="Karyawan Accurate (salesman)" subtitle="cabang di Accurate, menentukan pelanggan dan barang di Order Sales">
                 <TautanSalesman key={`${u.id}-${versi}`} user={{ id: u.id, name: u.name }} bolehKelola={bolehKelola} kunciTulis={kunciTulis} jalankan={jalankan} />
             </Section>
 
@@ -242,11 +242,11 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
                             onClick={() => buka({ jenis: "status" })}>{st?.aktif ? "Nonaktifkan…" : "Aktifkan…"}</Button>
                     </div>
                     {!kunciTulis && terkunci(kunciSetengah)}
-                    <p className="fi-small fi-subtle">Atur sandi dan Nonaktifkan mengakhiri semua sesi user itu. Nonaktif tidak menghapus user; grup dan riwayat tetap. Untuk mencabut akses, Nonaktifkan (user tidak boleh tanpa grup).</p>
+                    <p className="fi-small fi-subtle">Untuk mencabut akses, pakai Nonaktifkan; grup dan riwayatnya tetap. Atur sandi dan Nonaktifkan mengakhiri semua sesi user itu.</p>
                 </div>
             </Section>
 
-            <Section id="u-riwayat" title="Riwayat" subtitle="grup, bintang, sandi, dan status; terbaru dulu">
+            <Section id="u-riwayat" title="Riwayat" subtitle="terbaru dulu">
                 <Riwayat key={`${u.id}-${versi}`} url={`/api/admin/users/${u.id}/history`} sudut="user" />
             </Section>
         </div>
@@ -271,7 +271,7 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
                     {bolehKelola && <Link className="fi-btn fi-btn--secondary" href="/admin/groups">Kelola Akses Grup</Link>}
                     <Button variant="primary" icon={<Plus className="fi-icon" aria-hidden />} disabled={Boolean(kunciGrup)} disabledReason={kunciGrup} onClick={() => buka({ jenis: "buat" })}>Buat user…</Button>
                 </div>
-                <p>Satu tempat per orang: semua grup (★ grup utama menentukan Beranda), keamanan akun, dan riwayat. Izin per grup diatur di Kelola Akses Grup.</p>
+                <p>Grup, keamanan akun, dan riwayat setiap orang. Izin tiap grup diatur di Kelola Akses Grup.</p>
             </header>
             {!bolehKelola && (
                 <MessageStrip tone="info" title="Baca-saja.">

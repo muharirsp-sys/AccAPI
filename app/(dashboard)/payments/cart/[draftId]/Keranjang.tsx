@@ -326,7 +326,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
             <>
                 {tidakPasti && <MessageStrip tone="warn" title="Draf sudah terpakai.">Pengajuan kemungkinan sudah dibuat oleh kiriman yang jawabannya belum pasti. Jangan ajukan lagi; periksa di Pengajuan & SPPD.</MessageStrip>}
                 <EmptyState title="Keranjang tidak ditemukan atau sudah diajukan"
-                    message="Draf ini tidak ada lagi: sudah diajukan, atau bukan milik akun Anda. Buka Pengajuan & SPPD untuk melihat pengajuan, atau kembali ke Pembayaran untuk membuat keranjang baru."
+                    message="Draf ini sudah diajukan atau bukan milik akun Anda. Lihat Pengajuan & SPPD, atau buat keranjang baru dari Pembayaran."
                     action={<div className="fi-btnrow"><Link className="fi-btn fi-btn--secondary" href="/payments">Pembayaran</Link><Link className="fi-btn fi-btn--primary" href="/payments/pengajuan">Pengajuan & SPPD</Link></div>} />
             </>
         );
@@ -343,7 +343,7 @@ export default function Keranjang({ draftId, permKeys }: { draftId: string; perm
                     <Link href="/payments/pengajuan">Pengajuan & SPPD</Link>
                 </MessageStrip>}
                 {rekeningGagal.length > 0 && <MessageStrip tone="neg" title={`Rekening ${rekeningGagal.join(", ")} tidak ditemukan di master rekening.`}>
-                    SPPD Bank Panin butuh rekening setiap principal. Samakan nama di Format SPPD › Data rekening, atau ajukan principal itu lewat rute Non Panin (keranjang baru).{" "}
+                    SPPD Bank Panin butuh rekening setiap principal. Samakan namanya di Format SPPD › Data rekening, atau ajukan lewat rute Non Panin di keranjang baru.{" "}
                     <Button variant="tertiary" onClick={muatRek}>Cek ulang rekening</Button>
                 </MessageStrip>}
                 {panin && !izin.lihatSppd && rek.status === "galat" && <MessageStrip tone="neg" title="Rekening belum bisa dicek.">{rek.error} Ajukan dikunci sampai rekening terbaca. <Button variant="tertiary" onClick={muatRek}>Coba lagi</Button></MessageStrip>}

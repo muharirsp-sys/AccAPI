@@ -10,7 +10,7 @@
 
 import { useCallback, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
-import { Button, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column } from "@/components/fiori/core";
+import { Button, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column, Nama } from "@/components/fiori/core";
 import { FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import { KALIMAT_KARYAWAN, bacaStatusPelanggan, keteranganPelanggan, type StatusKaryawan, type StatusPelanggan } from "@/lib/form-kontrol/constants";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
@@ -62,7 +62,7 @@ export default function KesiapanIdentitas() {
         ambilFk(`/api/form-kontrol/kesiapan?${new URLSearchParams({ tanggal })}`, bacaData, "Laporan kesiapan gagal dimuat."), [tanggal]));
     const d = load.data;
     const kolom: Column<Masalah>[] = [
-        { key: "toko", header: "Toko", cell: (m) => <>{m.custName}<span className="fi-sub fi-mono">{m.custCode}</span></> },
+        { key: "toko", header: "Toko", cell: (m) => <><Nama tanpaKode>{m.custName}</Nama><span className="fi-sub fi-mono">{m.custCode}</span></> },
         { key: "sales", header: "Sales", cell: (m) => <>{m.salesCode}<span className="fi-sub">{m.principle}</span></> },
         { key: "masalah", header: "Masalah", cell: (m) => <span className="flex flex-wrap gap-1">
             {ketToko(m) && <StatusBadge tone="warn">{ketToko(m)!.label}</StatusBadge>}
@@ -95,15 +95,14 @@ export default function KesiapanIdentitas() {
                 )}
                 {d && d.ringkas.terdampak > 0 && (
                     <MessageStrip tone="warn" title={`${d.ringkas.terdampak} penugasan (${d.ringkas.salesTerdampak} salesman) belum siap.`}>
-                        Limit, nota, riwayat, atau order toko ini tidak tersedia di layar salesman. Unduh CSV, isi kolom Keputusan dan PIC, lalu perbaiki JKS atau
-                        pelanggan Accurate sebelum rute berjalan.
+                        Limit, nota, riwayat, dan order toko ini tidak tampil di layar salesman. Unduh CSV, isi Keputusan dan PIC, lalu perbaiki JKS atau pelanggan Accurate.
                     </MessageStrip>
                 )}
             </div>
             <ResponsiveTable title="Penugasan belum siap" count={d?.masalah.length} columns={kolom} rows={d?.masalah ?? []}
                     rowKey={(m) => `${m.salesCode}|${m.principle}|${m.custCode}`} status={load.status} error={load.error} onRetry={muatUlang}
                     empty={{ title: "Tidak ada penugasan bermasalah", message: d?.ringkas.penugasan ? "Semua toko rute tanggal ini siap." : "Tidak ada rute terjadwal pada tanggal ini." }}
-                    mobileItem={(m) => <ListItem doc={<span className="fi-mono">{m.custCode}</span>} title={m.custName}
+                    mobileItem={(m) => <ListItem nama={m.custName} title={m.custCode}
                         meta={`${m.salesCode} · ${m.principle} · ${[ketToko(m)?.kalimat, ketSales(m)?.kalimat].filter(Boolean).join(" ")}`}
                         badge={ketToko(m) ? <StatusBadge tone="warn">{ketToko(m)!.label}</StatusBadge> : ketSales(m) ? <StatusBadge tone="neg">{ketSales(m)!.label}</StatusBadge> : undefined} />} />
         </Section>

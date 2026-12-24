@@ -229,7 +229,7 @@ test.describe("Peta (/supervisor-review)", () => {
 
 const ADMIN = { role: "admin", salesCode: null, salesName: null, allowedSalesCodes: null, principles: ["PRINCIPLE A"] };
 const RINGKASAN = {
-    tokoJks: 5, berKoordinat: 2,
+    tokoJks: 6072, berKoordinat: 6069,
     contohTanpaKoordinat: [{ custCode: "C-100001", namaToko: "PELANGGAN A" }, { custCode: "C-100002", namaToko: "PELANGGAN B" }, { custCode: "C-100003", namaToko: "PELANGGAN C" }],
 };
 const TOLAK = { disimpan: 1, ditolak: [{ baris: 3, kode: "C-100003", pesan: "Latitude di luar rentang -90 s.d. 90" }] };
@@ -260,6 +260,7 @@ test.describe("Tab Koordinat Toko", () => {
         await page.goto("/form-kontrol?tab=koordinat", NAV);
         const bagian = page.getByRole("region", { name: "Koordinat Toko" }).first();
         await expect(bagian).toContainText("Toko JKS aktif", NAV);
+        await expect(bagian.getByText("Toko JKS aktif", { exact: true }).locator("xpath=following-sibling::*[1]")).toHaveText("6.072");
         await expect(bagian.getByText("Belum berkoordinat", { exact: true }).locator("xpath=following-sibling::*[1]")).toHaveText("3");
         await expect(page.getByRole("navigation", { name: "Modul Form Kontrol" }).getByRole("link", { name: "Koordinat Toko" })).toHaveAttribute("aria-current", "page");
 

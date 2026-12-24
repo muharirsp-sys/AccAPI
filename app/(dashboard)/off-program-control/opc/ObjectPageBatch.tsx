@@ -18,6 +18,7 @@ import {
     Skeleton, StatusBadge, VariantNote, type Column,
 } from "@/components/fiori/core";
 import { statusKlaim } from "@/lib/claim-workflow-ui";
+import { formatPeriodForPrint } from "@/lib/off-program-control/helpers";
 import { rupiah } from "@/lib/promo-ui";
 import { KOSONG } from "@/lib/tampil";
 import {
@@ -210,7 +211,7 @@ function TabelItem({ items, uji }: { items: ItemOpc[]; uji: boolean }) {
         { key: "no", header: "Item ke", secondary: true, cell: (i) => <span className="fi-tnum">{i.itemNo}</span> },
         { key: "tipe", header: "Tipe", secondary: true, cell: (i) => labelTipeItem(i) || KOSONG },
         { key: "beban", header: "Beban", secondary: true, cell: (i) => (labelBeban(i.beban) === "DM" ? <StatusBadge tone="neu">DM · tidak diklaim</StatusBadge> : "CL · principal") },
-        { key: "periode", header: "Periode", secondary: true, cell: (i) => i.periode || KOSONG },
+        { key: "periode", header: "Periode", secondary: true, cell: (i) => formatPeriodForPrint(i.periode) },
         { key: "deadline", header: "Deadline", secondary: true, cell: (i) => tanggalOpc(i.deadline) },
         { key: "lengkap", header: "Kelengkapan awal", secondary: true, cell: (i) => kelengkapanItem(i) },
         { key: "status", header: "Keuangan", secondary: true, cell: (i) => (dibayar(i) ? <StatusBadge tone="pos">Dibayar</StatusBadge> : "Belum dibayar") },
@@ -256,7 +257,7 @@ function BagianBayar({ total, payments, totalPaid, sisa, refund, muatUlang }: {
             </div>
             <ResponsiveTable title="Riwayat pembayaran" columns={kolom} rows={payments} rowKey={(p) => p.id}
                 empty={{ title: "Belum ada pembayaran", message: "Keuangan mencatat pembayaran setelah OM menyetujui." }}
-                mobileItem={(p) => <ListItem doc={`Pembayaran ke-${p.paymentNo}`} amount={rupiah(p.paidAmount)} title={tanggalOpc(p.paymentDate)}
+                mobileItem={(p) => <ListItem nama={`Pembayaran ke-${p.paymentNo}`} amount={rupiah(p.paidAmount)} title={tanggalOpc(p.paymentDate)}
                     meta={[p.paymentMethod, p.senderBank || p.paymentSenderBank, p.note].filter(Boolean).join(" · ")} />} />
             <div className="fi-sect-in">
                 <h3 className="fi-caption">Pengembalian selisih</h3>
@@ -278,7 +279,7 @@ function BagianBayar({ total, payments, totalPaid, sisa, refund, muatUlang }: {
             </div>
             {r && r.refunds.length > 0 && (
                 <ResponsiveTable title="Riwayat pengembalian" columns={kolomRefund} rows={r.refunds} rowKey={(x) => x.id} empty={{ title: "Belum ada pengembalian" }}
-                    mobileItem={(x) => <ListItem doc={`Pengembalian ke-${x.refundNo}`} amount={rupiah(x.refundAmount)} title={tanggalOpc(x.refundDate)}
+                    mobileItem={(x) => <ListItem nama={`Pengembalian ke-${x.refundNo}`} amount={rupiah(x.refundAmount)} title={tanggalOpc(x.refundDate)}
                         meta={[x.refundMethod, x.senderName && `Pengirim ${x.senderName}`, x.note || x.verificationNote].filter(Boolean).join(" · ")}
                         badge={<StatusBadge tone={x.status === "Verified" ? "pos" : x.status === "Rejected" ? "neg" : "warn"}>{labelStatus(x.status)}</StatusBadge>} />} />
             )}

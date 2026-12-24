@@ -18,7 +18,7 @@ test("perkiraan: awal bulan tidak diperkirakan, kisaran menyempit, kebutuhan per
 
 test("penyebab: sebab terbesar yang searah dengan perubahannya", () => {
     const k = kalimatPerubahan({ kini: 600, lalu: 1000, sebab: [{ jenis: "toko_baru", nilai: 500 }, { jenis: "toko_berhenti", nilai: -700 }, { jenis: "harga", nilai: -200 }] });
-    assert.match(k, /turun Rp 400 \(40%\).*toko yang belum membeli lagi, Rp 700/);
+    assert.match(k, /turun Rp 400 \(40%\).*toko belum beli lagi, Rp 700/);
     assert.match(kalimatPerubahan({ kini: 10, lalu: 0, sebab: [] }), /Bulan lalu belum ada omzet/);
     assert.match(kalimatPerubahan({ kini: 10, lalu: 10, sebab: [] }), /sama dengan bulan lalu/);
 });

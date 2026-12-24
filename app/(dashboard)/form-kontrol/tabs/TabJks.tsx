@@ -26,6 +26,7 @@ import { KOSONG, waktuWita } from "@/lib/tampil";
 import { cariSheetWebLl, nilaiUntukPeta, tebakPeta, type PetaJks } from "@/lib/form-kontrol/jks-webll";
 import { KATA_HAPUS_JKS } from "@/lib/form-kontrol/constants";
 import KesiapanIdentitas from "./KesiapanIdentitas";
+import { namaSaja } from "@/lib/nama";
 
 /**
  * Kolom templat + header yang dikenali server. ponytail: `alias` = salinan kunci HEADER_MAP di app/api/form-kontrol/jks/route.ts
@@ -216,7 +217,7 @@ export default function TabJks({ scope }: { scope: Scope }) {
     const kolom: Column<JksRow>[] = [
         { key: "cust", header: "Kode toko", cell: (r) => <span className="fi-mono">{r.custCode}</span> },
         { key: "nama", header: "Nama toko", cell: (r) => r.custName },
-        { key: "sales", header: "Salesman", secondary: true, cell: (r) => <><span className="fi-mono">{r.salesCode}</span>{r.salesName ? ` · ${r.salesName}` : ""}</> },
+        { key: "sales", header: "Salesman", secondary: true, cell: (r) => <><span className="fi-mono">{r.salesCode}</span>{r.salesName ? ` · ${namaSaja(r.salesName)}` : ""}</> },
         { key: "market", header: "Market", secondary: true, cell: (r) => r.market || KOSONG },
         { key: "kota", header: "Kota", secondary: true, cell: (r) => r.kota || KOSONG },
         { key: "hari", header: "Hari", cell: (r) => r.hariKunjungan || <StatusBadge tone="warn">Belum diisi</StatusBadge> },
@@ -302,7 +303,7 @@ export default function TabJks({ scope }: { scope: Scope }) {
             {hasil && hasil.digantikan.length > 0 && (
                 <MessageStrip tone="info" title={`${hasil.digantikan.length} baris tambahan salesman dinonaktifkan: tokonya ada di berkas dengan kode JKS lain.`}>
                     Supaya toko yang sama tidak dua kali di rute, baris berkas yang dipakai (jejak penambahannya tetap tersimpan):{" "}
-                    {hasil.digantikan.slice(0, 20).map((d) => `${d.custName} (${d.custCode} → ${d.kodeBerkas}, ${d.salesCode})`).join("; ")}
+                    {hasil.digantikan.slice(0, 20).map((d) => `${namaSaja(d.custName)} (${d.custCode} → ${d.kodeBerkas}, ${d.salesCode})`).join("; ")}
                     {hasil.digantikan.length > 20 ? `; dan ${hasil.digantikan.length - 20} baris lain` : ""}.
                 </MessageStrip>
             )}
@@ -326,8 +327,8 @@ export default function TabJks({ scope }: { scope: Scope }) {
                     ? { title: "Tidak ada JKS yang sesuai saringan", message: "Ubah atau hapus saringan." }
                     : { title: "Belum ada data JKS", message: "Unduh templat, isi, lalu Impor Excel untuk memulai." }}
                 mobileItem={(r) => (
-                    <ListItem doc={<span className="fi-mono">{r.custCode}</span>} amount={<span className="fi-tnum">{r.visitFrequency}×/bln</span>}
-                        title={r.custName}
+                    <ListItem nama={r.custName} amount={<span className="fi-tnum">{r.visitFrequency}×/bln</span>}
+                        title={r.custCode}
                         meta={`${r.salesCode} · ${r.hariKunjungan || "Hari belum diisi"} · ${labelPola(r.mingguPattern)} · ${r.principle}${r.tambahanSalesman ? ` · ditambahkan salesman ${jejak(r.tambahanSalesman)}` : ""}`}
                         badge={!r.hariKunjungan ? <StatusBadge tone="warn">Belum diisi</StatusBadge> : r.tambahanSalesman ? <StatusBadge tone="info">Tambahan salesman</StatusBadge> : undefined} />
                 )}
@@ -344,7 +345,7 @@ export default function TabJks({ scope }: { scope: Scope }) {
                 onClose={() => setImpor(false)}
                 tag="Impor JKS"
                 title="Terapkan berkas JKS?"
-                description="Berkas dikirim apa adanya; server memetakan kolom lalu menulis per baris (kunci: kode sales + kode toko + principal). Baris yang sudah ada diganti isinya."
+                description="Baris yang sudah ada diganti isinya. Baris dianggap sama bila kode sales, kode toko, dan principalnya sama."
                 confirmLabel="Terapkan"
                 confirmDisabled={blokirImpor}
                 onConfirm={async () => {
@@ -377,8 +378,7 @@ export default function TabJks({ scope }: { scope: Scope }) {
                 {!webll && (
                     <label className="flex items-start gap-2" style={{ minHeight: 44 }}>
                         <input type="checkbox" checked={ganti} onChange={(e) => setGanti(e.target.checked)} style={{ width: 22, height: 22, marginTop: 2 }} />
-                        <span>Ganti JKS lama: untuk setiap principal di berkas, toko yang tidak ada di berkas dinonaktifkan (semua salesman principal itu,
-                            termasuk salesman yang tidak ada di berkas). Toko tambahan salesman dari kunjungan luar rute tetap. Satu baris bermasalah = batal seluruhnya.</span>
+                        <span>Ganti JKS lama. Toko yang tidak ada di berkas dinonaktifkan untuk semua salesman principal itu, termasuk salesman yang tidak ada di berkas. Toko tambahan dari luar rute tetap. Satu baris bermasalah membatalkan semuanya.</span>
                     </label>
                 )}
                 {pratinjau.status === "membaca" && <Skeleton rows={2} label={`Membaca ${berkas?.name ?? "berkas"}`} />}
@@ -386,9 +386,7 @@ export default function TabJks({ scope }: { scope: Scope }) {
                 {webll && (
                     <>
                         <MessageStrip tone="info" title={`Berkas JKS Web-LL: ${pratinjau.data!.baris} baris, siklus 4 minggu (M1–M4).`}>
-                            JKS lama principal yang dipetakan DIGANTI (toko yang tidak ada di berkas dinonaktifkan; toko tambahan salesman tetap). Toko F8
-                            (2× seminggu) jadi satu baris dua hari. Titik GPS lapangan masuk Koordinat Toko hanya untuk toko yang belum berkoordinat.
-                            Satu baris bermasalah = tidak ada yang ditulis.
+                            JKS lama principal yang dipetakan DIGANTI: toko yang tidak ada di berkas dinonaktifkan, toko tambahan salesman tetap. Toko F8 (2× seminggu) jadi satu baris dua hari. Titik GPS hanya mengisi toko tanpa koordinat. Satu baris bermasalah membatalkan semuanya.
                         </MessageStrip>
                         {galatProfil && <MessageStrip tone="neg" title="Profil sales belum dimuat.">{galatProfil}</MessageStrip>}
                         <fieldset className="grid gap-2" style={{ border: 0, padding: 0, margin: 0 }}>
@@ -459,7 +457,7 @@ export default function TabJks({ scope }: { scope: Scope }) {
                 tag="Hapus JKS"
                 tone="negative"
                 title={`Hapus JKS ${namaPilihan}?`}
-                description="Baris JKS dinonaktifkan, tidak dihapus permanen: toko principal itu hilang dari Rute hari ini dan Kontrol JKS sampai JKS diunggah ulang lewat Impor Excel (baris yang ada di berkas aktif lagi). Riwayat kunjungan, status order, dan koordinat toko tidak berubah. Sebaiknya di luar jam kunjungan salesman."
+                description="Baris JKS dinonaktifkan, tidak dihapus permanen. Tokonya hilang dari Rute hari ini dan Kontrol JKS sampai JKS diunggah ulang. Riwayat kunjungan, order, dan koordinat tidak berubah. Sebaiknya di luar jam kunjungan salesman."
                 confirmLabel="Hapus JKS"
                 confirmDisabled={blokirHapus}
                 factsAlign="start"
@@ -494,8 +492,7 @@ export default function TabJks({ scope }: { scope: Scope }) {
                                     <input type="checkbox" checked={jagaTambahan} onChange={(e) => setJagaTambahan(e.target.checked)}
                                         style={{ width: 22, height: 22, minHeight: 0, margin: "2px 0 0", accentColor: "var(--primary)" }} />
                                     <span className="fi-small">
-                                        Pertahankan {nTambahan} toko tambahan salesman (dimasukkan ke JKS dari kunjungan luar rute). Baris ini tidak ada di berkas JKS,
-                                        jadi bila ikut dihapus tidak kembali lewat unggah ulang.
+                                        Pertahankan {nTambahan} toko tambahan salesman dari kunjungan luar rute. Bila ikut dihapus, unggah ulang JKS tidak mengembalikannya.
                                     </span>
                                 </label>
                             )}

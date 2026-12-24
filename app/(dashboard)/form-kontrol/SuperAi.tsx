@@ -24,7 +24,7 @@ export function SuperAi({ label, minta }: { label: string; minta: Record<string,
             {!hasil && <div><Button busy={sibuk} icon={<MessageCircleQuestionMark className="fi-icon" aria-hidden />} onClick={() => void jalan()}>{label}</Button></div>}
             <div aria-live="polite">{hasil && <section aria-label="Penjelasan SuPer AI" className="fi-panel grid gap-2">
                 <h3 className="fi-title-3" style={{ margin: 0 }}>{hasil.sumber === "ai" ? "Penjelasan SuPer AI" : "Penjelasan"}</h3>
-                <ul style={{ margin: 0, paddingLeft: 18 }} className="grid gap-1">{hasil.poin.map((p) => <li key={p}>{p}</li>)}</ul>
+                <ul className="fi-titik">{hasil.poin.map((p) => <li key={p}>{p}</li>)}</ul>
                 <p className="fi-small fi-muted" style={{ margin: 0 }}>{hasil.sumber === "ai" ? "Disusun AI dari angka di layar ini. Keputusan tetap di tangan Anda." : "Disusun dari aturan karena SuPer AI sedang tidak tersedia."}</p></section>}</div>
             {galat && <MessageStrip tone="warn" title="Penjelasan belum tersedia.">{galat}</MessageStrip>}
         </div>

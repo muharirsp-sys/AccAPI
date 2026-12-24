@@ -152,7 +152,7 @@ export function BagianAdmin({ ctx, daftar, h }: PeranProps & { h: HitungAdmin })
     const bukaDivisi = (d: (typeof DIVISI)[number]) => ctx.ubahUrl({ tab: d.tab, view: null, batch: null, claimView: d.claimView ?? null });
     return (
         <>
-            <Section title="Antrean per divisi" subtitle="aksi yang menunggu tiap divisi; ubin membuka antreannya">
+            <Section title="Antrean per divisi" subtitle="aksi yang menunggu tiap divisi, tekan untuk membukanya">
                 <div className="fi-sect-in">
                     <div className="fi-tiles" role="group" aria-label="Antrean per divisi">
                         {h.divisi.map((d) => <Tile key={d.key} title={d.label} subtitle={d.desc} value={d.n} onClick={() => bukaDivisi(d)} footer="Buka antrean" />)}

@@ -13,12 +13,13 @@
 
 import { useCallback, useState } from "react";
 import { Copy, UserPlus } from "lucide-react";
-import { Button, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column } from "@/components/fiori/core";
+import { Button, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column, Nama } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import { ambil, tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { rupiah } from "@/lib/promo-ui";
 import { formatQty, readApi } from "@/lib/insentif-ui";
 import { KOSONG } from "@/lib/tampil";
+import { namaSaja } from "@/lib/nama";
 
 // Konfirmasi penggabungan kode sales (pergantian orang di tengah bulan). Prefiks rute sama + kode beda. TIDAK otomatis:
 // FS1_GITO (GT) vs FS1_MT_SYAHRUL (MT) prefiksnya sama tapi orang & channel beda — user yang memutuskan.
@@ -139,7 +140,7 @@ export function KualitasData({ month, year, label, bolehHierarki, onBerubah }: P
         </div>
     );
     const kolomSpv: Column<SpvMismatchRow>[] = [
-        { key: "sales", header: "Salesman", cell: (r) => <><span className="fi-mono">{r.salesCode}</span> · {r.salesName}</> },
+        { key: "sales", header: "Salesman", cell: (r) => <><span className="fi-mono">{r.salesCode}</span> · <Nama tanpaKode>{r.salesName}</Nama></> },
         { key: "principle", header: "Principal", cell: (r) => r.principle },
         { key: "target", header: "Di target", cell: (r) => r.spvTarget ?? <span className="fi-why">kosong</span> },
         { key: "laporan", header: "Di laporan penjualan", cell: (r) => r.spvClosing.join(", ") },
@@ -169,8 +170,7 @@ export function KualitasData({ month, year, label, bolehHierarki, onBerubah }: P
             <Section id="kode-mirip" title="Kode sales mirip" subtitle={`rute sama atau nama sama dengan kode berbeda · keputusan berlaku untuk ${label}`}>
                 <div className="fi-sect-in">
                     <p className="fi-small fi-subtle">
-                        Pilih kode tujuan bila pencapaiannya harus digabung (pergantian orang di tengah bulan, atau satu orang dua kode),
-                        atau tandai Orang berbeda. Tidak ada yang digabung otomatis.
+                        Pilih kode tujuan bila pencapaiannya harus digabung, misalnya ganti orang di tengah bulan. Selain itu tandai Orang berbeda. Tidak ada yang digabung otomatis.
                     </p>
                     {/* No 50: alasan pilihan nonaktif terlihat, bukan hanya di title tombol. */}
                     {tanpaIzin && <p className="fi-small fi-why">Gabung dan pisah kode: {tanpaIzin.toLowerCase()}.</p>}
@@ -178,7 +178,7 @@ export function KualitasData({ month, year, label, bolehHierarki, onBerubah }: P
                 <ResponsiveTable<MergeGroup> title="Kode sales mirip" count={merge.data?.length} columns={kolomMerge} rows={merge.data ?? []} rowKey={(g) => g.prefix}
                     status={merge.status} error={merge.error ? `Kandidat gabung belum berhasil dimuat (${merge.error}).` : undefined} onRetry={muatMerge}
                     empty={{ title: "Tidak ada kode sales mirip", message: `Semua kode sales ${label} sudah diputuskan atau tidak punya kembaran.` }}
-                    mobileItem={(g) => <ListItem doc={g.prefix} title={g.members.map((m) => `${m.salesCode} · ${m.salesName}`).join(" / ")} meta={keputusan(g)} />} />
+                    mobileItem={(g) => <ListItem doc={g.prefix} title={g.members.map((m) => `${m.salesCode} · ${namaSaja(m.salesName)}`).join(" / ")} meta={keputusan(g)} />} />
             </Section>
 
             <Section id="spv-sinkron" title="SPV tidak sinkron" subtitle="SPV di target berbeda dengan kolom GOLONGAN di laporan penjualan">
@@ -186,10 +186,10 @@ export function KualitasData({ month, year, label, bolehHierarki, onBerubah }: P
                 <ResponsiveTable<SpvMismatchRow> title="SPV tidak sinkron" count={mismatch.data?.length} columns={kolomSpv} rows={mismatch.data ?? []} rowKey={(r) => `${r.salesCode}|${r.principle}`}
                     status={mismatch.status} error={mismatch.error ? `Data SPV belum berhasil dimuat (${mismatch.error}).` : undefined} onRetry={muatMismatch}
                     empty={{ title: "SPV target dan laporan sudah sinkron", message: `Tidak ada perbedaan SPV di ${label}.` }}
-                    mobileItem={(r) => <ListItem doc={r.salesCode} title={`${r.salesName} · ${r.principle}`} meta={<>Target: {r.spvTarget ?? "kosong"} · Laporan: {r.spvClosing.join(", ")}{tombolSpv(r)}</>} />} />
+                    mobileItem={(r) => <ListItem nama={r.salesName} title={`${r.salesCode} · ${r.principle}`} meta={<>Target: {r.spvTarget ?? "kosong"} · Laporan: {r.spvClosing.join(", ")}{tombolSpv(r)}</>} />} />
             </Section>
 
-            <Section id="tanpa-target" title="Penjualan tanpa target" subtitle="kombinasi salesman × principal yang punya penjualan tetapi target tidak ada atau Rp 0"
+            <Section id="tanpa-target" title="Penjualan tanpa target" subtitle="ada penjualan, tetapi targetnya tidak ada atau Rp 0"
                 actions={buka && (tanpa.data?.length ?? 0) > 0 ? <Button variant="tertiary" icon={<Copy className="fi-icon" aria-hidden />} onClick={salin}>Salin</Button> : undefined}>
                 {!buka ? (
                     <div className="fi-sect-in">
@@ -216,7 +216,7 @@ export function KualitasData({ month, year, label, bolehHierarki, onBerubah }: P
                 title={d?.kind === "gabung" ? `Gabungkan kelompok ${d.g.prefix} ke ${d.to}?` : ""}
                 onConfirm={() => (d?.kind === "gabung" ? putuskan(d.g, d.g.members.filter((m) => m.salesCode !== d.to).map((m) => ({ fromSalesCode: m.salesCode, toSalesCode: d.to, decision: "merge" as const }))) : undefined)}
                 facts={d?.kind === "gabung" ? [
-                    ["Digabung", d.g.members.filter((m) => m.salesCode !== d.to).map((m) => `${m.salesCode} · ${m.salesName}`).join("; ")],
+                    ["Digabung", d.g.members.filter((m) => m.salesCode !== d.to).map((m) => `${m.salesCode} · ${namaSaja(m.salesName)}`).join("; ")],
                     ["Ke", `${d.to} · ${d.g.members.find((m) => m.salesCode === d.to)?.salesName ?? ""}`],
                     ["Berlaku", label],
                     ["Akibat", "Realisasi kode yang digabung dijumlahkan ke kode tujuan pada hitungan berikutnya"],
@@ -225,15 +225,15 @@ export function KualitasData({ month, year, label, bolehHierarki, onBerubah }: P
                 title={d?.kind === "pisah" ? `Tandai ${d.g.members.length} kode ${d.g.prefix} sebagai orang berbeda?` : ""}
                 onConfirm={() => (d?.kind === "pisah" ? putuskan(d.g, d.g.members.map((m) => ({ fromSalesCode: m.salesCode, decision: "separate" as const }))) : undefined)}
                 facts={d?.kind === "pisah" ? [
-                    ["Kode", d.g.members.map((m) => `${m.salesCode} · ${m.salesName}`).join("; ")],
+                    ["Kode", d.g.members.map((m) => `${m.salesCode} · ${namaSaja(m.salesName)}`).join("; ")],
                     ["Berlaku", label],
                     ["Akibat", "Kelompok ini tidak ditanyakan lagi untuk periode ini; realisasi tetap per kode"],
                 ] : []} />
             <ConfirmDialog open={d?.kind === "spv"} onClose={() => setDialog(null)} tag="SPV" confirmLabel={d?.kind === "spv" ? `Pakai ${d.spv}` : "Pakai"}
-                title={d?.kind === "spv" ? `Pakai SPV ${d.spv} untuk ${d.r.salesName} · ${d.r.principle}?` : ""}
+                title={d?.kind === "spv" ? `Pakai SPV ${d.spv} untuk ${namaSaja(d.r.salesName)} · ${d.r.principle}?` : ""}
                 onConfirm={() => (d?.kind === "spv" ? sinkronSpv(d.r, d.spv) : undefined)}
                 facts={d?.kind === "spv" ? [
-                    ["Salesman", `${d.r.salesCode} · ${d.r.salesName}`],
+                    ["Salesman", `${d.r.salesCode} · ${namaSaja(d.r.salesName)}`],
                     ["SPV di target", d.r.spvTarget ?? "kosong"],
                     ["SPV di laporan", d.r.spvClosing.join(", ")],
                     ["Diubah", `Baris target ${label} dan mapping hierarki Sales → SPV`],

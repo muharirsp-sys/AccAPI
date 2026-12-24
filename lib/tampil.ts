@@ -22,6 +22,9 @@ function keDate(v: string | number | Date | null | undefined): Date | null {
     return Number.isNaN(d.getTime()) ? null : d;
 }
 
+/** Label status di tengah kalimat: "Menunggu SM" → "menunggu SM". Singkatan tidak ikut dikecilkan. */
+export const kecilAwal = (label: string) => label.charAt(0).toLowerCase() + label.slice(1);
+
 /** "06/10/2026" menurut WITA; kosong → KOSONG. */
 export function tanggalWita(v: string | number | Date | null | undefined): string {
     const d = keDate(v);

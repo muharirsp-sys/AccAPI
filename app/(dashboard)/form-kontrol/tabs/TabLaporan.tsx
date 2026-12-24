@@ -26,6 +26,7 @@ import { KOSONG, waktuWita } from "@/lib/tampil";
 import { type Scope, useIzinFk } from "../shared";
 import { bacaFk, kemarinDari, kirimFk, useHariBeku } from "../lapangan";
 import { KonfirmasiLuarRute } from "./LuarRute";
+import { namaSaja } from "@/lib/nama";
 
 type Laporan = {
     totalJks: number; order: number; aktif: number; notOrder: number; notVisited: number;
@@ -160,9 +161,9 @@ export default function TabLaporan({ scope }: { scope: Scope }) {
         <section aria-labelledby={judulId} className="grid gap-4">
             <div className="grid gap-1">
                 <h2 id={judulId} className="fi-title-2">Laporan kunjungan</h2>
-                <p className="fi-small fi-muted flex flex-wrap items-center gap-x-2">
+                <p className="fi-small fi-muted flex flex-wrap items-center gap-x-3">
                     <CalendarDays className="fi-icon" aria-hidden /><span>{tanggalPanjang(tanggal)} · WITA</span>
-                    {salesCode && <span>· <span className="fi-mono">{salesCode}</span>{scope.salesName ? ` ${scope.salesName}` : ""}</span>}
+                    {salesCode && <span><span className="fi-mono">{salesCode}</span>{scope.salesName ? ` ${namaSaja(scope.salesName)}` : ""}</span>}
                 </p>
             </div>
             {salesCode && (

@@ -175,7 +175,7 @@ test.describe("ponsel 390 px (layar sentuh)", () => {
         await page.goto("/form-kontrol?tab=ao", NAV);
         const r = page.getByRole("region", { name: "Rute hari ini" });
         await expect(r.getByText("Belum ada JKS aktif untuk Anda")).toBeVisible(NAV);
-        await expect(r).toContainText("Anda tetap bisa menambah kunjungan luar rute");
+        await expect(r).toContainText("Kunjungan luar rute tetap bisa ditambah");
         await expect.poll(() => [...new Set(ruteDiminta(m.baca).map((u) => u.searchParams.get("principle")))]).toEqual(["CABANG A"]);
         const sek = r.getByRole("region", { name: "Kunjungan luar rute" });
         await sek.getByRole("button", { name: "Tambah toko luar rute" }).click();

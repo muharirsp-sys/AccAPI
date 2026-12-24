@@ -34,6 +34,7 @@ import { ItemSuperBlok, ambilSaran, isianTawaran, jawabanAwal, jumlahBelum, ring
 import { L, LANGKAH_TAMPIL, SESUDAH_ORDER, TeksLimit, bacaLimit, urlKunjungan } from "../langkah";
 import { PanelSaran, ambilDataStok, angkaStok, isianAwal, type DataStok } from "../StokSaran";
 import { StokToko, barisStokWajib, bacaStok, isianStok } from "./StokToko";
+import { namaSaja } from "@/lib/nama";
 
 type Props = { custCode: string; salesCode: string; principle: string; date: string; akunId: string; izinFk: string[] };
 type Store = { custCode: string; custName: string; principle: string; salesName: string; kategori?: string | null };
@@ -216,7 +217,7 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
 
     const flow = (
         <>
-            <div className="fi-flow-lega"><Flow label="Langkah kunjungan" steps={LANGKAH_TAMPIL.map((label, i) => ({ label, state: i < L.order ? "done" : i === L.order ? "current" : "todo" }))} /></div>
+            <Flow label="Langkah kunjungan" steps={LANGKAH_TAMPIL.map((label, i) => ({ label, state: i < L.order ? "done" : i === L.order ? "current" : "todo" }))} />
             <span className="fi-small fi-subtle">Langkah {L.order + 1} dari {LANGKAH_TAMPIL.length} · Order · {principal ? `input di sistem ${d.store.principle}` : INPUT_WEB_JKS ? "input di AccAPI" : "konfirmasi kunjungan"}</span>
         </>
     );
@@ -254,8 +255,7 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
                 </MessageStrip> : <section className="fi-panel grid gap-3" aria-labelledby="judul-order-principal">
                     <h2 className="fi-title-3" id="judul-order-principal">Order di sistem {d.store.principle}</h2>
                     <p className="fi-small">
-                        Input order toko ini di aplikasi {d.store.principle}, sesuai permintaan toko dan saran Anda dari stok di atas. Halaman ini tidak mengirim
-                        order ke Accurate. Sesudah selesai, tekan <b>Sudah input order</b> untuk lanjut ke {SESUDAH_ORDER}.
+                        Input order toko ini di aplikasi {d.store.principle}, lalu tekan <b>Sudah input order</b> untuk lanjut ke {SESUDAH_ORDER}. Halaman ini tidak mengirim order ke Accurate.
                     </p>
                     <FormField label={`Nomor order di sistem ${d.store.principle}`} help="Boleh kosong. Dipakai SPV mencocokkan order dengan faktur yang masuk sesudah laporan principal ditarik.">
                         {(a) => <input {...a} className="fi-input" value={nomor} maxLength={60} autoComplete="off" placeholder="Nomor dari aplikasi principal" disabled={Boolean(tanpaIzin)}
@@ -268,7 +268,7 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
                 <Button variant="primary" icon={<CheckCircle2 className="fi-icon" aria-hidden />} disabled={Boolean(kunci)} disabledReason={kunci} busy={mencatat}
                     onClick={() => setDialog(true)}>{principal ? "Sudah input order" : "Simpan hasil kunjungan"}</Button>
             </FooterToolbar>
-            <ConfirmDialog open={dialog} onClose={() => setDialog(false)} title={!principal ? "Simpan hasil kunjungan?" : `Order ${d.store.custName} sudah diinput di sistem ${d.store.principle}?`}
+            <ConfirmDialog open={dialog} onClose={() => setDialog(false)} title={!principal ? "Simpan hasil kunjungan?" : `Order ${namaSaja(d.store.custName)} sudah diinput di sistem ${d.store.principle}?`}
                 description={`Langkah Order kunjungan ini dicatat sebagai selesai, lalu Anda lanjut ke ${SESUDAH_ORDER}. Tidak ada yang dikirim ke Accurate.`}
                 facts={[
                     ["Stok toko", d.stokLangkah ? "sudah dicatat di langkah Stok" : `${isianStok(riwayat.data, stok).length} barang dicatat`],

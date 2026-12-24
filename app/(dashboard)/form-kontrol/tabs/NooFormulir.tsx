@@ -246,8 +246,7 @@ export function TambahNoo({ salesCode, principle, onDiajukan, kunci }: Props) {
         <Section title="Toko baru (NOO)" subtitle="belum ada di Accurate">
             <div className="fi-sect-in">
                 <p className="fi-small fi-muted">
-                    Toko yang belum terdaftar sebagai pelanggan Accurate: isi data toko, pemilik, dan KTP. Toko masuk kunjungan hari ini bertanda NOO
-                    (tanpa order); SPV menyetujui, lalu Admin mendaftarkannya di Accurate.
+                    Untuk toko yang belum jadi pelanggan. Toko masuk kunjungan hari ini bertanda NOO, tanpa order, sampai SPV menyetujui dan Admin mendaftarkannya.
                 </p>
                 {sukses && <MessageStrip tone="pos" onClose={() => setSukses("")}>{sukses}</MessageStrip>}
                 {!buka ? (
@@ -293,7 +292,7 @@ export function TambahNoo({ salesCode, principle, onDiajukan, kunci }: Props) {
                         </fieldset>
                         {pembanding && (
                             <MessageStrip tone="warn" title="NIK atau No. HP sudah dipakai NOO lain.">
-                                <ul style={{ margin: "4px 0", paddingLeft: 18 }}>
+                                <ul className="fi-titik">
                                     {pembanding.map((p) => <li key={p.kode}><span className="fi-mono">{p.kode}</span> {p.namaToko} · {p.cocok.join(" & ")} sama</li>)}
                                 </ul>
                                 Perbaiki isian bila salah ketik. Bila pemiliknya memang sama (toko lain), ajukan sebagai permintaan konfirmasi SPV.

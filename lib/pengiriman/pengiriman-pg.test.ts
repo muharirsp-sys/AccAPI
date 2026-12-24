@@ -19,7 +19,7 @@ const ATUR = aktor("u-atur", "pengiriman.atur"), DRV = aktor("u-drv", "pengirima
 const hasil = (x: Partial<IsianHasil> & { notaId: number }): IsianHasil => ({ kiriman: randomUUID(), hasil: "diterima", alasan: null, catatan: null, penerima: "Ibu Contoh", barang: [], nota: "dibawa", notaCatatan: null, cod: null, tiba: null, pada: null, lat: null, lng: null, ...x });
 const rinci = async (id: number) => { const r = await kp.rincianPerjalanan(id); assert.ok(!("galat" in r)); return r; };
 const FAKTUR = (id: number, cust: string, baris: [string, string, number, number?][] | null, tgl = "23/12/2026") => q(`INSERT INTO sales_invoice (id, number, trans_date, customer_no, customer_name, cabang_faktur, total_amount, jumlah_item, raw_data) VALUES ($1, $2, $3, $4, $5, 'DIVISI A', 100000, $6, to_jsonb($7::text))`,
-    [id, `INV/2612/AB${id}`, tgl, cust, `TOKO ${cust}`, baris?.length ?? null, JSON.stringify({ paymentTerm: { name: "C.O.D" }, ...(baris ? { detailItem: baris.map(([no, nama, jml, ret]) => ({ item: { no, name: nama }, detailName: nama, itemUnit: { name: "PCS" }, quantity: jml, returnQuantity: ret ?? 0 })) } : {}) })]);
+    [id, `INV/2612/AB${id}`, tgl, cust, `TOKO ${cust} {${cust}}`, baris?.length ?? null, JSON.stringify({ paymentTerm: { name: "C.O.D" }, ...(baris ? { detailItem: baris.map(([no, nama, jml, ret]) => ({ item: { no, name: nama }, detailName: nama, itemUnit: { name: "PCS" }, quantity: jml, returnQuantity: ret ?? 0 })) } : {}) })]);
 async function perjalanan(faktur: number[]) {
     const [k] = await q("SELECT id::int FROM kirim_kendaraan LIMIT 1"), p = await kp.simpanPerjalanan({ tanggal: HARI, kendaraanId: k.id, driverId: "u-drv", kernet: "" }, ATUR, HARI);
     assert.ok("id" in p);
@@ -151,7 +151,7 @@ test("jalan: hanya driver perjalanannya, kiriman ulang aman, dua ponsel tidak sa
 
 test("SRB: terbit satu toko, menempel ke perjalanan, diambil tidak lebih dari izin, diperiksa orang lain, dicatat ke retur yang benar", { skip: pgSkip }, async () => {
     const minta = (id: string, cust: string, jumlah: number, setuju: number | null) => q(`INSERT INTO retur_kunjungan (id, sales_code, cust_code, cust_name, principle, tanggal, kode_barang, nama_barang, satuan, jumlah, kondisi, foto_url, status, jumlah_disetujui, diputus_oleh, dibuat_oleh)
-        VALUES ($1, 'S01', $2, 'TOKO SATU', 'DIVISI A', '2026-12-23', 'A01', 'SABUN CONTOH', 'PCS', $3, 'salah_order', '/x.jpg', CASE WHEN $4::numeric IS NULL THEN 'diajukan' WHEN $4::numeric = $3::numeric THEN 'disetujui' ELSE 'sebagian' END, $4, CASE WHEN $4::numeric IS NULL THEN NULL ELSE 'u-atur' END, 'u-sales')`, [id, cust, jumlah, setuju]);
+        VALUES ($1, 'S01', $2, 'TOKO SATU {C-AA01}', 'DIVISI A', '2026-12-23', 'A01', 'SABUN CONTOH', 'PCS', $3, 'salah_order', '/x.jpg', CASE WHEN $4::numeric IS NULL THEN 'diajukan' WHEN $4::numeric = $3::numeric THEN 'disetujui' ELSE 'sebagian' END, $4, CASE WHEN $4::numeric IS NULL THEN NULL ELSE 'u-atur' END, 'u-sales')`, [id, cust, jumlah, setuju]);
     await minta("retur-aaaa1", "C-AA01", 8, 8); await minta("retur-aaaa2", "C-AA01", 5, 4); await minta("retur-bbbb1", "C-AA02", 2, 2); await minta("retur-aaaa3", "C-AA01", 1, null);
     assert.equal(kode(await rt.terbitSrb(["retur-aaaa1", "retur-aaaa3"], null, ATUR, HARI)), "SUDAH_BERUBAH", "yang belum diputus tidak ikut");
     assert.equal(kode(await rt.terbitSrb(["retur-aaaa1", "retur-bbbb1"], null, ATUR, HARI)), "BEDA_TOKO");
@@ -170,6 +170,7 @@ test("SRB: terbit satu toko, menempel ke perjalanan, diambil tidak lebih dari iz
     await FAKTUR(6, "C-AA01-AB", [["A01", "SABUN CONTOH", 2]]);
     const id = await perjalanan([6]);
     assert.deepEqual((await rinci(id)).srb.map((x) => x.nomor), ["SRB/2612/00001"], "menempel sendiri karena tokonya disinggahi");
+    assert.deepEqual([(await rinci(id)).srb[0].toko, (await rinci(id)).nota[0].toko], ["TOKO SATU", "TOKO C-AA01-AB"], "kode di dalam nama Accurate tidak ikut tampil");
     await kp.berangkat(id, DRV, JAM);
     const ambil = (baris: { returId: string; jumlah: number }[], kiriman: string = randomUUID()) => rt.ambilRetur({ kiriman, srbId: s.id, perjalananId: id, catatan: null, pada: null, baris: baris.map((b) => ({ ...b, kondisi: "sesuai" as const })) }, "r.jpg", DRV, HARI, JAM);
     assert.equal(kode(await ambil([{ returId: "retur-bbbb1", jumlah: 1 }])), "DI_LUAR_SRB");

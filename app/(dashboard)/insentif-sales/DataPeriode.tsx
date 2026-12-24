@@ -22,7 +22,7 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, BarChart3, Download, Pencil, Trash2, Upload, Wallet } from "lucide-react";
 import {
     Button, Flow, FooterToolbar, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, Skeleton, StatusBadge,
-    type Column, type FlowStep,
+    Nama, type Column, type FlowStep,
 } from "@/components/fiori/core";
 import { ConfirmDialog, useLoad, useUnsavedGuard } from "@/components/fiori/interactive";
 import { ambil, tanggalPendek } from "@/lib/rekapan-nota/ui";
@@ -33,6 +33,7 @@ import { LABEL_STATUS, LABEL_TIPE, formatQty, halamanTerlihat, labelStatus, labe
 import { KOSONG, sebabHttp } from "@/lib/tampil";
 import { InsentifRangka, usePeriode } from "./Rangka";
 import { KualitasData } from "./DataPeriodeKualitas";
+import { namaSaja } from "@/lib/nama";
 
 type Jenis = "target" | "progres";
 
@@ -504,7 +505,7 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
     const alasanHapusReal = !bolehProgres ? "Butuh izin unggah progres" : progres.data && progres.data.length === 0 ? `Belum ada realisasi ${label}` : undefined;
 
     const kolomTarget: Column<BarisTarget>[] = [
-        { key: "sales", header: "Salesman", cell: ({ r }) => <><span className="fi-mono">{r.salesCode || KOSONG}</span> · {r.salesName || KOSONG}</> },
+        { key: "sales", header: "Salesman", cell: ({ r }) => <><span className="fi-mono">{r.salesCode || KOSONG}</span> · <Nama tanpaKode>{r.salesName || KOSONG}</Nama></> },
         { key: "principle", header: "Principal", cell: ({ r }) => r.principle || <span className="fi-why">kosong</span> },
         { key: "branch", header: "Cabang", secondary: true, cell: ({ r }) => r.branch || <span className="fi-why">kosong</span> },
         { key: "channel", header: "Channel", secondary: true, cell: ({ r }) => r.channel },
@@ -517,7 +518,7 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
         { key: "ket", header: "Keterangan", cell: ({ r }) => targets.data ? (tersimpanKeys.has(kunciTarget(r)) ? <StatusBadge tone="info">Mengganti</StatusBadge> : <StatusBadge tone="pos">Baru</StatusBadge>) : KOSONG },
     ];
     const kolomProgres: Column<RingkasProgres>[] = [
-        { key: "sales", header: "Salesman", cell: (r) => <><span className="fi-mono">{r.salesCode}</span>{r.salesName ? ` · ${r.salesName}` : ""}</> },
+        { key: "sales", header: "Salesman", cell: (r) => <><span className="fi-mono">{r.salesCode}</span>{r.salesName ? ` · ${namaSaja(r.salesName)}` : ""}</> },
         { key: "principle", header: "Principal", cell: (r) => r.principle },
         { key: "branch", header: "Cabang", secondary: true, cell: (r) => r.branch },
         { key: "hari", header: "Hari", align: "end", secondary: true, cell: (r) => <span className="fi-tnum">{r.hari}</span> },
@@ -531,7 +532,7 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
         </div>
     );
     const kolomTersimpan: Column<TargetRow>[] = [
-        { key: "sales", header: "Salesman", cell: (r) => <><span className="fi-mono">{r.salesCode}</span> · {r.salesName}</> },
+        { key: "sales", header: "Salesman", cell: (r) => <><span className="fi-mono">{r.salesCode}</span> · <Nama tanpaKode>{r.salesName}</Nama></> },
         { key: "principle", header: "Principal", cell: (r) => r.principle },
         { key: "branch", header: "Cabang", secondary: true, cell: (r) => r.branch },
         { key: "channel", header: "Channel", secondary: true, cell: (r) => r.channel },
@@ -572,7 +573,7 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
                             <div className="fi-kc"><span>Baru</span><b>{targets.data ? n(baru) : KOSONG}</b><small>belum ada di {label}</small></div>
                             <div className="fi-kc"><span>Mengganti</span><b>{targets.data ? n(p.rows.length - baru) : KOSONG}</b><small>salesman × principal yang sudah tersimpan</small></div>
                             <div className="fi-kc"><span>Tetap tersimpan</span><b>{targets.data ? n(tetap) : KOSONG}</b><small>tidak ada di berkas, tidak dihapus</small></div>
-                            <div className="fi-kc"><span>Target Value</span><b className="fi-tnum" style={{ font: "var(--fs-title-2)" }}>{rupiah(p.rows.reduce((a, b) => a + b.r.targetValue, 0))}</b><small>jumlah berkas</small></div>
+                            <div className="fi-kc"><span>Target Value</span><b className="fi-tnum">{rupiah(p.rows.reduce((a, b) => a + b.r.targetValue, 0))}</b><small>jumlah berkas</small></div>
                         </div>
                         {targets.status === "galat" && !targets.data && <MessageStrip tone="warn" title="Target tersimpan gagal dimuat.">Jumlah baru dan mengganti belum diketahui; unggahan tetap menimpa per salesman × principal.</MessageStrip>}
                         {tetap > 0 && <MessageStrip tone="info" title={`${n(tetap)} baris target tersimpan tidak ada di berkas.`}>Unggahan tidak menghapusnya; baris itu tetap dihitung. Hapus lewat tabel Target tersimpan bila memang tidak berlaku.</MessageStrip>}
@@ -582,9 +583,9 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
                         <div className="fi-kcards">
                             <div className="fi-kc"><span>Baris berkas</span><b>{n(p.barisBerkas)}</b><small>{p.fileName}</small></div>
                             <div className="fi-kc"><span>Diringkas</span><b>{n(p.payload.length)}</b><small>baris harian</small></div>
-                            <div className="fi-kc"><span>Tanggal</span><b className="fi-tnum" style={{ font: "var(--fs-title-2)" }}>{tanggal ? `${tanggalPendek(tanggal[0])}–${tanggalPendek(tanggal[1])}` : KOSONG}</b><small>harus di {label}</small></div>
+                            <div className="fi-kc"><span>Tanggal</span><b className="fi-tnum">{tanggal ? `${tanggalPendek(tanggal[0])}–${tanggalPendek(tanggal[1])}` : KOSONG}</b><small>harus di {label}</small></div>
                             <div className="fi-kc"><span>Dilewati</span><b>{n(p.dibuang)}</b><small>{p.dibuang ? rupiah(Math.round(p.nilaiDibuang)) : "baris tanpa kode/principal/cabang"}</small></div>
-                            <div className="fi-kc"><span>Realisasi tersimpan</span><b className="fi-tnum" style={{ font: "var(--fs-title-2)" }}>{progres.data ? rupiah(Math.round(totalProgres)) : KOSONG}</b><small>baris bertanggal sama diganti; tanggal lain tetap</small></div>
+                            <div className="fi-kc"><span>Realisasi tersimpan</span><b className="fi-tnum">{progres.data ? rupiah(Math.round(totalProgres)) : KOSONG}</b><small>baris bertanggal sama diganti; tanggal lain tetap</small></div>
                         </div>
                         {p.dibuang > 0 && <MessageStrip tone="warn" title={`${n(p.dibuang)} baris dilewati (kode sales/principal/cabang kosong),`}>total nilai {rupiah(Math.round(p.nilaiDibuang))}.</MessageStrip>}
                         {p.ambigu.length > 0 && <MessageStrip tone="warn" title="Cabang diturunkan dari principal yang punya lebih dari satu cabang:">{p.ambigu.join(", ")}. Periksa hasilnya.</MessageStrip>}
@@ -691,13 +692,13 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
                 {p?.jenis === "target" && !membaca && !h && (
                     <ResponsiveTable<BarisTarget> title={`Pratinjau target ${label}`} count={p.rows.length} columns={kolomTarget} rows={p.rows} rowKey={(b) => String(b.no)}
                         empty={{ title: "Berkas tidak berisi baris target" }}
-                        mobileItem={({ r }) => <ListItem doc={r.salesCode || KOSONG} amount={rupiah(r.targetValue)} title={r.salesName} meta={`${r.principle || "principal kosong"} · ${r.branch || "cabang kosong"} · ${r.channel}`}
+                        mobileItem={({ r }) => <ListItem nama={r.salesName || KOSONG} amount={rupiah(r.targetValue)} title={r.salesCode || KOSONG} meta={`${r.principle || "principal kosong"} · ${r.branch || "cabang kosong"} · ${r.channel}`}
                             badge={targets.data ? (tersimpanKeys.has(kunciTarget(r)) ? <StatusBadge tone="info">Mengganti</StatusBadge> : <StatusBadge tone="pos">Baru</StatusBadge>) : undefined} />} />
                 )}
                 {p?.jenis === "progres" && !membaca && !h && (
                     <ResponsiveTable<RingkasProgres> title={`Pratinjau progres ${label} per salesman × principal`} count={ringkas.length} columns={kolomProgres} rows={ringkas} rowKey={(r) => r.key}
                         empty={{ title: "Tidak ada baris yang akan ditulis" }}
-                        mobileItem={(r) => <ListItem doc={r.salesCode} amount={rupiah(Math.round(r.value))} title={r.salesName || r.principle} meta={`${r.principle} · ${r.branch} · ${r.hari} hari`} />} />
+                        mobileItem={(r) => <ListItem nama={r.salesName || r.salesCode} amount={rupiah(Math.round(r.value))} title={r.salesName ? r.salesCode : undefined} meta={`${r.principle} · ${r.branch} · ${r.hari} hari`} />} />
                 )}
             </Section>
 
@@ -706,18 +707,17 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
                 <div className="fi-sect-in">
                     <KeyValues items={[["Target", ringkasTarget], ["Realisasi", ringkasRealisasi]]} />
                     <p className="fi-small fi-subtle">
-                        Hapus realisasi dulu bila closing periode ini pernah diunggah dengan aturan berbeda: unggah ulang hanya menimpa baris bertanggal
-                        sama, sisanya ikut terhitung dua kali. Target dan catatan pembayaran tidak ikut terhapus.
+                        Unggah ulang hanya menimpa baris bertanggal sama. Bila closing lama memakai aturan berbeda, hapus realisasi dulu supaya tidak terhitung dua kali. Target dan catatan pembayaran tidak ikut terhapus.
                     </p>
                     {progres.status === "galat" && <MessageStrip tone="neg" title="Realisasi gagal dimuat.">{progres.error} <Button variant="tertiary" onClick={muatProgres}>Coba lagi</Button></MessageStrip>}
                 </div>
             </Section>
 
-            <Section id="target-tersimpan" title={`Target tersimpan ${label}`} subtitle="per salesman × principal; unggahan tidak menghapus baris yang tidak ada di berkas">
+            <Section id="target-tersimpan" title={`Target tersimpan ${label}`} subtitle="baris yang tidak ada di berkas tidak dihapus">
                 <ResponsiveTable<TargetRow> title={`Target tersimpan ${label}`} count={targets.data?.length} columns={kolomTersimpan} rows={targets.data ?? []} rowKey={kunciTarget}
                     status={targets.status} error={targets.error ? `Target belum berhasil dimuat (${targets.error}).` : undefined} onRetry={muatTargets}
                     empty={{ title: `Target ${label} belum diunggah`, message: "Pilih Target bulanan di langkah 1 untuk mengunggah." }}
-                    mobileItem={(r) => <ListItem doc={r.salesCode} amount={rupiah(r.targetValue)} title={r.salesName}
+                    mobileItem={(r) => <ListItem nama={r.salesName} amount={rupiah(r.targetValue)} title={r.salesCode}
                         meta={<>{r.principle} · {r.branch} · {r.channel} · {labelStatus(r.statusInsentif)}{aksiTarget(r)}</>} />} />
             </Section>
 
@@ -758,7 +758,7 @@ export default function DataPeriode({ permKeys }: { permKeys: string[] }) {
                 confirmLabel="Hapus baris target" onConfirm={() => (dialog?.kind === "hapusTarget" ? hapusTarget(dialog.row) : undefined)}
                 facts={dialog?.kind === "hapusTarget" ? [
                     ["Periode", label],
-                    ["Salesman", `${dialog.row.salesCode} · ${dialog.row.salesName}`],
+                    ["Salesman", `${dialog.row.salesCode} · ${namaSaja(dialog.row.salesName)}`],
                     ["Target Value", rupiah(dialog.row.targetValue)],
                     ["Akibat", "Hilang dari agregat SPV/SM dan tidak lagi dihitung sebagai principal di penyebut mix salesman ini"],
                 ] : []} />

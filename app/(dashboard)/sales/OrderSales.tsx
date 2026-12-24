@@ -488,7 +488,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                                                         )}
                                                         {ruteTidak.length > 0 && (
                                                             <MessageStrip tone="warn" title={`${ruteTidak.length} toko rute hari ini belum bisa dipilih.`}>
-                                                                <ul aria-label="Toko rute yang belum bisa dipilih" style={{ margin: 0, paddingLeft: 18 }}>
+                                                                <ul className="fi-titik" aria-label="Toko rute yang belum bisa dipilih">
                                                                     {ruteTidak.map((r) => (
                                                                         <li key={r.kode} style={{ overflowWrap: "anywhere" }}>
                                                                             <b>{namaRute.get(r.kode) || r.kode}</b> <span className="fi-mono">{r.kode}</span>: {r.alasan}
@@ -685,7 +685,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                 tone={dialog === "ulang" ? "negative" : "primary"}
                 description={dialog === "ulang"
                     ? "Jawaban kiriman sebelumnya tidak pasti. Bila order itu sudah masuk (periksa Order saya), kiriman ini mencatat order yang sama DUA kali dan belum bisa dibatalkan dari ponsel."
-                    : berubahKini ? `Angka berubah sejak pratinjau sebelumnya: netto ${berubahKini.lama ?? KOSONG} menjadi ${berubahKini.baru}. Kirim lagi hanya bila angka baru ini sudah Anda periksa. Order yang sudah terkirim belum bisa dibatalkan dari ponsel.`
+                    : berubahKini ? `Netto berubah dari ${berubahKini.lama ?? KOSONG} menjadi ${berubahKini.baru} sejak pratinjau sebelumnya. Periksa dulu; order yang sudah terkirim belum bisa dibatalkan dari ponsel.`
                         : "Order masuk antrean petugas; harga dan promo final dibekukan saat ditarik. Order yang sudah terkirim belum bisa dibatalkan dari ponsel."}
                 facts={[
                     ["Pelanggan", `${kodePel.trim()}${pelanggan ? ` · ${pelanggan.name}` : ""}`],

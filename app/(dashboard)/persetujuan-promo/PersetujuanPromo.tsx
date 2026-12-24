@@ -53,7 +53,7 @@ export default function PersetujuanPromo({ idAwal }: { idAwal: number | null }) 
         <header className="fi-page-head">
             <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Promo &amp; Klaim</span></li><li><span aria-current="page">Persetujuan Promo</span></li></ol></nav>
             <div className="fi-page-bar"><h1>Persetujuan Promo</h1></div>
-            <p>Admin Promo mengajukan dari Summary, SM memeriksa, lalu Accounting menyetujui. Aturan dari Summary baru dipakai order dan gerbang faktur sesudah langkah terakhir. Aturan yang diketik di Aturan Promo tidak lewat sini.</p>
+            <p>Admin Promo mengajukan dari Summary, SM memeriksa, lalu Accounting menyetujui. Sesudah itu aturannya dipakai order dan faktur. Aturan yang diketik di Aturan Promo tidak lewat sini.</p>
             <FormField label="Tampilkan">{(a) => <select {...a} className="fi-input" value={pakai} onChange={(e) => setSaring(e.target.value as Saring)}>{Object.entries(SARING).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</FormField>
         </header>
     );
@@ -117,7 +117,7 @@ function Rincian({ p, onSelesai }: { p: Baris; onSelesai: (teks: string) => void
                         <div className="fi-sect-in"><KeyValues align="start" items={uji.map((u) => [u.k, <span key={u.k} className={u.ok ? "fi-small" : "fi-small fi-why"}>{u.v}</span>])} /></div>
                     </Section>
                     {r.perubahan && (
-                        <Section id="perubahan" title="Dibanding aturan sekarang" subtitle="Seluruh aturan surat ini yang sedang dipakai, termasuk yang diketik atau dari Excel, diganti isi pengajuan">
+                        <Section id="perubahan" title="Dibanding aturan sekarang" subtitle="Semua aturan surat ini yang sedang dipakai akan diganti, termasuk yang diketik atau dari Excel">
                             <div className="fi-sect-in grid gap-2">
                                 <KeyValues items={[["Aturan baru", String(r.perubahan.baru)], ["Tidak ada lagi", String(r.perubahan.hilang)], ["Tetap", String(r.perubahan.sama)], ["Isinya berubah", String(r.perubahan.berubah.length)]]} />
                                 {r.perubahan.berubah.length > 0 && <ul aria-label="Isi yang berubah" className="fi-small" style={TITIK}>{r.perubahan.berubah.slice(0, 30).map((x, i) => <li key={i}>{x.kode} {x.nama}: {x.apa} {manfaatDari(x.dari)} menjadi {manfaatDari(x.jadi)}</li>)}</ul>}

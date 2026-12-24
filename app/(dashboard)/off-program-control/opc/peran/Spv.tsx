@@ -108,7 +108,7 @@ function DetailSpv(props: DetailProps) {
             {konflik && (
                 <>
                     <MessageStrip tone="neg" title="Perubahan ditolak server:">
-                        {konflik} Status batch di server sudah berubah sejak Anda membukanya, jadi perubahan Anda belum disimpan. Muat ulang untuk melihat versi terbaru, lalu ulangi perubahan.{" "}
+                        {konflik} Batch sudah berubah sejak Anda membukanya, jadi perubahan Anda belum disimpan. Muat ulang, lalu ulangi perubahannya.{" "}
                         <Button variant="tertiary" onClick={muatUlangKonflik}>Muat ulang</Button>
                     </MessageStrip>
                 </>
@@ -307,7 +307,7 @@ function BatchBaru({ ctx, daftar }: { ctx: OpcKonteks; daftar: DaftarOpc }) {
                 <Section id="opc-setup" title="Setup batch">
                     <SetupBatch f={f} catatan="No Pengajuan final diberikan server saat batch pertama kali disimpan." />
                 </Section>
-                <Section id="opc-item" title="Item" subtitle="isi per item; kelengkapan awal dari SPV">
+                <Section id="opc-item" title="Item" subtitle="isi per item">
                     <EditorItem f={f} />
                 </Section>
             </div>
@@ -358,7 +358,7 @@ export default function Spv(props: PeranProps) {
                         </div>
                         {ctx.sub === "selisih" && (
                             <MessageStrip tone="info" title="Data selisih:">
-                                Batch di bawah ini memiliki selisih antara nilai pembayaran Keuangan dan realisasi klaim. Supervisor wajib mengajukan pengembalian dana agar alur batch dapat ditutup.
+                                Nilai pembayaran Keuangan berbeda dengan realisasi klaim. Ajukan pengembalian dana supaya batch bisa ditutup.
                                 {/* "Selisih perlu kembali" per batch (kode lama); nominal di baris antrean adalah total batch. */}
                                 {selisih.length > 0 && (
                                     <KeyValues items={selisih.map((b) => [b.noPengajuan, `${rupiah(Number(b.refundAmount || 0))} perlu kembali · ${labelStatus(b.refundStatus || b.status)}`])} />

@@ -294,8 +294,7 @@ export function BagianPeriode({ ctx, daftar, periode }: PeranProps & { periode: 
                     )}
                     {/* Dulu VariantNote BL-12; catatan varian layar ini milik Ringkasan (No 80). */}
                     <p className="fi-small fi-subtle">
-                        Refund tertunda belum menahan penutupan: server menutup periode selama total pengajuan sama dengan total klaim.
-                        Alasan buka kunci belum disimpan server; pembukaan tercatat di log audit tiap batch dan di status penutupan.
+                        Periode bisa ditutup selama total pengajuan sama dengan total klaim; refund tertunda tidak menahan. Pembukaan kunci tercatat di log audit, tetapi alasannya belum disimpan.
                     </p>
                 </div>
             </Section>
@@ -326,7 +325,7 @@ export function BagianPeriode({ ctx, daftar, periode }: PeranProps & { periode: 
             </ConfirmDialog>
             <ConfirmDialog open={dialog?.jenis === "unlock"} onClose={() => setDialog(null)} tag="Buka kunci" tone="negative"
                 title={`Buka kunci periode ${d.labelPeriode}${d.principal ? ` untuk ${d.namaPrincipal}` : ""}?`}
-                description="Batch periode ini bisa diubah lagi oleh peran terkait. Pembukaan tercatat di log audit tiap batch dan di status penutupan (siapa, kapan); alasannya belum bisa disimpan server."
+                description="Batch periode ini bisa diubah lagi oleh peran terkait. Siapa dan kapan membukanya tercatat; alasannya belum bisa disimpan server."
                 facts={[...faktaUmum(d), ["Status sekarang", statusDialog(d)]]} confirmLabel="Buka kunci" confirmDisabled={alasanBuka} onConfirm={() => jalankan("unlock", d)} />
         </>
     );

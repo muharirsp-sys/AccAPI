@@ -337,7 +337,7 @@ test("Simpan izin: dialog SELISIH (+/−, anggota terkena) → PATCH kunci persi
     await expect(page.getByRole("button", { name: "Hapus grup…" })).toBeDisabled();
     await page.getByRole("checkbox", { name: "Pembayaran · Hapus" }).check();
     await page.getByRole("checkbox", { name: "Finance · Setujui" }).uncheck();
-    await expect(page.getByText("+1 −1 belum disimpan")).toBeVisible();
+    await expect(page.getByText("1 izin ditambah, 1 dicabut, belum disimpan")).toBeVisible();
     await page.screenshot({ path: "test-results/fiori-s7a-04-draf-izin.png", fullPage: true });
     await simpan.click();
     const dlg = page.getByRole("dialog", { name: "Simpan izin grup Finance?" });
@@ -362,7 +362,7 @@ test("Simpan izin: dialog SELISIH (+/−, anggota terkena) → PATCH kunci persi
     await expect(d2.getByRole("button", { name: "Simpan izin", exact: true })).toHaveCount(0); // tombol biasa diganti yang tegas
     await d2.getByRole("button", { name: "Simpan dan cabut Kelola user" }).click();
     await expect(d2.getByRole("alert")).toContainText("kunci izin tidak dikenal (finance.reopen)");
-    await expect(page.getByText("+0 −1 belum disimpan")).toBeVisible();
+    await expect(page.getByText("0 izin ditambah, 1 dicabut, belum disimpan")).toBeVisible();
     expect(Object.keys(log.tulis[1].body ?? {})).toEqual(["permissions"]); // tidak ada field alasan yang dikirim/dibuang server
     expect(log.native).toBe(0);
 });
@@ -508,14 +508,14 @@ test("Akses Group: riwayat grup, tambah anggota, draf dibuang lewat dialog, hapu
 
     // Draf izin tidak dibuang diam-diam: pindah grup lewat dialog (Batal menahan draf, Buang membuangnya).
     await page.getByRole("checkbox", { name: "Pembayaran · Hapus" }).check();
-    await expect(page.getByText("+1 −0 belum disimpan")).toBeVisible();
+    await expect(page.getByText("1 izin ditambah, 0 dicabut, belum disimpan")).toBeVisible();
     await grupList.getByRole("button", { name: /\bPromo A\b/ }).click();
     const buang = page.getByRole("dialog", { name: "Buang perubahan pada grup Finance?" });
     await buang.getByRole("button", { name: "Batal", exact: true }).click();
-    await expect(page.getByText("+1 −0 belum disimpan")).toBeVisible();
+    await expect(page.getByText("1 izin ditambah, 0 dicabut, belum disimpan")).toBeVisible();
     await grupList.getByRole("button", { name: /\bPromo A\b/ }).click();
     await buang.getByRole("button", { name: "Buang perubahan" }).click();
-    await expect(page.getByText(/\+\d+ −\d+ belum disimpan/)).toHaveCount(0);
+    await expect(page.getByText(/\d+ izin ditambah, \d+ dicabut, belum disimpan/)).toHaveCount(0);
     await expect(page.getByRole("checkbox", { name: "User dan Izin · Kelola" })).toBeChecked();
 
     // Hapus dicegah di layar: USER C hanya punya grup Promo A.
@@ -648,7 +648,7 @@ test("Draf izin: tautan dalam aplikasi (header, menu samping) tidak membuang dra
     await expect(page).toHaveURL(/\/admin\/groups(#g-anggota)?$/);
     await expect(dlg).toContainText("User dan Izin"); // nama menu tujuan, bukan path mentah (audit desain 001 No 30)
     await dlg.getByRole("button", { name: "Batal", exact: true }).click();
-    await expect(page.getByText("+1 −0 belum disimpan")).toBeVisible(); // draf utuh
+    await expect(page.getByText("1 izin ditambah, 0 dicabut, belum disimpan")).toBeVisible(); // draf utuh
 
     await page.getByRole("navigation", { name: "Menu ruang kerja" }).getByRole("link", { name: "User dan Izin" }).click(); // menu samping
     await expect(dlg).toBeVisible();

@@ -560,7 +560,7 @@ test("Antrekan: salesman cabang lain ditolak server = kalimat yang menyebut seba
     await page.route((u) => u.pathname === "/api/orders/salesmen", (r) => r.fulfill(json({ ok: true, salesmen: [] })));
     await page.getByRole("button", { name: "Antrekan faktur…" }).click();
     await expect(dlg.getByText("Belum ada salesman aktif di cabang CABANG A.")).toBeVisible(NAV);
-    await expect(dlg).toContainText("Tambahkan atau aktifkan karyawan salesman cabang itu di Accurate");
+    await expect(dlg).toContainText("Faktur harus memakai salesman cabang pelanggan. Tambahkan atau aktifkan karyawan itu di Accurate");
     await expect(dlg.getByRole("button", { name: "Antrekan", exact: true })).toBeDisabled();
     await dlg.getByRole("button", { name: "Batal" }).click();
 

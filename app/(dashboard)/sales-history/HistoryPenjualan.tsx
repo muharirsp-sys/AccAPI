@@ -15,7 +15,7 @@ import { Upload } from "lucide-react";
 import { Button, EmptyState, ErrorState, ListItem, MessageStrip, ResponsiveTable, Skeleton, VariantNote, type Column } from "@/components/fiori/core";
 import { ConfirmDialog, FilterBar, FormField, useLoad } from "@/components/fiori/interactive";
 import { ambil } from "@/lib/rekapan-nota/ui";
-import { KOSONG, sebabHttp, waktuWita } from "@/lib/tampil";
+import { KOSONG, sebabHttp, tanggalWita, waktuWita } from "@/lib/tampil";
 
 type Opt = { value: string; label: string };
 type Customer = { kode: string; nama: string; invoices: number };
@@ -92,7 +92,7 @@ export default function HistoryPenjualan({ permKeys }: { permKeys: string[] }) {
 
     const kolom: Column<Item>[] = [
         { key: "no", header: "No faktur", cell: (r) => <span className="fi-mono">{r.referensi}</span> },
-        { key: "tgl", header: "Tanggal", secondary: true, cell: (r) => <span className="fi-tnum">{r.tanggal}</span> },
+        { key: "tgl", header: "Tanggal", secondary: true, cell: (r) => <span className="fi-tnum">{tanggalWita(r.tanggal)}</span> },
         { key: "cust", header: "Customer", cell: (r) => <>{r.customerNama}<span className="fi-codes">{r.kodeCust}</span></> },
         { key: "produk", header: "Produk", cell: (r) => <>{r.namaProduk}<span className="fi-codes">{r.kodeObjek}</span></> },
         { key: "qty", header: "Qty", align: "end", cell: (r) => <span className="fi-tnum">{Number(r.qty || 0).toLocaleString("id-ID")} {r.satuan || ""}</span> },
@@ -165,7 +165,7 @@ export default function HistoryPenjualan({ permKeys }: { permKeys: string[] }) {
                         status={hasil.status} error={hasil.error} onRetry={muatHasil}
                         actions={<span className="fi-small fi-subtle">Halaman {halaman} dari {nHalaman}{hasil.data?.totalApproximate ? " (perkiraan)" : ""}</span>}
                         empty={{ title: "Tidak ada item yang cocok", message: "Ubah kata kunci produk atau saringan." }}
-                        mobileItem={(r) => <ListItem doc={r.referensi} amount={rp(r.hargaTotal)} title={r.namaProduk} meta={`${r.tanggal} · ${r.customerNama} · ${Number(r.qty || 0).toLocaleString("id-ID")} ${r.satuan || ""} × ${rp(r.hargaSatuan)} · diskon ${pct(r.diskonRp, r.hargaTotal)}%`} />} />
+                        mobileItem={(r) => <ListItem doc={r.referensi} amount={rp(r.hargaTotal)} title={r.namaProduk} meta={`${tanggalWita(r.tanggal)} · ${r.customerNama} · ${Number(r.qty || 0).toLocaleString("id-ID")} ${r.satuan || ""} × ${rp(r.hargaSatuan)} · diskon ${pct(r.diskonRp, r.hargaTotal)}%`} />} />
                     {nHalaman > 1 && (
                         <div className="fi-page-bar">
                             <Button disabled={halaman <= 1} onClick={() => setHalaman((h) => Math.max(1, h - 1))}>Sebelumnya</Button>

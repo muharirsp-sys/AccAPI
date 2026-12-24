@@ -15,6 +15,7 @@ import { kodeDasar, kunciPrincipal } from "@/lib/form-kontrol/peluang-db";
 import { tambahHari } from "@/lib/form-kontrol/saran-stok";
 import { catat, type Aktor, type Tolak } from "@/lib/pengiriman/db";
 import { IZIN_KIRIM } from "@/lib/pengiriman/aturan";
+import { namaSaja } from "@/lib/nama";
 import { divisiRetur } from "@/lib/retur-divisi";
 import { HARI_BERLAKU, HARI_BERLAKU_MAKS, LABEL_PERIKSA, sisaAmbil, tahapRetur, tuntas, type HasilPeriksaRetur, type IsianAmbil, type KondisiAmbil, type StatusSrb } from "./aturan";
 
@@ -31,7 +32,7 @@ const dalam = (kolom: ReturnType<typeof sql>, kode: Cakupan) => (kode === null ?
 /** Permintaan yang menunggu putusan, dan yang disetujui tetapi belum masuk SRB. */
 export async function antreanRetur(kode: Cakupan) {
     if (kode?.length === 0) return [];
-    return db.select().from(R).where(and(kode === null ? undefined : inArray(R.salesCode, kode), sql`(${R.status} = 'diajukan' OR (${R.status} IN ('disetujui', 'sebagian') AND ${R.srbId} IS NULL))`)).orderBy(sql`(${R.status} = 'diajukan') DESC`, R.dibuatPada).limit(500);
+    return (await db.select().from(R).where(and(kode === null ? undefined : inArray(R.salesCode, kode), sql`(${R.status} = 'diajukan' OR (${R.status} IN ('disetujui', 'sebagian') AND ${R.srbId} IS NULL))`)).orderBy(sql`(${R.status} = 'diajukan') DESC`, R.dibuatPada).limit(500)).map((r) => ({ ...r, custName: namaSaja(r.custName) }));
 }
 
 export type AmbilSrb = { id: number; jumlah: number; kondisi: KondisiAmbil; catatan: string | null; foto: string; nama: string; pada: string; perjalananId: number | null; periksaHasil: HasilPeriksaRetur | null; periksaJumlah: number | null; periksaCatatan: string | null; periksaNama: string | null; periksaPada: string | null };
@@ -110,7 +111,7 @@ export async function terbitSrb(returIds: readonly string[], sampai: string | nu
         const awalan = `SRB/${hariIni.slice(2, 4)}${hariIni.slice(5, 7)}/`;
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('srb'), hashtext(${awalan}))`);
         const [{ n }] = await baris<{ n: number }>(sql`SELECT coalesce(max(substr(nomor, ${awalan.length + 1})::int), 0) + 1 AS n FROM srb WHERE nomor LIKE ${`${awalan}%`}`, tx);
-        const [s] = await tx.insert(S).values({ nomor: `${awalan}${String(n).padStart(5, "0")}`, custCode: awal.custCode, customerNo: pel.customerNo, toko: awal.custName, principle: awal.principle, salesCode: awal.salesCode, berlakuSampai: berlaku, dibuatOleh: a.id, dibuatNama: a.nama }).returning({ id: S.id, nomor: S.nomor });
+        const [s] = await tx.insert(S).values({ nomor: `${awalan}${String(n).padStart(5, "0")}`, custCode: awal.custCode, customerNo: pel.customerNo, toko: namaSaja(awal.custName), principle: awal.principle, salesCode: awal.salesCode, berlakuSampai: berlaku, dibuatOleh: a.id, dibuatNama: a.nama }).returning({ id: S.id, nomor: S.nomor });
         await tx.update(R).set({ srbId: s.id }).where(inArray(R.id, ids));
         await catat(tx, "srb", s.id, "terbit", a, { nomor: s.nomor, berlaku, retur: r.map((x) => ({ id: x.id, barang: x.kodeBarang, jumlah: x.jumlahDisetujui })) });
         return s;

@@ -73,7 +73,7 @@ export default function Target({ bulan }: PropsTab) {
                 empty={{ title: "Belum ada data bulan ini", message: "Target atau progres harian bulan ini belum diunggah." }}
                 mobileItem={(b) => (
                     <ListItem
-                        doc={b.total ? "Total" : b.principle}
+                        nama={b.total ? "Total" : b.principle}
                         amount={rupiah(b.realisasi)}
                         title={b.total ? undefined : b.cabang}
                         meta={`Target ${rupiah(b.target)}${b.total ? "" : ` · ${NF.format(b.salesman)} salesman`}`}

@@ -48,7 +48,7 @@ export async function dataSusun() {
 
 export type FakturKirim = { id: number; nomor: string; tanggal: string; customerNo: string; toko: string; alamat: string; area: string; divisi: string; nilai: number; barang: number | null; keadaan: "bebas" | "ulang" | "terpakai"; perjalananId: number | null; driver: string | null; hasil: string | null };
 /** Kolom faktur + pelanggan yang disalin ke perjalanan. Area kosong di kode divisi ini diambil dari kode toko yang sama di divisi lain. */
-const FAKTUR = sql`f.id::float8 AS id, f.number AS nomor, to_char(to_date(f.trans_date, 'DD/MM/YYYY'), 'YYYY-MM-DD') AS tanggal, f.customer_no AS "customerNo", coalesce(f.customer_name, f.customer_no) AS toko, coalesce(c.alamat, '') AS alamat,
+const FAKTUR = sql`f.id::float8 AS id, f.number AS nomor, to_char(to_date(f.trans_date, 'DD/MM/YYYY'), 'YYYY-MM-DD') AS tanggal, f.customer_no AS "customerNo", regexp_replace(coalesce(f.customer_name, f.customer_no), '[[:space:]]*[{][^{}]*[}][[:space:]]*$', '') AS toko, coalesce(c.alamat, '') AS alamat,
     upper(btrim(coalesce(c.area, (SELECT max(x.area) FROM customer x WHERE regexp_replace(upper(btrim(x."customerNo")), '-[^-]+$', '') = regexp_replace(upper(btrim(f.customer_no)), '-[^-]+$', '') AND x.area IS NOT NULL), ''))) AS area,
     coalesce(f.cabang_faktur, c.branch_name, '') AS divisi, coalesce(f.total_amount, 0)::float8 AS nilai, f.jumlah_item AS barang`;
 const DARI_FAKTUR = sql`sales_invoice f LEFT JOIN LATERAL (SELECT area, alamat, branch_name FROM customer WHERE "customerNo" = f.customer_no ORDER BY suspended, id DESC LIMIT 1) c ON true`;

@@ -14,7 +14,7 @@ import { instrumenTagih, type BagianBayar, type NotaDibayar } from "@/lib/form-k
 
 import { useCallback, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { Button, ListItem, MessageStrip, ResponsiveTable, StatusBadge, type Column } from "@/components/fiori/core";
+import { Button, ListItem, MessageStrip, ResponsiveTable, StatusBadge, type Column, Nama } from "@/components/fiori/core";
 import { FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import { labelAlasanTagih } from "@/lib/form-kontrol/constants";
 import { CARA_BAYAR } from "@/lib/form-kontrol/nota";
@@ -22,7 +22,8 @@ import FormTagihan from "./FormTagihan";
 import CocokKasir from "./CocokKasir";
 import { rupiah } from "@/lib/promo-ui";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
-import { KOSONG, sebabHttp, waktuWita } from "@/lib/tampil";
+import { KOSONG, sebabHttp, tanggalWita, waktuWita } from "@/lib/tampil";
+import { rentangWita } from "../form-kontrol/shared";
 
 type Ringkas = { jumlah: number; nilai: number; tertagih: number; sisa: number; umurMaks: number; lewatTempo: number };
 type Baris = {
@@ -78,7 +79,7 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
                     <li key={x.id ?? i}>
                         {[CARA_BAYAR.find(c => c.kode === x.cara)?.label, x.bank, rupiah(x.nominal)].filter(Boolean).join(" ")}
                         {x.referensi ? ` · ref ${x.referensi}` : ""}
-                        {x.cara === "giro" ? ` · BG ${x.giroNomor ?? b.tagihGiroNomor ?? ""}${(x.giroJatuhTempo ?? b.tagihGiroJatuhTempo) ? `, jatuh tempo ${x.giroJatuhTempo ?? b.tagihGiroJatuhTempo}` : ""}` : ""}
+                        {x.cara === "giro" ? ` · BG ${x.giroNomor ?? b.tagihGiroNomor ?? ""}${(x.giroJatuhTempo ?? b.tagihGiroJatuhTempo) ? `, jatuh tempo ${tanggalWita(x.giroJatuhTempo ?? b.tagihGiroJatuhTempo)}` : ""}` : ""}
                         {x.fotoUrl && <> · <a href={x.fotoUrl} target="_blank" rel="noreferrer">Bukti</a></>}
                     </li>
                 ))}
@@ -86,15 +87,15 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
             </ul>
             <span>{(b.tagihNota ?? []).map((x) => `${x.nomor} ${rupiah(Number(x.nominal))}`).join(", ")}
                 {b.tagihFotoUrl && <> · <a href={b.tagihFotoUrl} target="_blank" rel="noreferrer">Foto bukti</a></>}</span>
-            {(b.buktiGanda ?? []).map((g) => <StatusBadge key={g} tone="warn" wrap>Periksa: {g}</StatusBadge>)}
+            {(b.buktiGanda ?? []).map((g) => <StatusBadge key={g} tone="warn" wrap>Periksa: {g.replace(/ · (\d{4})-(\d\d)-(\d\d)(?=;|$)/g, " · $3/$2/$1")}</StatusBadge>)}
         </div>
     );
     const teksNota = (x: Ringkas | null) => !x ? KOSONG : x.jumlah === 0 ? "Lunas sekarang"
         : `${x.jumlah} nota · sisa ${rupiah(x.sisa)} · tertua ${x.umurMaks} hari${x.lewatTempo ? ` · ${x.lewatTempo} lewat tempo` : ""}`;
     const kolom: Column<Baris>[] = [
-        { key: "toko", header: "Toko", cell: (b) => <><b>{b.custName}</b><div className="fi-small fi-subtle"><span className="fi-mono">{b.custCode}</span> · {b.principle}</div></> },
+        { key: "toko", header: "Toko", cell: (b) => <><b><Nama tanpaKode>{b.custName}</Nama></b><div className="fi-small fi-subtle"><span className="fi-mono">{b.custCode}</span> · {b.principle}</div></> },
         { key: "sales", header: "Salesman", cell: (b) => <>{b.salesName}<div className="fi-small fi-subtle fi-mono">{b.salesCode}</div></> },
-        { key: "jam", header: "Kunjungan", secondary: true, cell: (b) => b.checkinAt ? `${waktuWita(b.checkinAt)}${b.checkoutAt ? `–${waktuWita(b.checkoutAt)}` : ""} WITA` : KOSONG },
+        { key: "jam", header: "Kunjungan", secondary: true, cell: (b) => b.checkinAt ? `${b.checkoutAt ? rentangWita(b.checkinAt, b.checkoutAt) : waktuWita(b.checkinAt)} WITA` : KOSONG },
         { key: "tagih", header: "Hasil tagih", cell: (b) => <>{hasil(b)}{bayar(b)}{b.tagihCatatan && <div className="fi-small">{b.tagihCatatan}</div>}</> },
         { key: "order", header: "Order", cell: (b) => order(b) ? <StatusBadge tone="pos">Order</StatusBadge> : <StatusBadge tone="neu">Tidak order</StatusBadge> },
         { key: "nota", header: "Nota belum lunas sekarang", secondary: true, cell: (b) => teksNota(b.nota) },
@@ -114,7 +115,7 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
                 <p>
                     {bagian === "form" ? `Nota belum lunas yang dibawa tiap salesman pada ${tanggalPanjang(tanggal)}, disusun otomatis dari toko rute pagi itu.`
                         : bagian === "kasir" ? `Tertagih lapangan dibanding setoran Kasir pada ${tanggalPanjang(tanggal)}.`
-                        : `Toko bernota belum lunas yang dikunjungi salesman pada ${tanggalPanjang(tanggal)}, dengan hasil tagih yang dicatat salesman di Form Kontrol. Kolom nota menunjukkan sisa saat ini, jadi berkurang sesudah pelunasan diinput.`}
+                        : `Toko bernota belum lunas yang dikunjungi salesman pada ${tanggalPanjang(tanggal)}. Kolom nota menunjukkan sisa saat ini.`}
                 </p>
             </header>
             <div className="grid gap-3">
@@ -149,7 +150,7 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
                     status={load.status === "memuat" && !load.data ? "memuat" : load.status === "galat" && !load.data ? "galat" : "siap"}
                     error={load.error} onRetry={muatUlang}
                     mobileItem={(b) => (
-                        <ListItem title={b.custName} doc={b.custCode} badge={hasil(b)}
+                        <ListItem nama={b.custName} title={b.custCode} badge={hasil(b)}
                             meta={<>
                                 {b.salesName} · {b.principle} · {order(b) ? "Order" : "Tidak order"}{b.checkinAt ? ` · ${waktuWita(b.checkinAt)} WITA` : ""}
                                 <br />{teksNota(b.nota)}{bayar(b)}{b.tagihCatatan && <><br />Catatan: {b.tagihCatatan}</>}

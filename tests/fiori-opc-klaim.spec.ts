@@ -172,6 +172,7 @@ test("Validasi setelah SM: isian + draf, Setujui klaim lewat dialog (payload cla
     await expect(isi.getByText("Foto display sudah dicek SM.")).toBeVisible();
     await expect(isi.getByRole("radio", { name: "Lengkap" })).toBeChecked();
     await expect(detail.getByLabel(/^Usulan BL-06/)).toBeVisible(); // satu catatan varian di akhir Object Page (audit No 80, tinjauan K2)
+    await detail.getByLabel(/^Usulan BL-06/).getByText("Catatan Admin").click(); // catatan Admin terlipat; isinya diperiksa di bawah
     const footer = detail.locator(".fi-ftb");
     const setuju = footer.getByRole("button", { name: "Setujui…" });
     await expect(setuju).toBeDisabled();
@@ -291,7 +292,7 @@ test("Setujui batch buatan sendiri (BL-10, #132): alasan wajib ≥ 5 karakter �
     await expect(dlg.getByRole("heading", { name: "Setujui batch yang Anda buat sendiri?" })).toBeVisible();
     await expect(dlg).toContainText("Anda (Rina Amalia)");
     await expect(dlg).toContainText("001/CLM/GDI/10/2026");
-    await expect(dlg).toContainText("persetujuan dan alasannya tersimpan di Riwayat batch ini");
+    await expect(dlg).toContainText("Tulis alasannya; tersimpan di Riwayat batch ini atas nama Anda");
     await expect(dlg.getByLabel("Usulan BL-10")).toHaveCount(0);
     const tombol = dlg.getByRole("button", { name: "Setujui", exact: true });
     const alasan = dlg.getByLabel("Alasan setuju sendiri");

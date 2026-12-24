@@ -364,11 +364,9 @@ export default function AntreanFaktur({ permKeys }: { permKeys: string[] }) {
                         <div style={{ padding: "0 14px 10px" }}>{aksiBaris(r)}</div>
                     </div>
                 )} />
-            <p className="fi-small fi-subtle">
-                Hanya baris Antre yang bisa dipilih; tanpa pilihan, Kirim mengambil yang antre paling lama (maks. {MAKS_KIRIM} per tekan). Tidak pasti berarti
-                Accurate tidak memberi jawaban yang pasti; fakturnya mungkin sudah terbentuk, jadi baris itu tidak pernah dikirim ulang; selesaikan lewat pencarian.
-                Mengirim lebih dari {SAPU_MENIT} menit otomatis menjadi Tidak pasti.
-            </p>
+            <p className="fi-small fi-subtle">Hanya baris Antre yang bisa dipilih. Tanpa pilihan, Kirim mengambil yang antre paling lama (maks. {MAKS_KIRIM} per tekan).</p>
+            <details><summary>Arti Tidak pasti</summary><p className="fi-small">Accurate tidak memberi jawaban yang pasti, jadi fakturnya mungkin sudah terbentuk. Baris itu tidak pernah dikirim ulang; selesaikan lewat pencarian.
+                Mengirim lebih dari {SAPU_MENIT} menit otomatis menjadi Tidak pasti.</p></details>
 
             <VerifikasiBalik bolehUbah={bolehUbah} load={verif} muatUlang={muatVerif} />
 

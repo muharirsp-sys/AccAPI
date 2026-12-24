@@ -328,11 +328,13 @@ layar; implementasinya `components/fiori/core.tsx` dan `components/fiori/interac
 - **Do** tampilkan memuat, kosong, dan galat sebagai tiga keadaan yang berbeda; muat ulang tidak mengosongkan data lama.
 - **Do** tulis tanggal `dd/mm/yyyy` WITA, nominal rata kanan tabular, nomor dokumen mono.
 - **Do** pakai bahasa tugas Indonesia; istilah Accurate dan principal dipertahankan apa adanya.
+- **Do** tulis teks layar satu atau dua kalimat pendek; aturan rinci masuk lipatan ("Cara hitung"). Satu baris satu fakta, angka di kanan.
 - **Do** pakai data contoh generik (PRINCIPLE A, CABANG A, SALES A) di templat, mock, dan kit.
 
 ### Don't:
 - **Don't** pakai gradien, neon, kaca di kartu/tabel/isian, pijar selain di tombol utama, atau aksen ungu/sian dekoratif.
 - **Don't** pakai `window.confirm`, `alert`, atau toast untuk galat validasi.
 - **Don't** tampilkan kode status mentah, nama model AI, atau endpoint ke pengguna.
+- **Don't** cetak nama mentah dari Accurate (`TOKO A {C-01}`, `BUDI_ AB2`) atau butir "nama: angka (angka menjadi angka)"; pakai `Nama` dan `DaftarNilai`.
 - **Don't** campur kelas warna Tailwind lama (`text-slate-*`, `bg-[#…]`) di halaman Fiori, atau kelas `fi-*` di halaman lama.
 - **Don't** tambah tepi tebal satu sisi, animasi pantul, atau angka KPI besar yang bukan inti tugas.

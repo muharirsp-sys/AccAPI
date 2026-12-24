@@ -155,7 +155,8 @@ test("ponsel 390 px: tabel menjadi daftar bertumpuk, tanpa gulir menyamping hala
     await page.goto("/laporan-sales", NAV);
     const daftarProduk = page.getByRole("list", { name: "Top 30 produk" });
     await expect(daftarProduk.getByRole("listitem")).toHaveCount(3, NAV);
-    await expect(daftarProduk).toContainText("#1 · P-A1");
+    await expect(daftarProduk).toContainText("1. PRODUK A1");
+    await expect(daftarProduk).toContainText("P-A1");
     await expect(daftarProduk).toContainText("Rp 1.568.088.288");
     await expect(daftarProduk).toContainText("123,5 KRT");
     await expect(daftarProduk).toContainText("1.234,5 PCS");

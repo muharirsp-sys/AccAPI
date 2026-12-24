@@ -422,7 +422,7 @@ export function DialogHapus({ hari, tanggal, kunci, kabar, onKonfirmasi }: Umum 
     return (
         <ConfirmDialog open onClose={kabar.tutup} tag="Baca-saja Accurate" tone="negative"
             title={`Hapus ${daftar.length} pelunasan dari cache ${tanggalPanjang(tanggal)}?`}
-            description="Pembaca menahan penghapusan karena jumlahnya besar atau akun sinkron berganti. Konfirmasi hanya bila pelunasan ini memang sudah dihapus atau dipindah tanggal di Accurate. Accurate tidak diubah."
+            description="Penghapusan ditahan karena jumlahnya besar atau akun sinkron berganti. Konfirmasi hanya bila pelunasan ini memang sudah dihapus atau pindah tanggal di Accurate. Accurate tidak diubah."
             confirmLabel={`Hapus ${daftar.length} dari cache`} confirmDisabled={kunci} alasanTerlihat
             facts={[["Akan dihapus", daftar.map((d) => d.nomor || `id ${d.id}`).join(", ") || KOSONG]]}
             onConfirm={() => { kabar.tutup(); onKonfirmasi(); }} />

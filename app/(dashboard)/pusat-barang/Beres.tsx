@@ -31,7 +31,7 @@ export default function Beres({ izin, berubah, onCek }: Bersama & { onCek?: (k: 
                     columns={[{ key: "kode", header: "Kode principal", cell: (k) => <><b>{k.kode}</b><span className="fi-small" style={{ display: "block" }}>{k.nama}</span></> }, { key: "principal", header: "Principal", cell: (k) => k.principal, secondary: true },
                         { key: "baris", header: "Baris pesanan", align: "end", cell: (k) => k.baris }, { key: "terakhir", header: "Terakhir", cell: (k) => tanggalWita(k.terakhir), secondary: true },
                         ...(onCek ? [{ key: "aksi", header: "Tindakan", cell: (k: KodeAsing) => <Button aria-label={`Cek ${k.kode}`} onClick={() => onCek(k)}>Cek barang</Button> }] : [])]}
-                    mobileItem={(k) => <div><ListItem doc={k.kode} title={k.nama} meta={`${k.principal} · ${k.baris} baris`} />{onCek && <span className="fi-btnrow px-3"><Button aria-label={`Cek ${k.kode}`} onClick={() => onCek(k)}>Cek barang</Button></span>}</div>} />}
+                    mobileItem={(k) => <div><ListItem nama={k.nama} title={k.kode} meta={`${k.principal} · ${k.baris} baris`} />{onCek && <span className="fi-btnrow px-3"><Button aria-label={`Cek ${k.kode}`} onClick={() => onCek(k)}>Cek barang</Button></span>}</div>} />}
             </Section>
             <Section id="mapping" title="Mapping yang barangnya hilang" subtitle={load.data ? `${load.data.length} kode principal menunjuk barang yang tidak ada atau nonaktif` : undefined}>
                 <Tunggu load={load} ulang={ulang} label="Mapping" />

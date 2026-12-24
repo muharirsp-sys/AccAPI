@@ -76,12 +76,12 @@ export default function TidakOrder({ bulan }: PropsTab) {
                     <ResponsiveTable
                         title="Alasan tidak order" count={d.alasan.length || undefined}
                         columns={kolomAlasan} rows={d.alasan} rowKey={(r) => r.kode || "__tanpa-alasan"} status={status} empty={kosongTabel}
-                        mobileItem={(r) => <ListItem doc={r.label} amount={angka(r.jumlah)} title={kapital(r.kategori)} meta={pct(persen(r.jumlah, d.tidakOrder))} />}
+                        mobileItem={(r) => <ListItem nama={r.label} amount={angka(r.jumlah)} meta={`${r.kategori ? `${kapital(r.kategori)} · ` : ""}${pct(persen(r.jumlah, d.tidakOrder))} dari tidak order`} />}
                     />
                     <ResponsiveTable
                         title="Tidak order per salesman" count={d.perSalesman.length || undefined}
                         columns={kolomSales} rows={d.perSalesman} rowKey={(r) => r.salesCode} status={status} empty={kosongTabel}
-                        mobileItem={(r) => <ListItem doc={r.salesNama} amount={angka(r.jumlah)} meta={`${pct(persen(r.jumlah, d.tidakOrder))} dari tidak order`} />}
+                        mobileItem={(r) => <ListItem nama={r.salesNama} amount={angka(r.jumlah)} meta={`${pct(persen(r.jumlah, d.tidakOrder))} dari tidak order`} />}
                     />
                 </div>
             )}

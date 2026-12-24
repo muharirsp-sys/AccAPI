@@ -295,13 +295,12 @@ export default function Pengaturan({ permKeys }: { permKeys: string[] }) {
                                 </div>
                             ))}
                     <p className="fi-small fi-why">
-                        Mengubah angka di sini langsung menggeser nominal insentif SEMUA orang pada setiap perhitungan berikutnya, termasuk periode
-                        lampau yang belum dibayar. Pembayaran yang sudah tercatat tetap memakai angka bruto yang tersimpan.
+                        Angka baru langsung berlaku untuk insentif SEMUA orang, termasuk periode lampau yang belum dibayar. Pembayaran yang sudah tercatat tidak berubah.
                     </p>
                 </div>
             </Section>
 
-            <Section id="penyebut-ao" title="Penyebut AO GT/TT" subtitle="pembagi pencapaian AO pada skema GT/TT; mengubahnya mengubah nominal yang dibayar">
+            <Section id="penyebut-ao" title="Penyebut AO GT/TT" subtitle="pembagi pencapaian AO di GT dan TT, ikut mengubah nominal yang dibayar">
                 <div className="fi-sect-in">
                     {memuatAwal ? <Skeleton rows={2} label="Memuat setelan" /> : !setelan ? <p className="fi-small fi-subtle">Terkunci sampai setelan berhasil dibaca.</p> : (
                         <>

@@ -198,7 +198,7 @@ export function DialogKeranjang({ open, onClose, dipilih, total, alasan, onSeles
                     <span><b>Non Panin</b>: tanpa SPPD; hanya berkas invoice per principal.</span></label>
             </div>
             <FormField label="Tanggal bayar Finance" required error={tanggal ? galatTanggal : undefined}
-                help={`Finance melihat pengajuan ini di halaman Finance pada tanggal ini (bawaan besok WITA; Finance membuka tanggal hari ini ${tanggalTampil(hariIniWita())}). Bisa diubah lagi di langkah Tinjau.`}>
+                help={`Finance melihat pengajuan ini pada tanggal tersebut. Bawaannya besok; hari ini ${tanggalTampil(hariIniWita())}. Bisa diubah lagi di langkah Tinjau.`}>
                 {(a) => <input {...a} className="fi-input" type="date" value={tanggal} onChange={(e) => setTanggal(e.target.value)} />}
             </FormField>
             <PeringatanTanggalLampau tanggal={tanggal} />
@@ -310,7 +310,7 @@ function BarangAccurate({ recordId }: { recordId: string }) {
                     { key: "gudang", header: "Gudang", secondary: true, cell: (b) => b.gudang || KOSONG },
                 ]}
                 empty={{ title: "Tanpa barang", message: "Faktur ini tidak punya baris barang di Accurate." }}
-                mobileItem={(b) => <ListItem doc={b.kode || String(b.no)} amount={rupiah(b.total)} title={b.nama || KOSONG} meta={`${jumlahId(b.jumlah)} ${b.satuan} × ${rupiah(b.harga)}${b.gudang ? ` · ${b.gudang}` : ""}`} />}
+                mobileItem={(b) => <ListItem nama={b.nama || KOSONG} amount={rupiah(b.total)} title={b.kode || String(b.no)} meta={`${jumlahId(b.jumlah)} ${b.satuan} × ${rupiah(b.harga)}${b.gudang ? ` · ${b.gudang}` : ""}`} />}
                 foot={{ label: "Total faktur (dibaca langsung dari Accurate)", cells: { total: <span className="fi-tnum">{rupiah(d.total)}</span> } }} />
         </section>
     );

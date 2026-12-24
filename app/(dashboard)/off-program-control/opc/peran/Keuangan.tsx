@@ -212,8 +212,7 @@ function DetailKeuangan(props: DetailProps) {
         isi: (
             <div className="fi-sect-in" style={{ display: "grid", gap: 12 }}>
                 <p className="fi-small fi-subtle">
-                    Keuangan menerima batch setelah OM menyetujui. Centang item di bagian Item (satu cara bayar per pencatatan); setelah semua item
-                    lunas, batch kembali ke Klaim untuk verifikasi final.
+                    Centang item di bagian Item, satu cara bayar per pencatatan. Setelah semua lunas, batch kembali ke Klaim untuk verifikasi final.
                 </p>
                 <KeyValues items={[
                     ["Status Keuangan", labelStatus(b.financeStatus)],

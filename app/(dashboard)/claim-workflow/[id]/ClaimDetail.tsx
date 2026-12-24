@@ -536,7 +536,7 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
                 actions={<Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} busy={detail.status === "memuat"} onClick={muat}>Muat ulang</Button>}
                 attributes={[
                     { label: "Principal", value: wf.principleName },
-                    { label: "No Claim", value: noClaimTampil ? <span className="fi-mono">{noClaimTampil}</span> : "Belum ada" },
+                    { label: "No Claim", value: noClaims.length > 1 ? noClaimTampil : noClaimTampil ? <span className="fi-mono">{noClaimTampil}</span> : "Belum ada" },
                     ...(aktifSubs.length > 1 ? [{ label: "Berkas", value: ringkasStatus(aktifSubs) }] : []),
                     { label: "Total klaim", value: rupiah(wf.totalClaim) },
                     { label: "Dibayar", value: rupiah(wf.totalPaid) },
@@ -683,7 +683,7 @@ export default function ClaimDetail({ id, permKeys, focus }: { id: string; permK
                 </div>
                 <ResponsiveTable<Payment> title="Riwayat pembayaran" columns={kolomBayar} rows={payments} rowKey={(p) => p.id}
                     empty={{ title: "Belum ada pembayaran tercatat", message: tahap === "dikirim" ? "Catat pembayaran saat dana dari principal diterima." : undefined }}
-                    mobileItem={(p) => <ListItem doc={tanggalWita(p.paymentDate)} amount={p.voidedAt ? <s>{rupiah(p.paymentAmount)}</s> : rupiah(p.paymentAmount)} title={p.paymentType || KOSONG}
+                    mobileItem={(p) => <ListItem nama={tanggalWita(p.paymentDate)} amount={p.voidedAt ? <s>{rupiah(p.paymentAmount)}</s> : rupiah(p.paymentAmount)} title={p.paymentType || KOSONG}
                         meta={<>{p.paymentNote || (p.voidReason ? `Alasan batal: ${p.voidReason}` : "")}{!p.voidedAt && !ditutup(p) && <Button variant="tertiary" disabled={Boolean(alasanVoid)} disabledReason={alasanVoid} onClick={() => { setVoidPay(p); setDialog("void"); }}>Batalkan…</Button>}</>}
                         badge={p.voidedAt ? <StatusBadge tone="neg">Dibatalkan</StatusBadge> : <StatusBadge tone="pos">Aktif</StatusBadge>} />} />
                 <div className="fi-sect-in">

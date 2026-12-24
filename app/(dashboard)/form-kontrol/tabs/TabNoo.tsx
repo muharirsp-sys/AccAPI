@@ -17,7 +17,8 @@
 
 import { useCallback, useId, useState, type ReactNode } from "react";
 import { CheckCircle2, Copy, IdCard, Link2, MapPin, RefreshCw, Search, XCircle } from "lucide-react";
-import { Button, EmptyState, ErrorState, FlexibleColumnLayout, KeyValues, ListItem, MessageStrip, Section, Skeleton, StatusBadge, type Tone } from "@/components/fiori/core";
+import { Button, EmptyState, ErrorState, FlexibleColumnLayout, KeyValues, ListItem, MessageStrip, Section, Skeleton, StatusBadge, type Tone, Nama } from "@/components/fiori/core";
+import { namaSaja } from "@/lib/nama";
 import { ConfirmDialog, FormField, useLoad, type Load } from "@/components/fiori/interactive";
 import Dialog from "@/components/ui/Dialog";
 import { LABEL_STATUS_NOO, type StatusNoo } from "@/lib/form-kontrol/noo-aturan";
@@ -84,8 +85,8 @@ export default function TabNoo({ scope }: { scope: Scope }) {
                             <ul aria-label={judul} style={{ listStyle: "none", padding: 0 }}>
                                 {isi.map((r) => (
                                     <li key={r.id}>
-                                        <ListItem onClick={() => setPilihId(r.id)} current={pilihId === r.id} doc={r.kode} title={r.namaToko}
-                                            meta={[salesman ? null : `${r.salesName ?? r.salesCode}`, tanggalPendek(r.tanggal), r.duplikat ? "kemungkinan pemilik sama" : null,
+                                        <ListItem onClick={() => setPilihId(r.id)} current={pilihId === r.id} nama={r.namaToko} title={r.kode}
+                                            meta={[salesman ? null : namaSaja(r.salesName ?? r.salesCode), tanggalPendek(r.tanggal), r.duplikat ? "kemungkinan pemilik sama" : null,
                                                 r.customerNo ? `pelanggan ${r.customerNo}` : null].filter(Boolean).join(" · ")}
                                             badge={badge(r.status)} />
                                     </li>
@@ -182,7 +183,7 @@ function RincianNoo({ id, onBerubah }: { id: string; onBerubah: () => void }) {
                     <b className="fi-mono">{r.kode}</b>{badge(r.status)}
                     {r.duplikat && <StatusBadge tone="warn">Kemungkinan pemilik sama</StatusBadge>}
                 </div>
-                <h3 className="fi-title-3">{r.namaToko}</h3>
+                <h3 className="fi-title-3"><Nama>{r.namaToko}</Nama></h3>
                 {pesan && <MessageStrip tone="pos" onClose={() => setPesan("")}>{pesan}</MessageStrip>}
                 {galat && <MessageStrip tone="neg" title="Belum berhasil.">{galat}</MessageStrip>}
                 {r.status === "ditolak" && <MessageStrip tone="neg" title={`Ditolak ${r.diputuskanOlehNama ?? ""}`.trim()}>{r.alasanTolak}</MessageStrip>}
@@ -215,7 +216,7 @@ function RincianNoo({ id, onBerubah }: { id: string; onBerubah: () => void }) {
                         ["Alamat", r.boleh.tautkan ? <Salin nilai={r.alamat} label="alamat" /> : r.alamat],
                         ["Pemilik", r.boleh.tautkan ? <Salin nilai={r.namaPemilik} label="nama pemilik" /> : r.namaPemilik],
                         ["No. HP pemilik", r.boleh.tautkan ? <Salin nilai={r.noHp} label="nomor HP" /> : <span className="fi-mono">{r.noHp}</span>],
-                        ["Salesman", `${r.salesName ?? r.salesCode} (${r.salesCode}) · ${r.principle}`],
+                        ["Salesman", `${namaSaja(r.salesName ?? r.salesCode)} (${r.salesCode}) · ${r.principle}`],
                         ["Cabang", r.branchName ?? KOSONG],
                         ["Diajukan", `${waktuWita(r.dibuatPada)} WITA`],
                         ...(r.diputuskanPada ? [[r.status === "ditolak" ? "Ditolak" : "Disetujui", `${r.diputuskanOlehNama ?? KOSONG} · ${waktuWita(r.diputuskanPada)} WITA`] as [string, ReactNode]] : []),
@@ -295,7 +296,7 @@ function RincianNoo({ id, onBerubah }: { id: string; onBerubah: () => void }) {
 
             <ConfirmDialog open={dialog === "setujui"} onClose={() => setDialog(null)} title={`Setujui toko baru ${r.namaToko}?`}
                 description="Toko masuk antrean Admin untuk didaftarkan di Accurate. Order baru bisa sesudah toko tertaut ke pelanggan Accurate."
-                facts={[["Kode", r.kode], ["Salesman", `${r.salesName ?? r.salesCode}`], ["NIK", r.nikTersamar]]}
+                facts={[["Kode", r.kode], ["Salesman", r.salesName ?? r.salesCode], ["NIK", r.nikTersamar]]}
                 confirmLabel="Setujui" alasanTerlihat
                 confirmDisabled={r.duplikat && !pemilikSama ? "Centang konfirmasi pemilik sama dulu" : undefined}
                 onConfirm={() => kirim({ aksi: "setujui", konfirmasiPemilikSama: pemilikSama }, `${r.kode} disetujui; masuk antrean Admin.`, "Setujui")}>

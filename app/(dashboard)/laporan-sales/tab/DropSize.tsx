@@ -56,7 +56,7 @@ export default function DropSize({ bulan }: PropsTab) {
                         {pilihan.map((c) => <option key={c} value={c}>{c}</option>)}
                     </select>
                 )}</FormField></div>}
-                mobileItem={(r) => <ListItem doc={nama(r)} amount={rupiah(r.nilai)} title={`Drop size ${rupiah(r.dropSize)} · ${rupiah(r.nilaiPerToko)}/toko`} meta={`${angka(r.toko)} toko · ${angka(r.faktur)} faktur`} />}
+                mobileItem={(r) => <ListItem nama={nama(r)} amount={rupiah(r.nilai)} title={`Drop size ${rupiah(r.dropSize)} · ${rupiah(r.nilaiPerToko)}/toko`} meta={`${angka(r.toko)} toko · ${angka(r.faktur)} faktur`} />}
             />
         </div>
     );
