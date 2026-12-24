@@ -4,8 +4,8 @@
  *   dan pesan sama untuk semua peran; hanya teks pembuka yang berbeda. Verifikasi/tolak milik Keuangan (KeuanganRefund.tsx).
  * Caller: opc/peran/Sm.tsx (DetailSm), opc/peran/KeuanganRefund.tsx (bagianAjukan), opc/peran/Spv.tsx (DetailSpv); hanya bila sisa yang
  *   harus dikembalikan > 0 (syarat kode lama `summary.remainingRefund > 0`).
- * Dependensi: components/fiori, opc/Bersama (tulisOpc, tanganiTulis, pesanTidakPasti), lib/off-program-control/helpers (parseCurrency =
- *   parseUiCurrency kode lama), lib/opc-ui (tanggalOpc, RingkasanRefund), lib/promo-ui (rupiah), lib/tampil (KOSONG).
+ * Dependensi: components/fiori, opc/Bersama (tulisOpc, tanganiTulis, pesanTidakPasti), lib/off-program-control/helpers (parseCurrency,
+ *   galatNominal), lib/opc-ui (tanggalOpc, RingkasanRefund), lib/promo-ui (rupiah), lib/tampil (KOSONG).
  * Main Functions: AjukanRefund.
  * Side Effects: POST /api/off-program-control/batches/[id]/refund {refundAmount, refundMethod, refundDate, senderName, receiverBank, note}
  *   (payload sama dengan submitRefund kode lama). Melapor draf lewat onDraf; hasil tidak pasti lewat onTidakPasti.
@@ -16,7 +16,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Send } from "lucide-react";
 import { Button, KeyValues } from "@/components/fiori/core";
 import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
-import { parseCurrency } from "@/lib/off-program-control/helpers";
+import { galatNominal, parseCurrency } from "@/lib/off-program-control/helpers";
 import { tanggalOpc, type RingkasanRefund } from "@/lib/opc-ui";
 import { rupiah } from "@/lib/promo-ui";
 import { KOSONG } from "@/lib/tampil";
@@ -42,8 +42,9 @@ export function AjukanRefund({ batchId, no, ringkasan, alasan, pembuka, onDraf, 
     const dirty = (Object.keys(KOSONGKAN) as Array<keyof typeof KOSONGKAN>).some((k) => f[k] !== KOSONGKAN[k]);
     useEffect(() => { onDraf(dirty); return () => onDraf(false); }, [dirty, onDraf]);
     const jumlah = parseCurrency(f.jumlah);
+    const galatJumlah = galatNominal(f.jumlah);
     // Syarat tombol kode lama: jumlah dan tanggal terisi; batas selisih divalidasi server (galat tampil di dialog).
-    const alasanTombol = alasan ?? (!f.jumlah || !f.tanggal ? "Isi jumlah dan tanggal pengembalian dulu." : undefined);
+    const alasanTombol = alasan ?? (!f.jumlah || !f.tanggal ? "Isi jumlah dan tanggal pengembalian dulu." : galatJumlah && "Betulkan jumlah pengembalian dulu.");
 
     return (
         <div className="fi-sect-in">
@@ -56,7 +57,7 @@ export function AjukanRefund({ batchId, no, ringkasan, alasan, pembuka, onDraf, 
                 ["Sisa harus dikembalikan", <b key="s" className="fi-tnum">{rupiah(ringkasan.remainingRefund)}</b>],
             ]} />
             <div className="fi-formgrid">
-                <FormField label="Jumlah pengembalian" required help="Rupiah, mis. 450.000">
+                <FormField label="Jumlah pengembalian" required error={galatJumlah} help="Rupiah, mis. 450.000">
                     {(a) => <input {...a} className="fi-input fi-tnum" inputMode="numeric" value={f.jumlah} onChange={(e) => ubah({ jumlah: e.target.value })} />}
                 </FormField>
                 <FormField label="Cara pengembalian">

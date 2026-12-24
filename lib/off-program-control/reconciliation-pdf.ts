@@ -72,7 +72,7 @@ export async function fetchReconciliationData(principleCode: string, bulan: stri
             .where(eq(offBatchItem.batchId, batch.id));
 
         const nilaiPengajuan = items.reduce((sum, item) => sum + Number(item.nominal || 0), 0);
-        const nilaiClaim = Number(batch.verifiedAmount || batch.paidAmount || 0);
+        const nilaiClaim = Number(batch.verifiedAmount ?? batch.paidAmount ?? 0);
         const selisih = nilaiPengajuan - nilaiClaim;
 
         // Kumpulkan nama toko unik dari items

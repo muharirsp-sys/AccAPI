@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { offBatch, offBatchItem, offPayment, claimWorkflow, claimSubmission } from "@/db/schema";
-import { PESAN_ALASAN_LAINNYA, PESAN_CARA_BAYAR, bebanItem, buildSearchHaystack, catatanTipeLainnya, computeOffFinancePaymentSummary, computeOffPaymentSummary, findOffNoSuratConflicts, getNextOffBatchNumber, getPrincipleByCode, getPrincipleByName, matchesSearch, normalizeOffPaymentMethod, parseCurrency, publicBatch, publicPayment, requireOffSession, resolveProgramTypeForSave, searchOffBatchIdsWithElasticsearch, writeOffAudit, type OffSearchDocument } from "@/lib/off-program-control";
+import { PESAN_ALASAN_LAINNYA, PESAN_CARA_BAYAR, bebanItem, buildSearchHaystack, catatanTipeLainnya, computeOffFinancePaymentSummary, computeOffPaymentSummary, findOffNoSuratConflicts, galatNominalItem, getNextOffBatchNumber, getPrincipleByCode, getPrincipleByName, matchesSearch, normalizeOffPaymentMethod, parseCurrency, publicBatch, publicPayment, requireOffSession, resolveProgramTypeForSave, searchOffBatchIdsWithElasticsearch, writeOffAudit, type OffSearchDocument } from "@/lib/off-program-control";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 
 // PPh masih HOLD. NOTE: PPh disiapkan nullable di level item/toko, tetapi
@@ -502,6 +502,8 @@ export async function POST(request: Request) {
             return NextResponse.json({ ok: false, error: "Periode dan tahun wajib diisi." }, { status: 400 });
         }
 
+        const galat = galatNominalItem(Array.isArray(body.items) ? body.items : []);
+        if (galat) return NextResponse.json({ ok: false, error: galat }, { status: 400 });
         const items = normalizeItems(Array.isArray(body.items) ? body.items : []);
         if (items.length === 0) return NextResponse.json({ ok: false, error: "Minimal satu data pengajuan wajib diisi." }, { status: 400 });
 

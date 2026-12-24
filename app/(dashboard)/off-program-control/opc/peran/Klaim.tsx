@@ -27,7 +27,7 @@ import { KOSONG } from "@/lib/tampil";
 import { KerjaPeran, kirimTulis, pesanTidakPasti, tanganiTulis, tulisOpc, type DetailProps, type PeranProps } from "../Bersama";
 import { ObjectPageBatch, type BagianTambahan } from "../ObjectPageBatch";
 import { FormClm } from "./KlaimClm";
-import { BagianFinal, awalFinal, kekuranganFinal, payloadSelesai, perkiraanSelisih, uangFinal, type IsianFinal } from "./KlaimFinal";
+import { BagianFinal, awalFinal, fixDari, kekuranganFinal, payloadSelesai, perkiraanSelisih, uangFinal, type IsianFinal } from "./KlaimFinal";
 
 const enc = encodeURIComponent;
 
@@ -161,6 +161,7 @@ function DetailKlaim(props: DetailProps) {
     const syaratIngat = izinFinal ?? kunci ?? (!nilaiF?.catatan.trim() ? "Isi catatan verifikasi final dulu." : undefined);
     const uang = uangFinal(data);
     const lebih = nilaiF ? perkiraanSelisih(uang.dibayar, nilaiF.nilaiFix) : 0;
+    const fix = nilaiF ? fixDari(nilaiF.nilaiFix) : null;
     const selesaikan = async (alasanSendiri: string) => {
         const hasil = await tulisOpc(`${dasar}/final-claim`, { gagal: "Gagal menyelesaikan verifikasi final.", body: payloadSelesai(data, nilaiF!, sendiri ? alasanSendiri : "") })
             .catch(tangani);
@@ -331,7 +332,7 @@ function DetailKlaim(props: DetailProps) {
                 facts={[
                     ...(sendiri ? [["Dibuat oleh", `Anda${ctx.pengguna.nama ? ` (${ctx.pengguna.nama})` : ""}`] as [string, ReactNode]] : []),
                     ["Dibayar Keuangan", <span key="d" className="fi-tnum">{rupiah(uang.dibayar)}</span>],
-                    ["Nilai fix", nilaiF?.nilaiFix.trim() ? <span key="f" className="fi-tnum">{rupiah(Number(nilaiF.nilaiFix.replace(/[^\d.]/g, "")) || uang.dibayar)}</span> : "Sama dengan dibayar"],
+                    ["Nilai fix", fix === null ? "Sama dengan dibayar" : <span key="f" className="fi-tnum">{rupiah(fix)}{fix === 0 && " (nol: seluruh pembayaran harus dikembalikan)"}</span>],
                     ["No Claim", `${data.items.filter((i) => i.noSurat).length} No Surat terisi`],
                     ["Akibat", lebih > 0 ? `Selisih ${rupiah(lebih)} masuk Data Selisih; batch menunggu pengembalian selisih.` : "Batch selesai."],
                 ]}
