@@ -116,13 +116,13 @@ export function PemilihPelanggan({ state, peran, onPilih, onLepas, onBacaUlang, 
 
     const items = hasil.jenis === "siap" ? hasil.data.items : [];
     const lingkup = peran === "sales"
-        ? (cakupan?.branchName ? `Hanya pelanggan cabang ${cakupan.branchName} (cabang karyawan Accurate Anda).` : "Hanya pelanggan di cabang Anda.")
+        ? (cakupan?.branchName ? `Hanya pelanggan cabang Anda, ${cakupan.branchName}.` : "Hanya pelanggan di cabang Anda.")
         : cabang !== null ? `Cabang ${dikenal.get(cabang) ?? cabang}.` : "Semua cabang.";
     return (
         <div className="fi-cari" data-buka={lapisan || undefined} ref={refLapisan}>
             {lapisan && <div className="fi-cari-kepala"><Button variant="tertiary" icon={<ArrowLeft className="fi-icon" aria-hidden />} onClick={batalCari}>Kembali</Button></div>}
             {/* Alasan terkunci ditulis di bantuan isian (terbaca di layar sentuh dan pembaca layar), bukan hanya title (audit No 50). */}
-            <FormField label="Cari pelanggan" required help={kunci ? `Pencarian terkunci: ${kunci}.` : `Ketik nama atau kode, minimal ${MIN_HURUF} huruf. ${lingkup}`}>
+            <FormField label="Cari pelanggan" required help={kunci ? `Pencarian belum bisa dipakai: ${kunci}.` : `Ketik nama atau kode, minimal ${MIN_HURUF} huruf. ${lingkup}`}>
                 {(a) => (
                     // autoFocus hanya sesudah "Ganti pelanggan" (lapisan sudah terbuka saat kolom ini muncul), bukan saat halaman dibuka.
                     <input {...a} type="search" className="fi-input" autoComplete="off" value={q} placeholder="mis. PELANGGAN A atau C-01" disabled={Boolean(kunci)} title={kunci}
@@ -138,7 +138,7 @@ export function PemilihPelanggan({ state, peran, onPilih, onLepas, onBacaUlang, 
                 <div><Button variant="tertiary" onClick={batalCari}>Batal ganti, tetap {state.p.name}</Button></div>
             )}
             {saringCabang && (
-                <FormField label="Saring cabang" help={dikenal.size ? undefined : "Pilihan cabang muncul dari hasil pencarian."}>
+                <FormField label="Filter cabang" help={dikenal.size ? undefined : "Pilihan cabang muncul dari hasil pencarian."}>
                     {(a) => (
                         <select {...a} className="fi-input" value={cabang ?? ""} onChange={(e) => setCabang(e.target.value ? Number(e.target.value) : null)}>
                             <option value="">Semua cabang</option>
@@ -157,7 +157,7 @@ export function PemilihPelanggan({ state, peran, onPilih, onLepas, onBacaUlang, 
                 )}
                 {hasil.jenis === "siap" && items.length === 0 && (
                     <EmptyState title={`Tidak ada pelanggan “${q.trim()}”`}
-                        message={`${peran === "sales" ? "Pencarian hanya mencakup cabang Anda" : cabang !== null ? "Pencarian dibatasi ke satu cabang" : "Pencarian mencakup semua cabang"}; pelanggan nonaktif atau tanpa cabang tidak ikut. Coba nama atau kode lain.`} />
+                        message={`${peran === "sales" ? "Yang dicari hanya cabang Anda" : cabang !== null ? "Yang dicari hanya satu cabang" : "Semua cabang sudah dicari"}. Pelanggan nonaktif atau tanpa cabang tidak tampil. Coba nama atau kode lain.`} />
                 )}
                 {hasil.jenis === "siap" && items.length > 0 && (
                     <ul className="fi-list" style={{ display: "block", border: "1px solid var(--line)", borderRadius: "var(--r-sm)", overflow: "hidden", margin: 0 }} aria-label="Hasil pencarian pelanggan">
@@ -170,9 +170,9 @@ export function PemilihPelanggan({ state, peran, onPilih, onLepas, onBacaUlang, 
                         ))}
                     </ul>
                 )}
-                {hasil.jenis === "siap" && items.length >= BATAS_HASIL && <p className="fi-small fi-muted">Menampilkan {BATAS_HASIL} teratas. Persempit pencarian dengan nama atau kode yang lebih lengkap.</p>}
+                {hasil.jenis === "siap" && items.length >= BATAS_HASIL && <p className="fi-small fi-muted">Menampilkan {BATAS_HASIL} teratas. Ketik nama atau kode yang lebih lengkap.</p>}
 
-                {hasil.jenis === "diam" && <p className="fi-small fi-muted"><Search className="fi-icon" aria-hidden style={{ display: "inline", verticalAlign: "-0.15em" }} /> Hasil muncul setelah {MIN_HURUF} huruf pertama.</p>}
+                {hasil.jenis === "diam" && <p className="fi-small fi-muted"><Search className="fi-icon" aria-hidden style={{ display: "inline", verticalAlign: "-0.15em" }} /> Hasil muncul sesudah {MIN_HURUF} huruf pertama.</p>}
             </div>
         </div>
     );
