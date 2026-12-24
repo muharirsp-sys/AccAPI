@@ -62,7 +62,7 @@ test("ringkasan: setiap kolom §2 per salesman (EC gabungan sekali, faktur tanpa
 test("ringkasan: urutan per cabang, baris 'Tanpa salesman terpetakan', TOTAL cabang dihitung dari jumlah (bukan rata-rata rasio)", () => {
     const r = hitungRingkasan(MASUK);
     assert.deepEqual(r.salesman.map((s) => [s.cabang, s.salesCode, s.nama]), [
-        ["CABANG A", "M-SLA", "SALES A"], ["CABANG A", "M-SLB", "SALES B"], ["CABANG A", "", "Tanpa salesman terpetakan"], ["CABANG B", "M-SLC", "SALES C"],
+        ["CABANG A", "M-SLA", "SALES A"], ["CABANG A", "M-SLB", "SALES B"], ["CABANG A", "", "Salesman belum dikenali"], ["CABANG B", "M-SLC", "SALES C"],
     ]);
     const tanpa = r.salesman.find((s) => s.salesCode === "")!;
     assert.deepEqual([tanpa.ec, tanpa.callNonRute, tanpa.nilaiOrder, tanpa.waUrl], [1, 1, 20000, null]);

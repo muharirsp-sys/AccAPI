@@ -1,7 +1,7 @@
 /*
  * Tujuan: Supervisor Review SR-2 (/supervisor-review, spec docs/superpowers/specs/2026-10-16-supervisor-review-design.md §2/§4/§5) —
  *   desktop 1366 px: tabel per cabang + baris TOTAL + kolom salesman menempel saat digulir menyamping + status ikon DAN teks + baris
- *   "Tanpa salesman terpetakan" + catatan data tak lengkap; pilih salesman → rincian (belum difakturkan / tanpa check-in / luar rute / jauh
+ *   "Salesman belum dikenali" + catatan data tak lengkap; pilih salesman → rincian (belum difakturkan / tanpa check-in / luar rute / jauh
  *   dari toko / subtotal) dan Peta; WhatsApp (href, target, rel; waUrl null = nonaktif + petunjuk); ponsel 390 px: kartu → rincian dengan tab
  *   Kunjungan | Peta; keadaan memuat / galat bisa diulang / galat muat ulang / kosong berpesan; saringan → query; tab Hierarki: kolom No HP
  *   (PUT mengirim noHp HANYA bila diubah, galat NO_HP_TIDAK_SAH tampil di dialog).
@@ -19,7 +19,7 @@ const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUl
 const WA_A = "https://wa.me/6281234567890?text=Ringkasan%20SALES%20A";
 const WA_C = "https://wa.me/6281234567891?text=Ringkasan%20SALES%20C";
 const TANPA_HP = "No HP belum diisi. Admin mengisinya di tab Hierarki Sales.";
-const TANPA_RINCIAN = "Faktur tanpa salesman terpetakan tidak dipecah per toko. Periksa kode salesman faktur di Accurate.";
+const TANPA_RINCIAN = "Faktur yang salesmannya belum dikenali tidak dirinci per toko. Periksa kode salesman faktur di Accurate.";
 
 const angka = (o: Partial<Angka> = {}): Angka => ({
     registeredOutlet: 40, callPlan: 12, callRute: 9, callNonRute: 2, ec: 4, ecFaktur: 3, orderMenunggu: 1, noo: 1, quantity: 120.5, itemPerEc: 2.5,
@@ -103,15 +103,15 @@ test("Desktop: tabel per cabang + TOTAL, status ikon dan teks, tanpa salesman te
 
     // Dikelompokkan per cabang; TOTAL dari totalCabang (bukan jumlah di klien).
     await expect(tabel.locator("tbody")).toHaveCount(2);
-    await expect(tabel.locator("tbody").nth(0).locator("tr > :first-child")).toHaveText(["CABANG A", "SALES AS-01", "SALES BS-02", "Tanpa salesman terpetakan", "TOTAL CABANG A"]);
-    await expect(tabel.locator("tbody").nth(1).locator("tr > :first-child")).toHaveText(["CABANG B", "SALES CS-03", "TOTAL CABANG B"]);
-    const total = baris(page, "TOTAL CABANG A");
+    await expect(tabel.locator("tbody").nth(0).locator("tr > :first-child")).toHaveText(["CABANG A", "SALES AS-01", "SALES BS-02", "Salesman belum dikenali", "Total CABANG A"]);
+    await expect(tabel.locator("tbody").nth(1).locator("tr > :first-child")).toHaveText(["CABANG B", "SALES CS-03", "Total CABANG B"]);
+    const total = baris(page, "Total CABANG A");
     await expect(total).toContainText("Rp 3.600.000");
     await expect(total).toContainText("Rp 720.000");
-    await expect(baris(page, "TOTAL CABANG B")).toContainText("Rp 5.100.000");
+    await expect(baris(page, "Total CABANG B")).toContainText("Rp 5.100.000");
 
     // Faktur tanpa salesman terpetakan: baris berlabel, tanpa tombol WhatsApp.
-    const tanpa = baris(page, "Tanpa salesman terpetakan");
+    const tanpa = baris(page, "Salesman belum dikenali");
     await expect(tanpa).toContainText("Rp 150.000");
     await expect(tanpa.getByRole("button", { name: /WhatsApp/ })).toHaveCount(0);
     await expect(tanpa.getByRole("link")).toHaveCount(0);
@@ -148,7 +148,7 @@ test("Desktop: pilih salesman → rincian kunjungan (belum difakturkan, tanpa ch
     const rincian = main.getByRole("region", { name: "Rincian kunjungan" });
     await expect(tabelRingkasan(page)).toBeVisible(NAV);
     await expect(peta).toBeVisible(NAV);
-    await expect(peta).toContainText("semua salesman dalam cakupan");
+    await expect(peta).toContainText("semua salesman yang Anda pegang");
     await expect(rincian.getByText("Pilih salesman")).toBeVisible();
 
     const nama = baris(page, "S-01").getByRole("button", { name: "SALES A" });
@@ -209,12 +209,12 @@ test("Desktop: pilih salesman → rincian kunjungan (belum difakturkan, tanpa ch
     await expect(e).toContainText("tanpa GPS");
     await expect(e).not.toContainText("m dari toko");
 
-    // Baris "Tanpa salesman terpetakan": tanpa rincian per toko, penjelasan; peta tetap semua salesman.
-    await baris(page, "Tanpa salesman terpetakan").getByRole("button", { name: "Tanpa salesman terpetakan", exact: true }).click();
+    // Baris "Salesman belum dikenali": tanpa rincian per toko, penjelasan; peta tetap semua salesman.
+    await baris(page, "Salesman belum dikenali").getByRole("button", { name: "Salesman belum dikenali", exact: true }).click();
     await expect(rincian.getByText(TANPA_RINCIAN)).toBeVisible();
     await expect(rincian.getByRole("table")).toHaveCount(0);
     await expect(rincian.getByRole("group", { name: "Subtotal kunjungan" })).toHaveCount(0);
-    await expect(peta).toContainText("semua salesman dalam cakupan");
+    await expect(peta).toContainText("semua salesman yang Anda pegang");
 });
 
 test("WhatsApp: href wa.me di tab baru; waUrl null = tombol nonaktif + petunjuk terlihat", async ({ page }) => {
@@ -267,8 +267,8 @@ test("Ponsel 390 px: kartu per salesman → rincian dengan tab Kunjungan | Peta;
     await expect(main.getByRole("heading", { name: "SALES C" })).toBeFocused();
     await main.getByRole("button", { name: "Kembali ke daftar" }).click();
 
-    // Baris "Tanpa salesman terpetakan": penjelasan, bukan kunjungan.
-    await main.getByRole("list", { name: "Salesman CABANG A" }).getByRole("listitem").filter({ hasText: "Tanpa salesman terpetakan" }).getByRole("button").first().click();
+    // Baris "Salesman belum dikenali": penjelasan, bukan kunjungan.
+    await main.getByRole("list", { name: "Salesman CABANG A" }).getByRole("listitem").filter({ hasText: "Salesman belum dikenali" }).getByRole("button").first().click();
     await expect(main.getByText(TANPA_RINCIAN)).toBeVisible();
     await expect(main.getByRole("list", { name: "Kunjungan" })).toHaveCount(0);
     await main.getByRole("button", { name: "Kembali ke daftar" }).click();
@@ -338,12 +338,12 @@ test("Keadaan: memuat, galat bisa diulang, galat muat ulang menyisakan data lama
 });
 
 test("Keadaan kosong: pesan server tampil apa adanya (HIERARKI_BELUM_TERTAUT); tanpa pesan = kalimat umum", async ({ page }) => {
-    const pesan = { kode: "HIERARKI_BELUM_TERTAUT", teks: "Akun belum tertaut ke hierarki. Hubungi Admin." };
+    const pesan = { kode: "HIERARKI_BELUM_TERTAUT", teks: "Akun Anda belum terhubung ke struktur tim. Hubungi Admin." };
     let o: Partial<JawabanSupervisorReview> = { salesman: [], totalCabang: [], kunjungan: [], penanda: [], fakturBelumTerbaca: [], tokoTanpaKoordinat: 0, pesan };
     await pasang(page, () => json(jawaban(o)));
     await page.goto("/supervisor-review", NAV);
     const main = page.locator("main");
-    await expect(main.getByText("Akun belum tertaut ke hierarki. Hubungi Admin.")).toBeVisible(NAV);
+    await expect(main.getByText("Akun Anda belum terhubung ke struktur tim. Hubungi Admin.")).toBeVisible(NAV);
     await expect(main.getByText("Belum ada data untuk ditampilkan")).toBeVisible();
     await expect(tabelRingkasan(page)).toHaveCount(0);
 
