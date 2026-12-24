@@ -35,9 +35,10 @@ import { useHariBeku } from "../form-kontrol/lapangan";
 import { BELUM_PASTI, fastapi, pesanJawaban, sukses, type PriceInfo } from "./order-ui";
 
 /** `price` = harga PETUGAS yang diketik (hanya bermakna untuk baris tanpa harga master); null = harga master. `barang` null = baris baru. */
-type Line = { code: string; unit: string; quantity: string; price: string | null; barang: BarangPilih | null };
+type Line = { /** Penanda baris di layar saja (tidak dikirim): baris terhapus tidak meninggalkan mode cari ke baris berikutnya. */ id: number; code: string; unit: string; quantity: string; price: string | null; barang: BarangPilih | null };
 
-const emptyLine = (): Line => ({ code: "", unit: "", quantity: "1", price: null, barang: null });
+let nomorId = 0;
+const emptyLine = (): Line => ({ id: ++nomorId, code: "", unit: "", quantity: "1", price: null, barang: null });
 /** Satu satuan saja = dipilih otomatis; satuan lama dipertahankan bila masih ada; selain itu kosong (satuan sengaja tidak ditebak: selisih bisa 72x). */
 const satuanAwal = (b: BarangPilih, lama: string) => (b.units.some((u) => u.unit === lama) ? lama : b.units.length === 1 ? b.units[0].unit : "");
 
@@ -65,8 +66,8 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
     const [tanggalIsi, setTanggalIsi] = useState<string | null>(null);
     const orderDate = tanggalIsi ?? hariIni;
     const [note, setNote] = useState("");
-    const [lines, setLines] = useState<Line[]>([emptyLine()]);
-    const stok = useStokOrder({ lines, setLines, barisBaru: (b, unit, quantity): Line => ({ code: b.no, unit, quantity, price: null, barang: b }), kosong: emptyLine, toko: kodePel.trim() });
+    const [lines, setLines] = useState<Line[]>(() => [emptyLine()]);
+    const stok = useStokOrder({ lines, setLines, barisBaru: (b, unit, quantity): Line => ({ ...emptyLine(), code: b.no, unit, quantity, barang: b }), kosong: emptyLine, toko: kodePel.trim() });
     const [hasil, setHasil] = useState<{ key: string; p: Pratinjau } | null>(null);
     const [ulangPratinjau, setUlangPratinjau] = useState(0);
     // PRATINJAU_BERUBAH: order BELUM tersimpan; netto lama -> baru untuk isian (kunci pratinjau) yang sama, hilang bila isian berubah.
@@ -138,7 +139,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
         ubahIsian();
         setLines((prev) => prev.map((line, i) => (i === index ? { ...line, code: b.no, barang: b, price: null, unit: satuanAwal(b, line.unit) } : line)));
     };
-    const lepasBarang = (index: number) => { ubahIsian(); setLines((prev) => prev.map((line, i) => (i === index ? emptyLine() : line))); };
+    const lepasBarang = (index: number) => { ubahIsian(); setLines((prev) => prev.map((line, i) => (i === index ? { ...emptyLine(), id: line.id } : line))); };
 
     const terapkanPelanggan = (p: PelangganPilih) => { ubahIsian(); setOutlet(p.name); pel.pilih(p); };
     /** Ganti ke pelanggan cabang lain dengan baris terisi: barang cabang lama tidak boleh ikut — konfirmasi dulu, jangan buang diam-diam. */
@@ -301,7 +302,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                     </div>
                 </Section>
                 {pelanggan && <RiwayatBeli pelanggan={pelanggan} tanggal={orderDate} peran="petugas" baris={lines}
-                    onTambah={(b, unit, quantity) => { ubahIsian(); setLines((prev) => sisipkanBaris(prev, { code: b.no, unit, quantity, price: null, barang: b })); }} />}
+                    onTambah={(b, unit, quantity) => { ubahIsian(); setLines((prev) => sisipkanBaris(prev, { ...emptyLine(), code: b.no, unit, quantity, barang: b })); }} />}
 
                 <Section title="Barang" subtitle={`${filled.length} barang · harga master baca-saja${pelanggan ? ` · barang cabang ${pelanggan.branchName}` : ""}`}>
                     <ul aria-label="Barang" style={{ listStyle: "none", padding: 0, margin: 0 }}>
@@ -315,7 +316,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                             const lengkapBaris = Boolean(line.barang && line.unit.trim() && jumlahSah(line.quantity));
                             const petugasSah = line.price !== null && hargaPetugasSah(line.price);
                             return (
-                                <li key={index} className="fi-sect-in" style={{ borderBottom: "1px solid var(--line)" }} aria-label={`Barang ${index + 1}`}>
+                                <li key={line.id} className="fi-sect-in" style={{ borderBottom: "1px solid var(--line)" }} aria-label={`Barang ${index + 1}`}>
                                     <div className="flex items-center justify-between gap-2">
                                         <span className="fi-tag">Barang {index + 1}</span>
                                         {lines.length > 1 && (
