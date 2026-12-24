@@ -27,7 +27,7 @@ export default function Beres({ izin, berubah, onCek }: Bersama & { onCek?: (k: 
         <div className="grid gap-3">
             <Section id="asing" title="Kode pesanan yang belum dikenal" subtitle="Dari berkas order principal 30 hari terakhir">
                 <Tunggu load={asing} ulang={ulangAsing} label="Kode pesanan" />
-                {asing.data && <ResponsiveTable<KodeAsing> title="Kode pesanan yang belum dikenal" rows={asing.data} rowKey={(k) => `${k.principal}|${k.kode}`} empty={{ title: "Semua kode pesanan sudah dikenal", message: "Kode baru dari berkas order muncul di sini sampai dipetakan atau dibuatkan barang sementara." }}
+                {asing.data && <ResponsiveTable<KodeAsing> title="Kode pesanan yang belum dikenal" rows={asing.data} rowKey={(k) => `${k.principal}|${k.kode}`} empty={{ title: "Semua kode pesanan sudah dikenal", message: "Kode baru dari berkas order muncul di sini sampai dihubungkan atau dibuatkan barang sementara." }}
                     columns={[{ key: "kode", header: "Kode principal", cell: (k) => <><b>{k.kode}</b><span className="fi-small" style={{ display: "block" }}>{k.nama}</span></> }, { key: "principal", header: "Principal", cell: (k) => k.principal, secondary: true },
                         { key: "baris", header: "Baris pesanan", align: "end", cell: (k) => k.baris }, { key: "terakhir", header: "Terakhir", cell: (k) => tanggalWita(k.terakhir), secondary: true },
                         ...(onCek ? [{ key: "aksi", header: "Tindakan", cell: (k: KodeAsing) => <Button aria-label={`Cek ${k.kode}`} onClick={() => onCek(k)}>Cek barang</Button> }] : [])]}

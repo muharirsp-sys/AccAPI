@@ -23,7 +23,7 @@ export const maxDuration = 120;
 
 /** Tanggal sah (YYYY-MM-DD, tanggal yang ada) dan tidak di masa depan WITA. */
 function salahTanggal(t: unknown): string | null {
-    if (!tanggalSah(t)) return "tanggal wajib YYYY-MM-DD dan tanggal yang ada.";
+    if (!tanggalSah(t)) return "Tanggal tidak benar. Pilih tanggalnya lagi.";
     const hariIni = todayWita(new Date());
     return t > hariIni ? `Tanggal ${t} belum tiba (hari ini ${hariIni} WITA).` : null;
 }
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
     const konfirmasiHapus = body?.konfirmasiHapus === true;
     // Baca penuh (melewati jeda 60 dtk, membaca ulang semua detail) dan konfirmasi hapus massal = kunci OM/Admin `kasir.buka` (D-01).
     if ((penuh || konfirmasiHapus) && !gate.perms.has("kasir.buka")) {
-        return NextResponse.json({ ok: false, error: "Baca penuh / konfirmasi hapus butuh izin kasir.buka (OM/Admin)." }, { status: 403 });
+        return NextResponse.json({ ok: false, error: "Baca ulang semua dan hapus pelunasan hanya untuk OM/Admin." }, { status: 403 });
     }
     try {
         const hasil = await bacaPelunasanHari({ tanggal: body!.tanggal as string, pemicu: `manual:${gate.session.user.id}`, penuh, konfirmasiHapus });

@@ -88,9 +88,9 @@ export async function tugasSaya(a: Akun, kini = new Date()): Promise<{ tugas: Tu
         return [{ jenis, jumlah: n, satuan: "pengajuan", href, urut: 2 }];
     };
     const semua = await Promise.all([
-        baca("Kasus antarbagian", IZIN_KASUS, async () => {
+        baca("Kasus antar bagian", IZIN_KASUS, async () => {
             const k = (await daftarKasus(aktorKasus(a), false, kini)).filter((x) => x.untuk !== null && perluDilihat(x)), lewat = k.filter((x) => x.tingkat >= 1).length;
-            return [{ jenis: "Kasus lewat tenggat", jumlah: lewat, satuan: "kasus", href: "/kasus", urut: 0 }, { jenis: "Kasus menunggu Anda", jumlah: k.length - lewat, satuan: "kasus", href: "/kasus", urut: 2 }];
+            return [{ jenis: "Kasus lewat batas waktu", jumlah: lewat, satuan: "kasus", href: "/kasus", urut: 0 }, { jenis: "Kasus menunggu Anda", jumlah: k.length - lewat, satuan: "kasus", href: "/kasus", urut: 2 }];
         }),
         baca("Antrean faktur", ["order.view"], async () => {
             const m = await hitungAntrean();
@@ -141,12 +141,12 @@ async function kerjaSaranOrder(k: Konteks): Promise<Hasil> {
     return f ? h(f.cadangan, { ...dasar, fakta: f }) : h(["Isi dulu stok toko di kunjungan ini. Saran barang dihitung dari stok yang Anda catat."], dasar);
 }
 
-const LABEL_STATUS: Record<Status, string> = { sesuai: "lajunya sesuai rencana", perhatian: "lajunya perlu perhatian", tertinggal: "lajunya tertinggal", belum: "" };
+const LABEL_STATUS: Record<Status, string> = { sesuai: "pencapaiannya sesuai rencana", perhatian: "pencapaiannya perlu perhatian", tertinggal: "pencapaiannya tertinggal", belum: "" };
 const satuanKpi = { value: rupiah, ao: (n: number) => `${angka(n)} toko`, ec: (n: number) => `${angka(n)} faktur` } as const, NAMA_KPI = { value: "Value", ao: "AO", ec: "EC" } as const;
 const barisKpi = (b: BarisKinerja) => (Object.keys(NAMA_KPI) as (keyof typeof NAMA_KPI)[]).map((x) => [NAMA_KPI[x], satuanKpi[x](b.nyata[x]), b.target[x] === null ? "Belum ada target" : satuanKpi[x](b.target[x]!), b.laju[x] === null ? "-" : `${b.laju[x]}%`]);
 async function kerjaKinerja(k: Konteks): Promise<Hasil> {
     const s = await lingkup(k.akun), hariIni = todayWita(k.kini), tim = bolehMenugaskan(s), kode = tim ? s.allowedSalesCodes : s.salesCode ? [s.salesCode] : [];
-    if (kode?.length === 0) return h(["Akun Anda belum terhubung ke Sales mana pun, jadi pencapaiannya tidak bisa dibaca. Minta Admin memeriksa tautannya di User dan Izin."], { status: "tidak_tahu" });
+    if (kode?.length === 0) return h(["Akun Anda belum terhubung ke Sales mana pun, jadi pencapaiannya tidak bisa dibaca. Minta Admin memeriksa karyawan yang terhubung ke akun Anda di User dan Izin."], { status: "tidak_tahu" });
     const d = await kinerjaSales(kode, hariIni), baris = d.baris.filter((b) => b.principle), izin = ["form_kontrol.view"], salin = await salinan("sales_invoice", "Faktur Accurate", k.kini);
     const peringatan = [...salin.peringatan, ...(d.fakturTanpaRincian ? [`${angka(d.fakturTanpaRincian)} faktur bulan ini belum punya rincian barang, jadi angkanya masih bisa naik.`] : [])];
     const tautan = [{ label: tim ? "Lihat Kinerja Sales" : "Buka Form Kontrol", href: "/form-kontrol" }], n = ` ${rapikan(k.tanya)} `;
@@ -157,13 +157,13 @@ async function kerjaKinerja(k: Konteks): Promise<Hasil> {
         const b = disebut[0], temuan = tim ? (await rincianSales(b, null, hariIni, d.fakturTanpaRincian)).temuan : null, status = LABEL_STATUS[b.status.value];
         return h([b.target.value === null ? `${b.salesName} belum punya target Value bulan ini.` : `Value ${b.salesName} sampai ${tanggal(d.sampai)}${d.jam ? ` pukul ${d.jam}` : ""}: ${rupiah(b.nyata.value)} dari target ${rupiah(b.target.value)}${status ? `, ${status}` : ""}.`,
             ...(temuan ? [temuan.length ? `Yang perlu diperiksa dulu: ${temuan[0].judul.toLowerCase()}. ${temuan[0].isi}` : "Tidak ada tanda yang perlu diperiksa dari data bulan ini."] : [])], { izin, cakupan: [b.salesCode], sumber: salin.sumber, peringatan, tautan,
-            tabel: { kolom: ["Ukuran", "Tercapai", "Target", "Laju"], baris: barisKpi(b) }, fakta: temuan ? faktaDiagnosis(b, temuan) : undefined });
+            tabel: { kolom: ["Ukuran", "Tercapai", "Target", "Pencapaian"], baris: barisKpi(b) }, fakta: temuan ? faktaDiagnosis(b, temuan) : undefined });
     }
     const dinilai = baris.filter((b) => b.laju.value !== null).sort((x, y) => x.laju.value! - y.laju.value!), lambat = dinilai.filter((b) => b.status.value === "tertinggal" || b.status.value === "perhatian");
-    if (!dinilai.length) return h(["Belum ada Sales dengan target Value bulan ini, jadi lajunya belum bisa dibandingkan."], { izin, cakupan: kode === null ? ["*"] : baris.map((b) => b.salesCode), sumber: salin.sumber, peringatan, tautan });
-    return h([`${lambat.length} dari ${dinilai.length} Sales yang punya target lajunya di bawah rencana bulan ini.`, ...(lambat.length ? [`Paling rendah: ${lambat[0].salesName} (${lambat[0].principle}), laju ${lambat[0].laju.value}%. Sebut namanya untuk melihat sebabnya.`] : [])], {
+    if (!dinilai.length) return h(["Belum ada Sales dengan target Value bulan ini, jadi pencapaiannya belum bisa dibandingkan."], { izin, cakupan: kode === null ? ["*"] : baris.map((b) => b.salesCode), sumber: salin.sumber, peringatan, tautan });
+    return h([`${lambat.length} dari ${dinilai.length} Sales yang punya target pencapaiannya di bawah rencana bulan ini.`, ...(lambat.length ? [`Paling rendah: ${lambat[0].salesName} (${lambat[0].principle}), pencapaian ${lambat[0].laju.value}%. Sebut namanya untuk melihat sebabnya.`] : [])], {
         izin, cakupan: kode === null ? ["*"] : baris.map((b) => b.salesCode), sumber: salin.sumber, peringatan, tautan,
-        tabel: { kolom: ["Sales", "Principal", "Laju", "Tercapai"], baris: dinilai.slice(0, 5).map((b) => [b.salesName, b.principle, `${b.laju.value}%`, rupiah(b.nyata.value)]) } });
+        tabel: { kolom: ["Sales", "Principal", "Pencapaian", "Tercapai"], baris: dinilai.slice(0, 5).map((b) => [b.salesName, b.principle, `${b.laju.value}%`, rupiah(b.nyata.value)]) } });
 }
 
 async function kerjaFaktur(k: Konteks): Promise<Hasil> {
@@ -215,15 +215,15 @@ async function kerjaAntrean(k: Konteks): Promise<Hasil> {
 }
 
 async function kerjaKasus(k: Konteks): Promise<Hasil> {
-    const semua = await daftarKasus(aktorKasus(k.akun), false, k.kini), dasar = { izin: izinDipakai(k.akun, IZIN_KASUS), sumber: [langsung("Kasus antarbagian", k.kini)], tautan: [{ label: "Buka Kasus Antarbagian", href: "/kasus" }] }, izin = IZIN_KASUS.filter((x) => k.akun.izin.has(x));
+    const semua = await daftarKasus(aktorKasus(k.akun), false, k.kini), dasar = { izin: izinDipakai(k.akun, IZIN_KASUS), sumber: [langsung("Kasus antar bagian", k.kini)], tautan: [{ label: "Buka Kasus Antar Bagian", href: "/kasus" }] }, izin = IZIN_KASUS.filter((x) => k.akun.izin.has(x));
     const nomor = k.nomor.find((x) => x.startsWith("KA")), satu = nomor && semua.find((x) => x.nomor.toUpperCase() === nomor);
     if (nomor && !satu) return h([`Kasus ${nomor} tidak ada di daftar kasus terbuka yang boleh Anda lihat.`], { ...dasar, izin });
     if (satu) return h([`${satu.nomor}: ${satu.judul}`, `${STATUS[satu.status].label}, prioritas ${PRIORITAS[satu.prioritas].label.toLowerCase()}, ${satu.picNama ? `dikerjakan ${satu.picNama}` : "belum ada yang mengambil"}. ${angka(satu.masalah)} dari ${angka(satu.dokumen)} dokumen masih bermasalah.`],
-        { ...dasar, izin, peringatan: satu.tingkat >= 1 ? ["Kasus ini sudah lewat tenggat."] : [], tautan: [{ label: `Buka ${satu.nomor}`, href: `/kasus?id=${satu.id}` }] });
+        { ...dasar, izin, peringatan: satu.tingkat >= 1 ? ["Kasus ini sudah lewat batas waktu."] : [], tautan: [{ label: `Buka ${satu.nomor}`, href: `/kasus?id=${satu.id}` }] });
     const saya = semua.filter((x) => x.untuk !== null && perluDilihat(x));
     if (!saya.length) return h([semua.length ? `Tidak ada kasus yang menunggu Anda. ${angka(semua.length)} kasus lain masih dikerjakan petugasnya.` : "Tidak ada kasus terbuka."], { ...dasar, izin });
     const lewat = saya.filter((x) => x.tingkat >= 1).length;
-    return h([`${angka(saya.length)} kasus menunggu tindakan Anda${lewat ? `, ${angka(lewat)} sudah lewat tenggat` : ""}.`, `Mulai dari ${saya[0].nomor}: ${saya[0].judul}`], { ...dasar, izin, tabel: { kolom: ["Kasus", "Masalah", "Prioritas", "Tenggat"], baris: saya.slice(0, 5).map((x) => [x.nomor, x.judul, PRIORITAS[x.prioritas].label, x.tenggat ? jamWita(new Date(x.tenggat)) : "-"]) } });
+    return h([`${angka(saya.length)} kasus menunggu tindakan Anda${lewat ? `, ${angka(lewat)} sudah lewat batas waktu` : ""}.`, `Mulai dari ${saya[0].nomor}: ${saya[0].judul}`], { ...dasar, izin, tabel: { kolom: ["Kasus", "Masalah", "Prioritas", "Batas waktu"], baris: saya.slice(0, 5).map((x) => [x.nomor, x.judul, PRIORITAS[x.prioritas].label, x.tenggat ? jamWita(new Date(x.tenggat)) : "-"]) } });
 }
 
 const BUANG_BARANG = new Set("berapa stok barang produk gudang kode sisa di untuk ini itu apa apakah ada masih yang satuan kemasan cari carikan tolong nama harga berapakah kosong habis dan dari saya mau tahu cek lihat jumlah tersedia sekarang hari".split(" "));

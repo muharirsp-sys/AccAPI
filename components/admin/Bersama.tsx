@@ -59,7 +59,7 @@ export async function muatAdmin<T>(url: string): Promise<Load<T>> {
     const { status, data } = await minta(url);
     if (status >= 200 && status < 300 && data && data.ok !== false) return { status: "siap", data: data as T };
     if (status === 0 || status >= 502 || data === null) return { status: "galat", error: "Server tidak menjawab dengan jelas (jaringan putus atau server sibuk). Coba lagi." };
-    if (status === 403) return { status: "galat", error: "Akun Anda tidak berizin melihat data ini (butuh Lihat user atau Kelola user). Minta admin menambahkannya ke grup Anda." };
+    if (status === 403) return { status: "galat", error: "Akun Anda tidak punya izin melihat data ini (butuh Lihat user atau Kelola user). Minta admin menambahkannya ke grup Anda." };
     if (status === 401) return { status: "galat", error: "Sesi Anda berakhir. Masuk lagi." };
     return { status: "galat", error: pesanGalat(status, data).pesan };
 }
@@ -140,9 +140,9 @@ export function Riwayat({ url, sudut }: { url: string; sudut: "user" | "grup" })
 /** Peringatan WAJIB kontrak §4: perubahan grup utama menurunkan role identitas lama. */
 export function PeringatanRole({ dari, ke }: { dari: string | null; ke: string | null }) {
     return (
-        <MessageStrip tone="warn" title={`Role identitas lama akan menjadi ${labelRole(ke)} (sekarang ${labelRole(dari)}).`}>
+        <MessageStrip tone="warn" title={`Peran akun akan menjadi ${labelRole(ke)} (sekarang ${labelRole(dari)}).`}>
             {/* Nama variabel lingkungan tidak ditulis di layar (audit No 30). */}
-            Gerbang berbasis role (OPC, Klaim, Form Kontrol, dan sinkron Accurate bila akun sinkron khusus belum diatur) ikut berubah. Izin grup tidak berubah.
+            Akses OFF Program Control, Klaim, Form Kontrol, dan sinkron Accurate (bila akun sinkron khusus belum diatur) mengikuti peran ini, jadi ikut berubah. Izin grup tidak berubah.
         </MessageStrip>
     );
 }
@@ -172,18 +172,18 @@ export function DialogKeluarkan({ target, aktorId, kunci, onClose, jalankan }: K
             facts={u && g && pr ? [
                 ["Izin yang hilang", `Izin ${g.name} yang tidak dimiliki grup lain ${u.name}`],
                 ["Grup tersisa", sisa.length ? sisa.map((x) => x.name).join(", ") : "Tidak ada"],
-                ["Grup utama sesudahnya", pr.utama ? pr.utama.name : "Belum ada (Beranda gabungan izin)"],
+                ["Grup utama sesudahnya", pr.utama ? pr.utama.name : "Belum ada (Beranda mengikuti semua izinnya)"],
                 ["Riwayat", "Tercatat di riwayat user dan grup"],
             ] : undefined}
             onConfirm={() => jalankan(async () => {
                 if (!u || !g) return "";
                 const r = await tulisAdmin<{ role?: string | null; primaryGroupId?: string | null }>(`/api/admin/groups/${g.id}/members`, "DELETE", { userId: u.id });
-                const role = r.role !== undefined && r.role !== u.role ? ` Role identitas kini ${labelRole(r.role)}.` : "";
+                const role = r.role !== undefined && r.role !== u.role ? ` Peran akun kini ${labelRole(r.role)}.` : "";
 
                 return `${u.name} dikeluarkan dari ${g.name}.${role}`;
             })}>
             {pr?.berubah && <PeringatanRole dari={u?.role ?? null} ke={pr.role} />}
-            {u?.id === aktorId && <MessageStrip tone="warn" title="Ini akun Anda sendiri.">Server menolak bila Anda kehilangan Kelola user (users.manage).</MessageStrip>}
+            {u?.id === aktorId && <MessageStrip tone="warn" title="Ini akun Anda sendiri.">Ditolak bila Anda jadi kehilangan izin Kelola user.</MessageStrip>}
         </ConfirmDialog>
     );
 }

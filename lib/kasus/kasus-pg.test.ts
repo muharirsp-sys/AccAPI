@@ -272,7 +272,7 @@ test("PG kasus: enam pembaca berjalan di skema asli; order tertahan dan pelunasa
     await assert.rejects(k.pratinjau("order_ditahan"), /master Accurate kosong/, "master yang kosong bukan kode yang hilang");
     await pool.query(isiMaster);
     const h = await k.pratinjau("order_ditahan");
-    assert.deepEqual([h.baru, h.dokumen, h.contoh[0].judul], [1, 1, "Kode barang P1 belum dipetakan"], "yang sudah lolos di unggahan baru, sudah di antrean, atau batal tidak ikut");
+    assert.deepEqual([h.baru, h.dokumen, h.contoh[0].judul], [1, 1, "Kode barang P1 belum ada di mapping"], "yang sudah lolos di unggahan baru, sudah di antrean, atau batal tidak ikut");
     assert.equal(Number((await pool.query("SELECT count(*) FROM kasus")).rows[0].count), 0, "pratinjau tidak menulis");
     assert.equal(kode(await k.sapu("order_ditahan")), "ok");
     await pool.query("INSERT INTO principal_mapping (principal, kind, source_code, target_code) VALUES ('PRINSIPAL A', 'item', 'P1', 'K-1')");

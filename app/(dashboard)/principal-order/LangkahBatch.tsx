@@ -31,7 +31,7 @@ import {
     waktuWita, type Ack, type BarisAntrean, type Batch, type CalonFaktur, type HasilAntre, type Line, type Rencana, type SoTidakIkut, type StatusAntrean,
 } from "./bersama";
 
-const LANGKAH = ["Unggah", "Validasi", "Calon faktur", "Diantrekan"];
+const LANGKAH = ["Unggah", "Validasi", "Calon faktur", "Antrean"];
 export type Pesan = { tone: "pos" | "warn" | "neg" | "info"; title: string; body?: ReactNode };
 
 /** Kepala halaman + langkah wizard. `langkah` 0..3. */
@@ -39,7 +39,7 @@ export function Kepala({ langkah, batch, status, aksi, draf }: { langkah: number
     const steps: FlowStep[] = LANGKAH.map((label, i) => ({ label, state: i < langkah ? "done" : i === langkah ? "current" : "todo" }));
     return (
         <header className="fi-page-head">
-            <nav aria-label="Jejak halaman">
+            <nav aria-label="Lokasi halaman">
                 <ol className="fi-crumb">
                     <li><span>Penjualan</span></li>
                     {batch
@@ -57,7 +57,7 @@ export function Kepala({ langkah, batch, status, aksi, draf }: { langkah: number
             <p>
                 {batch
                     ? <><b>{batch.fileName}</b> · {batch.principal} · {batch.branch || "cabang tidak terbaca"} · periode {tanggalSo(batch.period) || "tidak terbaca"} · diunggah {waktuWita(batch.uploadedAt)} WITA{batch.uploadedBy ? ` oleh ${batch.uploadedBy}` : ""}</>
-                    : "Unggah laporan integrasi dari sistem principal (Order Detail), validasi, siapkan calon faktur, lalu antrekan. Satuan, harga, dan posisi diskon dinormalkan mengikuti aturan yang selama ini dipakai."}
+                    : "Unggah laporan integrasi dari sistem principal (Order Detail), validasi, siapkan calon faktur, lalu masukkan ke antrean. Satuan, harga, dan posisi diskon disesuaikan dengan aturan yang selama ini dipakai."}
             </p>
             <Flow steps={steps} label="Langkah Order Principal" />
         </header>
@@ -86,7 +86,7 @@ const selisihOf = (l: Line) => (l.expectedPrice == null ? null : Number(l.price)
 
 function BadgeBaris({ line }: { line: Line }) {
     if (line.status === "ok") return <StatusBadge tone="pos">Cocok</StatusBadge>;
-    if (line.status === "review") return <StatusBadge tone="warn">Ditinjau</StatusBadge>;
+    if (line.status === "review") return <StatusBadge tone="warn">Perlu ditinjau</StatusBadge>;
     return <StatusBadge tone="neu">Belum divalidasi</StatusBadge>;
 }
 
@@ -153,7 +153,7 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
     const kunciAck = !bolehBuat ? ALASAN_IZIN.buat : sibuk ? "Validasi sedang berjalan." : kunciIsi
         ?? (acks.status === "memuat" ? "Konfirmasi yang tercatat sedang dimuat ulang." : acks.status === "galat" ? "Konfirmasi yang tercatat belum terbaca; coba lagi dulu." : undefined);
     const kunciHapus = !bolehUbah ? ALASAN_IZIN.ubah : antrean.status === "memuat" ? "Status antrean batch ini sedang dimuat."
-        : antrean.status === "galat" ? "Status antrean batch ini belum terbaca; hapus dinonaktifkan."
+        : antrean.status === "galat" ? "Status antrean batch ini belum terbaca, jadi batch belum bisa dihapus."
             : antreRows.length > 0 ? `${antreRows.length} SO batch ini ada di Antrean Faktur; batch tidak bisa dihapus.` : undefined;
     const kunciAntre = !bolehUbah ? ALASAN_IZIN.ubah : rencanaBasi ? "Hasil antre sebelumnya belum pasti; siapkan ulang calon faktur dulu."
         : menyiapkan ? "Calon faktur sedang disiapkan." : !rencana?.ready.length ? "Tidak ada SO yang siap jadi faktur." : undefined;
@@ -224,7 +224,7 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
             return;
         }
         setSibuk(null);
-        if (await validasi()) setStrip({ tone: "pos", title: `Konfirmasi SO ${soNo} dicabut.`, body: "SO-nya kembali ditahan gerbang order ganda." });
+        if (await validasi()) setStrip({ tone: "pos", title: `Konfirmasi SO ${soNo} dicabut.`, body: "SO-nya kembali ditahan sebagai dugaan order ganda." });
     }
 
     /** Pratinjau dulu: tidak ada satu pun baris antrean ditulis sebelum daftarnya dilihat (`queue: false` tidak menulis apa pun). */
@@ -239,7 +239,7 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
         } catch (e) {
             // Alasan penolakan per SO tetap ditampilkan, bukan cuma pesan galatnya.
             setRencana(e instanceof DitolakDenganDaftar ? { batchId, ready: [], skipped: e.skipped } : null);
-            setGalatRencana(e instanceof TidakPasti ? "Server tidak memberi jawaban yang pasti. Menyiapkan calon faktur tidak menulis apa pun; coba lagi." : pesanDari(e, "Faktur gagal disiapkan."));
+            setGalatRencana(e instanceof TidakPasti ? "Server tidak memberi jawaban yang pasti. Belum ada yang tersimpan; coba lagi." : pesanDari(e, "Faktur gagal disiapkan."));
         } finally {
             setMenyiapkan(false);
         }
@@ -265,7 +265,7 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
         // `ok` dengan 0 diantrekan (mis. batch dihapus/diganti/divalidasi ulang saat diantrekan — ditolak di bawah kunci batch) BUKAN
         // sukses: peringatan beralasan di atas halaman (tetap tampil bila batch ternyata sudah tidak ada saat dimuat ulang).
         if (hasil.queued === 0) {
-            setStrip({ tone: "warn", title: "Tidak ada faktur yang diantrekan.",
+            setStrip({ tone: "warn", title: "Tidak ada faktur yang masuk antrean.",
                 body: hasil.skipped.length ? `Sebabnya: ${perAlasan(hasil.skipped)}.` : "Server tidak menyebut SO yang tertolak; muat ulang lalu siapkan ulang calon faktur." });
         }
         setRencana(null);
@@ -278,9 +278,9 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
         <Button variant="tertiary" icon={<Trash2 className="fi-icon" aria-hidden />} disabled={Boolean(kunciHapus)} disabledReason={kunciHapus} onClick={() => onHapus(batch)}>Hapus batch…</Button>
     );
     const statusKepala = batch && (batch.validatedAt
-        ? <StatusBadge tone={batch.reviewCount > 0 ? "warn" : "pos"}>{batch.okCount} cocok · {batch.reviewCount} ditinjau</StatusBadge>
+        ? <StatusBadge tone={batch.reviewCount > 0 ? "warn" : "pos"}>{batch.okCount} cocok · {batch.reviewCount} perlu ditinjau</StatusBadge>
         : <StatusBadge tone="neu">Belum divalidasi</StatusBadge>);
-    const kepala = <Kepala langkah={langkahKe} batch={batch} status={statusKepala} aksi={aksiKepala} draf={draf ? "Calon faktur belum diantrekan" : undefined} />;
+    const kepala = <Kepala langkah={langkahKe} batch={batch} status={statusKepala} aksi={aksiKepala} draf={draf ? "Calon faktur belum masuk antrean" : undefined} />;
     const pesanAtas = (
         <>
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.title} onClose={tutupPesan}>{pesan.body}</MessageStrip>}
@@ -304,7 +304,7 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
     const kolomBaris: Column<Line>[] = [
         { key: "so", header: "SO · produk", cell: (l) => <><b className="fi-mono">{l.soNo}</b><span className="fi-codes">{l.productCode} · {l.productName}</span></> },
         { key: "outlet", header: "Outlet", secondary: true, cell: (l) => <>{l.customerName}<span className="fi-codes">{l.customerCode}</span></> },
-        { key: "qty", header: "Qty faktur", align: "end", cell: (l) => <span className="fi-tnum">{angka(l.qty)} {l.unit}<span className="fi-codes">lap. {angka(l.reportQty)}</span></span> },
+        { key: "qty", header: "Qty faktur", align: "end", cell: (l) => <span className="fi-tnum">{angka(l.qty)} {l.unit}<span className="fi-codes">laporan {angka(l.reportQty)}</span></span> },
         { key: "harga", header: "Harga laporan", align: "end", cell: (l) => <span className="fi-tnum">{angka(l.price)}</span> },
         { key: "akurat", header: "Harga Accurate", align: "end", cell: (l) => <span className="fi-tnum">{l.expectedPrice == null ? KOSONG : angka(l.expectedPrice)}</span> },
         {
@@ -320,8 +320,8 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
                     {l.discounts.map((d) => (
                         // Arti "(lap. Dn)" tertulis di keterangan bawah tabel, bukan hanya title (audit No 50).
                         <span key={d.position} className="fi-tag" data-tone={d.position <= 3 ? "neu" : d.position <= 5 ? "info" : "neg"}
-                            title={d.reportPosition ? `Dilaporkan principal di posisi ${d.reportPosition}; dipindah ke posisi ${d.position} sesuai tarif outlet (tanggungan distributor).` : undefined}>
-                            D{d.position} {d.amount !== undefined ? rupiah(d.amount) : `${d.percent}%`}{d.reportPosition ? ` (lap. D${d.reportPosition})` : ""}{" "}
+                            title={d.reportPosition ? `Dilaporkan principal di posisi ${d.reportPosition}; dipindah ke posisi ${d.position} sesuai diskon outlet (tanggungan distributor).` : undefined}>
+                            D{d.position} {d.amount !== undefined ? rupiah(d.amount) : `${d.percent}%`}{d.reportPosition ? ` (laporan D${d.reportPosition})` : ""}{" "}
                         </span>
                     ))}
                     {!l.discounts.length && !l.bonus && KOSONG}
@@ -339,22 +339,22 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
     const halamanValidasi = (
         <>
             {sibuk && sibuk !== "cabut" && (
-                <MessageStrip tone="info" title={sibuk === "harga" ? "Menyegarkan harga Accurate lalu memvalidasi…" : "Validasi berjalan…"}>
+                <MessageStrip tone="info" title={sibuk === "harga" ? "Memuat ulang harga Accurate lalu memvalidasi…" : "Validasi berjalan…"}>
                     Mapping, harga Accurate per pelanggan dan cabang, aturan promo per tanggal SO, dan order ganda terhadap batch lain diperiksa ulang.
                 </MessageStrip>
             )}
             {hasilValidasi && (
                 <MessageStrip tone={hasilValidasi.reviewCount > 0 ? "warn" : "pos"} title={`${hasilValidasi.okCount} baris cocok, ${hasilValidasi.reviewCount} perlu ditinjau.`} onClose={() => setHasilValidasi(null)}>
                     {hasilValidasi.harga && (hasilValidasi.harga.ok
-                        ? `Harga disegarkan: ${hasilValidasi.harga.processed ?? 0} barang, ${hasilValidasi.harga.priceRows ?? 0} baris harga.`
+                        ? `Harga dimuat ulang: ${hasilValidasi.harga.processed ?? 0} barang, ${hasilValidasi.harga.priceRows ?? 0} baris harga.`
                         // Harga lama tetap dipakai dan barisnya tetap tertahan; jangan diam-diam.
-                        : `Harga gagal disegarkan (${hasilValidasi.harga.error ?? "tidak diketahui"}); harga lama tetap dipakai.`)}
+                        : `Harga gagal dimuat ulang (${hasilValidasi.harga.error ?? "tidak diketahui"}); harga lama tetap dipakai.`)}
                 </MessageStrip>
             )}
             {hasilValidasi?.peringatan.map((p) => <MessageStrip key={p} tone="warn" title="Perlu dikerjakan:">{p}</MessageStrip>)}
             {antreRows.length > 0 && (
                 <MessageStrip tone="info" title={`${antreRows.length} SO batch ini sudah di Antrean Faktur.`}>
-                    Validasi ulang masih boleh; SO yang sudah antre dilewati saat diantrekan lagi. Hapus dan ganti batch dikunci.{" "}
+                    Validasi ulang masih boleh; SO yang sudah di antrean tidak dimasukkan dua kali. Batch ini tidak bisa dihapus atau diganti.{" "}
                     <button type="button" className="fi-btn fi-btn--tertiary" onClick={() => setLangkah("antre")}>Lihat status antrean</button>
                 </MessageStrip>
             )}
@@ -362,12 +362,12 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
                 <div className="fi-kcards" aria-label="Ringkasan validasi" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 150px), 1fr))" }}>
                     <div className="fi-kc"><span>Baris</span><b>{angka(batch.lineCount)}</b><small>{soDiBatch.size} SO di batch</small></div>
                     <div className="fi-kc" data-tone={batch.validatedAt ? "pos" : undefined}><span>Cocok</span><b>{batch.validatedAt ? angka(batch.okCount) : KOSONG}</b><small>{batch.validatedAt ? `divalidasi ${waktuWita(batch.validatedAt)} WITA` : "belum divalidasi"}</small></div>
-                    <div className="fi-kc" data-tone={batch.reviewCount > 0 ? "warn" : undefined}><span>Ditinjau</span><b>{batch.validatedAt ? angka(batch.reviewCount) : KOSONG}</b><small>{soReview} SO tidak ikut jadi faktur{dupes.size ? ` · ${dupes.size} order ganda` : ""}</small></div>
+                    <div className="fi-kc" data-tone={batch.reviewCount > 0 ? "warn" : undefined}><span>Perlu ditinjau</span><b>{batch.validatedAt ? angka(batch.reviewCount) : KOSONG}</b><small>{soReview} SO tidak ikut jadi faktur{dupes.size ? ` · ${dupes.size} order ganda` : ""}</small></div>
                     <div className="fi-kc" data-tone={batch.skipped > 0 ? "warn" : undefined}><span>Dilewati</span><b>{angka(batch.skipped)}</b><small>baris saat dibaca{held.length ? ` · ${held.length} SO ditahan utuh` : ""}</small></div>
                 </div>
 
                 {held.length > 0 && (
-                    <Section title="Ditahan utuh: produk belum termapping" subtitle="tidak masuk batch, tidak jadi faktur">
+                    <Section title="Ditahan utuh: produk belum ada di mapping" subtitle="seluruh SO tidak masuk batch dan tidak jadi faktur">
                         <div className="fi-sect-in">
                             <ul className="fi-chkl" style={{ gridTemplateColumns: "minmax(0,1fr)" }}>
                                 {held.map((h) => (
@@ -385,7 +385,7 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
                 )}
 
                 {(dupes.size > 0 || acksDiBatch.length > 0 || acks.status === "galat") && (
-                    <Section title="Gerbang order ganda" subtitle={`kemiripan ≥ 0,5 dengan SO lain ${batch.principal}`}>
+                    <Section title="Dugaan order ganda" subtitle={`isinya mirip dengan SO lain ${batch.principal}`}>
                         <div className="fi-sect-in">
                             {[...dupes].map(([soNo, finding]) => (
                                 <div key={soNo} className="fi-panel" style={{ boxShadow: "none", border: "1px solid var(--line)" }}>
@@ -444,12 +444,12 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
                         <p className="fi-small fi-subtle">Selisih harga sampai Rp 1 dianggap pembulatan. Di atas itu baris ditahan, baik lebih tinggi maupun lebih rendah.</p>
                         <details><summary>Dasar harga dan posisi diskon</summary>
                             <p className="fi-small">Harga Accurate dicari per pelanggan dan cabangnya, dengan tanggal awal periode batch ({tanggalSo(String(batch.period).slice(0, 10)) || "tanggal hari ini bila periode tidak terbaca"}).</p>
-                            <p className="fi-small">D1–D3 ditanggung distributor, D4–D5 klaim principal, D6–D8 tidak punya pemilik dan wajib ditinjau. Tanda &quot;(lap. Dn)&quot; berarti principal melaporkannya di posisi n, lalu dipindah ke posisi tarif outlet (tanggungan distributor).</p>
+                            <p className="fi-small">D1–D3 ditanggung distributor, D4–D5 klaim principal, D6–D8 belum jelas ditanggung siapa dan wajib ditinjau. Tanda &quot;(laporan Dn)&quot; berarti principal melaporkannya di posisi n, lalu dipindah ke posisi diskon outlet (tanggungan distributor).</p>
                         </details>
                         {/* Satu catatan varian per langkah (audit No 80); kode BL di nama aksesibelnya. */}
                         <VariantNote bl={held.length > 0 ? "BL-44, BL-45" : "BL-45"}>
-                            Berkas yang memuat lebih dari satu tanggal SO dinilai dengan harga per tanggal awal periode; Harga Accurate belum dicari per tanggal SO.
-                            {held.length > 0 && " SO yang ditahan utuh hanya bisa dilepas lewat Ganti batch lama, dan begitu ada SO batch ini di antrean tidak ada jalan lain di layar."}
+                            Bila berkas memuat lebih dari satu tanggal SO, semuanya dinilai dengan harga tanggal awal periode.
+                            {held.length > 0 && " SO yang ditahan utuh hanya bisa dilepas lewat Ganti batch lama, selama belum ada SO batch ini di Antrean Faktur."}
                         </VariantNote>
                         {lain.length > 0 && (
                             <details>
@@ -464,7 +464,7 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
             <FooterToolbar message={kunciLanjut ?? `${batch.okCount} baris cocok · ${soReview} SO tidak ikut`}>
                 <Link href="/principal-order" className="fi-btn fi-btn--tertiary"><ArrowLeft className="fi-icon" aria-hidden />Unggah</Link>
                 <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={sibuk === "harga"} disabled={Boolean(kunciValidasi)} disabledReason={kunciValidasi}
-                    onClick={() => setDialog({ jenis: "validasi", harga: true })}>Segarkan harga…</Button>
+                    onClick={() => setDialog({ jenis: "validasi", harga: true })}>Muat ulang harga…</Button>
                 <Button variant={batch.validatedAt ? "secondary" : "primary"} icon={<ShieldCheck className="fi-icon" aria-hidden />} busy={sibuk === "validasi"}
                     disabled={Boolean(kunciValidasi)} disabledReason={kunciValidasi} onClick={() => setDialog({ jenis: "validasi", harga: false })}>{batch.validatedAt ? "Validasi ulang…" : "Validasi…"}</Button>
                 {batch.validatedAt && (
@@ -481,7 +481,7 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
     const tanpaSales = siap.filter((c) => !c.salesmanId);
     const dibuang = siap.filter((c) => c.pernahDibuang);
     const kolomCalon: Column<CalonFaktur>[] = [
-        { key: "so", header: "SO", cell: (c) => <><b className="fi-mono">{c.soNo}</b>{c.pernahDibuang && <span className="fi-sub">pernah dibuang, dicari dulu di Accurate saat diantrekan</span>}</> },
+        { key: "so", header: "SO", cell: (c) => <><b className="fi-mono">{c.soNo}</b>{c.pernahDibuang && <span className="fi-sub">pernah dibuang, dicari dulu di Accurate saat masuk antrean</span>}</> },
         { key: "cust", header: "Pelanggan", cell: (c) => <span className="fi-mono">{c.customerNo}</span> },
         { key: "cabang", header: "Cabang", secondary: true, cell: (c) => c.branch },
         // Pratinjau harus menyebut sales yang TIDAK ketemu, bukan diam: itulah faktur yang nanti terbit tanpa sales.
@@ -498,13 +498,13 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
             {galatRencana && <MessageStrip tone="neg" title="Calon faktur belum bisa disiapkan.">{galatRencana}</MessageStrip>}
             {rencanaBasi && <MessageStrip tone="warn" title="Hasil antre sebelumnya belum pasti.">{PESAN_TIDAK_PASTI} Siapkan ulang calon faktur: SO yang ternyata sudah antre akan tercatat di Tidak ikut.</MessageStrip>}
             {!menyiapkan && !rencana && !galatRencana && (
-                <EmptyState title="Calon faktur belum disiapkan" message="Siapkan dari SO yang seluruh barisnya lolos validasi; belum ada yang ditulis ke antrean." />
+                <EmptyState title="Calon faktur belum disiapkan" message="Siapkan dari SO yang seluruh barisnya lolos validasi; belum ada yang masuk antrean." />
             )}
             {!menyiapkan && rencana && (
                 <>
                     {tanpaSales.length > 0 && (
                         <MessageStrip tone="warn" title={`${tanpaSales.length} faktur akan terbit tanpa sales.`}>
-                            Kodenya belum termapping, atau pegawainya tidak ada/nonaktif di Accurate. Lihat kolom Sales; lengkapi mapping salesman bila faktur ini perlu sales.
+                            Kodenya belum ada di mapping, atau pegawainya tidak ada atau nonaktif di Accurate. Lihat kolom Sales; lengkapi mapping salesman bila faktur ini perlu sales.
                         </MessageStrip>
                     )}
                     <Section title={`${siap.length} calon faktur`} subtitle={`1 SO = 1 faktur · tanggal faktur = tanggal SO · netto ${rupiah(netto)}`}>
@@ -513,7 +513,7 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
                             mobileItem={(c) => <ListItem doc={c.soNo} amount={rupiah(c.net)} title={`${c.customerNo} · ${c.branch} · ${c.lineCount} baris`} meta={tanggalSo(c.orderDate)}
                                 badge={c.salesmanId ? undefined : <StatusBadge tone="warn">Tanpa sales</StatusBadge>} />} />
                         <div className="fi-sect-in">
-                            <VariantNote bl="BL-23">Limit kredit dan stok cabang belum diperiksa sebelum antre; penolakannya baru ketahuan saat Kirim di Antrean Faktur.</VariantNote>
+                            <VariantNote bl="BL-23">Limit kredit dan stok cabang belum diperiksa di sini; bila tidak cukup, fakturnya ditolak saat Kirim di Antrean Faktur.</VariantNote>
                         </div>
                     </Section>
                 </>
@@ -534,7 +534,7 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
                     {rencana || galatRencana ? "Siapkan ulang" : "Siapkan calon faktur"}
                 </Button>
                 <Button variant="primary" icon={<Send className="fi-icon" aria-hidden />} disabled={Boolean(kunciAntre)} disabledReason={kunciAntre} onClick={() => setDialog({ jenis: "antre" })}>
-                    Antrekan {siap.length} faktur…
+                    Masukkan {siap.length} faktur ke antrean…
                 </Button>
             </FooterToolbar>
         </>
@@ -558,7 +558,7 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
             )}
             {hasilAntre && hasilAntre.alreadyPosted.length > 0 && (
                 <MessageStrip tone="info" title={`${hasilAntre.alreadyPosted.length} SO ternyata sudah punya faktur di Accurate.`}>
-                    Ditandai terposting, tidak dikirim lagi: {hasilAntre.alreadyPosted.map((p) => p.number || soDariKunci(p.orderId)).join(", ")}.
+                    Ditandai Terposting dan tidak dikirim lagi: {hasilAntre.alreadyPosted.map((p) => p.number || soDariKunci(p.orderId)).join(", ")}.
                 </MessageStrip>
             )}
             <Section title="Batch ini">
@@ -566,16 +566,16 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
                     <KeyValues items={[
                         ["Lolos validasi", `${antrean.data?.candidates ?? KOSONG} SO bisa jadi faktur`],
                         ["Di Antrean Faktur", antrean.status === "galat" && !antrean.data ? "belum terbaca" : `${antreRows.length} SO · ${terkirim} sudah terposting`],
-                        ...(hasilAntre ? [["Tidak ikut saat diantrekan", hasilAntre.skipped.length ? hasilAntre.skipped.map((s) => `${s.soNo}: ${s.reason}`).join("; ") : "tidak ada"] as [string, ReactNode]] : []),
+                        ...(hasilAntre ? [["Tidak ikut masuk antrean", hasilAntre.skipped.length ? hasilAntre.skipped.map((s) => `${s.soNo}: ${s.reason}`).join("; ") : "tidak ada"] as [string, ReactNode]] : []),
                         ["Ditahan utuh", held.length ? `${held.length} SO, tidak tersimpan di batch` : "tidak ada"],
-                        ["Validasi ulang", "Masih boleh; SO yang sudah antre dilewati saat diantrekan lagi"],
+                        ["Validasi ulang", "Masih boleh; SO yang sudah di antrean tidak dimasukkan dua kali"],
                     ]} />
                 </div>
             </Section>
             <ResponsiveTable<BarisAntrean> title="Status antrean batch ini" count={antreRows.length} columns={kolomAntre} rows={antreRows} rowKey={(r) => r.orderId}
                 status={antrean.status} error={antrean.error} onRetry={muatAntrean}
                 actions={<Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} onClick={muatAntrean}>Muat ulang</Button>}
-                empty={{ title: "Belum ada SO batch ini di Antrean Faktur", message: "Siapkan calon faktur lalu antrekan." }}
+                empty={{ title: "Belum ada SO batch ini di Antrean Faktur", message: "Siapkan calon faktur, lalu masukkan ke antrean." }}
                 mobileItem={(r) => { const s = labelAntrean(r.state); return <ListItem doc={soDariKunci(r.orderId)} title={r.number || "belum ada nomor faktur"} meta={r.error || undefined} badge={<StatusBadge tone={s.tone}>{s.label}</StatusBadge>} />; }} />
             <Section title="Alur dokumen">
                 <div className="fi-dflow" role="list" aria-label="Alur dokumen">
@@ -588,7 +588,7 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
                     <span role="listitem" className="fi-dnode" data-off={terkirim === 0}><b>Faktur</b><span>{terkirim} terbit</span></span>
                 </div>
                 <div className="fi-sect-in">
-                    <VariantNote bl="BL-35">Alur dibangun dari status antrean batch ini saja; simpulnya belum menaut ke dokumen (faktur di Faktur Penjualan) dan belum bisa ditelusuri balik dari faktur ke batch.</VariantNote>
+                    <VariantNote bl="BL-35">Alur ini dari status antrean batch saja. Untuk melihat fakturnya, buka Faktur Penjualan.</VariantNote>
                 </div>
             </Section>
             <FooterToolbar message={kunciHapus}>
@@ -619,30 +619,30 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
                 reason={{ label: "Catatan konfirmasi", placeholder: "mis. sudah dicek ke sales, dua order ini memang berbeda" }}
                 onConfirm={(note) => (ganda ? konfirmasiGanda(ganda.soNo, ganda.finding, note) : undefined)} />
 
-            <ConfirmDialog open={dialog?.jenis === "antre"} onClose={() => setDialog(null)} title={`Antrekan ${siap.length} faktur dari batch ${batch.fileName}?`} tag="Order Principal"
-                confirmLabel={`Antrekan ${siap.length} faktur`} confirmDisabled={kunciAntre}
-                description="Faktur belum dibuat. Fakturist mengirim dari Antrean Faktur; di sana database tujuan dan nilainya disebut lagi."
+            <ConfirmDialog open={dialog?.jenis === "antre"} onClose={() => setDialog(null)} title={`Masukkan ${siap.length} faktur dari batch ${batch.fileName} ke antrean?`} tag="Order Principal"
+                confirmLabel={`Masukkan ${siap.length} faktur`} confirmDisabled={kunciAntre}
+                description="Faktur belum dibuat. Fakturist mengirim dari Antrean Faktur; di sana database tujuan dan nilainya ditampilkan lagi."
                 facts={[
                     ["Principal", `${batch.principal}${batch.branch ? ` · ${batch.branch}` : ""}`],
                     ["Faktur", `${siap.length} SO = ${siap.length} faktur · tanggal faktur = tanggal SO masing-masing`],
                     ["Nilai", <>Netto {rupiah(netto)} + PPN {Math.round(PPN * 100)}% ≈ <b>{rupiah(Math.round(netto * (1 + PPN)))}</b> (estimasi; angka akhir dihitung Accurate)</>],
                     ["Tanpa sales", tanpaSales.length ? `${tanpaSales.length} faktur (${tanpaSales.map((c) => c.soNo).join(", ")})` : "tidak ada"],
-                    ...(dibuang.length ? [["Pernah dibuang", `${dibuang.length} SO dicari dulu di Accurate; bila fakturnya sudah ada, ditandai terposting tanpa dikirim`] as [string, ReactNode]] : []),
+                    ...(dibuang.length ? [["Pernah dibuang", `${dibuang.length} SO dicari dulu di Accurate; bila fakturnya sudah ada, ditandai Terposting tanpa dikirim`] as [string, ReactNode]] : []),
                     ["Tidak ikut", tidakIkut.length ? `${tidakIkut.length} SO (lihat daftar Tidak ikut)` : "tidak ada"],
                 ]}
                 onConfirm={antrekan} />
 
             {/* Validasi menulis hasil per baris ke DB lokal (bukan Accurate); dialog ringan menyebut jumlah dan akibatnya (audit No 18). */}
             <ConfirmDialog open={dialog?.jenis === "validasi"} onClose={() => setDialog(null)}
-                title={dialog?.jenis === "validasi" && dialog.harga ? `Segarkan harga Accurate lalu validasi ${angka(batch.lineCount)} baris?` : `Validasi ${angka(batch.lineCount)} baris batch ${batch.fileName}?`}
-                confirmLabel={dialog?.jenis === "validasi" && dialog.harga ? "Segarkan dan validasi" : "Validasi"} confirmDisabled={kunciValidasi}
+                title={dialog?.jenis === "validasi" && dialog.harga ? `Muat ulang harga Accurate lalu validasi ${angka(batch.lineCount)} baris?` : `Validasi ${angka(batch.lineCount)} baris batch ${batch.fileName}?`}
+                confirmLabel={dialog?.jenis === "validasi" && dialog.harga ? "Muat ulang dan validasi" : "Validasi"} confirmDisabled={kunciValidasi}
                 description={dialog?.jenis === "validasi" && dialog.harga
-                    ? "Harga Accurate untuk barang batch ini ditarik ulang, lalu batch divalidasi. Pakai setelah harga diperbaiki di Accurate. Tidak ada yang dikirim ke Accurate."
+                    ? "Harga Accurate untuk barang batch ini dimuat ulang, lalu batch divalidasi. Pakai setelah harga diperbaiki di Accurate. Tidak ada yang dikirim ke Accurate."
                     : "Mapping, harga Accurate per pelanggan dan cabang, aturan promo per tanggal SO, dan order ganda diperiksa ulang. Tidak ada yang dikirim ke Accurate."}
                 facts={[
                     ["Baris", `${angka(batch.lineCount)} baris · ${soDiBatch.size} SO`],
                     ...(dialog?.jenis === "validasi" && dialog.harga ? [["Barang", `${new Set(lines.map((l) => l.productCode)).size} kode produk`] as [string, ReactNode]] : []),
-                    ["Akibat", `Status Cocok/Ditinjau tiap baris dihitung ulang${rencana ? "; calon faktur yang sudah disiapkan dibuang" : ""}`],
+                    ["Akibat", `Status Cocok atau Perlu ditinjau tiap baris dihitung ulang${rencana ? "; calon faktur yang sudah disiapkan dibatalkan" : ""}`],
                 ]}
                 factsAlign="start"
                 // Fungsi validasi() dipanggil apa adanya; dialog ditutup dulu supaya kemajuan dan hasilnya terbaca di halaman.
@@ -650,7 +650,7 @@ export default function LangkahBatch({ batchId, bolehBuat, bolehUbah, pesan, tut
 
             <ConfirmDialog open={dialog?.jenis === "cabut"} onClose={() => setDialog(null)} tone="negative"
                 title={`Cabut konfirmasi SO ${dialog?.jenis === "cabut" ? dialog.ack.soNo : ""}?`} confirmLabel="Cabut konfirmasi" confirmDisabled={kunciAck}
-                description="SO ini kembali ditahan sebagai dugaan order ganda, lalu batch divalidasi ulang. Bila SO-nya sudah antre atau terposting, ia berhenti jadi calon faktur. Konfirmasi lama dan alasan Anda tersimpan."
+                description="SO ini kembali ditahan sebagai dugaan order ganda, lalu batch divalidasi ulang. Bila SO-nya sudah antre atau terposting, SO ini tidak lagi jadi calon faktur. Konfirmasi lama dan alasan Anda tersimpan."
                 facts={dialog?.jenis === "cabut" ? [
                     ["SO", dialog.ack.soNo],
                     ["Principal", principal],

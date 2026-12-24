@@ -64,7 +64,7 @@ async function muatLembar(tx: Tx, databaseId: string, hariIni: string): Promise<
                 lembar: e.lembar as IsiLembar })) });
     } catch (e) {
         if (!(e instanceof RangeError)) throw e;
-        throw new GalatKasir(422, "ANGKA_TIDAK_SAH", `Nominal giro tersimpan tidak sah (${e.message}). Minta IT memeriksa data tersimpan.`);
+        throw new GalatKasir(422, "ANGKA_TIDAK_SAH", `Ada nominal giro yang salah di data tersimpan (${e.message}). Minta IT memeriksanya.`);
     }
 }
 
@@ -102,21 +102,21 @@ export interface IsianGiro { kunci: string; aksi: AksiGiro; tanggal: string; ban
 export function uraiTandai(raw: unknown, sekarang: Date): IsianGiro {
     const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
     const salah = (field: string, pesan: string) => new GalatKasir(400, "INPUT_SALAH", pesan, { field });
-    if (typeof r.kunci !== "string" || !r.kunci.trim() || r.kunci.length > 200) throw salah("kunci", "Giro wajib dipilih.");
-    if (!AKSI_GIRO.includes(r.aksi as AksiGiro)) throw salah("aksi", "aksi wajib disetor, cair, ditolak, atau batal.");
+    if (typeof r.kunci !== "string" || !r.kunci.trim() || r.kunci.length > 200) throw salah("kunci", "Pilih giro dulu.");
+    if (!AKSI_GIRO.includes(r.aksi as AksiGiro)) throw salah("aksi", "Pilih langkahnya: disetor, cair, ditolak, atau batal.");
     const aksi = r.aksi as AksiGiro;
-    if (!Number.isSafeInteger(r.dasar) || (r.dasar as number) < 0) throw salah("dasar", "dasar wajib dari daftar giro (muat ulang halaman).");
+    if (!Number.isSafeInteger(r.dasar) || (r.dasar as number) < 0) throw salah("dasar", "Data di layar sudah lama. Muat ulang halaman lalu coba lagi.");
     const hariIni = todayWita(sekarang);
     const tanggal = aksi === "batal" ? hariIni : r.tanggal;
     if (typeof tanggal !== "string" || !tanggalSah(tanggal) || tanggal < GIRO_BACA_MULAI || tanggal > hariIni) {
         throw salah("tanggal", "Tanggal wajib diisi dan tidak boleh melewati hari ini.");
     }
     const bank = typeof r.bank === "string" ? r.bank : null;
-    if (aksi === "disetor" && !BANK_TRANSFER.includes(bank ?? "")) throw salah("bank", `Bank wajib dipilih: ${BANK_TRANSFER.join(", ")}.`);
+    if (aksi === "disetor" && !BANK_TRANSFER.includes(bank ?? "")) throw salah("bank", `Pilih bank: ${BANK_TRANSFER.join(", ")}.`);
     const alasan = typeof r.alasan === "string" ? r.alasan.trim() : "";
     const n = [...alasan].length;
-    if ((aksi === "ditolak" || aksi === "batal") && n < ALASAN_BUKA_MIN) throw salah("alasan", `Alasan minimal ${ALASAN_BUKA_MIN} huruf.`);
-    if (n > PENJELASAN_MAKS) throw salah("alasan", `Alasan maksimal ${PENJELASAN_MAKS} huruf.`);
+    if ((aksi === "ditolak" || aksi === "batal") && n < ALASAN_BUKA_MIN) throw salah("alasan", `Alasan minimal ${ALASAN_BUKA_MIN} karakter.`);
+    if (n > PENJELASAN_MAKS) throw salah("alasan", `Alasan maksimal ${PENJELASAN_MAKS} karakter.`);
     return { kunci: r.kunci, aksi, tanggal, bank: aksi === "disetor" ? bank : null, alasan: alasan || null, dasar: r.dasar as number };
 }
 

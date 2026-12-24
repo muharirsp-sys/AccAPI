@@ -205,7 +205,7 @@ export function ObjectPageHeader({ breadcrumbs, title, status, draft, actions, a
     return (
         <header className="fi-oph">
             {breadcrumbs?.length ? (
-                <nav aria-label="Jejak halaman">
+                <nav aria-label="Lokasi halaman">
                     <ol className="fi-crumb">
                         {breadcrumbs.map((b) => <li key={b.label}>{b.href ? <Link href={b.href}>{b.label}</Link> : <span aria-current="page">{b.label}</span>}</li>)}
                     </ol>

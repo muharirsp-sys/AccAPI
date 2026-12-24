@@ -36,18 +36,18 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const gate = await resolveRequestPermissions(req);
     if (gate.response) return gate.response;
     if (!gate.perms!.has("rekapan_nota.manage"))
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        return NextResponse.json({ error: "Akun Anda tidak punya izin untuk tindakan ini." }, { status: 403 });
 
     const id = Number((await ctx.params).id);
-    if (!Number.isInteger(id)) return NextResponse.json({ error: "id tidak valid" }, { status: 400 });
+    if (!Number.isInteger(id)) return NextResponse.json({ error: "Wave tidak dikenali. Buka lagi dari Rekapan Nota." }, { status: 400 });
     const body = await req.json().catch(() => ({})) as { noNota?: string[]; prioritas?: string };
     const noNota = (body.noNota ?? []).map((s) => String(s).trim()).filter(Boolean);
-    if (!noNota.length) return NextResponse.json({ error: "noNota[] wajib." }, { status: 400 });
+    if (!noNota.length) return NextResponse.json({ error: "Pilih nota dulu." }, { status: 400 });
 
     const wave = await ambilWave(id);
     if (!wave) return NextResponse.json({ error: "Wave tidak ditemukan" }, { status: 404 });
     if (wave.status !== "draft")
-        return NextResponse.json({ error: `Wave sudah "${wave.status}"; isinya tidak boleh berubah.` }, { status: 409 });
+        return NextResponse.json({ error: tolakUbahIsi(wave.status as WaveStatus, "tambah") }, { status: 409 });
 
     const prioritas = body.prioritas === "urgent" ? "urgent" : "normal";
     const kanvas = wave.tipe === "kanvas";
@@ -129,15 +129,15 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     if (gate.response) return gate.response;
 
     const id = Number((await ctx.params).id);
-    if (!Number.isInteger(id)) return NextResponse.json({ error: "id tidak valid" }, { status: 400 });
+    if (!Number.isInteger(id)) return NextResponse.json({ error: "Wave tidak dikenali. Buka lagi dari Rekapan Nota." }, { status: 400 });
     const body = await req.json().catch(() => ({})) as
         { aksi?: string; noNota?: string; prioritas?: string; alasan?: string };
     const noNota = String(body.noNota ?? "").trim();
-    if (!noNota) return NextResponse.json({ error: "noNota wajib." }, { status: 400 });
+    if (!noNota) return NextResponse.json({ error: "Pilih nota dulu." }, { status: 400 });
 
     if (body.aksi === "prioritas") {
         if (!gate.perms!.has("rekapan_nota.manage"))
-            return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+            return NextResponse.json({ error: "Akun Anda tidak punya izin untuk tindakan ini." }, { status: 403 });
         const prioritas = body.prioritas === "urgent" ? "urgent" : "normal";
         // Prioritas memengaruhi URUTAN, bukan keanggotaan (R4.2): ia tidak boleh membuat
         // nota hilang dari lembar mana pun — yang persis terjadi di workbook hari ini.
@@ -157,9 +157,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
         // Q9: melepas nota butuh persetujuan gudang, dengan alasan wajib. Yang memaksa
         // alasan terisi adalah ck_takeout di DB, bukan kesopanan di sini.
         if (!gate.perms!.has("rekapan_nota.approve_takeout"))
-            return NextResponse.json({ error: "Butuh permission rekapan_nota.approve_takeout" }, { status: 403 });
+            return NextResponse.json({ error: "Akun Anda tidak punya izin Setujui lepas nota." }, { status: 403 });
         const alasan = String(body.alasan ?? "").trim();
-        if (alasan.length < 5) return NextResponse.json({ error: "alasan wajib diisi (min 5 karakter)." }, { status: 400 });
+        if (alasan.length < 5) return NextResponse.json({ error: "Isi alasan minimal 5 karakter." }, { status: 400 });
 
         return dalamTransaksi(id, "takeout", "Gagal melepas nota", async (client) => {
             const r = await client.query(
@@ -167,15 +167,15 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
                     SET dilepas = true, dilepas_alasan = $3, dilepas_at = now(), dilepas_by = $4
                   WHERE wave_id = $1 AND no_nota = $2 AND dilepas = false`,
                 [id, noNota, alasan, gate.session!.user.id]);
-            if (!r.rowCount) return NextResponse.json({ error: "Nota tidak ada / sudah dilepas." }, { status: 404 });
+            if (!r.rowCount) return NextResponse.json({ error: "Nota tidak ada di wave ini atau sudah dilepas." }, { status: 404 });
             await client.query(
                 `INSERT INTO wave_event (wave_id, event, aktor_id, payload) VALUES ($1,'wave.nota_released',$2,$3::jsonb)`,
                 [id, gate.session!.user.id, JSON.stringify({ no_nota: noNota, alasan })]);
-            return NextResponse.json({ ok: true, pesan: "Nota kembali ke pool." });
+            return NextResponse.json({ ok: true, pesan: "Nota kembali ke daftar tunggu." });
         });
     }
 
-    return NextResponse.json({ error: "aksi harus prioritas | takeout" }, { status: 400 });
+    return NextResponse.json({ error: "Tindakan tidak dikenal. Muat ulang halaman." }, { status: 400 });
 }
 
 /** Satu transaksi: penjaga status wave (409) lalu tulis; jawaban non-2xx dari `kerja` membatalkan transaksi. */

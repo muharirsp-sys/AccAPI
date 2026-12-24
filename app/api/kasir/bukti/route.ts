@@ -21,10 +21,10 @@ export async function GET(request: NextRequest) {
     const gate = await resolveRequestPermissions(request);
     if (gate.response) return gate.response;
     // P0.4 3C: Incaso dan Finance memeriksa bukti kasus tanpa kasir.view.
-    if (!IZIN_KASUS_KASIR.some((k) => gate.perms.has(k))) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (!IZIN_KASUS_KASIR.some((k) => gate.perms.has(k))) return NextResponse.json({ error: "Akun Anda tidak berhak melihat bukti setoran." }, { status: 403 });
     const idTeks = request.nextUrl.searchParams.get("id") ?? "";
     const id = /^[1-9]\d{0,15}$/.test(idTeks) ? Number(idTeks) : NaN;
-    if (!Number.isSafeInteger(id)) return NextResponse.json({ ok: false, kode: "INPUT_SALAH", error: "id bukti tidak sah.", field: "id" }, { status: 400 });
+    if (!Number.isSafeInteger(id)) return NextResponse.json({ ok: false, kode: "INPUT_SALAH", error: "Bukti tidak dikenali. Muat ulang halaman.", field: "id" }, { status: 400 });
     try {
         const r = await cariBukti(id, request.nextUrl.searchParams.get("kejadian"), bawaanHari);
         if (!r?.bukti) return tidakAda();

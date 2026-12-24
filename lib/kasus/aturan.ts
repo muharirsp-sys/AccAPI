@@ -101,7 +101,7 @@ export type KasusWaktu = { status: StatusKasus; prioritas: Prioritas; tenggatRes
 export const tenggatAktif = (k: KasusWaktu): Date | null =>
     k.status === "selesai" ? null : k.status === "terbuka" ? k.tenggatRespons : k.status === "menunggu" ? k.tindakLanjut : k.tenggatSelesai;
 export type Tingkat = 0 | 1 | 2 | 3 | 4;
-export const ESKALASI: Record<Tingkat, string> = { 0: "", 1: "Mendekati tenggat", 2: "Lewat tenggat, atasan diberi tahu", 3: "Lewat lebih dari 1 hari kerja, kepala bagian", 4: "Menghambat beberapa divisi, Manager/OM" };
+export const ESKALASI: Record<Tingkat, string> = { 0: "", 1: "Mendekati batas waktu", 2: "Lewat batas waktu, atasan diberi tahu", 3: "Lewat lebih dari 1 hari kerja, kepala bagian", 4: "Menghambat beberapa divisi, Manager/OM" };
 /** `divisiLain` = divisi lain yang masih dimintai bantuan. Dampak ke Owner belum punya ukuran, jadi tidak ditebak di sini. */
 export function eskalasi(k: KasusWaktu, kini: Date, kal: Kalender, divisiLain = 0): Tingkat {
     const t = tenggatAktif(k);

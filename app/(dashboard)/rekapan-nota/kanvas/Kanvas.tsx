@@ -73,7 +73,7 @@ export default function Kanvas({ permKeys }: { permKeys: string[] }) {
                 setGalat(msg); return;
             }
             const ditandai = r.payload.ditandai ?? [];
-            setPesan(`${ditandai.length} nota ditandai kanvas ${waktuWita(new Date())}: ${ditandai.join(", ")}. Keluar dari pool reguler dan menunggu wave kanvas.`);
+            setPesan(`${ditandai.length} nota ditandai kanvas ${waktuWita(new Date())}: ${ditandai.join(", ")}. Keluar dari daftar tunggu reguler dan menunggu wave kanvas.`);
             setDialog(null);
             // Tawaran sekali: bila semua yang ditandai dari satu salesman dan salesman itu masih punya nota reguler lain.
             const kode = [...new Set(nota.filter((n) => noNota.includes(n.no_nota)).map((n) => n.kode_salesman))];
@@ -92,9 +92,9 @@ export default function Kanvas({ permKeys }: { permKeys: string[] }) {
             const r = await kirim("DELETE", { noNota: bisaLepas.map((n) => n.no_nota) });
             if (!r.ok) {
                 const detail = (r.payload.terkunci ?? []).map((x) => `${x.no_nota} di Wave ${x.nama}`).join(", ");
-                setGalat(`${r.payload.error ?? "Tanda tidak dicabut."}${detail ? ` ${detail}.` : ""}`); muat(); return;
+                setGalat(`${r.payload.error ?? "Tanda tidak dilepas."}${detail ? ` ${detail}.` : ""}`); muat(); return;
             }
-            setPesan(`${(r.payload.dibatalkan ?? []).length} tanda kanvas dicabut; notanya kembali ke pool reguler.`);
+            setPesan(`${(r.payload.dibatalkan ?? []).length} tanda kanvas dilepas; notanya kembali ke daftar tunggu reguler.`);
             setPilih(new Set()); muat();
         } finally {
             setSibuk(null);
@@ -105,7 +105,7 @@ export default function Kanvas({ permKeys }: { permKeys: string[] }) {
         const r = await kirim("PATCH", { tanggal, nihil: nihilBaru, catatan: nihilBaru ? catatanNihil.trim() || undefined : undefined });
         if (!r.ok) { muat(); throw new Error(r.payload.error ?? "Pernyataan tidak tersimpan."); }
         setDialog(null); setCatatanNihil(""); setGalat(null);
-        setPesan(nihilBaru ? `Dicatat: tidak ada nota kanvas ${tanggalPendek(tanggal)}.` : "Pernyataan nihil dicabut; penandaan dibuka lagi.");
+        setPesan(nihilBaru ? `Dicatat: tidak ada nota kanvas ${tanggalPendek(tanggal)}.` : "Pernyataan dicabut; nota bisa ditandai kanvas lagi.");
         muat();
     }
 
@@ -126,7 +126,7 @@ export default function Kanvas({ permKeys }: { permKeys: string[] }) {
     return (
         <div className="fi-page" style={{ paddingBottom: 0 }}>
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><Link href="/rekapan-nota">Rekapan Nota</Link></li><li><span aria-current="page">Nota kanvas</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><Link href="/rekapan-nota">Rekapan Nota</Link></li><li><span aria-current="page">Nota kanvas</span></li></ol></nav>
                 <h1>Nota kanvas · {tanggalPanjang(tanggal)}</h1>
                 <p>Nota bertanda masuk wave kanvas, bukan wave reguler; rekapannya dicetak setelah kanvaser pulang. Tanda melekat pada nomor nota, jadi aman bila berkas diunggah ulang.</p>
                 <div className="fi-page-bar">
@@ -141,7 +141,7 @@ export default function Kanvas({ permKeys }: { permKeys: string[] }) {
             {data.status === "galat" && data.data && <MessageStrip tone="neg" title="Gagal memuat ulang.">{data.error} Yang tampil adalah hasil sebelumnya. <Button variant="tertiary" onClick={muat}>Coba lagi</Button></MessageStrip>}
             {nihil && (
                 <MessageStrip tone="info" title={`Dinyatakan tidak ada nota kanvas ${tanggalPendek(tanggal)}`}>
-                    oleh {nihil.oleh} · {waktuWita(nihil.ditandai_at)}{nihil.catatan ? ` · ${nihil.catatan}` : ""}. Penandaan kanvas dimatikan untuk tanggal ini.{" "}
+                    oleh {nihil.oleh} · {waktuWita(nihil.ditandai_at)}{nihil.catatan ? ` · ${nihil.catatan}` : ""}. Nota tanggal ini tidak bisa ditandai kanvas.{" "}
                     {bolehKelola && <Button variant="tertiary" onClick={() => setDialog("cabutNihil")}>Cabut pernyataan…</Button>}
                 </MessageStrip>
             )}
@@ -151,9 +151,9 @@ export default function Kanvas({ permKeys }: { permKeys: string[] }) {
                 : kosong ? (
                     <>
                         <div className="fi-panel">
-                            <EmptyState title={`Belum ada nota ${tanggalPendek(tanggal)} di pool`} message="Nota muncul setelah file export diunggah di Rekapan Nota. Bila hari ini tidak ada kanvas, nihil bisa dinyatakan sekarang." />
+                            <EmptyState title={`Belum ada nota ${tanggalPendek(tanggal)} di daftar tunggu`} message="Nota muncul setelah file export diunggah di Rekapan Nota. Bila hari ini tidak ada kanvas, nyatakan sekarang lewat tombol di bawah." />
                         </div>
-                        <VariantNote bl="BL-57">Setelah nihil dinyatakan, hanya tombol di layar ini yang mati; layar lain yang masih terbuka tetap bisa menandai. Usulan: server juga menolak penandaan setelah nihil.</VariantNote>
+                        <VariantNote bl="BL-57">Setelah dinyatakan tidak ada kanvas, hanya tombol di layar ini yang mati; layar lain yang masih terbuka tetap bisa menandai.</VariantNote>
                     </>
                 ) : perSalesman.length === 0 ? <div className="fi-panel"><EmptyState title="Tidak ada nota salesman ini" message="Pilih salesman lain atau Semua salesman." /></div>
                 : perSalesman.map((g) => {
@@ -174,12 +174,12 @@ export default function Kanvas({ permKeys }: { permKeys: string[] }) {
                 })}
 
             {bolehKelola && !memuatAwal && data.data && (
-                <FooterToolbar message={nihil ? "Nihil sudah dinyatakan untuk tanggal ini" : dipilih.length ? <span className="fi-sum"><b>{dipilih.length} dipilih</b>{bisaTandai.length !== dipilih.length ? ` · ${bisaTandai.length} bisa ditandai` : ""}</span> : kosong ? undefined : "Pilih nota untuk ditandai atau dilepas tandanya"}>
-                    {!nihil && kosong && <Button onClick={() => setDialog("nihil")}>Nyatakan nihil…</Button>}
-                    {!nihil && !kosong && <Button onClick={() => setDialog("nihil")} disabled={(data.data.ditandai ?? 0) > 0} disabledReason="Masih ada nota bertanda kanvas">Nyatakan nihil…</Button>}
-                    <Button icon={<Undo2 className="fi-icon" aria-hidden />} busy={sibuk === "lepas"} disabled={!bisaLepas.length} disabledReason="Pilih nota bertanda kanvas yang belum terkunci" onClick={lepasTanda}>Lepas tanda{bisaLepas.length ? ` (${bisaLepas.length})` : ""}</Button>
+                <FooterToolbar message={nihil ? "Sudah dinyatakan tidak ada nota kanvas untuk tanggal ini" : dipilih.length ? <span className="fi-sum"><b>{dipilih.length} dipilih</b>{bisaTandai.length !== dipilih.length ? ` · ${bisaTandai.length} bisa ditandai` : ""}</span> : kosong ? undefined : "Pilih nota untuk ditandai atau dilepas tandanya"}>
+                    {!nihil && kosong && <Button onClick={() => setDialog("nihil")}>Nyatakan tidak ada kanvas…</Button>}
+                    {!nihil && !kosong && <Button onClick={() => setDialog("nihil")} disabled={(data.data.ditandai ?? 0) > 0} disabledReason="Masih ada nota bertanda kanvas">Nyatakan tidak ada kanvas…</Button>}
+                    <Button icon={<Undo2 className="fi-icon" aria-hidden />} busy={sibuk === "lepas"} disabled={!bisaLepas.length} disabledReason="Pilih nota bertanda kanvas yang belum masuk wave kanvas yang dirilis" onClick={lepasTanda}>Lepas tanda{bisaLepas.length ? ` (${bisaLepas.length})` : ""}</Button>
                     <Button variant="primary" icon={<Truck className="fi-icon" aria-hidden />} busy={sibuk === "tandai"} disabled={Boolean(nihil) || !bisaTandai.length}
-                        disabledReason={nihil ? "Nihil sudah dinyatakan" : kosong ? "Belum ada nota" : "Pilih nota reguler dulu"} onClick={() => tandai(bisaTandai.map((n) => n.no_nota))}>
+                        disabledReason={nihil ? "Sudah dinyatakan tidak ada nota kanvas" : kosong ? "Belum ada nota" : "Pilih nota reguler dulu"} onClick={() => tandai(bisaTandai.map((n) => n.no_nota))}>
                         Tandai kanvas{bisaTandai.length ? ` (${bisaTandai.length})` : ""}
                     </Button>
                 </FooterToolbar>
@@ -189,15 +189,15 @@ export default function Kanvas({ permKeys }: { permKeys: string[] }) {
                 confirmLabel={`Tandai ${sisaSalesman?.nota.length ?? 0} nota`} onConfirm={() => tandai(sisaSalesman?.nota.map((n) => n.no_nota) ?? [], true)}
                 facts={[
                     ["Nota", sisaSalesman?.nota.map((n) => `${n.no_nota} ${n.customer ?? ""}`.trim()).join(" · ") ?? ""],
-                    ["Akibat", "Keluar dari pool reguler; hanya bisa masuk wave kanvas"],
+                    ["Akibat", "Keluar dari daftar tunggu reguler; hanya bisa masuk wave kanvas"],
                     ["Nota di wave reguler", "Ditolak; lepas dulu dari wavenya"],
                 ]} />
-            <ConfirmDialog open={dialog === "nihil"} onClose={() => setDialog(null)} title={`Nyatakan tidak ada nota kanvas ${tanggalPendek(tanggal)}?`} tag="Nihil" confirmLabel="Nyatakan nihil" onConfirm={() => setNihil(true)}
-                facts={[["Tercatat", "Nama Anda dan jam saat ini"], ["Akibat", `Tandai kanvas dimatikan untuk ${tanggalPendek(tanggal)}; cabut pernyataan untuk membukanya lagi. Layar penyusunan wave tidak lagi berkata “kanvas belum diperiksa”`]]}>
+            <ConfirmDialog open={dialog === "nihil"} onClose={() => setDialog(null)} title={`Nyatakan tidak ada nota kanvas ${tanggalPendek(tanggal)}?`} tag="Kanvas" confirmLabel="Nyatakan tidak ada kanvas" onConfirm={() => setNihil(true)}
+                facts={[["Tercatat", "Nama Anda dan jam saat ini"], ["Akibat", `Nota ${tanggalPendek(tanggal)} tidak bisa ditandai kanvas; cabut pernyataan untuk membukanya lagi. Halaman wave tidak lagi menampilkan “belum diperiksa”`]]}>
                 <FormField label="Catatan" help="Opsional, mis. kanvaser cuti.">{(a11y) => <input {...a11y} className="fi-input" value={catatanNihil} onChange={(e) => setCatatanNihil(e.target.value)} />}</FormField>
             </ConfirmDialog>
-            <ConfirmDialog open={dialog === "cabutNihil"} onClose={() => setDialog(null)} title={`Cabut pernyataan nihil ${tanggalPendek(tanggal)}?`} tag="Nihil" confirmLabel="Cabut pernyataan" onConfirm={() => setNihil(false)}
-                facts={[["Akibat", "Penandaan kanvas dibuka lagi; layar penyusunan wave kembali menandai kanvas belum diperiksa"]]} />
+            <ConfirmDialog open={dialog === "cabutNihil"} onClose={() => setDialog(null)} title={`Cabut pernyataan tidak ada kanvas ${tanggalPendek(tanggal)}?`} tag="Kanvas" confirmLabel="Cabut pernyataan" onConfirm={() => setNihil(false)}
+                facts={[["Akibat", "Nota bisa ditandai kanvas lagi; halaman wave kembali menampilkan “belum diperiksa”"]]} />
         </div>
     );
 }

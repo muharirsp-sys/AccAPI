@@ -100,6 +100,6 @@ test("penjaga: tuntas bila terkirim/ditahan/kosong-berperingatan; selain itu adm
     const gagal = cekPutaranRobot([r("laptop", "gagal", { galat: ["Login lapdis ditolak"] })], t);
     assert.equal(gagal.ok, false);
     assert.match(gagal.pesan, /gagal: Login lapdis ditolak/);
-    assert.match(cekPutaranRobot([], t).pesan, /Belum ada satu pun putaran/);
+    assert.match(cekPutaranRobot([], t).pesan, /Robot laptop belum pernah jalan/);
     assert.equal(cekPutaranRobot([r("server-penjaga", "tidak-jalan")], t).ok, true, "tidak diemail dua kali");
 });

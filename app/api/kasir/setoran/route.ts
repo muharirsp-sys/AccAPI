@@ -33,12 +33,12 @@ async function badan(request: NextRequest): Promise<{ raw: unknown; berkas: File
         try { return { raw: JSON.parse(new TextDecoder().decode(isi)), berkas: null }; } catch { return { raw: null, berkas: null }; }
     }
     const fd = await new Response(isi as BodyInit, { headers: { "content-type": jenis } }).formData().catch(() => null);
-    if (!fd) throw new GalatKasir(400, "INPUT_SALAH", "Badan multipart tidak terbaca.", { field: "badan" });
+    if (!fd) throw new GalatKasir(400, "INPUT_SALAH", "Setoran tidak terbaca. Coba simpan lagi.", { field: "badan" });
     const data = fd.get("data");
     let raw: unknown = null;
     try { raw = typeof data === "string" ? JSON.parse(data) : null; } catch { raw = null; }
     const b = fd.get("bukti");
-    if (b !== null && !(b instanceof File)) throw salahBukti("Bagian bukti harus berkas.");
+    if (b !== null && !(b instanceof File)) throw salahBukti("Bukti harus berupa foto atau PDF.");
     return { raw, berkas: b && b.size > 0 ? b : null };
 }
 
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
             if (berkas.size > MAKS_BUKTI_BYTES) throw salahBukti("Berkas bukti maksimal 5 MB.");
             const isi = new Uint8Array(await berkas.arrayBuffer());
             const jenis = jenisBukti(isi);
-            if (!jenis) throw salahBukti("Bukti transfer harus foto JPG/PNG atau PDF (isi berkas diperiksa, bukan nama berkas).");
+            if (!jenis) throw salahBukti("Bukti transfer harus foto JPG/PNG atau PDF.");
             // Gambar di-encode ulang (EXIF/GPS & polyglot terbuang, ≤ 2000 px, JPEG); PDF apa adanya.
             const n = await normalkanBukti(isi, jenis).catch((e: unknown) => {
                 if (e instanceof BuktiRusak) throw salahBukti("Gambar bukti rusak atau tidak terbaca. Unggah ulang foto/PDF bukti.");

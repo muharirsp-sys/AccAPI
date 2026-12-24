@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
         }
     }
     if (body.confirm !== true || typeof body.tanggal !== "string") {
-        return NextResponse.json({ status: "gagal", galat: ["Konfirmasi wajib: { tanggal: 'YYYY-MM-DD', confirm: true }"] }, { status: 400 });
+        return NextResponse.json({ status: "gagal", galat: ["Pengiriman belum dikonfirmasi. Pilih tanggal lalu kirim lagi."] }, { status: 400 });
     }
     try {
         const hasil = await jalankanAbcpi({ tanggal: body.tanggal, kirim: true, sumber: "manual", hanyaSiapi: body.hanyaSiapi === true });

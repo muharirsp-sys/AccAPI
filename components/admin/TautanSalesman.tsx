@@ -42,7 +42,7 @@ const BATAS_TAMPIL = 40;
 
 /** Sebab tautan yang ada tidak aktif — kalimat, bukan kolom mentah. */
 function sebabTidakAktif(t: Tautan): string {
-    if (t.employeeId === null) return "nomor karyawan ini tidak ada di master pegawai hasil sinkron";
+    if (t.employeeId === null) return "nomor karyawan ini tidak ada di data pegawai dari Accurate";
     if (t.suspended) return "karyawannya nonaktif di Accurate";
     if (!t.salesman) return "karyawannya bukan salesman di Accurate";
     if (t.branchId === null) return "karyawannya belum punya cabang di Accurate";
@@ -64,11 +64,11 @@ export function TautanSalesman({ user, bolehKelola, kunciTulis, jalankan }: Prop
     const [d, muat] = useLoad(useCallback(() => muatAdmin<Data>(`/api/admin/users/${user.id}/salesman`), [user.id]));
     const [cari, setCari] = useState("");
     const [dialog, setDialog] = useState<Dialog>(null);
-    const kunci = kunciTulis ?? (d.status === "memuat" ? "Menunggu data karyawan dimuat" : d.status === "galat" ? "Data tautan gagal dimuat; muat ulang dulu" : undefined);
+    const kunci = kunciTulis ?? (d.status === "memuat" ? "Menunggu data karyawan dimuat" : d.status === "galat" ? "Data karyawan gagal dimuat; muat ulang dulu" : undefined);
     const url = `/api/admin/users/${user.id}/salesman`;
 
-    if (d.status === "memuat" && !d.data) return <div className="fi-sect-in"><Skeleton rows={3} label="Memuat tautan karyawan Accurate" /></div>;
-    if (d.status === "galat" && !d.data) return <ErrorState title="Tautan karyawan Accurate gagal dimuat" message={d.error} onRetry={muat} />;
+    if (d.status === "memuat" && !d.data) return <div className="fi-sect-in"><Skeleton rows={3} label="Memuat karyawan Accurate" /></div>;
+    if (d.status === "galat" && !d.data) return <ErrorState title="Karyawan Accurate gagal dimuat" message={d.error} onRetry={muat} />;
 
     const tautan = d.data?.tautan ?? [];
     const pilihan = d.data?.pilihan ?? [];
@@ -80,7 +80,7 @@ export function TautanSalesman({ user, bolehKelola, kunciTulis, jalankan }: Prop
     const tampil = cocok.slice(0, BATAS_TAMPIL);
     // Pemegang lain: tertaut aktif ke akun lain, atau profil Form Kontrol akun lain yang tautannya dilepas (kode tetap miliknya).
     const pemegangLain = (p: Pilihan) => (p.terhubungKe && p.terhubungKe.userId !== user.id ? p.terhubungKe : null);
-    const terkunci = (alasan: string | undefined) => alasan ? <p className="fi-small fi-why">Terkunci: {alasan}.</p> : null;
+    const terkunci = (alasan: string | undefined) => alasan ? <p className="fi-small fi-why">Belum bisa diubah: {alasan}.</p> : null;
 
     const dialogP = dialog?.jenis === "tautkan" || dialog?.jenis === "kode" || dialog?.jenis === "pindah" ? dialog.p : null;
 
@@ -93,8 +93,8 @@ export function TautanSalesman({ user, bolehKelola, kunciTulis, jalankan }: Prop
             await jalankan(async () => {
                 const r = await tulisAdmin<TulisHasil>(url, "PUT", { employeeNumber: p.number, ...(konfirmasiGantiKode ? { konfirmasiGantiKode: true } : {}), ...(pindahkanProfil ? { pindahkanProfil: true } : {}) });
                 return r.changed
-                    ? `${user.name} ditautkan ke ${r.tautan?.employeeName ?? p.name} (${r.tautan?.salesCode ?? p.number}), cabang ${r.tautan?.branchName ?? p.branchName ?? KOSONG}.`
-                    : `${user.name} sudah tertaut ke ${p.name}; tidak ada yang berubah.`;
+                    ? `${user.name} dihubungkan ke ${r.tautan?.employeeName ?? p.name} (${r.tautan?.salesCode ?? p.number}), cabang ${r.tautan?.branchName ?? p.branchName ?? KOSONG}.`
+                    : `${user.name} sudah terhubung ke ${p.name}; tidak ada yang berubah.`;
             });
         } catch (e) {
             if (e instanceof GalatAdmin && e.code === "KODE_DIPAKAI_FORM_KONTROL" && !konfirmasiGantiKode) {
@@ -115,17 +115,17 @@ export function TautanSalesman({ user, bolehKelola, kunciTulis, jalankan }: Prop
         <div className="fi-sect-in">
             {terkunci(kunciTulis)}
             {d.status === "galat" && (
-                <MessageStrip tone="neg" title="Gagal memuat ulang tautan.">{d.error} Yang tampil hasil sebelumnya; aksi tulis terkunci. <Button variant="tertiary" onClick={muat}>Coba lagi</Button></MessageStrip>
+                <MessageStrip tone="neg" title="Gagal memuat ulang karyawan.">{d.error} Yang tampil hasil sebelumnya; belum bisa mengubah apa pun. <Button variant="tertiary" onClick={muat}>Coba lagi</Button></MessageStrip>
             )}
             {!sekarang && (
                 <MessageStrip tone="info" title="Belum dihubungkan ke karyawan Accurate.">
-                    Akun salesman yang belum ditautkan tidak bisa memakai Order Sales (cabangnya belum diketahui). Akun yang bukan salesman tidak perlu ditautkan.
-                    {dilepas.length > 0 && ` Profil sales ${dilepas.map((t) => `${t.salesName} (${t.salesCode})`).join(", ")} tetap ada (tautannya dilepas); menautkan ke karyawan yang sama memakainya kembali.`}
+                    Akun salesman yang belum dihubungkan tidak bisa memakai Order Sales karena cabangnya belum diketahui. Akun yang bukan salesman tidak perlu dihubungkan.
+                    {dilepas.length > 0 && ` Profil sales ${dilepas.map((t) => `${t.salesName} (${t.salesCode})`).join(", ")} tetap ada (sudah dilepas); dipakai lagi bila akun ini dihubungkan ke karyawan yang sama.`}
                 </MessageStrip>
             )}
             {aktifTertaut.length > 1 && (
                 <MessageStrip tone="warn" title={`Akun ini punya ${aktifTertaut.length} profil sales.`}>
-                    Server menolak mengganti tautan selama profilnya lebih dari satu. Lepas dulu, lalu tautkan ulang: {aktifTertaut.map((t) => `${t.salesName} (${t.salesCode})`).join(", ")}.
+                    Karyawannya tidak bisa diganti selama profilnya lebih dari satu. Lepas dulu, lalu hubungkan lagi: {aktifTertaut.map((t) => `${t.salesName} (${t.salesCode})`).join(", ")}.
                 </MessageStrip>
             )}
             {sekarang && (
@@ -139,8 +139,8 @@ export function TautanSalesman({ user, bolehKelola, kunciTulis, jalankan }: Prop
                 ]} />
             )}
             {sekarang && !sekarang.aktif && (
-                <MessageStrip tone="warn" title="Tautan ini belum bisa dipakai.">
-                    Akun ini tidak bisa memakai Order Sales ({sebabTidakAktif(sekarang)}). Betulkan di Accurate lalu sinkronkan master pegawai, atau tautkan ke karyawan lain.
+                <MessageStrip tone="warn" title="Karyawan ini belum bisa dipakai.">
+                    Akun ini tidak bisa memakai Order Sales ({sebabTidakAktif(sekarang)}). Betulkan di Accurate lalu sinkronkan data pegawai, atau hubungkan ke karyawan lain.
                 </MessageStrip>
             )}
 
@@ -150,7 +150,7 @@ export function TautanSalesman({ user, bolehKelola, kunciTulis, jalankan }: Prop
                         {(a) => <input {...a} type="search" className="fi-input" autoComplete="off" value={cari} placeholder="mis. SALES A atau CABANG A" onChange={(e) => setCari(e.target.value)} />}
                     </FormField>
                     {pilihan.length === 0 ? (
-                        <EmptyState title="Belum ada karyawan salesman aktif" message="Master pegawai belum tersinkron dari Accurate, atau tidak ada yang bertanda salesman aktif. Sinkronkan master pegawai lebih dulu." />
+                        <EmptyState title="Belum ada karyawan salesman aktif" message="Data pegawai belum diambil dari Accurate, atau tidak ada yang ditandai salesman aktif. Sinkronkan data pegawai dulu." />
                     ) : tampil.length === 0 ? (
                         <EmptyState title={`Tidak ada karyawan “${cari.trim()}”`} message="Coba nama, nomor, atau cabang lain." />
                     ) : (
@@ -164,30 +164,30 @@ export function TautanSalesman({ user, bolehKelola, kunciTulis, jalankan }: Prop
                                         <li key={p.id}>
                                             {/* Badge pendek; rinciannya di meta supaya tidak melebar di 360 px (audit No 112). */}
                                             <ListItem nama={p.name} title={p.number}
-                                                meta={`Cabang ${p.branchName ?? "belum ada"}${lain ? ` · ${lama ? `Kode dipegang profil lama ${lain.name ?? "akun lain"} (tautan dilepas)` : `Sudah ditautkan ke ${lain.name ?? "akun lain"}`}` : ""}`}
+                                                meta={`Cabang ${p.branchName ?? "belum ada"}${lain ? ` · ${lama ? `Kodenya masih dipakai profil lama ${lain.name ?? "akun lain"} (sudah dilepas)` : `Sudah terhubung ke ${lain.name ?? "akun lain"}`}` : ""}`}
                                                 badge={lain
-                                                    ? <StatusBadge tone="warn" wrap>{lama ? "Bisa dipindahkan" : "Dipegang akun lain"}</StatusBadge>
-                                                    : ini ? <StatusBadge tone="pos">Tertaut ke akun ini</StatusBadge> : undefined}
+                                                    ? <StatusBadge tone="warn" wrap>{lama ? "Bisa dipindahkan" : "Dipakai akun lain"}</StatusBadge>
+                                                    : ini ? <StatusBadge tone="pos">Terhubung ke akun ini</StatusBadge> : undefined}
                                                 onClick={(lain && !lama) || ini || kunci ? undefined : () => setDialog({ jenis: "tautkan", p })} />
                                         </li>
                                     );
                                 })}
                             </ul>
-                            {cocok.length > tampil.length && <p className="fi-small fi-muted">Tampil {tampil.length} dari {cocok.length}. Persempit pencarian.</p>}
+                            {cocok.length > tampil.length && <p className="fi-small fi-muted">Tampil {tampil.length} dari {cocok.length}. Ketik lebih lengkap untuk mempersempit.</p>}
 
                         </>
                     )}
-                    {kunci && !kunciTulis && <p className="fi-small fi-why">Memilih karyawan terkunci: {kunci}.</p>}
+                    {kunci && !kunciTulis && <p className="fi-small fi-why">Belum bisa memilih karyawan: {kunci}.</p>}
                     <div className="fi-btnrow">
-                        <Button variant="negative" icon={<Link2Off className="fi-icon" aria-hidden />} disabled={Boolean(kunci) || !sekarang} disabledReason={kunci ?? "Belum ada tautan untuk dilepas"} onClick={() => setDialog({ jenis: "lepas" })}>Lepas tautan…</Button>
+                        <Button variant="negative" icon={<Link2Off className="fi-icon" aria-hidden />} disabled={Boolean(kunci) || !sekarang} disabledReason={kunci ?? "Belum terhubung ke karyawan mana pun"} onClick={() => setDialog({ jenis: "lepas" })}>Lepas karyawan…</Button>
                         <Button variant="tertiary" icon={<RefreshCw className="fi-icon" aria-hidden />} onClick={muat}>Muat ulang daftar</Button>
                     </div>
                 </>
             ) : (
-                <p className="fi-small fi-subtle">Baca-saja: menautkan atau melepas karyawan butuh izin Kelola user (users.manage).</p>
+                <p className="fi-small fi-subtle">Anda hanya bisa melihat. Menghubungkan atau melepas karyawan butuh izin Kelola user.</p>
             )}
 
-            <ConfirmDialog open={dialog?.jenis === "tautkan"} onClose={() => setDialog(null)} tag="Salesman" confirmLabel="Tautkan" title={`Tautkan ${user.name} ke ${dialogP?.name ?? ""}?`}
+            <ConfirmDialog open={dialog?.jenis === "tautkan"} onClose={() => setDialog(null)} tag="Salesman" confirmLabel="Hubungkan" title={`Hubungkan ${user.name} ke ${dialogP?.name ?? ""}?`}
                 confirmDisabled={kunci} alasanTerlihat
                 facts={[
                     ["Karyawan", dialogP ? `${dialogP.name} · ${dialogP.number}` : ""],
@@ -197,25 +197,25 @@ export function TautanSalesman({ user, bolehKelola, kunciTulis, jalankan }: Prop
                     ["Riwayat", "Tercatat di riwayat user (siapa, sebelum, sesudah)"],
                 ]}
                 onConfirm={async () => { if (dialogP) await tautkan(dialogP, false); }}>
-                {sekarang && <MessageStrip tone="warn" title="Tautan lama diganti.">Cabang salesman berubah mengikuti karyawan baru. Bila server menolak, alasannya tampil di dialog ini dan tidak ada yang berubah.</MessageStrip>}
+                {sekarang && <MessageStrip tone="warn" title="Karyawan lama diganti.">Cabang salesman berubah mengikuti karyawan baru. Bila ditolak, alasannya tampil di sini dan tidak ada yang berubah.</MessageStrip>}
             </ConfirmDialog>
 
-            <ConfirmDialog open={dialog?.jenis === "kode"} onClose={() => setDialog(null)} tag="Ganti kode" tone="negative" confirmLabel="Ganti kode dan tautkan"
+            <ConfirmDialog open={dialog?.jenis === "kode"} onClose={() => setDialog(null)} tag="Ganti kode" tone="negative" confirmLabel="Ganti kode dan hubungkan"
                 title={`Ganti kode salesman ${user.name} yang punya laporan Form Kontrol?`} confirmDisabled={kunci} alasanTerlihat
-                description={`Akun ini punya ${angka(dialog?.jenis === "kode" ? dialog.laporan.total : 0)} laporan Form Kontrol berkode ${sekarang?.salesCode ?? "salesman lama"}. Setelah kode diganti ke ${dialogP?.number ?? "kode baru"}, laporan itu tidak lagi sekode dengan akun ini. Lanjutkan hanya bila memang disengaja.`}
+                description={`Akun ini punya ${angka(dialog?.jenis === "kode" ? dialog.laporan.total : 0)} laporan Form Kontrol berkode ${sekarang?.salesCode ?? "salesman lama"}. Setelah kode diganti ke ${dialogP?.number ?? "kode baru"}, laporan itu tidak lagi tercatat di kode akun ini. Lanjutkan hanya bila memang disengaja.`}
                 facts={dialog?.jenis === "kode" ? [
                     ["Laporan harian", String(angka(dialog.laporan.laporanHarian))],
                     ["Kontrol AO", String(angka(dialog.laporan.ao))],
                     ["Merchandising", String(angka(dialog.laporan.merchandising))],
                     ["Daftar toko (JKS)", String(angka(dialog.laporan.jks))],
                     ["Kode baru", dialog.p.number],
-                    ["Riwayat", "Tercatat di riwayat user, termasuk hitungan laporannya"],
+                    ["Riwayat", "Tercatat di riwayat user, termasuk jumlah laporannya"],
                 ] : undefined}
                 onConfirm={async () => { if (dialog?.jenis === "kode") await tautkan(dialog.p, true); }} />
 
-            <ConfirmDialog open={dialog?.jenis === "pindah"} onClose={() => setDialog(null)} tag="Pindah profil" tone="negative" confirmLabel="Pindahkan profil dan tautkan"
+            <ConfirmDialog open={dialog?.jenis === "pindah"} onClose={() => setDialog(null)} tag="Pindah profil" tone="negative" confirmLabel="Pindahkan profil dan hubungkan"
                 title={`Pindahkan profil sales dari ${dialog?.jenis === "pindah" ? dialog.dari : ""} ke ${user.name}?`} confirmDisabled={kunci} alasanTerlihat
-                description={`Kode ${dialogP?.number ?? ""} masih dipegang profil Form Kontrol akun ${dialog?.jenis === "pindah" ? dialog.dari : "lain"} (tautan Accurate-nya sudah dilepas). Pakai ini bila salesman berganti akun: profilnya pindah ke akun ${user.name}, kodenya tetap, dan tautan ke ${dialogP?.name ?? "karyawan"} dinyalakan.`}
+                description={`Kode ${dialogP?.number ?? ""} masih dipakai profil Form Kontrol akun ${dialog?.jenis === "pindah" ? dialog.dari : "lain"} (sudah dilepas dari karyawan Accurate). Pakai ini bila salesman berganti akun: profilnya pindah ke akun ${user.name}, kodenya tetap, dan terhubung ke ${dialogP?.name ?? "karyawan"}.`}
                 facts={[
                     ["Dari akun", dialog?.jenis === "pindah" ? dialog.dari : ""],
                     ["Ke akun", user.name],
@@ -226,19 +226,19 @@ export function TautanSalesman({ user, bolehKelola, kunciTulis, jalankan }: Prop
                 ]}
                 onConfirm={async () => { if (dialog?.jenis === "pindah") await tautkan(dialog.p, false, true); }} />
 
-            <ConfirmDialog open={dialog?.jenis === "lepas"} onClose={() => setDialog(null)} tag="Lepas" tone="negative" confirmLabel="Lepas tautan"
-                title={`Lepas tautan ${user.name} dari karyawan Accurate?`} confirmDisabled={kunci} alasanTerlihat
+            <ConfirmDialog open={dialog?.jenis === "lepas"} onClose={() => setDialog(null)} tag="Lepas" tone="negative" confirmLabel="Lepas karyawan"
+                title={`Lepas ${user.name} dari karyawan Accurate?`} confirmDisabled={kunci} alasanTerlihat
                 facts={[
                     ["Karyawan", sekarang ? `${sekarang.employeeName ?? sekarang.salesName} · ${sekarang.salesCode}` : KOSONG],
-                    ["Akibat", `${user.name} tidak bisa memakai Order Sales sampai ditautkan lagi (cabangnya tidak diketahui)`],
-                    ["Tetap ada", "Profil sales, kode, dan hierarki Form Kontrol tidak dihapus; hanya tautan ke karyawan Accurate yang dimatikan"],
+                    ["Akibat", `${user.name} tidak bisa memakai Order Sales sampai dihubungkan lagi (cabangnya tidak diketahui)`],
+                    ["Tetap ada", "Profil sales, kode, dan struktur tim Form Kontrol tidak dihapus; hanya hubungan ke karyawan Accurate yang dilepas"],
                     ["Data lain", "Order yang sudah dikirim tidak terpengaruh"],
                     ["Riwayat", "Tercatat di riwayat user"],
                 ]}
                 onConfirm={async () => {
                     await jalankan(async () => {
                         const r = await tulisAdmin<{ changed: boolean }>(url, "DELETE");
-                        return r.changed ? `Tautan ${user.name} ke karyawan Accurate dilepas (profil sales tetap).` : `${user.name} memang belum tertaut; tidak ada yang berubah.`;
+                        return r.changed ? `${user.name} dilepas dari karyawan Accurate (profil sales tetap ada).` : `${user.name} memang belum terhubung; tidak ada yang berubah.`;
                     });
                     setDialog(null);
                 }} />

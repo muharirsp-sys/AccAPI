@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
             if (!source) return NextResponse.json({ ok: false, error: "Sumber tidak ditemukan." }, { status: 404 });
             const root = path.resolve(process.env.MASTER_BARANG_STORAGE_DIR || path.join(/*turbopackIgnore: true*/ process.cwd(), "runtime", "master-barang"));
             const stored = path.resolve(/*turbopackIgnore: true*/ source.storagePath);
-            if (!stored.startsWith(`${root}${path.sep}`)) return NextResponse.json({ ok: false, error: "Path sumber tidak valid." }, { status: 400 });
+            if (!stored.startsWith(`${root}${path.sep}`)) return NextResponse.json({ ok: false, error: "Berkas sumber ini tidak bisa dibuka." }, { status: 400 });
             return new NextResponse(new Uint8Array(await readFile(/*turbopackIgnore: true*/ stored)), { headers: { "Content-Type": source.mimeType, "Content-Disposition": `attachment; filename="${source.fileName.replace(/"/g, "")}"`, "Cache-Control": "private, no-store" } });
         }
         if (id) {
@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
             const form = await request.formData();
             const masterId = String(form.get("masterId") || "").trim();
             const file = form.get("file");
-            if (!masterId || !(file instanceof File)) return NextResponse.json({ ok: false, error: "masterId dan file wajib diisi." }, { status: 400 });
+            if (!masterId || !(file instanceof File)) return NextResponse.json({ ok: false, error: "Pilih master dan berkasnya dulu." }, { status: 400 });
             const forwarded = new FormData();
             forwarded.append("file", file, file.name || "source");
             const response = await fetch(`${fastapiBase()}/master-barang/extract`, {
@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
                 signal: AbortSignal.timeout(280_000), // membaca PDF/foto wajarnya bermenit-menit; sedikit di bawah maxDuration
             });
             const extracted = await response.json() as { ok?: boolean; error?: string; detail?: string; items?: SourceItem[]; extraction?: Record<string, unknown>; sourceKind?: string };
-            if (!response.ok || !extracted.ok) return NextResponse.json({ ok: false, error: extracted.error || "Ekstraksi FastAPI gagal.", detail: extracted.detail || null }, { status: response.status >= 400 && response.status < 500 ? response.status : 502 });
+            if (!response.ok || !extracted.ok) return NextResponse.json({ ok: false, error: extracted.error || "Berkas gagal dibaca. Coba lagi.", detail: extracted.detail || null }, { status: response.status >= 400 && response.status < 500 ? response.status : 502 });
             const bytes = Buffer.from(await file.arrayBuffer());
             const detail = await appendSource({ masterId, fileName: file.name, mimeType: file.type || "application/octet-stream", bytes, sourceKind: extracted.sourceKind || "upload", extractedItems: Array.isArray(extracted.items) ? extracted.items : [], extraction: extracted.extraction || {} }, gate.session!.user.id);
             return NextResponse.json({ ok: true, master: detail, extracted: extracted.items?.length || 0 });
@@ -103,7 +103,7 @@ export async function POST(request: NextRequest) {
     try {
         body = await request.json();
     } catch {
-        return NextResponse.json({ ok: false, error: "Body JSON tidak valid." }, { status: 400 });
+        return NextResponse.json({ ok: false, error: "Isian tidak terbaca. Muat ulang halaman lalu coba lagi." }, { status: 400 });
     }
     const action = String(body.action || "");
     const permission = action === "create" || action === "confirm_similarity" ? "master_barang.create"
@@ -122,7 +122,7 @@ export async function POST(request: NextRequest) {
         const masterId = String(body.masterId || "").trim();
         if (action === "manual_items") {
             const items = Array.isArray(body.items) ? body.items as SourceItem[] : [];
-            if (!masterId || !items.length || items.some((item) => !String(item.namaBarang || "").trim())) throw new Error("masterId dan minimal satu Nama Barang wajib diisi.");
+            if (!masterId || !items.length || items.some((item) => !String(item.namaBarang || "").trim())) throw new Error("Isi minimal satu nama barang.");
             const bytes = Buffer.from(JSON.stringify({ createdAt: new Date().toISOString(), items }, null, 2), "utf8");
             const master = await appendSource({ masterId, fileName: `manual-input-${Date.now()}.json`, mimeType: "application/json", bytes, sourceKind: "manual", extractedItems: items, extraction: { engine: "manual", rows: items.length } }, actorId);
             return NextResponse.json({ ok: true, master });
@@ -140,7 +140,7 @@ export async function POST(request: NextRequest) {
             const directory = path.join(/*turbopackIgnore: true*/ process.cwd(), "master_barang_principle");
             return NextResponse.json({ ok: true, report: await adaptLegacyDirectory(directory, actorId) });
         }
-        return NextResponse.json({ ok: false, error: "Action tidak dikenal." }, { status: 400 });
+        return NextResponse.json({ ok: false, error: "Tindakan tidak dikenal. Muat ulang halaman." }, { status: 400 });
     } catch (error) {
         return errorResponse(error);
     }

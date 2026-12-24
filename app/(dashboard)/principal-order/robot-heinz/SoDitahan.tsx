@@ -63,7 +63,7 @@ export default function SoDitahan({ kelompok, dibaca, bolehRobot, onBerubah }: {
             <div className="fi-sect-in" style={{ display: "grid", gap: "var(--stack)" }}>
                 {galat && <MessageStrip tone={galat.tone} title={galat.judul} onClose={() => setGalat(null)}>{galat.teks}</MessageStrip>}
                 <p className="fi-small fi-subtle">
-                    SO bermasalah kredit atau stok menunggu keputusan. Kirim capture ke sales lewat WA, lalu tekan Lanjutkan atau Batalkan. Robot mengerjakannya paling lama 10 menit kemudian saat aktif.
+                    SO bermasalah kredit atau stok menunggu keputusan. Kirim tangkapan layarnya ke sales lewat WA, lalu tekan Lanjutkan atau Batalkan. Robot mengerjakannya paling lama 10 menit kemudian saat aktif.
                 </p>
                 {!jumlah && <EmptyState title="Tidak ada SO ditahan" message="SO tanpa masalah kredit dan stok diproses langsung oleh robot." />}
                 {kelompok.map((k) => (
@@ -116,7 +116,7 @@ export default function SoDitahan({ kelompok, dibaca, bolehRobot, onBerubah }: {
                     ["Yang dikerjakan robot", dialog.aksi === "lanjut"
                         ? (dialog.t.jenis === "kredit" ? "kredit disetujui di Dome, lalu SO lanjut ke alokasi/approve" : "SO di-approve dengan barang yang ada (tetap ditolak bila nilainya di bawah Rp75.000)")
                         : (dialog.t.jenis === "kredit" ? "SO ditolak di Cek kredit (803 Outstanding Invoice)" : "SO ditolak di Approve (907 Out of stock)")],
-                    ["Kapan", "putaran robot berikutnya (paling lama 10 menit saat aktif)"],
+                    ["Kapan", "proses robot berikutnya (paling lama 10 menit saat aktif)"],
                 ] : []}
                 onConfirm={async () => { if (!dialog) return; try { await kirim({ aksi: "tahan-putus", soId: dialog.t.soId, jenis: dialog.t.jenis, putusan: dialog.aksi }); setDialog(null); } catch (e) { if (!(e instanceof TidakPasti)) throw e; setGalat(kabar(e)); setDialog(null); } finally { onBerubah(); } }} />
         </Section>

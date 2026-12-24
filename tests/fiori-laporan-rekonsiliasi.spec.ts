@@ -63,7 +63,7 @@ test.describe("Laporan harian", () => {
         await expect(riwayat.getByRole("row", { name: /05\/10\/2026/ })).toContainText("Gagal");
         await expect(riwayat.getByRole("row", { name: /01\/10\/2026/ })).toContainText("Macet");
         // BL-29 (run macet tak bisa dilanjutkan) cukup di subjudul Riwayat kirim; satu catatan varian per layar (audit No 80).
-        await expect(main.getByRole("region", { name: "Riwayat kirim" })).toContainText("run macet lebih dari 10 menit belum bisa dilanjutkan");
+        await expect(main.getByRole("region", { name: "Riwayat kirim" })).toContainText("kiriman yang macet lebih dari 10 menit bisa dikirim ulang");
         await expect(main.getByLabel("Usulan BL-29")).toHaveCount(0);
         const footer = main.locator(".fi-ftb");
         await expect(footer.getByRole("button", { name: "Proses berkas" })).toBeDisabled();
@@ -165,7 +165,7 @@ test.describe("Rekonsiliasi", () => {
         await page.goto("/reconciliation", NAV);
         const main = page.locator("main");
         await expect(main.getByRole("heading", { level: 1, name: "Rekonsiliasi Faktur KINO" })).toBeVisible(NAV);
-        await expect(main.getByLabel("Stempel versi mapping")).toContainText("Versi 4");
+        await expect(main.getByLabel("Versi mapping aktif")).toContainText("Versi 4");
         const riwayat = main.getByRole("region", { name: "Riwayat rekonsiliasi" });
         await expect(riwayat).toContainText("Berhasil");
         await expect(riwayat).toContainText("Total 1226");
@@ -181,7 +181,7 @@ test.describe("Rekonsiliasi", () => {
         await expect(hasil).toContainText("Data KINO tidak ditemukan");
         await expect(hasil).not.toContainText("KN01387");
         await expect(main.getByLabel("Saring status")).toHaveValue("ISSUES_ONLY");
-        await main.getByRole("group", { name: "Saring hasil" }).getByRole("button", { name: /^Semua/ }).click();
+        await main.getByRole("group", { name: "Filter hasil" }).getByRole("button", { name: /^Semua/ }).click();
         await expect(hasil.getByRole("row")).toHaveCount(4);
         await page.screenshot({ path: "test-results/fiori-rekonsiliasi-hasil.png", fullPage: true });
 

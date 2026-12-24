@@ -352,7 +352,7 @@ test("Rekaman: saringan rentang Actual date & Tanggal bayar pabrik — batas ink
     const tabel = main.getByRole("table", { name: "Rekaman" });
     const bar = main.locator(".fi-fbar-fields");
     const tiles = main.getByRole("group", { name: "Saring menurut status" });
-    const chips = main.getByRole("list", { name: "Saringan aktif" });
+    const chips = main.getByRole("list", { name: "Filter aktif" });
     await expect(tabel.getByText("LPB-A-001")).toBeVisible(NAV);
     await expect(tabel.getByRole("row")).toHaveCount(8);
     await expect(main.getByText(/baris tanpa .* disembunyikan/)).toHaveCount(0);
@@ -413,8 +413,8 @@ test("Rekaman: saringan rentang Actual date & Tanggal bayar pabrik — batas ink
 
     // Ponsel: saringan di bottom sheet; Tanggal bayar pabrik sejak 31/10 (inklusif) → LPB-B-007 (31/10) + CBD (01/11).
     await page.setViewportSize({ width: 390, height: 844 });
-    await main.getByRole("button", { name: "Saringan", exact: true }).click();
-    const sheet = page.getByRole("dialog", { name: "Saringan" });
+    await main.getByRole("button", { name: "Filter", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Filter" });
     await sheet.getByLabel("Tanggal bayar pabrik dari").fill("2026-10-31");
     const ujung = await sheet.getByLabel("Tanggal bayar pabrik sampai").boundingBox();
     expect(ujung && ujung.x + ujung.width <= 390, "pasangan muat di lembar saringan 390").toBe(true);
@@ -425,7 +425,7 @@ test("Rekaman: saringan rentang Actual date & Tanggal bayar pabrik — batas ink
     await expect(daftar.getByText("LPB-B-007")).toBeVisible();
     await expect(daftar.getByText("CBD_1A2B3C4D")).toBeVisible();
     await expect(daftar.getByText("LPB-A-001")).toHaveCount(0);
-    await expect(main.getByRole("button", { name: /^Saringan/ })).toHaveText("Saringan1");
+    await expect(main.getByRole("button", { name: /^Filter/ })).toHaveText("Filter1");
     await noOverflow(page);
     await page.screenshot({ path: "test-results/pb-filter-tanggal-ponsel.png", fullPage: true });
 });

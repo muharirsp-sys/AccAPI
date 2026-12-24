@@ -81,7 +81,7 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         { name: "Laporan Harian", href: "/laporan-harian", icon: MessageSquareText, short: "Lap. Harian" },
         { name: "Penerima laporan", href: "/laporan-harian/mapping", icon: UserRoundCheck, short: "Penerima" },
         // Kasus antarbagian (P1.5, owner Q37-Q53): masalah yang ditemukan sistem, dikerjakan divisi penanggung jawabnya; dibuka IZIN_KASUS (lib/kasus/aturan).
-        { name: "Kasus Antarbagian", href: "/kasus", icon: ListTodo, short: "Kasus" },
+        { name: "Kasus Antar Bagian", href: "/kasus", icon: ListTodo, short: "Kasus" },
         // Kamus KPI (P0.6, owner Q285-Q294): arti resmi indikator untuk semua akun; angka rekonsiliasinya dijaga `kpi.lihat`.
         { name: "Kamus KPI", href: "/kamus-kpi", icon: BookOpenText, short: "KPI" },
         // SuPer AI (P1.3, owner Q31): percakapan lengkap, ingatan, SOP, dan pemakaian; terbuka untuk semua akun, datanya mengikuti izin akun itu.

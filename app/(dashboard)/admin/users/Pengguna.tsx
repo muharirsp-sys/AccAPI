@@ -28,14 +28,14 @@ import { TautanSalesman } from "@/components/admin/TautanSalesman";
 type Dialog = { jenis: "buat" | "sandi" | "status" | "tambah" } | { jenis: "bintang"; grupId: string | null } | { jenis: "keluar"; grupId: string };
 type SaringStatus = "aktif" | "nonaktif" | "semua";
 
-const BACA_SAJA = "Baca-saja: butuh izin Kelola user (users.manage)";
+const BACA_SAJA = "Anda hanya bisa melihat; mengubah butuh izin Kelola user";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const BUAT_KOSONG = { nama: "", email: "", grupIds: [] as string[], utamaId: "" };
 const TANPA_GRUP: Load<{ groups: GrupRingkas[] }> = { status: "siap", data: { groups: [] } };
 
 const grupTeks = (u: UserBaris) => (u.groups.length
     ? u.groups.map((g) => (g.id === u.primaryGroupId ? `★ ${g.name}` : g.name)).join(" · ")
-    : "Tanpa grup (akses role lama)");
+    : "Tanpa grup (akses dari peran akun)");
 
 export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; aktorId: string }) {
     const router = useRouter();
@@ -62,7 +62,7 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
     const u = users.find((x) => x.id === pilihId) ?? null;
     const st = u ? statusAkun(u) : null;
     // User setengah jadi (buat user gagal sebagian, kontrak USER_SETENGAH_JADI) dibiarkan nonaktif: tidak boleh diaktifkan, IT Support menghapusnya.
-    const kunciSetengah = st?.setengah ? "User ini setengah jadi (pembuatannya gagal sebagian); minta IT Support menghapusnya, jangan diaktifkan" : undefined;
+    const kunciSetengah = st?.setengah ? "User ini belum selesai dibuat; minta IT Support menghapusnya, jangan diaktifkan" : undefined;
 
     // Aksi tulis terkunci saat data penentu memuat / galat / usang (gagal dimuat ulang).
     const kunciData = daftar.status === "memuat" ? "Menunggu data user dimuat ulang"
@@ -109,7 +109,7 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
         try {
             await jalankan(async () => {
                 const r = await tulisAdmin<{ added: boolean; role?: string | null }>(`/api/admin/groups/${tambahId}/members`, "POST", { userId: u.id });
-                const role = r.role !== undefined && r.role !== u.role ? ` Role identitas kini ${labelRole(r.role)}.` : "";
+                const role = r.role !== undefined && r.role !== u.role ? ` Peran akun kini ${labelRole(r.role)}.` : "";
                 return r.added ? `${u.name} ditambahkan ke ${g?.name ?? "grup"}.${role}` : `${u.name} sudah anggota ${g?.name ?? "grup itu"}; tidak ada yang berubah.`;
             });
             setTambahId("");
@@ -136,7 +136,7 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
             {memuatAwal ? <div className="fi-sect-in"><Skeleton rows={6} label="Memuat user" /></div>
                 : daftar.status === "galat" && !daftar.data ? <ErrorState title="Daftar user gagal dimuat" message={daftar.error} onRetry={cobaLagi} />
                 : users.length === 0 ? <EmptyState title="Belum ada user" message={bolehKelola ? "Buat user pertama lewat tombol Buat user." : undefined} />
-                : tampil.length === 0 ? <EmptyState title={q ? `Tidak ada user “${cari.trim()}”` : "Tidak ada user yang sesuai saringan"} message="Cari dengan nama atau email lain, atau ubah saringan status dan grup." />
+                : tampil.length === 0 ? <EmptyState title={q ? `Tidak ada user “${cari.trim()}”` : "Tidak ada user yang cocok dengan filter"} message="Cari dengan nama atau email lain, atau ubah filter status dan grup." />
                 : (
                     <ul className="fi-list" style={{ display: "block" }} aria-label="Daftar user">
                         {tampil.map((x) => {
@@ -154,7 +154,7 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
     );
 
     // ---------- Object Page ----------
-    const terkunci = (alasan: string | undefined) => alasan ? <p className="fi-small fi-why">Terkunci: {alasan}.</p> : null;
+    const terkunci = (alasan: string | undefined) => alasan ? <p className="fi-small fi-why">Belum bisa diubah: {alasan}.</p> : null;
     const calon = u ? grupList.filter((g) => !u.groups.some((x) => x.id === g.id)) : [];
     const calonPilih = calon.find((g) => g.id === tambahId);
     const prTambah = u && calonPilih ? perkiraanRole(u.groups, u.role, { tambah: { ...calonPilih, isPrimary: false } }) : null;
@@ -169,8 +169,8 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
             <ObjectPageHeader title={u.name} headingLevel={2} status={st && <StatusBadge tone={st.tone}>{st.label}</StatusBadge>}
                 attributes={[
                     { label: "Email", value: u.email },
-                    { label: "Grup utama", value: u.primaryGroupName ? `★ ${u.primaryGroupName}` : "Belum ada (Beranda gabungan izin)" },
-                    { label: "Role identitas", value: labelRole(u.role) },
+                    { label: "Grup utama", value: u.primaryGroupName ? `★ ${u.primaryGroupName}` : "Belum ada (Beranda mengikuti semua izinnya)" },
+                    { label: "Peran akun", value: labelRole(u.role) },
                 ]} />
             <AnchorBar anchors={[{ id: "u-grup", label: "Grup" }, { id: "u-salesman", label: "Salesman" }, { id: "u-keamanan", label: "Keamanan" }, { id: "u-riwayat", label: "Riwayat" }]} />
 
@@ -178,14 +178,14 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
                 <div className="fi-sect-in">
                     {terkunci(kunciTulis)}
                     {u.groups.length === 0 ? (
-                        <MessageStrip tone="warn" title="Belum punya grup.">Akses mengikuti role lama ({labelRole(u.role)}). Tambahkan ke grup agar izinnya dari grup.</MessageStrip>
+                        <MessageStrip tone="warn" title="Belum punya grup.">Aksesnya masih mengikuti peran akun ({labelRole(u.role)}). Tambahkan ke grup agar izinnya dari grup.</MessageStrip>
                     ) : (
                         <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }} aria-label={`Grup ${u.name}`}>
                             {u.groups.map((g) => (
                                 <li key={g.id} className="fi-btnrow" style={{ borderBottom: "1px solid var(--line)", paddingBottom: 8 }}>
                                     <b>{g.name}</b>
                                     {g.id === u.primaryGroupId && <StatusBadge tone="info">{g.isPrimary && u.groups.length > 1 ? "★ Utama" : "★ Utama (satu-satunya grup)"}</StatusBadge>}
-                                    {g.isPreset && <span className="fi-tag">Preset</span>}
+                                    {g.isPreset && <span className="fi-tag">Bawaan</span>}
                                     <span className="fi-spacer" style={{ flex: 1 }} />
                                     {u.groups.length > 1 && !g.isPrimary && (
                                         <Button variant="tertiary" icon={<Star className="fi-icon" aria-hidden />} disabled={Boolean(kunciTulis)} disabledReason={kunciTulis}
@@ -207,7 +207,7 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
                                 {(a11y) => (
                                     <select {...a11y} className="fi-input" value={tambahId} disabled={Boolean(kunciGrup)} onChange={(e) => setTambahId(e.target.value)}>
                                         <option value="">{calon.length ? "Pilih grup…" : "Sudah anggota semua grup"}</option>
-                                        {calon.map((g) => <option key={g.id} value={g.id}>{g.name}{g.isPreset ? " (preset)" : ""}</option>)}
+                                        {calon.map((g) => <option key={g.id} value={g.id}>{g.name}{g.isPreset ? " (bawaan)" : ""}</option>)}
                                     </select>
                                 )}
                             </FormField>
@@ -229,7 +229,7 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
                     {terkunci(kunciTulis)}
                     {kunciSetengah && (
                         <MessageStrip tone="warn" title="User ini belum selesai dibuat.">
-                            Pembuatannya gagal sebagian dan dibiarkan nonaktif (tidak bisa masuk). Minta IT Support menghapusnya (id {u.id}), lalu buat ulang. Jangan diaktifkan.
+                            Pembuatannya gagal di tengah jalan, jadi akun ini nonaktif dan tidak bisa masuk. Minta IT Support menghapusnya (id {u.id}), lalu buat ulang. Jangan diaktifkan.
                         </MessageStrip>
                     )}
                     <KeyValues items={[
@@ -242,7 +242,7 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
                             onClick={() => buka({ jenis: "status" })}>{st?.aktif ? "Nonaktifkan…" : "Aktifkan…"}</Button>
                     </div>
                     {!kunciTulis && terkunci(kunciSetengah)}
-                    <p className="fi-small fi-subtle">Untuk mencabut akses, pakai Nonaktifkan; grup dan riwayatnya tetap. Atur sandi dan Nonaktifkan mengakhiri semua sesi user itu.</p>
+                    <p className="fi-small fi-subtle">Untuk mencabut akses, pakai Nonaktifkan; grup dan riwayatnya tetap. Atur sandi dan Nonaktifkan mengeluarkan user itu dari semua perangkat.</p>
                 </div>
             </Section>
 
@@ -264,7 +264,7 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
     return (
         <div className="fi-page" style={{ paddingBottom: 0 }}>
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">User dan Izin</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Pengaturan</span></li><li><span aria-current="page">User dan Izin</span></li></ol></nav>
                 <div className="fi-page-bar">
                     <h1>User dan Izin</h1>
                     <span className="fi-spacer" />
@@ -274,16 +274,16 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
                 <p>Grup, keamanan akun, dan riwayat setiap orang. Izin tiap grup diatur di Kelola Akses Grup.</p>
             </header>
             {!bolehKelola && (
-                <MessageStrip tone="info" title="Baca-saja.">
-                    Akun Anda punya izin Lihat user (users.view). Membuat user, mengubah grup, sandi, dan status butuh Kelola user (users.manage); tombolnya terkunci.
+                <MessageStrip tone="info" title="Hanya bisa dilihat.">
+                    Akun Anda punya izin Lihat user. Membuat user serta mengubah grup, sandi, dan status butuh izin Kelola user.
                 </MessageStrip>
             )}
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.teks} onClose={() => setPesan(null)} />}
             {daftar.status === "galat" && daftar.data && (
-                <MessageStrip tone="neg" title="Gagal memuat ulang user.">{daftar.error} Yang tampil hasil sebelumnya; aksi tulis terkunci. <Button variant="tertiary" onClick={cobaLagi}>Coba lagi</Button></MessageStrip>
+                <MessageStrip tone="neg" title="Gagal memuat ulang user.">{daftar.error} Yang tampil hasil sebelumnya; belum bisa mengubah apa pun. <Button variant="tertiary" onClick={cobaLagi}>Coba lagi</Button></MessageStrip>
             )}
             <div className="fi-panel" style={{ padding: 0, overflow: "clip" }}>
-                <FilterBar title="Saringan" activeCount={(saringGrup ? 1 : 0) + (saringStatus !== "aktif" ? 1 : 0)} onReset={() => { setSaringGrup(""); setSaringStatus("aktif"); }}
+                <FilterBar title="Filter" activeCount={(saringGrup ? 1 : 0) + (saringStatus !== "aktif" ? 1 : 0)} onReset={() => { setSaringGrup(""); setSaringStatus("aktif"); }}
                     search={<FormField label="Cari">{(a11y) => <input {...a11y} className="fi-input" type="search" placeholder="Nama atau email" value={cari} onChange={(e) => setCari(e.target.value)} />}</FormField>}
                     fields={<>
                         <FormField label="Grup">{(a11y) => <select {...a11y} className="fi-input" value={saringGrup} onChange={(e) => setSaringGrup(e.target.value)}><option value="">Semua grup</option>{namaGrup.map((n) => <option key={n}>{n}</option>)}</select>}</FormField>
@@ -306,7 +306,7 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
                 facts={[
                     ["Masuk", "Dengan email dan sandi ini; tanpa email aktivasi"],
                     ["Sandi", "Beri tahu langsung ke user; tidak wajib diganti saat masuk"],
-                    ["Role identitas", roleDariGrup(buatUtama ?? null) ?? "viewer"],
+                    ["Peran akun", roleDariGrup(buatUtama ?? null) ?? "viewer"],
                     ["Riwayat", "Pembuatan tercatat tanpa isi sandi"],
                 ]}
                 onConfirm={() => jalankan(async () => {
@@ -340,10 +340,10 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
                     </ul>
                 </fieldset>
                 {buat.grupIds.length > 1 && (
-                    <FormField label="Grup utama (★)" help="Opsional. Menentukan Beranda; grup preset juga menurunkan role identitas.">
+                    <FormField label="Grup utama (★)" help="Opsional. Menentukan isi Beranda; grup bawaan juga menentukan peran akun.">
                         {(a11y) => (
                             <select {...a11y} className="fi-input" value={buat.utamaId} onChange={(e) => setBuat({ ...buat, utamaId: e.target.value })}>
-                                <option value="">Tanpa bintang (Beranda gabungan izin)</option>
+                                <option value="">Tanpa bintang (Beranda mengikuti semua izinnya)</option>
                                 {buat.grupIds.map((id) => <option key={id} value={id}>{grupList.find((g) => g.id === id)?.name ?? id}</option>)}
                             </select>
                         )}
@@ -356,15 +356,15 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
                 confirmLabel="Simpan sandi" confirmDisabled={kunciTulis ?? alasanSandi} alasanTerlihat
                 facts={[
                     ["Tanpa email", "Beri tahu sandi langsung ke user; tidak wajib diganti saat masuk"],
-                    ["Akibat", "Semua sesi user ini diakhiri (keluar dari semua perangkat)"],
+                    ["Akibat", "User ini dikeluarkan dari semua perangkat"],
                     ["Riwayat", "Tercatat tanpa isi sandi"],
                 ]}
                 onConfirm={() => jalankan(async () => {
                     if (!u) return "";
                     const r = await tulisAdmin<{ sessionsRevoked: number }>(`/api/admin/users/${u.id}/password`, "POST", { password: sandiRef.current?.value ?? "" });
-                    return `Sandi ${u.name} diatur; ${r.sessionsRevoked} sesi diakhiri. Beri tahu sandinya langsung ke ${u.name}.`;
+                    return `Sandi ${u.name} diatur; ${r.sessionsRevoked} login diakhiri. Beri tahu sandinya langsung ke ${u.name}.`;
                 })}>
-                {diriSendiri && <MessageStrip tone="warn" title="Ini akun Anda sendiri.">Sesi Anda juga diakhiri. Anda harus masuk lagi dengan sandi baru.</MessageStrip>}
+                {diriSendiri && <MessageStrip tone="warn" title="Ini akun Anda sendiri.">Anda juga ikut keluar dan harus masuk lagi dengan sandi baru.</MessageStrip>}
                 <SandiGanda masuk={sandiRef} onUbah={setAlasanSandi} />
             </ConfirmDialog>
 
@@ -372,9 +372,9 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
                 tone={st?.aktif ? "negative" : "primary"} title={st?.aktif ? `Nonaktifkan ${u?.name ?? ""}?` : `Aktifkan ${u?.name ?? ""}?`}
                 confirmLabel={st?.aktif ? "Nonaktifkan" : "Aktifkan"} alasanTerlihat
                 confirmDisabled={kunciTulis ?? kunciSetengah ?? (st?.aktif && diriSendiri ? "Anda tidak bisa menonaktifkan akun sendiri"
-                    : !st?.aktif && u?.groups.length === 0 ? `Tambahkan ${u?.name} ke grup dulu (user aktif tanpa grup jatuh ke akses role lama)` : undefined)}
+                    : !st?.aktif && u?.groups.length === 0 ? `Tambahkan ${u?.name} ke grup dulu; user aktif tidak boleh tanpa grup` : undefined)}
                 facts={st?.aktif ? [
-                    ["Akibat", "Tidak bisa masuk; sesi di semua perangkat diakhiri"],
+                    ["Akibat", "Dikeluarkan dari semua perangkat dan tidak bisa masuk lagi"],
                     ["Data", "User tidak dihapus; grup dan riwayat tetap"],
                     ["Kembali", "Bisa diaktifkan lagi kapan saja"],
                 ] : [
@@ -387,7 +387,7 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
                     const r = await tulisAdmin<{ changed: boolean; active: boolean; sessionsRevoked: number }>(`/api/admin/users/${u.id}/status`, "POST",
                         { active: !st.aktif, ...(st.aktif && alasan ? { reason: alasan } : {}) }, { aktivasi: !st.aktif });
                     if (!r.changed) return `${u.name} sudah ${r.active ? "aktif" : "nonaktif"}; tidak ada yang berubah.`;
-                    return r.active ? `${u.name} diaktifkan.` : `${u.name} dinonaktifkan; ${r.sessionsRevoked} sesi diakhiri.`;
+                    return r.active ? `${u.name} diaktifkan.` : `${u.name} dinonaktifkan; ${r.sessionsRevoked} login diakhiri.`;
                 })}>
                 {st?.aktif && (
                     <FormField label="Alasan (opsional)" help="Maksimal 200 karakter; tampil di status dan riwayat.">
@@ -400,9 +400,9 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
                 title={dialog?.jenis === "bintang" && dialog.grupId ? `Jadikan ${dGrup?.name ?? ""} grup utama ${u?.name ?? ""}?` : `Lepas bintang ${bintangLama?.name ?? ""} dari ${u?.name ?? ""}?`}
                 confirmDisabled={kunciTulis} alasanTerlihat
                 facts={prBintang ? [
-                    ["Beranda", prBintang.utama ? `Mengikuti ${prBintang.utama.name}` : "Gabungan izin (tanpa grup utama)"],
+                    ["Beranda", prBintang.utama ? `Mengikuti ${prBintang.utama.name}` : "Mengikuti semua izinnya (tanpa grup utama)"],
                     ["Izin", "Tidak berubah: tetap gabungan semua grup"],
-                    ["Role identitas", prBintang.berubah ? `${labelRole(u?.role)} → ${labelRole(prBintang.role)}` : "Tidak berubah"],
+                    ["Peran akun", prBintang.berubah ? `${labelRole(u?.role)} → ${labelRole(prBintang.role)}` : "Tidak berubah"],
                 ] : undefined}
                 onConfirm={() => jalankan(async () => {
                     if (!u || dialog?.jenis !== "bintang") return "";
@@ -411,7 +411,7 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
                         ? await tulisAdmin<{ changed: boolean; role: string | null; roleChanged: boolean }>(url, "PUT", { groupId: dialog.grupId })
                         : await tulisAdmin<{ changed: boolean; role: string | null; roleChanged: boolean }>(url, "DELETE");
                     if (!r.changed) return "Tidak ada yang berubah.";
-                    const role = r.roleChanged ? ` Role identitas kini ${labelRole(r.role)}.` : "";
+                    const role = r.roleChanged ? ` Peran akun kini ${labelRole(r.role)}.` : "";
                     return dialog.grupId ? `Grup utama ${u.name}: ${dGrup?.name ?? ""}.${role}` : `Bintang ${bintangLama?.name ?? ""} dilepas dari ${u.name}.${role}`;
                 })}>
                 {prBintang?.berubah && <PeringatanRole dari={u?.role ?? null} ke={prBintang.role} />}
@@ -421,10 +421,10 @@ export default function Pengguna({ permKeys, aktorId }: { permKeys: string[]; ak
             <ConfirmDialog open={dialog?.jenis === "tambah" && Boolean(u && calonPilih)} onClose={() => setDialog(null)} tag="Grup"
                 title={`Tambahkan ${u?.name ?? ""} ke ${calonPilih?.name ?? ""}?`} confirmLabel="Tambahkan" confirmDisabled={kunciGrup} alasanTerlihat
                 facts={u && calonPilih ? [
-                    ["Grup", `${calonPilih.name}${calonPilih.isPreset ? " (preset)" : ""}`],
-                    ["Izin yang didapat", `${calonPilih.permCount} kunci izin grup ini; izin user = gabungan semua grupnya`],
-                    ["Role identitas", prTambah?.berubah ? `${labelRole(u.role)} → ${labelRole(prTambah.role)}` : "Tidak berubah"],
-                    ["Berlaku", "Pada permintaan berikutnya; tidak perlu masuk ulang"],
+                    ["Grup", `${calonPilih.name}${calonPilih.isPreset ? " (bawaan)" : ""}`],
+                    ["Izin yang didapat", `${calonPilih.permCount} izin dari grup ini; izin user = gabungan semua grupnya`],
+                    ["Peran akun", prTambah?.berubah ? `${labelRole(u.role)} → ${labelRole(prTambah.role)}` : "Tidak berubah"],
+                    ["Berlaku", "Begitu user membuka halaman berikutnya; tidak perlu masuk ulang"],
                     ["Riwayat", "Tercatat di riwayat user dan grup"],
                 ] : undefined}
                 onConfirm={async () => { await tambahKeGrup(); setDialog(null); }} />

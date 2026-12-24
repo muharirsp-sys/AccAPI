@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ ok: false, error: "Akses validasi batch tidak diizinkan" }, { status: 403 });
     }
     const id = (request.nextUrl.searchParams.get("id") ?? "").trim();
-    if (!id) return NextResponse.json({ ok: false, error: "Parameter id wajib diisi" }, { status: 400 });
+    if (!id) return NextResponse.json({ ok: false, error: "Pilih batch dulu." }, { status: 400 });
 
     const [batch] = await db.select().from(principalOrderBatch).where(eq(principalOrderBatch.id, id));
     if (!batch) return NextResponse.json({ ok: false, error: "Batch tidak ditemukan" }, { status: 404 });
@@ -212,7 +212,7 @@ export async function POST(request: NextRequest) {
         } catch (error) {
             // Gagal menyegarkan BUKAN alasan membatalkan validasi: harga lama tetap dipakai
             // dan barisnya tetap tertahan bila berselisih — gagal tertutup, seperti biasa.
-            priceRefresh = { ok: false, error: error instanceof Error ? error.message : "penyegaran harga gagal" };
+            priceRefresh = { ok: false, error: error instanceof Error ? error.message : "harga gagal dimuat ulang" };
         }
     }
 

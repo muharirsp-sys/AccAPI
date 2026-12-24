@@ -394,7 +394,7 @@ export async function aturSapuan(jenis: Jenis, aktif: boolean, alasan: string, a
         await tulisJejak(tx, "kasus_sapuan", jenis, aktif ? "nyala" : "jeda", a, { alasan, dilihat });
     });
     if (aktif) {
-        const h = await sapu(jenis, kini, undefined, { maks: Math.max(BARU_MAKS, dilihat) }).catch((e) => { console.error(`[kasus] pemeriksaan ${jenis} gagal`, sebabGalat(e)); return tolak(502, "Pemeriksaan sudah menyala, tetapi putaran pertamanya gagal. Sebabnya tertulis di daftar pemeriksaan."); });
+        const h = await sapu(jenis, kini, undefined, { maks: Math.max(BARU_MAKS, dilihat) }).catch((e) => { console.error(`[kasus] pemeriksaan ${jenis} gagal`, sebabGalat(e)); return tolak(502, "Pemeriksaan sudah menyala, tetapi pemeriksaan pertamanya gagal. Sebabnya tertulis di daftar pemeriksaan."); });
         if ("galat" in h) return h;
     }
     return { aktif };

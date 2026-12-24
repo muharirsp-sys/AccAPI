@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
     const sampai = (request.nextUrl.searchParams.get("sampai") ?? "").trim() || dari;
     const selisih = (Date.parse(sampai) - Date.parse(dari)) / 86400_000;
     if (!(selisih >= 0 && selisih < MAKS_HARI)) {
-        return NextResponse.json({ ok: false, error: `Rentang tanggal tidak valid; paling lama ${MAKS_HARI} hari (YYYY-MM-DD)` }, { status: 400 });
+        return NextResponse.json({ ok: false, error: `Rentang tanggal tidak benar; paling lama ${MAKS_HARI} hari` }, { status: 400 });
     }
     try {
         const so = ringkasSo(await tarikLaporan({ ...LAPORAN_SO, dari, sampai }));

@@ -58,7 +58,8 @@ export function cariPanduan(tanya: string, resmi: readonly Artikel[] = [], amban
 }
 
 export function cariMenu(cari: string, boleh: (href: string) => boolean): { label: string; href: string }[] {
-    const q = kataPenting(cari), item = [HOME_ITEM, ...WORKSPACE_GROUPS.flatMap((g) => g.items)].filter((m) => boleh(m.href));
+    // Ejaan sambung yang lama tetap menemukan menunya sesudah nama menu ditulis "Antar Bagian".
+    const q = kataPenting(cari.replace(/antarbagian/gi, "antar bagian")), item = [HOME_ITEM, ...WORKSPACE_GROUPS.flatMap((g) => g.items)].filter((m) => boleh(m.href));
     if (!q.length) return [];
     return item.map((m) => ({ m, n: q.filter((k) => kataPenting(`${m.name} ${m.href.replaceAll("/", " ")} ${m.href === "/" ? "dashboard" : ""}`).some((x) => mirip(x, k))).length })).filter((x, _, semua) => x.n > 0 && x.n === Math.max(...semua.map((y) => y.n)))
         .sort((a, z) => z.n - a.n || a.m.name.length - z.m.name.length).slice(0, 5).map((x) => ({ label: x.m.name, href: x.m.href }));

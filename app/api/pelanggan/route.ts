@@ -33,8 +33,8 @@ export async function GET(req: Request) {
     if (g.response) return g.response;
     const q = new URL(req.url).searchParams, hariIni = witaToday();
     try {
-        if (q.get("grup") !== null) return g.perms.has(IZIN_PEL.sahkan) ? jawab(await pel.daftarGrup()) : galat(403, "Anda belum diberi izin mengesahkan kelompok toko.");
-        if (q.get("hasil") !== null) return g.perms.has(IZIN_PEL.semua) ? jawab(await hasilPeluang(hariIni)) : galat(403, "Hasil peluang hanya untuk pemegang izin semua divisi.");
+        if (q.get("grup") !== null) return g.perms.has(IZIN_PEL.sahkan) ? jawab(await pel.daftarGrup()) : galat(403, "Anda belum diberi izin menyetujui kelompok toko.");
+        if (q.get("hasil") !== null) return g.perms.has(IZIN_PEL.semua) ? jawab(await hasilPeluang(hariIni)) : galat(403, "Hasil peluang hanya untuk yang punya izin semua divisi.");
         const c = await pel.cakupanPelanggan(g.session, g.perms), cari = q.get("q"), no = q.get("no"), daftar = q.get("daftar");
         if (q.get("principal") !== null) return jawab({ rows: (await pel.daftarDivisi(SEMUA)).filter((d) => !c.divisi?.includes(d)) }); // principal lain, bukan tugasnya sendiri
         if (cari !== null) return jawab({ rows: await pel.cariToko(cari, c) });
@@ -52,7 +52,7 @@ export async function POST(req: Request) {
     const b = await req.json().catch(() => null) as Record<string, unknown> | null, aksi = teks(b?.aksi), sahkan = g.perms.has(IZIN_PEL.sahkan);
     const id = typeof b?.id === "number" && Number.isSafeInteger(b.id) ? b.id : 0;
     if (!b || !["catatan_tambah", "catatan_tarik", "peluang_usul", "grup_putus", "grup_cocok"].includes(aksi)) return galat(400, "Tindakan tidak dikenal.");
-    if (aksi.startsWith("grup_") && !sahkan) return galat(403, "Anda belum diberi izin mengesahkan kelompok toko.");
+    if (aksi.startsWith("grup_") && !sahkan) return galat(403, "Anda belum diberi izin menyetujui kelompok toko.");
     try {
         // Kelompok toko: jejaknya ditulis bersama putusannya (lib/pelanggan/db). Di sini datanya sudah tersimpan dan barisnya sendiri menyimpan siapa dan kapan,
         // jadi jejak tambahan yang gagal hanya masuk log, bukan dilaporkan sebagai "belum tersimpan".

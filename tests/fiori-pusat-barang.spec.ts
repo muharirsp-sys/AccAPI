@@ -129,9 +129,9 @@ test("ganti nama: tertahan sampai semua gudang beres, menyebut akibatnya, dan ya
     await dialog.getByLabel("Alasan").fill("Catatan sudah diisi kembali");
     await dialog.getByRole("button", { name: "Tandai beres" }).click();
     await expect(dialog).toHaveCount(0);
-    await main.getByRole("button", { name: "Sahkan SHAMPOO CONTOH NEW 70ML 48BTL" }).first().click();
+    await main.getByRole("button", { name: "Setujui SHAMPOO CONTOH NEW 70ML 48BTL" }).first().click();
     await expect(dialog.getByText("Satuan PCS, 48 per karton")).toBeVisible();
-    await dialog.getByRole("button", { name: "Sahkan", exact: true }).click();
+    await dialog.getByRole("button", { name: "Setujui", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     expect(kirim.at(-1)).toMatchObject({ aksi: "kemasan_putus", id: 7, keputusan: "sah" });
 });
@@ -148,9 +148,9 @@ test("katalog: unggah masuk sebagai usulan; hubungan diputus sekaligus; menolak 
     await main.getByRole("button", { name: "Tolak 2…" }).click();
     await expect(dialog.getByRole("button", { name: "Tolak", exact: true })).toBeDisabled();
     await dialog.getByRole("button", { name: "Batal" }).click();
-    await main.getByRole("button", { name: "Sahkan 2…" }).click();
-    await dialog.getByRole("button", { name: "Sahkan", exact: true }).click();
-    await expect(main.getByText("2 hubungan disahkan.")).toBeVisible();
+    await main.getByRole("button", { name: "Setujui 2…" }).click();
+    await dialog.getByRole("button", { name: "Setujui", exact: true }).click();
+    await expect(main.getByText("2 hubungan disetujui.")).toBeVisible();
     expect(kirim.at(-1)).toMatchObject({ aksi: "relasi_putus", id: [1, 2], keputusan: "sah" });
     await page.screenshot({ path: "test-results/pusat-barang-katalog.png", fullPage: true });
 });
@@ -162,7 +162,7 @@ test("izin lihat saja: tanpa tombol tindakan; kosong dan galat dijelaskan; ponse
     await expect(main.getByRole("button", { name: /Hubungkan|Hapus|Cek K-9/ })).toHaveCount(0);
     await main.getByRole("button", { name: /^Katalog/ }).click();
     await expect(main.getByText("Hubungan produk belum bisa ditampilkan")).toBeVisible();
-    await expect(main.getByRole("button", { name: /Unggah|Sahkan|Tolak/ })).toHaveCount(0);
+    await expect(main.getByRole("button", { name: /Unggah|Setujui|Tolak/ })).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
     for (const b of [/^Perlu dibereskan/, /^Barang baru/, /^Kemasan dan/, /^Katalog/]) {
         await main.getByRole("button", { name: b }).click();

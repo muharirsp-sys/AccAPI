@@ -62,11 +62,11 @@ export type DaftarKasus = Awaited<ReturnType<typeof daftarKasus>>;
 export function uraiTindakan(raw: unknown): { id: number; aksi: "catatan" | "selesai"; alasan: string } {
     const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
     const salah = (field: string, pesan: string) => new GalatKasir(400, "INPUT_SALAH", pesan, { field });
-    if (!Number.isSafeInteger(r.id) || (r.id as number) <= 0) throw salah("id", "Kasus wajib dipilih.");
-    if (r.aksi !== "catatan" && r.aksi !== "selesai") throw salah("aksi", "aksi wajib \"catatan\" atau \"selesai\".");
+    if (!Number.isSafeInteger(r.id) || (r.id as number) <= 0) throw salah("id", "Pilih kasus dulu.");
+    if (r.aksi !== "catatan" && r.aksi !== "selesai") throw salah("aksi", "Tindakan tidak dikenal. Muat ulang halaman.");
     const alasan = typeof r.alasan === "string" ? r.alasan.trim() : "";
     const n = [...alasan].length;
-    if (n < ALASAN_BUKA_MIN || n > PENJELASAN_MAKS) throw salah("alasan", `Penjelasan wajib ${ALASAN_BUKA_MIN} sampai ${PENJELASAN_MAKS} huruf.`);
+    if (n < ALASAN_BUKA_MIN || n > PENJELASAN_MAKS) throw salah("alasan", `Isi penjelasan ${ALASAN_BUKA_MIN} sampai ${PENJELASAN_MAKS} karakter.`);
     return { id: r.id as number, aksi: r.aksi, alasan };
 }
 

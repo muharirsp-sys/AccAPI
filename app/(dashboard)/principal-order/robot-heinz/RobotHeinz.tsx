@@ -57,7 +57,7 @@ function hasilPutaran(r: Riwayat, langkah: Data["langkah"]) {
     if (dijalankan.length < langkah.length) return `Berhenti di ${dijalankan.at(-1)?.judul ?? langkah[0]?.judul}`;
     const galat = dijalankan.filter((l) => r[l.kode] === null).map((l) => l.judul);
     const ada = dijalankan.filter((l) => Number(r[l.kode]) > 0).map((l) => `${l.judul} ${r[l.kode]}`);
-    return [...ada, ...(galat.length ? [`galat di ${galat.join(", ")}`] : [])].join(" · ") || "Tidak ada yang menunggu";
+    return [...ada, ...(galat.length ? [`gagal di ${galat.join(", ")}`] : [])].join(" · ") || "Tidak ada yang menunggu";
 }
 
 function FormAkun({ onTersimpan, onBatal }: { onTersimpan: () => void; onBatal?: () => void }) {
@@ -69,7 +69,7 @@ function FormAkun({ onTersimpan, onBatal }: { onTersimpan: () => void; onBatal?:
     const [sibuk, setSibuk] = useState(false);
     const [galat, setGalat] = useState<Kabar | null>(null);
     const kurang = !user.trim() || !pass ? "Isi user dan password Dome dulu"
-        : beda && (!userServer.trim() || !passServer) ? "Isi user dan password pintu server, atau hilangkan centangnya" : undefined;
+        : beda && (!userServer.trim() || !passServer) ? "Isi user dan password login pertama, atau hilangkan centangnya" : undefined;
 
     const simpan = async () => {
         setSibuk(true);
@@ -93,14 +93,14 @@ function FormAkun({ onTersimpan, onBatal }: { onTersimpan: () => void; onBatal?:
             </div>
             <label className="fi-check">
                 <input type="checkbox" checked={beda} onChange={(e) => setBeda(e.target.checked)} />
-                Kotak login peramban sebelum halaman Dome memakai user lain
+                Dome meminta login dua kali, dan login pertama memakai user lain
             </label>
             {beda && (
                 <div className="fi-formgrid">
-                    <FormField label="User pintu server" required>
+                    <FormField label="User login pertama" required>
                         {(a) => <input {...a} className="fi-input" autoComplete="off" value={userServer} onChange={(e) => setUserServer(e.target.value)} />}
                     </FormField>
-                    <FormField label="Password pintu server" required>
+                    <FormField label="Password login pertama" required>
                         {(a) => <input {...a} className="fi-input" type="password" autoComplete="new-password" value={passServer} onChange={(e) => setPassServer(e.target.value)} />}
                     </FormField>
                 </div>
@@ -135,9 +135,9 @@ export default function RobotHeinz({ bolehUbah, bolehAntre }: { bolehUbah: boole
     const terakhir = new Map((d?.terakhir?.langkah ?? []).map((satu) => [satu.kode, satu]));
     const baris: Langkah[] = (d?.langkah ?? []).map((satu) => ({ ...satu, ...terakhir.get(satu.kode) }));
     const terekam = (kode: string) => (d?.contoh ?? []).filter((nama) => nama.startsWith(`${kode}_`)).length;
-    const menunggu = (satu: Langkah) => satu.galat ? <StatusBadge tone="neg">galat</StatusBadge>
+    const menunggu = (satu: Langkah) => satu.galat ? <StatusBadge tone="neg">gagal</StatusBadge>
         : typeof satu.menunggu === "number" ? <span className="fi-tnum">{satu.menunggu}</span>
-        : <span className="fi-subtle" title="Tidak dijalankan pada putaran terakhir">-</span>;
+        : <span className="fi-subtle" title="Tidak dijalankan di proses terakhir">-</span>;
     // Galat yang menghentikan putaran sudah dijelaskan di strip atas tabel; sel catatan hanya untuk galat langkah itu sendiri.
     const catatan = (satu: Langkah) => satu.galat && satu.galat !== d?.terakhir?.berhenti ? satu.galat : "";
     const loginDitolak = Boolean(d?.terakhir?.berhenti && /menolak login/.test(d.terakhir.berhenti));
@@ -147,7 +147,7 @@ export default function RobotHeinz({ bolehUbah, bolehAntre }: { bolehUbah: boole
         if (!d) return <ErrorState message={data.error} onRetry={muatUlang} />;
         if (!d.akun) {
             return (
-                <Section title="Hubungkan akun Dome" subtitle="cukup sekali, password disimpan terenkripsi">
+                <Section title="Hubungkan akun Dome" subtitle="cukup sekali, password disimpan dengan aman">
                     <div className="fi-sect-in">
                         {bolehUbah
                             ? <FormAkun onTersimpan={muatUlang} />
@@ -160,7 +160,7 @@ export default function RobotHeinz({ bolehUbah, bolehAntre }: { bolehUbah: boole
         return (
             <>
                 {d.terakhir?.berhenti && (
-                    <MessageStrip tone="neg" title={`Putaran ${jam(d.terakhir.waktu)} berhenti sebelum selesai.`}>
+                    <MessageStrip tone="neg" title={`Proses ${jam(d.terakhir.waktu)} berhenti sebelum selesai.`}>
                         {d.terakhir.berhenti}{loginDitolak && bolehUbah ? " Ganti akun di bagian bawah, atau tekan Baca sekarang untuk mencoba lagi." : ""}
                     </MessageStrip>
                 )}
@@ -173,22 +173,22 @@ export default function RobotHeinz({ bolehUbah, bolehAntre }: { bolehUbah: boole
                     columns={[
                         { key: "judul", header: "Langkah", cell: (r) => r.judul },
                         { key: "menunggu", header: "Menunggu", align: "end", cell: menunggu },
-                        { key: "terekam", header: "Form terekam", secondary: true, cell: (r) => terekam(r.kode) ? "Ya" : "Belum" },
+                        { key: "terekam", header: "Contoh form tersimpan", secondary: true, cell: (r) => terekam(r.kode) ? "Ya" : "Belum" },
                         { key: "catatan", header: "Catatan", secondary: true, cell: (r) => <span className="fi-small">{catatan(r)}</span> },
                     ]}
                     rows={d.terakhir ? baris : []} rowKey={(r) => r.kode}
-                    mobileItem={(r) => <ListItem doc={r.judul} meta={catatan(r) || `Form terekam: ${terekam(r.kode) ? "ya" : "belum"}`} amount={menunggu(r)} />}
-                    empty={{ title: "Antrean belum pernah dibaca", message: "Tekan Baca sekarang, atau tunggu putaran terjadwal berikutnya (tiap 10 menit, 07.00 sampai 21.00 WITA)." }}
+                    mobileItem={(r) => <ListItem doc={r.judul} meta={catatan(r) || `Contoh form tersimpan: ${terekam(r.kode) ? "ya" : "belum"}`} amount={menunggu(r)} />}
+                    empty={{ title: "Antrean belum pernah dibaca", message: "Tekan Baca sekarang, atau tunggu proses terjadwal berikutnya (tiap 10 menit, 07.00 sampai 21.00 WITA)." }}
                 />
                 <ResponsiveTable<Riwayat>
-                    title="Riwayat putaran" count={d.riwayat.length}
+                    title="Riwayat proses" count={d.riwayat.length}
                     columns={[
                         { key: "waktu", header: "Waktu", cell: (r) => <span className="fi-tnum">{jam(r.waktu)}</span> },
                         { key: "hasil", header: "Hasil", cell: (r) => hasilPutaran(r, d.langkah) },
                     ]}
                     rows={d.riwayat} rowKey={(r) => r.waktu}
                     mobileItem={(r) => <ListItem doc={jam(r.waktu)} meta={hasilPutaran(r, d.langkah)} />}
-                    empty={{ title: "Belum ada putaran", message: "Putaran terjadwal pertama tercatat di sini." }}
+                    empty={{ title: "Belum ada proses", message: "Proses terjadwal pertama tercatat di sini." }}
                 />
                 <Section title="Akun Dome" actions={bolehUbah && !gantiAkun ? <Button onClick={() => setGantiAkun(true)}>Ganti akun</Button> : undefined}>
                     <div className="fi-sect-in">
@@ -196,7 +196,7 @@ export default function RobotHeinz({ bolehUbah, bolehAntre }: { bolehUbah: boole
                             ? <FormAkun onTersimpan={() => { setGantiAkun(false); muatUlang(); }} onBatal={() => setGantiAkun(false)} />
                             : <KeyValues align="start" items={[
                                 ["User Dome", d.akun.user],
-                                ["Pintu server", d.akun.userServer || "sama dengan user Dome"],
+                                ["User login pertama", d.akun.userServer || "sama dengan user Dome"],
                                 ["Disimpan", d.akun.sumber === "web" ? `${jam(d.akun.diperbarui)}${d.akun.oleh ? `, oleh ${d.akun.oleh}` : ""}` : "dari pengaturan server"],
                             ]} />}
                     </div>
@@ -208,17 +208,17 @@ export default function RobotHeinz({ bolehUbah, bolehAntre }: { bolehUbah: boole
     return (
         <div className="fi-page">
             <header className="fi-page-head">
-                <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Penjualan</span></li><li><span aria-current="page">Robot Heinz</span></li></ol></nav>
+                <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Penjualan</span></li><li><span aria-current="page">Robot Heinz</span></li></ol></nav>
                 <div className="fi-page-bar">
                     <h1>Robot Heinz</h1>
-                    <StatusBadge tone={d?.proses.atur.aktif ? "pos" : "info"}>{d?.proses.atur.aktif ? "Robot Dome aktif" : "Mode baca"}</StatusBadge>
+                    <StatusBadge tone={d?.proses.atur.aktif ? "pos" : "info"}>{d?.proses.atur.aktif ? "Robot Dome aktif" : "Hanya membaca"}</StatusBadge>
                     <span className="fi-spacer" />
                     {bolehUbah && d?.akun && (
                         <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={membaca} disabled={membaca} disabledReason={membaca ? "Sedang membaca Dome" : undefined}
                             onClick={() => void bacaSekarang()}>Baca sekarang</Button>
                     )}
                 </div>
-                <p>Robot mengerjakan Dome dari cek kredit sampai despatch, lalu mengirim invoice-nya ke Antrean Faktur. Galat tampil di sini.</p>
+                <p>Robot mengerjakan Dome dari cek kredit sampai despatch, lalu mengirim invoice-nya ke Antrean Faktur. Bila ada yang gagal, sebabnya tampil di sini.</p>
             </header>
             {isi()}
             <FakturHeinz bolehAntre={bolehAntre} />

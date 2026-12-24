@@ -30,11 +30,11 @@ export async function POST(req: NextRequest) {
     try {
         form = await req.formData();
     } catch {
-        return NextResponse.json({ error: "Body harus multipart/form-data" }, { status: 400 });
+        return NextResponse.json({ error: "File tidak terbaca. Pilih file lagi, lalu unggah ulang." }, { status: 400 });
     }
     const file = form.get("file");
     if (!(file instanceof File)) {
-        return NextResponse.json({ error: "Field 'file' (xlsx export Accurate) wajib." }, { status: 400 });
+        return NextResponse.json({ error: "Pilih file export Accurate (.xlsx) dulu." }, { status: 400 });
     }
     const tanggal = String(form.get("tanggal") ?? "").trim();
 
@@ -180,7 +180,7 @@ export async function POST(req: NextRequest) {
         });
     } catch (e) {
         await client.query("ROLLBACK").catch(() => {});
-        return NextResponse.json({ error: "Gagal menyimpan pool", detail: String(e) }, { status: 500 });
+        return NextResponse.json({ error: "Gagal menyimpan nota ke daftar tunggu", detail: String(e) }, { status: 500 });
     } finally {
         client.release();
     }

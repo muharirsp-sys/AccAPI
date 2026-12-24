@@ -284,7 +284,7 @@ test("galat daftar dan detail tidak tampil sebagai kosong; kosong dan saringan p
     await expect(antrean(page).getByRole("link")).toHaveCount(2);
     await main.locator(".fi-fbar-fields").getByLabel("Principal").selectOption("HEINZ");
     await expect(antrean(page).getByRole("link")).toHaveCount(1);
-    await expect(main.getByRole("list", { name: "Saringan aktif" })).toContainText("Principal: HEINZ ABC INDONESIA, PT");
+    await expect(main.getByRole("list", { name: "Filter aktif" })).toContainText("Principal: HEINZ ABC INDONESIA, PT");
 
     // Antrean kosong (server menjawab daftar kosong).
     kosong = true;
