@@ -2,7 +2,7 @@
  * Tujuan: Worklist Nota kanvas per salesman (Fiori S2): pilih dan tandai/lepas tanda, dialog "tandai semua nota salesman"
  *   (pengganti confirm browser), pernyataan nihil lewat dialog (pengganti kotak centang yang langsung tersimpan).
  * Caller: app/(dashboard)/rekapan-nota/kanvas/page.tsx.
- * Dependensi: GET|POST|DELETE|PATCH /api/rekapan-nota/kanvas; components/fiori/{core,interactive}; lib/rekapan-nota/ui; lib/beranda (witaToday); lib/tampil (KOSONG, waktuWita).
+ * Dependensi: GET|POST|DELETE|PATCH /api/rekapan-nota/kanvas; components/fiori/{core,interactive}; ../kirim; lib/rekapan-nota/ui; lib/beranda (witaToday); lib/tampil (KOSONG, waktuWita).
  * Main Functions: Kanvas.
  * Side Effects: HTTP baca/tulis nota_kanvas dan kanvas_nihil. Logic BL-57 tidak ditulis (varian berlabel).
  */
@@ -18,17 +18,15 @@ import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactiv
 import { witaToday } from "@/lib/beranda";
 import { ambil, tanggalPanjang, tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { KOSONG, waktuWita } from "@/lib/tampil";
+import { kirimJson } from "../kirim";
 
 type Nota = { no_nota: string; kode_salesman: string; salesman: string; customer: string | null; jumlah_baris: number; total_pcs: number; kanvas: boolean; terkunci: boolean | null; di_wave: boolean | null };
 type Nihil = { ditandai_at: string; catatan: string | null; oleh: string } | null;
 type Payload = { tanggal: string; jumlahNota: number; ditandai: number; nihil: Nihil; nota: Nota[] };
 type Dialog = "tandaiSemua" | "nihil" | "cabutNihil" | null;
 
-async function kirimJson(method: string, body: unknown) {
-    const res = await fetch("/api/rekapan-nota/kanvas", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown> & { error?: string; bentrok?: Array<{ no_nota: string; nama: string }>; terkunci?: Array<{ no_nota: string; nama: string }> };
-    return { ok: res.ok, status: res.status, payload };
-}
+type Jawab = { ditandai: string[]; dibatalkan: string[]; bentrok: Array<{ no_nota: string; nama: string }>; terkunci: Array<{ no_nota: string; nama: string }> };
+const kirim = (method: string, body: unknown) => kirimJson<Jawab>("/api/rekapan-nota/kanvas", method, body);
 
 export default function Kanvas({ permKeys }: { permKeys: string[] }) {
     const keys = useMemo(() => new Set(permKeys), [permKeys]);
@@ -66,14 +64,15 @@ export default function Kanvas({ permKeys }: { permKeys: string[] }) {
         if (!noNota.length) return;
         setSibuk("tandai"); setGalat(null); setPesan(null);
         try {
-            const r = await kirimJson("POST", { noNota });
+            const r = await kirim("POST", { noNota });
             if (!r.ok) {
                 const detail = (r.payload.bentrok ?? []).map((x) => `${x.no_nota} ada di Wave ${x.nama}`).join(", ");
-                const msg = `${r.payload.error ?? "Tidak ada nota yang ditandai."}${detail ? ` ${detail}.` : ""} Tidak ada nota yang ditandai.`;
+                const msg = `${r.payload.error ?? "Tanda belum tersimpan."}${detail ? ` ${detail}.` : ""}${r.pasti ? " Tidak ada nota yang ditandai." : ""}`;
+                muat();
                 if (dariDialog) throw new Error(msg);
                 setGalat(msg); return;
             }
-            const ditandai = (r.payload.ditandai as string[] | undefined) ?? [];
+            const ditandai = r.payload.ditandai ?? [];
             setPesan(`${ditandai.length} nota ditandai kanvas ${waktuWita(new Date())}: ${ditandai.join(", ")}. Keluar dari pool reguler dan menunggu wave kanvas.`);
             setDialog(null);
             // Tawaran sekali: bila semua yang ditandai dari satu salesman dan salesman itu masih punya nota reguler lain.
@@ -90,12 +89,12 @@ export default function Kanvas({ permKeys }: { permKeys: string[] }) {
         if (!bisaLepas.length) return;
         setSibuk("lepas"); setGalat(null); setPesan(null);
         try {
-            const r = await kirimJson("DELETE", { noNota: bisaLepas.map((n) => n.no_nota) });
+            const r = await kirim("DELETE", { noNota: bisaLepas.map((n) => n.no_nota) });
             if (!r.ok) {
                 const detail = (r.payload.terkunci ?? []).map((x) => `${x.no_nota} di Wave ${x.nama}`).join(", ");
-                setGalat(`${r.payload.error ?? "Tanda tidak dicabut."}${detail ? ` ${detail}.` : ""}`); return;
+                setGalat(`${r.payload.error ?? "Tanda tidak dicabut."}${detail ? ` ${detail}.` : ""}`); muat(); return;
             }
-            setPesan(`${((r.payload.dibatalkan as string[] | undefined) ?? []).length} tanda kanvas dicabut; notanya kembali ke pool reguler.`);
+            setPesan(`${(r.payload.dibatalkan ?? []).length} tanda kanvas dicabut; notanya kembali ke pool reguler.`);
             setPilih(new Set()); muat();
         } finally {
             setSibuk(null);
@@ -103,8 +102,8 @@ export default function Kanvas({ permKeys }: { permKeys: string[] }) {
     }
 
     async function setNihil(nihilBaru: boolean) {
-        const r = await kirimJson("PATCH", { tanggal, nihil: nihilBaru, catatan: nihilBaru ? catatanNihil.trim() || undefined : undefined });
-        if (!r.ok) throw new Error(r.payload.error ?? "Pernyataan tidak tersimpan.");
+        const r = await kirim("PATCH", { tanggal, nihil: nihilBaru, catatan: nihilBaru ? catatanNihil.trim() || undefined : undefined });
+        if (!r.ok) { muat(); throw new Error(r.payload.error ?? "Pernyataan tidak tersimpan."); }
         setDialog(null); setCatatanNihil(""); setGalat(null);
         setPesan(nihilBaru ? `Dicatat: tidak ada nota kanvas ${tanggalPendek(tanggal)}.` : "Pernyataan nihil dicabut; penandaan dibuka lagi.");
         muat();

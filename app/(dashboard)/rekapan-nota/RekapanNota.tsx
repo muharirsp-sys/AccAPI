@@ -3,7 +3,7 @@
  *   dialog Unggah file export dan Wave baru (pengganti panel atas + prompt browser).
  * Caller: app/(dashboard)/rekapan-nota/page.tsx.
  * Dependensi: GET /api/rekapan-nota/wave, GET /api/rekapan-nota/pool, POST /api/rekapan-nota/upload, POST /api/rekapan-nota/wave;
- *   components/fiori/{core,interactive}, lib/rekapan-nota/ui, lib/beranda (witaToday), lib/tampil (KOSONG, sebabHttp).
+ *   components/fiori/{core,interactive}, ./kirim (kirimJson), lib/rekapan-nota/ui, lib/beranda (witaToday), lib/tampil (KOSONG, sebabHttp).
  * Main Functions: RekapanNota.
  * Side Effects: HTTP baca/tulis di atas. Tidak ada localStorage. Hasil unggah melaporkan nota baru/sudah ada/berubah (BL-54);
  *   logic BL-55 belum ditulis (varian berlabel).
@@ -20,6 +20,7 @@ import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactiv
 import { witaToday } from "@/lib/beranda";
 import { WAVE_STATUS, ambil, tanggalPanjang, tanggalPendek, urutanBerikutnya, type WaveStatusKode } from "@/lib/rekapan-nota/ui";
 import { KOSONG, sebabHttp } from "@/lib/tampil";
+import { kirimJson } from "./kirim";
 
 type Wave = { id: number; tanggal: string; urutan: number; nama: string; tipe: string; status: WaveStatusKode; jumlah_nota: number; exception_open: number };
 type PoolRingkas = { jumlahNota: number; tanpaArea: number; disembunyikan: number; kanvasNihilOleh: string | null };
@@ -56,26 +57,23 @@ export default function RekapanNota({ permKeys }: { permKeys: string[] }) {
         const form = new FormData();
         form.append("file", berkas);
         form.append("tanggal", tanggalBerkas);
-        const res = await fetch("/api/rekapan-nota/upload", { method: "POST", body: form });
-        const payload = (await res.json().catch(() => ({}))) as UploadResult & { error?: string; tanggalTersedia?: string[] };
+        const { ok, pasti, status, payload } = await kirimJson<UploadResult & { tanggalTersedia: string[] }>("/api/rekapan-nota/upload", "POST", form);
         setDialog(null);
-        if (!res.ok) {
+        if (!ok) {
             // Galat tampil di halaman (daftar wave tetap terlihat); berkas tetap tersimpan sebagai draf.
-            setGalatUnggah({ pesan: payload.error ?? sebabHttp(res.status), tanggalTersedia: payload.tanggalTersedia });
+            setGalatUnggah({ pesan: payload.error ?? sebabHttp(status), tanggalTersedia: payload.tanggalTersedia });
+            if (!pasti) muat();
             return;
         }
-        setHasilUnggah(payload);
+        setHasilUnggah(payload as UploadResult);
         setBerkas(null);
         if (payload.tanggal && payload.tanggal !== tanggal) setTanggal(payload.tanggal); else muat();
     }
 
     async function buatWave() {
         const urutan = urutanBerikutnya(wave.data ?? [], tipeBaru);
-        const res = await fetch("/api/rekapan-nota/wave", {
-            method: "POST", headers: { "content-type": "application/json" },
-            body: JSON.stringify({ tanggal, urutan, nama: namaBaru.trim(), tipe: tipeBaru }),
-        });
-        if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Gagal membuat wave.");
+        const r = await kirimJson("/api/rekapan-nota/wave", "POST", { tanggal, urutan, nama: namaBaru.trim(), tipe: tipeBaru });
+        if (!r.ok) { if (!r.pasti) muat(); throw new Error(r.payload.error ?? "Gagal membuat wave."); }
         setDialog(null); setNamaBaru("");
         muat();
     }
