@@ -65,9 +65,9 @@ export default function ResetPasswordPage({ searchParams }: { searchParams: Prom
     if (keadaan === "tak-berlaku") {
         return (
             <>
-                <h1 ref={judulRef} tabIndex={-1} className="fi-title-1">Tautan tidak berlaku</h1>
-                <MessageStrip tone="warn">Tautan atur ulang sandi ini sudah kedaluwarsa, sudah dipakai, atau tidak lengkap.</MessageStrip>
-                <Link href="/forgot-password" className="fi-btn fi-btn--primary">Minta tautan baru</Link>
+                <h1 ref={judulRef} tabIndex={-1} className="fi-title-1">Link tidak berlaku</h1>
+                <MessageStrip tone="warn">Link atur ulang sandi ini sudah kedaluwarsa, sudah dipakai, atau tidak lengkap.</MessageStrip>
+                <Link href="/forgot-password" className="fi-btn fi-btn--primary">Minta link baru</Link>
                 <Link href="/login" className="fi-btn fi-btn--tertiary">Kembali ke halaman masuk</Link>
             </>
         );
