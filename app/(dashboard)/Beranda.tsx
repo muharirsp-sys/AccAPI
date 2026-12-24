@@ -106,7 +106,7 @@ export default function Beranda({ peringatanAccurate, peringatanKabar, permKeys,
                 </MessageStrip>
             )}
 
-            {profile?.id === "salesman" && canAccessPathWithKeys("/form-kontrol", keys) && <BerandaSales />}
+            {profile?.id === "salesman" && canAccessPathWithKeys("/form-kontrol", keys) && <><span data-lapangan hidden /><BerandaSales /></>}
 
             {tileIds.length > 0 && (
                 <section className="fi-home-blk" aria-labelledby="beranda-tugas">

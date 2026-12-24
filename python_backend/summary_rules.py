@@ -523,21 +523,12 @@ QUANTITY_TRIGGER = re.compile(r"(?:beli|pembelian|pengambilan|kelipatan|setiap)\
 ADA_AMBANG = re.compile(r"\bmin(?:imal|imum)?\b|lebih\s+dari|paling\s+sedikit|sedikitnya|sebanyak|di\s+atas|ke\s+atas"
                         r"|\bmulai\b|[>≥]|\brp\b\.?\s*\d", re.I)
 VALUE_TRIGGER = re.compile(r"(?:pembelian|belanja|minimal|minimum|min\.?|nilai|senilai|omz?et)\s*(?:sebesar\s*)?rp\.?\s*([\d.,]+)", re.I)
-# Ambang di samping "kelipatan 5 KRT": "minimal pembelian 40 KRT", "min. 40 karton", "beli 40 KRT".
-MINIMUM_KELIPATAN = re.compile(r"(?:\bmin(?:imal|imum)?\b\.?|\bbeli\b|\bpembelian\b|\bpengambilan\b)\s*(?:pembelian|pengambilan|order|beli)?"
-                               r"\s*(\d+(?:[.,]\d+)*)\s*([A-Za-z]*)", re.I)
-# Angka di kalimat kelipatan yang BUKAN ambang beli: batas atas ("maksimal pembelian 100 KRT", "s/d 100 KRT", "tidak berlaku di atas
-# 100 KRT"), hitungan selain barang ("minimal order 2 jenis varian", "pembelian 1 kali per toko"), dan tanggal mulai.
-_ANGKA_KATA = r"(?:rp\b\.?\s*)?\d[\d.,]*\s*[a-z]*"
-BUKAN_AMBANG = re.compile(
-    rf"(?:\bmaks(?:imal|imum)?\b\.?|\bmax(?:imal|imum)?\b\.?|\bpaling\s+banyak\b|\bsampai(?:\s+dengan)?\b|\bhingga\b|\bs/d\b)(?:\s+[a-z]+){{0,4}}?\s*{_ANGKA_KATA}"
-    rf"|\btidak\s+berlaku\b(?:\s+[a-z]+){{0,4}}?\s+(?:di\s*atas|lebih\s+dari)\s*{_ANGKA_KATA}"
-    r"|\b(?:min(?:imal|imum)?\b\.?|beli\b|pembelian\b|pengambilan\b)(?:\s+[a-z]+){0,3}?\s*\d+\s*"
-    r"(?:jenis|macam|varian|variant|rasa|aroma|sku|kali|faktur|nota|invoice|po|order|toko|outlet|hari|minggu|bulan)\b"
-    r"|\bmulai\s+(?:(?:tanggal|tgl)\b\.?\s*\d[\d/.-]*|\d{1,2}\s*(?:jan|feb|mar|apr|mei|jun|jul|agu|ags|agt|sep|okt|nov|des)[a-z]*)", re.I)
 PER_UNIT_MARKS = ("per satuan", "per unit", "masing-masing")
 PER_SATUAN = re.compile(r"(?:\bper\s+|/\s?)([a-z]+)", re.I)
-ISI_KEMASAN = re.compile(rf"\d[\d.,]*\s*(?:{'|'.join(sorted({*UNITS, *SATUAN_SURAT, *SATUAN_ASING}, key=len, reverse=True))})\s*(?:\bper\s+|/\s?)[A-Z]+", re.I)
+_KATA_SATUAN = "|".join(sorted({*UNITS, *SATUAN_SURAT, *SATUAN_ASING}, key=len, reverse=True))
+# Keterangan kemasan, bukan ambang dan bukan satuan potongan: "isi 24 pcs per karton", "24 pcs/karton", "isi per karton 24 pcs", "1 KRT = 24 PCS".
+ISI_KEMASAN = re.compile(rf"(?<![\w.,])\d[\d.,]*\s*(?:{_KATA_SATUAN})\s*(?:(?:\bper\s+|/\s?)(?:{_KATA_SATUAN})\b)|(?<![\w.,])\d[\d.,]*\s*[a-z]+\s*=\s*\d[\d.,]*\s*[a-z]+(?:\s*/\s?[a-z]+)?"
+                         rf"|\bisi\s*(?:(?:per\s+|/\s?)[a-z]+\s*:?\s*\d[\d.,]*(?:\s*(?:{_KATA_SATUAN})\b)?|:?\s*\d[\d.,]*(?:\s*(?:{_KATA_SATUAN})\b)?(?:\s*(?:per\s+|/\s?)[a-z]+)?)", re.I)
 NO_MINIMUM_MARKS = ("tidak ada minimum", "tanpa minimum", "tidak ada pembatasan", "tanpa pembatasan",
                     "tidak ada minimal", "tanpa minimal", "setiap pembelian", "tiap pembelian", "semua pembelian",
                     "setiap pengambilan", "tiap pengambilan", "semua pengambilan")
@@ -559,28 +550,83 @@ def satuan_surat(kata):
     return SATUAN_SURAT.get(kata) or (kata if kata in UNITS or kata in SATUAN_ASING else "PCS")
 
 
+# ── Kalimat "kelipatan N" ──
+_BULAN = r"(?:jan|feb|mar|apr|mei|jun|jul|agu|ags|agt|sep|okt|nov|des)[a-z]*"
+# Angka yang pasti bukan jumlah: ejaan "(dua)", tanggal, dan nama barang ("2IN1").
+_BUKAN_JUMLAH = re.compile(
+    r"\((?:\s*(?:se|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|puluh|belas|ratus|ribu|sepuluh|sebelas|seratus))+\s*\)"
+    r"|\b\d{4}-\d\d?-\d\d?\b|\b\d\d?[/.-]\d\d?[/.-]\d{2,4}\b"
+    rf"|\b(?:\d\d?\s*(?:-|–|s/d|sampai(?:\s+dengan)?)\s*)?\d\d?\s*{_BULAN}\b(?:\s+\d{{4}})?|\b{_BULAN}\s+\d{{4}}\b"
+    r"|\b(?:tanggal|tgl)\b\.?\s*\d\d?(?:\s*(?:-|–|s/d|sampai)\s*\d\d?)?\b|\b\d+[a-z]+\d+[a-z]*\b")
+_JENIS = r"(?:jenis|macam|varian|variant|rasa|aroma|sku|brand|merek|merk|flavou?r|ukuran|gramasi|kategori)\b"
+# Hitungan selain barang: "2 jenis varian", "1 kali per toko", "1x", "100%".
+_HITUNGAN = re.compile(rf"(?<![\w.,])\d+(?:[.,]\d+)*\s*(?:%|{_JENIS}|(?:kali|x|faktur|nota|invoice|toko|outlet|hari|minggu|bulan|tahun)\b)")
+_KUNCI = re.compile(
+    r"(?<!\w)(?:(?P<atas>maks(?:imal|imum)?|max(?:imal|imum)?|limit|batas|paling banyak|tidak (?:lebih|melebihi)(?: dari)?|sampai|hingga|s/d|up to|budget|kuota|tidak berlaku)"
+    r"|(?P<bawah>min(?:imal|imum)?|paling sedikit|sedikitnya|mulai|>=|≥)|(?P<lewat>lebih dari|di ?atas|>)"
+    r"|(?P<manfaat>gratis|bonus|free|dapat|mendapat(?:kan)?|potongan|diskon|disc|hadiah|cashback)|(?P<beli>beli|pembelian|pengambilan|setiap|tiap))(?!\w)")
+_SAMBUNG = re.compile(r"(?:[\s:=¤]|\b(?:pembelian|pengambilan|order|beli|belanja|qty|jumlah|total|sebanyak|sebesar|sejumlah|adalah|dari|awal|dalam|setiap|tiap|per)\b)*")
+_AKHIR = {"", "dan", "atau", "per", "berlaku", "untuk", "dengan", "maks", "maksimal", "maksimum", "max", "min", "minimal", "minimum", "gratis", "bonus", "free",
+          "dapat", "mendapat", "potongan", "diskon", "disc", "kelipatan", "mix", "campur", "boleh"}
+_BERAT = {"G", "GR", "GRAM", "KG", "ML", "CC", "L", "LTR", "LITER"}
+
+
+def ambang_kelipatan(ketentuan):
+    """Ambang kalimat "kelipatan N": minimum yang tertulis jelas, atau langkahnya bila kalimatnya tidak menyebut minimum.
+
+    TIAP angka harus bisa dijelaskan: minimum, batas atas, hitungan varian/kali/faktur, manfaat, kemasan, atau tanggal. Satu saja yang tidak,
+    atau dua minimum yang berbeda, membuat barisnya ditahan: minimum yang terbaca terlalu kecil memberi diskon sebelum waktunya.
+    """
+    teks = " ".join(ISI_KEMASAN.sub(" ", ketentuan.lower()).split())
+    teks = re.sub(r"\b(min|maks|max|tgl)\.", r"\1 ", teks.replace("s.d.", "s/d").replace("s.d", "s/d"))
+    teks = re.sub(r"\b(?:tidak ada|tanpa) (?:minim\w+|pembatasan)", " ", _HITUNGAN.sub(" ¤ ", _BUKAN_JUMLAH.sub(" ", teks)))
+    if re.search(r"\bmin(?:imal|imum)?\b[^\d¤,;()]*(?:$|[,;()])", teks):
+        return "", "", ""  # "minimal sesuai lampiran"
+    langkah, minimum, akhir = set(), set(), 0
+    for m in re.finditer(r"(?<![\w.,])\d+(?:[.,]\d+)*", teks):
+        sebelum, sesudah = re.split(r"[,;()]", teks[akhir:m.start()])[-1], teks[m.end():]
+        akhir, nilai = m.end(), clean_number(m.group())
+        kata = re.match(r"\s*([a-z]*)", sesudah).group(1)
+        satuan_nya = kata.upper() if kata.upper() in UNITS or kata.upper() in SATUAN_SURAT or kata.upper() in SATUAN_ASING else ""
+        rentang = re.match(r"\s*(?:-|–|/|s/d|sampai(?: dengan)?|hingga)\s*\d", sesudah) or re.match(rf"\s*(?:{kata})?\s*(?:/|per )\s*{_JENIS}", sesudah)
+        if re.search(r"kelipatan\W*(?:(?:setiap|tiap|per|dari)\W*)?$", sebelum):
+            if not nilai or rentang:
+                return "", "", ""
+            langkah.add((nilai, satuan_surat(kata)))
+            continue
+        kunci = list(_KUNCI.finditer(sebelum))
+        jenis = next((k.lastgroup for k in reversed(kunci) if k.lastgroup != "beli"), "beli" if kunci else "")
+        dilarang = any(k.group() == "tidak berlaku" for k in kunci)
+        if jenis in ("atas", "manfaat") or (jenis == "lewat" and dilarang):
+            continue
+        if not jenis and (kata.upper() in _BERAT or re.search(r"\bx\s*$", sebelum) or re.match(r"['’]|[a-z]", sesudah) and not satuan_nya):
+            continue  # gramasi dan angka di nama barang: "70 GR", "76G X 24", "6'S"
+        terakhir = next((k for k in reversed(kunci) if k.lastgroup == jenis), None)
+        jelas = (jenis in ("bawah", "beli") and nilai and not dilarang and not rentang and _SAMBUNG.fullmatch(sebelum[terakhir.end():])
+                 and kata not in ("item", "items", "produk", "barang", "program", "po", "order"))
+        if not jelas:
+            return "", "", ""
+        minimum.add((nilai, satuan_surat(satuan_nya) if satuan_nya else "" if kata in _AKHIR else "?"))
+    if len(langkah) != 1:
+        return "", "", ""
+    [(angka, satuan_langkah)] = langkah
+    # Tanpa satuan = satuan langkahnya. Kata lain sesudah angka ("Beli 30 OVALE") dibaca PCS, jadi hanya jelas bila langkahnya juga PCS.
+    minimum = {(n, satuan_langkah if s == "" or s == "?" and satuan_langkah == "PCS" else s) for n, s in minimum}
+    if any(s == "?" for _, s in minimum) or len(minimum) > 1:
+        return "", "", ""
+    return ("quantity", *minimum.pop()) if minimum else ("quantity", angka, satuan_langkah)
+
+
 def threshold_of(ketentuan):
     package = package_of(ketentuan)
     if package:
         return "quantity", package[0], satuan_surat(package[2])
     # Trigger berangka diperiksa lebih dulu: "Setiap pembelian 30 PCS" adalah minimum 30,
     # bukan "tanpa minimum" hanya karena kalimatnya diawali "setiap pembelian".
+    if re.search(r"kelipatan\s*\d", ketentuan, re.I):
+        return ambang_kelipatan(ketentuan)
     quantity = QUANTITY_TRIGGER.search(ketentuan)
     if quantity:
-        if quantity.group(0).lower().startswith("kelipatan"):
-            # Yang ketemu baru langkahnya. Minimum yang tertulis di kalimat yang sama menang; yang
-            # disebut tetapi tidak terbaca membuat barisnya ditahan, bukan berlaku mulai langkahnya.
-            langkah = clean_number(quantity.group(1)), satuan_surat(quantity.group(2))
-            sisa = BUKAN_AMBANG.sub(" ", (ketentuan[:quantity.start()] + " , " + ketentuan[quantity.end():]).lower())
-            minimum = {(clean_number(m.group(1)), m.group(2).upper()) for m in MINIMUM_KELIPATAN.finditer(sisa)}
-            for mark in NO_MINIMUM_MARKS:
-                sisa = sisa.replace(mark, " ")
-            if not minimum:
-                return ("", "", "") if ADA_AMBANG.search(sisa) else ("quantity", *langkah)
-            # Tanpa satuan = satuan langkahnya. Kata yang bukan satuan, atau dua ambang berbeda = ditahan.
-            terbaca = {(n, satuan_surat(kata) if kata else langkah[1]) for n, kata in minimum
-                       if n and (not kata or kata in UNITS or kata in SATUAN_SURAT or kata in SATUAN_ASING)}
-            return ("quantity", *terbaca.pop()) if len(terbaca) == 1 and len(minimum) == 1 else ("", "", "")
         return "quantity", clean_number(quantity.group(1)), satuan_surat(quantity.group(2))
     money = VALUE_TRIGGER.search(ketentuan)
     if money:

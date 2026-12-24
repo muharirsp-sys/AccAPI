@@ -3,7 +3,7 @@
  *   per toko, disimpan per baris; galat muat ≠ kosong.
  * Caller: form-kontrol/FormKontrol.tsx (shell tab, default export `({ scope })`).
  * Dependensi: GET /api/form-kontrol/ao-control + /reasons, POST /api/form-kontrol/ao-control; ../shared (Scope, AoRow, Reason,
- *   principalAwal, penjelasanTanpaJks, useDebounced); ../lapangan (bacaFk, kirimFk, keBarisRute); components/fiori/*; lib/rekapan-nota/ui (tanggalPanjang).
+ *   principalAwal, penjelasanTanpaJks, useDebounced, dariSalinan); ../lapangan (bacaFk, kirimFk, keBarisRute); components/fiori/*; lib/rekapan-nota/ui (tanggalPanjang).
  * Main Functions: TabNoOrder.
  * Side Effects: HTTP GET; POST ao-control (status not_order + alasan) per toko — payload sama dengan kode lama.
  * FK-MSM3: 409 toko tidak lagi di rute → daftar dimuat ulang, penolakannya tampil di strip tingkat tab bernama toko (bertahan
@@ -17,7 +17,7 @@ import { Button, EmptyState, ErrorState, MessageStrip, Section, Skeleton, Status
 import { FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { TOKO_TUTUP_CODE } from "@/lib/form-kontrol/constants";
-import { type Scope, type AoRow, type Reason, penjelasanTanpaJks, principalAwal, useDebounced, useIzinFk } from "../shared";
+import { type Scope, type AoRow, type Reason, dariSalinan, penjelasanTanpaJks, principalAwal, useDebounced, useIzinFk } from "../shared";
 import { bacaFk, ditolakBukanRute, keBarisRute, kirimFk, useHariBeku } from "../lapangan";
 
 type Alasan = { reasonCode: string; note: string };
@@ -32,6 +32,7 @@ const dasar = (i: Isian, data: Data | undefined, kunci: string): Isian => (data 
     dari: data, kunci, simpan: {},
     ubah: i.kunci === kunci && data ? Object.fromEntries(Object.entries(i.ubah).filter(([c]) => data.rows.some((r) => r.custCode === c))) : {},
 });
+const alamatRute = (salesCode: string, principle: string, date: string) => `/api/form-kontrol/ao-control?${new URLSearchParams({ date, principle, salesCode })}`;
 const tersimpanDi = (i: Isian, r: AoRow): Alasan => i.simpan[r.custCode] ?? { reasonCode: r.noOrderReasonCode ?? "", note: r.noOrderNote ?? "" };
 
 export default function TabNoOrder({ scope }: { scope: Scope }) {
@@ -52,10 +53,8 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
 
     const loader = useCallback(async (): Promise<Load<Data>> => {
         if (!salesCode || !principle) return { status: "siap", data: { rows: [], reasons: [] } };
-        const p = new URLSearchParams({ date: tanggal, principle });
-        p.set("salesCode", salesCode);
         const [ao, alasan] = await Promise.all([
-            bacaFk(`/api/form-kontrol/ao-control?${p}`, (d) => keBarisRute(d.rows, principle).filter((r) => r.status === "not_order" && !r.tujuan)),
+            bacaFk(alamatRute(salesCode, principle, tanggal), (d) => keBarisRute(d.rows, principle).filter((r) => r.status === "not_order" && !r.tujuan)),
             bacaFk("/api/form-kontrol/reasons", (d) => (Array.isArray(d.rows) ? d.rows : []) as Reason[]),
         ]);
         if (ao.status !== "siap") return { status: "galat", error: `Toko tidak order gagal dimuat. ${ao.error ?? ""}`.trim() };
@@ -96,6 +95,11 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
     async function simpan(r: AoRow) {
         const a = nilai(r);
         if (!a.reasonCode || menyimpan) return;
+        // Daftar dari simpanan ponsel: tokonya bisa sudah order, dan alasan ini akan menimpanya.
+        if (dariSalinan(alamatRute(salesCode, principle, tanggal))) {
+            setGalat((g) => ({ ...g, [r.custCode]: "Daftar ini dari simpanan ponsel, jadi alasannya belum disimpan. Muat ulang saat sinyal membaik, lalu simpan lagi." }));
+            return;
+        }
         setMenyimpan(r.custCode);
         setGalat((g) => ({ ...g, [r.custCode]: "" }));
         try {

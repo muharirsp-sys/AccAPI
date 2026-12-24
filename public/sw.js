@@ -14,6 +14,7 @@ const HARI_MS = 24 * 60 * 60 * 1000;
 const TERSIMPAN = "x-tersimpan";
 const BATAS_MS = 3000;
 // Hanya layar lapangan yang menyebut jam salinan. Layar kantor tetap menunggu server: angka lama tanpa tanda lebih berbahaya daripada menunggu.
+// Beranda "/" dipakai semua peran: hanya halaman bertanda data-lapangan (Beranda Sales) yang boleh dijawab dari salinan saat sinyal lambat.
 const DATA_CEPAT = /^\/api\/(form-kontrol\/(my-scope|ao-control|reasons|visit|stok|item-super\/saran|nota|retur|pengiriman)|pengiriman)$/;
 const HALAMAN_CEPAT = /^\/(form-kontrol(\/visit\/.+)?|pengiriman\/jalan)?$/;
 
@@ -71,7 +72,15 @@ function cap(res, waktu) {
   headers.set(TERSIMPAN, waktu);
   return new Response(res.body, { status: res.status, headers });
 }
-const simpan = async (nama, req, res) => (await caches.open(nama)).put(req, cap(res, new Date().toISOString()));
+// Ponsel bisa dipakai bergantian: saat akun keluar, sesinya berakhir, atau halaman masuk dibuka, simpanan data + halaman dibuang. Jawaban yang
+// masih di jalan saat itu milik akun lama, jadi tidak ikut disimpan lagi (angkatan sudah berganti).
+let angkatan = 0;
+const bersihkan = () => { angkatan++; return Promise.all([caches.delete(DATA_CACHE), caches.delete(PAGE_CACHE)]).catch(() => {}); };
+async function simpan(nama, req, res, milik = angkatan) {
+  if (milik !== angkatan) return;
+  const c = await caches.open(nama);
+  if (milik === angkatan) await c.put(req, cap(res, new Date().toISOString()));
+}
 const cari = async (nama, req) => {
   const c = await caches.match(req, { cacheName: nama, ignoreVary: true });
   return c && !c.headers.has(TERSIMPAN) ? cap(c, c.headers.get("date") || "") : c; // disimpan sebelum ada cap: pakai jam server
@@ -82,9 +91,10 @@ let kirimPada = 0; // kiriman terakhir ke server
 
 // Ambil dari jaringan dan perbarui salinannya, juga bila jawabannya tiba sesudah salinan lama terlanjur ditampilkan.
 function ambil(event, nama) {
+  const milik = angkatan;
   const jaringan = fetch(event.request).then((res) => {
     macetPada = 0;
-    if (res.ok && !res.redirected) event.waitUntil(simpan(nama, event.request, res.clone()).catch(() => {}));
+    if (res.ok && !res.redirected) event.waitUntil(simpan(nama, event.request, res.clone(), milik).catch(() => {}));
     return res;
   });
   event.waitUntil(jaringan.catch(() => {}));
@@ -96,12 +106,12 @@ function ambil(event, nama) {
 function berpacu(jaringan, salinan, cepat) {
   return new Promise((ok, gagal) => {
     const batas = cepat && setTimeout(async () => {
-      const c = await cepat();
+      const c = await cepat().catch(() => undefined);
       if (!c) return;
       macetPada = Date.now();
       ok(c);
     }, Date.now() - macetPada < 15000 ? 500 : BATAS_MS);
-    jaringan.then((r) => { clearTimeout(batas); ok(r); }, async (e) => { clearTimeout(batas); const c = await salinan(); if (c) ok(c); else gagal(e); });
+    jaringan.then((r) => { clearTimeout(batas); ok(r); }, async (e) => { clearTimeout(batas); const c = await salinan().catch(() => undefined); if (c) ok(c); else gagal(e); });
   });
 }
 
@@ -115,7 +125,7 @@ function isDataLuring(url) {
 function dataLuring(event, url) {
   const jaringan = ambil(event, DATA_CACHE).then((res) => {
     // Sesi berakhir (keluar lewat jalur apa pun / akun lain di ponsel ini): salinan data + halaman dibuang.
-    if (res.status === 401) Promise.all([caches.delete(DATA_CACHE), caches.delete(PAGE_CACHE)]).catch(() => {});
+    if (res.status === 401) event.waitUntil(bersihkan());
     return res;
   });
   const sumber = url.searchParams.get("sumber");
@@ -129,6 +139,11 @@ function dataLuring(event, url) {
   };
   // "Periksa langsung ke Accurate" memang lama dan harus angka terbaru.
   return berpacu(jaringan, salinan, DATA_CEPAT.test(url.pathname) && sumber !== "accurate" && cepat).catch(() => Response.error());
+}
+
+async function salinanLapangan(alamat) {
+  const c = await cari(PAGE_CACHE, alamat);
+  return c && new URL(alamat).pathname === "/" && !(await c.clone().text()).includes("data-lapangan") ? undefined : c;
 }
 
 const hariWita = (ms) => new Date(ms + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -145,12 +160,13 @@ async function buangUsang(nama, maksHari) {
 
 // Siapkan URL satu per satu (tidak membanjiri server); halaman = HTML + aset /_next/static yang dirujuknya. Berhenti saat sinyal putus. Yang
 // sudah tersimpan hari ini dilewati, jadi pramuat yang terhenti melanjutkan, dan simpanan yang sempat terhapus (sesi berakhir) diisi lagi.
-async function hangatkan(urls) {
+async function hangatkan(urls, milik) {
   // Sebar start antarponsel. Beri kesempatan klik pengguna mendahului pramuat.
   const jeda = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   await jeda(Math.random() * 4000);
   let urutan = 0;
   for (const u of urls) {
+    if (milik !== angkatan) return; // akun sudah berganti
     const api = new URL(u, self.location.origin).pathname.startsWith("/api/");
     if (hariIni(await cari(api ? DATA_CACHE : PAGE_CACHE, u))) continue;
     if (++urutan > 400) break;
@@ -163,13 +179,13 @@ async function hangatkan(urls) {
       // pramuat satu rute bisa beberapa menit — kunjungan tetap bisa dibuka, hanya belum tersimpan untuk tanpa sinyal.
       const lama = Date.now() - mulai;
       if (lama > 700) await jeda(Math.min(5000, 1000 + lama * (1 + Math.random())));
-      if (res.status === 401) return;
+      if (res.status === 401) return void (await bersihkan());
       if (!res.ok || res.redirected) continue;
       if (api) {
-        await simpan(DATA_CACHE, u, res);
+        await simpan(DATA_CACHE, u, res, milik);
       } else {
         const html = await res.clone().text();
-        await simpan(PAGE_CACHE, u, res);
+        await simpan(PAGE_CACHE, u, res, milik);
         // Aset di tag <script>/<link> ("/_next/static/…") DAN di data RSC halaman ("static/chunks/…" tanpa awalan — chunk komponen halaman).
         const aset = (html.match(/(?:\/_next\/)?static\/(?:chunks|css|media)\/[^"'\s\\]+/g) || []).map((x) => (x.startsWith("/_next/") ? x : `/_next/${x}`));
         for (const a of new Set(aset)) {
@@ -195,11 +211,12 @@ self.addEventListener("message", (event) => {
   const d = event.data || {};
   if (event.origin && event.origin !== self.location.origin) return;
   if (d.tipe === "bersihkan") {
-    event.waitUntil(Promise.all([caches.delete(DATA_CACHE), caches.delete(PAGE_CACHE)]));
+    event.waitUntil(bersihkan());
   } else if (d.tipe === "hangatkan" && Array.isArray(d.urls)) {
     // Hanya URL situs ini (bentuk "/\\host" pun diurai lalu dibandingkan asalnya).
     const sah = (u) => { try { return typeof u === "string" && new URL(u, self.location.origin).origin === self.location.origin; } catch { return false; } };
-    antreHangat = antreHangat.then(() => hangatkan(d.urls.filter(sah))).catch(() => {});
+    const milik = angkatan;
+    antreHangat = antreHangat.then(() => hangatkan(d.urls.filter(sah), milik)).catch(() => {});
     event.waitUntil(antreHangat);
   }
 });
@@ -218,6 +235,9 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(dataLuring(event, url));
     return;
   }
+
+  // Halaman masuk dibuka = akun berikutnya bisa orang lain.
+  if (url.origin === self.location.origin && url.pathname === "/login" && !req.headers.has("next-router-prefetch")) event.waitUntil(bersihkan());
 
   // Bypass: let API / dynamic routes go straight to the network, no caching.
   if (url.origin === self.location.origin && isBypass(url)) return;
@@ -246,9 +266,8 @@ self.addEventListener("fetch", (event) => {
 
   // Navigation: network-first, fallback to cached page then offline shell. Halaman galat dan pengalihan tidak pernah menimpa salinan yang baik.
   if (req.mode === "navigate") {
-    const salinan = () => cari(PAGE_CACHE, req);
     event.respondWith(
-      berpacu(ambil(event, PAGE_CACHE), salinan, HALAMAN_CEPAT.test(url.pathname) && salinan)
+      berpacu(ambil(event, PAGE_CACHE), () => cari(PAGE_CACHE, req), HALAMAN_CEPAT.test(url.pathname) && (() => salinanLapangan(url.href)))
         .catch(async () => (await caches.match("/offline.html")) || offlineResponse()),
     );
     return;
@@ -258,7 +277,7 @@ self.addEventListener("fetch", (event) => {
   // digagalkan: Next.js lalu membuka halaman itu secara penuh, dan salinannya dipakai.
   if (req.headers.has("rsc") && !req.headers.has("next-router-prefetch") && HALAMAN_CEPAT.test(url.pathname)) {
     url.searchParams.delete("_rsc");
-    const alihkan = async () => ((await cari(PAGE_CACHE, url.href)) ? Response.error() : undefined);
+    const alihkan = async () => ((await salinanLapangan(url.href)) ? Response.error() : undefined);
     event.respondWith(berpacu(fetch(req), alihkan, alihkan));
     return;
   }

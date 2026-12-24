@@ -7,7 +7,7 @@ import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs";
 import http from "node:http";
 
-let mode = "normal", ke = 0, alamat = "", server: http.Server;
+let mode = "normal", ke = 0, alamat = "", akun = "A", server: http.Server;
 let dilayani: string[] = [];
 
 test.beforeAll(async () => {
@@ -18,11 +18,12 @@ test.beforeAll(async () => {
         if (u.startsWith("/_next/static/")) { r.setHeader("content-type", "text/javascript"); return void r.end("1"); }
         const api = u.startsWith("/api/");
         r.setHeader("content-type", api ? "application/json" : "text/html");
-        const isi = api ? `{"ke":${++ke}}` : `<h1>${mode === "502" ? "502 galat" : "kunjungan"}</h1><!-- /_next/static/chunks/a.js -->`;
+        const isi = api ? `{"ke":${++ke},"akun":"${akun}"}` : u === "/" ? `<h1>Halo ${akun}</h1>${akun === "KANTOR" ? "" : "<span data-lapangan hidden></span>"}` : `<h1>${mode === "502" ? "502 galat" : "kunjungan"}</h1><!-- /_next/static/chunks/a.js -->`;
         if (mode === "macet" && q.method === "GET") return;
         if (mode === "502" || mode === "401") { r.statusCode = Number(mode); return void r.end(isi); }
-        if (mode === "alih" && u !== "/login") { r.statusCode = 302; r.setHeader("location", "/login"); return void r.end(); }
-        if (mode === "lambat") return void setTimeout(() => r.end(isi), 4000);
+        if (mode === "alih" && u !== "/pindah") { r.statusCode = 302; r.setHeader("location", "/pindah"); return void r.end(); }
+        if (mode === "sesi habis" && u !== "/login") { r.statusCode = 302; r.setHeader("location", "/login"); return void r.end(); }
+        if (mode === "lambat" && u !== "/login") return void setTimeout(() => r.end(isi), 4000);
         if (mode === "unduhan") { r.write(isi.slice(0, 3)); return void setTimeout(() => r.end(isi.slice(3)), 4500); }
         r.end(isi);
     });
@@ -32,7 +33,7 @@ test.beforeAll(async () => {
 test.afterAll(() => { server.closeAllConnections(); server.close(); });
 
 test.beforeEach(async ({ page }) => {
-    mode = "normal"; dilayani = [];
+    mode = "normal"; akun = "A"; dilayani = [];
     await page.goto(`${alamat}/awal`);
     await page.evaluate(async () => {
         await navigator.serviceWorker.register("/sw.js");
@@ -165,4 +166,45 @@ test("siapkan rute: melanjutkan yang belum, mengisi lagi sesudah sesi berakhir, 
     await hangatkan(page, [A, B, H]);
     await expect.poll(() => tersimpan(page), { timeout: 15_000 }).toEqual(expect.arrayContaining([A, B, H]));
     expect(await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).toContain("fk-luring");
+});
+
+test("ponsel dipakai bergantian: halaman masuk membuang simpanan akun sebelumnya, dan pramuat akun baru mengambil ulang", async ({ page }) => {
+    test.setTimeout(60_000);
+    const scope = "/api/form-kontrol/my-scope";
+    await hangatkan(page, [scope]);
+    await expect.poll(() => tersimpan(page), { timeout: 10_000 }).toContain(scope);
+    mode = "sesi habis"; // server mengalihkan ke halaman masuk
+    await page.goto(`${alamat}/awal`);
+    await expect.poll(() => tersimpan(page)).not.toContain(scope);
+    mode = "normal"; akun = "B";
+    await page.goto(`${alamat}/awal`);
+    await hangatkan(page, [scope]);
+    await expect.poll(() => tersimpan(page), { timeout: 10_000 }).toContain(scope);
+    mode = "macet";
+    expect(JSON.parse((await ambil(page, scope)).isi).akun).toBe("B");
+});
+
+test("keluar saat pramuat berjalan: jawaban yang masih di jalan tidak tersimpan lagi dan pramuatnya berhenti", async ({ page }) => {
+    test.setTimeout(60_000);
+    const rute = ["A1", "A2", "A3"].map((c) => `/api/form-kontrol/visit?custCode=${c}`);
+    mode = "lambat";
+    await hangatkan(page, rute);
+    await expect.poll(() => dilayani.filter((u) => rute.includes(u)).length, { timeout: 10_000 }).toBe(1);
+    await page.evaluate(() => navigator.serviceWorker.controller!.postMessage({ tipe: "bersihkan" }));
+    await page.waitForTimeout(9000);
+    expect((await tersimpan(page)).filter((u) => u.includes("custCode"))).toEqual([]);
+    expect(dilayani.filter((u) => rute.includes(u))).toHaveLength(1);
+});
+
+test("Beranda: hanya Beranda Sales yang dijawab dari salinan saat sinyal lambat; layar kantor menunggu server", async ({ page }) => {
+    test.setTimeout(60_000);
+    for (const [siapa, lama] of [["KANTOR", false], ["SALES", true]] as const) {
+        mode = "normal"; akun = siapa;
+        await page.goto(`${alamat}/`);
+        await page.waitForTimeout(300);
+        mode = "lambat"; akun = `${siapa}-BARU`;
+        await page.goto(`${alamat}/`);
+        await expect(page.locator("h1")).toHaveText(lama ? "Halo SALES" : "Halo KANTOR-BARU");
+        await page.waitForTimeout(1500);
+    }
 });
