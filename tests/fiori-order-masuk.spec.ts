@@ -171,10 +171,10 @@ test("List Report: kartu = saringan, status sampai faktur dari antrean (satu per
     await expect(page).toHaveURL(/\/orders$/, NAV);
     const m = main(page);
     await expect(m.getByRole("heading", { name: "Order Masuk", level: 1 })).toBeVisible(NAV);
-    const kartu = m.getByRole("group", { name: "Saring menurut status" });
+    const kartu = m.getByRole("group", { name: "Filter menurut status" });
     await expect(kartu.getByRole("button", { name: /Semua order\s*4/ })).toBeVisible();
     await expect(kartu.getByRole("button", { name: /Butuh harga\s*1/ })).toBeVisible();
-    await expect(kartu.getByRole("button", { name: /Siap diantrekan\s*1/ })).toBeVisible();
+    await expect(kartu.getByRole("button", { name: /Siap masuk antrean\s*1/ })).toBeVisible();
     await expect(kartu.getByRole("button", { name: /Di antrean\s*1/ })).toBeVisible();
     await expect(kartu.getByRole("button", { name: /Difakturkan\s*1/ })).toBeVisible();
     // Status antrean untuk semua order yang tampil dibaca dengan SATU permintaan.
@@ -202,7 +202,7 @@ test("List Report: galat ≠ kosong; kosong; status antrean gagal ≠ belum antr
     await page.goto("/orders");
     const m = main(page);
     await expect(m.getByText(/Daftar order gagal dimuat/)).toBeVisible(NAV);
-    await expect(m.getByText(/bukan daftar kosong/)).toBeVisible();
+    await expect(m.getByText(/Order yang sudah tersimpan tidak hilang/)).toBeVisible();
     await expect(m.getByText("Belum ada order milik Anda")).toHaveCount(0);
     await expect(m.getByText(/502 Bad Gateway/)).toHaveCount(0);
 
@@ -214,26 +214,26 @@ test("List Report: galat ≠ kosong; kosong; status antrean gagal ≠ belum antr
     await page.reload();
     await expect(m.getByText("Status Antrean Faktur gagal dimuat.")).toBeVisible(NAV);
     await expect(m.locator("table tr", { hasText: "TOKO A" })).toContainText("status antrean belum terbaca");
-    await expect(m.locator("table tr", { hasText: "TOKO A" })).not.toContainText("Siap diantrekan");
-    const kartuGalat = m.getByRole("group", { name: "Saring menurut status" });
+    await expect(m.locator("table tr", { hasText: "TOKO A" })).not.toContainText("Siap masuk antrean");
+    const kartuGalat = m.getByRole("group", { name: "Filter menurut status" });
     await expect(kartuGalat.getByRole("button", { name: /Difakturkan\s*-\s*gagal dimuat/ })).toBeVisible();
-    // Order tersimpan yang status antreannya tidak terbaca TIDAK dihitung Siap diantrekan.
-    await expect(kartuGalat.getByRole("button", { name: /Siap diantrekan\s*-\s*gagal dimuat/ })).toBeVisible();
+    // Order tersimpan yang status antreannya tidak terbaca TIDAK dihitung Siap masuk antrean.
+    await expect(kartuGalat.getByRole("button", { name: /Siap masuk antrean\s*-\s*gagal dimuat/ })).toBeVisible();
 });
 
-test("List Report: selama status antrean dimuat kartu antrean bertanda “–” (bukan 0) dan order tidak tampil Siap diantrekan", async ({ page }) => {
+test("List Report: selama status antrean dimuat kartu antrean bertanda “–” (bukan 0) dan order tidak tampil Siap masuk antrean", async ({ page }) => {
     let lepas: () => void = () => {};
     const tahan = new Promise<void>((ok) => { lepas = ok; });
     await pasang(page, { tundaStatus: () => tahan });
     await page.goto("/orders");
     const m = main(page);
-    const kartu = m.getByRole("group", { name: "Saring menurut status" });
-    await expect(kartu.getByRole("button", { name: /Siap diantrekan\s*-\s*memuat…/ })).toBeVisible(NAV);
+    const kartu = m.getByRole("group", { name: "Filter menurut status" });
+    await expect(kartu.getByRole("button", { name: /Siap masuk antrean\s*-\s*memuat…/ })).toBeVisible(NAV);
     await expect(kartu.getByRole("button", { name: /Di antrean\s*-\s*memuat…/ })).toBeVisible();
     await expect(m.locator("table tr", { hasText: "TOKO A" })).toContainText("Memeriksa Antrean Faktur…");
     lepas();
-    await expect(kartu.getByRole("button", { name: /Siap diantrekan\s*1$/ })).toBeVisible();
-    await expect(m.locator("table tr", { hasText: "TOKO A" })).toContainText("Siap diantrekan");
+    await expect(kartu.getByRole("button", { name: /Siap masuk antrean\s*1$/ })).toBeVisible();
+    await expect(m.locator("table tr", { hasText: "TOKO A" })).toContainText("Siap masuk antrean");
 });
 
 /** Tarik sekarang membuka dialog (audit desain 001 No 15); POST /orders/pull baru terkirim sesudah "Tarik permintaan". */
@@ -259,11 +259,11 @@ test("Tarik Order Sales: hasil tarikan tampil; jawaban tidak pasti = belum pasti
     await expect(m.getByText(/2 tertahan: #c0c0c0c0: Diduga order ganda\. Order serupa sudah ada .*; #d1d1d1d1: Barang bukan milik cabang pelanggan\. Barang bukan barang cabang CABANG A/)).toBeVisible();
     // Putaran 1 peninjau #2: ORDER_GANDA pada permintaan TERTAHAN tidak punya dialog konfirmasi di layar tarik — tindakannya khusus konteks tarik.
     await expect(m.getByText(/Permintaan ini tetap menunggu keputusan Anda\. Periksa order serupa di daftar ini/)).toBeVisible();
-    await expect(m.getByText(/centang konfirmasi di dialog lalu simpan lagi/)).toHaveCount(0);
+    await expect(m.getByText(/centang konfirmasinya, lalu simpan lagi/)).toHaveCount(0);
     await expect(m.getByText(/Hapus barang itu, lalu cari barang yang milik cabang pelanggan\./)).toBeVisible(); // kode O1 -> kalimat + tindakan
     await expect(m.getByText(/BARANG_BEDA_CABANG/)).toHaveCount(0);
     // O1 putaran 1: `rejected` = DITOLAK PERMANEN (tidak dicoba lagi), terpisah dari `failed` (ditahan), dengan kalimat dari kodenya.
-    await expect(m.getByText(/1 ditolak permanen \(tidak dicoba lagi; sales perlu mengirim ulang\): #e2e2e2e2: Hitungan berubah sejak pratinjau\./)).toBeVisible();
+    await expect(m.getByText(/1 ditolak dan tidak dicoba lagi \(sales perlu mengirim ulang\): #e2e2e2e2: Hitungan berubah sejak pratinjau\./)).toBeVisible();
     await expect(m.getByText(/PRATINJAU_BERUBAH/)).toHaveCount(0);
     await expect.poll(() => log.listCalls).toBeGreaterThan(sebelum);
 
@@ -288,8 +288,8 @@ test("Tarik Order Sales: 503 KONFIGURASI_SERVER = galat konfigurasi (tarikan ber
     await tarikLewatDialog(page);
     const galat = m.getByRole("alert").filter({ hasText: "Tarik Order Sales gagal." });
     await expect(galat).toBeVisible(NAV);
-    await expect(galat).toContainText("Konfigurasi server bermasalah.");
-    await expect(galat).toContainText("Hubungi Admin untuk memperbaiki konfigurasi server");
+    await expect(galat).toContainText("Pengaturan server bermasalah.");
+    await expect(galat).toContainText("Order belum tersimpan. Hubungi Admin, lalu coba lagi.");
     await expect(m.getByText("Hasil tarik belum pasti.")).toHaveCount(0);
     await expect(m.getByText(/sesi login berakhir/i)).toHaveCount(0);
 });
@@ -309,12 +309,12 @@ test("Koneksi Order Sales: jawaban tidak pasti → dialog tertutup, pesan belum 
     tunda = true;
     await dlg.getByRole("button", { name: "Nyalakan" }).click();
     await expect(dlg).toBeHidden();
-    await expect(m.getByText("Hasil ubah koneksi Order Sales belum pasti.")).toBeVisible();
+    await expect(m.getByText("Koneksi Order Sales belum pasti berubah.")).toBeVisible();
     await expect(m.getByText(/Bad Gateway|504/)).toHaveCount(0);
     await expect.poll(() => bacaKoneksi).toBeGreaterThan(sebelum);
     // Selama status koneksi dibaca ulang: tombol terkunci dan alasannya tampil sebagai TEKS.
     await expect(m.getByRole("button", { name: "Nyalakan tarik otomatis…" })).toBeDisabled();
-    await expect(m.getByText("Ubah koneksi nonaktif: status koneksi sedang dimuat atau gagal dibaca.")).toBeVisible();
+    await expect(m.getByText("Koneksi belum bisa diubah: status koneksi belum termuat.")).toBeVisible();
     lepas();
     await expect(m.getByRole("button", { name: "Nyalakan tarik otomatis…" })).toBeEnabled();
     expect(log.koneksi).toEqual([{ enabled: true }]);
@@ -360,7 +360,7 @@ test("Order baru: harga master baca-saja + sumbernya; harga petugas hanya baris 
     expect(log.simpan[0]).toMatchObject({ outlet: "PELANGGAN A", channel: "GT", customer_no: "C-01", sidik: log.cabang.log.sidik.at(-1) });
     // Harga HANYA untuk baris tanpa master; baris master tidak membawa price (server menolaknya).
     expect(log.simpan[0].lines).toEqual([{ code: "A-1", unit: "KRT", quantity: "5" }, { code: "A-4", unit: "LSN", quantity: "10" }, { code: "A-2", unit: "LSN", quantity: "1", price: "15000" }]);
-    await expect(main(page).getByText("Order tersimpan dengan aturan promo yang dibekukan.")).toBeVisible(NAV);
+    await expect(main(page).getByText("Order tersimpan. Promonya tidak berubah lagi.")).toBeVisible(NAV);
 });
 
 test("Order baru: sesudah tersimpan Simpan terkunci sampai halaman order terbuka — tidak tersimpan dua kali", async ({ page }) => {
@@ -421,7 +421,7 @@ test("Order baru: harga petugas wajib sah (> 0) untuk baris tanpa master; satuan
     const log = await pasang(page);
     let salah = false;
     log.cabang.opsi.preview = (b) => (salah && b.lines.some((l) => l.code === "A-2")
-        ? { status: 409, body: { ok: false, kode: "SATUAN_SALAH", error: "Satuan LSN tidak ada di master untuk A-2 (tersedia: PCS)", wrong_unit: [{ code: "A-2", unit: "LSN", known_units: ["PCS"] }] } }
+        ? { status: 409, body: { ok: false, kode: "SATUAN_SALAH", error: "Satuan LSN tidak ada untuk A-2 di Accurate (yang ada: PCS)", wrong_unit: [{ code: "A-2", unit: "LSN", known_units: ["PCS"] }] } }
         : undefined);
     await page.goto("/orders/baru");
     const m = main(page);
@@ -473,12 +473,12 @@ test("Jawaban putus (tanpa sinyal) pada Simpan dan Antrekan = hasilnya belum pas
         return b?.queue === true ? r.abort("connectionreset") : r.fallback();
     });
     await page.goto(`/orders/${ID_A}`);
-    await page.getByRole("button", { name: "Antrekan faktur…" }).click(NAV);
+    await page.getByRole("button", { name: "Masukkan ke antrean…" }).click(NAV);
     const dlg = page.getByRole("dialog");
     await dlg.getByLabel("Salesman").selectOption("M-SLA", NAV);
-    await dlg.getByRole("button", { name: "Antrekan", exact: true }).click();
+    await dlg.getByRole("button", { name: "Masukkan ke antrean", exact: true }).click();
     await expect(dlg).toBeHidden();
-    await expect(main(page).getByText("Hasil antre belum pasti.")).toBeVisible();
+    await expect(main(page).getByText("Belum pasti masuk antrean.")).toBeVisible();
 });
 
 test("Order baru: tanggal order dibekukan lewat tengah malam WITA — petugas yang memilih tanggal baru", async ({ page }) => {
@@ -504,13 +504,13 @@ test("Object Page: harga order vs master; Antrekan WAJIB salesman dan payload me
     await page.goto(`/orders/${ID_A}`);
     const m = main(page);
     await expect(m.getByRole("heading", { name: "Order 8f1c0000", level: 1 })).toBeVisible(NAV);
-    await expect(m.locator(".fi-oph")).toContainText("Siap diantrekan");
+    await expect(m.locator(".fi-oph")).toContainText("Siap masuk antrean");
     await expect(m.locator("table tr", { hasText: "BRG-A2" })).toContainText("Beda master");
     await expect(m.locator("table tr", { hasText: "BRG-A1" })).toContainText("Sama dengan master");
-    await expect(m.getByText("1 barang beda dari master (belum menahan antre)")).toBeVisible();
-    await page.getByRole("button", { name: "Antrekan faktur…" }).click();
-    const dlg = page.getByRole("dialog", { name: "Antrekan faktur untuk Order 8f1c0000?" });
-    const tombolAntre = dlg.getByRole("button", { name: "Antrekan", exact: true });
+    await expect(m.getByText("1 barang beda dari master (tetap bisa masuk antrean)")).toBeVisible();
+    await page.getByRole("button", { name: "Masukkan ke antrean…" }).click();
+    const dlg = page.getByRole("dialog", { name: "Masukkan faktur Order 8f1c0000 ke antrean?" });
+    const tombolAntre = dlg.getByRole("button", { name: "Masukkan ke antrean", exact: true });
     await expect(tombolAntre).toBeDisabled();
     await expect(tombolAntre).toHaveAttribute("title", "Pilih salesman dulu");
     await expect(dlg).toContainText("CABANG A · seri faktur cabang ini");
@@ -530,7 +530,7 @@ test("Object Page: harga order vs master; Antrekan WAJIB salesman dan payload me
     expect(log.invoicePosts.at(-1)).toEqual({ queue: true, salesman: "M-SLA" });
     await expect(m.getByText("Order 8f1c0000 masuk Antrean Faktur.")).toBeVisible();
     await expect(m.locator(".fi-oph")).toContainText("Di antrean");
-    await expect(page.getByRole("button", { name: "Antrekan faktur…" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Masukkan ke antrean…" })).toBeDisabled();
     await page.screenshot({ path: "test-results/order-masuk/detail-antre.png", fullPage: true });
 });
 
@@ -542,32 +542,32 @@ test("Antrekan: salesman cabang lain ditolak server = kalimat yang menyebut seba
             : { body: pratinjau(b) }),
     });
     await page.goto(`/orders/${ID_A}`);
-    await page.getByRole("button", { name: "Antrekan faktur…" }).click(NAV);
+    await page.getByRole("button", { name: "Masukkan ke antrean…" }).click(NAV);
     const dlg = page.getByRole("dialog");
     await dlg.getByLabel("Salesman").selectOption("M-SLA", NAV);
-    await expect(dlg.getByRole("alert").filter({ hasText: "Salesman ini ditolak server." })).toBeVisible(NAV);
+    await expect(dlg.getByRole("alert").filter({ hasText: "Salesman ini tidak bisa dipakai." })).toBeVisible(NAV);
     await expect(dlg.getByRole("alert")).toContainText("Salesman bukan dari cabang pelanggan. Salesman M-SLA (CABANG B) bukan salesman cabang pelanggan (CABANG A).");
     await expect(dlg.getByRole("alert")).toContainText("Pilih salesman dari daftar (hanya salesman cabang pelanggan).");
     await expect(dlg.getByRole("alert")).not.toContainText("SALESMAN_BEDA_CABANG");
-    await expect(dlg.getByRole("button", { name: "Antrekan", exact: true })).toBeDisabled();
+    await expect(dlg.getByRole("button", { name: "Masukkan ke antrean", exact: true })).toBeDisabled();
     await dlg.getByLabel("Salesman").selectOption("M-SLB");
-    await expect(dlg.getByRole("button", { name: "Antrekan", exact: true })).toBeEnabled(NAV);
+    await expect(dlg.getByRole("button", { name: "Masukkan ke antrean", exact: true })).toBeEnabled(NAV);
     expect(log.cabang.log.salesmen.every((u) => u.searchParams.get("branchId") === "50")).toBe(true);
     await dlg.getByRole("button", { name: "Batal" }).click();
 
     // Daftar salesman cabang itu kosong: penjelasan yang menyebut cabangnya, bukan daftar semua cabang.
     tolakSalesman = false;
     await page.route((u) => u.pathname === "/api/orders/salesmen", (r) => r.fulfill(json({ ok: true, salesmen: [] })));
-    await page.getByRole("button", { name: "Antrekan faktur…" }).click();
+    await page.getByRole("button", { name: "Masukkan ke antrean…" }).click();
     await expect(dlg.getByText("Belum ada salesman aktif di cabang CABANG A.")).toBeVisible(NAV);
     await expect(dlg).toContainText("Faktur harus memakai salesman cabang pelanggan. Tambahkan atau aktifkan karyawan itu di Accurate");
-    await expect(dlg.getByRole("button", { name: "Antrekan", exact: true })).toBeDisabled();
+    await expect(dlg.getByRole("button", { name: "Masukkan ke antrean", exact: true })).toBeDisabled();
     await dlg.getByRole("button", { name: "Batal" }).click();
 
     // Daftar gagal dimuat: galat + Coba lagi, bukan kosong.
     let gagal = true;
     await page.route((u) => u.pathname === "/api/orders/salesmen", (r) => (gagal ? r.fulfill(json({ ok: false, error: "Gagal membaca master pegawai" }, 500)) : r.fulfill(json({ ok: true, salesmen: [{ number: "M-SLA", name: "SALES A", branchId: 50 }] }))));
-    await page.getByRole("button", { name: "Antrekan faktur…" }).click();
+    await page.getByRole("button", { name: "Masukkan ke antrean…" }).click();
     await expect(dlg.getByRole("alert").filter({ hasText: "Daftar salesman gagal dimuat." })).toBeVisible(NAV);
     await expect(dlg.getByText("Belum ada salesman aktif")).toHaveCount(0);
     gagal = false;
@@ -576,13 +576,13 @@ test("Antrekan: salesman cabang lain ditolak server = kalimat yang menyebut seba
 });
 
 test("Antrekan: cabang pelanggan tak terbaca (pratinjau gagal) = daftar salesman TIDAK dimuat tanpa batas cabang", async ({ page }) => {
-    const log = await pasang(page, { invoicePost: () => ({ status: 409, body: { ok: false, error: "Pelanggan C-A001-KN belum punya cabang di Accurate; cabang faktur tidak dapat ditentukan" } }) });
+    const log = await pasang(page, { invoicePost: () => ({ status: 409, body: { ok: false, error: "Pelanggan C-A001-KN belum punya cabang di Accurate, jadi cabang fakturnya belum bisa ditentukan" } }) });
     await page.goto(`/orders/${ID_A}`);
-    await page.getByRole("button", { name: "Antrekan faktur…" }).click(NAV);
+    await page.getByRole("button", { name: "Masukkan ke antrean…" }).click(NAV);
     const dlg = page.getByRole("dialog");
     await expect(dlg.getByRole("alert").filter({ hasText: "Daftar salesman gagal dimuat." })).toBeVisible(NAV);
     await expect(dlg).toContainText("Cabang pelanggan order ini belum terbaca, jadi salesman cabangnya belum bisa dimuat.");
-    await expect(dlg.getByRole("button", { name: "Antrekan", exact: true })).toBeDisabled();
+    await expect(dlg.getByRole("button", { name: "Masukkan ke antrean", exact: true })).toBeDisabled();
     expect(log.cabang.log.salesmen).toHaveLength(0);
 });
 
@@ -596,10 +596,10 @@ test("Object Page: ditolak tampil di dialog; antre tidak pasti → belum pasti +
     });
     await page.goto(`/orders/${ID_A}`);
     const m = main(page);
-    await page.getByRole("button", { name: "Antrekan faktur…" }).click(NAV);
+    await page.getByRole("button", { name: "Masukkan ke antrean…" }).click(NAV);
     const dlg = page.getByRole("dialog");
     await dlg.getByLabel("Salesman").selectOption("M-SLB");
-    const antre = dlg.getByRole("button", { name: "Antrekan", exact: true });
+    const antre = dlg.getByRole("button", { name: "Masukkan ke antrean", exact: true });
     await expect(antre).toBeEnabled();
     const getSebelumTolak = log.invoiceGets;
     await antre.click();
@@ -611,10 +611,10 @@ test("Object Page: ditolak tampil di dialog; antre tidak pasti → belum pasti +
     const getSebelum = log.invoiceGets;
     await antre.click();
     await expect(dlg).toBeHidden();
-    await expect(m.getByText("Hasil antre belum pasti.")).toBeVisible();
+    await expect(m.getByText("Belum pasti masuk antrean.")).toBeVisible();
     await expect(m.getByText(/504|Bad Gateway/)).toHaveCount(0);
     await expect.poll(() => log.invoiceGets).toBeGreaterThan(getSebelum);
-    const tombol = page.getByRole("button", { name: "Antrekan faktur…" });
+    const tombol = page.getByRole("button", { name: "Masukkan ke antrean…" });
     await expect(tombol).toBeDisabled();
     await expect(tombol).toHaveAttribute("title", "Status Antrean Faktur belum terbaca; muat ulang dulu");
 });
@@ -633,7 +633,7 @@ test("Object Page: tidak ditemukan ≠ galat; Butuh harga terkunci beralasan", a
     await expect(m.getByText("Order tidak ditemukan")).toHaveCount(0);
     await page.goto(`/orders/${ID_B}`);
     await expect(m.locator(".fi-oph")).toContainText("Butuh harga", NAV);
-    const tombol = page.getByRole("button", { name: "Antrekan faktur…" });
+    const tombol = page.getByRole("button", { name: "Masukkan ke antrean…" });
     await expect(tombol).toBeDisabled();
     await expect(tombol).toHaveAttribute("title", /Butuh harga/);
 });
