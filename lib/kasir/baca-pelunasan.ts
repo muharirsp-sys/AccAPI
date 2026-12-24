@@ -147,12 +147,12 @@ async function ambilAccurate(deps: DepsBaca, creds: AccurateCredentials, path: s
     // Koma literal: Accurate tidak membaca %2C (lib/accurate-forward.ts).
     const url = `${creds.sessionHost}/accurate/api${path}?${new URLSearchParams(query).toString().replace(/%2C/g, ",")}`;
     for (let gagal = 0; ;) {
-        if (kendali.henti || deps.sekarang() >= tenggat) return { ok: false, kelas: "waktu_habis", pesan: "batas waktu / dihentikan" };
+        if (kendali.henti || deps.sekarang() >= tenggat) return { ok: false, kelas: "waktu_habis", pesan: "terlalu lama, pembacaan dihentikan" };
         let j: Jawaban;
         let retryAfter: number | null = null;
         await masuk(kendali);
         try {
-            if (kendali.henti || deps.sekarang() >= tenggat) return { ok: false, kelas: "waktu_habis", pesan: "batas waktu / dihentikan" };
+            if (kendali.henti || deps.sekarang() >= tenggat) return { ok: false, kelas: "waktu_habis", pesan: "terlalu lama, pembacaan dihentikan" };
             const res = await deps.fetch(url, { method: "GET", headers: accurateHeaders(creds), redirect: "manual", signal: AbortSignal.timeout(PER_PANGGILAN_MS) });
             retryAfter = bacaRetryAfter(res.headers.get("retry-after"), deps.sekarang());
             j = { status: res.status, teks: await res.text() };
@@ -188,7 +188,7 @@ export async function bacaPelunasanHari(opsi: OpsiBaca, deps: DepsBaca = bawaan)
     const k = await deps.kredensial();
     const databaseId = String(k.creds?.databaseId ?? "").trim();
     if (!k.creds || !databaseId) {
-        const pesan = k.error ?? "Sesi Accurate akun sinkron tanpa database terpilih.";
+        const pesan = k.error ?? "Akun sinkron sudah login ke Accurate tetapi database belum dipilih. Minta Admin memilih database di halaman Sesi Accurate.";
         const dbSesi = sesi.databaseId.trim();
         if (!dbSesi) return { jenis: "kredensial", pesan };
         // Sesi mati tetapi database diketahui: `lengkap` lama TIDAK boleh tetap tampil -> gagal/sesi_sinkron (penuh: abaikan jeda lengkap,
@@ -229,7 +229,7 @@ export async function bacaPelunasanHari(opsi: OpsiBaca, deps: DepsBaca = bawaan)
                 pertama = false;
                 const j = await ambil("/sales-receipt/list.do", kueriDaftar(tanggal, h));
                 if (j.ok) return j.body;
-                throw j.kelas === "waktu_habis" ? new WaktuHabis() : new GalatBaca(j.kelas, `list.do halaman ${h}: ${j.pesan}`);
+                throw j.kelas === "waktu_habis" ? new WaktuHabis() : new GalatBaca(j.kelas, `Daftar pelunasan halaman ${h}: ${j.pesan}`);
             }, rahasia);
         } catch (e) {
             if (e instanceof GalatBaca) st.galat = { kelas: e.kelas, pesan: e.message };
@@ -246,11 +246,11 @@ export async function bacaPelunasanHari(opsi: OpsiBaca, deps: DepsBaca = bawaan)
                     // Akun sinkron yang hanya melihat sebagian cabang "menghilangkan" pelunasan cabang lain: jangan hapus diam-diam.
                     const nomor = await toko.nomor(databaseId, rencana.hapus);
                     if (akunGanti) akunSimpan = klaim.akunLama; // penjaga bertahan sampai dikonfirmasi
-                    st.galat = { kelas: "hapus_massal", pesan: `${rencana.hapus.length} dari ${cache.size} pelunasan tanggal ini hilang dari daftar Accurate`
-                        + `${akunGanti ? " sesudah akun Accurate sinkron berganti" : ""}. Tidak dihapus. Periksa cabang yang terlihat akun sinkron; OM/Admin dapat `
-                        + "mengonfirmasi hapus." };
+                    st.galat = { kelas: "hapus_massal", pesan: `${rencana.hapus.length} dari ${cache.size} pelunasan tanggal ini tidak ada lagi di Accurate`
+                        + `${akunGanti ? " sesudah akun Accurate sinkron berganti" : ""}. Belum dihapus dari Kasir. Periksa cabang yang bisa dilihat akun sinkron; OM/Admin bisa `
+                        + "mengonfirmasi penghapusannya." };
                     st.ditolak.push(...rencana.hapus.map((id) => ({ id, nomor: nomor.get(id) ?? `id ${id}`, sebab: "hapus_massal" as const,
-                        pesan: "hilang dari daftar Accurate; menunggu konfirmasi hapus" })));
+                        pesan: "tidak ada lagi di Accurate; menunggu konfirmasi hapus" })));
                 } else if (!(await toko.hapus(token, databaseId, tanggal, rencana.hapus))) st.leaseHilang = true;
             }
 
@@ -269,7 +269,7 @@ export async function bacaPelunasanHari(opsi: OpsiBaca, deps: DepsBaca = bawaan)
                             continue;
                         }
                         kendali.henti = true;
-                        st.galat = { kelas: j.kelas, pesan: `detail ${b.nomor}: ${j.pesan}` };
+                        st.galat = { kelas: j.kelas, pesan: `Pelunasan ${b.nomor}: ${j.pesan}` };
                         return;
                     }
                     const u = uraiDetail(j.body.d, tanggal, b);
@@ -292,7 +292,7 @@ export async function bacaPelunasanHari(opsi: OpsiBaca, deps: DepsBaca = bawaan)
         return tersimpan ? { jenis: "selesai", status: tersimpan } : { jenis: "lease_hilang", status: await toko.status(databaseId, tanggal) };
     } catch (e) {
         // Galat tak terduga (DB / bug): status gagal bila lease masih milik kita (cache tidak disentuh), lalu dilempar (route 500).
-        const pesan = `galat internal pembaca: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500);
+        const pesan = `Pembacaan pelunasan gagal: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500);
         await toko.selesai(token, databaseId, tanggal, { status: "gagal", sebab: "tidak_pasti", pesan, jumlahDaftar: null, sisaDetail: null }, st.ditolak,
             klaim.akunLama).catch(() => null);
         throw e;

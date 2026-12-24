@@ -277,13 +277,13 @@ export function susunGiro(x: { pelunasan: readonly PelunasanGiro[]; kasir: reado
         const ragu = [...b.ragu, ...(banyakToko ? ["Seri tidak tertulis dan ada beberapa pelanggan; pastikan ini memang satu giro"] : [])];
         const periksa = simpanan ? ragu : [
             ...ragu,
-            ...(new Set(b.e.map((e) => e.kunci)).size > 1 ? ["Penandaannya berasal dari dua nomor yang ternyata satu giro"] : []),
+            ...(new Set(b.e.map((e) => e.kunci)).size > 1 ? ["Pernah ditandai di dua nomor yang ternyata satu giro"] : []),
             ...(isianGabungan ? ["Laporan Sales atau setoran Kasir mencatat beberapa giro sekaligus; pembagian nilainya tidak tercatat"] : []),
             ...(adaGabungan ? ["Ada pelunasan yang memuat beberapa giro sekaligus; pembagian nilainya tidak tercatat"] : []),
             ...(beda(nilaiKasir, nilaiSales) ? ["Nilai laporan Sales berbeda dari setoran Kasir"] : []),
             ...(nominal !== null && nilaiAccurate - nominal > TOLERANSI ? ["Pelunasan Accurate melebihi nilai giro"] : []),
             ...(nominal !== null && nilaiAccurate > 0 && nominal - nilaiAccurate > TOLERANSI ? ["Belum semua nilai giro diinput ke Accurate"] : []),
-            ...(tempo.size > 1 ? ["Tanggal jatuh tempo berbeda antarsumber"] : []),
+            ...(tempo.size > 1 ? ["Tanggal jatuh tempo berbeda antara catatan Sales, Kasir, dan Accurate"] : []),
         ];
         hasil.push({ ...isi, status, event: b.e.map((e) => ({ id: e.id, kunci: e.kunci, jenis: e.jenis, tanggal: e.tanggal, bank: e.bank, alasan: e.alasan, oleh: e.oleh, pada: e.pada })), periksa,
             lewat: (status === "diterima" || status === "disetor") && isi.jatuhTempoPasti && isi.jatuhTempo !== null && lewatTempo(isi.jatuhTempo, x.hariIni),

@@ -27,7 +27,7 @@ export class GalatBaca extends Error {
 }
 
 /** Pesan 503 sesi sinkron mati (brief K1b) — bukan diam, bukan "0 pelunasan". */
-export const PESAN_SESI_SINKRON = "Sesi Accurate akun sinkron kedaluwarsa. Admin login ulang di /sesi-accurate lalu pilih database";
+export const PESAN_SESI_SINKRON = "Login Accurate untuk akun sinkron sudah habis. Minta Admin login ulang di halaman Sesi Accurate, lalu pilih database";
 
 export const FIELDS_DAFTAR = "id,number,transDate,paymentMethod,chequeAmount,lastUpdate";
 export const UKURAN_HALAMAN = 100;
@@ -94,28 +94,28 @@ const idSah = (v: unknown) => {
  */
 export function uraiHalamanDaftar(body: unknown, tanggal: string, halaman: number, pageCountSebelumnya: number, rahasia: readonly string[] = []) {
     const b = obj(body);
-    if (b?.s === false) throw new GalatBaca("ditolak", `list.do halaman ${halaman} ditolak: ${saringPesan(b.m ?? b.d, rahasia)}`);
-    if (!b || b.s !== true || !Array.isArray(b.d)) throw new GalatBaca("bentuk", `list.do halaman ${halaman}: bukan {s:true, d:[…]}`);
+    if (b?.s === false) throw new GalatBaca("ditolak", `Daftar pelunasan halaman ${halaman} ditolak Accurate: ${saringPesan(b.m ?? b.d, rahasia)}`);
+    if (!b || b.s !== true || !Array.isArray(b.d)) throw new GalatBaca("bentuk", `Daftar pelunasan halaman ${halaman}: jawaban Accurate tidak dikenali`);
     const sp = obj(b.sp) ?? {};
     const pageCount = bulat(sp.pageCount);
     if (!(pageCount >= 1 || (pageCount === 0 && b.d.length === 0))) {
-        throw new GalatBaca("terpotong", `list.do halaman ${halaman} tanpa jumlah halaman (sp.pageCount) yang sah, dianggap terpotong`);
+        throw new GalatBaca("terpotong", `Daftar pelunasan halaman ${halaman} tidak menyebut jumlah halamannya (pageCount)`);
     }
     const rowCount = bulat(sp.rowCount);
-    if (Number.isNaN(rowCount)) throw new GalatBaca("terpotong", `list.do halaman ${halaman} tanpa sp.rowCount: kelengkapan daftar tak bisa dibuktikan`);
+    if (Number.isNaN(rowCount)) throw new GalatBaca("terpotong", `Daftar pelunasan halaman ${halaman} tidak menyebut jumlah barisnya (rowCount)`);
     if (b.d.length === 0 && halaman < Math.max(pageCountSebelumnya, pageCount)) {
-        throw new GalatBaca("terpotong", `list.do halaman ${halaman} kosong sebelum halaman terakhir yang diumumkan, dianggap gagal baca`);
+        throw new GalatBaca("terpotong", `Daftar pelunasan halaman ${halaman} kosong sebelum halaman terakhir`);
     }
     const baris: BarisDaftar[] = b.d.map((x, i) => {
         const r = obj(x);
         const id = idSah(r?.id);
         const nomor = teks(r?.number);
         const lastUpdate = teks(r?.lastUpdate);
-        if (!r || Number.isNaN(id) || !nomor) throw new GalatBaca("bentuk", `list.do halaman ${halaman} baris ${i + 1}: id/number tidak sah`);
+        if (!r || Number.isNaN(id) || !nomor) throw new GalatBaca("bentuk", `Daftar pelunasan halaman ${halaman} baris ${i + 1}: nomornya tidak terbaca`);
         if (dariTanggalAccurate(r.transDate) !== tanggal) {
-            throw new GalatBaca("bentuk", `list.do ${nomor}: transDate ${JSON.stringify(r.transDate)} ≠ ${tanggal}; filter tanggal diabaikan?`);
+            throw new GalatBaca("bentuk", `Pelunasan ${nomor}: tanggal ${JSON.stringify(r.transDate)}, padahal yang diminta ${tanggal} (filter tanggal tidak dipakai Accurate)`);
         }
-        if (!lastUpdate) throw new GalatBaca("bentuk", `list.do ${nomor}: lastUpdate kosong, baca inkremental tak mungkin`);
+        if (!lastUpdate) throw new GalatBaca("bentuk", `Pelunasan ${nomor}: waktu perubahan terakhirnya kosong (lastUpdate)`);
         return { id, nomor, lastUpdate };
     });
     return { baris, pageCount, rowCount };
@@ -138,7 +138,7 @@ export async function bacaDaftar(tanggal: string, ambil: (halaman: number) => Pr
         const unik = new Map<number, BarisDaftar>();
         let bergeser = false;
         for (let h = 1; h <= pageCount; h++) {
-            if (h > MAKS_HALAMAN) throw new GalatBaca("terpotong", `daftar pelunasan ${tanggal} > ${MAKS_HALAMAN} halaman, terpotong`);
+            if (h > MAKS_HALAMAN) throw new GalatBaca("terpotong", `daftar pelunasan ${tanggal} > ${MAKS_HALAMAN} halaman, jadi tidak terbaca semua`);
             const hal = uraiHalamanDaftar(await ambil(h), tanggal, h, pageCount, rahasia);
             if (rowCount === null) rowCount = hal.rowCount;
             else if (hal.rowCount !== rowCount) {
@@ -165,11 +165,11 @@ const SATU_SEN = BigInt(`1${"0".repeat(SKALA - 2)}`);
 
 /** Nominal Accurate -> nilai TEPAT berskala SKALA; rusak (bukan desimal polos, notasi e, pemisah ribuan) = galat `nominal`, absen = `bentuk`. */
 function tepat(v: unknown, apa: string): bigint | HasilDetail {
-    if (v === undefined || v === null || v === "") return { ok: false, sebab: "bentuk", pesan: `${apa} absen` };
+    if (v === undefined || v === null || v === "") return { ok: false, sebab: "bentuk", pesan: `${apa} kosong` };
     if (typeof v !== "number" && typeof v !== "string") return { ok: false, sebab: "bentuk", pesan: `${apa} bukan angka` };
     const t = typeof v === "number" ? (Number.isFinite(v) ? String(v) : "") : v.trim();
     const m = new RegExp(`^(-?)(\\d+)(?:\\.(\\d{1,${SKALA}}))?$`).exec(t);
-    if (!m) return { ok: false, sebab: "nominal", pesan: `${apa}: Nominal tidak sah: ${JSON.stringify(v)} (desimal polos, tanpa pemisah ribuan)` };
+    if (!m) return { ok: false, sebab: "nominal", pesan: `${apa}: nominal salah tulis: ${JSON.stringify(v)}` };
     const n = BigInt(m[2] + (m[3] ?? "").padEnd(SKALA, "0"));
     return m[1] ? -n : n;
 }
@@ -178,7 +178,7 @@ function tepat(v: unknown, apa: string): bigint | HasilDetail {
 function keSenBulat(x: bigint, apa: string): number | HasilDetail {
     const neg = x < BigInt(0);
     const s = Number(((neg ? -x : x) + SATU_SEN / BigInt(2)) / SATU_SEN);
-    if (!Number.isSafeInteger(s)) return { ok: false, sebab: "nominal", pesan: `${apa}: Nominal di luar batas` };
+    if (!Number.isSafeInteger(s)) return { ok: false, sebab: "nominal", pesan: `${apa}: nominal terlalu besar` };
     return neg && s ? -s : s;
 }
 
@@ -191,20 +191,20 @@ function keSenBulat(x: bigint, apa: string): number | HasilDetail {
 export function uraiDetail(d: unknown, tanggal: string, harap: { id: number; nomor?: string }): HasilDetail {
     const r = obj(d);
     const nomorHarap = harap.nomor ?? String(harap.id);
-    if (!r) return { ok: false, sebab: "bentuk", pesan: `detail ${nomorHarap}: bukan objek` };
-    if (idSah(r.id) !== harap.id) return { ok: false, sebab: "bentuk", pesan: `detail ${nomorHarap}: id ${JSON.stringify(r.id)} ≠ ${harap.id}` };
+    if (!r) return { ok: false, sebab: "bentuk", pesan: `Pelunasan ${nomorHarap}: isinya tidak terbaca` };
+    if (idSah(r.id) !== harap.id) return { ok: false, sebab: "bentuk", pesan: `Pelunasan ${nomorHarap}: yang dikirim Accurate id ${JSON.stringify(r.id)}, bukan ${harap.id}` };
     const nomor = teks(r.number) || teks(harap.nomor);
-    if (!nomor) return { ok: false, sebab: "bentuk", pesan: `detail id ${harap.id}: number kosong` };
+    if (!nomor) return { ok: false, sebab: "bentuk", pesan: `Pelunasan id ${harap.id}: nomornya kosong` };
     const tgl = dariTanggalAccurate(r.transDate);
-    if (!tgl) return { ok: false, sebab: "bentuk", pesan: `detail ${nomor}: transDate ${JSON.stringify(r.transDate)} bukan dd/MM/yyyy` };
-    if (tgl !== tanggal) return { ok: false, sebab: "berubah", pesan: `detail ${nomor}: transDate ${tgl} ≠ ${tanggal} (berubah sesudah daftar)` };
+    if (!tgl) return { ok: false, sebab: "bentuk", pesan: `Pelunasan ${nomor}: tanggal ${JSON.stringify(r.transDate)} tidak terbaca` };
+    if (tgl !== tanggal) return { ok: false, sebab: "berubah", pesan: `Pelunasan ${nomor}: tanggalnya baru saja diubah menjadi ${tgl}` };
     const metode = typeof r.paymentMethod === "string" ? r.paymentMethod : "";
-    if (!metode.trim()) return { ok: false, sebab: "bentuk", pesan: `detail ${nomor}: paymentMethod kosong / bukan teks` };
-    const chequeTepat = tepat(r.chequeAmount, `detail ${nomor} chequeAmount`);
+    if (!metode.trim()) return { ok: false, sebab: "bentuk", pesan: `Pelunasan ${nomor}: metode pembayaran kosong` };
+    const chequeTepat = tepat(r.chequeAmount, `Pelunasan ${nomor}, jumlah uang`);
     if (typeof chequeTepat !== "bigint") return chequeTepat;
-    const cheque = keSenBulat(chequeTepat, `detail ${nomor} chequeAmount`);
+    const cheque = keSenBulat(chequeTepat, `Pelunasan ${nomor}, jumlah uang`);
     if (typeof cheque !== "number") return cheque;
-    if (!Array.isArray(r.detailInvoice)) return { ok: false, sebab: "bentuk", pesan: `detail ${nomor}: detailInvoice bukan larik` };
+    if (!Array.isArray(r.detailInvoice)) return { ok: false, sebab: "bentuk", pesan: `Pelunasan ${nomor}: daftar fakturnya tidak terbaca` };
 
     // Baris dibulatkan KUMULATIF (baris i = sen(Σ tepat s.d. i) − sen(Σ tepat s.d. i−1)): Σ baris = sen(Σ tepat), jadi pelunasan yang klop
     // di Accurate tetap klop dalam sen — tanpa ember tak teralokasi semu 1 sen; selisih nyata tetap terlihat. Tiap baris meleset ≤ 1 sen.
@@ -216,16 +216,16 @@ export function uraiDetail(d: unknown, tanggal: string, harap: { id: number; nom
     for (const [i, x] of r.detailInvoice.entries()) {
         const baris = obj(x);
         const inv = obj(baris?.invoice);
-        const di = `detail ${nomor} baris faktur ${i + 1}`;
+        const di = `Pelunasan ${nomor} baris faktur ${i + 1}`;
         const fakturId = idSah(inv?.id ?? baris?.invoiceId);
-        if (!baris || Number.isNaN(fakturId)) return { ok: false, sebab: "bentuk", pesan: `${di}: invoice.id / invoiceId tidak sah` };
+        if (!baris || Number.isNaN(fakturId)) return { ok: false, sebab: "bentuk", pesan: `${di}: fakturnya tidak dikenali` };
         const ms = inv?.masterSalesmanId;
         const masterSalesmanId = ms === undefined || ms === null ? null : idSah(ms);
-        if (Number.isNaN(masterSalesmanId)) return { ok: false, sebab: "bentuk", pesan: `${di}: masterSalesmanId ${JSON.stringify(ms)} tidak sah` };
-        const ipTepat = tepat(baris.invoicePayment, `${di} invoicePayment`);
+        if (Number.isNaN(masterSalesmanId)) return { ok: false, sebab: "bentuk", pesan: `${di}: salesman ${JSON.stringify(ms)} tidak dikenali` };
+        const ipTepat = tepat(baris.invoicePayment, `${di}, jumlah bayar`);
         if (typeof ipTepat !== "bigint") return ipTepat;
         kumulatif += ipTepat;
-        const senKini = keSenBulat(kumulatif, `${di} invoicePayment`);
+        const senKini = keSenBulat(kumulatif, `${di}, jumlah bayar`);
         if (typeof senKini !== "number") return senKini;
         const ip = senKini - senSebelum;
         senSebelum = senKini;
@@ -234,7 +234,7 @@ export function uraiDetail(d: unknown, tanggal: string, harap: { id: number; nom
             return { ok: false, sebab: "bentuk", pesan: `${di}: faktur ${fakturId} muncul dua kali dengan salesman berbeda` };
         }
         const jumlahFaktur = (lama?.invoicePayment ?? 0) + ip;
-        if (!Number.isSafeInteger(ip) || !Number.isSafeInteger(jumlahFaktur)) return { ok: false, sebab: "nominal", pesan: `${di} invoicePayment: Nominal di luar batas` };
+        if (!Number.isSafeInteger(ip) || !Number.isSafeInteger(jumlahFaktur)) return { ok: false, sebab: "nominal", pesan: `${di}: nominal terlalu besar` };
         faktur.set(fakturId, { fakturId, nomorFaktur: lama?.nomorFaktur ?? (teks(inv?.number) || null), masterSalesmanId, invoicePayment: jumlahFaktur });
     }
     const cek = metode === "BANK_CHEQUE" ? { cek: { nomor: teks(r.chequeNo) || null, tanggal: dariTanggalAccurate(r.chequeDate) ?? tgl } } : {};
@@ -293,17 +293,17 @@ export function kelasGalat(j: Jawaban, rahasia: readonly string[] = []): { kelas
         const nama = (j.galat as { name?: unknown } | null)?.name;
         const pesan = saringPesan(j.galat instanceof Error ? j.galat.message : j.galat, rahasia);
         return nama === "TimeoutError" || nama === "AbortError" ? { kelas: "tidak_pasti", pesan: `tanpa jawaban (${pesan})` }
-            : { kelas: "jaringan", pesan: `jaringan: ${pesan}` };
+            : { kelas: "jaringan", pesan: `koneksi putus (${pesan})` };
     }
     if (j.status === 401) return { kelas: "sesi_sinkron", pesan: PESAN_SESI_SINKRON };
-    if (j.status === 403) return { kelas: "hak_akses", pesan: "Accurate HTTP 403: akun sinkron tidak berhak membaca pelunasan" };
-    if (j.status === 429) return { kelas: "batas_laju", pesan: "Accurate HTTP 429 (batas laju)" };
-    if (j.status >= 500) return { kelas: "accurate_5xx", pesan: `Accurate HTTP ${j.status}` };
+    if (j.status === 403) return { kelas: "hak_akses", pesan: "Akun sinkron tidak punya izin membaca pelunasan di Accurate (HTTP 403)" };
+    if (j.status === 429) return { kelas: "batas_laju", pesan: "Accurate sedang membatasi permintaan (HTTP 429)" };
+    if (j.status >= 500) return { kelas: "accurate_5xx", pesan: `Accurate sedang bermasalah (HTTP ${j.status})` };
     let body: Record<string, unknown> | null = null;
     try {
         body = obj(JSON.parse(j.teks));
     } catch {
-        return { kelas: "tidak_pasti", pesan: `jawaban Accurate bukan JSON (HTTP ${j.status})` };
+        return { kelas: "tidak_pasti", pesan: `jawaban Accurate tidak terbaca (HTTP ${j.status})` };
     }
     if (j.status === 200 && body?.s === true) return { kelas: null, body };
     return { kelas: "ditolak", pesan: `Accurate HTTP ${j.status}${body?.s === false ? " s:false" : ""}: ${saringPesan(body?.m ?? body?.d, rahasia)}` };
@@ -361,11 +361,11 @@ export function statusAkhir(r: {
     const dasar = { jumlahDaftar, sisaDetail };
     if (r.galat) return { status: "gagal", sebab: r.galat.kelas, pesan: r.galat.pesan, ...dasar };
     if (r.ditolak.length) {
-        const contoh = r.ditolak.slice(0, 3).map((d) => `${d.nomor} (${d.sebab}: ${d.pesan})`).join("; ");
+        const contoh = r.ditolak.slice(0, 3).map((d) => `${d.nomor} (${d.pesan})`).join("; ");
         return { status: "gagal", sebab: r.ditolak[0].sebab, ...dasar,
-            pesan: `${r.ditolak.length} pelunasan ditolak pembaca. Perbaiki di Accurate: ${contoh}${r.ditolak.length > 3 ? "; …" : ""}` };
+            pesan: `${r.ditolak.length} pelunasan tidak bisa dibaca. Perbaiki di Accurate: ${contoh}${r.ditolak.length > 3 ? "; …" : ""}` };
     }
-    if (r.daftar === null) return { status: "sebagian", sebab: null, pesan: "Batas waktu habis saat membaca daftar pelunasan", ...dasar };
+    if (r.daftar === null) return { status: "sebagian", sebab: null, pesan: "Daftar pelunasan belum selesai dibaca", ...dasar };
     if (sisaDetail) return { status: "sebagian", sebab: null, pesan: `Membaca ${jumlahDaftar! - sisaDetail}/${jumlahDaftar}`, ...dasar };
     return { status: "lengkap", sebab: null, pesan: null, ...dasar };
 }

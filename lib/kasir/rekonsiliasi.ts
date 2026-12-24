@@ -587,12 +587,12 @@ function alasanEmber(t: TakTeralokasi): string {
         return `Uang tak teralokasi ${t.nomor} belum dijelaskan: ${rp(t.sisa)} (metode ${JSON.stringify(t.metode)} tak dikenal; tidak dihitung ke orang).`;
     }
     if (t.alasan === "nominal_negatif") {
-        const asal = t.chequeAmount < 0 ? "pelunasan Tunai/Transfer/Giro bernominal negatif" : "baris faktur bernominal negatif (invoicePayment)";
+        const asal = t.chequeAmount < 0 ? "pelunasan Tunai/Transfer/Giro bernominal minus" : "baris faktur bernominal minus";
         return `Uang tak teralokasi ${t.nomor} belum dijelaskan: ${rp(t.sisa)} (${asal}; tidak dihitung ke `
             + `orang${t.orang.length ? ` ${t.orang.map(namaOrang).join(", ")}` : ""}).`;
     }
     if (t.alasan === "tanpa_baris_faktur") return `Uang tak teralokasi ${t.nomor} belum dijelaskan: ${rp(t.sisa)} (pelunasan tanpa baris faktur).`;
-    const arah = t.arah === "lebih_bayar" ? "uang lebih / lebih bayar" : "kredit / non-kas";
+    const arah = t.arah === "lebih_bayar" ? "lebih bayar" : "kredit atau non-kas";
     return `Uang tak teralokasi ${t.nomor} belum dijelaskan: ${rp(t.sisa)} ${arah} (pelunasan ${rp(t.chequeAmount)}, faktur `
         + `${rp(t.jumlahInvoicePayment)}; orang ${t.orang.map(namaOrang).join(", ")}).`;
 }

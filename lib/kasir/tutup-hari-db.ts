@@ -133,7 +133,7 @@ export function uraiTindakan(raw: unknown, sekarang: Date): Tindakan {
     const salah = (field: string, pesan: string) => new GalatKasir(400, "INPUT_SALAH", pesan, { field });
     const teks = (o: Record<string, unknown>, k: string, min: number, apa: string) => {
         const t = typeof o[k] === "string" ? (o[k] as string).trim() : "", n = [...t].length;
-        if (n < min || n > PENJELASAN_MAKS) throw salah(k, `${apa} wajib ${min} sampai ${PENJELASAN_MAKS} huruf.`);
+        if (n < min || n > PENJELASAN_MAKS) throw salah(k, `Isi ${apa.toLowerCase()} ${min} sampai ${PENJELASAN_MAKS} karakter.`);
         return t;
     };
     const tanggal = uraiTanggal(r.tanggal, sekarang), bagian = r.bagian as Bagian, aksi = r.aksi as AksiBagian;
@@ -141,12 +141,12 @@ export function uraiTindakan(raw: unknown, sekarang: Date): Tindakan {
     if (!["selesai", "ajukan", "setuju", "tolak", "buka"].includes(aksi)) throw salah("aksi", "Tindakan tidak dikenal.");
     const perluAlasan = aksi === "ajukan" || aksi === "tolak" || aksi === "buka";
     const alasan = teks(r, "alasan", perluAlasan ? ALASAN_BUKA_MIN : 0, "Alasan");
-    if (aksi === "selesai" && r.pernyataan !== true) throw salah("pernyataan", "Pernyataan pemeriksaan wajib dicentang.");
+    if (aksi === "selesai" && r.pernyataan !== true) throw salah("pernyataan", "Centang pernyataan pemeriksaannya dulu.");
     let pengecualian: Pengecualian | null = null;
     if (aksi === "ajukan" && bagian !== "kasir") {
         const p = (r.pengecualian && typeof r.pengecualian === "object" ? r.pengecualian : {}) as Record<string, unknown>;
         const target = typeof p.target === "string" ? p.target : "", hariIni = todayWita(sekarang);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(target) || Number.isNaN(Date.parse(target)) || target < hariIni || target > geser(hariIni, TARGET_MAKS_HARI)) throw salah("target", `Target selesai wajib antara hari ini dan ${TARGET_MAKS_HARI} hari lagi.`);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(target) || Number.isNaN(Date.parse(target)) || target < hariIni || target > geser(hariIni, TARGET_MAKS_HARI)) throw salah("target", `Target selesai harus antara hari ini dan ${TARGET_MAKS_HARI} hari lagi.`);
         pengecualian = { risiko: teks(p, "risiko", 5, "Risiko"), bukti: teks(p, "bukti", 3, "Bukti"), penanggungJawab: teks(p, "penanggungJawab", 3, "Penanggung jawab"), tindakLanjut: teks(p, "tindakLanjut", 10, "Tindak lanjut"), target };
     }
     return { tanggal, bagian, aksi, alasan, pernyataan: r.pernyataan === true, pengecualian, sidik: typeof r.sidik === "string" ? r.sidik : "" };
@@ -160,7 +160,7 @@ function alasanTolak(i: Tindakan, k: Keadaan, a: Aktor, terkunci: boolean): Gala
     if (i.aksi === "setuju" && k.status === "menunggu" && k.pengajuan?.oleh === a.id) return new GalatKasir(403, "PENGAJU_SENDIRI", "Pengajuan Anda sendiri harus disetujui OM atau Admin lain.");
     if (!terkunci) return new GalatKasir(409, "HARI_BERJALAN", "Hari ini belum ditutup Kasir dan belum lewat 20.00 WITA.");
     if ((i.aksi === "ajukan" || i.aksi === "setuju") && belumTerbaca(k)) {
-        return new GalatKasir(409, "BELUM_TERBACA", "Sebagian angka bagian ini belum terbaca, jadi nilainya belum bisa dikecualikan. Segarkan pembacaannya di layar Kasir dulu.");
+        return new GalatKasir(409, "BELUM_TERBACA", "Sebagian angka bagian ini belum terbaca, jadi nilainya belum bisa dikecualikan. Muat ulang pelunasan di layar Kasir dulu.");
     }
     if (i.aksi === "selesai" && k.syarat.some((s) => s.jumlah !== 0)) {
         return new GalatKasir(409, "BELUM_TUNTAS", `${LABEL_BAGIAN[i.bagian]} belum bisa diselesaikan: ${k.syarat.filter((s) => s.jumlah !== 0).map((s) => s.label.toLowerCase()).join("; ")}.`);

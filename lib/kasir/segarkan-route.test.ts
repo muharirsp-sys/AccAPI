@@ -199,7 +199,7 @@ test("segarkan: `penuh` / `konfirmasiHapus` hanya pemegang kasir.buka (OM/Admin)
     for (const body of [{ tanggal: D, penuh: true }, { tanggal: D, konfirmasiHapus: true }]) {
         const r = await dengan({ izin: ["kasir.view", "kasir.catat", "kasir.tutup"] }, () => postSegarkan(post(body)));
         assert.equal(r.status, 403, JSON.stringify(body));
-        assert.match(String((await r.json() as { error: string }).error), /kasir\.buka/);
+        assert.match(String((await r.json() as { error: string }).error), /OM\/Admin/);
     }
     let opsiTerima: unknown = null;
     const t = toko();

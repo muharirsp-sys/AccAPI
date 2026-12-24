@@ -106,7 +106,7 @@ test("rekonsiliasi memakai chequeAmount: lebih bayar 1 orang (setor 1.000.000 kl
     const m = rekonsiliasiHari({ tanggal: D, peta: PETA, pelunasan: [multiKredit], setoran: [setor("S-A", 700_000)] });
     assert.deepEqual(penghalangTutup(m).alasan, [
         "Tanpa salesman belum setor dan belum dijelaskan: pelunasan Rp 400.000.",
-        `Uang tak teralokasi ${multiKredit.nomor} belum dijelaskan: Rp -100.000 kredit / non-kas (pelunasan Rp 1.000.000, faktur Rp 1.100.000; orang S-A, Tanpa salesman).`,
+        `Uang tak teralokasi ${multiKredit.nomor} belum dijelaskan: Rp -100.000 kredit atau non-kas (pelunasan Rp 1.000.000, faktur Rp 1.100.000; orang S-A, Tanpa salesman).`,
     ]);
 });
 
@@ -304,7 +304,7 @@ test("T2 (owner 11 Okt): uang TAK TERALOKASI wajib dijelaskan sebelum Tutup — 
     assert.deepEqual(p.baris, []);
     assert.deepEqual(p.takTeralokasi.map((t) => t.pelunasanId), [lebih.id, kosong.id]);
     assert.deepEqual(p.alasan, [
-        `Uang tak teralokasi ${lebih.nomor} belum dijelaskan: Rp 100.000 uang lebih / lebih bayar (pelunasan Rp 1.000.000, faktur Rp 900.000; orang S-A, S-B).`,
+        `Uang tak teralokasi ${lebih.nomor} belum dijelaskan: Rp 100.000 lebih bayar (pelunasan Rp 1.000.000, faktur Rp 900.000; orang S-A, S-B).`,
         `Uang tak teralokasi ${kosong.nomor} belum dijelaskan: Rp 250.000 (pelunasan tanpa baris faktur).`,
     ]);
 
@@ -409,7 +409,7 @@ test("K1b RENDAH 5b (K-1 = a): cheque uang NEGATIF -> ember nominal_negatif penu
     assert.equal(h.total.pelunasan + h.total.takTeralokasi, Rp(-300_000 - 80_000 + 30_000 + 50_000) - 50, "invarian Σ orang + Σ ember = Σ cheque");
     const p = penghalangTutup(h);
     assert.equal(p.bisaDitutup, false, "wajib dijelaskan sebelum Tutup");
-    assert.equal(p.alasan[0], `Uang tak teralokasi ${negatif.nomor} belum dijelaskan: Rp -300.000 (pelunasan Tunai/Transfer/Giro bernominal negatif; `
+    assert.equal(p.alasan[0], `Uang tak teralokasi ${negatif.nomor} belum dijelaskan: Rp -300.000 (pelunasan Tunai/Transfer/Giro bernominal minus; `
         + "tidak dihitung ke orang S-B).");
     assert.deepEqual(snapshotHari(h).takTeralokasi.map((t) => t.alasan), ["nominal_negatif", "nominal_negatif", "nominal_negatif"]);
     const jelas = rekonsiliasiHari({ ...masukan, catatanTakTeralokasi: h.takTeralokasi.map((t) => ({ pelunasanId: t.pelunasanId, sisa: t.sisa })) });
@@ -431,7 +431,7 @@ test("K1b RENDAH 4 (K-1 a per orang): invoicePayment NEGATIF pada pelunasan mult
         ["jumlah_invoice_payment_beda", Rp(100_000 - 100_000), "lebih_bayar", ["S-A", "S-B", "S-C"]],
     ].filter((x) => x[1] !== 0));
     assert.equal(h.total.pelunasan + h.total.takTeralokasi, Rp(100_000), "invarian Σ orang + Σ ember = Σ cheque");
-    assert.match(penghalangTutup(h).alasan.join(" | "), /baris faktur bernominal negatif/);
+    assert.match(penghalangTutup(h).alasan.join(" | "), /baris faktur bernominal minus/);
 });
 
 /** PRNG berbenih (mulberry32) — fuzz deterministik. */
