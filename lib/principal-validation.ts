@@ -897,7 +897,7 @@ export function asalHarga(p: LineInput["priceFrom"]): string {
     if (p?.source !== "tier") return "";
     const dari = [p.category, p.branch && `cabang ${p.branch}`].filter(Boolean).join(" ");
     const lain = p.branchId !== undefined && p.customerBranchId !== undefined && p.branchId !== p.customerBranchId
-        ? `cabang pelanggan ${p.customerBranch || p.customerBranchId} tidak punya harga ini di data aplikasi; bila sudah diisi di Accurate, tekan "Segarkan harga"`
+        ? `cabang pelanggan ${p.customerBranch || p.customerBranchId} tidak punya harga ini di data aplikasi; bila sudah diisi di Accurate, tekan "Muat ulang harga"`
         : "";
     const isi = [dari, lain].filter(Boolean).join("; ");
     return isi ? ` (${isi})` : "";

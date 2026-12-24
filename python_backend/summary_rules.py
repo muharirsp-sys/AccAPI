@@ -792,8 +792,10 @@ def compile_programs(rows, period=None, items=None):
             issues.append(f"{label}: tanggal periode belum ada atau tidak terbaca. Isi Periode draf mulai dan Periode draf selesai.")
             continue
         if not minimum:
-            issues.append(f"{label}: kolom Ketentuan belum menyebut minimum pembelian. Tulis mis. 'Beli 12 PCS', "
-                          "'Minimal belanja Rp 1.000.000', atau 'Tanpa minimum'.")
+            issues.append(f"{label}: " + (
+                "minimum pembelian di kolom Ketentuan tidak jelas karena ada angka lain di kalimatnya. Tulis mis. 'Beli 40 KRT, kelipatan 5 KRT'."
+                if re.search(r"kelipatan\s*\d", ketentuan, re.I) else
+                "kolom Ketentuan belum menyebut minimum pembelian. Tulis mis. 'Beli 12 PCS', 'Minimal belanja Rp 1.000.000', atau 'Tanpa minimum'."))
             continue
         if unit in SATUAN_ASING:
             issues.append(f"{label}: satuan '{unit}' di kolom Ketentuan belum dikenali. Ganti dengan satuan yang ada di Accurate, mis. PCS atau KRT.")

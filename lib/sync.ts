@@ -106,7 +106,7 @@ async function bacaHalaman(creds: AccurateCredentials, jalur: string, halaman: n
                 const pesan = redactAccurateSecrets(String(data.m || JSON.stringify(data)));
                 // Bentuk penolakan batas laju yang sama dengan lib/accurate-forward (kenaBatasLaju); s:false lain = bukan sementara.
                 if (!/melebihi toleransi|request per detik/i.test(pesan)) throw new Error(`Accurate API returned logical error: ${pesan}`);
-                alasan = `batas laju: ${pesan.slice(0, 120)}`;
+                alasan = `Accurate membatasi jumlah permintaan: ${pesan.slice(0, 120)}`;
             } else {
                 await response.body?.cancel().catch(() => {});
                 if (response.status !== 429 && response.status < 500) throw new Error(`Accurate API Error: HTTP ${response.status}`);
