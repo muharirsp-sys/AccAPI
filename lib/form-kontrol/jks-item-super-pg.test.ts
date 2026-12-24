@@ -28,7 +28,9 @@ before(async () => {
     for (const t of TABEL) await admin.query(`CREATE TABLE ${skema}."${t}" (LIKE public."${t}" INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES)`);
     pool = new Pool({ connectionString: urlSkema(), max: 2 });
     for (const f of ["0033_order_cabang", "0034_kunjungan_luar_rute", "0036_supervisor_review"]) await pool.query(await berkas(`../../db/migrations/${f}.sql`));
-    // Profil SEBELUM 0041: nilai awal sumber_order hanya diisi saat kolom dibuat.
+    // Profil SEBELUM 0041: nilai awal sumber_order hanya diisi saat kolom dibuat. `LIKE public.sales_profile` ikut menyalin kolom itu bila
+    // skema public sudah terbaru (drizzle push), jadi kolomnya dibuang dulu; kalau tidak, 0041 tidak punya apa pun untuk diisi.
+    await pool.query("ALTER TABLE sales_profile DROP COLUMN IF EXISTS sumber_order");
     await pool.query(`INSERT INTO sales_profile (id, user_id, sales_code, sales_name, principle, branch, created_at, updated_at) VALUES
         ('p1', 'u1', 'S-A', 'SALES A', 'KINO NON FOOD', 'CABANG A', now(), now()), ('p2', 'u2', 'S-B', 'SALES B', 'PRINCIPLE A', 'CABANG A', now(), now())`);
     await pool.query(await berkas("../../db/migrations/0041_jks_item_super.sql"));

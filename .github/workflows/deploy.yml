@@ -1,7 +1,7 @@
 # Tujuan: Memvalidasi, membangun, memublikasikan image AccAPI, lalu memicu redeploy Coolify dari main.
 # Caller: Push ke main atau workflow_dispatch operator.
 # Dependensi: Git public fetch, npm, Docker Buildx, GHCR, serta secret URL/token Coolify.
-# Main Functions: lint/typecheck/UJI (TypeScript + self-check Python), build image bertag commit SHA + latest, push GHCR, trigger Coolify dengan timeout terbatas.
+# Main Functions: lint/typecheck/UJI (TypeScript + self-check Python), uji database di Postgres kosong, build image bertag commit SHA + latest, push GHCR, trigger Coolify dengan timeout terbatas.
 # Side Effects: Menulis package GHCR dan memicu deployment production; job se-branch diserialisasi agar publish/deploy tidak saling mendahului.
 name: Deploy to Coolify
 
@@ -78,8 +78,60 @@ jobs:
       # gerbang ini tidak pernah membelanjakan uang API.
       - run: npm run test:python
 
+  # Sampai 25 Des 2026 ±490 uji yang butuh Postgres dilewati diam-diam di sini, dan dua di antaranya sudah usang tanpa ada yang tahu.
+  # Pekerjaan terpisah supaya berjalan berbarengan dengan `typecheck`; build-and-push menunggu keduanya.
+  uji-database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine # versi yang sama dengan produksi
+        env:
+          POSTGRES_PASSWORD: uji-ci # basis data sekali pakai di runner ini, bukan rahasia
+          POSTGRES_DB: accapi_uji
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d accapi_uji"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - name: Fetch trusted revision without credentials
+        env:
+          REPOSITORY_URL: https://github.com/${{ github.repository }}.git
+          TRUSTED_SHA: ${{ github.sha }}
+        run: |
+          git init .
+          git remote add origin "$REPOSITORY_URL"
+          git fetch --no-tags --depth=1 origin "$TRUSTED_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$TRUSTED_SHA"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: npm ci
+      # Uji order cabang menyalakan server FastAPI sungguhan (python_backend/e2e_order_promo.py).
+      - run: pip install -r python_backend/requirements.txt
+      # Peran `accapi_app` SENGAJA tidak dibuat: uji hak membuatnya sendiri dan melewat bila peran itu sudah ada.
+      - name: Siapkan basis data dari kosong
+        env:
+          DATABASE_URL: postgres://postgres:uji-ci@127.0.0.1:5432/accapi_uji
+        run: |
+          npx drizzle-kit push --force
+          node scripts/migrate-pg.mjs
+          docker exec -i "${{ job.services.postgres.id }}" psql -q -U postgres -d accapi_uji -v ON_ERROR_STOP=1 < docs/handover/DDL_ADR004.sql
+      - run: npm run test:pg
+        env:
+          AM040_DATABASE_URL: postgres://postgres:uji-ci@127.0.0.1:5432/accapi_uji
+
   build-and-push:
-    needs: typecheck
+    needs: [typecheck, uji-database]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 60

@@ -1,5 +1,5 @@
-/* P0.1 (owner 21 Des 2026) — sync faktur di Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi): SKEMA SEKALI-PAKAI (sales_invoice,
- * sync_state disalin `LIKE public.*` + kolom 0036 sales_invoice + 0051, DROP di akhir). Accurate dipalsukan lewat globalThis.fetch; titik masuk ASLI
+/* P0.1 (owner 21 Des 2026) — sync faktur (+ pelanggan dan retur, 25 Des) di Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi): SKEMA SEKALI-PAKAI (sales_invoice,
+ * customer, sales_return, sync_state disalin `LIKE public.*` + kolom 0036 sales_invoice + 0051, DROP di akhir). Accurate dipalsukan lewat globalThis.fetch; titik masuk ASLI
  * lib/sync.ts syncModule. Dibuktikan: list.do yang sama tidak menulis ulang baris (xmin tetap) dan synced_at tidak maju — termasuk faktur
  * yang raw_data-nya dari detail.do (dulu SELALU dianggap berubah: 303 rb baris/putaran di produksi); sisa/umur berubah = ditulis + rincian
  * dipertahankan; putaran kedua modul yang sama dilewati tanpa menyentuh sync_state; halaman gagal tercatat di log dan sync_state.
@@ -47,7 +47,7 @@ before(async () => {
     if (!PG_URL) return;
     admin = new Pool({ connectionString: PG_URL, max: 2 });
     await admin.query(`CREATE SCHEMA ${skema}`);
-    for (const t of ["sales_invoice", "sync_state"]) {
+    for (const t of ["sales_invoice", "customer", "sales_return", "sync_state", "limit_hendra_ubah", "limit_menit_simpan"]) {
         await admin.query(`CREATE TABLE ${skema}."${t}" (LIKE public."${t}" INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES)`);
     }
     const u = new URL(PG_URL);
@@ -157,4 +157,43 @@ test("halaman gagal: tercatat di log dan sync_state, putaran berikut melanjutkan
     } finally {
         console.error = errAsli; console.warn = warnAsli; console.log = logAsli;
     }
+});
+
+const jejakDi = async (tabel: "customer" | "sales_return", id: number) => (await pool.query(`SELECT *, xmin::text AS xmin FROM ${tabel} WHERE id = $1`, [id])).rows[0];
+
+test("pelanggan yang sama tidak ditulis ulang; saldo berubah atau kolom turunan rusak = ditulis; cabang dan alamat tangan bertahan", { skip: pgSkip }, async () => {
+    const toko = (ubah: Record<string, unknown> = {}) => ({ id: 11, customerNo: "C-UJI011-AA", name: "TOKO UJI", balance: 1000, customerLimitAmount: true, customerLimitAmountValue: 5000,
+        customerLimitAge: false, billStreet: "JL UJI 1", priceCategory: { id: 7, name: "TT" }, branch: { id: 101, name: "CABANG UJI" }, suspended: false, notes: "", ...ubah });
+    const sinkron = async (row: Record<string, unknown>) => { palsukan([[row]]); assert.equal((await sync.syncModule("customer", CREDS, tanpaJeda)).success, true); return jejakDi("customer", 11); };
+    await sinkron(toko());
+    await pool.query(`UPDATE customer SET alamat = 'JL TANGAN, Kel. Uji' WHERE id = 11`); // alamat isian tangan tidak pernah ditimpa
+    const a = await jejakDi("customer", 11);
+    const b = await sinkron(toko());
+    assert.deepEqual([b.xmin, b.synced_at, b.last_update], [a.xmin, a.synced_at, a.last_update], "isi sama = baris tidak disentuh");
+
+    const c = await sinkron(toko({ balance: 2000 }));
+    assert.ok(c.synced_at > b.synced_at, "saldo berubah = synced_at maju (feed Web Sales)");
+    assert.equal(c.balance, 2000);
+
+    const tanpaCabang = toko({ balance: 2000 }) as Record<string, unknown>; delete tanpaCabang.branch;
+    const d = await sinkron(tanpaCabang);
+    assert.deepEqual([Number(d.branch_id), d.branch_name, d.alamat], [101, "CABANG UJI", "JL TANGAN, Kel. Uji"], "jawaban tanpa cabang tidak mengosongkan");
+    assert.equal((await sinkron(tanpaCabang)).xmin, d.xmin, "cabang yang dipertahankan tidak dianggap berubah terus-menerus");
+
+    // Kolom turunan yang tidak lagi cocok dengan Accurate (mis. pemetaan lama keliru) tetap dibetulkan walau jawabannya sama.
+    await pool.query(`UPDATE customer SET credit_limit_amount = 1, price_category_name = NULL WHERE id = 11`);
+    const e = await sinkron(tanpaCabang);
+    assert.deepEqual([e.credit_limit_amount, e.price_category_name], [5000, "TT"]);
+    assert.ok(e.synced_at > d.synced_at, "kolom feed berubah = synced_at maju");
+});
+
+test("retur yang sama tidak ditulis ulang; nilai berubah = ditulis dan synced_at maju", { skip: pgSkip }, async () => {
+    const retur = (total: number) => ({ id: 21, number: "RJN/2612/UJ21", transDate: "02/12/2026", customerNo: "C-UJI011-AA", totalAmount: total, lastUpdate: "05/12/2026 10:00:00" });
+    const sinkron = async (row: Record<string, unknown>) => { palsukan([[row]]); assert.equal((await sync.syncModule("sales_return", CREDS, tanpaJeda)).success, true); return jejakDi("sales_return", 21); };
+    const a = await sinkron(retur(10_000));
+    const b = await sinkron(retur(10_000));
+    assert.deepEqual([b.xmin, b.synced_at], [a.xmin, a.synced_at], "isi sama = baris tidak disentuh");
+    const c = await sinkron(retur(9_000));
+    assert.ok(c.synced_at > b.synced_at);
+    assert.equal(c.total_amount, 9_000);
 });
