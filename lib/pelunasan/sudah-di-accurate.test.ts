@@ -114,6 +114,18 @@ test("retur habis dipakai faktur lain (faktur utuh 100.000): transfer 70.000 pen
     assert.deepEqual(out.returIkutAccurate, [{ row: 1, invoiceNo: "INV/A", refs: ["RJN/1"], kurang: 30000 }]);
 });
 
+test("retur ketemu tetapi sisanya tidak terbaca: retur manual bertanda gagal dibaca, uang tetap utuh, bukan 'sesuai Accurate'", () => {
+    for (const gagal of [true, false]) {
+        const dok = { number: "RJN/1", customer: { customerNo: "C-X0001-SZ" }, branch: { id: 9, name: "DIV" }, ...(gagal ? { sisaGagalDibaca: true } : {}) };
+        const out = alokasikan([{ "Code Outlet": "C-X0001", "No. Nota": "INV/A", "Trf": 70000, "Ket. Trf": "TF MAYBANK 24/12", "Pot. RT Gt": 30000, "No.RJS RT Gt": "RJN/1" }],
+            { trxDate: "2026-12-24", peta: PETA, returMap: new Map<string, Record<string, unknown>>([["DOC|RJN/1", { isArray: true, number: "RJN/1", outstanding: 0, customerNo: "C-X0001-SZ", returns: [dok] }]]),
+                invoiceBranchMap: new Map<string, Record<string, unknown>>([faktur("INV/A", 100000)]), invoiceLookupDebugMap: new Map() });
+        assert.equal(semua(out).reduce((n, d) => n + d.chequeAmount, 0), 70000);
+        assert.deepEqual(out.returIkutAccurate, []);
+        assert.deepEqual(out.unresolvedReturWarnings.map((w) => [w.unresolvedRjsAmt, w.tidakTerbaca === true]), [[30000, gagal]]);
+    }
+});
+
 test("baris hanya retur dengan retur habis: tidak ada pelunasan, tetapi barisnya tetap terlihat di laporan", () => {
     const out = returHabis(100000, {});
     assert.deepEqual(bayar(out), []);

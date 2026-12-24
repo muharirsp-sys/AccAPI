@@ -119,6 +119,9 @@ function kapasitasRetur(returMap: Map<string, Bebas>, customerNo: string, desc: 
     if (!retData) { r.unresolved = amt; return r; }
     r.number = retData.number;
     if (retData.number === "NOT_FOUND") { r.unresolved = amt; r.tidakTerbaca = retData.tidakTerbaca === true; return r; }
+    // Dokumennya ketemu tetapi sisanya tidak diketahui (bacaan galat, atau RJN-nya tidak ada di daftar): retur manual, bukan "sesuai Accurate".
+    const tanpaSisa = Array.isArray(retData.returns) ? retData.returns.filter((d: Bebas) => d?.primeOwing == null) : [];
+    if (tanpaSisa.length) { r.unresolved = amt; r.tidakTerbaca = tanpaSisa.some((d: Bebas) => d?.sisaGagalDibaca === true); return r; }
     const rawOut = Array.isArray(retData.returns) ? sisaReturHidup(returMap, customerNo, desc) : retData.outstanding;
     if (rawOut == null || isNaN(Number(rawOut))) { r.avail = amt; return r; }
     const retOut = Math.abs(Number(rawOut));

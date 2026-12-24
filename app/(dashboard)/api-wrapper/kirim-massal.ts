@@ -29,7 +29,8 @@ export function nasibPerBaris(jawab: unknown, n: number, utuh: NasibBaris, ketat
   const daftar: Jawab[] = Array.isArray(d) ? d : [];
   const semua = (h: NasibBaris) => Array.from({ length: n }, () => ({ ...h }));
   if (!daftar.some((x) => typeof x?.s === "boolean")) return semua(utuh);
-  if (daftar.length !== n && !daftar.every((x) => x?.s === false)) {
+  // Satu penolakan untuk seluruh paket = semua ditolak. Jumlah lain yang tidak sama tidak menyebut nasib baris yang tidak dijawab.
+  if (daftar.length !== n && !(daftar.length === 1 && daftar[0]?.s === false)) {
     return semua({ status: "tidak_pasti", pesan: `Accurate menjawab ${daftar.length} hasil untuk ${n} baris, jadi tidak jelas baris mana yang tersimpan.` });
   }
   return Array.from({ length: n }, (_, i): NasibBaris => {

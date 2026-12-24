@@ -281,7 +281,7 @@ const sisaDariDokumenRjn = async (accurateFetch: AccurateFetch, returns: Bebas[]
             hasil.push(dok ? { ...retItem, primeOwing: dok.primeOwing } : retItem);
         } catch (err) {
             xrayLogs.push(`SisaRJN_${nomor}_ERR:${(err instanceof Error ? err.message : String(err)).substring(0, 120)}`);
-            hasil.push(retItem);
+            hasil.push({ ...retItem, sisaGagalDibaca: true });
         }
     }
     return hasil;

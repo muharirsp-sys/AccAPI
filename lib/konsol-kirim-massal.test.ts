@@ -46,6 +46,9 @@ test("satu baris tidak jelas nasibnya (s:true tanpa dokumen): paket tidak dikiri
 test("jumlah jawaban tidak sama dengan jumlah baris dan ada yang tersimpan: semua tidak pasti, tidak dikirim ulang", async () => {
     const r = await jalan(3, () => ({ s: false, d: [ok(1), tolak()] }));
     assert.deepEqual([r.kiriman.length, r.status], [1, ["tidak_pasti", "tidak_pasti", "tidak_pasti"]]);
+    // Hanya baris yang gagal yang disebut: tiga baris lain bisa saja sudah tersimpan, jadi tidak ada yang dikirim ulang.
+    const g = await jalan(5, () => ({ s: false, d: [tolak(), tolak()] }));
+    assert.deepEqual([g.kiriman.length, new Set(g.status)], [1, new Set(["tidak_pasti"])]);
 });
 
 for (const [nama, bentuk] of [["amplop s:true", (d: unknown[]) => ({ s: true, d })], ["array", (d: unknown[]) => d]] as const) {
