@@ -111,9 +111,11 @@ function elasticsearchHeaders(config: ReturnType<typeof elasticsearchConfig>) {
 
 async function ensureOffSearchIndex(
   config: NonNullable<ReturnType<typeof elasticsearchConfig>>,
+  signal: AbortSignal,
 ) {
   await fetch(`${config.url}/${encodeURIComponent(config.index)}`, {
     method: "PUT",
+    signal,
     headers: elasticsearchHeaders(config),
     body: JSON.stringify({
       settings: {
@@ -151,6 +153,7 @@ async function ensureOffSearchIndex(
 async function syncOffSearchDocuments(
   config: NonNullable<ReturnType<typeof elasticsearchConfig>>,
   documents: OffSearchDocument[],
+  signal: AbortSignal,
 ) {
   if (documents.length === 0) return;
   const body = documents
@@ -163,6 +166,7 @@ async function syncOffSearchDocuments(
 
   const response = await fetch(`${config.url}/_bulk?refresh=true`, {
     method: "POST",
+    signal,
     headers: elasticsearchHeaders(config),
     body: `${body}\n`,
   });
@@ -179,11 +183,14 @@ export async function searchOffBatchIdsWithElasticsearch(input: {
   const query = normalizeSearchText(input.query);
   if (!config || !query) return null;
 
-  await ensureOffSearchIndex(config);
-  await syncOffSearchDocuments(config, input.documents);
+  // Satu batas waktu untuk ketiga panggilan: server pencarian yang diam = pemanggil memakai pencarian lokal, bukan menunggu terus.
+  const signal = AbortSignal.timeout(5_000);
+  await ensureOffSearchIndex(config, signal);
+  await syncOffSearchDocuments(config, input.documents, signal);
 
   const response = await fetch(`${config.url}/${config.index}/_search`, {
     method: "POST",
+    signal,
     headers: elasticsearchHeaders(config),
     body: JSON.stringify({
       size: Math.max(50, input.documents.length),

@@ -7,6 +7,7 @@
  */
 
 import type { OffRole } from "./access";
+import { hariIniWita } from "../tampil";
 import { isBusinessDay } from "./holidays";
 
 // --- SLA Configuration (hari kerja: exclude weekend + tanggal merah) ---
@@ -133,6 +134,11 @@ function parseDateString(value: string | null | undefined): number {
     return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/** Batas klaim ("yyyy-mm-dd") lewat mulai hari BERIKUTNYA di WITA; di hari itu sendiri belum lewat. */
+export function lewatBatasKlaim(deadline: string | null | undefined, now: number = Date.now()): boolean {
+    return /^\d{4}-\d{2}-\d{2}/.test(deadline ?? "") && String(deadline).slice(0, 10) < hariIniWita(new Date(now));
+}
+
 function isCompleted(batch: ProblemDetectionBatch): boolean {
     return (
         batch.status === "Completed" ||
@@ -178,8 +184,7 @@ export function detectProblematicBatches(
 
         // --- 1. Sudah deadline claim, berkas belum lengkap ---
         if (
-            claimDeadline &&
-            claimDeadline < now &&
+            lewatBatasKlaim(batch.claimDeadline, now) &&
             !berkasLengkap &&
             !["Paid", "Completed"].includes(batch.status)
         ) {

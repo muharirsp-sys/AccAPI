@@ -7,7 +7,7 @@
  * Caller: opc/peran/Spv.tsx (UbahBatch di Object Page, BatchBaru di kolom kedua).
  * Dependensi: components/fiori/{core,interactive}, opc/Bersama (kirimTulis, TulisTidakPasti, pesanTidakPasti, tanganiTulis),
  *   lib/off-program-control/{constants,helpers (parseCurrency, galatNominal: sama dengan server),program-type,problematic}, lib/opc-ui, lib/promo-ui (rupiah), lib/tampil (KOSONG).
- * Main Functions: useFormSpv, SetupBatch, EditorItem, AksiForm, pesanFooter, StripDraf, DialogForm, barisDariItem, barisKosong,
+ * Main Functions: useFormSpv, SetupBatch, EditorItem, AksiForm, KunciIsian, pesanFooter, StripDraf, DialogForm, barisDariItem, barisKosong,
  *   kodePrincipal, gelombangDariNomor.
  * Side Effects: GET /batches/next-number; Simpan draf = POST /batches (baru) atau PATCH /batches/[id]; Kirim ke SM = POST/PATCH
  *   yang sama LALU POST /batches/[id]/submit (dua panggilan berurutan, kode lama).
@@ -41,8 +41,8 @@ export type Setup = { supervisorName: string; principleName: string; bulan: stri
 /** Nomor batch yang sudah tersimpan (editingOriginalNumber kode lama): selama principal/bulan/tahun sama, nomor tidak dihitung ulang. */
 export type NomorAsli = { noPengajuan: string; gelombang: string; principleCode: string; bulan: string; tahun: string };
 export type Pesan = { tone: "pos" | "neg" | "info" | "warn"; judul: string; isi?: ReactNode };
-/** Hasil kirim (submitResult kode lama). `sudahAda` = jawaban ALREADY_SUBMITTED: pengajuan ini sudah pernah dikirim (kode lama). */
-export type HasilKirim = { batchId: string; noPengajuan: string; rowCount: number; bayar: OffRingkasBayar; pdfUrl: string; sudahAda?: boolean };
+/** Hasil kirim (submitResult kode lama). */
+export type HasilKirim = { batchId: string; noPengajuan: string; rowCount: number; bayar: OffRingkasBayar; pdfUrl: string };
 type KonflikNoSurat = { noSurat: string; batchId: string; noPengajuan: string; principleCode: string; principleName: string; status: string };
 type Duplikat = { mode: "draft" | "submit"; principleName: string; conflicts: KonflikNoSurat[] };
 type Isi = { setup: Setup; rows: Baris[] };
@@ -236,8 +236,6 @@ type OpsiForm = {
     /** Jawaban simpan tidak pasti (putus, ≥ 502, bukan JSON): batch mungkin sudah tersimpan. Pemanggil menampilkan strip + memuat ulang. */
     onTidakPasti: (pesan: string) => void;
     onTerkirim: (h: HasilKirim) => void;
-    /** POST menjawab ALREADY_SUBMITTED: tampilkan hasil + PDF yang ada, tanpa memanggil submit (kode lama). */
-    onSudahDikirim: (h: HasilKirim) => void;
 };
 
 /**
@@ -367,15 +365,6 @@ export function useFormSpv(o: OpsiForm) {
             o.onPesan({ tone: "warn", judul: "Beberapa No Surat sudah pernah dipakai pada principal yang sama. Mohon konfirmasi sebelum dikirim ke SM." });
             return;
         }
-        if (saveData.code === "ALREADY_SUBMITTED") {
-            // kode lama: hasil kirim dari jawaban server + ringkasan lokal; submit TIDAK dipanggil.
-            setDialogKirim(false);
-            o.onSudahDikirim({
-                batchId: String(saveData.existingBatchId || ""), noPengajuan: String(saveData.noPengajuan || generatedNo), rowCount: items.length,
-                bayar: lokal, pdfUrl: String(saveData.pdfUrl || ""), sudahAda: true,
-            });
-            return;
-        }
         if (!saveRes.ok || !saveData.ok) {
             const pesan = String(saveData.message || saveData.error || "Gagal menyimpan batch");
             if (saveRes.status === 409 && o.batchId && KONFLIK_STATUS.test(pesan)) o.onKonflik(pesan);
@@ -388,8 +377,10 @@ export function useFormSpv(o: OpsiForm) {
         // Fetch submit sama dengan kode lama (POST tanpa badan); kirimTulis memisahkan "tidak pasti" dari "gagal".
         let jawaban: Awaited<ReturnType<typeof kirimTulis>>;
         try {
-            jawaban = await kirimTulis(() => fetch(`/api/off-program-control/batches/${savedBatchId}/submit`, { method: "POST", credentials: "include" }),
-                pesanTidakPasti("pengiriman ke Sales Manager", "status batch"));
+            const ragu = pesanTidakPasti("pengiriman ke Sales Manager", "status batch");
+            jawaban = await kirimTulis(() => fetch(`/api/off-program-control/batches/${savedBatchId}/submit`, { method: "POST", credentials: "include" }), ragu);
+            // Server menandai "terkirim" SEBELUM membuat PDF: 500 bisa berarti sudah terkirim, jadi belum pasti, bukan ditolak.
+            if (jawaban.res.status >= 500) throw new TulisTidakPasti(ragu);
         } catch (e) {
             if (!(e instanceof TulisTidakPasti)) throw e;
             tutupDialog();
@@ -609,6 +600,11 @@ export function AksiForm({ f, izinDraf, izinKirim, konflik }: { f: FormSpv; izin
                 onClick={() => f.setDialogKirim(true)}>Kirim ke SM…</Button>
         </>
     );
+}
+
+/** Isian dikunci selama menyimpan dan memuat ulang: ketikan pada saat itu akan tertimpa versi server. */
+export function KunciIsian({ kunci, children }: { kunci: boolean; children: ReactNode }) {
+    return <fieldset disabled={kunci} style={{ display: "contents" }}>{children}</fieldset>;
 }
 
 export function pesanFooter(f: FormSpv, konflik: boolean): string {

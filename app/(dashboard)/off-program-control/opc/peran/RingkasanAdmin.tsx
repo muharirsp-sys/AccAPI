@@ -13,6 +13,7 @@
 
 import { KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, Tile, type Column, type Tone } from "@/components/fiori/core";
 import type { OffTab } from "@/lib/off-program-control/access";
+import { lewatBatasKlaim } from "@/lib/off-program-control/problematic";
 import { PREDIKAT, infoTahap, waktuWita, type BatchOpc } from "@/lib/opc-ui";
 import { rupiah } from "@/lib/promo-ui";
 import { KOSONG } from "@/lib/tampil";
@@ -39,12 +40,8 @@ function umurHari(b: BatchOpc) {
     const t = waktuBatch(b);
     return t ? Math.max(0, Math.floor((Date.now() - t) / 86_400_000)) : 0;
 }
-/** isOverdueBatch: batas klaim lewat dan batch belum selesai/batal. */
-function lewatBatasKlaim(b: BatchOpc) {
-    if (!b.claimDeadline || selesaiAtauBatal(b)) return false;
-    const d = Date.parse(b.claimDeadline);
-    return Number.isFinite(d) && d < Date.now();
-}
+/** isOverdueBatch: batas klaim lewat (tanggal WITA) dan batch belum selesai/batal. */
+const klaimTerlambat = (b: BatchOpc) => !selesaiAtauBatal(b) && lewatBatasKlaim(b.claimDeadline);
 
 /** buildAdminQueueStats: antrean per divisi (predikat aksi kode lama) + tab tujuan. */
 const DIVISI: Array<{ key: string; label: string; desc: string; antrean: (b: BatchOpc) => boolean; tab: OffTab; claimView?: string }> = [
@@ -63,7 +60,7 @@ export function hitungAdmin(batches: BatchOpc[]) {
     const divisi = DIVISI.map((d) => ({ ...d, n: batches.filter(d.antrean).length }));
     const bottleneck = [...divisi].sort((a, b) => b.n - a.n)[0];
     const aktif = batches.filter((b) => !selesaiAtauBatal(b));
-    const lewat = batches.filter(lewatBatasKlaim);
+    const lewat = batches.filter(klaimTerlambat);
     const tertahan = aktif.filter((b) => umurHari(b) >= 7);
     const bayarBelumFinal = batches.filter(sudahBayarBelumFinal);
     const kembali = batches.filter(dikembalikanAtauKoreksi);

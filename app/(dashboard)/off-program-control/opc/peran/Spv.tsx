@@ -26,7 +26,7 @@ import { hariIniWita } from "@/lib/tampil";
 import { KerjaPeran, pesanTidakPasti, type DaftarOpc, type DetailProps, type OpcKonteks, type PeranProps } from "../Bersama";
 import { ObjectPageBatch, type BagianTambahan } from "../ObjectPageBatch";
 import {
-    AksiForm, DialogForm, EditorItem, SetupBatch, StripDraf, barisDariItem, barisKosong, gelombangDariNomor, pesanFooter, useFormSpv,
+    AksiForm, DialogForm, EditorItem, KunciIsian, SetupBatch, StripDraf, barisDariItem, barisKosong, gelombangDariNomor, pesanFooter, useFormSpv,
     type HasilKirim, type Pesan,
 } from "./SpvForm";
 import { AjukanRefund } from "./SmRefund";
@@ -47,20 +47,13 @@ function StripPesan({ pesan, tutup }: { pesan: Pesan; tutup?: () => void }) {
     return <MessageStrip tone={pesan.tone} title={pesan.judul} onClose={tutup}>{pesan.isi}</MessageStrip>;
 }
 
-/**
- * Hasil kirim (kode lama): tanpa Batch ID internal dan alamat PDF mentah; PDF baru bisa diunduh setelah Klaim menyetujui (#6).
- * `sudahAda` (ALREADY_SUBMITTED, kode lama): pesan lama + ringkasan + PDF yang ada (form baru: status Klaim kosong → catatan saja).
- */
+/** Hasil kirim (kode lama): tanpa Batch ID internal dan alamat PDF mentah; PDF baru bisa diunduh setelah Klaim menyetujui (#6). */
 function StripHasil({ h }: { h: HasilKirim }) {
     return (
         <>
-            {h.sudahAda
-                ? <MessageStrip tone="warn" title="Pengajuan ini sudah pernah dikirim.">Silakan cek PDF atau lanjutkan alur persetujuan.</MessageStrip>
-                : (
-                    <MessageStrip tone="pos" title={`Batch ${h.noPengajuan} berhasil dikirim ke Sales Manager.`}>
-                        Batch terkunci untuk Supervisor dan pindah ke tahap SM. PDF surat berhasil dibuat; PDF dapat dicetak setelah pengajuan disetujui Klaim.
-                    </MessageStrip>
-                )}
+            <MessageStrip tone="pos" title={`Batch ${h.noPengajuan} berhasil dikirim ke Sales Manager.`}>
+                Batch terkunci untuk Supervisor dan pindah ke tahap SM. PDF surat berhasil dibuat; PDF dapat dicetak setelah pengajuan disetujui Klaim.
+            </MessageStrip>
             <div className="fi-panel">
                 <KeyValues items={[
                     ["No pengajuan", <span key="n" className="fi-mono">{h.noPengajuan}</span>],
@@ -69,7 +62,6 @@ function StripHasil({ h }: { h: HasilKirim }) {
                     ...faktaBayar(h.bayar),
                 ]} />
             </div>
-            {h.sudahAda && <StripPdf pdfUrl={h.pdfUrl} claimStatus="" />}
         </>
     );
 }
@@ -209,12 +201,11 @@ function UbahBatch(props: DetailProps & Bersama) {
         },
         onTidakPasti: laporTidakPasti,
         onTerkirim: (h) => { setHasil(h); props.selesai(`Batch ${h.noPengajuan} berhasil dikirim ke Sales Manager.`); },
-        // ALREADY_SUBMITTED hanya dijawab POST (batch baru); PATCH tidak. Tetap ditangani supaya tidak diam.
-        onSudahDikirim: () => setPesan({ tone: "warn", judul: "Pengajuan ini sudah pernah dikirim.", isi: "Silakan cek PDF atau lanjutkan alur persetujuan." }),
     });
     const { setDraf } = ctx;
     useEffect(() => { setDraf(f.dirty); return () => setDraf(false); }, [f.dirty, setDraf]);
     const dikembalikan = b.status !== "Draft";
+    const kunci = f.sibukDraf || detail.status === "memuat";
     return (
         <>
             <ObjectPageBatch
@@ -224,12 +215,14 @@ function UbahBatch(props: DetailProps & Bersama) {
                 bagian={[{
                     id: "opc-setup", label: "Setup batch", letak: "awal",
                     isi: (
-                        <SetupBatch f={f} catatan={dikembalikan
-                            ? "Mode revisi batch yang dikembalikan. Supervisor dapat mengubah data lalu mengirim ulang ke Sales Manager."
-                            : "Draf: ubah data lalu simpan, atau kirim ke Sales Manager. Setelah dikirim, batch baca-saja sampai dikembalikan."} />
+                        <KunciIsian kunci={kunci}>
+                            <SetupBatch f={f} catatan={dikembalikan
+                                ? "Mode revisi batch yang dikembalikan. Supervisor dapat mengubah data lalu mengirim ulang ke Sales Manager."
+                                : "Draf: ubah data lalu simpan, atau kirim ke Sales Manager. Setelah dikirim, batch baca-saja sampai dikembalikan."} />
+                        </KunciIsian>
                     ),
                 }]}
-                gantiItem={<EditorItem f={f} />}
+                gantiItem={<KunciIsian kunci={kunci}><EditorItem f={f} /></KunciIsian>}
                 varian={{ bl: "BL-09", isi: konflik ? KUNCI_VERSI_KONFLIK : "Belum ada kunci versi: bila orang lain mengubah batch ini sejak Anda membukanya, isian Anda menimpanya. Server hanya menolak bila batch sudah tidak boleh diubah (sudah dikirim, terkunci, atau periodenya ditutup). Usulan: kiriman ditolak bila batch berubah sejak dibuka, tanpa menimpa apa pun." }}
                 aksi={<AksiForm f={f} konflik={konflik} izinDraf={ctx.izin("edit_returned_batch")} izinKirim={ctx.izin("submit_batch")} />}
                 pesanFooter={pesanFooter(f, konflik)}
@@ -247,7 +240,7 @@ function BatchBaru({ ctx, daftar }: { ctx: OpcKonteks; daftar: DaftarOpc }) {
     const pathname = usePathname();
     const { titip } = useContext(TitipanCtx);
     const [pesan, setPesan] = useState<Pesan | null>(null);
-    const [sudahAda, setSudahAda] = useState<HasilKirim | null>(null);
+    const [pindah, setPindah] = useState(false); // sudah tersimpan, halaman batchnya sedang dibuka: jangan bisa disimpan dua kali
     // Tanpa principal bawaan (wajib dipilih, pola Batch CLM); bulan dan tahun = hari ini WITA, bukan jam perangkat (audit No 31, 73).
     const [awal] = useState(() => {
         const hari = hariIniWita();
@@ -258,6 +251,7 @@ function BatchBaru({ ctx, daftar }: { ctx: OpcKonteks; daftar: DaftarOpc }) {
     });
     // Sudah tersimpan: draf dibersihkan lalu pindah langsung (bukan ctx.ubahUrl, yang masih memegang status draf render ini).
     const buka = (t: Titipan) => {
+        setPindah(true);
         titip(t);
         ctx.setDraf(false);
         daftar.muatUlang();
@@ -280,12 +274,10 @@ function BatchBaru({ ctx, daftar }: { ctx: OpcKonteks; daftar: DaftarOpc }) {
         // Batch baru mungkin sudah tersimpan: daftar dimuat ulang supaya bisa diperiksa sebelum menyimpan ulang.
         onTidakPasti: (p) => { setPesan({ tone: "warn", judul: "Hasil simpan terakhir belum pasti.", isi: p || pesanTidakPasti("batch baru ini") }); daftar.muatUlang(); },
         onTerkirim: (h) => buka({ batchId: h.batchId, pesan: { tone: "pos", judul: "Batch baru terkirim." }, hasil: h }),
-        // kode lama: hasil + PDF yang ada; form tetap terbuka. Bila server menyebut batchnya, batch itu dibuka.
-        onSudahDikirim: (h) => (h.batchId ? buka({ batchId: h.batchId, hasil: h }) : setSudahAda(h)),
     });
     const { setDraf } = ctx;
     useEffect(() => { setDraf(f.dirty); return () => setDraf(false); }, [f.dirty, setDraf]);
-    const izinBaru = ctx.izin("create_batch");
+    const izinBaru = pindah ? "Batch sudah tersimpan dan sedang dibuka." : ctx.izin("create_batch");
     return (
         <div style={{ display: "grid", gap: 12 }}>
             <ObjectPageHeader
@@ -302,13 +294,12 @@ function BatchBaru({ ctx, daftar }: { ctx: OpcKonteks; daftar: DaftarOpc }) {
             />
             <div style={{ display: "grid", gap: 12, padding: "0 12px 12px" }}>
                 {pesan && <StripPesan pesan={pesan} tutup={() => setPesan(null)} />}
-                {sudahAda && <StripHasil h={sudahAda} />}
                 <StripDraf f={f} />
                 <Section id="opc-setup" title="Setup batch">
-                    <SetupBatch f={f} catatan="No Pengajuan final diberikan server saat batch pertama kali disimpan." />
+                    <KunciIsian kunci={f.sibukDraf || pindah}><SetupBatch f={f} catatan="No Pengajuan final diberikan server saat batch pertama kali disimpan." /></KunciIsian>
                 </Section>
                 <Section id="opc-item" title="Item" subtitle="isi per item">
-                    <EditorItem f={f} />
+                    <KunciIsian kunci={f.sibukDraf || pindah}><EditorItem f={f} /></KunciIsian>
                 </Section>
             </div>
             <FooterToolbar message={pesanFooter(f, false)}>
