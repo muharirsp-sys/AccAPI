@@ -112,7 +112,7 @@ test("pesan 504 proxy: tulis tidak menyuruh coba lagi, baca boleh", () => {
     assert.equal(typeof msg, "function");
     for (const m of ["POST", "post", "DELETE"]) {
         assert.doesNotMatch(msg!(m), /coba lagi/i, m);
-        assert.match(msg!(m), /TIDAK PASTI/);
+        assert.match(msg!(m), /tidak pasti/);
     }
     assert.match(msg!("GET"), /Coba lagi/);
 });

@@ -129,7 +129,7 @@ export function bacaAccurate(target: AccurateTarget, tunggu = tidur) {
         try {
             return JSON.parse(r.text) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- JSON Accurate bebas bentuk (AccurateFetch)
         } catch {
-            throw new Error("jawaban Accurate bukan JSON");
+            throw new Error("jawaban Accurate tidak terbaca");
         }
     };
 }
@@ -148,7 +148,7 @@ export function jawaban401(badan: string) {
 export function accurateTimeoutMessage(method: string) {
     return String(method).toUpperCase() === "GET"
         ? "Accurate tidak merespons dalam 30 detik (timeout). Coba lagi."
-        : "Accurate tidak merespons dalam 30 detik (timeout). Status tulis TIDAK PASTI: periksa di Accurate sebelum mengirim ulang.";
+        : "Accurate tidak merespons dalam 30 detik (timeout). Hasil kirimnya tidak pasti: periksa di Accurate sebelum mengirim ulang.";
 }
 
 /**

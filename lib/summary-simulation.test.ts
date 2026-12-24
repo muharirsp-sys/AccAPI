@@ -43,7 +43,7 @@ test("pertanyaan 2: yang tidak terbaca disebut, bukan didiamkan", () => {
     assert.equal(rafaksi.ok, false);
     assert.equal(rafaksi.ruleCount, 0);
     assert.equal(rafaksi.refused.length, 1);
-    assert.match(rafaksi.warnings[0], /TIDAK menghasilkan satu aturan pun/);
+    assert.match(rafaksi.warnings[0], /tidak menghasilkan satu aturan pun/);
 });
 
 test("pertanyaan 3: diadu dengan faktur nyata, dan yang cocok dihitung cocok", () => {
@@ -58,7 +58,7 @@ test("potongan yang persennya beda dilaporkan beserta sebabnya, bukan cuma dihit
     assert.equal(hasil.trial.explained, 0);
     assert.equal(hasil.trial.unexplained.length, 1);
     assert.match(hasil.trial.unexplained[0].reason, /tidak sama dengan aturan surat ini/);
-    assert.match(hasil.warnings.join(" "), /TIDAK dijelaskan aturan ini/);
+    assert.match(hasil.warnings.join(" "), /tidak dijelaskan aturan ini/);
 });
 
 test("potongan di posisi DISTRIBUTOR tidak disahkan aturan berbeban PRINCIPAL", () => {

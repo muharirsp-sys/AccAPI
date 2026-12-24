@@ -165,8 +165,8 @@ function benefitOf(tier: SummaryTier): { type: BridgeRow["benefitType"]; value: 
     const rupiah = num(tier.rupiah);
     const bonus = num(tier.bonus_quantity);
     const kinds = [percentages.length > 0, rupiah > 0, bonus > 0].filter(Boolean).length;
-    if (kinds === 0) return { error: "strata tanpa benefit yang bisa dihitung" };
-    if (kinds > 1) return { error: "satu strata membawa lebih dari satu jenis benefit; pecah dulu programnya" };
+    if (kinds === 0) return { error: "belum berisi diskon atau bonus yang bisa dihitung" };
+    if (kinds > 1) return { error: "berisi lebih dari satu jenis diskon atau bonus; pecah dulu programnya" };
     if (percentages.length) {
         // Rantai seperti "8+3+1.5D" adalah BEBERAPA potongan di posisi berbeda: tiap komponen jadi satu aturan dengan
         // penanggungnya sendiri (owner 1 Nov 2026). Menjumlahkannya akan menyembunyikan penanggungnya.
@@ -198,7 +198,7 @@ export function bridgeRows(letter: PublishedLetter): BridgeResult {
     if (settlement && settlement !== "on_invoice") {
         return {
             rows: [],
-            refused: [`Cara penyelesaiannya "${settlement}", bukan on faktur. Programnya nyata, tetapi ia tidak memotong faktur; memuatnya jadi aturan promo akan membenarkan potongan yang seharusnya tidak ada.`],
+            refused: [`Cara penyelesaiannya "${settlement}", bukan potongan di faktur. Program ini tidak memotong faktur, jadi tidak dimuat sebagai aturan promo; bila dimuat, potongan yang seharusnya tidak ada akan dianggap benar.`],
             notes, outletLists: [],
         };
     }
@@ -212,14 +212,14 @@ export function bridgeRows(letter: PublishedLetter): BridgeResult {
         // "publikasi ini menyebut nomor surat" tidak lagi berarti semua programnya menyebutnya.
         const surat = text(program.surat_program) || letter.suratProgram;
         const kelompok = text(program.kelompok) || letter.promoGroup || program.name;
-        if (!surat) { tolak("tidak menyebut nomor surat; aturan tanpa asal tidak boleh masuk gerbang"); continue; }
+        if (!surat) { tolak("tidak menyebut nomor surat; aturan tanpa nomor surat tidak boleh dipakai pemeriksaan faktur"); continue; }
 
         if (!program.start || !program.end) { tolak("periode belum lengkap"); continue; }
         if (!program.codes?.length) { tolak("tidak ada kode barang"); continue; }
         // Dasar netto mengubah ambang yang dihitung gerbang: gerbang membandingkan BRUTO.
-        if ((program.basis ?? "gross") === "net") { tolak("ambangnya berdasar harga NETTO, sedangkan gerbang membandingkan bruto"); continue; }
+        if ((program.basis ?? "gross") === "net") { tolak("batas belinya memakai harga netto, sedangkan pemeriksaan faktur memakai harga bruto"); continue; }
         if ((program.value_scope ?? "eligible") === "order") {
-            tolak("ambangnya menghitung SELURUH order termasuk barang di luar program; gerbang menghitung barang yang masuk aturan");
+            tolak("batas belinya menghitung seluruh order termasuk barang di luar program, sedangkan pemeriksaan faktur hanya menghitung barang yang masuk aturan");
             continue;
         }
 
@@ -247,21 +247,21 @@ export function bridgeRows(letter: PublishedLetter): BridgeResult {
             outletLists.add(outletList);
         }
 
-        if (program.stacking) notes.push(`${sebut}: ditandai bisa bertumpuk; gerbang memeriksa per posisi, jadi tumpukannya harus punya aturannya sendiri-sendiri`);
-        if (program.mix) notes.push(`${sebut}: ambangnya boleh dicampur antar barang, sedangkan aturan tersimpan per barang, jadi ambangnya hanya keterangan, bukan penjaga`);
+        if (program.stacking) notes.push(`${sebut}: ditandai bisa digabung dengan program lain; pemeriksaan faktur melihat per posisi diskon, jadi setiap potongan harus punya aturannya sendiri`);
+        if (program.mix) notes.push(`${sebut}: batas belinya boleh dicapai dari campuran barang, sedangkan aturan disimpan per barang, jadi batas beli ini hanya keterangan dan tidak menahan faktur`);
 
         const tiers = program.tiers ?? [];
-        if (!tiers.length) { tolak("tidak punya strata"); continue; }
+        if (!tiers.length) { tolak("tidak punya satu tingkat pun"); continue; }
 
         const calon: BridgeRow[] = [];
         let gagal = "";
         // Sell-in tidak diklaim: seluruh potongannya (dan bonusnya) ditanggung principal lewat harga beli.
         const bebanProgram = program.kuota ? "SELLIN" : beban;
-        if (program.kuota) notes.push(`${sebut}: sell-in (kuota beli) — dimuat berbeban SELLIN, tidak masuk klaim principal`);
+        if (program.kuota) notes.push(`${sebut}: sell-in (kuota beli) dimuat sebagai beban sell-in, tidak masuk klaim principal`);
         tiers.forEach((tier, index) => {
             if (gagal) return;
             const benefit = benefitOf(tier);
-            if ("error" in benefit) { gagal = `strata ${index + 1}: ${benefit.error}`; return; }
+            if ("error" in benefit) { gagal = `tingkat ${index + 1} ${benefit.error}`; return; }
             const dasar = {
                 principal: letter.principal,
                 suratProgram: surat,
@@ -354,14 +354,14 @@ export function bridgeRows(letter: PublishedLetter): BridgeResult {
                 const [pertama, ...lain] = kembar.promoGroupId.split(PEMISAH_PROGRAM);
                 if (!row.itemCode && program !== pertama && !lain.includes(program)) kembar.promoGroupId += PEMISAH_PROGRAM + program;
                 notes.push(`${program}: ${sebutBarang} tingkat ${row.tierNo} sudah dinyatakan `
-                    + `${pertama} dengan isi yang SAMA; dimuat sekali saja. Ini wajar pada `
-                    + "potongan setingkat nota: satu detail berbarang banyak memang menghasilkan satu program per barang.");
+                    + `${pertama} dengan isi yang sama, jadi dimuat sekali saja. Ini wajar pada `
+                    + "potongan tingkat faktur: satu detail yang berisi banyak barang menghasilkan satu program per barang.");
             } else {
                 const masa = (r: BridgeRow) => (kembar.periodStart === row.periodStart && kembar.periodEnd === row.periodEnd ? "" : `, ${r.periodStart} s/d ${r.periodEnd}`);
                 refused.push(`${program}: barang ${sebutBarang} tingkat ${row.tierNo} sudah dinyatakan `
-                    + `${kembar.promoGroupId.split(PEMISAH_PROGRAM)[0]} pada kelompok "${row.promoGroup}" dengan isi BERBEDA `
+                    + `${kembar.promoGroupId.split(PEMISAH_PROGRAM)[0]} pada kelompok "${row.promoGroup}" dengan isi berbeda `
                     + `(${kembar.benefitValue}${kembar.benefitUnit}${masa(kembar)} lawan ${row.benefitValue}${row.benefitUnit}${masa(row)}); `
-                    + "dua aturan untuk hal yang sama berarti dua jawaban");
+                    + "barang yang sama tidak boleh punya dua aturan yang berbeda");
             }
             continue;
         }

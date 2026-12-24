@@ -564,7 +564,7 @@ test("PG O1 /api/orders/harga: CRON = semua cabang + harga beku -> payload faktu
     const payload = m.faktur.buildInvoicePayload(order, { unitIds: new Map([["PCS", 50]]), branchId: 101, typeAutoNumber: 7 });
     assert.equal(payload.detailItem[0].unitPrice, 7207);
     assert.throws(() => m.faktur.buildInvoicePayload({ ...order, result: { pending_price: true } }, { unitIds: new Map([["PCS", 50]]), branchId: 101, typeAutoNumber: 7 }),
-        /needs_price/, "order tanpa harga tetap tidak bisa difakturkan");
+        /Harga order ini belum lengkap/, "order tanpa harga tetap tidak bisa difakturkan");
 });
 
 // =========================================================================== pencarian

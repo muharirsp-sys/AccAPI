@@ -98,7 +98,7 @@ test("tinjauan A: tahap 1 = 504 (TIDAK PASTI), tahap 2 = 400 sent:false -> ringk
         if (p.method === "GET") return { status: 200, body: { s: true, d: [] } }; // riwayat Accurate: tidak ditemukan
         tulis += 1;
         return tulis === 1
-            ? { status: 504, body: { error: "Accurate tidak merespons dalam 30 detik (timeout). Status tulis TIDAK PASTI: periksa di Accurate sebelum mengirim ulang." } }
+            ? { status: 504, body: { error: "Accurate tidak merespons dalam 30 detik (timeout). Hasil kirimnya tidak pasti: periksa di Accurate sebelum mengirim ulang." } }
             : { status: 400, body: { error: SESI, code: "ACCURATE_SESSION_INCOMPLETE", sent: false } };
     });
     const baris = Array.from({ length: 150 }, (_, i) => ({ customerNo: `C-${i}`, transDate: "01/10/2026", detailItem: [{ itemNo: "I1", quantity: 1 }] }));
