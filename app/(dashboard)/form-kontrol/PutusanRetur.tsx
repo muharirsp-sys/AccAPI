@@ -1,5 +1,5 @@
 /*
- * Tujuan: Dialog Admin memutus satu permintaan retur (owner Q983, Q1077): faktur yang memuat barang itu di semua divisi toko yang sama, nama lama barangnya, dan retur sebelumnya, lalu
+ * Tujuan: Dialog Admin memutus satu permintaan retur (owner Q983, Q1077): faktur yang memuat barang itu di semua divisi toko yang sama, nama lama barangnya, permintaan sebelumnya, dan retur terakhir toko itu di Accurate, lalu
  *   jumlah yang disetujui dan faktur asalnya. Tidak ada faktur yang dipilihkan sistem.
  * Caller: tabs/TabTindakLanjut.tsx, app/(dashboard)/retur/Permintaan.tsx. Dependensi: GET /api/retur?telusur=, POST /api/form-kontrol/retur, ./retur-ui, components/fiori. Main Functions: PutusanRetur. Side Effects: HTTP.
  */
@@ -35,8 +35,9 @@ export function PutusanRetur({ r, onTutup, onJadi }: { r: BarisRetur; onTutup: (
                     ["Foto", <a key="foto" href={r.fotoUrl} target="_blank" rel="noopener noreferrer">Lihat foto barang</a>], ...(namaLain.length ? [["Nama lain", namaLain.join("; ")] as [string, string]] : [])]} />
                 <Tunggu load={load} ulang={ulang} label="Riwayat barang" />
                 {t && t.belumTerbaca > 0 && <MessageStrip tone="warn">{t.belumTerbaca} faktur toko ini belum terbaca rinciannya, jadi daftar di bawah bisa kurang.</MessageStrip>}
-                {t && (t.retur.length > 0 || t.permintaan.length > 0) && <MessageStrip tone="warn" title="Barang ini pernah diretur atau diajukan toko ini."><ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{t.retur.map((x, i) => <li key={`r${i}`}>{x.nomor}, {tanggalPendek(x.tanggal)}: {x.jumlah} {x.satuan}{x.divisi ? ` (${x.divisi})` : ""}</li>)}
-                    {t.permintaan.map((x, i) => <li key={`p${i}`}>Permintaan {tanggalPendek(x.tanggal)}: {x.jumlah} {x.satuan}, {(STATUS_RETUR[x.status]?.label ?? x.status).toLowerCase()}{x.nomor ? `, ${x.nomor}` : ""}</li>)}</ul></MessageStrip>}
+                {t && t.permintaan.length > 0 && <MessageStrip tone="warn" title="Barang ini pernah diajukan toko ini."><ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{t.permintaan.map((x, i) => <li key={`p${i}`}>Permintaan {tanggalPendek(x.tanggal)}: {x.jumlah} {x.satuan}, {(STATUS_RETUR[x.status]?.label ?? x.status).toLowerCase()}{x.nomor ? `, ${x.nomor}` : ""}</li>)}</ul></MessageStrip>}
+                {t && t.retur.length > 0 && <MessageStrip tone="info" title="Toko ini punya retur di Accurate.">Barang di dalamnya belum bisa dilihat di sini. Buka returnya di Accurate untuk memastikan barang ini belum pernah diretur.
+                    <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{t.retur.map((x) => <li key={x.nomor}>{x.nomor}, {tanggalPendek(x.tanggal)}{x.divisi ? ` (${x.divisi})` : ""}</li>)}</ul></MessageStrip>}
                 {!tolak && (t || load.status === "galat") && <fieldset style={{ border: 0, margin: 0, padding: 0 }}><legend className="fi-label">Faktur asal<span className="fi-req" aria-hidden>*</span></legend>
                     <div style={{ maxHeight: 260, overflowY: "auto" }}>{nomor.map((f) => pilihan(f.nomor, <><b>{f.nomor}</b><span className="fi-codes">{tanggalPendek(f.tanggal)}, {f.divisi || f.customerNo}</span>
                         {t!.faktur.filter((x) => x.nomor === f.nomor).map((x, i) => <span key={i} className="fi-small" style={{ display: "block" }}>{x.jumlah} {x.satuan}{x.diretur ? `, sudah diretur ${x.diretur}` : ""}{x.nama && x.nama !== r.namaBarang ? `, tertulis ${x.nama}` : ""}</span>)}</>))}

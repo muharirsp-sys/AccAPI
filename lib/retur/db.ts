@@ -55,7 +55,8 @@ export type Telusur = {
     /** Nama barang ini sekarang, nama lamanya, dan nama kemasan lain yang sudah disahkan. */
     nama: string[]; toko: { customerNo: string; nama: string; divisi: string }[];
     faktur: { nomor: string; tanggal: string; customerNo: string; divisi: string; nama: string; satuan: string; jumlah: number; diretur: number }[]; belumTerbaca: number;
-    retur: { nomor: string; tanggal: string; divisi: string; nama: string; satuan: string; jumlah: number }[]; permintaan: { tanggal: string; jumlah: number; satuan: string; status: string; nomor: string | null }[];
+    /** Retur toko ini di Accurate, tanpa barangnya: cermin sales_return hanya menyimpan kepala dokumen. */
+    retur: { nomor: string; tanggal: string; divisi: string }[]; permintaan: { tanggal: string; jumlah: number; satuan: string; status: string; nomor: string | null }[];
 };
 const HARI_TELUSUR = 365;
 const TGL = (k: ReturnType<typeof sql>) => sql`to_date(${k}, 'DD/MM/YYYY')`;
@@ -84,10 +85,9 @@ export async function telusurRetur(id: string, kode: Cakupan, hariIni: string): 
             CROSS JOIN LATERAL jsonb_array_elements(CASE jsonb_typeof((f.raw_data #>> '{}')::jsonb -> 'detailItem') WHEN 'array' THEN (f.raw_data #>> '{}')::jsonb -> 'detailItem' ELSE '[]' END) d(x)
             WHERE d.x #>> '{item,no}' = ${r.kodeBarang} ORDER BY 2 DESC, 1 DESC LIMIT 40`),
         baris<{ n: number }>(sql`SELECT count(*)::int AS n FROM sales_invoice f WHERE f.customer_no = ANY(${nos}) AND f.number LIKE 'INV%' AND f.jumlah_item IS NULL AND ${TGL(sql`f.trans_date`)} >= ${dari}::date`),
-        baris<Telusur["retur"][number]>(sql`SELECT f.number AS nomor, to_char(${TGL(sql`f.trans_date`)}, 'YYYY-MM-DD') AS tanggal, coalesce(${divisiRetur(sql`f.number`)}, '') AS divisi, coalesce(nullif(d.x ->> 'detailName', ''), d.x #>> '{item,name}', '') AS nama, coalesce(d.x #>> '{itemUnit,name}', '') AS satuan, (d.x ->> 'quantity')::float8 AS jumlah
-            FROM sales_return f CROSS JOIN LATERAL jsonb_array_elements(CASE jsonb_typeof((f.raw_data #>> '{}')::jsonb -> 'detailItem') WHEN 'array' THEN (f.raw_data #>> '{}')::jsonb -> 'detailItem' ELSE '[]' END) d(x)
-            WHERE f.customer_no = ANY(${nos}) AND d.x #>> '{item,no}' = ${r.kodeBarang} AND ${TGL(sql`f.trans_date`)} >= ${dari}::date
-                AND ${kode === null ? sql`true` : sql`${divisiRetur(sql`f.number`)} = ${kunciPrincipal(sql`${r.principle}::text`)}`} ORDER BY 2 DESC LIMIT 20`),
+        baris<Telusur["retur"][number]>(sql`SELECT f.number AS nomor, to_char(${TGL(sql`f.trans_date`)}, 'YYYY-MM-DD') AS tanggal, coalesce(${divisiRetur(sql`f.number`)}, '') AS divisi
+            FROM sales_return f WHERE f.customer_no = ANY(${nos}) AND ${TGL(sql`f.trans_date`)} >= ${dari}::date
+                AND ${kode === null ? sql`true` : sql`${divisiRetur(sql`f.number`)} = ${kunciPrincipal(sql`${r.principle}::text`)}`} ORDER BY 2 DESC, 1 DESC LIMIT 10`),
         baris<Telusur["permintaan"][number]>(sql`SELECT x.tanggal, coalesce(x.jumlah_disetujui, x.jumlah)::float8 AS jumlah, x.satuan, x.status, (SELECT s.nomor FROM srb s WHERE s.id = x.srb_id) AS nomor FROM retur_kunjungan x WHERE x.id <> ${r.id} AND x.cust_code = ${r.custCode} AND x.kode_barang = ${r.kodeBarang}
             AND x.status <> 'dibatalkan' AND x.tanggal >= ${dari} AND ${dalam(sql`x.sales_code`, kode)} ORDER BY x.tanggal DESC LIMIT 20`),
     ]);

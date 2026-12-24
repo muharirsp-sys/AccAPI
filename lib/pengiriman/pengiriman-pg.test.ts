@@ -159,9 +159,12 @@ test("SRB: terbit satu toko, menempel ke perjalanan, diambil tidak lebih dari iz
     assert.ok("id" in s);
     assert.equal(s.nomor, "SRB/2612/00001");
     assert.equal(kode(await rt.terbitSrb(["retur-aaaa1"], null, ATUR, HARI)), "SUDAH_BERUBAH", "satu permintaan satu SRB");
+    // cermin retur Accurate hanya kepala dokumen: daftarnya tetap tampil, terkunci per divisi, dan yang lewat setahun tidak ikut
+    await q(`INSERT INTO sales_return (id, number, trans_date, customer_no) VALUES (91, 'RJN/2612/HZ0091', '20/12/2026', 'C-AA01-HZ'), (92, 'RJN/2611/ZZ0092', '20/11/2026', 'C-AA01-AB'), (93, 'RJN/2511/HZ0093', '20/11/2025', 'C-AA01-HZ')`);
     const t = await rt.telusurRetur("retur-aaaa1", null, HARI), sempit = await rt.telusurRetur("retur-aaaa1", ["S01"], HARI);
     assert.ok(!("galat" in t) && !("galat" in sempit));
     assert.deepEqual([t.toko.map((x) => x.customerNo), sempit.toko.map((x) => x.customerNo)], [["C-AA01-AB", "C-AA01-HZ"], ["C-AA01-AB"]], "akun terbatas tidak melihat divisi lain");
+    assert.deepEqual([t.retur, sempit.retur], [[{ nomor: "RJN/2612/HZ0091", tanggal: "2026-12-20", divisi: "HEINZ" }, { nomor: "RJN/2611/ZZ0092", tanggal: "2026-11-20", divisi: "" }], []]);
     assert.equal(kode(await rt.telusurRetur("retur-aaaa1", ["S02"], HARI)), "RETUR_TIDAK_ADA");
 
     await FAKTUR(6, "C-AA01-AB", [["A01", "SABUN CONTOH", 2]]);

@@ -16,7 +16,7 @@ const KURANG = ambil(3, { periksaHasil: "kurang", periksaJumlah: 5, periksaCatat
 const DATA = { ok: true, hariIni: H, boleh: { admin: true, gudang: true }, antrean: [minta("a", "SABUN CONTOH 80 G"), minta("b", "KECAP CONTOH 135 ML", { status: "sebagian", jumlahDisetujui: 4, fakturAsal: "INV/2609/AB1" })],
     srb: [srb(1, "TOKO DUA", [], { berlakuSampai: "2026-10-01" }), srb(2, "TOKO TIGA", [ambil(2)], { perjalananId: 7, driver: "DRIVER A" }), srb(3, "TOKO EMPAT", [KURANG], { status: "selesai" }), srb(4, "TOKO LIMA", [ambil(4, { periksaHasil: "sesuai", periksaJumlah: 6, periksaPada: PADA })], { status: "selesai", returAccurate: "RJN/2610/AB1" })] };
 const TELUSUR = { ok: true, nama: ["SABUN CONTOH 80 G", "SABUN CONTOH LAMA 80 G"], toko: [], belumTerbaca: 2, faktur: [{ nomor: "INV/2609/AB1", tanggal: "2026-09-10", customerNo: "C-AA01-AB", divisi: "DIVISI A", nama: "SABUN CONTOH LAMA 80 G", satuan: "PCS", jumlah: 24, diretur: 2 }],
-    retur: [{ nomor: "RJN/2609/AB3", tanggal: "2026-09-20", divisi: "DIVISI A", nama: "SABUN CONTOH LAMA 80 G", satuan: "PCS", jumlah: 2 }], permintaan: [] };
+    retur: [{ nomor: "RJN/2609/AB3", tanggal: "2026-09-20", divisi: "DIVISI A" }], permintaan: [{ tanggal: "2026-08-01", jumlah: 3, satuan: "PCS", status: "ditolak", nomor: null }] };
 
 async function pasang(page: Page, data: () => object = () => DATA, post?: (b: Record<string, unknown>) => { status: number; body: object }) {
     const kirim: Record<string, unknown>[] = [];
@@ -41,7 +41,7 @@ test("putusan menunjuk faktur asal atau alasan, lalu SRB terbit", async ({ page 
     await potret(page, "permintaan");
     await main.getByRole("button", { name: "Putuskan retur SABUN CONTOH 80 G TOKO SATU" }).click();
     const dialog = page.getByRole("dialog"), setuju = dialog.getByRole("button", { name: "Setujui retur" });
-    await expect(dialog).toContainText("RJN/2609/AB3"); await expect(dialog).toContainText("2 faktur toko ini belum terbaca");
+    await expect(dialog).toContainText("RJN/2609/AB3"); await expect(dialog).toContainText("Barang di dalamnya belum bisa dilihat di sini"); await expect(dialog).toContainText("3 PCS, ditolak"); await expect(dialog).toContainText("2 faktur toko ini belum terbaca");
     await expect(dialog).toContainText("24 PCS, sudah diretur 2, tertulis SABUN CONTOH LAMA 80 G");
     await expect(setuju).toBeDisabled();
     await dialog.getByRole("radio", { name: /Tanpa faktur asal/ }).check(); await expect(setuju).toBeDisabled();
