@@ -266,6 +266,7 @@ test("temuan pemeriksa: laporan terlambat, hasil dibatalkan, SRB pilihan petugas
     assert.deepEqual([(await rinci(b1.p)).srb.length, (await rinci(b1.p)).halangan.length], [0, 0]);
     assert.equal(kode(await kp.tutup(b1.p, null, ATUR, JAM)), undefined, "tanpa pengecualian");
     const b2 = await susul(s2.id); await kembalikan(b2.p);
+    assert.equal(kode(await ambil(s2.id, "retur-dddd1", DRV)), "TIDAK_DI_PERJALANAN", "laporan dari perjalanan lama tidak tercatat di perjalanan berikutnya");
     assert.equal(kode(await rt.ambilRetur({ kiriman: randomUUID(), srbId: s2.id, perjalananId: b2.p, catatan: null, pada: null, baris: [{ returId: "retur-dddd1", jumlah: 4, kondisi: "sesuai" }] }, "r.jpg", DRV, HARI, JAM)), undefined);
     assert.equal(kode(await kp.tutup(b2.p, { penanggungJawab: "Bapak Contoh", alasan: "Retur diperiksa besok pagi" }, ATUR, JAM)), undefined);
     const b3 = await susul(s2.id);

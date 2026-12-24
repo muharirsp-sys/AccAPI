@@ -29,7 +29,7 @@ const susunToko = (p: PerjalananDriver): Toko[] => {
     for (const s of p.srb) ambil(s.customerNo, s.toko).srb.push(s);
     return [...m.values()];
 };
-const sisaSrb = (s: SrbJalan) => s.baris.reduce((n, b) => n + Math.max(0, b.disetujui - b.diambil), 0);
+const sisaSrb = (s: SrbJalan) => s.status !== "terbit" ? 0 : s.baris.reduce((n, b) => n + Math.max(0, b.disetujui - b.diambil), 0);
 const KUNCI_TIBA = "kirim-tiba";
 const bacaTiba = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(KUNCI_TIBA) ?? "{}") as Record<string, string>; } catch { return {}; } };
 

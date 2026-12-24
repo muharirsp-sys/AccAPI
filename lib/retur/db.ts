@@ -157,7 +157,7 @@ export async function ambilRetur(isi: IsianAmbil, foto: string, a: Aktor, hariIn
             return milik ? tolak(409, "TIDAK_DI_PERJALANAN", "SRB ini sudah dilepas dari perjalanan Anda, jadi laporannya tidak tercatat. Bila barangnya sudah Anda ambil, serahkan ke gudang dan hubungi petugas distribusi.") : TIDAK_ADA;
         }
         if (s.status !== "terbit") return tolak(409, "SUDAH_SELESAI", "SRB ini sudah selesai atau dibatalkan. Jangan ambil barangnya.");
-        if (!p || s.perjalananId !== p.id || (p.status !== "berangkat" && p.status !== "kembali")) return tolak(409, "TIDAK_DI_PERJALANAN", "SRB ini tidak sedang dibawa perjalanan yang berjalan. Hubungi petugas distribusi.");
+        if (!p || s.perjalananId !== p.id || (isi.perjalananId !== null && isi.perjalananId !== p.id) || (p.status !== "berangkat" && p.status !== "kembali")) return tolak(409, "TIDAK_DI_PERJALANAN", "SRB ini tidak sedang dibawa perjalanan yang berjalan. Hubungi petugas distribusi.");
         const jam = waktuFoto(isi.pada, kini), pada = jam && p.berangkatPada && jam >= p.berangkatPada ? jam : kini, hari = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(pada);
         if (s.berlakuSampai < (hari < hariIni ? hari : hariIni)) return tolak(409, "LEWAT_MASA", "SRB ini sudah lewat masa berlaku. Minta Admin memperpanjangnya.");
         const barang = new Map((await isiSrb(tx, s.id)).map((b) => [b.id, b]));
