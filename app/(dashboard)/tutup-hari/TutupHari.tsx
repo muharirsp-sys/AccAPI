@@ -31,7 +31,7 @@ export default function TutupHari({ tanggalAwal }: { tanggalAwal: string | null 
 
     const kepala = (
         <header className="fi-page-head">
-            <nav aria-label="Jejak halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">Penutupan Hari</span></li></ol></nav>
+            <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Keuangan</span></li><li><span aria-current="page">Penutupan Hari</span></li></ol></nav>
             <div className="fi-page-bar"><h1>Penutupan Hari</h1></div>
             <p>Satu hari ditutup lima bagian: Sales, Kasir, Incaso, Finance, dan Accounting. Yang belum selesai menampilkan apa yang menahannya.</p>
             <div className="flex flex-wrap items-end gap-3"><FormField label="Buka tanggal lain">
@@ -48,7 +48,7 @@ export default function TutupHari({ tanggalAwal }: { tanggalAwal: string | null 
                         <li key={h.tanggal}><ListItem current={h.tanggal === pilih} onClick={() => buka(h.tanggal)} nama={`${tanggalPanjang(h.tanggal)}${h.tanggal === d.hariIni ? " (hari ini)" : ""}`}
                             title={belum.length ? `Belum selesai: ${belum.map((b) => LABEL_BAGIAN[b.bagian]).join(", ")}` : target.length ? `Target pengecualian lewat: ${target.map((b) => LABEL_BAGIAN[b.bagian]).join(", ")}` : "Kelima bagian selesai"}
                             meta={h.tugas.length ? `Menunggu Anda: ${h.tugas.map((b) => LABEL_BAGIAN[b]).join(", ")}` : `${5 - belum.length} dari 5 bagian selesai`}
-                            badge={<StatusBadge tone={h.tugas.length ? "warn" : telat || target.length ? "neg" : belum.length ? "info" : "pos"}>{h.tugas.length ? "Perlu Anda" : telat ? "Lewat tenggat" : target.length ? "Lewat target" : belum.length ? "Berjalan" : "Selesai"}</StatusBadge>} /></li>
+                            badge={<StatusBadge tone={h.tugas.length ? "warn" : telat || target.length ? "neg" : belum.length ? "info" : "pos"}>{h.tugas.length ? "Perlu Anda" : telat ? "Lewat batas waktu" : target.length ? "Lewat target" : belum.length ? "Berjalan" : "Selesai"}</StatusBadge>} /></li>
                     );
                 })}
             </ul>
@@ -79,7 +79,7 @@ function Rincian({ tanggal, putaran, onBerubah }: { tanggal: string; putaran: nu
             <div className="grid gap-3 px-3">
                 {load.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang.">{load.error} Yang tampil adalah hasil sebelumnya.</MessageStrip>}
                 {!d.terkunci && <MessageStrip tone="info" title="Hari ini masih berjalan.">Bagian baru bisa dinyatakan selesai sesudah Kasir menutup hari atau sesudah 20.00 WITA.</MessageStrip>}
-                {d.terkunci && !d.lengkap && <MessageStrip tone="warn" title="Pelunasan Accurate belum terbaca lengkap.">Angka yang bergantung padanya tampil “Belum terbaca”, bukan nol. {d.bukaKasir ? <Link href={`/kasir?tanggal=${d.tanggal}`}>Segarkan di layar Kasir</Link> : "Minta Kasir atau OM menyegarkannya di layar Kasir"}.</MessageStrip>}
+                {d.terkunci && !d.lengkap && <MessageStrip tone="warn" title="Pelunasan Accurate belum terbaca lengkap.">Angka yang bergantung padanya tampil “Belum terbaca”, bukan nol. {d.bukaKasir ? <Link href={`/kasir?tanggal=${d.tanggal}`}>Muat ulang di layar Kasir</Link> : "Minta Kasir atau OM memuat ulang layar Kasir"}.</MessageStrip>}
                 {d.bagian.map((b) => <BagianHari key={b.bagian} b={b} bank={b.bagian === "finance" ? d.bank : []} onAksi={(aksi) => setDialog({ b, aksi })} />)}
                 <Section title="Riwayat" subtitle={`${d.riwayat.length}`}>
                     {d.riwayat.length === 0 ? <p className="fi-small fi-muted px-3 pb-3">Belum ada tindakan untuk hari ini.</p> : (
@@ -110,10 +110,10 @@ function BagianHari({ b, bank, onAksi }: { b: BagianRinci; bank: TutupHariRinci[
     const s = LABEL_STATUS_BAGIAN[b.status], beres = (b.status === "selesai" || b.status === "pengecualian") && !b.perubahan.length;
     const syarat = <ul className="fi-berkas" aria-label={`Syarat ${LABEL_BAGIAN[b.bagian]}`}>{b.syarat.map((x) => <Syarat key={x.kunci} s={x} />)}</ul>;
     return (
-        <Section title={LABEL_BAGIAN[b.bagian]} subtitle={`${PJ_BAGIAN[b.bagian]} · tenggat ${jam(b.tenggat)}`}
+        <Section title={LABEL_BAGIAN[b.bagian]} subtitle={`${PJ_BAGIAN[b.bagian]} · batas waktu ${jam(b.tenggat)}`}
             actions={<StatusBadge tone={b.perubahan.length ? "warn" : s.tone} wrap>{b.perubahan.length ? "Berubah sejak selesai" : s.label}</StatusBadge>}>
             {(b.perubahan.length > 0 || (b.terlambat && !beres)) && <div className="fi-sect-in">
-                {b.terlambat && !beres && <p className="fi-small fi-why">Lewat tenggat.</p>}
+                {b.terlambat && !beres && <p className="fi-small fi-why">Lewat batas waktu.</p>}
                 {b.perubahan.length > 0 && <MessageStrip tone="warn" title="Berubah sejak dinyatakan selesai.">
                     <KeyValues items={b.perubahan.map((p): [string, string] => [p.label, `${nilai(p.sebelum, p.uang)} jadi ${nilai(p.sesudah, p.uang)}`])} /></MessageStrip>}
             </div>}
