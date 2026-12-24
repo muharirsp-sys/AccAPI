@@ -1,7 +1,7 @@
 /*
  * Tujuan: GET list + POST create payment records Insentif Sales.
  * Caller: app/(dashboard)/insentif-sales/page.tsx untuk tabel insentif.
- * Dependensi: db/schema (incentivePayments), lib/insentif-sales (requireSalesSession).
+ * Dependensi: db/schema (incentivePayments), lib/rbac/resolve (requirePermission).
  * Main Functions: GET list payments per periode (month opsional — tanpa month = seluruh tahun,
  *   dipakai strip "Rekap Pembayaran Tahunan"); POST create/update payment record.
  *   Baris SPV & SM ikut di tabel yang sama, ditandai sales_code berprefiks "SPV:"/"SM:"

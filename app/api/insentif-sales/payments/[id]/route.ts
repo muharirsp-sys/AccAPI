@@ -1,7 +1,7 @@
 /*
  * Tujuan: PATCH update payment status & proof untuk satu record insentif.
  * Caller: Admin finance panel PATCH /api/insentif-sales/payments/{id}.
- * Dependensi: db/schema (incentivePayments), lib/insentif-sales (requireSalesSession).
+ * Dependensi: db/schema (incentivePayments), lib/rbac/resolve (requirePermission).
  * Main Functions: PATCH update paymentStatus, paymentDate, paidBy, paymentProofUrl.
  * Side Effects: DB write.
  */
