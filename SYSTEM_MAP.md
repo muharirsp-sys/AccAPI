@@ -1038,14 +1038,12 @@ _apply_native_kelompok (principal ber-matcher; variant_resolver di dalamnya) / r
   ▼
 draft Summary (summary_store.create_draft / append_rows)
   ▼
+Simpan draf: kelompok/varian/gramasi/kemasan yang berubah melepas kode barang lama, lalu kode disusun ulang dari master (kode yang diketik orang tetap).
+Satu PDF berisi beberapa surat: nomor, periode, dan besaran promo diambil per nomor surat (surat_struktur.awal_surat).
+Varian, satuan, atau minimum yang tidak terbaca = catatan yang harus dibetulkan, bukan ALL VARIANT / PCS.
+  ▼
 summary_manual_generate → excel_rows (single source of truth utk Excel + PDF)
   │  guard V3b (cross-check gramasi), V4 (buang duplikat lintas-tier)
-  │
-  │  [FASE 4b] correction_store.py :: apply_corrections (alias apply_stable_corrections)
-  │  override koreksi manusia (tombol "Laporkan Salah") via STABLE KEY
-  │  (kode_barang, channel, no_surat) — BUKAN index baris (aman walau urutan OCR beda).
-  │  Menang atas hasil apa pun. Sejak wiring endpoint report_correction: field yg berubah
-  │  di tabel edit disimpan otomatis ke sini (SELAIN hint lama parse_corrections.jsonl).
   ▼
 [FASE 6] deterministic_output.py — netralisir non-determinisme BYTE-LEVEL (bukan cuma isi):
   enable_pdf_determinism() sblm doc.build (ReportLab rl_config.invariant=1 → CreationDate/
@@ -1062,10 +1060,7 @@ summary_manual_generate → excel_rows (single source of truth utk Excel + PDF)
 | File | Fungsi Utama | Peran |
 |---|---|---|
 | `python_backend/ocr_cache.py` | `ocr_cache_key`, `ocr_cache_get/put` | FASE 1 (jalur Gemini lama): **tidak dipanggil** jalur parse sejak pindah ke Mistral; cache yang berlaku kini `mistral-v1` di `summary_mistral` |
-| `python_backend/parse_cache.py` | `parse_cache_key`, `parse_cache_get/put` | FASE 1b (jalur lama): **tidak dipanggil** `summary_manual_parse_pdf_ai` lagi |
-| `python_backend/tier_parser.py` | `parse_positional_tables`, `match_item_to_tablerow`, `regroup_rows_by_tier` | FASE 2/2b (jalur lama): tier dari POSISI tabel OCR; `regroup_rows_by_tier` **tidak dipanggil** jalur parse lagi; self-check `__main__` |
 | `python_backend/variant_resolver.py` + `variant_mapping.json` | `load_variant_mapping`, `resolve_variant` | FASE 3/3b: resolusi varian via tabel deklaratif; None = fallback; anti-halusinasi |
-| `python_backend/correction_store.py` | `save_correction`, `apply_corrections`, `correction_key` | FASE 4/4b: koreksi manusia stable-key, override deterministik (bukan hint prompt); ditulis otomatis dari endpoint `report_correction` |
 | `python_backend/golden_store.py` | `canonical_signature`, `golden_check_and_freeze`, `approve_golden` | FASE 5: snapshot determinisme; deteksi drift output utk input identik; self-check `__main__` |
 | `python_backend/deterministic_output.py` | `enable_pdf_determinism`, `finalize_xlsx` | FASE 6: paku non-determinisme BYTE-LEVEL (ReportLab doc-id/CreationDate; openpyxl zip-timestamp + `docProps/core.xml`). **Bug ditemukan+diperbaiki 2026-07-13**: `\1`/`\2` di replacement regex diikuti digit literal ditafsir Python `re` sbg backreference/octal → `docProps/core.xml` corrupt (file tak bisa dibuka) walau tetap "byte-identik" antar-run (self-check lama cuma cek hash, tak cek well-formed). Fix: `\g<1>`/`\g<2>`; self-check kini juga `load_workbook` ulang + parse XML. |
 | `python_backend/self_correction.py` | `verify_and_correct_rows`, `mimo_post` | Pass 3 (arsitektur ala Reducto), dipanggil `summary_mistral.extract`: editor LLM QA PATCH-BASED via MiMo; whitelist field = field perintah, kutipan wajib ada di teks OCR, dilarang sentuh id/kode_barangs/jumlah baris; gagal apa pun → no-op + peringatan; `SUMMARY_SELF_CORRECT=0` utk nonaktifkan; uji `test_summary_editor.py` |

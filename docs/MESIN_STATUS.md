@@ -147,7 +147,6 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 | Draf summary promo | `summary_draft.status` | draft, published, withdrawn | sebagian | `summary_library.py`, `summary_store.py`, `summary_review_publish.py`. |
 | Order Web Sales | `order_request.status` | pending, pulled, rejected | sebagian | `websales_store.py`. |
 | Sambungan Web Sales | `summary_kv` "websales_connection" | on/off | tersebar | `routers/orders.py`. |
-| Job latar | `BACKGROUND_JOBS` (memori) | processing, done, error | kode mati | `shared.py`; tidak ada pemanggil. |
 
 ### Alur di layar (klien)
 
@@ -294,6 +293,8 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
    - Pemulihan, Kasus, SuPer AI, dan kelompok toko menulis riwayatnya di transaksi yang sama dengan perubahannya (`lib/pemulihan/jejak.ts`).
    - Kasir: keterangan "belum pasti" baru bisa ditutup sesudah pemeriksaan ke Accurate berhasil.
    - Konsol: baris yang nasibnya tidak pasti tidak pernah dikirim ulang otomatis.
+   - Order: pemeriksa order kembar melihat order toko itu milik petugas mana pun; yang bukan miliknya disebut tanpa nomor dan nama.
+   - Aturan promo: baris yang sama persis, satuan yang tidak dikenal, dan potongan per satuan lain ditahan sampai dibetulkan.
 
 Belum terbukti dengan dijalankan (tidak ada Postgres lokal, tidak diuji di peramban): gerbang server butir 1, 3, 4, 5
 dan layar butir 4, 7 dibuktikan lewat baca kode, tsc, dan tes fungsi pure (`lib/mesin-status.test.ts`); butir 2
