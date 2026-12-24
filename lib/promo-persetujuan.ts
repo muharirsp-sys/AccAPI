@@ -40,10 +40,10 @@ export function periksaAksi(p: Pengajuan, aksi: AksiPengajuan, aktor: { id: stri
     if (!langkah) return galat(409, `Pengajuan ini berstatus ${TAMPIL_PENGAJUAN[p.status].label}. Muat ulang daftar.`);
     if (!langkah.izin.some(aktor.punya)) return galat(403, "Akun Anda belum diberi izin untuk langkah ini. Hubungi Admin.");
     const sah = aksi === "setujui" || aksi === "lanjutkan";
-    if (sah && aktor.id === p.diajukanId) return galat(409, "Pengaju tidak boleh menyetujui pengajuannya sendiri.");
+    if (sah && aktor.id === p.diajukanId) return galat(409, "Yang mengajukan tidak boleh menyetujui pengajuannya sendiri.");
     if (sah && p.status !== "menunggu_sm" && aktor.id === p.smId) return galat(409, "Pemeriksa SM dan Accounting harus dua orang yang berbeda.");
     if ((aksi !== "setujui" || p.konflik > 0) && catatan.trim().length < CATATAN_MIN)
-        return galat(422, aksi === "setujui" ? `Ada potongan yang bertabrakan dengan surat lain. Tulis dasar keputusannya, minimal ${CATATAN_MIN} huruf.` : `Tulis alasannya, minimal ${CATATAN_MIN} huruf.`);
+        return galat(422, aksi === "setujui" ? `Ada potongan yang bentrok dengan surat lain. Tulis dasar keputusannya, minimal ${CATATAN_MIN} huruf.` : `Tulis alasannya, minimal ${CATATAN_MIN} huruf.`);
     return { ke: langkah.ke };
 }
 /** Tombol yang tampil untuk pemakai ini (catatan diperiksa saat dikirim). */
@@ -93,7 +93,7 @@ export function ujiAmbang(rows: readonly BridgeRow[]): UjiAmbang[] {
         const rule = { ...r, triggerQty: Number(r.triggerQty) }, n = rule.triggerQty, rp = r.triggerUnit.trim().toUpperCase() === "RP";
         const beli = (x: number) => triggerReached(rule, rp ? { qty: 0, value: x / (1 + PPN) } : { qty: x, value: 0 }), pas = beli(n);
         return { surat: r.suratProgram, kelompok: r.promoGroup, ambang: `${n.toLocaleString("id-ID")} ${r.triggerUnit}`,
-            galat: !pas.ok ? pas.reason : !beli(n + 1).ok || beli(n - 1).ok ? "Pembelian di bawah dan di atas ambang tidak dibedakan." : null };
+            galat: !pas.ok ? pas.reason : !beli(n + 1).ok || beli(n - 1).ok ? "Pembelian di bawah dan di atas batas tidak dibedakan." : null };
     });
 }
 
