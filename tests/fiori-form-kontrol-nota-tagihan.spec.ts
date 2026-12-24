@@ -296,7 +296,7 @@ test("Tagihan Kunjungan (Incaso): bawaan tidak tertagih & tidak order; saringan 
     await page.goto("/tagihan-kunjungan", NAV);
     const main = page.locator("main");
     await expect(main.getByRole("heading", { level: 1, name: "Tagihan Kunjungan" })).toBeVisible(NAV);
-    const saring = main.getByRole("group", { name: "Saring kunjungan" });
+    const saring = main.getByRole("group", { name: "Filter kunjungan" });
     await expect(saring.getByRole("button", { name: /Tidak tertagih & tidak order/ })).toHaveAttribute("aria-pressed", "true", NAV);
     // Tabel desktop dan daftar ponsel dirender keduanya (ResponsiveTable); yang dinilai = yang terlihat.
     await expect(main.getByText("PELANGGAN A").filter({ visible: true })).toHaveCount(1);
@@ -394,7 +394,7 @@ test("P0.4 Incaso: instrumen per baris (bank, referensi, BG, bukti) dan tanda re
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/tagihan-kunjungan", NAV);
     const main = page.locator("main");
-    await main.getByRole("group", { name: "Saring kunjungan" }).getByRole("button", { name: /^Tertagih/ }).click();
+    await main.getByRole("group", { name: "Filter kunjungan" }).getByRole("button", { name: /^Tertagih/ }).click();
     const cara = main.getByRole("list", { name: "Cara bayar" }).filter({ visible: true });
     await expect(cara.getByRole("listitem")).toHaveCount(3, NAV);
     await expect(cara).toContainText("Transfer Maybank");
