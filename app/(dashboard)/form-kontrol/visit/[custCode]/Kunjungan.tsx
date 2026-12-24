@@ -158,8 +158,8 @@ type Data = { store: StoreInfo | null; ao: AoInfo | null; merch: MerchInfo | nul
     realisasi: { total: number; faktur: number } | null;
     /** Limit kredit toko (owner 14 Nov 2026); null = tidak diketahui (tidak tampil). */
     limit: LimitToko | null;
-    /** Barang langkah Stok; null = belum terbaca (stok tidak wajib). */
-    stok: DataStok | null;
+    /** Barang langkah Stok; null = belum terbaca. `stokLambat` = jawabannya tidak ditunggu lagi: harus dicoba muat ulang sebelum lanjut tanpa stok. */
+    stok: DataStok | null; stokLambat: boolean;
     /** Outlet NKA: kunjungan boleh berupa cek outlet. */
     nka: boolean;
     cekOutlet: CekOutlet[] | null;
@@ -194,10 +194,10 @@ export default function Kunjungan(props: Props) {
         const p = new URLSearchParams({ salesCode, custCode, principle, date });
         const wajib = Promise.all([ambilJson(`/api/form-kontrol/visit?${p}`), ambilJson("/api/form-kontrol/reasons")]);
         const [[v, r], s, stok, antrean] = await Promise.all([wajib, tungguPelengkap(wajib, ambilSaran(p), { galat: "Saran item super belum terbaca karena sinyal lambat." }),
-            isKodeNoo(custCode) ? null : tungguPelengkap(wajib, ambilDataStok(p), null), daftarLuring(kunciKunjungan({ salesCode, custCode, principle, date })).catch(() => [] as ItemLuring[])]);
+            isKodeNoo(custCode) ? null : tungguPelengkap(wajib, ambilDataStok(p), "lambat" as const), daftarLuring(kunciKunjungan({ salesCode, custCode, principle, date })).catch(() => [] as ItemLuring[])]);
         const tanpaSinyal = `${PESAN_SINYAL} Data toko belum termuat; coba lagi saat ada sinyal.`;
         // 404 = toko tidak ada di JKS salesman/principal ini → Kosong, bukan Galat.
-        if (v.status === 404) return { status: "siap", data: { store: null, ao: null, merch: null, reasons: [], bukanRute: null, sumberOrder: "accapi", itemSuper: null, saranGalat: null, titik: null, realisasi: null, limit: null, stok: null, nka: false, cekOutlet: null, lokasiBebas: false, pengganti: false, statusPelanggan: null } };
+        if (v.status === 404) return { status: "siap", data: { store: null, ao: null, merch: null, reasons: [], bukanRute: null, sumberOrder: "accapi", itemSuper: null, saranGalat: null, titik: null, realisasi: null, limit: null, stok: null, stokLambat: false, nka: false, cekOutlet: null, lokasiBebas: false, pengganti: false, statusPelanggan: null } };
         if (v.status === 400) return { status: "galat", error: "Toko belum terbuka dengan benar. Buka lagi dari Rute hari ini." };
         if (v.status < 200 || v.status >= 300 || !v.data) return { status: "galat", error: v.status === 0 ? tanpaSinyal : sebabGagal(v.status) };
         if (r.status < 200 || r.status >= 300 || !r.data) return { status: "galat", error: `Daftar alasan tidak order gagal dimuat. ${r.status === 0 ? tanpaSinyal : sebabGagal(r.status)}` };
@@ -215,7 +215,7 @@ export default function Kunjungan(props: Props) {
                 realisasi: v.data.realisasi && typeof (v.data.realisasi as { total?: unknown }).total === "number"
                     ? v.data.realisasi as { total: number; faktur: number } : null,
                 limit: bacaLimit(v.data.limit),
-                stok, nka: v.data.nka === true, cekOutlet: Array.isArray(v.data.cekOutlet) ? v.data.cekOutlet as CekOutlet[] : null,
+                stok: stok === "lambat" ? null : stok, stokLambat: stok === "lambat", nka: v.data.nka === true, cekOutlet: Array.isArray(v.data.cekOutlet) ? v.data.cekOutlet as CekOutlet[] : null,
                 lokasiBebas: v.data.lokasiBebas === true, pengganti: v.data.pengganti === true,
                 statusPelanggan: bacaStatusPelanggan(v.data.statusPelanggan),
             },
@@ -295,10 +295,15 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
     const [reasonNote, setReasonNote] = useState(data.ao?.noOrderNote ?? "");
     const [statusConfirmed, setStatusConfirmed] = useState(false);
     // Langkah Stok (owner 22 Des 2026): isian tersimpan / antrean ponsel tampil lagi; `ubahStok` = ada isian yang belum disimpan.
+    // Daftar barang yang belum terbaca bisa dimuat ulang di sini; bila sebabnya hanya lambat, tanpa stok baru boleh sesudah dicoba sekali lagi.
+    const [stokUlang, setStokUlang] = useState<DataStok | null>(null);
+    const [stokDicoba, setStokDicoba] = useState(!data.stokLambat);
+    const [memuatStok, setMemuatStok] = useState(false);
+    const dataStok = data.stok ?? stokUlang;
     const [isianStok, setIsianStok] = useState<Isian>(() => isianAwal(data.stok, data.ao?.stokIsi));
     const [ubahStok, setUbahStok] = useState(false);
     const [lewatStok, setLewatStok] = useState<string | null>(null);
-    const angka = angkaStok(data.stok, isianStok);
+    const angka = angkaStok(dataStok, isianStok);
     const [kondisi, setKondisi] = useState(data.ao?.kondisiToko ?? "");
     const [kondisiCatatan, setKondisiCatatan] = useState(data.ao?.kondisiCatatan ?? "");
     const cekTersimpan = data.ao?.cekOutletIsi ?? data.cekOutlet ?? [];
@@ -342,6 +347,19 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
         setJawaban((p) => jawabanAwal(s.info, p));
         return true;
     }
+
+    async function muatUlangStok() {
+        setMemuatStok(true);
+        const d = await tungguPelengkap(Promise.resolve(), ambilDataStok(new URLSearchParams({ salesCode, custCode, principle, date })), null, 15_000);
+        setMemuatStok(false);
+        setStokDicoba(true);
+        if (d) { setStokUlang(d); setIsianStok(isianAwal(d, ao?.stokIsi)); }
+    }
+    const stripStok = (akibat: string) => (
+        <MessageStrip tone="warn" title="Daftar barang toko belum terbaca.">
+            {akibat}{" "}<Button variant="tertiary" busy={memuatStok} onClick={() => void muatUlangStok()}>Muat ulang daftar barang</Button>
+        </MessageStrip>
+    );
 
     const nMerch = MERCH_STEPS.filter((s) => merch[s.key]).length;
     const allMerchDone = nMerch === MERCH_STEPS.length;
@@ -606,8 +624,8 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
             {checkinDone && <Button variant="primary" onClick={() => pindah(noo ? L.status : L.stok)}>Lanjut</Button>}
         </FooterToolbar>;
     } else if (step === L.stok) {
-        const d = data.stok, siap = d?.siap === true && d.barang.length > 0;
-        const kurang = (siap ? kurangStok(d, angka) : undefined) ?? tanpaIzin;
+        const d = dataStok, siap = d?.siap === true && d.barang.length > 0;
+        const kurang = (siap ? kurangStok(d, angka) : !d && !stokDicoba ? "Muat ulang daftar barang dulu" : undefined) ?? tanpaIzin;
         const tanpaUbah = Boolean(ao?.stokDicatatPada) && !ubahStok;
         const mintaSaran = { jenis: "saran", salesCode, custCode, principle, date };
         isi = (
@@ -617,11 +635,8 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                     <IsianStok data={d} isian={isianStok} terkunci={saving || Boolean(tanpaIzin)} ubah={(kode, x) => { setUbahStok(true); setGalat(""); setIsianStok((p) => ({ ...p, [kode]: x })); }} />
                     <PanelSaran data={d} stok={angka} />
                     {tanpaUbah && !ao?.stokLewat && <SuperAi label="Jelaskan saran dengan SuPer AI" minta={mintaSaran} />}
-                </> : (
-                    <MessageStrip tone={d ? "info" : "warn"} title={d ? "Tidak ada stok yang wajib diisi." : "Daftar barang toko belum terbaca."}>
-                        {d ? d.alasan ?? "Toko ini belum punya pembelian dalam 6 bulan terakhir." : "Kunjungan bisa dilanjutkan tanpa stok, atau muat ulang halaman saat ada sinyal."}
-                    </MessageStrip>
-                )}
+                </> : d ? <MessageStrip tone="info" title="Tidak ada stok yang wajib diisi.">{d.alasan ?? "Toko ini belum punya pembelian dalam 6 bulan terakhir."}</MessageStrip>
+                    : stripStok(stokDicoba ? "Kunjungan bisa dilanjutkan tanpa stok, atau coba lagi saat ada sinyal." : "Sinyal sedang lambat.")}
                 {siap && (lewatStok === null ? (
                     <div><Button variant="tertiary" disabled={saving || Boolean(tanpaIzin)} onClick={() => setLewatStok("")}>Stok tidak bisa dihitung</Button></div>
                 ) : (
@@ -647,7 +662,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
         </FooterToolbar>;
     } else if (step === L.status) {
         const cekOutletKurang = orderStatus === "cek_outlet" ? periksaCekOutlet(cekIsi) : null;
-        const bahan = data.stok ? bahanAlasan(data.stok.barang, angka, data.stok.berikutnya.hari, nota.status === "siap" && nota.nota ? belumLunas.filter((x) => (x.lewatTempo ?? 0) > 0).length : null) : null;
+        const bahan = dataStok ? bahanAlasan(dataStok.barang, angka, dataStok.berikutnya.hari, nota.status === "siap" && nota.nota ? belumLunas.filter((x) => (x.lewatTempo ?? 0) > 0).length : null) : null;
         const saranR = bahan ? saranAlasan(bahan) : null, periksaR = bahan && reasonCode ? periksaAlasan(reasonCode, bahan) : null;
         const kurang = !orderStatus ? "Pilih hasil kunjungan" : cekOutletKurang && "error" in cekOutletKurang ? cekOutletKurang.error
             : tutupPilih && !kondisi ? "Pilih kondisi toko" : orderStatus === "not_order" && !reasonCode ? "Pilih alasan tidak order"
@@ -842,7 +857,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                     <h2 className="fi-title-3">Ringkasan kunjungan</h2>
                     <KeyValues items={[
                         ["Check-in", `${checkinAt ? `${waktuWita(checkinAt)} WITA` : "Tercatat"}${data.pengganti && ao?.petugasNama ? ` oleh ${ao.petugasNama}` : ""}`],
-                        ...(!noo && ao?.stokDicatatPada ? [["Stok", ao.stokLewat ? `Dilewati, ${STOK_LEWAT.find((x) => x.kode === ao.stokLewat)?.label.toLowerCase()}` : `${Object.values(angka).filter((n) => n !== null).length} barang dicatat`] as [string, ReactNode]] : []),
+                        ...(!noo && ao?.stokDicatatPada ? [["Stok", ao.stokLewat ? `Dilewati, ${STOK_LEWAT.find((x) => x.kode === ao.stokLewat)?.label.toLowerCase()}` : !dataStok ? "Tersimpan" : `${Object.values(angka).filter((n) => n !== null).length} barang dicatat`] as [string, ReactNode]] : []),
                         ["Status", ao?.tujuan === "cek_outlet" ? "Cek outlet" : ao?.status === "not_order" && ao.noOrderReasonCode ? `Tidak order · ${alasanLabel(ao.noOrderReasonCode)}` : statusTeks(ao?.status)],
                         ...(ao?.kondisiToko ? [["Kondisi toko", labelKondisi(ao.kondisiToko)] as [string, ReactNode]] : []),
                         ...(orderTersimpan ? [["Order", teksOrder] as [string, ReactNode]] : []),
@@ -851,7 +866,8 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                         ...(!tutup && (MERCHANDISING_AKTIF || orderTersimpan) && (saranIs?.wajib.length ?? 0) > 0 ? [["Item super", ringkasItemSuper(jawaban)] as [string, ReactNode]] : []),
                     ]} />
                 </div>
-                {!tutup && !noo && (data.stok?.barang.length ?? 0) > 0 && <ReturKunjungan kunci={{ salesCode, custCode, principle, date }} barang={data.stok!.barang} salesName={store.salesName} custName={store.custName}
+                {!tutup && !noo && !dataStok && stripStok("Pengajuan retur butuh daftar barang ini.")}
+                {!tutup && !noo && (dataStok?.barang.length ?? 0) > 0 && <ReturKunjungan kunci={{ salesCode, custCode, principle, date }} barang={dataStok!.barang} salesName={store.salesName} custName={store.custName}
                     terkunci={tanpaIzin ?? (antrean.length > 0 ? "Tunggu isian di ponsel terkirim dulu" : undefined)} />}
                 <div className="fi-panel">
                     <h2 className="fi-title-3">{tutup ? "Foto bukti toko tutup" : "Foto check-out"}</h2>

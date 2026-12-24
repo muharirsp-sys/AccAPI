@@ -14,7 +14,8 @@ const barang = (kode: string, x: Record<string, unknown> = {}) => ({ kode, nama:
     terakhirBeli: "2026-12-01", utama: true, tanda: [], harga: 1000, stokGudang: 5000, perjalanan: 0, stok: null, ...x });
 const STOK = { siap: true, alasan: null, berikutnya: { hari: 7, tanggal: null }, dicatat: false, lewat: null, program: [],
     barang: [barang("A-1", { tanda: ["hampir_habis", "item_super"] }), barang("A-2", { harian: 0.5 }), barang("A-4", { harian: 0.5 }), barang("A-3", { utama: false, terakhirBeli: "", harian: 0 })] };
-type K = { nka?: boolean; kirim?: unknown[]; returToko?: unknown[]; ao: Record<string, unknown>; retur?: unknown[]; tulis: { jalur: string; body: Record<string, unknown> }[] };
+/** `stok` = keadaan GET stok saat ini: "macet" (tidak pernah dijawab), "gagal" (502); kosong = daftar barang biasa. */
+type K = { stok?: "macet" | "gagal"; nka?: boolean; kirim?: unknown[]; returToko?: unknown[]; ao: Record<string, unknown>; retur?: unknown[]; tulis: { jalur: string; body: Record<string, unknown> }[] };
 
 async function mockFk(page: Page, k: K) {
     await page.route("**/api/uploads/form-kontrol/**", (r) => r.fulfill({ status: 200, contentType: "image/png", body: PNG }));
@@ -28,7 +29,7 @@ async function mockFk(page: Page, k: K) {
         if (p === "my-scope") return route.fulfill(json({ role: "salesman", salesCode: "S-01", salesName: "SALES A", spvName: "SPV A", allowedSalesCodes: ["S-01"], principles: ["CABANG A"] }));
         if (p === "reasons") return route.fulfill(json({ rows: [["R01", "Stok masih cukup"], ["R05", "Pemilik tidak ada"], ["R15", "Toko tutup"]].map(([c, label]) => ({ id: c, reasonCode: c, label, category: "x" })) }));
         if (p === "nota") return route.fulfill(json({ ok: true, nota: null, diForm: [] }));
-        if (p === "stok") return route.fulfill(json(STOK));
+        if (p === "stok") return k.stok === "macet" ? undefined : route.fulfill(k.stok ? json({ error: "x" }, 502) : json(STOK));
         if (p === "pengiriman") return route.fulfill(json({ kirim: k.kirim ?? [], retur: k.returToko ?? [], hariIni: HARI_INI }));
         if (p === "retur") return route.fulfill(json({ rows: k.retur ?? [] }));
         if (p === "item-super/saran") return route.fulfill(json({ wajib: [], lain: [], tersimpan: [], riwayatTerbaca: true, adaDaftar: false }));
@@ -86,6 +87,26 @@ test("Stok: barang utama wajib, ketahanan dan saran tampil, simpan dalam satuan 
     await main.getByRole("button", { name: "Simpan & lanjut" }).click();
     await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible();
     expect(k.tulis.at(-1)).toMatchObject({ jalur: "ao-control", body: { status: "not_order", noOrderReasonCode: "R01", kondisiToko: "ganti_pemilik", kondisiCatatan: "pemilik baru" } });
+});
+
+test("Stok macet: layar tetap tampil, tanpa stok belum boleh sebelum dimuat ulang; berhasil = isian biasa, gagal lagi = boleh lanjut", async ({ page }) => {
+    const k: K = { ao: {}, tulis: [], stok: "macet" };
+    const main = await buka(page, k);
+    await expect(main.getByText("Langkah 2 dari 5 · Stok")).toBeVisible(NAV);
+    const ulang = main.getByRole("button", { name: "Muat ulang daftar barang" }), lanjut = main.getByRole("button", { name: "Lanjut tanpa stok" });
+    await expect(lanjut).toBeDisabled();
+    await expect(main.getByText("Muat ulang daftar barang dulu").first()).toBeVisible();
+    await rapi(page, "stok-macet-390");
+    k.stok = "gagal";
+    await ulang.click();
+    await expect(main.getByText("Kunjungan bisa dilanjutkan tanpa stok")).toBeVisible();
+    await expect(lanjut).toBeEnabled();
+    k.stok = undefined;
+    await ulang.click();
+    await expect(main.getByRole("button", { name: "Simpan stok" })).toBeVisible();
+    await expect(main.getByText("Isi stok 3 barang lagi").first()).toBeVisible();
+    await expect(ulang).toHaveCount(0);
+    expect(k.tulis).toEqual([]);
 });
 
 test("Toko tutup: stok dilewati beralasan, kondisi toko wajib", async ({ page }) => {
