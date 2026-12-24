@@ -12,13 +12,14 @@ import { db } from "@/lib/db";
 import { aoControlDaily, cekOutletKunjungan, item, jksMaster, returKunjungan, salesProfile } from "@/db/schema";
 import type { GalatOrder } from "@/lib/order-cabang";
 import { galatBukanRute, pelangganCabang, type HasilTulisKunjungan, type KunciKunjungan } from "./db";
+import { kodeDasar } from "./peluang-db";
 import { kandidatFaktur } from "./stok-db";
 import { KONDISI_TOKO, susunAlasan, tambahHari, type AlasanDicek, type BarisAlasan, type BarisTawaran, type CekOutlet, type IsianRetur } from "./saran-stok";
 import { UPLOAD_DIR } from "./uploads";
 
 const tolak = (status: number, kode: string, error: string): { galat: GalatOrder } => ({ galat: { status, kode, error } });
 
-/** Kirim ulang `id` yang sama tidak membuat baris kedua. Toko harus ada di rute dan pernah membeli barang itu. */
+/** Kirim ulang `id` yang sama tidak membuat baris kedua. Toko harus ada di rute. Barang yang belum tercatat dibeli tetap diterima untuk ditelusuri Admin (Q1077). */
 export async function ajukanRetur(k: KunciKunjungan & { isi: IsianRetur; oleh: string }): Promise<HasilTulisKunjungan> {
     const pel = (await pelangganCabang([k.custCode], k.principle))(k.custCode);
     if (!pel) return tolak(409, "PELANGGAN_TIDAK_ADA", "Toko ini belum terbaca sebagai pelanggan principal ini, jadi retur belum bisa diajukan dari sini.");
@@ -29,8 +30,8 @@ export async function ajukanRetur(k: KunciKunjungan & { isi: IsianRetur; oleh: s
         kandidatFaktur(pel.customerNo, isi.kodeBarang, k.date),
         access(path.join(UPLOAD_DIR, path.basename(isi.fotoUrl))).then(() => true, () => false),
     ]);
-    if (faktur.length === 0) return tolak(409, "BELUM_PERNAH_DIBELI", "Barang ini tidak ada di faktur toko ini dalam 6 bulan terakhir. Hubungi Admin bila memang perlu diretur.");
-    const satuan = m?.u.length ? m.u : ["PCS"];
+    if (!m) return tolak(400, "BARANG_TIDAK_ADA", "Barang ini tidak ada di master barang. Muat ulang layar.");
+    const satuan = m.u.length ? m.u : ["PCS"];
     if (!satuan.includes(isi.satuan)) return tolak(400, "SATUAN_TIDAK_ADA", `Satuan ${isi.satuan} tidak ada untuk barang ini.`);
     if (!foto) return tolak(400, "FOTO_TIDAK_ADA", "Foto barang tidak ditemukan di server. Ambil ulang foto.");
     return db.transaction(async (tx) => {
@@ -38,15 +39,15 @@ export async function ajukanRetur(k: KunciKunjungan & { isi: IsianRetur; oleh: s
         if (galat) return { galat };
         const [toko] = await tx.select({ nama: jksMaster.custName }).from(jksMaster).where(eq(jksMaster.custCode, k.custCode)).limit(1);
         await tx.insert(returKunjungan).values({ ...isi, salesCode: k.salesCode, custCode: k.custCode, custName: toko?.nama ?? k.custCode, principle: k.principle, tanggal: k.date,
-            namaBarang: m?.nama ?? isi.kodeBarang, kandidatFaktur: faktur, dibuatOleh: k.oleh }).onConflictDoNothing({ target: returKunjungan.id });
+            namaBarang: m.nama, kandidatFaktur: faktur, dibuatOleh: k.oleh }).onConflictDoNothing({ target: returKunjungan.id });
         const [r] = await tx.select({ id: returKunjungan.id, salesCode: returKunjungan.salesCode, custCode: returKunjungan.custCode, kode: returKunjungan.kodeBarang })
             .from(returKunjungan).where(eq(returKunjungan.id, isi.id));
         return r.salesCode === k.salesCode && r.custCode === k.custCode && r.kode === isi.kodeBarang ? { id: r.id } : tolak(409, "ID_DIPAKAI", "Permintaan retur tidak terbaca. Muat ulang layar.");
     });
 }
 
-export type PutusanRetur = { id: string; putusan: "disetujui" | "sebagian" | "ditolak" | "dibatalkan"; jumlah: number | null; catatan: string | null };
-/** Hanya dari `diajukan`. `salesCode` = pembatalan oleh Sales pemilik; null = pejabat (cakupan sudah diperiksa pemanggil). */
+export type PutusanRetur = { id: string; putusan: "disetujui" | "sebagian" | "ditolak" | "dibatalkan"; jumlah: number | null; catatan: string | null; fakturAsal: string | null };
+/** Hanya dari `diajukan`. `salesCode` = pembatalan oleh Sales pemilik; null = pejabat (cakupan sudah diperiksa pemanggil). Faktur asal dipilih Admin; tanpa faktur asal, persetujuannya butuh catatan (Q1077). */
 /** `salesCode` null = Admin; selain itu [kode sendiri, …rute yang digantikan]: di rute yang digantikan hanya ajuan sendiri yang bisa dibatalkan. */
 export async function putuskanRetur(p: PutusanRetur & { oleh: string; salesCode: string[] | null }): Promise<HasilTulisKunjungan> {
     return db.transaction(async (tx) => {
@@ -57,7 +58,10 @@ export async function putuskanRetur(p: PutusanRetur & { oleh: string; salesCode:
         const setuju = p.putusan === "disetujui" ? r.jumlah : p.putusan === "sebagian" ? p.jumlah : p.putusan === "ditolak" ? 0 : null;
         if (p.putusan === "sebagian" && !(setuju !== null && Number.isInteger(setuju) && setuju > 0 && setuju < r.jumlah)) return tolak(400, "JUMLAH_TIDAK_VALID", `Jumlah disetujui harus 1 sampai ${r.jumlah - 1}.`);
         if (p.putusan === "ditolak" && (p.catatan ?? "").trim().length < 5) return tolak(400, "ALASAN_KOSONG", "Tulis alasan penolakan (minimal 5 huruf).");
-        await tx.update(returKunjungan).set({ status: p.putusan, jumlahDisetujui: setuju, catatanPutusan: p.catatan?.trim() || null, diputusOleh: p.oleh, diputusPada: new Date() }).where(eq(returKunjungan.id, p.id));
+        const setujui = p.putusan === "disetujui" || p.putusan === "sebagian", asal = setujui ? p.fakturAsal?.trim() || null : null;
+        if (setujui && !asal && (p.catatan ?? "").trim().length < 10) return tolak(400, "FAKTUR_ASAL_KOSONG", "Pilih faktur asalnya, atau tulis alasan persetujuan tanpa faktur (minimal 10 huruf).");
+        if (asal && !(await tx.execute(sql`SELECT 1 FROM sales_invoice WHERE number = ${asal} AND ${kodeDasar(sql`upper(btrim(customer_no))`)} = ${kodeDasar(sql`upper(btrim(${r.custCode}::text))`)} LIMIT 1`)).rows.length) return tolak(400, "FAKTUR_ASAL_SALAH", `Faktur ${asal} bukan milik toko ini.`);
+        await tx.update(returKunjungan).set({ status: p.putusan, fakturAsal: asal, jumlahDisetujui: setuju, catatanPutusan: p.catatan?.trim() || null, diputusOleh: p.oleh, diputusPada: new Date() }).where(eq(returKunjungan.id, p.id));
         return { id: p.id };
     });
 }

@@ -22,6 +22,8 @@ import type { Definisi } from "../lib/kpi/kamus";
 import type { Rekonsiliasi } from "../lib/kpi/nilai";
 import type { Fitur, Jawaban, Nilai as NilaiJawaban } from "../lib/super-ai/aturan";
 import type { HasilPanggil } from "../lib/super-ai/penyedia";
+import type { HasilKirim, MetodeCod, NotaAsli, PengecualianTutup, StatusJalan } from "../lib/pengiriman/aturan";
+import type { HasilPeriksaRetur, KondisiAmbil, StatusSrb } from "../lib/retur/aturan";
 import type { BridgeRow } from "../lib/summary-bridge";
 import type { Simulation } from "../lib/summary-simulation";
 
@@ -2357,13 +2359,16 @@ export const returKunjungan = pgTable("retur_kunjungan", {
     catatanPutusan: text("catatan_putusan"),
     diputusOleh: text("diputus_oleh"),
     diputusPada: timestamp("diputus_pada", { withTimezone: true }),
+    /** 0068: SRB yang memuat baris ini, dan faktur asal yang dipilih Admin (null = belum ditemukan, alasannya di catatan putusan). */
+    srbId: bigint("srb_id", { mode: "number" }),
+    fakturAsal: text("faktur_asal"),
     dibuatOleh: text("dibuat_oleh").notNull(),
     dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
     index("idx_retur_kunjungan_status").on(t.status, t.dibuatPada),
     index("idx_retur_kunjungan_toko").on(t.salesCode, t.custCode, t.principle, t.tanggal),
     check("retur_kunjungan_jumlah", sql`${t.jumlah} > 0`),
-    check("retur_kunjungan_kondisi", sql`${t.kondisi} IN ('rusak', 'kedaluwarsa', 'hampir_kedaluwarsa', 'salah_kirim', 'tidak_laku', 'lainnya')`),
+    check("retur_kunjungan_kondisi", sql`${t.kondisi} IN ('rusak', 'kedaluwarsa', 'hampir_kedaluwarsa', 'salah_kirim', 'tidak_laku', 'salah_order', 'kemasan', 'program_berubah', 'ditarik_principal', 'lainnya')`),
     check("retur_kunjungan_putusan", sql`(${t.status} = 'diajukan' AND ${t.jumlahDisetujui} IS NULL AND ${t.diputusOleh} IS NULL)
         OR (${t.status} = 'dibatalkan' AND ${t.jumlahDisetujui} IS NULL)
         OR (${t.status} = 'disetujui' AND ${t.jumlahDisetujui} = ${t.jumlah} AND ${t.diputusOleh} IS NOT NULL)
@@ -3687,3 +3692,141 @@ export const tokoCatatan = pgTable("toko_catatan", {
     ditarikNama: text("ditarik_nama"),
     ditarikPada: timestamp("ditarik_pada", { withTimezone: true }),
 }, (t) => [index("idx_toko_catatan").on(t.kodeToko, t.id)]);
+
+// ---- Pengiriman, bukti terima, dan SRB (owner Q174-Q190, Q1074-Q1079; 0068). Aturan status: lib/pengiriman/aturan.ts, lib/retur/aturan.ts, docs/MESIN_STATUS.md. ----
+export const kirimKendaraan = pgTable("kirim_kendaraan", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    plat: text("plat").notNull(),
+    jenis: text("jenis").notNull(),
+    kapasitasKg: numeric("kapasitas_kg", { precision: 10, scale: 1, mode: "number" }),
+    driverId: text("driver_id"),
+    catatan: text("catatan").notNull().default(""),
+    aktif: boolean("aktif").notNull().default(true),
+    diubahOleh: text("diubah_oleh").notNull(),
+    diubahPada: timestamp("diubah_pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("uq_kirim_kendaraan_plat").on(sql`replace(${t.plat}, ' ', '')`)]);
+export const kirimPerjalanan = pgTable("kirim_perjalanan", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    tanggal: date("tanggal").notNull(),
+    kendaraanId: bigint("kendaraan_id", { mode: "number" }).notNull(),
+    driverId: text("driver_id").notNull(),
+    driverNama: text("driver_nama").notNull(),
+    kernet: text("kernet").notNull().default(""),
+    status: text("status").$type<StatusJalan>().notNull().default("disusun"),
+    berangkatPada: timestamp("berangkat_pada", { withTimezone: true }),
+    kembaliPada: timestamp("kembali_pada", { withTimezone: true }),
+    ditutupPada: timestamp("ditutup_pada", { withTimezone: true }),
+    ditutupNama: text("ditutup_nama"),
+    /** Ditutup selagi ada yang belum beres: siapa penanggung jawabnya, alasannya, dan apa yang tersisa saat itu (Q189). */
+    pengecualian: jsonb("pengecualian").$type<PengecualianTutup>(),
+    dibuatOleh: text("dibuat_oleh").notNull(),
+    dibuatNama: text("dibuat_nama").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("idx_kirim_perjalanan_status").on(t.status, t.tanggal), index("idx_kirim_perjalanan_driver").on(t.driverId, t.status)]);
+/** Satu faktur di satu perjalanan. `aktif` = percobaan yang berlaku; faktur gagal yang dijadwalkan ulang mendapat baris baru. */
+export const kirimNota = pgTable("kirim_nota", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    perjalananId: bigint("perjalanan_id", { mode: "number" }).notNull(),
+    fakturId: bigint("faktur_id", { mode: "number" }).notNull(),
+    nomor: text("nomor").notNull(),
+    tanggalFaktur: date("tanggal_faktur").notNull(),
+    batas: date("batas").notNull(),
+    customerNo: text("customer_no").notNull(),
+    toko: text("toko").notNull(),
+    alamat: text("alamat").notNull().default(""),
+    area: text("area").notNull().default(""),
+    divisi: text("divisi").notNull().default(""),
+    nilai: numeric("nilai", { precision: 18, scale: 2, mode: "number" }).notNull(),
+    termin: text("termin").notNull().default(""),
+    aktif: boolean("aktif").notNull().default(true),
+    hasil: text("hasil").$type<HasilKirim>().notNull().default("menunggu"),
+    alasan: text("alasan"),
+    catatan: text("catatan"),
+    penerima: text("penerima"),
+    foto: text("foto"),
+    lat: doublePrecision("lat"),
+    lng: doublePrecision("lng"),
+    tibaPada: timestamp("tiba_pada", { withTimezone: true }),
+    /** Jam di ponsel saat dicatat; `masukPada` = jam server menerimanya (Q186). */
+    kejadianPada: timestamp("kejadian_pada", { withTimezone: true }),
+    masukPada: timestamp("masuk_pada", { withTimezone: true }),
+    dicatatOleh: text("dicatat_oleh"),
+    dicatatNama: text("dicatat_nama"),
+    kiriman: text("kiriman"),
+    nota: text("nota").$type<NotaAsli>().notNull().default("dibawa"),
+    notaCatatan: text("nota_catatan"),
+    notaKembaliOleh: text("nota_kembali_oleh"),
+    notaKembaliNama: text("nota_kembali_nama"),
+    notaKembaliPada: timestamp("nota_kembali_pada", { withTimezone: true }),
+    incasoNama: text("incaso_nama"),
+    incasoPada: timestamp("incaso_pada", { withTimezone: true }),
+    cod: boolean("cod").notNull().default(false),
+    codNominal: numeric("cod_nominal", { precision: 18, scale: 2, mode: "number" }),
+    codMetode: text("cod_metode").$type<MetodeCod>(),
+    codKasirNama: text("cod_kasir_nama"),
+    codKasirPada: timestamp("cod_kasir_pada", { withTimezone: true }),
+    tindakCatatan: text("tindak_catatan"),
+    tindakNama: text("tindak_nama"),
+    tindakPada: timestamp("tindak_pada", { withTimezone: true }),
+}, (t) => [
+    uniqueIndex("uq_kirim_nota_faktur").on(t.fakturId).where(sql`${t.aktif}`),
+    uniqueIndex("uq_kirim_nota_kiriman").on(t.kiriman).where(sql`${t.kiriman} IS NOT NULL`),
+    index("idx_kirim_nota_perjalanan").on(t.perjalananId),
+    index("idx_kirim_nota_toko").on(t.customerNo, t.tanggalFaktur),
+    index("idx_kirim_nota_tindak").on(t.id).where(sql`${t.aktif} AND ${t.hasil} IN ('sebagian', 'gagal') AND ${t.tindakPada} IS NULL`),
+]);
+/** Barang yang dimuat, dibekukan saat berangkat. `diterima` null = belum dilaporkan per barang; `fisik` = yang dihitung gudang saat kembali. */
+export const kirimBarang = pgTable("kirim_barang", {
+    notaId: bigint("nota_id", { mode: "number" }).notNull(),
+    baris: integer("baris").notNull(),
+    kode: text("kode").notNull(),
+    nama: text("nama").notNull(),
+    satuan: text("satuan").notNull(),
+    dikirim: numeric("dikirim", { precision: 14, scale: 4, mode: "number" }).notNull(),
+    diterima: numeric("diterima", { precision: 14, scale: 4, mode: "number" }),
+    alasan: text("alasan"),
+    fisik: numeric("fisik", { precision: 14, scale: 4, mode: "number" }),
+}, (t) => [primaryKey({ columns: [t.notaId, t.baris] })]);
+/** Surat retur barang: izin mengambil barang retur dari satu toko di satu divisi. Retur di Accurate dicatat terpisah (Q1079). */
+export const srb = pgTable("srb", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    nomor: text("nomor").notNull().unique(),
+    custCode: text("cust_code").notNull(),
+    customerNo: text("customer_no").notNull(),
+    toko: text("toko").notNull(),
+    principle: text("principle").notNull(),
+    salesCode: text("sales_code").notNull(),
+    berlakuSampai: date("berlaku_sampai").notNull(),
+    status: text("status").$type<StatusSrb>().notNull().default("terbit"),
+    alasan: text("alasan"),
+    perjalananId: bigint("perjalanan_id", { mode: "number" }),
+    returAccurate: text("retur_accurate"),
+    returAccurateNama: text("retur_accurate_nama"),
+    returAccuratePada: timestamp("retur_accurate_pada", { withTimezone: true }),
+    dibuatOleh: text("dibuat_oleh").notNull(),
+    dibuatNama: text("dibuat_nama").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
+    selesaiNama: text("selesai_nama"),
+    selesaiPada: timestamp("selesai_pada", { withTimezone: true }),
+}, (t) => [index("idx_srb_status").on(t.status, t.berlakuSampai), index("idx_srb_toko").on(t.customerNo), index("idx_srb_perjalanan").on(t.perjalananId).where(sql`${t.perjalananId} IS NOT NULL`)]);
+export const srbAmbil = pgTable("srb_ambil", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    kiriman: text("kiriman").notNull(),
+    srbId: bigint("srb_id", { mode: "number" }).notNull(),
+    returId: text("retur_id").notNull(),
+    jumlah: numeric("jumlah", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    kondisi: text("kondisi").$type<KondisiAmbil>().notNull(),
+    catatan: text("catatan"),
+    foto: text("foto").notNull(),
+    perjalananId: bigint("perjalanan_id", { mode: "number" }),
+    oleh: text("oleh").notNull(),
+    nama: text("nama").notNull(),
+    kejadianPada: timestamp("kejadian_pada", { withTimezone: true }).notNull(),
+    masukPada: timestamp("masuk_pada", { withTimezone: true }).notNull().defaultNow(),
+    periksaHasil: text("periksa_hasil").$type<HasilPeriksaRetur>(),
+    periksaJumlah: numeric("periksa_jumlah", { precision: 14, scale: 2, mode: "number" }),
+    periksaCatatan: text("periksa_catatan"),
+    periksaOleh: text("periksa_oleh"),
+    periksaNama: text("periksa_nama"),
+    periksaPada: timestamp("periksa_pada", { withTimezone: true }),
+}, (t) => [unique("uq_srb_ambil").on(t.kiriman, t.returId), index("idx_srb_ambil_srb").on(t.srbId), index("idx_srb_ambil_periksa").on(t.id).where(sql`${t.periksaPada} IS NULL`)]);

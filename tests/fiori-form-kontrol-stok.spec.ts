@@ -14,7 +14,7 @@ const barang = (kode: string, x: Record<string, unknown> = {}) => ({ kode, nama:
     terakhirBeli: "2026-12-01", utama: true, tanda: [], harga: 1000, stokGudang: 5000, perjalanan: 0, stok: null, ...x });
 const STOK = { siap: true, alasan: null, berikutnya: { hari: 7, tanggal: null }, dicatat: false, lewat: null, program: [],
     barang: [barang("A-1", { tanda: ["hampir_habis", "item_super"] }), barang("A-2", { harian: 0.5 }), barang("A-4", { harian: 0.5 }), barang("A-3", { utama: false, terakhirBeli: "", harian: 0 })] };
-type K = { nka?: boolean; ao: Record<string, unknown>; retur?: unknown[]; tulis: { jalur: string; body: Record<string, unknown> }[] };
+type K = { nka?: boolean; kirim?: unknown[]; returToko?: unknown[]; ao: Record<string, unknown>; retur?: unknown[]; tulis: { jalur: string; body: Record<string, unknown> }[] };
 
 async function mockFk(page: Page, k: K) {
     await page.route("**/api/uploads/form-kontrol/**", (r) => r.fulfill({ status: 200, contentType: "image/png", body: PNG }));
@@ -29,6 +29,7 @@ async function mockFk(page: Page, k: K) {
         if (p === "reasons") return route.fulfill(json({ rows: [["R01", "Stok masih cukup"], ["R05", "Pemilik tidak ada"], ["R15", "Toko tutup"]].map(([c, label]) => ({ id: c, reasonCode: c, label, category: "x" })) }));
         if (p === "nota") return route.fulfill(json({ ok: true, nota: null, diForm: [] }));
         if (p === "stok") return route.fulfill(json(STOK));
+        if (p === "pengiriman") return route.fulfill(json({ kirim: k.kirim ?? [], retur: k.returToko ?? [], hariIni: HARI_INI }));
         if (p === "retur") return route.fulfill(json({ rows: k.retur ?? [] }));
         if (p === "item-super/saran") return route.fulfill(json({ wajib: [], lain: [], tersimpan: [], riwayatTerbaca: true, adaDaftar: false }));
         if (p === "visit") return route.fulfill(json({ store: { id: "j1", salesCode: "S-01", salesName: "SALES A", custCode: "C-01", custName: "PELANGGAN A", market: "GT", alamat: "JL. CONTOH 1", kota: "KOTA A",
@@ -88,8 +89,14 @@ test("Stok: barang utama wajib, ketahanan dan saran tampil, simpan dalam satuan 
 });
 
 test("Toko tutup: stok dilewati beralasan, kondisi toko wajib", async ({ page }) => {
-    const k: K = { ao: {}, tulis: [] };
+    const kirim = (n: number, x: object) => ({ nomor: `INV/2612/${n}`, tanggalFaktur: HARI_INI, nilai: 1000, batas: "2099-01-01", hasil: "menunggu", alasan: null, penerima: null, status: "jalan", tanggalKirim: HARI_INI, pada: null, barang: [], ...x });
+    const k: K = { ao: {}, tulis: [], kirim: [kirim(1, {}), kirim(2, { batas: "2020-01-01" }), kirim(3, { hasil: "sebagian", barang: [{ nama: "BARANG A-1", satuan: "PCS", dikirim: 5, diterima: 3, alasan: "rusak" }] })],
+        returToko: [{ id: "r1", tanggal: HARI_INI, nama: "BARANG A-2", satuan: "PCS", jumlah: 5, jumlahDisetujui: 4, diambil: 0, catatan: null, srb: "SRB/2612/00001", berlakuSampai: "2099-01-01", tahap: { label: "SRB terbit, menunggu diambil", tone: "info" } }] };
     const main = await buka(page, k);
+    const kartu = main.getByRole("region", { name: "Pengiriman dan retur toko ini" }); // Q1026: Sales melihat nota di jalan dan tahap retur
+    await expect(kartu).toContainText("Dalam pengiriman", NAV); await expect(kartu).toContainText("Terlambat, batas 01/01/2020");
+    await expect(kartu).toContainText("diterima 3 dari 5 PCS"); await expect(kartu).toContainText("SRB terbit, menunggu diambil");
+    await kartu.scrollIntoViewIfNeeded(); await rapi(page, "pengiriman-toko-390");
     await main.getByRole("button", { name: "Stok tidak bisa dihitung" }).click(NAV);
     await main.getByLabel("Alasan stok dilewati").selectOption("toko_tutup");
     await main.getByRole("button", { name: "Lewati stok" }).click();
@@ -147,6 +154,8 @@ test("Tindak Lanjut: Admin memutus sebagian; toko ditinjau dan outlet tampil", a
             kondisi: "pindah", kali: 1, terakhir: HARI_INI, catatan: null }], outlet: [] }));
         return route.fulfill(json({ rows: [] }));
     });
+    await page.route((u) => u.pathname === "/api/retur", (r) => r.fulfill(json({ ok: true, nama: ["BARANG A-1"], toko: [], belumTerbaca: 0, retur: [], permintaan: [],
+        faktur: [{ nomor: "INV/2612/1", tanggal: "2026-12-01", customerNo: "C-01", divisi: "CABANG A", nama: "BARANG A-1", satuan: "PCS", jumlah: 5, diretur: 0 }] })));
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/form-kontrol?tab=tindak-lanjut", NAV);
     const main = page.locator("main");
@@ -155,8 +164,9 @@ test("Tindak Lanjut: Admin memutus sebagian; toko ditinjau dan outlet tampil", a
     await rapi(page, "tindak-lanjut-390");
     await main.getByRole("button", { name: "Putuskan retur BARANG A-1 PELANGGAN A" }).click();
     const d = page.getByRole("dialog");
+    await d.getByRole("radio", { name: /INV\/2612\/1/ }).check(); // Q1076: faktur asal wajib ditunjuk
     await d.getByLabel(/Jumlah disetujui/).fill("2");
     await d.getByRole("button", { name: "Setujui retur" }).click();
     await expect.poll(() => tulis.length).toBe(1);
-    expect(tulis[0]).toMatchObject({ id: "r1", putusan: "sebagian", jumlah: 2 });
+    expect(tulis[0]).toMatchObject({ id: "r1", putusan: "sebagian", jumlah: 2, fakturAsal: "INV/2612/1" });
 });

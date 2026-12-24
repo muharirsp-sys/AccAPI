@@ -7,7 +7,7 @@
  */
 import {
     FileSpreadsheet, Home, TrendingUp, Tags, PackageCheck, Wallet, Users, Settings2, ReceiptText, History, CalendarCheck2, Percent, ClipboardCheck, DollarSign, FileText, GitCompareArrows, Trophy, Send, Database, Shield, ShieldCheck, Smartphone, MapPinned, PackageSearch, HandCoins, Banknote, ChartColumn,
-    Inbox, LockKeyhole, FileCheck2, FileWarning, ChartPie, ListTodo, Store, BadgePercent, ListChecks, MessageSquareText, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, type LucideIcon } from "lucide-react";
+    Inbox, LockKeyhole, FileCheck2, FileWarning, ChartPie, ListTodo, Store, BadgePercent, ListChecks, MessageSquareText, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, Truck, Route, Undo2, type LucideIcon } from "lucide-react";
 
 /** `short` = label navigasi bawah ponsel (≤ 10 huruf, unik di katalog); bawaan kata pertama `name`. */
 export type WorkspaceItem = { name: string; href: string; icon: LucideIcon; short?: string };
@@ -38,8 +38,14 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         { name: "Rekap Promo", href: "/rekap-promo", icon: ChartPie },
         { name: "Normalisasi Diskon", href: "/normalisasi-diskon", icon: BadgePercent },
     ] },
-    { id: "warehouse", name: "Gudang", description: "Susun rekapan dan siapkan pengambilan barang.", icon: PackageCheck, items: [
+    { id: "warehouse", name: "Gudang", description: "Siapkan barang, kirim ke toko, dan terima retur.", icon: PackageCheck, items: [
         { name: "Rekapan Nota", href: "/rekapan-nota", icon: PackageCheck },
+        // Pengiriman (owner Q174-Q190): perjalanan, bukti terima, nota asli, dan COD; dibuka IZIN_PENGIRIMAN (lib/pengiriman/aturan).
+        { name: "Pengiriman", href: "/pengiriman", icon: Truck, short: "Kirim" },
+        // Layar ponsel driver; hanya tampil untuk pemegang pengiriman.driver atau pengiriman.atur.
+        { name: "Jalan Hari Ini", href: "/pengiriman/jalan", icon: Route, short: "Jalan" },
+        // Pusat retur (owner Q1077-Q1079): permintaan, SRB, pemeriksaan gudang, sampai nomor retur Accurate.
+        { name: "Retur dan SRB", href: "/retur", icon: Undo2, short: "Retur" },
     ] },
     { id: "finance", name: "Keuangan", description: "Kelola pembayaran, perjalanan, dan rekonsiliasi.", icon: Wallet, items: [
         { name: "Finance", href: "/finance", icon: DollarSign },
@@ -106,7 +112,8 @@ export const ROLE_PROFILES: Array<{ id: string; label: string; when?: string; sh
     { id: "sm", label: "Sales Manager", when: "off_program_control.sm_approve", shortcuts: ["/off-program-control", "/form-kontrol", "/insentif-sales", "/supervisor-review"] },
     { id: "claim", label: "Claim", when: "claim_workflow.create", shortcuts: ["/off-program-control", "/claim-workflow", "/rekap-promo"] },
     { id: "fakturist", label: "Fakturist", when: "order.create", shortcuts: ["/principal-order", "/antrean-faktur", "/faktur"] },
-    { id: "gudang", label: "Admin Gudang", when: "rekapan_nota.manage", shortcuts: ["/rekapan-nota"] },
+    { id: "gudang", label: "Admin Gudang", when: "rekapan_nota.manage", shortcuts: ["/rekapan-nota", "/pengiriman", "/retur"] },
+    { id: "driver", label: "Driver", when: "pengiriman.driver", shortcuts: ["/pengiriman/jalan"] },
     // TERAKHIR (susulan S6e, tinjauan 2b): pelunasan.kirim juga diberikan ke Finance (owner #1) dan bisa ke peran lain; profil
     // utama mereka menang, Admin Incaso hanya bila tidak ada peran lain yang cocok.
     { id: "incaso", label: "Admin Incaso", when: "pelunasan.kirim", shortcuts: ["/pelunasan", "/tagihan-kunjungan"] },

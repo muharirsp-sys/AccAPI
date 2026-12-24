@@ -119,6 +119,9 @@ export const PERMISSION_REGISTRY = {
     // Pelanggan 360 (P1.6, owner Q10, Q63-Q67): lihat = toko di divisi menurut penugasan akun (Sales, SPV, SM); semua_divisi = seluruh divisi dan hasil peluang (BD, Owner,
     //   Finance); sahkan_toko = petugas yang mengesahkan beberapa kode sebagai satu toko, tanpa melihat nilai transaksinya.
     pelanggan: ["lihat", "semua_divisi", "sahkan_toko"],
+    // Pengiriman (owner Q174-Q190): lihat = petugas yang memantau; atur = menyusun perjalanan, membetulkan, dan menutup; driver = bukti dari toko untuk perjalanannya sendiri;
+    //   gudang = menghitung barang kembali, nota asli, dan barang retur. Uang COD = kasir.catat, nota asli ke Incaso = pelunasan.kirim (lib/pengiriman/aturan).
+    pengiriman: ["lihat", "atur", "driver", "gudang"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

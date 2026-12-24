@@ -44,7 +44,7 @@ export async function POST(req: Request) {
             if (!["disetujui", "sebagian", "ditolak", "dibatalkan"].includes(putusan) || !teks(body.id)) return tolak(400, "INPUT_TIDAK_VALID", "Putusan tidak dikenal.");
             const pejabat = scope.allowedSalesCodes === null && gate.perms.has("form_kontrol.manage");
             if (!pejabat && !(putusan === "dibatalkan" && scope.salesCode)) return tolak(403, "FORBIDDEN", "Putusan retur hanya oleh Admin.");
-            const hasil = await putuskanRetur({ id: teks(body.id), putusan, jumlah: typeof body.jumlah === "number" ? body.jumlah : null, catatan: teks(body.catatan).slice(0, 300) || null, oleh,
+            const hasil = await putuskanRetur({ id: teks(body.id), putusan, jumlah: typeof body.jumlah === "number" ? body.jumlah : null, catatan: teks(body.catatan).slice(0, 300) || null, fakturAsal: teks(body.fakturAsal).slice(0, 80) || null, oleh,
                 salesCode: pejabat ? null : [scope.salesCode!, ...(scope.menggantikan ?? []).map((g) => g.salesCode)] });
             if ("galat" in hasil) return jawabGalat(hasil.galat);
             await writeKontrolAudit("retur", hasil.id, putusan, oleh, gate.session.user.name, body);

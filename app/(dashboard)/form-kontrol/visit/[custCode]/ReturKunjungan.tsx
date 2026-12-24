@@ -1,5 +1,5 @@
 /*
- * Tujuan: Permintaan retur saat kunjungan (owner 22 Des 2026, Q1076): barang yang pernah dibeli toko, jumlah, kondisi, foto, batch/kedaluwarsa. Barang tetap di
+ * Tujuan: Permintaan retur saat kunjungan (owner 22 Des 2026, Q1076, Q1077): barang (juga yang belum tercatat dibeli), jumlah, kondisi, foto, batch/kedaluwarsa. Barang tetap di
  *   toko sampai Admin menyetujui dan pengambilan diotorisasi.
  * Caller: ./Kunjungan.tsx (langkah Check-out). Dependensi: /api/form-kontrol/retur, lib/form-kontrol/saran-stok, ./FotoBukti, ../../lapangan.
  * Main Functions: ReturKunjungan. Side Effects: GET + POST (ajukan, batal) /api/form-kontrol/retur. Butuh sinyal (tidak diantrekan).
@@ -28,8 +28,8 @@ export function ReturKunjungan({ kunci, barang, salesName, custName, terkunci }:
     const [x, setX] = useState<typeof KOSONG & { id: string } | null>(null);
     const [galat, setGalat] = useState("");
     const [sibuk, setSibuk] = useState(false);
-    const beli = barang.filter((b) => b.terakhirBeli);
-    const pilih = beli.find((b) => b.kode === x?.kodeBarang);
+    const beli = barang.filter((b) => b.terakhirBeli), lain = barang.filter((b) => !b.terakhirBeli);
+    const pilih = barang.find((b) => b.kode === x?.kodeBarang);
     const set = (p: Partial<typeof KOSONG>) => { setGalat(""); setX((v) => v && { ...v, ...p }); };
     async function kirim(body: Record<string, unknown>, sesudah: () => void) {
         setSibuk(true); setGalat("");
@@ -55,14 +55,16 @@ export function ReturKunjungan({ kunci, barang, salesName, custName, terkunci }:
             {daftar.status === "galat" && <p className="fi-small fi-muted" style={{ margin: 0 }}>Daftar retur belum terbaca. Permintaan retur butuh sinyal.</p>}
             {!x ? (
                 <>
-                    <p className="fi-small fi-muted" style={{ margin: 0 }}>{beli.length > 0 ? "Isi bila toko meminta retur. Barang tetap di toko sampai Admin menyetujui." : "Belum ada barang yang pernah dibeli toko ini dalam 6 bulan."}</p>
-                    {beli.length > 0 && <div><Button icon={<Undo2 className="fi-icon" aria-hidden />} disabled={Boolean(terkunci)} disabledReason={terkunci} onClick={() => setX({ ...KOSONG, id: crypto.randomUUID() })}>Tambah permintaan retur</Button></div>}
+                    <p className="fi-small fi-muted" style={{ margin: 0 }}>Isi bila toko meminta retur. Barang tetap di toko sampai Admin menyetujui dan SRB-nya terbit.</p>
+                    <div><Button icon={<Undo2 className="fi-icon" aria-hidden />} disabled={Boolean(terkunci)} disabledReason={terkunci} onClick={() => setX({ ...KOSONG, id: crypto.randomUUID() })}>Tambah permintaan retur</Button></div>
                 </>
             ) : (
                 <div className="grid gap-3">
                     <FormField label="Barang" required>{(a) => (
-                        <select {...a} className="fi-input" value={x.kodeBarang} onChange={(e) => { const b = beli.find((v) => v.kode === e.target.value); set({ kodeBarang: e.target.value, satuan: b?.satuan[0].nama ?? "" }); }}>
-                            <option value="">Pilih barang</option>{beli.map((b) => <option key={b.kode} value={b.kode}>{b.nama} ({b.kode})</option>)}
+                        <select {...a} className="fi-input" value={x.kodeBarang} onChange={(e) => { const b = barang.find((v) => v.kode === e.target.value); set({ kodeBarang: e.target.value, satuan: b?.satuan[0].nama ?? "" }); }}>
+                            <option value="">Pilih barang</option>
+                            {beli.length > 0 && <optgroup label="Dibeli 6 bulan terakhir">{beli.map((b) => <option key={b.kode} value={b.kode}>{b.nama} ({b.kode})</option>)}</optgroup>}
+                            {lain.length > 0 && <optgroup label="Belum tercatat dibeli, ditelusuri Admin">{lain.map((b) => <option key={b.kode} value={b.kode}>{b.nama} ({b.kode})</option>)}</optgroup>}
                         </select>)}</FormField>
                     <div className="grid grid-cols-2 gap-3">
                         <FormField label="Jumlah" required>{(a) => <input {...a} className="fi-input fi-tnum" inputMode="numeric" value={x.jumlah} onChange={(e) => set({ jumlah: e.target.value })} />}</FormField>

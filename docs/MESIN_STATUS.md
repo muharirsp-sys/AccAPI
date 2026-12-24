@@ -244,6 +244,23 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
    dikirim atau terkirim tidak ditahan Tax, tetapi pengiriman tetap menuntut No Claim dan tiga PDF. No Claim berganti hanya melepas PDF, bukan persetujuan. PDF gabungan dirakit saat diunduh; rute
    pembuat PDF satu per satu dihapus. Uji: `lib/claim-workflow/tax.test.ts`, `lib/claim-workflow/tax-pg.test.ts` (Postgres),
    `lib/claim-workflow-ui.test.ts`, `lib/route-lock-order.test.ts`, `tests/fiori-claim.spec.ts`.
+15. **Pengiriman: empat status yang berdiri sendiri (owner Q174–Q190, Q1071, Q1074, Q1075; 24 Des 2026).** Aturan murni `lib/pengiriman/aturan.ts`,
+   tulis `lib/pengiriman/db.ts` (baris perjalanan dikunci `FOR UPDATE` lebih dulu, lalu notanya), tabel 0068.
+   - Perjalanan (`kirim_perjalanan.status`): `disusun` → `berangkat` → `kembali` → `ditutup`; `dibatalkan` hanya dari `disusun`. Muatan dibekukan saat berangkat.
+   - Hasil kirim (`kirim_nota.hasil`): `menunggu` → `diterima` | `sebagian` | `gagal`. Laporan membawa `kiriman` (id dari ponsel): kiriman ulang = jawaban yang sama,
+     tidak dobel. Petugas bisa membatalkan hasil dengan alasan selama perjalanan belum ditutup, uangnya belum diterima Kasir, dan notanya belum diterima Incaso; kirim ulang laporan yang sudah dibatalkan tidak mencatatnya lagi. Satu faktur hanya punya satu nota `aktif`; yang gagal dimuat ulang sebagai nota baru.
+   - Nota asli (`kirim_nota.nota`): `dibawa` ↔ `ditahan_toko` | `hilang` → `kembali` (Gudang) → `incaso` (Incaso, orang lain; hanya nota yang diterima toko penuh atau sebagian).
+     Laporan driver hanya mengisi nota yang masih `dibawa`, jadi laporan yang terlambat tidak menimpa catatan gudang.
+   - COD (`cod_nominal`, `cod_kasir_*`): dicatat driver → diterima Kasir (orang lain). Tidak membuat pelunasan dan tidak masuk Penutupan Hari Kasir.
+   - Tutup perjalanan hanya bila `halanganTutup` kosong (hasil, hitungan barang kembali, nota, COD, SRB tanpa catatan pengambilan, retur belum diperiksa). SRB hanya ikut perjalanan selama masih ada barang yang belum diambil; sesudah kembali, yang tidak jadi diambil dilepas petugas, dan SRB yang sisanya ditutup Admin lepas sendiri bila perjalanan itu belum mengambil apa pun darinya; pengecualian butuh penanggung jawab dan alasan, dan tetap tercatat.
+   Uji: `lib/pengiriman/aturan.test.ts`, `lib/pengiriman/pengiriman-pg.test.ts`, `tests/fiori-pengiriman.spec.ts`.
+16. **Retur dan SRB (owner Q983, Q1016, Q1076–Q1079; 24 Des 2026).** Aturan murni `lib/retur/aturan.ts`, tulis `lib/retur/db.ts`.
+   - Permintaan (`retur_kunjungan.status`): `diajukan` → `disetujui` | `sebagian` | `ditolak` | `dibatalkan`, sekali. Barang yang belum tercatat dibeli boleh diajukan; persetujuannya
+     selalu memilih faktur asal toko itu, atau menulis alasan (≥ 10 huruf) untuk menyetujui tanpa faktur.
+   - SRB (`srb.status`): `terbit` → `selesai` | `dibatalkan` (hanya bila belum ada yang diambil). Lewat masa berlaku dihitung dari tanggal, tidak disimpan. Satu SRB = satu toko, satu divisi, satu Sales.
+   - Pengambilan (`srb_ambil`): boleh bertahap, tidak pernah melebihi jumlah disetujui, `kiriman` unik; diperiksa gudang oleh orang yang bukan pengambilnya dan bukan driver perjalanannya. SRB `selesai` sendiri saat semua barang diambil dan diperiksa, atau sisanya ditutup beralasan.
+   - Accurate: **tidak ada yang ditulis**. `srb.retur_accurate` diisi manusia sesudah dokumennya dibuat; diterima hanya bila retur itu ada di data kita, milik toko dan divisi yang sama, dan belum dipakai SRB lain. Selisih pemeriksaan wajib keputusan tertulis.
+   `tahapRetur` = satu-satunya kalimat tahap yang dilihat Sales. Uji: `lib/pengiriman/pengiriman-pg.test.ts`, `lib/form-kontrol/stok-pg.test.ts`, `tests/fiori-retur.spec.ts`.
 
 Belum terbukti dengan dijalankan (tidak ada Postgres lokal, tidak diuji di peramban): gerbang server butir 1, 3, 4, 5
 dan layar butir 4, 7 dibuktikan lewat baca kode, tsc, dan tes fungsi pure (`lib/mesin-status.test.ts`); butir 2

@@ -63,6 +63,7 @@ import { SuperAi } from "../../SuperAi";
 import { IsianStok, PanelSaran, ambilDataStok, angkaStok, isianAwal, kurangStok, type DataStok, type Isian } from "./StokSaran";
 import { CekOutletIsian } from "./CekOutlet";
 import { ReturKunjungan } from "./ReturKunjungan";
+import { PengirimanToko } from "./PengirimanToko";
 import { ItemSuperBlok, ambilSaran, isianTawaran, jawabanAwal, jumlahBelum, ringkasItemSuper, ubahJawabanDi, type ItemSuperInfo, type Jawaban } from "./ItemSuper";
 import { L, LANGKAH, TeksLimit, bacaLimit, urlOrderKunjungan } from "./langkah";
 import { ISI_TAGIH_KOSONG, IsianTagihan, PanelNota, komponenBaru, komponenDariSimpanan, kunciTagihan, kurangTagih, tagihanDariIsian, useNota, type IsiTagih } from "./Nota";
@@ -937,6 +938,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                 {ketPelanggan && <MessageStrip tone="warn" title={`${ketPelanggan.label}.`}>{ketPelanggan.kalimat}</MessageStrip>}
                 {!noo && step < L.selesai && <PanelNota m={nota} onUlang={muatNota} memeriksa={memeriksaNota} />}
                 {isi}
+                {!noo && <PengirimanToko salesCode={salesCode} custCode={custCode} principle={principle} date={date} />}
             </div>
             {kaki}
         </div>
