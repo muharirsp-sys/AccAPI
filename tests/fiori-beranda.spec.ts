@@ -17,6 +17,9 @@ const RINGKASAN_KASIR = { ok: true, tanggal: "2026-10-17", sekarang: "2026-10-17
     hariBelumDitutup: { jumlah: 3, tanggal: ["2026-10-14", "2026-10-16", "2026-10-17"], jendela: [] } };
 const VERIFY = { ok: true, checked: 100, summary: { cocok: 98, selisih: 1, dijelaskan: 1, "tak-terperiksa": 0 }, rows: [] };
 
+/** Uang COD (Kasir), nota asli (Incaso), dan tindak lanjut (OM): paket pengiriman Q174-Q190. */
+const mockPengiriman = (page: Page) => page.route((url) => url.pathname === "/api/pengiriman", (route) => route.fulfill(json({ ok: true, jumlah: 0, jalan: 0 })));
+
 async function mockFakturist(page: Page, verify: () => ReturnType<typeof json>) {
     await page.route("**/api/invoice-outbox", (route) => route.fulfill(json(OUTBOX)));
     await page.route("**/api/invoice-verify", (route) => route.fulfill(verify()));
@@ -91,6 +94,7 @@ test("mobile: two-column tiles, shortcuts and no horizontal scroll", async ({ pa
 test("S7-3: profil Beranda mengikuti ★ grup utama (SPV, OM, Kasir, Manager); grup custom / tanpa grup = tebakan izin", async ({ page }) => {
     await page.route("**/api/off-program-control/batches", (route) => route.fulfill(json({ batches: [{ noPengajuan: "OFF-A-1", principleName: "PRINCIPLE A", supervisorName: "SPV A", status: "Submitted to SM", smStatus: "Waiting Review" }] })));
     await page.route("**/api/admin/users/permissions", (route) => route.fulfill(json({ users: [] })));
+    await mockPengiriman(page);
     const tugas = page.getByRole("region", { name: /Perlu tindakan/ });
     const buka = async (query: string) => {
         await page.goto(`/${query}`);
@@ -104,10 +108,10 @@ test("S7-3: profil Beranda mengikuti ★ grup utama (SPV, OM, Kasir, Manager); g
     await expect(tugas).toHaveCount(0); // profil baru tidak memuat tugas peran lain
     await page.screenshot({ path: "test-results/fiori-beranda-s73-spv.png", fullPage: true });
     expect((await buka("?grup=om")).slice(0, 3)).toEqual(["/kasir", "/pelunasan", "/finance"]);
-    await expect(tugas.getByRole("link")).toHaveText([/Penutupan hari/]); // hanya tugas OM sendiri (P0.4 4B)
+    await expect(tugas.getByRole("link")).toHaveText([/Penutupan hari/, /Pengiriman/]); // hanya tugas OM sendiri (P0.4 4B, Q174-Q190)
     await page.route((url) => url.pathname === "/api/kasir/ringkasan", (route) => route.fulfill(json(RINGKASAN_KASIR)));
     expect((await buka("?grup=%20KASIR%20"))[0]).toBe("/kasir");
-    await expect(tugas.getByRole("link")).toHaveCount(3); // K3: tiga tile Kasir (tanpa tile peran lain)
+    await expect(tugas.getByRole("link")).toHaveCount(4); // K3: tiga tile Kasir + uang COD pengiriman (tanpa tile peran lain)
 
     expect(await buka("?grup=Manager")).toEqual(["/off-program-control", "/form-kontrol", "/insentif-sales", "/supervisor-review"]);
     await expect(tugas.getByRole("link", { name: /Persetujuan OFF/ })).toContainText("1");
@@ -124,6 +128,7 @@ test("K3: profil Kasir — tiga tile dari ringkasan; belum terbaca bukan 0 dan b
     const urls: string[] = [];
     let jawab: () => ReturnType<typeof json> = () => json(RINGKASAN_KASIR);
     await page.route((url) => url.pathname === "/api/kasir/ringkasan", (route) => { urls.push(route.request().url()); return route.fulfill(jawab()); });
+    await mockPengiriman(page);
     const tugas = page.getByRole("region", { name: /Perlu tindakan/ });
     const tile = (nama: RegExp) => tugas.getByRole("link", { name: nama });
 
@@ -136,7 +141,7 @@ test("K3: profil Kasir — tiga tile dari ringkasan; belum terbaca bukan 0 dan b
     await expect(tile(/Hari belum ditutup/)).toContainText("Termasuk hari ini · terlama 14 Okt");
     await expect(tile(/Hari belum ditutup/)).toContainText("perlu dibuka OM/Admin");
     for (const nama of [/Selisih belum dijelaskan/, /Salesman belum menyetor/, /Hari belum ditutup/]) await expect(tile(nama)).toHaveAttribute("href", "/kasir");
-    await expect(tugas.getByRole("link")).toHaveCount(3);
+    await expect(tugas.getByRole("link")).toHaveCount(4); // + Pengiriman (uang COD)
     // Satu sumber bersama untuk ketiga tile (bukan satu permintaan per tile; dev StrictMode boleh menggandakan efek menjadi 2), tanggal = hari ini WITA.
     const hariIni = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date());
     expect(urls.length).toBeGreaterThanOrEqual(1);
@@ -175,6 +180,6 @@ test("K3: profil Kasir — tiga tile dari ringkasan; belum terbaca bukan 0 dan b
     const sebelum = urls.length;
     await page.goto("/?grup=om");
     await expect(page.getByRole("region", { name: "Pintasan" }).getByRole("link").first()).toHaveAttribute("href", "/kasir");
-    await expect(tugas.getByRole("link")).toHaveText([/Penutupan hari/]);
+    await expect(tugas.getByRole("link")).toHaveText([/Penutupan hari/, /Pengiriman/]);
     expect(urls.length).toBe(sebelum);
 });

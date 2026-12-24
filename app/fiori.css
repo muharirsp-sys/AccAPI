@@ -354,7 +354,7 @@ dialog.fi-dialog.fi-sheet[open] { animation:fi-sheet-in 360ms var(--ease-settle)
 .fi-li:hover { background:var(--surface-2); }
 .fi-li:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
 .fi-li[aria-current="true"] { background:var(--brand-tint); }
-:is(.fi-list, .fi-tablebox .fi-list) > li:last-child > .fi-li:last-child { border-bottom:0; }
+:is(.fi-list, .fi-tablebox .fi-list) > li:last-child > :is(.fi-li, .fi-wl-row):last-child { border-bottom:0; }
 /* Nilai kanan (jumlah / stok) turun ke baris sendiri bila tak muat, bukan memotong kode dokumen di tengah (ponsel 320 px). */
 .fi-li-r1 { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 8px; grid-column:1; }
 .fi-li-doc { font:500 .8125rem/1.25rem var(--font-mono); }

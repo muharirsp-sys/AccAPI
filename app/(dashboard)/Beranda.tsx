@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
-    CalendarDays, CircleCheck, ClipboardCheck, Clock, FileText, Monitor, Package, RefreshCw, Send, ShoppingCart, TriangleAlert, Undo2, Upload, Users, Wallet,
+    CalendarDays, CircleCheck, ClipboardCheck, Clock, FileText, Monitor, Package, RefreshCw, Send, ShoppingCart, TriangleAlert, Truck, Undo2, Upload, Users, Wallet,
     type LucideIcon,
 } from "lucide-react";
 import { canAccessPathWithKeys } from "@/lib/rbac";
@@ -26,7 +26,7 @@ const BerandaSales = dynamic(() => import("./BerandaSales"), { ssr: false, loadi
 
 const ICONS: Record<string, LucideIcon> = {
     send: Send, file: FileText, alert: TriangleAlert, box: Package, cart: ShoppingCart, clipboard: ClipboardCheck,
-    undo: Undo2, wallet: Wallet, clock: Clock, check: CircleCheck, users: Users, upload: Upload, monitor: Monitor,
+    undo: Undo2, truck: Truck, wallet: Wallet, clock: Clock, check: CircleCheck, users: Users, upload: Upload, monitor: Monitor,
 };
 
 type Load = SourceLoad;

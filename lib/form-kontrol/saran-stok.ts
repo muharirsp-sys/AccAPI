@@ -233,6 +233,10 @@ export const KONDISI_RETUR = [
     { kode: "hampir_kedaluwarsa", label: "Hampir kedaluwarsa" },
     { kode: "salah_kirim", label: "Salah kirim" },
     { kode: "tidak_laku", label: "Tidak laku" },
+    { kode: "salah_order", label: "Salah order" },
+    { kode: "kemasan", label: "Kemasan bermasalah" },
+    { kode: "program_berubah", label: "Program berubah" },
+    { kode: "ditarik_principal", label: "Ditarik principal" },
     { kode: "lainnya", label: "Lainnya (tulis keterangan)" },
 ] as const;
 export const labelKondisiRetur = (k: string) => KONDISI_RETUR.find((x) => x.kode === k)?.label.replace(/ \(.*/, "") ?? k;

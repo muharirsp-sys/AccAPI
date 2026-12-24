@@ -9,6 +9,8 @@ import { defaultAc } from "better-auth/plugins/admin/access";
 import { DIVISI, IZIN_KASUS } from "./kasus/aturan";
 import { IZIN_PB_SEMUA } from "./pusat-barang/aturan";
 import { IZIN_PEL_SEMUA } from "./pelanggan/aturan";
+import { IZIN_JALAN, IZIN_PENGIRIMAN } from "./pengiriman/aturan";
+import { IZIN_RETUR } from "./retur/aturan";
 import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
 import type { PermissionModule } from "./rbac/registry";
 import { IZIN_HALAMAN as IZIN_LAPORAN_SALES } from "./laporan-sales/kontrak";
@@ -147,6 +149,8 @@ export const permissionActions = [
     "panduan",
     // Pelanggan 360 (P1.6): label saja (registry pelanggan; bukan AppModule).
     "semua_divisi", "sahkan_toko",
+    // Pengiriman (Q174-Q190): label saja (registry pengiriman; bukan AppModule). `lihat`, `atur`, `gudang` dipakai bersama modul lain.
+    "driver",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
 
@@ -234,6 +238,7 @@ export const actionLabels: Record<PermissionAction, string> = {
     panduan: "Tulis dan Sahkan SOP, Periksa Laporan Jawaban",
     semua_divisi: "Lihat Pelanggan Semua Divisi dan Hasil Peluang (BD)",
     sahkan_toko: "Sahkan Beberapa Kode sebagai Satu Toko",
+    driver: "Driver: Bukti dari Toko",
 };
 
 /** SATU sumber label modul untuk layar grup/izin (S7a): semua modul registry, termasuk `form_kontrol` dan `pemulihan` yang bukan AppModule. */
@@ -247,6 +252,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     pusat_barang: "Pusat Barang",
     super_ai: "SuPer AI",
     pelanggan: "Pelanggan 360",
+    pengiriman: "Pengiriman",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -474,6 +480,10 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/pusat-barang", module: "users", action: "manage", anyOf: IZIN_PB_SEMUA },
     // Pelanggan 360 (P1.6). Pengelola akun bisa membuka halamannya; isinya tetap menurut izin pelanggan dan divisi tugasnya (API).
     { prefix: "/pelanggan", module: "users", action: "manage", anyOf: IZIN_PEL_SEMUA },
+    // Pengiriman (Q174-Q190) dan pusat retur (Q1077-Q1079). /pengiriman/jalan HARUS sebelum /pengiriman (entri pertama menang).
+    { prefix: "/pengiriman/jalan", module: "users", action: "manage", anyOf: IZIN_JALAN },
+    { prefix: "/pengiriman", module: "users", action: "manage", anyOf: IZIN_PENGIRIMAN },
+    { prefix: "/retur", module: "users", action: "manage", anyOf: IZIN_RETUR },
     { prefix: "/principles", module: "principles", action: "view" },
     // Data Principal (S7b). Tanpa entri ini /data-principal jatuh ke "/" = dashboard.view.
     { prefix: "/data-principal", module: "principles", action: "view" },

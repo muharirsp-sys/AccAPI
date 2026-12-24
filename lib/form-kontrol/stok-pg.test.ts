@@ -33,7 +33,7 @@ before(async () => {
     }
     const u = new URL(PG_URL); u.searchParams.set("options", `-c search_path=${skema}`);
     pool = new Pool({ connectionString: u.toString(), max: 2 });
-    for (const f of ["0051_cabang_faktur", "0052_tagih_pembayaran", "0055_item_super_accurate", "0056_kunjungan_stok_retur", "0057_sales_lapangan"]) await pool.query(await berkas(`../../db/migrations/${f}.sql`));
+    for (const f of ["0051_cabang_faktur", "0052_tagih_pembayaran", "0055_item_super_accurate", "0056_kunjungan_stok_retur", "0057_sales_lapangan", "0068_pengiriman_srb"]) await pool.query(await berkas(`../../db/migrations/${f}.sql`));
     await pool.query(`INSERT INTO branch (id, name, default_branch, suspended) VALUES (1, 'CUSSONS', false, false)`);
     await pool.query(`INSERT INTO customer (id, "customerNo", name, category_name, branch_id, branch_name, suspended, price_category_id, price_category_name) VALUES
         (11, 'C-A1-CS', 'TOKO A', 'TT', 1, 'CUSSONS', false, 5, 'GT'), (12, 'C-N1-CS', 'TOKO N', 'NKA', 1, 'CUSSONS', false, 5, 'GT')`);
@@ -75,10 +75,13 @@ test("PG 0056: jalan ulang aman dan entri migrate-pg SKIP", { skip: pgSkip }, as
     const { migrations } = await import("../../scripts/migrate-pg.mjs") as { migrations: { nama: string; sudahAda: string; sql: string }[] };
     const e = migrations.find((x) => x.nama === "kunjungan stok dan retur")!;
     assert.equal((await pool.query(e.sudahAda)).rowCount, 1);
+    // 0068 (SRB) menunjuk tabel ini, jadi dilepas dulu dan dipasang lagi sesudahnya.
+    await pool.query("DROP TABLE srb_ambil");
     await pool.query("DROP TABLE retur_kunjungan");
     assert.equal((await pool.query(e.sudahAda)).rowCount, 0);
     await pool.query(e.sql);
     assert.equal((await pool.query(e.sudahAda)).rowCount, 1);
+    await pool.query(await berkas("../../db/migrations/0068_pengiriman_srb.sql"));
     await assert.rejects(pool.query(`INSERT INTO retur_kunjungan (id, sales_code, cust_code, cust_name, principle, tanggal, kode_barang, nama_barang, satuan, jumlah, kondisi, foto_url, dibuat_oleh, status)
         VALUES ('x', 'S-A', 'C-A1', 'A', 'CUSSONS', '${T}', 'SB', 'SABUN', 'PCS', 1, 'rusak', 'f', 'u', 'disetujui')`), /retur_kunjungan_putusan/);
 });
@@ -127,10 +130,17 @@ test("PG kondisi toko dan cek outlet: cek outlet bukan tidak order; kondisi tida
     assert.deepEqual((await pool.query(`SELECT cust_code c, kondisi_toko k, tujuan t FROM ao_control_daily ORDER BY 1`)).rows, [{ c: "C-A1", k: "pindah", t: null }, { c: "C-N1", k: null, t: null }]);
 });
 
-test("PG retur: hanya barang yang pernah dibeli, kirim ulang tidak dobel, putusan sekali", { skip: pgSkip }, async () => {
+test("PG retur: barang yang belum tercatat dibeli ditelusuri Admin, kirim ulang tidak dobel, putusan sekali", { skip: pgSkip }, async () => {
     const isi = { id: randomUUID(), kodeBarang: "SB", satuan: "KRT", jumlah: 3, kondisi: "rusak", keterangan: null, batch: null, kedaluwarsa: null, fotoUrl: "/api/uploads/form-kontrol/a.jpg" };
     const ajukan = (p: Partial<typeof isi>) => rt.ajukanRetur({ ...kunci("C-A1"), isi: { ...isi, ...p }, oleh: "u" });
-    assert.equal(galat(await ajukan({ kodeBarang: "IS" })), "BELUM_PERNAH_DIBELI");
+    assert.equal(galat(await ajukan({ kodeBarang: "TIDAK-ADA" })), "BARANG_TIDAK_ADA");
+    const lain = randomUUID(), putusLain = (catatan: string | null, fakturAsal: string | null) => rt.putuskanRetur({ id: lain, putusan: "disetujui", jumlah: null, catatan, fakturAsal, oleh: "adm", salesCode: null });
+    assert.equal(galat(await ajukan({ id: lain, kodeBarang: "IS", satuan: "PCS" })), null);
+    assert.equal(galat(await putusLain("ok", null)), "FAKTUR_ASAL_KOSONG");
+    assert.equal(galat(await putusLain(null, "INV/LAIN/1")), "FAKTUR_ASAL_SALAH");
+    assert.equal(galat(await putusLain(null, "INV/2612/1")), null);
+    assert.equal((await pool.query(`SELECT faktur_asal f FROM retur_kunjungan WHERE id = $1`, [lain])).rows[0].f, "INV/2612/1");
+    await pool.query(`DELETE FROM retur_kunjungan WHERE id = $1`, [lain]);
     assert.equal(galat(await ajukan({ satuan: "DUS" })), "SATUAN_TIDAK_ADA");
     assert.equal(galat(await ajukan({ fotoUrl: "/api/uploads/form-kontrol/b.jpg" })), "FOTO_TIDAK_ADA");
     assert.equal(galat(await ajukan({})), null);
@@ -138,7 +148,7 @@ test("PG retur: hanya barang yang pernah dibeli, kirim ulang tidak dobel, putusa
     assert.equal(galat(await ajukan({ kodeBarang: "SB", satuan: "PCS" })), null); // id sama: baris pertama tetap
     const rows = await rt.daftarRetur(["S-A"], kunci("C-A1"));
     assert.deepEqual(rows.map((r) => [r.satuan, r.jumlah, r.kandidatFaktur, r.status]), [["KRT", 3, ["INV/2612/1"], "diajukan"]]);
-    const putus = (putusan: "sebagian" | "ditolak" | "dibatalkan", jumlah: number | null, catatan: string | null, salesCode: string | null = null) => rt.putuskanRetur({ id: isi.id, putusan, jumlah, catatan, oleh: "adm", salesCode });
+    const putus = (putusan: "sebagian" | "ditolak" | "dibatalkan", jumlah: number | null, catatan: string | null, salesCode: string | null = null) => rt.putuskanRetur({ id: isi.id, putusan, jumlah, catatan, fakturAsal: null, oleh: "adm", salesCode: salesCode === null ? null : [salesCode] });
     assert.equal(galat(await putus("dibatalkan", null, null, "S-LAIN")), "RETUR_TIDAK_ADA");
     assert.equal(galat(await putus("sebagian", 3, null)), "JUMLAH_TIDAK_VALID");
     assert.equal(galat(await putus("ditolak", null, "ya")), "ALASAN_KOSONG");

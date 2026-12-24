@@ -48,21 +48,21 @@ export function labelWaktu(timeZone: string, now = new Date()) {
 export const BATAS_PIKSEL_FOTO = 40_000_000;
 
 /**
- * Gambar unggahan → JPEG ≤ 1600 px (orientasi EXIF dipakai lalu metadata dibuang), latar transparan jadi PUTIH (PNG beralfa tidak jadi hitam),
+ * Gambar unggahan → JPEG ≤ `sisi` px (orientasi EXIF dipakai lalu metadata dibuang), latar transparan jadi PUTIH (PNG beralfa tidak jadi hitam),
  * opsional cap dua baris di kiri-bawah. Melempar bila bukan gambar yang bisa dibaca sharp atau > BATAS_PIKSEL_FOTO piksel.
  */
-export async function olahFoto(masuk: Buffer, cap?: [string, string]): Promise<Buffer> {
+export async function olahFoto(masuk: Buffer, cap?: [string, string], sisi = 1600, mutu = 72): Promise<Buffer> {
     const kecil = await sharp(masuk, { limitInputPixels: BATAS_PIKSEL_FOTO })
         .rotate()
         .flatten({ background: "#ffffff" })
-        .resize(1600, 1600, { fit: "inside", withoutEnlargement: true })
-        .jpeg({ quality: 72 })
+        .resize(sisi, sisi, { fit: "inside", withoutEnlargement: true })
+        .jpeg({ quality: mutu })
         .toBuffer();
     if (!cap) return kecil;
     const img = sharp(kecil);
     const { width, height } = await img.metadata();
     if (!width || !height) return kecil;
-    return img.composite([{ input: buildStampSvg(width, height, cap[0], cap[1]), top: 0, left: 0 }]).jpeg({ quality: 72 }).toBuffer();
+    return img.composite([{ input: buildStampSvg(width, height, cap[0], cap[1]), top: 0, left: 0 }]).jpeg({ quality: mutu }).toBuffer();
 }
 
 /** Berkasnya gambar utuh dalam batas piksel? Pembeda "foto rusak" dari gangguan server sesudah olahFoto melempar. */
