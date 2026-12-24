@@ -461,7 +461,7 @@ def check_compiler():
         programs, issues = compiled([row(ketentuan=teks, benefit_type="BONUS_QTY", benefit="1 KRT")])
         assert issues == [] and (programs[0].unit, programs[0].tiers[0].minimum, programs[0].tiers[0].kelipatan) == ("KRT", "40", "5"), (teks, programs, issues)
     # Tiap angka di kalimat kelipatan harus bisa dijelaskan. Yang bukan minimum tidak menggantikan langkahnya.
-    LANGKAH_6 = ("minimal order 2 jenis varian", "pembelian 1 kali per toko", "pembelian 1x per toko", "minimal pembelian 3 SKU", "(min. 2 varian)", "min 3 faktur",
+    LANGKAH_6 = ("minimal order 2 jenis varian", "periode pembelian 1 - 31 Desember 2026", "pembelian 1 Desember 2026 s/d 31 Desember 2026", "pembelian tgl 1-31", "pembelian 1 kali per toko", "pembelian 1x per toko", "minimal pembelian 3 SKU", "(min. 2 varian)", "min 3 faktur",
                  "minimal 2 (dua) varian", "pembelian 1 (satu) kali per toko", "minimal 2 brand", "minimal 2 ukuran", "maksimal Rp 100.000", "budget Rp 5.000.000",
                  "maks. 100 pcs per toko", "MAKSIMAL PEMBELIAN 1.000 PCS", "limit pembelian 100 pcs", "paling banyak 100 pcs", "tidak lebih dari 100 pcs", "up to 100 pcs", "s/d 100 pcs", "s.d. 100 pcs",
                  "tidak berlaku untuk pembelian di atas 100 pcs", "tidak berlaku untuk pembelian > 100 pcs", "pembelian 100% barang",
@@ -472,7 +472,7 @@ def check_compiler():
     for teks in LANGKAH_6:
         for kalimat in (f"Kelipatan 6 PCS, {teks}", f"{teks}, berlaku kelipatan 6 pcs"):
             assert threshold_of(kalimat) == ("quantity", "6", "PCS"), (kalimat, threshold_of(kalimat))
-    MINIMUM_40 = ("minimal 40", "minimal 40 KRT", "min. 40 karton", "min: 40 KRT", "min = 40 KRT", ">= 40 KRT", "≥ 40 KRT", "MINIMAL ORDER SEBANYAK 40 KRT", "minimal pembelian sebanyak 40 KRT", "min pembelian awal 40 KRT",
+    MINIMUM_40 = ("minimal 40", "min pembelian 40 - 31 Des", "minimal pembelian 40/faktur", "minimal 40/toko", "toko membeli 40 KRT", "minimal 40 KRT", "min. 40 karton", "min: 40 KRT", "min = 40 KRT", ">= 40 KRT", "≥ 40 KRT", "MINIMAL ORDER SEBANYAK 40 KRT", "minimal pembelian sebanyak 40 KRT", "min pembelian awal 40 KRT",
                   "mulai 40 KRT", "mulai dari 40 KRT", "beli 40 KRT", "pembelian 40 KRT per faktur", "minimal 40, maksimal 100 KRT", "minimal 40 maksimal 100 KRT", "minimal 2 varian dan minimal pembelian 40 KRT",
                   "minimal 1 faktur 40 KRT", "min order 1 nota 40 KRT", "minimal pembelian dalam 1 faktur 40 KRT", "sampai dengan akhir bulan minimal 40 KRT", "maksimal potongan untuk pembelian minimal 40 KRT", "minimal 40 (empat puluh) KRT", "bonus untuk pembelian 40 KRT", "diskon berlaku untuk pembelian 40 KRT",
                   "potongan setiap pembelian 40 KRT", "free produk setiap pembelian 40 KRT", "dapat diklaim dengan pembelian 40 KRT", "untuk mendapatkan bonus beli 40 KRT", "sampai dengan akhir Desember pembelian 40 KRT",
@@ -480,11 +480,13 @@ def check_compiler():
     for teks in MINIMUM_40:
         for kalimat in (f"kelipatan 5 KRT, {teks}", f"{teks}, kelipatan 5 KRT"):
             assert threshold_of(kalimat) == ("quantity", "40", "KRT"), (kalimat, threshold_of(kalimat))
-    for kalimat, ambang in (("kelipatan setiap 5 KRT, minimal 40 KRT", ("40", "KRT")), ("berkelipatan setiap 5 KRT, min 40 KRT", ("40", "KRT")), ("berlaku kelipatan setiap 5 KRT", ("5", "KRT")),
+    for kalimat, ambang in (("kelipatan setiap 5 KRT, minimal 40 KRT", ("40", "KRT")), ("kelipatan pembelian 5 KRT, minimal 40 KRT", ("40", "KRT")), ("minimal 40 KRT, kelipatan untuk setiap 5 KRT", ("40", "KRT")),
+                            ("kelipatan 100 pcs, minimal pembelian 2000", ("2000", "PCS")), ("minimal 2000, maks 5000, kelipatan 100 pcs", ("2000", "PCS")), ("kelipatan (6 pcs), min 24 pcs", ("24", "PCS")), ("berkelipatan setiap 5 KRT, min 40 KRT", ("40", "KRT")), ("berlaku kelipatan setiap 5 KRT", ("5", "KRT")),
                             ("BELI 4 BOLEH MIX, KELIPATAN 4", ("4", "PCS")), ("Beli 30 OVALE kelipatan 30", ("30", "PCS")), ("Beli 1 KRT, kelipatan 12 PCS", ("1", "KRT"))):
         assert threshold_of(kalimat) == ("quantity", *ambang), (kalimat, threshold_of(kalimat))
     # Tidak jelas = ditahan, bukan ditebak.
-    for teks in ("minimal 40 KRT atau pembelian 10 PCS", "minimal pembelian 40 OVALE", "minimal 40 produk", "minimal 12 item", "minimal 3 KRT per varian", "minimal 2 KRT/varian", "minimal 40-60 KRT", "beli 40 s/d 60 KRT",
+    for teks in ("minimal 40 KRT atau pembelian 10 PCS", "minimal pembelian 40 KRT per dus", "minimal 40 karton per pack", "beli 24 pcs per karton", "minimal pembelian per toko 24 pcs/box",
+                 "minimal pembelian 24 s/d 31 Desember", "minimal 40 KRT = 960 PCS", "minimal pembelian 40 OVALE", "minimal 40 produk", "minimal 12 item", "minimal 3 KRT per varian", "minimal 2 KRT/varian", "minimal 40-60 KRT", "beli 40 s/d 60 KRT",
                  "lebih dari 39 KRT", "minimal Rp 500.000", "minimal sesuai lampiran", "tidak berlaku untuk toko grosir minimal pembelian 40 KRT", "40 KRT", "kelipatan 10 KRT",
                  "beli 40 dessert", "beli 12 Marjan", "maksimal 1 toko pembelian 100 KRT", "tidak berlaku untuk pembelian 40 KRT", "dapat dibeli 40 KRT", "sampai akhir tahun 40 KRT"):
         for kalimat in (f"kelipatan 5 KRT, {teks}", f"{teks}, kelipatan 5 KRT"):

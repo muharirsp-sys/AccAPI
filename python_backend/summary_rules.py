@@ -551,14 +551,17 @@ def satuan_surat(kata):
 
 
 # ── Kalimat "kelipatan N" ──
-BERKELIPATAN = re.compile(r"kelipatan[\s:(]*(?:(?:setiap|tiap|per|dari)\s*)?\d", re.I)
+_LANGKAH = r"kelipatan[\s:=(]*(?:\b(?:untuk|setiap|tiap|per|dari|pembelian|sebanyak)\b\s*)*"
+BERKELIPATAN = re.compile(_LANGKAH + r"\d", re.I)
 _BULAN = (r"(?:januari|februari|pebruari|maret|april|mei|juni|juli|agustus|september|oktober|november|nopember|desember"
           r"|jan|feb|peb|mar|apr|jun|jul|agu|ags|agt|agust|sept?|okt|nov|nop|des)\b")
+_TGL = r"(?:0?[1-9]|[12]\d|3[01])"
 _TANGGAL = re.compile(r"\b\d{4}-\d\d?-\d\d?\b|\b\d\d?[/.-]\d\d?[/.-]\d{2,4}\b")
 _EJAAN = re.compile(r"\((?:\s*(?:se|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|puluh|belas|ratus|ribu|sepuluh|sebelas|seratus))+\s*\)")  # "2 (dua) varian"
 # Angka lain yang pasti bukan jumlah: nomor surat, tanggal, dan nama barang ("2IN1").
 _BUKAN_JUMLAH = re.compile(
-    rf"\b\d+/[a-z][^\s,;]*|\b(?:\d\d?\s*(?:-|–|s/d|sampai(?:\s+dengan)?)\s*)?\d\d?\s*{_BULAN}(?:\s+\d{{4}}\b)?|\b{_BULAN}\s+\d{{4}}\b"
+    rf"\b\d+/[a-z][^\s,;/]*/[^\s,;]*|\b(?:{_TGL}\s*(?:-|–|s/d|sampai(?:\s+dengan)?)\s*)?{_TGL}\s*{_BULAN}(?:\s+\d{{4}}\b)?|\b{_BULAN}\s+\d{{4}}\b"
+    r"|\b(?:periode|tahun|program|promo|q[1-4])\s*20\d\d\b"
     r"|\b(?:tanggal|tgl)\b\.?\s*\d\d?(?:\s*(?:-|–|s/d|sampai)\s*\d\d?)?\b|\b\d+\s?in\s?\d+\b|\b\d+[a-z]+\d+[a-z]*\b")
 _JENIS = r"(?:jenis|macam|varian|variant|rasa|aroma|sku|brand|merek|merk|flavou?r|ukuran|gramasi|kategori)\b"
 # Hitungan selain barang: "2 jenis varian", "1 kali per toko", "1x", "100%".
@@ -566,15 +569,18 @@ _HITUNGAN = re.compile(rf"(?<![\w.,])\d+(?:[.,]\d+)*\s*(?:%|{_JENIS}|(?:kali|x|f
 _KUNCI = re.compile(
     r"(?<!\w)(?:(?P<atas>maks(?:imal|imum)?|max(?:imal|imum)?|limit|batas|dibatasi|paling banyak|tidak (?:lebih|melebihi)(?: dari)?|sampai|hingga|s/d|sd|up to|<=|≤|budget|kuota|tidak berlaku)"
     r"|(?P<bawah>min(?:imal|imum)?|paling sedikit|sedikitnya|mulai|>=|≥)|(?P<lewat>lebih dari|di ?atas|>)"
-    r"|(?P<manfaat>gratis|bonus|free|dapat|mendapat(?:kan)?|potongan|diskon|disc|hadiah|cashback)|(?P<beli>beli|pembelian|pengambilan|setiap|tiap))(?!\w)")
+    r"|(?P<manfaat>gratis|bonus|free|dapat|mendapat(?:kan)?|potongan|diskon|disc|hadiah|cashback)|(?P<beli>(?:mem)?beli|pembelian|pengambilan|setiap|tiap))(?!\w)")
 # Kata yang boleh berdiri di antara kata kunci dan angkanya. Kata lain di antaranya = angkanya bukan milik kata kunci itu.
 _SAMBUNG = {
-    "bawah": re.compile(r"(?:[\s:=¤§]|\b(?:pembelian|pengambilan|order|beli|belanja|qty|jumlah|total|sebanyak|sebesar|sejumlah|adalah|dari|awal|dalam|setiap|tiap|per)\b)*"),
+    "bawah": re.compile(r"(?:[\s:=¤]|\b(?:pembelian|pengambilan|order|beli|belanja|qty|jumlah|total|sebanyak|sebesar|sejumlah|adalah|dari|awal|dalam|setiap|tiap|per)\b)*"),
     "atas": re.compile(r"(?:[\s:=]|\b(?:pembelian|pengambilan|order|beli|belanja|qty|jumlah|total|sebanyak|sebesar|sejumlah|adalah|dari|dengan|rp|per|toko|outlet|faktur|nota)\b)*"),
     "manfaat": re.compile(r"(?:[\s:=]|\b(?:sebanyak|sebesar|senilai|sejumlah|berupa|langsung|tambahan|harga|produk|barang|rp)\b)*"),
     "lewat": re.compile(r"\s*"),
 }
 _SAMBUNG["beli"] = _SAMBUNG["bawah"]
+_MINTA = r"(?<!\w)(?:min(?:imal|imum)?|paling sedikit|sedikitnya|(?:mem)?beli|>=|≥"
+# Yang dibuang ternyata tempat minimumnya: "minimal 24 pcs/box", "minimal pembelian 24 s/d 31 Desember".
+_MINIMUM_TERBUANG = re.compile(rf"{_MINTA})(?!\w){_SAMBUNG['bawah'].pattern.replace('¤', '')}‡|{_MINTA}|pembelian|pengambilan|setiap|tiap)(?!\w)[^\d,;()§‡¶¤]*¶")
 _AKHIR = {"", "dan", "atau", "per", "berlaku", "untuk", "dengan", "maks", "maksimal", "maksimum", "max", "min", "minimal", "minimum", "gratis", "bonus", "free",
           "dapat", "mendapat", "potongan", "diskon", "disc", "kelipatan", "mix", "campur", "boleh"}
 _BERAT = {"G", "GR", "GRAM", "KG", "ML", "CC", "L", "LTR", "LITER"}
@@ -587,13 +593,14 @@ def ambang_kelipatan(ketentuan):
     atau dua minimum yang berbeda, membuat barisnya ditahan: minimum yang terbaca terlalu kecil memberi diskon sebelum waktunya.
     """
     ditahan = "", "", ""
-    # "§" = tanggal, nomor, atau isi kemasan yang dibuang; "¤" = hitungan selain barang. Keduanya memutus "s/d 31 Desember pembelian 40 KRT".
-    teks = " ".join(ISI_KEMASAN.sub(" § ", ketentuan.lower()).split())
+    # "§" = tanggal atau nomor yang dibuang; "‡" = "isi 24 pcs" atau "1 - 31 Desember"; "¶" = "24 pcs/karton"; "¤" = hitungan selain barang.
+    # Tandanya tetap berdiri di situ supaya "s/d 31 Desember pembelian 40 KRT" tidak menjadi "s/d pembelian 40 KRT".
+    teks = " ".join(ISI_KEMASAN.sub(lambda m: " ‡ " if m.group().startswith("isi") else " ¶ ", ketentuan.lower()).split())
     teks = re.sub(r"\btdk\b", "tidak", re.sub(r"\bs\.d\b\.?", "s/d", teks))
-    teks = _HITUNGAN.sub(" ¤ ", _BUKAN_JUMLAH.sub(" § ", _TANGGAL.sub(" § ", _EJAAN.sub(" ", teks))))
-    teks = re.sub(r"\b(min|maks|max|tgl|no)\.", r"\1 ", re.sub(r"\b20\d\d\b(?!\s*[a-z])", " § ", teks))
+    teks = _HITUNGAN.sub(" ¤ ", _BUKAN_JUMLAH.sub(lambda m: " ‡ " if re.match(r"\d\d?\s*(?:-|–|s)", m.group()) else " § ", _TANGGAL.sub(" § ", _EJAAN.sub(" ", teks))))
+    teks = re.sub(r"kelipatan\s*\(", "kelipatan ", re.sub(r"\b(min|maks|max|tgl|no)\.", r"\1 ", teks))
     teks = " ".join(re.sub(r"\b(?:tidak ada|tanpa) (?:minim\w+|pembatasan)", " ", teks).split())
-    if re.search(r"\bmin(?:imal|imum)?\b[^\d¤§,;()]*(?:$|[,;()])", teks):
+    if re.search(r"\bmin(?:imal|imum)?\b[^\d¤§‡¶,;()]*(?:$|[,;()])", teks) or _MINIMUM_TERBUANG.search(teks):
         return ditahan  # "minimal sesuai lampiran"
     langkah, minimum, akhir = set(), set(), 0
     for m in re.finditer(r"(?<![\w.,])\d+(?:[.,]\d+)*", teks):
@@ -602,7 +609,7 @@ def ambang_kelipatan(ketentuan):
         kata = re.match(r"\s*([a-z]*)", sesudah).group(1)
         bersatuan = kata.upper() in UNITS or kata.upper() in SATUAN_SURAT or kata.upper() in SATUAN_ASING
         rentang = re.match(r"\s*(?:-|–|/|s/d|sd|sampai(?: dengan)?|hingga)\s*\d", sesudah) or re.match(rf"\s*(?:{kata})?\s*(?:/|per )\s*{_JENIS}", sesudah)
-        if re.search(r"kelipatan[\s:(]*(?:(?:setiap|tiap|per|dari)\s*)?$", sebelum):
+        if re.search(_LANGKAH + "$", sebelum):
             if not nilai or rentang:
                 return ditahan
             langkah.add((nilai, satuan_surat(kata)))
