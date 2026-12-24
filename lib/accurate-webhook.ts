@@ -1,7 +1,7 @@
 /*
  * Tujuan: Parsing payload webhook Accurate (dipisah dari route supaya bisa diuji tanpa server).
  * Caller: app/api/webhook/accurate/route.ts, app/api/cron/webhook-backfill/route.ts, lib/form-kontrol/nota-db.ts (webhookTerakhir),
- *   tests/webhook-payload-parse.spec.ts.
+ *   app/(dashboard)/page.tsx (kabarBerhenti), tests/webhook-payload-parse.spec.ts.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -91,13 +91,16 @@ export type StokWebhook = { id: number; qty: number; pada: number };
 /**
  * ITEM_QUANTITY -> stok barang di `gudang`. `quantity` = SISA stok gudang itu (satuan dasar) sesudah transaksi, bukan selisih: produksi 24 Des 2026,
  * 34 dari 34 = stok kiriman sebelumnya + mutasinya, dan 59 dari 85 barang sama persis dengan `item.quantity` hasil sync 05.15.
- * Nilainya ditulis langsung (tanpa membaca Accurate), jadi hanya amplop dari database `databaseId` yang dipakai.
+ * Nilainya ditulis langsung (tanpa membaca Accurate), jadi hanya amplop dari database `databaseId` yang dipakai, dan hanya yang baru: kiriman
+ * lebih tua dari STOK_BASI_MS (ulangan) bisa kalah baru dari hasil sync. Produksi 24 Des 2026: 65 kiriman stok tiba paling lama 2 detik sesudah disimpan.
  */
+export const STOK_BASI_MS = 5 * 60_000;
 export function stokDariWebhook(payload: unknown, gudang: string, databaseId: string, kini = Date.now()): StokWebhook[] {
     const hasil = new Map<number, StokWebhook>();
     for (const e of amplopJenis(payload, "ITEM_QUANTITY")) {
         if (!databaseId || String(e.databaseId ?? "") !== databaseId) continue;
-        const pada = parseAccurateDateTime(e.timestamp)?.getTime() ?? kini;
+        const pada = parseAccurateDateTime(e.timestamp)?.getTime();
+        if (pada == null || kini - pada > STOK_BASI_MS) continue;
         for (const r of e.data!) {
             const id = Number(r?.itemId);
             if (r?.warehouseName !== gudang || typeof r.quantity !== "number" || !Number.isFinite(r.quantity) || !(id > 0)) continue;
@@ -233,6 +236,19 @@ export const folderLogWebhook = () => (fs.existsSync("/app/data") ? "/app/data" 
 export function webhookTerakhir(): number | null {
     const file = path.join(/*turbopackIgnore: true*/ folderLogWebhook(), "webhook_events.log");
     try { return fs.statSync(/*turbopackIgnore: true*/ file).mtimeMs; } catch { return null; }
+}
+
+/**
+ * Peringatan Beranda admin: jam kerja (Senin-Sabtu 09.00-17.00 WITA) tetapi tidak ada kiriman lebih dari 45 menit. null = wajar.
+ * Kiriman pernah berhenti 36 jam (22-24 Des 2026) tanpa ada yang tahu. Sela terlama pada jam kerja 21 Nov-22 Des 2026 = 8 menit.
+ */
+export function kabarBerhenti(terakhir: number | null, kini = Date.now()): string | null {
+    const wita = new Date(kini + 8 * 3_600_000), jam = wita.getUTCHours();
+    if (terakhir == null || wita.getUTCDay() === 0 || jam < 9 || jam >= 17) return null;
+    const buka = Date.UTC(wita.getUTCFullYear(), wita.getUTCMonth(), wita.getUTCDate(), 1); // 09.00 WITA
+    if (kini - Math.max(terakhir, buka) <= 45 * 60_000) return null;
+    const sejak = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Makassar", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(terakhir);
+    return `Kiriman terakhir ${sejak} WITA. Wajar bila kantor libur. Bila tidak, faktur, sisa tagihan, dan stok di aplikasi baru ikut berubah saat sinkron terjadwal; periksa halaman Webhook di Accurate.`;
 }
 
 type CacheLog = { ino: number; offset: number; sisa: Buffer; entri: EntriLogWebhook[] };

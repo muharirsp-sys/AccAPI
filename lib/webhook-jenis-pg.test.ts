@@ -1,7 +1,7 @@
 /* Webhook semua jenis (owner 24 Des 2026) di Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi): SKEMA SEKALI-PAKAI, Accurate dipalsukan lewat
  * globalThis.fetch, titik masuk ASLI route webhook + penambal menitan. Dibuktikan: stok GD01 mengikuti kiriman tanpa memanggil Accurate dan tetap jalan
- * saat Accurate mati; gudang lain, database lain, dan kiriman terlambat diabaikan; retur disegarkan, dan dibuang hanya bila dihapus DAN tidak ada lagi di
- * Accurate; piutang tanpa kiriman faktur tetap menyegarkan sisa; kiriman piutang tidak menghapus tanda GAGAL/DELETE; jenis lain tidak memanggil Accurate
+ * saat sesi Accurate mati; gudang lain, database lain, dan kiriman terlambat atau basi diabaikan; sapuan nol sync tidak menimpa stok yang baru masuk;
+ * retur disegarkan, dan dibuang hanya bila dihapus DAN Accurate menyatakan tidak ada; piutang tanpa kiriman faktur tetap menyegarkan sisa; kiriman piutang tidak menghapus tanda GAGAL/DELETE; jenis lain tidak memanggil Accurate
  * dan tidak gagal; log tidak memuat rincian stok/mutasi/piutang. Data contoh generik. Tanpa env dilewati. */
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
@@ -22,19 +22,21 @@ const fetchAsli = globalThis.fetch, LOG = path.join(fs.mkdtempSync(path.join(os.
 let admin: Pool, pool: Pool, dbMod: typeof import("./db.ts"), hook: typeof import("../app/api/webhook/accurate/route.ts"), tambal: typeof import("../app/api/cron/webhook-backfill/route.ts");
 
 /** Accurate palsu: faktur id -> sisa, retur id -> nilai; yang tak terdaftar = sudah dihapus. */
-let faktur: Map<number, number>, retur: Map<number, number>, mati: boolean, panggilan: string[];
+let faktur: Map<number, number>, retur: Map<number, number>, mati: boolean, panggilan: string[], jawabRetur: object | undefined;
 const json = (isi: unknown) => new Response(JSON.stringify(isi), { status: 200, headers: { "content-type": "application/json" } });
 const palsu = (async (alamat: string | URL) => {
     const u = new URL(String(alamat)), id = Number(u.searchParams.get("id"));
     panggilan.push(`${u.pathname.split("/").at(-2)} ${id}`);
     if (mati) throw new TypeError("fetch failed");
-    if (u.pathname.includes("/sales-return/")) return json(retur.has(id) ? { s: true, d: { id, number: `RJN/2612/CS${id}`, transDate: "24/12/2026", customer: { customerNo: "C-WJ1-CS", name: "TOKO UJI" },
-        totalAmount: retur.get(id), detailItem: [{ id: 1 }] } } : { s: false, d: ["Retur Penjualan tidak tepat."] });
+    if (u.pathname.includes("/sales-return/")) return json(jawabRetur ?? (retur.has(id) ? { s: true, d: { id, number: `RJN/2612/CS${id}`, transDate: "24/12/2026", customer: { customerNo: "C-WJ1-CS", name: "TOKO UJI" },
+        totalAmount: retur.get(id), detailItem: [{ id: 1 }] } } : { s: false, d: ["Retur Penjualan tidak tepat"] }));
     return json(faktur.has(id) ? { s: true, d: { id, number: `INV/2612/WJ${id}`, transDate: "24/12/2026", dueDate: "31/12/2026", totalAmount: 1_000_000, primeOwing: faktur.get(id), statusName: "Belum Lunas",
         customer: { customerNo: "C-WJ1-CS", name: "TOKO UJI" }, detailItem: [{ id: id * 10, item: { no: "B1", name: "BARANG" }, quantity: 1, unitRatio: 1 }] } } : { s: false, d: ["Faktur Penjualan tidak tepat."] });
 }) as typeof fetch;
 
-const amplop = (type: string, data: object[], o: object = {}) => ({ databaseId: Number(DB_FAKTUR), type, timestamp: "24/12/2026 08:36:10", uuid: randomUUID(), data, ...o });
+/** Jam simpan Accurate (WIB), `detik` dari sekarang. */
+const jam = (detik: number) => { const [t, w] = new Date(Date.now() + 7 * 3_600_000 + detik * 1000).toISOString().split("T"); return `${t.split("-").reverse().join("/")} ${w.slice(0, 8)}`; };
+const amplop = (type: string, data: object[], o: object = {}) => ({ databaseId: Number(DB_FAKTUR), type, timestamp: jam(0), uuid: randomUUID(), data, ...o });
 const kirim = async (...isi: object[]) => { const r = await hook.POST(new Request("http://uji.local/api/webhook/accurate", { method: "POST", headers: { "content-type": "application/json", "x-real-ip": "127.0.0.1" }, body: JSON.stringify(isi) })); return r.status; };
 const stok = (id: number, quantity: number, warehouseName = "GD01") => ({ itemId: id, itemNo: `B${id}`, warehouseId: 1, warehouseName, quantity });
 const piutang = (id: number, sisa: number) => ({ salesInvoiceId: id, salesInvoiceNumber: `INV/2612/WJ${id}`, customerId: 1, customerNo: "C-WJ1-CS", customerName: "TOKO UJI", primeOwing: String(sisa), totalAmount: "1000000", outstanding: sisa > 0 });
@@ -73,7 +75,7 @@ after(async () => {
 beforeEach(async () => {
     if (!PG_URL) return;
     globalThis.fetch = palsu;
-    [faktur, retur, mati, panggilan] = [new Map([[1, 500_000]]), new Map([[7, 90_000]]), false, []];
+    [faktur, retur, mati, panggilan, jawabRetur] = [new Map([[1, 500_000]]), new Map([[7, 90_000]]), false, [], undefined];
     fs.writeFileSync(LOG, "");
     await pool.query("DELETE FROM sales_invoice; DELETE FROM sales_return; DELETE FROM item");
     await pool.query(`INSERT INTO item (id, no, name, quantity, quantity_in_all_unit, unit1_name, unit2_name, ratio2, raw_data, last_update) VALUES (1, 'B1', 'BARANG 1', 143, '143 PCS', 'PCS', 'KRT', 72, '{}', ''),
@@ -81,14 +83,37 @@ beforeEach(async () => {
 });
 
 test("stok GD01 mengikuti kiriman tanpa Accurate; gudang lain, database lain, kiriman terlambat, dan barang tak dikenal diabaikan", { skip: pgSkip }, async () => {
-    mati = true; // stok tidak membutuhkan Accurate
-    assert.equal(await kirim(amplop("ITEM_QUANTITY", [stok(1, 743), stok(2, 5.5), stok(1, 9, "GD0BS"), stok(99, 3)]), amplop("STOCK_MUTATION", [{ id: 1, itemNo: "B1", mutation: 600, transactionId: 5, transactionType: "RI" }])), 200);
+    process.env.ACCURATE_SYNC_USER_ID = "akun-tanpa-sesi"; // stok dan jenis yang hanya dicatat tidak membutuhkan Accurate; faktur tetap 503
+    try {
+        assert.equal(await kirim(amplop("ITEM_QUANTITY", [stok(2, 8)], { timestamp: jam(-60) })), 200);
+        assert.equal(await kirim(amplop("SALES_RECEIPT", [{ salesReceiptId: 3, action: "WRITE" }])), 200);
+        assert.equal(await kirim(amplop("SALES_INVOICE", [{ salesInvoiceId: 1, action: "WRITE" }])), 503);
+        assert.equal((await isiStok())[2][0], 8);
+    } finally { process.env.ACCURATE_SYNC_USER_ID = "uji-wj"; }
+    assert.equal(await kirim(amplop("ITEM_QUANTITY", [stok(1, 743), stok(2, 5.5), stok(1, 9, "GD0BS"), stok(99, 3)], { timestamp: jam(-30) }), amplop("STOCK_MUTATION", [{ id: 1, itemNo: "B1", mutation: 600, transactionId: 5, transactionType: "RI" }])), 200);
     assert.deepEqual(await isiStok(), { 1: [743, "10 KRT 23 PCS"], 2: [5.5, "5,5"] });
-    await kirim(amplop("ITEM_QUANTITY", [stok(1, 700)], { timestamp: "24/12/2026 08:36:01" })); // disimpan lebih dulu di Accurate, tiba belakangan
-    await kirim(amplop("ITEM_QUANTITY", [stok(1, 1)], { timestamp: "24/12/2026 09:00:00", databaseId: 777 }));
+    await kirim(amplop("ITEM_QUANTITY", [stok(1, 700)], { timestamp: jam(-40) })); // disimpan lebih dulu di Accurate, tiba belakangan
+    await kirim(amplop("ITEM_QUANTITY", [stok(1, 1)], { databaseId: 777 }));
     assert.deepEqual((await isiStok())[1], [743, "10 KRT 23 PCS"]);
-    await kirim(amplop("ITEM_QUANTITY", [stok(1, 0)], { timestamp: "24/12/2026 09:00:00" }));
+    await kirim(amplop("ITEM_QUANTITY", [stok(1, 0)]));
     assert.deepEqual([(await isiStok())[1], panggilan], [[0, "0 PCS"], []]);
+});
+
+test("kiriman stok basi (ulangan, atau tiba sesudah server hidup lagi) tidak menimpa hasil sync", { skip: pgSkip }, async () => {
+    await pool.query(`INSERT INTO item (id, no, name, quantity, quantity_in_all_unit, raw_data, last_update, synced_at) VALUES (3, 'B3', 'BARANG 3', 50, '50', '{}', '', now())`);
+    assert.equal(await kirim(amplop("ITEM_QUANTITY", [stok(3, 3)], { timestamp: jam(-3600) })), 200);
+    assert.deepEqual((await isiStok())[3], [50, "50"]);
+});
+
+test("sapuan nol sync stok: barang yang baru berstok lewat webhook selama putaran dibiarkan, stok lama yang tak terdaftar dinolkan", { skip: pgSkip }, async () => {
+    await pool.query(`INSERT INTO item (id, no, name, quantity, quantity_in_all_unit, raw_data, last_update, synced_at) VALUES (4, 'B4', 'BARANG 4', 0, '0', '{}', '', now() - interval '1 day')`);
+    globalThis.fetch = (async () => { // daftar GD01 dibaca (hanya barang 1), lalu barang 4 masuk gudang sebelum putaran selesai
+        await kirim(amplop("ITEM_QUANTITY", [stok(4, 24)]));
+        return json({ s: true, d: [{ id: 1, no: "B1", quantity: 143 }], sp: { page: 1, pageCount: 1, rowCount: 1 } });
+    }) as typeof fetch;
+    const { syncModule } = await import("./sync.ts");
+    await syncModule("item_stock", { databaseId: DB_FAKTUR, sessionHost: "http://accurate.uji", sessionId: "s", apiKey: "k" }, async () => {});
+    assert.deepEqual(Object.entries(await isiStok()).map(([id, [q]]) => [id, q]), [["1", 143], ["2", 0], ["4", 24]]);
 });
 
 test("retur disegarkan; dibuang hanya bila dihapus dan tidak ada lagi di Accurate", { skip: pgSkip }, async () => {
@@ -98,6 +123,12 @@ test("retur disegarkan; dibuang hanya bila dihapus dan tidak ada lagi di Accurat
     assert.equal(await kirim(r("DELETE")), 200);
     assert.equal((await isiRetur()).length, 1, "masih ada di Accurate: tidak dibuang");
     retur.clear();
+    for (const j of [{ s: false, d: ["Batas penggunaan API terlampaui"] }, { s: false, d: ["Data Session Key tidak tepat"] }, { s: false }, { s: true, d: { id: 7, number: "RJN/2612/CS7" } }]) {
+        jawabRetur = j;
+        assert.equal(await kirim(r("DELETE")), 502, JSON.stringify(j));
+    }
+    jawabRetur = undefined;
+    assert.deepEqual((await isiRetur()).map((x) => [x.t, x.no, x.n]), [["24/12/2026", "C-WJ1-CS", 90_000]], "galat lain atau jawaban tak lengkap: baris tetap utuh");
     assert.equal(await kirim(r("WRITE")), 502, "hilang tanpa kabar hapus: galat, bukan bukti");
     mati = true; assert.equal(await kirim(r("DELETE")), 502); assert.equal((await isiRetur()).length, 1, "Accurate putus: bukan bukti");
     mati = false; assert.equal(await kirim(r("DELETE")), 200); assert.deepEqual(await isiRetur(), []);

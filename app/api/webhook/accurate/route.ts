@@ -4,8 +4,8 @@
  *         Faktur Penjualan, Perubahan Piutang, Pelanggan, Barang (dibaca ulang dari Accurate), Retur Penjualan (sama), Stok Barang GD01
  *         (nilainya dipakai langsung). Jenis lain hanya dicatat: pelunasan dan LPB sudah punya jadwal baca sendiri (15 dan 30 menit),
  *         sisanya tidak punya salinan di aplikasi.
- * Dependensi: lib/accurate-session (kredensial non-interaktif), lib/sync (upsert faktur),
- *             lib/accurate-webhook (parser payload).
+ * Dependensi: lib/accurate-session (kredensial non-interaktif), lib/sync (upsert faktur, master, retur, stok),
+ *             lib/accurate-webhook (parser payload), lib/order-cabang (gudang stok).
  * Side Effects: append webhook_events.log (kiriman + penanda GAGAL untuk faktur yang tidak sempat disegarkan; dicoba lagi tiap menit oleh
  *   cron webhook-backfill) + upsert tabel sales_invoice, customer, item, dan sales_return.
  */
@@ -92,6 +92,8 @@ export async function POST(request: Request) {
             try { console.log(`[+] Stok ${GUDANG_STOK}: ${await simpanStokWebhook(stok)} dari ${stok.length} barang berubah`); }
             catch (e) { console.error(`[WEBHOOK] Stok tidak tersimpan: ${e instanceof Error ? (e.cause instanceof Error ? e.cause.message : e.message) : e}`); }
         }
+        // Sisanya membaca Accurate. Tanpa ini, stok dan jenis yang hanya dicatat dibalas 503 selama sesi mati.
+        if (invoiceEvents.length + customerIds.length + itemIds.length + retur.length === 0) return NextResponse.json({ success: true, processed: [], failed: [] }, { status: 200 });
         const accurate = await resolveSyncCredentials().catch((e: unknown) => ({ creds: undefined, error: e instanceof Error ? e.message : String(e) }));
         if (!accurate.creds) {
             tandaiGagal(invoiceEvents.map((e) => e.id));
