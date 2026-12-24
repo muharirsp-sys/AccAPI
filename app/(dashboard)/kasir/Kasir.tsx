@@ -162,7 +162,8 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
         for (let i = 1; i <= MAKS_SEGARKAN; i++) {
             setProses({ tujuan, percobaan: i, teks });
             const j = await segarkan(t, pertama);
-            pertama = {};
+            // Ditolak karena pembaca lain sedang jalan = permintaan ini belum dikerjakan: "Baca penuh" / "Konfirmasi hapus" ikut di percobaan berikutnya.
+            if (j.jenis !== "tolak" || j.kode !== "SEDANG_DIBACA") pertama = {};
             if (tk.batal) return;
             const st = (j.jenis === "ragu" ? null : j.data.status ?? null) as StatusBaca | null;
             const nN = st && st.jumlahDaftar !== null && st.sisaDetail !== null ? ` ${st.jumlahDaftar - st.sisaDetail}/${st.jumlahDaftar}` : "";
@@ -191,7 +192,7 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
                 if (l.data.hari.terkunci) hasil = { tone: "info", teks: statusHari(l.data).teks };
                 else if (!l.data.segarUntukTutup) hasil = { tone: "warn", teks: "Pelunasan belum segar (dibaca > 15 menit lalu); tekan Tutup hari lagi." };
                 else if (!p || !p.bisaDitutup) hasil = { tone: "warn", teks: `Hari belum bisa ditutup: ${(p?.alasan ?? ["angka Incaso belum lengkap."]).join(" ")}` };
-                else setDialog({ jenis: "tutup" });
+                else setDialog((d) => d ?? { jenis: "tutup" }); // dialog lain yang sedang diisi (mis. setoran) tidak diganti
             } else hasil = { tone: "neg", teks: l.error ?? "Data hari gagal dimuat." };
         } else muatRef.current();
         setPesanBaca(hasil);
@@ -334,7 +335,7 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
                                     {catat && <span className="fi-small fi-muted">“{catat.penjelasan}” oleh {catat.oleh}, {waktuWita(catat.pada)} WITA{catat.berlaku === false ? " (tidak berlaku lagi: angka berubah)" : ""}</span>}
                                     <div className="fi-btnrow">
                                         <Button disabled={Boolean(kunciJelaskan)} disabledReason={kunciJelaskan}
-                                            onClick={() => setDialog({ jenis: "jelaskan", target: { jenis: "tak_teralokasi", pelunasanId: e.pelunasanId } })}>
+                                            onClick={() => setDialog({ jenis: "jelaskan", target: { jenis: "tak_teralokasi", pelunasanId: e.pelunasanId, alasan: e.alasan } })}>
                                             {e.dijelaskan ? "Jelaskan ulang…" : "Jelaskan…"}</Button>
                                         {kunciJelaskan && <span className="fi-small fi-why">{kunciJelaskan}</span>}
                                     </div>
@@ -380,7 +381,7 @@ export default function Kasir({ permKeys, tanggalAwal, hariIni, jamServerMs }: {
                 </MessageStrip>
             )}
             {ragu && (
-                <MessageStrip tone="warn" title={`Hasil ${ragu.aksi} belum pasti.`} onClose={ragu.status === "memeriksa" ? undefined : () => setRagu(null)}>
+                <MessageStrip tone="warn" title={`Hasil ${ragu.aksi} belum pasti.`} onClose={ragu.status === "selesai" ? () => setRagu(null) : undefined}>
                     Server tidak memberi jawaban yang pasti; tidak diulang otomatis.{" "}
                     {ragu.status === "memeriksa" ? "Memuat ulang untuk memeriksa…"
                         : ragu.status === "selesai" ? <b>Pemeriksaan sesudah muat ulang: {ragu.teks}</b>
