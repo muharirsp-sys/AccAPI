@@ -47,7 +47,7 @@ const ALL_MASTER_LABEL = "ALL KELOMPOK BARANG";
 const isAllMaster = (v: string) => v === ALL_MASTER_SCOPE || v === ALL_MASTER_LABEL;
 const STATUS_DRAF: Record<string, { label: string; tone: Tone }> = { draft: { label: "Draf", tone: "neu" }, published: { label: "Terbit", tone: "pos" }, withdrawn: { label: "Dicabut", tone: "neg" } };
 const JENIS_PROGRAM: { kunci: string; label: string }[] = [
-    { kunci: "", label: "Baku (semua jenis)" }, { kunci: "DISC_PCT", label: "Diskon persen" }, { kunci: "DISC_RP", label: "Potongan rupiah" }, { kunci: "BONUS_QTY", label: "Bonus barang" },
+    { kunci: "", label: "Umum (semua jenis)" }, { kunci: "DISC_PCT", label: "Diskon persen" }, { kunci: "DISC_RP", label: "Potongan rupiah" }, { kunci: "BONUS_QTY", label: "Bonus barang" },
 ];
 
 let cachedCsrf = "";
@@ -113,7 +113,7 @@ function PilihBanyak({ label, baris, options, value, onChange, kunci }: { label:
             {!kunci && (
                 <div className="fi-msel-pop" role="group" aria-label={label}>
                     {/* Nilai dari pembacaan surat sering BUKAN pilihan master; tanpa tombol ini ia menempel selamanya. */}
-                    {value.trim() && <Button variant="tertiary" onClick={() => onChange("")}>Bersihkan pilihan</Button>}
+                    {value.trim() && <Button variant="tertiary" onClick={() => onChange("")}>Kosongkan pilihan</Button>}
                     {options.length === 0 ? <p className="fi-small fi-subtle">{label === "Kelompok" ? "Muat master barang dulu" : "Muat master barang dan pilih kelompok dulu"}</p> : options.map((o) => {
                         const on = o.value === ALL_MASTER_SCOPE ? isAllMaster(value) : semua || terpilih.includes(o.value);
                         return <label key={o.value} className="fi-check"><input type="checkbox" checked={on} onChange={() => toggle(o.value)} />{o.text}</label>;
@@ -194,7 +194,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
         principalTerakhir.current = id;
         // Master lama milik principal lama: membaca surat atau memilih varian dengannya akan memasang barang principal lain.
         setMasterToken(""); setKelompokList([]); setVariantOptions({}); setGramasiOptions({}); setKemasanOptions({});
-        setMasterStatus(masterToken ? { tone: "info", teks: "Principal diganti, jadi master barang yang lama dilepas. Tekan “Pakai master principal ini” untuk memuat yang baru." } : null);
+        setMasterStatus(masterToken ? { tone: "info", teks: "Principal diganti, jadi master barang yang lama tidak dipakai lagi. Tekan “Pakai master principal ini” untuk memuat yang baru." } : null);
         const nama = principles.data?.[id]?.name;
         if (!nama) return;
         const r = await send("GET", `/summary/syarat-claim?principle=${encodeURIComponent(nama)}`);
@@ -319,7 +319,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
         const r = await send("POST", `/summary/library/${draft.id}/publish`, { reviewed: true, revision: draft.revision });
         if (!r.ok) throw new Error(r.error);
         terapkanDraf(r.body); setDialog(null); muatPublikasi(); muatDraftList();
-        setPesan({ tone: "pos", teks: `Versi ${r.body.draft?.revision ?? ""} terbit ${waktuWita(new Date())}.`, rincian: "Order, gerbang faktur, dan Rekap baru memakainya sesudah disetujui SM dan Accounting. Ajukan di bagian berikutnya." });
+        setPesan({ tone: "pos", teks: `Versi ${r.body.draft?.revision ?? ""} terbit ${waktuWita(new Date())}.`, rincian: "Order, pemeriksaan faktur, dan Rekap Promo baru memakainya sesudah disetujui SM dan Accounting. Ajukan di bagian berikutnya." });
     }
 
     /** Owner 8 Okt (S4a): `alasan` wajib (≥ 5 karakter); FastAPI menyimpannya di draf bersama pelaku dan waktunya. */
@@ -328,7 +328,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
         const r = await send("POST", `/summary/library/${draft.id}/withdraw`, { revision: draft.revision, alasan });
         if (!r.ok) throw new Error(r.error);
         terapkanDraf(r.body); setDialog(null); muatPublikasi(); muatDraftList();
-        setPesan({ tone: "info", teks: "Publikasi dicabut: order berhenti memakai versi ini.", rincian: "Aturan yang sudah masuk gerbang faktur tidak ikut terhapus. Hentikan di Persetujuan Promo, atau nonaktifkan di Aturan Promo bila suratnya dari sebelum ada persetujuan." });
+        setPesan({ tone: "info", teks: "Publikasi dicabut: order berhenti memakai versi ini.", rincian: "Aturan yang sudah dipakai pemeriksaan faktur tidak ikut terhapus. Hentikan di Persetujuan Promo, atau nonaktifkan di Aturan Promo bila suratnya dari sebelum ada persetujuan." });
     }
 
     async function simulasikan() {
@@ -418,9 +418,9 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
         { key: "channel", header: "Channel", secondary: true, cell: (r) => r.channel || "semua" },
         { key: "periode", header: "Periode", secondary: true, cell: (r) => <span className="fi-small">{tanggalWita(r.start)} – {tanggalWita(r.end)}</span> },
         { key: "barang", header: "Barang", align: "end", cell: (r) => <span className="fi-tnum">{r.codes.length}</span> },
-        { key: "tier", header: "Ketentuan · manfaat", cell: (r) => <span className="fi-small">{r.tiers.map((t, i) => <span key={i} style={{ display: "block" }}>{r.threshold === "value" ? "Nilai" : "Beli"} {t.minimum} {r.unit}{t.percentages.length > 0 && ` · diskon ${t.percentages.map(persen).join(" + ")}`}{t.rupiah !== "0" && ` · Rp ${t.rupiah}${t.rupiah_mode === "per_unit" ? "/satuan" : ""}`}{t.bonus_code && ` · bonus ${t.bonus_quantity} ${t.bonus_unit} ${t.bonus_code}`}</span>)}{r.mix ? " · campur varian" : ""}{r.stacking ? " · bertumpuk" : ""}</span> },
+        { key: "tier", header: "Ketentuan dan manfaat", cell: (r) => <span className="fi-small">{r.tiers.map((t, i) => <span key={i} style={{ display: "block" }}>{r.threshold === "value" ? "Nilai" : "Beli"} {t.minimum} {r.unit}{t.percentages.length > 0 && ` · diskon ${t.percentages.map(persen).join(" + ")}`}{t.rupiah !== "0" && ` · Rp ${t.rupiah}${t.rupiah_mode === "per_unit" ? "/satuan" : ""}`}{t.bonus_code && ` · bonus ${t.bonus_quantity} ${t.bonus_unit} ${t.bonus_code}`}</span>)}{r.mix ? " · boleh campur varian" : ""}{r.stacking ? " · boleh digabung promo lain" : ""}</span> },
     ];
-    const daftarCatatan = (isi: string[]) => <ul style={{ margin: "4px 0 0", paddingLeft: "1rem" }}>{isi.slice(0, 20).map((n, i) => <li key={i}>{n}</li>)}{isi.length > 20 && <li>dan {isi.length - 20} catatan lain; bereskan yang di atas dulu.</li>}</ul>;
+    const daftarCatatan = (isi: string[]) => <ul style={{ margin: "4px 0 0", paddingLeft: "1rem" }}>{isi.slice(0, 20).map((n, i) => <li key={i}>{n}</li>)}{isi.length > 20 && <li>dan {isi.length - 20} catatan lain. Perbaiki yang di atas dulu.</li>}</ul>;
     const jumlahBarang = (r: RowData) => {
         const kode = (r.kode_barangs ?? "").split(",").filter((k) => k.trim());
         return kode.length ? <span className="fi-small" title={kode.join(", ")}>{kode.length} barang</span>
@@ -437,21 +437,21 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
                 title={draft ? draft.title || `Summary ${principleName}` : `Summary Promo${principleName ? ` · ${principleName}` : ""}`}
                 status={draft ? <StatusBadge tone={STATUS_DRAF[st]?.tone ?? "neu"}>{STATUS_DRAF[st]?.label ?? st}{st === "draft" ? ` · revisi ${draft.revision}` : ` versi ${draft.revision}`}</StatusBadge> : <StatusBadge tone="neu">Belum ada draf</StatusBadge>}
                 draft={dirty}
-                attributes={draft ? [{ label: "Surat", value: suratUnik.length }, { label: "Aturan tersusun", value: rules.length }, { label: "Periode", value: draftPeriod[0] ? `${tanggalWita(draftPeriod[0])} – ${tanggalWita(draftPeriod[1])}` : "dari baris" }, { label: "Draf", value: <span className="fi-mono">{draft.id.slice(0, 8)}</span> }] : undefined}
-                flow={<Flow steps={langkah} label="Siklus Summary" />}
+                attributes={draft ? [{ label: "Surat", value: suratUnik.length }, { label: "Aturan tersusun", value: rules.length }, { label: "Periode", value: draftPeriod[0] ? `${tanggalWita(draftPeriod[0])} – ${tanggalWita(draftPeriod[1])}` : "ikut tiap baris" }, { label: "Draf", value: <span className="fi-mono">{draft.id.slice(0, 8)}</span> }] : undefined}
+                flow={<Flow steps={langkah} label="Tahapan Summary" />}
                 actions={<><Link href="/summary/program" className="fi-btn fi-btn--tertiary">Summary Program</Link><Link href="/summary/settings" className="fi-btn fi-btn--tertiary">Pengaturan Summary</Link></>} />
             <AnchorBar anchors={[
                 { id: "surat", label: "Surat" }, ...(draft ? [{ id: "aturan", label: "Aturan" }] : []), ...(masterToken || rows.length ? [{ id: "baris", label: "Baris" }] : []),
-                ...(draft && bolehUbah ? [{ id: "simulasi", label: "Simulasi" }] : []), ...(draft ? [{ id: "dipakai", label: "Dipakai di mana" }] : []), { id: "gerbang", label: "Gerbang faktur" },
+                ...(draft && bolehUbah ? [{ id: "simulasi", label: "Simulasi" }] : []), ...(draft ? [{ id: "dipakai", label: "Dipakai di mana" }] : []), { id: "gerbang", label: "Persetujuan" },
                 ...(masterToken && bolehBuat ? [{ id: "final", label: "Summary final" }] : []),
             ]} />
 
-            {membaca && <MessageStrip tone="info" title={`Membaca ${pdfFile?.name ?? "surat"}…`}>Semua halaman dibaca otomatis menjadi draf yang wajib ditinjau; isi draf yang ada tidak berubah sampai selesai.</MessageStrip>}
-            {galatBaca && <MessageStrip tone="neg" title="Surat belum terbaca." onClose={() => setGalatBaca(null)}>{galatBaca} Draf ini tidak berubah; coba lagi atau ketik barisnya manual.</MessageStrip>}
+            {membaca && <MessageStrip tone="info" title={`Membaca ${pdfFile?.name ?? "surat"}…`}>Hasilnya menjadi draf yang wajib ditinjau. Draf yang ada tidak berubah sampai pembacaan selesai.</MessageStrip>}
+            {galatBaca && <MessageStrip tone="neg" title="Surat belum terbaca." onClose={() => setGalatBaca(null)}>{galatBaca} Draf tidak berubah. Coba lagi atau ketik barisnya sendiri.</MessageStrip>}
             {pesan && <MessageStrip tone={pesan.tone} title={pesan.teks} onClose={() => setPesan(null)}>{pesan.rincian}</MessageStrip>}
-            {dirty && draft && <MessageStrip tone="info" title="Ada isian yang diubah, belum disimpan.">Simpan menyusun ulang aturan dan kode barang dari master. Membuka draf lain dan membaca surat menunggu sampai perubahan disimpan atau dibuang.</MessageStrip>}
+            {dirty && draft && <MessageStrip tone="info" title="Ada isian yang diubah, belum disimpan.">Aturan dan kode barang disusun ulang saat disimpan. Simpan atau buang perubahan ini dulu sebelum membuka draf lain atau membaca surat.</MessageStrip>}
 
-            <Section title="Principal dan master barang" subtitle="dipakai membaca surat dan menyusun kode barang">
+            <Section title="Principal dan master barang" subtitle="dipakai untuk membaca surat dan mencari kode barang">
                 <div className="fi-sect-in">
                     {principles.status === "galat" && <MessageStrip tone="neg" title="Daftar principal tidak bisa dimuat.">{principles.error}</MessageStrip>}
                     <div className="fi-formgrid">
@@ -465,7 +465,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
                         <details>
                             <summary style={{ cursor: "pointer" }} className="fi-small"><b>Syarat klaim {principleName}</b> · dipakai baris yang tidak menyebut syaratnya sendiri</summary>
                             <div className="fi-formgrid" style={{ marginTop: 8 }}>
-                                {JENIS_PROGRAM.map(({ kunci, label }) => <FormField key={kunci || "baku"} label={label}>{(a11y) => <input {...a11y} className="fi-input" maxLength={400} disabled={!bolehUbah} placeholder={kunci ? "(pakai baku)" : "mis. Klaim on faktur, lampirkan copy faktur"} value={syaratClaim[kunci] ?? ""} onChange={(e) => setSyaratClaim({ ...syaratClaim, [kunci]: e.target.value })} />}</FormField>)}
+                                {JENIS_PROGRAM.map(({ kunci, label }) => <FormField key={kunci || "baku"} label={label}>{(a11y) => <input {...a11y} className="fi-input" maxLength={400} disabled={!bolehUbah} placeholder={kunci ? "(ikut yang umum)" : "mis. Klaim on faktur, lampirkan copy faktur"} value={syaratClaim[kunci] ?? ""} onChange={(e) => setSyaratClaim({ ...syaratClaim, [kunci]: e.target.value })} />}</FormField>)}
                             </div>
                             {bolehUbah && <div className="fi-btnrow" style={{ marginTop: 8 }}><Button busy={sibuk === "syarat"} onClick={() => void simpanSyaratClaim()}>Simpan syarat klaim</Button></div>}
                             {syaratStatus && <MessageStrip tone={syaratStatus.tone}>{syaratStatus.teks}</MessageStrip>}
@@ -474,15 +474,15 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
                 </div>
             </Section>
 
-            <Section id="surat" title="Surat" subtitle={draft ? `${suratUnik.length} surat · disusulkan ke draf ini selama belum terbit` : "surat pertama membuat draf baru"}>
+            <Section id="surat" title="Surat" subtitle={draft ? `${suratUnik.length} surat · surat lain masih bisa ditambahkan selama belum terbit` : "surat pertama membuat draf baru"}>
                 <div className="fi-sect-in">
-                    {!draft && !rows.length && <EmptyState title={`Belum ada draf Summary${principleName ? ` ${principleName}` : ""}`} message="Pilih principal dan master barangnya, lalu pilih surat promo (PDF). Surat berikutnya di bulan yang sama bisa disusulkan selama belum terbit." />}
+                    {!draft && !rows.length && <EmptyState title={`Belum ada draf Summary${principleName ? ` ${principleName}` : ""}`} message="Pilih principal dan master barangnya, lalu pilih surat promo (PDF). Surat berikutnya di bulan yang sama bisa ditambahkan selama belum terbit." />}
                     {suratUnik.length > 0 && <ul className="fi-chips" aria-label="Surat di draf">{suratUnik.map((s) => <li key={s} className="fi-chip fi-mono">{s}</li>)}</ul>}
                     {bolehUbah && (masterToken ? (
                         <div className="fi-page-bar">
-                            <FormField label="Surat promo (PDF atau foto JPG/PNG)" help="Semua halaman dibaca otomatis menjadi draf yang wajib ditinjau. Nilai transaksi dihitung aturan terbit, bukan pembaca surat.">{(a11y) => <input {...a11y} className="fi-input" type="file" accept="application/pdf,image/jpeg,image/png" disabled={membaca || st === "published"} onChange={(e) => setPdfFile(e.target.files?.[0] || null)} />}</FormField>
-                            <FormField label="Baris dari berkas (JSON, opsional)" help="Bila pembaca surat tidak tersedia: baris diambil dari berkas, surat tidak dibaca. PDF tetap jadi sumber dan draf tetap wajib ditinjau.">{(a11y) => <input {...a11y} className="fi-input" type="file" accept="application/json,.json" disabled={membaca || st === "published"} onChange={(e) => setBarisFile(e.target.files?.[0] || null)} />}</FormField>
-                            <Button icon={<Upload className="fi-icon" aria-hidden />} busy={membaca} disabled={!pdfFile || st === "published" || (dirty && Boolean(draft))} disabledReason={st === "published" ? "Draf sudah terbit" : dirty && draft ? "Simpan atau buang perubahan dulu" : "Pilih surat dulu"} onClick={() => void bacaSurat()} style={{ alignSelf: "end" }}>{draft ? "Susulkan surat" : "Baca surat"}</Button>
+                            <FormField label="Surat promo (PDF atau foto JPG/PNG)" help="Semua halaman dibaca otomatis menjadi draf yang wajib ditinjau.">{(a11y) => <input {...a11y} className="fi-input" type="file" accept="application/pdf,image/jpeg,image/png" disabled={membaca || st === "published"} onChange={(e) => setPdfFile(e.target.files?.[0] || null)} />}</FormField>
+                            <FormField label="Baris dari berkas (JSON, opsional)" help="Dipakai bila surat tidak bisa dibaca otomatis: barisnya diambil dari berkas ini. PDF tetap wajib dipilih dan draf tetap wajib ditinjau.">{(a11y) => <input {...a11y} className="fi-input" type="file" accept="application/json,.json" disabled={membaca || st === "published"} onChange={(e) => setBarisFile(e.target.files?.[0] || null)} />}</FormField>
+                            <Button icon={<Upload className="fi-icon" aria-hidden />} busy={membaca} disabled={!pdfFile || st === "published" || (dirty && Boolean(draft))} disabledReason={st === "published" ? "Draf sudah terbit" : dirty && draft ? "Simpan atau buang perubahan dulu" : "Pilih surat dulu"} onClick={() => void bacaSurat()} style={{ alignSelf: "end" }}>{draft ? "Tambah surat" : "Baca surat"}</Button>
                         </div>
                     ) : <p className="fi-small fi-subtle">Pakai master barang principal dulu untuk membaca surat.</p>)}
                     {draft && <a className="fi-btn fi-btn--tertiary" style={{ justifySelf: "start" }} href={`${API_BASE}/summary/library/${draft.id}/source`}><FileText className="fi-icon" aria-hidden />PDF sumber</a>}
@@ -490,7 +490,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
             </Section>
 
             {draft && (warnings.length > 0 || issues.length > 0) && (
-                <Section title="Catatan baca" subtitle="bandingkan dengan PDF sumber">
+                <Section title="Catatan pembacaan" subtitle="bandingkan dengan PDF sumber">
                     <div className="fi-sect-in">
                         {issues.length > 0 && <MessageStrip tone="neg" title={`Perbaiki ${issues.length} hal sebelum terbit:`}>{daftarCatatan(issues)}</MessageStrip>}
                         {warnings.length > 0 && <MessageStrip tone="warn" title={`${warnings.length} catatan pembacaan:`}>{daftarCatatan(warnings)}</MessageStrip>}
@@ -507,7 +507,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
             )}
 
             {(masterToken || rows.length > 0) && (
-                <Section id="baris" title="Baris Summary" subtitle={`${rows.length} baris${kunciGrid && draft ? " · terkunci setelah terbit" : ""}`}
+                <Section id="baris" title="Baris Summary" subtitle={`${rows.length} baris${kunciGrid && draft ? " · tidak bisa diubah setelah terbit" : ""}`}
                     actions={!kunciGrid ? <Button icon={<Plus className="fi-icon" aria-hidden />} onClick={() => { setRows((p) => [...p, barisKosong()]); tandaiUbah(); }}>Tambah baris</Button> : undefined}>
                     {rows.length === 0 ? <EmptyState title="Belum ada baris" message="Tambahkan baris kosong atau baca surat (PDF)." /> : (
                         <div className="fi-tablescroll" tabIndex={0} role="group" aria-label="Baris Summary" style={{ display: "block" }}>
@@ -572,9 +572,9 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
                 <Section id="dipakai" title="Dipakai di mana">
                     <div className="fi-sect-in">
                         <div className="fi-kcards">
-                            <div className="fi-kc" data-tone={berlaku && st === "published" ? "pos" : undefined}><span>Order</span><b style={{ fontSize: "1.125rem" }}>{berlaku && st !== "published" ? "Belum" : gerbangTeks}</b><small>Order sales dan order masuk memakai Summary yang sudah disetujui saja</small></div>
-                            <div className="fi-kc" data-tone={berlaku ? "pos" : undefined}><span>Gerbang faktur</span><b style={{ fontSize: "1.125rem" }}>{gerbangTeks}</b><small>{!gerbangTerbaca && publikasi.status === "galat" ? publikasi.error : st === "published" ? "Menunggu diajukan dan disetujui" : "Setelah terbit dan disetujui"}</small></div>
-                            <div className="fi-kc" data-tone={berlaku ? "pos" : undefined}><span>Rekap &amp; Normalisasi</span><b style={{ fontSize: "1.125rem" }}>{gerbangTeks}</b><small>Membaca aturan yang sama dengan gerbang faktur</small></div>
+                            <div className="fi-kc" data-tone={berlaku && st === "published" ? "pos" : undefined}><span>Order</span><b style={{ fontSize: "1.125rem" }}>{berlaku && st !== "published" ? "Belum" : gerbangTeks}</b><small>Order sales dan order masuk hanya memakai Summary yang sudah disetujui</small></div>
+                            <div className="fi-kc" data-tone={berlaku ? "pos" : undefined}><span>Pemeriksaan faktur</span><b style={{ fontSize: "1.125rem" }}>{gerbangTeks}</b><small>{!gerbangTerbaca && publikasi.status === "galat" ? publikasi.error : st === "published" ? "Menunggu diajukan dan disetujui" : "Setelah terbit dan disetujui"}</small></div>
+                            <div className="fi-kc" data-tone={berlaku ? "pos" : undefined}><span>Rekap Promo</span><b style={{ fontSize: "1.125rem" }}>{gerbangTeks}</b><small>Memakai aturan yang sama dengan pemeriksaan faktur</small></div>
                         </div>
                         {/* BL-51 digabung ke satu catatan varian layar ini di LangkahGerbang (audit No 80). */}
                     </div>
@@ -584,7 +584,7 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
             <LangkahGerbang publikasi={publikasi} muatUlang={muatPublikasi} draftAktif={draft?.id} bolehUbah={bolehUbah} />
 
             {masterToken && bolehBuat && (
-                <Section id="final" title={`Summary final ${bulanAktif}`} subtitle="semua surat principal ini yang sudah terbit dan berlaku bulan ini, baris dari grid ditambahkan di bawahnya">
+                <Section id="final" title={`Summary final ${bulanAktif}`} subtitle="semua surat principal ini yang sudah terbit dan berlaku bulan ini, ditambah baris di layar ini">
                     <div className="fi-sect-in">
                         <div className="fi-page-bar">
                             <FormField label="Bulan Summary">{(a11y) => <input {...a11y} className="fi-input" type="month" value={bulanAktif} onChange={(e) => { setBulanSummary(e.target.value); setHasilFinal(null); }} />}</FormField>
@@ -610,14 +610,14 @@ export default function Summary({ permKeys }: { permKeys: string[] }) {
             {draft && (
                 <ConfirmDialog open={dialog === "terbit"} onClose={() => setDialog(null)} tag="Terbit" title={`Terbitkan ${draft.title || `Summary ${principleName}`}?`} confirmLabel="Terbitkan"
                     confirmDisabled={reviewed ? undefined : "Centang dulu bahwa draf sudah dibandingkan dengan PDF sumber"} onConfirm={terbitkan}
-                    facts={[["Aturan", `${rules.length} aturan dari ${suratUnik.length} surat`], ["Dipakai", "Order, gerbang faktur, dan Rekap memakainya sesudah disetujui SM dan Accounting"], ["Setelah terbit", "Baris dan aturan terkunci pada versi ini; cabut publikasi untuk menghentikannya"]]}>
+                    facts={[["Aturan", `${rules.length} aturan dari ${suratUnik.length} surat`], ["Dipakai", "Order, pemeriksaan faktur, dan Rekap Promo memakainya sesudah disetujui SM dan Accounting"], ["Setelah terbit", "Baris dan aturan versi ini tidak bisa diubah lagi. Untuk menghentikannya, cabut publikasi"]]}>
                     <label className="fi-check"><input type="checkbox" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />Saya sudah membandingkan draf dengan PDF sumber</label>
                 </ConfirmDialog>
             )}
             {draft && (
                 <ConfirmDialog open={dialog === "cabut"} onClose={() => setDialog(null)} tag="Cabut" tone="negative" title={`Cabut publikasi versi ${draft.revision}?`} confirmLabel="Cabut publikasi" onConfirm={cabut}
                     reason={{ label: "Alasan cabut publikasi", placeholder: "Mis. principal merevisi surat; periode program berubah", min: 5 }}
-                    facts={[["Order", "Berhenti memakai versi ini"], ["Gerbang faktur", terbitEntry?.sudahDimuat ? "Aturan yang sudah dimuat TIDAK ikut terhapus; hentikan di Persetujuan Promo, atau nonaktifkan di Aturan Promo bila suratnya dari sebelum ada persetujuan" : "Belum berlaku; tidak terpengaruh"], ["Status", "Dicabut; tidak bisa diterbitkan ulang dari versi ini"], ["Jejak", "Alasan, nama Anda, dan waktunya tersimpan di draf"]]} />
+                    facts={[["Order", "Berhenti memakai versi ini"], ["Pemeriksaan faktur", terbitEntry?.sudahDimuat ? "Aturan yang sudah berlaku tidak ikut terhapus. Hentikan di Persetujuan Promo, atau nonaktifkan di Aturan Promo bila suratnya dari sebelum ada persetujuan" : "Tidak terpengaruh, aturannya belum berlaku"], ["Status", "Dicabut; tidak bisa diterbitkan ulang dari versi ini"], ["Riwayat", "Alasan, nama Anda, dan waktunya tersimpan di draf"]]} />
             )}
             <ConfirmDialog open={dialog === "hapusBaris"} onClose={() => { setDialog(null); setBarisDialog(null); }} tag="Hapus" tone="negative" title="Hapus baris ini dari draf?" confirmLabel="Hapus baris"
                 onConfirm={() => { if (barisDialog) { setRows((p) => p.filter((x) => x.id !== barisDialog.id)); tandaiUbah(); } setDialog(null); setBarisDialog(null); }}

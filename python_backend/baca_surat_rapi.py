@@ -117,8 +117,8 @@ def rapikan_baris(rows, master_items, principle_name="", warnings=None):
         elif _kata(var) - KATA_SEMUA <= _kata(kel) or str(r.get("kode_barangs") or "").strip():
             r["variant"] = "ALL VARIANT"
         elif warnings is not None:
-            warnings.append(f"{r.get('surat_program') or 'Surat ini'}: varian \"{var[:80]}\" tidak ada di master"
-                            f"{' kelompok ' + r['kelompok'] if r.get('kelompok') else ''}. Pilih variannya di baris itu.")
+            warnings.append(f"{r.get('surat_program') or 'Surat ini'}: varian \"{var[:80]}\" belum dikenali"
+                            f"{' di kelompok ' + r['kelompok'] if r.get('kelompok') else ''}. Di baris itu, pilih Varian dari daftar.")
         if not str(r.get("gramasi") or "").strip():
             r["gramasi"] = "ALL GRAMASI"
 

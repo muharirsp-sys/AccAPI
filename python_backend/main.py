@@ -153,7 +153,7 @@ def get_bank_data(request: Request):
     if not user:
         return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
     if not user_has_permission(user, "sppd", "view"):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission sppd.view"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Akun Anda belum diberi izin ini (sppd.view). Hubungi Admin."})
     bank_map = load_bank_map()
     items = []
     for key, info in bank_map.items():
@@ -178,7 +178,7 @@ def get_bank_data_match_report(request: Request):
     if not user:
         return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
     if not user_has_permission(user, "sppd", "view"):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission sppd.view"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Akun Anda belum diberi izin ini (sppd.view). Hubungi Admin."})
     bank_map = load_bank_map()
     # Kumpulkan semua principle names dari payments DB
     db = load_payments_db()
@@ -206,19 +206,19 @@ async def upload_bank_data(request: Request, file: UploadFile = File(None)):
     if not user:
         return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
     if not user_has_permission(user, "sppd", "edit_settings"):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission sppd.edit_settings"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Akun Anda belum diberi izin ini (sppd.edit_settings). Hubungi Admin."})
     # S6-0e butir 7: menimpa master rekening seluruh principal = mutasi -> CSRF (dulu tanpa).
     csrf_token = request.headers.get("X-CSRF-Token", "")
     if not validate_csrf_request(request, csrf_token):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Permintaan ditolak. Muat ulang halaman, lalu coba lagi."})
     if file is None:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "File Excel belum diupload."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Pilih berkas Excel rekeningnya dulu."})
     try:
         content = await read_upload_file_limited(
             file,
             max_bytes=MAX_EXCEL_UPLOAD_BYTES,
             allowed_exts=(".xlsx", ".xls"),
-            label="File Rekening",
+            label="Berkas rekening",
         )
         # Validasi kolom
         df = pd.read_excel(io.BytesIO(content), dtype=str)
@@ -233,7 +233,7 @@ async def upload_bank_data(request: Request, file: UploadFile = File(None)):
         if missing:
             return JSONResponse(status_code=400, content={
                 "ok": False,
-                "error": f"Kolom wajib tidak ditemukan: {', '.join(missing)}. Kolom yang ada: {', '.join(df.columns.tolist())}"
+                "error": f"Berkas belum lengkap. Tambahkan kolom {', '.join(missing)}. Kolom yang ada sekarang: {', '.join(df.columns.tolist())}"
             })
         # Hitung jumlah baris valid
         valid_count = 0
@@ -242,7 +242,7 @@ async def upload_bank_data(request: Request, file: UploadFile = File(None)):
             if p:
                 valid_count += 1
         if valid_count == 0:
-            return JSONResponse(status_code=400, content={"ok": False, "error": "Tidak ada baris dengan data Principle valid."})
+            return JSONResponse(status_code=400, content={"ok": False, "error": "Kolom PRINCIPLE kosong di semua baris, jadi tidak ada yang disimpan."})
         # Simpan file (overwrite)
         # Atomik: unggahan yang terputus tidak meninggalkan master setengah tertulis.
         os.makedirs(os.path.dirname(BANK_DATA_PATH) or ".", exist_ok=True)
@@ -268,12 +268,12 @@ async def upload_bank_data(request: Request, file: UploadFile = File(None)):
         })
         return {
             "ok": True,
-            "message": f"File rekening berhasil diupload. {valid_count} principle ditemukan.",
+            "message": f"Berkas rekening tersimpan, berisi {valid_count} principal.",
             "total_principles": valid_count,
             "report": report,
         }
     except Exception as e:
-        return JSONResponse(status_code=500, content={"ok": False, "error": f"Gagal memproses file: {str(e)}"})
+        return JSONResponse(status_code=500, content={"ok": False, "error": f"Berkas rekening gagal dibaca: {str(e)}"})
 
 
 @app.get("/api/bank-data/lookup")
@@ -286,10 +286,10 @@ def lookup_bank_data(request: Request):
     if not user:
         return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
     if not user_has_permission(user, "sppd", "view"):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission sppd.view"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Akun Anda belum diberi izin ini (sppd.view). Hubungi Admin."})
     principle_name = s(request.query_params.get("principle", ""))
     if not principle_name:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Parameter 'principle' wajib diisi."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Pilih principal dulu."})
     bank_map, norm_keys = load_bank_map_with_normalized_keys()
     info, status = find_best_match(principle_name, bank_map, norm_keys)
     if info:
@@ -305,7 +305,7 @@ def lookup_bank_data(request: Request):
                 "va_per_transaksi": bool(info.get("va_per_transaksi")),
             },
         }
-    return {"ok": True, "status": status, "data": None, "message": f"Tidak ditemukan rekening untuk '{principle_name}'."}
+    return {"ok": True, "status": status, "data": None, "message": f"Rekening untuk '{principle_name}' belum ada."}
 
 
 @app.post("/api/bank-data/replace-principle-name")
@@ -319,23 +319,23 @@ async def replace_principle_name(request: Request):
     if not user:
         return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
     if not user_has_permission(user, "payments", "edit"):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission payments.edit"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Akun Anda belum diberi izin ini (payments.edit). Hubungi Admin."})
     # S6-0e butir 7: CSRF (dulu tanpa). Pratinjau ikut dicek — satu kontrak untuk halaman.
     csrf_token = request.headers.get("X-CSRF-Token", "")
     if not validate_csrf_request(request, csrf_token):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Permintaan ditolak. Muat ulang halaman, lalu coba lagi."})
     try:
         payload = await request.json()
     except Exception:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "Body JSON tidak valid."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Isian tidak terbaca. Muat ulang halaman, lalu coba lagi."})
     old_name = s(payload.get("old_name", ""))
     new_name = s(payload.get("new_name", ""))
     if not old_name:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "old_name wajib diisi."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Isi nama principal yang lama."})
     if not new_name:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "new_name wajib diisi."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Isi nama principal yang baru."})
     if old_name == new_name:
-        return JSONResponse(status_code=400, content={"ok": False, "error": "old_name dan new_name tidak boleh sama."})
+        return JSONResponse(status_code=400, content={"ok": False, "error": "Nama lama dan nama baru tidak boleh sama."})
     dry_run = dry_run_flag(request, payload)
     if dry_run is None:
         return JSONResponse(status_code=400, content={"ok": False, "error": DRY_RUN_INVALID})
@@ -348,7 +348,7 @@ async def replace_principle_name(request: Request):
         if dry_run:
             # Pratinjau (S6-0e butir 4): laporan yang sama dengan eksekusi, tanpa simpan.
             return {"ok": True, "dry_run": True, **report, "old_name": old_name, "new_name": new_name,
-                    "message": f"Pratinjau: {len(to_change)} rekaman akan diganti; {report['locked_skipped']} terkunci dilewati."}
+                    "message": f"Pratinjau: {len(to_change)} rekaman akan diganti, {report['locked_skipped']} rekaman tidak bisa diubah."}
         for rec_key in to_change:
             db["lpb"][rec_key]["principle"] = new_name
         if to_change:
@@ -360,15 +360,15 @@ async def replace_principle_name(request: Request):
                 "locked_skipped": report["locked_skipped"],
                 "samples": to_change[:20],
             })
-        skipped = f" Tidak diubah: {report['locked_skipped']} rekaman sudah ditransfer/terposting." if report["locked_skipped"] else ""
+        skipped = f" Tidak diubah: {report['locked_skipped']} rekaman yang sudah diajukan, ditransfer, atau terposting." if report["locked_skipped"] else ""
         return {
             "ok": True,
             "dry_run": False,
             **report,
             "old_name": old_name,
             "new_name": new_name,
-            "message": (f"Berhasil mengganti {len(to_change)} record dari '{old_name}' menjadi '{new_name}'." if to_change
-                        else f"Tidak ada record yang diganti untuk principle '{old_name}'.") + skipped,
+            "message": (f"{len(to_change)} rekaman diganti dari '{old_name}' menjadi '{new_name}'." if to_change
+                        else f"Tidak ada rekaman yang diganti untuk principal '{old_name}'.") + skipped,
         }
 
 
@@ -393,12 +393,12 @@ async def auto_fix_principle_names(request: Request):
     # Preview (dry-run) cukup izin lihat; eksekusi mengubah payments.json massal -> izin edit.
     need = "edit" if confirm else "view"
     if not user_has_permission(user, "payments", need):
-        return JSONResponse(status_code=403, content={"ok": False, "error": f"Forbidden: butuh permission payments.{need}"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": f"Akun Anda belum diberi izin ini (payments.{need}). Hubungi Admin."})
     if confirm:
         # S6-0e butir 7: eksekusi rename massal = mutasi -> CSRF (pratinjau tetap tanpa, perilaku lama).
         csrf_token = request.headers.get("X-CSRF-Token", "")
         if not validate_csrf_request(request, csrf_token):
-            return JSONResponse(status_code=403, content={"ok": False, "error": "CSRF token invalid"})
+            return JSONResponse(status_code=403, content={"ok": False, "error": "Permintaan ditolak. Muat ulang halaman, lalu coba lagi."})
 
     bank_map, norm_keys = load_bank_map_with_normalized_keys()
     # AM-012: satu lock untuk semua penulis ledger (salinan per request -> tanpa lock = lost update).
@@ -458,9 +458,9 @@ async def auto_fix_principle_names(request: Request):
             "already_correct": already_correct,
             "total_records_affected": total_records_affected,
             "message": (
-                f"Berhasil mengupdate {total_records_affected} record ({len(changes)} nama principle)."
+                f"{total_records_affected} rekaman diperbarui ({len(changes)} nama principal)."
                 if confirm and changes
-                else f"Preview: {len(changes)} nama akan diubah ({total_records_affected} record). Kirim confirm=true untuk eksekusi."
+                else f"Pratinjau: {len(changes)} nama akan diubah ({total_records_affected} rekaman)."
             ),
         }
 
@@ -474,7 +474,7 @@ async def add_principle(request: Request, name: str = Form(...), file: UploadFil
     user = get_current_user(request)
     if not user: return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
     if not user_has_permission(user, "principles", "upload"):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission principles.upload"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Akun Anda belum diberi izin ini (principles.upload). Hubungi Admin."})
     pid = str(uuid.uuid4())
     safe_name = "".join(c for c in file.filename if c.isalnum() or c in " ._-")
     filename = f"{pid}_{safe_name}"
@@ -498,7 +498,7 @@ async def add_principle(request: Request, name: str = Form(...), file: UploadFil
                 os.remove(filepath)
         except OSError:
             pass
-        return JSONResponse(status_code=500, content={"ok": False, "error": f"Gagal menyimpan master: {e}"})
+        return JSONResponse(status_code=500, content={"ok": False, "error": f"Master barang gagal disimpan: {e}"})
     return {"ok": True, "pid": pid}
 
 @app.post("/api/principles/{pid}/delete")
@@ -506,7 +506,7 @@ def delete_principle(request: Request, pid: str):
     user = get_current_user(request)
     if not user: return JSONResponse(status_code=401, content={"ok": False, "error": "Unauthorized"})
     if not user_has_permission(user, "principles", "delete"):
-        return JSONResponse(status_code=403, content={"ok": False, "error": "Forbidden: butuh permission principles.delete"})
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Akun Anda belum diberi izin ini (principles.delete). Hubungi Admin."})
     ps = _load_principles()
     if pid in ps:
         filepath = os.path.join(MASTERS_DIR, ps[pid]["filename"])
@@ -528,11 +528,11 @@ def load_principle_master(request: Request, pid: str):
     
     ps = _load_principles()
     if pid not in ps:
-        return {"ok": False, "error": "Principle tidak ditemukan."}
+        return {"ok": False, "error": "Principal ini tidak ditemukan. Muat ulang halaman, lalu pilih lagi."}
         
     filepath = os.path.join(MASTERS_DIR, ps[pid]["filename"])
     if not os.path.exists(filepath):
-        return {"ok": False, "error": "File Excel Principle hilang."}
+        return {"ok": False, "error": "Berkas master barang principal ini tidak ada di server. Unggah ulang masternya."}
         
     try:
         with open(filepath, "rb") as f:
@@ -553,7 +553,7 @@ def load_principle_master(request: Request, pid: str):
         }
         return {"ok": True, "token": token, "kelompok_list": k_list}
     except Exception as e:
-        return {"ok": False, "error": f"Gagal membaca Excel: {str(e)}"}
+        return {"ok": False, "error": f"Berkas master barang gagal dibaca: {str(e)}"}
 
 # --- RESTORED MISSING ROUTES ---
 
@@ -566,7 +566,7 @@ def get_principles(request: Request):
     except Exception as e:
         # "Registry tidak terbaca" dan "belum ada principle" dulu terlihat sama persis di
         # layar. Yang pertama harus berteriak; yang kedua memang keadaan normal.
-        return JSONResponse(status_code=500, content={"ok": False, "error": f"Registry principle tidak terbaca: {e}"})
+        return JSONResponse(status_code=500, content={"ok": False, "error": f"Daftar principal gagal dibaca: {e}"})
     return {"ok": True, "principles": ps}
 
 # ---------------------------

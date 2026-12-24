@@ -73,7 +73,7 @@ export default function LangkahGerbang({ publikasi, muatUlang, draftAktif, boleh
         if (opsi.file) form.append("file", opsi.file);
         const res = await minta("/api/promo-rule/approval", { method: "POST", body: form });
         const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-        if (!res.ok || !body.ok) throw new Error(body.error ?? `Persetujuan belum tersimpan. ${sebabHttp(res.status)}`);
+        if (!res.ok || !body.ok) throw new Error(body.error ?? `Bukti atau pernyataan belum tersimpan. ${sebabHttp(res.status)}`);
         setLaporan({ tone: "pos", judul: opsi.file ? `Bukti “${opsi.file.name}” tersimpan.` : opsi.centang ? "Program dinyatakan benar." : "Pernyataan dicabut.", rincian: [] });
         setDialog(null);
         await simulasikan(entry, true);
@@ -117,25 +117,25 @@ export default function LangkahGerbang({ publikasi, muatUlang, draftAktif, boleh
     const entri = buka ? daftar.find((p) => p.draft_id === buka.entry.draft_id) ?? buka.entry : undefined;
     // Selama diperiksa atau sudah diputus, bukti dan pernyataan terkunci (server menolak juga); dikembalikan = terbuka lagi.
     const status = entri?.pengajuan?.status, menunggu = status === "menunggu_sm" || status === "menunggu_accounting";
-    const terkunci = status && status !== "dikembalikan" ? "Terkunci karena pengajuannya sedang diperiksa atau sudah diputuskan" : undefined;
+    const terkunci = status && status !== "dikembalikan" ? "Tidak bisa diubah karena pengajuannya sedang diperiksa atau sudah diputuskan" : undefined;
     const belumSiap = menunggu ? "Pengajuannya masih diperiksa" : !(st?.dicentang && st?.buktiNama) ? "Lengkapi bukti tanda tangan dan pernyataan" : undefined;
 
     return (
-        <Section id="gerbang" title="Langkah berikutnya: persetujuan" subtitle="Order, gerbang faktur, dan Rekap memakai aturan ini sesudah SM dan Accounting menyetujui">
+        <Section id="gerbang" title="Langkah berikutnya: persetujuan" subtitle="Order, pemeriksaan faktur, dan Rekap Promo memakai aturan ini sesudah SM dan Accounting menyetujui">
             {laporan && <div className="fi-sect-in" ref={laporanRef}><MessageStrip tone={laporan.tone} title={laporan.judul} onClose={() => setLaporan(null)}>{laporan.rincian.length ? <ul style={{ margin: "4px 0 0", paddingLeft: "1rem" }}>{laporan.rincian.slice(0, 20).map((x) => <li key={x}>{x}</li>)}</ul> : null}</MessageStrip></div>}
             {publikasi.status === "memuat" && !publikasi.data ? <div className="fi-sect-in"><Skeleton rows={3} label="Memuat publikasi" /></div> : (
                 <ResponsiveTable<Terbit> title="Publikasi Summary" count={daftar.length} columns={kolom} rows={urut} rowKey={(e) => e.draft_id} status={publikasi.status} error={publikasi.error} onRetry={muatUlang}
-                    empty={{ title: "Belum ada publikasi Summary", message: "Terbitkan draf di atas; setelah itu ia muncul di sini untuk diajukan ke SM." }}
+                    empty={{ title: "Belum ada publikasi Summary", message: "Terbitkan draf di atas, lalu ajukan ke SM dari sini." }}
                     mobileItem={(e) => <ListItem doc={e.surat_program || "tanpa nomor"} title={e.nama_program || e.title} meta={`${e.programs} program · ${e.codes.length} barang`} badge={badge(e)} onClick={() => void simulasikan(e)} />} />
             )}
             {buka && s && st && (
                 <div className="fi-sect-in" style={{ borderTop: "1px solid var(--line)" }}>
-                    <h3 className="fi-title-3">Simulasi {buka.entry.surat_program || buka.entry.title} <span className="fi-small fi-subtle">· tidak menulis apa pun</span></h3>
+                    <h3 className="fi-title-3">Simulasi {buka.entry.surat_program || buka.entry.title} <span className="fi-small fi-subtle">· tidak menyimpan apa pun</span></h3>
                     <HasilSimulasi s={s} />
                     <KeyValues items={[
-                        ["Simulasi atas faktur nyata", "Sudah dilihat di atas"],
+                        ["Uji dengan faktur nyata", "Hasilnya di atas"],
                         ["Bukti tanda tangan OM dan tim (PDF)", st.buktiNama ? <a href={`/api/promo-rule/approval?draftId=${encodeURIComponent(buka.entry.draft_id)}&file=1`}>{st.buktiNama} ({Math.round(st.buktiUkuran / 1024)} KB) · {st.buktiOleh}</a> : <span className="fi-why">belum ada</span>],
-                        ["Pernyataan program benar", st.dicentang ? `dinyatakan ${st.dicentangOleh}${st.dicentangPada ? ` · ${waktuWita(st.dicentangPada)}` : ""}` : <span className="fi-why">belum</span>],
+                        ["Pernyataan program benar", st.dicentang ? `dinyatakan oleh ${st.dicentangOleh}${st.dicentangPada ? ` · ${waktuWita(st.dicentangPada)}` : ""}` : <span className="fi-why">belum</span>],
                     ]} />
                     {bolehUbah && (
                         <div className="fi-btnrow">
@@ -151,22 +151,22 @@ export default function LangkahGerbang({ publikasi, muatUlang, draftAktif, boleh
             {/* Satu catatan varian per layar Summary, hanya Admin (audit No 80 + tinjauan K2: audiens tetap): BL-51 dari Summary; BL-53 pemeriksa kedua selesai lewat Persetujuan Promo. */}
             <div className="fi-sect-in">
                 <VariantNote bl="BL-51">
-                    Pengaturan Summary punya jalur terbit sendiri yang tidak masuk Summary final. Belum ada satu jalur terbit yang terbaca semua pemakai.
+                    Pengaturan Summary punya jalur terbit sendiri, dan yang terbit dari sana tidak masuk Summary final. Usulannya: satu jalur terbit untuk semua.
                 </VariantNote>
             </div>
 
             {buka && st && (
                 <ConfirmDialog open={dialog === "nyatakan"} onClose={() => setDialog(null)} tag={st.dicentang ? "Cabut" : "Pernyataan"}
                     title={st.dicentang ? `Cabut pernyataan program ${buka.entry.surat_program}?` : `Nyatakan program ${buka.entry.surat_program} sudah benar?`}
-                    confirmLabel={st.dicentang ? "Cabut pernyataan" : "Nyatakan benar"} onConfirm={() => setujui(buka.entry, { centang: !st.dicentang })}
-                    facts={st.dicentang ? [["Akibat", "Tidak bisa diajukan sampai dinyatakan ulang"]] : [["Aturan", `${s?.ruleCount ?? 0} aturan · ${s?.trial.unexplained.length ?? 0} potongan tidak dijelaskan`], ["Tercatat", "Nama Anda dan jam saat ini"]]}>
+                    confirmLabel={st.dicentang ? "Cabut pernyataan" : "Nyatakan program benar"} onConfirm={() => setujui(buka.entry, { centang: !st.dicentang })}
+                    facts={st.dicentang ? [["Akibat", "Tidak bisa diajukan sampai dinyatakan ulang"]] : [["Aturan", `${s?.ruleCount ?? 0} aturan · ${s?.trial.unexplained.length ?? 0} potongan belum dikenali`], ["Tercatat", "Nama Anda dan jam saat ini"]]}>
                     {!st.dicentang && <FormField label="Catatan" help="Opsional, mis. siapa yang memeriksa atau apa yang dikonfirmasi ke principal.">{(a11y) => <input {...a11y} className="fi-input" value={catatan} onChange={(e) => setCatatan(e.target.value)} />}</FormField>}
                 </ConfirmDialog>
             )}
             {buka && (
                 <ConfirmDialog open={dialog === "ajukan"} onClose={() => setDialog(null)} tag="Persetujuan" title={`Ajukan ${s?.ruleCount ?? 0} aturan ${buka.entry.surat_program} ke SM?`}
                     confirmLabel="Ajukan" onConfirm={() => ajukan(buka.entry)}
-                    description={entri?.sudahDimuat ? <MessageStrip tone="warn" title="Surat ini sudah berlaku.">Versi baru MENGGANTI seluruh aturan surat ini mulai tanggal berlakunya, termasuk yang diketik atau dari Excel. Sampai Accounting menyetujui, aturan sekarang tetap dipakai.</MessageStrip> : undefined}
+                    description={entri?.sudahDimuat ? <MessageStrip tone="warn" title="Surat ini sudah berlaku.">Versi baru mengganti seluruh aturan surat ini mulai tanggal berlakunya, termasuk yang diketik atau dari Excel. Sampai Accounting menyetujui, aturan sekarang tetap dipakai.</MessageStrip> : undefined}
                     facts={[["Aturan", String(s?.ruleCount ?? 0)], ["Ditolak", s?.refused.length ? `${s.refused.length} program (tidak ikut diajukan)` : "Tidak ada"], ["Urutan", "SM, lalu Accounting"], ["Berlaku", "Sesudah Accounting menyetujui, dalam periode suratnya"]]}>
                     <FormField label="Catatan untuk pemeriksa" help="Opsional, mis. apa yang berubah dari surat sebelumnya.">{(a11y) => <input {...a11y} className="fi-input" maxLength={500} value={pesan} onChange={(e) => setPesan(e.target.value)} />}</FormField>
                 </ConfirmDialog>

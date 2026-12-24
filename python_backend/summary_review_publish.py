@@ -56,11 +56,11 @@ def peserta(row, s):
     codes=[c for c in (s.get('outlet_codes') or []) if str(c).strip()]
     kelas=include or exclude
     if include and exclude:
-        return 'all',[],'Surat menyebut kelas outlet yang diikutkan DAN yang dikecualikan; satu aturan hanya bisa menunjuk satu daftar, satu arah'
+        return 'all',[],'Peserta wajib dan Peserta dikecualikan terisi dua-duanya. Satu aturan hanya bisa memakai salah satunya'
     if kelas and codes:
-        return 'all',[],'Surat menyebut kelas outlet DAN daftar kode outlet; pilih salah satu, karena satu aturan hanya menunjuk satu daftar'
+        return 'all',[],'Kelas peserta dan Kode outlet terisi dua-duanya. Satu aturan hanya bisa memakai salah satunya'
     if len(kelas)>1:
-        return 'all',[],f'Surat menyebut {len(kelas)} kelas outlet; satu aturan hanya bisa menunjuk SATU daftar peserta'
+        return 'all',[],f'Ada {len(kelas)} kelas peserta. Satu aturan hanya bisa memakai satu kelas'
     if kelas:
         return ('only' if include else 'except'),[kelas[0]],None
     if s.get('outlet_list_required') and not codes:
@@ -70,7 +70,7 @@ def peserta(row, s):
         # daftar itu kosong, dan INCLUDE kosong berarti TIDAK ADA yang berhak. Gagal tertutup.
         surat=str(row.get('document_id') or '').strip()
         if not surat:
-            return 'all',[],'Surat menyebut lampiran daftar outlet tetapi nomor suratnya kosong, jadi daftarnya tidak punya nama untuk ditunjuk'
+            return 'all',[],'Surat ini memakai lampiran daftar outlet, tetapi nomor suratnya kosong, jadi daftarnya tidak bisa dicari'
         return 'only',[surat],None
     return 'all',[],None
 
@@ -78,31 +78,31 @@ def peserta(row, s):
 def readiness(row, master):
     s=row['settings'];issues=[]
     if not row.get('start') or not row.get('end'):issues.append('Lengkapi tanggal mulai dan selesai')
-    if not row['kode_barang']:issues.append('Pilih SKU dari master')
-    if s.get('settlement')!='on_invoice':issues.append('Pilih mekanisme on faktur; klaim rafaksi terpisah tidak memotong faktur')
-    if s.get('aggregation')!='invoice':issues.append('Akumulasi lintas faktur belum dapat diterbitkan dari paket ini')
-    for key,label in [('history_required','Riwayat pembelian'),('allocation_required','Alokasi outlet'),('max_per_period','Batas pemakaian per periode'),('region','Wilayah'),('exclusive_with','Pengecualian program')]:
-        if s.get(key):issues.append(label+' harus diselesaikan sebelum aktivasi')
+    if not row['kode_barang']:issues.append('Isi kode barangnya')
+    if s.get('settlement')!='on_invoice':issues.append('Cara potongan diberikan harus On faktur. Klaim rafaksi tidak memotong faktur')
+    if s.get('aggregation')!='invoice':issues.append('Pembelian dihitung harus Per faktur. Gabungan beberapa faktur belum bisa diterbitkan dari sini')
+    for key,label in [('history_required','Riwayat pembelian'),('allocation_required','Jatah per outlet'),('max_per_period','Batas per periode'),('region','Wilayah'),('exclusive_with','Larangan digabung dengan program lain')]:
+        if s.get(key):issues.append(label+' belum bisa dihitung di order, jadi program ini belum bisa diterbitkan dari sini')
     outlet_mode,outlet_classes,masalah_peserta=peserta(row,s)
     if masalah_peserta:issues.append(masalah_peserta)
-    if s.get('threshold_metric') not in ('quantity','value'):issues.append('Tentukan ambang kuantitas atau nilai')
-    if s.get('mix_scope') not in ('same_sku','same_master_group_and_size','same_product_family'):issues.append('Tentukan cakupan mix')
-    if s.get('repeat') is None:issues.append('Tentukan apakah berlaku kelipatan')
-    if s.get('price_basis') not in ('before_vat','gross','net'):issues.append('Tentukan dasar harga: gross atau net sebelum PPN')
-    if not s.get('unit'):issues.append('Tentukan satuan pembelian')
-    if s.get('benefit_type') not in ('bonus','percentage','rupiah_per_unit','rupiah_per_invoice'):issues.append('Jenis benefit belum dapat dihitung')
-    if s.get('benefit_type')=='bonus' and s.get('bonus_selection') not in ('same_sku',):issues.append('Pilih bonus SKU sama; bonus pilihan/harga sama memerlukan pemilihan SKU pada order')
-    if s.get('benefit_type')=='bonus' and s.get('mix_scope')!='same_sku':issues.append('Bonus mix membutuhkan pemilihan SKU; jangan menetapkan SKU pertama sebagai bonus')
-    if s.get('benefit_type')=='rupiah_per_unit' and s.get('benefit_unit')!=s.get('unit'):issues.append('Satuan potongan harus sama dengan satuan pembelian; konversi tidak boleh ditebak')
-    if s.get('max_per_invoice') is not None:issues.append('Batas per faktur belum didukung pada publikasi paket ini')
+    if s.get('threshold_metric') not in ('quantity','value'):issues.append('Pilih Batas dihitung dari: Jumlah barang atau Nilai pembelian')
+    if s.get('mix_scope') not in ('same_sku','same_master_group_and_size','same_product_family'):issues.append('Pilih Barang yang boleh dicampur')
+    if s.get('repeat') is None:issues.append('Pilih Kelipatan: Ya atau Tidak')
+    if s.get('price_basis') not in ('before_vat','gross','net'):issues.append('Isi Dasar harga dengan gross (bruto), net (netto), atau before_vat (sebelum PPN)')
+    if not s.get('unit'):issues.append('Isi Satuan pembelian')
+    if s.get('benefit_type') not in ('bonus','percentage','rupiah_per_unit','rupiah_per_invoice'):issues.append('Jenis manfaat ini belum bisa dihitung. Pilih Bonus barang, Persen, Rupiah per unit, atau Rupiah per faktur')
+    if s.get('benefit_type')=='bonus' and s.get('bonus_selection') not in ('same_sku',):issues.append('Isi Pemilihan barang bonus dengan same_sku (bonusnya barang yang sama). Bonus pilihan toko belum bisa dihitung di order')
+    if s.get('benefit_type')=='bonus' and s.get('mix_scope')!='same_sku':issues.append('Untuk bonus barang, Barang yang boleh dicampur harus SKU sama. Bonus dari barang campuran belum bisa dihitung di order')
+    if s.get('benefit_type')=='rupiah_per_unit' and s.get('benefit_unit')!=s.get('unit'):issues.append('Satuan manfaat harus sama dengan Satuan pembelian')
+    if s.get('max_per_invoice') is not None:issues.append('Program dengan Maksimum per faktur belum bisa diterbitkan dari sini')
     tiers=s.get('tiers') or [dict(minimum=s.get('minimum'),amount=s.get('amount'))]
-    if any(t.get('maximum') is not None or t.get('grade') or t.get('history_minimum') is not None for t in tiers):issues.append('Batas atas/grade strata perlu aturan lengkap; tidak boleh diabaikan')
+    if any(t.get('maximum') is not None or t.get('grade') or t.get('history_minimum') is not None for t in tiers):issues.append('Tingkat diskon yang memakai maksimum, grade, atau riwayat pembelian belum bisa diterbitkan dari sini')
     if issues:return [],issues
     groups=defaultdict(list)
     for code in row['kode_barang']:
         item=master[code]
         if s['mix_scope']=='same_master_group_and_size':
-            if not item.get('group') or not item.get('size'):return [],['Kelompok atau gramasi master belum lengkap']
+            if not item.get('group') or not item.get('size'):return [],['Kelompok atau gramasi barangnya belum lengkap di master']
             key=(item['group'],item['size'])
         else:key=code if s['benefit_type']=='bonus' or s['mix_scope']=='same_sku' else 'all'
         groups[key].append(code)
@@ -123,19 +123,19 @@ def readiness(row, master):
                 mix=s['mix_scope']!='same_sku',threshold=s['threshold_metric'],value_scope='eligible',basis='net' if s['price_basis']=='net' else 'gross',
                 stacking=False,priority=i,tiers=built,source_page=row.get('source_page') or 1,
                 source_quote=(row.get('source_quote') or row.get('ketentuan_pengambilan') or row['row_id'])[:4000])).model_dump(mode='json'))
-        except ValueError:return [],['Minimum, benefit, satuan atau strata belum valid']
-    if len(result)>100:return [],['Terlalu banyak kelompok; pecah detail program sebelum aktivasi']
+        except ValueError:return [],['Minimum, nilai manfaat, satuan, atau tingkat diskonnya belum benar']
+    if len(result)>100:return [],['Kelompok barangnya lebih dari 100. Bagi programnya sebelum diterbitkan']
     return result,[]
 
 
 def publish_detail(user,package_id,detail_id,revision,reviewed):
-    if reviewed is not True:raise ValueError('Periksa sumber dan semua ketentuan sebelum menerbitkan')
+    if reviewed is not True:raise ValueError('Periksa surat dan semua ketentuannya sebelum menerbitkan')
     package=get_package(user,package_id)
     if not package:return None
-    if type(revision) is not int or revision!=package['revision']:raise RuntimeError('Revisi berubah; muat ulang')
+    if type(revision) is not int or revision!=package['revision']:raise RuntimeError('Paket ini sudah diubah dari tempat lain. Buka ulang paketnya, lalu coba lagi.')
     row=next((r for r in package['content']['details'] if r['row_id']==detail_id),None)
     if not row:return None
-    if row.get('publication'):raise RuntimeError('Detail sudah diterbitkan; versi order tetap mengacu publikasi semula')
+    if row.get('publication'):raise RuntimeError('Program ini sudah diterbitkan. Order tetap memakai versi yang sudah terbit.')
     programs,issues=readiness(row,package['content']['master'])
     if issues:raise ValueError('; '.join(issues))
     draft_id=str(uuid.uuid4());content=dict(programs=programs,rows=[],period={'start':row['start'],'end':row['end']},
@@ -146,7 +146,7 @@ def publish_detail(user,package_id,detail_id,revision,reviewed):
     with connect() as db:
         changed=db.execute("UPDATE summary_review_package SET content=?,revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner=? AND revision=?",
             (encode(package['content']),package_id,identity(user),revision)).rowcount
-        if not changed:raise RuntimeError('Revisi berubah; muat ulang')
+        if not changed:raise RuntimeError('Paket ini sudah diubah dari tempat lain. Buka ulang paketnya, lalu coba lagi.')
         db.execute("INSERT INTO summary_draft(id,owner,title,status,content) VALUES(?,?,?,'published',?)",
             (draft_id,identity(user),(row.get('nama_program') or detail_id)[:160],json.dumps(content,ensure_ascii=False,allow_nan=False)))
     return get_package(user,package_id)

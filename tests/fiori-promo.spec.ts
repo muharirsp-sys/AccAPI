@@ -237,7 +237,7 @@ test("Summary: buka draf, siklus, Terbitkan butuh centang; gerbang faktur menung
     await expect(main.getByText("Belum ada draf Summary")).toBeVisible(NAV);
     await main.getByLabel("Buka draf tersimpan").selectOption(draft.id);
     await expect(main.getByRole("heading", { level: 1, name: draft.title })).toBeVisible();
-    await expect(main.getByRole("list", { name: "Siklus Summary" }).locator('[aria-current="step"]')).toContainText("Terbit");
+    await expect(main.getByRole("list", { name: "Tahapan Summary" }).locator('[aria-current="step"]')).toContainText("Terbit");
     await expect(main.getByText("1 catatan pembacaan:")).toBeVisible();
     // Urutan bagian mengikuti siklus (Surat di atas Gerbang faktur) dan hanya aksi tahap aktif yang primary (Terbitkan di footer).
     const yAtas = async (nama: string) => (await main.getByRole("region", { name: nama }).boundingBox())!.y;
@@ -259,7 +259,7 @@ test("Summary: buka draf, siklus, Terbitkan butuh centang; gerbang faktur menung
 
     const gerbang = main.getByRole("region", { name: "Langkah berikutnya: persetujuan" });
     await gerbang.getByRole("table", { name: "Publikasi Summary" }).getByRole("button", { name: "Simulasikan" }).click();
-    await expect(gerbang).toContainText("Diuji atas faktur nyata");
+    await expect(gerbang).toContainText("Diuji dengan faktur nyata");
     const muat = gerbang.getByRole("button", { name: "Ajukan ke SM…" });
     await expect(muat).toBeDisabled();
     await expect(muat).toHaveAttribute("title", "Lengkapi bukti tanda tangan dan pernyataan");

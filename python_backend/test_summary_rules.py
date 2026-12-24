@@ -214,7 +214,7 @@ def check_outlet():
     # Daftar sudah dimuat: peserta dapat yang "only", tidak dapat yang "except".
     assert hitung(hanya, outlet=["LOYALTY"], known=["LOYALTY"])["discount"] == "5000.00"
     assert hitung(hanya, outlet=[], known=["LOYALTY"])["discount"] == "0.00"
-    assert hitung(kecuali, outlet=["LOYALTY"], known=["LOYALTY", "MSG"])["blocked"][0]["reason"] == "outlet termasuk LOYALTY"
+    assert hitung(kecuali, outlet=["LOYALTY"], known=["LOYALTY", "MSG"])["blocked"][0]["reason"] == "outlet termasuk LOYALTY, yang dikecualikan"
     assert hitung(kecuali, outlet=[], known=["LOYALTY", "MSG"])["discount"] == "5000.00"
     # Satu kelas saja yang daftarnya ada tetap kurang untuk program dua kelas.
     assert hitung(kecuali, outlet=[], known=["LOYALTY"])["blocked"][0]["reason"] == "daftar outlet MSG belum dimuat"

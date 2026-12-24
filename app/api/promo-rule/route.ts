@@ -48,18 +48,18 @@ function draftOf(body: Record<string, unknown>, importedBy: string): { row: Draf
     const channel = channelDiisi === "ALL" ? "" : channelDiisi;
 
     if (!text(body.principal)) return { error: "Principal wajib diisi" };
-    if (!text(body.suratProgram)) return { error: "Surat/program wajib diisi: ia yang menjelaskan asal aturannya" };
-    if (!JENIS.has(benefitType)) return { error: `Jenis manfaat harus salah satu dari ${[...JENIS].join(", ")}` };
-    if (!BEBAN.has(benefitBeban)) return { error: "Beban harus PRINCIPAL, DISTRIBUTOR, atau SELLIN" };
+    if (!text(body.suratProgram)) return { error: "Nomor surat atau nama program wajib diisi, supaya asal aturannya jelas" };
+    if (!JENIS.has(benefitType)) return { error: "Pilih jenis manfaat: diskon persen, potongan rupiah, atau bonus barang" };
+    if (!BEBAN.has(benefitBeban)) return { error: "Pilih beban: klaim principal, beban distributor, atau sell-in" };
     if (benefitType !== "BONUS_QTY" && !Number.isFinite(Number(benefitValue))) {
         return { error: `Nilai manfaat "${benefitValue}" bukan angka` };
     }
     if (tierNo < 1) return { error: "Tingkat/posisi minimal 1" };
-    if (!MODE.has(outletListMode)) return { error: "Arah daftar outlet harus INCLUDE atau EXCLUDE" };
+    if (!MODE.has(outletListMode)) return { error: "Pilih arah daftar outlet: hanya peserta daftar, atau semua toko kecuali peserta daftar" };
     // Daftar tanpa arah tidak akan pernah menyaring apa pun, dan arah tanpa daftar akan
     // MENAHAN semuanya. Dua-duanya aturan yang terlihat ada tetapi tidak berkata apa-apa.
     if (Boolean(outletList) !== Boolean(outletListMode)) {
-        return { error: "Isi nama daftar outlet DAN arahnya sekaligus, atau kosongkan keduanya" };
+        return { error: "Isi nama daftar outlet dan arahnya, atau kosongkan keduanya" };
     }
 
     // Baris TARIF: melekat outlet, berlaku semua barang, dan `tierNo` adalah POSISI diskon.
@@ -67,8 +67,8 @@ function draftOf(body: Record<string, unknown>, importedBy: string): { row: Draf
         if (tierNo > 5) return { error: "Posisi diskon hanya 1 sampai 5" };
         const seharusnya = OWNER[tierNo] === "principal" ? "PRINCIPAL" : "DISTRIBUTOR";
         if (benefitBeban !== seharusnya) {
-            return { error: `Posisi ${tierNo} adalah beban ${seharusnya}. Aturan berbeban ${benefitBeban} `
-                + "di posisi itu tidak akan pernah cocok dengan potongan mana pun; ia hanya terlihat ada." };
+            return { error: `Diskon posisi ${tierNo} ditanggung ${seharusnya === "PRINCIPAL" ? "principal" : "distributor"}. `
+                + "Ganti beban atau posisinya, karena aturan ini tidak akan pernah cocok dengan potongan mana pun." };
         }
     }
 
@@ -185,7 +185,7 @@ export async function PATCH(request: NextRequest) {
     if (gate.response) return gate.response;
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
     const id = Number(body?.id);
-    if (!body || !Number.isFinite(id)) return NextResponse.json({ ok: false, error: "id wajib diisi" }, { status: 400 });
+    if (!body || !Number.isFinite(id)) return NextResponse.json({ ok: false, error: "Pilih aturannya dulu" }, { status: 400 });
 
     const draft = draftOf(body, gate.email!);
     if ("error" in draft) return NextResponse.json({ ok: false, error: draft.error }, { status: 422 });
@@ -212,7 +212,7 @@ export async function DELETE(request: NextRequest) {
     const ids = [...new Set([satu, ...(banyak ?? "").split(",")]
         .map((value) => Number(String(value ?? "").trim()))
         .filter((value) => Number.isFinite(value) && value > 0))];
-    if (!ids.length) return NextResponse.json({ ok: false, error: "Sebutkan id aturan yang mau dihapus" }, { status: 400 });
+    if (!ids.length) return NextResponse.json({ ok: false, error: "Pilih aturan yang mau dihapus" }, { status: 400 });
     if (ids.length > 500) return NextResponse.json({ ok: false, error: "Maksimal 500 aturan sekali hapus" }, { status: 413 });
 
     const tahan = await terkendali(ids);
@@ -229,13 +229,13 @@ export async function PUT(request: NextRequest) {
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
     const id = Number(body?.id);
     const kode = String(body?.customerCodes ?? "").split(/[\s,;]+/).map((k) => k.trim().toUpperCase()).filter(Boolean);
-    if (!Number.isFinite(id)) return NextResponse.json({ ok: false, error: "id wajib diisi" }, { status: 400 });
-    if (!kode.length) return NextResponse.json({ ok: false, error: "Sebutkan kode outlet tujuannya" }, { status: 400 });
+    if (!Number.isFinite(id)) return NextResponse.json({ ok: false, error: "Pilih aturannya dulu" }, { status: 400 });
+    if (!kode.length) return NextResponse.json({ ok: false, error: "Isi kode outlet tujuannya" }, { status: 400 });
 
     const tahan = await terkendali([id]);
     if (tahan) return tahan;
     const [sumber] = await db.select().from(promoRule).where(eq(promoRule.id, id));
-    if (!sumber) return NextResponse.json({ ok: false, error: "Aturan sumber tidak ditemukan" }, { status: 404 });
+    if (!sumber) return NextResponse.json({ ok: false, error: "Aturan yang mau disalin tidak ditemukan" }, { status: 404 });
 
     // Satu grup outlet berbagi tarif yang sama tetapi TETAP satu baris per kode: gerbang
     // mencocokkan per pelanggan, dan kode anggota grup tidak selalu punya awalan yang sama

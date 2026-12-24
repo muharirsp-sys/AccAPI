@@ -448,7 +448,7 @@ test("Pengaturan Summary: galat daftar bukan kosong, buka paket, koreksi, Terbit
     await main.getByRole("button", { name: "Periksa kelengkapan aturan" }).click();
     await expect(main.getByRole("status").filter({ hasText: "1 aturan siap ditinjau dan diterbitkan." })).toBeVisible();
     await expect(main.getByRole("button", { name: "Terbitkan untuk order…" })).toBeDisabled();
-    await main.getByLabel("Saya sudah memeriksa sumber, SKU, benefit, dan semua ketentuan.").check();
+    await main.getByLabel("Saya sudah memeriksa surat, SKU, manfaat, dan semua ketentuan.").check();
     await main.getByRole("button", { name: "Terbitkan untuk order…" }).click();
     const dlg = page.getByRole("dialog");
     await expect(dlg.getByRole("heading", { name: "Terbitkan aturan r1 untuk order?" })).toBeVisible();

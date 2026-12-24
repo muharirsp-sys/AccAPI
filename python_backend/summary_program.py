@@ -186,11 +186,12 @@ def saring_lampiran(teks):
 def _flag_lampiran(nama, x):
     """Peninjau selalu diberi tahu daftar toko yang disaring; wajib dijawab bila tidak ada toko kita atau ada baris di wilayah kita yang dilewati."""
     rapi = lambda b: re.sub(r"\s{2,}", " | ", b.strip())[:90]
-    pesan = f"Penjaga: daftar toko di {nama}: {x['dipakai']} toko dipakai, {len(x['wilayah']) + x['lain']} baris distributor/area lain tidak dibaca"
+    pesan = f"Penjaga: daftar toko di {nama}: {x['dipakai']} toko dipakai, {len(x['wilayah']) + x['lain']} baris milik distributor atau area lain dilewati"
     if x["wilayah"]:
-        pesan += f"; {len(x['wilayah'])} di antaranya di wilayah kita tanpa kode pelanggan C-, mis. " + "; ".join(rapi(b) for b in x["wilayah"][:3])
+        pesan += (f". {len(x['wilayah'])} di antaranya ada di wilayah kita tetapi tidak punya kode pelanggan C-…, mis. " + "; ".join(rapi(b) for b in x["wilayah"][:3])
+                  + ". Pastikan itu memang bukan toko kita")
     if not x["dipakai"]:
-        pesan += "; tidak ada toko kita di daftar ini, pastikan programnya memang bukan untuk kita"
+        pesan += ". Tidak ada toko kita di daftar ini. Pastikan programnya memang bukan untuk kita"
     return {"jenis": "tidak_konsisten", "tingkat": "perlu_cek" if x["wilayah"] or not x["dipakai"] else "info", "program_id": None, "rule_id": None,
             "pesan": pesan}
 
@@ -264,7 +265,7 @@ async def _panggil(http, model, sistem, isi, kode, effort=None):
                  {"role": "user", "content": "Output gagal validasi:\n" + "\n".join(err[:40]) + "\nKirim ulang JSON lengkap yang sudah diperbaiki."}]
     if salah or not isinstance(d, dict) or not isinstance(d.get("item_rules"), list):
         # hanya jalur field (bukan nilai) di pesan: nilai berasal dari isi surat
-        raise ValueError(f"{model} tidak menghasilkan summary yang bisa dibaca" + (f" ({salah[0].split(':')[0][:120]})" if salah else ""))
+        raise ValueError(f"Hasil bacaan {model} tidak lengkap, jadi tidak dipakai. Coba lagi" + (f" (rincian: {salah[0].split(':')[0][:120]})" if salah else ""))
     return d  # sisa error referensi dibereskan rapikan() dan dilaporkan sebagai flag
 
 
@@ -295,8 +296,8 @@ async def baca(http, model, gambar, principal, master, tanggal, berkas, sampel=0
         if not d.get("terpotong"):
             return [d]
         if satu_halaman:
-            raise ValueError(f"{model}: jawaban {'halaman ' + str(n) if n else 'surat'} melebihi batas keluaran model "
-                             f"({summary_ai.model('maks_keluaran')} token)")
+            raise ValueError(f"{'Halaman ' + str(n) if n else 'Surat ini'} terlalu panjang untuk dibaca {model} "
+                             f"(batasnya {summary_ai.model('maks_keluaran')} token). Pecah suratnya menjadi beberapa berkas, lalu coba lagi")
         return [x for bag in await asyncio.gather(*(satu([b], k) for b in dibaca for k in isi_hal(b))) for x in bag]
     return list(await asyncio.gather(*(satu(bs, n, j) for bs, n, j in tugas)))
 
@@ -377,7 +378,7 @@ def rapikan(d, kode):
         for wadah in (r["barang"], r["benefit"]["bonus"] or {}):
             if salah := [k for k in wadah.get("kode_barang") or [] if k not in kode]:
                 wadah["kode_barang"] = [k for k in wadah["kode_barang"] if k in kode]
-                d["flags"].append(_flag("tidak_ada_di_master", "perlu_cek", r, f"kode {', '.join(salah[:5])} tidak ada di master; dibuang"))
+                d["flags"].append(_flag("tidak_ada_di_master", "perlu_cek", r, f"kode {', '.join(salah[:5])} tidak ada di master, jadi dihapus dari baris ini. Cocokkan barangnya dengan surat"))
     progs, ids = {p["program_id"] for p in d["programs"]}, {r["rule_id"] for r in d["item_rules"]}
     d["flags"] = [f for f in d["flags"] if (not f["program_id"] or f["program_id"] in progs) and (not f["rule_id"] or f["rule_id"] in ids)]
     d["validasi"].update(jumlah_item_rules=len(d["item_rules"]), jumlah_rule_tanpa_kode=sum(1 for r in d["item_rules"] if not r["barang"]["kode_barang"]))
@@ -466,7 +467,7 @@ def _buang_area_lain(d):
             continue
         if len(kena) == len(rs):
             d["flags"].append({"jenis": "tidak_konsisten", "tingkat": "perlu_cek", "program_id": pr["program_id"], "rule_id": None,
-                               "pesan": f"Penjaga: semua baris {pr['no_surat']} hanya untuk area lain ({lain[kena[0]['rule_id']]}); pastikan program ini memang untuk kita (L24)"})
+                               "pesan": f"Penjaga: semua baris {pr['no_surat']} hanya untuk area lain ({lain[kena[0]['rule_id']]}). Pastikan program ini memang untuk kita"})
             continue
         ids = {r["rule_id"] for r in kena}
         d["item_rules"] = [r for r in d["item_rules"] if r["rule_id"] not in ids]
@@ -476,7 +477,7 @@ def _buang_area_lain(d):
         pr["sections"] = [s for s in pr["sections"] if s["kolom"]]
         d["flags"] = [f for f in d["flags"] if f["rule_id"] not in ids]
         d["flags"].append({"jenis": "di_luar_cakupan", "tingkat": "info", "program_id": pr["program_id"], "rule_id": None,
-                           "pesan": f"{len(kena)} baris {pr['no_surat']} untuk area lain tidak dipakai (L24): "
+                           "pesan": f"{len(kena)} baris {pr['no_surat']} untuk area lain tidak dipakai: "
                                     + "; ".join(dict.fromkeys(f"{r['benefit']['teks_tampilan']} ({lain[r['rule_id']]})" for r in kena))})
 
 
@@ -503,8 +504,8 @@ def _samakan_kode(d):
                     bonus["kode_barang"] = list(contoh["barang"]["kode_barang"])
                 r["barang"]["kode_barang"] = list(contoh["barang"]["kode_barang"])
                 r["barang"]["kelompok_barang"] = contoh["barang"]["kelompok_barang"]
-                d["flags"].append(_flag("tidak_konsisten", "perlu_cek", r, f"{len(penuh - lama)} kode ditambahkan supaya sama dengan "
-                                        f"{n[penuh]} baris lain bernama sama di surat ini; pastikan baris ini memang tidak dibatasi"))
+                d["flags"].append(_flag("tidak_konsisten", "perlu_cek", r, f"{len(penuh - lama)} kode barang ditambahkan supaya sama dengan "
+                                        f"{n[penuh]} baris lain yang nama barangnya sama di surat ini. Pastikan baris ini memang berlaku untuk semua barang itu"))
 
 
 def _isi_surat_saja(daftar, buang=None):
@@ -529,7 +530,7 @@ def _isi_surat_saja(daftar, buang=None):
 def _flag_dibuang(d, program_id, buang):
     if buang:
         d["flags"].append({"jenis": "data_tidak_tercantum", "tingkat": "info", "program_id": program_id, "rule_id": None,
-                           "pesan": "Tidak dicetak di Form (status berkas / cara mengisi, bukan syarat surat): " + " | ".join(buang)})
+                           "pesan": "Tidak dicetak di Form karena bukan syarat dari surat: " + " | ".join(buang)})
 
 
 def umum(d, m):
@@ -548,8 +549,8 @@ def umum(d, m):
                 if wadah is r["barang"]:
                     _segarkan(wadah, set(ks) - set(sisa), m)
                     if not sisa:
-                        d["flags"].append(_flag("tidak_ada_di_master", "perlu_cek", r, f"kode master hanya versi bonus/promo ({', '.join(ks[:5])}); "
-                                                "cari kode jual di Accurate (mis. berakhiran N) sebelum rilis (L01)"))
+                        d["flags"].append(_flag("tidak_ada_di_master", "perlu_cek", r, f"barang ini hanya punya kode bonus atau promo di master ({', '.join(ks[:5])}). "
+                                                "Cari kode jualnya di Accurate (mis. yang berakhiran N) sebelum menyetujui"))
     hanger = lambda r: r["benefit"]["komponen"] and all("HANGER" in k["nama"].upper() for k in r["benefit"]["komponen"])
     if buang := [r for r in d["item_rules"] if r["benefit"]["tipe"] in LUAR_CAKUPAN and not hanger(r)]:
         ids = {r["rule_id"] for r in buang}
@@ -565,8 +566,8 @@ def umum(d, m):
                         for t in dict.fromkeys(r["benefit"]["tipe"] for r in buang))
         d["flags"] = [f for f in d["flags"] if f["rule_id"] not in ids]
         d["flags"].append({"jenis": "di_luar_cakupan", "tingkat": "info", "program_id": None, "rule_id": None,
-                           "pesan": f"Di luar cakupan summary on faktur (L14), tidak dicetak & tidak disetting: {len(buang)} rule ({isi})"
-                                    + (f"; program {', '.join(hilang)} seluruhnya keluar" if hilang else "") + "."})
+                           "pesan": f"{len(buang)} baris tidak dicetak di Form dan tidak jadi aturan order, karena bukan diskon atau bonus barang di faktur ({isi})"
+                                    + (f". Semua baris program {', '.join(hilang)} termasuk di dalamnya" if hilang else "") + "."})
     for r in d["item_rules"]:
         b, k = r["benefit"], r["ketentuan"]
         if b["tipe"] == "bonus_barang":  # kolom CR (cost ratio) = persen setara bonus, bukan potongan tambahan (Priskila "3+1 | 25%")
@@ -660,7 +661,7 @@ def samakan_tulisan(d, m, contoh=None):
                 s["outlet_khusus"] = next(iter(_isi_surat_saja([s["outlet_khusus"]], buang)), None)
             if ulang := [c for c in s.get("catatan") or [] if _sudah_tertulis(c, pr, s, d["item_rules"])]:
                 d["flags"].append({"jenis": "ambigu", "tingkat": "info", "program_id": pr["program_id"], "rule_id": None,
-                                   "pesan": f"Catatan seksi '{s.get('label')}' tidak dicetak karena sudah tertulis di kolom/ketentuan: " + "; ".join(ulang)})
+                                   "pesan": f"Catatan di bagian '{s.get('label')}' tidak dicetak karena sudah tertulis di kolom atau ketentuannya: " + "; ".join(ulang)})
                 s["catatan"] = [c for c in s["catatan"] if c not in ulang]
         _flag_dibuang(d, pr.get("program_id"), buang)
         dok = pr["syarat_claim"].get("dokumen") or []
@@ -670,10 +671,10 @@ def samakan_tulisan(d, m, contoh=None):
             if betul != x and not _email([x]) <= lama and _email([betul]) <= lama:
                 betul = dok[i] = baku.get(tuple(_kata_isi(betul)), betul)
                 d["flags"].append({"jenis": "tidak_konsisten", "tingkat": "info", "program_id": pr["program_id"], "rule_id": None,
-                                   "pesan": f"Penjaga: alamat email terbaca '{x}', ditulis '{betul}' seperti Summary terakhir (\"@\" terbaca \"a@\")"})
+                                   "pesan": f"Penjaga: alamat email terbaca '{x}', diganti menjadi '{betul}' seperti di Summary terakhir"})
         if lama and (baru := _email(dok) - lama):  # alamat klaim ganti, atau salah baca OCR ("support01a@"): pemilik yang memutuskan
             d["flags"].append({"jenis": "tidak_konsisten", "tingkat": "perlu_cek", "program_id": pr["program_id"], "rule_id": None,
-                               "pesan": f"Penjaga: alamat email klaim {', '.join(sorted(baru))} tidak ada di Summary terakhir ({', '.join(sorted(lama))}); cocokkan dengan surat"})
+                               "pesan": f"Penjaga: alamat email klaim {', '.join(sorted(baru))} berbeda dari Summary terakhir ({', '.join(sorted(lama))}). Cocokkan dengan surat"})
     return d
 
 
@@ -698,6 +699,11 @@ def fakta(d):
 
 def _flag(jenis, tingkat, r, pesan):
     return {"jenis": jenis, "tingkat": tingkat, "program_id": r and r["program_id"], "rule_id": r and r["rule_id"], "pesan": "Penjaga: " + pesan}
+
+
+def _tulis_angka(daftar):
+    """[3000.0, 2.5] -> "3.000, 2,5" untuk pesan ke peninjau."""
+    return ", ".join(f"{x:,.0f}".replace(",", ".") if x == int(x) else f"{x:g}".replace(".", ",") for x in map(float, daftar))
 
 
 def _kata(t, n=3):
@@ -727,42 +733,42 @@ def jaga(d, teks, m, tanggal, lain=(), dikonfirmasi=frozenset()):
         # G1 nilai benefit, minimum, qty bonus harus tertulis di surat (tabel rusak di OCR / angka karangan)
         angka = [x["nilai"] for x in b["komponen"]] + [k["min"]] + ([b["bonus"]["qty"]] if b["bonus"] else [])
         if bad := [x for x in angka if x is not None and not ada_di_teks(x, teks)]:
-            out.append(_flag("tidak_terbaca", "perlu_cek", r, f"angka {bad} tidak tertulis di teks surat; cocokkan dengan gambar surat"))
+            out.append(_flag("tidak_terbaca", "perlu_cek", r, f"angka {_tulis_angka(bad)} tidak ditemukan di teks surat. Lihat suratnya, lalu betulkan angkanya bila salah"))
         # G2 satuan BONUS harus sama dengan kutipan surat (URC "FREE 1 RENCENG" -> 1 PCS = nilai x12); satuan minimum sah dikonversi
         di_kutipan = {SATUAN[w] for w in _kata(r["sumber"]["kutipan"], 2) if w in SATUAN}
         s = ((b["bonus"] or {}).get("satuan") or "").upper()
         if s in SATUAN.values() and di_kutipan and s not in di_kutipan:
-            out.append(_flag("tidak_konsisten", "kritis", r, f"satuan bonus {s} tidak ada di kutipan surat ({', '.join(sorted(di_kutipan))})"))
+            out.append(_flag("tidak_konsisten", "kritis", r, f"satuan bonus {s}, padahal di surat {', '.join(sorted(di_kutipan))}. Betulkan Satuan bonus sesuai surat"))
         # G3 bonus barang tanpa minimum = bonus di setiap pembelian; hampir pasti 'beli N' hilang
         if (b["bonus"] or b["tipe"] == "bonus_barang") and not k["min"]:
-            out.append(_flag("anomali_angka", "kritis", r, "bonus barang tanpa minimum pembelian; isi 'beli N' dari surat"))
+            out.append(_flag("anomali_angka", "kritis", r, "bonus barang belum punya minimum pembelian. Isi Minimum sesuai surat (mis. beli 10)"))
         # G10 L23: paket isi beberapa SKU ditulis per SKU dalam PCS (DeepSeek menulis Priskila NPD "1 PAK", 14 Des 2026). Barang yang
         # memang dijual per pak dikenali dari potongannya (Gumindo 30gr "Rp800/PAK", satu-satunya PAK di Form Okt-Des 2026)
         if k["satuan"] == "PAK" and b["nominal_per"] != "pak":
-            out.append(_flag("tidak_konsisten", "perlu_cek", r, "ketentuan dalam PAK; paket isi beberapa SKU ditulis per SKU dalam PCS "
-                             "(L23), PAK hanya bila barangnya memang dijual per pak"))
+            out.append(_flag("tidak_konsisten", "perlu_cek", r, "ketentuan dalam PAK. Bila paketnya berisi beberapa SKU, tulis jumlah per SKU dalam PCS. "
+                             "Pakai PAK hanya bila barangnya memang dijual per pak"))
         # G4 kata kemasan di surat (SACHET/BOX/BTL/...) harus ada di nama master setiap kode terpilih (Fonterra BOX di program sachet)
         nama = r["barang"]["nama_di_surat"]
         for syn in KEMASAN:
             if syn & _kata(nama) and (salah := [kd for kd in r["barang"]["kode_barang"]
                                                 if not syn & _kata(" ".join(x["nama_barang"] for x in m.get(kd, [])))]):
-                out.append(_flag("tidak_konsisten", "perlu_cek", r, f"surat menyebut {'/'.join(sorted(syn & _kata(nama)))}, "
-                                 f"{len(salah)} kode bukan kemasan itu: {', '.join(salah[:5])}"))
+                out.append(_flag("tidak_konsisten", "perlu_cek", r, f"surat menyebut {'/'.join(sorted(syn & _kata(nama)))}, tetapi "
+                                 f"{len(salah)} kode barang bukan kemasan itu: {', '.join(salah[:5])}. Pastikan barang itu memang ikut program"))
     # G11 persen di teks yang tercetak = persen komponen yang dihitung; baris yang sudah disetujui pun dicek (teks bukan bagian fakta)
     for r in d["item_rules"]:
         b = r["benefit"]
         teks_persen = sorted(float(n.replace(",", ".")) for x in PERSEN.findall(re.sub(r"\([^)]*\)", "", b["teks_tampilan"] or "")) for n in re.findall(r"\d+(?:[.,]\d+)?", x))
         komponen = sorted(float(x["nilai"]) for x in b["komponen"] if x["satuan"] == "%")
         if teks_persen and teks_persen != komponen and (komponen or b["tipe"] == "diskon_persen"):
-            out.append(_flag("tidak_konsisten", "perlu_cek", r, f"tulisan \"{b['teks_tampilan']}\" berbeda dari diskon yang dihitung "
-                             f"({' + '.join(f'{n:g}%' for n in komponen) or 'kosong'}); samakan dengan surat"))
+            out.append(_flag("tidak_konsisten", "perlu_cek", r, f"Teks di Form \"{b['teks_tampilan']}\" berbeda dari diskon yang dihitung "
+                             f"({' + '.join(f'{n:g}%' for n in komponen) or 'belum diisi'}). Lihat surat, lalu betulkan Teks di Form atau persen diskonnya"))
     # G8 nama barang yang sama di surat harus memakai kode yang sama di semua barisnya (Priskila Body Mist 100ml: 6 vs 12 kode)
     grup = {}
     for r in d["item_rules"]:
         grup.setdefault(" ".join(r["barang"]["nama_di_surat"].upper().split()), []).append(r)
     for nm, rs in grup.items():
         if len({frozenset(r["barang"]["kode_barang"]) for r in rs if r["barang"]["kode_barang"]}) > 1:
-            out += [_flag("tidak_konsisten", "perlu_cek", r, f"'{nm[:40]}' dipetakan ke kode berbeda antar baris") for r in rs if r["rule_id"] not in sah]
+            out += [_flag("tidak_konsisten", "perlu_cek", r, f"'{nm[:40]}' memakai kode barang yang berbeda di baris lain. Cocokkan barangnya dengan surat") for r in rs if r["rule_id"] not in sah]
     # G9 L06: program yang periodenya selesai sebelum bulan proses (mis. Q3 di Summary Oktober) -> tanya; tanpa surat perpanjangan
     # dikeluarkan (URC 029/030 Okt 2026, pemilik 28 Okt). DeepSeek kadang memasukkannya walau referensi menyebutnya keluar.
     awal = date.fromisoformat(tanggal).replace(day=1)
@@ -774,27 +780,27 @@ def jaga(d, teks, m, tanggal, lain=(), dikonfirmasi=frozenset()):
         punya = [r for r in d["item_rules"] if r["program_id"] == pr["program_id"]]
         if selesai < awal and any(r["rule_id"] not in sah for r in punya):
             out.append({"jenis": "periode_lewat", "tingkat": "perlu_cek", "program_id": pr["program_id"], "rule_id": None,
-                        "pesan": f"Penjaga: periode {pr['no_surat']} berakhir {selesai.isoformat()}, sebelum bulan proses; L06: tanpa surat "
-                                 "perpanjangan keluarkan dari Summary bulan ini"})
+                        "pesan": f"Penjaga: periode {pr['no_surat']} sudah berakhir {selesai:%d-%m-%Y}, sebelum bulan proses. Bila tidak ada surat "
+                                 "perpanjangan, tekan Keluarkan program"})
     # G6 tenggat klaim dihitung kode, bukan model (model salah hitung hari)
     d["flags"] = [f for f in d["flags"] if f["jenis"] != "tenggat_dekat"]
     for pr in d["programs"]:
         t = pr["syarat_claim"]["batas_klaim_tanggal"]
         if t and (sisa := (date.fromisoformat(t) - date.fromisoformat(tanggal)).days) <= 30:
             out.append({"jenis": "tenggat_dekat", "tingkat": "kritis", "program_id": pr["program_id"], "rule_id": None,
-                        "pesan": f"Penjaga: batas klaim {t} tinggal {sisa} hari"})
+                        "pesan": f"Penjaga: batas klaim {date.fromisoformat(t):%d-%m-%Y} " + (f"tinggal {sisa} hari" if sisa > 0 else "hari ini" if not sisa else f"sudah lewat {-sisa} hari")})
     # G7 pembaca pemeriksa: fakta yang tidak dibaca sama oleh pemeriksa mana pun -> tanya; kode yang dimasukkan SEMUA pemeriksa
     # tetapi tidak oleh pembaca utama -> tanya (kemungkinan terlewat)
     if lain:
         dukung = set().union(*(fakta(x) for x in lain))
-        out += [_flag("tidak_konsisten", "perlu_cek", r, "tidak ada pembaca lain yang membaca sama (nilai/strata/barang)")
+        out += [_flag("tidak_konsisten", "perlu_cek", r, "bacaan lain atas surat ini berbeda (nilai, minimum, atau barangnya). Cocokkan baris ini dengan surat")
                 for r in rules if any(f not in dukung for f in fakta({"item_rules": [r]}))]
         semua = set.intersection(*({f[0] for f in fakta(x)} for x in lain))
         if dikonfirmasi:  # kode yang juga tidak ada di Summary yang disetujui = sudah diputuskan keluar; yang dulu ada lalu hilang tetap ditanya
             semua &= {f[0] for f in dikonfirmasi}
         if hilang := sorted(semua - {kd for r in d["item_rules"] for kd in r["barang"]["kode_barang"]}):
             out.append({"jenis": "tidak_konsisten", "tingkat": "perlu_cek", "program_id": None, "rule_id": None,
-                        "pesan": f"Penjaga: semua pembaca lain memasukkan {len(hilang)} kode yang tidak ada di hasil ini: {', '.join(hilang[:10])}"})
+                        "pesan": f"Penjaga: semua bacaan lain memuat {len(hilang)} kode barang yang tidak ada di hasil ini: {', '.join(hilang[:10])}. Pastikan barang itu memang tidak ikut program"})
     return out
 
 
@@ -809,18 +815,18 @@ async def ekstrak(principal, berkas_raw, master, tanggal, dikonfirmasi=frozenset
     for nama, raw in berkas_raw:
         raw = summary_mistral.foto_ke_pdf(raw)
         if len(raw) > 20 * 1024 * 1024:
-            raise ValueError(f"{nama}: maksimal 20 MB")
+            raise ValueError(f"{nama}: ukuran berkas paling besar 20 MB")
         try:
             with fitz.open(stream=raw, filetype="pdf") as doc:
                 if doc.needs_pass:
-                    raise ValueError(f"{nama}: PDF terkunci; unggah salinan tanpa kata sandi")
+                    raise ValueError(f"{nama}: PDF ini memakai kata sandi. Unggah salinan tanpa kata sandi")
                 if not 1 <= doc.page_count <= maks:
-                    raise ValueError(f"{nama}: PDF harus berisi 1-{maks} halaman")
+                    raise ValueError(f"{nama}: PDF harus berisi 1 sampai {maks} halaman")
                 gambar = [summary_ai.png_halaman(pg, 130) for pg in doc]
         except ValueError:
             raise
         except Exception:
-            raise ValueError(f"{nama}: PDF rusak atau tidak dapat dibaca") from None
+            raise ValueError(f"{nama}: PDF rusak atau tidak bisa dibaca") from None
         berkas.append({"nama": nama, "raw": raw, "gambar": gambar})
     if not berkas or not master:
         raise ValueError("Unggah surat program dan pilih master principal yang berisi barang")
@@ -863,7 +869,7 @@ async def ekstrak(principal, berkas_raw, master, tanggal, dikonfirmasi=frozenset
     utama["flags"] += baru + [_flag_lampiran(b["nama"], b["lampiran"]) for b in berkas if b["lampiran"]]
     if tumbang:  # hasil tetap dipakai, tetapi peninjau tahu pengecekannya berkurang
         utama["flags"].append({"jenis": "tidak_konsisten", "tingkat": "perlu_cek", "program_id": None, "rule_id": None, "pesan":
-                               f"Penjaga: {len(tumbang)} dari {len(calon)} bacaan gagal ({', '.join(n for n, _ in tumbang)}); "
-                               + ("sisanya dibaca model yang sama, jadi kesalahan yang sama tidak akan ketahuan. " if len(sisa_model) == 1 else "")
+                               f"Penjaga: {len(tumbang)} dari {len(calon)} bacaan gagal ({', '.join(n for n, _ in tumbang)}). "
+                               + ("Sisanya dibaca model yang sama, jadi salah baca yang sama tidak akan ketahuan. " if len(sisa_model) == 1 else "")
                                + "Cocokkan hasil ini dengan surat atau baca ulang."})
     return samakan_tulisan(rapikan(utama, kode), m, contoh)
