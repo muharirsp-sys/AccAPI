@@ -139,9 +139,9 @@ export default function TabKoordinat() {
                 {load.status === "galat" && <ErrorState title="Ringkasan koordinat gagal dimuat" message={load.error} onRetry={muatUlang} />}
                 {ringkasan && (
                     <KeyValues items={[
-                        ["Toko JKS aktif", <span key="j" className="fi-tnum">{ringkasan.tokoJks}</span>],
-                        ["Sudah berkoordinat", <span key="b" className="fi-tnum">{ringkasan.berKoordinat}</span>],
-                        ["Belum berkoordinat", <span key="n" className="fi-tnum">{belum}</span>],
+                        ["Toko JKS aktif", <span key="j" className="fi-tnum">{ringkasan.tokoJks.toLocaleString("id-ID")}</span>],
+                        ["Sudah berkoordinat", <span key="b" className="fi-tnum">{ringkasan.berKoordinat.toLocaleString("id-ID")}</span>],
+                        ["Belum berkoordinat", <span key="n" className="fi-tnum">{belum.toLocaleString("id-ID")}</span>],
                     ]} />
                 )}
                 </div>
