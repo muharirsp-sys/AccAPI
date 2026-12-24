@@ -385,29 +385,43 @@ Finance Payment:
      -> writeOffAudit()
 ```
 
-### 4. Claim Workflow — Input, Dokumen, Pembayaran
+### 4. Claim Workflow — Input, Tax, Dokumen, Pembayaran
 ```
+Satu klaim (claim_workflow) = banyak berkas (claim_submission, satu No Claim). Status, kunci edit, Tax, dokumen, pembayaran, dan penutupan
+mengikuti BERKAS (owner 24 Des 2026, Q236): empat berkas bisa jalan selagi satu tertinggal di Draf. claim_workflow.status SELALU diturunkan
+(deriveWorkflowAggregateStatus). Setiap transaksi klaim dimulai lockClaimWorkflow (uji lib/route-lock-order.test.ts).
+
 UI: ClaimWorkflow detail page (/claim-workflow/[id])
   -> GET /api/claim-workflow/[id]
-     -> requireClaimSession() — lib/claim-workflow/access.ts
-     -> canActorReadClaimWorkflow(actor)
-     -> db.select(claimWorkflow + items + payments + submissions)
+     -> requireClaimSession() + claim_workflow.view
+     -> muatBerkas() — lib/claim-workflow/berkas-db.ts: berkas + item + tahap/riwayat Tax + alasan tertahan (isi, dokumen, siap) + alasanPutus
 
 Input item klaim:
-  -> PATCH /api/claim-workflow/[id]/items/[itemId]
-     -> validateClaimItem() — lib/claim-workflow/calculations.ts
-     -> db.update(claimWorkflowItem)
+  -> PATCH /api/claim-workflow/[id]/items/[itemId]   (berkas Draft/Need Revision; versi item wajib)
+     -> calculateClaimAmount() -> update item -> kosongkanDokumenBerkas() -> recalc berkas + klaim; PDF lama dihapus sesudah commit
 
-Generate Surat Klaim (PDF):
-  -> POST /api/claim-workflow/[id]/claim-letter
-     -> buildClaimLetterPdf() — lib/claim-workflow/pdf.ts [pdf-lib]
-     -> writeFile() ke runtime/claim-workflow/letters/
-     -> db.update(claimWorkflow, { claimLetterPdfPath })
+Pemeriksaan Tax (owner 6 Nov + 24 Des 2026, Q236/Q237; 0067_claim_tax_review.sql SEBELUM image):
+  -> POST /api/claim-workflow/[id]/tax { action: kirim|setujui|kembalikan, berkas: [{ id, sidik }], note? }
+     -> kirim = claim_workflow.update; setujui/kembalikan = claim_workflow.tax_review (kapabilitas dicentang satu per satu, grup Tax)
+     -> aksiTax() — lib/claim-workflow/tax-db.ts, di bawah kunci klaim: sidik harus cocok dengan isi sekarang (409 CLAIM_TAX_BERUBAH)
+     -> putusan ditolak 403 untuk peran admin/claim, pemegang kunci pengelola klaim, pengirim, dan pengubah pajak berkas itu
+     -> INSERT claim_tax_review (append-only; satu putusan per versi) + claim_audit_log tax_*
+  Wajib Tax = ber-PPN/PPh, ATAU pernah dikirim ke Tax, ATAU memuat item yang pernah dikirim (pajak dinolkan tetap diperiksa).
+  Tahap tidak disimpan: tahapTax() menghitungnya dari kejadian + sidik isi sekarang, jadi isi yang berubah langsung terkunci lagi.
+
+Buat dokumen (satu-satunya pintu):
+  -> POST /api/claim-workflow/[id]/documents/generate-all
+     -> buatDokumenBerkas(): surat, ringkasan, kwitansi tiap berkas yang boleh -> { dibuat, tertahan: [{ submissionId, alasan }] }
+     -> file runtime/claim-workflow/{klaim}/submissions/{berkas}/…; jalur di claim_submission (kolom PDF di claim_workflow tidak dipakai lagi)
+  -> GET .../{claim-letter,summary,receipt} (gabungan, dirakit saat diunduh) dan .../submissions/[sid]/{…}; berkas terkunci Tax = 409
+
+Status berkas:
+  -> POST /api/claim-workflow/[id]/status { action, submissionIds, note? } -> ubahStatusBerkas() memakai claimWorkflowTransitions
+     siap = No Claim + isi + lolos Tax + tiga PDF; satu berkas ditolak = tidak satu pun berubah; kembali ke draf menghapus PDF berkas itu
 
 Record pembayaran dari principal:
-  -> POST /api/claim-workflow/[id]/payments
-     -> db.insert(claimPayment)
-     -> recalculateTotals() -> db.update(claimWorkflow, { totalPaid, remainingAmount })
+  -> POST /api/claim-workflow/[id]/submissions/[sid]/payments (klaim satu berkas: /[id]/payments)
+     -> db.insert(claimPayment) -> recalcSubmissionPaymentTotals() -> recalcWorkflowAggregateWithPayments()
 ```
 
 ### 5. Accurate ERP Sync & Proxy
@@ -1345,22 +1359,26 @@ AccAPI/_github_clean/
 
 | File | Fungsi Utama | Peran |
 |---|---|---|
-| `lib/claim-workflow/access.ts` | `requireClaimSession`, `canActorReadClaimWorkflow`, `canActorWriteClaimWorkflow` | Resolver session klaim, gate baca/tulis workflow |
-| `lib/claim-workflow/calculations.ts` | `calcClaimItemTotals`, `recalcWorkflowTotals` | Hitung DPP/PPN/PPh/nilaiKlaim per item dan agregasi workflow |
-| `lib/claim-workflow/pdf.ts` | `buildClaimLetterPdf` | Generate surat klaim ke principal (pdf-lib) |
-| `lib/claim-workflow/pdf-summary.ts` | `buildClaimSummaryPdf` | Generate rekapitulasi klaim (pdf-lib) |
-| `lib/claim-workflow/pdf-receipt.ts` | `buildClaimReceiptPdf` | Generate kwitansi penerimaan klaim (pdf-lib) |
-| `lib/claim-workflow/reports.ts` | `getOutstandingReport`, `getPaidReport`, `getSummaryReport` | Query laporan klaim (outstanding/paid/summary) |
-| `lib/claim-workflow/submissions.ts` | `createDefaultSubmission`, `backfillDefaultSubmission` | Helper Multi No Claim: satu workflow bisa banyak submission |
-| `lib/claim-workflow/document-paths.ts` | `buildSubmissionDocumentFilePath` | Resolver path file dokumen per submission |
-| `lib/claim-workflow/no-claim-rules.ts` | `validateNoClaimAssignment` | Validasi aturan bisnis penugasan No Claim |
-| `lib/claim-workflow/off-finance-gate.ts` | `checkOffFinanceGate` | Gate: OPC harus sudah Paid sebelum klaim bisa Close |
-| `app/api/claim-workflow/route.ts` | `GET` | Daftar workflow (cursor pagination, filter status/principal) |
-| `app/api/claim-workflow/[id]/route.ts` | `GET`, `PATCH` | Detail + update workflow |
-| `app/api/claim-workflow/[id]/claim-letter/route.ts` | `POST`, `GET` | Generate + serve PDF surat klaim |
-| `app/api/claim-workflow/[id]/payments/route.ts` | `GET`, `POST` | Daftar + tambah pembayaran dari principal |
-| `app/api/claim-workflow/[id]/submissions/` | routes | Multi-submission: CRUD + dokumen per submission (Phase R7+) |
-| `app/api/claim-workflow/reports/` | routes | Laporan + export Excel outstanding/paid/summary |
+| `lib/claim-workflow/access.ts` | `requireClaimSession`, `canActorReadClaimWorkflow`, `jawabGalatKlaim`, `jawabPdf` | Aktor klaim (manager = admin), gate baca, jawaban galat berkode dan PDF |
+| `lib/claim-workflow/tax.ts` | `wajibTax`, `tahapTax`, `teksSidik`, `alasanTaxDokumen`, `alasanBukanPemeriksa`, `bedaIsi` | Aturan Tax murni (dipakai server dan layar); uji `tax.test.ts` |
+| `lib/claim-workflow/tax-db.ts` | `aksiTax`, `antreanTax`, `pelakuBerkas` | Kirim/setujui/kembalikan di bawah kunci klaim, antrean Tax; uji Postgres `tax-pg.test.ts` |
+| `lib/claim-workflow/berkas-db.ts` | `muatBerkas`, `ubahStatusBerkas`, `buatDokumenBerkas`, `bacaDokumen`, `kosongkanDokumenBerkas` | Status dan dokumen per berkas, alasan tertahan |
+| `lib/claim-workflow/calculations.ts` | `calculateClaimAmount`, `calculateRemainingAmount`, `recalcPaymentTotals` | Hitung DPP/PPN/PPh/nilai klaim per item dan sisa bayar |
+| `lib/claim-workflow/pdf.ts` | `buildClaimLetterPdf` | Gambar surat klaim satu berkas (pdf-lib) |
+| `lib/claim-workflow/pdf-summary.ts` | `buildClaimSummaryPdf` | Gambar ringkasan satu berkas (pdf-lib) |
+| `lib/claim-workflow/pdf-receipt.ts` | `buildClaimReceiptPdf`, `buildCombinedClaimReceiptPdf` | Gambar kwitansi satu berkas / gabungan empat per halaman (pdf-lib) |
+| `lib/claim-workflow/reports.ts` | `buildSummaryReport`, `buildPaidReport`, `buildOutstandingReport` | Laporan klaim per berkas + CSV; Summary memuat kolom Status Tax |
+| `lib/claim-workflow/submissions.ts` | `lockClaimWorkflow`, `deriveWorkflowAggregateStatus`, `recalcWorkflowAggregateWithPayments` | Kunci klaim, total berkas, dan status klaim turunan |
+| `lib/claim-workflow/document-paths.ts` | `buildSubmissionDocumentFilePath`, `isPathInsideClaimDocumentRoot` | Lokasi file dokumen per berkas |
+| `lib/claim-workflow/no-claim-rules.ts` | `resolveNoClaimRule`, `buildNoClaimForPrinciple`, `validateNoClaimTemplate` | Pola No Claim per principal |
+| `lib/claim-workflow/off-finance-gate.ts` | `getOffFinanceGateForNoClaim` | Gate: OPC harus sudah Paid sebelum No Claim diisi |
+| `app/api/claim-workflow/route.ts` | `GET` | Daftar klaim + ringkasan berkas + antrean `taxMenunggu` |
+| `app/api/claim-workflow/[id]/route.ts` | `GET` | Detail klaim per berkas |
+| `app/api/claim-workflow/[id]/{status,tax,documents/generate-all}/route.ts` | `POST` | Status, pemeriksaan Tax, dan dokumen per berkas |
+| `app/api/claim-workflow/[id]/{claim-letter,summary,receipt}/route.ts` | `GET` | Unduh PDF gabungan |
+| `app/api/claim-workflow/[id]/payments/route.ts` | `GET`, `POST` | Pembayaran klaim satu berkas |
+| `app/api/claim-workflow/[id]/submissions/` | routes | Berkas: buat, No Claim, pindah item, unduh PDF, pembayaran, tutup |
+| `app/api/claim-workflow/reports/` | routes | Laporan + ekspor CSV outstanding/paid/summary |
 
 ### Accurate ERP Integration
 
@@ -1484,7 +1502,8 @@ claim_workflow (offBatchId -> off_batch.id) [1:1 unique]
   ├── claim_audit_log (claimWorkflowId)
   └── claim_submission (claimWorkflowId) [1:N, Phase R7+]
         ├── claim_workflow_item.claimSubmissionId
-        └── claim_payment.claimSubmissionId
+        ├── claim_payment.claimSubmissionId
+        └── claim_tax_review (claimSubmissionId, versi, jenis) [append-only, 0067: kirim + isi | setujui | kembalikan]
 
 sync_state [checkpoint per modul]
 item [cache Accurate items]
@@ -1706,7 +1725,7 @@ Status Lifecycle wave:
 |---|---|
 | `sqlite.db` | Snapshot/sumber migrasi dan rollback SQLite lama; bukan runtime route Next.js setelah D4 |
 | `runtime/off-program-control/` | PDF pengajuan OPC |
-| `runtime/claim-workflow/` | PDF surat klaim, summary, kwitansi, per-submission |
+| `runtime/claim-workflow/` | PDF surat klaim, ringkasan, kwitansi per berkas; dihapus saat isi/No Claim berkas berubah atau kembali ke draf |
 | `runtime_logs/` | Log runtime (dipakai Python backend) |
 | `data/uploads/kasir-bukti/` | Bukti setoran Transfer Kasir (K2a; `<uuid>.<jpg\|png\|pdf>`, volume data frontend, retensi permanen — cron cleanup-uploads tidak menyentuh) |
 | `webhook_events.log` | Log event webhook Accurate (append-only) |

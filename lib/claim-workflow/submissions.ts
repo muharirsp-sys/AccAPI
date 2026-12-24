@@ -1,32 +1,11 @@
 /*
- * Tujuan: Helper untuk Phase R7a/R7b — Multi No Claim + Direct Claim
- *         Source. R7a hanya pure mapping helper (backfill); R7b menambah
- *         DB-aware helper untuk submission CRUD dan recalc aggregate.
- * Caller:
- *   - scripts/migrate-r7a-default-submission.mjs (R7a, via duplicated
- *     plain JS — file ini tetap source of truth secara konsep).
- *   - app/api/claim-workflow/[id]/submissions/* (R7b dan ke depan).
- *   - app/api/claim-workflow/[id]/items/[itemId]/route.ts (R7b — recalc
- *     submission setelah edit pajak item).
- *   - app/api/claim-workflow/[id]/no-claim/route.ts (R7b — sync ke
- *     default submission saat single-submission compatibility flow).
- * Dependensi: drizzle-orm, db schema. Helper tetap aman dipanggil baik
- *             di luar maupun di dalam transaksi.
- * Side Effects:
- *   - Pure mapping (`buildDefaultSubmissionFromWorkflow`,
- *     `getDefaultSubmissionScopeLabel`) → tidak ada.
- *   - DB-aware helpers menulis ke `claim_submission`,
- *     `claim_workflow_item.claim_submission_id`,
- *     `claim_payment.claim_submission_id`, dan
- *     `claim_workflow.{totalDpp,totalPpn,totalPph,totalClaim,totalPaid,
- *     remainingAmount,aggregateStatus}`.
- *
- * Catatan kunci:
- * - Recalc selalu memakai data fresh dari DB (bukan cache cross-call).
- * - Helper TIDAK mengubah `claim_workflow.status`. Status workflow tetap
- *   menjadi source-of-truth display sampai R7e. `aggregate_status` boleh
- *   dimirror dari `status` workflow saat ini.
- * - Helper TIDAK menyentuh PDF / payment route behavior — itu R7c/R7d.
+ * Tujuan: Berkas klaim (`claim_submission`, satu No Claim) dan status klaim yang diturunkan darinya. Status, kunci edit, dokumen, dan pembayaran
+ *   berlaku per berkas (owner 24 Des 2026, Q236): sebagian berkas bisa jalan selagi yang lain tertinggal di Draf.
+ * Caller: app/api/claim-workflow/**, lib/claim-workflow/{berkas-db,tax-db}.ts, lib/off-program-control (lewat rute from-off-batch).
+ * Main Functions: lockClaimWorkflow (selalu pernyataan pertama transaksi), getActiveSubmissions, recalcSubmissionTotals, recalcSubmissionPaymentTotals,
+ *   deriveWorkflowAggregateStatus, recalcWorkflowAggregateWithPayments (satu-satunya penulis status klaim selain saat dibuat dan ditutup).
+ * Side Effects: menulis claim_submission, claim_workflow_item.claim_submission_id, claim_payment.claim_submission_id, dan cache total + status claim_workflow.
+ * Catatan: recalc selalu membaca data segar dari DB; berkas kosong (tanpa item dan nilai) tidak ikut menentukan status klaim.
  */
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
@@ -39,7 +18,6 @@ import {
 } from "@/db/schema";
 import {
     calculateRemainingAmount,
-    derivePaymentStatus,
     recalcPaymentTotals,
 } from "./calculations";
 import {
@@ -160,7 +138,7 @@ export function isActiveSubmission(submission: {
  */
 export async function getActiveSubmissions(
     workflowId: string,
-    executor: DbExecutor = db,
+    executor: Pick<typeof db, "select"> = db,
 ): Promise<Array<ClaimSubmissionRow & { itemCount: number }>> {
     // Fetch submissions dengan item count via subquery
     const submissions = await executor
@@ -316,77 +294,6 @@ export async function recalcSubmissionTotals(
 }
 
 /**
- * Recalc cache totals di `claim_workflow` dari sum semua submissions.
- *
- * Untuk R7b:
- * - totalDpp/totalPpn/totalPph/totalClaim → sum submissions.
- * - totalPaid/remainingAmount → tetap pakai workflow level (cache lama)
- *   karena payment masih workflow-level. Akan diganti di R7d.
- * - aggregateStatus → mirror dari workflow.status saat ini. Akan
- *   menjadi derived (aggregate dari submission status) di R7e.
- *
- * Tidak mengubah `claim_workflow.status` supaya behavior route existing
- * (mark_ready, submit_to_principal, payment, close) tidak berubah.
- */
-export async function recalcWorkflowAggregateFromSubmissions(
-    executor: DbExecutor,
-    workflowId: string,
-    now: Date = new Date(),
-): Promise<{
-    totalDpp: number;
-    totalPpn: number;
-    totalPph: number;
-    totalClaim: number;
-    submissionCount: number;
-}> {
-    const [aggregate] = await executor
-        .select({
-            totalDpp: sql<number>`COALESCE(SUM(${claimSubmission.totalDpp}), 0)`,
-            totalPpn: sql<number>`COALESCE(SUM(${claimSubmission.totalPpn}), 0)`,
-            totalPph: sql<number>`COALESCE(SUM(${claimSubmission.totalPph}), 0)`,
-            totalClaim: sql<number>`COALESCE(SUM(${claimSubmission.totalClaim}), 0)`,
-            submissionCount: sql<number>`COUNT(*)`,
-        })
-        .from(claimSubmission)
-        .where(eq(claimSubmission.claimWorkflowId, workflowId));
-
-    const totalDpp = Number(aggregate?.totalDpp || 0);
-    const totalPpn = Number(aggregate?.totalPpn || 0);
-    const totalPph = Number(aggregate?.totalPph || 0);
-    const totalClaim = Number(aggregate?.totalClaim || 0);
-    const submissionCount = Number(aggregate?.submissionCount || 0);
-
-    // Ambil totalPaid + status existing untuk mempertahankan
-    // remainingAmount (workflow level, R3) dan mirror aggregate_status.
-    const [workflow] = await executor
-        .select({
-            totalPaid: claimWorkflow.totalPaid,
-            status: claimWorkflow.status,
-        })
-        .from(claimWorkflow)
-        .where(eq(claimWorkflow.id, workflowId));
-    const totalPaid = Number(workflow?.totalPaid || 0);
-
-    await executor
-        .update(claimWorkflow)
-        .set({
-            totalDpp,
-            totalPpn,
-            totalPph,
-            totalClaim,
-            // remainingAmount tetap pakai formula R3 dengan totalPaid
-            // existing supaya kompat dengan route payment yang akan
-            // tetap menulis cache ini sampai R7d.
-            remainingAmount: calculateRemainingAmount(totalClaim, totalPaid),
-            aggregateStatus: workflow?.status ?? null,
-            updatedAt: now,
-        })
-        .where(eq(claimWorkflow.id, workflowId));
-
-    return { totalDpp, totalPpn, totalPph, totalClaim, submissionCount };
-}
-
-/**
  * Pastikan submission tertentu memang milik workflow yang dimaksud.
  * Throw error dengan kode standar bila tidak. Caller route diharapkan
  * meng-catch dan map ke 404/409.
@@ -413,19 +320,6 @@ export async function assertSubmissionBelongsToWorkflow(
         });
     }
     return row;
-}
-
-/**
- * Cek apakah workflow + submission saat ini editable untuk operasi R7b
- * (create submission, assign item, edit scope/noClaim). Editable bila
- * workflow status `Draft` atau `Need Revision`. Lebih ketat dari window
- * existing untuk menghindari interaksi dengan dokumen/payment.
- */
-export function isSubmissionEditableWorkflowStatus(status: string): boolean {
-    return (
-        status === claimSubmissionStatuses.draft ||
-        status === claimSubmissionStatuses.needRevision
-    );
 }
 
 // =============================================================================
@@ -538,21 +432,15 @@ export async function recalcSubmissionPaymentTotals(
 }
 
 /**
- * Derive workflow aggregate status dari semua submissions.
- *
- * Aturan (konservatif):
- *   - 0 submission        → fallback ke current workflow status (caller decide).
- *   - all submissions Closed                       → Closed
- *   - all submissions in {Paid, Closed} dan ≥1 Paid → Paid
- *   - any submission Partially Paid                → Partially Paid
- *   - any submission Submitted to Principal/Paid   → Submitted to Principal
- *     (workflow tidak Paid karena ada submission belum lunas)
- *   - all submissions Ready to Submit              → Ready to Submit
- *   - any submission Need Revision                 → Need Revision
- *   - else → Draft
- *
- * Workflow tidak boleh `Closed` kecuali semua submission Closed.
- * Workflow tidak boleh `Paid` kalau ada submission yang belum Paid/Closed.
+ * Status klaim dari status berkas aktifnya (aturan pertama yang cocok):
+ *   - tanpa berkas aktif               → `fallback` (status sekarang)
+ *   - semua Closed                     → Closed
+ *   - semua Paid/Closed                → Paid
+ *   - ada Partially Paid               → Partially Paid
+ *   - ada yang sudah di principal (Submitted, Paid, Closed) → Submitted to Principal, walau berkas lain masih Draf
+ *   - semua Ready to Submit            → Ready to Submit
+ *   - ada Need Revision                → Need Revision
+ *   - lainnya                          → Draft
  */
 export function deriveWorkflowAggregateStatus(
     submissions: ReadonlyArray<Pick<ClaimSubmissionRow, "status">>,
@@ -572,7 +460,8 @@ export function deriveWorkflowAggregateStatus(
     }
     if (
         statuses.includes(claimWorkflowStatuses.submittedToPrincipal) ||
-        statuses.includes(claimWorkflowStatuses.paid)
+        statuses.includes(claimWorkflowStatuses.paid) ||
+        statuses.includes(claimWorkflowStatuses.closed)
     ) {
         return claimWorkflowStatuses.submittedToPrincipal;
     }
@@ -586,20 +475,8 @@ export function deriveWorkflowAggregateStatus(
 }
 
 /**
- * Recalc cache workflow totals dari payments + recalc aggregate status
- * dari submissions. Phase R7d-onwards: workflow.totalPaid /
- * remainingAmount / status di-derive dari sum submissions.
- *
- * Helper ini menggantikan `recalcWorkflowAggregateFromSubmissions` saat
- * payment recalc juga dibutuhkan. Behavior:
- *   - totalDpp/Ppn/Pph/Claim → sum submissions.
- *   - totalPaid → sum submission.totalPaid.
- *   - remainingAmount = max(totalClaim - totalPaid, 0).
- *   - aggregateStatus → derive dari submissions.
- *   - status workflow → derive dari submissions HANYA bila berada di
- *     payment-derived window atau Closed (jangan ubah Draft → Paid).
- *
- * Tidak menyentuh `submitted_to_principal_at` workflow.
+ * Hitung ulang cache klaim dari berkas aktifnya: total, pembayaran, sisa, No Claim (klaim satu berkas), dan status (`status` = `aggregateStatus`, lihat deriveWorkflowAggregateStatus).
+ * Dipanggil sesudah setiap perubahan isi, status, atau pembayaran berkas, di bawah lockClaimWorkflow.
  */
 export async function recalcWorkflowAggregateWithPayments(
     executor: DbExecutor,
@@ -617,18 +494,7 @@ export async function recalcWorkflowAggregateWithPayments(
     workflowStatus: string;
     workflowStatusChanged: boolean;
 }> {
-    const submissions = await executor
-        .select({
-            id: claimSubmission.id,
-            status: claimSubmission.status,
-            totalDpp: claimSubmission.totalDpp,
-            totalPpn: claimSubmission.totalPpn,
-            totalPph: claimSubmission.totalPph,
-            totalClaim: claimSubmission.totalClaim,
-            totalPaid: claimSubmission.totalPaid,
-        })
-        .from(claimSubmission)
-        .where(eq(claimSubmission.claimWorkflowId, workflowId));
+    const submissions = await getActiveSubmissions(workflowId, executor);
 
     const totalDpp = submissions.reduce((acc, s) => acc + Number(s.totalDpp || 0), 0);
     const totalPpn = submissions.reduce((acc, s) => acc + Number(s.totalPpn || 0), 0);
@@ -636,24 +502,18 @@ export async function recalcWorkflowAggregateWithPayments(
     const totalClaim = submissions.reduce((acc, s) => acc + Number(s.totalClaim || 0), 0);
     const totalPaid = submissions.reduce((acc, s) => acc + Number(s.totalPaid || 0), 0);
     const remainingAmount = calculateRemainingAmount(totalClaim, totalPaid);
-    const aggregateStatus = deriveWorkflowAggregateStatus(submissions);
-
     const [workflow] = await executor
         .select({ status: claimWorkflow.status })
         .from(claimWorkflow)
         .where(eq(claimWorkflow.id, workflowId));
     const previousStatus = workflow?.status ?? claimWorkflowStatuses.draft;
 
-    // Hanya update workflow.status bila currentStatus sudah di derived
-    // window (Submitted to Principal / Partially Paid / Paid / Closed).
-    // Workflow Draft / Ready to Submit / Need Revision biarkan untuk
-    // dikontrol oleh status route — payment recalc tidak boleh mendorong
-    // workflow ke Paid bila itemnya belum Submitted.
-    const inDerivedWindow =
-        previousStatus === claimWorkflowStatuses.submittedToPrincipal ||
-        previousStatus === claimWorkflowStatuses.partiallyPaid ||
-        previousStatus === claimWorkflowStatuses.paid;
-    const nextStatus = inDerivedWindow ? aggregateStatus : previousStatus;
+    const aggregateStatus = deriveWorkflowAggregateStatus(submissions, previousStatus);
+    // Klaim yang tinggal satu berkas (mis. semua digabung ke satu No Claim) dibayar dan ditutup lewat rute klaim, yang membaca No Claim klaim.
+    const nomor = await executor
+        .select({ noClaim: claimSubmission.noClaim, noClaimAssignedAt: claimSubmission.noClaimAssignedAt, noClaimAssignedBy: claimSubmission.noClaimAssignedBy })
+        .from(claimSubmission)
+        .where(eq(claimSubmission.claimWorkflowId, workflowId));
 
     await executor
         .update(claimWorkflow)
@@ -665,7 +525,8 @@ export async function recalcWorkflowAggregateWithPayments(
             totalPaid,
             remainingAmount,
             aggregateStatus,
-            status: nextStatus,
+            status: aggregateStatus,
+            ...(nomor.length === 1 ? nomor[0] : {}),
             updatedAt: now,
         })
         .where(eq(claimWorkflow.id, workflowId));
@@ -679,25 +540,7 @@ export async function recalcWorkflowAggregateWithPayments(
         remainingAmount,
         submissionCount: submissions.length,
         aggregateStatus,
-        workflowStatus: nextStatus,
-        workflowStatusChanged: nextStatus !== previousStatus,
+        workflowStatus: aggregateStatus,
+        workflowStatusChanged: aggregateStatus !== previousStatus,
     };
-}
-
-/**
- * Cek apakah workflow ini "single-submission". Dipakai oleh route legacy
- * payment / close untuk decide apakah proxy ke default submission atau
- * 409. Kembalikan submissionId tunggal bila ada, atau null bila multi /
- * tidak ada.
- */
-export async function getSingleSubmissionId(
-    executor: DbExecutor,
-    workflowId: string,
-): Promise<string | null> {
-    const rows = await executor
-        .select({ id: claimSubmission.id })
-        .from(claimSubmission)
-        .where(eq(claimSubmission.claimWorkflowId, workflowId));
-    if (rows.length !== 1) return null;
-    return rows[0].id;
 }

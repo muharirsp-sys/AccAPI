@@ -1,6 +1,12 @@
+/*
+ * Tujuan: Buat klaim dari satu pengajuan OFF yang disetujui OM: satu berkas (No Claim) per item, urut seperti item pengajuannya. Izin: claim_workflow.create.
+ * Caller: halaman OFF Program Control (tim Klaim).
+ * Main Functions: POST { ppnRate?, pphRate?, note? }. Hanya item beban CL; semua DM = 409 SEMUA_BEBAN_DISTRIBUTOR; klaim sudah ada = 409.
+ * Side Effects: INSERT claim_workflow, claim_submission, claim_workflow_item, claim_audit_log dalam satu transaksi.
+ */
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
     claimAuditLog,
@@ -22,7 +28,7 @@ import {
 } from "@/lib/claim-workflow";
 import { requirePermissionH } from "@/lib/rbac/resolve";
 import { bebanItem } from "@/lib/off-program-control/constants";
-import { recalcWorkflowAggregateFromSubmissions } from "@/lib/claim-workflow/submissions";
+import { recalcWorkflowAggregateWithPayments } from "@/lib/claim-workflow/submissions";
 
 type Context = { params: Promise<{ offBatchId: string }> };
 
@@ -111,7 +117,8 @@ export async function POST(request: NextRequest, context: Context) {
         const semuaItem = await db
             .select()
             .from(offBatchItem)
-            .where(eq(offBatchItem.batchId, offBatchId));
+            .where(eq(offBatchItem.batchId, offBatchId))
+            .orderBy(asc(offBatchItem.itemNo), asc(offBatchItem.rowNo));
         // Item DM: tetap beban principal, tetapi dananya sudah disimpan di distributor, jadi tidak diklaim (owner 3 & 5 Nov 2026).
         const offItems = semuaItem.filter((item) => bebanItem(item.beban) === "CL");
         if (offItems.length === 0) {
@@ -122,9 +129,11 @@ export async function POST(request: NextRequest, context: Context) {
             }, { status: 409 });
         }
         const now = new Date();
+        // Berkas dan item dibaca menurut created_at; selisih 1 md menjaga urutannya = urutan item pengajuan.
+        const urut = (i: number) => new Date(now.getTime() + i);
         const workflowId = randomUUID();
         const submissionByOffItemId = new Map<string, string>();
-        const submissions = offItems.map((item) => {
+        const submissions = offItems.map((item, i) => {
             const amount = calculateClaimAmount(Number(item.nominal || 0), ppnRate, pphRate);
             const submissionId = randomUUID();
             submissionByOffItemId.set(item.id, submissionId);
@@ -157,11 +166,11 @@ export async function POST(request: NextRequest, context: Context) {
                 closedBy: null,
                 closeNote: null,
                 createdBy: actor.id,
-                createdAt: now,
+                createdAt: urut(i),
                 updatedAt: now,
             };
         });
-        const items = offItems.map((item) => {
+        const items = offItems.map((item, i) => {
             const amount = calculateClaimAmount(Number(item.nominal || 0), ppnRate, pphRate);
             return {
                 id: randomUUID(),
@@ -175,7 +184,7 @@ export async function POST(request: NextRequest, context: Context) {
                 ...amount,
                 status: claimWorkflowStatuses.draft,
                 note: null,
-                createdAt: now,
+                createdAt: urut(i),
                 updatedAt: now,
             };
         });
@@ -228,7 +237,7 @@ export async function POST(request: NextRequest, context: Context) {
             if (items.length > 0) {
                 await tx.insert(claimWorkflowItem).values(items);
             }
-            await recalcWorkflowAggregateFromSubmissions(tx, workflowId, now);
+            await recalcWorkflowAggregateWithPayments(tx, workflowId, now);
             await tx.insert(claimAuditLog).values({
                 id: randomUUID(),
                 claimWorkflowId: workflowId,

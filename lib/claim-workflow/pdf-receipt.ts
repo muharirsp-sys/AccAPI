@@ -1,27 +1,12 @@
 /*
- * Tujuan: Builder Kwitansi Claim PDF — kwitansi pengajuan klaim ke
- *         principal (PRE-submission, BUKAN payment receipt dari principal).
- *         File aktif tunggal per workflow, disimpan di
- *         `runtime/claim-workflow/receipts/`.
- * Caller: `app/api/claim-workflow/[id]/receipt/route.ts`.
- * Dependensi: pdf-lib, helper terbilangRupiah dari OFF.
- * Main Functions: generateClaimReceiptPdf.
- * Side Effects: Menulis file PDF ke disk dan return path absolut + buffer.
- *
- * Catatan: Phase R2 sengaja tidak menunggu claim_payment. Kwitansi ini
- * dipasangkan dengan Claim Letter dan Summary saat dikirim ke principal
- * sebagai paket dokumen klaim. Lihat docs/CLAIM_WORKFLOW_AI_CONTEXT.md.
+ * Tujuan: Gambar kwitansi pengajuan klaim ke principal (sebelum dibayar, bukan bukti bayar dari principal): satu berkas per lembar A4, atau gabungan
+ *   klaim empat per halaman A4 mendatar.
+ * Caller: lib/claim-workflow/berkas-db.ts (buatDokumenBerkas, bacaDokumen). Dependensi: pdf-lib, terbilangRupiah dari OFF.
+ * Side Effects: Tidak ada; penyimpanan file di berkas-db.
  */
-import path from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { terbilangRupiah } from "@/lib/off-program-control/helpers";
 import { uppercasePageText } from "@/lib/pdf-text";
-import { claimDocumentTypes } from "./constants";
-import {
-    buildSubmissionDocumentFilePath,
-    formatDocumentTimestamp,
-} from "./document-paths";
 import type { ClaimSubmissionRow, ClaimWorkflowItemRow, ClaimWorkflowRow } from "./types";
 
 const PAGE_WIDTH = 595.28;
@@ -62,11 +47,6 @@ function rightAlignedX(
     rightPadding: number,
 ) {
     return rightEdge - rightPadding - uWidth(font, text, size);
-}
-
-function safeFileName(value: string): string {
-    const clean = asciiText(value).replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
-    return clean || "claim-workflow";
 }
 
 function indonesianLongDate(date: Date): string {
@@ -121,7 +101,7 @@ function drawLabelValueRow(
     return y - 18;
 }
 
-async function buildClaimReceiptPdf(
+export async function buildClaimReceiptPdf(
     workflow: ClaimWorkflowRow,
     items: ClaimWorkflowItemRow[],
     generatedAt: Date,
@@ -273,52 +253,11 @@ async function buildClaimReceiptPdf(
     return Buffer.from(await pdfDoc.save());
 }
 
-export async function generateClaimReceiptPdf(
-    workflow: ClaimWorkflowRow,
-    items: ClaimWorkflowItemRow[],
-    generatedAt: Date,
-    options: { submission?: ClaimSubmissionRow | null } = {},
-) {
-    // Phase R7c: submission override seperti generator letter/summary.
-    const submission = options.submission ?? null;
-    const effectiveWorkflow: ClaimWorkflowRow = submission
-        ? {
-            ...workflow,
-            noClaim: submission.noClaim,
-            totalDpp: Number(submission.totalDpp || 0),
-            totalPpn: Number(submission.totalPpn || 0),
-            totalPph: Number(submission.totalPph || 0),
-            totalClaim: Number(submission.totalClaim || 0),
-        }
-        : workflow;
-    const pdf = await buildClaimReceiptPdf(effectiveWorkflow, items, generatedAt);
-    if (pdf.byteLength === 0) throw new Error("Claim Receipt PDF output is empty.");
-
-    let filePath: string;
-    if (submission) {
-        filePath = buildSubmissionDocumentFilePath({
-            workflowId: workflow.id,
-            submissionId: submission.id,
-            type: claimDocumentTypes.receipt,
-            noClaim: submission.noClaim,
-            generatedAt,
-        });
-        await mkdir(path.dirname(filePath), { recursive: true });
-    } else {
-        const directory = path.join(process.cwd(), "runtime", "claim-workflow", "receipts");
-        await mkdir(directory, { recursive: true });
-        const timestamp = formatDocumentTimestamp(generatedAt);
-        filePath = path.join(directory, `${safeFileName(workflow.claimWorkflowNo)}-receipt-${timestamp}.pdf`);
-    }
-    await writeFile(filePath, pdf);
-    return { filePath, pdf };
-}
-
 // =============================================================================
 // Kwitansi Gabungan (Combined) — A4 Landscape, 4 kwitansi per halaman (2x2)
 // =============================================================================
-// Phase R7 doc rule: Kwitansi digabung dalam 1 PDF workflow-level untuk
-// semua No Claim/submission aktif. Layout A4 Landscape, grid 2 kolom x 2
+// Phase R7 doc rule: unduhan gabungan klaim. Tanggal tiap kwitansi = tanggal
+// dokumen berkasnya dibuat. Layout A4 Landscape, grid 2 kolom x 2
 // baris (maks 4 kwitansi per halaman). Bila > 4 submission, lanjut ke
 // halaman berikutnya. Ukuran diperkecil agar muat.
 
@@ -342,7 +281,6 @@ function drawMiniReceipt(
     cellY: number,
     cellW: number,
     cellH: number,
-    generatedAt: Date,
 ) {
     const submission = entry.submission;
     const totalClaim = Number(submission.totalClaim || 0);
@@ -432,7 +370,7 @@ function drawMiniReceipt(
     });
 
     // Footer: tanggal + entitas.
-    const dateText = `Makassar, ${indonesianLongDate(generatedAt)}`;
+    const dateText = `Makassar, ${indonesianLongDate(submission.receiptGeneratedAt ?? new Date())}`;
     const footerRightEdge = cellX + cellW;
     const footerRightPadding = 22;
     page.drawText(dateText, {
@@ -451,10 +389,9 @@ function drawMiniReceipt(
     });
 }
 
-async function buildCombinedClaimReceiptPdf(
+export async function buildCombinedClaimReceiptPdf(
     workflow: ClaimWorkflowRow,
     entries: CombinedReceiptEntry[],
-    generatedAt: Date,
 ): Promise<Buffer> {
     const pdfDoc = await PDFDocument.create();
     pdfDoc.setTitle(`Kwitansi Claim Gabungan ${workflow.claimWorkflowNo}`);
@@ -492,7 +429,6 @@ async function buildCombinedClaimReceiptPdf(
                 pos.y,
                 cellW,
                 cellH,
-                generatedAt,
             );
         });
     }
@@ -503,27 +439,4 @@ async function buildCombinedClaimReceiptPdf(
     }
 
     return Buffer.from(await pdfDoc.save());
-}
-
-/**
- * Generate Kwitansi gabungan workflow-level (A4 Landscape, 2x2 per page).
- * Disimpan di folder legacy receipts/ supaya `claim_workflow.receiptPdfPath`
- * menunjuk ke file gabungan ini sebagai source-of-truth kwitansi.
- */
-export async function generateCombinedClaimReceiptPdf(
-    workflow: ClaimWorkflowRow,
-    entries: CombinedReceiptEntry[],
-    generatedAt: Date,
-) {
-    const pdf = await buildCombinedClaimReceiptPdf(workflow, entries, generatedAt);
-    if (pdf.byteLength === 0) throw new Error("Combined Claim Receipt PDF output is empty.");
-    const directory = path.join(process.cwd(), "runtime", "claim-workflow", "receipts");
-    await mkdir(directory, { recursive: true });
-    const timestamp = formatDocumentTimestamp(generatedAt);
-    const filePath = path.join(
-        directory,
-        `${safeFileName(workflow.claimWorkflowNo)}-receipt-combined-${timestamp}.pdf`,
-    );
-    await writeFile(filePath, pdf);
-    return { filePath, pdf };
 }

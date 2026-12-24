@@ -2581,6 +2581,46 @@ export const migrations = [
       RESET lock_timeout;
     `,
   },
+  {
+    // Pemeriksaan Tax klaim per berkas, owner 6 Nov 2026, Q236, Q237, A49 (db/migrations/0067_claim_tax_review.sql).
+    nama: "pemeriksaan tax klaim",
+    sudahAda: `SELECT 1 WHERE to_regclass('uq_claim_tax_review_putusan') IS NOT NULL
+               AND (SELECT count(*) FROM pg_trigger WHERE tgrelid = to_regclass('claim_tax_review') AND NOT tgisinternal) = 2`,
+    sql: `
+      SET lock_timeout = '5s';
+      CREATE TABLE IF NOT EXISTS claim_tax_review (
+          id                   bigserial PRIMARY KEY,
+          claim_workflow_id    text NOT NULL REFERENCES claim_workflow (id),
+          claim_submission_id  text NOT NULL,
+          versi                integer NOT NULL,
+          jenis                text NOT NULL,
+          sidik                text NOT NULL,
+          isi                  jsonb,
+          catatan              text,
+          oleh                 text NOT NULL,
+          oleh_nama            text,
+          pada                 timestamptz NOT NULL DEFAULT now(),
+          CONSTRAINT claim_tax_review_jenis CHECK (jenis IN ('kirim', 'setujui', 'kembalikan') AND versi >= 1),
+          CONSTRAINT claim_tax_review_isi CHECK ((jenis = 'kirim') = (isi IS NOT NULL) AND (isi IS NULL OR coalesce(isi @? '$.items[0]', false))),
+          CONSTRAINT claim_tax_review_catatan CHECK (jenis <> 'kembalikan' OR btrim(coalesce(catatan, '')) <> ''),
+          CONSTRAINT claim_tax_review_pelaku CHECK (btrim(oleh) <> '' AND btrim(sidik) <> '')
+      );
+      CREATE INDEX IF NOT EXISTS idx_claim_tax_review_workflow ON claim_tax_review (claim_workflow_id, id);
+      -- Satu versi = satu pengiriman dan paling banyak satu keputusan (dua klik bersamaan: yang kedua ditolak).
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_claim_tax_review_kirim ON claim_tax_review (claim_submission_id, versi) WHERE jenis = 'kirim';
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_claim_tax_review_putusan ON claim_tax_review (claim_submission_id, versi) WHERE jenis <> 'kirim';
+      DO $tax$ BEGIN
+        CREATE OR REPLACE TRIGGER trg_claim_tax_review_append_only BEFORE UPDATE OR DELETE ON claim_tax_review FOR EACH ROW EXECUTE FUNCTION kasir_append_only();
+        CREATE OR REPLACE TRIGGER trg_claim_tax_review_no_truncate BEFORE TRUNCATE ON claim_tax_review FOR EACH STATEMENT EXECUTE FUNCTION kasir_append_only();
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'accapi_app') THEN
+          REVOKE UPDATE, DELETE, TRUNCATE ON claim_tax_review FROM accapi_app;
+          GRANT SELECT, INSERT ON claim_tax_review TO accapi_app;
+          GRANT USAGE, SELECT ON SEQUENCE claim_tax_review_id_seq TO accapi_app;
+        END IF;
+      END $tax$;
+      RESET lock_timeout;
+    `,
+  },
 ];
 
 async function main() {
