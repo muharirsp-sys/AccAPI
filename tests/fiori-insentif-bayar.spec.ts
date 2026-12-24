@@ -417,11 +417,8 @@ test("Support: draf per baris → Simpan & hitung ulang lewat dialog (payload su
 
     expect(kirim.map((k) => `${k.method} ${k.url}`)).toEqual(["POST /api/insentif-sales/support", "PATCH /api/insentif-sales/targets/status"]);
     expect(kirim[0].body).toEqual([
+        // Hanya baris yang diubah: baris lain mungkin sudah diisi orang lain sejak layar ini dibuka.
         { salesCode: "MKS-07", principle: "KINO", periodMonth: 9, periodYear: 2026, supportAmount: 250_000 },
-        { salesCode: "MKS-21", principle: "GODREJ", periodMonth: 9, periodYear: 2026, supportAmount: 300_000 },
-        { salesCode: "MKS-30", principle: "VINDA", periodMonth: 9, periodYear: 2026, supportAmount: 0 },
-        { salesCode: "MKS-40", principle: "MOTASA", periodMonth: 9, periodYear: 2026, supportAmount: 0 },
-        { salesCode: "MKS-12", principle: "KINO", periodMonth: 9, periodYear: 2026, supportAmount: 0 },
     ]);
     expect(kirim[1].body).toEqual([{ salesCode: "MKS-21", principle: "GODREJ", periodMonth: 9, periodYear: 2026, statusInsentif: "distributor_principle" }]);
     await expect(main.getByRole("status").filter({ hasText: "2 perubahan tersimpan" })).toContainText("insentif September 2026 dihitung ulang");
