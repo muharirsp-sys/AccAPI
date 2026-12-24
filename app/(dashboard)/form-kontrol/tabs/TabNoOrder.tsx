@@ -21,7 +21,8 @@ import { type Scope, type AoRow, type Reason, dariSalinan, penjelasanTanpaJks, p
 import { bacaFk, ditolakBukanRute, keBarisRute, kirimFk, useHariBeku } from "../lapangan";
 
 type Alasan = { reasonCode: string; note: string };
-type Data = { rows: AoRow[]; reasons: Reason[] };
+/** `lama` = daftarnya dari simpanan ponsel: toko di dalamnya bisa sudah order sejak disimpan. */
+type Data = { rows: AoRow[]; reasons: Reason[]; lama?: boolean };
 type Isian = { dari?: Data; kunci?: string; ubah: Record<string, Alasan>; simpan: Record<string, Alasan> };
 
 /**
@@ -59,7 +60,7 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
         ]);
         if (ao.status !== "siap") return { status: "galat", error: `Toko tidak order gagal dimuat. ${ao.error ?? ""}`.trim() };
         if (alasan.status !== "siap") return { status: "galat", error: `Daftar alasan gagal dimuat. ${alasan.error ?? ""}`.trim() };
-        return { status: "siap", data: { rows: ao.data!, reasons: alasan.data! } };
+        return { status: "siap", data: { rows: ao.data!, reasons: alasan.data!, lama: dariSalinan(alamatRute(salesCode, principle, tanggal)) } };
     }, [tanggal, principle, salesCode]);
     const [load, muatUlang] = useLoad(loader);
     const data = load.data;
@@ -95,14 +96,16 @@ export default function TabNoOrder({ scope }: { scope: Scope }) {
     async function simpan(r: AoRow) {
         const a = nilai(r);
         if (!a.reasonCode || menyimpan) return;
-        // Daftar dari simpanan ponsel: tokonya bisa sudah order, dan alasan ini akan menimpanya.
-        if (dariSalinan(alamatRute(salesCode, principle, tanggal))) {
-            setGalat((g) => ({ ...g, [r.custCode]: "Daftar ini dari simpanan ponsel, jadi alasannya belum disimpan. Muat ulang saat sinyal membaik, lalu simpan lagi." }));
-            return;
-        }
         setMenyimpan(r.custCode);
         setGalat((g) => ({ ...g, [r.custCode]: "" }));
         try {
+            if (data?.lama) {
+                // Status tokonya dipastikan dulu ke server: alasan ini akan menimpa hasil ORDER yang tercatat sesudah daftar disimpan.
+                const alamat = alamatRute(salesCode, principle, tanggal);
+                const segar = await bacaFk(alamat, (d) => keBarisRute(d.rows, principle));
+                if (segar.status !== "siap" || dariSalinan(alamat)) throw new Error("Server belum menjawab. Isian Anda tetap di layar; coba lagi saat sinyal membaik.");
+                if (segar.data!.some((x) => x.custCode === r.custCode && x.status !== "not_order")) throw new Error("Hasil kunjungan toko ini sudah berubah. Muat ulang daftarnya.");
+            }
             await kirimFk("/api/form-kontrol/ao-control", {
                 salesCode: r.salesCode,
                 custCode: r.custCode,

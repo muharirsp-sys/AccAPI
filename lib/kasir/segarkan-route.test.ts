@@ -257,7 +257,7 @@ test("cron: cron biasa bertemu lease tombol = 202 berketerangan (bukan galat); p
     assert.equal(biasa.status, 202);
     const bb = await biasa.json() as { ok: boolean; hasil: { status: string; keterangan: string; kode?: string }[] };
     assert.deepEqual([bb.ok, bb.hasil[0].status, bb.hasil[0].kode], [true, "sedang_dibaca", undefined]);
-    assert.match(bb.hasil[0].keterangan, /bukan galat/);
+    assert.match(bb.hasil[0].keterangan, /bukan gagal/);
 
     const jam = { t: 0 };
     let percobaan = 0;
