@@ -45,7 +45,7 @@ export async function GET(req: Request) {
         }
         const salesCode = (p.get("salesCode") ?? "").trim();
         if (a.scope.allowedSalesCodes === null ? !bolehBacaNoo(a, "") : salesCode && !bolehBacaNoo(a, salesCode)) {
-            return jawabGalat({ status: 403, kode: "LUAR_CAKUPAN", error: "Daftar toko baru di luar cakupan akun Anda." });
+            return jawabGalat({ status: 403, kode: "LUAR_CAKUPAN", error: "Akun Anda tidak bisa melihat daftar toko baru ini." });
         }
         const { rows, selesaiTerpotong } = await daftarNoo(a, { status: status as StatusNoo[], salesCode: salesCode || undefined });
         return NextResponse.json({ ok: true, rows: rows.map((r) => tampilanNoo(r, a)), selesaiTerpotong, batasSelesai: BATAS_SELESAI },
@@ -76,7 +76,7 @@ export async function POST(req: Request) {
     if (gate.response) return gate.response;
     const session = gate.session;
     try {
-        const terlaluBesar = () => jawabGalat({ status: 413, kode: "FOTO_TERLALU_BESAR", error: "Kiriman terlalu besar: tiap foto maksimal 5 MB. Ambil ulang foto." });
+        const terlaluBesar = () => jawabGalat({ status: 413, kode: "FOTO_TERLALU_BESAR", error: "Fotonya terlalu besar. Tiap foto maksimal 5 MB. Ambil ulang fotonya." });
         // Peninjau A R-A1 + keputusan orkestrator: Content-Length ada → 413 sebelum body dibaca; TIDAK ada (chunked; header bisa hilang di
         // balik proxy/HTTP/2) → body dibaca BERTAHAP dengan penghitung byte, putus 413 begitu melewati MAKS_BODY (tidak pernah memuat lebih).
         const panjang = req.headers.get("content-length");
@@ -88,11 +88,11 @@ export async function POST(req: Request) {
         }
         const form = await (isi ? new Response(isi as BodyInit, { headers: { "content-type": req.headers.get("content-type") ?? "" } }).formData() : req.formData())
             .catch(() => null);
-        if (!form) return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Formulir toko baru tidak terbaca; kirim ulang." });
+        if (!form) return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Formulir toko baru tidak terbaca. Kirim ulang." });
         const teks = (k: string) => { const v = form.get(k); return typeof v === "string" ? v.trim() : ""; };
         const id = teks("id").toLowerCase(), salesCode = teks("salesCode"), principle = teks("principle");
         if (!UUID.test(id) || !salesCode || !principle) {
-            return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Kode sales, principal, dan id pengajuan wajib; muat ulang formulir." });
+            return jawabGalat({ status: 400, kode: "INPUT_TIDAK_VALID", error: "Isian formulir belum lengkap. Muat ulang formulir." });
         }
         const cek = periksaIsianNoo((k) => { const v = form.get(k); return typeof v === "string" ? v : ""; });
         if ("galat" in cek) return jawabGalat({ status: 400, ...cek.galat });
@@ -107,17 +107,17 @@ export async function POST(req: Request) {
         const pemilikSama = teks("pemilikSama") === "ya";
         const alasanDuplikat = teks("alasanDuplikat").replace(/\s+/g, " ");
         if (pemilikSama && (alasanDuplikat.length < 10 || alasanDuplikat.length > 500)) {
-            return jawabGalat({ status: 400, kode: "ALASAN_DUPLIKAT_WAJIB", error: "Alasan \"pemilik sama\" wajib diisi (10–500 karakter) untuk SPV." });
+            return jawabGalat({ status: 400, kode: "ALASAN_DUPLIKAT_WAJIB", error: "Tulis alasan \"pemilik sama\" untuk SPV (10–500 huruf)." });
         }
 
         const a = await aksesNoo(session, gate.perms!);
         if (a.scope.salesCode !== salesCode) {
-            return jawabGalat({ status: 403, kode: "BUKAN_PEMILIK", error: "Toko baru hanya diajukan salesman pemilik rute dari akunnya sendiri." });
+            return jawabGalat({ status: 403, kode: "BUKAN_PEMILIK", error: "Toko baru hanya bisa diajukan salesman pemilik rute, dari akunnya sendiri." });
         }
         const c = await cakupanCabang(String(session.user.id), gate.perms!);
         if ("galat" in c) return jawabGalat(c.galat);
         if (c.cakupan.semua) {
-            return jawabGalat({ status: 403, kode: "CABANG_TIDAK_DIKETAHUI", error: "Toko baru butuh cabang karyawan Accurate salesman; akun ini berakses semua cabang." });
+            return jawabGalat({ status: 403, kode: "CABANG_TIDAK_DIKETAHUI", error: "Toko baru hanya bisa diajukan dari akun salesman yang punya cabang. Akun ini berlaku untuk semua cabang." });
         }
         // Principal = sama dengan kunjungan luar rute (app/api/form-kontrol/luar-rute/route.ts): JKS aktif salesman, tanpa JKS = nama cabang.
         const jks = await getJksPrinciples([salesCode]);

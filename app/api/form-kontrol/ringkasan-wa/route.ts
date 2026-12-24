@@ -54,7 +54,7 @@ export async function PUT(req: Request) {
     const g = await gerbang();
     if (g.response) return g.response;
     const body = (await req.json().catch(() => null)) as { grup?: unknown } | null;
-    if (!body?.grup || typeof body.grup !== "object" || Array.isArray(body.grup)) return jawabGalat({ status: 400, kode: "GRUP_TIDAK_SAH", error: "Kirim { grup: { kunci: { chatId, nama } } }." });
+    if (!body?.grup || typeof body.grup !== "object" || Array.isArray(body.grup)) return jawabGalat({ status: 400, kode: "GRUP_TIDAK_SAH", error: "Pilihan grup tidak terbaca. Muat ulang halaman." });
     try {
         return NextResponse.json({ grup: await simpanGrupWa(body.grup as Record<string, { chatId: string; nama: string } | null>, g.session.user.id) });
     } catch (e) {
@@ -74,7 +74,7 @@ export async function POST(req: Request) {
             const pesan = daftar.filter((p) => !hanya || hanya.includes(p.kunci)).map((p) => ({ kunci: p.kunci, teks: pesanUntuk(p.kunci, tanggal, baris) }));
             return NextResponse.json({ tanggal, pesan });
         }
-        if (body?.aksi !== "kirim") return jawabGalat({ status: 400, kode: "AKSI_TIDAK_DIKENAL", error: "aksi harus pratinjau atau kirim." });
+        if (body?.aksi !== "kirim") return jawabGalat({ status: 400, kode: "AKSI_TIDAK_DIKENAL", error: "Permintaan tidak dikenal. Muat ulang halaman." });
         if (!waSiap()) return jawabGalat({ status: 503, kode: "WA_BELUM_DIPASANG", error: "Server WA belum dipasang (WA_URL kosong)." });
         return NextResponse.json(await jalankanRingkasan(tanggal, { hanya, pemicu: `manual ${g.session.user.name ?? g.session.user.id}` }));
     } catch (e) {

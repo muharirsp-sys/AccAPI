@@ -36,7 +36,7 @@ export async function POST(req: Request) {
         // Satu UPDATE (atomik): galat di sini = tidak ada baris yang berubah.
         let hasil: Awaited<ReturnType<typeof hapusJks>>;
         try { hasil = await hapusJks({ principle, pertahankanTambahan }); } catch (e) {
-            return galatRute("jks/hapus POST", e, { error: "JKS belum berhasil dihapus; tidak ada yang berubah. Coba lagi." });
+            return galatRute("jks/hapus POST", e, { error: "JKS belum terhapus dan tidak ada yang berubah. Coba lagi." });
         }
         // Jejak audit gagal tidak membatalkan hapus yang sudah tersimpan (layar tetap menerima hasilnya).
         let jejak = true;
@@ -46,6 +46,6 @@ export async function POST(req: Request) {
         } catch { jejak = false; }
         return NextResponse.json({ success: true, ...hasil, jejakAudit: jejak });
     } catch (e) {
-        return galatRute("jks/hapus POST", e, { error: "Permintaan hapus JKS tidak terbaca; tidak ada yang berubah." });
+        return galatRute("jks/hapus POST", e, { error: "Permintaan hapus JKS tidak terbaca. Tidak ada yang berubah." });
     }
 }

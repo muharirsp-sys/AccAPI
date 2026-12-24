@@ -24,7 +24,7 @@ export async function GET(req: Request) {
     if (gate.response) return gate.response;
     try {
         const p = new URL(req.url).searchParams, k = kunci((x) => p.get(x)), scope = await resolveScope(gate.session);
-        if (!sah(k)) return tolak(400, "INPUT_TIDAK_VALID", "salesCode, custCode, principle, dan date wajib.");
+        if (!sah(k)) return tolak(400, "INPUT_TIDAK_VALID", "Data kunjungan belum lengkap. Muat ulang halaman.");
         if (!await divisiSalesSah(scope, k.salesCode, k.principle, k.date)) return tolak(403, "FORBIDDEN", "Forbidden");
         return NextResponse.json({ rows: await daftarRetur([k.salesCode], k) });
     } catch (e) {
@@ -41,9 +41,9 @@ export async function POST(req: Request) {
         if (!body) return tolak(400, "INPUT_TIDAK_VALID", "Isian tidak terbaca.");
         if (body.putusan !== undefined) {
             const putusan = teks(body.putusan) as PutusanRetur["putusan"];
-            if (!["disetujui", "sebagian", "ditolak", "dibatalkan"].includes(putusan) || !teks(body.id)) return tolak(400, "INPUT_TIDAK_VALID", "Putusan tidak dikenal.");
+            if (!["disetujui", "sebagian", "ditolak", "dibatalkan"].includes(putusan) || !teks(body.id)) return tolak(400, "INPUT_TIDAK_VALID", "Permintaan tidak dikenal. Muat ulang halaman.");
             const pejabat = scope.allowedSalesCodes === null && gate.perms.has("form_kontrol.manage");
-            if (!pejabat && !(putusan === "dibatalkan" && scope.salesCode)) return tolak(403, "FORBIDDEN", "Putusan retur hanya oleh Admin.");
+            if (!pejabat && !(putusan === "dibatalkan" && scope.salesCode)) return tolak(403, "FORBIDDEN", "Retur hanya bisa diputuskan Admin.");
             const hasil = await putuskanRetur({ id: teks(body.id), putusan, jumlah: typeof body.jumlah === "number" ? body.jumlah : null, catatan: teks(body.catatan).slice(0, 300) || null, fakturAsal: teks(body.fakturAsal).slice(0, 80) || null, oleh,
                 salesCode: pejabat ? null : [scope.salesCode!, ...(scope.menggantikan ?? []).map((g) => g.salesCode)] });
             if ("galat" in hasil) return jawabGalat(hasil.galat);
@@ -51,7 +51,7 @@ export async function POST(req: Request) {
             return NextResponse.json({ success: true, id: hasil.id });
         }
         const k = kunci((x) => body[x]);
-        if (!sah(k)) return tolak(400, "INPUT_TIDAK_VALID", "salesCode, custCode, principle, dan date wajib.");
+        if (!sah(k)) return tolak(400, "INPUT_TIDAK_VALID", "Data kunjungan belum lengkap. Muat ulang halaman.");
         if (!await divisiSalesSah(scope, k.salesCode, k.principle, k.date)) return tolak(403, "FORBIDDEN", "Forbidden");
         const mundur = galatTanggalSalesman(scope, k.date, witaToday());
         if (mundur) return jawabGalat(mundur);

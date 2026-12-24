@@ -41,7 +41,7 @@ export async function POST(req: Request) {
         const perangkat = formData.get("waktuPerangkat");
         const waktu = typeof perangkat === "string" ? waktuFoto(perangkat, new Date()) : null;
         const cap = typeof perangkat === "string"
-            ? `${waktu ? labelWaktu("Asia/Jakarta", waktu) : "jam ponsel tidak sah"} (luring, tiba ${labelWaktu("Asia/Jakarta").slice(waktu && labelWaktu("Asia/Jakarta", waktu).slice(0, 10) === labelWaktu("Asia/Jakarta").slice(0, 10) ? -5 : 0)})`
+            ? `${waktu ? labelWaktu("Asia/Jakarta", waktu) : "jam ponsel tidak sah"} (tanpa sinyal, tiba ${labelWaktu("Asia/Jakarta").slice(waktu && labelWaktu("Asia/Jakarta", waktu).slice(0, 10) === labelWaktu("Asia/Jakarta").slice(0, 10) ? -5 : 0)})`
             : labelWaktu("Asia/Jakarta");
         const foto = Buffer.from(await file.arrayBuffer());
         // 400 hanya bila berkasnya sendiri tidak terbaca; gangguan server tetap 500 supaya antrean ponsel mencoba lagi.

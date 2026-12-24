@@ -23,10 +23,10 @@ const tanggalSah = (t: unknown) => typeof t === "string" && /^\d{4}-\d{2}-\d{2}$
 export async function GET(req: Request) {
     const gate = await resolveRequestPermissions(req);
     if (gate.response) return gate.response;
-    if (!IZIN_TAGIHAN_KUNJUNGAN.some((k) => gate.perms?.has(k))) return galat(403, "TIDAK_DIIZINKAN", "Akses form tagihan tidak diizinkan.");
+    if (!IZIN_TAGIHAN_KUNJUNGAN.some((k) => gate.perms?.has(k))) return galat(403, "TIDAK_DIIZINKAN", "Akun Anda belum punya izin membuka form tagihan.");
     const hariIni = witaToday();
     const tanggal = new URL(req.url).searchParams.get("tanggal")?.trim() || hariIni;
-    if (!tanggalSah(tanggal) || tanggal > hariIni) return galat(400, "INPUT_TIDAK_VALID", "Tanggal harus YYYY-MM-DD dan tidak lewat hari ini.");
+    if (!tanggalSah(tanggal) || tanggal > hariIni) return galat(400, "INPUT_TIDAK_VALID", "Pilih tanggal yang benar, paling lambat hari ini.");
     try {
         if (tanggal === hariIni) await pastikanFormTagihan(tanggal);
         const [form, belumKembali, sapuan] = await Promise.all([muatFormTagihan(tanggal), notaBelumKembali(tanggal), bacaSapuanSisa().catch(() => null)]);
@@ -49,7 +49,7 @@ export async function POST(req: Request) {
     try {
         if (aksi === "lengkapi") {
             // Nota rute yang belum ada di form (cache belum segar saat disusun / nota baru hari ini); hanya form hari ini.
-            if (b.tanggal !== witaToday()) return galat(409, "BUKAN_HARI_INI", "Form hanya bisa dilengkapi pada hari itu.");
+            if (b.tanggal !== witaToday()) return galat(409, "BUKAN_HARI_INI", "Form hanya bisa dilengkapi pada harinya sendiri.");
             const n = await lengkapiFormTagihan(formId, b.tanggal);
             return n === null ? galat(404, "FORM_TIDAK_ADA", "Form tagihan tidak ditemukan.") : NextResponse.json({ ok: true, ditambah: n });
         }
@@ -66,7 +66,7 @@ export async function POST(req: Request) {
             return salah ? galat(409, "NOTA_TIDAK_DITAMBAH", salah) : NextResponse.json({ ok: true });
         }
         if (!AKSI_NOTA_FORM.includes(aksi as AksiNotaForm) || !Number.isSafeInteger(fakturId) || fakturId <= 0) {
-            return galat(400, "INPUT_TIDAK_VALID", "Aksi form tagihan tidak dikenal.");
+            return galat(400, "INPUT_TIDAK_VALID", "Permintaan tidak dikenal. Muat ulang halaman.");
         }
         const n = await ubahNotaForm(aksi as AksiNotaForm, formId, fakturId, oleh);
         return n === 0 ? galat(404, "NOTA_TIDAK_ADA", aksi === "pulihkan" ? "Nota tidak ada di form ini, sudah dibawa form salesman lain hari itu, atau masih dipegang salesman lain (belum ditandai kembali)."

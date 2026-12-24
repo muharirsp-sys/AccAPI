@@ -40,7 +40,7 @@ async function periksaPermintaan(req: Request, id: string, custCode: string, dat
         data = r.ok ? await r.json().catch(() => null) : null;
     } catch { data = null; }
     if (!data || !Array.isArray(data.requests)) {
-        return { status: 503, kode: "ANTREAN_TIDAK_TERBACA", error: "Antrean Order Sales belum bisa dibaca untuk memastikan order ini. Order Anda tidak dikirim ulang; coba catat lagi sebentar lagi." };
+        return { status: 503, kode: "ANTREAN_TIDAK_TERBACA", error: "Order ini belum bisa dipastikan karena daftar Order Sales gagal dibaca. Order Anda tidak dikirim ulang. Coba catat lagi sebentar lagi." };
     }
     const p = data.requests.find((x) => String(x.id ?? "") === id);
     if (!p) return { status: 409, kode: "ORDER_TIDAK_DITEMUKAN", error: "Nomor permintaan ini tidak ada di order Anda, jadi tidak dicatat ke kunjungan." };
@@ -48,7 +48,7 @@ async function periksaPermintaan(req: Request, id: string, custCode: string, dat
         return { status: 409, kode: "ORDER_TOKO_LAIN", error: `Order ini untuk pelanggan ${String(p.customer_no ?? "-")}, bukan toko kunjungan ${custCode}.` };
     }
     if (String(p.order_date ?? "") !== date) return { status: 409, kode: "ORDER_TANGGAL_LAIN", error: "Tanggal order ini bukan tanggal kunjungan, jadi tidak dicatat." };
-    if (p.status === "rejected") return { status: 409, kode: "ORDER_DITOLAK", error: "Order ini sudah ditolak petugas; kirim order baru untuk kunjungan ini." };
+    if (p.status === "rejected") return { status: 409, kode: "ORDER_DITOLAK", error: "Order ini sudah ditolak petugas. Kirim order baru untuk kunjungan ini." };
     return null;
 }
 
@@ -61,7 +61,7 @@ export async function POST(req: Request) {
         const teks = (v: unknown) => (typeof v === "string" ? v.trim() : "");
         const salesCode = teks(body?.salesCode), custCode = teks(body?.custCode), principle = teks(body?.principle), date = teks(body?.date);
         if (!body || !salesCode || !custCode || !principle || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-            return tolak(400, "INPUT_TIDAK_VALID", "salesCode, custCode, principle, dan date wajib.");
+            return tolak(400, "INPUT_TIDAK_VALID", "Data kunjungan belum lengkap. Muat ulang halaman.");
         }
         const scope = await resolveScope(session);
         if (!await divisiSalesSah(scope, salesCode, principle, date)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -79,7 +79,7 @@ export async function POST(req: Request) {
         const s = body.selesai as Record<string, unknown> | null | undefined;
         if (s != null) {
             const [profil] = await db.select({ sumberOrder: salesProfile.sumberOrder }).from(salesProfile).where(eq(salesProfile.salesCode, salesCode)).limit(1);
-            if (!profil) return tolak(409, "PROFIL_TIDAK_ADA", "Profil salesman belum tersedia.");
+            if (!profil) return tolak(409, "PROFIL_TIDAK_ADA", "Data salesman belum ada. Hubungi Admin.");
             const sumber = profil.sumberOrder === "principal" ? "principal" : "accapi";
             const salah = periksaRefOrder(s.ref, sumber);
             if (salah) return tolak(409, "REF_ORDER_TIDAK_SESUAI", salah);

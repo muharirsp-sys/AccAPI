@@ -41,7 +41,7 @@ export async function POST(req: Request) {
     try {
         const b = await req.json().catch(() => null) as Record<string, unknown> | null, scope = await resolveScope(gate.session);
         const d = { salesCode: teks(b?.salesCode), custCode: teks(b?.custCode), principle: teks(b?.principle), putusan: teks(b?.putusan), catatan: teks(b?.catatan) };
-        if (!d.salesCode || !d.custCode || !d.principle) return NextResponse.json({ kode: "INPUT_TIDAK_VALID", error: "salesCode, custCode, dan principle wajib." }, { status: 400 });
+        if (!d.salesCode || !d.custCode || !d.principle) return NextResponse.json({ kode: "INPUT_TIDAK_VALID", error: "Data toko belum lengkap. Muat ulang halaman." }, { status: 400 });
         if (!bolehMenugaskan(scope) || !canAccessSales(scope, d.salesCode)) return DITOLAK();
         const hasil = await putuskanFrekuensi({ ...d, oleh: gate.session.user.id, hariIni: witaToday() });
         if ("galat" in hasil) return jawabGalat(hasil.galat);
@@ -49,6 +49,6 @@ export async function POST(req: Request) {
         return NextResponse.json({ success: true, id: hasil.id });
     } catch (e) {
         console.error("[kinerja-sales] gagal menyimpan", e instanceof Error ? e.message : e);
-        return NextResponse.json({ kode: "GAGAL_DISIMPAN", error: "Putusan belum tersimpan. Coba lagi." }, { status: 500 });
+        return NextResponse.json({ kode: "GAGAL_DISIMPAN", error: "Keputusan belum tersimpan. Coba lagi." }, { status: 500 });
     }
 }

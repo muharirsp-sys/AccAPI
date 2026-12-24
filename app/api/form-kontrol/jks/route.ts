@@ -115,13 +115,13 @@ export async function POST(req: Request) {
         if (gantiBatal) {
             const contoh = baris.slice(0, 5).map((d) => `baris ${d.baris} (${d.custCode}: "${d.hari}")`).join("; ");
             return NextResponse.json({ kode: "GANTI_DIBATALKAN", skipped: result.skipped, ditolak: baris,
-                error: `Ganti JKS dibatalkan, tidak ada yang ditulis: ${result.skipped} baris tanpa kode sales/kode toko/principal, `
-                    + `${baris.length} baris hari tidak dikenal${contoh ? ` (${contoh})` : ""}. Perbaiki berkasnya lalu ulangi.` }, { status: 400 });
+                error: `JKS belum diganti dan tidak ada yang berubah: ${result.skipped} baris tanpa kode sales, kode toko, atau principal, `
+                    + `${baris.length} baris dengan hari yang tidak dikenal${contoh ? ` (${contoh})` : ""}. Perbaiki berkasnya, lalu ulangi.` }, { status: 400 });
         }
         return NextResponse.json({ success: true, ...result, ditolak: baris });
     } catch (e: unknown) {
         // Sebabnya saja: pesan galat kueri memuat seluruh baris berkas.
-        return galatRute("jks POST", e, { error: sebabGalat(e) ?? "Gagal import" });
+        return galatRute("jks POST", e, { error: sebabGalat(e) ?? "Impor JKS gagal. Coba lagi." });
     }
 }
 
@@ -136,19 +136,19 @@ function bacaPeta(v: FormDataEntryValue | null): PetaJks | null {
 
 async function imporWebLl(rows: Record<string, unknown>[], petaMentah: FormDataEntryValue | null, user: { id: string; name?: string | null }) {
     const peta = bacaPeta(petaMentah);
-    if (!peta) return NextResponse.json({ kode: "PETA_WAJIB", error: "Berkas JKS Web-LL perlu peta salesman dan principal. Pilih ulang berkasnya di dialog impor." }, { status: 400 });
+    if (!peta) return NextResponse.json({ kode: "PETA_WAJIB", error: "Salesman dan principal di berkas JKS Web-LL belum dihubungkan. Pilih ulang berkasnya, lalu hubungkan." }, { status: 400 });
     // Kode sales di peta wajib profil Hierarki yang ada (ketikan lama / profil terhapus = ditolak sebelum menulis apa pun).
     const kodePeta = [...new Set(Object.values(peta.sales).filter(Boolean))];
     const ada = new Set(kodePeta.length ? (await db.select({ k: salesProfile.salesCode }).from(salesProfile).where(inArray(salesProfile.salesCode, kodePeta))).map((r) => r.k) : []);
     const asing = kodePeta.filter((k) => !ada.has(k));
-    if (asing.length) return NextResponse.json({ kode: "SALES_TIDAK_DIKENAL", error: `Kode sales tidak ada di Hierarki: ${asing.join(", ")}.` }, { status: 400 });
+    if (asing.length) return NextResponse.json({ kode: "SALES_TIDAK_DIKENAL", error: `Kode sales tidak ada di Struktur Tim: ${asing.join(", ")}.` }, { status: 400 });
 
     const { baris, galat, koordinat } = bacaJksWebLl(rows, peta);
     if (galat.length || baris.length === 0) {
         // Layar hanya menampilkan `error` (tulisFk): contoh baris bermasalah wajib ada di kalimatnya, bukan hanya di `ditolak`.
         const contoh = galat.slice(0, 5).map((g) => `baris ${g.baris}${g.kode ? ` (${g.kode})` : ""}: ${g.pesan}`).join("; ");
         return NextResponse.json({ kode: "GANTI_DIBATALKAN", ditolak: galat, error: galat.length
-            ? `Impor JKS dibatalkan, tidak ada yang ditulis: ${galat.length} baris bermasalah — ${contoh}${galat.length > 5 ? `; dan ${galat.length - 5} baris lain` : ""}. Perbaiki peta atau berkasnya lalu ulangi.`
+            ? `JKS belum diimpor dan tidak ada yang berubah. ${galat.length} baris bermasalah: ${contoh}${galat.length > 5 ? `; dan ${galat.length - 5} baris lain` : ""}. Betulkan pilihan salesman dan principal atau berkasnya, lalu ulangi.`
             : "Berkas tidak berisi baris JKS." }, { status: 400 });
     }
     const principal = [...new Set(baris.map((b) => b.principle))];
@@ -163,7 +163,7 @@ async function imporWebLl(rows: Record<string, unknown>[], petaMentah: FormDataE
     });
     if (gantiBatal) {
         return NextResponse.json({ kode: "GANTI_DIBATALKAN", ditolak: ditolak.map((d) => ({ baris: d.indeks + 2, kode: d.custCode, pesan: `Hari "${d.hari}" tidak dikenal.` })),
-            error: "Impor JKS dibatalkan, tidak ada yang ditulis." }, { status: 400 });
+            error: "JKS belum diimpor dan tidak ada yang berubah." }, { status: 400 });
     }
     return NextResponse.json({ success: true, format: "webll", ...hasil, ditolak: [], koordinatBaru });
 }
