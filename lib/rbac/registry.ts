@@ -122,6 +122,9 @@ export const PERMISSION_REGISTRY = {
     // Pengiriman (owner Q174-Q190): lihat = petugas yang memantau; atur = menyusun perjalanan, membetulkan, dan menutup; driver = bukti dari toko untuk perjalanannya sendiri;
     //   gudang = menghitung barang kembali, nota asli, dan barang retur. Uang COD = kasir.catat, nota asli ke Incaso = pelunasan.kirim (lib/pengiriman/aturan).
     pengiriman: ["lihat", "atur", "driver", "gudang"],
+    // Stok yang bisa dipesan (owner Q168, Q1064, Q1065): lihat = semua divisi, perkiraan penjualan hilang, dan SO lama; atur = menahan barang dan melepas order yang tidak jadi.
+    //   Tanpa izin ini, Sales dan Admin Order tetap melihat sisa barang di formulir order dan di halaman Stok (lib/stok/aturan IZIN_STOK_HALAMAN).
+    stok: ["lihat", "atur"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

@@ -19,6 +19,7 @@ import {
     Skeleton, StatusBadge, VariantNote, type Column, type FlowStep,
 } from "@/components/fiori/core";
 import { useLoad, type Load } from "@/components/fiori/interactive";
+import { KurangTertunda, StokOrderTersimpan } from "@/components/order/KurangStok";
 import { rupiah } from "@/lib/promo-ui";
 import { KOSONG, tanggalWita, waktuWita } from "@/lib/tampil";
 import { kalimatAccurate } from "../antrean-faktur/bersama";
@@ -190,6 +191,8 @@ export default function OrderDetail({ id, baru, permKeys }: { id: string; baru: 
                     </MessageStrip>
                 )}
 
+                <KurangTertunda />
+                {outbox?.state !== "posted" && <StokOrderTersimpan id={o.id} lines={[...o.lines, ...(o.result?.bonuses ?? [])]} />}
                 <Section id="barang" title="Barang" subtitle={`${o.lines.length} barang${o.result?.pending_price ? " · belum berharga" : ` · netto ${nilai(o.result?.net)}`}`}>
                     <ResponsiveTable<Baris> title="Barang order" columns={kolom} rows={baris} rowKey={(b) => b.key}
                         empty={{ title: "Order tanpa barang" }}

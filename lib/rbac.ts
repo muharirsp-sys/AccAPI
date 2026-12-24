@@ -11,6 +11,7 @@ import { IZIN_PB_SEMUA } from "./pusat-barang/aturan";
 import { IZIN_PEL_SEMUA } from "./pelanggan/aturan";
 import { IZIN_JALAN, IZIN_PENGIRIMAN } from "./pengiriman/aturan";
 import { IZIN_RETUR } from "./retur/aturan";
+import { IZIN_STOK_HALAMAN } from "./stok/aturan";
 import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
 import type { PermissionModule } from "./rbac/registry";
 import { IZIN_HALAMAN as IZIN_LAPORAN_SALES } from "./laporan-sales/kontrak";
@@ -256,6 +257,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     super_ai: "SuPer AI",
     pelanggan: "Pelanggan 360",
     pengiriman: "Pengiriman",
+    stok: "Stok",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -487,6 +489,8 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/pengiriman/jalan", module: "users", action: "manage", anyOf: IZIN_JALAN },
     { prefix: "/pengiriman", module: "users", action: "manage", anyOf: IZIN_PENGIRIMAN },
     { prefix: "/retur", module: "users", action: "manage", anyOf: IZIN_RETUR },
+    // Stok yang bisa dipesan (Q1065): isinya menurut divisi dan izin akun (API).
+    { prefix: "/stok", module: "users", action: "manage", anyOf: IZIN_STOK_HALAMAN },
     { prefix: "/principles", module: "principles", action: "view" },
     // Data Principal (S7b). Tanpa entri ini /data-principal jatuh ke "/" = dashboard.view.
     { prefix: "/data-principal", module: "principles", action: "view" },

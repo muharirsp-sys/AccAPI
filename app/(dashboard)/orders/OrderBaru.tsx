@@ -23,6 +23,7 @@ import { Button, FooterToolbar, MessageStrip, Section, StatusBadge } from "@/com
 import { ConfirmDialog, FormField, useUnsavedGuard } from "@/components/fiori/interactive";
 import { PemilihBarang } from "@/components/order/PemilihBarang";
 import { PemilihPelanggan, usePelanggan } from "@/components/order/PemilihPelanggan";
+import { BarisKurangStok, CatatanKurangStok, KurangTertunda, useStokOrder } from "@/components/order/KurangStok";
 import { KartuPromoBaris, PanelPromo, PromoBarisInfo } from "@/components/order/PanelPromo";
 import { alasanKunciBarang, barisBedaCabang, galatDariJawaban, hargaCabangDefault, hargaPetugasSah, kunciHarga, labelSatuan, jumlahSah, pecahSaran, pratinjauBerubah, tanggalSah, type BarangPilih, type PelangganPilih } from "@/components/order/order-cabang";
 import { hitungPratinjau, type Pratinjau } from "@/components/order/order-cabang-api";
@@ -65,17 +66,18 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
     const orderDate = tanggalIsi ?? hariIni;
     const [note, setNote] = useState("");
     const [lines, setLines] = useState<Line[]>([emptyLine()]);
+    const stok = useStokOrder({ lines, setLines, barisBaru: (b, unit, quantity): Line => ({ code: b.no, unit, quantity, price: null, barang: b }), kosong: emptyLine, toko: kodePel.trim() });
     const [hasil, setHasil] = useState<{ key: string; p: Pratinjau } | null>(null);
     const [ulangPratinjau, setUlangPratinjau] = useState(0);
     // PRATINJAU_BERUBAH: order BELUM tersimpan; netto lama -> baru untuk isian (kunci pratinjau) yang sama, hilang bila isian berubah.
     const [berubah, setBerubah] = useState<{ key: string; lama: number | null; baru: number } | null>(null);
-    const [dialog, setDialog] = useState<null | "biasa" | "ulang">(null);
+    const [dialog, setDialog] = useState<null | "biasa" | "ulang" | "kosong">(null);
     // FastAPI POST /orders TIDAK idempoten: jawaban tidak pasti → Simpan ditahan sampai isian diubah atau "Simpan lagi" eksplisit.
     const [ragu, setRagu] = useState(false);
     // ORDER_GANDA: petugas yang sudah memeriksa Order Masuk menyatakan BUKAN order ganda (confirm_duplicate), per isian.
     const [ganda, setGanda] = useState(false);
     const [bukanGanda, setBukanGanda] = useState(false);
-    const [tersimpan, setTersimpan] = useState(false);
+    const [tersimpan, setTersimpan] = useState(false), [dicatat, setDicatat] = useState(false);
     // Batal / jejak halaman dengan isian terisi: dialog dulu, isian tidak dibuang diam-diam (audit No 61).
     const [tanyaBuang, setTanyaBuang] = useState(false);
     const ubahIsian = () => { setRagu(false); setGanda(false); setBukanGanda(false); };
@@ -178,11 +180,11 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                                                     : pratinjau?.status === "memuat" ? "Menunggu harga dihitung"
                                                         : pratinjau?.status === "siap" && pratinjau.tanpaHarga.length > 0 ? `Isi harga barang ${lines.findIndex((l) => pratinjau.tanpaHarga.includes(l.code.trim())) + 1} (harga master belum ada)`
                                                             : pratinjau?.status === "siap" && pratinjau.channelMasalah ? pratinjau.channelMasalah
-                                                                : pratinjau?.status === "siap" && !pratinjau.sidik ? "Pratinjau lengkap belum tersedia; hitung ulang dulu" : undefined;
+                                                                : pratinjau?.status === "siap" && !pratinjau.sidik ? "Pratinjau lengkap belum tersedia; hitung ulang dulu" : stok.kunci;
     // Sesudah tersimpan halaman masih tampil sampai halaman order terbuka: Simpan terkunci supaya order tidak tersimpan dua kali.
     const sudahTersimpan = tersimpan ? "Order sudah tersimpan; membuka halaman order…" : undefined;
     const terkunci = sudahTersimpan ?? (ragu ? "Periksa Order Masuk dulu; order terakhir mungkin sudah tersimpan" : terkunciIsian);
-    const draf = !tersimpan && Boolean(note.trim() || filled.length > 0);
+    const draf = !tersimpan && Boolean(note.trim() || filled.length > 0 || stok.dicatat.length > 0);
     useUnsavedGuard(draf);
     const tahanKeluar = (e: { preventDefault: () => void }) => { if (draf) { e.preventDefault(); setTanyaBuang(true); } };
 
@@ -194,10 +196,18 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
     const { perBaris: saranBaris, ringkasan: saranRingkasan } = pecahSaran(saranServer, lines);
     const namaBarang = (code: string) => lines.find((l) => l.code.trim() === code)?.barang?.name || code;
 
+    /** Order yang hasilnya belum pasti ternyata sudah tersimpan: kekurangannya sudah dicatat sebagai milik order itu, dan isian berikutnya adalah order lain. */
+    function mulaiBaru() { setDialog(null); stok.bersihkan(); setRagu(false); setLines([emptyLine()]); setNote(""); setHasil(null); setBerubah(null); }
+    /** Semua barang yang diminta habis: tidak ada order, tetapi permintaannya tetap tercatat (Q1064 butir 5 dan 6). */
+    async function catatTanpaOrder() {
+        stok.catat(await stok.periksa(), "", orderDate);
+        stok.bersihkan(); setDicatat(true); setLines([emptyLine()]);
+    }
     async function simpan() {
         // Sidik pratinjau TERAKHIR untuk isian yang sekarang; tombol Simpan sudah terkunci bila tidak ada, ini sabuk pengaman.
         const sidik = pratinjau?.status === "siap" ? pratinjau.sidik : null;
         if (!sidik) throw new Error("Pratinjau harga dan promo belum tersedia untuk isian ini. Tunggu perkiraan selesai atau hitung ulang, lalu simpan lagi.");
+        const kurang = await stok.periksa();
         const j = await fastapi("POST", "/orders", {
             outlet, channel, order_date: orderDate, note, customer_no: kodePel.trim(), sidik,
             ...(bukanGanda ? { confirm_duplicate: true } : {}),
@@ -212,6 +222,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
         // Tidak pasti = putus, badan bukan JSON, >= 502 tanpa kode, LAYANAN_TIDAK_PASTI, atau 2xx tanpa bukti. 503 KONFIGURASI_SERVER = PASTI tidak tersimpan.
         if ((baik && !sah) || (!baik && galatDariJawaban(j, "petugas").tidakPasti)) {
             setDialog(null);
+            stok.catat(kurang, "", orderDate); // permintaan tokonya nyata, order tersimpan atau tidak
             setRagu(true);
             return;
         }
@@ -228,6 +239,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
             // Galat server tampil di dialog: kode O1/promo dijadikan kalimat + tindakan; selain itu kalimat server apa adanya.
             throw new Error(pesanJawaban(j, "Order ditolak server."));
         }
+        stok.catat(kurang, String(order.id), orderDate);
         setTersimpan(true);
         router.push(`/orders/${String(order.id)}?baru=1`);
     }
@@ -240,11 +252,14 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                     <div className="fi-page-bar"><h1>Order baru</h1></div>
                     <p>Harga dari master Accurate menurut kategori dan cabang pelanggan. Diskon dan bonus dari aturan promo terbit; yang disimpan sama dengan angka di pratinjau.</p>
                 </header>
+                <KurangTertunda />
+                {dicatat && <MessageStrip tone="pos" onClose={() => setDicatat(false)}>Kekurangan barang dicatat. Tidak ada order yang disimpan.</MessageStrip>}
                 {!bolehBuat && <MessageStrip tone="warn" title="Akun Anda tidak berhak membuat order.">Minta admin menambahkan izin buat order ke grup akses Anda.</MessageStrip>}
                 {ragu && (
                     <MessageStrip tone="warn" title="Hasil simpan belum pasti.">
                         {BELUM_PASTI} Order mungkin sudah tersimpan; periksa <Link href="/orders">Order Masuk</Link>. Isian tidak dihapus.{" "}
-                        <Button variant="tertiary" disabled={Boolean(terkunciIsian)} disabledReason={terkunciIsian} onClick={() => setDialog("ulang")}>Simpan lagi…</Button>
+                        <Button variant="tertiary" disabled={Boolean(terkunciIsian)} disabledReason={terkunciIsian} onClick={() => setDialog("ulang")}>Simpan lagi…</Button>{" "}
+                        <Button variant="tertiary" onClick={() => setDialog("kosong")}>Sudah tersimpan…</Button>
                     </MessageStrip>
                 )}
                 {berganti && tanggalIsi === null && (
@@ -309,7 +324,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                                             </Button>
                                         )}
                                     </div>
-                                    <PemilihBarang nomor={index + 1} pelanggan={pelanggan} tanggal={orderDate} nilai={line.barang} peran="petugas"
+                                    <PemilihBarang nomor={index + 1} pelanggan={pelanggan} tanggal={orderDate} nilai={line.barang} peran="petugas" bisa={stok.teks(code)}
                                         onPilih={(b) => pilihBarang(index, b)} onLepas={() => lepasBarang(index)} />
                                     {beda && pratinjau?.status === "barang" && <p className="fi-msg" role="alert">{beda} {pratinjau.galat.tindakan}</p>}
                                     {line.barang && (
@@ -335,6 +350,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                                             </FormField>
                                         </div>
                                     )}
+                                    {lengkapBaris && <BarisKurangStok stok={stok} index={index} line={line} pelanggan={pelanggan} tanggal={orderDate} peran="petugas" />}
                                     {lengkapBaris && pratinjau && (
                                         <div className="flex flex-wrap items-center gap-2 fi-small" aria-live="polite">
                                             {pratinjau.status === "memuat" && <StatusBadge tone="info" busy>Menghitung harga…</StatusBadge>}
@@ -355,6 +371,7 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                     </ul>
                     <div className="fi-sect-in">
                         <div><Button icon={<Plus className="fi-icon" aria-hidden />} onClick={() => { ubahIsian(); setLines((prev) => [...prev, emptyLine()]); }}>Tambah barang</Button></div>
+                        <CatatanKurangStok stok={stok} onSimpan={pelanggan && filled.length === 0 ? () => void catatTanpaOrder() : undefined} />
                         {pratinjau?.status === "galat" && !pratinjau.galat.menolak && (
                             <MessageStrip tone="warn" title="Harga master dan promo belum terhitung.">
                                 {pratinjau.galat.pesan} {pratinjau.galat.tindakan} Order baru bisa disimpan sesudah perkiraan tersedia.{" "}
@@ -391,7 +408,9 @@ export default function OrderBaru({ permKeys }: { permKeys: string[] }) {
                     ...(bedaCabang?.dibuang.map((l, i): [string, string] => [`Barang ${i + 1}`, `${l.barang?.name ?? l.code} (${l.code}${l.barang?.branchName ? ` · cabang ${l.barang.branchName}` : ""})`]) ?? []),
                 ]}
                 confirmLabel={`Ganti dan buang ${bedaCabang?.dibuang.length ?? 0} baris`} cancelLabel="Tetap di pelanggan sekarang" onConfirm={konfirmasiGanti} />
-            <ConfirmDialog open={dialog !== null} onClose={() => setDialog(null)}
+            <ConfirmDialog open={dialog === "kosong"} onClose={() => setDialog(null)} tone="negative" title="Kosongkan isian order ini?"
+                description="Lakukan hanya bila ordernya sudah terlihat di Order Masuk. Isian yang dikosongkan tidak bisa dikembalikan." confirmLabel="Kosongkan isian" onConfirm={mulaiBaru} />
+            <ConfirmDialog open={dialog === "biasa" || dialog === "ulang"} onClose={() => setDialog(null)}
                 title={dialog === "ulang" ? `Simpan lagi order untuk ${outlet || kodePel}?` : `Simpan order untuk ${outlet || kodePel}?`}
                 tone={dialog === "ulang" ? "negative" : "primary"}
                 description={dialog === "ulang"

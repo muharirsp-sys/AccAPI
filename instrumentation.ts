@@ -26,6 +26,9 @@ export async function register() {
       // Ganti nama barang (P1.2): hanya bila sakelarnya dinyalakan di Pusat Barang, dan hanya rencana yang sudah disahkan.
       const { mulaiJadwalGantiNama } = await import("./lib/pusat-barang/db");
       mulaiJadwalGantiNama();
+      // Stok yang bisa dipesan (Q1065): cocokkan Sales Order Accurate yang belum difakturkan tiap 3 jam; di antaranya webhook yang menyegarkan.
+      const { mulaiJadwalStok } = await import("./lib/stok/so");
+      mulaiJadwalStok();
     }
   }
 

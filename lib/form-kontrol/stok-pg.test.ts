@@ -12,7 +12,7 @@ import { Pool } from "pg";
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
 const TABEL = ["sales_profile", "jks_master", "ao_control_daily", "kunjungan_luar_rute", "noo_toko", "toko_koordinat", "customer", "branch", "accurate_employee", "sales_invoice",
-    "item", "item_selling_price", "promo_rule", "promo_outlet", "item_super", "stok_toko_kunjungan", "merchandising_check"];
+    "item", "item_selling_price", "promo_rule", "promo_outlet", "item_super", "stok_toko_kunjungan", "merchandising_check", "invoice_outbox", "invoice_outbox_event", "sync_state"];
 const skema = `uji_stok_${randomUUID().slice(0, 8)}`;
 const T = "2026-12-29"; // Selasa
 const kunci = (custCode: string) => ({ salesCode: "S-A", custCode, principle: "CUSSONS", date: T });
@@ -33,7 +33,7 @@ before(async () => {
     }
     const u = new URL(PG_URL); u.searchParams.set("options", `-c search_path=${skema}`);
     pool = new Pool({ connectionString: u.toString(), max: 2 });
-    for (const f of ["0051_cabang_faktur", "0052_tagih_pembayaran", "0055_item_super_accurate", "0056_kunjungan_stok_retur", "0057_sales_lapangan", "0068_pengiriman_srb"]) await pool.query(await berkas(`../../db/migrations/${f}.sql`));
+    for (const f of ["0051_cabang_faktur", "0052_tagih_pembayaran", "0055_item_super_accurate", "0056_kunjungan_stok_retur", "0057_sales_lapangan", "0068_pengiriman_srb", "0069_stok_order"]) await pool.query(await berkas(`../../db/migrations/${f}.sql`));
     await pool.query(`INSERT INTO branch (id, name, default_branch, suspended) VALUES (1, 'CUSSONS', false, false)`);
     await pool.query(`INSERT INTO customer (id, "customerNo", name, category_name, branch_id, branch_name, suspended, price_category_id, price_category_name) VALUES
         (11, 'C-A1-CS', 'TOKO A', 'TT', 1, 'CUSSONS', false, 5, 'GT'), (12, 'C-N1-CS', 'TOKO N', 'NKA', 1, 'CUSSONS', false, 5, 'GT')`);
@@ -87,9 +87,11 @@ test("PG 0056: jalan ulang aman dan entri migrate-pg SKIP", { skip: pgSkip }, as
 });
 
 test("PG stok: daftar barang, wajib check-in, koreksi menggantikan isian lama", { skip: pgSkip }, async () => {
+    const besok = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    await pool.query(`INSERT INTO stok_so (so_id, baris_id, so_no, tanggal, item_no, sisa) VALUES (1, 1, 'SO.1', $1, 'SB', 72)`, [besok]);
     const d = await st.bacaBarangStok(kunci("C-A1"));
     assert.equal(d.siap, true);
-    const sb = d.barang.find((b) => b.kode === "SB")!;
+    const sb = d.barang.find((b) => b.kode === "SB")!; assert.equal(sb.stokGudang, 480 - 72, "yang ditawarkan = sisa sesudah order berjalan"); assert.match(d.peringatan!, /belum/, "order yang tidak terbaca disebut");
     assert.deepEqual([d.barang.map((b) => b.kode), sb.utama, sb.satuan.map((s) => s.nama), sb.harga, sb.terakhirBeli, sb.stok], [["SB", "SP"], true, ["PCS", "KRT"], 2000, "2026-12-01", null]);
     assert.ok(Math.abs(sb.harian - 2) < 0.05, String(sb.harian));   // 180 pcs / 90 hari
     assert.ok(sb.tanda.includes("promo"));

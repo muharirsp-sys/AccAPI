@@ -34,11 +34,13 @@ import { Button, EmptyState, ErrorState, FooterToolbar, ListItem, MessageStrip, 
 import { ConfirmDialog, FormField, useLoad, useUnsavedGuard, type Load } from "@/components/fiori/interactive";
 import { PemilihBarang, type BacaanBarang } from "@/components/order/PemilihBarang";
 import { PemilihPelanggan, usePelanggan } from "@/components/order/PemilihPelanggan";
+import { BarisKurangStok, CatatanKurangStok, KurangTertunda, useStokOrder, type KurangDicatat } from "@/components/order/KurangStok";
 import { KartuPromoBaris, PanelPromo, PromoBarisInfo } from "@/components/order/PanelPromo";
 import { alasanKunciBarang, galatDariJawaban, galatTidakDitemukan, hargaCabangDefault, kalimatGalat, kalimatPenolakan, kunciHarga, labelSatuan, jumlahSah, pecahSaran, pratinjauBerubah, tanggalSah, type BarangPilih, type Cakupan, type Galat, type PelangganPilih } from "@/components/order/order-cabang";
 import { bacaBarangKode, cocokkanTokoRute, hitungPratinjau, muatCakupan, type Pratinjau, type TokoRuteCocok } from "@/components/order/order-cabang-api";
 import { resolveApiBase } from "@/lib/apiBase";
 import { rupiah } from "@/lib/promo-ui";
+import { PILIHAN } from "@/lib/stok/aturan";
 import { sisipkanBaris } from "@/lib/riwayat-beli";
 import { RiwayatBeli } from "@/components/order/RiwayatBeli";
 import { KOSONG, tanggalWita, waktuWita } from "@/lib/tampil";
@@ -114,7 +116,7 @@ const satuanAwal = (b: BarangPilih, lama: string) => (b.units.some((u) => u.unit
 const DRAF_ORDER = "accapi.order-sales.draf.v1";
 const TERPUTUS = "Kiriman order ini terputus sebelum ada jawaban server. Order mungkin sudah masuk; periksa Order saya sebelum mengirim ulang.";
 type BarisDraf = { code: string; unit: string; quantity: string };
-type DrafOrder = { customerNo: string; outlet: string; note: string; lines: BarisDraf[]; tidakPasti: string; disimpan: string };
+type DrafOrder = { customerNo: string; outlet: string; note: string; lines: BarisDraf[]; tidakPasti: string; disimpan: string; kurang: KurangDicatat[]; kunciKurang: string };
 function bacaDrafOrder(raw: string | null): DrafOrder | null {
     try {
         const d = raw ? JSON.parse(raw) : null;
@@ -124,8 +126,10 @@ function bacaDrafOrder(raw: string | null): DrafOrder | null {
             const o = (l ?? {}) as Record<string, unknown>;
             return { code: teks(o.code), unit: teks(o.unit), quantity: teks(o.quantity) };
         }).filter((l: BarisDraf) => l.code.trim());
-        if (lines.length === 0 && !teks(d.note).trim()) return null;
-        return { customerNo: teks(d.customerNo), outlet: teks(d.outlet), note: teks(d.note), lines: lines.length ? lines : [{ code: "", unit: "", quantity: "1" }], tidakPasti: teks(d.tidakPasti), disimpan: teks(d.disimpan) };
+        // Hanya bentuk yang dikenal: draf lama tidak punya `kurang`.
+        const kurang = (Array.isArray(d.kurang) ? d.kurang as KurangDicatat[] : []).filter((k) => k && typeof k.code === "string" && typeof k.kurang === "number" && Object.hasOwn(PILIHAN, k.pilihan));
+        if (lines.length === 0 && !teks(d.note).trim() && kurang.length === 0) return null;
+        return { customerNo: teks(d.customerNo), outlet: teks(d.outlet), note: teks(d.note), lines: lines.length ? lines : [{ code: "", unit: "", quantity: "1" }], tidakPasti: teks(d.tidakPasti), disimpan: teks(d.disimpan), kurang, kunciKurang: teks(d.kunciKurang) };
     } catch { return null; }
 }
 const bacaPonsel = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -143,6 +147,8 @@ const bisaSimpanPonsel = () => {
     return ponselBisaSimpan;
 };
 const nomorPermintaan = (id: string) => `#${id.slice(0, 8)}`;
+/** Barang lengkapnya tidak ikut draf: harga dan satuannya dibaca ulang dari master. */
+const buatKurangDraf = (k: KurangDicatat[]): KurangDicatat[] => k.map((x) => ({ ...x, barang: undefined }));
 const buatBarisDraf = (lines: Line[]): BarisDraf[] => lines.map((l) => ({ code: l.code, unit: l.unit, quantity: l.quantity }));
 
 /** Barang dari draf yang tak terbaca karena pelanggannya belum terbaca: bukan "tidak ada", jadi kalimatnya sendiri. */
@@ -170,12 +176,14 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
     const orderDate = hariIni;
     const [note, setNote] = useState("");
     const [lines, setLines] = useState<Line[]>([emptyLine()]);
+    const barisBaru = (b: BarangPilih, unit: string, quantity: string): Line => ({ code: b.no, unit, quantity, barang: b, bacaan: null });
+    const stok = useStokOrder({ lines, setLines, barisBaru, kosong: emptyLine, toko: kodePel.trim() });
     const [hasil, setHasil] = useState<{ key: string; p: Pratinjau } | null>(null);
     const [ulangPratinjau, setUlangPratinjau] = useState(0);
     // PRATINJAU_BERUBAH: order BELUM terkirim; angka lama -> baru ditampilkan untuk isian (kunci pratinjau) yang sama, hilang bila isian berubah.
     const [berubah, setBerubah] = useState<{ key: string; lama: string | null; baru: string } | null>(null);
     // "ulang" = kirim lagi sesudah jawaban tidak pasti, dengan peringatan order ganda (pilihan eksplisit salesman).
-    const [dialog, setDialog] = useState<null | "biasa" | "ulang" | "buang">(null);
+    const [dialog, setDialog] = useState<null | "biasa" | "ulang" | "buang" | "kosong">(null);
     const [sukses, setSukses] = useState("");
     // Order Web Sales TIDAK idempoten: selama hasil kirim terakhir tidak pasti, Kirim ditahan sampai salesman mengubah isian atau
     // memilih "Kirim lagi" secara eksplisit (temuan peninjau P1: 502 sesudah tersimpan + kirim ulang = 2 order).
@@ -207,9 +215,9 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
         const d = bacaDrafOrder(bacaPonsel(kunciDraf)); // dibaca saat diklik: tab lain bisa sudah mengirim/mengubahnya
         setDiputuskan(true);
         if (!d) return;
-        setOutlet(d.outlet); setNote(d.note); setTidakPasti(d.tidakPasti); setSukses("");
+        setOutlet(d.outlet); setNote(d.note); setTidakPasti(d.tidakPasti); setSukses(""); stok.pulihkan(d.kurang, d.kunciKurang);
         acBarang.current?.abort();
-        acBarang.current = new AbortController();
+        const { signal } = acBarang.current = new AbortController();
         setLines(d.lines.map((l) => ({ ...l, barang: null, bacaan: l.code.trim() ? { jenis: "memuat", kode: l.code.trim() } : null })));
         const p = d.customerNo.trim() ? await pel.bacaKode(d.customerNo) : null;
         if (!p) {
@@ -217,6 +225,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
             return;
         }
         d.lines.forEach((l, i) => { if (l.code.trim()) void muatBarangKode(i, l.code.trim(), p, hariIni); });
+        for (const k of d.kurang) void bacaBarangKode(k.code, p, hariIni, signal, "sales").then((h) => { if (h.ok && h.data) stok.isiBarang(h.data); });
     }
     function buangDraf() { hapusPonsel(kunciDraf); setDialog(null); setDiputuskan(true); }
 
@@ -324,34 +333,35 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                                                             : tanpaHargaIdx >= 0 ? `Harga barang ${tanpaHargaIdx + 1} belum ada di Accurate untuk cabang ini; belum bisa dikirim`
                                                                 : pratinjau?.status === "memuat" ? "Menunggu harga dihitung"
                                                                     : pratinjau?.status === "siap" && pratinjau.channelMasalah ? pratinjau.channelMasalah
-                                                                        : pratinjau?.status === "siap" && !pratinjau.sidik ? "Pratinjau lengkap belum tersedia; hitung ulang dulu" : undefined;
+                                                                        : pratinjau?.status === "siap" && !pratinjau.sidik ? "Pratinjau lengkap belum tersedia; hitung ulang dulu" : stok.kunci;
     const terkunci = tidakPasti ? "Periksa Order saya dulu; order terakhir mungkin sudah masuk" : kunjungan?.kunci ?? terkunciIsian;
     // Draf = barang/catatan yang belum dikirim (pelanggan saja tidak dijaga: tetap terisi setelah kirim seperti halaman lama).
-    const draf = Boolean(note.trim() || filled.length > 0);
+    const draf = Boolean(note.trim() || filled.length > 0 || stok.dicatat.length > 0);
     useUnsavedGuard(draf);
     const tawaran = useMemo(() => (diputuskan ? null : bacaDrafOrder(drafRaw)), [diputuskan, drafRaw]);
     // Dihapus hanya bila draf SESI INI dikosongkan sendiri: ketukan pertama di kolom mana pun tidak menghapus draf lama yang belum diputuskan.
     const adaDrafSesi = useRef(false);
     const mengirim = useRef(false); // selama POST berjalan draf (bertanda TERPUTUS) tidak ditimpa pembaruan layar lain
-    const barisDraf = JSON.stringify(buatBarisDraf(lines));
+    const barisDraf = JSON.stringify(buatBarisDraf(lines)), kurangDraf = JSON.stringify(buatKurangDraf(stok.semua));
     useEffect(() => {
         if (mengirim.current) return;
-        if (draf) { tulisPonsel(kunciDraf, { customerNo: kodePel, outlet, note, lines: JSON.parse(barisDraf) as BarisDraf[], tidakPasti }); adaDrafSesi.current = true; }
+        if (draf) { tulisPonsel(kunciDraf, { customerNo: kodePel, outlet, note, lines: JSON.parse(barisDraf) as BarisDraf[], tidakPasti, kurang: JSON.parse(kurangDraf) as KurangDicatat[], kunciKurang: stok.kunciIsian }); adaDrafSesi.current = true; }
         else if (adaDrafSesi.current) { hapusPonsel(kunciDraf); adaDrafSesi.current = false; }
-    }, [kunciDraf, draf, kodePel, outlet, note, barisDraf, tidakPasti]);
+    }, [kunciDraf, draf, kodePel, outlet, note, barisDraf, kurangDraf, stok.kunciIsian, tidakPasti]);
 
     async function kirim() {
         // Sidik pratinjau TERAKHIR untuk isian yang sekarang; tombol Kirim sudah terkunci bila tidak ada, ini sabuk pengaman.
         const sidik = pratinjau?.status === "siap" ? pratinjau.sidik : null;
         if (!sidik) throw new Error("Pratinjau harga dan promo belum tersedia untuk isian ini. Tunggu perkiraan selesai atau hitung ulang, lalu kirim lagi.");
+        const kurang = await stok.periksa();
         // Mode kunjungan: stok toko + item super tersimpan dulu (idempoten); gagal = order TIDAK dikirim, galat tampil di dialog.
         if (kunjungan) await kunjungan.sebelumKirim();
-        const isi = { customerNo: kodePel, outlet, note, lines: buatBarisDraf(lines) };
+        const isi = { customerNo: kodePel, outlet, note, lines: buatBarisDraf(lines), kurang: buatKurangDraf(stok.semua), kunciKurang: stok.kunciIsian };
         tulisPonsel(kunciDraf, { ...isi, tidakPasti: TERPUTUS }); // lihat DRAF_ORDER: dilepas hanya oleh jawaban pasti
         mengirim.current = true;
-        try { await kirimSekali(isi, sidik); } finally { mengirim.current = false; }
+        try { await kirimSekali(isi, sidik, kurang); } finally { mengirim.current = false; }
     }
-    async function kirimSekali(isi: { customerNo: string; outlet: string; note: string; lines: BarisDraf[] }, sidik: string) {
+    async function kirimSekali(isi: Omit<DrafOrder, "disimpan" | "tidakPasti">, sidik: string, kurang: Awaited<ReturnType<typeof stok.periksa>>) {
         const j = await send("POST", "/websales/orders", {
             outlet, channel, order_date: orderDate, note, customer_no: kodePel.trim(), sidik,
             lines: lengkap.map((line) => ({ code: line.code.trim(), unit: line.unit, quantity: line.quantity })),
@@ -361,6 +371,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
         if (!sukses && galatDariJawaban(j, "sales").tidakPasti) {
             // Order Web Sales TIDAK idempoten: jawaban tidak pasti → Kirim ditahan (terkunci) sampai isian diubah atau "Kirim lagi" eksplisit.
             setDialog(null);
+            stok.catat(kurang, "", orderDate); // permintaan tokonya nyata, order masuk atau tidak
             setTidakPasti(`${j.status === 0 ? PESAN_SINYAL : "Server tidak memberi jawaban yang pasti."} Order mungkin sudah masuk. Periksa Order saya di bawah sebelum mengirim ulang; isian tidak dihapus.`);
             muatUlangOrder();
             return;
@@ -384,6 +395,8 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
         setDialog(null);
         setTidakPasti("");
         setSukses(req.id ? nomorPermintaan(String(req.id)) : "terkirim");
+        stok.catat(kurang, req.id ? String(req.id) : "", orderDate);
+        stok.bersihkan();
         setLines([emptyLine()]);
         setNote("");
         setHasil(null);
@@ -404,8 +417,15 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
 
     const tambahBaris = (b: BarangPilih, unit: string, quantity: string) => {
         ubahIsian();
-        setLines((prev) => sisipkanBaris(prev, { code: b.no, unit, quantity, barang: b, bacaan: null }));
+        setLines((prev) => sisipkanBaris(prev, barisBaru(b, unit, quantity)));
     };
+    /** Order yang hasilnya belum pasti ternyata sudah masuk; isian berikutnya adalah order lain. Kiriman yang terputus (halaman tertutup) belum sempat mencatat kekurangannya. */
+    function mulaiBaru() { if (tidakPasti === TERPUTUS) stok.catat(stok.kirimDicatat(), "", orderDate); setDialog(null); stok.bersihkan(); setTidakPasti(""); setLines([emptyLine()]); setNote(""); setHasil(null); setBerubah(null); }
+    /** Semua barang yang diminta habis: tidak ada order, tetapi permintaannya tetap tercatat (Q1064 butir 5 dan 6). */
+    async function catatTanpaOrder() {
+        stok.catat(await stok.periksa(), "", orderDate);
+        stok.bersihkan(); setSukses("kurang"); setLines([emptyLine()]);
+    }
     // Mode kunjungan: Order saya = order toko ini (pelanggan terpilih) hari ini, supaya order yang sudah terkirim tidak dikirim ulang.
     const orderTampil = kunjungan && orderSaya.data
         ? orderSaya.data.filter((r) => r.order_date === hariIni && (!kodePel.trim() || (r.customer_no ?? "").trim() === kodePel.trim())) : orderSaya.data;
@@ -421,7 +441,9 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                     </div>
                 )}
                 {kunjungan?.sebelumBarang({ pelanggan, tanggal: orderDate, baris: lines, tambah: tambahBaris })}
-                {sukses && (
+                <KurangTertunda />
+                {sukses === "kurang" && <MessageStrip tone="pos" onClose={() => setSukses("")}>Kekurangan barang dicatat. Tidak ada order yang dikirim.</MessageStrip>}
+                {sukses && sukses !== "kurang" && (
                     <MessageStrip tone="pos" title={sukses === "terkirim" ? "Order terkirim." : `Order terkirim · No. permintaan ${sukses}.`}>
                         Menunggu ditarik petugas. Statusnya terlihat di Order saya.
                     </MessageStrip>
@@ -429,7 +451,8 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                 {tidakPasti && (
                     <MessageStrip tone="warn" title="Hasil kirim belum pasti.">
                         {tidakPasti}{" "}
-                        <Button variant="tertiary" disabled={Boolean(terkunciIsian)} disabledReason={terkunciIsian} onClick={() => setDialog("ulang")}>Kirim lagi…</Button>
+                        <Button variant="tertiary" disabled={Boolean(terkunciIsian)} disabledReason={terkunciIsian} onClick={() => setDialog("ulang")}>Kirim lagi…</Button>{" "}
+                        <Button variant="tertiary" onClick={() => setDialog("kosong")}>Sudah masuk…</Button>
                     </MessageStrip>
                 )}
                 {tawaran && !blokir && (
@@ -558,7 +581,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                                                     </Button>
                                                 )}
                                             </div>
-                                            <PemilihBarang nomor={index + 1} pelanggan={pelanggan} tanggal={orderDate} nilai={line.barang} bacaan={line.bacaan} peran="sales"
+                                            <PemilihBarang nomor={index + 1} pelanggan={pelanggan} tanggal={orderDate} nilai={line.barang} bacaan={line.bacaan} peran="sales" bisa={stok.teks(code)}
                                                 onPilih={(b) => pilihBarang(index, b)} onLepas={() => lepasBarang(index)}
                                                 onBacaUlang={pelanggan ? () => void muatBarangKode(index, code, pelanggan, orderDate) : undefined} />
                                             {bedaCabang && pratinjau?.status === "barang" && <p className="fi-msg" role="alert">{bedaCabang} {pratinjau.galat.tindakan}</p>}
@@ -579,6 +602,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                                                     </FormField>
                                                 </div>
                                             )}
+                                            {lengkapBaris && <BarisKurangStok stok={stok} index={index} line={line} pelanggan={pelanggan} tanggal={orderDate} peran="sales" />}
                                             {lengkapBaris && pratinjau && (
                                                 <div className="flex flex-wrap items-center gap-2 fi-small" aria-live="polite">
                                                     {pratinjau.status === "memuat" && <StatusBadge tone="info" busy>Menghitung harga…</StatusBadge>}
@@ -598,6 +622,7 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                             </ul>
                             <div className="fi-sect-in">
                                 <div><Button icon={<Plus className="fi-icon" aria-hidden />} onClick={() => { ubahIsian(); setLines((prev) => [...prev, emptyLine()]); }}>Tambah barang</Button></div>
+                                <CatatanKurangStok stok={stok} onSimpan={pelanggan && filled.length === 0 ? () => void catatTanpaOrder() : undefined} />
                                 {berubahKini && (
                                     <MessageStrip tone="warn" title="Hitungan berubah sejak pratinjau. Order belum terkirim.">
                                         Netto estimasi {berubahKini.lama ?? KOSONG} menjadi {berubahKini.baru} (harga atau promo berubah). Periksa angka baru di bawah, lalu kirim lagi.
@@ -680,6 +705,8 @@ export default function OrderSales({ akunId, kunjungan }: { akunId: string; kunj
                 description="Draf yang belum dikirim dihapus dari ponsel ini dan tidak bisa dikembalikan. Order yang sudah terkirim tidak terpengaruh."
                 facts={tawaran ? [["Pelanggan", tawaran.customerNo.trim() || KOSONG], ["Barang", `${tawaran.lines.filter((l) => l.code.trim()).length} baris`]] : []}
                 confirmLabel="Buang draf" onConfirm={buangDraf} />
+            <ConfirmDialog open={dialog === "kosong"} onClose={() => setDialog(null)} tone="negative" title="Kosongkan isian order ini?"
+                description="Lakukan hanya bila ordernya sudah terlihat di Order saya. Isian yang dikosongkan tidak bisa dikembalikan." confirmLabel="Kosongkan isian" onConfirm={mulaiBaru} />
             <ConfirmDialog open={dialog === "biasa" || dialog === "ulang"} onClose={() => setDialog(null)}
                 title={dialog === "ulang" ? `Kirim lagi order untuk ${outlet || kodePel}?` : `Kirim order untuk ${outlet || kodePel}?`}
                 tone={dialog === "ulang" ? "negative" : "primary"}

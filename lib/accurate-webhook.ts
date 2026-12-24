@@ -79,12 +79,16 @@ export function fakturDariPiutang(payload: unknown): SalesInvoiceEvent[] {
     return [...hasil.values()];
 }
 
-/** Retur penjualan yang disimpan/dihapus: { salesReturnId, salesReturnNo, action } (bentuk nyata 24 Des 2026). Aksi terakhir per retur yang berlaku. */
-export const returDariWebhook = (payload: unknown): Array<{ id: number; dihapus: boolean }> => [...amplopJenis(payload, "SALES_RETURN")
+/** Dokumen yang disimpan/dihapus: { <kunci>, action }. Aksi terakhir per dokumen yang berlaku. */
+const dokumenDariWebhook = (payload: unknown, jenis: string, kunci: string): Array<{ id: number; dihapus: boolean }> => [...amplopJenis(payload, jenis)
     .flatMap((e) => e.data!).reduce((m, r) => {
-        const id = Number(r?.salesReturnId);
+        const id = Number(r?.[kunci]);
         return Number.isFinite(id) && id > 0 ? m.set(id, r.action === "DELETE") : m;
     }, new Map<number, boolean>())].map(([id, dihapus]) => ({ id, dihapus }));
+/** Retur penjualan: { salesReturnId, salesReturnNo, action } (bentuk nyata 24 Des 2026). */
+export const returDariWebhook = (payload: unknown) => dokumenDariWebhook(payload, "SALES_RETURN", "salesReturnId");
+/** Sales Order: { salesOrderId, salesOrderNo, action } (bentuk nyata 24 Des 2026). Accurate juga mengirimnya saat SO itu difakturkan, jadi sisanya ikut segar. */
+export const soDariWebhook = (payload: unknown) => dokumenDariWebhook(payload, "SALES_ORDER", "salesOrderId");
 
 /** Stok satu barang di satu gudang sesudah transaksi; `pada` = jam simpan Accurate (ms). */
 export type StokWebhook = { id: number; qty: number; pada: number };

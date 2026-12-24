@@ -24,6 +24,7 @@ import { daftarPemulihan } from "@/lib/pemulihan/db";
 import { normalizeOffRole } from "@/lib/off-program-control/access";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { sebabGalat } from "@/lib/sebab-galat";
+import { tersedia } from "@/lib/stok/db";
 import { rapikan, type Jawaban, type KodeKeahlian } from "./aturan";
 import { faktaDiagnosis, faktaSaran, type Fakta } from "./jelaskan";
 import type { Akun, JejakJawaban } from "./db";
@@ -237,10 +238,16 @@ async function kerjaBarang(k: Konteks): Promise<Hasil> {
     const kolom = { no: item.no, nama: item.name, stok: item.quantityInAllUnit, divisi: branch.name }, dari = () => db.select(kolom).from(item).leftJoin(branch, eq(branch.id, item.branchId));
     const persis = k.nomor.length ? await dari().where(and(divisi, inArray(sql`upper(${item.no})`, k.nomor))).limit(1) : [];
     const rows = persis.length ? persis : await dari().where(and(divisi, ne(item.suspended, true), isNotNull(item.branchId), ...kata.map((x) => or(ilike(item.name, polaLike(x)), ilike(item.no, polaLike(x)))))).orderBy(item.name).limit(7);
-    const salin = await salinan("item", "Stok gudang utama di Accurate", k.kini), x = { izin, cakupan, tautan, ...salin }, stok = (r: (typeof rows)[number]) => r.stok ?? "Belum terbaca";
+    // Yang dijawab = sisa sesudah order berjalan (Q1065), sama dengan formulir order. Bila tidak bisa dihitung, stok Accurate disebut apa adanya, bukan sebagai yang bisa dipesan.
+    const salin = await salinan("item", "Stok gudang utama di Accurate", k.kini), x = { izin, cakupan, tautan, ...salin }, sisa = await tersedia(rows.map((r) => r.no), { semua: true }).catch(() => null);
+    const bisa = (no: string) => sisa?.barang[no]?.teks, catatan = sisa?.peringatan ? [sisa.peringatan] : [], dipesan = (no: string) => (sisa?.barang[no]?.dipesan ?? 0) > 0;
     if (!rows.length) return h([`Barang "${kata.join(" ")}" tidak ditemukan${c.cakupan.semua ? "" : ` di ${c.cakupan.branchName}`}.`, "Coba kata yang lebih pendek atau kode barangnya."], { ...x, status: "tidak_tahu" });
-    if (rows.length === 1) return h([`${rows[0].nama} (${rows[0].no}): stok gudang ${stok(rows[0])}.`], x);
-    return h([`Ada ${rows.length === 7 ? "lebih dari 6" : rows.length} barang yang cocok. Sebut kodenya bila maksudnya salah satu.`], { ...x, tabel: { kolom: ["Barang", "Kode", "Divisi", "Stok gudang"], baris: rows.slice(0, 6).map((r) => [r.nama, r.no, r.divisi ?? "-", stok(r)]) } });
+    if (rows.length === 1) {
+        const r = rows[0], b = bisa(r.no), kepala = `${r.nama} (${r.no}):`;
+        if (!b) return h([`${kepala} stok gudang ${r.stok ?? "belum terbaca"}${r.stok ? ", belum dikurangi order yang sedang berjalan" : ""}.`], x);
+        return h([`${kepala} bisa dipesan ${b}.`, ...(dipesan(r.no) ? [`Stok di Accurate ${r.stok ?? "belum terbaca"}, sebagian sudah dipesan di order lain.`] : []), ...catatan], x);
+    }
+    return h([`Ada ${rows.length === 7 ? "lebih dari 6" : rows.length} barang yang cocok. Sebut kodenya bila maksudnya salah satu.`, ...catatan], { ...x, tabel: { kolom: ["Barang", "Kode", "Divisi", "Stok gudang", "Bisa dipesan"], baris: rows.slice(0, 6).map((r) => [r.nama, r.no, r.divisi ?? "-", r.stok ?? "Belum terbaca", bisa(r.no) ?? "Belum terhitung"]) } });
 }
 
 const SELESAI_OFF = ["Cancelled", "Completed"];

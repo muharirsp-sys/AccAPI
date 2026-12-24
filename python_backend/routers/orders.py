@@ -536,18 +536,45 @@ async def set_connection(request: Request):
     return {"ok": True, "connection": state, "pending": websales_store.pending_count()}
 
 
-@router.post("/pull-cron")
-async def pull_cron(request: Request):
-    """Dipanggil penjadwal tiap 5 menit; TIDAK memakai sesi pengguna.
-
-    Secret dibandingkan konstan-waktu dan wajib ada: tanpa `CRON_SECRET` endpoint ini
-    menolak, bukan terbuka.
-    """
+def wajib_layanan(request):
+    """Panggilan antar layanan, TIDAK memakai sesi pengguna. Secret dibandingkan konstan-waktu dan wajib ada: tanpa `CRON_SECRET`
+    endpoint menolak, bukan terbuka."""
     secret = str(os.getenv("CRON_SECRET", "")).strip()
     if not secret:
         raise HTTPException(503, "CRON_SECRET belum dikonfigurasi di server")
     if not hmac.compare_digest(str(request.headers.get("X-Cron-Secret", "")), secret):
         raise HTTPException(403, "Secret penjadwal tidak cocok")
+
+
+@router.get("/berjalan")
+def order_berjalan(request: Request, sejak: str, sesudah: str = ""):
+    """Order internal dan permintaan Web Sales yang belum ditarik, bertanggal `sejak` atau sesudahnya: jumlah barangnya saja, tanpa harga.
+
+    Untuk menghitung stok yang bisa dipesan (Next lib/stok/db). Barang bonus ikut karena juga keluar dari gudang. Permintaan yang sudah menjadi
+    order tetapi belum sempat ditandai `pulled` tidak ikut, supaya jumlahnya tidak terhitung dua kali. Isi order tidak pernah berubah sesudah
+    disimpan, jadi pemanggil cukup meminta yang dibuat `sesudah` bacaan terakhirnya; permintaan selalu dikirim utuh. `minta` dan `pada` = permintaan
+    asal order itu dan jam Sales mengirimnya: urutan rebutan stok mengikuti jam itu, bukan jam ditariknya.
+    """
+    wajib_layanan(request)
+    with connect() as db:
+        rows = db.execute("SELECT id,outlet,customer_no,order_date,created_at,lines,result,request_id FROM sales_order "
+                          "WHERE order_date>=? AND created_at>=? AND status<>'cancelled'", (sejak, sesudah)).fetchall()
+        sudah = {row["request_id"] for row in db.execute("SELECT request_id FROM sales_order WHERE order_date>=? AND request_id IS NOT NULL", (sejak,))}
+    baris = lambda isi: [{"code": str(x.get("code") or ""), "unit": str(x.get("unit") or ""), "quantity": str(x.get("quantity") or "")} for x in isi]
+    kepala = lambda row: {key: row[key] for key in ("id", "outlet", "customer_no", "order_date", "created_at")}
+    with websales_store.connect() as db:
+        jam = {row["id"]: row["created_at"] for row in db.execute("SELECT id,created_at FROM order_request WHERE order_date>=?", (sejak,))}
+        minta = db.execute("SELECT id,outlet,customer_no,order_date,created_at,lines FROM order_request WHERE order_date>=? AND status='pending'",
+                           (sejak,)).fetchall()
+    hasil = [{**kepala(row), "jenis": "order", "minta": row["request_id"] or "", "pada": jam.get(row["request_id"]) or row["created_at"],
+              "lines": baris(json.loads(row["lines"]) + (json.loads(row["result"]).get("bonuses") or []))} for row in rows]
+    return {"ok": True, "orders": hasil + [{**kepala(row), "jenis": "permintaan", "lines": baris(json.loads(row["lines"]))} for row in minta if row["id"] not in sudah]}
+
+
+@router.post("/pull-cron")
+async def pull_cron(request: Request):
+    """Dipanggil penjadwal tiap 5 menit (`wajib_layanan`)."""
+    wajib_layanan(request)
     state = connection_state()
     if not state["enabled"]:
         return {"ok": True, "skipped": "koneksi Web Sales dimatikan", "imported": [],

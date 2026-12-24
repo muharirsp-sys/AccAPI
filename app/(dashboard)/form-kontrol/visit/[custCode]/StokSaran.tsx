@@ -16,7 +16,7 @@ import { ketahanan, nilaiStok, pecahKarton, pilihanSaran, saranIdeal, teksJumlah
 import { ambilJson } from "../../lapangan";
 
 export type DataStok = { siap: boolean; alasan: string | null; barang: BarangStok[]; program: ProgramStok[]; berikutnya: { hari: number; tanggal: string | null };
-    dicatat: boolean; lewat: string | null };
+    dicatat: boolean; lewat: string | null; peringatan: string | null };
 export type Isian = Record<string, { besar: string; kecil: string }>;
 
 /** Jawaban GET stok; bentuk lain (server lama, tersimpan sebagian) = null. */
@@ -139,12 +139,13 @@ export function PanelSaran({ data, stok: mentah }: { data: DataStok; stok: Recor
                 <ul aria-label={`Barang saran ${kini.label}`} style={{ listStyle: "none", margin: 0, padding: 0 }}>
                     {daftar.map((b) => (
                         <li key={b.kode} className="flex justify-between gap-3" style={{ borderTop: "1px solid var(--line)", padding: "8px 0" }}>
-                            <span className="fi-small min-w-0" style={{ overflowWrap: "anywhere" }}>{b.nama}{b.stokGudang !== null && b.stokGudang < kini.isi.jumlah[b.kode] && <span className="fi-msg" style={{ display: "block" }}>Stok gudang tinggal {teksJumlah(Math.max(0, b.stokGudang), b.satuan)}</span>}</span>
+                            <span className="fi-small min-w-0" style={{ overflowWrap: "anywhere" }}>{b.nama}{b.stokGudang !== null && b.stokGudang < kini.isi.jumlah[b.kode] && <span className="fi-msg" style={{ display: "block" }}>Stok tinggal {teksJumlah(Math.max(0, b.stokGudang), b.satuan)}</span>}</span>
                             <b className="fi-small fi-tnum" style={{ whiteSpace: "nowrap" }}>{teksJumlah(kini.isi.jumlah[b.kode], b.satuan)}</b>
                         </li>
                     ))}
                 </ul>
             ) : <p className="fi-small" style={{ margin: 0 }}>Stok yang diisi masih cukup, belum ada barang yang perlu diorder.</p>}
+            {data.peringatan && <p className="fi-small fi-muted" style={{ margin: 0 }}>{data.peringatan}</p>}
             {kini.isi.tanpaHarga > 0 && <MessageStrip tone="warn" title={`${kini.isi.tanpaHarga} barang belum ada harga.`}>Nilai di atas belum memuat barang itu.</MessageStrip>}
         </section>
     );

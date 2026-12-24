@@ -2,12 +2,12 @@
  * Tujuan: Terima webhook Accurate dan segarkan salinan data kita saat itu juga, bukan menunggu cron 4x sehari.
  * Caller: Accurate Online (push, bukan request user). Owner mencentang SEMUA jenis pada 24 Des 2026. Yang diolah = yang punya salinan di sini:
  *         Faktur Penjualan, Perubahan Piutang, Pelanggan, Barang (dibaca ulang dari Accurate), Retur Penjualan (sama), Stok Barang GD01
- *         (nilainya dipakai langsung). Jenis lain hanya dicatat: pelunasan dan LPB sudah punya jadwal baca sendiri (15 dan 30 menit),
+ *         (nilainya dipakai langsung), Sales Order (sisa yang belum difakturkan, untuk stok yang bisa dipesan). Jenis lain hanya dicatat: pelunasan dan LPB sudah punya jadwal baca sendiri (15 dan 30 menit),
  *         sisanya tidak punya salinan di aplikasi.
  * Dependensi: lib/accurate-session (kredensial non-interaktif), lib/sync (upsert faktur, master, retur, stok),
- *             lib/accurate-webhook (parser payload), lib/order-cabang (gudang stok).
+ *             lib/accurate-webhook (parser payload), lib/order-cabang (gudang stok), lib/stok/so (cermin Sales Order).
  * Side Effects: append webhook_events.log (kiriman + penanda GAGAL untuk faktur yang tidak sempat disegarkan; dicoba lagi tiap menit oleh
- *   cron webhook-backfill) + upsert tabel sales_invoice, customer, item, dan sales_return.
+ *   cron webhook-backfill) + upsert tabel sales_invoice, customer, item, sales_return, dan stok_so.
  */
 import { NextResponse } from 'next/server';
 import fs from 'fs';
@@ -16,8 +16,9 @@ import { resolveSyncCredentials } from '@/lib/accurate-session';
 import { AccurateInvoiceGoneError, simpanStokWebhook, upsertMasterById, upsertSalesInvoiceById, upsertSalesReturnById } from '@/lib/sync';
 import { GUDANG_STOK } from '@/lib/order-cabang';
 import {
-    appKeyPelanggan, barisPenandaFaktur, fakturDariPiutang, flattenCustomerIds, folderLogWebhook, flattenItemIds, payloadUntukLog, returDariWebhook, salesInvoiceEvents, stokDariWebhook,
+    appKeyPelanggan, barisPenandaFaktur, fakturDariPiutang, flattenCustomerIds, folderLogWebhook, flattenItemIds, payloadUntukLog, returDariWebhook, salesInvoiceEvents, soDariWebhook, stokDariWebhook,
 } from '@/lib/accurate-webhook';
+import { segarkanSo } from '@/lib/stok/so';
 
 const MAX_LOG_BYTES = 20 * 1024 * 1024;
 
@@ -71,9 +72,10 @@ export async function POST(request: Request) {
         const customerIds = flattenCustomerIds(payload);
         const itemIds = flattenItemIds(payload);
         const retur = returDariWebhook(payload);
+        const so = soDariWebhook(payload);
         const stok = stokDariWebhook(payload, GUDANG_STOK, String(process.env.ACCURATE_INVOICE_DB_ID || "").trim());
-        console.log(`>> ${invoiceEvents.length} faktur, ${customerIds.length} pelanggan, ${itemIds.length} barang, ${retur.length} retur, ${stok.length} stok terdeteksi`);
-        if (invoiceEvents.length + customerIds.length + itemIds.length + retur.length + stok.length === 0) {
+        console.log(`>> ${invoiceEvents.length} faktur, ${customerIds.length} pelanggan, ${itemIds.length} barang, ${retur.length} retur, ${so.length} SO, ${stok.length} stok terdeteksi`);
+        if (invoiceEvents.length + customerIds.length + itemIds.length + retur.length + so.length + stok.length === 0) {
             // Bukan galat: Accurate juga mengirim tipe lain. Dicatat supaya tipe yang belum
             // dikenali ketahuan dari log, bukan hilang diam-diam.
             const tipe = (Array.isArray(payload) ? payload : [payload])
@@ -93,15 +95,18 @@ export async function POST(request: Request) {
             catch (e) { console.error(`[WEBHOOK] Stok tidak tersimpan: ${e instanceof Error ? (e.cause instanceof Error ? e.cause.message : e.message) : e}`); }
         }
         // Sisanya membaca Accurate. Tanpa ini, stok dan jenis yang hanya dicatat dibalas 503 selama sesi mati.
-        if (invoiceEvents.length + customerIds.length + itemIds.length + retur.length === 0) return NextResponse.json({ success: true, processed: [], failed: [] }, { status: 200 });
+        const wajib = invoiceEvents.length + customerIds.length + itemIds.length + retur.length;
+        if (wajib + so.length === 0) return NextResponse.json({ success: true, processed: [], failed: [] }, { status: 200 });
         const accurate = await resolveSyncCredentials().catch((e: unknown) => ({ creds: undefined, error: e instanceof Error ? e.message : String(e) }));
         if (!accurate.creds) {
             tandaiGagal(invoiceEvents.map((e) => e.id));
             console.error(`[WEBHOOK] Kredensial Accurate tidak siap: ${accurate.error}`);
+            // SO diisi lagi oleh pencocokan terjadwal, jadi tidak perlu dikirim ulang.
+            if (!wajib) return NextResponse.json({ success: true, processed: [], failed: [] }, { status: 200 });
             return NextResponse.json({ error: accurate.error }, { status: 503 });
         }
 
-        // ponytail: sekuensial tanpa antrean. Satu event faktur/pelanggan/barang/retur = satu detail.do (~<1s); jenis lain tidak
+        // ponytail: sekuensial tanpa antrean. Satu event faktur/pelanggan/barang/retur/SO = satu detail.do (~<1s); jenis lain tidak
         // memanggil Accurate. Produksi 24 Des 2026: paling banyak 23 faktur per kiriman. Pindah ke worker/outbox kalau membesar.
         const processed: unknown[] = [];
         const failed: Array<{ id: number; error: string }> = [];
@@ -154,6 +159,12 @@ export async function POST(request: Request) {
                 console.error(`[WEBHOOK] Gagal segarkan retur ${id}: ${message}`);
                 failed.push({ id, error: message });
             }
+        }
+
+        // SO sesudah faktur: gagal di sini tidak menjadikan kiriman gagal, karena pencocokan terjadwal (lib/stok/so) mengisinya lagi.
+        for (const { id, dihapus } of so) {
+            try { processed.push(await segarkanSo(id, dihapus, accurate.creds)); }
+            catch (e) { console.error(`[WEBHOOK] Gagal segarkan SO ${id}: ${e instanceof Error ? (e.cause instanceof Error ? e.cause.message : e.message) : e}`); }
         }
 
         console.log("----------------------------------------");
