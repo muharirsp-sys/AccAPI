@@ -143,6 +143,18 @@ test("Kirim: dialog menyebut endpoint, jumlah baris, database aktif, tidak bisa 
     expect(proxy).toEqual([{ endpointPath: "/api/sales-return/bulk-save.do", method: "POST" }]);
 });
 
+test("satu dari dua baris ditolak Accurate: strip merah menyebut 1 dari 2 baris, log galat memuat baris ke-2, tanpa kirim ulang", async ({ page }) => {
+    const proxy = await mockKonsol(page, () => ({ status: 200, body: { s: true, d: [{ s: true, d: "Berhasil", r: { id: 1, number: "PR/1" } }, { s: false, d: ["Kuantitas melebihi stok"] }] } }));
+    await eksekusi(page, "purchaseReturnBulkSave", [1, 2].map((i) => ({ vendorNo: `PEMASOK-${i}`, transDate: "01/10/2026", detailItem: [{ itemNo: "BARANG-A", quantity: 1 }] })));
+    await expect(hasil(page).getByRole("alert")).toContainText("Data yang berhasil: 1 dari 2 baris", NAV);
+    await expect(page.getByText("Accurate menerima kiriman.")).toHaveCount(0);
+    const unduh = page.waitForEvent("download");
+    await hasil(page).getByRole("button", { name: "Unduh log galat" }).click();
+    const isi = XLSX.utils.sheet_to_json<Record<string, unknown>>(XLSX.readFile(await (await unduh).path()).Sheets["Error Log"]);
+    expect(isi.map((r) => [r["Baris Ke"], r.Status, r["Pesan Error Accurate"]])).toEqual([[2, "Gagal: ditolak Accurate", "Kuantitas melebihi stok"]]);
+    expect(proxy).toHaveLength(1);
+});
+
 test("usulan G: tab Unggah Excel tanpa berkas = Kirim nonaktif dengan alasan terlihat, nol POST (tulis dan baca)", async ({ page }) => {
     const proxy = await mockKonsol(page, () => ({ status: 200, body: { s: true, d: [] } }));
     for (const route of ["salesReturnBulkSave", "purchaseOrder"]) {
