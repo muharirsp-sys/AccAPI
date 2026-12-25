@@ -5,7 +5,7 @@
  */
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Button, EmptyState, ErrorState, FlexibleColumnLayout, ListItem, MessageStrip, Section, Skeleton, StatusBadge } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import { kirim } from "@/app/(dashboard)/kasus/Kasus";
@@ -19,7 +19,8 @@ import { Rincian } from "./Rincian";
 
 type Daftar = { rows: BarisAkun[]; kerja: Kerja[]; belum: number; hak: Hak };
 export default function Nka({ akunAwal }: { akunAwal: string | null }) {
-    const [pilih, setPilih] = useState(akunAwal), [buka, setBuka] = useState<Buka | null>(null), [akun, setAkun] = useState<BarisAkun | "baru" | null>(null), [kabar, setKabar] = useState("");
+    const [pilih, setPilih] = useState(akunAwal), [buka, setBuka] = useState<Buka | null>(null), [akun, setAkun] = useState<BarisAkun | "baru" | null>(null), [kabar, setKabar] = useState(""), [buang, setBuang] = useState(false);
+    const terisi = useRef(false), onIsi = useCallback((v: boolean) => { terisi.current = v; }, []);
     const [load, ulang] = useLoad(useCallback(() => baca(URL_NKA, (j) => j as unknown as Daftar, "Daftar jaringan toko gagal dimuat."), [])), d = load.data, kelola = d?.hak.kelola ?? false;
     const [rinci, ulangRinci] = useLoad(useCallback(() => (pilih ? baca(`${URL_NKA}?akun=${pilih}`, (j) => j as unknown as Rinci, "Jaringan toko gagal dimuat.") : Promise.resolve({ status: "siap" as const })), [pilih])), r = rinci.data;
     const [pil, ulangPil] = useLoad(useCallback(() => (kelola ? baca(`${URL_NKA}?pilihan=1`, (j) => j as unknown as Pilihan, "Pilihan isian gagal dimuat.") : Promise.resolve({ status: "siap" as const })), [kelola])), pilihan = pil.data;
@@ -28,7 +29,7 @@ export default function Nka({ akunAwal }: { akunAwal: string | null }) {
     const kepala = (
         <header className="fi-page-head">
             <nav aria-label="Lokasi halaman"><ol className="fi-crumb"><li><span>Pelanggan</span></li><li><span aria-current="page">Toko NKA</span></li></ol></nav>
-            <div className="fi-page-bar"><h1>Toko NKA</h1>{buka ? <Button onClick={() => setBuka(null)}>Kembali ke {r?.akun.nama ?? "jaringan"}</Button> : kelola && <Button variant="primary" onClick={() => setAkun("baru")}>Tambah jaringan</Button>}</div>
+            <div className="fi-page-bar"><h1>Toko NKA</h1>{buka ? <Button onClick={() => (terisi.current ? setBuang(true) : setBuka(null))}>Kembali ke {r?.akun.nama ?? "jaringan"}</Button> : kelola && <Button variant="primary" onClick={() => setAkun("baru")}>Tambah jaringan</Button>}</div>
             {!buka && <p>Kantor pusat dinilai dari urusan yang selesai, gudang dari barang yang diterima, dan outlet dari hasil pemeriksaannya.</p>}
         </header>
     );
@@ -36,9 +37,10 @@ export default function Nka({ akunAwal }: { akunAwal: string | null }) {
     const titik = buka?.jenis === "cek" ? r?.titik.find((t) => t.id === buka.titikId) : undefined;
     if (buka && r) return (
         <div className="fi-page">{kepala}
-            {buka.jenis === "cek" ? titik && <Cek titik={titik} principal={r.principal} onSelesai={selesai} />
+            {buka.jenis === "cek" ? titik && <Cek titik={titik} principal={r.principal} onIsi={onIsi} onSelesai={selesai} />
                 : !pilihan ? pil.status === "galat" ? <ErrorState title="Isian belum bisa dibuka" message={pil.error} onRetry={ulangPil} /> : <Skeleton rows={4} label="Memuat isian" />
-                    : buka.jenis === "titik" ? <TambahTitik r={r} pilihan={pilihan} onSelesai={selesai} /> : <BuatUrusan r={r} pilihan={pilihan} awal={buka} onSelesai={selesai} />}
+                    : buka.jenis === "titik" ? <TambahTitik r={r} pilihan={pilihan} onIsi={onIsi} onSelesai={selesai} /> : <BuatUrusan r={r} pilihan={pilihan} awal={buka} onIsi={onIsi} onSelesai={selesai} />}
+            {buang && <ConfirmDialog open onClose={() => setBuang(false)} tone="negative" title="Buang isian yang belum disimpan?" confirmLabel="Buang isian" cancelLabel="Lanjut mengisi" onConfirm={() => { setBuang(false); setBuka(null); }} facts={[["Akibat", "Yang sudah diisi di layar ini hilang"]]} />}
         </div>
     );
     const rows = [...d.rows].sort((a, b) => urutPerlu(b) - urutPerlu(a) || a.nama.localeCompare(b.nama, "id"));
@@ -60,18 +62,19 @@ export default function Nka({ akunAwal }: { akunAwal: string | null }) {
         <div className="fi-page">
             {kepala}{kabar && <MessageStrip tone="pos" onClose={() => setKabar("")}>{kabar}</MessageStrip>}
             {load.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang.">{load.error} Yang tampil adalah hasil sebelumnya.</MessageStrip>}
+            {pil.status === "galat" && <MessageStrip tone="neg">{pil.error} <Button variant="tertiary" onClick={ulangPil}>Coba lagi</Button></MessageStrip>}
             <FlexibleColumnLayout list={daftar} detailOpen={pilih !== null} onBack={() => alamat(null)} listLabel="Daftar jaringan toko" detailLabel="Rincian jaringan toko"
                 detail={!pilih ? <EmptyState title="Pilih jaringan toko di daftar" message="Urusan kantor pusat, gudang, dan outletnya tampil di sini." />
                     : r ? <Rincian key={pilih} r={r} lama={rinci.status === "galat" ? rinci.error : undefined} pilihan={pilihan} onBuka={setBuka} onUbah={() => setAkun(r.akun)} onSelesai={selesai} />
                         : rinci.status === "galat" ? <ErrorState title="Jaringan toko belum bisa ditampilkan" message={rinci.error} onRetry={ulangRinci} /> : <div className="px-3"><Skeleton rows={6} label="Memuat jaringan toko" /></div>} />
-            {akun && <IsianAkun semula={akun === "baru" ? null : akun} pj={pilihan?.pj ?? []} onTutup={() => setAkun(null)} onSelesai={(id, teks) => { selesai(teks); alamat(id); }} />}
+            {akun && <IsianAkun semula={akun === "baru" ? null : akun} pj={pilihan?.pj} onTutup={() => setAkun(null)} onSelesai={(id, teks) => { selesai(teks); alamat(id); }} />}
         </div>
     );
 }
 
-function IsianAkun({ semula, pj, onTutup, onSelesai }: { semula: BarisAkun | null; pj: Pilihan["pj"]; onTutup: () => void; onSelesai: (id: string, teks: string) => void }) {
+function IsianAkun({ semula, pj, onTutup, onSelesai }: { semula: BarisAkun | null; pj: Pilihan["pj"] | undefined; onTutup: () => void; onSelesai: (id: string, teks: string) => void }) {
     const [id] = useState(() => semula?.id ?? crypto.randomUUID()), [nama, setNama] = useState(semula?.nama ?? ""), [pjId, setPjId] = useState(semula?.pjId ?? "");
-    const jalan = async () => { await kirim(URL_NKA, { akun: { id, nama: nama.trim(), pjId } }); onSelesai(id, `${nama.trim().toUpperCase()} tersimpan.`); };
+    const jalan = async () => { await kirim(URL_NKA, { akun: { id, nama: nama.trim(), pjId, ...(semula && { semula: { nama: semula.nama, pjId: semula.pjId } }) } }); onSelesai(id, `${nama.trim().toUpperCase()} tersimpan.`); };
     return (
         <ConfirmDialog open onClose={onTutup} title={semula ? `Ubah ${semula.nama}` : "Tambah jaringan toko"} confirmLabel="Simpan jaringan" onConfirm={jalan} confirmDisabled={nama.trim().length < 3 ? "Tulis nama jaringannya, minimal 3 huruf" : !pjId ? "Pilih penanggung jawabnya" : undefined}>
             <FormField label="Nama jaringan" required help="Satu nama untuk satu kantor pusat yang memutuskan listing dan kontraknya.">{(a) => <input {...a} className="fi-input" maxLength={NAMA_MAKS} value={nama} onChange={(e) => setNama(e.target.value)} />}</FormField>

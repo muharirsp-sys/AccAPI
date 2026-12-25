@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS nka_titik (
     dibuat_pada  timestamptz NOT NULL,
     CONSTRAINT nka_titik_isi CHECK (btrim(nama) <> '' AND jenis IN ('gudang', 'outlet'))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_nka_titik_nama ON nka_titik (akun_id, upper(nama));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_nka_titik_nama ON nka_titik (akun_id, upper(nama)) WHERE aktif;
 -- Hubungan data: titik ke kode Accurate, atau outlet ke gudang pemasoknya. Dipakai menghubungkan transaksi hanya sesudah disahkan orang lain.
 CREATE TABLE IF NOT EXISTS nka_hubungan (
     id           uuid PRIMARY KEY,

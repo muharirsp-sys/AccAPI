@@ -734,7 +734,7 @@ export const nkaTitik = pgTable("nka_titik", {
     dibuatId: text("dibuat_id").notNull(),
     dibuatNama: text("dibuat_nama").notNull(),
     dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull(),
-}, (t) => [uniqueIndex("idx_nka_titik_nama").on(t.akunId, sql`upper(${t.nama})`)]);
+}, (t) => [uniqueIndex("idx_nka_titik_nama").on(t.akunId, sql`upper(${t.nama})`).where(sql`${t.aktif}`)]);
 /** Titik ke kode Accurate, atau outlet ke gudang pemasoknya. Hanya yang `sah` (diperiksa orang lain) dipakai membaca transaksi. */
 export const nkaHubungan = pgTable("nka_hubungan", {
     id: uuid("id").primaryKey(),

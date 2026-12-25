@@ -25,7 +25,7 @@ export const urusanBerjalan = (s: StatusUrusan) => s === "dikerjakan" || s === "
 /** Anggapan yang bisa diubah owner: jarak cek outlet, gudang tanpa faktur, pengingat kontrak, dan batas pantauan listing (Q1162). */
 export const HARI = { cek: 30, tanpaFaktur: 30, kontrak: 30, pantau: 90 } as const;
 export const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i, FOTO = /^\/api\/uploads\/form-kontrol\/[\w-]+\.jpg$/;
-export const NAMA_MAKS = 120, JUDUL_MAKS = 160, TEKS_MAKS = 500, ALASAN_MIN = 5, TITIK_MAKS = 200, BARANG_MAKS = 100;
+export const NAMA_MAKS = 120, JUDUL_MAKS = 160, TEKS_MAKS = 500, ALASAN_MIN = 5, TITIK_MAKS = 200, HUBUNGAN_MAKS = 1000, BARANG_MAKS = 100;
 
 type Obj = Record<string, unknown>;
 type Tolak = { status: number; error: string };
@@ -41,6 +41,11 @@ export function uraiAkun(v: unknown): { isi: IsianAkun } | { error: string } {
     if (!isi.id) return { error: MUAT };
     if (isi.nama.length < 3) return { error: "Tulis nama jaringan tokonya, minimal 3 huruf." };
     return isi.pjId ? { isi } : { error: "Pilih penanggung jawabnya." };
+}
+/** Isi yang dilihat saat isian dibuka. Yang tersimpan sudah lain = diubah orang lain, jadi tidak ditimpa. Tersimpan sudah sama dengan isian = kirim ulang. */
+export function bandingLama<T extends Record<string, string>>(kini: T, isi: T, semula: unknown): "sama" | "ubah" | "berubah" {
+    const s = (semula ?? {}) as Obj, k = Object.keys(isi) as (keyof T & string)[];
+    return k.every((x) => kini[x] === isi[x]) ? "sama" : k.every((x) => kini[x] === s[x]) ? "ubah" : "berubah";
 }
 export type IsianTitik = { akunId: string; jenis: JenisTitik; kodeToko: string; gudangId: string; titik: { id: string; nama: string; alamat: string }[] };
 /** Satu kode Accurate hanya untuk satu titik; tanpa kode, beberapa outlet boleh didaftarkan sekaligus. */

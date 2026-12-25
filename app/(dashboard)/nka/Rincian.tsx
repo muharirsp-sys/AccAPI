@@ -9,7 +9,7 @@ import { Button, EmptyState, MessageStrip, Section, StatusBadge } from "@/compon
 import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
 import { kirim } from "@/app/(dashboard)/kasus/Kasus";
 import { baca } from "@/app/(dashboard)/principal-order/bersama";
-import { ALASAN_MIN, HARI, perluDitindak, type AksiHubungan } from "@/lib/nka/aturan";
+import { ALASAN_MIN, HARI, HUBUNGAN_MAKS, perluDitindak, type AksiHubungan } from "@/lib/nka/aturan";
 import type { Peluang as BarisPeluang } from "@/lib/nka/db";
 import { tanggalWita } from "@/lib/tampil";
 import { BARIS, UL, URL_NKA, angka, type Buka, type Pilihan, type Rinci } from "./bersama";
@@ -41,7 +41,7 @@ export function Rincian({ r, lama, pilihan, onBuka, onUbah, onSelesai }: Props) 
 /** Transaksi baru terbaca sesudah orang lain mencocokkan nama di sini dengan nama di Accurate. */
 function Hubungan({ r, onSelesai }: { r: Rinci; onSelesai: (teks: string) => void }) {
     const [aksi, setAksi] = useState<{ aksi: AksiHubungan; ids: string[]; nama: string } | null>(null), [alasan, setAlasan] = useState("");
-    const rows = r.titik.flatMap((t) => [t.kode, t.gudang].flatMap((h) => (h?.status === "menunggu" ? [{ h, t, kode: h === t.kode }] : []))), boleh = rows.filter((x) => r.hak.sahkan && !x.h.milikSaya);
+    const rows = r.titik.flatMap((t) => [t.kode, t.gudang].flatMap((h) => (h?.status === "menunggu" ? [{ h, t, kode: h === t.kode }] : []))), boleh = rows.filter((x) => r.hak.sahkan && !x.h.milikSaya).slice(0, HUBUNGAN_MAKS);
     if (rows.length === 0) return null;
     const jalan = async () => { await kirim(URL_NKA, { hubungan: { ids: aksi!.ids, aksi: aksi!.aksi, alasan: alasan.trim() } }); setAksi(null); onSelesai(aksi!.aksi === "sahkan" ? `${angka(aksi!.ids.length)} hubungan disahkan.` : `${aksi!.nama}: hubungan ${aksi!.aksi === "tolak" ? "ditolak" : "dilepas"}.`); };
     const mulai = (a: AksiHubungan, ids: string[], nama: string) => { setAlasan(""); setAksi({ aksi: a, ids, nama }); };

@@ -7,6 +7,7 @@
  */
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { db } from "@/lib/db";
 import { nkaAkun as NA, nkaCek as NC, nkaHubungan as NH, nkaTitik as NT, nkaUrusan as NU } from "@/db/schema";
 import { periksaGps } from "@/lib/form-kontrol/gps";
@@ -22,12 +23,12 @@ import { tulisJejak } from "@/lib/pemulihan/jejak";
 import { pemegangIzin } from "@/lib/pengiriman/db";
 import { divisiRetur } from "@/lib/retur-divisi";
 import { haversineM } from "@/lib/supervisor-review/ringkasan";
-import { ALASAN_MIN, FOTO, HARI, ID, IZIN_NKA, NAMA_MAKS, TITIK_MAKS, pantauListing, periksaHubungan, periksaUrusan, teks, type AksiHubungan, type AksiUrusan, type IsianAkun, type IsianTitik, type IsianUrusan, type JenisTitik, type JenisUrusan, type Pantauan, type RingkasAkun, type StatusHubungan, type StatusUrusan } from "./aturan";
+import { ALASAN_MIN, FOTO, HARI, ID, IZIN_NKA, HUBUNGAN_MAKS, NAMA_MAKS, bandingLama, pantauListing, periksaHubungan, periksaUrusan, teks, type AksiHubungan, type AksiUrusan, type IsianAkun, type IsianTitik, type IsianUrusan, type JenisTitik, type JenisUrusan, type Pantauan, type RingkasAkun, type StatusHubungan, type StatusUrusan } from "./aturan";
 
 type Tolak = { galat: { status: number; error: string } };
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const tolak = (status: number, error: string): Tolak => ({ galat: { status, error } });
-const TIDAK_ADA = "Data ini tidak ada lagi. Muat ulang layar.", BERUBAH = "Urusan ini baru saja diubah orang lain. Muat ulang layar.";
+const TIDAK_ADA = "Data ini tidak ada lagi. Muat ulang layar.", BERUBAH = "Data ini baru saja diubah orang lain. Muat ulang layar.";
 const larik = (x: readonly string[]) => sql`${sql.param([...x])}::text[]`;
 const baca = async <T>(q: SQL, x: Pick<typeof db, "execute"> = db): Promise<T[]> => (await x.execute(q)).rows as T[];
 const TGL = (k: SQL) => sql`to_char(${k}, 'YYYY-MM-DD')`, JAM = (k: SQL) => sql`to_char(${k} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
@@ -48,9 +49,9 @@ const dalam = (k: SQL, d: Divisi) => (d === null ? sql`true` : sql`${k} = ANY(${
 const milik = (k: SQL, akunId: string | null) => (akunId === null ? sql`true` : sql`${k} = ${akunId}::uuid`);
 
 // ---- potongan query
-/** Kode pelanggan Accurate (semua divisi) milik titik yang hubungannya sudah disahkan. */
-const KODE = (akunId: string | null) => sql`kode AS MATERIALIZED (SELECT t.akun_id, t.id AS titik_id, c."customerNo" AS no, ${P(sql`coalesce(b.name, c.branch_name)`)} AS divisi FROM nka_hubungan h JOIN nka_titik t ON t.id = h.titik_id AND t.aktif
-        JOIN customer c ON upper(${kodeDasar(sql`c."customerNo"`)}) = h.kode_toko LEFT JOIN branch b ON b.id = c.branch_id WHERE h.jenis = 'kode' AND h.status = 'sah' AND ${milik(sql`t.akun_id`, akunId)})`;
+/** Kode pelanggan Accurate (semua divisi) milik titik yang hubungannya sudah disahkan. Satu nomor satu baris: `customerNo` tidak dijamin unik, dan baris kembar menggandakan fakturnya. */
+const KODE = (akunId: string | null) => sql`kode AS MATERIALIZED (SELECT DISTINCT ON (c."customerNo") t.akun_id, t.id AS titik_id, c."customerNo" AS no, ${P(sql`coalesce(b.name, c.branch_name)`)} AS divisi FROM nka_hubungan h JOIN nka_titik t ON t.id = h.titik_id AND t.aktif
+        JOIN customer c ON upper(${kodeDasar(sql`c."customerNo"`)}) = h.kode_toko LEFT JOIN branch b ON b.id = c.branch_id WHERE h.jenis = 'kode' AND h.status = 'sah' AND ${milik(sql`t.akun_id`, akunId)} ORDER BY c."customerNo", coalesce(c.suspended, false), c.id DESC)`;
 /** Semua cek outlet: dari halaman ini, dan dari kunjungan Sales untuk toko yang kodenya sudah disahkan. */
 const SEMUA_CEK = (akunId: string | null, d: Divisi) => sql`semua AS (SELECT x.*, t.akun_id FROM (
         SELECT c.id::text AS id, 'cek' AS sumber, c.titik_id, c.principal, c.tanggal, c.isi, c.oleh_nama AS oleh, c.pada FROM nka_cek c
@@ -186,20 +187,24 @@ export async function riwayatUrusan(id: string, a: Akun): Promise<Tolak | { riwa
 // ---- tulis: jaringan, gudang, outlet
 const kunciAkun = (tx: Tx, id: string) => tx.select().from(NA).where(eq(NA.id, id)).for("update").then((x) => x[0]);
 /** Menyimpan jaringan baru, atau mengubah nama dan penanggung jawab yang sudah ada. */
-export async function simpanAkun(isi: IsianAkun, a: Akun, kini = new Date()): Promise<Tolak | { id: string }> {
+export async function simpanAkun(isi: IsianAkun, semula: unknown, a: Akun, kini = new Date()): Promise<Tolak | { id: string }> {
     const pj = await pjSah(isi.pjId);
     if (!pj) return tolak(400, PJ_SALAH);
     return db.transaction(async (tx): Promise<Tolak | { id: string }> => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('nka_akun'))`);
         const [kembar] = await tx.select({ id: NA.id }).from(NA).where(sql`upper(${NA.nama}) = ${isi.nama} AND ${NA.id} <> ${isi.id}::uuid`), lama = await kunciAkun(tx, isi.id);
         if (kembar) return tolak(409, `Jaringan ${isi.nama} sudah terdaftar.`);
+        const banding = lama && bandingLama({ nama: lama.nama, pjId: lama.pjId }, { nama: isi.nama, pjId: isi.pjId }, semula);
+        if (banding === "sama") return { id: isi.id };
+        if (banding === "berubah") return tolak(409, BERUBAH);
         if (lama) await tx.update(NA).set({ nama: isi.nama, pjId: pj.id, pjNama: pj.nama }).where(eq(NA.id, isi.id));
         else await tx.insert(NA).values({ id: isi.id, nama: isi.nama, pjId: pj.id, pjNama: pj.nama, dibuatId: a.id, dibuatNama: a.nama, dibuatPada: kini });
         await tulisJejak(tx, "nka_akun", isi.id, lama ? "diubah" : "dibuat", a, { nama: isi.nama, pj: pj.nama });
         return { id: isi.id };
     });
 }
-const gudangSah = async (tx: Tx, id: string, akunId: string) => (await tx.select({ nama: NT.nama }).from(NT).where(and(eq(NT.id, id), eq(NT.akunId, akunId), eq(NT.jenis, "gudang"), eq(NT.aktif, true))))[0];
+/** Baris gudangnya dikunci, supaya gudang yang sedang ditutup orang lain tidak ikut dihubungkan. */
+const gudangSah = async (tx: Tx, id: string, akunId: string) => (await tx.select({ nama: NT.nama }).from(NT).where(and(eq(NT.id, id), eq(NT.akunId, akunId), eq(NT.jenis, "gudang"), eq(NT.aktif, true))).for("share"))[0];
 async function hubungkanTx(tx: Tx, titikId: string, akunId: string, isi: { kodeToko: string } | { gudangId: string }, a: Akun, kini: Date): Promise<Tolak | null> {
     if ("kodeToko" in isi) {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('nka_kode:' || ${isi.kodeToko}))`);
@@ -213,19 +218,27 @@ async function hubungkanTx(tx: Tx, titikId: string, akunId: string, isi: { kodeT
 /** Membatalkan seluruh transaksi sambil membawa jawabannya keluar. */
 class Batal extends Error { constructor(readonly jawab: Tolak) { super(jawab.galat.error); } }
 const jalankan = <T>(f: (tx: Tx) => Promise<Tolak | T>) => db.transaction(async (tx) => { const h = await f(tx); if (h && typeof h === "object" && "galat" in h) throw new Batal(h as Tolak); return h as T; }).catch((e): Tolak => { if (e instanceof Batal) return e.jawab; throw e; });
+const hubunganHidup = (tx: Tx, titikIds: string[]) => tx.select().from(NH).where(and(inArray(NH.titikId, titikIds), inArray(NH.status, ["menunggu", "sah"])));
 export const simpanTitik = (isi: IsianTitik, a: Akun, kini = new Date()) => jalankan(async (tx): Promise<Tolak | { jumlah: number }> => {
     if (!await kunciAkun(tx, isi.akunId)) return tolak(404, TIDAK_ADA);
     const ada = await tx.select().from(NT).where(inArray(NT.id, isi.titik.map((t) => t.id)));
-    if (ada.length) return ada.length === isi.titik.length && ada.every((x) => x.dibuatId === a.id && x.akunId === isi.akunId && isi.titik.some((t) => t.id === x.id && t.nama === x.nama)) ? { jumlah: ada.length } : tolak(409, "Isian ini sudah tersimpan dengan nama yang berbeda. Muat ulang layar.");
-    const kembar = await tx.select({ nama: NT.nama }).from(NT).where(and(eq(NT.akunId, isi.akunId), inArray(sql`upper(${NT.nama})`, isi.titik.map((t) => t.nama))));
+    if (ada.length) { // kirim ulang: hanya dijawab tersimpan bila seluruh isinya memang sama
+        const hub = await hubunganHidup(tx, ada.map((x) => x.id)), kode = (id: string, j: string) => { const h = hub.find((x) => x.titikId === id && x.jenis === j); return h?.kodeToko ?? h?.gudangId ?? ""; };
+        const sama = ada.length === isi.titik.length && ada.every((x) => x.dibuatId === a.id && x.akunId === isi.akunId && x.jenis === isi.jenis && isi.titik.some((t) => t.id === x.id && t.nama === x.nama && t.alamat === x.alamat) && kode(x.id, "kode") === isi.kodeToko && kode(x.id, "gudang") === isi.gudangId);
+        return sama ? { jumlah: ada.length } : tolak(409, `Sudah tersimpan sebelumnya dengan isi yang berbeda: ${sebut(ada.map((x) => x.nama))}. Muat ulang layar, lalu ubah dari daftarnya.`);
+    }
+    const kembar = await tx.select({ nama: NT.nama }).from(NT).where(and(eq(NT.akunId, isi.akunId), eq(NT.aktif, true), inArray(sql`upper(${NT.nama})`, isi.titik.map((t) => t.nama))));
     if (kembar.length) return tolak(409, `Sudah terdaftar di jaringan ini: ${sebut(kembar.map((x) => x.nama))}.`);
     await tx.insert(NT).values(isi.titik.map((t) => ({ ...t, akunId: isi.akunId, jenis: isi.jenis, dibuatId: a.id, dibuatNama: a.nama, dibuatPada: kini })));
     for (const t of isi.titik) for (const h of [...(isi.kodeToko ? [{ kodeToko: isi.kodeToko }] : []), ...(isi.gudangId ? [{ gudangId: isi.gudangId }] : [])]) { const g = await hubungkanTx(tx, t.id, isi.akunId, h, a, kini); if (g) return g; }
     await tulisJejak(tx, "nka_akun", isi.akunId, "titik_ditambah", a, { jenis: isi.jenis, nama: isi.titik.map((t) => t.nama) });
     return { jumlah: isi.titik.length };
 });
-/** Mengubah nama dan alamat, atau menutup titik. Menutup juga melepas hubungan datanya, supaya kodenya bisa dipakai lagi. */
-export const ubahTitik = (id: string, v: { nama: unknown; alamat: unknown; tutup: boolean; alasan: unknown }, a: Akun, kini = new Date()) => jalankan(async (tx): Promise<Tolak | { id: string }> => {
+/**
+ * Mengubah nama dan alamat, atau menutup titik. Menutup juga melepas hubungan datanya, supaya kodenya bisa dipakai lagi.
+ * Yang disahkan adalah kecocokan namanya, jadi nama baru = hubungannya diajukan lagi atas nama yang mengganti, dan diperiksa orang lain.
+ */
+export const ubahTitik = (id: string, v: { nama: unknown; alamat: unknown; semula: unknown; tutup: boolean; alasan: unknown }, a: Akun, kini = new Date()) => jalankan(async (tx): Promise<Tolak | { id: string }> => {
     const [t] = await tx.select().from(NT).where(eq(NT.id, id)).for("update"), alasan = teks(v.alasan), nama = teks(v.nama, NAMA_MAKS).toUpperCase(), alamat = teks(v.alamat, 300);
     if (!t?.aktif) return tolak(409, TIDAK_ADA);
     if (v.tutup) {
@@ -234,8 +247,13 @@ export const ubahTitik = (id: string, v: { nama: unknown; alamat: unknown; tutup
         await tx.update(NH).set({ status: "dilepas", alasan: `Ditutup: ${alasan}`, diputusId: a.id, diputusNama: a.nama, diputusPada: kini }).where(and(sql`(${NH.titikId} = ${id}::uuid OR ${NH.gudangId} = ${id}::uuid)`, inArray(NH.status, ["menunggu", "sah"])));
     } else {
         if (nama.length < 3) return tolak(400, "Tiap nama minimal 3 huruf.");
-        if ((await tx.select({ id: NT.id }).from(NT).where(sql`${NT.akunId} = ${t.akunId}::uuid AND upper(${NT.nama}) = ${nama} AND ${NT.id} <> ${id}::uuid`)).length) return tolak(409, `Sudah terdaftar di jaringan ini: ${nama}.`);
+        if ((await tx.select({ id: NT.id }).from(NT).where(sql`${NT.akunId} = ${t.akunId}::uuid AND upper(${NT.nama}) = ${nama} AND ${NT.id} <> ${id}::uuid AND ${NT.aktif}`)).length) return tolak(409, `Sudah terdaftar di jaringan ini: ${nama}.`);
+        const banding = bandingLama({ nama: t.nama, alamat: t.alamat }, { nama, alamat }, v.semula);
+        if (banding === "sama") return { id };
+        if (banding === "berubah") return tolak(409, BERUBAH);
         await tx.update(NT).set({ nama, alamat }).where(eq(NT.id, id));
+        const lama = nama === t.nama ? [] : await tx.update(NH).set({ status: "dilepas", alasan: `Nama diganti menjadi ${nama}`, diputusId: a.id, diputusNama: a.nama, diputusPada: kini }).where(and(eq(NH.titikId, id), inArray(NH.status, ["menunggu", "sah"]))).returning();
+        for (const h of lama) { const baru = { id: randomUUID(), titikId: id, jenis: h.jenis, kodeToko: h.kodeToko, gudangId: h.gudangId, dibuatId: a.id, dibuatNama: a.nama, dibuatPada: kini }; await tx.insert(NH).values(baru); await tulisJejak(tx, "nka_hubungan", baru.id, "dibuat", a, { titikId: id, kodeToko: h.kodeToko, gudangId: h.gudangId, pengganti: h.id }); }
     }
     await tulisJejak(tx, "nka_titik", id, v.tutup ? "ditutup" : "diubah", a, v.tutup ? { alasan } : { dari: { nama: t.nama, alamat: t.alamat }, nama, alamat });
     return { id };
@@ -249,7 +267,8 @@ export const hubungkan = (titikId: string, isi: { kodeToko: string } | { gudangI
 });
 /** Semua diputuskan atau tidak satu pun, supaya daftar yang dilihat di layar sama dengan yang tersimpan. */
 export const putusHubungan = (ids: readonly string[], aksi: AksiHubungan, sebab: unknown, a: Akun, kini = new Date()) => jalankan(async (tx): Promise<Tolak | { jumlah: number }> => {
-    const alasan = teks(sebab), unik = [...new Set(ids)].slice(0, TITIK_MAKS * 2);
+    const alasan = teks(sebab), unik = [...new Set(ids)];
+    if (unik.length > HUBUNGAN_MAKS) return tolak(400, `Paling banyak ${HUBUNGAN_MAKS} hubungan sekali simpan.`);
     const rows = unik.length ? await tx.select().from(NH).where(inArray(NH.id, unik)).orderBy(NH.id).for("update") : [];
     if (rows.length === 0 || rows.length !== unik.length) return tolak(404, TIDAK_ADA);
     for (const h of rows) { const salah = periksaHubungan({ status: h.status as StatusHubungan, dibuatId: h.dibuatId }, aksi, alasan, a); if (salah) return { galat: salah }; }
@@ -268,7 +287,7 @@ export async function simpanUrusan(isi: IsianUrusan, a: Akun, kini = new Date())
         if (!await kunciAkun(tx, isi.akunId)) return tolak(404, TIDAK_ADA);
         const baru = await tx.insert(NU).values({ ...isi, pjNama: pj.nama, dibuatId: a.id, dibuatNama: a.nama, dibuatPada: kini, diubahPada: kini }).onConflictDoNothing({ target: NU.id }).returning({ id: NU.id });
         if (baru.length) await tulisJejak(tx, "nka_urusan", isi.id, "dibuat", a, { judul: isi.judul, pj: pj.nama, batas: isi.batas });
-        else { const [ada] = await tx.select().from(NU).where(eq(NU.id, isi.id)); if (ada?.dibuatId !== a.id || ada.judul !== isi.judul || ada.akunId !== isi.akunId) return tolak(409, "Isian ini sudah tersimpan dengan isi yang berbeda. Muat ulang layar."); }
+        else { const [ada] = await tx.select().from(NU).where(eq(NU.id, isi.id)); if (ada?.dibuatId !== a.id || !(Object.keys(isi) as (keyof IsianUrusan)[]).every((k) => isDeepStrictEqual(ada[k], isi[k]))) return tolak(409, "Urusan ini sudah tersimpan sebelumnya dengan isi yang berbeda. Muat ulang layar, lalu ubah lewat Tulis perkembangan."); }
         return { id: isi.id };
     });
 }
@@ -302,7 +321,7 @@ export async function simpanCek(v: Record<string, unknown>, a: Akun, hariIni: st
         const baru = await tx.insert(NC).values({ id, titikId, principal, tanggal: hariIni, isi: isi.baris, lat: gps.titik.lat, lng: gps.titik.lng, akurasi: gps.titik.accuracy, olehId: a.id, olehNama: a.nama, pada: kini }).onConflictDoNothing({ target: NC.id }).returning({ id: NC.id });
         if (baru.length) return { id };
         const [ada] = await tx.select().from(NC).where(eq(NC.id, id));
-        return ada?.olehId === a.id && ada.titikId === titikId && ada.principal === principal ? { id } : tolak(409, "Hasil cek ini sudah tersimpan dengan isi yang berbeda. Muat ulang layar.");
+        return ada?.olehId === a.id && ada.titikId === titikId && ada.principal === principal && isDeepStrictEqual(ada.isi, isi.baris) ? { id } : tolak(409, "Hasil cek ini sudah tersimpan dengan isi yang berbeda. Muat ulang layar.");
     });
 }
 /** Alamat foto satu butir, hanya bila principal cek itu di divisi yang boleh dilihat. */

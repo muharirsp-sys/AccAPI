@@ -55,6 +55,7 @@ before(async () => {
     }
     const pelanggan: [string, string, number, string][] = [["C-G01-A", "GUDANG CONTOH", 1, "NKA"], ["C-G01-B", "GUDANG CONTOH", 2, "NKA"], ["C-T02-A", "TOKO LANGSUNG", 1, "NKA"], ["C-X03-A", "WARUNG", 1, "GT"], ["C-E04-A", "JARINGAN EMPAT", 1, "NKA"], ["C-F05-A", "JARINGAN LIMA", 1, "NKA"]];
     for (const [i, [no, nama, cab, kat]] of pelanggan.entries()) await q(`INSERT INTO customer (id, "customerNo", name, branch_id, category_name, suspended) VALUES ($1, $2, $3, $4, $5, false)`, [i + 1, no, nama, cab, kat]);
+    await q(`INSERT INTO customer (id, "customerNo", name, branch_id, category_name, suspended) VALUES (99, 'C-G01-A', 'GUDANG CONTOH LAMA', 1, 'NKA', true)`); // nomor kembar: fakturnya tetap dihitung sekali
     for (const [i, [no, nama, cab]] of ([["B-1", "BARANG SATU", 1], ["B-2", "BARANG DUA", 1], ["B-3", "BARANG TIGA", 2]] as const).entries()) await q(`INSERT INTO item (id, no, name, branch_id, suspended, quantity) VALUES ($1, $2, $3, $4, false, 10)`, [i + 1, no, nama, cab]);
     const jual: [string, string, string, string, number][] = [["C-G01-A", "B-1", "DIVISI A", hari(-1), 100], ["C-G01-B", "B-3", "DIVISI B", hari(-2), 50], ["C-E04-A", "B-2", "DIVISI A", hari(-5), 70], ["C-F05-A", "B-2", "DIVISI A", hari(-6), 60], ["C-E04-A", "B-1", "DIVISI A", hari(-5), 10], ["C-F05-A", "B-1", "DIVISI A", hari(-5), 10]];
     for (const [c, b, cab, t, dpp] of jual) await q(`INSERT INTO omzet_barang_hari (tanggal, cabang, salesman_id, customer_no, item_no, dpp, qty, faktur) VALUES ($1, $2, 1, $3, $4, $5, 1, 1)`, [t, cab, c, b, dpp]);
@@ -85,6 +86,10 @@ test("yang tidak berizin ditolak; hanya pengelola yang mengatur; kode di luar NK
     await ok(post("spv", titik("c-g01"))); await ok(post("spv", titik("c-g01")));
     assert.equal((await q(`SELECT 1 FROM nka_hubungan`)).length, 1, "kirim ulang tidak menggandakan");
     assert.equal((await post("spv", titik("c-g01", randomUUID()))).kode, 409);
+    assert.equal((await post("spv", titik("C-E04"))).kode, 409, "kirim ulang dengan kode lain tidak dijawab tersimpan"); assert.equal((await q(`SELECT kode_toko FROM nka_hubungan`))[0].kode_toko, "C-G01");
+    // Isian lama tidak menimpa perubahan orang lain.
+    const semula = { nama: "JARINGAN LIMA", pjId: "spv" }; await ok(post("dua", { akun: { id: LAIN2, nama: "Jaringan Lima", pjId: "dua", semula } })); await ok(post("dua", { akun: { id: LAIN2, nama: "Jaringan Lima", pjId: "dua", semula } }));
+    assert.equal((await post("spv", { akun: { id: LAIN2, nama: "Jaringan Lima Baru", pjId: "spv", semula } })).kode, 409); assert.deepEqual((await q(`SELECT nama, pj_id FROM nka_akun WHERE id = $1`, [LAIN2]))[0], { nama: "JARINGAN LIMA", pj_id: "dua" });
 });
 
 test("transaksi baru terbaca sesudah hubungannya disahkan orang lain, dan petugas hanya melihat divisinya", { skip }, async () => {
@@ -99,6 +104,13 @@ test("transaksi baru terbaca sesudah hubungannya disahkan orang lain, dan petuga
     assert.deepEqual((await ok(get("spv", `?faktur=${GUDANG}`))).rows.map((f) => [f.nomor, f.principal, f.keterangan]), [["INV-2", "DIVISI B", "PO CONTOH 2"], ["INV-1", "DIVISI A", "PO CONTOH 1"]]);
     const p = (await ok(get("petugas", `?akun=${AKUN}`))).titik[0].beli!; assert.deepEqual([p.faktur, p.nilai, p.retur, p.so], [1, 111, 0, 1], "retur tanpa seri divisi tidak ditebak");
     assert.deepEqual((await ok(get("petugas", `?faktur=${GUDANG}`))).rows.map((f) => f.nomor), ["INV-1"]);
+    // Yang disahkan adalah kecocokan namanya: alamat boleh diperbaiki, nama baru diperiksa orang lain lagi.
+    const ganti = (nama: string, alamat: string, semula: object) => post("dua", { ubahTitik: { id: GUDANG, nama, alamat, semula } }), kini = async () => { const t = (await ok(get("spv", `?akun=${AKUN}`))).titik[0]; return [t.nama, t.kode?.status, t.beli?.faktur ?? null]; };
+    await ok(ganti("Gudang Contoh", "Jalan Baru", { nama: "GUDANG CONTOH", alamat: "Jalan Contoh" })); assert.deepEqual(await kini(), ["GUDANG CONTOH", "sah", 2]);
+    assert.equal((await ganti("Gudang Lain", "Jalan Contoh", { nama: "GUDANG CONTOH", alamat: "Jalan Contoh" })).kode, 409);
+    await ok(ganti("Gudang Lain", "Jalan Baru", { nama: "GUDANG CONTOH", alamat: "Jalan Baru" })); assert.deepEqual(await kini(), ["GUDANG LAIN", "menunggu", null]);
+    assert.equal((await sahkan("dua", GUDANG)).kode, 403, "yang mengganti nama tidak mengesahkannya sendiri"); await ok(sahkan("sm", GUDANG)); assert.deepEqual(await kini(), ["GUDANG LAIN", "sah", 2]);
+    assert.equal((await post("sm", { hubungan: { ids: Array.from({ length: 1001 }, () => randomUUID()), aksi: "sahkan" } })).kode, 400, "tidak ada yang dipotong diam-diam");
 });
 
 test("outlet: gudang pemasok disahkan, temuan beres hanya sesudah dicek ulang, dan cek dari kunjungan ikut terbaca", { skip }, async () => {
@@ -108,6 +120,7 @@ test("outlet: gudang pemasok disahkan, temuan beres hanya sesudah dicek ulang, d
     assert.equal((await cek("spv", OUT1)).kode, 403); assert.equal((await cek("petugas", OUT1, { principal: "DIVISI B" })).kode, 403); assert.equal((await cek("petugas", GUDANG)).kode, 409);
     assert.equal((await cek("petugas", OUT1, { lat: null })).kode, 400); assert.equal((await cek("petugas", OUT1, { isi: isi().map((b) => ({ ...b, fotoUrl: b.fotoUrl && "https://contoh.invalid/a.jpg" })) })).kode, 400);
     const id = randomUUID(); await ok(cek("petugas", OUT1, { id, isi: isi("perlu_tindakan") })); await ok(cek("petugas", OUT1, { id, isi: isi("perlu_tindakan") })); assert.equal((await q(`SELECT 1 FROM nka_cek`)).length, 1);
+    assert.equal((await cek("petugas", OUT1, { id, isi: isi("perlu_tindakan", "perlu_tindakan") })).kode, 409, "isi yang sudah diperbaiki tidak dibuang diam-diam");
     let r = await ok(get("spv", `?akun=${AKUN}`)); assert.deepEqual(temuan(r), ["display"]); assert.equal(r.akun.temuan, 1); assert.equal(r.akun.belumCek, 1);
     await ok(cek("petugas", OUT1, { isi: isi("tidak_dicek") })); assert.deepEqual(temuan(await ok(get("spv", `?akun=${AKUN}`))), ["display"], "tidak bisa dicek bukan berarti beres");
     await ok(cek("petugas", OUT1, { isi: isi(), lat: -5.11 })); r = await ok(get("spv", `?akun=${AKUN}`)); assert.deepEqual(temuan(r), []); assert.ok(r.titik.find((t) => t.id === OUT1)!.lompatM! > 1000, "lokasi yang jauh dari cek sebelumnya ditandai");
@@ -120,6 +133,13 @@ test("outlet: gudang pemasok disahkan, temuan beres hanya sesudah dicek ulang, d
     sebagai("spv"); assert.equal((await foto.POST(new Request("http://app.test/api/nka/foto", { method: "POST", body: new FormData() }))).status, 403);
     // Menutup outlet melepas hubungannya; kodenya bisa dipakai lagi.
     assert.equal((await post("spv", { ubahTitik: { id: TOKO, tutup: true, alasan: "" } })).kode, 400); await ok(post("spv", { ubahTitik: { id: TOKO, tutup: true, alasan: "Toko pindah" } })); assert.equal((await ok(get("spv"))).belum, 3);
+    // Gudang ditutup bersamaan dengan outlet dihubungkan: tidak ada hubungan yang tertinggal ke gudang tertutup.
+    for (let i = 0; i < 8; i++) {
+        const g = randomUUID(), o = randomUUID(); for (const [x, jenis] of [[g, "gudang"], [o, "outlet"]]) await ok(post("spv", { titik: { akunId: LAIN1, jenis, titik: [{ id: x, nama: `Uji ${jenis}` }] } })); // nama titik yang sudah ditutup boleh dipakai lagi
+        const tutup = post("spv", { ubahTitik: { id: g, tutup: true, alasan: "Gudang pindah" } }); await new Promise((s) => setTimeout(s, i)); await Promise.all([tutup, post("spv", { hubungkan: { titikId: o, gudangId: g } })]);
+        assert.equal((await q(`SELECT 1 FROM nka_hubungan h JOIN nka_titik t ON t.id = h.gudang_id AND NOT t.aktif WHERE h.status IN ('menunggu', 'sah')`)).length, 0, `jeda ${i} ms`);
+        await ok(post("spv", { ubahTitik: { id: o, tutup: true, alasan: "Selesai diuji" } }));
+    }
 });
 
 test("listing: peluang dari jaringan lain, hasil berdokumen, dipantau dari faktur, dan tidak menimpa perubahan orang lain", { skip }, async () => {
@@ -127,7 +147,7 @@ test("listing: peluang dari jaringan lain, hasil berdokumen, dipantau dari faktu
     assert.deepEqual((await ok(get("spv", `?peluang=${AKUN}`))).rows.map((p) => [p.kode, p.jaringan]), [["B-2", 2]], "B-1 sudah dibeli jaringan ini");
     assert.deepEqual((await ok(get("spv", "?principal=divisi%20a&barang=barang"))).rows.map((x) => x.kode), ["B-2", "B-1"]);
     const id = randomUUID(), baru = { id, akunId: AKUN, jenis: "listing", principal: "DIVISI A", judul: "Listing barang dua", barang: ["B-2"], pjId: "spv", batas: hari(7) };
-    assert.equal((await post("spv", { urusan: { ...baru, barang: ["B-2", "B-9"] } })).kode, 400); await ok(post("spv", { urusan: baru })); await ok(post("spv", { urusan: baru }));
+    assert.equal((await post("spv", { urusan: { ...baru, barang: ["B-2", "B-9"] } })).kode, 400); await ok(post("spv", { urusan: baru })); await ok(post("spv", { urusan: baru })); assert.equal((await post("spv", { urusan: { ...baru, batas: hari(9) } })).kode, 409);
     assert.deepEqual((await ok(get("spv", `?peluang=${AKUN}`))).rows, [], "yang sedang diurus tidak ditawarkan lagi");
     const satu = async (o = "spv") => (await ok(get(o, `?akun=${AKUN}`))).urusan.find((u) => u.id === id)!;
     const versi = (await satu()).versi; await ok(post("spv", { ubahUrusan: { id, aksi: "catat", versi, catatan: "Contoh barang dikirim", batas: hari(7), pjId: "dua", status: "menunggu" } }));

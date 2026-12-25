@@ -61,12 +61,12 @@ function IsiUrusan({ u, r, pilihan, onSelesai }: { u: Urusan; r: Rinci; pilihan?
             {r.hak.kelola && <div className="fi-btnrow">{(jalan ? ["catat", "setujui", "tolak", "batal"] as const : ["buka"] as const).map((a) => <Button key={a} variant={a === "catat" ? "primary" : a === "batal" ? "tertiary" : "secondary"} onClick={() => setAksi(a)}>{TOMBOL[a]}</Button>)}</div>}
             <div className="grid gap-1"><b>Riwayat</b>{riwayat.data ? <ul aria-label="Riwayat urusan" style={UL}>{riwayat.data.map((x) => <li key={x.id} className="fi-small" style={{ padding: "3px 0", overflowWrap: "anywhere" }}><b>{RIWAYAT[x.aksi] ?? x.aksi}</b>, {x.nama}, {waktuWita(x.pada)}{[teks(x.isi.catatan), teks(x.isi.dokumen)].filter(Boolean).map((t) => `. ${t}`).join("")}</li>)}</ul>
                 : riwayat.status === "galat" ? <MessageStrip tone="neg">{riwayat.error} <Button variant="tertiary" onClick={ulang}>Coba lagi</Button></MessageStrip> : <span className="fi-small">Memuat riwayat</span>}</div>
-            {aksi && <UbahUrusan u={u} aksi={aksi} pj={pilihan?.pj ?? []} onTutup={() => setAksi(null)} onSelesai={onSelesai} />}
+            {aksi && <UbahUrusan u={u} aksi={aksi} pj={pilihan?.pj} onTutup={() => setAksi(null)} onSelesai={onSelesai} />}
         </div>
     );
 }
 
-function UbahUrusan({ u, aksi, pj, onTutup, onSelesai }: { u: Urusan; aksi: AksiUrusan; pj: Pilihan["pj"]; onTutup: () => void; onSelesai: (teks: string) => void }) {
+function UbahUrusan({ u, aksi, pj, onTutup, onSelesai }: { u: Urusan; aksi: AksiUrusan; pj: Pilihan["pj"] | undefined; onTutup: () => void; onSelesai: (teks: string) => void }) {
     const hariIni = hariIniWita(), [x, setX] = useState({ catatan: "", status: u.status === "menunggu" ? "menunggu" : "dikerjakan", batas: aksi === "buka" ? "" : u.batas, pjId: u.pjId, dokumen: "", tanggal: hariIni, berlakuSampai: "" }), set = (p: Partial<typeof x>) => setX((v) => ({ ...v, ...p }));
     const h = periksaUrusan(u, aksi, x, hariIni), atur = aksi === "catat" || aksi === "buka", setuju = aksi === "setujui";
     const jalan = async () => { await kirim(URL_NKA, { ubahUrusan: { id: u.id, aksi, versi: u.versi, ...x } }); onTutup(); onSelesai(`${u.judul}: ${{ catat: "perkembangannya tersimpan", setujui: "dicatat disetujui", tolak: "dicatat ditolak toko", batal: "dibatalkan", buka: "dibuka lagi" }[aksi]}.`); };

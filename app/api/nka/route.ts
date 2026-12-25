@@ -59,9 +59,9 @@ export async function POST(req: Request) {
         if (hub) return Array.isArray(hub.ids) && hub.ids.every(id) && AKSI_HUBUNGAN.includes(teks(hub.aksi)) ? jawab(await putusHubungan(hub.ids.map(id), hub.aksi as AksiHubungan, hub.alasan, a)) : TIDAK_DIKENAL();
         if (!a.kelola) return galat(403, "Mengatur toko NKA hanya untuk pengelola NKA.");
         const akun = isi("akun"), titik = isi("titik"), ubah = isi("ubahTitik"), sambung = isi("hubungkan"), urusan = isi("urusan"), ganti = isi("ubahUrusan");
-        if (akun) { const u = uraiAkun(akun); return "error" in u ? galat(400, u.error) : jawab(await simpanAkun(u.isi, a)); }
+        if (akun) { const u = uraiAkun(akun); return "error" in u ? galat(400, u.error) : jawab(await simpanAkun(u.isi, akun.semula, a)); }
         if (titik) { const u = uraiTitik(titik); return "error" in u ? galat(400, u.error) : jawab(await simpanTitik(u.isi, a)); }
-        if (ubah && id(ubah.id)) return jawab(await ubahTitik(id(ubah.id), { nama: ubah.nama, alamat: ubah.alamat, tutup: ubah.tutup === true, alasan: ubah.alasan }, a));
+        if (ubah && id(ubah.id)) return jawab(await ubahTitik(id(ubah.id), { nama: ubah.nama, alamat: ubah.alamat, semula: ubah.semula, tutup: ubah.tutup === true, alasan: ubah.alasan }, a));
         if (sambung && id(sambung.titikId)) {
             const kodeToko = teks(sambung.kodeToko, 60).toUpperCase(), gudangId = id(sambung.gudangId);
             return kodeToko ? jawab(await hubungkan(id(sambung.titikId), { kodeToko }, a)) : gudangId ? jawab(await hubungkan(id(sambung.titikId), { gudangId }, a)) : galat(400, "Pilih kode Accurate atau gudangnya.");

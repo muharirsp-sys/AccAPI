@@ -6,14 +6,14 @@
 
 import { useRef, useState } from "react";
 import { Button, MessageStrip, Section } from "@/components/fiori/core";
-import { FormField, useUnsavedGuard } from "@/components/fiori/interactive";
+import { FormField } from "@/components/fiori/interactive";
 import { kirim } from "@/app/(dashboard)/kasus/Kasus";
 import { baca } from "@/app/(dashboard)/principal-order/bersama";
 import { JENIS_TITIK, JENIS_URUSAN, JENIS_URUSAN_SAH, JUDUL_MAKS, NAMA_MAKS, TITIK_MAKS, uraiTitik, uraiUrusan, type JenisTitik } from "@/lib/nka/aturan";
 import { hariIniWita } from "@/lib/tampil";
-import { PilihPj, UL, URL_NKA, angka, pesan, type Buka, type Pilihan, type Rinci } from "./bersama";
+import { PilihPj, UL, URL_NKA, angka, pesan, useIsian, type Buka, type Pilihan, type Rinci } from "./bersama";
 
-type Props = { r: Rinci; pilihan: Pilihan; onSelesai: (teks: string) => void };
+type Props = { r: Rinci; pilihan: Pilihan; onIsi: (terisi: boolean) => void; onSelesai: (teks: string) => void };
 /** Mengirim sekali saja; kesalahan tampil di isian dan isiannya tidak hilang. */
 function useSimpan() {
     const [sibuk, setSibuk] = useState(false), [salah, setSalah] = useState("");
@@ -24,13 +24,13 @@ function useSimpan() {
     } };
 }
 
-export function TambahTitik({ r, pilihan, onSelesai }: Props) {
+export function TambahTitik({ r, pilihan, onIsi, onSelesai }: Props) {
     const gudang = r.titik.filter((t) => t.aktif && t.jenis === "gudang"), [x, setX] = useState({ jenis: (gudang.length ? "outlet" : "gudang") as JenisTitik, kodeToko: "", gudangId: "", nama: "", alamat: "", banyak: "" });
     const s = useSimpan(), set = (p: Partial<typeof x>) => { s.setSalah(""); setX((v) => ({ ...v, ...p })); }, ids = useRef(new Map<string, string>()), sekaligus = x.jenis === "outlet" && !x.kodeToko;
     // Nama yang sama memakai id yang sama saat dikirim ulang, supaya simpan yang jawabannya hilang tidak menjadi dua.
     const id = (nama: string) => { if (!ids.current.has(nama)) ids.current.set(nama, crypto.randomUUID()); return ids.current.get(nama)!; };
     const baris = x.banyak.split("\n").map((b) => b.trim()).filter(Boolean).map((b) => { const [nama, ...sisa] = b.split(/[;\t]/); return { nama: nama.trim(), alamat: sisa.join(" ").trim() }; });
-    useUnsavedGuard(Boolean(x.nama || x.banyak));
+    useIsian(Boolean(x.nama || x.banyak), onIsi);
     const simpan = () => { const titik = (sekaligus ? baris : [{ nama: x.nama, alamat: x.alamat }]).map((t) => ({ ...t, id: id(t.nama) })); return s.simpan(uraiTitik({ akunId: r.akun.id, jenis: x.jenis, kodeToko: x.kodeToko, gudangId: x.jenis === "outlet" ? x.gudangId : "", titik }), "titik", () => onSelesai(`${angka(titik.length)} ${x.jenis} tersimpan${x.kodeToko || x.gudangId ? ". Hubungannya menunggu disahkan orang lain" : ""}.`)); };
     return (
         <Section title={`Tambah gudang atau outlet ${r.akun.nama}`}>
@@ -47,11 +47,11 @@ export function TambahTitik({ r, pilihan, onSelesai }: Props) {
     );
 }
 
-export function BuatUrusan({ r, pilihan, awal, onSelesai }: Props & { awal: Extract<Buka, { jenis: "urusan" }> }) {
+export function BuatUrusan({ r, pilihan, awal, onIsi, onSelesai }: Props & { awal: Extract<Buka, { jenis: "urusan" }> }) {
     const [id] = useState(() => crypto.randomUUID()), [x, setX] = useState({ jenis: awal.barang ? "listing" : "", principal: awal.principal ?? "", judul: awal.barang ? `Listing ${awal.barang.length === 1 ? awal.barang[0].nama : `${awal.barang.length} barang ${awal.principal}`}`.slice(0, JUDUL_MAKS) : "", pjId: r.akun.pjId, batas: "" });
     const [barang, setBarang] = useState(awal.barang ?? []), [cari, setCari] = useState(""), [hasil, setHasil] = useState<{ rows: { kode: string; nama: string }[]; salah?: string } | null>(null), [mencari, setMencari] = useState(false), s = useSimpan(), set = (p: Partial<typeof x>) => { s.setSalah(""); setX((v) => ({ ...v, ...p })); };
     const listing = x.jenis === "listing";
-    useUnsavedGuard(Boolean(x.judul));
+    useIsian(Boolean(x.judul), onIsi);
     async function cariBarang() { setMencari(true); const h = await baca(`${URL_NKA}?${new URLSearchParams({ principal: x.principal, barang: cari.trim() })}`, (j) => (j as unknown as { rows: { kode: string; nama: string }[] }).rows, "Barang gagal dicari."); setHasil(h.data ? { rows: h.data } : { rows: [], salah: h.error }); setMencari(false); }
     return (
         <Section title={`Buat urusan ${r.akun.nama}`}>

@@ -5,10 +5,10 @@
  */
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Camera, MapPin } from "lucide-react";
 import { Button, MessageStrip, Section, StatusBadge } from "@/components/fiori/core";
-import { FormField, useUnsavedGuard } from "@/components/fiori/interactive";
+import { FormField } from "@/components/fiori/interactive";
 import CameraCapture from "@/components/form-kontrol/camera-capture";
 import { CekOutletIsian } from "@/app/(dashboard)/form-kontrol/visit/[custCode]/CekOutlet";
 import { kirim } from "@/app/(dashboard)/kasus/Kasus";
@@ -16,17 +16,21 @@ import { PESAN_GPS_KUNJUNGAN, ambilLokasi, type GeoCoords } from "@/lib/form-kon
 import { periksaCekOutlet, type CekOutlet } from "@/lib/form-kontrol/saran-stok";
 import { kecilkanFoto } from "@/lib/image/compress";
 import type { Titik } from "@/lib/nka/db";
-import { URL_NKA, angka, pesan } from "./bersama";
+import { URL_NKA, angka, pesan, useIsian } from "./bersama";
 
-export function Cek({ titik, principal, onSelesai }: { titik: Titik; principal: string[]; onSelesai: (teks: string) => void }) {
-    const [id] = useState(() => crypto.randomUUID()), [p, setP] = useState(principal.length === 1 ? principal[0] : ""), [isi, setIsi] = useState<CekOutlet[]>([]), [lokasi, setLokasi] = useState<GeoCoords | null>(null), [membaca, setMembaca] = useState(false), [sibuk, setSibuk] = useState(false), [salah, setSalah] = useState("");
-    useUnsavedGuard(isi.length > 0);
+export function Cek({ titik, principal, onIsi, onSelesai }: { titik: Titik; principal: string[]; onIsi: (terisi: boolean) => void; onSelesai: (teks: string) => void }) {
+    const [p, setP] = useState(principal.length === 1 ? principal[0] : ""), [isi, setIsi] = useState<CekOutlet[]>([]), [lokasi, setLokasi] = useState<GeoCoords | null>(null), [membaca, setMembaca] = useState(false), [sibuk, setSibuk] = useState(false), [salah, setSalah] = useState("");
+    useIsian(isi.length > 0, onIsi);
+    // Kirim ulang dengan isi yang sama memakai id yang sama; isi yang sudah diperbaiki menjadi hasil cek baru, supaya perbaikannya tidak hilang.
+    const kiriman = useRef({ isi: "", id: "" });
     async function bacaLokasi() { setMembaca(true); setSalah(""); const h = await ambilLokasi(); if ("coords" in h) setLokasi(h.coords); else setSalah(PESAN_GPS_KUNJUNGAN[h.galat].replace("tekan Coba lagi", "tekan Baca lokasi")); setMembaca(false); }
     async function simpan() {
         const u = periksaCekOutlet(isi);
         if (!p) return setSalah("Pilih principalnya."); if ("error" in u) return setSalah(u.error); if (!lokasi) return setSalah("Baca lokasinya dulu.");
+        const cek = { titikId: titik.id, principal: p, isi: u.baris, ...lokasi }, kunci = JSON.stringify(cek);
+        if (kiriman.current.isi !== kunci) kiriman.current = { isi: kunci, id: crypto.randomUUID() };
         setSibuk(true); setSalah("");
-        try { await kirim(URL_NKA, { cek: { id, titikId: titik.id, principal: p, isi: u.baris, ...lokasi } }); onSelesai(`${titik.nama}: hasil cek ${p} tersimpan.`); } catch (e) { setSalah(pesan(e)); setSibuk(false); }
+        try { await kirim(URL_NKA, { cek: { id: kiriman.current.id, ...cek } }); onSelesai(`${titik.nama}: hasil cek ${p} tersimpan.`); } catch (e) { setSalah(pesan(e)); setSibuk(false); }
     }
     return (
         <Section title={`Cek ${titik.nama}`} subtitle={titik.alamat || undefined}>
