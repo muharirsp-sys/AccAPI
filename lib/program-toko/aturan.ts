@@ -27,8 +27,8 @@ export const STATUS_TOKO: Record<StatusToko, { label: string; tone: "pos" | "war
     ulang: { label: "Perlu diulang", tone: "neg" }, belum: { label: "Belum terlaksana", tone: "warn" }, kurang: { label: "Belum tercapai", tone: "warn" }, menunggu: { label: "Menunggu pemeriksaan", tone: "info" },
     lewat: { label: "Berakhir, belum terpenuhi", tone: "neg" }, belum_mulai: { label: "Belum mulai", tone: "neu" }, terpenuhi: { label: "Terpenuhi", tone: "pos" }, dihentikan: { label: "Dihentikan", tone: "neu" },
 };
-/** Yang masih menunggu tindakan Sales di toko. */
-export const PERLU_SALES: readonly StatusToko[] = ["ulang", "belum", "kurang"];
+/** Yang menunggu foto bukti dari Sales, dan semua yang masih menunggu tindakan Sales di toko. */
+export const PERLU_BUKTI: readonly StatusToko[] = ["ulang", "belum"], PERLU_SALES: readonly StatusToko[] = [...PERLU_BUKTI, "kurang"];
 export const URUT_STATUS = Object.keys(STATUS_TOKO) as StatusToko[];
 
 type Masa = { tiapBulan: boolean; dari: string; sampai: string };
@@ -60,7 +60,9 @@ type Tolak = { status: number; error: string };
 const tolak = (status: number, error: string): Tolak => ({ status, error });
 /** Foto dari toko sering menyusul ke kantor sesudah masanya berakhir. */
 export const SUSULAN_HARI = 30;
-const tambahHari = (t: string, n: number) => { const d = new Date(`${t}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+/** Foto bukti dan angka fakturnya disimpan sekian hari sesudah program berakhir, untuk pemeriksaan klaim. */
+export const SIMPAN_HARI = 400;
+export const tambahHari = (t: string, n: number) => { const d = new Date(`${t}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 /** null = boleh mengirim bukti. Sales hanya untuk masa yang sedang berjalan; kantor boleh menyusulkan sampai SUSULAN_HARI hari sesudahnya. */
 export function bolehKirim(p: Dinilai, masa: string, ada: StatusBukti | null, dari: "kunjungan" | "kantor", hariIni: string): Tolak | null {
     if (p.jenis === "pembelian") return tolak(409, "Target pembelian dihitung dari faktur, jadi tidak perlu bukti.");
@@ -72,11 +74,12 @@ export function bolehKirim(p: Dinilai, masa: string, ada: StatusBukti | null, da
     return ada === "menunggu" ? tolak(409, "Bukti sebelumnya masih menunggu pemeriksaan.") : ada === "diterima" ? tolak(409, "Bukti toko ini sudah diterima.") : null;
 }
 export const ALASAN_MIN = 5, TEKS_MAKS = 1000;
-/** null = boleh. Bukti yang sudah diterima masih bisa ditolak bila belakangan ternyata salah; yang mengirim tidak memeriksa buktinya sendiri. */
-export function periksaPutusan(b: { status: StatusBukti; dikirimId: string }, terima: boolean, alasan: string, a: { id: string; periksa: boolean }): Tolak | null {
+/** `semula` = status yang dilihat pemeriksa saat menekan tombolnya; layar yang sudah basi tidak boleh membatalkan penerimaan orang lain.
+ * null = boleh. Bukti yang sudah diterima masih bisa ditolak bila belakangan ternyata salah; yang mengirim tidak memeriksa buktinya sendiri. */
+export function periksaPutusan(b: { status: StatusBukti; dikirimId: string }, terima: boolean, alasan: string, a: { id: string; periksa: boolean }, semula: string = "menunggu"): Tolak | null {
     if (!a.periksa) return tolak(403, "Akun Anda belum diberi izin memeriksa bukti program. Hubungi Admin.");
     if (b.dikirimId === a.id) return tolak(403, "Bukti yang Anda kirim sendiri diperiksa orang lain.");
-    if (b.status === "ditolak" || (terima && b.status === "diterima")) return tolak(409, "Bukti ini sudah diperiksa. Muat ulang halaman.");
+    if (b.status !== semula || b.status === "ditolak" || (terima && b.status === "diterima")) return tolak(409, "Bukti ini sudah diperiksa. Muat ulang halaman.");
     return !terima && alasan.trim().length < ALASAN_MIN ? tolak(400, `Tulis apa yang harus diperbaiki, minimal ${ALASAN_MIN} huruf.`) : null;
 }
 
@@ -88,7 +91,7 @@ export const TOKO_MAKS = 2000, BARANG_MAKS = 1000, HARI_MAKS = 400;
 /** Kode yang ditempel dari Excel atau diketik: dipisah baris, koma, titik koma, atau tab. */
 export const bacaKode = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : typeof v === "string" ? v.split(/[\s,;]+/) : []).map((x) => String(x).trim().toUpperCase()).filter(Boolean))];
 export function uraiProgram(v: unknown): { isi: IsianProgram } | { error: string } {
-    const x = (v ?? {}) as Record<string, unknown>, jenis = String(x.jenis) as JenisProgram, dari = tanggal(x.dari), sampai = tanggal(x.sampai), barang = bacaKode(x.barang), toko = bacaKode(x.toko), target = Number(x.target);
+    const x = (v ?? {}) as Record<string, unknown>, jenis = String(x.jenis) as JenisProgram, dari = tanggal(x.dari), sampai = tanggal(x.sampai), barang = bacaKode(x.barang), toko = bacaKode(x.toko), target = Math.round(Number(x.target) * 100) / 100;
     if (typeof x.id !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(x.id)) return { error: "Isian program tidak terbaca. Muat ulang layar." };
     if (!Object.hasOwn(JENIS_PROGRAM, jenis)) return { error: "Pilih jenis programnya." };
     const isi = { id: x.id.toLowerCase(), jenis, principal: teks(x.principal, 80).toUpperCase(), surat: teks(x.surat, 80), nama: teks(x.nama, 200), kewajiban: teks(x.kewajiban), manfaat: teks(x.manfaat), dari, sampai, barang, toko };

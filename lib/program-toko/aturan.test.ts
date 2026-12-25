@@ -26,7 +26,8 @@ test("kirim bukti: Sales hanya pada masanya, kantor boleh menyusulkan 30 hari, t
     assert.deepEqual([k("", null, "kunjungan", "2026-12-25", { ...P, jenis: "pembelian" }), k("", null, "kantor", "2026-12-25", { ...P, dihentikan: true }), k("", null, "kunjungan", "2026-11-09", P)], [409, 409, 409]);
 });
 test("memeriksa: butuh izin, bukan pengirimnya, menolak wajib beralasan, dan yang sudah diterima masih bisa dibatalkan", () => {
-    const x = (status: "menunggu" | "diterima" | "ditolak", terima: boolean, alasan = "", a = { id: "p", periksa: true }) => periksaPutusan({ status, dikirimId: "s" }, terima, alasan, a)?.status ?? 200;
+    assert.deepEqual(["menunggu", "diterima"].map((lihat) => periksaPutusan({ status: "diterima", dikirimId: "s" }, false, "Foto toko lain", { id: "p", periksa: true }, lihat)?.status ?? 200), [409, 200], "layar basi tidak membatalkan penerimaan orang lain");
+    const x = (status: "menunggu" | "diterima" | "ditolak", terima: boolean, alasan = "", a = { id: "p", periksa: true }) => periksaPutusan({ status, dikirimId: "s" }, terima, alasan, a, status)?.status ?? 200;
     assert.deepEqual([x("menunggu", true), x("menunggu", false), x("menunggu", false, "foto buram"), x("diterima", false, "bukan toko ini"), x("diterima", true), x("ditolak", true)], [200, 400, 200, 200, 409, 409]);
     assert.deepEqual([x("menunggu", true, "", { id: "s", periksa: true }), x("menunggu", true, "", { id: "p", periksa: false })], [403, 403]);
 });

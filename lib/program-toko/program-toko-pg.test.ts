@@ -13,7 +13,7 @@ import sharp from "sharp";
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const skip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
 const skema = `uji_program_${randomUUID().slice(0, 8)}`, FOTO: string[] = [];
-const TABEL = ["user", "user_group", "group_permission", "branch", "customer", "item", "accurate_employee", "sales_profile", "jks_master", "sales_return", "ao_control_daily", "kunjungan_luar_rute", "pengganti_kunjungan", "toko_grup", "kalender_kerja", "omzet_barang_hari", "promo_rule", "promo_outlet"];
+const TABEL = ["user", "user_group", "group_permission", "branch", "customer", "item", "accurate_employee", "sales_profile", "jks_master", "sales_return", "ao_control_daily", "kunjungan_luar_rute", "pengganti_kunjungan", "toko_grup", "kalender_kerja", "omzet_barang_hari", "omzet_hari_status", "promo_rule", "promo_outlet"];
 let admin: Pool, pool: Pool, rute: typeof import("../../app/api/program-toko/route.ts"), foto: typeof import("../../app/api/program-toko/foto/route.ts"), pt: typeof import("./db.ts"), DIR = "";
 let sesi: { id: string; name: string; role: string } | null = null;
 const q = async (s: string, v: unknown[] = []) => (await pool.query(s, v)).rows;
@@ -86,6 +86,8 @@ test("PG program: dibuat sekali, tokonya dikunci ke principalnya, dan hanya peng
     assert.deepEqual([h1.kode, h2.kode, h1.nomor, h2.nomor], [200, 200, `PRG-${HARI.slice(0, 4)}-00001`, `PRG-${HARI.slice(0, 4)}-00001`]);
     assert.deepEqual((await q("SELECT kode_toko, nama FROM program_toko_peserta ORDER BY 1")), [{ kode_toko: "C-1", nama: "TOKO SATU" }, { kode_toko: "C-2", nama: "TOKO DUA" }]);
     assert.equal((await post("ap", { baru: { ...b, nama: "Nama lain sekali" } })).kode, 409, "id sama, isi lain");
+    for (const x of [{ kewajiban: "Pasang tiga baris di rak depan" }, { sampai: hari(9) }, { toko: ["C-1-A"] }]) assert.match(String((await post("ap", { baru: { ...b, ...x } })).error), /sudah tersimpan sebagai PRG-/, "isian yang diubah tidak dikira tersimpan");
+    assert.equal((await post("ap", { baru: isi({ dari: hari(-60), sampai: hari(-31) }) })).kode, 400, "sudah lama berakhir");
     for (const [x, pola] of [[{ toko: ["C-3"] }, /C-3/], [{ toko: ["C-1-A", "C-1-B"] }, /C-1-B|^$/], [{ toko: ["C-4-A"] }, /C-4-A/], [{ jenis: "listing", barang: ["B1", "B9"] }, /B9/], [{ principal: "DIVISI X" }, /Principal/]] as const) {
         const h = await post("ap", { baru: isi(x) }); if (h.kode !== 200) assert.match(String(h.error), pola); else assert.deepEqual(x, { toko: ["C-1-A", "C-1-B"] }, "hanya kode dengan dasar yang sama yang disatukan");
     }
@@ -108,7 +110,7 @@ test("PG program: Sales mengirim bukti toko rutenya sesudah check-in; satu bukti
     assert.equal((await post("cek", { putusan: b.id, terima: false })).kode, 400); assert.equal((await post("cek", { putusan: b.id, terima: false, alasan: "Rak depan tidak terlihat" })).kode, 200);
     assert.deepEqual(((await diKunjungan()).rows as { toko: T }[]).map((r) => [r.toko.status, r.toko.bukti!.alasan]), [["ulang", "Rak depan tidak terlihat"]]);
     assert.equal((await kirim({ ...await bukti(id), fotoUrl: b.fotoUrl })).kode, 409, "berkas foto yang sama");
-    assert.match(String((await kirim(await bukti(id, 1))).mirip), /^PRG-.*TOKO SATU/); assert.match((await toko(id))["C-1"].bukti!.mirip, /TOKO SATU/);
+    assert.equal((await kirim(await bukti(id, 1))).mirip, "", "Sales tidak diberi tahu bukti toko lain"); assert.equal(((await diKunjungan()).rows as { toko: T }[])[0].toko.bukti!.mirip, ""); assert.match((await toko(id))["C-1"].bukti!.mirip, /^PRG-.*TOKO SATU/);
     const baru = (await toko(id))["C-1"].bukti!.id; assert.equal((await post("cek", { putusan: baru, terima: true })).kode, 200); assert.equal((await post("cek", { putusan: baru, terima: true })).kode, 409);
     assert.equal((await toko(id))["C-1"].status, "terpenuhi");
     assert.deepEqual((await q("SELECT aksi FROM program_toko_event ORDER BY id")).map((x) => x.aksi), ["dibuat", "bukti", "ditolak", "bukti", "diterima"]);
@@ -123,7 +125,7 @@ test("PG program: pengirim tidak memeriksa sendiri; kantor menyusulkan bulan lal
     assert.equal((await post("ap", { putusan: s.id, terima: true })).kode, 403, "buktinya sendiri"); assert.equal((await post("sa", { putusan: s.id, terima: true })).kode, 403);
     assert.equal((await post("cek", { putusan: s.id, terima: true })).kode, 200);
     const r = await get("ap", `?id=${id}&masa=${lalu}`); assert.equal(r.masa, lalu); assert.deepEqual((r.toko as T[]).map((t) => [t.kode, t.status]).sort(), [["C-1", "lewat"], ["C-2", "terpenuhi"]]);
-    assert.equal((await post("cek", { putusan: s.id, terima: false, alasan: "Ternyata toko lain" })).kode, 200); assert.equal((await toko(id, "ap", `&masa=${lalu}`))["C-2"].status, "lewat");
+    assert.equal((await post("cek", { putusan: s.id, terima: false, alasan: "Ternyata toko lain", semula: "menunggu" })).kode, 409, "layar basi"); assert.equal((await post("cek", { putusan: s.id, terima: false, alasan: "Ternyata toko lain", semula: "diterima" })).kode, 200); assert.equal((await toko(id, "ap", `&masa=${lalu}`))["C-2"].status, "lewat");
     const [d] = (await get("ap")).rows as { antrean: number; toko: number; jumlah: Record<string, number> }[]; assert.deepEqual([d.antrean, d.toko, d.jumlah], [1, 2, { menunggu: 1, belum: 1 }]);
 });
 
@@ -135,6 +137,19 @@ test("PG program: target pembelian dan listing dihitung dari faktur principal it
     assert.deepEqual([listing["C-1"].barangDibeli, listing["C-1"].status, listing["C-2"].barangDibeli], [1, "belum", 1], "barang bonus bernilai nol tidak dihitung dibeli");
     const n = await pt.perluProgram(["C-1-A", "C-2-A", "C-3-B"], "DIVISI A", HARI); assert.deepEqual(["C-1-A", "C-2-A", "C-3-B", "C-9"].map(n), [2, 4, 0, 0]);
     const id = (await q("SELECT id FROM program_toko WHERE jenis = 'pembelian' LIMIT 1"))[0].id; assert.equal((await post("sa", { bukti: await bukti(id), kunjungan: KUNJUNGAN })).kode, 409, "tidak perlu bukti");
+});
+
+test("PG program: retur dihitung per divisi, faktur sesudah dihentikan tidak ikut, dan angka program panjang tidak menyusut", { skip }, async () => {
+    const P = { jenis: "pembelian", satuan: "RP", target: 150_000 }, id = await buat(P), r = (n: number, no: string, nomor: string) => q("INSERT INTO sales_return (id, customer_no, number, trans_date, total_amount) VALUES ($1, $2, $3, $4, 1000)", [n, no, nomor, hari(-1).split("-").reverse().join("/")]);
+    const { SERI_DIVISI } = await import("../retur-divisi.ts"); Object.assign(SERI_DIVISI, { UJA: "DIVISI A", UJB: "DIVISI B" });
+    // Seri nomor uji: huruf A dan B memilih divisinya, kode tokonya tidak.
+    await r(1, "C-1-A", "RJN/2612/UJA00001"); await r(2, "C-1-A", "RJN/2612/UJB00001"); await r(3, "C-1-B", "RJN/2612/UJB00002"); await r(4, "C-1-A", "RSJ/2612/UJA00001");
+    assert.deepEqual([(await get("ap", `?id=${id}`)).returSelama, (await get("ap", `?id=${id}`)).fakturDari], [1, null]);
+    await q("UPDATE program_toko SET dihentikan_pada = now() - interval '3 days', dihentikan_nama = 'AP', dihentikan_sebab = 'Uji coba' WHERE id = $1", [id]); assert.equal(Math.round((await toko(id))["C-1"].realisasi), 111_000, "faktur dua hari lalu tidak ikut");
+    const { awalSimpan, buangLama } = await import("../form-kontrol/omzet-barang.ts"), dari = hari(-300), lama = await buat({ ...P, dari, sampai: hari(20), target: 900_000 });
+    await q("INSERT INTO omzet_barang_hari (cabang, customer_no, item_no, tanggal, dpp, qty, faktur, salesman_id, bruto) VALUES ('DIVISI A', 'C-1-A', 'B1', $1, 200000, 24, 1, 1, 200000)", [hari(-280)]); await q("INSERT INTO omzet_hari_status (tanggal, faktur, tanpa_rincian, sidik, dihitung_pada) VALUES ($1, 1, 0, 'x', now())", [hari(-280)]);
+    const awal = await awalSimpan(hari(-200), HARI); assert.equal(awal, dari); await buangLama(awal); assert.deepEqual([(await toko(lama))["C-1"].status, (await get("ap", `?id=${lama}`)).fakturDari], ["terpenuhi", hari(-280)]);
+    await q("UPDATE program_toko SET dari = $1, sampai = $2 WHERE id = $3", [hari(-700), hari(-401), lama]); assert.equal(await awalSimpan(hari(-200), HARI), hari(-200), "yang sudah lama berakhir tidak menahan data"); await q("DELETE FROM omzet_barang_hari WHERE tanggal = $1", [hari(-280)]); await q("DELETE FROM sales_return");
 });
 
 test("PG program: divisi lain tidak melihat program maupun fotonya; toko dikeluarkan dan program dihentikan", { skip }, async () => {

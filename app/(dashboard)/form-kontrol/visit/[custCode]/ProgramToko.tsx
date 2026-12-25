@@ -9,7 +9,7 @@ import { useCallback, useState } from "react";
 import { Button, MessageStrip } from "@/components/fiori/core";
 import { FormField, useLoad } from "@/components/fiori/interactive";
 import { LencanaProgram, URL_PROGRAM, teksBulan, teksRealisasi } from "@/app/(dashboard)/program-toko/bersama";
-import type { PromoToko } from "@/lib/program-toko/aturan";
+import { PERLU_BUKTI, type PromoToko } from "@/lib/program-toko/aturan";
 import type { ProgramDiToko } from "@/lib/program-toko/db";
 import { tanggalWita } from "@/lib/tampil";
 import { bacaFk, kirimFk } from "../../lapangan";
@@ -42,7 +42,7 @@ export function ProgramToko({ kunci, salesName, custName, sudahCheckin, terkunci
         <section className="fi-panel grid gap-3" aria-labelledby="judul-program">
             <h2 className="fi-title-3" id="judul-program">Program toko ini</h2>
             {d.rows.map((p, i) => {
-                const hasil = teksRealisasi(p, p.toko), b = p.toko.bukti, perlu = p.toko.status === "belum" || p.toko.status === "ulang";
+                const hasil = teksRealisasi(p, p.toko), b = p.toko.bukti, perlu = PERLU_BUKTI.includes(p.toko.status);
                 return (
                     <div key={p.id} className="grid gap-2" style={i > 0 ? BARIS : undefined}>
                         <span className="flex flex-wrap items-center justify-between gap-2"><span className="min-w-0" style={{ overflowWrap: "anywhere" }}><b>{p.nama}</b><span className="fi-codes">{p.nomor}, sampai {tanggalWita(p.sampai)}</span></span><LencanaProgram s={p.toko.status} /></span>

@@ -59,7 +59,7 @@ function DaftarBarang({ judul, rows, kosong, divisi }: { judul: string; rows: Pr
 }
 
 export default function Toko({ no, izin }: { no: string; izin: string[] }) {
-    const [load, ulang] = useLoad(useCallback(() => baca(`${URL_PEL}?no=${encodeURIComponent(no)}`, (j) => ({ ...j.toko as DataToko, program: (j.program ?? []) as ProgramDiToko[] }), "Riwayat toko gagal dimuat."), [no]));
+    const [load, ulang] = useLoad(useCallback(() => baca(`${URL_PEL}?no=${encodeURIComponent(no)}`, (j) => ({ ...j.toko as DataToko, program: (j.program ?? null) as ProgramDiToko[] | null }), "Riwayat toko gagal dimuat."), [no]));
     const [buka, setBuka] = useState<"catatan" | "usul" | null>(null), [tarik, setTarik] = useState<Catatan | null>(null), [kabar, setKabar] = useState("");
     const t = load.data, jejak = [{ label: "Pelanggan 360", href: "/pelanggan" }, { label: t?.nama ?? no }];
     if (!t) return <div className="fi-page"><ObjectPageHeader breadcrumbs={jejak} title={no} />{load.status === "galat" ? <ErrorState title="Riwayat toko belum bisa ditampilkan" message={load.error} onRetry={ulang} /> : <Skeleton rows={8} label="Memuat riwayat toko" />}</div>;
@@ -103,8 +103,8 @@ export default function Toko({ no, izin }: { no: string; izin: string[] }) {
                 {t.jadwal.length > 0 && <div className="fi-sect-in"><h3 className="fi-title-3">Jadwal</h3><DaftarNilai label="Jadwal" items={t.jadwal.map((j, i) => ({ key: String(i), nama: j.sales, ket: j.divisi, nilai: j.hari ?? "Hari belum diisi", ketNilai: `${LABEL_MINGGU[j.minggu] ? `${LABEL_MINGGU[j.minggu].toLowerCase()}, ` : ""}${angka(j.frekuensi)} kali sebulan` }))} /></div>}
                 {t.kunjungan.length === 0 ? <EmptyState title="Belum ada kunjungan yang tercatat" message="Kunjungan muncul setelah Sales check-in dari aplikasi." /> : <ul aria-label="Kunjungan terakhir" style={UL}>{t.kunjungan.map((k, i) => <li key={i}><ListItem nama={tanggalWita(k.tanggal)} title={`${k.sales}${banyak ? `, ${k.divisi}` : ""}`} meta={[k.alasan, k.kondisi].filter(Boolean).join(", ") || undefined} badge={<StatusBadge tone={STATUS_KUNJUNGAN[k.status] === "Ada order" ? "pos" : "neu"}>{STATUS_KUNJUNGAN[k.status] ?? "Dikunjungi"}</StatusBadge>} /></li>)}</ul>}
             </Section>
-            <Section id="program" title="Program" subtitle={t.program.length ? `${angka(t.program.length)} program` : undefined}>
-                {t.program.length === 0 ? <EmptyState title="Toko ini tidak sedang ikut program" message="Yang tampil hanya program berkewajiban, misalnya display, listing, atau target pembelian." />
+            <Section id="program" title="Program" subtitle={t.program?.length ? `${angka(t.program.length)} program` : undefined}>
+                {t.program === null ? <EmptyState title="Program toko belum bisa ditampilkan" message="Muat ulang halaman ini. Bagian lain tetap bisa dipakai." /> : t.program.length === 0 ? <EmptyState title="Toko ini tidak sedang ikut program" message="Yang tampil hanya program berkewajiban, misalnya display, listing, atau target pembelian." />
                     : <ul aria-label="Program toko" style={UL}>{t.program.map((p) => <li key={p.id}><ListItem doc={p.nomor} title={p.nama} badge={<LencanaProgram s={p.toko.status} />}
                         meta={`${JENIS_PROGRAM[p.jenis].label}${banyak ? `, ${p.principal}` : ""}, sampai ${tanggalWita(p.sampai)}${teksRealisasi(p, p.toko) ? `. ${teksRealisasi(p, p.toko)}` : ""}`} /></li>)}</ul>}
             </Section>

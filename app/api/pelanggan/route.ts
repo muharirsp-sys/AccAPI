@@ -41,8 +41,8 @@ export async function GET(req: Request) {
         if (cari !== null) return jawab({ rows: await pel.cariToko(cari, c) });
         if (no !== null) {
             const h = await pel.bacaToko(no, c, hariIni, g.aktor);
-            // Program hanya dari divisi yang tampil di halaman ini, termasuk yang berakhir 90 hari terakhir.
-            return jawab("galat" in h ? h : { ...h, program: await programToko(h.toko.kodeToko, [...new Set(h.toko.anggota.map((a) => a.divisi))], g.aktor.id, hariIni, 90) });
+            // Program hanya dari divisi yang tampil di halaman ini, termasuk yang berakhir 90 hari terakhir. Gagal dibaca = null; halamannya tetap tampil.
+            return jawab("galat" in h ? h : { ...h, program: await programToko(h.toko.kodeToko, [...new Set(h.toko.anggota.map((a) => a.divisi))], g.aktor.id, hariIni, 90).catch((e) => { console.error("[pelanggan] program", sebabGalat(e)); return null; }) });
         }
         if (daftar !== null) return jawab(await pel.tindakLanjut(daftar, c, hariIni));
         const [divisi, sampai] = await Promise.all([pel.daftarDivisi(c), pel.sampaiData(hariIni)]);

@@ -15,11 +15,12 @@ import { kodeDasar, kunciPrincipal as P } from "@/lib/form-kontrol/peluang-db";
 import type { resolveScope } from "@/lib/form-kontrol/scope";
 import type { KunciKunjungan, Toko } from "@/lib/form-kontrol/toko-kunjungan";
 import { bacaFoto } from "@/lib/form-kontrol/uploads";
+import { divisiRetur } from "@/lib/retur-divisi";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { IZIN_PEL } from "@/lib/pelanggan/aturan";
 import { cakupanPelanggan } from "@/lib/pelanggan/db";
 import { channelOutlet, outletListsOn, PPN } from "@/lib/principal-validation";
-import { ALASAN_MIN, IZIN_PT, PERLU_SALES, SUSULAN_HARI, bolehKirim, daftarMasa, masaKini, periksaPutusan, ringkasPromo, statusToko, type AturanPromo, type IsianProgram, type JenisProgram, type PromoToko, type Satuan, type StatusBukti, type StatusToko } from "./aturan";
+import { ALASAN_MIN, IZIN_PT, PERLU_SALES, SIMPAN_HARI, SUSULAN_HARI, TOKO_MAKS, bolehKirim, daftarMasa, masaKini, periksaPutusan, ringkasPromo, statusToko, tambahHari, type AturanPromo, type IsianProgram, type JenisProgram, type PromoToko, type Satuan, type StatusBukti, type StatusToko } from "./aturan";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Tolak = { galat: { status: number; error: string } };
@@ -63,7 +64,7 @@ async function nilai(program: readonly Program[], masa: (p: Program) => string, 
                 'mirip', b.mirip, 'alasan', b.alasan, 'diperiksaNama', b.diperiksa_nama, 'milikSaya', b.dikirim_id = ${saya}) END AS bukti
             FROM jsonb_to_recordset(${isi}::jsonb) AS x(id uuid, masa text) JOIN program_toko_peserta t ON t.program_id = x.id AND t.dikeluarkan_pada IS NULL ${saring}
             LEFT JOIN LATERAL (SELECT * FROM program_toko_bukti b WHERE b.program_id = t.program_id AND b.kode_toko = t.kode_toko AND b.masa = x.masa ORDER BY b.dikirim_pada DESC LIMIT 1) b ON true ORDER BY t.nama, t.kode_toko`),
-        dariFaktur.length === 0 ? [] : baca<F>(sql`WITH t AS MATERIALIZED (SELECT t.program_id, t.kode_toko, p.principal, p.dari, p.sampai, p.barang, p.satuan FROM program_toko_peserta t JOIN program_toko p ON p.id = t.program_id
+        dariFaktur.length === 0 ? [] : baca<F>(sql`WITH t AS MATERIALIZED (SELECT t.program_id, t.kode_toko, p.principal, p.dari, least(p.sampai, (p.dihentikan_pada AT TIME ZONE 'Asia/Makassar')::date) AS sampai, p.barang, p.satuan FROM program_toko_peserta t JOIN program_toko p ON p.id = t.program_id
                 WHERE t.dikeluarkan_pada IS NULL AND t.program_id = ANY(${sql.param(dariFaktur)}::uuid[]) ${saring}),
             c AS MATERIALIZED (SELECT DISTINCT "customerNo" AS no, ${kodeDasar(sql`"customerNo"`)} AS kode FROM customer WHERE ${kodeDasar(sql`"customerNo"`)} IN (SELECT kode_toko FROM t)),
             i AS MATERIALIZED (SELECT no, CASE WHEN upper(btrim(unit1_name)) IN ${KARTON} THEN 1 WHEN upper(btrim(unit2_name)) IN ${KARTON} THEN nullif(ratio2, 0) WHEN upper(btrim(unit3_name)) IN ${KARTON} THEN nullif(ratio3, 0)
@@ -81,10 +82,10 @@ async function nilai(program: readonly Program[], masa: (p: Program) => string, 
 }
 
 export type BarisProgram = Program & { toko: number; jumlah: Partial<Record<StatusToko, number>>; /** Bukti di masa mana pun yang menunggu pemeriksaan. */ antrean: number };
-/** `lama` = yang dihentikan atau sudah lewat masa susulan. */
+/** `lama` = yang dihentikan atau sudah lewat masa susulan, selama datanya masih disimpan. */
 export async function daftarProgram(a: Akun, lama = false, hariIni = todayWita(new Date())): Promise<BarisProgram[]> {
     const kini = sql`(p.dihentikan_pada IS NULL AND p.sampai >= ${hariIni}::date - ${SUSULAN_HARI}::int)`;
-    const p = await baca<Program & { antrean: number }>(sql`${PROGRAM}, (SELECT count(*) FROM program_toko_bukti b WHERE b.program_id = p.id AND b.status = 'menunggu')::int AS antrean FROM program_toko p WHERE ${lama ? sql`NOT ${kini}` : kini} AND ${dalam(a.divisi)}
+    const p = await baca<Program & { antrean: number }>(sql`${PROGRAM}, (SELECT count(*) FROM program_toko_bukti b WHERE b.program_id = p.id AND b.status = 'menunggu')::int AS antrean FROM program_toko p WHERE ${lama ? sql`NOT ${kini} AND p.sampai >= ${hariIni}::date - ${SIMPAN_HARI}::int` : kini} AND ${dalam(a.divisi)}
         ORDER BY antrean DESC, p.sampai ${lama ? sql`DESC` : sql`ASC`}, p.nomor LIMIT ${PROGRAM_MAKS}`);
     const t = Map.groupBy(await nilai(p, (x) => masaKini(x, hariIni), a.id, hariIni), (x) => x.programId);
     return p.map((x) => { const rows = t.get(x.id) ?? [], jumlah: BarisProgram["jumlah"] = {}; for (const r of rows) jumlah[r.status] = (jumlah[r.status] ?? 0) + 1; return { ...x, toko: rows.length, jumlah }; });
@@ -94,25 +95,28 @@ export async function rincianProgram(id: string, masa: string | null, a: Akun, h
         p.dihentikan_nama AS "dihentikanNama", p.dihentikan_sebab AS "dihentikanSebab" FROM program_toko p WHERE p.id = ${id}::uuid AND ${dalam(a.divisi)}`);
     if (!p) return tolak(404, TIDAK_ADA);
     const semua = daftarMasa(p, hariIni), pakai = masa !== null && semua.includes(masa) ? masa : masaKini(p, hariIni);
-    const [toko, riwayat, tunggu, retur] = await Promise.all([
+    const [toko, riwayat, tunggu, retur, awal] = await Promise.all([
         nilai([p], () => pakai, a.id, hariIni),
         baca<{ id: number; aksi: string; kode: string; isi: string; nama: string; pada: string }>(sql`SELECT id::int AS id, aksi, kode_toko AS kode, isi, nama, ${JAM(sql`pada`)} AS pada FROM program_toko_event WHERE program_id = ${id}::uuid ORDER BY program_toko_event.id DESC LIMIT 100`),
         baca<{ masa: string; n: number }>(sql`SELECT masa, count(*)::int AS n FROM program_toko_bukti WHERE program_id = ${id}::uuid AND status = 'menunggu' GROUP BY 1`),
         p.jenis !== "pembelian" ? [] : baca<{ n: number }>(sql`SELECT count(*)::int AS n FROM sales_return r WHERE ${kodeDasar(sql`r.customer_no`)} IN (SELECT kode_toko FROM program_toko_peserta WHERE program_id = ${id}::uuid AND dikeluarkan_pada IS NULL)
-            AND r.trans_date ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' AND to_date(r.trans_date, 'DD/MM/YYYY') BETWEEN ${p.dari}::date AND ${p.sampai}::date AND r.number NOT LIKE 'RSJ%'`),
+            AND r.trans_date ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' AND to_date(r.trans_date, 'DD/MM/YYYY') BETWEEN ${p.dari}::date AND ${p.sampai}::date AND r.number NOT LIKE 'RSJ%' AND ${divisiRetur(sql`r.number`)} = ${p.principal}`),
+        p.jenis !== "pembelian" ? [] : baca<{ t: string | null }>(sql`SELECT ${TGL(sql`min(tanggal)`)} AS t FROM omzet_hari_status`),
     ]);
     return { program: p, masa: pakai, semuaMasa: semua.map((m) => ({ masa: m, menunggu: tunggu.find((t) => t.masa === m)?.n ?? 0 })), toko: toko.map((t) => ({ ...t, bisaKirim: a.kelola && bolehKirim(p, pakai, t.bukti?.status ?? null, "kantor", hariIni) === null,
-        bisaPeriksa: t.bukti?.status === "menunggu" && a.periksa && !t.bukti.milikSaya, bisaTolak: t.bukti !== null && t.bukti.status !== "ditolak" && a.periksa && !t.bukti.milikSaya })), riwayat, returSelama: retur[0]?.n ?? 0, bisaKelola: a.kelola && !p.dihentikan };
+        bisaPeriksa: t.bukti?.status === "menunggu" && a.periksa && !t.bukti.milikSaya, bisaTolak: t.bukti !== null && t.bukti.status !== "ditolak" && a.periksa && !t.bukti.milikSaya })), riwayat, returSelama: retur[0]?.n ?? 0,
+        /** Faktur sebelum tanggal ini belum terhitung; null = seluruh masa programnya sudah tercakup. */
+        fakturDari: awal[0]?.t && awal[0].t > p.dari ? awal[0].t : null, bisaKelola: a.kelola && !p.dihentikan };
 }
 export type RincianProgram = Exclude<Awaited<ReturnType<typeof rincianProgram>>, Tolak>;
 
 export type ProgramDiToko = Program & { toko: TokoProgram };
-/** Program satu toko. `divisi` null = semua. `lewat` = sekian hari sesudah berakhir masih ikut. Yang dihentikan tidak ikut. */
+/** Program satu toko; bukti toko lain yang mirip hanya untuk pemeriksa, jadi dikosongkan di sini. `divisi` null = semua. `lewat` = sekian hari sesudah berakhir masih ikut. Yang dihentikan tidak ikut. */
 export async function programToko(kode: string, divisi: readonly string[] | null, saya: string, hariIni: string, lewat = 0): Promise<ProgramDiToko[]> {
     const p = await baca<Program>(sql`${PROGRAM} FROM program_toko p JOIN program_toko_peserta t ON t.program_id = p.id AND t.kode_toko = ${kode} AND t.dikeluarkan_pada IS NULL
         WHERE p.dihentikan_pada IS NULL AND ${dalam(divisi)} AND p.sampai >= ${hariIni}::date - ${lewat}::int AND p.dari <= ${hariIni}::date + 7 ORDER BY p.sampai, p.nomor LIMIT 50`);
     const t = new Map((await nilai(p, (x) => masaKini(x, hariIni), saya, hariIni, [kode])).map((x) => [x.programId, x]));
-    return p.flatMap((x) => { const toko = t.get(x.id); return toko ? [{ ...x, toko }] : []; });
+    return p.flatMap((x) => { const toko = t.get(x.id); return toko ? [{ ...x, toko: { ...toko, bukti: toko.bukti && { ...toko.bukti, mirip: "" } } }] : []; });
 }
 /** Berapa program yang masih menunggu tindakan Sales di tiap toko rute (Q1110). Sekali baca untuk seluruh rute. */
 export async function perluProgram(custCodes: readonly string[], principle: string, hariIni: string): Promise<(custCode: string) => number> {
@@ -164,7 +168,13 @@ export async function buatProgram(isi: IsianProgram, a: Pelaku, kini = new Date(
         const awalan = `PRG-${todayWita(kini).slice(0, 4)}-`;
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`program_toko:nomor:${awalan}`}, 0))`);
         const [ada] = await tx.select().from(PT).where(eq(PT.id, isi.id));
-        if (ada) return ada.dibuatId === a.id && ada.nama === isi.nama && ada.surat === isi.surat ? { id: ada.id, nomor: ada.nomor, toko: isi.toko.length } : tolak(409, "Isian ini sudah pernah dikirim dengan isi lain. Muat ulang layar.");
+        if (ada) {
+            // Kirim ulang karena jaringan putus dijawab sama; isian yang sudah diubah tidak boleh dikira tersimpan.
+            const t = await cariPeserta(isi.toko, isi.principal, tx), awal = (await tx.select({ kode: PP.kodeToko }).from(PP).where(and(eq(PP.programId, ada.id), eq(PP.ditambahPada, ada.dibuatPada)))).map((x) => x.kode).sort();
+            const sama = ada.dibuatId === a.id && !("galat" in t) && JSON.stringify(t.toko.map((x) => x.kode).sort()) === JSON.stringify(awal) && Object.entries(isi).every(([k, v]) => k === "toko" || JSON.stringify(ada[k as keyof typeof ada]) === JSON.stringify(v));
+            return sama ? { id: ada.id, nomor: ada.nomor, toko: awal.length } : tolak(409, `Program ini sudah tersimpan sebagai ${ada.nomor} dengan isi sebelumnya. Muat ulang halaman, lalu periksa isinya.`);
+        }
+        if (tambahHari(isi.sampai, SUSULAN_HARI) < todayWita(kini)) return tolak(400, `Program yang berakhir lebih dari ${SUSULAN_HARI} hari lalu tidak bisa dibuat lagi.`);
         if (!(await baca(sql`SELECT 1 FROM branch WHERE ${P(sql`name`)} = ${isi.principal} AND suspended IS NOT TRUE LIMIT 1`, tx)).length) return tolak(400, "Principal itu tidak ditemukan.");
         const dikenal = new Set((await baca<{ no: string }>(sql`SELECT upper(no) AS no FROM item WHERE upper(no) = ANY(${larik(isi.barang)})`, tx)).map((x) => x.no)), asing = isi.barang.filter((b) => !dikenal.has(b));
         if (asing.length) return tolak(400, `${asing.length} kode barang tidak ditemukan: ${sebut(asing)}.`);
@@ -185,6 +195,8 @@ export async function ubahPeserta(id: string, tambah: readonly string[], keluar:
         if (!p) return tolak(404, TIDAK_ADA);
         if (p.dihentikanPada) return tolak(409, "Program ini sudah dihentikan.");
         if (tambah.length) {
+            const [{ n }] = await baca<{ n: number }>(sql`SELECT count(*)::int AS n FROM program_toko_peserta WHERE program_id = ${id}::uuid AND dikeluarkan_pada IS NULL`, tx);
+            if (n + tambah.length > TOKO_MAKS) return tolak(400, `Paling banyak ${TOKO_MAKS} toko dalam satu program; sekarang sudah ${n}.`);
             const t = await cariPeserta(tambah, p.principal, tx);
             if ("galat" in t) return t;
             await tx.insert(PP).values(t.toko.map((x) => ({ programId: id, kodeToko: x.kode, nama: x.nama, ditambahPada: kini }))).onConflictDoUpdate({ target: [PP.programId, PP.kodeToko], set: { dikeluarkanPada: null, nama: sql`excluded.nama` } });
@@ -231,7 +243,7 @@ export async function kirimBukti(b: IsianBukti, t: { kode: string; divisi: strin
         const p = await kunciProgram(tx, b.programId);
         if (!p || (t.divisi !== null && p.principal !== t.divisi)) return tolak(404, TIDAK_ADA);
         const [ulang] = await tx.select().from(PB).where(eq(PB.id, b.id));
-        if (ulang) return ulang.dikirimId === a.id && ulang.programId === p.id && ulang.kodeToko === t.kode && ulang.fotoUrl === b.fotoUrl ? { nomor: p.nomor, mirip: ulang.mirip } : tolak(409, "Bukti ini sudah pernah dikirim dengan isi lain. Muat ulang layar.");
+        if (ulang) return ulang.dikirimId === a.id && ulang.programId === p.id && ulang.kodeToko === t.kode && ulang.fotoUrl === b.fotoUrl ? { nomor: p.nomor, mirip: kunjungan ? "" : ulang.mirip } : tolak(409, "Bukti ini sudah pernah dikirim dengan isi lain. Muat ulang layar.");
         const [peserta] = await tx.select().from(PP).where(and(eq(PP.programId, p.id), eq(PP.kodeToko, t.kode), sql`${PP.dikeluarkanPada} IS NULL`));
         if (!peserta) return tolak(409, "Toko ini bukan peserta program itu.");
         const dinilai = { jenis: p.jenis, tiapBulan: p.tiapBulan, dari: p.dari, sampai: p.sampai, dihentikan: p.dihentikanPada !== null }, masa = sumber === "kunjungan" ? masaKini(dinilai, hariIni) : b.masa ?? masaKini(dinilai, hariIni);
@@ -242,14 +254,14 @@ export async function kirimBukti(b: IsianBukti, t: { kode: string; divisi: strin
             JOIN program_toko_peserta s ON s.program_id = x.program_id AND s.kode_toko = x.kode_toko WHERE q.principal = ${p.principal} AND bit_count(('x' || x.sidik)::bit(64) # ('x' || ${sidik}::text)::bit(64)) <= ${MIRIP_BIT} ORDER BY x.dikirim_pada DESC LIMIT 1`, tx);
         await tx.insert(PB).values({ id: b.id, programId: p.id, kodeToko: t.kode, masa, fotoUrl: b.fotoUrl, sidik, mirip: sama?.apa ?? "", keterangan: teks(b.keterangan), sumber, salesCode: kunjungan?.salesCode ?? null, dikirimId: a.id, dikirimNama: a.nama, dikirimPada: kini });
         await catat(tx, p.id, t.kode, "bukti", [peserta.nama, masa].filter(Boolean).join(", "), a, kini);
-        return { nomor: p.nomor, mirip: sama?.apa ?? "" };
+        return { nomor: p.nomor, mirip: kunjungan ? "" : sama?.apa ?? "" };
     });
 }
-export async function putusBukti(id: string, terima: boolean, alasan: string, a: Akun, kini = new Date()): Promise<Tolak | { nomor: string; status: StatusBukti }> {
+export async function putusBukti(id: string, terima: boolean, alasan: string, a: Akun, semula?: string, kini = new Date()): Promise<Tolak | { nomor: string; status: StatusBukti }> {
     return db.transaction(async (tx): Promise<Tolak | { nomor: string; status: StatusBukti }> => {
         const [b] = await tx.select().from(PB).where(eq(PB.id, id)).for("update");
         if (!b) return tolak(404, "Bukti tidak ditemukan.");
-        const salah = periksaPutusan(b, terima, alasan, a), status = terima ? "diterima" : "ditolak";
+        const salah = periksaPutusan(b, terima, alasan, a, semula), status = terima ? "diterima" : "ditolak";
         if (salah) return { galat: salah };
         await tx.update(PB).set({ status, alasan: terima ? "" : teks(alasan), diperiksaId: a.id, diperiksaNama: a.nama, diperiksaPada: kini }).where(eq(PB.id, id));
         const [p] = await tx.select({ nomor: PT.nomor }).from(PT).where(eq(PT.id, b.programId)), [t] = await tx.select({ nama: PP.nama }).from(PP).where(and(eq(PP.programId, b.programId), eq(PP.kodeToko, b.kodeToko)));
@@ -259,5 +271,5 @@ export async function putusBukti(id: string, terima: boolean, alasan: string, a:
 }
 /** Alamat foto bukti yang boleh dilihat akun ini; null = tidak ada atau bukan haknya. */
 export const fotoBukti = async (id: string, a: Akun): Promise<string | null> => (await baca<{ foto: string }>(sql`SELECT b.foto_url AS foto FROM program_toko_bukti b JOIN program_toko p ON p.id = b.program_id WHERE b.id = ${id}::uuid AND (b.dikirim_id = ${a.id} OR ${dalam(a.divisi)})`))[0]?.foto ?? null;
-/** Foto bukti yang masih harus disimpan: sampai 400 hari sesudah programnya berakhir, untuk pemeriksaan klaim. */
-export const fotoDisimpan = async (hariIni = todayWita(new Date())): Promise<string[]> => (await baca<{ foto: string }>(sql`SELECT b.foto_url AS foto FROM program_toko_bukti b JOIN program_toko p ON p.id = b.program_id WHERE p.sampai >= ${hariIni}::date - 400`)).map((x) => x.foto);
+/** Foto bukti yang masih harus disimpan: sampai SIMPAN_HARI sesudah programnya berakhir. */
+export const fotoDisimpan = async (hariIni = todayWita(new Date())): Promise<string[]> => (await baca<{ foto: string }>(sql`SELECT b.foto_url AS foto FROM program_toko_bukti b JOIN program_toko p ON p.id = b.program_id WHERE p.sampai >= ${hariIni}::date - ${SIMPAN_HARI}::int`)).map((x) => x.foto);

@@ -2,13 +2,14 @@
  * Tujuan: Ringkasan omzet per tanggal × principal × salesman × pelanggan × barang dari cache faktur Accurate (owner 22 Des 2026). Dasar Item Super
  *   6 bulan, diagnosis penjualan, peluang antarprincipal, dan rekonsiliasi KPI — supaya raw_data 140 ribu faktur tidak dibongkar ulang tiap kali.
  * Caller: lib/form-kontrol/item-super-db.ts, lib/kpi/db.ts (kelengkapan, hariTeks).
- * Dependensi: lib/db, db/schema (sales_invoice, omzet_barang_hari, omzet_hari_status).
- * Main Functions: jendelaBulan (murni), tanggalBasi, hitungHari, kelengkapan, buangLama.
+ * Dependensi: lib/db, db/schema (sales_invoice, omzet_barang_hari, omzet_hari_status, program_toko).
+ * Main Functions: jendelaBulan (murni), tanggalBasi, hitungHari, kelengkapan, awalSimpan, buangLama.
  * Side Effects: DELETE + INSERT omzet_barang_hari dan UPSERT omzet_hari_status, satu transaksi per tanggal. Tidak memanggil Accurate.
  * ponytail: satu hari ±7 detik di Postgres produksi (membongkar raw_data); pengisian awal 6 bulan ±20 menit, sesudahnya hanya hari yang berubah.
  */
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { SIMPAN_HARI } from "@/lib/program-toko/aturan";
 
 /** Item Super memakai sekian bulan kalender PENUH sebelum bulan berjalan. */
 export const BULAN_ITEM_SUPER = 6;
@@ -89,6 +90,12 @@ export async function kelengkapan(dari: string, sampai: string): Promise<{ faktu
         FROM omzet_hari_status WHERE tanggal BETWEEN ${dari}::date AND ${sampai}::date`)]);
     const x = r.rows[0] as { faktur: number; tanpa: number };
     return { faktur: x.faktur, tanpaRincian: x.tanpa, belum: basi.length };
+}
+
+/** Awal ringkasan yang disimpan: `dari` (jendela item super), atau lebih awal bila ada program toko yang dinilai dari faktur dan datanya masih disimpan. */
+export async function awalSimpan(dari: string, hariIni: string): Promise<string> {
+    const r = await db.execute(sql`SELECT to_char(least(${dari}::date, min(dari)), 'YYYY-MM-DD') AS t FROM program_toko WHERE jenis IN ('pembelian', 'listing') AND sampai >= ${hariIni}::date - ${SIMPAN_HARI}::int`);
+    return (r.rows[0] as { t: string }).t;
 }
 
 /** Buang ringkasan yang lebih tua dari `sebelum` (sumbernya, sales_invoice, tetap ada). */

@@ -1,7 +1,7 @@
 /*
  * Tujuan: Kewajiban program per toko (owner Q1092, Q217, Q1018). GET = program yang boleh dilihat akun ini; ?lama=1 = yang sudah berakhir; ?id=&masa= = rincian; ?pilihan=1 = principal dan surat untuk membuat program;
  *   ?surat=&principal= = isian awal dari surat; ?salesCode&custCode&principle&date = program dan promo toko yang sedang dikunjungi.
- *   POST { bukti, kunjungan | kode } = kirim bukti; { baru } = buat program; { id, aksi: "peserta" | "hentikan" }; { putusan, terima, alasan } = periksa bukti.
+ *   POST { bukti, kunjungan | kode } = kirim bukti; { baru } = buat program; { id, aksi: "peserta" | "hentikan" }; { putusan, terima, alasan, semula } = periksa bukti (semula = status yang dilihat pemeriksa).
  * Caller: app/(dashboard)/program-toko, visit/[custCode]/ProgramToko.tsx. Dependensi: lib/program-toko/{aturan,db}, lib/form-kontrol/toko-kunjungan (rute dan tanggal Sales), lib/pelanggan/db (daftarDivisi), lib/rbac/resolve.
  * Izin: IZIN_PT; dari kunjungan = rute Sales itu sendiri. Main Functions: GET, POST. Side Effects: lihat lib/program-toko/db. Tidak menulis Accurate dan tidak mengubah aturan promo.
  */
@@ -71,7 +71,7 @@ export async function POST(req: Request) {
             return h.toko ? jawab(await pt.kirimBukti(isi, h.toko, kunci, pelaku)) : jawab(h);
         }
         const a = await pt.akunProgram(g.session, g.perms), id = teks(b.id);
-        if (b.putusan !== undefined) return !ID.test(teks(b.putusan)) || typeof b.terima !== "boolean" ? galat(400, "Pilih terima atau tolak.") : jawab(await pt.putusBukti(teks(b.putusan), b.terima, teks(b.alasan), a));
+        if (b.putusan !== undefined) return !ID.test(teks(b.putusan)) || typeof b.terima !== "boolean" ? galat(400, "Pilih terima atau tolak.") : jawab(await pt.putusBukti(teks(b.putusan), b.terima, teks(b.alasan), a, typeof b.semula === "string" ? b.semula : undefined));
         if (!a.kelola) return galat(403, KELOLA);
         if (b.baru !== undefined) { const u = uraiProgram(b.baru); return "error" in u ? galat(400, u.error) : jawab(await pt.buatProgram(u.isi, a)); }
         if (!ID.test(id)) return galat(400, "Tindakan tidak dikenal.");
