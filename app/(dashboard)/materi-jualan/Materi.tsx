@@ -97,7 +97,7 @@ function Tulis({ principal, dari, onSelesai }: { principal: string[]; dari: Bari
                 <FormField label="Judul" required>{(a) => <input {...a} className="fi-input" maxLength={JUDUL_MAKS} value={x.judul} onChange={(e) => set({ judul: e.target.value })} />}</FormField>
                 <FormField label="Jawaban" required help="Tulis seperti Sales akan mengucapkannya di toko. Hanya yang tertulis di materi principal.">{(a) => <textarea {...a} className="fi-input" rows={6} maxLength={ISI_MAKS} value={x.isi} onChange={(e) => set({ isi: e.target.value })} />}</FormField>
                 <FormField label="Sumber" required help="Nama brosur, nomor surat, atau tanggal presentasi principal.">{(a) => <input {...a} className="fi-input" maxLength={SUMBER_MAKS} value={x.sumber} onChange={(e) => set({ sumber: e.target.value })} />}</FormField>
-                <div className="grid gap-3 sm:grid-cols-2">{tanggal("dari", "Mulai berlaku", true)}{tanggal("sampai", "Berakhir", false, "Boleh kosong bila tidak ada batasnya.")}</div>
+                <div className="grid gap-3 sm:grid-cols-2">{tanggal("dari", "Mulai berlaku", true, dari ? "Pengganti baru bisa disahkan mulai tanggal ini." : undefined)}{tanggal("sampai", "Berakhir", false, "Boleh kosong bila tidak ada batasnya.")}</div>
                 {galat && <MessageStrip tone="neg" title="Belum tersimpan.">{galat}</MessageStrip>}
                 <div className="fi-btnrow"><Button variant="primary" busy={sibuk} onClick={() => void simpan()}>Simpan materi</Button></div>
             </div>

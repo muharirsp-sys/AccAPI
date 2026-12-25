@@ -58,7 +58,7 @@ after(async () => { if (!PG_URL) return; await (await import("../db.ts")).pool?.
 
 test("Sales baru membacanya sesudah disahkan orang lain; kirim ulang tidak menggandakan", { skip }, async () => {
     const m = materi();
-    assert.equal((await post("penulis", { baru: m })).kode, 200); assert.equal((await post("penulis", { baru: m })).kode, 200);
+    assert.equal((await post("penulis", { baru: m })).kode, 200); assert.equal((await post("penulis", { baru: m })).kode, 200); assert.equal((await post("penulis", { baru: { ...m, isi: "Isi yang sudah diubah sesudah tersimpan." } })).kode, 409);
     assert.equal((await get("penulis")).rows.length, 1); assert.deepEqual((await baca("sa")).rows, []);
     assert.equal((await putus(m.id, "penulis", "sahkan", "menunggu")).kode, 403);
     await assert.rejects(q(`UPDATE materi_jualan SET status = 'berlaku', diputus_id = dibuat_id, diputus_nama = 'x', diputus_pada = now() WHERE id = $1`, [m.id]), /materi_jualan_putus/);
@@ -73,10 +73,20 @@ test("pengganti mencabut yang lama tepat saat disahkan", { skip }, async () => {
     assert.equal((await putus(m.id, "pengesah", "sahkan", "menunggu")).kode, 200); assert.deepEqual((await baca("sa")).rows.map((x) => x.judul), ["Isi 100 gram"]);
     const [x] = (await get("pengesah", "?lama=1")).rows; assert.deepEqual([x.id, x.status, x.alasan], [lama.id, "dicabut", "Diganti materi baru: Isi 100 gram"]);
 });
+test("dua pengganti untuk materi yang sama: hanya satu yang bisa berlaku, juga bila disahkan bersamaan; pengganti yang belum mulai atau sudah lewat ditahan", { skip }, async () => {
+    const lama = (await get("pengesah")).rows.find((x) => x.status === "berlaku")!, r = [materi({ judul: "Pengganti satu", mengganti: lama.id }), materi({ judul: "Pengganti dua", mengganti: lama.id })];
+    const nanti = materi({ judul: "Mulai besok", mengganti: lama.id, dari: hari(1) }), lewat = materi({ judul: "Sudah lewat", dari: hari(-9), sampai: hari(-1) });
+    for (const m of [...r, nanti, lewat]) assert.equal((await post("penulis", { baru: m })).kode, 200);
+    assert.equal((await putus(nanti.id, "pengesah", "sahkan", "menunggu")).kode, 409); assert.equal((await putus(lewat.id, "pengesah", "sahkan", "menunggu")).kode, 409);
+    const h = await Promise.all(r.map((m) => putus(m.id, "pengesah", "sahkan", "menunggu")));
+    assert.deepEqual(h.map((x) => x.kode).sort(), [200, 409]); const berlaku = (await baca("sa")).rows; assert.equal(berlaku.length, 1); assert.match(String(berlaku[0].judul), /^Pengganti/);
+    for (const m of [...r, nanti, lewat]) await putus(m.id, "pengesah", "tolak", "menunggu", "Uji selesai");
+});
 test("belum mulai, sudah berakhir, dan principal lain tidak sampai ke Sales", { skip }, async () => {
-    const besok = materi({ judul: "Mulai besok", dari: hari(1) }), kemarin = materi({ judul: "Sampai kemarin", dari: hari(-9), sampai: hari(-1) }), b = materi({ judul: "Principal lain", principal: "DIVISI B" });
+    const besok = materi({ judul: "Mulai besok", dari: hari(1) }), kemarin = materi({ judul: "Sampai kemarin", dari: hari(-9), sampai: HARI }), b = materi({ judul: "Principal lain", principal: "DIVISI B" });
     for (const m of [besok, kemarin, b]) { assert.equal((await post("penulis", { baru: m })).kode, 200); assert.equal((await putus(m.id, "pengesah", "sahkan", "menunggu")).kode, 200); }
-    assert.deepEqual((await baca("sa")).rows.map((x) => x.judul), ["Isi 100 gram"]); assert.equal((await baca("sa", "DIVISI B")).kode, 403);
+    await q(`UPDATE materi_jualan SET sampai = $2 WHERE id = $1`, [kemarin.id, hari(-1)]);
+    const judul = (await baca("sa")).rows.map((x) => String(x.judul)); assert.equal(judul.length, 1); assert.match(judul[0], /^Pengganti/); assert.equal((await baca("sa", "DIVISI B")).kode, 403);
     assert.ok((await get("pengesah", "?lama=1")).rows.some((x) => x.id === kemarin.id && x.berakhir)); assert.ok(!(await get("pengesah")).rows.some((x) => x.id === kemarin.id));
 });
 test("izin: tanpa masuk 401, tanpa izin 403, pengesah tidak menulis, principal karangan ditolak", { skip }, async () => {

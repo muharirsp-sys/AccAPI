@@ -71,6 +71,9 @@ test("Sales: alasan stok cukup membuka jawabannya, dengan barang yang habis, mat
     await expect(kartu.getByRole("list", { name: "Barang yang bisa ditawarkan" })).toHaveText(/SABUN CONTOH2 KRT/); await expect(kartu).toContainText("Sumber: Brosur contoh Desember");
     await kartu.getByRole("button", { name: /SuPer AI/ }).click(); await expect(kartu.getByText("Tunjukkan bahwa SABUN CONTOH hampir habis.")).toBeVisible(); expect(ai[0]).toMatchObject({ jenis: "keberatan", keberatan: "stok", custCode: "C-01" });
     await kartu.getByRole("button", { name: "Buat pesan penawaran" }).click(); await expect(kartu.getByLabel("Pesan untuk toko")).toHaveValue(/SABUN CONTOH: 2 KRT, Rp 24\.000[\s\S]*Potongan 5%: Beli 3 karton/); await rapi(page); await potret(page, "kunjungan-390");
+    await page.getByRole("button", { name: "Kembali" }).last().click(); await kartu.getByLabel("Yang dikatakan toko").selectOption("stok");
+    await page.getByLabel("Stok SABUN CONTOH dalam PCS").fill("0"); await page.getByLabel("Stok SAMPO CONTOH dalam KRT").fill("0"); await expect(kartu).toContainText("Hitungannya sudah berubah."); await kartu.getByRole("button", { name: "Susun ulang pesan" }).click(); await expect(kartu.getByLabel("Pesan untuk toko")).toHaveValue(/SAMPO CONTOH: 2 KRT/);
+    await expect(kartu).toContainText("SABUN CONTOH (kosong)"); await expect(kartu.getByRole("button", { name: /SuPer AI/ })).toHaveCount(0);
 });
 test("Sales: promo merek lain tidak memakai AI; keberatan tanpa materi melarang janji", async ({ page }) => {
     await mockKunjungan(page); await page.goto(URL_VISIT, NAV); const kartu = page.getByRole("region", { name: "Toko keberatan?" });

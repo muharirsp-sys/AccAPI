@@ -4,7 +4,7 @@
  * Caller: visit/[custCode]/JawabKeberatan.tsx, app/(dashboard)/materi-jualan, app/api/{materi-jualan,form-kontrol/keberatan,form-kontrol/super-ai}, ./db, lib/super-ai/jelaskan. Uji: ./aturan.test.ts.
  * Dependensi: lib/form-kontrol/saran-stok (hitungan jumlah), lib/promo-ui, lib/tampil. Main Functions: KEBERATAN, dariAlasan, susunJawaban, buatPesan, uraiMateri, periksaPutusan. Side Effects: tidak ada (murni, aman di klien dan tanpa sinyal).
  */
-import { ketahanan, pilihanSaran, teksJumlah, type BarangStok, type Pilihan, type ProgramStok } from "../form-kontrol/saran-stok";
+import { HARI_RIWAYAT, ketahanan, pilihanSaran, teksJumlah, type BarangStok, type Pilihan, type ProgramStok } from "../form-kontrol/saran-stok";
 import type { PromoToko } from "../program-toko/aturan";
 import { rupiah } from "../promo-ui";
 import { tanggalWita } from "../tampil";
@@ -33,17 +33,20 @@ export type Bahan = { barang: readonly BarangStok[]; /** Stok yang sudah diisi, 
 export type Tawaran = Pilihan & { alasan: string };
 export type Jawaban = { data: string[]; tawaran: Tawaran | null };
 
-type Dicek = { b: BarangStok; hari: number | null };
+/** `hari` sudah termasuk kiriman yang sedang jalan; null = pemakaian hariannya belum diketahui, jadi tidak pernah disebut cukup. */
+type Dicek = { b: BarangStok; hari: number | null; kosong: boolean };
 const TAMPIL = 3;
-const sebut = (x: readonly Dicek[]) => x.slice(0, TAMPIL).map(({ b, hari }) => `${b.nama} (${hari === 0 ? "kosong" : `sekitar ${hari} hari`})`).join(", ") + (x.length > TAMPIL ? `, dan ${x.length - TAMPIL} lainnya` : "");
+const sebut = (x: readonly Dicek[]) => x.slice(0, TAMPIL).map(({ b, hari, kosong }) => `${b.nama} (${kosong ? "kosong" : `${hari ? `sekitar ${hari} hari` : "kurang dari 1 hari"}${b.perjalanan > 0 ? ", termasuk kiriman yang sedang jalan" : ""}`})`).join(", ") + (x.length > TAMPIL ? `, dan ${x.length - TAMPIL} lainnya` : "");
 const nama = (x: readonly BarangStok[]) => x.slice(0, TAMPIL).map((b) => b.nama).join(", ") + (x.length > TAMPIL ? `, dan ${x.length - TAMPIL} lainnya` : "");
 export const teksPromo = (p: PromoToko) => `${p.label || p.surat}${p.syarat[0] ? `: ${p.syarat[0].replace(/\.$/, "")}` : ""}, sampai ${tanggalWita(p.sampai)}${p.poPertama ? ", hanya untuk pembelian pertama" : ""}`;
-const kalimatPromo = (promo: Bahan["promo"]) => promo === null ? ["Promo untuk toko ini belum terbaca. Jangan menjanjikan potongan dulu."]
-    : promo.length === 0 ? ["Tidak ada promo yang berlaku untuk toko ini. Jangan menjanjikan potongan."] : promo.slice(0, TAMPIL).map((p) => `Promo yang berlaku: ${teksPromo(p)}.`);
+/** Daftar promo hanya memuat promo dari surat. Potongan milik satu toko dan aturan tanpa tanggal hanya terlihat sebagai tanda di barangnya, jadi tidak boleh disebut tidak ada. */
+const kalimatPromo = ({ promo, program, barang }: Bahan) => promo === null ? ["Promo untuk toko ini belum terbaca. Jangan menjanjikan potongan dulu."]
+    : promo.length === 0 ? [program.length > 0 || barang.some((b) => b.tanda.includes("promo")) ? "Ada potongan lain di Aturan Promo untuk toko atau barang ini. Pastikan syaratnya ke kantor sebelum menyebutnya." : "Tidak ada promo yang berlaku untuk toko ini. Jangan menjanjikan potongan."] : promo.slice(0, TAMPIL).map((p) => `Promo yang berlaku: ${teksPromo(p)}.`);
 
 /** Data toko ini untuk satu keberatan, dan jumlah yang masuk akal ditawarkan. Tidak ada angka yang ditebak: barang yang stoknya belum diisi tidak ikut. */
 export function susunJawaban(kode: KodeKeberatan, d: Bahan): Jawaban {
-    const isi: Dicek[] = d.barang.filter((b) => typeof d.stok[b.kode] === "number").map((b) => ({ b, hari: ketahanan(d.stok[b.kode]!, b.harian) }));
+    // Isian yang belum sah (NaN) sama dengan belum diisi.
+    const isi: Dicek[] = d.barang.filter((b) => Number.isFinite(d.stok[b.kode])).map((b) => { const ada = d.stok[b.kode]! + b.perjalanan; return { b, kosong: ada <= 0, hari: ada <= 0 ? 0 : ketahanan(ada, b.harian) }; });
     const terurut = isi.filter((x): x is Dicek & { hari: number } => x.hari !== null).sort((a, z) => a.hari - z.hari), habis = terurut.filter((x) => x.hari < d.jarak), cukup = terurut.filter((x) => x.hari >= d.jarak);
     const pilihan = pilihanSaran(d.barang, d.stok, d.jarak, d.program), kunjungan = `kunjungan berikutnya (${d.jarak} hari lagi)`;
     /** Hanya barang yang habis sebelum kunjungan berikutnya; nilainya dihitung ulang supaya sama dengan yang ditawarkan. */
@@ -52,26 +55,26 @@ export function susunJawaban(kode: KodeKeberatan, d: Bahan): Jawaban {
         return b.length === 0 ? null : { alasan, jumlah: Object.fromEntries(b.map((x) => [x.kode, p.jumlah[x.kode]])), nilai: Math.round(b.reduce((n, x) => n + (x.harga ?? 0) * p.jumlah[x.kode], 0)), tanpaHarga: b.filter((x) => x.harga === null).length };
     };
     const belumDicek = isi.length === 0 ? ["Stok toko belum diisi, jadi jumlah yang cocok ditawarkan belum bisa dihitung."] : [], lama = d.barang.filter((b) => b.tanda.includes("lama_tidak_beli")), rutin = d.barang.filter((b) => b.utama && !lama.includes(b));
-    /** Hanya disebut cukup bila memang ada yang bisa dihitung dan tidak satu pun habis lebih dulu. */
-    const masihCukup = habis.length || !isi.length ? [] : [terurut.length ? `Barang yang dicek masih cukup sampai ${kunjungan}.` : "Pemakaian harian barang yang dicek belum diketahui, jadi ketahanannya belum bisa dihitung."];
+    const gelap = isi.length - terurut.length, semuaCukup = isi.length > 0 && cukup.length === isi.length;
+    const keadaan = isi.length === 0 ? [] : [semuaCukup ? `Semua barang yang dicek masih cukup sampai ${kunjungan}.` : `${cukup.length} dari ${isi.length} barang yang dicek masih cukup sampai ${kunjungan}.`, ...(gelap ? [`${gelap} barang belum diketahui pemakaian hariannya. Tanyakan ke toko.`] : [])];
     const palingLama = cukup.length ? [`Paling lama habis: ${sebut([...cukup].reverse())}.`] : [], lebihDulu = habis.length ? [`Habis sebelum ${kunjungan}: ${sebut(habis)}.`] : [];
     if (kode === "mahal") {
         const harga = d.barang.filter((b) => b.utama && b.harga !== null).slice(0, TAMPIL).map((b) => { const besar = b.satuan.at(-1)!; return `${b.nama}: ${rupiah(Math.round(b.harga!))} per ${b.satuan[0].nama}${besar.isi > 1 ? `, ${rupiah(Math.round(b.harga! * besar.isi))} per ${besar.nama} isi ${besar.isi}` : ""}`; });
-        return { data: [...harga.map((x) => `Harga daftar ${x}.`), ...kalimatPromo(d.promo), ...belumDicek], tawaran: tawar(pilihan.minimum, "Mulai dari jumlah paling kecil supaya barangnya tidak kosong.") };
+        return { data: [...harga.map((x) => `Harga daftar ${x}.`), ...kalimatPromo(d), ...belumDicek], tawaran: tawar(pilihan.minimum, "Mulai dari jumlah paling kecil supaya barangnya tidak kosong.") };
     }
-    if (kode === "stok") return { data: [...belumDicek, ...(terurut.length ? [`${cukup.length} dari ${terurut.length} barang yang dicek masih cukup sampai ${kunjungan}.`] : []), ...lebihDulu, ...palingLama],
+    if (kode === "stok") return { data: [...belumDicek, ...keadaan, ...lebihDulu, ...palingLama],
         tawaran: tawar(pilihan.ideal, "Tawarkan hanya barang yang akan habis, bukan semuanya.") };
-    if (kode === "tunggu_habis") return { data: habis.length ? [...lebihDulu, "Kalau baru dipesan sesudah habis, raknya kosong sampai kiriman datang."] : [...belumDicek, ...masihCukup, ...(terurut.length ? ["Tidak perlu memaksa order hari ini."] : [])],
+    if (kode === "tunggu_habis") return { data: habis.length ? [...lebihDulu, "Kalau baru dipesan sesudah habis, raknya kosong sampai kiriman datang."] : [...belumDicek, ...keadaan, ...(semuaCukup ? ["Tidak perlu memaksa order hari ini."] : [])],
         tawaran: tawar(pilihan.minimum, "Cukup untuk menyambung sampai kunjungan berikutnya.") };
     if (kode === "belum_ada_uang") { const kecil = tawar(pilihan.minimum, "Jumlah paling kecil supaya barang utama tidak kosong."), n = Object.keys(kecil?.jumlah ?? {}).length;
-        return { data: [...belumDicek, ...(kecil ? [`Order paling kecil: ${n} barang, ${rupiah(kecil.nilai)}. Saran lengkapnya ${rupiah(pilihan.ideal.nilai)}.`, "Kalau masih terlalu besar, dahulukan barang yang paling cepat habis."] : masihCukup), ...lebihDulu], tawaran: kecil }; }
+        return { data: [...belumDicek, ...(kecil ? [`Order paling kecil: ${n} barang${kecil.tanpaHarga ? ", harganya belum lengkap" : `, ${rupiah(kecil.nilai)}`}.`, "Kalau masih terlalu besar, dahulukan barang yang paling cepat habis."] : keadaan), ...lebihDulu], tawaran: kecil }; }
     if (kode === "kurang_laku") return { data: [...(rutin.length ? [`Yang rutin dibeli toko ini: ${nama(rutin)}.`] : []), ...(lama.length ? [`Sudah lama tidak dibeli: ${nama(lama)}.`] : []), ...palingLama, ...belumDicek],
         tawaran: tawar(pilihan.ideal, "Tawarkan barang yang memang cepat habis di toko ini.") };
     if (kode === "promo_lain") { const p = pilihan.promo;
-        return { data: [...kalimatPromo(d.promo), ...(p ? [`Tambah ${teksJumlah(p.tambahan, d.barang.find((b) => b.nama === p.barang)?.satuan ?? [])} ${p.barang} untuk mendapat ${p.manfaat}. Tambahannya habis dalam sekitar ${p.hari} hari.`] : []), ...belumDicek],
-            tawaran: p ? tawar(p, "Jumlah ini memenuhi syarat promonya.", false) : tawar(pilihan.ideal, "Tidak ada promo yang perlu dikejar, jadi tawarkan sesuai kebutuhan.") }; }
+        return { data: [...kalimatPromo(d), ...(p ? [`Tambah ${teksJumlah(p.tambahan, d.barang.find((b) => b.nama === p.barang)?.satuan ?? [])} ${p.barang} untuk mendapat ${p.manfaat} (${p.program}). Tambahannya habis dalam sekitar ${p.hari} hari.`] : []), ...belumDicek],
+            tawaran: p ? tawar(p, "Jumlah ini memenuhi syarat promonya.", false) : tawar(pilihan.ideal, "Tawarkan sesuai kebutuhan toko.") }; }
     const pernah = d.barang.filter((b) => b.terakhirBeli), baru = d.barang.filter((b) => !b.terakhirBeli && b.tanda.includes("item_super")), akhir = pernah.map((b) => b.terakhirBeli).sort().at(-1);
-    return { data: [pernah.length ? `Toko ini sudah pernah membeli ${pernah.length} barang dari principal ini, terakhir ${tanggalWita(akhir!)}.` : "Toko ini belum pernah membeli barang principal ini.", ...(baru.length ? [`Banyak dibeli toko lain di jenis toko yang sama: ${nama(baru)}.`] : [])], tawaran: null };
+    return { data: [pernah.length ? `Dalam ${HARI_RIWAYAT} hari terakhir toko ini membeli ${pernah.length} barang dari principal ini, terakhir ${tanggalWita(akhir!)}.` : `Tidak ada pembelian barang principal ini dalam ${HARI_RIWAYAT} hari terakhir.`, ...(baru.length ? [`Banyak dibeli toko lain di jenis toko yang sama: ${nama(baru)}.`] : [])], tawaran: null };
 }
 
 export const PESAN_MAKS = 3000;
@@ -80,7 +83,7 @@ export function buatPesan(x: { salesName: string; custName: string; barang: read
     const b = x.tawaran ? x.barang.filter((v) => (x.tawaran!.jumlah[v.kode] ?? 0) > 0) : [];
     return [`Halo, saya ${x.salesName}. Berikut penawaran untuk ${x.custName}.`,
         ...(b.length ? ["", ...b.map((v) => `- ${v.nama}: ${teksJumlah(x.tawaran!.jumlah[v.kode], v.satuan)}${v.harga === null ? "" : `, ${rupiah(Math.round(v.harga * x.tawaran!.jumlah[v.kode]))}`}`), ...(x.tawaran!.tanpaHarga === 0 ? [`Perkiraan total: ${rupiah(x.tawaran!.nilai)}`] : [])] : []),
-        ...(x.promo?.length ? ["", "Promo yang berlaku:", ...x.promo.slice(0, TAMPIL).map((p) => `- ${teksPromo(p)}`)] : []),
+        ...(x.promo?.length ? ["", "Promo yang berlaku untuk barang tertentu:", ...x.promo.slice(0, TAMPIL).map((p) => `- ${teksPromo(p)}`)] : []),
         "", "Harga dan promo dipastikan lagi saat order diproses."].join("\n").replaceAll("\u00a0", " ");
 }
 

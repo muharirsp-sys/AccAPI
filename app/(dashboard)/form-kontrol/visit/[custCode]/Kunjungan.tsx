@@ -962,7 +962,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
                 {ketPelanggan && <MessageStrip tone="warn" title={`${ketPelanggan.label}.`}>{ketPelanggan.kalimat}</MessageStrip>}
                 {!noo && step < L.selesai && <PanelNota m={nota} onUlang={muatNota} memeriksa={memeriksaNota} />}
                 {isi}
-                {!noo && step >= L.stok && step < L.selesai && <JawabKeberatan kunci={{ salesCode, custCode, principle, date }} salesName={store.salesName} custName={store.custName} stok={dataStok?.siap ? dataStok : null} angka={angka} promo={promoToko} alasan={orderStatus === "not_order" ? reasonCode : ""} />}
+                {!noo && step >= L.stok && step < L.selesai && <JawabKeberatan kunci={{ salesCode, custCode, principle, date }} salesName={store.salesName} custName={store.custName} stok={dataStok?.siap ? dataStok : null} angka={angka} promo={promoToko} stokTersimpan={Boolean(ao?.stokDicatatPada) && !ubahStok} alasan={orderStatus === "not_order" ? reasonCode : ""} />}
                 {!noo && <PengirimanToko salesCode={salesCode} custCode={custCode} principle={principle} date={date} />}
                 {!noo && <ProgramToko kunci={{ salesCode, custCode, principle, date }} salesName={store.salesName} custName={store.custName} sudahCheckin={checkinAt !== null} terkunci={tanpaIzin} onPromo={setPromoToko} />}
                 {!noo && <KeluhanToko kunci={{ salesCode, custCode, principle, date }} salesName={store.salesName} custName={store.custName} terkunci={tanpaIzin} />}

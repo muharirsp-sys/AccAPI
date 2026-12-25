@@ -58,7 +58,7 @@ export function faktaSaran(barang: readonly BarangStok[], jarak: number): Fakta 
         cadangan: b.slice(0, MAKS_POIN).map((y) => `${y.x.nama}: ${y.x.stok === 0 ? "stok kosong" : y.hari === null ? "kebutuhan harian belum diketahui" : `stok cukup ±${y.hari} hari`}, kunjungan berikutnya ${jarak} hari lagi. Tawarkan ${teksJumlah(y.saran, y.x.satuan)}.`) };
 }
 /** Mutu, khasiat, dan promo hanya boleh dari materi yang disahkan dan Aturan Promo (owner Q61), jadi jawaban AI yang menyebutnya dibuang. */
-const KLAIM = /promo|diskon|potongan|bonus|gratis|hadiah|cashback|murah|mutu|kualitas|terbaik|unggul|laris|khasiat|jamin|garansi|halal|bpom|sehat/i;
+const KLAIM = /promo|diskon|potongan|bonus|gratis|hadiah|cashback|murah|mutu|kualitas|terbaik|unggul|laris|khasiat|jamin|garansi|halal|bpom|sehat|hemat|terjangkau|kompetitif|favorit|best ?seller|peringkat|cuma-cuma|nomor satu|ampuh|populer/i;
 /** Cara bicara Sales untuk satu keberatan, dari stok yang sudah tersimpan. AI tidak menerima materi resmi maupun promo; keduanya tampil apa adanya di layar. */
 export function faktaKeberatan(kode: KodeKeberatan, barang: readonly BarangStok[], jarak: number): Fakta {
     const saran = faktaSaran(barang, jarak), k = KEBERATAN[kode], stok = Object.fromEntries(barang.map((b) => [b.kode, b.stok]));

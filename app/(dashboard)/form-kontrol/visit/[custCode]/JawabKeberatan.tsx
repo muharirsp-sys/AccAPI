@@ -18,7 +18,7 @@ import { SuperAi } from "../../SuperAi";
 type Kunci = { salesCode: string; custCode: string; principle: string; date: string };
 type Stok = { barang: readonly BarangStok[]; program: readonly ProgramStok[]; berikutnya: { hari: number } };
 /** `stok` null = riwayat barangnya belum terbaca, bukan berarti toko belum pernah membeli. */
-type Isi = { kunci: Kunci; salesName: string; custName: string; stok: Stok | null; angka: Record<string, number | null>; promo: PromoToko[] | null };
+type Isi = { kunci: Kunci; salesName: string; custName: string; stok: Stok | null; angka: Record<string, number | null>; promo: PromoToko[] | null; /** Isian stok di layar sama dengan yang tersimpan; SuPer AI hanya membaca yang tersimpan. */ stokTersimpan: boolean };
 
 /** `alasan` = alasan tidak order yang sedang dipilih: keberatan yang sama langsung terbuka. */
 export function JawabKeberatan({ alasan, ...p }: Isi & { alasan: string }) {
@@ -33,10 +33,11 @@ export function JawabKeberatan({ alasan, ...p }: Isi & { alasan: string }) {
     );
 }
 
-function Jawaban({ kode, kunci, salesName, custName, stok, angka, promo, materi, gagal, onUlang }: Isi & { kode: KodeKeberatan; materi: Materi[] | null; gagal: boolean; onUlang: () => void }) {
+function Jawaban({ kode, kunci, salesName, custName, stok, angka, promo, stokTersimpan, materi, gagal, onUlang }: Isi & { kode: KodeKeberatan; materi: Materi[] | null; gagal: boolean; onUlang: () => void }) {
     const j = useMemo(() => susunJawaban(kode, { barang: stok?.barang ?? [], stok: angka, jarak: stok?.berikutnya.hari ?? 0, program: stok?.program ?? [], promo }), [kode, stok, angka, promo]);
     const barang = stok?.barang ?? [], cocok = materi?.filter((m) => m.keberatan.includes(kode)) ?? [], tawar = j.tawaran && barang.filter((b) => (j.tawaran!.jumlah[b.kode] ?? 0) > 0);
-    const [pesan, setPesan] = useState<string | null>(null), [kabar, setKabar] = useState("");
+    const [draf, setDraf] = useState<{ asal: string; isi: string } | null>(null), [kabar, setKabar] = useState(""), pesan = draf?.isi ?? null;
+    const asal = buatPesan({ salesName, custName, barang, tawaran: j.tawaran, promo }), susun = () => { setKabar(""); setDraf({ asal, isi: asal }); };
     async function kirimkan() {
         setKabar("");
         try {
@@ -64,10 +65,11 @@ function Jawaban({ kode, kunci, salesName, custName, stok, angka, promo, materi,
                 {gagal && !materi && <div><Button onClick={onUlang}>Baca lagi</Button></div>}
             </div>
             {/* Jawaban soal promo hanya boleh dari Aturan Promo di atas, jadi tidak disusun AI. */}
-            {kode !== "promo_lain" && <SuperAi label="Susun cara bicara dengan SuPer AI" minta={{ jenis: "keberatan", keberatan: kode, ...kunci }} />}
-            {pesan === null ? <div><Button onClick={() => setPesan(buatPesan({ salesName, custName, barang, tawaran: j.tawaran, promo }))}>Buat pesan penawaran</Button></div> : <>
-                <FormField label="Pesan untuk toko" help="Periksa dan ubah dulu. Pesan ini tidak terkirim sendiri.">{(a) => <textarea {...a} className="fi-input" rows={8} maxLength={PESAN_MAKS} value={pesan} onChange={(e) => { setKabar(""); setPesan(e.target.value); }} />}</FormField>
-                <div className="fi-btnrow"><Button variant="primary" disabled={!pesan.trim()} disabledReason="Pesannya masih kosong" onClick={() => void kirimkan()}>Bagikan pesan</Button><Button onClick={() => setPesan(null)}>Tutup pesan</Button></div>
+            {kode !== "promo_lain" && stokTersimpan && <SuperAi label="Susun cara bicara dengan SuPer AI" minta={{ jenis: "keberatan", keberatan: kode, ...kunci }} />}
+            {draf && draf.asal !== asal && <MessageStrip tone="warn" title="Hitungannya sudah berubah.">Pesan di bawah masih memakai jumlah yang lama.{" "}<Button variant="tertiary" onClick={susun}>Susun ulang pesan</Button></MessageStrip>}
+            {pesan === null ? <div><Button onClick={susun}>Buat pesan penawaran</Button></div> : <>
+                <FormField label="Pesan untuk toko" help="Periksa dan ubah dulu. Pesan ini tidak terkirim sendiri.">{(a) => <textarea {...a} className="fi-input" rows={8} maxLength={PESAN_MAKS} value={pesan} onChange={(e) => { setKabar(""); setDraf({ asal: draf!.asal, isi: e.target.value }); }} />}</FormField>
+                <div className="fi-btnrow"><Button variant="primary" disabled={!pesan.trim()} disabledReason="Pesannya masih kosong" onClick={() => void kirimkan()}>Bagikan pesan</Button><Button onClick={() => setDraf(null)}>Tutup pesan</Button></div>
             </>}
             <div aria-live="polite">{kabar && <MessageStrip tone="info">{kabar}</MessageStrip>}</div>
         </div>

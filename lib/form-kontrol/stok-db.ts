@@ -18,7 +18,7 @@ import { tersedia } from "@/lib/stok/db";
 import { channelAllowed, channelOutlet, outletAllowed, outletListsOn, triggerGroupKey } from "@/lib/principal-validation";
 import { BELUM_CHECKIN, galatBukanRute, pelangganCabang, type HasilTulisKunjungan, type KunciKunjungan } from "./db";
 import { muatSaranKunjungan } from "./item-super-db";
-import { BARANG_UTAMA, HARI_KIRIM, kebutuhanHarian, kunjunganBerikutnya, saranIdeal, satuanPesan, selisihHari, tambahHari, type BarangStok, type ProgramStok,
+import { BARANG_UTAMA, HARI_KIRIM, HARI_RIWAYAT, kebutuhanHarian, kunjunganBerikutnya, saranIdeal, satuanPesan, selisihHari, tambahHari, type BarangStok, type ProgramStok,
     type Satuan, type TandaBarang } from "./saran-stok";
 
 export type DataStok = {
@@ -29,8 +29,6 @@ export type DataStok = {
 };
 
 const HARI_JENDELA = 90;
-/** Riwayat yang dibaca (hari): barang yang berhenti dibeli dan pilihan barang retur. */
-const HARI_RIWAYAT = 200;
 
 function satuanBarang(m: { u1: string | null; u: (string | null)[]; r: (number | null)[] } | undefined): Satuan[] {
     const dasar = (m?.u1 ?? "").trim().toUpperCase() || "PCS";

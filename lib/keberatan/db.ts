@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { materiJualan as MJ } from "@/db/schema";
 import { kunciPrincipal as P } from "@/lib/form-kontrol/peluang-db";
 import { tulisJejak } from "@/lib/pemulihan/jejak";
+import { hariIniWita, tanggalWita } from "@/lib/tampil";
 import { periksaPutusan, type AksiMateri, type IsianMateri, type Materi, type StatusMateri } from "./aturan";
 
 export type Tolak = { galat: { status: number; error: string } };
@@ -41,7 +42,10 @@ export async function simpanMateri(m: IsianMateri, principal: readonly string[],
         }
         const baru = await tx.insert(MJ).values({ ...m, dibuatId: a.id, dibuatNama: a.nama, dibuatPada: kini }).onConflictDoNothing({ target: MJ.id }).returning({ id: MJ.id });
         if (baru.length) await tulisJejak(tx, "materi_jualan", m.id, "ditulis", a, { judul: m.judul, principal: m.principal, mengganti: m.mengganti });
-        else if ((await tx.select({ oleh: MJ.dibuatId }).from(MJ).where(eq(MJ.id, m.id)))[0]?.oleh !== a.id) return tolak(409, "Isian ini bentrok dengan materi lain. Muat ulang layar.");
+        else {
+            const [ada] = await tx.select().from(MJ).where(eq(MJ.id, m.id));
+            if (ada?.dibuatId !== a.id || (Object.keys(m) as (keyof IsianMateri)[]).some((k) => String(ada[k]) !== String(m[k]))) return tolak(409, "Tulisan sebelumnya sudah tersimpan dengan isi yang berbeda. Kembali ke daftar, batalkan yang lama, lalu tulis lagi.");
+        }
         return { id: m.id };
     });
 }
@@ -52,13 +56,23 @@ export async function putusMateri(id: string, aksi: AksiMateri, sebab: string, s
         if (!m) return tolak(404, "Materi tidak ditemukan.");
         const salah = periksaPutusan({ status: m.status as StatusMateri, dibuatId: m.dibuatId }, aksi, alasan, a, semula);
         if (salah) return { galat: salah };
+        if (aksi === "sahkan") {
+            const hariIni = hariIniWita(kini);
+            if (m.sampai && m.sampai < hariIni) return tolak(409, `Masa berlakunya sudah lewat (${tanggalWita(m.sampai)}). Tolak materi ini, lalu minta ditulis ulang.`);
+            if (m.mengganti) {
+                // Baris lama ikut dikunci: dua pengganti untuk materi yang sama tidak bisa sama-sama berlaku.
+                const [g] = await tx.select({ status: MJ.status }).from(MJ).where(eq(MJ.id, m.mengganti)).for("update");
+                if (g?.status !== "berlaku") return tolak(409, "Materi yang diganti sudah tidak berlaku, mungkin sudah ada pengganti lain. Tolak yang ini, lalu tulis materi baru bila masih perlu.");
+                if (m.dari > hariIni) return tolak(409, `Pengganti ini baru berlaku ${tanggalWita(m.dari)}. Sahkan pada tanggal itu supaya Sales tetap punya materi yang lama.`);
+            }
+        }
         const putus = { diputusId: a.id, diputusNama: a.nama, diputusPada: kini };
         await tx.update(MJ).set({ ...putus, status: ({ sahkan: "berlaku", tolak: "ditolak", cabut: "dicabut" } as const)[aksi], alasan: aksi === "sahkan" ? "" : alasan }).where(eq(MJ.id, id));
         await tulisJejak(tx, "materi_jualan", id, aksi, a, { judul: m.judul, alasan });
         if (aksi === "sahkan" && m.mengganti) {
             const ganti = `Diganti materi baru: ${m.judul}`;
-            const lama = await tx.update(MJ).set({ ...putus, status: "dicabut", alasan: ganti }).where(sql`${MJ.id} = ${m.mengganti}::uuid AND ${MJ.status} = 'berlaku'`).returning({ id: MJ.id });
-            if (lama.length) await tulisJejak(tx, "materi_jualan", m.mengganti, "cabut", a, { alasan: ganti, diganti: id });
+            await tx.update(MJ).set({ ...putus, status: "dicabut", alasan: ganti }).where(eq(MJ.id, m.mengganti));
+            await tulisJejak(tx, "materi_jualan", m.mengganti, "cabut", a, { alasan: ganti, diganti: id });
         }
         return { id };
     });

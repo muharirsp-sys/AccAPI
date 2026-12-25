@@ -28,29 +28,37 @@ test("stok belum diisi: tidak ada jumlah yang ditebak", () => {
 });
 test("semua cukup atau belum diketahui: tidak memaksa order dan tidak mengaku cukup tanpa data", () => {
     const cukup = susunJawaban("tunggu_habis", bahan({ stok: { A: 100, B: 100 } }));
-    assert.match(isi(cukup), /masih cukup.*Tidak perlu memaksa/); assert.equal(cukup.tawaran, null);
+    assert.match(isi(cukup), /Semua barang yang dicek masih cukup.*Tidak perlu memaksa/); assert.equal(cukup.tawaran, null);
     const gelap = susunJawaban("belum_ada_uang", bahan({ barang: [barang("A", { harian: 0 })], stok: { A: 3 } }));
-    assert.match(isi(gelap), /belum diketahui/); assert.doesNotMatch(isi(gelap), /masih cukup/);
+    assert.match(isi(gelap), /0 dari 1 barang.*belum diketahui/); assert.doesNotMatch(isi(gelap), /Semua/);
+    const kosong = susunJawaban("tunggu_habis", bahan({ barang: [barang("A"), barang("B", { harian: 0 })], stok: { A: 100, B: 0 } }));
+    assert.match(isi(kosong), /BARANG B \(kosong\)/); assert.doesNotMatch(isi(kosong), /Tidak perlu memaksa/);
+    const salahKetik = susunJawaban("tunggu_habis", bahan({ stok: { A: Number.NaN, B: Number.NaN } })); assert.deepEqual(salahKetik.data, ["Stok toko belum diisi, jadi jumlah yang cocok ditawarkan belum bisa dihitung."]);
+    assert.match(isi(susunJawaban("stok", bahan({ stok: { A: 1, B: 200 } }))), /BARANG A \(kurang dari 1 hari\)/);
+    const jalan = susunJawaban("tunggu_habis", bahan({ barang: [barang("A", { perjalanan: 60 })], stok: { A: 0 } })); assert.match(isi(jalan), /Semua barang/); assert.equal(jalan.tawaran, null);
+    const tanpaHarga = susunJawaban("belum_ada_uang", bahan({ barang: [barang("A", { harga: null })] })); assert.match(isi(tanpaHarga), /1 barang, harganya belum lengkap\./); assert.doesNotMatch(isi(tanpaHarga), /Rp/);
 });
 test("promo: yang belum terbaca tidak disebut tidak ada, dan keduanya melarang janji", () => {
     assert.match(isi(susunJawaban("promo_lain", bahan({ promo: null }))), /belum terbaca\. Jangan menjanjikan/);
     assert.match(isi(susunJawaban("promo_lain", bahan({ promo: [] }))), /Tidak ada promo yang berlaku/);
+    assert.match(isi(susunJawaban("promo_lain", bahan({ promo: [], barang: [barang("A", { tanda: ["promo"] })] }))), /Ada potongan lain di Aturan Promo.*Pastikan syaratnya ke kantor/);
     assert.match(isi(susunJawaban("mahal", bahan())), /BARANG A: Rp 1\.000 per PCS, Rp 12\.000 per KRT isi 12\..*Promo yang berlaku: Potongan 5%: Beli 3 karton, sampai 31\/12\/2026\./);
 });
-test("belum pernah beli: menyebut barang yang laku di toko sejenis saja", () => {
+test("belum membeli dalam riwayat yang dibaca: menyebut barang yang laku di toko sejenis saja", () => {
     const j = susunJawaban("belum_kenal", bahan({ barang: [barang("A", { terakhirBeli: "", tanda: ["item_super"] }), barang("B", { terakhirBeli: "" })] }));
-    assert.match(isi(j), /belum pernah membeli.*jenis toko yang sama: BARANG A\./); assert.doesNotMatch(isi(j), /BARANG B/);
+    assert.match(isi(j), /Tidak ada pembelian barang principal ini dalam 200 hari terakhir.*jenis toko yang sama: BARANG A\./); assert.doesNotMatch(isi(j), /BARANG B/);
 });
 test("pesan: jumlah, harga daftar, promo sah, dan catatan harga; total hilang bila ada barang tanpa harga", () => {
     const d = bahan(), t = susunJawaban("stok", d).tawaran, x = { salesName: "SALES CONTOH", custName: "TOKO CONTOH", barang: d.barang, promo: d.promo };
     const p = buatPesan({ ...x, tawaran: t });
-    assert.match(p, /- BARANG A: 2 KRT, Rp 24\.000\nPerkiraan total: Rp 24\.000\n\nPromo yang berlaku:\n- Potongan 5%/); assert.match(p, /dipastikan lagi saat order diproses\.$/); assert.doesNotMatch(p, /BARANG B|\u00a0/);
+    assert.match(p, /- BARANG A: 2 KRT, Rp 24\.000\nPerkiraan total: Rp 24\.000\n\nPromo yang berlaku untuk barang tertentu:\n- Potongan 5%/); assert.match(p, /dipastikan lagi saat order diproses\.$/); assert.doesNotMatch(p, /BARANG B|\u00a0/);
     const tanpa = bahan({ barang: [barang("A", { harga: null })] }); assert.doesNotMatch(buatPesan({ ...x, barang: tanpa.barang, tawaran: susunJawaban("stok", tanpa).tawaran, promo: null }), /total|Promo yang/);
 });
 test("SuPer AI: klaim mutu atau promo dibuang, namanya disamarkan, dan tanpa AI tetap ada jawabannya", async () => {
     const f = faktaKeberatan("stok", [barang("A", { stok: 4 })], 7), untuk = { fitur: "saran", keahlian: "saran_order", pemakai: { id: "u", peran: "Sales" } } as const;
     let kirim = ""; const jawab = (isi: string) => ({ kunci: "k", pintu: { tahan: async () => null, catat: async () => {} }, ambil: (async (_u: string, o: RequestInit) => { kirim = String(o.body); return new Response(JSON.stringify({ choices: [{ message: { content: isi } }] })); }) as unknown as typeof fetch });
     assert.deepEqual(await jelaskan(f, untuk, jawab('{"poin":["B1 kualitasnya terbaik."]}')), { sumber: "aturan", poin: f.cadangan });
+    for (const klaim of ["B1 lebih hemat.", "B1 best seller di sini.", "Ada diskon untuk B1."]) assert.equal((await jelaskan(f, untuk, jawab(JSON.stringify({ poin: [klaim] })))).sumber, "aturan", klaim);
     assert.deepEqual(await jelaskan(f, untuk, jawab('{"poin":["Tunjukkan bahwa B1 cukup 2 hari."]}')), { sumber: "ai", poin: ["Tunjukkan bahwa BARANG A cukup 2 hari."] });
     assert.doesNotMatch(kirim, /BARANG A|1000/); assert.equal(f.cadangan[0], KEBERATAN.stok.tanya); assert.deepEqual(faktaKeberatan("belum_kenal", [], 7).cadangan, [KEBERATAN.belum_kenal.tanya]);
 });

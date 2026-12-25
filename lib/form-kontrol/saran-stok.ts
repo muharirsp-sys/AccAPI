@@ -45,6 +45,8 @@ export const KONDISI_TOKO = [
 export const KODE_KONDISI: readonly string[] = KONDISI_TOKO.map((x) => x.kode);
 export const labelKondisi = (k: string | null | undefined) => KONDISI_TOKO.find((x) => x.kode === k)?.label ?? null;
 
+/** Riwayat yang dibaca (hari): barang yang berhenti dibeli dan pilihan barang retur. Pembelian sebelum itu tidak diketahui layar kunjungan. */
+export const HARI_RIWAYAT = 200;
 export type Satuan = { nama: string; isi: number };
 export type TandaBarang = "hampir_habis" | "promo" | "item_super" | "lama_tidak_beli";
 export type BarangStok = {
