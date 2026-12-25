@@ -90,8 +90,16 @@ export const returDariWebhook = (payload: unknown) => dokumenDariWebhook(payload
 /** Sales Order: { salesOrderId, salesOrderNo, action } (bentuk nyata 24 Des 2026). Accurate juga mengirimnya saat SO itu difakturkan, jadi sisanya ikut segar. */
 export const soDariWebhook = (payload: unknown) => dokumenDariWebhook(payload, "SALES_ORDER", "salesOrderId");
 
+/** Retur Pembelian: bentuknya mengikuti jenis lain di bawah; belum pernah ada kirimannya sampai 25 Des 2026, jadi pencocokan terjadwal tetap menjaganya. */
+export const returBeliDariWebhook = (payload: unknown) => dokumenDariWebhook(payload, "PURCHASE_RETURN", "purchaseReturnId");
+/** LPB (faktur pembelian), pindah gudang, dan penyesuaian stok: { purchaseInvoiceId | itemTransferId | itemAdjustmentId, ...No, action } (bentuk nyata 25 Des 2026). */
+export const lpbDariWebhook = (payload: unknown) => dokumenDariWebhook(payload, "PURCHASE_INVOICE", "purchaseInvoiceId");
+export const pindahDariWebhook = (payload: unknown) => dokumenDariWebhook(payload, "ITEM_TRANSFER", "itemTransferId");
+export const penyesuaianDariWebhook = (payload: unknown) => dokumenDariWebhook(payload, "ITEM_ADJUSTMENT", "itemAdjustmentId");
+
 /** Stok satu barang di satu gudang sesudah transaksi; `pada` = jam simpan Accurate (ms). */
 export type StokWebhook = { id: number; qty: number; pada: number };
+export type StokGudangWebhook = StokWebhook & { gudang: string; itemNo: string };
 /**
  * ITEM_QUANTITY -> stok barang di `gudang`. `quantity` = SISA stok gudang itu (satuan dasar) sesudah transaksi, bukan selisih: produksi 24 Des 2026,
  * 34 dari 34 = stok kiriman sebelumnya + mutasinya, dan 59 dari 85 barang sama persis dengan `item.quantity` hasil sync 05.15.
@@ -99,8 +107,11 @@ export type StokWebhook = { id: number; qty: number; pada: number };
  * lebih tua dari STOK_BASI_MS (ulangan) bisa kalah baru dari hasil sync. Produksi 24 Des 2026: 65 kiriman stok tiba paling lama 2 detik sesudah disimpan.
  */
 export const STOK_BASI_MS = 5 * 60_000;
-export function stokDariWebhook(payload: unknown, gudang: string, databaseId: string, kini = Date.now()): StokWebhook[] {
-    const hasil = new Map<number, StokWebhook>();
+export const stokDariWebhook = (payload: unknown, gudang: string, databaseId: string, kini = Date.now()): StokWebhook[] =>
+    stokSemuaGudang(payload, databaseId, kini).filter((s) => s.gudang === gudang).map(({ id, qty, pada }) => ({ id, qty, pada }));
+/** Sama, untuk semua gudang sekaligus. */
+export function stokSemuaGudang(payload: unknown, databaseId: string, kini = Date.now()): StokGudangWebhook[] {
+    const hasil = new Map<string, StokGudangWebhook>();
     for (const e of amplopJenis(payload, "ITEM_QUANTITY")) {
         if (!databaseId || String(e.databaseId ?? "") !== databaseId) continue;
         const pada = parseAccurateDateTime(e.timestamp)?.getTime();
@@ -110,8 +121,9 @@ export function stokDariWebhook(payload: unknown, gudang: string, databaseId: st
         }
         for (const r of e.data!) {
             const id = Number(r?.itemId);
-            if (r?.warehouseName !== gudang || typeof r.quantity !== "number" || !Number.isFinite(r.quantity) || !(id > 0)) continue;
-            if ((hasil.get(id)?.pada ?? 0) <= pada) hasil.set(id, { id, qty: r.quantity, pada });
+            if (typeof r?.warehouseName !== "string" || typeof r.quantity !== "number" || !Number.isFinite(r.quantity) || !(id > 0)) continue;
+            const kunci = `${r.warehouseName}\n${id}`;
+            if ((hasil.get(kunci)?.pada ?? 0) <= pada) hasil.set(kunci, { id, qty: r.quantity, pada, gudang: r.warehouseName, itemNo: String(r.itemNo ?? "") });
         }
     }
     return [...hasil.values()];
