@@ -7,11 +7,11 @@
  */
 import { hariKerja, type UbahanKalender } from "../kalender-kerja";
 
-export const DIVISI = { jks: "Admin JKS", master: "Admin Master", order: "Admin Order", promo: "Admin Promo", incaso: "Admin Incaso", finance: "Finance" } as const;
+export const DIVISI = { jks: "Admin JKS", master: "Admin Master", order: "Admin Order", promo: "Admin Promo", incaso: "Admin Incaso", finance: "Finance", distribusi: "Admin Distribusi", sales: "SPV Sales" } as const;
 export type Divisi = keyof typeof DIVISI;
 export const DIVISI_SAH = Object.keys(DIVISI) as Divisi[];
 /** Ditulis utuh supaya pemindai izin (lib/rbac/nasib-kunci.test.ts) menemukan kuncinya. */
-const IZIN_DIVISI: Record<Divisi, string> = { jks: "kasus.jks", master: "kasus.master", order: "kasus.order", promo: "kasus.promo", incaso: "kasus.incaso", finance: "kasus.finance" };
+const IZIN_DIVISI: Record<Divisi, string> = { jks: "kasus.jks", master: "kasus.master", order: "kasus.order", promo: "kasus.promo", incaso: "kasus.incaso", finance: "kasus.finance", distribusi: "kasus.distribusi", sales: "kasus.sales" };
 export const izinDivisi = (d: Divisi) => IZIN_DIVISI[d];
 /** Kepala bagian/Manager: melihat semua kasus, membagi pekerjaan, menetapkan petugas, dan mengecualikan dokumen. */
 export const IZIN_ATUR = "kasus.atur";
@@ -25,9 +25,12 @@ export const JENIS = {
     selisih_kasir: { label: "Selisih setoran Kasir", isi: "Kasus Kasir yang masih terbuka, per tanggal.", tiap: 15 },
     order_tanpa_faktur: { label: "Order kunjungan tanpa faktur", isi: "Order dari kunjungan Sales yang fakturnya belum ada pada hari yang sama. Yang diperiksa order 7 hari terakhir, lebih jauh bila masih ada kasus atau gangguan yang belum selesai.", tiap: 60 },
     toko_rute: { label: "Toko atau Sales di rute belum cocok dengan Accurate", isi: "Toko JKS yang tidak ditemukan, ganda, atau nonaktif di divisinya, dan Sales yang karyawannya bermasalah.", tiap: 60 },
+    keluhan: { label: "Keluhan pelanggan", isi: "Keluhan toko yang belum selesai, dari kunjungan Sales dan dari kantor.", tiap: 5 },
 } as const;
 export type Jenis = keyof typeof JENIS;
 export const JENIS_SAH = Object.keys(JENIS) as Jenis[];
+/** Dicatat orang, bukan dugaan sistem: pemeriksaannya tidak dijeda dan dokumennya tidak dikecualikan. Kasusnya ditutup oleh penyelesaian keluhannya (lib/keluhan). */
+export const DICATAT_ORANG: readonly Jenis[] = ["keluhan"];
 
 /** Pagar banjir (Q840): lebih dari ini sekaligus sering berarti sumbernya yang rusak. Hanya kepala bagian yang sudah melihat dampaknya bisa melewatinya. */
 export const BARU_MAKS = 200;
@@ -135,7 +138,7 @@ export type Aksi = keyof typeof AKSI;
 export const AKSI_SAH = Object.keys(AKSI) as Aksi[];
 export const TEKS_MIN = 5, TEKS_MAKS = 1000;
 export type Aktor = { id: string; nama: string; punya: (kunci: string) => boolean };
-export type KasusAksi = { status: StatusKasus; divisi: Divisi; picId: string | null; picNama: string | null; serah: Serah | null; bantuan: readonly { divisi: Divisi; status: string; pemintaId: string }[] };
+export type KasusAksi = { jenis?: Jenis; status: StatusKasus; divisi: Divisi; picId: string | null; picNama: string | null; serah: Serah | null; bantuan: readonly { divisi: Divisi; status: string; pemintaId: string }[] };
 type Tolak = { status: number; error: string };
 const tolak = (status: number, error: string): Tolak => ({ status, error });
 
@@ -176,6 +179,7 @@ export function periksaAksi(k: KasusAksi, aksi: Aksi, a: Aktor, mengganti: Reado
         case "tugaskan": case "prioritas":
             return atur ? null : tolak(403, "Hanya kepala bagian yang bisa melakukannya.");
         case "kecualikan":
+            if (k.jenis && DICATAT_ORANG.includes(k.jenis)) return tolak(409, "Keluhan ditutup lewat penyelesaiannya, bukan dengan mengecualikan dokumennya.");
             if (!atur) return tolak(403, "Hanya kepala bagian yang bisa mengecualikan dokumen.");
             return pic ? tolak(403, "Penanggung jawab kasus tidak bisa mengecualikan dokumennya sendiri.") : null;
     }

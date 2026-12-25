@@ -7,7 +7,7 @@
  */
 import {
     FileSpreadsheet, Home, TrendingUp, Tags, PackageCheck, Wallet, Users, Settings2, ReceiptText, History, CalendarCheck2, Percent, ClipboardCheck, DollarSign, FileText, GitCompareArrows, Trophy, Send, Database, Shield, ShieldCheck, Smartphone, MapPinned, PackageSearch, HandCoins, Banknote, ChartColumn,
-    Inbox, LockKeyhole, FileCheck2, FileWarning, ChartPie, ListTodo, Store, BadgePercent, ListChecks, MessageSquareText, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, Truck, Route, Undo2, Boxes, ShieldAlert, type LucideIcon } from "lucide-react";
+    Inbox, LockKeyhole, FileCheck2, FileWarning, ChartPie, ListTodo, Store, BadgePercent, ListChecks, MessageSquareText, MessageSquareWarning, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, Truck, Route, Undo2, Boxes, ShieldAlert, type LucideIcon } from "lucide-react";
 
 /** `short` = label navigasi bawah ponsel (≤ 10 huruf, unik di katalog); bawaan kata pertama `name`. */
 export type WorkspaceItem = { name: string; href: string; icon: LucideIcon; short?: string };
@@ -82,6 +82,8 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         { name: "Penerima laporan", href: "/laporan-harian/mapping", icon: UserRoundCheck, short: "Penerima" },
         // Kasus antarbagian (P1.5, owner Q37-Q53): masalah yang ditemukan sistem, dikerjakan divisi penanggung jawabnya; dibuka IZIN_KASUS (lib/kasus/aturan).
         { name: "Kasus Antar Bagian", href: "/kasus", icon: ListTodo, short: "Kasus" },
+        // Keluhan pelanggan (Q1080): dicatat Sales saat kunjungan atau kantor; penanggung jawabnya lewat kasus di atas.
+        { name: "Keluhan Pelanggan", href: "/keluhan", icon: MessageSquareWarning, short: "Keluhan" },
         // Kamus KPI (P0.6, owner Q285-Q294): arti resmi indikator untuk semua akun; angka rekonsiliasinya dijaga `kpi.lihat`.
         { name: "Kamus KPI", href: "/kamus-kpi", icon: BookOpenText, short: "KPI" },
         // SuPer AI (P1.3, owner Q31): percakapan lengkap, ingatan, SOP, dan pemakaian; terbuka untuk semua akun, datanya mengikuti izin akun itu.

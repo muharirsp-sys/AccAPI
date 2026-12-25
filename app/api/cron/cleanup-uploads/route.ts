@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { readdir, stat, unlink } from "fs/promises";
 import path from "path";
+import { isNull } from "drizzle-orm";
+import { keluhan } from "@/db/schema";
+import { db } from "@/lib/db";
 import { UPLOAD_DIR } from "@/lib/form-kontrol/uploads";
 import { DIR_FOTO_KIRIM, HARI_FOTO } from "@/lib/pengiriman/foto";
 import { requireCronSecret } from "@/lib/api-security";
@@ -8,11 +11,11 @@ import { requireCronSecret } from "@/lib/api-security";
 // ponytail: 90-day retention, turunkan jika disk mepet
 const RETENTION_DAYS = 90;
 
-/** Hapus berkas yang lebih tua dari `hari`. Folder yang belum ada = belum ada unggahan. */
-async function sapu(dir: string, hari: number) {
+/** Hapus berkas yang lebih tua dari `hari`, kecuali yang masih `dipakai`. Folder yang belum ada = belum ada unggahan. */
+async function sapu(dir: string, hari: number, dipakai: ReadonlySet<string> = new Set()) {
     const cutoff = Date.now() - hari * 24 * 60 * 60 * 1000;
     let deleted = 0, errors = 0;
-    await Promise.all((await readdir(dir).catch(() => [])).map(async (file) => {
+    await Promise.all((await readdir(dir).catch(() => [])).filter((file) => !dipakai.has(file)).map(async (file) => {
         const filePath = path.join(dir, file);
         try {
             if ((await stat(filePath)).mtimeMs < cutoff) {
@@ -29,6 +32,8 @@ async function sapu(dir: string, hari: number) {
 export async function GET(req: Request) {
     const gate = requireCronSecret(req);
     if (gate.response) return gate.response;
-    const [kunjungan, pengiriman] = await Promise.all([sapu(UPLOAD_DIR, RETENTION_DAYS), sapu(DIR_FOTO_KIRIM, HARI_FOTO)]);
+    // Foto keluhan yang belum ditutup adalah buktinya; gagal membaca daftarnya = tidak ada yang dihapus.
+    const bukti = new Set((await db.select({ url: keluhan.fotoUrl }).from(keluhan).where(isNull(keluhan.ditutupPada))).flatMap((k) => (k.url ? [path.basename(k.url)] : [])));
+    const [kunjungan, pengiriman] = await Promise.all([sapu(UPLOAD_DIR, RETENTION_DAYS, bukti), sapu(DIR_FOTO_KIRIM, HARI_FOTO)]);
     return NextResponse.json({ ...kunjungan, retentionDays: RETENTION_DAYS, pengiriman: { ...pengiriman, retentionDays: HARI_FOTO } });
 }

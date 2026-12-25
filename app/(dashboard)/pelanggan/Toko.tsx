@@ -8,9 +8,11 @@ import { useCallback, useState } from "react";
 import { AnchorBar, Button, DaftarNilai, EmptyState, ErrorState, KeyValues, ListItem, MessageStrip, ObjectPageHeader, ResponsiveTable, Section, Skeleton, StatusBadge, type Tone } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import { LABEL_MINGGU } from "@/app/(dashboard)/form-kontrol/shared";
+import { LencanaKeluhan } from "@/app/(dashboard)/keluhan/bersama";
 import { baca, labelAntrean } from "@/app/(dashboard)/principal-order/bersama";
 import { STATUS_PELUANG } from "@/lib/form-kontrol/peluang";
 import { IZIN_PEL, JENIS_CATATAN, KONDISI, periksaCatatan, SUMBER_CATATAN, type JenisCatatan } from "@/lib/pelanggan/aturan";
+import { JENIS_KELUHAN } from "@/lib/keluhan/aturan";
 import type { Anggota, Catatan, DataToko, Produk } from "@/lib/pelanggan/db";
 import { tanggalWita } from "@/lib/tampil";
 import { angka, Ket, Lencana, rp, tindak, UL, URL_PEL } from "./bersama";
@@ -66,7 +68,7 @@ export default function Toko({ no, izin }: { no: string; izin: string[] }) {
                 attributes={[{ label: "Kode", value: t.no }, { label: "Jenis toko", value: t.kategori ?? "-" }, { label: "Divisi", value: t.anggota.map((a) => a.divisi).join(", ") }, { label: "Alamat", value: t.alamat ?? "-" }]} />
             {kabar && <MessageStrip tone="pos" onClose={() => setKabar("")}>{kabar}</MessageStrip>}
             {load.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang.">{load.error} Yang tampil adalah hasil sebelumnya.</MessageStrip>}
-            <AnchorBar anchors={[{ id: "kondisi", label: "Kondisi" }, { id: "nota", label: "Nota" }, { id: "barang", label: "Barang" }, { id: "kunjungan", label: "Kunjungan" }, { id: "catatan", label: "Catatan" }, { id: "peluang", label: "Peluang" }]} />
+            <AnchorBar anchors={[{ id: "kondisi", label: "Kondisi" }, { id: "nota", label: "Nota" }, { id: "barang", label: "Barang" }, { id: "kunjungan", label: "Kunjungan" }, { id: "keluhan", label: "Keluhan" }, { id: "catatan", label: "Catatan" }, { id: "peluang", label: "Peluang" }]} />
             <Section id="kondisi" title="Kondisi pembelian" subtitle={t.sampai ? `Data sampai ${tanggalWita(t.sampai)}` : "Data penjualan belum dihitung"}>
                 <div className="fi-sect-in grid gap-3">
                     <p style={{ margin: 0 }}><b>{KONDISI[t.kondisi.kondisi].label}.</b> {t.kondisi.alasan}</p>
@@ -97,6 +99,10 @@ export default function Toko({ no, izin }: { no: string; izin: string[] }) {
             <Section id="kunjungan" title="Kunjungan" subtitle={t.jadwal.length ? undefined : "Belum ada jadwal kunjungan"}>
                 {t.jadwal.length > 0 && <div className="fi-sect-in"><h3 className="fi-title-3">Jadwal</h3><DaftarNilai label="Jadwal" items={t.jadwal.map((j, i) => ({ key: String(i), nama: j.sales, ket: j.divisi, nilai: j.hari ?? "Hari belum diisi", ketNilai: `${LABEL_MINGGU[j.minggu] ? `${LABEL_MINGGU[j.minggu].toLowerCase()}, ` : ""}${angka(j.frekuensi)} kali sebulan` }))} /></div>}
                 {t.kunjungan.length === 0 ? <EmptyState title="Belum ada kunjungan yang tercatat" message="Kunjungan muncul setelah Sales check-in dari aplikasi." /> : <ul aria-label="Kunjungan terakhir" style={UL}>{t.kunjungan.map((k, i) => <li key={i}><ListItem nama={tanggalWita(k.tanggal)} title={`${k.sales}${banyak ? `, ${k.divisi}` : ""}`} meta={[k.alasan, k.kondisi].filter(Boolean).join(", ") || undefined} badge={<StatusBadge tone={STATUS_KUNJUNGAN[k.status] === "Ada order" ? "pos" : "neu"}>{STATUS_KUNJUNGAN[k.status] ?? "Dikunjungi"}</StatusBadge>} /></li>)}</ul>}
+            </Section>
+            <Section id="keluhan" title="Keluhan" subtitle={t.keluhan.length ? `${angka(t.keluhan.length)} keluhan` : undefined}>
+                {t.keluhan.length === 0 ? <EmptyState title="Belum ada keluhan yang tercatat" message="Sales mencatat keluhan dari layar kunjungan, kantor dari halaman Keluhan Pelanggan." />
+                    : <ul aria-label="Keluhan toko" style={UL}>{t.keluhan.map((k) => <li key={k.id}><ListItem href={`/keluhan?id=${k.id}`} doc={k.nomor} title={`${JENIS_KELUHAN[k.jenis].label}: ${k.uraian}`} meta={`${tanggalWita(k.tanggal)}${banyak ? `, ${k.divisi}` : ""}`} badge={<LencanaKeluhan s={k.status} />} /></li>)}</ul>}
             </Section>
             <Section id="catatan" title="Catatan lapangan" subtitle={t.catatan.length ? `${angka(t.catatan.length)} catatan` : undefined}>
                 {t.catatan.length === 0 ? <EmptyState title="Belum ada catatan" message="Tulis jam kunjungan, hari penerimaan barang, atau kendala pengiriman supaya kunjungan berikutnya lebih mudah." />

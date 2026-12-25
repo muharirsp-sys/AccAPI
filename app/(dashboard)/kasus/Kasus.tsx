@@ -148,7 +148,7 @@ function Rincian({ id, putaran, onBerubah }: { id: number; putaran: number; onBe
                     </Section>)}
                 <Section id="riwayat" title="Riwayat">
                     <div className="fi-sect-in"><ul className="fi-berkas" aria-label="Riwayat kasus">{r.riwayat.map((x) => (
-                        <li key={x.id} className="fi-small" style={{ overflowWrap: "anywhere" }}><b>{JEJAK[x.jenis] ?? x.jenis}</b> · {x.nama}, {waktuWita(x.pada)}{x.isi ? ` · ${x.isi}` : ""}</li>))}</ul></div>
+                        <li key={x.id} className="fi-small" style={{ overflowWrap: "anywhere" }}><span><b>{JEJAK[x.jenis] ?? x.jenis}</b>, {x.nama}, {waktuWita(x.pada)}{x.isi ? `. ${x.isi}` : ""}</span></li>))}</ul></div>
                 </Section>
             </div>
             {aksi && <DialogAksi r={r} {...aksi} onTutup={() => setAksi(null)} onSelesai={onBerubah} />}

@@ -15,6 +15,7 @@ import { selisihHari, tambahHari } from "@/lib/form-kontrol/saran-stok";
 import type { HariBeli } from "@/lib/form-kontrol/pola-beli";
 import { polaLike, type GalatOrder } from "@/lib/order-cabang";
 import { tulisJejak } from "@/lib/pemulihan/jejak";
+import type { JenisKeluhan, StatusKeluhan } from "@/lib/keluhan/aturan";
 import { divisiRetur } from "@/lib/retur-divisi";
 import { batasRisiko, IZIN_PEL, JENIS_BERSAMA, kondisiToko, periksaCatatan, sebabMungkin, type HasilKondisi, type JenisCatatan, type Kondisi } from "./aturan";
 
@@ -81,6 +82,7 @@ export type DataToko = {
     produk: Produk[]; faktur: { nomor: string; tanggal: string; total: number; sisa: number; divisi: string }[]; retur: { nomor: string; tanggal: string; total: number; divisi: string }[];
     kunjungan: Kunjungan[]; jadwal: { sales: string; divisi: string; hari: string | null; minggu: string; frekuensi: number }[]; tertunda: { tanggal: string; status: string; divisi: string }[];
     peluang: BarisPeluang[]; catatan: Catatan[];
+    keluhan: { id: string; nomor: string; jenis: JenisKeluhan; status: StatusKeluhan; divisi: string; uraian: string; tanggal: string }[];
 };
 const TGL = (k: SQL) => sql`CASE WHEN ${k} ~ '^\\d{2}/\\d{2}/\\d{4}$' THEN to_date(${k}, 'DD/MM/YYYY') END`;
 const nol = { kini: 0, dulu: 0 };
@@ -99,7 +101,7 @@ export async function bacaToko(no: string, c: Cakupan, hariIni: string, aktor: A
     const kodeKunjungan = daftar([...anggota.map((a) => a.no), utama.toko]);
     // Faktur yang cabangnya belum terbaca (rincian belum disalin) dianggap milik divisi kode pelanggannya. Hanya INV: tabel faktur juga menyimpan salinan retur (RJN, SRT).
     const FAKTUR = sql`number LIKE 'INV%' AND (btrim(coalesce(cabang_faktur, '')) = '' OR ${boleh(sql`btrim(cabang_faktur)`)})`, milik = (x: { no: string; divisi: string }) => x.divisi || (per.get(x.no) ?? "");
-    const [hari, jenis, barang, terbuka, faktur, retur, kunjungan, jadwal, tertunda, kodeLain, catatan, peluang] = await Promise.all([
+    const [hari, jenis, barang, terbuka, faktur, retur, kunjungan, jadwal, tertunda, kodeLain, catatan, keluhan, peluang] = await Promise.all([
         baca<HariBeli & { no: string; divisi: string }>(sql`SELECT customer_no AS no, ${P(sql`cabang`)} AS divisi, to_char(tanggal, 'YYYY-MM-DD') AS tanggal, sum(dpp)::float8 AS dpp FROM omzet_barang_hari WHERE customer_no = ANY(${nos}) AND ${boleh(sql`cabang`)} AND tanggal BETWEEN ${dari}::date AND ${akhir}::date GROUP BY 1, 2, 3 ORDER BY 3`),
         baca<{ no: string; divisi: string } & typeof nol>(sql`SELECT no, divisi, coalesce(max(n) FILTER (WHERE w = 0), 0)::int AS kini, coalesce(sum(n) FILTER (WHERE w > 0), 0)::float8 / 3 AS dulu FROM (SELECT customer_no AS no, ${P(sql`cabang`)} AS divisi, (${akhir}::date - tanggal) / 30 AS w, count(DISTINCT item_no) AS n
             FROM omzet_barang_hari WHERE customer_no = ANY(${nos}) AND ${boleh(sql`cabang`)} AND dpp > 0 AND tanggal > ${tambahHari(akhir, -120)}::date AND tanggal <= ${akhir}::date GROUP BY 1, 2, 3) x GROUP BY 1, 2`),
@@ -124,6 +126,9 @@ export async function bacaToko(no: string, c: Cakupan, hariIni: string, aktor: A
             AND EXISTS (SELECT 1 FROM omzet_barang_hari o WHERE o.customer_no = c."customerNo" AND ${boleh(sql`o.cabang`)} AND o.dpp > 0 AND o.tanggal > ${tambahHari(akhir, -60)}::date) ORDER BY 1 LIMIT 3`),
         baca<Omit<Catatan, "milik"> & { oleh: string }>(sql`SELECT id::int, jenis, isi, sumber, oleh, oleh_nama AS "olehNama", to_char(dibuat_pada AT TIME ZONE 'Asia/Makassar', 'YYYY-MM-DD') AS pada FROM toko_catatan
             WHERE status = 'aktif' AND kode_toko = ${utama.toko} AND (customer_no = ANY(${nos}) OR (${utama.sah} AND jenis = ANY(${daftar(JENIS_BERSAMA)}) AND EXISTS (SELECT 1 FROM ${PELANGGAN} WHERE c."customerNo" = toko_catatan.customer_no AND ${SAH}))) ORDER BY id DESC LIMIT 50`),
+        // Keluhan pelayanan Sales hanya di halaman Keluhan, untuk yang menanganinya.
+        baca<DataToko["keluhan"][number]>(sql`SELECT id::text AS id, nomor, jenis, status, divisi, uraian, to_char(dibuat_pada AT TIME ZONE 'Asia/Makassar', 'YYYY-MM-DD') AS tanggal FROM keluhan
+            WHERE kode_toko = ${utama.toko} AND customer_no = ANY(${kodeKunjungan}) AND divisi = ANY(${div}) AND (jenis <> 'pelayanan_sales' OR pelapor_id = ${aktor.id}) ORDER BY (ditutup_pada IS NULL) DESC, dibuat_pada DESC LIMIT 20`),
         daftarPeluang(null, hariIni, { toko: utama.toko, divisi: c.divisi, no: anggota.map((a) => a.no), nama: [...new Set(anggota.map((a) => a.nm))] }),
     ]);
     const pemilik = new Map(terbuka.map((t) => [Number(t.id), { no: t.no, divisi: milik(t) }])), nota = notaDariBaris(terbuka, hariIni).map((n) => ({ ...n, no: pemilik.get(n.id)!.no, divisi: pemilik.get(n.id)!.divisi }));
@@ -146,7 +151,7 @@ export async function bacaToko(no: string, c: Cakupan, hariIni: string, aktor: A
         omzet: { bulanIni: rentang(`${akhir.slice(0, 8)}01`, akhir), bulanLalu: rentang(`${awalLalu}01`, `${awalLalu}${akhir.slice(8)}`), hari90: rentang(tambahHari(akhir, -89), akhir), barang30: jumlahJenis.kini },
         nota: { ringkas, baris: nota }, produk: [...produk.filter((p) => p.berhenti).slice(0, 15), ...produk.filter((p) => !p.berhenti).slice(0, 25)],
         faktur: faktur.map(({ no: n, ...f }) => ({ ...f, divisi: milik({ no: n, divisi: f.divisi }) })), retur: retur.slice(0, 10), kunjungan, jadwal,
-        tertunda: tertunda.map(({ no: n, ...t }) => ({ ...t, divisi: milik({ no: n, divisi: t.divisi }) })), peluang, catatan: catatan.map(({ oleh, ...x }) => ({ ...x, milik: oleh === aktor.id })),
+        tertunda: tertunda.map(({ no: n, ...t }) => ({ ...t, divisi: milik({ no: n, divisi: t.divisi }) })), peluang, keluhan, catatan: catatan.map(({ oleh, ...x }) => ({ ...x, milik: oleh === aktor.id })),
     } };
 }
 

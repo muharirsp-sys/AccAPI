@@ -14,7 +14,7 @@ import { tulisJejak } from "@/lib/pemulihan/jejak";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { bacaKalender } from "@/lib/kpi-sales-db";
 import { sebabGalat } from "@/lib/sebab-galat";
-import { AKSI_SAH, BARU_MAKS, DIVISI, DIVISI_SAH, ESKALASI, IZIN_ATUR, JENIS, JENIS_SAH, PRIORITAS, PRIORITAS_SAH, TEKS_MAKS, TEKS_MIN, bolehLihat, durasi, eskalasi, izinDivisi, masihBuka, menggantikan, menitKerja, perluDilihat, periksaAksi, petugasUntuk,
+import { AKSI_SAH, BARU_MAKS, DICATAT_ORANG, DIVISI, DIVISI_SAH, ESKALASI, IZIN_ATUR, JENIS, JENIS_SAH, PRIORITAS, PRIORITAS_SAH, TEKS_MAKS, TEKS_MIN, bolehLihat, durasi, eskalasi, izinDivisi, masihBuka, menggantikan, menitKerja, perluDilihat, periksaAksi, petugasUntuk,
     prioritasMasalah, rencanaSapuan, tambahKerja, tenggatAktif, type Aksi, type Aktor, type Divisi, type Jenis, type Kalender, type KasusAda, type Masalah, type Petugas, type Prioritas, type StatusDokumen, type Tingkat } from "./aturan";
 import { SUMBER, type Bacaan } from "./sumber";
 
@@ -387,6 +387,7 @@ export async function hapusPetugas(id: number, a: Aktor, kini = new Date()): Pro
 }
 /** Menyalakan langsung memeriksa sekali; menjeda wajib beralasan dan tidak menutup kasus yang sudah ada (Q842). `dilihat` = kasus baru di pratinjau yang disetujui kepala bagian (Q841). */
 export async function aturSapuan(jenis: Jenis, aktif: boolean, alasan: string, a: Aktor, kini = new Date(), dilihat = 0): Promise<Tolak | { aktif: boolean }> {
+    if (!aktif && DICATAT_ORANG.includes(jenis)) return tolak(409, `Pemeriksaan "${JENIS[jenis].label}" tidak bisa dijeda karena isinya dicatat langsung oleh orang.`);
     if (!aktif && alasan.length < TEKS_MIN) return tolak(400, `Tulis alasan menjeda, minimal ${TEKS_MIN} huruf.`);
     const ubah = { nama: a.nama, alasan, pada: kini.toISOString() };
     await db.transaction(async (tx) => {

@@ -17,6 +17,7 @@ import type { MasterStatus } from "../lib/master-barang/status";
 import type { HasilLangkah, LangkahSusulan } from "../lib/form-kontrol/susulan";
 import type { StatusDokumen } from "../lib/pemulihan/aturan";
 import type { Divisi, Jenis, Pihak, Prioritas, Serah, StatusDokumen as DokumenKasus, StatusKasus, Tingkat } from "../lib/kasus/aturan";
+import type { DokumenKeluhan, HasilKeluhan, JenisKeluhan, StatusKeluhan, SumberKeluhan } from "../lib/keluhan/aturan";
 import type { AnggotaOutlet, JejakPengajuan, StatusPengajuan } from "../lib/promo-persetujuan";
 import type { Definisi } from "../lib/kpi/kamus";
 import type { Rekonsiliasi } from "../lib/kpi/nilai";
@@ -563,6 +564,57 @@ export const kasusSapuan = pgTable("kasus_sapuan", {
     aktif: boolean("aktif").notNull().default(false),
     ubah: jsonb("ubah").$type<{ nama: string; alasan: string; pada: string }>(),
 });
+
+/** Keluhan pelanggan (owner Q1080, Q777; 0071). Penanggung jawab dan batas waktunya = kasus jenis `keluhan` dengan kunci id keluhan. Aturan: lib/keluhan/aturan.ts; penulis tunggal lib/keluhan/db.ts. */
+export const keluhan = pgTable("keluhan", {
+    /** Dari klien, supaya kirim ulang tidak membuat keluhan kedua. */
+    id: uuid("id").primaryKey(),
+    nomor: text("nomor").notNull(),
+    jenis: text("jenis").$type<JenisKeluhan>().notNull(),
+    status: text("status").$type<StatusKeluhan>().notNull().default("diterima"),
+    customerNo: text("customer_no").notNull(),
+    kodeToko: text("kode_toko").notNull(),
+    toko: text("toko").notNull(),
+    divisi: text("divisi").notNull(),
+    uraian: text("uraian").notNull(),
+    sumber: text("sumber").$type<SumberKeluhan>().notNull(),
+    fotoUrl: text("foto_url"),
+    salesCode: text("sales_code"),
+    /** Nota yang disebut pencatat; yang berlaku adalah `dokumenNo`, dipastikan penanggung jawab. */
+    notaUsulan: text("nota_usulan").notNull().default(""),
+    pelaporId: text("pelapor_id").notNull(),
+    pelaporNama: text("pelapor_nama").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull(),
+    putaran: integer("putaran").notNull().default(1),
+    dokumenJenis: text("dokumen_jenis").$type<DokumenKeluhan>(),
+    dokumenNo: text("dokumen_no").notNull().default(""),
+    hasil: text("hasil").$type<HasilKeluhan>(),
+    keputusan: text("keputusan").notNull().default(""),
+    diputusId: text("diputus_id"),
+    diputusNama: text("diputus_nama"),
+    diputusPada: timestamp("diputus_pada", { withTimezone: true }),
+    pelaksanaan: text("pelaksanaan").notNull().default(""),
+    dilaksanakanId: text("dilaksanakan_id"),
+    dilaksanakanNama: text("dilaksanakan_nama"),
+    dilaksanakanPada: timestamp("dilaksanakan_pada", { withTimezone: true }),
+    jawabanToko: text("jawaban_toko").notNull().default(""),
+    dijawabId: text("dijawab_id"),
+    dijawabNama: text("dijawab_nama"),
+    ditutupPada: timestamp("ditutup_pada", { withTimezone: true }),
+}, (t) => [
+    unique("uq_keluhan_nomor").on(t.nomor),
+    index("idx_keluhan_terbuka").on(t.dibuatPada).where(sql`status IN ('diterima', 'diputuskan', 'dilaksanakan')`),
+    index("idx_keluhan_toko").on(t.kodeToko, t.divisi, t.dibuatPada.desc()),
+]);
+export const keluhanEvent = pgTable("keluhan_event", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    keluhanId: uuid("keluhan_id").notNull().references(() => keluhan.id),
+    aksi: text("aksi").notNull(),
+    isi: text("isi").notNull().default(""),
+    oleh: text("oleh").notNull(),
+    nama: text("nama").notNull(),
+    pada: timestamp("pada", { withTimezone: true }).notNull(),
+}, (t) => [index("idx_keluhan_event").on(t.keluhanId, t.id)]);
 
 export const promoLetterOcr = pgTable("promo_letter_ocr", {
     sourceHash: text("source_hash").notNull(),
