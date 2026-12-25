@@ -13,10 +13,10 @@ export const URL_PROGRAM = "/api/program-toko";
 export const LencanaProgram = ({ s }: { s: StatusToko }) => <StatusBadge tone={STATUS_TOKO[s].tone}>{STATUS_TOKO[s].label}</StatusBadge>;
 export const teksMasa = (p: { dari: string; sampai: string }) => `${tanggalWita(p.dari)} sampai ${tanggalWita(p.sampai)}`;
 export const teksBulan = (m: string) => new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${m}-01T00:00:00Z`));
-/** Hasil dari faktur; kosong untuk program yang hanya dinilai dari bukti. Barang tanpa isi karton disebut, supaya angkanya tidak dikira lengkap. */
-export function teksRealisasi(p: Pick<Program, "jenis" | "target" | "satuan" | "jumlahBarang">, t: Pick<TokoProgram, "realisasi" | "barangDibeli" | "pertama" | "tanpaIsi">): string {
+/** Hasil dari faktur dikurangi retur; kosong untuk program yang hanya dinilai dari bukti. Barang tanpa isi karton dan retur yang barangnya belum terbaca disebut, supaya angkanya tidak dikira lengkap. */
+export function teksRealisasi(p: Pick<Program, "jenis" | "target" | "satuan" | "jumlahBarang">, t: Pick<TokoProgram, "realisasi" | "barangDibeli" | "pertama" | "tanpaIsi" | "retur" | "returBelum">): string {
     if (p.jenis === "listing") return t.barangDibeli === 0 ? "Barangnya belum pernah dibeli selama program" : `${t.barangDibeli} dari ${p.jumlahBarang} barang sudah dibeli${t.pertama ? `, faktur pertama ${tanggalWita(t.pertama)}` : ""}`;
     if (p.jenis !== "pembelian" || !p.satuan || !p.target) return "";
     const kurang = p.target - t.realisasi;
-    return `${jumlah(t.realisasi, p.satuan)} dari ${jumlah(p.target, p.satuan)}${kurang > 0 ? `, kurang ${jumlah(kurang, p.satuan)}` : ""}${t.tanpaIsi > 0 ? `. ${t.tanpaIsi} barang tidak ikut dihitung karena isi kartonnya belum ada` : ""}`;
+    return `${jumlah(t.realisasi, p.satuan)} dari ${jumlah(p.target, p.satuan)}${kurang > 0 ? `, kurang ${jumlah(kurang, p.satuan)}` : ""}${t.tanpaIsi > 0 ? `. ${t.tanpaIsi} barang tidak ikut dihitung karena isi kartonnya belum ada` : ""}${t.retur > 0 ? `. Sudah dikurangi retur ${jumlah(t.retur, p.satuan)}` : ""}${t.returBelum > 0 ? `. ${t.returBelum} retur belum dikurangkan karena barangnya belum terbaca` : ""}`;
 }

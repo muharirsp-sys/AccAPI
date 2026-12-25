@@ -16,7 +16,7 @@ import { Pool } from "pg";
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
 const skema = `uji_wj_${randomUUID().slice(0, 8)}`, DB_FAKTUR = "4242", RAHASIA = "rahasia-uji-wj";
-const TABEL = ["sales_invoice", "sales_return", "item", "sync_state", "accurate_oauth_session", "sales_invoice_line_change", "invoice_outbox"];
+const TABEL = ["sales_invoice", "sales_return", "retur_barang", "item", "sync_state", "accurate_oauth_session", "sales_invoice_line_change", "invoice_outbox"];
 (globalThis as Record<string, unknown>).AsyncLocalStorage ??= AsyncLocalStorage; // sebelum modul Next mana pun dimuat
 const fetchAsli = globalThis.fetch, LOG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "uji-wj-")), "webhook_events.log");
 let admin: Pool, pool: Pool, dbMod: typeof import("./db.ts"), hook: typeof import("../app/api/webhook/accurate/route.ts"), tambal: typeof import("../app/api/cron/webhook-backfill/route.ts");
@@ -29,7 +29,7 @@ const palsu = (async (alamat: string | URL) => {
     panggilan.push(`${u.pathname.split("/").at(-2)} ${id}`);
     if (mati) throw new TypeError("fetch failed");
     if (u.pathname.includes("/sales-return/")) return json(jawabRetur ?? (retur.has(id) ? { s: true, d: { id, number: `RJN/2612/CS${id}`, transDate: "24/12/2026", customer: { customerNo: "C-WJ1-CS", name: "TOKO UJI" },
-        totalAmount: retur.get(id), detailItem: [{ id: 1 }] } } : { s: false, d: ["Retur Penjualan tidak tepat"] }));
+        totalAmount: retur.get(id), detailItem: [{ id: 1, item: { no: " B1 " }, quantity: 2, unitRatio: 12, unitPrice: 5000, dppAmount: 10000 }, { id: 2, item: { no: "B2" }, quantity: 3, quantityDefault: 3, unitPrice: 0, dppAmount: 0 }] } } : { s: false, d: ["Retur Penjualan tidak tepat"] }));
     return json(faktur.has(id) ? { s: true, d: { id, number: `INV/2612/WJ${id}`, transDate: "24/12/2026", dueDate: "31/12/2026", totalAmount: 1_000_000, primeOwing: faktur.get(id), statusName: "Belum Lunas",
         customer: { customerNo: "C-WJ1-CS", name: "TOKO UJI" }, detailItem: [{ id: id * 10, item: { no: "B1", name: "BARANG" }, quantity: 1, unitRatio: 1 }] } } : { s: false, d: ["Faktur Penjualan tidak tepat."] });
 }) as typeof fetch;
@@ -121,6 +121,7 @@ test("retur disegarkan; dibuang hanya bila dihapus dan tidak ada lagi di Accurat
     const r = (action: string) => amplop("SALES_RETURN", [{ salesReturnId: 7, salesReturnNo: "RJN/2612/CS7", action }]);
     assert.equal(await kirim(r("WRITE")), 200);
     assert.deepEqual(await isiRetur(), [{ id: 7, number: "RJN/2612/CS7", t: "24/12/2026", no: "C-WJ1-CS", n: 90_000 }]);
+    assert.deepEqual((await pool.query("SELECT retur_id::int AS id, total, barang FROM retur_barang")).rows, [{ id: 7, total: 90_000, barang: [{ no: "B1", dpp: 10_000, qty: 24 }, { no: "B2", dpp: 0, qty: 0 }] }], "barangnya disimpan dalam satuan terkecil; bonus bernilai nol");
     assert.equal(await kirim(r("DELETE")), 200);
     assert.equal((await isiRetur()).length, 1, "masih ada di Accurate: tidak dibuang");
     retur.clear();

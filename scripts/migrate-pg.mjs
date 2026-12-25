@@ -3129,13 +3129,21 @@ export const migrations = [
           nama       text NOT NULL,
           pada       timestamptz NOT NULL
       );
-      DO $pt$ BEGIN
+      CREATE TABLE IF NOT EXISTS retur_barang (
+    retur_id     bigint PRIMARY KEY,
+    total        double precision NOT NULL,
+    barang       jsonb NOT NULL,
+    diambil_pada timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT retur_barang_isi CHECK (jsonb_typeof(barang) = 'array')
+);
+DO $pt$ BEGIN
         IF to_regprocedure('kasir_append_only()') IS NOT NULL THEN
           CREATE OR REPLACE TRIGGER trg_program_toko_event_append_only BEFORE UPDATE OR DELETE ON program_toko_event FOR EACH ROW EXECUTE FUNCTION kasir_append_only();
           CREATE OR REPLACE TRIGGER trg_program_toko_event_no_truncate BEFORE TRUNCATE ON program_toko_event FOR EACH STATEMENT EXECUTE FUNCTION kasir_append_only();
         END IF;
         IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'accapi_app') THEN
           GRANT SELECT, INSERT, UPDATE ON program_toko, program_toko_peserta, program_toko_bukti TO accapi_app;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON retur_barang TO accapi_app;
           GRANT SELECT, INSERT ON program_toko_event TO accapi_app;
           REVOKE DELETE, TRUNCATE ON program_toko, program_toko_peserta, program_toko_bukti, program_toko_event FROM accapi_app;
           REVOKE UPDATE ON program_toko_event FROM accapi_app;

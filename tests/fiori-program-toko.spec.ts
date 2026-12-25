@@ -13,15 +13,15 @@ const program = (id: string, x: object = {}) => ({ id, nomor: `PRG-2026-0000${id
     tiapBulan: true, dari: "2026-11-01", sampai: "2026-12-31", target: null, satuan: null, jumlahBarang: 0, dihentikan: false, ...x });
 const BELI = { jenis: "pembelian" as const, nama: "Target belanja akhir tahun", tiapBulan: false, buktiMinta: "", target: 5_000_000, satuan: "RP" as const };
 const bukti = (x: object = {}) => ({ id: B1, status: "menunggu" as const, dikirimNama: "SALES CONTOH", dikirimPada: PADA, keterangan: "Rak sebelah kasir", mirip: "", alasan: "", diperiksaNama: null, milikSaya: false, ...x });
-const toko = (programId: string, kode: string, nama: string, x: object = {}) => ({ programId, kode, nama, masa: "2026-12", status: "belum" as const, bukti: null, realisasi: 0, barangDibeli: 0, pertama: null, tanpaIsi: 0, ...x });
+const toko = (programId: string, kode: string, nama: string, x: object = {}) => ({ programId, kode, nama, masa: "2026-12", status: "belum" as const, bukti: null, realisasi: 0, barangDibeli: 0, pertama: null, tanpaIsi: 0, retur: 0, returBelum: 0, ...x });
 const BARIS: BarisProgram[] = [{ ...program(ID1), toko: 3, jumlah: { menunggu: 1, belum: 1, terpenuhi: 1 }, antrean: 1 }, { ...program(ID2, BELI), toko: 2, jumlah: { kurang: 2 }, antrean: 0 }];
 const hak = { bisaKirim: true, bisaPeriksa: false, bisaTolak: false };
 const rincian = (): Record<string, RincianProgram> => ({
-    [ID1]: { program: { ...program(ID1), barang: [], dibuatNama: "ADMIN CONTOH", dibuatPada: PADA, dihentikanNama: null, dihentikanSebab: "" }, masa: "2026-12", semuaMasa: [{ masa: "2026-12", menunggu: 1 }, { masa: "2026-11", menunggu: 0 }], returSelama: 0, fakturDari: null, bisaKelola: true,
+    [ID1]: { program: { ...program(ID1), barang: [], dibuatNama: "ADMIN CONTOH", dibuatPada: PADA, dihentikanNama: null, dihentikanSebab: "" }, masa: "2026-12", semuaMasa: [{ masa: "2026-12", menunggu: 1 }, { masa: "2026-11", menunggu: 0 }], fakturDari: null, bisaKelola: true,
         toko: [{ ...toko(ID1, "C-01", "TOKO MELATI CONTOH", { status: "menunggu", bukti: bukti({ mirip: "PRG-2026-00009, TOKO MAWAR CONTOH, 02/12/2026" }) }), bisaKirim: false, bisaPeriksa: true, bisaTolak: true }, { ...toko(ID1, "C-02", "TOKO MAWAR CONTOH"), ...hak }, { ...toko(ID1, "C-03", "TOKO ANGGREK CONTOH", { status: "terpenuhi", bukti: bukti({ id: ID2, status: "diterima" }) }), bisaKirim: false, bisaPeriksa: false, bisaTolak: true }],
         riwayat: [{ id: 2, aksi: "bukti", kode: "C-01", isi: "TOKO MELATI CONTOH, 2026-12", nama: "SALES CONTOH", pada: PADA }, { id: 1, aksi: "dibuat", kode: "", isi: "3 toko.", nama: "ADMIN CONTOH", pada: PADA }] },
-    [ID2]: { program: { ...program(ID2, BELI), barang: ["B-01", "B-02"], dibuatNama: "ADMIN CONTOH", dibuatPada: PADA, dihentikanNama: null, dihentikanSebab: "" }, masa: "", semuaMasa: [{ masa: "", menunggu: 0 }], returSelama: 2, fakturDari: "2026-11-03", bisaKelola: false, riwayat: [],
-        toko: [{ ...toko(ID2, "C-01", "TOKO MELATI CONTOH", { masa: "", status: "kurang", realisasi: 3_250_000 }), bisaKirim: false, bisaPeriksa: false, bisaTolak: false }] } });
+    [ID2]: { program: { ...program(ID2, BELI), barang: ["B-01", "B-02"], dibuatNama: "ADMIN CONTOH", dibuatPada: PADA, dihentikanNama: null, dihentikanSebab: "" }, masa: "", semuaMasa: [{ masa: "", menunggu: 0 }], fakturDari: "2026-11-03", bisaKelola: false, riwayat: [],
+        toko: [{ ...toko(ID2, "C-01", "TOKO MELATI CONTOH", { masa: "", status: "kurang", realisasi: 3_250_000, retur: 400_000, returBelum: 1 }), bisaKirim: false, bisaPeriksa: false, bisaTolak: false }] } });
 
 async function mockProgram(page: Page, o: { rows?: object[]; tolak?: string; gagal?: boolean; bisaKelola?: boolean } = {}) {
     const kirim: Record<string, unknown>[] = [], isi = rincian();
@@ -71,9 +71,9 @@ test("ponsel: menolak wajib beralasan; penolakan server tampil di dialognya", as
     await simpan.click(); await expect(d.getByText("Bukti ini sudah diperiksa. Muat ulang halaman.")).toBeVisible(); expect(kirim).toEqual([{ putusan: B1, terima: false, alasan: "Rak depan tidak terlihat", semula: "menunggu" }]);
 });
 
-test("target pembelian: kekurangan dan retur disebut, tanpa tombol bukti", async ({ page }) => {
+test("target pembelian: kekurangan dan retur yang dikurangkan disebut, tanpa tombol bukti", async ({ page }) => {
     await mockProgram(page, { bisaKelola: false }); await page.setViewportSize({ width: 390, height: 844 }); await page.goto(`/program-toko?id=${ID2}`, NAV);
-    const main = page.locator("main"); await expect(main.getByText("Rp 3.250.000 dari Rp 5.000.000, kurang Rp 1.750.000.")).toBeVisible(NAV); await expect(main.getByText(/ada 2 retur dari toko peserta/)).toContainText("Faktur yang terhitung mulai 03/11/2026.");
+    const main = page.locator("main"); await expect(main.getByText("Rp 3.250.000 dari Rp 5.000.000, kurang Rp 1.750.000. Sudah dikurangi retur Rp 400.000. 1 retur belum dikurangkan karena barangnya belum terbaca.")).toBeVisible(NAV); await expect(main.getByText(/Dihitung dari faktur dikurangi retur selama program/)).toContainText("Faktur yang terhitung mulai 03/11/2026.");
     for (const n of [/Kirim bukti/, /Keluarkan/, /Hentikan/, "Buat program"]) await expect(main.getByRole("button", { name: n })).toHaveCount(0);
     await potret(page, "ponsel-pembelian"); await rapi(page);
 });

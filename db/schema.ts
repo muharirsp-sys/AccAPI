@@ -691,6 +691,14 @@ export const programTokoEvent = pgTable("program_toko_event", {
     pada: timestamp("pada", { withTimezone: true }).notNull(),
 }, (t) => [index("idx_program_toko_event").on(t.programId, t.id)]);
 
+/** Barang tiap retur Accurate; sales_return ditimpa daftar tanpa rincian. `total` = nilai retur saat barangnya dibaca; bila berbeda dari sales_return, barangnya dibaca lagi. */
+export const returBarang = pgTable("retur_barang", {
+    returId: bigint("retur_id", { mode: "number" }).primaryKey(),
+    total: doublePrecision("total").notNull(),
+    barang: jsonb("barang").$type<{ no: string; dpp: number; qty: number }[]>().notNull(),
+    diambilPada: timestamp("diambil_pada", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const promoLetterOcr = pgTable("promo_letter_ocr", {
     sourceHash: text("source_hash").notNull(),
     model: text("model").notNull(),

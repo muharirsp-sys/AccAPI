@@ -4,7 +4,7 @@
  * Caller: lib/form-kontrol/item-super-db.ts, lib/kpi/db.ts (kelengkapan, hariTeks).
  * Dependensi: lib/db, db/schema (sales_invoice, omzet_barang_hari, omzet_hari_status, program_toko).
  * Main Functions: jendelaBulan (murni), tanggalBasi, hitungHari, kelengkapan, awalSimpan, buangLama.
- * Side Effects: DELETE + INSERT omzet_barang_hari dan UPSERT omzet_hari_status, satu transaksi per tanggal. Tidak memanggil Accurate.
+ * Side Effects: DELETE + INSERT omzet_barang_hari dan UPSERT omzet_hari_status, satu transaksi per tanggal; buangLama juga menghapus retur_barang. Tidak memanggil Accurate.
  * ponytail: satu hari ±7 detik di Postgres produksi (membongkar raw_data); pengisian awal 6 bulan ±20 menit, sesudahnya hanya hari yang berubah.
  */
 import { sql } from "drizzle-orm";
@@ -98,8 +98,9 @@ export async function awalSimpan(dari: string, hariIni: string): Promise<string>
     return (r.rows[0] as { t: string }).t;
 }
 
-/** Buang ringkasan yang lebih tua dari `sebelum` (sumbernya, sales_invoice, tetap ada). */
+/** Buang ringkasan yang lebih tua dari `sebelum` (sumbernya, sales_invoice, tetap ada), beserta barang retur pada masa itu dan retur yang sudah tidak ada: aturannya sama (owner 25 Des 2026). */
 export async function buangLama(sebelum: string) {
     await db.execute(sql`DELETE FROM omzet_barang_hari WHERE tanggal < ${sebelum}::date`);
     await db.execute(sql`DELETE FROM omzet_hari_status WHERE tanggal < ${sebelum}::date`);
+    await db.execute(sql`DELETE FROM retur_barang b WHERE NOT EXISTS (SELECT 1 FROM sales_return r WHERE r.id = b.retur_id AND (r.trans_date !~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' OR to_date(r.trans_date, 'DD/MM/YYYY') >= ${sebelum}::date))`);
 }

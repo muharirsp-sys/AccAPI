@@ -1,9 +1,9 @@
 /*
  * Tujuan: Kewajiban program per toko di Postgres (owner Q1092, Q217, Q1018, Q1110): buat program beserta tokonya, nilai tiap toko dari bukti atau faktur, terima atau tolak bukti, dan promo potongan yang berlaku.
- *   Target pembelian dihitung dari omzet_barang_hari (faktur saja, belum dikurangi retur karena salinan retur tidak punya rincian barang; layar menyebutkannya).
- * Caller: app/api/program-toko/{route,foto/route}.ts, lib/form-kontrol/beranda-sales.ts, lib/pelanggan/db.ts, app/api/cron/cleanup-uploads. Uji: ./program-toko-pg.test.ts.
+ *   Target pembelian = faktur (omzet_barang_hari) dikurangi retur (sales_return + retur_barang) bertanggal selama program, keduanya hanya dari principal program itu. Retur yang barangnya belum terbaca disebut di layar.
+ * Caller: app/api/program-toko/{route,foto/route}.ts, lib/form-kontrol/beranda-sales.ts, lib/pelanggan/db.ts, app/api/cron/cleanup-uploads, lib/form-kontrol/omzet-segar (returBelumTerbaca). Uji: ./program-toko-pg.test.ts.
  * Dependensi: ./aturan, db/schema, lib/pelanggan/db (cakupan divisi), lib/form-kontrol/{db,peluang-db,uploads,toko-kunjungan}, lib/principal-validation, sharp.
- * Main Functions: akunProgram, daftarProgram, rincianProgram, programToko, perluProgram, promoToko, suratPromo, isiSurat, buatProgram, ubahPeserta, hentikanProgram, kirimBukti, putusBukti, fotoBukti, sidikFoto.
+ * Main Functions: akunProgram, daftarProgram, rincianProgram, programToko, perluProgram, returBelumTerbaca, promoToko, suratPromo, isiSurat, buatProgram, ubahPeserta, hentikanProgram, kirimBukti, putusBukti, fotoBukti, sidikFoto.
  * Side Effects: INSERT/UPDATE program_toko, program_toko_peserta, program_toko_bukti; INSERT program_toko_event. Tidak memanggil Accurate dan tidak menulis promo_rule.
  */
 import { and, eq, sql, type SQL } from "drizzle-orm";
@@ -14,6 +14,7 @@ import { pelangganCabang } from "@/lib/form-kontrol/db";
 import { kodeDasar, kunciPrincipal as P } from "@/lib/form-kontrol/peluang-db";
 import type { resolveScope } from "@/lib/form-kontrol/scope";
 import type { KunciKunjungan, Toko } from "@/lib/form-kontrol/toko-kunjungan";
+import { hariTeks } from "@/lib/form-kontrol/omzet-barang";
 import { bacaFoto } from "@/lib/form-kontrol/uploads";
 import { divisiRetur } from "@/lib/retur-divisi";
 import { todayWita } from "@/lib/insentif-payment-date";
@@ -51,33 +52,45 @@ const PROGRAM = sql`SELECT p.id::text AS id, p.nomor, p.jenis, p.principal, p.su
 export type BuktiToko = { id: string; status: StatusBukti; dikirimNama: string; dikirimPada: string; keterangan: string; mirip: string; alasan: string; diperiksaNama: string | null; milikSaya: boolean };
 export type TokoProgram = { programId: string; kode: string; nama: string; masa: string; status: StatusToko; bukti: BuktiToko | null;
     /** Dari faktur selama program: jumlah dalam satuan target, barang berbeda yang dibeli, dan tanggal faktur pertamanya. */
-    realisasi: number; barangDibeli: number; pertama: string | null; tanpaIsi: number };
+    realisasi: number; barangDibeli: number; pertama: string | null; tanpaIsi: number;
+    /** Retur yang sudah dikurangkan dari `realisasi`, dan banyaknya retur yang barangnya belum terbaca sehingga belum dikurangkan. */
+    retur: number; returBelum: number };
 const KARTON = sql`('KRT', 'CTN', 'KARTON', 'DUS')`;
+/** Retur `r` milik principal itu selama masa programnya. RSJ = retur barang bonus, tidak bernilai. `awal`..`akhir` = rentang semua program yang dihitung, supaya indeks tanggalnya terpakai. */
+const RETUR_IKUT = (principal: SQL, dari: SQL, sampai: SQL, awal: string, akhir: string) => sql`r.trans_date = ANY(${hariTeks(awal, akhir)}) AND r.number NOT LIKE 'RSJ%' AND ${divisiRetur(sql`r.number`)} = ${principal} AND to_date(r.trans_date, 'DD/MM/YYYY') BETWEEN ${dari} AND ${sampai}`;
+/** Barang retur `r` yang masih sesuai: retur yang nilainya diubah di Accurate dibaca lagi. */
+const RETUR_ISI = sql`LEFT JOIN retur_barang b ON b.retur_id = r.id AND abs(b.total - coalesce(r.total_amount, 0)) < 0.01`;
+const MASA_AKHIR = sql`least(p.sampai, (p.dihentikan_pada AT TIME ZONE 'Asia/Makassar')::date)`;
 /** Status tiap toko peserta pada masa yang diminta. Dipakai semua layar supaya angkanya sama. */
 async function nilai(program: readonly Program[], masa: (p: Program) => string, saya: string, hariIni: string, kode?: readonly string[]): Promise<TokoProgram[]> {
     if (program.length === 0 || kode?.length === 0) return [];
-    const isi = JSON.stringify(program.map((p) => ({ id: p.id, masa: masa(p) }))), saring = kode ? sql`AND t.kode_toko = ANY(${larik(kode)})` : sql``, dariFaktur = program.filter((p) => p.jenis === "pembelian" || p.jenis === "listing").map((p) => p.id);
+    const isi = JSON.stringify(program.map((p) => ({ id: p.id, masa: masa(p) }))), saring = kode ? sql`AND t.kode_toko = ANY(${larik(kode)})` : sql``, dariFaktur = program.filter((p) => p.jenis === "pembelian" || p.jenis === "listing"), awal = dariFaktur.map((p) => p.dari).sort()[0], akhir = dariFaktur.map((p) => p.sampai).sort().at(-1)!;
     type B = { programId: string; kode: string; nama: string; bukti: BuktiToko | null };
-    type F = { programId: string; kode: string; realisasi: number; barang: number; pertama: string | null; tanpaIsi: number };
+    type F = Pick<TokoProgram, "programId" | "kode" | "realisasi" | "pertama" | "tanpaIsi" | "retur" | "returBelum"> & { barang: number };
     const [toko, faktur] = await Promise.all([
         baca<B>(sql`SELECT t.program_id::text AS "programId", t.kode_toko AS kode, t.nama, CASE WHEN b.id IS NOT NULL THEN jsonb_build_object('id', b.id, 'status', b.status, 'dikirimNama', b.dikirim_nama, 'dikirimPada', ${JAM(sql`b.dikirim_pada`)}, 'keterangan', b.keterangan,
                 'mirip', b.mirip, 'alasan', b.alasan, 'diperiksaNama', b.diperiksa_nama, 'milikSaya', b.dikirim_id = ${saya}) END AS bukti
             FROM jsonb_to_recordset(${isi}::jsonb) AS x(id uuid, masa text) JOIN program_toko_peserta t ON t.program_id = x.id AND t.dikeluarkan_pada IS NULL ${saring}
             LEFT JOIN LATERAL (SELECT * FROM program_toko_bukti b WHERE b.program_id = t.program_id AND b.kode_toko = t.kode_toko AND b.masa = x.masa ORDER BY b.dikirim_pada DESC LIMIT 1) b ON true ORDER BY t.nama, t.kode_toko`),
-        dariFaktur.length === 0 ? [] : baca<F>(sql`WITH t AS MATERIALIZED (SELECT t.program_id, t.kode_toko, p.principal, p.dari, least(p.sampai, (p.dihentikan_pada AT TIME ZONE 'Asia/Makassar')::date) AS sampai, p.barang, p.satuan FROM program_toko_peserta t JOIN program_toko p ON p.id = t.program_id
-                WHERE t.dikeluarkan_pada IS NULL AND t.program_id = ANY(${sql.param(dariFaktur)}::uuid[]) ${saring}),
+        dariFaktur.length === 0 ? [] : baca<F>(sql`WITH t AS MATERIALIZED (SELECT t.program_id, t.kode_toko, p.jenis, p.principal, p.dari, ${MASA_AKHIR} AS sampai, p.barang, p.satuan FROM program_toko_peserta t JOIN program_toko p ON p.id = t.program_id
+                WHERE t.dikeluarkan_pada IS NULL AND t.program_id = ANY(${sql.param(dariFaktur.map((p) => p.id))}::uuid[]) ${saring}),
             c AS MATERIALIZED (SELECT DISTINCT "customerNo" AS no, ${kodeDasar(sql`"customerNo"`)} AS kode FROM customer WHERE ${kodeDasar(sql`"customerNo"`)} IN (SELECT kode_toko FROM t)),
             i AS MATERIALIZED (SELECT no, CASE WHEN upper(btrim(unit1_name)) IN ${KARTON} THEN 1 WHEN upper(btrim(unit2_name)) IN ${KARTON} THEN nullif(ratio2, 0) WHEN upper(btrim(unit3_name)) IN ${KARTON} THEN nullif(ratio3, 0)
-                WHEN upper(btrim(unit4_name)) IN ${KARTON} THEN nullif(ratio4, 0) WHEN upper(btrim(unit5_name)) IN ${KARTON} THEN nullif(ratio5, 0) END AS isi FROM item)
-            SELECT t.program_id::text AS "programId", t.kode_toko AS kode, coalesce(sum(CASE t.satuan WHEN 'RP' THEN o.dpp * ${1 + PPN}::numeric WHEN 'KRT' THEN o.qty / i.isi::numeric ELSE o.qty END), 0)::float8 AS realisasi,
-                (count(DISTINCT o.item_no) FILTER (WHERE o.dpp > 0))::int AS barang, ${TGL(sql`min(o.tanggal) FILTER (WHERE o.dpp > 0)`)} AS pertama, (count(DISTINCT o.item_no) FILTER (WHERE t.satuan = 'KRT' AND i.isi IS NULL))::int AS "tanpaIsi"
-            FROM t JOIN c ON c.kode = t.kode_toko JOIN omzet_barang_hari o ON o.customer_no = c.no AND o.tanggal BETWEEN t.dari AND t.sampai AND ${P(sql`o.cabang`)} = t.principal AND (cardinality(t.barang) = 0 OR o.item_no = ANY(t.barang))
-                LEFT JOIN i ON i.no = o.item_no GROUP BY 1, 2`),
+                WHEN upper(btrim(unit4_name)) IN ${KARTON} THEN nullif(ratio4, 0) WHEN upper(btrim(unit5_name)) IN ${KARTON} THEN nullif(ratio5, 0) END AS isi FROM item),
+            r AS MATERIALIZED (SELECT t.program_id, t.kode_toko, t.satuan, t.barang AS pilih, b.barang FROM t JOIN c ON c.kode = t.kode_toko JOIN sales_return r ON r.customer_no = c.no AND ${RETUR_IKUT(sql`t.principal`, sql`t.dari`, sql`t.sampai`, awal, akhir)} ${RETUR_ISI} WHERE t.jenis = 'pembelian'),
+            o AS (SELECT t.program_id, t.kode_toko, t.satuan, o.item_no, o.dpp, o.qty, o.tanggal, false AS retur
+                FROM t JOIN c ON c.kode = t.kode_toko JOIN omzet_barang_hari o ON o.customer_no = c.no AND o.tanggal BETWEEN t.dari AND t.sampai AND ${P(sql`o.cabang`)} = t.principal AND (cardinality(t.barang) = 0 OR o.item_no = ANY(t.barang))
+                UNION ALL SELECT r.program_id, r.kode_toko, r.satuan, e.no, -e.dpp, -e.qty, NULL, true FROM r CROSS JOIN LATERAL jsonb_to_recordset(r.barang) AS e(no text, dpp numeric, qty numeric) WHERE cardinality(r.pilih) = 0 OR e.no = ANY(r.pilih)),
+            v AS (SELECT o.*, i.isi, CASE o.satuan WHEN 'RP' THEN o.dpp * ${1 + PPN}::numeric WHEN 'KRT' THEN o.qty / i.isi::numeric ELSE o.qty END AS nilai FROM o LEFT JOIN i ON i.no = o.item_no),
+            h AS (SELECT program_id, kode_toko, sum(nilai) AS realisasi, -sum(nilai) FILTER (WHERE retur) AS retur, count(DISTINCT item_no) FILTER (WHERE dpp > 0) AS barang, min(tanggal) FILTER (WHERE dpp > 0) AS pertama, count(DISTINCT item_no) FILTER (WHERE satuan = 'KRT' AND isi IS NULL) AS tanpa FROM v GROUP BY 1, 2),
+            n AS (SELECT program_id, kode_toko, count(*) AS belum FROM r WHERE barang IS NULL GROUP BY 1, 2)
+            SELECT program_id::text AS "programId", kode_toko AS kode, coalesce(h.realisasi, 0)::float8 AS realisasi, coalesce(h.retur, 0)::float8 AS retur, coalesce(h.barang, 0)::int AS barang, ${TGL(sql`h.pertama`)} AS pertama, coalesce(h.tanpa, 0)::int AS "tanpaIsi", coalesce(n.belum, 0)::int AS "returBelum"
+            FROM h FULL JOIN n USING (program_id, kode_toko)`),
     ]);
     const per = new Map(program.map((p) => [p.id, p])), beli = new Map(faktur.map((f) => [`${f.programId}|${f.kode}`, f]));
     return toko.map((t) => {
         const p = per.get(t.programId)!, f = beli.get(`${t.programId}|${t.kode}`), m = masa(p);
-        return { ...t, masa: m, realisasi: f?.realisasi ?? 0, barangDibeli: f?.barang ?? 0, pertama: f?.pertama ?? null, tanpaIsi: f?.tanpaIsi ?? 0, status: statusToko(p, m, { bukti: t.bukti?.status ?? null, realisasi: f?.realisasi, target: p.target }, hariIni) };
+        return { ...t, masa: m, realisasi: f?.realisasi ?? 0, barangDibeli: f?.barang ?? 0, pertama: f?.pertama ?? null, tanpaIsi: f?.tanpaIsi ?? 0, retur: f?.retur ?? 0, returBelum: f?.returBelum ?? 0, status: statusToko(p, m, { bukti: t.bukti?.status ?? null, realisasi: f?.realisasi, target: p.target }, hariIni) };
     });
 }
 
@@ -95,16 +108,14 @@ export async function rincianProgram(id: string, masa: string | null, a: Akun, h
         p.dihentikan_nama AS "dihentikanNama", p.dihentikan_sebab AS "dihentikanSebab" FROM program_toko p WHERE p.id = ${id}::uuid AND ${dalam(a.divisi)}`);
     if (!p) return tolak(404, TIDAK_ADA);
     const semua = daftarMasa(p, hariIni), pakai = masa !== null && semua.includes(masa) ? masa : masaKini(p, hariIni);
-    const [toko, riwayat, tunggu, retur, awal] = await Promise.all([
+    const [toko, riwayat, tunggu, awal] = await Promise.all([
         nilai([p], () => pakai, a.id, hariIni),
         baca<{ id: number; aksi: string; kode: string; isi: string; nama: string; pada: string }>(sql`SELECT id::int AS id, aksi, kode_toko AS kode, isi, nama, ${JAM(sql`pada`)} AS pada FROM program_toko_event WHERE program_id = ${id}::uuid ORDER BY program_toko_event.id DESC LIMIT 100`),
         baca<{ masa: string; n: number }>(sql`SELECT masa, count(*)::int AS n FROM program_toko_bukti WHERE program_id = ${id}::uuid AND status = 'menunggu' GROUP BY 1`),
-        p.jenis !== "pembelian" ? [] : baca<{ n: number }>(sql`SELECT count(*)::int AS n FROM sales_return r WHERE ${kodeDasar(sql`r.customer_no`)} IN (SELECT kode_toko FROM program_toko_peserta WHERE program_id = ${id}::uuid AND dikeluarkan_pada IS NULL)
-            AND r.trans_date ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' AND to_date(r.trans_date, 'DD/MM/YYYY') BETWEEN ${p.dari}::date AND ${p.sampai}::date AND r.number NOT LIKE 'RSJ%' AND ${divisiRetur(sql`r.number`)} = ${p.principal}`),
         p.jenis !== "pembelian" ? [] : baca<{ t: string | null }>(sql`SELECT ${TGL(sql`min(tanggal)`)} AS t FROM omzet_hari_status`),
     ]);
     return { program: p, masa: pakai, semuaMasa: semua.map((m) => ({ masa: m, menunggu: tunggu.find((t) => t.masa === m)?.n ?? 0 })), toko: toko.map((t) => ({ ...t, bisaKirim: a.kelola && bolehKirim(p, pakai, t.bukti?.status ?? null, "kantor", hariIni) === null,
-        bisaPeriksa: t.bukti?.status === "menunggu" && a.periksa && !t.bukti.milikSaya, bisaTolak: t.bukti !== null && t.bukti.status !== "ditolak" && a.periksa && !t.bukti.milikSaya })), riwayat, returSelama: retur[0]?.n ?? 0,
+        bisaPeriksa: t.bukti?.status === "menunggu" && a.periksa && !t.bukti.milikSaya, bisaTolak: t.bukti !== null && t.bukti.status !== "ditolak" && a.periksa && !t.bukti.milikSaya })), riwayat,
         /** Tanggal faktur paling awal yang terhitung, bila sesudah programnya mulai (hari tanpa faktur, atau datanya belum dilengkapi hitungan malam). */
         fakturDari: awal[0]?.t && awal[0].t > p.dari ? awal[0].t : null, bisaKelola: a.kelola && !p.dihentikan };
 }
@@ -117,6 +128,13 @@ export async function programToko(kode: string, divisi: readonly string[] | null
         WHERE p.dihentikan_pada IS NULL AND ${dalam(divisi)} AND p.sampai >= ${hariIni}::date - ${lewat}::int AND p.dari <= ${hariIni}::date + 7 ORDER BY p.sampai, p.nomor LIMIT 50`);
     const t = new Map((await nilai(p, (x) => masaKini(x, hariIni), saya, hariIni, [kode])).map((x) => [x.programId, x]));
     return p.flatMap((x) => { const toko = t.get(x.id); return toko ? [{ ...x, toko: { ...toko, bukti: toko.bukti && { ...toko.bukti, mirip: "" } } }] : []; });
+}
+/** Retur toko peserta target pembelian yang barangnya belum terbaca atau sudah berubah nilainya, terbaru dulu. Diisi lib/form-kontrol/omzet-segar. */
+export async function returBelumTerbaca(hariIni: string): Promise<number[]> {
+    const dihitung = sql`p.jenis = 'pembelian' AND p.sampai >= ${hariIni}::date - ${SIMPAN_HARI}::int`, [m] = await baca<{ awal: string | null; akhir: string }>(sql`SELECT ${TGL(sql`min(p.dari)`)} AS awal, ${TGL(sql`max(p.sampai)`)} AS akhir FROM program_toko p WHERE ${dihitung}`);
+    if (!m.awal) return [];
+    return (await baca<{ id: number }>(sql`SELECT DISTINCT r.id::float8 AS id FROM program_toko p JOIN program_toko_peserta t ON t.program_id = p.id AND t.dikeluarkan_pada IS NULL JOIN customer c ON ${kodeDasar(sql`c."customerNo"`)} = t.kode_toko
+        JOIN sales_return r ON r.customer_no = c."customerNo" AND ${RETUR_IKUT(sql`p.principal`, sql`p.dari`, MASA_AKHIR, m.awal, m.akhir)} ${RETUR_ISI} WHERE ${dihitung} AND b.retur_id IS NULL ORDER BY 1 DESC`)).map((x) => x.id);
 }
 /** Berapa program yang masih menunggu tindakan Sales di tiap toko rute (Q1110). Sekali baca untuk seluruh rute. */
 export async function perluProgram(custCodes: readonly string[], principle: string, hariIni: string): Promise<(custCode: string) => number> {
