@@ -6,7 +6,7 @@
 import { sql } from "drizzle-orm";
 import { GUDANG_STOK, rasioSatuan } from "@/lib/order-cabang";
 import { HARI, URUT_PERSEDIAAN, aturanBarang, bulat, keadaanTanggal, nilaiPersediaan, prioritasHitung, type Aturan, type Lot, type Persediaan } from "./aturan";
-import { masalahSql, stokSql } from "./cermin";
+import { koreksiSql, stokSql } from "./cermin";
 import { baris, daftarAturan, daftarBarcode, isiGudang, muatBarang, teksJumlah, tolak, type Aktor, type BarisIsi, type Tolak } from "./db";
 
 type Laku = { laku: number; hari: number; akhir: string; dpp: number };
@@ -23,7 +23,7 @@ export function siapkanLaku(paksa = false): Promise<Map<string, Laku>> {
     return ini.isi;
 }
 
-type Bahan = { no: string; nama: string; divisi: string; kategori: string; rasio: Record<string, number>; stok: number; masalah: number; baru: boolean; lot: Lot[]; terakhir: string | null; selisih: boolean; dihitung: boolean };
+type Bahan = { no: string; nama: string; divisi: string; kategori: string; rasio: Record<string, number>; stok: number; koreksi: number; baru: boolean; lot: Lot[]; terakhir: string | null; selisih: boolean; dihitung: boolean };
 /** Semua barang yang berstok, minus, atau punya catatan di gudang ini. */
 async function bahan(gudang: string): Promise<Bahan[]> {
     const no = sql.raw("brg.no"); // bukan "i": stokSql memakai nama itu di dalamnya
@@ -32,7 +32,7 @@ async function bahan(gudang: string): Promise<Bahan[]> {
         l AS (SELECT item_no, jsonb_agg(jsonb_build_object('id', id, 'sisa', sisa, 'kedaluwarsa', kedaluwarsa, 'masuk', masuk)) AS lot FROM gudang_isi WHERE gudang = ${gudang} AND NOT tutup AND sisa > 0 GROUP BY 1),
         h AS (SELECT DISTINCT ON (b.item_no) b.item_no, (SELECT max(c.pada) FROM gudang_hitung_catat c WHERE c.hitung_id = b.hitung_id AND c.item_no = b.item_no) AS pada, coalesce(b.selisih, 0) <> 0 AS selisih FROM gudang_hitung_barang b JOIN gudang_hitung x ON x.id = b.hitung_id
             WHERE x.gudang = ${gudang} AND b.status IN ('cocok', 'beda', 'dijelaskan', 'disetujui', 'tercatat') ORDER BY b.item_no, 2 DESC NULLS LAST)
-        SELECT s.*, upper(btrim(coalesce(b.name, ''))) AS divisi, upper(btrim(coalesce(k.kategori, ''))) AS kategori, l.lot, ${masalahSql(gudang, sql.raw("s.no"))} AS masalah, (h.pada AT TIME ZONE 'Asia/Makassar')::date::text AS terakhir, coalesce(h.selisih, false) AS selisih,
+        SELECT s.*, upper(btrim(coalesce(b.name, ''))) AS divisi, upper(btrim(coalesce(k.kategori, ''))) AS kategori, l.lot, ${koreksiSql(gudang, sql.raw("s.no"))} AS koreksi, (h.pada AT TIME ZONE 'Asia/Makassar')::date::text AS terakhir, coalesce(h.selisih, false) AS selisih,
             EXISTS (SELECT 1 FROM gudang_lpb p WHERE p.item_no = s.no AND p.gudang = ${gudang} AND p.tanggal > (now() AT TIME ZONE 'Asia/Makassar')::date - ${HARI.baru}::int) AS baru,
             EXISTS (SELECT 1 FROM gudang_hitung_barang y JOIN gudang_hitung x ON x.id = y.hitung_id WHERE x.gudang = ${gudang} AND x.status = 'berjalan' AND y.item_no = s.no) AS dihitung
         FROM s LEFT JOIN branch b ON b.id = s.branch_id LEFT JOIN barang_katalog k ON k.item_no = s.no LEFT JOIN l ON l.item_no = s.no LEFT JOIN h ON h.item_no = s.no WHERE s.stok <> 0 OR l.lot IS NOT NULL`);
@@ -50,7 +50,7 @@ export async function persediaan(gudang: string, hariIni: string): Promise<Hasil
     for (const b of semua) {
         const n = nilaiBarang(b, laku, aturan, gudang, hariIni), t = (x: number) => teksJumlah(x, b)!;
         if (n.masalah.length) rows.push({ itemNo: b.no, nama: b.nama, divisi: b.divisi, masalah: n.masalah, stok: t(b.stok), cukupHari: n.cukupHari, akhir: laku.get(b.no)?.akhir ?? null, tanggal: n.tanggal, jumlahTanggal: n.jumlahTanggal ? t(n.jumlahTanggal) : "", takHabis: n.takHabis ? t(n.takHabis) : "" });
-        const kurang = bulat(b.stok - b.masalah - b.lot.filter((l) => l.kedaluwarsa).reduce((x, l) => x + l.sisa, 0));
+        const kurang = bulat(b.stok + b.koreksi - b.lot.filter((l) => l.kedaluwarsa).reduce((x, l) => x + l.sisa, 0));
         if (aturanBarang(aturan, b.divisi, b.kategori).wajibTanggal && kurang > 0) belumTanggal.push({ itemNo: b.no, nama: b.nama, divisi: b.divisi, kurang: t(kurang) });
     }
     const urut = (r: BarisPersediaan) => Math.min(...r.masalah.map((m) => URUT_PERSEDIAAN.indexOf(m)));

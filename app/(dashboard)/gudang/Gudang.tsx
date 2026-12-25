@@ -46,9 +46,9 @@ export default function Gudang({ bagianAwal, gudangAwal, barangAwal }: { bagianA
                 </div>}
             </header>
             {teks && <MessageStrip tone="pos" onClose={() => setTeks("")}>{teks}</MessageStrip>}
-            <Tunggu load={load} ulang={ulang} label="Isi gudang" />
+            <Tunggu load={bagian === "kerja" && d?.untuk !== ini ? { ...load, data: undefined } : load} ulang={ulang} label="Isi gudang" />
             {d && <div key={ini}>
-                {bagian === "kerja" && <Kerja tugas={d.untuk === ini ? d.tugas : null} onBuka={pindah} />}
+                {bagian === "kerja" && d.untuk === ini && <Kerja tugas={d.tugas} onBuka={pindah} />}
                 {bagian === "datang" && <Datang {...dasar} />}
                 {bagian === "rak" && <RakIsi {...dasar} />}
                 {bagian === "masalah" && <Masalah {...dasar} />}
@@ -58,14 +58,13 @@ export default function Gudang({ bagianAwal, gudangAwal, barangAwal }: { bagianA
                 {bagian === "barang" && <Barang key={no} {...dasar} awal={no} onBarang={(x) => { setNo(x); alamat("barang", gudang, x); }} />}
                 {bagian === "barcode" && <Atur {...dasar} />}
             </div>}
-            {lanjut && <ConfirmDialog open onClose={() => setLanjut(null)} title="Tinggalkan isian ini?" description="Yang sudah diisi belum disimpan dan akan hilang." confirmLabel="Tinggalkan" cancelLabel="Lanjut mengisi" tone="negative" onConfirm={() => { setLanjut(null); lanjut(); }} />}
+            {/* Selalu terpasang: saat ditutup, fokus kembali ke isian yang ditinggalkan. */}
+            <ConfirmDialog open={lanjut !== null} onClose={() => setLanjut(null)} title="Tinggalkan isian ini?" description="Yang sudah diisi belum disimpan dan akan hilang." confirmLabel="Tinggalkan" cancelLabel="Lanjut mengisi" tone="negative" onConfirm={() => { setLanjut(null); lanjut?.(); }} />
         </div>
     );
 }
 
-/** `tugas` null = pekerjaan gudang ini sedang dimuat. */
-function Kerja({ tugas, onBuka }: { tugas: Tugas[] | null; onBuka: (b: Bagian) => void }) {
-    if (!tugas) return <p role="status">Memuat pekerjaan gudang ini…</p>;
+function Kerja({ tugas, onBuka }: { tugas: Tugas[]; onBuka: (b: Bagian) => void }) {
     return (
         <Section title="Perlu dikerjakan" subtitle={tugas.length ? "Menurut izin akun Anda, di gudang ini" : undefined}>
             {tugas.length === 0 ? <EmptyState title="Tidak ada yang menunggu Anda di gudang ini" message="Pekerjaan baru muncul di sini. Bagian lain tetap bisa dibuka dari tombol di atas." />

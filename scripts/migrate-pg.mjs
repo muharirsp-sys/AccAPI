@@ -3336,21 +3336,20 @@ DO $pt$ BEGIN
           batch       text NOT NULL DEFAULT '',
           jumlah      numeric(18,4),
           sisa        numeric(18,4),
-          resmi       boolean NOT NULL DEFAULT true,
-          resmi_pada  timestamptz,
           tutup       boolean NOT NULL DEFAULT false,
+          lepas       boolean NOT NULL DEFAULT false,
           masuk       date NOT NULL,
           sumber      text NOT NULL,
-          sumber_id   uuid,
+          datang_id   uuid,
           oleh_id     text NOT NULL,
           oleh_nama   text NOT NULL,
           pada        timestamptz NOT NULL,
           kirim_id    uuid,
           CONSTRAINT gudang_isi_isi CHECK (sumber IN ('datang', 'hitung', 'periksa', 'letak') AND (jumlah IS NULL) = (sisa IS NULL) AND (jumlah IS NULL OR (jumlah > 0 AND sisa BETWEEN 0 AND jumlah))
-              AND (jumlah IS NOT NULL OR (sumber = 'letak' AND rak_id IS NOT NULL)) AND (resmi OR (sumber_id IS NOT NULL AND sisa = jumlah)))
+              AND (jumlah IS NOT NULL OR (sumber = 'letak' AND rak_id IS NOT NULL)) AND (NOT lepas OR (tutup AND datang_id IS NOT NULL AND sisa > 0)))
       );
       CREATE INDEX IF NOT EXISTS idx_gudang_isi ON gudang_isi (gudang, item_no) WHERE NOT tutup;
-      CREATE INDEX IF NOT EXISTS idx_gudang_isi_sumber ON gudang_isi (sumber_id) WHERE sumber_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_gudang_isi_datang ON gudang_isi (datang_id) WHERE datang_id IS NOT NULL;
       CREATE UNIQUE INDEX IF NOT EXISTS uq_gudang_isi_kirim ON gudang_isi (kirim_id) WHERE kirim_id IS NOT NULL;
       CREATE TABLE IF NOT EXISTS gudang_masalah (
           id            uuid PRIMARY KEY,
@@ -3364,7 +3363,6 @@ DO $pt$ BEGIN
           catatan       text NOT NULL DEFAULT '',
           foto          text,
           datang_id     uuid,
-          resmi         boolean NOT NULL DEFAULT true,
           status        text NOT NULL DEFAULT 'menunggu',
           lapor_id      text NOT NULL,
           lapor_nama    text NOT NULL,
@@ -3507,6 +3505,7 @@ DO $pt$ BEGIN
           jumlah      numeric(18,4) NOT NULL,
           po          text NOT NULL DEFAULT '',
           dibaca_pada timestamptz NOT NULL,
+          berubah_pada timestamptz NOT NULL,
           CONSTRAINT gudang_lpb_pkey PRIMARY KEY (lpb_id, baris_id)
       );
       CREATE INDEX IF NOT EXISTS idx_gudang_lpb_tanggal ON gudang_lpb (tanggal, gudang);

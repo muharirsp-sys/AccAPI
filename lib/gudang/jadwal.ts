@@ -1,7 +1,7 @@
 /*
  * Tujuan: Jadwal gudang: tiap 10 menit sisa per tanggal mengikuti stok dan barang datang dicarikan LPB-nya; tiap 3 jam LPB, pindah gudang, serta penyesuaian dan retur pembelian yang ditunggu dibaca ulang; semalam sekali stok gudang lain.
  * Caller: instrumentation.ts. Uji: ./gudang-pg.test.ts (putaranGudang). Dependensi: ./cermin, ./hitung, ./persediaan, lib/accurate-session. Main Functions: putaranGudang, mulaiJadwalGudang.
- * Side Effects: lihat ./cermin; sync_state('gudang_dokumen', 'gudang_stok').
+ * Side Effects: lihat ./cermin; sync_state('gudang_dokumen', 'gudang_stok'; per gudang 'gudang_stok:<nama>' ditulis ./cermin).
  */
 import { sql } from "drizzle-orm";
 import { hariIniWita } from "@/lib/accurate-baca";
@@ -10,14 +10,12 @@ import { db } from "@/lib/db";
 import { tambahHari } from "@/lib/form-kontrol/saran-stok";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { HARI } from "./aturan";
-import { bacaStokGudang, cocokkanLpb, cocokkanPindah, ikutiLpb, ikutiPindah, ikutiSementara, ikutiStok } from "./cermin";
+import { bacaStokGudang, cocokkanLpb, cocokkanPindah, ikutiLpb, ikutiPindah, ikutiSementara, ikutiStok, tandai } from "./cermin";
 import { cocokkanDokumen } from "./hitung";
 import { siapkanLaku } from "./persediaan";
 
 const JEDA_MS = 10 * 60_000, JEDA_COCOK_MS = 3 * 3_600_000;
 const terakhir = async (modul: string) => { const { rows: [s] } = await db.execute(sql`SELECT last_sync_timestamp AS t FROM sync_state WHERE module = ${modul}`); return Date.parse(String(s?.t ?? "")) || 0; };
-const tandai = (modul: string, mulai: number) => db.execute(sql`INSERT INTO sync_state (module, last_sync_timestamp, status, updated_at) VALUES (${modul}, ${new Date(mulai).toISOString()}, 'idle', now())
-    ON CONFLICT (module) DO UPDATE SET last_sync_timestamp = excluded.last_sync_timestamp, status = 'idle', updated_at = now()`);
 export async function putaranGudang(kini = Date.now()): Promise<void> {
     await ikutiSementara();
     await ikutiLpb();
@@ -33,13 +31,13 @@ export async function putaranGudang(kini = Date.now()): Promise<void> {
     if (kini - dokumen >= JEDA_COCOK_MS) {
         const dari = tambahHari(hariIniWita(), -(dokumen ? HARI.lpb : HARI.lpbAwal)), lpb = await cocokkanLpb(a.creds, dari), pindah = await cocokkanPindah(a.creds, dokumen ? dari : tambahHari(hariIniWita(), -365));
         console.log(`[gudang] ${lpb.dokumen} LPB (${lpb.gagal} gagal) dan ${pindah.dokumen} pindah gudang (${pindah.gagal} gagal) dicocokkan`);
-        if (lpb.gagal <= lpb.dokumen / 2 && pindah.gagal <= pindah.dokumen / 2) await tandai("gudang_dokumen", kini);
+        if (lpb.gagal <= lpb.dokumen / 2 && pindah.gagal <= pindah.dokumen / 2) await tandai("gudang_dokumen", new Date(kini).toISOString());
         await ikutiLpb();
         await ikutiPindah();
         const dok = await cocokkanDokumen(a.creds);
         if (dok.dokumen) console.log(`[gudang] ${dok.dokumen} penyesuaian dan retur pembelian dicocokkan (${dok.gagal} gagal)`);
     }
-    if (bacaStok) { const h = await bacaStokGudang(a.creds); await tandai("gudang_stok", kini); console.log(`[gudang] stok ${h.gudang} gudang lain dibaca (${h.gagal} gagal): ${h.barang} barang berisi`); }
+    if (bacaStok) { const h = await bacaStokGudang(a.creds); await tandai("gudang_stok", new Date(kini).toISOString()); console.log(`[gudang] stok ${h.gudang} gudang lain dibaca (${h.gagal} gagal): ${h.barang} barang berisi`); }
 }
 const g = globalThis as { __jadwalGudang?: ReturnType<typeof setInterval>; __gudangJalan?: boolean };
 /** Tiap 10 menit: sisa mengikuti stok dan pasangan LPB dicari; dokumen Accurate dibaca ulang tiap 3 jam. */

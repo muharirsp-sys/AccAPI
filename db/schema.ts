@@ -823,17 +823,16 @@ export const gudangIsi = pgTable("gudang_isi", {
     batch: text("batch").notNull().default(""),
     jumlah: banyak("jumlah"),
     sisa: banyak("sisa"),
-    resmi: boolean("resmi").notNull().default(true),
-    resmiPada: waktu("resmi_pada"),
     tutup: boolean("tutup").notNull().default(false),
+    lepas: boolean("lepas").notNull().default(false),
     masuk: date("masuk").notNull(),
     sumber: text("sumber").$type<"datang" | "hitung" | "periksa" | "letak">().notNull(),
-    sumberId: uuid("sumber_id"),
+    datangId: uuid("datang_id"),
     olehId: text("oleh_id").notNull(),
     olehNama: text("oleh_nama").notNull(),
     pada: waktu("pada").notNull(),
     kirimId: uuid("kirim_id"),
-}, (t) => [index("idx_gudang_isi").on(t.gudang, t.itemNo).where(sql`NOT ${t.tutup}`), index("idx_gudang_isi_sumber").on(t.sumberId).where(sql`${t.sumberId} IS NOT NULL`), uniqueIndex("uq_gudang_isi_kirim").on(t.kirimId).where(sql`${t.kirimId} IS NOT NULL`)]);
+}, (t) => [index("idx_gudang_isi").on(t.gudang, t.itemNo).where(sql`NOT ${t.tutup}`), index("idx_gudang_isi_datang").on(t.datangId).where(sql`${t.datangId} IS NOT NULL`), uniqueIndex("uq_gudang_isi_kirim").on(t.kirimId).where(sql`${t.kirimId} IS NOT NULL`)]);
 export const gudangMasalah = pgTable("gudang_masalah", {
     id: uuid("id").primaryKey(),
     gudang: text("gudang").notNull(),
@@ -846,7 +845,6 @@ export const gudangMasalah = pgTable("gudang_masalah", {
     catatan: text("catatan").notNull().default(""),
     foto: text("foto"),
     datangId: uuid("datang_id"),
-    resmi: boolean("resmi").notNull().default(true),
     status: text("status").$type<StatusMasalah>().notNull().default("menunggu"),
     laporId: text("lapor_id").notNull(),
     laporNama: text("lapor_nama").notNull(),
@@ -967,6 +965,7 @@ export const gudangLpb = pgTable("gudang_lpb", {
     jumlah: banyak("jumlah").notNull(),
     po: text("po").notNull().default(""),
     dibacaPada: waktu("dibaca_pada").notNull(),
+    berubahPada: waktu("berubah_pada").notNull(),
 }, (t) => [primaryKey({ name: "gudang_lpb_pkey", columns: [t.lpbId, t.barisId] }), index("idx_gudang_lpb_tanggal").on(t.tanggal, t.gudang), index("idx_gudang_lpb_barang").on(t.itemNo, t.tanggal)]);
 /** Cermin pindah gudang Accurate (dokumen pengirimannya saja). */
 export const gudangPindah = pgTable("gudang_pindah", {

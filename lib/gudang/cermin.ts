@@ -3,10 +3,10 @@
  *   turun mengikuti stok, barang datang dinilai menurut LPB-nya (juga saat LPB itu diubah atau dihapus), barang sementara yang sudah punya kode disambungkan, dan barang tidak layak yang sudah keluar ditutup.
  * Caller: app/api/webhook/accurate/route.ts (segarkanLpb, segarkanPindah, segarkanReturBeli, simpanStokGudang), ./jadwal, ./datang, ./hitung, ./db. Uji: ./cermin.test.ts, ./gudang-pg.test.ts.
  * Dependensi: lib/accurate-baca, lib/sync (fetchAccurate), lib/pemulihan/jejak, ./aturan. Main Functions: barisLpb, barisPindah, segarkanLpb, segarkanPindah, segarkanReturBeli, simpanStokGudang,
- *   cocokkanLpb, cocokkanPindah, bacaStokGudang, ikutiStok, ikutiSementara, nilaiLpb, ikutiLpb, ikutiPindah, tutupKeluar.
+ *   cocokkanLpb, cocokkanPindah, bacaStokGudang, belumStokSql, koreksiSql, masalahDiStok, ikutiStok, ikutiSementara, rapikanDatang, nilaiLpb, ikutiLpb, ikutiPindah, tutupKeluar.
  * Side Effects: HTTP GET Accurate; tulis gudang_lpb, gudang_pindah, gudang_stok, gudang_isi, gudang_masalah, gudang_datang(_barang), kontrol_audit_log. Tidak menulis ke Accurate.
  */
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { gudangDatang, gudangDatangBarang, gudangIsi, gudangLpb, gudangMasalah, gudangPindah } from "@/db/schema";
 import { db } from "@/lib/db";
 import { ambil, daftar, keAccurate, type Obj } from "@/lib/accurate-baca";
@@ -16,7 +16,7 @@ import { tulisJejak } from "@/lib/pemulihan/jejak";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { fetchAccurate, type AccurateCredentials } from "@/lib/sync";
 import type { StokGudangWebhook } from "@/lib/accurate-webhook";
-import { GUDANG_RUSAK, bandingLpb, bulat, keluarDokumen, lpbCocok, pilihKeluar, pilihLpb, susut, type BarisPindah, type StatusDatang, type TujuanMasalah } from "./aturan";
+import { GUDANG_RUSAK, HARI, TANPA_DOKUMEN, bandingLpb, bulat, keluarDokumen, lpbCocok, pilihKeluar, pilihLpb, susut, type BarisPindah, type Lot, type StatusDatang, type TujuanMasalah } from "./aturan";
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export const iso = (d: unknown) => /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(d ?? ""))?.slice(1).reverse().join("-") ?? null;
@@ -25,7 +25,7 @@ const isi = (o: unknown, ...k: string[]) => { for (const x of k) { const t = Str
 export const kunciBarang = (tx: Tx, gudang: string, itemNo: string) => tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('gudang:' || ${gudang}::text), hashtext(${itemNo}::text))`);
 
 // ---------------------------------------------------------------- LPB
-type BarisLpb = Omit<typeof gudangLpb.$inferInsert, "dibacaPada">;
+type BarisLpb = Omit<typeof gudangLpb.$inferInsert, "dibacaPada" | "berubahPada">;
 /** detail.do faktur pembelian -> barang per baris, satuan dasar. Uang muka dan baris jasa tidak punya gudang, jadi tidak ikut. null = bentuknya tidak dikenal. */
 export function barisLpb(d: Obj): BarisLpb[] | null {
     const tanggal = iso(d.transDate), nomor = isi(d, "number"), lpbId = Number(d.id);
@@ -43,8 +43,9 @@ async function gantiLpb(id: number, baris: readonly BarisLpb[], dibaca: Date): P
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('gudang_lpb'), ${id % 2_147_483_647}::int)`);
         const { rows: [baru] } = await tx.execute(sql`SELECT 1 FROM gudang_lpb WHERE lpb_id = ${id} AND dibaca_pada > ${dibaca.toISOString()}::timestamptz LIMIT 1`);
         if (baru) return;
-        await tx.delete(gudangLpb).where(eq(gudangLpb.lpbId, id));
-        if (baris.length) await tx.insert(gudangLpb).values(baris.map((b) => ({ ...b, dibacaPada: dibaca })));
+        const lama = await tx.delete(gudangLpb).where(eq(gudangLpb.lpbId, id)).returning(), inti = (x: readonly BarisLpb[]) => x.map((b) => [b.barisId, b.nomor, b.tanggal, b.gudang, b.itemNo, b.jumlah].join("|")).sort().join(), sama = inti(lama) === inti(baris);
+        if (baris.length) await tx.insert(gudangLpb).values(baris.map((b) => ({ ...b, dibacaPada: dibaca, berubahPada: sama ? lama[0].berubahPada : dibaca })));
+        if (sama) return;
         await kunciDatang(tx);
         const [d] = await tx.select().from(gudangDatang).where(eq(gudangDatang.lpbId, id)).for("update");
         if (d) await nilaiLpb(tx, d);
@@ -138,7 +139,9 @@ export async function simpanStokGudang(stok: readonly StokGudangWebhook[]): Prom
     }
     return berubah;
 }
-/** Semua gudang aktif selain gudang utama, sekali semalam (±45 halaman per gudang). Satu gudang yang gagal tidak menahan yang lain; ia dibaca lagi malam berikutnya, dan webhook tetap menyegarkannya. */
+export const tandai = (modul: string, mulai: string, x: Pick<Tx, "execute"> = db) => x.execute(sql`INSERT INTO sync_state (module, last_sync_timestamp, status, updated_at) VALUES (${modul}, ${mulai}, 'idle', now())
+    ON CONFLICT (module) DO UPDATE SET last_sync_timestamp = excluded.last_sync_timestamp, status = 'idle', updated_at = now()`);
+/** Semua gudang aktif selain gudang utama, sekali semalam (±45 halaman per gudang). Satu gudang yang gagal tidak menahan yang lain; tandanya tidak maju (jadi catatannya belum dipotong) dan ia dibaca lagi malam berikutnya. */
 export async function bacaStokGudang(creds: AccurateCredentials): Promise<{ gudang: number; barang: number; gagal: number }> {
     const semua = (await daftar(creds, "/warehouse/list.do", { fields: "id,name,suspended" })).filter((g) => g.suspended !== true).map((g) => isi(g, "name")).filter((n) => n && n !== GUDANG_STOK);
     let barang = 0, gagal = 0;
@@ -148,6 +151,7 @@ export async function bacaStokGudang(creds: AccurateCredentials): Promise<{ guda
             await tx.execute(sql`INSERT INTO gudang_stok (gudang, item_no, jumlah, dibaca_pada) SELECT ${gudang}, x.no, x.n, ${mulai}::timestamptz FROM jsonb_to_recordset(${JSON.stringify(rows.map((r) => ({ no: isi(r, "no"), n: r.quantity })))}::jsonb) AS x(no text, n numeric)
                 ON CONFLICT (gudang, item_no) DO UPDATE SET jumlah = excluded.jumlah, dibaca_pada = excluded.dibaca_pada WHERE gudang_stok.dibaca_pada <= excluded.dibaca_pada`);
             await tx.execute(sql`DELETE FROM gudang_stok WHERE gudang = ${gudang} AND dibaca_pada < ${mulai}::timestamptz`);
+            await tandai(`gudang_stok:${gudang}`, mulai, tx);
         });
         barang += rows.length;
     } catch (e) { gagal++; console.error(`[gudang] stok ${gudang} gagal dibaca: ${sebabGalat(e)}`); }
@@ -158,45 +162,68 @@ export async function bacaStokGudang(creds: AccurateCredentials): Promise<{ guda
 // ---------------------------------------------------------------- yang mengikuti
 /** Stok tiap barang di satu gudang menurut Accurate; null = belum terbaca. Gudang lain yang tidak punya baris = nol. */
 export const stokSql = (gudang: string, itemNo: ReturnType<typeof sql>) => (gudang === GUDANG_STOK ? sql`(SELECT max(i.quantity) FROM item i WHERE i.no = ${itemNo})` : sql`coalesce((SELECT s.jumlah FROM gudang_stok s WHERE s.gudang = ${gudang} AND s.item_no = ${itemNo}), 0)::float8`);
-/** Barang bermasalah yang masih ada di gudang dan sudah masuk stok Accurate: bukan stok layak jual. */
-export const masalahSql = (gudang: string, itemNo: ReturnType<typeof sql>) => sql`coalesce((SELECT sum(m.jumlah) FROM gudang_masalah m WHERE m.gudang = ${gudang} AND m.item_no = ${itemNo} AND m.resmi AND m.status IN ('menunggu', 'tidak_layak')), 0)::float8`;
-/** Barang layak jual yang sudah datang tetapi belum masuk stok Accurate. */
-export const belumResmiSql = (gudang: string, itemNo: ReturnType<typeof sql>) => sql`coalesce((SELECT sum(g.sisa) FROM gudang_isi g WHERE g.gudang = ${gudang} AND g.item_no = ${itemNo} AND NOT g.tutup AND NOT g.resmi), 0)::float8`;
-
-/** Semua stok gudang itu sudah dibaca ulang sesudah catatan ini menjadi stok; sebelum itu salinan stoknya bisa belum memuat barangnya. `gudang` = kolom nama gudang. */
-const sudahTerbaca = (gudang: string) => sql`coalesce(gudang_isi.resmi_pada, gudang_isi.pada) < (SELECT max(s.last_sync_timestamp::timestamptz) - interval '10 minutes' FROM sync_state s WHERE s.module = CASE WHEN ${sql.raw(gudang)} = ${GUDANG_STOK} THEN 'item_stock' ELSE 'gudang_stok' END)`;
+/** Satu barang di satu barang datang (`d` = gudang_datang): yang melebihi LPB-nya, yang sudah keluar tanpa dokumen, dan yang masih bermasalah. */
+const angkaDatang = (no: ReturnType<typeof sql>) => ({
+    lebih: sql`greatest(0, coalesce((SELECT sum(b1.baik + b1.masalah) FROM gudang_datang_barang b1 WHERE b1.datang_id = d.id AND b1.item_no = ${no}), 0) - coalesce((SELECT sum(l1.jumlah) FROM gudang_lpb l1 WHERE l1.lpb_id = d.lpb_id AND l1.gudang = d.gudang AND l1.item_no = ${no}), 0))`,
+    tanpa: sql`coalesce((SELECT sum(m1.jumlah) FROM gudang_masalah m1 WHERE m1.datang_id = d.id AND m1.item_no = ${no} AND m1.dokumen = ${TANPA_DOKUMEN}), 0)`,
+    buka: sql`coalesce((SELECT sum(m2.jumlah) FROM gudang_masalah m2 WHERE m2.datang_id = d.id AND m2.item_no = ${no} AND m2.status IN ('menunggu', 'tidak_layak')), 0)`,
+});
+/** Bagian catatan bermasalah `x` (gudang_masalah) dari barang datang `d` yang boleh ditutup tanpa dokumen Accurate: tidak tertulis di LPB. */
+export const tanpaLpbSql = () => { const a = angkaDatang(sql.raw("x.item_no")); return sql`(CASE WHEN d.status IN ('beda', 'tuntas') THEN least(x.jumlah, greatest(0, ${a.lebih} - ${a.tanpa})) ELSE 0 END)::float8`; };
 /**
- * Sisa tiap tanggal kedaluwarsa turun mengikuti stok. Pemotongannya tidak pernah dikembalikan, jadi hanya dilakukan bila pasti: catatan yang baru menunggu stoknya dibaca ulang, kelebihan
- * yang sudah dihitung menunggu dicatat di Accurate, dan barang bermasalah tidak ikut dikurangkan (stoknya turun sendiri begitu dokumennya dibuat).
+ * Barang yang ada di gudang tetapi belum ada di stok Accurate: yang datang melebihi LPB-nya, atau seluruhnya bila LPB-nya belum ada. Selalu dihitung dari catatan datang dan LPB, jadi ikut berubah
+ * sendiri saat LPB dibuat, diubah, atau dihapus. Barang datang yang sudah diselesaikan: hanya yang bermasalah dan belum keluar.
+ * LPB yang jumlahnya berbeda sudah menambah stok walau belum dipasangkan orang, jadi LPB barang yang sama sejak barangnya datang dikurangkan dulu. `terbanyak` = tanpa pengurangan itu.
  */
+export function belumStokSql(gudang: string, no: ReturnType<typeof sql>, terbanyak = false) {
+    const a = angkaDatang(no), n = sql`greatest(0, ${a.lebih} - ${a.tanpa})`, lpbLain = terbanyak ? sql`0` : sql`coalesce((SELECT sum(l3.jumlah) FROM gudang_lpb l3 WHERE l3.gudang = ${gudang} AND l3.item_no = ${no} AND NOT EXISTS (SELECT 1 FROM gudang_datang d3 WHERE d3.lpb_id = l3.lpb_id)
+        AND EXISTS (SELECT 1 FROM gudang_datang d4 JOIN gudang_datang_barang b4 ON b4.datang_id = d4.id WHERE d4.gudang = ${gudang} AND d4.status = 'tunggu' AND b4.item_no = ${no} AND l3.tanggal BETWEEN d4.tanggal AND d4.tanggal + ${HARI.lpb}::int)), 0)`;
+    return sql`(SELECT coalesce(sum(CASE d.status WHEN 'tuntas' THEN least(${n}, ${a.buka}) WHEN 'beda' THEN ${n} END), 0) + CASE WHEN bool_or(d.status = 'tunggu') THEN greatest(0, sum(${n}) FILTER (WHERE d.status = 'tunggu') - ${lpbLain}) ELSE 0 END
+        FROM gudang_datang d WHERE d.gudang = ${gudang} AND d.status <> 'cocok' AND d.id IN (SELECT b0.datang_id FROM gudang_datang_barang b0 WHERE b0.item_no = ${no}))::float8`;
+}
+/** Dari stok Accurate ke barang layak jual yang seharusnya ada di gudang. */
+export const koreksiSql = (gudang: string, no: ReturnType<typeof sql>) => sql`(${belumStokSql(gudang, no)} - coalesce((SELECT sum(m0.jumlah) FROM gudang_masalah m0 WHERE m0.gudang = ${gudang} AND m0.item_no = ${no} AND m0.status IN ('menunggu', 'tidak_layak')), 0)::float8)`;
+/** Barang bermasalah yang memakan stok Accurate. Yang bermasalah lebih dulu dianggap berasal dari barang yang belum ada di stok, jadi yang bisa dipesan hanya berkurang bila barang baiknya memang tidak cukup. */
+export async function masalahDiStok(gudang: string, kode?: readonly string[]): Promise<(typeof gudangMasalah.$inferSelect)[]> {
+    const rows = await db.select().from(gudangMasalah).where(and(eq(gudangMasalah.gudang, gudang), inArray(gudangMasalah.status, ["menunggu", "tidak_layak"]), kode ? inArray(gudangMasalah.itemNo, [...kode]) : undefined)).orderBy(desc(gudangMasalah.laporPada));
+    if (!rows.length) return [];
+    const belum = new Map((await db.execute(sql`SELECT y.no, ${belumStokSql(gudang, sql.raw("y.no"))} AS n FROM unnest(${sql.param([...new Set(rows.map((m) => m.itemNo))])}::text[]) AS y(no)`)).rows.map((r) => [String(r.no), Number(r.n)]));
+    return rows.flatMap((m) => { const n = Math.min(belum.get(m.itemNo) ?? 0, m.jumlah), jumlah = bulat(m.jumlah - n); belum.set(m.itemNo, bulat((belum.get(m.itemNo) ?? 0) - n)); return jumlah > 0 ? [{ ...m, jumlah }] : []; });
+}
+
+/** Saat terakhir seluruh stok gudang itu dibaca, dikurangi waktu tunggu; null = belum pernah. */
+const terbaca = (gudang: string) => sql`(SELECT max(s0.last_sync_timestamp::timestamptz) - interval '10 minutes' FROM sync_state s0 WHERE s0.module = ${gudang === GUDANG_STOK ? "item_stock" : `gudang_stok:${gudang}`})`;
+/** Catatan (`g` = gudang_isi) yang boleh dipotong: stoknya sudah dibaca ulang sesudah catatan itu dibuat dan sesudah LPB barang itu terakhir berubah (LPB terbaca lebih dulu daripada stoknya). */
+const bolehDipotong = (gudang: string) => sql`g.gudang = ${gudang} AND NOT g.tutup AND g.sisa > 0 AND g.pada < ${terbaca(gudang)}
+    AND NOT EXISTS (SELECT 1 FROM gudang_lpb l9 WHERE l9.gudang = ${gudang} AND l9.item_no = g.item_no AND l9.berubah_pada >= ${terbaca(gudang)})`;
+/** Paling banyak yang bisa ada di gudang: stok Accurate, yang belum masuk stok, dan kelebihan hitungan yang menunggu dicatat. Barang bermasalah tidak dikurangkan: stoknya turun sendiri begitu dokumennya dibuat. */
+const batasSql = (gudang: string, no: ReturnType<typeof sql>) => sql`(${stokSql(gudang, no)} + ${belumStokSql(gudang, no, true)} + coalesce((SELECT max(h0.selisih) FROM gudang_hitung_barang h0 JOIN gudang_hitung x0 ON x0.id = h0.hitung_id
+    WHERE x0.gudang = ${gudang} AND h0.item_no = ${no} AND h0.status IN ('beda', 'dijelaskan', 'disetujui') AND h0.selisih > 0), 0)::float8)`;
+/** Sisa tiap tanggal kedaluwarsa turun mengikuti stok. Pemotongannya tidak pernah dikembalikan, jadi hanya dilakukan bila pasti (bolehDipotong). */
 export async function ikutiStok(gudang?: string, itemNo?: string): Promise<number> {
-    const { rows } = await db.execute(sql`SELECT DISTINCT gudang, item_no AS "itemNo" FROM gudang_isi WHERE NOT tutup AND resmi AND sisa > 0 AND ${sudahTerbaca("gudang_isi.gudang")} ${gudang ? sql`AND gudang = ${gudang}` : sql``} ${itemNo ? sql`AND item_no = ${itemNo}` : sql``}`);
+    const semua = gudang ? [gudang] : (await db.execute(sql`SELECT DISTINCT gudang FROM gudang_isi WHERE NOT tutup AND sisa > 0`)).rows.map((r) => String(r.gudang)), kolom = sql.raw("g.item_no");
     let turun = 0;
-    for (const b of rows as { gudang: string; itemNo: string }[]) {
+    for (const gd of semua) for (const { no } of (await db.execute(sql`SELECT g.item_no AS no FROM gudang_isi g WHERE ${bolehDipotong(gd)} ${itemNo ? sql`AND g.item_no = ${itemNo}` : sql``} GROUP BY g.item_no HAVING sum(g.sisa)::float8 > ${batasSql(gd, kolom)}`)).rows as { no: string }[])
         turun += await db.transaction(async (tx) => {
-            await kunciBarang(tx, b.gudang, b.itemNo);
-            const no = sql`${b.itemNo}`, { rows: [s] } = await tx.execute(sql`SELECT ${stokSql(b.gudang, no)} AS stok, coalesce((SELECT max(h.selisih) FROM gudang_hitung_barang h JOIN gudang_hitung x ON x.id = h.hitung_id
-                WHERE x.gudang = ${b.gudang} AND h.item_no = ${b.itemNo} AND h.status IN ('beda', 'dijelaskan', 'disetujui') AND h.selisih > 0), 0)::float8 AS lebih`);
-            const k = s as { stok: number | null; lebih: number };
-            if (k.stok === null) return 0;
-            const lot = await tx.select({ id: gudangIsi.id, sisa: gudangIsi.sisa, kedaluwarsa: gudangIsi.kedaluwarsa, masuk: gudangIsi.masuk }).from(gudangIsi)
-                .where(and(eq(gudangIsi.gudang, b.gudang), eq(gudangIsi.itemNo, b.itemNo), eq(gudangIsi.tutup, false), eq(gudangIsi.resmi, true), sql`${gudangIsi.sisa} > 0`, sudahTerbaca("gudang_isi.gudang")));
-            const ubah = susut(lot.map((l) => ({ ...l, sisa: l.sisa! })), k.stok + k.lebih);
+            await kunciBarang(tx, gd, no);
+            const { rows: [k] } = await tx.execute(sql`SELECT ${batasSql(gd, sql`${no}`)} AS n`);
+            if (k.n === null) return 0;
+            const { rows: lot } = await tx.execute(sql`SELECT g.id::float8 AS id, g.sisa::float8 AS sisa, g.kedaluwarsa::text AS kedaluwarsa, g.masuk::text AS masuk FROM gudang_isi g WHERE ${bolehDipotong(gd)} AND g.item_no = ${no}`), ubah = susut(lot as unknown as Lot[], Number(k.n));
             for (const u of ubah) await tx.update(gudangIsi).set({ sisa: u.sisa, tutup: u.sisa === 0 }).where(eq(gudangIsi.id, u.id));
             return ubah.length;
         });
-    }
     return turun;
 }
 
 type Datang = typeof gudangDatang.$inferSelect;
-/** Barang datang yang sudah punya kode Accurate: dicatat sebagai isi gudang dan barang bermasalah. Belum menjadi stok sampai LPB-nya menyebutnya (nilaiLpb). */
+const OTOMATIS = { id: "sistem", nama: "Otomatis" };
+/** Barang datang yang sudah punya kode Accurate: dicatat sebagai isi gudang dan barang bermasalah. */
 export async function catatIsiDatang(tx: Tx, d: Datang, barang: readonly (typeof gudangDatangBarang.$inferSelect)[]): Promise<void> {
     for (const b of barang) {
         if (!b.itemNo) continue;
-        const sama = { gudang: d.gudang, itemNo: b.itemNo, rakId: b.rakId, kedaluwarsa: b.kedaluwarsa, batch: b.batch, resmi: false };
-        if (b.baik > 0) await tx.insert(gudangIsi).values({ ...sama, jumlah: b.baik, sisa: b.baik, masuk: d.tanggal, sumber: "datang", sumberId: d.id, olehId: d.olehId, olehNama: d.olehNama, pada: d.pada });
-        if (b.masalah > 0) await tx.insert(gudangMasalah).values({ ...sama, id: crypto.randomUUID(), jumlah: b.masalah, sebab: b.sebab!, catatan: `Barang datang${d.suratJalan ? `, surat jalan ${d.suratJalan}` : ""}`, datangId: d.id, laporId: d.olehId, laporNama: d.olehNama, laporPada: d.pada });
+        const sama = { gudang: d.gudang, itemNo: b.itemNo, rakId: b.rakId, kedaluwarsa: b.kedaluwarsa, batch: b.batch, datangId: d.id };
+        if (b.baik > 0) await tx.insert(gudangIsi).values({ ...sama, jumlah: b.baik, sisa: b.baik, masuk: d.tanggal, sumber: "datang", olehId: d.olehId, olehNama: d.olehNama, pada: d.pada });
+        if (b.masalah > 0) await tx.insert(gudangMasalah).values({ ...sama, id: crypto.randomUUID(), jumlah: b.masalah, sebab: b.sebab!, catatan: `Barang datang${d.suratJalan ? `, surat jalan ${d.suratJalan}` : ""}`, laporId: d.olehId, laporNama: d.olehNama, laporPada: d.pada });
     }
 }
 /** Barang sementara yang kodenya sudah final (Q155): kode itu dipakai di catatan barang datang, dan isinya baru dicatat sekarang. */
@@ -212,42 +239,40 @@ export async function ikutiSementara(): Promise<number> {
 }
 /** Kunci pemasangan LPB. Urutan kunci di seluruh modul: LPB, pemasangan, baris barang datang, lalu barang. */
 export const kunciDatang = (tx: Tx) => tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('gudang_datang_lpb'))`);
-/** `n` dari catatan ini menjadi stok Accurate, atau ditarik kembali; selebihnya tetap seperti semula sebagai catatan sendiri. */
-async function ubahResmi(tx: Tx, x: { isi: typeof gudangIsi.$inferSelect } | { masalah: typeof gudangMasalah.$inferSelect }, n: number, resmi: boolean): Promise<void> {
-    if ("masalah" in x) {
-        const m = x.masalah, tetap = bulat(m.jumlah - n);
-        await tx.update(gudangMasalah).set(tetap ? { jumlah: tetap } : { resmi }).where(eq(gudangMasalah.id, m.id));
-        if (tetap) await tx.insert(gudangMasalah).values({ ...m, id: crypto.randomUUID(), jumlah: n, resmi });
-        return;
-    }
-    // Yang ditarik kembali dicatat utuh lagi: stok Accurate juga berkurang utuh, termasuk yang sudah terjual.
-    const l = x.isi, tetap = bulat(l.jumlah! - n), baru = { jumlah: n, sisa: n, resmi, resmiPada: resmi ? new Date() : null, tutup: false };
-    await tx.update(gudangIsi).set(tetap ? { jumlah: tetap, sisa: Math.min(l.sisa!, tetap) } : baru).where(eq(gudangIsi.id, l.id));
-    if (tetap) await tx.insert(gudangIsi).values({ ...l, id: undefined, kirimId: null, ...baru });
-}
 /**
- * Keadaan barang datang menurut LPB-nya sekarang; dihitung ulang tiap LPB itu berubah. Yang masuk stok Accurate hanya sebanyak yang tertulis di LPB: yang baik dulu, lalu yang bermasalah.
- * LPB yang dihapus (atau pindah gudang) = menunggu LPB lagi. Yang sudah diselesaikan tetap selesai, dan barangnya yang tidak ada di LPB tidak dihitung lagi sebagai isi gudang.
+ * Catatan yang mengikuti selisih barang datang dengan LPB-nya, untuk satu barang (di bawah kunciBarang):
+ * - barang bermasalah yang pernah ditutup tanpa dokumen, tetapi ternyata tertulis di LPB, dibuka lagi: ia ada di stok Accurate, jadi perlu dokumen keluar;
+ * - barang datang yang diselesaikan: yang tidak tertulis di LPB dilepas dari isi gudang (`lepas`), dan dikembalikan bila LPB-nya kemudian menyebutnya, kecuali barangnya sudah dihitung ulang sejak itu.
  */
-export async function nilaiLpb(tx: Tx, d: Datang): Promise<StatusDatang> {
-    const barang = await tx.select().from(gudangDatangBarang).where(eq(gudangDatangBarang.datangId, d.id)), lpb = d.lpbId === null ? [] : await tx.select().from(gudangLpb).where(and(eq(gudangLpb.lpbId, d.lpbId), eq(gudangLpb.gudang, d.gudang)));
-    const tuntas = d.status === "tuntas" && (lpb.length > 0 || d.lpbId === null), status: StatusDatang = tuntas ? "tuntas" : !lpb.length ? "tunggu" : lpbCocok(bandingLpb(barang, lpb)) ? "cocok" : "beda";
-    await tx.update(gudangDatang).set({ status, lpbId: lpb[0]?.lpbId ?? null, lpbNo: lpb[0]?.nomor ?? null, ...(!tuntas && { penyebab: null, tuntasCatatan: null, tuntasNama: null, tuntasPada: null }) }).where(eq(gudangDatang.id, d.id));
-    for (const no of [...new Set(barang.flatMap((b) => (b.itemNo ? [b.itemNo] : [])))].sort()) {
-        await kunciBarang(tx, d.gudang, no);
-        const isiRows = (await tx.select().from(gudangIsi).where(and(eq(gudangIsi.sumberId, d.id), eq(gudangIsi.itemNo, no))).orderBy(gudangIsi.id)).map((x) => ({ isi: x, n: x.jumlah!, resmi: x.resmi, buka: true }));
-        const masalahRows = (await tx.select().from(gudangMasalah).where(and(eq(gudangMasalah.datangId, d.id), eq(gudangMasalah.itemNo, no), ne(gudangMasalah.status, "layak"))).orderBy(gudangMasalah.laporPada, gudangMasalah.id)).map((x) => ({ masalah: x, n: x.jumlah, resmi: x.resmi, buka: x.status !== "selesai" }));
-        const semua = [...isiRows, ...masalahRows], sudah = semua.reduce((t, x) => t + (x.resmi ? x.n : 0), 0), tambah = bulat(lpb.reduce((t, l) => t + (l.itemNo === no ? l.jumlah : 0), 0) - sudah), naik = tambah > 0;
-        let sisa = Math.abs(tambah);
-        for (const x of (naik ? semua : semua.reverse()).filter((y) => y.buka && y.resmi !== naik)) {
-            if (sisa <= 0) break;
-            const n = Math.min(sisa, x.n);
-            await ubahResmi(tx, x, n, naik);
-            sisa = bulat(sisa - n);
-        }
+export async function rapikanDatang(tx: Tx, d: Pick<Datang, "id" | "gudang" | "tuntasPada">, itemNo: string): Promise<void> {
+    const no = sql`${itemNo}`, a = angkaDatang(no), { rows: [k] } = await tx.execute(sql`SELECT d.status, ${a.lebih}::float8 AS lebih, ${a.tanpa}::float8 AS tanpa, ${a.buka}::float8 AS buka FROM gudang_datang d WHERE d.id = ${d.id}`);
+    let tanpa = Number(k.tanpa), buka = Number(k.buka);
+    const lebih = Number(k.lebih);
+    if (tanpa > lebih) for (const m of await tx.select().from(gudangMasalah).where(and(eq(gudangMasalah.datangId, d.id), eq(gudangMasalah.itemNo, itemNo), eq(gudangMasalah.dokumen, TANPA_DOKUMEN))).orderBy(desc(gudangMasalah.selesaiPada), gudangMasalah.id)) {
+        if (tanpa <= lebih) break;
+        await tx.update(gudangMasalah).set({ status: "tidak_layak", dokumen: null, selesaiNama: null, selesaiPada: null }).where(eq(gudangMasalah.id, m.id));
+        await tulisJejak(tx, "gudang_masalah", m.id, "dibuka_lagi", OTOMATIS, { sebab: "tertulis di LPB" });
+        tanpa = bulat(tanpa - m.jumlah); buka = bulat(buka + m.jumlah);
     }
-    await tx.update(gudangIsi).set({ tutup: tuntas }).where(and(eq(gudangIsi.sumberId, d.id), eq(gudangIsi.resmi, false)));
-    if (d.status !== status && d.status !== "tunggu") await tulisJejak(tx, "gudang_datang", d.id, "lpb_berubah", { id: "sistem", nama: "Otomatis" }, { dari: d.status, ke: status, lpb: d.lpbNo, penyebab: d.penyebab, tuntas: d.tuntasCatatan });
+    const lot = await tx.select().from(gudangIsi).where(and(eq(gudangIsi.datangId, d.id), eq(gudangIsi.itemNo, itemNo), or(eq(gudangIsi.lepas, true), and(eq(gudangIsi.tutup, false), sql`${gudangIsi.sisa} > 0`)))).orderBy(desc(gudangIsi.id));
+    const beda = bulat((k.status === "tuntas" ? Math.max(0, lebih - tanpa - buka) : 0) - lot.reduce((t, l) => t + (l.lepas ? l.sisa! : 0), 0)), lepas = beda > 0;
+    const { rows: [h] } = beda < 0 && d.tuntasPada ? await tx.execute(sql`SELECT 1 FROM gudang_isi WHERE gudang = ${d.gudang} AND item_no = ${itemNo} AND sumber = 'hitung' AND pada > ${d.tuntasPada.toISOString()}::timestamptz LIMIT 1`) : { rows: [] };
+    let sisa = Math.abs(beda);
+    for (const l of lot.filter((x) => x.lepas !== lepas)) {
+        if (sisa <= 0) break;
+        const n = Math.min(sisa, l.sisa!), tetap = bulat(l.sisa! - n), baru = { lepas, tutup: lepas || Boolean(h) };
+        await tx.update(gudangIsi).set(tetap ? { jumlah: bulat(l.jumlah! - n), sisa: tetap } : baru).where(eq(gudangIsi.id, l.id));
+        if (tetap) await tx.insert(gudangIsi).values({ ...l, id: undefined, kirimId: null, jumlah: n, sisa: n, ...baru });
+        sisa = bulat(sisa - n);
+    }
+}
+/** Keadaan barang datang menurut LPB-nya sekarang; dihitung ulang tiap LPB itu berubah. LPB yang dihapus (atau pindah gudang) = menunggu LPB lagi. Yang sudah diselesaikan tetap selesai selama LPB-nya yang itu juga. */
+export async function nilaiLpb(tx: Tx, d: Datang, lpbId = d.lpbId): Promise<StatusDatang> {
+    const barang = await tx.select().from(gudangDatangBarang).where(eq(gudangDatangBarang.datangId, d.id)), lpb = lpbId === null ? [] : await tx.select().from(gudangLpb).where(and(eq(gudangLpb.lpbId, lpbId), eq(gudangLpb.gudang, d.gudang)));
+    const tuntas = d.status === "tuntas" && lpbId === d.lpbId && (lpb.length > 0 || lpbId === null), status: StatusDatang = tuntas ? "tuntas" : !lpb.length ? "tunggu" : lpbCocok(bandingLpb(barang, lpb)) ? "cocok" : "beda";
+    await tx.update(gudangDatang).set({ status, lpbId: lpb[0]?.lpbId ?? null, lpbNo: lpb[0]?.nomor ?? null, ...(!tuntas && { penyebab: null, tuntasCatatan: null, tuntasNama: null, tuntasPada: null }) }).where(eq(gudangDatang.id, d.id));
+    for (const no of [...new Set(barang.flatMap((b) => (b.itemNo ? [b.itemNo] : [])))].sort()) { await kunciBarang(tx, d.gudang, no); await rapikanDatang(tx, d, no); }
+    if (d.status !== status && d.status !== "tunggu") await tulisJejak(tx, "gudang_datang", d.id, "lpb_berubah", OTOMATIS, { dari: d.status, ke: status, lpb: d.lpbNo, penyebab: d.penyebab, tuntas: d.tuntasCatatan });
     return status;
 }
 export type LpbRingkas = { lpbId: number; nomor: string; tanggal: string; pemasok: string; po: string; barang: { itemNo: string; nama: string; jumlah: number }[] };
@@ -255,21 +280,22 @@ export type LpbRingkas = { lpbId: number; nomor: string; tanggal: string; pemaso
 export async function lpbSekitar(gudang: string, tanggal: string, x: Pick<Tx, "execute"> = db): Promise<LpbRingkas[]> {
     const { rows } = await x.execute(sql`SELECT l.lpb_id::float8 AS "lpbId", max(l.nomor) AS nomor, max(l.tanggal)::text AS tanggal, max(l.pemasok) AS pemasok, coalesce(string_agg(DISTINCT nullif(l.po, ''), ', '), '') AS po,
             jsonb_agg(jsonb_build_object('itemNo', l.item_no, 'nama', l.nama, 'jumlah', l.jumlah) ORDER BY l.baris_id) AS barang
-        FROM gudang_lpb l WHERE l.gudang = ${gudang} AND l.tanggal BETWEEN ${tambahHari(tanggal, -7)}::date AND ${tambahHari(tanggal, 14)}::date AND NOT EXISTS (SELECT 1 FROM gudang_datang d WHERE d.lpb_id = l.lpb_id)
+        FROM gudang_lpb l WHERE l.gudang = ${gudang} AND l.tanggal BETWEEN ${tambahHari(tanggal, -7)}::date AND ${tambahHari(tanggal, HARI.lpb)}::date AND NOT EXISTS (SELECT 1 FROM gudang_datang d WHERE d.lpb_id = l.lpb_id)
         GROUP BY l.lpb_id ORDER BY abs(max(l.tanggal) - ${tanggal}::date), max(l.nomor)`);
     return rows as unknown as LpbRingkas[];
 }
-/** Barang datang yang menunggu LPB dipasangkan bila tepat satu LPB sama persis. Yang berbeda dipasangkan orang. */
+/** Barang datang yang menunggu LPB (juga yang ditutup karena LPB-nya belum dibuat bagian Pembelian) dipasangkan bila tepat satu LPB sama persis. Yang berbeda dipasangkan orang. */
 export async function ikutiLpb(hanya?: string): Promise<number> {
-    const tunggu = await db.select({ id: gudangDatang.id }).from(gudangDatang).where(and(eq(gudangDatang.status, "tunggu"), hanya ? eq(gudangDatang.id, hanya) : undefined)).orderBy(gudangDatang.pada);
+    const tanpaLpb = and(isNull(gudangDatang.lpbId), or(eq(gudangDatang.status, "tunggu"), and(eq(gudangDatang.penyebab, "pembelian"), sql`${gudangDatang.tanggal} > current_date - 45`)));
+    const tunggu = await db.select({ id: gudangDatang.id }).from(gudangDatang).where(and(tanpaLpb, hanya ? eq(gudangDatang.id, hanya) : undefined)).orderBy(sql`${gudangDatang.status} = 'tuntas'`, gudangDatang.pada);
     let n = 0;
     for (const { id } of tunggu) n += await db.transaction(async (tx) => {
         await kunciDatang(tx);
-        const [d] = await tx.select().from(gudangDatang).where(and(eq(gudangDatang.id, id), eq(gudangDatang.status, "tunggu"))).for("update");
+        const [d] = await tx.select().from(gudangDatang).where(and(eq(gudangDatang.id, id), tanpaLpb)).for("update");
         if (!d) return 0;
         const barang = await tx.select().from(gudangDatangBarang).where(eq(gudangDatangBarang.datangId, id)), l = pilihLpb(barang, await lpbSekitar(d.gudang, d.tanggal, tx));
         if (!l) return 0;
-        await nilaiLpb(tx, { ...d, lpbId: l.lpbId });
+        await nilaiLpb(tx, d, l.lpbId);
         return 1;
     });
     return n;
@@ -282,8 +308,8 @@ export async function tutupKeluar(tujuan: TujuanMasalah, nomor: string, tanggal:
     const per = keluar.reduce((m, b) => { const k = `${b.gudang}\n${b.itemNo}`; return m.set(k, { ...b, n: bulat((m.get(k)?.n ?? 0) + b.n) }); }, new Map<string, { itemNo: string; gudang: string; n: number }>()), jadi: string[] = [];
     for (const b of [...per.values()].filter((x) => x.n > 0)) await db.transaction(async (tx) => {
         await kunciBarang(tx, b.gudang, b.itemNo);
-        const buka = await tx.select().from(gudangMasalah).where(and(eq(gudangMasalah.gudang, b.gudang), eq(gudangMasalah.itemNo, b.itemNo), eq(gudangMasalah.status, "tidak_layak"), eq(gudangMasalah.tujuan, tujuan), eq(gudangMasalah.resmi, true),
-            sql`(${gudangMasalah.laporPada} AT TIME ZONE 'Asia/Makassar')::date <= ${tanggal}::date`)).orderBy(gudangMasalah.laporPada, gudangMasalah.id);
+        const buka = await tx.select().from(gudangMasalah).where(and(eq(gudangMasalah.gudang, b.gudang), eq(gudangMasalah.itemNo, b.itemNo), eq(gudangMasalah.status, "tidak_layak"), eq(gudangMasalah.tujuan, tujuan),
+            sql`NOT EXISTS (SELECT 1 FROM gudang_datang d WHERE d.id = ${gudangMasalah.datangId} AND d.status = 'tunggu') AND (${gudangMasalah.laporPada} AT TIME ZONE 'Asia/Makassar')::date <= ${tanggal}::date`)).orderBy(gudangMasalah.laporPada, gudangMasalah.id);
         if (!buka.length) return;
         const { rows: [p] } = await tx.execute(sql`SELECT ${terpakaiSql(b.gudang, b.itemNo, nomor)} AS n`), ids = pilihKeluar(buka, bulat(b.n - Number(p.n))).map((m) => m.id);
         if (!ids.length) return;
@@ -301,7 +327,7 @@ export async function ikutiPindah(): Promise<number> {
 }
 /** Tanggal WITA laporan terlama yang menunggu dokumen jenis ini; null = tidak ada yang ditunggu. */
 export async function masalahSejak(tujuan: TujuanMasalah): Promise<string | null> {
-    const { rows: [r] } = await db.execute(sql`SELECT (min(lapor_pada) AT TIME ZONE 'Asia/Makassar')::date::text AS t FROM gudang_masalah WHERE status = 'tidak_layak' AND tujuan = ${tujuan} AND resmi`);
+    const { rows: [r] } = await db.execute(sql`SELECT (min(lapor_pada) AT TIME ZONE 'Asia/Makassar')::date::text AS t FROM gudang_masalah WHERE status = 'tidak_layak' AND tujuan = ${tujuan}`);
     return r.t as string | null;
 }
 /** Retur Pembelian yang baru disimpan di Accurate menutup barang bermasalah yang dikembalikan ke principal. */

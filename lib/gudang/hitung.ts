@@ -94,19 +94,15 @@ export async function mulaiHitung(idHitung: string, itemNo: string, a: Aktor): P
         return { mulai: true as const };
     });
 }
-/** Hitungan final menggantikan catatan tanggal dan rak barang ini. Yang sudah difaktur dikeluarkan dari yang tanggalnya paling dekat; yang LPB-nya belum ada tetap di catatan barang datangnya. */
-async function gantiIsi(tx: Tx, gudang: string, itemNo: string, rincian: readonly RincianHitung[], keluar: number, idHitung: string, hariIni: string, a: Aktor): Promise<void> {
+/** Hitungan final menggantikan catatan tanggal dan rak barang ini. Yang sudah difaktur dikeluarkan dari yang tanggalnya paling dekat; yang tanggal dan batchnya sama tetap tercatat asal barang datangnya. */
+async function gantiIsi(tx: Tx, gudang: string, itemNo: string, rincian: readonly RincianHitung[], keluar: number, hariIni: string, a: Aktor): Promise<void> {
     const lama = await tx.select().from(gudangIsi).where(and(eq(gudangIsi.gudang, gudang), eq(gudangIsi.itemNo, itemNo), eq(gudangIsi.tutup, false))), adaRak = rincian.some((r) => r.rakId && r.jumlah > 0);
     let lot = rincian.filter((r) => r.jumlah > 0).map((r, i) => ({ ...r, id: i, sisa: r.jumlah, masuk: hariIni }));
-    for (const l of lama.filter((x) => !x.resmi && x.sisa)) {
-        let n = l.sisa!;
-        for (const r of [...lot].sort((x, y) => Number(y.kedaluwarsa === l.kedaluwarsa && y.batch === l.batch) - Number(x.kedaluwarsa === l.kedaluwarsa && x.batch === l.batch))) { const ambil = Math.min(n, r.sisa); r.sisa = bulat(r.sisa - ambil); n = bulat(n - ambil); }
-    }
     const sisa = new Map(susut(lot, bulat(lot.reduce((t, l) => t + l.sisa, 0) - keluar)).map((u) => [u.id, u.sisa]));
     lot = lot.map((l) => ({ ...l, sisa: sisa.get(l.id) ?? l.sisa })).filter((l) => l.sisa > 0);
-    const tutup = lama.filter((l) => l.resmi && (l.jumlah !== null || adaRak)).map((l) => l.id);
+    const tutup = lama.filter((l) => l.jumlah !== null || adaRak).map((l) => l.id);
     if (tutup.length) await tx.update(gudangIsi).set({ tutup: true }).where(inArray(gudangIsi.id, tutup));
-    if (lot.length) await tx.insert(gudangIsi).values(lot.map((l) => ({ gudang, itemNo, rakId: l.rakId, kedaluwarsa: l.kedaluwarsa, batch: l.batch, jumlah: l.sisa, sisa: l.sisa, masuk: hariIni, sumber: "hitung" as const, sumberId: idHitung, olehId: a.id, olehNama: a.nama, pada: new Date() })));
+    if (lot.length) await tx.insert(gudangIsi).values(lot.map((l) => ({ gudang, itemNo, rakId: l.rakId, kedaluwarsa: l.kedaluwarsa, batch: l.batch, jumlah: l.sisa, sisa: l.sisa, masuk: hariIni, sumber: "hitung" as const, datangId: lama.find((x) => x.datangId && x.kedaluwarsa === l.kedaluwarsa && x.batch === l.batch)?.datangId ?? null, olehId: a.id, olehNama: a.nama, pada: new Date() })));
 }
 export async function simpanHitungan(v: unknown, hariIni: string, a: Aktor): Promise<Tolak | { status: StatusBarangHitung; nama: string }> {
     const u = uraiHitung(v);
@@ -128,7 +124,7 @@ export async function simpanHitungan(v: unknown, hariIni: string, a: Aktor): Pro
         await tx.insert(gudangHitungCatat).values({ id: isi.id, hitungId: isi.hitungId, itemNo: isi.itemNo, putaran: lalu.length + 1, ...baru, rincian: isi.rincian, olehNama: a.nama, pada: new Date() });
         const n = nilaiHitung([...lalu.filter((c) => c.putaran >= x.b.dariPutaran), baru]);
         await tx.update(HB).set({ status: n.status, selisih: n.status === "beda" ? n.selisih : null, mulaiId: null, mulaiNama: null, mulaiPada: null, mulaiStok: null }).where(kunciBaris(isi.hitungId, isi.itemNo));
-        if (n.status !== "ulang") await gantiIsi(tx, h.gudang, isi.itemNo, isi.rincian, isi.disiapkan, isi.hitungId, hariIni, a);
+        if (n.status !== "ulang") await gantiIsi(tx, h.gudang, isi.itemNo, isi.rincian, isi.disiapkan, hariIni, a);
         return { status: n.status, nama };
     });
 }

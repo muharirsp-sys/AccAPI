@@ -103,7 +103,7 @@ function Rinci({ id, gudang, hak, jaga, onUbah }: { id: string; gudang: string; 
             {(aksi?.jenis === "setuju" || aksi?.jenis === "tolak") && <ConfirmDialog open onClose={tutup} title={aksi.jenis === "setuju" ? `Setujui selisih ${setuju.length} barang?` : `Kembalikan ${setuju.length} barang?`} description={aksi.jenis === "setuju" ? "Sesudah disetujui, buat Penyesuaian Persediaan di Accurate dengan jumlah yang sama. Aplikasi tidak mengubah stok Accurate." : "Kepala Gudang menulis sebabnya lagi atau meminta hitung ulang."} confirmLabel={aksi.jenis === "setuju" ? "Setujui" : "Kembalikan"}
                 onConfirm={async () => { await tindak("hitung_setuju", { hitungId: id, itemNo: setuju, setuju: aksi.jenis === "setuju" }); jadi(`${setuju.length} barang ${aksi.jenis === "setuju" ? "disetujui" : "dikembalikan"}.`); }}>
                 <DaftarNilai items={semua.filter((r) => setuju.includes(r.itemNo)).map((r) => ({ key: r.itemNo, nama: r.nama, ket: r.sebab, nilai: r.angka?.selisih }))} /></ConfirmDialog>}
-            {aksi?.jenis === "dokumen" && <FormDokumen id={id} kode={catat} onTutup={tutup} onJadi={jadi} />}
+            {aksi?.jenis === "dokumen" && <FormDokumen jaga={jaga} id={id} kode={catat} onTutup={tutup} onJadi={jadi} />}
             {aksi?.jenis === "selesai" && <ConfirmDialog open onClose={tutup} title="Tutup hitungan ini?" description={(() => { const n = semua.filter((r) => r.status === "belum" || r.status === "ulang").length; return n ? `${n} barang belum selesai dihitung dan akan dilewati.` : "Semua barang sudah dihitung."; })()} confirmLabel="Tutup hitungan" onConfirm={async () => { await tindak("hitung_selesai", { id }); jadi("Hitungan ditutup."); }} />}
         </Section>
     );
@@ -162,12 +162,12 @@ function FormSebab({ jaga, id, b, onTutup, onJadi }: Form & { jaga: Jaga; b: Bar
         </DialogIsian>
     );
 }
-function FormDokumen({ id, kode, onTutup, onJadi }: Form & { kode: string[] }) {
+function FormDokumen({ jaga, id, kode, onTutup, onJadi }: Form & { jaga: Jaga; kode: string[] }) {
     const [dokumen, setDokumen] = useState("");
     return (
-        <ConfirmDialog open onClose={onTutup} title={`Nomor penyesuaian untuk ${kode.length} barang`} description="Biasanya terpasang sendiri begitu penyesuaiannya disimpan di Accurate. Isi di sini bila belum terpasang; barang dan jumlahnya dicocokkan dulu." confirmLabel="Cocokkan" confirmDisabled={dokumen.trim() ? undefined : "Isi nomor dokumennya"}
+        <DialogIsian jaga={jaga} terisi={Boolean(dokumen.trim())} open onClose={onTutup} title={`Nomor penyesuaian untuk ${kode.length} barang`} description="Biasanya terpasang sendiri begitu penyesuaiannya disimpan di Accurate. Isi di sini bila belum terpasang; barang dan jumlahnya dicocokkan dulu." confirmLabel="Cocokkan" confirmDisabled={dokumen.trim() ? undefined : "Isi nomor dokumennya"}
             onConfirm={async () => { const h = await tindak("hitung_dokumen", { hitungId: id, itemNo: kode, dokumen }), tidak = h.tidak as string[]; onJadi(`${h.barang} barang tercatat di ${dokumen.trim().toUpperCase()}.${tidak.length ? ` ${tidak.length} barang jumlahnya tidak sama: ${tidak.slice(0, 5).join(", ")}.` : ""}`); }}>
             <FormField label="Nomor Penyesuaian Persediaan" required>{(a) => <input {...a} className="fi-input" maxLength={60} autoComplete="off" value={dokumen} onChange={(e) => setDokumen(e.target.value)} />}</FormField>
-        </ConfirmDialog>
+        </DialogIsian>
     );
 }

@@ -8,9 +8,10 @@
  */
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { branch, customer, gudangMasalah, invoiceOutbox, item, stokKurang, stokLepas, stokSo, stokTahan, syncState } from "@/db/schema";
+import { branch, customer, invoiceOutbox, item, stokKurang, stokLepas, stokSo, stokTahan, syncState } from "@/db/schema";
 import { hariIniWita } from "@/lib/accurate-baca";
 import { SEBAB_MASALAH } from "@/lib/gudang/aturan";
+import { masalahDiStok } from "@/lib/gudang/cermin";
 import { resolvePrices } from "@/lib/item-price";
 import { GUDANG_STOK, hargaSah, polaLike, rasioSatuan, teksStok, tolakCabangLain, type Cakupan, type GalatOrder } from "@/lib/order-cabang";
 import { pintuAccurate, stokGudang } from "@/lib/pusat-barang/accurate";
@@ -99,7 +100,7 @@ type Tahan = Omit<typeof stokTahan.$inferSelect, "id"> & { id: number | null };
 async function tahanAktif(kode?: readonly string[]): Promise<Tahan[]> {
     const [tahan, masalah] = await Promise.all([
         db.select().from(stokTahan).where(and(isNull(stokTahan.dilepasPada), or(isNull(stokTahan.sampai), gte(stokTahan.sampai, hariIniWita())), kode ? inArray(stokTahan.itemNo, [...kode]) : undefined)).orderBy(desc(stokTahan.dibuatPada)),
-        db.select().from(gudangMasalah).where(and(eq(gudangMasalah.gudang, GUDANG_STOK), eq(gudangMasalah.resmi, true), inArray(gudangMasalah.status, ["menunggu", "tidak_layak"]), kode ? inArray(gudangMasalah.itemNo, [...kode]) : undefined)).orderBy(desc(gudangMasalah.laporPada)),
+        masalahDiStok(GUDANG_STOK, kode),
     ]);
     return [...tahan, ...masalah.map((m): Tahan => ({ id: null, itemNo: m.itemNo, jenis: "pemeriksaan", jumlah: m.jumlah, alasan: `Barang bermasalah di gudang: ${SEBAB_MASALAH[m.sebab].toLowerCase()}`, sampai: null, dibuatOleh: m.laporId, dibuatNama: m.laporNama, dibuatPada: m.laporPada, dilepasNama: null, dilepasAlasan: null, dilepasPada: null }))];
 }

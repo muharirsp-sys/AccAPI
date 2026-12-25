@@ -67,23 +67,23 @@ export async function rinciDatang(id: string): Promise<Tolak | RinciDatang> {
     const rows = await db.select({ b: gudangDatangBarang, rak: gudangRak.kode }).from(gudangDatangBarang).leftJoin(gudangRak, eq(gudangRak.id, gudangDatangBarang.rakId)).where(eq(gudangDatangBarang.datangId, id)).orderBy(asc(gudangDatangBarang.baris));
     const semua = rows.map((r) => r.b), m = await muatBarang(semua.flatMap((b) => (b.itemNo ? [b.itemNo] : []))), n = (x: number, no: string | null) => teksJumlah(x, no ? m.get(no) : undefined)!;
     const lpb = d.lpbId ? await db.select().from(gudangLpb).where(and(eq(gudangLpb.lpbId, d.lpbId), eq(gudangLpb.gudang, d.gudang))) : [];
-    const kandidat = d.status === "tunggu" ? (await lpbSekitar(d.gudang, d.tanggal)).map(({ barang, ...l }) => ({ ...l, barang: barang.length, sama: barang.filter((x) => semua.some((s) => s.itemNo === x.itemNo)).length, beda: bandingLpb(semua, barang).filter((x) => x.datang !== x.lpb).length }))
+    const kandidat = d.lpbId === null ? (await lpbSekitar(d.gudang, d.tanggal)).map(({ barang, ...l }) => ({ ...l, barang: barang.length, sama: barang.filter((x) => semua.some((s) => s.itemNo === x.itemNo)).length, beda: bandingLpb(semua, barang).filter((x) => x.datang !== x.lpb).length }))
         .filter((l) => l.sama > 0).sort((x, y) => x.beda - y.beda || y.sama - x.sama).slice(0, 10) : [];
     return {
         d, kandidat, banding: lpb.length ? await bandingkan({ barang: semua, lpb }) : [],
         barang: rows.map(({ b, rak }) => ({ baris: b.baris, itemNo: b.itemNo, nama: b.nama, baik: n(b.baik, b.itemNo), masalah: b.masalah ? n(b.masalah, b.itemNo) : "", sebab: b.sebab ? SEBAB_MASALAH[b.sebab] : null, kedaluwarsa: b.kedaluwarsa, batch: b.batch, rak })),
     };
 }
-/** Orang memilih LPB-nya: dipakai bila jumlahnya berbeda, atau ada dua LPB yang sama persis. */
+/** Orang memilih LPB-nya: dipakai bila jumlahnya berbeda, ada dua LPB yang sama persis, atau LPB-nya dibuat sesudah catatan ini ditutup. */
 export async function pasangLpb(id: string, lpbId: number, a: Aktor): Promise<Tolak | { status: StatusDatang }> {
     return db.transaction(async (tx) => {
         await kunciDatang(tx);
         const [d] = await tx.select().from(gudangDatang).where(eq(gudangDatang.id, id)).for("update");
         if (!d) return tolak(404, "Catatan barang datang ini tidak ditemukan.");
-        if (d.status !== "tunggu") return d.lpbId === lpbId ? { status: d.status } : tolak(409, "Catatan ini sudah punya LPB. Muat ulang layar.");
+        if (d.lpbId !== null) return d.lpbId === lpbId ? { status: d.status } : tolak(409, "Catatan ini sudah punya LPB. Muat ulang layar.");
         const l = (await lpbSekitar(d.gudang, d.tanggal, tx)).find((x) => x.lpbId === lpbId);
         if (!l) return tolak(409, "LPB itu sudah dipakai catatan lain, atau tanggal dan gudangnya tidak sesuai.");
-        const status = await nilaiLpb(tx, { ...d, lpbId });
+        const status = await nilaiLpb(tx, d, lpbId);
         await jejak(tx, "datang", id, "pasang_lpb", a, { lpb: l.nomor, status });
         return { status };
     });
@@ -96,7 +96,7 @@ export async function tuntasDatang(id: string, v: { penyebab?: unknown; catatan?
     return db.transaction(async (tx) => {
         const [d] = await tx.select().from(gudangDatang).where(eq(gudangDatang.id, id)).for("update");
         if (!d) return tolak(404, "Catatan barang datang ini tidak ditemukan.");
-        // Tanpa LPB pun bisa dituntaskan (barang ditolak dan dibawa pulang); barangnya tidak pernah menjadi stok.
+        // Tanpa LPB pun bisa dituntaskan (barang ditolak dan dibawa pulang); barangnya dilepas dari isi gudang.
         if (d.status !== "beda" && d.status !== "tunggu") return tolak(409, "Catatan ini tidak berselisih. Muat ulang layar.");
         await tx.update(gudangDatang).set({ status: "tuntas", penyebab, tuntasCatatan: catatan, tuntasNama: a.nama, tuntasPada: new Date() }).where(eq(gudangDatang.id, id));
         await nilaiLpb(tx, { ...d, status: "tuntas" });

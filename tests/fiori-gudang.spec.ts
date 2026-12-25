@@ -5,7 +5,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import type { BarisDaftarDatang } from "../lib/gudang/datang";
-import type { Temuan } from "../lib/gudang/db";
+import type { BarisMasalah, Temuan } from "../lib/gudang/db";
 import type { BarangHitung, BarisHitung } from "../lib/gudang/hitung";
 import type { Tugas } from "../lib/gudang/persediaan";
 
@@ -15,14 +15,17 @@ const SABUN: Temuan = { no: "CTH-1", nama: "SABUN CONTOH", divisi: "DIVISI A", k
 const TUGAS: Tugas[] = [{ kunci: "hitung", judul: "Barang perlu dihitung", jumlah: 3, ket: "Hitung barangnya, lalu isi jumlahnya per rak.", bagian: "hitung", mendesak: false }];
 const DATANG: BarisDaftarDatang = { id: U(5), tanggal: HARI, divisi: "DIVISI B", suratJalan: "SJ-1", status: "tunggu", lpbNo: null, oleh: "PETUGAS CONTOH", barang: 2 };
 const baris = (itemNo: string, x: Partial<BarangHitung>): BarangHitung => ({ itemNo, nama: `BARANG ${itemNo}`, divisi: "DIVISI A", rasio: SABUN.rasio, dasar: "Uji", status: "belum", putaran: 0, terakhir: null, terakhirSaya: false, sedang: null, rak: ["A1"], letak: [{ rakId: U(1), kedaluwarsa: null, batch: "" }], sebab: null, sebabNama: null, setujuNama: null, dokumen: null, angka: null, bolehSetuju: false, ...x });
+const MASALAH = (n: number, x: Partial<BarisMasalah>) => ({ id: U(n), itemNo: `M${n}`, nama: `BARANG M${n}`, divisi: "DIVISI A", rak: "A1", jumlah: 5, teks: "5 PCS", sebab: "rusak", catatan: "", batch: "", kedaluwarsa: null, foto: null, status: "tidak_layak", tujuan: "kembali", putusNama: "KEPALA CONTOH", putusCatatan: "", dokumen: null, laporNama: "PETUGAS CONTOH", laporPada: `${HARI}T01:00:00Z`, saya: false, tungguLpb: false, tanpaDokumen: "", sebagian: false, ...x });
 const HITUNG: BarisHitung = { id: U(7), nama: "Rak A", status: "berjalan", dibuat: HARI, oleh: "KEPALA CONTOH", barang: 3, belum: 1, ulang: 1, beda: 1, dijelaskan: 0, disetujui: 0 };
 
 async function mock(page: Page, hak: object = {}) {
     const kirim: { aksi: string; [k: string]: unknown }[] = [];
     await page.route((u) => u.pathname === "/api/gudang", (r) => {
-        if (r.request().method() === "POST") { const b = r.request().postDataJSON(); kirim.push(b); return r.fulfill(json(b.aksi === "datang" ? { status: "tunggu", lpb: null } : b.aksi === "hitung_simpan" ? { status: "ulang" } : {})); }
+        if (r.request().method() === "POST") { const b = r.request().postDataJSON(); kirim.push(b); return r.fulfill(json(b.aksi === "datang" ? { status: "tunggu", lpb: null } : b.aksi === "hitung_simpan" ? { status: "ulang" } : b.aksi === "masalah_selesai" && !b.dokumen ? { sisa: "3 PCS" } : {})); }
         const q = new URL(r.request().url()).searchParams, cari = q.get("cari") ?? "", rak = [{ id: U(1), gudang: "GD01", zona: "DEPAN", kode: "A1", barang: 1 }];
+        if ((q.get("bagian") ?? "ringkas") === "ringkas" && q.get("gudang") === "GD02") return r.fulfill(json({ error: "Data gudang gagal dibaca." }, 500));
         const jawab: Record<string, object> = {
+            masalah: { rows: [MASALAH(1, { tungguLpb: true }), MASALAH(2, { tanpaDokumen: "2 PCS", sebagian: true }), MASALAH(3, {})] },
             ringkas: { gudang: ["GD01", "GD02"], untuk: q.get("gudang") || "GD01", tugas: TUGAS, hak: { angka: true, catat: true, atur: true, setuju: true, ...hak } }, pilihan: { rak, divisi: ["DIVISI A", "DIVISI B"], sementara: [] }, rak: { rak }, isi: { rows: [] },
             cari: { rows: /^\d+$/.test(cari) ? [] : [SABUN], barcode: false }, datang: { rows: [DATANG], lpb: [] }, hitung: { rows: [HITUNG] }, datang_rinci: { d: { ...DATANG, status: "tunggu", olehNama: "PETUGAS CONTOH", pada: `${HARI}T01:00:00Z`, catatan: "" }, barang: [], banding: [], kandidat: [] },
             hitung_rinci: { h: { id: U(7), nama: "Rak A", status: "berjalan", dibuatNama: "KEPALA CONTOH" }, rows: [baris("B1", {}), baris("B2", { status: "ulang", terakhirSaya: true }), baris("B3", { status: "beda", angka: { selisih: "Kurang 5 PCS", hitungan: [{ oleh: "SATU", jumlah: "19 PCS", disiapkan: "", seharusnya: "1 KRT" }] } })] },
@@ -50,7 +53,8 @@ test("barang datang: karton dan pcs dijumlah, tanggal wajib menurut aturan, isia
     await main.getByLabel("Jumlah yang baik, KRT").fill("2"); await main.getByLabel("Jumlah yang baik, PCS").fill("3"); await expect(tambah).toHaveAttribute("title", "Divisi ini wajib mengisi tanggal kedaluwarsa"); await main.getByLabel(/^Tanggal kedaluwarsa/).fill("2027-12-31");
     await main.getByLabel(/Ada yang rusak/).check(); await main.getByLabel("Jumlah bermasalah, PCS").fill("1"); await main.getByLabel(/^Masalahnya/).selectOption("rusak"); await tambah.click(); await expect(main.getByRole("region", { name: "Barang yang sudah diisi" })).toContainText("Baik 2 KRT 3 PCS, rusak 1 PCS");
     const simpan = main.getByRole("button", { name: "Simpan barang datang" }), cari = main.getByRole("searchbox", { name: /^Barang berikutnya/ }); await cari.fill("sabun"); await page.keyboard.press("Enter"); await main.getByRole("button", { name: /^SABUN CONTOH/ }).click();
-    await expect(simpan).toBeDisabled(); await expect(simpan).toHaveAttribute("title", /belum masuk daftar/); await main.getByRole("button", { name: "Ganti" }).click(); await expect(simpan).toBeEnabled();
+    await expect(simpan).toBeDisabled(); await expect(simpan).toHaveAttribute("title", /belum masuk daftar/); await main.getByLabel(/^Nomor batch/).fill("LAMA"); await main.getByRole("button", { name: "Ganti" }).click(); await expect(simpan).toBeEnabled();
+    await cari.fill("sabun"); await page.keyboard.press("Enter"); await main.getByRole("button", { name: /^SABUN CONTOH/ }).click(); await expect(main.getByLabel(/^Nomor batch/)).toHaveValue(""); await main.getByRole("button", { name: "Batalkan barang ini" }).click(); await expect(simpan).toBeEnabled();
     for (const lain of [main.getByRole("button", { name: /DIVISI B/ }), main.getByRole("button", { name: "Rak", exact: true })]) { await lain.click(); await expect(dialog).toContainText("Tinggalkan isian ini?"); await dialog.getByRole("button", { name: "Lanjut mengisi" }).click(); }
     await potret(page, "datang"); await rapi(page); await simpan.click(); await expect(main.getByText("Dicocokkan otomatis begitu LPB-nya dibuat di Accurate.")).toBeVisible();
     expect(kirim).toEqual([{ aksi: "datang", isi: expect.objectContaining({ id: UUID, gudang: "GD01", divisi: "DIVISI A", tanggal: HARI, barang: [expect.objectContaining({ itemNo: "CTH-1", baik: 51, masalah: 1, sebab: "rusak", kedaluwarsa: "2027-12-31" })] }) }]);
@@ -72,6 +76,19 @@ test("barcode yang belum dikenal: dicari menurut nama lalu diusulkan dengan satu
     const main = page.locator("main"), dialog = page.getByRole("dialog"), cari = dialog.getByRole("searchbox", { name: /^Barang/ });
     await main.getByRole("button", { name: "Catat letak barang" }).click(NAV); await cari.fill("8990000000001"); await cari.press("Enter"); await expect(dialog.getByRole("status")).toContainText("belum dikenal"); await cari.fill("sabun"); await cari.press("Enter"); await dialog.getByRole("button", { name: /SABUN CONTOH/ }).click();
     await expect(dialog.getByText("Barcode 8990000000001 belum terdaftar.")).toBeVisible(); await dialog.getByRole("button", { name: "KRT", exact: true }).click(); await expect(dialog.getByText("Bisa dipakai sesudah disetujui Kepala Gudang.")).toBeVisible(); await potret(page, "barcode");
-    const tanya = page.getByRole("dialog", { name: "Tinggalkan isian ini?" }); await dialog.getByLabel(/^Rak/).selectOption(U(1)); await page.keyboard.press("Escape"); await tanya.getByRole("button", { name: "Lanjut mengisi" }).click(); await expect(tanya).toHaveCount(0); await dialog.getByRole("button", { name: "Simpan letak" }).click(); await expect(main.getByText("Letak SABUN CONTOH tersimpan.")).toBeVisible();
+    const tanya = page.getByRole("dialog", { name: "Tinggalkan isian ini?" }); await dialog.getByLabel(/^Rak/).selectOption(U(1));
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Escape"); // browser menutup paksa dialog pada Escape berikutnya; pertanyaannya tetap harus di atas formulir
+    await expect(tanya).toBeVisible(); await tanya.getByRole("button", { name: "Lanjut mengisi" }).click(); await expect(tanya).toHaveCount(0); await dialog.getByRole("button", { name: "Simpan letak" }).click(); await expect(main.getByText("Letak SABUN CONTOH tersimpan.")).toBeVisible();
     expect(kirim).toEqual([{ aksi: "barcode_usul", barcode: "8990000000001", itemNo: "CTH-1", satuan: "KRT" }, { aksi: "letak", id: UUID, gudang: "GD01", itemNo: "CTH-1", rakId: U(1), jumlah: null, kedaluwarsa: "", batch: "" }]);
+});
+
+test("barang tidak layak: dikeluarkan menurut LPB-nya, keputusan bisa diganti, dan gudang yang gagal dimuat bisa dicoba lagi", async ({ page }) => {
+    const kirim = await mock(page); await page.setViewportSize({ width: 390, height: 844 }); await page.goto("/gudang?bagian=masalah", NAV);
+    const main = page.locator("main"), dialog = page.getByRole("dialog"), brg = (n: number) => main.getByRole("list", { name: "Barang bermasalah" }).getByRole("listitem").filter({ hasText: `BARANG M${n}` }), keluar = (n: number) => brg(n).getByRole("button", { name: "Sudah dikeluarkan" });
+    await expect(keluar(1)).toBeDisabled(NAV); await expect(keluar(1)).toHaveAttribute("title", /LPB barang datangnya belum ada/); await potret(page, "masalah"); await rapi(page);
+    await keluar(2).click(); await expect(dialog).toContainText("2 PCS dari barang ini tidak tertulis di LPB"); await dialog.getByRole("button", { name: "Sudah dikeluarkan" }).click(); await expect(main.getByText("Masih 3 PCS yang harus dikeluarkan.")).toBeVisible();
+    await keluar(3).click(); await dialog.getByLabel(/^Nomor/).fill("rp.1"); await dialog.getByRole("button", { name: "Cocokkan dan tutup" }).click(); await expect(main.getByText("BARANG M3 selesai dengan RP.1.")).toBeVisible();
+    await brg(3).getByRole("button", { name: "Ubah keputusan" }).click(); const pilih = dialog.getByLabel(/^Keputusan/); await expect(pilih.locator("option")).toHaveCount(4); await pilih.selectOption("musnah"); await dialog.getByRole("button", { name: "Simpan keputusan" }).click(); await expect(dialog).toHaveCount(0);
+    expect(kirim).toEqual([{ aksi: "masalah_selesai", id: U(2) }, { aksi: "masalah_selesai", id: U(3), dokumen: "rp.1" }, { aksi: "masalah_putus", id: U(3), layak: false, tujuan: "musnah", catatan: "", ubah: true }]);
+    await main.getByRole("combobox", { name: "Bagian" }).selectOption("kerja"); await main.getByRole("combobox", { name: "Gudang" }).selectOption("GD02"); await expect(main.getByRole("button", { name: /Coba lagi/ })).toBeVisible(); await expect(main.getByText("hasil sebelumnya")).toHaveCount(0);
 });

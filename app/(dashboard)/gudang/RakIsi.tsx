@@ -31,7 +31,7 @@ export default function RakIsi({ gudang, hak, kabar, jaga }: Dasar) {
                         : <ul aria-label="Letak barang" style={POLOS}>{sebagian.tampil.map((r) => (
                             <li key={r.id} className="flex items-start justify-between gap-3" style={GARIS}>
                                 <span className="min-w-0" style={{ overflowWrap: "anywhere" }}>{r.nama} <span className="fi-kode">{r.itemNo}</span>
-                                    <span className="fi-small fi-muted" style={{ display: "block" }}>{[r.kedaluwarsa && `Kedaluwarsa ${tanggalWita(r.kedaluwarsa)}`, r.batch && `batch ${r.batch}`, !r.resmi && "belum ada LPB", `dicatat ${r.oleh}, ${tanggalWita(r.masuk)}`].filter(Boolean).join(", ")}</span>
+                                    <span className="fi-small fi-muted" style={{ display: "block" }}>{[r.kedaluwarsa && `Kedaluwarsa ${tanggalWita(r.kedaluwarsa)}`, r.batch && `batch ${r.batch}`, r.belumLpb && "belum ada LPB", `dicatat ${r.oleh}, ${tanggalWita(r.masuk)}`].filter(Boolean).join(", ")}</span>
                                     {petugas && <Button variant="tertiary" style={{ marginLeft: "calc(-1 * var(--ctl-px))" }} onClick={() => setAksi({ jenis: "pindah", isi: r })} aria-label={`Pindah rak ${r.nama}`}>Pindah rak</Button>}</span>
                                 <span style={{ textAlign: "right", whiteSpace: "nowrap" }}><b>{r.rak ?? "Tanpa rak"}</b>{r.sisa && <span className="fi-tnum" style={{ display: "block" }}>{r.sisa}</span>}</span>
                             </li>))}</ul>)}
@@ -63,9 +63,9 @@ function FormLetak({ jaga, gudang, rak, rakAwal, onTutup, onJadi }: Form & { gud
     const [b, setB] = useState<Temuan | null>(null), [rakId, setRakId] = useState(rakAwal), [isi, setIsi] = useState<IsiJumlah>({}), [tgl, setTgl] = useState(""), [batch, setBatch] = useState(""), n = b ? totalJumlah(isi, b.rasio) : null, terisi = Object.values(isi).some((x) => x.trim()), id = useRef("");
     const kurang = !b ? "Pilih barangnya dulu" : terisi && !n ? "Jumlahnya belum terbaca" : !terisi && (tgl || batch) ? "Isi jumlah barang yang bertanggal ini" : !terisi && !rakId ? "Pilih raknya" : undefined;
     return (
-        <DialogIsian jaga={jaga} terisi={b !== null} open onClose={onTutup} title="Catat letak barang" description="Jumlah dan tanggal boleh dikosongkan bila hanya mencatat raknya." confirmLabel="Simpan letak" confirmDisabled={kurang}
+        <DialogIsian jaga={jaga} terisi={b !== null || rakId !== rakAwal} open onClose={onTutup} title="Catat letak barang" description="Jumlah dan tanggal boleh dikosongkan bila hanya mencatat raknya." confirmLabel="Simpan letak" confirmDisabled={kurang}
             onConfirm={async () => { id.current ||= crypto.randomUUID(); await tindak("letak", { id: id.current, gudang, itemNo: b!.no, rakId, jumlah: n, kedaluwarsa: tgl, batch }); onJadi(`Letak ${b!.nama} tersimpan.`); }}>
-            <CariBarang nilai={b} onUbah={(x) => { setB(x); setIsi({}); }} bolehUsul />
+            <CariBarang nilai={b} onUbah={(x) => { setB(x); setIsi({}); setTgl(""); setBatch(""); }} bolehUsul />
             <PilihRak rak={rak} nilai={rakId} onUbah={setRakId} />
             {b && <><JumlahSatuan label="Jumlah di rak ini" rasio={b.rasio} isi={isi} onUbah={setIsi} />
                 <Isian><FormField label="Tanggal kedaluwarsa">{(a) => <input {...a} type="date" className="fi-input" value={tgl} onChange={(e) => setTgl(e.target.value)} />}</FormField>
@@ -92,7 +92,7 @@ function FormPindahRak({ jaga, r, rak, onTutup, onJadi }: Form & { r: BarisIsi; 
             <PilihRak rak={rak?.filter((x) => x.id !== r.rakId)} nilai={ke} onUbah={setKe} label="Pindah ke" kosong={hanyaLetak ? "Sudah tidak ada di rak ini" : "Pilih rak"} required={!hanyaLetak} />
             {r.berjumlah && <label className="fi-check"><input type="checkbox" checked={sebagian} onChange={(e) => { setSebagian(e.target.checked); setIsi({}); }} /> Hanya sebagian yang dipindah</label>}
             {sebagian && <JumlahSatuan label="Jumlah yang dipindah" rasio={r.rasio} isi={isi} onUbah={setIsi} required />}
-            {!r.resmi && <StatusBadge tone="info">Barang ini belum ada LPB</StatusBadge>}
+            {r.belumLpb && <StatusBadge tone="info">Barang ini belum ada LPB</StatusBadge>}
         </DialogIsian>
     );
 }

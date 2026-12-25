@@ -35,7 +35,7 @@ const lapor = async (id: string, data: object, berkas?: Blob) => { sebagai(id); 
 const ok = async (p: Promise<J>) => { const r = await p; assert.equal(r.kode, 200, r.error); return r; };
 const tolak = async (p: Promise<J>, kode: number, pesan: RegExp) => { const r = await p; assert.equal(r.kode, kode, JSON.stringify(r)); assert.match(r.error ?? "", pesan); };
 const setStok = (no: string, n: number | null) => q(`UPDATE item SET quantity = $2 WHERE no = $1`, [no, n]);
-const lot = (no: string, gudang = "GD01") => q(`SELECT kedaluwarsa::text AS k, sisa::float8 AS n, resmi FROM gudang_isi WHERE item_no = $1 AND gudang = $2 AND NOT tutup ORDER BY kedaluwarsa NULLS FIRST, id`, [no, gudang]);
+const lot = (no: string, gudang = "GD01") => q(`SELECT kedaluwarsa::text AS k, sisa::float8 AS n FROM gudang_isi WHERE item_no = $1 AND gudang = $2 AND NOT tutup ORDER BY kedaluwarsa NULLS FIRST, id`, [no, gudang]);
 const bisa = async (no: string) => { await stokDb.alokasiBerjalan(true); return (await stokDb.tersedia([no], { semua: true } as never)).barang[no].bisa; };
 const lpb = (id: number, nomor: string, isi: [string, number][], gudang = "GD01", t = HARI): Obj => ({ id, number: nomor, transDate: dmy(t), vendor: { name: "PT PEMASOK" }, branch: { name: "DIVISI A" },
     detailItem: isi.map(([no, n], i) => ({ id: id * 100 + i, item: { no, name: `BARANG ${no}` }, quantity: n, unitRatio: 1, quantityDefault: n, warehouse: { name: gudang }, purchaseOrder: { number: "PO-1" } })) });
@@ -69,9 +69,9 @@ before(async () => {
         for (const k of izin) await q(`INSERT INTO group_permission (group_id, permission_key) VALUES ($1, $2)`, [id, k]);
     }
     const barang: [string, string, number, number | null][] = [["A", "SABUN CONTOH", 1, 240], ["B", "SAMPO CONTOH", 1, 100], ["C", "BISKUIT CONTOH", 2, 60], ["D", "TEH CONTOH", 1, -5], ["E", "KOPI CONTOH", 1, 50], ["F", "GULA CONTOH", 1, 9000], ["G", "GARAM CONTOH", 1, 30], ["H", "SUSU CONTOH", 1, null], ["Z", "BARANG BARU", 1, 0],
-        ["K1", "KECAP CONTOH", 1, 0], ["K2", "SAUS CONTOH", 1, 0], ["K3", "MADU CONTOH", 1, 20], ["K4", "SIRUP CONTOH", 1, 100], ["K5", "KEJU CONTOH", 1, 60], ["K6", "MENTEGA CONTOH", 1, 40]];
+        ["K1", "KECAP CONTOH", 1, 0], ["K2", "SAUS CONTOH", 1, 0], ["K3", "MADU CONTOH", 1, 20], ["K4", "SIRUP CONTOH", 1, 100], ["K5", "KEJU CONTOH", 1, 60], ["K6", "MENTEGA CONTOH", 1, 40], ...["L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8"].map((x): [string, string, number, number] => [x, `ISI ${x}`, 1, 0])];
     // Seluruh stok dianggap baru dibaca, supaya sisa langsung mengikuti stok; yang belum terbaca punya ujinya sendiri.
-    await q(`INSERT INTO sync_state (module, last_sync_timestamp, status, updated_at) VALUES ('item_stock', $1, 'idle', now()), ('gudang_stok', $1, 'idle', now())`, [new Date(Date.now() + 3_600_000).toISOString()]);
+    await q(`INSERT INTO sync_state (module, last_sync_timestamp, status, updated_at) VALUES ('item_stock', $1, 'idle', now()), ('gudang_stok:GD02', $1, 'idle', now())`, [new Date(Date.now() + 3_600_000).toISOString()]);
     for (const [i, [no, nama, cab, n]] of barang.entries()) await q(`INSERT INTO item (id, no, name, branch_id, suspended, quantity, unit1_name, unit2_name, ratio2, upc_no) VALUES ($1, $2, $3, $4, false, $5, 'PCS', 'KRT', 24, $6)`, [i + 1, no, nama, cab, n, no === "B" ? "8990000000017" : ""]);
     for (const [no, n, t] of [["A", 90, -1], ["A", 90, -40], ["F", 90, -2], ["D", 1, -3], ["C", 900, -1], ["B", 90, -2], ["G", 90, -2]] as const) await q(`INSERT INTO omzet_barang_hari (tanggal, cabang, salesman_id, customer_no, item_no, dpp, qty, faktur) VALUES ($1, 'DIVISI A', 1, 'C-1', $2, $3, $4, 1)`, [hari(t), no, n * 1000, n]);
     await q(`INSERT INTO sales_return (id, number, trans_date, customer_no, total_amount) VALUES (1, 'RJN/2612/ZZ001', $1, 'C-1', 9)`, [dmy(hari(-1))]); await q(`INSERT INTO retur_barang (retur_id, barang) VALUES (1, '[{"no":"A","dpp":5,"qty":3}]')`);
@@ -162,14 +162,16 @@ test("barang bermasalah: tidak bisa dipesan, diputus orang lain, dan ditutup ole
     await assert.rejects(q(`UPDATE gudang_masalah SET status = 'tidak_layak', tujuan = 'pindah', putus_id = lapor_id, putus_pada = now() WHERE id = $1`, [id]), /gudang_masalah_putus/);
     await ok(post("kepala", "masalah_putus", { id, tujuan: "pindah" }));
     assert.equal(await bisa("B"), 90, "tidak layak tetap ditahan sampai keluar di Accurate");
-    // Jumlahnya berbeda: tidak ditutup otomatis, dan nomornya ditolak.
+    // Jumlahnya berbeda: tidak ditutup otomatis; diisi orang, yang keluar baru sebagian memecah catatannya.
     await cermin.segarkanPindah(simpanDok("item-transfer", pindah(1, "IT.1", "GD01", "GD0BS", [["B", 7]])), false, creds);
-    await tolak(post("andi", "masalah_selesai", { id, dokumen: "it.1" }), 409, /7 PCS/);
+    assert.equal((await ok(post("andi", "masalah_selesai", { id, dokumen: "it.1" }))).sisa, "3 PCS"); await setStok("B", 93);
+    await tolak(post("andi", "masalah_selesai", { id, dokumen: "IT.1" }), 409, /sudah dipakai menutup catatan lain/);
+    assert.deepEqual([await bisa("B"), await q(`SELECT jumlah::float8 AS n, status, dokumen FROM gudang_masalah WHERE item_no = 'B' AND tujuan = 'pindah' ORDER BY jumlah`)], [90, [{ n: 3, status: "tidak_layak", dokumen: null }, { n: 7, status: "selesai", dokumen: "IT.1" }]]);
     simpanDok("item-transfer", pindah(2, "IT.2", "GD01", "GD02", [["B", 10]]));
     await tolak(post("andi", "masalah_selesai", { id, dokumen: "IT.2" }), 409, /bukan pindah barang ke GD0BS/);
     await tolak(post("andi", "masalah_selesai", { id, dokumen: "IT.404" }), 404, /tidak ditemukan/);
     await setStok("B", 90);
-    await cermin.segarkanPindah(simpanDok("item-transfer", pindah(3, "IT.3", "GD01", "GD0BS", [["B", 10]])), false, creds);
+    await cermin.segarkanPindah(simpanDok("item-transfer", pindah(3, "IT.3", "GD01", "GD0BS", [["B", 3]])), false, creds);
     assert.deepEqual(await q(`SELECT status, dokumen, selesai_nama FROM gudang_masalah WHERE id = $1`, [id]), [{ status: "selesai", dokumen: "IT.3", selesai_nama: "Otomatis" }]);
     assert.equal(await bisa("B"), 90);
     assert.equal((await ok(get("kepala", "bagian=masalah"))).rows.length, 0);
@@ -192,7 +194,7 @@ test("barang datang: tanggal wajib menurut aturan, belum masuk stok sampai LPB-n
     const h = await ok(post("andi", "datang", k)); await ok(post("andi", "datang", k));
     await tolak(post("andi", "datang", { isi: { ...k.isi, suratJalan: "SJ-LAIN" } }), 409, SUDAH); await tolak(post("andi", "datang", { isi: { ...k.isi, barang: [...k.isi.barang, k.isi.barang[0]] } }), 409, SUDAH); await tolak(post("andi", "datang", { isi: { ...k.isi, barang: k.isi.barang.map((b: Obj, i: number) => (i ? b : { ...b, baik: Number(b.baik) + 1 })) } }), 409, SUDAH);
     assert.deepEqual([h.status, h.lpb, (await q(`SELECT 1 FROM gudang_datang`)).length], ["tunggu", null, 1]);
-    assert.deepEqual(await lot("E"), [{ k: hari(200), n: 24, resmi: false }]);
+    assert.deepEqual(await lot("E"), [{ k: hari(200), n: 24 }]);
     await cermin.ikutiStok(); assert.equal((await lot("E"))[0].n, 24, "belum LPB: tidak dipotong mengikuti stok");
     assert.equal(await bisa("E"), 50, "yang rusak belum masuk stok, jadi belum mengurangi");
     await cermin.segarkanLpb(simpanDok("purchase-invoice", lpb(10, "LPB.10", [["E", 25]])), false, creds);
@@ -200,7 +202,7 @@ test("barang datang: tanggal wajib menurut aturan, belum masuk stok sampai LPB-n
     await setStok("E", 76);
     await cermin.segarkanLpb(simpanDok("purchase-invoice", lpb(11, "LPB.11", [["E", 26]])), false, creds);
     assert.deepEqual(await q(`SELECT status, lpb_no FROM gudang_datang`), [{ status: "cocok", lpb_no: "LPB.11" }]);
-    assert.deepEqual([(await lot("E"))[0].resmi, await bisa("E")], [true, 74]);
+    assert.equal(await bisa("E"), 74);
     const r = await ok(get("lihat", `bagian=datang_rinci&id=${k.isi.id}`));
     assert.deepEqual([r.banding.map((b: Obj) => [b.datangTeks, b.lpbTeks, b.beda]), r.barang[0].masalah], [[["1 KRT 2 PCS", "1 KRT 2 PCS", false]], "2 PCS"]);
     assert.deepEqual((await ok(get("kepala", "bagian=datang"))).lpb, [], "LPB hari ini belum ditagih");
@@ -218,7 +220,7 @@ test("LPB yang berbeda dipilih orang lalu diselesaikan dengan penyebabnya; baran
     assert.equal((await ok(post("kepala", "datang_lpb", { id: k.isi.id, lpbId: 12 }))).status, "beda");
     await q(`UPDATE barang_sementara SET status = 'final', item_no = 'Z', diputus_oleh = 'kepala' WHERE id = $1`, [s.id]);
     assert.equal(await cermin.ikutiSementara(), 1); assert.equal(await cermin.ikutiSementara(), 0);
-    assert.deepEqual(await lot("Z"), [{ k: hari(300), n: 5, resmi: true }]);
+    assert.deepEqual(await lot("Z"), [{ k: hari(300), n: 5 }]);
     await tolak(post("kepala", "datang_tuntas", { id: k.isi.id, penyebab: "gudang", catatan: "x" }), 400, /minimal 10/);
     await ok(post("kepala", "datang_tuntas", { id: k.isi.id, penyebab: "principal", catatan: "Kurang kirim dua, disusulkan" }));
     assert.equal((await ok(get("kepala", `bagian=datang_rinci&id=${k.isi.id}`))).d.penyebab, "principal");
@@ -322,7 +324,7 @@ test("barcode baru dipakai sesudah disahkan orang lain; barcode ganda terlihat; 
     await tolak(get("lihat", "bagian=barang&no=TIDAKADA"), 404, /tidak ditemukan/);
 });
 
-const masalah = (no: string) => q(`SELECT jumlah::float8 AS n, resmi, status, dokumen FROM gudang_masalah WHERE item_no = $1 ORDER BY jumlah, lapor_pada`, [no]);
+const masalah = (no: string) => q(`SELECT jumlah::float8 AS n, status, dokumen FROM gudang_masalah WHERE item_no = $1 ORDER BY jumlah, lapor_pada`, [no]);
 const status = async (id: string) => (await q(`SELECT status, lpb_no FROM gudang_datang WHERE id = $1`, [id]))[0];
 const putus = (m: string, tujuan: string) => ok(post("kepala", "masalah_putus", { id: m, tujuan }));
 test("yang menjadi stok hanya sebanyak di LPB, dan ikut berubah saat LPB-nya diubah atau dihapus di Accurate", { skip }, async () => {
@@ -331,18 +333,21 @@ test("yang menjadi stok hanya sebanyak di LPB, dan ikut berubah saat LPB-nya diu
     assert.deepEqual([x.kode, y.kode, (await q(`SELECT 1 FROM gudang_datang WHERE id = $1`, [k.isi.id])).length], [200, 200, 1], "kiriman yang sama berbarengan = satu catatan");
     await kirim(50, 8); await setStok("K1", 8);
     assert.equal((await ok(post("kepala", "datang_lpb", { id: k.isi.id, lpbId: 50 }))).status, "beda");
-    assert.deepEqual([await lot("K1"), await masalah("K1"), await bisa("K1")], [[{ k: hari(200), n: 8, resmi: true }], [{ n: 2, resmi: false, status: "menunggu", dokumen: null }], 8], "dua yang rusak tidak ada di LPB, jadi tidak mengurangi yang bisa dipesan");
+    assert.deepEqual([await lot("K1"), await masalah("K1"), await bisa("K1")], [[{ k: hari(200), n: 8 }], [{ n: 2, status: "menunggu", dokumen: null }], 8], "dua yang rusak tidak ada di LPB, jadi tidak mengurangi yang bisa dipesan");
     await kirim(50, 10); await setStok("K1", 10);
-    assert.deepEqual([(await status(k.isi.id)).status, (await masalah("K1"))[0].resmi, await bisa("K1")], ["cocok", true, 8], "LPB dibetulkan menjadi 10");
-    await setStok("K1", 6); await cermin.ikutiStok("GD01", "K1");
-    assert.deepEqual(await lot("K1"), [{ k: hari(200), n: 6, resmi: true }]);
-    await kirim(50, 5); await setStok("K1", 1);
-    assert.deepEqual([await status(k.isi.id), await lot("K1"), (await masalah("K1"))[0].resmi], [{ status: "beda", lpb_no: "LPB.50" }, [{ k: hari(200), n: 5, resmi: true }, { k: hari(200), n: 3, resmi: false }], false]);
+    assert.deepEqual([(await status(k.isi.id)).status, await bisa("K1")], ["cocok", 8], "LPB dibetulkan menjadi 10");
+    await setStok("K1", 6); await cermin.ikutiStok("GD01", "K1"); // empat terjual
+    assert.deepEqual([await lot("K1"), await bisa("K1")], [[{ k: hari(200), n: 6 }], 4]);
+    await kirim(50, 5); await setStok("K1", 1); await cermin.ikutiStok("GD01", "K1");
+    assert.deepEqual([await status(k.isi.id), await lot("K1"), await bisa("K1")], [{ status: "beda", lpb_no: "LPB.50" }, [{ k: hari(200), n: 6 }], 1], "isi rak tidak berubah karena LPB-nya berubah");
+    await cermin.segarkanLpb(50, true, creds); await setStok("K1", -4); await cermin.ikutiStok("GD01", "K1");
+    assert.deepEqual([await status(k.isi.id), await lot("K1")], [{ status: "tunggu", lpb_no: null }, [{ k: hari(200), n: 6 }]], "stoknya berkurang karena LPB dihapus, bukan karena barangnya keluar");
+    await kirim(50, 10); await setStok("K1", 6); await cermin.segarkanLpb(50, false, creds); // dibaca ulang tanpa perubahan
+    assert.deepEqual(await status(k.isi.id), { status: "cocok", lpb_no: "LPB.50" });
     await cermin.segarkanLpb(50, true, creds); await setStok("K1", -4);
-    assert.deepEqual([await status(k.isi.id), (await lot("K1")).map((l) => [l.n, l.resmi])], [{ status: "tunggu", lpb_no: null }, [[5, false], [3, false]]], "yang sempat dipotong kembali utuh karena stoknya juga berkurang utuh");
-    assert.equal((await q(`SELECT count(*)::int AS n FROM kontrol_audit_log WHERE entity_id = $1 AND action = 'lpb_berubah'`, [k.isi.id]))[0].n, 3);
+    assert.equal((await q(`SELECT count(*)::int AS n FROM kontrol_audit_log WHERE entity_id = $1 AND action = 'lpb_berubah'`, [k.isi.id]))[0].n, 4);
     await kirim(51, 10); await setStok("K1", 6);
-    assert.deepEqual([await status(k.isi.id), (await lot("K1")).every((l) => l.resmi), (await masalah("K1"))[0].resmi], [{ status: "cocok", lpb_no: "LPB.51" }, true, true], "LPB penggantinya terpasang sendiri");
+    assert.deepEqual([await status(k.isi.id), await bisa("K1")], [{ status: "cocok", lpb_no: "LPB.51" }, 4], "LPB penggantinya terpasang sendiri");
     await cermin.ikutiStok("GD01", "K1");
     assert.equal((await lot("K1")).reduce((t, l) => t + l.n, 0), 6);
 });
@@ -353,18 +358,18 @@ test("barang datang tanpa LPB tidak pernah menjadi stok; yang bermasalah ditutup
     await tolak(lapor("andi", { id: randomUUID(), gudang: "GD01", itemNo: "K2", jumlah: 7, sebab: "rusak" }), 409, /melebihi stok/);
     const id = randomUUID(), isi = { id, gudang: "GD01", itemNo: "K2", jumlah: 2, sebab: "rusak" };
     await ok(lapor("andi", isi)); await ok(lapor("andi", isi));
-    assert.deepEqual([(await lot("K2")).map((l) => [l.n, l.resmi]), await masalah("K2"), await bisa("K2")], [[[4, false]], [{ n: 2, resmi: false, status: "menunggu", dokumen: null }], 0], "dilaporkan sebelum LPB: stok yang bisa dipesan tidak menjadi minus");
+    assert.deepEqual([(await lot("K2")).map((l) => l.n), await masalah("K2"), await bisa("K2")], [[4], [{ n: 2, status: "menunggu", dokumen: null }], 0], "dilaporkan sebelum LPB: stok yang bisa dipesan tidak menjadi minus");
     await putus(id, "kembali");
     await tolak(post("andi", "masalah_selesai", { id }), 409, /LPB barang datang ini belum ada/);
     await ok(post("kepala", "datang_tuntas", { id: k.isi.id, penyebab: "principal", catatan: "Salah kirim, dibawa pulang lagi" }));
-    assert.deepEqual([await lot("K2"), (await q(`SELECT DISTINCT resmi, tutup FROM gudang_isi WHERE item_no = 'K2'`))], [[], [{ resmi: false, tutup: true }]]);
+    assert.deepEqual([await lot("K2"), (await q(`SELECT lepas, tutup, sisa::float8 AS n FROM gudang_isi WHERE item_no = 'K2'`))], [[], [{ lepas: true, tutup: true, n: 4 }]]);
     await ok(post("andi", "masalah_selesai", { id }));
     assert.equal((await masalah("K2"))[0].dokumen, "Tidak masuk stok Accurate");
     const lengkap = datang([{ itemNo: "K2", baik: 3, masalah: 0, kedaluwarsa: hari(160) }]), satu = randomUUID();
     await ok(post("andi", "datang", lengkap)); await ok(lapor("andi", { ...isi, id: satu, jumlah: 3, kedaluwarsa: hari(160) }));
     assert.deepEqual(await lot("K2"), []);
     await cermin.segarkanLpb(simpanDok("purchase-invoice", lpb(52, "LPB.52", [["K2", 3]])), false, creds); await setStok("K2", 3);
-    assert.deepEqual([(await status(lengkap.isi.id)).status, (await masalah("K2")).find((m) => m.n === 3)?.resmi, await lot("K2"), await bisa("K2")], ["cocok", true, [], 0], "sesudah ada di LPB, yang rusak ditahan dari stok");
+    assert.deepEqual([(await status(lengkap.isi.id)).status, await lot("K2"), await bisa("K2")], ["cocok", [], 0], "sesudah ada di LPB, yang rusak ditahan dari stok");
 });
 
 test("catatan tanggal yang baru tidak dipotong sebelum stoknya dibaca ulang, dan barang bermasalah tidak dikurangkan dua kali", { skip }, async () => {
@@ -373,7 +378,7 @@ test("catatan tanggal yang baru tidak dipotong sebelum stoknya dibaca ulang, dan
     await terbaca(-3_600_000);
     const k = datang([{ itemNo: "K3", baik: 10, masalah: 0, kedaluwarsa: hari(400) }]);
     await ok(post("andi", "datang", k)); await cermin.segarkanLpb(simpanDok("purchase-invoice", lpb(53, "LPB.53", [["K3", 10]])), false, creds); await cermin.ikutiStok("GD01", "K3");
-    assert.deepEqual((await lot("K3")).map((l) => [l.n, l.resmi]), [[20, true], [10, true]], "salinan stok masih 20: tidak ada yang dihapus");
+    assert.deepEqual((await lot("K3")).map((l) => l.n), [20, 10], "salinan stok masih 20: tidak ada yang dihapus");
     await setStok("K3", 27); await terbaca(3_600_000); await cermin.ikutiStok("GD01", "K3");
     assert.deepEqual((await lot("K3")).map((l) => l.n), [17, 10]);
     // Barang bermasalah tanpa tanggal: dokumennya sudah dibuat, catatannya belum tertutup karena jumlahnya berbeda.
@@ -390,7 +395,7 @@ test("barang yang keluar ditutup sendiri oleh dokumennya; dokumen lama atau yang
     await cermin.segarkanReturBeli(simpanDok("purchase-return", returBeli(61, "RP.61", [["K4", 5]])), false, creds);
     assert.deepEqual([await keadaan(a), (await keadaan(b)).status], [{ status: "selesai", dokumen: "RP.61" }, "tidak_layak"], "satu dari dua catatan yang jumlahnya sama");
     simpanDok("item-adjustment", sesuai(62, "IA.62", [["K4", 4]])); simpanDok("item-adjustment", sesuai(63, "IA.63", [["K4", -4]], hari(-40)));
-    await tolak(post("andi", "masalah_selesai", { id: c, dokumen: "IA.62" }), 409, /yang keluar/); await tolak(post("andi", "masalah_selesai", { id: c, dokumen: "IA.63" }), 409, /jauh lebih lama/);
+    await tolak(post("andi", "masalah_selesai", { id: c, dokumen: "IA.62" }), 409, /tidak keluar dari GD01/); await tolak(post("andi", "masalah_selesai", { id: c, dokumen: "IA.63" }), 409, /jauh lebih lama/);
     // Kiriman webhook tidak sampai: jadwal yang menemukannya.
     simpanDok("item-adjustment", sesuai(64, "IA.64", [["K4", -4]])); simpanDok("purchase-return", returBeli(65, "RP.65", [["K4", 3]]));
     assert.equal((await hitungMod.cocokkanDokumen(creds)).gagal, 0);
@@ -431,4 +436,80 @@ test("stok tidak bisa ditebak dari penolakan, kirim ulang letak tidak menggandak
     await q(`UPDATE gudang_rak SET aktif = false WHERE id = $1`, [b1]);
     await ok(post("kepala", "masalah_putus", { id, layak: true, catatan: "Hanya debu" }));
     assert.equal((await q(`SELECT rak_id FROM gudang_isi WHERE item_no = 'K6' AND sumber = 'periksa'`))[0].rak_id, null);
+});
+
+const terima = async (no: string, baik: number, rusak = 0, x: object = {}) => { const k = datang([{ itemNo: no, baik, masalah: rusak, ...(rusak && { sebab: "rusak" }), kedaluwarsa: hari(200), ...x }]); await ok(post("andi", "datang", k)); return k.isi.id as string; };
+const lpbBarang = (id: number, no: string, n: number | null) => (n === null ? cermin.segarkanLpb(id, true, creds) : cermin.segarkanLpb(simpanDok("purchase-invoice", lpb(id, `LPB.${id}`, [[no, n]])), false, creds));
+const tuntas = (id: string, penyebab = "pembelian") => ok(post("kepala", "datang_tuntas", { id, penyebab, catatan: "Sudah dicek bersama supir" }));
+const rusakkan = async (no: string, jumlah: number, x: object = {}) => { const id = randomUUID(); await ok(lapor("andi", { id, gudang: "GD01", itemNo: no, jumlah, sebab: "rusak", ...x })); return id; };
+/** Barang layak jual yang seharusnya terhitung di gudang. */
+const layak = async (no: string) => { const [i] = await q(`SELECT quantity::float8 AS n FROM item WHERE no = $1`, [no]); return i.n + await (await import("./db.ts")).koreksiStok("GD01", no); };
+
+test("barang bermasalah dan LPB yang dihapus, diganti, atau menyusul: yang bisa dipesan selalu dari barang yang ada", { skip }, async () => {
+    // LPB dihapus sesudah sebagian dilaporkan rusak.
+    const a = await terima("L1", 10); await lpbBarang(70, "L1", 10); await setStok("L1", 10);
+    await rusakkan("L1", 4, { kedaluwarsa: hari(200) });
+    assert.deepEqual([await bisa("L1"), await layak("L1")], [6, 6]);
+    await lpbBarang(70, "L1", null); await setStok("L1", 0);
+    assert.deepEqual([(await status(a)).status, await bisa("L1"), await layak("L1"), (await lot("L1")).map((l) => l.n)], ["tunggu", 0, 6, [6]]);
+    // Barang lama 20, datang 10 tanpa LPB, dilaporkan rusak 4 tanpa menyebut tanggalnya: barang baiknya masih lebih banyak dari stok.
+    await setStok("L2", 20); await terima("L2", 10); await rusakkan("L2", 4);
+    assert.deepEqual([await bisa("L2"), await layak("L2")], [20, 26]);
+    await tolak(lapor("andi", { id: randomUUID(), gudang: "GD01", itemNo: "L2", jumlah: 27, sebab: "rusak" }), 409, /melebihi stok/);
+    await rusakkan("L2", 12); assert.deepEqual([await bisa("L2"), await layak("L2")], [14, 14]);
+    // LPB-nya dibuat untuk 9 dan belum dipasangkan orang: sembilan itu sudah ada di stok, jadi tidak dihitung dua kali.
+    await terima("L8", 10, 0); await rusakkan("L8", 4); await lpbBarang(75, "L8", 9); await setStok("L8", 9);
+    assert.deepEqual([await bisa("L8"), await layak("L8")], [6, 6]);
+    // Ditutup sebelum LPB-nya dibuat, lalu LPB-nya menyusul: yang rusak ada di stok, jadi ditahan.
+    await setStok("L3", 50); const c = await terima("L3", 10, 2); await tuntas(c);
+    assert.deepEqual([await bisa("L3"), await layak("L3"), await lot("L3")], [50, 50, []]);
+    await lpbBarang(71, "L3", 12); await setStok("L3", 62);
+    assert.deepEqual([await status(c), await bisa("L3"), await layak("L3"), (await lot("L3")).map((l) => l.n)], [{ status: "cocok", lpb_no: "LPB.71" }, 60, 60, [10]]);
+});
+
+test("barang datang yang diselesaikan: yang tidak di LPB dilepas, kembali bila LPB dibetulkan, dan tidak menghidupkan catatan yang sudah dihitung", { skip }, async () => {
+    const a = await terima("L4", 10, 3); await lpbBarang(72, "L4", 6); await setStok("L4", 6); await ok(post("kepala", "datang_lpb", { id: a, lpbId: 72 }));
+    const [m] = await q(`SELECT id FROM gudang_masalah WHERE item_no = 'L4'`); await putus(m.id, "kembali");
+    await tuntas(a, "principal");
+    assert.deepEqual([(await lot("L4")).map((l) => l.n), await bisa("L4"), await layak("L4")], [[6], 6, 6], "13 datang, 6 di LPB, 3 rusak masih ada, 4 dibawa pulang");
+    // Kerusakan yang ditemukan sesudah diselesaikan pasti dari barang yang ada di stok.
+    const n = await rusakkan("L4", 2, { kedaluwarsa: hari(200) }); assert.deepEqual([(await lot("L4")).map((l) => l.n), await bisa("L4")], [[4], 4]); await putus(n, "kembali");
+    await tolak(post("andi", "masalah_selesai", { id: n }), 400, /Isi nomor/);
+    assert.deepEqual((await ok(get("kepala", "bagian=masalah"))).rows.filter((r: Obj) => r.itemNo === "L4").map((r: Obj) => [r.teks, r.tanpaDokumen, r.sebagian, r.tungguLpb]), [["3 PCS", "3 PCS", false, false], ["2 PCS", "", false, false]]);
+    assert.equal((await ok(post("andi", "masalah_selesai", { id: m.id }))).sisa, ""); assert.equal(await bisa("L4"), 4);
+    // LPB dibetulkan menjadi 13: yang ditutup tanpa dokumen ternyata masuk stok, jadi dibuka lagi.
+    await lpbBarang(72, "L4", 13); await setStok("L4", 13);
+    assert.deepEqual([(await status(a)).status, await bisa("L4"), (await lot("L4")).reduce((t, l) => t + l.n, 0), (await masalah("L4")).map((x) => [x.n, x.status])], ["tuntas", 8, 8, [[2, "tidak_layak"], [3, "tidak_layak"]]]);
+    // Sudah dihitung ulang: LPB yang dihapus atau diturunkan tidak mengembalikan catatan lama, dan hasil hitungannya tidak dibuang.
+    const b = await terima("L5", 10); await lpbBarang(73, "L5", 10); await setStok("L5", 10); await ok(post("andi", "letak", { id: randomUUID(), gudang: "GD01", itemNo: "L5", rakId: RAK["GD01/A2"] }));
+    const h = randomUUID(); await ok(post("kepala", "hitung_buat", { id: h, gudang: "GD01", nama: "LPB", barang: [{ itemNo: "L5", dasar: "Uji" }] })); await ok(post("andi", "hitung_mulai", { hitungId: h, itemNo: "L5" }));
+    assert.equal((await ok(post("andi", "hitung_simpan", { id: randomUUID(), hitungId: h, itemNo: "L5", rincian: [{ rakId: RAK["GD01/A2"], jumlah: 7, kedaluwarsa: hari(100) }, { rakId: RAK["GD01/A2"], jumlah: 3, kedaluwarsa: hari(200) }] }))).status, "cocok");
+    const hasil = [{ k: hari(100), n: 7 }, { k: hari(200), n: 3 }];
+    await lpbBarang(73, "L5", null); await setStok("L5", 0); await cermin.ikutiStok("GD01", "L5"); assert.deepEqual([await lot("L5"), await layak("L5")], [hasil, 10]);
+    await lpbBarang(73, "L5", 6); await setStok("L5", 6); await ok(post("kepala", "datang_lpb", { id: b, lpbId: 73 })); await cermin.ikutiStok("GD01", "L5"); assert.deepEqual([await lot("L5"), await layak("L5")], [hasil, 10]);
+});
+
+test("barang tidak layak keluar bertahap atau hanya sebagian yang di LPB, dan keputusannya bisa diganti selama belum keluar", { skip }, async () => {
+    await setStok("L6", 30); const id = await rusakkan("L6", 10); await tolak(post("kepala", "masalah_putus", { id, tujuan: "kembali", ubah: true }), 409, /belum diputus/); await putus(id, "kembali");
+    await tolak(post("kepala", "masalah_putus", { id, tujuan: "musnah" }), 409, /Sudah diputus KEPALA/); await ok(post("kepala", "masalah_putus", { id, tujuan: "musnah", ubah: true })); await ok(post("kepala", "masalah_putus", { id, tujuan: "kembali", ubah: true }));
+    simpanDok("purchase-return", returBeli(80, "RP.80", [["L6", 7]])); simpanDok("purchase-return", returBeli(81, "RP.81", [["L6", 2]]));
+    assert.equal((await ok(post("andi", "masalah_selesai", { id, dokumen: "RP.80" }))).sisa, "3 PCS"); assert.equal((await ok(post("andi", "masalah_selesai", { id, dokumen: "RP.81" }))).sisa, "1 PCS");
+    await setStok("L6", 21); assert.equal(await bisa("L6"), 20);
+    await ok(post("kepala", "masalah_putus", { id, layak: true, ubah: true, catatan: "Principal menolak, ternyata masih baik" })); assert.equal(await bisa("L6"), 21);
+    await tolak(post("kepala", "masalah_putus", { id, tujuan: "musnah", ubah: true }), 409, /Sudah diputus/);
+    // Rusak 5, yang tidak tertulis di LPB hanya 2: dua ditutup tanpa dokumen, tiga perlu dokumen.
+    const d = await terima("L7", 6, 5); await lpbBarang(74, "L7", 9); await setStok("L7", 9); await ok(post("kepala", "datang_lpb", { id: d, lpbId: 74 }));
+    const [m] = await q(`SELECT id FROM gudang_masalah WHERE item_no = 'L7'`); await putus(m.id, "kembali"); assert.equal(await bisa("L7"), 6);
+    assert.equal((await ok(post("andi", "masalah_selesai", { id: m.id }))).sisa, "3 PCS"); assert.equal(await bisa("L7"), 6);
+    await tolak(post("andi", "masalah_selesai", { id: m.id }), 400, /Isi nomor/);
+    simpanDok("purchase-return", returBeli(82, "RP.82", [["L7", 3]])); await ok(post("andi", "masalah_selesai", { id: m.id, dokumen: "RP.82" })); await setStok("L7", 6); assert.equal(await bisa("L7"), 6);
+});
+
+test("satu gudang yang gagal dibaca malam hari tidak membuang catatannya", { skip }, async () => {
+    await q(`INSERT INTO gudang_stok VALUES ('GD03', 'L8', 9, now())`);
+    await ok(post("kepala", "letak", { id: randomUUID(), gudang: "GD03", itemNo: "L8", jumlah: 9, kedaluwarsa: hari(50) })); await q(`UPDATE gudang_stok SET jumlah = 0 WHERE gudang = 'GD03'`);
+    await q(`UPDATE sync_state SET last_sync_timestamp = $1 WHERE module LIKE 'gudang_stok%'`, [new Date(Date.now() + 3_600_000).toISOString()]);
+    await cermin.ikutiStok("GD03"); assert.deepEqual((await lot("L8", "GD03")).map((l) => l.n), [9], "gudang ini belum pernah terbaca penuh");
+    await q(`INSERT INTO sync_state (module, last_sync_timestamp, status, updated_at) VALUES ('gudang_stok:GD03', $1, 'idle', now())`, [new Date(Date.now() + 3_600_000).toISOString()]);
+    await cermin.ikutiStok("GD03"); assert.deepEqual(await lot("L8", "GD03"), []);
 });
