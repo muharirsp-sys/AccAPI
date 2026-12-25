@@ -9,10 +9,13 @@ import { AnchorBar, Button, DaftarNilai, EmptyState, ErrorState, KeyValues, List
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import { LABEL_MINGGU } from "@/app/(dashboard)/form-kontrol/shared";
 import { LencanaKeluhan } from "@/app/(dashboard)/keluhan/bersama";
+import { LencanaProgram, teksRealisasi } from "@/app/(dashboard)/program-toko/bersama";
 import { baca, labelAntrean } from "@/app/(dashboard)/principal-order/bersama";
 import { STATUS_PELUANG } from "@/lib/form-kontrol/peluang";
 import { IZIN_PEL, JENIS_CATATAN, KONDISI, periksaCatatan, SUMBER_CATATAN, type JenisCatatan } from "@/lib/pelanggan/aturan";
 import { JENIS_KELUHAN } from "@/lib/keluhan/aturan";
+import { JENIS_PROGRAM } from "@/lib/program-toko/aturan";
+import type { ProgramDiToko } from "@/lib/program-toko/db";
 import type { Anggota, Catatan, DataToko, Produk } from "@/lib/pelanggan/db";
 import { tanggalWita } from "@/lib/tampil";
 import { angka, Ket, Lencana, rp, tindak, UL, URL_PEL } from "./bersama";
@@ -56,7 +59,7 @@ function DaftarBarang({ judul, rows, kosong, divisi }: { judul: string; rows: Pr
 }
 
 export default function Toko({ no, izin }: { no: string; izin: string[] }) {
-    const [load, ulang] = useLoad(useCallback(() => baca(`${URL_PEL}?no=${encodeURIComponent(no)}`, (j) => j.toko as DataToko, "Riwayat toko gagal dimuat."), [no]));
+    const [load, ulang] = useLoad(useCallback(() => baca(`${URL_PEL}?no=${encodeURIComponent(no)}`, (j) => ({ ...j.toko as DataToko, program: (j.program ?? null) as ProgramDiToko[] | null }), "Riwayat toko gagal dimuat."), [no]));
     const [buka, setBuka] = useState<"catatan" | "usul" | null>(null), [tarik, setTarik] = useState<Catatan | null>(null), [kabar, setKabar] = useState("");
     const t = load.data, jejak = [{ label: "Pelanggan 360", href: "/pelanggan" }, { label: t?.nama ?? no }];
     if (!t) return <div className="fi-page"><ObjectPageHeader breadcrumbs={jejak} title={no} />{load.status === "galat" ? <ErrorState title="Riwayat toko belum bisa ditampilkan" message={load.error} onRetry={ulang} /> : <Skeleton rows={8} label="Memuat riwayat toko" />}</div>;
@@ -68,7 +71,7 @@ export default function Toko({ no, izin }: { no: string; izin: string[] }) {
                 attributes={[{ label: "Kode", value: t.no }, { label: "Jenis toko", value: t.kategori ?? "-" }, { label: "Divisi", value: t.anggota.map((a) => a.divisi).join(", ") }, { label: "Alamat", value: t.alamat ?? "-" }]} />
             {kabar && <MessageStrip tone="pos" onClose={() => setKabar("")}>{kabar}</MessageStrip>}
             {load.status === "galat" && <MessageStrip tone="neg" title="Gagal memuat ulang.">{load.error} Yang tampil adalah hasil sebelumnya.</MessageStrip>}
-            <AnchorBar anchors={[{ id: "kondisi", label: "Kondisi" }, { id: "nota", label: "Nota" }, { id: "barang", label: "Barang" }, { id: "kunjungan", label: "Kunjungan" }, { id: "keluhan", label: "Keluhan" }, { id: "catatan", label: "Catatan" }, { id: "peluang", label: "Peluang" }]} />
+            <AnchorBar anchors={[{ id: "kondisi", label: "Kondisi" }, { id: "nota", label: "Nota" }, { id: "barang", label: "Barang" }, { id: "kunjungan", label: "Kunjungan" }, { id: "program", label: "Program" }, { id: "keluhan", label: "Keluhan" }, { id: "catatan", label: "Catatan" }, { id: "peluang", label: "Peluang" }]} />
             <Section id="kondisi" title="Kondisi pembelian" subtitle={t.sampai ? `Data sampai ${tanggalWita(t.sampai)}` : "Data penjualan belum dihitung"}>
                 <div className="fi-sect-in grid gap-3">
                     <p style={{ margin: 0 }}><b>{KONDISI[t.kondisi.kondisi].label}.</b> {t.kondisi.alasan}</p>
@@ -99,6 +102,11 @@ export default function Toko({ no, izin }: { no: string; izin: string[] }) {
             <Section id="kunjungan" title="Kunjungan" subtitle={t.jadwal.length ? undefined : "Belum ada jadwal kunjungan"}>
                 {t.jadwal.length > 0 && <div className="fi-sect-in"><h3 className="fi-title-3">Jadwal</h3><DaftarNilai label="Jadwal" items={t.jadwal.map((j, i) => ({ key: String(i), nama: j.sales, ket: j.divisi, nilai: j.hari ?? "Hari belum diisi", ketNilai: `${LABEL_MINGGU[j.minggu] ? `${LABEL_MINGGU[j.minggu].toLowerCase()}, ` : ""}${angka(j.frekuensi)} kali sebulan` }))} /></div>}
                 {t.kunjungan.length === 0 ? <EmptyState title="Belum ada kunjungan yang tercatat" message="Kunjungan muncul setelah Sales check-in dari aplikasi." /> : <ul aria-label="Kunjungan terakhir" style={UL}>{t.kunjungan.map((k, i) => <li key={i}><ListItem nama={tanggalWita(k.tanggal)} title={`${k.sales}${banyak ? `, ${k.divisi}` : ""}`} meta={[k.alasan, k.kondisi].filter(Boolean).join(", ") || undefined} badge={<StatusBadge tone={STATUS_KUNJUNGAN[k.status] === "Ada order" ? "pos" : "neu"}>{STATUS_KUNJUNGAN[k.status] ?? "Dikunjungi"}</StatusBadge>} /></li>)}</ul>}
+            </Section>
+            <Section id="program" title="Program" subtitle={t.program?.length ? `${angka(t.program.length)} program` : undefined}>
+                {t.program === null ? <EmptyState title="Program toko belum bisa ditampilkan" message="Muat ulang halaman ini. Bagian lain tetap bisa dipakai." /> : t.program.length === 0 ? <EmptyState title="Toko ini tidak sedang ikut program" message="Yang tampil hanya program berkewajiban, misalnya display, listing, atau target pembelian." />
+                    : <ul aria-label="Program toko" style={UL}>{t.program.map((p) => <li key={p.id}><ListItem doc={p.nomor} title={p.nama} badge={<LencanaProgram s={p.toko.status} />}
+                        meta={`${JENIS_PROGRAM[p.jenis].label}${banyak ? `, ${p.principal}` : ""}, sampai ${tanggalWita(p.sampai)}${teksRealisasi(p, p.toko) ? `. ${teksRealisasi(p, p.toko)}` : ""}`} /></li>)}</ul>}
             </Section>
             <Section id="keluhan" title="Keluhan" subtitle={t.keluhan.length ? `${angka(t.keluhan.length)} keluhan` : undefined}>
                 {t.keluhan.length === 0 ? <EmptyState title="Belum ada keluhan yang tercatat" message="Sales mencatat keluhan dari layar kunjungan, kantor dari halaman Keluhan Pelanggan." />

@@ -18,6 +18,7 @@ import type { HasilLangkah, LangkahSusulan } from "../lib/form-kontrol/susulan";
 import type { StatusDokumen } from "../lib/pemulihan/aturan";
 import type { Divisi, Jenis, Pihak, Prioritas, Serah, StatusDokumen as DokumenKasus, StatusKasus, Tingkat } from "../lib/kasus/aturan";
 import type { DokumenKeluhan, HasilKeluhan, JenisKeluhan, StatusKeluhan, SumberKeluhan } from "../lib/keluhan/aturan";
+import type { JenisProgram, Satuan, StatusBukti } from "../lib/program-toko/aturan";
 import type { AnggotaOutlet, JejakPengajuan, StatusPengajuan } from "../lib/promo-persetujuan";
 import type { Definisi } from "../lib/kpi/kamus";
 import type { Rekonsiliasi } from "../lib/kpi/nilai";
@@ -615,6 +616,88 @@ export const keluhanEvent = pgTable("keluhan_event", {
     nama: text("nama").notNull(),
     pada: timestamp("pada", { withTimezone: true }).notNull(),
 }, (t) => [index("idx_keluhan_event").on(t.keluhanId, t.id)]);
+
+/** Kewajiban program per toko (owner Q1092, Q217; 0072). Aturan: lib/program-toko/aturan.ts; penulis tunggal lib/program-toko/db.ts. Tidak memberi potongan dan tidak mengubah promo_rule. */
+export const programToko = pgTable("program_toko", {
+    /** Dari klien, supaya kirim ulang tidak membuat program kedua. */
+    id: uuid("id").primaryKey(),
+    nomor: text("nomor").notNull(),
+    jenis: text("jenis").$type<JenisProgram>().notNull(),
+    principal: text("principal").notNull(),
+    /** Nomor surat principal, atau dasar programnya bila tidak bersurat. */
+    surat: text("surat").notNull(),
+    nama: text("nama").notNull(),
+    kewajiban: text("kewajiban").notNull(),
+    manfaat: text("manfaat").notNull().default(""),
+    buktiMinta: text("bukti_minta").notNull().default(""),
+    tiapBulan: boolean("tiap_bulan").notNull().default(false),
+    dari: date("dari").notNull(),
+    sampai: date("sampai").notNull(),
+    /** Target tiap toko; hanya jenis pembelian. */
+    target: numeric("target", { precision: 18, scale: 2, mode: "number" }),
+    satuan: text("satuan").$type<Satuan>(),
+    /** Kosong = semua barang principal itu. */
+    barang: text("barang").array().notNull().default([]),
+    dibuatId: text("dibuat_id").notNull(),
+    dibuatNama: text("dibuat_nama").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull(),
+    dihentikanPada: timestamp("dihentikan_pada", { withTimezone: true }),
+    dihentikanNama: text("dihentikan_nama"),
+    dihentikanSebab: text("dihentikan_sebab").notNull().default(""),
+}, (t) => [unique("uq_program_toko_nomor").on(t.nomor), index("idx_program_toko_masa").on(t.principal, t.sampai)]);
+export const programTokoPeserta = pgTable("program_toko_peserta", {
+    programId: uuid("program_id").notNull().references(() => programToko.id),
+    /** Kode toko tanpa akhiran divisi (C-AB01). */
+    kodeToko: text("kode_toko").notNull(),
+    nama: text("nama").notNull(),
+    ditambahPada: timestamp("ditambah_pada", { withTimezone: true }).notNull(),
+    dikeluarkanPada: timestamp("dikeluarkan_pada", { withTimezone: true }),
+}, (t) => [primaryKey({ name: "program_toko_peserta_pkey", columns: [t.programId, t.kodeToko] }), index("idx_program_toko_peserta").on(t.kodeToko).where(sql`dikeluarkan_pada IS NULL`)]);
+export const programTokoBukti = pgTable("program_toko_bukti", {
+    id: uuid("id").primaryKey(),
+    programId: uuid("program_id").notNull(),
+    kodeToko: text("kode_toko").notNull(),
+    /** '' = cukup sekali; 'YYYY-MM' = bukti bulan itu. */
+    masa: text("masa").notNull().default(""),
+    status: text("status").$type<StatusBukti>().notNull().default("menunggu"),
+    fotoUrl: text("foto_url").notNull(),
+    /** Sidik gambar 64 bit, untuk mengenali foto yang dipakai berulang. */
+    sidik: text("sidik").notNull(),
+    /** Bukti lain yang gambarnya mirip; kosong = tidak ada. Tanda untuk pemeriksa, bukan penolakan. */
+    mirip: text("mirip").notNull().default(""),
+    keterangan: text("keterangan").notNull().default(""),
+    sumber: text("sumber").$type<"kunjungan" | "kantor">().notNull(),
+    salesCode: text("sales_code"),
+    dikirimId: text("dikirim_id").notNull(),
+    dikirimNama: text("dikirim_nama").notNull(),
+    dikirimPada: timestamp("dikirim_pada", { withTimezone: true }).notNull(),
+    diperiksaId: text("diperiksa_id"),
+    diperiksaNama: text("diperiksa_nama"),
+    diperiksaPada: timestamp("diperiksa_pada", { withTimezone: true }),
+    alasan: text("alasan").notNull().default(""),
+}, (t) => [
+    foreignKey({ name: "fk_program_toko_bukti", columns: [t.programId, t.kodeToko], foreignColumns: [programTokoPeserta.programId, programTokoPeserta.kodeToko] }),
+    unique("uq_program_toko_foto").on(t.fotoUrl),
+    uniqueIndex("uq_program_toko_bukti").on(t.programId, t.kodeToko, t.masa).where(sql`status <> 'ditolak'`),
+]);
+export const programTokoEvent = pgTable("program_toko_event", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    programId: uuid("program_id").notNull().references(() => programToko.id),
+    kodeToko: text("kode_toko").notNull().default(""),
+    aksi: text("aksi").notNull(),
+    isi: text("isi").notNull().default(""),
+    oleh: text("oleh").notNull(),
+    nama: text("nama").notNull(),
+    pada: timestamp("pada", { withTimezone: true }).notNull(),
+}, (t) => [index("idx_program_toko_event").on(t.programId, t.id)]);
+
+/** Barang tiap retur Accurate; sales_return ditimpa daftar tanpa rincian. `total` = nilai retur saat barangnya dibaca; bila berbeda dari sales_return, barangnya dibaca lagi. */
+export const returBarang = pgTable("retur_barang", {
+    returId: bigint("retur_id", { mode: "number" }).primaryKey(),
+    total: doublePrecision("total").notNull(),
+    barang: jsonb("barang").$type<{ no: string; dpp: number; qty: number }[]>().notNull(),
+    diambilPada: timestamp("diambil_pada", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const promoLetterOcr = pgTable("promo_letter_ocr", {
     sourceHash: text("source_hash").notNull(),

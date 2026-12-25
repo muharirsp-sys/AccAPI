@@ -3,15 +3,15 @@
  *   Keluhan tidak membuat retur, faktur, atau perubahan stok; semua itu tetap lewat alurnya sendiri.
  * Caller: app/api/keluhan/route.ts, app/api/keluhan/foto/route.ts. Uji: ./keluhan-pg.test.ts.
  * Dependensi: ./aturan, lib/kasus/{aturan,db} (penanggung jawab), lib/pelanggan/db (cakupan divisi), lib/form-kontrol/peluang-db (kodeDasar, kunciPrincipal), lib/retur-divisi, db/schema.
- * Main Functions: akunKeluhan, tokoKunjungan, tokoKantor, transaksiToko, catatKeluhan, daftarKeluhan, keluhanToko, rincianKeluhan, tindakKeluhan, fotoKeluhan.
+ * Main Functions: akunKeluhan, tokoKantor, transaksiToko, catatKeluhan, daftarKeluhan, keluhanToko, rincianKeluhan, tindakKeluhan, fotoKeluhan.
  * Side Effects: INSERT/UPDATE keluhan, INSERT keluhan_event, lalu sapuan kasus jenis keluhan. Tidak memanggil Accurate.
  */
 import { eq, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { keluhan, keluhanEvent } from "@/db/schema";
-import { pelangganCabang } from "@/lib/form-kontrol/db";
 import { kodeDasar, kunciPrincipal as P } from "@/lib/form-kontrol/peluang-db";
 import { resolveScope } from "@/lib/form-kontrol/scope";
+import type { Toko } from "@/lib/form-kontrol/toko-kunjungan";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { DIVISI_SAH, IZIN_ATUR, izinDivisi, type Divisi } from "@/lib/kasus/aturan";
 import { sapu } from "@/lib/kasus/db";
@@ -53,14 +53,6 @@ const terlihat = (a: Akun) => (a.atur ? sql`true` : sql`(k.pelapor_id = ${a.id} 
 const DARI = sql`keluhan k LEFT JOIN kasus s ON s.jenis = 'keluhan' AND s.kunci = k.id::text`;
 
 // ---- toko dan transaksinya
-export type Toko = { no: string; kode: string; nama: string; divisi: string };
-/** Toko dari kunjungan. Kode rute yang belum cocok dengan Accurate tetap bisa dicatat keluhannya; transaksinya saja yang belum bisa dipilih. */
-export async function tokoKunjungan(custCode: string, principle: string): Promise<Toko> {
-    const no = (await pelangganCabang([custCode], principle))(custCode)?.customerNo ?? custCode;
-    const [r] = await baca<Toko>(sql`SELECT ${no}::text AS no, ${kodeDasar(sql`${no}::text`)} AS kode, ${P(sql`${principle}::text`)} AS divisi,
-        coalesce((SELECT cust_name FROM jks_master WHERE cust_code = ${custCode} ORDER BY is_active DESC LIMIT 1), (SELECT btrim(name) FROM customer WHERE "customerNo" = ${no} LIMIT 1), ${custCode}::text) AS nama`);
-    return r;
-}
 /** Toko yang dipilih dari kantor; null = di luar divisi akun ini. */
 export async function tokoKantor(no: string, a: Akun): Promise<Toko | null> {
     if (a.lihat.divisi?.length === 0) return null;

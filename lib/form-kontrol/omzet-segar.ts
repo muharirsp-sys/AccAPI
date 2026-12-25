@@ -1,10 +1,10 @@
 /*
  * Tujuan: Angka penjualan sudah siap SEBELUM layar dibuka (owner 24 Des 2026): sepanjang hari, faktur yang rinciannya kosong diambil dari Accurate,
- *   lalu tanggal yang isinya berubah (termasuk hari ini) dihitung ulang. Hitungan malam (item-super-db) tetap ada untuk 6 bulan dan daftar Item Super.
+ *   begitu juga barang retur toko peserta target pembelian, lalu tanggal yang isinya berubah (termasuk hari ini) dihitung ulang. Hitungan malam (item-super-db) tetap ada untuk 6 bulan dan daftar Item Super.
  * Caller: instrumentation.ts (mulaiJadwalOmzet).
- * Dependensi: lib/sync (upsertSalesInvoiceById), lib/accurate-session, ./omzet-barang, lib/tgl-faktur.
- * Main Functions: isiRincianKosong, segarkanOmzet, mulaiJadwalOmzet.
- * Side Effects: GET Accurate detail.do (tidak menulis ke Accurate); UPSERT sales_invoice; menulis ulang omzet_barang_hari dan omzet_hari_status.
+ * Dependensi: lib/sync (upsertSalesInvoiceById, upsertSalesReturnById), lib/program-toko/db (returBelumTerbaca), lib/accurate-session, ./omzet-barang, lib/tgl-faktur.
+ * Main Functions: isiRincianKosong, isiReturProgram, segarkanOmzet, mulaiJadwalOmzet.
+ * Side Effects: GET Accurate detail.do (tidak menulis ke Accurate); UPSERT sales_invoice, sales_return, retur_barang; menulis ulang omzet_barang_hari dan omzet_hari_status.
  */
 import { and, desc, like, sql } from "drizzle-orm";
 import { salesInvoiceCache } from "@/db/schema";
@@ -12,7 +12,8 @@ import { db } from "@/lib/db";
 import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { sebabGalat } from "@/lib/sebab-galat";
-import { AccurateInvoiceGoneError, upsertSalesInvoiceById } from "@/lib/sync";
+import { returBelumTerbaca } from "@/lib/program-toko/db";
+import { AccurateInvoiceGoneError, upsertSalesInvoiceById, upsertSalesReturnById } from "@/lib/sync";
 import { fakturDalamRentang } from "@/lib/tgl-faktur";
 import { hitungHari, tanggalBasi } from "./omzet-barang";
 
@@ -25,24 +26,21 @@ const GAGAL_BERUNTUN = 3;
 /** Bulan lalu + bulan berjalan: yang dibaca Kinerja Sales, pembanding bulan lalunya, dan faktur akhir bulan yang masuk terlambat. */
 const awalBulanLalu = (hariIni: string) => { const [y, m] = hariIni.split("-").map(Number); return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10); };
 
-// ponytail: jeda per faktur di memori proses; proses baru mencoba semuanya lagi, paling banyak MAKS_TARIK per putaran.
+// ponytail: jeda per dokumen di memori proses; proses baru mencoba semuanya lagi, paling banyak MAKS_TARIK per putaran.
 const tidur = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const tunda = new Map<number, { gagal: number; lagi: number }>();
+type Tunda = Map<number, { gagal: number; lagi: number }>;
+const tunda: Tunda = new Map(), tundaRetur: Tunda = new Map();
+type Kredensial = NonNullable<Awaited<ReturnType<typeof resolveSyncCredentials>>["creds"]>;
+type Hasil = { kosong: number; terisi: number; dihapus: number; gagal: number };
 
-/**
- * Ambil ulang rincian faktur tersimpan yang barangnya kosong (sinkron daftar Accurate tidak membawa rincian). Tidak bergantung pada
- * kiriman webhook. Yang gagal dicoba lagi 10 menit kemudian, lalu 20, 40, sampai paling jarang sejam sekali: sesudah Accurate pulih, angkanya lengkap dalam sejam.
- * Faktur yang sudah dihapus di Accurate dibuang salinannya oleh lib/sync dan bukan kegagalan.
- */
-export async function isiRincianKosong(hariIni: string, ambil?: (id: number) => Promise<unknown>, kini = Date.now(), jedaMs = 300): Promise<{ kosong: number; terisi: number; dihapus: number; gagal: number }> {
-    const rows = await db.select({ id: salesInvoiceCache.id }).from(salesInvoiceCache).where(and(fakturDalamRentang(awalBulanLalu(hariIni), hariIni), like(salesInvoiceCache.number, "INV%"),
-        sql`${salesInvoiceCache.jumlahItem} is null and ${salesInvoiceCache.rawData}::text not like '%detailItem%'`)).orderBy(desc(salesInvoiceCache.id));
-    const hasil = { kosong: rows.length, terisi: 0, dihapus: 0, gagal: 0 }, ids = rows.map((r) => r.id).filter((id) => (tunda.get(id)?.lagi ?? 0) <= kini).slice(0, MAKS_TARIK);
+/** Baca detail.do untuk `semua`, paling banyak MAKS_TARIK. Yang gagal ditunda; `ambil` kosong = sesi sinkron Accurate. */
+async function tarik(jenis: string, semua: number[], tunda: Tunda, baca: (id: number, creds: Kredensial) => Promise<unknown>, ambil: ((id: number) => Promise<unknown>) | undefined, kini: number, jedaMs: number): Promise<Hasil> {
+    const hasil = { kosong: semua.length, terisi: 0, dihapus: 0, gagal: 0 }, ids = semua.filter((id) => (tunda.get(id)?.lagi ?? 0) <= kini).slice(0, MAKS_TARIK);
     if (ids.length === 0) return hasil;
     if (!ambil) {
         const sesi = await resolveSyncCredentials(), creds = sesi.creds;
         if (!creds) throw new Error(sesi.error ?? "Sesi Accurate tidak tersedia");
-        ambil = (id) => upsertSalesInvoiceById(id, creds);
+        ambil = (id) => baca(id, creds);
     }
     let beruntun = 0;
     for (const id of ids) {
@@ -53,7 +51,7 @@ export async function isiRincianKosong(hariIni: string, ambil?: (id: number) => 
             if (e instanceof AccurateInvoiceGoneError) { tunda.delete(id); hasil.dihapus++; beruntun = 0; if (jedaMs) await tidur(jedaMs); continue; }
             const gagal = (tunda.get(id)?.gagal ?? 0) + 1;
             tunda.set(id, { gagal, lagi: kini + Math.min(MENIT * 2 ** gagal, 60) * 60_000 });
-            console.warn(`[omzet] rincian faktur ${id} belum terbaca (percobaan ${gagal}): ${sebabGalat(e)}`);
+            console.warn(`[omzet] rincian ${jenis} ${id} belum terbaca (percobaan ${gagal}): ${sebabGalat(e)}`);
             hasil.gagal++;
             if (++beruntun >= GAGAL_BERUNTUN) break;
         }
@@ -61,6 +59,20 @@ export async function isiRincianKosong(hariIni: string, ambil?: (id: number) => 
     }
     return hasil;
 }
+
+/**
+ * Ambil ulang rincian faktur tersimpan yang barangnya kosong (sinkron daftar Accurate tidak membawa rincian). Tidak bergantung pada
+ * kiriman webhook. Yang gagal dicoba lagi 10 menit kemudian, lalu 20, 40, sampai paling jarang sejam sekali: sesudah Accurate pulih, angkanya lengkap dalam sejam.
+ * Faktur yang sudah dihapus di Accurate dibuang salinannya oleh lib/sync dan bukan kegagalan.
+ */
+export async function isiRincianKosong(hariIni: string, ambil?: (id: number) => Promise<unknown>, kini = Date.now(), jedaMs = 300): Promise<Hasil> {
+    const rows = await db.select({ id: salesInvoiceCache.id }).from(salesInvoiceCache).where(and(fakturDalamRentang(awalBulanLalu(hariIni), hariIni), like(salesInvoiceCache.number, "INV%"),
+        sql`${salesInvoiceCache.jumlahItem} is null and ${salesInvoiceCache.rawData}::text not like '%detailItem%'`)).orderBy(desc(salesInvoiceCache.id));
+    return tarik("faktur", rows.map((r) => r.id), tunda, upsertSalesInvoiceById, ambil, kini, jedaMs);
+}
+/** Barang retur yang dibutuhkan target program toko dan belum tersimpan (retur sebelum kabar Accurate dipakai, atau kabarnya terlewat). */
+export const isiReturProgram = async (hariIni: string, ambil?: (id: number) => Promise<unknown>, kini = Date.now(), jedaMs = 300): Promise<Hasil> =>
+    tarik("retur", await returBelumTerbaca(hariIni), tundaRetur, (id, creds) => upsertSalesReturnById(id, false, creds), ambil, kini, jedaMs);
 
 /** Hitung ulang tanggal yang isinya berubah sejak bulan lalu sampai HARI INI, terbaru dulu. Tanpa perubahan = satu bacaan ringan. */
 export async function segarkanOmzet(hariIni: string): Promise<number> {
@@ -80,6 +92,8 @@ export function mulaiJadwalOmzet() {
         const hari = todayWita(new Date());
         void isiRincianKosong(hari).then((h) => { if (h.terisi) console.log(`[omzet] ${h.terisi} dari ${h.kosong} faktur tanpa rincian terisi`); })
             .catch((e) => console.error("[omzet] rincian kosong tidak terambil", sebabGalat(e)))
+            .then(() => isiReturProgram(hari)).then((h) => { if (h?.terisi) console.log(`[omzet] barang ${h.terisi} dari ${h.kosong} retur program terisi`); })
+            .catch((e) => console.error("[omzet] barang retur tidak terambil", sebabGalat(e)))
             .then(() => segarkanOmzet(hari))
             .catch((e) => console.error("[omzet] hitungan gagal; angka sebelumnya tetap dipakai", sebabGalat(e)))
             .finally(() => { sibuk = false; });

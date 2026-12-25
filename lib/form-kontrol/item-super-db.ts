@@ -16,7 +16,7 @@ import { itemSuper, jksMaster, kunjunganLuarRute, salesProfile, tawaranItemSuper
 import { kodeJksUntuk } from "./constants";
 import { RIWAYAT_HARI, channelToko, hitungItemSuper, kunciDaftar, pilihSaran, type Channel, type OmzetKelompok, type SaranItemSuper } from "./item-super";
 import { segarkanPeluang } from "./peluang-db";
-import { BULAN_ITEM_SUPER, buangLama, hitungHari, jendelaBulan, kelengkapan, tanggalBasi } from "./omzet-barang";
+import { BULAN_ITEM_SUPER, awalSimpan, buangLama, hitungHari, jendelaBulan, kelengkapan, tanggalBasi } from "./omzet-barang";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { catatRencana } from "@/lib/kpi/rencana-db";
 import { catatFrekuensiDiterapkan } from "@/lib/analisis-sales-db";
@@ -70,16 +70,16 @@ type Kerja = { mulai: string; total: number; selesai: number; galat: string | nu
 const g = globalThis as { __kerjaItemSuper?: Kerja; __jadwalItemSuper?: NodeJS.Timeout };
 
 /**
- * Lengkapi ringkasan omzet 6 bulan + bulan berjalan sampai kemarin, lalu ganti daftar item super. false = sudah ada yang berjalan.
+ * Lengkapi ringkasan omzet 6 bulan (lebih panjang bila dipakai program toko) + bulan berjalan sampai kemarin, lalu ganti daftar item super. false = sudah ada yang berjalan.
  * `gantiDaftar` false = hanya ringkasan omzet yang dilengkapi (daftar bulan ini sudah dihitung).
  */
 export async function hitungUlangItemSuper(oleh: string, hariIni = todayWita(new Date()), gantiDaftar = true, jedaMs = 200): Promise<boolean> {
     if (g.__kerjaItemSuper?.berjalan) return false;
     const kerja: Kerja = g.__kerjaItemSuper = { mulai: new Date().toISOString(), total: 0, selesai: 0, galat: null, berjalan: true };
     try {
-        const j = jendelaBulan(hariIni);
+        const j = jendelaBulan(hariIni), awal = await awalSimpan(j.dari, hariIni);
         const kemarin = new Date(Date.parse(`${hariIni}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-        const basi = await tanggalBasi(j.dari, kemarin);
+        const basi = await tanggalBasi(awal, kemarin);
         kerja.total = basi.length;
         for (const t of basi) {
             await hitungHari(t);
@@ -89,7 +89,7 @@ export async function hitungUlangItemSuper(oleh: string, hariIni = todayWita(new
         if (gantiDaftar) {
             const o = await bacaOmzet(j.dari, j.sampai);
             await gantiItemSuper(hitungItemSuper(o.baris, o.transaksi, BULAN_ITEM_SUPER), j.periode, oleh);
-            await buangLama(j.dari);
+            await buangLama(awal);
         }
         return true;
     } catch (e) {

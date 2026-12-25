@@ -31,7 +31,7 @@ before(async () => {
     if (!PG_URL) return;
     admin = new Pool({ connectionString: PG_URL, max: 1 });
     await admin.query(`CREATE SCHEMA ${skema}`);
-    for (const t of ["user", "sales_profile", "jks_master", "ao_control_daily", "merchandising_check", "kontrol_audit_log", "customer", "branch", "accurate_employee", "item", "sales_invoice"]) {
+    for (const t of ["user", "sales_profile", "jks_master", "ao_control_daily", "merchandising_check", "kontrol_audit_log", "customer", "branch", "accurate_employee", "item", "sales_invoice", "sales_return"]) {
         await admin.query(`CREATE TABLE ${skema}."${t}" (LIKE public."${t}" INCLUDING DEFAULTS INCLUDING INDEXES)`);
         const wajib = await admin.query(`SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND is_nullable = 'NO' AND column_default IS NULL`, [skema, t]);
         if (["customer", "accurate_employee", "item", "sales_invoice"].includes(t)) {
@@ -71,6 +71,7 @@ test("PG 0055: baris NKA lama tetap sah (image lama), channel lain ditolak, jala
     await pool.query(e.sql);
     assert.equal((await pool.query(e.sudahAda)).rowCount, 1);
     await pool.query(await berkas("../../db/migrations/0061_kamus_kpi.sql")); // kolom bruto yang ditulis hitungHari
+    await pool.query(await berkas("../../db/migrations/0072_program_toko.sql")); // awalSimpan membaca program yang dinilai dari faktur; buangLama juga membersihkan retur_barang
 });
 
 test("PG hitung: faktur kosong tidak menghapus daftar lama; lalu 80% per channel dan salesman; varian digabung", { skip: pgSkip }, async () => {

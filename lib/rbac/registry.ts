@@ -128,6 +128,9 @@ export const PERMISSION_REGISTRY = {
     // Pemeriksaan kredit (owner Q1025, Q1061-Q1063): lihat = piutang satu toko di SEMUA principal; putus = Credit Control, memutus pengajuan dan memberi pengecualian;
     //   periksa_bukti = Admin Collection. Memastikan uangnya masuk = kasir.catat, pelunasan.kirim, atau finance.update (lib/kredit/aturan). Tanpa izin ini, Admin Order hanya tahu ada risiko.
     kredit: ["lihat", "periksa_bukti", "putus"],
+    // Kewajiban program per toko (owner Q1092, Q217, Q1018): lihat = program di divisi tugasnya (SPV, SM); kelola = Admin Promo, membuat program dan pesertanya; periksa = menerima atau
+    //   menolak bukti (bukan yang mengirimnya). Sales mengirim bukti dari kunjungannya tanpa izin tambahan. Aturan lengkap: lib/program-toko/aturan.ts.
+    program_toko: ["lihat", "kelola", "periksa"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

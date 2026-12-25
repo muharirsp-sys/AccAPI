@@ -14,6 +14,7 @@ import { IZIN_JALAN, IZIN_PENGIRIMAN } from "./pengiriman/aturan";
 import { IZIN_RETUR } from "./retur/aturan";
 import { IZIN_STOK_HALAMAN } from "./stok/aturan";
 import { IZIN_KREDIT_HALAMAN } from "./kredit/aturan";
+import { IZIN_PT_SEMUA } from "./program-toko/aturan";
 import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
 import type { PermissionModule } from "./rbac/registry";
 import { IZIN_HALAMAN as IZIN_LAPORAN_SALES } from "./laporan-sales/kontrak";
@@ -227,8 +228,8 @@ export const actionLabels: Record<PermissionAction, string> = {
     potong_tagihan: "Catat Potong Tagihan (Incaso)",
     pantau_sales: "Pantau Pengajuan (Salesman)",
     isi: "Cetak Bernomor dan Catat Formulir",
-    periksa: "Periksa Formulir",
-    kelola: "Kelola (Pusat Pemulihan: gangguan; SuPer AI: kuota dan nyala/mati)",
+    periksa: "Periksa (Pusat Pemulihan: formulir; Program Toko: bukti dari toko)",
+    kelola: "Kelola (Pusat Pemulihan: gangguan; SuPer AI: kuota dan nyala/mati; Program Toko: buat program dan pesertanya)",
     sm: "Setujui sebagai Sales Manager",
     accounting: "Setujui sebagai Accounting dan Berlakukan",
     tutup_accounting: "Selesaikan Bagian Accounting di Penutupan Hari",
@@ -265,6 +266,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     pengiriman: "Pengiriman",
     stok: "Stok",
     kredit: "Pemeriksaan Kredit",
+    program_toko: "Program Toko",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -512,6 +514,8 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/antrean-faktur", module: "order", action: "view" },
     { prefix: "/orders", module: "order", action: "view" },
     { prefix: "/aturan-promo", module: "summary", action: "view" },
+    // Kewajiban program per toko (Q1092): isinya menurut divisi dan izin akun (API).
+    { prefix: "/program-toko", module: "users", action: "manage", anyOf: IZIN_PT_SEMUA },
     { prefix: "/persetujuan-promo", module: "summary", action: "view", anyOf: IZIN_LIHAT_PROMO },
     { prefix: "/rekap-promo", module: "summary", action: "view" },
     { prefix: "/normalisasi-diskon", module: "summary", action: "view" },

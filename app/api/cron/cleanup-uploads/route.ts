@@ -5,6 +5,7 @@ import { isNull } from "drizzle-orm";
 import { keluhan } from "@/db/schema";
 import { db } from "@/lib/db";
 import { UPLOAD_DIR } from "@/lib/form-kontrol/uploads";
+import { fotoDisimpan } from "@/lib/program-toko/db";
 import { DIR_FOTO_KIRIM, HARI_FOTO } from "@/lib/pengiriman/foto";
 import { requireCronSecret } from "@/lib/api-security";
 
@@ -32,8 +33,10 @@ async function sapu(dir: string, hari: number, dipakai: ReadonlySet<string> = ne
 export async function GET(req: Request) {
     const gate = requireCronSecret(req);
     if (gate.response) return gate.response;
-    // Foto keluhan yang belum ditutup adalah buktinya; gagal membaca daftarnya = tidak ada yang dihapus.
-    const bukti = new Set((await db.select({ url: keluhan.fotoUrl }).from(keluhan).where(isNull(keluhan.ditutupPada))).flatMap((k) => (k.url ? [path.basename(k.url)] : [])));
-    const [kunjungan, pengiriman] = await Promise.all([sapu(UPLOAD_DIR, RETENTION_DAYS, bukti), sapu(DIR_FOTO_KIRIM, HARI_FOTO)]);
+    const pengiriman = await sapu(DIR_FOTO_KIRIM, HARI_FOTO); // tidak bergantung pada daftar bukti di bawah
+    // Foto keluhan yang belum ditutup dan bukti program toko adalah buktinya; gagal membaca daftarnya = tidak ada foto kunjungan yang dihapus.
+    const [terbuka, program] = await Promise.all([db.select({ url: keluhan.fotoUrl }).from(keluhan).where(isNull(keluhan.ditutupPada)), fotoDisimpan()]);
+    const bukti = new Set([...terbuka.map((k) => k.url), ...program].flatMap((url) => (url ? [path.basename(url)] : [])));
+    const kunjungan = await sapu(UPLOAD_DIR, RETENTION_DAYS, bukti);
     return NextResponse.json({ ...kunjungan, retentionDays: RETENTION_DAYS, pengiriman: { ...pengiriman, retentionDays: HARI_FOTO } });
 }

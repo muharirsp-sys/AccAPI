@@ -1,7 +1,7 @@
 /*
  * Tujuan: Pelanggan 360 (P1.6, owner Q10, Q63-Q67, Q1159-Q1162). GET = izin, divisi, dan tanggal data; ?q= cari toko; ?no= satu toko; ?daftar=<divisi> yang perlu ditindaklanjuti;
  *   ?grup=1 kelompok toko; ?hasil=1 hasil peluang; ?principal=1 pilihan principal untuk usulan. POST { aksi, ... } = satu tindakan.
- * Caller: app/(dashboard)/pelanggan. Dependensi: lib/pelanggan/{aturan,db}, lib/form-kontrol/peluang-db, lib/rbac/resolve. Izin: IZIN_PEL; divisi menurut cakupanPelanggan.
+ * Caller: app/(dashboard)/pelanggan. Dependensi: lib/pelanggan/{aturan,db}, lib/program-toko/db, lib/form-kontrol/peluang-db, lib/rbac/resolve. Izin: IZIN_PEL; divisi menurut cakupanPelanggan.
  * Main Functions: GET, POST. Side Effects: tulis toko_grup, toko_catatan, peluang_jual (usulan), dan jejak audit. Tidak memanggil Accurate.
  */
 import { NextResponse } from "next/server";
@@ -11,6 +11,7 @@ import { writeKontrolAudit } from "@/lib/form-kontrol/db";
 import { hasilPeluang } from "@/lib/form-kontrol/peluang-db";
 import { IZIN_PEL, IZIN_PEL_SEMUA } from "@/lib/pelanggan/aturan";
 import * as pel from "@/lib/pelanggan/db";
+import { programToko } from "@/lib/program-toko/db";
 import type { GalatOrder } from "@/lib/order-cabang";
 import { sebabGalat } from "@/lib/sebab-galat";
 
@@ -38,7 +39,11 @@ export async function GET(req: Request) {
         const c = await pel.cakupanPelanggan(g.session, g.perms), cari = q.get("q"), no = q.get("no"), daftar = q.get("daftar");
         if (q.get("principal") !== null) return jawab({ rows: (await pel.daftarDivisi(SEMUA)).filter((d) => !c.divisi?.includes(d)) }); // principal lain, bukan tugasnya sendiri
         if (cari !== null) return jawab({ rows: await pel.cariToko(cari, c) });
-        if (no !== null) return jawab(await pel.bacaToko(no, c, hariIni, g.aktor));
+        if (no !== null) {
+            const h = await pel.bacaToko(no, c, hariIni, g.aktor);
+            // Program hanya dari divisi yang tampil di halaman ini, termasuk yang berakhir 90 hari terakhir. Gagal dibaca = null; halamannya tetap tampil.
+            return jawab("galat" in h ? h : { ...h, program: await programToko(h.toko.kodeToko, [...new Set(h.toko.anggota.map((a) => a.divisi))], g.aktor.id, hariIni, 90).catch((e) => { console.error("[pelanggan] program", sebabGalat(e)); return null; }) });
+        }
         if (daftar !== null) return jawab(await pel.tindakLanjut(daftar, c, hariIni));
         const [divisi, sampai] = await Promise.all([pel.daftarDivisi(c), pel.sampaiData(hariIni)]);
         return jawab({ izin: IZIN_PEL_SEMUA.filter((k) => g.perms.has(k)), divisi, sampai });

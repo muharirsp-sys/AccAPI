@@ -7,7 +7,7 @@
  */
 import {
     FileSpreadsheet, Home, TrendingUp, Tags, PackageCheck, Wallet, Users, Settings2, ReceiptText, History, CalendarCheck2, Percent, ClipboardCheck, DollarSign, FileText, GitCompareArrows, Trophy, Send, Database, Shield, ShieldCheck, Smartphone, MapPinned, PackageSearch, HandCoins, Banknote, ChartColumn,
-    Inbox, LockKeyhole, FileCheck2, FileWarning, ChartPie, ListTodo, Store, BadgePercent, ListChecks, MessageSquareText, MessageSquareWarning, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, Truck, Route, Undo2, Boxes, ShieldAlert, type LucideIcon } from "lucide-react";
+    Inbox, LockKeyhole, FileCheck2, FileWarning, ChartPie, ListTodo, Store, BadgePercent, ListChecks, MessageSquareText, MessageSquareWarning, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, Truck, Route, Undo2, Boxes, ShieldAlert, Megaphone, type LucideIcon } from "lucide-react";
 
 /** `short` = label navigasi bawah ponsel (≤ 10 huruf, unik di katalog); bawaan kata pertama `name`. */
 export type WorkspaceItem = { name: string; href: string; icon: LucideIcon; short?: string };
@@ -35,6 +35,8 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         { name: "Pantau Pengajuan", href: "/off-program-control/pantau", icon: ScanSearch, short: "Pantau" },
         { name: "Claim Workflow", href: "/claim-workflow", icon: FileCheck2, short: "Klaim" },
         { name: "Aturan Promo", href: "/aturan-promo", icon: Percent },
+        // Kewajiban program per toko (owner Q1092): display, listing, target pembelian, dan buktinya; dibuka IZIN_PT_SEMUA (lib/program-toko/aturan).
+        { name: "Program Toko", href: "/program-toko", icon: Megaphone, short: "Program" },
         { name: "Rekap Promo", href: "/rekap-promo", icon: ChartPie },
         { name: "Normalisasi Diskon", href: "/normalisasi-diskon", icon: BadgePercent },
     ] },

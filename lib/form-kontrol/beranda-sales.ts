@@ -1,7 +1,7 @@
 /*
  * Tujuan: Isi Beranda Sales (owner 22 Des 2026; Q1046, Q1109, Q1110): rute hari ini, tagihan, target bulan ini, toko berikutnya, dan persiapan rute hari kerja
  *   berikutnya. Semua dari cache (jks_master, ao_control_daily, sales_invoice, omzet_barang_hari); tidak memanggil Accurate.
- * Caller: app/api/form-kontrol/beranda/route.ts. Dependensi: ./db (getTodayRoute), ./nota-db (ringkasNotaRute), ./item-super-db, lib/kpi-sales-db, lib/kalender-kerja.
+ * Caller: app/api/form-kontrol/beranda/route.ts. Dependensi: ./db (getTodayRoute), ./nota-db (ringkasNotaRute), ./item-super-db, lib/program-toko/db (perluProgram), lib/kpi-sales-db, lib/kalender-kerja.
  * Main Functions: muatBeranda. Side Effects: hanya SELECT (+ History Penjualan untuk satu toko berikutnya).
  */
 import { getJksPrinciples, getTodayRoute } from "./db";
@@ -11,11 +11,14 @@ import type { Digantikan } from "./pengganti-db";
 import { bacaKalender, kinerjaSales, polaToko, type BarisKinerja, type Kinerja } from "@/lib/kpi-sales-db";
 import { hariKerjaBerikutnya } from "@/lib/kalender-kerja";
 import { tambahHari } from "./saran-stok";
+import { perluProgram } from "@/lib/program-toko/db";
 
 export type TokoRute = { salesCode: string; custCode: string; custName: string; principle: string; alamat: string | null; lat: number | null; lng: number | null;
     /** null = nota tidak terbaca / toko tanpa pelanggan cabang. */
     nota: number | null; sisa: number | null; lewatTempo: number | null;
-    terakhirBeli: string | null; rataBeli: number | null; repeat: boolean; turun: number | null };
+    terakhirBeli: string | null; rataBeli: number | null; repeat: boolean; turun: number | null;
+    /** Program yang masih harus dikerjakan di toko ini (Q1110). */
+    program: number };
 export type TokoHariIni = TokoRute & { selesai: boolean; itemSuper: number | null };
 export type BerandaSales = {
     tanggal: string; salesCode: string; salesName: string; menggantikan: { salesName: string; sampai: string }[];
@@ -28,11 +31,11 @@ export type BerandaSales = {
 async function rute(kode: string, principle: string, tanggal: string, hariIni: string) {
     const baris = await getTodayRoute(kode, principle, tanggal);
     if (baris.length === 0) return [];
-    const k = baris.map((b) => b.custCode), [nota, pola] = await Promise.all([ringkasNotaRute(k, principle, hariIni), polaToko(k, principle, hariIni).catch(() => () => null)]);
+    const k = baris.map((b) => b.custCode), [nota, pola, program] = await Promise.all([ringkasNotaRute(k, principle, hariIni), polaToko(k, principle, hariIni).catch(() => () => null), perluProgram(k, principle, hariIni).catch(() => () => 0)]);
     return baris.map((b) => {
         const n = nota(b.custCode), p = pola(b.custCode);
         return { b, toko: { salesCode: kode, custCode: b.custCode, custName: b.custName, principle, alamat: b.alamat, lat: b.lat, lng: b.lng, nota: n?.jumlah ?? null, sisa: n?.sisa ?? null, lewatTempo: n?.lewatTempo ?? null,
-            terakhirBeli: p?.terakhir ?? null, rataBeli: p?.kali ? p.rata : null, repeat: p?.repeat ?? false, turun: p?.turun ?? null } satisfies TokoRute };
+            terakhirBeli: p?.terakhir ?? null, rataBeli: p?.kali ? p.rata : null, repeat: p?.repeat ?? false, turun: p?.turun ?? null, program: program(b.custCode) } satisfies TokoRute };
     });
 }
 

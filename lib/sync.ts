@@ -11,7 +11,7 @@
  *   (sejakSapuanPenuh). Modul lain selalu penuh; semuanya di bawah 5 menit.
  */
 import { db, pool } from "./db";
-import { syncState, branch, accurateAutoNumber, accurateUnit, accurateEmployee, item, customer, salesInvoiceCache, salesReturnCache, salesInvoiceLineChange } from "../db/schema";
+import { syncState, branch, accurateAutoNumber, accurateUnit, accurateEmployee, item, customer, salesInvoiceCache, salesReturnCache, returBarang, salesInvoiceLineChange } from "../db/schema";
 import { keWaktuAccurate, parseAccurateDateTime } from "./accurate-invoice";
 import { matchBranchAutoNumbers } from "./branch-auto-number";
 import { and, eq, getTableColumns, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
@@ -808,11 +808,16 @@ export async function simpanStokWebhook(stok: readonly StokWebhook[]): Promise<n
 }
 
 /**
- * Satu retur dari webhook -> cache sales_return (kolom yang sama dengan list.do, tanpa rincian). Baris dibuang hanya dengan dua bukti: Accurate
+ * Satu retur -> cache sales_return (kolom yang sama dengan list.do) dan barangnya ke retur_barang, untuk target program toko. Dipanggil webhook dan lib/form-kontrol/omzet-segar. Baris dibuang hanya dengan dua bukti: Accurate
  * mengabarkan DELETE DAN detail.do pada database faktur menyatakan retur itu tidak ada. Selain itu, tanpa data = galat biasa.
  * ponytail: retur tidak punya penanda coba-lagi seperti faktur. Simpan yang gagal diisi sync 4x sehari; hapus yang gagal meninggalkan barisnya
  * (seperti sebelum ada webhook retur). Tambah penanda bila baris sisa seperti itu benar-benar muncul.
  */
+/** Barang satu retur. Baris berharga nol = bonus: jumlahnya nol, sama dengan omzet_barang_hari. */
+export const barangRetur = (rinci: readonly Record<string, unknown>[]) => rinci.flatMap((x) => {
+    const no = String(nested(x, "item").no ?? "").trim(), harga = num(x.unitPrice) ?? 0;
+    return no ? [{ no, dpp: num(x.dppAmount) ?? 0, qty: harga === 0 ? 0 : num(x.quantityDefault) || (num(x.quantity) ?? 0) * (num(x.unitRatio) || 1) }] : [];
+});
 export async function upsertSalesReturnById(id: number, dihapus: boolean, creds: AccurateCredentials): Promise<{ kind: "sales_return"; id: number; code: string }> {
     const res = await fetchAccurate(creds, `/sales-return/detail.do?id=${id}`);
     if (!res.ok) throw new Error(`detail.do retur ${id}: HTTP ${res.status}`);
@@ -827,6 +832,9 @@ export async function upsertSalesReturnById(id: number, dihapus: boolean, creds:
     const code = str(row.number);
     if (!code || !str(row.transDate) || num(row.totalAmount) == null) throw new Error(`detail.do retur ${id}: tanpa nomor, tanggal, atau nilai; tidak ditulis`);
     await SYNC_MODULES.sales_return.upsertPage([{ id, number: code, customer: row.customer, customerNo: row.customerNo, totalAmount: row.totalAmount, transDate: row.transDate, lastUpdate: row.lastUpdate }]);
+    if (!Array.isArray(row.detailItem)) throw new Error(`detail.do retur ${id}: tanpa rincian barang`);
+    const isi = { total: num(row.totalAmount)!, barang: barangRetur(row.detailItem), diambilPada: new Date() };
+    await db.insert(returBarang).values({ returId: id, ...isi }).onConflictDoUpdate({ target: returBarang.returId, set: isi });
     return { kind: "sales_return", id, code };
 }
 
