@@ -317,7 +317,7 @@ export async function selesaiMasalah(idMasalah: string, nomorDok: unknown, dilih
             const [pakai] = await baris<{ n: number }>(sql`SELECT ${terpakaiSql(m.gudang, m.itemNo, nomor)} AS n`, tx);
             n = Math.min(m.jumlah, bulat(keluar.n - pakai.n));
             if (n <= 0) return tolak(409, keluar.n > 0 ? `Barang ini di ${nomor} sudah dipakai menutup catatan lain.` : `Barang ini tidak keluar dari ${m.gudang} di ${nomor}.`);
-        } else if (n <= 0) return tolak(400, `Isi nomor ${DOKUMEN_TUJUAN[tujuan]} di Accurate.${asal?.lepas ? ` Barang ini mungkin sudah masuk stok lewat ${asal.lepas}, yang belum dicocokkan di Barang Datang.` : ""}`);
+        } else if (n <= 0) return tolak(400, `Isi nomor ${DOKUMEN_TUJUAN[tujuan]} di Accurate.${asal?.lepas ? ` Barang ini mungkin sudah masuk stok lewat ${asal.lepas}, yang belum dicocokkan. Cocokkan atau catat dulu barang datang untuk LPB itu.` : ""}`);
         const sisa = bulat(m.jumlah - n), tutup = { status: "selesai" as const, dokumen: nomor || TANPA_DOKUMEN, selesaiNama: a.nama, selesaiPada: new Date() };
         await tx.update(gudangMasalah).set(sisa ? { jumlah: sisa } : tutup).where(eq(gudangMasalah.id, m.id));
         if (sisa) await tx.insert(gudangMasalah).values({ ...m, id: randomUUID(), jumlah: n, ...tutup });

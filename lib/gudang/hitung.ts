@@ -73,7 +73,7 @@ const ambilBaris = async (tx: Tx, idHitung: string, itemNo: string) => {
 };
 const kunciBaris = (idHitung: string, itemNo: string) => and(eq(HB.hitungId, idHitung), eq(HB.itemNo, itemNo));
 const TIDAK_ADA = tolak(404, "Barang ini tidak ada di hitungan itu.");
-const BELUM_PASTI = tolak(409, "Barang ini ada di barang datang yang belum cocok dengan LPB-nya. Cocokkan dulu di Barang Datang, lalu hitung. Hitung barang lain dulu.");
+const BELUM_PASTI = tolak(409, "Barang ini ada di barang datang yang belum cocok dengan LPB-nya. Cocokkan dulu di Barang Datang, atau minta Kepala Gudang menyelesaikan selisihnya. Hitung barang lain dulu.");
 const BOLEH_HITUNG: readonly StatusBarangHitung[] = ["belum", "ulang"];
 async function bolehMenghitung(tx: Pick<Tx, "select">, b: typeof HB.$inferSelect, a: Aktor): Promise<Tolak | (typeof gudangHitungCatat.$inferSelect)[]> {
     if (!BOLEH_HITUNG.includes(b.status)) return tolak(409, "Barang ini sudah selesai dihitung. Muat ulang layar.");
