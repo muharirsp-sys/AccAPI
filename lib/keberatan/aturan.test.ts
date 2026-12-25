@@ -43,7 +43,7 @@ test("semua cukup atau belum diketahui: tidak memaksa order dan tidak mengaku cu
 });
 test("promo: yang belum terbaca tidak disebut tidak ada, dan keduanya melarang janji", () => {
     assert.match(isi(susunJawaban("promo_lain", bahan({ promo: null }))), /belum terbaca\. Jangan menjanjikan/);
-    assert.match(isi(susunJawaban("promo_lain", bahan({ promo: [] }))), /Tidak ada promo dari surat yang berlaku/);
+    assert.match(isi(susunJawaban("promo_lain", bahan({ promo: [] }))), /Belum ada promo untuk toko ini di Aturan Promo\. Tanyakan ke kantor/);
     assert.match(isi(susunJawaban("promo_lain", bahan({ promo: [], barang: [], stok: {} }))), /belum terbaca/);
     const ngawur = susunJawaban("promo_lain", bahan({ stok: { A: Number.NaN, B: null }, program: [{ nama: "PRG", kode: ["A"], ambang: 24, manfaat: "Diskon 5%" }] })); assert.doesNotMatch(isi(ngawur), /NaN|Tambah/); assert.equal(ngawur.tawaran, null);
     assert.match(isi(susunJawaban("promo_lain", bahan({ promo: [], barang: [barang("A", { tanda: ["promo"] })] }))), /Ada potongan lain di Aturan Promo.*Pastikan syaratnya ke kantor/);
