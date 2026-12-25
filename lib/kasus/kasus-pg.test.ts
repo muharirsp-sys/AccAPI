@@ -353,5 +353,5 @@ test("PG kasus: route menolak isian ngawur, pemeriksaan mati sampai dinyalakan, 
     assert.deepEqual([(await minta(rute.POST, "", { id: 99, aksi: "ambil" })).status, (await minta(rute.GET, "?id=99")).status, (await minta(rute.GET, "?id=x")).status, (await minta(rute.GET)).body.rows], [404, 404, 400, []]);
     assert.deepEqual([(await minta(rute.GET, "?jumlah=1")).body.jumlah, (await minta(atur.GET, "/atur?pratinjau=zz")).status, (await minta(atur.GET, "/atur?pratinjau=selisih_kasir")).body.baru], [0, 400, 0]);
     const data = (await minta(atur.GET, "/atur")).body as Awaited<ReturnType<typeof k.dataAtur>>;
-    assert.deepEqual([data.sapuan.length, data.calon.master.map((x) => x.id)], [6, ["m1", "m2"]]);
+    assert.deepEqual([data.sapuan.length, data.calon.master.map((x) => x.id)], [7, ["m1", "m2"]]);
 });
