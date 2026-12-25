@@ -16,6 +16,7 @@ import { IZIN_STOK_HALAMAN } from "./stok/aturan";
 import { IZIN_KREDIT_HALAMAN } from "./kredit/aturan";
 import { IZIN_PT_SEMUA } from "./program-toko/aturan";
 import { IZIN_MJ_SEMUA } from "./keberatan/aturan";
+import { IZIN_NKA_SEMUA } from "./nka/aturan";
 import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
 import type { PermissionModule } from "./rbac/registry";
 import { IZIN_HALAMAN as IZIN_LAPORAN_SALES } from "./laporan-sales/kontrak";
@@ -162,11 +163,14 @@ export const permissionActions = [
     "driver",
     // Pemeriksaan kredit: Admin Collection dan Credit Control (lib/kredit/aturan).
     "periksa_bukti", "putus",
+    // Toko NKA (Q1154): petugas yang mengecek outlet dari ponsel (lib/nka/aturan).
+    "cek",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
 
 export const actionLabels: Record<PermissionAction, string> = {
     send: "Kirim Email",
+    cek: "Cek Outlet",
     print: "Cetak",
     approve_takeout: "Setujui Take-out",
     catat: "Catat Setoran & Jelaskan Selisih",
@@ -232,18 +236,18 @@ export const actionLabels: Record<PermissionAction, string> = {
     pantau_sales: "Pantau Pengajuan (Salesman)",
     isi: "Cetak Bernomor dan Catat Formulir",
     periksa: "Periksa (Pusat Pemulihan: formulir; Program Toko: bukti dari toko)",
-    kelola: "Kelola (Pusat Pemulihan: gangguan; SuPer AI: kuota dan nyala/mati; Program Toko: buat program dan pesertanya)",
+    kelola: "Kelola (Pusat Pemulihan: gangguan; SuPer AI: kuota dan nyala/mati; Program Toko: buat program dan pesertanya; Toko NKA: jaringan, gudang, outlet, dan urusan kantor pusat)",
     sm: "Setujui sebagai Sales Manager",
     accounting: "Setujui sebagai Accounting dan Berlakukan",
     tutup_accounting: "Selesaikan Bagian Accounting di Penutupan Hari",
     tax_review: "Setujui atau Kembalikan Pajak Klaim (hanya tim Tax)",
     ...DIVISI,
     atur: "Kepala Bagian: bagi tugas, petugas, dan pemeriksaan",
-    lihat: "Lihat (Kamus KPI: angka seluruh perusahaan; Pelanggan 360: divisi sesuai tugas)",
+    lihat: "Lihat (Kamus KPI: angka seluruh perusahaan; Pelanggan 360 dan Toko NKA: divisi sesuai tugas)",
     sahkan_finance: "Setujui Definisi Nilai Uang dan Terbitkan Laporan",
     sahkan_sales: "Setujui Definisi Distribusi dan Aktivitas",
     usul: "Usulkan Barang, Kemasan, dan Ganti Nama",
-    sahkan: "Setujui (Pusat Barang: identitas barang dan mapping; Materi Jualan: jawaban resmi untuk Sales)",
+    sahkan: "Setujui (Pusat Barang: identitas barang dan mapping; Materi Jualan: jawaban resmi untuk Sales; Toko NKA: hubungan kode Accurate)",
     tulis: "Tulis Materi Jualan dari Bahan Principal",
     relasi: "Setujui Katalog dan Hubungan Produk (BD)",
     gudang: "Catat Cek Fisik Kemasan Lama",
@@ -272,6 +276,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     kredit: "Pemeriksaan Kredit",
     program_toko: "Program Toko",
     materi_jualan: "Materi Jualan",
+    nka: "Toko NKA",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -523,6 +528,8 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/program-toko", module: "users", action: "manage", anyOf: IZIN_PT_SEMUA },
     // Materi jualan (Q61): penulis dan pengesah; Sales membacanya dari layar kunjungan.
     { prefix: "/materi-jualan", module: "users", action: "manage", anyOf: IZIN_MJ_SEMUA },
+    // Toko NKA (Q1154): isinya menurut divisi dan izin akun (API).
+    { prefix: "/nka", module: "users", action: "manage", anyOf: IZIN_NKA_SEMUA },
     { prefix: "/persetujuan-promo", module: "summary", action: "view", anyOf: IZIN_LIHAT_PROMO },
     { prefix: "/rekap-promo", module: "summary", action: "view" },
     { prefix: "/normalisasi-diskon", module: "summary", action: "view" },

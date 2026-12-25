@@ -42,7 +42,7 @@ const DIVISI = P(sql`coalesce(b.name, c.branch_name)`), NM = namaRapi(sql`c.name
 const dalam = (c: Cakupan) => (c.divisi === null ? sql`true` : sql`${DIVISI} = ANY(${daftar(c.divisi)})`);
 const PELANGGAN = sql`customer c LEFT JOIN branch b ON b.id = c.branch_id LEFT JOIN toko_grup g ON g.kode_toko = ${TOKO}`;
 /** Baris transaksi disaring menurut cabang FAKTURnya, bukan hanya kode pelanggannya: satu kode kadang difakturkan di dua divisi. */
-const cabangBoleh = (k: SQL, divisi: readonly string[] | null) => (divisi === null ? sql`true` : sql`${k} IN (SELECT name FROM branch WHERE ${P(sql`name`)} = ANY(${daftar(divisi)}))`);
+export const cabangBoleh = (k: SQL, divisi: readonly string[] | null) => (divisi === null ? sql`true` : sql`${k} IN (SELECT name FROM branch WHERE ${P(sql`name`)} = ANY(${daftar(divisi)}))`);
 const AKTIF = sql`NOT coalesce(c.suspended, false) AND NOT coalesce(b.suspended, false)`;
 /** Anggota kelompok yang sudah disahkan. Nama yang berubah sesudah disahkan keluar sendiri sampai diperiksa lagi. */
 const SAH = sql`coalesce(g.keputusan = 'satu_toko' AND ${NM} = ANY(g.nama_sah), false)`;

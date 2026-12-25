@@ -1,16 +1,18 @@
 /*
  * Tujuan: Isian cek outlet NKA (owner 22 Des 2026, Q1154): ketersediaan, display, harga, promo. Order NKA lewat kantor pusat, jadi kunjungan outlet dinilai
  *   dari pemeriksaan ini dan tidak dihitung "tidak order".
- * Caller: ./Kunjungan.tsx (langkah Status). Dependensi: lib/form-kontrol/saran-stok, ./FotoBukti, components/fiori.
+ * Caller: ./Kunjungan.tsx (langkah Status), app/(dashboard)/nka/Cek.tsx (dengan `foto` sendiri). Dependensi: lib/form-kontrol/saran-stok, ./FotoBukti, components/fiori.
  * Main Functions: CekOutletIsian. Side Effects: unggah foto lewat FotoBukti.
  */
 "use client";
 
+import type { ReactNode } from "react";
 import { FormField } from "@/components/fiori/interactive";
 import { BUTIR_OUTLET, HASIL_OUTLET, type CekOutlet } from "@/lib/form-kontrol/saran-stok";
 import FotoBukti from "./FotoBukti";
 
-export function CekOutletIsian({ isi, ubah, salesName, custName }: { isi: CekOutlet[]; ubah: (isi: CekOutlet[]) => void; salesName: string; custName: string }) {
+export function CekOutletIsian({ isi, ubah, salesName, custName, foto }: { isi: CekOutlet[]; ubah: (isi: CekOutlet[]) => void; salesName: string; custName: string;
+    /** Pengganti slot foto kunjungan untuk layar yang mengunggah lewat alamatnya sendiri. */ foto?: (label: string, url: string | null, simpan: (url: string) => void) => ReactNode }) {
     const ambil = (b: string): CekOutlet => isi.find((x) => x.butir === b) ?? { butir: b, hasil: "", catatan: null, fotoUrl: null };
     const set = (b: string, p: Partial<CekOutlet>) => ubah([...isi.filter((x) => x.butir !== b), { ...ambil(b), ...p }]);
     return (
@@ -33,7 +35,7 @@ export function CekOutletIsian({ isi, ubah, salesName, custName }: { isi: CekOut
                                 {(a) => <input {...a} className="fi-input" maxLength={300} value={x.catatan ?? ""} onChange={(e) => set(b.kode, { catatan: e.target.value })} />}
                             </FormField>
                         )}
-                        {b.foto && x.hasil && x.hasil !== "tidak_dicek" && (
+                        {b.foto && x.hasil && x.hasil !== "tidak_dicek" && (foto ? foto(b.label.toLowerCase(), x.fotoUrl, (url) => set(b.kode, { fotoUrl: url })) :
                             <FotoBukti label={`Ambil foto ${b.label.toLowerCase()}`} judulGagal="Foto belum terkirim." akibat="Butir ini belum berfoto." existingUrl={x.fotoUrl} luring
                                 salesName={salesName} custName={custName} onPersist={async (url) => set(b.kode, { fotoUrl: url })} />
                         )}

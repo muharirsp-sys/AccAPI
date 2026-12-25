@@ -7,7 +7,7 @@
  */
 import {
     FileSpreadsheet, Home, TrendingUp, Tags, PackageCheck, Wallet, Users, Settings2, ReceiptText, History, CalendarCheck2, Percent, ClipboardCheck, DollarSign, FileText, GitCompareArrows, Trophy, Send, Database, Shield, ShieldCheck, Smartphone, MapPinned, PackageSearch, HandCoins, Banknote, ChartColumn,
-    Inbox, LockKeyhole, FileCheck2, FileWarning, ChartPie, ListTodo, Store, BadgePercent, ListChecks, MessageSquareText, MessageSquareWarning, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, Truck, Route, Undo2, Boxes, ShieldAlert, Megaphone, MessageCircleReply, type LucideIcon } from "lucide-react";
+    Inbox, LockKeyhole, FileCheck2, FileWarning, ChartPie, ListTodo, ShoppingBasket, Store, BadgePercent, ListChecks, MessageSquareText, MessageSquareWarning, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, Truck, Route, Undo2, Boxes, ShieldAlert, Megaphone, MessageCircleReply, type LucideIcon } from "lucide-react";
 
 /** `short` = label navigasi bawah ponsel (≤ 10 huruf, unik di katalog); bawaan kata pertama `name`. */
 export type WorkspaceItem = { name: string; href: string; icon: LucideIcon; short?: string };
@@ -77,6 +77,8 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         { name: "Form Kontrol", href: "/form-kontrol", icon: ListChecks, short: "Kontrol" },
         // Pelanggan 360 (P1.6, owner Q63-Q67): seluruh riwayat satu toko, toko yang perlu ditindaklanjuti, dan pengesahan kelompok toko; dibuka IZIN_PEL_SEMUA (lib/pelanggan/aturan).
         { name: "Pelanggan 360", href: "/pelanggan", icon: Contact, short: "Pelanggan" },
+        // Toko NKA (owner Q1154): kantor pusat, gudang pusat, dan outlet tiap jaringan toko; dibuka IZIN_NKA_SEMUA (lib/nka/aturan).
+        { name: "Toko NKA", href: "/nka", icon: ShoppingBasket, short: "NKA" },
         // Supervisor Review (owner 16 Okt 2026): ringkasan harian per salesman + peta kunjungan; dibuka pemegang `supervisor_review.view`.
         { name: "Supervisor Review", href: "/supervisor-review", icon: MapPinned, short: "Supervisor" },
         // Laporan Sales (owner 20 Okt 2026): Top 30, Monitoring Harian, Target vs Realisasi, Drop Size, Coverage Ganda, Tidak Order.
