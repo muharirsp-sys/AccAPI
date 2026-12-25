@@ -79,7 +79,7 @@ const TINDAKAN: Record<string, Tindakan> = {
     pindah_rak: { boleh: petugas, tolak: CATAT, jalan: (b, a) => pindahRak(angkaPositif(b.id), id(b.rakId) || null, b.jumlah === undefined || b.jumlah === null ? null : jumlah(b.jumlah) ?? 0, id(b.kirimId), a) },
     aturan: { boleh: kepala, tolak: ATUR, jalan: (b, a) => simpanAturan(b, a) },
     masalah_putus: { kunci: "id", boleh: kepala, tolak: ATUR, jalan: async (b, a, h) => putusMasalah(id(b.id), b, h, a) },
-    masalah_selesai: { kunci: "id", boleh: petugas, tolak: CATAT, jalan: (b, a) => selesaiMasalah(id(b.id), b.dokumen, a) },
+    masalah_selesai: { kunci: "id", boleh: petugas, tolak: CATAT, jalan: (b, a) => selesaiMasalah(id(b.id), b.dokumen, b.dilihat, a) },
     barcode_usul: { boleh: petugas, tolak: CATAT, jalan: (b, a) => usulBarcode(b, a) },
     barcode_putus: { boleh: kepala, tolak: ATUR, jalan: (b, a) => putusBarcode(angkaPositif(b.id), b.sah === true, a) },
     hitung_buat: { boleh: kepala, tolak: ATUR, jalan: (b, a) => buatHitung(b, a) },

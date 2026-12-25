@@ -30,7 +30,9 @@ const dmy = (t: string) => t.split("-").reverse().join("/");
 const sebagai = (id: string | null) => { sesi = id ? { id, name: id.toUpperCase() } : null; };
 const bungkus = async (r: Response): Promise<J> => ({ ...await r.json(), kode: r.status });
 const get = async (id: string, kueri: string) => { sebagai(id); return bungkus(await rute.GET(new Request(`http://app.test/api/gudang?${kueri}`))); };
-const post = async (id: string, aksi: string, b: object = {}) => { sebagai(id); return bungkus(await rute.POST(new Request("http://app.test/api/gudang", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aksi, ...b }) }))); };
+/** Keadaan catatan bermasalah seperti yang tampil di layar saat ini. */
+const dilihat = async (id: unknown) => { const { daftarMasalah } = await import("./db.ts"); return typeof id === "string" ? (await Promise.all(["GD01", "GD02"].map((g) => daftarMasalah(g, false)))).flat().find((m) => m.id === id)?.versi : undefined; };
+const post = async (id: string, aksi: string, b: object = {}) => { if (/^masalah_(putus|selesai)$/.test(aksi) && !("dilihat" in b)) b = { ...b, dilihat: await dilihat((b as { id?: unknown }).id) }; sebagai(id); return bungkus(await rute.POST(new Request("http://app.test/api/gudang", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aksi, ...b }) }))); };
 const lapor = async (id: string, data: object, berkas?: Blob) => { sebagai(id); const fd = new FormData(); fd.set("data", JSON.stringify(data)); if (berkas) fd.set("foto", berkas, "a.jpg"); return bungkus(await rute.POST(new Request("http://app.test/api/gudang", { method: "POST", body: fd }))); };
 const ok = async (p: Promise<J>) => { const r = await p; assert.equal(r.kode, 200, r.error); return r; };
 const tolak = async (p: Promise<J>, kode: number, pesan: RegExp) => { const r = await p; assert.equal(r.kode, kode, JSON.stringify(r)); assert.match(r.error ?? "", pesan); };
@@ -507,9 +509,13 @@ test("barang tidak layak keluar bertahap atau hanya sebagian yang di LPB, dan ke
     // Rusak 5, yang tidak tertulis di LPB hanya 2: dua ditutup tanpa dokumen, tiga perlu dokumen.
     const d = await terima("L7", 6, 5); await lpbBarang(74, "L7", 9); await setStok("L7", 9); await ok(post("kepala", "datang_lpb", { id: d, lpbId: 74 }));
     const [m] = await q(`SELECT id FROM gudang_masalah WHERE item_no = 'L7'`); await putus(m.id, "kembali"); assert.equal(await bisa("L7"), 6);
+    // Layar yang sudah lama tidak menimpa: LPB atau keputusannya berubah sesudah daftar dimuat.
+    const lama = await dilihat(m.id); await lpbBarang(74, "L7", 10); await tolak(post("andi", "masalah_selesai", { id: m.id, dilihat: lama }), 409, /sudah berubah sejak daftarnya dimuat/); await lpbBarang(74, "L7", 9);
+    await ok(post("kepala", "masalah_putus", { id: m.id, tujuan: "musnah", ubah: true })); await tolak(post("kepala", "masalah_putus", { id: m.id, tujuan: "pindah", ubah: true, dilihat: lama }), 409, /sudah berubah sejak/); await ok(post("kepala", "masalah_putus", { id: m.id, tujuan: "kembali", ubah: true }));
     assert.equal((await ok(post("andi", "masalah_selesai", { id: m.id }))).sisa, "3 PCS"); assert.equal(await bisa("L7"), 6);
     await tolak(post("andi", "masalah_selesai", { id: m.id }), 400, /Isi nomor/);
     simpanDok("purchase-return", returBeli(82, "RP.82", [["L7", 3]])); await ok(post("andi", "masalah_selesai", { id: m.id, dokumen: "RP.82" })); await setStok("L7", 6); assert.equal(await bisa("L7"), 6);
+    await tolak(post("kepala", "masalah_putus", { id: m.id, tujuan: "musnah", ubah: true }), 409, /sudah selesai dikeluarkan/);
 });
 
 test("satu gudang yang gagal dibaca malam hari tidak membuang catatannya", { skip }, async () => {
