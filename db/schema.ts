@@ -691,6 +691,27 @@ export const programTokoEvent = pgTable("program_toko_event", {
     pada: timestamp("pada", { withTimezone: true }).notNull(),
 }, (t) => [index("idx_program_toko_event").on(t.programId, t.id)]);
 
+/** Materi jualan yang sah untuk menjawab keberatan toko (owner Q61, 0073). Isinya tidak pernah diubah; perbaikan = baris baru yang `mengganti` baris lama. */
+export const materiJualan = pgTable("materi_jualan", {
+    id: uuid("id").primaryKey(),
+    principal: text("principal").notNull(),
+    keberatan: text("keberatan").array().notNull(),
+    judul: text("judul").notNull(),
+    isi: text("isi").notNull(),
+    sumber: text("sumber").notNull(),
+    dari: date("dari").notNull(),
+    sampai: date("sampai"),
+    mengganti: uuid("mengganti"),
+    status: text("status").notNull().default("menunggu"),
+    dibuatId: text("dibuat_id").notNull(),
+    dibuatNama: text("dibuat_nama").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull(),
+    diputusId: text("diputus_id"),
+    diputusNama: text("diputus_nama"),
+    diputusPada: timestamp("diputus_pada", { withTimezone: true }),
+    alasan: text("alasan").notNull().default(""),
+}, (t) => [index("idx_materi_jualan").on(t.principal, t.status)]);
+
 /** Barang tiap retur Accurate; sales_return ditimpa daftar tanpa rincian. `total` = nilai retur saat barangnya dibaca; bila berbeda dari sales_return, barangnya dibaca lagi. */
 export const returBarang = pgTable("retur_barang", {
     returId: bigint("retur_id", { mode: "number" }).primaryKey(),

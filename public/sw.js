@@ -15,7 +15,7 @@ const TERSIMPAN = "x-tersimpan";
 const BATAS_MS = 3000;
 // Hanya layar lapangan yang menyebut jam salinan. Layar kantor tetap menunggu server: angka lama tanpa tanda lebih berbahaya daripada menunggu.
 // Beranda "/" dipakai semua peran: hanya halaman bertanda data-lapangan (Beranda Sales) yang boleh dijawab dari salinan saat sinyal lambat.
-const DATA_CEPAT = /^\/api\/(form-kontrol\/(my-scope|ao-control|reasons|visit|stok|item-super\/saran|nota|retur|pengiriman)|pengiriman)$/;
+const DATA_CEPAT = /^\/api\/(form-kontrol\/(my-scope|ao-control|reasons|visit|stok|item-super\/saran|nota|retur|pengiriman|keberatan)|pengiriman)$/;
 const HALAMAN_CEPAT = /^\/(form-kontrol(\/visit\/.+)?|pengiriman\/jalan)?$/;
 
 const PRECACHE = ["/offline.html", "/icons/icon-192x192.png", "/icons/icon-512x512.png"];
