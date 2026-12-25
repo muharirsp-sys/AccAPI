@@ -19,6 +19,7 @@ import type { StatusDokumen } from "../lib/pemulihan/aturan";
 import type { Divisi, Jenis, Pihak, Prioritas, Serah, StatusDokumen as DokumenKasus, StatusKasus, Tingkat } from "../lib/kasus/aturan";
 import type { DokumenKeluhan, HasilKeluhan, JenisKeluhan, StatusKeluhan, SumberKeluhan } from "../lib/keluhan/aturan";
 import type { JenisProgram, Satuan, StatusBukti } from "../lib/program-toko/aturan";
+import type { JenisTitik, JenisUrusan, StatusHubungan, StatusUrusan } from "../lib/nka/aturan";
 import type { AnggotaOutlet, JejakPengajuan, StatusPengajuan } from "../lib/promo-persetujuan";
 import type { Definisi } from "../lib/kpi/kamus";
 import type { Rekonsiliasi } from "../lib/kpi/nilai";
@@ -711,6 +712,80 @@ export const materiJualan = pgTable("materi_jualan", {
     diputusPada: timestamp("diputus_pada", { withTimezone: true }),
     alasan: text("alasan").notNull().default(""),
 }, (t) => [index("idx_materi_jualan").on(t.principal, t.status)]);
+
+// ---- Alur toko NKA (owner Q1154, 0074). Riwayat perubahannya di kontrol_audit_log.
+/** Satu jaringan toko (key account): urusan kantor pusat, gudang, dan outletnya menempel di sini. */
+export const nkaAkun = pgTable("nka_akun", {
+    id: uuid("id").primaryKey(),
+    nama: text("nama").notNull(),
+    pjId: text("pj_id").notNull(),
+    pjNama: text("pj_nama").notNull(),
+    dibuatId: text("dibuat_id").notNull(),
+    dibuatNama: text("dibuat_nama").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull(),
+}, (t) => [uniqueIndex("idx_nka_akun_nama").on(sql`upper(${t.nama})`)]);
+export const nkaTitik = pgTable("nka_titik", {
+    id: uuid("id").primaryKey(),
+    akunId: uuid("akun_id").notNull(),
+    jenis: text("jenis").$type<JenisTitik>().notNull(),
+    nama: text("nama").notNull(),
+    alamat: text("alamat").notNull().default(""),
+    aktif: boolean("aktif").notNull().default(true),
+    dibuatId: text("dibuat_id").notNull(),
+    dibuatNama: text("dibuat_nama").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull(),
+}, (t) => [uniqueIndex("idx_nka_titik_nama").on(t.akunId, sql`upper(${t.nama})`)]);
+/** Titik ke kode Accurate, atau outlet ke gudang pemasoknya. Hanya yang `sah` (diperiksa orang lain) dipakai membaca transaksi. */
+export const nkaHubungan = pgTable("nka_hubungan", {
+    id: uuid("id").primaryKey(),
+    titikId: uuid("titik_id").notNull(),
+    jenis: text("jenis").$type<"kode" | "gudang">().notNull(),
+    kodeToko: text("kode_toko"),
+    gudangId: uuid("gudang_id"),
+    status: text("status").$type<StatusHubungan>().notNull().default("menunggu"),
+    alasan: text("alasan").notNull().default(""),
+    dibuatId: text("dibuat_id").notNull(),
+    dibuatNama: text("dibuat_nama").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull(),
+    diputusId: text("diputus_id"),
+    diputusNama: text("diputus_nama"),
+    diputusPada: timestamp("diputus_pada", { withTimezone: true }),
+}, (t) => [uniqueIndex("idx_nka_hubungan_titik").on(t.titikId, t.jenis).where(sql`status IN ('menunggu', 'sah')`), uniqueIndex("idx_nka_hubungan_kode").on(t.kodeToko).where(sql`jenis = 'kode' AND status IN ('menunggu', 'sah')`)]);
+/** Pekerjaan di kantor pusat jaringan toko; principal '' = semua principal. */
+export const nkaUrusan = pgTable("nka_urusan", {
+    id: uuid("id").primaryKey(),
+    akunId: uuid("akun_id").notNull(),
+    jenis: text("jenis").$type<JenisUrusan>().notNull(),
+    principal: text("principal").notNull().default(""),
+    judul: text("judul").notNull(),
+    barang: text("barang").array().notNull().default(sql`'{}'::text[]`),
+    pjId: text("pj_id").notNull(),
+    pjNama: text("pj_nama").notNull(),
+    batas: date("batas").notNull(),
+    status: text("status").$type<StatusUrusan>().notNull().default("dikerjakan"),
+    catatan: text("catatan").notNull().default(""),
+    dokumen: text("dokumen").notNull().default(""),
+    putusTanggal: date("putus_tanggal"),
+    berlakuSampai: date("berlaku_sampai"),
+    dibuatId: text("dibuat_id").notNull(),
+    dibuatNama: text("dibuat_nama").notNull(),
+    dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull(),
+    diubahPada: timestamp("diubah_pada", { withTimezone: true }).notNull(),
+}, (t) => [index("idx_nka_urusan").on(t.akunId, t.status)]);
+/** Satu kali cek satu outlet untuk satu principal; tidak pernah diubah (perbaikan = cek baru). */
+export const nkaCek = pgTable("nka_cek", {
+    id: uuid("id").primaryKey(),
+    titikId: uuid("titik_id").notNull(),
+    principal: text("principal").notNull(),
+    tanggal: date("tanggal").notNull(),
+    isi: jsonb("isi").$type<{ butir: string; hasil: string; catatan: string | null; fotoUrl: string | null }[]>().notNull(),
+    lat: doublePrecision("lat").notNull(),
+    lng: doublePrecision("lng").notNull(),
+    akurasi: doublePrecision("akurasi").notNull(),
+    olehId: text("oleh_id").notNull(),
+    olehNama: text("oleh_nama").notNull(),
+    pada: timestamp("pada", { withTimezone: true }).notNull(),
+}, (t) => [index("idx_nka_cek").on(t.titikId, t.principal, t.tanggal)]);
 
 /** Barang tiap retur Accurate; sales_return ditimpa daftar tanpa rincian. `total` = nilai retur saat barangnya dibaca; bila berbeda dari sales_return, barangnya dibaca lagi. */
 export const returBarang = pgTable("retur_barang", {

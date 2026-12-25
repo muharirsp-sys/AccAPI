@@ -3,7 +3,7 @@
  *   UPLOAD_DIR = foto bukti kunjungan (disajikan ke sesi mana pun, disapu cron 90 hari). NOO_DIR = berkas PRIVAT NOO (foto KTP + foto toko;
  *   hanya lewat route NOO berotorisasi, TIDAK disapu cron).
  * Caller: app/api/upload/form-kontrol (tulis), app/api/uploads/form-kontrol/[file] (sajikan), app/api/cron/cleanup-uploads (bersihkan),
- *   lib/form-kontrol/noo.ts (NOO_DIR, olahFoto), app/api/{keluhan,program-toko}/foto (simpanFotoKantor, bacaFoto).
+ *   lib/form-kontrol/noo.ts (NOO_DIR, olahFoto), app/api/{keluhan,program-toko,nka}/foto (simpanFotoKantor, bacaFoto).
  * Dependensi: path native, sharp.
  * Main Functions: UPLOAD_DIR, NOO_DIR, olahFoto, fotoTerbaca, labelWaktu, simpanFotoKantor, bacaFoto.
  * Side Effects: simpanFotoKantor menulis satu berkas; selebihnya tidak ada (olahFoto murni di memori).
@@ -71,11 +71,11 @@ export async function olahFoto(masuk: Buffer, cap?: [string, string], sisi = 160
 export const fotoTerbaca = async (b: Buffer) => { try { await sharp(b, { limitInputPixels: BATAS_PIKSEL_FOTO }).stats(); return true; } catch { return false; } };
 
 const FOTO_KANTOR_MAKS = 6 * 1024 * 1024;
-/** Foto yang diunggah dari kantor (kiriman toko lewat pesan): dikecilkan seperti foto kunjungan, tanpa cap waktu. */
-export async function simpanFotoKantor(file: unknown): Promise<{ error: string } | { url: string }> {
+/** Foto yang diunggah dari kantor (kiriman toko lewat pesan): dikecilkan seperti foto kunjungan, tanpa cap waktu. Foto cek outlet NKA membawa `cap`-nya sendiri. */
+export async function simpanFotoKantor(file: unknown, cap?: [string, string]): Promise<{ error: string } | { url: string }> {
     if (!(file instanceof File) || !file.type.startsWith("image/")) return { error: "Pilih berkas foto." };
     if (file.size > FOTO_KANTOR_MAKS) return { error: "Ukuran foto paling besar 6 MB." };
-    const masukan = Buffer.from(await file.arrayBuffer()), foto = await olahFoto(masukan).catch(async (e) => { if (await fotoTerbaca(masukan)) throw e; return null; });
+    const masukan = Buffer.from(await file.arrayBuffer()), foto = await olahFoto(masukan, cap).catch(async (e) => { if (await fotoTerbaca(masukan)) throw e; return null; });
     if (!foto) return { error: "Foto tidak bisa dibaca. Pilih foto lain." };
     const nama = `${randomUUID()}.jpg`;
     await mkdir(UPLOAD_DIR, { recursive: true });

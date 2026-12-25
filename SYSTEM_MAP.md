@@ -221,6 +221,14 @@ Kartu `JawabKeberatan` di layar kunjungan (Stok sampai Check-out) menghitung sen
 - Sales membaca `GET /api/form-kontrol/keberatan` (satu alamat per principal per hari, dijaga `divisiSalesSah`), disiapkan sekali bersama rute (`siapkanLuring`) dan terbaca tanpa sinyal. Promo diambil dari kartu `ProgramToko` (`promoToko`), jadi tidak dibaca dua kali; yang belum terbaca disebut belum terbaca, bukan tidak ada.
 - SuPer AI (`faktaKeberatan`) hanya menyusun cara bicara dari stok yang disamarkan. Materi resmi dan promo tidak dikirim, dan jawaban yang menyebut mutu, khasiat, atau promo dibuang.
 
+### Toko NKA (25 Des 2026, owner Q1154, Q1153, Q1160, Q1162)
+`/nka` (`?akun=<id>`) -> `GET|POST /api/nka` -> `lib/nka/db.ts` (aturan murni `lib/nka/aturan.ts`) -> `nka_akun` (jaringan toko), `nka_titik` (gudang pusat dan outlet), `nka_hubungan`, `nka_urusan`, `nka_cek` (0074). Tidak ada penulis ke Accurate dan JKS tidak diubah. Riwayat perubahan di `kontrol_audit_log` (`nka_*`).
+- Hubungan data: titik ke kode Accurate (kode tanpa akhiran divisi, `kodeDasar`), atau outlet ke gudang pemasoknya. Faktur, retur, order (`stok_so`), dan penerimaan (`kirim_nota`) hanya dibaca dari kode yang sudah `sah`, dan pengesahnya bukan yang menghubungkan (juga CHECK di database). Nomor PO tidak ditebak: keterangan fakturnya ditampilkan apa adanya.
+- Outlet dinilai dari pemeriksaan, bukan omzet: `nka_cek` (butir dan aturannya `lib/form-kontrol/saran-stok` `periksaCekOutlet`) digabung dengan `cek_outlet_kunjungan` untuk toko yang ada di JKS. Temuan baru beres sesudah butir yang sama dicek ulang dan hasilnya sesuai; "tidak bisa dicek" tidak menutup temuan.
+- Kantor pusat: `nka_urusan` (negosiasi, listing, kontrak, persetujuan). Disetujui wajib menyebut dokumennya. Barang listing dipantau dari `omzet_barang_hari` sejak tanggal disetujui: pembelian pertama lalu pembelian ulang 30, 60, 90 hari (`pantauListing`). Peluang listing = dibeli sedikitnya dua jaringan lain 90 hari terakhir dan belum pernah dibeli jaringan itu.
+- Foto cek lewat `GET|POST /api/nka/foto` (cap nama, waktu, lokasi), disimpan 90 hari seperti foto kunjungan. Butuh sinyal; tidak diantrekan.
+- Izin (`IZIN_NKA`): `nka.lihat` dan `nka.cek` terkunci di divisi tugasnya (`cakupanPelanggan`; retur menurut `divisiRetur`), `nka.kelola` (Supervisor NKA, BD) dan `nka.sahkan` melihat semua principal.
+
 ### Ruang Kerja (shell Fiori sejak S1a, Oktober 2026)
 ```
 DashboardLayout -> session + RBAC union -> SidebarLayout (identitas akun)

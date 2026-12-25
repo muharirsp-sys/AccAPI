@@ -134,6 +134,9 @@ export const PERMISSION_REGISTRY = {
     // Materi jualan (owner Q61): tulis = menyusun jawaban keberatan toko dari materi principal; sahkan = menerima, menolak, atau mencabut (bukan penulisnya).
     //   Sales membaca materi principalnya dari layar kunjungan tanpa izin tambahan. Aturan lengkap: lib/keberatan/aturan.ts.
     materi_jualan: ["tulis", "sahkan"],
+    // Alur toko NKA (owner Q1154): lihat = jaringan toko di divisi tugasnya; kelola = Supervisor NKA dan BD, mengatur jaringan, gudang, outlet, dan urusan kantor pusat; sahkan = memeriksa
+    //   hubungan kode Accurate (bukan yang menghubungkannya); cek = mengecek outlet dari ponsel. Aturan lengkap: lib/nka/aturan.ts.
+    nka: ["lihat", "kelola", "sahkan", "cek"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;
