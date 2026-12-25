@@ -124,6 +124,7 @@ const untukSaya = (a: Akun) => sql`CASE WHEN k.status = 'dilaksanakan' AND k.dil
             OR (k.pelapor_id = k.dilaksanakan_id AND s.divisi = ANY(${larik(a.bagian)}))) THEN 'jawab'
         WHEN k.status IN ('diterima', 'diputuskan') AND s.pic_id = ${a.id} AND ${PEGANG} THEN 'kerja'
         WHEN k.status IN ('diterima', 'diputuskan') AND s.status = 'terbuka' AND s.divisi = ANY(${larik(a.bagian)}) AND (s.pic_id IS NULL OR s.pic_id = ${a.id}) THEN 'ambil' END`;
+/** `(SELECT CASE …)` di bawah disengaja: lib/bahasa-umum.test.ts mengenali potongan SQL dari kata SELECT. */
 const PILIH = (a: Akun) => sql`SELECT k.id::text AS id, k.nomor, k.jenis, k.status, k.toko, k.customer_no AS "customerNo", k.divisi, k.uraian, k.pelapor_nama AS "pelaporNama", ${JAM(sql`k.dibuat_pada`)} AS "dibuatPada", k.putaran,
     CASE WHEN ${PEGANG} OR s.status = 'selesai' THEN s.pic_nama END AS pic, s.divisi AS bagian, CASE WHEN k.ditutup_pada IS NULL AND s.status IN ('terbuka', 'dikerjakan') THEN ${JAM(sql`(SELECT CASE WHEN s.status = 'terbuka' THEN s.tenggat_respons ELSE s.tenggat_selesai END)`)} END AS tenggat, ${untukSaya(a)} AS untuk`;
 
