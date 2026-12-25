@@ -71,7 +71,7 @@ const angkaPositif = (v: unknown) => { const n = Number(v); return Number.isSafe
 const petugas = (a: Aktor) => a.catat || a.atur, kepala = (a: Aktor) => a.atur;
 const TINDAKAN: Record<string, Tindakan> = {
     datang: { boleh: (a) => a.catat, tolak: CATAT, jalan: (b, a, h) => simpanDatang(b.isi, h, a) },
-    datang_lpb: { kunci: "id", boleh: kepala, tolak: ATUR, jalan: (b, a) => pasangLpb(id(b.id), angkaPositif(b.lpbId), a) },
+    datang_lpb: { kunci: "id", boleh: kepala, tolak: ATUR, jalan: (b, a) => pasangLpb(id(b.id), angkaPositif(b.lpbId), b.dilihat, a) },
     datang_tuntas: { kunci: "id", boleh: kepala, tolak: ATUR, jalan: (b, a) => tuntasDatang(id(b.id), b, a) },
     rak: { boleh: kepala, tolak: ATUR, jalan: (b, a) => simpanRak(b, a) },
     rak_tutup: { kunci: "id", boleh: kepala, tolak: ATUR, jalan: (b, a) => tutupRak(id(b.id), a) },

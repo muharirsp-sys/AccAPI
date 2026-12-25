@@ -163,26 +163,28 @@ export async function bacaStokGudang(creds: AccurateCredentials): Promise<{ guda
 /** Stok tiap barang di satu gudang menurut Accurate; null = belum terbaca. Gudang lain yang tidak punya baris = nol. */
 export const stokSql = (gudang: string, itemNo: ReturnType<typeof sql>) => (gudang === GUDANG_STOK ? sql`(SELECT max(i.quantity) FROM item i WHERE i.no = ${itemNo})` : sql`coalesce((SELECT s.jumlah FROM gudang_stok s WHERE s.gudang = ${gudang} AND s.item_no = ${itemNo}), 0)::float8`);
 /** Satu barang di satu barang datang (`d` = gudang_datang): yang melebihi LPB-nya, yang sudah keluar tanpa dokumen, dan yang masih bermasalah. */
-const angkaDatang = (no: ReturnType<typeof sql>) => ({
-    lebih: sql`greatest(0, coalesce((SELECT sum(b1.baik + b1.masalah) FROM gudang_datang_barang b1 WHERE b1.datang_id = d.id AND b1.item_no = ${no}), 0) - coalesce((SELECT sum(l1.jumlah) FROM gudang_lpb l1 WHERE l1.lpb_id = d.lpb_id AND l1.gudang = d.gudang AND l1.item_no = ${no}), 0))`,
-    tanpa: sql`coalesce((SELECT sum(m1.jumlah) FROM gudang_masalah m1 WHERE m1.datang_id = d.id AND m1.item_no = ${no} AND m1.dokumen = ${TANPA_DOKUMEN}), 0)`,
-    buka: sql`coalesce((SELECT sum(m2.jumlah) FROM gudang_masalah m2 WHERE m2.datang_id = d.id AND m2.item_no = ${no} AND m2.status IN ('menunggu', 'tidak_layak')), 0)`,
+const angkaDatang = (no: ReturnType<typeof sql>, d = sql.raw("d")) => ({
+    lebih: sql`greatest(0, coalesce((SELECT sum(b1.baik + b1.masalah) FROM gudang_datang_barang b1 WHERE b1.datang_id = ${d}.id AND b1.item_no = ${no}), 0) - coalesce((SELECT sum(l1.jumlah) FROM gudang_lpb l1 WHERE l1.lpb_id = ${d}.lpb_id AND l1.gudang = ${d}.gudang AND l1.item_no = ${no}), 0))`,
+    tanpa: sql`coalesce((SELECT sum(m1.jumlah) FROM gudang_masalah m1 WHERE m1.datang_id = ${d}.id AND m1.item_no = ${no} AND m1.dokumen = ${TANPA_DOKUMEN}), 0)`,
+    buka: sql`coalesce((SELECT sum(m2.jumlah) FROM gudang_masalah m2 WHERE m2.datang_id = ${d}.id AND m2.item_no = ${no} AND m2.status IN ('menunggu', 'tidak_layak')), 0)`,
 });
-/** Bagian catatan bermasalah `x` (gudang_masalah) dari barang datang `d` yang boleh ditutup tanpa dokumen Accurate: tidak tertulis di LPB. */
-export const tanpaLpbSql = () => { const a = angkaDatang(sql.raw("x.item_no")); return sql`(CASE WHEN d.status IN ('beda', 'tuntas') THEN least(x.jumlah, greatest(0, ${a.lebih} - ${a.tanpa})) ELSE 0 END)::float8`; };
+/** LPB `l3` berisi barang ini, belum dipasangkan, dan tanggalnya di sekitar barang datang `d` (jendelanya sama dengan lpbSekitar): isinya mungkin barang datang itu, jadi mungkin sudah masuk stok. */
+const lpbLepas = (no: ReturnType<typeof sql>, d = sql.raw("d")) => sql`l3.gudang = ${d}.gudang AND l3.item_no = ${no} AND l3.tanggal BETWEEN ${d}.tanggal - ${HARI.lpbSebelum}::int AND ${d}.tanggal + ${HARI.lpbSesudah}::int AND NOT EXISTS (SELECT 1 FROM gudang_datang d3 WHERE d3.lpb_id = l3.lpb_id)`;
+/** Bagian catatan bermasalah `x` (gudang_masalah) dari barang datang `d` yang boleh ditutup tanpa dokumen Accurate: tidak tertulis di LPB-nya, dan tidak mungkin tertulis di LPB lain yang belum dipasangkan. */
+export const tanpaLpbSql = () => { const no = sql.raw("x.item_no"), a = angkaDatang(no); return sql`(CASE WHEN d.status IN ('beda', 'tuntas') THEN least(x.jumlah, greatest(0, ${a.lebih} - ${a.tanpa} - coalesce((SELECT sum(l3.jumlah) FROM gudang_lpb l3 WHERE ${lpbLepas(no)}), 0))) ELSE 0 END)::float8`; };
+/** Nomor LPB yang membuat catatan `x` belum boleh ditutup tanpa dokumen; kosong = tidak ada. */
+export const lpbLepasSql = () => { const no = sql.raw("x.item_no"), a = angkaDatang(no); return sql`coalesce((SELECT string_agg(DISTINCT l3.nomor, ', ') FROM gudang_lpb l3 WHERE d.status IN ('beda', 'tuntas') AND ${a.lebih} > ${a.tanpa} AND ${lpbLepas(no)}), '')`; };
 /**
  * Barang yang ada di gudang tetapi belum ada di stok Accurate: yang datang melebihi LPB-nya, atau seluruhnya bila LPB-nya belum ada. Selalu dihitung dari catatan datang dan LPB, jadi ikut berubah
  * sendiri saat LPB dibuat, diubah, atau dihapus. Barang datang yang sudah diselesaikan: hanya yang bermasalah dan belum keluar.
- * LPB yang jumlahnya berbeda sudah menambah stok walau belum dipasangkan orang, jadi untuk barang datang yang belum ber-LPB, LPB lain berisi barang yang sama dikurangkan dulu (jendela tanggalnya sama
- * dengan lpbSekitar). `terbanyak` = tanpa pengurangan itu.
+ * LPB sudah menambah stok walau belum dipasangkan orang (jumlahnya berbeda, atau satu kiriman dibuatkan dua LPB), jadi LPB lain berisi barang yang sama dikurangkan dulu. `terbanyak` = tanpa
+ * pengurangan itu.
  */
 export function belumStokSql(gudang: string, no: ReturnType<typeof sql>, terbanyak = false) {
-    const a = angkaDatang(no), n = sql`greatest(0, ${a.lebih} - ${a.tanpa})`, lpbLain = terbanyak ? sql`0` : sql`coalesce((SELECT sum(l3.jumlah) FROM gudang_lpb l3 WHERE l3.gudang = ${gudang} AND l3.item_no = ${no} AND NOT EXISTS (SELECT 1 FROM gudang_datang d3 WHERE d3.lpb_id = l3.lpb_id)
-        AND EXISTS (SELECT 1 FROM gudang_datang d4 JOIN gudang_datang_barang b4 ON b4.datang_id = d4.id WHERE d4.gudang = ${gudang} AND d4.lpb_id IS NULL AND b4.item_no = ${no} AND l3.tanggal BETWEEN d4.tanggal - ${HARI.lpbSebelum}::int AND d4.tanggal + ${HARI.lpbSesudah}::int
-            AND (d4.status = 'tunggu' OR EXISTS (SELECT 1 FROM gudang_masalah m4 WHERE m4.datang_id = d4.id AND m4.item_no = ${no} AND m4.status IN ('menunggu', 'tidak_layak'))))), 0)`;
-    const ada = sql`CASE d.status WHEN 'tuntas' THEN least(${n}, ${a.buka}) ELSE ${n} END`;
-    return sql`(SELECT coalesce(sum(${ada}) FILTER (WHERE d.lpb_id IS NOT NULL), 0) + CASE WHEN sum(${ada}) FILTER (WHERE d.lpb_id IS NULL) > 0 THEN greatest(0, sum(${ada}) FILTER (WHERE d.lpb_id IS NULL) - ${lpbLain}) ELSE 0 END
-        FROM gudang_datang d WHERE d.gudang = ${gudang} AND d.status <> 'cocok' AND d.id IN (SELECT b0.datang_id FROM gudang_datang_barang b0 WHERE b0.item_no = ${no}))::float8`;
+    const ada = (d = sql.raw("d")) => { const a = angkaDatang(no, d), n = sql`greatest(0, ${a.lebih} - ${a.tanpa})`; return sql`CASE ${d}.status WHEN 'tuntas' THEN least(${n}, ${a.buka}) ELSE ${n} END`; };
+    const dari = (d: ReturnType<typeof sql>) => sql`gudang_datang ${d} WHERE ${d}.gudang = ${gudang} AND ${d}.status <> 'cocok' AND ${d}.id IN (SELECT b0.datang_id FROM gudang_datang_barang b0 WHERE b0.item_no = ${no})`, d4 = sql.raw("d4");
+    const lpbLain = terbanyak ? sql`0` : sql`coalesce((SELECT sum(l3.jumlah) FROM gudang_lpb l3 WHERE l3.gudang = ${gudang} AND l3.item_no = ${no} AND EXISTS (SELECT 1 FROM ${dari(d4)} AND ${lpbLepas(no, d4)} AND ${ada(d4)} > 0)), 0)`;
+    return sql`(SELECT greatest(0, coalesce(sum(${ada()}), 0) - ${lpbLain}) FROM ${dari(sql.raw("d"))})::float8`;
 }
 /** Dari stok Accurate ke barang layak jual yang seharusnya ada di gudang. */
 export const koreksiSql = (gudang: string, no: ReturnType<typeof sql>) => sql`(${belumStokSql(gudang, no)} - coalesce((SELECT sum(m0.jumlah) FROM gudang_masalah m0 WHERE m0.gudang = ${gudang} AND m0.item_no = ${no} AND m0.status IN ('menunggu', 'tidak_layak')), 0)::float8)`;
@@ -287,9 +289,10 @@ export async function lpbSekitar(gudang: string, tanggal: string, x: Pick<Tx, "e
         GROUP BY l.lpb_id ORDER BY abs(max(l.tanggal) - ${tanggal}::date), max(l.nomor)`);
     return rows as unknown as LpbRingkas[];
 }
-/** Barang datang yang menunggu LPB (juga yang ditutup karena LPB-nya belum dibuat bagian Pembelian) dipasangkan bila tepat satu LPB sama persis; yang datang terakhir lebih dulu. Yang berbeda dipasangkan orang. */
+/** Barang datang yang menunggu LPB (juga yang ditutup karena LPB-nya belum dibuat bagian Pembelian) dipasangkan bila tepat satu LPB sama persis; yang datang terakhir lebih dulu.
+ * Yang berbeda dipasangkan orang, begitu juga kiriman yang seluruhnya ditolak lalu ditutup: LPB yang sama persis bisa jadi milik kiriman penggantinya. */
 export async function ikutiLpb(hanya?: string): Promise<number> {
-    const tanpaLpb = and(isNull(gudangDatang.lpbId), or(eq(gudangDatang.status, "tunggu"), and(eq(gudangDatang.penyebab, "pembelian"), sql`${gudangDatang.tanggal} >= current_date - ${HARI.lpbSesudah}::int`)));
+    const tanpaLpb = and(isNull(gudangDatang.lpbId), or(eq(gudangDatang.status, "tunggu"), and(eq(gudangDatang.penyebab, "pembelian"), sql`EXISTS (SELECT 1 FROM gudang_datang_barang b WHERE b.datang_id = ${gudangDatang.id} AND b.baik > 0)`, sql`${gudangDatang.tanggal} >= current_date - ${HARI.lpbSesudah}::int`)));
     const tunggu = await db.select({ id: gudangDatang.id }).from(gudangDatang).where(and(tanpaLpb, hanya ? eq(gudangDatang.id, hanya) : undefined)).orderBy(sql`${gudangDatang.status} = 'tuntas'`, desc(gudangDatang.tanggal), desc(gudangDatang.pada));
     let n = 0;
     for (const { id } of tunggu) n += await db.transaction(async (tx) => {

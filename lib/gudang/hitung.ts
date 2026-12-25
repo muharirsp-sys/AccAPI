@@ -14,7 +14,7 @@ import { sebabGalat } from "@/lib/sebab-galat";
 import type { AccurateCredentials } from "@/lib/sync";
 import { HARI, MAKS, barangDokumen, bulat, hitungTerbuka, id as uuid, nilaiHitung, susut, teks, uraiHitung, type RincianHitung, type StatusBarangHitung } from "./aturan";
 import { bacaDokumen, iso, kunciBarang, masalahSejak, terpakaiSql, tutupKeluar, tutupReturBeli, type Tx } from "./cermin";
-import { baris, daftarGudang, dokumenAccurate, isiSama, jejak, koreksiStok, muatBarang, rakSah, stokKini, SUDAH_ADA, teksJumlah, tolak, type Aktor, type Tolak } from "./db";
+import { baris, belumPasti, daftarGudang, dokumenAccurate, isiSama, jejak, koreksiStok, muatBarang, rakSah, stokKini, SUDAH_ADA, teksJumlah, tolak, type Aktor, type Tolak } from "./db";
 
 export async function buatHitung(v: { id?: unknown; gudang?: unknown; nama?: unknown; barang?: unknown }, a: Aktor): Promise<Tolak | { id: string }> {
     const isi = { id: uuid(v.id), gudang: teks(v.gudang, 60), nama: teks(v.nama, 120) }, barang = new Map((Array.isArray(v.barang) ? v.barang : []).map((b: Obj) => [teks(b?.itemNo, 60), teks(b?.dasar, 200) || "Dipilih Kepala Gudang"]));
@@ -73,6 +73,7 @@ const ambilBaris = async (tx: Tx, idHitung: string, itemNo: string) => {
 };
 const kunciBaris = (idHitung: string, itemNo: string) => and(eq(HB.hitungId, idHitung), eq(HB.itemNo, itemNo));
 const TIDAK_ADA = tolak(404, "Barang ini tidak ada di hitungan itu.");
+const BELUM_PASTI = tolak(409, "Barang ini ada di barang datang yang belum cocok dengan LPB-nya. Cocokkan dulu di Barang Datang, lalu hitung. Hitung barang lain dulu.");
 const BOLEH_HITUNG: readonly StatusBarangHitung[] = ["belum", "ulang"];
 async function bolehMenghitung(tx: Pick<Tx, "select">, b: typeof HB.$inferSelect, a: Aktor): Promise<Tolak | (typeof gudangHitungCatat.$inferSelect)[]> {
     if (!BOLEH_HITUNG.includes(b.status)) return tolak(409, "Barang ini sudah selesai dihitung. Muat ulang layar.");
@@ -90,6 +91,7 @@ export async function mulaiHitung(idHitung: string, itemNo: string, a: Aktor): P
         if (!x) return TIDAK_ADA;
         const boleh = await bolehMenghitung(tx, x.b, a);
         if ("galat" in boleh) return boleh;
+        if (await belumPasti(h.gudang, itemNo, tx)) return BELUM_PASTI;
         await tx.update(HB).set({ mulaiId: a.id, mulaiNama: a.nama, mulaiPada: new Date(), mulaiStok: bulat(stok + await koreksiStok(h.gudang, itemNo, tx)) }).where(kunciBaris(idHitung, itemNo));
         return { mulai: true as const };
     });
@@ -120,6 +122,7 @@ export async function simpanHitungan(v: unknown, hariIni: string, a: Aktor): Pro
         if ("galat" in lalu) return lalu;
         if (x.b.mulaiId !== a.id || x.b.mulaiStok === null) return tolak(409, x.b.mulaiNama && x.b.mulaiId !== a.id ? `Barang ini sedang dihitung ${x.b.mulaiNama}. Tutup isian ini.` : "Buka lagi isian hitungan barang ini, lalu simpan.");
         if (!(await rakSah(tx, h.gudang, isi.rincian.map((r) => r.rakId)))) return tolak(400, "Ada rak yang tidak ada di gudang ini.");
+        if (await belumPasti(h.gudang, isi.itemNo, tx)) return BELUM_PASTI;
         const seharusnya = bulat(stok + await koreksiStok(h.gudang, isi.itemNo, tx)), baru = { olehId: a.id, jumlah, disiapkan: isi.disiapkan, stok: seharusnya, bergerak: bulat(seharusnya - x.b.mulaiStok) };
         await tx.insert(gudangHitungCatat).values({ id: isi.id, hitungId: isi.hitungId, itemNo: isi.itemNo, putaran: lalu.length + 1, ...baru, rincian: isi.rincian, olehNama: a.nama, pada: new Date() });
         const n = nilaiHitung([...lalu.filter((c) => c.putaran >= x.b.dariPutaran), baru]);

@@ -8,7 +8,7 @@ import { barangSementara, gudangDatang, gudangDatangBarang, gudangLpb, gudangRak
 import { db } from "@/lib/db";
 import { PENYEBAB, SEBAB_MASALAH, aturanBarang, bandingLpb, teks, uraiDatang, type BandingLpb, type Penyebab, type StatusDatang } from "./aturan";
 import { catatIsiDatang, ikutiLpb, kunciBarang, kunciDatang, lpbSekitar, nilaiLpb, type LpbRingkas } from "./cermin";
-import { baris, daftarAturan, daftarGudang, isiSama, jejak, muatBarang, rakSah, SUDAH_ADA, teksJumlah, tolak, type Aktor, type Tolak } from "./db";
+import { BERUBAH, baris, daftarAturan, daftarGudang, isiSama, jejak, muatBarang, rakSah, SUDAH_ADA, teksJumlah, tolak, type Aktor, type Tolak } from "./db";
 
 export async function simpanDatang(v: unknown, hariIni: string, a: Aktor): Promise<Tolak | { id: string; status: StatusDatang; lpb: string | null }> {
     const u = uraiDatang(v, hariIni);
@@ -75,12 +75,13 @@ export async function rinciDatang(id: string): Promise<Tolak | RinciDatang> {
     };
 }
 /** Orang memilih LPB-nya: dipakai bila jumlahnya berbeda, ada dua LPB yang sama persis, atau LPB-nya dibuat sesudah catatan ini ditutup. */
-export async function pasangLpb(id: string, lpbId: number, a: Aktor): Promise<Tolak | { status: StatusDatang }> {
+export async function pasangLpb(id: string, lpbId: number, dilihat: unknown, a: Aktor): Promise<Tolak | { status: StatusDatang }> {
     return db.transaction(async (tx) => {
         await kunciDatang(tx);
         const [d] = await tx.select().from(gudangDatang).where(eq(gudangDatang.id, id)).for("update");
         if (!d) return tolak(404, "Catatan barang datang ini tidak ditemukan.");
         if (d.lpbId !== null) return d.lpbId === lpbId ? { status: d.status } : tolak(409, "Catatan ini sudah punya LPB. Muat ulang layar.");
+        if (dilihat !== d.status) return BERUBAH;
         const l = (await lpbSekitar(d.gudang, d.tanggal, tx)).find((x) => x.lpbId === lpbId);
         if (!l) return tolak(409, "LPB itu sudah dipakai catatan lain, atau tanggal dan gudangnya tidak sesuai.");
         const status = await nilaiLpb(tx, d, lpbId);

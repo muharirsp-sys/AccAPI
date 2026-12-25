@@ -18,7 +18,7 @@ import { tulisJejak } from "@/lib/pemulihan/jejak";
 import { hapusFoto } from "@/lib/pengiriman/foto";
 import { rapiBarcode } from "@/lib/pusat-barang/aturan";
 import { DOKUMEN_TUJUAN, GUDANG_RUSAK, IZIN_GUDANG, IZIN_GUDANG_SEMUA, SEBAB_MASALAH, TANPA_DOKUMEN, TUJUAN_MASALAH, HARI, aturanBarang, bulat, id, jumlah, keluarDokumen, tanggal, teks, uraiAturan, urutKeluar, type Aturan, type SebabMasalah, type TujuanMasalah } from "./aturan";
-import { ikutiStok, iso, koreksiSql, kunciBarang, rapikanDatang, stokSql, tanpaLpbSql, terpakaiSql, type Tx } from "./cermin";
+import { belumStokSql, ikutiStok, iso, koreksiSql, kunciBarang, lpbLepasSql, rapikanDatang, stokSql, tanpaLpbSql, terpakaiSql, type Tx } from "./cermin";
 
 /** `angka` = boleh melihat jumlah stok; petugas yang hanya mencatat tidak, supaya hitungannya tidak menyesuaikan stok komputer (Q167, Q171). */
 export type Aktor = { id: string; nama: string; angka: boolean; catat: boolean; atur: boolean; setuju: boolean };
@@ -91,6 +91,8 @@ export async function koreksiStok(gudang: string, itemNo: string, x: Pick<Tx, "e
     const [k] = await baris<{ n: number }>(sql`SELECT ${koreksiSql(gudang, sql`${itemNo}`)} AS n`, x);
     return bulat(k.n);
 }
+/** Barang ini ada di barang datang yang belum jelas LPB-nya, sedangkan ada LPB lain yang mungkin miliknya: yang seharusnya ada di gudang belum pasti, jadi belum bisa dihitung. */
+export const belumPasti = async (gudang: string, itemNo: string, x: Pick<Tx, "execute"> = db) => { const no = sql`${itemNo}`; return (await baris<{ ya: boolean }>(sql`SELECT ${belumStokSql(gudang, no)} <> ${belumStokSql(gudang, no, true)} AS ya`, x))[0].ya; };
 
 // ---------------------------------------------------------------- rak
 export type Rak = { id: string; gudang: string; zona: string; kode: string; barang: number };
@@ -210,16 +212,16 @@ export async function pindahRak(isiId: number, tujuan: string | null, n: number 
 }
 
 // ---------------------------------------------------------------- barang bermasalah
-export type BarisMasalah = Omit<typeof gudangMasalah.$inferSelect, "jumlah"> & { jumlah: number; nama: string; divisi: string; rak: string | null; teks: string; /** Dari barang datang yang LPB-nya belum ada: belum jelas masuk stok atau tidak. */ tungguLpb: boolean; /** Yang tidak tertulis di LPB, jadi dikeluarkan tanpa dokumen; kosong = semuanya perlu dokumen. */ tanpaDokumen: string; /** Hanya sebagian yang tanpa dokumen. */ sebagian: boolean; /** Keadaan yang dilihat orang di layar; dikirim balik supaya layar yang sudah lama tidak menimpa. */ versi: string };
+export type BarisMasalah = Omit<typeof gudangMasalah.$inferSelect, "jumlah"> & { jumlah: number; nama: string; divisi: string; rak: string | null; teks: string; /** Dari barang datang yang LPB-nya belum ada: belum jelas masuk stok atau tidak. */ tungguLpb: boolean; /** Yang tidak tertulis di LPB, jadi dikeluarkan tanpa dokumen; kosong = semuanya perlu dokumen. */ tanpaDokumen: string; /** Hanya sebagian yang tanpa dokumen. */ sebagian: boolean; /** LPB yang belum dicocokkan dan mungkin memuat barang ini. */ lpbLepas: string; /** Keadaan yang dilihat orang di layar; dikirim balik supaya layar yang sudah lama tidak menimpa. */ versi: string };
 /** Catatan bermasalah (`x`) yang berasal dari barang datang: LPB-nya sudah ada atau belum, dan berapa yang tidak tertulis di sana. */
-const asalDatang = (syarat: SQL, x: Pick<Tx, "execute"> = db) => baris<{ id: string; tunggu: boolean; tanpa: number }>(sql`SELECT x.id, d.status = 'tunggu' AS tunggu, ${tanpaLpbSql()} AS tanpa FROM gudang_masalah x JOIN gudang_datang d ON d.id = x.datang_id WHERE ${syarat}`, x);
+const asalDatang = (syarat: SQL, x: Pick<Tx, "execute"> = db) => baris<{ id: string; tunggu: boolean; tanpa: number; lepas: string }>(sql`SELECT x.id, d.status = 'tunggu' AS tunggu, ${tanpaLpbSql()} AS tanpa, ${lpbLepasSql()} AS lepas FROM gudang_masalah x JOIN gudang_datang d ON d.id = x.datang_id WHERE ${syarat}`, x);
 const versiMasalah = (m: { status: string; tujuan: string | null; jumlah: number }, x?: { tunggu: boolean; tanpa: number }) => [m.status, m.tujuan ?? "", m.jumlah, x?.tunggu ?? false, x?.tanpa ?? 0].join("|");
-const BERUBAH = tolak(409, "Catatan ini sudah berubah sejak daftarnya dimuat. Tekan Batal, lalu periksa lagi daftarnya.");
+export const BERUBAH = tolak(409, "Catatan ini sudah berubah sejak daftarnya dimuat. Tekan Batal, lalu periksa lagi daftarnya.");
 export async function daftarMasalah(gudang: string, selesai: boolean): Promise<BarisMasalah[]> {
     const rows = await db.select({ m: gudangMasalah, rak: gudangRak.kode }).from(gudangMasalah).leftJoin(gudangRak, eq(gudangRak.id, gudangMasalah.rakId))
         .where(and(eq(gudangMasalah.gudang, gudang), inArray(gudangMasalah.status, selesai ? ["layak", "selesai"] : ["menunggu", "tidak_layak"]))).orderBy(selesai ? desc(gudangMasalah.laporPada) : asc(gudangMasalah.laporPada)).limit(300);
     const barang = await muatBarang(rows.map((r) => r.m.itemNo)), asal = new Map((selesai ? [] : await asalDatang(sql`x.gudang = ${gudang} AND x.status IN ('menunggu', 'tidak_layak')`)).map((x) => [x.id, x]));
-    return rows.map(({ m, rak }) => { const b = barang.get(m.itemNo), x = asal.get(m.id); return { ...m, rak, nama: b?.nama ?? m.itemNo, divisi: b?.divisi ?? "", teks: teksJumlah(m.jumlah, b)!, tungguLpb: x?.tunggu ?? false, tanpaDokumen: x && x.tanpa > 0 ? teksJumlah(x.tanpa, b)! : "", sebagian: Boolean(x && x.tanpa > 0 && x.tanpa < m.jumlah), versi: versiMasalah(m, x) }; });
+    return rows.map(({ m, rak }) => { const b = barang.get(m.itemNo), x = asal.get(m.id); return { ...m, rak, nama: b?.nama ?? m.itemNo, divisi: b?.divisi ?? "", teks: teksJumlah(m.jumlah, b)!, tungguLpb: x?.tunggu ?? false, tanpaDokumen: x && x.tanpa > 0 ? teksJumlah(x.tanpa, b)! : "", sebagian: Boolean(x && x.tanpa > 0 && x.tanpa < m.jumlah), lpbLepas: x && x.tanpa < m.jumlah ? x.lepas : "", versi: versiMasalah(m, x) }; });
 }
 export async function laporMasalah(v: Record<string, unknown>, foto: string | null, a: Aktor): Promise<Tolak | { nama: string; ulang?: true }> {
     const isi = { id: id(v.id), gudang: teks(v.gudang, 60), itemNo: teks(v.itemNo, 60), rakId: id(v.rakId) || null, jumlah: jumlah(v.jumlah), sebab: teks(v.sebab) as SebabMasalah, kedaluwarsa: tanggal(v.kedaluwarsa) || null, batch: teks(v.batch, 60).toUpperCase(), catatan: teks(v.catatan) };
@@ -273,7 +275,7 @@ export async function putusMasalah(idMasalah: string, v: { layak?: unknown; tuju
         if (!m0) return tolak(404, "Catatan ini tidak ditemukan.");
         await kunciBarang(tx, m0.gudang, m0.itemNo);
         const [m] = await tx.select().from(gudangMasalah).where(eq(gudangMasalah.id, idMasalah)).for("update");
-        if (m.status !== (v.ubah === true ? "tidak_layak" : "menunggu")) return m.status === "menunggu" ? tolak(409, "Barang ini belum diputus. Muat ulang layar.") : m.status === "selesai" ? tolak(409, "Barang ini sudah selesai dikeluarkan, jadi keputusannya tidak bisa diubah lagi.") : tolak(409, `Sudah diputus ${m.putusNama}. Muat ulang layar.`);
+        if (m.status !== (v.ubah === true ? "tidak_layak" : "menunggu")) return m.status === "menunggu" ? tolak(409, "Barang ini belum diputus. Muat ulang layar.") : m.status === "selesai" ? tolak(409, "Barang ini sudah selesai dikeluarkan, jadi keputusannya tidak bisa diubah lagi.") : tolak(409, `Sudah diputus ${m.putusNama}. Tekan Batal untuk melihat keputusannya.`);
         if (m.laporId === a.id) return tolak(403, "Yang melaporkan tidak boleh memutusnya sendiri.");
         if (v.dilihat !== versiMasalah(m, (await asalDatang(sql`x.id = ${idMasalah}`, tx))[0])) return BERUBAH;
         await tx.update(gudangMasalah).set({ status: layak ? "layak" : "tidak_layak", tujuan: layak ? null : tujuan, putusCatatan: catatan, putusId: a.id, putusNama: a.nama, putusPada: new Date() }).where(eq(gudangMasalah.id, m.id));
@@ -315,7 +317,7 @@ export async function selesaiMasalah(idMasalah: string, nomorDok: unknown, dilih
             const [pakai] = await baris<{ n: number }>(sql`SELECT ${terpakaiSql(m.gudang, m.itemNo, nomor)} AS n`, tx);
             n = Math.min(m.jumlah, bulat(keluar.n - pakai.n));
             if (n <= 0) return tolak(409, keluar.n > 0 ? `Barang ini di ${nomor} sudah dipakai menutup catatan lain.` : `Barang ini tidak keluar dari ${m.gudang} di ${nomor}.`);
-        } else if (n <= 0) return tolak(400, `Isi nomor ${DOKUMEN_TUJUAN[tujuan]} di Accurate.`);
+        } else if (n <= 0) return tolak(400, `Isi nomor ${DOKUMEN_TUJUAN[tujuan]} di Accurate.${asal?.lepas ? ` Barang ini mungkin sudah masuk stok lewat ${asal.lepas}, yang belum dicocokkan di Barang Datang.` : ""}`);
         const sisa = bulat(m.jumlah - n), tutup = { status: "selesai" as const, dokumen: nomor || TANPA_DOKUMEN, selesaiNama: a.nama, selesaiPada: new Date() };
         await tx.update(gudangMasalah).set(sisa ? { jumlah: sisa } : tutup).where(eq(gudangMasalah.id, m.id));
         if (sisa) await tx.insert(gudangMasalah).values({ ...m, id: randomUUID(), jumlah: n, ...tutup });
