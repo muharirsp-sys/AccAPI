@@ -23,10 +23,10 @@ export type JenisCocok = keyof typeof JENIS;
 /** Selisih lebih dari ini = daftar Accurate terpotong atau database lain: penelusuran langsung berhenti tanpa membuang apa pun, dan orang yang memeriksa. */
 const SELISIH_MAKS = 200;
 const BULAN_TERAKHIR = 24;
-/** Sesudah sekian gagal berturut-turut daftarnya dibaca lagi: bila itu pun gagal, Accurate sedang bermasalah dan jenis itu berhenti. */
-const GAGAL_BERUNTUN_MAKS = 5;
-/** `salinan` dan `accurate` = jumlah seluruh dokumen SESUDAH pencocokan. `dibetulkan` = ada di keduanya, tetapi tanggalnya sudah diubah di Accurate. */
-export type HasilCocok = { salinan: number; accurate: number; dibuang: number[]; diisi: number[]; dibetulkan: number[]; gagal: Array<{ id: number; error: string }>; terlaluBanyak?: true; calon?: { lebih: number[]; kurang: number[] } };
+/** Sesudah sekian gagal berturut-turut daftarnya dibaca lagi: bila itu pun gagal, Accurate sedang bermasalah dan jenis itu berhenti. Batas waktunya untuk detail.do yang macet sementara daftarnya hidup. */
+const GAGAL_BERUNTUN_MAKS = 5, WAKTU_MAKS = 20 * 60_000;
+/** `salinan` dan `accurate` = jumlah seluruh dokumen SESUDAH pencocokan; null = Accurate tidak menjawab. `dibetulkan` = ada di keduanya, tetapi tanggalnya sudah diubah di Accurate. */
+export type HasilCocok = { salinan: number; accurate: number | null; dibuang: number[]; diisi: number[]; dibetulkan: number[]; gagal: Array<{ id: number; error: string }>; terlaluBanyak?: true; calon?: { lebih: number[]; kurang: number[] } };
 
 const tidur = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const rentang = (jalur: string, dari: string, sampai: string) => `${jalur}?filter.transDate.op=BETWEEN&filter.transDate.val%5B0%5D=${encodeURIComponent(dari)}&filter.transDate.val%5B1%5D=${encodeURIComponent(sampai)}`;
@@ -72,24 +72,27 @@ export async function cocokkanJenis(jenis: JenisCocok, creds: AccurateCredential
         const ids = (await db.select({ id: tabel.id }).from(tabel)).map((r) => r.id);
         if (ids.length !== await jumlah(jalur, creds, tunggu)) bandingkan(ids, await daftarId(jalur, creds, tunggu));
     }
-    const calon = semua(), total = async () => ({ salinan: (await db.select({ n: sql<number>`count(*)::int` }).from(tabel))[0].n, accurate: await jumlah(jalur, creds, tunggu) });
+    const calon = semua(), total = async () => ({ salinan: (await db.select({ n: sql<number>`count(*)::int` }).from(tabel))[0].n, accurate: await jumlah(jalur, creds, tunggu).catch(() => null) });
     const kosong = { dibuang: [], diisi: [], dibetulkan: [], gagal: [] };
     if (banyak()) return { ...await total(), ...kosong, terlaluBanyak: true };
     if (opsi.cekSaja) return { ...await total(), ...kosong, calon: { lebih, kurang } };
+    const batas = Date.now() + WAKTU_MAKS; let berhenti = "";
     const periksa = async (antre: readonly number[]) => {
         const gagal: HasilCocok["gagal"] = []; let beruntun = 0;
         for (const id of antre) {
+            if (Date.now() > batas) berhenti ||= "Belum diperiksa: waktunya habis";
+            if (berhenti) { gagal.push({ id, error: berhenti }); continue; }
             const e = await ambil(id, creds).then(() => null, (x: unknown) => (x instanceof AccurateInvoiceGoneError ? null : x ?? "gagal"));
             await tunggu(150);
             if (e === null) { beruntun = 0; continue; }
             gagal.push({ id, error: e instanceof Error ? e.message : String(e) });
-            if (++beruntun % GAGAL_BERUNTUN_MAKS === 0) await jumlah(jalur, creds, tunggu);
+            if (++beruntun % GAGAL_BERUNTUN_MAKS === 0) await jumlah(jalur, creds, tunggu).catch(() => { berhenti = "Belum diperiksa: Accurate berhenti menjawab"; });
         }
         return gagal;
     };
     // HTTP 429 dan gangguan sesaat: yang gagal dicoba sekali lagi.
     let gagal = await periksa(calon);
-    if (gagal.length) { await tunggu(10_000); gagal = await periksa(gagal.map((g) => g.id)); }
+    if (gagal.length && !berhenti) { await tunggu(10_000); gagal = await periksa(gagal.map((g) => g.id)); }
     // Dibaca dari cache, bukan dari jawaban per dokumen: yang dilaporkan "dibuang" memang sudah tidak ada.
     const beres = calon.filter((id) => !gagal.some((g) => g.id === id)), ada = new Set(beres.length ? (await db.select({ id: tabel.id }).from(tabel).where(inArray(tabel.id, beres))).map((r) => r.id) : []);
     const pindah = new Set(lebih.filter((id) => kurang.includes(id)));
@@ -110,7 +113,7 @@ export async function cocokkanAccurate(creds: AccurateCredentials, opsi: { cekSa
             const h = jenis[j] = await cocokkanJenis(j, creds, opsi);
             const sama = h.salinan === h.accurate && !h.gagal.length && !h.terlaluBanyak && !h.calon?.lebih.length && !h.calon?.kurang.length, ubah = h.dibuang.length + h.diisi.length + h.dibetulkan.length;
             if (!sama) cocok = false;
-            if (!sama || ubah) (sama ? console.log : console.error)(`[cocok] ${j}: salinan ${h.salinan}, Accurate ${h.accurate}, dibuang ${h.dibuang.length}, diisi ${h.diisi.length}, dibetulkan ${h.dibetulkan.length}, gagal ${h.gagal.length}${h.terlaluBanyak ? `, DIHENTIKAN: selisih lebih dari ${SELISIH_MAKS} dokumen` : ""}`);
+            if (!sama || ubah) (sama ? console.log : console.error)(`[cocok] ${j}: salinan ${h.salinan}, Accurate ${h.accurate ?? "tidak menjawab"}, dibuang ${h.dibuang.length}, diisi ${h.diisi.length}, dibetulkan ${h.dibetulkan.length}, gagal ${h.gagal.length}${h.terlaluBanyak ? `, DIHENTIKAN: selisih lebih dari ${SELISIH_MAKS} dokumen` : ""}`);
         } catch (e) { cocok = false; jenis[j] = { error: e instanceof Error ? e.message : String(e) }; console.error(`[cocok] ${j} gagal: ${jenis[j].error}`); }
     }
     return { cocok, jenis };

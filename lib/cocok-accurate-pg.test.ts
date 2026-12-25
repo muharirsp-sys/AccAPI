@@ -107,6 +107,7 @@ test("jawaban yang bukan bukti hapus, daftar terpotong, dan database lain tidak 
     const sibuk = (await jalan()).jenis.pelanggan as { gagal: unknown[]; dibuang: number[] }; assert.deepEqual([sibuk.gagal.length, sibuk.dibuang, diminta.filter((x) => x.startsWith("customer detail")).length], [7, [1006, 1007, 1008, 1009, 1010], 12 + 7]);
     // Daftarnya pun tidak terbaca = Accurate sedang bermasalah: berhenti sesudah lima, yang lain tidak ditanyakan.
     await pool.query("INSERT INTO customer (id, \"customerNo\", name) SELECT g, 'C-' || g, 'TOKO' FROM generate_series(1006, 1010) g"); jawabTiada = (m) => { if (m === "customer") daftarMati = diminta.filter((x) => x.startsWith("customer detail")).length === 5; return { s: false, d: ["Sedang sibuk"] }; };
-    const mati = await jalan(); daftarMati = false; assert.match((mati.jenis.pelanggan as { error: string }).error, /Sedang sibuk|HTTP|gagal/); assert.deepEqual([mati.cocok, diminta.filter((x) => x.startsWith("customer detail")).length, (await ids("customer")).length], [false, 5, 13]);
+    const mati = await jalan(), m = mati.jenis.pelanggan as { accurate: number | null; gagal: { error: string }[] }; daftarMati = false;
+    assert.deepEqual([mati.cocok, m.accurate, m.gagal.length, m.gagal.filter((g) => /^Belum diperiksa: Accurate/.test(g.error)).length, diminta.filter((x) => x.startsWith("customer detail")).length, (await ids("customer")).length], [false, null, 12, 7, 5, 13]);
     await assert.rejects(cocok.cocokkanAccurate({ ...CREDS, databaseId: "lain" }), /bukan database faktur/);
 });
