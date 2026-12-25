@@ -9,7 +9,8 @@
  * Side Effects: upsert baris sales_invoice yang hilang, tersimpan tanpa rincian baris (`detailItem`), ATAU yang penyegaran webhook-nya
  *   gagal (penanda GAGAL di log; hasilnya dicatat PULIH/DELETE). Idempoten — aman diulang. `?from=&to=` (yyyy-MM-dd) menyapu yang tanpa rincian per tanggal faktur.
  *   `?hantu=1` / `?hantu=sisa` memeriksa calon faktur hantu (detail.do); yang terbukti tiada di Accurate dibuang dari cache.
- *   `?hantu=sisa` juga menyamakan sisa tagihan cache dengan Accurate dan, bila tuntas, mencatat jamnya di sync_state (`sisa_tagihan`).
+ *   `?hantu=sisa` juga menyamakan sisa tagihan cache dengan Accurate dan, bila tuntas, mencatat jamnya di sync_state (`sisa_tagihan`),
+ *   lalu membandingkan jumlah faktur, retur, pelanggan, dan barang dengan Accurate (lib/cocok-accurate; sendiri lewat `?hantu=semua`).
  *
  * Kenapa berbasis log, bukan menyapu Accurate: log sudah menyimpan TEPAT id mana yang pernah
  * dikirim Accurate, jadi penambalan ini hanya menyentuh faktur yang benar-benar hilang. Jauh
@@ -24,6 +25,7 @@ import { db } from "@/lib/db";
 import { salesInvoiceCache } from "@/db/schema";
 import { requireCronSecret } from "@/lib/api-security";
 import { resolveSyncCredentials } from "@/lib/accurate-session";
+import { cocokkanAccurate } from "@/lib/cocok-accurate";
 import { bacaEntriLogWebhook, barisPenandaFaktur, folderLogWebhook, idFakturDariEntriLog, idFakturGagal, uraiLogWebhook } from "@/lib/accurate-webhook";
 import { AccurateInvoiceGoneError, SISA_MIN, calonHantuSisa, catatSapuanSisa, selisihSisa, sisaBelumLunasAccurate, upsertSalesInvoiceById } from "@/lib/sync";
 
@@ -82,6 +84,12 @@ export async function GET(req: Request) {
     // Owner 22 Des 2026 ("tarik semuanya di pagi hari"): sapuan yang sama juga membandingkan NILAI sisa. Yang beda / belum ada di cache
     // (selisihSisa) ikut disegarkan detail.do. Tuntas (tanpa gagal, tanpa sisa antrean) = jamnya dicatat (catatSapuanSisa) dan layar
     // kunjungan membaca nota dari cache (lib/form-kontrol/nota-db bacaNotaToko); tidak tuntas = jam lama basi, layar kembali ke Accurate.
+    if (searchParams.get("hantu") === "semua") {
+        const accurate = await resolveSyncCredentials();
+        if (!accurate.creds) return NextResponse.json({ ok: false, error: accurate.error }, { status: 503 });
+        const hasil = await cocokkanAccurate(accurate.creds, { cekSaja: checkOnly }).catch((e) => ({ cocok: false, error: e instanceof Error ? e.message : String(e) }));
+        return NextResponse.json({ ok: hasil.cocok, checkOnly, ...hasil }, { status: hasil.cocok || checkOnly ? 200 : 503 });
+    }
     if (searchParams.get("hantu") === "sisa") {
         const accurate = await resolveSyncCredentials();
         if (!accurate.creds) return NextResponse.json({ ok: false, error: accurate.error }, { status: 503 });
@@ -111,8 +119,10 @@ export async function GET(req: Request) {
         const tuntas = failed.length === 0 && hasil.remaining === 0;
         if (tuntas) await catatSapuanSisa(mulai);
         else console.error(`[BACKFILL] hantu=sisa TIDAK TUNTAS: ${failed.length} gagal, ${hasil.remaining} belum diperiksa; jam sapuan tidak dimajukan`);
+        // Sesudah jam sapuan dicatat: gagal di sini tidak menggugurkan sapuan sisa tagihan.
+        const cocok = await cocokkanAccurate(accurate.creds).catch((e) => ({ cocok: false, error: e instanceof Error ? e.message : String(e) }));
         // `processed` hanya jumlah + 20 contoh: log cron tidak perlu ratusan nama pelanggan.
-        return NextResponse.json({ ...ringkas, ...hasil, ok: tuntas, tuntas, failed, processed: hasil.processed.slice(0, 20), disegarkan: hasil.processed.length },
+        return NextResponse.json({ ...ringkas, ...hasil, ok: tuntas, tuntas, failed, processed: hasil.processed.slice(0, 20), disegarkan: hasil.processed.length, cocok },
             { status: tuntas ? 200 : 503 }); // 503 = skrip cron mencatat kode gagal
     }
     if (searchParams.get("hantu") === "1") {

@@ -739,9 +739,9 @@ export class AccurateInvoiceGoneError extends Error {
  *   dengan nomor sama, id baru), probe produksi 15 Okt 2026: 164 baris hantu, sisa ±Rp 86 jt.
  * Selain itu (sesi mati, galat lain, `s:false` tanpa pesan) BUKAN bukti: pemanggil menghapus baris
  * cache atas dasar ini, jadi yang ragu jatuh ke galat biasa dan dicoba lagi.
- * `jenis` = nama dokumen di pesan Accurate; "Retur Penjualan tidak tepat" dibaca live 24 Des 2026.
+ * `jenis` = nama dokumen di pesan Accurate; "Retur Penjualan tidak tepat" dibaca live 24 Des 2026, "Pelanggan" dan "Barang & Jasa" 25 Des 2026.
  */
-export function fakturSudahTiada(body: unknown, jenis: "Faktur Penjualan" | "Retur Penjualan" = "Faktur Penjualan"): boolean {
+export function fakturSudahTiada(body: unknown, jenis: "Faktur Penjualan" | "Retur Penjualan" | "Pelanggan" | "Barang & Jasa" = "Faktur Penjualan"): boolean {
     const b = body as { s?: unknown; d?: unknown } | null;
     if (b?.s === true && !b.d) return true;
     return b?.s === false && Array.isArray(b.d)
@@ -760,6 +760,8 @@ export function fakturSudahTiada(body: unknown, jenis: "Faktur Penjualan" | "Ret
  * `detail.do` dipakai, sama seperti jalur faktur. Kalau field kunci (`customerNo`/`no`) tidak
  * ada pada jawabannya, barisnya TIDAK ditulis: menimpa master dengan nilai kosong jauh lebih
  * buruk daripada menunggu cron.
+ *
+ * Master yang dihapus di Accurate dibuang dari cache, dengan bukti yang sama dengan retur: pesan "… tidak tepat" pada database faktur.
  */
 export async function upsertMasterById(
     kind: "customer" | "item", id: number, creds: AccurateCredentials, asal = "webhook",
@@ -768,6 +770,11 @@ export async function upsertMasterById(
     const res = await fetchAccurate(creds, `/${path}/detail.do?id=${id}`);
     if (!res.ok) throw new Error(`detail.do ${kind} ${id}: HTTP ${res.status}`);
     const body = await res.json();
+    const dbFaktur = String(process.env.ACCURATE_INVOICE_DB_ID || "").trim();
+    if (body?.s === false && fakturSudahTiada(body, kind === "customer" ? "Pelanggan" : "Barang & Jasa") && dbFaktur && String(creds.databaseId ?? "") === dbFaktur) {
+        const lama = kind === "customer" ? await db.delete(customer).where(eq(customer.id, id)).returning({ kode: customer.customerNo }) : await db.delete(item).where(eq(item.id, id)).returning({ kode: item.no });
+        return { kind, id, code: `${lama[0]?.kode ?? id} dibuang` };
+    }
     const row = body?.d as Record<string, unknown> | undefined;
     if (!row) throw new Error(`detail.do ${kind} ${id}: respons tanpa data`);
 
