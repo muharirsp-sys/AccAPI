@@ -14,20 +14,21 @@ import type { Rak } from "@/lib/gudang/db";
 import type { BarangHitung, BarisHitung, RinciHitung } from "@/lib/gudang/hitung";
 import type { SaranHitung } from "@/lib/gudang/persediaan";
 import { tanggalWita } from "@/lib/tampil";
-import { GARIS, Isian, JumlahSatuan, PilihRak, POLOS, pesan, tindak, totalJumlah, useGudang, useIsian, type Dasar, type Hak, type IsiJumlah, type Jaga } from "./bersama";
+import { DialogIsian, GARIS, Isian, JumlahSatuan, PilihRak, POLOS, pesan, tindak, totalJumlah, useGudang, useIsian, type Dasar, type Hak, type IsiJumlah, type Jaga } from "./bersama";
 
 const BARU = "baru";
 const ringkas = (r: BarisHitung) => [r.belum && `${r.belum} belum dihitung`, r.ulang && `${r.ulang} hitung ulang`, r.beda && `${r.beda} belum ada sebabnya`, r.dijelaskan && `${r.dijelaskan} menunggu persetujuan`, r.disetujui && `${r.disetujui} belum dicatat di Accurate`].filter(Boolean).join(", ") || "Semua barang selesai";
 export default function Hitung({ gudang, hak, kabar, jaga }: Dasar) {
     const [buka, setBuka] = useState(""), [load, ulang] = useGudang<{ rows: BarisHitung[] }>({ bagian: "hitung", gudang }), rows = load.data?.rows;
+    const lihat = (id: string) => { if (id !== buka) jaga.tanya(() => setBuka(id)); };
     const daftar = (
-        <Section title="Hitung stok" subtitle={rows ? `${rows.filter((r) => r.status === "berjalan").length} sedang berjalan` : undefined} actions={hak.atur ? <Button variant="primary" onClick={() => jaga.tanya(() => setBuka(BARU))}>Buat hitungan</Button> : undefined}>
+        <Section title="Hitung stok" subtitle={rows ? `${rows.filter((r) => r.status === "berjalan").length} sedang berjalan` : undefined} actions={hak.atur ? <Button variant="primary" onClick={() => lihat(BARU)}>Buat hitungan</Button> : undefined}>
             <Tunggu load={load} ulang={ulang} label="Hitung stok" />
             {rows && (rows.length === 0 ? <EmptyState title="Belum ada hitungan" message={hak.atur ? "Buat hitungan dari daftar barang yang disarankan." : "Kepala Gudang yang membuat daftarnya."} />
-                : <ul style={POLOS}>{rows.map((r) => <li key={r.id}><ListItem nama={r.nama} title={r.status === "selesai" ? `${r.barang} barang` : ringkas(r)} meta={`${r.oleh}, ${tanggalWita(r.dibuat)}`} current={buka === r.id} badge={<StatusBadge tone={r.status === "selesai" ? "pos" : "info"}>{r.status === "selesai" ? "Ditutup" : "Berjalan"}</StatusBadge>} onClick={() => jaga.tanya(() => setBuka(r.id))} /></li>)}</ul>)}
+                : <ul style={POLOS}>{rows.map((r) => <li key={r.id}><ListItem nama={r.nama} title={r.status === "selesai" ? `${r.barang} barang` : ringkas(r)} meta={`${r.oleh}, ${tanggalWita(r.dibuat)}`} current={buka === r.id} badge={<StatusBadge tone={r.status === "selesai" ? "pos" : "info"}>{r.status === "selesai" ? "Ditutup" : "Berjalan"}</StatusBadge>} onClick={() => lihat(r.id)} /></li>)}</ul>)}
         </Section>
     );
-    return <FlexibleColumnLayout list={daftar} detailOpen={Boolean(buka)} onBack={() => jaga.tanya(() => setBuka(""))} listLabel="Daftar hitungan" detailLabel="Rincian hitungan"
+    return <FlexibleColumnLayout list={daftar} detailOpen={Boolean(buka)} onBack={() => lihat("")} listLabel="Daftar hitungan" detailLabel="Rincian hitungan"
         detail={buka === BARU ? <Buat gudang={gudang} jaga={jaga} onJadi={(id, t) => { setBuka(id); ulang(); kabar(t); }} /> : buka ? <Rinci key={buka} id={buka} gudang={gudang} hak={hak} jaga={jaga} onUbah={(t) => { ulang(); kabar(t); }} /> : <EmptyState title="Pilih hitungan" message="Barang yang harus dihitung tampil di sini." />} />;
 }
 
@@ -35,7 +36,7 @@ export default function Hitung({ gudang, hak, kabar, jaga }: Dasar) {
 function Buat({ gudang, jaga, onJadi }: { gudang: string; jaga: Jaga; onJadi: (id: string, teks: string) => void }) {
     const [divisi, setDivisi] = useState(""), [load, ulang] = useGudang<{ rows: SaranHitung[]; divisi: string[] }>({ bagian: "saran", gudang, divisi }), [pilih, setPilih] = useState<ReadonlyMap<string, SaranHitung>>(new Map()), [nama, setNama] = useState(""), [salah, setSalah] = useState(""), [sibuk, setSibuk] = useState(false), id = useRef("");
     const rows = load.data?.rows ?? [], sebagian = useSebagian(rows, divisi), set = new Set(pilih.keys());
-    useIsian(jaga, pilih.size > 0);
+    useIsian(jaga, pilih.size > 0 || Boolean(nama.trim()));
     const ganti = (kunci: ReadonlySet<string>) => setPilih(new Map([...pilih, ...rows.map((r) => [r.itemNo, r] as const)].filter(([k]) => kunci.has(k))));
     async function simpan() {
         id.current ||= crypto.randomUUID(); setSibuk(true); setSalah("");
@@ -97,8 +98,8 @@ function Rinci({ id, gudang, hak, jaga, onUbah }: { id: string; gudang: string; 
                     </li>))}</ul>
                 {sebagian.lagi}
             </div>
-            {aksi?.jenis === "sebab" && <FormSebab id={id} b={aksi.b} onTutup={tutup} onJadi={jadi} />}
-            {aksi?.jenis === "ulangi" && <ConfirmDialog open onClose={tutup} title={`Hitung ulang ${aksi.b.nama}?`} description="Hitungan sebelumnya tetap tersimpan. Sebab dan persetujuannya diulang dari awal." confirmLabel="Hitung ulang" onConfirm={async () => { await tindak("hitung_ulangi", { hitungId: id, itemNo: aksi.b.itemNo }); jadi(`${aksi.b.nama} dihitung ulang.`); }} />}
+            {aksi?.jenis === "sebab" && <FormSebab jaga={jaga} id={id} b={aksi.b} onTutup={tutup} onJadi={jadi} />}
+            {aksi?.jenis === "ulangi" && <ConfirmDialog open onClose={tutup} title={`Hitung ulang ${aksi.b.nama}?`} description="Hitungan sebelumnya tetap tersimpan, tetapi tidak dipakai lagi. Selisihnya dipastikan dua orang lagi, lalu sebab dan persetujuannya diulang dari awal." confirmLabel="Hitung ulang" onConfirm={async () => { await tindak("hitung_ulangi", { hitungId: id, itemNo: aksi.b.itemNo }); jadi(`${aksi.b.nama} dihitung ulang.`); }} />}
             {(aksi?.jenis === "setuju" || aksi?.jenis === "tolak") && <ConfirmDialog open onClose={tutup} title={aksi.jenis === "setuju" ? `Setujui selisih ${setuju.length} barang?` : `Kembalikan ${setuju.length} barang?`} description={aksi.jenis === "setuju" ? "Sesudah disetujui, buat Penyesuaian Persediaan di Accurate dengan jumlah yang sama. Aplikasi tidak mengubah stok Accurate." : "Kepala Gudang menulis sebabnya lagi atau meminta hitung ulang."} confirmLabel={aksi.jenis === "setuju" ? "Setujui" : "Kembalikan"}
                 onConfirm={async () => { await tindak("hitung_setuju", { hitungId: id, itemNo: setuju, setuju: aksi.jenis === "setuju" }); jadi(`${setuju.length} barang ${aksi.jenis === "setuju" ? "disetujui" : "dikembalikan"}.`); }}>
                 <DaftarNilai items={semua.filter((r) => setuju.includes(r.itemNo)).map((r) => ({ key: r.itemNo, nama: r.nama, ket: r.sebab, nilai: r.angka?.selisih }))} /></ConfirmDialog>}
@@ -152,13 +153,13 @@ function IsiHitungan({ hitungId, gudang, jaga, b, onBatal, onJadi }: { hitungId:
 }
 
 type Form = { id: string; onTutup: () => void; onJadi: (teks: string) => void };
-function FormSebab({ id, b, onTutup, onJadi }: Form & { b: BarangHitung }) {
+function FormSebab({ jaga, id, b, onTutup, onJadi }: Form & { jaga: Jaga; b: BarangHitung }) {
     const [sebab, setSebab] = useState(b.sebab ?? "");
     return (
-        <ConfirmDialog open onClose={onTutup} title={`Sebab selisih ${b.nama}`} facts={b.angka ? [["Selisih", b.angka.selisih]] : undefined} confirmLabel="Kirim ke Accounting" confirmDisabled={sebab.trim().length < 10 ? "Tulis sebabnya (minimal 10 huruf)" : undefined}
+        <DialogIsian jaga={jaga} terisi={sebab.trim() !== (b.sebab ?? "")} open onClose={onTutup} title={`Sebab selisih ${b.nama}`} facts={b.angka ? [["Selisih", b.angka.selisih]] : undefined} confirmLabel="Kirim ke Accounting" confirmDisabled={sebab.trim().length < 10 ? "Tulis sebabnya (minimal 10 huruf)" : undefined}
             onConfirm={async () => { await tindak("hitung_sebab", { hitungId: id, itemNo: b.itemNo, sebab }); onJadi(`Selisih ${b.nama} menunggu persetujuan Accounting.`); }}>
             <FormField label="Sebab" required help="Yang sudah Anda periksa, bukan perkiraan.">{(a) => <textarea {...a} className="fi-input" rows={3} maxLength={500} value={sebab} onChange={(e) => setSebab(e.target.value)} />}</FormField>
-        </ConfirmDialog>
+        </DialogIsian>
     );
 }
 function FormDokumen({ id, kode, onTutup, onJadi }: Form & { kode: string[] }) {

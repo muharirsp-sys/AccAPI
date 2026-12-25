@@ -21,7 +21,7 @@ import { useGudang, type Dasar, type Hak, type Jaga } from "./bersama";
 
 const BAGIAN = { kerja: "Perlu dikerjakan", datang: "Barang datang", rak: "Rak", masalah: "Barang bermasalah", hitung: "Hitung stok", pindah: "Pindah gudang", tanggal: "Kedaluwarsa", barang: "Cari barang", barcode: "Barcode dan aturan" } as const;
 type Bagian = keyof typeof BAGIAN;
-type Ringkas = { gudang: string[]; tugas: Tugas[]; hak: Hak };
+type Ringkas = { gudang: string[]; /** Gudang yang pekerjaannya ada di jawaban ini. */ untuk: string; tugas: Tugas[]; hak: Hak };
 const TANPA_HAK: Hak = { angka: false, catat: false, atur: false, setuju: false };
 
 export default function Gudang({ bagianAwal, gudangAwal, barangAwal }: { bagianAwal: string; gudangAwal: string; barangAwal: string }) {
@@ -31,7 +31,7 @@ export default function Gudang({ bagianAwal, gudangAwal, barangAwal }: { bagianA
     const alamat = (b: Bagian, g: string, barang = "") => window.history.replaceState(null, "", `/gudang?${new URLSearchParams({ bagian: b, ...(g && { gudang: g }), ...(barang && { barang }) })}`);
     const terisi = useRef(false), [lanjut, setLanjut] = useState<(() => void) | null>(null);
     const jaga = useMemo<Jaga>(() => ({ isian: (x) => { terisi.current = x; }, tanya: (f) => { if (terisi.current) setLanjut(() => f); else f(); } }), []);
-    const pindah = (b: Bagian, barang = "") => jaga.tanya(() => { setPilih(b); setNo(barang); setTeks(""); alamat(b, gudang, barang); });
+    const pindah = (b: Bagian, barang = "") => { if (b !== bagian || barang !== no) jaga.tanya(() => { setPilih(b); setNo(barang); setTeks(""); alamat(b, gudang, barang); }); };
     const dasar: Dasar = { gudang: ini, hak, kabar: (t) => { setTeks(t); ulang(); }, jaga };
     return (
         <div className="fi-page">
@@ -48,7 +48,7 @@ export default function Gudang({ bagianAwal, gudangAwal, barangAwal }: { bagianA
             {teks && <MessageStrip tone="pos" onClose={() => setTeks("")}>{teks}</MessageStrip>}
             <Tunggu load={load} ulang={ulang} label="Isi gudang" />
             {d && <div key={ini}>
-                {bagian === "kerja" && <Kerja tugas={d.tugas} onBuka={pindah} />}
+                {bagian === "kerja" && <Kerja tugas={d.untuk === ini ? d.tugas : null} onBuka={pindah} />}
                 {bagian === "datang" && <Datang {...dasar} />}
                 {bagian === "rak" && <RakIsi {...dasar} />}
                 {bagian === "masalah" && <Masalah {...dasar} />}
@@ -58,12 +58,14 @@ export default function Gudang({ bagianAwal, gudangAwal, barangAwal }: { bagianA
                 {bagian === "barang" && <Barang key={no} {...dasar} awal={no} onBarang={(x) => { setNo(x); alamat("barang", gudang, x); }} />}
                 {bagian === "barcode" && <Atur {...dasar} />}
             </div>}
-            {lanjut && <ConfirmDialog open onClose={() => setLanjut(null)} title="Tinggalkan isian ini?" description="Yang sudah diisi belum disimpan dan akan hilang." confirmLabel="Tinggalkan" cancelLabel="Lanjut mengisi" tone="negative" onConfirm={() => { terisi.current = false; setLanjut(null); lanjut(); }} />}
+            {lanjut && <ConfirmDialog open onClose={() => setLanjut(null)} title="Tinggalkan isian ini?" description="Yang sudah diisi belum disimpan dan akan hilang." confirmLabel="Tinggalkan" cancelLabel="Lanjut mengisi" tone="negative" onConfirm={() => { setLanjut(null); lanjut(); }} />}
         </div>
     );
 }
 
-function Kerja({ tugas, onBuka }: { tugas: Tugas[]; onBuka: (b: Bagian) => void }) {
+/** `tugas` null = pekerjaan gudang ini sedang dimuat. */
+function Kerja({ tugas, onBuka }: { tugas: Tugas[] | null; onBuka: (b: Bagian) => void }) {
+    if (!tugas) return <p role="status">Memuat pekerjaan gudang ini…</p>;
     return (
         <Section title="Perlu dikerjakan" subtitle={tugas.length ? "Menurut izin akun Anda, di gudang ini" : undefined}>
             {tugas.length === 0 ? <EmptyState title="Tidak ada yang menunggu Anda di gudang ini" message="Pekerjaan baru muncul di sini. Bagian lain tetap bisa dibuka dari tombol di atas." />

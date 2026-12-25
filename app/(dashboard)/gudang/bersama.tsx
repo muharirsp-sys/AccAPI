@@ -1,17 +1,17 @@
 /*
  * Tujuan: Bagian yang dipakai semua layar gudang: baca dan kirim, cari barang (ketik, alat pemindai, atau kamera), jumlah per satuan, dan pilihan rak.
- * Caller: ./Gudang dan semua bagiannya. Dependensi: GET|POST /api/gudang, components/fiori, ./Pindai. Main Functions: useGudang, useIsian, tindak, CariBarang, JumlahSatuan, totalJumlah, PilihRak.
+ * Caller: ./Gudang dan semua bagiannya. Dependensi: GET|POST /api/gudang, components/fiori, ./Pindai. Main Functions: useGudang, useIsian, DialogIsian, tindak, CariBarang, JumlahSatuan, totalJumlah, PilihRak.
  * Side Effects: HTTP; kamera lewat ./Pindai.
  */
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { ScanBarcode } from "lucide-react";
 import { baca } from "@/app/(dashboard)/principal-order/bersama";
 import { kirim } from "@/app/(dashboard)/kasus/Kasus";
 import { angkaIsian } from "@/app/(dashboard)/pusat-barang/bersama";
 import { Button, MessageStrip } from "@/components/fiori/core";
-import { FormField, useLoad, useUnsavedGuard } from "@/components/fiori/interactive";
+import { ConfirmDialog, FormField, useLoad, useUnsavedGuard } from "@/components/fiori/interactive";
 import type { Rak, Temuan } from "@/lib/gudang/db";
 import Pindai, { bisaPindai } from "./Pindai";
 
@@ -24,6 +24,11 @@ export type Jaga = { isian: (terisi: boolean) => void; tanya: (lanjut: () => voi
 export function useIsian(jaga: Jaga, terisi: boolean) {
     useUnsavedGuard(terisi);
     useEffect(() => { jaga.isian(terisi); return () => jaga.isian(false); }, [jaga, terisi]);
+}
+/** Formulir di dalam dialog: Batal dan Escape bertanya dulu bila sudah ada yang diisi. */
+export function DialogIsian({ jaga, terisi, onClose, ...dialog }: ComponentProps<typeof ConfirmDialog> & { jaga: Jaga; terisi: boolean }) {
+    useIsian(jaga, terisi);
+    return <ConfirmDialog {...dialog} onClose={() => jaga.tanya(onClose)} />;
 }
 export type Pilihan = { rak: Rak[]; divisi: string[]; sementara: { id: number; kode: string; nama: string; principal: string; satuan: string }[] };
 export const POLOS = { listStyle: "none", padding: 0, margin: 0 } as const, GARIS = { borderTop: "1px solid var(--line)", padding: "10px 0" } as const;

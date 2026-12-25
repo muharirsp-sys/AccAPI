@@ -13,7 +13,7 @@ type Status = Readonly<{ label: string; tone: Tone }>;
 
 /** Kata "stok" di layar gudang utama; gudang barang rusak tempat barang tidak layak dipindahkan di Accurate. */
 export const GUDANG_RUSAK = "GD0BS";
-export const HARI = { ingat: 90, tumpuk: 180, laku: 90, baru: 30, hitungUlang: 90, dijalan: 2, lpb: 14, lpbAwal: 90 } as const;
+export const HARI = { ingat: 90, tumpuk: 180, laku: 90, baru: 30, hitungUlang: 90, dijalan: 2, lpb: 14, lpbAwal: 90, /** Dokumen Accurate boleh bertanggal paling lama sekian hari sebelum catatannya (barang keluar dulu, baru dilaporkan). */ dokumenMundur: 31 } as const;
 export const MAKS = { baris: 200, hitung: 400, jumlah: 10_000_000, teks: 500 } as const;
 
 export const SEBAB_MASALAH = { rusak: "Rusak", kedaluwarsa: "Lewat tanggal kedaluwarsa", dekat_tanggal: "Terlalu dekat tanggal kedaluwarsa", salah_kirim: "Salah kirim", lain: "Lainnya" } as const;
@@ -55,6 +55,22 @@ export const tanggal = (v: unknown) => { const t = teks(v); return /^\d{4}-\d{2}
 /** Jumlah dalam satuan dasar; null = bukan angka yang bisa dipakai. */
 export const jumlah = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= MAKS.jumlah ? bulat(v) : null);
 const total = <T>(x: readonly T[], f: (y: T) => number) => bulat(x.reduce((n, y) => n + f(y), 0));
+
+// ---- dokumen Accurate yang mengeluarkan barang
+/** Barang per baris di satu dokumen Accurate, satuan dasar. Penyesuaian yang mengurangi bernilai minus. */
+export function barangDokumen(d: Obj, jalur: string): { itemNo: string; gudang: string; n: number }[] {
+    return (Array.isArray(d.detailItem) ? d.detailItem as Obj[] : []).flatMap((L) => {
+        const no = String((L.item as Obj | null)?.no ?? ""), gudang = String((L.warehouse as Obj | null)?.name ?? (d.warehouse as Obj | null)?.name ?? ""), q = Number(L.quantity) * (Number(L.unitRatio) || 1);
+        return no && Number.isFinite(q) ? [{ itemNo: no, gudang, n: bulat(jalur === "item-adjustment" && L.itemAdjustmentType === "ADJUSTMENT_OUT" ? -q : q) }] : [];
+    });
+}
+/** Yang keluar dari gudang menurut dokumen itu; penyesuaian yang menambah stok bukan bukti barang keluar. */
+export const keluarDokumen = (d: Obj, jalur: string) => barangDokumen(d, jalur).map((b) => (jalur === "item-adjustment" ? { ...b, n: -b.n } : b));
+/** Catatan yang ditutup oleh `n` barang keluar: semuanya bila jumlahnya tepat sama, atau satu catatan yang jumlahnya tepat sama. Selain itu orang yang menentukan. */
+export function pilihKeluar<T extends { jumlah: number }>(catatan: readonly T[], n: number): T[] {
+    if (n <= 0 || !catatan.length) return [];
+    return total(catatan, (c) => c.jumlah) === n ? [...catatan] : catatan.filter((c) => c.jumlah === n).slice(0, 1);
+}
 
 // ---- tanggal kedaluwarsa
 export type Lot = { id: number; sisa: number; kedaluwarsa: string | null; masuk: string };

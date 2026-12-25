@@ -4,16 +4,16 @@
  */
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Tunggu, useSebagian } from "@/app/(dashboard)/pusat-barang/bersama";
 import { Button, EmptyState, Section, StatusBadge } from "@/components/fiori/core";
 import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
 import type { BarisIsi, Rak, Temuan } from "@/lib/gudang/db";
 import { tanggalWita } from "@/lib/tampil";
-import { CariBarang, GARIS, Isian, JumlahSatuan, PilihRak, POLOS, tindak, totalJumlah, useGudang, type Dasar, type IsiJumlah } from "./bersama";
+import { CariBarang, DialogIsian, GARIS, Isian, JumlahSatuan, PilihRak, POLOS, tindak, totalJumlah, useGudang, type Dasar, type IsiJumlah, type Jaga } from "./bersama";
 
 type Aksi = { jenis: "letak" } | { jenis: "rak" } | { jenis: "tutup"; rak: Rak } | { jenis: "pindah"; isi: BarisIsi };
-export default function RakIsi({ gudang, hak, kabar }: Dasar) {
+export default function RakIsi({ gudang, hak, kabar, jaga }: Dasar) {
     const [ketik, setKetik] = useState(""), [cari, setCari] = useState(""), [rakId, setRakId] = useState(""), [aksi, setAksi] = useState<Aksi | null>(null), petugas = hak.catat || hak.atur;
     useEffect(() => { const t = setTimeout(() => setCari(ketik.trim()), 300); return () => clearTimeout(t); }, [ketik]);
     const [rak, ulangRak] = useGudang<{ rak: Rak[] }>({ bagian: "rak", gudang }), [isi, ulangIsi] = useGudang<{ rows: BarisIsi[] }>({ bagian: "isi", gudang, cari, rak: rakId }), rows = isi.data?.rows ?? [], sebagian = useSebagian(rows, `${cari}|${rakId}`);
@@ -49,50 +49,50 @@ export default function RakIsi({ gudang, hak, kabar }: Dasar) {
                                     {hak.atur && rakId === r.id && <Button variant="tertiary" disabled={r.barang > 0} disabledReason="Rak ini masih berisi barang" onClick={() => setAksi({ jenis: "tutup", rak: r })}>Hapus rak {r.kode}</Button>}</span>))}</span></li>))}</ul>)}
                 </div>
             </Section>
-            {aksi?.jenis === "letak" && <FormLetak gudang={gudang} rak={rak.data?.rak} rakAwal={rakId} onTutup={tutup} onJadi={selesai} />}
-            {aksi?.jenis === "rak" && <FormRak gudang={gudang} onTutup={tutup} onJadi={selesai} />}
-            {aksi?.jenis === "pindah" && <FormPindahRak r={aksi.isi} rak={rak.data?.rak} onTutup={tutup} onJadi={selesai} />}
+            {aksi?.jenis === "letak" && <FormLetak jaga={jaga} gudang={gudang} rak={rak.data?.rak} rakAwal={rakId} onTutup={tutup} onJadi={selesai} />}
+            {aksi?.jenis === "rak" && <FormRak jaga={jaga} gudang={gudang} onTutup={tutup} onJadi={selesai} />}
+            {aksi?.jenis === "pindah" && <FormPindahRak jaga={jaga} r={aksi.isi} rak={rak.data?.rak} onTutup={tutup} onJadi={selesai} />}
             {aksi?.jenis === "tutup" && <ConfirmDialog open onClose={tutup} title={`Hapus rak ${aksi.rak.kode}?`} description="Rak ini tidak bisa dipilih lagi. Riwayat barangnya tetap tersimpan." confirmLabel="Hapus rak" tone="negative"
                 onConfirm={async () => { await tindak("rak_tutup", { id: aksi.rak.id }); setRakId(""); selesai(`Rak ${aksi.rak.kode} dihapus.`); }} />}
         </div>
     );
 }
 
-type Form = { onTutup: () => void; onJadi: (teks: string) => void };
-function FormLetak({ gudang, rak, rakAwal, onTutup, onJadi }: Form & { gudang: string; rak: Rak[] | undefined; rakAwal: string }) {
-    const [b, setB] = useState<Temuan | null>(null), [rakId, setRakId] = useState(rakAwal), [isi, setIsi] = useState<IsiJumlah>({}), [tgl, setTgl] = useState(""), [batch, setBatch] = useState(""), n = b ? totalJumlah(isi, b.rasio) : null, terisi = Object.values(isi).some((x) => x.trim());
+type Form = { jaga: Jaga; onTutup: () => void; onJadi: (teks: string) => void };
+function FormLetak({ jaga, gudang, rak, rakAwal, onTutup, onJadi }: Form & { gudang: string; rak: Rak[] | undefined; rakAwal: string }) {
+    const [b, setB] = useState<Temuan | null>(null), [rakId, setRakId] = useState(rakAwal), [isi, setIsi] = useState<IsiJumlah>({}), [tgl, setTgl] = useState(""), [batch, setBatch] = useState(""), n = b ? totalJumlah(isi, b.rasio) : null, terisi = Object.values(isi).some((x) => x.trim()), id = useRef("");
     const kurang = !b ? "Pilih barangnya dulu" : terisi && !n ? "Jumlahnya belum terbaca" : !terisi && (tgl || batch) ? "Isi jumlah barang yang bertanggal ini" : !terisi && !rakId ? "Pilih raknya" : undefined;
     return (
-        <ConfirmDialog open onClose={onTutup} title="Catat letak barang" description="Jumlah dan tanggal boleh dikosongkan bila hanya mencatat raknya." confirmLabel="Simpan letak" confirmDisabled={kurang}
-            onConfirm={async () => { await tindak("letak", { gudang, itemNo: b!.no, rakId, jumlah: n, kedaluwarsa: tgl, batch }); onJadi(`Letak ${b!.nama} tersimpan.`); }}>
+        <DialogIsian jaga={jaga} terisi={b !== null} open onClose={onTutup} title="Catat letak barang" description="Jumlah dan tanggal boleh dikosongkan bila hanya mencatat raknya." confirmLabel="Simpan letak" confirmDisabled={kurang}
+            onConfirm={async () => { id.current ||= crypto.randomUUID(); await tindak("letak", { id: id.current, gudang, itemNo: b!.no, rakId, jumlah: n, kedaluwarsa: tgl, batch }); onJadi(`Letak ${b!.nama} tersimpan.`); }}>
             <CariBarang nilai={b} onUbah={(x) => { setB(x); setIsi({}); }} bolehUsul />
             <PilihRak rak={rak} nilai={rakId} onUbah={setRakId} />
             {b && <><JumlahSatuan label="Jumlah di rak ini" rasio={b.rasio} isi={isi} onUbah={setIsi} />
                 <Isian><FormField label="Tanggal kedaluwarsa">{(a) => <input {...a} type="date" className="fi-input" value={tgl} onChange={(e) => setTgl(e.target.value)} />}</FormField>
                     <FormField label="Nomor batch">{(a) => <input {...a} className="fi-input" maxLength={60} value={batch} onChange={(e) => setBatch(e.target.value)} />}</FormField></Isian></>}
-        </ConfirmDialog>
+        </DialogIsian>
     );
 }
-function FormRak({ gudang, onTutup, onJadi }: Form & { gudang: string }) {
+function FormRak({ jaga, gudang, onTutup, onJadi }: Form & { gudang: string }) {
     const [zona, setZona] = useState(""), [kode, setKode] = useState("");
     return (
-        <ConfirmDialog open onClose={onTutup} title={`Tambah rak di ${gudang}`} confirmLabel="Simpan rak" confirmDisabled={!zona.trim() || !kode.trim() ? "Isi zona dan kode raknya" : undefined}
+        <DialogIsian jaga={jaga} terisi={Boolean(zona.trim() || kode.trim())} open onClose={onTutup} title={`Tambah rak di ${gudang}`} confirmLabel="Simpan rak" confirmDisabled={!zona.trim() || !kode.trim() ? "Isi zona dan kode raknya" : undefined}
             onConfirm={async () => { const h = await tindak("rak", { gudang, zona, kode }); onJadi(`${h.rak} rak disimpan di zona ${zona.trim().toUpperCase()}.`); }}>
             <FormField label="Zona" required help="Misalnya nama divisi atau bagian gudang.">{(a) => <input {...a} className="fi-input" maxLength={60} value={zona} onChange={(e) => setZona(e.target.value)} />}</FormField>
             <FormField label="Kode rak" required help="Boleh beberapa sekaligus, pisahkan dengan spasi: A1 A2 A3.">{(a) => <textarea {...a} className="fi-input" rows={3} maxLength={2000} value={kode} onChange={(e) => setKode(e.target.value)} />}</FormField>
-        </ConfirmDialog>
+        </DialogIsian>
     );
 }
-function FormPindahRak({ r, rak, onTutup, onJadi }: Form & { r: BarisIsi; rak: Rak[] | undefined }) {
-    const [ke, setKe] = useState(""), [sebagian, setSebagian] = useState(false), [isi, setIsi] = useState<IsiJumlah>({}), hanyaLetak = !r.berjumlah, n = sebagian ? totalJumlah(isi, r.rasio) : null;
+function FormPindahRak({ jaga, r, rak, onTutup, onJadi }: Form & { r: BarisIsi; rak: Rak[] | undefined }) {
+    const [ke, setKe] = useState(""), [sebagian, setSebagian] = useState(false), [isi, setIsi] = useState<IsiJumlah>({}), hanyaLetak = !r.berjumlah, n = sebagian ? totalJumlah(isi, r.rasio) : null, kirimId = useRef("");
     return (
-        <ConfirmDialog open onClose={onTutup} title={`Pindah rak: ${r.nama}`} description={`Sekarang di ${r.rak ?? "tanpa rak"}${r.kedaluwarsa ? `, kedaluwarsa ${tanggalWita(r.kedaluwarsa)}` : ""}.`} confirmLabel={!ke && hanyaLetak ? "Hapus dari rak ini" : "Pindahkan"}
+        <DialogIsian jaga={jaga} terisi={Object.values(isi).some((x) => x.trim())} open onClose={onTutup} title={`Pindah rak: ${r.nama}`} description={`Sekarang di ${r.rak ?? "tanpa rak"}${r.kedaluwarsa ? `, kedaluwarsa ${tanggalWita(r.kedaluwarsa)}` : ""}.`} confirmLabel={!ke && hanyaLetak ? "Hapus dari rak ini" : "Pindahkan"}
             confirmDisabled={!ke && !hanyaLetak ? "Pilih rak tujuannya" : sebagian && !n ? "Isi jumlah yang dipindah" : undefined}
-            onConfirm={async () => { await tindak("pindah_rak", { id: r.id, rakId: ke, jumlah: n }); onJadi(ke ? `${r.nama} dipindah.` : `${r.nama} tidak lagi tercatat di ${r.rak}.`); }}>
+            onConfirm={async () => { kirimId.current ||= crypto.randomUUID(); await tindak("pindah_rak", { id: r.id, rakId: ke, jumlah: n, kirimId: kirimId.current }); onJadi(ke ? `${r.nama} dipindah.` : `${r.nama} tidak lagi tercatat di ${r.rak}.`); }}>
             <PilihRak rak={rak?.filter((x) => x.id !== r.rakId)} nilai={ke} onUbah={setKe} label="Pindah ke" kosong={hanyaLetak ? "Sudah tidak ada di rak ini" : "Pilih rak"} required={!hanyaLetak} />
             {r.berjumlah && <label className="fi-check"><input type="checkbox" checked={sebagian} onChange={(e) => { setSebagian(e.target.checked); setIsi({}); }} /> Hanya sebagian yang dipindah</label>}
             {sebagian && <JumlahSatuan label="Jumlah yang dipindah" rasio={r.rasio} isi={isi} onUbah={setIsi} required />}
             {!r.resmi && <StatusBadge tone="info">Barang ini belum ada LPB</StatusBadge>}
-        </ConfirmDialog>
+        </DialogIsian>
     );
 }

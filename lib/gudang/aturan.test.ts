@@ -1,7 +1,7 @@
 /* Uji aturan murni gudang: sisa per tanggal kedaluwarsa, LPB yang cocok, hitung stok dua orang, dan persediaan yang perlu dilihat. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aturanBarang, bandingLpb, keadaanTanggal, lpbCocok, nilaiHitung, nilaiPersediaan, pilihLpb, prioritasHitung, susut, terimaCocok, tidakHabis, uraiAturan, uraiDatang, uraiHitung, type Hitungan, type Lot } from "./aturan";
+import { aturanBarang, bandingLpb, keadaanTanggal, keluarDokumen, lpbCocok, nilaiHitung, nilaiPersediaan, pilihKeluar, pilihLpb, prioritasHitung, susut, terimaCocok, tidakHabis, uraiAturan, uraiDatang, uraiHitung, type Hitungan, type Lot } from "./aturan";
 
 const HARI = "2026-12-25", U = "11111111-1111-4111-8111-111111111111";
 const lot = (id: number, sisa: number, kedaluwarsa: string | null = null, masuk = "2026-12-01"): Lot => ({ id, sisa, kedaluwarsa, masuk });
@@ -94,4 +94,12 @@ test("prioritas hitung punya alasan dan yang baru dihitung turun", () => {
 test("penerimaan pindah gudang cocok per barang", () => {
     const kirim = [{ itemNo: "B1", nama: "", jumlah: 5, diterima: 0 }, { itemNo: "B1", nama: "", jumlah: 3, diterima: 0 }];
     assert.ok(terimaCocok(kirim, [{ itemNo: "B1", jumlah: 8 }]) && !terimaCocok(kirim, [{ itemNo: "B1", jumlah: 7 }]) && !terimaCocok(kirim, []) && !terimaCocok(kirim, [{ itemNo: "B1", jumlah: 8 }, { itemNo: "B2", jumlah: 1 }]));
+});
+
+test("barang keluar menurut dokumen Accurate", () => {
+    const isi = (jenis: string, quantity: number, unitRatio = 1) => ({ item: { no: "A" }, warehouse: { name: "GD01" }, quantity, unitRatio, itemAdjustmentType: jenis });
+    assert.deepEqual(keluarDokumen({ detailItem: [isi("ADJUSTMENT_OUT", 2, 24), isi("ADJUSTMENT_IN", 5)] }, "item-adjustment").map((b) => b.n), [48, -5], "yang menambah stok bukan bukti barang keluar");
+    assert.deepEqual(keluarDokumen({ detailItem: [isi("", 2, 12)] }, "purchase-return").map((b) => b.n), [24]);
+    const c = [{ id: 1, jumlah: 3 }, { id: 2, jumlah: 5 }], pilih = (n: number) => pilihKeluar(c, n).map((x) => x.id);
+    assert.deepEqual([pilih(8), pilih(5), pilih(4), pilih(0), pilih(-3)], [[1, 2], [2], [], [], []]);
 });

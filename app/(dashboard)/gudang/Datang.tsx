@@ -5,7 +5,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Tunggu } from "@/app/(dashboard)/pusat-barang/bersama";
 import { Button, DaftarNilai, EmptyState, FlexibleColumnLayout, ListItem, MessageStrip, Section, StatusBadge } from "@/components/fiori/core";
 import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
@@ -13,12 +13,12 @@ import { PENYEBAB, SEBAB_MASALAH, STATUS_DATANG, type SebabMasalah } from "@/lib
 import type { BarisDaftarDatang, LpbSendiri, RinciDatang } from "@/lib/gudang/datang";
 import type { Temuan } from "@/lib/gudang/db";
 import { hariIniWita, tanggalWita, waktuWita } from "@/lib/tampil";
-import { CariBarang, GARIS, Isian, JumlahSatuan, PilihRak, POLOS, pesan, tindak, totalJumlah, useGudang, useIsian, type Dasar, type IsiJumlah, type Jaga, type Pilihan } from "./bersama";
+import { CariBarang, DialogIsian, GARIS, Isian, JumlahSatuan, PilihRak, POLOS, pesan, tindak, totalJumlah, useGudang, useIsian, type Dasar, type IsiJumlah, type Jaga, type Pilihan } from "./bersama";
 
 const BARU = "baru";
 export default function Datang({ gudang, hak, kabar, jaga }: Dasar) {
     const [buka, setBuka] = useState(""), [load, ulang] = useGudang<{ rows: BarisDaftarDatang[]; lpb: LpbSendiri[] }>({ bagian: "datang", gudang }), d = load.data;
-    const lihat = (id: string) => jaga.tanya(() => setBuka(id)), selesai = (id: string, t: string) => { setBuka(id); ulang(); kabar(t); };
+    const lihat = (id: string) => { if (id !== buka) jaga.tanya(() => setBuka(id)); }, selesai = (id: string, t: string) => { setBuka(id); ulang(); kabar(t); };
     const daftar = (
         <Section title="Barang datang" subtitle={d ? `${d.rows.length} catatan` : undefined} actions={hak.catat ? <Button variant="primary" onClick={() => lihat(BARU)}>Catat barang datang</Button> : undefined}>
             <Tunggu load={load} ulang={ulang} label="Barang datang" />
@@ -30,7 +30,7 @@ export default function Datang({ gudang, hak, kabar, jaga }: Dasar) {
     );
     return (
         <FlexibleColumnLayout list={daftar} detailOpen={Boolean(buka)} onBack={() => lihat("")} listLabel="Daftar barang datang" detailLabel="Rincian barang datang"
-            detail={buka === BARU ? <FormDatang gudang={gudang} jaga={jaga} onJadi={selesai} /> : buka ? <Rinci key={buka} id={buka} atur={hak.atur} onUbah={(t) => { ulang(); kabar(t); }} /> : <EmptyState title="Pilih catatan" message="Perbandingan dengan LPB tampil di sini." />} />
+            detail={buka === BARU ? <FormDatang gudang={gudang} jaga={jaga} onJadi={selesai} /> : buka ? <Rinci key={buka} id={buka} atur={hak.atur} jaga={jaga} onUbah={(t) => { ulang(); kabar(t); }} /> : <EmptyState title="Pilih catatan" message="Perbandingan dengan LPB tampil di sini." />} />
     );
 }
 
@@ -38,9 +38,9 @@ export default function Datang({ gudang, hak, kabar, jaga }: Dasar) {
 type Baris = { kunci: string; itemNo: string; sementaraId: number | null; nama: string; baik: number; masalah: number; sebab: SebabMasalah | ""; kedaluwarsa: string; batch: string; rakId: string; teks: string };
 const SEBAB_DATANG = (Object.keys(SEBAB_MASALAH) as SebabMasalah[]).filter((s) => s !== "lain");
 function FormDatang({ gudang, jaga, onJadi }: { gudang: string; jaga: Jaga; onJadi: (id: string, teks: string) => void }) {
-    const [pilihan, ulang] = useGudang<Pilihan>({ bagian: "pilihan", gudang }), [divisi, setDivisi] = useState(""), [tanggal, setTanggal] = useState(hariIniWita()), [sj, setSj] = useState(""), [catatan, setCatatan] = useState(""), [barang, setBarang] = useState<Baris[]>([]), [salah, setSalah] = useState(""), [sibuk, setSibuk] = useState(false);
+    const [pilihan, ulang] = useGudang<Pilihan>({ bagian: "pilihan", gudang }), [divisi, setDivisi] = useState(""), [tanggal, setTanggal] = useState(hariIniWita()), [sj, setSj] = useState(""), [catatan, setCatatan] = useState(""), [barang, setBarang] = useState<Baris[]>([]), [sedang, setSedang] = useState(false), [ke, setKe] = useState(0), [salah, setSalah] = useState(""), [sibuk, setSibuk] = useState(false);
     const id = useRef("");
-    useIsian(jaga, barang.length > 0);
+    useIsian(jaga, barang.length > 0 || sedang || Boolean(sj.trim() || catatan.trim()));
     const ubah = (b: Baris[]) => { setBarang(b); setSalah(""); };
     async function simpan() {
         if (!divisi) return setSalah("Pilih divisinya.");
@@ -64,16 +64,19 @@ function FormDatang({ gudang, jaga, onJadi }: { gudang: string; jaga: Jaga; onJa
                 {barang.length > 0 && <section aria-label="Barang yang sudah diisi"><h3 className="fi-label">Sudah diisi: {barang.length} baris</h3><ul style={POLOS}>{barang.map((b) => (
                     <li key={b.kunci} className="flex items-start justify-between gap-3" style={GARIS}><span className="min-w-0" style={{ overflowWrap: "anywhere" }}>{b.nama}<span className="fi-small fi-muted" style={{ display: "block" }}>{b.teks}</span></span>
                         <Button variant="tertiary" onClick={() => ubah(barang.filter((x) => x !== b))} aria-label={`Hapus ${b.nama}`}>Hapus</Button></li>))}</ul></section>}
-                <TambahBarang key={barang.length} pilihan={pilihan.data} onTambah={(b) => ubah([...barang, b])} />
+                <TambahBarang key={ke} pilihan={pilihan.data} onSedang={setSedang} onTambah={(b) => { ubah([...barang, b]); setKe(ke + 1); }} />
                 {salah && <MessageStrip tone="neg" title="Belum tersimpan.">{salah}</MessageStrip>}
-                <div className="fi-btnrow"><Button variant="primary" busy={sibuk} disabled={barang.length === 0} disabledReason="Tambahkan barangnya dulu" onClick={() => void simpan()}>Simpan barang datang</Button></div>
+                <div className="fi-btnrow"><Button variant="primary" busy={sibuk} disabled={barang.length === 0 || sedang} disabledReason={sedang ? "Barang yang sedang diisi belum masuk daftar. Tekan Tambah ke daftar, atau Ganti bila tidak jadi" : "Tambahkan barangnya dulu"} onClick={() => void simpan()}>Simpan barang datang</Button></div>
             </div>
         </Section>
     );
 }
-function TambahBarang({ pilihan, onTambah }: { pilihan: Pilihan | undefined; onTambah: (b: Baris) => void }) {
+/** `onSedang` memberi tahu ada barang yang sudah dipilih tetapi belum masuk daftar, supaya tidak hilang saat disimpan. */
+function TambahBarang({ pilihan, onTambah, onSedang }: { pilihan: Pilihan | undefined; onTambah: (b: Baris) => void; onSedang: (x: boolean) => void }) {
     const [b, setB] = useState<Temuan | null>(null), [tanpaKode, setTanpaKode] = useState(false), [sementara, setSementara] = useState(""), [baik, setBaik] = useState<IsiJumlah>({}), [rusak, setRusak] = useState<IsiJumlah>({}), [adaRusak, setAdaRusak] = useState(false), [sebab, setSebab] = useState<SebabMasalah | "">(""), [tgl, setTgl] = useState(""), [batch, setBatch] = useState(""), [rakId, setRakId] = useState("");
     const s = pilihan?.sementara.find((x) => String(x.id) === sementara), rasio = b?.rasio ?? {}, ada = tanpaKode ? s : b, nBaik = totalJumlah(baik, rasio), nRusak = adaRusak ? totalJumlah(rusak, rasio) : 0, kosong = !Object.values(baik).some((x) => x.trim());
+    const dipilih = Boolean(ada);
+    useEffect(() => { onSedang(dipilih); return () => onSedang(false); }, [dipilih, onSedang]);
     const kurang = !ada ? "Pilih barangnya dulu" : nBaik === null && !(kosong && nRusak) ? "Isi jumlah yang baik" : nRusak === null ? "Isi jumlah yang bermasalah" : (nBaik ?? 0) + nRusak <= 0 ? "Isi jumlahnya" : nRusak > 0 && !sebab ? "Pilih masalah barangnya" : b?.wajibTanggal && !tgl ? "Divisi ini wajib mengisi tanggal kedaluwarsa" : b?.wajibBatch && !batch.trim() ? "Divisi ini wajib mengisi nomor batch" : undefined;
     const tulis = (isi: IsiJumlah) => Object.entries(isi).filter(([, x]) => x.trim()).map(([satuan, x]) => `${x} ${satuan}`.trim()).join(" ") || "0";
     const tambah = () => onTambah({ kunci: crypto.randomUUID(), itemNo: tanpaKode ? "" : b!.no, sementaraId: tanpaKode ? s!.id : null, nama: tanpaKode ? s!.nama : b!.nama, baik: nBaik ?? 0, masalah: nRusak ?? 0, sebab: nRusak ? sebab : "", kedaluwarsa: tgl, batch, rakId,
@@ -100,10 +103,10 @@ function TambahBarang({ pilihan, onTambah }: { pilihan: Pilihan | undefined; onT
 }
 
 // ---------------------------------------------------------------- rincian
-function Rinci({ id, atur, onUbah }: { id: string; atur: boolean; onUbah: (teks: string) => void }) {
+function Rinci({ id, atur, jaga, onUbah }: { id: string; atur: boolean; jaga: Jaga; onUbah: (teks: string) => void }) {
     const [load, ulang] = useGudang<RinciDatang>({ bagian: "datang_rinci", id }), [aksi, setAksi] = useState<{ jenis: "lpb"; lpbId: number; nomor: string } | { jenis: "tuntas" } | null>(null), [penyebab, setPenyebab] = useState(""), [catatan, setCatatan] = useState(""), r = load.data;
     if (!r) return <Tunggu load={load} ulang={ulang} label="Rincian barang datang" />;
-    const { d } = r, beda = r.banding.filter((b) => b.beda), selesai = (t: string) => { setAksi(null); ulang(); onUbah(t); }, terbuka = d.status === "beda" || d.status === "tunggu";
+    const { d } = r, beda = r.banding.filter((b) => b.beda), selesai = (t: string) => { setAksi(null); ulang(); setCatatan(""); setPenyebab(""); onUbah(t); }, terbuka = d.status === "beda" || d.status === "tunggu";
     return (
         <Section title={`${d.divisi}, ${tanggalWita(d.tanggal)}`} subtitle={[d.suratJalan && `Surat jalan ${d.suratJalan}`, `dicatat ${d.olehNama}, ${waktuWita(d.pada)}`].filter(Boolean).join(", ")}
             actions={atur && terbuka ? <Button onClick={() => setAksi({ jenis: "tuntas" })}>{d.status === "beda" ? "Selesaikan selisih" : "Tutup tanpa LPB"}</Button> : undefined}>
@@ -122,11 +125,11 @@ function Rinci({ id, atur, onUbah }: { id: string; atur: boolean; onUbah: (teks:
             </div>
             {aksi?.jenis === "lpb" && <ConfirmDialog open onClose={() => setAksi(null)} title={`Pakai ${aksi.nomor}?`} description="Catatan ini dibandingkan dengan LPB itu. Pilihannya tidak bisa diganti." confirmLabel="Pakai LPB ini"
                 onConfirm={async () => { const h = await tindak("datang_lpb", { id, lpbId: aksi.lpbId }); selesai(h.status === "cocok" ? `Cocok dengan ${aksi.nomor}.` : `Dibandingkan dengan ${aksi.nomor}. Selesaikan barang yang berbeda.`); }} />}
-            {aksi?.jenis === "tuntas" && <ConfirmDialog open onClose={() => setAksi(null)} title={d.status === "beda" ? "Selesaikan selisih" : "Tutup tanpa LPB"} description={d.status === "beda" ? "Hitungan petugas dan LPB tidak berubah. Yang disimpan adalah penyebab dan penyelesaiannya." : "Pakai ini bila barangnya memang tidak dibuatkan LPB, misalnya dibawa pulang lagi."} confirmLabel="Simpan penyelesaian"
+            {aksi?.jenis === "tuntas" && <DialogIsian jaga={jaga} terisi={Boolean(catatan.trim())} open onClose={() => setAksi(null)} title={d.status === "beda" ? "Selesaikan selisih" : "Tutup tanpa LPB"} description={d.status === "beda" ? "Hitungan petugas dan LPB tidak berubah. Yang disimpan adalah penyebab dan penyelesaiannya. Barang yang tidak tertulis di LPB tidak dihitung lagi sebagai isi gudang, sampai LPB-nya dibetulkan di Accurate." : "Pakai ini bila barangnya memang tidak dibuatkan LPB, misalnya dibawa pulang lagi. Barangnya tidak dihitung lagi sebagai isi gudang."} confirmLabel="Simpan penyelesaian"
                 confirmDisabled={!penyebab ? "Pilih penyebabnya" : catatan.trim().length < 10 ? "Tulis penyelesaiannya (minimal 10 huruf)" : undefined} onConfirm={async () => { await tindak("datang_tuntas", { id, penyebab, catatan }); selesai("Penyelesaian tersimpan."); }}>
                 <FormField label="Penyebab dari bagian" required>{(a) => <select {...a} className="fi-input" value={penyebab} onChange={(e) => setPenyebab(e.target.value)}><option value="">Pilih bagian</option>{Object.entries(PENYEBAB).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</FormField>
                 <FormField label="Penyelesaian" required>{(a) => <textarea {...a} className="fi-input" rows={3} maxLength={500} value={catatan} onChange={(e) => setCatatan(e.target.value)} />}</FormField>
-            </ConfirmDialog>}
+            </DialogIsian>}
         </Section>
     );
 }

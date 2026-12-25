@@ -87,7 +87,7 @@ const hitungKerja = async (gudang: string | null) => {
 const susunTugas = (h: Hitungan, barcode: number, a: Aktor): Tugas[] => {
     const t = (boleh: boolean, kunci: string, judul: string, jumlah: number, ket: string, bagian: BagianGudang, mendesak = false) => (boleh && jumlah > 0 ? [{ kunci, judul, jumlah, ket, bagian, mendesak }] : []);
     return [
-        ...t(a.atur || a.catat, "lewat", "Barang lewat tanggal kedaluwarsa", h.lewat, "Tandai sebagai barang bermasalah supaya tidak terjual.", "tanggal", true),
+        ...t(a.angka && (a.atur || a.catat), "lewat", "Barang lewat tanggal kedaluwarsa", h.lewat, "Tandai sebagai barang bermasalah supaya tidak terjual.", "tanggal", true),
         ...t(a.atur, "periksa", "Barang bermasalah menunggu diperiksa", h.periksa, "Tentukan layak dijual atau tidak. Selama menunggu, barangnya tidak bisa dipesan.", "masalah", true),
         ...t(a.atur, "datang_beda", "Barang datang berbeda dengan LPB", h.datangBeda, "Cari sebabnya, lalu tulis penyelesaiannya.", "datang", true),
         ...t(a.atur || a.catat, "pindah_beda", "Pindah gudang yang jumlahnya berbeda", h.pindahBeda, "Cocokkan dengan gudang pengirim.", "pindah", true),

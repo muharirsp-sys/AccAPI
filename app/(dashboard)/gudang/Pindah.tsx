@@ -16,14 +16,15 @@ import { JumlahSatuan, POLOS, pesan, tindak, totalJumlah, useGudang, useIsian, t
 const Keadaan = ({ k, hari }: { k: KeadaanPindah; hari: number }) => <StatusBadge tone={KEADAAN_PINDAH[k].tone}>{KEADAAN_PINDAH[k].label}{k !== "selesai" && hari > 0 ? `, ${hari} hari` : ""}</StatusBadge>;
 export default function Pindah({ gudang, hak, kabar, jaga }: Dasar) {
     const [buka, setBuka] = useState(0), [load, ulang] = useGudang<{ rows: BarisDaftarPindah[] }>({ bagian: "pindah", gudang }), rows = load.data?.rows, jalan = rows?.filter((r) => r.keadaan !== "selesai").length ?? 0;
+    const lihat = (id: number) => { if (id !== buka) jaga.tanya(() => setBuka(id)); };
     const daftar = (
         <Section title="Pindah gudang" subtitle={rows ? `${jalan} belum diterima di Accurate` : undefined}>
             <Tunggu load={load} ulang={ulang} label="Pindah gudang" />
             {rows && (rows.length === 0 ? <EmptyState title="Tidak ada pindah gudang dalam 60 hari" message="Kiriman antar gudang dari Accurate muncul di sini otomatis." />
-                : <ul style={POLOS}>{rows.map((r) => <li key={r.id}><ListItem doc={r.nomor} title={`${r.asal} ke ${r.tujuan}, ${r.barang} barang`} meta={[tanggalWita(r.tanggal), r.penerima && `dihitung ${r.penerima}`].filter(Boolean).join(", ")} badge={<Keadaan k={r.keadaan} hari={r.hari} />} current={buka === r.id} onClick={() => jaga.tanya(() => setBuka(r.id))} /></li>)}</ul>)}
+                : <ul style={POLOS}>{rows.map((r) => <li key={r.id}><ListItem doc={r.nomor} title={`${r.asal} ke ${r.tujuan}, ${r.barang} barang`} meta={[tanggalWita(r.tanggal), r.penerima && `dihitung ${r.penerima}`].filter(Boolean).join(", ")} badge={<Keadaan k={r.keadaan} hari={r.hari} />} current={buka === r.id} onClick={() => lihat(r.id)} /></li>)}</ul>)}
         </Section>
     );
-    return <FlexibleColumnLayout list={daftar} detailOpen={buka > 0} onBack={() => jaga.tanya(() => setBuka(0))} listLabel="Daftar pindah gudang" detailLabel="Rincian pindah gudang"
+    return <FlexibleColumnLayout list={daftar} detailOpen={buka > 0} onBack={() => lihat(0)} listLabel="Daftar pindah gudang" detailLabel="Rincian pindah gudang"
         detail={buka ? <Rinci key={buka} id={buka} jaga={jaga} bolehTerima={hak.catat || hak.atur} onJadi={(t) => { ulang(); kabar(t); }} /> : <EmptyState title="Pilih kiriman" message="Isi kiriman dan hitungan penerimanya tampil di sini." />} />;
 }
 
@@ -46,7 +47,7 @@ function Rinci({ id, jaga, bolehTerima, onJadi }: { id: number; jaga: Jaga; bole
 }
 function Terima({ d, jaga, onBatal, onJadi }: { d: RinciPindah; jaga: Jaga; onBatal: () => void; onJadi: (t: string) => void }) {
     const [isi, setIsi] = useState<Record<string, IsiJumlah>>({}), [catatan, setCatatan] = useState(""), [salah, setSalah] = useState(""), [sibuk, setSibuk] = useState(false), kiriman = useRef({ isi: "", id: "" });
-    useIsian(jaga, Object.keys(isi).length > 0);
+    useIsian(jaga, Object.keys(isi).length > 0 || Boolean(catatan.trim()));
     const n = d.barang.map((b) => ({ itemNo: b.itemNo, jumlah: totalJumlah(isi[b.itemNo] ?? {}, b.rasio) })), belum = n.filter((x) => x.jumlah === null).length, beda = d.barang.filter((b, i) => n[i].jumlah !== null && n[i].jumlah !== b.jumlah).length;
     /** Jumlah kiriman dipecah ke satuannya, supaya petugas cukup membetulkan yang berbeda. */
     const samakan = () => setIsi(Object.fromEntries(d.barang.map((b) => {

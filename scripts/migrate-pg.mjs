@@ -3337,6 +3337,7 @@ DO $pt$ BEGIN
           jumlah      numeric(18,4),
           sisa        numeric(18,4),
           resmi       boolean NOT NULL DEFAULT true,
+          resmi_pada  timestamptz,
           tutup       boolean NOT NULL DEFAULT false,
           masuk       date NOT NULL,
           sumber      text NOT NULL,
@@ -3344,11 +3345,13 @@ DO $pt$ BEGIN
           oleh_id     text NOT NULL,
           oleh_nama   text NOT NULL,
           pada        timestamptz NOT NULL,
+          kirim_id    uuid,
           CONSTRAINT gudang_isi_isi CHECK (sumber IN ('datang', 'hitung', 'periksa', 'letak') AND (jumlah IS NULL) = (sisa IS NULL) AND (jumlah IS NULL OR (jumlah > 0 AND sisa BETWEEN 0 AND jumlah))
-              AND (jumlah IS NOT NULL OR (sumber = 'letak' AND rak_id IS NOT NULL)))
+              AND (jumlah IS NOT NULL OR (sumber = 'letak' AND rak_id IS NOT NULL)) AND (resmi OR (sumber_id IS NOT NULL AND sisa = jumlah)))
       );
       CREATE INDEX IF NOT EXISTS idx_gudang_isi ON gudang_isi (gudang, item_no) WHERE NOT tutup;
       CREATE INDEX IF NOT EXISTS idx_gudang_isi_sumber ON gudang_isi (sumber_id) WHERE sumber_id IS NOT NULL;
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_gudang_isi_kirim ON gudang_isi (kirim_id) WHERE kirim_id IS NOT NULL;
       CREATE TABLE IF NOT EXISTS gudang_masalah (
           id            uuid PRIMARY KEY,
           gudang        text NOT NULL,
@@ -3381,6 +3384,7 @@ DO $pt$ BEGIN
               AND (status = 'selesai') = (selesai_pada IS NOT NULL) AND (status <> 'selesai' OR btrim(coalesce(dokumen, '')) <> ''))
       );
       CREATE INDEX IF NOT EXISTS idx_gudang_masalah ON gudang_masalah (gudang, item_no) WHERE status IN ('menunggu', 'tidak_layak');
+      CREATE INDEX IF NOT EXISTS idx_gudang_masalah_datang ON gudang_masalah (datang_id) WHERE datang_id IS NOT NULL;
       CREATE TABLE IF NOT EXISTS gudang_datang (
           id             uuid PRIMARY KEY,
           gudang         text NOT NULL,
@@ -3437,6 +3441,7 @@ DO $pt$ BEGIN
           item_no      text NOT NULL,
           dasar        text NOT NULL,
           status       text NOT NULL DEFAULT 'belum',
+          dari_putaran smallint NOT NULL DEFAULT 1,
           selisih      numeric(18,4),
           mulai_id     text,
           mulai_nama   text,

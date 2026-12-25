@@ -824,6 +824,7 @@ export const gudangIsi = pgTable("gudang_isi", {
     jumlah: banyak("jumlah"),
     sisa: banyak("sisa"),
     resmi: boolean("resmi").notNull().default(true),
+    resmiPada: waktu("resmi_pada"),
     tutup: boolean("tutup").notNull().default(false),
     masuk: date("masuk").notNull(),
     sumber: text("sumber").$type<"datang" | "hitung" | "periksa" | "letak">().notNull(),
@@ -831,7 +832,8 @@ export const gudangIsi = pgTable("gudang_isi", {
     olehId: text("oleh_id").notNull(),
     olehNama: text("oleh_nama").notNull(),
     pada: waktu("pada").notNull(),
-}, (t) => [index("idx_gudang_isi").on(t.gudang, t.itemNo).where(sql`NOT ${t.tutup}`), index("idx_gudang_isi_sumber").on(t.sumberId).where(sql`${t.sumberId} IS NOT NULL`)]);
+    kirimId: uuid("kirim_id"),
+}, (t) => [index("idx_gudang_isi").on(t.gudang, t.itemNo).where(sql`NOT ${t.tutup}`), index("idx_gudang_isi_sumber").on(t.sumberId).where(sql`${t.sumberId} IS NOT NULL`), uniqueIndex("uq_gudang_isi_kirim").on(t.kirimId).where(sql`${t.kirimId} IS NOT NULL`)]);
 export const gudangMasalah = pgTable("gudang_masalah", {
     id: uuid("id").primaryKey(),
     gudang: text("gudang").notNull(),
@@ -857,7 +859,7 @@ export const gudangMasalah = pgTable("gudang_masalah", {
     dokumen: text("dokumen"),
     selesaiNama: text("selesai_nama"),
     selesaiPada: waktu("selesai_pada"),
-}, (t) => [index("idx_gudang_masalah").on(t.gudang, t.itemNo).where(sql`${t.status} IN ('menunggu', 'tidak_layak')`)]);
+}, (t) => [index("idx_gudang_masalah").on(t.gudang, t.itemNo).where(sql`${t.status} IN ('menunggu', 'tidak_layak')`), index("idx_gudang_masalah_datang").on(t.datangId).where(sql`${t.datangId} IS NOT NULL`)]);
 export const gudangDatang = pgTable("gudang_datang", {
     id: uuid("id").primaryKey(),
     gudang: text("gudang").notNull(),
@@ -907,6 +909,7 @@ export const gudangHitungBarang = pgTable("gudang_hitung_barang", {
     itemNo: text("item_no").notNull(),
     dasar: text("dasar").notNull(),
     status: text("status").$type<StatusBarangHitung>().notNull().default("belum"),
+    dariPutaran: smallint("dari_putaran").notNull().default(1),
     selisih: banyak("selisih"),
     mulaiId: text("mulai_id"),
     mulaiNama: text("mulai_nama"),

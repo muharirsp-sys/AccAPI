@@ -6,8 +6,8 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { barangSementara, gudangDatang, gudangDatangBarang, gudangLpb, gudangRak } from "@/db/schema";
 import { db } from "@/lib/db";
-import { PENYEBAB, SEBAB_MASALAH, aturanBarang, bandingLpb, lpbCocok, teks, uraiDatang, type BandingLpb, type Penyebab, type StatusDatang } from "./aturan";
-import { catatIsiDatang, ikutiLpb, jadiResmi, kunciBarang, lpbSekitar, type LpbRingkas } from "./cermin";
+import { PENYEBAB, SEBAB_MASALAH, aturanBarang, bandingLpb, teks, uraiDatang, type BandingLpb, type Penyebab, type StatusDatang } from "./aturan";
+import { catatIsiDatang, ikutiLpb, kunciBarang, kunciDatang, lpbSekitar, nilaiLpb, type LpbRingkas } from "./cermin";
 import { baris, daftarAturan, daftarGudang, isiSama, jejak, muatBarang, rakSah, SUDAH_ADA, teksJumlah, tolak, type Aktor, type Tolak } from "./db";
 
 export async function simpanDatang(v: unknown, hariIni: string, a: Aktor): Promise<Tolak | { id: string; status: StatusDatang; lpb: string | null }> {
@@ -16,6 +16,7 @@ export async function simpanDatang(v: unknown, hariIni: string, a: Aktor): Promi
     const { barang, ...kepala } = u.isi, aturan = await daftarAturan();
     if (!(await daftarGudang()).includes(kepala.gudang)) return tolak(400, "Gudang tidak dikenal.");
     const h = await db.transaction(async (tx): Promise<Tolak | null> => {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('gudang_datang'), hashtext(${kepala.id}::text))`); // kiriman yang sama bergiliran
         const [ada] = await tx.select().from(gudangDatang).where(eq(gudangDatang.id, kepala.id));
         if (ada) {
             const lama = await tx.select().from(gudangDatangBarang).where(eq(gudangDatangBarang.datangId, ada.id)).orderBy(asc(gudangDatangBarang.baris));
@@ -36,7 +37,7 @@ export async function simpanDatang(v: unknown, hariIni: string, a: Aktor): Promi
         const [d] = await tx.insert(gudangDatang).values({ ...kepala, olehId: a.id, olehNama: a.nama, pada: new Date() }).returning();
         // Barang sementara yang kodenya sudah final langsung memakai kode itu.
         const rows = await tx.insert(gudangDatangBarang).values(barang.map((b, i) => { const s = b.sementaraId ? sementara.get(b.sementaraId) : undefined; return { ...b, datangId: d.id, baris: i + 1, itemNo: b.itemNo || s?.itemNo || null, nama: master.get(b.itemNo)?.nama ?? s!.nama }; })).returning();
-        await catatIsiDatang(tx, d, rows, false);
+        await catatIsiDatang(tx, d, rows);
         await jejak(tx, "datang", d.id, "simpan", a, { gudang: d.gudang, divisi: d.divisi, tanggal: d.tanggal, baris: rows.length });
         return null;
     });
@@ -76,15 +77,13 @@ export async function rinciDatang(id: string): Promise<Tolak | RinciDatang> {
 /** Orang memilih LPB-nya: dipakai bila jumlahnya berbeda, atau ada dua LPB yang sama persis. */
 export async function pasangLpb(id: string, lpbId: number, a: Aktor): Promise<Tolak | { status: StatusDatang }> {
     return db.transaction(async (tx) => {
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('gudang_datang_lpb'))`);
+        await kunciDatang(tx);
         const [d] = await tx.select().from(gudangDatang).where(eq(gudangDatang.id, id)).for("update");
         if (!d) return tolak(404, "Catatan barang datang ini tidak ditemukan.");
         if (d.status !== "tunggu") return d.lpbId === lpbId ? { status: d.status } : tolak(409, "Catatan ini sudah punya LPB. Muat ulang layar.");
         const l = (await lpbSekitar(d.gudang, d.tanggal, tx)).find((x) => x.lpbId === lpbId);
         if (!l) return tolak(409, "LPB itu sudah dipakai catatan lain, atau tanggal dan gudangnya tidak sesuai.");
-        const barang = await tx.select().from(gudangDatangBarang).where(eq(gudangDatangBarang.datangId, id)), status = lpbCocok(bandingLpb(barang, l.barang)) ? "cocok" as const : "beda" as const;
-        await tx.update(gudangDatang).set({ lpbId, lpbNo: l.nomor, status }).where(eq(gudangDatang.id, id));
-        await jadiResmi(tx, id);
+        const status = await nilaiLpb(tx, { ...d, lpbId });
         await jejak(tx, "datang", id, "pasang_lpb", a, { lpb: l.nomor, status });
         return { status };
     });
@@ -97,10 +96,10 @@ export async function tuntasDatang(id: string, v: { penyebab?: unknown; catatan?
     return db.transaction(async (tx) => {
         const [d] = await tx.select().from(gudangDatang).where(eq(gudangDatang.id, id)).for("update");
         if (!d) return tolak(404, "Catatan barang datang ini tidak ditemukan.");
-        // Tanpa LPB pun bisa dituntaskan (barang ditolak dan dibawa pulang); barangnya ikut stok Accurate sejak itu.
+        // Tanpa LPB pun bisa dituntaskan (barang ditolak dan dibawa pulang); barangnya tidak pernah menjadi stok.
         if (d.status !== "beda" && d.status !== "tunggu") return tolak(409, "Catatan ini tidak berselisih. Muat ulang layar.");
         await tx.update(gudangDatang).set({ status: "tuntas", penyebab, tuntasCatatan: catatan, tuntasNama: a.nama, tuntasPada: new Date() }).where(eq(gudangDatang.id, id));
-        await jadiResmi(tx, id);
+        await nilaiLpb(tx, { ...d, status: "tuntas" });
         await jejak(tx, "datang", id, "tuntas", a, { penyebab, catatan });
         return { status: "tuntas" as const };
     });

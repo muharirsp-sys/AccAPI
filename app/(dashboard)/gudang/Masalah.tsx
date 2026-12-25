@@ -14,11 +14,11 @@ import { DOKUMEN_TUJUAN, SEBAB_MASALAH, STATUS_MASALAH, TUJUAN_MASALAH, type Seb
 import type { BarisMasalah, Rak, Temuan } from "@/lib/gudang/db";
 import { kecilkanFoto } from "@/lib/image/compress";
 import { sebabHttp, tanggalWita, waktuWita } from "@/lib/tampil";
-import { CariBarang, GARIS, Isian, JumlahSatuan, PilihRak, POLOS, URL_GUDANG, tindak, totalJumlah, useGudang, type Dasar, type IsiJumlah } from "./bersama";
+import { CariBarang, DialogIsian, GARIS, Isian, JumlahSatuan, PilihRak, POLOS, URL_GUDANG, tindak, totalJumlah, useGudang, useIsian, type Dasar, type IsiJumlah, type Jaga } from "./bersama";
 
 type Baris = BarisMasalah & { saya: boolean };
 type Aksi = { jenis: "lapor" } | { jenis: "putus" | "selesai" | "foto"; m: Baris };
-export default function Masalah({ gudang, hak, kabar }: Dasar) {
+export default function Masalah({ gudang, hak, kabar, jaga }: Dasar) {
     const [selesai, setSelesai] = useState(false), [aksi, setAksi] = useState<Aksi | null>(null), [load, ulang] = useGudang<{ rows: Baris[] }>({ bagian: "masalah", gudang, ...(selesai && { selesai: "1" }) }), rows = load.data?.rows, petugas = hak.catat || hak.atur;
     const tutup = () => setAksi(null), jadi = (t: string) => { setAksi(null); ulang(); kabar(t); };
     return (
@@ -40,8 +40,8 @@ export default function Masalah({ gudang, hak, kabar }: Dasar) {
                             </span>
                         </li>))}</ul>)}
             </div>
-            {aksi?.jenis === "lapor" && <FormLapor gudang={gudang} onTutup={tutup} onJadi={jadi} />}
-            {aksi?.jenis === "putus" && <FormPutus m={aksi.m} onTutup={tutup} onJadi={jadi} />}
+            {aksi?.jenis === "lapor" && <FormLapor jaga={jaga} gudang={gudang} onTutup={tutup} onJadi={jadi} />}
+            {aksi?.jenis === "putus" && <FormPutus jaga={jaga} m={aksi.m} onTutup={tutup} onJadi={jadi} />}
             {aksi?.jenis === "selesai" && <FormKeluar m={aksi.m} onTutup={tutup} onJadi={jadi} />}
             {aksi?.jenis === "foto" && <ConfirmDialog open onClose={tutup} title={aksi.m.nama} confirmLabel="Tutup" cancelLabel="Kembali" onConfirm={tutup}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- foto pribadi dari rute berizin */}
@@ -50,10 +50,11 @@ export default function Masalah({ gudang, hak, kabar }: Dasar) {
     );
 }
 
-type Form = { onTutup: () => void; onJadi: (teks: string) => void };
-function FormLapor({ gudang, onTutup, onJadi }: Form & { gudang: string }) {
+type Form = { jaga: Jaga; onTutup: () => void; onJadi: (teks: string) => void };
+function FormLapor({ jaga, gudang, onTutup, onJadi }: Form & { gudang: string }) {
     const [rak] = useGudang<{ rak: Rak[] }>({ bagian: "rak", gudang }), [b, setB] = useState<Temuan | null>(null), [isi, setIsi] = useState<IsiJumlah>({}), [sebab, setSebab] = useState<SebabMasalah | "">(""), [tgl, setTgl] = useState(""), [batch, setBatch] = useState(""), [rakId, setRakId] = useState(""), [catatan, setCatatan] = useState(""), [foto, setFoto] = useState<Blob | null>(null), [kamera, setKamera] = useState(false);
     const id = useRef(""), n = b ? totalJumlah(isi, b.rasio) : null;
+    useIsian(jaga, b !== null); // tetap dijaga selama kamera terbuka
     async function kirim() {
         id.current ||= crypto.randomUUID();
         const fd = new FormData();
@@ -65,7 +66,7 @@ function FormLapor({ gudang, onTutup, onJadi }: Form & { gudang: string }) {
     }
     if (kamera) return <CameraCapture open onClose={() => setKamera(false)} onCapture={async (x) => setFoto(await kecilkanFoto(x))} judul="Foto barang bermasalah" />;
     return (
-        <ConfirmDialog open onClose={onTutup} title="Laporkan barang bermasalah" confirmLabel="Laporkan" onConfirm={kirim}
+        <ConfirmDialog open onClose={() => jaga.tanya(onTutup)} title="Laporkan barang bermasalah" confirmLabel="Laporkan" onConfirm={kirim}
             confirmDisabled={!b ? "Pilih barangnya dulu" : !n ? "Isi jumlahnya" : !sebab ? "Pilih masalahnya" : sebab === "lain" && catatan.trim().length < 5 ? "Tulis masalahnya" : undefined}>
             <CariBarang nilai={b} onUbah={(x) => { setB(x); setIsi({}); }} bolehUsul />
             {b && <>
@@ -81,19 +82,23 @@ function FormLapor({ gudang, onTutup, onJadi }: Form & { gudang: string }) {
         </ConfirmDialog>
     );
 }
-function FormPutus({ m, onTutup, onJadi }: Form & { m: Baris }) {
+function FormPutus({ jaga, m, onTutup, onJadi }: Form & { m: Baris }) {
     const [putusan, setPutusan] = useState<"" | "layak" | TujuanMasalah>(""), [catatan, setCatatan] = useState(""), layak = putusan === "layak";
     return (
-        <ConfirmDialog open onClose={onTutup} title={`Putuskan ${m.nama}`} facts={[["Jumlah", m.teks], ["Masalah", SEBAB_MASALAH[m.sebab]]]} confirmLabel="Simpan keputusan"
+        <DialogIsian jaga={jaga} terisi={Boolean(catatan.trim())} open onClose={onTutup} title={`Putuskan ${m.nama}`} facts={[["Jumlah", m.teks], ["Masalah", SEBAB_MASALAH[m.sebab]]]} confirmLabel="Simpan keputusan"
             confirmDisabled={!putusan ? "Pilih keputusannya" : layak && catatan.trim().length < 5 ? "Tulis alasan barang ini layak dijual" : undefined}
             onConfirm={async () => { await tindak("masalah_putus", { id: m.id, layak, tujuan: layak ? "" : putusan, catatan }); onJadi(layak ? `${m.nama} bisa dijual lagi.` : `${m.nama} tidak layak dijual. Tetap tidak bisa dipesan sampai keluar di Accurate.`); }}>
             <FormField label="Keputusan" required>{(a) => <select {...a} className="fi-input" value={putusan} onChange={(e) => setPutusan(e.target.value as typeof putusan)}><option value="">Pilih keputusan</option><option value="layak">Layak dijual lagi</option>{Object.entries(TUJUAN_MASALAH).map(([k, v]) => <option key={k} value={k}>Tidak layak: {v.toLowerCase()}</option>)}</select>}</FormField>
             <FormField label="Catatan" required={layak}>{(a) => <textarea {...a} className="fi-input" rows={2} maxLength={500} value={catatan} onChange={(e) => setCatatan(e.target.value)} />}</FormField>
-        </ConfirmDialog>
+        </DialogIsian>
     );
 }
-function FormKeluar({ m, onTutup, onJadi }: Form & { m: Baris }) {
+function FormKeluar({ m, onTutup, onJadi }: Omit<Form, "jaga"> & { m: Baris }) {
     const [dokumen, setDokumen] = useState(""), nama = DOKUMEN_TUJUAN[m.tujuan!];
+    if (!m.resmi) return (
+        <ConfirmDialog open onClose={onTutup} title={`${m.nama} sudah dikeluarkan?`} description="Barang ini tidak tertulis di LPB, jadi tidak pernah masuk stok dan tidak perlu dokumen Accurate." facts={[["Jumlah", m.teks]]} confirmLabel="Sudah dikeluarkan"
+            onConfirm={async () => { await tindak("masalah_selesai", { id: m.id }); onJadi(`${m.nama} selesai.`); }} />
+    );
     return (
         <ConfirmDialog open onClose={onTutup} title={`${m.nama} sudah dikeluarkan?`} description={`Isi nomor ${nama} di Accurate. Barang dan jumlahnya dicocokkan dulu dengan dokumen itu.`} facts={[["Jumlah", m.teks]]} confirmLabel="Cocokkan dan tutup" confirmDisabled={dokumen.trim() ? undefined : "Isi nomor dokumennya"}
             onConfirm={async () => { await tindak("masalah_selesai", { id: m.id, dokumen }); onJadi(`${m.nama} selesai dengan ${dokumen.trim().toUpperCase()}.`); }}>

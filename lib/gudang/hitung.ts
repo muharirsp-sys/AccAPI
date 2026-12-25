@@ -1,18 +1,20 @@
 /*
  * Tujuan: Hitung stok (owner Q167, Q171-Q173): daftar yang disarankan beserta alasannya, hitungan tanpa melihat stok, hitung ulang oleh orang lain, sebab selisih, persetujuan, dan nomor
  *   penyesuaian Accurate yang dicocokkan dengan dokumennya. Transaksi boleh berjalan selama menghitung: stok dibaca saat mulai dan saat menyimpan.
- * Caller: app/api/gudang, app/api/webhook/accurate/route.ts (segarkanPenyesuaian). Uji: ./gudang-pg.test.ts. Dependensi: ./aturan, ./cermin, ./db.
- * Main Functions: buatHitung, daftarHitung, rinciHitung, mulaiHitung, simpanHitungan, jelaskanSelisih, ulangiHitung, setujuiSelisih, catatPenyesuaian, segarkanPenyesuaian, selesaikanHitung.
+ * Caller: app/api/gudang, app/api/webhook/accurate/route.ts (segarkanPenyesuaian), ./jadwal (cocokkanDokumen). Uji: ./gudang-pg.test.ts. Dependensi: ./aturan, ./cermin, ./db.
+ * Main Functions: buatHitung, daftarHitung, rinciHitung, mulaiHitung, simpanHitungan, jelaskanSelisih, ulangiHitung, setujuiSelisih, catatPenyesuaian, segarkanPenyesuaian, cocokkanDokumen, selesaikanHitung.
  * Side Effects: tulis gudang_hitung(_barang, _catat), gudang_isi, gudang_masalah (penyesuaian), kontrol_audit_log; HTTP GET Accurate. Tidak menulis ke Accurate.
  */
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { gudangHitung, gudangHitungBarang as HB, gudangHitungCatat, gudangIsi, gudangMasalah, gudangRak } from "@/db/schema";
+import { gudangHitung, gudangHitungBarang as HB, gudangHitungCatat, gudangIsi, gudangRak } from "@/db/schema";
 import { db } from "@/lib/db";
-import type { Obj } from "@/lib/accurate-baca";
-import { fetchAccurate, type AccurateCredentials } from "@/lib/sync";
-import { MAKS, bulat, hitungTerbuka, id as uuid, nilaiHitung, susut, teks, uraiHitung, type RincianHitung, type StatusBarangHitung } from "./aturan";
-import { kunciBarang, type Tx } from "./cermin";
-import { barangDokumen, baris, daftarGudang, dokumenAccurate, isiSama, jejak, koreksiStok, muatBarang, rakSah, stokKini, SUDAH_ADA, teksJumlah, tolak, type Aktor, type Tolak } from "./db";
+import { ambil, daftar, hariIniWita, keAccurate, type Obj } from "@/lib/accurate-baca";
+import { tambahHari } from "@/lib/form-kontrol/saran-stok";
+import { sebabGalat } from "@/lib/sebab-galat";
+import type { AccurateCredentials } from "@/lib/sync";
+import { HARI, MAKS, barangDokumen, bulat, hitungTerbuka, id as uuid, nilaiHitung, susut, teks, uraiHitung, type RincianHitung, type StatusBarangHitung } from "./aturan";
+import { bacaDokumen, iso, kunciBarang, masalahSejak, terpakaiSql, tutupKeluar, tutupReturBeli, type Tx } from "./cermin";
+import { baris, daftarGudang, dokumenAccurate, isiSama, jejak, koreksiStok, muatBarang, rakSah, stokKini, SUDAH_ADA, teksJumlah, tolak, type Aktor, type Tolak } from "./db";
 
 export async function buatHitung(v: { id?: unknown; gudang?: unknown; nama?: unknown; barang?: unknown }, a: Aktor): Promise<Tolak | { id: string }> {
     const isi = { id: uuid(v.id), gudang: teks(v.gudang, 60), nama: teks(v.nama, 120) }, barang = new Map((Array.isArray(v.barang) ? v.barang : []).map((b: Obj) => [teks(b?.itemNo, 60), teks(b?.dasar, 200) || "Dipilih Kepala Gudang"]));
@@ -53,7 +55,7 @@ export async function rinciHitung(idHitung: string, a: Aktor): Promise<Tolak | R
         const m = barang.get(b.itemNo), c = catat.filter((x) => x.itemNo === b.itemNo), akhir = c[c.length - 1], l = lot.filter((x) => x.itemNo === b.itemNo), n = (x: number) => teksJumlah(x, m)!;
         const letak = [...new Map(l.map((x) => [`${x.rakId}|${x.kedaluwarsa}|${x.batch}`, { rakId: x.rakId, kedaluwarsa: x.kedaluwarsa, batch: x.batch }])).values()];
         return {
-            itemNo: b.itemNo, nama: m?.nama ?? b.itemNo, divisi: m?.divisi ?? "", rasio: m?.rasio ?? {}, dasar: b.dasar, status: b.status, putaran: c.length, terakhir: akhir?.olehNama ?? null, terakhirSaya: akhir?.olehId === a.id, sedang: b.mulaiNama, letak,
+            itemNo: b.itemNo, nama: m?.nama ?? b.itemNo, divisi: m?.divisi ?? "", rasio: m?.rasio ?? {}, dasar: a.angka ? b.dasar : "", status: b.status, putaran: c.length, terakhir: akhir?.olehNama ?? null, terakhirSaya: akhir?.olehId === a.id, sedang: b.mulaiNama, letak,
             rak: [...new Set(l.flatMap((x) => (x.rak ? [x.rak] : [])))].sort(), sebab: b.sebab, sebabNama: b.sebabNama, setujuNama: b.setujuNama, dokumen: b.dokumen,
             angka: a.angka && c.length && !["belum", "ulang"].includes(b.status) ? { selisih: b.selisih ? (b.selisih > 0 ? "Lebih " : "Kurang ") + n(Math.abs(b.selisih)) : "Tidak ada selisih", hitungan: c.map((x) => ({ oleh: x.olehNama, jumlah: n(x.jumlah), disiapkan: x.disiapkan ? n(x.disiapkan) : "", seharusnya: n(x.stok) })) } : null,
             bolehSetuju: a.setuju && b.status === "dijelaskan" && b.sebabId !== a.id && !c.some((x) => x.olehId === a.id),
@@ -64,7 +66,7 @@ export async function rinciHitung(idHitung: string, a: Aktor): Promise<Tolak | R
 }
 
 const ambilBaris = async (tx: Tx, idHitung: string, itemNo: string) => {
-    const [h] = await tx.select().from(gudangHitung).where(eq(gudangHitung.id, idHitung));
+    const [h] = await tx.select().from(gudangHitung).where(eq(gudangHitung.id, idHitung)).for("share"); // menutup hitungan menunggu yang ini selesai, dan sebaliknya
     if (h) await kunciBarang(tx, h.gudang, itemNo);
     const [b] = h ? await tx.select().from(HB).where(and(eq(HB.hitungId, idHitung), eq(HB.itemNo, itemNo))).for("update") : [];
     return h && b ? { h, b } : null;
@@ -124,7 +126,7 @@ export async function simpanHitungan(v: unknown, hariIni: string, a: Aktor): Pro
         if (!(await rakSah(tx, h.gudang, isi.rincian.map((r) => r.rakId)))) return tolak(400, "Ada rak yang tidak ada di gudang ini.");
         const seharusnya = bulat(stok + await koreksiStok(h.gudang, isi.itemNo, tx)), baru = { olehId: a.id, jumlah, disiapkan: isi.disiapkan, stok: seharusnya, bergerak: bulat(seharusnya - x.b.mulaiStok) };
         await tx.insert(gudangHitungCatat).values({ id: isi.id, hitungId: isi.hitungId, itemNo: isi.itemNo, putaran: lalu.length + 1, ...baru, rincian: isi.rincian, olehNama: a.nama, pada: new Date() });
-        const n = nilaiHitung([...lalu, baru]);
+        const n = nilaiHitung([...lalu.filter((c) => c.putaran >= x.b.dariPutaran), baru]);
         await tx.update(HB).set({ status: n.status, selisih: n.status === "beda" ? n.selisih : null, mulaiId: null, mulaiNama: null, mulaiPada: null, mulaiStok: null }).where(kunciBaris(isi.hitungId, isi.itemNo));
         if (n.status !== "ulang") await gantiIsi(tx, h.gudang, isi.itemNo, isi.rincian, isi.disiapkan, isi.hitungId, hariIni, a);
         return { status: n.status, nama };
@@ -156,9 +158,9 @@ export async function jelaskanSelisih(idHitung: string, itemNo: string, sebab: u
     if (s.length < 10) return tolak(400, "Tulis sebab selisihnya, minimal 10 huruf.");
     return langkah(idHitung, [itemNo], "jelaskan", a, async (_, b) => (b.status === "beda" || b.status === "dijelaskan" ? { status: "dijelaskan", sebab: s, sebabId: a.id, sebabNama: a.nama } : sudahBerubah));
 }
-/** Hasilnya diragukan: dihitung dari awal lagi. Hitungan lama tetap tersimpan. */
-export const ulangiHitung = (idHitung: string, itemNo: string, a: Aktor) => langkah(idHitung, [itemNo], "ulangi", a, async (_, b) => (["beda", "dijelaskan", "disetujui", "cocok"].includes(b.status)
-    ? { status: "ulang", selisih: null, sebab: null, sebabId: null, sebabNama: null, setujuId: null, setujuNama: null, setujuPada: null, mulaiId: null, mulaiNama: null, mulaiPada: null, mulaiStok: null } : sudahBerubah));
+/** Hasilnya diragukan: dihitung dari awal lagi, jadi selisihnya harus dipastikan dua orang lagi. Hitungan lama tetap tersimpan. */
+export const ulangiHitung = (idHitung: string, itemNo: string, a: Aktor) => langkah(idHitung, [itemNo], "ulangi", a, async (tx, b) => (["beda", "dijelaskan", "disetujui", "cocok"].includes(b.status)
+    ? { status: "ulang", dariPutaran: 1 + (await tx.select({ id: gudangHitungCatat.id }).from(gudangHitungCatat).where(and(eq(gudangHitungCatat.hitungId, idHitung), eq(gudangHitungCatat.itemNo, b.itemNo)))).length, selisih: null, sebab: null, sebabId: null, sebabNama: null, setujuId: null, setujuNama: null, setujuPada: null, mulaiId: null, mulaiNama: null, mulaiPada: null, mulaiStok: null } : sudahBerubah));
 /** Penyetuju bukan penulis sebabnya (juga di database) dan bukan penghitungnya. */
 export async function setujuiSelisih(idHitung: string, itemNo: readonly string[], setuju: boolean, a: Aktor) {
     return langkah(idHitung, itemNo, setuju ? "setujui" : "kembalikan", a, async (tx, b) => {
@@ -169,32 +171,27 @@ export async function setujuiSelisih(idHitung: string, itemNo: readonly string[]
         return setuju ? { status: "disetujui", setujuId: a.id, setujuNama: a.nama, setujuPada: new Date() } : { status: "beda" };
     });
 }
-/** Selisih yang disetujui dan barang yang dimusnahkan di satu Penyesuaian Persediaan: hanya yang barang, gudang, dan jumlahnya tepat sama. */
+/** Selisih yang disetujui dan barang yang dimusnahkan di satu Penyesuaian Persediaan: hanya yang barang, gudang, dan jumlahnya tepat sama, dan dokumennya tidak lebih lama dari hitungannya. */
 async function pasangkanPenyesuaian(d: Obj, nama: string, hanya?: { hitungId: string; itemNo: readonly string[] }): Promise<string[]> {
-    const nomor = String(d.number ?? "").trim(), n = new Map<string, number>();
-    if (!nomor) return [];
+    const nomor = String(d.number ?? "").trim(), tanggal = iso(d.transDate), n = new Map<string, number>();
+    if (!nomor || !tanggal) return [];
     for (const b of barangDokumen(d, "item-adjustment")) n.set(`${b.gudang}\n${b.itemNo}`, bulat((n.get(`${b.gudang}\n${b.itemNo}`) ?? 0) + b.n));
     const kode = [...new Set([...n.keys()].map((k) => k.split("\n")[1]))];
     if (!kode.length) return [];
-    return db.transaction(async (tx) => {
+    const jadi = await db.transaction(async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('gudang_penyesuaian'))`);
-        const pakai = async (gudang: string, no: string) => (await baris<{ n: number }>(sql`SELECT coalesce((SELECT sum(b.selisih) FROM gudang_hitung_barang b JOIN gudang_hitung h ON h.id = b.hitung_id WHERE h.gudang = ${gudang} AND b.item_no = ${no} AND b.dokumen = ${nomor}), 0)::float8
-            - coalesce((SELECT sum(jumlah) FROM gudang_masalah WHERE gudang = ${gudang} AND item_no = ${no} AND dokumen = ${nomor}), 0)::float8 AS n`, tx))[0].n;
-        const buka = await tx.select({ b: HB, gudang: gudangHitung.gudang }).from(HB).innerJoin(gudangHitung, eq(gudangHitung.id, HB.hitungId)).where(and(eq(HB.status, "disetujui"), inArray(HB.itemNo, kode), hanya ? and(eq(HB.hitungId, hanya.hitungId), inArray(HB.itemNo, [...hanya.itemNo])) : undefined));
+        const buka = await tx.select({ b: HB, gudang: gudangHitung.gudang }).from(HB).innerJoin(gudangHitung, eq(gudangHitung.id, HB.hitungId)).where(and(eq(HB.status, "disetujui"), inArray(HB.itemNo, kode), sql`(${gudangHitung.dibuatPada} AT TIME ZONE 'Asia/Makassar')::date <= ${tambahHari(tanggal, hanya ? HARI.dokumenMundur : 0)}::date`, hanya ? and(eq(HB.hitungId, hanya.hitungId), inArray(HB.itemNo, [...hanya.itemNo])) : undefined)).orderBy(asc(HB.itemNo));
         const jadi: string[] = [];
         for (const { b, gudang } of buka) {
-            const sisa = bulat((n.get(`${gudang}\n${b.itemNo}`) ?? 0) - await pakai(gudang, b.itemNo));
+            await kunciBarang(tx, gudang, b.itemNo);
+            const [p] = await baris<{ n: number }>(sql`SELECT ${terpakaiSql(gudang, b.itemNo, nomor)} AS n`, tx), sisa = bulat((n.get(`${gudang}\n${b.itemNo}`) ?? 0) + p.n);
             if (sisa !== b.selisih) continue;
             await tx.update(HB).set({ status: "tercatat", dokumen: nomor, dokumenNama: nama, dokumenPada: new Date() }).where(and(kunciBaris(b.hitungId, b.itemNo), eq(HB.status, "disetujui")));
             jadi.push(b.itemNo);
         }
-        if (!hanya) for (const m of await tx.select().from(gudangMasalah).where(and(eq(gudangMasalah.status, "tidak_layak"), eq(gudangMasalah.tujuan, "musnah"), inArray(gudangMasalah.itemNo, kode)))) {
-            if (bulat((n.get(`${m.gudang}\n${m.itemNo}`) ?? 0) - await pakai(m.gudang, m.itemNo)) !== -m.jumlah) continue;
-            await tx.update(gudangMasalah).set({ status: "selesai", dokumen: nomor, selesaiNama: nama, selesaiPada: new Date() }).where(and(eq(gudangMasalah.id, m.id), eq(gudangMasalah.status, "tidak_layak")));
-            jadi.push(m.itemNo);
-        }
         return jadi;
     });
+    return hanya ? jadi : [...jadi, ...await tutupKeluar("musnah", nomor, tanggal, [...n].map(([k, x]) => ({ gudang: k.split("\n")[0], itemNo: k.split("\n")[1], n: -x })), nama)];
 }
 export async function catatPenyesuaian(idHitung: string, itemNo: readonly string[], nomorDok: unknown, a: Aktor): Promise<Tolak | { barang: number; tidak: string[] }> {
     const nomor = teks(nomorDok, 60).toUpperCase(), kode = [...new Set(itemNo)].filter(Boolean);
@@ -203,17 +200,31 @@ export async function catatPenyesuaian(idHitung: string, itemNo: readonly string
     const h = await dokumenAccurate("item-adjustment", nomor);
     if ("galat" in h) return h;
     const jadi = await pasangkanPenyesuaian(h.d, a.nama, { hitungId: idHitung, itemNo: kode });
-    if (!jadi.length) return tolak(409, `Barang dan jumlah di ${nomor} tidak sama dengan selisih yang disetujui.`);
+    if (!jadi.length) return tolak(409, `Barang dan jumlah di ${nomor} tidak sama dengan selisih yang disetujui, atau tanggalnya jauh lebih lama dari hitungannya.`);
     return { barang: jadi.length, tidak: kode.filter((k) => !jadi.includes(k)) };
 }
 /** Penyesuaian yang baru disimpan di Accurate langsung dipasangkan, tanpa petugas mengetik nomornya. */
 export async function segarkanPenyesuaian(id: number, dihapus: boolean, creds: AccurateCredentials): Promise<{ kind: "penyesuaian"; id: number; code: string }> {
-    if (dihapus) return { kind: "penyesuaian", id, code: "dihapus" };
-    const [ada] = await baris<{ ada: boolean }>(sql`SELECT EXISTS (SELECT 1 FROM gudang_hitung_barang WHERE status = 'disetujui') OR EXISTS (SELECT 1 FROM gudang_masalah WHERE status = 'tidak_layak' AND tujuan = 'musnah') AS ada`);
-    if (!ada.ada) return { kind: "penyesuaian", id, code: "tidak ditunggu" };
-    const res = await fetchAccurate(creds, `/item-adjustment/detail.do?id=${id}`), body = res.ok ? await res.json().catch(() => null) as { s?: unknown; d?: unknown } | null : null;
-    if (body?.s !== true || !body.d) throw new Error(`detail.do item-adjustment ${id}: HTTP ${res.status}`);
-    return { kind: "penyesuaian", id, code: `${(await pasangkanPenyesuaian(body.d as Obj, "Otomatis")).length} barang dipasangkan` };
+    if (dihapus || !await penyesuaianSejak()) return { kind: "penyesuaian", id, code: dihapus ? "dihapus" : "tidak ditunggu" };
+    return { kind: "penyesuaian", id, code: `${(await pasangkanPenyesuaian(await bacaDokumen(creds, "item-adjustment", id), "Otomatis")).length} barang dipasangkan` };
+}
+/** Tanggal WITA hitungan atau laporan terlama yang menunggu Penyesuaian Persediaan; null = tidak ada. */
+async function penyesuaianSejak(): Promise<string | null> {
+    const [h] = await baris<{ t: string | null }>(sql`SELECT (min(h.dibuat_pada) AT TIME ZONE 'Asia/Makassar')::date::text AS t FROM gudang_hitung_barang b JOIN gudang_hitung h ON h.id = b.hitung_id WHERE b.status = 'disetujui'`);
+    return [h.t, await masalahSejak("musnah")].filter((t): t is string => t !== null).sort()[0] ?? null;
+}
+/** Penyesuaian Persediaan dan Retur Pembelian yang masih ditunggu dibaca ulang dari Accurate; menutup kiriman webhook yang tidak sampai. */
+export async function cocokkanDokumen(creds: AccurateCredentials): Promise<{ dokumen: number; gagal: number }> {
+    const batas = tambahHari(hariIniWita(), -60), h = { dokumen: 0, gagal: 0 };
+    for (const [jalur, sejak, pasang] of [["item-adjustment", await penyesuaianSejak(), (d: Obj) => pasangkanPenyesuaian(d, "Otomatis")], ["purchase-return", await masalahSejak("kembali"), tutupReturBeli]] as const) {
+        if (!sejak) continue;
+        for (const r of await daftar(creds, `/${jalur}/list.do`, { fields: "id,number,transDate", "filter.transDate.op": "GREATER_EQUAL_THAN", "filter.transDate.val": keAccurate(sejak > batas ? sejak : batas) })) {
+            h.dokumen++;
+            try { await pasang((await ambil(creds, `/${jalur}/detail.do`, { id: String(r.id) })).d as Obj); }
+            catch (e) { h.gagal++; console.error(`[gudang] ${jalur} ${r.id} gagal dibaca: ${sebabGalat(e)}`); }
+        }
+    }
+    return h;
 }
 /** Yang belum dihitung dilewati; selisih yang masih menunggu harus dibereskan dulu. */
 export async function selesaikanHitung(idHitung: string, a: Aktor): Promise<Tolak | { dilewati: number }> {

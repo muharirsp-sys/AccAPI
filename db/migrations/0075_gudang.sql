@@ -4,10 +4,12 @@
 --   gudang_rak           : zona dan rak tiap gudang.
 --   gudang_aturan        : wajib tanggal atau batch, dan batas peringatan, per divisi dan kategori ('' = semua kategori).
 --   gudang_isi           : barang layak jual menurut tanggal kedaluwarsa, batch, dan rak. `jumlah` = yang dicatat orang; `sisa` = perkiraan sekarang, hanya turun mengikuti
---                          stok Accurate. Tanpa jumlah = hanya letaknya yang diketahui. resmi false = barangnya belum masuk stok Accurate (LPB-nya belum ada).
+--                          stok Accurate. Tanpa jumlah = hanya letaknya yang diketahui. resmi false = barangnya belum masuk stok Accurate (tidak tertulis di LPB);
+--                          `resmi_pada` = sejak kapan sudah masuk. `kirim_id` = tanda kiriman layar, supaya kirim ulang tidak menggandakan.
 --   gudang_masalah       : barang rusak, lewat tanggal, atau salah kirim. Selama terbuka, jumlahnya tidak bisa dipesan. Pemutus bukan pelapornya.
 --   gudang_datang(_barang): barang datang menurut hitungan petugas, dicocokkan dengan LPB.
 --   gudang_hitung(_barang, _catat): hitung stok. Hitungan tidak pernah diubah; mengulang = putaran baru oleh orang lain. Penyetuju bukan penghitung.
+--                          `dari_putaran` = hitungan sebelum putaran ini tidak dipakai lagi karena barangnya diminta dihitung ulang dari awal.
 --   gudang_barcode       : barcode yang diusulkan petugas; dipakai sesudah disahkan.
 --   gudang_pindah_terima : hitungan penerima barang pindah gudang. Hanya bertambah.
 --   gudang_lpb, gudang_pindah, gudang_stok : cermin Accurate (LPB, pindah gudang, stok selain gudang utama). Boleh dibuang dan dibaca ulang.
@@ -48,6 +50,7 @@ CREATE TABLE IF NOT EXISTS gudang_isi (
     jumlah      numeric(18,4),
     sisa        numeric(18,4),
     resmi       boolean NOT NULL DEFAULT true,
+    resmi_pada  timestamptz,
     tutup       boolean NOT NULL DEFAULT false,
     masuk       date NOT NULL,
     sumber      text NOT NULL,
@@ -55,11 +58,13 @@ CREATE TABLE IF NOT EXISTS gudang_isi (
     oleh_id     text NOT NULL,
     oleh_nama   text NOT NULL,
     pada        timestamptz NOT NULL,
+    kirim_id    uuid,
     CONSTRAINT gudang_isi_isi CHECK (sumber IN ('datang', 'hitung', 'periksa', 'letak') AND (jumlah IS NULL) = (sisa IS NULL) AND (jumlah IS NULL OR (jumlah > 0 AND sisa BETWEEN 0 AND jumlah))
-        AND (jumlah IS NOT NULL OR (sumber = 'letak' AND rak_id IS NOT NULL)))
+        AND (jumlah IS NOT NULL OR (sumber = 'letak' AND rak_id IS NOT NULL)) AND (resmi OR (sumber_id IS NOT NULL AND sisa = jumlah)))
 );
 CREATE INDEX IF NOT EXISTS idx_gudang_isi ON gudang_isi (gudang, item_no) WHERE NOT tutup;
 CREATE INDEX IF NOT EXISTS idx_gudang_isi_sumber ON gudang_isi (sumber_id) WHERE sumber_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_gudang_isi_kirim ON gudang_isi (kirim_id) WHERE kirim_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS gudang_masalah (
     id            uuid PRIMARY KEY,
     gudang        text NOT NULL,
@@ -92,6 +97,7 @@ CREATE TABLE IF NOT EXISTS gudang_masalah (
         AND (status = 'selesai') = (selesai_pada IS NOT NULL) AND (status <> 'selesai' OR btrim(coalesce(dokumen, '')) <> ''))
 );
 CREATE INDEX IF NOT EXISTS idx_gudang_masalah ON gudang_masalah (gudang, item_no) WHERE status IN ('menunggu', 'tidak_layak');
+CREATE INDEX IF NOT EXISTS idx_gudang_masalah_datang ON gudang_masalah (datang_id) WHERE datang_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS gudang_datang (
     id             uuid PRIMARY KEY,
     gudang         text NOT NULL,
@@ -148,6 +154,7 @@ CREATE TABLE IF NOT EXISTS gudang_hitung_barang (
     item_no      text NOT NULL,
     dasar        text NOT NULL,
     status       text NOT NULL DEFAULT 'belum',
+    dari_putaran smallint NOT NULL DEFAULT 1,
     selisih      numeric(18,4),
     mulai_id     text,
     mulai_nama   text,

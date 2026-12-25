@@ -90,6 +90,8 @@ export const returDariWebhook = (payload: unknown) => dokumenDariWebhook(payload
 /** Sales Order: { salesOrderId, salesOrderNo, action } (bentuk nyata 24 Des 2026). Accurate juga mengirimnya saat SO itu difakturkan, jadi sisanya ikut segar. */
 export const soDariWebhook = (payload: unknown) => dokumenDariWebhook(payload, "SALES_ORDER", "salesOrderId");
 
+/** Retur Pembelian: bentuknya mengikuti jenis lain di bawah; belum pernah ada kirimannya sampai 25 Des 2026, jadi pencocokan terjadwal tetap menjaganya. */
+export const returBeliDariWebhook = (payload: unknown) => dokumenDariWebhook(payload, "PURCHASE_RETURN", "purchaseReturnId");
 /** LPB (faktur pembelian), pindah gudang, dan penyesuaian stok: { purchaseInvoiceId | itemTransferId | itemAdjustmentId, ...No, action } (bentuk nyata 25 Des 2026). */
 export const lpbDariWebhook = (payload: unknown) => dokumenDariWebhook(payload, "PURCHASE_INVOICE", "purchaseInvoiceId");
 export const pindahDariWebhook = (payload: unknown) => dokumenDariWebhook(payload, "ITEM_TRANSFER", "itemTransferId");
