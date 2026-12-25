@@ -10,7 +10,7 @@ import { Button, EmptyState, ErrorState, KeyValues, ListItem, MessageStrip, Resp
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import { baca } from "@/app/(dashboard)/principal-order/bersama";
 import type { DataAtur, Pratinjau } from "@/lib/kasus/db";
-import { BARU_MAKS, DIVISI, DIVISI_SAH, JENIS, TEKS_MIN, type Divisi } from "@/lib/kasus/aturan";
+import { BARU_MAKS, DICATAT_ORANG, DIVISI, DIVISI_SAH, JENIS, TEKS_MIN, type Divisi } from "@/lib/kasus/aturan";
 import { tanggalWita, waktuWita } from "@/lib/tampil";
 import { kirim } from "./Kasus";
 
@@ -37,7 +37,7 @@ export default function Pengaturan({ onBerubah }: { onBerubah: (teks: string) =>
                         {s.galat && <span className="fi-small fi-why">Sebab: {s.galat}. Kasus yang ada tidak diubah selama pemeriksaannya gagal.</span>}
                         {!s.aktif && s.ubah && <span className="fi-small">Dijeda {s.ubah.nama}, {waktuWita(s.ubah.pada)}: {s.ubah.alasan}</span>}
                         <span className="fi-btnrow">{(!s.aktif || s.galat) && <Button aria-label={`Lihat dampak ${JENIS[s.jenis].label}`} onClick={() => setNyala(s)}>{s.aktif ? "Lihat dampak dan periksa lagi…" : "Lihat dampak dan nyalakan…"}</Button>}
-                            {s.aktif && <Button aria-label={`Jeda ${JENIS[s.jenis].label}`} onClick={() => setJeda(s)}>Jeda…</Button>}</span>
+                            {s.aktif && !DICATAT_ORANG.includes(s.jenis) && <Button aria-label={`Jeda ${JENIS[s.jenis].label}`} onClick={() => setJeda(s)}>Jeda…</Button>}</span>
                     </li>))}</ul></div>
             </Section>
             <Section id="petugas" title="Petugas resmi" subtitle="Kasus baru langsung menjadi tugasnya" actions={<Button onClick={() => setPetugas("baru")}>Tambah petugas…</Button>}>

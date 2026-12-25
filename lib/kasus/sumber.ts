@@ -5,12 +5,13 @@
  */
 import { and, eq, inArray, like, notInArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { branch, idempotencyLog, invoiceOutbox, jksMaster, principalMapping, salesInvoiceCache } from "@/db/schema";
+import { branch, idempotencyLog, invoiceOutbox, jksMaster, keluhan, principalMapping, salesInvoiceCache } from "@/db/schema";
 import { pelangganCabang, statusKaryawanSales } from "@/lib/form-kontrol/db";
 import { isKodeNoo } from "@/lib/form-kontrol/noo-aturan";
 import { bolehDiselesaikan } from "@/lib/idempotency-resolve";
 import { muatPetaOrang } from "@/lib/kasir/hari";
 import { orangDariSalesmanId } from "@/lib/kasir/rekonsiliasi";
+import { masalahKeluhan, TERBUKA } from "@/lib/keluhan/aturan";
 import { insidenPeriode } from "@/lib/pemulihan/db";
 import { invoiceKey } from "@/lib/principal-invoice";
 import type { Jenis, Masalah } from "./aturan";
@@ -132,6 +133,9 @@ async function tokoRute(): Promise<Bacaan> {
     return { masalah: kelompokRute(jks.map((j) => ({ ...j, pelanggan: isKodeNoo(j.custCode) ? null : status.get(j.principle)!.status(j.custCode), karyawan: karyawan.get(j.salesCode) ?? null }))) };
 }
 
+/** Keluhan toko yang belum ditutup; satu keluhan satu kasus. */
+const keluhanTerbuka = async (): Promise<Bacaan> => ({ masalah: masalahKeluhan(await db.select().from(keluhan).where(inArray(keluhan.status, [...TERBUKA])).orderBy(keluhan.dibuatPada)) });
+
 export const SUMBER: Record<Jenis, (hariIni: string) => Promise<Bacaan>> = {
-    order_ditahan: orderDitahan, faktur_antrean: fakturAntrean, pelunasan_tidak_pasti: pelunasanTidakPasti, selisih_kasir: selisihKasir, order_tanpa_faktur: orderTanpaFaktur, toko_rute: tokoRute,
+    order_ditahan: orderDitahan, faktur_antrean: fakturAntrean, pelunasan_tidak_pasti: pelunasanTidakPasti, selisih_kasir: selisihKasir, order_tanpa_faktur: orderTanpaFaktur, toko_rute: tokoRute, keluhan: keluhanTerbuka,
 };

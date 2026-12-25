@@ -7,6 +7,7 @@
  */
 import { defaultAc } from "better-auth/plugins/admin/access";
 import { DIVISI, IZIN_KASUS } from "./kasus/aturan";
+import { IZIN_KELUHAN } from "./keluhan/aturan";
 import { IZIN_PB_SEMUA } from "./pusat-barang/aturan";
 import { IZIN_PEL_SEMUA } from "./pelanggan/aturan";
 import { IZIN_JALAN, IZIN_PENGIRIMAN } from "./pengiriman/aturan";
@@ -479,6 +480,8 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/kasir", module: "kasir", action: "view" },
     // Kasus antarbagian (P1.5): tiap divisi melihat kasusnya. Pengelola akun juga bisa membuka halamannya, tetapi isinya tetap menurut izin kasus (API).
     { prefix: "/kasus", module: "users", action: "manage", anyOf: IZIN_KASUS },
+    // Keluhan pelanggan (Q1080): dicatat Sales atau kantor. Isinya disaring per akun (API).
+    { prefix: "/keluhan", module: "users", action: "manage", anyOf: IZIN_KELUHAN },
     { prefix: "/kasus-kasir", module: "kasir", action: "view", anyOf: IZIN_KASUS_KASIR },
     // Daftar giro (P0.4 4A): pembaca sama dengan kasus; menandai = lib/kasir/giro bolehAksi.
     { prefix: "/giro", module: "kasir", action: "view", anyOf: IZIN_KASUS_KASIR },
