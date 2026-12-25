@@ -19,7 +19,7 @@ test("alasan tidak order yang artinya sama langsung membuka keberatannya", () =>
 });
 test("yang ditawarkan hanya barang yang habis sebelum kunjungan berikutnya, nilainya sama dengan daftarnya", () => {
     const j = susunJawaban("stok", bahan());
-    assert.match(isi(j), /1 dari 2 barang yang dicek masih cukup sampai kunjungan berikutnya \(7 hari lagi\)\. Habis sebelum .*BARANG A \(sekitar 2 hari\).*Paling lama habis: BARANG B \(sekitar 100 hari\)/);
+    assert.match(isi(j), /1 dari 2 barang yang diketahui pemakaian hariannya masih cukup sampai kunjungan berikutnya \(7 hari lagi\)\. Habis sebelum .*BARANG A \(sekitar 2 hari\).*Paling lama habis: BARANG B \(sekitar 100 hari\)/);
     assert.deepEqual(j.tawaran?.jumlah, { A: 24 }); assert.equal(j.tawaran?.nilai, 24_000);
 });
 test("stok belum diisi: tidak ada jumlah yang ditebak", () => {
@@ -30,17 +30,21 @@ test("semua cukup atau belum diketahui: tidak memaksa order dan tidak mengaku cu
     const cukup = susunJawaban("tunggu_habis", bahan({ stok: { A: 100, B: 100 } }));
     assert.match(isi(cukup), /Semua barang yang dicek masih cukup.*Tidak perlu memaksa/); assert.equal(cukup.tawaran, null);
     const gelap = susunJawaban("belum_ada_uang", bahan({ barang: [barang("A", { harian: 0 })], stok: { A: 3 } }));
-    assert.match(isi(gelap), /0 dari 1 barang.*belum diketahui/); assert.doesNotMatch(isi(gelap), /Semua/);
+    assert.match(isi(gelap), /1 barang belum diketahui/); assert.doesNotMatch(isi(gelap), /cukup/);
+    const campur = susunJawaban("tunggu_habis", bahan({ barang: [barang("A"), barang("B", { harian: 0 })], stok: { A: 100, B: 5 } })); assert.match(isi(campur), /^1 dari 1 barang .*1 barang belum diketahui/); assert.doesNotMatch(isi(campur), /Tidak perlu memaksa/);
+    const belumPernah = susunJawaban("stok", bahan({ barang: [barang("A", { harian: 0, terakhirBeli: "", tanda: ["item_super"] }), barang("B")], stok: { A: 0, B: 200 } })); assert.doesNotMatch(isi(belumPernah), /kosong|Habis sebelum/);
     const kosong = susunJawaban("tunggu_habis", bahan({ barang: [barang("A"), barang("B", { harian: 0 })], stok: { A: 100, B: 0 } }));
     assert.match(isi(kosong), /BARANG B \(kosong\)/); assert.doesNotMatch(isi(kosong), /Tidak perlu memaksa/);
     const salahKetik = susunJawaban("tunggu_habis", bahan({ stok: { A: Number.NaN, B: Number.NaN } })); assert.deepEqual(salahKetik.data, ["Stok toko belum diisi, jadi jumlah yang cocok ditawarkan belum bisa dihitung."]);
     assert.match(isi(susunJawaban("stok", bahan({ stok: { A: 1, B: 200 } }))), /BARANG A \(kurang dari 1 hari\)/);
-    const jalan = susunJawaban("tunggu_habis", bahan({ barang: [barang("A", { perjalanan: 60 })], stok: { A: 0 } })); assert.match(isi(jalan), /Semua barang/); assert.equal(jalan.tawaran, null);
+    const jalan = susunJawaban("tunggu_habis", bahan({ barang: [barang("A", { perjalanan: 60 })], stok: { A: 0 } })); assert.match(isi(jalan), /Semua barang .*termasuk kiriman yang sedang jalan/); assert.equal(jalan.tawaran, null);
     const tanpaHarga = susunJawaban("belum_ada_uang", bahan({ barang: [barang("A", { harga: null })] })); assert.match(isi(tanpaHarga), /1 barang, harganya belum lengkap\./); assert.doesNotMatch(isi(tanpaHarga), /Rp/);
 });
 test("promo: yang belum terbaca tidak disebut tidak ada, dan keduanya melarang janji", () => {
     assert.match(isi(susunJawaban("promo_lain", bahan({ promo: null }))), /belum terbaca\. Jangan menjanjikan/);
-    assert.match(isi(susunJawaban("promo_lain", bahan({ promo: [] }))), /Tidak ada promo yang berlaku/);
+    assert.match(isi(susunJawaban("promo_lain", bahan({ promo: [] }))), /Tidak ada promo dari surat yang berlaku/);
+    assert.match(isi(susunJawaban("promo_lain", bahan({ promo: [], barang: [], stok: {} }))), /belum terbaca/);
+    const ngawur = susunJawaban("promo_lain", bahan({ stok: { A: Number.NaN, B: null }, program: [{ nama: "PRG", kode: ["A"], ambang: 24, manfaat: "Diskon 5%" }] })); assert.doesNotMatch(isi(ngawur), /NaN|Tambah/); assert.equal(ngawur.tawaran, null);
     assert.match(isi(susunJawaban("promo_lain", bahan({ promo: [], barang: [barang("A", { tanda: ["promo"] })] }))), /Ada potongan lain di Aturan Promo.*Pastikan syaratnya ke kantor/);
     assert.match(isi(susunJawaban("mahal", bahan())), /BARANG A: Rp 1\.000 per PCS, Rp 12\.000 per KRT isi 12\..*Promo yang berlaku: Potongan 5%: Beli 3 karton, sampai 31\/12\/2026\./);
 });

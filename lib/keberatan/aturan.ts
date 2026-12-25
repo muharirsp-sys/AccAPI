@@ -40,23 +40,25 @@ const sebut = (x: readonly Dicek[]) => x.slice(0, TAMPIL).map(({ b, hari, kosong
 const nama = (x: readonly BarangStok[]) => x.slice(0, TAMPIL).map((b) => b.nama).join(", ") + (x.length > TAMPIL ? `, dan ${x.length - TAMPIL} lainnya` : "");
 export const teksPromo = (p: PromoToko) => `${p.label || p.surat}${p.syarat[0] ? `: ${p.syarat[0].replace(/\.$/, "")}` : ""}, sampai ${tanggalWita(p.sampai)}${p.poPertama ? ", hanya untuk pembelian pertama" : ""}`;
 /** Daftar promo hanya memuat promo dari surat. Potongan milik satu toko dan aturan tanpa tanggal hanya terlihat sebagai tanda di barangnya, jadi tidak boleh disebut tidak ada. */
-const kalimatPromo = ({ promo, program, barang }: Bahan) => promo === null ? ["Promo untuk toko ini belum terbaca. Jangan menjanjikan potongan dulu."]
-    : promo.length === 0 ? [program.length > 0 || barang.some((b) => b.tanda.includes("promo")) ? "Ada potongan lain di Aturan Promo untuk toko atau barang ini. Pastikan syaratnya ke kantor sebelum menyebutnya." : "Tidak ada promo yang berlaku untuk toko ini. Jangan menjanjikan potongan."] : promo.slice(0, TAMPIL).map((p) => `Promo yang berlaku: ${teksPromo(p)}.`);
+const kalimatPromo = ({ promo, program, barang }: Bahan) => promo === null || (promo.length === 0 && barang.length === 0) ? ["Promo untuk toko ini belum terbaca. Jangan menjanjikan potongan dulu."]
+    : promo.length === 0 ? [program.length > 0 || barang.some((b) => b.tanda.includes("promo")) ? "Ada potongan lain di Aturan Promo untuk toko atau barang ini. Pastikan syaratnya ke kantor sebelum menyebutnya." : "Tidak ada promo dari surat yang berlaku untuk toko ini, dan barang yang biasa dibeli tidak punya potongan. Jangan menjanjikan potongan."] : promo.slice(0, TAMPIL).map((p) => `Promo yang berlaku: ${teksPromo(p)}.`);
 
 /** Data toko ini untuk satu keberatan, dan jumlah yang masuk akal ditawarkan. Tidak ada angka yang ditebak: barang yang stoknya belum diisi tidak ikut. */
 export function susunJawaban(kode: KodeKeberatan, d: Bahan): Jawaban {
     // Isian yang belum sah (NaN) sama dengan belum diisi.
-    const isi: Dicek[] = d.barang.filter((b) => Number.isFinite(d.stok[b.kode])).map((b) => { const ada = d.stok[b.kode]! + b.perjalanan; return { b, kosong: ada <= 0, hari: ada <= 0 ? 0 : ketahanan(ada, b.harian) }; });
-    const terurut = isi.filter((x): x is Dicek & { hari: number } => x.hari !== null).sort((a, z) => a.hari - z.hari), habis = terurut.filter((x) => x.hari < d.jarak), cukup = terurut.filter((x) => x.hari >= d.jarak);
-    const pilihan = pilihanSaran(d.barang, d.stok, d.jarak, d.program), kunjungan = `kunjungan berikutnya (${d.jarak} hari lagi)`;
+    const stok = Object.fromEntries(d.barang.map((b) => [b.kode, Number.isFinite(d.stok[b.kode]) ? d.stok[b.kode] : null]));
+    const isi: Dicek[] = d.barang.filter((b) => stok[b.kode] !== null).map((b) => { const ada = stok[b.kode]! + b.perjalanan; return { b, kosong: ada <= 0, hari: ada <= 0 ? 0 : ketahanan(ada, b.harian) }; });
+    const terurut = isi.filter((x): x is Dicek & { hari: number } => x.hari !== null).sort((a, z) => a.hari - z.hari), habis = terurut.filter((x) => x.hari < d.jarak && !(x.kosong && !x.b.terakhirBeli)) /* belum pernah dibeli = bukan habis */, cukup = terurut.filter((x) => x.hari >= d.jarak);
+    const pilihan = pilihanSaran(d.barang, stok, d.jarak, d.program), kunjungan = `kunjungan berikutnya (${d.jarak} hari lagi)`;
     /** Hanya barang yang habis sebelum kunjungan berikutnya; nilainya dihitung ulang supaya sama dengan yang ditawarkan. */
     const tawar = (p: Pilihan, alasan: string, hanyaHabis = true): Tawaran | null => {
         const b = d.barang.filter((x) => (p.jumlah[x.kode] ?? 0) > 0 && (!hanyaHabis || habis.some((h) => h.b.kode === x.kode)));
         return b.length === 0 ? null : { alasan, jumlah: Object.fromEntries(b.map((x) => [x.kode, p.jumlah[x.kode]])), nilai: Math.round(b.reduce((n, x) => n + (x.harga ?? 0) * p.jumlah[x.kode], 0)), tanpaHarga: b.filter((x) => x.harga === null).length };
     };
     const belumDicek = isi.length === 0 ? ["Stok toko belum diisi, jadi jumlah yang cocok ditawarkan belum bisa dihitung."] : [], lama = d.barang.filter((b) => b.tanda.includes("lama_tidak_beli")), rutin = d.barang.filter((b) => b.utama && !lama.includes(b));
-    const gelap = isi.length - terurut.length, semuaCukup = isi.length > 0 && cukup.length === isi.length;
-    const keadaan = isi.length === 0 ? [] : [semuaCukup ? `Semua barang yang dicek masih cukup sampai ${kunjungan}.` : `${cukup.length} dari ${isi.length} barang yang dicek masih cukup sampai ${kunjungan}.`, ...(gelap ? [`${gelap} barang belum diketahui pemakaian hariannya. Tanyakan ke toko.`] : [])];
+    const gelap = isi.length - terurut.length, diketahui = cukup.length + habis.length, semuaCukup = cukup.length > 0 && cukup.length === isi.length, kiriman = cukup.some((x) => x.b.perjalanan > 0) ? ", termasuk kiriman yang sedang jalan" : "";
+    const keadaan = [...(semuaCukup ? [`Semua barang yang dicek masih cukup sampai ${kunjungan}${kiriman}.`] : diketahui ? [`${cukup.length} dari ${diketahui} barang yang diketahui pemakaian hariannya masih cukup sampai ${kunjungan}${kiriman}.`] : []),
+        ...(gelap ? [`${gelap} barang belum diketahui pemakaian hariannya. Tanyakan ke toko.`] : [])];
     const palingLama = cukup.length ? [`Paling lama habis: ${sebut([...cukup].reverse())}.`] : [], lebihDulu = habis.length ? [`Habis sebelum ${kunjungan}: ${sebut(habis)}.`] : [];
     if (kode === "mahal") {
         const harga = d.barang.filter((b) => b.utama && b.harga !== null).slice(0, TAMPIL).map((b) => { const besar = b.satuan.at(-1)!; return `${b.nama}: ${rupiah(Math.round(b.harga!))} per ${b.satuan[0].nama}${besar.isi > 1 ? `, ${rupiah(Math.round(b.harga! * besar.isi))} per ${besar.nama} isi ${besar.isi}` : ""}`; });
