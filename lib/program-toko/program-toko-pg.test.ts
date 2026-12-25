@@ -145,7 +145,7 @@ test("PG program: retur dikurangkan menurut barang dan divisinya, faktur sesudah
     // Seri nomor uji: huruf A dan B memilih divisinya, kode tokonya tidak.
     await r(1, "C-1-A", "RJN/2612/UJA00001"); await r(2, "C-1-A", "RJN/2612/UJB00001"); await r(3, "C-1-B", "RJN/2612/UJB00002"); await r(4, "C-1-A", "RSJ/2612/UJA00001");
     const { returBelumTerbaca } = pt, { isiReturProgram } = await import("../form-kontrol/omzet-segar.ts"), nilai = async (p: string) => { const t = (await toko(p))["C-1"]; return [Math.round(t.realisasi), Math.round(t.retur), t.returBelum, t.status]; };
-    assert.deepEqual([await nilai(id), await returBelumTerbaca(HARI), (await get("ap", `?id=${id}`)).fakturDari], [[166_500, 0, 1, "terpenuhi"], [1], null], "barangnya belum terbaca: disebut, belum dikurangkan");
+    assert.deepEqual([await nilai(id), await returBelumTerbaca(HARI), (await get("ap", `?id=${id}`)).fakturDari], [[166_500, 0, 1, "retur"], [1], null], "barangnya belum terbaca: disebut, belum dikurangkan");
     // Retur nomor 1: 12 pcs B1 (1 karton, 50.000) dan 2 pcs B2 (20.000).
     const simpan = async (n: number) => { await q(`INSERT INTO retur_barang (retur_id, total, barang) VALUES ($1, (SELECT total_amount FROM sales_return WHERE id = $1), '[{"no":"B1","dpp":50000,"qty":12},{"no":"B2","dpp":20000,"qty":2}]') ON CONFLICT (retur_id) DO UPDATE SET total = excluded.total`, [n]); }, diminta: number[] = [];
     assert.deepEqual(await isiReturProgram(HARI, async (n) => { diminta.push(n); await simpan(n); }, Date.now(), 0), { kosong: 1, terisi: 1, dihapus: 0, gagal: 0 }); assert.deepEqual([diminta, await returBelumTerbaca(HARI)], [[1], []]); for (const n of [2, 3, 4]) await simpan(n);

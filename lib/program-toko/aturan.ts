@@ -22,9 +22,9 @@ export const IZIN_PT = { lihat: "program_toko.lihat", kelola: "program_toko.kelo
 export const IZIN_PT_SEMUA: readonly string[] = Object.values(IZIN_PT);
 
 export type StatusBukti = "menunggu" | "diterima" | "ditolak";
-export type StatusToko = "belum_mulai" | "belum" | "menunggu" | "ulang" | "kurang" | "terpenuhi" | "lewat" | "dihentikan";
+export type StatusToko = "belum_mulai" | "belum" | "menunggu" | "ulang" | "kurang" | "retur" | "terpenuhi" | "lewat" | "dihentikan";
 export const STATUS_TOKO: Record<StatusToko, { label: string; tone: "pos" | "warn" | "neg" | "info" | "neu" }> = {
-    ulang: { label: "Perlu diulang", tone: "neg" }, belum: { label: "Belum terlaksana", tone: "warn" }, kurang: { label: "Belum tercapai", tone: "warn" }, menunggu: { label: "Menunggu pemeriksaan", tone: "info" },
+    ulang: { label: "Perlu diulang", tone: "neg" }, belum: { label: "Belum terlaksana", tone: "warn" }, kurang: { label: "Belum tercapai", tone: "warn" }, retur: { label: "Tercapai, retur belum lengkap", tone: "info" }, menunggu: { label: "Menunggu pemeriksaan", tone: "info" },
     lewat: { label: "Berakhir, belum terpenuhi", tone: "neg" }, belum_mulai: { label: "Belum mulai", tone: "neu" }, terpenuhi: { label: "Terpenuhi", tone: "pos" }, dihentikan: { label: "Dihentikan", tone: "neu" },
 };
 /** Yang menunggu foto bukti dari Sales, dan semua yang masih menunggu tindakan Sales di toko. */
@@ -46,9 +46,9 @@ export const rentangMasa = (p: Masa, masa: string): { dari: string; sampai: stri
 
 export type Dinilai = Masa & { jenis: JenisProgram; dihentikan: boolean };
 /** Status satu toko pada satu masa. `realisasi` dan `target` hanya untuk target pembelian. */
-export function statusToko(p: Dinilai, masa: string, x: { bukti: StatusBukti | null; realisasi?: number; target?: number | null }, hariIni: string): StatusToko {
+export function statusToko(p: Dinilai, masa: string, x: { bukti: StatusBukti | null; realisasi?: number; target?: number | null; returBelum?: number }, hariIni: string): StatusToko {
     const r = rentangMasa(p, masa), beli = p.jenis === "pembelian";
-    if (beli ? (x.target ?? 0) > 0 && (x.realisasi ?? 0) >= x.target! : x.bukti === "diterima") return "terpenuhi";
+    if (beli ? (x.target ?? 0) > 0 && (x.realisasi ?? 0) >= x.target! : x.bukti === "diterima") return x.returBelum ? "retur" : "terpenuhi"; // retur yang belum terbaca masih bisa mengurangi hasilnya
     if (p.dihentikan) return "dihentikan";
     if (hariIni < r.dari) return "belum_mulai";
     if (x.bukti === "menunggu") return "menunggu";

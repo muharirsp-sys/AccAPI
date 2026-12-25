@@ -90,7 +90,7 @@ async function nilai(program: readonly Program[], masa: (p: Program) => string, 
     const per = new Map(program.map((p) => [p.id, p])), beli = new Map(faktur.map((f) => [`${f.programId}|${f.kode}`, f]));
     return toko.map((t) => {
         const p = per.get(t.programId)!, f = beli.get(`${t.programId}|${t.kode}`), m = masa(p);
-        return { ...t, masa: m, realisasi: f?.realisasi ?? 0, barangDibeli: f?.barang ?? 0, pertama: f?.pertama ?? null, tanpaIsi: f?.tanpaIsi ?? 0, retur: f?.retur ?? 0, returBelum: f?.returBelum ?? 0, status: statusToko(p, m, { bukti: t.bukti?.status ?? null, realisasi: f?.realisasi, target: p.target }, hariIni) };
+        return { ...t, masa: m, realisasi: f?.realisasi ?? 0, barangDibeli: f?.barang ?? 0, pertama: f?.pertama ?? null, tanpaIsi: f?.tanpaIsi ?? 0, retur: f?.retur ?? 0, returBelum: f?.returBelum ?? 0, status: statusToko(p, m, { bukti: t.bukti?.status ?? null, realisasi: f?.realisasi, target: p.target, returBelum: f?.returBelum }, hariIni) };
     });
 }
 
