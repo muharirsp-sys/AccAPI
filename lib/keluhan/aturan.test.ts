@@ -20,7 +20,7 @@ test("isian: dirapikan, dan yang tidak lengkap ditolak", () => {
     assert.ok("error" in uraiKeluhan(null));
 });
 
-const k = (x: Partial<KeluhanAksi> = {}): KeluhanAksi => ({ status: "diterima", pelaporId: "sales", dokumenJenis: "faktur", dilaksanakanId: null, picId: "pic", ...x });
+const k = (x: Partial<KeluhanAksi> = {}): KeluhanAksi => ({ status: "diterima", pelaporId: "sales", dokumenJenis: "faktur", dilaksanakanId: null, picId: "pic", bolehJawab: true, ...x });
 const boleh = (x: Partial<KeluhanAksi>, id: string, atur = false) => AKSI_KELUHAN_SAH.filter((a: AksiKeluhan) => periksaAksi(k(x), a, { id, atur }) === null);
 
 test("urutan: pastikan, putuskan, laksanakan, lalu jawaban toko dari orang lain", () => {
@@ -30,6 +30,7 @@ test("urutan: pastikan, putuskan, laksanakan, lalu jawaban toko dari orang lain"
     assert.deepEqual(boleh({ status: "dilaksanakan", dilaksanakanId: "pic" }, "pic"), ["catatan"], "yang melaksanakan tidak menjawab untuk toko");
     assert.deepEqual(boleh({ status: "dilaksanakan", dilaksanakanId: "bos" }, "bos", true), ["catatan"], "kepala bagian pun tidak");
     assert.deepEqual(boleh({ status: "dilaksanakan", dilaksanakanId: "pic" }, "sales"), ["konfirmasi", "catatan"]);
+    assert.deepEqual(boleh({ status: "dilaksanakan", dilaksanakanId: "pic", bolehJawab: false }, "lain"), ["catatan"], "Sales lain yang tidak mengunjungi toko itu");
     for (const status of ["selesai", "dibatalkan"] as const) assert.deepEqual(boleh({ status }, "bos", true), ["catatan"]);
 });
 

@@ -16,7 +16,7 @@ const rinci = (o: Record<string, unknown> = {}, k: object = {}) => ({ ok: true, 
     dokumen: [...Array.from({ length: 25 }, (_, i) => dok(i + 1)), dok(99, { status: "beres" })], riwayat: [{ id: 1, jenis: "dibuat", isi: "30 dokumen terdampak.", nama: "Sistem", pada: PADA }],
     bantuan: [{ id: 3, divisi: "order", permintaan: "Mohon cek harga lama", pemintaNama: "PETUGAS A", status: "diminta", jawaban: null, penjawabNama: null, dimintaPada: PADA, bisaJawab: false }], aksi: ["catatan", "minta_bantuan", "serahkan", "tunggu"], calon: [], pemeriksaan: { aktif: true, okPada: PADA, galat: null }, ...o });
 const ATUR = { ok: true, petugas: [{ id: 1, divisi: "master", principal: "", userId: "u1", nama: "PETUGAS A", penggantiId: null, penggantiNama: null, penggantiDari: null, penggantiSampai: null }],
-    calon: { jks: [], master: [{ id: "u1", nama: "PETUGAS A" }, { id: "u2", nama: "PETUGAS B" }], order: [], promo: [], incaso: [], finance: [] }, principal: ["PRINCIPLE A"], beban: [{ nama: "PETUGAS A", terbuka: 4, lewat: 1, menunggu: 0 }],
+    calon: { jks: [], master: [{ id: "u1", nama: "PETUGAS A" }, { id: "u2", nama: "PETUGAS B" }], order: [], promo: [], incaso: [], finance: [], distribusi: [], sales: [] }, principal: ["PRINCIPLE A"], beban: [{ nama: "PETUGAS A", terbuka: 4, lewat: 1, menunggu: 0 }],
     sapuan: [{ jenis: "order_ditahan", aktif: false, okPada: null, galat: null, ubah: null }, { jenis: "toko_rute", aktif: true, okPada: PADA, galat: "sumber mati", ubah: null }] };
 async function pasang(page: Page, o: { daftar?: object[]; atur?: boolean; rincian?: () => object; post?: (b: Record<string, unknown>) => { status: number; body: object } } = {}) {
     const kirim: Record<string, unknown>[] = [];

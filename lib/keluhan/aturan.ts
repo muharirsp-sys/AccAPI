@@ -52,7 +52,8 @@ export type AksiKeluhan = keyof typeof AKSI_KELUHAN;
 export const AKSI_KELUHAN_SAH = Object.keys(AKSI_KELUHAN) as AksiKeluhan[];
 type Tolak = { status: number; error: string };
 const tolak = (status: number, error: string): Tolak => ({ status, error });
-export type KeluhanAksi = { status: StatusKeluhan; pelaporId: string; dokumenJenis: DokumenKeluhan | null; dilaksanakanId: string | null; /** Kasusnya sedang dikerjakan orang ini. */ picId: string | null };
+export type KeluhanAksi = { status: StatusKeluhan; pelaporId: string; dokumenJenis: DokumenKeluhan | null; dilaksanakanId: string | null; /** Kasusnya sedang dikerjakan orang ini. */ picId: string | null;
+    /** Akun ini pencatatnya, Sales rutenya, sedang mengunjungi tokonya, atau dari bagian yang menangani. */ bolehJawab: boolean };
 
 /** null = boleh. Pemanggil sudah memastikan akun ini boleh melihat keluhannya. Yang melaksanakan tidak mencatat jawaban toko atas pekerjaannya sendiri. */
 export function periksaAksi(k: KeluhanAksi, aksi: AksiKeluhan, a: { id: string; atur: boolean }): Tolak | null {
@@ -60,7 +61,8 @@ export function periksaAksi(k: KeluhanAksi, aksi: AksiKeluhan, a: { id: string; 
     if (!TERBUKA.includes(k.status)) return tolak(409, "Keluhan ini sudah ditutup. Bila masalahnya muncul lagi, catat keluhan baru.");
     if (aksi === "konfirmasi") {
         if (k.status !== "dilaksanakan") return tolak(409, "Penyelesaiannya belum dicatat, jadi jawaban toko belum bisa diisi.");
-        return k.dilaksanakanId === a.id ? tolak(403, "Jawaban toko dicatat orang lain, bukan yang melaksanakan penyelesaiannya.") : null;
+        if (k.dilaksanakanId === a.id) return tolak(403, "Jawaban toko dicatat orang lain, bukan yang melaksanakan penyelesaiannya.");
+        return a.atur || k.bolehJawab ? null : tolak(403, "Jawaban toko dicatat pencatatnya, Sales yang mengunjungi toko itu, atau bagian yang menangani.");
     }
     if (aksi === "batalkan") {
         if (k.status !== "diterima") return tolak(409, "Keluhan yang sudah diputuskan tidak bisa dibatalkan.");

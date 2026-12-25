@@ -11,7 +11,7 @@ import { db } from "@/lib/db";
 import { keluhan, keluhanEvent } from "@/db/schema";
 import { pelangganCabang } from "@/lib/form-kontrol/db";
 import { kodeDasar, kunciPrincipal as P } from "@/lib/form-kontrol/peluang-db";
-import type { resolveScope } from "@/lib/form-kontrol/scope";
+import { resolveScope } from "@/lib/form-kontrol/scope";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { DIVISI_SAH, IZIN_ATUR, izinDivisi, type Divisi } from "@/lib/kasus/aturan";
 import { sapu } from "@/lib/kasus/db";
@@ -31,20 +31,24 @@ const teks = (v: unknown, maks = TEKS_MAKS) => (typeof v === "string" ? v.replac
 const K = keluhan, SELESAI_MAKS = 100, TERBUKA_MAKS = 500, NOTA_HARI = 120;
 
 // ---- hak akun
-/** `lihat` = divisi yang keluhannya terbaca; `catat` = divisi yang tokonya bisa dipilih saat mencatat dari kantor (null = semua). */
-export type Akun = { id: string; nama: string; atur: boolean; bagian: Divisi[]; lihat: Cakupan; catat: Cakupan };
-const KOSONG: Cakupan = { divisi: [], kode: [] }, SEMUA: Cakupan = { divisi: null, kode: null };
+/**
+ * `lihat.divisi` = divisi yang toko, transaksi, dan keluhannya terbuka dari kantor (null = semua). Hanya dari izin Pelanggan 360: izin kasus saja tidak membuka toko atau retur divisi mana pun.
+ * `lihat.kode` = kode Sales miliknya atau timnya. `toko` = toko yang kunjungannya sedang dibuka dan sudah diperiksa pemanggil.
+ */
+export type Akun = { id: string; nama: string; atur: boolean; bagian: Divisi[]; lihat: Cakupan; toko?: Toko };
 export async function akunKeluhan(session: Parameters<typeof resolveScope>[0], izin: ReadonlySet<string>): Promise<Akun> {
-    const atur = izin.has(IZIN_ATUR), bagian = DIVISI_SAH.filter((d) => izin.has(izinDivisi(d)));
-    const tugas = izin.has(IZIN_PEL.semua) ? SEMUA : izin.has(IZIN_PEL.lihat) || izin.has("form_kontrol.view") ? await cakupanPelanggan(session, new Set([IZIN_PEL.lihat])) : KOSONG;
-    return { id: session.user.id, nama: session.user.name ?? session.user.id, atur, bagian, lihat: tugas, catat: atur || bagian.length ? SEMUA : tugas };
+    const lihat = izin.has(IZIN_PEL.semua) || izin.has(IZIN_PEL.lihat) ? await cakupanPelanggan(session, izin) : { divisi: [], kode: izin.has("form_kontrol.view") ? (await resolveScope(session)).allowedSalesCodes ?? [] : [] };
+    return { id: session.user.id, nama: session.user.name ?? session.user.id, atur: izin.has(IZIN_ATUR), bagian: DIVISI_SAH.filter((d) => izin.has(izinDivisi(d))), lihat };
 }
 const dalam = (k: SQL, c: Cakupan) => (c.divisi === null ? sql`true` : sql`${k} = ANY(${larik(c.divisi)})`);
 /**
- * Yang boleh dibaca: pencatatnya, kepala bagian, bagian yang menangani kasusnya (juga yang dituju penyerahan atau pernah dimintai bantuan), dan akun yang tugasnya di divisi itu.
- * Keluhan pelayanan Sales tidak terbuka lewat divisi, supaya Sales yang dikeluhkan tidak membacanya.
+ * Yang boleh dibaca: pencatatnya, kepala bagian, bagian yang menangani kasusnya (juga yang dituju penyerahan atau pernah dimintai bantuan), Sales rutenya, dan pembaca Pelanggan 360 di divisi itu.
+ * Keluhan pelayanan Sales tidak terbuka lewat rute atau divisi, supaya Sales yang dikeluhkan tidak membacanya.
  */
-const terlihat = (a: Akun) => (a.atur ? sql`true` : sql`(k.pelapor_id = ${a.id} OR (k.jenis <> 'pelayanan_sales' AND ${dalam(sql`k.divisi`, a.lihat)})
+const rutenya = (a: Akun) => sql`(k.sales_code = ANY(${larik(a.lihat.kode ?? [])}) OR (k.kode_toko = ${a.toko?.kode ?? null}::text AND k.divisi = ${a.toko?.divisi ?? null}::text))`;
+/** Yang bisa menyampaikan jawaban toko. Dihitung hanya untuk keluhan yang sudah boleh dibacanya. */
+const bolehJawab = (a: Akun) => sql`coalesce(k.pelapor_id = ${a.id} OR ${rutenya(a)} OR s.divisi = ANY(${larik(a.bagian)}), false)`;
+const terlihat = (a: Akun) => (a.atur ? sql`true` : sql`(k.pelapor_id = ${a.id} OR (k.jenis <> 'pelayanan_sales' AND (${dalam(sql`k.divisi`, a.lihat)} OR ${rutenya(a)}))
     OR s.divisi = ANY(${larik(a.bagian)}) OR s.serah->>'divisi' = ANY(${larik(a.bagian)}) OR EXISTS (SELECT 1 FROM kasus_bantuan b WHERE b.kasus_id = s.id AND b.divisi = ANY(${larik(a.bagian)})))`);
 const DARI = sql`keluhan k LEFT JOIN kasus s ON s.jenis = 'keluhan' AND s.kunci = k.id::text`;
 
@@ -57,12 +61,12 @@ export async function tokoKunjungan(custCode: string, principle: string): Promis
         coalesce((SELECT cust_name FROM jks_master WHERE cust_code = ${custCode} ORDER BY is_active DESC LIMIT 1), (SELECT btrim(name) FROM customer WHERE "customerNo" = ${no} LIMIT 1), ${custCode}::text) AS nama`);
     return r;
 }
-/** Toko yang dipilih dari kantor; null = di luar divisi yang boleh dicatat akun ini. */
+/** Toko yang dipilih dari kantor; null = di luar divisi akun ini. */
 export async function tokoKantor(no: string, a: Akun): Promise<Toko | null> {
-    if (a.catat.divisi?.length === 0) return null;
+    if (a.lihat.divisi?.length === 0) return null;
     const DIVISI = P(sql`coalesce(b.name, c.branch_name)`);
     return (await baca<Toko>(sql`SELECT c."customerNo" AS no, ${kodeDasar(sql`c."customerNo"`)} AS kode, btrim(c.name) AS nama, ${DIVISI} AS divisi FROM customer c LEFT JOIN branch b ON b.id = c.branch_id
-        WHERE c."customerNo" = ${no} AND ${dalam(DIVISI, a.catat)} ORDER BY coalesce(c.suspended, false) LIMIT 1`))[0] ?? null;
+        WHERE c."customerNo" = ${no} AND ${dalam(DIVISI, a.lihat)} ORDER BY coalesce(c.suspended, false) LIMIT 1`))[0] ?? null;
 }
 const TGL = (k: SQL) => sql`CASE WHEN ${k} ~ '^\\d{2}/\\d{2}/\\d{4}$' THEN to_date(${k}, 'DD/MM/YYYY') END`;
 export type Transaksi = { jenis: Exclude<DokumenKeluhan, "tanpa">; nomor: string; tanggal: string | null; total: number | null };
@@ -120,27 +124,27 @@ const untukSaya = (a: Akun) => sql`CASE WHEN k.status = 'dilaksanakan' AND k.dil
             OR (k.pelapor_id = k.dilaksanakan_id AND s.divisi = ANY(${larik(a.bagian)}))) THEN 'jawab'
         WHEN k.status IN ('diterima', 'diputuskan') AND s.pic_id = ${a.id} AND ${PEGANG} THEN 'kerja'
         WHEN k.status IN ('diterima', 'diputuskan') AND s.status = 'terbuka' AND s.divisi = ANY(${larik(a.bagian)}) AND (s.pic_id IS NULL OR s.pic_id = ${a.id}) THEN 'ambil' END`;
-const KOLOM = (a: Akun) => sql`k.id::text AS id, k.nomor, k.jenis, k.status, k.toko, k.customer_no AS "customerNo", k.divisi, k.uraian, k.pelapor_nama AS "pelaporNama", ${JAM(sql`k.dibuat_pada`)} AS "dibuatPada", k.putaran,
-    CASE WHEN ${PEGANG} OR s.status = 'selesai' THEN s.pic_nama END AS pic, s.divisi AS bagian, CASE WHEN k.ditutup_pada IS NULL AND s.status IN ('terbuka', 'dikerjakan') THEN ${JAM(sql`CASE WHEN s.status = 'terbuka' THEN s.tenggat_respons ELSE s.tenggat_selesai END`)} END AS tenggat, ${untukSaya(a)} AS untuk`;
+const PILIH = (a: Akun) => sql`SELECT k.id::text AS id, k.nomor, k.jenis, k.status, k.toko, k.customer_no AS "customerNo", k.divisi, k.uraian, k.pelapor_nama AS "pelaporNama", ${JAM(sql`k.dibuat_pada`)} AS "dibuatPada", k.putaran,
+    CASE WHEN ${PEGANG} OR s.status = 'selesai' THEN s.pic_nama END AS pic, s.divisi AS bagian, CASE WHEN k.ditutup_pada IS NULL AND s.status IN ('terbuka', 'dikerjakan') THEN ${JAM(sql`(SELECT CASE WHEN s.status = 'terbuka' THEN s.tenggat_respons ELSE s.tenggat_selesai END)`)} END AS tenggat, ${untukSaya(a)} AS untuk`;
 
 /** Yang menunggu akun ini dulu, lalu yang batas waktunya paling dekat. `selesai` = yang terakhir ditutup. */
-export const daftarKeluhan = (a: Akun, selesai = false): Promise<BarisKeluhan[]> => baca<BarisKeluhan>(sql`SELECT * FROM (SELECT ${KOLOM(a)}, k.ditutup_pada FROM ${DARI} WHERE (k.ditutup_pada IS NOT NULL) = ${selesai} AND ${terlihat(a)}) x
+export const daftarKeluhan = (a: Akun, selesai = false): Promise<BarisKeluhan[]> => baca<BarisKeluhan>(sql`SELECT * FROM (${PILIH(a)}, k.ditutup_pada FROM ${DARI} WHERE (k.ditutup_pada IS NOT NULL) = ${selesai} AND ${terlihat(a)}) x
     ORDER BY ditutup_pada DESC NULLS FIRST, (untuk IS NOT NULL) DESC, tenggat NULLS LAST, nomor LIMIT ${selesai ? SELESAI_MAKS : TERBUKA_MAKS}`);
 
 export type KeluhanToko = Pick<BarisKeluhan, "id" | "nomor" | "jenis" | "status" | "divisi" | "uraian" | "dibuatPada" | "pelaporNama"> & { hasil: HasilKeluhan | null; keputusan: string; pelaksanaan: string; bisaJawab: boolean };
-/** Keluhan satu toko di satu divisi untuk layar kunjungan: yang masih terbuka dan yang ditutup 90 hari terakhir. Cakupan divisinya sudah diperiksa pemanggil. */
+/** Keluhan satu toko di satu divisi untuk layar kunjungan: yang masih terbuka dan yang ditutup 90 hari terakhir. Rutenya sudah diperiksa pemanggil. */
 export const keluhanToko = (t: Toko, saya: string): Promise<KeluhanToko[]> => baca<KeluhanToko>(sql`SELECT k.id::text AS id, k.nomor, k.jenis, k.status, k.divisi, k.uraian, ${JAM(sql`k.dibuat_pada`)} AS "dibuatPada", k.pelapor_nama AS "pelaporNama", k.hasil, k.keputusan, k.pelaksanaan,
         (k.status = 'dilaksanakan' AND k.dilaksanakan_id <> ${saya}) AS "bisaJawab"
     FROM keluhan k WHERE k.kode_toko = ${t.kode} AND k.divisi = ${t.divisi} AND (k.jenis <> 'pelayanan_sales' OR k.pelapor_id = ${saya}) AND (k.ditutup_pada IS NULL OR k.ditutup_pada > now() - interval '90 days')
     ORDER BY (k.ditutup_pada IS NULL) DESC, k.dibuat_pada DESC LIMIT 20`);
 
 export async function rincianKeluhan(id: string, a: Akun) {
-    const [b] = await baca<BarisKeluhan & { kasusId: number | null; kasusNomor: string | null; picId: string | null; bisaAmbil: boolean }>(sql`SELECT ${KOLOM(a)}, s.id::int AS "kasusId", s.nomor AS "kasusNomor", CASE WHEN ${PEGANG} THEN s.pic_id END AS "picId",
+    const [b] = await baca<BarisKeluhan & { kasusId: number | null; kasusNomor: string | null; picId: string | null; bolehJawab: boolean; bisaAmbil: boolean }>(sql`${PILIH(a)}, s.id::int AS "kasusId", s.nomor AS "kasusNomor", CASE WHEN ${PEGANG} THEN s.pic_id END AS "picId", ${bolehJawab(a)} AS "bolehJawab",
             (k.ditutup_pada IS NULL AND coalesce(s.status = 'terbuka' AND s.divisi = ANY(${larik(a.bagian)}) AND (s.pic_id IS NULL OR s.pic_id = ${a.id}), false)) AS "bisaAmbil"
         FROM ${DARI} WHERE k.id = ${id}::uuid AND ${terlihat(a)}`);
     if (!b) return tolak(404, TIDAK_ADA);
     const [[k], riwayat] = await Promise.all([db.select().from(K).where(eq(K.id, id)), db.select().from(keluhanEvent).where(eq(keluhanEvent.keluhanId, id)).orderBy(sql`${keluhanEvent.id} DESC`).limit(200)]);
-    const aksi = AKSI_KELUHAN_SAH.filter((x) => periksaAksi({ ...k, picId: b.picId }, x, a) === null), { picId, ...baris } = b;
+    const { picId, bolehJawab: jawab, ...baris } = b, aksi = AKSI_KELUHAN_SAH.filter((x) => periksaAksi({ ...k, picId, bolehJawab: jawab }, x, a) === null);
     return { keluhan: { ...baris, milikSaya: picId === a.id, sumber: k.sumber, adaFoto: k.fotoUrl !== null, notaUsulan: k.notaUsulan, dokumenJenis: k.dokumenJenis, dokumenNo: k.dokumenNo, hasil: k.hasil, keputusan: k.keputusan, diputusNama: k.diputusNama,
             diputusPada: k.diputusPada?.toISOString() ?? null, pelaksanaan: k.pelaksanaan, dilaksanakanNama: k.dilaksanakanNama, dilaksanakanPada: k.dilaksanakanPada?.toISOString() ?? null, jawabanToko: k.jawabanToko, dijawabNama: k.dijawabNama,
             ditutupPada: k.ditutupPada?.toISOString() ?? null },
@@ -157,9 +161,9 @@ export async function tindakKeluhan(id: string, aksi: AksiKeluhan, b: Isi, a: Ak
     const isi = teks(b.isi), kurang = (apa: string) => tolak(400, `${apa}, minimal ${TEKS_MIN} huruf.`);
     if (aksi !== "pastikan" && isi.length < TEKS_MIN) return kurang({ putuskan: "Tulis keputusannya", laksanakan: "Tulis apa yang sudah dilakukan", konfirmasi: "Tulis jawaban tokonya", batalkan: "Tulis alasan pembatalannya", catatan: "Tulis catatannya" }[aksi]);
     const h = await db.transaction(async (tx): Promise<Tolak | { nomor: string; status: StatusKeluhan }> => {
-        const [ada] = await baca<{ pic: string | null }>(sql`SELECT CASE WHEN ${PEGANG} THEN s.pic_id END AS pic FROM ${DARI} WHERE k.id = ${id}::uuid AND ${terlihat(a)} FOR UPDATE OF k`, tx);
+        const [ada] = await baca<{ pic: string | null; jawab: boolean }>(sql`SELECT CASE WHEN ${PEGANG} THEN s.pic_id END AS pic, ${bolehJawab(a)} AS jawab FROM ${DARI} WHERE k.id = ${id}::uuid AND ${terlihat(a)} FOR UPDATE OF k`, tx);
         if (!ada) return tolak(404, TIDAK_ADA);
-        const [k] = await tx.select().from(K).where(eq(K.id, id)), salah = periksaAksi({ ...k, picId: ada.pic }, aksi, a);
+        const [k] = await tx.select().from(K).where(eq(K.id, id)), salah = periksaAksi({ ...k, picId: ada.pic, bolehJawab: ada.jawab }, aksi, a);
         if (salah) return { galat: salah };
         const ubah = (x: Partial<typeof keluhan.$inferInsert>) => tx.update(K).set(x).where(eq(K.id, id));
         let ket = isi, jejak: string = aksi, status = k.status;

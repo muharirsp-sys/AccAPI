@@ -126,6 +126,12 @@ test("retur dikunci menurut divisi returnya, bukan divisi kode tokonya", { skip:
     assert.deepEqual([a.faktur.map((f) => f.nomor), a.nota.baris.map((n) => n.nomor), a.nota.ringkas.sisa], [["INV/2612/XA00001"], ["INV/2612/XA00001"], 2000]);
     await q(`DELETE FROM sales_return WHERE id > 10`); await q(`DELETE FROM sales_invoice WHERE id > 40`);
 });
+test("keluhan toko mengikuti divisi, dan keluhan pelayanan Sales hanya tampil untuk pencatatnya", { skip: pgSkip }, async () => {
+    for (const [i, jenis, d, oleh] of [[1, "barang_kurang", "ALFA", "x"], [2, "barang_kurang", "BETA", "x"], [3, "pelayanan_sales", "ALFA", "x"], [4, "pelayanan_sales", "ALFA", A.id]] as const) await q(`INSERT INTO keluhan (id, nomor, jenis, customer_no, kode_toko, toko, divisi, uraian, sumber, pelapor_id, pelapor_nama)
+        VALUES ($1, $2, $3, 'C-3-AL', 'C-3', 'TOKO CONTOH', $4, 'Uraian contoh keluhan', 'telepon', $5, 'PENCATAT')`, [`11111111-2222-4333-8444-55555555555${i}`, `KL-2026-0000${i}`, jenis, d, oleh]);
+    assert.deepEqual((await toko("C-3-AL", ALFA)).keluhan.map((k) => k.nomor).sort(), ["KL-2026-00001", "KL-2026-00004"]);
+    await q("DELETE FROM keluhan");
+});
 test("kode yang nonaktif di Accurate tetap tampil bersama notanya, dari mana pun kelompoknya dibuka", { skip: pgSkip }, async () => {
     await q(`UPDATE customer SET suspended = true WHERE "customerNo" = 'C-1-AL'`);
     for (const no of ["C-1-AL", "C-1-BE"]) {

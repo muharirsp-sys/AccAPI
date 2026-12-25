@@ -1,6 +1,6 @@
 /* Uji Postgres EVALUASI (AM040_DATABASE_URL, bukan produksi) keluhan pelanggan. SKEMA SEKALI-PAKAI (LIKE public.* + 0060 + 0071; DROP di akhir), route ASLI, sesi Better Auth dipalsukan.
  * Yang dijaga: satu isian = satu keluhan = satu kasus, transaksi dikunci per toko dan divisi, urutan putusan, yang melaksanakan bukan yang menjawab, belum beres = dibuka lagi,
- * kasus tertutup bersama keluhannya, dan keluhan pelayanan Sales tidak terbaca Sales lain. */
+ * kasus tertutup bersama keluhannya, izin kasus saja tidak membuka toko, jawaban toko hanya dari yang bertemu tokonya, dan keluhan pelayanan Sales tidak terbaca Sales lain. */
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -41,7 +41,7 @@ before(async () => {
     await q(`INSERT INTO accurate_employee (id, number, name, salesman, suspended, branch_id) VALUES (1, 'S-A', 'SALES A', true, false, 1), (2, 'S-B', 'SALES B', true, false, 2), (3, 'S-A2', 'SALES A2', true, false, 1)`);
     await q(`INSERT INTO sales_profile (id, user_id, sales_code, sales_name, accurate_linked) VALUES ('p1', 'sa', 'S-A', 'SALES A', true), ('p2', 'sb', 'S-B', 'SALES B', true), ('p3', 'sa2', 'S-A2', 'SALES A2', true)`);
     await q(`INSERT INTO ao_control_daily (id, sales_code, cust_code, principle, date, status) VALUES ('ao1', 'S-A', 'C-1-A', 'DIVISI A', $1, 'not_visited')`, [HARI]);
-    for (const [id, ...izin] of [["sa", "form_kontrol.view", "form_kontrol.submit"], ["sa2", "form_kontrol.view", "form_kontrol.submit"], ["sb", "form_kontrol.view", "form_kontrol.submit"], ["dis", "kasus.distribusi"], ["dis2", "kasus.distribusi"], ["spv", "kasus.sales"], ["ord", "kasus.order"], ["bos", "kasus.atur"], ["bd", "pelanggan.lihat", "pelanggan.semua_divisi"], ["kosong", "dashboard.view"]]) {
+    for (const [id, ...izin] of [["sa", "form_kontrol.view", "form_kontrol.submit"], ["sa2", "form_kontrol.view", "form_kontrol.submit"], ["sb", "form_kontrol.view", "form_kontrol.submit"], ["dis", "kasus.distribusi"], ["dis2", "kasus.distribusi"], ["spv", "kasus.sales"], ["ord", "kasus.order"], ["bos", "kasus.atur"], ["bd", "pelanggan.lihat", "pelanggan.semua_divisi"], ["dc", "kasus.distribusi", "pelanggan.lihat", "pelanggan.semua_divisi"], ["kosong", "dashboard.view"]]) {
         await q(`INSERT INTO "user" (id, name, email, role) VALUES ($1, upper($1), $1 || '@uji.invalid', 'staff')`, [id]); await q(`INSERT INTO user_group (user_id, group_id) VALUES ($1, $1)`, [id]);
         for (const k of izin) await q(`INSERT INTO group_permission (group_id, permission_key) VALUES ($1, $2)`, [id, k]);
     }
@@ -82,12 +82,13 @@ test("PG keluhan: dicatat saat kunjungan, menjadi satu kasus di bagiannya; kirim
 });
 
 test("PG keluhan: kantor mencatat; toko dan transaksinya dikunci per divisi", { skip }, async () => {
-    assert.deepEqual((await get("dis", "?cari=TOKO")).rows instanceof Array, true);
-    const t = await get("dis", "?toko=C-1-A");
+    assert.deepEqual([(await get("bd", "?cari=TOKO")).rows instanceof Array, (await get("bd")).bisaCatat, (await get("dis")).bisaCatat], [true, true, false]);
+    const t = await get("bd", "?toko=C-1-A");
     assert.deepEqual([(t.toko as { divisi: string }).divisi, (t.transaksi as { nomor: string }[]).map((x) => x.nomor).sort()], ["DIVISI A", ["INV-A1", "SRB-A"]]);
-    assert.equal((await get("sa", "?toko=C-1-B")).kode, 404, "Sales divisi A tidak membuka toko divisi B"); assert.equal((await post("sa", { baru: isi(), no: "C-1-B" })).kode, 404);
-    assert.equal((await post("dis", { baru: isi({ sumber: "kunjungan" }), no: "C-1-A" })).kode, 400);
-    await lapor({}, "dis");
+    // Sales mencatat dari kunjungannya; izin kasus saja tidak membuka toko atau retur divisi mana pun.
+    for (const siapa of ["sa", "dis", "bos"]) for (const no of ["C-1-A", "C-1-B"]) assert.deepEqual([(await get(siapa, `?toko=${no}`)).kode, (await post(siapa, { baru: isi(), no })).kode], [404, 404], `${siapa} ${no}`);
+    assert.equal((await post("bd", { baru: isi({ sumber: "kunjungan" }), no: "C-1-A" })).kode, 400);
+    await lapor({}, "bd");
     assert.deepEqual([(await get("kosong")).kode, (await get(null)).kode, (await post("kosong", { baru: isi(), no: "C-1-A" })).kode], [403, 401, 403]);
 });
 
@@ -121,14 +122,25 @@ test("PG keluhan: pastikan, putuskan, laksanakan, dijawab orang lain; kasusnya i
 test("PG keluhan: siapa yang melihat; keluhan pelayanan Sales tertutup bagi Sales lain dan layar toko", { skip }, async () => {
     const biasa = await lapor({}, "bd"), sales = await lapor({ jenis: "pelayanan_sales", uraian: "Sales jarang datang ke toko" }, "bd");
     const lihat = async (s: string) => (await daftar(s)).map((x) => (x.id === biasa ? "biasa" : x.id === sales ? "sales" : "lain")).sort();
-    assert.deepEqual([await lihat("sa"), await lihat("sb"), await lihat("dis"), await lihat("spv"), await lihat("ord"), await lihat("bos"), await lihat("bd")], [["biasa"], [], ["biasa"], ["sales"], [], ["biasa", "sales"], ["biasa", "sales"]]);
+    assert.deepEqual([await lihat("sa"), await lihat("sb"), await lihat("dis"), await lihat("spv"), await lihat("ord"), await lihat("bos"), await lihat("bd")], [[], [], ["biasa"], ["sales"], [], ["biasa", "sales"], ["biasa", "sales"]]);
     assert.deepEqual([(await get("sa", `?id=${sales}`)).kode, (await aksi("sa", sales, "catatan")).kode, (await get("spv", `?id=${sales}`)).kode], [404, 404, 200]);
     const kunjungan = `?${new URLSearchParams(KUNJUNGAN)}`;
     assert.deepEqual([(await daftar("sa", kunjungan)).map((x) => x.id), (await get("sb", kunjungan)).kode], [[biasa], 403]);
+    assert.equal((await get("sa", `?${new URLSearchParams({ ...KUNJUNGAN, custCode: "C-2-A" })}`)).kode, 409, "toko di luar rute hari itu");
     // Bagian yang dimintai bantuan ikut membaca.
     await ambil("dis", biasa); await kasus.tindakKasus(Number((await kasusDari(biasa)).id), "minta_bantuan", { divisi: "order", catatan: "cek harga nota" }, { id: "dis", nama: "DIS", punya: (k) => k === "kasus.distribusi" });
     assert.deepEqual(await lihat("ord"), ["biasa"]);
     await sebagai("sa"); assert.equal((await foto.GET(new Request(`http://app.test/api/keluhan/foto?id=${sales}`))).status, 404);
+});
+
+test("PG keluhan: jawaban toko hanya dari pencatat, bagian yang menangani, atau yang mengunjungi toko itu", { skip }, async () => {
+    const siap = async (no: string) => { const b = isi(), h = await post("dc", { baru: b, no }); assert.equal(h.kode, 200, JSON.stringify(h)); await ambil("dis", b.id); for (const [a, x] of [["pastikan", { dokumenJenis: "tanpa" }], ["putuskan", { hasil: "dipenuhi" }], ["laksanakan", {}]] as const) assert.equal((await aksi("dis", b.id, a, x)).kode, 200, a); return b.id; };
+    const id = await siap("C-1-A"), lain = await siap("C-2-A"), jawab = (siapa: string, x: string, kunjungan?: object) => aksi(siapa, x, "konfirmasi", { beres: true, kunjungan });
+    assert.deepEqual([(await jawab("sa2", id)).kode, (await jawab("sa2", id, KUNJUNGAN)).kode, (await jawab("sa", id)).kode, (await jawab("bd", id)).kode], [404, 403, 404, 403], "rute lain, kunjungan milik orang lain, tanpa kunjungan, pembaca saja");
+    assert.deepEqual([(await jawab("sa", lain, KUNJUNGAN)).kode, (await jawab("sa", lain, { ...KUNJUNGAN, custCode: "C-2-A" })).kode], [404, 409], "kunjungan toko ini tidak membuka keluhan toko lain");
+    await q("INSERT INTO pengganti_kunjungan (id, sales_code, petugas_id, dari, sampai) VALUES (1, 'S-A', 'sa2', $1, $1)", [HARI]);
+    assert.equal((await jawab("sa2", id, KUNJUNGAN)).status, "selesai", "pengganti sementara di toko itu"); await q("DELETE FROM pengganti_kunjungan");
+    assert.equal((await jawab("dis2", lain)).status, "selesai", "rekan sebagian yang tidak melaksanakan");
 });
 
 test("PG keluhan: dibatalkan pencatatnya sebelum diputuskan; kasus keluhan tidak bisa dikecualikan atau dijeda", { skip }, async () => {
@@ -136,6 +148,6 @@ test("PG keluhan: dibatalkan pencatatnya sebelum diputuskan; kasus keluhan tidak
     const h = await kasus.tindakKasus(Number(k.id), "kecualikan", { ref: "x", catatan: "alasan uji" }, bos); assert.ok("galat" in h && h.galat.status === 409);
     const j = await kasus.aturSapuan("keluhan", false, "alasan uji", bos); assert.ok("galat" in j && j.galat.status === 409);
     assert.equal((await sumber.SUMBER.keluhan(HARI)).masalah.length, 1);
-    assert.equal((await aksi("sa2", id, "batalkan")).kode, 403); assert.equal((await aksi("sa", id, "batalkan")).kode, 200);
+    assert.equal((await aksi("dis", id, "batalkan")).kode, 403); assert.equal((await aksi("sa2", id, "batalkan")).kode, 404); assert.equal((await aksi("sa", id, "batalkan")).kode, 200);
     assert.deepEqual([(await kasusDari(id)).status, (await sumber.SUMBER.keluhan(HARI)).masalah.length], ["selesai", 0]);
 });

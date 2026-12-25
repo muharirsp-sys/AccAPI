@@ -35,7 +35,7 @@ export async function POST(req: Request) {
     try {
         const g = await masuk(req);
         if (g.response) return g.response;
-        if (g.akun.catat.divisi?.length === 0) return galat(403, "Akun Anda belum bisa mencatat keluhan.");
+        if (g.akun.lihat.divisi?.length === 0) return galat(403, "Akun Anda belum bisa mencatat keluhan.");
         const file = (await req.formData()).get("file");
         if (!(file instanceof File) || !file.type.startsWith("image/")) return galat(400, "Pilih berkas foto.");
         if (file.size > MAKS) return galat(400, "Ukuran foto paling besar 6 MB.");
