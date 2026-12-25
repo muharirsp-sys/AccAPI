@@ -69,7 +69,7 @@ before(async () => {
         for (const k of izin) await q(`INSERT INTO group_permission (group_id, permission_key) VALUES ($1, $2)`, [id, k]);
     }
     const barang: [string, string, number, number | null][] = [["A", "SABUN CONTOH", 1, 240], ["B", "SAMPO CONTOH", 1, 100], ["C", "BISKUIT CONTOH", 2, 60], ["D", "TEH CONTOH", 1, -5], ["E", "KOPI CONTOH", 1, 50], ["F", "GULA CONTOH", 1, 9000], ["G", "GARAM CONTOH", 1, 30], ["H", "SUSU CONTOH", 1, null], ["Z", "BARANG BARU", 1, 0],
-        ["K1", "KECAP CONTOH", 1, 0], ["K2", "SAUS CONTOH", 1, 0], ["K3", "MADU CONTOH", 1, 20], ["K4", "SIRUP CONTOH", 1, 100], ["K5", "KEJU CONTOH", 1, 60], ["K6", "MENTEGA CONTOH", 1, 40], ...["L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8"].map((x): [string, string, number, number] => [x, `ISI ${x}`, 1, 0])];
+        ["K1", "KECAP CONTOH", 1, 0], ["K2", "SAUS CONTOH", 1, 0], ["K3", "MADU CONTOH", 1, 20], ["K4", "SIRUP CONTOH", 1, 100], ["K5", "KEJU CONTOH", 1, 60], ["K6", "MENTEGA CONTOH", 1, 40], ...["L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "M1", "M2", "M3", "M4"].map((x): [string, string, number, number] => [x, `ISI ${x}`, 1, 0])];
     // Seluruh stok dianggap baru dibaca, supaya sisa langsung mengikuti stok; yang belum terbaca punya ujinya sendiri.
     await q(`INSERT INTO sync_state (module, last_sync_timestamp, status, updated_at) VALUES ('item_stock', $1, 'idle', now()), ('gudang_stok:GD02', $1, 'idle', now())`, [new Date(Date.now() + 3_600_000).toISOString()]);
     for (const [i, [no, nama, cab, n]] of barang.entries()) await q(`INSERT INTO item (id, no, name, branch_id, suspended, quantity, unit1_name, unit2_name, ratio2, upc_no) VALUES ($1, $2, $3, $4, false, $5, 'PCS', 'KRT', 24, $6)`, [i + 1, no, nama, cab, n, no === "B" ? "8990000000017" : ""]);
@@ -460,6 +460,13 @@ test("barang bermasalah dan LPB yang dihapus, diganti, atau menyusul: yang bisa 
     // LPB-nya dibuat untuk 9 dan belum dipasangkan orang: sembilan itu sudah ada di stok, jadi tidak dihitung dua kali.
     await terima("L8", 10, 0); await rusakkan("L8", 4); await lpbBarang(75, "L8", 9); await setStok("L8", 9);
     assert.deepEqual([await bisa("L8"), await layak("L8")], [6, 6]);
+    // LPB-nya sudah dibuat kemarin untuk 8, barangnya baru dicatat hari ini; empat yang rusak dari stok lama.
+    await setStok("M1", 20); await cermin.segarkanLpb(simpanDok("purchase-invoice", lpb(76, "LPB.76", [["M1", 8]], "GD01", hari(-1))), false, creds); await setStok("M1", 28);
+    await terima("M1", 10); await rusakkan("M1", 4); assert.deepEqual([await bisa("M1"), await layak("M1")], [26, 26]);
+    // LPB menyusul 20 hari kemudian: tetap terpasang sendiri, juga bila catatannya sudah ditutup; selama belum terpasang yang rusak tetap ditahan.
+    const lambat = async (no: string, id: number, sebab?: string) => { await setStok(no, 50); const d = datang([{ itemNo: no, baik: 10, masalah: 2, sebab: "rusak", kedaluwarsa: hari(200) }]); await ok(post("andi", "datang", { isi: { ...d.isi, tanggal: hari(-20) } })); if (sebab) await tuntas(d.isi.id, sebab); await lpbBarang(id, no, 12); await setStok(no, 62); return [await status(d.isi.id), await bisa(no), await layak(no)]; };
+    assert.deepEqual(await lambat("M2", 77), [{ status: "cocok", lpb_no: "LPB.77" }, 60, 60]); assert.deepEqual(await lambat("M3", 78, "pembelian"), [{ status: "cocok", lpb_no: "LPB.78" }, 60, 60]);
+    assert.deepEqual(await lambat("M4", 79, "gudang"), [{ status: "tuntas", lpb_no: null }, 60, 60]);
     // Ditutup sebelum LPB-nya dibuat, lalu LPB-nya menyusul: yang rusak ada di stok, jadi ditahan.
     await setStok("L3", 50); const c = await terima("L3", 10, 2); await tuntas(c);
     assert.deepEqual([await bisa("L3"), await layak("L3"), await lot("L3")], [50, 50, []]);
