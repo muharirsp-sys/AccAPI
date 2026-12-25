@@ -45,6 +45,9 @@ test("promo: yang belum terbaca tidak disebut tidak ada, dan keduanya melarang j
     assert.match(isi(susunJawaban("promo_lain", bahan({ promo: null }))), /belum terbaca\. Jangan menjanjikan/);
     assert.match(isi(susunJawaban("promo_lain", bahan({ promo: [] }))), /Belum ada promo untuk toko ini di Aturan Promo\. Tanyakan ke kantor/);
     assert.match(isi(susunJawaban("promo_lain", bahan({ promo: [], barang: [], stok: {} }))), /belum terbaca/);
+    const luring = { program: [{ nama: "PRG", kode: ["A"], ambang: 48, manfaat: "Diskon 5%" }], stok: { A: 4, B: null } };
+    assert.match(isi(susunJawaban("promo_lain", bahan(luring))), /Tambah .* untuk mendapat Diskon 5%/);
+    const belumBaca = susunJawaban("promo_lain", bahan({ ...luring, promo: null })); assert.doesNotMatch(isi(belumBaca) + belumBaca.tawaran?.alasan, /Tambah|Diskon|syarat promonya/);
     const ngawur = susunJawaban("promo_lain", bahan({ stok: { A: Number.NaN, B: null }, program: [{ nama: "PRG", kode: ["A"], ambang: 24, manfaat: "Diskon 5%" }] })); assert.doesNotMatch(isi(ngawur), /NaN|Tambah/); assert.equal(ngawur.tawaran, null);
     assert.match(isi(susunJawaban("promo_lain", bahan({ promo: [], barang: [barang("A", { tanda: ["promo"] })] }))), /Ada potongan lain di Aturan Promo.*Pastikan syaratnya ke kantor/);
     assert.match(isi(susunJawaban("mahal", bahan())), /BARANG A: Rp 1\.000 per PCS, Rp 12\.000 per KRT isi 12\..*Promo yang berlaku: Potongan 5%: Beli 3 karton, sampai 31\/12\/2026\./);

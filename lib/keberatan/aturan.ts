@@ -72,7 +72,7 @@ export function susunJawaban(kode: KodeKeberatan, d: Bahan): Jawaban {
         return { data: [...belumDicek, ...(kecil ? [`Order paling kecil: ${n} barang${kecil.tanpaHarga ? ", harganya belum lengkap" : `, ${rupiah(kecil.nilai)}`}.`, "Kalau masih terlalu besar, dahulukan barang yang paling cepat habis."] : keadaan), ...lebihDulu], tawaran: kecil }; }
     if (kode === "kurang_laku") { const data = [...(rutin.length ? [`Yang rutin dibeli toko ini: ${nama(rutin)}.`] : []), ...(lama.length ? [`Sudah lama tidak dibeli: ${nama(lama)}.`] : []), ...palingLama, ...belumDicek];
         return { data: data.length ? data : keadaan, tawaran: tawar(pilihan.ideal, "Tawarkan barang yang memang cepat habis di toko ini.") }; }
-    if (kode === "promo_lain") { const p = pilihan.promo;
+    if (kode === "promo_lain") { const p = d.promo === null ? null : pilihan.promo; // daftar promo belum terbaca: jangan menawarkan jumlah untuk mengejar promo
         return { data: [...kalimatPromo(d), ...(p ? [`Tambah ${teksJumlah(p.tambahan, d.barang.find((b) => b.nama === p.barang)?.satuan ?? [])} ${p.barang} untuk mendapat ${p.manfaat} (${p.program}). Tambahannya habis dalam sekitar ${p.hari} hari.`] : []), ...belumDicek],
             tawaran: p ? tawar(p, "Jumlah ini memenuhi syarat promonya.", false) : tawar(pilihan.ideal, "Tawarkan sesuai kebutuhan toko.") }; }
     const pernah = d.barang.filter((b) => b.terakhirBeli), baru = d.barang.filter((b) => !b.terakhirBeli && b.tanda.includes("item_super")), akhir = pernah.map((b) => b.terakhirBeli).sort().at(-1);
