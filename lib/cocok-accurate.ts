@@ -5,7 +5,8 @@
  *   jumlah dibaca ulang tanpa saringan tanggal, jadi "cocok" hanya dikatakan bila jumlahnya memang sama.
  * Caller: app/api/cron/webhook-backfill (ikut `?hantu=sisa` tiap hari; `?hantu=semua` jalan sendiri). Uji: ./cocok-accurate-pg.test.ts.
  * Dependensi: lib/sync (AccuratePaginator, upsert*ById), db/schema. Main Functions: cocokkanAccurate.
- * Side Effects: HTTP baca ke Accurate; baris cache yang terbukti tiada dibuang, yang belum ada atau berubah diisi. Tidak menulis ke Accurate.
+ * Side Effects: HTTP baca ke Accurate; baris cache yang terbukti tiada dibuang, yang belum ada atau berubah diisi. Tidak menulis ke Accurate,
+ *   kecuali pelanggan terlindungi yang ikut diisi dengan batas tercentang: batasnya dilepas (lepasTerlindungi, owner 19 Nov 2026), sama dengan jalur webhook. `cekSaja` tidak pernah.
  */
 import { inArray, sql } from "drizzle-orm";
 import { customer, item, salesInvoiceCache, salesReturnCache } from "@/db/schema";
