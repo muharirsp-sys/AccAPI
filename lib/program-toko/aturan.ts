@@ -108,7 +108,7 @@ export function uraiProgram(v: unknown): { isi: IsianProgram } | { error: string
     return { isi: { ...isi, buktiMinta: "", tiapBulan: false, target, satuan: x.satuan as Satuan } };
 }
 
-export const jumlah = (n: number, s: Satuan) => { const t = (s === "RP" ? Math.round(n) : Math.round(n * 100) / 100).toLocaleString("id-ID"); return s === "RP" ? `Rp ${t}` : `${t} ${s === "KRT" ? "karton" : "satuan terkecil"}`; };
+export const jumlah = (n: number, s: Satuan) => { const t = (s === "RP" ? Math.round(n) : Math.round(n * 100) / 100).toLocaleString("id-ID"); return s === "RP" ? `Rp\u00a0${t}` : `${t} ${s === "KRT" ? "karton" : "satuan terkecil"}`; };
 
 // ---- promo potongan yang berlaku untuk satu toko
 export type AturanPromo = { surat: string; label: string; barang: string; pelanggan: string; dari: string | null; sampai: string | null; batas: number; satuan: string; jenis: string; nilai: string; unitBonus: string; channel: string; outletList: string; outletListMode: string; poPertama: boolean };

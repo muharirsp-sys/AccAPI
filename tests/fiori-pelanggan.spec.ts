@@ -43,13 +43,14 @@ async function buka(page: Page, alamat = "/pelanggan", o: { izin?: string[]; div
         if (q.has("hasil")) return r.fulfill(json({ ok: true, ...HASIL }));
         if (q.has("principal")) return r.fulfill(json({ ok: true, rows: ["ALFA", "BETA", "GAMMA"] }));
         if (q.has("q")) return r.fulfill(json({ ok: true, rows: q.get("q") === "melati" ? [{ no: "C-1-AL", nama: "TOKO MELATI", alamat: "Jl. Contoh 1", kategori: "TT", divisi: ["ALFA", "BETA"] }] : [] }));
-        if (q.has("no")) return o.toko === null ? r.fulfill(json({ ok: false, error: "Toko tidak ditemukan di divisi yang boleh Anda lihat." }, 404)) : r.fulfill(json({ ok: true, toko: { ...TOKO, ...o.toko } }));
+        if (q.has("no")) return o.toko === null ? r.fulfill(json({ ok: false, error: "Toko tidak ditemukan di divisi yang boleh Anda lihat." }, 404)) : r.fulfill(json({ ok: true, toko: { ...TOKO, ...o.toko }, program: PROGRAM }));
         if (q.has("daftar")) return r.fulfill(json({ ok: true, ...TINDAK, divisi: q.get("daftar") }));
         return r.fulfill(json({ ok: true, izin: o.izin ?? SEMUA, divisi: o.divisi ?? ["ALFA", "BETA"], sampai: "2026-12-22" }));
     });
     await page.goto(alamat, NAV); await expect(page.getByRole("heading", { level: 1 })).toBeVisible(MUAT);
     return kirim;
 }
+const PROGRAM = [{ id: "p1", nomor: "PRG-2026-00001", jenis: "pembelian", principal: "ALFA", nama: "Target belanja akhir tahun", sampai: "2026-12-31", target: 5_000_000, satuan: "RP", jumlahBarang: 0, toko: { status: "kurang", realisasi: 3_250_000, barangDibeli: 0, pertama: null, tanpaIsi: 0 } }];
 const muat = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
 test("cari toko sampai riwayatnya: kondisi, sebab, nota per divisi, barang yang berhenti, kunjungan, dan peluang", async ({ page }) => {
@@ -64,7 +65,7 @@ test("cari toko sampai riwayatnya: kondisi, sebab, nota per divisi, barang yang 
     await expect(page.locator("#barang").getByRole("table", { name: /Biasa dibeli, sekarang tidak/ })).toContainText("SABUN CONTOH"); await expect(page.locator("#barang").getByRole("table", { name: /Masih dibeli/ })).toContainText("KONDISIONER CONTOH");
     await expect(page.getByRole("list", { name: "Jadwal" }).getByRole("listitem").filter({ hasText: "SALES A" })).toHaveText("SALES ASeninALFAminggu genap, 2 kali sebulan"); await expect(page.locator("#kunjungan").getByText("Stok masih banyak")).toBeVisible();
     await expect(page.locator("#peluang").getByText("Diusulkan PETUGAS A: Cocok untuk vitamin rambut")).toBeVisible(); expect(await muat(page)).toBe(true);
-    await page.screenshot({ path: "test-results/pelanggan-toko.png", fullPage: true });
+    await expect(page.getByRole("list", { name: "Program toko" })).toContainText("kurang Rp 1.750.000"); await page.screenshot({ path: "test-results/pelanggan-toko.png", fullPage: true });
     await page.goBack(); await expect(page.getByLabel("Nama atau kode toko")).toHaveValue("melati", MUAT);
 });
 test("catatan lapangan: nomor telepon ditolak di layar, sumber wajib, tersimpan, dan bisa ditarik", async ({ page }) => {

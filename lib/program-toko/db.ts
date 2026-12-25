@@ -170,8 +170,8 @@ export async function buatProgram(isi: IsianProgram, a: Pelaku, kini = new Date(
         if (asing.length) return tolak(400, `${asing.length} kode barang tidak ditemukan: ${sebut(asing)}.`);
         const t = await cariPeserta(isi.toko, isi.principal, tx);
         if ("galat" in t) return t;
-        const [{ n }] = await baca<{ n: number }>(sql`SELECT coalesce(max(substr(nomor, 10)::int), 0)::int AS n FROM program_toko WHERE nomor LIKE ${`${awalan}%`}`, tx), nomor = `${awalan}${String(n + 1).padStart(5, "0")}`, { toko: _toko, ...kolom } = isi;
-        await tx.insert(PT).values({ ...kolom, nomor, dibuatId: a.id, dibuatNama: a.nama, dibuatPada: kini });
+        const [{ n }] = await baca<{ n: number }>(sql`SELECT coalesce(max(substr(nomor, 10)::int), 0)::int AS n FROM program_toko WHERE nomor LIKE ${`${awalan}%`}`, tx), nomor = `${awalan}${String(n + 1).padStart(5, "0")}`;
+        await tx.insert(PT).values({ ...isi, nomor, dibuatId: a.id, dibuatNama: a.nama, dibuatPada: kini });
         await tx.insert(PP).values(t.toko.map((x) => ({ programId: isi.id, kodeToko: x.kode, nama: x.nama, ditambahPada: kini })));
         await catat(tx, isi.id, "", "dibuat", `${t.toko.length} toko.`, a, kini);
         return { id: isi.id, nomor, toko: t.toko.length };

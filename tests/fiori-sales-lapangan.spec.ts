@@ -8,10 +8,10 @@ const json = (body: unknown, status = 200) => ({ status, contentType: "applicati
 const NAV = { timeout: 60_000 } as const;
 const HARI_INI = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" }).format(new Date());
 const toko = (kode: string, x: Record<string, unknown> = {}) => ({ salesCode: "S-01", custCode: kode, custName: `PELANGGAN ${kode}`, principle: "CABANG A", alamat: "JL. CONTOH 1", lat: null, lng: null, nota: 0, sisa: 0, lewatTempo: 0,
-    terakhirBeli: "2026-12-01", rataBeli: 250000, repeat: false, turun: null, ...x });
+    terakhirBeli: "2026-12-01", rataBeli: 250000, repeat: false, turun: null, program: 0, ...x });
 const BERANDA = { sales: true, tanggal: HARI_INI, salesCode: "S-01", salesName: "SALES A", menggantikan: [{ salesName: "SALES B", sampai: HARI_INI }],
     hariIni: { total: 15, dikunjungi: 4, order: 3, tidakOrder: 1, cekOutlet: 0, nota: 6, sisa: 8450000, lewatTempo: 2, notaTerbaca: true },
-    berikutnya: [{ ...toko("C-01", { nota: 2, sisa: 3000000, repeat: true, lat: -5.1477, lng: 119.4327 }), selesai: false, itemSuper: 3 }],
+    berikutnya: [{ ...toko("C-01", { nota: 2, sisa: 3000000, repeat: true, program: 2, lat: -5.1477, lng: 119.4327 }), selesai: false, itemSuper: 3 }],
     besok: { tanggal: "2026-12-26", toko: Array.from({ length: 9 }, (_, i) => toko(`C-1${i}`, i === 7 ? { nota: 1, sisa: 100000, lewatTempo: 1 } : i === 3 ? { turun: 45 } : {})) },
     target: { nyata: { value: 60000000, ao: 90, ec: 120 }, target: { value: 100000000, ao: 120, ec: null }, laju: { value: 86.7, ao: 108.3, ec: null }, status: { value: "perhatian", ao: "sesuai", ec: "belum" }, targetJks: true, sampai: "2026-12-22", jam: "14.10", tuntas: "2026-12-21", hari: { lewat: 18, total: 26 } } };
 const kinerja = (kode: string, x: Record<string, unknown> = {}) => ({ salesCode: kode, salesName: `SALES ${kode}`, spvName: "SPV A", principle: "CABANG A", nyata: { value: 50000000, ao: 80, ec: 100 }, nyataTuntas: { value: 45000000, ao: 76, ec: 95 }, target: { value: 100000000, ao: 100, ec: 200 }, hari: { lewat: 18, total: 26 },
@@ -57,7 +57,7 @@ test("Beranda Sales: rute, tagihan, toko berikutnya, target kosong bukan nol, ru
     const main = page.locator("main");
     await expect(main.getByText("4 / 15")).toBeVisible(NAV);
     await expect(main.getByText("Anda menggantikan SALES B")).toBeVisible();
-    const b = main.getByRole("article", { name: "Toko berikutnya" });
+    const b = main.getByRole("article", { name: "Toko berikutnya" }); await expect(b).toContainText("2 program");
     await expect(b.getByRole("link", { name: "Check-in" })).toHaveAttribute("href", `/form-kontrol/visit/C-01?salesCode=S-01&principle=CABANG+A&date=${HARI_INI}`);
     await expect(b.getByRole("link", { name: "Navigasi" })).toHaveAttribute("href", /destination=-5\.147700,119\.432700/);
     await expect(b.getByText(/3 item super/)).toBeVisible();

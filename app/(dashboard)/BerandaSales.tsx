@@ -49,7 +49,7 @@ function KetToko({ t }: { t: TokoRute }) {
     return <span className="fi-small fi-muted" style={{ display: "block" }}>{bagian.join(" · ")}</span>;
 }
 const Tanda = ({ t }: { t: TokoRute }) => <>{(t.lewatTempo ?? 0) > 0 && <StatusBadge tone="neg">{t.lewatTempo} nota lewat tempo</StatusBadge>}{t.repeat && <StatusBadge tone="info">Waktunya beli lagi</StatusBadge>}
-    {t.turun !== null && <StatusBadge tone="warn">Turun {t.turun}%</StatusBadge>}</>;
+    {t.turun !== null && <StatusBadge tone="warn">Turun {t.turun}%</StatusBadge>}{t.program > 0 && <StatusBadge tone="warn">{t.program} program</StatusBadge>}</>;
 
 export default function BerandaSales() {
     const [load, ulang] = useLoad(useCallback(async (): Promise<Load<Data | null>> => {
