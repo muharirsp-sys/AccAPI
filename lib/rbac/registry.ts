@@ -131,6 +131,9 @@ export const PERMISSION_REGISTRY = {
     // Kewajiban program per toko (owner Q1092, Q217, Q1018): lihat = program di divisi tugasnya (SPV, SM); kelola = Admin Promo, membuat program dan pesertanya; periksa = menerima atau
     //   menolak bukti (bukan yang mengirimnya). Sales mengirim bukti dari kunjungannya tanpa izin tambahan. Aturan lengkap: lib/program-toko/aturan.ts.
     program_toko: ["lihat", "kelola", "periksa"],
+    // Materi jualan (owner Q61): tulis = menyusun jawaban keberatan toko dari materi principal; sahkan = menerima, menolak, atau mencabut (bukan penulisnya).
+    //   Sales membaca materi principalnya dari layar kunjungan tanpa izin tambahan. Aturan lengkap: lib/keberatan/aturan.ts.
+    materi_jualan: ["tulis", "sahkan"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

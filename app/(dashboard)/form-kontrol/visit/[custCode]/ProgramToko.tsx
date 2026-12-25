@@ -5,7 +5,7 @@
  */
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button, MessageStrip } from "@/components/fiori/core";
 import { FormField, useLoad } from "@/components/fiori/interactive";
 import { LencanaProgram, URL_PROGRAM, teksBulan, teksRealisasi } from "@/app/(dashboard)/program-toko/bersama";
@@ -19,10 +19,12 @@ type Kunci = { salesCode: string; custCode: string; principle: string; date: str
 type Isi = { rows: ProgramDiToko[]; promo: PromoToko[] };
 const BARIS = { borderTop: "1px solid var(--line)", paddingTop: 8 };
 
-export function ProgramToko({ kunci, salesName, custName, sudahCheckin, terkunci }: { kunci: Kunci; salesName: string; custName: string; sudahCheckin: boolean; terkunci?: string }) {
+/** `onPromo` = promo yang berlaku untuk toko ini, dipakai JawabKeberatan supaya tidak dibaca dua kali. */
+export function ProgramToko({ kunci, salesName, custName, sudahCheckin, terkunci, onPromo }: { kunci: Kunci; salesName: string; custName: string; sudahCheckin: boolean; terkunci?: string; onPromo?: (promo: PromoToko[]) => void }) {
     const { salesCode, custCode, principle, date } = kunci;
     const [load, ulang] = useLoad(useCallback(() => bacaFk<Isi>(`${URL_PROGRAM}?${new URLSearchParams({ salesCode, custCode, principle, date })}`, (d) => d as unknown as Isi), [salesCode, custCode, principle, date]), { pertahankan: true });
     const [x, setX] = useState<{ id: string; programId: string; fotoUrl: string; keterangan: string } | null>(null), [galat, setGalat] = useState(""), [kabar, setKabar] = useState(""), [sibuk, setSibuk] = useState(false), d = load.data;
+    useEffect(() => { if (d) onPromo?.(d.promo); }, [d, onPromo]);
     if (!d) return load.status !== "galat" ? null : (
         <section className="fi-panel grid gap-2" aria-labelledby="judul-program">
             <h2 className="fi-title-3" id="judul-program">Program toko ini</h2>

@@ -247,7 +247,7 @@ export default function TabAo({ scope }: { scope: Scope }) {
     useEffect(() => {
         if (!siapRute?.length) return;
         // Halaman rute ikut disiapkan: jalan pulang dari kunjungan yang dibuka dari salinan.
-        siapkanLuring(["/api/form-kontrol/reasons", "/form-kontrol", "/form-kontrol?tab=ao", ...siapRute.flatMap((r) => {
+        siapkanLuring(["/api/form-kontrol/reasons", "/form-kontrol", "/form-kontrol?tab=ao", `/api/form-kontrol/keberatan?${new URLSearchParams({ salesCode, principle, date: tanggal })}`, ...siapRute.flatMap((r) => {
             const p = new URLSearchParams({ salesCode, custCode: r.custCode, principle, date: tanggal });
             return [urlKunjungan({ salesCode, custCode: r.custCode, principle, date: tanggal }), `/api/form-kontrol/visit?${p}`, `/api/form-kontrol/stok?${p}`,
                 `/api/form-kontrol/item-super/saran?${p}`, `/api/form-kontrol/nota?${new URLSearchParams({ salesCode, custCode: r.custCode, principle })}&sumber=sinkron`];

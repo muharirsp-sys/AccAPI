@@ -1,6 +1,6 @@
 /*
  * Tujuan: Tombol + hasil penjelasan SuPer AI. Dipanggil hanya saat ditekan; tanpa AI, penjelasan aturan tetap tampil.
- * Caller: visit/[custCode]/Kunjungan.tsx (saran order), tabs/TabKinerja.tsx (diagnosis). Dependensi: POST /api/form-kontrol/super-ai. Main Functions: SuperAi.
+ * Caller: visit/[custCode]/Kunjungan.tsx (saran order), visit/[custCode]/JawabKeberatan.tsx (cara bicara), tabs/TabKinerja.tsx (diagnosis). Dependensi: POST /api/form-kontrol/super-ai. Main Functions: SuperAi.
  * Side Effects: POST saat ditekan.
  */
 "use client";

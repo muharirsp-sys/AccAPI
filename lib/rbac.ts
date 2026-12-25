@@ -15,6 +15,7 @@ import { IZIN_RETUR } from "./retur/aturan";
 import { IZIN_STOK_HALAMAN } from "./stok/aturan";
 import { IZIN_KREDIT_HALAMAN } from "./kredit/aturan";
 import { IZIN_PT_SEMUA } from "./program-toko/aturan";
+import { IZIN_MJ_SEMUA } from "./keberatan/aturan";
 import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
 import type { PermissionModule } from "./rbac/registry";
 import { IZIN_HALAMAN as IZIN_LAPORAN_SALES } from "./laporan-sales/kontrak";
@@ -155,6 +156,8 @@ export const permissionActions = [
     "panduan",
     // Pelanggan 360 (P1.6): label saja (registry pelanggan; bukan AppModule).
     "semua_divisi", "sahkan_toko",
+    // Materi Jualan (Q61): label saja (registry materi_jualan; bukan AppModule). `sahkan` dipakai bersama Pusat Barang.
+    "tulis",
     // Pengiriman (Q174-Q190): label saja (registry pengiriman; bukan AppModule). `lihat`, `atur`, `gudang` dipakai bersama modul lain.
     "driver",
     // Pemeriksaan kredit: Admin Collection dan Credit Control (lib/kredit/aturan).
@@ -240,7 +243,8 @@ export const actionLabels: Record<PermissionAction, string> = {
     sahkan_finance: "Setujui Definisi Nilai Uang dan Terbitkan Laporan",
     sahkan_sales: "Setujui Definisi Distribusi dan Aktivitas",
     usul: "Usulkan Barang, Kemasan, dan Ganti Nama",
-    sahkan: "Setujui Identitas Barang dan Mapping (Admin Master)",
+    sahkan: "Setujui (Pusat Barang: identitas barang dan mapping; Materi Jualan: jawaban resmi untuk Sales)",
+    tulis: "Tulis Materi Jualan dari Bahan Principal",
     relasi: "Setujui Katalog dan Hubungan Produk (BD)",
     gudang: "Catat Cek Fisik Kemasan Lama",
     ganti_nama: "Jalankan Ganti Nama di Accurate",
@@ -267,6 +271,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     stok: "Stok",
     kredit: "Pemeriksaan Kredit",
     program_toko: "Program Toko",
+    materi_jualan: "Materi Jualan",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -516,6 +521,8 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/aturan-promo", module: "summary", action: "view" },
     // Kewajiban program per toko (Q1092): isinya menurut divisi dan izin akun (API).
     { prefix: "/program-toko", module: "users", action: "manage", anyOf: IZIN_PT_SEMUA },
+    // Materi jualan (Q61): penulis dan pengesah; Sales membacanya dari layar kunjungan.
+    { prefix: "/materi-jualan", module: "users", action: "manage", anyOf: IZIN_MJ_SEMUA },
     { prefix: "/persetujuan-promo", module: "summary", action: "view", anyOf: IZIN_LIHAT_PROMO },
     { prefix: "/rekap-promo", module: "summary", action: "view" },
     { prefix: "/normalisasi-diskon", module: "summary", action: "view" },

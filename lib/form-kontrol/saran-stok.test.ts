@@ -57,6 +57,7 @@ test("tiga pilihan: minimum hanya barang utama; promo hanya bila gudang cukup da
     assert.equal(pilihanSaran([b({ stokGudang: null })], stok, 14, program).promo, null);
     assert.equal(pilihanSaran([b({})], stok, 14, [{ ...program[0], ambang: 2400 }]).promo, null);
     assert.deepEqual(pilihanSaran(barang, { A: null, B: null }, 14, program).ideal.jumlah, {});
+    const salahKetik = pilihanSaran(barang, { A: Number.NaN, B: null }, 14, program); assert.deepEqual(salahKetik.ideal.jumlah, {}); assert.equal(salahKetik.promo, null);
 });
 
 test("kunjungan berikutnya dari JKS; luar rute = 14 hari", () => {
