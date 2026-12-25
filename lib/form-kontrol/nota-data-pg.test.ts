@@ -43,6 +43,11 @@ const faktur = (id: number, sisa: number) => ({ id, number: `INV/2612/ND${id}`, 
 const json = (isi: unknown, status = 200) => new Response(JSON.stringify(isi), { status, headers: { "content-type": "application/json" } });
 const palsu = (async (alamat: string | URL) => {
     const u = new URL(String(alamat));
+    // Pencocokan jumlah dokumen sesudah sapuan (lib/cocok-accurate-pg.test.ts yang mengujinya): di sini selalu sama dengan salinan. Semua faktur uji bertanggal 1 Desember.
+    if (u.pathname.endsWith("/list.do") && !u.searchParams.has("outstandingFilter")) {
+        const [dari, tabel] = [u.searchParams.get("filter.transDate.val[0]"), { "sales-invoice": "sales_invoice", "sales-return": "sales_return", customer: "customer", item: "item" }[u.pathname.split("/").at(-2)!]];
+        return json({ s: true, d: [], sp: { page: 1, pageCount: 1, rowCount: dari && dari !== "01/12/2026" ? 0 : (await pool.query(`SELECT count(*)::int AS n FROM ${tabel}`)).rows[0].n } });
+    }
     panggilan.push(u.pathname.split("/").pop()!);
     if (mati) throw new TypeError("fetch failed");
     if (u.pathname.endsWith("/list.do")) {

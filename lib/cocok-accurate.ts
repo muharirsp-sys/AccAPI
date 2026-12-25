@@ -23,10 +23,10 @@ export type JenisCocok = keyof typeof JENIS;
 /** Selisih lebih dari ini = daftar Accurate terpotong atau database lain: penelusuran langsung berhenti tanpa membuang apa pun, dan orang yang memeriksa. */
 const SELISIH_MAKS = 200;
 const BULAN_TERAKHIR = 24;
-/** Sekian dokumen gagal dibaca berturut-turut = Accurate sedang bermasalah: berhenti, dilanjutkan putaran berikutnya. */
+/** Sesudah sekian gagal berturut-turut daftarnya dibaca lagi: bila itu pun gagal, Accurate sedang bermasalah dan jenis itu berhenti. */
 const GAGAL_BERUNTUN_MAKS = 5;
 /** `salinan` dan `accurate` = jumlah seluruh dokumen SESUDAH pencocokan. `dibetulkan` = ada di keduanya, tetapi tanggalnya sudah diubah di Accurate. */
-export type HasilCocok = { salinan: number; accurate: number; dibuang: number[]; diisi: number[]; dibetulkan: number[]; gagal: Array<{ id: number; error: string }>; terlaluBanyak?: true; belumDiperiksa?: number; calon?: { lebih: number[]; kurang: number[] } };
+export type HasilCocok = { salinan: number; accurate: number; dibuang: number[]; diisi: number[]; dibetulkan: number[]; gagal: Array<{ id: number; error: string }>; terlaluBanyak?: true; calon?: { lebih: number[]; kurang: number[] } };
 
 const tidur = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const rentang = (jalur: string, dari: string, sampai: string) => `${jalur}?filter.transDate.op=BETWEEN&filter.transDate.val%5B0%5D=${encodeURIComponent(dari)}&filter.transDate.val%5B1%5D=${encodeURIComponent(sampai)}`;
@@ -46,12 +46,15 @@ export async function cocokkanJenis(jenis: JenisCocok, creds: AccurateCredential
     const { jalur, tabel, tanggal, ambil } = JENIS[jenis], tunggu = opsi.tunggu ?? tidur;
     const lebih: number[] = [], kurang: number[] = [];
     const bandingkan = (cache: readonly number[], acc: ReadonlySet<number>) => { const c = new Set(cache); lebih.push(...cache.filter((id) => !acc.has(id))); kurang.push(...[...acc].filter((id) => !c.has(id))); };
-    const banyak = () => lebih.length + kurang.length > SELISIH_MAKS;
+    // Dokumen yang tanggalnya diubah di Accurate muncul di keduanya: "lebih" di tanggal lama dan "kurang" di tanggal baru.
+    const semua = () => [...new Set([...lebih, ...kurang])], banyak = () => semua().length > SELISIH_MAKS;
     if (tanggal) {
         const t = tabel as typeof salesInvoiceCache;
         const perHari = (await db.execute(sql`SELECT trans_date AS tgl, count(*)::int AS n FROM ${t} WHERE trans_date ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' GROUP BY 1`)).rows as Array<{ tgl: string; n: number }>;
         const hari = new Map(perHari.map((r) => [r.tgl, r.n])), perBulan = new Map<string, number>();
         for (const r of perHari) perBulan.set(r.tgl.slice(6) + r.tgl.slice(3, 5), (perBulan.get(r.tgl.slice(6) + r.tgl.slice(3, 5)) ?? 0) + r.n);
+        // Tanpa tanggal yang sah tidak bisa ditelusuri per bulan: langsung ditanyakan satu per satu.
+        lebih.push(...(await db.select({ id: t.id }).from(t).where(sql`${t.transDate} IS NULL OR ${t.transDate} !~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$'`).limit(SELISIH_MAKS + 1)).map((r) => r.id));
         // Bulan yang ada di salinan, ditambah BULAN_TERAKHIR walau di salinan masih kosong. Dokumen di luar itu tetap ketahuan dari jumlah totalnya.
         const [y, m] = hariIniWita().split("-").map(Number), terakhir = Array.from({ length: BULAN_TERAKHIR }, (_, i) => new Date(Date.UTC(y, m - 1 - i, 1)).toISOString().slice(0, 7).replace("-", ""));
         telusur: for (const ym of [...new Set([...perBulan.keys(), ...terakhir])].sort()) {
@@ -69,22 +72,31 @@ export async function cocokkanJenis(jenis: JenisCocok, creds: AccurateCredential
         const ids = (await db.select({ id: tabel.id }).from(tabel)).map((r) => r.id);
         if (ids.length !== await jumlah(jalur, creds, tunggu)) bandingkan(ids, await daftarId(jalur, creds, tunggu));
     }
-    // Tanggal dokumen yang diubah di Accurate muncul dua kali: "lebih" di tanggal lama dan "kurang" di tanggal baru.
-    const calon = [...new Set([...lebih, ...kurang])], gagal: HasilCocok["gagal"] = [], total = async () => ({ salinan: (await db.select({ n: sql<number>`count(*)::int` }).from(tabel))[0].n, accurate: await jumlah(jalur, creds, tunggu) });
-    const kosong = { dibuang: [], diisi: [], dibetulkan: [], gagal };
+    const calon = semua(), total = async () => ({ salinan: (await db.select({ n: sql<number>`count(*)::int` }).from(tabel))[0].n, accurate: await jumlah(jalur, creds, tunggu) });
+    const kosong = { dibuang: [], diisi: [], dibetulkan: [], gagal: [] };
     if (banyak()) return { ...await total(), ...kosong, terlaluBanyak: true };
     if (opsi.cekSaja) return { ...await total(), ...kosong, calon: { lebih, kurang } };
-    let diperiksa = 0;
-    for (let beruntun = 0; diperiksa < calon.length && beruntun < GAGAL_BERUNTUN_MAKS; diperiksa++) {
-        const id = calon[diperiksa];
-        try { await ambil(id, creds); beruntun = 0; }
-        catch (e) { if (e instanceof AccurateInvoiceGoneError) beruntun = 0; else { beruntun++; gagal.push({ id, error: e instanceof Error ? e.message : String(e) }); } }
-        await tunggu(150);
-    }
+    const periksa = async (antre: readonly number[]) => {
+        const gagal: HasilCocok["gagal"] = []; let beruntun = 0;
+        for (const id of antre) {
+            const e = await ambil(id, creds).then(() => null, (x: unknown) => (x instanceof AccurateInvoiceGoneError ? null : x ?? "gagal"));
+            await tunggu(150);
+            if (e === null) { beruntun = 0; continue; }
+            gagal.push({ id, error: e instanceof Error ? e.message : String(e) });
+            if (++beruntun % GAGAL_BERUNTUN_MAKS === 0) await jumlah(jalur, creds, tunggu);
+        }
+        return gagal;
+    };
+    // HTTP 429 dan gangguan sesaat: yang gagal dicoba sekali lagi.
+    let gagal = await periksa(calon);
+    if (gagal.length) { await tunggu(10_000); gagal = await periksa(gagal.map((g) => g.id)); }
     // Dibaca dari cache, bukan dari jawaban per dokumen: yang dilaporkan "dibuang" memang sudah tidak ada.
-    const beres = calon.slice(0, diperiksa).filter((id) => !gagal.some((g) => g.id === id)), ada = new Set(beres.length ? (await db.select({ id: tabel.id }).from(tabel).where(inArray(tabel.id, beres))).map((r) => r.id) : []);
+    const beres = calon.filter((id) => !gagal.some((g) => g.id === id)), ada = new Set(beres.length ? (await db.select({ id: tabel.id }).from(tabel).where(inArray(tabel.id, beres))).map((r) => r.id) : []);
     const pindah = new Set(lebih.filter((id) => kurang.includes(id)));
-    return { ...await total(), dibuang: beres.filter((id) => !ada.has(id) && lebih.includes(id)), diisi: beres.filter((id) => ada.has(id) && kurang.includes(id) && !pindah.has(id)), dibetulkan: beres.filter((id) => ada.has(id) && pindah.has(id)), gagal, ...(diperiksa < calon.length && { belumDiperiksa: calon.length - diperiksa }) };
+    // Dokumen yang baru dibuat bisa belum sampai lewat webhook: jumlah yang masih berbeda dibaca sekali lagi.
+    let akhir = await total();
+    if (akhir.salinan !== akhir.accurate) { await tunggu(60_000); akhir = await total(); }
+    return { ...akhir, dibuang: beres.filter((id) => !ada.has(id) && lebih.includes(id)), diisi: beres.filter((id) => ada.has(id) && kurang.includes(id) && !pindah.has(id)), dibetulkan: beres.filter((id) => ada.has(id) && pindah.has(id)), gagal };
 }
 
 /** Keempat jenis berurutan. Satu jenis yang gagal dibaca tidak menghentikan yang lain. `cocok` = semuanya terbaca, tidak ada yang gagal, dan jumlah akhirnya sama. */
@@ -96,9 +108,9 @@ export async function cocokkanAccurate(creds: AccurateCredentials, opsi: { cekSa
     for (const j of Object.keys(JENIS) as JenisCocok[]) {
         try {
             const h = jenis[j] = await cocokkanJenis(j, creds, opsi);
-            const sama = h.salinan === h.accurate && !h.gagal.length && !h.terlaluBanyak && !h.belumDiperiksa && !h.calon?.lebih.length && !h.calon?.kurang.length, ubah = h.dibuang.length + h.diisi.length + h.dibetulkan.length;
+            const sama = h.salinan === h.accurate && !h.gagal.length && !h.terlaluBanyak && !h.calon?.lebih.length && !h.calon?.kurang.length, ubah = h.dibuang.length + h.diisi.length + h.dibetulkan.length;
             if (!sama) cocok = false;
-            if (!sama || ubah) (sama ? console.log : console.error)(`[cocok] ${j}: salinan ${h.salinan}, Accurate ${h.accurate}, dibuang ${h.dibuang.length}, diisi ${h.diisi.length}, dibetulkan ${h.dibetulkan.length}, gagal ${h.gagal.length}${h.belumDiperiksa ? `, belum diperiksa ${h.belumDiperiksa}` : ""}${h.terlaluBanyak ? `, DIHENTIKAN: selisih lebih dari ${SELISIH_MAKS} dokumen` : ""}`);
+            if (!sama || ubah) (sama ? console.log : console.error)(`[cocok] ${j}: salinan ${h.salinan}, Accurate ${h.accurate}, dibuang ${h.dibuang.length}, diisi ${h.diisi.length}, dibetulkan ${h.dibetulkan.length}, gagal ${h.gagal.length}${h.terlaluBanyak ? `, DIHENTIKAN: selisih lebih dari ${SELISIH_MAKS} dokumen` : ""}`);
         } catch (e) { cocok = false; jenis[j] = { error: e instanceof Error ? e.message : String(e) }; console.error(`[cocok] ${j} gagal: ${jenis[j].error}`); }
     }
     return { cocok, jenis };
