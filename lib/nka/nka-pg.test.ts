@@ -110,6 +110,11 @@ test("transaksi baru terbaca sesudah hubungannya disahkan orang lain, dan petuga
     assert.equal((await ganti("Gudang Lain", "Jalan Contoh", { nama: "GUDANG CONTOH", alamat: "Jalan Contoh" })).kode, 409);
     await ok(ganti("Gudang Lain", "Jalan Baru", { nama: "GUDANG CONTOH", alamat: "Jalan Baru" })); assert.deepEqual(await kini(), ["GUDANG LAIN", "menunggu", null]);
     assert.equal((await sahkan("dua", GUDANG)).kode, 403, "yang mengganti nama tidak mengesahkannya sendiri"); await ok(sahkan("sm", GUDANG)); assert.deepEqual(await kini(), ["GUDANG LAIN", "sah", 2]);
+    // Penghubungnya tetap tercatat sesudah orang lain mengganti nama, jadi ia tidak bisa mengesahkan pilihannya sendiri.
+    const T = randomUUID(); await ok(post("dua", { titik: { akunId: LAIN1, jenis: "gudang", kodeToko: "C-E04", titik: [{ id: T, nama: "Gudang Uji" }] } })); await ok(post("spv", { ubahTitik: { id: T, nama: "Gudang Uji Dua", alamat: "", semula: { nama: "GUDANG UJI", alamat: "" } } }));
+    assert.equal((await sahkan("dua", T)).kode, 403); const [x] = await q(`SELECT dibuat_id, ganti_id FROM nka_hubungan WHERE titik_id = $1 AND status = 'menunggu'`, [T]); assert.deepEqual(x, { dibuat_id: "dua", ganti_id: "spv" });
+    for (const o of ["dua", "spv"]) await assert.rejects(q(`UPDATE nka_hubungan SET status = 'sah', diputus_id = $2, diputus_nama = 'X', diputus_pada = now() WHERE titik_id = $1 AND status = 'menunggu'`, [T, o]), /nka_hubungan_putus/);
+    await ok(sahkan("sm", T)); await ok(post("spv", { ubahTitik: { id: T, tutup: true, alasan: "Selesai diuji" } }));
     assert.equal((await post("sm", { hubungan: { ids: Array.from({ length: 1001 }, () => randomUUID()), aksi: "sahkan" } })).kode, 400, "tidak ada yang dipotong diam-diam");
 });
 
@@ -140,6 +145,14 @@ test("outlet: gudang pemasok disahkan, temuan beres hanya sesudah dicek ulang, d
         assert.equal((await q(`SELECT 1 FROM nka_hubungan h JOIN nka_titik t ON t.id = h.gudang_id AND NOT t.aktif WHERE h.status IN ('menunggu', 'sah')`)).length, 0, `jeda ${i} ms`);
         await ok(post("spv", { ubahTitik: { id: o, tutup: true, alasan: "Selesai diuji" } }));
     }
+    // Ganti nama outlet selagi gudang pemasoknya sedang ditutup: menunggu gudangnya dulu, belum memegang hubungannya, jadi keduanya tidak saling mengunci.
+    const c = await pool.connect();
+    try {
+        await c.query("BEGIN"); await c.query(`SELECT 1 FROM nka_titik WHERE id = $1 FOR UPDATE`, [GUDANG]);
+        const ganti = post("spv", { ubahTitik: { id: OUT1, nama: "Outlet Satu Baru", alamat: "", semula: { nama: "OUTLET SATU", alamat: "" } } }); await new Promise((s) => setTimeout(s, 400));
+        assert.equal((await c.query(`SELECT 1 FROM nka_hubungan WHERE titik_id = $1 AND status IN ('menunggu', 'sah') FOR UPDATE NOWAIT`, [OUT1])).rowCount, 1);
+        await c.query("ROLLBACK"); await ok(ganti);
+    } finally { c.release(); }
 });
 
 test("listing: peluang dari jaringan lain, hasil berdokumen, dipantau dari faktur, dan tidak menimpa perubahan orang lain", { skip }, async () => {

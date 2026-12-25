@@ -40,7 +40,7 @@ export default function Nka({ akunAwal }: { akunAwal: string | null }) {
             {buka.jenis === "cek" ? titik && <Cek titik={titik} principal={r.principal} onIsi={onIsi} onSelesai={selesai} />
                 : !pilihan ? pil.status === "galat" ? <ErrorState title="Isian belum bisa dibuka" message={pil.error} onRetry={ulangPil} /> : <Skeleton rows={4} label="Memuat isian" />
                     : buka.jenis === "titik" ? <TambahTitik r={r} pilihan={pilihan} onIsi={onIsi} onSelesai={selesai} /> : <BuatUrusan r={r} pilihan={pilihan} awal={buka} onIsi={onIsi} onSelesai={selesai} />}
-            {buang && <ConfirmDialog open onClose={() => setBuang(false)} tone="negative" title="Buang isian yang belum disimpan?" confirmLabel="Buang isian" cancelLabel="Lanjut mengisi" onConfirm={() => { setBuang(false); setBuka(null); }} facts={[["Akibat", "Yang sudah diisi di layar ini hilang"]]} />}
+            {buang && <ConfirmDialog open onClose={() => setBuang(false)} tone="negative" title="Buang isian yang belum disimpan?" confirmLabel="Buang isian" cancelLabel="Lanjut mengisi" onConfirm={() => { setBuang(false); setBuka(null); ulang(); ulangRinci(); ulangPil(); }} facts={[["Akibat", "Yang sudah diisi di layar ini hilang"]]} />}
         </div>
     );
     const rows = [...d.rows].sort((a, b) => urutPerlu(b) - urutPerlu(a) || a.nama.localeCompare(b.nama, "id"));
@@ -67,7 +67,7 @@ export default function Nka({ akunAwal }: { akunAwal: string | null }) {
                 detail={!pilih ? <EmptyState title="Pilih jaringan toko di daftar" message="Urusan kantor pusat, gudang, dan outletnya tampil di sini." />
                     : r ? <Rincian key={pilih} r={r} lama={rinci.status === "galat" ? rinci.error : undefined} pilihan={pilihan} onBuka={setBuka} onUbah={() => setAkun(r.akun)} onSelesai={selesai} />
                         : rinci.status === "galat" ? <ErrorState title="Jaringan toko belum bisa ditampilkan" message={rinci.error} onRetry={ulangRinci} /> : <div className="px-3"><Skeleton rows={6} label="Memuat jaringan toko" /></div>} />
-            {akun && <IsianAkun semula={akun === "baru" ? null : akun} pj={pilihan?.pj} onTutup={() => setAkun(null)} onSelesai={(id, teks) => { selesai(teks); alamat(id); }} />}
+            {akun && <IsianAkun semula={akun === "baru" ? null : akun} pj={pilihan?.pj} onTutup={() => { setAkun(null); ulang(); }} onSelesai={(id, teks) => { selesai(teks); alamat(id); }} />}
         </div>
     );
 }

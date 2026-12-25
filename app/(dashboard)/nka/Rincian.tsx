@@ -52,8 +52,8 @@ function Hubungan({ r, onSelesai }: { r: Rinci; onSelesai: (teks: string) => voi
                 <ul aria-label="Hubungan menunggu diperiksa" style={UL}>{rows.map(({ h, t, kode }) => (
                     <li key={h.id} className="grid gap-2" style={BARIS}>
                         <span style={{ overflowWrap: "anywhere" }}><b>{t.nama}</b>{kode ? <>{" "}adalah kode <b>{h.label}</b> di Accurate</> : <>{" "}dipasok gudang <b>{h.label}</b></>}</span>
-                        <span className="fi-small" style={{ overflowWrap: "anywhere" }}>{kode && `Di Accurate: ${h.ket || "nama tidak ditemukan"}. `}{t.alamat && `Alamat di sini: ${t.alamat}. `}Dihubungkan {h.dibuatNama}.</span>
-                        {h.milikSaya && r.hak.sahkan && <span className="fi-small fi-muted">Anda yang menghubungkannya, jadi diperiksa orang lain.</span>}
+                        <span className="fi-small" style={{ overflowWrap: "anywhere" }}>{kode && `Di Accurate: ${h.ket || "nama tidak ditemukan"}. `}{t.alamat && `Alamat di sini: ${t.alamat}. `}Dihubungkan {h.dibuatNama}{h.gantiNama && `, namanya diganti ${h.gantiNama}`}.</span>
+                        {h.milikSaya && r.hak.sahkan && <span className="fi-small fi-muted">Anda yang menghubungkannya atau mengganti namanya, jadi diperiksa orang lain.</span>}
                         <div className="fi-btnrow">
                             {r.hak.sahkan && !h.milikSaya && <><Button variant="primary" aria-label={`Sahkan ${t.nama}`} onClick={() => mulai("sahkan", [h.id], t.nama)}>Sahkan</Button><Button aria-label={`Tolak ${t.nama}`} onClick={() => mulai("tolak", [h.id], t.nama)}>Tolak</Button></>}
                             {r.hak.kelola && <Button variant="tertiary" aria-label={`Lepas ${t.nama}`} onClick={() => mulai("lepas", [h.id], t.nama)}>Lepas</Button>}

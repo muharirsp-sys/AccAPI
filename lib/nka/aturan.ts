@@ -63,13 +63,13 @@ export function uraiTitik(v: unknown): { isi: IsianTitik } | { error: string } {
     return { isi };
 }
 
-// ---- hubungan data: yang menghubungkan tidak mengesahkan sendiri
+// ---- hubungan data: yang menghubungkan, dan yang mengganti nama titiknya, tidak mengesahkan sendiri
 export type AksiHubungan = "sahkan" | "tolak" | "lepas";
 export const AKSI_HUBUNGAN: readonly string[] = ["sahkan", "tolak", "lepas"] satisfies AksiHubungan[];
-export function periksaHubungan(h: { status: StatusHubungan; dibuatId: string }, aksi: AksiHubungan, alasan: string, a: { id: string; kelola: boolean; sahkan: boolean }): Tolak | null {
+export function periksaHubungan(h: { status: StatusHubungan; dibuatId: string; gantiId: string | null }, aksi: AksiHubungan, alasan: string, a: { id: string; kelola: boolean; sahkan: boolean }): Tolak | null {
     if (aksi === "lepas" ? h.status !== "menunggu" && h.status !== "sah" : h.status !== "menunggu") return { status: 409, error: "Hubungan ini sudah diputuskan orang lain. Muat ulang layar." };
     if (aksi === "lepas" ? !a.kelola : !a.sahkan) return { status: 403, error: aksi === "lepas" ? "Melepas hubungan hanya untuk pengelola NKA." : "Memeriksa hubungan hanya untuk yang diberi izin mengesahkan." };
-    if (aksi !== "lepas" && h.dibuatId === a.id) return { status: 403, error: "Anda yang menghubungkannya, jadi harus diperiksa orang lain." };
+    if (aksi !== "lepas" && (h.dibuatId === a.id || h.gantiId === a.id)) return { status: 403, error: "Anda yang menghubungkannya atau mengganti namanya, jadi harus diperiksa orang lain." };
     return aksi !== "sahkan" && alasan.length < ALASAN_MIN ? { status: 400, error: `Tulis alasannya, minimal ${ALASAN_MIN} huruf.` } : null;
 }
 

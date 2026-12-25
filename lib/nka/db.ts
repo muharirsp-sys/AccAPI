@@ -23,7 +23,7 @@ import { tulisJejak } from "@/lib/pemulihan/jejak";
 import { pemegangIzin } from "@/lib/pengiriman/db";
 import { divisiRetur } from "@/lib/retur-divisi";
 import { haversineM } from "@/lib/supervisor-review/ringkasan";
-import { ALASAN_MIN, FOTO, HARI, ID, IZIN_NKA, HUBUNGAN_MAKS, NAMA_MAKS, bandingLama, pantauListing, periksaHubungan, periksaUrusan, teks, type AksiHubungan, type AksiUrusan, type IsianAkun, type IsianTitik, type IsianUrusan, type JenisTitik, type JenisUrusan, type Pantauan, type RingkasAkun, type StatusHubungan, type StatusUrusan } from "./aturan";
+import { ALASAN_MIN, FOTO, HARI, ID, IZIN_NKA, HUBUNGAN_MAKS, NAMA_MAKS, bandingLama, pantauListing, periksaHubungan, periksaUrusan, teks, type AksiHubungan, type AksiUrusan, type IsianAkun, type IsianTitik, type IsianUrusan, type JenisTitik, type JenisUrusan, type Pantauan, type RingkasAkun, type StatusUrusan } from "./aturan";
 
 type Tolak = { galat: { status: number; error: string } };
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -106,7 +106,7 @@ export async function daftarAkun(a: Akun, hariIni: string): Promise<{ rows: Bari
 }
 
 // ---- satu jaringan
-export type Hubungan = { id: string; status: "menunggu" | "sah"; label: string; /** nama dan alamat di Accurate, untuk dicocokkan pengesah */ ket: string; dibuatNama: string; milikSaya: boolean };
+export type Hubungan = { id: string; status: "menunggu" | "sah"; label: string; /** nama dan alamat di Accurate, untuk dicocokkan pengesah */ ket: string; dibuatNama: string; /** yang mengganti nama titiknya sesudah dihubungkan */ gantiNama: string | null; milikSaya: boolean };
 export type Beli = { titikId: string; faktur: number; nilai: number; retur: number; nilaiRetur: number; terakhir: string | null; so: number; soDari: string | null; menunggu: number; diterima: number; sebagian: number; gagal: number };
 export type Titik = { id: string; jenis: JenisTitik; nama: string; alamat: string; aktif: boolean; kode: Hubungan | null; gudang: (Hubungan & { gudangId: string }) | null; beli: Beli | null; cekTerakhir: string | null; cekOleh: string | null; /** jauhnya lokasi dua cek terakhir, bila lebih dari 100 m */ lompatM: number | null };
 export type ButirCek = { id: string; sumber: "cek" | "kunjungan"; titikId: string; principal: string; tanggal: string; oleh: string; butir: string; hasil: "sesuai" | "perlu_tindakan"; catatan: string | null; berfoto: boolean };
@@ -117,7 +117,7 @@ export async function rincianAkun(id: string, a: Akun, hariIni: string): Promise
     const [akun] = a.divisi?.length === 0 ? [] : await ringkas(id, a, hariIni);
     if (!akun) return tolak(404, "Jaringan toko tidak ditemukan.");
     const d = a.divisi, awal = `${hariIni.slice(0, 7)}-01`, bulan = hariTeks(awal, hariIni), DIV = P(sql`coalesce(nullif(btrim(i.cabang_faktur), ''), k.divisi)`);
-    const hub = (h: SQL, label: SQL, ket: SQL) => sql`CASE WHEN ${h}.id IS NOT NULL THEN jsonb_build_object('id', ${h}.id, 'status', ${h}.status, 'label', ${label}, 'ket', ${ket}, 'gudangId', ${h}.gudang_id, 'dibuatNama', ${h}.dibuat_nama, 'milikSaya', ${h}.dibuat_id = ${a.id}) END`;
+    const hub = (h: SQL, label: SQL, ket: SQL) => sql`CASE WHEN ${h}.id IS NOT NULL THEN jsonb_build_object('id', ${h}.id, 'status', ${h}.status, 'label', ${label}, 'ket', ${ket}, 'gudangId', ${h}.gudang_id, 'dibuatNama', ${h}.dibuat_nama, 'gantiNama', ${h}.ganti_nama, 'milikSaya', ${a.id} IN (${h}.dibuat_id, coalesce(${h}.ganti_id, ''))) END`;
     type B = Partial<Beli> & { titikId: string };
     const [titik, cek, lokasi, urusan, faktur, retur, so, kirim, terakhir, pantau] = await Promise.all([
         baca<Omit<Titik, "beli" | "cekTerakhir" | "cekOleh" | "lompatM">>(sql`SELECT t.id::text AS id, t.jenis, t.nama, t.alamat, t.aktif, ${hub(sql`k`, sql`k.kode_toko`, sql`(SELECT concat_ws(', ', min(btrim(c.name)), nullif(min(btrim(c.alamat)), '')) FROM customer c WHERE upper(${kodeDasar(sql`c."customerNo"`)}) = k.kode_toko)`)} AS kode, ${hub(sql`g`, sql`(SELECT x.nama FROM nka_titik x WHERE x.id = g.gudang_id)`, sql`''`)} AS gudang FROM nka_titik t
@@ -196,7 +196,7 @@ export async function simpanAkun(isi: IsianAkun, semula: unknown, a: Akun, kini 
         if (kembar) return tolak(409, `Jaringan ${isi.nama} sudah terdaftar.`);
         const banding = lama && bandingLama({ nama: lama.nama, pjId: lama.pjId }, { nama: isi.nama, pjId: isi.pjId }, semula);
         if (banding === "sama") return { id: isi.id };
-        if (banding === "berubah") return tolak(409, BERUBAH);
+        if (banding === "berubah") return tolak(409, semula || lama?.dibuatId !== a.id ? BERUBAH : `Jaringan ini sudah tersimpan dengan nama ${lama.nama}. Tutup isian ini, lalu ubah dari daftarnya.`);
         if (lama) await tx.update(NA).set({ nama: isi.nama, pjId: pj.id, pjNama: pj.nama }).where(eq(NA.id, isi.id));
         else await tx.insert(NA).values({ id: isi.id, nama: isi.nama, pjId: pj.id, pjNama: pj.nama, dibuatId: a.id, dibuatNama: a.nama, dibuatPada: kini });
         await tulisJejak(tx, "nka_akun", isi.id, lama ? "diubah" : "dibuat", a, { nama: isi.nama, pj: pj.nama });
@@ -236,7 +236,7 @@ export const simpanTitik = (isi: IsianTitik, a: Akun, kini = new Date()) => jala
 });
 /**
  * Mengubah nama dan alamat, atau menutup titik. Menutup juga melepas hubungan datanya, supaya kodenya bisa dipakai lagi.
- * Yang disahkan adalah kecocokan namanya, jadi nama baru = hubungannya diajukan lagi atas nama yang mengganti, dan diperiksa orang lain.
+ * Yang disahkan adalah kecocokan namanya, jadi nama baru = hubungannya diajukan lagi, dan diperiksa selain penghubungnya dan yang mengganti namanya.
  */
 export const ubahTitik = (id: string, v: { nama: unknown; alamat: unknown; semula: unknown; tutup: boolean; alasan: unknown }, a: Akun, kini = new Date()) => jalankan(async (tx): Promise<Tolak | { id: string }> => {
     const [t] = await tx.select().from(NT).where(eq(NT.id, id)).for("update"), alasan = teks(v.alasan), nama = teks(v.nama, NAMA_MAKS).toUpperCase(), alamat = teks(v.alamat, 300);
@@ -244,6 +244,8 @@ export const ubahTitik = (id: string, v: { nama: unknown; alamat: unknown; semul
     if (v.tutup) {
         if (alasan.length < ALASAN_MIN) return tolak(400, `Tulis alasannya, minimal ${ALASAN_MIN} huruf.`);
         await tx.update(NT).set({ aktif: false }).where(eq(NT.id, id));
+        // Dikunci berurutan id seperti putusHubungan, supaya mengesahkan banyak sekaligus tidak saling menunggu dengan penutupan ini.
+        await tx.select({ id: NH.id }).from(NH).where(and(sql`(${NH.titikId} = ${id}::uuid OR ${NH.gudangId} = ${id}::uuid)`, inArray(NH.status, ["menunggu", "sah"]))).orderBy(NH.id).for("update");
         await tx.update(NH).set({ status: "dilepas", alasan: `Ditutup: ${alasan}`, diputusId: a.id, diputusNama: a.nama, diputusPada: kini }).where(and(sql`(${NH.titikId} = ${id}::uuid OR ${NH.gudangId} = ${id}::uuid)`, inArray(NH.status, ["menunggu", "sah"])));
     } else {
         if (nama.length < 3) return tolak(400, "Tiap nama minimal 3 huruf.");
@@ -252,8 +254,11 @@ export const ubahTitik = (id: string, v: { nama: unknown; alamat: unknown; semul
         if (banding === "sama") return { id };
         if (banding === "berubah") return tolak(409, BERUBAH);
         await tx.update(NT).set({ nama, alamat }).where(eq(NT.id, id));
+        // Gudang pemasoknya dikunci dulu, sama urutannya dengan yang menutup gudang; terbalik = saling menunggu.
+        const pemasok = nama === t.nama ? [] : (await hubunganHidup(tx, [id])).flatMap((h) => h.gudangId ?? []);
+        if (pemasok.length) await tx.select({ id: NT.id }).from(NT).where(inArray(NT.id, pemasok)).for("share");
         const lama = nama === t.nama ? [] : await tx.update(NH).set({ status: "dilepas", alasan: `Nama diganti menjadi ${nama}`, diputusId: a.id, diputusNama: a.nama, diputusPada: kini }).where(and(eq(NH.titikId, id), inArray(NH.status, ["menunggu", "sah"]))).returning();
-        for (const h of lama) { const baru = { id: randomUUID(), titikId: id, jenis: h.jenis, kodeToko: h.kodeToko, gudangId: h.gudangId, dibuatId: a.id, dibuatNama: a.nama, dibuatPada: kini }; await tx.insert(NH).values(baru); await tulisJejak(tx, "nka_hubungan", baru.id, "dibuat", a, { titikId: id, kodeToko: h.kodeToko, gudangId: h.gudangId, pengganti: h.id }); }
+        for (const h of lama) { const baru = { id: randomUUID(), titikId: id, jenis: h.jenis, kodeToko: h.kodeToko, gudangId: h.gudangId, dibuatId: h.dibuatId, dibuatNama: h.dibuatNama, dibuatPada: kini, gantiId: a.id, gantiNama: a.nama }; await tx.insert(NH).values(baru); await tulisJejak(tx, "nka_hubungan", baru.id, "dibuat", a, { titikId: id, kodeToko: h.kodeToko, gudangId: h.gudangId, pengganti: h.id }); }
     }
     await tulisJejak(tx, "nka_titik", id, v.tutup ? "ditutup" : "diubah", a, v.tutup ? { alasan } : { dari: { nama: t.nama, alamat: t.alamat }, nama, alamat });
     return { id };
@@ -271,7 +276,7 @@ export const putusHubungan = (ids: readonly string[], aksi: AksiHubungan, sebab:
     if (unik.length > HUBUNGAN_MAKS) return tolak(400, `Paling banyak ${HUBUNGAN_MAKS} hubungan sekali simpan.`);
     const rows = unik.length ? await tx.select().from(NH).where(inArray(NH.id, unik)).orderBy(NH.id).for("update") : [];
     if (rows.length === 0 || rows.length !== unik.length) return tolak(404, TIDAK_ADA);
-    for (const h of rows) { const salah = periksaHubungan({ status: h.status as StatusHubungan, dibuatId: h.dibuatId }, aksi, alasan, a); if (salah) return { galat: salah }; }
+    for (const h of rows) { const salah = periksaHubungan(h, aksi, alasan, a); if (salah) return { galat: salah }; }
     await tx.update(NH).set({ status: aksi === "sahkan" ? "sah" : aksi === "tolak" ? "ditolak" : "dilepas", alasan, diputusId: a.id, diputusNama: a.nama, diputusPada: kini }).where(inArray(NH.id, unik));
     for (const h of rows) await tulisJejak(tx, "nka_hubungan", h.id, aksi, a, { titikId: h.titikId, kodeToko: h.kodeToko, gudangId: h.gudangId, semula: h.status, alasan });
     return { jumlah: rows.length };

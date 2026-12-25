@@ -37,12 +37,15 @@ CREATE TABLE IF NOT EXISTS nka_hubungan (
     dibuat_id    text NOT NULL,
     dibuat_nama  text NOT NULL,
     dibuat_pada  timestamptz NOT NULL,
+    -- yang terakhir mengganti nama titiknya sesudah dihubungkan; ia juga tidak boleh mengesahkan
+    ganti_id     text,
+    ganti_nama   text,
     diputus_id   text,
     diputus_nama text,
     diputus_pada timestamptz,
     CONSTRAINT nka_hubungan_isi CHECK ((jenis = 'kode' AND btrim(coalesce(kode_toko, '')) <> '' AND gudang_id IS NULL) OR (jenis = 'gudang' AND kode_toko IS NULL AND gudang_id IS NOT NULL AND gudang_id <> titik_id)),
     CONSTRAINT nka_hubungan_putus CHECK (status IN ('menunggu', 'sah', 'ditolak', 'dilepas') AND (status = 'menunggu') = (diputus_id IS NULL) AND (diputus_id IS NULL) = (diputus_pada IS NULL)
-        AND (status NOT IN ('sah', 'ditolak') OR diputus_id <> dibuat_id) AND (status NOT IN ('ditolak', 'dilepas') OR btrim(alasan) <> ''))
+        AND (status NOT IN ('sah', 'ditolak') OR (diputus_id <> dibuat_id AND diputus_id <> coalesce(ganti_id, ''))) AND (status NOT IN ('ditolak', 'dilepas') OR btrim(alasan) <> ''))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_nka_hubungan_titik ON nka_hubungan (titik_id, jenis) WHERE status IN ('menunggu', 'sah');
 CREATE UNIQUE INDEX IF NOT EXISTS idx_nka_hubungan_kode ON nka_hubungan (kode_toko) WHERE jenis = 'kode' AND status IN ('menunggu', 'sah');

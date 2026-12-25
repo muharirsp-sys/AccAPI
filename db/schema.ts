@@ -747,6 +747,8 @@ export const nkaHubungan = pgTable("nka_hubungan", {
     dibuatId: text("dibuat_id").notNull(),
     dibuatNama: text("dibuat_nama").notNull(),
     dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull(),
+    gantiId: text("ganti_id"),
+    gantiNama: text("ganti_nama"),
     diputusId: text("diputus_id"),
     diputusNama: text("diputus_nama"),
     diputusPada: timestamp("diputus_pada", { withTimezone: true }),

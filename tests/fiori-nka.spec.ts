@@ -13,7 +13,7 @@ const nol = { outlet: 0, gudang: 0, belumCek: 0, temuan: 0, urusan: 0, urusanLew
 const akun = (n: number, nama: string, x: Partial<BarisAkun> = {}): BarisAkun => ({ id: U(n), nama, pjId: "spv", pjNama: "SPV CONTOH", ...nol, ...x });
 const SATU = akun(1, "JARINGAN SATU", { outlet: 3, gudang: 1, belumCek: 1, temuan: 1, urusan: 2, urusanLewat: 1, hubunganMenunggu: 2 }), DUA = akun(2, "JARINGAN DUA", { gudang: 1 });
 const titik = (n: number, jenis: "gudang" | "outlet", nama: string, x: Partial<Titik> = {}): Titik => ({ id: U(n), jenis, nama, alamat: "Jalan Contoh 1", aktif: true, kode: null, gudang: null, beli: null, cekTerakhir: null, cekOleh: null, lompatM: null, ...x });
-const hub = (n: number, label: string, x: object = {}) => ({ id: U(n), status: "menunggu" as const, label, ket: "", gudangId: U(3), dibuatNama: "SPV CONTOH", milikSaya: false, ...x });
+const hub = (n: number, label: string, x: object = {}) => ({ id: U(n), status: "menunggu" as const, label, ket: "", gudangId: U(3), dibuatNama: "SPV CONTOH", gantiNama: null, milikSaya: false, ...x });
 const urusan = (n: number, x: Partial<Urusan>): Urusan => ({ id: U(n), jenis: "negosiasi", principal: "PRINCIPAL SATU", judul: "Kenaikan harga beli", pjId: "spv", pjNama: "SPV CONTOH", batas: hari(-2), status: "dikerjakan", catatan: "", dokumen: "", putusTanggal: null, berlakuSampai: null, habis: false, dibuatNama: "SPV CONTOH", dibuatPada: PADA, versi: "1", barang: [], ...x });
 const cek = (butir: string, x: object = {}) => ({ id: "c1", sumber: "cek" as const, titikId: U(4), principal: "PRINCIPAL SATU", tanggal: hari(-1), oleh: "PETUGAS CONTOH", butir, hasil: "sesuai" as const, catatan: null, berfoto: false, ...x });
 const rinci = (): RincianAkun => ({ akun: SATU,

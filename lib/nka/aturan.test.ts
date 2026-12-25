@@ -20,9 +20,10 @@ test("isian jaringan dan titik: satu kode untuk satu titik, nama tidak kembar, g
 });
 
 test("hubungan diperiksa orang lain; melepas hanya pengelola", () => {
-    const h = { status: "menunggu" as const, dibuatId: "a" }, a = { id: "a", kelola: true, sahkan: true }, b = { id: "b", kelola: false, sahkan: true };
+    const h = { status: "menunggu" as const, dibuatId: "a", gantiId: null }, a = { id: "a", kelola: true, sahkan: true }, b = { id: "b", kelola: false, sahkan: true };
     assert.equal(periksaHubungan(h, "sahkan", "", a)?.status, 403); assert.equal(periksaHubungan(h, "tolak", "salah toko", a)?.status, 403);
     assert.equal(periksaHubungan(h, "sahkan", "", b), null); assert.equal(periksaHubungan(h, "tolak", "", b)?.status, 400);
+    assert.equal(periksaHubungan({ ...h, gantiId: b.id }, "sahkan", "", b)?.status, 403, "yang mengganti namanya juga tidak mengesahkan");
     assert.equal(periksaHubungan({ ...h, status: "sah" }, "sahkan", "", b)?.status, 409); assert.equal(periksaHubungan({ ...h, status: "sah" }, "lepas", "kode berganti", b)?.status, 403);
     assert.equal(periksaHubungan({ ...h, status: "sah" }, "lepas", "kode berganti", a), null); assert.equal(periksaHubungan({ ...h, status: "dilepas" }, "lepas", "kode berganti", a)?.status, 409);
 });
