@@ -119,11 +119,11 @@ export async function GET(req: Request) {
         const tuntas = failed.length === 0 && hasil.remaining === 0;
         if (tuntas) await catatSapuanSisa(mulai);
         else console.error(`[BACKFILL] hantu=sisa TIDAK TUNTAS: ${failed.length} gagal, ${hasil.remaining} belum diperiksa; jam sapuan tidak dimajukan`);
-        // Sesudah jam sapuan dicatat: gagal di sini tidak menggugurkan sapuan sisa tagihan.
+        // Sesudah jam sapuan dicatat: gagal di sini tidak menggugurkan sapuan sisa tagihan (`tuntas`), tetapi kode jawabannya 503 supaya terlihat di log cron.
         const cocok = await cocokkanAccurate(accurate.creds).catch((e) => ({ cocok: false, error: e instanceof Error ? e.message : String(e) }));
         // `processed` hanya jumlah + 20 contoh: log cron tidak perlu ratusan nama pelanggan.
-        return NextResponse.json({ ...ringkas, ...hasil, ok: tuntas, tuntas, failed, processed: hasil.processed.slice(0, 20), disegarkan: hasil.processed.length, cocok },
-            { status: tuntas ? 200 : 503 }); // 503 = skrip cron mencatat kode gagal
+        return NextResponse.json({ ...ringkas, ...hasil, ok: tuntas && cocok.cocok, tuntas, failed, processed: hasil.processed.slice(0, 20), disegarkan: hasil.processed.length, cocok },
+            { status: tuntas && cocok.cocok ? 200 : 503 }); // 503 = skrip cron mencatat kode gagal
     }
     if (searchParams.get("hantu") === "1") {
         const after = Math.max(Number(searchParams.get("after")) || 0, 0);

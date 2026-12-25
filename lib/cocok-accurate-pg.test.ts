@@ -70,12 +70,15 @@ test("yang dihapus di Accurate dibuang, yang belum ada diisi, dan hanya bulan ya
     const h = await jalan();
     assert.equal(h.cocok, true, JSON.stringify(h));
     assert.deepEqual([await ids("sales_invoice"), await ids("sales_return"), await ids("customer"), await ids("item")], [[1, 2, 3, 5], [11], [21], [31]]);
-    assert.deepEqual(h.jenis.faktur, { salinan: 5, accurate: 4, dibuang: [4, 6], diisi: [3, 1], gagal: [] });
+    assert.deepEqual(h.jenis.faktur, { salinan: 4, accurate: 4, dibuang: [4, 6], diisi: [3], dibetulkan: [1], gagal: [] });
     assert.equal((await pool.query("SELECT trans_date FROM sales_invoice WHERE id = 1")).rows[0].trans_date, "03/12/2026");
     assert.equal(diminta.filter((x) => /^sales-invoice list \d\d\/11\/2026/.test(x)).length, 1, "November sama: satu panggilan saja");
     // Sudah sama: tidak ada satu pun dokumen yang dibuka.
     assert.equal((await jalan()).cocok, true);
     assert.deepEqual(diminta.filter((x) => x.includes("detail")), []);
+    // Bulan yang di salinan masih kosong ikut diperiksa; yang terlalu lama untuk ditelusuri tetap dilaporkan belum cocok.
+    ACC["sales-invoice"].push({ id: 7, transDate: "15/10/2026" }); assert.deepEqual((await jalan()).jenis.faktur, { salinan: 5, accurate: 5, dibuang: [], diisi: [7], dibetulkan: [], gagal: [] });
+    ACC["sales-invoice"].push({ id: 8, transDate: "15/10/2019" }); const lama = await jalan(); assert.deepEqual([lama.cocok, lama.jenis.faktur], [false, { salinan: 5, accurate: 6, dibuang: [], diisi: [], dibetulkan: [], gagal: [] }]);
 });
 test("hanya memeriksa: calonnya dilaporkan, tidak ada yang berubah", { skip: pgSkip }, async () => {
     const h = await jalan(true);
@@ -91,7 +94,10 @@ test("jawaban yang bukan bukti hapus, daftar terpotong, dan database lain tidak 
     jawabTiada = null;
     await pool.query("INSERT INTO customer (id, \"customerNo\", name) SELECT g, 'C-' || g, 'TOKO' FROM generate_series(1000, 1300) g");
     const banyak = await jalan();
-    assert.equal((banyak.jenis.pelanggan as { terlaluBanyak: number }).terlaluBanyak, 302);
+    assert.deepEqual(banyak.jenis.pelanggan, { salinan: 303, accurate: 1, dibuang: [], diisi: [], dibetulkan: [], gagal: [], terlaluBanyak: true }); assert.equal(banyak.cocok, false);
     assert.equal((await ids("customer")).length, 303);
+    // Accurate sedang bermasalah: berhenti sesudah lima gagal berturut-turut, sisanya dilaporkan belum diperiksa.
+    await pool.query("DELETE FROM customer WHERE id > 1010"); jawabTiada = () => ({ s: false, d: ["Sedang sibuk"] });
+    const sibuk = (await jalan()).jenis.pelanggan as { gagal: unknown[]; belumDiperiksa: number }; assert.deepEqual([sibuk.gagal.length, sibuk.belumDiperiksa, diminta.filter((x) => x.startsWith("customer detail")).length], [5, 7, 5]);
     await assert.rejects(cocok.cocokkanAccurate({ ...CREDS, databaseId: "lain" }), /bukan database faktur/);
 });
