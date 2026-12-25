@@ -19,7 +19,7 @@ test("alasan tidak order yang artinya sama langsung membuka keberatannya", () =>
 });
 test("yang ditawarkan hanya barang yang habis sebelum kunjungan berikutnya, nilainya sama dengan daftarnya", () => {
     const j = susunJawaban("stok", bahan());
-    assert.match(isi(j), /1 dari 2 barang yang diketahui pemakaian hariannya masih cukup sampai kunjungan berikutnya \(7 hari lagi\)\. Habis sebelum .*BARANG A \(sekitar 2 hari\).*Paling lama habis: BARANG B \(sekitar 100 hari\)/);
+    assert.match(isi(j), /1 dari 2 barang yang bisa dihitung masih cukup sampai kunjungan berikutnya \(7 hari lagi\)\. Habis sebelum .*BARANG A \(sekitar 2 hari\).*Paling lama habis: BARANG B \(sekitar 100 hari\)/);
     assert.deepEqual(j.tawaran?.jumlah, { A: 24 }); assert.equal(j.tawaran?.nilai, 24_000);
 });
 test("stok belum diisi: tidak ada jumlah yang ditebak", () => {
@@ -32,7 +32,8 @@ test("semua cukup atau belum diketahui: tidak memaksa order dan tidak mengaku cu
     const gelap = susunJawaban("belum_ada_uang", bahan({ barang: [barang("A", { harian: 0 })], stok: { A: 3 } }));
     assert.match(isi(gelap), /1 barang belum diketahui/); assert.doesNotMatch(isi(gelap), /cukup/);
     const campur = susunJawaban("tunggu_habis", bahan({ barang: [barang("A"), barang("B", { harian: 0 })], stok: { A: 100, B: 5 } })); assert.match(isi(campur), /^1 dari 1 barang .*1 barang belum diketahui/); assert.doesNotMatch(isi(campur), /Tidak perlu memaksa/);
-    const belumPernah = susunJawaban("stok", bahan({ barang: [barang("A", { harian: 0, terakhirBeli: "", tanda: ["item_super"] }), barang("B")], stok: { A: 0, B: 200 } })); assert.doesNotMatch(isi(belumPernah), /kosong|Habis sebelum/);
+    const belumPernah = susunJawaban("stok", bahan({ barang: [barang("A", { harian: 0, terakhirBeli: "", tanda: ["item_super"] }), barang("B")], stok: { A: 0, B: 200 } })); assert.doesNotMatch(isi(belumPernah), /\(kosong\)|Habis sebelum/);
+    for (const kode of ["stok", "tunggu_habis", "belum_ada_uang"] as const) assert.deepEqual(susunJawaban(kode, bahan({ barang: [barang("A", { harian: 0, terakhirBeli: "", tanda: ["item_super"] })], stok: { A: 0 } })), { data: ["1 barang diisi kosong, tetapi tidak ada pembeliannya dalam 200 hari terakhir."], tawaran: null });
     const kosong = susunJawaban("tunggu_habis", bahan({ barang: [barang("A"), barang("B", { harian: 0 })], stok: { A: 100, B: 0 } }));
     assert.match(isi(kosong), /BARANG B \(kosong\)/); assert.doesNotMatch(isi(kosong), /Tidak perlu memaksa/);
     const salahKetik = susunJawaban("tunggu_habis", bahan({ stok: { A: Number.NaN, B: Number.NaN } })); assert.deepEqual(salahKetik.data, ["Stok toko belum diisi, jadi jumlah yang cocok ditawarkan belum bisa dihitung."]);

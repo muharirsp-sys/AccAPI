@@ -120,12 +120,12 @@ function rangkum(barang: readonly BarangStok[], jumlah: Record<string, number>):
 }
 
 /**
- * Tiga pilihan (Q1121). Hanya barang yang stoknya sudah diisi. Minimum = barang utama saja. Optimal promo = ideal + tambahan satu barang supaya satu
+ * Tiga pilihan (Q1121). Hanya barang yang stoknya sudah diisi dan sah (salah ketik = NaN, sama dengan belum diisi). Minimum = barang utama saja. Optimal promo = ideal + tambahan satu barang supaya satu
  * program mencapai ambang terdekat; null bila tidak ada program yang stok gudangnya cukup dan tambahannya habis dalam MAKS_HARI_PROMO.
  */
 export function pilihanSaran(barang: readonly BarangStok[], stok: Readonly<Record<string, number | null>>, jarak: number, program: readonly ProgramStok[]):
     { minimum: Pilihan; ideal: Pilihan; promo: PilihanPromo | null } {
-    const isi = barang.filter((b) => typeof stok[b.kode] === "number");
+    const isi = barang.filter((b) => Number.isFinite(stok[b.kode]));
     const jumlah = (f: typeof saranIdeal, hanyaUtama: boolean) => Object.fromEntries(isi.filter((b) => !hanyaUtama || b.utama)
         .map((b) => [b.kode, f(b, stok[b.kode]!, jarak)]).filter(([, n]) => (n as number) > 0)) as Record<string, number>;
     const ideal = jumlah(saranIdeal, false);
@@ -148,7 +148,7 @@ export function pilihanSaran(barang: readonly BarangStok[], stok: Readonly<Recor
 
 /** Nilai stok menurut harga daftar pelanggan (Q1118) + cakupannya. Barang tanpa harga tidak dihitung nol: disebut terpisah. */
 export function nilaiStok(barang: readonly BarangStok[], stok: Readonly<Record<string, number | null>>) {
-    const isi = barang.filter((b) => typeof stok[b.kode] === "number");
+    const isi = barang.filter((b) => Number.isFinite(stok[b.kode]));
     return { nilai: Math.round(isi.reduce((n, b) => n + (b.harga ?? 0) * stok[b.kode]!, 0)), diperiksa: isi.length, total: barang.length,
         tanpaHarga: isi.filter((b) => b.harga === null && stok[b.kode]! > 0).length };
 }
