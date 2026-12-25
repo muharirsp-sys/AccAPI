@@ -3,12 +3,14 @@
  *   UPLOAD_DIR = foto bukti kunjungan (disajikan ke sesi mana pun, disapu cron 90 hari). NOO_DIR = berkas PRIVAT NOO (foto KTP + foto toko;
  *   hanya lewat route NOO berotorisasi, TIDAK disapu cron).
  * Caller: app/api/upload/form-kontrol (tulis), app/api/uploads/form-kontrol/[file] (sajikan), app/api/cron/cleanup-uploads (bersihkan),
- *   lib/form-kontrol/noo.ts (NOO_DIR, olahFoto).
+ *   lib/form-kontrol/noo.ts (NOO_DIR, olahFoto), app/api/{keluhan,program-toko}/foto (simpanFotoKantor, bacaFoto).
  * Dependensi: path native, sharp.
- * Main Functions: UPLOAD_DIR, NOO_DIR, olahFoto, fotoTerbaca, labelWaktu.
- * Side Effects: Tidak ada (olahFoto murni di memori).
+ * Main Functions: UPLOAD_DIR, NOO_DIR, olahFoto, fotoTerbaca, labelWaktu, simpanFotoKantor, bacaFoto.
+ * Side Effects: simpanFotoKantor menulis satu berkas; selebihnya tidak ada (olahFoto murni di memori).
  * Catatan: public/ di Next standalone = snapshot build → file runtime tak tersaji & hilang saat redeploy.
  */
+import { randomUUID } from "crypto";
+import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
 import sharp from "sharp";
 
@@ -67,3 +69,18 @@ export async function olahFoto(masuk: Buffer, cap?: [string, string], sisi = 160
 
 /** Berkasnya gambar utuh dalam batas piksel? Pembeda "foto rusak" dari gangguan server sesudah olahFoto melempar. */
 export const fotoTerbaca = async (b: Buffer) => { try { await sharp(b, { limitInputPixels: BATAS_PIKSEL_FOTO }).stats(); return true; } catch { return false; } };
+
+const FOTO_KANTOR_MAKS = 6 * 1024 * 1024;
+/** Foto yang diunggah dari kantor (kiriman toko lewat pesan): dikecilkan seperti foto kunjungan, tanpa cap waktu. */
+export async function simpanFotoKantor(file: unknown): Promise<{ error: string } | { url: string }> {
+    if (!(file instanceof File) || !file.type.startsWith("image/")) return { error: "Pilih berkas foto." };
+    if (file.size > FOTO_KANTOR_MAKS) return { error: "Ukuran foto paling besar 6 MB." };
+    const masukan = Buffer.from(await file.arrayBuffer()), foto = await olahFoto(masukan).catch(async (e) => { if (await fotoTerbaca(masukan)) throw e; return null; });
+    if (!foto) return { error: "Foto tidak bisa dibaca. Pilih foto lain." };
+    const nama = `${randomUUID()}.jpg`;
+    await mkdir(UPLOAD_DIR, { recursive: true });
+    await writeFile(path.join(UPLOAD_DIR, nama), foto, { flag: "wx" });
+    return { url: `/api/uploads/form-kontrol/${nama}` };
+}
+/** Isi foto dari alamatnya; null = berkasnya tidak ada. */
+export const bacaFoto = (url: string): Promise<Buffer | null> => readFile(path.join(UPLOAD_DIR, path.basename(url))).catch((e: { code?: string }) => { if (e.code === "ENOENT") return null; throw e; });

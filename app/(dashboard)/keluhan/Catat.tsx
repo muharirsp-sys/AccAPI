@@ -11,7 +11,8 @@ import { kirim } from "@/app/(dashboard)/kasus/Kasus";
 import { baca } from "@/app/(dashboard)/principal-order/bersama";
 import { kecilkanFoto } from "@/lib/image/compress";
 import { SUMBER_KELUHAN, TEKS_MAKS, uraiKeluhan, type JenisKeluhan } from "@/lib/keluhan/aturan";
-import type { Toko, Transaksi } from "@/lib/keluhan/db";
+import type { Toko } from "@/lib/form-kontrol/toko-kunjungan";
+import type { Transaksi } from "@/lib/keluhan/db";
 import type { HasilCari } from "@/lib/pelanggan/db";
 import { PilihJenis, PilihNota, URL_KELUHAN } from "./bersama";
 

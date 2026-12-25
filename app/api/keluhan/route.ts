@@ -1,21 +1,17 @@
 /*
  * Tujuan: Keluhan pelanggan (owner Q1080, Q777). GET = keluhan terbuka yang boleh dilihat akun ini; ?selesai=1 = yang terakhir ditutup; ?id= = rincian; ?cari= = cari toko; ?toko= = transaksi satu toko;
  *   ?salesCode&custCode&principle&date = keluhan dan transaksi toko yang sedang dikunjungi. POST { baru: isian, kunjungan | no } = catat; POST { id, aksi, ... } = satu tindakan.
- * Caller: app/(dashboard)/keluhan, visit/[custCode]/KeluhanToko.tsx. Dependensi: lib/keluhan/{aturan,db}, lib/form-kontrol (rute dan tanggal Sales), lib/pelanggan/db (cariToko), lib/rbac/resolve.
+ * Caller: app/(dashboard)/keluhan, visit/[custCode]/KeluhanToko.tsx. Dependensi: lib/keluhan/{aturan,db}, lib/form-kontrol/toko-kunjungan (rute dan tanggal Sales), lib/pelanggan/db (cariToko), lib/rbac/resolve.
  * Izin: IZIN_KELUHAN; mencatat saat kunjungan = form_kontrol.submit; siapa boleh apa = periksaAksi. Main Functions: GET, POST. Side Effects: lihat catatKeluhan dan tindakKeluhan. Tidak menulis Accurate.
  */
 import { NextResponse } from "next/server";
 import { access } from "node:fs/promises";
 import path from "node:path";
-import { db } from "@/lib/db";
 import { resolveRequestPermissions } from "@/lib/rbac/resolve";
-import { witaToday } from "@/lib/beranda";
-import { galatTanggalSalesman, resolveScope } from "@/lib/form-kontrol";
-import { galatBukanRute } from "@/lib/form-kontrol/db";
-import { divisiSalesSah } from "@/lib/form-kontrol/scope";
+import { kunciKunjungan as kunci, tokoDikunjungi } from "@/lib/form-kontrol/toko-kunjungan";
 import { UPLOAD_DIR } from "@/lib/form-kontrol/uploads";
 import { AKSI_KELUHAN_SAH, IZIN_KELUHAN, uraiKeluhan, type AksiKeluhan } from "@/lib/keluhan/aturan";
-import { akunKeluhan, catatKeluhan, daftarKeluhan, keluhanToko, rincianKeluhan, tindakKeluhan, tokoKantor, tokoKunjungan, transaksiToko } from "@/lib/keluhan/db";
+import { akunKeluhan, catatKeluhan, daftarKeluhan, keluhanToko, rincianKeluhan, tindakKeluhan, tokoKantor, transaksiToko } from "@/lib/keluhan/db";
 import { cariToko } from "@/lib/pelanggan/db";
 import { sebabGalat } from "@/lib/sebab-galat";
 
@@ -23,18 +19,7 @@ import { sebabGalat } from "@/lib/sebab-galat";
 const galat = (status: number, error: string) => NextResponse.json({ kode: "DITOLAK", error }, { status });
 const jawab = (h: object) => { const g = (h as { galat?: { status: number; error: string } }).galat; return g ? galat(g.status, g.error) : NextResponse.json({ ok: true, ...h }); };
 const teks = (v: unknown) => (typeof v === "string" ? v.trim() : "");
-const kunci = (f: (k: string) => unknown) => ({ salesCode: teks(f("salesCode")), custCode: teks(f("custCode")), principle: teks(f("principle")), date: teks(f("date")) });
-const lengkap = (k: ReturnType<typeof kunci>) => Boolean(k.salesCode && k.custCode && k.principle && /^\d{4}-\d{2}-\d{2}$/.test(k.date));
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-
-/** Toko dari layar kunjungan: rute hari itu, luar rute, atau pengganti sementara. `tulis` = harus kunjungan yang sedang berjalan milik akun yang boleh mengisi. */
-async function tokoDikunjungi(session: Parameters<typeof resolveScope>[0], perms: ReadonlySet<string>, k: ReturnType<typeof kunci>, tulis: boolean) {
-    if (!lengkap(k)) return { galat: { status: 400, error: "Data kunjungan belum lengkap. Muat ulang halaman." } };
-    const scope = await resolveScope(session);
-    if (!perms.has(tulis ? "form_kontrol.submit" : "form_kontrol.view") || !await divisiSalesSah(scope, k.salesCode, k.principle, k.date)) return { galat: { status: 403, error: "Toko ini bukan di rute Anda." } };
-    const salah = (tulis ? galatTanggalSalesman(scope, k.date, witaToday()) : null) ?? await db.transaction((tx) => galatBukanRute(tx, k));
-    return salah ? { galat: { status: salah.status, error: salah.error } } : { toko: await tokoKunjungan(k.custCode, k.principle) };
-}
 
 async function masuk(req: Request) {
     const gate = await resolveRequestPermissions(req);
