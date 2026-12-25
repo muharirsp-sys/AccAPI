@@ -105,7 +105,7 @@ export async function rincianProgram(id: string, masa: string | null, a: Akun, h
     ]);
     return { program: p, masa: pakai, semuaMasa: semua.map((m) => ({ masa: m, menunggu: tunggu.find((t) => t.masa === m)?.n ?? 0 })), toko: toko.map((t) => ({ ...t, bisaKirim: a.kelola && bolehKirim(p, pakai, t.bukti?.status ?? null, "kantor", hariIni) === null,
         bisaPeriksa: t.bukti?.status === "menunggu" && a.periksa && !t.bukti.milikSaya, bisaTolak: t.bukti !== null && t.bukti.status !== "ditolak" && a.periksa && !t.bukti.milikSaya })), riwayat, returSelama: retur[0]?.n ?? 0,
-        /** Faktur sebelum tanggal ini belum terhitung; null = seluruh masa programnya sudah tercakup. */
+        /** Tanggal faktur paling awal yang terhitung, bila sesudah programnya mulai (hari tanpa faktur, atau datanya belum dilengkapi hitungan malam). */
         fakturDari: awal[0]?.t && awal[0].t > p.dari ? awal[0].t : null, bisaKelola: a.kelola && !p.dihentikan };
 }
 export type RincianProgram = Exclude<Awaited<ReturnType<typeof rincianProgram>>, Tolak>;

@@ -73,7 +73,7 @@ test("ponsel: menolak wajib beralasan; penolakan server tampil di dialognya", as
 
 test("target pembelian: kekurangan dan retur disebut, tanpa tombol bukti", async ({ page }) => {
     await mockProgram(page, { bisaKelola: false }); await page.setViewportSize({ width: 390, height: 844 }); await page.goto(`/program-toko?id=${ID2}`, NAV);
-    const main = page.locator("main"); await expect(main.getByText("Rp 3.250.000 dari Rp 5.000.000, kurang Rp 1.750.000.")).toBeVisible(NAV); await expect(main.getByText(/ada 2 retur dari toko peserta/)).toContainText("Faktur sebelum 03/11/2026 belum terhitung");
+    const main = page.locator("main"); await expect(main.getByText("Rp 3.250.000 dari Rp 5.000.000, kurang Rp 1.750.000.")).toBeVisible(NAV); await expect(main.getByText(/ada 2 retur dari toko peserta/)).toContainText("Faktur yang terhitung mulai 03/11/2026.");
     for (const n of [/Kirim bukti/, /Keluarkan/, /Hentikan/, "Buat program"]) await expect(main.getByRole("button", { name: n })).toHaveCount(0);
     await potret(page, "ponsel-pembelian"); await rapi(page);
 });
