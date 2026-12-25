@@ -10,6 +10,8 @@ import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, ne, or, sql
 import { db } from "@/lib/db";
 import { branch, customer, invoiceOutbox, item, stokKurang, stokLepas, stokSo, stokTahan, syncState } from "@/db/schema";
 import { hariIniWita } from "@/lib/accurate-baca";
+import { SEBAB_MASALAH } from "@/lib/gudang/aturan";
+import { masalahDiStok } from "@/lib/gudang/cermin";
 import { resolvePrices } from "@/lib/item-price";
 import { GUDANG_STOK, hargaSah, polaLike, rasioSatuan, teksStok, tolakCabangLain, type Cakupan, type GalatOrder } from "@/lib/order-cabang";
 import { pintuAccurate, stokGudang } from "@/lib/pusat-barang/accurate";
@@ -93,12 +95,19 @@ export function alokasiBerjalan(segar = false): Promise<Semua> {
     return simpanan.isi;
 }
 
-const tahanAktif = (kode?: readonly string[]) => db.select().from(stokTahan).where(and(isNull(stokTahan.dilepasPada), or(isNull(stokTahan.sampai), gte(stokTahan.sampai, hariIniWita())), kode ? inArray(stokTahan.itemNo, [...kode]) : undefined))
-    .orderBy(desc(stokTahan.dibuatPada));
+/** Yang ditahan petugas stok, ditambah barang bermasalah di gudang utama yang belum diputus atau belum dikeluarkan (lib/gudang, owner Q161). `id` null = dilepas lewat layar Gudang. */
+type Tahan = Omit<typeof stokTahan.$inferSelect, "id"> & { id: number | null };
+async function tahanAktif(kode?: readonly string[]): Promise<Tahan[]> {
+    const [tahan, masalah] = await Promise.all([
+        db.select().from(stokTahan).where(and(isNull(stokTahan.dilepasPada), or(isNull(stokTahan.sampai), gte(stokTahan.sampai, hariIniWita())), kode ? inArray(stokTahan.itemNo, [...kode]) : undefined)).orderBy(desc(stokTahan.dibuatPada)),
+        masalahDiStok(GUDANG_STOK, kode),
+    ]);
+    return [...tahan, ...masalah.map((m): Tahan => ({ id: null, itemNo: m.itemNo, jenis: "pemeriksaan", jumlah: m.jumlah, alasan: `Barang bermasalah di gudang: ${SEBAB_MASALAH[m.sebab].toLowerCase()}`, sampai: null, dibuatOleh: m.laporId, dibuatNama: m.laporNama, dibuatPada: m.laporPada, dilepasNama: null, dilepasAlasan: null, dilepasPada: null }))];
+}
 
 // ---------------------------------------------------------------- yang bisa dipesan
 export type StokBarang = Tersedia & { no: string; nama: string; divisi: string; rasio: Record<string, number>; /** `bisa` bersatuan, tidak pernah negatif; null = belum terbaca atau satuannya belum diketahui. */ teks: string | null };
-const lengkapi = (b: { no: string; nama: string; divisi: string | null; stok: number | null } & Parameters<typeof rasioSatuan>[0], alokasi: readonly Alokasi[], tahan: readonly (typeof stokTahan.$inferSelect)[]): StokBarang => {
+const lengkapi = (b: { no: string; nama: string; divisi: string | null; stok: number | null } & Parameters<typeof rasioSatuan>[0], alokasi: readonly Alokasi[], tahan: readonly Tahan[]): StokBarang => {
     const t = hitungTersedia(b.stok, alokasi.filter((a) => a.itemNo === b.no), tahan.filter((x) => x.itemNo === b.no)), rasio = rasioSatuan(b);
     return { ...t, no: b.no, nama: b.nama, divisi: b.divisi ?? "", rasio, teks: t.bisa === null || !Object.keys(rasio).length ? null : teksStok(Math.max(0, t.bisa), rasio) };
 };
@@ -132,7 +141,7 @@ export async function daftarBarang(cari: string, cakupan: Cakupan): Promise<{ ro
 }
 
 export type RinciStok = { barang: BarisStok; /** Kosong untuk Sales: ia hanya melihat jumlahnya, bukan toko pemesan lain. */ order: (Alokasi & { teks: string })[]; dilepas: (Dilepas & { teks: string })[];
-    tahan: { id: number; jenis: string; teks: string; alasan: string; sampai: string | null; nama: string; pada: string }[]; peringatan: string | null };
+    tahan: { /** null = barang bermasalah, dilepas di layar Gudang. */ id: number | null; jenis: string; teks: string; alasan: string; sampai: string | null; nama: string; pada: string }[]; peringatan: string | null };
 export async function rinciBarang(no: string, cakupan: Cakupan, petugas: boolean): Promise<RinciStok | Gagal> {
     const [{ alokasi, dilepas, peringatan }, tahan, [b]] = await Promise.all([alokasiBerjalan(), tahanAktif([no]), dariBarang().where(and(cabang(cakupan), eq(item.no, no))).limit(1)]);
     if (!b) return gagal(404, "Barang ini tidak ada di divisi Anda.", "TIDAK_ADA");

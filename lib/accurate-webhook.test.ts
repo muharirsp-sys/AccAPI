@@ -3,7 +3,7 @@
    dikenali wajib dilewati, bukan ditebak. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bacaEntriLogWebhook, barisPenandaFaktur, idFakturDariEntriLog, idFakturGagal, uraiLogWebhook, extractLoggedInvoiceIdsSince, flattenCustomerIds, flattenItemIds, flattenSalesInvoiceIds, kabarBerhenti, salesInvoiceEvents } from "./accurate-webhook.ts";
+import { bacaEntriLogWebhook, barisPenandaFaktur, idFakturDariEntriLog, idFakturGagal, uraiLogWebhook, extractLoggedInvoiceIdsSince, flattenCustomerIds, flattenItemIds, flattenSalesInvoiceIds, kabarBerhenti, salesInvoiceEvents, stokSemuaGudang, stokDariWebhook, lpbDariWebhook, pindahDariWebhook, penyesuaianDariWebhook } from "./accurate-webhook.ts";
 
 test("envelope faktur dibaca seperti bentuk nyata produksi", () => {
     const payload = [{
@@ -61,6 +61,15 @@ test("penambal log melewati faktur yang aksi terakhirnya DELETE, dan jendela wak
         '{"receivedAt":"2026-09-25T04:00:00.000Z","payload":[{"data":[{"salesInvoiceId":6,"salesInv',
     ].join("\n");
     assert.deepEqual(extractLoggedInvoiceIdsSince(log, Date.parse("2026-09-24T00:00:00.000Z")).sort(), [1, 4, 6]);
+});
+
+test("stok semua gudang: sekali per gudang dan barang, yang terbaru; LPB, pindah gudang, dan penyesuaian dari kuncinya sendiri", () => {
+    const kini = Date.UTC(2026, 11, 25, 3, 0, 0), kirim = (jam: string, data: object[]) => ({ databaseId: 7, type: "ITEM_QUANTITY", timestamp: `25/12/2026 ${jam}`, data }), r = (itemId: number, warehouseName: string, quantity: unknown) => ({ itemId, itemNo: `B${itemId}`, warehouseName, quantity });
+    const isi = [kirim("09:59:00", [r(1, "GD01", 5), r(1, "GD0BS", 2), r(2, "GD0BS", "x")]), kirim("09:59:30", [r(1, "GD0BS", 3)])];
+    assert.deepEqual(stokSemuaGudang(isi, "7", kini).map((s) => [s.gudang, s.itemNo, s.qty]), [["GD01", "B1", 5], ["GD0BS", "B1", 3]]);
+    assert.deepEqual([stokDariWebhook(isi, "GD01", "7", kini).map((s) => [s.id, s.qty]), stokSemuaGudang(isi, "8", kini)], [[[1, 5]], []]);
+    const dok = [{ type: "PURCHASE_INVOICE", data: [{ purchaseInvoiceId: 4, action: "WRITE" }] }, { type: "ITEM_TRANSFER", data: [{ itemTransferId: 5, action: "DELETE" }] }, { type: "ITEM_ADJUSTMENT", data: [{ itemAdjustmentId: 6, action: "WRITE" }] }];
+    assert.deepEqual([lpbDariWebhook(dok), pindahDariWebhook(dok), penyesuaianDariWebhook(dok)], [[{ id: 4, dihapus: false }], [{ id: 5, dihapus: true }], [{ id: 6, dihapus: false }]]);
 });
 
 test("event faktur membawa appKey dan jam simpan amplopnya (timestamp = WIB)", () => {

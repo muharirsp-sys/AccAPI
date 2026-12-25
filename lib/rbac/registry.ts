@@ -137,6 +137,9 @@ export const PERMISSION_REGISTRY = {
     // Alur toko NKA (owner Q1154): lihat = jaringan toko di divisi tugasnya; kelola = Supervisor NKA dan BD, mengatur jaringan, gudang, outlet, dan urusan kantor pusat; sahkan = memeriksa
     //   hubungan kode Accurate (bukan yang menghubungkannya); cek = mengecek outlet dari ponsel. Aturan lengkap: lib/nka/aturan.ts.
     nka: ["lihat", "kelola", "sahkan", "cek"],
+    // Isi gudang (owner Q148-Q173): lihat = stok, tanggal kedaluwarsa, dan riwayat barang (SM, Pembelian, PIC principal); catat = petugas gudang, tidak melihat jumlah stok supaya hitungannya jujur;
+    //   atur = Kepala Gudang: rak, putusan barang bermasalah, selisih LPB, dan jadwal hitung; setuju = Accounting menyetujui selisih stok. Aturan lengkap: lib/gudang/aturan.ts.
+    gudang: ["lihat", "catat", "atur", "setuju"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

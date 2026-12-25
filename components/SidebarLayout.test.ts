@@ -57,7 +57,8 @@ test("all existing modules appear exactly once across six groups", () => {
     // 51 sejak Keluhan Pelanggan (Q1080): dicatat Sales di kunjungan dan kantor, dikerjakan lewat Kasus antarbagian.
     // 53 sejak Materi Jualan (Q61): jawaban resmi untuk keberatan toko.
     // 54 sejak Toko NKA (Q1154): kantor pusat, gudang pusat, dan outlet tiap jaringan toko.
-    assert.equal(items.length, 54);
+    // 55 sejak Isi Gudang (Q148): letak, tanggal kedaluwarsa, barang bermasalah, hitung stok, dan pindah gudang.
+    assert.equal(items.length, 55);
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "settings")?.items.find(item => item.href === "/data-principal")?.name, "Data Principal");
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "operations")?.items.find(item => item.href === "/supervisor-review")?.name, "Supervisor Review");
     assert.ok(items.some(item => item.href === "/pelunasan"));
