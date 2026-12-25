@@ -48,6 +48,7 @@ before(async () => {
     const u = new URL(PG_URL); u.searchParams.set("options", `-c search_path=${skema}`);
     pool = new Pool({ connectionString: u.toString(), max: 4 });
     await pool.query(await readFile(new URL("../../db/migrations/0062_pusat_barang.sql", import.meta.url), "utf8")); // pencarian membaca nama lama/baru dan kemasan
+    await pool.query(await readFile(new URL("../../db/migrations/0075_gudang.sql", import.meta.url), "utf8")); // barang bermasalah ikut mengurangi
     for (let i = 0; i < 2; i++) await pool.query(await readFile(new URL("../../db/migrations/0069_stok_order.sql", import.meta.url), "utf8")); // idempoten
     const { migrations } = await import(new URL("../../scripts/migrate-pg.mjs", import.meta.url).href) as { migrations: { nama: string; sudahAda: string; sql: string }[] }, m = migrations.find((x) => x.nama === "stok bisa dipesan")!;
     assert.equal((await pool.query(m.sudahAda)).rowCount, 1, "entri migrate-pg mengenali tabel yang sudah ada"); await pool.query(m.sql);

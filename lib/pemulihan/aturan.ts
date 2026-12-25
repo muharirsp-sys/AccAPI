@@ -54,7 +54,7 @@ const PER_HALAMAN: [string, string[]][] = [
     ["/form-kontrol", ["F01", "F02", "F03", "F17", "F14"]], ["/supervisor-review", ["F01", "F02"]], ["/laporan-sales", ["F01", "F02"]],
     ["/sales", ["F03"]], ["/orders", ["F03", "F06", "F07", "F08"]], ["/principal-order", ["F03", "F06"]], ["/antrean-faktur", ["F09"]], ["/faktur", ["F09"]],
     ["/rekapan-nota", ["F10", "F11", "F12", "F13", "F15"]], ["/kasir", ["F17", "F18", "F19"]], ["/kasus-kasir", ["F19"]], ["/giro", ["F17", "F19"]], ["/tutup-hari", ["F18", "F19"]],
-    ["/stok", ["F03"]], ["/kredit", ["F16", "F17"]], ["/pengiriman", ["F12", "F17"]], ["/retur", ["F14"]], ["/tagihan-kunjungan", ["F16", "F17"]], ["/pelunasan", ["F17", "F19"]], ["/reconciliation", ["F19"]], ["/principles", ["F04", "F05"]], ["/data-principal", ["F05"]],
+    ["/stok", ["F03"]], ["/gudang", ["F13", "F15"]], ["/kredit", ["F16", "F17"]], ["/pengiriman", ["F12", "F17"]], ["/retur", ["F14"]], ["/tagihan-kunjungan", ["F16", "F17"]], ["/pelunasan", ["F17", "F19"]], ["/reconciliation", ["F19"]], ["/principles", ["F04", "F05"]], ["/data-principal", ["F05"]],
     ["/principal-mapping", ["F05"]], ["/master-barang", ["F05"]], ["/summary", ["F08"]], ["/aturan-promo", ["F08"]], ["/rekap-promo", ["F08"]], ["/normalisasi-diskon", ["F08"]],
     ["/off-program-control", ["F08"]],
 ];

@@ -50,6 +50,17 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 | Hubungan NKA | `nka_hubungan.status` | menunggu → sah atau ditolak; menunggu/sah → dilepas (juga otomatis saat gudang atau outletnya ditutup, atau namanya diganti; nama baru diajukan lagi sebagai baris menunggu) | satu | `lib/nka/aturan.ts` `periksaHubungan` + CHECK dan indeks unik (0074: pengesah bukan penghubung dan bukan yang mengganti namanya, satu kode untuk satu titik); ditulis di `lib/nka/db.ts` `putusHubungan` di bawah baris terkunci, semua atau tidak satu pun. |
 | Urusan NKA | `nka_urusan.status` | dikerjakan ↔ menunggu → disetujui, ditolak, atau batal; yang selesai → dikerjakan lewat "buka lagi" dengan alasan | satu | `lib/nka/aturan.ts` `periksaUrusan` + CHECK (0074: disetujui wajib berdokumen, kontrak wajib bertanggal akhir); ditulis di `lib/nka/db.ts` `ubahUrusan`. Tiap tindakan membawa `versi` yang dilihat di layar; sudah berubah = 409. |
 
+### Gudang
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Barang datang | `gudang_datang.status` | tunggu → cocok (otomatis atau dipilih petugas) atau beda; beda → tuntas; tunggu → tuntas bila LPB-nya tidak akan ada | satu | `lib/gudang/aturan.ts` `pilihLpb`, `lpbCocok` + CHECK dan indeks unik (0075: satu LPB untuk satu barang datang); ditulis di `lib/gudang/datang.ts` dan `cermin.ts` `ikutiLpb` di bawah kunci. Penyelesaian selisih wajib menyebut penyebab dan catatannya. |
+| Barang bermasalah | `gudang_masalah.status` | menunggu → layak atau tidak_layak; tidak_layak → selesai | satu | `lib/gudang/db.ts` `putusMasalah`, `selesaiMasalah` + CHECK (0075: pemutus bukan pelapor). Selesai butuh dokumen Accurate yang barang dan jumlahnya cocok; pindah gudang ditutup otomatis oleh `ikutiPindah`. |
+| Barang di hitungan | `gudang_hitung_barang.status` | belum → cocok atau ulang; ulang → cocok, ulang, atau beda; beda → dijelaskan → disetujui → tercatat; dijelaskan → beda bila dikembalikan; cocok, beda, dijelaskan, atau disetujui → ulang bila Kepala Gudang meragukannya; belum atau ulang → dilewati | satu | `lib/gudang/aturan.ts` `nilaiHitung` + CHECK (0075: berselisih wajib berangka); ditulis di `lib/gudang/hitung.ts` di bawah kunci barang. Yang menghitung terakhir tidak mengulang sendiri, dan yang menyetujui bukan yang menghitung maupun yang menulis sebabnya. |
+| Hitungan | `gudang_hitung.status` | berjalan → selesai, hanya bila tidak ada selisih yang masih terbuka | satu | `selesaikanHitung` + CHECK. Yang belum sempat dihitung menjadi dilewati. |
+| Barcode usulan | `gudang_barcode.status` | menunggu → sah atau ditolak | satu | `putusBarcode` + CHECK dan indeks unik (0075: pemutus bukan pengusul). Barcode yang menunggu belum dikenali pemindai. |
+| Pindah gudang | dihitung saat dibaca | jalan → sampai atau beda → selesai | satu | `keadaanPindah`: Accurate (`FULL_RECEIVED`) yang menutup; hitungan penerima hanya menjelaskan keadaan sebelum itu. |
+
 ### Kamus KPI
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |

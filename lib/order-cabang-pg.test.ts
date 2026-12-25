@@ -202,6 +202,7 @@ before(async () => {
     // Pencarian barang menyebut sisa sesudah order berjalan (owner Q1065).
     for (const t of ["invoice_outbox", "invoice_outbox_event"]) await utama.pool.query(`CREATE TABLE IF NOT EXISTS ${t} (LIKE public.${t} INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES)`);
     await utama.pool.query(await berkas("../db/migrations/0069_stok_order.sql"));
+    await utama.pool.query(await berkas("../db/migrations/0075_gudang.sql")); // barang bermasalah mengurangi stok yang bisa dipesan
     const p = utama.pool;
     for (const [id, name, def] of CABANG) await p.query("INSERT INTO branch (id, name, default_branch) VALUES ($1, $2, $3)", [id, name, def]);
     await p.query(`INSERT INTO accurate_employee (id, number, name, branch_id, salesman, suspended) VALUES

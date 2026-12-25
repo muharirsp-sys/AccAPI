@@ -1,0 +1,51 @@
+/*
+ * Tujuan: Jadwal gudang: tiap 10 menit sisa per tanggal mengikuti stok dan barang datang dicarikan LPB-nya; tiap 3 jam LPB dan pindah gudang dibaca ulang; semalam sekali stok gudang lain.
+ * Caller: instrumentation.ts. Uji: ./gudang-pg.test.ts (putaranGudang). Dependensi: ./cermin, ./persediaan, lib/accurate-session. Main Functions: putaranGudang, mulaiJadwalGudang.
+ * Side Effects: lihat ./cermin; sync_state('gudang_dokumen', 'gudang_stok').
+ */
+import { sql } from "drizzle-orm";
+import { hariIniWita } from "@/lib/accurate-baca";
+import { resolveSyncCredentials } from "@/lib/accurate-session";
+import { db } from "@/lib/db";
+import { tambahHari } from "@/lib/form-kontrol/saran-stok";
+import { sebabGalat } from "@/lib/sebab-galat";
+import { HARI } from "./aturan";
+import { bacaStokGudang, cocokkanLpb, cocokkanPindah, ikutiLpb, ikutiPindah, ikutiSementara, ikutiStok } from "./cermin";
+import { siapkanLaku } from "./persediaan";
+
+const JEDA_MS = 10 * 60_000, JEDA_COCOK_MS = 3 * 3_600_000;
+const terakhir = async (modul: string) => { const { rows: [s] } = await db.execute(sql`SELECT last_sync_timestamp AS t FROM sync_state WHERE module = ${modul}`); return Date.parse(String(s?.t ?? "")) || 0; };
+const tandai = (modul: string, mulai: number) => db.execute(sql`INSERT INTO sync_state (module, last_sync_timestamp, status, updated_at) VALUES (${modul}, ${new Date(mulai).toISOString()}, 'idle', now())
+    ON CONFLICT (module) DO UPDATE SET last_sync_timestamp = excluded.last_sync_timestamp, status = 'idle', updated_at = now()`);
+export async function putaranGudang(kini = Date.now()): Promise<void> {
+    await ikutiSementara();
+    await ikutiLpb();
+    await ikutiPindah();
+    await ikutiStok();
+    await siapkanLaku();
+    const [dokumen, stok] = await Promise.all([terakhir("gudang_dokumen"), terakhir("gudang_stok")]), jam = new Date(kini + 8 * 3_600_000).getUTCHours();
+    // Stok gudang lain cukup sekali semalam (01.00-02.59, di luar jam sinkron); di antaranya webhook yang menyegarkan. Pertama kali langsung dibaca.
+    const bacaStok = !stok || (kini - stok > 20 * 3_600_000 && jam >= 1 && jam < 3);
+    if (kini - dokumen < JEDA_COCOK_MS && !bacaStok) return;
+    const a = await resolveSyncCredentials();
+    if (!a.creds) { console.error(`[gudang] pencocokan dilewati: ${a.error}`); return; }
+    if (kini - dokumen >= JEDA_COCOK_MS) {
+        const dari = tambahHari(hariIniWita(), -(dokumen ? HARI.lpb : HARI.lpbAwal)), lpb = await cocokkanLpb(a.creds, dari), pindah = await cocokkanPindah(a.creds, dokumen ? dari : tambahHari(hariIniWita(), -365));
+        console.log(`[gudang] ${lpb.dokumen} LPB (${lpb.gagal} gagal) dan ${pindah.dokumen} pindah gudang (${pindah.gagal} gagal) dicocokkan`);
+        if (lpb.gagal <= lpb.dokumen / 2 && pindah.gagal <= pindah.dokumen / 2) await tandai("gudang_dokumen", kini);
+        await ikutiLpb();
+        await ikutiPindah();
+    }
+    if (bacaStok) { const h = await bacaStokGudang(a.creds); await tandai("gudang_stok", kini); console.log(`[gudang] stok ${h.gudang} gudang lain dibaca: ${h.barang} barang berisi`); }
+}
+const g = globalThis as { __jadwalGudang?: ReturnType<typeof setInterval>; __gudangJalan?: boolean };
+/** Tiap 10 menit: sisa mengikuti stok dan pasangan LPB dicari; dokumen Accurate dibaca ulang tiap 3 jam. */
+export function mulaiJadwalGudang() {
+    if (g.__jadwalGudang) return;
+    g.__jadwalGudang = setInterval(() => {
+        if (g.__gudangJalan) return;
+        g.__gudangJalan = true;
+        void putaranGudang().catch((e) => console.error("[gudang] jadwal gagal", sebabGalat(e))).finally(() => { g.__gudangJalan = false; });
+    }, JEDA_MS);
+    g.__jadwalGudang.unref?.();
+}

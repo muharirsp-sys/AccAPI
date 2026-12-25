@@ -29,6 +29,9 @@ export async function register() {
       // Stok yang bisa dipesan (Q1065): cocokkan Sales Order Accurate yang belum difakturkan tiap 3 jam; di antaranya webhook yang menyegarkan.
       const { mulaiJadwalStok } = await import("./lib/stok/so");
       mulaiJadwalStok();
+      // Gudang (Q148-Q173): sisa tiap tanggal kedaluwarsa mengikuti stok, dan LPB, pindah gudang, serta stok gudang lain dicocokkan dengan Accurate.
+      const { mulaiJadwalGudang } = await import("./lib/gudang/jadwal");
+      mulaiJadwalGudang();
     }
   }
 

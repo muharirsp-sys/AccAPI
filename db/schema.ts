@@ -20,6 +20,7 @@ import type { Divisi, Jenis, Pihak, Prioritas, Serah, StatusDokumen as DokumenKa
 import type { DokumenKeluhan, HasilKeluhan, JenisKeluhan, StatusKeluhan, SumberKeluhan } from "../lib/keluhan/aturan";
 import type { JenisProgram, Satuan, StatusBukti } from "../lib/program-toko/aturan";
 import type { JenisTitik, JenisUrusan, StatusHubungan, StatusUrusan } from "../lib/nka/aturan";
+import type { BarisPindah, BarisTerima, Penyebab, RincianHitung, SebabMasalah, StatusBarangHitung, StatusDatang, StatusMasalah, TujuanMasalah } from "../lib/gudang/aturan";
 import type { AnggotaOutlet, JejakPengajuan, StatusPengajuan } from "../lib/promo-persetujuan";
 import type { Definisi } from "../lib/kpi/kamus";
 import type { Rekonsiliasi } from "../lib/kpi/nilai";
@@ -788,6 +789,211 @@ export const nkaCek = pgTable("nka_cek", {
     olehNama: text("oleh_nama").notNull(),
     pada: timestamp("pada", { withTimezone: true }).notNull(),
 }, (t) => [index("idx_nka_cek").on(t.titikId, t.principal, t.tanggal)]);
+
+// ---- Gudang (owner Q148-Q161, Q170-Q173, Q192, Q195; 0075). Riwayat perubahannya di kontrol_audit_log. Jumlah selalu dalam satuan dasar.
+const banyak = (n: string) => numeric(n, { precision: 18, scale: 4, mode: "number" });
+const waktu = (n: string) => timestamp(n, { withTimezone: true });
+export const gudangRak = pgTable("gudang_rak", {
+    id: uuid("id").primaryKey(),
+    gudang: text("gudang").notNull(),
+    zona: text("zona").notNull(),
+    kode: text("kode").notNull(),
+    aktif: boolean("aktif").notNull().default(true),
+    diubahNama: text("diubah_nama").notNull(),
+    diubahPada: waktu("diubah_pada").notNull(),
+}, (t) => [uniqueIndex("idx_gudang_rak").on(t.gudang, t.kode)]);
+/** kategori '' = seluruh divisi; aturan kategori menang atas aturan divisinya. */
+export const gudangAturan = pgTable("gudang_aturan", {
+    divisi: text("divisi").notNull(),
+    kategori: text("kategori").notNull().default(""),
+    wajibTanggal: boolean("wajib_tanggal").notNull(),
+    wajibBatch: boolean("wajib_batch").notNull(),
+    ingatHari: integer("ingat_hari").notNull(),
+    tumpukHari: integer("tumpuk_hari").notNull(),
+    diubahNama: text("diubah_nama").notNull(),
+    diubahPada: waktu("diubah_pada").notNull(),
+}, (t) => [primaryKey({ name: "gudang_aturan_pkey", columns: [t.divisi, t.kategori] })]);
+/** Barang layak jual. `sisa` hanya turun, mengikuti stok Accurate (lib/gudang/cermin susutkan). */
+export const gudangIsi = pgTable("gudang_isi", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    gudang: text("gudang").notNull(),
+    itemNo: text("item_no").notNull(),
+    rakId: uuid("rak_id"),
+    kedaluwarsa: date("kedaluwarsa"),
+    batch: text("batch").notNull().default(""),
+    jumlah: banyak("jumlah"),
+    sisa: banyak("sisa"),
+    resmi: boolean("resmi").notNull().default(true),
+    tutup: boolean("tutup").notNull().default(false),
+    masuk: date("masuk").notNull(),
+    sumber: text("sumber").$type<"datang" | "hitung" | "periksa" | "letak">().notNull(),
+    sumberId: uuid("sumber_id"),
+    olehId: text("oleh_id").notNull(),
+    olehNama: text("oleh_nama").notNull(),
+    pada: waktu("pada").notNull(),
+}, (t) => [index("idx_gudang_isi").on(t.gudang, t.itemNo).where(sql`NOT ${t.tutup}`), index("idx_gudang_isi_sumber").on(t.sumberId).where(sql`${t.sumberId} IS NOT NULL`)]);
+export const gudangMasalah = pgTable("gudang_masalah", {
+    id: uuid("id").primaryKey(),
+    gudang: text("gudang").notNull(),
+    itemNo: text("item_no").notNull(),
+    rakId: uuid("rak_id"),
+    jumlah: banyak("jumlah").notNull(),
+    sebab: text("sebab").$type<SebabMasalah>().notNull(),
+    kedaluwarsa: date("kedaluwarsa"),
+    batch: text("batch").notNull().default(""),
+    catatan: text("catatan").notNull().default(""),
+    foto: text("foto"),
+    datangId: uuid("datang_id"),
+    resmi: boolean("resmi").notNull().default(true),
+    status: text("status").$type<StatusMasalah>().notNull().default("menunggu"),
+    laporId: text("lapor_id").notNull(),
+    laporNama: text("lapor_nama").notNull(),
+    laporPada: waktu("lapor_pada").notNull(),
+    tujuan: text("tujuan").$type<TujuanMasalah>(),
+    putusCatatan: text("putus_catatan").notNull().default(""),
+    putusId: text("putus_id"),
+    putusNama: text("putus_nama"),
+    putusPada: waktu("putus_pada"),
+    dokumen: text("dokumen"),
+    selesaiNama: text("selesai_nama"),
+    selesaiPada: waktu("selesai_pada"),
+}, (t) => [index("idx_gudang_masalah").on(t.gudang, t.itemNo).where(sql`${t.status} IN ('menunggu', 'tidak_layak')`)]);
+export const gudangDatang = pgTable("gudang_datang", {
+    id: uuid("id").primaryKey(),
+    gudang: text("gudang").notNull(),
+    divisi: text("divisi").notNull(),
+    tanggal: date("tanggal").notNull(),
+    suratJalan: text("surat_jalan").notNull().default(""),
+    catatan: text("catatan").notNull().default(""),
+    lpbId: bigint("lpb_id", { mode: "number" }),
+    lpbNo: text("lpb_no"),
+    status: text("status").$type<StatusDatang>().notNull().default("tunggu"),
+    penyebab: text("penyebab").$type<Penyebab>(),
+    tuntasCatatan: text("tuntas_catatan"),
+    tuntasNama: text("tuntas_nama"),
+    tuntasPada: waktu("tuntas_pada"),
+    olehId: text("oleh_id").notNull(),
+    olehNama: text("oleh_nama").notNull(),
+    pada: waktu("pada").notNull(),
+}, (t) => [uniqueIndex("uq_gudang_datang_lpb").on(t.lpbId).where(sql`${t.lpbId} IS NOT NULL`), index("idx_gudang_datang").on(t.gudang, t.tanggal)]);
+export const gudangDatangBarang = pgTable("gudang_datang_barang", {
+    datangId: uuid("datang_id").notNull(),
+    baris: integer("baris").notNull(),
+    itemNo: text("item_no"),
+    sementaraId: bigint("sementara_id", { mode: "number" }),
+    nama: text("nama").notNull(),
+    baik: banyak("baik").notNull(),
+    masalah: banyak("masalah").notNull(),
+    sebab: text("sebab").$type<SebabMasalah>(),
+    kedaluwarsa: date("kedaluwarsa"),
+    batch: text("batch").notNull().default(""),
+    rakId: uuid("rak_id"),
+}, (t) => [primaryKey({ name: "gudang_datang_barang_pkey", columns: [t.datangId, t.baris] }), index("idx_gudang_datang_barang").on(t.itemNo)]);
+export const gudangHitung = pgTable("gudang_hitung", {
+    id: uuid("id").primaryKey(),
+    gudang: text("gudang").notNull(),
+    nama: text("nama").notNull(),
+    status: text("status").$type<"berjalan" | "selesai">().notNull().default("berjalan"),
+    catatan: text("catatan").notNull().default(""),
+    dibuatId: text("dibuat_id").notNull(),
+    dibuatNama: text("dibuat_nama").notNull(),
+    dibuatPada: waktu("dibuat_pada").notNull(),
+    selesaiNama: text("selesai_nama"),
+    selesaiPada: waktu("selesai_pada"),
+});
+/** `mulai_*` = saat hitungan yang sedang berjalan dibuka, untuk mengenali transaksi di tengah hitungan (Q172). `selisih` = fisik dikurangi stok Accurate. */
+export const gudangHitungBarang = pgTable("gudang_hitung_barang", {
+    hitungId: uuid("hitung_id").notNull(),
+    itemNo: text("item_no").notNull(),
+    dasar: text("dasar").notNull(),
+    status: text("status").$type<StatusBarangHitung>().notNull().default("belum"),
+    selisih: banyak("selisih"),
+    mulaiId: text("mulai_id"),
+    mulaiNama: text("mulai_nama"),
+    mulaiPada: waktu("mulai_pada"),
+    mulaiStok: banyak("mulai_stok"),
+    sebab: text("sebab"),
+    sebabId: text("sebab_id"),
+    sebabNama: text("sebab_nama"),
+    setujuId: text("setuju_id"),
+    setujuNama: text("setuju_nama"),
+    setujuPada: waktu("setuju_pada"),
+    dokumen: text("dokumen"),
+    dokumenNama: text("dokumen_nama"),
+    dokumenPada: waktu("dokumen_pada"),
+}, (t) => [primaryKey({ name: "gudang_hitung_barang_pkey", columns: [t.hitungId, t.itemNo] }), index("idx_gudang_hitung_barang").on(t.itemNo)]);
+/** Satu hitungan satu orang; tidak pernah diubah. */
+export const gudangHitungCatat = pgTable("gudang_hitung_catat", {
+    id: uuid("id").primaryKey(),
+    hitungId: uuid("hitung_id").notNull(),
+    itemNo: text("item_no").notNull(),
+    putaran: smallint("putaran").notNull(),
+    jumlah: banyak("jumlah").notNull(),
+    disiapkan: banyak("disiapkan").notNull(),
+    stok: banyak("stok").notNull(),
+    bergerak: banyak("bergerak").notNull(),
+    rincian: jsonb("rincian").$type<RincianHitung[]>().notNull(),
+    olehId: text("oleh_id").notNull(),
+    olehNama: text("oleh_nama").notNull(),
+    pada: waktu("pada").notNull(),
+}, (t) => [uniqueIndex("uq_gudang_hitung_catat").on(t.hitungId, t.itemNo, t.putaran)]);
+export const gudangBarcode = pgTable("gudang_barcode", {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    barcode: text("barcode").notNull(),
+    itemNo: text("item_no").notNull(),
+    satuan: text("satuan").notNull(),
+    status: text("status").$type<"menunggu" | "sah" | "ditolak">().notNull().default("menunggu"),
+    usulId: text("usul_id").notNull(),
+    usulNama: text("usul_nama").notNull(),
+    usulPada: waktu("usul_pada").notNull(),
+    putusId: text("putus_id"),
+    putusNama: text("putus_nama"),
+    putusPada: waktu("putus_pada"),
+}, (t) => [uniqueIndex("uq_gudang_barcode").on(t.barcode, t.itemNo).where(sql`${t.status} <> 'ditolak'`)]);
+/** Cermin barang LPB (faktur pembelian) Accurate, jumlahnya dalam satuan dasar. */
+export const gudangLpb = pgTable("gudang_lpb", {
+    lpbId: bigint("lpb_id", { mode: "number" }).notNull(),
+    barisId: bigint("baris_id", { mode: "number" }).notNull(),
+    nomor: text("nomor").notNull(),
+    tanggal: date("tanggal").notNull(),
+    pemasok: text("pemasok").notNull().default(""),
+    divisi: text("divisi").notNull().default(""),
+    gudang: text("gudang").notNull(),
+    itemNo: text("item_no").notNull(),
+    nama: text("nama").notNull(),
+    jumlah: banyak("jumlah").notNull(),
+    po: text("po").notNull().default(""),
+    dibacaPada: waktu("dibaca_pada").notNull(),
+}, (t) => [primaryKey({ name: "gudang_lpb_pkey", columns: [t.lpbId, t.barisId] }), index("idx_gudang_lpb_tanggal").on(t.tanggal, t.gudang), index("idx_gudang_lpb_barang").on(t.itemNo, t.tanggal)]);
+/** Cermin pindah gudang Accurate (dokumen pengirimannya saja). */
+export const gudangPindah = pgTable("gudang_pindah", {
+    id: bigint("id", { mode: "number" }).primaryKey(),
+    nomor: text("nomor").notNull(),
+    tanggal: date("tanggal").notNull(),
+    asal: text("asal").notNull(),
+    tujuan: text("tujuan").notNull(),
+    status: text("status").notNull(),
+    keterangan: text("keterangan").notNull().default(""),
+    barang: jsonb("barang").$type<BarisPindah[]>().notNull(),
+    dibacaPada: waktu("dibaca_pada").notNull(),
+}, (t) => [index("idx_gudang_pindah").on(t.tanggal)]);
+export const gudangPindahTerima = pgTable("gudang_pindah_terima", {
+    id: uuid("id").primaryKey(),
+    pindahId: bigint("pindah_id", { mode: "number" }).notNull(),
+    barang: jsonb("barang").$type<BarisTerima[]>().notNull(),
+    cocok: boolean("cocok").notNull(),
+    catatan: text("catatan").notNull().default(""),
+    olehId: text("oleh_id").notNull(),
+    olehNama: text("oleh_nama").notNull(),
+    pada: waktu("pada").notNull(),
+}, (t) => [index("idx_gudang_pindah_terima").on(t.pindahId, t.pada)]);
+/** Stok gudang selain gudang utama; gudang utama tetap di item.quantity. */
+export const gudangStok = pgTable("gudang_stok", {
+    gudang: text("gudang").notNull(),
+    itemNo: text("item_no").notNull(),
+    jumlah: banyak("jumlah").notNull(),
+    dibacaPada: waktu("dibaca_pada").notNull(),
+}, (t) => [primaryKey({ name: "gudang_stok_pkey", columns: [t.gudang, t.itemNo] }), index("idx_gudang_stok_barang").on(t.itemNo)]);
 
 /** Barang tiap retur Accurate; sales_return ditimpa daftar tanpa rincian. `total` = nilai retur saat barangnya dibaca; bila berbeda dari sales_return, barangnya dibaca lagi. */
 export const returBarang = pgTable("retur_barang", {

@@ -46,6 +46,8 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         { name: "Rekapan Nota", href: "/rekapan-nota", icon: PackageCheck },
         // Stok yang bisa dipesan (owner Q168, Q1064, Q1065): sisa sesudah order berjalan, barang kurang, penjualan hilang; dibuka IZIN_STOK_HALAMAN (lib/stok/aturan).
         { name: "Stok", href: "/stok", icon: Boxes },
+        // Isi gudang (owner Q148-Q173): barang datang, rak, tanggal kedaluwarsa, barang bermasalah, hitung stok, dan pindah gudang; dibuka IZIN_GUDANG_SEMUA (lib/gudang/aturan).
+        { name: "Isi Gudang", href: "/gudang", icon: Warehouse, short: "Gudang" },
         // Pengiriman (owner Q174-Q190): perjalanan, bukti terima, nota asli, dan COD; dibuka IZIN_PENGIRIMAN (lib/pengiriman/aturan).
         { name: "Pengiriman", href: "/pengiriman", icon: Truck, short: "Kirim" },
         // Layar ponsel driver; hanya tampil untuk pemegang pengiriman.driver atau pengiriman.atur.
@@ -124,7 +126,7 @@ export const ROLE_PROFILES: Array<{ id: string; label: string; when?: string; sh
     { id: "sm", label: "Sales Manager", when: "off_program_control.sm_approve", shortcuts: ["/off-program-control", "/form-kontrol", "/insentif-sales", "/supervisor-review"] },
     { id: "claim", label: "Claim", when: "claim_workflow.create", shortcuts: ["/off-program-control", "/claim-workflow", "/rekap-promo"] },
     { id: "fakturist", label: "Fakturist", when: "order.create", shortcuts: ["/principal-order", "/antrean-faktur", "/faktur"] },
-    { id: "gudang", label: "Admin Gudang", when: "rekapan_nota.manage", shortcuts: ["/rekapan-nota", "/pengiriman", "/retur"] },
+    { id: "gudang", label: "Admin Gudang", when: "rekapan_nota.manage", shortcuts: ["/rekapan-nota", "/gudang", "/pengiriman", "/retur"] },
     { id: "driver", label: "Driver", when: "pengiriman.driver", shortcuts: ["/pengiriman/jalan"] },
     // TERAKHIR (susulan S6e, tinjauan 2b): pelunasan.kirim juga diberikan ke Finance (owner #1) dan bisa ke peran lain; profil
     // utama mereka menang, Admin Incaso hanya bila tidak ada peran lain yang cocok.
