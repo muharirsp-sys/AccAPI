@@ -252,12 +252,13 @@ export async function pasangLpbBeli(v: Obj, a: Aktor): Promise<Tolak | { lpbId: 
 export type HasilTempel = { baris: { itemNo: string; nama: string; divisi: string; rasio: Record<string, number>; jumlah: number }[]; gagal: string[] };
 /** Tempelan Excel dikenali dari kode Accurate atau kode principal yang sudah dipetakan. Satuan yang tidak dikenal tidak ditebak. */
 export async function kenaliTempelan(isi: unknown, divisi: string): Promise<Tolak | HasilTempel> {
-    const u = uraiTempelan(typeof isi === "string" ? isi.slice(0, 100_000) : "");
+    if (typeof isi === "string" && isi.length > 200_000) return tolak(400, "Tempelannya terlalu panjang. Tempel sebagian dulu.");
+    const u = uraiTempelan(typeof isi === "string" ? isi : "");
     if (!u.baris.length && !u.gagal.length) return tolak(400, "Tempel dulu isinya: kode, jumlah, dan satuan.");
     if (u.baris.length > MAKS_BARIS) return tolak(400, `Paling banyak ${MAKS_BARIS} barang sekali tempel.`);
     const kode = [...new Set(u.baris.map((b) => b.kode))], peta = await baris<{ asal: string; no: string }>(sql`SELECT x.k AS asal, i.no FROM unnest(${sql.param(kode)}::text[]) AS x(k) JOIN item i ON i.no = x.k
         UNION SELECT m.source_code, m.target_code FROM principal_mapping m JOIN item i ON i.no = m.target_code JOIN branch b ON b.id = i.branch_id WHERE m.kind = 'item' AND m.source_code = ANY(${sql.param(kode)}::text[]) AND upper(btrim(b.name)) = ${divisi}`);
-    const m = await muatBarang(peta.map((p) => p.no)), hasil: HasilTempel = { baris: [], gagal: u.gagal.map((g) => `${g}: jumlahnya tidak terbaca, tulis satuannya tepat di sebelah jumlah`) };
+    const m = await muatBarang(peta.map((p) => p.no)), hasil: HasilTempel = { baris: [], gagal: u.gagal.map((g) => `${g}: jumlahnya tidak terbaca, tempel hanya kode, jumlah, dan satuan`) };
     for (const b of u.baris) {
         const cocok = [...new Set(peta.filter((p) => p.asal === b.kode).map((p) => p.no))], brg = cocok.length === 1 ? m.get(cocok[0]) : undefined;
         if (!brg) { hasil.gagal.push(`${b.kode}: ${cocok.length > 1 ? "cocok dengan beberapa barang" : "tidak dikenal"}`); continue; }

@@ -101,7 +101,7 @@ function BatalSisa({ b, p, jaga, onTutup, onJadi }: { b: BarisRinci; p: RinciPes
 }
 function Tutup({ p, sisa, jaga, onTutup, onJadi }: { p: RinciPesanan["p"]; sisa: boolean; jaga: Jaga; onTutup: () => void; onJadi: () => void }) {
     const [alasan, setAlasan] = useState("");
-    return <DialogIsian jaga={jaga} terisi={Boolean(alasan)} open onClose={onTutup} title={`Tutup pesanan ${p.nomor}?`} description={`${sisa ? "Sisa yang belum datang tidak lagi ditunggu. Bila PO-nya sudah ada di Accurate, tutup juga di sana. " : ""}Pesanan yang ditutup tidak bisa dibuka lagi.`} confirmLabel="Tutup pesanan" cancelLabel="Kembali" tone="negative" confirmDisabled={alasan.trim().length < 5 ? "Tulis alasannya, minimal 5 huruf" : undefined}
+    return <DialogIsian jaga={jaga} terisi={Boolean(alasan)} open onClose={onTutup} title={`Tutup pesanan ${p.nomor}?`} description={`${sisa ? "Sisa yang belum datang tidak lagi ditunggu. " : ""}${sisa || p.keadaan === "nihil" ? "Bila PO-nya sudah ada di Accurate, tutup juga di sana. " : ""}Pesanan yang ditutup tidak bisa dibuka lagi.`} confirmLabel="Tutup pesanan" cancelLabel="Kembali" tone="negative" confirmDisabled={alasan.trim().length < 5 ? "Tulis alasannya, minimal 5 huruf" : undefined}
         onConfirm={async () => { await tindak("tutup", { id: p.id, versi: p.versi, alasan }); onJadi(); }}>
         <FormField label={selisihTerbuka(p).length ? "Penyelesaian selisihnya" : "Alasan"} required>{(a) => <input {...a} className="fi-input" maxLength={300} value={alasan} onChange={(e) => setAlasan(e.target.value)} />}</FormField>
     </DialogIsian>;

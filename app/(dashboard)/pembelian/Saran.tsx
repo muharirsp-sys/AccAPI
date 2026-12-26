@@ -4,8 +4,8 @@
  */
 "use client";
 
-import { useState, type Dispatch, type SetStateAction } from "react";
-import { Isian, useIsian, type Jaga } from "@/app/(dashboard)/gudang/bersama";
+import { useState } from "react";
+import { Isian } from "@/app/(dashboard)/gudang/bersama";
 import { Tunggu, angkaIsian, keIsian, useSebagian } from "@/app/(dashboard)/pusat-barang/bersama";
 import { Button, EmptyState, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge, type Column } from "@/components/fiori/core";
 import { FormField } from "@/components/fiori/interactive";
@@ -16,27 +16,25 @@ import { angka, persen, satuanBesar, tulisJumlah, unduhExcel, useBeli, type Dasa
 
 const KEADAAN: Record<KeadaanSaran, string> = { beli: "Perlu dibeli", periksa: "Perlu diperiksa", cukup: "Masih cukup", berhenti: "Tidak dibeli lagi" };
 /** Jumlah yang diubah petugas (teks isiannya, per kode barang) dan pemasok yang dipilih, untuk satu divisi. */
-export type IsianSaran = { divisi: string; ubah: Record<string, string>; pemasok: string };
-export const SARAN_KOSONG: IsianSaran = { divisi: "", ubah: {}, pemasok: "" };
+export type IsianSaran = { ubah: Record<string, string>; pemasok: string };
+export const SARAN_KOSONG: IsianSaran = { ubah: {}, pemasok: "" };
 /** Pilihan pemasok untuk barang yang belum pernah ada di LPB. */
 const TANPA_PEMASOK = "-";
-type Simpan = { isian: IsianSaran; onIsian: Dispatch<SetStateAction<IsianSaran>> };
-export default function Saran({ hak, jaga, divisi, isian, onIsian, onDivisi, onPesan }: Dasar & Simpan & { divisi: string; onDivisi: (d: string) => void; onPesan: (d: Draf) => void }) {
+type Simpan = { isian: IsianSaran; onIsian: (f: (s: IsianSaran) => Partial<IsianSaran>) => void };
+export default function Saran({ hak, divisi, isian, onIsian, onDivisi, onPesan }: Dasar & Simpan & { divisi: string; onDivisi: (d: string) => void; onPesan: (d: Draf) => void }) {
     const [load, ulang] = useBeli<PilihanBeli>({ bagian: "pilihan" }), d = load.data;
     return (
         <div className="grid gap-4">
             <Tunggu load={load} ulang={ulang} label="Daftar divisi" />
             {d && <div style={{ maxWidth: 320 }}><FormField label="Divisi" required>{(a) => <select {...a} className="fi-input" value={d.divisi.includes(divisi) ? divisi : ""} onChange={(e) => onDivisi(e.target.value)}><option value="">Pilih divisi</option>{d.divisi.map((x) => <option key={x}>{x}</option>)}</select>}</FormField></div>}
-            {d && (d.divisi.includes(divisi) ? <Isi key={divisi} divisi={divisi} isian={isian.divisi === divisi ? isian : { ...SARAN_KOSONG, divisi }} onIsian={onIsian} harga={hak.harga} catat={hak.catat} jaga={jaga} onPesan={onPesan} /> : <EmptyState title="Pilih divisi yang akan dibeli" message="Sarannya dihitung dari stok sekarang, penjualan 90 hari terakhir, order pelanggan, dan barang yang masih dalam perjalanan." />)}
+            {d && (d.divisi.includes(divisi) ? <Isi key={divisi} divisi={divisi} isian={isian} onIsian={onIsian} harga={hak.harga} catat={hak.catat} onPesan={onPesan} /> : <EmptyState title="Pilih divisi yang akan dibeli" message="Sarannya dihitung dari stok sekarang, penjualan 90 hari terakhir, order pelanggan, dan barang yang masih dalam perjalanan." />)}
         </div>
     );
 }
 
 const sel = (r: BarisSaran, jumlah: number) => (jumlah / r.satuan.isi);
-function Isi({ divisi, isian, onIsian, harga, catat, jaga, onPesan }: Simpan & { divisi: string; harga: boolean; catat: boolean; jaga: Jaga; onPesan: (d: Draf) => void }) {
+function Isi({ divisi, isian, onIsian: ganti, harga, catat, onPesan }: Simpan & { divisi: string; harga: boolean; catat: boolean; onPesan: (d: Draf) => void }) {
     const [load, ulang] = useBeli<HasilSaranBeli>({ bagian: "saran", divisi }), d = load.data, { ubah, pemasok } = isian, [keadaan, setKeadaan] = useState<KeadaanSaran | "" | "pesan" | "berlebih">("beli"), [cari, setCari] = useState(""), [anggaran, setAnggaran] = useState(""), [cara, setCara] = useState<CaraAnggaran>("kosong"), [ket, setKet] = useState<{ ok: boolean; teks: string } | null>(null);
-    const ganti = (f: (s: IsianSaran) => Partial<IsianSaran>) => onIsian((s) => { const kini = s.divisi === divisi ? s : { ...SARAN_KOSONG, divisi }; return { ...kini, ...f(kini) }; });
-    useIsian(jaga, Object.keys(ubah).length > 0);
     if (!d) return <Tunggu load={load} ulang={ulang} label="Saran beli" />;
     /** null = isiannya bukan angka. */
     const jumlah = (r: BarisSaran) => { const t = ubah[r.no]; if (t === undefined) return r.saran; if (!t.trim()) return 0; const n = angkaIsian(t); return n === null || n < 0 ? null : Math.round(n * r.satuan.isi * 1e4) / 1e4; };

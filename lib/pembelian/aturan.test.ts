@@ -120,6 +120,6 @@ test("isian pesanan, konfirmasi, dan aturan ditolak dengan sebabnya", () => {
 test("tempelan Excel: kode, nama, jumlah, satuan", () => {
     assert.deepEqual(uraiTempelan("A1\tSabun 100 g\t1.200\tPCS\nB2\t10 krt\n\nC3\t2,5\nD4\tTanpa angka\n").baris, [{ kode: "A1", jumlah: 1200, satuan: "PCS" }, { kode: "B2", jumlah: 10, satuan: "KRT" }, { kode: "C3", jumlah: 2.5, satuan: "" }]);
     assert.deepEqual(uraiTempelan("D4\tTanpa angka").gagal, ["D4\tTanpa angka"]);
-    const u = uraiTempelan("A1\tSabun\t10\tKRT\t120.000\nA1\t10\t120.000\nA1\t5 KRT\t2 PCS");
-    assert.deepEqual([u.baris, u.gagal.length], [[{ kode: "A1", jumlah: 10, satuan: "KRT" }], 2], "kolom harga tidak pernah dibaca sebagai jumlah");
+    const u = uraiTempelan("A1\tSabun\t10\tKRT\t120.000\nA1\t10\t120.000\nA1\t5 KRT\t2 PCS\nA1\tSabun\t24 PCS\t10\nA1\t10\t120000\tPPN");
+    assert.deepEqual([u.baris, u.gagal.length], [[], 5], "harga atau isi per karton tidak pernah dibaca sebagai jumlah");
 });

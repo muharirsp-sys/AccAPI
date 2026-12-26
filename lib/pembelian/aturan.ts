@@ -270,14 +270,14 @@ export function uraiAturanBeli(v: unknown): { isi: AturanBeli } | { error: strin
 }
 
 export type BarisTempel = { kode: string; jumlah: number; satuan: string };
-/** Tempelan dari Excel: kode, lalu (nama), jumlah, dan satuan; "10 KRT" dalam satu kotak juga dikenal. Kolom angka lain (harga, nilai) tidak ditebak: jumlahnya harus satu-satunya angka yang bersatuan, atau satu-satunya angka di baris itu. */
+/** Tempelan dari Excel: kode, lalu (nama), jumlah, dan satuan; "10 KRT" dalam satu kotak juga dikenal. Baris dengan lebih dari satu angka (harga, isi per karton) ditolak, karena yang mana jumlahnya tidak ditebak. */
 export function uraiTempelan(isi: string): { baris: BarisTempel[]; gagal: string[] } {
     const baris: BarisTempel[] = [], gagal: string[] = [];
     for (const l of isi.split(/\r?\n/)) {
         const k = l.split(/\t|;/).map((x) => x.replace(/\s+/g, " ").trim());
         if (k.every((x) => !x)) continue;
-        const angka = k.flatMap((x, i) => { const y = i > 0 && /\d/.test(x) ? /^([\d.,]+) ?([a-z]*)$/i.exec(x) : null; return y ? [{ i, y, satuan: y[2] || (/^[a-z]+$/i.test(k[i + 1] ?? "") ? k[i + 1] : "") }] : []; }), bersatuan = angka.filter((x) => x.satuan), pas = bersatuan.length ? bersatuan : angka, m = pas.length === 1 ? pas[0].y : null;
-        const n = m ? (/^\d+,\d+$/.test(m[1]) ? Number(m[1].replace(",", ".")) : parseLocaleNumber(m[1])) : NaN, satuan = m ? pas[0].satuan.toUpperCase() : "";
+        const angka = k.flatMap((x, i) => { const y = i > 0 && /\d/.test(x) ? /^([\d.,]+) ?([a-z]*)$/i.exec(x) : null; return y ? [{ i, y, satuan: y[2] || (/^[a-z]+$/i.test(k[i + 1] ?? "") ? k[i + 1] : "") }] : []; }), m = angka.length === 1 ? angka[0].y : null;
+        const n = m ? (/^\d+,\d+$/.test(m[1]) ? Number(m[1].replace(",", ".")) : parseLocaleNumber(m[1])) : NaN, satuan = m ? angka[0].satuan.toUpperCase() : "";
         if (!k[0] || !(n > 0)) { gagal.push(l.trim().slice(0, 80)); continue; }
         baris.push({ kode: k[0], jumlah: n, satuan });
     }
