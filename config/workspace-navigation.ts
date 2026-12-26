@@ -7,7 +7,7 @@
  */
 import {
     FileSpreadsheet, Home, TrendingUp, Tags, PackageCheck, Wallet, Users, Settings2, ReceiptText, History, CalendarCheck2, Percent, ClipboardCheck, DollarSign, FileText, GitCompareArrows, Trophy, Send, Database, Shield, ShieldCheck, Smartphone, MapPinned, PackageSearch, HandCoins, Banknote, ChartColumn,
-    Inbox, LockKeyhole, FileCheck2, FileWarning, ChartPie, ListTodo, ShoppingBasket, Store, BadgePercent, ListChecks, MessageSquareText, MessageSquareWarning, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, Truck, Route, Undo2, Boxes, ShieldAlert, Megaphone, MessageCircleReply, type LucideIcon } from "lucide-react";
+    Inbox, LockKeyhole, FileCheck2, FileWarning, ChartPie, ListTodo, ShoppingBasket, Store, BadgePercent, ListChecks, MessageSquareText, MessageSquareWarning, UserRoundCheck, Building2, ArrowLeftRight, FileCog, ScanSearch, Warehouse, ClipboardList, Stamp, BookOpenText, Barcode, MessageCircleQuestionMark, Contact, Truck, Route, Undo2, Boxes, ShieldAlert, Megaphone, MessageCircleReply, ShoppingCart, type LucideIcon } from "lucide-react";
 
 /** `short` = label navigasi bawah ponsel (≤ 10 huruf, unik di katalog); bawaan kata pertama `name`. */
 export type WorkspaceItem = { name: string; href: string; icon: LucideIcon; short?: string };
@@ -42,12 +42,14 @@ export const WORKSPACE_GROUPS: WorkspaceGroup[] = [
         { name: "Rekap Promo", href: "/rekap-promo", icon: ChartPie },
         { name: "Normalisasi Diskon", href: "/normalisasi-diskon", icon: BadgePercent },
     ] },
-    { id: "warehouse", name: "Gudang", description: "Siapkan barang, kirim ke toko, dan terima retur.", icon: PackageCheck, items: [
+    { id: "warehouse", name: "Gudang", description: "Beli dan siapkan barang, kirim ke toko, dan terima retur.", icon: PackageCheck, items: [
         { name: "Rekapan Nota", href: "/rekapan-nota", icon: PackageCheck },
         // Stok yang bisa dipesan (owner Q168, Q1064, Q1065): sisa sesudah order berjalan, barang kurang, penjualan hilang; dibuka IZIN_STOK_HALAMAN (lib/stok/aturan).
         { name: "Stok", href: "/stok", icon: Boxes },
         // Isi gudang (owner Q148-Q173): barang datang, rak, tanggal kedaluwarsa, barang bermasalah, hitung stok, dan pindah gudang; dibuka IZIN_GUDANG_SEMUA (lib/gudang/aturan).
         { name: "Isi Gudang", href: "/gudang", icon: Warehouse, short: "Gudang" },
+        // Pembelian (owner Q442-Q467): saran beli, pesanan ke principal, harga beli, dan target; dibuka IZIN_BELI_SEMUA (lib/pembelian/aturan).
+        { name: "Pembelian", href: "/pembelian", icon: ShoppingCart, short: "Beli" },
         // Pengiriman (owner Q174-Q190): perjalanan, bukti terima, nota asli, dan COD; dibuka IZIN_PENGIRIMAN (lib/pengiriman/aturan).
         { name: "Pengiriman", href: "/pengiriman", icon: Truck, short: "Kirim" },
         // Layar ponsel driver; hanya tampil untuk pemegang pengiriman.driver atau pengiriman.atur.
@@ -127,6 +129,7 @@ export const ROLE_PROFILES: Array<{ id: string; label: string; when?: string; sh
     { id: "claim", label: "Claim", when: "claim_workflow.create", shortcuts: ["/off-program-control", "/claim-workflow", "/rekap-promo"] },
     { id: "fakturist", label: "Fakturist", when: "order.create", shortcuts: ["/principal-order", "/antrean-faktur", "/faktur"] },
     { id: "gudang", label: "Admin Gudang", when: "rekapan_nota.manage", shortcuts: ["/rekapan-nota", "/gudang", "/pengiriman", "/retur"] },
+    { id: "pembelian", label: "Pembelian", when: "pembelian.catat", shortcuts: ["/pembelian", "/gudang", "/stok"] },
     { id: "driver", label: "Driver", when: "pengiriman.driver", shortcuts: ["/pengiriman/jalan"] },
     // TERAKHIR (susulan S6e, tinjauan 2b): pelunasan.kirim juga diberikan ke Finance (owner #1) dan bisa ke peran lain; profil
     // utama mereka menang, Admin Incaso hanya bila tidak ada peran lain yang cocok.

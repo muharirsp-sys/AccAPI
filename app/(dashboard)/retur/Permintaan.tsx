@@ -7,11 +7,12 @@
 import { useState } from "react";
 import { Button, EmptyState, ResponsiveTable, Section } from "@/components/fiori/core";
 import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
-import { PutusanRetur } from "@/app/(dashboard)/form-kontrol/PutusanRetur";
+import { PutusanRetur, TolakRetur } from "@/app/(dashboard)/form-kontrol/PutusanRetur";
 import type { BarisRetur } from "@/app/(dashboard)/form-kontrol/retur-ui";
 import { kirim } from "@/app/(dashboard)/kasus/Kasus";
 import { BarisPonsel } from "@/app/(dashboard)/pengiriman/bersama";
 import { labelKondisiRetur, tambahHari } from "@/lib/form-kontrol/saran-stok";
+import { PEMUTUS_SISTEM } from "@/lib/retur/sisa";
 import { HARI_BERLAKU, HARI_BERLAKU_MAKS } from "@/lib/retur/aturan";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import type { DataRetur } from "./Retur";
@@ -33,15 +34,17 @@ export function Permintaan({ d, berubah }: Props) {
 }
 
 export function BelumSrb({ d, berubah }: Props) {
-    const [terbit, setTerbit] = useState<{ rows: BarisRetur[]; pilih: Set<string>; sampai: string } | null>(null), maks = tambahHari(d.hariIni, HARI_BERLAKU_MAKS);
+    const [terbit, setTerbit] = useState<{ rows: BarisRetur[]; pilih: Set<string>; sampai: string } | null>(null), [tarik, setTarik] = useState<BarisRetur | null>(null), maks = tambahHari(d.hariIni, HARI_BERLAKU_MAKS);
     const grup = [...d.antrean.filter((r) => r.status !== "diajukan").reduce((m, r) => { const k = `${r.custCode}|${r.principle}|${r.salesCode}`; return m.set(k, [...(m.get(k) ?? []), r]); }, new Map<string, BarisRetur[]>())];
     return (
         <Section id="belum-srb" title="Disetujui, belum ada SRB" subtitle={grup.length ? `${grup.length} toko` : undefined}>
             <div className="fi-sect-in">{grup.length === 0 ? <EmptyState title="Semua yang disetujui sudah masuk SRB" /> : <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>{grup.map(([k, rows]) => (
                 <li key={k} className="flex flex-wrap items-center justify-between gap-2" style={{ borderTop: "1px solid var(--line)", padding: "12px 0" }}>
-                    <div className="min-w-0" style={{ flex: "1 1 18rem" }}><b>{rows[0].custName}</b><span className="fi-codes">{rows[0].custCode}, {rows[0].principle}, {rows[0].salesCode}</span>{rows.map((r) => <span key={r.id} className="fi-small" style={{ display: "block" }}>{r.namaBarang}: {r.jumlahDisetujui} {r.satuan}{r.fakturAsal ? `, dari ${r.fakturAsal}` : ""}</span>)}</div>
+                    <div className="min-w-0" style={{ flex: "1 1 18rem" }}><b>{rows[0].custName}</b><span className="fi-codes">{rows[0].custCode}, {rows[0].principle}, {rows[0].salesCode}</span>{rows.map((r) => <span key={r.id} className="fi-small" style={{ display: "block" }}>{r.namaBarang}: {r.jumlahDisetujui} {r.satuan}{r.fakturAsal ? `, dari ${r.fakturAsal}` : ""}
+                        {d.boleh.admin && r.diputusOleh === PEMUTUS_SISTEM && <Button variant="tertiary" aria-label={`Tolak retur ${r.namaBarang} ${r.custName}`} onClick={() => setTarik(r)}>Tolak</Button>}</span>)}</div>
                     {d.boleh.admin && <Button variant="primary" aria-label={`Terbitkan SRB ${rows[0].custName}`} onClick={() => setTerbit({ rows, pilih: new Set(rows.map((r) => r.id)), sampai: tambahHari(d.hariIni, HARI_BERLAKU) })}>Terbitkan SRB</Button>}
                 </li>))}</ul>}</div>
+            {tarik && <TolakRetur key={tarik.id} r={tarik} onTutup={() => setTarik(null)} onJadi={() => { setTarik(null); berubah(`Retur ${tarik.namaBarang} ditolak.`); }} />}
             <ConfirmDialog open={terbit !== null} onClose={() => setTerbit(null)} title={`Terbitkan SRB untuk ${terbit?.rows[0].custName ?? ""}?`} description="SRB ini izin mengambil barang dari toko. Barang yang tidak tertulis tidak boleh diambil." confirmLabel="Terbitkan SRB"
                 confirmDisabled={!terbit?.pilih.size ? "Pilih barangnya" : !terbit.sampai || terbit.sampai < d.hariIni || terbit.sampai > maks ? `Masa berlaku paling lama ${HARI_BERLAKU_MAKS} hari` : undefined}
                 onConfirm={async () => { if (!terbit) return; const h = await kirim("/api/retur", { aksi: "terbit", retur: [...terbit.pilih], sampai: terbit.sampai }); setTerbit(null); berubah(`${h.nomor} terbit. SRB ikut otomatis saat tokonya dimuat ke perjalanan.`); }}>

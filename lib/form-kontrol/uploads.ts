@@ -38,10 +38,10 @@ function buildStampSvg(width: number, height: number, line1: string, line2: stri
     );
 }
 
-/** "dd/mm/yyyy hh:mm" waktu SERVER pada zona itu (foto kunjungan lama: Asia/Jakarta; NOO: Asia/Makassar = WITA). */
-export function labelWaktu(timeZone: string, now = new Date()) {
+/** "dd/mm/yyyy hh:mm" WITA. Owner 26 Des 2026: semua jam di layar dan di foto memakai WITA. */
+export function labelWaktu(now = new Date()) {
     const p = new Intl.DateTimeFormat("en-GB", {
-        timeZone, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
+        timeZone: "Asia/Makassar", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
     }).formatToParts(now).reduce<Record<string, string>>((a, x) => { a[x.type] = x.value; return a; }, {});
     return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`;
 }

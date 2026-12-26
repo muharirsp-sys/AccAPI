@@ -26,7 +26,7 @@ export const kunciBarang = (tx: Tx, gudang: string, itemNo: string) => tx.execut
 
 // ---------------------------------------------------------------- LPB
 type BarisLpb = Omit<typeof gudangLpb.$inferInsert, "dibacaPada" | "berubahPada">;
-/** detail.do faktur pembelian -> barang per baris, satuan dasar. Uang muka dan baris jasa tidak punya gudang, jadi tidak ikut. null = bentuknya tidak dikenal. */
+/** detail.do faktur pembelian -> barang per baris, satuan dasar. `harga` per satuan dasar sebelum PPN dan sesudah diskon (48 LPB Des 2026: jumlahnya sama persis dengan DPP). Uang muka dan baris jasa tidak punya gudang, jadi tidak ikut. null = bentuknya tidak dikenal. */
 export function barisLpb(d: Obj): BarisLpb[] | null {
     const tanggal = iso(d.transDate), nomor = isi(d, "number"), lpbId = Number(d.id);
     if (!tanggal || !nomor || !(lpbId > 0) || !Array.isArray(d.detailItem)) return null;
@@ -34,17 +34,19 @@ export function barisLpb(d: Obj): BarisLpb[] | null {
     for (const L of d.detailItem as Obj[]) {
         const gudang = isi(L.warehouse, "name"), itemNo = isi(L.item, "no"), jumlah = typeof L.quantityDefault === "number" ? L.quantityDefault : typeof L.quantity === "number" && typeof L.unitRatio === "number" ? L.quantity * L.unitRatio : null;
         if (!itemNo || typeof L.id !== "number" || jumlah === null) return null;
-        if (gudang) hasil.push({ lpbId, barisId: L.id, nomor, tanggal, pemasok: isi(d.vendor, "name"), divisi: isi(d.branch, "name") || isi(d, "branchName"), gudang, itemNo, nama: isi(L.item, "name") || isi(L, "detailName") || itemNo, jumlah: bulat(jumlah), po: isi(L.purchaseOrder, "number") });
+        if (gudang) hasil.push({ lpbId, barisId: L.id, nomor, tanggal, pemasok: isi(d.vendor, "name"), divisi: isi(d.branch, "name") || isi(d, "branchName"), gudang, itemNo, nama: isi(L.item, "name") || isi(L, "detailName") || itemNo, jumlah: bulat(jumlah), po: isi(L.purchaseOrder, "number"), harga: typeof L.purchaseAmountBase === "number" && jumlah > 0 ? bulat(L.purchaseAmountBase / jumlah) : null });
     }
     return hasil;
 }
-async function gantiLpb(id: number, baris: readonly BarisLpb[], dibaca: Date): Promise<void> {
+/** `cabangId` = divisi LPB itu: Accurate hanya menyebut nomornya, bukan namanya. */
+async function gantiLpb(id: number, baris: readonly BarisLpb[], dibaca: Date, cabangId?: unknown): Promise<void> {
     await db.transaction(async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('gudang_lpb'), ${id % 2_147_483_647}::int)`);
         const { rows: [baru] } = await tx.execute(sql`SELECT 1 FROM gudang_lpb WHERE lpb_id = ${id} AND dibaca_pada > ${dibaca.toISOString()}::timestamptz LIMIT 1`);
         if (baru) return;
         const lama = await tx.delete(gudangLpb).where(eq(gudangLpb.lpbId, id)).returning(), inti = (x: readonly BarisLpb[]) => x.map((b) => [b.barisId, b.nomor, b.tanggal, b.gudang, b.itemNo, b.jumlah].join("|")).sort().join(), sama = inti(lama) === inti(baris);
-        if (baris.length) await tx.insert(gudangLpb).values(baris.map((b) => ({ ...b, dibacaPada: dibaca, berubahPada: sama ? lama[0].berubahPada : dibaca })));
+        const divisi = Number.isSafeInteger(cabangId) ? String((await tx.execute(sql`SELECT upper(btrim(name)) AS d FROM branch WHERE id = ${cabangId as number}`)).rows[0]?.d ?? "") : "";
+        if (baris.length) await tx.insert(gudangLpb).values(baris.map((b) => ({ ...b, divisi: divisi || b.divisi, dibacaPada: dibaca, berubahPada: sama ? lama[0].berubahPada : dibaca })));
         if (sama) return;
         await kunciDatang(tx);
         const [d] = await tx.select().from(gudangDatang).where(eq(gudangDatang.lpbId, id)).for("update");
@@ -83,7 +85,7 @@ export async function segarkanLpb(id: number, dihapus: boolean, creds: AccurateC
     if (dihapus) { await gantiLpb(id, [], mulai); return { kind: "lpb", id, code: "dihapus" }; }
     const d = await bacaDokumen(creds, "purchase-invoice", id), baris = barisLpb(d);
     if (!baris) throw new Error(`LPB ${id}: bentuk tidak dikenal`);
-    await gantiLpb(id, baris, mulai);
+    await gantiLpb(id, baris, mulai, d.branchId);
     if (baris.length) await ikutiLpb();
     return { kind: "lpb", id, code: isi(d, "number") };
 }
@@ -114,7 +116,7 @@ async function cocokkan(creds: AccurateCredentials, jalur: string, ids: readonly
 const sejak = (dari: string) => ({ "filter.transDate.op": "GREATER_EQUAL_THAN", "filter.transDate.val": keAccurate(dari) });
 export async function cocokkanLpb(creds: AccurateCredentials, dari: string) {
     const mulai = new Date(), ids = (await daftar(creds, "/purchase-invoice/list.do", { fields: "id,number,transDate", ...sejak(dari) })).map((r) => Number(r.id));
-    const h = await cocokkan(creds, "purchase-invoice", ids, async (d, dibaca) => { const b = barisLpb(d); if (b) await gantiLpb(Number(d.id), b, dibaca); return b !== null; });
+    const h = await cocokkan(creds, "purchase-invoice", ids, async (d, dibaca) => { const b = barisLpb(d); if (b) await gantiLpb(Number(d.id), b, dibaca, d.branchId); return b !== null; });
     const { rows: hilang } = await db.execute(sql`SELECT DISTINCT lpb_id::float8 AS id FROM gudang_lpb WHERE tanggal >= ${dari}::date AND dibaca_pada < ${mulai.toISOString()}::timestamptz AND NOT (lpb_id = ANY(${sql.param(ids)}::bigint[]))`);
     for (const r of hilang) await gantiLpb(Number(r.id), [], mulai);
     return h;

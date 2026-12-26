@@ -274,8 +274,7 @@ export default function DashboardSpv({ permKeys }: { permKeys: string[] }) {
             ) : null}
             {isi}
             <VariantNote bl="BL-28, it05 #15">
-                Tanggal &quot;hari ini&quot; mengikuti jam perangkat (WITA). Jam yang tercetak di foto kunjungan masih WIB. Persentase rute
-                belum dihitung dari rencana rute di JKS.
+                Tanggal &quot;hari ini&quot; mengikuti jam perangkat (WITA). Persentase rute belum dihitung dari rencana rute di JKS.
             </VariantNote>
             <ConfirmDialog
                 open={ack !== null}

@@ -151,10 +151,12 @@ html[data-density="cozy"] .fiori {
 .fi-btn--tertiary:hover { background:var(--brand-tint); }
 .fi-btn--negative { color:var(--neg); background:var(--neg-bg); }
 .fi-btn--negative:hover { background:color-mix(in srgb, var(--neg) 9%, var(--neg-bg)); }
-.fi-btn--icon { width:var(--ctl-h); padding:0; border-radius:50%; color:var(--ink-muted); }
+.fi-btn--icon { flex:none; width:var(--ctl-h); padding:0; border-radius:50%; color:var(--ink-muted); }
 .fi-btn--icon:hover { background:var(--surface-2); color:var(--ink); }
 .fi-btn:disabled, .fi-btn[aria-disabled="true"] { opacity:.45; cursor:not-allowed; transform:none; }
 .fi-btn--primary:is(:disabled, [aria-disabled="true"]) { box-shadow:none; }
+/* Ponsel: tulisan tombol yang tidak muat turun baris, tidak mendorong halaman melewati layar (owner 26 Des 2026). Selebihnya tetap satu baris. */
+@media (max-width:599px) { .fi-btn:where(:not(.fi-btn--icon, .fi-btn--avatar)) { height:auto; min-height:var(--ctl-h); min-width:min-content; max-width:100%; white-space:normal; line-height:1.2; padding-block:4px; } }
 /* Input berkas `sr-only` di dalam label.fi-btn: cincin fokus pindah ke labelnya supaya posisi fokus kibor terlihat. */
 .fi-btn:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:2px; }
 /* Alasan tombol nonaktif (Button disabledReason): muncul saat tombol diketuk/ditekan, di lapisan atas sehingga tata letak tidak bergeser. */
@@ -282,7 +284,7 @@ select.fi-input { appearance:none; background-image:var(--chev); background-posi
 .fi-ftb { position:sticky; bottom:10px; z-index:var(--z-sticky); border-radius:calc(var(--r-md) + 8px); background:var(--glass); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur); box-shadow:var(--shadow-bar); display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px 8px 8px 16px; }
 :is(.fi-fcl, .fi-panel, .fi-sect) .fi-ftb { margin:8px 10px 10px; }
 .fi-ftb-msg { flex:1 1 12rem; font:var(--fs-small); color:var(--ink-subtle); display:flex; align-items:center; gap:6px; min-width:0; }
-@media (max-width:599px) { .fi-ftb { padding:8px; } .fi-ftb-msg { padding:2px 6px 0; } .fi-ftb-msg:empty { display:none; } .fi-ftb .fi-btn--primary { flex:1; min-width:max-content; } .fi-ftb-msg { flex-basis:100%; } /* pesan di baris sendiri; tombol utama turun ke baris sendiri bila tulisannya tidak muat */ }
+@media (max-width:599px) { .fi-ftb { padding:8px; } .fi-ftb-msg { padding:2px 6px 0; } .fi-ftb-msg:empty { display:none; } .fi-ftb .fi-btn--primary { flex:1; min-width:fit-content; } .fi-ftb-msg { flex-basis:100%; } /* pesan di baris sendiri; tombol utama turun ke baris sendiri bila tulisannya tidak muat */ }
 
 /* ===== Filter bar + bottom sheet ===== */
 .fi-fbar { background:var(--surface); border-radius:var(--r-lg); box-shadow:var(--shadow-1); padding:14px 18px 16px; display:grid; gap:12px; }
@@ -458,8 +460,8 @@ li:is(.fi-list > *, :has(> .fi-li)):not(:last-child) { border-bottom:1px solid v
 .fi-state[role="alert"] .fi-state-ico { background:var(--neg-bg); color:var(--neg); }
 .fi-state h3 { font:var(--fs-title-3); }
 .fi-state p { font:var(--fs-small); color:var(--ink-muted); max-width:40ch; }
-.fi-skel { width:100%; display:grid; gap:10px; padding:16px; }
-.fi-skel i { display:block; height:12px; border-radius:6px; background:linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)); background-size:200% 100%; animation:fi-shimmer 1.4s linear infinite; }
+.fi-skel { width:100%; display:grid; grid-template-columns:minmax(0,1fr); gap:10px; padding:16px; }
+.fi-skel i { display:block; max-width:100%; height:12px; border-radius:6px; background:linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)); background-size:200% 100%; animation:fi-shimmer 1.4s linear infinite; }
 @keyframes fi-shimmer { to { background-position:-200% 0; } }
 @media (prefers-reduced-motion: reduce) { .fi-skel i, .fi-spin { animation:none; } }
 
@@ -753,6 +755,9 @@ dialog.fi-drawer .fi-sidenav { margin:0; border-radius:0; box-shadow:none; }
   .fi-shell-searchbtn { margin-left:auto; }
   .fi-shell-main { padding:20px 18px 24px; }
 }
+/* Ponsel sempit dengan layar sentuh: tombol bilah atas 44px, jadi jaraknya dirapatkan supaya menu profil tidak melewati tepi layar. */
+@media (max-width:399px) { .fi-shellbar { gap:4px; padding-inline:8px; } }
+@media (max-width:339px) { .fi-shellbar .fi-apptitle { display:none; } }
 @media print { .fi-shellbar, .fi-sidenav, .fi-bnav, .fi-skip { display:none !important; } .fi-shell { display:block; height:auto; overflow:visible; } .fi-shell-main { overflow:visible; padding:0; } }
 
 /* ===== Masuk dan sandi: panel merek + kartu, di luar shell (app/(auth)/layout.tsx) ===== */

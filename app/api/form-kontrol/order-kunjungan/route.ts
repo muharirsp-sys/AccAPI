@@ -18,7 +18,8 @@ import { db } from "@/lib/db";
 import { salesProfile } from "@/db/schema";
 import { galatTanggalSalesman, resolveScope, simpanOrderKunjungan } from "@/lib/form-kontrol";
 import { muatSaranKunjungan } from "@/lib/form-kontrol/item-super-db";
-import { periksaTawaran } from "@/lib/form-kontrol/item-super";
+import { alasanTagihanBaru, periksaTawaran } from "@/lib/form-kontrol/item-super";
+import { tolakAlasanTagihan } from "@/lib/form-kontrol/kredit-toko";
 import { periksaRefOrder, periksaStok } from "@/lib/form-kontrol/order-kunjungan";
 import { cocokKodeRute, jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
@@ -72,6 +73,9 @@ export async function POST(req: Request) {
         const saran = await muatSaranKunjungan({ salesCode, custCode, principle, tanggal: date });
         const cek = periksaTawaran(body.itemSuper ?? null, saran);
         if ("error" in cek) return tolak(400, "ITEM_SUPER_BELUM_LENGKAP", cek.error);
+        // Owner 26 Des 2026: tagihan bukan alasan selama Accurate masih menerima order toko itu.
+        const tagihan = alasanTagihanBaru(cek.baris, saran.tersimpan) ? await tolakAlasanTagihan(custCode, principle) : null;
+        if (tagihan) return jawabGalat(tagihan);
         const stok = periksaStok(body.stok ?? null);
         if ("error" in stok) return tolak(400, "STOK_TIDAK_VALID", stok.error);
 

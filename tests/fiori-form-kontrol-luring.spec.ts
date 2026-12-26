@@ -122,7 +122,7 @@ test("Tanpa sinyal: check-in, tagih per nota + foto, check-out antre di ponsel; 
     expect(ci).toMatchObject({ salesCode: "S-01", custCode: "C-01", principle: "CABANG A", date: HARI_INI, photoUrl: "/api/uploads/form-kontrol/00000000-0000-4000-8000-000000000001.jpg" });
     expect(st).toMatchObject({ custCode: "C-01", stok: [], lewat: null });
     expect(typeof ci.waktuPerangkat).toBe("string");
-    expect(ao).toMatchObject({ status: "not_order", noOrderReasonCode: "R01", tagihan: { status: "tertagih", nominal: 500_000, cara: "tunai",
+    expect(ao).toMatchObject({ tertunda: true, status: "not_order", noOrderReasonCode: "R01", tagihan: { status: "tertagih", nominal: 500_000, cara: "tunai",
         nota: [{ fakturId: 11, nomor: "INV/2610/KN0001", nominal: 500_000 }], fotoUrl: "/api/uploads/form-kontrol/00000000-0000-4000-8000-000000000002.jpg" } });
     expect("waktuPerangkat" in ao).toBe(false);
     expect(co).toMatchObject({ photoUrl: "/api/uploads/form-kontrol/00000000-0000-4000-8000-000000000003.jpg" });

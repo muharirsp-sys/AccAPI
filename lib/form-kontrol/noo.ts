@@ -198,7 +198,7 @@ export async function buatNoo(d: {
     if (banding.length && !d.duplikat) return galatDuplikat(banding, d.salesCode);
 
     const kode = buatKodeNoo();
-    const waktu = `${labelWaktu("Asia/Makassar")} WITA`;
+    const waktu = `${labelWaktu()} WITA`;
     let fotoToko: Buffer, fotoKtp: Buffer;
     try {
         fotoToko = await olahFoto(d.fotoToko, [`${d.salesName || d.salesCode} | ${d.isian.namaToko}`, `${waktu} | ${d.isian.lat.toFixed(6)}, ${d.isian.lng.toFixed(6)}`]);

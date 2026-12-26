@@ -195,6 +195,7 @@ test("Incaso: Nota belum kembali dari hari sebelumnya + Tandai kembali + Tandai 
         if (r.request().method() === "POST") { tulis.push(r.request()); return r.fulfill(json({ ok: true, ditandai: 1 })); }
         return r.fulfill(json({ ok: true, hariIni: HARI_INI, bolehUbah: true, form, belumKembali }));
     });
+    await page.route("**/api/form-kontrol/tagihan/incaso", (r) => r.fulfill(json({ ok: true, bolehUbah: false, bagian: [] })));
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/tagihan-kunjungan", NAV);
     const main = page.locator("main");
@@ -210,7 +211,7 @@ test("Incaso: Nota belum kembali dari hari sebelumnya + Tandai kembali + Tandai 
     // Form hari ini: satu nota belum kembali -> tombol massal tampil dan mengirim kembali_semua untuk form itu.
     await main.getByRole("button", { name: "Tandai semua kembali" }).click();
     await expect.poll(() => tulis.length).toBe(2);
-    expect(tulis[1].postDataJSON()).toEqual({ tanggal: HARI_INI, formId: 51, aksi: "kembali_semua" });
+    expect(tulis[1].postDataJSON()).toEqual({ tanggal: HARI_INI, formId: 51, aksi: "kembali_semua", fakturIds: [9201] });
     await page.setViewportSize({ width: 390, height: 844 });
     await noOverflow(page);
     await page.screenshot({ path: `${SHOT}/incaso-belum-kembali-390.png`, fullPage: true });

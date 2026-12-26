@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import * as XLSX from "xlsx";
 import { uppercasePageText } from "../pdf-text";
+import { waktuWita } from "../tampil";
 import type { OffBatchRow, OffItemRow } from "./types";
 import {
   docsLabel,
@@ -127,7 +128,7 @@ async function buildPdf(batch: OffBatchRow, items: OffItemRow[]) {
     ];
     const rightInfo: Array<[string, string]> = [
       ["Supervisor", batch.supervisorName],
-      ["Tanggal Diajukan", new Date(batch.updatedAt).toLocaleString("id-ID")],
+      ["Tanggal Diajukan", `${waktuWita(batch.updatedAt)} WITA`],
       ["Total Nominal", money(total)],
     ];
     leftInfo.forEach(([label, value], index) => {
@@ -837,6 +838,7 @@ async function generatePrintWorkbook(batch: OffBatchRow, items: OffItemRow[]) {
   const summary = computeOffPaymentSummary(items);
   const submitDate = new Date(batch.updatedAt)
     .toLocaleDateString("id-ID", {
+      timeZone: "Asia/Makassar",
       day: "2-digit",
       month: "long",
       year: "numeric",

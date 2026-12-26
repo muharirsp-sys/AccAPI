@@ -426,10 +426,11 @@ export async function notaBelumKembali(tanggal: string): Promise<NotaBelumKembal
         sisaSekarang: Number(r.sisa_sekarang), salesCode: String(r.sales_code), salesName: String(r.sales_name), tanggal: String(r.tanggal) }));
 }
 
-/** Tandai SEMUA nota aktif yang belum kembali di satu form sebagai kembali (salesman menyerahkan tumpukan notanya). Kembali = jumlah baris. */
-export async function kembaliSemua(formId: number, oleh: string): Promise<number> {
+/** Tandai nota aktif yang belum kembali di satu form sebagai kembali: yang disebut `fakturId` (yang tampil di layar Incaso itu). Kembali = jumlah baris. */
+export async function kembaliSemua(formId: number, oleh: string, fakturId: readonly number[]): Promise<number> {
+    if (!fakturId.length) return 0;
     const r = await db.update(formTagihanNota).set({ kembaliPada: new Date(), kembaliOleh: oleh })
-        .where(and(eq(formTagihanNota.formId, formId), isNull(formTagihanNota.dibuangPada), isNull(formTagihanNota.kembaliPada)))
+        .where(and(eq(formTagihanNota.formId, formId), inArray(formTagihanNota.fakturId, [...fakturId]), isNull(formTagihanNota.dibuangPada), isNull(formTagihanNota.kembaliPada)))
         .returning({ id: formTagihanNota.fakturId });
     return r.length;
 }

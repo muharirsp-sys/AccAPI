@@ -4,12 +4,13 @@
  * Caller: lib/form-kontrol/stok-db.ts (server), visit/[custCode]/{StokSaran,CekOutlet,Kunjungan}.tsx (klien). Uji: ./saran-stok.test.ts.
  * Dependensi: ./constants (terjadwalPada).
  * Main Functions: totalKecil, satuanPesan, kebutuhanHarian, ketahanan, saranIdeal, saranMinimum, pilihanSaran, nilaiStok, kunjunganBerikutnya,
- *   saranAlasan, periksaAlasan, periksaCekOutlet.
+ *   terbanyakSebulan, stokJanggal, saranAlasan, periksaAlasan, periksaCekOutlet.
  * Side Effects: tidak ada.
  *
  * Rumus (Q1120): saran = kebutuhan harian × (jarak kunjungan + hari kirim + hari pengaman) − stok − dalam perjalanan, minimal 0, dibulatkan ke atas
  * ke satuan pesan. Kebutuhan harian = pengambilan 90 hari ÷ hari teramati. Semua jumlah dalam SATUAN TERKECIL barang.
  */
+import type { KreditToko } from "@/lib/kredit/aturan";
 import { terjadwalPada } from "./constants";
 
 export const HARI_KIRIM = 2;
@@ -58,6 +59,8 @@ export type BarangStok = {
     /** Harga daftar pelanggan per satuan terkecil; null = belum ada harga (bukan nol). */
     harga: number | null;
     stokGudang: number | null; perjalanan: number;
+    /** Pembelian terbanyak dalam 30 hari berturut-turut; 0 = tidak tercatat membeli. */
+    maksBulan: number;
     /** Stok tersimpan kunjungan ini; null = belum diperiksa. */
     stok: number | null;
 };
@@ -103,6 +106,27 @@ export function kebutuhanHarian(qty: number, pertamaBeli: string, tanggal: strin
 }
 /** Perkiraan hari stok bertahan; null = kebutuhan belum diketahui. */
 export const ketahanan = (stok: number, harian: number) => (harian > 0 ? Math.floor(stok / harian + 1e-9) : null);
+
+/** Pembelian terbanyak dalam 30 hari berturut-turut. `beli` urut tanggal terlama dulu. */
+export function terbanyakSebulan(beli: readonly { tanggal: string; qty: number }[]): number {
+    let maks = 0, jumlah = 0, awal = 0;
+    for (const b of beli) {
+        jumlah += b.qty;
+        while (selisihHari(beli[awal].tanggal, b.tanggal) >= 30) jumlah -= beli[awal++].qty;
+        maks = Math.max(maks, jumlah);
+    }
+    return bulat(maks);
+}
+/**
+ * Owner 26 Des 2026: stok yang lebih banyak daripada yang pernah dibeli toko ini bisa salah isi, atau barang dari pihak lain yang kelak diminta retur tanpa riwayat.
+ * ponytail: dilonggarkan 20% karena barang bonus tidak tercatat di riwayat pembelian.
+ */
+export const stokJanggal = (b: Pick<BarangStok, "maksBulan">, stok: number) => stok > Math.ceil(b.maksBulan * 1.2);
+export const teksJanggal = (b: Pick<BarangStok, "maksBulan" | "satuan">) => (b.maksBulan > 0 ? `Toko ini paling banyak membeli ${teksJumlah(b.maksBulan, b.satuan)} dalam sebulan.` : "Toko ini tidak tercatat membeli barang ini dalam 6 bulan terakhir.");
+
+/** Hasil pemeriksaan SPV atas stok yang tidak masuk akal. */
+export const CEK_STOK = [{ kode: "memang_ada", label: "Stoknya memang ada" }, { kode: "salah_isi", label: "Salah isi" }] as const;
+export type HasilCekStok = (typeof CEK_STOK)[number]["kode"];
 
 const keSatuan = (n: number, isi: number) => (n <= 1e-6 ? 0 : Math.ceil(n / isi - 1e-6) * isi);
 type Dasar = Pick<BarangStok, "harian" | "perjalanan" | "pesan">;
@@ -160,22 +184,22 @@ export function kunjunganBerikutnya(jks: { hariKunjungan: string | null; mingguP
 }
 
 /** Bahan pemeriksaan alasan: jumlah barang utama yang diperiksa, cukup sampai kunjungan berikutnya, kosong, dan nota lewat jatuh tempo (null = tak terbaca). */
-export type BahanAlasan = { diperiksa: number; cukup: number; kosong: number; notaLewat: number | null };
-export function bahanAlasan(barang: readonly BarangStok[], stok: Readonly<Record<string, number | null>>, jarak: number, notaLewat: number | null): BahanAlasan {
+export type BahanAlasan = { diperiksa: number; cukup: number; kosong: number; /** null = kredit toko tidak diketahui. */ kredit: KreditToko | null };
+export function bahanAlasan(barang: readonly BarangStok[], stok: Readonly<Record<string, number | null>>, jarak: number, kredit: KreditToko | null): BahanAlasan {
     const isi = barang.filter((b) => b.utama && typeof stok[b.kode] === "number");
     return { diperiksa: isi.length, cukup: isi.filter((b) => stok[b.kode]! > 0 && saranMinimum(b, stok[b.kode]!, jarak) === 0).length,
-        kosong: isi.filter((b) => stok[b.kode] === 0).length, notaLewat };
+        kosong: isi.filter((b) => stok[b.kode] === 0).length, kredit };
 }
 /** Saran alasan tidak order (Q1124); Sales yang memilih. Nota lewat tempo didahulukan karena menahan order. */
 export function saranAlasan(d: BahanAlasan): { kode: "R01" | "R07"; kalimat: string } | null {
-    if ((d.notaLewat ?? 0) > 0) return { kode: "R07", kalimat: `${d.notaLewat} nota toko ini sudah lewat jatuh tempo.` };
+    if (d.kredit?.tahan) return { kode: "R07", kalimat: d.kredit.teks };
     if (d.diperiksa >= 3 && d.cukup / d.diperiksa >= 0.7) return { kode: "R01", kalimat: `${d.cukup} dari ${d.diperiksa} barang utama cukup sampai kunjungan berikutnya.` };
     return null;
 }
 /** Alasan yang tidak sesuai data (Q1125): kalimat untuk diperiksa Sales, tidak menahan simpan dan bukan penilaian. */
 export function periksaAlasan(kode: string, d: BahanAlasan): string | null {
     if (kode === "R01" && d.diperiksa >= 3 && d.kosong / d.diperiksa >= 0.3) return `${d.kosong} dari ${d.diperiksa} barang utama kosong. Pastikan stok memang masih cukup.`;
-    if (kode === "R07" && d.notaLewat === 0) return "Tidak ada nota lewat jatuh tempo di data hari ini. Pastikan tagihan yang dimaksud.";
+    if (kode === "R07" && d.kredit && !d.kredit.tahan) return `${d.kredit.teks} Order masih bisa diinput. Pilih alasan lain.`;
     return null;
 }
 

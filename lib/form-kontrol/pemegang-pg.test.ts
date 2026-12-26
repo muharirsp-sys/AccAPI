@@ -92,9 +92,11 @@ test("PG aturan (a): dipegang sampai kembali, pemegang mengalahkan rebutan, form
     assert.deepEqual(await baris(H3), [{ s: "S-B", dibuang: false, kembali: false }]);
     assert.equal(await nota.lengkapiFormTagihan(await formId(H3, "S-A"), H3), 0);
     assert.deepEqual(await baris(H3), [{ s: "S-B", dibuang: false, kembali: false }]);
-    // Tandai semua kembali: satu baris aktif belum kembali; ulang = 0.
-    assert.equal(await nota.kembaliSemua(await formId(H3, "S-B"), "INCASO"), 1);
-    assert.equal(await nota.kembaliSemua(await formId(H3, "S-B"), "INCASO"), 0);
+    // Tandai semua kembali: hanya nota yang disebut layar (form bisa berisi nota milik Incaso lain); ulang = 0.
+    assert.equal(await nota.kembaliSemua(await formId(H3, "S-B"), "INCASO", []), 0);
+    assert.equal(await nota.kembaliSemua(await formId(H3, "S-B"), "INCASO", [9999]), 0);
+    assert.equal(await nota.kembaliSemua(await formId(H3, "S-B"), "INCASO", [9101]), 1);
+    assert.equal(await nota.kembaliSemua(await formId(H3, "S-B"), "INCASO", [9101]), 0);
 
     // H4: tanpa pemegang -> aturan biasa: pemilik faktur S-A ikut mengklaim, hanya form S-A.
     await nota.pastikanFormTagihan(H4);

@@ -7,11 +7,11 @@
  */
 import { hariKerja, type UbahanKalender } from "../kalender-kerja";
 
-export const DIVISI = { jks: "Admin JKS", master: "Admin Master", order: "Admin Order", promo: "Admin Promo", incaso: "Admin Incaso", finance: "Finance", distribusi: "Admin Distribusi", sales: "SPV Sales" } as const;
+export const DIVISI = { jks: "Admin JKS", master: "Admin Master", order: "Admin Order", promo: "Admin Promo", incaso: "Admin Incaso", finance: "Finance", distribusi: "Admin Distribusi", sales: "SPV Sales", pembelian: "Pembelian" } as const;
 export type Divisi = keyof typeof DIVISI;
 export const DIVISI_SAH = Object.keys(DIVISI) as Divisi[];
 /** Ditulis utuh supaya pemindai izin (lib/rbac/nasib-kunci.test.ts) menemukan kuncinya. */
-const IZIN_DIVISI: Record<Divisi, string> = { jks: "kasus.jks", master: "kasus.master", order: "kasus.order", promo: "kasus.promo", incaso: "kasus.incaso", finance: "kasus.finance", distribusi: "kasus.distribusi", sales: "kasus.sales" };
+const IZIN_DIVISI: Record<Divisi, string> = { jks: "kasus.jks", master: "kasus.master", order: "kasus.order", promo: "kasus.promo", incaso: "kasus.incaso", finance: "kasus.finance", distribusi: "kasus.distribusi", sales: "kasus.sales", pembelian: "kasus.pembelian" };
 export const izinDivisi = (d: Divisi) => IZIN_DIVISI[d];
 /** Kepala bagian/Manager: melihat semua kasus, membagi pekerjaan, menetapkan petugas, dan mengecualikan dokumen. */
 export const IZIN_ATUR = "kasus.atur";
@@ -26,6 +26,7 @@ export const JENIS = {
     order_tanpa_faktur: { label: "Order kunjungan tanpa faktur", isi: "Order dari kunjungan Sales yang fakturnya belum ada pada hari yang sama. Yang diperiksa order 7 hari terakhir, lebih jauh bila masih ada kasus atau gangguan yang belum selesai.", tiap: 60 },
     toko_rute: { label: "Toko atau Sales di rute belum cocok dengan Accurate", isi: "Toko JKS yang tidak ditemukan, ganda, atau nonaktif di divisinya, dan Sales yang karyawannya bermasalah.", tiap: 60 },
     keluhan: { label: "Keluhan pelanggan", isi: "Keluhan toko yang belum selesai, dari kunjungan Sales dan dari kantor.", tiap: 5 },
+    selisih_beli: { label: "Barang datang berbeda dengan pesanan", isi: "Pesanan ke principal yang jumlah, barang, atau harganya berbeda dengan LPB, dan barang datang yang hitungan gudangnya berbeda dengan LPB.", tiap: 60 },
 } as const;
 export type Jenis = keyof typeof JENIS;
 export const JENIS_SAH = Object.keys(JENIS) as Jenis[];

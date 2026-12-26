@@ -352,11 +352,12 @@ export function IsianTagihan({ t, ubah, nota, diForm, menunggu = {}, wajib, sale
                                             {(a) => <input {...a} type="date" className="fi-input" value={k.giroJatuhTempo} onChange={(e) => ubahKomponen(k.kunci, { giroJatuhTempo: e.target.value })} />}
                                         </FormField>
                                     </div>}
-                                    {k.cara !== "tunai" && (
-                                        <FotoBukti kecil label={`Foto bukti ${label}${fotoWajib(t, k) ? " *" : " (bila beda dari foto bukti bayar)"}`}
+                                    {k.cara !== "tunai" && <>
+                                        <FotoBukti kecil label={`Foto bukti ${label}${fotoWajib(t, k) ? " *" : ""}`}
                                             judulGagal={`Foto bukti ${label} belum terkirim.`} akibat="Hasil tagih belum bisa disimpan." luring existingUrl={k.fotoUrl}
                                             salesName={salesName} custName={custName} onPersist={async (url) => ubahKomponen(k.kunci, { fotoUrl: url })} />
-                                    )}
+                                        {!fotoWajib(t, k) && !k.fotoUrl && <p className="fi-small fi-subtle">Tidak perlu bila sama dengan foto bukti bayar.</p>}
+                                    </>}
                                 </div>
                             );
                         })}

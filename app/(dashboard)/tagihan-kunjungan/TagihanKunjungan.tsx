@@ -7,7 +7,9 @@
  * Dependensi: GET /api/form-kontrol/tagihan, components/fiori/{core,interactive}, lib/form-kontrol/constants (labelAlasanTagih), lib/promo-ui
  *   (rupiah), lib/tampil (KOSONG, sebabHttp, waktuWita), lib/rekapan-nota/ui (tanggalPanjang).
  * Main Functions: TagihanKunjungan. Owner 11 Des 2026: bagian Form Tagihan (./FormTagihan) + Cocok Kasir (./CocokKasir); rincian bayar per nota.
- * Side Effects: HTTP baca saja.
+ * Owner 26 Des 2026: tiap Incaso memegang sales yang berbeda. Pilihan "Incaso" menyaring Hasil kunjungan dan Form Tagihan (./PembagianIncaso mengaturnya) dan diingat
+ *   di perangkat. Cocok Kasir tetap semua sales: setoran dihitung per orang, bukan per Incaso.
+ * Side Effects: HTTP baca saja; localStorage pilihan Incaso.
  */
 "use client";
 import { instrumenTagih, type BagianBayar, type NotaDibayar } from "@/lib/form-kontrol/nota";
@@ -20,6 +22,8 @@ import { labelAlasanTagih } from "@/lib/form-kontrol/constants";
 import { CARA_BAYAR } from "@/lib/form-kontrol/nota";
 import FormTagihan from "./FormTagihan";
 import CocokKasir from "./CocokKasir";
+import PembagianIncaso from "./PembagianIncaso";
+import { cocokPilihan, pencariIncaso, type Bagian as BagianIncaso, type PilihanIncaso } from "@/lib/form-kontrol/incaso";
 import { rupiah } from "@/lib/promo-ui";
 import { tanggalPanjang } from "@/lib/rekapan-nota/ui";
 import { KOSONG, sebabHttp, tanggalWita, waktuWita } from "@/lib/tampil";
@@ -36,8 +40,23 @@ type Baris = {
     /** P0.4: instrumen bayar (null = baris lama) + referensi/BG yang juga dicatat di kunjungan lain (tanda untuk Incaso, tidak ditolak). */
     tagihPembayaran?: BagianBayar[] | null; buktiGanda?: string[];
 };
-type Bagian = "hasil" | "form" | "kasir";
+type Bagian = "hasil" | "form" | "kasir" | "incaso";
+type Pembagian = { bagian: BagianIncaso[]; bolehUbah: boolean };
 type Saring = "tanpa_hasil" | "tidak" | "tertagih" | "semua";
+
+const KUNCI_INCASO = "accapi-tagihan-incaso";
+const bacaPilihan = (): PilihanIncaso => { try { return window.localStorage.getItem(KUNCI_INCASO); } catch { return null; } };
+const simpanPilihan = (v: PilihanIncaso) => { try { if (v === null) window.localStorage.removeItem(KUNCI_INCASO); else window.localStorage.setItem(KUNCI_INCASO, v); } catch { /* mode privat: pilihan hanya untuk kali ini */ } };
+const loaderPembagian = async (): Promise<Load<Pembagian>> => {
+    try {
+        const r = await fetch("/api/form-kontrol/tagihan/incaso", { credentials: "include", cache: "no-store" });
+        const d = await r.json().catch(() => null) as (Pembagian & { ok?: boolean; error?: string }) | null;
+        if (r.ok && d?.ok && Array.isArray(d.bagian)) return { status: "siap", data: { bagian: d.bagian, bolehUbah: d.bolehUbah === true } };
+        return { status: "galat", error: d?.error ?? `Pembagian Incaso gagal dimuat. ${sebabHttp(r.status)}` };
+    } catch {
+        return { status: "galat", error: `Pembagian Incaso gagal dimuat. ${sebabHttp(0)}` };
+    }
+};
 
 const order = (b: Baris) => b.status === "ordered" || b.status === "active";
 const COCOK: Record<Saring, (b: Baris) => boolean> = {
@@ -52,6 +71,9 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
     const [tanggal, setTanggal] = useState(tujuan ?? hariIni);
     const [saring, setSaring] = useState<Saring>("tanpa_hasil");
     const [bagian, setBagian] = useState<Bagian>(tujuan ? "form" : "hasil");
+    // Sekali dibuka, Pembagian Incaso tetap terpasang (disembunyikan): isian yang belum disimpan tidak hilang saat pindah bagian.
+    const [bagiDibuka, setBagiDibuka] = useState(false);
+    const buka = (k: Bagian) => { setBagian(k); if (k === "incaso") setBagiDibuka(true); };
     const loader = useCallback(async (): Promise<Load<Baris[]>> => {
         try {
             const r = await fetch(`/api/form-kontrol/tagihan?${new URLSearchParams({ tanggal })}`, { credentials: "include", cache: "no-store" });
@@ -63,7 +85,17 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
         }
     }, [tanggal]);
     const [load, muatUlang] = useLoad(loader);
-    const rows = useMemo(() => load.data ?? [], [load.data]);
+    const [bagi, muatBagi] = useLoad(loaderPembagian);
+    const [pilihan, setPilihan] = useState<PilihanIncaso | undefined>(undefined);
+    const cari = useMemo(() => pencariIncaso(bagi.data?.bagian ?? []), [bagi.data]);
+    const namaIncaso = useMemo(() => [...new Set((bagi.data?.bagian ?? []).flatMap((b) => b.incaso ?? []))].sort((a, b) => a.localeCompare(b, "id", { numeric: true })), [bagi.data]);
+    const belumDibagi = (bagi.data?.bagian ?? []).filter((b) => b.jenis === "sales" && !b.incaso);
+    // Pilihan tersimpan dibaca sesudah data tiba (di peramban). Nama yang sudah tidak ada = semua, supaya layar tidak diam-diam kosong.
+    const mau = pilihan !== undefined ? pilihan : bagi.data ? bacaPilihan() : null;
+    const pilih: PilihanIncaso = mau !== null && (mau === "" ? namaIncaso.length > 0 : namaIncaso.includes(mau)) ? mau : null;
+    // Selama pembagiannya belum terbaca, daftar ditahan: tombol "Tandai semua kembali" tidak boleh sempat mengenai nota Incaso lain.
+    const tungguBagi = !bagi.data && bagi.status === "memuat";
+    const rows = useMemo(() => (load.data ?? []).filter((b) => cocokPilihan(pilih, cari(b.custCode, b.salesCode))), [load.data, pilih, cari]);
     const tampil = rows.filter(COCOK[saring]);
     const n = (s: Saring) => rows.filter(COCOK[s]).length;
     const totalTertagih = rows.reduce((s, b) => s + (b.tagihStatus === "tertagih" ? b.tagihNominal ?? 0 : 0), 0);
@@ -110,22 +142,30 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
                 <div className="fi-page-bar">
                     <h1>Tagihan Kunjungan</h1>
                     <span className="fi-spacer" />
-                    <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={load.status === "memuat" && Boolean(load.data)} onClick={muatUlang}>Muat ulang</Button>
+                    <Button icon={<RefreshCw className="fi-icon" aria-hidden />} busy={load.status === "memuat" && Boolean(load.data)} onClick={() => { muatUlang(); muatBagi(); }}>Muat ulang</Button>
                 </div>
                 <p>
                     {bagian === "form" ? `Nota belum lunas yang dibawa tiap salesman pada ${tanggalPanjang(tanggal)}, disusun otomatis dari toko rute pagi itu.`
                         : bagian === "kasir" ? `Tertagih lapangan dibanding setoran Kasir pada ${tanggalPanjang(tanggal)}.`
+                        : bagian === "incaso" ? "Sales dan toko yang dipegang tiap Incaso. Form Tagihan dan Hasil kunjungan mengikutinya."
                         : `Toko bernota belum lunas yang dikunjungi salesman pada ${tanggalPanjang(tanggal)}. Kolom nota menunjukkan sisa saat ini.`}
                 </p>
             </header>
-            <div className="grid gap-3">
+            <div className="grid grid-cols-1 gap-3">
                 <div className="flex flex-wrap items-end gap-3">
-                    <FormField label="Tanggal kunjungan">
+                    {bagian !== "incaso" && <FormField label="Tanggal kunjungan">
                         {(a) => <input {...a} type="date" className="fi-input" value={tanggal} max={hariIni} onChange={(e) => e.target.value && setTanggal(e.target.value)} />}
-                    </FormField>
-                    <div className="fi-segs" role="group" aria-label="Bagian tagihan" style={{ flexWrap: "nowrap", overflowX: "auto", maxWidth: "100%" }}>
-                        {([["hasil", "Hasil kunjungan"], ["form", "Form Tagihan"], ["kasir", "Cocok Kasir"]] as const).map(([k, label]) => (
-                            <button key={k} type="button" aria-pressed={bagian === k} onClick={() => setBagian(k)} style={{ flex: "none", whiteSpace: "nowrap" }}>{label}</button>
+                    </FormField>}
+                    {(bagian === "hasil" || bagian === "form") && namaIncaso.length > 0 && <FormField label="Incaso">
+                        {(a) => <select {...a} className="fi-input" value={pilih === null ? "semua" : `i:${pilih}`} onChange={(e) => { const v = e.target.value === "semua" ? null : e.target.value.slice(2); setPilihan(v); simpanPilihan(v); }}>
+                            <option value="semua">Semua Incaso</option>
+                            {namaIncaso.map((n) => <option key={n} value={`i:${n}`}>{n}</option>)}
+                            <option value="i:">Belum dibagi</option>
+                        </select>}
+                    </FormField>}
+                    <div className="fi-segs" role="group" aria-label="Bagian tagihan">
+                        {([["hasil", "Hasil kunjungan"], ["form", "Form Tagihan"], ["kasir", "Cocok Kasir"], ["incaso", "Pembagian Incaso"]] as const).map(([k, label]) => (
+                            <button key={k} type="button" aria-pressed={bagian === k} onClick={() => buka(k)} style={{ flex: "none", whiteSpace: "nowrap" }}>{label}</button>
                         ))}
                     </div>
                     {bagian === "hasil" && rows.length > 0 && (
@@ -134,7 +174,12 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
                         </p>
                     )}
                 </div>
-                {bagian === "form" && <FormTagihan tanggal={tanggal} />}
+                {bagi.status === "galat" && <MessageStrip tone="neg" title="Pembagian Incaso gagal dimuat.">{bagi.error} {bagi.data ? "Yang dipakai pembagian sebelumnya." : "Untuk sementara semua sales ditampilkan."} <Button variant="tertiary" onClick={muatBagi}>Coba lagi</Button></MessageStrip>}
+                {(bagian === "hasil" || bagian === "form") && namaIncaso.length > 0 && belumDibagi.length > 0 && pilih === null && <MessageStrip tone="warn" title={`${belumDibagi.length} sales belum dibagi ke Incaso.`}>
+                    {belumDibagi.slice(0, 5).map((b) => b.nama).join(", ")}{belumDibagi.length > 5 ? `, dan ${belumDibagi.length - 5} lagi` : ""}. <Button variant="tertiary" onClick={() => buka("incaso")}>Buka Pembagian Incaso</Button></MessageStrip>}
+                {bagiDibuka && bagi.data && <div hidden={bagian !== "incaso"}><PembagianIncaso bagian={bagi.data.bagian} nama={namaIncaso} bolehUbah={bagi.data.bolehUbah} muatUlang={muatBagi} /></div>}
+                {bagian !== "kasir" && tungguBagi && <p className="fi-small fi-subtle" role="status">Memuat pembagian Incaso…</p>}
+                {bagian === "form" && !tungguBagi && <FormTagihan tanggal={tanggal} pilih={pilih} cari={cari} pembagianTerbaca={!!bagi.data} />}
                 {bagian === "kasir" && <CocokKasir tanggal={tanggal} />}
                 {bagian === "hasil" && <>
                 <div className="fi-segs" role="group" aria-label="Filter kunjungan" style={{ justifySelf: "start", flexWrap: "nowrap", overflowX: "auto", maxWidth: "100%" }}>
@@ -147,7 +192,7 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
                 {load.status === "galat" && load.data && <MessageStrip tone="neg" title="Gagal memuat ulang.">{load.error} Yang tampil adalah hasil sebelumnya.</MessageStrip>}
                 <ResponsiveTable<Baris> title="Kunjungan" count={tampil.length} columns={kolom} rows={tampil}
                     rowKey={(b) => `${b.salesCode}|${b.custCode}|${b.principle}`}
-                    status={load.status === "memuat" && !load.data ? "memuat" : load.status === "galat" && !load.data ? "galat" : "siap"}
+                    status={tungguBagi || (load.status === "memuat" && !load.data) ? "memuat" : load.status === "galat" && !load.data ? "galat" : "siap"}
                     error={load.error} onRetry={muatUlang}
                     mobileItem={(b) => (
                         <ListItem nama={b.custName} title={b.custCode} badge={hasil(b)}
@@ -156,7 +201,9 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
                                 <br />{teksNota(b.nota)}{bayar(b)}{b.tagihCatatan && <><br />Catatan: {b.tagihCatatan}</>}
                             </>} />
                     )}
-                    empty={rows.length === 0
+                    empty={rows.length === 0 && pilih !== null && (load.data?.length ?? 0) > 0
+                        ? { title: "Belum ada kunjungan bernota untuk Incaso ini", message: "Pilih Semua Incaso untuk melihat kunjungan sales lain." }
+                        : rows.length === 0
                         ? { title: "Belum ada kunjungan bernota", message: `Belum ada salesman yang mencatat hasil tagih pada ${tanggalPanjang(tanggal)}.` }
                         : { title: "Tidak ada yang cocok", message: "Pilih filter lain di atas.", action: <Button onClick={() => setSaring("semua")}>Tampilkan semua</Button> }} />
                 </>}

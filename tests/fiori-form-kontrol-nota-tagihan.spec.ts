@@ -380,6 +380,34 @@ test("P0.4: dua transfer beda bank, foto per transfer + referensi; nota diterima
         { cara: "transfer", nominal: 400000, bank: "BCA", referensi: "FT9", fotoUrl: FOTO }]);
 });
 
+// Owner 26 Des 2026: tombol foto satu transfer bertulisan panjang melewati layar ponsel. Lolos karena yang diuji hanya dua transfer (tulisannya pendek) di layar 390 tanpa ukuran sentuh.
+test.describe("Cara bayar di layar sentuh", () => {
+    test.use({ hasTouch: true });
+    for (const lebar of [320, 344, 390]) test(`Cara bayar tunai, satu transfer, dan satu giro muat di layar ${lebar}, sebelum dan sesudah foto diambil`, async ({ page }) => {
+        await mockFk(page, { status: "not_visited", checkin: true, nota: NOTA });
+        await page.setViewportSize({ width: lebar, height: 813 });
+        await page.goto(URL_KUNJUNGAN, NAV);
+        const main = page.locator("main");
+        await lanjutTanpaStok(main);
+        await main.getByRole("radiogroup", { name: "Hasil kunjungan" }).getByText("Tidak order", { exact: true }).click();
+        await main.getByRole("radiogroup", { name: "Hasil tagih nota" }).getByText("Tertagih", { exact: true }).click();
+        await main.getByLabel("Nota INV/2610/KN0001 dibayar").check();
+        for (const x of ["Tunai", "Transfer", "Giro / BG"]) { await main.getByRole("button", { name: `+ ${x}` }).click(); await noOverflow(page); }
+        const t = main.getByRole("group", { name: "Cara bayar Transfer" }), foto = t.getByRole("button", { name: /^Foto bukti Transfer/ });
+        await expect(t.getByText("Tidak perlu bila sama dengan foto bukti bayar.")).toBeVisible();
+        const [kotak, tombol] = [await t.boundingBox(), await foto.boundingBox()];
+        expect(tombol!.x + tombol!.width).toBeLessThanOrEqual(kotak!.x + kotak!.width);
+        await page.screenshot({ path: `${process.env.SHOT_DIR ?? "test-results/nota-tagihan"}/cara-bayar-${lebar}.png`, fullPage: true });
+        await page.context().setOffline(true);
+        await foto.click();
+        const kamera = page.getByRole("dialog", { name: "Foto Bukti Kunjungan" });
+        await kamera.locator('input[type="file"]').setInputFiles({ name: "bukti.png", mimeType: "image/png", buffer: PNG });
+        await kamera.getByRole("button", { name: /Gunakan/ }).click();
+        await expect(t.getByRole("button", { name: "Ganti foto" })).toBeVisible(NAV);
+        await noOverflow(page);
+    });
+});
+
 test("P0.4 Incaso: instrumen per baris (bank, referensi, BG, bukti) dan tanda referensi sama di kunjungan lain", async ({ page }) => {
     const rows = [{ salesCode: "S-01", salesName: "SALES A", custCode: "C-03", custName: "PELANGGAN C", principle: "CABANG A", status: "not_order",
         noOrderReasonCode: "R01", checkinAt: jam("09:00"), checkoutAt: jam("09:20"), tagihStatus: "tertagih", tagihNominal: 1_000_000, tagihAlasan: null,

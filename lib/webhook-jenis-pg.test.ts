@@ -16,19 +16,19 @@ import { Pool } from "pg";
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
 const skema = `uji_wj_${randomUUID().slice(0, 8)}`, DB_FAKTUR = "4242", RAHASIA = "rahasia-uji-wj";
-const TABEL = ["sales_invoice", "sales_return", "retur_barang", "item", "sync_state", "accurate_oauth_session", "sales_invoice_line_change", "invoice_outbox", "barang_sementara"];
+const TABEL = ["sales_invoice", "sales_return", "retur_barang", "item", "sync_state", "accurate_oauth_session", "sales_invoice_line_change", "invoice_outbox", "barang_sementara", "kasus", "kasus_bantuan", "kasus_petugas"];
 (globalThis as Record<string, unknown>).AsyncLocalStorage ??= AsyncLocalStorage; // sebelum modul Next mana pun dimuat
 const fetchAsli = globalThis.fetch, LOG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "uji-wj-")), "webhook_events.log");
 let admin: Pool, pool: Pool, dbMod: typeof import("./db.ts"), hook: typeof import("../app/api/webhook/accurate/route.ts"), tambal: typeof import("../app/api/cron/webhook-backfill/route.ts");
 
 /** Accurate palsu: faktur id -> sisa, retur id -> nilai; yang tak terdaftar = sudah dihapus. */
-let faktur: Map<number, number>, retur: Map<number, number>, mati: boolean, panggilan: string[], jawabRetur: object | undefined, lpb: Map<number, object>, pindah: Map<number, object>;
+let faktur: Map<number, number>, retur: Map<number, number>, mati: boolean, panggilan: string[], jawabRetur: object | undefined, lpb: Map<number, object>, pindah: Map<number, object>, po: Map<number, object>;
 const json = (isi: unknown) => new Response(JSON.stringify(isi), { status: 200, headers: { "content-type": "application/json" } });
 const palsu = (async (alamat: string | URL) => {
     const u = new URL(String(alamat)), id = Number(u.searchParams.get("id"));
     panggilan.push(`${u.pathname.split("/").at(-2)} ${id}`);
     if (mati) throw new TypeError("fetch failed");
-    const gudang = u.pathname.includes("/purchase-invoice/") ? lpb.get(id) : u.pathname.includes("/item-transfer/") ? pindah.get(id) : null;
+    const gudang = u.pathname.includes("/purchase-invoice/") ? lpb.get(id) : u.pathname.includes("/item-transfer/") ? pindah.get(id) : u.pathname.includes("/purchase-order/") ? po.get(id) : null;
     if (gudang !== null) return json(gudang ? { s: true, d: { id, transDate: "24/12/2026", ...gudang } } : { s: false, d: ["Tidak ditemukan"] });
     if (u.pathname.includes("/sales-return/")) return json(jawabRetur ?? (retur.has(id) ? { s: true, d: { id, number: `RJN/2612/CS${id}`, transDate: "24/12/2026", customer: { customerNo: "C-WJ1-CS", name: "TOKO UJI" },
         totalAmount: retur.get(id), detailItem: [{ id: 1, item: { no: " B1 " }, quantity: 2, unitRatio: 12, unitPrice: 5000, dppAmount: 10000 }, { id: 2, item: { no: "B2" }, quantity: 3, quantityDefault: 3, unitPrice: 0, dppAmount: 0 }] } } : { s: false, d: ["Retur Penjualan tidak tepat"] }));
@@ -57,7 +57,7 @@ before(async () => {
     pool = new Pool({ connectionString: u.toString(), max: 2 });
     await pool.query(`ALTER TABLE sales_invoice ADD COLUMN IF NOT EXISTS salesman_id bigint, ADD COLUMN IF NOT EXISTS qty_total numeric, ADD COLUMN IF NOT EXISTS jumlah_item integer, ADD COLUMN IF NOT EXISTS dpp numeric`);
     await pool.query(await readFile(new URL("../db/migrations/0051_cabang_faktur.sql", import.meta.url), "utf8"));
-    await pool.query(await readFile(new URL("../db/migrations/0075_gudang.sql", import.meta.url), "utf8"));
+    for (const n of ["0075_gudang", "0077_pembelian"]) await pool.query(await readFile(new URL(`../db/migrations/${n}.sql`, import.meta.url), "utf8"));
     process.env.DATABASE_URL = u.toString();
     Object.assign(process.env, { CRON_SECRET: RAHASIA, ACCURATE_INVOICE_DB_ID: DB_FAKTUR, ACCURATE_SYNC_USER_ID: "uji-wj", ACCURATE_TOKEN_ENCRYPTION_KEY: "kunci-uji-wj" });
     dbMod = await import("./db.ts");
@@ -79,7 +79,7 @@ beforeEach(async () => {
     if (!PG_URL) return;
     globalThis.fetch = palsu;
     [faktur, retur, mati, panggilan, jawabRetur] = [new Map([[1, 500_000]]), new Map([[7, 90_000]]), false, [], undefined];
-    [lpb, pindah] = [new Map(), new Map()];
+    [lpb, pindah, po] = [new Map(), new Map(), new Map()];
     fs.writeFileSync(LOG, "");
     await pool.query("DELETE FROM sales_invoice; DELETE FROM sales_return; DELETE FROM item");
     await pool.query(`INSERT INTO item (id, no, name, quantity, quantity_in_all_unit, unit1_name, unit2_name, ratio2, raw_data, last_update) VALUES (1, 'B1', 'BARANG 1', 143, '143 PCS', 'PCS', 'KRT', 72, '{}', ''),
@@ -166,12 +166,26 @@ test("kiriman piutang tidak menghapus tanda GAGAL, dan tidak membuat faktur terh
 });
 
 test("jenis tanpa salinan hanya dicatat; log tidak memuat rincian stok, mutasi, dan piutang", { skip: pgSkip }, async () => {
-    assert.equal(await kirim(amplop("SALES_RECEIPT", [{ salesReceiptId: 3, salesReceiptNo: "P.1", action: "WRITE" }]), amplop("PURCHASE_ORDER", [{ purchaseOrderId: 4, action: "WRITE" }]),
+    assert.equal(await kirim(amplop("SALES_RECEIPT", [{ salesReceiptId: 3, salesReceiptNo: "P.1", action: "WRITE" }]), amplop("PURCHASE_PAYMENT", [{ purchasePaymentId: 4, action: "WRITE" }]),
         amplop("ITEM_QUANTITY", [stok(1, 143)]), amplop("SALES_INVOICE_OWING", [])), 200);
     assert.deepEqual(panggilan, []);
     const catat = JSON.parse(fs.readFileSync(LOG, "utf8").trim()).payload as { type: string; data?: unknown[]; jumlah?: number; uuid?: string }[];
-    assert.deepEqual(catat.map((e) => [e.type, e.data?.length, e.jumlah, Boolean(e.uuid)]), [["SALES_RECEIPT", 1, undefined, true], ["PURCHASE_ORDER", 1, undefined, true],
+    assert.deepEqual(catat.map((e) => [e.type, e.data?.length, e.jumlah, Boolean(e.uuid)]), [["SALES_RECEIPT", 1, undefined, true], ["PURCHASE_PAYMENT", 1, undefined, true],
         ["ITEM_QUANTITY", undefined, 1, true], ["SALES_INVOICE_OWING", undefined, 0, true]]);
+});
+
+test("PO yang belum selesai disalin; diterima penuh, ditutup, atau dihapus = dibuang; gagal baca tidak menggagalkan kiriman; harga LPB ikut disimpan", { skip: pgSkip }, async () => {
+    const isi = async () => (await pool.query({ text: "SELECT id::int, nomor, barang FROM beli_po ORDER BY id", rowMode: "array" })).rows, tulis = (action = "WRITE") => kirim(amplop("PURCHASE_ORDER", [{ purchaseOrderId: 6, action }]));
+    const dok = (status: string, sisa: number) => ({ number: "PO.6", status, vendor: { name: "PT CONTOH" }, detailItem: [{ item: { no: "B1", name: "BARANG 1" }, quantity: 2, quantityDefault: 144, remainingQuantity: sisa }] }), salinan = (sisa: number) => [[6, "PO.6", [{ itemNo: "B1", nama: "BARANG 1", jumlah: 144, sisa }]]];
+    po.set(6, dok("ONPROCESS", 144)); assert.equal(await tulis(), 200); assert.deepEqual([await isi(), panggilan], [salinan(144), ["purchase-order 6"]]);
+    po.set(6, dok("WAITING", 72)); await tulis(); assert.deepEqual(await isi(), salinan(72));
+    mati = true; assert.equal(await tulis(), 200); mati = false; assert.deepEqual(await isi(), salinan(72), "salinan lama tetap");
+    po.set(6, dok("PROCESSED", 0)); await tulis(); assert.deepEqual(await isi(), [], "selesai");
+    po.set(6, dok("ONPROCESS", 144)); await tulis(); await tulis("DELETE"); assert.deepEqual(await isi(), [], "dihapus");
+    lpb.set(8, { number: "LPB/8", vendor: { name: "PT CONTOH" }, detailItem: [{ id: 81, item: { no: "B1", name: "BARANG 1" }, quantity: 2, unitRatio: 72, quantityDefault: 144, purchaseAmountBase: 288_000, warehouse: { name: "GD01" } }] });
+    await kirim(amplop("PURCHASE_INVOICE", [{ purchaseInvoiceId: 8, action: "WRITE" }]));
+    assert.deepEqual((await pool.query("SELECT harga::float AS h FROM gudang_lpb WHERE lpb_id = 8")).rows, [{ h: 2000 }], "per satuan terkecil");
+    await kirim(amplop("PURCHASE_INVOICE", [{ purchaseInvoiceId: 8, action: "DELETE" }]));
 });
 
 test("layar Gudang: stok gudang lain tanpa Accurate; LPB dan pindah gudang dibaca, diganti, dan dibuang bila dihapus; gagal baca tidak menggagalkan kiriman", { skip: pgSkip }, async () => {

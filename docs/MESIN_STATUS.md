@@ -61,6 +61,14 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 | Barcode usulan | `gudang_barcode.status` | menunggu → sah atau ditolak | satu | `putusBarcode` + CHECK dan indeks unik (0075: pemutus bukan pengusul). Barcode yang menunggu belum dikenali pemindai. |
 | Pindah gudang | dihitung saat dibaca | jalan → sampai atau beda → selesai | satu | `keadaanPindah`: Accurate (`FULL_RECEIVED`) yang menutup; hitungan penerima hanya menjelaskan keadaan sebelum itu. |
 
+### Pembelian
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Pesanan ke principal | `beli_pesanan.status` | dipesan → dikonfirmasi (boleh diperbarui) → selesai atau batal | satu | `lib/pembelian/db.ts` `konfirmasiPesanan`, `tutupPesanan` di bawah baris terkunci + CHECK (0077: selesai atau batal wajib bertanggal dan bernama). Batal = ditutup sebelum ada LPB. Tiap tindakan membawa `versi` yang dilihat di layar; sudah berubah = 409. |
+| Keadaan pesanan | dihitung saat dibaca | menunggu, dikonfirmasi, sebagian, lengkap, nihil, ditutup, batal; ditambah selisihnya | satu | `lib/pembelian/aturan.ts` `nilaiPesanan`, dari LPB Accurate yang dipasangkan `alokasikan`. Tidak pernah disimpan, jadi ikut berubah bila LPB-nya diubah atau dihapus. `nihil` = semua barangnya batal atau tidak disanggupi dan belum ada yang datang; menunggu ditutup orang. Jawaban principal yang baru = seluruh yang akan datang, jadi menggantikan jumlah yang tadinya dibatalkan (nilai lamanya di riwayat). Selisih berhenti ditagih hanya bila pesanannya ditutup beralasan (`selisihTerbuka`). |
+| Pasangan LPB | `beli_lpb` | (tanpa baris) otomatis → ditentukan orang ↔ otomatis lagi (`aktif` false) | satu | `pasangLpbBeli`; `pesanan_id` kosong berarti "bukan dari pesanan mana pun". |
+
 ### Kamus KPI
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
@@ -115,7 +123,8 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 | Titik toko | `toko_koordinat.status` | fix, validasi | tersebar | 4 penulis, yang terakhir menang. |
 | Kunjungan luar rute | `kunjungan_luar_rute.konfirmasi` | menunggu, jks, tidak (+ batal) | sebagian | `lib/form-kontrol/luar-rute.ts` + CHECK. |
 | Laporan harian salesman | `salesman_daily_report.submitted_at`, `spv_ack` | belum → terkirim → diketahui SPV | tersebar | `lib/form-kontrol/db.ts`. |
-| Retur kunjungan | `retur_kunjungan.status` | diajukan → disetujui · sebagian · ditolak · dibatalkan (akhir) | satu | `lib/form-kontrol/retur-db.ts` (`putuskanRetur`, UPDATE bersyarat `diajukan`) + CHECK. Petugas yang mengajukan tidak bisa memutus. Belum membuat SRB. |
+| Retur kunjungan | `retur_kunjungan.status` | diajukan → disetujui · sebagian · ditolak · dibatalkan (akhir) | satu | `lib/form-kontrol/retur-db.ts` (`ajukanRetur` menyetujui sendiri jumlah yang didukung faktur, `diputus_oleh` = sistem; `putuskanRetur`, UPDATE bersyarat status) + CHECK. Petugas yang mengajukan tidak bisa memutus. Belum membuat SRB. |
+| Stok janggal kunjungan | `stok_toko_kunjungan.maks_bulan`, `cek_hasil` | (kosong = wajar) → menunggu SPV → memang_ada · salah_isi; jumlahnya diganti Sales = menunggu lagi | satu | `lib/form-kontrol/stok-db.ts` (`simpanStokKunjungan`), `lib/form-kontrol/stok-cek-db.ts` (`periksaStok`, UPDATE bersyarat belum diperiksa) + CHECK `stok_toko_kunjungan_cek`. Angka stok dari Sales tidak diubah. |
 | Pengganti sementara | `pengganti_kunjungan.sampai`, `dicabut_pada` | terjadwal → berjalan → selesai · dicabut (diturunkan dari tanggal) | satu | `lib/form-kontrol/pengganti-db.ts` (kunci advisori per Sales) + CHECK. |
 | Usulan frekuensi | `usulan_frekuensi.putusan` | (belum ada baris) → disetujui · ditolak, sekali per bulan | satu | `lib/kpi-sales-db.ts` (`putuskanFrekuensi`) + UNIQUE. |
 | Tinjauan frekuensi | `usulan_frekuensi.diterapkan_pada`, `tinjau_putusan` | hanya usulan disetujui: menunggu_jks → berjalan (JKS berubah, dicatat jadwal malam) → siap (28 hari) → selesai · kembalikan_jks → selesai (JKS kembali). Tahap diturunkan, tidak disimpan | satu | `lib/analisis-sales-db.ts` (`tinjauanFrekuensi`, `putuskanTinjauan` UPDATE bersyarat belum diputus) + CHECK `usulan_frekuensi_tinjau`. JKS tetap diubah Admin di Kontrol JKS. |
@@ -274,6 +283,12 @@ Delapan celah dari sapuan ini ditutup atas perintah owner. Yang berubah untuk pe
 16. **Retur dan SRB (owner Q983, Q1016, Q1076–Q1079; 24 Des 2026).** Aturan murni `lib/retur/aturan.ts`, tulis `lib/retur/db.ts`.
    - Permintaan (`retur_kunjungan.status`): `diajukan` → `disetujui` | `sebagian` | `ditolak` | `dibatalkan`, sekali. Barang yang belum tercatat dibeli boleh diajukan; persetujuannya
      selalu memilih faktur asal toko itu, atau menulis alasan (≥ 10 huruf) untuk menyetujui tanpa faktur.
+   - Jawaban langsung (owner 26 Des 2026): sisa = pernah diambil − sudah diretur − masih diajukan, per toko, divisi, dan barang (`lib/retur/sisa.ts`, bahan `lib/retur/sisa-db.ts`). Cukup =
+     langsung `disetujui` oleh sistem dengan faktur asal terlama yang masih bersisa (salah kirim/order: terbaru), tanpa menampilkan riwayatnya ke Sales. Kurang = bagian yang boleh disetujui, selisihnya
+     jadi baris `<id>-sisa` berstatus `diajukan` untuk Admin, dan Sales melihat total ambil, total retur, serta faktur yang sudah dikurangi. Ada retur toko itu yang belum terbaca dari Accurate = semuanya ke Admin.
+     Persetujuan sistem boleh dibatalkan Sales, atau ditolak Admin dengan alasan, selama belum masuk SRB. Sesudah ditolak, ajuan berikutnya untuk barang itu di toko itu ke Admin, sampai Admin menyetujuinya lagi. Permintaan berjalan dan kuncinya dihitung per toko (kode dasar), bukan per bentuk kode. Hitungan saat diajukan tersimpan di `retur_kunjungan.hitung` (barang yang cukup hanya membawa faktur asalnya).
+   - Riwayat sebelum Accurate (`riwayat_lama`, 0079; owner 26 Des 2026): pembelian dan retur sistem lama per toko dan barang Accurate, ikut menambah "pernah diambil" dan "sudah diretur". Barang lama dipasangkan ke kode Accurate terbaru
+     menurut namanya; yang tidak ada di Accurate tidak ikut. Tabelnya diisi sekali dari luar aplikasi dan hanya dibaca. Faktur bernomor lama (urutan 4 angka) di Accurate hanya saldo awal piutang tanpa barang, jadi tidak dihitung sebagai faktur yang belum terbaca.
    - SRB (`srb.status`): `terbit` → `selesai` | `dibatalkan` (hanya bila belum ada yang diambil). Lewat masa berlaku dihitung dari tanggal, tidak disimpan. Satu SRB = satu toko, satu divisi, satu Sales.
    - Pengambilan (`srb_ambil`): boleh bertahap, tidak pernah melebihi jumlah disetujui, `kiriman` unik; diperiksa gudang oleh orang yang bukan pengambilnya dan bukan driver perjalanannya. SRB `selesai` sendiri saat semua barang diambil dan diperiksa, atau sisanya ditutup beralasan.
    - Accurate: **tidak ada yang ditulis**. `srb.retur_accurate` diisi manusia sesudah dokumennya dibuat; diterima hanya bila retur itu ada di data kita, milik toko dan divisi yang sama, dan belum dipakai SRB lain. Selisih pemeriksaan wajib keputusan tertulis.

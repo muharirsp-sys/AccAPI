@@ -18,6 +18,8 @@ export const NO_ORDER_REASONS = [
 ] as const;
 
 export const TOKO_TUTUP_CODE = "R15";
+/** Hanya sah bila Accurate menahan order toko itu (owner 26 Des 2026; ./kredit-toko). */
+export const TAGIHAN_OD_CODE = "R07";
 
 /**
  * Owner 16 Nov 2026: "Merchandising di form kontrol, non-aktifkan saja dulu, jadi check in, order atau tidak, check out." Wizard Kunjungan

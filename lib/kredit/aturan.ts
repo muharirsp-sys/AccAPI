@@ -1,8 +1,8 @@
 /*
  * Tujuan: Aturan MURNI kredit lintas principal (owner Q1025, Q1037, Q1038, Q1061-Q1063): keadaan piutang satu toko di tiap divisi, kapan divisi lain perlu diperingatkan, dan siapa boleh melakukan
  *   langkah apa pada pengajuan pemeriksaan. Tunggakan di divisi lain TIDAK pernah menahan order dengan sendirinya: yang menahan hanya pengajuan orang.
- * Caller: lib/kredit/db, app/api/kredit, components/order/PeriksaKredit, app/(dashboard)/{kredit,antrean-faktur}, lib/rbac. Dependensi: tidak ada (aman diimpor klien).
- * Main Functions: sebabDivisi, berat, memenuhi, lebihLonggar, periksaIsian, halangan, periksaAksi, nomorRef. Side Effects: tidak ada.
+ * Caller: lib/kredit/db, lib/form-kontrol/kredit-toko, app/api/kredit, components/order/PeriksaKredit, app/(dashboard)/{kredit,antrean-faktur}, lib/rbac. Dependensi: tidak ada (aman diimpor klien).
+ * Main Functions: sebabDivisi, berat, memenuhi, ringkasKredit, lebihLonggar, periksaIsian, halangan, periksaAksi, nomorRef. Side Effects: tidak ada.
  */
 export const IZIN_KREDIT = { lihat: "kredit.lihat", bukti: "kredit.periksa_bukti", putus: "kredit.putus" } as const;
 /** Rincian piutang divisi lain (Q1062): hanya Credit Control. */
@@ -32,6 +32,12 @@ export const LEWAT_BERAT_HARI = 30;
 export const berat = (p: Posisi) => sebabDivisi(p).includes("ditahan") || (sebabDivisi(p).includes("hari") && p.umur! >= p.batas.hari! + LEWAT_BERAT_HARI);
 /** Order ini sendiri masih memenuhi batas divisinya. */
 export const memenuhi = (p: Posisi, nilai: number) => sebabDivisi({ ...p, piutang: p.piutang + Math.max(0, nilai) }).length === 0 && !ditahan(p.batas);
+/** Untuk layar kunjungan: `tahan` = Accurate akan menolak order toko ini; `teks` = sebabnya, tanpa rupiah. */
+export type KreditToko = { tahan: boolean; teks: string };
+export function ringkasKredit(p: Posisi): KreditToko {
+    const { hari } = p.batas, tahan = !memenuhi(p, 0), nota = p.umur === null || p.piutang <= 0 ? "Tidak ada nota yang belum lunas." : `Nota tertua ${p.umur} hari, ${hari === null ? "dan toko ini tidak dibatasi hari di Accurate" : `batas kreditnya ${hari} hari`}.`;
+    return { tahan, teks: !tahan ? nota : ditahan(p.batas) ? "Toko ini sedang ditahan di Accurate." : sebabDivisi(p).includes("hari") ? nota : "Piutang toko ini sudah melewati limit kreditnya." };
+}
 /** Batas `kini` lebih longgar daripada `asal`: pengecualian yang belum dikembalikan. */
 export function lebihLonggar(kini: Batas, asal: Batas): boolean {
     const longgar = (a: number | null, b: number | null) => b !== null && (a === null || a > b);

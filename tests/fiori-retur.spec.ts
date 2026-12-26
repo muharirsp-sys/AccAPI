@@ -13,7 +13,8 @@ const ambil = (id: number, o: object = {}) => ({ id, jumlah: 6, kondisi: "sesuai
 const srb = (id: number, toko: string, isiAmbil: object[], o: object = {}) => ({ id, nomor: `SRB/2610/0000${id}`, custCode: "C-AA02", customerNo: "C-AA02-AB", toko, principle: "DIVISI A", salesCode: "S-01", berlakuSampai: "2026-10-20", status: "terbit", alasan: null, perjalananId: null, driver: null, returAccurate: null,
     dibuatNama: "ADMIN A", dibuatPada: PADA, baris: [{ returId: `r${id}`, kode: "BRG-9", nama: "SAMPO CONTOH 170 ML", satuan: "PCS", kondisi: "rusak", jumlahDisetujui: 6, fakturAsal: "INV/2609/AB9", ambil: isiAmbil }], ...o });
 const KURANG = ambil(3, { periksaHasil: "kurang", periksaJumlah: 5, periksaCatatan: "Satu botol tidak ada", periksaNama: "GUDANG A", periksaPada: PADA });
-const DATA = { ok: true, hariIni: H, boleh: { admin: true, gudang: true }, antrean: [minta("a", "SABUN CONTOH 80 G"), minta("b", "KECAP CONTOH 135 ML", { status: "sebagian", jumlahDisetujui: 4, fakturAsal: "INV/2609/AB1" })],
+const DATA = { ok: true, hariIni: H, boleh: { admin: true, gudang: true }, antrean: [minta("a", "SABUN CONTOH 80 G"), minta("b", "KECAP CONTOH 135 ML", { status: "sebagian", jumlahDisetujui: 4, fakturAsal: "INV/2609/AB1" }),
+    minta("c", "SAMPO CONTOH", { status: "disetujui", jumlahDisetujui: 5, diputusOleh: "sistem", custCode: "C-AA02", custName: "TOKO DUA" })],
     srb: [srb(1, "TOKO DUA", [], { berlakuSampai: "2026-10-01" }), srb(2, "TOKO TIGA", [ambil(2)], { perjalananId: 7, driver: "DRIVER A" }), srb(3, "TOKO EMPAT", [KURANG], { status: "selesai" }), srb(4, "TOKO LIMA", [ambil(4, { periksaHasil: "sesuai", periksaJumlah: 6, periksaPada: PADA })], { status: "selesai", returAccurate: "RJN/2610/AB1" })] };
 const TELUSUR = { ok: true, nama: ["SABUN CONTOH 80 G", "SABUN CONTOH LAMA 80 G"], toko: [], belumTerbaca: 2, faktur: [{ nomor: "INV/2609/AB1", tanggal: "2026-09-10", customerNo: "C-AA01-AB", divisi: "DIVISI A", nama: "SABUN CONTOH LAMA 80 G", satuan: "PCS", jumlah: 24, diretur: 2 }],
     retur: [{ nomor: "RJN/2609/AB3", tanggal: "2026-09-20", divisi: "DIVISI A" }], permintaan: [{ tanggal: "2026-08-01", jumlah: 3, satuan: "PCS", status: "ditolak", nomor: null }] };
@@ -57,6 +58,13 @@ test("putusan menunjuk faktur asal atau alasan, lalu SRB terbit", async ({ page 
     await dialog.getByLabel(/Berlaku sampai/).fill("2026-10-25"); await dialog.getByRole("button", { name: "Terbitkan SRB" }).click();
     await expect(main.getByText("SRB/2610/00009 terbit.", { exact: false })).toBeVisible();
     expect(kirim.at(-1)).toEqual({ aksi: "terbit", retur: ["b"], sampai: "2026-10-25" });
+    // Yang disetujui dari hitungan faktur masih bisa ditolak Admin sebelum SRB-nya terbit.
+    await expect(main.getByRole("button", { name: /^Tolak retur/ })).toHaveCount(1);
+    await potret(page, "belum-srb");
+    await main.getByRole("button", { name: "Tolak retur SAMPO CONTOH TOKO DUA" }).click();
+    await dialog.getByLabel(/Alasan penolakan/).fill("Barang bukan dari kita"); await dialog.getByRole("button", { name: "Tolak retur" }).click();
+    await expect(main.getByText("Retur SAMPO CONTOH ditolak.", { exact: false })).toBeVisible();
+    expect(kirim.at(-1)).toEqual({ id: "c", putusan: "ditolak", catatan: "Barang bukan dari kita" });
 });
 
 test("SRB lewat masa, periksa gudang yang tidak cocok, lalu nomor retur Accurate", async ({ page }) => {

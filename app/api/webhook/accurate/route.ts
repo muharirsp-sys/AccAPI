@@ -16,10 +16,11 @@ import { resolveSyncCredentials } from '@/lib/accurate-session';
 import { AccurateInvoiceGoneError, simpanStokWebhook, upsertMasterById, upsertSalesInvoiceById, upsertSalesReturnById } from '@/lib/sync';
 import { GUDANG_STOK } from '@/lib/order-cabang';
 import {
-    appKeyPelanggan, barisPenandaFaktur, fakturDariPiutang, flattenCustomerIds, folderLogWebhook, flattenItemIds, lpbDariWebhook, payloadUntukLog, penyesuaianDariWebhook, pindahDariWebhook, returBeliDariWebhook, returDariWebhook, salesInvoiceEvents, soDariWebhook, stokSemuaGudang,
+    appKeyPelanggan, barisPenandaFaktur, fakturDariPiutang, flattenCustomerIds, folderLogWebhook, flattenItemIds, lpbDariWebhook, payloadUntukLog, penyesuaianDariWebhook, pindahDariWebhook, poDariWebhook, returBeliDariWebhook, returDariWebhook, salesInvoiceEvents, soDariWebhook, stokSemuaGudang,
 } from '@/lib/accurate-webhook';
 import { segarkanSo } from '@/lib/stok/so';
 import { segarkanLpb, segarkanPindah, segarkanReturBeli, simpanStokGudang } from '@/lib/gudang/cermin';
+import { segarkanPo } from '@/lib/pembelian/cermin';
 import { segarkanPenyesuaian } from '@/lib/gudang/hitung';
 
 const MAX_LOG_BYTES = 20 * 1024 * 1024;
@@ -78,8 +79,8 @@ export async function POST(request: Request) {
         const semuaStok = stokSemuaGudang(payload, String(process.env.ACCURATE_INVOICE_DB_ID || "").trim());
         const stok = semuaStok.filter((s) => s.gudang === GUDANG_STOK), stokLain = semuaStok.filter((s) => s.gudang !== GUDANG_STOK && s.itemNo);
         // Yang gagal di sini diisi pencocokan terjadwal tiap 3 jam (lib/stok/so, lib/gudang/jadwal), jadi tidak pernah meminta kirim ulang.
-        const susulan = [...so.map((d) => ({ ...d, nama: "SO", jalan: segarkanSo })), ...lpbDariWebhook(payload).map((d) => ({ ...d, nama: "LPB", jalan: segarkanLpb })), ...pindahDariWebhook(payload).map((d) => ({ ...d, nama: "pindah gudang", jalan: segarkanPindah })), ...penyesuaianDariWebhook(payload).map((d) => ({ ...d, nama: "penyesuaian stok", jalan: segarkanPenyesuaian })), ...returBeliDariWebhook(payload).map((d) => ({ ...d, nama: "retur pembelian", jalan: segarkanReturBeli }))];
-        console.log(`>> ${invoiceEvents.length} faktur, ${customerIds.length} pelanggan, ${itemIds.length} barang, ${retur.length} retur, ${susulan.length} SO/LPB/pindah gudang/penyesuaian/retur pembelian, ${semuaStok.length} stok terdeteksi`);
+        const susulan = [...so.map((d) => ({ ...d, nama: "SO", jalan: segarkanSo })), ...lpbDariWebhook(payload).map((d) => ({ ...d, nama: "LPB", jalan: segarkanLpb })), ...pindahDariWebhook(payload).map((d) => ({ ...d, nama: "pindah gudang", jalan: segarkanPindah })), ...penyesuaianDariWebhook(payload).map((d) => ({ ...d, nama: "penyesuaian stok", jalan: segarkanPenyesuaian })), ...returBeliDariWebhook(payload).map((d) => ({ ...d, nama: "retur pembelian", jalan: segarkanReturBeli })), ...poDariWebhook(payload).map((d) => ({ ...d, nama: "PO", jalan: segarkanPo }))];
+        console.log(`>> ${invoiceEvents.length} faktur, ${customerIds.length} pelanggan, ${itemIds.length} barang, ${retur.length} retur, ${susulan.length} SO/LPB/pindah gudang/penyesuaian/retur pembelian/PO, ${semuaStok.length} stok terdeteksi`);
         if (invoiceEvents.length + customerIds.length + itemIds.length + retur.length + susulan.length + semuaStok.length === 0) {
             // Bukan galat: Accurate juga mengirim tipe lain. Dicatat supaya tipe yang belum
             // dikenali ketahuan dari log, bukan hilang diam-diam.
