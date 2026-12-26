@@ -18,7 +18,7 @@ import { tersedia } from "@/lib/stok/db";
 import { channelAllowed, channelOutlet, outletAllowed, outletListsOn, triggerGroupKey } from "@/lib/principal-validation";
 import { BELUM_CHECKIN, galatBukanRute, pelangganCabang, type HasilTulisKunjungan, type KunciKunjungan } from "./db";
 import { muatSaranKunjungan } from "./item-super-db";
-import { BARANG_UTAMA, HARI_KIRIM, HARI_RIWAYAT, kebutuhanHarian, kunjunganBerikutnya, saranIdeal, satuanPesan, selisihHari, tambahHari, type BarangStok, type ProgramStok,
+import { BARANG_UTAMA, HARI_KIRIM, HARI_RIWAYAT, kebutuhanHarian, kunjunganBerikutnya, saranIdeal, satuanPesan, selisihHari, stokJanggal, tambahHari, terbanyakSebulan, type BarangStok, type ProgramStok,
     type Satuan, type TandaBarang } from "./saran-stok";
 
 export type DataStok = {
@@ -30,7 +30,7 @@ export type DataStok = {
 
 const HARI_JENDELA = 90;
 
-function satuanBarang(m: { u1: string | null; u: (string | null)[]; r: (number | null)[] } | undefined): Satuan[] {
+export function satuanBarang(m: { u1: string | null; u: (string | null)[]; r: (number | null)[] } | undefined): Satuan[] {
     const dasar = (m?.u1 ?? "").trim().toUpperCase() || "PCS";
     const lain = (m?.u ?? []).flatMap((nama, i) => { const isi = Number(m?.r[i]); return nama?.trim() && isi > 1 ? [{ nama: nama.trim().toUpperCase(), isi }] : []; });
     return [{ nama: dasar, isi: 1 }, ...lain.sort((a, b) => a.isi - b.isi)];
@@ -98,7 +98,7 @@ export async function bacaBarangStok(k: { salesCode: string; custCode: string; p
         if (akhir && h.length >= 2 && selisihHari(akhir.tanggal, k.date) > 60) tanda.push("lama_tidak_beli");
         return { omzet: dalam.reduce((n, r) => n + r.dpp, 0), b: { kode: c, nama: m?.nama ?? c, satuan: satuan.get(c)!, pesan: satuanPesan(satuan.get(c)!, h.map((r) => r.qty)),
             harian, terakhirBeli: akhir?.tanggal ?? "", utama: false, tanda, harga: harga.get(c) ?? null, stokGudang: sisa?.barang[c]?.bisa == null ? m?.qty ?? null : Math.max(0, sisa.barang[c].bisa!),
-            perjalanan: h.filter((r) => r.tanggal >= kirim).reduce((n, r) => n + r.qty, 0), stok: stok.get(c) ?? null } satisfies BarangStok };
+            perjalanan: h.filter((r) => r.tanggal >= kirim).reduce((n, r) => n + r.qty, 0), maksBulan: terbanyakSebulan(h), stok: stok.get(c) ?? null } satisfies BarangStok };
     // Barang nonaktif tetap tampil selama masih pernah dibeli (stoknya bisa ada di toko), tetapi bukan barang utama.
     }).sort((x, y) => y.omzet - x.omzet || y.b.tanda.length - x.b.tanda.length || x.b.nama.localeCompare(y.b.nama));
     let n = 0;
@@ -135,6 +135,10 @@ async function bacaProgram(principle: string, tanggal: string, customerNo: strin
 const kunciAo = (k: { salesCode: string; custCode: string; principle: string; date: string }) => and(eq(aoControlDaily.salesCode, k.salesCode),
     eq(aoControlDaily.custCode, k.custCode), eq(aoControlDaily.principle, k.principle), eq(aoControlDaily.date, k.date));
 
+/** Hasil pemeriksaan SPV berlaku untuk jumlah yang diperiksanya; jumlahnya diganti = diperiksa lagi. */
+const tetap = (kolom: string) => sql`CASE WHEN stok_toko_kunjungan.stok = excluded.stok AND excluded.maks_bulan IS NOT NULL THEN stok_toko_kunjungan.${sql.identifier(kolom)} END`;
+const hapusCek = { cekHasil: tetap("cek_hasil"), cekCatatan: tetap("cek_catatan"), cekOleh: tetap("cek_oleh"), cekNama: tetap("cek_nama"), cekPada: tetap("cek_pada") };
+
 /**
  * Langkah Stok selesai: `isi` = kode barang -> stok (satuan kecil); nama, harga, dan saran dihitung ulang dari server, bukan dari layar. `lewat` =
  * jalur singkat beralasan (tanpa stok). Kunjungan harus sudah check-in dan ada di rute. `lewatiAsing` (kunjungan susulan) = barang yang tidak ada di
@@ -154,10 +158,10 @@ export async function simpanStokKunjungan(k: KunciKunjungan & { isi: ReadonlyMap
         const t = stokTokoKunjungan;
         const isian = (data?.barang ?? []).flatMap((b) => { const n = k.isi.get(b.kode); return n === undefined ? [] : [{ id: randomUUID(), salesCode: k.salesCode, custCode: k.custCode,
             principle: k.principle, tanggal: k.date, kodeBarang: b.kode, namaBarang: b.nama, satuan: b.satuan[0].nama, stok: n, rataBulan: Math.round(b.harian * 3000) / 100,
-            hargaSatuan: b.harga, saran: saranIdeal(b, n, data!.berikutnya.hari), dibuatOleh: k.oleh, diperbaruiPada: pada }]; });
+            hargaSatuan: b.harga, saran: saranIdeal(b, n, data!.berikutnya.hari), maksBulan: stokJanggal(b, n) ? b.maksBulan : null, dibuatOleh: k.oleh, diperbaruiPada: pada }]; });
         if (isian.length > 0) await tx.insert(t).values(isian).onConflictDoUpdate({ target: [t.salesCode, t.custCode, t.principle, t.tanggal, t.kodeBarang, t.satuan],
             set: { namaBarang: sql`excluded.nama_barang`, stok: sql`excluded.stok`, rataBulan: sql`excluded.rata_bulan`, hargaSatuan: sql`excluded.harga_satuan`,
-                saran: sql`excluded.saran`, dibuatOleh: sql`excluded.dibuat_oleh`, diperbaruiPada: sql`excluded.diperbarui_pada` } });
+                saran: sql`excluded.saran`, maksBulan: sql`excluded.maks_bulan`, ...hapusCek, dibuatOleh: sql`excluded.dibuat_oleh`, diperbaruiPada: sql`excluded.diperbarui_pada` } });
         return { id: ao.id, dilewati: asing };
     });
 }

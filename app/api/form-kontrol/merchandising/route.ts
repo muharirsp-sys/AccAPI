@@ -4,7 +4,8 @@ import { getMerchandisingForDate, saveMerchandising, resolveScope, canAccessSale
 import { jawabGalat } from "@/lib/order-cabang";
 import { witaToday } from "@/lib/beranda";
 import { muatSaranKunjungan } from "@/lib/form-kontrol/item-super-db";
-import { periksaTawaran } from "@/lib/form-kontrol/item-super";
+import { alasanTagihanBaru, periksaTawaran } from "@/lib/form-kontrol/item-super";
+import { tolakAlasanTagihan } from "@/lib/form-kontrol/kredit-toko";
 import { galatRute } from "@/lib/form-kontrol/galat-rute";
 
 export async function GET(req: Request) {
@@ -56,6 +57,9 @@ export async function POST(req: Request) {
         const saran = await muatSaranKunjungan({ salesCode, custCode, principle, tanggal: date });
         const cek = periksaTawaran(body.itemSuper ?? null, saran);
         if ("error" in cek) return NextResponse.json({ kode: "ITEM_SUPER_BELUM_LENGKAP", error: cek.error }, { status: 400 });
+        // Owner 26 Des 2026: tagihan bukan alasan selama Accurate masih menerima order toko itu.
+        const tagihan = alasanTagihanBaru(cek.baris, saran.tersimpan) ? await tolakAlasanTagihan(custCode, principle) : null;
+        if (tagihan) return jawabGalat(tagihan);
         const namaBarang = new Map([...saran.wajib, ...saran.lain].map((s) => [s.kodeBarang, s.namaBarang]));
         // FK-MSM3: hanya toko di rute tanggal itu (JKS atau luar rute belum batal) → selain itu 409 berkode.
         const hasil = await saveMerchandising({

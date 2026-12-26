@@ -12,13 +12,13 @@ import { Pool } from "pg";
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const pgSkip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
 const TABEL = ["barang_sementara", "sales_profile", "jks_master", "ao_control_daily", "kunjungan_luar_rute", "noo_toko", "toko_koordinat", "customer", "branch", "accurate_employee", "sales_invoice",
-    "item", "item_selling_price", "promo_rule", "promo_outlet", "item_super", "stok_toko_kunjungan", "merchandising_check", "invoice_outbox", "invoice_outbox_event", "sync_state"];
+    "item", "item_selling_price", "promo_rule", "promo_outlet", "item_super", "stok_toko_kunjungan", "merchandising_check", "invoice_outbox", "invoice_outbox_event", "sync_state", "sales_return", "retur_barang"];
 const skema = `uji_stok_${randomUUID().slice(0, 8)}`;
 const T = "2026-12-29"; // Selasa
 const kunci = (custCode: string) => ({ salesCode: "S-A", custCode, principle: "CUSSONS", date: T });
 const berkas = (p: string) => readFile(new URL(p, import.meta.url), "utf8");
 let admin: Pool, pool: Pool;
-let fk: typeof import("./db.ts"), st: typeof import("./stok-db.ts"), rt: typeof import("./retur-db.ts");
+let fk: typeof import("./db.ts"), st: typeof import("./stok-db.ts"), rt: typeof import("./retur-db.ts"), ck: typeof import("./stok-cek-db.ts");
 
 before(async () => {
     if (!PG_URL) return;
@@ -33,7 +33,7 @@ before(async () => {
     }
     const u = new URL(PG_URL); u.searchParams.set("options", `-c search_path=${skema}`);
     pool = new Pool({ connectionString: u.toString(), max: 2 });
-    for (const f of ["0051_cabang_faktur", "0052_tagih_pembayaran", "0055_item_super_accurate", "0056_kunjungan_stok_retur", "0057_sales_lapangan", "0068_pengiriman_srb", "0069_stok_order", "0075_gudang"]) await pool.query(await berkas(`../../db/migrations/${f}.sql`));
+    for (const f of ["0051_cabang_faktur", "0052_tagih_pembayaran", "0055_item_super_accurate", "0056_kunjungan_stok_retur", "0057_sales_lapangan", "0068_pengiriman_srb", "0069_stok_order", "0075_gudang", "0078_stok_retur_dicek"]) await pool.query(await berkas(`../../db/migrations/${f}.sql`));
     await pool.query(`INSERT INTO branch (id, name, default_branch, suspended) VALUES (1, 'CUSSONS', false, false)`);
     await pool.query(`INSERT INTO customer (id, "customerNo", name, category_name, branch_id, branch_name, suspended, price_category_id, price_category_name) VALUES
         (11, 'C-A1-CS', 'TOKO A', 'TT', 1, 'CUSSONS', false, 5, 'GT'), (12, 'C-N1-CS', 'TOKO N', 'NKA', 1, 'CUSSONS', false, 5, 'GT')`);
@@ -58,7 +58,7 @@ before(async () => {
     await writeFile(path.join(kerja, "data", "uploads", "form-kontrol", "a.jpg"), "x");
     const asal = process.cwd();
     process.chdir(kerja); // UPLOAD_DIR dihitung saat modul dimuat
-    try { [fk, st, rt] = [await import("./db.ts"), await import("./stok-db.ts"), await import("./retur-db.ts")]; } finally { process.chdir(asal); }
+    try { [fk, st, rt, ck] = [await import("./db.ts"), await import("./stok-db.ts"), await import("./retur-db.ts"), await import("./stok-cek-db.ts")]; } finally { process.chdir(asal); }
 });
 
 after(async () => {
@@ -82,6 +82,10 @@ test("PG 0056: jalan ulang aman dan entri migrate-pg SKIP", { skip: pgSkip }, as
     await pool.query(e.sql);
     assert.equal((await pool.query(e.sudahAda)).rowCount, 1);
     await pool.query(await berkas("../../db/migrations/0068_pengiriman_srb.sql"));
+    const cek = migrations.find((x) => x.nama === "stok dan retur dicek")!;
+    assert.equal((await pool.query(cek.sudahAda)).rowCount, 0);
+    for (const s of [cek.sql, await berkas("../../db/migrations/0078_stok_retur_dicek.sql")]) await pool.query(s);
+    assert.equal((await pool.query(cek.sudahAda)).rowCount, 1);
     await assert.rejects(pool.query(`INSERT INTO retur_kunjungan (id, sales_code, cust_code, cust_name, principle, tanggal, kode_barang, nama_barang, satuan, jumlah, kondisi, foto_url, dibuat_oleh, status)
         VALUES ('x', 'S-A', 'C-A1', 'A', 'CUSSONS', '${T}', 'SB', 'SABUN', 'PCS', 1, 'rusak', 'f', 'u', 'disetujui')`), /retur_kunjungan_putusan/);
 });
@@ -111,7 +115,22 @@ test("PG stok: daftar barang, wajib check-in, koreksi menggantikan isian lama", 
     const [r] = (await pool.query(`SELECT harga_satuan::float8 h, saran::float8 s FROM stok_toko_kunjungan WHERE kode_barang = 'SB'`)).rows;
     assert.equal(r.h, 2000);
     assert.ok(r.s >= 14, String(r.s));
+    // Stok jauh di atas pembelian terbanyak sebulan (90 PCS) diperiksa SPV, sekali per jumlah yang dicatat (owner 26 Des 2026).
+    assert.deepEqual([sb.maksBulan, await ck.stokPerluDicek(null, T)], [90, []]);
+    assert.equal(galat(await simpan([["SB", 240]])), null);
+    const [c] = await ck.stokPerluDicek(["S-A"], T), periksa = (p: object) => ck.periksaStok({ id: c.id, hasil: "memang_ada", catatan: "dari grosir lain", oleh: "spv", nama: "SPV", kode: ["S-A"], ...p });
+    assert.deepEqual([c.namaBarang, c.diisi, c.terbanyak, await ck.stokPerluDicek(["S-LAIN"], T)], ["SABUN", "10 KRT", "3 KRT 18 PCS", []]);
+    assert.equal(galat(await periksa({ kode: ["S-LAIN"] })), "TIDAK_ADA");
+    assert.equal(galat(await periksa({ oleh: "u" })), "PEMERIKSA_SAMA");
+    assert.equal(galat(await periksa({ catatan: "" })), "CATATAN_KOSONG");
+    assert.equal(galat(await periksa({})), null);
+    assert.equal(galat(await periksa({})), "SUDAH_DIPERIKSA");
+    assert.equal(galat(await simpan([["SB", 240]])), null);
+    assert.deepEqual(await ck.stokPerluDicek(null, T), [], "jumlah yang sama tidak diperiksa dua kali");
+    assert.equal(galat(await simpan([["SB", 480]])), null);
+    assert.equal((await ck.stokPerluDicek(null, T)).length, 1, "jumlah baru diperiksa lagi");
     assert.equal(galat(await simpan([], "menolak")), null);
+    assert.deepEqual(await ck.stokPerluDicek(null, T), []);
     assert.deepEqual((({ dicatat, lewat, barang }) => [dicatat, lewat, barang.map((b) => b.stok)])(await st.bacaBarangStok(kunci("C-A1"))), [true, "menolak", [null, null]]);
 });
 
@@ -130,6 +149,46 @@ test("PG kondisi toko dan cek outlet: cek outlet bukan tidak order; kondisi tida
     await fk.upsertAoControl({ ...kunci("C-A1"), ...dasar, noOrderReasonCode: "R01" });
     await fk.upsertAoControl({ ...kunci("C-N1"), ...dasar, noOrderReasonCode: "R01" });
     assert.deepEqual((await pool.query(`SELECT cust_code c, kondisi_toko k, tujuan t FROM ao_control_daily ORDER BY 1`)).rows, [{ c: "C-A1", k: "pindah", t: null }, { c: "C-N1", k: null, t: null }]);
+});
+
+test("PG retur: yang didukung faktur langsung disetujui, kekurangannya ke Admin, riwayat hanya terlihat saat kurang", { skip: pgSkip }, async () => {
+    const f = (id: number, tgl: string, qty: number, x: object = {}) => pool.query(`INSERT INTO sales_invoice (id, number, trans_date, customer_no, raw_data) VALUES ($1, $2, $3, 'C-A1-CS', $4)`,
+        [id, `INV/2612/${id}`, tgl, JSON.stringify({ detailItem: [{ item: { no: "SP" }, unitPrice: 10, quantity: qty, unitRatio: 1, ...x }] })]);
+    await f(21, "10/11/2026", 30); await f(22, "01/12/2026", 20); await f(23, "02/12/2026", 99, { unitPrice: 0 });
+    await pool.query(`INSERT INTO sales_invoice (id, number, trans_date, customer_no, raw_data) VALUES (24, 'INV/2601/24', '05/01/2026', 'C-A1-CS', '{"id":24}'), (25, 'INV/2612/25', '05/12/2026', 'C-A1-HZ', '{"detailItem":[{"item":{"no":"SP"},"unitPrice":10,"quantity":500}]}')`);
+    await pool.query(`INSERT INTO customer (id, "customerNo", name, branch_name, suspended) VALUES (13, 'C-A1-HZ', 'TOKO A', 'HEINZ', false)`);
+    // Seri CS = divisi ini walau kode tokonya divisi lain; seri HZ = divisi lain; SRT tanpa seri divisi ikut kode tokonya.
+    await pool.query(`INSERT INTO sales_return (id, number, trans_date, customer_no, total_amount) VALUES (1, 'RJN/2612/CS00001', '03/12/2026', 'C-A1-HZ', 40), (2, 'RJN/2612/HZ00001', '03/12/2026', 'C-A1-CS', 70), (3, 'SRT/2604/00001', '03/04/2026', 'C-A1-CS', 60)`);
+    const barang: Record<number, number> = { 1: 4, 3: 6 }, dibaca: string[] = [], ambil = async (jenis: string, id: number) => {
+        dibaca.push(`${jenis} ${id}`);
+        if (jenis === "retur") await pool.query(`INSERT INTO retur_barang (retur_id, total, barang) VALUES ($1, (SELECT total_amount FROM sales_return WHERE id = $1), $2)`, [id, JSON.stringify([{ no: "SP", dpp: 1, qty: barang[id] }])]);
+        else await pool.query(`UPDATE sales_invoice SET raw_data = '{"detailItem":[{"item":{"no":"SP"},"unitPrice":10,"quantity":5}]}' WHERE id = $1`, [id]);
+    };
+    const id1 = randomUUID(), id2 = randomUUID(), isi = { id: id1, kodeBarang: "SP", satuan: "PCS", jumlah: 25, kondisi: "rusak", keterangan: null, batch: null, kedaluwarsa: null, fotoUrl: "/api/uploads/form-kontrol/a.jpg" };
+    const ajukan = (p: object, baca: (jenis: "retur" | "faktur", id: number) => Promise<unknown> = ambil) => rt.ajukanRetur({ ...kunci("C-A1"), isi: { ...isi, ...p }, oleh: "u", ambil: baca });
+    const baris = async (id: string) => (await rt.daftarRetur(null, kunci("C-A1"))).filter((r) => r.id.startsWith(id)).sort((a, b) => a.id.length - b.id.length);
+    const gagal = randomUUID();
+    assert.equal(galat(await ajukan({ id: gagal, jumlah: 1 }, async () => { throw new Error("Accurate sibuk"); })), null);
+    assert.deepEqual((await baris(gagal)).map((r) => [r.status, r.hitung!.returBelum]), [["diajukan", 2]], "retur toko belum terbaca semua: Admin yang memeriksa");
+    await pool.query(`DELETE FROM retur_kunjungan WHERE id = $1`, [gagal]);
+    // Diambil 30 + 20 (bonus dan divisi lain tidak ikut), sudah diretur 4 + 6: sisa 40.
+    assert.equal(galat(await ajukan({})), null);
+    assert.deepEqual(dibaca.sort(), ["retur 1", "retur 3"], "faktur lama tidak dibaca selama barangnya cukup");
+    const [a] = await baris(id1);
+    assert.deepEqual([a.status, a.jumlahDisetujui, a.diputusOleh, a.fakturAsal, a.hitung!.asal, a.hitung!.sisa], ["disetujui", 25, "sistem", "INV/2612/21", [{ nomor: "INV/2612/21", jumlah: 20 }, { nomor: "INV/2612/22", jumlah: 5 }], 40]);
+    // Berikutnya sisa 15; faktur lama (5) baru dibaca karena kurang: boleh 20 dari 24.
+    assert.equal(galat(await ajukan({ id: id2, jumlah: 24 })), null);
+    assert.equal(dibaca.at(-1), "faktur 24");
+    const dua = await baris(id2);
+    assert.deepEqual(dua.map((r) => [r.id, r.status, r.jumlah, r.jumlahDisetujui]), [[id2, "disetujui", 20, 20], [`${id2}-sisa`, "diajukan", 4, null]]);
+    assert.deepEqual([dua[1].hitung!.diambil, dua[1].hitung!.diretur, dua[1].hitung!.berjalan, dua[1].hitung!.sisa], [55, 10, 25, 20]);
+    assert.equal(galat(await ajukan({ id: id2, jumlah: 24 })), null);
+    assert.equal((await baris(id2)).length, 2, "kirim ulang tidak dobel");
+    // Sales boleh membatalkan persetujuan sistem; sisanya kembali.
+    const batal = (id: string) => rt.putuskanRetur({ id, putusan: "dibatalkan", jumlah: null, catatan: null, fakturAsal: null, oleh: "u", salesCode: ["S-A"] });
+    assert.equal(galat(await batal(id2)), null);
+    assert.equal(galat(await batal(id2)), "RETUR_SUDAH_DIPUTUS");
+    await pool.query(`DELETE FROM retur_kunjungan`);
 });
 
 test("PG retur: barang yang belum tercatat dibeli ditelusuri Admin, kirim ulang tidak dobel, putusan sekali", { skip: pgSkip }, async () => {

@@ -1,13 +1,13 @@
 /*
  * Tujuan: Ringkasan omzet per tanggal × principal × salesman × pelanggan × barang dari cache faktur Accurate (owner 22 Des 2026). Dasar Item Super
  *   6 bulan, diagnosis penjualan, peluang antarprincipal, dan rekonsiliasi KPI — supaya raw_data 140 ribu faktur tidak dibongkar ulang tiap kali.
- * Caller: lib/form-kontrol/item-super-db.ts, lib/kpi/db.ts (kelengkapan, hariTeks).
+ * Caller: lib/form-kontrol/item-super-db.ts, lib/kpi/db.ts (kelengkapan, hariTeks), lib/retur/sisa-db.ts (jumlahBaris).
  * Dependensi: lib/db, db/schema (sales_invoice, omzet_barang_hari, omzet_hari_status, program_toko).
- * Main Functions: jendelaBulan (murni), tanggalBasi, hitungHari, kelengkapan, awalSimpan, buangLama.
- * Side Effects: DELETE + INSERT omzet_barang_hari dan UPSERT omzet_hari_status, satu transaksi per tanggal; buangLama juga menghapus retur_barang. Tidak memanggil Accurate.
+ * Main Functions: jendelaBulan (murni), jumlahBaris, tanggalBasi, hitungHari, kelengkapan, awalSimpan, buangLama.
+ * Side Effects: DELETE + INSERT omzet_barang_hari dan UPSERT omzet_hari_status, satu transaksi per tanggal; buangLama juga menghapus retur_barang yang returnya sudah tidak ada. Tidak memanggil Accurate.
  * ponytail: satu hari ±7 detik di Postgres produksi (membongkar raw_data); pengisian awal 6 bulan ±20 menit, sesudahnya hanya hari yang berubah.
  */
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { SIMPAN_HARI } from "@/lib/program-toko/aturan";
 
@@ -49,6 +49,10 @@ export async function tanggalBasi(dari: string, sampai: string): Promise<string[
     return (r.rows as { tanggal: string }[]).map((x) => x.tanggal);
 }
 
+/** Jumlah satu baris `detailItem` dalam satuan terkecil; baris berharga nol = bonus = 0, sama dengan barangRetur (lib/sync). */
+export const jumlahBaris = (x: SQL) => sql`CASE WHEN coalesce((${x} ->> 'unitPrice')::numeric, 0) = 0 THEN 0
+    ELSE coalesce(nullif((${x} ->> 'quantityDefault')::numeric, 0), (${x} ->> 'quantity')::numeric * coalesce(nullif((${x} ->> 'unitRatio')::numeric, 0), 1), 0) END`;
+
 /** Hitung ulang satu tanggal. Sidik dibaca SEBELUM rincian, jadi faktur yang masuk selagi menghitung membuat tanggal ini basi lagi. */
 export async function hitungHari(tanggal: string): Promise<{ faktur: number; tanpaRincian: number; baris: number }> {
     return db.transaction(async (tx) => {
@@ -72,8 +76,7 @@ export async function hitungHari(tanggal: string): Promise<{ faktur: number; tan
                     btrim(coalesce(x -> 'item' ->> 'no', x ->> 'itemNo')) AS item_no,
                     coalesce((x ->> 'dppAmount')::numeric, 0) AS dpp,
                     coalesce((x ->> 'grossAmount')::numeric, (x ->> 'unitPrice')::numeric * (x ->> 'quantity')::numeric, 0) AS bruto,
-                    CASE WHEN coalesce((x ->> 'unitPrice')::numeric, 0) = 0 THEN 0
-                        ELSE coalesce(nullif((x ->> 'quantityDefault')::numeric, 0), (x ->> 'quantity')::numeric * coalesce(nullif((x ->> 'unitRatio')::numeric, 0), 1), 0) END AS qty
+                    ${jumlahBaris(sql`x`)} AS qty
                 FROM w CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(w.j -> 'detailItem') = 'array' THEN w.j -> 'detailItem' ELSE '[]'::jsonb END) x
             )
             INSERT INTO omzet_barang_hari (tanggal, cabang, salesman_id, customer_no, item_no, dpp, qty, faktur, bruto)
@@ -102,5 +105,6 @@ export async function awalSimpan(dari: string, hariIni: string): Promise<string>
 export async function buangLama(sebelum: string) {
     await db.execute(sql`DELETE FROM omzet_barang_hari WHERE tanggal < ${sebelum}::date`);
     await db.execute(sql`DELETE FROM omzet_hari_status WHERE tanggal < ${sebelum}::date`);
-    await db.execute(sql`DELETE FROM retur_barang b WHERE NOT EXISTS (SELECT 1 FROM sales_return r WHERE r.id = b.retur_id AND (r.trans_date !~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' OR to_date(r.trans_date, 'DD/MM/YYYY') >= ${sebelum}::date))`);
+    // Barang retur disimpan selama returnya ada: sisa yang boleh diretur toko dihitung dari seluruh riwayatnya (lib/retur/sisa-db, owner 26 Des 2026).
+    await db.execute(sql`DELETE FROM retur_barang b WHERE NOT EXISTS (SELECT 1 FROM sales_return r WHERE r.id = b.retur_id)`);
 }

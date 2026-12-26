@@ -48,8 +48,8 @@ export function jawabanAwal(info: ItemSuperInfo | null, sebelumnya: Record<strin
 }
 
 /**
- * Jawaban saran item super lengkap — aturan SAMA dengan server (lib/form-kontrol/item-super.ts periksaTawaran): ditawarkan dipilih; ditawarkan →
- * dipesan dipilih; tidak dipesan (termasuk tidak ditawarkan) → alasan; alasan Lainnya → catatan ≥ 5 huruf.
+ * Jawaban saran item super lengkap, aturan SAMA dengan server (lib/form-kontrol/item-super.ts periksaTawaran): order, atau tidak order dengan alasan
+ * (alasan Lainnya: catatan ≥ 5 huruf). "Tidak ditawarkan" hanya ada di jawaban sebelum 26 Des 2026.
  */
 export function jawabanLengkap(j: Jawaban | undefined): boolean {
     if (!j || j.ditawarkan === null) return false;
@@ -67,31 +67,31 @@ export function isianTawaran(j: Record<string, Jawaban>) {
         dipesan: x.ditawarkan ? x.dipesan : null, alasan: x.dipesan === true ? null : x.alasan || null, catatan: x.catatan.trim() || null }));
 }
 
-/** Ubah satu jawaban; ganti "Ditawarkan" = pertanyaan berikutnya berbeda, jadi pesanan dan alasan lama tidak terbawa. */
+/** Ubah satu jawaban; pilihan berganti = alasan lama bukan alasan jawaban yang baru. */
 export function ubahJawabanDi(p: Record<string, Jawaban>, kode: string, patch: Partial<Jawaban>): Record<string, Jawaban> {
     const lama = p[kode];
     const n = { ...KOSONG_JAWABAN, ...lama, ...patch };
-    if (patch.ditawarkan !== undefined && patch.ditawarkan !== lama?.ditawarkan) { n.dipesan = null; n.alasan = ""; n.catatan = ""; }
-    if (n.dipesan === true) { n.alasan = ""; n.catatan = ""; }
+    if (patch.dipesan !== undefined && patch.dipesan !== lama?.dipesan) { n.alasan = ""; n.catatan = ""; }
     return { ...p, [kode]: n };
 }
 
 export function ringkasItemSuper(j: Record<string, Jawaban>): string {
     const v = Object.values(j).filter(jawabanLengkap);
-    return `${v.filter((x) => x.ditawarkan).length} ditawarkan · ${v.filter((x) => x.dipesan).length} dipesan · ${v.filter((x) => !x.ditawarkan).length} tidak ditawarkan`;
+    const order = v.filter((x) => x.dipesan).length;
+    return `${v.length} ditawarkan · ${order} order · ${v.length - order} tidak order`;
 }
 
-/** Pilihan Ya/Tidak bersentuh 44 px (radiogroup bernama). */
-function YaTidak({ nama, label, nilai, ubah, terkunci }: { nama: string; label: string; nilai: boolean | null; ubah: (v: boolean) => void; terkunci: boolean }) {
+/** Owner 26 Des 2026: satu pertanyaan dengan dua jawaban, bukan Ya/Tidak dua kali. */
+const PILIHAN = [{ dipesan: true, label: "Ditawarkan & Order", warna: "pos" }, { dipesan: false, label: "Ditawarkan Tidak Order", warna: "neg" }] as const;
+function HasilTawar({ s, dipesan, ubah, terkunci }: { s: SaranItem; dipesan: boolean | null; ubah: (v: boolean) => void; terkunci: boolean }) {
     return (
-        <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={label}>
-            <span className="fi-small" style={{ minWidth: "7rem" }}>{label}</span>
-            {[true, false].map((v) => (
-                <label key={String(v)} className="fi-btn fi-btn--secondary" style={{ minHeight: 44, minWidth: 72,
-                    ...(nilai === v ? { background: v ? "var(--pos-bg)" : "var(--neg-bg)", borderColor: v ? "var(--pos)" : "var(--neg)", color: v ? "var(--pos)" : "var(--neg)" } : {}) }}>
-                    <input type="radio" name={nama} checked={nilai === v} disabled={terkunci} onChange={() => ubah(v)}
-                        style={{ width: 18, height: 18, minHeight: 0, minWidth: 0, margin: 0, accentColor: "var(--primary)" }} />
-                    {v ? "Ya" : "Tidak"}
+        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={`Hasil penawaran ${s.namaBarang}`}>
+            {PILIHAN.map((x) => (
+                <label key={x.label} className="fi-btn fi-btn--secondary" style={{ height: "auto", minHeight: 48, padding: "8px 10px", whiteSpace: "normal", justifyContent: "flex-start", textAlign: "left",
+                    ...(dipesan === x.dipesan ? { background: `var(--${x.warna}-bg)`, borderColor: `var(--${x.warna})`, color: `var(--${x.warna})` } : {}) }}>
+                    <input type="radio" name={`tawar-${s.kodeBarang}`} checked={dipesan === x.dipesan} disabled={terkunci} onChange={() => ubah(x.dipesan)}
+                        style={{ width: 18, height: 18, minHeight: 0, minWidth: 0, margin: 0, flex: "none", accentColor: "var(--primary)" }} />
+                    {x.label}
                 </label>
             ))}
         </div>
@@ -99,12 +99,13 @@ function YaTidak({ nama, label, nilai, ubah, terkunci }: { nama: string; label: 
 }
 
 /**
- * Tiap saran: ditawarkan? → dipesan? → alasan bila tidak dipesan. Saran lain (sudah dibeli / di luar 10) boleh dijawab, tidak wajib.
+ * Tiap saran: ditawarkan & order, atau ditawarkan tidak order beserta alasannya. Saran lain (sudah dibeli / di luar 10) boleh dijawab, tidak wajib.
  * `aksiDipesan` = isi tambahan di baris yang dijawab "dipesan" (halaman order salesman AccAPI: tombol Tambah ke order).
+ * `masihBisaOrder` = kalimat kredit toko yang belum melewati batas Accurate: alasan "tagihan belum lunas" tidak bisa dipilih (owner 26 Des 2026).
  */
-export function ItemSuperBlok({ info, jawaban, ubah, terkunci, isKurang, aksiDipesan, pengantar }: {
+export function ItemSuperBlok({ info, jawaban, ubah, terkunci, isKurang, aksiDipesan, pengantar, masihBisaOrder }: {
     info: ItemSuperInfo; jawaban: Record<string, Jawaban>; ubah: (kode: string, patch: Partial<Jawaban>) => void; terkunci: boolean; isKurang: number;
-    aksiDipesan?: (s: SaranItem) => ReactNode; pengantar?: ReactNode;
+    aksiDipesan?: (s: SaranItem) => ReactNode; pengantar?: ReactNode; masihBisaOrder?: string;
 }) {
     if (!info.adaDaftar) {
         return (
@@ -116,7 +117,7 @@ export function ItemSuperBlok({ info, jawaban, ubah, terkunci, isKurang, aksiDip
     }
     const baris = (s: SaranItem) => {
         const j = jawaban[s.kodeBarang] ?? KOSONG_JAWABAN;
-        const perluAlasan = j.ditawarkan === false || j.dipesan === false;
+        const perluAlasan = j.ditawarkan === true && j.dipesan === false;
         return (
             <li key={s.kodeBarang} className="grid gap-2" style={{ borderTop: "1px solid var(--line)", padding: "12px 0" }}>
                 <div className="min-w-0">
@@ -126,14 +127,17 @@ export function ItemSuperBlok({ info, jawaban, ubah, terkunci, isKurang, aksiDip
                             ? `terakhir dibeli ${tanggalPanjang(s.terakhirDibeli)}` : "belum dibeli 3 bulan terakhir"}
                     </span>
                 </div>
-                <YaTidak nama={`tawar-${s.kodeBarang}`} label="Ditawarkan?" nilai={j.ditawarkan} terkunci={terkunci} ubah={(v) => ubah(s.kodeBarang, { ditawarkan: v })} />
-                {j.ditawarkan && <YaTidak nama={`pesan-${s.kodeBarang}`} label="Dipesan toko?" nilai={j.dipesan} terkunci={terkunci} ubah={(v) => ubah(s.kodeBarang, { dipesan: v })} />}
+                <HasilTawar s={s} dipesan={j.ditawarkan ? j.dipesan : null} terkunci={terkunci} ubah={(v) => ubah(s.kodeBarang, { ditawarkan: true, dipesan: v })} />
+                {j.ditawarkan === false && <p className="fi-small fi-muted" style={{ margin: 0 }}>Tercatat sebelumnya: tidak ditawarkan. {ALASAN_ITEM_SUPER.find((x) => x.kode === j.alasan)?.label}</p>}
                 {j.dipesan === true && aksiDipesan?.(s)}
                 {perluAlasan && (
-                    <FormField label={j.ditawarkan === false ? "Alasan tidak ditawarkan" : "Alasan tidak dipesan"} required error={!j.alasan ? "Pilih alasan" : undefined}>{(a) => (
+                    <FormField label="Alasan tidak order" required error={!j.alasan ? "Pilih alasan" : undefined}>{(a) => (
                         <select {...a} className="fi-input" value={j.alasan} disabled={terkunci} onChange={(e) => ubah(s.kodeBarang, { alasan: e.target.value })}>
                             <option value="">Pilih alasan</option>
-                            {ALASAN_ITEM_SUPER.map((x) => <option key={x.kode} value={x.kode}>{x.label}</option>)}
+                            {ALASAN_ITEM_SUPER.filter((x) => x.kode !== "TIDAK_SEMPAT").map((x) => {
+                                const kunci = x.kode === "TAGIHAN" && masihBisaOrder !== undefined && j.alasan !== "TAGIHAN";
+                                return <option key={x.kode} value={x.kode} disabled={kunci}>{x.label}{kunci ? " (order masih bisa diinput)" : ""}</option>;
+                            })}
                         </select>
                     )}</FormField>
                 )}
@@ -152,7 +156,7 @@ export function ItemSuperBlok({ info, jawaban, ubah, terkunci, isKurang, aksiDip
                 {info.wajib.length > 0 && <StatusBadge tone={isKurang ? "neu" : "pos"}>{info.wajib.length - isKurang} dari {info.wajib.length} dijawab</StatusBadge>}
             </div>
             <p className="fi-small fi-muted">
-                {pengantar ?? "Tawarkan item super yang belum dibeli toko ini. Catat apakah ditawarkan dan dipesan; bila tidak dipesan, pilih alasannya."}
+                {pengantar ?? "Tawarkan item super yang belum dibeli toko ini. Bila toko tidak order, pilih alasannya."}
                 {!info.riwayatTerbaca && " Riwayat beli toko belum terbaca, jadi saran diurutkan menurut peringkat saja."}
             </p>
             {info.wajib.length === 0

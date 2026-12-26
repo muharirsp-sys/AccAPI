@@ -1,18 +1,19 @@
 /*
  * Tujuan: Tab Tindak Lanjut (owner 22 Des 2026): Admin memutus permintaan retur per barang (Q983); SPV/Admin melihat toko yang jadwal atau datanya perlu
- *   ditinjau (Q1048) dan outlet NKA yang perlu tindakan (Q1154). SPV mengesahkan kunjungan susulan (Q975, ../Susulan.tsx). Tidak ada pelanggan yang dinonaktifkan dari sini.
+ *   ditinjau (Q1048), stok yang jauh di atas pembelian tokonya (owner 26 Des 2026), dan outlet NKA yang perlu tindakan (Q1154). SPV mengesahkan kunjungan susulan (Q975, ../Susulan.tsx). Tidak ada pelanggan yang dinonaktifkan dari sini.
  * Caller: ../FormKontrol.tsx. Dependensi: GET /api/form-kontrol/tindak-lanjut, ../PutusanRetur, ../lapangan, ../retur-ui, components/fiori.
- * Main Functions: TabTindakLanjut. Side Effects: HTTP baca + putusan retur.
+ * Main Functions: TabTindakLanjut. Side Effects: HTTP baca + putusan retur + hasil pemeriksaan stok.
  */
 "use client";
 
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { Button, EmptyState, ErrorState, MessageStrip, Section, Skeleton, StatusBadge, Nama } from "@/components/fiori/core";
-import { useLoad, type Load } from "@/components/fiori/interactive";
-import { BUTIR_OUTLET, labelKondisi, labelKondisiRetur, type AlasanDicek, type CekOutlet } from "@/lib/form-kontrol/saran-stok";
+import { ConfirmDialog, FormField, useLoad, type Load } from "@/components/fiori/interactive";
+import type { StokDicek } from "@/lib/form-kontrol/stok-cek-db";
+import { BUTIR_OUTLET, CEK_STOK, labelKondisi, labelKondisiRetur, type AlasanDicek, type CekOutlet } from "@/lib/form-kontrol/saran-stok";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
-import { ambilJson, sebabGagal } from "../lapangan";
+import { ambilJson, kirimFk, sebabGagal } from "../lapangan";
 import { PutusanRetur } from "../PutusanRetur";
 import { STATUS_RETUR, type BarisRetur } from "../retur-ui";
 import { SusulanSpv } from "../Susulan";
@@ -22,7 +23,7 @@ import { PenggantiSementara } from "./PenggantiSementara";
 
 type Toko = { salesCode: string; salesName: string; custCode: string; custName: string; principle: string; kondisi: string; kali: number; terakhir: string; catatan: string | null };
 type Outlet = { salesCode: string; salesName: string; custCode: string; custName: string; principle: string; tanggal: string; isi: CekOutlet[] };
-type Data = { retur: BarisRetur[]; toko: Toko[]; outlet: Outlet[]; alasan?: AlasanDicek[]; bolehPutus: boolean };
+type Data = { retur: BarisRetur[]; toko: Toko[]; outlet: Outlet[]; alasan?: AlasanDicek[]; bolehPutus: boolean; stok?: StokDicek[]; bolehCek?: boolean };
 
 /** Kunjungan susulan (berisi uang) dimuat sendiri: tetap tampil walau daftar tindak lanjut gagal dibaca. */
 export default function TabTindakLanjut() {
@@ -43,7 +44,7 @@ function DaftarTindakLanjut() {
         const r = await ambilJson("/api/form-kontrol/tindak-lanjut");
         return r.status === 200 && Array.isArray(r.data?.retur) ? { status: "siap", data: r.data as unknown as Data } : { status: "galat", error: sebabGagal(r.status) };
     }, []));
-    const [putus, setPutus] = useState<BarisRetur | null>(null);
+    const [putus, setPutus] = useState<BarisRetur | null>(null), [cek, setCek] = useState<StokDicek | null>(null);
     if (!load.data) return load.status === "galat" ? <ErrorState title="Tindak lanjut gagal dimuat" message={load.error} onRetry={ulang} /> : <Skeleton rows={5} label="Memuat tindak lanjut" />;
     const d = load.data, menunggu = d.retur.filter((r) => r.status === "diajukan").length;
     return (
@@ -64,6 +65,18 @@ function DaftarTindakLanjut() {
                             </div>
                             <div className="flex items-center gap-2"><StatusBadge tone={STATUS_RETUR[r.status]?.tone ?? "neu"}>{STATUS_RETUR[r.status]?.label ?? r.status}</StatusBadge>
                                 {r.status === "diajukan" && d.bolehPutus && <Button onClick={() => setPutus(r)} aria-label={`Putuskan retur ${r.namaBarang} ${r.custName}`}>Putuskan</Button>}</div>
+                        </li>))}</ul>
+                )}
+                </div>
+            </Section>
+            <Section id="stok-dicek" title="Stok yang perlu diperiksa" subtitle="Stok yang dicatat Sales jauh di atas pembelian tokonya. Bisa salah isi, atau barang dari pihak lain yang kelak diminta retur.">
+                <div className="fi-sect-in">
+                {(d.stok ?? []).length === 0 ? <EmptyState title="Tidak ada stok yang perlu diperiksa" /> : (
+                    <ul aria-label="Stok yang perlu diperiksa" style={{ listStyle: "none", margin: 0, padding: 0 }}>{d.stok!.map((s) => (
+                        <li key={s.id} className="flex flex-wrap items-center justify-between gap-2" style={{ borderTop: "1px solid var(--line)", padding: "12px 0" }}>
+                            <div className="min-w-0" style={{ flex: "1 1 18rem" }}><b style={{ overflowWrap: "anywhere" }}>{s.namaBarang}</b><span className="fi-small" style={{ display: "block" }}>{kalimatStok(s)}</span>
+                                <span className="fi-codes"><Nama tanpaKode>{s.custName}</Nama> · {s.custCode} · {s.principle} · <Nama>{s.salesName}</Nama> · {tanggalPendek(s.tanggal)}</span></div>
+                            {d.bolehCek && <Button onClick={() => setCek(s)} aria-label={`Periksa stok ${s.namaBarang} ${s.custName}`}>Periksa</Button>}
                         </li>))}</ul>
                 )}
                 </div>
@@ -98,7 +111,25 @@ function DaftarTindakLanjut() {
                 </div>
             </Section>
             {putus && <PutusanRetur key={putus.id} r={putus} onTutup={() => setPutus(null)} onJadi={() => { setPutus(null); ulang(); }} />}
+            {cek && <CekStok key={cek.id} s={cek} onTutup={() => setCek(null)} onJadi={() => { setCek(null); ulang(); }} />}
             <PenggantiSementara />
         </>
+    );
+}
+
+const kalimatStok = (s: StokDicek) => `Dicatat ${s.diisi}. ${s.terbanyak ? `Paling banyak membeli ${s.terbanyak} dalam sebulan.` : "Tidak tercatat membeli barang ini dalam 6 bulan terakhir."}`;
+/** Hasilnya tercatat atas nama pemeriksa; angka stok yang dicatat Sales tidak berubah. */
+function CekStok({ s, onTutup, onJadi }: { s: StokDicek; onTutup: () => void; onJadi: () => void }) {
+    const [hasil, setHasil] = useState(""), [catatan, setCatatan] = useState(""), ada = hasil === "memang_ada";
+    return (
+        <ConfirmDialog open onClose={onTutup} title={`Periksa stok ${s.namaBarang}`} description={kalimatStok(s)} confirmLabel="Simpan hasil"
+            confirmDisabled={!hasil ? "Pilih hasilnya" : ada && catatan.trim().length < 5 ? "Tulis dari mana barangnya (minimal 5 huruf)" : undefined}
+            onConfirm={async () => { await kirimFk("/api/form-kontrol/tindak-lanjut", { id: s.id, hasil, catatan }); onJadi(); }}>
+            <div className="grid gap-3">
+                <fieldset style={{ border: 0, margin: 0, padding: 0 }}><legend className="fi-label">Hasil pemeriksaan<span className="fi-req" aria-hidden>*</span></legend>
+                    {CEK_STOK.map((x) => <label key={x.kode} className="flex items-center gap-2" style={{ minHeight: 44 }}><input type="radio" name="cek-stok" style={{ width: 20, height: 20, minHeight: 0, minWidth: 0, margin: 0 }} checked={hasil === x.kode} onChange={() => setHasil(x.kode)} />{x.label}</label>)}</fieldset>
+                <FormField label={ada ? "Dari mana barangnya" : "Catatan"} required={ada}>{(a) => <input {...a} className="fi-input" maxLength={300} value={catatan} onChange={(e) => setCatatan(e.target.value)} />}</FormField>
+            </div>
+        </ConfirmDialog>
     );
 }

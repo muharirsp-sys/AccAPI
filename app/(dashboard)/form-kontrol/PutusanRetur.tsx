@@ -15,11 +15,11 @@ import { namaSaja } from "@/lib/nama";
 import type { Telusur } from "@/lib/retur/db";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { kirimFk } from "./lapangan";
-import { STATUS_RETUR, type BarisRetur } from "./retur-ui";
+import { RINGKAS_SISA, STATUS_RETUR, type BarisRetur } from "./retur-ui";
 
 export function PutusanRetur({ r, onTutup, onJadi }: { r: BarisRetur; onTutup: () => void; onJadi: (teks: string) => void }) {
     const [load, ulang] = useLoad(useCallback(() => baca(`/api/retur?telusur=${encodeURIComponent(r.id)}`, (j) => j as unknown as Telusur, "Riwayat barang ini gagal dibaca."), [r.id]));
-    const [jumlah, setJumlah] = useState(String(r.jumlah)), [catatan, setCatatan] = useState(""), [asal, setAsal] = useState<string | null>(null), t = load.data;
+    const [jumlah, setJumlah] = useState(String(r.jumlah)), [catatan, setCatatan] = useState(""), [asal, setAsal] = useState<string | null>(null), t = load.data, h = r.hitung?.returBelum === 0 ? r.hitung : null;
     const n = /^\d+$/.test(jumlah.trim()) ? Number(jumlah) : NaN, tolak = n === 0, namaLain = (t?.nama ?? []).filter((x) => x !== r.namaBarang), nomor = [...new Map((t?.faktur ?? []).map((f) => [f.nomor, f])).values()];
     const salah = Number.isNaN(n) || n > r.jumlah ? `Isi 0 sampai ${r.jumlah}` : tolak ? (catatan.trim().length < 5 ? "Tulis alasan penolakan (minimal 5 huruf)" : undefined)
         : asal === null ? "Pilih faktur asal, atau Tanpa faktur asal" : asal === "" && catatan.trim().length < 10 ? "Tulis alasan persetujuan tanpa faktur (minimal 10 huruf)" : undefined;
@@ -32,12 +32,12 @@ export function PutusanRetur({ r, onTutup, onJadi }: { r: BarisRetur; onTutup: (
                 onJadi(tolak ? `Retur ${r.namaBarang} ditolak.` : `Retur ${r.namaBarang} disetujui ${n} ${r.satuan}. SRB-nya bisa diterbitkan.`);
             }}>
             <div className="grid gap-3">
-                <KeyValues align="start" items={[["Kondisi", labelKondisiRetur(r.kondisi)], ...(r.kedaluwarsa ? [["Kedaluwarsa", tanggalPendek(r.kedaluwarsa)] as [string, string]] : []), ...(r.batch ? [["Batch", r.batch] as [string, string]] : []), ...(r.keterangan ? [["Keterangan", r.keterangan] as [string, string]] : []),
+                <KeyValues align="start" items={[["Kondisi", labelKondisiRetur(r.kondisi)], ...(h ? RINGKAS_SISA(h) : []), ...(r.kedaluwarsa ? [["Kedaluwarsa", tanggalPendek(r.kedaluwarsa)] as [string, string]] : []), ...(r.batch ? [["Batch", r.batch] as [string, string]] : []), ...(r.keterangan ? [["Keterangan", r.keterangan] as [string, string]] : []),
                     ["Foto", <a key="foto" href={r.fotoUrl} target="_blank" rel="noopener noreferrer">Lihat foto barang</a>], ...(namaLain.length ? [["Nama lain", namaLain.join("; ")] as [string, string]] : [])]} />
                 <Tunggu load={load} ulang={ulang} label="Riwayat barang" />
                 {t && t.belumTerbaca > 0 && <MessageStrip tone="warn">{t.belumTerbaca} faktur toko ini belum terbaca rinciannya, jadi daftar di bawah bisa kurang.</MessageStrip>}
                 {t && t.permintaan.length > 0 && <MessageStrip tone="warn" title="Barang ini pernah diajukan toko ini."><ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{t.permintaan.map((x, i) => <li key={`p${i}`}>Permintaan {tanggalPendek(x.tanggal)}: {x.jumlah} {x.satuan}, {(STATUS_RETUR[x.status]?.label ?? x.status).toLowerCase()}{x.nomor ? `, ${x.nomor}` : ""}</li>)}</ul></MessageStrip>}
-                {t && t.retur.length > 0 && <MessageStrip tone="info" title="Toko ini punya retur di Accurate.">Barang di dalamnya belum bisa dilihat di sini. Buka returnya di Accurate untuk memastikan barang ini belum pernah diretur.
+                {t && t.retur.length > 0 && !h && <MessageStrip tone="info" title="Toko ini punya retur di Accurate.">Barang di dalamnya belum bisa dilihat di sini. Buka returnya di Accurate untuk memastikan barang ini belum pernah diretur.
                     <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{t.retur.map((x) => <li key={x.nomor}>{x.nomor}, {tanggalPendek(x.tanggal)}{x.divisi ? ` (${x.divisi})` : ""}</li>)}</ul></MessageStrip>}
                 {!tolak && (t || load.status === "galat") && <fieldset style={{ border: 0, margin: 0, padding: 0 }}><legend className="fi-label">Faktur asal<span className="fi-req" aria-hidden>*</span></legend>
                     <div style={{ maxHeight: 260, overflowY: "auto" }}>{nomor.map((f) => pilihan(f.nomor, <><b>{f.nomor}</b><span className="fi-codes">{tanggalPendek(f.tanggal)}, {f.divisi || f.customerNo}</span>

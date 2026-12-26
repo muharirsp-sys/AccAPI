@@ -122,8 +122,7 @@ test("Salesman sistem principal: ORDER membuka halaman order; stok + item super 
     await expect(main.getByText("2 dari 2 diisi")).toBeVisible();
     await expect(page.getByText("Tawarkan 1 item super dulu").first()).toBeVisible();
     const is = main.getByRole("list", { name: "Item super yang wajib ditawarkan" });
-    await is.getByRole("radiogroup", { name: "Ditawarkan?" }).getByText("Ya").click();
-    await is.getByRole("radiogroup", { name: "Dipesan toko?" }).getByText("Ya").click();
+    await is.getByRole("radiogroup", { name: /^Hasil penawaran/ }).getByText("Ditawarkan & Order", { exact: true }).click();
     await main.getByLabel(/Nomor order di sistem CABANG A/).fill("SO-77");
     await noOverflow(page);
     await page.screenshot({ path: "test-results/order-kunjungan/order-principal-390.png", fullPage: true });
@@ -161,8 +160,7 @@ test("Pilot non-DMS menyimpan stok dan penawaran tanpa membuat order Web Sales",
     await main.getByLabel("Stok di toko BARANG A (PCS), wajib").fill("10");
     await main.getByLabel("Stok di toko BARANG A2 (LSN), wajib").fill("2");
     const is = main.getByRole("list", { name: "Item super yang wajib ditawarkan" });
-    await is.getByRole("radiogroup", { name: "Ditawarkan?" }).getByText("Ya").click();
-    await is.getByRole("radiogroup", { name: "Dipesan toko?" }).getByText("Ya").click();
+    await is.getByRole("radiogroup", { name: /^Hasil penawaran/ }).getByText("Ditawarkan & Order", { exact: true }).click();
     await noOverflow(page);
     await page.getByRole("button", { name: "Simpan hasil kunjungan" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Simpan kunjungan" }).click();
@@ -191,9 +189,8 @@ test("Salesman AccAPI: isian order terkunci sampai stok + item super; Kirim orde
     await expect(main.getByText("Saran order 14 PCS")).toBeVisible();
     await expect(main.getByText("Stok cukup untuk sebulan")).toBeVisible();
     const is = main.getByRole("list", { name: "Item super yang wajib ditawarkan" });
-    await is.getByRole("radiogroup", { name: "Ditawarkan?" }).getByText("Ya").click();
-    await is.getByRole("radiogroup", { name: "Dipesan toko?" }).getByText("Tidak").click();
-    await is.getByLabel("Alasan tidak dipesan").selectOption({ index: 1 });
+    await is.getByRole("radiogroup", { name: /^Hasil penawaran/ }).getByText("Ditawarkan Tidak Order", { exact: true }).click();
+    await is.getByLabel("Alasan tidak order").selectOption({ index: 1 });
     await expect(main.getByText("Barang belum bisa diisi.")).toHaveCount(0);
     await main.getByRole("button", { name: "Tambah 14 PCS BARANG A ke order" }).click();
     await expect(main.getByRole("list", { name: "Barang", exact: true }).getByRole("listitem").first()).toContainText("BARANG A", NAV);

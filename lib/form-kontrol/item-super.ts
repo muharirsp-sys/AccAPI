@@ -3,7 +3,7 @@
  *   saran untuk satu toko, dan periksa isian penawaran.
  * Caller: app/api/form-kontrol/item-super/** (server), lib/form-kontrol/item-super-db.ts, visit Kunjungan (klien).
  * Dependensi: ../insentif-sm-calc (isOfficeRow) — MURNI, tanpa impor server, aman di klien.
- * Main Functions: hitungItemSuper, channelToko, pilihSaran, periksaTawaran, ALASAN_ITEM_SUPER, MAKS_SARAN_WAJIB.
+ * Main Functions: hitungItemSuper, channelToko, pilihSaran, periksaTawaran, alasanTagihanBaru, ALASAN_ITEM_SUPER, MAKS_SARAN_WAJIB.
  * Side Effects: tidak ada.
  *
  * Aturan:
@@ -106,6 +106,9 @@ export function pilihSaran(semua: readonly SaranItemSuper[], toko: { principle: 
     return { wajib, lain: daftar.filter((s) => !kodeWajib.has(s.kodeBarang)) };
 }
 
+/** Ada jawaban beralasan "tagihan" yang belum tersimpan begitu di kunjungan ini. */
+export const alasanTagihanBaru = (baris: readonly IsianTawaran[], tersimpan: readonly { kodeBarang: string; alasan: string | null }[]) =>
+    baris.some((b) => b.alasan === "TAGIHAN" && tersimpan.find((t) => t.kodeBarang === b.kodeBarang)?.alasan !== "TAGIHAN");
 export type IsianTawaran = { kodeBarang: string; ditawarkan: boolean; dipesan: boolean | null; alasan: string | null; catatan: string | null };
 /**
  * Isian penawaran dari layar -> baris sah atau kalimat penolakan. Semua saran `wajib` harus dijawab; kode di luar saran toko ditolak (layar basi).

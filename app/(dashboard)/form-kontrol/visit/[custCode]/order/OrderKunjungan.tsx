@@ -31,15 +31,16 @@ import OrderSales, { type ApiOrderKunjungan } from "../../../../sales/OrderSales
 import { GagalKirim, PESAN_SINYAL, ambilJson, ditolakBukanRute, kirimFk, sebabGagal } from "../../../lapangan";
 import { DataTersimpan, alasanIzinFk } from "../../../shared";
 import { ItemSuperBlok, ambilSaran, isianTawaran, jawabanAwal, jumlahBelum, ringkasItemSuper, ubahJawabanDi, type ItemSuperInfo, type Jawaban, type SaranItem } from "../ItemSuper";
-import { L, LANGKAH_TAMPIL, SESUDAH_ORDER, TeksLimit, bacaLimit, urlKunjungan } from "../langkah";
+import { L, LANGKAH_TAMPIL, SESUDAH_ORDER, TeksLimit, bacaKredit, bacaLimit, urlKunjungan } from "../langkah";
 import { PanelSaran, ambilDataStok, angkaStok, isianAwal, type DataStok } from "../StokSaran";
 import { StokToko, barisStokWajib, bacaStok, isianStok } from "./StokToko";
 import { namaSaja } from "@/lib/nama";
+import type { KreditToko } from "@/lib/kredit/aturan";
 
 type Props = { custCode: string; salesCode: string; principle: string; date: string; akunId: string; izinFk: string[] };
 type Store = { custCode: string; custName: string; principle: string; salesName: string; kategori?: string | null };
 type Data = {
-    store: Store; status: string | null; sumberOrder: "accapi" | "principal"; limit: LimitToko | null;
+    store: Store; status: string | null; sumberOrder: "accapi" | "principal"; limit: LimitToko | null; kredit: KreditToko | null;
     stok: { kodeBarang: string; satuan: string; stok: number }[]; orderRef: string | null; nomorPrincipal: string;
     /** Langkah Order selesai (order_dicatat_pada). Kosong + orderRef terisi = hasil sempat diubah ke TIDAK ORDER lalu ORDER lagi. */
     dicatat: boolean;
@@ -67,7 +68,7 @@ export default function OrderKunjungan(props: Props) {
         return { status: "siap", data: {
             store: v.data.store as Store, status: ao?.status ?? null,
             sumberOrder: v.data.sumberOrder === "principal" ? "principal" : "accapi",
-            limit: bacaLimit(v.data.limit),
+            limit: bacaLimit(v.data.limit), kredit: bacaKredit(v.data.kredit),
             stok: Array.isArray(v.data.stok) ? v.data.stok as Data["stok"] : [],
             orderRef: ao?.orderRef ?? null, nomorPrincipal: ao?.invoiceNumber ?? "", dicatat: Boolean(ao?.orderDicatatPada), stokLangkah, dataStok,
             itemSuper: "info" in s ? s.info : null, saranGalat: "galat" in s ? s.galat : null,
@@ -206,8 +207,8 @@ function Isi({ custCode, salesCode, principle, date, akunId, izinFk, d, kembaliK
                 alasanTanpa={pelanggan ? undefined : d.alasanPelanggan ?? undefined} potensi={d.potensi}
                 order={!principal && api?.pelanggan ? { pelanggan: api.pelanggan, tanggal: api.tanggal, baris: api.baris, tambah: api.tambah, kunci } : undefined} />}
             {saranIs
-                ? <ItemSuperBlok info={saranIs} jawaban={jawaban} ubah={ubahJawaban} terkunci={Boolean(tanpaIzin)} isKurang={isKurang} aksiDipesan={aksiDipesan(api)}
-                    pengantar={`Tawarkan dulu item super yang belum dibeli toko ini, sebelum ${principal ? "input order di sistem principal" : INPUT_WEB_JKS ? "input order" : "konfirmasi hasil kunjungan"}. Bila tidak dipesan, pilih alasannya.`} />
+                ? <ItemSuperBlok info={saranIs} jawaban={jawaban} ubah={ubahJawaban} terkunci={Boolean(tanpaIzin)} isKurang={isKurang} aksiDipesan={aksiDipesan(api)} masihBisaOrder={d.kredit && !d.kredit.tahan ? d.kredit.teks : undefined}
+                    pengantar={`Tawarkan dulu item super yang belum dibeli toko ini, sebelum ${principal ? "input order di sistem principal" : INPUT_WEB_JKS ? "input order" : "konfirmasi hasil kunjungan"}. Bila toko tidak order, pilih alasannya.`} />
                 : (
                     <MessageStrip tone="neg" title="Saran item super belum termuat.">
                         {galatSaran} Order baru bisa dicatat sesudah saran termuat.{" "}

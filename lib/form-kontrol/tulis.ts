@@ -2,7 +2,7 @@
  * Tujuan: Isi tulis kunjungan (check-in, hasil + tagih, check-out) yang dipakai DUA pintu: kiriman langsung dari ponsel dan pengesahan kunjungan susulan
  *   oleh SPV (owner 23 Des 2026; Q975). Satu isi = satu aturan; yang berbeda hanya siapa yang berhak dan dasar sisa notanya.
  * Caller: app/api/form-kontrol/{checkin,ao-control,checkout}/route.ts, ./susulan-db.ts. Pemanggil SUDAH memeriksa izin, cakupan sales, dan tanggal.
- * Dependensi: ./db, ./gps, ./lokasi-db, ./luring, ./nota, ./nota-db, ./noo, ./saran-stok, ./uploads, ./wajah-db.
+ * Dependensi: ./db, ./gps, ./kredit-toko, ./lokasi-db, ./luring, ./nota, ./nota-db, ./noo, ./saran-stok, ./uploads, ./wajah-db.
  * Main Functions: tulisCheckin, tulisStatus, tulisCheckout.
  * Side Effects: ao_control_daily, pengajuan_lokasi, cek_outlet_kunjungan, kontrol_audit_log, wajah; tulisStatus membaca nota dari Accurate. Tidak menulis Accurate.
  */
@@ -10,8 +10,9 @@ import { access } from "node:fs/promises";
 import path from "node:path";
 import type { GalatOrder } from "@/lib/order-cabang";
 import { getAoForDate, getReasons, saveCheckin, saveCheckout, upsertAoControl, writeKontrolAudit, type HasilTulisKunjungan } from "./db";
-import { validateNoOrderReason } from "./constants";
+import { TAGIHAN_OD_CODE, validateNoOrderReason } from "./constants";
 import { periksaGps } from "./gps";
+import { tolakAlasanTagihan } from "./kredit-toko";
 import { periksaLokasiKunjungan } from "./lokasi-db";
 import { adalahFotoLuring, jamSusulan, waktuLuring } from "./luring";
 import { cocokNotaToko, notaDariBaris, patokanSisaAwal, periksaTagihan, type Nota } from "./nota";
@@ -169,6 +170,11 @@ export async function tulisStatus(body: Isi, c: KonteksTulis, aktor: { id: strin
     if (kondisiKode && !KODE_KONDISI.includes(kondisiKode)) return tolak(400, "KONDISI_TIDAK_VALID", "Kondisi toko tidak dikenal.");
     const reasonError = cekOutlet || c.susulan?.hanyaTagih ? null : validateNoOrderReason(status, reasonCode, (await getReasons()).map((r) => r.reasonCode), existing);
     if (reasonError) return tolak(400, "ALASAN_TIDAK_VALID", reasonError);
+    // Owner 26 Des 2026: tagihan OD bukan alasan selama Accurate masih menerima order toko itu. Pilihan tanpa sinyal dibuat saat kreditnya belum terbaca, jadi tidak ditolak.
+    if (!cekOutlet && !c.susulan && status === "not_order" && reasonCode === TAGIHAN_OD_CODE && existing?.noOrderReasonCode !== TAGIHAN_OD_CODE && typeof body.waktuPerangkat !== "string") {
+        const galat = await tolakAlasanTagihan(custCode, principle);
+        if (galat) return { galat };
+    }
     // FK-MSM3: hanya toko di rute tanggal itu (JKS atau luar rute belum batal) → selain itu 409 berkode, tanpa baris AO yatim.
     const hasil = await upsertAoControl({
         salesCode, custCode, principle, date, status: status as AoStatus,

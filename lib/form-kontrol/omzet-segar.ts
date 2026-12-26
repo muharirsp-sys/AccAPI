@@ -1,9 +1,9 @@
 /*
  * Tujuan: Angka penjualan sudah siap SEBELUM layar dibuka (owner 24 Des 2026): sepanjang hari, faktur yang rinciannya kosong diambil dari Accurate,
- *   begitu juga barang retur toko peserta target pembelian, lalu tanggal yang isinya berubah (termasuk hari ini) dihitung ulang. Hitungan malam (item-super-db) tetap ada untuk 6 bulan dan daftar Item Super.
+ *   begitu juga barang retur toko peserta target pembelian dan toko rute (sisa yang boleh diretur), lalu tanggal yang isinya berubah (termasuk hari ini) dihitung ulang. Hitungan malam (item-super-db) tetap ada untuk 6 bulan dan daftar Item Super.
  * Caller: instrumentation.ts (mulaiJadwalOmzet).
- * Dependensi: lib/sync (upsertSalesInvoiceById, upsertSalesReturnById), lib/program-toko/db (returBelumTerbaca), lib/accurate-session, ./omzet-barang, lib/tgl-faktur.
- * Main Functions: isiRincianKosong, isiReturProgram, segarkanOmzet, mulaiJadwalOmzet.
+ * Dependensi: lib/sync (upsertSalesInvoiceById, upsertSalesReturnById), lib/program-toko/db (returBelumTerbaca), lib/retur/sisa-db (returRuteBelumTerbaca), lib/accurate-session, ./omzet-barang, lib/tgl-faktur.
+ * Main Functions: isiRincianKosong, isiReturToko, segarkanOmzet, mulaiJadwalOmzet.
  * Side Effects: GET Accurate detail.do (tidak menulis ke Accurate); UPSERT sales_invoice, sales_return, retur_barang; menulis ulang omzet_barang_hari dan omzet_hari_status.
  */
 import { and, desc, like, sql } from "drizzle-orm";
@@ -13,6 +13,7 @@ import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { returBelumTerbaca } from "@/lib/program-toko/db";
+import { returRuteBelumTerbaca } from "@/lib/retur/sisa-db";
 import { AccurateInvoiceGoneError, upsertSalesInvoiceById, upsertSalesReturnById } from "@/lib/sync";
 import { fakturDalamRentang } from "@/lib/tgl-faktur";
 import { hitungHari, tanggalBasi } from "./omzet-barang";
@@ -70,9 +71,9 @@ export async function isiRincianKosong(hariIni: string, ambil?: (id: number) => 
         sql`${salesInvoiceCache.jumlahItem} is null and ${salesInvoiceCache.rawData}::text not like '%detailItem%'`)).orderBy(desc(salesInvoiceCache.id));
     return tarik("faktur", rows.map((r) => r.id), tunda, upsertSalesInvoiceById, ambil, kini, jedaMs);
 }
-/** Barang retur yang dibutuhkan target program toko dan belum tersimpan (retur sebelum kabar Accurate dipakai, atau kabarnya terlewat). */
-export const isiReturProgram = async (hariIni: string, ambil?: (id: number) => Promise<unknown>, kini = Date.now(), jedaMs = 300): Promise<Hasil> =>
-    tarik("retur", await returBelumTerbaca(hariIni), tundaRetur, (id, creds) => upsertSalesReturnById(id, false, creds), ambil, kini, jedaMs);
+/** Barang retur yang dibutuhkan target program toko, lalu toko rute, dan belum tersimpan (retur sebelum kabar Accurate dipakai, atau kabarnya terlewat). */
+export const isiReturToko = async (hariIni: string, ambil?: (id: number) => Promise<unknown>, kini = Date.now(), jedaMs = 300): Promise<Hasil> =>
+    tarik("retur", [...new Set([...await returBelumTerbaca(hariIni), ...await returRuteBelumTerbaca()])], tundaRetur, (id, creds) => upsertSalesReturnById(id, false, creds), ambil, kini, jedaMs);
 
 /** Hitung ulang tanggal yang isinya berubah sejak bulan lalu sampai HARI INI, terbaru dulu. Tanpa perubahan = satu bacaan ringan. */
 export async function segarkanOmzet(hariIni: string): Promise<number> {
@@ -92,7 +93,7 @@ export function mulaiJadwalOmzet() {
         const hari = todayWita(new Date());
         void isiRincianKosong(hari).then((h) => { if (h.terisi) console.log(`[omzet] ${h.terisi} dari ${h.kosong} faktur tanpa rincian terisi`); })
             .catch((e) => console.error("[omzet] rincian kosong tidak terambil", sebabGalat(e)))
-            .then(() => isiReturProgram(hari)).then((h) => { if (h?.terisi) console.log(`[omzet] barang ${h.terisi} dari ${h.kosong} retur program terisi`); })
+            .then(() => isiReturToko(hari)).then((h) => { if (h?.terisi) console.log(`[omzet] barang ${h.terisi} dari ${h.kosong} retur terisi`); })
             .catch((e) => console.error("[omzet] barang retur tidak terambil", sebabGalat(e)))
             .then(() => segarkanOmzet(hari))
             .catch((e) => console.error("[omzet] hitungan gagal; angka sebelumnya tetap dipakai", sebabGalat(e)))

@@ -3,12 +3,13 @@
  *   Order di antara Status dan Merchandising), alamat kedua layar, dan teks limit kredit toko.
  * Caller: ./Kunjungan.tsx, ./order/OrderKunjungan.tsx.
  * Dependensi: lib/form-kontrol/order-kunjungan (sisaLimit, LimitToko), lib/promo-ui (rupiah).
- * Main Functions: LANGKAH, urlKunjungan, urlOrderKunjungan, TeksLimit, bacaLimit.
+ * Main Functions: LANGKAH, urlKunjungan, urlOrderKunjungan, TeksLimit, bacaLimit, bacaKredit.
  * Side Effects: Tidak ada.
  */
 import { rupiah } from "@/lib/promo-ui";
 import { MERCHANDISING_AKTIF } from "@/lib/form-kontrol/constants";
 import { sisaLimit, type LimitToko } from "@/lib/form-kontrol/order-kunjungan";
+import type { KreditToko } from "@/lib/kredit/aturan";
 
 /** Langkah kunjungan. Order hanya untuk hasil ORDER; TIDAK ORDER melewatinya (toko tutup juga melewati Merchandising). */
 export const LANGKAH = ["Check-in", "Stok", "Status", "Order", "Merchandising", "Check-out"] as const;
@@ -23,6 +24,11 @@ const q = (k: Kunci) => new URLSearchParams({ salesCode: k.salesCode, principle:
 export const urlKunjungan = (k: Kunci) => `/form-kontrol/visit/${encodeURIComponent(k.custCode)}?${q(k)}`;
 export const urlOrderKunjungan = (k: Kunci) => `/form-kontrol/visit/${encodeURIComponent(k.custCode)}/order?${q(k)}`;
 
+/** Kredit toko dari GET visit; null = tidak diketahui (server lama, toko belum pelanggan). */
+export function bacaKredit(v: unknown): KreditToko | null {
+    const k = v as KreditToko | null;
+    return k && typeof k.tahan === "boolean" && typeof k.teks === "string" ? k : null;
+}
 /** `limit` GET visit -> LimitToko; bentuk lain / null = tidak diketahui. */
 export function bacaLimit(v: unknown): LimitToko | null {
     const o = v as { limit?: unknown; piutang?: unknown } | null;

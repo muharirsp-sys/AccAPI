@@ -68,13 +68,13 @@ test("kunjungan berikutnya dari JKS; luar rute = 14 hari", () => {
 
 test("saran dan pemeriksaan alasan tidak order", () => {
     const barang = ["A", "B", "C", "D"].map((kode) => b({ kode }));
-    const cukup = bahanAlasan(barang, { A: 200, B: 200, C: 200, D: 0 }, 14, 0);
+    const cukup = bahanAlasan(barang, { A: 200, B: 200, C: 200, D: 0 }, 14, { tahan: false, teks: "Nota tertua 21 hari, batas kreditnya 30 hari." });
     assert.equal(saranAlasan(cukup)?.kode, "R01");
-    assert.equal(saranAlasan({ ...cukup, notaLewat: 2 })?.kode, "R07");
+    assert.equal(saranAlasan({ ...cukup, kredit: { tahan: true, teks: "x" } })?.kode, "R07");
     const kosong = bahanAlasan(barang, { A: 0, B: 0, C: 200, D: 200 }, 14, null);
     assert.match(periksaAlasan("R01", kosong)!, /2 dari 4/);
     assert.equal(periksaAlasan("R07", kosong), null);
-    assert.ok(periksaAlasan("R07", cukup));
+    assert.match(periksaAlasan("R07", cukup)!, /21 hari.*masih bisa diinput/);
     assert.equal(saranAlasan(kosong), null);
 });
 

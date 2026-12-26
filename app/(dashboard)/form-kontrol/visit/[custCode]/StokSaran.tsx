@@ -3,16 +3,17 @@
  *   saran order sampai kunjungan berikutnya, nilai stok toko, tiga pilihan saran, dan jalur singkat beralasan.
  * Caller: ./Kunjungan.tsx (langkah Stok), ./order/OrderKunjungan.tsx (PanelSaran, sesudah stok tersimpan).
  * Dependensi: lib/form-kontrol/saran-stok (aturan murni), components/fiori/*, lib/promo-ui (rupiah), lib/rekapan-nota/ui (tanggal).
- * Main Functions: bacaDataStok, ambilDataStok, isianAwal, angkaStok, kurangStok, IsianStok, PanelSaran.
+ * Main Functions: bacaDataStok, ambilDataStok, isianAwal, angkaStok, kurangStok, barangJanggal, IsianStok, PanelSaran.
  * Side Effects: ambilDataStok = GET /api/form-kontrol/stok. Simpan dilakukan pemanggil.
  */
 "use client";
 
-import { useState } from "react";
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import { flushSync } from "react-dom";
 import { Button, KeyValues, MessageStrip, StatusBadge, type Tone } from "@/components/fiori/core";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { rupiah } from "@/lib/promo-ui";
-import { ketahanan, nilaiStok, pecahKarton, pilihanSaran, saranIdeal, teksJumlah, totalKecil, type BarangStok, type ProgramStok, type TandaBarang } from "@/lib/form-kontrol/saran-stok";
+import { ketahanan, nilaiStok, pecahKarton, pilihanSaran, saranIdeal, stokJanggal, teksJanggal, teksJumlah, totalKecil, type BarangStok, type ProgramStok, type TandaBarang } from "@/lib/form-kontrol/saran-stok";
 import { ambilJson } from "../../lapangan";
 
 export type DataStok = { siap: boolean; alasan: string | null; barang: BarangStok[]; program: ProgramStok[]; berikutnya: { hari: number; tanggal: string | null };
@@ -43,19 +44,36 @@ export function kurangStok(d: DataStok | null, stok: Record<string, number | nul
     return n > 0 ? `Isi stok ${n} barang lagi` : undefined;
 }
 
+/** Barang yang stoknya lebih banyak daripada yang pernah dibeli toko ini. */
+export const barangJanggal = (d: DataStok | null, stok: Record<string, number | null>) => (d?.barang ?? []).filter((b) => stokJanggal(b, stok[b.kode] || 0));
+
 const TANDA: Record<TandaBarang, { tone: Tone; label: string }> = {
     hampir_habis: { tone: "warn", label: "Perkiraan hampir habis" }, promo: { tone: "info", label: "Promo aktif" },
     item_super: { tone: "info", label: "Item super" }, lama_tidak_beli: { tone: "neu", label: "Lama tidak dibeli" },
 };
 
-export function IsianStok({ data, isian, ubah, terkunci }: { data: DataStok; isian: Isian; ubah: (kode: string, x: { besar: string; kecil: string }) => void; terkunci: boolean }) {
+/** `tunjukkan(kode?)` = bawa Sales ke isian barang itu; tanpa kode = ke yang salah atau belum diisi. Lebih dari satu: daftarnya menampilkan yang belum diisi saja, dari atas. */
+export type PetunjukStok = { tunjukkan: (kode?: string) => void };
+const idIsian = (b: BarangStok) => `stok-${b.kode.replace(/[^A-Za-z0-9]/g, "-")}`;
+export function IsianStok({ ref, data, isian, ubah, terkunci }: { ref?: Ref<PetunjukStok>; data: DataStok; isian: Isian; ubah: (kode: string, x: { besar: string; kecil: string }) => void; terkunci: boolean }) {
     const [semua, setSemua] = useState(false);
+    /** Barang yang belum diisi SAAT pilihan itu ditekan, supaya baris yang sedang diisi tidak hilang; null = semua barang. */
+    const [kosong, setKosong] = useState<string[] | null>(null);
+    const judul = useRef<HTMLHeadingElement>(null);
     const stok = angkaStok(data, isian);
+    const belum = data.barang.filter((b) => b.utama && stok[b.kode] === null);
+    useImperativeHandle(ref, () => ({ tunjukkan: (kode) => {
+        const satu = kode ? data.barang.find((b) => b.kode === kode) : data.barang.find((b) => Number.isNaN(stok[b.kode])) ?? (belum.length === 1 ? belum[0] : undefined);
+        flushSync(() => { setKosong(satu ? null : belum.map((b) => b.kode)); if (satu && !satu.utama) setSemua(true); });
+        const tuju = satu ? document.getElementById(`${idIsian(satu)}-${satu.satuan.length > 1 ? "besar" : "kecil"}`) : judul.current;
+        tuju?.scrollIntoView({ block: satu ? "center" : "start" });
+        tuju?.focus({ preventScroll: true });
+    } }));
     const utama = data.barang.filter((b) => b.utama), lain = data.barang.filter((b) => !b.utama);
     const nIsi = utama.filter((b) => typeof stok[b.kode] === "number" && !Number.isNaN(stok[b.kode])).length;
     const baris = (b: BarangStok) => {
         const x = isian[b.kode] ?? { besar: "", kecil: "" }, n = stok[b.kode], salah = Number.isNaN(n), k = karton(b), kecil = b.satuan[0];
-        const id = `stok-${b.kode.replace(/[^A-Za-z0-9]/g, "-")}`;
+        const id = idIsian(b);
         const hari = typeof n === "number" && !salah ? ketahanan(n, b.harian) : null;
         const saran = typeof n === "number" && !salah ? saranIdeal(b, n, data.berikutnya.hari) : 0;
         const kolom = (label: "besar" | "kecil", nama: string) => (
@@ -83,18 +101,26 @@ export function IsianStok({ data, isian, ubah, terkunci }: { data: DataStok; isi
                         {b.perjalanan > 0 && <span className="fi-muted"> Sudah dikurangi {teksJumlah(b.perjalanan, b.satuan)} yang baru difakturkan.</span>}
                     </p>
                 )}
+                {stokJanggal(b, n || 0) && <p className="fi-small" style={{ margin: 0, color: "var(--warn)" }}>{teksJanggal(b)} Periksa lagi hitungannya.</p>}
             </li>
         );
     };
     return (
         <section className="fi-panel grid gap-2" aria-labelledby="judul-stok">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="fi-title-3" id="judul-stok">Stok toko sekarang</h2>
+                <h2 className="fi-title-3" id="judul-stok" ref={judul} tabIndex={-1} style={{ scrollMarginTop: 72 }}>Stok toko sekarang</h2>
                 {utama.length > 0 && <StatusBadge tone={nIsi === utama.length ? "pos" : "neu"}>{nIsi} dari {utama.length} diisi</StatusBadge>}
             </div>
             <p className="fi-small fi-muted">{utama.length > 0 ? `${utama.length} barang utama wajib diisi. Isi 0 bila kosong.` : "Tidak ada barang yang wajib diisi."}</p>
-            <ul aria-label="Stok barang utama" style={{ listStyle: "none", margin: 0, padding: 0 }}>{utama.map(baris)}</ul>
-            {lain.length > 0 && (
+            {utama.length > 1 && (kosong || (nIsi > 0 && belum.length > 0)) && (
+                <div className="fi-segs" role="group" aria-label="Barang yang tampil">
+                    <button type="button" aria-pressed={!kosong} onClick={() => setKosong(null)}>Semua ({utama.length})</button>
+                    <button type="button" aria-pressed={Boolean(kosong)} onClick={() => setKosong(belum.map((b) => b.kode))}>Belum diisi ({belum.length})</button>
+                </div>
+            )}
+            <ul aria-label="Stok barang utama" style={{ listStyle: "none", margin: 0, padding: 0 }}>{utama.filter((b) => !kosong || kosong.includes(b.kode)).map(baris)}</ul>
+            {kosong && belum.length === 0 && <p className="fi-small" role="status" style={{ margin: 0 }}>Semua barang yang wajib sudah diisi.</p>}
+            {lain.length > 0 && !kosong && (
                 <div>
                     <Button variant="tertiary" aria-expanded={semua} onClick={() => setSemua((v) => !v)}>{semua ? "Sembunyikan barang lain" : `Barang lain (${lain.length}), tidak wajib`}</Button>
                     {semua && <ul aria-label="Stok barang lain" style={{ listStyle: "none", margin: 0, padding: 0 }}>{lain.map(baris)}</ul>}

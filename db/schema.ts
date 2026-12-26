@@ -16,6 +16,7 @@ import type { StatusBayarInsentif } from "../lib/insentif-payment-date";
 import type { MasterStatus } from "../lib/master-barang/status";
 import type { HasilLangkah, LangkahSusulan } from "../lib/form-kontrol/susulan";
 import type { StatusDokumen } from "../lib/pemulihan/aturan";
+import type { HitungRetur } from "../lib/retur/sisa";
 import type { Divisi, Jenis, Pihak, Prioritas, Serah, StatusDokumen as DokumenKasus, StatusKasus, Tingkat } from "../lib/kasus/aturan";
 import type { DokumenKeluhan, HasilKeluhan, JenisKeluhan, StatusKeluhan, SumberKeluhan } from "../lib/keluhan/aturan";
 import type { JenisProgram, Satuan, StatusBukti } from "../lib/program-toko/aturan";
@@ -2858,11 +2859,16 @@ export const stokTokoKunjungan = pgTable("stok_toko_kunjungan", {
     /** Harga daftar pelanggan per satuan baris dan saran order saat disimpan (0056); NULL = harga tak ada / baris lama. */
     hargaSatuan: numeric("harga_satuan", { precision: 18, scale: 4, mode: "number" }),
     saran: numeric("saran", { precision: 14, scale: 2, mode: "number" }),
+    /** 0078: diisi hanya bila stoknya jauh di atas pembelian terbanyak toko dalam 30 hari; SPV memeriksanya. */
+    maksBulan: numeric("maks_bulan", { precision: 14, scale: 2, mode: "number" }),
+    cekHasil: text("cek_hasil"), cekCatatan: text("cek_catatan"), cekOleh: text("cek_oleh"), cekNama: text("cek_nama"), cekPada: timestamp("cek_pada", { withTimezone: true }),
     dibuatOleh: text("dibuat_oleh").notNull(),
     diperbaruiPada: timestamp("diperbarui_pada", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
     uniqueIndex("idx_stok_toko_kunjungan_unik").on(t.salesCode, t.custCode, t.principle, t.tanggal, t.kodeBarang, t.satuan),
     check("stok_toko_kunjungan_stok", sql`${t.stok} >= 0`),
+    index("idx_stok_toko_kunjungan_cek").on(t.salesCode, t.tanggal).where(sql`${t.maksBulan} IS NOT NULL AND ${t.cekPada} IS NULL`),
+    check("stok_toko_kunjungan_cek", sql`(${t.cekHasil} IS NULL AND ${t.cekOleh} IS NULL AND ${t.cekPada} IS NULL) OR (${t.cekHasil} IN ('memang_ada', 'salah_isi') AND ${t.maksBulan} IS NOT NULL AND ${t.cekOleh} IS NOT NULL AND ${t.cekPada} IS NOT NULL)`),
 ]);
 
 /** Cek outlet NKA (owner 22 Des 2026, Q1154; 0056): ketersediaan, display, harga, promo — satu baris per kunjungan, simpan ulang menimpa. */
@@ -2907,6 +2913,8 @@ export const returKunjungan = pgTable("retur_kunjungan", {
     /** 0068: SRB yang memuat baris ini, dan faktur asal yang dipilih Admin (null = belum ditemukan, alasannya di catatan putusan). */
     srbId: bigint("srb_id", { mode: "number" }),
     fakturAsal: text("faktur_asal"),
+    /** 0078: pengambilan, yang sudah diretur, dan fakturnya saat diajukan (lib/retur/sisa); null = permintaan lama. */
+    hitung: jsonb("hitung").$type<HitungRetur>(),
     dibuatOleh: text("dibuat_oleh").notNull(),
     dibuatPada: timestamp("dibuat_pada", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
