@@ -20,6 +20,7 @@ type Mapping = {
 type Mappings = {
   byName: Map<string, Mapping[]>;
   byCode: Map<string, Mapping>;
+  bySkuCode: Map<string, Mapping>;
 };
 type ReckittMappings = {
   byPrincipalCode: Map<string, Mapping[]>;
@@ -167,12 +168,25 @@ function table(
 }
 
 export function parseMappings(buffer: Buffer | Uint8Array): Mappings {
-  const allRows = rows(buffer, "Form Fix"),
+  const formRows = (() => { try { return rows(buffer, "Form Fix"); } catch { return null; } })(),
+    workbookRows = formRows ?? rows(buffer),
+    pvt = (() => { try { return table(workbookRows, ["Kode Pcpl", "Kode Barang Win", "ISI/CTN", "Sku_Code GRN"]); } catch { return null; } })(),
+    allRows = workbookRows,
     required = ["Nama Barang Principle", "Kode BARANG Win2", "ISI/CTN"],
-    { headerRow, indexes } = table(allRows, required),
+    { headerRow, indexes } = pvt ? pvt : table(allRows, required),
     unitsByCode = new Map<string, number>(),
     byName = new Map<string, Mapping[]>(),
-    byCode = new Map<string, Mapping>();
+    byCode = new Map<string, Mapping>(),
+    bySkuCode = new Map<string, Mapping>();
+  if (pvt) {
+    for (let index = headerRow + 1; index < allRows.length; index++) {
+      const row = allRows[index], code = text(row[indexes["Kode Barang Win"]]).toUpperCase(), sku = text(row[indexes["Sku_Code GRN"]]);
+      if (!code || !sku) continue;
+      const units = number(row[indexes["ISI/CTN"]], "ISI/CTN", index + 1), mapping = { code, unitsPerCase: units, name: "" };
+      byCode.set(code, mapping); bySkuCode.set(sku, mapping);
+    }
+    return { byName, byCode, bySkuCode };
+  }
   for (let index = headerRow + 1; index < allRows.length; index++) {
     const row = allRows[index],
       name = normalized(row[indexes["Nama Barang Principle"]]);
@@ -202,8 +216,10 @@ export function parseMappings(buffer: Buffer | Uint8Array): Mappings {
     if (!named.some((item) => item.code === code)) named.push(mapping);
     byName.set(name, named);
     byCode.set(code, mapping);
+    const skuIndex = allRows[headerRow].findIndex((value) => text(value) === "Sku_Code GRN");
+    if (skuIndex !== undefined && text(row[skuIndex])) bySkuCode.set(text(row[skuIndex]), mapping);
   }
-  return { byName, byCode };
+  return { byName, byCode, bySkuCode };
 }
 
 function parseAccurate(
@@ -230,34 +246,42 @@ function parseAccurate(
       dpp = number(row[indexes.DPP], "DPP", sourceRowNumber),
       productCode = text(row[indexes["KODE BARANG"]]).toUpperCase(),
       mapping = mappings.byCode.get(productCode),
+      rem = text(row[indexes.REM]),
       invoices = [
-        ...text(row[indexes.REM]).matchAll(/\bDMS\s+Bill\s+(\d+)\b/gi),
+        ...rem.matchAll(/\bDMS\s+Bill\s+(\d+)\b/gi),
       ].map((match) => match[1]),
+      // GODREJ's older Accurate export sometimes omits the label "DMS Bill"
+      // and keeps the bill number in parentheses after the TEGU reference.
+      // Accept that legacy form when it contains exactly one parenthesized
+      // numeric reference.
+      legacyInvoices = invoices.length === 0
+        ? [...rem.matchAll(/\((\d{6,})\)/g)].map((match) => match[1])
+        : [],
+      resolvedInvoices = invoices.length === 1 ? invoices : legacyInvoices,
       invalidReason =
-        invoices.length === 1
+        resolvedInvoices.length === 1
           ? null
           : `REM harus memuat tepat satu DMS Bill pada baris ${sourceRowNumber}`;
     if (unit !== "KRT")
       throw new Error(`SATUAN harus KRT pada baris ${sourceRowNumber}`);
-    if (!mapping)
-      throw new Error(
-        `KODE BARANG tidak ada di mapping pada baris ${sourceRowNumber}: ${productCode}`,
-      );
+    const mappingMissingReason = mapping
+      ? null
+      : `KODE BARANG tidak ada di mapping: ${productCode}`;
     lines.push({
       source: "ACCURATE",
       sourceRowNumber,
       invoiceNumber:
-        invoices.length === 1
-          ? invoices[0]
+        resolvedInvoices.length === 1
+          ? resolvedInvoices[0]
           : text(row[indexes["NO. PEMBELIAN"]]).toUpperCase(),
       customerCode: "",
       accurateProductCode: productCode,
       principalProductCode: null,
-      quantity: cases * mapping.unitsPerCase,
+      quantity: cases * (mapping?.unitsPerCase ?? 1),
       dpp,
       tax: dpp * 0.11,
       total: dpp * 1.11,
-      invalidReason,
+      invalidReason: invalidReason ?? mappingMissingReason,
     });
   }
   return lines;
@@ -268,7 +292,18 @@ function parsePrincipal(
   mappings: Mappings,
 ): CanonicalReturnLine[] {
   const allRows = rows(buffer),
-    required = [
+    compactSku = (() => { try { table(allRows, ["Amount_Uploaded"]); return null; } catch { try { return table(allRows, ["Sku_Code", "Sku_Name", "Bill_No", "Qty_Approved"]); } catch { return null; } } })();
+  if (compactSku) {
+    const lines: CanonicalReturnLine[] = [];
+    for (let index = compactSku.headerRow + 1; index < allRows.length; index++) {
+      const row = allRows[index]; if (row.every((v) => text(v) === "")) continue;
+      const sourceRowNumber = index + 1, sku = text(row[compactSku.indexes.Sku_Code]), bill = text(row[compactSku.indexes.Bill_No]), mapping = mappings.bySkuCode.get(sku);
+      const quantity = number(row[compactSku.indexes.Qty_Approved], "Qty_Approved", sourceRowNumber);
+      lines.push({ source: "PRINCIPAL", sourceRowNumber, invoiceNumber: bill, customerCode: "", accurateProductCode: mapping?.code ?? null, principalProductCode: sku, quantity, dpp: 0, tax: 0, total: 0, invalidReason: mapping ? "Nilai transaksi tidak tersedia pada CSVGRN ringkas" : `Produk tidak terpetakan: ${sku}` });
+    }
+    return lines;
+  }
+  const required = [
       "Invoice_Number",
       "Bill_No",
       "Approved",
@@ -278,6 +313,7 @@ function parsePrincipal(
       "Quantity_Uploaded",
       "Qty_Approved",
       "Sku_Name",
+      "Sku_Code",
     ],
     { headerRow, indexes } = table(allRows, required),
     lines: CanonicalReturnLine[] = [];
@@ -288,8 +324,10 @@ function parsePrincipal(
       invoice = text(row[indexes.Invoice_Number]),
       bill = text(row[indexes.Bill_No]),
       name = normalized(row[indexes.Sku_Name]),
+      skuCode = text(row[indexes.Sku_Code ?? -1]),
       namedMappings = mappings.byName.get(name) ?? [];
-    const mapping = namedMappings.length === 1 ? namedMappings[0] : undefined,
+    const skuMapping = skuCode ? mappings.bySkuCode.get(skuCode) : undefined,
+      mapping = skuMapping ?? (namedMappings.length === 1 ? namedMappings[0] : undefined),
       mappingReason =
         namedMappings.length > 1
           ? `Mapping nama ambigu ${name}: ${namedMappings.map((item) => item.code).join(", ")}`
@@ -388,6 +426,7 @@ export function parseKinoPurchaseMappings(buffer: Buffer | Uint8Array): KinoPurc
       code = text(row[indexes["Kode Barang Win"]]).toUpperCase(),
       principalCode = text(row[indexes["Kode Pcpl"]]).toUpperCase();
     if (!code || !principalCode) continue;
+    if (text(row[indexes["ISI/CTN"]]) === "") continue;
     const unitsPerCase = number(row[indexes["ISI/CTN"]], "ISI/CTN", index + 1);
     if (!unitsPerCase)
       throw new Error(`ISI/CTN harus lebih dari nol pada baris ${index + 1}`);
@@ -406,7 +445,8 @@ function parseKinoPurchaseDocument(value: unknown, row: number) {
     order = /No\.\s*Order:\s*([^\s|]+)/i.exec(rem)?.[1] ??
       /\b(1671-PRO-\d+)\b/i.exec(rem)?.[1],
     sj = /No\.\s*SJ:\s*(\d+)/i.exec(rem)?.[1] ??
-      /\((\d+)\)/.exec(rem)?.[1];
+      /\((\d+)\)/.exec(rem)?.[1] ??
+      /\/\s*(\d{8,})/.exec(rem)?.[1];
   if (!order || !sj)
     throw new Error(`REM harus memuat No. SJ dan No. Order pada baris ${row}`);
   return { invoiceNumber: `${order}|${sj}`, order, sj };
@@ -521,11 +561,23 @@ export function reconcileKinoPurchases(
   if (!Number.isFinite(dppTolerance) || dppTolerance < 0)
     throw new Error("Toleransi DPP tidak valid");
   const mappings = parseKinoPurchaseMappings(mappingBuffer);
-  return reconcile(
-    parseKinoPurchaseAccurate(accurateBuffer, mappings),
-    parseKinoPurchasePrincipal(principalBuffer, mappings),
-    dppTolerance,
-  );
+  const accurate = parseKinoPurchaseAccurate(accurateBuffer, mappings);
+  const principal = parseKinoPurchasePrincipal(principalBuffer, mappings);
+  const codes = new Map<string, Set<string>>();
+  for (const line of principal) {
+    if (line.invalidReason || !line.accurateProductCode || !line.principalProductCode) continue;
+    const key = `${line.invoiceNumber}|${line.accurateProductCode}`;
+    const items = codes.get(key) ?? new Set<string>();
+    items.add(line.principalProductCode);
+    codes.set(key, items);
+  }
+  const output = reconcile(accurate, principal, dppTolerance);
+  for (const row of output.results) {
+    if (!row.principalSourceRows.length || row.status === "INVALID_DATA") continue;
+    const items = codes.get(`${row.invoiceNumber}|${row.accurateProductCode}`);
+    if (items && items.size > 1) row.principalProductCode = [...items].sort().join(", ");
+  }
+  return output;
 }
 
 function forisaName(value: unknown, loose = false): string {
