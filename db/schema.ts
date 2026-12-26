@@ -4523,3 +4523,49 @@ export const kreditPeriksaJejak = pgTable("kredit_periksa_jejak", {
     nama: text("nama").notNull(),
     pada: timestamp("pada", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("idx_kredit_periksa_jejak").on(t.periksaId, t.id)]);
+/** Kas dan Bank (0080, owner Q304-Q314). Salinan Accurate dan hitungannya; boleh diganti isinya. */
+const uang = (n: string) => numeric(n, { precision: 18, scale: 2, mode: "number" });
+export const kasSaldo = pgTable("kas_saldo", { tanggal: date("tanggal").notNull(), akun: text("akun").notNull(), nama: text("nama").notNull(), saldo: uang("saldo").notNull(), dibacaPada: waktu("dibaca_pada").notNull() }, (t) => [primaryKey({ name: "kas_saldo_pkey", columns: [t.tanggal, t.akun] })]);
+export const kasUtang = pgTable("kas_utang", {
+    id: bigint("id", { mode: "number" }).primaryKey(), nomor: text("nomor").notNull(), tanggal: date("tanggal").notNull(), jatuhTempo: date("jatuh_tempo").notNull(), pemasok: text("pemasok").notNull(),
+    nilai: uang("nilai").notNull(), sisa: uang("sisa").notNull(), dibacaPada: waktu("dibaca_pada").notNull(),
+}, (t) => [index("idx_kas_utang_sisa").on(t.jatuhTempo).where(sql`${t.sisa} > 0`)]);
+export const kasBayar = pgTable("kas_bayar", {
+    id: bigint("id", { mode: "number" }).primaryKey(), nomor: text("nomor").notNull(), tanggal: date("tanggal").notNull(), akun: text("akun").notNull(), pemasok: text("pemasok").notNull(), nilai: uang("nilai").notNull(), dibacaPada: waktu("dibaca_pada").notNull(),
+}, (t) => [index("idx_kas_bayar_tanggal").on(t.tanggal)]);
+/** Pengajuan pembayaran 120 hari terakhir dari layar Pembayaran. `nomor` = nomor LPB, atau nomor dokumen untuk bayar di muka. */
+export const kasAjuan = pgTable("kas_ajuan", {
+    id: text("id").primaryKey(), nomor: text("nomor").notNull(), jenis: text("jenis").notNull(), principal: text("principal").notNull(), tanggal: date("tanggal").notNull(), nilai: uang("nilai").notNull(), ditransfer: boolean("ditransfer").notNull(),
+    sppd: text("sppd").notNull().default(""), bayarNomor: text("bayar_nomor").notNull().default(""), dibacaPada: waktu("dibaca_pada").notNull(),
+});
+/** Umur faktur saat toko membayar (hari), dan hari lewat jatuh temponya. */
+export const kasKebiasaan = pgTable("kas_kebiasaan", { customerNo: text("customer_no").primaryKey(), faktur: integer("faktur").notNull(), umurAwal: integer("umur_awal").notNull(), umur: integer("umur").notNull(), umurAkhir: integer("umur_akhir").notNull(), lewat: integer("lewat").notNull(), dihitungPada: waktu("dihitung_pada").notNull() });
+export const kasRamal = pgTable("kas_ramal", { dasar: date("dasar").notNull(), siapa: text("siapa").notNull(), hari: date("hari").notNull(), lama: uang("lama").notNull(), tepat: uang("tepat").notNull(), baru: uang("baru").notNull() }, (t) => [primaryKey({ name: "kas_ramal_pkey", columns: [t.dasar, t.siapa, t.hari] })]);
+export const kasModal = pgTable("kas_modal", {
+    bulan: text("bulan").notNull(), divisi: text("divisi").notNull(), piutang: uang("piutang").notNull(), penjualan: uang("penjualan").notNull(), persediaan: uang("persediaan").notNull(), pokok: uang("pokok").notNull(),
+    utang: uang("utang").notNull(), pembelian: uang("pembelian").notNull(), dihitungPada: waktu("dihitung_pada").notNull(),
+}, (t) => [primaryKey({ name: "kas_modal_pkey", columns: [t.bulan, t.divisi] })]);
+/** Berkas rekening koran yang diimpor; membatalkannya menonaktifkan barisnya. */
+export const mutasiBerkas = pgTable("mutasi_berkas", {
+    id: bigserial("id", { mode: "number" }).primaryKey(), akun: text("akun").notNull(), nama: text("nama").notNull(), sidik: text("sidik").notNull(), dari: date("dari").notNull(), sampai: date("sampai").notNull(),
+    saldoAwal: uang("saldo_awal"), saldoAkhir: uang("saldo_akhir"), baris: integer("baris").notNull(), baru: integer("baru").notNull(), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(),
+    batalNama: text("batal_nama"), batalPada: waktu("batal_pada"), batalAlasan: text("batal_alasan").notNull().default(""),
+}, (t) => [uniqueIndex("uq_mutasi_berkas").on(t.akun, t.sidik).where(sql`${t.batalPada} IS NULL`)]);
+/** `nilai` positif = uang masuk, negatif = uang keluar. */
+export const mutasiBank = pgTable("mutasi_bank", {
+    id: bigserial("id", { mode: "number" }).primaryKey(), berkasId: bigint("berkas_id", { mode: "number" }).notNull().references(() => mutasiBerkas.id), akun: text("akun").notNull(), tanggal: date("tanggal").notNull(), ket: text("ket").notNull(),
+    nilai: uang("nilai").notNull(), saldo: uang("saldo"), urut: integer("urut").notNull(), sidik: text("sidik").notNull(), aktif: boolean("aktif").notNull().default(true),
+}, (t) => [uniqueIndex("uq_mutasi_bank_sidik").on(t.akun, t.sidik).where(sql`${t.aktif}`), index("idx_mutasi_bank_tanggal").on(t.tanggal).where(sql`${t.aktif}`), index("idx_mutasi_bank_berkas").on(t.berkasId)]);
+export const mutasiPasangan = pgTable("mutasi_pasangan", {
+    id: bigserial("id", { mode: "number" }).primaryKey(), mutasiId: bigint("mutasi_id", { mode: "number" }).notNull().references(() => mutasiBank.id), jenis: text("jenis").notNull(), rujukan: text("rujukan").notNull().default(""),
+    nilai: uang("nilai").notNull(), cara: text("cara").notNull(), bukti: text("bukti").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(), batalNama: text("batal_nama"), batalPada: waktu("batal_pada"),
+}, (t) => [uniqueIndex("uq_mutasi_pasangan").on(t.mutasiId, t.jenis, t.rujukan).where(sql`${t.batalPada} IS NULL`), index("idx_mutasi_pasangan_rujukan").on(t.jenis, t.rujukan).where(sql`${t.batalPada} IS NULL`)]);
+/** Saldo yang dikonfirmasi orang; satu-satunya dasar "uang yang tersedia". */
+export const kasKonfirmasi = pgTable("kas_konfirmasi", {
+    id: uuid("id").primaryKey(), akun: text("akun").notNull(), tanggal: date("tanggal").notNull(), saldo: uang("saldo").notNull(), danaKhusus: uang("dana_khusus").notNull().default(0), sumber: text("sumber").notNull(),
+    berkasId: bigint("berkas_id", { mode: "number" }).references(() => mutasiBerkas.id), catatan: text("catatan").notNull().default(""), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(), batalNama: text("batal_nama"), batalPada: waktu("batal_pada"),
+}, (t) => [uniqueIndex("uq_kas_konfirmasi").on(t.akun, t.tanggal).where(sql`${t.batalPada} IS NULL`)]);
+export const kasRencana = pgTable("kas_rencana", {
+    id: uuid("id").primaryKey(), masuk: boolean("masuk").notNull(), jenis: text("jenis").notNull(), keterangan: text("keterangan").notNull(), nominal: uang("nominal").notNull(), mulai: date("mulai").notNull(), ulang: text("ulang").notNull(), sampai: date("sampai"),
+    aktif: boolean("aktif").notNull().default(true), dibuatNama: text("dibuat_nama").notNull(), dibuatPada: waktu("dibuat_pada").notNull(), diubahNama: text("diubah_nama").notNull(), diubahPada: waktu("diubah_pada").notNull(),
+});

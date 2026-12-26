@@ -253,6 +253,17 @@ Kartu `JawabKeberatan` di layar kunjungan (Stok sampai Check-out) menghitung sen
 - Selisih pesanan yang belum diselesaikan menjadi kasus `selisih_beli` (`lib/kasus/sumber.ts`, bagian `kasus.pembelian`). Beranda: ubin `pembelian`.
 - Uji: `lib/pembelian/{aturan,cermin,pembelian-pg}.test.ts`, `lib/webhook-jenis-pg.test.ts`, `tests/fiori-pembelian.spec.ts` (API dipalsukan).
 
+### Kas dan Bank (26 Des 2026, owner Q109-Q112, Q141-Q142, Q304-Q314, Q576)
+`/kas-bank` (`?bagian=`) -> `GET|POST /api/kas` -> `lib/kas/{lihat,db,mutasi-db}.ts` (aturan murni `lib/kas/{aturan,mutasi}.ts`) -> tabel 0080. Tidak ada penulis ke Accurate, dan tidak ada panggilan ke Accurate saat layar dibuka.
+- Salinan Accurate (`lib/kas/cermin.ts`, `lib/kas/jadwal.ts` lewat `instrumentation.ts`): `kas_saldo` (saldo buku per akun per hari), `kas_utang` (ikut pembacaan faktur pembelian untuk Pembayaran tiap 30 menit), `kas_bayar`, dan `kas_ajuan` (FastAPI `GET /payments/kas/pengajuan`, `X-Cron-Secret`). Piutang dari `sales_invoice`, uang masuk dari `kasir_pelunasan*`, giro dari Kasir.
+- Uang yang bisa dipakai = saldo yang dikonfirmasi orang (`kas_konfirmasi`) dikurangi dana khusus. Saldo buku Accurate hanya pembanding. Selama ada akun yang belum dikonfirmasi, kekurangan kas tidak dinyatakan.
+- Perkiraan penerimaan (`lib/kas/ramal.ts`): umur faktur saat dibayar per toko dari pelunasan nyata, disimpan harian di `kas_ramal` supaya ketepatannya bisa dibandingkan di layar. Tagihan yang lebih tua dari semua kebiasaan tidak diperkirakan dan jumlahnya disebut.
+- Pelunasan yang pembacaannya terputus karena batas permintaan Accurate dilengkapi satu tanggal per putaran (`lengkapiPelunasan`), di luar jam sinkron.
+- Mutasi bank: berkas xlsx/csv dibaca di layar, diuraikan di server (`uraiRekening`), disimpan ke `mutasi_berkas` + `mutasi_bank`. Dipasangkan sendiri hanya bila nomor atau namanya tertulis di keterangan bank; nominal yang sama hanya usulan.
+- Modal kerja (`kas_modal`, per divisi per bulan): persediaan memakai harga beli LPB terakhir, jadi barang tanpa LPB berharga tidak ikut. Faktur lama tanpa divisi masuk "Divisi belum diketahui".
+- Izin (`IZIN_KAS`): `kas.lihat`, `kas.catat` (Finance: saldo, mutasi, pengeluaran rutin), `kas.atur` (Kepala Finance: saldo minimum dan akun yang dihitung). Persetujuan bayar tetap di Pembayaran dan Finance. Beranda: ubin `kas`.
+- Uji: `lib/kas/{aturan,mutasi,ramal,kas-pg}.test.ts`, `python_backend/test_kas_pengajuan.py`, `tests/fiori-kas-bank.spec.ts` (API dipalsukan).
+
 ### Ruang Kerja (shell Fiori sejak S1a, Oktober 2026)
 ```
 DashboardLayout -> session + RBAC union -> SidebarLayout (identitas akun)

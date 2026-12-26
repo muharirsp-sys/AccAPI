@@ -32,6 +32,9 @@ export async function register() {
       // Gudang (Q148-Q173): sisa tiap tanggal kedaluwarsa mengikuti stok, dan LPB, pindah gudang, serta stok gudang lain dicocokkan dengan Accurate.
       const { mulaiJadwalGudang } = await import("./lib/gudang/jadwal");
       mulaiJadwalGudang();
+      // Kas dan Bank (Q109, Q304): saldo buku, utang, pembayaran, pengajuan, dan perkiraan penerimaan disiapkan sebelum layarnya dibuka.
+      const { mulaiJadwalKas } = await import("./lib/kas/jadwal");
+      mulaiJadwalKas();
     }
   }
 

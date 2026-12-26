@@ -898,6 +898,35 @@ async def payments_cbd_hubungkan(request: Request):
     return JSONResponse({"ok": True, "terhubung": len(mau), "ditambah": len([k for k in mau if k not in kini]), "dilepas": len([k for k in kini if k not in mau])})
 
 
+@router.get("/payments/kas/pengajuan")
+def payments_kas_pengajuan(request: Request, sejak: str = ""):
+    """Pengajuan pembayaran sejak `sejak` (tanggal rencana transfer), ditambah semua yang belum ditransfer, untuk layar Kas dan Bank. Baca saja, hanya
+    layanan ke layanan (X-Cron-Secret, konstan-waktu). LPB yang dibayar di muka lewat CBD tidak ikut: uangnya keluar pada baris CBD-nya."""
+    secret = s(os.getenv("CRON_SECRET", ""))
+    if not secret:
+        return JSONResponse(status_code=503, content={"ok": False, "error": "CRON_SECRET belum dikonfigurasi di server"})
+    if not hmac.compare_digest(s(request.headers.get("X-Cron-Secret", "")), secret):
+        return JSONResponse(status_code=403, content={"ok": False, "error": "Secret penjadwal tidak cocok"})
+    sejak = _normalize_yyyy_mm_dd(s(sejak))
+    if not sejak:
+        return JSONResponse(status_code=400, content={"ok": False, "error": "sejak wajib YYYY-MM-DD"})
+    hasil = []
+    for kunci, r in load_payments_db().get("lpb", {}).items():
+        diajukan, status = s(r.get("submitted_at", "")), s(r.get("status_pembayaran", "")).lower()
+        if not diajukan or s(r.get("cbd_submission_id", "")) or status not in ("belum transfer", "sudah transfer"):
+            continue
+        tanggal = (_normalize_yyyy_mm_dd(s(r.get("transfer_date", ""))) if status == "sudah transfer" else "") \
+            or _normalize_yyyy_mm_dd(s(r.get("target_payment_date", ""))) or _normalize_yyyy_mm_dd(diajukan.split(" ")[0])
+        if not tanggal or (status == "sudah transfer" and tanggal < sejak):
+            continue
+        jenis = normalize_pengajuan_type(r.get("tipe_pengajuan", "LPB"))
+        nomor = (s(r.get("no_lpb", "")) or s(kunci)) if jenis == "LPB" else (s(r.get("invoice_no", "")) or s(r.get("nomor_dokumen", "")) or s(kunci))
+        nilai = parse_number_id(r.get("nilai_pembayaran", 0)) if "nilai_pembayaran" in r else parse_number_id(r.get("nilai_invoice", r.get("nilai_principle", 0)))
+        hasil.append({"id": s(kunci), "nomor": nomor, "jenis": jenis, "principal": s(r.get("principle", "")) or "-", "tanggal": tanggal, "nilai": max(nilai, 0.0),
+                      "ditransfer": status == "sudah transfer", "sppd": s(r.get("sppd_no", "")), "bayar_nomor": s(r.get("accurate_purchase_payment_number", ""))})
+    return JSONResponse({"ok": True, "pengajuan": hasil})
+
+
 _LPB_SINKRON = asyncio.Lock()
 
 

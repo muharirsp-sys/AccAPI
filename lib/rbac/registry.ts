@@ -143,6 +143,9 @@ export const PERMISSION_REGISTRY = {
     // Pembelian barang dagangan (owner Q442-Q467): lihat = saran beli, pesanan, dan PO; catat = mencatat pesanan, jawaban principal, dan pasangan LPB; atur = aturan beli, stok pengaman, dan target principal;
     //   harga = harga beli, nilai pesanan, dan margin (Q464: jangan diberikan ke Sales). Aturan lengkap: lib/pembelian/aturan.ts.
     pembelian: ["lihat", "catat", "atur", "harga"],
+    // Kas dan Bank (owner Q109-Q112, Q304-Q314): lihat = posisi uang, arus kas, dan modal kerja (manajemen); catat = petugas Finance: konfirmasi saldo, impor rekening koran, pasangan mutasi, biaya rutin;
+    //   atur = Kepala Finance: saldo minimum dan akun yang dihitung. Aturan lengkap: lib/kas/aturan.ts.
+    kas: ["lihat", "catat", "atur"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

@@ -19,6 +19,7 @@ import { IZIN_MJ_SEMUA } from "./keberatan/aturan";
 import { IZIN_NKA_SEMUA } from "./nka/aturan";
 import { IZIN_GUDANG_SEMUA } from "./gudang/aturan";
 import { IZIN_BELI_SEMUA } from "./pembelian/aturan";
+import { IZIN_KAS_SEMUA } from "./kas/aturan";
 import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
 import type { PermissionModule } from "./rbac/registry";
 import { IZIN_HALAMAN as IZIN_LAPORAN_SALES } from "./laporan-sales/kontrak";
@@ -287,6 +288,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     nka: "Toko NKA",
     gudang: "Isi Gudang",
     pembelian: "Pembelian",
+    kas: "Kas dan Bank",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -544,6 +546,8 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/gudang", module: "users", action: "manage", anyOf: IZIN_GUDANG_SEMUA },
     // Pembelian (Q442-Q467): isinya menurut izin akun (API); harga hanya untuk pemegang pembelian.harga.
     { prefix: "/pembelian", module: "users", action: "manage", anyOf: IZIN_BELI_SEMUA },
+    // Kas dan Bank (Q109, Q304): isinya menurut izin akun (API).
+    { prefix: "/kas-bank", module: "users", action: "manage", anyOf: IZIN_KAS_SEMUA },
     { prefix: "/persetujuan-promo", module: "summary", action: "view", anyOf: IZIN_LIHAT_PROMO },
     { prefix: "/rekap-promo", module: "summary", action: "view" },
     { prefix: "/normalisasi-diskon", module: "summary", action: "view" },

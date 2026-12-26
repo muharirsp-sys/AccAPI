@@ -69,6 +69,18 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 | Keadaan pesanan | dihitung saat dibaca | menunggu, dikonfirmasi, sebagian, lengkap, nihil, ditutup, batal; ditambah selisihnya | satu | `lib/pembelian/aturan.ts` `nilaiPesanan`, dari LPB Accurate yang dipasangkan `alokasikan`. Tidak pernah disimpan, jadi ikut berubah bila LPB-nya diubah atau dihapus. `nihil` = semua barangnya batal atau tidak disanggupi dan belum ada yang datang; menunggu ditutup orang. Jawaban principal yang baru = seluruh yang akan datang, jadi menggantikan jumlah yang tadinya dibatalkan (nilai lamanya di riwayat). Selisih berhenti ditagih hanya bila pesanannya ditutup beralasan (`selisihTerbuka`). |
 | Pasangan LPB | `beli_lpb` | (tanpa baris) otomatis → ditentukan orang ↔ otomatis lagi (`aktif` false) | satu | `pasangLpbBeli`; `pesanan_id` kosong berarti "bukan dari pesanan mana pun". |
 
+### Kas dan Bank
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Konfirmasi saldo | `kas_konfirmasi` | berlaku → dibatalkan (sekali, bernama) | satu | `lib/kas/db.ts` `simpanKonfirmasi`, `batalKonfirmasi` + CHECK (0080). Yang dipakai = konfirmasi terbaru yang belum batal per akun. Saldo buku Accurate tidak pernah menggantikannya; akun yang belum dikonfirmasi disebut, tidak dianggap nol. Lewat 3 hari = perlu dikonfirmasi lagi. Saldo dari berkas ikut batal bila berkasnya dibatalkan. |
+| Berkas rekening koran | `mutasi_berkas` | dipakai → dibatalkan (beralasan, sekali) | satu | `lib/kas/mutasi-db.ts` `simpanBerkas`, `batalBerkas`. Berkas yang bertumpuk hanya menambah baris baru (`sidik` unik per akun). Pembatalan melepas pasangan dan mengeluarkan mutasinya dalam satu transaksi. |
+| Keadaan mutasi | dihitung saat dibaca | belum teridentifikasi, ada usulan, terpasang | satu | `lib/kas/mutasi.ts` `cocokkan`. Terpasang = jumlah pasangan aktifnya sama dengan nilainya. Nominal yang sama saja hanya menjadi usulan (Q142). |
+| Pasangan mutasi | `mutasi_pasangan` | aktif → dilepas (sekali) | satu | `pasangkan`, `lepaskan`, `cocokkanOtomatis` di bawah satu kunci; sisa dokumen dihitung ulang, jadi satu dokumen tidak terpakai melebihi nilainya. Yang dilepas petugas tidak dipasang ulang sendiri. Pindah antar rekening memasang dan melepas kedua sisinya sekaligus. |
+| Pengeluaran rutin | `kas_rencana.aktif` | aktif ↔ dihentikan | satu | `simpanRencana`; tiap simpan membawa `versi`, sudah berubah = 409. |
+
+Kekurangan kas, urutan bayar, dan usulan tanggal bayar tidak disimpan: dihitung saat dibaca dari `lib/kas/aturan.ts`. Tidak ada yang mengubah pengajuan pembayaran atau menulis ke Accurate; persetujuannya tetap di Pembayaran dan Finance.
+
 ### Kamus KPI
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
