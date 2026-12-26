@@ -45,7 +45,7 @@ export async function bacaSisa(b: BahanSisa, x: Db = db): Promise<{ hitung: Hitu
     return { hitung: hitungSisa({ ...b, faktur, diretur: retur.reduce((n, r) => n + (r.qty ?? 0), 0), berjalan: jalan.reduce((n, r) => n + r.jumlah * isi(r.satuan), 0), returBelum: belum.retur.length, fakturBelum: belum.faktur.length }), belum };
 }
 
-/** Sales menunggu di depan toko: berhenti sesudah ini. Yang sudah terbaca tersimpan, jadi pengajuan berikutnya melanjutkan. */
+/** Sales menunggu di depan toko: tiap putaran berhenti ditunggu sesudah ini, juga bila Accurate macet. Yang sudah terbaca tersimpan, jadi pengajuan berikutnya melanjutkan. */
 const BATAS_MS = 15_000, PEKERJA = 4;
 export type Pengambil = (jenis: "retur" | "faktur", id: number) => Promise<unknown>;
 async function dariAccurate(): Promise<Pengambil> {
@@ -59,11 +59,12 @@ async function baca(jenis: "retur" | "faktur", ids: readonly number[], ambil?: P
     try {
         const satu = ambil ?? await dariAccurate();
         let gagal = 0;
-        await Promise.all(Array.from({ length: PEKERJA }, async () => {
+        const semua = Promise.all(Array.from({ length: PEKERJA }, async () => {
             for (let x = antre.shift(); x !== undefined && gagal < 3 && Date.now() < akhir; x = antre.shift()) {
                 try { await satu(jenis, x); } catch (e) { gagal++; console.warn(`[sisa retur] ${jenis} ${x} belum terbaca: ${sebabGalat(e)}`); }
             }
         }));
+        await Promise.race([semua, new Promise((r) => { setTimeout(r, BATAS_MS).unref(); })]);
     } catch (e) {
         console.error("[sisa retur] riwayat toko belum dilengkapi", sebabGalat(e));
     }
