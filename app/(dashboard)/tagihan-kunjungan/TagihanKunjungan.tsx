@@ -92,7 +92,9 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
     const belumDibagi = (bagi.data?.bagian ?? []).filter((b) => b.jenis === "sales" && !b.incaso);
     // Pilihan tersimpan dibaca sesudah data tiba (di peramban). Nama yang sudah tidak ada = semua, supaya layar tidak diam-diam kosong.
     const mau = pilihan !== undefined ? pilihan : bagi.data ? bacaPilihan() : null;
-    const pilih: PilihanIncaso = mau !== null && (mau === "" ? belumDibagi.length > 0 : namaIncaso.includes(mau)) ? mau : null;
+    const pilih: PilihanIncaso = mau !== null && (mau === "" ? namaIncaso.length > 0 : namaIncaso.includes(mau)) ? mau : null;
+    // Selama pembagiannya belum terbaca, daftar ditahan: tombol "Tandai semua kembali" tidak boleh sempat mengenai nota Incaso lain.
+    const tungguBagi = !bagi.data && bagi.status === "memuat";
     const rows = useMemo(() => (load.data ?? []).filter((b) => cocokPilihan(pilih, cari(b.custCode, b.salesCode))), [load.data, pilih, cari]);
     const tampil = rows.filter(COCOK[saring]);
     const n = (s: Saring) => rows.filter(COCOK[s]).length;
@@ -158,7 +160,7 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
                         {(a) => <select {...a} className="fi-input" value={pilih === null ? "semua" : `i:${pilih}`} onChange={(e) => { const v = e.target.value === "semua" ? null : e.target.value.slice(2); setPilihan(v); simpanPilihan(v); }}>
                             <option value="semua">Semua Incaso</option>
                             {namaIncaso.map((n) => <option key={n} value={`i:${n}`}>{n}</option>)}
-                            {belumDibagi.length > 0 && <option value="i:">Belum dibagi</option>}
+                            <option value="i:">Belum dibagi</option>
                         </select>}
                     </FormField>}
                     <div className="fi-segs" role="group" aria-label="Bagian tagihan">
@@ -176,8 +178,8 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
                 {(bagian === "hasil" || bagian === "form") && namaIncaso.length > 0 && belumDibagi.length > 0 && pilih === null && <MessageStrip tone="warn" title={`${belumDibagi.length} sales belum dibagi ke Incaso.`}>
                     {belumDibagi.slice(0, 5).map((b) => b.nama).join(", ")}{belumDibagi.length > 5 ? `, dan ${belumDibagi.length - 5} lagi` : ""}. <Button variant="tertiary" onClick={() => buka("incaso")}>Buka Pembagian Incaso</Button></MessageStrip>}
                 {bagiDibuka && bagi.data && <div hidden={bagian !== "incaso"}><PembagianIncaso bagian={bagi.data.bagian} nama={namaIncaso} bolehUbah={bagi.data.bolehUbah} muatUlang={muatBagi} /></div>}
-                {bagian === "incaso" && !bagi.data && bagi.status === "memuat" && <p className="fi-small fi-subtle" role="status">Memuat pembagian Incaso…</p>}
-                {bagian === "form" && <FormTagihan tanggal={tanggal} pilih={pilih} cari={cari} />}
+                {bagian !== "kasir" && tungguBagi && <p className="fi-small fi-subtle" role="status">Memuat pembagian Incaso…</p>}
+                {bagian === "form" && !tungguBagi && <FormTagihan tanggal={tanggal} pilih={pilih} cari={cari} />}
                 {bagian === "kasir" && <CocokKasir tanggal={tanggal} />}
                 {bagian === "hasil" && <>
                 <div className="fi-segs" role="group" aria-label="Filter kunjungan" style={{ justifySelf: "start", flexWrap: "nowrap", overflowX: "auto", maxWidth: "100%" }}>
@@ -190,7 +192,7 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
                 {load.status === "galat" && load.data && <MessageStrip tone="neg" title="Gagal memuat ulang.">{load.error} Yang tampil adalah hasil sebelumnya.</MessageStrip>}
                 <ResponsiveTable<Baris> title="Kunjungan" count={tampil.length} columns={kolom} rows={tampil}
                     rowKey={(b) => `${b.salesCode}|${b.custCode}|${b.principle}`}
-                    status={load.status === "memuat" && !load.data ? "memuat" : load.status === "galat" && !load.data ? "galat" : "siap"}
+                    status={tungguBagi || (load.status === "memuat" && !load.data) ? "memuat" : load.status === "galat" && !load.data ? "galat" : "siap"}
                     error={load.error} onRetry={muatUlang}
                     mobileItem={(b) => (
                         <ListItem nama={b.custName} title={b.custCode} badge={hasil(b)}

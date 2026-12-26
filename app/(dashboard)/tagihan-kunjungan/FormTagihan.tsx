@@ -115,6 +115,8 @@ export default function FormTagihan({ tanggal, pilih, cari }: { tanggal: string;
     // Form sales yang dipegang Incaso ini, ditambah form sales lain yang memuat nota toko khususnya. `lain` = nota di form itu yang dipegang Incaso lain.
     const form = data.form.map((f) => { const nota = f.nota.filter((n) => milik(n, f.salesCode)); return { ...f, nota, lain: aktif(f).length - nota.filter((n) => !n.dibuangPada).length }; })
         .filter((f) => f.nota.length > 0 || cocokPilihan(pilih, cari(null, f.salesCode)));
+    // Nota bisa ditambah ke form salesman mana pun; yang dipegang Incaso ini lebih dulu.
+    const tujuan = [...form, ...data.form.filter((f) => !form.some((x) => x.formId === f.formId))];
     const belumKembali = data.belumKembali.filter((n) => milik(n, n.salesCode));
     const semua = form.flatMap(aktif);
     const total = (xs: NotaForm[], f: (n: NotaForm) => number) => xs.reduce((a, n) => a + f(n), 0);
@@ -217,18 +219,19 @@ export default function FormTagihan({ tanggal, pilih, cari }: { tanggal: string;
                         mobileItem={(n) => <ListItem title={n.custName ?? n.custCode} doc={n.nomor} amount={rupiah(Number(n.sisa))}
                             badge={n.dibuangPada ? <StatusBadge tone={menunggu.has(n.fakturId) ? "warn" : "neu"} wrap>{n.dibuangOleh === DIBUANG_REBUTAN ? labelBuang(n) : "Dibuang"}</StatusBadge> : <LabelHasil h={n.hasil} hariIni={hariIni} />}
                             meta={<>{n.principle}{n.kembaliPada ? ` · nota kembali ${waktuWita(n.kembaliPada)}` : ""}{n.sisaSekarang === 0 ? " · lunas di Accurate" : ""}</>} />}
-                        empty={{ title: "Tidak ada nota belum lunas", message: "Toko rute salesman ini tidak punya nota belum lunas saat form disusun." }} />
+                        empty={f.lain > 0 ? { title: "Tidak ada nota di pilihan ini", message: `${f.lain} nota di form salesman ini dipegang Incaso lain. Pilih Semua Incaso untuk melihatnya.` }
+                            : { title: "Tidak ada nota belum lunas", message: "Toko rute salesman ini tidak punya nota belum lunas saat form disusun." }} />
                 );
             })}
-            {data.bolehUbah && hariIni && form.length > 0 && (
+            {data.bolehUbah && hariIni && tujuan.length > 0 && (
                 <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => {
                     e.preventDefault();
-                    const formId = form.some((f) => String(f.formId) === tambahKe) ? Number(tambahKe) : form[0].formId, nomor = nomorBaru.trim();
+                    const formId = tujuan.some((f) => String(f.formId) === tambahKe) ? Number(tambahKe) : tujuan[0].formId, nomor = nomorBaru.trim();
                     if (nomor) void kirim("tambah", { formId, aksi: "tambah", nomor }).then((ok) => { if (ok) { setNomorBaru(""); setDitambah(nomor.toUpperCase()); } });
                 }}>
                     <FormField label="Tambah nota ke form">
-                        {(a) => <select {...a} className="fi-input" value={form.some((f) => String(f.formId) === tambahKe) ? tambahKe : String(form[0].formId)} onChange={(e) => setTambahKe(e.target.value)}>
-                            {form.map((f) => <option key={f.formId} value={f.formId}>{f.salesName} ({f.salesCode})</option>)}
+                        {(a) => <select {...a} className="fi-input" value={tujuan.some((f) => String(f.formId) === tambahKe) ? tambahKe : String(tujuan[0].formId)} onChange={(e) => setTambahKe(e.target.value)}>
+                            {tujuan.map((f) => <option key={f.formId} value={f.formId}>{f.salesName} ({f.salesCode})</option>)}
                         </select>}
                     </FormField>
                     <FormField label="Nomor nota">

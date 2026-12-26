@@ -9,6 +9,8 @@ test("toko khusus menang atas sales; yang tidak ada = belum dibagi; yang dilepas
     assert.equal(cari("C-1", "S-A"), "Incaso 1");
     assert.equal(cari("C-9", "S-A"), "Incaso NKA");
     assert.equal(cari("C-9", "S-LAIN"), "Incaso NKA");
+    assert.equal(cari("c-9-aa", "S-A"), "Incaso NKA", "kode pelanggan Accurate berakhiran divisi = toko yang sama");
+    assert.equal(cari("C-90-AA", "S-A"), "Incaso 1");
     assert.equal(cari("C-8", "S-A"), "Incaso 1");
     assert.equal(cari("C-7", "S-LAIN"), null, "kode sales tidak dianggap kode toko");
     assert.equal(cari(null, "S-A"), "Incaso 1");

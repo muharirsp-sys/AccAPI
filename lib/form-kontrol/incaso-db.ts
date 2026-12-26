@@ -11,7 +11,9 @@ import { tulisJejak } from "@/lib/pemulihan/jejak";
 import { PANJANG_NAMA, rapikanNama, type Bagian } from "./incaso";
 
 type Aktor = { id: string; nama: string };
-type Kode = { jenis: Bagian["jenis"]; kode: string; nama: string };
+type Kode = { asal: string; jenis: Bagian["jenis"]; kode: string };
+/** Kode pelanggan tanpa akhiran divisi; bentuknya sama persis dengan indeks idx_customer_kode_dasar (0050). */
+const KODE_DASAR = sql.raw(`regexp_replace(upper(btrim(c."customerNo")), '-[^-]+$', '')`);
 
 /** Sales yang punya rute aktif atau pernah membawa form 60 hari terakhir, ditambah semua yang sudah dibagi (sales dan toko khusus). */
 export async function muatPembagian(): Promise<Bagian[]> {
@@ -21,33 +23,42 @@ export async function muatPembagian(): Promise<Bagian[]> {
             UNION SELECT kode FROM incaso_bagian WHERE jenis = 'sales' AND incaso IS NOT NULL)
         SELECT 'sales' AS jenis, s.kode, coalesce((SELECT p.sales_name FROM sales_profile p WHERE p.sales_code = s.kode), (SELECT min(e.name) FROM accurate_employee e WHERE e.number = s.kode), s.kode) AS nama, b.incaso
             FROM s LEFT JOIN incaso_bagian b ON b.jenis = 'sales' AND b.kode = s.kode
-        UNION ALL SELECT 'toko', b.kode, coalesce((SELECT min(j.cust_name) FROM jks_master j WHERE j.cust_code = b.kode), (SELECT min(c.name) FROM customer c WHERE c."customerNo" = b.kode OR starts_with(c."customerNo", b.kode || '-')), b.kode), b.incaso
+        UNION ALL SELECT 'toko', b.kode, coalesce((SELECT min(j.cust_name) FROM jks_master j WHERE j.cust_code = b.kode), (SELECT min(c.name) FROM customer c WHERE ${KODE_DASAR} = b.kode), (SELECT min(c.name) FROM customer c WHERE c."customerNo" = b.kode), b.kode), b.incaso
             FROM incaso_bagian b WHERE b.jenis = 'toko' AND b.incaso IS NOT NULL
         ORDER BY 1, 3, 2`);
     return rows as unknown as Bagian[];
 }
 
-/** Kode yang memang ada: sales lebih dulu, lalu toko (kode JKS tanpa akhiran divisi). */
+/** Kode yang memang ada: sales lebih dulu, lalu toko. Kode pelanggan Accurate berakhiran divisi disimpan sebagai kode dasarnya, supaya nota tokonya di semua divisi ikut. */
 async function kenaliKode(kode: readonly string[]): Promise<Map<string, Kode>> {
     const k = sql`unnest(${sql.param([...kode])}::text[]) AS x(kode)`;
-    const { rows } = await db.execute(sql`SELECT x.kode, CASE WHEN EXISTS (SELECT 1 FROM sales_profile p WHERE p.sales_code = x.kode) OR EXISTS (SELECT 1 FROM accurate_employee e WHERE e.number = x.kode)
+    const { rows } = await db.execute(sql`SELECT x.kode AS asal, CASE WHEN EXISTS (SELECT 1 FROM sales_profile p WHERE p.sales_code = x.kode) OR EXISTS (SELECT 1 FROM accurate_employee e WHERE e.number = x.kode)
             OR EXISTS (SELECT 1 FROM jks_master j WHERE j.sales_code = x.kode) THEN 'sales'
-        WHEN EXISTS (SELECT 1 FROM jks_master j WHERE j.cust_code = x.kode) OR EXISTS (SELECT 1 FROM customer c WHERE c."customerNo" = x.kode OR starts_with(c."customerNo", x.kode || '-')) THEN 'toko' END AS jenis FROM ${k}`);
-    return new Map((rows as unknown as Kode[]).filter((r) => r.jenis).map((r) => [r.kode, r]));
+        WHEN t.dasar OR EXISTS (SELECT 1 FROM customer c WHERE c."customerNo" = x.kode) THEN 'toko' END AS jenis, CASE WHEN t.dasar OR x.kode !~ '-.*-' THEN x.kode ELSE regexp_replace(x.kode, '-[^-]+$', '') END AS kode
+        FROM ${k} CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM jks_master j WHERE j.cust_code = x.kode) OR EXISTS (SELECT 1 FROM customer c WHERE ${KODE_DASAR} = x.kode) AS dasar) t`);
+    return new Map((rows as unknown as Kode[]).filter((r) => r.jenis).map((r) => [r.asal, r.jenis === "sales" ? { ...r, kode: r.asal } : r]));
 }
 
 /** Simpan semuanya atau tidak sama sekali. Nama yang hanya beda huruf besar-kecil memakai ejaan yang sudah ada. Kembali = pesan bila ditolak. */
 export async function simpanPembagian(isi: readonly { kode: string; incaso: string | null }[], oleh: Aktor): Promise<string | { berubah: number }> {
-    const rows = [...new Map(isi.map((r) => [rapikanNama(r.kode).toUpperCase(), rapikanNama(r.incaso) || null])).entries()].map(([kode, incaso]) => ({ kode, incaso }));
+    const lepas = (s: string) => (s === "" || s === "-" ? null : s);
+    const rows = [...new Map(isi.map((r) => [rapikanNama(r.kode).toUpperCase(), lepas(rapikanNama(r.incaso))])).entries()].map(([kode, incaso]) => ({ kode, incaso }));
     if (!rows.length || rows.some((r) => !r.kode)) return "Belum ada yang diisi.";
     if (rows.some((r) => r.incaso && r.incaso.length > PANJANG_NAMA)) return `Nama Incaso paling panjang ${PANJANG_NAMA} huruf.`;
     const kenal = await kenaliKode(rows.map((r) => r.kode)), asing = rows.filter((r) => !kenal.has(r.kode)).map((r) => r.kode);
     if (asing.length) return `Belum disimpan. Kode ini tidak ada di data sales maupun toko: ${asing.slice(0, 10).join(", ")}${asing.length > 10 ? `, dan ${asing.length - 10} lagi` : ""}.`;
+    // Dua kode divisi dari toko yang sama harus menunjuk Incaso yang sama.
+    const jadi = new Map<string, { jenis: Bagian["jenis"]; kode: string; incaso: string | null }>();
+    for (const r of rows) {
+        const { jenis, kode } = kenal.get(r.kode)!, ada = jadi.get(`${jenis}|${kode}`);
+        if (ada && ada.incaso?.toLowerCase() !== r.incaso?.toLowerCase()) return `Belum disimpan. Toko ${kode} tertulis dengan dua Incaso berbeda.`;
+        jadi.set(`${jenis}|${kode}`, { jenis, kode, incaso: r.incaso });
+    }
     return db.transaction(async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('incaso_bagian'))`);
         const lama = await tx.select().from(incasoBagian), ejaan = new Map<string, string>(), per = new Map(lama.map((b) => [`${b.jenis}|${b.kode}`, b.incaso]));
         for (const n of [...lama.map((b) => b.incaso), ...rows.map((r) => r.incaso)]) if (n && !ejaan.has(n.toLowerCase())) ejaan.set(n.toLowerCase(), n);
-        const pada = new Date(), ubah = rows.map((r) => ({ jenis: kenal.get(r.kode)!.jenis, kode: r.kode, incaso: r.incaso && ejaan.get(r.incaso.toLowerCase())!, olehNama: oleh.nama, pada }))
+        const pada = new Date(), ubah = [...jadi.values()].map((r) => ({ ...r, incaso: r.incaso && ejaan.get(r.incaso.toLowerCase())!, olehNama: oleh.nama, pada }))
             .filter((r) => (per.get(`${r.jenis}|${r.kode}`) ?? null) !== r.incaso);
         if (!ubah.length) return { berubah: 0 };
         await tx.insert(incasoBagian).values(ubah).onConflictDoUpdate({ target: [incasoBagian.jenis, incasoBagian.kode], set: { incaso: sql`excluded.incaso`, olehNama: sql`excluded.oleh_nama`, pada: sql`excluded.pada` } });

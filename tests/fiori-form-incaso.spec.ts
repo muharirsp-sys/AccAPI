@@ -65,6 +65,8 @@ test("Form Tagihan per Incaso: nota toko khusus pindah ke Incaso-nya, tandai kem
     await pilih.selectOption({ label: "Incaso NKA" });
     await expect(main.getByText("INV/2612/UJ12").filter({ visible: true }).first()).toBeVisible();
     await expect(main.getByText("INV/2612/UJ11")).toHaveCount(0);
+    // Nota bisa ditambah ke form salesman mana pun, yang dipegang Incaso ini lebih dulu.
+    await expect(main.getByLabel("Tambah nota ke form").locator("option")).toHaveText(["SALES A (S-01)", "SALES B (S-02)", "SALES C (S-03)"]);
     await pilih.selectOption({ label: "Belum dibagi" });
     await expect(main.getByText("INV/2612/UJ31").filter({ visible: true }).first()).toBeVisible();
     await expect(main.getByText("INV/2612/UJ21")).toHaveCount(0);

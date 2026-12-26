@@ -58,5 +58,9 @@ test("bagi, tolak utuh bila ada kode asing, lepas, ganti nama", { skip: pgSkip }
     assert.deepEqual(await m.gantiNamaIncaso("Incaso 1", "INCASO 1", oleh), { berubah: 1 });
     assert.deepEqual(await m.gantiNamaIncaso("INCASO 1", "Sari", oleh), { berubah: 1 });
     assert.deepEqual(await ringkas(), ["sales S-A SALES A = Sari", "sales S-B SALES B = Incaso 2"]);
+    // Kode Accurate berakhiran divisi disimpan sebagai kode dasarnya; toko tanpa JKS tetap dikenali; satu toko tidak bisa menunjuk dua Incaso; "-" = dilepas.
+    assert.match(String(await m.simpanPembagian([{ kode: "C-1-AA", incaso: "Incaso 2" }, { kode: "C-1", incaso: "Sari" }], oleh)), /Toko C-1 tertulis dengan dua Incaso/);
+    assert.deepEqual(await m.simpanPembagian([{ kode: "C-1-AA", incaso: "Incaso 2" }, { kode: "C-10-AA", incaso: "Incaso 2" }, { kode: "S-B", incaso: "-" }], oleh), { berubah: 3 });
+    assert.deepEqual((await ringkas()).slice(1), ["sales S-B SALES B = null", "toko C-1 TOKO SATU = Incaso 2", "toko C-10 TOKO SEPULUH = Incaso 2"]);
     assert.match(String(await m.simpanPembagian([{ kode: "S-A", incaso: "x".repeat(41) }], oleh)), /paling panjang/);
 });
