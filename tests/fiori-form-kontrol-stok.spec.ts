@@ -242,7 +242,16 @@ test("Retur beberapa barang: jawabannya langsung, riwayat faktur hanya untuk bar
     const faktur = main.getByRole("list", { name: "Faktur BARANG A-2" });
     await expect(faktur).toContainText("INV/2611/1, 03/11/2026"); await expect(faktur).toContainText("1 KRT, sudah dikurangi 10 PCS");
     await rapi(page, "retur-hasil");
-    await main.getByRole("button", { name: "Batalkan retur BARANG A-2" }).click();
+    // Admin menolak bagian yang tadinya disetujui: jumlah dan alasannya jelas, sisanya tetap menunggu.
+    const asal = k.retur; k.retur = (k.retur as { id: string; namaBarang: string }[]).map((r) => (r.id.endsWith("-sisa") || r.namaBarang !== "BARANG A-2" ? r : { ...r, status: "ditolak", catatanPutusan: "Barang bukan dari kita" }));
+    const muatUlang = async () => { await page.reload(NAV); await main.getByRole("button", { name: "Simpan & lanjut" }).click(NAV); };
+    await muatUlang();
+    await expect(main.getByText("Diminta 2 KRT 2 PCS. Admin menolak 1 KRT 6 PCS; 20 PCS lagi menunggu Admin. ")).toBeVisible(NAV);
+    await expect(main.getByText("Catatan Admin: Barang bukan dari kita")).toBeVisible(); await expect(main.getByText("Ditolak sebagian", { exact: true })).toBeVisible();
+    await expect(main.getByText(/Jangan janjikan/)).toHaveCount(0);
+    await rapi(page, "retur-ditolak");
+    k.retur = asal; await muatUlang();
+    await main.getByRole("button", { name: "Batalkan retur BARANG A-2" }).click(NAV);
     await expect(main.getByText("Dibatalkan", { exact: true })).toBeVisible();
     expect(k.tulis.filter((x) => x.body.putusan === "dibatalkan")).toHaveLength(2);
 });

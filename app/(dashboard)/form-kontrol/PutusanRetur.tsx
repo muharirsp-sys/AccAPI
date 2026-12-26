@@ -1,7 +1,7 @@
 /*
  * Tujuan: Dialog Admin memutus satu permintaan retur (owner Q983, Q1077): faktur yang memuat barang itu di semua divisi toko yang sama, nama lama barangnya, permintaan sebelumnya, dan retur terakhir toko itu di Accurate, lalu
  *   jumlah yang disetujui dan faktur asalnya. Tidak ada faktur yang dipilihkan sistem.
- * Caller: tabs/TabTindakLanjut.tsx, app/(dashboard)/retur/Permintaan.tsx. Dependensi: GET /api/retur?telusur=, POST /api/form-kontrol/retur, ./retur-ui, components/fiori. Main Functions: PutusanRetur. Side Effects: HTTP.
+ * Caller: tabs/TabTindakLanjut.tsx, app/(dashboard)/retur/Permintaan.tsx. Dependensi: GET /api/retur?telusur=, POST /api/form-kontrol/retur, ./retur-ui, components/fiori. Main Functions: PutusanRetur, TolakRetur. Side Effects: HTTP.
  */
 "use client";
 
@@ -46,6 +46,18 @@ export function PutusanRetur({ r, onTutup, onJadi }: { r: BarisRetur; onTutup: (
                 <FormField label={`Jumlah disetujui (${r.satuan})`} required>{(a) => <input {...a} className="fi-input fi-tnum" inputMode="numeric" value={jumlah} onChange={(e) => setJumlah(e.target.value)} />}</FormField>
                 <FormField label="Catatan" required={tolak || asal === ""}>{(a) => <input {...a} className="fi-input" maxLength={300} value={catatan} onChange={(e) => setCatatan(e.target.value)} />}</FormField>
             </div>
+        </ConfirmDialog>
+    );
+}
+
+/** Retur yang langsung disetujui dari hitungan faktur, sebelum SRB-nya terbit. */
+export function TolakRetur({ r, onTutup, onJadi }: { r: BarisRetur; onTutup: () => void; onJadi: () => void }) {
+    const [catatan, setCatatan] = useState("");
+    return (
+        <ConfirmDialog open onClose={onTutup} title={`Tolak retur ${r.namaBarang}`} description={`${r.jumlah} ${r.satuan} dari ${r.custName} sudah disetujui karena jumlahnya cukup di faktur. Sales mungkin sudah memberi tahu toko, jadi alasannya tampil di layar Sales.`}
+            confirmLabel="Tolak retur" confirmDisabled={catatan.trim().length < 5 ? "Tulis alasannya (minimal 5 huruf)" : undefined}
+            onConfirm={async () => { await kirimFk("/api/form-kontrol/retur", { id: r.id, putusan: "ditolak", catatan }); onJadi(); }}>
+            <FormField label="Alasan penolakan" required>{(a) => <input {...a} className="fi-input" maxLength={300} value={catatan} onChange={(e) => setCatatan(e.target.value)} />}</FormField>
         </ConfirmDialog>
     );
 }

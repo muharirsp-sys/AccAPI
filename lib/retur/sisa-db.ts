@@ -11,7 +11,7 @@ import { kodeDasar, kunciPrincipal as P } from "@/lib/form-kontrol/peluang-db";
 import type { Satuan } from "@/lib/form-kontrol/saran-stok";
 import { divisiRetur } from "@/lib/retur-divisi";
 import { sebabGalat } from "@/lib/sebab-galat";
-import { hitungSisa, type FakturBarang, type HitungRetur } from "./sisa";
+import { AKHIRAN_SISA, PEMUTUS_SISTEM, hitungSisa, type FakturBarang, type HitungRetur } from "./sisa";
 
 type Db = Pick<typeof db, "execute">;
 const baris = async <T>(q: ReturnType<typeof sql>, x: Db) => (await x.execute(q)).rows as T[];
@@ -29,7 +29,8 @@ export async function bacaSisa(b: BahanSisa, x: Db = db): Promise<{ hitung: Hitu
     const toko = await baris<{ no: string; sama: boolean }>(sql`SELECT "customerNo" AS no, ${P(sql`branch_name`)} = ${P(sql`${b.principle}::text`)} AS sama FROM customer
         WHERE regexp_replace(upper(btrim("customerNo")), '-[^-]+$', '') = ${DASAR(sql`${b.customerNo}::text`)} OR "customerNo" IN (${b.customerNo}, ${DASAR(sql`${b.customerNo}::text`)})`, x);
     const semua = sql`${sql.param(toko.map((t) => t.no))}::text[]`, divisi = sql`${sql.param([b.customerNo, ...toko.filter((t) => t.sama).map((t) => t.no)])}::text[]`;
-    const [faktur, kosong, retur, jalan] = [
+    const milik = (k: string) => sql`${DASAR(sql.raw(`${k}.cust_code`))} = ${DASAR(sql`${b.custCode}::text`)} AND ${P(sql.raw(`${k}.principle`))} = ${P(sql`${b.principle}::text`)} AND ${sql.raw(k)}.kode_barang = ${b.kodeBarang}`;
+    const [faktur, kosong, retur, jalan, tolak] = [
         await baris<FakturBarang>(sql`SELECT f.number AS nomor, ${TGL} AS tanggal, sum(${jumlahBaris(sql`d.x`)})::float8 AS jumlah FROM sales_invoice f
             CROSS JOIN LATERAL jsonb_array_elements(CASE jsonb_typeof((f.raw_data #>> '{}')::jsonb -> 'detailItem') WHEN 'array' THEN (f.raw_data #>> '{}')::jsonb -> 'detailItem' ELSE '[]' END) d(x)
             WHERE f.customer_no = ANY(${divisi}) AND f.number LIKE 'INV%' AND strpos(f.raw_data::text, ${b.kodeBarang}) > 0 AND btrim(coalesce(d.x #>> '{item,no}', d.x ->> 'itemNo')) = ${b.kodeBarang}
@@ -38,13 +39,15 @@ export async function bacaSisa(b: BahanSisa, x: Db = db): Promise<{ hitung: Hitu
         await baris<{ id: number; qty: number | null }>(sql`SELECT r.id::float8 AS id, CASE WHEN rb.retur_id IS NOT NULL THEN coalesce((SELECT sum((v ->> 'qty')::numeric) FROM jsonb_array_elements(rb.barang) v WHERE v ->> 'no' = ${b.kodeBarang}), 0) END::float8 AS qty
             FROM sales_return r LEFT JOIN retur_barang rb ON ${ISI} WHERE r.customer_no = ANY(${semua}) AND coalesce(${divisiRetur(sql`r.number`)} = ${P(sql`${b.principle}::text`)}, r.customer_no = ANY(${divisi})) ORDER BY r.id DESC`, x),
         // Sudah tercatat di Accurate dan terbaca = sudah ada di `retur`, jadi permintaannya tidak dihitung lagi.
-        await baris<{ jumlah: number; satuan: string }>(sql`SELECT coalesce(k.jumlah_disetujui, k.jumlah)::float8 AS jumlah, k.satuan FROM retur_kunjungan k WHERE ${DASAR(sql`k.cust_code`)} = ${DASAR(sql`${b.custCode}::text`)} AND ${P(sql`k.principle`)} = ${P(sql`${b.principle}::text`)}
-            AND k.kode_barang = ${b.kodeBarang} AND k.status IN ('diajukan', 'disetujui', 'sebagian')
+        await baris<{ jumlah: number; satuan: string }>(sql`SELECT coalesce(k.jumlah_disetujui, k.jumlah)::float8 AS jumlah, k.satuan FROM retur_kunjungan k WHERE ${milik("k")} AND k.status IN ('diajukan', 'disetujui', 'sebagian')
             AND NOT EXISTS (SELECT 1 FROM srb s JOIN sales_return r ON r.number = s.retur_accurate JOIN retur_barang rb ON rb.retur_id = r.id WHERE s.id = k.srb_id)`, x),
+        // Penolakan Admin atas persetujuan sistem berlaku sampai Admin sendiri menyetujui barang itu lagi.
+        await baris(sql`SELECT 1 FROM retur_kunjungan k WHERE ${milik("k")} AND k.status = 'ditolak' AND k.id NOT LIKE ${`%${AKHIRAN_SISA}`} AND (k.hitung ->> 'boleh')::numeric > 0
+            AND NOT EXISTS (SELECT 1 FROM retur_kunjungan y WHERE ${milik("y")} AND y.status IN ('disetujui', 'sebagian') AND y.diputus_oleh <> ${PEMUTUS_SISTEM} AND y.diputus_pada > k.diputus_pada) LIMIT 1`, x),
     ];
     // Satuan yang sudah tidak ada di master dihitung sebagai yang terbesar: lebih baik diperiksa Admin daripada disetujui berlebih.
     const isi = (nama: string) => b.satuan.find((s) => s.nama === nama)?.isi ?? Math.max(1, ...b.satuan.map((s) => s.isi)), belum = { retur: retur.filter((r) => r.qty === null).map((r) => r.id), faktur: kosong.map((r) => r.id) };
-    return { hitung: hitungSisa({ ...b, faktur, diretur: retur.reduce((n, r) => n + (r.qty ?? 0), 0), berjalan: jalan.reduce((n, r) => n + r.jumlah * isi(r.satuan), 0), returBelum: belum.retur.length, fakturBelum: belum.faktur.length }), belum };
+    return { hitung: hitungSisa({ ...b, faktur, diretur: retur.reduce((n, r) => n + (r.qty ?? 0), 0), berjalan: jalan.reduce((n, r) => n + r.jumlah * isi(r.satuan), 0), returBelum: belum.retur.length, fakturBelum: belum.faktur.length, ditolak: tolak.length > 0 }), belum };
 }
 
 /** Sales menunggu di depan toko: tiap putaran berhenti ditunggu sesudah ini, juga bila Accurate macet. Yang sudah terbaca tersimpan, jadi pengajuan berikutnya melanjutkan. */
@@ -75,7 +78,7 @@ async function baca(jenis: "retur" | "faktur", ids: readonly number[], ambil?: P
 export async function lengkapiRiwayat(b: BahanSisa, ambil?: Pengambil): Promise<void> {
     let { hitung, belum } = await bacaSisa(b);
     if (belum.retur.length > 0) { await baca("retur", belum.retur, ambil); ({ hitung, belum } = await bacaSisa(b)); }
-    if (hitung.returBelum === 0 && hitung.sisa < hitung.minta) await baca("faktur", belum.faktur, ambil);
+    if (hitung.returBelum === 0 && !hitung.ditolak && hitung.sisa < hitung.minta) await baca("faktur", belum.faktur, ambil);
 }
 /** Retur toko rute aktif yang barangnya belum tersimpan, terbaru dulu: dilengkapi bertahap di belakang layar supaya pengajuan tidak menunggu. */
 export const returRuteBelumTerbaca = async (): Promise<number[]> => (await baris<{ id: number }>(sql`SELECT r.id::float8 AS id FROM sales_return r LEFT JOIN retur_barang rb ON ${ISI}

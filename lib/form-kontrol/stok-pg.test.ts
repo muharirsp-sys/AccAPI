@@ -201,6 +201,13 @@ test("PG retur: yang didukung faktur langsung disetujui, kekurangannya ke Admin,
     assert.equal(galat(await tolakAdmin(x, "ya")), "ALASAN_KOSONG");
     assert.equal(galat(await tolakAdmin(x, "Barang bukan dari kita")), null);
     assert.equal(galat(await tolakAdmin(x, "Barang bukan dari kita")), "RETUR_SUDAH_DIPUTUS");
+    // Penolakannya menempel: ajuan berikutnya ke Admin, sampai Admin sendiri menyetujui barang itu lagi.
+    const z = randomUUID(), z2 = randomUUID();
+    assert.equal(galat(await dari("C-A1", z)), null);
+    const [bz] = await baris(z); assert.deepEqual([bz.status, bz.hitung!.ditolak, bz.hitung!.boleh], ["diajukan", true, 0]);
+    assert.equal(galat(await rt.putuskanRetur({ id: z, putusan: "sebagian", jumlah: 1, catatan: null, fakturAsal: "INV/2612/21", oleh: "adm", salesCode: null })), null);
+    assert.equal(galat(await rt.ajukanRetur({ ...kunci("C-A1"), isi: { ...isi, id: z2, jumlah: 1 }, oleh: "u", ambil })), null);
+    assert.equal((await baris(z2))[0].status, "disetujui");
     const { rows: [srb] } = await pool.query(`INSERT INTO srb (nomor, cust_code, customer_no, toko, principle, sales_code, berlaku_sampai, status, retur_accurate, dibuat_oleh, dibuat_nama) VALUES ('SRB-UJI', 'C-A1', 'C-A1-CS', 'TOKO A', 'CUSSONS', 'S-A', '2027-01-12', 'terbit', NULL, 'adm', 'ADM') RETURNING id`);
     await pool.query(`UPDATE retur_kunjungan SET srb_id = $1 WHERE id = $2`, [srb.id, id1]);
     assert.deepEqual([galat(await batal(id1)), galat(await tolakAdmin(id1, "Barang bukan dari kita"))], ["RETUR_SUDAH_DIPUTUS", "RETUR_SUDAH_DIPUTUS"]);

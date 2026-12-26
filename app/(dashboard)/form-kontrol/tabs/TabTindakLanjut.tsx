@@ -15,7 +15,7 @@ import { BUTIR_OUTLET, CEK_STOK, labelKondisi, labelKondisiRetur, type AlasanDic
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { ambilJson, kirimFk, sebabGagal } from "../lapangan";
 import { PEMUTUS_SISTEM } from "@/lib/retur/sisa";
-import { PutusanRetur } from "../PutusanRetur";
+import { PutusanRetur, TolakRetur } from "../PutusanRetur";
 import { STATUS_RETUR, type BarisRetur } from "../retur-ui";
 import { SusulanSpv } from "../Susulan";
 import { DaftarTindakan } from "../Tindakan";
@@ -117,18 +117,6 @@ function DaftarTindakLanjut() {
             {cek && <CekStok key={cek.id} s={cek} onTutup={() => setCek(null)} onJadi={() => { setCek(null); ulang(); }} />}
             <PenggantiSementara />
         </>
-    );
-}
-
-/** Retur yang langsung disetujui dari hitungan faktur, sebelum SRB-nya terbit. */
-function TolakRetur({ r, onTutup, onJadi }: { r: BarisRetur; onTutup: () => void; onJadi: () => void }) {
-    const [catatan, setCatatan] = useState("");
-    return (
-        <ConfirmDialog open onClose={onTutup} title={`Tolak retur ${r.namaBarang}`} description={`${r.jumlah} ${r.satuan} dari ${r.custName} sudah disetujui karena jumlahnya cukup di faktur. Sales mungkin sudah memberi tahu toko, jadi alasannya tampil di layar Sales.`}
-            confirmLabel="Tolak retur" confirmDisabled={catatan.trim().length < 5 ? "Tulis alasannya (minimal 5 huruf)" : undefined}
-            onConfirm={async () => { await kirimFk("/api/form-kontrol/retur", { id: r.id, putusan: "ditolak", catatan }); onJadi(); }}>
-            <FormField label="Alasan penolakan" required>{(a) => <input {...a} className="fi-input" maxLength={300} value={catatan} onChange={(e) => setCatatan(e.target.value)} />}</FormField>
-        </ConfirmDialog>
     );
 }
 
