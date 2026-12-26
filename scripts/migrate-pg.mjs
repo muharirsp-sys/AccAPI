@@ -3625,6 +3625,7 @@ DO $pt$ BEGIN
           dibatalkan    numeric(18,4) NOT NULL DEFAULT 0,
           ganti_item_no text,
           harga         numeric(18,4),
+          alasan        text NOT NULL DEFAULT '',
           CONSTRAINT beli_baris_pkey PRIMARY KEY (pesanan_id, baris),
           CONSTRAINT beli_baris_isi CHECK ((item_no IS NOT NULL OR sementara_id IS NOT NULL) AND dipesan > 0 AND (dikonfirmasi IS NULL OR dikonfirmasi >= 0) AND dibatalkan >= 0 AND (harga IS NULL OR harga >= 0) AND (saran IS NULL OR saran >= 0))
       );

@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { alokasikan, aturanUntuk, bagiAnggaran, hitungProgram, hitungSaran, kelompokPo, nilaiPesanan, penuhiMinimum, perkiraanHarian, uraiAturanBeli, uraiKonfirmasi, uraiPesanan, uraiTempelan, usulPengaman, type AturanBeli, type BahanSaran, type BarisLpbBeli, type BarisPilih, type PesananIni } from "./aturan";
+import { alokasikan, aturanUntuk, bagiAnggaran, hitungProgram, hitungSaran, kelompokPo, nilaiPesanan, penuhiMinimum, perkiraanHarian, stokBerlebih, uraiAturanBeli, uraiKonfirmasi, uraiPesanan, uraiTempelan, usulPengaman, type AturanBeli, type BahanSaran, type BarisLpbBeli, type BarisPilih, type PesananIni } from "./aturan";
 
 const bahan: BahanSaran = { stok: 120, ditahan: 0, dipesan: 0, perjalanan: 50, perHari: 250 / 30, kebutuhanHari: 30, pengamanHari: 0, minimum: null, kelipatan: 1, berhenti: false };
 test("contoh owner Q444: kebutuhan dikurangi stok dan yang dalam perjalanan", () => {
@@ -30,10 +30,17 @@ test("perkiraan penjualan dan stok pengaman", () => {
     assert.equal(perkiraanHarian({ laku: 10, laku30: -40 }), 0, "retur lebih besar daripada penjualan");
     const rata = { laku: 900, laku30: 300, hari: 90, kuadrat: 90 * 100 };
     assert.equal(usulPengaman(rata, 9), 0, "penjualan yang selalu sama tidak butuh cadangan");
-    assert.equal(usulPengaman({ ...rata, kuadrat: 90 * 200 }, 9), 4);
-    assert.equal(usulPengaman({ ...rata, kuadrat: 90 * 90_000 }, 9), 30);
+    assert.equal(usulPengaman({ ...rata, kuadrat: 90 * 200 }, 9), 5);
+    assert.equal(usulPengaman({ ...rata, kuadrat: 90 * 200 }, 51), 12, "makin lama menunggu kiriman, makin banyak cadangannya");
+    assert.equal(usulPengaman({ ...rata, kuadrat: 90 * 90_000 }, 9), 45);
     assert.equal(usulPengaman({ ...rata, hari: 5 }, 9), null);
-    assert.equal(usulPengaman(rata, null), null);
+});
+test("stok berlebih: di atas empat bulan ditawarkan, disisakan tiga bulan atau sasarannya, per karton utuh", () => {
+    assert.equal(stokBerlebih(1200, 0, 10, 66, 24), 0, "tepat empat bulan belum berlebih");
+    assert.equal(stokBerlebih(1300, 0, 10, 66, 24), 384, "1.300 - 900 = 400");
+    assert.equal(stokBerlebih(100, 1300, 10, 66, 24), 96, "yang masih dalam perjalanan belum bisa diretur");
+    assert.equal(stokBerlebih(1300, 0, 10, 140, 24), 0, "sasarannya sendiri lebih panjang");
+    assert.equal(stokBerlebih(1300, 0, 0, 66, 24), 0);
 });
 const aturan = (x: Partial<AturanBeli> & Pick<AturanBeli, "jenis" | "kode">): AturanBeli => ({ kebutuhanHari: null, pengamanHari: null, kirimHari: null, minimum: null, kelipatan: null, minimumNilai: null, berhenti: false, alasan: "", bandingItemNo: null, bandingPersen: null, ...x });
 test("aturan barang menang atas pemasok, pemasok atas divisi, per isian", () => {
@@ -95,7 +102,10 @@ test("contoh program owner Q450", () => {
 });
 test("isian pesanan, konfirmasi, dan aturan ditolak dengan sebabnya", () => {
     const x = { id: "11111111-1111-4111-8111-111111111111", divisi: "d", pemasok: "P", sumber: "wa", tanggal: "2026-12-20", janji: "2026-12-24", baris: [{ itemNo: "A", dipesan: 5, harga: 10 }] }, coba = (y: object) => { const u = uraiPesanan({ ...x, ...y }, "2026-12-26"); return "error" in u ? u.error : u.isi; };
-    assert.deepEqual((coba({}) as { baris: unknown[] }).baris, [{ itemNo: "A", sementaraId: null, dipesan: 5, saran: null, harga: 10 }]);
+    assert.deepEqual((coba({}) as { baris: unknown[] }).baris, [{ itemNo: "A", sementaraId: null, dipesan: 5, saran: null, alasan: "", harga: 10 }]);
+    const beda = (saran: number | null, alasan: string) => coba({ baris: [{ itemNo: "A", dipesan: 5, saran, alasan }] }), sebab = (h: unknown) => (h as { baris: { alasan: string }[] }).baris[0].alasan;
+    assert.match(String(beda(0, "")), /pilih alasan/); assert.match(String(beda(4, "toString")), /pilih alasan/);
+    assert.deepEqual([sebab(beda(4, "nka")), sebab(beda(5, "nka")), sebab(beda(null, "nka"))], ["nka", "", ""], "alasan hanya untuk yang berbeda dari saran");
     assert.match(String(coba({ janji: "2026-12-19" })), /sebelum tanggal pesan/);
     assert.match(String(coba({ tanggal: "2026-12-27" })), /60 hari terakhir/);
     assert.match(String(coba({ baris: [{ itemNo: "A", dipesan: 0 }] })), /Baris 1: isi jumlah/);

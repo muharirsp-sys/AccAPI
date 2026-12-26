@@ -2,7 +2,7 @@
  * Tujuan: Aturan MURNI pembelian barang dagangan (owner Q98-Q101, Q442-Q467): saran beli, stok pengaman, minimum pesanan, pembagian anggaran, pasangan LPB dengan pesanan,
  *   perbandingan pesanan dengan yang datang dan ditagihkan, serta untung rugi program principal. Jumlah selalu dalam satuan terkecil; harga per satuan terkecil sebelum PPN.
  * Caller: lib/pembelian/*, app/api/pembelian, app/(dashboard)/pembelian, lib/rbac.ts, db/schema.ts (tipe). Uji: ./aturan.test.ts. Dependensi: lib/angka-lokal, lib/form-kontrol/saran-stok (selisihHari), lib/gudang/aturan (pembaca isian).
- * Main Functions: perkiraanHarian, usulPengaman, aturanUntuk, hitungSaran, penuhiMinimum, bagiAnggaran, alokasikan, nilaiPesanan, hitungProgram, uraiPesanan, uraiKonfirmasi, uraiAturanBeli, uraiTempelan.
+ * Main Functions: perkiraanHarian, usulPengaman, aturanUntuk, hitungSaran, stokBerlebih, bedaSaran, penuhiMinimum, bagiAnggaran, alokasikan, nilaiPesanan, hitungProgram, uraiPesanan, uraiKonfirmasi, uraiAturanBeli, uraiTempelan.
  * Side Effects: tidak ada.
  */
 import { parseLocaleNumber } from "../angka-lokal";
@@ -12,12 +12,23 @@ import { bulat, id, jumlah, tanggal, teks, type Tone } from "../gudang/aturan";
 export const IZIN_BELI = { lihat: "pembelian.lihat", catat: "pembelian.catat", atur: "pembelian.atur", harga: "pembelian.harga" } as const;
 export const IZIN_BELI_SEMUA: readonly string[] = Object.values(IZIN_BELI);
 
-/** `kebutuhan` = hari ke depan yang ditutup satu kali beli (Q444). `lebih` = stok sesudah dibeli cukup lebih lama dari ini (sama dengan batas menumpuk di Gudang). `po` = PO Accurate yang belum selesai lebih tua dari ini tidak lagi dianggap dalam perjalanan. `riwayatPesanan` = pesanan yang sudah ditutup tampil selama ini. */
-export const BAWAAN = { kebutuhan: 30, pengamanMaks: 30, lebih: 180, po: 45, riwayatDatang: 3, hargaBeda: 0.005, riwayatPesanan: 180 } as const;
+/**
+ * Sasaran stok = `kebutuhan` (jarak antar pesanan, Q444) + lama kirim (`kirim` bila belum diketahui) + stok pengaman (`pengaman` sampai usulannya disahkan, Q446). Diuji terhadap penjualan nyata Sep-Des 2026
+ * dan 23 formulir PO Desember: tanpa lama kirim barang sering habis sebelum kiriman berikutnya datang; dengan ini stoknya lebih sedikit daripada pengali bulan di formulir untuk pemenuhan yang sama.
+ * `lebih` = stok sesudah dibeli cukup lebih lama dari ini (sama dengan batas menumpuk di Gudang). `berlebih` dan `sisaRetur` = batas stok berlebih dan yang disisakan, seperti saran retur di formulir PO (4 dan 3 bulan). `po` = PO Accurate yang belum selesai lebih tua dari ini tidak lagi dianggap dalam perjalanan. `riwayatPesanan` = pesanan yang sudah ditutup tampil selama ini. */
+export const BAWAAN = { kebutuhan: 30, kirim: 21, pengaman: 15, pengamanMaks: 45, lebih: 180, berlebih: 120, sisaRetur: 90, po: 45, riwayatDatang: 3, hargaBeda: 0.005, riwayatPesanan: 180 } as const;
 export const MAKS_BARIS = 1000;
 
 export const SUMBER = { portal: "Portal principal", aplikasi: "Aplikasi principal", email: "Email", excel: "Excel", wa: "WhatsApp", lain: "Cara lain" } as const;
 export type Sumber = keyof typeof SUMBER;
+/** Sebab jumlah yang dipesan berbeda dari saran, menurut yang biasa ditulis di kolom KET formulir PO. */
+export const ALASAN_BEDA = {
+    toko: "Permintaan sales atau toko", nka: "Pesanan atau promo NKA", penuh: "Menjaga pemenuhan order (SL)", musim: "Musim ramai", baru: "Barang baru", program: "Program principal", principal: "Permintaan atau target principal",
+    jatah: "Jumlah dibatasi principal", muatan: "Minimum, kelipatan, atau muatan", anggaran: "Anggaran terbatas", ganti: "Ganti kode atau akan dihentikan", cukup: "Stok dinilai masih cukup", lain: "Sebab lain, ditulis di catatan",
+} as const;
+export type AlasanBeda = keyof typeof ALASAN_BEDA;
+/** Baris dari saran beli yang jumlahnya diubah orang; barang yang ditambahkan sendiri tidak punya saran. */
+export const bedaSaran = (saran: number | null, dipesan: number | null) => saran !== null && dipesan !== null && saran !== dipesan;
 export type StatusPesanan = "dipesan" | "dikonfirmasi" | "selesai" | "batal";
 export type Keadaan = "menunggu" | "dikonfirmasi" | "sebagian" | "lengkap" | /** Semua sisanya dibatalkan atau tidak disanggupi, dan belum pernah ada yang datang. */ "nihil" | "ditutup" | "batal";
 export const KEADAAN: Record<Keadaan, { label: string; tone: Tone }> = {
@@ -30,13 +41,13 @@ export const masihDitunggu = (k: Keadaan) => k === "menunggu" || k === "dikonfir
 // ---- perkiraan penjualan
 /** Penjualan 90 hari terakhir: `kuadrat` = jumlah kuadrat penjualan harian, untuk mengukur naik turunnya. */
 export type Riwayat = { laku: number; laku30: number; kuadrat: number; hari: number };
-/** Tengah-tengah rata-rata 90 dan 30 hari. Diuji terhadap penjualan nyata Sep, Okt, dan Nov 2026: paling jarang terlalu rendah, tetapi per barang masih meleset sekitar 40%. */
+/** Tengah-tengah rata-rata 90 dan 30 hari. Diuji terhadap penjualan nyata Sep-Des 2026: untuk stok yang sama, pemenuhannya lebih baik daripada rata-rata 6 bulan, tetapi per barang masih meleset sekitar 40%. */
 export const perkiraanHarian = (r: Pick<Riwayat, "laku" | "laku30"> | undefined) => (r ? Math.max(0, (r.laku / 90 + r.laku30 / 30) / 2) : 0);
-/** Hari pengaman supaya sekitar 9 dari 10 kali cukup sampai barang berikutnya datang (Q446). null = penjualannya terlalu jarang untuk dihitung. */
-export function usulPengaman(r: Riwayat | undefined, jarakDatang: number | null): number | null {
-    if (!r || r.hari < 10 || r.laku <= 0 || !jarakDatang) return null;
+/** Hari pengaman menurut naik turunnya penjualan selama `hari` (jarak antar pesanan ditambah lama kirim), supaya hampir selalu cukup sampai kiriman berikutnya (Q446). null = penjualannya terlalu jarang untuk dihitung. */
+export function usulPengaman(r: Riwayat | undefined, hari: number): number | null {
+    if (!r || r.hari < 10 || r.laku <= 0) return null;
     const rata = r.laku / 90, naikTurun = Math.sqrt(Math.max(0, r.kuadrat / 90 - rata * rata));
-    return Math.min(BAWAAN.pengamanMaks, Math.ceil(1.28 * naikTurun * Math.sqrt(jarakDatang) / rata));
+    return Math.min(BAWAAN.pengamanMaks, Math.ceil(1.65 * naikTurun * Math.sqrt(hari) / rata));
 }
 export function tengah(x: readonly number[]): number | null {
     if (!x.length) return null;
@@ -70,6 +81,12 @@ export function hitungSaran(b: BahanSaran): HasilSaran {
     // Barang yang hampir tidak laku: satu karton pun cukup bertahun-tahun. Order pelanggan yang kurang tetap dibelikan.
     const cukup = saran > 0 && b.dipesan <= layak + b.perjalanan ? cukupHari(layak + b.perjalanan + saran, b.perHari) : null, jarang = cukup !== null && cukup > BAWAAN.lebih ? cukup : null;
     return { layak, kebutuhan, saran: jarang === null ? saran : 0, habisHari: cukupHari(layak, b.perHari), jarang };
+}
+/** Stok yang bisa ditawarkan untuk retur, tukar, atau program principal: di atas BAWAAN.sisaRetur hari, bila stok dan yang dalam perjalanan cukup lebih dari BAWAAN.berlebih hari. Barang yang sasarannya sendiri panjang tidak pernah dianggap berlebih di bawah sasarannya. */
+export function stokBerlebih(layak: number, perjalanan: number, perHari: number, sasaranHari: number, kelipatan: number): number {
+    const punya = layak + perjalanan;
+    if (!(perHari > 0) || punya <= perHari * Math.max(BAWAAN.berlebih, sasaranHari)) return 0;
+    return bulat(Math.floor(bulat(Math.min(layak, punya - perHari * Math.max(BAWAAN.sisaRetur, sasaranHari)) / kelipatan)) * kelipatan);
 }
 /** Hari yang tertutup oleh `n` barang; null = tidak ada penjualan. */
 export const cukupHari = (n: number, perHari: number) => (perHari > 0 ? Math.floor(n / perHari + 1e-9) : null);
@@ -197,7 +214,7 @@ export function hitungProgram(p: Program): HasilProgram {
 
 // ---- isian
 type Obj = Record<string, unknown>;
-export type IsianBaris = { itemNo: string | null; sementaraId: number | null; dipesan: number; saran: number | null; harga: number | null };
+export type IsianBaris = { itemNo: string | null; sementaraId: number | null; dipesan: number; saran: number | null; alasan: AlasanBeda | ""; harga: number | null };
 export type IsianPesanan = { id: string; divisi: string; pemasok: string; sumber: Sumber; nomorLuar: string; tanggal: string; janji: string | null; catatan: string; baris: IsianBaris[] };
 const harga = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= 1e9 ? bulat(v) : null);
 export function uraiPesanan(v: unknown, hariIni: string): { isi: IsianPesanan } | { error: string } {
@@ -217,8 +234,10 @@ export function uraiPesanan(v: unknown, hariIni: string): { isi: IsianPesanan } 
         if (!itemNo && !sementaraId) return { error: `Baris ${i + 1}: pilih barangnya.` };
         if (!dipesan) return { error: `Baris ${i + 1}: isi jumlah yang dipesan.` };
         if (ada.has(kunci)) return { error: `Baris ${i + 1}: barang ini sudah ada di baris lain.` };
+        const saran = jumlah(b?.saran), alasan = teks(b?.alasan) as AlasanBeda, beda = bedaSaran(saran, dipesan);
+        if (beda && !Object.hasOwn(ALASAN_BEDA, alasan)) return { error: `Baris ${i + 1}: pilih alasan jumlahnya berbeda dari saran.` };
         ada.add(kunci);
-        isi.baris.push({ itemNo, sementaraId, dipesan, saran: jumlah(b?.saran), harga: harga(b?.harga) });
+        isi.baris.push({ itemNo, sementaraId, dipesan, saran, alasan: beda ? alasan : "", harga: harga(b?.harga) });
     }
     return { isi };
 }

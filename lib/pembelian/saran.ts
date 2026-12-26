@@ -13,7 +13,7 @@ import { baris, teksJumlah } from "@/lib/gudang/db";
 import { siapkanLaku, type Laku } from "@/lib/gudang/persediaan";
 import { GUDANG_STOK, rasioSatuan } from "@/lib/order-cabang";
 import { tersedia } from "@/lib/stok/db";
-import { BAWAAN, KELOMPOK_PO, aturanUntuk, cukupHari, hitungSaran, kelompokPo, perkiraanHarian, perluTindakan, selisihTerbuka, tengah, usulPengaman, type KelompokPo } from "./aturan";
+import { BAWAAN, KELOMPOK_PO, aturanUntuk, cukupHari, hitungSaran, kelompokPo, perkiraanHarian, perluTindakan, selisihTerbuka, stokBerlebih, usulPengaman, type KelompokPo } from "./aturan";
 import { dalamPerjalanan, daftarPesanan, lamaKirim, muatAturan, muatSemua, type Aktor, type SemuaPesanan } from "./db";
 
 /** Margin dari harga jual rata-rata (sebelum PPN) 30 hari terakhir, atau 90 hari bila 30 hari ini tidak ada penjualan. */
@@ -24,51 +24,59 @@ const satuanBesar = (rasio: Record<string, number>) => urutSatuan(rasio)[0] ?? S
 /** Satuan terbesar yang masih membagi habis kelipatan pesannya, supaya jumlahnya selalu angka bulat. */
 const satuanPesan = (rasio: Record<string, number>, kelipatan: number) => urutSatuan(rasio).find((s) => Number.isInteger(bulat(kelipatan / s.isi))) ?? SATUAN_KOSONG;
 
-type Bahan = { no: string; nama: string; divisi: string; pemasok: string; harga: number | null; lewat: number; rasio: Record<string, number> };
+type Bahan = { no: string; kodePrincipal: string; nama: string; divisi: string; pemasok: string; harga: number | null; lewat: number; rasio: Record<string, number> };
 async function bahan(divisi: string | null, no: string | null = null): Promise<Bahan[]> {
     const rows = await baris<Omit<Bahan, "rasio"> & Parameters<typeof rasioSatuan>[0]>(sql`WITH l AS (SELECT DISTINCT ON (item_no) item_no, pemasok FROM gudang_lpb WHERE pemasok <> '' ORDER BY item_no, tanggal DESC, lpb_id DESC),
             h AS (SELECT DISTINCT ON (item_no) item_no, harga FROM gudang_lpb WHERE harga > 0 ORDER BY item_no, tanggal DESC, lpb_id DESC),
+            k AS (SELECT DISTINCT ON (target_code) target_code, source_code FROM principal_mapping WHERE kind = 'item' ORDER BY target_code, updated_at DESC, source_code),
             x AS (SELECT item_no, sum(sisa) AS n FROM gudang_isi WHERE gudang = ${GUDANG_STOK} AND NOT tutup AND kedaluwarsa < (now() AT TIME ZONE 'Asia/Makassar')::date GROUP BY 1)
-        SELECT DISTINCT ON (i.no) i.no, i.name AS nama, upper(btrim(b.name)) AS divisi, coalesce(l.pemasok, '') AS pemasok, h.harga::float8 AS harga, coalesce(x.n, 0)::float8 AS lewat, i.unit1_name AS "unit1Name", i.unit2_name AS "unit2Name", i.unit3_name AS "unit3Name", i.unit4_name AS "unit4Name", i.unit5_name AS "unit5Name", i.ratio2, i.ratio3, i.ratio4, i.ratio5
-        FROM item i JOIN branch b ON b.id = i.branch_id LEFT JOIN l ON l.item_no = i.no LEFT JOIN h ON h.item_no = i.no LEFT JOIN x ON x.item_no = i.no
+        SELECT DISTINCT ON (i.no) i.no, coalesce(k.source_code, '') AS "kodePrincipal", i.name AS nama, upper(btrim(b.name)) AS divisi, coalesce(l.pemasok, '') AS pemasok, h.harga::float8 AS harga, coalesce(x.n, 0)::float8 AS lewat, i.unit1_name AS "unit1Name", i.unit2_name AS "unit2Name", i.unit3_name AS "unit3Name", i.unit4_name AS "unit4Name", i.unit5_name AS "unit5Name", i.ratio2, i.ratio3, i.ratio4, i.ratio5
+        FROM item i JOIN branch b ON b.id = i.branch_id LEFT JOIN l ON l.item_no = i.no LEFT JOIN h ON h.item_no = i.no LEFT JOIN x ON x.item_no = i.no LEFT JOIN k ON k.target_code = i.no
         WHERE NOT i.suspended AND (${divisi}::text IS NULL OR upper(btrim(b.name)) = ${divisi}) AND (${no}::text IS NULL OR i.no = ${no}) ORDER BY i.no`);
     return rows.map((r) => ({ ...r, rasio: rasioSatuan(r) }));
 }
-/** Jarak tengah antara dua hari barang datang, per pemasok, 90 hari terakhir. */
-async function jarakDatang(): Promise<Map<string, number>> {
-    const rows = await baris<{ pemasok: string; hari: string[] }>(sql`SELECT pemasok, array_agg(DISTINCT tanggal::text ORDER BY tanggal::text) AS hari FROM gudang_lpb WHERE pemasok <> '' AND tanggal > (now() AT TIME ZONE 'Asia/Makassar')::date - 90 GROUP BY 1`);
-    return new Map(rows.flatMap((r) => (r.hari.length > 1 ? [[r.pemasok, tengah(r.hari.slice(1).map((t, i) => selisihHari(r.hari[i], t)))!] as [string, number]] : [])));
+/** 6 bulan penuh terakhir dan bulan ini, seperti kolom penjualan di formulir PO. */
+const bulanTerakhir = (hariIni: string) => Array.from({ length: 7 }, (_, i) => new Date(Date.UTC(Number(hariIni.slice(0, 4)), Number(hariIni.slice(5, 7)) - 7 + i, 1)).toISOString().slice(0, 7));
+async function terjualPerBulan(kode: readonly string[], bulan: readonly string[]): Promise<Map<string, number[]>> {
+    const per = new Map<string, number[]>();
+    for (const r of await baris<{ no: string; bulan: string; n: number }>(sql`SELECT item_no AS no, to_char(tanggal, 'YYYY-MM') AS bulan, sum(qty)::float8 AS n FROM omzet_barang_hari WHERE tanggal >= ${`${bulan[0]}-01`}::date AND item_no = ANY(${sql.param(kode)}::text[]) GROUP BY 1, 2`)) {
+        const i = bulan.indexOf(r.bulan);
+        if (i >= 0) { const isi = per.get(r.no) ?? bulan.map(() => 0); isi[i] = r.n; per.set(r.no, isi); }
+    }
+    return per;
 }
 export type KeadaanSaran = "beli" | "cukup" | "periksa" | "berhenti";
 export type BarisSaran = {
-    no: string; nama: string; pemasok: string; rasio: Record<string, number>; /** Satuan untuk memesan. */ satuan: { nama: string; isi: number }; kelipatan: number;
+    no: string; kodePrincipal: string; nama: string; pemasok: string; rasio: Record<string, number>; /** Satuan untuk memesan. */ satuan: { nama: string; isi: number }; kelipatan: number;
     stok: string | null; ditahan: string; dipesan: string; perjalanan: string; kebutuhan: string; /** Satuan terkecil. */ saran: number; saranTeks: string;
-    perHari: number; /** Stok layak jual ditambah yang dalam perjalanan. */ punya: number; habisHari: number | null; kebutuhanHari: number; pengamanHari: number; usulPengaman: number | null; kirimHari: number | null;
+    perHari: number; /** Terjual tiap bulan di `HasilSaranBeli.bulan`, satuan terkecil; kosong = tidak dimuat atau tidak terjual. */ terjual: number[]; /** Stok layak jual ditambah yang dalam perjalanan dan sisa kode lamanya. */ punya: number; habisHari: number | null; kebutuhanHari: number; pengamanHari: number; usulPengaman: number | null; /** null = belum diketahui, dihitung BAWAAN.kirim. */ kirimHari: number | null;
     /** Kosong sebelum barang berikutnya datang (Q447); hanya bila lama kirimnya diketahui. */ kosong: { hari: number; teks: string } | null;
-    keadaan: KeadaanSaran; alasan: string; banding: string | null; kurangOrder: boolean; menumpuk: boolean; harga: number | null; margin: number | null;
+    keadaan: KeadaanSaran; alasan: string; banding: string | null; kurangOrder: boolean; /** Satuan terkecil; 0 = tidak berlebih. */ berlebih: number; harga: number | null; margin: number | null;
 };
-export type HasilSaranBeli = { rows: BarisSaran[]; minimum: { pemasok: string; nilai: number }[]; /** Tanpa pesanan tercatat, yang dalam perjalanan belum tentu benar. */ adaPesanan: boolean; peringatan: string | null };
-type Perlengkapan = { laku: Map<string, Laku>; aturan: Awaited<ReturnType<typeof muatAturan>>; jarak: Map<string, number>; semua: SemuaPesanan; po: Map<string, number> };
+export type HasilSaranBeli = { rows: BarisSaran[]; bulan: string[]; minimum: { pemasok: string; nilai: number }[]; /** Tanpa pesanan tercatat, yang dalam perjalanan belum tentu benar. */ adaPesanan: boolean; peringatan: string | null };
+type Perlengkapan = { laku: Map<string, Laku>; aturan: Awaited<ReturnType<typeof muatAturan>>; semua: SemuaPesanan; po: Map<string, number> };
 async function siapkan(hariIni: string, semua?: SemuaPesanan): Promise<Perlengkapan> {
-    const [laku, aturan, jarak, s, po] = await Promise.all([siapkanLaku(), muatAturan(), jarakDatang(), semua ?? muatSemua(hariIni), db.select().from(beliPo)]), sisa = new Map<string, number>();
+    const [laku, aturan, s, po] = await Promise.all([siapkanLaku(), muatAturan(), semua ?? muatSemua(hariIni), db.select().from(beliPo)]), sisa = new Map<string, number>();
     for (const p of po) if (kelompokPo(p.barang, p.tanggal, hariIni) === "baru") for (const b of p.barang) if (b.sisa > 0) sisa.set(b.itemNo, bulat((sisa.get(b.itemNo) ?? 0) + b.sisa));
-    return { laku, aturan, jarak, semua: s, po: sisa };
+    return { laku, aturan, semua: s, po: sisa };
 }
 async function hitung(semuaBarang: readonly Bahan[], x: Perlengkapan, a: Aktor): Promise<{ rows: (BarisSaran & { divisi: string })[]; peringatan: string | null }> {
-    const { barang: stok, peringatan } = await tersedia(semuaBarang.map((b) => b.no), { semua: true } as Parameters<typeof tersedia>[1]), jalan = dalamPerjalanan(x.semua), lama = lamaKirim(x.semua);
+    /** Pembanding yang tidak dibeli lagi = kode lama barang ini: penjualan dan sisa stoknya pindah ke kode baru, seperti kode lama yang digabung di formulir PO. */
+    const kodeLama = (banding: string | null) => (banding && x.aturan.get(`barang|${banding}`)?.berhenti ? banding : null);
+    const { barang: stok, peringatan } = await tersedia([...new Set(semuaBarang.flatMap((b) => [b.no, kodeLama(x.aturan.get(`barang|${b.no}`)?.bandingItemNo ?? null) ?? b.no]))], { semua: true } as Parameters<typeof tersedia>[1]), jalan = dalamPerjalanan(x.semua), lama = lamaKirim(x.semua);
     const rows = semuaBarang.flatMap((b): (BarisSaran & { divisi: string })[] => {
         const s = stok[b.no], u = aturanUntuk(x.aturan, b.divisi, b.pemasok, b.no), r = x.laku.get(b.no), t = (n: number) => teksJumlah(n, b)!;
-        const mirip = u.bandingItemNo && !(r && r.laku > 0) ? x.laku.get(u.bandingItemNo) : undefined, perHari = mirip ? perkiraanHarian(mirip) * (u.bandingPersen! / 100) : perkiraanHarian(r);
+        const lamanya = kodeLama(u.bandingItemNo), mirip = u.bandingItemNo && (lamanya || !(r && r.laku > 0)) ? x.laku.get(u.bandingItemNo) : undefined, perHari = perkiraanHarian(r) + (mirip ? perkiraanHarian(mirip) * (u.bandingPersen! / 100) : 0), sisaLama = lamanya ? Math.max(0, stok[lamanya]?.stok ?? 0) : 0;
         // Satu kiriman bisa tercatat di pesanan dan di PO Accurate; yang lebih besar dipakai supaya tidak terhitung dua kali (Q445).
         const perjalanan = Math.max(jalan.get(b.no) ?? 0, x.po.get(b.no) ?? 0), ditahan = bulat((s?.pemeriksaan ?? 0) + (s?.cadangan ?? 0) + b.lewat), dipesan = s?.dipesan ?? 0;
         if (!perHari && !dipesan && !perjalanan && !(s?.stok ?? 0) && !u.berhenti) return []; // tidak ada stok, penjualan, maupun pesanan
-        const kelipatan = u.kelipatan ?? satuanBesar(b.rasio).isi, satuan = satuanPesan(b.rasio, kelipatan), kebutuhanHari = u.kebutuhanHari ?? BAWAAN.kebutuhan, pengamanHari = u.pengamanHari ?? 0, kirimHari = u.kirimHari ?? lama.get(b.pemasok) ?? null;
-        const h = hitungSaran({ stok: s?.stok ?? null, ditahan, dipesan, perjalanan, perHari, kebutuhanHari, pengamanHari, minimum: u.minimum, kelipatan, berhenti: u.berhenti }), punya = bulat(h.layak + perjalanan), kosongHari = kirimHari !== null && h.habisHari !== null ? kirimHari - h.habisHari : 0;
+        const kelipatan = u.kelipatan ?? satuanBesar(b.rasio).isi, satuan = satuanPesan(b.rasio, kelipatan), kebutuhanHari = u.kebutuhanHari ?? BAWAAN.kebutuhan, pengamanHari = u.pengamanHari ?? BAWAAN.pengaman, kirimHari = u.kirimHari ?? lama.get(b.pemasok) ?? null, tutupHari = kebutuhanHari + (kirimHari ?? BAWAAN.kirim);
+        const h = hitungSaran({ stok: s?.stok ?? null, ditahan, dipesan, perjalanan: bulat(perjalanan + sisaLama), perHari, kebutuhanHari: tutupHari, pengamanHari, minimum: u.minimum, kelipatan, berhenti: u.berhenti }), punya = bulat(h.layak + perjalanan + sisaLama), habisHari = lamanya ? cukupHari(h.layak + sisaLama, perHari) : h.habisHari, kosongHari = kirimHari !== null && habisHari !== null ? kirimHari - habisHari : 0;
         const keadaan: KeadaanSaran = u.berhenti ? "berhenti" : h.saran > 0 ? "beli" : s?.stok == null || h.jarang !== null || (!perHari && punya > 0) ? "periksa" : "cukup", harga = b.harga;
         return [{
-            divisi: b.divisi, no: b.no, nama: b.nama, pemasok: b.pemasok, rasio: b.rasio, satuan, kelipatan, stok: s?.stok == null ? null : t(s.stok), ditahan: ditahan ? t(ditahan) : "", dipesan: dipesan ? t(dipesan) : "", perjalanan: perjalanan ? t(perjalanan) : "", kebutuhan: t(Math.ceil(h.kebutuhan)), saran: h.saran, saranTeks: h.saran ? t(h.saran) : "",
-            perHari, punya, habisHari: h.habisHari, kebutuhanHari, pengamanHari, usulPengaman: usulPengaman(r, kirimHari ?? x.jarak.get(b.pemasok) ?? null), kirimHari, kosong: kosongHari > 0 && !u.berhenti ? { hari: kosongHari, teks: t(Math.ceil(kosongHari * perHari)) } : null, keadaan,
-            alasan: u.berhenti ? u.alasan : s?.stok == null ? "Stoknya belum terbaca dari Accurate." : h.jarang !== null ? `Terjual sangat sedikit 90 hari terakhir${h.layak ? "" : ", bisa jadi karena stoknya kosong"}. Pesanan terkecilnya cukup untuk ${h.jarang.toLocaleString("id-ID")} hari.` : keadaan === "periksa" ? "Ada stok, tetapi tidak ada penjualan 90 hari terakhir." : "", banding: mirip ? u.bandingItemNo : null, kurangOrder: dipesan > h.layak, menumpuk: (cukupHari(punya, perHari) ?? 0) > BAWAAN.lebih,
+            divisi: b.divisi, no: b.no, kodePrincipal: b.kodePrincipal, nama: b.nama, pemasok: b.pemasok, rasio: b.rasio, satuan, kelipatan, stok: s?.stok == null ? null : t(s.stok), ditahan: ditahan ? t(ditahan) : "", dipesan: dipesan ? t(dipesan) : "", perjalanan: perjalanan ? t(perjalanan) : "", kebutuhan: t(Math.ceil(h.kebutuhan)), saran: h.saran, saranTeks: h.saran ? t(h.saran) : "",
+            perHari, terjual: [], punya, habisHari, kebutuhanHari, pengamanHari, usulPengaman: usulPengaman(r, tutupHari), kirimHari, kosong: kosongHari > 0 && !u.berhenti ? { hari: kosongHari, teks: t(Math.ceil(kosongHari * perHari)) } : null, keadaan,
+            alasan: u.berhenti ? u.alasan : s?.stok == null ? "Stoknya belum terbaca dari Accurate." : h.jarang !== null ? `Terjual sangat sedikit 90 hari terakhir${h.layak ? "" : ", bisa jadi karena stoknya kosong"}. Pesanan terkecilnya cukup untuk ${h.jarang.toLocaleString("id-ID")} hari.` : keadaan === "periksa" ? "Ada stok, tetapi tidak ada penjualan 90 hari terakhir." : "", banding: mirip ? `${u.bandingItemNo}${lamanya ? `, kode lama${sisaLama ? ` yang masih berstok ${t(sisaLama)}` : ""}` : ""}` : null, kurangOrder: dipesan > h.layak, berlebih: stokBerlebih(h.layak, bulat(perjalanan + sisaLama), perHari, tutupHari + pengamanHari, satuanBesar(b.rasio).isi),
             harga: a.harga ? harga : null, margin: a.harga ? marginDari(hargaJual(r), harga) : null,
         }];
     });
@@ -76,8 +84,8 @@ async function hitung(semuaBarang: readonly Bahan[], x: Perlengkapan, a: Aktor):
 }
 const URUT: KeadaanSaran[] = ["beli", "periksa", "cukup", "berhenti"];
 export async function saranBeli(divisi: string, hariIni: string, a: Aktor): Promise<HasilSaranBeli> {
-    const [b, x] = await Promise.all([bahan(divisi), siapkan(hariIni)]), h = await hitung(b, x, a), pemasok = [...new Set(b.map((y) => y.pemasok).filter(Boolean))];
-    return { rows: h.rows.sort((p, q) => URUT.indexOf(p.keadaan) - URUT.indexOf(q.keadaan) || Number(q.kurangOrder) - Number(p.kurangOrder) || (p.habisHari ?? 1e9) - (q.habisHari ?? 1e9) || p.nama.localeCompare(q.nama)), peringatan: h.peringatan, adaPesanan: x.semua.pesanan.some((p) => p.kepala.divisi === divisi),
+    const bulan = bulanTerakhir(hariIni), [b, x] = await Promise.all([bahan(divisi), siapkan(hariIni)]), [h, terjual] = await Promise.all([hitung(b, x, a), terjualPerBulan(b.map((y) => y.no), bulan)]), pemasok = [...new Set(b.map((y) => y.pemasok).filter(Boolean))];
+    return { bulan, rows: h.rows.map((r) => ({ ...r, terjual: terjual.get(r.no) ?? [] })).sort((p, q) => URUT.indexOf(p.keadaan) - URUT.indexOf(q.keadaan) || Number(q.kurangOrder) - Number(p.kurangOrder) || (p.habisHari ?? 1e9) - (q.habisHari ?? 1e9) || p.nama.localeCompare(q.nama)), peringatan: h.peringatan, adaPesanan: x.semua.pesanan.some((p) => p.kepala.divisi === divisi),
         minimum: !a.harga ? [] : pemasok.flatMap((p) => { const n = aturanUntuk(x.aturan, divisi, p, "").minimumNilai; return n ? [{ pemasok: p, nilai: n }] : []; }) };
 }
 /** Satu barang, untuk menghitung untung rugi program principal (Q450). null = tidak ada stok, penjualan, maupun pesanan. */

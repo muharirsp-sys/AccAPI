@@ -45,7 +45,7 @@ export function isiJumlah(n: number, rasio: Rasio): IsiJumlah {
 export const tulisJumlah = (n: number, rasio: Rasio) => Object.entries(isiJumlah(n, rasio)).map(([s, x]) => `${x} ${s}`.trim()).join(" ");
 
 /** Barang yang akan ditulis di satu pesanan. `harga` = per satuan terkecil, null = tidak diketahui atau akun ini tidak boleh melihatnya. */
-export type BarisDraf = { itemNo: string | null; sementaraId: number | null; nama: string; rasio: Rasio; jumlah: number; saran: number | null; harga: number | null };
+export type BarisDraf = { itemNo: string | null; sementaraId: number | null; kodePrincipal?: string; nama: string; rasio: Rasio; jumlah: number; saran: number | null; harga: number | null };
 export type Draf = { divisi: string; pemasok: string; baris: BarisDraf[] };
 
 export function CariBarangBeli({ divisi, nilai, onUbah, label = "Barang" }: { divisi: string; nilai: Pick<Barang, "no" | "nama"> | null; onUbah: (b: Barang | null) => void; label?: string }) {
@@ -69,15 +69,15 @@ export function CariBarangBeli({ divisi, nilai, onUbah, label = "Barang" }: { di
     );
 }
 
-/** Daftar pesanan untuk dikirim ke principal. Jumlah ditulis dalam satuan terbesar yang masih bulat, supaya bisa disalin ke portal principal. */
+/** Daftar pesanan untuk dikirim ke principal, dengan kolom yang sama seperti lembar FINAL PO: kode principal, barang, jumlah karton, dan jumlah satuan terkecil. */
 export async function unduhExcel(nama: string, baris: readonly BarisDraf[], denganHarga: boolean) {
     const XLSX = await import("xlsx"), wb = XLSX.utils.book_new();
     const rows = baris.map((b, i) => {
-        const [satuan, isi] = urut(b.rasio).find(([, x]) => Number.isInteger(Math.round((b.jumlah / x) * 1e4) / 1e4)) ?? ["", 1], harga = b.harga === null ? null : Math.round(b.harga * isi);
-        return { No: i + 1, Kode: b.itemNo ?? "", Barang: b.nama, Jumlah: Math.round((b.jumlah / isi) * 1e4) / 1e4, Satuan: satuan, ...(denganHarga && { "Harga sebelum PPN": harga ?? "", Nilai: harga === null ? "" : Math.round(b.jumlah * b.harga!) }) };
+        const s = urut(b.rasio), [satuan, isi] = s.find(([, x]) => Number.isInteger(Math.round((b.jumlah / x) * 1e4) / 1e4)) ?? ["", 1], harga = b.harga === null ? null : Math.round(b.harga * isi);
+        return { No: i + 1, "Kode principal": b.kodePrincipal ?? "", "Kode Accurate": b.itemNo ?? "", Barang: b.nama, Jumlah: Math.round((b.jumlah / isi) * 1e4) / 1e4, Satuan: satuan, "Isi per satuan": isi, "Total satuan terkecil": b.jumlah, "Satuan terkecil": s.at(-1)?.[0] ?? "", ...(denganHarga && { "Harga sebelum PPN": harga ?? "", Nilai: harga === null ? "" : Math.round(b.jumlah * b.harga!) }) };
     });
     const ws = XLSX.utils.json_to_sheet(rows);
-    ws["!cols"] = [{ wch: 5 }, { wch: 18 }, { wch: 46 }, { wch: 10 }, { wch: 9 }, { wch: 18 }, { wch: 16 }];
+    ws["!cols"] = [{ wch: 5 }, { wch: 16 }, { wch: 18 }, { wch: 46 }, { wch: 10 }, { wch: 9 }, { wch: 14 }, { wch: 20 }, { wch: 15 }, { wch: 18 }, { wch: 16 }];
     XLSX.utils.book_append_sheet(wb, ws, "Pesanan");
     XLSX.writeFile(wb, `${nama.replace(/[^\w .-]+/g, " ").replace(/\s+/g, " ").trim()}.xlsx`);
 }

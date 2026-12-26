@@ -103,14 +103,18 @@ test("salinan LPB: harga per satuan terkecil dan divisi dari nomor cabangnya", {
     assert.deepEqual(await q(`SELECT DISTINCT divisi, harga::float8 AS h FROM gudang_lpb WHERE item_no = 'A'`), [{ divisi: "DIVISI A", h: 1000 }]);
 });
 test("saran beli: kebutuhan dikurangi stok, PO yang masih baru dihitung dalam perjalanan", { skip }, async () => {
-    // 2,5 x 30 hari = 75, stok 48, kurang 27 = 2 karton.
+    // Pesan tiap 30 hari + lama kirim 21 hari + pengaman 15 hari = 66 hari x 2,5 = 165, stok 48, kurang 117 = 5 karton.
     let a = await saran("A");
-    assert.deepEqual([a.perHari, a.habisHari, a.saran, a.satuan.nama, a.keadaan, a.pemasok], [2.5, 19, 48, "KRT", "beli", "PT PEMASOK"]);
+    assert.deepEqual([a.perHari, a.habisHari, a.kirimHari, a.pengamanHari, a.saran, a.satuan.nama, a.keadaan, a.pemasok, a.kodePrincipal], [2.5, 19, null, 15, 120, "KRT", "beli", "PT PEMASOK", "PX-1"]);
+    const { bulan } = await ok(get("lihat", "bagian=saran&divisi=DIVISI%20A"));
+    assert.deepEqual([bulan.length, bulan[6], a.terjual.length, a.terjual.reduce((n: number, x: number) => n + x, 0), a.terjual[bulan.indexOf(hari(-40).slice(0, 7))] >= 90], [7, HARI.slice(0, 7), 7, 180, true]);
+    // 2 sehari, stok 1.000 = 500 hari: di atas empat bulan, disisakan 90 hari = 820, 34 karton utuh.
+    assert.deepEqual([a.berlebih, (await saran("B")).berlebih], [0, 816]);
     assert.deepEqual([(await saran("B")).keadaan, (await saran("D")).keadaan, (await saran("E")).keadaan, await saran("C"), await saran("F")], ["cukup", "periksa", "periksa", undefined, undefined], "stok yang belum terbaca dan barang tanpa penjualan tidak ditebak");
     po(11, hari(-3), [["A", 24, 24]]); po(12, hari(-90), [["A", 240, 240]]); po(13, hari(-90), [["A", 240, 120]], "WAITING"); po(14, hari(-1), [["A", 24, 0]], "FULLRECEIVED");
     assert.deepEqual(await cermin.cocokkanPo(creds), { dokumen: 3, gagal: 0 });
     a = await saran("A");
-    assert.deepEqual([a.perjalanan, a.saran], ["1 KRT", 24], "PO lama tidak dianggap akan datang");
+    assert.deepEqual([a.perjalanan, a.saran], ["1 KRT", 96], "PO lama tidak dianggap akan datang");
     assert.deepEqual((await ok(get("lihat", "bagian=po"))).rows.map((r: J) => [r.nomor, r.kelompok]), [["PO.12", "lama"], ["PO.13", "sebagian"], ["PO.11", "baru"]]);
     po(11, hari(-3), [["A", 24, 0]], "FULLRECEIVED"); await cermin.segarkanPo(11, false, creds); await cermin.segarkanPo(13, true, creds); dok.delete("purchase-order#13");
     await cermin.cocokkanPo(creds);
@@ -126,7 +130,7 @@ test("mencatat pesanan: barang harus ada di Accurate dan milik divisinya, kirim 
     await tolak(post("harga", "pesanan", pesanan(P1, [["A", 72, 1000], ["G", 24, 700]], { janji: hari(-1) })), 409, /sudah tersimpan sebelum Anda mengubahnya/);
     await ok(post("catat", "pesanan", pesanan(P2, [["B", 24, 555]], { tanggal: hari(-4) })));
     assert.deepEqual((await q("SELECT nama, harga::float8 AS h FROM beli_baris ORDER BY pesanan_id = $1 DESC, baris", [P1])), [{ nama: "SABUN CONTOH", h: 1000 }, { nama: "GARAM CONTOH", h: 700 }, { nama: "SAMPO CONTOH", h: null }], "harga dari akun tanpa izin harga tidak disimpan");
-    assert.deepEqual([(await saran("A")).perjalanan, (await saran("A")).saran], ["2 KRT", 0]);
+    assert.deepEqual([(await saran("A")).perjalanan, (await saran("A")).saran], ["2 KRT", 72]);
     const d = await rinci(P1, "catat");
     assert.deepEqual([d.p.keadaan, d.p.telat, d.nilai, d.baris.map((b: J) => [b.harga, b.sisa])], ["menunggu", 1, null, [[null, "2 KRT"], [null, "1 KRT"]]]);
 });
@@ -183,13 +187,30 @@ test("aturan: barang menang atas divisi, stok pengaman disahkan tanpa mengubah i
     await ok(post("kepala", "aturan", { jenis: "divisi", kode: "DIVISI A", kebutuhanHari: 40 })); await ok(post("kepala", "aturan", { jenis: "barang", kode: "A", kelipatan: 6 }));
     await tolak(post("kepala", "aturan", { jenis: "pemasok", kode: "TIDAK PERNAH", kirimHari: 5 }), 400, /belum pernah ada/);
     await ok(post("kepala", "pengaman", { isi: [{ itemNo: "A", hari: 4 }, { itemNo: "HILANG", hari: 9 }] }));
-    // 2,5 x (40 + 4) = 110, stok 48, kurang 62 = 66 (kelipatan 6).
+    // 2,5 x (40 + 21 + 4) = 162,5, stok 48, kurang 114,5 = 120 (kelipatan 6).
     const a = await saran("A");
-    assert.deepEqual([a.kebutuhanHari, a.pengamanHari, a.kelipatan, a.satuan.nama, a.saran], [40, 4, 6, "PCS", 66]);
+    assert.deepEqual([a.kebutuhanHari, a.pengamanHari, a.kelipatan, a.satuan.nama, a.saran], [40, 4, 6, "PCS", 120]);
     await ok(post("kepala", "aturan", { jenis: "barang", kode: "A", berhenti: true, alasan: "diganti kemasan baru" }));
     assert.deepEqual([(await saran("A")).keadaan, (await saran("A")).saran, (await saran("A")).alasan], ["berhenti", 0, "diganti kemasan baru"]);
     await ok(post("kepala", "aturan", { jenis: "barang", kode: "A" })); await ok(post("kepala", "aturan", { jenis: "divisi", kode: "DIVISI A" }));
     assert.equal((await q("SELECT count(*)::int AS n FROM kontrol_audit_log WHERE entity = 'beli_aturan'"))[0].n, 6);
+});
+test("kode lama: penjualan dan sisa stoknya pindah ke kode baru; pembanding yang masih dibeli hanya untuk barang tanpa penjualan", { skip }, async () => {
+    const atur = (kode: string, x: object = {}) => ok(post("kepala", "aturan", { jenis: "barang", kode, ...x }));
+    await atur("A", { bandingItemNo: "B", bandingPersen: 100 }); await atur("F", { bandingItemNo: "B", bandingPersen: 50 });
+    assert.deepEqual([(await saran("A")).perHari, (await saran("A")).banding, (await saran("F")).perHari, (await saran("F")).banding], [2.5, null, 1, "B"]);
+    await atur("B", { berhenti: true, alasan: "ganti kode" });
+    const a = await saran("A");
+    assert.deepEqual([a.perHari, a.punya, a.habisHari, a.saran, a.banding], [4.5, 1048, 232, 0, "B, kode lama yang masih berstok 41 KRT 16 PCS"]);
+    for (const k of ["A", "B", "F"]) await atur(k);
+});
+test("jumlah yang berbeda dari saran harus beralasan, dan alasannya tampil di pesanannya", { skip }, async () => {
+    const id = randomUUID(), isi = (alasan: string) => ({ isi: { ...pesanan(id, [], { tanggal: HARI }).isi, baris: [{ itemNo: "G", dipesan: 48, saran: 0, alasan }, { itemNo: "B", dipesan: 24, saran: 24, alasan: "nka" }] } });
+    for (const x of ["", "entah", "constructor"]) await tolak(post("catat", "pesanan", isi(x)), 400, /Baris 1: pilih alasan/);
+    await ok(post("catat", "pesanan", isi("nka"))); await ok(post("catat", "pesanan", isi("nka")));
+    const d = await rinci(id);
+    assert.deepEqual(d.baris.map((b: J) => [b.saran, b.alasan]), [["0 PCS", "Pesanan atau promo NKA"], ["1 KRT", ""]]);
+    await ok(post("catat", "tutup", { id, versi: d.p.versi, alasan: "contoh uji" }));
 });
 test("harga beli yang berubah dan target principal dari LPB", { skip }, async () => {
     const h = await ok(get("harga", "bagian=harga"));

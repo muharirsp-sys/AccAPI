@@ -20,7 +20,7 @@ import type { Divisi, Jenis, Pihak, Prioritas, Serah, StatusDokumen as DokumenKa
 import type { DokumenKeluhan, HasilKeluhan, JenisKeluhan, StatusKeluhan, SumberKeluhan } from "../lib/keluhan/aturan";
 import type { JenisProgram, Satuan, StatusBukti } from "../lib/program-toko/aturan";
 import type { JenisTitik, JenisUrusan, StatusHubungan, StatusUrusan } from "../lib/nka/aturan";
-import type { BarisPo, JenisAturan, StatusPesanan, Sumber as SumberBeli } from "../lib/pembelian/aturan";
+import type { AlasanBeda, BarisPo, JenisAturan, StatusPesanan, Sumber as SumberBeli } from "../lib/pembelian/aturan";
 import type { BarisPindah, BarisTerima, Penyebab, RincianHitung, SebabMasalah, StatusBarangHitung, StatusDatang, StatusMasalah, TujuanMasalah } from "../lib/gudang/aturan";
 import type { AnggotaOutlet, JejakPengajuan, StatusPengajuan } from "../lib/promo-persetujuan";
 import type { Definisi } from "../lib/kpi/kamus";
@@ -1035,6 +1035,8 @@ export const beliBaris = pgTable("beli_baris", {
     dibatalkan: banyak("dibatalkan").notNull().default(0),
     gantiItemNo: text("ganti_item_no"),
     harga: banyak("harga"),
+    /** ALASAN_BEDA; '' = sama dengan saran, atau tidak berasal dari saran. */
+    alasan: text("alasan").$type<AlasanBeda | "">().notNull().default(""),
 }, (t) => [primaryKey({ name: "beli_baris_pkey", columns: [t.pesananId, t.baris] }), index("idx_beli_baris_barang").on(t.itemNo)]);
 /** Pesanan satu LPB yang ditentukan orang; NULL = bukan dari pesanan mana pun. `aktif` false = kembali dipasangkan sendiri. */
 export const beliLpb = pgTable("beli_lpb", {
