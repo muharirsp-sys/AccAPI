@@ -174,7 +174,7 @@ export default function FotoBukti({ label, judulGagal, akibat, existingUrl, buti
                         : { width: "100%", maxHeight: "12rem", objectFit: "cover", borderRadius: "var(--r-md)", boxShadow: "var(--shadow-1)" }} />
             )}
             {sibuk && <StatusBadge tone="info" busy>Mengunggah foto…</StatusBadge>}
-            {!tunda && adalahFotoLuring(existingUrl) && <StatusBadge tone="warn">Tersimpan di ponsel · terkirim saat ada sinyal</StatusBadge>}
+            {!tunda && adalahFotoLuring(existingUrl) && <StatusBadge tone="warn" wrap>Tersimpan di ponsel · terkirim saat ada sinyal</StatusBadge>}
             {status === "galat" && (
                 <MessageStrip tone="neg" title={judulGagal}>
                     {pesan} {sebabLokasi ? "Foto Anda tidak hilang." : "Foto Anda tidak hilang; tekan Coba lagi saat ada sinyal."} {akibat}
