@@ -97,7 +97,7 @@ test("angka principal: sampai kemarin, satu toko sekali, harga beli terakhir, re
 });
 
 /** Harga beli, utang, pembayaran, dan klaim yang tidak boleh terbaca akun tanpa izin angka. */
-const RAHASIA = [/7\.?123(?!\d)/, /4\.?321\.?987/, /1\.?234\.?567/, /6\.?789\.?012/, /345\.?678/, /222\.?333/, /2\.?136\.?900/, /4\.?273\.?800/];
+const RAHASIA = [/7\.?123(?!\d)/, /4\.?321\.?987/, /1\.?234\.?567/, /6\.?789\.?012/, /345\.?678/, /222\.?333/, /2\.?136\.?900/, /4\.?273\.?800/, /234\.?567/, /876\.?543/];
 test("harga beli, utang, klaim, dan untung hanya terkirim ke akun yang boleh melihat angka", { skip }, async () => {
     const bagian = ["bagian=daftar", "bagian=profil&code=KNR", "bagian=banding", "bagian=rapat&code=KNR", "bagian=ringkasan&jabatan=owner&jangka=bulan", "bagian=ringkasan&jabatan=finance&jangka=hari", "bagian=ringkasan&jabatan=claim&jangka=minggu", "bagian=ringkasan&jabatan=beli&jangka=bulan"];
     const teks = async (id: string) => { const h: string[] = []; for (const b of bagian) h.push(JSON.stringify(await ok(get(id, b)))); return h; };

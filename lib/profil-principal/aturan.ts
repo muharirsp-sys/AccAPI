@@ -180,7 +180,7 @@ export const MAKS_JANJI = 40;
 const BULAN: Record<string, number> = Object.fromEntries("januari februari maret april mei juni juli agustus september oktober november desember".split(" ").flatMap((b, i) => [[b, i + 1], [b.slice(0, 3), i + 1]]).concat([["agt", 8], ["agu", 8], ["sept", 9], ["nop", 11]]));
 const sah = (y: number, m: number, d: number) => { const t = new Date(Date.UTC(y, m - 1, d)); return t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? t.toISOString().slice(0, 10) : null; };
 const SATUAN = "%|persen|karton|ktn|dus|box|pcs|lusin|pack|pak|bal|kg|gram|gr|liter|ml|hari|minggu|bulan|tahun|jam|menit|toko|outlet|kali|x|juta|jt|ribu|rb|miliar|orang|barang|item";
-const ANGKA_TANGGAL = /(?<![\d/.-]|[Vv]ersi )(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})(?![\d/-])/g, TANPA_TAHUN = new RegExp(`\\b(?:tanggal|tgl\\.?|sebelum|lambat|sampai|hingga|per|batas(?:\\s+waktu)?)\\s*:?\\s*(\\d{1,2})[/-](\\d{1,2})(?![\\d/-]|[.,]\\d)(?!\\s*(?:${SATUAN})(?![a-z]))`, "i");
+const ANGKA_TANGGAL = /(?<![\d/.-]|versi[\s:]{1,3})(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})(?![\d/-])/gi, TANPA_TAHUN = new RegExp(`\\b(?:tanggal|tgl\\.?|sebelum|lambat|sampai|hingga|per|batas(?:\\s+waktu)?)\\s*:?\\s*(\\d{1,2})[/-](\\d{1,2})(?![\\d/-]|[.,]\\d)(?!\\s*(?:${SATUAN})(?![a-z]))`, "i");
 /** "1/1/2027-31/3/2027" atau "1 Januari sampai 31 Maret": yang dipakai tanggal akhirnya. */
 const NAMA_BULAN = Object.keys(BULAN).join("|"), AWAL_RENTANG = [/\d{1,2}([/.-])\d{1,2}\1\d{2,4}\s*(?:-|–|s\/d|sampai|hingga)\s*(?=\d{1,2}([/.-])\d{1,2}\2\d)/gi, new RegExp(`\\b\\d{1,2}(?:\\s+(?:${NAMA_BULAN})\\.?)?(?:\\s+\\d{4})?\\s*(?:-|–|s/d|sampai|hingga)\\s*(?=\\d{1,2}\\s+(?:${NAMA_BULAN})\\b)`, "gi")];
 /** Tanggal pertama di kalimat. Tanpa tahun = tanggal terdekat sesudah rapatnya. "10-12 persen" atau "1/2 karton" bukan tanggal, jadi angka tanpa tahun hanya diterima sesudah kata seperti "tanggal" atau "sebelum". */
@@ -194,15 +194,15 @@ export function tanggalDi(kalimat: string, rapat: string): string | null {
     return t && t < rapat ? sah(thn + 1, pilih.m, pilih.d) : t;
 }
 /** Kata berhuruf besar yang bukan nama orang: "oleh Budi Santoso Jumat depan" tetap Budi Santoso. */
-const BUKAN_NAMA = /^(principal|prinsipal|pabrik|kita|kami|distributor|senin|selasa|rabu|kamis|jumat|jum'at|sabtu|minggu|besok|lusa|paling|sebelum|tanggal|tgl)$/i;
-const orang = (nama: string, principal: ReadonlySet<string>) => { const k = nama.trim().split(/\s+/), i = k.findIndex((x, n) => BUKAN_NAMA.test(x) || principal.has(x.toLowerCase()) || (n > 0 && Boolean(BULAN[x.toLowerCase()]))); return (i < 0 ? k : k.slice(0, i)).join(" "); };
+const BUKAN_NAMA = /^(principal|prinsipal|pabrik|kita|kami|distributor|senin|selasa|rabu|kamis|jumat|jum'at|sabtu|minggu|besok|lusa|paling|sebelum|tanggal|tgl|pt|cv|ud)$/i;
+const orang = (nama: string, principal: ReadonlySet<string>) => { const k = nama.trim().split(/\s+/), i = k.map((x) => x.replace(/\.$/, "")).findIndex((x, n) => BUKAN_NAMA.test(x) || principal.has(x.toLowerCase()) || (n > 0 && Boolean(BULAN[x.toLowerCase()]))); return (i < 0 ? k : k.slice(0, i)).join(" ").replace(/\.$/, ""); };
 /** Kata yang menandai pekerjaan atau keputusan. Baris lain tetap ada di notulen, hanya tidak diusulkan sebagai janji. */
 const KERJA = /\b(akan|harus|wajib|perlu|sepakat|disepakati|setuju|disetujui|kirim|mengirim|dikirim|menyiapkan|siapkan|membayar|dibayar|menambah|ditambah|mengganti|diganti|paling lambat|sebelum|target|batas|tunggu|menunggu)\b/i;
 /** Usulan janji dari catatan rapat. Tidak ada yang tersimpan sebelum diperiksa orang. `nama` = nama principal, untuk mengenali siapa yang harus mengerjakan. */
 export function susunKesepakatan(catatan: string, rapat: string, nama: readonly string[]): Omit<Janji, "id" | "selesai" | "selesaiNama">[] {
     // Di rapat orang menyebut kata pertama namanya ("Kenari"), bukan "PT KENARI SEJAHTERA".
     const sebutan = nama.map((n) => n.replace(/[^\p{L}\p{N} ]/gu, " ").split(/\s+/).find((k) => k.length >= 3 && !/^(TBK|PERSERO)$/i.test(k)) ?? "").filter(Boolean), kata = new Set(nama.flatMap((n) => n.toLowerCase().match(/\p{L}+/gu) ?? [])), pihakPrincipal = new RegExp(`\\b(${["principal", "prinsipal", "pabrik", ...sebutan].join("|")})\\b`, "iu");
-    return catatan.split(/\r?\n+/).flatMap((x) => x.split(/(?<=[.;])\s+(?=[A-Z])/)).map((x) => x.replace(/^\s*(?:[-*•]|\d{1,2}[.)])\s*/, "").trim()).filter((x) => x.length >= 8 && KERJA.test(x)).slice(0, MAKS_JANJI).map((isi) => {
+    return catatan.split(/\r?\n+/).flatMap((x) => x.split(/(?<=[.;])(?<!\b(?:[A-Z]|PT|CV|UD|Bpk|Tn|Ny)\.)\s+(?=[A-Z])/)).map((x) => x.replace(/^\s*(?:[-*•]|\d{1,2}[.)])\s*/, "").trim()).filter((x) => x.length >= 8 && KERJA.test(x)).slice(0, MAKS_JANJI).map((isi) => {
         const pic = /\b(?:[Pp][Ii][Cc]|[Oo]leh|OLEH|[Pp]enanggung [Jj]awab)\s*:?\s*(\p{Lu}[\p{L}.]*(?:\s+\p{Lu}[\p{L}.]*){0,2})/u.exec(isi)?.[1] ?? /\(([\p{Lu}][\p{L}. ]{1,30})\)\s*$/u.exec(isi)?.[1] ?? "";
         // Yang disebut lebih dulu di kalimatnya yang mengerjakan: "Heinz akan mengirim ..." berbeda dari "Kita mengirim ... ke Heinz".
         const p = isi.search(pihakPrincipal), k = isi.search(/\b(kita|kami|distributor)\b/i);
