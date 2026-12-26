@@ -161,11 +161,21 @@ test("Pilot non-DMS menyimpan stok dan penawaran tanpa membuat order Web Sales",
     await main.getByLabel("Stok di toko BARANG A2 (LSN), wajib").fill("2");
     const is = main.getByRole("list", { name: "Item super yang wajib ditawarkan" });
     await is.getByRole("radiogroup", { name: /^Hasil penawaran/ }).getByText("Ditawarkan & Order", { exact: true }).click();
+    // Ganti jawaban lewat papan ketik: tidak order wajib beralasan sebelum bisa disimpan.
+    const simpan = page.getByRole("button", { name: "Simpan hasil kunjungan" }), tidak = is.getByRole("radio", { name: "Ditawarkan Tidak Order" });
+    await expect(is.getByLabel("Alasan tidak order")).toHaveCount(0);
+    await page.keyboard.press("ArrowRight");
+    await expect(tidak).toBeChecked(); await expect(tidak).toBeFocused();
+    await expect(simpan).toHaveAttribute("aria-disabled", "true");
+    await is.getByLabel("Alasan tidak order").selectOption("HARGA");
     await noOverflow(page);
-    await page.getByRole("button", { name: "Simpan hasil kunjungan" }).click();
+    await page.screenshot({ path: "test-results/order-kunjungan/tidak-order-390.png", fullPage: true });
+    await simpan.click();
     await page.getByRole("dialog").getByRole("button", { name: "Simpan kunjungan" }).click();
     await expect(main.getByText("Langkah 5 dari 5 · Check-out")).toBeVisible(NAV);
-    expect(tulis.find(r=>r.url().endsWith("/order-kunjungan"))?.postDataJSON().selesai).toEqual({ref:"kunjungan"});
+    const isi = tulis.find(r=>r.url().endsWith("/order-kunjungan"))?.postDataJSON();
+    expect(isi.selesai).toEqual({ref:"kunjungan"});
+    expect(isi.itemSuper).toMatchObject([{ kodeBarang: "A-4", ditawarkan: true, dipesan: false, alasan: "HARGA" }]);
     expect(kirim).toEqual([]);
 });
 
