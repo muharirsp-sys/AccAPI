@@ -17,7 +17,7 @@ export const namaFotoSah = (n: unknown): n is string => typeof n === "string" &&
 /** null = berkasnya bukan foto yang bisa dibaca. Gangguan server tetap dilempar supaya ponsel mencoba lagi. */
 export async function simpanFoto(isi: Buffer, judul: string, oleh: string, pada: string | null, titik: { lat: number | null; lng: number | null }): Promise<string | null> {
     const jam = waktuFoto(pada, new Date()) ?? new Date();
-    const cap: [string, string] = [`${judul} | ${oleh}`.slice(0, 90), `${labelWaktu("Asia/Makassar", jam)} WITA | ${titik.lat !== null && titik.lng !== null ? `${titik.lat.toFixed(6)}, ${titik.lng.toFixed(6)}` : "Lokasi tidak terbaca"}`];
+    const cap: [string, string] = [`${judul} | ${oleh}`.slice(0, 90), `${labelWaktu(jam)} WITA | ${titik.lat !== null && titik.lng !== null ? `${titik.lat.toFixed(6)}, ${titik.lng.toFixed(6)}` : "Lokasi tidak terbaca"}`];
     const keluar = await olahFoto(isi, cap, 1280, 60).catch(async (e) => { if (await fotoTerbaca(isi)) throw e; return null; });
     if (!keluar) return null;
     const nama = `${randomUUID()}.jpg`;

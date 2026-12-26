@@ -40,9 +40,8 @@ export async function POST(req: Request) {
         // Mode luring (owner 12 Des 2026): foto diambil tanpa sinyal -> cap = jam perangkat (tidak di masa depan, paling lama 31 hari) + waktu tiba.
         const perangkat = formData.get("waktuPerangkat");
         const waktu = typeof perangkat === "string" ? waktuFoto(perangkat, new Date()) : null;
-        const cap = typeof perangkat === "string"
-            ? `${waktu ? labelWaktu("Asia/Jakarta", waktu) : "jam ponsel tidak sah"} (tanpa sinyal, tiba ${labelWaktu("Asia/Jakarta").slice(waktu && labelWaktu("Asia/Jakarta", waktu).slice(0, 10) === labelWaktu("Asia/Jakarta").slice(0, 10) ? -5 : 0)})`
-            : labelWaktu("Asia/Jakarta");
+        const tiba = labelWaktu(), ambil = waktu && labelWaktu(waktu);
+        const cap = typeof perangkat === "string" ? `${ambil ? `${ambil} WITA` : "jam ponsel tidak sah"} (tanpa sinyal, tiba ${ambil?.slice(0, 10) === tiba.slice(0, 10) ? tiba.slice(-5) : `${tiba} WITA`})` : `${tiba} WITA`;
         const foto = Buffer.from(await file.arrayBuffer());
         // 400 hanya bila berkasnya sendiri tidak terbaca; gangguan server tetap 500 supaya antrean ponsel mencoba lagi.
         const out = await olahFoto(foto, [line1, `${cap} | ${coordTxt}`]).catch(async (e) => { if (await fotoTerbaca(foto)) throw e; return null; });

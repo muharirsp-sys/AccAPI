@@ -51,7 +51,7 @@ const PERAN_INCASO = { peran: "Incaso", misi: "Catat potong tagihan: isi nomor f
 const potongTagihan = (isi: Isi) => isi.caraBayar === "Potong Tagihan";
 
 const KUNCI_TUR = "opc-tur-latihan-v1";
-const jam = () => new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+const jam = () => new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Makassar" });
 
 /** Langkah Flow 7 tahap dari posisi latihan (sama bentuknya dengan alur pengajuan nyata). */
 function alurLatihan(t: Tahap): FlowStep[] {

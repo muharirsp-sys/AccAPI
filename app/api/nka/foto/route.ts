@@ -30,7 +30,7 @@ export async function POST(req: Request) {
         const a = await akunNka(gate.session, gate.perms);
         if (!a?.cek) return galat(403, "Mengunggah foto outlet hanya untuk yang diberi izin mengecek.");
         const f = await req.formData(), [lat, lng] = ["lat", "lng"].map((k) => Number(teks(f.get(k)) || NaN)), lokasi = Number.isFinite(lat) && Number.isFinite(lng) ? `${lat.toFixed(6)}, ${lng.toFixed(6)}` : "Lokasi tidak terbaca";
-        const h = await simpanFotoKantor(f.get("file"), [`${a.nama} | ${teks(f.get("outlet"), 120) || "Outlet"}`, `${labelWaktu("Asia/Makassar")} WITA | ${lokasi}`]);
+        const h = await simpanFotoKantor(f.get("file"), [`${a.nama} | ${teks(f.get("outlet"), 120) || "Outlet"}`, `${labelWaktu()} WITA | ${lokasi}`]);
         return "error" in h ? galat(400, h.error) : NextResponse.json(h);
     } catch (e) { console.error("[nka] unggah foto", sebabGalat(e)); return galat(500, "Foto belum tersimpan. Coba lagi."); }
 }

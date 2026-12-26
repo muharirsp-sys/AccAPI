@@ -24,6 +24,7 @@ import { resolveRequestPermissions } from "@/lib/rbac/resolve";
 import { belumTermapping, readOrderDetail, type PackInfo } from "@/lib/order-detail";
 import { invoiceKey } from "@/lib/principal-invoice";
 import { kunciBatch } from "@/lib/invoice-outbox-actions";
+import { waktuWita } from "@/lib/tampil";
 
 export const runtime = "nodejs";
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -140,7 +141,7 @@ export async function POST(request: NextRequest) {
     if (existing && !replace) {
         return NextResponse.json({
             ok: false,
-            error: `Berkas ini sudah pernah diunggah (${existing.fileName}, ${new Date(existing.uploadedAt).toLocaleString("id-ID")}). Pilih Ganti batch lama bila memang mau diulang.`,
+            error: `Berkas ini sudah pernah diunggah (${existing.fileName}, ${waktuWita(existing.uploadedAt)} WITA). Pilih Ganti batch lama bila memang mau diulang.`,
             duplicateOf: existing.id,
         }, { status: 409 });
     }
