@@ -44,19 +44,20 @@ export function simpanUtang(faktur: readonly FakturStatus[], pada: Date): Promis
 }
 export async function bacaUtang(creds: AccurateCredentials): Promise<number> { const pada = new Date(); return simpanUtang(await bacaStatusFaktur(creds, { semua: true }), pada); }
 
+/** Nomor pembayaran selalu diawali nomor akunnya; dipakai bila Accurate tidak menyertakan akunnya. */
 export async function bacaBayar(creds: AccurateCredentials): Promise<number> {
     const pada = new Date(), rows = await daftar(creds, "/purchase-payment/list.do", { fields: "id,number,transDate,totalPayment,bank,vendor" });
-    return ganti(kasBayar, "kas_bayar", rows.flatMap((r) => { const tanggal = keIso(r.transDate), nilai = r.totalPayment; return tanggal && typeof nilai === "number" ? [{ id: Number(r.id), nomor: teks(r, "number"), tanggal, akun: teks(r.bank, "no"), pemasok: teks(r.vendor, "name"), nilai: rapi(nilai), dibacaPada: pada }] : []; }), pada);
+    return ganti(kasBayar, "kas_bayar", rows.flatMap((r) => { const tanggal = keIso(r.transDate), nilai = r.totalPayment, nomor = teks(r, "number"); return tanggal && typeof nilai === "number" ? [{ id: Number(r.id), nomor, tanggal, akun: teks(r.bank, "no") || (/^(\d{4,})\./.exec(nomor)?.[1] ?? ""), pemasok: teks(r.vendor, "name"), nilai: rapi(nilai), dibacaPada: pada }] : []; }), pada);
 }
 
 const BACKEND = process.env.FASTAPI_BASE_URL || process.env.NEXT_PUBLIC_FASTAPI_BASE_URL || "http://localhost:8000";
-type Ajuan = { id: string; nomor: string; jenis: string; principal: string; tanggal: string; nilai: number; ditransfer: boolean; sppd: string; bayar_nomor: string };
+type Ajuan = { id: string; nomor: string; jenis: string; principal: string; tanggal: string; nilai: number; ditransfer: boolean; sppd: string; bayar_nomor: string; dibukukan?: boolean; muka?: boolean };
 export async function bacaAjuan(): Promise<number> {
     const pada = new Date(), sejak = tambahHari(hariIniWita(), -120);
     const r = await fetch(`${BACKEND}/payments/kas/pengajuan?sejak=${sejak}`, { headers: { "X-Cron-Secret": process.env.CRON_SECRET ?? "" }, cache: "no-store", signal: AbortSignal.timeout(20_000) });
     const d = await r.json().catch(() => null) as { ok?: boolean; pengajuan?: Ajuan[] } | null;
     if (!r.ok || d?.ok !== true || !Array.isArray(d.pengajuan)) throw new Error(`pengajuan pembayaran: HTTP ${r.status}`);
-    return ganti(kasAjuan, "kas_ajuan", d.pengajuan.filter((x) => x.id && x.tanggal && x.nilai >= 0).map(({ bayar_nomor, ...x }) => ({ ...x, nilai: rapi(x.nilai), bayarNomor: bayar_nomor, dibacaPada: pada })), pada);
+    return ganti(kasAjuan, "kas_ajuan", d.pengajuan.filter((x) => x.id && x.tanggal && x.nilai >= 0).map(({ bayar_nomor, ...x }) => ({ ...x, nilai: rapi(x.nilai), bayarNomor: bayar_nomor, dibukukan: x.dibukukan === true || bayar_nomor !== "", muka: x.muka === true, dibacaPada: pada })), pada);
 }
 
 /**

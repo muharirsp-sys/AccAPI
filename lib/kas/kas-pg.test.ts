@@ -43,7 +43,7 @@ const terima = async (t: string, nilai: number, isi: [number, number][], akun = 
     for (const [f, v] of isi) await q(`INSERT INTO kasir_pelunasan_faktur (database_id, pelunasan_id, faktur_id, nomor_faktur, invoice_payment) VALUES ('db', $1, $2, $4, $3)`, [id, f, v, `INV-${f}`]);
     return id;
 };
-const beli = (id: number, t: string, tempo: string, nilai: number, sisa: number, pemasok = "PT PEMASOK A") => ({ id, number: `LPB/${id}`, statusName: sisa > 0 ? "Belum Lunas" : "Lunas", totalAmount: nilai, primeOwing: sisa, transDate: dmy(t), dueDate: dmy(tempo), vendor: { name: pemasok, vendorNo: "V" }, description: "" });
+const beli = (id: number, t: string, tempo: string, nilai: number, sisa: number, pemasok = "PT PEMASOK ABADI") => ({ id, number: `LPB/${id}`, statusName: sisa > 0 ? "Belum Lunas" : "Lunas", totalAmount: nilai, primeOwing: sisa, transDate: dmy(t), dueDate: dmy(tempo), vendor: { name: pemasok, vendorNo: "V" }, description: "" });
 const saldo = (akun: string, tanggal: string, n: number, danaKhusus = 0, id = randomUUID()) => ({ id, akun, tanggal, saldo: n, danaKhusus, catatan: "" });
 const arus = async (n = 30) => ok(get("lihat", `bagian=arus&hari=${n}`));
 
@@ -92,10 +92,10 @@ before(async () => {
     [rute, cermin, ramal, jadwal] = [await import("../../app/api/kas/route.ts"), await import("./cermin.ts"), await import("./ramal.ts"), await import("./jadwal.ts")];
     daftar.set("glaccount", [{ id: 1, no: KAS, name: "Kas Besar", balance: 900_000 }, { id: 2, no: BCA, name: "Bank Contoh 1234567", balance: 77_000_000 }, { id: 3, no: DUA, name: "Bank Contoh 7654321", balance: -5 }, { id: 4, no: CEK, name: "Cek dan BG", balance: 9_000_000 }, { id: 5, no: "110199", name: "Bank Lama 1111111", balance: 1, suspended: true }]);
     daftar.set("purchase-invoice", [beli(1, hari(-40), hari(-10), 4_000_000, 4_000_000), beli(2, hari(-20), hari(10), 6_000_000, 6_000_000, "PT PEMASOK B"), beli(3, hari(-300), hari(-200), 9_000_000, 9_000_000), beli(4, hari(-30), hari(0), 2_000_000, 0), beli(5, hari(-15), hari(15), 1_500_000, 1_500_000)]);
-    daftar.set("purchase-payment", [{ id: 71, number: "110106.71", transDate: dmy(hari(-1)), totalPayment: 2_000_000, bank: { no: BCA }, vendor: { name: "PT PEMASOK A" } }]);
+    daftar.set("purchase-payment", [{ id: 71, number: "110106.71", transDate: dmy(hari(-1)), totalPayment: 2_000_000, bank: { no: BCA }, vendor: { name: "PT PEMASOK ABADI" } }]);
     pengajuan = [{ id: "a", nomor: "LPB/2", jenis: "LPB", principal: "PEMASOK B", tanggal: hari(5), nilai: 5_500_000, ditransfer: false, sppd: "001/X", bayar_nomor: "" }, { id: "b", nomor: "CBD/1", jenis: "CBD", principal: "PEMASOK C", tanggal: hari(3), nilai: 700_000, ditransfer: false, sppd: "002/X", bayar_nomor: "" },
-        { id: "c", nomor: "LPB/9", jenis: "LPB", principal: "PEMASOK D", tanggal: hari(-60), nilai: 800_000, ditransfer: false, sppd: "003/X", bayar_nomor: "" }, { id: "d", nomor: "LPB/5", jenis: "LPB", principal: "PEMASOK A", tanggal: hari(-1), nilai: 1_500_000, ditransfer: true, sppd: "004/X", bayar_nomor: "" },
-        { id: "e", nomor: "LPB/4", jenis: "LPB", principal: "PEMASOK A", tanggal: hari(-1), nilai: 2_000_000, ditransfer: true, sppd: "005/X", bayar_nomor: "110106.71" }];
+        { id: "c", nomor: "LPB/9", jenis: "LPB", principal: "PEMASOK D", tanggal: hari(-60), nilai: 800_000, ditransfer: false, sppd: "003/X", bayar_nomor: "" }, { id: "d", nomor: "LPB/5", jenis: "LPB", principal: "PEMASOK ABADI", tanggal: hari(-1), nilai: 1_500_000, ditransfer: true, sppd: "004/X", bayar_nomor: "" },
+        { id: "e", nomor: "LPB/4", jenis: "LPB", principal: "PEMASOK ABADI", tanggal: hari(-1), nilai: 2_000_000, ditransfer: true, sppd: "005/X", bayar_nomor: "110106.71" }];
 });
 after(async () => { if (!PG_URL) return; globalThis.fetch = fetchAsli; await (await import("../db.ts")).pool?.end?.(); await pool.end(); await admin.query(`DROP SCHEMA ${skema} CASCADE`); await admin.end(); });
 
@@ -166,17 +166,67 @@ test("arus kas: utang memakai tanggal pengajuan, tidak ada yang dihitung dua kal
     for (const [n, jumlah] of [[1, 1], [7, 7], [91, 13]] as const) assert.equal((await arus(n)).rows.length, jumlah);
     assert.ok([12, 13].includes((await arus(365)).rows.length));
 });
+test("SuPer AI: angkanya sama dengan layar, dan tanpa saldo tidak menyatakan cukup atau kurang", { skip }, async () => {
+    const { KERJA } = await import("../super-ai/keahlian.ts"), izin = new Set(["kas.lihat"]);
+    const tanya = () => KERJA.kas({ akun: { id: "u", nama: "U", peran: "Finance", role: "staff", izin }, tanya: "apakah kas cukup", nomor: [], halaman: "/kas-bank", kueri: new URLSearchParams(), kini: new Date() });
+    const rp = (n: number) => `Rp ${Math.round(n).toLocaleString("id-ID")}`, u = (await arus(30)).skenario[1], h = await tanya();
+    assert.equal(h.kalimat[0], `Uang yang bisa dipakai ${rp(10_000_000)}, menurut saldo yang sudah dikonfirmasi.`);
+    assert.ok(h.kalimat[1].startsWith(`Kas diperkirakan kurang ${rp(u.kurang.nilai)}`), h.kalimat[1]); assert.ok(h.kalimat[2].includes(rp(u.masuk)) && h.kalimat[2].includes(rp(u.keluar)));
+    assert.equal(h.fakta, undefined, "tidak ada yang dikirim ke AI"); assert.deepEqual(h.izin, ["kas.lihat"]); assert.ok(h.peringatan.some((x: string) => /pengeluaran rutin/.test(x)));
+    const { rows: [k] } = { rows: await q(`UPDATE kas_konfirmasi SET batal_nama = 'UJI', batal_pada = now() WHERE akun = $1 AND batal_pada IS NULL RETURNING id`, [KAS]) }, t = await tanya();
+    await q(`UPDATE kas_konfirmasi SET batal_nama = NULL, batal_pada = NULL WHERE id = $1`, [k.id]);
+    assert.match(t.kalimat[0], /belum bisa dijawab/); assert.ok(!t.kalimat.some((x: string) => /diperkirakan (kurang|cukup)/.test(x))); assert.ok(t.peringatan.some((x: string) => /belum dikonfirmasi/.test(x)));
+});
 test("pengeluaran rutin: masuk ke perkiraan, dan dua orang tidak saling menimpa", { skip }, async () => {
-    const id = randomUUID(), isi = { id, masuk: false, jenis: "gaji", keterangan: "Gaji bulanan", nominal: 2_000_000, mulai: hari(2), ulang: "bulanan", sampai: null, aktif: true };
+    const id = randomUUID(), isi = { id, masuk: false, jenis: "gaji", keterangan: "Gaji bulanan", akun: BCA, nominal: 2_000_000, mulai: hari(2), ulang: "bulanan", sampai: null, aktif: true };
     await ok(post("catat", "rencana", isi)); assert.equal((await ok(post("catat", "rencana", isi))).ulang, true);
     const { rencana: [r] } = await ok(get("lihat", "bagian=atur"));
     await tolak(post("dua", "rencana", { ...isi, nominal: 1, versi: "2020-01-01T00:00:00.000Z" }), 409, /diubah orang lain/);
     await tolak(post("catat", "rencana", { ...isi, nominal: 0, versi: r.versi }), 400, /nominal/);
     await tolak(post("catat", "rencana", { ...isi, sampai: hari(1), versi: r.versi }), 400, /tanggalnya/);
+    for (const akun of ["", CEK, "999999"]) await tolak(post("catat", "rencana", { ...isi, akun, versi: r.versi }), 400, /Pilih rekening/);
     const a = await arus(30);
     assert.deepEqual([a.rincian.rencana, a.adaRencana], [2_000_000, true]);
     await ok(post("catat", "rencana", { ...isi, aktif: false, versi: r.versi }));
     assert.equal((await arus(30)).rincian.rencana, 0);
+});
+test("pengeluaran rutin yang sudah lewat dihitung sejak rekeningnya sendiri dikonfirmasi", { skip }, async () => {
+    const lama = saldo(KAS, hari(-25), 1_000_000), gaji = { id: randomUUID(), masuk: false, jenis: "gaji", keterangan: "Gaji lewat", akun: BCA, nominal: 500_000, mulai: hari(-20), ulang: "sekali", sampai: null, aktif: true };
+    await q(`UPDATE kas_konfirmasi SET tanggal = $1 WHERE akun = $2 AND batal_pada IS NULL`, [lama.tanggal, KAS]);
+    await ok(post("catat", "rencana", gaji));
+    assert.equal((await arus(30)).rincian.rencana, 0, "sudah terpotong di saldo bank yang dikonfirmasi dua hari lalu");
+    const versi = async () => (await ok(get("lihat", "bagian=atur"))).rencana.find((r: { id: string }) => r.id === gaji.id).versi;
+    await ok(post("catat", "rencana", { ...gaji, akun: KAS, versi: await versi() }));
+    assert.equal((await arus(30)).rincian.rencana, 500_000, "kas fisik terakhir dihitung sebelum gaji itu dibayar");
+    assert.ok((await ok(get("lihat", "bagian=hari"))).tugas.some((t: { kunci: string }) => t.kunci === "beda"), "tanggal konfirmasi yang berbeda diberitahukan");
+    await ok(post("catat", "rencana", { ...gaji, akun: KAS, aktif: false, versi: await versi() }));
+    await q(`UPDATE kas_konfirmasi SET tanggal = $1 WHERE akun = $2 AND batal_pada IS NULL`, [HARI, KAS]);
+});
+test("bayar di muka: LPB yang sudah dibayar lewat CBD tidak dihitung dan tidak disuruh dibayar lagi", { skip }, async () => {
+    const awal = await arus(30), semula = pengajuan, faktur = daftar.get("purchase-invoice")!, bayar = daftar.get("purchase-payment")!;
+    daftar.set("purchase-invoice", [...faktur, beli(6, hari(-5), hari(2), 3_000_000, 3_000_000), beli(7, hari(-200), hari(-150), 4_000_000, 4_000_000), beli(8, hari(-40), hari(-5), 1_000_000, 0)]);
+    // LPB/6 dan LPB/7 dibayar di muka; CBD-nya ditransfer kemarin, belum dibukukan. LPB/8 ditutup sinkron lunas tanpa nomor pembayaran.
+    const umum = { jenis: "LPB", principal: "PEMASOK ABADI", sppd: "", bayar_nomor: "", dibukukan: false, muka: false };
+    pengajuan = [...semula, { ...umum, id: "m6", nomor: "LPB/6", tanggal: HARI, nilai: 3_000_000, ditransfer: false, muka: true }, { ...umum, id: "m7", nomor: "LPB/7", tanggal: HARI, nilai: 4_000_000, ditransfer: false, muka: true },
+        { ...umum, id: "k6", nomor: "CBD/6", jenis: "CBD", tanggal: hari(-1), nilai: 3_000_000, ditransfer: true }, { ...umum, id: "l8", nomor: "LPB/8", tanggal: hari(-1), nilai: 1_000_000, ditransfer: true, dibukukan: true }];
+    // Dibayar dan dibukukan hari ini: utangnya sudah hilang, uangnya tetap keluar hari ini.
+    daftar.set("purchase-payment", [...bayar, { id: 72, number: `${BCA}.72`, transDate: dmy(HARI), totalPayment: 250_000, vendor: { name: "PT PEMASOK ABADI" } }, { id: 73, number: `${CEK}.73`, transDate: dmy(HARI), totalPayment: 90_000, bank: { no: CEK }, vendor: { name: "PT PEMASOK ABADI" } }]);
+    await cermin.bacaUtang(creds); await cermin.bacaBayar(creds); await cermin.bacaAjuan();
+    const a = await arus(30), b = await ok(get("lihat", "bagian=bayar")), h = await ok(get("lihat", "bagian=hari")), p = Object.fromEntries(h.posisi.map((x: { kunci: string; nilai: number | null }) => [x.kunci, x.nilai]));
+    assert.equal(a.rincian.utang - awal.rincian.utang, 3_000_000 + 250_000, "CBD sekali, dan pembayaran hari ini; bukan LPB-nya, bukan akun yang tidak dihitung");
+    assert.deepEqual(a.utangLama, awal.utangLama); assert.ok(!b.rows.some((r: { nomor: string }) => ["LPB/6", "LPB/7", "LPB/8"].includes(r.nomor)));
+    assert.deepEqual([b.lama[0].nilai, b.ajuan.map((x: { id: string }) => x.id).sort()], [9_000_000, ["c", "d", "k6"]]);
+    assert.deepEqual([p.transfer, p.terjadwal, p.giro], [1_500_000 + 3_000_000, 6_200_000, null], "tanpa sambungan Accurate, giro belum diketahui, bukan nol");
+    const { temuan: [t] } = await ok(get("lihat", "bagian=telusur&cari=LPB/6")); assert.match(t.ujung, /dibayar di muka lewat CBD/); assert.equal(t.langkah.length, 1);
+    pengajuan = semula; daftar.set("purchase-invoice", faktur); daftar.set("purchase-payment", bayar);
+    await cermin.bacaUtang(creds); await cermin.bacaBayar(creds); await cermin.bacaAjuan();
+    assert.equal((await arus(30)).rincian.utang, awal.rincian.utang);
+});
+test("langkah: yang sudah lewat jatuh tempo tidak disebut bisa dimundurkan", { skip }, async () => {
+    const a = await arus(30), b = await ok(get("lihat", "bagian=bayar"));
+    assert.ok(b.rows.some((r: { tingkat: number; usul: string; semula: string }) => r.tingkat === 3 && r.usul > r.semula), "contohnya ada");
+    const mundur = a.langkah.find((x: { teks: string }) => x.teks.startsWith("Mundurkan")), bisa = b.rows.filter((r: { tingkat: number; usul: string; semula: string; takCukup: boolean }) => r.tingkat === 4 && r.usul > r.semula && !r.takCukup).reduce((n: number, r: { nilai: number }) => n + r.nilai, 0);
+    assert.equal(mundur?.nilai ?? 0, bisa);
 });
 test("urutan bayar: usulan digeser hanya bila kas belum cukup, yang lama dipisah", { skip }, async () => {
     const b = await ok(get("lihat", "bagian=bayar"));
@@ -206,7 +256,7 @@ test("mutasi: yang bernomor atau bernama dipasang sendiri, nominal sama saja han
     const f = await jual("C-CCC003-DA", hari(-20), 750_000, 0), g = await jual("C-DDD004-DA", hari(-20), 640_000, 0);
     L1 = await terima(hari(-3), 750_000, [[f, 750_000]]); L2 = await terima(hari(-3), 640_000, [[g, 640_000]]);
     await q(`UPDATE sales_invoice SET customer_name = 'TOKO MAJU SENTOSA' WHERE id = $1`, [f]); await q(`UPDATE sales_invoice SET customer_name = 'TOKO SINAR BAHAGIA' WHERE id = $1`, [g]);
-    const rows = koran([[hari(-3), "TRF DARI MAJU SENTOSA", 0, 750_000], [hari(-3), "TRSF E-BANKING CR", 0, 640_000], [hari(-2), "BIAYA ADM", 15_000, 0], [hari(-1), "TRF KE PEMASOK A SPPD 005/X", 2_000_000, 0], [hari(-1), "PINDAH BUKU", 300_000, 0]], 5_000_000);
+    const rows = koran([[hari(-3), "TRF DARI MAJU SENTOSA", 0, 750_000], [hari(-3), "TRSF E-BANKING CR", 0, 640_000], [hari(-2), "BIAYA ADM", 15_000, 0], [hari(-1), "TRF KE PEMASOK ABADI SPPD 005/X", 2_000_000, 0], [hari(-1), "PINDAH BUKU", 300_000, 0]], 5_000_000);
     await tolak(post("catat", "periksa_berkas", { akun: CEK, nama: "x", rows }), 400, /rekening banknya/);
     await tolak(post("catat", "periksa_berkas", { akun: BCA, nama: "x", rows: [["a", "b"]] }), 422, /tidak dikenali/);
     const p = await ok(post("catat", "periksa_berkas", { akun: BCA, nama: "koran.xlsx", rows }));
@@ -216,7 +266,7 @@ test("mutasi: yang bernomor atau bernama dipasang sendiri, nominal sama saja han
     assert.deepEqual([s.baru, s.terpasang, s.dikonfirmasi], [5, 3, true]);
     await tolak(post("catat", "simpan_berkas", { akun: BCA, nama: "koran.xlsx", rows, konfirmasi: true }), 409, /sudah tersimpan/);
     const pasang = await mutasi("pasang"), usulan = await mutasi("usulan"), asing = await mutasi("asing");
-    assert.deepEqual(pasang.map((m) => [m.ket, m.pasangan[0].jenis, m.pasangan[0].cara]).sort(), [["BIAYA ADM", "bank", "otomatis"], ["TRF DARI MAJU SENTOSA", "pelunasan", "otomatis"], ["TRF KE PEMASOK A SPPD 005/X", "pembayaran", "otomatis"]]);
+    assert.deepEqual(pasang.map((m) => [m.ket, m.pasangan[0].jenis, m.pasangan[0].cara]).sort(), [["BIAYA ADM", "bank", "otomatis"], ["TRF DARI MAJU SENTOSA", "pelunasan", "otomatis"], ["TRF KE PEMASOK ABADI SPPD 005/X", "pembayaran", "otomatis"]]);
     assert.deepEqual([usulan.map((m) => [m.ket, m.usulan!.pasang[0].rujukan]), asing.map((m) => m.ket)], [[["TRSF E-BANKING CR", String(L2)]], ["PINDAH BUKU"]]);
     const h = await ok(get("lihat", "bagian=hari")), b = h.akun.find((a: { akun: string }) => a.akun === BCA);
     assert.deepEqual([b.konfirmasi.sumber, b.kini, b.konfirmasi.tanggal], ["rekening_koran", 4_075_000, hari(-1)]);
@@ -247,7 +297,7 @@ test("mutasi: pindah antar rekening sendiri memasangkan kedua sisinya, dan melep
     assert.equal((await mutasi("pasang")).filter((x) => x.pasangan[0]?.jenis === "antarbank").length, 0);
 });
 test("berkas: yang bertumpuk hanya menambah baris baru, dan pembatalan melepas pasangan serta saldonya", { skip }, async () => {
-    const rows = koran([[hari(-1), "TRF KE PEMASOK A SPPD 005/X", 2_000_000, 0], [hari(-1), "PINDAH BUKU", 300_000, 0], [HARI, "BUNGA", 0, 1_000]], 6_375_000);
+    const rows = koran([[hari(-1), "TRF KE PEMASOK ABADI SPPD 005/X", 2_000_000, 0], [hari(-1), "PINDAH BUKU", 300_000, 0], [HARI, "BUNGA", 0, 1_000]], 6_375_000);
     assert.equal((await ok(post("catat", "simpan_berkas", { akun: BCA, nama: "lanjutan.xlsx", rows }))).baru, 1);
     const { rows: b } = await ok(get("lihat", "bagian=berkas")), pertama = b.find((x: { nama: string }) => x.nama === "koran.xlsx"), lanjutan = b.find((x: { nama: string }) => x.nama === "lanjutan.xlsx");
     await tolak(post("catat", "batal_berkas", { id: pertama.id, alasan: "" }), 400, /alasannya/);
@@ -255,7 +305,14 @@ test("berkas: yang bertumpuk hanya menambah baris baru, dan pembatalan melepas p
     await ok(post("catat", "batal_berkas", { id: lanjutan.id, alasan: "Salah rekening" })); await ok(post("catat", "batal_berkas", { id: pertama.id, alasan: "Salah rekening" }));
     assert.deepEqual((await q(`SELECT (SELECT count(*)::int FROM mutasi_bank WHERE aktif AND akun = $1) AS baris, (SELECT count(*)::int FROM mutasi_pasangan p JOIN mutasi_bank m ON m.id = p.mutasi_id WHERE p.batal_pada IS NULL AND m.akun = $1) AS pasangan`, [BCA]))[0], { baris: 0, pasangan: 0 });
     assert.equal((await ok(get("lihat", "bagian=hari"))).akun.find((a: { akun: string }) => a.akun === BCA).konfirmasi.sumber, "lihat_bank", "kembali ke konfirmasi sebelumnya");
-    assert.equal((await ok(post("catat", "simpan_berkas", { akun: BCA, nama: "ulang.xlsx", rows }))).baru, 3, "sesudah dibatalkan bisa diimpor lagi");
+    // Pencarian pasangan gagal sesudah berkasnya tersimpan: tidak dilaporkan sebagai gagal menyimpan.
+    await q(`ALTER TABLE kasir_setoran RENAME TO kasir_setoran_x`);
+    const lagi = await ok(post("catat", "simpan_berkas", { akun: BCA, nama: "ulang.xlsx", rows }));
+    await q(`ALTER TABLE kasir_setoran_x RENAME TO kasir_setoran`);
+    assert.deepEqual([lagi.baru, lagi.terpasang], [3, null], "sesudah dibatalkan bisa diimpor lagi");
+    const { cocokkanOtomatis } = await import("./mutasi-db.ts"); assert.ok(await cocokkanOtomatis() > 0);
+    // Ekspor bank yang sama tanpa kolom saldo tidak menggandakan mutasinya.
+    await tolak(post("catat", "simpan_berkas", { akun: BCA, nama: "tanpa-saldo.xlsx", rows: rows.map((r) => r.slice(0, 4)) }), 409, /sudah tersimpan/);
 });
 test("penerimaan, modal kerja, dan telusur", { skip }, async () => {
     const t = await ok(get("lihat", "bagian=terima")), a = t.rows[0];
@@ -264,7 +321,7 @@ test("penerimaan, modal kerja, dan telusur", { skip }, async () => {
     const o = await ok(get("lihat", "bagian=toko&kode=C-AAA001-DA"));
     assert.deepEqual([o.faktur.length, o.kebiasaan.umur, o.tagih], [2, 40, []]);
     await q(`INSERT INTO item (id, no, name, branch_id, suspended, quantity) VALUES (1, 'A', 'SABUN CONTOH', 1, false, 10)`);
-    await q(`INSERT INTO gudang_lpb (lpb_id, baris_id, nomor, tanggal, pemasok, divisi, gudang, item_no, nama, jumlah, harga, dibaca_pada, berubah_pada) VALUES (1, 1, 'LPB/1', $1, 'PT PEMASOK A', 'DIVISI A', 'GD01', 'A', 'SABUN CONTOH', 10, 5000, now(), now())`, [hari(-40)]);
+    await q(`INSERT INTO gudang_lpb (lpb_id, baris_id, nomor, tanggal, pemasok, divisi, gudang, item_no, nama, jumlah, harga, dibaca_pada, berubah_pada) VALUES (1, 1, 'LPB/1', $1, 'PT PEMASOK ABADI', 'DIVISI A', 'GD01', 'A', 'SABUN CONTOH', 10, 5000, now(), now())`, [hari(-40)]);
     assert.ok(await ramal.hitungModal(hari(-1)) > 0);
     const m = await ok(get("lihat", "bagian=modal")), d = m.rows.find((x: { divisi: string }) => x.divisi === "DIVISI A");
     assert.deepEqual([d.persediaan, d.piutang, d.utang], [50_000, 3_500_000, 5_500_000]);
@@ -275,7 +332,7 @@ test("penerimaan, modal kerja, dan telusur", { skip }, async () => {
 });
 test("jadwal: tanpa sesi Accurate yang lain tetap jalan, sekali sejam, dan perkiraan lama dilengkapi untuk dibandingkan", { skip }, async () => {
     await q(`INSERT INTO kasir_pelunasan_baca (database_id, tanggal, status, sebab, ditolak, mulai_pada, pemicu) VALUES ('db', $1, 'gagal', 'batas_laju', '[]', now() - interval '1 day', 'cron')`, [hari(-9)]);
-    assert.deepEqual(await jadwal.putaranKas(), []);
+    assert.deepEqual(await jadwal.putaranKas(Date.now(), async () => { throw new Error("sambungan Accurate putus"); }), [], "yang tidak butuh Accurate tetap jalan");
     // Empat minggu lalu toko uji belum pernah membayar, jadi belum ada yang bisa diperkirakan.
     assert.deepEqual((await q(`SELECT DISTINCT dasar::text AS d FROM kas_ramal ORDER BY 1`)).map((r) => r.d), [hari(-8), hari(-1)]);
     const { rows: [r] } = await pool.query(`SELECT value FROM app_setting WHERE key = 'kas_ramal'`); assert.equal(JSON.parse(r.value).dasar, hari(-1));

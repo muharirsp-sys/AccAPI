@@ -1,7 +1,7 @@
 /*
- * Tujuan: Isi 14 keahlian SuPer AI (P1.3): membaca data AccAPI yang SUDAH ada dengan izin dan cakupan akun yang bertanya, lalu menyusun kalimat. Semua angka dihitung di sini
+ * Tujuan: Isi 15 keahlian SuPer AI (P1.3): membaca data AccAPI yang SUDAH ada dengan izin dan cakupan akun yang bertanya, lalu menyusun kalimat. Semua angka dihitung di sini
  *   (Q1139), AI hanya menjelaskan `fakta` yang sudah disamarkan. Data yang tidak terbaca disebut tidak terbaca, bukan nol; data lama diberi peringatan.
- * Caller: ./asisten. Dependensi: lib/form-kontrol/{scope,beranda-sales,stok-db}, lib/kpi-sales-db, lib/kasus/{db,sumber}, lib/promo-persetujuan-db, lib/idempotency-summary,
+ * Caller: ./asisten. Dependensi: lib/form-kontrol/{scope,beranda-sales,stok-db}, lib/kpi-sales-db, lib/kasus/{db,sumber}, lib/promo-persetujuan-db, lib/kas/lihat, lib/idempotency-summary,
  *   lib/order-cabang, lib/pemulihan/db, lib/off-program-control/access, ./jelaskan. Main Functions: KERJA, tugasSaya, masihBerhak. Uji: ./super-ai-pg.test.ts.
  * Side Effects: SELECT saja. Tidak memanggil Accurate dan tidak punya jalur tulis.
  */
@@ -18,6 +18,8 @@ import { IZIN_KASUS, PRIORITAS, STATUS, perluDilihat, type Aktor } from "@/lib/k
 import { SUMBER } from "@/lib/kasus/sumber";
 import { daftarPengajuan, masaProgram } from "@/lib/promo-persetujuan-db";
 import { IZIN_LIHAT_PROMO } from "@/lib/promo-persetujuan";
+import { IZIN_KAS_SEMUA } from "@/lib/kas/aturan";
+import { arusKas, hariIniKas } from "@/lib/kas/lihat";
 import { ringkasanIdempotensi } from "@/lib/idempotency-summary";
 import { cakupanCabang, polaLike } from "@/lib/order-cabang";
 import { daftarPemulihan } from "@/lib/pemulihan/db";
@@ -289,6 +291,18 @@ async function kerjaPelunasan(k: Konteks): Promise<Hasil> {
     return h([...(r.uncertain.total ? [`${angka(r.uncertain.total)} pelunasan belum pasti masuk Accurate. Cocokkan dulu di Accurate; mengirim ulang bisa membuat pelunasan ganda.`] : []), ...(r.retryable ? [`${angka(r.retryable)} pelunasan gagal dan boleh dikirim lagi sesudah sebabnya dibetulkan.`] : [])], dasar);
 }
 
+/** Q111. Nominalnya dihitung di sini dan tidak pernah dikirim ke AI (tanpa `fakta`). Tanpa saldo yang dikonfirmasi, cukup atau kurangnya kas tidak dinyatakan. */
+async function kerjaKas(k: Konteks): Promise<Hasil> {
+    const hariIni = todayWita(k.kini), [d, a] = await Promise.all([hariIniKas(hariIni, k.akun.izin), arusKas(hariIni, 30)]), u = a.skenario.find((s) => s.kode === "utama")!, hati = a.skenario.find((s) => s.kode === "hati")!;
+    const kurang = u.kurang ? { x: u.kurang, ket: "" } : hati.kurang ? { x: hati.kurang, ket: "Bila penerimaan mundur 7 hari dan penjualan turun 10%, " } : null, lama = d.sumber.filter((s) => s.lama);
+    const cukup = kurang ? `${kurang.ket}${kurang.ket ? "kas" : "Kas"} diperkirakan kurang ${rupiah(kurang.x.nilai)} pada ${tanggal(kurang.x.pada)}, mulai ${tanggal(kurang.x.mulai)}.` : `Kas diperkirakan cukup sampai ${tanggal(a.sampai)}. Saldo terendahnya ${rupiah(u.terendah.saldo ?? 0)} pada ${tanggal(u.terendah.hari)}.`;
+    return h(d.tersedia === null ? ["Cukup atau kurangnya kas belum bisa dijawab karena saldo bank dan kas belum dikonfirmasi semuanya.", `Dalam 30 hari diperkirakan masuk ${rupiah(u.masuk)} dan keluar ${rupiah(u.keluar)}.`]
+        : [`Uang yang bisa dipakai ${rupiah(d.tersedia)}, menurut saldo yang sudah dikonfirmasi.`, cukup, `Dalam 30 hari diperkirakan masuk ${rupiah(u.masuk)} dan keluar ${rupiah(u.keluar)}.`], {
+        izin: izinDipakai(k.akun, IZIN_KAS_SEMUA), sumber: d.sumber.flatMap((s) => (s.pada ? [{ nama: s.nama, per: jamWita(new Date(s.pada)) }] : [])), tautan: [{ label: "Buka Kas dan Bank", href: "/kas-bank" }],
+        peringatan: [...(d.belum.length ? [`Saldo yang belum dikonfirmasi: ${d.belum.join(", ")}.`] : []), ...(a.adaRencana ? [] : ["Gaji, sewa, pajak, dan pengeluaran rutin lain belum diisi, jadi uang keluarnya masih terlalu kecil."]), ...(lama.length ? [`Belum diperbarui: ${lama.map((s) => s.nama).join(", ")}.`] : [])],
+        tabel: { kolom: ["Posisi", "Nilai"], baris: d.posisi.flatMap((p) => (p.nilai === null ? [] : [[p.nama, rupiah(p.nilai)]])) } });
+}
+
 async function kerjaGangguan(k: Konteks): Promise<Hasil> {
     const { insiden } = await daftarPemulihan(false), dasar = { sumber: [langsung("Catatan gangguan", k.kini)], tautan: [{ label: "Buka Cara Manual", href: "/pemulihan" }] };
     if (!insiden.length) return h(["Tidak ada gangguan yang sedang dicatat.", "Bila layar Anda tetap tidak jalan, muat ulang sekali, lalu laporkan ke Admin dengan nama layar dan jamnya."], dasar);
@@ -304,4 +318,4 @@ async function kerjaTugas(k: Konteks): Promise<Hasil> {
 }
 
 export const KERJA: Record<KodeKeahlian, (k: Konteks) => Promise<Hasil>> = { tugas: kerjaTugas, rute: kerjaRute, saran_order: kerjaSaranOrder, kinerja: kerjaKinerja, faktur: kerjaFaktur, order_tertahan: kerjaOrderTertahan, antrean: kerjaAntrean,
-    kasus: kerjaKasus, barang: kerjaBarang, pengajuan_off: kerjaPengajuanOff, klaim: kerjaKlaim, promo: kerjaPromo, pelunasan: kerjaPelunasan, gangguan: kerjaGangguan };
+    kasus: kerjaKasus, barang: kerjaBarang, pengajuan_off: kerjaPengajuanOff, klaim: kerjaKlaim, promo: kerjaPromo, pelunasan: kerjaPelunasan, kas: kerjaKas, gangguan: kerjaGangguan };

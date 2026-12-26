@@ -65,7 +65,7 @@ const TINDAKAN: Record<string, Tindakan> = {
     batal_berkas: { ...petugas, jalan: (b, a) => batalBerkas(nomor(b.id), b.alasan, a) },
     pasang: { ...petugas, jalan: (b, a) => pasangkan(b, a) },
     lepas: { ...petugas, jalan: (b, a) => lepaskan(nomor(b.mutasiId), a) },
-    rencana: { ...petugas, jalan: (b, a) => simpanRencana(b, a) },
+    rencana: { ...petugas, jalan: (b, a, h) => simpanRencana(b, h, a) },
     setelan: { boleh: (a) => a.atur, tolak: ATUR, jalan: (b, a) => simpanSetelan(b, a) },
 };
 

@@ -1,21 +1,23 @@
 /*
  * Tujuan: Mutasi bank (owner Q141, Q142, Q305, Q307, Q576), murni tanpa DB: membaca berkas rekening koran dari judul kolomnya, dan mencari pasangan tiap mutasi.
- *   Nominal yang sama saja TIDAK PERNAH memasangkan (Q142): harus ada nomor atau nama di keterangan bank. Tanpa itu hasilnya hanya usulan, dan mutasinya tetap belum teridentifikasi sampai Finance memutuskan.
+ *   Nominal yang sama saja TIDAK PERNAH memasangkan (Q142): harus ada nomor, atau nama dengan paling sedikit dua kata khas, di keterangan bank. Tanpa itu hasilnya hanya usulan, dan mutasinya tetap belum teridentifikasi sampai Finance memutuskan.
  * Caller: ./mutasi-db, app/(dashboard)/kas-bank (tipe dan label). Uji: ./mutasi.test.ts. Dependensi: tidak ada.
  * Main Functions: bacaAngka, bacaTanggal, uraiRekening, sidikBaris, buktiCalon, cocokkan. Side Effects: tidak ada.
  */
 export type Sel = string | number | boolean | Date | null | undefined;
 export type BarisMutasi = { tanggal: string; ket: string; /** Positif = masuk, negatif = keluar. */ nilai: number; saldo: number | null };
-export type Uraian = { baris: BarisMutasi[]; saldoAwal: number | null; saldoAkhir: number | null; /** Baris yang saldonya tidak menyambung dengan baris sebelumnya. */ putus: number; /** Baris bertanggal yang nilainya tidak terbaca. */ dilewati: number; terbalik: boolean };
+export type Uraian = { baris: BarisMutasi[]; saldoAwal: number | null; saldoAkhir: number | null; /** Baris yang saldonya tidak menyambung dengan baris sebelumnya. */ putus: number; /** Baris yang tanggal atau nilainya tidak terbaca, jadi tidak ikut. */ dilewati: number; /** Baris yang tanggalnya lebih awal dari baris sebelumnya: hari dan bulannya mungkin tertukar. */ mundur: number; terbalik: boolean };
 
 const bulat = (n: number) => Math.round(n * 100) / 100;
-/** "1.234.567,89", "1,234,567.89", "(500)", "500 DB", dan "Rp 5.000" -> angka. Selain itu null. */
+/** "1.234.567,89", "1,234,567.89", "(500)", "500 DB", "Rp 5.000", dan "5.000,-" -> angka. Selain itu null. */
 export function bacaAngka(v: Sel): number | null {
     if (typeof v === "number") return Number.isFinite(v) ? bulat(v) : null;
     if (typeof v !== "string") return null;
     let t = v.toUpperCase().replace(/RP\.?|IDR/g, "").replace(/\s+/g, "");
-    const debit = /(DB|DR|D)$/.test(t) || /^\(.*\)$/.test(t) || /^-|-$/.test(t);
-    t = t.replace(/(DB|CR|DR|D|K|C)$/, "").replace(/[()+-]/g, "");
+    const huruf = /(DB|DR|D)$/.test(t);
+    t = t.replace(/(DB|CR|DR|D|K|C)$/, "").replace(/[.,][-=]+(?=\)?$)/, ""); // ",-" = tanpa sen, bukan minus.
+    const debit = huruf || /^\(.*\)$/.test(t) || /^-|-$/.test(t);
+    t = t.replace(/[()+-]/g, "");
     if (!/^\d[\d.,]*$/.test(t)) return null;
     const titik = t.lastIndexOf("."), koma = t.lastIndexOf(","), pisah = Math.max(titik, koma), akhir = t.length - pisah - 1;
     // Pemisah terakhir = desimal bila diikuti 1-2 angka, atau bila kedua tanda dipakai; "1.234" dan "1,234" = ribuan.
@@ -23,15 +25,15 @@ export function bacaAngka(v: Sel): number | null {
     const n = Number(desimal ? `${t.slice(0, pisah).replace(/[.,]/g, "")}.${t.slice(pisah + 1)}` : t.replace(/[.,]/g, ""));
     return Number.isFinite(n) ? bulat(debit ? -n : n) : null;
 }
-const BULAN: Record<string, number> = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MEI: 5, MAY: 5, JUN: 6, JUL: 7, AGU: 8, AGS: 8, AUG: 8, SEP: 9, OKT: 10, OCT: 10, NOV: 11, DES: 12, DEC: 12 };
-/** Tanggal bank Indonesia (hari lebih dulu). `tahun` dipakai untuk "24/12" tanpa tahun. */
-export function bacaTanggal(v: Sel, tahun?: number): string | null {
+const BULAN: Record<string, number> = { JAN: 1, FEB: 2, PEB: 2, MAR: 3, MRT: 3, APR: 4, MEI: 5, MAY: 5, JUN: 6, JUL: 7, AGU: 8, AGS: 8, AGT: 8, AUG: 8, SEP: 9, OKT: 10, OCT: 10, NOV: 11, NOP: 11, DES: 12, DEC: 12 };
+/** Tanggal bank Indonesia (hari lebih dulu, kecuali `bulanDulu`). `tahun` dipakai untuk "24/12" tanpa tahun. */
+export function bacaTanggal(v: Sel, tahun?: number, bulanDulu = false): string | null {
     // ponytail: angka murni = nomor seri tanggal Excel 2000-2060.
     const d = v instanceof Date ? v : typeof v === "number" && v > 36_526 && v < 58_500 ? new Date(Math.round((Math.floor(v) - 25_569) * 86_400_000)) : null;
     if (d) return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
     if (typeof v !== "string") return null;
     const t = v.trim().toUpperCase(), iso = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(t), biasa = /^(\d{1,2})[-/. ]([A-Z]{3}[A-Z]*|\d{1,2})(?:[-/. ](\d{4}|\d{2}))?(?!\d)/.exec(t);
-    const [y, m, h] = iso ? [Number(iso[1]), Number(iso[2]), Number(iso[3])] : biasa ? [biasa[3] ? (biasa[3].length === 2 ? 2000 + Number(biasa[3]) : Number(biasa[3])) : tahun ?? 0, BULAN[biasa[2].slice(0, 3)] ?? Number(biasa[2]), Number(biasa[1])] : [0, 0, 0];
+    const [y, a, b] = iso ? [Number(iso[1]), Number(iso[2]), Number(iso[3])] : biasa ? [biasa[3] ? (biasa[3].length === 2 ? 2000 + Number(biasa[3]) : Number(biasa[3])) : tahun ?? 0, BULAN[biasa[2].slice(0, 3)] ?? Number(biasa[2]), Number(biasa[1])] : [0, 0, 0], [m, h] = bulanDulu && biasa && /^\d/.test(biasa[2]) ? [b, a] : [a, b];
     if (!y || !m || !h) return null;
     const x = new Date(Date.UTC(y, m - 1, h));
     return x.getUTCMonth() === m - 1 && x.getUTCDate() === h ? x.toISOString().slice(0, 10) : null;
@@ -58,14 +60,18 @@ export function uraiRekening(rows: readonly (readonly Sel[])[], tahun?: number):
     const di = rows.findIndex((r) => kepala(r) !== null);
     if (di < 0) return null;
     const m = kepala(rows[di])!, ambil = (r: readonly Sel[], k: Kolom) => { for (const [i, x] of m) if (x === k) return r[i]; return undefined; };
-    const baris: BarisMutasi[] = [];
+    const baris: BarisMutasi[] = [], isi = rows.slice(di + 1), terbaca = (b: boolean) => isi.filter((r) => bacaTanggal(ambil(r, "tanggal"), tahun, b) !== null).length;
+    // ponytail: bulan lebih dulu hanya dipakai bila terbukti dari tanggal di atas 12. Berkas yang semua tanggalnya 1-12 dibaca hari lebih dulu; rentangnya tampil di pratinjau.
+    const bulanDulu = terbaca(true) > terbaca(false);
     let dilewati = 0;
-    for (const r of rows.slice(di + 1)) {
-        const tanggal = bacaTanggal(ambil(r, "tanggal"), tahun), ket = [...m].filter(([, x]) => x === "ket").map(([i]) => String(r[i] ?? "").trim()).filter(Boolean).join(" ").replace(/\s+/g, " ");
+    for (const r of isi) {
+        const tanggal = bacaTanggal(ambil(r, "tanggal"), tahun, bulanDulu), ket = [...m].filter(([, x]) => x === "ket").map(([i]) => String(r[i] ?? "").trim()).filter(Boolean).join(" ").replace(/\s+/g, " ");
         const debit = bacaAngka(ambil(r, "debit")), kredit = bacaAngka(ambil(r, "kredit")), satu = bacaAngka(ambil(r, "nilai")), arah = judul(ambil(r, "arah")), saldo = bacaAngka(ambil(r, "saldo"));
         const nilai = debit !== null || kredit !== null ? Math.abs(kredit ?? 0) - Math.abs(debit ?? 0) : satu === null ? null : /^(D|DB|DR|DEBIT|DEBET|K?ELUAR)$/.test(arah) ? -Math.abs(satu) : /^(K|C|CR|KREDIT|CREDIT|MASUK)$/.test(arah) ? Math.abs(satu) : satu;
-        if (!tanggal) { // Sambungan keterangan di baris berikutnya; baris jumlah dan catatan kaki tidak punya mutasi sebelumnya yang masih terbuka.
-            if (ket && baris.length && !nilai && saldo === null && !/TOTAL|SALDO|BALANCE|HALAMAN|PAGE/i.test(r.map((x) => String(x ?? "")).join(" "))) baris[baris.length - 1].ket = `${baris[baris.length - 1].ket} ${ket}`.slice(0, 500);
+        if (!tanggal) { // Sambungan keterangan di baris berikutnya, baris jumlah, atau catatan kaki. Yang bernilai tetapi tanggalnya tidak terbaca dihitung, tidak dibuang diam-diam.
+            const rekap = /TOTAL|JUMLAH|SALDO|BALANCE|MUTASI|HALAMAN|PAGE/i.test(r.map((x) => String(x ?? "")).join(" "));
+            if (nilai && (!rekap || /\d/.test(String(ambil(r, "tanggal") ?? "")))) dilewati++;
+            else if (ket && baris.length && !nilai && saldo === null && !rekap) baris[baris.length - 1].ket = `${baris[baris.length - 1].ket} ${ket}`.slice(0, 500);
             continue;
         }
         if (!nilai) { if (!/SALDO|BALANCE/i.test(ket)) dilewati++; continue; }
@@ -75,12 +81,12 @@ export function uraiRekening(rows: readonly (readonly Sel[])[], tahun?: number):
     const putus = (b: readonly BarisMutasi[]) => b.reduce((n, x, i) => n + (i > 0 && x.saldo !== null && b[i - 1].saldo !== null && Math.abs(b[i - 1].saldo! + x.nilai - x.saldo) > 0.011 ? 1 : 0), 0);
     // Sebagian bank menulis yang terbaru di atas.
     const balik = [...baris].reverse(), terbalik = putus(balik) < putus(baris) || (putus(balik) === putus(baris) && baris[0].tanggal > baris[baris.length - 1].tanggal), urut = terbalik ? balik : baris, a = urut[0], z = urut[urut.length - 1];
-    return { baris: urut, putus: putus(urut), dilewati, terbalik, saldoAwal: a.saldo === null ? null : bulat(a.saldo - a.nilai), saldoAkhir: z.saldo };
+    return { baris: urut, putus: putus(urut), dilewati, mundur: urut.filter((x, i) => i > 0 && x.tanggal < urut[i - 1].tanggal).length, terbalik, saldoAwal: a.saldo === null ? null : bulat(a.saldo - a.nilai), saldoAkhir: z.saldo };
 }
-/** Pengenal tiap baris supaya berkas yang bertumpuk tidak tersimpan dua kali; dua mutasi yang persis sama dalam satu berkas tetap dua. */
+/** Pengenal tiap baris supaya berkas yang bertumpuk tidak tersimpan dua kali; dua mutasi yang persis sama dalam satu berkas tetap dua. Tanpa saldo, karena bank yang sama bisa mengekspor dengan atau tanpa kolom itu. */
 export function sidikBaris(baris: readonly BarisMutasi[]): string[] {
     const n = new Map<string, number>();
-    return baris.map((b) => { const k = [b.tanggal, b.nilai.toFixed(2), b.saldo === null ? "" : b.saldo.toFixed(2), b.ket.toUpperCase().replace(/\s+/g, " ")].join("|"), i = (n.get(k) ?? 0) + 1; n.set(k, i); return `${k}|${i}`; });
+    return baris.map((b) => { const k = [b.tanggal, b.nilai.toFixed(2), b.ket.toUpperCase().replace(/\s+/g, " ")].join("|"), i = (n.get(k) ?? 0) + 1; n.set(k, i); return `${k}|${i}`; });
 }
 
 // ---------------------------------------------------------------- pencocokan
@@ -92,20 +98,25 @@ export type Mutasi = { id: number; akun: string; tanggal: string; ket: string; n
 /** Dokumen yang belum punya mutasi bank. `nilai` = sisa yang belum terpasang, selalu positif; `masuk` = uang masuk. */
 export type Calon = { jenis: "pelunasan" | "pembayaran" | "setoran"; rujukan: string; masuk: boolean; /** null = rekeningnya tidak diketahui. */ akun: string | null; tanggal: string; nilai: number; nama: string; /** Toko atau pemasok: hanya milik satu pihak yang boleh digabung. */ pihak: string; nomor: readonly string[] };
 export type Pasang = { jenis: JenisPasangan; rujukan: string; nilai: number };
-export type Hasil = { mutasiId: number; pasang: Pasang[]; /** true = dipasang sendiri; false = usulan yang menunggu Finance. */ yakin: boolean; bukti: string };
+export type Hasil = { mutasiId: number; /** Kosong = beberapa dokumen sama kuatnya, Finance memilih sendiri. */ pasang: Pasang[]; /** true = dipasang sendiri; false = usulan yang menunggu Finance. */ yakin: boolean; bukti: string };
 const HARI = { sebelum: 7, sesudah: 14 }, MAKS_GABUNG = 14;
 const rapat = (t: string) => t.toUpperCase().replace(/[^A-Z0-9]/g, "");
 const UMUM = new Set(["TOKO", "PT", "CV", "UD", "TB", "TK", "PD", "MINI", "MARKET", "MINIMARKET", "SWALAYAN", "SUPERMARKET", "APOTEK", "KIOS", "WARUNG", "INDONESIA", "TBK", "DAN", "THE"]);
+/** Nama bank, kota, dan istilah transfer: sering tertulis di keterangan bank tanpa ada hubungannya dengan tokonya. */
+const BIASA = new Set(["BANK", "MANDIRI", "BCA", "BRI", "BNI", "BTN", "BSI", "PERMATA", "PANIN", "MAYBANK", "CIMB", "NIAGA", "DANAMON", "MEGA", "OCBC", "SINARMAS", "BUKOPIN", "MUAMALAT", "SULSELBAR", "TRANSFER", "KREDIT", "DEBIT", "ONLINE", "TUNAI", "SETOR", "SETORAN", "BAYAR", "PEMBAYARAN",
+    "MAKASSAR", "GOWA", "SUNGGUMINASA", "MAROS", "PANGKEP", "BARRU", "PAREPARE", "PINRANG", "SIDRAP", "ENREKANG", "TORAJA", "PALOPO", "LUWU", "BONE", "WATAMPONE", "SOPPENG", "WAJO", "SENGKANG", "SINJAI", "BULUKUMBA", "BANTAENG", "JENEPONTO", "TAKALAR", "SELAYAR", "MAMUJU", "POLEWALI", "MAJENE", "KENDARI", "PALU", "MANADO", "JAKARTA", "SURABAYA"]);
 const kata = (t: string) => t.toUpperCase().split(/[^A-Z0-9]+/).filter((x) => x.length >= 3 && !UMUM.has(x));
 type Kenal = { nomor: { asli: string; rapat: string }[]; kata: string[]; nama: string };
 const kenal = (c: Pick<Calon, "nomor" | "nama">): Kenal => ({ nomor: c.nomor.map((n) => ({ asli: n, rapat: rapat(n) })).filter((n) => n.rapat.length >= 6), kata: kata(c.nama), nama: c.nama.trim() });
 type Teks = { rapat: string; kata: ReadonlySet<string> };
 const bacaKet = (ket: string): Teks => ({ rapat: rapat(ket), kata: new Set(ket.toUpperCase().split(/[^A-Z0-9]+/)) });
-/** Yang menghubungkan keterangan bank dengan dokumen: nomornya tertulis, atau semua kata khas namanya tertulis (dua kata, atau satu kata yang panjang). */
-const bukti = (t: Teks, k: Kenal): string | null => {
+export type Bukti = { teks: string; /** false = hanya menjadi usulan. */ kuat: boolean };
+/** Yang menghubungkan keterangan bank dengan dokumen: nomornya tertulis, atau semua kata namanya tertulis. Nama yang kata khasnya hanya satu bisa milik orang lain, jadi hanya usulan. */
+const bukti = (t: Teks, k: Kenal): Bukti | null => {
     const no = k.nomor.find((n) => t.rapat.includes(n.rapat));
-    if (no) return `Nomor ${no.asli} tertulis di keterangan bank`;
-    return k.kata.length && (k.kata.length > 1 || k.kata[0].length >= 6) && k.kata.every((x) => t.kata.has(x)) ? `Nama ${k.nama} tertulis di keterangan bank` : null;
+    if (no) return { teks: `Nomor ${no.asli} tertulis di keterangan bank`, kuat: true };
+    if (!k.kata.length || (k.kata.length === 1 && k.kata[0].length < 6) || !k.kata.every((x) => t.kata.has(x))) return null;
+    return new Set(k.kata.filter((x) => !BIASA.has(x))).size > 1 ? { teks: `Nama ${k.nama} tertulis di keterangan bank`, kuat: true } : { teks: `Nama ${k.nama} mirip dengan keterangan bank, tetapi terlalu umum untuk dipastikan`, kuat: false };
 };
 export const buktiCalon = (ket: string, c: Pick<Calon, "nomor" | "nama">) => bukti(bacaKet(ket), kenal(c));
 /** "Bunga" dan "pajak" sendirian juga nama toko, jadi hanya diterima bila berdiri sendiri atau diikuti istilah bank. */
@@ -148,19 +159,19 @@ export function cocokkan(mutasi: readonly Mutasi[], calon: readonly Calon[]): Ha
     const sebagian = new Map<string, { c: Calon; bukti: string; m: Mutasi[] }>();
     for (const m of mutasi) {
         const n = Math.abs(m.nilai);
-        const t = bacaKet(m.ket), disebut = mungkin(m, t).map((c) => ({ c, b: bukti(t, ciri.get(c)!) })).filter((x): x is { c: Calon; b: string } => x.b !== null), pihak = [...new Set(disebut.map((x) => x.c.pihak))];
-        if (!disebut.length && BANK_SENDIRI.test(m.ket)) { jadi(m, [{ jenis: "bank", rujukan: "", nilai: n }], true, "Keterangan bank menyebut biaya, bunga, atau pajak"); continue; }
+        const t = bacaKet(m.ket), semua = mungkin(m, t).flatMap((c) => { const b = bukti(t, ciri.get(c)!); return b ? [{ c, b: b.teks, kuat: b.kuat }] : []; }), pasti = semua.filter((x) => x.kuat), kuat = pasti.length > 0, disebut = kuat ? pasti : semua, pihak = [...new Set(disebut.map((x) => x.c.pihak))];
+        if (!kuat && BANK_SENDIRI.test(m.ket)) { jadi(m, [{ jenis: "bank", rujukan: "", nilai: n }], true, "Keterangan bank menyebut biaya, bunga, atau pajak"); continue; }
         const satu = disebut.filter((x) => sama(x.c.nilai, n));
-        if (satu.length === 1) { jadi(m, dariCalon([satu[0].c]), true, satu[0].b); continue; }
-        if (satu.length > 1) { jadi(m, dariCalon([satu[0].c]), false, `${satu.length} dokumen bernilai sama, pilih yang benar`); continue; }
+        if (satu.length === 1) { jadi(m, dariCalon([satu[0].c]), kuat, satu[0].b); continue; }
+        if (satu.length > 1) { jadi(m, [], false, `${satu.length} dokumen bernilai sama, pilih yang benar`); continue; }
         for (const p of pihak) {
             const milik = disebut.filter((x) => x.c.pihak === p), c = milik.map((x) => x.c), jumlah = c.reduce((t, x) => t + x.nilai, 0);
-            if (sama(jumlah, n)) { jadi(m, dariCalon(c), pihak.length === 1, milik[0].b); break; }
+            if (sama(jumlah, n)) { jadi(m, dariCalon(c), kuat && pihak.length === 1, milik[0].b); break; }
             const g = c.length <= MAKS_GABUNG && jumlah > n ? gabungan(c, n) : [];
-            if (g.length) { jadi(m, dariCalon(g[0]), g.length === 1 && pihak.length === 1, g.length === 1 ? milik[0].b : "Ada beberapa gabungan dokumen yang jumlahnya sama, pilih yang benar"); break; }
+            if (g.length) { jadi(m, g.length === 1 ? dariCalon(g[0]) : [], kuat && g.length === 1 && pihak.length === 1, g.length === 1 ? milik[0].b : "Ada beberapa gabungan dokumen yang jumlahnya sama, pilih yang benar"); break; }
         }
         if (hasil.has(m.id)) continue;
-        if (disebut.length === 1 && disebut[0].c.nilai > n) { const k = disebut[0].c.jenis + disebut[0].c.rujukan, s = sebagian.get(k) ?? { c: disebut[0].c, bukti: disebut[0].b, m: [] }; s.m.push(m); sebagian.set(k, s); }
+        if (kuat && disebut.length === 1 && disebut[0].c.nilai > n) { const k = disebut[0].c.jenis + disebut[0].c.rujukan, s = sebagian.get(k) ?? { c: disebut[0].c, bukti: disebut[0].b, m: [] }; s.m.push(m); sebagian.set(k, s); }
         if (m.nilai > 0 && TUNAI.test(m.ket)) { const s = senilai(m).filter((c) => c.jenis === "setoran"); if (s.length === 1) jadi(m, dariCalon(s), false, "Setoran tunai bernilai sama dengan setoran Kasir"); }
     }
     for (const s of sebagian.values()) if (s.m.length > 1 && sama(s.m.reduce((t, x) => t + Math.abs(x.nilai), 0), s.c.nilai)) for (const m of s.m) jadi(m, [{ jenis: s.c.jenis, rujukan: s.c.rujukan, nilai: Math.abs(m.nilai) }], true, `${s.bukti}; ${s.m.length} transfer untuk satu dokumen`);

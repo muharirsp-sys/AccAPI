@@ -1,5 +1,6 @@
 """Tujuan: Self-check GET /payments/kas/pengajuan (layar Kas dan Bank, 0080): hanya X-Cron-Secret yang benar; belum ditransfer selalu ikut berapa pun umurnya,
-  sudah ditransfer hanya sejak tanggal yang diminta; LPB yang dibayar di muka lewat CBD dan yang belum diajukan tidak ikut; nilai = yang dibayar, bukan nilai faktur.
+  sudah ditransfer hanya sejak tanggal yang diminta; LPB yang dibayar di muka (terhubung ke CBD yang masih berlaku, atau bertanda CBD) ditandai `muka` sampai lunas; yang ditutup sinkron lunas
+  tanpa nomor pembayaran tetap `dibukukan`; yang belum diajukan tidak ikut; nilai = yang dibayar, bukan nilai faktur.
 Caller: `python test_kas_pengajuan.py` via run_checks.py. Dependensi: shared, routers.payments. Main Functions: main. Side Effects: file sementara di direktori temp saja."""
 import json
 import os
@@ -30,9 +31,15 @@ def rec(no, status, tanggal, **extra):
 
 def main():
     db = {"lpb": {"A": rec("LPB/A", "Belum Transfer", "2026-12-20"), "LAMA": rec("LPB/LAMA", "Belum Transfer", "2026-02-01"),
-                  "T": rec("LPB/T", "Sudah Transfer", "2026-12-02", transfer_date="2026-12-03", accurate_purchase_payment_number="110109.1", sppd_no="001/XII/2026"),
+                  "T": rec("LPB/T", "Sudah Transfer", "2026-12-02", transfer_date="2026-12-03", accurate_purchase_payment_number="110109.1", accurate_post_status="posted", sppd_no="001/XII/2026"),
                   "TUA": rec("LPB/TUA", "Sudah Transfer", "2026-01-02"), "CBD1": rec("", "Belum Transfer", "2026-12-21", tipe_pengajuan="CBD", nilai_pembayaran=500),
-                  "MUKA": rec("LPB/MUKA", "Belum Transfer", "2026-12-20", cbd_submission_id="X"), "BARU": rec("LPB/BARU", "", "", submitted_at=""), "ULANG": rec("LPB/ULANG", "Ajukan Ulang", "2026-12-20")},
+                  "CBDULANG": rec("", "Ajukan Ulang", "2026-12-21", tipe_pengajuan="CBD", submission_id="U"),
+                  "MUKA": rec("LPB/MUKA", "", "", submitted_at="", submission_id="", cbd_submission_id="S", cbd_principle="PT UJI", accurate_status="belum_lunas"),
+                  "MUKALUNAS": rec("LPB/MUKALUNAS", "", "", submitted_at="", submission_id="", cbd_submission_id="S", cbd_principle="PT UJI", accurate_status="lunas"),
+                  "MUKABATAL": rec("LPB/MUKABATAL", "", "", submitted_at="", submission_id="", cbd_submission_id="U", cbd_principle="PT UJI", accurate_status="belum_lunas"),
+                  "TANDA": rec("LPB/TANDA", "Belum Transfer", "2026-12-20", accurate_cbd="CBD TGL 1 DES", accurate_status="belum_lunas"),
+                  "TUTUP": rec("LPB/TUTUP", "Sudah Transfer", "2026-12-02", accurate_status="lunas", accurate_post_status="posted", accurate_post_source="lunas_di_accurate"),
+                  "TANGAN": rec("LPB/TANGAN", "Sudah Transfer", "2026-12-02", accurate_status="lunas"), "TRF": rec("LPB/TRF", "Sudah Transfer", "2026-12-02", accurate_status="belum_lunas"), "BARU": rec("LPB/BARU", "", "", submitted_at=""), "ULANG": rec("LPB/ULANG", "Ajukan Ulang", "2026-12-20")},
           "submissions": {}, "drafts": {}}
     with open(DB_PATH, "w", encoding="utf-8") as f:
         json.dump(db, f)
@@ -42,8 +49,10 @@ def main():
     r = client.get(url, headers=kunci)
     assert r.status_code == 200, r.text
     h = {x["id"]: x for x in r.json()["pengajuan"]}
-    assert sorted(h) == ["A", "CBD1", "LAMA", "T"], sorted(h)
-    assert h["A"] == {"id": "A", "nomor": "LPB/A", "jenis": "LPB", "principal": "PT UJI", "tanggal": "2026-12-20", "nilai": 900.0, "ditransfer": False, "sppd": "", "bayar_nomor": ""}, h["A"]
+    assert sorted(h) == ["A", "CBD1", "LAMA", "MUKA", "T", "TANDA", "TANGAN", "TRF", "TUTUP"], sorted(h)
+    assert sorted(k for k, x in h.items() if x["muka"]) == ["MUKA", "TANDA"] and h["MUKA"]["nomor"] == "LPB/MUKA"
+    assert sorted(k for k, x in h.items() if x["dibukukan"]) == ["T", "TANGAN", "TUTUP"], "TRF sudah ditransfer tetapi belum dibukukan"
+    assert h["A"] == {"id": "A", "nomor": "LPB/A", "jenis": "LPB", "principal": "PT UJI", "tanggal": "2026-12-20", "nilai": 900.0, "ditransfer": False, "sppd": "", "bayar_nomor": "", "dibukukan": False, "muka": False}, h["A"]
     assert (h["T"]["tanggal"], h["T"]["ditransfer"], h["T"]["bayar_nomor"], h["T"]["sppd"]) == ("2026-12-03", True, "110109.1", "001/XII/2026")
     assert (h["CBD1"]["jenis"], h["CBD1"]["nomor"], h["CBD1"]["nilai"]) == ("CBD", "INV-", 500.0)
     os.environ["CRON_SECRET"] = ""

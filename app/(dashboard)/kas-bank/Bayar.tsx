@@ -37,8 +37,8 @@ export default function Bayar({ onBuka }: Dasar) {
                     empty={{ title: pemasok || tingkat ? "Tidak ada yang cocok" : "Tidak ada yang harus dibayar", message: pemasok || tingkat ? "Coba pilihan lain." : "Belum ada faktur pembelian yang jatuh sampai 30 hari ke depan." }} />
                 {s.lagi}
             </Section>
-            {buku.length > 0 && <Ajuan judul="Sudah ditransfer, belum dibukukan" ket="Buat pembayarannya di Accurate supaya utangnya berkurang" rows={buku} />}
-            {lama.length > 0 && <Ajuan judul="Pengajuan lama belum ditransfer" ket="Tidak ikut perkiraan. Tandai sudah ditransfer atau batalkan di layar Pembayaran" rows={lama} />}
+            {buku.length > 0 && <Ajuan judul="Sudah ditransfer, belum dibukukan" ket="Buat pembayarannya di Accurate supaya utangnya berkurang. Bayar di muka menunggu barangnya datang" rows={buku} />}
+            {lama.length > 0 && <Ajuan judul="Pengajuan lama belum ditransfer" ket="LPB-nya tetap dihitung menurut jatuh tempo, yang lain tidak ikut perkiraan. Tandai sudah ditransfer atau batalkan di layar Pembayaran" rows={lama} />}
             {d.lama.length > 0 && <Section title="Faktur pembelian lama belum lunas" subtitle={`Lewat lebih dari ${BATAS.utangLama} hari, tidak ikut perkiraan. Periksa apakah pembayarannya belum dibukukan`}>
                 <ResponsiveTable title="Pemasok" count={d.lama.length} rows={d.lama} rowKey={(r) => r.pemasok}
                     columns={[{ key: "p", header: "Pemasok", cell: (r) => r.pemasok }, { key: "n", header: "Faktur", align: "end", cell: (r) => angka(r.n) }, { key: "v", header: "Nilai", align: "end", cell: (r) => rupiah(r.nilai) }, { key: "t", header: "Jatuh tempo tertua", cell: (r) => tanggalWita(r.tertua) }]}

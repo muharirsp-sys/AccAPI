@@ -29,8 +29,8 @@ export default function Mutasi({ hak, kabar, jaga, akun }: Dasar & { akun: reado
         setSibuk(0);
     }
     const aksi = (m: BarisMutasiIni) => !hak.catat ? null : m.pasangan.length ? <Button variant="tertiary" onClick={() => setLepas(m)}>Lepaskan</Button>
-        : <span className="fi-btnrow">{m.usulan && <Button busy={sibuk === m.id} disabled={sibuk > 0} disabledReason="Sedang menyimpan" onClick={() => void terima(m)}>Terima usulan</Button>}<Button variant="tertiary" onClick={() => setPilih(m)}>Pilih dokumen</Button></span>;
-    const milik = (m: BarisMutasiIni) => m.pasangan.length ? m.pasangan.map((p) => `${JENIS_PASANGAN[p.jenis]}${p.judul ? ` ${p.judul}` : ""}${m.pasangan.length > 1 ? ` (${rupiah(p.nilai)})` : ""}`).join("; ") : m.usulan ? m.usulan.pasang.map((p) => `${JENIS_PASANGAN[p.jenis]} ${p.judul}`).join("; ") : "Belum diketahui";
+        : <span className="fi-btnrow">{m.usulan && m.usulan.pasang.length > 0 && <Button busy={sibuk === m.id} disabled={sibuk > 0} disabledReason="Sedang menyimpan" onClick={() => void terima(m)}>Terima usulan</Button>}<Button variant="tertiary" onClick={() => setPilih(m)}>Pilih dokumen</Button></span>;
+    const milik = (m: BarisMutasiIni) => m.pasangan.length ? m.pasangan.map((p) => `${JENIS_PASANGAN[p.jenis]}${p.judul ? ` ${p.judul}` : ""}${m.pasangan.length > 1 ? ` (${rupiah(p.nilai)})` : ""}`).join("; ") : m.usulan ? !m.usulan.pasang.length ? "Beberapa dokumen cocok" : m.usulan.pasang.map((p) => `${JENIS_PASANGAN[p.jenis]} ${p.judul}`).join("; ") : "Belum diketahui";
     const bukti = (m: BarisMutasiIni) => m.pasangan.length ? `${m.pasangan[0].bukti}. ${m.pasangan[0].cara === "otomatis" ? "Dipasang otomatis" : `Dipasang ${m.pasangan[0].olehNama}`}` : m.usulan?.bukti ?? "";
     return (
         <div className="grid gap-4">
@@ -56,7 +56,7 @@ export default function Mutasi({ hak, kabar, jaga, akun }: Dasar & { akun: reado
 }
 
 // ---------------------------------------------------------------- impor
-type Periksa = { jumlah: number; baru: number; dari: string; sampai: string; masuk: number; keluar: number; saldoAwal: number | null; saldoAkhir: number | null; putus: number; dilewati: number; contoh: BarisMutasi[]; buku: number };
+type Periksa = { jumlah: number; baru: number; dari: string; sampai: string; masuk: number; keluar: number; saldoAwal: number | null; saldoAkhir: number | null; putus: number; dilewati: number; mundur: number; contoh: BarisMutasi[]; buku: number };
 /** Lembar dengan baris terbanyak. CSV dibaca sebagai teks supaya 03/04 tidak dibalik menjadi 4 Maret. */
 async function bacaLembar(berkas: File): Promise<unknown[][]> {
     const XLSX = await import("xlsx"), wb = XLSX.read(await berkas.arrayBuffer(), { type: "array", raw: /\.(csv|txt)$/i.test(berkas.name) });
@@ -64,7 +64,7 @@ async function bacaLembar(berkas: File): Promise<unknown[][]> {
 }
 function Impor({ bank, jaga, onTutup, onJadi }: { bank: readonly AkunIni[]; jaga: Dasar["jaga"]; onTutup: () => void; onJadi: (t: string) => void }) {
     const [akun, setAkun] = useState(bank.length === 1 ? bank[0].akun : ""), [berkas, setBerkas] = useState<{ nama: string; rows: unknown[][] } | null>(null), [p, setP] = useState<Periksa | null>(null), [salah, setSalah] = useState(""), [sibuk, setSibuk] = useState(false), [pakai, setPakai] = useState(true);
-    const sambung = p !== null && p.saldoAkhir !== null && p.putus === 0 && p.dilewati === 0;
+    const sambung = p !== null && p.saldoAkhir !== null && p.putus === 0 && p.dilewati === 0 && p.mundur === 0;
     async function periksa(a: string, b: typeof berkas) {
         setP(null); setSalah("");
         if (!a || !b) return;
@@ -81,12 +81,13 @@ function Impor({ bank, jaga, onTutup, onJadi }: { bank: readonly AkunIni[]; jaga
     return (
         <DialogIsian jaga={jaga} terisi={berkas !== null} open onClose={onTutup} title="Impor rekening koran" description="Excel atau CSV dari internet banking. Mutasi yang sudah pernah masuk tidak digandakan." confirmLabel="Simpan mutasi" confirmDisabled={!akun ? "Pilih rekeningnya" : !berkas ? "Pilih berkasnya" : sibuk ? "Sedang memeriksa berkas" : !p ? "Berkasnya belum bisa dipakai" : !p.baru ? "Semua mutasi di berkas ini sudah tersimpan" : undefined}
             facts={p ? [["Tanggal", rentang(p.dari, p.sampai)], ["Mutasi baru", `${angka(p.baru)} dari ${angka(p.jumlah)}`], ["Uang masuk", rupiah(p.masuk)], ["Uang keluar", rupiah(p.keluar)], ["Saldo akhir di berkas", p.saldoAkhir === null ? "Tidak ada" : rupiah(p.saldoAkhir)], ["Saldo buku Accurate sekarang", rupiah(p.buku)]] : undefined}
-            onConfirm={async () => { const h = await tindak("simpan_berkas", { akun, nama: berkas!.nama, rows: berkas!.rows, konfirmasi: sambung && pakai }); onJadi(`${angka(Number(h.baru))} mutasi tersimpan, ${angka(Number(h.terpasang))} langsung terpasang.${h.dikonfirmasi ? " Saldonya dikonfirmasi." : ""}`); }}>
+            onConfirm={async () => { const h = await tindak("simpan_berkas", { akun, nama: berkas!.nama, rows: berkas!.rows, konfirmasi: sambung && pakai }); onJadi(`${angka(Number(h.baru))} mutasi tersimpan. ${h.terpasang === null ? "Pasangannya belum sempat dicari, dan dicoba lagi paling lama satu jam." : `${angka(Number(h.terpasang))} langsung terpasang.`}${h.dikonfirmasi ? " Saldonya dikonfirmasi." : ""}`); }}>
             <Isian><FormField label="Rekening" required>{(a) => <select {...a} className="fi-input" value={akun} onChange={(e) => { setAkun(e.target.value); void periksa(e.target.value, berkas); }}><option value="">Pilih rekening</option>{bank.map((b) => <option key={b.akun} value={b.akun}>{b.nama}</option>)}</select>}</FormField>
                 <FormField label="Berkas" required>{(a) => <input {...a} type="file" accept=".xlsx,.xls,.csv" className="fi-input" onChange={(e) => void ambil(e.target.files?.[0])} />}</FormField></Isian>
             <div role="status">{sibuk && <span className="fi-small fi-muted">Memeriksa berkas...</span>}</div>
             {salah && <MessageStrip tone="neg" title="Berkasnya belum bisa dipakai.">{salah}</MessageStrip>}
-            {p && p.dilewati > 0 && <MessageStrip tone="warn" title={`${angka(p.dilewati)} baris tidak terbaca.`}>Nilainya bukan angka. Periksa baris itu di berkasnya sebelum menyimpan.</MessageStrip>}
+            {p && p.dilewati > 0 && <MessageStrip tone="warn" title={`${angka(p.dilewati)} baris tidak terbaca.`}>Tanggal atau nilainya tidak dikenali, jadi baris itu tidak ikut tersimpan. Betulkan di berkasnya, lalu pilih lagi. Saldo akhirnya tidak dipakai sebagai konfirmasi.</MessageStrip>}
+            {p && p.mundur > 0 && <MessageStrip tone="warn" title={`Tanggal tidak berurutan di ${angka(p.mundur)} baris.`}>Hari dan bulannya mungkin tertukar. Periksa tanggalnya di berkas sebelum menyimpan. Saldo akhirnya tidak dipakai sebagai konfirmasi.</MessageStrip>}
             {p && p.putus > 0 && <MessageStrip tone="warn" title={`Saldo tidak menyambung di ${angka(p.putus)} baris.`}>Mungkin ada mutasi yang hilang dari berkas. Saldo akhirnya tidak dipakai sebagai konfirmasi.</MessageStrip>}
             {p && <div><h3 className="fi-small fi-muted" style={{ margin: 0 }}>Baris pertama, pastikan arahnya benar</h3><DaftarNilai label="Baris pertama" items={p.contoh.slice(0, 4).map((x, i) => ({ key: String(i), nama: x.ket, ket: tanggalWita(x.tanggal), nilai: arah(x.nilai) }))} /></div>}
             {sambung && <label className="fi-check"><input type="checkbox" checked={pakai} onChange={(e) => setPakai(e.target.checked)} /> Pakai saldo akhirnya sebagai saldo yang dikonfirmasi</label>}

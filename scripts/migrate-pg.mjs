@@ -3783,6 +3783,8 @@ DO $pt$ BEGIN
           ditransfer  boolean NOT NULL,
           sppd        text NOT NULL DEFAULT '',
           bayar_nomor text NOT NULL DEFAULT '',
+          dibukukan   boolean NOT NULL DEFAULT false,
+          muka        boolean NOT NULL DEFAULT false,
           dibaca_pada timestamptz NOT NULL
       );
       CREATE TABLE IF NOT EXISTS kas_kebiasaan (
@@ -3892,6 +3894,7 @@ DO $pt$ BEGIN
           masuk       boolean NOT NULL,
           jenis       text NOT NULL,
           keterangan  text NOT NULL,
+          akun        text NOT NULL,
           nominal     numeric(18,2) NOT NULL,
           mulai       date NOT NULL,
           ulang       text NOT NULL,
@@ -3901,7 +3904,7 @@ DO $pt$ BEGIN
           dibuat_pada timestamptz NOT NULL,
           diubah_nama text NOT NULL,
           diubah_pada timestamptz NOT NULL,
-          CONSTRAINT kas_rencana_isi CHECK (jenis IN ('gaji', 'operasional', 'distribusi', 'sewa', 'pajak', 'cicilan', 'lain') AND btrim(keterangan) <> '' AND nominal > 0 AND ulang IN ('sekali', 'mingguan', 'bulanan') AND (sampai IS NULL OR sampai >= mulai))
+          CONSTRAINT kas_rencana_isi CHECK (jenis IN ('gaji', 'operasional', 'distribusi', 'sewa', 'pajak', 'cicilan', 'lain') AND btrim(keterangan) <> '' AND btrim(akun) <> '' AND nominal > 0 AND ulang IN ('sekali', 'mingguan', 'bulanan') AND (sampai IS NULL OR sampai >= mulai))
       );
       DO $kas$ BEGIN
         IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'accapi_app') THEN

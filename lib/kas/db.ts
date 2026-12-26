@@ -74,9 +74,9 @@ export async function muatAkun(hariIni: string, setelan: Setelan): Promise<AkunI
     });
 }
 /** Uang yang boleh dipakai pada awal hari ini, tanpa dana khusus. null selama masih ada akun yang dihitung tetapi belum dikonfirmasi. */
-export function saldoAwal(akun: readonly AkunIni[]): { saldo: number | null; khusus: number; belum: string[]; /** Tanggal konfirmasi tertua: biaya rutin sesudahnya belum terpotong. */ sejak: string | null } {
-    const hitung = akun.filter((a) => a.jenis !== "tidak"), belum = hitung.filter((a) => a.kini === null).map((a) => a.nama), khusus = hitung.reduce((t, a) => t + (a.konfirmasi?.danaKhusus ?? 0), 0);
-    return { khusus, belum, saldo: hitung.length && !belum.length ? hitung.reduce((t, a) => t + a.kini!, 0) - khusus : null, sejak: hitung.length && !belum.length ? hitung.reduce((t, a) => (a.konfirmasi!.tanggal < t ? a.konfirmasi!.tanggal : t), "9999") : null };
+export function saldoAwal(akun: readonly AkunIni[]): { saldo: number | null; khusus: number; belum: string[]; /** Tanggal konfirmasi bank yang tertua: transfer sesudahnya mungkin belum terpotong. */ sejak: string | null; /** Dikonfirmasi pada tanggal yang berbeda-beda. */ beda: boolean } {
+    const hitung = akun.filter((a) => a.jenis !== "tidak"), belum = hitung.filter((a) => a.kini === null).map((a) => a.nama), khusus = hitung.reduce((t, a) => t + (a.konfirmasi?.danaKhusus ?? 0), 0), bank = hitung.filter((a) => a.jenis === "bank"), lengkap = hitung.length > 0 && !belum.length;
+    return { khusus, belum, saldo: lengkap ? hitung.reduce((t, a) => t + a.kini!, 0) - khusus : null, sejak: lengkap && bank.length ? bank.reduce((t, a) => (a.konfirmasi!.tanggal < t ? a.konfirmasi!.tanggal : t), "9999") : null, beda: lengkap && new Set(hitung.map((a) => a.konfirmasi!.tanggal)).size > 1 };
 }
 
 type IsiKonfirmasi = { id: string; akun: string; tanggal: string; saldo: number; danaKhusus: number; sumber: SumberSaldo; catatan: string; berkasId: number | null };
@@ -112,16 +112,17 @@ export async function batalKonfirmasi(id: string, a: Aktor): Promise<object | To
 export const riwayatKonfirmasi = (akun: string) => baris<Konfirmasi & { batalNama: string | null }>(sql`SELECT ${KONFIRMASI}, batal_nama AS "batalNama" FROM kas_konfirmasi WHERE akun = ${akun} ORDER BY tanggal DESC, batal_pada IS NOT NULL, pada DESC LIMIT 30`);
 
 // ---------------------------------------------------------------- pengeluaran rutin dan penerimaan lain
-export type BarisRencana = { id: string; masuk: boolean; jenis: keyof typeof JENIS_RENCANA; keterangan: string; nominal: number; mulai: string; ulang: keyof typeof ULANG; sampai: string | null; aktif: boolean; diubahNama: string; versi: string };
+export type BarisRencana = { id: string; masuk: boolean; jenis: keyof typeof JENIS_RENCANA; keterangan: string; akun: string; nominal: number; mulai: string; ulang: keyof typeof ULANG; sampai: string | null; aktif: boolean; diubahNama: string; versi: string };
 export const daftarRencana = async (): Promise<BarisRencana[]> => (await db.select().from(kasRencana).orderBy(kasRencana.masuk, kasRencana.jenis, kasRencana.keterangan))
-    .map((r) => ({ id: r.id, masuk: r.masuk, jenis: r.jenis as BarisRencana["jenis"], keterangan: r.keterangan, nominal: r.nominal, mulai: r.mulai, ulang: r.ulang as BarisRencana["ulang"], sampai: r.sampai, aktif: r.aktif, diubahNama: r.diubahNama, versi: r.diubahPada.toISOString() }));
-export async function simpanRencana(b: Record<string, unknown>, a: Aktor): Promise<object | Tolak> {
-    const id = idSah(b.id), jenis = teks(b.jenis, 20), ulang = teks(b.ulang, 20), nominal = uangSah(b.nominal, 0.01), mulai = tanggal(b.mulai), sampai = b.sampai ? tanggal(b.sampai) : null, keterangan = teks(b.keterangan, BATAS.teks);
+    .map((r) => ({ id: r.id, masuk: r.masuk, jenis: r.jenis as BarisRencana["jenis"], keterangan: r.keterangan, akun: r.akun, nominal: r.nominal, mulai: r.mulai, ulang: r.ulang as BarisRencana["ulang"], sampai: r.sampai, aktif: r.aktif, diubahNama: r.diubahNama, versi: r.diubahPada.toISOString() }));
+export async function simpanRencana(b: Record<string, unknown>, hariIni: string, a: Aktor): Promise<object | Tolak> {
+    const id = idSah(b.id), jenis = teks(b.jenis, 20), ulang = teks(b.ulang, 20), nominal = uangSah(b.nominal, 0.01), mulai = tanggal(b.mulai), sampai = b.sampai ? tanggal(b.sampai) : null, keterangan = teks(b.keterangan, BATAS.teks), akun = teks(b.akun, 30), aktif = b.aktif !== false;
     if (!id || !ID.test(id) || !Object.hasOwn(JENIS_RENCANA, jenis) || !Object.hasOwn(ULANG, ulang)) return tolak(400, "Isian ini tidak dikenal. Muat ulang layar.");
     if (!keterangan) return tolak(400, "Isi keterangannya.");
     if (nominal === null) return tolak(400, "Isi nominalnya dengan angka rupiah lebih dari nol.");
     if (!mulai || sampai === "" || (sampai !== null && sampai < mulai)) return tolak(400, "Periksa tanggalnya. Tanggal akhir tidak boleh sebelum tanggal mulai.");
-    const isi = { masuk: b.masuk === true, jenis, keterangan, nominal, mulai, ulang, sampai, aktif: b.aktif !== false };
+    if (!akun || (aktif && !(await muatAkun(hariIni, await muatSetelan())).some((x) => x.akun === akun && x.jenis !== "tidak"))) return tolak(400, "Pilih rekening atau kas yang dihitung sebagai uang yang tersedia.");
+    const isi = { masuk: b.masuk === true, jenis, keterangan, akun, nominal, mulai, ulang, sampai, aktif };
     return db.transaction(async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`kas_rencana|${id}`}))`);
         const [lama] = await tx.select().from(kasRencana).where(eq(kasRencana.id, id)), pada = new Date();

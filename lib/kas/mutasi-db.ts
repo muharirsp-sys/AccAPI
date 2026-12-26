@@ -12,6 +12,7 @@ import { db } from "@/lib/db";
 import { tambahHari } from "@/lib/form-kontrol/saran-stok";
 import { teks } from "@/lib/gudang/aturan";
 import { baris, tolak, type Tolak } from "@/lib/gudang/db";
+import { sebabGalat } from "@/lib/sebab-galat";
 import { tanggalWita } from "@/lib/tampil";
 import { jejak, muatAkun, muatSetelan, tulisKonfirmasi, uangSah, type AkunIni, type Aktor, type Tx } from "./db";
 import { JENIS_PASANGAN, cocokkan, sidikBaris, uraiRekening, type Calon, type JenisPasangan, type KeadaanMutasi, type Mutasi, type Sel, type Uraian } from "./mutasi";
@@ -46,7 +47,7 @@ export async function periksaBerkas(b: Record<string, unknown>, hariIni: string)
     const ada = await sudahAda(k.akun.akun, k.sidik), { baris: isi, ...lain } = k.urai;
     return { ...lain, dari: k.dari, sampai: k.sampai, jumlah: isi.length, baru: k.sidik.filter((s) => !ada.has(s)).length, masuk: isi.reduce((t, x) => t + Math.max(x.nilai, 0), 0), keluar: isi.reduce((t, x) => t - Math.min(x.nilai, 0), 0), contoh: isi.slice(0, 8), buku: k.akun.buku };
 }
-export async function simpanBerkas(b: Record<string, unknown>, hariIni: string, a: Aktor): Promise<{ id: number; baru: number; terpasang: number; dikonfirmasi: boolean } | Tolak> {
+export async function simpanBerkas(b: Record<string, unknown>, hariIni: string, a: Aktor): Promise<{ id: number; baru: number; /** null = mutasinya tersimpan, pencariannya gagal dan diulang jadwal tiap jam. */ terpasang: number | null; dikonfirmasi: boolean } | Tolak> {
     const k = await bacaBerkas(b, hariIni);
     if ("galat" in k) return k;
     const { akun } = k, sidik = createHash("sha256").update(k.sidik.join("\n")).digest("hex"), { urai } = k;
@@ -58,11 +59,11 @@ export async function simpanBerkas(b: Record<string, unknown>, hariIni: string, 
         for (let i = 0; i < baru.length; i += 1000) await tx.insert(mutasiBank).values(baru.slice(i, i + 1000).map((x) => ({ berkasId: r.id, akun: akun.akun, tanggal: x.tanggal, ket: x.ket, nilai: x.nilai, saldo: x.saldo, urut: x.i, sidik: k.sidik[x.i] })));
         await jejak(tx, "berkas", String(r.id), "impor", a, { akun: akun.akun, nama: k.nama, dari: k.dari, sampai: k.sampai, baris: urai.baris.length, baru: baru.length, saldoAkhir: urai.saldoAkhir });
         // Saldo hanya dipakai bila semua barisnya menyambung, dan tidak menggantikan konfirmasi yang lebih baru.
-        const pakai = b.konfirmasi === true && urai.saldoAkhir !== null && urai.putus === 0 && urai.dilewati === 0 && (!akun.konfirmasi || akun.konfirmasi.tanggal <= k.sampai);
+        const pakai = b.konfirmasi === true && urai.saldoAkhir !== null && urai.putus === 0 && urai.dilewati === 0 && urai.mundur === 0 && (!akun.konfirmasi || akun.konfirmasi.tanggal <= k.sampai);
         if (pakai) { const t = await tulisKonfirmasi(tx, { id: randomUUID(), akun: akun.akun, tanggal: k.sampai, saldo: urai.saldoAkhir!, danaKhusus: Math.min(akun.konfirmasi?.danaKhusus ?? 0, Math.max(urai.saldoAkhir!, 0)), sumber: "rekening_koran", catatan: "", berkasId: r.id }, a); if ("galat" in t) throw new Error(t.galat.error); }
         return { id: r.id, baru: baru.length, dikonfirmasi: pakai };
     });
-    return "galat" in h ? h : { ...h, terpasang: await cocokkanOtomatis() };
+    return "galat" in h ? h : { ...h, terpasang: await cocokkanOtomatis().catch((e) => { console.error("[kas] pasangan mutasi sesudah impor", sebabGalat(e)); return null; }) };
 }
 export async function batalBerkas(id: number, alasan: unknown, a: Aktor): Promise<object | Tolak> {
     const sebab = teks(alasan, 300);
@@ -106,7 +107,8 @@ async function muatCalon(dari: string, sampai: string, x: Pick<Tx, "execute"> = 
         SELECT d.jenis, d.rujukan, d.masuk, d.akun, d.tanggal::text AS tanggal, (d.nilai - coalesce(k.v, 0))::float8 AS nilai, d.nama, d.pihak, d.nomor, d.judul FROM d LEFT JOIN pakai k ON k.jenis = d.jenis AND k.rujukan = d.rujukan WHERE d.nilai - coalesce(k.v, 0) > 0.5 ORDER BY d.tanggal, d.jenis, d.rujukan`, x);
     return r.map((c) => ({ ...c, akun: bank.has(c.akun) ? c.akun : null }));
 }
-const muatBebas = (x: Pick<Tx, "execute"> = db) => baris<Mutasi>(sql`SELECT id::float8 AS id, akun, tanggal::text AS tanggal, ket, nilai::float8 AS nilai FROM mutasi_bank m WHERE aktif AND NOT EXISTS (SELECT 1 FROM mutasi_pasangan p WHERE p.mutasi_id = m.id AND p.batal_pada IS NULL) ORDER BY tanggal, id LIMIT ${MAKS_BARIS}`, x);
+/** Terlama lebih dulu; bila lebih dari batasnya, yang terbaru yang dipertahankan. */
+const muatBebas = (x: Pick<Tx, "execute"> = db) => baris<Mutasi>(sql`SELECT * FROM (SELECT id::float8 AS id, akun, tanggal::text AS tanggal, ket, nilai::float8 AS nilai FROM mutasi_bank m WHERE aktif AND NOT EXISTS (SELECT 1 FROM mutasi_pasangan p WHERE p.mutasi_id = m.id AND p.batal_pada IS NULL) ORDER BY m.tanggal DESC, m.id DESC LIMIT ${MAKS_BARIS}) t ORDER BY tanggal, id`, x);
 const sekitar = (m: readonly { tanggal: string }[]): [string, string] => [tambahHari(m.reduce((t, x) => (x.tanggal < t ? x.tanggal : t), "9999-12-31"), -HARI_CALON), tambahHari(m.reduce((t, x) => (x.tanggal > t ? x.tanggal : t), "0000-01-01"), HARI_CALON)];
 
 /** Memasang yang buktinya cukup. Yang pernah dilepas petugas tidak dipasang lagi ke dokumen yang sama. */

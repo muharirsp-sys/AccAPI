@@ -88,6 +88,7 @@ from shared import (
     calon_lpb_cbd,
     calon_nomor_pembayaran,
     kelompok_cbd,
+    lpb_cbd_lepas,
     nilai_cbd,
     nomor_lpb_rekaman,
     terapkan_status_faktur,
@@ -901,7 +902,9 @@ async def payments_cbd_hubungkan(request: Request):
 @router.get("/payments/kas/pengajuan")
 def payments_kas_pengajuan(request: Request, sejak: str = ""):
     """Pengajuan pembayaran sejak `sejak` (tanggal rencana transfer), ditambah semua yang belum ditransfer, untuk layar Kas dan Bank. Baca saja, hanya
-    layanan ke layanan (X-Cron-Secret, konstan-waktu). LPB yang dibayar di muka lewat CBD tidak ikut: uangnya keluar pada baris CBD-nya."""
+    layanan ke layanan (X-Cron-Secret, konstan-waktu). `muka` = LPB belum lunas yang uangnya sudah keluar lewat CBD (dihubungkan ke CBD yang
+    masih berlaku, atau bertanda CBD di Accurate): dikirim supaya fakturnya tidak dihitung dan tidak diusulkan dibayar lagi.
+    `dibukukan` = pembayarannya sudah ada di Accurate, walau nomornya belum terbaca."""
     secret = s(os.getenv("CRON_SECRET", ""))
     if not secret:
         return JSONResponse(status_code=503, content={"ok": False, "error": "CRON_SECRET belum dikonfigurasi di server"})
@@ -910,10 +913,16 @@ def payments_kas_pengajuan(request: Request, sejak: str = ""):
     sejak = _normalize_yyyy_mm_dd(s(sejak))
     if not sejak:
         return JSONResponse(status_code=400, content={"ok": False, "error": "sejak wajib YYYY-MM-DD"})
-    hasil = []
-    for kunci, r in load_payments_db().get("lpb", {}).items():
-        diajukan, status = s(r.get("submitted_at", "")), s(r.get("status_pembayaran", "")).lower()
-        if not diajukan or s(r.get("cbd_submission_id", "")) or status not in ("belum transfer", "sudah transfer"):
+    db, hasil = load_payments_db(), []
+    cbd, bertanda = kelompok_cbd(db), {k for k, _ in lpb_cbd_lepas(db)}
+    for kunci, r in db.get("lpb", {}).items():
+        diajukan, status, lunas = s(r.get("submitted_at", "")), s(r.get("status_pembayaran", "")).lower(), s(r.get("accurate_status", "")) == "lunas"
+        if kunci in bertanda or (s(r.get("cbd_submission_id", "")), s(r.get("cbd_principle", "")).upper()) in cbd:
+            if not lunas:
+                hasil.append({"id": s(kunci), "nomor": s(r.get("no_lpb", "")) or s(kunci), "jenis": "LPB", "principal": s(r.get("principle", "")) or "-", "tanggal": wita_now().strftime("%Y-%m-%d"),
+                              "nilai": max(parse_number_id(r.get("nilai_invoice", 0)), 0.0), "ditransfer": False, "sppd": "", "bayar_nomor": "", "dibukukan": False, "muka": True})
+            continue
+        if not diajukan or status not in ("belum transfer", "sudah transfer"):
             continue
         tanggal = (_normalize_yyyy_mm_dd(s(r.get("transfer_date", ""))) if status == "sudah transfer" else "") \
             or _normalize_yyyy_mm_dd(s(r.get("target_payment_date", ""))) or _normalize_yyyy_mm_dd(diajukan.split(" ")[0])
@@ -923,7 +932,8 @@ def payments_kas_pengajuan(request: Request, sejak: str = ""):
         nomor = (s(r.get("no_lpb", "")) or s(kunci)) if jenis == "LPB" else (s(r.get("invoice_no", "")) or s(r.get("nomor_dokumen", "")) or s(kunci))
         nilai = parse_number_id(r.get("nilai_pembayaran", 0)) if "nilai_pembayaran" in r else parse_number_id(r.get("nilai_invoice", r.get("nilai_principle", 0)))
         hasil.append({"id": s(kunci), "nomor": nomor, "jenis": jenis, "principal": s(r.get("principle", "")) or "-", "tanggal": tanggal, "nilai": max(nilai, 0.0),
-                      "ditransfer": status == "sudah transfer", "sppd": s(r.get("sppd_no", "")), "bayar_nomor": s(r.get("accurate_purchase_payment_number", ""))})
+                      "ditransfer": status == "sudah transfer", "sppd": s(r.get("sppd_no", "")), "bayar_nomor": s(r.get("accurate_purchase_payment_number", "")),
+                      "dibukukan": effective_post_status(r) == "posted" or (jenis == "LPB" and lunas), "muka": False})
     return JSONResponse({"ok": True, "pengajuan": hasil})
 
 
