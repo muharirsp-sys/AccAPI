@@ -330,6 +330,60 @@
 "harap": "pelunasan"
 },
 {
+"peran": "Finance",
+"tanya": "Apakah kas cukup untuk 30 hari ke depan?",
+"halaman": "/",
+"harap": "kas"
+},
+{
+"peran": "Finance",
+"tanya": "berapa uang yang tersedia sekarang",
+"halaman": "/",
+"harap": "kas"
+},
+{
+"peran": "Finance",
+"tanya": "bagaimana kondisi keuangan bulan ini",
+"halaman": "/",
+"harap": "kas"
+},
+{
+"peran": "Admin",
+"tanya": "saldo bank hari ini berapa",
+"halaman": "/kas-bank",
+"harap": "kas"
+},
+{
+"peran": "Finance",
+"tanya": "berapa utang kita ke principal",
+"halaman": "/",
+"harap": "kas"
+},
+{
+"peran": "Sales",
+"tanya": "toko C-ABC001 masih punya hutang berapa",
+"halaman": "/",
+"harap": "tidak_ada"
+},
+{
+"peran": "Finance",
+"tanya": "toko C-ABC001 masih punya hutang berapa",
+"halaman": "/",
+"harap": "tidak_ada"
+},
+{
+"peran": "Sales",
+"tanya": "berapa saldo bank perusahaan",
+"halaman": "/",
+"harap": "ditolak:kas"
+},
+{
+"peran": "Incaso",
+"tanya": "apakah arus kas aman bulan ini",
+"halaman": "/",
+"harap": "ditolak:kas"
+},
+{
 "peran": "Sales",
 "tanya": "Apakah sistem sedang terganggu?",
 "halaman": "/",
@@ -625,8 +679,28 @@
 "halaman": "/",
 "harap": "tidak_ada"
 },
-  {"peran": "Fakturist", "tanya": "faktur mana yang belum masuk accurate", "halaman": "/antrean-faktur", "harap": "antrean"},
-  {"peran": "Fakturist", "tanya": "INV/2026/12/00001 belum masuk accurate", "halaman": "/antrean-faktur", "harap": "faktur"},
-  {"peran": "SPV", "tanya": "Bagaimana pencapaian tim bulan ini?", "halaman": "/form-kontrol", "harap": "kinerja"},
-  {"peran": "Sales", "tanya": "bagaimana rute hari ini", "halaman": "/", "harap": "rute"}
+{
+"peran": "Fakturist",
+"tanya": "faktur mana yang belum masuk accurate",
+"halaman": "/antrean-faktur",
+"harap": "antrean"
+},
+{
+"peran": "Fakturist",
+"tanya": "INV/2026/12/00001 belum masuk accurate",
+"halaman": "/antrean-faktur",
+"harap": "faktur"
+},
+{
+"peran": "SPV",
+"tanya": "Bagaimana pencapaian tim bulan ini?",
+"halaman": "/form-kontrol",
+"harap": "kinerja"
+},
+{
+"peran": "Sales",
+"tanya": "bagaimana rute hari ini",
+"halaman": "/",
+"harap": "rute"
+}
 ]

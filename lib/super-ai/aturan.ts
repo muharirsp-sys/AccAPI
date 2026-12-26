@@ -2,17 +2,18 @@
  * Tujuan: Aturan SuPer AI (P1.3; owner Q3-Q5, Q16-Q31, Q864-Q911, Q1126-Q1140): daftar keahlian beserta izinnya, pemilihan keahlian dari pertanyaan dan halaman, mode
  *   bantuan, preferensi, dan rem kuota. Keahlian dipilih aturan ini dulu; model hanya dipanggil bila aturan tidak cukup.
  * Caller: lib/super-ai/{asisten,keahlian,penyedia,db}, app/(dashboard)/super-ai, components/super-ai. Uji: ./aturan.test.ts, ./acuan.test.ts.
- * Dependensi: lib/kasus/aturan, lib/promo-persetujuan (kunci izin). Main Functions: KEAHLIAN, pilihKeahlian, persenKuota, bolehFitur, periksaPreferensi.
+ * Dependensi: lib/kasus/aturan, lib/kas/aturan, lib/promo-persetujuan (kunci izin). Main Functions: KEAHLIAN, pilihKeahlian, persenKuota, bolehFitur, periksaPreferensi.
  * Side Effects: tidak ada (murni, aman di klien).
  */
 import { IZIN_KASUS, type Divisi } from "../kasus/aturan";
+import { IZIN_KAS_SEMUA } from "../kas/aturan";
 import { IZIN_LIHAT_PROMO } from "../promo-persetujuan";
 
 /** kelola = kuota, sakelar, dan pemakaian seluruh perusahaan; panduan = menulis dan mengesahkan SOP serta menindaklanjuti laporan jawaban keliru. */
 export const IZIN_SUPER_AI = { kelola: "super_ai.kelola", panduan: "super_ai.panduan" } as const;
 
 // ---- keahlian
-export type KodeKeahlian = "tugas" | "rute" | "saran_order" | "kinerja" | "faktur" | "order_tertahan" | "antrean" | "kasus" | "barang" | "pengajuan_off" | "klaim" | "promo" | "pelunasan" | "gangguan";
+export type KodeKeahlian = "tugas" | "rute" | "saran_order" | "kinerja" | "faktur" | "order_tertahan" | "antrean" | "kasus" | "barang" | "pengajuan_off" | "klaim" | "promo" | "pelunasan" | "kas" | "gangguan";
 export type Keahlian = { kode: KodeKeahlian; nama: string; divisi: string; /** salah satu cukup; kosong = semua akun */ izin: readonly string[]; halaman: readonly string[];
     /** Bagian yang ditanya bila panduannya belum ada (daftar petugas Kasus). */ bagian?: Divisi;
     /** Frasa pemicu; kata berimbuhan ditulis apa adanya. */ kata: readonly string[]; contoh: string };
@@ -43,6 +44,8 @@ export const KEAHLIAN: readonly Keahlian[] = [
         kata: ["program", "promo", "diskon", "segera berakhir", "menunggu persetujuan", "promo berlaku", "program berlaku"] },
     { kode: "pelunasan", nama: "Pelunasan belum pasti", divisi: "Finance dan Incaso", bagian: "incaso", izin: ["pelunasan.kirim", "finance.resolve_unknown"], halaman: ["/pelunasan"], contoh: "Pelunasan mana yang belum pasti?",
         kata: ["pelunasan", "belum pasti", "pembayaran toko", "pelunasan gagal", "penerimaan"] },
+    { kode: "kas", nama: "Kas dan Bank", divisi: "Finance dan Incaso", bagian: "finance", izin: IZIN_KAS_SEMUA, halaman: ["/kas-bank"], contoh: "Apakah kas cukup untuk 30 hari ke depan?",
+        kata: ["kas", "arus kas", "kas dan bank", "kas cukup", "kekurangan kas", "saldo", "saldo bank", "uang yang tersedia", "uang perusahaan", "kondisi keuangan", "keadaan keuangan", "keuangan perusahaan", "utang kita", "hutang kita", "utang kami", "hutang kami", "utang perusahaan", "hutang perusahaan", "utang pemasok", "hutang pemasok", "utang ke principal", "hutang ke principal", "utang ke pemasok", "hutang ke pemasok", "bayar pemasok", "piutang kita", "piutang perusahaan", "total utang", "total hutang", "total piutang", "saldo minimum"] },
     { kode: "gangguan", nama: "Gangguan sistem", divisi: "Semua divisi", izin: [], halaman: ["/pemulihan"], contoh: "Apakah sistem sedang terganggu?",
         kata: ["gangguan", "terganggu", "sistem mati", "tidak bisa dibuka", "accurate mati", "server mati", "cara manual", "lambat"] },
 ];

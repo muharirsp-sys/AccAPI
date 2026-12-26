@@ -10,7 +10,7 @@ import { canAccessPathWithKeys } from "../rbac";
 const PERAN: Record<string, readonly string[]> = {
     Sales: ["form_kontrol.view", "form_kontrol.submit", "websales.view", "websales.create"], SPV: ["form_kontrol.view", "supervisor_review.view", "off_program_control.view", "off_program_control.create_batch"],
     Fakturist: ["order.view", "order.create", "sales_history.view", "kasus.order"], Klaim: ["off_program_control.view", "claim_workflow.view", "kasus.promo"], AdminPromo: ["summary.view", "summary.edit"], Accounting: ["persetujuan_promo.accounting"],
-    Finance: ["finance.view", "finance.resolve_unknown", "sales_history.view", "kasus.finance"], Incaso: ["pelunasan.kirim", "kasus.incaso"], Gudang: ["pusat_barang.lihat", "pusat_barang.gudang"], Admin: [...allPermissionKeys()],
+    Finance: ["kas.lihat", "kas.catat", "finance.view", "finance.resolve_unknown", "sales_history.view", "kasus.finance"], Incaso: ["pelunasan.kirim", "kasus.incaso"], Gudang: ["pusat_barang.lihat", "pusat_barang.gudang"], Admin: [...allPermissionKeys()],
 };
 type Kasus = { peran: string; tanya: string; halaman: string; harap: string; judul?: string; cari?: string | null };
 test("kasus acuan: jumlah dan peran", () => {

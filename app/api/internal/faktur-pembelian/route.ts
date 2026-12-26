@@ -7,13 +7,14 @@
  *   faktur-pembelian, lib/accurate-401.
  * Main Functions: POST {semua?: true} | {nomor: string[] ≤ 500} [+ bayarUntuk: string[] ≤ 150] -> {ok, faktur: FakturStatus[], pembayaran};
  *   POST {rincian: string} -> {ok, rincian: RincianFaktur | null} (barang satu faktur, tahap 2: layar rincian rekaman).
- * Side Effects: HTTP GET ke Accurate (baca saja). Tidak menulis apa pun.
+ * Side Effects: HTTP GET ke Accurate (baca saja); {semua: true} juga memperbarui salinan utang kas_utang (lib/kas/cermin).
  */
 import { NextResponse } from "next/server";
 import { requireCronSecret } from "@/lib/api-security";
 import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { SesiAccurateHabis, TokenAccurateMati } from "@/lib/accurate-401";
 import { bacaPembayaranTerakhir, bacaRincianFaktur, bacaStatusFaktur } from "@/lib/pembayaran/faktur-pembelian";
+import { simpanUtang } from "@/lib/kas/cermin";
 
 export const runtime = "nodejs";
 export const maxDuration = 180;
@@ -45,7 +46,9 @@ export async function POST(request: Request) {
     if (!akses.creds) return NextResponse.json({ ok: false, error: akses.error }, { status: 503 });
     try {
         if (satu) return NextResponse.json({ ok: true, rincian: await bacaRincianFaktur(akses.creds, satu) });
-        const faktur = semua || nomor.length ? await bacaStatusFaktur(akses.creds, { semua, nomor }) : [];
+        const mulai = new Date(), faktur = semua || nomor.length ? await bacaStatusFaktur(akses.creds, { semua, nomor }) : [];
+        // Daftar lengkap ini juga utang di layar Kas dan Bank; gagal menyimpannya tidak menggagalkan jawaban untuk Pembayaran.
+        if (semua) await simpanUtang(faktur, mulai).catch((e) => console.error("[kas] faktur pembelian belum tersimpan", (e as Error).message));
         let pembayaran = {};
         if (bayarUntuk.length) {
             // Id faktur dibutuhkan detail.do: dari hasil di atas bila ada, selain itu dibaca dulu (nomor yang tak ada dilewati).
