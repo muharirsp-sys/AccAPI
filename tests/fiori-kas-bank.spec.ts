@@ -47,7 +47,7 @@ const mk = (bulan: string, divisi: string, siklus: number): BarisModal => ({ bul
 const MODAL: IsiModal = { bulan: ["2026-12", "2026-11"], total: [mk("2026-12", "", 42), mk("2026-11", "", 47)], rows: [mk("2026-12", "?", 12), mk("2026-12", "DIVISI A", 50)], lalu: [mk("2026-11", "DIVISI A", 44)], cakupan: { ada: 900, semua: 1000 } };
 const TELUSUR: IsiTelusur = { temuan: [{ jenis: "jual", judul: "INV/2612/0001", pihak: "TOKO CONTOH BESAR", sisa: 0, langkah: [{ nama: "Faktur penjualan", nomor: "INV/2612/0001", tanggal: h(-28), nilai: 50_000_000, ket: `Jatuh tempo ${tgl(h(2))}` }, { nama: "Pelunasan", nomor: "110901.2026.12.00071", tanggal: h(-2), nilai: 50_000_000, ket: "" }], ujung: "Lunas di Accurate. Mutasi banknya belum dipasangkan." }] };
 const RENCANA: BarisRencana[] = [{ id: "11111111-2222-4333-8444-555555555559", masuk: false, jenis: "gaji", keterangan: "Gaji karyawan", akun: "110901", nominal: 600_000_000, mulai: "2026-12-28", ulang: "bulanan", sampai: null, aktif: true, diubahNama: "KEPALA CONTOH", versi: "v1" }];
-const PERIKSA = { jumlah: 3, baru: 2, dari: h(-3), sampai: h(-1), masuk: 12_000_000, keluar: 15_000, saldoAwal: 1, saldoAkhir: 4_211_985_000, putus: 0, dilewati: 0, mundur: 0, contoh: [{ tanggal: h(-3), ket: "SETORAN TUNAI", nilai: 7_000_000, saldo: null, kembar: 0, sidik: "" }], buku: 1_234_567_890 };
+const PERIKSA = { jumlah: 3, baru: 2, dari: h(-3), sampai: h(-1), masuk: 12_000_000, keluar: 15_000, saldoAwal: 1, saldoAkhir: 4_211_985_000, putus: 0, dilewati: 0, mundur: 0, duaArti: false, contoh: [{ tanggal: h(-3), ket: "SETORAN TUNAI", nilai: 7_000_000, saldo: null, kembar: 0, sidik: "" }], buku: 1_234_567_890 };
 
 async function mock(page: Page, isi: { hak?: object; hari?: Partial<IsiHariIni>; saldo?: number | null; bayar?: Partial<IsiBayar>; gagal?: string; periksa?: object } = {}) {
     const kirim: { aksi: string; [k: string]: unknown }[] = [];
@@ -148,9 +148,9 @@ test("impor: CSV dibaca sebagai teks, diperiksa dulu, lalu disimpan beserta sald
 });
 
 test("impor: baris yang tidak terbaca dan tanggal yang tertukar diberitahukan, dan saldonya tidak dipakai", async ({ page }) => {
-    const kirim = await mock(page, { periksa: { dilewati: 2, mundur: 1 } }), main = await buka(page, "mutasi"), dialog = page.getByRole("dialog");
+    const kirim = await mock(page, { periksa: { dilewati: 2, mundur: 1, duaArti: true } }), main = await buka(page, "mutasi"), dialog = page.getByRole("dialog");
     await main.getByRole("button", { name: "Impor rekening koran" }).click(NAV); await dialog.getByLabel(/^Rekening/).selectOption("110901"); await dialog.getByLabel(/^Berkas/).setInputFiles({ name: "contoh.csv", mimeType: "text/csv", buffer: Buffer.from("a,b\n1,2\n") });
-    await expect(dialog.getByText("2 baris tidak terbaca.")).toBeVisible(); await expect(dialog.getByText("Tanggal tidak berurutan di 1 baris.")).toBeVisible(); await expect(dialog.getByLabel("Pakai saldo akhirnya sebagai saldo yang dikonfirmasi")).toHaveCount(0); await potret(page, "impor-peringatan"); await rapi(page);
+    await expect(dialog.getByText("2 baris tidak terbaca.")).toBeVisible(); await expect(dialog.getByText("Tanggalnya bisa dibaca dua cara.")).toBeVisible(); await expect(dialog.getByText("Tanggal tidak berurutan di 1 baris.")).toBeVisible(); await expect(dialog.getByLabel("Pakai saldo akhirnya sebagai saldo yang dikonfirmasi")).toHaveCount(0); await potret(page, "impor-peringatan"); await rapi(page);
     await page.setViewportSize({ width: 344, height: 780 }); await expect(dialog.getByText("Tanggal tidak berurutan di 1 baris.")).toBeVisible(); await potret(page, "ponsel-impor-peringatan"); await rapi(page); await page.setViewportSize({ width: 1366, height: 900 });
     await dialog.getByRole("button", { name: "Simpan mutasi" }).click(); expect(kirim.at(-1)).toMatchObject({ aksi: "simpan_berkas", konfirmasi: false }); await expect(main.getByText("2 mutasi tersimpan. Pasangannya belum sempat dicari, dan dicoba lagi paling lama satu jam.")).toBeVisible();
 });

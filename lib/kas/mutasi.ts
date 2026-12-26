@@ -6,7 +6,7 @@
  */
 export type Sel = string | number | boolean | Date | null | undefined;
 export type BarisMutasi = { tanggal: string; ket: string; /** Positif = masuk, negatif = keluar. */ nilai: number; saldo: number | null };
-export type Uraian = { baris: BarisMutasi[]; saldoAwal: number | null; saldoAkhir: number | null; /** Baris yang saldonya tidak menyambung dengan baris sebelumnya. */ putus: number; /** Baris yang tanggal atau nilainya tidak terbaca, jadi tidak ikut. */ dilewati: number; /** Baris yang tanggalnya lebih awal dari baris sebelumnya: hari dan bulannya mungkin tertukar. */ mundur: number; terbalik: boolean };
+export type Uraian = { baris: BarisMutasi[]; saldoAwal: number | null; saldoAkhir: number | null; /** Baris yang saldonya tidak menyambung dengan baris sebelumnya. */ putus: number; /** Baris yang tanggal atau nilainya tidak terbaca, jadi tidak ikut. */ dilewati: number; /** Baris yang tanggalnya lebih awal dari baris sebelumnya: hari dan bulannya mungkin tertukar. */ mundur: number; /** Semua tanggalnya 1 sampai 12 dan bulan-lebih-dulu justru lebih rapat: dibaca hari lebih dulu, tetapi belum pasti. */ duaArti: boolean; terbalik: boolean };
 
 const bulat = (n: number) => Math.round(n * 100) / 100;
 /** "1.234.567,89", "1,234,567.89", "(500)", "500 DB", "Rp 5.000", dan "5.000,-" -> angka. Selain itu null. */
@@ -61,8 +61,8 @@ export function uraiRekening(rows: readonly (readonly Sel[])[], tahun?: number):
     if (di < 0) return null;
     const m = kepala(rows[di])!, ambil = (r: readonly Sel[], k: Kolom) => { for (const [i, x] of m) if (x === k) return r[i]; return undefined; };
     const baris: BarisMutasi[] = [], isi = rows.slice(di + 1), baca = (b: boolean) => { const t = isi.map((r) => bacaTanggal(ambil(r, "tanggal"), tahun, b)).filter((x) => x !== null).sort(); return { n: t.length, rentang: t.length ? hariKe(t[t.length - 1]) - hariKe(t[0]) : 0 }; };
-    // Bulan lebih dulu bila lebih banyak tanggalnya terbaca (ada yang di atas 12), atau rentangnya lebih pendek: 12/01 sampai 12/09 lebih mungkin sembilan hari daripada sembilan bulan.
-    const hari = baca(false), bulan = baca(true), bulanDulu = bulan.n > hari.n || (bulan.n === hari.n && bulan.rentang < hari.rentang);
+    // Bulan lebih dulu hanya bila terbukti dari tanggal di atas 12. 10/11 dan 10/12 bisa rekening yang jarang bergerak atau berkas Inggris: tidak ditebak, Finance diberi tahu dan saldonya tidak dipakai.
+    const hari = baca(false), bulan = baca(true), bulanDulu = bulan.n > hari.n, duaArti = bulan.n === hari.n && bulan.rentang < hari.rentang;
     let dilewati = 0;
     for (const r of isi) {
         const tanggal = bacaTanggal(ambil(r, "tanggal"), tahun, bulanDulu), ket = [...m].filter(([, x]) => x === "ket").map(([i]) => String(r[i] ?? "").trim()).filter(Boolean).join(" ").replace(/\s+/g, " ");
@@ -81,7 +81,7 @@ export function uraiRekening(rows: readonly (readonly Sel[])[], tahun?: number):
     const putus = (b: readonly BarisMutasi[]) => b.reduce((n, x, i) => n + (i > 0 && x.saldo !== null && b[i - 1].saldo !== null && Math.abs(b[i - 1].saldo! + x.nilai - x.saldo) > 0.011 ? 1 : 0), 0);
     // Sebagian bank menulis yang terbaru di atas.
     const balik = [...baris].reverse(), terbalik = putus(balik) < putus(baris) || (putus(balik) === putus(baris) && baris[0].tanggal > baris[baris.length - 1].tanggal), urut = terbalik ? balik : baris, a = urut[0], z = urut[urut.length - 1];
-    return { baris: urut, putus: putus(urut), dilewati, mundur: urut.filter((x, i) => i > 0 && x.tanggal < urut[i - 1].tanggal).length, terbalik, saldoAwal: a.saldo === null ? null : bulat(a.saldo - a.nilai), saldoAkhir: z.saldo };
+    return { baris: urut, putus: putus(urut), dilewati, mundur: urut.filter((x, i) => i > 0 && x.tanggal < urut[i - 1].tanggal).length, duaArti, terbalik, saldoAwal: a.saldo === null ? null : bulat(a.saldo - a.nilai), saldoAkhir: z.saldo };
 }
 /** Pengenal tiap baris supaya berkas yang bertumpuk tidak tersimpan dua kali; dua mutasi yang persis sama dalam satu berkas tetap dua. Tanpa saldo, karena bank yang sama bisa mengekspor dengan atau tanpa kolom itu.
  *  ponytail: dua mutasi yang persis sama pada satu hari, dari dua berkas yang masing-masing memuat sebagian hari itu, dianggap satu; jumlah baris barunya tampil di pratinjau. */

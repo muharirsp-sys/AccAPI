@@ -59,7 +59,7 @@ export async function simpanBerkas(b: Record<string, unknown>, hariIni: string, 
         for (let i = 0; i < baru.length; i += 1000) await tx.insert(mutasiBank).values(baru.slice(i, i + 1000).map((x) => ({ berkasId: r.id, akun: akun.akun, tanggal: x.tanggal, ket: x.ket, nilai: x.nilai, saldo: x.saldo, urut: x.i, sidik: k.sidik[x.i] })));
         await jejak(tx, "berkas", String(r.id), "impor", a, { akun: akun.akun, nama: k.nama, dari: k.dari, sampai: k.sampai, baris: urai.baris.length, baru: baru.length, saldoAkhir: urai.saldoAkhir });
         // Saldo hanya dipakai bila semua barisnya menyambung, dan tidak menggantikan konfirmasi yang lebih baru.
-        const pakai = b.konfirmasi === true && urai.saldoAkhir !== null && urai.putus === 0 && urai.dilewati === 0 && urai.mundur === 0 && (!akun.konfirmasi || akun.konfirmasi.tanggal <= k.sampai);
+        const pakai = b.konfirmasi === true && urai.saldoAkhir !== null && urai.putus === 0 && urai.dilewati === 0 && urai.mundur === 0 && !urai.duaArti && (!akun.konfirmasi || akun.konfirmasi.tanggal <= k.sampai);
         if (pakai) { const t = await tulisKonfirmasi(tx, { id: randomUUID(), akun: akun.akun, tanggal: k.sampai, saldo: urai.saldoAkhir!, danaKhusus: Math.min(akun.konfirmasi?.danaKhusus ?? 0, Math.max(urai.saldoAkhir!, 0)), sumber: "rekening_koran", catatan: "", berkasId: r.id }, a); if ("galat" in t) throw new Error(t.galat.error); }
         return { id: r.id, baru: baru.length, dikonfirmasi: pakai };
     });

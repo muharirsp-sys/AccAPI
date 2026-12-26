@@ -38,9 +38,10 @@ test("baris bernilai yang tanggalnya tidak terbaca dihitung, tidak dibuang diam-
     // Bulan lebih dulu, terbukti dari tanggal di atas 12.
     const b = uraiRekening([kepala, ["12/11/2026", "A", "", "200", "200"], ["12/13/2026", "B", "150", "", "50"]])!;
     assert.deepEqual([b.baris.map((x) => x.tanggal), b.dilewati, b.mundur, b.saldoAkhir], [["2026-12-11", "2026-12-13"], 0, 0, 50]);
-    // Semua tanggalnya 1 sampai 12: dibaca yang rentangnya pendek.
-    assert.deepEqual(uraiRekening([kepala, ["12/01/2026", "A", "", "200", "200"], ["12/09/2026", "B", "150", "", "50"]])!.baris.map((x) => x.tanggal), ["2026-12-01", "2026-12-09"]);
-    assert.deepEqual(uraiRekening([kepala, ["01/12/2026", "A", "", "200", "200"], ["09/12/2026", "B", "150", "", "50"]])!.baris.map((x) => x.tanggal), ["2026-12-01", "2026-12-09"]);
+    // Semua tanggalnya 1 sampai 12: tetap hari lebih dulu, dan yang bisa berarti dua ditandai.
+    const dua = (...t: string[]) => { const x = uraiRekening([kepala, ...t.map((d) => [d, "A", "", "10", ""])])!; return [x.baris.map((y) => y.tanggal), x.duaArti]; };
+    assert.deepEqual(dua("10/11/2026", "10/12/2026"), [["2026-11-10", "2026-12-10"], true]); assert.deepEqual(dua("12/01/2026", "12/09/2026"), [["2026-01-12", "2026-09-12"], true]);
+    assert.deepEqual(dua("01/12/2026", "09/12/2026"), [["2026-12-01", "2026-12-09"], false]); assert.deepEqual(dua("05/12/2026"), [["2026-12-05"], false]);
     // "Biaya saldo minimum" tanpa tanggal tetap uang; baris jumlah dan catatan kaki bukan.
     const s = uraiRekening([kepala, ["10/12/2026", "A", "", "200", "200"], ["", "BIAYA SALDO MINIMUM", "25", "", "175"], ["Total 2 transaksi", "", "25", "200", ""], ["", "SALDO AKHIR", "", "175", ""], ["", "", "Sub total", "", "175"]])!;
     assert.equal(s.dilewati, 1);

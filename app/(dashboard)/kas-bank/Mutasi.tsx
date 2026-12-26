@@ -56,7 +56,7 @@ export default function Mutasi({ hak, kabar, jaga, akun }: Dasar & { akun: reado
 }
 
 // ---------------------------------------------------------------- impor
-type Periksa = { jumlah: number; baru: number; dari: string; sampai: string; masuk: number; keluar: number; saldoAwal: number | null; saldoAkhir: number | null; putus: number; dilewati: number; mundur: number; contoh: BarisMutasi[]; buku: number };
+type Periksa = { jumlah: number; baru: number; dari: string; sampai: string; masuk: number; keluar: number; saldoAwal: number | null; saldoAkhir: number | null; putus: number; dilewati: number; mundur: number; duaArti: boolean; contoh: BarisMutasi[]; buku: number };
 /** Lembar dengan baris terbanyak. CSV dibaca sebagai teks supaya 03/04 tidak dibalik menjadi 4 Maret. */
 async function bacaLembar(berkas: File): Promise<unknown[][]> {
     const XLSX = await import("xlsx"), wb = XLSX.read(await berkas.arrayBuffer(), { type: "array", raw: /\.(csv|txt)$/i.test(berkas.name) });
@@ -64,7 +64,7 @@ async function bacaLembar(berkas: File): Promise<unknown[][]> {
 }
 function Impor({ bank, jaga, onTutup, onJadi }: { bank: readonly AkunIni[]; jaga: Dasar["jaga"]; onTutup: () => void; onJadi: (t: string) => void }) {
     const [akun, setAkun] = useState(bank.length === 1 ? bank[0].akun : ""), [berkas, setBerkas] = useState<{ nama: string; rows: unknown[][] } | null>(null), [p, setP] = useState<Periksa | null>(null), [salah, setSalah] = useState(""), [sibuk, setSibuk] = useState(false), [pakai, setPakai] = useState(true);
-    const sambung = p !== null && p.saldoAkhir !== null && p.putus === 0 && p.dilewati === 0 && p.mundur === 0;
+    const sambung = p !== null && p.saldoAkhir !== null && p.putus === 0 && p.dilewati === 0 && p.mundur === 0 && !p.duaArti;
     async function periksa(a: string, b: typeof berkas) {
         setP(null); setSalah("");
         if (!a || !b) return;
@@ -87,6 +87,7 @@ function Impor({ bank, jaga, onTutup, onJadi }: { bank: readonly AkunIni[]; jaga
             <div role="status">{sibuk && <span className="fi-small fi-muted">Memeriksa berkas...</span>}</div>
             {salah && <MessageStrip tone="neg" title="Berkasnya belum bisa dipakai.">{salah}</MessageStrip>}
             {p && p.dilewati > 0 && <MessageStrip tone="warn" title={`${angka(p.dilewati)} baris tidak terbaca.`}>Tanggal atau nilainya tidak dikenali, jadi baris itu tidak ikut tersimpan. Betulkan di berkasnya, lalu pilih lagi. Saldo akhirnya tidak dipakai sebagai konfirmasi.</MessageStrip>}
+            {p?.duaArti && <MessageStrip tone="warn" title="Tanggalnya bisa dibaca dua cara.">Dibaca hari lebih dulu, dari {tanggalWita(p.dari)} sampai {tanggalWita(p.sampai)}. Bila keliru, jangan disimpan: ubah dulu susunan tanggal di berkasnya. Saldo akhirnya tidak dipakai sebagai konfirmasi.</MessageStrip>}
             {p && p.mundur > 0 && <MessageStrip tone="warn" title={`Tanggal tidak berurutan di ${angka(p.mundur)} baris.`}>Hari dan bulannya mungkin tertukar. Periksa tanggalnya di berkas sebelum menyimpan. Saldo akhirnya tidak dipakai sebagai konfirmasi.</MessageStrip>}
             {p && p.putus > 0 && <MessageStrip tone="warn" title={`Saldo tidak menyambung di ${angka(p.putus)} baris.`}>Mungkin ada mutasi yang hilang dari berkas. Saldo akhirnya tidak dipakai sebagai konfirmasi.</MessageStrip>}
             {p && <div><h3 className="fi-small fi-muted" style={{ margin: 0 }}>Baris pertama, pastikan arahnya benar</h3><DaftarNilai label="Baris pertama" items={p.contoh.slice(0, 4).map((x, i) => ({ key: String(i), nama: x.ket, ket: tanggalWita(x.tanggal), nilai: arah(x.nilai) }))} /></div>}

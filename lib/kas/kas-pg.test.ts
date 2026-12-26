@@ -250,6 +250,21 @@ test("bayar di muka yang dibukukan belakangan: uangnya hanya terpotong pada tang
     assert.equal((await uang())[1], awal[1] + 3_000_000 + 2_000_000, "CBD yang akan ditransfer dihitung sekali, sisanya utang");
     await pakai([]); assert.deepEqual(await uang(), awal);
 });
+test("LPB yang baru dibayar terhitung tepat sekali pada tiap tahap pembacaan", { skip }, async () => {
+    const semula = pengajuan, bayar = daftar.get("purchase-payment")!, faktur = daftar.get("purchase-invoice")!, utang = async () => (await arus(30)).rincian.utang, awal = await utang();
+    const lpb = (x: object) => ({ id: "s1", nomor: "LPB/9Y", jenis: "LPB", principal: "PEMASOK KENARI", tanggal: hari(-1), nilai: 3_000_000, ditransfer: true, sppd: "", bayar_nomor: "", dibukukan: false, muka: false, ...x });
+    const terbuka = [...faktur, { ...beli(10, hari(-5), hari(4), 3_000_000, 3_000_000), number: "LPB/9Y" }], pp = [...bayar, { id: 89, number: `${BCA}.89`, transDate: dmy(hari(-1)), totalPayment: 3_000_000, bank: { no: BCA }, vendor: { name: "PT PEMASOK KENARI" } }];
+    const bersih = async () => { const a = await arus(30); return a.rincian.utang - a.saldo; }, dasar = await bersih();
+    daftar.set("purchase-invoice", terbuka); await cermin.bacaUtang(creds); assert.equal(await utang(), awal + 3_000_000, "belum ditransfer: utang biasa");
+    pengajuan = [...semula, lpb({})] as typeof pengajuan; await cermin.bacaAjuan(); assert.equal(await bersih(), dasar + 3_000_000, "ditransfer, belum dibukukan");
+    pengajuan = [...semula, lpb({ bayar_nomor: `${BCA}.89`, dibukukan: true })] as typeof pengajuan; await cermin.bacaAjuan(); assert.equal(await bersih(), dasar + 3_000_000, "nomornya sudah ada, pembayarannya belum terbaca");
+    daftar.set("purchase-payment", pp); await cermin.bacaBayar(creds); assert.equal(await bersih(), dasar + 3_000_000, "pembayarannya terbaca, salinan fakturnya belum");
+    daftar.set("purchase-invoice", [...faktur, { ...beli(10, hari(-5), hari(4), 3_000_000, 0), number: "LPB/9Y" }]); await cermin.bacaUtang(creds); assert.equal(await bersih(), dasar + 3_000_000, "semuanya terbaca");
+    // Ditransfer 40 hari lalu tetapi masih terbuka di Accurate: kembali tampil sebagai utang, tidak di dua tempat.
+    pengajuan = [...semula, lpb({ tanggal: hari(-40) })] as typeof pengajuan; daftar.set("purchase-payment", bayar); daftar.set("purchase-invoice", terbuka); await cermin.bacaUtang(creds); await cermin.bacaBayar(creds); await cermin.bacaAjuan();
+    assert.equal(await bersih(), dasar + 3_000_000);
+    pengajuan = semula; daftar.set("purchase-invoice", faktur); await cermin.bacaUtang(creds); await cermin.bacaAjuan(); assert.equal(await bersih(), dasar);
+});
 test("langkah: yang sudah lewat jatuh tempo tidak disebut bisa dimundurkan", { skip }, async () => {
     const a = await arus(30), b = await ok(get("lihat", "bagian=bayar"));
     assert.ok(b.rows.some((r: { tingkat: number; usul: string; semula: string }) => r.tingkat === 3 && r.usul > r.semula), "contohnya ada");
