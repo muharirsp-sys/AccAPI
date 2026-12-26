@@ -3557,6 +3557,31 @@ DO $pt$ BEGIN
       RESET lock_timeout;
     `,
   },
+  {
+    // Pembagian Incaso (owner 26 Des 2026): sales dan toko yang dipegang tiap Incaso. Kembaran db/migrations/0076_incaso_bagian.sql.
+    nama: "incaso_bagian",
+    sudahAda: "SELECT 1 WHERE to_regclass('incaso_bagian') IS NOT NULL",
+    sql: `
+      SET lock_timeout = '5s';
+      CREATE TABLE IF NOT EXISTS incaso_bagian (
+          jenis     text NOT NULL,
+          kode      text NOT NULL,
+          incaso    text,
+          oleh_nama text NOT NULL,
+          pada      timestamptz NOT NULL,
+          CONSTRAINT incaso_bagian_pkey PRIMARY KEY (jenis, kode),
+          CONSTRAINT incaso_bagian_jenis CHECK (jenis IN ('sales', 'toko')),
+          CONSTRAINT incaso_bagian_isi CHECK (btrim(kode) <> '' AND (incaso IS NULL OR btrim(incaso) <> ''))
+      );
+      DO $incaso$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'accapi_app') THEN
+          GRANT SELECT, INSERT, UPDATE ON incaso_bagian TO accapi_app;
+          REVOKE DELETE, TRUNCATE ON incaso_bagian FROM accapi_app;
+        END IF;
+      END $incaso$;
+      RESET lock_timeout;
+    `,
+  },
 ];
 
 async function main() {

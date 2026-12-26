@@ -2640,6 +2640,22 @@ export const formTagihanNota = pgTable("form_tagihan_nota", {
 ]);
 
 /**
+ * Pembagian Incaso (owner 26 Des 2026: "setiap Incaso menangani sales yang berbeda"; 0076). Toko menang atas sales: toko jaringan dipegang satu
+ * Incaso, siapa pun salesnya. `incaso` NULL = dilepas. Aturan: lib/form-kontrol/incaso.ts.
+ */
+export const incasoBagian = pgTable("incaso_bagian", {
+    jenis: text("jenis").$type<"sales" | "toko">().notNull(),
+    kode: text("kode").notNull(),
+    incaso: text("incaso"),
+    olehNama: text("oleh_nama").notNull(),
+    pada: timestamp("pada", { withTimezone: true }).notNull(),
+}, (t) => [
+    primaryKey({ name: "incaso_bagian_pkey", columns: [t.jenis, t.kode] }),
+    check("incaso_bagian_jenis", sql`${t.jenis} IN ('sales', 'toko')`),
+    check("incaso_bagian_isi", sql`btrim(${t.kode}) <> '' AND (${t.incaso} IS NULL OR btrim(${t.incaso}) <> '')`),
+]);
+
+/**
  * Wajah acuan salesman (owner 16 Nov 2026; 0044): satu sidik wajah (128 angka SFace, FastAPI /wajah/sidik) per salesman, diambil dari check-in
  * pertama yang berwajah (sumber 'checkin'). Check-in berikutnya dibandingkan dengannya (lib/form-kontrol/wajah.ts). Admin/SPV mengosongkannya
  * (DELETE) di Hierarki bila acuannya keliru -> check-in berikut menjadi acuan baru. Data biometrik: hanya dibaca server, tidak dikirim ke layar.

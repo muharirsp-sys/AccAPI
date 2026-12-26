@@ -36,7 +36,7 @@ export function kalimatJamData(dibuatPada: string, sapuan?: { mulai: string; sel
     return `Sisa tagihan saat form disusun, ${waktuWita(dibuatPada)} WITA${cocok}.`;
 }
 
-export async function formTagihanPdf(form: Form, tanggal: string, sapuan?: { mulai: string; selesai: string } | null) {
+export async function formTagihanPdf(form: Form, tanggal: string, sapuan?: { mulai: string; selesai: string } | null, incaso?: string) {
     const rows = form.nota.filter(n => !n.dibuangPada);
     if (!rows.length) throw Error("Tidak ada nota aktif untuk dicetak.");
     const doc = await PDFDocument.create();
@@ -69,7 +69,7 @@ export async function formTagihanPdf(form: Form, tanggal: string, sapuan?: { mul
                 p.drawText(value, { x: left + (rata === "kanan" ? max - lebar : rata === "tengah" ? (max - lebar) / 2 : 0), y: top - y, font, size: actual });
             };
             txt("FORM TAGIHAN", x, 26, 120, 13, true);
-            txt(`${form.salesName} (${form.salesCode})   /   ${[...new Set(list.map(n => n.principle))].join(", ")}`, x + 130, 26, 400, 10, true);
+            txt(`${form.salesName} (${form.salesCode})   /   ${[...new Set(list.map(n => n.principle))].join(", ")}${incaso ? `   /   ${incaso}` : ""}`, x + 130, 26, 400, 10, true);
             txt(`Tanggal ${tgl(tanggal)}   |   FT-${tanggal.replaceAll("-", "")}-${form.formId}   |   Hal. ${i + 1}/${halaman}${singkat ? `   |   ${copy ? "Arsip Sales" : "Arsip Incaso"}` : ""}`,
                 x + 540, 26, width - 540, 9, false, "kanan");
             let y = 34;

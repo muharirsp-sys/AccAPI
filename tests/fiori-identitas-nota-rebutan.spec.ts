@@ -210,7 +210,7 @@ test("Incaso: Nota belum kembali dari hari sebelumnya + Tandai kembali + Tandai 
     // Form hari ini: satu nota belum kembali -> tombol massal tampil dan mengirim kembali_semua untuk form itu.
     await main.getByRole("button", { name: "Tandai semua kembali" }).click();
     await expect.poll(() => tulis.length).toBe(2);
-    expect(tulis[1].postDataJSON()).toEqual({ tanggal: HARI_INI, formId: 51, aksi: "kembali_semua" });
+    expect(tulis[1].postDataJSON()).toEqual({ tanggal: HARI_INI, formId: 51, aksi: "kembali_semua", fakturIds: [9201] });
     await page.setViewportSize({ width: 390, height: 844 });
     await noOverflow(page);
     await page.screenshot({ path: `${SHOT}/incaso-belum-kembali-390.png`, fullPage: true });

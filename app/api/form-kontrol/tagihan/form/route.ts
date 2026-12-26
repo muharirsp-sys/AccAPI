@@ -2,7 +2,7 @@
  * Tujuan: Form Tagihan (owner 11 Des 2026) untuk layar Incaso. GET ?tanggal -> { ok, tanggal, bolehUbah, form: FormTagihanSales[] } (hari ini:
  *   form disusun otomatis lebih dulu bila belum ada). POST { tanggal, formId, aksi: buang|pulihkan|kembali|batal_kembali, fakturId } atau
  *   { tanggal, formId, aksi: "tambah", nomor } -> { ok } | { tanggal, formId, aksi: "lengkapi" } -> { ok, ditambah } (hari ini saja) |
- *   { tanggal, formId, aksi: "kembali_semua" } -> { ok, ditandai }. GET juga `belumKembali`: nota yang masih dipegang salesman dari hari
+ *   { tanggal, formId, aksi: "kembali_semua", fakturIds } -> { ok, ditandai }: hanya nota yang tampil di layar (tiap Incaso memegang sales berbeda). GET juga `belumKembali`: nota yang masih dipegang salesman dari hari
  *   sebelumnya (P0.3 butir 2, aturan (a) owner 21 Des 2026; lib/form-kontrol/nota-db notaBelumKembali) dan `data` { sapuan, berlaku } = jam
  *   sisa tagihan terakhir dicocokkan dengan Accurate (owner 22 Des 2026; lib/sync bacaSapuanSisa).
  * Caller: app/(dashboard)/tagihan-kunjungan/FormTagihan.tsx.
@@ -54,8 +54,10 @@ export async function POST(req: Request) {
             return n === null ? galat(404, "FORM_TIDAK_ADA", "Form tagihan tidak ditemukan.") : NextResponse.json({ ok: true, ditambah: n });
         }
         if (aksi === "kembali_semua") {
-            // Salesman menyerahkan tumpukan notanya: semua baris aktif form itu yang belum kembali (tanggal berapa pun, termasuk menyusul).
-            return NextResponse.json({ ok: true, ditandai: await kembaliSemua(formId, oleh) });
+            // Salesman menyerahkan tumpukan notanya. Satu form bisa berisi nota milik dua Incaso, jadi yang ditandai hanya yang disebut layar.
+            const ids = Array.isArray(b.fakturIds) ? b.fakturIds : [];
+            if (!ids.length || ids.length > 5000 || !ids.every((x) => Number.isSafeInteger(x) && Number(x) > 0)) return galat(400, "INPUT_TIDAK_VALID", "Muat ulang halaman, lalu tandai lagi.");
+            return NextResponse.json({ ok: true, ditandai: await kembaliSemua(formId, oleh, ids as number[]) });
         }
         if (aksi === "tambah") {
             // Nota tambahan dibaca dari cache = keadaan SEKARANG, jadi hanya untuk form hari ini.
