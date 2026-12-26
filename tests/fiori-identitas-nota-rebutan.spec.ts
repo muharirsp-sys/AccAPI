@@ -195,6 +195,7 @@ test("Incaso: Nota belum kembali dari hari sebelumnya + Tandai kembali + Tandai 
         if (r.request().method() === "POST") { tulis.push(r.request()); return r.fulfill(json({ ok: true, ditandai: 1 })); }
         return r.fulfill(json({ ok: true, hariIni: HARI_INI, bolehUbah: true, form, belumKembali }));
     });
+    await page.route("**/api/form-kontrol/tagihan/incaso", (r) => r.fulfill(json({ ok: true, bolehUbah: false, bagian: [] })));
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/tagihan-kunjungan", NAV);
     const main = page.locator("main");
