@@ -43,6 +43,7 @@ before(async () => {
     for (let i = 0; i < 2; i++) await pool.query(m.sql); // idempoten
     await pool.query(await readFile(new URL("../../db/migrations/0068_pengiriman_srb.sql", import.meta.url), "utf8")); // berkas = entri
     assert.equal((await pool.query(m.sudahAda)).rowCount, 1, "sudah ada");
+    await q(`ALTER TABLE retur_kunjungan ADD COLUMN IF NOT EXISTS hitung jsonb`); // 0078
     await q(`INSERT INTO "user" (id, name, email, "emailVerified") SELECT 'u-' || x, 'NAMA u-' || x, x || '@contoh.test', true FROM unnest(ARRAY['atur', 'drv', 'drv2', 'gdg']) x`);
     await q(`INSERT INTO access_group (id, name) VALUES ('g-drv', 'DRIVER')`);
     await q(`INSERT INTO group_permission (group_id, permission_key) VALUES ('g-drv', 'pengiriman.driver')`);

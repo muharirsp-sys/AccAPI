@@ -445,7 +445,7 @@ function Wizard({ salesCode, custCode, principle, date, izinFk, data, store, kem
             try { return await kirimFk(`/api/form-kontrol/${jalur}`, body, { ulangAman: true }); }
             catch (e) { if (!(e instanceof GagalKirim && e.tidakPasti)) throw e; }
         }
-        await antreLuring({ kunci, jalur, namaToko: store.custName, body: jalur === "ao-control" ? body : { ...body, waktuPerangkat: new Date().toISOString() } });
+        await antreLuring({ kunci, jalur, namaToko: store.custName, body: jalur === "ao-control" ? { ...body, tertunda: true } : { ...body, waktuPerangkat: new Date().toISOString() } });
         return null;
     }
 

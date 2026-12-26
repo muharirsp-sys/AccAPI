@@ -255,7 +255,8 @@ test("Tindak Lanjut: Admin memutus sebagian; toko ditinjau dan outlet tampil", a
         const req = route.request(), p = new URL(req.url()).pathname.replace("/api/form-kontrol/", "");
         if (req.method() !== "GET") { tulis.push(req.postDataJSON()); return route.fulfill(json({ success: true })); }
         if (p === "my-scope") return route.fulfill(json({ role: "admin", allowedSalesCodes: null, principles: [] }));
-        if (p === "tindak-lanjut") return route.fulfill(json({ retur: [retur], bolehPutus: true, toko: [{ salesCode: "S-01", salesName: "SALES A", custCode: "C-02", custName: "PELANGGAN B", principle: "CABANG A",
+        if (p === "tindak-lanjut") return route.fulfill(json({ retur: [retur, { ...retur, id: "r2", namaBarang: "BARANG A-2", status: "disetujui", jumlahDisetujui: retur.jumlah, diputusOleh: "sistem", srbId: null },
+            { ...retur, id: "r3", namaBarang: "BARANG A-3", status: "disetujui", jumlahDisetujui: retur.jumlah, diputusOleh: "sistem", srbId: 5 }], bolehPutus: true, toko: [{ salesCode: "S-01", salesName: "SALES A", custCode: "C-02", custName: "PELANGGAN B", principle: "CABANG A",
             kondisi: "pindah", kali: 1, terakhir: HARI_INI, catatan: null }], outlet: [], bolehCek: true, stok: [{ id: "s1", salesCode: "S-01", salesName: "SALES A", custCode: "C-03", custName: "PELANGGAN C",
             principle: "CABANG A", tanggal: HARI_INI, namaBarang: "BARANG A-9", diisi: "2 KRT", terbanyak: "6 PCS" }] }));
         return route.fulfill(json({ rows: [] }));
@@ -285,5 +286,15 @@ test("Tindak Lanjut: Admin memutus sebagian; toko ditinjau dan outlet tampil", a
     await d.getByLabel(/Jumlah disetujui/).fill("2");
     await d.getByRole("button", { name: "Setujui retur" }).click();
     await expect.poll(() => tulis.length).toBe(1);
-    expect(tulis[0]).toMatchObject({ id: "r1", putusan: "sebagian", jumlah: 2, fakturAsal: "INV/2612/1" });
+    expect(tulis.pop()).toMatchObject({ id: "r1", putusan: "sebagian", jumlah: 2, fakturAsal: "INV/2612/1" });
+    // Disetujui dari hitungan faktur: Admin masih bisa menolak dengan alasan sampai SRB-nya terbit.
+    await expect(main.getByRole("button", { name: /^Tolak retur/ })).toHaveCount(1);
+    await main.getByRole("button", { name: "Tolak retur BARANG A-2 PELANGGAN A" }).click();
+    const t = page.getByRole("dialog"), tolak = t.getByRole("button", { name: "Tolak retur" });
+    await expect(tolak).toBeDisabled();
+    await t.getByLabel(/Alasan penolakan/).fill("Barang bukan dari kita");
+    await page.screenshot({ path: "test-results/stok/tolak-retur.png" });
+    await tolak.click();
+    await expect.poll(() => tulis.length).toBe(1);
+    expect(tulis[0]).toMatchObject({ id: "r2", putusan: "ditolak", catatan: "Barang bukan dari kita" });
 });

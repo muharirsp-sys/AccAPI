@@ -170,8 +170,8 @@ export async function tulisStatus(body: Isi, c: KonteksTulis, aktor: { id: strin
     if (kondisiKode && !KODE_KONDISI.includes(kondisiKode)) return tolak(400, "KONDISI_TIDAK_VALID", "Kondisi toko tidak dikenal.");
     const reasonError = cekOutlet || c.susulan?.hanyaTagih ? null : validateNoOrderReason(status, reasonCode, (await getReasons()).map((r) => r.reasonCode), existing);
     if (reasonError) return tolak(400, "ALASAN_TIDAK_VALID", reasonError);
-    // Owner 26 Des 2026: tagihan OD bukan alasan selama Accurate masih menerima order toko itu. Pilihan tanpa sinyal dibuat saat kreditnya belum terbaca, jadi tidak ditolak.
-    if (!cekOutlet && !c.susulan && status === "not_order" && reasonCode === TAGIHAN_OD_CODE && existing?.noOrderReasonCode !== TAGIHAN_OD_CODE && typeof body.waktuPerangkat !== "string") {
+    // Owner 26 Des 2026: tagihan OD bukan alasan selama Accurate masih menerima order toko itu. `tertunda` = dari antrean ponsel: dipilih saat kreditnya belum tentu terbaca, dan menolaknya menahan check-out sesudahnya, jadi tetap diterima dan tercatat di audit.
+    if (!cekOutlet && !c.susulan && status === "not_order" && reasonCode === TAGIHAN_OD_CODE && existing?.noOrderReasonCode !== TAGIHAN_OD_CODE && body.tertunda !== true) {
         const galat = await tolakAlasanTagihan(custCode, principle);
         if (galat) return { galat };
     }

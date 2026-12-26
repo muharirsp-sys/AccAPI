@@ -14,6 +14,7 @@ import type { StokDicek } from "@/lib/form-kontrol/stok-cek-db";
 import { BUTIR_OUTLET, CEK_STOK, labelKondisi, labelKondisiRetur, type AlasanDicek, type CekOutlet } from "@/lib/form-kontrol/saran-stok";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
 import { ambilJson, kirimFk, sebabGagal } from "../lapangan";
+import { PEMUTUS_SISTEM } from "@/lib/retur/sisa";
 import { PutusanRetur } from "../PutusanRetur";
 import { STATUS_RETUR, type BarisRetur } from "../retur-ui";
 import { SusulanSpv } from "../Susulan";
@@ -44,7 +45,7 @@ function DaftarTindakLanjut() {
         const r = await ambilJson("/api/form-kontrol/tindak-lanjut");
         return r.status === 200 && Array.isArray(r.data?.retur) ? { status: "siap", data: r.data as unknown as Data } : { status: "galat", error: sebabGagal(r.status) };
     }, []));
-    const [putus, setPutus] = useState<BarisRetur | null>(null), [cek, setCek] = useState<StokDicek | null>(null);
+    const [putus, setPutus] = useState<BarisRetur | null>(null), [tarik, setTarik] = useState<BarisRetur | null>(null), [cek, setCek] = useState<StokDicek | null>(null);
     if (!load.data) return load.status === "galat" ? <ErrorState title="Tindak lanjut gagal dimuat" message={load.error} onRetry={ulang} /> : <Skeleton rows={5} label="Memuat tindak lanjut" />;
     const d = load.data, menunggu = d.retur.filter((r) => r.status === "diajukan").length;
     return (
@@ -64,7 +65,8 @@ function DaftarTindakLanjut() {
                                 {r.jumlahDisetujui !== null && <span className="fi-small">Disetujui {r.jumlahDisetujui} dari {r.jumlah} {r.satuan}{r.catatanPutusan ? `. ${r.catatanPutusan}` : ""}</span>}
                             </div>
                             <div className="flex items-center gap-2"><StatusBadge tone={STATUS_RETUR[r.status]?.tone ?? "neu"}>{STATUS_RETUR[r.status]?.label ?? r.status}</StatusBadge>
-                                {r.status === "diajukan" && d.bolehPutus && <Button onClick={() => setPutus(r)} aria-label={`Putuskan retur ${r.namaBarang} ${r.custName}`}>Putuskan</Button>}</div>
+                                {r.status === "diajukan" && d.bolehPutus && <Button onClick={() => setPutus(r)} aria-label={`Putuskan retur ${r.namaBarang} ${r.custName}`}>Putuskan</Button>}
+                                {r.status === "disetujui" && r.diputusOleh === PEMUTUS_SISTEM && !r.srbId && d.bolehPutus && <Button onClick={() => setTarik(r)} aria-label={`Tolak retur ${r.namaBarang} ${r.custName}`}>Tolak</Button>}</div>
                         </li>))}</ul>
                 )}
                 </div>
@@ -111,9 +113,22 @@ function DaftarTindakLanjut() {
                 </div>
             </Section>
             {putus && <PutusanRetur key={putus.id} r={putus} onTutup={() => setPutus(null)} onJadi={() => { setPutus(null); ulang(); }} />}
+            {tarik && <TolakRetur key={tarik.id} r={tarik} onTutup={() => setTarik(null)} onJadi={() => { setTarik(null); ulang(); }} />}
             {cek && <CekStok key={cek.id} s={cek} onTutup={() => setCek(null)} onJadi={() => { setCek(null); ulang(); }} />}
             <PenggantiSementara />
         </>
+    );
+}
+
+/** Retur yang langsung disetujui dari hitungan faktur, sebelum SRB-nya terbit. */
+function TolakRetur({ r, onTutup, onJadi }: { r: BarisRetur; onTutup: () => void; onJadi: () => void }) {
+    const [catatan, setCatatan] = useState("");
+    return (
+        <ConfirmDialog open onClose={onTutup} title={`Tolak retur ${r.namaBarang}`} description={`${r.jumlah} ${r.satuan} dari ${r.custName} sudah disetujui karena jumlahnya cukup di faktur. Sales mungkin sudah memberi tahu toko, jadi alasannya tampil di layar Sales.`}
+            confirmLabel="Tolak retur" confirmDisabled={catatan.trim().length < 5 ? "Tulis alasannya (minimal 5 huruf)" : undefined}
+            onConfirm={async () => { await kirimFk("/api/form-kontrol/retur", { id: r.id, putusan: "ditolak", catatan }); onJadi(); }}>
+            <FormField label="Alasan penolakan" required>{(a) => <input {...a} className="fi-input" maxLength={300} value={catatan} onChange={(e) => setCatatan(e.target.value)} />}</FormField>
+        </ConfirmDialog>
     );
 }
 

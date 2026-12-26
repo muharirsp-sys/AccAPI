@@ -15,7 +15,7 @@ import { galatBukanRute, pelangganCabang, type HasilTulisKunjungan, type KunciKu
 import { kodeDasar } from "./peluang-db";
 import { kandidatFaktur, satuanBarang } from "./stok-db";
 import { AKHIRAN_SISA, PEMUTUS_SISTEM, bagiPermintaan } from "@/lib/retur/sisa";
-import { bacaSisa, lengkapiRiwayat, type Pengambil } from "@/lib/retur/sisa-db";
+import { DASAR, bacaSisa, lengkapiRiwayat, type Pengambil } from "@/lib/retur/sisa-db";
 import { KONDISI_TOKO, susunAlasan, tambahHari, type AlasanDicek, type BarisAlasan, type BarisTawaran, type CekOutlet, type IsianRetur } from "./saran-stok";
 import { UPLOAD_DIR } from "./uploads";
 
@@ -44,7 +44,7 @@ export async function ajukanRetur(k: KunciKunjungan & { isi: IsianRetur; oleh: s
     return db.transaction(async (tx) => {
         const galat = await galatBukanRute(tx, k);
         if (galat) return { galat };
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('retur_kunjungan'), hashtext(${`${k.custCode}|${isi.kodeBarang}`}))`);
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('retur_kunjungan'), hashtext(${DASAR(sql`${k.custCode}::text`)} || ${`|${isi.kodeBarang}`}))`);
         const [sama] = await tx.select({ id: returKunjungan.id, salesCode: returKunjungan.salesCode, custCode: returKunjungan.custCode, kode: returKunjungan.kodeBarang }).from(returKunjungan).where(eq(returKunjungan.id, isi.id));
         if (sama) return sama.salesCode === k.salesCode && sama.custCode === k.custCode && sama.kode === isi.kodeBarang ? { id: sama.id } : tolak(409, "ID_DIPAKAI", "Permintaan retur tidak terbaca. Muat ulang layar.");
         const { hitung } = await bacaSisa(bahan, tx), bagi = bagiPermintaan(hitung, pilih);
@@ -59,14 +59,14 @@ export async function ajukanRetur(k: KunciKunjungan & { isi: IsianRetur; oleh: s
 }
 
 export type PutusanRetur = { id: string; putusan: "disetujui" | "sebagian" | "ditolak" | "dibatalkan"; jumlah: number | null; catatan: string | null; fakturAsal: string | null };
-/** Hanya dari `diajukan`; persetujuan sistem yang belum masuk SRB masih bisa dibatalkan. `salesCode` = pembatalan oleh Sales pemilik; null = pejabat (cakupan sudah diperiksa pemanggil). Faktur asal dipilih Admin; tanpa faktur asal, persetujuannya butuh catatan (Q1077). */
+/** Hanya dari `diajukan`; persetujuan sistem yang belum masuk SRB masih bisa dibatalkan Sales atau ditolak Admin. `salesCode` = pembatalan oleh Sales pemilik; null = pejabat (cakupan sudah diperiksa pemanggil). Faktur asal dipilih Admin; tanpa faktur asal, persetujuannya butuh catatan (Q1077). */
 /** `salesCode` null = Admin; selain itu [kode sendiri, …rute yang digantikan]: di rute yang digantikan hanya ajuan sendiri yang bisa dibatalkan. */
 export async function putuskanRetur(p: PutusanRetur & { oleh: string; salesCode: string[] | null }): Promise<HasilTulisKunjungan> {
     return db.transaction(async (tx) => {
         const [r] = await tx.select().from(returKunjungan).where(eq(returKunjungan.id, p.id)).for("update");
         if (!r || (p.salesCode !== null && !(p.salesCode[0] === r.salesCode || (p.salesCode.includes(r.salesCode) && r.dibuatOleh === p.oleh)))) return tolak(404, "RETUR_TIDAK_ADA", "Permintaan retur tidak ditemukan.");
-        // Yang disetujui sistem boleh dibatalkan Sales selama belum masuk SRB (toko tidak jadi menyerahkan barangnya).
-        if (r.status !== "diajukan" && !(p.putusan === "dibatalkan" && r.status === "disetujui" && r.diputusOleh === PEMUTUS_SISTEM && r.srbId === null)) return tolak(409, "RETUR_SUDAH_DIPUTUS", "Permintaan retur ini sudah diputuskan. Muat ulang daftar.");
+        // Yang disetujui sistem masih bisa ditarik selama belum masuk SRB: Sales membatalkan (toko tidak jadi menyerahkan), Admin menolak dengan alasan.
+        if (r.status !== "diajukan" && !((p.putusan === "dibatalkan" || p.putusan === "ditolak") && r.status === "disetujui" && r.diputusOleh === PEMUTUS_SISTEM && r.srbId === null)) return tolak(409, "RETUR_SUDAH_DIPUTUS", "Permintaan retur ini sudah diputuskan. Muat ulang daftar.");
         if (p.putusan !== "dibatalkan" && r.dibuatOleh === p.oleh) return tolak(409, "PEMUTUS_SAMA", "Anda tidak bisa memutuskan permintaan Anda sendiri. Minta Admin lain.");
         const setuju = p.putusan === "disetujui" ? r.jumlah : p.putusan === "sebagian" ? p.jumlah : p.putusan === "ditolak" ? 0 : null;
         if (p.putusan === "sebagian" && !(setuju !== null && Number.isInteger(setuju) && setuju > 0 && setuju < r.jumlah)) return tolak(400, "JUMLAH_TIDAK_VALID", `Jumlah disetujui harus 1 sampai ${r.jumlah - 1}.`);

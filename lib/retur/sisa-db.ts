@@ -15,7 +15,8 @@ import { hitungSisa, type FakturBarang, type HitungRetur } from "./sisa";
 
 type Db = Pick<typeof db, "execute">;
 const baris = async <T>(q: ReturnType<typeof sql>, x: Db) => (await x.execute(q)).rows as T[];
-const DASAR = (k: ReturnType<typeof sql>) => kodeDasar(sql`upper(btrim(${k}))`);
+/** Satu toko bisa tertulis dengan atau tanpa akhiran divisi. */
+export const DASAR = (k: ReturnType<typeof sql>) => kodeDasar(sql`upper(btrim(${k}))`);
 const TGL = sql`to_char(to_date(f.trans_date, 'DD/MM/YYYY'), 'YYYY-MM-DD')`;
 /** Nilai retur berubah di Accurate = barangnya dibaca lagi. */
 const ISI = sql`rb.retur_id = r.id AND abs(rb.total - coalesce(r.total_amount, 0)) < 0.01`;
@@ -37,11 +38,12 @@ export async function bacaSisa(b: BahanSisa, x: Db = db): Promise<{ hitung: Hitu
         await baris<{ id: number; qty: number | null }>(sql`SELECT r.id::float8 AS id, CASE WHEN rb.retur_id IS NOT NULL THEN coalesce((SELECT sum((v ->> 'qty')::numeric) FROM jsonb_array_elements(rb.barang) v WHERE v ->> 'no' = ${b.kodeBarang}), 0) END::float8 AS qty
             FROM sales_return r LEFT JOIN retur_barang rb ON ${ISI} WHERE r.customer_no = ANY(${semua}) AND coalesce(${divisiRetur(sql`r.number`)} = ${P(sql`${b.principle}::text`)}, r.customer_no = ANY(${divisi})) ORDER BY r.id DESC`, x),
         // Sudah tercatat di Accurate dan terbaca = sudah ada di `retur`, jadi permintaannya tidak dihitung lagi.
-        await baris<{ jumlah: number; satuan: string }>(sql`SELECT coalesce(k.jumlah_disetujui, k.jumlah)::float8 AS jumlah, k.satuan FROM retur_kunjungan k WHERE k.cust_code = ${b.custCode} AND ${P(sql`k.principle`)} = ${P(sql`${b.principle}::text`)}
+        await baris<{ jumlah: number; satuan: string }>(sql`SELECT coalesce(k.jumlah_disetujui, k.jumlah)::float8 AS jumlah, k.satuan FROM retur_kunjungan k WHERE ${DASAR(sql`k.cust_code`)} = ${DASAR(sql`${b.custCode}::text`)} AND ${P(sql`k.principle`)} = ${P(sql`${b.principle}::text`)}
             AND k.kode_barang = ${b.kodeBarang} AND k.status IN ('diajukan', 'disetujui', 'sebagian')
             AND NOT EXISTS (SELECT 1 FROM srb s JOIN sales_return r ON r.number = s.retur_accurate JOIN retur_barang rb ON rb.retur_id = r.id WHERE s.id = k.srb_id)`, x),
     ];
-    const isi = (nama: string) => b.satuan.find((s) => s.nama === nama)?.isi ?? 1, belum = { retur: retur.filter((r) => r.qty === null).map((r) => r.id), faktur: kosong.map((r) => r.id) };
+    // Satuan yang sudah tidak ada di master dihitung sebagai yang terbesar: lebih baik diperiksa Admin daripada disetujui berlebih.
+    const isi = (nama: string) => b.satuan.find((s) => s.nama === nama)?.isi ?? Math.max(1, ...b.satuan.map((s) => s.isi)), belum = { retur: retur.filter((r) => r.qty === null).map((r) => r.id), faktur: kosong.map((r) => r.id) };
     return { hitung: hitungSisa({ ...b, faktur, diretur: retur.reduce((n, r) => n + (r.qty ?? 0), 0), berjalan: jalan.reduce((n, r) => n + r.jumlah * isi(r.satuan), 0), returBelum: belum.retur.length, fakturBelum: belum.faktur.length }), belum };
 }
 

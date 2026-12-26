@@ -82,8 +82,9 @@ function HasilRetur({ r, sisa, terkunci, sibuk, batalkan }: { r: BarisRetur; sis
                 <b className="min-w-0" style={{ overflowWrap: "anywhere" }}>{r.namaBarang}</b>
                 <StatusBadge tone={status?.tone ?? "neu"}>{status?.label ?? r.status}</StatusBadge>
             </div>
-            <span className="fi-small">{h && h.returBelum === 0 ? `Diminta ${jumlah(h.minta)}, boleh ${jumlah(h.boleh)}, selisih ${jumlah(h.minta - h.boleh)}` : `Diminta ${r.jumlah} ${r.satuan}`}. {labelKondisiRetur(r.kondisi)}.</span>
+            <span className="fi-small">{h && h.returBelum === 0 && !(r.status === "ditolak" && h.boleh > 0) ? `Diminta ${jumlah(h.minta)}, boleh ${jumlah(h.boleh)}, selisih ${jumlah(h.minta - h.boleh)}` : `Diminta ${r.jumlah} ${r.satuan}`}. {labelKondisiRetur(r.kondisi)}.</span>
             {h && h.returBelum > 0 && r.status === "diajukan" && <span className="fi-small">Riwayat retur toko ini belum selesai dibaca dari Accurate, jadi Admin yang memeriksanya.</span>}
+            {r.catatanPutusan && !(riwayat && kurang === r) && <span className="fi-small">{r.catatanPutusan}</span>}
             {riwayat && kurang && <span className="fi-small">{kurang.status === "diajukan" ? `Jangan janjikan ${jumlah(h.minta - h.boleh)} itu ke toko. Fakturnya belum ditemukan dan sedang diperiksa Admin.`
                 : `${jumlah(h.minta - h.boleh)} itu: ${(STATUS_RETUR[kurang.status]?.label ?? kurang.status).toLowerCase()}.`}{kurang.catatanPutusan ? ` ${kurang.catatanPutusan}` : ""}</span>}
             {riwayat && buka && (
