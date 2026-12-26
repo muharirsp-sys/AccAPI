@@ -13,8 +13,8 @@ export const IZIN_BELI = { lihat: "pembelian.lihat", catat: "pembelian.catat", a
 export const IZIN_BELI_SEMUA: readonly string[] = Object.values(IZIN_BELI);
 
 /**
- * Sasaran stok = `kebutuhan` (jarak antar pesanan, Q444) + lama kirim (`kirim` bila belum diketahui) + stok pengaman (`pengaman` sampai usulannya disahkan, Q446). Diuji terhadap penjualan nyata Sep-Des 2026
- * dan 23 formulir PO Desember: tanpa lama kirim barang sering habis sebelum kiriman berikutnya datang; dengan ini stoknya lebih sedikit daripada pengali bulan di formulir untuk pemenuhan yang sama.
+ * Sasaran stok = `kebutuhan` (jarak antar pesanan, Q444) + lama kirim (`kirim` bila belum diketahui) + stok pengaman (`pengaman` sampai usulannya disahkan, Q446). Diuji terhadap penjualan nyata
+ * dan formulir PO yang selama ini dipakai: tanpa lama kirim barang sering habis sebelum kiriman berikutnya datang; dengan ini stoknya lebih sedikit daripada pengali bulan di formulir untuk pemenuhan yang sama.
  * `lebih` = stok sesudah dibeli cukup lebih lama dari ini (sama dengan batas menumpuk di Gudang). `berlebih` dan `sisaRetur` = batas stok berlebih dan yang disisakan, seperti saran retur di formulir PO (4 dan 3 bulan). `po` = PO Accurate yang belum selesai lebih tua dari ini tidak lagi dianggap dalam perjalanan. `riwayatPesanan` = pesanan yang sudah ditutup tampil selama ini. */
 export const BAWAAN = { kebutuhan: 30, kirim: 21, pengaman: 15, pengamanMaks: 45, lebih: 180, berlebih: 120, sisaRetur: 90, po: 45, riwayatDatang: 3, hargaBeda: 0.005, riwayatPesanan: 180 } as const;
 export const MAKS_BARIS = 1000;

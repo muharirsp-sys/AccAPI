@@ -200,8 +200,12 @@ test("kode lama: penjualan dan sisa stoknya pindah ke kode baru; pembanding yang
     await atur("A", { bandingItemNo: "B", bandingPersen: 100 }); await atur("F", { bandingItemNo: "B", bandingPersen: 50 });
     assert.deepEqual([(await saran("A")).perHari, (await saran("A")).banding, (await saran("F")).perHari, (await saran("F")).banding], [2.5, null, 1, "B"]);
     await atur("B", { berhenti: true, alasan: "ganti kode" });
-    const a = await saran("A");
-    assert.deepEqual([a.perHari, a.punya, a.habisHari, a.saran, a.banding], [4.5, 1048, 232, 0, "B, kode lama yang masih berstok 41 KRT 16 PCS"]);
+    // B berstok 1.000 dan dipakai 100% oleh A, 50% oleh F: sisanya dibagi 100 : 50, tidak dihitung dua kali.
+    const [a, f] = [await saran("A"), await saran("F")];
+    assert.deepEqual([a.perHari, a.punya, a.habisHari, a.saran, a.banding], [4.5, 714, 158, 0, "B, kode lama, sisa stoknya yang dihitung 27 KRT 18 PCS"]); assert.deepEqual([f.perHari, f.punya], [1, 333]);
+    await q("INSERT INTO stok_tahan (item_no, jenis, jumlah, alasan, dibuat_oleh, dibuat_nama, dibuat_pada) VALUES ('B', 'cadangan', 940, 'uji', 'harga', 'H', now())");
+    assert.deepEqual([(await saran("A")).punya, (await saran("F")).punya, (await saran("B")).punya], [48 + 40, 20, 60 + 12], "yang ditahan tidak dianggap bisa dijual sebagai kode baru");
+    await q("DELETE FROM stok_tahan WHERE item_no = 'B'");
     for (const k of ["A", "B", "F"]) await atur(k);
 });
 test("jumlah yang berbeda dari saran harus beralasan, dan alasannya tampil di pesanannya", { skip }, async () => {
