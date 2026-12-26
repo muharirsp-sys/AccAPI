@@ -304,11 +304,11 @@ test("Tindak Lanjut: Admin memutus sebagian; toko ditinjau dan outlet tampil", a
     await expect(d.getByRole("radio", { name: /INV\/2003\/AB0001/ }), "faktur sebelum Accurate bisa dipilih").toBeVisible(); await expect(d).toContainText("1 KRT, sudah diretur 4 PCS");
     await expect(d.getByRole("radio", { name: /INV\/2003\/AB0002/ }), "yang sudah habis tidak ditawarkan").toHaveCount(0);
     await rapi(page, "putuskan-retur");
-    await d.getByRole("radio", { name: /INV\/2612\/1/ }).check(); // Q1076: faktur asal wajib ditunjuk
+    await d.getByRole("radio", { name: /INV\/2003\/AB0001/ }).check(); // Q1076: faktur asal wajib ditunjuk
     await d.getByLabel(/Jumlah disetujui/).fill("2");
     await d.getByRole("button", { name: "Setujui retur" }).click();
     await expect.poll(() => tulis.length).toBe(1);
-    expect(tulis.pop()).toMatchObject({ id: "r1", putusan: "sebagian", jumlah: 2, fakturAsal: "INV/2612/1" });
+    expect(tulis.pop()).toMatchObject({ id: "r1", putusan: "sebagian", jumlah: 2, fakturAsal: "INV/2003/AB0001" });
     // Disetujui dari hitungan faktur: Admin masih bisa menolak dengan alasan sampai SRB-nya terbit.
     await expect(main.getByRole("button", { name: /^Tolak retur/ })).toHaveCount(1);
     await main.getByRole("button", { name: "Tolak retur BARANG A-2 PELANGGAN A" }).click();

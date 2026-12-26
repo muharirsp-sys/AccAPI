@@ -226,14 +226,25 @@ test("PG retur: yang didukung faktur langsung disetujui, kekurangannya ke Admin,
     assert.deepEqual(await hitung(), [35, 0, 20]);
     // Riwayat sebelum Accurate (0079): ikut pembelian dan returnya, faktur terlama dulu; divisi lain tidak ikut; faktur saldo awal bernomor lama tidak dianggap belum terbaca.
     await pool.query(`INSERT INTO sales_invoice (id, number, trans_date, customer_no, raw_data) VALUES (26, 'INV/2510/CS0007', '10/10/2025', 'C-A1-CS', '{"id":26}'), (27, 'INV/2612/CS00027', '10/12/2026', 'C-A1-CS', '{"id":27}')`);
-    await pool.query(`INSERT INTO riwayat_lama (cust_code, item_no, principle, faktur, diretur) VALUES ('C-A1', 'SP', 'CUSSONS', '[["INV/1908/AB0001","2019-08-05",40],["INV/2510/CS0007","2025-10-10",10]]', 12), ('C-A1', 'SB', 'HEINZ', '[["INV/1908/AB0002","2019-08-05",7]]', 0)`);
+    await pool.query(`INSERT INTO riwayat_lama (cust_code, item_no, principle, faktur, diretur) VALUES ('C-A1', 'SP', 'CUSSONS', '[["INV/1908/AB0001","2019-08-05",40],["INV/2510/CS0007","2025-10-10",10],["INV/2601/24","2026-01-05",99]]', 12), ('C-A1', 'SB', 'HEINZ', '[["INV/1908/AB0002","2019-08-05",7]]', 0)`);
     const bahan = { customerNo: "C-A1-CS", custCode: "C-A1", principle: "CUSSONS", satuan: [{ nama: "PCS", isi: 1 }], minta: 60, kondisi: "rusak" }, h = (await bacaSisa({ ...bahan, kodeBarang: "SP" })).hitung;
     assert.deepEqual([h.diambil, h.diretur, h.sisa, h.lama, h.fakturBelum], [105, 47, 58, { diambil: 50, diretur: 12 }, 1]);
     assert.deepEqual(h.faktur.slice(0, 3).map((f) => [f.nomor, f.dikurangi]), [["INV/1908/AB0001", 40], ["INV/2510/CS0007", 7], ["INV/2601/24", 0]]);
     assert.equal((await bacaSisa({ ...bahan, kodeBarang: "SB" })).hitung.lama, undefined, "retur dikunci per divisi");
+    // Yang kurang ke Admin, dan Admin bisa menunjuk faktur lama yang ada di hitungannya; nomor lain tetap ditolak.
+    const minta = randomUUID(), putus = (fakturAsal: string) => rt.putuskanRetur({ id: `${minta}-sisa`, putusan: "disetujui", jumlah: null, catatan: null, fakturAsal, oleh: "adm", salesCode: null });
+    assert.equal(galat(await rt.ajukanRetur({ ...kunci("C-A1"), isi: { id: minta, kodeBarang: "SP", satuan: "PCS", jumlah: 60, kondisi: "rusak", keterangan: null, batch: null, kedaluwarsa: null, fotoUrl: "/api/uploads/form-kontrol/a.jpg" }, oleh: "u", ambil: async () => undefined })), null);
+    assert.equal(galat(await putus("INV/1908/AB0002")), "FAKTUR_ASAL_SALAH", "faktur barang atau divisi lain");
+    assert.equal(galat(await putus("INV/1908/AB0001")), null);
     const riwayat = migrations.find((x) => x.nama === "riwayat lama")!;
     for (const s of [riwayat.sql, await berkas("../../db/migrations/0079_riwayat_lama.sql")]) await pool.query(s);
     assert.equal((await pool.query(riwayat.sudahAda)).rowCount, 1);
+    // Aplikasi hanya membaca, walau hak bawaan skema memberi semuanya.
+    const c = await pool.connect(), peran = `uji_riwayat_${randomUUID().slice(0, 8)}`;
+    try {
+        await c.query("BEGIN"); await c.query(`CREATE ROLE ${peran} NOLOGIN`); await c.query(`GRANT ALL ON riwayat_lama TO ${peran}`); await c.query(riwayat.sql.replaceAll("accapi_app", peran));
+        assert.deepEqual((await c.query(`SELECT p FROM unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) p WHERE has_table_privilege($1, 'riwayat_lama', p)`, [peran])).rows, [{ p: "SELECT" }]);
+    } finally { await c.query("ROLLBACK"); c.release(); }
     await pool.query("DELETE FROM riwayat_lama"); await pool.query("DELETE FROM sales_invoice WHERE id IN (26, 27)");
     await pool.query(`DELETE FROM retur_kunjungan`);
     await pool.query(`DELETE FROM srb`);

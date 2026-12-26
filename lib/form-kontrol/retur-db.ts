@@ -73,7 +73,8 @@ export async function putuskanRetur(p: PutusanRetur & { oleh: string; salesCode:
         if (p.putusan === "ditolak" && (p.catatan ?? "").trim().length < 5) return tolak(400, "ALASAN_KOSONG", "Tulis alasan penolakan (minimal 5 huruf).");
         const setujui = p.putusan === "disetujui" || p.putusan === "sebagian", asal = setujui ? p.fakturAsal?.trim() || null : null;
         if (setujui && !asal && (p.catatan ?? "").trim().length < 10) return tolak(400, "FAKTUR_ASAL_KOSONG", "Pilih faktur asalnya, atau tulis alasan persetujuan tanpa faktur (minimal 10 huruf).");
-        if (asal && !(await tx.execute(sql`SELECT 1 FROM sales_invoice WHERE number = ${asal} AND ${kodeDasar(sql`upper(btrim(customer_no))`)} = ${kodeDasar(sql`upper(btrim(${r.custCode}::text))`)} LIMIT 1`)).rows.length) return tolak(400, "FAKTUR_ASAL_SALAH", `Faktur ${asal} bukan milik toko ini.`);
+        // Faktur sebelum Accurate tidak ada di sales_invoice; yang diterima hanya yang ada di hitungan server untuk permintaan ini.
+        if (asal && !r.hitung?.faktur.some((f) => f.nomor === asal) && !(await tx.execute(sql`SELECT 1 FROM sales_invoice WHERE number = ${asal} AND ${kodeDasar(sql`upper(btrim(customer_no))`)} = ${kodeDasar(sql`upper(btrim(${r.custCode}::text))`)} LIMIT 1`)).rows.length) return tolak(400, "FAKTUR_ASAL_SALAH", `Faktur ${asal} bukan milik toko ini.`);
         await tx.update(returKunjungan).set({ status: p.putusan, fakturAsal: asal, jumlahDisetujui: setuju, catatanPutusan: p.catatan?.trim() || null, diputusOleh: p.oleh, diputusPada: new Date() }).where(eq(returKunjungan.id, p.id));
         return { id: p.id };
     });

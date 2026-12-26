@@ -50,7 +50,8 @@ export async function bacaSisa(b: BahanSisa, x: Db = db): Promise<{ hitung: Hitu
     ];
     // Satuan yang sudah tidak ada di master dihitung sebagai yang terbesar: lebih baik diperiksa Admin daripada disetujui berlebih.
     const isi = (nama: string) => b.satuan.find((s) => s.nama === nama)?.isi ?? Math.max(1, ...b.satuan.map((s) => s.isi)), belum = { retur: retur.filter((r) => r.qty === null).map((r) => r.id), faktur: kosong.map((r) => r.id) };
-    const dulu = (lama[0]?.faktur ?? []).map(([nomor, tanggal, jumlah]) => ({ nomor, tanggal, jumlah })), returLama = lama[0]?.diretur ?? 0;
+    // Faktur yang barangnya terbaca di Accurate selalu menang, supaya tidak terhitung dua kali.
+    const adaDiAccurate = new Set(faktur.map((f) => f.nomor)), dulu = (lama[0]?.faktur ?? []).filter(([nomor]) => !adaDiAccurate.has(nomor)).map(([nomor, tanggal, jumlah]) => ({ nomor, tanggal, jumlah })), returLama = lama[0]?.diretur ?? 0;
     return { hitung: hitungSisa({ ...b, faktur: [...dulu, ...faktur], diretur: returLama + retur.reduce((n, r) => n + (r.qty ?? 0), 0), lama: dulu.length ? { diambil: dulu.reduce((n, f) => n + f.jumlah, 0), diretur: returLama } : undefined, berjalan: jalan.reduce((n, r) => n + r.jumlah * isi(r.satuan), 0), returBelum: belum.retur.length, fakturBelum: belum.faktur.length, ditolak: tolak.length > 0 }), belum };
 }
 
