@@ -2,7 +2,7 @@
  * Tujuan: Bahan hitungan sisa retur dari salinan faktur dan retur Accurate ditambah riwayat sistem sebelumnya (riwayat_lama, 0079), dan melengkapinya langsung dari Accurate untuk toko yang sedang mengajukan (owner 26 Des 2026).
  * Caller: lib/form-kontrol/retur-db.ts, lib/form-kontrol/omzet-segar.ts. Uji: ../form-kontrol/stok-pg.test.ts.
  * Dependensi: ./sisa, lib/retur-divisi, lib/form-kontrol/{omzet-barang,peluang-db}, lib/sync + lib/accurate-session (dimuat saat dipakai).
- * Main Functions: bacaSisa, lengkapiRiwayat, returRuteBelumTerbaca. Side Effects: lengkapiRiwayat = GET Accurate detail.do + UPSERT salinan sales_invoice, sales_return, retur_barang. Tidak menulis ke Accurate.
+ * Main Functions: bacaSisa, lengkapiRiwayat, returRuteBelumTerbaca, returBaruBelumTerbaca. Side Effects: lengkapiRiwayat = GET Accurate detail.do + UPSERT salinan sales_invoice, sales_return, retur_barang. Tidak menulis ke Accurate.
  */
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -85,6 +85,9 @@ export async function lengkapiRiwayat(b: BahanSisa, ambil?: Pengambil): Promise<
     if (belum.retur.length > 0) { await baca("retur", belum.retur, ambil); ({ hitung, belum } = await bacaSisa(b)); }
     if (hitung.returBelum === 0 && !hitung.ditolak && hitung.sisa < hitung.minta) await baca("faktur", belum.faktur, ambil);
 }
+/** Retur semua toko dalam 112 hari terakhir yang barangnya belum tersimpan: dasar angka retur dan untung tiap principal (lib/profil-principal/hitung). */
+export const returBaruBelumTerbaca = async (hariIni: string): Promise<number[]> => (await baris<{ id: number }>(sql`SELECT r.id::float8 AS id FROM sales_return r LEFT JOIN retur_barang rb ON ${ISI}
+    WHERE rb.retur_id IS NULL AND to_date(r.trans_date, 'DD/MM/YYYY') > ${hariIni}::date - 112 ORDER BY r.id DESC LIMIT 200`, db)).map((r) => r.id);
 /** Retur toko rute aktif yang barangnya belum tersimpan, terbaru dulu: dilengkapi bertahap di belakang layar supaya pengajuan tidak menunggu. */
 export const returRuteBelumTerbaca = async (): Promise<number[]> => (await baris<{ id: number }>(sql`SELECT r.id::float8 AS id FROM sales_return r LEFT JOIN retur_barang rb ON ${ISI}
     WHERE rb.retur_id IS NULL AND ${DASAR(sql`r.customer_no`)} IN (SELECT ${DASAR(sql`j.cust_code`)} FROM jks_master j WHERE j.is_active) ORDER BY r.id DESC LIMIT 200`, db)).map((r) => r.id);

@@ -273,7 +273,11 @@ test("langkah: yang sudah lewat jatuh tempo tidak disebut bisa dimundurkan", { s
     assert.equal(mundur?.nilai ?? 0, bisa);
 });
 test("urutan bayar: usulan digeser hanya bila kas belum cukup, yang lama dipisah", { skip }, async () => {
+    const faktur = daftar.get("purchase-invoice")!;
+    daftar.set("purchase-invoice", [...faktur, { ...beli(11, hari(-20), hari(-20), 0, -700_000), number: "PRT.1" }, { ...beli(12, hari(-9), hari(-9), 0, -50_000), number: "PRT.2" }, { ...beli(13, hari(-500), hari(-500), -10_000, -10_000), number: "RBL.1" }]); await cermin.bacaUtang(creds);
     const b = await ok(get("lihat", "bagian=bayar"));
+    assert.deepEqual(b.retur, [{ pemasok: "PT PEMASOK KENARI", n: 3, nilai: 760_000, tertua: hari(-500) }]);
+    daftar.set("purchase-invoice", faktur); await cermin.bacaUtang(creds);
     assert.deepEqual([b.bisa, b.rows.map((r: { nomor: string }) => r.nomor).sort()], [true, ["LPB/1", "LPB/2"]]);
     const dua = b.rows.find((r: { nomor: string }) => r.nomor === "LPB/2");
     assert.deepEqual([dua.semula, dua.nilai], [hari(5), 5_500_000]);

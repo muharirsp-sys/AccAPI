@@ -31,6 +31,8 @@ import type { HasilPanggil } from "../lib/super-ai/penyedia";
 import type { HasilKirim, MetodeCod, NotaAsli, PengecualianTutup, StatusJalan } from "../lib/pengiriman/aturan";
 import type { HasilPeriksaRetur, KondisiAmbil, StatusSrb } from "../lib/retur/aturan";
 import type { JenisTahan, Pilihan, StatusKurang } from "../lib/stok/aturan";
+import type { BarisDana, JenisMutasi, JenisSumber } from "../lib/dana/aturan";
+import type { Janji, JenisKesepakatan } from "../lib/profil-principal/aturan";
 import type { Batas as BatasKredit, Sebab as SebabKredit, Status as StatusKredit } from "../lib/kredit/aturan";
 import type { BridgeRow } from "../lib/summary-bridge";
 import type { Simulation } from "../lib/summary-simulation";
@@ -4570,3 +4572,49 @@ export const kasRencana = pgTable("kas_rencana", {
     id: uuid("id").primaryKey(), masuk: boolean("masuk").notNull(), jenis: text("jenis").notNull(), keterangan: text("keterangan").notNull(), akun: text("akun").notNull(), nominal: uang("nominal").notNull(), mulai: date("mulai").notNull(), ulang: text("ulang").notNull(), sampai: date("sampai"),
     aktif: boolean("aktif").notNull().default(true), dibuatNama: text("dibuat_nama").notNull(), dibuatPada: waktu("dibuat_pada").notNull(), diubahNama: text("diubah_nama").notNull(), diubahPada: waktu("diubah_pada").notNull(),
 });
+/** Dana Marketing dan Profil Principal (0081, owner Q241-Q258). Salinan Accurate: potongan klaim di pembayaran pemasok ('beli') dan kwitansi promo di pelunasan toko ('toko'). */
+export const danaBaca = pgTable("dana_baca", { jenis: text("jenis").notNull(), kunci: text("kunci").notNull(), nilai: uang("nilai"), dibacaPada: waktu("dibaca_pada").notNull() }, (t) => [primaryKey({ name: "dana_baca_pkey", columns: [t.jenis, t.kunci] })]);
+export const danaBaris = pgTable("dana_baris", {
+    jenis: text("jenis").$type<"toko" | "beli">().notNull(), dokumenId: bigint("dokumen_id", { mode: "number" }).notNull(), urut: integer("urut").notNull(), nomor: text("nomor").notNull(), tanggal: date("tanggal").notNull(), pihak: text("pihak").notNull(),
+    faktur: text("faktur").notNull(), akun: text("akun").notNull(), nilai: uang("nilai").notNull(), ket: text("ket").notNull(), principal: text("principal").notNull().default(""), dibacaPada: waktu("dibaca_pada").notNull(),
+}, (t) => [primaryKey({ name: "dana_baris_pkey", columns: [t.jenis, t.dokumenId, t.urut] }), index("idx_dana_baris_tanggal").on(t.jenis, t.tanggal)]);
+/** Satu sumber dana = satu buku. `bukti` = surat atau dokumen dari principal; `ketentuan` wajib bila dananya boleh dipindah. */
+export const danaSumber = pgTable("dana_sumber", {
+    id: uuid("id").primaryKey(), principal: text("principal").notNull(), nama: text("nama").notNull(), jenis: text("jenis").$type<JenisSumber>().notNull(), cabang: text("cabang").notNull().default(""), area: text("area").notNull().default(""), merek: text("merek").notNull().default(""),
+    program: text("program").notNull().default(""), mulai: date("mulai").notNull(), berakhir: date("berakhir").notNull(), bolehPindah: boolean("boleh_pindah").notNull().default(false), ketentuan: text("ketentuan").notNull().default(""), bukti: text("bukti").notNull(),
+    aktif: boolean("aktif").notNull().default(true), dibuatNama: text("dibuat_nama").notNull(), dibuatPada: waktu("dibuat_pada").notNull(), diubahNama: text("diubah_nama").notNull(), diubahPada: waktu("diubah_pada").notNull(),
+}, (t) => [index("idx_dana_sumber_principal").on(t.principal)]);
+export const danaMutasi = pgTable("dana_mutasi", {
+    id: uuid("id").primaryKey(), sumberId: uuid("sumber_id").notNull().references(() => danaSumber.id), jenis: text("jenis").$type<JenisMutasi>().notNull(), tanggal: date("tanggal").notNull(), nilai: uang("nilai").notNull(), bukti: text("bukti").notNull(), keterangan: text("keterangan").notNull().default(""),
+    olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(), batalNama: text("batal_nama"), batalPada: waktu("batal_pada"), batalAlasan: text("batal_alasan").notNull().default(""),
+}, (t) => [index("idx_dana_mutasi_sumber").on(t.sumberId), uniqueIndex("uq_dana_mutasi_awal").on(t.sumberId).where(sql`${t.jenis} = 'saldo_awal' AND ${t.batalPada} IS NULL`)]);
+/** Dokumen yang memakai atau mengisi satu sumber dana. `rujukan` = id pengajuan OFF Program, atau `dokumen:urut` di dana_baris. `nilai` = nilainya saat dipilih; yang dihitung selalu nilai dokumennya sekarang. `izin_*` = boleh dibayar walaupun dananya kurang, sampai kekurangan sebesar `izin_nilai`. */
+export const danaKaitan = pgTable("dana_kaitan", {
+    id: uuid("id").primaryKey(), sumberId: uuid("sumber_id").notNull().references(() => danaSumber.id), jenis: text("jenis").$type<"off" | "toko" | "beli">().notNull(), rujukan: text("rujukan").notNull(), nilai: uang("nilai").notNull(), cara: text("cara").$type<"otomatis" | "dipilih">().notNull(),
+    olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(), izinNama: text("izin_nama"), izinPada: waktu("izin_pada"), izinAlasan: text("izin_alasan").notNull().default(""), izinNilai: uang("izin_nilai"), batalNama: text("batal_nama"), batalPada: waktu("batal_pada"),
+}, (t) => [uniqueIndex("uq_dana_kaitan").on(t.jenis, t.rujukan).where(sql`${t.batalPada} IS NULL`), index("idx_dana_kaitan_sumber").on(t.sumberId).where(sql`${t.batalPada} IS NULL`)]);
+export const danaPindah = pgTable("dana_pindah", {
+    id: uuid("id").primaryKey(), dariId: uuid("dari_id").notNull().references(() => danaSumber.id), keId: uuid("ke_id").notNull().references(() => danaSumber.id), nilai: uang("nilai").notNull(), alasan: text("alasan").notNull(), bukti: text("bukti").notNull(),
+    status: text("status").$type<"menunggu" | "disetujui" | "ditolak" | "batal">().notNull().default("menunggu"), mintaId: text("minta_id").notNull(), mintaNama: text("minta_nama").notNull(), mintaPada: waktu("minta_pada").notNull(),
+    putusId: text("putus_id"), putusNama: text("putus_nama"), putusPada: waktu("putus_pada"), putusCatatan: text("putus_catatan").notNull().default(""), dariSebelum: uang("dari_sebelum"), dariSesudah: uang("dari_sesudah"), keSebelum: uang("ke_sebelum"), keSesudah: uang("ke_sesudah"),
+}, (t) => [index("idx_dana_pindah_dari").on(t.dariId), index("idx_dana_pindah_ke").on(t.keId)]);
+export const danaLaporan = pgTable("dana_laporan", {
+    id: uuid("id").primaryKey(), sumberId: uuid("sumber_id").notNull().references(() => danaSumber.id), nama: text("nama").notNull(), dari: date("dari").notNull(), sampai: date("sampai").notNull(), saldoAkhir: uang("saldo_akhir"), baris: jsonb("baris").$type<BarisDana[]>().notNull(),
+    olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(), batalNama: text("batal_nama"), batalPada: waktu("batal_pada"),
+}, (t) => [index("idx_dana_laporan_sumber").on(t.sumberId)]);
+/** Hitungan per principal. `periode` = YYYY-MM, atau rentang bergulir ('28h' = 28 hari terakhir, '28h-1' = 28 hari sebelumnya). `dpp_pokok` = penjualan barang yang harga belinya diketahui. */
+export const principalAngka = pgTable("principal_angka", {
+    principal: text("principal").notNull(), periode: text("periode").notNull(), dari: date("dari").notNull(), sampai: date("sampai").notNull(), dpp: uang("dpp").notNull(), bruto: uang("bruto").notNull(), dppPokok: uang("dpp_pokok").notNull(), pokok: uang("pokok").notNull(),
+    toko: integer("toko").notNull(), barang: integer("barang").notNull(), retur: uang("retur").notNull(), pembelian: uang("pembelian").notNull(), dihitungPada: waktu("dihitung_pada").notNull(),
+}, (t) => [primaryKey({ name: "principal_angka_pkey", columns: [t.principal, t.periode] })]);
+export const principalBarang = pgTable("principal_barang", {
+    itemNo: text("item_no").primaryKey(), principal: text("principal").notNull(), nama: text("nama").notNull(), dpp28: uang("dpp28").notNull(), dpp28Lalu: uang("dpp28_lalu").notNull(), qty28: banyak("qty28").notNull(), toko28: integer("toko28").notNull(), tokoBerhenti: integer("toko_berhenti").notNull(),
+    dpp90: uang("dpp90").notNull(), retur90: uang("retur90").notNull(), harga: banyak("harga"), stok: banyak("stok").notNull(), lpbAkhir: date("lpb_akhir"), dihitungPada: waktu("dihitung_pada").notNull(),
+}, (t) => [index("idx_principal_barang_principal").on(t.principal)]);
+/** Kesepakatan dengan principal (Q256). Baru menjadi dasar pekerjaan setelah dikonfirmasi (`berlaku`). */
+export const principalKesepakatan = pgTable("principal_kesepakatan", {
+    id: uuid("id").primaryKey(), principal: text("principal").notNull(), jenis: text("jenis").$type<JenisKesepakatan>().notNull(), judul: text("judul").notNull(), tanggal: date("tanggal").notNull(), peserta: text("peserta").notNull().default(""), notulen: text("notulen").notNull(),
+    janji: jsonb("janji").$type<Janji[]>().notNull().default([]), status: text("status").$type<"draf" | "berlaku" | "batal">().notNull().default("draf"), dibuatNama: text("dibuat_nama").notNull(), dibuatPada: waktu("dibuat_pada").notNull(),
+    diubahNama: text("diubah_nama").notNull(), diubahPada: waktu("diubah_pada").notNull(), konfirmasiNama: text("konfirmasi_nama"), konfirmasiPada: waktu("konfirmasi_pada"),
+    batalNama: text("batal_nama"), batalPada: waktu("batal_pada"), batalAlasan: text("batal_alasan").notNull().default(""),
+}, (t) => [index("idx_principal_kesepakatan").on(t.principal, t.tanggal)]);

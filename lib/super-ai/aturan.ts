@@ -7,13 +7,15 @@
  */
 import { IZIN_KASUS, type Divisi } from "../kasus/aturan";
 import { IZIN_KAS_SEMUA } from "../kas/aturan";
+import { IZIN_DANA_SEMUA } from "../dana/aturan";
+import { IZIN_PROFIL_SEMUA } from "../profil-principal/aturan";
 import { IZIN_LIHAT_PROMO } from "../promo-persetujuan";
 
 /** kelola = kuota, sakelar, dan pemakaian seluruh perusahaan; panduan = menulis dan mengesahkan SOP serta menindaklanjuti laporan jawaban keliru. */
 export const IZIN_SUPER_AI = { kelola: "super_ai.kelola", panduan: "super_ai.panduan" } as const;
 
 // ---- keahlian
-export type KodeKeahlian = "tugas" | "rute" | "saran_order" | "kinerja" | "faktur" | "order_tertahan" | "antrean" | "kasus" | "barang" | "pengajuan_off" | "klaim" | "promo" | "pelunasan" | "kas" | "gangguan";
+export type KodeKeahlian = "tugas" | "rute" | "saran_order" | "kinerja" | "faktur" | "order_tertahan" | "antrean" | "kasus" | "barang" | "pengajuan_off" | "klaim" | "promo" | "pelunasan" | "kas" | "dana" | "principal" | "gangguan";
 export type Keahlian = { kode: KodeKeahlian; nama: string; divisi: string; /** salah satu cukup; kosong = semua akun */ izin: readonly string[]; halaman: readonly string[];
     /** Bagian yang ditanya bila panduannya belum ada (daftar petugas Kasus). */ bagian?: Divisi;
     /** Frasa pemicu; kata berimbuhan ditulis apa adanya. */ kata: readonly string[]; contoh: string };
@@ -46,6 +48,10 @@ export const KEAHLIAN: readonly Keahlian[] = [
         kata: ["pelunasan", "belum pasti", "pembayaran toko", "pelunasan gagal", "penerimaan"] },
     { kode: "kas", nama: "Kas dan Bank", divisi: "Finance dan Incaso", bagian: "finance", izin: IZIN_KAS_SEMUA, halaman: ["/kas-bank"], contoh: "Apakah kas cukup untuk 30 hari ke depan?",
         kata: ["kas", "arus kas", "kas dan bank", "kas cukup", "kekurangan kas", "saldo", "saldo bank", "uang yang tersedia", "uang perusahaan", "kondisi keuangan", "keadaan keuangan", "keuangan perusahaan", "utang kita", "hutang kita", "utang kami", "hutang kami", "utang perusahaan", "hutang perusahaan", "utang pemasok", "hutang pemasok", "utang ke principal", "hutang ke principal", "utang ke pemasok", "hutang ke pemasok", "bayar pemasok", "piutang kita", "piutang perusahaan", "total utang", "total hutang", "total piutang", "saldo minimum"] },
+    { kode: "dana", nama: "Dana Marketing", divisi: "Promo dan Klaim", bagian: "promo", izin: IZIN_DANA_SEMUA, halaman: ["/dana-marketing"], contoh: "Dana Marketing mana yang hampir berakhir?",
+        kata: ["dana", "dana marketing", "saldo dana", "sisa dana", "dana promo", "dana principal", "dana tersedia", "dana kurang", "kekurangan dana", "dana hampir berakhir", "sumber dana", "anggaran promo"] },
+    { kode: "principal", nama: "Kondisi principal", divisi: "Pembelian dan Manajemen", bagian: "pembelian", izin: IZIN_PROFIL_SEMUA, halaman: ["/profil-principal"], contoh: "Principal mana yang kondisinya perlu diperhatikan?",
+        kata: ["principal", "principal ini", "principal mana", "kondisi principal", "profil principal", "perbandingan principal", "bandingkan principal", "penjualan principal", "untung", "keuntungan", "untung principal", "margin", "margin principal", "negosiasi", "bahan negosiasi", "rapat principal", "principal terbesar", "janji principal", "kesepakatan principal"] },
     { kode: "gangguan", nama: "Gangguan sistem", divisi: "Semua divisi", izin: [], halaman: ["/pemulihan"], contoh: "Apakah sistem sedang terganggu?",
         kata: ["gangguan", "terganggu", "sistem mati", "tidak bisa dibuka", "accurate mati", "server mati", "cara manual", "lambat"] },
 ];

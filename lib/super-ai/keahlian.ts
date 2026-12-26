@@ -1,7 +1,7 @@
 /*
- * Tujuan: Isi 15 keahlian SuPer AI (P1.3): membaca data AccAPI yang SUDAH ada dengan izin dan cakupan akun yang bertanya, lalu menyusun kalimat. Semua angka dihitung di sini
+ * Tujuan: Isi 17 keahlian SuPer AI (P1.3): membaca data AccAPI yang SUDAH ada dengan izin dan cakupan akun yang bertanya, lalu menyusun kalimat. Semua angka dihitung di sini
  *   (Q1139), AI hanya menjelaskan `fakta` yang sudah disamarkan. Data yang tidak terbaca disebut tidak terbaca, bukan nol; data lama diberi peringatan.
- * Caller: ./asisten. Dependensi: lib/form-kontrol/{scope,beranda-sales,stok-db}, lib/kpi-sales-db, lib/kasus/{db,sumber}, lib/promo-persetujuan-db, lib/kas/lihat, lib/idempotency-summary,
+ * Caller: ./asisten. Dependensi: lib/form-kontrol/{scope,beranda-sales,stok-db}, lib/kpi-sales-db, lib/kasus/{db,sumber}, lib/promo-persetujuan-db, lib/kas/lihat, lib/dana/lihat, lib/profil-principal/lihat, lib/idempotency-summary,
  *   lib/order-cabang, lib/pemulihan/db, lib/off-program-control/access, ./jelaskan. Main Functions: KERJA, tugasSaya, masihBerhak. Uji: ./super-ai-pg.test.ts.
  * Side Effects: SELECT saja. Tidak memanggil Accurate dan tidak punya jalur tulis.
  */
@@ -20,6 +20,10 @@ import { daftarPengajuan, masaProgram } from "@/lib/promo-persetujuan-db";
 import { IZIN_LIHAT_PROMO } from "@/lib/promo-persetujuan";
 import { IZIN_KAS_SEMUA } from "@/lib/kas/aturan";
 import { arusKas, hariIniKas } from "@/lib/kas/lihat";
+import { IZIN_DANA_SEMUA } from "@/lib/dana/aturan";
+import { daftarDana } from "@/lib/dana/lihat";
+import { IZIN_PROFIL, IZIN_PROFIL_SEMUA, NILAI, PENILAIAN, perputaran, pertumbuhan, potongan } from "@/lib/profil-principal/aturan";
+import { daftarPrincipal, muatSemua } from "@/lib/profil-principal/lihat";
 import { ringkasanIdempotensi } from "@/lib/idempotency-summary";
 import { cakupanCabang, polaLike } from "@/lib/order-cabang";
 import { daftarPemulihan } from "@/lib/pemulihan/db";
@@ -303,6 +307,33 @@ async function kerjaKas(k: Konteks): Promise<Hasil> {
         tabel: { kolom: ["Posisi", "Nilai"], baris: d.posisi.flatMap((p) => (p.nilai === null ? [] : [[p.nama, rupiah(p.nilai)]])) } });
 }
 
+async function kerjaDana(k: Konteks): Promise<Hasil> {
+    const d = await daftarDana(todayWita(k.kini)), aktif = d.sumber.filter((s) => s.aktif), dasar = { izin: izinDipakai(k.akun, IZIN_DANA_SEMUA), sumber: [langsung("Buku Dana Marketing", k.kini)], tautan: [{ label: "Buka Dana Marketing", href: "/dana-marketing" }] };
+    if (!aktif.length) return h(["Belum ada sumber dana yang dicatat, jadi saldonya belum bisa dijawab."], dasar);
+    return h([`Dana yang tersedia ${rupiah(d.total.tersedia)} dari ${angka(aktif.length)} sumber dana.`, ...(d.tugas.length ? d.tugas.slice(0, 3).map((t) => `${t.judul}. ${t.ket}`) : ["Tidak ada dana yang kurang atau hampir berakhir."])],
+        { ...dasar, tabel: { kolom: ["Principal", "Sumber dana", "Tersedia", "Berakhir"], baris: [...aktif].sort((x, y) => x.berakhir.localeCompare(y.berakhir)).slice(0, 8).map((s) => [s.namaPrincipal, s.nama, rupiah(s.buku.tersedia), tanggal(s.berakhir)]) } });
+}
+async function kerjaPrincipal(k: Konteks): Promise<Hasil> {
+    const boleh = k.akun.izin.has(IZIN_PROFIL.angka) || k.akun.izin.has(IZIN_PROFIL.atur), hak = { angka: boleh, catat: false, atur: false, dana: false }, s = await muatSemua(todayWita(k.kini)), semua = daftarPrincipal(s, hak), n = ` ${rapikan(k.tanya)} `;
+    const tutup = !boleh && /\b(untung|keuntungan|margin|laba|rugi|utang)\b/.test(n) ? ["Angka keuntungan dan utang hanya untuk akun yang diberi izin melihatnya, jadi tidak ikut dijawab."] : [];
+    const izin = [...izinDipakai(k.akun, IZIN_PROFIL_SEMUA), ...(boleh ? izinDipakai(k.akun, [IZIN_PROFIL.angka, IZIN_PROFIL.atur]) : [])], dasar = { izin, sumber: s.pada ? [{ nama: "Hitungan principal dari Accurate", per: jamWita(new Date(s.pada)) }] : [], tautan: [{ label: "Buka Profil Principal", href: "/profil-principal" }] };
+    if (!s.sampai) return h(["Angka principal belum pernah dihitung. Hitungannya jalan sendiri tiap 3 jam."], dasar);
+    // Nama principal di pertanyaan menang atas halaman yang sedang dibuka.
+    const kode = k.kueri.get("code") ?? "", sebut = (x: { code: string; nama: string }) => n.includes(` ${rapikan(x.code)} `) || rapikan(x.nama).split(" ").some((w) => w.length >= 4 && n.includes(` ${w} `)), cocok = semua.filter(sebut), satu = cocok.length === 1 ? cocok[0] : cocok.length ? undefined : /\b(ini|itu)\b/.test(n) ? semua.find((x) => x.code === kode) : undefined;
+    if (cocok.length > 1) return h(["Ada beberapa principal yang namanya mirip. Sebutkan salah satunya."], { ...dasar, status: "pilih", tabel: { kolom: ["Kode", "Principal"], baris: cocok.slice(0, 6).map((x) => [x.code, x.nama]) } });
+    if (satu) {
+        const f = s.per.get(satu.code)!.fakta, t = pertumbuhan(f), p = perputaran(f), d = f.rentang[0] ? potongan(f.rentang[0]) : null, bulat = (x: number | null) => (x === null ? null : Math.round(x * 1000) / 10);
+        return h([`${satu.nama}: penjualan 28 hari terakhir ${rupiah(satu.dpp28)}${t === null ? "" : `, ${t >= 0 ? "naik" : "turun"} ${angka(Math.abs(bulat(t)!))}% dari rata-rata sebelumnya`}.`, ...tutup, ...(satu.kondisi.length ? satu.kondisi.slice(0, 3).map((x) => `${x.judul}. ${x.bukti}`) : ["Tidak ada kondisi yang perlu ditindak menurut data sekarang."])], {
+            ...dasar, tautan: [{ label: `Buka profil ${satu.nama}`, href: `/profil-principal?code=${encodeURIComponent(satu.code)}` }], tabel: { kolom: ["Penilaian", "Keadaan", "Alasan"], baris: satu.sehat.map((x) => [PENILAIAN[x.kode], NILAI[x.nilai].label, x.alasan]) },
+            // Yang keluar hanya persen dan hari: nama principal dan rupiahnya tetap di server (Q257).
+            fakta: { tugas: "Jelaskan hubungan antara penjualan, stok, dan potongan harga principal ini, lalu yang sebaiknya diperiksa lebih dulu.", ganti: {}, fakta: { penjualanBerubahPersen: bulat(t), stokCukupHari: p.kini, stokCukupHariSebelumnya: p.lalu, potonganHargaPersen: bulat(d), barangSeringDiretur: f.retur.length, pesananLewatJanji: f.pesanan?.telat ?? null, kondisi: satu.kondisi.map((x) => x.judul) },
+                cadangan: satu.kondisi.length ? satu.kondisi.slice(0, 5).map((x) => `${x.judul}: ${x.saran}`) : ["Tidak ada kondisi yang perlu ditindak menurut data sekarang."] } });
+    }
+    const perlu = semua.filter((x) => x.kondisi.length).sort((x, y) => y.kondisi.length - x.kondisi.length || y.dpp28 - x.dpp28);
+    return h([perlu.length ? `${angka(perlu.length)} dari ${angka(semua.length)} principal punya kondisi yang perlu dilihat.` : `Tidak ada kondisi yang perlu ditindak dari ${angka(semua.length)} principal.`, ...(perlu[0] ? [`Terbanyak ${perlu[0].nama}: ${perlu[0].kondisi.map((x) => x.judul.toLowerCase()).slice(0, 3).join(", ")}.`] : []), ...tutup],
+        { ...dasar, tabel: { kolom: ["Principal", "Penjualan 28 hari", "Yang perlu dilihat"], baris: (perlu.length ? perlu : semua).slice(0, 8).map((x) => [x.nama, rupiah(x.dpp28), x.kondisi.map((y) => y.judul).slice(0, 2).join(", ") || "-"]) } });
+}
+
 async function kerjaGangguan(k: Konteks): Promise<Hasil> {
     const { insiden } = await daftarPemulihan(false), dasar = { sumber: [langsung("Catatan gangguan", k.kini)], tautan: [{ label: "Buka Cara Manual", href: "/pemulihan" }] };
     if (!insiden.length) return h(["Tidak ada gangguan yang sedang dicatat.", "Bila layar Anda tetap tidak jalan, muat ulang sekali, lalu laporkan ke Admin dengan nama layar dan jamnya."], dasar);
@@ -318,4 +349,4 @@ async function kerjaTugas(k: Konteks): Promise<Hasil> {
 }
 
 export const KERJA: Record<KodeKeahlian, (k: Konteks) => Promise<Hasil>> = { tugas: kerjaTugas, rute: kerjaRute, saran_order: kerjaSaranOrder, kinerja: kerjaKinerja, faktur: kerjaFaktur, order_tertahan: kerjaOrderTertahan, antrean: kerjaAntrean,
-    kasus: kerjaKasus, barang: kerjaBarang, pengajuan_off: kerjaPengajuanOff, klaim: kerjaKlaim, promo: kerjaPromo, pelunasan: kerjaPelunasan, kas: kerjaKas, gangguan: kerjaGangguan };
+    kasus: kerjaKasus, barang: kerjaBarang, pengajuan_off: kerjaPengajuanOff, klaim: kerjaKlaim, promo: kerjaPromo, pelunasan: kerjaPelunasan, kas: kerjaKas, dana: kerjaDana, principal: kerjaPrincipal, gangguan: kerjaGangguan };

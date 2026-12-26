@@ -36,10 +36,10 @@ export async function bacaSaldo(creds: AccurateCredentials): Promise<number> {
     return rows.length;
 }
 
-/** Yang belum lunas, dan semua faktur 400 hari terakhir (untuk jangka bayar pemasok). */
+/** Yang belum lunas, retur ke pemasok yang belum dipotongkan (sisanya minus), dan semua faktur 400 hari terakhir (untuk jangka bayar pemasok). */
 export function simpanUtang(faktur: readonly FakturStatus[], pada: Date): Promise<number> {
     const sejak = tambahHari(hariIniWita(), -400);
-    return ganti(kasUtang, "kas_utang", faktur.filter((f) => f.status !== "draf" && Number(f.id) > 0 && f.tanggal && (f.sisa > 0.5 || f.tanggal >= sejak))
+    return ganti(kasUtang, "kas_utang", faktur.filter((f) => f.status !== "draf" && Number(f.id) > 0 && f.tanggal && (Math.abs(f.sisa) > 0.5 || f.tanggal >= sejak))
         .map((f) => ({ id: Number(f.id), nomor: f.number, tanggal: f.tanggal, jatuhTempo: f.jatuhTempo || f.tanggal, pemasok: f.vendorName.trim(), nilai: rapi(f.total), sisa: rapi(f.sisa), dibacaPada: pada })), pada);
 }
 export async function bacaUtang(creds: AccurateCredentials): Promise<number> { const pada = new Date(); return simpanUtang(await bacaStatusFaktur(creds, { semua: true }), pada); }

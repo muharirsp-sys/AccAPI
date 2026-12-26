@@ -20,6 +20,8 @@ import { IZIN_NKA_SEMUA } from "./nka/aturan";
 import { IZIN_GUDANG_SEMUA } from "./gudang/aturan";
 import { IZIN_BELI_SEMUA } from "./pembelian/aturan";
 import { IZIN_KAS_SEMUA } from "./kas/aturan";
+import { IZIN_DANA_SEMUA } from "./dana/aturan";
+import { IZIN_PROFIL_SEMUA } from "./profil-principal/aturan";
 import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
 import type { PermissionModule } from "./rbac/registry";
 import { IZIN_HALAMAN as IZIN_LAPORAN_SALES } from "./laporan-sales/kontrak";
@@ -172,12 +174,15 @@ export const permissionActions = [
     "setuju",
     // Pembelian (Q442-Q467): label saja (registry pembelian dan kasus; bukan AppModule). `lihat`, `catat`, dan `atur` dipakai bersama modul lain.
     "harga", "pembelian",
+    // Profil Principal (Q250, Q255): label saja (registry profil_principal; bukan AppModule). `lihat`, `catat`, dan `atur` dipakai bersama modul lain.
+    "angka",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
 
 export const actionLabels: Record<PermissionAction, string> = {
     send: "Kirim Email",
     cek: "Cek Outlet",
+    angka: "Lihat Untung, Utang, dan Harga Beli",
     print: "Cetak",
     approve_takeout: "Setujui Take-out",
     catat: "Catat Setoran & Jelaskan Selisih (Gudang: petugas barang datang, rak, dan hitung stok, tanpa melihat jumlah stok)",
@@ -289,6 +294,8 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     gudang: "Isi Gudang",
     pembelian: "Pembelian",
     kas: "Kas dan Bank",
+    dana: "Dana Marketing",
+    profil_principal: "Profil Principal",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -548,6 +555,9 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     { prefix: "/pembelian", module: "users", action: "manage", anyOf: IZIN_BELI_SEMUA },
     // Kas dan Bank (Q109, Q304): isinya menurut izin akun (API).
     { prefix: "/kas-bank", module: "users", action: "manage", anyOf: IZIN_KAS_SEMUA },
+    // Dana Marketing (Q241-Q247) dan Profil Principal (Q248-Q258): isinya menurut izin akun (API).
+    { prefix: "/dana-marketing", module: "users", action: "manage", anyOf: IZIN_DANA_SEMUA },
+    { prefix: "/profil-principal", module: "users", action: "manage", anyOf: IZIN_PROFIL_SEMUA },
     { prefix: "/persetujuan-promo", module: "summary", action: "view", anyOf: IZIN_LIHAT_PROMO },
     { prefix: "/rekap-promo", module: "summary", action: "view" },
     { prefix: "/normalisasi-diskon", module: "summary", action: "view" },

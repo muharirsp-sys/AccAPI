@@ -81,6 +81,21 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 
 Kekurangan kas, urutan bayar, dan usulan tanggal bayar tidak disimpan: dihitung saat dibaca dari `lib/kas/aturan.ts`. Tidak ada yang mengubah pengajuan pembayaran atau menulis ke Accurate; persetujuannya tetap di Pembayaran dan Finance.
 
+### Dana Marketing dan Profil Principal
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Sumber dana | `dana_sumber.aktif` | dibuka ↔ ditutup | satu | `lib/dana/db.ts` `simpanSumber`; tiap simpan membawa `versi`, sudah berubah = 409. Ditutup hanya bila tidak ada pengajuan yang memakainya; bila pengajuan lain jadi lepas dari penahan bayar, harus penyetuju. Belum mulai, berlaku, hampir berakhir, dan berakhir dihitung dari tanggalnya (`masaDana`), bukan status. |
+| Catatan dana | `dana_mutasi` | tercatat → dibatalkan (beralasan, sekali) | satu | `catatMutasi`, `batalMutasi` + CHECK (0081). Satu saldo awal aktif per sumber. Koreksi hanya oleh penyetuju. |
+| Pemakaian dana | `dana_kaitan` | dipilih → dilepas (sekali) | satu | `pilihSumber`, `kaitkanOtomatis`. Satu dokumen punya satu sumber aktif (indeks unik). Pengajuan yang sudah dibayar hanya bisa dilepas atau dipindah penyetuju. Dicadangkan dan terpakai diturunkan dari status OFF Program, tidak disimpan. Pemakaian sebelum saldo awal, yang sudah memotong lewat pengajuan lain, atau yang kini milik principal lain tidak dihitung (`Kaitan.abai`). |
+| Izin bayar saat dana kurang | `dana_kaitan.izin_*` | belum ada → diizinkan (bernama, beralasan) | satu | `izinkanBayar`, dibaca `periksaBayarDana` di pembayaran OFF Program. Tidak berlaku lagi bila kekurangannya melebihi yang diizinkan. Pengajuan tanpa sumber dana ditahan sampai sumbernya dipilih (`wajibSumber`), tidak bisa diizinkan. |
+| Pindah dana | `dana_pindah.status` | menunggu → disetujui / ditolak / batal | satu | `mintaPindah`, `putusPindah` di bawah kunci. Yang meminta tidak bisa menyetujui (dijaga CHECK), saldo sebelum dan sesudah kedua sumber ikut disimpan, dan sumber asal tidak boleh menjadi minus. |
+| Laporan saldo principal | `dana_laporan` | dipakai → dihapus dari layar (sekali) | satu | `simpanLaporan`, `batalLaporan`. Barisnya tetap tersimpan. |
+| Kesepakatan | `principal_kesepakatan.status` | draf → berlaku → batal; draf → batal | satu | `lib/profil-principal/db.ts` `simpanKesepakatan`, `putusKesepakatan` + CHECK. Isi hanya bisa diubah selama draf. Tiap simpan membawa `versi`. |
+| Janji | `principal_kesepakatan.janji[].selesai` | belum ↔ selesai | satu | `tandaiJanji`, hanya pada kesepakatan yang berlaku. Lewat batas waktu dihitung saat dibaca. |
+
+Penilaian principal, kondisi yang perlu ditindak, dan bahan negosiasi tidak disimpan: dihitung saat dibaca dari `lib/profil-principal/aturan.ts`.
+
 ### Kamus KPI
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
