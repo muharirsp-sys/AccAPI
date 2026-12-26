@@ -10,7 +10,7 @@ import { KeyValues, MessageStrip } from "@/components/fiori/core";
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import { baca } from "@/app/(dashboard)/principal-order/bersama";
 import { Tunggu } from "@/app/(dashboard)/pusat-barang/bersama";
-import { labelKondisiRetur } from "@/lib/form-kontrol/saran-stok";
+import { labelKondisiRetur, teksJumlah } from "@/lib/form-kontrol/saran-stok";
 import { namaSaja } from "@/lib/nama";
 import type { Telusur } from "@/lib/retur/db";
 import { tanggalPendek } from "@/lib/rekapan-nota/ui";
@@ -21,6 +21,8 @@ export function PutusanRetur({ r, onTutup, onJadi }: { r: BarisRetur; onTutup: (
     const [load, ulang] = useLoad(useCallback(() => baca(`/api/retur?telusur=${encodeURIComponent(r.id)}`, (j) => j as unknown as Telusur, "Riwayat barang ini gagal dibaca."), [r.id]));
     const [jumlah, setJumlah] = useState(String(r.jumlah)), [catatan, setCatatan] = useState(""), [asal, setAsal] = useState<string | null>(null), t = load.data, h = r.hitung?.returBelum === 0 ? r.hitung : null;
     const n = /^\d+$/.test(jumlah.trim()) ? Number(jumlah) : NaN, tolak = n === 0, namaLain = (t?.nama ?? []).filter((x) => x !== r.namaBarang), nomor = [...new Map((t?.faktur ?? []).map((f) => [f.nomor, f])).values()];
+    // Faktur sebelum Accurate tidak ada di penelusuran server, tetapi ada di hitungan permintaannya.
+    const lama = (h?.faktur ?? []).filter((f) => f.jumlah > f.dikurangi && !nomor.some((x) => x.nomor === f.nomor)).slice(-20).reverse(), ada = nomor.length + lama.length > 0;
     const salah = Number.isNaN(n) || n > r.jumlah ? `Isi 0 sampai ${r.jumlah}` : tolak ? (catatan.trim().length < 5 ? "Tulis alasan penolakan (minimal 5 huruf)" : undefined)
         : asal === null ? "Pilih faktur asal, atau Tanpa faktur asal" : asal === "" && catatan.trim().length < 10 ? "Tulis alasan persetujuan tanpa faktur (minimal 10 huruf)" : undefined;
     const pilihan = (nilai: string, isi: React.ReactNode) => <label key={nilai || "-"} className="flex items-start gap-2" style={{ borderTop: "1px solid var(--line)", padding: "8px 0", minHeight: 44 }}><input type="radio" name="faktur-asal" style={{ marginTop: 4 }} checked={asal === nilai} onChange={() => setAsal(nilai)} /><span className="min-w-0">{isi}</span></label>;
@@ -42,7 +44,8 @@ export function PutusanRetur({ r, onTutup, onJadi }: { r: BarisRetur; onTutup: (
                 {!tolak && (t || load.status === "galat") && <fieldset style={{ border: 0, margin: 0, padding: 0 }}><legend className="fi-label">Faktur asal<span className="fi-req" aria-hidden>*</span></legend>
                     <div style={{ maxHeight: 260, overflowY: "auto" }}>{nomor.map((f) => pilihan(f.nomor, <><b>{f.nomor}</b><span className="fi-codes">{tanggalPendek(f.tanggal)}, {f.divisi || f.customerNo}</span>
                         {t!.faktur.filter((x) => x.nomor === f.nomor).map((x, i) => <span key={i} className="fi-small" style={{ display: "block" }}>{x.jumlah} {x.satuan}{x.diretur ? `, sudah diretur ${x.diretur}` : ""}{x.nama && x.nama !== r.namaBarang ? `, tertulis ${x.nama}` : ""}</span>)}</>))}
-                        {pilihan("", <>Tanpa faktur asal<span className="fi-small" style={{ display: "block" }}>{nomor.length ? "Tidak satu pun cocok. Alasannya wajib ditulis." : "Tidak ada faktur 12 bulan terakhir yang memuat barang ini. Alasannya wajib ditulis."}</span></>)}</div></fieldset>}
+                        {lama.map((f) => pilihan(f.nomor, <><b>{f.nomor}</b><span className="fi-codes">{tanggalPendek(f.tanggal)}</span><span className="fi-small" style={{ display: "block" }}>{teksJumlah(f.jumlah, h!.satuan)}{f.dikurangi ? `, sudah diretur ${teksJumlah(f.dikurangi, h!.satuan)}` : ""}</span></>))}
+                        {pilihan("", <>Tanpa faktur asal<span className="fi-small" style={{ display: "block" }}>{ada ? "Tidak satu pun cocok. Alasannya wajib ditulis." : "Tidak ada faktur 12 bulan terakhir yang memuat barang ini. Alasannya wajib ditulis."}</span></>)}</div></fieldset>}
                 <FormField label={`Jumlah disetujui (${r.satuan})`} required>{(a) => <input {...a} className="fi-input fi-tnum" inputMode="numeric" value={jumlah} onChange={(e) => setJumlah(e.target.value)} />}</FormField>
                 <FormField label="Catatan" required={tolak || asal === ""}>{(a) => <input {...a} className="fi-input" maxLength={300} value={catatan} onChange={(e) => setCatatan(e.target.value)} />}</FormField>
             </div>

@@ -6,7 +6,7 @@
  * Side Effects: Definisi schema untuk DB read/write PostgreSQL oleh caller.
  */
 import { sql } from "drizzle-orm";
-import { pgTable, text, integer, bigint, bigserial, smallint, numeric, date, doublePrecision, timestamp, boolean, jsonb, index, uniqueIndex, unique, foreignKey, primaryKey, check, customType, pgEnum, uuid } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, bigint, bigserial, smallint, numeric, date, doublePrecision, timestamp, boolean, json, jsonb, index, uniqueIndex, unique, foreignKey, primaryKey, check, customType, pgEnum, uuid } from "drizzle-orm/pg-core";
 import type { ChangeKind, ChangeSource, LineSnapshot } from "../lib/sales-invoice-change";
 // Tipe status (hanya tipe — tidak mengubah DDL): literal status yang salah ketik gagal di tsc.
 import type { OutboxState } from "../lib/accurate-invoice-write";
@@ -1089,6 +1089,16 @@ export const returBarang = pgTable("retur_barang", {
     barang: jsonb("barang").$type<{ no: string; dpp: number; qty: number }[]>().notNull(),
     diambilPada: timestamp("diambil_pada", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** 0079: pembelian dan retur toko di sistem sebelum Accurate, per barang Accurate (lib/retur/sisa-db). Diisi sekali dari luar aplikasi. */
+export const riwayatLama = pgTable("riwayat_lama", {
+    custCode: text("cust_code").notNull(),
+    itemNo: text("item_no").notNull(),
+    principle: text("principle").notNull(),
+    /** [nomor, tanggal, jumlah satuan terkecil], urut tanggal. */
+    faktur: json("faktur").$type<[string, string, number][]>().notNull(),
+    diretur: numeric("diretur", { precision: 16, scale: 4, mode: "number" }).notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.custCode, t.itemNo] }), check("riwayat_lama_isi", sql`json_typeof(${t.faktur}) = 'array' AND ${t.diretur} >= 0`)]);
 
 export const promoLetterOcr = pgTable("promo_letter_ocr", {
     sourceHash: text("source_hash").notNull(),

@@ -1632,7 +1632,7 @@ rencana_kunjungan_hari [(tanggal, sales_code, principle) PK; toko, terjadwal, ta
 barang_sementara [id; kode UNIQUE, (principal, kode_principal) UNIQUE selama menunggu] + barang_kemasan [id; item_no, principal, kode_principal, berlaku_sejak] + barang_ganti_nama [id; item_id UNIQUE selama berjalan] 1-n barang_sisa_lama [cek gudang, append-only] (0062)
 barang_katalog [item_no PK; principal, jenis] + barang_relasi [(principal, jenis) asal/tujuan + hubungan UNIQUE] + barang_log [append-only] (0062); item.upc_no
 ao_control_daily + stok_dicatat_pada, stok_lewat, kondisi_toko, kondisi_catatan, tujuan (0056), petugas_id, petugas_nama (0057; NULL = pemilik rute)
-stok_toko_kunjungan + harga_satuan, saran (0056), maks_bulan, cek_* (0078); cek_outlet_kunjungan, retur_kunjungan (0056; + hitung 0078)
+stok_toko_kunjungan + harga_satuan, saran (0056), maks_bulan, cek_* (0078); cek_outlet_kunjungan, retur_kunjungan (0056; + hitung 0078); riwayat_lama (0079, pembelian dan retur sebelum Accurate; hanya dibaca lib/retur/sisa-db)
 pengganti_kunjungan [masa <= 30 hari, petugas <> pemilik (CHECK); dicabut_pada]; kalender_kerja [hanya tambah; baris terbaru berlaku; principle '' = semua]
 usulan_frekuensi [(sales_code, cust_code, principle, periode) unik; disetujui | ditolak; + diterapkan_pada, tinjau_* (0065)]; tindakan_sales [id; sales_code, temuan, status, putaran, angka_awal/akhir, riwayat; UNIQUE (sales_code, principle, temuan) selama berjalan] (0065); peluang_jual [(periode, kode_toko, principle) unik; status CHECK]
   accapi_app: SELECT/INSERT/UPDATE TANPA DELETE; kalender_kerja SELECT/INSERT

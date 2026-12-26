@@ -188,13 +188,13 @@ test("NKA: cek outlet empat butir tanpa alasan tidak order", async ({ page }) =>
     await rapi(page, "cek-outlet-390");
 });
 
-/** Bentuk jawaban GET retur (lib/retur/sisa): 40 PCS diambil, 10 sudah diretur. Yang cukup datang tanpa riwayat. */
+/** Bentuk jawaban GET retur (lib/retur/sisa): 40 PCS diambil dan 10 diretur di Accurate, ditambah 22 faktur lama yang sudah habis diretur. Yang cukup datang tanpa riwayat. */
 const SAT = [{ nama: "PCS", isi: 1 }, { nama: "KRT", isi: 24 }];
 const barisRetur = (b: Record<string, unknown>, x: object) => ({ id: b.id, salesCode: "S-01", custCode: "C-01", custName: "PELANGGAN A", principle: "CABANG A", tanggal: HARI_INI, kodeBarang: b.kodeBarang, namaBarang: `BARANG ${b.kodeBarang}`,
     satuan: "PCS", jumlah: b.jumlah, kondisi: b.kondisi, keterangan: null, batch: null, kedaluwarsa: null, fotoUrl: b.fotoUrl, kandidatFaktur: [], fakturAsal: null, status: "disetujui", jumlahDisetujui: b.jumlah, catatanPutusan: null, diputusOleh: "sistem", srbId: null, ...x });
 const cukup = (n: number) => ({ satuan: SAT, minta: n, boleh: n, diambil: 0, diretur: 0, berjalan: 0, sisa: 0, faktur: [], asal: [], returBelum: 0, fakturBelum: 0 });
-const kurang = { satuan: SAT, minta: 50, boleh: 30, diambil: 40, diretur: 10, berjalan: 0, sisa: 30, returBelum: 0, fakturBelum: 0, asal: [{ nomor: "INV/2611/1", jumlah: 14 }, { nomor: "INV/2612/2", jumlah: 16 }],
-    faktur: [{ nomor: "INV/2611/1", tanggal: "2026-11-03", jumlah: 24, dikurangi: 10 }, { nomor: "INV/2612/2", tanggal: "2026-12-04", jumlah: 16, dikurangi: 0 }] };
+const kurang = { satuan: SAT, minta: 50, boleh: 30, diambil: 62, diretur: 32, berjalan: 0, sisa: 30, returBelum: 0, fakturBelum: 0, lama: { diambil: 22, diretur: 22 }, asal: [{ nomor: "INV/2611/1", jumlah: 14 }, { nomor: "INV/2612/2", jumlah: 16 }],
+    faktur: [...Array.from({ length: 22 }, (_, i) => ({ nomor: `INV/2003/AB${String(i + 1).padStart(4, "0")}`, tanggal: `2020-03-${String(i + 1).padStart(2, "0")}`, jumlah: 1, dikurangi: 1 })), { nomor: "INV/2611/1", tanggal: "2026-11-03", jumlah: 24, dikurangi: 10 }, { nomor: "INV/2612/2", tanggal: "2026-12-04", jumlah: 16, dikurangi: 0 }] };
 
 test("Retur beberapa barang: jawabannya langsung, riwayat faktur hanya untuk barang yang kurang, bisa dibatalkan", async ({ page }) => {
     const k: K = { ao: { status: "not_order", noOrderReasonCode: "R01", stokDicatatPada: `${HARI_INI}T08:12:00+08:00` }, tulis: [], retur: [], jawabRetur: (b, s) => {
@@ -241,6 +241,11 @@ test("Retur beberapa barang: jawabannya langsung, riwayat faktur hanya untuk bar
     await lihat.click();
     const faktur = main.getByRole("list", { name: "Faktur BARANG A-2" });
     await expect(faktur).toContainText("INV/2611/1, 03/11/2026"); await expect(faktur).toContainText("1 KRT, sudah dikurangi 10 PCS");
+    await expect(main.getByText("2 KRT 14 PCS", { exact: true })).toBeVisible(); await expect(main.getByText("Termasuk diambil sebelum Accurate")).toBeVisible(); await expect(main.getByText("Termasuk diretur sebelum Accurate")).toBeVisible();
+    await expect(faktur.getByRole("listitem")).toHaveCount(20); await expect(faktur.getByRole("listitem").first()).toContainText("INV/2612/2");
+    await rapi(page, "retur-hasil-awal");
+    await main.getByRole("button", { name: "Tampilkan 4 faktur yang lebih lama" }).click();
+    await expect(faktur.getByRole("listitem")).toHaveCount(24); await expect(faktur.getByRole("listitem").last()).toContainText("INV/2003/AB0001, 01/03/2020");
     await rapi(page, "retur-hasil");
     // Admin menolak bagian yang tadinya disetujui: jumlah dan alasannya jelas, sisanya tetap menunggu.
     const asal = k.retur; k.retur = (k.retur as { id: string; namaBarang: string }[]).map((r) => (r.id.endsWith("-sisa") || r.namaBarang !== "BARANG A-2" ? r : { ...r, status: "ditolak", catatanPutusan: "Barang bukan dari kita" }));
@@ -269,7 +274,7 @@ test("Tindak Lanjut: Admin memutus sebagian; toko ditinjau dan outlet tampil", a
         const req = route.request(), p = new URL(req.url()).pathname.replace("/api/form-kontrol/", "");
         if (req.method() !== "GET") { tulis.push(req.postDataJSON()); return route.fulfill(json({ success: true })); }
         if (p === "my-scope") return route.fulfill(json({ role: "admin", allowedSalesCodes: null, principles: [] }));
-        if (p === "tindak-lanjut") return route.fulfill(json({ retur: [retur, { ...retur, id: "r2", namaBarang: "BARANG A-2", status: "disetujui", jumlahDisetujui: retur.jumlah, diputusOleh: "sistem", srbId: null },
+        if (p === "tindak-lanjut") return route.fulfill(json({ retur: [{ ...retur, hitung: { ...kurang, boleh: 0, asal: [], ditolak: true, faktur: [{ nomor: "INV/2003/AB0001", tanggal: "2020-03-01", jumlah: 24, dikurangi: 4 }, { nomor: "INV/2003/AB0002", tanggal: "2020-03-02", jumlah: 5, dikurangi: 5 }] } }, { ...retur, id: "r2", namaBarang: "BARANG A-2", status: "disetujui", jumlahDisetujui: retur.jumlah, diputusOleh: "sistem", srbId: null },
             { ...retur, id: "r3", namaBarang: "BARANG A-3", status: "disetujui", jumlahDisetujui: retur.jumlah, diputusOleh: "sistem", srbId: 5 }], bolehPutus: true, toko: [{ salesCode: "S-01", salesName: "SALES A", custCode: "C-02", custName: "PELANGGAN B", principle: "CABANG A",
             kondisi: "pindah", kali: 1, terakhir: HARI_INI, catatan: null }], outlet: [], bolehCek: true, stok: [{ id: "s1", salesCode: "S-01", salesName: "SALES A", custCode: "C-03", custName: "PELANGGAN C",
             principle: "CABANG A", tanggal: HARI_INI, namaBarang: "BARANG A-9", diisi: "2 KRT", terbanyak: "6 PCS" }] }));
@@ -296,6 +301,9 @@ test("Tindak Lanjut: Admin memutus sebagian; toko ditinjau dan outlet tampil", a
     expect(tulis.pop()).toMatchObject({ id: "s1", hasil: "memang_ada", catatan: "Beli dari grosir lain" });
     await main.getByRole("button", { name: "Putuskan retur BARANG A-1 PELANGGAN A" }).click();
     const d = page.getByRole("dialog");
+    await expect(d.getByRole("radio", { name: /INV\/2003\/AB0001/ }), "faktur sebelum Accurate bisa dipilih").toBeVisible(); await expect(d).toContainText("1 KRT, sudah diretur 4 PCS");
+    await expect(d.getByRole("radio", { name: /INV\/2003\/AB0002/ }), "yang sudah habis tidak ditawarkan").toHaveCount(0);
+    await rapi(page, "putuskan-retur");
     await d.getByRole("radio", { name: /INV\/2612\/1/ }).check(); // Q1076: faktur asal wajib ditunjuk
     await d.getByLabel(/Jumlah disetujui/).fill("2");
     await d.getByRole("button", { name: "Setujui retur" }).click();

@@ -1,7 +1,7 @@
 /* Tujuan: Uji sisa barang yang boleh diretur (./sisa). Caller: npm test. Side Effects: tidak ada. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bagiPermintaan, hitungSisa, perluRiwayat, tanpaRiwayat } from "./sisa";
+import { bagiPermintaan, hitungSisa, perluRiwayat, tanpaRiwayat, untukDisimpan } from "./sisa";
 
 const satuan = [{ nama: "PCS", isi: 1 }, { nama: "KRT", isi: 24 }];
 const faktur = [{ nomor: "INV/2", tanggal: "2026-11-02", jumlah: 24 }, { nomor: "INV/1", tanggal: "2026-08-01", jumlah: 24 }];
@@ -27,4 +27,7 @@ test("riwayat hanya untuk barang yang kurang; retur yang belum terbaca tidak men
     const baris = (h: typeof cukup) => tanpaRiwayat({ hitung: h, kandidatFaktur: ["INV/1"], fakturAsal: "INV/1" });
     assert.deepEqual([baris(cukup).hitung!.faktur, baris(cukup).hitung!.sisa, baris(cukup).fakturAsal, baris(cukup).kandidatFaktur], [[], 0, null, []]);
     assert.equal(baris(kurang).hitung!.faktur.length, 2);
+    // Disimpan: barang yang cukup hanya membawa faktur asalnya, jumlah totalnya tetap.
+    assert.deepEqual([untukDisimpan(cukup).faktur.map((f) => f.nomor), untukDisimpan(cukup).diambil, untukDisimpan(kurang).faktur.length], [["INV/1"], 48, 2]);
+    assert.equal(baris(hitung(5, { lama: { diambil: 24, diretur: 0 } })).hitung!.lama, undefined, "bagian sebelum Accurate juga riwayat");
 });

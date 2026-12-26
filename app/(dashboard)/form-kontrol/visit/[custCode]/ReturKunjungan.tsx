@@ -72,9 +72,11 @@ export function ReturKunjungan({ kunci, barang, salesName, custName, terkunci }:
     );
 }
 
+/** Faktur terbaru dulu; toko besar bisa punya ratusan. */
+const FAKTUR_AWAL = 20;
 /** Diminta, boleh, dan selisihnya. `sisa` = kekurangan yang dipisah untuk Admin. Fakturnya hanya ada bila barangnya kurang (lib/retur/sisa tanpaRiwayat). */
 function HasilRetur({ r, sisa, terkunci, sibuk, batalkan }: { r: BarisRetur; sisa?: BarisRetur; terkunci: boolean; sibuk: boolean; batalkan: (rows: BarisRetur[]) => Promise<void> }) {
-    const [buka, setBuka] = useState(false), h = r.hitung, riwayat = h && perluRiwayat(h), batal = [r, ...(sisa ? [sisa] : [])].filter(bisaBatal), kurang = sisa ?? (r.status === "disetujui" ? null : r);
+    const [buka, setBuka] = useState(false), [semua, setSemua] = useState(false), h = r.hitung, riwayat = h && perluRiwayat(h), batal = [r, ...(sisa ? [sisa] : [])].filter(bisaBatal), kurang = sisa ?? (r.status === "disetujui" ? null : r);
     /** Bagian yang tadinya langsung disetujui, lalu ditolak Admin. */
     const ditarik = h && r.status === "ditolak" && h.boleh > 0 ? h : null;
     const jumlah = (n: number) => (h ? teksJumlah(n, h.satuan) : ""), status = sisa && ["diajukan", "disetujui", "sebagian"].includes(sisa.status) && r.status === "ditolak" ? { tone: "warn" as const, label: "Ditolak sebagian" } : STATUS_RETUR[sisa && r.status === "disetujui" ? "sebagian" : r.status];
@@ -94,8 +96,9 @@ function HasilRetur({ r, sisa, terkunci, sibuk, batalkan }: { r: BarisRetur; sis
             {riwayat && buka && (
                 <div className="grid gap-2">
                     <KeyValues items={RINGKAS_SISA(h)} />
-                    {h.faktur.length > 0 && <ul aria-label={`Faktur ${r.namaBarang}`} className="fi-small" style={{ listStyle: "none", margin: 0, padding: 0 }}>{h.faktur.map((f) => (
+                    {h.faktur.length > 0 && <ul aria-label={`Faktur ${r.namaBarang}`} className="fi-small" style={{ listStyle: "none", margin: 0, padding: 0 }}>{[...h.faktur].reverse().slice(0, semua ? undefined : FAKTUR_AWAL).map((f) => (
                         <li key={f.nomor} style={{ borderTop: "1px solid var(--line)", padding: "6px 0", overflowWrap: "anywhere" }}><b>{f.nomor}</b>, {tanggalPendek(f.tanggal)}<span style={{ display: "block" }}>{jumlah(f.jumlah)}{f.dikurangi ? `, sudah dikurangi ${jumlah(f.dikurangi)}` : ""}</span></li>))}</ul>}
+                    {!semua && h.faktur.length > FAKTUR_AWAL && <Button variant="tertiary" onClick={() => setSemua(true)}>Tampilkan {h.faktur.length - FAKTUR_AWAL} faktur yang lebih lama</Button>}
                 </div>
             )}
             {(riwayat || (batal.length > 0 && !terkunci)) && (

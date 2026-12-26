@@ -3714,6 +3714,30 @@ DO $pt$ BEGIN
       RESET lock_timeout;
     `,
   },
+  {
+    // Riwayat sebelum Accurate untuk hitungan sisa retur (owner 26 Des 2026). Kembaran db/migrations/0079_riwayat_lama.sql.
+    nama: "riwayat lama",
+    sudahAda: `SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'riwayat_lama'`,
+    sql: `
+      SET lock_timeout = '5s';
+      CREATE TABLE IF NOT EXISTS riwayat_lama (
+          cust_code text NOT NULL,
+          item_no   text NOT NULL,
+          principle text NOT NULL,
+          faktur    json NOT NULL,
+          diretur   numeric(16,4) NOT NULL DEFAULT 0,
+          PRIMARY KEY (cust_code, item_no),
+          CONSTRAINT riwayat_lama_isi CHECK (json_typeof(faktur) = 'array' AND diretur >= 0)
+      );
+      DO $rl$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'accapi_app') THEN
+          REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON riwayat_lama FROM accapi_app;
+          GRANT SELECT ON riwayat_lama TO accapi_app;
+        END IF;
+      END $rl$;
+      RESET lock_timeout;
+    `,
+  },
 ];
 
 async function main() {

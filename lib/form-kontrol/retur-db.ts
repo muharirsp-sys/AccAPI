@@ -14,7 +14,7 @@ import type { GalatOrder } from "@/lib/order-cabang";
 import { galatBukanRute, pelangganCabang, type HasilTulisKunjungan, type KunciKunjungan } from "./db";
 import { kodeDasar } from "./peluang-db";
 import { kandidatFaktur, satuanBarang } from "./stok-db";
-import { AKHIRAN_SISA, PEMUTUS_SISTEM, bagiPermintaan } from "@/lib/retur/sisa";
+import { AKHIRAN_SISA, PEMUTUS_SISTEM, bagiPermintaan, untukDisimpan } from "@/lib/retur/sisa";
 import { DASAR, bacaSisa, lengkapiRiwayat, type Pengambil } from "@/lib/retur/sisa-db";
 import { KONDISI_TOKO, susunAlasan, tambahHari, type AlasanDicek, type BarisAlasan, type BarisTawaran, type CekOutlet, type IsianRetur } from "./saran-stok";
 import { UPLOAD_DIR } from "./uploads";
@@ -49,7 +49,7 @@ export async function ajukanRetur(k: KunciKunjungan & { isi: IsianRetur; oleh: s
         if (sama) return sama.salesCode === k.salesCode && sama.custCode === k.custCode && sama.kode === isi.kodeBarang ? { id: sama.id } : tolak(409, "ID_DIPAKAI", "Permintaan retur tidak terbaca. Muat ulang layar.");
         const { hitung } = await bacaSisa(bahan, tx), bagi = bagiPermintaan(hitung, pilih);
         const [toko] = await tx.select({ nama: jksMaster.custName }).from(jksMaster).where(eq(jksMaster.custCode, k.custCode)).limit(1);
-        const dasar = { ...isi, satuan: bagi.satuan, salesCode: k.salesCode, custCode: k.custCode, custName: toko?.nama ?? k.custCode, principle: k.principle, tanggal: k.date, namaBarang: m.nama, dibuatOleh: k.oleh, hitung };
+        const dasar = { ...isi, satuan: bagi.satuan, salesCode: k.salesCode, custCode: k.custCode, custName: toko?.nama ?? k.custCode, principle: k.principle, tanggal: k.date, namaBarang: m.nama, dibuatOleh: k.oleh, hitung: untukDisimpan(hitung) };
         await tx.insert(returKunjungan).values([
             ...(bagi.boleh > 0 ? [{ ...dasar, jumlah: bagi.boleh, status: "disetujui", jumlahDisetujui: bagi.boleh, kandidatFaktur: hitung.asal.map((a) => a.nomor), fakturAsal: hitung.asal[0].nomor, diputusOleh: PEMUTUS_SISTEM, diputusPada: new Date() }] : []),
             ...(bagi.kurang > 0 ? [{ ...dasar, id: bagi.boleh > 0 ? `${isi.id}${AKHIRAN_SISA}` : isi.id, jumlah: bagi.kurang, kandidatFaktur: faktur }] : []),

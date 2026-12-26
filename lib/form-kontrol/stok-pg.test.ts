@@ -33,7 +33,7 @@ before(async () => {
     }
     const u = new URL(PG_URL); u.searchParams.set("options", `-c search_path=${skema}`);
     pool = new Pool({ connectionString: u.toString(), max: 2 });
-    for (const f of ["0051_cabang_faktur", "0052_tagih_pembayaran", "0055_item_super_accurate", "0056_kunjungan_stok_retur", "0057_sales_lapangan", "0068_pengiriman_srb", "0069_stok_order", "0075_gudang", "0078_stok_retur_dicek"]) await pool.query(await berkas(`../../db/migrations/${f}.sql`));
+    for (const f of ["0051_cabang_faktur", "0052_tagih_pembayaran", "0055_item_super_accurate", "0056_kunjungan_stok_retur", "0057_sales_lapangan", "0068_pengiriman_srb", "0069_stok_order", "0075_gudang", "0078_stok_retur_dicek", "0079_riwayat_lama"]) await pool.query(await berkas(`../../db/migrations/${f}.sql`));
     await pool.query(`INSERT INTO branch (id, name, default_branch, suspended) VALUES (1, 'CUSSONS', false, false)`);
     await pool.query(`INSERT INTO customer (id, "customerNo", name, category_name, branch_id, branch_name, suspended, price_category_id, price_category_name) VALUES
         (11, 'C-A1-CS', 'TOKO A', 'TT', 1, 'CUSSONS', false, 5, 'GT'), (12, 'C-N1-CS', 'TOKO N', 'NKA', 1, 'CUSSONS', false, 5, 'GT')`);
@@ -217,12 +217,24 @@ test("PG retur: yang didukung faktur langsung disetujui, kekurangannya ke Admin,
     assert.deepEqual([galat(await batal(id1)), galat(await tolakAdmin(id1, "Barang bukan dari kita"))], ["RETUR_SUDAH_DIPUTUS", "RETUR_SUDAH_DIPUTUS"]);
     // Returnya sudah tercatat di Accurate dan terbaca: dihitung sekali sebagai retur, tidak lagi sebagai permintaan berjalan.
     await pool.query(`DELETE FROM retur_kunjungan WHERE id <> $1`, [id1]);
+    const { migrations } = await import("../../scripts/migrate-pg.mjs") as { migrations: { nama: string; sudahAda: string; sql: string }[] };
     const { bacaSisa } = await import("../retur/sisa-db.ts"), hitung = async () => { const h = (await bacaSisa({ customerNo: "C-A1-CS", custCode: "C-A1", principle: "CUSSONS", kodeBarang: "SP", satuan: [{ nama: "PCS", isi: 1 }], minta: 1, kondisi: "rusak" })).hitung; return [h.diretur, h.berjalan, h.sisa]; };
     assert.deepEqual(await hitung(), [10, 25, 20]);
     await pool.query(`INSERT INTO sales_return (id, number, trans_date, customer_no, total_amount) VALUES (4, 'RJN/2612/CS00002', '29/12/2026', 'C-A1-CS', 250)`);
     await pool.query(`INSERT INTO retur_barang (retur_id, total, barang) VALUES (4, 250, '[{"no":"SP","dpp":250,"qty":25}]')`);
     await pool.query(`UPDATE srb SET status = 'selesai', selesai_pada = now(), retur_accurate = 'RJN/2612/CS00002', retur_accurate_pada = now() WHERE id = $1`, [srb.id]);
     assert.deepEqual(await hitung(), [35, 0, 20]);
+    // Riwayat sebelum Accurate (0079): ikut pembelian dan returnya, faktur terlama dulu; divisi lain tidak ikut; faktur saldo awal bernomor lama tidak dianggap belum terbaca.
+    await pool.query(`INSERT INTO sales_invoice (id, number, trans_date, customer_no, raw_data) VALUES (26, 'INV/2510/CS0007', '10/10/2025', 'C-A1-CS', '{"id":26}'), (27, 'INV/2612/CS00027', '10/12/2026', 'C-A1-CS', '{"id":27}')`);
+    await pool.query(`INSERT INTO riwayat_lama (cust_code, item_no, principle, faktur, diretur) VALUES ('C-A1', 'SP', 'CUSSONS', '[["INV/1908/AB0001","2019-08-05",40],["INV/2510/CS0007","2025-10-10",10]]', 12), ('C-A1', 'SB', 'HEINZ', '[["INV/1908/AB0002","2019-08-05",7]]', 0)`);
+    const bahan = { customerNo: "C-A1-CS", custCode: "C-A1", principle: "CUSSONS", satuan: [{ nama: "PCS", isi: 1 }], minta: 60, kondisi: "rusak" }, h = (await bacaSisa({ ...bahan, kodeBarang: "SP" })).hitung;
+    assert.deepEqual([h.diambil, h.diretur, h.sisa, h.lama, h.fakturBelum], [105, 47, 58, { diambil: 50, diretur: 12 }, 1]);
+    assert.deepEqual(h.faktur.slice(0, 3).map((f) => [f.nomor, f.dikurangi]), [["INV/1908/AB0001", 40], ["INV/2510/CS0007", 7], ["INV/2601/24", 0]]);
+    assert.equal((await bacaSisa({ ...bahan, kodeBarang: "SB" })).hitung.lama, undefined, "retur dikunci per divisi");
+    const riwayat = migrations.find((x) => x.nama === "riwayat lama")!;
+    for (const s of [riwayat.sql, await berkas("../../db/migrations/0079_riwayat_lama.sql")]) await pool.query(s);
+    assert.equal((await pool.query(riwayat.sudahAda)).rowCount, 1);
+    await pool.query("DELETE FROM riwayat_lama"); await pool.query("DELETE FROM sales_invoice WHERE id IN (26, 27)");
     await pool.query(`DELETE FROM retur_kunjungan`);
     await pool.query(`DELETE FROM srb`);
 });
