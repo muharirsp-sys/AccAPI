@@ -64,11 +64,11 @@ async function hitung(semuaBarang: readonly Bahan[], x: Perlengkapan, a: Aktor):
         if (!perHari && !dipesan && !perjalanan && !(s?.stok ?? 0) && !u.berhenti) return []; // tidak ada stok, penjualan, maupun pesanan
         const kelipatan = u.kelipatan ?? satuanBesar(b.rasio).isi, satuan = satuanPesan(b.rasio, kelipatan), kebutuhanHari = u.kebutuhanHari ?? BAWAAN.kebutuhan, pengamanHari = u.pengamanHari ?? 0, kirimHari = u.kirimHari ?? lama.get(b.pemasok) ?? null;
         const h = hitungSaran({ stok: s?.stok ?? null, ditahan, dipesan, perjalanan, perHari, kebutuhanHari, pengamanHari, minimum: u.minimum, kelipatan, berhenti: u.berhenti }), punya = bulat(h.layak + perjalanan), kosongHari = kirimHari !== null && h.habisHari !== null ? kirimHari - h.habisHari : 0;
-        const keadaan: KeadaanSaran = u.berhenti ? "berhenti" : h.saran > 0 ? "beli" : s?.stok == null || (!perHari && punya > 0) ? "periksa" : "cukup", harga = b.harga;
+        const keadaan: KeadaanSaran = u.berhenti ? "berhenti" : h.saran > 0 ? "beli" : s?.stok == null || h.jarang !== null || (!perHari && punya > 0) ? "periksa" : "cukup", harga = b.harga;
         return [{
             divisi: b.divisi, no: b.no, nama: b.nama, pemasok: b.pemasok, rasio: b.rasio, satuan, kelipatan, stok: s?.stok == null ? null : t(s.stok), ditahan: ditahan ? t(ditahan) : "", dipesan: dipesan ? t(dipesan) : "", perjalanan: perjalanan ? t(perjalanan) : "", kebutuhan: t(Math.ceil(h.kebutuhan)), saran: h.saran, saranTeks: h.saran ? t(h.saran) : "",
             perHari, punya, habisHari: h.habisHari, kebutuhanHari, pengamanHari, usulPengaman: usulPengaman(r, kirimHari ?? x.jarak.get(b.pemasok) ?? null), kirimHari, kosong: kosongHari > 0 && !u.berhenti ? { hari: kosongHari, teks: t(Math.ceil(kosongHari * perHari)) } : null, keadaan,
-            alasan: u.berhenti ? u.alasan : s?.stok == null ? "Stoknya belum terbaca dari Accurate." : keadaan === "periksa" ? "Ada stok, tetapi tidak ada penjualan 90 hari terakhir." : "", banding: mirip ? u.bandingItemNo : null, kurangOrder: dipesan > h.layak, menumpuk: (cukupHari(punya, perHari) ?? 0) > BAWAAN.lebih,
+            alasan: u.berhenti ? u.alasan : s?.stok == null ? "Stoknya belum terbaca dari Accurate." : h.jarang !== null ? `Terjual sangat sedikit 90 hari terakhir${h.layak ? "" : ", bisa jadi karena stoknya kosong"}. Pesanan terkecilnya cukup untuk ${h.jarang.toLocaleString("id-ID")} hari.` : keadaan === "periksa" ? "Ada stok, tetapi tidak ada penjualan 90 hari terakhir." : "", banding: mirip ? u.bandingItemNo : null, kurangOrder: dipesan > h.layak, menumpuk: (cukupHari(punya, perHari) ?? 0) > BAWAAN.lebih,
             harga: a.harga ? harga : null, margin: a.harga ? marginDari(hargaJual(r), harga) : null,
         }];
     });
@@ -90,7 +90,7 @@ export type RingkasDivisi = { divisi: string; beli: number; kosong: number; hamp
 export async function ringkasanDivisi(hariIni: string, a: Aktor, semua?: SemuaPesanan): Promise<RingkasDivisi[]> {
     const [b, x] = await Promise.all([bahan(null), siapkan(hariIni, semua)]), { rows } = await hitung(b, x, a), per = new Map<string, RingkasDivisi>();
     for (const r of rows) {
-        const d = per.get(r.divisi) ?? { divisi: r.divisi, beli: 0, kosong: 0, hampir: 0, nilai: a.harga ? 0 : null }, laku = r.habisHari !== null && r.keadaan !== "berhenti" && r.stok !== null;
+        const d = per.get(r.divisi) ?? { divisi: r.divisi, beli: 0, kosong: 0, hampir: 0, nilai: a.harga ? 0 : null }, laku = r.habisHari !== null && (r.keadaan === "beli" || r.keadaan === "cukup");
         if (r.keadaan === "beli") { d.beli++; if (d.nilai !== null) d.nilai += r.saran * (r.harga ?? 0); }
         if (laku && r.habisHari === 0) d.kosong++; else if (laku && r.habisHari! < 7) d.hampir++;
         per.set(r.divisi, d);

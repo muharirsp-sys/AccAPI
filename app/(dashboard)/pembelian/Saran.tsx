@@ -79,7 +79,7 @@ function Isi({ divisi, harga, catat, jaga, onPesan }: { divisi: string; harga: b
 function Tabel({ rows, kunci, kolom, load, ulang, pesan, kosong }: { rows: BarisSaran[]; kunci: string; kolom: Column<BarisSaran>[]; load: { status: "memuat" | "siap" | "galat"; error?: string }; ulang: () => void; pesan: (p: { r: BarisSaran }) => React.ReactNode; kosong: string }) {
     const s = useSebagian(rows, kunci);
     return <><ResponsiveTable title="Barang" count={rows.length} rows={s.tampil} rowKey={(r) => r.no} status={load.status} error={load.error} onRetry={ulang} columns={kolom} rincian={{ isi: (r) => <Rincian r={r} />, nama: (r) => r.nama }}
-        mobileItem={(r) => <div className="grid gap-2"><ListItem doc={r.no} title={r.nama} amount={r.stok ?? "Belum terbaca"} meta={[r.habisHari !== null && `cukup ${angka(r.habisHari)} hari`, r.perjalanan && `${r.perjalanan} dalam perjalanan`, `butuh ${r.kebutuhan}`].filter(Boolean).join(", ")} badge={<Tanda r={r} />} /><div style={{ padding: "0 12px 8px" }}>{pesan({ r })}</div></div>}
+        mobileItem={(r) => <div className="grid gap-2"><ListItem doc={r.no} title={r.nama} amount={r.stok === null ? "Stok belum terbaca" : `Stok ${r.stok}`} meta={[r.habisHari !== null && `cukup ${angka(r.habisHari)} hari`, r.perjalanan && `${r.perjalanan} dalam perjalanan`, `butuh ${r.kebutuhan}`].filter(Boolean).join(", ")} badge={<Tanda r={r} />} /><div style={{ padding: "0 12px 8px" }}>{pesan({ r })}</div></div>}
         empty={{ title: "Tidak ada barang yang sesuai", message: kosong }} />{s.lagi}</>;
 }
 function Jumlah({ r, nilai, jumlah, onUbah }: { r: BarisSaran; nilai: string; jumlah: number | null; onUbah: (t: string) => void }) {

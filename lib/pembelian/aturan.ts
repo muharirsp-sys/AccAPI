@@ -58,7 +58,7 @@ export function aturanUntuk(semua: ReadonlyMap<string, AturanBeli>, divisi: stri
 
 // ---- saran beli
 export type BahanSaran = { /** null = stok belum terbaca. */ stok: number | null; /** Ditahan, bermasalah, atau lewat tanggal. */ ditahan: number; /** Order pelanggan yang belum difakturkan. */ dipesan: number; perjalanan: number; perHari: number; kebutuhanHari: number; pengamanHari: number; minimum: number | null; kelipatan: number; berhenti: boolean };
-export type HasilSaran = { layak: number; kebutuhan: number; saran: number; /** Hari sampai stok layak jual habis; null = tidak ada penjualan. */ habisHari: number | null };
+export type HasilSaran = { layak: number; kebutuhan: number; saran: number; /** Hari sampai stok layak jual habis; null = tidak ada penjualan. */ habisHari: number | null; /** Hari yang tertutup pesanan terkecilnya, bila itu lebih dari BAWAAN.lebih: tidak disarankan, orang yang memutuskan. */ jarang: number | null };
 export const kelipatanAtas = (n: number, kelipatan: number) => bulat(Math.ceil(bulat(n / kelipatan)) * kelipatan);
 /**
  * Order pelanggan tidak ditambahkan ke perkiraan penjualan karena akan menjadi penjualan itu sendiri (Q445); bila ordernya lebih besar, ordernya yang dipakai.
@@ -67,7 +67,9 @@ export const kelipatanAtas = (n: number, kelipatan: number) => bulat(Math.ceil(b
 export function hitungSaran(b: BahanSaran): HasilSaran {
     const layak = Math.max(0, bulat((b.stok ?? 0) - b.ditahan)), kebutuhan = bulat(Math.max(b.perHari * b.kebutuhanHari, b.dipesan) + b.perHari * b.pengamanHari), kurang = bulat(kebutuhan - layak - b.perjalanan);
     const saran = b.stok === null || b.berhenti || kurang <= 0 ? 0 : kelipatanAtas(Math.max(kurang, b.minimum ?? 0), b.kelipatan);
-    return { layak, kebutuhan, saran, habisHari: cukupHari(layak, b.perHari) };
+    // Barang yang hampir tidak laku: satu karton pun cukup bertahun-tahun. Order pelanggan yang kurang tetap dibelikan.
+    const cukup = saran > 0 && b.dipesan <= layak + b.perjalanan ? cukupHari(layak + b.perjalanan + saran, b.perHari) : null, jarang = cukup !== null && cukup > BAWAAN.lebih ? cukup : null;
+    return { layak, kebutuhan, saran: jarang === null ? saran : 0, habisHari: cukupHari(layak, b.perHari), jarang };
 }
 /** Hari yang tertutup oleh `n` barang; null = tidak ada penjualan. */
 export const cukupHari = (n: number, perHari: number) => (perHari > 0 ? Math.floor(n / perHari + 1e-9) : null);

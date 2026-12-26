@@ -75,6 +75,6 @@ function DaftarUsulan({ divisi, kabar }: { divisi: string; kabar: (t: string) =>
             empty={{ title: "Tidak ada usulan", message: "Stok pengaman sudah sesuai, atau penjualannya terlalu jarang untuk dihitung." }} />
         {s.lagi}
         {salah && <MessageStrip tone="neg" title="Belum tersimpan.">{salah}</MessageStrip>}
-        {rows.length > 0 && <div className="fi-sect-in fi-btnrow"><Button variant="primary" busy={sibuk} disabled={!sah.length} disabledReason="Pilih barangnya dulu" count={sah.length || undefined} onClick={() => void setujui()}>Setujui usulan</Button><Button variant="tertiary" onClick={() => setPilih(new Set(sah.length === rows.length ? [] : rows.map((r) => r.no)))}>{sah.length === rows.length ? "Batalkan pilihan" : `Pilih semua (${rows.length})`}</Button></div>}
+        {rows.length > 0 && <div className="fi-sect-in"><div className="fi-btnrow"><Button variant="primary" busy={sibuk} disabled={!sah.length} disabledReason="Pilih barangnya dulu" count={sah.length || undefined} onClick={() => void setujui()}>Setujui usulan</Button><Button variant="tertiary" onClick={() => setPilih(new Set(sah.length === rows.length ? [] : rows.map((r) => r.no)))}>{sah.length === rows.length ? "Batalkan pilihan" : `Pilih semua (${rows.length})`}</Button></div></div>}
     </>;
 }

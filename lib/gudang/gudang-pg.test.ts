@@ -14,7 +14,7 @@ import { Pool } from "pg";
 const PG_URL = process.env.AM040_DATABASE_URL ?? "";
 const skip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
 const skema = `uji_gudang_${randomUUID().slice(0, 8)}`, ASAL = "http://accurate.uji";
-const TABEL = ["user", "user_group", "group_permission", "branch", "item", "customer", "kontrol_audit_log", "sync_state", "accurate_oauth_session", "omzet_barang_hari", "omzet_hari_status", "sales_return", "retur_barang", "invoice_outbox", "invoice_outbox_event"];
+const TABEL = ["user", "user_group", "group_permission", "branch", "item", "customer", "kontrol_audit_log", "sync_state", "accurate_oauth_session", "omzet_barang_hari", "omzet_hari_status", "sales_return", "retur_barang", "invoice_outbox", "invoice_outbox_event", "kasus", "kasus_bantuan", "kasus_petugas"];
 type Obj = Record<string, unknown>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- jawaban rute dibaca longgar di uji
 type J = { kode: number; error?: string } & Record<string, any>;
@@ -62,6 +62,7 @@ before(async () => {
     const { migrations } = await import(new URL("../../scripts/migrate-pg.mjs", import.meta.url).href) as { migrations: { nama: string; sudahAda: string; sql: string }[] }, m = migrations.find((x) => x.nama === "gudang")!;
     assert.equal((await pool.query(m.sudahAda)).rowCount, 0, "belum ada");
     await pool.query(ddl); await pool.query(ddl); // idempoten
+    await pool.query(await baca("0077_pembelian")); // harga per baris LPB
     assert.equal((await pool.query(m.sudahAda)).rowCount, 1);
     const rapi = (s: string) => s.slice(s.indexOf("SET lock_timeout")).replace(/\s+/g, " ").trim();
     assert.equal(rapi(m.sql), rapi(ddl), "entri migrate-pg sama dengan berkas 0075");

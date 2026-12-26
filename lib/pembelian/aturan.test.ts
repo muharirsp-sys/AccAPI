@@ -21,6 +21,8 @@ test("order pelanggan tidak dihitung dua kali, yang ditahan tidak dianggap stok,
     assert.equal(hitungSaran({ ...bahan, stok: -40 }).saran, 200, "stok minus bukan kebutuhan beli");
     assert.equal(hitungSaran({ ...bahan, stok: null }).saran, 0);
     assert.equal(hitungSaran({ ...bahan, berhenti: true }).saran, 0);
+    const jarang = { ...bahan, stok: 0, perjalanan: 0, perHari: 0.1, dipesan: 0, kelipatan: 72 };
+    assert.deepEqual([hitungSaran(jarang), hitungSaran({ ...jarang, dipesan: 5 }).saran, hitungSaran({ ...jarang, perHari: 0.4 }).saran].map((x) => (typeof x === "number" ? x : [x.saran, x.jarang])), [[0, 720], 72, 72], "satu karton cukup dua tahun = tidak disarankan, kecuali ada order pelanggan yang kurang");
     assert.equal(hitungSaran({ ...bahan, perHari: 0 }).habisHari, null);
 });
 test("perkiraan penjualan dan stok pengaman", () => {

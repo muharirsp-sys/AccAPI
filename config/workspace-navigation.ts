@@ -129,6 +129,7 @@ export const ROLE_PROFILES: Array<{ id: string; label: string; when?: string; sh
     { id: "claim", label: "Claim", when: "claim_workflow.create", shortcuts: ["/off-program-control", "/claim-workflow", "/rekap-promo"] },
     { id: "fakturist", label: "Fakturist", when: "order.create", shortcuts: ["/principal-order", "/antrean-faktur", "/faktur"] },
     { id: "gudang", label: "Admin Gudang", when: "rekapan_nota.manage", shortcuts: ["/rekapan-nota", "/gudang", "/pengiriman", "/retur"] },
+    { id: "pembelian", label: "Pembelian", when: "pembelian.catat", shortcuts: ["/pembelian", "/gudang", "/stok"] },
     { id: "driver", label: "Driver", when: "pengiriman.driver", shortcuts: ["/pengiriman/jalan"] },
     // TERAKHIR (susulan S6e, tinjauan 2b): pelunasan.kirim juga diberikan ke Finance (owner #1) dan bisa ke peran lain; profil
     // utama mereka menang, Admin Incaso hanya bila tidak ada peran lain yang cocok.

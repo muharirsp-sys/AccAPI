@@ -61,6 +61,14 @@ Kolom **Aturan**: `satu` = sudah satu sumber · `sebagian` = ada fungsi pure tap
 | Barcode usulan | `gudang_barcode.status` | menunggu → sah atau ditolak | satu | `putusBarcode` + CHECK dan indeks unik (0075: pemutus bukan pengusul). Barcode yang menunggu belum dikenali pemindai. |
 | Pindah gudang | dihitung saat dibaca | jalan → sampai atau beda → selesai | satu | `keadaanPindah`: Accurate (`FULL_RECEIVED`) yang menutup; hitungan penerima hanya menjelaskan keadaan sebelum itu. |
 
+### Pembelian
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Pesanan ke principal | `beli_pesanan.status` | dipesan → dikonfirmasi (boleh diperbarui) → selesai atau batal | satu | `lib/pembelian/db.ts` `konfirmasiPesanan`, `tutupPesanan` di bawah baris terkunci + CHECK (0077: selesai atau batal wajib bertanggal dan bernama). Batal = ditutup sebelum ada LPB. Tiap tindakan membawa `versi` yang dilihat di layar; sudah berubah = 409. |
+| Keadaan pesanan | dihitung saat dibaca | menunggu, dikonfirmasi, sebagian, lengkap, ditutup, batal; ditambah selisihnya | satu | `lib/pembelian/aturan.ts` `nilaiPesanan`, dari LPB Accurate yang dipasangkan `alokasikan`. Tidak pernah disimpan, jadi ikut berubah bila LPB-nya diubah atau dihapus. Selisih berhenti ditagih hanya bila pesanannya ditutup beralasan (`selisihTerbuka`). |
+| Pasangan LPB | `beli_lpb` | (tanpa baris) otomatis → ditentukan orang ↔ otomatis lagi (`aktif` false) | satu | `pasangLpbBeli`; `pesanan_id` kosong berarti "bukan dari pesanan mana pun". |
+
 ### Kamus KPI
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
