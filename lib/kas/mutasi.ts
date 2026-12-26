@@ -60,17 +60,17 @@ export function uraiRekening(rows: readonly (readonly Sel[])[], tahun?: number):
     const di = rows.findIndex((r) => kepala(r) !== null);
     if (di < 0) return null;
     const m = kepala(rows[di])!, ambil = (r: readonly Sel[], k: Kolom) => { for (const [i, x] of m) if (x === k) return r[i]; return undefined; };
-    const baris: BarisMutasi[] = [], isi = rows.slice(di + 1), terbaca = (b: boolean) => isi.filter((r) => bacaTanggal(ambil(r, "tanggal"), tahun, b) !== null).length;
-    // ponytail: bulan lebih dulu hanya dipakai bila terbukti dari tanggal di atas 12. Berkas yang semua tanggalnya 1-12 dibaca hari lebih dulu; rentangnya tampil di pratinjau.
-    const bulanDulu = terbaca(true) > terbaca(false);
+    const baris: BarisMutasi[] = [], isi = rows.slice(di + 1), baca = (b: boolean) => { const t = isi.map((r) => bacaTanggal(ambil(r, "tanggal"), tahun, b)).filter((x) => x !== null).sort(); return { n: t.length, rentang: t.length ? hariKe(t[t.length - 1]) - hariKe(t[0]) : 0 }; };
+    // Bulan lebih dulu bila lebih banyak tanggalnya terbaca (ada yang di atas 12), atau rentangnya lebih pendek: 12/01 sampai 12/09 lebih mungkin sembilan hari daripada sembilan bulan.
+    const hari = baca(false), bulan = baca(true), bulanDulu = bulan.n > hari.n || (bulan.n === hari.n && bulan.rentang < hari.rentang);
     let dilewati = 0;
     for (const r of isi) {
         const tanggal = bacaTanggal(ambil(r, "tanggal"), tahun, bulanDulu), ket = [...m].filter(([, x]) => x === "ket").map(([i]) => String(r[i] ?? "").trim()).filter(Boolean).join(" ").replace(/\s+/g, " ");
         const debit = bacaAngka(ambil(r, "debit")), kredit = bacaAngka(ambil(r, "kredit")), satu = bacaAngka(ambil(r, "nilai")), arah = judul(ambil(r, "arah")), saldo = bacaAngka(ambil(r, "saldo"));
         const nilai = debit !== null || kredit !== null ? Math.abs(kredit ?? 0) - Math.abs(debit ?? 0) : satu === null ? null : /^(D|DB|DR|DEBIT|DEBET|K?ELUAR)$/.test(arah) ? -Math.abs(satu) : /^(K|C|CR|KREDIT|CREDIT|MASUK)$/.test(arah) ? Math.abs(satu) : satu;
         if (!tanggal) { // Sambungan keterangan di baris berikutnya, baris jumlah, atau catatan kaki. Yang bernilai tetapi tanggalnya tidak terbaca dihitung, tidak dibuang diam-diam.
-            const rekap = /TOTAL|JUMLAH|SALDO|BALANCE|MUTASI|HALAMAN|PAGE/i.test(r.map((x) => String(x ?? "")).join(" "));
-            if (nilai && (!rekap || /\d/.test(String(ambil(r, "tanggal") ?? "")))) dilewati++;
+            const rekap = r.some((x) => /^\W*((SUB|GRAND) ?)?(TOTAL|JUMLAH|SALDO|BALANCE|MUTASI|HALAMAN|PAGE|OPENING|CLOSING|ENDING)\b/i.test(String(x ?? "")));
+            if (nilai && (!rekap || /^\s*\d/.test(String(ambil(r, "tanggal") ?? "")))) dilewati++;
             else if (ket && baris.length && !nilai && saldo === null && !rekap) baris[baris.length - 1].ket = `${baris[baris.length - 1].ket} ${ket}`.slice(0, 500);
             continue;
         }
@@ -83,7 +83,8 @@ export function uraiRekening(rows: readonly (readonly Sel[])[], tahun?: number):
     const balik = [...baris].reverse(), terbalik = putus(balik) < putus(baris) || (putus(balik) === putus(baris) && baris[0].tanggal > baris[baris.length - 1].tanggal), urut = terbalik ? balik : baris, a = urut[0], z = urut[urut.length - 1];
     return { baris: urut, putus: putus(urut), dilewati, mundur: urut.filter((x, i) => i > 0 && x.tanggal < urut[i - 1].tanggal).length, terbalik, saldoAwal: a.saldo === null ? null : bulat(a.saldo - a.nilai), saldoAkhir: z.saldo };
 }
-/** Pengenal tiap baris supaya berkas yang bertumpuk tidak tersimpan dua kali; dua mutasi yang persis sama dalam satu berkas tetap dua. Tanpa saldo, karena bank yang sama bisa mengekspor dengan atau tanpa kolom itu. */
+/** Pengenal tiap baris supaya berkas yang bertumpuk tidak tersimpan dua kali; dua mutasi yang persis sama dalam satu berkas tetap dua. Tanpa saldo, karena bank yang sama bisa mengekspor dengan atau tanpa kolom itu.
+ *  ponytail: dua mutasi yang persis sama pada satu hari, dari dua berkas yang masing-masing memuat sebagian hari itu, dianggap satu; jumlah baris barunya tampil di pratinjau. */
 export function sidikBaris(baris: readonly BarisMutasi[]): string[] {
     const n = new Map<string, number>();
     return baris.map((b) => { const k = [b.tanggal, b.nilai.toFixed(2), b.ket.toUpperCase().replace(/\s+/g, " ")].join("|"), i = (n.get(k) ?? 0) + 1; n.set(k, i); return `${k}|${i}`; });
@@ -102,8 +103,8 @@ export type Hasil = { mutasiId: number; /** Kosong = beberapa dokumen sama kuatn
 const HARI = { sebelum: 7, sesudah: 14 }, MAKS_GABUNG = 14;
 const rapat = (t: string) => t.toUpperCase().replace(/[^A-Z0-9]/g, "");
 const UMUM = new Set(["TOKO", "PT", "CV", "UD", "TB", "TK", "PD", "MINI", "MARKET", "MINIMARKET", "SWALAYAN", "SUPERMARKET", "APOTEK", "KIOS", "WARUNG", "INDONESIA", "TBK", "DAN", "THE"]);
-/** Nama bank, kota, dan istilah transfer: sering tertulis di keterangan bank tanpa ada hubungannya dengan tokonya. */
-const BIASA = new Set(["BANK", "MANDIRI", "BCA", "BRI", "BNI", "BTN", "BSI", "PERMATA", "PANIN", "MAYBANK", "CIMB", "NIAGA", "DANAMON", "MEGA", "OCBC", "SINARMAS", "BUKOPIN", "MUAMALAT", "SULSELBAR", "TRANSFER", "KREDIT", "DEBIT", "ONLINE", "TUNAI", "SETOR", "SETORAN", "BAYAR", "PEMBAYARAN",
+/** Nama bank, kota, istilah transfer, dan kata dagang yang dipakai banyak toko ("SINAR JAYA" juga ada di "SINAR JAYA ABADI"): tertulis di keterangan bank belum tentu berarti tokonya. */
+const BIASA = new Set(["JAYA", "MAJU", "SINAR", "ABADI", "MAKMUR", "SENTOSA", "SUMBER", "REJEKI", "REZEKI", "RIZKI", "RISKI", "BERKAH", "BARU", "SETIA", "USAHA", "INDAH", "CAHAYA", "BINTANG", "PUTRA", "PUTRI", "SEJAHTERA", "SUKSES", "LESTARI", "MURAH", "MULIA", "HARAPAN", "BERSAMA", "UTAMA", "PRIMA", "SEJATI", "SUBUR", "LANCAR", "ANUGERAH", "KARYA", "MITRA", "MULTI", "PERSADA", "PERKASA", "RAYA", "AGUNG", "JADI", "KURNIA", "HIDAYAH", "AMANAH", "MART", "GROUP", "STORE", "GROSIR", "BANK", "MANDIRI", "BCA", "BRI", "BNI", "BTN", "BSI", "PERMATA", "PANIN", "MAYBANK", "CIMB", "NIAGA", "DANAMON", "MEGA", "OCBC", "SINARMAS", "BUKOPIN", "MUAMALAT", "SULSELBAR", "TRANSFER", "KREDIT", "DEBIT", "ONLINE", "TUNAI", "SETOR", "SETORAN", "BAYAR", "PEMBAYARAN",
     "MAKASSAR", "GOWA", "SUNGGUMINASA", "MAROS", "PANGKEP", "BARRU", "PAREPARE", "PINRANG", "SIDRAP", "ENREKANG", "TORAJA", "PALOPO", "LUWU", "BONE", "WATAMPONE", "SOPPENG", "WAJO", "SENGKANG", "SINJAI", "BULUKUMBA", "BANTAENG", "JENEPONTO", "TAKALAR", "SELAYAR", "MAMUJU", "POLEWALI", "MAJENE", "KENDARI", "PALU", "MANADO", "JAKARTA", "SURABAYA"]);
 const kata = (t: string) => t.toUpperCase().split(/[^A-Z0-9]+/).filter((x) => x.length >= 3 && !UMUM.has(x));
 type Kenal = { nomor: { asli: string; rapat: string }[]; kata: string[]; nama: string };

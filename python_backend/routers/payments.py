@@ -899,11 +899,36 @@ async def payments_cbd_hubungkan(request: Request):
     return JSONResponse({"ok": True, "terhubung": len(mau), "ditambah": len([k for k in mau if k not in kini]), "dilepas": len([k for k in kini if k not in mau])})
 
 
+def _tanggal_uang_keluar(r: Dict[str, Any]) -> str:
+    """Tanggal transfernya, atau rencananya bila belum ditransfer. YYYY-MM-DD atau ""."""
+    return (_normalize_yyyy_mm_dd(s(r.get("transfer_date", ""))) if s(r.get("status_pembayaran", "")).lower() == "sudah transfer" else "") \
+        or _normalize_yyyy_mm_dd(s(r.get("target_payment_date", ""))) or _normalize_yyyy_mm_dd(s(r.get("submitted_at", "")).split(" ")[0])
+
+
+def _lpb_bayar_di_muka(db: Dict[str, Any]) -> Tuple[Dict[str, Tuple[float, bool, str]], set]:
+    """({LPB belum lunas: (yang tertutup, sudah ditransfer, tanggal)}, semua LPB yang terhubung ke CBD). Yang terhubung hanya tertutup senilai
+    uang dan potongan CBD-nya, dikurangi LPB sekelompok yang sudah lunas. Yang bertanda CBD tanpa CBD asal dianggap tertutup seluruhnya."""
+    nilai = lambda r: float(r.get("accurate_total") or 0.0) or max(parse_number_id(r.get("nilai_invoice", 0)), 0.0)  # noqa: E731
+    tutup, terhubung = {k: (nilai(r), True, wita_now().strftime("%Y-%m-%d")) for k, r in lpb_cbd_lepas(db)}, set()
+    for grup in kelompok_cbd(db).values():
+        sisa, cbd = max(sum(nilai_cbd(grup["cbd"])), 0.0), [r for _, r in grup["cbd"]]
+        ditransfer, tanggal = all(s(r.get("status_pembayaran", "")).lower() == "sudah transfer" for r in cbd), max(_tanggal_uang_keluar(r) for r in cbd)
+        for kunci, r in sorted(grup["lpb"], key=lambda x: s(x[1].get("accurate_status", "")) != "lunas"):
+            terhubung.add(kunci)
+            lunas = s(r.get("accurate_status", "")) == "lunas"
+            pakai = min(nilai(r) if lunas else float(r.get("accurate_sisa") or 0.0) or nilai(r), sisa)
+            sisa -= pakai
+            if not lunas and pakai > 0 and tanggal:
+                tutup[kunci] = (pakai, ditransfer, tanggal)
+    return tutup, terhubung
+
+
 @router.get("/payments/kas/pengajuan")
 def payments_kas_pengajuan(request: Request, sejak: str = ""):
     """Pengajuan pembayaran sejak `sejak` (tanggal rencana transfer), ditambah semua yang belum ditransfer, untuk layar Kas dan Bank. Baca saja, hanya
-    layanan ke layanan (X-Cron-Secret, konstan-waktu). `muka` = LPB belum lunas yang uangnya sudah keluar lewat CBD (dihubungkan ke CBD yang
-    masih berlaku, atau bertanda CBD di Accurate): dikirim supaya fakturnya tidak dihitung dan tidak diusulkan dibayar lagi.
+    layanan ke layanan (X-Cron-Secret, konstan-waktu). `muka` = LPB belum lunas yang dibayar lewat CBD; `nilai`-nya bagian yang tertutup, supaya
+    tidak dihitung dan tidak diusulkan dibayar lagi. CBD yang sudah ditransfer dikirim berapa pun umurnya: pembayarannya dibukukan belakangan
+    (bertanggal LPB-nya), jadi tanggal transfer di sini yang menunjukkan kapan uangnya keluar.
     `dibukukan` = pembayarannya sudah ada di Accurate, walau nomornya belum terbaca."""
     secret = s(os.getenv("CRON_SECRET", ""))
     if not secret:
@@ -914,21 +939,20 @@ def payments_kas_pengajuan(request: Request, sejak: str = ""):
     if not sejak:
         return JSONResponse(status_code=400, content={"ok": False, "error": "sejak wajib YYYY-MM-DD"})
     db, hasil = load_payments_db(), []
-    cbd, bertanda = kelompok_cbd(db), {k for k, _ in lpb_cbd_lepas(db)}
+    muka, terhubung = _lpb_bayar_di_muka(db)
     for kunci, r in db.get("lpb", {}).items():
         diajukan, status, lunas = s(r.get("submitted_at", "")), s(r.get("status_pembayaran", "")).lower(), s(r.get("accurate_status", "")) == "lunas"
-        if kunci in bertanda or (s(r.get("cbd_submission_id", "")), s(r.get("cbd_principle", "")).upper()) in cbd:
-            if not lunas:
-                hasil.append({"id": s(kunci), "nomor": s(r.get("no_lpb", "")) or s(kunci), "jenis": "LPB", "principal": s(r.get("principle", "")) or "-", "tanggal": wita_now().strftime("%Y-%m-%d"),
-                              "nilai": max(parse_number_id(r.get("nilai_invoice", 0)), 0.0), "ditransfer": False, "sppd": "", "bayar_nomor": "", "dibukukan": False, "muka": True})
+        if kunci in muka:
+            tutup, ditransfer, tanggal = muka[kunci]
+            hasil.append({"id": s(kunci), "nomor": s(r.get("no_lpb", "")) or s(kunci), "jenis": "LPB", "principal": s(r.get("principle", "")) or "-", "tanggal": tanggal,
+                          "nilai": tutup, "ditransfer": ditransfer, "sppd": "", "bayar_nomor": "", "dibukukan": False, "muka": True})
+        if kunci in muka or kunci in terhubung:
             continue
         if not diajukan or status not in ("belum transfer", "sudah transfer"):
             continue
-        tanggal = (_normalize_yyyy_mm_dd(s(r.get("transfer_date", ""))) if status == "sudah transfer" else "") \
-            or _normalize_yyyy_mm_dd(s(r.get("target_payment_date", ""))) or _normalize_yyyy_mm_dd(diajukan.split(" ")[0])
-        if not tanggal or (status == "sudah transfer" and tanggal < sejak):
+        tanggal, jenis = _tanggal_uang_keluar(r), normalize_pengajuan_type(r.get("tipe_pengajuan", "LPB"))
+        if not tanggal or (status == "sudah transfer" and jenis != "CBD" and tanggal < sejak):
             continue
-        jenis = normalize_pengajuan_type(r.get("tipe_pengajuan", "LPB"))
         nomor = (s(r.get("no_lpb", "")) or s(kunci)) if jenis == "LPB" else (s(r.get("invoice_no", "")) or s(r.get("nomor_dokumen", "")) or s(kunci))
         nilai = parse_number_id(r.get("nilai_pembayaran", 0)) if "nilai_pembayaran" in r else parse_number_id(r.get("nilai_invoice", r.get("nilai_principle", 0)))
         hasil.append({"id": s(kunci), "nomor": nomor, "jenis": jenis, "principal": s(r.get("principle", "")) or "-", "tanggal": tanggal, "nilai": max(nilai, 0.0),

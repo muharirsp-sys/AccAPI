@@ -5,14 +5,16 @@
  * Main Functions: muatDasar, hariIniKas, jumlahTugas, arusKas, cobaKeadaan, urutanBayar, penerimaan, tokoIni, modalKerja, telusur. Side Effects: SELECT saja.
  */
 import { sql } from "drizzle-orm";
+import { BATAS_PEMBULATAN } from "@/lib/finance-ui";
 import { tambahHari } from "@/lib/form-kontrol/saran-stok";
 import { teks } from "@/lib/gudang/aturan";
 import { baris } from "@/lib/gudang/db";
 import { daftarGiro } from "@/lib/kasir/giro-db";
 import { polaLike } from "@/lib/order-cabang";
+import { rupiah } from "@/lib/laporan-harian/ui";
 import { tanggalWita } from "@/lib/tampil";
 import { BATAS, HORIZON, NORMAL, SKENARIO, hariRencana, jadwalBayar, langkah, penyebab, proyeksi, simulasi, umurModal, urutBayar, type Bahan, type HariKas, type Keadaan, type Keluar, type KodeSkenario, type Modal, type RamalHari, type Telat, type UrutanBayar, type Utang } from "./aturan";
-import { daftarRencana, muatAkun, muatSetelan, saldoAwal, type AkunIni, type Setelan } from "./db";
+import { BAYAR, daftarRencana, muatAkun, muatSetelan, saldoAwal, type AkunIni, type Setelan } from "./db";
 import { KUNCI_RAMAL, tokoSql, type InfoRamal } from "./ramal";
 
 const jumlah = <T>(x: readonly T[], f: (y: T) => number) => x.reduce((t, y) => t + f(y), 0);
@@ -21,12 +23,13 @@ const ISO = (k: ReturnType<typeof sql>) => sql`to_char(${k} AT TIME ZONE 'UTC', 
 const AJUAN_LAMA = 30;
 
 // ---------------------------------------------------------------- bahan perkiraan
-type Ajuan = { id: string; nomor: string; jenis: string; principal: string; tanggal: string; nilai: number; ditransfer: boolean; sppd: string; bayarNomor: string; dibukukan: boolean; muka: boolean };
+type Ajuan = { id: string; nomor: string; jenis: string; principal: string; tanggal: string; nilai: number; ditransfer: boolean; sppd: string; bayarNomor: string; dibukukan: boolean; /** LPB yang dibayar lewat CBD; `nilai` = bagian yang tertutup. */ muka: boolean };
+const AJUAN = sql`id, nomor, jenis, principal, tanggal::text AS tanggal, nilai::float8 AS nilai, ditransfer, sppd, bayar_nomor AS "bayarNomor", dibukukan, muka`;
 export type Kelompok = { n: number; nilai: number };
 const kelompok = (x: readonly { nilai: number }[]): Kelompok => ({ n: x.length, nilai: jumlah(x, (y) => y.nilai) });
 export type DasarKas = {
     akun: AkunIni[]; setelan: Setelan; awal: ReturnType<typeof saldoAwal>; bahan: Bahan; info: InfoRamal | null; utang: Utang[]; telat: Telat[]; adaRencana: boolean;
-    /** Faktur pembelian yang lewat lebih dari BATAS.utangLama hari: tidak ikut perkiraan. */ utangLama: Kelompok;
+    /** Faktur pembelian yang lewat lebih dari BATAS.utangLama hari: tidak ikut perkiraan. */ utangLama: { pemasok: string; jatuhTempo: string; nilai: number }[];
     /** Pengajuan bertanggal lama yang belum ditransfer: tidak ikut perkiraan. */ ajuanLama: Kelompok; terjadwal: Kelompok; /** Sudah ditransfer, pembayarannya belum dibukukan. */ belumBuku: Kelompok;
 };
 export async function muatDasar(hariIni: string): Promise<DasarKas> {
@@ -40,7 +43,7 @@ export async function muatDasar(hariIni: string): Promise<DasarKas> {
         baris<{ hari: string; nilai: number }>(sql`SELECT cheque_date::text AS hari, sum(cheque_amount)::float8 AS nilai FROM kasir_pelunasan WHERE metode = 'BANK_CHEQUE' AND cheque_date >= ${hariIni}::date AND tanggal < ${hariIni}::date GROUP BY 1`),
         baris<{ id: string; nomor: string; pemasok: string; divisi: string; jatuhTempo: string; nilai: number }>(sql`WITH l AS (SELECT DISTINCT ON (lpb_id) lpb_id, upper(btrim(divisi)) AS divisi FROM gudang_lpb WHERE btrim(divisi) <> '')
             SELECT u.id::text AS id, u.nomor, u.pemasok, coalesce(l.divisi, '') AS divisi, u.jatuh_tempo::text AS "jatuhTempo", u.sisa::float8 AS nilai FROM kas_utang u LEFT JOIN l ON l.lpb_id = u.id WHERE u.sisa > 0`),
-        baris<Ajuan>(sql`SELECT id, nomor, jenis, principal, tanggal::text AS tanggal, nilai::float8 AS nilai, ditransfer, sppd, bayar_nomor AS "bayarNomor", dibukukan, muka FROM kas_ajuan`),
+        baris<Ajuan & { terbaca: boolean }>(sql`SELECT ${AJUAN}, bayar_nomor IN (SELECT nomor FROM kas_bayar) AS terbaca FROM kas_ajuan`),
         // Pembelian 90 hari terakhir menurut jangka waktunya: dasar pembayaran untuk pembelian berikutnya.
         baris<{ n: number; nilai: number }>(sql`SELECT least(greatest(jatuh_tempo - tanggal, 0), ${BATAS.ramal})::int AS n, (sum(nilai) / 90)::float8 AS nilai FROM kas_utang WHERE tanggal > ${hariIni}::date - 91 AND tanggal < ${hariIni}::date GROUP BY 1`),
         daftarRencana(),
@@ -48,14 +51,17 @@ export async function muatDasar(hariIni: string): Promise<DasarKas> {
         baris<Telat>(sql`WITH f AS (SELECT customer_no AS k, max(customer_name) AS nama, sum(outstanding) AS v FROM sales_invoice WHERE outstanding > 0.5 AND due_date ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' AND to_date(due_date, 'DD/MM/YYYY') < ${hariIni}::date GROUP BY 1)
             SELECT max(f.nama) AS nama, sum(f.v)::float8 AS nilai, coalesce(max(k.lewat), 0)::int AS hari FROM f LEFT JOIN kas_kebiasaan k ON k.customer_no = f.k GROUP BY ${tokoSql(sql`f.k`)} ORDER BY 2 DESC LIMIT 10`),
         baris<{ divisi: string; n: number }>(sql`SELECT upper(btrim(b.name)) AS divisi, count(*)::int AS n FROM stok_kosong s JOIN item i ON i.no = s.item_no JOIN branch b ON b.id = i.branch_id WHERE s.selesai IS NULL GROUP BY 1`),
-        // Pembayaran bertanggal hari ini atau sesudahnya: utangnya sudah hilang dari Accurate, tetapi saldo awal hari ini belum terpotong.
-        baris<{ id: string; pemasok: string; akun: string; hari: string; nilai: number }>(sql`SELECT id::text AS id, pemasok, akun, tanggal::text AS hari, nilai::float8 AS nilai FROM kas_bayar WHERE tanggal >= ${hariIni}::date`),
+        // Uang yang keluar hari ini atau sesudahnya: utangnya sudah hilang dari Accurate, tetapi saldo awal hari ini belum terpotong.
+        baris<{ id: string; pemasok: string; akun: string; hari: string; nilai: number }>(sql`SELECT id::text AS id, pemasok, akun, tanggal::text AS hari, nilai::float8 AS nilai FROM ${BAYAR} b WHERE tanggal >= ${hariIni}::date`),
     ]);
     const awal = saldoAwal(akun), rapi = (t: string) => t.toUpperCase().replace(/\s+/g, ""), habis = new Map(kosong.map((k) => [k.divisi, k.n])), lamaSebelum = tambahHari(hariIni, -AJUAN_LAMA);
-    const muka = new Set(ajuan.filter((x) => x.muka).map((x) => rapi(x.nomor))), belum = ajuan.filter((x) => !x.ditransfer && !x.muka), baru = belum.filter((x) => x.tanggal >= lamaSebelum), perLpb = new Map(baru.filter((x) => x.jenis === "LPB").map((x) => [rapi(x.nomor), x]));
+    // Bayar di muka mengurangi utang LPB-nya sebesar yang tertutup, selama uangnya sudah keluar atau CBD-nya sendiri masih ikut perkiraan. Kurang dari batas pembulatan = tertutup.
+    const muka = new Map(ajuan.filter((x) => x.muka && (x.ditransfer || x.tanggal >= lamaSebelum)).map((x) => [rapi(x.nomor), x.nilai]));
+    const utangSisa = utangSemua.flatMap((u) => { const m = muka.get(rapi(u.nomor)) ?? 0, nilai = u.nilai - m; return m && nilai <= BATAS_PEMBULATAN ? [] : [{ ...u, nilai, muka: m }]; });
+    const belum = ajuan.filter((x) => !x.ditransfer && !x.muka), baru = belum.filter((x) => x.tanggal >= lamaSebelum), perLpb = new Map(baru.filter((x) => x.jenis === "LPB").map((x) => [rapi(x.nomor), x]));
     // Sudah ditransfer tetapi belum dibukukan: uangnya sudah keluar, dan belum terpotong bila saldonya dikonfirmasi sebelum tanggal transfer itu.
-    const belumBuku = ajuan.filter((x) => x.ditransfer && !x.dibukukan && x.tanggal >= lamaSebelum), dibayar = new Set([...muka, ...belumBuku.filter((x) => x.jenis === "LPB").map((x) => rapi(x.nomor))]);
-    const terbuka = utangSemua.filter((u) => u.jatuhTempo >= tambahHari(hariIni, -BATAS.utangLama) || perLpb.has(rapi(u.nomor))), utangLama = utangSemua.filter((u) => !terbuka.includes(u) && !muka.has(rapi(u.nomor)));
+    const belumBuku = ajuan.filter((x) => x.ditransfer && !x.dibukukan && !x.muka && x.tanggal >= lamaSebelum), dibayar = new Set(belumBuku.filter((x) => x.jenis === "LPB").map((x) => rapi(x.nomor)));
+    const terbuka = utangSisa.filter((u) => u.jatuhTempo >= tambahHari(hariIni, -BATAS.utangLama) || perLpb.has(rapi(u.nomor))), utangLama = utangSisa.filter((u) => !terbuka.includes(u));
     const utang = terbuka.filter((u) => !dibayar.has(rapi(u.nomor))).map((u): Utang => { const x = perLpb.get(rapi(u.nomor)); return { ...u, nilai: x ? x.nilai : u.nilai, diajukan: x?.tanggal ?? null, kosong: habis.get(u.divisi) ?? 0 }; });
     // Yang tanggalnya sudah lewat hanya dihitung sejak rekeningnya sendiri dikonfirmasi, karena sebelum itu sudah terpotong di saldonya.
     const perAkun = new Map(akun.filter((a) => a.jenis !== "tidak").map((a) => [a.akun, a])), sejak = (no: string) => { const k = awal.saldo === null ? null : perAkun.get(no)?.konfirmasi; return k ? tambahHari(k.tanggal, 1) : hariIni; };
@@ -63,7 +69,8 @@ export async function muatDasar(hariIni: string): Promise<DasarKas> {
     const keluar: Keluar[] = [
         ...utang.map((u): Keluar => ({ id: u.id, siapa: u.pemasok, hari: u.diajukan ?? u.jatuhTempo, nilai: u.nilai, jenis: "utang" })),
         ...baru.filter((x) => x.jenis !== "LPB").map((x): Keluar => ({ id: `A:${x.id}`, siapa: x.principal, hari: x.tanggal, nilai: x.nilai, jenis: "utang" })),
-        ...belumBuku.filter((x) => awal.sejak !== null && x.tanggal > awal.sejak).map((x): Keluar => ({ id: `T:${x.id}`, siapa: x.principal, hari: x.tanggal, nilai: x.nilai, jenis: "utang" })),
+        // Nomornya sudah ada tetapi pembayarannya belum terbaca (jam sinkron) tetap dihitung di sini sampai terbaca.
+        ...ajuan.filter((x) => x.ditransfer && !x.muka && (!x.dibukukan || (x.bayarNomor !== "" && !x.terbaca)) && awal.sejak !== null && x.tanggal > awal.sejak).map((x): Keluar => ({ id: `T:${x.id}`, siapa: x.principal, hari: x.tanggal, nilai: x.nilai, jenis: "utang" })),
         ...bayarIni.filter((x) => perAkun.has(x.akun)).map((x): Keluar => ({ id: `B:${x.id}`, siapa: x.pemasok, hari: x.hari, nilai: x.nilai, jenis: "utang" })),
         ...jadwal(false).map((r): Keluar => ({ ...r, jenis: "rencana" }))];
     const perJangka = new Array<number>(BATAS.ramal + 1).fill(0), berikut: number[] = [];
@@ -72,7 +79,7 @@ export async function muatDasar(hariIni: string): Promise<DasarKas> {
     const besar = new Map<string, { kode: string; nama: string; perHari: Record<string, number>; total: number }>();
     for (const r of ramal) if (r.siapa) { const b = besar.get(r.siapa) ?? { kode: r.siapa, nama: r.nama, perHari: {}, total: 0 }; b.perHari[r.hari] = r.lama; b.total += r.lama; besar.set(r.siapa, b); }
     return {
-        akun, setelan, awal, info, utang, telat, adaRencana: nyala.some((r) => !r.masuk), utangLama: kelompok(utangLama), ajuanLama: kelompok(belum.filter((x) => x.tanggal < lamaSebelum)), terjadwal: kelompok(baru), belumBuku: kelompok(belumBuku),
+        akun, setelan, awal, info, utang, telat, adaRencana: nyala.some((r) => !r.masuk), utangLama, ajuanLama: kelompok(belum.filter((x) => x.tanggal < lamaSebelum)), terjadwal: kelompok(baru), belumBuku: kelompok(belumBuku),
         bahan: { mulai: hariIni, saldo: awal.saldo, minimum: setelan.minimum ?? 0, masuk: ramal.filter((r) => !r.siapa), besar: [...besar.values()].sort((a, b) => b.total - a.total), pasti: [...pasti, ...jadwal(true)], keluar, beli: berikut },
     };
 }
@@ -88,8 +95,8 @@ const tugasDari = (d: DasarKas, x: { asing: number; belumLengkap: number }): Tug
         ...(lama.length ? [{ kunci: "lama", judul: `Konfirmasi saldo sudah lebih dari ${BATAS.konfirmasi} hari`, ket: lama.map((a) => a.nama).join(", "), jumlah: lama.length, bagian: "hari", mendesak: false }] : []),
         ...(d.awal.beda ? [{ kunci: "beda", judul: "Saldo dikonfirmasi pada tanggal berbeda", ket: "Uang yang pindah antar rekening di antara tanggal itu bisa terhitung dua kali. Konfirmasi semuanya pada tanggal yang sama", bagian: "hari", mendesak: false }] : []),
         ...(d.belumBuku.n ? [{ kunci: "buku", judul: "Sudah ditransfer, belum dibukukan", ket: "Pembayarannya belum ada di Accurate. Bayar di muka dibukukan sesudah barangnya datang", nilai: d.belumBuku.nilai, jumlah: d.belumBuku.n, bagian: "bayar", mendesak: false }] : []),
-        ...(d.ajuanLama.n ? [{ kunci: "ajuan", judul: "Pengajuan lama belum ditransfer", ket: `Tanggal transfernya lewat lebih dari ${AJUAN_LAMA} hari. LPB-nya tetap dihitung menurut jatuh tempo, yang lain tidak ikut perkiraan`, nilai: d.ajuanLama.nilai, jumlah: d.ajuanLama.n, bagian: "bayar", mendesak: false }] : []),
-        ...(d.utangLama.n ? [{ kunci: "utang", judul: "Faktur pembelian lama belum lunas", ket: `Lewat lebih dari ${BATAS.utangLama} hari, mungkin sudah dibayar tetapi belum dibukukan. Tidak ikut perkiraan`, nilai: d.utangLama.nilai, jumlah: d.utangLama.n, bagian: "bayar", mendesak: false }] : []),
+        ...(d.ajuanLama.n ? [{ kunci: "ajuan", judul: "Pengajuan lama belum ditransfer", ket: `Tanggal transfernya lewat lebih dari ${AJUAN_LAMA} hari. LPB-nya dihitung menurut jatuh tempo selama belum lewat ${BATAS.utangLama} hari, yang lain tidak ikut perkiraan`, nilai: d.ajuanLama.nilai, jumlah: d.ajuanLama.n, bagian: "bayar", mendesak: false }] : []),
+        ...(d.utangLama.length ? [{ kunci: "utang", judul: "Faktur pembelian lama belum lunas", ket: `Lewat lebih dari ${BATAS.utangLama} hari, mungkin sudah dibayar tetapi belum dibukukan. Tidak ikut perkiraan`, nilai: jumlah(d.utangLama, (u) => u.nilai), jumlah: d.utangLama.length, bagian: "bayar", mendesak: false }] : []),
         ...(x.asing ? [{ kunci: "asing", judul: "Mutasi belum teridentifikasi", ket: "Belum diketahui milik dokumen mana", jumlah: x.asing, bagian: "mutasi", mendesak: false }] : []),
         ...(x.belumLengkap ? [{ kunci: "pelunasan", judul: "Tanggal pelunasan belum terbaca lengkap", ket: "Dibaca ulang dari Accurate satu per satu. Perkiraan penerimaan membaik sesudahnya", jumlah: x.belumLengkap, bagian: "terima", mendesak: false }] : []),
         ...(d.setelan.minimum === null ? [{ kunci: "minimum", judul: "Saldo minimum belum ditetapkan", ket: "Peringatan kekurangan memakai batas nol", bagian: "atur", mendesak: false }] : []),
@@ -150,7 +157,7 @@ export async function arusKas(hariIni: string, panjang: number) {
     const rows = kelompokkan(u.hari).map(([i, j]): BarisArus => { const x = u.hari.slice(i, j + 1); return { dari: x[0].hari, sampai: x[x.length - 1].hari, masuk: jumlah(x, (y) => y.masuk), keluar: jumlah(x, (y) => y.keluar), saldo: Object.fromEntries(KODE.map((k) => [k, p[k].hari[j].saldo])) as Record<KodeSkenario, number> }; });
     const acuan = p.utama.kurang ?? p.hati.kurang, tunda = jadwalkan(d, hariIni).rows.filter((r) => r.tingkat === 4 && r.usul > r.semula && !r.takCukup), masuk = b.masuk.filter((r) => dalam(r.hari));
     return {
-        hari: n, sampai, saldo: b.saldo, belum: d.awal.belum, minimum: d.setelan.minimum, adaRencana: d.adaRencana, info: d.info, ketepatan: tepat, rows, harian: u.hari.map((h, i): HarianKas => ({ hari: h.hari, hati: Math.round(p.hati.hari[i].saldo), utama: Math.round(h.saldo), baik: Math.round(p.baik.hari[i].saldo) })), utangLama: d.utangLama,
+        hari: n, sampai, saldo: b.saldo, belum: d.awal.belum, minimum: d.setelan.minimum, adaRencana: d.adaRencana, info: d.info, ketepatan: tepat, rows, harian: u.hari.map((h, i): HarianKas => ({ hari: h.hari, hati: Math.round(p.hati.hari[i].saldo), utama: Math.round(h.saldo), baik: Math.round(p.baik.hari[i].saldo) })), utangLama: kelompok(d.utangLama),
         skenario: KODE.map((k) => ({ kode: k, label: SKENARIO[k].label, ket: SKENARIO[k].ket, masuk: p[k].masuk, keluar: p[k].keluar, akhir: p[k].hari[n - 1].saldo, terendah: p[k].terendah, kurang: p[k].kurang })),
         rincian: { lama: jumlah(masuk, (r) => r.lama), baru: jumlah(masuk, (r) => r.baru), pasti: jumlah(b.pasti.filter((r) => dalam(r.hari)), (r) => r.nilai), utang: jumlah(b.keluar.filter((x) => x.jenis === "utang" && dalam(x.hari)), (x) => x.nilai), rencana: jumlah(b.keluar.filter((x) => x.jenis === "rencana" && dalam(x.hari)), (x) => x.nilai), beli: jumlah(b.beli.slice(0, n), (x) => x) },
         sebab: acuan ? penyebab(b, acuan.mulai, d.telat) : [], langkah: acuan ? langkah(acuan.nilai, b, d.telat, jumlah(tunda, (r) => r.nilai)) : [],
@@ -176,10 +183,10 @@ function jadwalkan(d: DasarKas, hariIni: string): { rows: BarisBayar[]; bisa: bo
 }
 export async function urutanBayar(hariIni: string) {
     const d = await muatDasar(hariIni), { rows, bisa } = jadwalkan(d, hariIni);
-    const [lama, ajuan] = await Promise.all([
-        baris<{ pemasok: string; n: number; nilai: number; tertua: string }>(sql`SELECT pemasok, count(*)::int AS n, sum(sisa)::float8 AS nilai, min(jatuh_tempo)::text AS tertua FROM kas_utang u WHERE sisa > 0 AND jatuh_tempo < ${hariIni}::date - ${BATAS.utangLama}::int AND NOT EXISTS (SELECT 1 FROM kas_ajuan a WHERE a.muka AND upper(replace(a.nomor, ' ', '')) = upper(replace(u.nomor, ' ', ''))) GROUP BY 1 ORDER BY 3 DESC`),
-        baris<Ajuan>(sql`SELECT id, nomor, jenis, principal, tanggal::text AS tanggal, nilai::float8 AS nilai, ditransfer, sppd, bayar_nomor AS "bayarNomor", dibukukan, muka FROM kas_ajuan WHERE (NOT ditransfer AND NOT muka AND tanggal < ${hariIni}::date - ${AJUAN_LAMA}::int) OR (ditransfer AND NOT dibukukan AND tanggal >= ${hariIni}::date - ${AJUAN_LAMA}::int) ORDER BY ditransfer DESC, tanggal`)]);
-    return { rows, bisa, belum: d.awal.belum, minimum: d.setelan.minimum, lama, ajuan };
+    const ajuan = await baris<Ajuan>(sql`SELECT ${AJUAN} FROM kas_ajuan WHERE NOT muka AND ((NOT ditransfer AND tanggal < ${hariIni}::date - ${AJUAN_LAMA}::int) OR (ditransfer AND NOT dibukukan AND tanggal >= ${hariIni}::date - ${AJUAN_LAMA}::int)) ORDER BY ditransfer DESC, tanggal`);
+    const lama = new Map<string, { pemasok: string; n: number; nilai: number; tertua: string }>();
+    for (const u of d.utangLama) { const x = lama.get(u.pemasok) ?? { pemasok: u.pemasok, n: 0, nilai: 0, tertua: u.jatuhTempo }; lama.set(u.pemasok, { ...x, n: x.n + 1, nilai: x.nilai + u.nilai, tertua: u.jatuhTempo < x.tertua ? u.jatuhTempo : x.tertua }); }
+    return { rows, bisa, belum: d.awal.belum, minimum: d.setelan.minimum, lama: [...lama.values()].sort((a, b) => b.nilai - a.nilai), ajuan };
 }
 
 // ---------------------------------------------------------------- penerimaan per toko
@@ -228,9 +235,9 @@ export async function telusur(cari: string) {
             return { jenis: "jual" as const, judul: f.nomor, pihak: f.nama, sisa: f.sisa, langkah: [{ nama: "Faktur penjualan", nomor: f.nomor, tanggal: iso(f.tanggal), nilai: f.total, ket: f.tempo ? `Jatuh tempo ${f.tempo}` : "" }, ...p.flatMap((x): Langkah[] => [{ nama: x.metode === "BANK_CHEQUE" ? "Pelunasan dengan giro" : "Pelunasan", nomor: x.nomor, tanggal: x.tanggal, nilai: x.nilai, ket: x.cek ? `Giro ${x.cek}${x.cair ? `, cair ${x.cair}` : ""}` : "" }, ...m.filter((y) => y.rujukan === x.id).map((y): Langkah => ({ nama: "Masuk rekening bank", nomor: "", tanggal: y.tanggal, nilai: y.nilai, ket: y.ket }))])], ujung: f.sisa > 0.5 ? "Masih ada sisa tagihan." : m.length ? "" : "Lunas di Accurate. Mutasi banknya belum dipasangkan." };
         }),
         ...beli.map(async (f) => {
-            const semua = await baris<Ajuan>(sql`SELECT id, nomor, jenis, principal, tanggal::text AS tanggal, nilai::float8 AS nilai, ditransfer, sppd, bayar_nomor AS "bayarNomor", dibukukan, muka FROM kas_ajuan WHERE upper(nomor) = upper(${f.nomor}) ORDER BY tanggal LIMIT 20`), a = semua.filter((x) => !x.muka), no = a.map((x) => x.bayarNomor).filter(Boolean);
+            const semua = await baris<Ajuan>(sql`SELECT ${AJUAN} FROM kas_ajuan WHERE upper(nomor) = upper(${f.nomor}) ORDER BY tanggal LIMIT 20`), a = semua.filter((x) => !x.muka), cbd = semua.find((x) => x.muka), no = a.map((x) => x.bayarNomor).filter(Boolean);
             const b = no.length ? await baris<{ id: string; nomor: string; tanggal: string; nilai: number }>(sql`SELECT id::text AS id, nomor, tanggal::text AS tanggal, nilai::float8 AS nilai FROM kas_bayar WHERE nomor IN (${sql.join(no.map((x) => sql`${x}`), sql`, `)}) LIMIT 20`) : [], m = await mutasi("pembayaran", b.map((x) => x.id));
-            return { jenis: "beli" as const, judul: f.nomor, pihak: f.pemasok, sisa: f.sisa, langkah: [{ nama: "Faktur pembelian", nomor: f.nomor, tanggal: f.tanggal, nilai: f.nilai, ket: `Jatuh tempo ${f.tempo}` }, ...a.map((x): Langkah => ({ nama: x.ditransfer ? "Pengajuan, sudah ditransfer" : "Pengajuan, belum ditransfer", nomor: x.sppd, tanggal: x.tanggal, nilai: x.nilai, ket: "" })), ...b.flatMap((x): Langkah[] => [{ nama: "Pembayaran di Accurate", nomor: x.nomor, tanggal: x.tanggal, nilai: x.nilai, ket: "Bisa mencakup beberapa faktur" }, ...m.filter((y) => y.rujukan === x.id).map((y): Langkah => ({ nama: "Keluar dari rekening bank", nomor: "", tanggal: y.tanggal, nilai: y.nilai, ket: y.ket }))])], ujung: f.sisa > 0.5 ? (semua.some((x) => x.muka) ? "Sudah dibayar di muka lewat CBD. Pelunasannya belum dibukukan di Accurate." : "Belum lunas di Accurate.") : m.length ? "" : b.length ? "Lunas di Accurate. Mutasi banknya belum dipasangkan." : "Lunas di Accurate, tetapi pembayarannya tidak dibuat dari pengajuan di aplikasi ini." };
+            return { jenis: "beli" as const, judul: f.nomor, pihak: f.pemasok, sisa: f.sisa, langkah: [{ nama: "Faktur pembelian", nomor: f.nomor, tanggal: f.tanggal, nilai: f.nilai, ket: `Jatuh tempo ${f.tempo}` }, ...a.map((x): Langkah => ({ nama: x.ditransfer ? "Pengajuan, sudah ditransfer" : "Pengajuan, belum ditransfer", nomor: x.sppd, tanggal: x.tanggal, nilai: x.nilai, ket: "" })), ...b.flatMap((x): Langkah[] => [{ nama: "Pembayaran di Accurate", nomor: x.nomor, tanggal: x.tanggal, nilai: x.nilai, ket: "Bisa mencakup beberapa faktur" }, ...m.filter((y) => y.rujukan === x.id).map((y): Langkah => ({ nama: "Keluar dari rekening bank", nomor: "", tanggal: y.tanggal, nilai: y.nilai, ket: y.ket }))])], ujung: f.sisa > 0.5 ? (!cbd ? "Belum lunas di Accurate." : !cbd.ditransfer ? `Masuk pengajuan bayar di muka (CBD) senilai ${rupiah(cbd.nilai)} yang belum ditransfer.` : f.sisa - cbd.nilai > BATAS_PEMBULATAN ? `${rupiah(cbd.nilai)} sudah dibayar di muka lewat CBD, sisanya ${rupiah(f.sisa - cbd.nilai)}. Pelunasannya belum dibukukan di Accurate.` : "Sudah dibayar di muka lewat CBD. Pelunasannya belum dibukukan di Accurate.") : m.length ? "" : b.length ? "Lunas di Accurate. Mutasi banknya belum dipasangkan." : "Lunas di Accurate. Nomor pembayarannya tidak tercatat pada pengajuan LPB ini." };
         })]);
     return { temuan };
 }

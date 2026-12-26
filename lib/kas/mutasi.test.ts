@@ -19,10 +19,10 @@ test("tanggal: hari lebih dulu, nama bulan, tanpa tahun, dan tanggal Excel", () 
 
 test("berkas debit dan kredit terpisah: kepala berkas, sambungan keterangan, dan baris jumlah dilewati", () => {
     const u = uraiRekening([["Rekening", "123"], ["Periode 01/12/2026 - 24/12/2026"], ["Posting Date", "Description", "Debit", "Credit", "Balance"],
-        ["", "SALDO AWAL", "", "", "1.000.000,00"], ["23/12/2026", "TRF DARI TOKO MAJU JAYA", "", "250.000,00", "1.250.000,00"], ["", "INV/2612/XX00012", "", "", ""],
+        ["", "SALDO AWAL", "", "", "1.000.000,00"], ["23/12/2026", "TRF DARI TOKO KENARI TERATAI", "", "250.000,00", "1.250.000,00"], ["", "INV/2612/XX00012", "", "", ""],
         ["24/12/2026", "BIAYA ADM", "15.000,00", "", "1.235.000,00"], ["", "TOTAL", "15.000,00", "250.000,00", ""]])!;
     assert.deepEqual(u.baris.map((b) => [b.tanggal, b.nilai, b.saldo]), [["2026-12-23", 250000, 1250000], ["2026-12-24", -15000, 1235000]]);
-    assert.match(u.baris[0].ket, /MAJU JAYA INV\/2612\/XX00012$/);
+    assert.match(u.baris[0].ket, /KENARI TERATAI INV\/2612\/XX00012$/);
     assert.deepEqual([u.saldoAwal, u.saldoAkhir, u.putus, u.dilewati, u.terbalik], [1000000, 1235000, 0, 0, false]);
 });
 test("satu kolom nilai dengan DB/CR, terbaru di atas, tahun dari luar", () => {
@@ -38,6 +38,12 @@ test("baris bernilai yang tanggalnya tidak terbaca dihitung, tidak dibuang diam-
     // Bulan lebih dulu, terbukti dari tanggal di atas 12.
     const b = uraiRekening([kepala, ["12/11/2026", "A", "", "200", "200"], ["12/13/2026", "B", "150", "", "50"]])!;
     assert.deepEqual([b.baris.map((x) => x.tanggal), b.dilewati, b.mundur, b.saldoAkhir], [["2026-12-11", "2026-12-13"], 0, 0, 50]);
+    // Semua tanggalnya 1 sampai 12: dibaca yang rentangnya pendek.
+    assert.deepEqual(uraiRekening([kepala, ["12/01/2026", "A", "", "200", "200"], ["12/09/2026", "B", "150", "", "50"]])!.baris.map((x) => x.tanggal), ["2026-12-01", "2026-12-09"]);
+    assert.deepEqual(uraiRekening([kepala, ["01/12/2026", "A", "", "200", "200"], ["09/12/2026", "B", "150", "", "50"]])!.baris.map((x) => x.tanggal), ["2026-12-01", "2026-12-09"]);
+    // "Biaya saldo minimum" tanpa tanggal tetap uang; baris jumlah dan catatan kaki bukan.
+    const s = uraiRekening([kepala, ["10/12/2026", "A", "", "200", "200"], ["", "BIAYA SALDO MINIMUM", "25", "", "175"], ["Total 2 transaksi", "", "25", "200", ""], ["", "SALDO AKHIR", "", "175", ""], ["", "", "Sub total", "", "175"]])!;
+    assert.equal(s.dilewati, 1);
     // Sebagian tanggal sudah dibalik Excel (angka murni), sebagian masih tulisan: urutannya rusak dan dilaporkan.
     assert.equal(uraiRekening([kepala, ["30/11/2026", "A", "", "10", "10"], [46123, "B", "", "10", "20"], ["13/12/2026", "C", "", "10", "30"]])!.mundur, 1);
 });
@@ -56,30 +62,30 @@ const c = (rujukan: string, nilai: number, nama: string, x: Partial<Calon> = {})
 const satu = (mu: Mutasi[], ca: Calon[]) => cocokkan(mu, ca).map((h) => [h.mutasiId, h.yakin, h.pasang.map((p) => `${p.jenis}:${p.rujukan}:${p.nilai}`).join(",")]);
 
 test("nominal yang sama saja tidak pernah memasangkan (Q142)", () => {
-    const h = cocokkan([m(1, 500, "TRF 0099")], [c("P1", 500, "TOKO MAJU JAYA")]);
+    const h = cocokkan([m(1, 500, "TRF 0099")], [c("P1", 500, "TOKO KENARI TERATAI")]);
     assert.equal(h[0].yakin, false); assert.match(h[0].bukti, /Hanya nominalnya/);
     assert.deepEqual(cocokkan([m(1, 500, "TRF 0099")], [c("P1", 500, "TOKO SATU DUA"), c("P2", 500, "TOKO TIGA EMPAT")]), []);
     assert.deepEqual(cocokkan([m(1, 500, "TRF")], [c("P1", 500, "TOKO X", { akun: "B2" }), c("P2", 500, "TOKO Y", { tanggal: "2026-11-01" }), c("P3", 500, "TOKO Z", { masuk: false })]), []);
 });
 test("nama atau nomor di keterangan memasangkan: satu, banyak faktur, dan beberapa transfer untuk satu faktur", () => {
-    assert.deepEqual(satu([m(1, 500, "TRF MAJU JAYA")], [c("P1", 500, "TOKO MAJU JAYA"), c("P2", 500, "TOKO LAIN SAJA")]), [[1, true, "pelunasan:P1:500"]]);
-    assert.deepEqual(satu([m(1, 700, "TRF MAJU JAYA")], [c("P1", 500, "TOKO MAJU JAYA"), c("P2", 200, "TOKO MAJU JAYA")]), [[1, true, "pelunasan:P1:500,pelunasan:P2:200"]]);
-    assert.deepEqual(satu([m(1, 700, "TRF MAJU JAYA")], [c("P1", 500, "TOKO MAJU JAYA"), c("P2", 200, "TOKO MAJU JAYA"), c("P3", 90, "TOKO MAJU JAYA")]), [[1, true, "pelunasan:P1:500,pelunasan:P2:200"]]);
+    assert.deepEqual(satu([m(1, 500, "TRF KENARI TERATAI")], [c("P1", 500, "TOKO KENARI TERATAI"), c("P2", 500, "TOKO LAIN SAJA")]), [[1, true, "pelunasan:P1:500"]]);
+    assert.deepEqual(satu([m(1, 700, "TRF KENARI TERATAI")], [c("P1", 500, "TOKO KENARI TERATAI"), c("P2", 200, "TOKO KENARI TERATAI")]), [[1, true, "pelunasan:P1:500,pelunasan:P2:200"]]);
+    assert.deepEqual(satu([m(1, 700, "TRF KENARI TERATAI")], [c("P1", 500, "TOKO KENARI TERATAI"), c("P2", 200, "TOKO KENARI TERATAI"), c("P3", 90, "TOKO KENARI TERATAI")]), [[1, true, "pelunasan:P1:500,pelunasan:P2:200"]]);
     assert.deepEqual(satu([m(1, 300, "INV261200012"), m(2, 200, "BAYAR INV/2612/00012")], [c("P1", 500, "TOKO", { nomor: ["INV/2612/00012"] })]), [[1, true, "pelunasan:P1:300"], [2, true, "pelunasan:P1:200"]]);
 });
 test("yang meragukan menunggu Finance", () => {
     // Dua gabungan berbeda dengan jumlah sama.
-    assert.deepEqual(satu([m(1, 300, "MAJU JAYA")], [c("P1", 300 - 100, "MAJU JAYA"), c("P2", 100, "MAJU JAYA"), c("P3", 100, "MAJU JAYA")]), [[1, false, ""]]);
+    assert.deepEqual(satu([m(1, 300, "KENARI TERATAI")], [c("P1", 300 - 100, "KENARI TERATAI"), c("P2", 100, "KENARI TERATAI"), c("P3", 100, "KENARI TERATAI")]), [[1, false, ""]]);
     // Dua dokumen toko itu bernilai sama: tidak ada yang diajukan lebih dulu, Finance memilih sendiri.
-    assert.deepEqual(satu([m(1, 300, "MAJU JAYA")], [c("P1", 300, "MAJU JAYA"), c("P2", 300, "MAJU JAYA")]), [[1, false, ""]]);
+    assert.deepEqual(satu([m(1, 300, "KENARI TERATAI")], [c("P1", 300, "KENARI TERATAI"), c("P2", 300, "KENARI TERATAI")]), [[1, false, ""]]);
     // Kata yang umum di keterangan bank tidak memasangkan walau nominalnya sama; dokumen yang namanya lengkap tetap menang.
     for (const [ket, nama] of [["TRF VIA BANK MANDIRI CV LAIN", "TOKO MANDIRI"], ["TRF MAKASSAR 0099", "TOKO MAKASSAR"], ["TRF BANK MANDIRI KCP MAKASSAR", "TOKO MANDIRI MAKASSAR"], ["TRF SEJAHTERA", "TOKO SEJAHTERA"]]) assert.deepEqual(satu([m(1, 500, ket)], [c("P1", 500, nama)]), [[1, false, "pelunasan:P1:500"]], ket);
-    assert.deepEqual(satu([m(1, 500, "TRF BANK MANDIRI MAJU JAYA")], [c("P1", 500, "TOKO MANDIRI"), c("P2", 500, "TOKO MAJU JAYA")]), [[1, true, "pelunasan:P2:500"]]);
+    assert.deepEqual(satu([m(1, 500, "TRF BANK MANDIRI KENARI TERATAI")], [c("P1", 500, "TOKO MANDIRI"), c("P2", 500, "TOKO KENARI TERATAI")]), [[1, true, "pelunasan:P2:500"]]);
     assert.deepEqual(satu([m(1, 300, "SEJAHTERA"), m(2, 200, "SEJAHTERA")], [c("P1", 500, "TOKO SEJAHTERA")]), [], "transfer bertahap butuh nama yang khas");
     // Satu dokumen diperebutkan dua mutasi (Q307).
-    assert.deepEqual(cocokkan([m(1, 300, "MAJU JAYA"), m(2, 300, "MAJU JAYA")], [c("P1", 300, "MAJU JAYA")]).map((h) => h.yakin), [false, false]);
+    assert.deepEqual(cocokkan([m(1, 300, "KENARI TERATAI"), m(2, 300, "KENARI TERATAI")], [c("P1", 300, "KENARI TERATAI")]).map((h) => h.yakin), [false, false]);
     // Transfer sebagian tanpa pelunasnya: tidak dipasang.
-    assert.deepEqual(cocokkan([m(1, 100, "MAJU JAYA")], [c("P1", 300, "MAJU JAYA")]), []);
+    assert.deepEqual(cocokkan([m(1, 100, "KENARI TERATAI")], [c("P1", 300, "KENARI TERATAI")]), []);
 });
 test("biaya bank, setoran tunai, dan transfer antar rekening sendiri", () => {
     assert.deepEqual(satu([m(1, -15, "BIAYA ADM BULANAN"), m(2, 3, "BUNGA"), m(3, 500, "TRF BUNGA MAWAR")], [c("P1", 500, "TOKO BUNGA MAWAR")]), [[1, true, "bank::15"], [2, true, "bank::3"], [3, true, "pelunasan:P1:500"]]);
@@ -90,7 +96,7 @@ test("biaya bank, setoran tunai, dan transfer antar rekening sendiri", () => {
 });
 test("satu kata pendek bukan bukti, dan satu kata panjang bukan kepastian", () => {
     assert.equal(buktiCalon("TRF TOKO INDONESIA", { nama: "TOKO INDONESIA", nomor: [] }), null); assert.equal(buktiCalon("TRF BUDI", { nama: "TOKO BUDI", nomor: [] }), null);
-    assert.equal(buktiCalon("TRF SEJAHTERA", { nama: "TOKO SEJAHTERA", nomor: [] })?.kuat, false); assert.equal(buktiCalon("TRF MAJU SEJAHTERA", { nama: "TOKO MAJU SEJAHTERA", nomor: [] })?.kuat, true); assert.equal(buktiCalon("REF 123", { nama: "X", nomor: ["123"] }), null);
+    assert.equal(buktiCalon("TRF SEJAHTERA", { nama: "TOKO SEJAHTERA", nomor: [] })?.kuat, false); assert.equal(buktiCalon("TRF KENARI TERATAI", { nama: "TOKO KENARI TERATAI", nomor: [] })?.kuat, true); assert.equal(buktiCalon("TRF CV SINAR JAYA ABADI", { nama: "TOKO SINAR JAYA", nomor: [] })?.kuat, false, "kata dagang umum bisa bagian nama orang lain"); assert.equal(buktiCalon("REF 123", { nama: "X", nomor: ["123"] }), null);
 });
 test("5.000 mutasi lawan 8.000 dokumen selesai cepat", () => {
     const hari = (i: number) => new Date(Date.UTC(2026, 11, 1 + (i % 24))).toISOString().slice(0, 10), t = performance.now();

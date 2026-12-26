@@ -45,7 +45,7 @@ export const KEAHLIAN: readonly Keahlian[] = [
     { kode: "pelunasan", nama: "Pelunasan belum pasti", divisi: "Finance dan Incaso", bagian: "incaso", izin: ["pelunasan.kirim", "finance.resolve_unknown"], halaman: ["/pelunasan"], contoh: "Pelunasan mana yang belum pasti?",
         kata: ["pelunasan", "belum pasti", "pembayaran toko", "pelunasan gagal", "penerimaan"] },
     { kode: "kas", nama: "Kas dan Bank", divisi: "Finance dan Incaso", bagian: "finance", izin: IZIN_KAS_SEMUA, halaman: ["/kas-bank"], contoh: "Apakah kas cukup untuk 30 hari ke depan?",
-        kata: ["kas", "arus kas", "kas dan bank", "kas cukup", "kekurangan kas", "saldo", "saldo bank", "uang yang tersedia", "uang perusahaan", "kondisi keuangan", "keadaan keuangan", "keuangan perusahaan", "utang", "hutang", "bayar pemasok", "piutang", "saldo minimum"] },
+        kata: ["kas", "arus kas", "kas dan bank", "kas cukup", "kekurangan kas", "saldo", "saldo bank", "uang yang tersedia", "uang perusahaan", "kondisi keuangan", "keadaan keuangan", "keuangan perusahaan", "utang kita", "hutang kita", "utang kami", "hutang kami", "utang perusahaan", "hutang perusahaan", "utang pemasok", "hutang pemasok", "utang ke principal", "hutang ke principal", "utang ke pemasok", "hutang ke pemasok", "bayar pemasok", "piutang kita", "piutang perusahaan", "total piutang", "saldo minimum"] },
     { kode: "gangguan", nama: "Gangguan sistem", divisi: "Semua divisi", izin: [], halaman: ["/pemulihan"], contoh: "Apakah sistem sedang terganggu?",
         kata: ["gangguan", "terganggu", "sistem mati", "tidak bisa dibuka", "accurate mati", "server mati", "cara manual", "lambat"] },
 ];

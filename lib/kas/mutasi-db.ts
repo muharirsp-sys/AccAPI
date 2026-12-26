@@ -14,7 +14,7 @@ import { teks } from "@/lib/gudang/aturan";
 import { baris, tolak, type Tolak } from "@/lib/gudang/db";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { tanggalWita } from "@/lib/tampil";
-import { jejak, muatAkun, muatSetelan, tulisKonfirmasi, uangSah, type AkunIni, type Aktor, type Tx } from "./db";
+import { BAYAR, jejak, muatAkun, muatSetelan, tulisKonfirmasi, uangSah, type AkunIni, type Aktor, type Tx } from "./db";
 import { JENIS_PASANGAN, cocokkan, sidikBaris, uraiRekening, type Calon, type JenisPasangan, type KeadaanMutasi, type Mutasi, type Sel, type Uraian } from "./mutasi";
 
 export const MAKS_BARIS = 10_000;
@@ -102,7 +102,7 @@ async function muatCalon(dari: string, sampai: string, x: Pick<Tx, "execute"> = 
             a AS MATERIALIZED (SELECT bayar_nomor, array_agg(DISTINCT sppd) FILTER (WHERE sppd <> '') || array_agg(DISTINCT nomor) AS nomor FROM kas_ajuan WHERE bayar_nomor <> '' GROUP BY 1),
             st AS (SELECT tanggal, sum(tunai) AS v FROM (SELECT DISTINCT ON (tanggal, salesman_kode) tanggal, tunai FROM kasir_setoran WHERE tanggal BETWEEN ${dari}::date AND ${sampai}::date ORDER BY tanggal, salesman_kode, revisi DESC) z GROUP BY 1),
             d AS (SELECT 'pelunasan' AS jenis, p.pelunasan_id::text AS rujukan, true AS masuk, split_part(p.nomor, '.', 1) AS akun, coalesce(p.cheque_date, p.tanggal) AS tanggal, p.cheque_amount AS nilai, coalesce(f.nama, '') AS nama, coalesce(f.pihak, p.pelunasan_id::text) AS pihak, array_remove(p.cheque_no || p.nomor || f.nomor, NULL) AS nomor, p.nomor AS judul FROM p LEFT JOIN f USING (database_id, pelunasan_id)
-                UNION ALL SELECT 'pembayaran', b.id::text, false, b.akun, b.tanggal, b.nilai, b.pemasok, b.pemasok, array_remove(b.nomor || a.nomor, NULL), b.nomor FROM kas_bayar b LEFT JOIN a ON a.bayar_nomor = b.nomor WHERE b.tanggal BETWEEN ${dari}::date AND ${sampai}::date
+                UNION ALL SELECT 'pembayaran', b.id::text, false, b.akun, b.tanggal, b.nilai, b.pemasok, b.pemasok, array_remove(b.nomor || a.nomor, NULL), b.nomor FROM ${BAYAR} b LEFT JOIN a ON a.bayar_nomor = b.nomor WHERE b.tanggal BETWEEN ${dari}::date AND ${sampai}::date
                 UNION ALL SELECT 'setoran', tanggal::text, true, '', tanggal, v, 'Setoran tunai Kasir', 'setoran', ARRAY[]::text[], tanggal::text FROM st)
         SELECT d.jenis, d.rujukan, d.masuk, d.akun, d.tanggal::text AS tanggal, (d.nilai - coalesce(k.v, 0))::float8 AS nilai, d.nama, d.pihak, d.nomor, d.judul FROM d LEFT JOIN pakai k ON k.jenis = d.jenis AND k.rujukan = d.rujukan WHERE d.nilai - coalesce(k.v, 0) > 0.5 ORDER BY d.tanggal, d.jenis, d.rujukan`, x);
     return r.map((c) => ({ ...c, akun: bank.has(c.akun) ? c.akun : null }));

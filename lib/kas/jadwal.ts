@@ -21,13 +21,14 @@ const terakhir = async (q: ReturnType<typeof sql>) => { const { rows: [r] } = aw
 const sibuk = (kini: number) => { const d = new Date(kini + 8 * JAM), jam = d.getUTCHours(); return [5, 11, 17, 23].includes(jam) || [6, 12, 18, 0].includes(jam); };
 export async function putaranKas(kini = Date.now(), buka = resolveSyncCredentials): Promise<string[]> {
     const gagal: string[] = [], langkah = async (nama: string, f: () => Promise<unknown>) => { try { await f(); } catch (e) { gagal.push(nama); console.error(`[kas] ${nama} gagal`, sebabGalat(e)); } };
-    const [jam, utang] = await Promise.all([terakhir(sql`SELECT last_sync_timestamp AS t FROM sync_state WHERE module = 'kas_jam'`), terakhir(sql`SELECT max(dibaca_pada) AS t FROM kas_utang`)]), hariIni = hariIniWita(), dasar = tambahHari(hariIni, -1), penuh = kini - jam >= JAM;
+    const [jam, utang, bayar] = await Promise.all([terakhir(sql`SELECT last_sync_timestamp AS t FROM sync_state WHERE module = 'kas_jam'`), terakhir(sql`SELECT max(dibaca_pada) AS t FROM kas_utang`), terakhir(sql`SELECT max(dibaca_pada) AS t FROM kas_bayar`)]), hariIni = hariIniWita(), dasar = tambahHari(hariIni, -1), penuh = kini - jam >= JAM;
     // Sesi Accurate yang gagal dibuka hanya menghentikan bacaan Accurate; yang lain tetap jalan.
     const akses = await buka().catch((e) => ({ creds: null, error: sebabGalat(e) })), { creds } = akses, baca = !sibuk(kini);
     if (!creds) console.error(`[kas] Accurate dilewati: ${akses.error}`);
     if (creds && penuh) await langkah("saldo buku", () => bacaSaldo(creds));
     if (creds && baca && kini - utang >= 3 * JAM) await langkah("faktur pembelian", () => bacaUtang(creds));
-    if (creds && baca && penuh) await langkah("pembayaran pemasok", () => bacaBayar(creds));
+    // Waktunya sendiri: yang tertunda jam sinkron dibaca begitu jamnya lewat, bukan menunggu jam berikutnya.
+    if (creds && baca && kini - bayar >= JAM) await langkah("pembayaran pemasok", () => bacaBayar(creds));
     if (penuh) {
         await langkah("pengajuan pembayaran", bacaAjuan);
         await langkah("perkiraan", () => hitungRamal(dasar));

@@ -361,6 +361,18 @@
 },
 {
 "peran": "Sales",
+"tanya": "toko C-ABC001 masih punya hutang berapa",
+"halaman": "/",
+"harap": "tidak_ada"
+},
+{
+"peran": "Finance",
+"tanya": "toko C-ABC001 masih punya hutang berapa",
+"halaman": "/",
+"harap": "tidak_ada"
+},
+{
+"peran": "Sales",
 "tanya": "berapa saldo bank perusahaan",
 "halaman": "/",
 "harap": "ditolak:kas"

@@ -56,10 +56,15 @@ export type AkunIni = {
     /** Tercatat di Accurate sesudah saldo dikonfirmasi sampai kemarin. */ masuk: number; keluar: number; /** Saldo akhir kemarin; null = belum dikonfirmasi. */ kini: number | null;
 };
 const KONFIRMASI = sql`id::text AS id, akun, tanggal::text AS tanggal, saldo::float8 AS saldo, dana_khusus::float8 AS "danaKhusus", sumber, catatan, oleh_nama AS "olehNama", to_char(pada AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS pada`;
+/**
+ * Pembayaran ke pemasok menurut tanggal uangnya keluar: tanggal transfer di pengajuannya bila nomornya tercatat di sana. Bayar di muka (CBD) dibukukan bertanggal LPB-nya, bisa berminggu-minggu sesudah
+ * uangnya keluar, jadi tanggal Accurate akan memotongnya sekali lagi.
+ */
+export const BAYAR = sql`(SELECT b.id, b.nomor, b.akun, b.pemasok, b.nilai, coalesce(t.tanggal, b.tanggal) AS tanggal FROM kas_bayar b LEFT JOIN (SELECT bayar_nomor, max(tanggal) AS tanggal FROM kas_ajuan WHERE ditransfer AND bayar_nomor <> '' GROUP BY 1) t ON t.bayar_nomor = b.nomor)`;
 /** Uang yang tercatat per akun per hari: nomor pelunasan selalu diawali nomor akunnya. Giro dihitung pada tanggal ceknya. */
 const gerak = (dari: string, sampai: string) => baris<{ akun: string; hari: string; masuk: number; keluar: number }>(sql`SELECT akun, hari::text AS hari, sum(masuk)::float8 AS masuk, sum(keluar)::float8 AS keluar FROM (
     SELECT split_part(nomor, '.', 1) AS akun, coalesce(cheque_date, tanggal) AS hari, cheque_amount AS masuk, 0 AS keluar FROM kasir_pelunasan WHERE metode <> 'OTHERS' AND tanggal BETWEEN ${dari}::date - 120 AND ${sampai}::date AND coalesce(cheque_date, tanggal) BETWEEN ${dari}::date AND ${sampai}::date
-    UNION ALL SELECT akun, tanggal, 0, nilai FROM kas_bayar WHERE tanggal BETWEEN ${dari}::date AND ${sampai}::date) x GROUP BY 1, 2`);
+    UNION ALL SELECT akun, tanggal, 0, nilai FROM ${BAYAR} b WHERE tanggal BETWEEN ${dari}::date AND ${sampai}::date) x GROUP BY 1, 2`);
 export async function muatAkun(hariIni: string, setelan: Setelan): Promise<AkunIni[]> {
     const [buku, konf] = await Promise.all([
         baris<{ akun: string; nama: string; saldo: number; pada: string }>(sql`SELECT akun, nama, saldo::float8 AS saldo, to_char(dibaca_pada AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS pada FROM kas_saldo WHERE tanggal = (SELECT max(tanggal) FROM kas_saldo) ORDER BY akun`),

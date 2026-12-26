@@ -6,6 +6,7 @@
  * Main Functions: jenisAkun, proyeksi, simulasi, penyebab, langkah, urutBayar, jadwalBayar, hariRencana, umurModal. Side Effects: tidak ada.
  */
 import { selisihHari, tambahHari } from "../form-kontrol/saran-stok.ts";
+import { rupiah } from "../laporan-harian/ui.ts";
 
 export const IZIN_KAS = { lihat: "kas.lihat", catat: "kas.catat", atur: "kas.atur" } as const;
 export const IZIN_KAS_SEMUA: readonly string[] = Object.values(IZIN_KAS);
@@ -102,13 +103,14 @@ export function langkah(kurang: number, b: Bahan, telat: readonly Telat[], bisaT
 }
 
 // ---------------------------------------------------------------- pembayaran pemasok (Q312)
-export type Utang = { id: string; nomor: string; pemasok: string; divisi: string; jatuhTempo: string; nilai: number; /** Tanggal transfer pada pengajuan yang sudah masuk. */ diajukan: string | null; /** Barang divisinya yang stoknya kosong. */ kosong: number };
+export type Utang = { id: string; nomor: string; pemasok: string; divisi: string; jatuhTempo: string; nilai: number; /** Tanggal transfer pada pengajuan yang sudah masuk. */ diajukan: string | null; /** Barang divisinya yang stoknya kosong. */ kosong: number; /** Bagian fakturnya yang sudah dibayar lewat CBD; `nilai` tinggal sisanya. */ muka?: number };
 export type UrutanBayar = Utang & { tingkat: 1 | 2 | 3 | 4; alasan: string[] };
 export function urutBayar(utang: readonly Utang[], hariIni: string): UrutanBayar[] {
     return utang.map((u): UrutanBayar => {
         const lewat = selisihHari(u.jatuhTempo, hariIni), alasan = [
             ...(u.diajukan ? [`Sudah diajukan untuk ditransfer ${u.diajukan <= hariIni ? "dan tanggalnya sudah tiba" : `dalam ${selisihHari(hariIni, u.diajukan)} hari`}`] : []),
             lewat > 0 ? `Lewat jatuh tempo ${lewat} hari` : lewat === 0 ? "Jatuh tempo hari ini" : `Jatuh tempo ${-lewat} hari lagi`,
+            ...(u.muka ? [`Sisa sesudah bayar di muka ${rupiah(u.muka)}`] : []),
             ...(u.kosong > 0 ? [`${u.kosong} barang ${u.divisi} sedang kosong, kiriman berikutnya bisa tertahan`] : [])];
         return { ...u, alasan, tingkat: u.diajukan ? 1 : lewat > 0 && u.kosong > 0 ? 2 : lewat >= 0 ? 3 : 4 };
     }).sort((a, b) => a.tingkat - b.tingkat || (a.diajukan ?? a.jatuhTempo).localeCompare(b.diajukan ?? b.jatuhTempo) || b.nilai - a.nilai || a.id.localeCompare(b.id));
