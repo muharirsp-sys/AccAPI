@@ -4,13 +4,14 @@ import assert from "node:assert/strict";
 import { barisLpb, barisPindah } from "./cermin.ts";
 
 const lpb = (o: object = {}) => ({ id: 5, number: "LPB/2612/0005", transDate: "24/12/2026", vendor: { name: "PT CONTOH" }, branch: { name: "DIVISI A" }, detailItem: [
-    { id: 51, item: { no: "B1", name: "BARANG 1" }, quantity: 2, unitRatio: 12, quantityDefault: 24, warehouse: { name: "GD01" }, purchaseOrder: { number: "PO-9" } },
+    { id: 51, item: { no: "B1", name: "BARANG 1" }, quantity: 2, unitRatio: 12, quantityDefault: 24, purchaseAmountBase: 48_000, warehouse: { name: "GD01" }, purchaseOrder: { number: "PO-9" } },
     { id: 52, item: { no: "B2", name: "BARANG 2" }, quantity: 3, unitRatio: 6, warehouse: { name: "GD01" } },
     { id: 53, item: { no: "JASA", name: "ONGKIR" }, quantity: 1, unitRatio: 1, warehouse: null }], ...o });
 test("LPB: tiap baris dalam satuan dasar, baris tanpa gudang tidak ikut", () => {
     const b = barisLpb(lpb())!;
     assert.deepEqual(b.map((x) => [x.barisId, x.itemNo, x.jumlah, x.gudang, x.po, x.tanggal]), [[51, "B1", 24, "GD01", "PO-9", "2026-12-24"], [52, "B2", 18, "GD01", "", "2026-12-24"]]);
     assert.deepEqual([b[0].pemasok, b[0].divisi, b[0].nomor], ["PT CONTOH", "DIVISI A", "LPB/2612/0005"]);
+    assert.deepEqual(b.map((x) => x.harga), [2000, null], "harga per satuan dasar; tidak ada nilainya = belum diketahui, bukan nol");
     assert.deepEqual(barisLpb(lpb({ detailItem: [] })), []);
 });
 test("LPB yang bentuknya tidak dikenal ditolak utuh, bukan sebagian", () => {

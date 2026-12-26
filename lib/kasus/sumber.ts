@@ -12,6 +12,8 @@ import { bolehDiselesaikan } from "@/lib/idempotency-resolve";
 import { muatPetaOrang } from "@/lib/kasir/hari";
 import { orangDariSalesmanId } from "@/lib/kasir/rekonsiliasi";
 import { masalahKeluhan, TERBUKA } from "@/lib/keluhan/aturan";
+import { SELISIH, selisihTerbuka } from "@/lib/pembelian/aturan";
+import { muatSemua } from "@/lib/pembelian/db";
 import { insidenPeriode } from "@/lib/pemulihan/db";
 import { invoiceKey } from "@/lib/principal-invoice";
 import type { Jenis, Masalah } from "./aturan";
@@ -136,6 +138,18 @@ async function tokoRute(): Promise<Bacaan> {
 /** Keluhan toko yang belum ditutup; satu keluhan satu kasus. */
 const keluhanTerbuka = async (): Promise<Bacaan> => ({ masalah: masalahKeluhan(await db.select().from(keluhan).where(inArray(keluhan.status, [...TERBUKA])).orderBy(keluhan.dibuatPada)) });
 
+/** Pesanan yang berbeda dengan LPB-nya, satu kasus per pesanan (Q460-Q462); beres bila datanya sudah cocok atau pesanannya ditutup beralasan. Barang datang tanpa pesanan yang hitungannya berbeda ikut di sini. */
+async function selisihBeli(hariIni: string): Promise<Bacaan> {
+    const [s, { rows }] = await Promise.all([muatSemua(hariIni), db.execute(sql`SELECT id, divisi, tanggal::text AS tanggal, lpb_id::float8 AS "lpbId", coalesce(nullif(lpb_no, ''), nullif(surat_jalan, ''), 'tanpa nomor') AS nomor FROM gudang_datang WHERE status = 'beda' ORDER BY tanggal, id`)]);
+    const milik = new Set([...s.pasangan.baris.values(), ...s.pasangan.lain.values()].flat().map((l) => l.lpbId));
+    return { masalah: [
+        ...s.pesanan.flatMap((p): Masalah[] => { const beda = selisihTerbuka(s.nilai.get(p.id)!); return beda.length ? [{ kunci: p.id, judul: `Pesanan ${p.nomor} ke ${p.kepala.pemasok} berbeda dengan yang datang`, divisi: "pembelian", principal: p.kepala.divisi, dasar: "normal",
+            dokumen: beda.map((j) => ({ ref: `${p.nomor}|${j}`, label: SELISIH[j].label, rincian: `Diselesaikan ${SELISIH[j].pihak}.`, tautan: `/pembelian?bagian=pesanan&id=${p.id}` })) }] : []; }),
+        ...(rows as { id: string; divisi: string; tanggal: string; lpbId: number | null; nomor: string }[]).filter((d) => d.lpbId === null || !milik.has(d.lpbId)).map((d): Masalah => ({ kunci: `datang|${d.id}`, judul: `Barang datang ${d.tanggal.split("-").reverse().join("/")} berbeda dengan LPB ${d.nomor}`, divisi: "pembelian", principal: d.divisi, dasar: "normal",
+            dokumen: [{ ref: d.id, label: d.nomor, rincian: `Diselesaikan ${SELISIH.gudang.pihak}.`, tautan: "/gudang?bagian=datang" }] })),
+    ] };
+}
+
 export const SUMBER: Record<Jenis, (hariIni: string) => Promise<Bacaan>> = {
-    order_ditahan: orderDitahan, faktur_antrean: fakturAntrean, pelunasan_tidak_pasti: pelunasanTidakPasti, selisih_kasir: selisihKasir, order_tanpa_faktur: orderTanpaFaktur, toko_rute: tokoRute, keluhan: keluhanTerbuka,
+    order_ditahan: orderDitahan, faktur_antrean: fakturAntrean, pelunasan_tidak_pasti: pelunasanTidakPasti, selisih_kasir: selisihKasir, order_tanpa_faktur: orderTanpaFaktur, toko_rute: tokoRute, keluhan: keluhanTerbuka, selisih_beli: selisihBeli,
 };

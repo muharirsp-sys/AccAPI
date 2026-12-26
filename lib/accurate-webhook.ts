@@ -94,6 +94,8 @@ export const soDariWebhook = (payload: unknown) => dokumenDariWebhook(payload, "
 export const returBeliDariWebhook = (payload: unknown) => dokumenDariWebhook(payload, "PURCHASE_RETURN", "purchaseReturnId");
 /** LPB (faktur pembelian), pindah gudang, dan penyesuaian stok: { purchaseInvoiceId | itemTransferId | itemAdjustmentId, ...No, action } (bentuk nyata 25 Des 2026). */
 export const lpbDariWebhook = (payload: unknown) => dokumenDariWebhook(payload, "PURCHASE_INVOICE", "purchaseInvoiceId");
+/** PO pembelian: bentuknya mengikuti jenis lain; pencocokan terjadwal menjaganya bila berbeda. */
+export const poDariWebhook = (payload: unknown) => dokumenDariWebhook(payload, "PURCHASE_ORDER", "purchaseOrderId");
 export const pindahDariWebhook = (payload: unknown) => dokumenDariWebhook(payload, "ITEM_TRANSFER", "itemTransferId");
 export const penyesuaianDariWebhook = (payload: unknown) => dokumenDariWebhook(payload, "ITEM_ADJUSTMENT", "itemAdjustmentId");
 

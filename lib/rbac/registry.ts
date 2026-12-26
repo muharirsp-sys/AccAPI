@@ -106,7 +106,7 @@ export const PERMISSION_REGISTRY = {
     persetujuan_promo: ["sm", "accounting"],
     // Kasus antarbagian (P1.5, owner Q37-Q53): satu kunci per divisi penanggung jawab; atur = kepala bagian/Manager (semua kasus, petugas dan pengganti,
     //   pengecualian dokumen, menyalakan pemeriksaan). Aturan lengkap: lib/kasus/aturan.ts periksaAksi.
-    kasus: ["jks", "master", "order", "promo", "incaso", "finance", "distribusi", "sales", "atur"],
+    kasus: ["jks", "master", "order", "promo", "incaso", "finance", "distribusi", "sales", "pembelian", "atur"],
     // Kamus KPI (P0.6, owner Q285-Q294): definisinya terbuka untuk semua akun. lihat = angka rekonsiliasi SELURUH perusahaan; sahkan_finance = definisi nilai uang dan
     //   menerbitkan laporan; sahkan_sales = definisi distribusi dan aktivitas. Tidak satu pun menyentuh insentif.
     kpi: ["lihat", "sahkan_finance", "sahkan_sales"],
@@ -140,6 +140,9 @@ export const PERMISSION_REGISTRY = {
     // Isi gudang (owner Q148-Q173): lihat = stok, tanggal kedaluwarsa, dan riwayat barang (SM, Pembelian, PIC principal); catat = petugas gudang, tidak melihat jumlah stok supaya hitungannya jujur;
     //   atur = Kepala Gudang: rak, putusan barang bermasalah, selisih LPB, dan jadwal hitung; setuju = Accounting menyetujui selisih stok. Aturan lengkap: lib/gudang/aturan.ts.
     gudang: ["lihat", "catat", "atur", "setuju"],
+    // Pembelian barang dagangan (owner Q442-Q467): lihat = saran beli, pesanan, dan PO; catat = mencatat pesanan, jawaban principal, dan pasangan LPB; atur = aturan beli, stok pengaman, dan target principal;
+    //   harga = harga beli, nilai pesanan, dan margin (Q464: jangan diberikan ke Sales). Aturan lengkap: lib/pembelian/aturan.ts.
+    pembelian: ["lihat", "catat", "atur", "harga"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

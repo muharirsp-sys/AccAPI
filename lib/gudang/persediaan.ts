@@ -9,11 +9,13 @@ import { HARI, URUT_PERSEDIAAN, aturanBarang, bulat, keadaanTanggal, nilaiPersed
 import { koreksiSql, stokSql } from "./cermin";
 import { baris, daftarAturan, daftarBarcode, isiGudang, muatBarang, teksJumlah, tolak, type Aktor, type BarisIsi, type Tolak } from "./db";
 
-type Laku = { laku: number; hari: number; akhir: string; dpp: number };
+/** 90 hari terakhir; `laku30` dan `dpp30` = 30 hari terakhir, `kuadrat` = jumlah kuadrat penjualan harian (lib/pembelian memakainya untuk perkiraan dan stok pengaman). */
+export type Laku = { laku: number; hari: number; akhir: string; dpp: number; laku30: number; dpp30: number; kuadrat: number };
 let siap: { pada: number; isi: Promise<Map<string, Laku>> } | null = null;
 const SEGAR_MS = 15 * 60_000;
-const bacaLaku = async () => new Map((await baris<Laku & { no: string }>(sql`SELECT item_no AS no, sum(qty)::float8 AS laku, count(DISTINCT tanggal) FILTER (WHERE qty > 0)::int AS hari, max(tanggal) FILTER (WHERE qty > 0)::text AS akhir, sum(dpp)::float8 AS dpp
-    FROM omzet_barang_hari WHERE tanggal > (now() AT TIME ZONE 'Asia/Makassar')::date - ${HARI.laku}::int GROUP BY 1`)).map((r) => [r.no, r]));
+const bacaLaku = async () => new Map((await baris<Laku & { no: string }>(sql`SELECT item_no AS no, sum(q)::float8 AS laku, count(*) FILTER (WHERE jual)::int AS hari, max(tanggal) FILTER (WHERE jual)::text AS akhir, sum(d)::float8 AS dpp, coalesce(sum(q) FILTER (WHERE tanggal > hariini - 30), 0)::float8 AS laku30,
+        coalesce(sum(d) FILTER (WHERE tanggal > hariini - 30), 0)::float8 AS dpp30, sum(q * q)::float8 AS kuadrat
+    FROM (SELECT item_no, tanggal, (now() AT TIME ZONE 'Asia/Makassar')::date AS hariini, sum(qty) AS q, sum(dpp) AS d, bool_or(qty > 0) AS jual FROM omzet_barang_hari WHERE tanggal > (now() AT TIME ZONE 'Asia/Makassar')::date - ${HARI.laku}::int GROUP BY 1, 2) x GROUP BY 1`)).map((r) => [r.no, r]));
 /** Penjualan 90 hari tiap barang. Yang lama tetap dipakai sambil yang baru dihitung. */
 export function siapkanLaku(paksa = false): Promise<Map<string, Laku>> {
     if (!paksa && siap && Date.now() - siap.pada < SEGAR_MS) return siap.isi;

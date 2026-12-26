@@ -1,7 +1,8 @@
 /*
  * Tujuan: Jadwal gudang: tiap 10 menit sisa per tanggal mengikuti stok dan barang datang dicarikan LPB-nya; tiap 3 jam LPB, pindah gudang, serta penyesuaian dan retur pembelian yang ditunggu dibaca ulang; semalam sekali stok gudang lain.
  * Caller: instrumentation.ts. Uji: ./gudang-pg.test.ts (putaranGudang). Dependensi: ./cermin, ./hitung, ./persediaan, lib/accurate-session. Main Functions: putaranGudang, mulaiJadwalGudang.
- * Side Effects: lihat ./cermin; sync_state('gudang_dokumen', 'gudang_stok'; per gudang 'gudang_stok:<nama>' ditulis ./cermin).
+ *   PO pembelian yang belum selesai ikut dibaca (lib/pembelian/cermin).
+ * Side Effects: lihat ./cermin; sync_state('gudang_dokumen', 'gudang_lpb_harga', 'gudang_stok'; per gudang 'gudang_stok:<nama>' ditulis ./cermin).
  */
 import { sql } from "drizzle-orm";
 import { hariIniWita } from "@/lib/accurate-baca";
@@ -9,6 +10,7 @@ import { resolveSyncCredentials } from "@/lib/accurate-session";
 import { db } from "@/lib/db";
 import { tambahHari } from "@/lib/form-kontrol/saran-stok";
 import { sebabGalat } from "@/lib/sebab-galat";
+import { cocokkanPo } from "@/lib/pembelian/cermin";
 import { HARI } from "./aturan";
 import { bacaStokGudang, cocokkanLpb, cocokkanPindah, ikutiLpb, ikutiPindah, ikutiSementara, ikutiStok, tandai } from "./cermin";
 import { cocokkanDokumen } from "./hitung";
@@ -29,13 +31,16 @@ export async function putaranGudang(kini = Date.now()): Promise<void> {
     const a = await resolveSyncCredentials();
     if (!a.creds) { console.error(`[gudang] pencocokan dilewati: ${a.error}`); return; }
     if (kini - dokumen >= JEDA_COCOK_MS) {
-        const dari = tambahHari(hariIniWita(), -(dokumen ? HARI.lpb : HARI.lpbAwal)), lpb = await cocokkanLpb(a.creds, dari), pindah = await cocokkanPindah(a.creds, dokumen ? dari : tambahHari(hariIniWita(), -365));
+        // Sekali saja sesudah 0077: LPB 90 hari dibaca ulang supaya harga beli dan divisinya terisi.
+        const harga = await terakhir("gudang_lpb_harga"), dari = tambahHari(hariIniWita(), -(dokumen && harga ? HARI.lpb : HARI.lpbAwal)), lpb = await cocokkanLpb(a.creds, dari), pindah = await cocokkanPindah(a.creds, dokumen ? dari : tambahHari(hariIniWita(), -365));
         console.log(`[gudang] ${lpb.dokumen} LPB (${lpb.gagal} gagal) dan ${pindah.dokumen} pindah gudang (${pindah.gagal} gagal) dicocokkan`);
-        if (lpb.gagal <= lpb.dokumen / 2 && pindah.gagal <= pindah.dokumen / 2) await tandai("gudang_dokumen", new Date(kini).toISOString());
+        if (lpb.gagal <= lpb.dokumen / 2 && pindah.gagal <= pindah.dokumen / 2) { await tandai("gudang_dokumen", new Date(kini).toISOString()); if (!harga && lpb.gagal * 20 <= lpb.dokumen) await tandai("gudang_lpb_harga", new Date(kini).toISOString()); }
         await ikutiLpb();
         await ikutiPindah();
         const dok = await cocokkanDokumen(a.creds);
         if (dok.dokumen) console.log(`[gudang] ${dok.dokumen} penyesuaian dan retur pembelian dicocokkan (${dok.gagal} gagal)`);
+        const po = await cocokkanPo(a.creds).catch((e) => { console.error("[pembelian] PO gagal dicocokkan", sebabGalat(e)); return null; });
+        if (po) console.log(`[pembelian] ${po.dokumen} PO yang belum selesai dicocokkan (${po.gagal} gagal)`);
     }
     if (bacaStok) { const h = await bacaStokGudang(a.creds); await tandai("gudang_stok", new Date(kini).toISOString()); console.log(`[gudang] stok ${h.gudang} gudang lain dibaca (${h.gagal} gagal): ${h.barang} barang berisi`); }
 }

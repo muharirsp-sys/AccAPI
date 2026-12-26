@@ -20,6 +20,7 @@ import type { Divisi, Jenis, Pihak, Prioritas, Serah, StatusDokumen as DokumenKa
 import type { DokumenKeluhan, HasilKeluhan, JenisKeluhan, StatusKeluhan, SumberKeluhan } from "../lib/keluhan/aturan";
 import type { JenisProgram, Satuan, StatusBukti } from "../lib/program-toko/aturan";
 import type { JenisTitik, JenisUrusan, StatusHubungan, StatusUrusan } from "../lib/nka/aturan";
+import type { BarisPo, JenisAturan, StatusPesanan, Sumber as SumberBeli } from "../lib/pembelian/aturan";
 import type { BarisPindah, BarisTerima, Penyebab, RincianHitung, SebabMasalah, StatusBarangHitung, StatusDatang, StatusMasalah, TujuanMasalah } from "../lib/gudang/aturan";
 import type { AnggotaOutlet, JejakPengajuan, StatusPengajuan } from "../lib/promo-persetujuan";
 import type { Definisi } from "../lib/kpi/kamus";
@@ -964,6 +965,8 @@ export const gudangLpb = pgTable("gudang_lpb", {
     nama: text("nama").notNull(),
     jumlah: banyak("jumlah").notNull(),
     po: text("po").notNull().default(""),
+    /** Per satuan terkecil sebelum PPN; NULL = dibaca sebelum 0077. */
+    harga: banyak("harga"),
     dibacaPada: waktu("dibaca_pada").notNull(),
     berubahPada: waktu("berubah_pada").notNull(),
 }, (t) => [primaryKey({ name: "gudang_lpb_pkey", columns: [t.lpbId, t.barisId] }), index("idx_gudang_lpb_tanggal").on(t.tanggal, t.gudang), index("idx_gudang_lpb_barang").on(t.itemNo, t.tanggal)]);
@@ -996,6 +999,85 @@ export const gudangStok = pgTable("gudang_stok", {
     jumlah: banyak("jumlah").notNull(),
     dibacaPada: waktu("dibaca_pada").notNull(),
 }, (t) => [primaryKey({ name: "gudang_stok_pkey", columns: [t.gudang, t.itemNo] }), index("idx_gudang_stok_barang").on(t.itemNo)]);
+
+// ---------------------------------------------------------------- pembelian barang dagangan (0077, lib/pembelian)
+/** Pesanan ke principal, dicatat saat dikirim. Yang diterima dan ditagihkan dibaca dari gudang_datang dan gudang_lpb, tidak disalin ke sini. */
+export const beliPesanan = pgTable("beli_pesanan", {
+    id: uuid("id").primaryKey(),
+    nomor: text("nomor").notNull(),
+    divisi: text("divisi").notNull(),
+    pemasok: text("pemasok").notNull(),
+    sumber: text("sumber").$type<SumberBeli>().notNull(),
+    nomorLuar: text("nomor_luar").notNull().default(""),
+    tanggal: date("tanggal").notNull(),
+    janji: date("janji"),
+    status: text("status").$type<StatusPesanan>().notNull().default("dipesan"),
+    catatan: text("catatan").notNull().default(""),
+    olehId: text("oleh_id").notNull(),
+    olehNama: text("oleh_nama").notNull(),
+    pada: waktu("pada").notNull(),
+    konfirmasiNama: text("konfirmasi_nama"),
+    konfirmasiPada: waktu("konfirmasi_pada"),
+    tutupAlasan: text("tutup_alasan"),
+    tutupNama: text("tutup_nama"),
+    tutupPada: waktu("tutup_pada"),
+}, (t) => [unique("uq_beli_pesanan_nomor").on(t.nomor), index("idx_beli_pesanan").on(t.tanggal)]);
+/** Jumlah tiap tahap tidak saling menimpa (Q457), satuan terkecil. `harga` = yang disepakati, sebelum PPN. */
+export const beliBaris = pgTable("beli_baris", {
+    pesananId: uuid("pesanan_id").notNull(),
+    baris: integer("baris").notNull(),
+    itemNo: text("item_no"),
+    sementaraId: bigint("sementara_id", { mode: "number" }),
+    nama: text("nama").notNull(),
+    saran: banyak("saran"),
+    dipesan: banyak("dipesan").notNull(),
+    dikonfirmasi: banyak("dikonfirmasi"),
+    dibatalkan: banyak("dibatalkan").notNull().default(0),
+    gantiItemNo: text("ganti_item_no"),
+    harga: banyak("harga"),
+}, (t) => [primaryKey({ name: "beli_baris_pkey", columns: [t.pesananId, t.baris] }), index("idx_beli_baris_barang").on(t.itemNo)]);
+/** Pesanan satu LPB yang ditentukan orang; NULL = bukan dari pesanan mana pun. `aktif` false = kembali dipasangkan sendiri. */
+export const beliLpb = pgTable("beli_lpb", {
+    lpbId: bigint("lpb_id", { mode: "number" }).primaryKey(),
+    pesananId: uuid("pesanan_id"),
+    aktif: boolean("aktif").notNull().default(true),
+    olehNama: text("oleh_nama").notNull(),
+    pada: waktu("pada").notNull(),
+});
+export const beliAturan = pgTable("beli_aturan", {
+    jenis: text("jenis").$type<JenisAturan>().notNull(),
+    kode: text("kode").notNull(),
+    kebutuhanHari: integer("kebutuhan_hari"),
+    pengamanHari: integer("pengaman_hari"),
+    kirimHari: integer("kirim_hari"),
+    minimum: banyak("minimum"),
+    kelipatan: banyak("kelipatan"),
+    minimumNilai: numeric("minimum_nilai", { precision: 18, scale: 2, mode: "number" }),
+    berhenti: boolean("berhenti").notNull().default(false),
+    alasan: text("alasan").notNull().default(""),
+    bandingItemNo: text("banding_item_no"),
+    bandingPersen: integer("banding_persen"),
+    diubahNama: text("diubah_nama").notNull(),
+    diubahPada: waktu("diubah_pada").notNull(),
+}, (t) => [primaryKey({ name: "beli_aturan_pkey", columns: [t.jenis, t.kode] })]);
+export const beliTarget = pgTable("beli_target", {
+    divisi: text("divisi").notNull(),
+    bulan: text("bulan").notNull(),
+    nilai: numeric("nilai", { precision: 18, scale: 2, mode: "number" }).notNull(),
+    diubahNama: text("diubah_nama").notNull(),
+    diubahPada: waktu("diubah_pada").notNull(),
+}, (t) => [primaryKey({ name: "beli_target_pkey", columns: [t.divisi, t.bulan] })]);
+/** Salinan PO Accurate yang belum selesai; yang sudah selesai dibuang. */
+export const beliPo = pgTable("beli_po", {
+    id: bigint("id", { mode: "number" }).primaryKey(),
+    nomor: text("nomor").notNull(),
+    tanggal: date("tanggal").notNull(),
+    pemasok: text("pemasok").notNull().default(""),
+    status: text("status").notNull(),
+    keterangan: text("keterangan").notNull().default(""),
+    barang: jsonb("barang").$type<BarisPo[]>().notNull(),
+    dibacaPada: waktu("dibaca_pada").notNull(),
+});
 
 /** Barang tiap retur Accurate; sales_return ditimpa daftar tanpa rincian. `total` = nilai retur saat barangnya dibaca; bila berbeda dari sales_return, barangnya dibaca lagi. */
 export const returBarang = pgTable("retur_barang", {

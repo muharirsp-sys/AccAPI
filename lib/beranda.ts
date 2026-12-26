@@ -12,6 +12,7 @@ import { canAccessPathWithKeys } from "@/lib/rbac";
 import { IZIN_COD, IZIN_KIRIM, IZIN_NOTA_INCASO } from "@/lib/pengiriman/aturan";
 import { IZIN_RETUR } from "@/lib/retur/aturan";
 import { IZIN_GUDANG } from "@/lib/gudang/aturan";
+import { IZIN_BELI } from "@/lib/pembelian/aturan";
 
 export type Tone = "pos" | "neg" | "warn" | "info" | "neu";
 /**
@@ -43,6 +44,8 @@ export const SOURCES = {
     retur: { perm: IZIN_KIRIM.gudang, anyOf: IZIN_RETUR, url: () => "/api/retur?jumlah=1", label: "Retur", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
     // Isi gudang (Q148, Q149): pekerjaan akun ini di semua gudang.
     isiGudang: { perm: IZIN_GUDANG.atur, anyOf: [IZIN_GUDANG.catat, IZIN_GUDANG.setuju], url: () => "/api/gudang?jumlah=1", label: "Isi gudang", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Pembelian (Q442-Q467): pesanan yang lewat janji, berbeda, atau belum dikonfirmasi.
+    pembelian: { perm: IZIN_BELI.catat, anyOf: [IZIN_BELI.atur], url: () => "/api/pembelian?jumlah=1", label: "Pembelian", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
     tutupHari: { perm: IZIN_PEJABAT, anyOf: IZIN_TUGAS, url: () => "/api/tutup-hari?jumlah=1", label: "Penutupan hari", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
     claimOutstanding: { perm: "claim_workflow.view", url: () => "/api/claim-workflow/outstanding", label: "Klaim outstanding" },
     claimPaid: { perm: "claim_workflow.view", url: () => "/api/claim-workflow?status=Paid&limit=200", label: "Klaim lunas" },
@@ -155,6 +158,7 @@ export const TILES = {
     pengiriman: { title: "Pengiriman", subtitle: "Tindak lanjut, barang kembali, nota, dan COD", href: "/pengiriman", source: "pengiriman", icon: "truck", pick: (data) => count(num(obj(data).jumlah), "pekerjaan", "Menunggu Anda", "warn") },
     jalan: { title: "Jalan hari ini", subtitle: "Nota yang harus diantar", href: "/pengiriman/jalan", source: "jalan", icon: "truck", pick: (data) => count(num(obj(data).jalan), "nota", "Belum diantar", "warn") },
     retur: { title: "Retur", subtitle: "Putusan, SRB, dan pemeriksaan barang", href: "/retur", source: "retur", icon: "undo", pick: (data) => count(num(obj(data).jumlah), "barang", "Menunggu Anda", "warn") },
+    pembelian: { title: "Pesanan ke principal", subtitle: "Lewat janji, berbeda, atau belum dikonfirmasi", href: "/pembelian", source: "pembelian", icon: "cart", pick: (data) => count(num(obj(data).jumlah), "pesanan", "Perlu ditindak", "warn") },
     isiGudang: { title: "Isi gudang", subtitle: "Barang datang, rak, barang bermasalah, dan hitung stok", href: "/gudang", source: "isiGudang", icon: "clipboard", pick: (data) => count(num(obj(data).jumlah), "pekerjaan", "Menunggu Anda", "warn") },
     tutupHari: { title: "Penutupan hari", subtitle: "Hari ini dan 7 hari kerja terakhir", href: "/tutup-hari", source: "tutupHari", icon: "clock", pick: (data) => count(num(obj(data).jumlah), "bagian", "Menunggu Anda", "warn") },
     tindakanSales: { title: "Tugas dan pendampingan", subtitle: "Jatuh tempo atau menunggu tinjauan Anda", href: "/form-kontrol?tab=tindak-lanjut", source: "tindakanSales", icon: "clipboard", pick: (data) => count(num(obj(data).jumlah), "tindakan", "Dari Kinerja Sales", "warn") },
