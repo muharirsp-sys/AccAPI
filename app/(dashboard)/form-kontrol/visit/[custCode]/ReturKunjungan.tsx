@@ -77,18 +77,18 @@ function HasilRetur({ r, sisa, terkunci, sibuk, batalkan }: { r: BarisRetur; sis
     const [buka, setBuka] = useState(false), h = r.hitung, riwayat = h && perluRiwayat(h), batal = [r, ...(sisa ? [sisa] : [])].filter(bisaBatal), kurang = sisa ?? (r.status === "disetujui" ? null : r);
     /** Bagian yang tadinya langsung disetujui, lalu ditolak Admin. */
     const ditarik = h && r.status === "ditolak" && h.boleh > 0 ? h : null;
-    const jumlah = (n: number) => (h ? teksJumlah(n, h.satuan) : ""), status = sisa?.status === "diajukan" && r.status === "ditolak" ? { tone: "warn" as const, label: "Ditolak sebagian" } : STATUS_RETUR[sisa && r.status === "disetujui" ? "sebagian" : r.status];
+    const jumlah = (n: number) => (h ? teksJumlah(n, h.satuan) : ""), status = sisa && ["diajukan", "disetujui", "sebagian"].includes(sisa.status) && r.status === "ditolak" ? { tone: "warn" as const, label: "Ditolak sebagian" } : STATUS_RETUR[sisa && r.status === "disetujui" ? "sebagian" : r.status];
     return (
         <div className="grid gap-1" style={{ borderTop: "1px solid var(--line)", paddingTop: 8 }}>
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <b className="min-w-0" style={{ overflowWrap: "anywhere" }}>{r.namaBarang}</b>
                 <StatusBadge tone={status?.tone ?? "neu"}>{status?.label ?? r.status}</StatusBadge>
             </div>
-            <span className="fi-small">{ditarik ? `Diminta ${jumlah(ditarik.minta)}. Admin menolak ${jumlah(ditarik.boleh)}${sisa ? `; ${jumlah(ditarik.minta - ditarik.boleh)} lagi ${sisa.status === "diajukan" ? "menunggu Admin" : (STATUS_RETUR[sisa.status]?.label ?? sisa.status).toLowerCase()}` : ""}`
+            <span className="fi-small">{ditarik ? `Diminta ${jumlah(ditarik.minta)}. Admin menolak ${jumlah(ditarik.boleh)}${sisa ? `; ${jumlah(ditarik.minta - ditarik.boleh)} lagi ${sisa.status === "diajukan" ? "menunggu Admin" : `${(STATUS_RETUR[sisa.status]?.label ?? sisa.status).toLowerCase()}${sisa.status === "sebagian" ? ` ${sisa.jumlahDisetujui} ${sisa.satuan}` : ""}`}` : ""}`
                 : h && h.returBelum === 0 && !h.ditolak ? `Diminta ${jumlah(h.minta)}, boleh ${jumlah(h.boleh)}, selisih ${jumlah(h.minta - h.boleh)}` : `Diminta ${r.jumlah} ${r.satuan}`}. {labelKondisiRetur(r.kondisi)}.</span>
             {h && h.returBelum > 0 && r.status === "diajukan" && <span className="fi-small">Riwayat retur toko ini belum selesai dibaca dari Accurate, jadi Admin yang memeriksanya.</span>}
             {h?.ditolak && r.status === "diajukan" && <span className="fi-small">Admin pernah menolak retur barang ini untuk toko ini, jadi permintaannya diperiksa Admin dulu.</span>}
-            {r.catatanPutusan && !(riwayat && kurang === r) && <span className="fi-small">Catatan Admin: {r.catatanPutusan}</span>}
+            {r.catatanPutusan && !(riwayat && kurang === r) && <span className="fi-small">Catatan Admin: {[r.catatanPutusan, ditarik && sisa?.catatanPutusan].filter(Boolean).join(". ")}</span>}
             {riwayat && kurang && !ditarik && <span className="fi-small">{kurang.status === "diajukan" ? `Jangan janjikan ${jumlah(h.minta - h.boleh)} itu ke toko. Fakturnya belum ditemukan dan sedang diperiksa Admin.`
                 : `${jumlah(h.minta - h.boleh)} itu: ${(STATUS_RETUR[kurang.status]?.label ?? kurang.status).toLowerCase()}.`}{kurang.catatanPutusan ? ` ${kurang.catatanPutusan}` : ""}</span>}
             {riwayat && buka && (

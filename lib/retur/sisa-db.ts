@@ -41,9 +41,9 @@ export async function bacaSisa(b: BahanSisa, x: Db = db): Promise<{ hitung: Hitu
         // Sudah tercatat di Accurate dan terbaca = sudah ada di `retur`, jadi permintaannya tidak dihitung lagi.
         await baris<{ jumlah: number; satuan: string }>(sql`SELECT coalesce(k.jumlah_disetujui, k.jumlah)::float8 AS jumlah, k.satuan FROM retur_kunjungan k WHERE ${milik("k")} AND k.status IN ('diajukan', 'disetujui', 'sebagian')
             AND NOT EXISTS (SELECT 1 FROM srb s JOIN sales_return r ON r.number = s.retur_accurate JOIN retur_barang rb ON rb.retur_id = r.id WHERE s.id = k.srb_id)`, x),
-        // Penolakan Admin atas persetujuan sistem berlaku sampai Admin sendiri menyetujui barang itu lagi.
+        // Penolakan Admin atas persetujuan sistem berlaku sampai Admin sendiri menyetujui barang itu lagi. Menyetujui sisa dari ajuan yang sama tidak mencabutnya.
         await baris(sql`SELECT 1 FROM retur_kunjungan k WHERE ${milik("k")} AND k.status = 'ditolak' AND k.id NOT LIKE ${`%${AKHIRAN_SISA}`} AND (k.hitung ->> 'boleh')::numeric > 0
-            AND NOT EXISTS (SELECT 1 FROM retur_kunjungan y WHERE ${milik("y")} AND y.status IN ('disetujui', 'sebagian') AND y.diputus_oleh <> ${PEMUTUS_SISTEM} AND y.diputus_pada > k.diputus_pada) LIMIT 1`, x),
+            AND NOT EXISTS (SELECT 1 FROM retur_kunjungan y WHERE ${milik("y")} AND y.id <> k.id || ${AKHIRAN_SISA}::text AND y.status IN ('disetujui', 'sebagian') AND y.diputus_oleh <> ${PEMUTUS_SISTEM} AND y.diputus_pada > k.diputus_pada) LIMIT 1`, x),
     ];
     // Satuan yang sudah tidak ada di master dihitung sebagai yang terbesar: lebih baik diperiksa Admin daripada disetujui berlebih.
     const isi = (nama: string) => b.satuan.find((s) => s.nama === nama)?.isi ?? Math.max(1, ...b.satuan.map((s) => s.isi)), belum = { retur: retur.filter((r) => r.qty === null).map((r) => r.id), faktur: kosong.map((r) => r.id) };

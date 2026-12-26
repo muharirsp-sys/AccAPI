@@ -205,6 +205,10 @@ test("PG retur: yang didukung faktur langsung disetujui, kekurangannya ke Admin,
     const z = randomUUID(), z2 = randomUUID();
     assert.equal(galat(await dari("C-A1", z)), null);
     const [bz] = await baris(z); assert.deepEqual([bz.status, bz.hitung!.ditolak, bz.hitung!.boleh], ["diajukan", true, 0]);
+    // Menyetujui sisa dari ajuan yang ditolak itu sendiri tidak mencabut penolakannya.
+    await pool.query(`INSERT INTO retur_kunjungan SELECT (jsonb_populate_record(k, jsonb_build_object('id', k.id || '-sisa', 'status', 'disetujui', 'jumlah', 1, 'jumlah_disetujui', 1, 'diputus_oleh', 'adm', 'diputus_pada', now()))).* FROM retur_kunjungan k WHERE id = $1`, [x]);
+    const z1 = randomUUID(); assert.equal(galat(await dari("C-A1", z1)), null); assert.equal((await baris(z1))[0].status, "diajukan");
+    await pool.query("DELETE FROM retur_kunjungan WHERE id = ANY($1)", [[`${x}-sisa`, z1]]);
     assert.equal(galat(await rt.putuskanRetur({ id: z, putusan: "sebagian", jumlah: 1, catatan: null, fakturAsal: "INV/2612/21", oleh: "adm", salesCode: null })), null);
     assert.equal(galat(await rt.ajukanRetur({ ...kunci("C-A1"), isi: { ...isi, id: z2, jumlah: 1 }, oleh: "u", ambil })), null);
     assert.equal((await baris(z2))[0].status, "disetujui");

@@ -250,6 +250,11 @@ test("Retur beberapa barang: jawabannya langsung, riwayat faktur hanya untuk bar
     await expect(main.getByText("Catatan Admin: Barang bukan dari kita")).toBeVisible(); await expect(main.getByText("Ditolak sebagian", { exact: true })).toBeVisible();
     await expect(main.getByText(/Jangan janjikan/)).toHaveCount(0);
     await rapi(page, "retur-ditolak");
+    // Sisanya kemudian disetujui sebagian: jumlahnya disebut, catatan kedua putusan tampil.
+    k.retur = (k.retur as { id: string }[]).map((r) => (r.id.endsWith("-sisa") ? { ...r, status: "sebagian", jumlahDisetujui: 5, catatanPutusan: "Hanya 5 yang ada fakturnya" } : r));
+    await muatUlang();
+    await expect(main.getByText("20 PCS lagi disetujui sebagian 5 PCS.", { exact: false })).toBeVisible(NAV);
+    await expect(main.getByText("Catatan Admin: Barang bukan dari kita. Hanya 5 yang ada fakturnya")).toBeVisible(); await expect(main.getByText("Ditolak sebagian", { exact: true })).toBeVisible();
     k.retur = asal; await muatUlang();
     await main.getByRole("button", { name: "Batalkan retur BARANG A-2" }).click(NAV);
     await expect(main.getByText("Dibatalkan", { exact: true })).toBeVisible();
