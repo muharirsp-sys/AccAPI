@@ -66,7 +66,8 @@ export async function muatDasar(hariIni: string): Promise<DasarKas> {
     // LPB-nya tidak dihitung lagi sebagai utang, juga selama salinan fakturnya lebih lama daripada salinan pembayarannya. Dengan begitu tiap pembayaran terhitung tepat sekali.
     const dibayar = new Set([...belumTerbaca, ...sudahKeluar.filter((x) => x.dibukukan && x.utangTertinggal)].filter((x) => x.jenis === "LPB").map((x) => rapi(x.nomor)));
     const terbuka = utangSisa.filter((u) => u.jatuhTempo >= tambahHari(hariIni, -BATAS.utangLama) || perLpb.has(rapi(u.nomor))), utangLama = utangSisa.filter((u) => !terbuka.includes(u));
-    const utang = terbuka.filter((u) => !dibayar.has(rapi(u.nomor))).map((u): Utang => { const x = perLpb.get(rapi(u.nomor)); return { ...u, nilai: x ? x.nilai : u.nilai, diajukan: x?.tanggal ?? null, kosong: habis.get(u.divisi) ?? 0 }; });
+    const pernah = new Map(ajuan.filter((x) => x.ditransfer && !x.muka && x.jenis === "LPB").map((x) => [rapi(x.nomor), x.tanggal]));
+    const utang = terbuka.filter((u) => !dibayar.has(rapi(u.nomor))).map((u): Utang => { const x = perLpb.get(rapi(u.nomor)); return { ...u, nilai: x ? x.nilai : u.nilai, diajukan: x?.tanggal ?? null, ditransfer: pernah.get(rapi(u.nomor)), kosong: habis.get(u.divisi) ?? 0 }; });
     // Yang tanggalnya sudah lewat hanya dihitung sejak rekeningnya sendiri dikonfirmasi, karena sebelum itu sudah terpotong di saldonya.
     const perAkun = new Map(akun.filter((a) => a.jenis !== "tidak").map((a) => [a.akun, a])), sejak = (no: string) => { const k = awal.saldo === null ? null : perAkun.get(no)?.konfirmasi; return k ? tambahHari(k.tanggal, 1) : hariIni; };
     const nyala = rencana.filter((r) => r.aktif), jadwal = (masuk: boolean) => nyala.filter((r) => r.masuk === masuk).flatMap((r) => hariRencana(r, sejak(r.akun), akhir).map((hari) => ({ id: `R:${r.id}:${hari}`, siapa: r.keterangan, hari, nilai: r.nominal })));

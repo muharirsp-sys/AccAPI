@@ -263,6 +263,7 @@ test("LPB yang baru dibayar terhitung tepat sekali pada tiap tahap pembacaan", {
     // Ditransfer 40 hari lalu tetapi masih terbuka di Accurate: kembali tampil sebagai utang, tidak di dua tempat.
     pengajuan = [...semula, lpb({ tanggal: hari(-40) })] as typeof pengajuan; daftar.set("purchase-payment", bayar); daftar.set("purchase-invoice", terbuka); await cermin.bacaUtang(creds); await cermin.bacaBayar(creds); await cermin.bacaAjuan();
     assert.equal(await bersih(), dasar + 3_000_000);
+    assert.match((await ok(get("lihat", "bagian=bayar"))).rows.find((x: { nomor: string }) => x.nomor === "LPB/9Y").alasan.join(), /Tercatat sudah ditransfer .*periksa sebelum dibayar lagi/);
     pengajuan = semula; daftar.set("purchase-invoice", faktur); await cermin.bacaUtang(creds); await cermin.bacaAjuan(); assert.equal(await bersih(), dasar);
 });
 test("langkah: yang sudah lewat jatuh tempo tidak disebut bisa dimundurkan", { skip }, async () => {
