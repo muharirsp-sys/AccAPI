@@ -755,6 +755,9 @@ dialog.fi-drawer .fi-sidenav { margin:0; border-radius:0; box-shadow:none; }
   .fi-shell-searchbtn { margin-left:auto; }
   .fi-shell-main { padding:20px 18px 24px; }
 }
+/* Ponsel sempit dengan layar sentuh: tombol bilah atas 44px, jadi jaraknya dirapatkan supaya menu profil tidak melewati tepi layar. */
+@media (max-width:399px) { .fi-shellbar { gap:4px; padding-inline:8px; } }
+@media (max-width:339px) { .fi-shellbar .fi-apptitle { display:none; } }
 @media print { .fi-shellbar, .fi-sidenav, .fi-bnav, .fi-skip { display:none !important; } .fi-shell { display:block; height:auto; overflow:visible; } .fi-shell-main { overflow:visible; padding:0; } }
 
 /* ===== Masuk dan sandi: panel merek + kartu, di luar shell (app/(auth)/layout.tsx) ===== */

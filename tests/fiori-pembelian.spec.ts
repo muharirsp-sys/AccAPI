@@ -34,7 +34,7 @@ async function mock(page: Page, hak: object = {}, saran: Partial<HasilSaranBeli>
     return kirim;
 }
 const potret = (page: Page, nama: string) => page.screenshot({ path: `${process.env.SHOT_DIR ?? "test-results/pembelian"}/${nama}.png`, fullPage: true });
-const rapi = async (page: Page) => expect(await page.evaluate(() => { const m = document.querySelector("main"); return Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth, m ? m.scrollWidth - m.clientWidth : 0); })).toBeLessThanOrEqual(1);
+const rapi = async (page: Page) => expect(await page.evaluate(() => { const m = document.querySelector("main"); return Math.max(...[...document.querySelectorAll("header button")].map((x) => x.getBoundingClientRect().right - window.innerWidth), document.documentElement.scrollWidth - document.documentElement.clientWidth, m ? m.scrollWidth - m.clientWidth : 0); })).toBeLessThanOrEqual(1);
 test.beforeEach(async ({ page }) => { await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" }); });
 
 test("saran: dari divisi yang kosong, diubah, disesuaikan, lalu menjadi satu pesanan per pemasok", async ({ page }) => {
@@ -99,7 +99,9 @@ test("ponsel tanpa izin harga: bagian harga tidak ada, jumlah tetap bisa diisi",
     await mock(page, { atur: false, harga: false }, { rows: ROWS.map((r) => ({ ...r, harga: null, margin: null })), minimum: [], adaPesanan: true }); await page.setViewportSize({ width: 390, height: 844 }); await page.goto("/pembelian?bagian=harga", NAV);
     const main = page.locator("main"), bagian = main.getByRole("combobox", { name: "Bagian" });
     await expect(bagian).toHaveValue("kerja", NAV); await expect(bagian.locator("option")).toHaveText(["Perlu dikerjakan", "Saran beli", "Pesanan", "PO di Accurate"]); await potret(page, "hp-kerja"); await rapi(page);
-    await main.getByRole("button", { name: /DIVISI A/ }).click(); await expect(main.getByText("SAMPO CONTOH").locator("visible=true")).toBeVisible(); await expect(main.getByText("Rp")).toHaveCount(0); await main.getByRole("textbox", { name: /^Pesan SAMPO CONTOH/ }).locator("visible=true").fill("5"); await expect(main.getByRole("status").filter({ hasText: "barang dipesan" })).toHaveText("3 barang dipesan"); await potret(page, "hp-saran"); await rapi(page);
+    await main.getByRole("button", { name: /DIVISI A/ }).click(); await expect(main.getByText("SAMPO CONTOH").locator("visible=true")).toBeVisible(); await expect(main.getByText("Rp")).toHaveCount(0); await main.getByRole("textbox", { name: /^Pesan SAMPO CONTOH/ }).locator("visible=true").fill("5"); await expect(main.getByRole("status").filter({ hasText: "barang dipesan" })).toHaveText("3 barang dipesan"); await expect(main.getByText("menjadi cukup 52 hari").locator("visible=true")).toBeVisible(); await potret(page, "hp-saran"); await rapi(page);
+    await main.getByRole("button", { name: /Rincian SAMPO CONTOH/ }).locator("visible=true").click(); await expect(main.getByText("Terjual tiap bulan (KRT)").locator("visible=true")).toBeVisible(); await potret(page, "hp-saran-rincian"); await rapi(page);
+    await main.getByLabel(/^Pemasok/).selectOption("PT PEMASOK SATU"); await main.getByRole("button", { name: "Catat sebagai pesanan" }).click(); await expect(main.getByLabel("Alasan jumlah SAMPO CONTOH berbeda dari saran")).toBeVisible(); await potret(page, "hp-catat"); await rapi(page);
 });
 
 test("harga, program, target, PO, dan aturan", async ({ page }) => {
