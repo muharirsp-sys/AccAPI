@@ -56,7 +56,7 @@ function LabelHasil({ h, hariIni }: { h: Hasil; hariIni: boolean }) {
     }
 }
 
-export default function FormTagihan({ tanggal, pilih, cari }: { tanggal: string; pilih: PilihanIncaso; cari: (custCode: string | null, salesCode: string) => string | null }) {
+export default function FormTagihan({ tanggal, pilih, cari, pembagianTerbaca }: { tanggal: string; pilih: PilihanIncaso; cari: (custCode: string | null, salesCode: string) => string | null; /** false = pembagian Incaso gagal dibaca: menandai sekaligus ditahan supaya nota Incaso lain tidak ikut. */ pembagianTerbaca: boolean }) {
     const loader = useCallback(async (): Promise<Load<Jawaban>> => {
         try {
             const r = await fetch(`/api/form-kontrol/tagihan/form?${new URLSearchParams({ tanggal })}`, { credentials: "include", cache: "no-store" });
@@ -210,7 +210,7 @@ export default function FormTagihan({ tanggal, pilih, cari }: { tanggal: string;
                         rowKey={(n) => String(n.fakturId)}
                         actions={<div className="flex flex-wrap items-end gap-2">
                             <span className="fi-small fi-tnum">Sisa {rupiah(total(a, (n) => Number(n.sisa)))} · tertagih {rupiah(total(a, tertagih))} · disusun {waktuWita(f.dibuatPada)}{f.lain > 0 ? ` · ${f.lain} nota lain di luar pilihan ini` : ""}</span>
-                            {data.bolehUbah && a.some((n) => !n.kembaliPada) && <Button variant="tertiary" busy={sibuk === `ks${f.formId}`}
+                            {data.bolehUbah && pembagianTerbaca && a.some((n) => !n.kembaliPada) && <Button variant="tertiary" busy={sibuk === `ks${f.formId}`}
                                 onClick={() => void kirim(`ks${f.formId}`, { formId: f.formId, aksi: "kembali_semua", fakturIds: a.filter((n) => !n.kembaliPada).map((n) => n.fakturId) })}>Tandai semua kembali</Button>}
                             {data.bolehUbah && hariIni && <Button variant="tertiary" busy={sibuk === `l${f.formId}`}
                                 onClick={() => void kirim(`l${f.formId}`, { formId: f.formId, aksi: "lengkapi" })}>Lengkapi dari rute</Button>}

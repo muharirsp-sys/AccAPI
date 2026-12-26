@@ -179,7 +179,7 @@ export default function TagihanKunjungan({ hariIni, tujuan }: { hariIni: string;
                     {belumDibagi.slice(0, 5).map((b) => b.nama).join(", ")}{belumDibagi.length > 5 ? `, dan ${belumDibagi.length - 5} lagi` : ""}. <Button variant="tertiary" onClick={() => buka("incaso")}>Buka Pembagian Incaso</Button></MessageStrip>}
                 {bagiDibuka && bagi.data && <div hidden={bagian !== "incaso"}><PembagianIncaso bagian={bagi.data.bagian} nama={namaIncaso} bolehUbah={bagi.data.bolehUbah} muatUlang={muatBagi} /></div>}
                 {bagian !== "kasir" && tungguBagi && <p className="fi-small fi-subtle" role="status">Memuat pembagian Incaso…</p>}
-                {bagian === "form" && !tungguBagi && <FormTagihan tanggal={tanggal} pilih={pilih} cari={cari} />}
+                {bagian === "form" && !tungguBagi && <FormTagihan tanggal={tanggal} pilih={pilih} cari={cari} pembagianTerbaca={!!bagi.data} />}
                 {bagian === "kasir" && <CocokKasir tanggal={tanggal} />}
                 {bagian === "hasil" && <>
                 <div className="fi-segs" role="group" aria-label="Filter kunjungan" style={{ justifySelf: "start", flexWrap: "nowrap", overflowX: "auto", maxWidth: "100%" }}>

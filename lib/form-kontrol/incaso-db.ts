@@ -35,7 +35,7 @@ async function kenaliKode(kode: readonly string[]): Promise<Map<string, Kode>> {
     const { rows } = await db.execute(sql`SELECT x.kode AS asal, CASE WHEN EXISTS (SELECT 1 FROM sales_profile p WHERE p.sales_code = x.kode) OR EXISTS (SELECT 1 FROM accurate_employee e WHERE e.number = x.kode)
             OR EXISTS (SELECT 1 FROM jks_master j WHERE j.sales_code = x.kode) THEN 'sales'
         WHEN t.dasar OR EXISTS (SELECT 1 FROM customer c WHERE c."customerNo" = x.kode) THEN 'toko' END AS jenis, CASE WHEN t.dasar OR x.kode !~ '-.*-' THEN x.kode ELSE regexp_replace(x.kode, '-[^-]+$', '') END AS kode
-        FROM ${k} CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM jks_master j WHERE j.cust_code = x.kode) OR EXISTS (SELECT 1 FROM customer c WHERE ${KODE_DASAR} = x.kode) AS dasar) t`);
+        FROM ${k} CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM jks_master j WHERE j.cust_code = x.kode) OR EXISTS (SELECT 1 FROM customer c WHERE x.kode LIKE '%-%' AND ${KODE_DASAR} = x.kode) AS dasar) t`);
     return new Map((rows as unknown as Kode[]).filter((r) => r.jenis).map((r) => [r.asal, r.jenis === "sales" ? { ...r, kode: r.asal } : r]));
 }
 
