@@ -10,24 +10,24 @@ import { Tunggu } from "@/app/(dashboard)/pusat-barang/bersama";
 import { Button, DaftarNilai, EmptyState, FlexibleColumnLayout, KeyValues, ListItem, MessageStrip, ResponsiveTable, Section, StatusBadge } from "@/components/fiori/core";
 import { ConfirmDialog, FormField } from "@/components/fiori/interactive";
 import { rupiah } from "@/lib/laporan-harian/ui";
-import { KEADAAN, SELISIH, SUMBER, masihDitunggu, selisihTerbuka } from "@/lib/pembelian/aturan";
+import { BAWAAN, KEADAAN, SELISIH, SUMBER, masihDitunggu, perluTindakan, selisihTerbuka } from "@/lib/pembelian/aturan";
 import type { BarisRinci, LpbRinci, RinciPesanan, RingkasPesanan } from "@/lib/pembelian/db";
 import { tanggalWita } from "@/lib/tampil";
 import { CariBarangBeli, isiJumlah, satuanBesar, tindak, tulisJumlah, unduhExcel, useBeli, type Dasar, type Hak } from "./bersama";
 
 const TAMPIL = { tindak: "Perlu ditindak", tunggu: "Masih ditunggu", semua: "Semua" } as const;
 type Tampil = keyof typeof TAMPIL;
-const perlu = (r: RingkasPesanan) => r.telat > 0 || selisihTerbuka(r).length > 0 || r.keadaan === "menunggu", masuk = (r: RingkasPesanan, t: Tampil) => (t === "semua" ? true : t === "tunggu" ? masihDitunggu(r.keadaan) : perlu(r));
+const masuk = (r: RingkasPesanan, t: Tampil) => (t === "semua" ? true : t === "tunggu" ? masihDitunggu(r.keadaan) : perluTindakan(r));
 const janji = (r: RingkasPesanan) => (!masihDitunggu(r.keadaan) ? "" : r.janji ? `Janji datang ${tanggalWita(r.janji)}` : r.perkiraan ? `Perkiraan datang ${tanggalWita(r.perkiraan)}` : "Belum ada tanggal datang");
 const Lencana = ({ r }: { r: RingkasPesanan }) => <span className="flex flex-wrap gap-1">{r.telat > 0 && <StatusBadge tone="neg">{`Lewat janji ${r.telat} hari`}</StatusBadge>}{selisihTerbuka(r).length > 0 && <StatusBadge tone="neg">Berbeda</StatusBadge>}<StatusBadge tone={KEADAAN[r.keadaan].tone}>{KEADAAN[r.keadaan].label}</StatusBadge></span>;
 export default function Pesanan({ hak, kabar, jaga, id, onBuka, onBaru }: Dasar & { id: string; onBuka: (id: string) => void; onBaru: () => void }) {
-    const [load, ulang] = useBeli<{ rows: RingkasPesanan[] }>({ bagian: "pesanan" }), d = load.data, [pilih, setPilih] = useState<Tampil | null>(null), ada = d?.rows.some(perlu), tampil = pilih ?? (ada ? "tindak" : "tunggu"), rows = d?.rows.filter((r) => masuk(r, tampil)) ?? [];
+    const [load, ulang] = useBeli<{ rows: RingkasPesanan[] }>({ bagian: "pesanan" }), d = load.data, [pilih, setPilih] = useState<Tampil | null>(null), ada = d?.rows.some(perluTindakan), tampil = pilih ?? (ada ? "tindak" : "tunggu"), rows = d?.rows.filter((r) => masuk(r, tampil)) ?? [];
     const lihat = (x: string) => { if (x !== id) jaga.tanya(() => onBuka(x)); };
     const daftar = (
         <Section title="Pesanan" subtitle={d ? `${d.rows.length} pesanan` : undefined} actions={hak.catat ? <Button onClick={onBaru}>Catat pesanan</Button> : undefined}>
             <Tunggu load={load} ulang={ulang} label="Pesanan" />
             {d && (d.rows.length === 0 ? <EmptyState title="Belum ada pesanan yang dicatat" message={hak.catat ? "Buat dari Saran beli, atau catat pesanan yang sudah dikirim ke principal." : "Petugas Pembelian yang mencatatnya."} /> : <>
-                <div className="fi-sect-in"><FormField label="Tampilkan">{(a) => <select {...a} className="fi-input" value={tampil} onChange={(e) => setPilih(e.target.value as Tampil)}>{(Object.keys(TAMPIL) as Tampil[]).map((t) => <option key={t} value={t}>{TAMPIL[t]} ({d.rows.filter((r) => masuk(r, t)).length})</option>)}</select>}</FormField></div>
+                <div className="fi-sect-in"><FormField label="Tampilkan" help={tampil === "semua" ? `Pesanan yang sudah ditutup tampil ${BAWAAN.riwayatPesanan} hari sejak dipesan.` : undefined}>{(a) => <select {...a} className="fi-input" value={tampil} onChange={(e) => setPilih(e.target.value as Tampil)}>{(Object.keys(TAMPIL) as Tampil[]).map((t) => <option key={t} value={t}>{TAMPIL[t]} ({d.rows.filter((r) => masuk(r, t)).length})</option>)}</select>}</FormField></div>
                 {rows.length === 0 ? <EmptyState title="Tidak ada pesanan yang sesuai" message="Pilih Semua untuk melihat pesanan yang sudah selesai." />
                     : <ul style={POLOS}>{rows.map((r) => <li key={r.id}><ListItem nama={r.pemasok} title={`${r.divisi}, ${r.barang} barang, dipesan ${tanggalWita(r.tanggal)}`} meta={[r.nomor, janji(r)].filter(Boolean).join(", ")} current={id === r.id} badge={<Lencana r={r} />} onClick={() => lihat(r.id)} /></li>)}</ul>}</>)}
         </Section>
@@ -50,6 +50,7 @@ function Rinci({ id, hak, jaga, onUbah }: { id: string; hak: Hak; jaga: Jaga; on
                 <div className="fi-sect-in grid gap-3">
                     <Lencana r={p} />
                     <KeyValues items={[["Dipesan", `${tanggalWita(p.tanggal)} lewat ${SUMBER[p.sumber]}, dicatat ${p.oleh}`], ["Nomor dari principal", p.nomorLuar || "Belum ada"], ["Janji datang", p.janji ? tanggalWita(p.janji) : "Belum ada"], ...(p.perkiraan ? [["Perkiraan dari pengiriman sebelumnya", tanggalWita(p.perkiraan)] as [string, string]] : []), ...(p.konfirmasi ? [["Jawaban principal dicatat", p.konfirmasi] as [string, string]] : []), ...(p.catatan ? [["Catatan", p.catatan] as [string, string]] : []), ...(p.tutup ? [["Ditutup", `${p.tutup.nama}: ${p.tutup.alasan}`] as [string, string]] : [])]} align="start" />
+                    {p.keadaan === "nihil" && <MessageStrip tone="warn" title="Tidak ada lagi yang ditunggu.">Semua barangnya batal atau tidak disanggupi, dan belum ada yang datang. Tutup pesanan ini, atau perbarui jawaban principal bila tetap dikirim.</MessageStrip>}
                     {beda.length > 0 && <MessageStrip tone="warn" title="Ada yang berbeda dengan pesanan."><ul style={POLOS}>{beda.map((x) => <li key={x}>{SELISIH[x].label}. Diselesaikan {SELISIH[x].pihak}.</li>)}</ul></MessageStrip>}
                     <div className="fi-btnrow">{bisa && <Button variant={p.keadaan === "menunggu" ? "primary" : "secondary"} onClick={() => setJawab(true)}>{p.konfirmasi ? "Perbarui jawaban principal" : "Catat jawaban principal"}</Button>}
                         {bisa && <Button onClick={() => setAksi({ jenis: "tutup" })}>{masihDitunggu(p.keadaan) ? "Tutup pesanan" : beda.length ? "Tandai selisih selesai" : "Tutup pesanan"}</Button>}<Button variant="tertiary" onClick={unduh}>Unduh Excel</Button></div>
@@ -92,7 +93,7 @@ function HargaBaris({ b }: { b: BarisRinci }) {
 
 function BatalSisa({ b, p, jaga, onTutup, onJadi }: { b: BarisRinci; p: RinciPesanan["p"]; jaga: Jaga; onTutup: () => void; onJadi: () => void }) {
     const semula = isiJumlah(b.sisaN, b.rasio), [isi, setIsi] = useState<IsiJumlah>(semula), [alasan, setAlasan] = useState(""), n = totalJumlah(isi, b.rasio);
-    return <DialogIsian jaga={jaga} terisi={Boolean(alasan) || JSON.stringify(isi) !== JSON.stringify(semula)} open onClose={onTutup} title={`Batalkan sisa ${b.nama}?`} description={`Sisanya ${b.sisa}. Yang dibatalkan tidak lagi dihitung dalam perjalanan.`} confirmLabel="Batalkan sisa" cancelLabel="Kembali" tone="negative" confirmDisabled={!n ? "Isi jumlahnya" : n > b.sisaN ? "Melebihi sisa yang belum datang" : alasan.trim().length < 5 ? "Tulis alasannya, minimal 5 huruf" : undefined}
+    return <DialogIsian jaga={jaga} terisi={Boolean(alasan) || JSON.stringify(isi) !== JSON.stringify(semula)} open onClose={onTutup} title={`Batalkan sisa ${b.nama}?`} description={`Sisanya ${b.sisa}. Yang dibatalkan tidak lagi dihitung dalam perjalanan. Bila PO-nya sudah ada di Accurate, tutup juga di sana.`} confirmLabel="Batalkan sisa" cancelLabel="Kembali" tone="negative" confirmDisabled={!n ? "Isi jumlahnya" : n > b.sisaN ? "Melebihi sisa yang belum datang" : alasan.trim().length < 5 ? "Tulis alasannya, minimal 5 huruf" : undefined}
         onConfirm={async () => { await tindak("batal_sisa", { id: p.id, versi: p.versi, baris: b.baris, jumlah: n, alasan }); onJadi(); }}>
         <JumlahSatuan label="Jumlah yang dibatalkan" rasio={b.rasio} isi={isi} onUbah={setIsi} required />
         <FormField label="Alasan" required>{(a) => <input {...a} className="fi-input" maxLength={300} value={alasan} onChange={(e) => setAlasan(e.target.value)} />}</FormField>
@@ -100,7 +101,7 @@ function BatalSisa({ b, p, jaga, onTutup, onJadi }: { b: BarisRinci; p: RinciPes
 }
 function Tutup({ p, sisa, jaga, onTutup, onJadi }: { p: RinciPesanan["p"]; sisa: boolean; jaga: Jaga; onTutup: () => void; onJadi: () => void }) {
     const [alasan, setAlasan] = useState("");
-    return <DialogIsian jaga={jaga} terisi={Boolean(alasan)} open onClose={onTutup} title={`Tutup pesanan ${p.nomor}?`} description={`${sisa ? "Sisa yang belum datang tidak lagi ditunggu. " : ""}Pesanan yang ditutup tidak bisa dibuka lagi.`} confirmLabel="Tutup pesanan" cancelLabel="Kembali" tone="negative" confirmDisabled={alasan.trim().length < 5 ? "Tulis alasannya, minimal 5 huruf" : undefined}
+    return <DialogIsian jaga={jaga} terisi={Boolean(alasan)} open onClose={onTutup} title={`Tutup pesanan ${p.nomor}?`} description={`${sisa ? "Sisa yang belum datang tidak lagi ditunggu. Bila PO-nya sudah ada di Accurate, tutup juga di sana. " : ""}Pesanan yang ditutup tidak bisa dibuka lagi.`} confirmLabel="Tutup pesanan" cancelLabel="Kembali" tone="negative" confirmDisabled={alasan.trim().length < 5 ? "Tulis alasannya, minimal 5 huruf" : undefined}
         onConfirm={async () => { await tindak("tutup", { id: p.id, versi: p.versi, alasan }); onJadi(); }}>
         <FormField label={selisihTerbuka(p).length ? "Penyelesaian selisihnya" : "Alasan"} required>{(a) => <input {...a} className="fi-input" maxLength={300} value={alasan} onChange={(e) => setAlasan(e.target.value)} />}</FormField>
     </DialogIsian>;
@@ -108,7 +109,7 @@ function Tutup({ p, sisa, jaga, onTutup, onJadi }: { p: RinciPesanan["p"]; sisa:
 
 /** Yang disanggupi principal per barang (Q457, Q463). Yang tidak dikirim diisi 0. */
 function FormJawaban({ d, jaga, onBatal, onJadi }: { d: RinciPesanan; jaga: Jaga; onBatal: () => void; onJadi: () => void }) {
-    const { p } = d, semula = d.baris.map((b) => ({ isi: isiJumlah(b.dikonfirmasiN ?? b.dipesanN, b.rasio), ganti: b.ganti })), [baris, setBaris] = useState(semula), [janjiBaru, setJanji] = useState(p.janji ?? ""), [nomorLuar, setNomor] = useState(p.nomorLuar), [cari, setCari] = useState<number | null>(null), [sibuk, setSibuk] = useState(false), [salah, setSalah] = useState("");
+    const { p } = d, semula = d.baris.map((b) => ({ isi: isiJumlah(b.harapN, b.rasio), ganti: b.ganti })), [baris, setBaris] = useState(semula), [janjiBaru, setJanji] = useState(p.janji ?? ""), [nomorLuar, setNomor] = useState(p.nomorLuar), [cari, setCari] = useState<number | null>(null), [sibuk, setSibuk] = useState(false), [salah, setSalah] = useState("");
     useIsian(jaga, JSON.stringify(baris) !== JSON.stringify(semula) || janjiBaru !== (p.janji ?? "") || nomorLuar !== p.nomorLuar);
     const jumlah = baris.map((x, i) => totalJumlah(x.isi, d.baris[i].rasio)), kosong = jumlah.findIndex((n) => n === null), kurang = kosong >= 0 ? `Isi jumlah ${d.baris[kosong].nama}, atau 0 bila tidak dikirim` : undefined;
     const ubah = (i: number, x: Partial<(typeof baris)[number]>) => setBaris((b) => b.map((y, j) => (j === i ? { ...y, ...x } : y)));
@@ -117,12 +118,12 @@ function FormJawaban({ d, jaga, onBatal, onJadi }: { d: RinciPesanan; jaga: Jaga
         try { await tindak("konfirmasi", { id: p.id, versi: p.versi, janji: janjiBaru, nomorLuar, baris: baris.map((x, i) => ({ baris: d.baris[i].baris, dikonfirmasi: jumlah[i], ganti: x.ganti?.no ?? "" })) }); jaga.isian(false); onJadi(); } catch (e) { setSalah(pesan(e)); setSibuk(false); }
     }
     return (
-        <Section title={`Jawaban principal untuk ${p.nomor}`} subtitle="Jumlah yang dipesan tetap tersimpan">
+        <Section title={`Jawaban principal untuk ${p.nomor}`} subtitle="Isi seluruh jumlah yang akan dikirim, termasuk yang sudah datang">
             <div className="fi-sect-in grid gap-3">
                 <Isian><FormField label="Tanggal janji datang">{(a) => <input {...a} type="date" className="fi-input" min={p.tanggal} value={janjiBaru} onChange={(e) => setJanji(e.target.value)} />}</FormField>
                     <FormField label="Nomor dari principal">{(a) => <input {...a} className="fi-input" maxLength={80} value={nomorLuar} onChange={(e) => setNomor(e.target.value)} />}</FormField></Isian>
                 <ul aria-label="Barang yang dijawab" style={POLOS}>{d.baris.map((b, i) => <li key={b.baris} className="grid gap-2" style={GARIS}>
-                    <JumlahSatuan label={`${b.nama}, disanggupi`} rasio={b.rasio} isi={baris[i].isi} onUbah={(isi) => ubah(i, { isi })} help={`Dipesan ${tulisJumlah(b.dipesanN, b.rasio)}.`} required />
+                    <JumlahSatuan label={`${b.nama}, disanggupi`} rasio={b.rasio} isi={baris[i].isi} onUbah={(isi) => ubah(i, { isi })} help={`Dipesan ${tulisJumlah(b.dipesanN, b.rasio)}${b.dibatalkan ? `, sudah dibatalkan ${b.dibatalkan}` : ""}${b.lpb ? `, sudah datang ${b.lpb}` : ""}.`} required />
                     {cari === i ? <CariBarangBeli divisi={p.divisi} nilai={null} label="Barang penggantinya" onUbah={(x) => { if (x) { ubah(i, { ganti: { no: x.no, nama: x.nama } }); setCari(null); } }} />
                         : <span className="fi-btnrow">{baris[i].ganti ? <><span>Diganti <b>{baris[i].ganti!.nama}</b></span><Button variant="tertiary" onClick={() => ubah(i, { ganti: null })}>Tidak jadi diganti</Button></> : <Button variant="tertiary" onClick={() => setCari(i)}>Diganti barang lain</Button>}</span>}
                 </li>)}</ul>

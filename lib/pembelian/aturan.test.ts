@@ -73,7 +73,7 @@ test("kelebihan, barang pengganti, barang yang tidak dipesan, dan harga naik ter
 test("jumlah yang disanggupi principal, pembatalan, dan penutupan mengurangi yang ditunggu", () => {
     const kosong = alokasikan([], [], new Map()), n = (x: Partial<PesananIni["baris"][number]>, s: Partial<PesananIni> = {}) => nilaiPesanan(pesanan("1", "2026-12-01", [x], s), kosong, false, "2026-12-20");
     assert.equal(n({ dikonfirmasi: 60, dibatalkan: 10 }).baris[0].sisa, 50);
-    assert.equal(n({ dikonfirmasi: 0 }).keadaan, "lengkap");
+    assert.deepEqual([n({ dikonfirmasi: 0 }).keadaan, n({ dibatalkan: 100 }).keadaan], ["nihil", "nihil"], "yang tidak pernah datang tidak disebut sudah datang semua");
     assert.equal(n({}, { status: "selesai", tutup: "2026-12-15" }).baris[0].sisa, 0);
     const tutup = pesanan("1", "2026-12-01", [{}], { status: "selesai", tutup: "2026-12-10" });
     assert.deepEqual(alokasikan([tutup], [lpb(1, "2026-12-12", "A", 5)], new Map()).lepas.length, 1, "LPB sesudah pesanan ditutup bukan miliknya");
@@ -110,4 +110,6 @@ test("isian pesanan, konfirmasi, dan aturan ditolak dengan sebabnya", () => {
 test("tempelan Excel: kode, nama, jumlah, satuan", () => {
     assert.deepEqual(uraiTempelan("A1\tSabun 100 g\t1.200\tPCS\nB2\t10 krt\n\nC3\t2,5\nD4\tTanpa angka\n").baris, [{ kode: "A1", jumlah: 1200, satuan: "PCS" }, { kode: "B2", jumlah: 10, satuan: "KRT" }, { kode: "C3", jumlah: 2.5, satuan: "" }]);
     assert.deepEqual(uraiTempelan("D4\tTanpa angka").gagal, ["D4\tTanpa angka"]);
+    const u = uraiTempelan("A1\tSabun\t10\tKRT\t120.000\nA1\t10\t120.000\nA1\t5 KRT\t2 PCS");
+    assert.deepEqual([u.baris, u.gagal.length], [[{ kode: "A1", jumlah: 10, satuan: "KRT" }], 2], "kolom harga tidak pernah dibaca sebagai jumlah");
 });

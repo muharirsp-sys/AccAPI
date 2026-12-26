@@ -12,17 +12,17 @@ import { bulat, id, jumlah, tanggal, teks, type Tone } from "../gudang/aturan";
 export const IZIN_BELI = { lihat: "pembelian.lihat", catat: "pembelian.catat", atur: "pembelian.atur", harga: "pembelian.harga" } as const;
 export const IZIN_BELI_SEMUA: readonly string[] = Object.values(IZIN_BELI);
 
-/** `kebutuhan` = hari ke depan yang ditutup satu kali beli (Q444). `lebih` = stok sesudah dibeli cukup lebih lama dari ini (sama dengan batas menumpuk di Gudang). `po` = PO Accurate yang belum selesai lebih tua dari ini tidak lagi dianggap dalam perjalanan. */
-export const BAWAAN = { kebutuhan: 30, pengamanMaks: 30, lebih: 180, po: 45, riwayatDatang: 3, hargaBeda: 0.005 } as const;
-export const MAKS_BARIS = 300;
+/** `kebutuhan` = hari ke depan yang ditutup satu kali beli (Q444). `lebih` = stok sesudah dibeli cukup lebih lama dari ini (sama dengan batas menumpuk di Gudang). `po` = PO Accurate yang belum selesai lebih tua dari ini tidak lagi dianggap dalam perjalanan. `riwayatPesanan` = pesanan yang sudah ditutup tampil selama ini. */
+export const BAWAAN = { kebutuhan: 30, pengamanMaks: 30, lebih: 180, po: 45, riwayatDatang: 3, hargaBeda: 0.005, riwayatPesanan: 180 } as const;
+export const MAKS_BARIS = 1000;
 
 export const SUMBER = { portal: "Portal principal", aplikasi: "Aplikasi principal", email: "Email", excel: "Excel", wa: "WhatsApp", lain: "Cara lain" } as const;
 export type Sumber = keyof typeof SUMBER;
 export type StatusPesanan = "dipesan" | "dikonfirmasi" | "selesai" | "batal";
-export type Keadaan = "menunggu" | "dikonfirmasi" | "sebagian" | "lengkap" | "ditutup" | "batal";
+export type Keadaan = "menunggu" | "dikonfirmasi" | "sebagian" | "lengkap" | /** Semua sisanya dibatalkan atau tidak disanggupi, dan belum pernah ada yang datang. */ "nihil" | "ditutup" | "batal";
 export const KEADAAN: Record<Keadaan, { label: string; tone: Tone }> = {
     menunggu: { label: "Menunggu konfirmasi", tone: "warn" }, dikonfirmasi: { label: "Dikonfirmasi, belum datang", tone: "info" }, sebagian: { label: "Datang sebagian", tone: "warn" },
-    lengkap: { label: "Sudah datang semua", tone: "pos" }, ditutup: { label: "Ditutup", tone: "neu" }, batal: { label: "Batal", tone: "neu" },
+    lengkap: { label: "Sudah datang semua", tone: "pos" }, nihil: { label: "Tidak ada yang dikirim", tone: "warn" }, ditutup: { label: "Ditutup", tone: "neu" }, batal: { label: "Batal", tone: "neu" },
 };
 /** Masih ada yang ditunggu. */
 export const masihDitunggu = (k: Keadaan) => k === "menunggu" || k === "dikonfirmasi" || k === "sebagian";
@@ -156,6 +156,8 @@ export type NilaiBaris = { baris: number; harap: number; diterima: number; sisa:
 export type NilaiPesanan = { keadaan: Keadaan; telat: number; baris: NilaiBaris[]; selisih: JenisSelisih[] };
 /** Yang masih perlu diselesaikan orang; pesanan yang sudah ditutup beralasan tidak ditanyakan lagi. */
 export const selisihTerbuka = (n: Pick<NilaiPesanan, "keadaan" | "selisih">): JenisSelisih[] => (n.keadaan === "ditutup" || n.keadaan === "batal" ? [] : n.selisih);
+/** Pesanan yang menunggu dikerjakan orang. */
+export const perluTindakan = (r: Pick<NilaiPesanan, "keadaan" | "telat" | "selisih">) => r.telat > 0 || selisihTerbuka(r).length > 0 || r.keadaan === "menunggu" || r.keadaan === "nihil";
 export const hargaRata = (l: readonly Pick<BarisLpbBeli, "jumlah" | "harga">[]) => { const x = l.filter((y) => (y.harga ?? 0) > 0), n = x.reduce((t, y) => t + y.jumlah, 0); return n > 0 ? bulat(x.reduce((t, y) => t + y.jumlah * y.harga!, 0) / n) : null; };
 /** `gudangBeda` = ada barang datang dari LPB pesanan ini yang hitungannya berbeda dan belum diselesaikan. */
 export function nilaiPesanan(p: PesananIni, pasangan: Pasangan, gudangBeda: boolean, hariIni: string): NilaiPesanan {
@@ -164,7 +166,7 @@ export function nilaiPesanan(p: PesananIni, pasangan: Pasangan, gudangBeda: bool
         return { baris: b.baris, harap, diterima, sisa: p.status === "selesai" || p.status === "batal" ? 0 : Math.max(0, bulat(harap - diterima)), lebih: Math.max(0, bulat(diterima - bonus - harap)), bonus, hargaLpb, hargaNaik: b.harga !== null && b.harga > 0 && hargaLpb !== null && hargaLpb > b.harga * (1 + BAWAAN.hargaBeda) };
     });
     const ada = baris.some((b) => b.diterima > 0), habis = baris.every((b) => b.sisa === 0);
-    const keadaan: Keadaan = p.status === "batal" ? "batal" : p.status === "selesai" ? "ditutup" : habis ? "lengkap" : ada ? "sebagian" : p.status === "dikonfirmasi" ? "dikonfirmasi" : "menunggu";
+    const keadaan: Keadaan = p.status === "batal" ? "batal" : p.status === "selesai" ? "ditutup" : habis ? (ada ? "lengkap" : "nihil") : ada ? "sebagian" : p.status === "dikonfirmasi" ? "dikonfirmasi" : "menunggu";
     const selisih: JenisSelisih[] = [];
     if (baris.some((b) => b.lebih > 0)) selisih.push("lebih");
     if (baris.some((b) => b.hargaNaik)) selisih.push("harga");
@@ -249,14 +251,14 @@ export function uraiAturanBeli(v: unknown): { isi: AturanBeli } | { error: strin
 }
 
 export type BarisTempel = { kode: string; jumlah: number; satuan: string };
-/** Tempelan dari Excel: kode, lalu (nama), jumlah, dan satuan. Angka terakhir di baris itu jumlahnya; "10 KRT" dalam satu kotak juga dikenal. */
+/** Tempelan dari Excel: kode, lalu (nama), jumlah, dan satuan; "10 KRT" dalam satu kotak juga dikenal. Kolom angka lain (harga, nilai) tidak ditebak: jumlahnya harus satu-satunya angka yang bersatuan, atau satu-satunya angka di baris itu. */
 export function uraiTempelan(isi: string): { baris: BarisTempel[]; gagal: string[] } {
     const baris: BarisTempel[] = [], gagal: string[] = [];
     for (const l of isi.split(/\r?\n/)) {
         const k = l.split(/\t|;/).map((x) => x.replace(/\s+/g, " ").trim());
         if (k.every((x) => !x)) continue;
-        const letak = k.findLastIndex((x, i) => i > 0 && /^[\d.,]+( ?[a-z]+)?$/i.test(x) && /\d/.test(x)), m = letak > 0 ? /^([\d.,]+) ?([a-z]*)$/i.exec(k[letak]) : null;
-        const n = m ? (/^\d+,\d+$/.test(m[1]) ? Number(m[1].replace(",", ".")) : parseLocaleNumber(m[1])) : NaN, satuan = (m?.[2] || k[letak + 1] || "").toUpperCase();
+        const angka = k.flatMap((x, i) => { const y = i > 0 && /\d/.test(x) ? /^([\d.,]+) ?([a-z]*)$/i.exec(x) : null; return y ? [{ i, y, satuan: y[2] || (/^[a-z]+$/i.test(k[i + 1] ?? "") ? k[i + 1] : "") }] : []; }), bersatuan = angka.filter((x) => x.satuan), pas = bersatuan.length ? bersatuan : angka, m = pas.length === 1 ? pas[0].y : null;
+        const n = m ? (/^\d+,\d+$/.test(m[1]) ? Number(m[1].replace(",", ".")) : parseLocaleNumber(m[1])) : NaN, satuan = m ? pas[0].satuan.toUpperCase() : "";
         if (!k[0] || !(n > 0)) { gagal.push(l.trim().slice(0, 80)); continue; }
         baris.push({ kode: k[0], jumlah: n, satuan });
     }

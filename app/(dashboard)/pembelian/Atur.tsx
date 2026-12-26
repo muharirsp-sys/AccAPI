@@ -17,7 +17,7 @@ import { CariBarangBeli, angka, tindak, useBeli, type Dasar, type PilihanBeli } 
 type Baris = AturanBeli & { nama: string; diubahNama: string };
 const JENIS: Record<JenisAturan, string> = { divisi: "Divisi", pemasok: "Pemasok", barang: "Barang" };
 const uraian = (a: AturanBeli) => [a.berhenti && `Tidak dibeli lagi: ${a.alasan}`, a.kebutuhanHari !== null && `kebutuhan ${a.kebutuhanHari} hari`, a.pengamanHari !== null && `stok pengaman ${a.pengamanHari} hari`, a.kirimHari !== null && `lama kirim ${a.kirimHari} hari`, a.minimum !== null && `minimum ${angka(a.minimum, 4)}`, a.kelipatan !== null && `kelipatan ${angka(a.kelipatan, 4)}`, a.minimumNilai !== null && `minimum pesanan ${rupiah(a.minimumNilai)}`, a.bandingItemNo && `memakai ${a.bandingPersen}% penjualan ${a.bandingItemNo}`].filter(Boolean).join(", ") || "Mengikuti aturan umum";
-export default function Atur({ kabar, jaga }: Dasar) {
+export default function Atur({ hak, kabar, jaga }: Dasar) {
     const [load, ulang] = useBeli<{ rows: Baris[] }>({ bagian: "aturan" }), [pilihan] = useBeli<PilihanBeli>({ bagian: "pilihan" }), [ubah, setUbah] = useState<Partial<Baris> | null>(null), d = load.data;
     return (
         <div className="grid gap-4">
@@ -27,12 +27,12 @@ export default function Atur({ kabar, jaga }: Dasar) {
                     : <ul style={POLOS}>{d.rows.map((r) => <li key={`${r.jenis}|${r.kode}`}><ListItem nama={r.nama} title={uraian(r)} meta={`${JENIS[r.jenis]}${r.jenis === "barang" ? ` ${r.kode}` : ""}, diubah ${r.diubahNama}`} onClick={() => setUbah(r)} /></li>)}</ul>)}
             </Section>
             <Pengaman divisi={pilihan.data?.divisi ?? []} kabar={(t) => { ulang(); kabar(t); }} />
-            {ubah && pilihan.data && <FormAturan awal={ubah} p={pilihan.data} jaga={jaga} onTutup={() => setUbah(null)} onJadi={(n) => { setUbah(null); ulang(); kabar(`Aturan ${n} tersimpan.`); }} />}
+            {ubah && pilihan.data && <FormAturan awal={ubah} p={pilihan.data} harga={hak.harga} jaga={jaga} onTutup={() => setUbah(null)} onJadi={(n) => { setUbah(null); ulang(); kabar(`Aturan ${n} tersimpan.`); }} />}
         </div>
     );
 }
 const teks = (n: number | null | undefined) => (n == null ? "" : keIsian(n));
-function FormAturan({ awal, p, jaga, onTutup, onJadi }: { awal: Partial<Baris>; p: PilihanBeli; jaga: Jaga; onTutup: () => void; onJadi: (nama: string) => void }) {
+function FormAturan({ awal, p, harga, jaga, onTutup, onJadi }: { awal: Partial<Baris>; p: PilihanBeli; harga: boolean; jaga: Jaga; onTutup: () => void; onJadi: (nama: string) => void }) {
     const semula = { jenis: awal.jenis ?? "divisi" as JenisAturan, kode: awal.kode ?? "", nama: awal.nama ?? "", kebutuhanHari: teks(awal.kebutuhanHari), pengamanHari: teks(awal.pengamanHari), kirimHari: teks(awal.kirimHari), minimum: teks(awal.minimum), kelipatan: teks(awal.kelipatan), minimumNilai: teks(awal.minimumNilai), berhenti: awal.berhenti ?? false, alasan: awal.alasan ?? "", banding: awal.bandingItemNo ? { no: awal.bandingItemNo, nama: awal.bandingItemNo } : null, bandingPersen: teks(awal.bandingPersen) };
     const [f, setF] = useState(semula), barang = f.jenis === "barang", tetap = Boolean(awal.kode), angkaKe = (t: string) => (t.trim() ? angkaIsian(t) ?? NaN : null), salah = [f.kebutuhanHari, f.pengamanHari, f.kirimHari, f.minimum, f.kelipatan, f.minimumNilai, f.bandingPersen].some((x) => Number.isNaN(angkaKe(x)));
     const isian = (k: "kebutuhanHari" | "pengamanHari" | "kirimHari" | "minimum" | "kelipatan" | "minimumNilai" | "bandingPersen", label: string, help?: string) => <FormField label={label} help={help}>{(a) => <input {...a} inputMode="decimal" autoComplete="off" className="fi-input" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} />}</FormField>;
@@ -43,7 +43,7 @@ function FormAturan({ awal, p, jaga, onTutup, onJadi }: { awal: Partial<Baris>; 
                 {!barang && <FormField label={JENIS[f.jenis]} required>{(a) => <select {...a} className="fi-input" value={f.kode} onChange={(e) => setF({ ...f, kode: e.target.value, nama: e.target.value })}><option value="">Pilih {JENIS[f.jenis].toLowerCase()}</option>{(f.jenis === "divisi" ? p.divisi : [...new Set(p.pemasok.map((x) => x.pemasok))].sort()).map((x) => <option key={x}>{x}</option>)}</select>}</FormField>}</Isian>}
             {!tetap && barang && <CariBarangBeli divisi="" nilai={f.kode ? { no: f.kode, nama: f.nama } : null} onUbah={(b) => setF({ ...f, kode: b?.no ?? "", nama: b?.nama ?? "" })} />}
             <Isian>{isian("kebutuhanHari", "Masa kebutuhan (hari)", `Umum: ${BAWAAN.kebutuhan} hari.`)}{isian("pengamanHari", "Stok pengaman (hari)")}{isian("kirimHari", "Lama kirim (hari)", "Dari pesan sampai barang datang.")}
-                {!barang && isian("minimumNilai", "Minimum satu pesanan (Rp)", "Sebelum PPN.")}{barang && isian("minimum", "Minimum pesan", "Dalam satuan terkecil.")}{barang && isian("kelipatan", "Kelipatan pesan", "Dalam satuan terkecil. Umum: isi satuan terbesar.")}</Isian>
+                {!barang && harga && isian("minimumNilai", "Minimum satu pesanan (Rp)", "Sebelum PPN.")}{barang && isian("minimum", "Minimum pesan", "Dalam satuan terkecil.")}{barang && isian("kelipatan", "Kelipatan pesan", "Dalam satuan terkecil. Umum: isi satuan terbesar.")}</Isian>
             {barang && <><label className="fi-check"><input type="checkbox" checked={f.berhenti} onChange={(e) => setF({ ...f, berhenti: e.target.checked })} /> Tidak dibeli lagi</label>
                 {f.berhenti && <FormField label="Alasannya" required>{(a) => <input {...a} className="fi-input" maxLength={200} value={f.alasan} onChange={(e) => setF({ ...f, alasan: e.target.value })} />}</FormField>}
                 <CariBarangBeli divisi="" label="Barang pembanding untuk barang baru" nilai={f.banding} onUbah={(b) => setF({ ...f, banding: b && { no: b.no, nama: b.nama } })} />

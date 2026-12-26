@@ -15,7 +15,7 @@ const ROWS = [s("CTH-1", "SABUN MANDI CAIR AROMA LAVENDER ISI ULANG 450 ML CONTO
 const TUGAS: TugasBeli[] = [{ kunci: "telat", judul: "Lewat tanggal janji", ket: "Tanyakan ke principal, lalu perbarui tanggalnya atau batalkan sisanya.", jumlah: 1, mendesak: true, bagian: "pesanan" }];
 const DIVISI: RingkasDivisi[] = [{ divisi: "DIVISI A", beli: 3, kosong: 1, hampir: 0, nilai: 192_000 }, { divisi: "DIVISI B", beli: 1, kosong: 0, hampir: 2, nilai: 50_000 }];
 const PESAN: RingkasPesanan = { id: U(1), nomor: "BL-2612-0001", divisi: "DIVISI A", pemasok: "PT PEMASOK SATU", sumber: "portal", nomorLuar: "", tanggal: HARI, janji: "2026-12-01", perkiraan: null, keadaan: "sebagian", telat: 25, selisih: ["lebih", "harga"], barang: 2, barangSisa: 1, oleh: "PETUGAS CONTOH" };
-const b = (baris: number, nama: string, x: Partial<BarisRinci>): BarisRinci => ({ baris, itemNo: `CTH-${baris}`, nama, ganti: null, rasio: RASIO, saran: "2 KRT", dipesan: "2 KRT", dipesanN: 48, dikonfirmasiN: null, dikonfirmasi: null, dibatalkan: "", gudang: null, lpb: "", bonus: "", sisa: "2 KRT", sisaN: 48, lebih: "", harga: 1000, hargaLpb: null, hargaNaik: false, keadaan: "tunggu", ...x });
+const b = (baris: number, nama: string, x: Partial<BarisRinci>): BarisRinci => ({ baris, itemNo: `CTH-${baris}`, nama, ganti: null, rasio: RASIO, saran: "2 KRT", dipesan: "2 KRT", dipesanN: 48, harapN: 48, dikonfirmasi: null, dibatalkan: "", gudang: null, lpb: "", bonus: "", sisa: "2 KRT", sisaN: 48, lebih: "", harga: 1000, hargaLpb: null, hargaNaik: false, keadaan: "tunggu", ...x });
 const RINCI: RinciPesanan = { p: { ...PESAN, catatan: "", versi: "v1", konfirmasi: null, tutup: null }, baris: [b(1, "SABUN CONTOH", { lpb: "2 KRT 6 PCS", lebih: "6 PCS", sisa: "", sisaN: 0, hargaLpb: 1100, hargaNaik: true, keadaan: "beda", gudang: "2 KRT 5 PCS" }), b(2, "SAMPO CONTOH", {})], lpb: [{ lpbId: 9, nomor: "LPB/9", tanggal: HARI, ditentukan: false, gudang: "beda", barang: 1 }], lain: [], nilai: { sesuai: 0, periksa: 59_400 }, calon: [] };
 const HARGA: BarisHarga[] = [{ itemNo: "CTH-1", nama: "SABUN CONTOH", divisi: "DIVISI A", nomor: "LPB/9", tanggal: HARI, satuan: "KRT", lama: 24_000, baru: 26_400, persen: 0.1, marginLama: 0.2, marginBaru: 0.12 }];
 const PO: BarisDaftarPo[] = [{ id: 1, nomor: "PO.2026.08.00001", tanggal: "2026-08-01", umur: 147, pemasok: "PT PEMASOK SATU", keterangan: "", kelompok: "lama", barang: [{ itemNo: "CTH-1", nama: "SABUN CONTOH", jumlah: 48, sisa: 48 }] }];
@@ -53,6 +53,23 @@ test("saran: dari divisi yang kosong, diubah, disesuaikan, lalu menjadi satu pes
     const simpan = main.getByRole("button", { name: "Simpan pesanan" }); await expect(simpan).toHaveAttribute("title", "Pilih cara pesanan dikirim"); await main.getByLabel(/^Dikirim lewat/).selectOption("portal"); await potret(page, "catat"); await rapi(page); await simpan.click();
     await expect(main.getByText("Pesanan BL-2612-0001 tersimpan.")).toBeVisible(); await expect(page).toHaveURL(new RegExp(`bagian=pesanan&id=${(kirim.at(-1)!.isi as { id: string }).id}`));
     expect(kirim.at(-1)).toEqual({ aksi: "pesanan", isi: expect.objectContaining({ id: UUID, divisi: "DIVISI A", pemasok: "PT PEMASOK SATU", sumber: "portal", tanggal: HARI, baris: [expect.objectContaining({ itemNo: "CTH-1", dipesan: 96, saran: 96, harga: 1000 }), expect.objectContaining({ itemNo: "CTH-2", dipesan: 72, saran: 48, harga: 1000 })] }) });
+});
+
+test("saran: ubahan tidak hilang saat formulir dibatalkan, yang tidak tampil disebutkan, dan barang tanpa pemasok tidak menghalangi", async ({ page }) => {
+    await mock(page, {}, { rows: [ROWS[0], ROWS[1], { ...ROWS[2], pemasok: "" }, ROWS[3]] }); await page.setViewportSize({ width: 1366, height: 900 }); await page.goto("/pembelian?bagian=saran&divisi=DIVISI%20A", NAV);
+    const main = page.locator("main"), pesan = main.getByRole("textbox", { name: /^Pesan SAMPO CONTOH/ }), catat = main.getByRole("button", { name: "Catat sebagai pesanan" });
+    await expect(main.getByText(/1 barang belum pernah ada di LPB, pastikan PT PEMASOK SATU memang menjualnya/)).toBeVisible(NAV); await expect(catat).toBeEnabled();
+    await pesan.fill("5"); await main.getByLabel("Cari barang").fill("SABUN"); await expect(pesan).toHaveCount(0); await expect(main.getByText("2 di antaranya tidak tampil dengan pilihan di atas.")).toBeVisible(); await potret(page, "saran-tidak-tampil");
+    await main.getByRole("button", { name: "Tampilkan yang akan dipesan" }).click(); await expect(pesan).toHaveValue("5"); await expect(main.getByText(/di antaranya tidak tampil/)).toHaveCount(0); await expect(main.getByText("KOPI CONTOH")).toHaveCount(0);
+    await pesan.fill(""); await expect(pesan).toBeVisible(); await pesan.fill("5");
+    await catat.click(); await expect(main.getByLabel(/^Pemasok/)).toHaveValue("PT PEMASOK SATU"); const jumlah = main.getByLabel("SAMPO CONTOH, KRT"); await expect(jumlah).toHaveValue("5");
+    await main.getByLabel("Tambah barang").fill("SAMPO"); await main.getByRole("button", { name: "Cari", exact: true }).click(); await main.getByRole("list", { name: "Barang yang ditemukan" }).getByRole("button", { name: /SAMPO CONTOH/ }).click(); await expect(jumlah).toHaveValue("5");
+    await main.getByRole("button", { name: "Batal", exact: true }).click(); await page.getByRole("dialog").getByRole("button", { name: "Tinggalkan" }).click(); await expect(pesan).toHaveValue("5");
+});
+test("saran: minimum satu pemasok tidak menambah barang pemasok lain", async ({ page }) => {
+    await mock(page, {}, { rows: [ROWS[0], ROWS[1], { ...ROWS[2], harga: 1000, habisHari: 1 }] }); await page.setViewportSize({ width: 1366, height: 900 }); await page.goto("/pembelian?bagian=saran&divisi=DIVISI%20A", NAV);
+    const main = page.locator("main"), teh = main.getByRole("textbox", { name: /^Pesan TEH CONTOH/ }); await teh.fill("", NAV);
+    await main.getByRole("button", { name: "Tambah barang yang paling cepat habis" }).click(); await expect(main.getByText(/Jumlah ditambah sampai minimum/)).toBeVisible(); await expect(teh).toHaveValue(""); await expect(main.getByRole("button", { name: "Catat sebagai pesanan" })).toBeEnabled();
 });
 
 test("pesanan: selisih menyebut siapa yang menyelesaikan, jawaban principal, batalkan sisa, dan tutup beralasan", async ({ page }) => {

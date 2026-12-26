@@ -13,7 +13,7 @@ import { muatPetaOrang } from "@/lib/kasir/hari";
 import { orangDariSalesmanId } from "@/lib/kasir/rekonsiliasi";
 import { masalahKeluhan, TERBUKA } from "@/lib/keluhan/aturan";
 import { SELISIH, selisihTerbuka } from "@/lib/pembelian/aturan";
-import { muatSemua } from "@/lib/pembelian/db";
+import { lpbPesanan, muatSemua } from "@/lib/pembelian/db";
 import { insidenPeriode } from "@/lib/pemulihan/db";
 import { invoiceKey } from "@/lib/principal-invoice";
 import type { Jenis, Masalah } from "./aturan";
@@ -141,7 +141,8 @@ const keluhanTerbuka = async (): Promise<Bacaan> => ({ masalah: masalahKeluhan(a
 /** Pesanan yang berbeda dengan LPB-nya, satu kasus per pesanan (Q460-Q462); beres bila datanya sudah cocok atau pesanannya ditutup beralasan. Barang datang tanpa pesanan yang hitungannya berbeda ikut di sini. */
 async function selisihBeli(hariIni: string): Promise<Bacaan> {
     const [s, { rows }] = await Promise.all([muatSemua(hariIni), db.execute(sql`SELECT id, divisi, tanggal::text AS tanggal, lpb_id::float8 AS "lpbId", coalesce(nullif(lpb_no, ''), nullif(surat_jalan, ''), 'tanpa nomor') AS nomor FROM gudang_datang WHERE status = 'beda' ORDER BY tanggal, id`)]);
-    const milik = new Set([...s.pasangan.baris.values(), ...s.pasangan.lain.values()].flat().map((l) => l.lpbId));
+    // Hitungan gudang yang berbeda tidak pernah hilang dari daftar: ikut kasus pesanannya selama masih terbuka, selain itu menjadi kasus barang datangnya sendiri.
+    const milik = new Set(s.pesanan.flatMap((p) => (selisihTerbuka(s.nilai.get(p.id)!).includes("gudang") ? lpbPesanan(p, s.pasangan) : [])));
     return { masalah: [
         ...s.pesanan.flatMap((p): Masalah[] => { const beda = selisihTerbuka(s.nilai.get(p.id)!); return beda.length ? [{ kunci: p.id, judul: `Pesanan ${p.nomor} ke ${p.kepala.pemasok} berbeda dengan yang datang`, divisi: "pembelian", principal: p.kepala.divisi, dasar: "normal",
             dokumen: beda.map((j) => ({ ref: `${p.nomor}|${j}`, label: SELISIH[j].label, rincian: `Diselesaikan ${SELISIH[j].pihak}.`, tautan: `/pembelian?bagian=pesanan&id=${p.id}` })) }] : []; }),

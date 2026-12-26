@@ -16,7 +16,7 @@ export const runtime = "nodejs";
 type Obj = Record<string, unknown>;
 const galat = (status: number, error: string) => NextResponse.json({ error }, { status });
 const jawab = (h: object) => { const g = (h as { galat?: { status: number; error: string } }).galat; return g ? galat(g.status, g.error) : NextResponse.json({ ok: true, ...h }); };
-const HARGA = "Harga beli hanya untuk yang diberi izin melihatnya.";
+const HARGA = "Harga beli hanya untuk yang diberi izin melihatnya.", CATAT = "Mencatat pesanan hanya untuk petugas Pembelian.", ATUR = "Tindakan ini hanya untuk Kepala Pembelian.";
 
 type Masuk = { response: Response; a?: undefined } | { response?: undefined; a: Aktor };
 async function masuk(req: Request): Promise<Masuk> {
@@ -42,7 +42,7 @@ export async function GET(req: Request) {
             case "pesanan": return jawab(await daftarPesanan(hariIni, a));
             case "pesanan_rinci": return id(q.get("id")) ? jawab(await rinciPesanan(id(q.get("id")), hariIni, a)) : galat(400, "Alamatnya tidak dikenal.");
             case "po": return jawab(await daftarPo(hariIni));
-            case "aturan": return jawab(await daftarAturanBeli());
+            case "aturan": return a.atur ? jawab(await daftarAturanBeli(a)) : galat(403, ATUR);
             case "harga": return a.harga ? jawab(await perubahanHarga()) : galat(403, HARGA);
             case "target": return !a.harga ? galat(403, HARGA) : /^\d{4}-(0[1-9]|1[0-2])$/.test(q.get("bulan") ?? "") ? jawab(await targetBulan(q.get("bulan")!, hariIni, a)) : galat(400, "Bulannya tidak dikenal.");
         }
@@ -50,7 +50,6 @@ export async function GET(req: Request) {
     } catch (e) { console.error("[pembelian] baca", sebabGalat(e)); return galat(500, "Data pembelian gagal dibaca."); }
 }
 
-const CATAT = "Mencatat pesanan hanya untuk petugas Pembelian.", ATUR = "Tindakan ini hanya untuk Kepala Pembelian.";
 type Tindakan = { /** Kolom `id` wajib berisi id pesanan. */ pesanan?: true; boleh: (a: Aktor) => boolean; tolak: string; jalan: (b: Obj, a: Aktor, hariIni: string) => Promise<object> };
 const petugas = (a: Aktor) => a.catat, kepala = (a: Aktor) => a.atur;
 const TINDAKAN: Record<string, Tindakan> = {

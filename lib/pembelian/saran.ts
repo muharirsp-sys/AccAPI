@@ -13,8 +13,8 @@ import { baris, teksJumlah } from "@/lib/gudang/db";
 import { siapkanLaku, type Laku } from "@/lib/gudang/persediaan";
 import { GUDANG_STOK, rasioSatuan } from "@/lib/order-cabang";
 import { tersedia } from "@/lib/stok/db";
-import { BAWAAN, KELOMPOK_PO, aturanUntuk, cukupHari, hitungSaran, kelompokPo, perkiraanHarian, selisihTerbuka, tengah, usulPengaman, type KelompokPo } from "./aturan";
-import { dalamPerjalanan, daftarPesanan, lamaKirim, muatAturan, muatSemua, perluTindakan, type Aktor, type SemuaPesanan } from "./db";
+import { BAWAAN, KELOMPOK_PO, aturanUntuk, cukupHari, hitungSaran, kelompokPo, perkiraanHarian, perluTindakan, selisihTerbuka, tengah, usulPengaman, type KelompokPo } from "./aturan";
+import { dalamPerjalanan, daftarPesanan, lamaKirim, muatAturan, muatSemua, type Aktor, type SemuaPesanan } from "./db";
 
 /** Margin dari harga jual rata-rata (sebelum PPN) 30 hari terakhir, atau 90 hari bila 30 hari ini tidak ada penjualan. */
 const hargaJual = (l: Laku | undefined) => (!l ? null : l.laku30 > 0 && l.dpp30 > 0 ? l.dpp30 / l.laku30 : l.laku > 0 && l.dpp > 0 ? l.dpp / l.laku : null);
@@ -141,6 +141,7 @@ export async function tugasBeli(hariIni: string, a: Aktor, s?: SemuaPesanan): Pr
         ...ada(rows.filter((r) => r.telat > 0).length, { kunci: "telat", judul: "Lewat tanggal janji", ket: "Tanyakan ke principal, lalu perbarui tanggalnya atau batalkan sisanya.", mendesak: true, bagian: "pesanan" }),
         ...ada(rows.filter((r) => selisihTerbuka(r).length > 0).length, { kunci: "selisih", judul: "Berbeda dengan yang datang", ket: "Jumlah, barang, atau harganya tidak sama dengan pesanan.", mendesak: true, bagian: "pesanan" }),
         ...ada(rows.filter((r) => r.keadaan === "menunggu").length, { kunci: "konfirmasi", judul: "Menunggu konfirmasi principal", ket: "Catat jumlah yang disanggupi dan tanggal datangnya.", mendesak: false, bagian: "pesanan" }),
+        ...ada(rows.filter((r) => r.keadaan === "nihil").length, { kunci: "nihil", judul: "Tidak ada yang dikirim", ket: "Semua barangnya batal atau tidak disanggupi. Tutup pesanannya, atau perbarui jawaban principal.", mendesak: false, bagian: "pesanan" }),
         ...ada(po.rows.filter((p) => p.kelompok !== "baru").length, { kunci: "po", judul: "PO lama yang belum selesai di Accurate", ket: "Tutup di Accurate bila sisanya memang tidak dikirim lagi.", mendesak: false, bagian: "po" }),
     ];
 }

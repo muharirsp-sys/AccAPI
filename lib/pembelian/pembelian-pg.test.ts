@@ -94,6 +94,7 @@ test("izin: tiap tindakan hanya untuk bagiannya, harga hanya untuk pemegang izin
     await tolak(post("kepala", "target"), 403, /Kepala Pembelian/);
     await tolak(post("harga", "constructor"), 400, /tidak dikenal/);
     await tolak(post("harga", "tutup", { id: "bukan-id" }), 400, /tidak dikenal/);
+    for (const s of ["lihat", "catat"]) await tolak(get(s, "bagian=aturan"), 403, /Kepala Pembelian/);
     for (const b of ["harga", `target&bulan=${HARI.slice(0, 7)}`]) await tolak(get("catat", `bagian=${b}`), 403, /Harga beli/);
     const [a, b] = [await saran("A", "lihat"), await saran("A")];
     assert.deepEqual([a.harga, a.margin, b.harga, b.margin], [null, null, 1000, 0.5]);
@@ -122,6 +123,7 @@ test("mencatat pesanan: barang harus ada di Accurate dan milik divisinya, kirim 
     const isi = pesanan(P1, [["A", 48, 1000], ["G", 24, 700]], { janji: hari(-1) }), [satu, dua] = await Promise.all([ok(post("harga", "pesanan", isi)), ok(post("harga", "pesanan", isi))]);
     assert.equal(satu.nomor, `BL-${hari(-5).slice(2, 4)}${hari(-5).slice(5, 7)}-0001`); assert.equal(dua.nomor, satu.nomor);
     await tolak(post("dua", "pesanan", isi), 409, /diubah orang lain/);
+    await tolak(post("harga", "pesanan", pesanan(P1, [["A", 72, 1000], ["G", 24, 700]], { janji: hari(-1) })), 409, /sudah tersimpan sebelum Anda mengubahnya/);
     await ok(post("catat", "pesanan", pesanan(P2, [["B", 24, 555]], { tanggal: hari(-4) })));
     assert.deepEqual((await q("SELECT nama, harga::float8 AS h FROM beli_baris ORDER BY pesanan_id = $1 DESC, baris", [P1])), [{ nama: "SABUN CONTOH", h: 1000 }, { nama: "GARAM CONTOH", h: 700 }, { nama: "SAMPO CONTOH", h: null }], "harga dari akun tanpa izin harga tidak disimpan");
     assert.deepEqual([(await saran("A")).perjalanan, (await saran("A")).saran], ["2 KRT", 0]);
@@ -200,4 +202,46 @@ test("harga beli yang berubah dan target principal dari LPB", { skip }, async ()
     assert.deepEqual([t.divisi, t.target, t.datang, t.perjalanan, t.saran, t.kurang, t.lebih], ["DIVISI A", 1_000_000, masuk, 6000, beli, 1_000_000 - masuk - 6000, 1_000_000 - masuk - 6000 - beli]);
     const [d] = (await ok(get("harga", "bagian=divisi"))).rows;
     assert.deepEqual([d.divisi, d.beli, d.nilai, (await ok(get("lihat", "bagian=divisi"))).rows[0].nilai], ["DIVISI A", 1, beli, null]);
+});
+const konfirmasi = async (id: string, n: number) => ok(post("catat", "konfirmasi", { id, versi: (await rinci(id)).p.versi, janji: "", nomorLuar: "", baris: [{ baris: 1, dikonfirmasi: n }] }));
+const datang = async (lpbId: number, no: string, n: number, status: string) => { const id = randomUUID(); await q(`INSERT INTO gudang_datang (id, gudang, divisi, tanggal, lpb_id, lpb_no, status, oleh_id, oleh_nama, pada) VALUES ($1, 'GD01', 'DIVISI A', $2, $3::bigint, 'LPB/' || $3, $4, 'x', 'X', now())`, [id, HARI, lpbId, status]); await q(`INSERT INTO gudang_datang_barang (datang_id, baris, item_no, nama, baik, masalah) VALUES ($1, 1, $2, $2, $3, 0)`, [id, no, n]); return id; };
+const P3 = randomUUID(), P4 = randomUUID(), P5 = randomUUID();
+test("jawaban principal sesudah pembatalan tidak dikurangi dua kali, dan pesanan yang tidak dikirim tidak disebut lengkap", { skip }, async () => {
+    const tugas = async () => (await ok(get("harga", "jumlah=1"))).jumlah as number, semula = await tugas();
+    await ok(post("harga", "pesanan", pesanan(P3, [["G", 48, 100]], { tanggal: hari(-2) })));
+    await ok(post("catat", "batal_sisa", { id: P3, versi: (await rinci(P3)).p.versi, baris: 1, jumlah: 24, alasan: "tidak dikirim" }));
+    let d = await rinci(P3);
+    assert.deepEqual([d.baris[0].harapN, d.baris[0].dibatalkan], [24, "1 KRT"]);
+    await konfirmasi(P3, 24); d = await rinci(P3);
+    assert.deepEqual([d.p.keadaan, d.baris[0].harapN, d.baris[0].sisaN, d.baris[0].dibatalkan, await tugas()], ["dikonfirmasi", 24, 24, "", semula]);
+    await konfirmasi(P3, 0);
+    assert.deepEqual([(await rinci(P3)).p.keadaan, await tugas(), (await ok(get("lihat", "bagian=ringkas"))).tugas.find((t: J) => t.kunci === "nihil")?.jumlah], ["nihil", semula + 1, 1]);
+    await konfirmasi(P3, 24);
+});
+test("kiriman berlebih lewat LPB lain bisa dipasangkan; hitungan gudang hanya untuk pesanan yang memiliki seluruh barangnya", { skip }, async () => {
+    await lpb(20, hari(-1), [["G", 24, 100]]); await lpb(21, HARI, [["G", 10, 100]]); const id = await datang(20, "G", 24, "cocok");
+    let d = await rinci(P3);
+    assert.deepEqual([d.p.keadaan, d.baris[0].gudang, d.calon.map((c: J) => c.lpbId)], ["lengkap", "1 KRT", [21]]);
+    await ok(post("catat", "lpb", { lpbId: 21, pesananId: P3 })); d = await rinci(P3);
+    assert.deepEqual([d.p.selisih, d.baris[0].lebih], [["lebih"], "10 PCS"]);
+    for (const p of [P4, P5]) await ok(post("harga", "pesanan", pesanan(p, [["F", 24, 100]], { tanggal: hari(-2) })));
+    await lpb(22, HARI, [["F", 48, 100]]); await datang(22, "F", 48, "cocok");
+    for (const p of [P4, P5]) { d = await rinci(p); assert.deepEqual([d.baris[0].lpb, d.baris[0].gudang], ["1 KRT", null], "satu LPB untuk dua pesanan: hitungan gudang per LPB tidak ditempelkan ke tiap pesanan"); }
+    // Selisih hitungan gudang selalu ada di tepat satu kasus, juga sesudah pesanannya ditutup.
+    const punya = async () => (await kasus()).filter((k) => k.kunci === P3 || k.kunci === `datang|${id}`).map((k) => [k.kunci, k.dokumen.length]);
+    await q(`UPDATE gudang_datang SET status = 'beda' WHERE id = $1`, [id]);
+    assert.deepEqual(await punya(), [[P3, 2]]);
+    await ok(post("catat", "tutup", { id: P3, versi: (await rinci(P3)).p.versi, alasan: "kelebihan dibayar" }));
+    assert.deepEqual(await punya(), [[`datang|${id}`, 1]]);
+    const batal = randomUUID(); await ok(post("harga", "pesanan", pesanan(batal, [["G", 24]], { tanggal: HARI }))); await ok(post("catat", "tutup", { id: batal, versi: (await rinci(batal)).p.versi, alasan: "tidak jadi pesan" }));
+    await tolak(post("catat", "lpb", { lpbId: 21, pesananId: batal }), 409, /sudah batal/);
+});
+test("nilai rupiah tidak keluar dari jawaban mana pun untuk akun tanpa izin harga, dan tidak bisa dihapus lewat aturan", { skip }, async () => {
+    await ok(post("harga", "aturan", { jenis: "pemasok", kode: "PT PEMASOK", minimumNilai: 500_000 }));
+    const RUPIAH = new Set(["harga", "hargaLpb", "margin", "marginLama", "marginBaru", "nilai", "minimumNilai", "lama", "baru"]), bocor = (x: unknown, jalur = ""): string[] => (x && typeof x === "object" ? Object.entries(x).flatMap(([k, y]) => (RUPIAH.has(k) && y !== null && typeof y !== "boolean" ? [`${jalur}.${k}`] : bocor(y, `${jalur}.${k}`))) : []);
+    const bagian = ["ringkas", "divisi", "pilihan", "cari&cari=CONTOH", "saran&divisi=DIVISI%20A", "barang&no=A", "pesanan", `pesanan_rinci&id=${P4}`, "po"];
+    for (const s of ["lihat", "catat", "kepala"]) for (const b of [...bagian, ...(s === "kepala" ? ["aturan"] : [])]) { const { kode, ...j } = await ok(get(s, `bagian=${b}`)); assert.deepEqual([kode, bocor(j), j.minimum ?? []], [200, [], []], `${s} ${b}`); }
+    assert.ok(bocor(await ok(get("harga", `bagian=pesanan_rinci&id=${P4}`))).length > 0, "pemeriksanya memang menemukan rupiah untuk akun berizin");
+    assert.deepEqual((await ok(post("kepala", "aturan", { jenis: "pemasok", kode: "PT PEMASOK", kirimHari: 5, minimumNilai: 1 }))).aturan.minimumNilai, null);
+    assert.deepEqual((await ok(get("harga", "bagian=aturan"))).rows.map((r: J) => [r.kode, r.kirimHari, r.minimumNilai]).filter((r: unknown[]) => r[0] === "PT PEMASOK"), [["PT PEMASOK", 5, 500_000]]);
 });

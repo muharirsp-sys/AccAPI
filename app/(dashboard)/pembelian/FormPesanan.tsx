@@ -10,22 +10,23 @@ import { Tunggu, angkaIsian, keIsian, useSebagian } from "@/app/(dashboard)/pusa
 import { Button, EmptyState, MessageStrip, Section } from "@/components/fiori/core";
 import { FormField } from "@/components/fiori/interactive";
 import { rupiah } from "@/lib/laporan-harian/ui";
-import { SUMBER, type Sumber } from "@/lib/pembelian/aturan";
+import { MAKS_BARIS, SUMBER, type Sumber } from "@/lib/pembelian/aturan";
 import type { HasilTempel } from "@/lib/pembelian/db";
 import { hariIniWita } from "@/lib/tampil";
 import { CariBarangBeli, isiJumlah, satuanBesar, tindak, tulisJumlah, useBeli, type BarisDraf, type Dasar, type Draf, type PilihanBeli } from "./bersama";
 
 type Baris = Omit<BarisDraf, "jumlah" | "harga"> & { kunci: string; isi: IsiJumlah; /** Per satuan terbesar, seperti di daftar harga principal. */ harga: string };
 const baru = (b: BarisDraf): Baris => ({ kunci: b.itemNo ?? `#${b.sementaraId}`, itemNo: b.itemNo, sementaraId: b.sementaraId, nama: b.nama, rasio: b.rasio, saran: b.saran, isi: b.jumlah > 0 ? isiJumlah(b.jumlah, b.rasio) : {}, harga: b.harga === null ? "" : keIsian(Math.round(b.harga * satuanBesar(b.rasio).isi * 100) / 100) });
-export default function FormPesanan({ hak, jaga, awal, onBatal, onJadi }: Dasar & { awal: Draf; onBatal: () => void; onJadi: (id: string, teks: string) => void }) {
+export default function FormPesanan({ hak, jaga, awal, onBatal, onJadi }: Dasar & { awal: Draf; onBatal: () => void; onJadi: (id: string, teks: string, barang: string[]) => void }) {
     const [load, ulang] = useBeli<PilihanBeli>({ bagian: "pilihan" }), p = load.data, [id] = useState(() => crypto.randomUUID()), [f, setF] = useState({ divisi: awal.divisi, pemasok: awal.pemasok, sumber: "" as Sumber | "", nomorLuar: "", tanggal: hariIniWita(), janji: "", catatan: "" });
     const [baris, setBaris] = useState<Baris[]>(() => awal.baris.map(baru)), [tempel, setTempel] = useState(""), [hasil, setHasil] = useState<{ masuk: number; gagal: string[] } | null>(null), [sibuk, setSibuk] = useState<"" | "tempel" | "simpan">(""), [salah, setSalah] = useState(""), sebagian = useSebagian(baris, "");
     useIsian(jaga, baris.length > 0 || Boolean(f.pemasok || f.nomorLuar || f.catatan || tempel));
     const pemasok = useMemo(() => p?.pemasok.filter((x) => x.divisi === f.divisi).map((x) => x.pemasok) ?? [], [p, f.divisi]), pakaiPemasok = f.pemasok || (pemasok.length === 1 ? pemasok[0] : "");
-    const taruh = (b: BarisDraf[]) => setBaris((lama) => { const m = new Map(lama.map((x) => [x.kunci, x])); for (const x of b.map(baru)) { const ada = m.get(x.kunci); m.set(x.kunci, ada ? { ...ada, isi: x.isi } : x); } return [...m.values()]; });
+    /** Barang yang sudah ada di daftar tidak digandakan; jumlahnya hanya berganti bila yang baru membawa jumlah (tempelan). */
+    const taruh = (b: BarisDraf[]) => setBaris((lama) => { const m = new Map(lama.map((x) => [x.kunci, x])); for (const x of b.map(baru)) { const ada = m.get(x.kunci); m.set(x.kunci, ada ? { ...ada, isi: Object.keys(x.isi).length ? x.isi : ada.isi } : x); } return [...m.values()]; });
     const ubah = (kunci: string, x: Partial<Baris>) => setBaris((b) => b.map((y) => (y.kunci === kunci ? { ...y, ...x } : y)));
     const hitung = baris.map((b) => { const n = totalJumlah(b.isi, b.rasio), h = b.harga.trim() ? angkaIsian(b.harga) : null; return { b, n, harga: h === null ? null : h / satuanBesar(b.rasio).isi, hargaSalah: Boolean(b.harga.trim()) && !h }; }), nilai = hitung.reduce((t, x) => t + (x.n ?? 0) * (x.harga ?? 0), 0);
-    const kosong = hitung.find((x) => !x.n), hargaSalah = hitung.find((x) => x.hargaSalah), kurang = !f.divisi ? "Pilih divisinya dulu" : !pakaiPemasok ? "Pilih pemasoknya dulu" : !f.sumber ? "Pilih cara pesanan dikirim" : !baris.length ? "Isi barang yang dipesan" : kosong ? `Isi jumlah ${kosong.b.nama}` : hargaSalah ? `Harga ${hargaSalah.b.nama} bukan angka` : undefined;
+    const kosong = hitung.find((x) => !x.n), hargaSalah = hitung.find((x) => x.hargaSalah), kurang = !f.divisi ? "Pilih divisinya dulu" : !pakaiPemasok ? "Pilih pemasoknya dulu" : !f.sumber ? "Pilih cara pesanan dikirim" : !baris.length ? "Isi barang yang dipesan" : baris.length > MAKS_BARIS ? `Paling banyak ${MAKS_BARIS} barang dalam satu pesanan` : kosong ? `Isi jumlah ${kosong.b.nama}` : hargaSalah ? `Harga ${hargaSalah.b.nama} bukan angka` : undefined;
     async function kenali() {
         setSibuk("tempel"); setSalah("");
         try { const h = await tindak("tempel", { isi: tempel, divisi: f.divisi }) as unknown as HasilTempel, sah = h.baris.filter((b) => b.divisi === f.divisi); taruh(sah.map((b) => ({ itemNo: b.itemNo, sementaraId: null, nama: b.nama, rasio: b.rasio, jumlah: b.jumlah, saran: null, harga: null }))); setHasil({ masuk: sah.length, gagal: [...h.gagal, ...h.baris.filter((b) => b.divisi !== f.divisi).map((b) => `${b.itemNo}: milik divisi ${b.divisi}`)] }); setTempel(""); }
@@ -34,7 +35,7 @@ export default function FormPesanan({ hak, jaga, awal, onBatal, onJadi }: Dasar 
     }
     async function simpan() {
         setSibuk("simpan"); setSalah("");
-        try { const h = await tindak("pesanan", { isi: { ...f, id, pemasok: pakaiPemasok, baris: hitung.map(({ b, n, harga }) => ({ itemNo: b.itemNo, sementaraId: b.sementaraId, dipesan: n, saran: b.saran, harga })) } }); jaga.isian(false); onJadi(id, `Pesanan ${String(h.nomor)} tersimpan.`); }
+        try { const h = await tindak("pesanan", { isi: { ...f, id, pemasok: pakaiPemasok, baris: hitung.map(({ b, n, harga }) => ({ itemNo: b.itemNo, sementaraId: b.sementaraId, dipesan: n, saran: b.saran, harga })) } }); jaga.isian(false); onJadi(id, `Pesanan ${String(h.nomor)} tersimpan.`, baris.map((b) => b.kunci)); }
         catch (e) { setSalah(pesan(e)); setSibuk(""); }
     }
     if (!p) return <Tunggu load={load} ulang={ulang} label="Formulir pesanan" />;
