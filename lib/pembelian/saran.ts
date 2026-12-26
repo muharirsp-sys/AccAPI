@@ -41,7 +41,7 @@ async function jarakDatang(): Promise<Map<string, number>> {
 }
 export type KeadaanSaran = "beli" | "cukup" | "periksa" | "berhenti";
 export type BarisSaran = {
-    no: string; nama: string; pemasok: string; /** Satuan untuk memesan. */ satuan: { nama: string; isi: number }; kelipatan: number;
+    no: string; nama: string; pemasok: string; rasio: Record<string, number>; /** Satuan untuk memesan. */ satuan: { nama: string; isi: number }; kelipatan: number;
     stok: string | null; ditahan: string; dipesan: string; perjalanan: string; kebutuhan: string; /** Satuan terkecil. */ saran: number; saranTeks: string;
     perHari: number; /** Stok layak jual ditambah yang dalam perjalanan. */ punya: number; habisHari: number | null; kebutuhanHari: number; pengamanHari: number; usulPengaman: number | null; kirimHari: number | null;
     /** Kosong sebelum barang berikutnya datang (Q447); hanya bila lama kirimnya diketahui. */ kosong: { hari: number; teks: string } | null;
@@ -66,7 +66,7 @@ async function hitung(semuaBarang: readonly Bahan[], x: Perlengkapan, a: Aktor):
         const h = hitungSaran({ stok: s?.stok ?? null, ditahan, dipesan, perjalanan, perHari, kebutuhanHari, pengamanHari, minimum: u.minimum, kelipatan, berhenti: u.berhenti }), punya = bulat(h.layak + perjalanan), kosongHari = kirimHari !== null && h.habisHari !== null ? kirimHari - h.habisHari : 0;
         const keadaan: KeadaanSaran = u.berhenti ? "berhenti" : h.saran > 0 ? "beli" : s?.stok == null || (!perHari && punya > 0) ? "periksa" : "cukup", harga = b.harga;
         return [{
-            divisi: b.divisi, no: b.no, nama: b.nama, pemasok: b.pemasok, satuan, kelipatan, stok: s?.stok == null ? null : t(s.stok), ditahan: ditahan ? t(ditahan) : "", dipesan: dipesan ? t(dipesan) : "", perjalanan: perjalanan ? t(perjalanan) : "", kebutuhan: t(Math.ceil(h.kebutuhan)), saran: h.saran, saranTeks: h.saran ? t(h.saran) : "",
+            divisi: b.divisi, no: b.no, nama: b.nama, pemasok: b.pemasok, rasio: b.rasio, satuan, kelipatan, stok: s?.stok == null ? null : t(s.stok), ditahan: ditahan ? t(ditahan) : "", dipesan: dipesan ? t(dipesan) : "", perjalanan: perjalanan ? t(perjalanan) : "", kebutuhan: t(Math.ceil(h.kebutuhan)), saran: h.saran, saranTeks: h.saran ? t(h.saran) : "",
             perHari, punya, habisHari: h.habisHari, kebutuhanHari, pengamanHari, usulPengaman: usulPengaman(r, kirimHari ?? x.jarak.get(b.pemasok) ?? null), kirimHari, kosong: kosongHari > 0 && !u.berhenti ? { hari: kosongHari, teks: t(Math.ceil(kosongHari * perHari)) } : null, keadaan,
             alasan: u.berhenti ? u.alasan : s?.stok == null ? "Stoknya belum terbaca dari Accurate." : keadaan === "periksa" ? "Ada stok, tetapi tidak ada penjualan 90 hari terakhir." : "", banding: mirip ? u.bandingItemNo : null, kurangOrder: dipesan > h.layak, menumpuk: (cukupHari(punya, perHari) ?? 0) > BAWAAN.lebih,
             harga: a.harga ? harga : null, margin: a.harga ? marginDari(hargaJual(r), harga) : null,
