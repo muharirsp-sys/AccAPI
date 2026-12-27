@@ -6,7 +6,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { baris } from "@/lib/gudang/db";
 import { ESKALASI, IZIN_KASUS } from "@/lib/kasus/aturan";
 import { daftarKasus } from "@/lib/kasus/db";
-import { IZIN_MANAJEMEN_SEMUA } from "@/lib/manajemen/aturan";
+import { akunManajemen } from "@/lib/manajemen/db";
 import { perkiraan, ringkas } from "@/lib/manajemen/lihat";
 import { HARI_LAMA, JENIS_SETUJU, hariTunggu } from "@/lib/persetujuan/aturan";
 import { AKTIF, akunSetuju, untukAkun } from "@/lib/persetujuan/db";
@@ -20,9 +20,9 @@ const boleh = (a: Pick<AktorRapat, "id" | "izin">) => (a.izin.has(IZIN_RAPAT.sem
 const TEMPAT = sql`CASE WHEN p.status = 'dipesan' THEN g.nama ELSE r.tempat END`, SUMBER = sql`rapat r LEFT JOIN umum_pesan p ON p.id = r.pesan_id LEFT JOIN umum_ruang g ON g.id = p.ruang_id LEFT JOIN principal c ON c.code = r.principal`;
 
 export type BarisPutusan = { id: string; rapatId: string; nomor: string; judul: string; urut: number; isi: string; picId: string; pic: string; ketuaId: string; ketua: string; batas: string; ukuran: string; dukungan: string; evaluasi: string | null; status: StatusKeputusanRapat; hasil: string; laporPada: string | null; periksa: string | null; periksaPada: string | null; periksaKet: string; dampak: string; dampakOleh: string | null; keadaan: KeadaanKeputusan; /** Yang bisa dilakukan akun ini sekarang. */ milik: boolean; memeriksa: boolean };
-const putusan = async (a: Pick<AktorRapat, "id" | "izin">, hariIni: string, dimana: SQL) => (await baris<Omit<BarisPutusan, "keadaan" | "milik" | "memeriksa">>(sql`SELECT k.id::text AS id, k.rapat_id::text AS "rapatId", r.nomor, r.judul, k.urut, k.isi, k.pic_id AS "picId", k.pic_nama AS pic, r.ketua_id AS "ketuaId", r.ketua_nama AS ketua, ${hari(sql`k.batas`)} AS batas, k.ukuran, k.dukungan, ${hari(sql`k.evaluasi`)} AS evaluasi, k.status, k.hasil, ${iso(sql`k.lapor_pada`)} AS "laporPada",
+const putusan = async (a: Pick<AktorRapat, "id" | "izin">, hariIni: string, dimana: SQL) => (await baris<Omit<BarisPutusan, "keadaan" | "milik" | "memeriksa"> & { ketuaAda: boolean }>(sql`SELECT EXISTS (SELECT 1 FROM "user" u WHERE u.id = r.ketua_id AND ${AKTIF}) AS "ketuaAda", k.id::text AS id, k.rapat_id::text AS "rapatId", r.nomor, r.judul, k.urut, k.isi, k.pic_id AS "picId", k.pic_nama AS pic, r.ketua_id AS "ketuaId", r.ketua_nama AS ketua, ${hari(sql`k.batas`)} AS batas, k.ukuran, k.dukungan, ${hari(sql`k.evaluasi`)} AS evaluasi, k.status, k.hasil, ${iso(sql`k.lapor_pada`)} AS "laporPada",
     k.periksa_nama AS periksa, ${iso(sql`k.periksa_pada`)} AS "periksaPada", k.periksa_ket AS "periksaKet", k.dampak, k.dampak_nama AS "dampakOleh" FROM rapat_keputusan k JOIN rapat r ON r.id = k.rapat_id WHERE ${dimana} ORDER BY k.batas, r.nomor, k.urut LIMIT 500`))
-    .map((k): BarisPutusan => ({ ...k, keadaan: keadaanKeputusan(k, hariIni), milik: k.picId === a.id, memeriksa: k.ketuaId === a.id || a.izin.has(IZIN_RAPAT.semua) }));
+    .map(({ ketuaAda, ...k }): BarisPutusan => ({ ...k, keadaan: keadaanKeputusan(k, hariIni), milik: k.picId === a.id, memeriksa: k.ketuaId === a.id || (!ketuaAda && a.izin.has(IZIN_RAPAT.semua)) }));
 
 export type BarisRapat = { id: string; nomor: string; jenis: JenisRapat; judul: string; principal: string; mulai: string; menit: number; tempat: string; ketua: string; notulis: string; peserta: number; status: StatusRapat; statusKet: string; tulis: boolean; lewat: boolean; lanjut: ReturnType<typeof hitungLanjut> };
 /** `datang` = belum terbit, termasuk yang sudah berlangsung tetapi notulennya belum terbit. */
@@ -73,7 +73,8 @@ export async function bahanRapat(a: AktorRapat, id: string, hariIni: string) {
     const r = await satu(a, id);
     if (!r) return null;
     if (r.jenis === "principal") return { principal: IZIN_PROFIL_SEMUA.some((k) => a.izin.has(k)) ? { kode: r.kodePrincipal, nama: r.principal } : null, angka: null };
-    if (!IZIN_MANAJEMEN_SEMUA.some((k) => a.izin.has(k))) return { principal: null, angka: null };
+    // Sama dengan layar Manajemen: yang hanya mencatat anggaran tidak melihat laba.
+    if (!akunManajemen({ user: a }, a.izin)?.lihat) return { principal: null, angka: null };
     const [x, p] = await Promise.all([ringkas(hariIni, a.izin), perkiraan(hariIni)]);
     return { principal: null, angka: { kepala: x.kepala, bulan: x.bulan && { periode: x.bulan.periode, dari: x.bulan.dari, sampai: x.bulan.sampai, kini: x.bulan.kini, dulu: x.bulan.dulu }, riwayat: p.riwayat, ramal: p.rows.find((y) => y.divisi === "" && y.bulan === p.kini) ?? null, divisi: x.divisi.filter((d) => d.masalah.length).slice(0, 8).map((d) => ({ divisi: d.divisi, kondisi: d.kondisi, masalah: d.masalah, ditangani: d.ditangani })), putusan: x.lewat } };
 }

@@ -11,7 +11,7 @@ import { ASING, BERUBAH, SUDAH_ADA, TIADA, baris, isiSama, jalankan, tolak, type
 import { AKTIF } from "@/lib/persetujuan/db";
 import { catat, type AktorUmum } from "@/lib/umum/dasar";
 import { lepasPesan, pesanTx } from "@/lib/umum/tempat";
-import { BATAS_RAPAT, IZIN_RAPAT, NOTULEN_KOSONG, jenisRapat, kurangTerbit, peranRapat, uraiAgenda, uraiNotulen, type Notulen } from "./aturan";
+import { BATAS_RAPAT, IZIN_RAPAT, JENIS_RAPAT, NOTULEN_KOSONG, jenisRapat, kurangTerbit, peranRapat, uraiAgenda, uraiNotulen, type Notulen } from "./aturan";
 
 /** `umum` dipakai untuk memesan ruangan atas nama karyawannya. */
 export type AktorRapat = { id: string; nama: string; izin: ReadonlySet<string>; umum: AktorUmum };
@@ -59,6 +59,8 @@ export async function simpanRapat(v: Isian, a: AktorRapat, hariIni: string): Pro
             if (!p?.lihat) return TIADA;
             if (!p.tulis) return TUTUP;
             if (basi(ada, v)) return BERUBAH;
+            // Ketua yang menerbitkan notulen dan memeriksa keputusannya, jadi notulis tidak bisa menggantinya selama akun ketuanya masih aktif.
+            if (ketuaId !== ada.ketuaId && !p.ketua && (await namaAkun(tx, [ada.ketuaId])).size) return tolak(403, "Hanya ketua rapat ini yang bisa menunjuk ketua lain.");
         }
         // Peserta lama yang akunnya sudah dinonaktifkan tetap tercatat; orang baru harus aktif.
         const lama = new Map(ada?.peserta.map((p) => [p.id, p.nama])), asing = hilang.filter((x) => !lama.has(x) || x === ketuaId || x === notulisId);
@@ -67,7 +69,8 @@ export async function simpanRapat(v: Isian, a: AktorRapat, hariIni: string): Pro
         const [pesanLama] = ada?.pesanId ? await tx.select().from(umumPesan).where(eq(umumPesan.id, ada.pesanId)) : [], pakai = pesanLama?.status === "dipesan" ? pesanLama : null, selesai = new Date(mulai.getTime() + menit * 60_000);
         let pesanId = ruangId && pakai?.ruangId === ruangId && pakai.mulai.getTime() === mulai.getTime() && pakai.selesai.getTime() === selesai.getTime() ? pakai.id : null;
         if (ruangId && !pesanId) {
-            const h = await pesanTx(tx, { id: crypto.randomUUID(), ruangId, mulai: mulai.toISOString(), selesai: selesai.toISOString(), keperluan: `Rapat: ${judul}` }, a.umum, hariIni, pakai?.id ?? null);
+            // Judul rapat hanya untuk yang diundang; petugas ruangan cukup tahu jenisnya.
+            const h = await pesanTx(tx, { id: crypto.randomUUID(), ruangId, mulai: mulai.toISOString(), selesai: selesai.toISOString(), keperluan: `Rapat: ${JENIS_RAPAT[jenis]}` }, a.umum, hariIni, pakai?.id ?? null);
             if ("galat" in h) return h;
             pesanId = h.id;
         } else if (pakai && !ruangId) await lepasPesan(tx, pakai.id, "Rapatnya pindah tempat", a);
@@ -152,7 +155,7 @@ export async function ralat(v: Isian, a: AktorRapat): Promise<object | Tolak> {
     });
 }
 
-/** Penanggung jawab melaporkan hasilnya, ketua memeriksanya. Yang punya izin melihat semua rapat bisa menggantikan ketua yang sudah tidak ada. */
+/** Penanggung jawab melaporkan hasilnya, ketua memeriksanya. Yang punya izin melihat semua rapat menggantikan ketua yang akunnya sudah tidak aktif. */
 export async function langkahKeputusan(v: Isian, a: AktorRapat, hariIni: string): Promise<object | Tolak> {
     const id = idSah(v.id), langkah = v.langkah, ket = teks(v.ket, 1000), pada = new Date();
     if (!id) return ASING;
@@ -160,7 +163,7 @@ export async function langkahKeputusan(v: Isian, a: AktorRapat, hariIni: string)
         await kunci(tx);
         const [k] = await tx.select().from(K).where(eq(K.id, id)), [r] = k ? await tx.select().from(R).where(eq(R.id, k.rapatId)) : [];
         if (!k || !r) return TIADA;
-        const pic = k.picId === a.id, periksa = r.ketuaId === a.id || a.izin.has(IZIN_RAPAT.semua), orang = { periksaId: a.id, periksaNama: a.nama, periksaPada: pada };
+        const pic = k.picId === a.id, periksa = r.ketuaId === a.id || (a.izin.has(IZIN_RAPAT.semua) && !(await namaAkun(tx, [r.ketuaId])).size), orang = { periksaId: a.id, periksaNama: a.nama, periksaPada: pada };
         if (!pic && !peranRapat(r, a.id, a.izin).lihat) return TIADA;
         const simpan = async (set: Partial<typeof rapatKeputusan.$inferInsert>, teksnya: string, isi: unknown = null) => { await tx.update(K).set(set).where(eq(K.id, id)); await catat(tx, r.id, `Keputusan ${k.urut} ${teksnya}`, a, isi); return { id }; };
         switch (langkah) {

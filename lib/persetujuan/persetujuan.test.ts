@@ -14,6 +14,8 @@ test("Q795: izin bagiannya yang menentukan; pengajuan sendiri tertutup bila bagi
 test("Q801: pengganti tidak pernah lebih berwenang dari yang diwakilinya", () => {
     const p = (x: Partial<BarisTunggu> = {}, y: Partial<Wakil> = {}, akun = "wakil", hak: ReadonlySet<string> = izin, hari = H) => bolehPutus(b(x), akun, hak, w(y), hari);
     assert.equal(p(), null); assert.equal(p({ nilai: 1_000_000 }), null); assert.match(p({ nilai: 1_000_001 })!, /di atas batas/); assert.match(p({ nilai: null })!, /di atas batas/, "nilai tidak diketahui"); assert.equal(p({ nilai: 9e9 }, { batas: null }), null);
+    assert.match(p({ nilai: 900_000, dasar: 1_800_000 })!, /di atas batas/, "pembelian yang dipecah dihitung bersama yang serupa"); assert.equal(p({ nilai: 900_000, dasar: 900_000 }), null);
+    const sdm = { jenis: "butuh", izin: "rekrutmen.sahkan" } as const, hakSdm = new Set(["rekrutmen.sahkan"]); assert.match(p({ ...sdm, nilai: 5_000_000 }, { jenis: ["butuh"] }, "wakil", hakSdm)!, /di atas batas/); assert.equal(p({ ...sdm, nilai: 1_000_000 }, { jenis: ["butuh"] }, "wakil", hakSdm), null);
     assert.match(p({}, {}, "wakil", kosong)!, /BOS tidak punya izin/); assert.match(p({}, {}, "lain")!, /tidak berlaku/); assert.match(p({ jenis: "anggaran", izin: "manajemen.setuju" })!, /tidak termasuk/); assert.match(p({ milik: ["wakil"] })!, /orang lain/); assert.match(p({ milik: ["bos"] })!, /orang lain/);
     for (const [y, hari] of [[{ dicabut: true }, H], [{}, "2026-12-26"], [{}, "2026-12-31"]] as const) assert.match(p({}, y, "wakil", izin, hari)!, /tidak berlaku/);
     assert.ok(wakilBerlaku(w(), "2026-12-27") && wakilBerlaku(w(), "2026-12-30"));
