@@ -22,6 +22,7 @@ import { IZIN_BELI_SEMUA } from "./pembelian/aturan";
 import { IZIN_KAS_SEMUA } from "./kas/aturan";
 import { IZIN_DANA_SEMUA } from "./dana/aturan";
 import { IZIN_PROFIL_SEMUA } from "./profil-principal/aturan";
+import { IZIN_MANAJEMEN_SEMUA } from "./manajemen/aturan";
 import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
 import type { PermissionModule } from "./rbac/registry";
 import { IZIN_HALAMAN as IZIN_LAPORAN_SALES } from "./laporan-sales/kontrak";
@@ -296,6 +297,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     kas: "Kas dan Bank",
     dana: "Dana Marketing",
     profil_principal: "Profil Principal",
+    manajemen: "Manajemen",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -558,6 +560,8 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     // Dana Marketing (Q241-Q247) dan Profil Principal (Q248-Q258): isinya menurut izin akun (API).
     { prefix: "/dana-marketing", module: "users", action: "manage", anyOf: IZIN_DANA_SEMUA },
     { prefix: "/profil-principal", module: "users", action: "manage", anyOf: IZIN_PROFIL_SEMUA },
+    // Manajemen (Q267-Q342): laba hanya untuk izin lihat, setuju, dan atur; petugas anggaran hanya membuka Anggaran (API).
+    { prefix: "/manajemen", module: "users", action: "manage", anyOf: IZIN_MANAJEMEN_SEMUA },
     { prefix: "/persetujuan-promo", module: "summary", action: "view", anyOf: IZIN_LIHAT_PROMO },
     { prefix: "/rekap-promo", module: "summary", action: "view" },
     { prefix: "/normalisasi-diskon", module: "summary", action: "view" },

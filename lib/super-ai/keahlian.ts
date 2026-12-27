@@ -1,11 +1,11 @@
 /*
  * Tujuan: Isi 17 keahlian SuPer AI (P1.3): membaca data AccAPI yang SUDAH ada dengan izin dan cakupan akun yang bertanya, lalu menyusun kalimat. Semua angka dihitung di sini
  *   (Q1139), AI hanya menjelaskan `fakta` yang sudah disamarkan. Data yang tidak terbaca disebut tidak terbaca, bukan nol; data lama diberi peringatan.
- * Caller: ./asisten. Dependensi: lib/form-kontrol/{scope,beranda-sales,stok-db}, lib/kpi-sales-db, lib/kasus/{db,sumber}, lib/promo-persetujuan-db, lib/kas/lihat, lib/dana/lihat, lib/profil-principal/lihat, lib/idempotency-summary,
+ * Caller: ./asisten. Dependensi: lib/form-kontrol/{scope,beranda-sales,stok-db}, lib/kpi-sales-db, lib/kasus/{db,sumber}, lib/promo-persetujuan-db, lib/kas/lihat, lib/dana/lihat, lib/profil-principal/lihat, lib/manajemen/lihat, lib/idempotency-summary,
  *   lib/order-cabang, lib/pemulihan/db, lib/off-program-control/access, ./jelaskan. Main Functions: KERJA, tugasSaya, masihBerhak. Uji: ./super-ai-pg.test.ts.
  * Side Effects: SELECT saja. Tidak memanggil Accurate dan tidak punya jalur tulis.
  */
-import { and, desc, eq, gte, ilike, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { branch, claimSubmission, claimWorkflow, invoiceOutbox, item, offBatch, salesInvoiceCache, syncState } from "@/db/schema";
 import { bolehMenugaskan, canAccessSales, divisiSalesSah, resolveScope } from "@/lib/form-kontrol/scope";
@@ -24,6 +24,9 @@ import { IZIN_DANA_SEMUA } from "@/lib/dana/aturan";
 import { daftarDana } from "@/lib/dana/lihat";
 import { IZIN_PROFIL, IZIN_PROFIL_SEMUA, NILAI, PENILAIAN, perputaran, pertumbuhan, potongan } from "@/lib/profil-principal/aturan";
 import { daftarPrincipal, muatSemua } from "@/lib/profil-principal/lihat";
+import { IZIN_MANAJEMEN, KONDISI, sebabKotor, sebabUtama } from "@/lib/manajemen/aturan";
+import { geserBulan } from "@/lib/manajemen/hitung";
+import { laba as labaManajemen, perkiraan, ringkas as ringkasManajemen } from "@/lib/manajemen/lihat";
 import { ringkasanIdempotensi } from "@/lib/idempotency-summary";
 import { cakupanCabang, polaLike } from "@/lib/order-cabang";
 import { daftarPemulihan } from "@/lib/pemulihan/db";
@@ -31,6 +34,7 @@ import { normalizeOffRole } from "@/lib/off-program-control/access";
 import { todayWita } from "@/lib/insentif-payment-date";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { tersedia } from "@/lib/stok/db";
+import { tambahHari } from "@/lib/program-toko/aturan";
 import { rapikan, type Jawaban, type KodeKeahlian } from "./aturan";
 import { faktaDiagnosis, faktaSaran, type Fakta } from "./jelaskan";
 import type { Akun, JejakJawaban } from "./db";
@@ -334,6 +338,52 @@ async function kerjaPrincipal(k: Konteks): Promise<Hasil> {
         { ...dasar, tabel: { kolom: ["Principal", "Penjualan 28 hari", "Yang perlu dilihat"], baris: (perlu.length ? perlu : semua).slice(0, 8).map((x) => [x.nama, rupiah(x.dpp28), x.kondisi.map((y) => y.judul).slice(0, 2).join(", ") || "-"]) } });
 }
 
+const NAMA_BULAN = ["januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus", "september", "oktober", "november", "desember"], BULAN_TEKS = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" }), bulanTeks = (b: string) => BULAN_TEKS.format(new Date(`${b}-01T00:00:00Z`));
+/** Bulan pembanding ("turun dari bulan lalu", "dibanding November") bukan bulan yang ditanyakan. "dengan" hanya membandingkan sesudah kata seperti "bandingkan"; "bagaimana dengan November" menanyakan November. */
+const PEMBANDING = new RegExp(`\\b(?:(?:di ?banding(?:kan|kannya)?|daripada|(?<=(?:banding|beda|selisih|sama).*)(?<!(?:bagaimana|gimana|sampai|kalau|apa) )dengan|versus|vs|terhadap)|(?:naik|turun|bertambah|berkurang|merosot|anjlok|beda|berbeda|lebih [a-z]+)(?: [a-z]+)? dari)(?: (?:dengan|dari|pada|untung|laba|penjualan|bulan))* (?:ini|lalu|kemarin|(?:${NAMA_BULAN.join("|")})(?: 20[0-9]{2})?)\\b`, "g");
+/** Bulan yang disebut di pertanyaan ("November 2026", "bulan lalu", "bulan depan"). Tanpa tahun: yang terakhir, paling jauh `sampai`. null = bulan berjalan atau tidak disebut. */
+export function bulanDisebut(tanya: string, kini: string, sampai = kini): string | null {
+    const semula = rapikan(tanya), n = semula.replace(PEMBANDING, " "), m = new RegExp(`\\b(${NAMA_BULAN.join("|")})(?: (20[0-9]{2}))?\\b`).exec(n), dekat = /\bbulan (lalu|kemarin|depan)\b/.exec(n)?.[1];
+    // "Selisih bulan lalu dengan bulan ini": bulan ini dibanding bulan lalu.
+    if (/\bbulan ini\b/.test(n) || /\b(selisih|beda|bedanya|perbedaan)\b.*\bbulan ini\b/.test(semula)) return null;
+    if (!m) return dekat ? geserBulan(kini, dekat === "depan" ? 1 : -1) : null;
+    const b = (tahun: number) => `${tahun}-${String(NAMA_BULAN.indexOf(m[1]) + 1).padStart(2, "0")}`, t = Number(kini.slice(0, 4));
+    return m[2] ? b(Number(m[2])) : [t + 1, t, t - 1].map(b).find((x) => x <= sampai)!;
+}
+const izinLaba = (k: Konteks) => izinDipakai(k.akun, [IZIN_MANAJEMEN.lihat, IZIN_MANAJEMEN.setuju, IZIN_MANAJEMEN.atur]), bertanda = (n: number) => `${n < 0 ? "-" : "+"}${rupiah(Math.abs(n))}`, persenDari = (n: number) => Math.round(n * 1000) / 10;
+/** Q268, Q269, Q338: untung kotor bulan yang ditanyakan dan penyebab perubahannya. Nama divisi disandikan dan rupiahnya tidak dikirim ke AI; tanpa AI jawabannya tetap lengkap (Q340). */
+async function kerjaLaba(k: Konteks): Promise<Hasil> {
+    const hariIni = todayWita(k.kini), kini = hariIni.slice(0, 7), n = rapikan(k.tanya), pilih = /\b28 hari\b/.test(n) ? "28" : bulanDisebut(k.tanya, kini);
+    if (/\b(perkiraan|diperkirakan|target)\b/.test(n)) return kerjaPerkiraan(k, hariIni, bulanDisebut(k.tanya, kini, geserBulan(kini, 1)));
+    // Bulan berjalan memakai ringkasan (ada kondisi tiap divisi); bulan atau masa lain dibaca dari layar Laba.
+    const lain = pilih && pilih !== tambahHari(hariIni, -1).slice(0, 7) ? await labaManajemen(hariIni, pilih) : null, d = lain ? null : await ringkasManajemen(hariIni, k.akun.izin), kepala = (lain ?? d!).kepala;
+    const dasar = { izin: izinLaba(k), sumber: kepala.pada ? [{ nama: "Jurnal Accurate", per: jamWita(new Date(kepala.pada)) }] : [], tautan: [{ label: "Buka Manajemen", href: `/manajemen${lain ? `?bagian=laba&periode=${pilih}` : ""}` }] };
+    if (lain && lain.masa?.periode !== pilih) return h([`Laba ${bulanTeks(pilih!)} tidak ada di sini. Laba dihitung sejak September 2026, sampai kemarin.`], dasar);
+    const b = lain?.masa ? { sampai: lain.masa.sampai, kini: lain.kini, dulu: lain.dulu, sebab: lain.sebab } : d?.bulan;
+    if (!b) return h(["Laba bulan ini belum terhitung. Hitungannya jalan sendiri sesudah jurnal Accurate terbaca."], dasar);
+    const banding = pilih === "28" ? "28 hari sebelumnya" : lain?.masa ? bulanTeks(geserBulan(lain.masa.periode, -1)) : "bulan lalu pada hari kerja yang sama", beda = b.dulu ? b.kini.untung - b.dulu.untung : 0, sebab = sebabKotor(b.sebab ?? []).filter((s) => Math.abs(s.nilai) >= 1).sort((x, y) => Math.abs(y.nilai) - Math.abs(x.nilai)), utama = sebabUtama(sebab, beda);
+    const perlu = d?.divisi.filter((x) => x.masalah.length).slice(0, 5) ?? [], nama = [...new Set([...sebab.flatMap((s) => s.isi.map((x) => x.nama)), ...perlu.map((x) => x.divisi)])], sandi = new Map(nama.map((x, i) => [x, `B${i + 1}`]));
+    return h([`Untung kotor ${pilih === "28" ? "28 hari terakhir" : lain ? bulanTeks(pilih!) : `sampai ${tanggal(b.sampai)}`} ${rupiah(b.kini.untung)}${b.dulu ? `, ${beda < 0 ? "berkurang" : "bertambah"} ${rupiah(Math.abs(beda))} dari ${banding}` : ""}.`,
+        ...(utama ? [`Penyebab terbesar: ${utama.nama.toLowerCase()} (${bertanda(utama.nilai)})${utama.isi[0] ? `, terutama di ${utama.isi[0].nama}` : ""}.`] : []), `Sesudah biaya yang tercatat ${rupiah(b.kini.akhir)}.`], {
+        ...dasar, peringatan: ["Gaji, sewa, dan penyusutan hampir tidak dicatat di Accurate, jadi untung ini belum dikurangi biaya itu.", ...(kepala.belumHari ? [`${angka(kepala.belumHari)} hari sejak September belum terbaca.`] : [])],
+        tabel: perlu.length ? { kolom: ["Divisi", "Kondisi", "Yang paling merugikan"], baris: perlu.map((x) => [x.divisi, KONDISI[x.kondisi], x.masalah[0].teks]) } : { kolom: ["Penyebab", "Pengaruh ke untung kotor"], baris: sebab.map((s) => [s.nama, bertanda(s.nilai)]) },
+        ...(b.dulu && b.dulu.untung > 0 && sebab.length ? { fakta: { tugas: "Jelaskan penyebab perubahan untung kotor ini menurut urutan pengaruhnya, lalu yang sebaiknya diperiksa lebih dulu.", ganti: Object.fromEntries([...sandi].map(([x, s]) => [s, x])),
+            fakta: { untungKotorBerubahPersen: persenDari(beda / b.dulu.untung), penyebab: sebab.map((s) => ({ nama: s.nama, pengaruhPersenDariUntungLalu: persenDari(s.nilai / b.dulu!.untung), terutamaDi: s.isi.slice(0, 2).flatMap((x) => sandi.get(x.nama) ?? []) })), divisiPerluDilihat: perlu.map((x) => ({ divisi: sandi.get(x.divisi), masalah: x.masalah.map((m) => m.jenis) })) },
+            cadangan: sebab.map((s) => `${s.nama}: ${s.nilai < 0 ? "mengurangi" : "menambah"} untung kotor ${rupiah(Math.abs(s.nilai))}.`) } } : {}) });
+}
+/** Perkiraan penjualan bulan ini atau bulan depan dibanding targetnya, dan divisi yang paling jauh kurangnya. */
+async function kerjaPerkiraan(k: Konteks, hariIni: string, disebut: string | null): Promise<Hasil> {
+    const p = await perkiraan(hariIni), bulan = disebut ?? p.kini, rows = p.rows.filter((r) => r.bulan === bulan), semua = rows.find((r) => !r.divisi), pakai = (r: (typeof rows)[number]) => r.koreksi?.nilai ?? r.nilai, dasar = { izin: izinLaba(k), sumber: [{ nama: "Penjualan Accurate", per: `sampai ${tanggal(rows[0]?.dasar ?? hariIni)}` }], tautan: [{ label: "Buka perkiraan penjualan", href: "/manajemen?bagian=perkiraan" }] };
+    if (bulan !== p.kini && bulan !== p.depan) return h([`Perkiraan hanya dibuat untuk ${bulanTeks(p.kini)} dan ${bulanTeks(p.depan)}.`], dasar);
+    if (!semua) return h([`Penjualan ${bulanTeks(bulan)} belum bisa diperkirakan. Perlu penjualan tiga bulan sebelumnya.`], dasar);
+    const dinilai = rows.filter((r) => r.divisi && r.target), kurang = dinilai.filter((r) => pakai(r) < r.target!).sort((x, y) => (y.target! - pakai(y)) - (x.target! - pakai(x))), sandi = new Map(dinilai.map((r, i) => [r.divisi, `B${i + 1}`]));
+    return h([`Penjualan ${bulanTeks(bulan)} diperkirakan ${rupiah(pakai(semua))} sebelum retur${semua.koreksi ? ", sesudah dikoreksi" : `, antara ${rupiah(semua.rendah)} dan ${rupiah(semua.tinggi)}`}.`,
+        !dinilai.length ? `Target ${bulanTeks(bulan)} belum ada, jadi belum bisa dibandingkan.` : kurang.length ? `${angka(kurang.length)} dari ${angka(dinilai.length)} divisi yang punya target diperkirakan kurang. Yang terjauh ${kurang[0].divisi}, kurang ${rupiah(kurang[0].target! - pakai(kurang[0]))}.` : `Semua ${angka(dinilai.length)} divisi yang punya target diperkirakan tercapai.`], {
+        ...dasar, ...(semua.tanpaTarget && dinilai.length ? { peringatan: [`${angka(semua.tanpaTarget)} divisi belum punya target.`] } : {}), ...(kurang.length ? { tabel: { kolom: ["Divisi", "Perkiraan", "Target", "Kurang"], baris: kurang.slice(0, 8).map((r) => [r.divisi, rupiah(pakai(r)), rupiah(r.target!), rupiah(r.target! - pakai(r))]) },
+            fakta: { tugas: "Jelaskan divisi mana yang paling perlu dikejar dan apa yang sebaiknya diperiksa lebih dulu.", ganti: Object.fromEntries([...sandi].map(([x, s]) => [s, x])), fakta: { hariKerjaTersisa: semua.sisa, divisiKurang: kurang.slice(0, 5).map((r) => ({ divisi: sandi.get(r.divisi), perkiraanPersenDariTarget: persenDari(pakai(r) / r.target!), sudahTerjualPersenDariTarget: persenDari(r.berjalan / r.target!) })) },
+                cadangan: kurang.slice(0, 5).map((r) => `${r.divisi}: diperkirakan ${rupiah(pakai(r))} dari target ${rupiah(r.target!)}.`) } } : {}) });
+}
+
 async function kerjaGangguan(k: Konteks): Promise<Hasil> {
     const { insiden } = await daftarPemulihan(false), dasar = { sumber: [langsung("Catatan gangguan", k.kini)], tautan: [{ label: "Buka Cara Manual", href: "/pemulihan" }] };
     if (!insiden.length) return h(["Tidak ada gangguan yang sedang dicatat.", "Bila layar Anda tetap tidak jalan, muat ulang sekali, lalu laporkan ke Admin dengan nama layar dan jamnya."], dasar);
@@ -349,4 +399,4 @@ async function kerjaTugas(k: Konteks): Promise<Hasil> {
 }
 
 export const KERJA: Record<KodeKeahlian, (k: Konteks) => Promise<Hasil>> = { tugas: kerjaTugas, rute: kerjaRute, saran_order: kerjaSaranOrder, kinerja: kerjaKinerja, faktur: kerjaFaktur, order_tertahan: kerjaOrderTertahan, antrean: kerjaAntrean,
-    kasus: kerjaKasus, barang: kerjaBarang, pengajuan_off: kerjaPengajuanOff, klaim: kerjaKlaim, promo: kerjaPromo, pelunasan: kerjaPelunasan, kas: kerjaKas, dana: kerjaDana, principal: kerjaPrincipal, gangguan: kerjaGangguan };
+    kasus: kerjaKasus, barang: kerjaBarang, pengajuan_off: kerjaPengajuanOff, klaim: kerjaKlaim, promo: kerjaPromo, pelunasan: kerjaPelunasan, kas: kerjaKas, dana: kerjaDana, principal: kerjaPrincipal, laba: kerjaLaba, gangguan: kerjaGangguan };
