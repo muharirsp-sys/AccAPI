@@ -18,6 +18,7 @@ import { IZIN_DANA } from "@/lib/dana/aturan";
 import { IZIN_MANAJEMEN } from "@/lib/manajemen/aturan";
 import { IZIN_BUKU } from "@/lib/buku/aturan";
 import { IZIN_PERIKSA } from "@/lib/periksa/aturan";
+import { IZIN_HR } from "@/lib/hr/aturan";
 import { IZIN_PROFIL } from "@/lib/profil-principal/aturan";
 
 export type Tone = "pos" | "neg" | "warn" | "info" | "neu";
@@ -62,6 +63,9 @@ export const SOURCES = {
     // Tutup Buku (Q579): masa dan usulan yang menunggu pengesahan. Pemeriksaan (Q594): langkah temuan yang menunggu akun ini.
     tutupBuku: { perm: IZIN_BUKU.setuju, url: () => "/api/tutup-buku?jumlah=1", label: "Tutup Buku", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
     temuan: { perm: IZIN_PERIKSA.tanggapi, anyOf: [IZIN_PERIKSA.catat], url: () => "/api/pemeriksaan?jumlah=1", label: "Temuan pemeriksaan", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    // Karyawan (Q343-Q371): yang menunggu HRD. Halaman Saya (Q356): pengajuan tim, pekerjaan, dan pengaduan yang ditujukan ke akun ini; terbuka untuk semua akun.
+    hrd: { perm: IZIN_HR.kelola, url: () => "/api/karyawan?jumlah=1", label: "Karyawan", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
+    saya: { perm: IZIN_HR.kelola, semua: true, url: () => "/api/saya?jumlah=1", label: "Halaman Saya", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
     tutupHari: { perm: IZIN_PEJABAT, anyOf: IZIN_TUGAS, url: () => "/api/tutup-hari?jumlah=1", label: "Penutupan hari", valid: (d: unknown) => typeof obj(d).jumlah === "number" },
     claimOutstanding: { perm: "claim_workflow.view", url: () => "/api/claim-workflow/outstanding", label: "Klaim outstanding" },
     claimPaid: { perm: "claim_workflow.view", url: () => "/api/claim-workflow?status=Paid&limit=200", label: "Klaim lunas" },
@@ -96,7 +100,7 @@ export const sourceValid = (key: SourceKey, data: unknown) => {
 
 const bolehSumber = (key: SourceKey, permKeys: ReadonlySet<string>) => {
     const src = SOURCES[key];
-    return permKeys.has(src.perm) || ("anyOf" in src && src.anyOf.some((k) => permKeys.has(k)));
+    return "semua" in src || permKeys.has(src.perm) || ("anyOf" in src && src.anyOf.some((k) => permKeys.has(k)));
 };
 
 const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
@@ -179,6 +183,11 @@ export const TILES = {
     dana: { title: "Dana Marketing", subtitle: "Dana kurang, hampir berakhir, atau belum dipilih sumbernya", href: "/dana-marketing", source: "dana", icon: "wallet", pick: (data) => count(num(obj(data).jumlah), "hal", "Perlu diputuskan", num(obj(data).mendesak) ? "neg" : "warn") },
     manajemen: { title: "Keputusan pimpinan", subtitle: "Anggaran yang menunggu dan keputusan yang waktunya dievaluasi", href: "/manajemen", source: "manajemen", icon: "clock", pick: (data) => count(num(obj(data).jumlah), "hal", "Perlu diputuskan", num(obj(data).mendesak) ? "neg" : "warn") },
     tutupBuku: { title: "Tutup buku", subtitle: "Bulan dan usulan jurnal yang menunggu pengesahan", href: "/tutup-buku", source: "tutupBuku", icon: "clipboard", pick: (data) => count(num(obj(data).jumlah), "hal", "Menunggu Anda", num(obj(data).mendesak) ? "neg" : "warn") },
+    hrd: { title: "Urusan karyawan", subtitle: "Pengajuan, pekerjaan yang lewat, dan masa berlaku yang hampir habis", href: "/karyawan?bagian=ajuan", source: "hrd", icon: "users", pick: (data) => {
+        const d = obj(data), rinci = [num(d.ajuan) && `${num(d.ajuan)} pengajuan`, num(d.rangkaian) && `${num(d.rangkaian)} pekerjaan lewat`, num(d.dekat) && `${num(d.dekat)} masa berlaku`].filter(Boolean).join(", ");
+        return count(num(d.jumlah), "hal", rinci || "Menunggu HRD", num(d.mendesak) ? "neg" : "warn");
+    } },
+    saya: { title: "Pengajuan tim", subtitle: "Cuti, izin, dan pekerjaan yang menunggu Anda", href: "/saya?bagian=tim", source: "saya", icon: "clock", pick: (data) => count(num(obj(data).jumlah), "hal", "Menunggu Anda", "warn") },
     temuan: { title: "Temuan pemeriksaan", subtitle: "Menunggu penjelasan, perbaikan, atau keputusan Anda", href: "/pemeriksaan?bagian=temuan", source: "temuan", icon: "alert", pick: (data) => count(num(obj(data).jumlah), "temuan", "Menunggu Anda", num(obj(data).mendesak) ? "neg" : "warn") },
     janji: { title: "Janji dengan principal", subtitle: "Lewat batas waktu atau jatuh dalam 7 hari", href: "/profil-principal?bagian=kesepakatan", source: "janji", icon: "clock", pick: (data) => count(num(obj(data).jumlah), "janji", "Belum selesai", num(obj(data).mendesak) ? "neg" : "warn") },
     isiGudang: { title: "Isi gudang", subtitle: "Barang datang, rak, barang bermasalah, dan hitung stok", href: "/gudang", source: "isiGudang", icon: "clipboard", pick: (data) => count(num(obj(data).jumlah), "pekerjaan", "Menunggu Anda", "warn") },
@@ -243,7 +252,8 @@ export const PROFILE_TILES: Record<string, TileId[]> = {
     admin: ["kasus", "temuan", "tutupHari", "retur", "userTanpaGrup"],
     finance: ["kas", "tutupBuku", "temuan", "pembayaranOff", "promoAccounting", "kasus", "tutupHari"],
     salesman: [],
-    sm: ["persetujuanOff", "promoSm", "dikembalikan", "tindakanSales", "kasus", "janji"],
+    sm: ["persetujuanOff", "promoSm", "dikembalikan", "tindakanSales", "kasus", "janji", "saya"],
+    hrd: ["hrd", "saya", "temuan", "kasus"],
     claim: ["reviewKlaim", "outstanding", "siapTutup", "dana", "kasus"],
     fakturist: ["antrean", "batchTinjau", "selisih", "kasus", "retur"],
     gudang: ["wave", "exception", "kanvas", "pengiriman", "retur", "isiGudang", "temuan"],
@@ -252,8 +262,8 @@ export const PROFILE_TILES: Record<string, TileId[]> = {
     incaso: ["pelunasanTidakPasti", "pelunasanGagal", "kasus", "temuan", "tutupHari", "pengiriman"],
     // S7-3: profil dari grup utama; kosong (bukan gabungan) supaya tidak memuat tugas peran lain. Tile Kasir (K3) HANYA di profil kasir:
     // OM/Admin/Finance memegang kasir.view tetapi tidak mendapat tile ini (owner 17 Okt) — tanpa profil pun tidak masuk UNION_ORDER.
-    spv: ["tindakanSales", "kasus"],
-    om: ["manajemen", "tutupBuku", "temuan", "kasus", "dana", "tutupHari", "pengiriman"],
+    spv: ["tindakanSales", "kasus", "saya"],
+    om: ["manajemen", "tutupBuku", "temuan", "kasus", "dana", "tutupHari", "pengiriman", "saya"],
     kasir: ["kasirSelisih", "kasirBelumSetor", "kasirBelumTutup", "pengiriman"],
 };
 
@@ -267,7 +277,7 @@ export const PROFILE_LINKS: Record<string, LinkTile[]> = {
 };
 export const linksFor = (profileId: string | undefined, permKeys: ReadonlySet<string>) =>
     (profileId ? PROFILE_LINKS[profileId] ?? [] : []).filter((l) => !l.href || canAccessPathWithKeys(l.href, permKeys));
-const UNION_ORDER: TileId[] = ["jalan", "kasus", "antrean", "batchTinjau", "selisih", "wave", "exception", "kanvas", "persetujuanOff", "promoSm", "promoAccounting", "reviewKlaim", "pembayaranOff", "outstanding", "siapTutup", "dikembalikan", "pengiriman", "retur", "isiGudang", "pembelian", "manajemen", "tutupBuku", "temuan", "kas", "dana", "janji", "tutupHari", "userTanpaGrup"];
+const UNION_ORDER: TileId[] = ["jalan", "kasus", "antrean", "batchTinjau", "selisih", "wave", "exception", "kanvas", "persetujuanOff", "promoSm", "promoAccounting", "reviewKlaim", "pembayaranOff", "outstanding", "siapTutup", "dikembalikan", "pengiriman", "retur", "isiGudang", "pembelian", "manajemen", "tutupBuku", "temuan", "kas", "dana", "janji", "tutupHari", "hrd", "userTanpaGrup"];
 
 /** Tile peran yang sumber DAN halaman tujuannya boleh dibuka; tanpa profil = gabungan tugas dari izin (maks 6). */
 export function tilesFor(profileId: string | undefined, permKeys: ReadonlySet<string>): TileId[] {

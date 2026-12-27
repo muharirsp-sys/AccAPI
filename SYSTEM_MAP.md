@@ -319,10 +319,22 @@ Kartu `JawabKeberatan` di layar kunjungan (Stok sampai Check-out) menghitung sen
 - Foto bukti temuan dan pemeriksaan tidak ikut dihapus `cron/cleanup-uploads`.
 - Uji: `lib/periksa/{aturan,periksa-pg}.test.ts`, `tests/fiori-pemeriksaan.spec.ts` (API dipalsukan).
 
+### Karyawan dan kehadiran (27 Des 2026, owner Q343-Q371, Q414, Q432-Q434, Q438)
+Petugas: `/karyawan` (`?bagian=karyawan|cocokkan|susunan|hadir|ajuan|rangkaian|surat|atur`, `?id=`) -> `GET|POST /api/karyawan` -> `lib/hr/{lihat,orang,rangkaian,absen,ajuan,surat,setelan}.ts` (aturan murni `aturan.ts`, `mesin.ts`); `GET /api/karyawan/{berkas,surat}/[id]`, `GET /api/karyawan/rekap?bulan=` (Excel). Semua akun: `/saya` (`?bagian=`) -> `GET|POST /api/saya` -> `lib/hr/{saya,absen,ajuan,aduan,rangkaian}.ts`. Tabel 0084 di skema `hr`, terpisah dari `public`.
+- Satu orang bisa punya beberapa kode salesman di Accurate (`hr.kode`). Kodenya dibaca dari `accurate_employee`, dicocokkan orang di "Cocokkan kode", dan tidak ada yang ditulis ke Accurate. Nama yang sama hanya diusulkan, tidak digabung sendiri.
+- Kehadiran (`lib/hr/hitung.ts`) dihitung saat dibaca dari absen `/saya`, laporan mesin absensi, kunjungan toko (`ao_control_daily`), dan perjalanan driver (`kirim_perjalanan`), lalu dibandingkan dengan jam kerja (`hr.pola`, `hr.pakai_pola`), hari libur (`kalender_kerja`), dan pengajuan yang disetujui. Tanpa jam kerja tidak ada yang dihitung terlambat. Kunjungan toko membuktikan masuk, tetapi kunjungan terakhir hanya keterangan, bukan jam pulang.
+- Absen pulang sesudah tengah malam milik hari kerja kemarin bila absen masuknya kemarin dan belum lewat 18 jam (`tanggalKerja`). Yang lupa absen masuk ikut jadwalnya (`hariJadwal`: 4 jam sebelum jam masuk sampai 8 jam sesudah jam pulang). Ketukan mesin tanpa keterangan ditempatkan ke hari kerja dengan aturan yang sama (`hariKetukan`, `arahTunggal`), CSV selalu dibaca hari di depan, dan laporan harian yang memotong hari pukul 00.00 dikenali (`lib/hr/mesin.ts`). Laporan yang sama boleh dimasukkan lagi sesudah jam kerja dibetulkan: bacaan terbaru untuk ketukan yang sama yang dipakai (`BACAAN_TERBARU`), yang lama tetap tersimpan dan perubahannya tercatat di riwayat orangnya. Absen mesin milik pengunggah sendiri tidak ikut tersimpan.
+- Libur di tengah cuti, izin, atau sakit dihitung libur, sehingga rekap sama dengan jatah yang terpakai. Petugas tidak bisa membetulkan absen, memasang kode Accurate, mengganti nomor mesin, atau mengatur jam kerja untuk dirinya sendiri.
+- Absen memakai jam server; yang ditekan tanpa sinyal memakai jam tekannya sesudah selisih jam ponsel dikoreksi, paling lama tiga hari. Setiap absen disimpan dulu di `localStorage` "absen-antre" (`app/(dashboard)/saya/antrean.ts`) sebelum dikirim, dikirim berurutan, diulang dengan `id` yang sama, dan hanya diterima untuk akun yang menekannya. Absen yang menunggu pilihan kegiatan ikut tersimpan, dan tombolnya ditawarkan sesudah 5 detik bila data belum terbaca. Halaman `/saya` disimpan `public/sw.js`; datanya tidak.
+- Karyawan tidak bisa mengajukan koreksi absen (Q367). Petugas kehadiran membetulkan dengan alasan, dan catatan aslinya tetap ada. Petugas tidak bisa membetulkan absennya sendiri.
+- Data pribadi dan dokumen (`hr.berkas_isi`, di basis data) hanya terbaca pemiliknya dan pemegang `karyawan.pribadi`; tiap perubahannya dicatat di `hr.jejak`. Pengaduan hanya terbaca akun yang menulisnya dan penerima yang dipilihnya, dan keberadaannya tidak terlihat dari layar HRD. Petugas tidak bisa mengubah sambungan akunnya sendiri, dan akun orang yang data pribadinya sudah terisi hanya dipindahkan pemegang `karyawan.pribadi`.
+- Izin (`IZIN_HR`): `karyawan.lihat`, `.kelola`, `.pribadi`, `.hadir`, `.aduan`, `.atur`. `/saya` untuk semua akun (`HALAMAN_SEMUA_AKUN`). Beranda: ubin `hrd` dan `saya`. SuPer AI tidak membaca data karyawan.
+- Uji: `lib/hr/{aturan,mesin,hr-pg}.test.ts`, `tests/fiori-karyawan.spec.ts`, `tests/fiori-saya.spec.ts` (API dipalsukan), `tests/sw-luring.spec.ts`.
+
 ### Ruang Kerja (shell Fiori sejak S1a, Oktober 2026)
 ```
 DashboardLayout -> session + RBAC union -> SidebarLayout (identitas akun)
-  -> config/workspace-navigation.ts: 18 modul dalam 6 kelompok + Beranda
+  -> config/workspace-navigation.ts: menu dalam 7 kelompok + Beranda
   -> navigasi samping Fiori (kelompok dari izin; bisa disembunyikan di desktop lewat NavToggle, 23 Des 2026) + cari menu Ctrl K; favorit/rail lama dihapus (S1a)
 Beranda (Fiori, S1b) -> profil peran dari izin -> tile tugas (lib/beranda.ts, GET endpoint yang ada; profil kasir: /api/kasir/ringkasan, K3) + Pintasan + Pantauan + Semua aplikasi
   -> Admin Incaso (pelunasan.kirim, S6e-2b): tile Tidak pasti/Gagal + Pantauan dari GET /api/idempotency/summary?rows=1 (perDatabase,

@@ -31,9 +31,9 @@ async function shell(pathname: string, permKeys: string[], primaryGroup?: string
 /** Isi <main> saja: pesan gagal tetap pendek. */
 const isiMain = (html: string) => html.slice(html.indexOf("<main"), html.indexOf("</main>"));
 
-test("all existing modules appear exactly once across six groups", () => {
+test("all existing modules appear exactly once across seven groups", () => {
     const items = WORKSPACE_GROUPS.flatMap(group => group.items);
-    assert.equal(WORKSPACE_GROUPS.length, 6);
+    assert.equal(WORKSPACE_GROUPS.length, 7);
     // 25 sejak Validator Diskon dihapus (19 Sep 2026): menunya memakan Excel unggahan manual
     // dan tidak pernah membaca `promo_rule`, jadi ia tak pernah memeriksa aturan yang berlaku.
     // 26 sejak Normalisasi Diskon (24 Sep 2026). 27 sejak Penerima laporan (Fiori S3, 7 Okt 2026).
@@ -63,7 +63,8 @@ test("all existing modules appear exactly once across six groups", () => {
     // 59 sejak Dana Marketing (Q241) dan Profil Principal (Q248).
     // 60 sejak Manajemen (Q267): laba, perkiraan penjualan, anggaran, dan keputusan.
     // 62 sejak Tutup Buku dan Pemeriksaan (Q552-Q633).
-    assert.equal(items.length, 62);
+    // 64 sejak Halaman Saya dan Karyawan (Q343-Q371), dalam kelompok sendiri.
+    assert.equal(items.length, 64);
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "settings")?.items.find(item => item.href === "/data-principal")?.name, "Data Principal");
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "operations")?.items.find(item => item.href === "/supervisor-review")?.name, "Supervisor Review");
     assert.ok(items.some(item => item.href === "/pelunasan"));

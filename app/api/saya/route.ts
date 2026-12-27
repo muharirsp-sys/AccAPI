@@ -1,0 +1,47 @@
+/*
+ * Tujuan: Halaman Saya (owner Q356, Q360, Q368-Q370, Q432, Q433, Q438). GET = data milik akun ini; ?jumlah=1 untuk Beranda; ?bagian=aduan = pengaduan yang ditujukan kepadanya. POST { aksi, ... }; lampiran pengajuan dikirim sebagai form-data (data = JSON, berkas).
+ * Caller: app/(dashboard)/saya, app/(dashboard)/page.tsx (ubin). Dependensi: lib/hr/*, lib/rbac/resolve. Izin: semua akun yang masuk; tiap tindakan hanya untuk dirinya, timnya, atau pekerjaan yang ditugaskan kepadanya.
+ * Main Functions: GET, POST. Side Effects: tulis hr.hadir, hr.ajuan, hr.rangkaian_butir, hr.aduan. Tidak memanggil Accurate.
+ */
+import { witaToday } from "@/lib/beranda";
+import { absen } from "@/lib/hr/absen";
+import { alihkanAduan, buatAduan, daftarAduan, tulisAduan } from "@/lib/hr/aduan";
+import { ajukan, putuskan } from "@/lib/hr/ajuan";
+import { akunHr, karyawanAkun, tolak, type Aktor, type Isian, type Karyawan } from "@/lib/hr/dasar";
+import type { BerkasMasuk } from "@/lib/hr/orang";
+import { isiButir } from "@/lib/hr/rangkaian";
+import { bacaKiriman, galat, jawab } from "@/lib/hr/rute";
+import { isiSaya, jumlahSaya } from "@/lib/hr/saya";
+import { resolveRequestPermissions } from "@/lib/rbac/resolve";
+import { sebabGalat } from "@/lib/sebab-galat";
+
+export const runtime = "nodejs";
+export async function GET(req: Request) {
+    try {
+        const gate = await resolveRequestPermissions(req);
+        if (gate.response) return gate.response;
+        const a = akunHr(gate.session, gate.perms), q = new URL(req.url).searchParams, hariIni = witaToday();
+        if (q.get("bagian") === "aduan") return a.aduan ? jawab({ hariIni, rows: await daftarAduan(a, "penerima") }) : galat(403, "Akun Anda tidak menerima pengaduan.");
+        const k = await karyawanAkun(a.id);
+        if (q.get("jumlah") === "1") { const n = await jumlahSaya(a, k, hariIni); return jawab({ terdaftar: Boolean(k), jumlah: n.ajuan + n.pekerjaan + n.aduan, ...n }); }
+        return jawab({ hariIni, kini: new Date().toISOString(), terimaAduan: a.aduan, ...await isiSaya(a, k, hariIni) });
+    } catch (e) { console.error("[saya] baca", sebabGalat(e)); return galat(500, "Data Anda gagal dibaca."); }
+}
+
+const BELUM = tolak(409, "Akun Anda belum dihubungkan ke data karyawan. Hubungi HRD.");
+type Tindakan = { berkas?: true; jalan: (b: Isian, a: Aktor, k: Karyawan | null, hariIni: string, f: BerkasMasuk | null) => Promise<object> };
+const TINDAKAN: Record<string, Tindakan> = {
+    absen: { jalan: async (b, a, k) => (k ? absen(b, k, a) : BELUM) }, ajukan: { berkas: true, jalan: async (b, a, k, h, f) => (k ? ajukan(b, f, k, a, h) : BELUM) }, putus: { jalan: (b, a, k, h) => putuskan(b, a, k, h) },
+    butir: { jalan: (b, a) => isiButir(b, a) }, aduan: { jalan: async (b, a, k, h) => (k ? buatAduan(b, k, a, h) : BELUM) }, tulisAduan: { jalan: (b, a) => tulisAduan(b, a) }, alihkanAduan: { jalan: (b, a) => alihkanAduan(b, a) },
+};
+export async function POST(req: Request) {
+    try {
+        const gate = await resolveRequestPermissions(req);
+        if (gate.response) return gate.response;
+        const x = await bacaKiriman(req);
+        if (x instanceof Response) return x;
+        const aksi = x.b.aksi, t = typeof aksi === "string" && Object.hasOwn(TINDAKAN, aksi) ? TINDAKAN[aksi] : null, a = akunHr(gate.session, gate.perms);
+        if (!t || (x.berkas && !t.berkas)) return galat(400, "Tindakan tidak dikenal.");
+        return jawab(await t.jalan(x.b, a, await karyawanAkun(a.id), witaToday(), x.berkas));
+    } catch (e) { console.error("[saya] tulis", sebabGalat(e)); return galat(500, "Belum tersimpan. Muat ulang sebelum mencoba lagi."); }
+}

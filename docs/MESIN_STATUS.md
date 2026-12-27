@@ -119,6 +119,17 @@ Kondisi divisi, sisa anggaran, dan penyebab perubahan untung tidak disimpan seba
 
 Hasil syarat tutup buku, keadaan kewajiban, dan tingkat risiko tidak disimpan: dihitung saat dibaca dari `lib/buku/syarat.ts` dan `lib/periksa/aturan.ts`.
 
+### Karyawan dan kehadiran
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Pengajuan (cuti, izin, sakit, lembur, perubahan data, surat) | `hr.ajuan.status` | atasan → hrd → disetujui; atasan / hrd → ditolak; atasan / hrd / disetujui → batal. Lembur: disetujui → dilaporkan → selesai / disetujui | satu | `lib/hr/aturan.ts` `LANGKAH_AJUAN`, `alurAjuan`; `lib/hr/ajuan.ts` `putuskan` + CHECK (0084). Tanpa atasan yang punya akun langsung ke HRD. Memutuskan pengajuan sendiri harus beralasan. Perubahan data yang sudah disetujui tidak bisa dibatalkan karena datanya sudah berubah. |
+| Daftar pekerjaan (karyawan masuk, pindah, keluar) | `hr.rangkaian.status` | berjalan → selesai / batal | satu | `lib/hr/rangkaian.ts` + CHECK (0084). Selesai hanya bila semua butirnya sudah diisi; "tidak perlu" harus beralasan. |
+| Surat karyawan | `hr.surat.status` | draf → terbit → batal; draf → batal | satu | `lib/hr/surat.ts` + CHECK (0084). Nomor baru dipakai saat diterbitkan, dan isinya tidak berubah lagi sesudah itu. |
+| Pengaduan | `hr.aduan.status` | baru → diproses ⇄ selesai | satu | `lib/hr/aduan.ts`. Pelapor yang menambah keterangan membuka lagi pengaduan yang sudah selesai. |
+
+Status kehadiran sehari dan sisa cuti tidak disimpan: dihitung saat dibaca dari `lib/hr/aturan.ts` (`nilaiHari`, `jatahCuti`). Yang hanya punya absen pulang tetap dihitung hadir dan masuk daftar "perlu ditanyakan" (`tanpa_masuk`).
+
 ### Kamus KPI
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |

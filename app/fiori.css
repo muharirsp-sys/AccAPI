@@ -165,6 +165,10 @@ html[data-density="cozy"] .fiori {
 .fi-subnav .fi-count { display:inline-block; margin-left:6px; text-align:center; }
 .fi-segs .fi-count { display:inline-block; text-align:center; }
 .fi-btnrow { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+/* Tombol teks rata dengan tulisan di atasnya, juga saat turun ke baris baru di ponsel. */
+.fi-btnrow--teks { column-gap:20px; }
+.fi-btnrow--teks > .fi-btn--tertiary { justify-content:flex-start; min-width:var(--ctl-h); padding-inline:0; }
+.fi-btnrow--teks > .fi-btn--tertiary:hover { background:none; text-decoration:underline; }
 .fi-spin { animation:fi-spin 800ms linear infinite; }
 @keyframes fi-spin { to { transform:rotate(360deg); } }
 

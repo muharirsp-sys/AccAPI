@@ -25,6 +25,7 @@ import { IZIN_PROFIL_SEMUA } from "./profil-principal/aturan";
 import { IZIN_MANAJEMEN_SEMUA } from "./manajemen/aturan";
 import { IZIN_BUKU_SEMUA } from "./buku/aturan";
 import { IZIN_PERIKSA_SEMUA } from "./periksa/aturan";
+import { IZIN_HR_SEMUA } from "./hr/aturan";
 import { IZIN_LIHAT_PROMO } from "./promo-persetujuan";
 import type { PermissionModule } from "./rbac/registry";
 import { IZIN_HALAMAN as IZIN_LAPORAN_SALES } from "./laporan-sales/kontrak";
@@ -181,6 +182,8 @@ export const permissionActions = [
     "angka",
     // Pemeriksaan (Q587-Q633): label saja (registry periksa; bukan AppModule). `lihat`, `catat`, dan `atur` dipakai bersama modul lain.
     "tanggapi", "rahasia",
+    // Karyawan (Q343-Q371): label saja (registry karyawan; bukan AppModule). `lihat`, `kelola`, dan `atur` dipakai bersama modul lain.
+    "pribadi", "hadir", "aduan",
 ] as const;
 export type PermissionAction = (typeof permissionActions)[number];
 
@@ -253,7 +256,7 @@ export const actionLabels: Record<PermissionAction, string> = {
     pantau_sales: "Pantau Pengajuan (Salesman)",
     isi: "Cetak Bernomor dan Catat Formulir",
     periksa: "Periksa (Pusat Pemulihan: formulir; Program Toko: bukti dari toko)",
-    kelola: "Kelola (Pusat Pemulihan: gangguan; SuPer AI: kuota dan nyala/mati; Program Toko: buat program dan pesertanya; Toko NKA: jaringan, gudang, outlet, dan urusan kantor pusat)",
+    kelola: "Kelola (Karyawan: petugas HRD; Pusat Pemulihan: gangguan; SuPer AI: kuota dan nyala/mati; Program Toko: buat program dan pesertanya; Toko NKA: jaringan, gudang, outlet, dan urusan kantor pusat)",
     sm: "Setujui sebagai Sales Manager",
     accounting: "Setujui sebagai Accounting dan Berlakukan",
     tutup_accounting: "Selesaikan Bagian Accounting di Penutupan Hari",
@@ -279,6 +282,9 @@ export const actionLabels: Record<PermissionAction, string> = {
     tanggapi: "Jawab Temuan yang Ditugaskan kepadanya",
     rahasia: "Lihat Temuan Sensitif (hanya pengawas yang ditunjuk)",
     harga: "Lihat Harga Beli, Nilai Pesanan, dan Margin",
+    pribadi: "Lihat dan Ubah Data Pribadi serta Dokumen Karyawan",
+    hadir: "Petugas Kehadiran: Laporan Mesin, Pembetulan, dan Jam Kerja",
+    aduan: "Terima Pengaduan Karyawan (hanya yang ditunjuk)",
 };
 
 /** SATU sumber label modul untuk layar grup/izin (S7a): semua modul registry, termasuk `form_kontrol` dan `pemulihan` yang bukan AppModule. */
@@ -306,6 +312,7 @@ export const permissionModuleLabels: Record<PermissionModule, string> = {
     manajemen: "Manajemen",
     buku: "Tutup Buku",
     periksa: "Pemeriksaan",
+    karyawan: "Karyawan",
 };
 
 /** Label kunci izin "module.action" -> "Modul · Aksi" (kunci tak dikenal dikembalikan apa adanya). */
@@ -573,6 +580,8 @@ export const pagePermissions: Array<{ prefix: string; module: AppModule; action:
     // Tutup Buku (Q552-Q586) dan Pemeriksaan (Q587-Q633): isinya menurut izin akun (API); penanggung jawab temuan hanya melihat temuannya sendiri.
     { prefix: "/tutup-buku", module: "users", action: "manage", anyOf: IZIN_BUKU_SEMUA },
     { prefix: "/pemeriksaan", module: "users", action: "manage", anyOf: IZIN_PERIKSA_SEMUA },
+    // Karyawan (Q343-Q371): isinya menurut izin akun (API); data pribadi hanya untuk pemegang karyawan.pribadi.
+    { prefix: "/karyawan", module: "users", action: "manage", anyOf: IZIN_HR_SEMUA },
     { prefix: "/persetujuan-promo", module: "summary", action: "view", anyOf: IZIN_LIHAT_PROMO },
     { prefix: "/rekap-promo", module: "summary", action: "view" },
     { prefix: "/normalisasi-diskon", module: "summary", action: "view" },
@@ -670,8 +679,8 @@ export function canAccess(module: AppModule, action: PermissionAction, roleValue
     return Boolean(permissions[module]?.includes(action));
 }
 
-/** Terbuka untuk setiap akun yang masuk: cara kerja manual (Q1142), arti resmi indikator (Q287), dan SuPer AI (Q31). Tindakan dan datanya tetap dijaga API. */
-export const HALAMAN_SEMUA_AKUN = ["/pemulihan", "/kamus-kpi", "/super-ai"] as const;
+/** Terbuka untuk setiap akun yang masuk: cara kerja manual (Q1142), arti resmi indikator (Q287), SuPer AI (Q31), dan Halaman Saya (Q432). Tindakan dan datanya tetap dijaga API. */
+export const HALAMAN_SEMUA_AKUN = ["/pemulihan", "/kamus-kpi", "/super-ai", "/saya"] as const;
 
 export function getPagePermission(pathname: string) {
     const path = pathname || "/";
