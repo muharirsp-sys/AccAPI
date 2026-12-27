@@ -1,6 +1,6 @@
 /*
  * Tujuan: Ruangan (owner Q535, Q536), pemesanan ruangan, kendaraan, dan barang bersama (Q537), dan pemeriksaan berkala tempat kerja (Q543). Pesanan yang bertabrakan ditolak di bawah kunci tulis, jadi dua orang yang menekan bersamaan tidak sama-sama dapat.
- * Caller: app/api/{umum,saya}. Uji: ./tempat-pg.test.ts. Dependensi: ./tempat-aturan, ./dasar, ./kesiapan, ./aset (rusakBaru). Main Functions: simpanRuang, bukaPesan, pesan, tutupPesan, simpanCek, isiCek, isiTempat, tempatSaya, cekJatuh.
+ * Caller: app/api/{umum,saya}. Uji: ../pemasok/pemasok-pg.test.ts. Dependensi: ./tempat-aturan, ./dasar, ./kesiapan, ./aset (rusakBaru). Main Functions: simpanRuang, bukaPesan, pesan, tutupPesan, simpanCek, isiCek, isiTempat, tempatSaya, cekJatuh.
  * Side Effects: tulis umum_ruang, umum_pesan, umum_cek, umum_cek_isi, umum_aset (bisa_dipesan), umum_rusak, umum_jejak, umum_berkas.
  */
 import { eq, sql, type SQL } from "drizzle-orm";

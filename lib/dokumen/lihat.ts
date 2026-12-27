@@ -1,6 +1,6 @@
 /*
  * Tujuan: Isi layar Dokumen (owner Q521, Q541, Q542, Q734-Q742): daftar satu baris tiap dokumen, rincian beserta semua versinya, jumlah untuk Beranda, dan dokumen yang diurus karyawan di Halaman Saya. Dokumen rahasia tidak pernah ikut terkirim ke yang tidak berhak, juga judulnya.
- * Caller: app/api/{dokumen,saya}, lib/pemasok (dokumen satu pemasok). Uji: ./dokumen-pg.test.ts. Dependensi: ./aturan, ./db (AktorDokumen), lib/umum/lihat (jejakUmum). Main Functions: isiDokumen, rinciDokumen, jumlahDokumen, pilihanDokumen, dokumenSaya, dokumenHabis, bolehBerkasDokumen.
+ * Caller: app/api/{dokumen,saya}, lib/pemasok (dokumen satu pemasok). Uji: ../pemasok/pemasok-pg.test.ts. Dependensi: ./aturan, ./db (AktorDokumen), lib/umum/lihat (jejakUmum). Main Functions: isiDokumen, rinciDokumen, jumlahDokumen, pilihanDokumen, dokumenSaya, dokumenHabis, bolehBerkasDokumen.
  * Side Effects: hanya SELECT.
  */
 import { sql, type SQL } from "drizzle-orm";

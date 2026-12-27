@@ -34,7 +34,7 @@ export default function Rinci({ id, kabar, jaga, buka, onKembali }: Dasar & { id
                 <div className="fi-sect-in">
                     <KeyValues align="start" items={[["Kelompok", KELOMPOK_PEMASOK[p.kelompok]], ["Bentuk usaha", BENTUK[p.bentuk]], ["Yang dihubungi", [p.kontak, p.telepon, p.email].filter(Boolean).join(", ") || "Belum diisi"], ["NPWP", p.npwp || "Belum diisi"], ["Alamat", p.alamat || "Belum diisi"], ["Diperiksa", p.sah ? `${p.sah}, ${tanggalWita(p.sahPada)}` : d.accurate.length ? "Berasal dari Accurate" : "Belum diperiksa"], ["Belum lengkap", kurang.map((s) => s.nama).join(", ") || "Tidak ada"], ...(p.asal.length ? [["Termasuk", p.asal.join(", ")] as [string, string]] : [])]} />
                     {p.ket && <Catatan>{p.ket}</Catatan>}
-                    {ubah && (hak.kelola || hak.sahkan) && <span className="fi-btnrow">{hak.kelola && <Button onClick={() => setDi({ jenis: "rekening" })}>Usulkan rekening</Button>}{hak.sahkan && <Button variant="tertiary" onClick={() => setDi({ jenis: "status" })}>Ubah keadaan</Button>}</span>}
+                    {ubah && (hak.kelola || hak.sahkan) && <span className="fi-btnrow fi-btnrow--teks">{hak.kelola && <Button onClick={() => setDi({ jenis: "rekening" })}>Usulkan rekening</Button>}{hak.sahkan && <Button variant="tertiary" onClick={() => setDi({ jenis: "status" })}>Ubah keadaan</Button>}</span>}
                 </div>
             </Section>
             {d.usul.length > 0 && <Section title="Usulan"><ul style={POLOS}>{d.usul.map((u) => <SatuUsul key={u.id} u={u} hak={hak} onPutus={(langkah) => setDi({ jenis: "putus", u, langkah })} />)}</ul></Section>}

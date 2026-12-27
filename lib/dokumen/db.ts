@@ -1,6 +1,6 @@
 /*
  * Tujuan: Menulis pusat dokumen (owner Q521, Q541, Q542, Q734-Q742): mencatat, memperbarui sebagai versi baru, mengesahkan, mengakhiri, dan melacak dokumen fisiknya. Versi lama tetap berlaku sampai versi barunya disahkan, dan berkas aslinya tidak pernah ditimpa.
- * Caller: app/api/dokumen. Uji: ./dokumen-pg.test.ts. Dependensi: ./aturan, ./berkas, lib/umum/dasar (kunci, catat), lib/hr/dasar. Main Functions: akunDokumen, simpanDokumen, langkahDokumen, aturDokumen, pinjamDokumen, terimaLagi.
+ * Caller: app/api/dokumen. Uji: ../pemasok/pemasok-pg.test.ts. Dependensi: ./aturan, ./berkas, lib/umum/dasar (kunci, catat), lib/hr/dasar. Main Functions: akunDokumen, simpanDokumen, langkahDokumen, aturDokumen, pinjamDokumen, terimaLagi.
  * Side Effects: tulis dokumen, dokumen_berkas, umum_jejak (ref_id = rangkai).
  */
 import { and, eq, ne, sql } from "drizzle-orm";

@@ -10,7 +10,7 @@ import { BarisPonsel } from "@/app/(dashboard)/pengiriman/bersama";
 import { Tunggu, useSebagian } from "@/app/(dashboard)/pusat-barang/bersama";
 import { Button, ResponsiveTable, StatusBadge } from "@/components/fiori/core";
 import { FilterBar, FormField } from "@/components/fiori/interactive";
-import { JENIS_DOKUMEN, STATUS_DOKUMEN, tahapIngat, type JenisDokumen, type StatusDokumen } from "@/lib/dokumen/aturan";
+import { BERMASA, JENIS_DOKUMEN, STATUS_DOKUMEN, tahapIngat, type JenisDokumen, type StatusDokumen } from "@/lib/dokumen/aturan";
 import { tanggalWita } from "@/lib/tampil";
 import { LencanaDokumen, LencanaMasa, masa, useDokumen, type Dasar, type IsiDaftar } from "./bersama";
 import { FormDokumen } from "./Isian";
@@ -42,7 +42,7 @@ export default function Daftar({ di, kabar, jaga, buka }: Dasar) {
                     { key: "pic", header: "Penanggung jawab", cell: (r) => <>{r.pic ?? <span className="fi-muted">Belum ada</span>}{r.bagian && <div className="fi-small fi-muted">{r.bagian}</div>}</> },
                     { key: "keadaan", header: "Keadaan", cell: (r) => keadaan(r) ?? <span className="fi-muted">Berlaku</span> },
                 ]}
-                mobileItem={(r) => <BarisPonsel nama={r.judul} title={masa(r)} meta={[r.nomor, JENIS_DOKUMEN[r.jenis], r.pic].filter(Boolean).join(". ")} badge={keadaan(r) ?? undefined} href={alamat(r)} onClick={() => lihat(r)} />} />
+                mobileItem={(r) => <BarisPonsel nama={r.judul} title={r.sampai || r.tanpaBatas ? masa(r) : BERMASA.includes(r.jenis) ? "Masa berlaku belum diisi" : `Tanggal surat ${tanggalWita(r.tanggal)}`} meta={[r.nomor, JENIS_DOKUMEN[r.jenis], r.pic].filter(Boolean).join(". ")} badge={keadaan(r) ?? undefined} href={alamat(r)} onClick={() => lihat(r)} />} />
             {lagi}
             {baru && <FormDokumen hariIni={d.hariIni} jaga={jaga} onTutup={() => setBaru(false)} onJadi={(t, id) => { setBaru(false); jaga.isian(false); buka({ bagian: di.bagian, id }); kabar(t); }} />}
         </div>

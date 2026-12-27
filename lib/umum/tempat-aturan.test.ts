@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bulanJatuh, cekBerikut, nilaiRutin, periksaPesan, tanggalJatuh, uraiButir, type BulanRutin, type JadwalRutin } from "./tempat-aturan";
+import { awalPeriode, bulanJatuh, cekBerikut, nilaiRutin, periksaPesan, tanggalJatuh, uraiButir, type BulanRutin, type JadwalRutin } from "./tempat-aturan";
 
 test("Q537: waktu pemesanan harus masuk akal", () => {
     const kini = new Date("2026-12-28T02:00:00Z"), t = (s: string) => new Date(s);
@@ -25,6 +25,7 @@ const R: JadwalRutin = { tiap: 1, tanggal: 20, mulai: "2026-05-01", sampai: null
 test("Q538: bulan dan tanggal jatuh tempo", () => {
     assert.equal(bulanJatuh({ ...R, tiap: 3 }, "2026-08"), true); assert.equal(bulanJatuh({ ...R, tiap: 3 }, "2026-09"), false); assert.equal(bulanJatuh({ ...R, tiap: 12 }, "2027-05"), true);
     assert.equal(bulanJatuh(R, "2026-04"), false); assert.equal(bulanJatuh({ ...R, sampai: "2026-10-15" }, "2026-11"), false);
+    assert.deepEqual(["2026-05", "2026-07", "2026-08", "2027-01", "2026-04"].map((b) => awalPeriode({ ...R, tiap: 3 }, b)), ["2026-05", "2026-05", "2026-08", "2026-11", null], "pembayaran yang terlambat sebulan tetap masuk tagihannya sendiri"); assert.equal(awalPeriode({ ...R, sampai: "2026-10-15" }, "2026-11"), null);
     assert.equal(tanggalJatuh("2027-02", 31), "2027-02-28"); assert.equal(tanggalJatuh("2028-02", 30), "2028-02-29"); assert.equal(tanggalJatuh("2026-12", 5), "2026-12-05");
 });
 test("Q539: kenaikan ditandai hanya bila penjualannya tidak ikut naik", () => {

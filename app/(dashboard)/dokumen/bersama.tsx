@@ -10,7 +10,7 @@ import { kirimHr } from "@/app/(dashboard)/karyawan/bersama";
 import { baca } from "@/app/(dashboard)/principal-order/bersama";
 import { StatusBadge, type Tone } from "@/components/fiori/core";
 import { useLoad } from "@/components/fiori/interactive";
-import { STATUS_DOKUMEN, sisaHari, tahapIngat, type HakDokumen, type StatusDokumen } from "@/lib/dokumen/aturan";
+import { BERMASA, STATUS_DOKUMEN, sisaHari, tahapIngat, type HakDokumen, type JenisDokumen, type StatusDokumen } from "@/lib/dokumen/aturan";
 import type { isiDokumen, pilihanDokumen, rinciDokumen } from "@/lib/dokumen/lihat";
 import { tanggalWita } from "@/lib/tampil";
 
@@ -31,8 +31,10 @@ export function useDokumen<T>(kueri: Record<string, string>) {
 }
 const NADA: Record<StatusDokumen, Tone> = { diterima: "warn", berlaku: "pos", diganti: "neu", berakhir: "neu", ditolak: "neg", batal: "neu" };
 export const LencanaDokumen = ({ s }: { s: StatusDokumen }) => <StatusBadge tone={NADA[s]}>{STATUS_DOKUMEN[s]}</StatusBadge>;
-type Masa = { sampai: string | null; tanpaBatas: boolean };
-export const masa = (d: Masa) => (d.sampai ? `Sampai ${tanggalWita(d.sampai)}` : d.tanpaBatas ? "Tanpa batas waktu" : "Tidak dicatat");
+type Masa = { jenis: JenisDokumen; mulai?: string | null; sampai: string | null; tanpaBatas: boolean };
+export const masa = (d: Masa) => (d.sampai ? `Sampai ${tanggalWita(d.sampai)}` : d.tanpaBatas ? "Tanpa batas waktu" : BERMASA.includes(d.jenis) ? "Belum diisi" : "Tidak ada");
+/** "01/01/2027 sampai 31/12/2027". */
+export const masaPenuh = (d: Masa) => (d.mulai ? `${tanggalWita(d.mulai)}${d.sampai ? ` sampai ${tanggalWita(d.sampai)}` : `. ${masa(d)}`}` : masa(d));
 /** Kosong = belum perlu diingatkan. */
 export function sisaTeks(sampai: string | null, hariIni: string): string {
     const n = sisaHari(sampai, hariIni);

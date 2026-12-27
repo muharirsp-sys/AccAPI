@@ -1,6 +1,6 @@
 /*
  * Tujuan: Biaya rutin kantor (owner Q538, Q539): listrik, internet, kebersihan, sewa, dan langganan. Nilai tiap bulan dibaca dari jurnal biaya Accurate menurut akun dan kata di keterangannya; petugas hanya mencatat pemakaiannya. Yang belum dihubungkan ke akun dicatat dari tagihannya, dengan nomor buktinya.
- * Caller: app/api/umum. Uji: ./tempat-pg.test.ts. Dependensi: ./tempat-aturan, ./dasar, lib/order-cabang (polaLike), laba_baris dan laba_hari (lib/manajemen/cermin). Main Functions: simpanRutin, isiRutin, daftarRutin, pilihanRutin.
+ * Caller: app/api/umum. Uji: ../pemasok/pemasok-pg.test.ts. Dependensi: ./tempat-aturan, ./dasar, lib/order-cabang (polaLike), laba_baris dan laba_hari (lib/manajemen/cermin). Main Functions: simpanRutin, isiRutin, daftarRutin, pilihanRutin.
  * Side Effects: tulis umum_rutin, umum_rutin_isi, umum_jejak, umum_berkas. Tidak menulis ke Accurate dan tidak membayar apa pun.
  */
 import { and, eq, sql, type SQL } from "drizzle-orm";

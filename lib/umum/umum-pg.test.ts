@@ -53,7 +53,7 @@ before(async () => {
     const w = new URL(PG_URL); w.searchParams.set("options", `-c search_path=${skema}`);
     await buatPeran(admin, skema, PERAN); const wa = new URL(PG_URL); wa.searchParams.set("options", `-c search_path=${skema} -c role=${PERAN}`);
     pool = new pg.Pool({ connectionString: w.toString(), max: 4 }); terbatas = new pg.Pool({ connectionString: wa.toString(), max: 1 });
-    for (const f of ["0084_karyawan", "0085_gaji", "0086_kinerja_rekrutmen_pelatihan", "0087_urusan_umum", "0087_urusan_umum"]) await pool.query(await migrasiUji(f, PERAN)); // 0087 dua kali: bisa diulang
+    for (const f of ["0084_karyawan", "0085_gaji", "0086_kinerja_rekrutmen_pelatihan", "0087_urusan_umum", "0087_urusan_umum", "0088_pemasok_dokumen_ruangan"]) await pool.query(await migrasiUji(f, PERAN)); // 0087 dua kali: bisa diulang
     for (const [u, ...izin] of [["ga", "umum.kelola"], ["ga2", "umum.kelola", "umum.setuju"], ["setuju", "umum.setuju"], ["atas", "umum.setuju_atas"], ["finance", "umum.bayar"], ["atur", "umum.atur"], ["hrd", "karyawan.kelola", "karyawan.lihat"], ["kirim", "pengiriman.atur"], ["driver", "pengiriman.driver"], ["ani"], ["budi"], ["luar"]]) {
         await q(`INSERT INTO "user" (id, name, email, role, "createdAt") VALUES ($1, upper($1), $1 || '@uji.invalid', 'staff', now())`, [u]); await q(`INSERT INTO user_group (user_id, group_id) VALUES ($1, $1)`, [u]);
         for (const k of izin) await q(`INSERT INTO group_permission (group_id, permission_key) VALUES ($1, $2)`, [u, k]);
