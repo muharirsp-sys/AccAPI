@@ -9,6 +9,7 @@ import { db } from "@/lib/db";
 import { jumlahBaris } from "@/lib/form-kontrol/omzet-barang";
 import { kodeDasar, kunciPrincipal as P } from "@/lib/form-kontrol/peluang-db";
 import type { Satuan } from "@/lib/form-kontrol/saran-stok";
+import { SEJAK } from "@/lib/manajemen/aturan";
 import { divisiRetur } from "@/lib/retur-divisi";
 import { sebabGalat } from "@/lib/sebab-galat";
 import { AKHIRAN_SISA, PEMUTUS_SISTEM, hitungSisa, type FakturBarang, type HitungRetur } from "./sisa";
@@ -85,9 +86,9 @@ export async function lengkapiRiwayat(b: BahanSisa, ambil?: Pengambil): Promise<
     if (belum.retur.length > 0) { await baca("retur", belum.retur, ambil); ({ hitung, belum } = await bacaSisa(b)); }
     if (hitung.returBelum === 0 && !hitung.ditolak && hitung.sisa < hitung.minta) await baca("faktur", belum.faktur, ambil);
 }
-/** Retur semua toko dalam 112 hari terakhir yang barangnya belum tersimpan: dasar angka retur dan untung tiap principal (lib/profil-principal/hitung). */
+/** Retur semua toko dalam 112 hari terakhir dan sejak laba dihitung (lib/manajemen) yang barangnya belum tersimpan: dasar angka retur dan untung tiap principal. */
 export const returBaruBelumTerbaca = async (hariIni: string): Promise<number[]> => (await baris<{ id: number }>(sql`SELECT r.id::float8 AS id FROM sales_return r LEFT JOIN retur_barang rb ON ${ISI}
-    WHERE rb.retur_id IS NULL AND to_date(r.trans_date, 'DD/MM/YYYY') > ${hariIni}::date - 112 ORDER BY r.id DESC LIMIT 200`, db)).map((r) => r.id);
+    WHERE rb.retur_id IS NULL AND to_date(r.trans_date, 'DD/MM/YYYY') >= least(${hariIni}::date - 111, ${SEJAK}::date) ORDER BY r.id DESC LIMIT 200`, db)).map((r) => r.id);
 /** Retur toko rute aktif yang barangnya belum tersimpan, terbaru dulu: dilengkapi bertahap di belakang layar supaya pengajuan tidak menunggu. */
 export const returRuteBelumTerbaca = async (): Promise<number[]> => (await baris<{ id: number }>(sql`SELECT r.id::float8 AS id FROM sales_return r LEFT JOIN retur_barang rb ON ${ISI}
     WHERE rb.retur_id IS NULL AND ${DASAR(sql`r.customer_no`)} IN (SELECT ${DASAR(sql`j.cust_code`)} FROM jks_master j WHERE j.is_active) ORDER BY r.id DESC LIMIT 200`, db)).map((r) => r.id);

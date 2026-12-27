@@ -96,6 +96,16 @@ Kekurangan kas, urutan bayar, dan usulan tanggal bayar tidak disimpan: dihitung 
 
 Penilaian principal, kondisi yang perlu ditindak, dan bahan negosiasi tidak disimpan: dihitung saat dibaca dari `lib/profil-principal/aturan.ts`.
 
+### Manajemen
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Pos anggaran | `anggaran.status` | usulan → berlaku / ditolak | satu | `lib/manajemen/db.ts` `usulAnggaran`, `putusAnggaran` + CHECK (0082). Menyetujui usulan sendiri wajib beralasan. Satu pos aktif per tahun, akun, dan divisi (investasi: beserta namanya). |
+| Pengajuan anggaran | `anggaran_ajuan.status` | diajukan → disetujui / ditolak / batal; disetujui (pemakaian) → selesai / batal | satu | `ajukan`, `putusAjuan`, `tautkanJurnal`. Melebihi anggaran wajib menulis dampaknya, dan penyetuju mengirim kelebihan yang dilihatnya: sudah berubah = 409. Perubahan nilai dan pemindahan tidak boleh membuat satu bulan di bawah nol. Satu jurnal boleh untuk beberapa pengajuan selama nilainya di akun dan divisi pos itu masih bersisa (investasi hanya satu); yang menutup kurang dari 90% hanya oleh penyetuju, dengan alasan. |
+| Keputusan pimpinan | `keputusan.status` | berjalan → berhasil / sebagian / gagal / batal | satu | `simpanKeputusan`, `tutupKeputusan`. Angka saat diputuskan dan saat dievaluasi disimpan server, bukan diketik. |
+
+Kondisi divisi, sisa anggaran, dan penyebab perubahan untung tidak disimpan sebagai status: dihitung saat dibaca dari `lib/manajemen/aturan.ts`.
+
 ### Kamus KPI
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |

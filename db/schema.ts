@@ -4618,3 +4618,56 @@ export const principalKesepakatan = pgTable("principal_kesepakatan", {
     diubahNama: text("diubah_nama").notNull(), diubahPada: waktu("diubah_pada").notNull(), konfirmasiNama: text("konfirmasi_nama"), konfirmasiPada: waktu("konfirmasi_pada"),
     batalNama: text("batal_nama"), batalPada: waktu("batal_pada"), batalAlasan: text("batal_alasan").notNull().default(""),
 }, (t) => [index("idx_principal_kesepakatan").on(t.principal, t.tanggal)]);
+
+// ---- 0082: Manajemen dan laba (owner Q267-Q337). Salinan Accurate, hitungan, lalu catatan orang yang tidak pernah dihapus.
+export const labaAkun = pgTable("laba_akun", { no: text("no").primaryKey(), nama: text("nama").notNull(), jenis: text("jenis").notNull(), dibacaPada: waktu("dibaca_pada").notNull() });
+/** Satu faktur atau retur. `jurnal` = nilai jurnalnya di Accurate; `pokok` = harga pokok dari jurnal itu. Nilai retur ditulis positif. */
+export const labaFaktur = pgTable("laba_faktur", {
+    nomor: text("nomor").primaryKey(), jenis: text("jenis").$type<"jual" | "retur">().notNull(), tanggal: date("tanggal").notNull(), divisi: text("divisi").notNull(), salesmanId: bigint("salesman_id", { mode: "number" }).notNull().default(0), customerNo: text("customer_no").notNull(),
+    jurnal: uang("jurnal").notNull(), total: uang("total").notNull(), bruto: uang("bruto").notNull(), dpp: uang("dpp").notNull(), pokok: uang("pokok").notNull(), dibacaPada: waktu("dibaca_pada").notNull(),
+}, (t) => [index("idx_laba_faktur_tanggal").on(t.tanggal)]);
+export const labaJurnal = pgTable("laba_jurnal", { id: bigint("id", { mode: "number" }).primaryKey(), tanggal: date("tanggal").notNull(), total: uang("total").notNull(), dibacaPada: waktu("dibaca_pada").notNull() }, (t) => [index("idx_laba_jurnal_tanggal").on(t.tanggal)]);
+/** Baris biaya, pendapatan lain, dan aset tetap dari jurnal selain faktur dan retur. `nilai` positif = debit (biaya bertambah). */
+export const labaBaris = pgTable("laba_baris", {
+    jurnalId: bigint("jurnal_id", { mode: "number" }).notNull().references(() => labaJurnal.id, { onDelete: "cascade" }), urut: integer("urut").notNull(), tanggal: date("tanggal").notNull(), nomor: text("nomor").notNull(), divisi: text("divisi").notNull(),
+    akun: text("akun").notNull(), nilai: uang("nilai").notNull(), ket: text("ket").notNull().default(""),
+}, (t) => [primaryKey({ name: "laba_baris_pkey", columns: [t.jurnalId, t.urut] }), index("idx_laba_baris_tanggal").on(t.tanggal, t.akun)]);
+/** `belum` = faktur di Accurate yang rinciannya belum tersimpan di sini, jadi belum ikut dihitung. */
+export const labaHari = pgTable("laba_hari", { tanggal: date("tanggal").primaryKey(), faktur: integer("faktur").notNull(), retur: integer("retur").notNull(), lain: integer("lain").notNull(), belum: integer("belum").notNull(), /** Jurnal yang gagal dibaca. */ kurang: integer("kurang").notNull().default(0), dibacaPada: waktu("dibaca_pada").notNull(), barangPada: waktu("barang_pada") });
+/** Harga pokok faktur dibagi ke barangnya menurut jumlah x harga beli; jumlahnya tetap sama dengan jurnal. Kode kosong = rincian barangnya belum terbaca. */
+export const labaBarang = pgTable("laba_barang", {
+    tanggal: date("tanggal").notNull(), divisi: text("divisi").notNull(), itemNo: text("item_no").notNull(), qty: banyak("qty").notNull(), bruto: banyak("bruto").notNull(), dpp: banyak("dpp").notNull(), pokok: banyak("pokok").notNull(), retur: banyak("retur").notNull(), returPokok: banyak("retur_pokok").notNull(),
+}, (t) => [primaryKey({ name: "laba_barang_pkey", columns: [t.tanggal, t.divisi, t.itemNo] })]);
+export const labaCocok = pgTable("laba_cocok", { tanggal: date("tanggal").notNull(), akun: text("akun").notNull(), accurate: uang("accurate").notNull(), kita: uang("kita").notNull() }, (t) => [primaryKey({ name: "laba_cocok_pkey", columns: [t.tanggal, t.akun] })]);
+export const labaAngka = pgTable("laba_angka", {
+    periode: text("periode").notNull(), tingkat: text("tingkat").notNull(), kunci: text("kunci").notNull(), nama: text("nama").notNull(), bruto: uang("bruto").notNull(), dpp: uang("dpp").notNull(), pokok: uang("pokok").notNull(), retur: uang("retur").notNull(), returPokok: uang("retur_pokok").notNull(),
+    qty: banyak("qty").notNull(), faktur: integer("faktur").notNull(), dari: date("dari").notNull(), sampai: date("sampai").notNull(), dihitungPada: waktu("dihitung_pada").notNull(),
+}, (t) => [primaryKey({ name: "laba_angka_pkey", columns: [t.periode, t.tingkat, t.kunci] })]);
+/** Penjualan harian sebelum rincian Accurate lengkap, dari berkas owner. Dimuat dari luar aplikasi. */
+export const jualLama = pgTable("jual_lama", { tanggal: date("tanggal").notNull(), divisi: text("divisi").notNull(), nilai: uang("nilai").notNull() }, (t) => [primaryKey({ name: "jual_lama_pkey", columns: [t.tanggal, t.divisi] })]);
+/** Perkiraan penjualan satu bulan menurut data sampai `dasar`. Divisi kosong = seluruh perusahaan. */
+export const ramalJual = pgTable("ramal_jual", {
+    bulan: text("bulan").notNull(), divisi: text("divisi").notNull(), dasar: date("dasar").notNull(), nilai: uang("nilai").notNull(), rendah: uang("rendah").notNull(), tinggi: uang("tinggi").notNull(), sederhana: uang("sederhana").notNull(), target: uang("target"), berjalan: uang("berjalan").notNull(),
+    hari: integer("hari").notNull(), sisa: integer("sisa").notNull(), dihitungPada: waktu("dihitung_pada").notNull(),
+}, (t) => [primaryKey({ name: "ramal_jual_pkey", columns: [t.bulan, t.divisi, t.dasar] })]);
+export const ramalKoreksi = pgTable("ramal_koreksi", {
+    id: uuid("id").primaryKey(), bulan: text("bulan").notNull(), divisi: text("divisi").notNull(), semula: uang("semula").notNull(), nilai: uang("nilai").notNull(), alasan: text("alasan").notNull(), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(),
+}, (t) => [index("idx_ramal_koreksi").on(t.bulan, t.divisi, t.pada)]);
+/** Satu pos anggaran setahun. `awal` = dua belas nilai bulanan saat diusulkan; perubahannya ada di anggaran_ajuan. */
+export const anggaran = pgTable("anggaran", {
+    id: uuid("id").primaryKey(), tahun: integer("tahun").notNull(), divisi: text("divisi").notNull().default(""), akun: text("akun").notNull(), nama: text("nama").notNull(), jenis: text("jenis").$type<"biaya" | "investasi">().notNull(), awal: jsonb("awal").$type<number[]>().notNull(),
+    dasar: text("dasar").notNull(), investasi: jsonb("investasi").$type<{ manfaat: string; umur: number; pemeliharaan: number; pilihan: string }>(), status: text("status").$type<"usulan" | "berlaku" | "ditolak">().notNull().default("usulan"),
+    usulId: text("usul_id").notNull(), usulNama: text("usul_nama").notNull(), usulPada: waktu("usul_pada").notNull(), putusNama: text("putus_nama"), putusPada: waktu("putus_pada"), putusAlasan: text("putus_alasan").notNull().default(""),
+}, (t) => [uniqueIndex("uq_anggaran_pos").on(t.tahun, t.divisi, t.akun, t.nama).where(sql`${t.status} <> 'ditolak'`)]);
+/** `pakai` = rencana pengeluaran, `revisi` = nilai bulan itu ditambah atau dikurangi, `pindah` = dipindah ke pos lain. `lebih` = kelebihannya saat diajukan. `jurnal` = nomor dokumen Accurate sesudah dibayar. */
+export const anggaranAjuan = pgTable("anggaran_ajuan", {
+    id: uuid("id").primaryKey(), anggaranId: uuid("anggaran_id").notNull().references(() => anggaran.id), jenis: text("jenis").$type<"pakai" | "revisi" | "pindah">().notNull(), bulan: integer("bulan").notNull(), nilai: uang("nilai").notNull(), keId: uuid("ke_id").references(() => anggaran.id), keBulan: integer("ke_bulan"),
+    keperluan: text("keperluan").notNull(), dampak: text("dampak").notNull().default(""), lebih: uang("lebih").notNull().default(0), status: text("status").$type<"diajukan" | "disetujui" | "ditolak" | "selesai" | "batal">().notNull().default("diajukan"), jurnal: text("jurnal").notNull().default(""),
+    usulId: text("usul_id").notNull(), usulNama: text("usul_nama").notNull(), usulPada: waktu("usul_pada").notNull(), putusNama: text("putus_nama"), putusPada: waktu("putus_pada"), putusAlasan: text("putus_alasan").notNull().default(""),
+}, (t) => [index("idx_anggaran_ajuan").on(t.anggaranId, t.status)]);
+/** Keputusan manajemen. `saat` dan `hasil` = angka 28 hari yang dihitung sendiri waktu diputuskan dan waktu dinilai. */
+export const keputusan = pgTable("keputusan", {
+    id: uuid("id").primaryKey(), masalah: text("masalah").notNull(), divisi: text("divisi").notNull().default(""), ukuran: text("ukuran").notNull(), saat: jsonb("saat").$type<{ nilai: number | null; sampai: string | null }>().notNull(), saran: text("saran").notNull().default(""), putusan: text("putusan").notNull(), alasan: text("alasan").notNull(),
+    pic: text("pic").notNull(), target: banyak("target"), evaluasi: date("evaluasi").notNull(), status: text("status").$type<"berjalan" | "berhasil" | "sebagian" | "gagal" | "batal">().notNull().default("berjalan"), hasil: jsonb("hasil").$type<{ nilai: number | null; sampai: string | null }>(), catatan: text("catatan").notNull().default(""),
+    dibuatId: text("dibuat_id").notNull(), dibuatNama: text("dibuat_nama").notNull(), dibuatPada: waktu("dibuat_pada").notNull(), tutupNama: text("tutup_nama"), tutupPada: waktu("tutup_pada"),
+}, (t) => [index("idx_keputusan_status").on(t.status, t.evaluasi)]);

@@ -38,6 +38,9 @@ export async function register() {
       // Dana Marketing dan Profil Principal (Q241-Q258): angka tiap principal, potongan pembayaran pemasok, dan kwitansi promo toko disiapkan sebelum layarnya dibuka.
       const { mulaiJadwalDana } = await import("./lib/dana/jadwal");
       mulaiJadwalDana();
+      // Manajemen (Q267-Q342): jurnal Accurate tiap tanggal, laba, dan perkiraan penjualan disiapkan di luar jam sinkron.
+      const { mulaiJadwalManajemen } = await import("./lib/manajemen/jadwal");
+      mulaiJadwalManajemen();
     }
   }
 

@@ -756,5 +756,77 @@
 "tanya": "berapa untung principal bulan ini",
 "halaman": "/",
 "harap": "ditolak:principal"
+},
+{
+"peran": "Direksi",
+"tanya": "Kenapa untung kotor bulan ini turun dibanding bulan lalu?",
+"halaman": "/manajemen",
+"harap": "laba"
+},
+{
+"peran": "Direksi",
+"tanya": "Divisi mana yang untungnya paling perlu diperhatikan, dan apa penyebabnya?",
+"halaman": "/manajemen",
+"harap": "laba"
+},
+{
+"peran": "Direksi",
+"tanya": "Jelaskan laba November 2026 dan penyebab perubahannya.",
+"halaman": "/manajemen",
+"harap": "laba"
+},
+{
+"peran": "Direksi",
+"tanya": "Bagaimana perkiraan penjualan Desember 2026 dibanding target, dan divisi mana yang tertinggal?",
+"halaman": "/manajemen",
+"harap": "laba"
+},
+{
+"peran": "Direksi",
+"tanya": "berapa laba perusahaan bulan ini",
+"halaman": "/",
+"harap": "laba"
+},
+{
+"peran": "Gudang",
+"tanya": "berapa laba perusahaan bulan ini",
+"halaman": "/",
+"harap": "ditolak:laba"
+},
+{
+"peran": "Fakturist",
+"tanya": "order saya tertahan di divisi mana",
+"halaman": "/",
+"harap": "order_tertahan"
+},
+{
+"peran": "Admin",
+"tanya": "barang ini masuk divisi mana",
+"halaman": "/",
+"harap": "barang"
+},
+{
+"peran": "Admin",
+"tanya": "stok kosong di divisi mana",
+"halaman": "/",
+"harap": "barang"
+},
+{
+"peran": "Admin",
+"tanya": "kasus saya ditangani divisi mana",
+"halaman": "/",
+"harap": "kasus"
+},
+{
+"peran": "Fakturist",
+"tanya": "faktur ini divisi mana",
+"halaman": "/",
+"harap": "faktur"
+},
+{
+"peran": "Direksi",
+"tanya": "divisi mana yang rugi bulan lalu",
+"halaman": "/",
+"harap": "laba"
 }
 ]

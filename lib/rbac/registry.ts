@@ -152,6 +152,9 @@ export const PERMISSION_REGISTRY = {
     // Profil Principal (owner Q248-Q258): lihat = profil, perbandingan, dan bahan rapat tanpa harga beli; angka = untung, utang, harga beli, dan bahan negosiasi (jangan diberikan ke Sales);
     //   catat = kesepakatan dan janji; atur = Kepala Finance mengesahkan cara membagi biaya. Aturan lengkap: lib/profil-principal/aturan.ts.
     profil_principal: ["lihat", "angka", "catat", "atur"],
+    // Manajemen (owner Q267-Q284, Q295-Q342): lihat = laba, perkiraan, keputusan, dan simulasi (pimpinan); catat = petugas anggaran, tidak melihat laba; setuju = memutuskan anggaran dan mencatat keputusan;
+    //   atur = batas untung, cara membagi biaya, dan koreksi perkiraan. setuju dan atur ikut melihat laba. Aturan lengkap: lib/manajemen/aturan.ts.
+    manajemen: ["lihat", "catat", "setuju", "atur"],
 } as const;
 
 export type PermissionModule = keyof typeof PERMISSION_REGISTRY;

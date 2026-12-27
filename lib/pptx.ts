@@ -1,7 +1,7 @@
 /*
  * Tujuan: Menulis berkas PowerPoint (.pptx) dari daftar slide berisi kalimat, batang, dan tabel (owner Q254). Tabel dan batangnya bentuk asli PowerPoint, jadi bisa disunting sebelum rapat. Isi yang tidak muat
  *   dilanjutkan di halaman berikutnya. Tanpa pustaka tambahan.
- * Caller: app/api/profil-principal/rapat. Uji: ./pptx.test.ts. Dependensi: node:zlib. Main Functions: buatPptx, zip. Side Effects: tidak ada.
+ * Caller: app/api/profil-principal/rapat, lib/manajemen/berkas. Uji: ./pptx.test.ts. Dependensi: node:zlib. Main Functions: buatPptx, zip. Side Effects: tidak ada.
  */
 import { crc32, deflateRawSync } from "node:zlib";
 
