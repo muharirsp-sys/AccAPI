@@ -66,8 +66,8 @@ test("all existing modules appear exactly once across eight groups", () => {
     // 64 sejak Halaman Saya dan Karyawan (Q343-Q371), dalam kelompok sendiri.
     // 65 sejak Gaji (Q372-Q404).
     // 68 sejak Penilaian Kinerja, Rekrutmen, dan Pelatihan (Q385-Q436).
-    // 69 sejak Urusan Umum (Q468-Q534).
-    assert.equal(items.length, 69);
+    // 69 sejak Urusan Umum (Q468-Q534), 71 sejak Pemasok dan Dokumen (Q478-Q491, Q734-Q742).
+    assert.equal(items.length, 71);
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "settings")?.items.find(item => item.href === "/data-principal")?.name, "Data Principal");
     assert.equal(WORKSPACE_GROUPS.find(group => group.id === "operations")?.items.find(item => item.href === "/supervisor-review")?.name, "Supervisor Review");
     assert.ok(items.some(item => item.href === "/pelunasan"));

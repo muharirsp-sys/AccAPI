@@ -48,7 +48,7 @@ export async function simpanDokumen(v: Isian, f: BerkasMasuk | null, a: AktorDok
         if (!baru && (!ada || !bolehBuka(ada, a))) return TIADA;
         if (ada && ada.status !== "diterima") return tolak(409, `${sebut(ada)} sudah ${STATUS_DOKUMEN[ada.status].toLowerCase()}. Perubahan isinya dicatat sebagai versi baru.`);
         if (ada && ada.diubahPada.toISOString() !== v.versi) return BERUBAH;
-        if (ada?.rahasia && !isi.rahasia && ada.olehId !== a.id && !a.hak.rahasia) return tolak(403, "Yang membuka dokumen rahasia untuk umum hanya pencatatnya atau pemegang izin dokumen rahasia.");
+        if (ada?.rahasia && !isi.rahasia && ada.olehId !== a.id && !a.hak.rahasia) return tolak(403, "Yang membuka dokumen rahasia untuk umum hanya pencatatnya atau yang diberi izin dokumen rahasia.");
         const lama = gantiId ? await muat(tx, gantiId, a) : null;
         if (gantiId && !lama) return TIADA;
         if (lama && lama.status !== "berlaku") return BERUBAH;
@@ -112,7 +112,7 @@ export async function aturDokumen(v: Isian, a: AktorDokumen, hariIni: string): P
         const d = await muat(tx, id, a);
         if (!d) return TIADA;
         if (d.status !== "berlaku" || d.diubahPada.toISOString() !== v.versi) return BERUBAH;
-        if (d.rahasia && !isi.rahasia && d.olehId !== a.id && !a.hak.rahasia) return tolak(403, "Yang membuka dokumen rahasia untuk umum hanya pencatatnya atau pemegang izin dokumen rahasia.");
+        if (d.rahasia && !isi.rahasia && d.olehId !== a.id && !a.hak.rahasia) return tolak(403, "Yang membuka dokumen rahasia untuk umum hanya pencatatnya atau yang diberi izin dokumen rahasia.");
         const orang = isi.picId && isi.picId !== d.picId ? await karyawanAktif(tx, isi.picId, hariIni) : null;
         if (isi.picId && isi.picId !== d.picId && !orang) return tolak(409, "Penanggung jawabnya tidak ditemukan atau sudah tidak bekerja.");
         const ubah = [isi.picId !== d.picId && (orang ? `penanggung jawab menjadi ${orang.nama}` : "penanggung jawab dikosongkan"), isi.bagian !== d.bagian && `bagian menjadi ${isi.bagian || "kosong"}`, isi.simpanDi !== d.simpanDi && `tempat simpan menjadi ${isi.simpanDi || "kosong"}`, isi.evaluasi !== d.evaluasi && (isi.evaluasi ? `ditinjau lagi ${tanggalWita(isi.evaluasi)}` : "tanggal ditinjau dikosongkan"), isi.rahasia !== d.rahasia && (isi.rahasia ? "dijadikan rahasia" : "tidak lagi rahasia"), isi.ket !== d.ket && "catatan diubah"].filter((x): x is string => Boolean(x));

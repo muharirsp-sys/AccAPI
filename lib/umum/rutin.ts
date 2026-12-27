@@ -37,7 +37,7 @@ export async function simpanRutin(v: Isian, a: AktorUmum, hariIni: string): Prom
         const [ada] = await tx.select().from(umumRutin).where(eq(umumRutin.id, id)), pada = { diubahNama: a.nama, diubahPada: new Date() };
         if (v.baru === true ? ada : !ada) return ada ? (isiSama(ada, isi) ? { id } : SUDAH_ADA) : TIADA;
         if (ada && ada.diubahPada.toISOString() !== v.versi) return BERUBAH;
-        if ((isi.akun !== (ada?.akun ?? "") || isi.kata !== (ada?.kata ?? "")) && !a.hak.atur) return tolak(403, "Menghubungkan ke akun Accurate hanya oleh pemegang izin Pengaturan Urusan Umum.");
+        if ((isi.akun !== (ada?.akun ?? "") || isi.kata !== (ada?.kata ?? "")) && !a.hak.atur) return tolak(403, "Menghubungkan ke akun Accurate hanya oleh yang mengatur Urusan Umum.");
         if (isi.akun && isi.akun !== ada?.akun && !(await akunBiaya()).some((x) => x.no === isi.akun)) return tolak(409, "Akun itu tidak ada di daftar biaya Accurate.");
         if (isi.picId && isi.picId !== ada?.picId && !(await karyawanAktif(tx, isi.picId, hariIni))) return tolak(409, "Penanggung jawabnya tidak ditemukan atau sudah tidak bekerja.");
         if (isi.pemasokId && !(await tx.select({ id: pemasok.id }).from(pemasok).where(eq(pemasok.id, isi.pemasokId))).length) return tolak(409, "Pemasoknya tidak ditemukan. Pilih lagi.");

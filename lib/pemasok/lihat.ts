@@ -20,17 +20,17 @@ const daftarUsul = (hanya: SQL) => baris<BarisUsul>(sql`SELECT u.id, u.pemasok_i
 /** Rekening penuh hanya untuk yang mengurus atau mengesahkan. */
 const samarkan = (u: BarisUsul, penuh: boolean): BarisUsul => (penuh || !u.isi.rekening ? u : { ...u, isi: { rekening: { ...u.isi.rekening, nomor: samarRekening(u.isi.rekening.nomor), pastikan: "" } } });
 
-export async function isiPemasok(a: AktorPemasok) {
-    const penuh = a.hak.kelola || a.hak.sahkan, [rows, usul, ciri, putus, [baca]] = await Promise.all([
+export async function isiPemasok(a: AktorPemasok, hariIni: string) {
+    const penuh = a.hak.kelola || a.hak.sahkan, [rows, usul, ciri, putus, [baca], tunggal] = await Promise.all([
         baris<{ id: string; kode: string; nama: string; kelompok: KelompokPemasok; bentuk: Bentuk; status: StatusPemasok; statusKet: string; sah: string | null; accurate: { no: string; nama: string; berhenti: boolean; hilang: boolean }[]; lpb: number; lpbAkhir: string | null; kantor: number; kantorAkhir: string | null }>(sql`SELECT p.id, p.kode, p.nama, p.kelompok, p.bentuk, p.status, p.status_ket AS "statusKet", p.sah_nama AS sah,
                 coalesce((SELECT jsonb_agg(jsonb_build_object('no', x.no, 'nama', x.nama, 'berhenti', x.berhenti, 'hilang', x.hilang) ORDER BY x.no) FROM pemasok_accurate x WHERE x.pemasok_id = p.id), '[]'::jsonb) AS accurate, coalesce(l.n, 0)::int AS lpb, ${iso(sql`l.akhir`)} AS "lpbAkhir", coalesce(b.n, 0)::int AS kantor, ${iso(sql`b.akhir`)} AS "kantorAkhir"
             FROM pemasok p LEFT JOIN (SELECT x.pemasok_id, count(DISTINCT g.lpb_id) AS n, max(g.tanggal) AS akhir FROM pemasok_accurate x JOIN gudang_lpb g ON g.pemasok = x.nama GROUP BY 1) l ON l.pemasok_id = p.id
                 LEFT JOIN (SELECT coalesce(q.gabung_ke, q.id) AS id, count(*) AS n, max(b.datang_pada) AS akhir FROM umum_beli b JOIN pemasok q ON q.id::text = b.tawaran -> b.pilih::int ->> 'pemasokId' WHERE b.status = 'datang' GROUP BY 1) b ON b.id = p.id
             WHERE p.gabung_ke IS NULL ORDER BY p.status IN ('tahan', 'mati'), upper(p.nama) LIMIT 3000`),
-        daftarUsul(sql`u.status = 'menunggu'`), muatCiri(), baris<{ a: string; b: string }>(sql`SELECT pemasok_id AS a, isi -> 'gabung' ->> 'keId' AS b FROM pemasok_usul WHERE jenis = 'gabung'`), baris<{ pada: string | null }>(sql`SELECT ${jam(sql`max(dibaca_pada)`)} AS pada FROM pemasok_accurate`),
+        daftarUsul(sql`u.status = 'menunggu'`), muatCiri(), baris<{ a: string; b: string }>(sql`SELECT pemasok_id AS a, isi -> 'gabung' ->> 'keId' AS b FROM pemasok_usul WHERE jenis = 'gabung'`), baris<{ pada: string | null }>(sql`SELECT ${jam(sql`max(dibaca_pada)`)} AS pada FROM pemasok_accurate`), satuPemasok(hariIni),
     ]);
     const sudah = new Set(putus.flatMap((x) => [`${x.a}|${x.b}`, `${x.b}|${x.a}`])), nama = new Map(ciri.map((c) => [c.id, `${c.kode} ${c.nama}`]));
-    return { rows, usul: usul.map((u) => samarkan(u, penuh)), dugaan: dugaanSama(ciri).filter((d) => !sudah.has(`${d.a}|${d.b}`)).map((d) => ({ ...d, namaA: nama.get(d.a)!, namaB: nama.get(d.b)! })), dibaca: baca?.pada ?? null };
+    return { rows, usul: usul.map((u) => samarkan(u, penuh)), dugaan: dugaanSama(ciri).filter((d) => !sudah.has(`${d.a}|${d.b}`)).map((d) => ({ ...d, namaA: nama.get(d.a)!, namaB: nama.get(d.b)! })), tunggal, dibaca: baca?.pada ?? null };
 }
 export const jumlahPemasok = async (a: AktorPemasok) => { const [r] = await baris<{ n: number }>(sql`SELECT count(*)::int AS n FROM pemasok_usul u WHERE u.status = 'menunggu' AND u.oleh_id <> ${a.id}`); return { jumlah: a.hak.sahkan ? r.n : 0 }; };
 export type PilihPemasok = { id: string; kode: string; nama: string; kelompok: KelompokPemasok; status: StatusPemasok };
@@ -67,5 +67,5 @@ export async function rinciPemasok(id: string, a: AktorPemasok, harga: boolean, 
     };
 }
 /** Barang kantor yang setahun terakhir dibeli paling sedikit dua kali, selalu dari pemasok yang sama (Q489). */
-export const satuPemasok = (hariIni: string) => baris<{ barang: string; pemasok: string; kali: number }>(sql`SELECT upper(m.nama) AS barang, min(b.tawaran -> b.pilih::int ->> 'pemasok') AS pemasok, count(DISTINCT b.id)::int AS kali FROM umum_beli b JOIN umum_minta m ON m.beli_id = b.id WHERE b.status = 'datang' AND b.datang_pada >= ${geser(hariIni, -HARI_RIWAYAT)}::date
+const satuPemasok = (hariIni: string) => baris<{ barang: string; pemasok: string; kali: number }>(sql`SELECT upper(m.nama) AS barang, min(b.tawaran -> b.pilih::int ->> 'pemasok') AS pemasok, count(DISTINCT b.id)::int AS kali FROM umum_beli b JOIN umum_minta m ON m.beli_id = b.id WHERE b.status = 'datang' AND b.datang_pada >= ${geser(hariIni, -HARI_RIWAYAT)}::date
     GROUP BY upper(m.nama) HAVING count(DISTINCT b.id) >= 2 AND count(DISTINCT upper(b.tawaran -> b.pilih::int ->> 'pemasok')) = 1 ORDER BY kali DESC, barang LIMIT 50`);

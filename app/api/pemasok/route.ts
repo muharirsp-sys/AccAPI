@@ -30,7 +30,7 @@ export async function GET(req: Request) {
         if (!boleh(a)) return galat(403, TERTUTUP);
         if (q.get("jumlah") === "1") return jawab(await jumlahPemasok(a));
         switch (q.get("bagian") ?? "daftar") {
-            case "daftar": return jawab({ hariIni, hak, ...await isiPemasok(a) });
+            case "daftar": return jawab({ hariIni, hak, ...await isiPemasok(a, hariIni) });
             case "rinci": {
                 const r = pilih ? await rinciPemasok(pilih, a, IZIN_BELI_SEMUA.some((k) => gate.perms.has(k)), hariIni) : null, d = r ? await akunDokumen(gate.session, gate.perms) : null;
                 return r && d ? jawab({ hariIni, hak, ...r, dokumen: (await isiDokumen(d, sql`d.pemasok_id = ${pilih}::uuid`)).map((x) => ({ id: x.id, nomor: x.nomor, judul: x.judul, jenis: x.jenis, sampai: x.sampai, tanpaBatas: x.tanpaBatas, status: x.status })), bukaDokumen: Object.values(d.hak).some(Boolean) }) : galat(404, "Pemasok itu tidak ditemukan.");

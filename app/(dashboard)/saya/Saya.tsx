@@ -1,6 +1,6 @@
 /*
- * Tujuan: Halaman Saya (owner Q356, Q360, Q391, Q393, Q418, Q432, Q433, Q438, Q468): absen lebih dulu, lalu satu bagian pada satu waktu. Bagian yang tidak ada isinya tidak ditawarkan.
- * Caller: ./page.tsx. Dependensi: GET|POST /api/saya, ./Absen, ./Aduan, ./Barang, ./Belajar, ./Kinerja, ./Penghasilan, ../karyawan/Pengajuan, form-kontrol/luring (siapkanLuring). Main Functions: Saya (default). Side Effects: HTTP, alamat halaman, halaman disimpan di ponsel supaya absen bisa dibuka tanpa sinyal (datanya tidak ikut disimpan).
+ * Tujuan: Halaman Saya (owner Q356, Q360, Q391, Q393, Q418, Q432, Q433, Q438, Q468, Q537, Q543): absen lebih dulu, lalu satu bagian pada satu waktu. Bagian yang tidak ada isinya tidak ditawarkan.
+ * Caller: ./page.tsx. Dependensi: GET|POST /api/saya, ./Absen, ./Aduan, ./Barang, ./Belajar, ./Kinerja, ./Penghasilan, ./Ruang, ../karyawan/Pengajuan, form-kontrol/luring (siapkanLuring). Main Functions: Saya (default). Side Effects: HTTP, alamat halaman, halaman disimpan di ponsel supaya absen bisa dibuka tanpa sinyal (datanya tidak ikut disimpan).
  */
 "use client";
 
@@ -24,10 +24,11 @@ import Barang from "./Barang";
 import Belajar from "./Belajar";
 import Kinerja, { TimKinerja } from "./Kinerja";
 import Penghasilan from "./Penghasilan";
+import Ruang from "./Ruang";
 
-type Semua = Awaited<ReturnType<typeof isiSaya>> & { hariIni: string; terimaAduan: boolean; barang: number };
+type Semua = Awaited<ReturnType<typeof isiSaya>> & { hariIni: string; terimaAduan: boolean; barang: number; ruang: number };
 export type IsiSaya = Extract<Semua, { saldo: unknown }>;
-const BAGIAN = { hadir: "Kehadiran", ajuan: "Pengajuan", barang: "Barang", tim: "Tim saya", tugas: "Pekerjaan untuk saya", kinerja: "Penilaian", belajar: "Belajar", penghasilan: "Penghasilan", data: "Data dan dokumen", aduan: "Pengaduan" } as const;
+const BAGIAN = { hadir: "Kehadiran", ajuan: "Pengajuan", barang: "Barang", ruang: "Ruangan dan pemeriksaan", tim: "Tim saya", tugas: "Pekerjaan untuk saya", kinerja: "Penilaian", belajar: "Belajar", penghasilan: "Penghasilan", data: "Data dan dokumen", aduan: "Pengaduan" } as const;
 type Bagian = keyof typeof BAGIAN;
 const kirim = kirimHr("/api/saya");
 
@@ -44,7 +45,7 @@ export default function Saya({ akun, terimaAduan, awal, kode = "" }: { akun: str
         window.addEventListener("focus", cek); document.addEventListener("visibilitychange", cek);
         return () => { clearInterval(t); window.removeEventListener("focus", cek); document.removeEventListener("visibilitychange", cek); };
     }, []);
-    const isi: Partial<Record<Bagian, number>> = { ...(s ? { hadir: 0, ajuan: 0, barang: d?.barang ?? 0, ...(s.tim.length || s.menunggu.length || s.tunggu.nilaiTim ? { tim: s.menunggu.length + s.tunggu.nilaiTim } : {}) } : {}), ...(d?.pekerjaan.length ? { tugas: d.pekerjaan.reduce((n, r) => n + r.butir.filter((b) => !b.hasil).length, 0) } : {}), ...(s ? { kinerja: s.tunggu.nilai, belajar: s.tunggu.materi, penghasilan: 0, data: 0, aduan: 0 } : { ...(terimaAduan ? { aduan: 0 } : {}), ...(d && (d.barang || awal === "barang") ? { barang: d.barang ?? 0 } : {}) }) };
+    const isi: Partial<Record<Bagian, number>> = { ...(s ? { hadir: 0, ajuan: 0, barang: d?.barang ?? 0, ruang: d?.ruang ?? 0, ...(s.tim.length || s.menunggu.length || s.tunggu.nilaiTim ? { tim: s.menunggu.length + s.tunggu.nilaiTim } : {}) } : {}), ...(d?.pekerjaan.length ? { tugas: d.pekerjaan.reduce((n, r) => n + r.butir.filter((b) => !b.hasil).length, 0) } : {}), ...(s ? { kinerja: s.tunggu.nilai, belajar: s.tunggu.materi, penghasilan: 0, data: 0, aduan: 0 } : { ...(terimaAduan ? { aduan: 0 } : {}), ...(d && (d.barang || awal === "barang") ? { barang: d.barang ?? 0 } : {}) }) };
     const daftar = (Object.keys(BAGIAN) as Bagian[]).filter((b) => b in isi), kini = daftar.includes(pilih as Bagian) ? pilih as Bagian : daftar[0], nama = (b: Bagian) => `${BAGIAN[b]}${isi[b] ? ` (${isi[b]})` : ""}`;
     const pindah = (b: string, materiId = "") => jaga.tanya(() => { setPilih(b); setMateri(materiId); setLabel(""); setTeks(""); window.history.replaceState(null, "", `/saya?bagian=${b}`); }), selesai = (x: string) => { setAjuan(null); setTeks(x); ulang(); };
     return (
@@ -62,6 +63,7 @@ export default function Saya({ akun, terimaAduan, awal, kode = "" }: { akun: str
             {s && kini === "hadir" && <Kehadiran d={s} />}
             {s && kini === "ajuan" && <Ajuan d={s} jaga={jaga} onBuat={() => setAjuan("")} onSelesai={selesai} />}
             {d && kini === "barang" && <Barang kode={label} jaga={jaga} kirim={kirim} onSelesai={selesai} onTutupKode={() => jaga.tanya(() => { setLabel(""); window.history.replaceState(null, "", "/saya?bagian=barang"); })} />}
+            {s && kini === "ruang" && <Ruang jaga={jaga} kirim={kirim} onSelesai={selesai} />}
             {s && kini === "tim" && <Tim d={s} jaga={jaga} onSelesai={selesai} />}
             {d && kini === "tugas" && <Pekerjaan rows={d.pekerjaan} hariIni={d.hariIni} jaga={jaga} onSelesai={selesai} />}
             {s && kini === "kinerja" && <Kinerja jaga={jaga} kirim={kirim} onSelesai={selesai} onBelajar={(id) => pindah("belajar", id)} />}
