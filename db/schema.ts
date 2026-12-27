@@ -12,6 +12,9 @@ import type { Ikatan, JamHari, JenisAjuan, JenisBerkas, JenisJanggal, JenisRangk
 import type { Aturan, Baris, Cara, CaraBagi, Golongan, Kurang, Lingkup, Masalah, StatusGaji } from "../lib/gaji/aturan";
 import type { ButirNilai, JenisMasa, StatusNilai, Ukuran } from "../lib/kinerja/aturan";
 import type { CaraLepas, HasilCek, HasilHitung, JenisBarang, JenisCatat, JenisGerak, JenisMinta, KelompokAset, Kondisi, Milik, StatusBeli, StatusGanti as StatusGantiUang, StatusLepas, StatusMinta, StatusPegang, StatusRusak, Tawaran, TemuanHitung } from "../lib/umum/aturan";
+import type { ButirTempat, HasilButir, KelompokRutin, StatusPesan } from "../lib/umum/tempat-aturan";
+import type { BankAccurate, Bentuk, IsiUsul, JenisUsul, KelompokPemasok, StatusPemasok, StatusUsul } from "../lib/pemasok/aturan";
+import type { JenisDokumen, Ringkas, StatusDokumen } from "../lib/dokumen/aturan";
 import type { Soal, StatusMateri } from "../lib/pelatihan/aturan";
 import type { NilaiUkuran, Putusan, StatusButuh, StatusKandidat, Tahap, Uraian } from "../lib/rekrutmen/aturan";
 // Tipe status (hanya tipe — tidak mengubah DDL): literal status yang salah ketik gagal di tsc.
@@ -4939,7 +4942,7 @@ export const umumAset = pgTable("umum_aset", {
     pemilik: text("pemilik").notNull().default(""), lokasi: text("lokasi").notNull().default(""), kondisi: text("kondisi").$type<Kondisi>().notNull().default("baik"), kelengkapan: text("kelengkapan").notNull().default(""), perolehan: date("perolehan"), harga: uang("harga"), pemasok: text("pemasok").notNull().default(""),
     fakturNo: text("faktur_no").notNull().default(""), asetAccurate: text("aset_accurate").notNull().default(""), garansiSampai: date("garansi_sampai"), ket: text("ket").notNull().default(""), fotoId: uuid("foto_id").references(() => umumBerkas.id),
     kendaraanId: bigint("kendaraan_id", { mode: "number" }).references(() => kirimKendaraan.id), indukId: uuid("induk_id").references((): AnyPgColumn => umumAset.id), kmPasang: integer("km_pasang"), kmTotal: integer("km_total").notNull().default(0), mintaId: uuid("minta_id"), dibuatNama: text("dibuat_nama").notNull(),
-    dibuatPada: waktu("dibuat_pada").notNull(), diubahPada: waktu("diubah_pada").notNull(),
+    dibuatPada: waktu("dibuat_pada").notNull(), diubahPada: waktu("diubah_pada").notNull(), bisaDipesan: boolean("bisa_dipesan").notNull().default(false),
 }, (t) => [uniqueIndex("uq_umum_aset_kode").on(t.kode), uniqueIndex("uq_umum_aset_seri").on(sql`upper(${t.seri})`).where(sql`${t.seri} <> ''`), uniqueIndex("uq_umum_aset_kendaraan").on(t.kendaraanId).where(sql`${t.kendaraanId} IS NOT NULL`), check("umum_aset_isi", sql`${t.kode} ~ '^AST-[0-9]{4,}$' AND btrim(${t.nama}) <> '' AND ${t.milik} IN ('sendiri', 'sewa', 'titipan') AND ${t.kondisi} IN ('baik', 'kurang', 'rusak', 'hilang', 'dilepas') AND ${t.kelompok} IN ('komputer', 'ponsel', 'printer', 'mebel', 'alat', 'ac', 'kendaraan', 'ban', 'bangunan', 'lainnya') AND (${t.harga} IS NULL OR ${t.harga} >= 0) AND (${t.milik} = 'sendiri' OR btrim(${t.pemilik}) <> '') AND (${t.kendaraanId} IS NULL OR ${t.kelompok} = 'kendaraan') AND (${t.indukId} IS NULL OR (${t.kelompok} = 'ban' AND ${t.kmPasang} IS NOT NULL AND ${t.indukId} <> ${t.id})) AND ${t.kmTotal} >= 0`)]);
 /** Serah terima dua pihak (Q498). `keId` kosong = kembali ke petugas umum. Pemegang sekarang = yang terakhir berstatus diterima. */
 export const umumPegang = pgTable("umum_pegang", {
@@ -5005,3 +5008,71 @@ export const umumHitungAset = pgTable("umum_hitung_aset", {
 export const umumJejak = pgTable("umum_jejak", {
     id: uuid("id").primaryKey(), urut: bigserial("urut", { mode: "number" }).notNull(), refId: uuid("ref_id").notNull(), ket: text("ket").notNull(), isi: jsonb("isi"), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(),
 }, (t) => [index("idx_umum_jejak_ref").on(t.refId, t.urut)]);
+
+// ---------------------------------------------------------------- pemasok, dokumen, ruangan, biaya rutin (0088)
+/** Berkas asli dokumen dan bukti pemasok (0088); tidak pernah ditimpa. `sidik` = SHA-256 isinya, untuk mengenali berkas yang sama (Q737, Q738). */
+export const dokumenBerkas = pgTable("dokumen_berkas", {
+    id: uuid("id").primaryKey(), nama: text("nama").notNull(), tipe: text("tipe").notNull(), ukuran: integer("ukuran").notNull(), sidik: text("sidik").notNull(), isi: bytea("isi").notNull(), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(),
+}, (t) => [index("idx_dokumen_berkas_sidik").on(t.sidik), check("dokumen_berkas_isi", sql`${t.ukuran} > 0 AND ${t.sidik} ~ '^[0-9a-f]{64}$'`)]);
+/** Satu pemasok (Q478, 0088). `gabungKe` = sudah digabung ke pemasok lain; riwayatnya tetap utuh. `sahNama` kosong = belum diperiksa. */
+export const pemasok = pgTable("pemasok", {
+    id: uuid("id").primaryKey(), kode: text("kode").notNull(), nama: text("nama").notNull(), bentuk: text("bentuk").$type<Bentuk>().notNull().default("badan"), kelompok: text("kelompok").$type<KelompokPemasok>().notNull().default("lain"), npwp: text("npwp").notNull().default(""), alamat: text("alamat").notNull().default(""),
+    kontak: text("kontak").notNull().default(""), telepon: text("telepon").notNull().default(""), email: text("email").notNull().default(""), ket: text("ket").notNull().default(""), status: text("status").$type<StatusPemasok>().notNull().default("aktif"), statusKet: text("status_ket").notNull().default(""),
+    syarat: jsonb("syarat").$type<string[]>().notNull().default([]), sahNama: text("sah_nama"), sahPada: waktu("sah_pada"), gabungKe: uuid("gabung_ke").references((): AnyPgColumn => pemasok.id), dibuatNama: text("dibuat_nama").notNull(), dibuatPada: waktu("dibuat_pada").notNull(), diubahNama: text("diubah_nama").notNull(),
+    diubahPada: waktu("diubah_pada").notNull(),
+}, (t) => [uniqueIndex("uq_pemasok_kode").on(t.kode), uniqueIndex("uq_pemasok_nama").on(sql`upper(${t.nama})`).where(sql`${t.gabungKe} IS NULL`), check("pemasok_isi", sql`${t.kode} ~ '^PM-[0-9]{4,}$' AND btrim(${t.nama}) <> '' AND ${t.bentuk} IN ('badan', 'orang') AND ${t.kelompok} IN ('principal', 'barang', 'jasa', 'sewa', 'ekspedisi', 'lain') AND ${t.status} IN ('aktif', 'evaluasi', 'terbatas', 'tahan', 'mati') AND (${t.status} = 'aktif' OR btrim(${t.statusKet}) <> '') AND (${t.sahNama} IS NULL) = (${t.sahPada} IS NULL) AND ${t.gabungKe} IS DISTINCT FROM ${t.id} AND jsonb_typeof(${t.syarat}) = 'array'`)]);
+/** Salinan daftar pemasok Accurate. `pemasokId` ditetapkan di sini, selebihnya ditimpa tiap kali dibaca. */
+export const pemasokAccurate = pgTable("pemasok_accurate", {
+    id: bigint("id", { mode: "number" }).primaryKey(), no: text("no").notNull(), nama: text("nama").notNull(), kategori: text("kategori").notNull().default(""), cabang: text("cabang").notNull().default(""), npwp: text("npwp").notNull().default(""), alamat: text("alamat").notNull().default(""),
+    telepon: text("telepon").notNull().default(""), hariBayar: integer("hari_bayar"), berhenti: boolean("berhenti").notNull().default(false), bank: jsonb("bank").$type<BankAccurate[]>().notNull().default([]), hilang: boolean("hilang").notNull().default(false), diubah: text("diubah").notNull().default(""),
+    dibacaPada: waktu("dibaca_pada").notNull(), pemasokId: uuid("pemasok_id").notNull().references(() => pemasok.id),
+}, (t) => [index("idx_pemasok_accurate").on(t.pemasokId), index("idx_pemasok_accurate_nama").on(t.nama)]);
+/** Pemasok baru, rekening, dan penggabungan yang menunggu diputuskan orang lain (Q480-Q482). */
+export const pemasokUsul = pgTable("pemasok_usul", {
+    id: uuid("id").primaryKey(), pemasokId: uuid("pemasok_id").notNull().references(() => pemasok.id), jenis: text("jenis").$type<JenisUsul>().notNull(), isi: jsonb("isi").$type<IsiUsul>().notNull(), alasan: text("alasan").notNull(), berkasId: uuid("berkas_id").references(() => dokumenBerkas.id),
+    status: text("status").$type<StatusUsul>().notNull().default("menunggu"), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(), putusId: text("putus_id"), putusNama: text("putus_nama"), putusPada: waktu("putus_pada"), putusKet: text("putus_ket").notNull().default(""),
+}, (t) => [uniqueIndex("uq_pemasok_usul_jalan").on(t.pemasokId, t.jenis).where(sql`${t.status} = 'menunggu'`), check("pemasok_usul_isi", sql`${t.jenis} IN ('periksa', 'rekening', 'gabung') AND ${t.status} IN ('menunggu', 'sah', 'ditolak', 'batal') AND (${t.status} = 'menunggu') = (${t.putusPada} IS NULL) AND (${t.status} NOT IN ('ditolak', 'batal') OR btrim(${t.putusKet}) <> '') AND (${t.status} <> 'sah' OR ${t.putusId} <> ${t.olehId})`)]);
+/** Rekening yang sudah disahkan. Yang diganti diberi tanggal selesai, tidak dihapus. */
+export const pemasokRekening = pgTable("pemasok_rekening", {
+    id: uuid("id").primaryKey(), pemasokId: uuid("pemasok_id").notNull().references(() => pemasok.id), bank: text("bank").notNull(), nomor: text("nomor").notNull(), atasNama: text("atas_nama").notNull(), mulai: date("mulai").notNull(), selesai: date("selesai"), usulId: uuid("usul_id").notNull().references(() => pemasokUsul.id),
+}, (t) => [index("idx_pemasok_rekening").on(t.pemasokId), check("pemasok_rekening_isi", sql`btrim(${t.bank}) <> '' AND ${t.nomor} ~ '^[0-9]{5,30}$' AND btrim(${t.atasNama}) <> '' AND (${t.selesai} IS NULL OR ${t.selesai} >= ${t.mulai})`)]);
+/** Satu baris = satu versi (Q736-Q742). `rangkai` sama untuk semua versi dokumen yang sama. `sampai` kosong pada jenis bermasa = dinyatakan tanpa batas. */
+export const dokumen = pgTable("dokumen", {
+    id: uuid("id").primaryKey(), rangkai: uuid("rangkai").notNull(), versi: integer("versi").notNull().default(1), nomor: text("nomor").notNull(), jenis: text("jenis").$type<JenisDokumen>().notNull(), judul: text("judul").notNull(), nomorAsli: text("nomor_asli").notNull().default(""), dari: text("dari").notNull().default(""),
+    untuk: text("untuk").notNull().default(""), tanggal: date("tanggal").notNull(), mulai: date("mulai"), sampai: date("sampai"), bagian: text("bagian").notNull().default(""), picId: uuid("pic_id"), rahasia: boolean("rahasia").notNull().default(false), nilai: uang("nilai"),
+    ringkas: jsonb("ringkas").$type<Ringkas>().notNull().default({}), evaluasi: date("evaluasi"), ket: text("ket").notNull().default(""), pemasokId: uuid("pemasok_id").references(() => pemasok.id), asetId: uuid("aset_id").references(() => umumAset.id), principal: text("principal").notNull().default(""),
+    simpanDi: text("simpan_di").notNull().default(""), pinjamId: uuid("pinjam_id"), pinjamPada: waktu("pinjam_pada"), pinjamKet: text("pinjam_ket").notNull().default(""), berkasId: uuid("berkas_id").references(() => dokumenBerkas.id),
+    status: text("status").$type<StatusDokumen>().notNull().default("diterima"), statusKet: text("status_ket").notNull().default(""), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(), diubahNama: text("diubah_nama").notNull(), diubahPada: waktu("diubah_pada").notNull(),
+    putusId: text("putus_id"), putusNama: text("putus_nama"), putusPada: waktu("putus_pada"),
+}, (t) => [uniqueIndex("uq_dokumen_versi").on(t.rangkai, t.versi), uniqueIndex("uq_dokumen_berlaku").on(t.rangkai).where(sql`${t.status} = 'berlaku'`), uniqueIndex("uq_dokumen_tunggu").on(t.rangkai).where(sql`${t.status} = 'diterima'`), index("idx_dokumen_sampai").on(t.sampai).where(sql`${t.status} = 'berlaku'`), check("dokumen_isi", sql`${t.nomor} ~ '^DK-[0-9]{4}-[0-9]{3,}$' AND ${t.versi} > 0 AND btrim(${t.judul}) <> '' AND ${t.jenis} IN ('kontrak', 'izin', 'kendaraan', 'asuransi', 'langganan', 'masuk', 'keluar', 'kebijakan', 'lain') AND (${t.sampai} IS NULL OR ${t.mulai} IS NULL OR ${t.sampai} >= ${t.mulai}) AND (${t.nilai} IS NULL OR ${t.nilai} >= 0) AND ${t.status} IN ('diterima', 'berlaku', 'diganti', 'berakhir', 'ditolak', 'batal') AND (${t.status} NOT IN ('ditolak', 'batal', 'berakhir') OR btrim(${t.statusKet}) <> '') AND (${t.pinjamId} IS NULL) = (${t.pinjamPada} IS NULL) AND jsonb_typeof(${t.ringkas}) = 'object'`)]);
+/** Ruangan kantor dan gudang (Q536). */
+export const umumRuang = pgTable("umum_ruang", {
+    id: uuid("id").primaryKey(), nama: text("nama").notNull(), kapasitas: integer("kapasitas"), picId: uuid("pic_id"), bisaDipesan: boolean("bisa_dipesan").notNull().default(false), ket: text("ket").notNull().default(""), aktif: boolean("aktif").notNull().default(true),
+    diubahNama: text("diubah_nama").notNull(), diubahPada: waktu("diubah_pada").notNull(),
+}, (t) => [uniqueIndex("uq_umum_ruang_nama").on(sql`upper(${t.nama})`).where(sql`${t.aktif}`), check("umum_ruang_isi", sql`btrim(${t.nama}) <> '' AND (${t.kapasitas} IS NULL OR ${t.kapasitas} > 0)`)]);
+/** Pemesanan ruangan atau barang bersama (Q537); bentrok diperiksa di bawah kunci tulis. */
+export const umumPesan = pgTable("umum_pesan", {
+    id: uuid("id").primaryKey(), ruangId: uuid("ruang_id").references(() => umumRuang.id), asetId: uuid("aset_id").references(() => umumAset.id), mulai: waktu("mulai").notNull(), selesai: waktu("selesai").notNull(), keperluan: text("keperluan").notNull(), karyawanId: uuid("karyawan_id").notNull(),
+    olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(), status: text("status").$type<StatusPesan>().notNull().default("dipesan"), tutupKet: text("tutup_ket").notNull().default(""), tutupNama: text("tutup_nama"), tutupPada: waktu("tutup_pada"),
+}, (t) => [index("idx_umum_pesan_ruang").on(t.ruangId, t.mulai).where(sql`${t.status} = 'dipesan'`), index("idx_umum_pesan_aset").on(t.asetId, t.mulai).where(sql`${t.status} = 'dipesan'`), check("umum_pesan_isi", sql`num_nonnulls(${t.ruangId}, ${t.asetId}) = 1 AND ${t.selesai} > ${t.mulai} AND btrim(${t.keperluan}) <> '' AND ${t.status} IN ('dipesan', 'batal', 'kembali') AND (${t.status} = 'dipesan') = (${t.tutupPada} IS NULL)`)]);
+/** Pemeriksaan berkala fasilitas (Q543). */
+export const umumCek = pgTable("umum_cek", {
+    id: uuid("id").primaryKey(), nama: text("nama").notNull(), lokasi: text("lokasi").notNull(), butir: jsonb("butir").$type<ButirTempat[]>().notNull(), tiap: integer("tiap").notNull(), mulai: date("mulai").notNull(), picId: uuid("pic_id"), aktif: boolean("aktif").notNull().default(true),
+    diubahNama: text("diubah_nama").notNull(), diubahPada: waktu("diubah_pada").notNull(),
+}, (t) => [check("umum_cek_isi_sah", sql`btrim(${t.nama}) <> '' AND btrim(${t.lokasi}) <> '' AND jsonb_typeof(${t.butir}) = 'array' AND jsonb_array_length(${t.butir}) BETWEEN 1 AND 40 AND ${t.tiap} BETWEEN 1 AND 365`)]);
+/** Hasil tiap pemeriksaan; hanya ditambah. */
+export const umumCekIsi = pgTable("umum_cek_isi", {
+    id: uuid("id").primaryKey(), cekId: uuid("cek_id").notNull().references(() => umumCek.id), tanggal: date("tanggal").notNull(), hasil: jsonb("hasil").$type<HasilButir[]>().notNull(), fotoId: uuid("foto_id").references(() => umumBerkas.id), rusakId: uuid("rusak_id").references(() => umumRusak.id),
+    ket: text("ket").notNull().default(""), olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(),
+}, (t) => [index("idx_umum_cek_isi").on(t.cekId, t.tanggal), check("umum_cek_isi_hasil", sql`jsonb_typeof(${t.hasil}) = 'array'`)]);
+/** Biaya rutin (Q538). Nilainya dibaca dari jurnal Accurate menurut `akun` dan `kata`. */
+export const umumRutin = pgTable("umum_rutin", {
+    id: uuid("id").primaryKey(), nama: text("nama").notNull(), kelompok: text("kelompok").$type<KelompokRutin>().notNull(), pemasokId: uuid("pemasok_id").references(() => pemasok.id), dokumenId: uuid("dokumen_id").references(() => dokumen.id), tiap: integer("tiap").notNull().default(1), tanggal: integer("tanggal").notNull(),
+    mulai: date("mulai").notNull(), sampai: date("sampai"), perkiraan: uang("perkiraan"), akun: text("akun").notNull().default(""), kata: text("kata").notNull().default(""), satuan: text("satuan").notNull().default(""), picId: uuid("pic_id"), ket: text("ket").notNull().default(""),
+    aktif: boolean("aktif").notNull().default(true), diubahNama: text("diubah_nama").notNull(), diubahPada: waktu("diubah_pada").notNull(),
+}, (t) => [check("umum_rutin_sah", sql`btrim(${t.nama}) <> '' AND ${t.kelompok} IN ('listrik', 'komunikasi', 'fasilitas', 'sewa', 'langganan', 'perawatan', 'administrasi') AND ${t.tiap} IN (1, 2, 3, 6, 12) AND ${t.tanggal} BETWEEN 1 AND 31 AND (${t.sampai} IS NULL OR ${t.sampai} >= ${t.mulai}) AND (${t.perkiraan} IS NULL OR ${t.perkiraan} > 0) AND (${t.kata} = '' OR ${t.akun} <> '')`)]);
+/** Pemakaian, dan nilai yang belum ada di jurnal Accurate. */
+export const umumRutinIsi = pgTable("umum_rutin_isi", {
+    id: uuid("id").primaryKey(), rutinId: uuid("rutin_id").notNull().references(() => umumRutin.id), bulan: text("bulan").notNull(), nilai: uang("nilai"), pakai: uang("pakai"), bukti: text("bukti").notNull().default(""), fotoId: uuid("foto_id").references(() => umumBerkas.id), ket: text("ket").notNull().default(""),
+    olehId: text("oleh_id").notNull(), olehNama: text("oleh_nama").notNull(), pada: waktu("pada").notNull(),
+}, (t) => [uniqueIndex("uq_umum_rutin_isi").on(t.rutinId, t.bulan), check("umum_rutin_isi_sah", sql`${t.bulan} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$' AND num_nonnulls(${t.nilai}, ${t.pakai}) > 0 AND (${t.nilai} IS NULL OR ${t.nilai} > 0) AND (${t.pakai} IS NULL OR ${t.pakai} >= 0) AND (${t.nilai} IS NULL OR btrim(${t.bukti}) <> '')`)]);
