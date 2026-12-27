@@ -19,7 +19,7 @@ const rinci = (o: object = {}) => ({ ok: true, id: 7, tanggal: H, status: "disus
 const ringkas = (id: number, status: string, o: object = {}) => ({ id, tanggal: H, status, plat: "ZZ 1234 AA", driver: "DRIVER A", nota: 12, nilai: 18500000, diterima: 0, sebagian: 0, gagal: 0, area: ["UTARA"], lewatBatas: 0, srb: 1, pengecualian: false, ...o });
 const daftar = (id: number, o: object = {}) => ({ id, perjalananId: 7, nomor: `INV/2610/AB${id}`, toko: `TOKO ${id}`, customerNo: `C-AA0${id}-AB`, divisi: "DIVISI A", area: "UTARA", nilai: 1250000, tanggalFaktur: "2026-10-05", batas: "2026-10-07", driver: "DRIVER A", plat: "ZZ 1234 AA", pada: PADA, ...o });
 
-type Opsi = { izin?: string[]; rincian?: () => object; jalan?: () => object[]; post?: (b: Record<string, unknown>) => { status: number; body: object } };
+type Opsi = { kendaraan?: object[]; izin?: string[]; rincian?: () => object; jalan?: () => object[]; post?: (b: Record<string, unknown>) => { status: number; body: object } };
 async function pasang(page: Page, o: Opsi = {}) {
     const kirim: Record<string, unknown>[] = [];
     await page.route((u) => u.pathname === "/api/pengiriman", (r) => {
@@ -31,7 +31,7 @@ async function pasang(page: Page, o: Opsi = {}) {
         if (q.has("faktur")) return r.fulfill(json({ ok: true, faktur: [{ id: 11, nomor: "INV/2610/AB11", tanggal: H, customerNo: "C-AA11-AB", toko: "TOKO SEBELAS", alamat: "Jalan Contoh 11", area: "UTARA", divisi: "DIVISI A", nilai: 900000, barang: 3, keadaan: "bebas", perjalananId: null, driver: null, hasil: null },
             { id: 12, nomor: "INV/2610/AB12", tanggal: H, customerNo: "C-AA12-AB", toko: "TOKO DUA BELAS", alamat: "", area: "SELATAN", divisi: "DIVISI B", nilai: 400000, barang: null, keadaan: "terpakai", perjalananId: 6, driver: "DRIVER B", hasil: "menunggu" }] }));
         const bagian = q.get("bagian");
-        if (bagian === "susun") return r.fulfill(json({ ok: true, driver: [{ id: "u-drv", nama: "DRIVER A" }], kendaraan: [{ id: 1, plat: "ZZ 1234 AA", jenis: "Mobil boks", kapasitasKg: "1000.0", driverId: "u-drv", keterangan: null, aktif: true }] }));
+        if (bagian === "susun") return r.fulfill(json({ ok: true, driver: [{ id: "u-drv", nama: "DRIVER A" }], kendaraan: o.kendaraan ?? [{ id: 1, plat: "ZZ 1234 AA", jenis: "Mobil boks", kapasitasKg: "1000.0", driverId: "u-drv", keterangan: null, aktif: true }] }));
         if (bagian === "tindak") return r.fulfill(json({ ok: true, tindak: [daftar(1, { hasil: "sebagian", alasan: null, catatan: "Dus basah", barang: [{ nama: "SABUN CONTOH 80 G", satuan: "PCS", dikirim: 24, diterima: 20, alasan: "rusak" }] }), daftar(2, { hasil: "gagal", alasan: "toko_tutup", catatan: null, barang: [] })] }));
         if (bagian === "uang") return r.fulfill(json({ ok: true, uang: [daftar(3, { nota: "kembali", notaCatatan: null, codNominal: 750000, codMetode: "tunai", untuk: "kasir" }), daftar(3, { nota: "kembali", notaCatatan: null, codNominal: 750000, codMetode: "tunai", untuk: "incaso" }), daftar(4, { nota: "ditahan_toko", notaCatatan: "Menunggu pemilik", codNominal: null, codMetode: null, untuk: "pantau" })] }));
         return r.fulfill(json({ ok: true, izin: o.izin ?? SEMUA, hariIni: H, perjalanan: [ringkas(7, "berangkat", { diterima: 5, sebagian: 1, gagal: 1, lewatBatas: 2 }), ringkas(8, "disusun"), ringkas(5, "ditutup", { tanggal: "2026-10-03", diterima: 12, pengecualian: true })] }));
@@ -72,6 +72,15 @@ test("petugas: daftar perjalanan, tindak lanjut, uang COD diterima Kasir, dan ba
     await page.getByRole("dialog").getByRole("button", { name: "Terima uang" }).click();
     await expect(main.getByText("Uang Rp 750.000 dari 1 nota sudah diterima.")).toBeVisible();
     expect(kirim.at(-1)).toMatchObject({ aksi: "terima_kasir", nota: [3] });
+});
+
+test("kendaraan yang ditahan Urusan Umum: tidak bisa dipilih maupun diberangkatkan", async ({ page }) => {
+    const mobil = { jenis: "Mobil boks", kapasitasKg: "1000.0", driverId: "u-drv", keterangan: null, aktif: true }, sebab = "Kendaraan ZZ 1234 AA sedang diperbaiki (RK-2026-002).", jalan = (siap: object | null) => ({ id: 7, tanggal: H, status: "disusun", plat: "ZZ 1234 AA", kernet: "", berangkatPada: null, kembaliPada: null, nota: [nota(1, "TOKO SATU")], srb: [], siap });
+    await pasang(page, { kendaraan: [{ ...mobil, id: 1, plat: "ZZ 1234 AA", halangan: sebab, cek: null, terdaftar: true }, { ...mobil, id: 2, plat: "ZZ 9 BB", halangan: null, cek: H, terdaftar: true }], jalan: () => [jalan({ halangan: sebab, cek: H })] }); await page.setViewportSize({ width: 1366, height: 900 }); await page.goto("/pengiriman?bagian=kendaraan", NAV);
+    const main = page.locator("main"), dialog = page.getByRole("dialog"), berangkat = main.getByRole("button", { name: "Berangkat", exact: true }); await expect(main.getByText(sebab).filter({ visible: true })).toBeVisible(NAV); await expect(main.getByText("Belum boleh dipakai").filter({ visible: true })).toBeVisible(); await expect(main.getByText(/^Diperiksa /).filter({ visible: true })).toBeVisible(); await potret(page, "kendaraan-ditahan");
+    await page.goto("/pengiriman", NAV); await main.getByRole("button", { name: "Susun perjalanan" }).first().click(NAV); await dialog.getByLabel(/^Kendaraan/).selectOption("1"); await expect(dialog.getByText(`${sebab} Pilih kendaraan lain.`)).toBeVisible(); await expect(dialog.getByRole("button", { name: "Lanjut pilih faktur" })).toHaveAttribute("aria-disabled", "true"); await dialog.getByLabel(/^Kendaraan/).selectOption("2"); await expect(dialog.getByText(sebab)).toHaveCount(0);
+    await page.setViewportSize({ width: 344, height: 780 }); await page.goto("/pengiriman/jalan", NAV); await expect(main.getByText(sebab)).toBeVisible(NAV); await expect(berangkat).toHaveAttribute("aria-disabled", "true"); expect(await menyamping(page)).toBeLessThanOrEqual(1); await potret(page, "jalan-ditahan");
+    await page.unrouteAll(); await pasang(page, { jalan: () => [jalan({ halangan: null, cek: null })] }); await page.reload(NAV); await expect(main.getByRole("link", { name: "Periksa sebelum berangkat" })).toHaveAttribute("href", "/saya?bagian=barang", NAV); await expect(berangkat).not.toHaveAttribute("aria-disabled", "true");
 });
 
 test("Kasir hanya melihat nota dan uang, tanpa tautan ke rincian perjalanan", async ({ page }) => {

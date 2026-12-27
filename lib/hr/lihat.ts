@@ -43,10 +43,11 @@ export const daftarBerkas = (karyawanId: string) => baris<{ id: string; jenis: J
 
 /** Yang harus diserahterimakan bila orang ini pindah atau keluar (Q359), dibaca dari data yang sedang berjalan. */
 export async function sisaPekerjaan(karyawanId: string) {
-    const [r] = await baris<{ toko: number; nota: number; nilai: number; kasus: number; jalan: number; insentif: number }>(sql`WITH k AS (SELECT id, user_id FROM hr.karyawan WHERE id = ${karyawanId}::uuid), h AS (SELECT kode FROM hr.kode WHERE karyawan_id = ${karyawanId}::uuid)
+    const [r] = await baris<{ toko: number; nota: number; nilai: number; kasus: number; jalan: number; insentif: number; barang: number }>(sql`WITH k AS (SELECT id, user_id FROM hr.karyawan WHERE id = ${karyawanId}::uuid), h AS (SELECT kode FROM hr.kode WHERE karyawan_id = ${karyawanId}::uuid)
         SELECT (SELECT count(DISTINCT cust_code)::int FROM jks_master WHERE is_active AND sales_code IN (SELECT kode FROM h)) AS toko, n.nota, n.nilai,
             (SELECT count(*)::int FROM kasus WHERE pic_id = (SELECT user_id FROM k) AND status <> 'selesai') AS kasus, (SELECT count(*)::int FROM kirim_perjalanan WHERE driver_id = (SELECT user_id FROM k) AND ditutup_pada IS NULL) AS jalan,
-            (SELECT count(*)::int FROM incentive_payments WHERE payment_status <> 'lunas' AND total_incentive > 0 AND sales_code IN (SELECT kode FROM h)) AS insentif
+            (SELECT count(*)::int FROM incentive_payments WHERE payment_status <> 'lunas' AND total_incentive > 0 AND sales_code IN (SELECT kode FROM h)) AS insentif,
+            (SELECT count(*)::int FROM (SELECT DISTINCT ON (aset_id) ke_id FROM umum_pegang WHERE status = 'diterima' ORDER BY aset_id, urut DESC) p WHERE p.ke_id = ${karyawanId}::uuid) AS barang
         FROM (SELECT count(*)::int AS nota, coalesce(sum(outstanding), 0)::float AS nilai FROM sales_invoice WHERE outstanding > 0 AND salesman_id IN (SELECT id FROM accurate_employee WHERE number IN (SELECT kode FROM h))) n`);
     return r;
 }

@@ -12,7 +12,7 @@ import { geser, urutHari } from "./aturan.ts";
 const PG_URL = process.env.AM040_DATABASE_URL ?? "", skip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
 const acak = randomUUID().slice(0, 8), skema = `uji_nilai_${acak}`, HR = `uji_hrn_${acak}`, PERAN = `uji_peran_${acak}`;
 const TABEL = ["user", "session", "user_group", "group_permission", "branch", "kontrol_audit_log", "permission_audit_log", "app_setting", "accurate_employee", "sales_profile", "sales_invoice", "sales_return", "customer", "item", "ao_control_daily", "jks_master", "kunjungan_luar_rute", "kalender_kerja", "sales_targets", "omzet_barang_hari", "omzet_hari_status", "pengganti_kunjungan", "rencana_kunjungan_hari",
-    "usulan_frekuensi", "no_order_reason", "principal_order_line", "principal_order_batch", "kirim_perjalanan", "kirim_nota", "kasus", "kasus_petugas", "super_ai_panduan", "incentive_payments", "incentive_support", "sales_daily_progress", "sales_code_merge", "spv_sales_assignment", "sm_spv_assignment", "spv_support", "hierarchy_scope"];
+    "usulan_frekuensi", "no_order_reason", "principal_order_line", "principal_order_batch", "kirim_perjalanan", "kirim_kendaraan", "kirim_nota", "kasus", "kasus_petugas", "super_ai_panduan", "incentive_payments", "incentive_support", "sales_daily_progress", "sales_code_merge", "spv_sales_assignment", "sm_spv_assignment", "spv_support", "hierarchy_scope"];
 const arah = (t: string) => t.replace(/"hr"\./g, `"${HR}".`).replace(/\bhr\./g, `${HR}.`).replace(/\bSCHEMA (IF NOT EXISTS )?hr\b/g, `SCHEMA $1${HR}`), asli = pg.Client.prototype.query as (...a: unknown[]) => unknown;
 pg.Client.prototype.query = function (this: pg.Client, q: unknown, ...sisa: unknown[]) { return asli.call(this, typeof q === "string" ? arah(q) : q && typeof (q as { text?: unknown }).text === "string" ? Object.assign(q, { text: arah((q as { text: string }).text) }) : q, ...sisa); } as typeof pg.Client.prototype.query;
 
@@ -48,7 +48,7 @@ before(async () => {
     const w = new URL(PG_URL); w.searchParams.set("options", `-c search_path=${skema}`);
     await buatPeran(admin, skema, PERAN); const wa = new URL(PG_URL); wa.searchParams.set("options", `-c search_path=${skema} -c role=${PERAN}`); // rute berjalan dengan hak aplikasi
     pool = new pg.Pool({ connectionString: w.toString(), max: 4 });
-    for (const f of ["0084_karyawan", "0085_gaji", "0086_kinerja_rekrutmen_pelatihan", "0086_kinerja_rekrutmen_pelatihan"]) await pool.query(await migrasiUji(f, PERAN)); // dua kali: bisa diulang
+    for (const f of ["0084_karyawan", "0085_gaji", "0086_kinerja_rekrutmen_pelatihan", "0086_kinerja_rekrutmen_pelatihan", "0087_urusan_umum"]) await pool.query(await migrasiUji(f, PERAN)); // dua kali: bisa diulang
     await q(`INSERT INTO branch (id, name, default_branch, suspended) VALUES (1, 'Divisi A', false, false)`);
     const semua = (...m: string[]) => m.flatMap((x) => [`${x}.kelola`]);
     for (const [u, ...izin] of [["hrd", ...semua("kinerja", "rekrutmen", "pelatihan", "karyawan")], ["sah", "kinerja.sahkan", "rekrutmen.sahkan", "pelatihan.sahkan"], ["bos", "kinerja.kelola", "kinerja.sahkan"], ["lihat", "kinerja.lihat"], ["rekrut", "rekrutmen.kelola"], ["kepala", "rekrutmen.ajukan"], ["lain", "rekrutmen.ajukan"], ["gaji", "karyawan.lihat", "gaji.lihat"], ["admin", "users.manage"], ["ani"], ["budi"], ["cici"], ["luar"]]) {

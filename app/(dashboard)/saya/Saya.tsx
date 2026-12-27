@@ -1,6 +1,6 @@
 /*
- * Tujuan: Halaman Saya (owner Q356, Q360, Q391, Q393, Q418, Q432, Q433, Q438): absen lebih dulu, lalu satu bagian pada satu waktu. Bagian yang tidak ada isinya tidak ditawarkan.
- * Caller: ./page.tsx. Dependensi: GET|POST /api/saya, ./Absen, ./Aduan, ./Belajar, ./Kinerja, ./Penghasilan, ../karyawan/Pengajuan, form-kontrol/luring (siapkanLuring). Main Functions: Saya (default). Side Effects: HTTP, alamat halaman, halaman disimpan di ponsel supaya absen bisa dibuka tanpa sinyal (datanya tidak ikut disimpan).
+ * Tujuan: Halaman Saya (owner Q356, Q360, Q391, Q393, Q418, Q432, Q433, Q438, Q468): absen lebih dulu, lalu satu bagian pada satu waktu. Bagian yang tidak ada isinya tidak ditawarkan.
+ * Caller: ./page.tsx. Dependensi: GET|POST /api/saya, ./Absen, ./Aduan, ./Barang, ./Belajar, ./Kinerja, ./Penghasilan, ../karyawan/Pengajuan, form-kontrol/luring (siapkanLuring). Main Functions: Saya (default). Side Effects: HTTP, alamat halaman, halaman disimpan di ponsel supaya absen bisa dibuka tanpa sinyal (datanya tidak ikut disimpan).
  */
 "use client";
 
@@ -20,22 +20,23 @@ import type { isiSaya } from "@/lib/hr/saya";
 import { hariIniWita, tanggalWita } from "@/lib/tampil";
 import Absen from "./Absen";
 import Aduan from "./Aduan";
+import Barang from "./Barang";
 import Belajar from "./Belajar";
 import Kinerja, { TimKinerja } from "./Kinerja";
 import Penghasilan from "./Penghasilan";
 
-type Semua = Awaited<ReturnType<typeof isiSaya>> & { hariIni: string; terimaAduan: boolean };
+type Semua = Awaited<ReturnType<typeof isiSaya>> & { hariIni: string; terimaAduan: boolean; barang: number };
 export type IsiSaya = Extract<Semua, { saldo: unknown }>;
-const BAGIAN = { hadir: "Kehadiran", ajuan: "Pengajuan", tim: "Tim saya", tugas: "Pekerjaan untuk saya", kinerja: "Penilaian", belajar: "Belajar", penghasilan: "Penghasilan", data: "Data dan dokumen", aduan: "Pengaduan" } as const;
+const BAGIAN = { hadir: "Kehadiran", ajuan: "Pengajuan", barang: "Barang", tim: "Tim saya", tugas: "Pekerjaan untuk saya", kinerja: "Penilaian", belajar: "Belajar", penghasilan: "Penghasilan", data: "Data dan dokumen", aduan: "Pengaduan" } as const;
 type Bagian = keyof typeof BAGIAN;
 const kirim = kirimHr("/api/saya");
 
-export default function Saya({ akun, terimaAduan, awal }: { akun: string; terimaAduan: boolean; awal: string }) {
+export default function Saya({ akun, terimaAduan, awal, kode = "" }: { akun: string; terimaAduan: boolean; awal: string; kode?: string }) {
     // Halaman yang dibiarkan terbuka semalaman dimuat ulang saat harinya berganti; absen masuk tidak tertahan catatan kemarin walau belum ada sinyal.
     const [hariPonsel, setHariPonsel] = useState(hariIniWita), [load, ulang] = useLoad(useCallback(() => baca("/api/saya", (j) => ({ ...j, dimuat: hariPonsel }) as unknown as Semua & { dimuat: string }, "Data Anda gagal dimuat."), [hariPonsel]), { pertahankan: true }), d = load.data, s = d?.karyawan ? d as IsiSaya : null, hariIni = d?.dimuat === hariPonsel ? d.hariIni : hariPonsel;
     // Sinyal yang macet tidak menjawab sama sekali: sesudah 5 detik absen ditawarkan tanpa menunggu datanya.
     const [lama, setLama] = useState(false); useEffect(() => { const t = setTimeout(() => setLama(true), 5_000); return () => clearTimeout(t); }, []);
-    const [pilih, setPilih] = useState(awal === "insentif" ? "penghasilan" : awal), [teks, setTeks] = useState(""), [ajuan, setAjuan] = useState<JenisAjuan | "" | null>(null), [lanjut, setLanjut] = useState<(() => void) | null>(null), [materi, setMateri] = useState("");
+    const [pilih, setPilih] = useState(awal === "insentif" ? "penghasilan" : awal), [teks, setTeks] = useState(""), [ajuan, setAjuan] = useState<JenisAjuan | "" | null>(null), [lanjut, setLanjut] = useState<(() => void) | null>(null), [materi, setMateri] = useState(""), [label, setLabel] = useState(kode);
     const terisi = useRef(false), jaga = useMemo<Jaga>(() => ({ isian: (x) => { terisi.current = x; }, tanya: (f) => { if (terisi.current) setLanjut(() => f); else f(); } }), []);
     useEffect(() => { siapkanLuring(["/saya"]); }, []);
     useEffect(() => {
@@ -43,9 +44,9 @@ export default function Saya({ akun, terimaAduan, awal }: { akun: string; terima
         window.addEventListener("focus", cek); document.addEventListener("visibilitychange", cek);
         return () => { clearInterval(t); window.removeEventListener("focus", cek); document.removeEventListener("visibilitychange", cek); };
     }, []);
-    const isi: Partial<Record<Bagian, number>> = { ...(s ? { hadir: 0, ajuan: 0, ...(s.tim.length || s.menunggu.length || s.tunggu.nilaiTim ? { tim: s.menunggu.length + s.tunggu.nilaiTim } : {}) } : {}), ...(d?.pekerjaan.length ? { tugas: d.pekerjaan.reduce((n, r) => n + r.butir.filter((b) => !b.hasil).length, 0) } : {}), ...(s ? { kinerja: s.tunggu.nilai, belajar: s.tunggu.materi, penghasilan: 0, data: 0, aduan: 0 } : terimaAduan ? { aduan: 0 } : {}) };
+    const isi: Partial<Record<Bagian, number>> = { ...(s ? { hadir: 0, ajuan: 0, barang: d?.barang ?? 0, ...(s.tim.length || s.menunggu.length || s.tunggu.nilaiTim ? { tim: s.menunggu.length + s.tunggu.nilaiTim } : {}) } : {}), ...(d?.pekerjaan.length ? { tugas: d.pekerjaan.reduce((n, r) => n + r.butir.filter((b) => !b.hasil).length, 0) } : {}), ...(s ? { kinerja: s.tunggu.nilai, belajar: s.tunggu.materi, penghasilan: 0, data: 0, aduan: 0 } : { ...(terimaAduan ? { aduan: 0 } : {}), ...(d && (d.barang || awal === "barang") ? { barang: d.barang ?? 0 } : {}) }) };
     const daftar = (Object.keys(BAGIAN) as Bagian[]).filter((b) => b in isi), kini = daftar.includes(pilih as Bagian) ? pilih as Bagian : daftar[0], nama = (b: Bagian) => `${BAGIAN[b]}${isi[b] ? ` (${isi[b]})` : ""}`;
-    const pindah = (b: string, materiId = "") => jaga.tanya(() => { setPilih(b); setMateri(materiId); setTeks(""); window.history.replaceState(null, "", `/saya?bagian=${b}`); }), selesai = (x: string) => { setAjuan(null); setTeks(x); ulang(); };
+    const pindah = (b: string, materiId = "") => jaga.tanya(() => { setPilih(b); setMateri(materiId); setLabel(""); setTeks(""); window.history.replaceState(null, "", `/saya?bagian=${b}`); }), selesai = (x: string) => { setAjuan(null); setTeks(x); ulang(); };
     return (
         <div className="fi-page" style={{ maxWidth: 960 }}>
             <header className="fi-page-head"><div className="fi-page-bar"><h1>Halaman Saya</h1></div>{s && <p>{[s.karyawan!.nama, s.karyawan!.jabatan].filter(Boolean).join(", ")}</p>}</header>
@@ -60,6 +61,7 @@ export default function Saya({ akun, terimaAduan, awal }: { akun: string; terima
             {teks && <MessageStrip tone="pos" onClose={() => setTeks("")}>{teks}</MessageStrip>}
             {s && kini === "hadir" && <Kehadiran d={s} />}
             {s && kini === "ajuan" && <Ajuan d={s} jaga={jaga} onBuat={() => setAjuan("")} onSelesai={selesai} />}
+            {d && kini === "barang" && <Barang kode={label} jaga={jaga} kirim={kirim} onSelesai={selesai} onTutupKode={() => jaga.tanya(() => { setLabel(""); window.history.replaceState(null, "", "/saya?bagian=barang"); })} />}
             {s && kini === "tim" && <Tim d={s} jaga={jaga} onSelesai={selesai} />}
             {d && kini === "tugas" && <Pekerjaan rows={d.pekerjaan} hariIni={d.hariIni} jaga={jaga} onSelesai={selesai} />}
             {s && kini === "kinerja" && <Kinerja jaga={jaga} kirim={kirim} onSelesai={selesai} onBelajar={(id) => pindah("belajar", id)} />}

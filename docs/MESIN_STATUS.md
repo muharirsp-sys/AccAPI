@@ -153,6 +153,20 @@ Keadaan satu periode (`statusPeriode`) dan keadaan insentif yang tampil (`status
 
 Lulus, perlu diulang, dan lewat batas waktu tidak disimpan: dihitung saat dibaca dari `lib/pelatihan/aturan.ts` (`keadaanBelajar`) memakai jawaban yang tersimpan di `hr.belajar`.
 
+### Urusan umum: permintaan, pembelian, aset, dan perbaikan
+
+| Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |
+|---|---|---|---|---|
+| Permintaan kebutuhan | `umum_minta.status` | diajukan → diserahkan → selesai; diajukan → dibeli → diserahkan; diajukan → ditolak / batal | satu | `lib/umum/aturan.ts` `LANGKAH_MINTA`, `alurMinta` + CHECK (0087). `dibeli` dan kembalinya ke `diajukan` hanya ditulis `lib/umum/beli.ts` saat pembeliannya disusun, ditolak, atau dibatalkan. Permintaan aset selesai sendiri begitu penerimanya menekan Terima untuk semua unitnya (`jawabSerah`). |
+| Pembelian | `umum_beli.status` | menunggu → disetujui → datang; menunggu → ditolak; menunggu / disetujui → batal; disetujui → menunggu | satu | `lib/umum/aturan.ts` `LANGKAH_BELI`, `alurBeli`, `tingkatSetuju` + CHECK (0087). Kembali ke `menunggu` hanya bila yang datang lebih mahal dari yang disetujui (`datangBeli`). Persetujuan ditolak bila jumlah yang dilihat penyetuju sudah berubah. |
+| Penggantian uang karyawan | `umum_ganti.status` | diajukan → dibayar / ditolak | satu | `lib/umum/beli.ts` `putusGanti` + CHECK (0087). Tidak bisa memutuskan uang untuk diri sendiri. |
+| Serah terima aset | `umum_pegang.status` | menunggu → diterima / ditolak / batal | satu | `lib/umum/aset.ts` `jawabSerah` + CHECK (0087). Paling banyak satu yang menunggu per aset (indeks unik). Pemegang = serah terima `diterima` yang terakhir. |
+| Laporan rusak | `umum_rusak.status` | dilapor → ditangani → selesai → ditutup; selesai → ditangani; dilapor / ditangani → batal | satu | `lib/umum/aturan.ts` `LANGKAH_RUSAK`, `alurRusak` + CHECK (0087). Selesai ditahan selama biaya yang diajukan untuk laporan itu belum datang. |
+| Pelepasan aset | `umum_lepas.status` | menunggu → disetujui → selesai; menunggu → ditolak; menunggu / disetujui → batal | satu | `lib/umum/aset.ts` `putusLepas` + CHECK (0087). Selesai menulis kondisi aset `dilepas` atau `hilang`. |
+| Hitung aset | `umum_hitung.ditutup_pada` | terbuka → ditutup | satu | `lib/umum/aset.ts` `tutupHitung`. Ditutup hanya bila semua aset sudah ada hasilnya. |
+
+Boleh tidaknya kendaraan dipakai tidak disimpan: dihitung saat dibaca (`lib/umum/kesiapan.ts`) dari kondisi aset, laporan rusak, dan pemeriksaan terakhir. Pengiriman memakai hitungan yang sama saat menyusun dan memberangkatkan perjalanan.
+
 ### Kamus KPI
 
 | Mesin | Disimpan di | Nilai | Aturan | Berkas aturan / catatan |

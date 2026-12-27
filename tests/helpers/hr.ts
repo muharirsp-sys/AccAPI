@@ -1,6 +1,6 @@
 /*
  * Tujuan: Alat bersama uji layar Penilaian, Rekrutmen, Pelatihan, dan bagiannya di Halaman Saya: jawaban tiruan, foto, pengukur lebar dan ukuran sentuh, dan pencatat galat halaman.
- * Caller: tests/fiori-{penilaian,rekrutmen,pelatihan,saya-kinerja}.spec.ts. Dependensi: @playwright/test. Main Functions: json, id, pasang, potret, lebih, kecil, dengar, ponsel.
+ * Caller: tests/fiori-{penilaian,rekrutmen,pelatihan,saya-kinerja,umum}.spec.ts. Dependensi: @playwright/test. Main Functions: json, id, pasang, potret, lebih, kecil, dengar, ponsel.
  * Side Effects: tangkapan di SHOT_DIR (bawaan test-results/hr).
  */
 import { expect, type Browser, type Page } from "@playwright/test";

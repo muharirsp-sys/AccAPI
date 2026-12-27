@@ -14,7 +14,7 @@ import type { Karyawan } from "./dasar.ts";
 
 const PG_URL = process.env.AM040_DATABASE_URL ?? "", skip = PG_URL ? false : "AM040_DATABASE_URL tidak di-set (Postgres evaluasi lokal AM-040)";
 const acak = randomUUID().slice(0, 8), skema = `uji_hrd_${acak}`, HR = `uji_hr_${acak}`, PERAN = `uji_peran_${acak}`;
-const TABEL = ["user", "session", "user_group", "group_permission", "branch", "kontrol_audit_log", "permission_audit_log", "app_setting", "accurate_employee", "sales_profile", "sales_invoice", "incentive_payments", "ao_control_daily", "jks_master", "customer", "kasus", "kalender_kerja", "kirim_perjalanan", "super_ai_panduan"];
+const TABEL = ["user", "session", "user_group", "group_permission", "branch", "kontrol_audit_log", "permission_audit_log", "app_setting", "accurate_employee", "sales_profile", "sales_invoice", "incentive_payments", "ao_control_daily", "jks_master", "customer", "kasus", "kalender_kerja", "kirim_perjalanan", "kirim_kendaraan", "super_ai_panduan"];
 // Kode aplikasi menyebut skema `hr` apa adanya; di sini namanya diarahkan ke skema sekali pakai.
 const arah = (t: string) => t.replace(/"hr"\./g, `"${HR}".`).replace(/\bhr\./g, `${HR}.`).replace(/\bSCHEMA (IF NOT EXISTS )?hr\b/g, `SCHEMA $1${HR}`), asli = pg.Client.prototype.query as (...a: unknown[]) => unknown;
 pg.Client.prototype.query = function (this: pg.Client, q: unknown, ...sisa: unknown[]) { return asli.call(this, typeof q === "string" ? arah(q) : q && typeof (q as { text?: unknown }).text === "string" ? Object.assign(q, { text: arah((q as { text: string }).text) }) : q, ...sisa); } as typeof pg.Client.prototype.query;
@@ -51,7 +51,7 @@ before(async () => {
     const w = new URL(PG_URL); w.searchParams.set("options", `-c search_path=${skema}`);
     await buatPeran(admin, skema, PERAN); const wa = new URL(PG_URL); wa.searchParams.set("options", `-c search_path=${skema} -c role=${PERAN}`); // rute berjalan dengan hak aplikasi
     pool = new pg.Pool({ connectionString: w.toString(), max: 3 });
-    for (const f of ["0084_karyawan", "0084_karyawan", "0085_gaji", "0086_kinerja_rekrutmen_pelatihan"]) await pool.query(await migrasiUji(f, PERAN)); // 0084 dua kali: bisa diulang. 0085 dan 0086: Halaman Saya membaca insentif, penilaian, dan materi belajarnya
+    for (const f of ["0084_karyawan", "0084_karyawan", "0085_gaji", "0086_kinerja_rekrutmen_pelatihan", "0087_urusan_umum"]) await pool.query(await migrasiUji(f, PERAN)); // 0084 dua kali: bisa diulang. 0085 dan 0086: Halaman Saya membaca insentif, penilaian, dan materi belajarnya
     await q(`INSERT INTO branch (id, name, default_branch, suspended) VALUES (1, 'Divisi A', false, false), (2, 'Divisi B', false, false)`);
     for (const [u, ...izin] of [["hrd", "karyawan.kelola", "karyawan.atur"], ["hrdpribadi", "karyawan.kelola", "karyawan.pribadi"], ["lihat", "karyawan.lihat"], ["absensi", "karyawan.hadir"], ["absensi2", "karyawan.hadir"], ["terima", "karyawan.aduan"], ["terima2", "karyawan.aduan"], ["spv"], ["sales"], ["luar", "order.view"]]) {
         await q(`INSERT INTO "user" (id, name, email, role, "createdAt") VALUES ($1, upper($1), $1 || '@uji.invalid', 'staff', now())`, [u]); await q(`INSERT INTO user_group (user_id, group_id) VALUES ($1, $1)`, [u]);

@@ -10,6 +10,7 @@ import { Button, ListItem, ResponsiveTable, StatusBadge } from "@/components/fio
 import { ConfirmDialog, FormField, useLoad } from "@/components/fiori/interactive";
 import { Tunggu, angkaIsian, keIsian } from "@/app/(dashboard)/pusat-barang/bersama";
 import type { dataSusun } from "@/lib/pengiriman/db";
+import { tanggalWita } from "@/lib/tampil";
 import { bacaKirim, tindakKirim } from "./bersama";
 
 type Susun = Awaited<ReturnType<typeof dataSusun>>;
@@ -21,15 +22,15 @@ export default function Kendaraan({ onKabar }: { onKabar: (t: string) => void })
     if (!d) return <Tunggu load={load} ulang={ulang} label="Kendaraan" />;
     const nama = (id: string | null) => d.driver.find((v) => v.id === id)?.nama ?? "Belum ditentukan", buka = (k: Baris) => setX({ id: k.id, plat: k.plat, jenis: k.jenis, kapasitas: k.kapasitasKg === null ? "" : keIsian(k.kapasitasKg), driverId: k.driverId ?? "", catatan: k.catatan, aktif: k.aktif });
     const kg = x?.kapasitas.trim() ? angkaIsian(x.kapasitas) : null, salah = !x ? undefined : x.plat.trim().length < 4 ? "Isi nomor kendaraan" : !x.jenis.trim() ? "Isi jenis kendaraan" : x.kapasitas.trim() && !(kg! > 0) ? "Kapasitas harus angka lebih dari 0" : undefined;
-    const lencana = (k: Baris) => <StatusBadge tone={k.aktif ? "pos" : "neu"}>{k.aktif ? "Aktif" : "Tidak dipakai"}</StatusBadge>, muatan = (k: Baris) => (k.kapasitasKg === null ? "Belum diisi" : `${k.kapasitasKg.toLocaleString("id-ID")} kg`);
+    const lencana = (k: Baris) => <StatusBadge tone={!k.aktif ? "neu" : k.halangan ? "neg" : "pos"}>{!k.aktif ? "Tidak dipakai" : k.halangan ? "Belum boleh dipakai" : "Aktif"}</StatusBadge>, siap = (k: Baris) => (k.aktif && k.halangan) || (!k.terdaftar ? "" : k.cek ? `Diperiksa ${tanggalWita(k.cek)}` : "Belum pernah diperiksa"), muatan = (k: Baris) => (k.kapasitasKg === null ? "Belum diisi" : `${k.kapasitasKg.toLocaleString("id-ID")} kg`);
     return (
         <>
             <Tunggu load={load} ulang={ulang} label="Kendaraan" />
             <ResponsiveTable<Baris> title="Kendaraan" count={d.kendaraan.length} rows={d.kendaraan} rowKey={(k) => String(k.id)} actions={<Button icon={<Plus className="fi-icon" aria-hidden />} onClick={() => setX(BARU)}>Tambah kendaraan</Button>}
                 empty={{ title: "Belum ada kendaraan", message: "Tambahkan armada yang dipakai mengirim barang supaya bisa dipilih saat menyusun perjalanan." }}
                 columns={[{ key: "plat", header: "Nomor kendaraan", cell: (k) => <><b>{k.plat}</b><span className="fi-codes">{k.jenis}</span></> }, { key: "kg", header: "Kapasitas", align: "end", cell: muatan }, { key: "driver", header: "Driver utama", cell: (k) => nama(k.driverId) },
-                    { key: "catatan", header: "Catatan", secondary: true, cell: (k) => k.catatan || "Tidak ada" }, { key: "status", header: "Status", cell: lencana }, { key: "aksi", header: "Tindakan", align: "end", cell: (k) => <Button onClick={() => buka(k)} aria-label={`Ubah ${k.plat}`}>Ubah</Button> }]}
-                mobileItem={(k) => <ListItem onClick={() => buka(k)} doc={k.plat} amount={muatan(k)} title={k.jenis} meta={nama(k.driverId)} badge={lencana(k)} />} />
+                    { key: "catatan", header: "Catatan", secondary: true, cell: (k) => k.catatan || "Tidak ada" }, { key: "status", header: "Status", cell: (k) => <>{lencana(k)}{siap(k) && <div className="fi-small fi-muted">{siap(k)}</div>}</> }, { key: "aksi", header: "Tindakan", align: "end", cell: (k) => <Button onClick={() => buka(k)} aria-label={`Ubah ${k.plat}`}>Ubah</Button> }]}
+                mobileItem={(k) => <ListItem onClick={() => buka(k)} doc={k.plat} amount={muatan(k)} title={k.jenis} meta={[nama(k.driverId), siap(k)].filter(Boolean).join(". ")} badge={lencana(k)} />} />
             <ConfirmDialog open={x !== null} onClose={() => setX(null)} title={x?.id ? `Ubah ${x.plat}` : "Tambah kendaraan"} confirmLabel="Simpan" confirmDisabled={salah}
                 onConfirm={async () => { if (!x || salah) return; await tindakKirim("kendaraan", { ...x, kapasitasKg: kg, driverId: x.driverId || null }); onKabar(`Kendaraan ${x.plat.toUpperCase()} tersimpan.`); setX(null); ulang(); }}>
                 {x && <div className="grid gap-3">
