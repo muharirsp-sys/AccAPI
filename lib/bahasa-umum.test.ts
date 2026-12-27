@@ -50,6 +50,7 @@ const KECUALI: Array<[RegExp, string]> = [
     [/^lib\/pelunasan\/uji\//, "data uji"],
     [/ Galat(Baca|Kirim)$/, "nama kelas kesalahan"],
     [/^lib\/kasir\/rekonsiliasi\.ts klop/, "pesan untuk pemrogram (nilai negatif tidak pernah sampai ke sini)"],
+    [/^lib\/pptx\.ts [^]*<Override PartName="\/ppt\//, "nama tag baku di dalam berkas PowerPoint"],
     [/^lib\/principal\/laporan\.ts /, "berkas SQL untuk IT, bukan layar"],
     [/^lib\/sales-history\/fuzzy\.ts ambang AUTO$/, "catatan hitungan yang tidak ditampilkan"],
     [/^lib\/super-ai\/(aturan|kata-umum)\.ts /, "kata yang dikenali dari pertanyaan pengguna"],
